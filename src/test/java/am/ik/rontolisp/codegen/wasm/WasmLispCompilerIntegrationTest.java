@@ -1329,7 +1329,7 @@ class WasmLispCompilerIntegrationTest {
 				(print (funcall #'concatenate '(vector (unsigned-byte 8)) '(1 260)))
 				(print (array-element-type (funcall #'concatenate 'vector '(1))))
 				""";
-		assertThat(compileAndRun(program)).isEqualTo("""
+		assertThat(compileAndRunPrelude(program)).isEqualTo("""
 				((UNSIGNED-BYTE 8) T #(1 2 4))
 				(UNSIGNED-BYTE 16)
 				(UNSIGNED-BYTE 32)
@@ -1405,7 +1405,7 @@ class WasmLispCompilerIntegrationTest {
 				(print (array-element-type (funcall #'concatenate 'vector '(1))))
 				(print (handler-case (coerce '(1.0) '(vector bfloat16)) (error (e) (format nil "~a" e))))
 				""";
-		assertThat(compileAndRun(program)).isEqualTo("""
+		assertThat(compileAndRunPrelude(program)).isEqualTo("""
 				(SINGLE-FLOAT T #f(1.0 2.0))
 				#d(1.0 2.5)
 				#d(1.0 -2.0 0.5)
@@ -1431,7 +1431,7 @@ class WasmLispCompilerIntegrationTest {
 				(print (funcall #'concatenate '(vector character) "ab" '(#\\c)))
 				(print (array-element-type (apply #'concatenate '(vector character) (list "ab"))))
 				""";
-		assertThat(compileAndRun(program)).isEqualTo("""
+		assertThat(compileAndRunPrelude(program)).isEqualTo("""
 				(CHARACTER T T "ab")
 				"abc"
 				CHARACTER

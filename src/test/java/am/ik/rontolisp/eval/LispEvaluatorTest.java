@@ -2051,7 +2051,7 @@ class LispEvaluatorTest {
 	@Test
 	void evalConcatenateRejectsUnsupportedResultType() {
 		assertThatThrownBy(() -> eval("(concatenate 'hash-table \"a\" \"b\")")).isInstanceOf(LispEvalException.class)
-			.hasMessageContaining("string, list and vector result types");
+			.hasMessageContaining("The value HASH-TABLE is not of type SEQUENCE");
 		// A 'string result needs CHARACTERS: the sequence may be any kind, but an
 		// element that is not a character is an error, not a silent princ.
 		assertThatThrownBy(() -> eval("(concatenate 'string \"a\" '(7))")).isInstanceOf(LispEvalException.class)

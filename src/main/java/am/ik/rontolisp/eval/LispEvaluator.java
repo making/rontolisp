@@ -13522,14 +13522,6 @@ public final class LispEvaluator {
 				break;
 			}
 			case LispNames.COERCE: {
-				// A packed (unsigned-byte 8|16|32) result type is the one designator
-				// expandCoerce cannot express (it collapses a compound spec to its head);
-				// the shared lowering answers the same %seq-int-vector call every backend
-				// uses (.kb/concatenate-result-families.md).
-				LispVal packed = ConcatenateForms.packedVectorCoerce(cons, this.closRegistry);
-				if (packed != null) {
-					return eval(packed, env);
-				}
 				return singleValue(evalSequenceCoerce(cons, env));
 			}
 			case LispNames.SEARCH:
@@ -20472,12 +20464,27 @@ public final class LispEvaluator {
 	 * @return the coerced value
 	 */
 	private LispVal evalSequenceCoerce(LispCons cons, Environment env) {
+		LispVal resolved = ConcatenateForms.resolvedCoerce(cons, this.closRegistry);
+		if (resolved != null) {
+			return eval(resolved, env);
+		}
 		List<LispVal> parts = cons.toList();
+		if (parts.size() == 3 && computesCoerceType(parts.get(2))) {
+			// The type is read where the call runs, through the deftypes registered by
+			// then: one of a sequence is what it means written literally, any other the
+			// computed dispatch's, whose last arm asks typep.
+			LispVal value = quoteValue(eval(parts.get(1), env));
+			LispVal named = LispMacroExpander.sequenceTypeNamed(eval(parts.get(2), env), this.closRegistry);
+			boolean sequence = ConcatenateForms.resultSpec(named, null) != null;
+			LispVal literal = sequence ? quoteValue(named) : new LispCons(new LispSymbol(LispNames.IDENTITY),
+					new LispCons(quoteValue(named), LispNil.INSTANCE));
+			LispCons call = new LispCons(cons.car(), new LispCons(value, new LispCons(literal, LispNil.INSTANCE)));
+			return sequence ? evalSequenceCoerce(call, this.globalEnv)
+					: eval(LispMacroExpander.expandCoerce(call, true, false, name -> false, true), this.globalEnv);
+		}
 		String type = parts.size() == 3 ? coerceSequenceTypeName(parts.get(2)) : null;
 		if (type == null) {
-			// A COMPUTED result type: the registry rides along so a designator naming a
-			// user deftype resolves before the family dispatch reads its head.
-			return eval(LispMacroExpander.expandCoerce(cons, true, false, false, this.closRegistry, true, true), env);
+			return eval(LispMacroExpander.expandCoerce(cons, true, false, name -> false, true), env);
 		}
 		LispVal value = eval(parts.get(1), env);
 		LispVal fast = coerceSequenceFast(value, type);
@@ -20489,9 +20496,12 @@ public final class LispEvaluator {
 		LispVal quoted = new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(value, LispNil.INSTANCE));
 		LispVal rebuilt = new LispCons(new LispSymbol(LispNames.COERCE),
 				new LispCons(quoted, new LispCons(parts.get(2), LispNil.INSTANCE)));
-		return eval(
-				LispMacroExpander.expandCoerce((LispCons) rebuilt, true, false, false, this.closRegistry, true, true),
-				env);
+		return eval(LispMacroExpander.expandCoerce((LispCons) rebuilt, true, false, name -> false, true), env);
+	}
+
+	private static boolean computesCoerceType(LispVal typeForm) {
+		return typeForm instanceof LispSymbol sym ? !sym.isKeyword() : typeForm instanceof LispCons form
+				&& !(form.car() instanceof LispSymbol quote && LispNames.QUOTE.equals(quote.name()));
 	}
 
 	// The literal sequence result type a (coerce x 'type) form names, normalized the way

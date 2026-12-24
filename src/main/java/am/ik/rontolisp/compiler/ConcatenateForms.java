@@ -1,9 +1,6 @@
 package am.ik.rontolisp.compiler;
 
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 import org.jspecify.annotations.Nullable;
 
@@ -16,7 +13,6 @@ import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
-import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.PackageRegistry;
@@ -121,8 +117,9 @@ public final class ConcatenateForms {
 	 * @param family the sequence family the result belongs to
 	 * @param elementType the {@link ArrayElementTypes} code the designator's element type
 	 * upgrades to, {@link ArrayElementTypes#T} for a general (element-type-free) result
+	 * @param length the length the designator spells, or -1
 	 */
-	public record ResultSpec(ResultFamily family, int elementType) {
+	public record ResultSpec(ResultFamily family, int elementType, int length) {
 
 		/**
 		 * The packed unsigned-integer element width this result asks for, or 0.
@@ -205,51 +202,31 @@ public final class ConcatenateForms {
 
 	/**
 	 * {@link #resultFamily(LispVal, ClosRegistry)} keeping the vector family's packed
-	 * element width: the full normalization of an EVALUATED result-type designator.
+	 * element width and the length: the full normalization of an EVALUATED result-type
+	 * designator, a {@code deftype} read through to what it names, the element type's
+	 * too.
 	 * @param designator the result-type designator
 	 * @param closRegistry the registry whose {@code deftype} expansions resolve alias
 	 * designators, or null for the built-in members only
 	 * @return the spec, or {@code null} when the designator names no supported family
 	 */
 	public static @Nullable ResultSpec resultSpec(LispVal designator, @Nullable ClosRegistry closRegistry) {
-		LispVal current = designator;
-		// A deftype expansion may itself be an alias; cap the chain so a (registered)
-		// self-referential alias cannot loop.
-		for (int depth = 0; depth < 8; depth++) {
-			LispVal head = (current instanceof LispCons spec) ? spec.car() : current;
-			if (!(head instanceof LispSymbol sym)) {
-				return null;
-			}
-			PackageRegistry.QualifiedName qn = sym.qualifiedName();
-			String member = qn == null ? sym.name() : qn.member();
-			switch (member) {
-				case "STRING", "SIMPLE-STRING", "BASE-STRING", "SIMPLE-BASE-STRING" -> {
-					return new ResultSpec(ResultFamily.STRING, ArrayElementTypes.T);
-				}
-				case "LIST", "CONS" -> {
-					return new ResultSpec(ResultFamily.LIST, ArrayElementTypes.T);
-				}
-				case "VECTOR", "SIMPLE-VECTOR", "ARRAY", "SIMPLE-ARRAY", "BIT-VECTOR", "SIMPLE-BIT-VECTOR" -> {
-					// An atomic 'bit-vector names no element type, but the family IS
-					// the bit family: the packed-element reader answers null for a
-					// bare symbol, so the code falls back to the stamp the atomic
-					// spelling means.
-					LispVal elementType = LispNames.packedVectorElementType(current);
-					int code = (elementType == null
-							&& ("BIT-VECTOR".equals(member) || "SIMPLE-BIT-VECTOR".equals(member)))
-									? ArrayElementTypes.BIT : ArrayElementTypes.codeOf(elementType);
-					return new ResultSpec(ResultFamily.VECTOR, code);
-				}
-				default -> {
-					LispVal expansion = (closRegistry == null) ? null : closRegistry.findDeftype(sym.name());
-					if (expansion == null) {
-						return null;
-					}
-					current = expansion;
-				}
-			}
+		LispVal type = LispMacroExpander.sequenceTypeNamed(designator, closRegistry);
+		if (!((type instanceof LispCons spec ? spec.car() : type) instanceof LispSymbol head)) {
+			return null;
 		}
-		return null;
+		PackageRegistry.QualifiedName qn = head.qualifiedName();
+		return switch (qn == null ? head.name() : qn.member()) {
+			case "STRING", "SIMPLE-STRING", "BASE-STRING", "SIMPLE-BASE-STRING" ->
+				new ResultSpec(ResultFamily.STRING, ArrayElementTypes.T, LispNames.sequenceTypeLength(type));
+			case "LIST", "CONS" -> new ResultSpec(ResultFamily.LIST, ArrayElementTypes.T, -1);
+			case "VECTOR", "SIMPLE-VECTOR", "ARRAY", "SIMPLE-ARRAY" ->
+				new ResultSpec(ResultFamily.VECTOR, ArrayElementTypes.codeOf(LispNames.packedVectorElementType(type)),
+						LispNames.sequenceTypeLength(type));
+			case "BIT-VECTOR", "SIMPLE-BIT-VECTOR" ->
+				new ResultSpec(ResultFamily.VECTOR, ArrayElementTypes.BIT, LispNames.sequenceTypeLength(type));
+			default -> null;
+		};
 	}
 
 	/**
@@ -359,7 +336,7 @@ public final class ConcatenateForms {
 		ResultSpec spec = (parts.size() >= 2) ? literalResultSpec(parts.get(1), closRegistry) : null;
 		if (spec == null) {
 			if (parts.size() >= 2 && unquoted(parts.get(1)) instanceof LispVal designator
-					&& isNullResultType(designator)) {
+					&& isNullResultType(designator, closRegistry)) {
 				// The list family, whose result must be empty.
 				LispCons listCall = new LispCons(cons.car(),
 						new LispCons(
@@ -379,84 +356,11 @@ public final class ConcatenateForms {
 					"Cannot compile concatenate: the result type must be a list, vector or string designator");
 		}
 		List<LispVal> args = parts.subList(2, parts.size());
-		return switch (spec.family()) {
+		return LispMacroExpander.sizedSequence(switch (spec.family()) {
 			case STRING -> stringChain(args, normalizeArguments);
 			case LIST -> appendedElements(args);
 			case VECTOR -> packedVectorCall(appendedElements(args), spec.elementType());
-		};
-	}
-
-	/**
-	 * The injected wrappers with {@code #'concatenate} reading the program's
-	 * {@code deftype} aliases of a result family: it dispatches over its result type at
-	 * run time, with no registry to ask, so the type first passes through one arm per
-	 * alias, answering the type the alias names. A program with no such alias keeps the
-	 * wrappers as they are.
-	 * @param wrappers the {@code (setq name (lambda ...))} wrapper forms
-	 * @param closRegistry the registry holding the aliases
-	 * @return the wrappers
-	 */
-	public static List<LispVal> wrappersReadingAliases(List<LispVal> wrappers, ClosRegistry closRegistry) {
-		Map<String, LispVal> aliases = new LinkedHashMap<>();
-		for (String name : closRegistry.deftypeNames()) {
-			LispVal expansion = aliasExpansion(name, closRegistry);
-			if (expansion != null) {
-				aliases.put(name, expansion);
-			}
-		}
-		if (aliases.isEmpty()) {
-			return wrappers;
-		}
-		List<LispVal> out = new ArrayList<>(wrappers.size());
-		for (LispVal wrapper : wrappers) {
-			List<LispVal> setq = ((LispCons) wrapper).toList();
-			out.add((setq.size() == 3 && setq.get(1) instanceof LispSymbol name
-					&& LispNames.CONCATENATE.equals(name.name())) ? readingAliases(setq, aliases) : wrapper);
-		}
-		return out;
-	}
-
-	// (setq concatenate (lambda (type . rest) . body)) with the body under
-	// (let ((type (cond ((eq type 'NAME) 'EXPANSION)... (t type)))) . body).
-	private static LispVal readingAliases(List<LispVal> setq, Map<String, LispVal> aliases) {
-		List<LispVal> lambda = ((LispCons) setq.get(2)).toList();
-		LispVal type = ((LispCons) lambda.get(1)).car();
-		List<LispVal> cond = new ArrayList<>();
-		cond.add(new LispSymbol(LispNames.COND));
-		aliases.forEach((name, expansion) -> cond.add(list(
-				list(new LispSymbol(LispNames.EQ_GENERAL), type, quoted(new LispSymbol(name))), quoted(expansion))));
-		cond.add(list(LispTrue.INSTANCE, type));
-		List<LispVal> let = new ArrayList<>();
-		let.add(new LispSymbol(LispNames.LET));
-		let.add(list(list(type, list(cond.toArray(LispVal[]::new)))));
-		let.addAll(lambda.subList(2, lambda.size()));
-		return list(setq.get(0), setq.get(1), list(lambda.get(0), lambda.get(1), list(let.toArray(LispVal[]::new))));
-	}
-
-	/** The type an alias finally names, or null when that is no result family. */
-	private static @Nullable LispVal aliasExpansion(String name, ClosRegistry closRegistry) {
-		LispVal current = closRegistry.findDeftype(name);
-		for (int depth = 0; depth < 8 && current != null; depth++) {
-			LispVal head = (current instanceof LispCons spec) ? spec.car() : current;
-			LispVal next = (head instanceof LispSymbol sym) ? closRegistry.findDeftype(sym.name()) : null;
-			if (next == null) {
-				return resultSpec(current, null) != null ? current : null;
-			}
-			current = next;
-		}
-		return null;
-	}
-
-	private static LispVal quoted(LispVal datum) {
-		return list(new LispSymbol(LispNames.QUOTE), datum);
-	}
-
-	private static LispVal list(LispVal... items) {
-		LispVal out = LispNil.INSTANCE;
-		for (int i = items.length - 1; i >= 0; i--) {
-			out = new LispCons(items[i], out);
-		}
-		return out;
+		}, spec.length());
 	}
 
 	/**
@@ -488,68 +392,9 @@ public final class ConcatenateForms {
 	}
 
 	/**
-	 * Whether a {@code coerce} result type can ask for a packed vector only when the
-	 * program runs: a computed type at a call, or the operator taken as a value, in a
-	 * program spelling a packed element type somewhere for that type to name (or for
-	 * {@code type-of} to answer of a vector it builds). Those conversions then reach the
-	 * {@code #'concatenate} wrapper, which dispatches over the value; any other program
-	 * keeps its general-vector arm and carries none of the packed builders. A {@code map}
-	 * or {@code merge} of such a type asks {@code %make-array-et} instead
-	 * ({@link LispMacroExpander#buildsVectorOfComputedType}).
-	 * @param program the package-resolved top-level forms
-	 * @return whether the program needs the wrapper for its conversions
-	 */
-	static boolean convertsToPackedAtRunTime(List<LispVal> program) {
-		return program.stream().anyMatch(ConcatenateForms::convertsToComputedType)
-				&& program.stream().anyMatch(ConcatenateForms::spellsPackedElementType);
-	}
-
-	private static boolean convertsToComputedType(LispVal form) {
-		LispVal node = form;
-		while (node instanceof LispCons cons) {
-			if (cons.car() instanceof LispSymbol op && cons.cdr() instanceof LispCons args) {
-				boolean computed = switch (op.name()) {
-					case LispNames.COERCE -> args.cdr() instanceof LispCons type && isComputedDesignator(type.car());
-					case LispNames.FUNCTION ->
-						args.car() instanceof LispSymbol name && LispNames.COERCE.equals(name.name());
-					default -> false;
-				};
-				if (computed) {
-					return true;
-				}
-			}
-			if (convertsToComputedType(cons.car())) {
-				return true;
-			}
-			node = cons.cdr();
-		}
-		return false;
-	}
-
-	private static boolean isComputedDesignator(LispVal typeForm) {
-		return isComputed(typeForm) && !(typeForm instanceof LispNil) && !(typeForm instanceof LispTrue);
-	}
-
-	private static boolean spellsPackedElementType(LispVal form) {
-		LispVal node = form;
-		while (node instanceof LispCons cons) {
-			if (spellsPackedElementType(cons.car())) {
-				return true;
-			}
-			node = cons.cdr();
-		}
-		if (!(node instanceof LispSymbol sym)) {
-			return false;
-		}
-		PackageRegistry.QualifiedName qn = sym.qualifiedName();
-		String member = (qn == null) ? sym.name() : qn.member();
-		int code = ArrayElementTypes.codeOf(new LispSymbol(member));
-		return LispNames.UNSIGNED_BYTE.equals(member) || isPackedFloat(code) || code == ArrayElementTypes.CHARACTER;
-	}
-
-	/**
-	 * The packed-vector lowering of a {@code coerce} call, or {@code null} when the call
-	 * asks for anything else: {@code (coerce seq '(vector (unsigned-byte 8)))} is
+	 * A {@code coerce} call to a literal type as what the type asks for, or {@code null}
+	 * where {@code LispMacroExpander.expandCoerce} reads the type as it is written:
+	 * {@code (coerce seq '(vector (unsigned-byte 8)))} is
 	 * {@code (%seq-int-vector seq 8)}, {@code (coerce seq '(vector single-float))} is
 	 * {@code (%seq-float-vector seq 5)}, and {@code (coerce seq '(vector character))} is
 	 * {@code (%seq-string seq)} -- the same helpers and the same values
@@ -558,44 +403,54 @@ public final class ConcatenateForms {
 	 * {@code (concatenate '(vector character) seq)} produce.
 	 *
 	 * <p>
-	 * Every other designator -- including the general vector, and a width the packed
-	 * representation does not support -- answers {@code null}, so the caller falls back
-	 * to {@code LispMacroExpander.expandCoerce} and the program compiles exactly as
-	 * before. The interpreter and both compilers consult this before their own coerce
-	 * expansion, which is what keeps one answer on four backends.
+	 * A {@code deftype} becomes the {@code coerce} to the type it names, whatever that
+	 * is, and a length the type spells the check of the result's. The interpreter and
+	 * both compilers consult this before their own coerce expansion, which is what keeps
+	 * one answer on four backends.
 	 * @param cons the coerce expression
 	 * @param closRegistry the registry whose {@code deftype} expansions resolve alias
 	 * designators, or null for the built-in members only
-	 * @return the {@code %seq-int-vector} / {@code %seq-float-vector} /
-	 * {@code %seq-string} call, or null when the result is not one of the packed vector
-	 * representations
+	 * @return the form to lower instead, or null when there is none
 	 */
-	public static @Nullable LispVal packedVectorCoerce(LispCons cons, @Nullable ClosRegistry closRegistry) {
+	public static @Nullable LispVal resolvedCoerce(LispCons cons, @Nullable ClosRegistry closRegistry) {
 		if (!cons.isProperList()) {
 			return null;
 		}
 		List<LispVal> parts = cons.toList();
-		if (parts.size() != 3) {
+		LispVal designator = (parts.size() == 3) ? unquoted(parts.get(2)) : null;
+		if (designator == null) {
 			return null;
 		}
-		ResultSpec spec = literalResultSpec(parts.get(2), closRegistry);
-		if (spec == null || spec.family() != ResultFamily.VECTOR) {
-			return null;
+		ResultSpec spec = resultSpec(designator, closRegistry);
+		if (spec != null && packs(spec)) {
+			// The packed builders convert whatever they are handed; a value that is no
+			// sequence is COERCE's type-error, checked here where the operator is known.
+			return LispMacroExpander
+				.sizedSequence(packedVectorCall(LispMacroExpander.checkedSequenceOf(parts.get(1), LispNames.COERCE),
+						spec.elementType()), spec.length());
 		}
-		boolean packed = spec.intWidth() != 0 || spec.packedFloat()
-				|| spec.elementType() == ArrayElementTypes.CHARACTER;
-		// The packed builders convert whatever they are handed; a value that is no
-		// sequence is COERCE's type-error, checked here where the operator is known.
-		return packed ? packedVectorCall(LispMacroExpander.checkedSequenceOf(parts.get(1), LispNames.COERCE),
-				spec.elementType()) : null;
+		LispVal named = LispMacroExpander.sequenceTypeNamed(designator, closRegistry);
+		if (spec != null && spec.length() >= 0) {
+			LispVal elementType = LispNames.packedVectorElementType(named);
+			LispVal head = ((LispCons) named).car();
+			named = (elementType == null) ? head : listToCons(List.of(head, elementType));
+		}
+		return named == designator ? null
+				: LispMacroExpander.sizedSequence(coerceCall(parts.get(1), named), spec == null ? -1 : spec.length());
+	}
+
+	private static boolean packs(ResultSpec spec) {
+		return spec.family() == ResultFamily.VECTOR
+				&& (spec.intWidth() != 0 || spec.packedFloat() || spec.elementType() == ArrayElementTypes.CHARACTER);
 	}
 
 	/**
 	 * {@code (map 'TYPE f seq...)} as what the designator asks for, the same reading
-	 * {@link #packedVectorCoerce} gives {@code coerce}: a packed element type collects a
-	 * list and builds through the packed helper, and a {@code deftype} alias becomes its
-	 * family's own spelling. Every other form -- a family spelled literally, a computed
-	 * or nil type -- answers {@code cons} itself, which {@code expandMap} lowers.
+	 * {@link #resolvedCoerce} gives {@code coerce}: a packed element type collects a list
+	 * and builds through the packed helper, a {@code deftype} alias becomes its family's
+	 * own spelling, and a length the check of the result's. Every other form -- a family
+	 * spelled literally, a computed or nil type -- answers {@code cons} itself, which
+	 * {@code expandMap} lowers.
 	 * @param cons the map expression
 	 * @param closRegistry the registry whose {@code deftype} expansions resolve alias
 	 * designators, or null for the built-in members only
@@ -612,19 +467,18 @@ public final class ConcatenateForms {
 			return type != null && !isNullResultType(type) && isNullResultType(type, closRegistry)
 					? mapTo(parts, "NULL") : cons;
 		}
-		boolean packed = spec.family() == ResultFamily.VECTOR
-				&& (spec.intWidth() != 0 || spec.packedFloat() || spec.elementType() == ArrayElementTypes.CHARACTER);
-		if (packed) {
-			return packedVectorCall(mapTo(parts, "LIST"), spec.elementType());
+		if (packs(spec)) {
+			return LispMacroExpander.sizedSequence(packedVectorCall(mapTo(parts, "LIST"), spec.elementType()),
+					spec.length());
 		}
-		if (literalResultSpec(parts.get(1), null) != null) {
+		if (spec.length() < 0 && spec.equals(literalResultSpec(parts.get(1), null))) {
 			return cons;
 		}
-		return mapTo(parts, switch (spec.family()) {
+		return LispMacroExpander.sizedSequence(mapTo(parts, switch (spec.family()) {
 			case STRING -> "STRING";
 			case LIST -> "LIST";
 			case VECTOR -> (spec.elementType() == ArrayElementTypes.BIT) ? "BIT-VECTOR" : "VECTOR";
-		});
+		}), spec.length());
 	}
 
 	private static LispVal mapTo(List<LispVal> parts, String type) {
@@ -656,20 +510,8 @@ public final class ConcatenateForms {
 	 * @return true for {@code null}
 	 */
 	public static boolean isNullResultType(LispVal designator, @Nullable ClosRegistry closRegistry) {
-		LispVal current = designator;
-		for (int depth = 0; depth < 8; depth++) {
-			LispVal head = (current instanceof LispCons spec) ? spec.car() : current;
-			if (isNullResultType(head)) {
-				return true;
-			}
-			LispVal expansion = (closRegistry != null && head instanceof LispSymbol sym)
-					? closRegistry.findDeftype(sym.name()) : null;
-			if (expansion == null) {
-				return false;
-			}
-			current = expansion;
-		}
-		return false;
+		LispVal type = LispMacroExpander.sequenceTypeNamed(designator, closRegistry);
+		return isNullResultType(type instanceof LispCons spec ? spec.car() : type);
 	}
 
 	private static @Nullable LispVal unquoted(LispVal form) {
@@ -898,8 +740,12 @@ public final class ConcatenateForms {
 	}
 
 	private static LispVal coerceCall(LispVal value, String type) {
+		return coerceCall(value, new LispSymbol(type));
+	}
+
+	private static LispVal coerceCall(LispVal value, LispVal type) {
 		return listToCons(List.of(new LispSymbol(LispNames.COERCE), value,
-				listToCons(List.of(new LispSymbol(LispNames.QUOTE), new LispSymbol(type)))));
+				listToCons(List.of(new LispSymbol(LispNames.QUOTE), type))));
 	}
 
 	private static LispVal concatCall(LispVal a, LispVal b) {
