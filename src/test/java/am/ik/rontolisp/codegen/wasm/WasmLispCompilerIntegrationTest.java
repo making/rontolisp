@@ -1879,6 +1879,17 @@ class WasmLispCompilerIntegrationTest {
 					.build()
 					.compile(LispReader.readAllFromString(elementStores)));
 		}
+		// A packed struct's constructor over literal defaults is one allocation
+		// (.kb/packed-integer-vectors.md, "Unboxed fast paths"): 200,000 of them measured
+		// 27.4 M fuel, 16.8 M of it the start-up, against 56.2 M as a list of boxes,
+		// each stored by a generic access (2026-12-24, wasmtime 51).
+		assertThat(compileAndRunWithFuel("""
+				(defstruct (regs3 (:type (vector (unsigned-byte 32))) (:constructor initial-regs3 ()))
+				  (a 1) (b 4294967295) (c 3))
+				(let ((s 0))
+				  (dotimes (i 200000) (setq s (logand (+ s (regs3-b (initial-regs3))) 65535)))
+				  (print s))
+				""", 40_000_000L)).isEqualTo("62144");
 		// A false declaration is a trap where the trusted value meets it, never a wrong
 		// value: an int32 the call answers past its range, read in a fused site, and an
 		// octet assigned 256, stored into its raw slot.

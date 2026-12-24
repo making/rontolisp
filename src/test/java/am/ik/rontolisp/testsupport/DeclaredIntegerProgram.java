@@ -24,10 +24,10 @@ public final class DeclaredIntegerProgram {
 	 * word of one made of integers. Walk's loop reads and stores an array a callee widens
 	 * under it, then one made of that integer; swap's exchanges its two arrays each
 	 * round, and twice's first subscript assigns the variable its second read names.
-	 * Mix's registers are a struct that is a packed vector, stored through its accessors
-	 * a pair and two pairs at a time ({@link #ACCESSOR_STORES}). The values are the
-	 * interpreter's, and a JDK's for the hash, the shifts, the masked quotients, rho and
-	 * sched.
+	 * Mix's registers are a struct that is a packed vector, made of literals past the
+	 * fixnum range and stored through its accessors a pair and two pairs at a time
+	 * ({@link #ACCESSOR_STORES}). The values are the interpreter's, and a JDK's for the
+	 * hash, the shifts, the masked quotients, rho and sched.
 	 */
 	public static final String PROGRAM = """
 			(deftype int32 () '(signed-byte 32))
@@ -132,7 +132,7 @@ public final class DeclaredIntegerProgram {
 			                                        (the (signed-byte 64) (aref w 0))))))
 			    s))
 			(defstruct (regs3 (:type (vector (unsigned-byte 32))) (:constructor initial-regs3 ()))
-			  (a 1) (b 2) (c 3))
+			  (a 1) (b 4294967295) (c 3))
 			(deftype regs3 () '(simple-array (unsigned-byte 32) (3)))
 			(defun mix (regs k)
 			  (declare (type regs3 regs) (type (unsigned-byte 32) k))
@@ -161,7 +161,7 @@ public final class DeclaredIntegerProgram {
 			(print (walk (make-array 4 :initial-element -9223372036854775808) 3))
 			(print (swap 5))
 			(print (twice (make-array 2 :initial-element 1) (make-array 2 :initial-element 10)))
-			(print (let ((r (initial-regs3))) (list (mix r 4000000000) (mix r 4000000000) r)))
+			(print (let ((r (initial-regs3))) (list (mix r 4000000000) (mix r 4000000000) r (initial-regs3))))
 			""";
 
 	/** Mix's stores as {@link #PROGRAM} writes them: through the struct's accessors. */
@@ -203,6 +203,6 @@ public final class DeclaredIntegerProgram {
 			(40 #(-9223372036854775807 41 -9223372036854775807 5))
 			(35 #(11 45 22) #(24 12 1))
 			31
-			(4000000002 851277827 #(3705032705 18 851277827))""";
+			(4000000002 851277827 #(3705032705 4294967287 851277827) #(1 4294967295 3))""";
 
 }
