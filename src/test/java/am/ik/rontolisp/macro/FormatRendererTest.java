@@ -48,6 +48,13 @@ class FormatRendererTest {
 			"~[a~;~[x~;y~]~]|1 1", "[~v{ ~}]|2 0", "[~v{ ~}]|2 nil", "[~v{~^x~}]|3 \"ab\"", "[~v{x~:}]|2 0",
 			"~{~v{-~}~^+~:*~}|'(3 4 0)", "~:@{[~a ~a]~}|'(1 2) '(3 4)", "~2{~a,~}|'(1 2 3 4)",
 			"~d ~:d ~@d|-5 -1234567 -7", "~,3f ~,2f|-3.14159 -0.005", "~e ~,3e|0.0 0.0", "~,3,2e|1234.5",
+			// Padding parameters: a run-time one may be nil, which is one not given.
+			"[~va][~v@s][~v,vd][~vx][~8,vr][~v,2f][~v,2e][~,,v$][~va]|nil 1 nil 2 nil nil 3 nil 4 nil 5 nil 1.5 nil 1.5 nil 1.5 4 6",
+			// The static expansion DECLINES these: a column increment, a comma character
+			// or interval read at run time, a parameter past 64 bits, an empty ~{ body.
+			"[~4,3a][~,,2a][~+6d]|nil 1 2", "~,,v:d ~,,',,v:d ~,,v,v:x|#\\. 1234567 2 1234567 #\\_ 4 65536",
+			"~-99999999999999999999a|1", "~{~}~:{~}~@{~}|\"~a,\" '(1 2) \"~a;\" '((1 2) (3)) \"~a.\" 4 5",
+			"~{~a~1,1^~a~}~a~0^~a|'(1 2) 3 4", "~:{~a~:^,~}|'((1) (2) (3))",
 			"~,,,0e ~,3,,-1e ~,3,,2e ~,3,,4e ~,0e|2.5 123.456 123.456 2.5 2.0", "~,3,,0e ~,,,3e|0.0 0.0",
 			"~$ ~,3$ ~2,4$|3.5 3.5 3.5", "~w ~:w ~@w|\"s\" '(1 2) 3",
 			"Expect ~W to be ~:[true~;false~].|'(= (add 1 2) 3) nil", "~:a ~:s|nil nil", "[~10@a]|\"hi\"",

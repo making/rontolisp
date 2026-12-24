@@ -4477,10 +4477,15 @@ cases:
                    (eq (type-of (ci-tof-lib:make-w))
                        (class-name (class-of (ci-tof-lib:make-w))))
                    (type-of 42)))
+      ;; A standard type's name is cl's symbol in a package that uses cl.
+      (print (list (eq (type-of 'x) 'symbol) (eq (type-of (make-hash-table)) 'hash-table)
+                   (eq 'keyword 'cl:keyword) (eq 'restart 'cl:restart) (eq 'structure-object 'cl:structure-object)
+                   (mapcar (lambda (n) (class-name (find-class n))) '(symbol hash-table structure-object))))
       (in-package :cl-user)
     expected: |
       (CI-TOF-LIB:WIDGET CI-TOF-LIB::GADGET CI-TOF-LIB::POINT)
       (T T T T INTEGER)
+      (T T T T T (SYMBOL HASH-TABLE STRUCTURE-OBJECT))
   - name: a-package-own-definition-of-while-wins-over-cl
     sbcl: 'extension: the built-in while macro, and the package of a symbol read before the defmacro'
     source: |
@@ -5369,6 +5374,8 @@ cases:
   - name: runtime-package-member-table
     sbcl: 'implementation-dependent: printing of package objects (keywords, reference/packages.md) and :: vs : prefix'
     source: |
+      ;; A symbol designates a name by its symbol-name, whatever package it is of.
+      (defpackage :ci-mt-own (:use))
       (let ((p (make-package "CI-MT1" :use nil)))
         (print (multiple-value-list (find-symbol "FOO" p)))
         (print (multiple-value-list (intern "FOO" p)))
@@ -5379,14 +5386,14 @@ cases:
         (print (export (intern "FOO" p) p))
         (print (multiple-value-list (find-symbol "FOO" p)))
         (let ((q (make-package "CI-MT2" :use nil)))
-          (print (use-package p q))
+          (print (use-package 'ci-mt-own::ci-mt1 'ci-mt-own::ci-mt2))
           (print (multiple-value-list (find-symbol "FOO" q)))
-          (print (shadow "FOO" q))
+          (print (shadow '(ci-mt-own::foo) q))
           (print (multiple-value-list (find-symbol "FOO" q)))
           (print (package-shadowing-symbols q))
           (print (unintern (find-symbol "FOO" q) q))
           (print (multiple-value-list (find-symbol "FOO" q)))
-          (print (unuse-package p q))
+          (print (unuse-package '(ci-mt-own::ci-mt1) q))
           (print (find-symbol "FOO" q))
           (print (shadowing-import (intern "BAR" p) q))
           (print (multiple-value-list (find-symbol "BAR" q)))
@@ -6365,6 +6372,24 @@ cases:
                    (ci-fmt-rep "[~v{~^x~}]" 3 "ab") (ci-fmt-rep "[~v{x~:}]" 2 0)))
       (princ (ci-fmt-iter "~{~v{-~}~^+~:*~}" '(3 4 0)))
       (terpri)
+      ;; The literal control and the same one at run time, one line when they agree.
+      (defmacro ci-fmt-either (c &rest args)
+        `(let ((lit (format nil ,c ,@args)) (run (apply #'format nil ,c (list ,@args))))
+           (princ (if (equal lit run) lit (list lit run)))
+           (terpri)))
+      ;; ~^ with parameters ends on a zero, two equal ones or three ascending; ~:^ ends
+      ;; the whole ~:{, by itself on the last sublist. A nil parameter is one not given.
+      (ci-fmt-either "~{~1,2,v^~a~}|~:{~v^~a~}|~:{~v,3^~a~}|~{~'x,v^~a~}|~a~2,1^~a~0^~a"
+                     '(0 1 0 2 0 3 3 4) '((nil) (nil 1) (1 2)) '((#\x 1) (3 4) (5 6)) '(#\y 1 #\x 2) 7 8 9)
+      (ci-fmt-either "~:{~a~^-~a~:^; ~}|~:{~v:^~a~}|~:{~2,#,3:^~a~}|~:@{~a~{~a~^,~}~:^; ~}"
+                     '((1 2) (3) (4 5)) '((1 8) (2 3 4) (0) (6 7))
+                     '((1) (2 3 4 5) (3 4) (4 5 6 7 8) ()) '(1 (2 3)) '(4 (5 6)))
+      ;; An empty ~{ body is a control taken from the arguments, a string or a function.
+      (ci-fmt-either "~{~}|~:{~}|~2{~}|~@?|~@{~}" "~a," '(1 2) (formatter "<~a>") '((1 2) (3))
+                     (formatter "~a;") '(4 5 6) (formatter "~a~0^x") 7 "~a." 8 9)
+      ;; A signed parameter, a column increment, a comma character at run time, nil widths.
+      (ci-fmt-either "[~4,3a][~3,,+2@s][~+6d][~,,v,2:d][~v,vd][~va][~v,2f]" nil "ab" 42 #\. 1234567 nil nil 5
+                     nil "c" nil 1.5)
     expected: |
       A=1 S="s" D=42 00007% 1,2 cond=c ~ end
       A | B (00007) 1,234,567
@@ -6379,6 +6404,10 @@ cases:
       TYPE-ERROR[TAIL]
       (<1>(3) <4> <6>|)
       ([  ] [] [xxx] [xx])---+----
+      123|12|16|1|78
+      1-2; 34-5|83|12|12,3; 45,6
+      1,2,|<1><3>|4;5;|7|8.9.
+      [NIL   ][  "ab"][    42][1.23.45.67][5][c][1.50]
   # A run-time control signals where a directive reads past the argument list, as
   # the literal path does and SBCL does; ~@{, ~^, ~# and a forced pass reading
   # nothing still render. ci-fmt-both runs a ~{ body through both paths and prints
@@ -15184,7 +15213,13 @@ cases:
       (print (uiop:with-input (s "ab") (read-char s)))
       (uiop:copy-file "ucont.txt" "ucont-copy.txt")
       (uiop:with-input-file (in "ucont-copy.txt") (print (uiop:slurp-stream-string in)))
-      (print (uiop:safe-read-from-string "(+ 1 2)"))
+      ;; Every value of read-from-string, over all of its arguments.
+      (print (list (multiple-value-list (uiop:safe-read-from-string "(+ 1 2) x"))
+                   (multiple-value-list (uiop:safe-read-from-string "xx(+ 1 2)" :start 2))
+                   (multiple-value-list (uiop:safe-read-from-string "(+ 1 2)xx" :end 7))
+                   (multiple-value-list (uiop:safe-read-from-string "1 b" :preserve-whitespace t))
+                   (multiple-value-list (uiop:safe-read-from-string "" :eof-error-p nil :eof-value :eof))
+                   (handler-case (uiop:safe-read-from-string 42) (type-error () :type-error))))
       (print (uiop:eval-input "(+ 1 2) (* 3 4)"))
       (print (uiop:eval-thunk "(+ 1 2)"))
       (print (uiop:standard-eval-thunk "(+ 1 2)"))
@@ -15198,6 +15233,17 @@ cases:
       (uiop:with-input-file (in "ucont-out.txt")
         (print (uiop:file-stream-p in))
         (print (uiop:file-or-synonym-stream-p in)))
+      ;; An exit out of a macro's body, which its expansion makes a function, leaves the
+      ;; block or the tagbody around the macro.
+      (defun ucont-exit (xs)
+        (dolist (x xs :none)
+          (uiop:with-input (s "abc") (when (eql x 2) (return (read-char s))))))
+      (print (list (ucont-exit '(1 2)) (ucont-exit '(1))))
+      (print (multiple-value-list
+              (block b (uiop:with-safe-io-syntax () (return-from b (floor 7 2))) :after)))
+      (print (let ((n 0))
+               (tagbody again (incf n) (uiop:with-null-input (s) (when (< n 3) (go again))))
+               n))
       (uiop:finish-outputs)
     expected: |
       ("hello" "world")
@@ -15212,7 +15258,7 @@ cases:
       "hello
       world
       "
-      (+ 1 2)
+      (((+ 1 2) 8) ((+ 1 2) 9) ((+ 1 2) 7) (1 1) (:EOF 0) :TYPE-ERROR)
       12
       3
       3
@@ -15220,6 +15266,9 @@ cases:
       "q"
       T
       T
+      (#\a :NONE)
+      (3 1)
+      3
   - name: uiop-temporary-files-staging-and-null-streams
     sbcl: 'harness: SBCL''s *default-pathname-defaults* is #P"" under the driver, so uiop temp files fail'
     # The temporary-file / staging / null-stream half of uiop/stream --
@@ -15232,9 +15281,21 @@ cases:
       (print (let ((p (uiop:with-temporary-file (:stream s :pathname p :directory "" :keep t)
                           (write-string "kept" s) p)))
               (and (probe-file p) t)))
-      (print (let ((p (uiop:with-temporary-file (:stream s :pathname p :directory "" :direction ':output)
-                          (write-string "gone" s) p)))
-              (and (probe-file p) t)))
+      ;; Every value of the body is the call's, and so is an exit's.
+      (print (multiple-value-bind (p n)
+                 (uiop:with-temporary-file (:stream s :pathname p :directory "" :direction ':output)
+                   (write-string "gone" s)
+                   (values p 2))
+               (list n (and (probe-file p) t))))
+      (print (multiple-value-bind (p there)
+                 (uiop:call-with-temporary-file (lambda (p) (values p (and (probe-file p) t)))
+                                                :want-stream-p nil :directory "")
+               (list there (and (probe-file p) t))))
+      (print (multiple-value-list
+              (block b
+                (uiop:with-temporary-file (:pathname p :directory "")
+                  (when p (return-from b (floor 7 2))))
+                :after)))
       (let* ((p "u360staged.txt")
              (tp (uiop:tmpize-pathname p)))
         (print (subseq (pathname-name tp) 0 10))
@@ -15249,7 +15310,9 @@ cases:
       (print (uiop:null-device-pathname))
     expected: |
       T
-      NIL
+      (2 NIL)
+      (T NIL)
+      (3 1)
       "u360staged"
       "txt"
       "hello"
@@ -15373,6 +15436,20 @@ cases:
       (print (mapcar (lambda (s) (not (null (fboundp s))))
                      '(ci-dsh-main::ap-p ci-dsh-core::ap-p ci-dsh-main::copy-ap ci-dsh-core::copy-ap
                        ci-dsh-main::cp-subs ci-dsh-core::cp-subs)))
+      ;; A keyword or an uninterned symbol names a structure or a slot by its name alone.
+      ;; A nil :conc-name makes the accessor the slot's own symbol, an empty string a name
+      ;; interned here.
+      (defstruct :dsk #:a ci-dsh-core::b)
+      (defstruct #:dsg x)
+      (defstruct (dsn (:conc-name nil)) ci-dsh-core::dsn-x (dsn-y 4))
+      (defstruct (dse (:conc-name "")) ci-dsh-core::dse-x)
+      (let ((k (make-dsk :a 1 :b 2))
+            (n (make-dsn :dsn-x 3)))
+        (setf (ci-dsh-core::dsn-x n) 5)
+        (print (list (dsk-a k) (dsk-b (copy-dsk k)) (dsk-p k) (typep k :dsk) (dsg-x (make-dsg :x 6))
+                     (ci-dsh-core::dsn-x n) (dsn-y n) (dse-x (make-dse :dse-x 7)))))
+      (print (mapcar (lambda (s) (not (null (fboundp s))))
+                     '(cl-user::make-dsk ci-dsh-main::dsn-x ci-dsh-core::dsn-y ci-dsh-core::dse-x)))
       (in-package :cl-user)
     expected: |
       (T NIL T NIL)
@@ -15383,6 +15460,8 @@ cases:
       (T 3 T T NIL)
       (4 5 5 7)
       (T NIL T NIL T NIL)
+      (1 2 T T 6 5 4 7)
+      (NIL NIL NIL NIL)
   - name: defstruct-print-object-and-print-function
     # The two printer options ride the print-object seam: (:print-object fn) takes
     # (object stream), the CLtL1 (:print-function fn) an extra depth (0 -- nothing
@@ -22369,6 +22448,51 @@ cases:
                (setf (char c 4) #\語)
                (list c s (length c) (string= c s) (char-code (char c 2))
                      (position #\t c :from-end t))))
+      ;; A vector with storage of its own -- make-string here, as make-array of
+      ;; characters and a building coerce make it -- is read whole, written by each
+      ;; store and read whole again: a later reading answers what the stores left.
+      ;; The compiled wasm backends leave it a string in string form behind the
+      ;; first whole reading and make the vector again at the store.
+      (defmacro %sid-after (&body body)
+        `(let* ((s (replace (make-string 6) "abcdef")) (a s) (whole (string= s "abcdef")))
+           (list whole (progn ,@body) s (eq s a) (equal s a) (simple-string-p s))))
+      (print (list (%sid-after (setf (char s 0) #\X)) (%sid-after (setf (aref s 2) #\X))
+                   (%sid-after (setf (elt s 3) #\X)) (%sid-after (setf (row-major-aref s 4) #\X))))
+      (print (list (%sid-after (replace s "12" :start1 3)) (%sid-after (fill s #\- :start 4))
+                   (%sid-after (nstring-upcase s)) (%sid-after (sort s #'char>))))
+      (print (list (%sid-after (nreverse s)) (%sid-after (map-into s #'char-upcase s))
+                   (%sid-after (setf (subseq s 0 2) "ZZ"))
+                   (%sid-after (char-code (setf (char s 2) #\日)))))
+      (print (%sid-after (with-input-from-string (in "123456789")
+                           (read-sequence s in :start 1 :end 4))))
+      ;; A store between two whole readings, each time: an element read sees it too.
+      (print (let ((buf (make-string 8 :initial-element #\a)) (hits 0))
+               (dotimes (i 8)
+                 (setf (char buf i) #\b)
+                 (when (string= buf "bbbbaaaa") (setq hits (+ hits 1)))
+                 (when (char= (aref buf i) #\b) (setq hits (+ hits 100))))
+               (list buf hits (length buf))))
+      ;; Its shape is a simple string's before the reading, behind it and behind a store.
+      (print (let ((s (replace (make-string 3) "abc")))
+               (list (%sid-shape s) (string= s "abc") (%sid-shape s)
+                     (progn (setf (char s 1) #\-) (%sid-shape s)) s)))
+      ;; A view of it writes through to it and reads its stores, read whole or not.
+      (print (let* ((s (replace (make-string 6) "abcdef"))
+                    (v (make-array 3 :element-type 'character :displaced-to s
+                                     :displaced-index-offset 2)))
+               (list (string= s "abcdef") (eq (array-displacement v) s)
+                     (progn (setf (char v 0) #\C) (copy-seq s))
+                     (progn (setf (char s 3) #\D) (copy-seq v))
+                     (string= v "CDe") (eq (array-displacement v) s))))
+      ;; A fill pointer or the adjustable flag keeps the vector as it is: the slots
+      ;; past the fill pointer are read, and the flag answered, after a whole reading.
+      (print (let ((fp (make-array 6 :element-type 'character :fill-pointer 3
+                                     :initial-contents "abcdef"))
+                   (adj (make-array 3 :element-type 'character :adjustable t
+                                      :initial-contents "abc")))
+               (list (string= fp "abc") (progn (vector-push #\X fp) (copy-seq fp)) (aref fp 4)
+                     (string= adj "abc") (adjustable-array-p adj)
+                     (let ((a2 (adjust-array adj 5 :initial-element #\z))) (list a2 (eq a2 adj))))))
     expected: |
       ("Xbcdef" "Xbcdef")
       ("Zello" "Zello")
@@ -22405,6 +22529,14 @@ cases:
       (T "hello World" "WorlD" T T)
       ("ABC" "ABCzz" NIL CHARACTER)
       ("日x語t語xt" "日本語text" 7 NIL 35486 6)
+      ((T #\X "Xbcdef" T T T) (T #\X "abXdef" T T T) (T #\X "abcXef" T T T) (T #\X "abcdXf" T T T))
+      ((T "abc12f" "abc12f" T T T) (T "abcd--" "abcd--" T T T) (T "ABCDEF" "ABCDEF" T T T) (T "fedcba" "fedcba" T T T))
+      ((T "fedcba" "fedcba" T T T) (T "ABCDEF" "ABCDEF" T T T) (T "ZZ" "ZZcdef" T T T) (T 26085 "ab日def" T T T))
+      (T 4 "a123ef" T T T)
+      ("bbbbbbbb" 801 8)
+      ((T NIL NIL (NIL 0) (3)) T (T NIL NIL (NIL 0) (3)) (T NIL NIL (NIL 0) (3)) "a-c")
+      (T T "abCdef" "CDe" T T)
+      (T "abcX" #\e T T ("abczz" T))
   - name: string-case-ops-full-unicode
     source: |
       ;; string-upcase / string-downcase / string-capitalize are defined by CLHS
@@ -28982,7 +29114,8 @@ cases:
   # compile-time warning (compiler/BuiltinCallArity): the compiled lowerings dropped a
   # surplus ((car x 2) answered the car) or failed the compile ((nth x)), and the
   # interpreter itself answered (minusp 1 2) and said "Index 1 out of bounds" for (1+).
-  # The shape is the operator's standard lambda list, so (< 1 2 3) stays legal.
+  # The shape is the operator's standard lambda list, so (< 1 2 3) stays legal. A
+  # car/cdr composition is judged too, and reports as its function value does.
   - name: direct-builtin-call-wrong-count-signals-program-error
     sbcl: 'implementation-dependent: condition report text'
     source: |
@@ -28997,7 +29130,9 @@ cases:
       (print (ci-wc-report (lambda () (1+))))
       (print (ci-wc-report (lambda () (floor 1 2 3))))
       (print (ci-wc-report (lambda () (gethash 1))))
-      (print (list (< 1 2 3) (gethash 1 (make-hash-table) 3) (logand 1 3 7) (char= #\a #\a #\a)))
+      (print (let ((n 0)) (list (ci-wc-report (lambda () (cadr '(1 2) (incf n)))) n)))
+      (print (list (ci-wc-report (lambda () (cddddr))) (ci-wc-report (lambda () (eval '(caar nil nil))))))
+      (print (list (< 1 2 3) (gethash 1 (make-hash-table) 3) (logand 1 3 7) (char= #\a #\a #\a) (cadr '(1 2))))
     expected: |
       "CAR expects 1 argument, got 2"
       "NTH expects 2 arguments, got 1"
@@ -29007,7 +29142,9 @@ cases:
       "1+ expects 1 argument, got 0"
       "FLOOR expects at most 2 arguments, got 3"
       "GETHASH expects at least 2 arguments, got 1"
-      (T 3 1 T)
+      ("Function expects 1 argument, got 2" 1)
+      ("Function expects 1 argument, got 0" "Function expects 1 argument, got 2")
+      (T 3 1 T 2)
 
   # A built-in's FUNCTION VALUE with a count its call shape rules out reports what its
   # direct call reports: the interpreter's Java body spelled its own range ("1 to 2"),
@@ -44415,12 +44552,21 @@ standalone:
         (write-char #\z e)
         (print (fresh-line e))
         (force-output e))
+      ;; Standard output, as a function value's t names it, is the variable's value.
+      (print (with-output-to-string (*standard-output*)
+               (princ "flo-1")
+               (funcall #'format t "~&~a" "flo-2")
+               (apply 'format (list t "~a" 3))
+               (eval '(format t "~&flo-~a" 4))))
     stdout: |
       NIL
       T
       NIL
       NIL
       T
+      "flo-1
+      flo-23
+      flo-4"
     stderr: |
       fle-1
       fle-2
@@ -45053,6 +45199,21 @@ standalone:
         (remove-method #'gfp-fn m)
         (print (list (find-method #'gfp-fn nil '(string) nil)
                      (handler-case (gfp-fn "s") (error () :no-method)) (gfp-fn 1))))
+      ;; find-method of a defmethod's or a :method's method: its metaobject, by class and
+      ;; eql specializers. As many specializers as required arguments, whatever errorp says.
+      (defgeneric gfp-find (x y) (:method ((x symbol) y) :symbol))
+      (defparameter *gfp-find* (defmethod gfp-find :before ((x integer) (y (eql :k))) :before))
+      (flet ((find-one (qualifiers specializers &optional (errorp t))
+               (handler-case (find-method #'gfp-find qualifiers specializers errorp)
+                 (error () :signaled))))
+        (let ((integer (find-class 'integer)))
+          (print (list (eq (find-one '(:before) (list integer '(eql :k))) *gfp-find*)
+                       (eq (find-one '(:before) (list integer (intern-eql-specializer :k))) *gfp-find*)
+                       (mapcar #'class-name
+                               (method-specializers (find-one nil (mapcar #'find-class '(symbol t)))))
+                       (find-one nil (list integer (find-class t)))
+                       (find-one nil (list integer (find-class t)) nil)
+                       (find-one '(:before) (list integer) nil)))))
       ;; A defmethod's value is its method's metaobject, the one compute-applicable-methods
       ;; answers.
       (defgeneric gfp-value (x))
@@ -45079,6 +45240,7 @@ standalone:
       (NIL :SIGNALED)
       ((:STRING "s") T)
       (NIL :NO-METHOD :INTEGER)
+      (T T (SYMBOL T) :SIGNALED NIL :SIGNALED)
       ((:SYMBOL) NIL (:AROUND) T)
   # Alone: what cl-user reaches is one answer for the whole compile, and the corpus keeps
   # it pristine. A program that never leaves cl-user reads through it all the same.

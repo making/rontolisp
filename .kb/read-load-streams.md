@@ -389,8 +389,14 @@ Pinned by `ReadFromStringLambdaListFixture` (`.PROGRAM`, sbcl's answers, ci-spec
   (`conditionNarrowing`, `WasmLispCompiler.usedLayoutTags`).
 - **A `load` that cannot open its file signals a `file-error` on every backend**, reporting
   `LOAD: cannot open file <namestring>` (`expandLoadFileErrorSignal`; `isRawLoadCall`; `LOAD` is in
-  `FILE_ERROR_SITES`). `require` and ASDF components keep `cannot read file <resolved>`. A top-level
-  literal `(load "missing.lisp")` still fails the compile in `LoadInliner`.
+  `FILE_ERROR_SITES`). So does one whose file cannot be read: a DIRECTORY opens on Preview 1, and the
+  errno of `fd_read` is the answer then, its count being what the last write left (`_load`; dropped,
+  it read forever). The component answers T for a directory, an empty file to it: `adapter.wat`'s
+  `fd_read` drops the read's own result. `_load` closes what it opened -- the adapter has 64 slots.
+  Tests: `WasmLispCompilerIntegrationTest#loadMultipleForms`,
+  `#loadRefusesAFormTheTextEndsInsideOrAStrayCloseParen`. `require` and ASDF components keep
+  `cannot read file <resolved>`. A top-level literal `(load "missing.lisp")` still fails the compile
+  in `LoadInliner`.
 - **`with-open-file` closes only a stream** when its open may answer nil (`buildWithOpenFileFrom`'s
   `mayBeNil`, CL's `(when var (close var))`); `close` of nil is a `type-error` ("The stream
   operators that take a stream" in `.kb/error-handling.md`).
@@ -1136,6 +1142,17 @@ no `structure-object`/`standard-object` enumeration and no `%class-slot-defs` an
   `WasmLispCompilerIntegrationTest#openStreamPAnswersNilAfterCloseOnPreview1` /
   `#componentOpenStreamPAnswersNilAfterClose` (both splices included) and the two ci-spec
   cases above.
+- **A wasm program of two `close` sites or more shares one close** (2026-12-25): `%close-runtime`
+  (`LispMacroExpander.closeRuntimeWrapper`, the whole of a close from the check of its argument to
+  the descriptor), injected beside the other shared runtimes ([position-runtime.md](position-runtime.md)).
+  The gate `sharesCloseRuntime` counts `close` and the four stream macros over it in the program of
+  a module with stream values; one site stays in line, byte-identical. An `unwind-protect` spells
+  its cleanup twice, so a site in one paid for two. The JVM keeps a close at each site.
+  - A site 179 -> 2 B (`WasmLispCompilerTest#aLengthSiteDoesNotCarryItsOwnCopyOfTheSharedDispatch`).
+    Raw / gzip -9: hello-clack Worker 533,634 -> 530,502 / 230,351 -> 229,662, httpbin-ningle Worker
+    1,084,625 -> 1,084,216 / 442,918 -> 442,819, `targets.star` 173,144 -> 173,006, a program of
+    `uiop:with-temporary-file` 455,498 -> 452,989.
+  - It grows a program that spells two sites and reaches one, by 14 B.
 
 Pinned by `LispEvaluatorTest#evalStreamp`/`#theStreamAndReadtableTypeNamesResolve`,
 `JvmLispCompilerTest#compileAndRunTheMissingStandardNames`, its WASM twin, ci-spec

@@ -1409,6 +1409,11 @@ final class WasmRuntimeBuilder {
 		w.writeUnsignedLeb128(idx);
 	}
 
+	private static void i32(WasmWriter w, int value) {
+		w.write(Instruction.I32_CONST);
+		w.writeSignedLeb128(value);
+	}
+
 	private static void refTest(WasmWriter w, int local, int typeIndex) {
 		getLocal(w, local);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
@@ -5674,6 +5679,9 @@ final class WasmRuntimeBuilder {
 		w.write(Instruction.UNREACHABLE);
 	}
 
+	/** The bytes of a line {@code _read_line} makes room for at a time. */
+	private static final int LINE_BLOCK_BYTES = 4096;
+
 	/**
 	 * Builds the _read_line helper function body. Reads one line from the given file
 	 * descriptor (0 = stdin) a character at a time through {@code _read_char}, so a line
@@ -5685,61 +5693,65 @@ final class WasmRuntimeBuilder {
 	 * 1 when end of file, not a newline, ended it -- in
 	 * {@link WasmLispCompiler#READ_LINE_END_ADDR}, where {@code %read-line-pair} reads it
 	 * right after the call; a program that cannot lower a {@code read-line} producer
-	 * keeps the body byte for byte.
+	 * keeps the body byte for byte. With {@code speed} the memory is grown for a block of
+	 * the line at a time and not for each character.
 	 */
-	static byte[] buildReadLineBody(WasmLispCompiler.StringTable st, boolean recordsLineEnd) {
+	static byte[] buildReadLineBody(WasmLispCompiler.StringTable st, boolean recordsLineEnd, boolean speed) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 
 		// Param: 0=fd (i32)
-		// Locals: 1=heap_ptr (i32), 2=pos (i32), 3=nread (i32), 4=eof_flag (i32),
-		// 5=rec (i32), 6=cursor (i32), 7=endp (i32), 8=llen (i32) (5-8 only for the
-		// string-stream branch; 2 and 3 are reused there as scan/copy cursors, and the
-		// fd path reuses 3 as the code point and 5 as the store cursor), 9=c (ref)
+		// Locals: 1=heap (i32), 2=cur (i32), 3=cp (i32), 4=eof (i32), 5=limit (i32), 9=c
+		// (ref); the string-stream branch uses 1-3 and 5-8 its own way
 		w.write(2);
 		w.write(8);
 		w.write(Type.I32);
 		w.write(1);
 		w.writeRefType(true, Type.EQ.code());
-		final int CP = 3, CUR = 5, C = 9;
+		final int FD = 0, HEAP = 1, CUR = 2, CP = 3, EOF = 4, LIMIT = 5, C = 9;
 
 		// A negative fd is a string input stream (see WasmStringStreamRuntimeBuilder):
 		// return the next line of its [cursor, end) byte range as a fresh quote-framed
 		// heap string, or nil at end of input.
 		emitReadLineFromStringStream(w, recordsLineEnd);
 
-		// heap_ptr = memory[HEAP_PTR_ADDR]
-		w.write(Instruction.I32_CONST);
-		w.writeSignedLeb128(WasmLispCompiler.HEAP_PTR_ADDR);
+		// heap = HEAP_PTR ; cur = heap + 1, past the opening quote
+		i32(w, WasmLispCompiler.HEAP_PTR_ADDR);
 		w.write(Instruction.I32_LOAD, 0x02, 0x00);
-		w.write(Instruction.SET_LOCAL);
-		w.writeUnsignedLeb128(1);
-
-		// memory[heap_ptr] = 0x22 ('"' prefix)
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(1);
-		w.write(Instruction.I32_CONST);
-		w.writeSignedLeb128(0x22);
-		w.write(Instruction.I32_STORE8, 0x00, 0x00);
-
-		// pos = 1
-		w.write(Instruction.I32_CONST);
-		w.writeSignedLeb128(1);
-		w.write(Instruction.SET_LOCAL);
-		w.writeUnsignedLeb128(2);
-
-		// eof_flag = 0
-		w.write(Instruction.I32_CONST);
-		w.writeSignedLeb128(0);
-		w.write(Instruction.SET_LOCAL);
-		w.writeUnsignedLeb128(4);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(HEAP);
+		i32(w, 1);
+		w.write(Instruction.I32_ADD);
+		setLocal(w, CUR);
 
 		// Loop: one character at a time. _read_char takes the fd's pushback first and
 		// decodes as every character stream decodes; end of file answers null.
-		w.write(Instruction.BLOCK, 0x40); // block $break
-		w.write(Instruction.LOOP, 0x40); // loop $continue
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(0);
+		w.write(Instruction.LOOP, 0x40); // $char
+		// Room for four bytes and the closing quote -- in front of the read, so that a
+		// line of no character has it too: HEAP_PTR can stand at the end of the memory,
+		// and nothing of the line is written before.
+		if (speed) {
+			// limit, 0 at first: up to here a character starts with the room made
+			getLocal(w, CUR);
+			getLocal(w, LIMIT);
+			w.write(Instruction.I32_GE_U);
+			w.write(Instruction.IF, 0x40);
+		}
+		WasmEmitHelper.emitGrowHeapTo(w, () -> {
+			getLocal(w, CUR);
+			if (speed) {
+				i32(w, LINE_BLOCK_BYTES);
+				w.write(Instruction.I32_ADD);
+				w.write(Instruction.TEE_LOCAL);
+				w.writeUnsignedLeb128(LIMIT);
+			}
+			i32(w, 5);
+			w.write(Instruction.I32_ADD);
+		});
+		if (speed) {
+			w.write(Instruction.END);
+		}
+		getLocal(w, FD);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
 		w.write(Instruction.REF_NULL);
 		w.writeHeapType(Type.EQ.code());
@@ -5747,22 +5759,15 @@ final class WasmRuntimeBuilder {
 		w.writeHeapType(Type.EQ.code());
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_READ_CHAR);
-		w.write(Instruction.SET_LOCAL);
-		w.writeUnsignedLeb128(C);
-		// if c is null: set eof_flag, break
-		w.write(Instruction.GET_LOCAL);
+		w.write(Instruction.TEE_LOCAL);
 		w.writeUnsignedLeb128(C);
 		w.write(Instruction.REF_IS_NULL);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(EOF);
+		w.write(Instruction.I32_EQZ);
 		w.write(Instruction.IF, 0x40);
-		w.write(Instruction.I32_CONST);
-		w.writeSignedLeb128(1);
-		w.write(Instruction.SET_LOCAL);
-		w.writeUnsignedLeb128(4);
-		w.write(Instruction.BR, 2);
-		w.write(Instruction.END);
-		// cp = c.code ; a newline ends the line
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(C);
+		// cp = c.code ; a newline ends the line, anything else is stored as UTF-8
+		getLocal(w, C);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
 		w.writeHeapType(WasmLispCompiler.TYPE_CHAR);
 		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
@@ -5770,116 +5775,65 @@ final class WasmRuntimeBuilder {
 		w.writeUnsignedLeb128(0);
 		w.write(Instruction.TEE_LOCAL);
 		w.writeUnsignedLeb128(CP);
-		w.write(Instruction.I32_CONST);
-		w.writeSignedLeb128(0x0A);
-		w.write(Instruction.I32_EQ);
-		w.write(Instruction.BR_IF, 1);
-		// room for four bytes and the closing quote: cur = heap_ptr + pos
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(1);
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(2);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.SET_LOCAL);
-		w.writeUnsignedLeb128(CUR);
-		WasmEmitHelper.emitGrowHeapTo(w, () -> {
-			w.write(Instruction.GET_LOCAL);
-			w.writeUnsignedLeb128(CUR);
-			w.write(Instruction.I32_CONST);
-			w.writeSignedLeb128(5);
-			w.write(Instruction.I32_ADD);
-		});
-		// store cp's UTF-8 bytes; pos = cur - heap_ptr
-		WasmStringRuntimeBuilder.emitUtf8Encode(w, CP, CUR);
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(CUR);
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(1);
-		w.write(Instruction.I32_SUB);
-		w.write(Instruction.SET_LOCAL);
-		w.writeUnsignedLeb128(2);
-		w.write(Instruction.BR, 0); // continue loop
-		w.write(Instruction.END); // end loop
-		w.write(Instruction.END); // end block
-
-		// if pos > 1 && memory[heap_ptr + pos - 1] == 0x0D: pos-- -- strip one
-		// trailing carriage return for CRLF parity with BufferedReader.readLine
-		// (the interpreter and JVM backends strip it the same way; without this,
-		// CRLF-terminated socket lines -- e.g. HTTP -- keep a trailing \r and a
-		// blank CRLF line never compares string= to "").
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(2);
-		w.write(Instruction.I32_CONST);
-		w.writeSignedLeb128(1);
-		w.write(Instruction.I32_GT_S);
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(1);
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(2);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.I32_CONST);
-		w.writeSignedLeb128(1);
-		w.write(Instruction.I32_SUB);
-		w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
-		w.write(Instruction.I32_CONST);
-		w.writeSignedLeb128(0x0D);
-		w.write(Instruction.I32_EQ);
-		w.write(Instruction.I32_AND);
+		i32(w, '\n');
+		w.write(Instruction.I32_NE);
 		w.write(Instruction.IF, 0x40);
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(2);
-		w.write(Instruction.I32_CONST);
-		w.writeSignedLeb128(1);
-		w.write(Instruction.I32_SUB);
-		w.write(Instruction.SET_LOCAL);
-		w.writeUnsignedLeb128(2);
+		WasmStringRuntimeBuilder.emitUtf8Encode(w, CP, CUR);
+		w.write(Instruction.BR, 2); // $char
 		w.write(Instruction.END);
+		w.write(Instruction.END);
+		w.write(Instruction.END); // $char
 
 		if (recordsLineEnd) {
-			// memory[READ_LINE_END_ADDR] = eof_flag: end of file ended the line
-			w.write(Instruction.I32_CONST);
-			w.writeSignedLeb128(WasmLispCompiler.READ_LINE_END_ADDR);
-			w.write(Instruction.GET_LOCAL);
-			w.writeUnsignedLeb128(4);
+			// memory[READ_LINE_END_ADDR] = eof: end of file ended the line
+			i32(w, WasmLispCompiler.READ_LINE_END_ADDR);
+			getLocal(w, EOF);
 			w.write(Instruction.I32_STORE, 0x02, 0x00);
 		}
-		// if pos == 1 && eof_flag: return ref.null eq (nil)
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(2);
-		w.write(Instruction.I32_CONST);
-		w.writeSignedLeb128(1);
+		// if cur == heap + eof -- the end of file and no character, cur being past heap:
+		// return ref.null eq (nil)
+		getLocal(w, CUR);
+		getLocal(w, HEAP);
+		getLocal(w, EOF);
+		w.write(Instruction.I32_ADD);
 		w.write(Instruction.I32_EQ);
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(4);
-		w.write(Instruction.I32_AND);
 		w.write(Instruction.IF);
 		w.writeRefType(true, Type.EQ.code());
 		w.write(Instruction.REF_NULL);
 		w.writeHeapType(Type.EQ.code());
 		w.write(Instruction.ELSE);
 
-		// memory[heap_ptr + pos] = 0x22 ('"' suffix)
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(1);
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(2);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.I32_CONST);
-		w.writeSignedLeb128(0x22);
+		// memory[heap] = '"', in front of the strip, which reads it where the line is
+		// empty
+		getLocal(w, HEAP);
+		i32(w, '"');
 		w.write(Instruction.I32_STORE8, 0x00, 0x00);
+		// cur -= memory[cur - 1] == '\r' -- strip one trailing carriage return for CRLF
+		// parity with BufferedReader.readLine (the interpreter and JVM backends strip it
+		// the same way; without this, CRLF-terminated socket lines -- e.g. HTTP -- keep a
+		// trailing \r and a blank CRLF line never compares string= to "").
+		getLocal(w, CUR);
+		getLocal(w, CUR);
+		i32(w, 1);
+		w.write(Instruction.I32_SUB);
+		w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
+		i32(w, '\r');
+		w.write(Instruction.I32_EQ);
+		w.write(Instruction.I32_SUB);
+		setLocal(w, CUR);
 
-		// HEAP_PTR is NOT advanced: _str_fresh copies the line into a fresh GC array, so
-		// leaving HEAP_PTR at heap_ptr (a stack pop) reuses the scratch for the next
-		// build.
-		// return _str_fresh(heap_ptr, pos + 1) -- a runtime string gets a fresh counter
-		// id
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(1); // offset
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(2); // pos
-		w.write(Instruction.I32_CONST);
-		w.writeSignedLeb128(1);
-		w.write(Instruction.I32_ADD); // length = pos + 1
+		// memory[cur] = '"' ; return _str_fresh(heap, cur + 1 - heap). HEAP_PTR is NOT
+		// advanced: _str_fresh copies the line into a fresh GC array, so leaving it at
+		// heap (a stack pop) reuses the scratch for the next build.
+		getLocal(w, CUR);
+		i32(w, '"');
+		w.write(Instruction.I32_STORE8, 0x00, 0x00);
+		getLocal(w, HEAP);
+		getLocal(w, CUR);
+		i32(w, 1);
+		w.write(Instruction.I32_ADD);
+		getLocal(w, HEAP);
+		w.write(Instruction.I32_SUB);
 		WasmEmitHelper.emitStrFreshCall(w);
 
 		w.write(Instruction.END); // end if/else

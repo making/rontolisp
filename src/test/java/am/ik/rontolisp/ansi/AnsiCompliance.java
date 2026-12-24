@@ -6,6 +6,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -141,7 +142,15 @@ public final class AnsiCompliance {
 		// The chapter runs in a scratch directory of its own: the files/streams chapters
 		// create, rename and delete files in the working directory, and a run must not
 		// leave that litter in the repository root.
+		// The suite runs in its sandbox/, whose data files the tests open, load and
+		// delete,
+		// so each start of a chapter gets them afresh.
 		Path work = Files.createDirectories(workRoot.resolve(chapter + suffix(backend)));
+		try (var sandbox = Files.list(suite.resolve("sandbox"))) {
+			for (Path file : sandbox.toList()) {
+				Files.copy(file, work.resolve(file.getFileName().toString()), StandardCopyOption.REPLACE_EXISTING);
+			}
+		}
 		List<String> command = new ArrayList<>(
 				List.of(ProcessHandle.current().info().command().orElse("java"), "-cp", classpath, "-Xss64m"));
 		if (backend != null) {

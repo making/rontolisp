@@ -5852,7 +5852,10 @@ class JvmLispCompilerTest {
 				  (print (uiop:with-input (s "ab") (read-char s)))
 				  (uiop:copy-file (concatenate 'string base "s.txt") (concatenate 'string base "c.txt"))
 				  (print (uiop:read-file-string (concatenate 'string base "c.txt")))
-				  (print (uiop:safe-read-from-string "(+ 1 2)"))
+				  (print (multiple-value-list (uiop:safe-read-from-string "xx(+ 1 2) x" :start 2)))
+				  (print (handler-case (uiop:safe-read-from-string 42) (type-error () :type-error)))
+				  (print (multiple-value-list
+				          (block b (uiop:with-safe-io-syntax () (return-from b (floor 7 2))) :after)))
 				  (print (uiop:eval-input "(+ 1 2) (* 3 4)"))
 				  (print (uiop:eval-thunk "(+ 1 2)"))
 				  (print (uiop:standard-eval-thunk "(+ 1 2)"))
@@ -5875,7 +5878,9 @@ class JvmLispCompilerTest {
 				"hello
 				world
 				"
-				(+ 1 2)
+				((+ 1 2) 10)
+				:TYPE-ERROR
+				(3 1)
 				12
 				3
 				3
@@ -5900,14 +5905,15 @@ class JvmLispCompilerTest {
 				  (print (let ((p (uiop:with-temporary-file (:stream s :pathname p :directory base :keep t)
 				                    (write-string "kept" s) p)))
 				          (and (probe-file p) t)))
-				  (print (let ((p (uiop:with-temporary-file (:stream s :pathname p :directory base)
-				                    (write-string "gone" s) p)))
-				          (and (probe-file p) t)))
-				  (print (let ((p (uiop:call-with-temporary-file
-				                  (lambda (pn) pn)
-				                  :want-stream-p nil :want-pathname-p t
-				                  :directory base)))
-				          (and (probe-file p) t)))
+				  (print (multiple-value-bind (p n)
+				             (uiop:with-temporary-file (:stream s :pathname p :directory base)
+				               (write-string "gone" s) (values p 2))
+				           (list n (and (probe-file p) t))))
+				  (print (multiple-value-bind (p there)
+				             (uiop:call-with-temporary-file
+				              (lambda (pn) (values pn (and (probe-file pn) t)))
+				              :want-stream-p nil :want-pathname-p t :directory base)
+				           (list there (and (probe-file p) t))))
 				  (let* ((p (concatenate 'string base "staged.txt"))
 				         (tp (uiop:tmpize-pathname p)))
 				    (print (subseq (pathname-name tp) 0 10))
@@ -5923,8 +5929,8 @@ class JvmLispCompilerTest {
 				  (print (uiop:null-device-pathname)))
 				""".formatted(dir))).isEqualTo("""
 				T
-				NIL
-				NIL
+				(2 NIL)
+				(T NIL)
 				"staged-tmp"
 				"txt"
 				"hello"
@@ -6200,8 +6206,10 @@ class JvmLispCompilerTest {
 				(princ "|")
 				(princ (with-input-from-string (s "l") (if (funcall #'listen s) "ready" "empty")))
 				(princ "|")
-				(princ (with-output-to-string (*standard-output*) (funcall #'princ 'dyn)))
-				(princ "|done")""")).isEqualTo("FOO|(A B)|Z\n|\n|ab\n-c|hi\n|xyz|lon|one|c|p|ready|DYN|done");
+				(princ (with-output-to-string (*standard-output*)
+				          (funcall #'princ 'dyn)
+				          (funcall #'format t "~&~a" 1)))
+				(princ "|done")""")).isEqualTo("FOO|(A B)|Z\n|\n|ab\n-c|hi\n|xyz|lon|one|c|p|ready|DYN\n1|done");
 	}
 
 	@Test

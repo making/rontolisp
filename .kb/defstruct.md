@@ -295,6 +295,13 @@ Expansion is POST-resolution and sees only the resolved name, so:
   in `optima`, the name exported by `optima.core`, defined `optima.core::and-pattern-p` and
   `(optima:match ...)` failed `OPTIMA::AND-PATTERN-P is undefined`. Pinned by ci-spec
   `defstruct-derived-names-intern-in-the-current-package` (`:include` and `:conc-name` too).
+- **A keyword or uninterned structure name** (`(defstruct :kst ...)`, `(defstruct #:ust ...)`) belongs to
+  no package its derived names could follow, so it gets the option too; the names take the symbol's name
+  without the marker.
+- **A nil `:conc-name` makes an accessor its slot's own symbol** (CLHS), another package's too; an empty
+  string is a prefix and interns the name (`accessorIsSlotSymbol`). The summaries follow: a keep key for
+  that spelling, an opaque slot flow. Not matched: under a KEYWORD slot SBCL's accessor is the keyword
+  itself, here a name in the current package.
 - **A bundled library spells the option itself**: `(defstruct (torch::%tensor (:%intern-package "TORCH") ...))`.
   The shipped sources are written in `cl-user` and call `torch::%tensor-...`, which is what a qualified
   name did for everyone until 2026-11-05 (SBCL 2.2.9 interns `MAKE-Q` in `cl-user` for

@@ -65,21 +65,26 @@ nil answering nil (`WasmRemfTailCompiler`, `JvmRemfTailCompiler`, `%REMF-TAIL` i
 
 | Module | Before | After |
 | --- | --- | --- |
-| hello-clack Worker | 533,294 / 230,243 | 516,020 / 229,043 |
-| hello-ningle Worker | 1,078,122 / 438,832 | 1,051,347 / 437,363 |
-| httpbin Worker | 120,077 / 54,326 | 119,661 / 54,256 |
-| Java `HttpServer` Worker | 156,555 / 75,895 | 156,008 / 75,801 |
-| hello-mvcfn-spring Worker | 617,233 / 386,087 | 616,491 / 385,839 |
+| hello-clack Worker | 532,573 / 229,824 | 515,299 / 228,667 |
+| hello-ningle Worker | 1,077,306 / 439,712 | 1,050,531 / 437,184 |
+| hello-tiny-routes Worker | 554,058 / 240,461 | 536,029 / 239,315 |
+| httpbin Worker | 119,875 / 54,251 | 119,459 / 54,184 |
+| hello-servlet Worker | 200,294 / 97,185 | 199,832 / 97,071 |
+| hello-mvcfn-spring Worker | 616,929 / 386,012 | 616,187 / 385,750 |
 | rest-controller Worker | 1,422,346 / 812,825 | 1,421,658 / 812,847 |
 | spring-di, size level | 1,189,080 / 644,787 | 1,188,996 / 644,777 |
 | hello-clack, default level | 1,190,223 / 303,718 | 1,139,468 / 301,796 |
-| a program that can call any built-in by name (`examples/console/calc.lisp`), default | 211,189 / 53,036 | 183,044 / 51,979 |
+| zlib, default level | 110,854 / 34,901 | 110,751 / 34,910 |
+| zlib, `--optimize=off` (the loop alone) | 569,670 / 159,775 | 550,945 / 157,915 |
+| a program that can call any built-in by name (`examples/console/calc.lisp`), default level | 211,189 / 53,036 | 183,044 / 51,979 |
 | the same, size level | 111,394 / 44,685 | 101,087 / 44,042 |
 
-Larger: `examples/clojure/collections.clj` at the size level (+7 B: of the module's sites the shaker leaves
-`make-hash-table`'s alone) and a lone `getf` with a computed indicator in EH mode at the default (+20 B, the
-report of a tail that is no list). JVM classes of 22 programs: 850,538 / 312,527 -> 836,476 / 311,799, none
-larger.
+The rest-controller, spring-di, hello-clack default and `calc.lisp` rows were taken a merge earlier than the
+others. None of the 29 rows of the size report measured is larger, nor of 36 ci-spec cases at the size
+level. Larger: `examples/clojure/collections.clj` at the size level (+7 B: of the module's sites the shaker
+leaves `make-hash-table`'s alone) and a lone `getf` with a computed indicator in EH mode at the default
+(+20 B, the report of a tail that is no list). JVM classes of 22 programs: 850,538 / 312,527 -> 836,476 /
+311,799, none larger.
 
 ## Pinning tests
 

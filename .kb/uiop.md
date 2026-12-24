@@ -177,18 +177,26 @@ onto literal opens at run time.
 - Lite, one portable shape each: `:element-type` `'character`, `:external-format` / every encoding
   `:utf-8` (`detect-encoding` reads nothing); `:if-exists` defaults to `:supersede` (upstream's
   `:error` / `:rename-and-delete` have no surface; the lowering refuses `:error` loudly).
-  `safe-read-from-string` reads through `with-input-from-string` + `read` (compile-path
-  `read-from-string` takes one argument). `*read-eval*` nil is honored on the interpreter while the
-  compiled readers refuse `#.` unconditionally (stricter, therefore safe).
+  `*read-eval*` nil is honored on the interpreter while the compiled readers refuse `#.`
+  unconditionally (stricter, therefore safe).
+- `safe-read-from-string` is one `read-from-string` call over every argument, so both values and
+  the `type-error` of a non-string are that call's. The variable `:eof-error-p` selects
+  `%read-from-string-full`: about 2 KB of wasm, 21.6 KB of a JVM class.
 - **The slurp family and `copy-stream-to-stream` never close** (upstream does): `close` signals on
   an already-closed stream here, so the owner closes exactly once and a caller-owned stream stays
   open.
 - **`call-with-temporary-file` is the real function and `with-temporary-file` upstream's wrapper**.
-  `%temp-file-name` is the ONE uniqueness mechanism; it references `ensure-directory-pathname` /
-  `default-temporary-directory` in its body so the fixpoint pulls them. It uses `unwind-protect`,
-  forcing EH mode on WASM -- accepted. The macro's `:direction` may be a QUOTED keyword (coalton
-  writes `:direction ':output`). `:suffix` default `-tmp` once a `:type` is given; an absolute prefix
-  ignores the directory (cffi-toolchain names temporaries beside their file).
+  `%temp-file-name` is the ONE uniqueness mechanism and takes the directory as a namestring: its two
+  callers name `ensure-directory-pathname` / `default-temporary-directory`, so the fixpoint pulls
+  them. It uses `unwind-protect`, forcing EH mode on WASM -- accepted. The macro's `:direction` may
+  be a QUOTED keyword (coalton writes `:direction ':output`). `:suffix` default `-tmp` once a `:type`
+  is given; an absolute prefix ignores the directory (cffi-toolchain names temporaries beside their
+  file).
+- **Every value of the thunk is `call-with-temporary-file`'s**: a thunk taking the stream leaves by
+  a `return-from` out of the `with-open-file`, one taking the pathname alone is the tail behind it.
+  Measured 2026-12-25 against one value kept in a variable, wasm default level: +254 B; one call
+  per shape with the values passed through the `with-open-file` +308; a `multiple-value-list`
+  +3,799 (a consumer keeps the channel's stores alive, [multiple-values.md](multiple-values.md)).
 - The null device is `#P"/dev/null"`; null input = `with-input-from-string ""`, null output =
   `make-broadcast-stream`. `*stdin*`/`*stdout*`/`*stderr*` are the current standard streams.
 
@@ -252,8 +260,7 @@ calling them defensively does not fail. Re-evaluation trigger: a real `cl:compil
 expression compilers, long after this pass, so without an entry the compiled program says `The
 function UIOP/UTILITY:X is undefined` at run time while the interpreter works. Only the DIRECT callee
 is listed; the fixpoint pulls the rest and applies the same rule to each selected definition's own
-body. A prelude helper a definition calls must find its uiop callees named by that definition
-(`run-program` names the temporary directory it hands `%temp-file-name`).
+body. A prelude helper a definition calls must find its uiop callees named by that definition.
 
 **A library form names another uiop definition HOME-QUALIFIED.** The fixpoint matches spelled symbol
 names against the inventory's qualified names, so a bare spelling selects nothing (a subclass naming
