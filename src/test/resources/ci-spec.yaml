@@ -37492,6 +37492,12 @@ cases:
                             (:constructor make-ncd-s) (:print-object tag))
             a (b (incf k)) d (e k))))
       (print (list (ncd-boa 1) (ncd-s-d (ncd-boa 1)) (make-ncd-s) (ncd-s-e (make-ncd-s :b 0)) (make-ncd-s :b 1)))
+      ;; An initform that mentions another slot's name means the variable, not the slot.
+      (defvar ncd-size 10)
+      (defclass ncd-buffer () ((ncd-size :initarg :size :initform 1) (data :initform (list ncd-size) :reader ncd-data)))
+      (defstruct ncd-range (ncd-size 1) (end ncd-size))
+      (print (list (ncd-data (make-instance 'ncd-buffer)) (ncd-data (make-instance 'ncd-buffer :size 5))
+                   (make-ncd-range) (ncd-range-end (make-ncd-range :ncd-size 5))))
     expected: |
       (NIL NIL)
       ((0) 10 (1 20) NIL NCD-VALUED)
@@ -37500,6 +37506,7 @@ cases:
       (7 2 (7 1) 4 8 3 "5 of 8")
       ((3 9) (3 16) 1)
       (<6 (1 5)> ((1 5) NIL) <6 6> 6 <6 1>)
+      ((10) (10) #S(NCD-RANGE :NCD-SIZE 1 :END 10) 10)
   - name: literal-forms-handed-to-eval-or-compile-are-compiled-ahead
     source: |
       ;; A literal form handed to eval that the compiled eval cannot run, and a literal

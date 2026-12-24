@@ -22254,10 +22254,11 @@ public final class LispMacroExpander {
 		// (defun make-<base> (&key ((:slot slot) default)...) (%obj-new '%struct-<name>
 		// slot...))
 		List<LispVal> lambdaList = new java.util.ArrayList<>();
+		List<LispSymbol> slotVars = constructorVariables(slotSyms, slotDefaults);
 		if (!slotSyms.isEmpty()) {
 			lambdaList.add(new LispSymbol(LispNames.LAMBDA_KEY));
 			for (int i = 0; i < slotSyms.size(); i++) {
-				LispVal keywordAndVar = listToCons(List.of(new LispSymbol(":" + slotBases.get(i)), slotSyms.get(i)));
+				LispVal keywordAndVar = listToCons(List.of(new LispSymbol(":" + slotBases.get(i)), slotVars.get(i)));
 				lambdaList.add(listToCons(List.of(keywordAndVar, slotDefaults.get(i))));
 			}
 		}
@@ -22287,11 +22288,11 @@ public final class LispMacroExpander {
 					// than
 					// a cons -- listToCons would blow up casting it.
 					LispVal params0 = lambdaList.isEmpty() ? LispNil.INSTANCE : listToCons(lambdaList);
-					List<LispVal> elements = typedVector ? typedElements(typedCells, List.copyOf(slotSyms))
-							: List.copyOf(slotSyms);
+					List<LispVal> elements = typedVector ? typedElements(typedCells, List.copyOf(slotVars))
+							: List.copyOf(slotVars);
 					forms.add(listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(ctor.name()), params0,
 							typedList ? listOf(elements) : typedVector ? vectorOf(elements, typedVectorElementBits)
-									: objNew(structTag, List.copyOf(slotSyms)))));
+									: objNew(structTag, List.copyOf(slotVars)))));
 				}
 			}
 		}
@@ -25532,13 +25533,44 @@ public final class LispMacroExpander {
 			lambdaList.add(rest);
 		}
 		lambdaList.add(new LispSymbol(LispNames.LAMBDA_KEY));
-		for (ClosRegistry.SlotSpec slot : slots) {
-			LispSymbol var = new LispSymbol(slot.name());
+		List<LispSymbol> variables = constructorVariables(
+				slots.stream().map(slot -> new LispSymbol(slot.name())).toList(),
+				slots.stream().map(ClosRegistry.SlotSpec::initform).toList());
+		for (int i = 0; i < slots.size(); i++) {
+			ClosRegistry.SlotSpec slot = slots.get(i);
+			LispSymbol var = variables.get(i);
 			lambdaList.add(listToCons(
 					List.of(listToCons(List.of(new LispSymbol(slot.initargs().get(0)), var)), slot.initform())));
 			slotValues.add(slot.initargs().size() == 1 ? var : leftmostInitargOr(rest, slot.initargs(), var));
 		}
 		lambdaList.add(new LispSymbol(LispNames.LAMBDA_ALLOW_OTHER_KEYS));
+	}
+
+	/**
+	 * The variables of a generated keyword constructor's parameters: the slots' names,
+	 * but another name where an initform after the slot mentions its name, which is the
+	 * variable the definition sees (CLHS {@code defstruct}, 7.1.3), not the slot.
+	 * @param names the slots' names
+	 * @param initforms the slots' initforms, parallel to {@code names}
+	 */
+	private static List<LispSymbol> constructorVariables(List<LispSymbol> names, List<LispVal> initforms) {
+		List<LispSymbol> variables = new java.util.ArrayList<>(names);
+		java.util.Set<String> mentioned = new java.util.HashSet<>();
+		for (int i = names.size() - 1; i >= 0; i--) {
+			if (mentioned.contains(names.get(i).name())) {
+				variables.set(i, new LispSymbol("%slot-" + names.get(i).name()));
+			}
+			if (!(initforms.get(i) instanceof LispCons quoted && quoted.car() instanceof LispSymbol head
+					&& LispNames.isQuote(head.name()))) {
+				LispTrees.anyDatumNode(initforms.get(i), node -> {
+					if (node instanceof LispSymbol symbol) {
+						mentioned.add(symbol.name());
+					}
+					return false;
+				});
+			}
+		}
+		return variables;
 	}
 
 	/**
