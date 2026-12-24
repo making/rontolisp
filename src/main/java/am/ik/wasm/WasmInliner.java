@@ -277,23 +277,15 @@ public final class WasmInliner {
 		}
 		int[] functionTypes = WasmSections.functionTypes(sections);
 
-		// One call-site census over the untouched module: how many `call f` it holds, and
-		// -- when that is one -- which defined function holds it. A function a `ref.func`
-		// names is not gone when no call names it: it keeps its body, and a direct call
-		// site that is not there is nothing to move into. Where this is the only move the
-		// module gets, the calls of a body nothing reaches are none: the shake drops them
-		// with it. At the size levels they count: the merges behind this one take the
-		// functions they leave there, and the last move what the merges leave.
-		boolean only = left == null && last == null;
-		boolean @Nullable [] reachable = only ? WasmTreeShaker.reachableBodies(sections, entries) : null;
+		// One call-site census over the untouched module: how many `call f` the whole
+		// module holds, and -- when that is one -- which defined function holds it. A
+		// function a `ref.func` names is not gone when no call names it: it keeps its
+		// body, and a direct call site that is not there is nothing to move into.
 		int[] callCount = new int[total];
 		int[] callerOf = new int[total];
 		java.util.Arrays.fill(callerOf, -1);
 		boolean[] refFuncNamed = new boolean[total];
 		for (int d = 0; d < entries.size(); d++) {
-			if (reachable != null && !reachable[d]) {
-				continue;
-			}
 			byte[] entry = entries.get(d);
 			for (Ref r : last == null ? WasmSections.scanBody(entry) : WasmSections.scanFinishedBody(entry)) {
 				if (r.kind() != RefKind.FUNC || r.index() < 0 || r.index() >= total) {
@@ -344,7 +336,7 @@ public final class WasmInliner {
 
 		// A body the shake's duplicate fold is going to reclaim anyway is worth nothing
 		// here and costs the caller its whole size: see the note on WasmBodyFolder above.
-		boolean[] twinned = twinnedBodies(entries, reachable, defTypeIdx, typeSec.payload(), numImports, total);
+		boolean[] twinned = twinnedBodies(entries, defTypeIdx, typeSec.payload(), numImports, total);
 		if (left != null) {
 			boolean[] moved = new boolean[total];
 			for (int f = numImports; f < total; f++) {
@@ -366,9 +358,6 @@ public final class WasmInliner {
 		List<Integer> order = bottomUp(candidates, callerOf, total);
 
 		boolean changed = false;
-		// What each body had of its own: where this is the only move, the budget is for
-		// that, so a small body that took another is still moved.
-		int[] own = entries.stream().mapToInt(entry -> entry.length).toArray();
 		// The callers a move has rewritten: such a body is read off its instruction
 		// boundaries alone (Caller.scanned), not decoded again for each callee it takes.
 		boolean[] rewritten = new boolean[total];
@@ -376,7 +365,7 @@ public final class WasmInliner {
 			int caller = callerOf[callee];
 			byte[] callerEntry = entries.get(caller - numImports);
 			byte[] calleeEntry = entries.get(callee - numImports);
-			if (last == null ? (only ? own[callee - numImports] : calleeEntry.length) > MAX_MOVED_BODY
+			if (last == null ? calleeEntry.length > MAX_MOVED_BODY
 					: callerEntry.length + calleeEntry.length > MAX_CALLER || last.test(caller)) {
 				// never moved, whatever the move would save: no merge, which decodes both
 				// bodies, is made for it
@@ -431,16 +420,13 @@ public final class WasmInliner {
 	// going to reclaim, and leaves the caller carrying the bytes for good. A CALLER
 	// never has a twin (a byte-identical body repeats the same call immediate, which
 	// would make its callee's call site count two), so only the callee side needs this.
-	private static boolean[] twinnedBodies(List<byte[]> entries, boolean @Nullable [] reachable, int[] defTypeIdx,
-			byte[] typePayload, int numImports, int total) {
+	private static boolean[] twinnedBodies(List<byte[]> entries, int[] defTypeIdx, byte[] typePayload, int numImports,
+			int total) {
 		String[] typeKeys = WasmBodyFolder.typeEquivalenceKeys(typePayload);
 		java.util.Map<String, Integer> firstOf = new java.util.HashMap<>();
 		boolean[] twinned = new boolean[total];
 		java.util.HexFormat hex = java.util.HexFormat.of();
 		for (int d = 0; d < entries.size(); d++) {
-			if (reachable != null && !reachable[d]) {
-				continue;
-			}
 			int typeIndex = defTypeIdx[d];
 			String key = (typeIndex >= 0 && typeIndex < typeKeys.length ? typeKeys[typeIndex]
 					: String.valueOf(typeIndex)) + '#' + hex.formatHex(entries.get(d));

@@ -347,13 +347,6 @@ class WasmInlinerTest {
 		});
 		byte[] recursive = module(new int[] { 1, 2 }, List.of(selfCalling, once), Map.of("g", 1));
 		assertThat(WasmInliner.inline(recursive)).isSameAs(recursive);
-
-		// The second call site in a body nothing reaches, which the shake drops: the
-		// body moves to the first where no other move comes. At the size levels one does,
-		// behind the merges, and the function is left for them.
-		byte[] deadToo = module(new int[] { 0, 2, 2 }, List.of(ADD, once, once), Map.of("g", 1));
-		assertThat(definedFunctions(WasmTreeShaker.shake(inlineAndValidate(deadToo)))).isEqualTo(1);
-		assertThat(WasmInliner.inlineForSize(deadToo, new int[0], new int[0])).isSameAs(deadToo);
 	}
 
 	@Test
@@ -485,25 +478,6 @@ class WasmInlinerTest {
 		});
 		byte[] module = module(new int[] { 1, 2 }, List.of(big, caller), Map.of("g", 1));
 		assertThat(WasmInliner.inline(module)).isSameAs(module);
-		// The budget is for a body's own bytes: one of 50 that took another of 50 still
-		// moves. Not at the size levels, whose last move takes it.
-		byte[] small = steps(15);
-		byte[] smallCaller = body(0, w -> {
-			op(w, Instruction.GET_LOCAL, 0);
-			op(w, Instruction.CALL, 0);
-			for (int i = 0; i < 15; i++) {
-				constant(w, 1);
-				w.write(Instruction.I32_ADD);
-			}
-		});
-		byte[] outer = body(0, w -> {
-			constant(w, 7);
-			op(w, Instruction.CALL, 1);
-		});
-		byte[] chain = module(new int[] { 1, 1, 2 }, List.of(small, smallCaller, outer), Map.of("g", 2));
-		assertThat(definedFunctions(WasmTreeShaker.shake(inlineAndValidate(chain)))).isEqualTo(1);
-		assertThat(definedFunctions(WasmTreeShaker.shake(WasmInliner.inlineForSize(chain, new int[0], new int[0]))))
-			.isEqualTo(2);
 
 		// The last move takes it for good, up to 2,048 bytes with its caller.
 		assertMovesLast(true, big, caller, new int[0], f -> false);

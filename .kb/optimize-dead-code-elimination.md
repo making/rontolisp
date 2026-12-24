@@ -861,25 +861,6 @@ functions calling two twins are the same.
 Pins: `WasmInlinerTest#aBodyTheMergeOfConstantsSharesInFewerBytesIsNotWorthMoving` (one round, two,
 callees that are twins, a pinned one).
 
-**Where it is the only move, a dead caller is none and the budget is for a body's own bytes** (the
-default level and `--no-gc`; `inline`'s `only`). The module is not shaken yet, so a helper the
-program calls once has calls in the runtime functions the program does not reach, too: the census
-and the twins are the reachable bodies' (`WasmTreeShaker.reachableBodies`). And `MAX_MOVED_BODY`
-is asked of what a body had before others moved into it: else one that took its callee went over it and
-stayed a function, a loss of what its own move saves (the census alone left one of 71 small programs
-3 B larger).
-
-- **Not at the size levels.** The merges behind the first move live on the functions the dead callers
-  leave there, and `inlineLast` below moves what is left of them: the census made zlib 63,962 -> 64,224,
-  the budget httpbin's Worker 26 B larger and `Server.java`'s 53.
-- **Measured** (2026-12-24, raw / `gzip -9`, the two alone, at the default level): the 71 programs
-  616,682 -> 614,331, none larger; zlib 118,672 / 36,810 -> 118,594 / 36,804; httpbin 227,513 /
-  67,352 -> 227,457 / 67,318; `Server.java` 321,737 / 97,685 -> 321,578 / 97,611;
-  hello-clack 1,308,835 / 337,617 -> 1,308,767 / 337,637, the budget no part of it.
-
-Pins: `WasmInlinerTest#aCalleeWithTwoCallSitesAnExportOrARecursiveBodyIsLeftAlone` (its last row),
-`#aBodyBiggerThanTheBudgetStaysWhereItIsUntilTheLastMove` (the chain).
-
 **At the size levels the move is made once more, over the finished module**
 (`WasmInliner.inlineLast`, behind the merges, the factoring and the unboxing; behind it the locals
 sunk, copied, tested, coalesced and ordered again): no pass behind it makes one body of two, so a
