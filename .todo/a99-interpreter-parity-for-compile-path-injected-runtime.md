@@ -9,7 +9,7 @@ the source where the dump does not spell what the program held.
 
 Corpus run (the acceptance run; method in `.kb/ir-dump.md`, "Round trip, measured", harness
 and commands in `.todo/artefacts/a99-interpreter-parity-for-compile-path-injected-runtime/`):
-ci-spec's 1,429 cases as one program, `.class` dump, 17,733 forms, read with `t`/`nil` as each
+ci-spec's 1,429 cases as one program, `.class` dump, 17,756 forms, read with `t`/`nil` as each
 package reads them: **290 -> 0 failing forms, 91 -> 3 cases differing** on the interpreter.
 
 | | failing forms | cases differing |

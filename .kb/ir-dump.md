@@ -296,7 +296,7 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
   the image's package 68 / 13, the method combinations, the run-time macro writes and the
   `setf` of `fdefinition` 36 / 11, the class objects 35 / 10, the `cl-user` names with no bare
   spelling 35 / 7 (over the spec merged since: 17,361 forms, 217 carried). **2026-12-25:
-  0 / 3** (17,733 forms, 11 shared tables; the dump 23 s and 1.7 GB): the labels, the
+  0 / 3** (17,756 forms, 10 shared tables; the dump 23 s and 1.7 GB): the labels, the
   shared tables, the instance tags and the labelled `load-time-value`.
   Read as the CLI reads it, 4,774 forms failed before any of it (2026-12-24): one readtable
   case leaves `*readtable*` inverted and every later form misreads. Each of the 90 cases
@@ -309,9 +309,17 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
   - interpreter alone: `reader-per-backend-features`, by design (the dump is one target's);
     `a-package-defining-an-implementation-internal-name-...` in the corpus run only (form at
     a time, no read ahead of the file).
-  - the JVM alone (each case run by itself): none since 2026-12-25. The ten cases that
-    differed last (the seven, the two the JVM alone had, `a-package-own-definition-of-while-
-    wins-over-cl`) but for the two above compile from their dumps to what they compile to
-    from their sources.
+  - the JVM alone (each case run by itself): none since 2026-12-25 of the ten cases that
+    differed last (the seven, the two the JVM alone had,
+    `a-package-own-definition-of-while-wins-over-cl`): but for the two above they compile
+    from their dumps to what they compile to from their sources.
+  - **the corpus dump compiled as ONE program** (the JVM, 2026-12-25; it stopped at
+    `#<circular literal>` before): a literal form compiled ahead that the compile refuses
+    and reruns without (`.kb/eval-runtime.md`) is in the dump, the first run's IR --
+    `(DEFUN %EVAL-AHEAD-206 NIL (DEFSTRUCT (SO-BAD (:INITIAL-OFFSET 1)) A))`, ci-spec
+    `defstruct-options` -- and is an error to the compile reading it. With that site written
+    back as `eval` the dump compiles, and its run stops making progress in
+    `gray-stream-operators-as-function-values` (case 28), which answers right from its own
+    dump: not analysed.
   Other splices' definitions of names the interpreter binds natively are not guarded, none
   seen to differ: `uiop:symbol-call`, `rontolisp:json-*`, `geom:mesh`/`wireframe`/`read-obj`.

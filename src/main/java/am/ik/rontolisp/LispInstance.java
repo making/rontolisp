@@ -194,7 +194,7 @@ public final class LispInstance implements LispVal {
 	// Whether this is a class of one of the standard metaclasses, holding its name: what
 	// find-class answers for the name. A class of a program's own metaclass is not told
 	// here, where no registry says what its class descends from.
-	private boolean isNamedClass() {
+	boolean isNamedClass() {
 		String metaclass = this.layout.printName();
 		return this.layout.kind() == LispLayout.Kind.CLASS && this.slots.length > 0
 				&& (this.slots[0] instanceof LispSymbol || this.slots[0] instanceof LispTrue)

@@ -99,14 +99,15 @@ public final class ReadBackLabels {
 
 	/**
 	 * Whether a value has an identity a reader of its printed form gives back: a node a
-	 * label can name.
+	 * label can name. A class object needs none: it prints as the evaluation that answers
+	 * it, the one object wherever it is read.
 	 * @param value the value
 	 * @return whether it is such a node
 	 */
 	public static boolean isAggregate(@Nullable LispVal value) {
-		return value instanceof LispCons || value instanceof LispArray || value instanceof LispInstance
-				|| value instanceof LispStructLiteral || value instanceof LispFloatArray
-				|| value instanceof LispIntVector;
+		return value instanceof LispCons || value instanceof LispArray || value instanceof LispStructLiteral
+				|| value instanceof LispFloatArray || value instanceof LispIntVector
+				|| (value instanceof LispInstance instance && !instance.isNamedClass());
 	}
 
 	/**
