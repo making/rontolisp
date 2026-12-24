@@ -8,7 +8,7 @@ lambdas; `labels` = letrec -- bind to nil, then `setq` each lambda, so
   `var`; a bare `f` stays a variable. Shape-awareness mirrors `UserMacroExpander.expandAll`.
   Nested definitions shadow: flet defs walked with the outer map, labels defs with the shadowed one.
 - `loop` clauses are walked, but a list after `for`/`as`/`with`/`and`/`using`/`of-type`/`into`
-  is data (`LispMacroExpander.isLoopDataKeyword`, shared with `UserMacroExpander`'s walk), so a
+  is data (`LispSymbol.isLoopDataKeyword`, shared with `UserMacroExpander`'s walk), so a
   destructuring pattern whose head names a local function or a macro stays a pattern (since
   2026-10-31; parenscript's `for (var p) = ...` beside its `(defmacro var ...)` compiled
   `var` as `defparameter`). ci-spec `loop-parallel-and-destructuring`.

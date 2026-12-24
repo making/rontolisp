@@ -61,7 +61,7 @@
 
 短形式の [`:method-combination`](defgeneric.md) のもとでは修飾子の集合が変わります。プライマリメソッドは代わりに**結合名**を修飾子として持ち（`(defmethod total + ((x account)) ...)`）、`:around` は従来どおり全体をラップし、`:before`/`:after` は拒否されます。
 
-基本メソッドや `:around` メソッドの中では、`(call-next-method)` が次に特定的でないメソッドを呼び出し（現在の引数を渡し、`(call-next-method arg...)` と書けば新しい引数を渡します）、`(next-method-p)` はそのようなメソッドが存在するかを返します。次のメソッドがない状態で `call-next-method` を呼ぶとエラーになります。
+基本メソッドや `:around` メソッドの中では、`(call-next-method)` が次に特定的でないメソッドを呼び出し（パラメータに代入したり束縛し直したりしていても、メソッドが呼び出されたときの引数を渡します。`(call-next-method arg...)` と書けば新しい引数を渡します）、`(next-method-p)` はそのようなメソッドが存在するかを返します。次のメソッドがない状態で `call-next-method` を呼ぶとエラーになります。
 
 ```lisp
 (defclass point () ((x :initarg :x :accessor px)))

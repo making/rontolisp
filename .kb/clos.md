@@ -455,6 +455,17 @@ Three congruence rules:
   `&rest`, injecting `%method-args`). **`&optional` needs more than the rest variable**: `&rest`
   binds what is left AFTER the optionals, so each optional is normalized to `(var init supplied-p)`
   and only SUPPLIED ones are passed on (CL's rule). Pinned against SBCL over six tail shapes.
+- **It passes what a parameter was called with, not what its variable holds** (`OriginalArguments`):
+  a parameter the body or the `&aux` section may assign or bind again is read from a copy the
+  lambda list binds first, `&AUX (%next-arg-N v)`; any other is read where it is, so a method that
+  changes none is the defun it was. `ChangedVariables` decides, one scan on every path. It expands
+  nothing (a temporary an analysis numbers renames the output) and misses nothing: an operator it
+  does not list that is no function changes every name in its form. It reads the program's macros
+  expanded, so the interpreter expands the body first (`withNextMethodMacrosExpanded`, inline
+  `(:method ...)` clauses and global symbol macros included). Deviation: SBCL 2.2.9 passes a SPECIAL
+  parameter's current value; here the method's own assignment or binding does not reach the call,
+  a callee's does. Pins: ci-spec `clos-call-next-method-optional-and-meet-branch` (SBCL agrees),
+  `LispMacroExpanderTest.aBareNextMethodCallReadsACopyOfOnlyAParameterTheMethodMayChange`.
 
 **`describe-object`** is a callable system generic of the same kind (system method
 `%describe-object-default`, SBCL 2.2.9's first two lines); `describe` answers no values
@@ -1168,7 +1179,8 @@ On all four backends: layered accessors, partial classes, special slots a later 
 - **MI refinement over an exported class name**: `miBranchRep` keys normalized names.
 - **`call-next-method` a macro builds**: the interpreter expands the body's user macros first when
   it names `call-next-method`/`next-method-p` (`withNextMethodMacrosExpanded`). `#'call-next-method`
-  as a VALUE is a closure.
+  as a VALUE is a closure; it, `funcall` and `apply` of it pass the original arguments when given
+  none, as in SBCL.
 - Residuals: a layered class defined inside a function or an `eval` (no static side on the compile
   paths); `fe`'s full run time (above).
 - Pinned by `ContextlE2eTest` (demo3's classes, a special slot added to an existing instance,

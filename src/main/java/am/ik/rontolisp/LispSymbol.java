@@ -1,6 +1,7 @@
 package am.ik.rontolisp;
 
 import java.util.Objects;
+import java.util.Set;
 
 import org.jspecify.annotations.Nullable;
 
@@ -196,6 +197,19 @@ public final class LispSymbol implements LispVal {
 	 */
 	public boolean isLambdaListKeyword() {
 		return PackageRegistry.isClLambdaListKeyword(this.name);
+	}
+
+	private static final Set<String> LOOP_DATA_KEYWORDS = Set.of("FOR", "AS", "WITH", "AND", "USING", "OF-TYPE",
+			"INTO");
+
+	/**
+	 * Whether this symbol is a {@code loop} keyword a variable, a destructuring pattern
+	 * or a type follows -- data a walk over the clauses must not take for a call form.
+	 * Compared by name in any package, as {@code loop} compares its keywords.
+	 * @return {@code true} when the next element of the {@code loop} is data
+	 */
+	public boolean isLoopDataKeyword() {
+		return LOOP_DATA_KEYWORDS.contains(memberName());
 	}
 
 	/**
