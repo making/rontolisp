@@ -26,7 +26,7 @@ backends:
 | shape | tests |
 |---|---|
 | an eval'd `defsetf` or `define-setf-expander` built at run time: undefined function. The compiler takes both at the top level only, and `_store` has no table of run-time expanders | `defsetf.1`/`.7a`, `define-setf-expander.6`/`.7` |
-| `(macro-function 'defsetf)`, `(macro-function 'define-setf-expander)`: nil in compiled code | `defsetf.error.1`, `define-setf-expander.error.1` |
+| `(macro-function 'defsetf)`, `(macro-function 'define-setf-expander)`: nil in the chapter's module (`The function NIL is undefined`). Alone, compiled or handed to `eval`, each answers the stub and its call with no argument is the `program-error` (probe 2026-12-24), so what unbinds the two is in the chapter: start from its forms around `defsetf.lsp` | `defsetf.error.1`, `define-setf-expander.error.1` |
 | an eval'd `(setf (f 'a) 'b)` of a `(setf f)` that `(setf (fdefinition (list 'setf f)) ...)` or an eval'd `defun` defines assigns nothing (documented): `%eval-setf-form` knows the compiled definitions only | `fdefinition.5` |
 | an eval'd `macrolet` binds dynamically a parameter that some other form of the program declares `special` for itself | `macrolet.43` |
 | `constantp`, asked while a macro of the program expands, does not know a `defconstant` above it | `constantp.6` |
@@ -53,8 +53,9 @@ Before the next round, measure the other chapters on wasm and the JVM: they were
 
 ## Size of a program that reads forms (measured 2026-12-24, wasm raw)
 
-A reader of text the compile does not see carries about 1.08 MB (`.kb/eval-runtime.md`, "What a
-form can reach", has the breakdown and the per-function sizes). Levers sized there and not made,
+A reader of text the compile does not see carries about 1.0 MB (1,013,621 B for
+`a-run-time-read-interns-in-the-current-package`; `.kb/eval-runtime.md`, "What a form can reach",
+has the breakdown and the per-function sizes). Levers sized there and not made,
 each for such a program only:
 
 | lever | raw |
