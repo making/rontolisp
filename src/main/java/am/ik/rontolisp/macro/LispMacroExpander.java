@@ -17835,8 +17835,7 @@ public final class LispMacroExpander {
 	 */
 	private static LispVal runtimeMemberLookup(LispVal keyForm, String helper, LispVal nameForm, LispVal els) {
 		LispSymbol entry = new LispSymbol(RUNTIME_PACKAGE_ENTRY_VAR);
-		LispVal lookup = keyForm instanceof LispString ? runtimePackageEntry(keyForm)
-				: listToCons(List.of(new LispSymbol(LispNames.RUNTIME_PACKAGE_FIND_INTERNAL), keyForm));
+		LispVal lookup = runtimePackageEntry(keyForm);
 		return listToCons(
 				List.of(new LispSymbol(LispNames.LET), listToCons(List.of(listToCons(List.of(entry, lookup)))),
 						makeIf(entry, listToCons(List.of(new LispSymbol(helper), entry, nameForm)), els)));
@@ -19485,16 +19484,8 @@ public final class LispMacroExpander {
 		LispVal nameString = listToCons(List.of(new LispSymbol(LispNames.STRING_RAW), packageVar));
 		LispSymbol entry = new LispSymbol(RUNTIME_PACKAGE_ENTRY_VAR);
 		if (useList) {
-			// (car (cdr (find-if (lambda (e) (string= NAME (string (car e))))
-			// %runtime-packages%))) -- the entry's use list, nil when absent.
-			LispVal found = listToCons(List.of(new LispSymbol(LispNames.FIND_IF),
-					listToCons(List.of(new LispSymbol(LispNames.LAMBDA), listToCons(List.of(entry)),
-							listToCons(List.of(new LispSymbol(LispNames.STRING_EQ), nameString,
-									listToCons(List.of(new LispSymbol(LispNames.STRING_RAW),
-											listToCons(List.of(new LispSymbol(LispNames.CAR), entry)))))))),
-					new LispSymbol(LispNames.RUNTIME_PACKAGES_INTERNAL)));
-			return listToCons(
-					List.of(new LispSymbol(LispNames.CAR), listToCons(List.of(new LispSymbol(LispNames.CDR), found))));
+			// (car (cdr ENTRY)): the entry's use list, nil when absent.
+			return callOf(LispNames.CAR, callOf(LispNames.CDR, runtimePackageEntry(nameString)));
 		}
 		// (mapcar (lambda (e) (car e)) (remove-if-not (lambda (e) (member NAME (car
 		// (cdr e)) :test #'string=)) %runtime-packages%)) -- every runtime package
@@ -19695,28 +19686,14 @@ public final class LispMacroExpander {
 
 	/**
 	 * The runtime-table half of a package lookup: the {@code %runtime-packages%} entry
-	 * whose name or nickname is the designator string {@code keyVar} holds, or nil. Every
+	 * whose name or nickname is the designator string {@code key} answers, or nil. Every
 	 * comparison is string-based: a compiled program's symbols have no cross-construction
 	 * identity, so keyword {@code eq} cannot see a runtime-built package value.
-	 * @param keyVar the bound designator-string variable
+	 * @param key the designator-string expression
 	 * @return the entry-or-nil expression
 	 */
-	private static LispVal runtimePackageEntry(LispVal keyVar) {
-		LispSymbol entry = new LispSymbol(RUNTIME_PACKAGE_ENTRY_VAR);
-		LispVal nameTest = listToCons(List.of(new LispSymbol(LispNames.STRING_EQ), keyVar, listToCons(List
-			.of(new LispSymbol(LispNames.STRING_RAW), listToCons(List.of(new LispSymbol(LispNames.CAR), entry))))));
-		// (member key (car (cdr (cdr entry))) :test #'string=): the nickname list is
-		// the entry's third element (caddr spelled out -- compositions have no
-		// constant).
-		LispVal nicknames = listToCons(List.of(new LispSymbol(LispNames.CAR), listToCons(
-				List.of(new LispSymbol(LispNames.CDR), listToCons(List.of(new LispSymbol(LispNames.CDR), entry))))));
-		LispVal nickTest = listToCons(
-				List.of(new LispSymbol(LispNames.MEMBER), keyVar, nicknames, new LispSymbol(":TEST"),
-						listToCons(List.of(new LispSymbol(LispNames.FUNCTION), new LispSymbol(LispNames.STRING_EQ)))));
-		LispVal predicate = listToCons(List.of(new LispSymbol(LispNames.LAMBDA), listToCons(List.of(entry)),
-				listToCons(List.of(new LispSymbol(LispNames.OR), nameTest, nickTest))));
-		return listToCons(List.of(new LispSymbol(LispNames.FIND_IF), predicate,
-				new LispSymbol(LispNames.RUNTIME_PACKAGES_INTERNAL)));
+	private static LispVal runtimePackageEntry(LispVal key) {
+		return callOf(LispNames.RUNTIME_PACKAGE_FIND_INTERNAL, key);
 	}
 
 	/**
