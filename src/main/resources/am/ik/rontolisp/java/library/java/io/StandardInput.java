@@ -29,10 +29,43 @@ final class StandardInput extends InputStream {
     }
 
     static InputStream in() {
+        if (replaced()) {
+            return Replaced.in;
+        }
         if (in == null) {
             in = new StandardInput();
         }
         return in;
+    }
+
+    // Whether the program replaces System.in.
+    private static native boolean replaced();
+
+    /** The stream of a program that replaces it: the host's until it does. */
+    private static final class Replaced {
+
+        static InputStream in = new StandardInput();
+
+        // what IO.readln() reads: made over the stream of its first call and kept
+        static BufferedReader lines;
+    }
+
+    /** What System.setIn does; null is taken, as by a JDK. */
+    static void replace(InputStream stream) {
+        Replaced.in = stream;
+    }
+
+    /** What IO.readln() does. */
+    static String readln() {
+        try {
+            if (Replaced.lines == null) {
+                Replaced.lines = new BufferedReader(new InputStreamReader(Replaced.in));
+            }
+            return Replaced.lines.readLine();
+        }
+        catch (IOException e) {
+            throw new IOError(e);
+        }
     }
 
     // The next character of the standard input, -1 at its end.

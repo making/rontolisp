@@ -7384,6 +7384,11 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	@Override
+	public boolean inLibrary() {
+		return this.unit.source().library();
+	}
+
+	@Override
 	public boolean reaches(String member) {
 		return asked("reaches " + member, () -> this.classes.session || this.classes.reachedMembers.contains(member));
 	}
@@ -7629,14 +7634,17 @@ final class JavaLowering implements JavaEmitter.Context {
 	@Override
 	public LispVal library(String className, String name, List<LispVal> arguments) {
 		JavaClass owner = this.classes.library(className);
-		for (Method method : owner.methods) {
-			if (method.isStatic && method.name.equals(name) && method.parameters.size() == arguments.size()) {
-				called(method);
-				uses(owner);
-				return form(JavaNames.function(method), arguments);
-			}
+		List<Method> named = owner.methods.stream()
+			.filter(method -> method.isStatic && method.name.equals(name)
+					&& method.parameters.size() == arguments.size())
+			.toList();
+		if (named.size() != 1) {
+			throw new IllegalStateException(className + " has " + named.size() + " methods " + name + " of "
+					+ arguments.size() + " arguments, and one is called");
 		}
-		throw new IllegalStateException(className + " has no " + name + " of " + arguments.size() + " arguments");
+		called(named.get(0));
+		uses(owner);
+		return form(JavaNames.function(named.get(0)), arguments);
 	}
 
 	@Override
@@ -25296,7 +25304,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * stream answers itself -- of a call or of a method reference --, or {@code null}:
 	 * the field's object is not made for such a call, so a program that only prints holds
 	 * no class of the library's streams. A {@code printf} whose value is used is the
-	 * object's.
+	 * object's, and so is every call where the program replaces a stream.
 	 */
 	private @Nullable Typed directReceiver(@Nullable Expression target, String name, boolean discard) {
 		Field field = null;
@@ -25309,7 +25317,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			// a static import of the field
 			field = imported.field();
 		}
-		if (field == null || field.direct == null) {
+		if (field == null || field.direct == null || reaches(JavaIntrinsics.OUT_REPLACE)) {
 			return null;
 		}
 		List<Method> answered = methods(((ClassType) field.direct.type()).declaration(), name);
@@ -25937,6 +25945,11 @@ final class JavaLowering implements JavaEmitter.Context {
 			type = (ClassType) resolved.returnType();
 		}
 		else {
+			if (type.equals(this.stringType) && creation.arguments().size() == 1
+					&& creation.arguments().get(0) instanceof New argument && argument.outer() == null) {
+				// new String(new StringBuffer(..)): the constructor joins with the class
+				type(argument.type());
+			}
 			resolved = resolve(reachable(constructors(made)), type, explicit, creation.arguments(), null,
 					"constructor " + made.simpleName(), made, pos);
 			uncheckedCall(resolved.method(), type, callCaret(pos, null));

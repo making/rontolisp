@@ -4555,6 +4555,27 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * A {@code setf} of several pairs as the {@code progn} of one {@code setf} a pair,
+	 * which is what {@link #expandSetf} makes of it with each pair expanded; null for one
+	 * pair or none, and for an odd number of arguments, which the expansion refuses. A
+	 * backend splits before it expands so that each pair meets what it does for a pair
+	 * written alone.
+	 * @param cons the setf expression
+	 * @return the pairs in order, or null
+	 */
+	public static @Nullable LispVal setfPairs(LispCons cons) {
+		List<LispVal> parts = cons.toList();
+		if (parts.size() <= 3 || parts.size() % 2 == 0) {
+			return null;
+		}
+		List<LispVal> forms = new java.util.ArrayList<>();
+		for (int i = 1; i < parts.size(); i += 2) {
+			forms.add(listToCons(List.of(new LispSymbol(LispNames.SETF), parts.get(i), parts.get(i + 1))));
+		}
+		return makeProgn(forms);
+	}
+
+	/**
 	 * The shared implementation. {@code stringsExist} tells whether the target has string
 	 * values at all (false only for the {@code --no-gc} backend), which decides whether
 	 * an {@code (setf (aref var i) v)} place gets its string dispatch;
@@ -4992,15 +5013,14 @@ public final class LispMacroExpander {
 				{
 					Integer structSlot = structAccessors.get(accessor);
 					if (structSlot != null && structSlot != READ_ONLY_SLOT_MARKER) {
-						if (structSlot <= TYPED_VECTOR_SLOT_BASE && placeParts.size() == 2) {
+						LispCons arefPlace = typedVectorSlotPlace(placeCons, structAccessors);
+						if (arefPlace != null) {
 							// A :type vector struct accessor with a known slot index:
 							// inline the store as the aref place the %setf- writer defun
 							// would perform, so the value never has to box across the
 							// writer's call boundary (ironclad's digest-register updates
 							// are a per-block hot path). Same subform evaluation order
 							// and the same value answered.
-							LispVal arefPlace = listToCons(List.of(new LispSymbol(LispNames.AREF), placeParts.get(1),
-									new LispInteger(TYPED_VECTOR_SLOT_BASE - structSlot)));
 							yield expandSetf(listToCons(List.of(new LispSymbol(LispNames.SETF), arefPlace, value)),
 									structAccessors, closRegistry);
 						}
@@ -5265,6 +5285,29 @@ public final class LispMacroExpander {
 	 * {@code %setf-} writer still serves for first-class uses).
 	 */
 	public static final int TYPED_VECTOR_SLOT_BASE = -2;
+
+	/**
+	 * The {@code (aref obj index)} place a {@code (:type (vector ...))} struct accessor's
+	 * place {@code (accessor obj)} stores into, which {@code expandSetf} writes in its
+	 * stead; null for every other place. A backend asks ahead of the expansion to store
+	 * through a variable a declaration pins without the expansion's string arm.
+	 * @param place the place form
+	 * @param structAccessors accessor name to slot position
+	 * @return the element's place, or null
+	 */
+	public static @Nullable LispCons typedVectorSlotPlace(LispCons place,
+			java.util.Map<String, Integer> structAccessors) {
+		if (!(place.car() instanceof LispSymbol accessor)) {
+			return null;
+		}
+		Integer structSlot = structAccessors.get(accessor.name());
+		List<LispVal> placeParts = place.toList();
+		if (structSlot == null || structSlot > TYPED_VECTOR_SLOT_BASE || placeParts.size() != 2) {
+			return null;
+		}
+		return (LispCons) listToCons(List.of(new LispSymbol(LispNames.AREF), placeParts.get(1),
+				new LispInteger(TYPED_VECTOR_SLOT_BASE - structSlot)));
+	}
 
 	/**
 	 * Internal function-namespace name for a {@code (setf NAME)} writer function.
@@ -23115,6 +23158,28 @@ public final class LispMacroExpander {
 	private static final ClosRegistry EMPTY_CLOS_REGISTRY = new ClosRegistry();
 
 	/**
+	 * Whether this thread expands forms with no program around them, to print what a
+	 * consumer will expand again ({@link BuiltinMacroLowering}). A write of a
+	 * {@code slot-value} place has no class to be placed in there, and is refused
+	 * ({@link ContextFreeSlotWrite}) instead of becoming the write of a slot no class
+	 * declares.
+	 */
+	static final ThreadLocal<Boolean> CONTEXT_FREE = ThreadLocal.withInitial(() -> Boolean.FALSE);
+
+	/**
+	 * A {@code slot-value} place written where no class is known ({@link #CONTEXT_FREE}).
+	 */
+	static final class ContextFreeSlotWrite extends RuntimeException {
+
+		private static final long serialVersionUID = 1L;
+
+		ContextFreeSlotWrite() {
+			super("a slot-value place is written where no class is known", null, false, false);
+		}
+
+	}
+
+	/**
 	 * Expands {@code (defclass name (superclass?) ((slot options...)...) options...)}
 	 * into the defuns it generates -- an internal keyword constructor plus one defun per
 	 * {@code :reader}/{@code :accessor} -- and records the class (slot layout, ancestor
@@ -25283,6 +25348,9 @@ public final class LispMacroExpander {
 			return mvCall(LispNames.SLOT_VALUE_SET_RUNTIME, placeParts.get(1), placeParts.get(2), value);
 		}
 		if (litSlot != null && resolveSlotBaseName(slotBaseSpelling(litSlot), closRegistry) == null) {
+			if (closRegistry == EMPTY_CLOS_REGISTRY && CONTEXT_FREE.get()) {
+				throw new ContextFreeSlotWrite();
+			}
 			// No registered class declares the slot: a run-time error like
 			// the READ's, never a compile-time one (see missingSlotStub).
 			return missingSlotAccess(litSlot, closRegistry, placeParts.get(1), value);

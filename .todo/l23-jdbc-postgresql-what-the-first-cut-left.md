@@ -47,11 +47,9 @@ in the order programs are likely to meet them:
 - **Values the text reader refuses**: `infinity` dates and timestamps, the time
   `24:00:00`, a `DateStyle` the program changed.
 - **`getDate(int, Calendar)` and its kind on rontolisp** (the `get`/`set` of a `Date`,
-  `Time` or `Timestamp` with a `Calendar`): the subset has the calendar and its zones since
-  l79, but the driver reads the zone through `TimeZone.toZoneId()`, which the subset lacks
-  (no rule of l79's spec: probe a JDK's answers first) -- or the driver reads the wall time
-  through the calendar itself. Run beside pgjdbc in `PostgresDriverTest`, and on the four
-  targets through `driver/Tour.java`.
+  `Time` or `Timestamp` with a `Calendar`): the subset has the calendar, its zones and
+  `TimeZone.toZoneId()`, which the driver reads. Run beside pgjdbc in `PostgresDriverTest`,
+  and on the four targets through `driver/Tour.java`.
 - **`getParentLogger`** (the driver's and the data source's) and the JDBC log: the subset's
   `java.util.logging` is there since l78 (`.kb/java-frontend.md`, "java.util.logging").
 - **The move to a repository of its own** (user decision), its release to Maven Central

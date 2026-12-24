@@ -24,7 +24,9 @@ import org.jspecify.annotations.Nullable;
  * the consumer would have produced. The stance is {@code SpecialVarCollector}'s:
  * expansion is context-free here but the consumers expand with context, so a form the
  * expander rejects (it may validate shapes the compiler checks later) stays as it is, and
- * the pass never throws on a program the consumers accept.
+ * the pass never throws on a program the consumers accept. So does a write of a
+ * {@code slot-value} place ({@code setf}, {@code incf}, {@code push}, a
+ * {@code with-slots} body's): only a consumer knows the class the slot is placed in.
  *
  * <p>
  * Shadowing: a {@code flet}/{@code labels}/{@code macrolet}/{@code symbol-macrolet}-local
@@ -55,7 +57,16 @@ public final class BuiltinMacroLowering {
 	 * @return the lowered form, the same reference where nothing changed
 	 */
 	public static LispVal lower(LispVal form) {
-		return walk(form, Set.of());
+		// No class is known here: a place operator over a slot-value place is the
+		// consumer's to expand, against its classes (LispMacroExpander.CONTEXT_FREE).
+		Boolean outer = LispMacroExpander.CONTEXT_FREE.get();
+		LispMacroExpander.CONTEXT_FREE.set(Boolean.TRUE);
+		try {
+			return walk(form, Set.of());
+		}
+		finally {
+			LispMacroExpander.CONTEXT_FREE.set(outer);
+		}
 	}
 
 	private static LispVal walk(LispVal form, Set<String> shadowed) {

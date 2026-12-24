@@ -717,6 +717,8 @@ f 4 out java.io.Writer
 k 4 java.io.Writer -
 C java.io.Flushable 1537 java.base - -
 m 1025 flush void - java.io.IOException
+C java.io.IOError 1 java.base java.lang.Error -
+k 1 java.lang.Throwable -
 C java.io.IOException 1 java.base java.lang.Exception -
 k 1 - -
 k 1 java.lang.String -
@@ -14646,6 +14648,35 @@ k 1 - -
 k 1 boolean -
 C java.util.concurrent.ThreadFactory 1537 java.base - -
 m 1025 newThread java.lang.Thread java.lang.Runnable -
+C java.util.concurrent.ThreadLocalRandom 17 java.base java.util.Random -
+m 9 current java.util.concurrent.ThreadLocalRandom - -
+m 1 doubles java.util.stream.DoubleStream - -
+m 1 doubles java.util.stream.DoubleStream double,double -
+m 1 doubles java.util.stream.DoubleStream long -
+m 1 doubles java.util.stream.DoubleStream long,double,double -
+m 1 ints java.util.stream.IntStream - -
+m 1 ints java.util.stream.IntStream int,int -
+m 1 ints java.util.stream.IntStream long -
+m 1 ints java.util.stream.IntStream long,int,int -
+m 1 longs java.util.stream.LongStream - -
+m 1 longs java.util.stream.LongStream long -
+m 1 longs java.util.stream.LongStream long,long -
+m 1 longs java.util.stream.LongStream long,long,long -
+m 4 next int int -
+m 1 nextBoolean boolean - -
+m 1 nextDouble double - -
+m 1 nextDouble double double -
+m 1 nextDouble double double,double -
+m 1 nextFloat float - -
+m 1 nextFloat float float -
+m 1 nextFloat float float,float -
+m 1 nextInt int - -
+m 1 nextInt int int -
+m 1 nextInt int int,int -
+m 1 nextLong long - -
+m 1 nextLong long long -
+m 1 nextLong long long,long -
+m 1 setSeed void long -
 C java.util.concurrent.ThreadPoolExecutor 1 java.base java.util.concurrent.AbstractExecutorService -
 m 4 afterExecute void java.lang.Runnable,java.lang.Throwable -
 m 1 allowCoreThreadTimeOut void boolean -

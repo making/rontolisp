@@ -167,7 +167,11 @@ public final class Locale implements Cloneable, Serializable {
         return made(parsed(languageTag, false));
     }
 
+    // the United States', or what the program sets
     public static Locale getDefault() {
+        if (rontolisp.internal.Locales.chosen()) {
+            return Chosen.DEFAULTS[0];
+        }
         return US;
     }
 
@@ -182,12 +186,50 @@ public final class Locale implements Cloneable, Serializable {
         DISPLAY, FORMAT
     }
 
-    // one default, whatever the use
     public static Locale getDefault(Category category) {
         if (category == null) {
             throw new NullPointerException();
         }
+        if (rontolisp.internal.Locales.chosen()) {
+            return Chosen.DEFAULTS[category.ordinal() + 1];
+        }
         return US;
+    }
+
+    // Setting the default to US in a program that sets no other changes nothing: the compiler
+    // leaves the call out, else it is one of the two below.
+    public static native void setDefault(Locale newLocale);
+
+    public static native void setDefault(Category category, Locale newLocale);
+
+    static void choose(Locale locale) {
+        if (locale == null) {
+            throw new NullPointerException("Can't set default locale to NULL");
+        }
+        for (int i = 0; i < 3; i++) {
+            Chosen.DEFAULTS[i] = locale;
+        }
+    }
+
+    static void choose(Category category, Locale locale) {
+        if (category == null) {
+            throw new NullPointerException("Category cannot be NULL");
+        }
+        if (locale == null) {
+            throw new NullPointerException("Can't set default locale to NULL");
+        }
+        Chosen.DEFAULTS[category.ordinal() + 1] = locale;
+    }
+
+    // what a format of no locale is written by, where the program sets a default
+    static Locale formats() {
+        return Chosen.DEFAULTS[2];
+    }
+
+    /** The defaults of a program that sets one: the locale's, then each category's. */
+    private static final class Chosen {
+
+        static final Locale[] DEFAULTS = {US, US, US};
     }
 
     private static Locale made(String language, String country) {

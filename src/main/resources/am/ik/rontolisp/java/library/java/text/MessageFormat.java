@@ -45,7 +45,7 @@ public class MessageFormat extends Format {
     private Format[] formats;
 
     public MessageFormat(String pattern) {
-        this(pattern, Locale.getDefault());
+        this(pattern, rontolisp.internal.Locales.format());
     }
 
     public MessageFormat(String pattern, Locale locale) {

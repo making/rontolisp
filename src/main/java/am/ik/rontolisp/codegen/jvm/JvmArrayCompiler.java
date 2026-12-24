@@ -807,8 +807,10 @@ final class JvmArrayCompiler {
 	 * ({@code JvmIntFusionCompiler.declaredArray}), as the {@code (%aset var idx value)}
 	 * its expansion reaches without the {@code stringp}/{@code schar-set} branch the
 	 * expansion wraps around a variable place: no array a declaration pins is a string
-	 * ({@code DeclaredArrayTypes} maps no character element type). Null for every other
-	 * form, which keeps the ordinary expansion. The wasm twin is
+	 * ({@code DeclaredArrayTypes} maps no character element type). A
+	 * {@code (:type (vector ...))} struct accessor's place is the element it names
+	 * ({@link LispMacroExpander#typedVectorSlotPlace}). Null for every other form, which
+	 * keeps the ordinary expansion. The wasm twin is
 	 * {@code WasmArrayCompiler.nonStringArefStore}.
 	 * @param form the form
 	 * @param ctx the compile context
@@ -820,9 +822,13 @@ final class JvmArrayCompiler {
 			return null;
 		}
 		List<LispVal> parts = setfCons.toList();
-		if (parts.size() != 3 || !(parts.get(1) instanceof LispCons place) || !place.isProperList()
-				|| !(place.car() instanceof LispSymbol head)
-				|| !LispNames.AREF.equals(head.name()) && !LispNames.SVREF.equals(head.name())) {
+		if (parts.size() != 3 || !(parts.get(1) instanceof LispCons written) || !written.isProperList()
+				|| !(written.car() instanceof LispSymbol head)) {
+			return null;
+		}
+		LispCons place = LispNames.AREF.equals(head.name()) || LispNames.SVREF.equals(head.name()) ? written
+				: LispMacroExpander.typedVectorSlotPlace(written, ctx.structAccessors);
+		if (place == null) {
 			return null;
 		}
 		List<LispVal> placeParts = place.toList();
