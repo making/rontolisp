@@ -389,7 +389,7 @@ final class WasmEvalRuntimeBuilder {
 	 * {@code _apply}'s symbol probe reports an undefined name, or a retired one. Every
 	 * path ends in {@code return}.
 	 */
-	private static void emitFunctionLookupReturn(WasmWriter w, int nameSlot, int offSlot, int tmpSlot, int addrSlot,
+	private static void emitFunctionLookupReturn(WasmWriter w, int nameSlot, int offSlot, int tmpSlot, int numberSlot,
 			boolean identityHash, int funcrefFuncIndex) {
 		// runtime defun binding in $fenv?
 		getLocal(w, offSlot);
@@ -415,12 +415,12 @@ final class WasmEvalRuntimeBuilder {
 		getLocal(w, offSlot);
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_LOOKUP);
-		setLocal(w, addrSlot);
-		getLocal(w, addrSlot);
+		setLocal(w, numberSlot);
+		getLocal(w, numberSlot);
 		i32(w, 0);
 		w.write(Instruction.I32_GE_S);
 		w.write(Instruction.IF, 0x40);
-		getLocal(w, addrSlot);
+		getLocal(w, numberSlot);
 		if (funcrefFuncIndex >= 0) {
 			// The canonical box for the resolved funcId: what eval'd code resolves
 			// shares with every compiled site, so an eval'd (eq (symbol-function s)

@@ -4991,8 +4991,8 @@ final class WasmRuntimeBuilder {
 	}
 
 	/**
-	 * Resolves the SYMBOL in local 0 through {@code _lookup}, leaving the record address
-	 * in the funcId local and pushing 1 when no function answers.
+	 * Resolves the SYMBOL in local 0 through {@code _lookup}, leaving the function's
+	 * number in the funcId local and pushing 1 when no function answers.
 	 */
 	private static void emitSymbolLookup(WasmWriter w, int funcIdLocal) {
 		w.write(Instruction.GET_LOCAL);
