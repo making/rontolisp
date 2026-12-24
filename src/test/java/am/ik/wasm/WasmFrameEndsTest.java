@@ -10,13 +10,17 @@ import org.junit.jupiter.params.provider.MethodSource;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * What {@link WasmFrameEnds}, {@link WasmNullBranches}, {@link WasmOperandOrder} and
- * {@link WasmLocalSink} spell in fewer bytes and what they have to leave, each on the one
- * function of {@link WasmUntargetedBlocksTest#module(String)}.
+ * What {@link WasmFrameEnds}, {@link WasmFrameParams}, {@link WasmNullBranches},
+ * {@link WasmOperandOrder} and {@link WasmLocalSink} spell in fewer bytes and what they
+ * have to leave, each on the one function of
+ * {@link WasmUntargetedBlocksTest#module(String)}.
  */
 class WasmFrameEndsTest {
 
 	private static final UnaryOperator<byte[]> ENDS = WasmFrameEnds::shorten;
+
+	private static final UnaryOperator<byte[]> PARAMS = module -> WasmFrameParams
+		.enter(WasmFrameEnds.shorten(WasmLocalSink.sink(module)));
 
 	private static final UnaryOperator<byte[]> NULLS = WasmNullBranches::rewrite;
 
@@ -25,7 +29,7 @@ class WasmFrameEndsTest {
 	private static final UnaryOperator<byte[]> STORES = WasmLocalSink::sink;
 
 	@ParameterizedTest(name = "{0}")
-	@MethodSource({ "ends", "held", "nulls", "order", "stores" })
+	@MethodSource({ "ends", "held", "nulls", "order", "params", "stores" })
 	void spellsAFramesEndInFewerBytes(String what, UnaryOperator<byte[]> pass, String body, String left) {
 		byte[] module = WasmUntargetedBlocksTest.module(body);
 		assertThat(WasmUntargetedBlocksTest.code(module)).isEqualTo(body);
@@ -202,6 +206,47 @@ class WasmFrameEndsTest {
 				Arguments.of("which may store the global an operand reads", ORDER,
 						"local.get 0, local.get 0, call_indirect 0, local.set 1, global.get 0, local.get 1, i32.add, end",
 						"local.get 0, local.get 0, call_indirect 0, local.set 1, global.get 0, local.get 1, i32.add, end"));
+	}
+
+	static Stream<Arguments> params() {
+		String x = "block eqref, ref.null, local.get 0, br_if 0, drop, ref.null, end, ";
+		String asked = "ref.is_null, local.get 0, br_if 0, i32.const 3, i32.add, end, ";
+		String stored = x + "local.set 2, block i32, local.get 2, " + asked;
+		String behind = "drop, " + x + "local.tee 2, ref.is_null, local.get 2, ref.is_null, i32.add, end";
+		String between = "local.get 0, call 0, local.set 1, i32.const 4, call 0, local.get 1, i32.add, if i32, "
+				+ "local.get 1, i32.eqz, else, local.get 1, i32.const 3, i32.add, end, end";
+		String handler = "i32.const 7, call 0, local.set 1, block, try_table catch_all 0, local.get 0, call 0, "
+				+ "local.set 1, i32.const 4, call 0, if, local.get 1, i32.const 3, i32.add, return, end, i32.const 5, "
+				+ "return, end, end, local.get 1, end";
+		String branch = "local.get 0, call 0, drop, block, block, local.get 0, call 0, local.set 1, local.get 0, "
+				+ "i32.eqz, if, i32.const 4, call 0, br_if 2, i32.const 6, call 0, br_if 1, i32.const 8, call 0, drop, "
+				+ "end, i32.const 4, call 0, if, local.get 1, call 0, drop, i32.const 1, local.set 1, end, end, "
+				+ "i32.const 9, call 0, drop, end, local.get 1, end";
+		return Stream.of(Arguments.of("a value both arms load first", PARAMS,
+				"local.get 0, call 0, local.set 1, local.get 0, if i32, local.get 1, i32.eqz, else, local.get 1, "
+						+ "i32.const 3, i32.add, end, end",
+				"local.get 0, call 0, local.get 0, if (i32) i32, i32.eqz, else, i32.const 3, i32.add, end, end"),
+				Arguments.of("one an arm loads again and the other does not", PARAMS,
+						"local.get 0, call 0, local.set 1, local.get 0, if i32, local.get 1, call 0, local.get 1, "
+								+ "i32.add, else, local.get 0, call 0, end, end",
+						"local.get 0, call 0, local.get 0, if (i32) i32, local.tee 1, call 0, local.get 1, i32.add, "
+								+ "else, local.get 0, return_call 0, end, end"),
+				Arguments.of("one an if with one arm loads, a frame in front of it", PARAMS,
+						"local.get 0, call 0, local.set 1, block, local.get 0, br_if 0, i32.const 4, call 0, drop, end, "
+								+ "local.get 0, if, local.get 1, call 0, drop, end, i32.const 5, end",
+						"local.get 0, call 0, local.get 0, i32.eqz, if, i32.const 4, call 0, drop, end, local.get 0, "
+								+ "if (i32), call 0, drop, else, drop, end, i32.const 5, end"),
+				Arguments.of("one a try_table loads", PARAMS,
+						"block, local.get 0, call 0, local.set 1, try_table catch_all 0, local.get 1, call 0, drop, end, "
+								+ "end, i32.const 1, end",
+						"block, local.get 0, call 0, try_table (i32) catch_all 0, call 0, drop, end, end, i32.const 1, end"),
+				Arguments.of("not over a load of it", PARAMS, between, between),
+				Arguments.of("nor where a handler reads the local as it was", PARAMS, handler, handler),
+				Arguments.of("nor where a branch goes to a load of it", PARAMS, branch, branch),
+				Arguments.of("nor where that takes a type of more bytes", PARAMS, stored + behind,
+						(stored + behind).replace(" 2", " 1")),
+				Arguments.of("a type for two frames", PARAMS, stored + stored + "i32.add, " + behind,
+						(x + "block (eqref) i32, " + asked).repeat(2) + "i32.add, " + behind.replace(" 2", " 1")));
 	}
 
 	static Stream<Arguments> stores() {

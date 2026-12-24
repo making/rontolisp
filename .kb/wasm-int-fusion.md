@@ -61,6 +61,17 @@ count) is made opaque. This backend's own:
   registered: an invalid module (`expected i64, found eqref`) on wasm, "leaf not registered" on
   the JVM. Pinned by the `read-again` lines of both backends'
   `fusedIntegerExpressionTreesMatchTheGenericPath`.
+- **A call that is one element read is the read where nothing in it can bail**
+  (`tryCompile`'s accessor arm, the speed levels, 2026-12-24): `(sha256-regs-a regs)` as an
+  argument is no operand of a tree, so it stayed a call of the accessor, whose own read is the
+  generic one -- the dispatch over every representation, `_idx_ref` and the box. Where the
+  caller's declaration pins the vector and the subscript has a range (`canBail` false after
+  `markDirectReads`), the substituted leaf is the root: the view's read and the box, and the
+  channel's clear as any substituted call. Undeclared it is the call still. ironclad's
+  `*-regs-digest` (eight calls a digest) were 7.2% of a PBKDF2 derivation: 40 derivations 4.48 ->
+  4.08 s of CPU (medians of seven alternating runs, load 108-116), 400,000 reads handed to a
+  setf function 124.0 -> 94.8 M fuel, about 30 B a site (the component +923 B), nothing at
+  `--optimize=size`. Pin: `WasmLispCompilerIntegrationTest.declaredArrayTypesEmitSingleArmAccessorsWithoutChangingResults`.
 - **A raw local's reads share one snapshot only where nothing in the site assigns it**
   (`Site.assignedNames`, both backends, through `compiler.AssignedVariables`: every modify form,
   not `setq`/`setf` alone). `(+ i (incf i) i)` read the first `i` three times on wasm and the
@@ -150,7 +161,19 @@ or checked step; `fastBails` mirrors `emitFast`'s choices) emits its fast path a
   names no variable at run time (no `eval`, `set`, `symbol-value`, `progv`, `--dynamic`): a fused
   read knows its kind and length (ironclad's `+sha256-round-constants+`: no bound check). Fused
   reads only -- `arrayKindOfExpr` does not answer it, so the unfused read stays generic for a
-  read before the definition.
+  read before the definition. **A function that reads one twice (once in a loop) reads its
+  global once, where it starts** (`WasmPackedViews.enterFunction`, `Ctx.constantViews`, the
+  speed levels, 2026-12-24): into a local and, where it holds the vector, a typed one; a read
+  then tests that for null where it tested the type, and casts nothing. Sound because nothing a
+  function calls runs the constant's top-level definition, so the global is what it was at the
+  entry for the whole activation; the entry read signals nothing (a function that reads no
+  element before the definition answers as before), and the top level -- which does run the
+  definition -- an async body and a constant a read may find unbound (`Ctx.unboundGlobals`)
+  have no view. `update-sha256-block` (64 reads, a `ref.test` and a `ref.cast` each) 17,677 ->
+  17,183 B, the PBKDF2 component 1,030,117 -> 1,029,615; a function of two reads +2 B; time
+  within the noise of seven alternating runs, the hand edit before it 0.19 s of 4.7 over nine.
+  Pin: the exact-locals program's `mix3` and `maybe` in
+  `WasmLispCompilerIntegrationTest.fusedLocalFunctionsAndUnboxedLocalsMatchTheGenericPath`.
 - **Array parameters** (`arrayParams`). A substituted body's parameter that only names an
   `aref`'s array reads the caller's variable, which must be bare and unassigned by the other
   arguments; not for a celled call, whose fallback passes every argument's node. With
@@ -347,6 +370,26 @@ scratch locals), and the winner is written for real.
   `--optimize=size` 3,173,811 -> 3,107,859 B (gzip 1,173,982 -> 1,163,608), the Spring Worker
   13,683,558 -> 13,645,166 (2,892,188 -> 2,887,106), size-report's Java Worker rows -2.3 to
   -7.4 KB. The default level keeps its inline i31 test.
+- **The speed levels' trusted read keeps its i31 arm and calls one function a struct and width
+  for the boxed one** (`am.ik.wasm.WasmBoxedReads`, at the default level over the shaken module,
+  where the size level runs `WasmBracketedCalls`, 2026-12-24): `local.get S` (or the `local.tee S`
+  the peepholes made of the emitter's store and read)`; ref.test (ref i31); if (result i64) .. else
+  local.get S; ref.cast (ref $bignum); struct.get; the field's trap end` is, behind that first
+  instruction, `block (eqref -> i64) block (eqref -> eqref) br_on_cast_fail 0 eqref (ref i31);
+  i31.get_s; i64.extend_i32_s; br 1 end call W end`: 20 B where 36 stood, the local's two other
+  reads gone. The trap's temporary is written behind the site only where something outside a site
+  reads it. **In front of the shake the sites of functions it drops made a function pay that the
+  module's own did not** (a program of two 64-bit sites grew 3 B): the count is the shaken module's.
+  **The trade is the boxed arm's alone**: a value past the i31 range, which `_int_new` made in a
+  call and an allocation, pays one more call where it is read. Measured (`wasmtime` 51
+  `run --allow-precompiled`, user + sys, the runs taken in turn, load 50-65 of 64): a loop reading
+  only values within the i31 range 5 % less CPU (the least and the median of 9), one reading only
+  values past it +9 % (the least of 21; median +12 %), a program over `HashMap`, `TreeMap`, a sort
+  and `StringBuilder` the same within its noise. On spring-di (raw / gzip -9, a tree of
+  2026-12-24): default 2,933,685 / 939,142 -> 2,853,106 / 926,302 alone, -> 2,823,773 / 921,524
+  with the fold's two rules ([wasm-ref-type-fold.md](wasm-ref-type-fold.md)); none of its 4,032
+  32-bit and 560 64-bit sites is left. The programs:
+  `.todo/artefacts/o03-spring-di-the-wasm-as-small-as-it-goes/`. Pin: `WasmBoxedReadsTest`.
 - Pinned by `WasmLispCompilerTest.theSizeLevelShrinksTheModuleAndTheDefaultLevelIsTheBareFlag`
   (masked 32-bit fields over trusted leaves: no larger at `size` than at `default`; 3,299 against
   1,044 before) and

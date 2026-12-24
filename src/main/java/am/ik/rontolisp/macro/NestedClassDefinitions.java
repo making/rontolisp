@@ -41,8 +41,10 @@ import org.jspecify.annotations.Nullable;
  * compile paths resolve a type at compile time.
  *
  * <p>
- * Initforms are inlined into top-level constructors, so a class or a structure whose
- * initform refers to a variable a form around it binds is refused.
+ * The initforms are inlined into top-level constructors and call sites. One that mentions
+ * a variable or a function a form around the definition binds is closed over where the
+ * definition stood: a global cell takes the closure there, each time the definition runs,
+ * and the hoisted definition calls the cell.
  */
 final class NestedClassDefinitions {
 
@@ -51,6 +53,9 @@ final class NestedClassDefinitions {
 	 * definition walk replaces it with what runs there; no backend sees it.
 	 */
 	static final String MARKER = "%NESTED-CLASS-DEFINED";
+
+	/** The cells of the forms closed over where a definition stood, numbered. */
+	private static final String CELL_PREFIX = "%NESTED-FORM-";
 
 	/** Operators whose body forms are evaluated in order, the last one's value theirs. */
 	private static final Set<String> BODIES = Set.of(LispNames.PROGN, LispNames.LOCALLY, LispNames.EVAL_WHEN);
@@ -73,7 +78,75 @@ final class NestedClassDefinitions {
 
 	private final Set<String> classNames = new LinkedHashSet<>();
 
+	private final Map<LispVal, LispVal> closedForms = new IdentityHashMap<>();
+
+	private int cells;
+
 	private NestedClassDefinitions() {
+	}
+
+	/**
+	 * The names the forms around a place bind.
+	 *
+	 * @param variables the variables, and more: every symbol of a binding form's part
+	 * @param functions the functions
+	 */
+	private record Scope(Set<String> variables, Set<String> functions) {
+
+		static final Scope TOP_LEVEL = new Scope(Set.of(), Set.of());
+
+		/** This scope with every symbol of the datum a variable. */
+		Scope withVariables(LispVal datum) {
+			Set<String> inner = new HashSet<>(this.variables);
+			LispTrees.anyDatumNode(datum, node -> {
+				if (node instanceof LispSymbol symbol && !symbol.isKeyword()) {
+					inner.add(symbol.name());
+				}
+				return false;
+			});
+			return new Scope(inner, this.functions);
+		}
+
+		/** This scope with the functions a {@code flet} or {@code labels} defines. */
+		Scope withFunctions(LispCons definitions) {
+			Set<String> inner = new HashSet<>(this.functions);
+			for (LispVal definition : definitions.toList()) {
+				if (definition instanceof LispCons function && function.car() instanceof LispSymbol name) {
+					inner.add(name.name());
+				}
+			}
+			return new Scope(this.variables, inner);
+		}
+
+		/** Whether the form mentions a name of the scope outside quoted data. */
+		boolean mentionedIn(LispVal form) {
+			if (form instanceof LispSymbol symbol) {
+				return this.variables.contains(symbol.name());
+			}
+			if (!(form instanceof LispCons cons) || (this.variables.isEmpty() && this.functions.isEmpty())) {
+				return false;
+			}
+			LispVal cell = cons;
+			if (cons.car() instanceof LispSymbol head) {
+				if (LispNames.isQuote(head.name())) {
+					return false;
+				}
+				if (this.functions.contains(head.name())
+						|| (LispNames.FUNCTION.equals(head.name()) && cons.cdr() instanceof LispCons named
+								&& named.car() instanceof LispSymbol name && this.functions.contains(name.name()))) {
+					return true;
+				}
+				cell = cons.cdr();
+			}
+			while (cell instanceof LispCons c) {
+				if (mentionedIn(c.car())) {
+					return true;
+				}
+				cell = c.cdr();
+			}
+			return mentionedIn(cell);
+		}
+
 	}
 
 	/**
@@ -84,9 +157,11 @@ final class NestedClassDefinitions {
 	 * @param marked the forms holding a marker, by identity
 	 * @param classNames the names of the classes defined below the top level
 	 * @param containers each hoisted definition (by identity) to the form it stood in
+	 * @param closedForms each call of a cell in a hoisted definition (by identity) to the
+	 * form the definition was written with
 	 */
 	record Split(List<LispVal> program, Map<LispVal, Integer> ids, Set<LispVal> marked, Set<String> classNames,
-			Map<LispVal, LispVal> containers) {
+			Map<LispVal, LispVal> containers, Map<LispVal, LispVal> closedForms) {
 	}
 
 	/**
@@ -95,8 +170,6 @@ final class NestedClassDefinitions {
 	 * class object ({@code define-condition}: the name) where the form's value is used.
 	 * @param program the top-level forms
 	 * @return the program and what the walk needs to put the markers back
-	 * @throws UnsupportedOperationException when an initform refers to a variable a form
-	 * around the class binds
 	 */
 	static Split split(List<LispVal> program) {
 		NestedClassDefinitions state = new NestedClassDefinitions();
@@ -105,26 +178,11 @@ final class NestedClassDefinitions {
 		List<LispVal> out = null;
 		Set<LispVal> marked = Collections.newSetFromMap(new IdentityHashMap<>());
 		Map<LispVal, LispVal> containers = new IdentityHashMap<>();
-		List<RuntimeException> siteFailures = new ArrayList<>();
 		for (int i = 0; i < program.size(); i++) {
 			LispVal form = program.get(i);
 			int before = state.hoisted.size();
-			LispVal rewritten;
-			try {
-				rewritten = definers.get(i) && walksBelow(form) && holdsClassDefinition(form)
-						? state.walk(form, Set.of(), false) : form;
-			}
-			catch (RuntimeException ex) {
-				// A definition a form handed to eval holds is left to the compiled eval
-				// when it is refused here (CompiledAheadSite); the split goes on past it,
-				// to find every other one in this compile.
-				RuntimeException failure = CompiledAheadSite.markCalls(CompiledAheadSite.markForm(ex, form), form);
-				if (CompiledAheadSite.sites(failure).isEmpty()) {
-					throw CompiledAheadSite.gather(failure, siteFailures);
-				}
-				siteFailures.add(failure);
-				rewritten = form;
-			}
+			LispVal rewritten = definers.get(i) && walksBelow(form) && holdsClassDefinition(form)
+					? state.walk(form, Scope.TOP_LEVEL, false) : form;
 			if (rewritten == form) {
 				if (out != null) {
 					out.add(form);
@@ -141,10 +199,8 @@ final class NestedClassDefinitions {
 			out.add(rewritten);
 			marked.add(rewritten);
 		}
-		if (!siteFailures.isEmpty()) {
-			throw CompiledAheadSite.gather(siteFailures.get(0), siteFailures);
-		}
-		return new Split(out == null ? program : out, state.ids, marked, state.classNames, containers);
+		return new Split(out == null ? program : out, state.ids, marked, state.classNames, containers,
+				state.closedForms);
 	}
 
 	/**
@@ -283,20 +339,20 @@ final class NestedClassDefinitions {
 	 * Rewrites one form: the class definitions below it hoisted, each replaced by its
 	 * marker.
 	 * @param form the form
-	 * @param bound the variables the forms around it bind
+	 * @param scope what the forms around it bind
 	 * @param used whether its value is used
 	 * @return the rewritten form, the form itself when nothing below it changed
 	 */
-	private LispVal walk(LispVal form, Set<String> bound, boolean used) {
+	private LispVal walk(LispVal form, Scope scope, boolean used) {
 		if (!(form instanceof LispCons cons) || !cons.isProperList() || !holdsClassDefinition(form)) {
 			return form;
 		}
 		if (isClassDefinition(cons)) {
-			return hoist(cons, bound, used);
+			return hoist(cons, scope, used);
 		}
 		List<LispVal> parts = cons.toList();
 		if (!(cons.car() instanceof LispSymbol head)) {
-			return rebuilt(cons, parts, walkAll(parts, 0, bound));
+			return rebuilt(cons, parts, walkAll(parts, 0, scope));
 		}
 		String op = head.name();
 		if (LispNames.isQuote(op) || LispNames.DECLARE.equals(op)) {
@@ -304,91 +360,96 @@ final class NestedClassDefinitions {
 		}
 		List<LispVal> walked;
 		if (BODIES.contains(op) || LispNames.BLOCK_INTERNAL.equals(op)) {
-			walked = walkBody(parts, LispNames.EVAL_WHEN.equals(op) ? 2 : 1, bound, used);
+			walked = walkBody(parts, LispNames.EVAL_WHEN.equals(op) ? 2 : 1, scope, used);
 		}
 		else if (LispNames.WHEN.equals(op) || LispNames.UNLESS.equals(op) || LispNames.BLOCK.equals(op)
 				|| LispNames.UNWIND_PROTECT.equals(op) || LispNames.WHILE.equals(op)) {
-			walked = walkBody(parts, 2, bound, used && !LispNames.WHILE.equals(op));
+			walked = walkBody(parts, 2, scope, used && !LispNames.WHILE.equals(op));
 			if (!LispNames.BLOCK.equals(op) && parts.size() > 1) {
-				walked.set(1, walk(parts.get(1), bound, LispNames.UNWIND_PROTECT.equals(op) ? used : true));
+				walked.set(1, walk(parts.get(1), scope, LispNames.UNWIND_PROTECT.equals(op) ? used : true));
 			}
 		}
 		else if (LispNames.IF.equals(op)) {
 			walked = new ArrayList<>(parts);
 			for (int i = 1; i < parts.size(); i++) {
-				walked.set(i, walk(parts.get(i), bound, i == 1 || used));
+				walked.set(i, walk(parts.get(i), scope, i == 1 || used));
 			}
 		}
 		else if (LispNames.COND.equals(op)) {
 			walked = new ArrayList<>(parts);
 			for (int i = 1; i < parts.size(); i++) {
-				walked.set(i, walkClause(parts.get(i), bound, used, true));
+				walked.set(i, walkClause(parts.get(i), scope, used, true));
 			}
 		}
-		else if (CASES.contains(op) || LispNames.HANDLER_CASE.equals(op)) {
+		else if (CASES.contains(op) || LispNames.HANDLER_CASE.equals(op) || LispNames.RESTART_CASE.equals(op)) {
 			walked = new ArrayList<>(parts);
 			if (parts.size() > 1) {
-				walked.set(1, walk(parts.get(1), bound, true));
+				walked.set(1, walk(parts.get(1), scope, true));
 			}
 			for (int i = 2; i < parts.size(); i++) {
-				walked.set(i, LispNames.HANDLER_CASE.equals(op) ? walkHandlerClause(parts.get(i), bound, used)
-						: walkClause(parts.get(i), bound, used, false));
+				walked.set(i, CASES.contains(op) ? walkClause(parts.get(i), scope, used, false)
+						: walkHandlerClause(parts.get(i), scope, used));
 			}
 		}
 		else if (LispNames.TAGBODY.equals(op)) {
-			walked = walkBody(parts, 1, bound, false);
+			walked = walkBody(parts, 1, scope, false);
 		}
 		else if (BINDERS.contains(op) || op.startsWith("WITH-")) {
-			walked = walkBinder(op, parts, bound, used);
+			walked = walkBinder(op, parts, scope, used);
 		}
 		else if (LispNames.FUNCTION.equals(op)) {
-			walked = walkAll(parts, 0, bound);
+			walked = walkAll(parts, 0, scope);
 		}
 		else if (LispNames.DEFUN.equals(op) || LispNames.DEFMETHOD.equals(op) || ":METHOD".equals(op)) {
 			// A defgeneric's (:method ...) option has no name ahead of its qualifiers.
-			walked = walkFunctionBody(parts, ":METHOD".equals(op) ? 1 : 2, bound);
+			walked = walkFunctionBody(parts, ":METHOD".equals(op) ? 1 : 2, scope);
 		}
 		else if (LispNames.FLET.equals(op) || LispNames.LABELS.equals(op) || LispNames.MACROLET.equals(op)) {
-			walked = walkBody(parts, 2, bound, used);
-			if (parts.size() > 1 && parts.get(1) instanceof LispCons definitions && definitions.isProperList()) {
+			LispCons definitions = parts.size() > 1 && parts.get(1) instanceof LispCons list && list.isProperList()
+					? list : null;
+			Scope inner = definitions == null || LispNames.MACROLET.equals(op) ? scope
+					: scope.withFunctions(definitions);
+			walked = walkBody(parts, 2, inner, used);
+			if (definitions != null) {
+				Scope defining = LispNames.LABELS.equals(op) ? inner : scope;
 				List<LispVal> local = new ArrayList<>();
 				for (LispVal definition : definitions.toList()) {
 					local.add(definition instanceof LispCons function && function.isProperList()
-							? rebuilt(function, function.toList(), walkLambda(function.toList(), 1, bound))
+							? rebuilt(function, function.toList(), walkLambda(function.toList(), 1, defining))
 							: definition);
 				}
 				walked.set(1, rebuilt(definitions, definitions.toList(), local));
 			}
 		}
 		else if (LispNames.LOOP.equals(op)) {
-			Set<String> inner = new HashSet<>(bound);
+			Scope inner = scope;
 			for (int i = 1; i + 1 < parts.size(); i++) {
 				if (parts.get(i) instanceof LispSymbol word && LOOP_BINDING_WORDS.contains(memberOf(word))) {
-					addSymbols(parts.get(i + 1), inner);
+					inner = inner.withVariables(parts.get(i + 1));
 				}
 			}
 			walked = walkAll(parts, 1, inner);
 		}
 		else {
-			walked = walkAll(parts, 1, bound);
+			walked = walkAll(parts, 1, scope);
 		}
 		return rebuilt(cons, parts, walked);
 	}
 
 	/** Every element from {@code from}, each a form whose value is used. */
-	private List<LispVal> walkAll(List<LispVal> parts, int from, Set<String> bound) {
+	private List<LispVal> walkAll(List<LispVal> parts, int from, Scope scope) {
 		List<LispVal> walked = new ArrayList<>(parts);
 		for (int i = from; i < parts.size(); i++) {
-			walked.set(i, walk(parts.get(i), bound, true));
+			walked.set(i, walk(parts.get(i), scope, true));
 		}
 		return walked;
 	}
 
 	/** A body from {@code from}: the last form's value is the body's. */
-	private List<LispVal> walkBody(List<LispVal> parts, int from, Set<String> bound, boolean used) {
+	private List<LispVal> walkBody(List<LispVal> parts, int from, Scope scope, boolean used) {
 		List<LispVal> walked = new ArrayList<>(parts);
 		for (int i = from; i < parts.size(); i++) {
-			walked.set(i, walk(parts.get(i), bound, used && i == parts.size() - 1));
+			walked.set(i, walk(parts.get(i), scope, used && i == parts.size() - 1));
 		}
 		return walked;
 	}
@@ -396,49 +457,48 @@ final class NestedClassDefinitions {
 	/**
 	 * A {@code cond} clause (its test evaluated) or a case-family clause (its keys not).
 	 */
-	private LispVal walkClause(LispVal clause, Set<String> bound, boolean used, boolean test) {
+	private LispVal walkClause(LispVal clause, Scope scope, boolean used, boolean test) {
 		if (!(clause instanceof LispCons cons) || !cons.isProperList()) {
 			return clause;
 		}
 		List<LispVal> parts = cons.toList();
-		List<LispVal> walked = walkBody(parts, 1, bound, used);
+		List<LispVal> walked = walkBody(parts, 1, scope, used);
 		if (test) {
-			walked.set(0, walk(parts.get(0), bound, true));
+			walked.set(0, walk(parts.get(0), scope, true));
 		}
 		return rebuilt(cons, parts, walked);
 	}
 
-	/** A {@code handler-case} clause: {@code (type ([var]) body...)}. */
-	private LispVal walkHandlerClause(LispVal clause, Set<String> bound, boolean used) {
+	/**
+	 * A {@code handler-case} or {@code restart-case} clause:
+	 * {@code (type (var...) body...)}.
+	 */
+	private LispVal walkHandlerClause(LispVal clause, Scope scope, boolean used) {
 		if (!(clause instanceof LispCons cons) || !cons.isProperList()) {
 			return clause;
 		}
 		List<LispVal> parts = cons.toList();
-		Set<String> inner = new HashSet<>(bound);
-		if (parts.size() > 1) {
-			addSymbols(parts.get(1), inner);
-		}
+		Scope inner = parts.size() > 1 ? scope.withVariables(parts.get(1)) : scope;
 		return rebuilt(cons, parts, walkBody(parts, 2, inner, used));
 	}
 
 	/**
 	 * A form whose element 1 binds: what it binds is every symbol there (a binding's
-	 * initial value form among them, which only makes the capture check stricter), and
+	 * initial value form among them, which only makes a cell of a form needing none), and
 	 * the elements after it are its body.
 	 */
-	private List<LispVal> walkBinder(String op, List<LispVal> parts, Set<String> bound, boolean used) {
+	private List<LispVal> walkBinder(String op, List<LispVal> parts, Scope scope, boolean used) {
 		if (parts.size() < 2) {
 			return new ArrayList<>(parts);
 		}
-		Set<String> inner = new HashSet<>(bound);
-		addSymbols(parts.get(1), inner);
+		Scope inner = scope.withVariables(parts.get(1));
 		boolean iterates = LispNames.DOLIST.equals(op) || LispNames.DOTIMES.equals(op) || LispNames.DO.equals(op)
 				|| LispNames.DO_STAR.equals(op) || LispNames.PROG.equals(op) || LispNames.PROG_STAR.equals(op);
 		boolean valueForm = LispNames.MULTIPLE_VALUE_BIND.equals(op) || LispNames.DESTRUCTURING_BIND.equals(op);
 		List<LispVal> walked = walkBody(parts, valueForm ? 3 : 2, inner, used && !iterates);
 		walked.set(1, walk(parts.get(1), inner, true));
 		if (valueForm && parts.size() > 2) {
-			walked.set(2, walk(parts.get(2), bound, true));
+			walked.set(2, walk(parts.get(2), scope, true));
 		}
 		return walked;
 	}
@@ -447,164 +507,236 @@ final class NestedClassDefinitions {
 	 * {@code (defun name lambda-list body...)}, a method's qualifiers ahead of its lambda
 	 * list: the body returns the value.
 	 */
-	private List<LispVal> walkFunctionBody(List<LispVal> parts, int from, Set<String> bound) {
+	private List<LispVal> walkFunctionBody(List<LispVal> parts, int from, Scope scope) {
 		int listAt = from;
 		while (listAt < parts.size()
 				&& !(parts.get(listAt) instanceof LispCons || parts.get(listAt) instanceof LispNil)) {
 			listAt++;
 		}
-		return walkLambda(parts, listAt, bound);
+		return walkLambda(parts, listAt, scope);
 	}
 
 	/** A lambda list at {@code listAt} and the body after it, the parameters bound. */
-	private List<LispVal> walkLambda(List<LispVal> parts, int listAt, Set<String> bound) {
+	private List<LispVal> walkLambda(List<LispVal> parts, int listAt, Scope scope) {
 		if (listAt >= parts.size()) {
 			return new ArrayList<>(parts);
 		}
-		Set<String> inner = new HashSet<>(bound);
-		addSymbols(parts.get(listAt), inner);
+		Scope inner = scope.withVariables(parts.get(listAt));
 		List<LispVal> walked = walkBody(parts, listAt + 1, inner, true);
 		walked.set(listAt, walk(parts.get(listAt), inner, true));
 		return walked;
 	}
 
 	/**
-	 * Hoists one class definition and answers its marker, followed by the definition's
-	 * value where it is used.
+	 * Hoists one definition: the forms that close over the scope for it stay where it
+	 * stood, a class definition's marker after them, and the definition's value where it
+	 * is used.
 	 */
-	private LispVal hoist(LispCons definition, Set<String> bound, boolean used) {
-		if (isStructDefinition(definition)) {
-			return hoistStruct(definition, bound, used);
-		}
+	private LispVal hoist(LispCons definition, Scope scope, boolean used) {
 		if (isTypeDefinition(definition)) {
 			// What a type is, is known at compile time: the definition registers it,
 			// and it answers nil where it stood, as a top-level one does.
 			this.hoisted.add(definition);
 			return LispNil.INSTANCE;
 		}
-		String captured = capturedVariable(definition, bound);
-		List<LispVal> parts = definition.toList();
-		LispSymbol name = (LispSymbol) parts.get(1);
-		String operator = ((LispSymbol) definition.car()).name();
-		if (captured != null) {
-			throw SourceProvenance.noteFailure(definition,
-					new UnsupportedOperationException(operator + " " + name.name()
-							+ ": a class defined below the top level refers in an initform to " + captured
-							+ ", which a form around it binds; the compile paths inline initforms into top-level"
-							+ " constructors, so only the interpreter supports that"));
-		}
-		int id = this.ids.size() + 1;
-		this.hoisted.add(definition);
-		this.ids.put(definition, id);
-		this.classNames.add(name.name());
-		LispVal marker = new LispCons(new LispSymbol(MARKER), new LispCons(new LispInteger(id), LispNil.INSTANCE));
-		if (!used) {
-			return marker;
-		}
-		LispVal quoted = new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(name, LispNil.INSTANCE));
-		LispVal value = LispNames.DEFCLASS.equals(operator)
-				? new LispCons(new LispSymbol(LispNames.FIND_CLASS), new LispCons(quoted, LispNil.INSTANCE)) : quoted;
-		return listOf(LispNames.PROGN, List.of(marker, value));
-	}
-
-	/**
-	 * Hoists one structure definition: what it defines are top-level functions, so
-	 * nothing is left where it stood but its name, where its value is used.
-	 */
-	private LispVal hoistStruct(LispCons definition, Set<String> bound, boolean used) {
-		LispSymbol name = java.util.Objects.requireNonNull(structName(((LispCons) definition.cdr()).car()));
-		if (!bound.isEmpty()) {
-			List<LispVal> parts = definition.toList();
-			for (LispVal slot : parts.subList(2, parts.size())) {
-				String mentioned = slot instanceof LispCons spec && spec.cdr() instanceof LispCons initform
-						? mentionedVariable(initform.car(), bound) : null;
-				if (mentioned != null) {
-					throw SourceProvenance.noteFailure(definition,
-							new UnsupportedOperationException(LispNames.DEFSTRUCT + " " + name.name()
-									+ ": a structure defined below the top level refers in an initform to " + mentioned
-									+ ", which a form around it binds; the compile paths inline initforms into"
-									+ " top-level constructors, so only the interpreter supports that"));
-				}
-			}
-		}
-		this.hoisted.add(definition);
-		if (!used) {
-			return LispNil.INSTANCE;
-		}
-		return SourceProvenance.inherit(definition,
-				new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(name, LispNil.INSTANCE)));
-	}
-
-	/**
-	 * The first variable a form around the definition binds that one of its initforms or
-	 * default initargs mentions, or null.
-	 */
-	private static @Nullable String capturedVariable(LispCons definition, Set<String> bound) {
-		if (bound.isEmpty()) {
-			return null;
-		}
-		List<LispVal> parts = definition.toList();
 		List<LispVal> forms = new ArrayList<>();
-		if (parts.get(3) instanceof LispCons slots) {
-			for (LispVal slot : slots.toList()) {
-				if (slot instanceof LispCons spec && spec.isProperList()) {
-					List<LispVal> options = spec.toList();
-					for (int i = 1; i + 1 < options.size(); i += 2) {
-						if (options.get(i) instanceof LispSymbol key && ":INITFORM".equals(key.name())) {
-							forms.add(options.get(i + 1));
-						}
-					}
+		LispCons closed = replacingLaterForms(definition, new LaterForms() {
+			@Override
+			public LispVal form(LispVal form, List<LispVal> parameters) {
+				if (!scope.mentionedIn(form)) {
+					return form;
 				}
+				LispVal call = cellCall(listOf(LispNames.LAMBDA, List.of(listOf(parameters), form)), parameters, forms);
+				NestedClassDefinitions.this.closedForms.put(call, form);
+				return call;
 			}
-		}
-		for (LispVal option : parts.subList(4, parts.size())) {
-			if (option instanceof LispCons cons && cons.car() instanceof LispSymbol key
-					&& ":DEFAULT-INITARGS".equals(key.name()) && cons.isProperList()) {
-				List<LispVal> pairs = cons.toList();
-				for (int i = 2; i < pairs.size(); i += 2) {
-					forms.add(pairs.get(i));
-				}
-			}
-		}
-		for (LispVal form : forms) {
-			String mentioned = mentionedVariable(form, bound);
-			if (mentioned != null) {
-				return mentioned;
-			}
-		}
-		return null;
-	}
 
-	/** A symbol of {@code bound} the form mentions outside quoted data and operators. */
-	private static @Nullable String mentionedVariable(LispVal form, Set<String> bound) {
-		if (form instanceof LispSymbol symbol) {
-			return bound.contains(symbol.name()) ? symbol.name() : null;
-		}
-		if (!(form instanceof LispCons cons)) {
-			return null;
-		}
-		if (cons.car() instanceof LispSymbol head && LispNames.isQuote(head.name())) {
-			return null;
-		}
-		LispVal cell = cons.car() instanceof LispSymbol ? cons.cdr() : cons;
-		while (cell instanceof LispCons c) {
-			String mentioned = mentionedVariable(c.car(), bound);
-			if (mentioned != null) {
-				return mentioned;
+			@Override
+			public LispVal function(LispVal function, int arity) {
+				LispVal value = function instanceof LispSymbol ? listOf(LispNames.FUNCTION, List.of(function))
+						: function;
+				return scope.mentionedIn(value) ? calling(arity, arguments -> cellCall(value, arguments, forms))
+						: function;
 			}
-			cell = c.cdr();
-		}
-		return mentionedVariable(cell, bound);
-	}
-
-	/** Adds every symbol of the datum (the names a binding form binds, and more). */
-	private static void addSymbols(LispVal datum, Set<String> into) {
-		LispTrees.anyDatumNode(datum, node -> {
-			if (node instanceof LispSymbol symbol && !symbol.isKeyword()) {
-				into.add(symbol.name());
-			}
-			return false;
 		});
+		this.hoisted.add(closed);
+		LispVal name = definition.toList().get(1);
+		if (isStructDefinition(definition)) {
+			// What it defines are top-level functions: nothing else runs where it stood.
+			name = java.util.Objects.requireNonNull(structName(name));
+		}
+		else {
+			int id = this.ids.size() + 1;
+			this.ids.put(closed, id);
+			this.classNames.add(((LispSymbol) name).name());
+			forms.add(listOf(MARKER, List.of(new LispInteger(id))));
+		}
+		if (used) {
+			LispVal quoted = SourceProvenance.inherit(definition, (LispCons) listOf(LispNames.QUOTE, List.of(name)));
+			forms.add(LispNames.DEFCLASS.equals(((LispSymbol) definition.car()).name())
+					? listOf(LispNames.FIND_CLASS, List.of(quoted)) : quoted);
+		}
+		return forms.isEmpty() ? LispNil.INSTANCE : forms.size() == 1 ? forms.get(0) : listOf(LispNames.PROGN, forms);
+	}
+
+	/** The call of a new cell, which {@code forms} set to the function. */
+	private LispVal cellCall(LispVal function, List<LispVal> arguments, List<LispVal> forms) {
+		this.cells++;
+		LispSymbol cell = new LispSymbol(CELL_PREFIX + this.cells + "%");
+		this.hoisted.add(listOf(LispNames.DEFVAR, List.of(cell, LispNil.INSTANCE)));
+		forms.add(listOf(LispNames.SETQ, List.of(cell, function)));
+		return callOf(cell, arguments);
+	}
+
+	/** Whether the form is the call of a cell. */
+	static boolean isCellCall(LispVal form) {
+		return form instanceof LispCons cons && cons.car() instanceof LispSymbol head
+				&& LispNames.FUNCALL.equals(head.name()) && cons.cdr() instanceof LispCons rest
+				&& rest.car() instanceof LispSymbol cell && cell.name().startsWith(CELL_PREFIX);
+	}
+
+	/** {@code (funcall function argument...)}. */
+	private static LispVal callOf(LispVal function, List<LispVal> arguments) {
+		List<LispVal> call = new ArrayList<>(List.of(function));
+		call.addAll(arguments);
+		return listOf(LispNames.FUNCALL, call);
+	}
+
+	/**
+	 * A lambda of {@code arity} parameters whose body is what {@code body} makes of them.
+	 */
+	private static LispVal calling(int arity, java.util.function.Function<List<LispVal>, LispVal> body) {
+		List<LispVal> parameters = new ArrayList<>();
+		for (int i = 0; i < arity; i++) {
+			parameters.add(new LispSymbol("%a" + i));
+		}
+		return listOf(LispNames.LAMBDA, List.of(listOf(parameters), body.apply(parameters)));
+	}
+
+	/**
+	 * A lambda of {@code arity} parameters calling the function a variable holds: what
+	 * names a function where a definition takes no variable.
+	 */
+	static LispVal callingVariable(LispSymbol variable, int arity) {
+		return calling(arity, arguments -> callOf(variable, arguments));
+	}
+
+	/** What stands for the forms of a definition that are evaluated after it. */
+	interface LaterForms {
+
+		/**
+		 * A slot's initform, a default initarg or a default in a constructor's lambda
+		 * list.
+		 * @param form the form as written
+		 * @param parameters the variables bound where it is evaluated
+		 */
+		LispVal form(LispVal form, List<LispVal> parameters);
+
+		/**
+		 * The function a condition's {@code :report} or a structure's print option names.
+		 * @param function a function name, a lambda expression or a string
+		 * @param arity the number of arguments it is called with
+		 */
+		LispVal function(LispVal function, int arity);
+
+	}
+
+	/**
+	 * A {@code defclass}, {@code define-condition} or {@code defstruct} with the forms of
+	 * it that are evaluated after it replaced.
+	 * @param definition the definition
+	 * @param later what stands for each
+	 * @return the definition, itself when nothing was replaced
+	 */
+	static LispCons replacingLaterForms(LispCons definition, LaterForms later) {
+		if (isStructDefinition(definition)) {
+			return mapped(definition,
+					(part, i) -> i == 0 ? part
+							: i > 1 ? replacingInitform(part, later)
+									: part instanceof LispCons header && header.isProperList() ? mapped(header,
+											(option, j) -> j == 0 ? option : replacingStructOption(option, later))
+											: part);
+		}
+		return mapped(definition,
+				(part, i) -> i < 3 || !(part instanceof LispCons list) || !list.isProperList() ? part : i == 3
+						? mapped(list,
+								(slot, j) -> slot instanceof LispCons spec && spec.isProperList()
+										? replacingPlist(spec, ":INITFORM", later) : slot)
+						: replacingClassOption(list, later));
+	}
+
+	private static LispVal replacingClassOption(LispCons option, LaterForms later) {
+		return switch (option.car() instanceof LispSymbol key ? key.name() : "") {
+			case ":DEFAULT-INITARGS" -> replacingPlist(option, null, later);
+			case ":REPORT" -> mapped(option, (part, i) -> i == 1 ? later.function(part, 2) : part);
+			default -> option;
+		};
+	}
+
+	/**
+	 * The plist after the list's first element, each value (of the key alone, if any)
+	 * replaced.
+	 */
+	private static LispCons replacingPlist(LispCons list, @Nullable String key, LaterForms later) {
+		List<LispVal> parts = list.toList();
+		return mapped(list,
+				(part, i) -> i > 0 && i % 2 == 0
+						&& (key == null || (parts.get(i - 1) instanceof LispSymbol name && key.equals(name.name())))
+								? later.form(part, List.of()) : part);
+	}
+
+	/** A structure's {@code (slot initform option...)}. */
+	private static LispVal replacingInitform(LispVal slot, LaterForms later) {
+		return slot instanceof LispCons spec && spec.isProperList()
+				? mapped(spec, (part, i) -> i == 1 ? later.form(part, List.of()) : part) : slot;
+	}
+
+	private static LispVal replacingStructOption(LispVal option, LaterForms later) {
+		if (!(option instanceof LispCons cons) || !cons.isProperList() || !(cons.car() instanceof LispSymbol key)) {
+			return option;
+		}
+		return switch (key.name()) {
+			case ":INCLUDE" -> mapped(cons, (part, i) -> i > 1 ? replacingInitform(part, later) : part);
+			case ":CONSTRUCTOR" ->
+				mapped(cons, (part, i) -> i == 2 && part instanceof LispCons lambdaList && lambdaList.isProperList()
+						? replacingDefaults(lambdaList, later) : part);
+			case ":PRINT-FUNCTION" -> mapped(cons, (part, i) -> i == 1 ? later.function(part, 3) : part);
+			case ":PRINT-OBJECT" -> mapped(cons, (part, i) -> i == 1 ? later.function(part, 2) : part);
+			default -> option;
+		};
+	}
+
+	/** A constructor's lambda list: a default sees the parameters ahead of it. */
+	private static LispVal replacingDefaults(LispCons lambdaList, LaterForms later) {
+		List<LispVal> before = new ArrayList<>();
+		return mapped(lambdaList, (parameter, i) -> {
+			if (!(parameter instanceof LispCons cons) || !cons.isProperList()) {
+				if (parameter instanceof LispSymbol symbol && !symbol.name().startsWith("&")) {
+					before.add(symbol);
+				}
+				return parameter;
+			}
+			LispCons replaced = mapped(cons, (part, j) -> j == 1 ? later.form(part, List.copyOf(before)) : part);
+			List<LispVal> parts = cons.toList();
+			before.add(parts.get(0) instanceof LispCons keyed && keyed.cdr() instanceof LispCons named ? named.car()
+					: parts.get(0));
+			if (parts.size() > 2) {
+				before.add(parts.get(2));
+			}
+			return replaced;
+		});
+	}
+
+	/**
+	 * The proper list with each element mapped with its index, itself when none changed.
+	 */
+	private static LispCons mapped(LispCons list, java.util.function.BiFunction<LispVal, Integer, LispVal> element) {
+		List<LispVal> parts = list.toList();
+		List<LispVal> mapped = new ArrayList<>();
+		for (int i = 0; i < parts.size(); i++) {
+			mapped.add(element.apply(parts.get(i), i));
+		}
+		return (LispCons) rebuilt(list, parts, mapped);
 	}
 
 	private static String memberOf(LispSymbol symbol) {

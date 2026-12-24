@@ -202,10 +202,10 @@ in a non-tail position never reaches a consumer.** `LispMacroExpander.settleTail
   called, so the backend clears behind the kernel (`settleKernelCall`). Pinned by the ci-spec rows of
   `vec-kernels-cross-backend`, `linalg-package-cross-backend`, `geom-solids-cross-backend` (`--simd`)
   and `JvmSimdAccelCompilerTest`.
-- **`(setf (values ...) form)`, `time` and the `do-symbols` family answer every value** where they can
-  escape: the walk makes the expansion that publishes (`setfAnsweringValues`,
-  `expandTimeAnsweringEveryValue`), anywhere else the extra values would be a list consed for
-  nothing. The interpreter always makes it.
+- **`(setf (values ...) form)`, `shiftf` of a `(values ...)` place, `time` and the `do-symbols` family
+  answer every value** where they can escape: the walk makes the expansion that publishes
+  (`setfAnsweringValues`, `expandTimeAnsweringEveryValue`), anywhere else the extra values would be a
+  list consed for nothing. The interpreter always makes it.
 - **A symbol macro is substituted in front of the walks** (`substituteSymbolMacrolets`,
   `with-accessors` too): to them a name is a variable, one value, and the name may stand for
   `(values 1 2)`. The interpreter wraps a consumer's producer that spells a global one in a
@@ -349,8 +349,7 @@ LAST. Remaining difference from SBCL 2.2.9: `print` omits CL's leading newline /
 ## Documented deviations
 - A program's own `defun` of a `cl` function name answering several values is one value on the
   compile paths ("A tail settles the channel", residue).
-- `rename-file`, `ensure-directories-exist` and `shiftf` of a `(values ...)` place answer the primary
-  value only.
+- `rename-file` and `ensure-directories-exist` answer the primary value only.
 
 ## Wiring points
 `FreeVarAnalyzer` both walks (expand before walking); `UserMacroExpander.expandAll` +

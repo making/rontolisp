@@ -28,8 +28,15 @@ public final class DeclaredIntegerProgram {
 	 * fixnum range and stored through its accessors a pair and two pairs at a time
 	 * ({@link #ACCESSOR_STORES}). Xor-into steps its declared counts and subscripts by
 	 * incf and decf, and stepped reads a local on both sides of an incf, a rotatef and a
-	 * decf of it in one sum. The values are the interpreter's, and a JDK's for the hash,
-	 * the shifts, the masked quotients, rho and sched.
+	 * decf of it in one sum. Words' counters are loop's: one with no limit of its own
+	 * beside one stepped by 4 from a declared start to a computed limit, one counting
+	 * down to leave the loop at -1, and two stepped in parallel; their type-specs prove
+	 * nothing, the last one's (integer 0 1) being false of the 2 it leaves the loop with.
+	 * Beside's are the counters no trip count bounds: one stepped in a loop an outer one
+	 * enters three times, one stepped by a trip that leaves before its counter is, one
+	 * whose limit the body moves -- and a pair counting down that one does. The values
+	 * are the interpreter's, and a JDK's for the hash, the shifts, the masked quotients,
+	 * rho and sched.
 	 */
 	public static final String PROGRAM = """
 			(deftype int32 () '(signed-byte 32))
@@ -154,6 +161,37 @@ public final class DeclaredIntegerProgram {
 			  (let ((i 0) (j 100))
 			    (dotimes (k n) (setq i (+ i 1)) (setq j (+ j 1)))
 			    (list (+ i (incf i) i) (+ i (progn (rotatef i j) i) i) (+ j (progn (decf j 2) j) j))))
+			(defun words (block octets offset)
+			  (declare (type (simple-array (unsigned-byte 32) (*)) block)
+			           (type (simple-array (unsigned-byte 8) (*)) octets) (type (integer 0 1000) offset))
+			  (loop for i of-type (integer 0 2) from 0
+			        for j of-type (integer 0 1008) from offset to (+ offset 7) by 4
+			        do (setf (aref block i) (logior (ash (aref octets j) 24) (ash (aref octets (+ j 1)) 16)
+			                                        (ash (aref octets (+ j 2)) 8) (aref octets (+ j 3)))))
+			  (list (loop for k of-type (integer -1 1) downfrom 1 to 0 sum (aref block k))
+			        (loop for k of-type (integer 0 1) from 0 below 2 and m fixnum from 1 collect (- (aref block k) m))))
+			(defun beside (v start end)
+			  (declare (type (simple-array t (*)) v) (type (integer 0 100) start end))
+			  (list (loop for i from start below end for k downfrom 10 by 2 sum (* k (aref v i)))
+			        (let ((s 0))
+			          (dotimes (r 3)
+			            (let ((p start))
+			              (while (< p end) (setq s (+ s 1)) (setq p (+ p 2)))))
+			          s)
+			        (let ((s 0) (p start))
+			          (dotimes (r 4)
+			            (block out
+			              (while (< p end) (setq s (+ s 5)) (when (evenp r) (return-from out nil)) (setq p (+ p 1)))))
+			          (list s p))
+			        (let ((s 0))
+			          (let ((p start))
+			            (let ((l end))
+			              (while (< p l) (setq s (+ s 1)) (when (< l 12) (setq l (+ l 1))) (setq p (+ p 1)))))
+			          s)
+			        (let ((s 100))
+			          (let ((p end))
+			            (while (> p start) (setq s (- s 3)) (setq p (- p 2)))
+			            (list s p)))))
 			(print (hash32 "the quick brown fox jumps over the lazy dog"))
 			(print (lanes 9223372036854775807 3))
 			(print (lanes -9223372036854775808 63))
@@ -181,6 +219,9 @@ public final class DeclaredIntegerProgram {
 			                 1 (make-array 6 :element-type '(unsigned-byte 8) :initial-contents (list 16 32 64 128 0 255))
 			                 0 (make-array 5 :element-type '(unsigned-byte 8)) 2))
 			(print (stepped 3))
+			(print (words (make-array 2 :element-type '(unsigned-byte 32))
+			              (make-array 9 :element-type '(unsigned-byte 8) :initial-contents '(1 2 3 4 5 6 7 8 9)) 1))
+			(print (beside (vector 1 2 3 4 5 6 7 8 9 10 11 12) 2 9))
 			""";
 
 	/** Mix's stores as {@link #PROGRAM} writes them: through the struct's accessors. */
@@ -224,6 +265,8 @@ public final class DeclaredIntegerProgram {
 			31
 			(4000000002 851277827 #(3705032705 4294967287 851277827) #(1 4294967295 3))
 			(0 4 6 5 #(0 0 18 67 255))
-			(11 210 8)""";
+			(11 210 8)
+			(134876174 (33752068 101124103))
+			(112 12 (40 9) 10 (88 1))""";
 
 }

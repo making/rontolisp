@@ -54,6 +54,12 @@ import am.ik.wasm.Type;
  * semantics, enforced at compile time because make-array keywords are literal).
  *
  * <p>
+ * A mutable string a producer made holds the immutable string it was made of in the data
+ * slot until it is written -- its STRING FORM
+ * ({@link WasmArrayRuntimeBuilder#emitNewStringFormCell}) -- and a view of an immutable
+ * string is displaced to one.
+ *
+ * <p>
  * A packed float array ({@code #d(...)} or {@code make-array :element-type 'double-float}
  * without a fill pointer / adjustable / displacement) is a distinct {@code TYPE_FARRAY}
  * struct {@code (dims . data)} holding unboxed {@code f64} elements (see
@@ -450,28 +456,7 @@ final class WasmArrayCompiler {
 			boxI31(ctx);
 			setLocal(ctx, offSlot);
 		}
-		// targetTotal = product of the target's dims; trap unless
-		// 0 <= off and total + off <= targetTotal
-		int targetTotalSlot = ctx.allocTemp();
-		emitTargetDimsProduct(ctx, targetSlot, targetTotalSlot);
-		getLocal(ctx, offSlot);
-		WasmEmitHelper.castI31GetS(ctx);
-		i32Const(ctx, 0);
-		ctx.writer.write(Instruction.I32_LT_S);
-		ctx.writer.write(Instruction.IF, 0x40);
-		ctx.writer.write(Instruction.UNREACHABLE);
-		ctx.writer.write(Instruction.END);
-		getLocal(ctx, totalSlot);
-		WasmEmitHelper.castI31GetS(ctx);
-		getLocal(ctx, offSlot);
-		WasmEmitHelper.castI31GetS(ctx);
-		ctx.writer.write(Instruction.I32_ADD);
-		getLocal(ctx, targetTotalSlot);
-		WasmEmitHelper.castI31GetS(ctx);
-		ctx.writer.write(Instruction.I32_GT_S);
-		ctx.writer.write(Instruction.IF, 0x40);
-		ctx.writer.write(Instruction.UNREACHABLE);
-		ctx.writer.write(Instruction.END);
+		emitViewTarget(ctx, targetSlot, totalSlot, offSlot);
 		// The view's OWN :fill-pointer / :adjustable, resolved exactly as the ordinary
 		// path resolves them (the shared _arr_fp body, against the VIEW's shape) and
 		// stored in the same meta slots, so every reader answers for a view unchanged.
@@ -510,6 +495,23 @@ final class WasmArrayCompiler {
 		WasmEmitHelper.emitNewCons(ctx);
 		WasmEmitHelper.emitNewCons(ctx);
 		WasmEmitHelper.emitNewCell(ctx);
+	}
+
+	// The target a view holds in its data slot, checked against the view (_view_target,
+	// WasmBulkRuntimeBuilder): an IMMUTABLE string as a mutable string in string form
+	// made around it, anything else as it is, in targetSlot; a trap unless
+	// 0 <= offset and total + offset <= the target's element count (the product of its
+	// dims). No header but a string in string form's holds a string in its data slot
+	// (WasmArrayRuntimeBuilder.emitNewStringFormCell), and the first store through the
+	// view then makes a character vector of that target in place, the string left as it
+	// was. totalSlot and offSlot hold the view's element count and its offset, boxed.
+	private static void emitViewTarget(WasmLispCompiler.Ctx ctx, int targetSlot, int totalSlot, int offSlot) {
+		getLocal(ctx, targetSlot);
+		getLocal(ctx, totalSlot);
+		getLocal(ctx, offSlot);
+		ctx.writer.write(Instruction.CALL);
+		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_BULK_BASE + WasmBulkRuntimeBuilder.VIEW_TARGET);
+		setLocal(ctx, targetSlot);
 	}
 
 	// (make-array dims :element-type 'double-float | 'single-float [:initial-element x]):
@@ -1069,46 +1071,6 @@ final class WasmArrayCompiler {
 	private static void callFixed(WasmLispCompiler.Ctx ctx, int func) {
 		ctx.writer.write(Instruction.CALL);
 		ctx.writer.writeUnsignedLeb128(func);
-	}
-
-	// Pushes nothing; stores the i31 product of the dims of the array cell in targetSlot
-	// into productSlot.
-	private static void emitTargetDimsProduct(WasmLispCompiler.Ctx ctx, int targetSlot, int productSlot) {
-		// A STRING target has no dims header: its element count is its character count,
-		// and the view built over it is a string VIEW (the target decides the shape).
-		getLocal(ctx, targetSlot);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_STRING);
-		ctx.writer.write(Instruction.IF, 0x40);
-		getLocal(ctx, targetSlot);
-		WasmEmitHelper.emitStrCharCountCall(ctx);
-		boxI31(ctx);
-		setLocal(ctx, productSlot);
-		ctx.writer.write(Instruction.ELSE);
-		// A PACKED target carries its element count in its own representation: the
-		// array length for an integer vector, the dims product for a float array.
-		testIntVector(ctx, targetSlot);
-		ctx.writer.write(Instruction.IF, 0x40);
-		emitPackedIntLen(ctx, targetSlot);
-		boxI31(ctx);
-		setLocal(ctx, productSlot);
-		ctx.writer.write(Instruction.ELSE);
-		testFarray(ctx, targetSlot);
-		ctx.writer.write(Instruction.IF, 0x40);
-		farrayField(ctx, targetSlot, 0);
-		callFixed(ctx, WasmLispCompiler.FUNC_ARR_TOTAL);
-		setLocal(ctx, productSlot);
-		ctx.writer.write(Instruction.ELSE);
-		// The product of the target's dims -- the same fold make-array sizes its data
-		// with, so it is the same callee.
-		getLocal(ctx, targetSlot);
-		castCellGet0(ctx);
-		castConsGet(ctx, 0);
-		callFixed(ctx, WasmLispCompiler.FUNC_ARR_TOTAL);
-		setLocal(ctx, productSlot);
-		ctx.writer.write(Instruction.END); // farray-vs-general if
-		ctx.writer.write(Instruction.END); // int-vector if
-		ctx.writer.write(Instruction.END); // string-vs-array if
 	}
 
 	static void compileAref(LispCons cons, WasmLispCompiler.Ctx ctx) {
@@ -3727,7 +3689,9 @@ final class WasmArrayCompiler {
 	 * {@code adjust-array} -- the only caller -- hands it an array it has checked and
 	 * un-displaced: a general array cell, whose word is its marker and no offset, an
 	 * immutable string, which is an array of characters and so of marker 1 -- the answer
-	 * of its own type test -- or a packed vector, which carries none.
+	 * of its own type test -- or a packed vector, which carries none. A string in string
+	 * form is displaced to nothing and comes as it is, its word 0: the string in its data
+	 * slot says 1 ({@link WasmArrayRuntimeBuilder#emitNewStringFormCell}).
 	 */
 	private static void emitRememberedMarker(WasmLispCompiler.Ctx ctx, int arrSlot) {
 		getLocal(ctx, arrSlot);
@@ -3740,6 +3704,13 @@ final class WasmArrayCompiler {
 		castConsGet(ctx, 1);
 		castConsGet(ctx, 1);
 		WasmEmitHelper.castI31GetS(ctx);
+		getLocal(ctx, arrSlot);
+		castCellGet0(ctx);
+		castConsGet(ctx, 1);
+		castConsGet(ctx, 1);
+		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_STRING);
+		ctx.writer.write(Instruction.I32_OR);
 		ctx.writer.write(Instruction.ELSE);
 		getLocal(ctx, arrSlot);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
@@ -3748,10 +3719,10 @@ final class WasmArrayCompiler {
 	}
 
 	static void compileDispTarget(LispCons cons, WasmLispCompiler.Ctx ctx) {
-		// (%array-disp-target array): the displaced-to target cell (the data slot when
-		// it is a cell), or nil. An immutable string owns its characters and carries no
-		// header at all -- a string VIEW is a cell, not a TYPE_STRING -- so it answers
-		// nil without reaching the cell cast.
+		// (%array-disp-target array): the displaced-to target, or nil -- the shared
+		// _disp_target (WasmBulkRuntimeBuilder), which answers nil for an immutable
+		// string and for a string in string form, whose string is its own, and the
+		// string itself for a view of an immutable one.
 		requireArgs(cons, 2, "%array-disp-target expects 1 argument");
 		List<LispVal> args = cons.toList();
 		WasmExprCompiler.compileExpr(args.get(1), ctx);
@@ -3760,29 +3731,15 @@ final class WasmArrayCompiler {
 		// that is no array is its type-error in EH mode.
 		emitArrayCheck(ctx, dtSlot);
 		getLocal(ctx, dtSlot);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_STRING);
-		emitIfEq(ctx);
-		refNull(ctx);
-		ctx.writer.write(Instruction.ELSE);
-		getLocal(ctx, dtSlot);
-		castCellGet0(ctx);
-		castConsGet(ctx, 1);
-		castConsGet(ctx, 1);
-		int dataSlot = setTemp(ctx);
-		emitDataSlotIsTarget(ctx, dataSlot);
-		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
-		getLocal(ctx, dataSlot);
-		ctx.writer.write(Instruction.ELSE);
-		refNull(ctx);
-		ctx.writer.write(Instruction.END);
-		ctx.writer.write(Instruction.END);
+		ctx.writer.write(Instruction.CALL);
+		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_BULK_BASE + WasmBulkRuntimeBuilder.DISP_TARGET);
 	}
 
 	// Leaves 1 when the data slot in dataSlot is a displacement TARGET rather than the
 	// array's own storage: anything that is not the array's own buckets -- a general
-	// array's target CELL, the STRING a string view aliases, or a PACKED vector.
+	// array's target CELL or a PACKED vector. The string a string in string form holds
+	// is no target either: its offset word is 0, and the two callers that read a type
+	// there ask stringp first.
 	private static void emitDataSlotIsTarget(WasmLispCompiler.Ctx ctx, int dataSlot) {
 		getLocal(ctx, dataSlot);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
@@ -4856,6 +4813,98 @@ final class WasmArrayCompiler {
 		emitIntArrGetU(ctx, arrSlot, pushIndex, WasmLispCompiler.TYPE_I32ARR);
 		ctx.writer.write(Instruction.END);
 		ctx.writer.write(Instruction.END);
+	}
+
+	/**
+	 * Compiles {@code (replace dst src)} -- no bounding keyword -- whose destination a
+	 * declaration says is a packed integer vector as one {@code array.copy} where both
+	 * turn out to be vectors of that type: the elements both have, from the start, which
+	 * is what the shared runtime moves for them behind its bounds, its sequence checks
+	 * and its calls. The declaration only names the type to test for: anything else at
+	 * run time -- another array, a list, a string, {@code nil} -- is the site through the
+	 * shared runtime ({@code generic}, handed the two values in the temporaries a bounded
+	 * site binds), so a false declaration answers what it did. One object copied onto
+	 * itself from the start moves nothing either way. Not at the size level, whose site
+	 * is the call alone, and not in an async body.
+	 * @param cons the {@code replace} form
+	 * @param ctx the compile context
+	 * @param generic compiles a {@code replace} site through the shared runtime
+	 * @return whether the site was compiled
+	 */
+	static boolean tryCompilePackedReplace(LispCons cons, WasmLispCompiler.Ctx ctx,
+			java.util.function.Consumer<LispCons> generic) {
+		if (!cons.isProperList() || !WasmIntFusionCompiler.speedTradesEnabled(ctx) || ctx.asyncResume != null) {
+			return false;
+		}
+		List<LispVal> parts = cons.toList();
+		if (parts.size() != 3) {
+			return false;
+		}
+		DeclaredArrayTypes.Pin pin = declaredPinOfExpr(parts.get(1), ctx);
+		DeclaredArrayTypes.Pin source = declaredPinOfExpr(parts.get(2), ctx);
+		if (pin == null || pin.kind().packedIntWidth() == 0 || source != null && source.kind() != pin.kind()) {
+			return false;
+		}
+		int type = intArrType(pin.kind().packedIntWidth());
+		int[] typed = ctx.packedScratch[type - WasmLispCompiler.TYPE_I8ARR];
+		if (typed == null) {
+			typed = new int[] { ctx.allocPackedViewLocal(type), ctx.allocPackedViewLocal(type) };
+			ctx.packedScratch[type - WasmLispCompiler.TYPE_I8ARR] = typed;
+		}
+		ctx.tailPosition = false;
+		WasmExprCompiler.compileExpr(parts.get(1), ctx);
+		int dst = setTemp(ctx);
+		WasmExprCompiler.compileExpr(parts.get(2), ctx);
+		int src = setTemp(ctx);
+		am.ik.wasm.WasmWriter w = ctx.writer;
+		for (int slot : new int[] { dst, src }) {
+			getLocal(ctx, slot);
+			w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+			w.writeHeapType(type);
+		}
+		w.write(Instruction.I32_AND);
+		w.write(Instruction.IF);
+		w.writeRefType(true, Type.EQ.code());
+		ctx.wasmCtrlDepth++;
+		// array.copy: the destination, 0, the source, 0, the shorter of the two lengths
+		int[] slots = { dst, src };
+		for (int i = 0; i < 2; i++) {
+			getLocal(ctx, slots[i]);
+			w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+			w.writeHeapType(type);
+			w.write(Instruction.TEE_LOCAL);
+			ctx.writePackedViewIndex(type, typed[i]);
+			i32Const(ctx, 0);
+		}
+		for (int round = 0; round < 2; round++) {
+			for (int i = 0; i < 2; i++) {
+				w.write(Instruction.GET_LOCAL);
+				ctx.writePackedViewIndex(type, typed[i]);
+				w.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
+			}
+		}
+		w.write(Instruction.I32_LT_U);
+		w.write(Instruction.SELECT);
+		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_COPY);
+		w.writeUnsignedLeb128(type);
+		w.writeUnsignedLeb128(type);
+		getLocal(ctx, dst);
+		w.write(Instruction.ELSE);
+		// the two values under the names a bounded site binds them to
+		Map<String, Integer> savedLocals = ctx.locals;
+		List<String> names = List.of("__rplc_1", "__rplc_2");
+		WasmShadowedNames outer = WasmShadowedNames.shadow(names, ctx);
+		ctx.locals = new java.util.HashMap<>(savedLocals);
+		ctx.locals.put(names.get(0), dst);
+		ctx.locals.put(names.get(1), src);
+		LispCons site = new LispCons(cons.car(), new LispCons(new LispSymbol(names.get(0)),
+				new LispCons(new LispSymbol(names.get(1)), LispNil.INSTANCE)));
+		generic.accept(site);
+		ctx.locals = savedLocals;
+		outer.restore(ctx);
+		ctx.wasmCtrlDepth--;
+		w.write(Instruction.END);
+		return true;
 	}
 
 	/**

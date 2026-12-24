@@ -87,10 +87,17 @@ snooze's `define-content` / `defroute` and contextl's `test/layer-gc.lisp` (laye
   (`%find-class-overrides%`, "Setf methods and class-name aliases"); each of its definitions ends
   that where it runs (`classDefinedForms`), so snooze's `unless` runs its branch once. `class-of`,
   `typep`, `subtypep`, `make-instance` and dispatch answer the static class from the start.
-- **Capture is refused**: initforms and default initargs are inlined into top-level constructors,
-  so one mentioning a variable a surrounding form binds is a compile error naming it (the
-  interpreter runs it). An initfunction closure would lift that at a funcall per construction; no
-  program needing it is known.
+- **Capture goes through a cell**: initforms and default initargs are inlined into top-level
+  constructors and call sites, so one mentioning a name a surrounding form binds (a variable, an
+  `flet` function; every symbol of a binding form's part counts, which at worst makes a cell for
+  nothing) becomes `(funcall %NESTED-FORM-n%)`, and `(setq %NESTED-FORM-n% (lambda () ...))` stays
+  where the definition stood, so each run of it rebinds what later instances read. The same holds
+  for a `:report` and for a structure's initforms, `:include` overrides, constructor defaults
+  (handed the parameters ahead of them) and print function (`LaterForms`). A class-allocated slot's
+  cell starts unbound and is filled by the first run. The interpreter closes the same forms over
+  the definition's environment (`LispEvaluator.closedOver`); without that a default initarg, a
+  `:report` and `shared-initialize` read the global environment. The metaobjects answer the form as
+  written (`ClosRegistry.writtenForm`).
 - **Methods and generics below any top-level form** take the closure-over-let path ("Where each
   path hooks in"). A computed `eql` specializer's cell is assigned where the method is defined
   (`splitNestedMethodExpansion`): hoisted, contextl's `(eql (find-layer-class 'bar))` ran before
@@ -147,10 +154,14 @@ ONE dispatcher defun per generic: a nested-if chain, most specific first. An ord
 - `simpleDispatchBody` when the generic has NO qualifier and NO `call-next-method`; otherwise
   `combinedDispatchBody`, one branch per distinct specializer, filtered by `appliesToBranch`.
   A built-in type method applies to a branch below it in `SUBTYPEP_PARENTS` (`REAL` ranks ahead of
-  `NUMBER` for `call-next-method` from `integer`).
+  `NUMBER` for `call-next-method` from `integer`) and to an `eql` branch whose literal is of the type
+  (`eqlLiteralHasType`, which must answer as the type's own dispatch test does). ci-spec
+  `clos-defgeneric-defmethod-eql-dispatch`.
 - **Plus one branch per position-wise MEET of two INCOMPARABLE specializer vectors**
   (`addMeetBranches`/`specializerMeet`): one branch per method suffices only while the vectors form
-  a chain, because `appliesToBranch` is a SUBSET test. Quadratic over compatible AND incomparable
+  a chain, because `appliesToBranch` is a SUBSET test. Two built-in types meet too: `symbol` and
+  `list`/`sequence` in `null`, `array` and `sequence` in `vector`, the standard's only classes with
+  two superclasses. Quadratic over compatible AND incomparable
   pairs only, so a generic with none is byte-identical. **Trigger**: the JVM 64 KB method ceiling
   (`.kb/jvm-method-size-limits.md`) if a library ever has many incomparable methods.
 - The primary chain's values are kept by a `multiple-value-prog1` (a `let` dropped secondary values
@@ -430,7 +441,10 @@ Three congruence rules:
   `&aux` section (access's `rem-arg-list-key-value`; ci-spec `lambda-list-extensions`).
 - **A defclass constructor tolerates extra initargs** (`&allow-other-keys`, a slot-less class
   included, `keywordConstructorShape`): an initarg an `initialize-instance` method declares is valid
-  (CLHS 7.1.2). ci-spec `defclass-default-initargs`.
+  (CLHS 7.1.2). ci-spec `defclass-default-initargs`. A parameter is named like its slot, a
+  structure's too, but for one a later initform mentions (`constructorVariables`): the initform means
+  the variable around the definition. A BOA constructor's parameters are visible to the initforms it
+  evaluates, as in SBCL 2.2.9. ci-spec `classes-and-methods-defined-below-the-top-level`.
 - **A bare `(call-next-method)` forwards the WHOLE original argument list** (`apply` over the
   `&rest`, injecting `%method-args`). **`&optional` needs more than the rest variable**: `&rest`
   binds what is left AFTER the optionals, so each optional is normalized to `(var init supplied-p)`
@@ -623,7 +637,10 @@ cached Quicklisp systems. No run-time part: what the body computes becomes the d
   form is CLHS's long-form equivalent. The body gets a `standard-method` holding only the qualifiers
   (`methodObject`), and the answer's macros are expanded (arnesi's `closure-with-nextmethod`).
 - **The compile paths** run the form in the macro-time evaluator and leave
-  `(%define-method-combination 'name '#<function>)` (`UserMacroExpander.stripDefmacroDefinitions`).
+  `(%define-method-combination 'name '#<function>)` (`UserMacroExpander.stripDefmacroDefinitions`),
+  for one below the top level too: found in the expanded form (its text may stand in a macro call's
+  argument that is data), it is replaced with its quoted name (`registerNestedDefinitions`), which
+  replays it inside the constant bindings of the `let`s around it.
 - **The effective method** (`definedCombinationEffectiveMethod`, `MethodCombinations.lowered`): the
   arguments are rebound to `%MC-ARG-n`, as the answer may bind a variable named like a parameter
   around a `call-method` (values-max-min's `max`). A signal of the function (an empty required
@@ -1053,8 +1070,8 @@ On all four backends (`macro/generic-functions.lisp`, `GenericFunctions`): `ensu
   each `defmethod` is followed by `%gf-static-method-added` (`LispMacroExpander.staticMethodAdded`);
   its `%STATIC-KEY` keeps it out of the run-time table. contextl's layer GC clears its caches there.
 - **An eql-selected argument takes the run-time combination** whenever the arm exists and the
-  generic combines: the static eql branch admits only same-specialized methods, so contextl's
-  `(eql (find-layer-class 'bar))` `:before` lost the class primary.
+  generic combines: the static branch of a COMPUTED eql value admits only same-specialized methods,
+  so contextl's `(eql (find-layer-class 'bar))` `:before` lost the class primary.
 - **`make-instance` with a user method**: on the compile paths its dispatcher defaults to
   `%mop-make-instance`; `make-instance` is `NOT_SHADOWABLE`, so nothing else gave it a default.
 - **A method function from a lambda expression** (`%gf-method-function`): its variables are gensyms
@@ -1156,8 +1173,9 @@ the 64 KB method cap). Outlined into shared defuns, CHAINED-CHUNKED by cons-node
 offending form (`JvmLispCompiler` chunk-loop wrapper).
 
 ## Out of scope / known gaps
-- An eql-specialized qualified method combines only with same-specializer primaries + the default
-  method.
+- A method on a COMPUTED `(eql form)` (a variable, a call, a complex or a string literal) combines
+  only with the methods of that same specializer + the default method: the value's class is unknown
+  where the dispatcher is generated.
 - Still OUT of the MOP (classes are compile-time-static; `--optimize` DCE and the dispatch tables
   depend on it): runtime class construction beyond `make-instance` of a metaclass ("Classes made at
   run time": `ensure-class` from computed data, a run-time class with slots), a method on

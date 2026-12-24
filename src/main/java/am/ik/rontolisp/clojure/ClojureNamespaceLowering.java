@@ -846,15 +846,26 @@ final class ClojureNamespaceLowering {
 			return ClojureLowerUtil.list(new LispSymbol("RONTOLISP::%CLOJURE-NS-COMPUTED-HERE"),
 					LispString.literal(name), ctx.lower(designator));
 		}
+		return mappingsOfNamed(ctx, name, target, true);
+	}
+
+	/**
+	 * A mapping verb's answer over the namespace of a name, as {@link #mappingsOf} lowers
+	 * a literal one: for the program, where a large map builds in chunks no method
+	 * outgrows, or for the macro-time image alone, which evaluates the one form and keeps
+	 * nothing of it in the program.
+	 * @param ctx the hub
+	 * @param name the mapping verb
+	 * @param target the namespace's name
+	 * @param inProgram whether the form joins the program
+	 * @return the lowered map
+	 */
+	static LispVal mappingsOfNamed(ClojureLowering ctx, String name, String target, boolean inProgram) {
 		if (!ctx.knowsNamespace(target) && !isKnownNamespace(target) && !target.equals(ClojureCoreNames.NAMESPACE)) {
 			return ClojureRefusals.refusal(ClojureRefusals.EXCEPTION,
 					LispString.literal("No namespace: " + target + " found"));
 		}
-		if (ClojureBuiltinNamespaces.isStartup(target) && !ctx.loadedNamespaces.contains(target)) {
-			// a startup namespace loads where it is first reached, like a
-			// qualified name reaching one
-			preload(ctx, target);
-		}
+		loadMapped(ctx, target);
 		String outer = ctx.currentNs;
 		ctx.currentNs = target;
 		try {
@@ -872,11 +883,82 @@ final class ClojureNamespaceLowering {
 				case "ns-aliases" -> aliasPairs(ctx, target, pairs);
 				default -> importPairs(ctx, target, pairs);
 			}
-			return mapsOf(ctx, pairs);
+			return inProgram ? mapsOf(ctx, pairs) : ClojureCollectionLowering.mapBuild(pairs);
 		}
 		finally {
 			ctx.currentNs = outer;
 		}
+	}
+
+	/**
+	 * Loads a startup namespace a mapping verb names where it is first reached, like a
+	 * qualified name reaching one: its definitions are the program's, so a mapping the
+	 * macro-time image asks for loads it before the mapping lowers as a macro body's.
+	 * @param ctx the hub
+	 * @param target the namespace's name
+	 */
+	static void loadMapped(ClojureLowering ctx, String target) {
+		if (ClojureBuiltinNamespaces.isStartup(target) && !ctx.loadedNamespaces.contains(target)) {
+			preload(ctx, target);
+		}
+	}
+
+	/**
+	 * What a mapping verb's answer over a namespace is made of, as one string: whether
+	 * the namespace exists and is loaded, its interns, refers, aliases, imports and core
+	 * filter, and of every var it maps the kind, the definition count and the metadata
+	 * generation its site carries -- a var is one object per name, so an answer built
+	 * under an equal string holds the same vars under the same names, each as its newest
+	 * site left it. The macro-time image keeps an answer by this string
+	 * ({@code build-ns-map} of tools.analyzer.jvm asks for every namespace's mapping
+	 * after each expansion).
+	 * @param ctx the hub
+	 * @param target the namespace's name
+	 * @return the state
+	 */
+	static String mappingsState(ClojureLowering ctx, String target) {
+		StringBuilder state = new StringBuilder();
+		state.append(ctx.knowsNamespace(target) ? 'k' : '-')
+			.append(ctx.loadedNamespaces.contains(target) ? 'l' : '-')
+			.append(ctx.rootSetters ? 's' : '-')
+			.append(ctx.threadBinders ? 'b' : '-');
+		ClojureNsState ns = ctx.namespaces.get(target);
+		if (ns == null) {
+			return state.toString();
+		}
+		for (Map.Entry<String, Boolean> intern : ns.interns.entrySet()) {
+			state.append('\0').append(intern.getKey()).append(intern.getValue() ? '-' : '+');
+			varState(ctx, ClojureLowering.varKey(target, intern.getKey()), state);
+		}
+		state.append('\1');
+		for (Map.Entry<String, ClojureLowering.VarRef> refer : new java.util.TreeMap<>(ns.refers).entrySet()) {
+			ClojureLowering.VarRef var = refer.getValue();
+			state.append('\0').append(refer.getKey()).append('=').append(var.ns()).append('/').append(var.var());
+			varState(ctx, ClojureLowering.varKey(var.ns(), var.var()), state);
+		}
+		state.append('\1');
+		for (Map<String, String> names : List.of(ns.aliases, ns.classNames, ns.coreRenames)) {
+			for (Map.Entry<String, String> named : new java.util.TreeMap<>(names).entrySet()) {
+				state.append('\0').append(named.getKey()).append('=').append(named.getValue());
+			}
+			state.append('\1');
+		}
+		if (ns.referClojureOnly != null) {
+			state.append('o').append(String.join("\0", new java.util.TreeSet<>(ns.referClojureOnly)));
+		}
+		state.append('\1').append(String.join("\0", new java.util.TreeSet<>(ns.referClojureExclude)));
+		return state.toString();
+	}
+
+	/** What a site of the var carries beyond its name, appended to STATE. */
+	private static void varState(ClojureLowering ctx, String key, StringBuilder state) {
+		ClojureVarLowering.VarMeta meta = ctx.varMetas.get(key);
+		state.append(':')
+			.append(ctx.globals.get(key))
+			.append(ctx.defnCounts.getOrDefault(key, 0))
+			.append(ctx.globalDirectFuns.contains(key) ? 'd' : '-')
+			.append(ctx.dynamicVars.contains(key) ? 'y' : '-')
+			.append(meta == null ? 0 : meta.generation());
 	}
 
 	/**
@@ -1009,13 +1091,19 @@ final class ClojureNamespaceLowering {
 		}
 	}
 
-	/** The aliases of TARGET in PAIRS: each alias to its namespace object. */
+	/**
+	 * The aliases of TARGET in PAIRS: each alias to its namespace object. A known
+	 * library's own name, which the table holds beside its aliases, is none.
+	 */
 	private static void aliasPairs(ClojureLowering ctx, String target, List<LispVal> pairs) {
 		ClojureNsState state = ctx.namespaces.get(target);
 		if (state == null) {
 			return;
 		}
 		for (Map.Entry<String, String> alias : new java.util.TreeMap<>(state.aliases).entrySet()) {
+			if (alias.getKey().equals(alias.getValue()) && isKnownNamespace(alias.getValue())) {
+				continue;
+			}
 			pairs.add(quotedSymbol(ctx, alias.getKey()));
 			pairs.add(ClojureCoreSpecials.namespaceObject(alias.getValue()));
 		}

@@ -168,8 +168,9 @@ Four sources (`WasmArrayCompiler.arrayKindOfExpr`):
   CPU at the median, 4.69 -> 3.29 at the best (alternating, load 43-57); `update-sha256-block`
   20,630 -> 20,101 B (190 fewer casts), a module of `xor-into` alone +11 B (three vectors read
   once each in a loop: three casts and a run of locals for six casts fewer). Left as they were:
-  a `let` binding, a struct slot's accessor (`(sha256-block state)`), a constant's table (a
-  `ref.test` and a cast a round of `update-sha256-block`), the size level. Pins:
+  a `let` binding, a struct slot's accessor (`(sha256-block state)`), the size level. **A
+  constant's table is held the same way** ([wasm-int-fusion.md](wasm-int-fusion.md), "Ranges,
+  and sites with nothing to bail on", its constant arrays). Pins:
   `WasmLispCompilerIntegrationTest.declaredArrayTypesEmitSingleArmAccessorsWithoutChangingResults`
   (an unread general vector traps at the entry and answers at size; nil unread answers; a
   lambda's parameter of the name has no view).

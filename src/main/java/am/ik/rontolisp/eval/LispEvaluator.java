@@ -2998,7 +2998,8 @@ public final class LispEvaluator {
 								new LispCons(new LispSymbol(LispNames.LAMBDA),
 										new LispCons(LispNil.INSTANCE, new LispCons(form, LispNil.INSTANCE))),
 								this.globalEnv);
-						rows.add(valueList(List.of(new LispSymbol(initarg), form, thunk)));
+						rows.add(valueList(
+								List.of(new LispSymbol(initarg), this.closRegistry.writtenForm(form), thunk)));
 					});
 					return valueList(rows);
 				}));
@@ -5298,9 +5299,14 @@ public final class LispEvaluator {
 		}, true);
 		this.globalEnv.defineFunction(LispNames.APPLY, this.applyBuiltin);
 		this.globalEnv.defineFunction(LispNames.LOAD, new LispFunction(LispNames.LOAD, args -> {
-			if (args.isEmpty() || args.size() % 2 == 0) {
-				throw new LispEvalException(LispNames.LOAD + " expects a pathname and :option value pairs, got "
-						+ args.size() + " arguments");
+			if (args.isEmpty()) {
+				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
+						LispNames.LOAD + " expects at least 1 argument, got 0");
+			}
+			Environment.requireBuiltinKeywords(LispNames.LOAD, args, 1);
+			if (isTruthy(apply(resolveFunction(LispNames.STREAMP), List.of(args.get(0)), this.globalEnv))) {
+				return apply(resolveFunction(LispNames.LOAD_SOURCE_INTERNAL), List.of(args.get(0), LispNil.INSTANCE),
+						this.globalEnv);
 			}
 			String path = PathnameOps.designatorNamestring(args.get(0));
 			if (path == null) {
@@ -5313,14 +5319,9 @@ public final class LispEvaluator {
 			// four in LispMacroExpander.lowerLoadOptions -- keep the two in step.
 			boolean errorIfMissing = true;
 			for (int i = 1; i < args.size(); i += 2) {
-				if (!(args.get(i) instanceof LispSymbol key) || !key.name().startsWith(":")) {
-					throw new LispEvalException(LispNames.LOAD + " expects :option value pairs");
-				}
-				switch (key.name()) {
-					case ":VERBOSE", ":PRINT", ":EXTERNAL-FORMAT" -> {
-					}
-					case ":IF-DOES-NOT-EXIST" -> errorIfMissing = isTruthy(args.get(i + 1));
-					default -> throw new LispEvalException(LispNames.LOAD + ": unsupported option " + key.name());
+				if (args.get(i) instanceof LispSymbol key && ":IF-DOES-NOT-EXIST".equals(key.name())) {
+					errorIfMissing = isTruthy(args.get(i + 1));
+					break;
 				}
 			}
 			if (!errorIfMissing && !sourceReadable(path)) {
@@ -13413,7 +13414,8 @@ public final class LispEvaluator {
 				// A condition type is an ordinary CLOS-subset class;
 				// the :report form is registered for the
 				// error/signal/warn message building.
-				evalDefclass((LispCons) LispMacroExpander.defineConditionToDefclass(cons, this.closRegistry), env);
+				evalDefclass((LispCons) LispMacroExpander.defineConditionToDefclass(closedOver(cons, env),
+						this.closRegistry), env);
 				// The report renderer partitions the registry, so a
 				// new condition class makes the loaded one stale;
 				// rebuilding here keeps it in step.
@@ -13428,7 +13430,7 @@ public final class LispEvaluator {
 			case LispNames.DEFINE_COMPILER_MACRO:
 				return singleValue(evalDefineCompilerMacro(cons, env));
 			case LispNames.DEFINE_METHOD_COMBINATION:
-				return singleValue(evalDefineMethodCombination(cons));
+				return singleValue(evalDefineMethodCombination(cons, env));
 			case LispNames.MACROLET:
 				return evalMacrolet(cons, env, cons == this.topLevelForm.get());
 			case LispNames.SYMBOL_MACROLET:
@@ -14149,7 +14151,32 @@ public final class LispEvaluator {
 	 */
 	private final Map<String, Environment> waitingClassEnvs = new HashMap<>();
 
-	private LispVal evalDefclass(LispCons cons, Environment env) {
+	/**
+	 * A class definition below the top level with each form of it that is evaluated later
+	 * -- where an instance is made, not where the definition stands -- made the call of
+	 * its closure over the definition's environment.
+	 */
+	private LispCons closedOver(LispCons definition, Environment env) {
+		return env == this.globalEnv ? definition : LispMacroExpander.replacingLaterForms(definition, form -> {
+			if (isConstantForm(form) || this.closRegistry.writtenForm(form) != form) {
+				return form;
+			}
+			LispVal closure = eval(consList(List.of(new LispSymbol(LispNames.LAMBDA), LispNil.INSTANCE, form)), env);
+			LispVal call = consList(List.of(new LispSymbol(LispNames.FUNCALL), quotedValue(closure)));
+			this.closRegistry.recordWrittenForm(call, form);
+			return call;
+		}, function -> function instanceof LispCons && !isConstantForm(function) ? quotedValue(eval(function, env))
+				: function);
+	}
+
+	/** Whether the form is a quoted datum or evaluates to itself. */
+	private static boolean isConstantForm(LispVal form) {
+		return form instanceof LispCons cons ? cons.car() instanceof LispSymbol head && LispNames.isQuote(head.name())
+				: !(form instanceof LispSymbol symbol) || symbol.isKeyword();
+	}
+
+	private LispVal evalDefclass(LispCons written, Environment env) {
+		LispCons cons = closedOver(written, env);
 		// A redefinition replaces the class's layout; the instances it made obsolete are
 		// updated once the definition (and any class definition its hooks run) is done.
 		String definedName = cons.toList().size() > 1 && cons.toList().get(1) instanceof LispSymbol nameSym
@@ -15317,11 +15344,11 @@ public final class LispEvaluator {
 	 * method-body defuns, and with the answer's macros expanded here, as a compile path
 	 * generates its dispatchers past its macro-time pass.
 	 */
-	private LispVal evalDefineMethodCombination(LispCons cons) {
+	private LispVal evalDefineMethodCombination(LispCons cons, Environment env) {
 		if (!(cons.cdr() instanceof LispCons rest) || !(rest.car() instanceof LispSymbol name)) {
 			throw new LispEvalException(LispNames.DEFINE_METHOD_COMBINATION + " expects a name: " + cons.print());
 		}
-		LispVal function = eval(MethodCombinations.expanderLambda(cons), this.globalEnv);
+		LispVal function = eval(MethodCombinations.expanderLambda(cons), env);
 		this.closRegistry.registerMethodCombination(name.name(),
 				new LispFunction(name.name(), args -> effectiveMethodForm(function, args)));
 		return name;
@@ -18488,14 +18515,22 @@ public final class LispEvaluator {
 	private void ensurePreludeSetfPlacesLoaded(LispCons cons) {
 		List<LispVal> parts = cons.toList();
 		for (int i = 1; i + 1 < parts.size(); i += 2) {
-			if (parts.get(i) instanceof LispCons placeCons
-					&& LispMacroExpander.setfPlaceFunction(placeCons) instanceof LispSymbol head
-					&& LispPreludeLibrary.isPreludeFunction(head.name())
-					&& this.globalEnv.lookupFunctionOrNull(head.name()) == null
-					&& this.loadedPreludeNames.add(head.name())) {
-				loadPreludeDefinition(head.name());
-			}
+			ensurePreludeSetfPlaceLoaded(parts.get(i));
 		}
+	}
+
+	private void ensurePreludeSetfPlaceLoaded(LispVal place) {
+		if (!(place instanceof LispCons placeCons)) {
+			return;
+		}
+		if (LispMacroExpander.setfPlaceFunction(placeCons) instanceof LispSymbol head
+				&& LispPreludeLibrary.isPreludeFunction(head.name())
+				&& this.globalEnv.lookupFunctionOrNull(head.name()) == null
+				&& this.loadedPreludeNames.add(head.name())) {
+			loadPreludeDefinition(head.name());
+		}
+		// (setf (getf (symbol-plist s) k) v) stores into (symbol-plist s) too.
+		LispMacroExpander.subplaces(placeCons).forEach(this::ensurePreludeSetfPlaceLoaded);
 	}
 
 	/**

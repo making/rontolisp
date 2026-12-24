@@ -2184,29 +2184,29 @@ public final class WasmLispCompiler implements LispCompiler {
 	// helper so no index above shifts.
 	static final int FUNC_STR_CHAR_REF = FUNC_TYPE_ERR_NUM + 1;
 
-	// _str_to_cv ((ref null eq) str) -> (ref null eq): a fresh mutable character vector
-	// holding the characters of an immutable TYPE_STRING -- the callable form of
-	// WasmArrayRuntimeBuilder.emitStringToCharVecCell. _subseq_str finishes its
-	// immutable-input arm with it so a subseq/copy-seq result carries a writable
-	// identity. Reuses the ((ref null eq)) -> (ref null eq)
-	// signature (TYPE_CALLABLE_BASE + 0); appended after the last fixed helper so no
-	// index above shifts.
+	// _str_to_cv ((ref null eq) str) -> (ref null eq): a fresh mutable string holding the
+	// characters of an immutable TYPE_STRING, in STRING FORM -- a cell around the string
+	// itself (WasmArrayRuntimeBuilder.emitNewStringFormCell), which the first store makes
+	// a character vector of. _subseq_str finishes its immutable-input arm with it so a
+	// subseq/copy-seq result carries a writable identity. Reuses the
+	// ((ref null eq)) -> (ref null eq) signature (TYPE_CALLABLE_BASE + 0); appended
+	// after the last fixed helper so no index above shifts.
 	static final int FUNC_STR_TO_CV = FUNC_STR_CHAR_REF + 1;
 
 	// _subseq_str ((ref null eq) seq, start, end) -> (ref null eq): the string/list
-	// subseq lane, answering a MUTABLE character vector for a string input in either
+	// subseq lane, answering a MUTABLE string for a string input in either
 	// representation. A character-vector input copies elements [start, end) directly
 	// through _arr_get (never rendering the source, so chained slicing stays linear);
-	// anything else goes through _subseq, and a string result is converted once with
-	// _str_to_cv (a list result passes through). Reuses the three-eq-param callable
-	// signature (TYPE_CALLABLE_BASE + 2); appended after the last fixed helper so no
-	// index above shifts.
+	// an immutable string, or the one a source in string form holds, goes through
+	// _subseq and the slice is wrapped by _str_to_cv (a list result passes through).
+	// Reuses the three-eq-param callable signature (TYPE_CALLABLE_BASE + 2); appended
+	// after the last fixed helper so no index above shifts.
 	static final int FUNC_SUBSEQ_STR = FUNC_STR_TO_CV + 1;
 
 	// _to_mut_str ((ref null eq) v) -> (ref null eq): the mutable-result wrap the
 	// flipped string PRODUCERS (concatenate 'string, the case family, format nil, the
-	// string-stream capture, read-line) finish with -- a TYPE_STRING converts once
-	// through _str_to_cv into a fresh mutable character vector; anything else (a
+	// string-stream capture, read-line) finish with -- a TYPE_STRING is wrapped by
+	// _str_to_cv as a fresh mutable string in string form; anything else (a
 	// character vector already, format t's nil, an eof value) passes through. Called
 	// only when Ctx.mutableStringProducers says the program contains a flipped
 	// producer (the same MutableStringProducers scan the JVM backend wraps under).
@@ -5681,10 +5681,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		boolean mayReachTrig = this.simd || resolvesAnyName;
 		// With a symbol BUILDER in the program, a STRING literal spelling one of these
 		// names makes its wrapper dispatchable too (DesignatorSpellings.of's framed
-		// spellings, applied by registryFuncIds after Pass 2) -- the baked package
-		// table's import-redirect cells spell every cl name that way -- so the tables
-		// must be placed for that shape as well, or the wrapper body compiles against
-		// an unplaced blob.
+		// spellings, applied by registryFuncIds after Pass 2), so the tables must be
+		// placed for that shape as well, or the wrapper body compiles against an
+		// unplaced blob.
 		boolean symbolBuildersForTrig = settled.symbolBuilder.get();
 		// A package walk arms every name the baked universes carry (registryFuncIds
 		// reads walkSpellings), the trig names among them.
@@ -7966,8 +7965,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				.add(stringTable, LispNames.SETF)
 				.add(stringTable, LispNames.PUSH)
 				.add(stringTable, LispNames.POP)
-				.add(stringTable, LispNames.FUNCTION)
-				.add(stringTable, LispNames.SYMBOL_FUNCTION);
+				.add(stringTable, LispNames.FUNCTION);
 			for (String directive : EvalReferences.UNPROCESSED_DIRECTIVES) {
 				offsetsBuilder.add(stringTable, directive);
 			}
@@ -12008,6 +12006,14 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (prefersSize) {
 			copied = am.ik.wasm.WasmBracketedCalls.outline(copied);
 		}
+		else {
+			// At the speed levels a trusted integer read keeps its i31 arm where it
+			// stands and calls one function a struct and width for a boxed integer, a
+			// value a call made (.kb/wasm-int-fusion.md, "The size level: the smaller
+			// emission of each site"): over the shaken module, whose sites are the
+			// ones that stay.
+			copied = am.ik.wasm.WasmBoxedReads.outline(copied);
+		}
 		// Then the stores no path reads (.kb/optimize-dead-code-elimination.md, "A store
 		// no path reads"), each of which would keep its local's slot from the locals live
 		// there.
@@ -12138,6 +12144,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		// every call of a function does"): it runs no more for it, so not only at the
 		// size level.
 		shaken = am.ik.wasm.WasmCallSites.absorb(shaken);
+		// Then a value stored in front of a frame that loads it first, the frame's
+		// parameter (.kb/optimize-dead-code-elimination.md, "A value a frame takes").
+		shaken = am.ik.wasm.WasmFrameParams.enter(shaken);
 		if (prefersSize) {
 			// Then the operands' merge again, over bodies no pass changes any more.
 			am.ik.wasm.WasmOperandParams.Merged merged = am.ik.wasm.WasmOperandParams.merge(shaken,
@@ -17123,6 +17132,14 @@ public final class WasmLispCompiler implements LispCompiler {
 		Map<Integer, int[]> packedViews = Map.of();
 
 		/**
+		 * The constants whose packed vector the function read once where it starts
+		 * ({@link WasmPackedViews}): the constant's name to the local holding what its
+		 * global held then, which {@link #packedViews} gives a typed local, null where
+		 * the definition had not run. A function's own, never a nested one's.
+		 */
+		Map<String, Integer> constantViews = Map.of();
+
+		/**
 		 * How many {@code (ref null T)} locals {@link #packedViews} names of each packed
 		 * vector type, {@code TYPE_I8ARR} first: a run a type behind the unpacked arrays'
 		 * data, its references placeholders in {@link #i64LocalRefs} at
@@ -17142,6 +17159,15 @@ public final class WasmLispCompiler implements LispCompiler {
 		int allocPackedViewLocal(int type) {
 			return this.packedViewLocals[type - TYPE_I8ARR]++;
 		}
+
+		/**
+		 * Two locals of each packed vector type's run that an inline copy holds its two
+		 * vectors in between their type test and the copy
+		 * ({@code WasmArrayCompiler.tryCompilePackedReplace}), {@code TYPE_I8ARR} first;
+		 * null until a site of the body takes them. Never live across a call, so one pair
+		 * serves every site of a body.
+		 */
+		final int[] @org.jspecify.annotations.Nullable [] packedScratch = new int[3][];
 
 		/**
 		 * Writes a reference to the {@code slot}th {@code (ref null type)} local of

@@ -246,9 +246,12 @@ one application of the lowered body, the answer decodes back to a datum and lowe
 like any other form -- so every backend, and the interpreter's own `eval` of a macro
 call, runs expanded code. Parameters bind unevaluated forms (`&` rest, destructuring
 and several arities like `defn`; a docstring and an attr map are skipped). A body's
-`&form` is the call and `&env` a map of the call site's locals, each symbol to itself (nil
-where the call sees none, like the oracle's; its values are the compiler's
-`LocalBinding`s); a run-time `macroexpand` binds `&form` and leaves `&env` nil. A
+`&form` is the call and `&env` a map of the call site's locals, each symbol to its local
+binding (nil where the call sees none, like the oracle's). A binding answers `.sym`, `.tag`,
+`.hasJavaClass` and `.getJavaClass` like the compiler's `LocalBinding`: the class is the one
+a hint names or a `let`-bound construction makes, where the oracle's compiler also infers
+one for a literal and a tagged call. A run-time `macroexpand` binds `&form` and leaves
+`&env` nil. A
 `macroexpand-1`, `macroexpand` or `clojure.walk/macroexpand-all` the body calls hands those
 locals on as the `&env` of the macros it expands, and leaves a call whose head names one of
 them as written, like the oracle's. A body sees the core builtins, the `clojure.lisp`

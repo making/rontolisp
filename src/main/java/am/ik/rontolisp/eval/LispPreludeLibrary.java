@@ -2390,9 +2390,9 @@ public final class LispPreludeLibrary {
 		//
 		// Entry layout, baked and runtime alike: (name use nicknames) with the name
 		// and use entries as keywords and the nicknames as upcased strings. Baked
-		// entries carry the symbol universes after that (accessible externals, as
-		// packed spelling strings), the import redirects (dotted (member . home)
-		// pairs) and the packed shadowing symbols. A runtime entry carries its MEMBER
+		// entries carry packed columns after that: the accessible symbols, the
+		// externals, the imported symbols and the shadowing ones, each nil where no
+		// function of the program reads it. A runtime entry carries its MEMBER
 		// TABLE instead: a list of (name symbol status) triples -- the symbols intern,
 		// export, import, shadowing-import and shadow put there, status :internal or
 		// :external -- and the list of its shadowing names; what it inherits comes
@@ -2403,63 +2403,60 @@ public final class LispPreludeLibrary {
 		SOURCES.put(LispNames.DELETED_PACKAGES_INTERNAL, """
 				(defvar %deleted-packages% nil)
 				""");
+		// What a package exports under a name: the member triple of a runtime entry, or
+		// the
+		// (name symbol) cell of a baked row's table. A cell, not the symbol, so NIL is
+		// told
+		// from a name nothing exports.
 		SOURCES.put(LispNames.RUNTIME_EXTERNAL_FIND_INTERNAL, """
 				(defun %runtime-external-find (%ref-pkg %ref-name)
 				  (let* ((%ref-s (%string %ref-pkg))
 				         (%ref-e (%runtime-package-find %ref-s)))
 				    (if %ref-e
 				        (let ((%ref-hit (assoc %ref-name (cadddr %ref-e) :test #'string=)))
-				          (if (and %ref-hit (eq (caddr %ref-hit) :external)) (cadr %ref-hit) nil))
-				        (let ((%ref-row (%baked-package-find %ref-s))
-				              (%ref-found nil))
-				          (when %ref-row
-				            (dolist (%ref-sp (%split-packed (fifth %ref-row)))
-				              (when (and (null %ref-found) (string= %ref-name (%symbol-name (intern %ref-sp))))
-				                (setq %ref-found (intern %ref-sp)))))
-				          %ref-found))))
+				          (if (eq (caddr %ref-hit) :external) %ref-hit nil))
+				        (let ((%ref-row (%baked-package-find %ref-s)))
+				          (if %ref-row (gethash %ref-name (%baked-symbols (cddddr %ref-row))) nil)))))
+				""");
+		SOURCES.put(LispNames.BAKED_SYMBOLS_INTERNAL, am.ik.rontolisp.macro.LispMacroExpander.bakedSymbolsDefinition());
+		// The cell of the symbol a runtime entry makes accessible under a name: its own
+		// member, else what the first package it uses that exports the name answers.
+		SOURCES.put(LispNames.RUNTIME_MEMBER_HIT_INTERNAL, """
+				(defun %runtime-member-hit (%rmh-e %rmh-name)
+				  (let ((%rmh-hit (assoc %rmh-name (cadddr %rmh-e) :test #'string=)))
+				    (dolist (%rmh-u (cadr %rmh-e) %rmh-hit)
+				      (unless %rmh-hit
+				        (setq %rmh-hit (%runtime-external-find %rmh-u %rmh-name))))))
 				""");
 		SOURCES.put(LispNames.RUNTIME_MEMBER_FIND_INTERNAL, """
 				(defun %runtime-member-find (%rmf-e %rmf-name)
-				  (let ((%rmf-hit (assoc %rmf-name (cadddr %rmf-e) :test #'string=)))
-				    (if %rmf-hit
-				        (cadr %rmf-hit)
-				        (let ((%rmf-found nil))
-				          (dolist (%rmf-u (cadr %rmf-e) %rmf-found)
-				            (when (null %rmf-found)
-				              (setq %rmf-found (%runtime-external-find %rmf-u %rmf-name))))))))
+				  (cadr (%runtime-member-hit %rmf-e %rmf-name)))
 				""");
 		SOURCES.put(LispNames.RUNTIME_MEMBER_STATUS_INTERNAL, """
 				(defun %runtime-member-status (%rms-e %rms-name)
-				  (let ((%rms-hit (assoc %rms-name (cadddr %rms-e) :test #'string=)))
-				    (if %rms-hit
+				  (let ((%rms-hit (%runtime-member-hit %rms-e %rms-name)))
+				    (if (member %rms-hit (cadddr %rms-e))
 				        (caddr %rms-hit)
-				        (if (%runtime-member-find %rms-e %rms-name) :inherited nil))))
+				        (if %rms-hit :inherited nil))))
 				""");
 		SOURCES.put(LispNames.RUNTIME_MEMBER_INTERN_INTERNAL, """
 				(defun %runtime-member-intern (%rmi-e %rmi-name)
-				  (or (%runtime-member-find %rmi-e %rmi-name)
-				      (let ((%rmi-sym (intern (concatenate 'string (%string (car %rmi-e)) "::" %rmi-name))))
-				        (rplaca (nthcdr 3 %rmi-e) (cons (list %rmi-name %rmi-sym :internal) (cadddr %rmi-e)))
-				        %rmi-sym)))
+				  (let ((%rmi-hit (%runtime-member-hit %rmi-e %rmi-name)))
+				    (if %rmi-hit
+				        (cadr %rmi-hit)
+				        (let ((%rmi-sym (intern (concatenate 'string (%string (car %rmi-e)) "::" %rmi-name))))
+				          (rplaca (nthcdr 3 %rmi-e) (cons (list %rmi-name %rmi-sym :internal) (cadddr %rmi-e)))
+				          %rmi-sym))))
 				""");
-		// The printer's question of a runtime package. cl's externals (979 names, 2 ms on
-		// WASM through %runtime-external-find) are the caller's to answer, and t is asked
-		// in the place of nil, which that lookup answers for a name it does not find.
+		// The printer's question of a runtime package: whether reading the symbol's name
+		// there answers it.
 		SOURCES.put(LispNames.RUNTIME_PACKAGE_READS_P_INTERNAL, """
-				(defun %runtime-package-reads-p (%rpr-pkg %rpr-x %rpr-standard)
+				(defun %runtime-package-reads-p (%rpr-pkg %rpr-x)
 				  (let ((%rpr-e (%runtime-package-find %rpr-pkg)))
 				    (if %rpr-e
 				        (let* ((%rpr-s (if (stringp %rpr-x) (intern %rpr-x) %rpr-x))
-				               (%rpr-n (%symbol-name %rpr-s))
-				               (%rpr-hit (assoc %rpr-n (cadddr %rpr-e) :test #'string=)))
-				          (if %rpr-hit
-				              (eq (cadr %rpr-hit) %rpr-s)
-				              (find-if (lambda (%rpr-u)
-				                         (if (eq %rpr-u :cl)
-				                             %rpr-standard
-				                             (eq (%runtime-external-find %rpr-u (if %rpr-s %rpr-n "T"))
-				                                 (or %rpr-s t))))
-				                       (cadr %rpr-e))))
+				               (%rpr-hit (%runtime-member-hit %rpr-e (%symbol-name %rpr-s))))
+				          (if %rpr-hit (eq (cadr %rpr-hit) %rpr-s) nil))
 				        nil)))
 				""");
 		// The member-table mutations behind export / unexport / import /
@@ -2502,17 +2499,18 @@ public final class LispPreludeLibrary {
 						          (t (dolist (%rpo-x %rpo-list %rpo-r)
 						               (setq %rpo-r (%runtime-member-op %rpo-op %rpo-e %rpo-x)))))))
 						(defun %baked-export-check (%bec-op %bec-b %bec-x)
-						  (let ((%bec-name (%symbol-name %bec-x)))
+						  (let* ((%bec-name (%symbol-name %bec-x))
+						         (%bec-hit (gethash %bec-name (%baked-symbols (cdddr %bec-b)))))
 						    (unless (or (eq %bec-x (if (string= (car %bec-b) "CL-USER")
 						                               (intern %bec-name)
 						                               (intern (concatenate 'string (car %bec-b) "::" %bec-name))))
-						                (member-if (lambda (%bec-sp) (eq (intern %bec-sp) %bec-x)) (%split-packed (fourth %bec-b))))
+						                (and %bec-hit (eq (cadr %bec-hit) %bec-x)))
 						      (error 'package-error :package (intern (car %bec-b) :keyword)
 						             :format-control (concatenate 'string %bec-op ": the symbol " (prin1-to-string %bec-x)
 						                                          " is not accessible in package " (car %bec-b))))))
 						(defun %runtime-export-check (%rec-op %rec-e %rec-x %rec-name %rec-hit)
-						  (let ((%rec-acc (%runtime-member-find %rec-e %rec-name)))
-						    (unless (eq %rec-acc %rec-x)
+						  (let ((%rec-acc (%runtime-member-hit %rec-e %rec-name)))
+						    (unless (and %rec-acc (eq (cadr %rec-acc) %rec-x))
 						      (error 'package-error :package (car %rec-e)
 						             :format-control (concatenate 'string %rec-op ": the symbol " (prin1-to-string %rec-x)
 						                                          (if %rec-acc " conflicts with a symbol accessible in package "
@@ -2576,8 +2574,8 @@ public final class LispPreludeLibrary {
 						                   (let ((%rmo-seen nil))
 						                     (dolist (%rmo-u (cadr %rmo-e))
 						                       (let ((%rmo-f (%runtime-external-find %rmo-u %rmo-name)))
-						                         (when (and %rmo-f (not (member %rmo-f %rmo-seen)))
-						                           (push %rmo-f %rmo-seen))))
+						                         (when (and %rmo-f (not (member (cadr %rmo-f) %rmo-seen)))
+						                           (push (cadr %rmo-f) %rmo-seen))))
 						                     (when (cdr %rmo-seen)
 						                       (error 'package-error :package (car %rmo-e)
 						                              :format-control (concatenate 'string "UNINTERN: uninterning " (prin1-to-string %rmo-x)
@@ -2619,13 +2617,8 @@ public final class LispPreludeLibrary {
 						""");
 		SOURCES.put(LispNames.BAKED_IMPORT_REDIRECT_INTERNAL, """
 				(defun %baked-import-redirect (%bir-name %bir-home)
-				  (let* ((%bir-e (assoc (%string %bir-home) %baked-packages% :test #'string=))
-				         (%bir-hit (if %bir-e (assoc %bir-name (sixth %bir-e) :test #'string=) nil)))
-				    (when %bir-hit
-				      (let ((%bir-dest (cdr %bir-hit)))
-				        (if (string= %bir-dest "CL")
-				            (intern %bir-name)
-				            (intern (concatenate 'string %bir-dest ":" %bir-name)))))))
+				  (let ((%bir-row (assoc (%string %bir-home) %baked-packages% :test #'string=)))
+				    (cadr (gethash %bir-name (%baked-symbols (nthcdr 5 %bir-row))))))
 				""");
 		SOURCES.put(LispNames.PACKAGE_SPELLING_NORMALIZE_INTERNAL, """
 				(defun %package-spelling-normalize (%psn-s)
@@ -2678,17 +2671,19 @@ public final class LispPreludeLibrary {
 				                (setf (gethash %psw-n %psw-seen) t)
 				                (push %psw-n %psw-acc)))))))))
 				""");
+		// The spellings PackedSpellings packed, nil for an empty or an absent column.
 		SOURCES.put(LispNames.SPLIT_PACKED_INTERNAL, """
 				(defun %split-packed (%sp-s)
-				  (if (or (null %sp-s) (string= %sp-s "")) nil
-				      (let ((%sp-acc nil) (%sp-i 0) (%sp-n (length %sp-s)))
-				        (while (< %sp-i %sp-n)
-				          (let ((%sp-j (position #\\: %sp-s :start %sp-i)))
-				            (let ((%sp-len (parse-integer (subseq %sp-s %sp-i %sp-j)))
-				                  (%sp-k (+ %sp-j 1)))
-				              (push (subseq %sp-s %sp-k (+ %sp-k %sp-len)) %sp-acc)
-				              (setq %sp-i (+ %sp-k %sp-len)))))
-				        (nreverse %sp-acc))))
+				  (let ((%sp-acc nil) (%sp-i 0) (%sp-p "") (%sp-n (length %sp-s)))
+				    (while (< %sp-i %sp-n)
+				      (let* ((%sp-j (+ %sp-i 2))
+				             (%sp-e (+ %sp-j (- (char-code (char %sp-s (+ %sp-i 1))) 48))))
+				        (setq %sp-p (concatenate 'string
+				                                 (subseq %sp-p 0 (- (char-code (char %sp-s %sp-i)) 48))
+				                                 (subseq %sp-s %sp-j %sp-e)))
+				        (push %sp-p %sp-acc)
+				        (setq %sp-i %sp-e)))
+				    (nreverse %sp-acc)))
 				""");
 		SOURCES.put(LispNames.DO_SYMBOLS_LIST_INTERNAL, """
 				(defun %do-symbols-list (%dsl-pkg %dsl-ext-only %dsl-op)
@@ -2698,7 +2693,8 @@ public final class LispPreludeLibrary {
 				  (let ((%dsl-p (find-package %dsl-pkg))
 				        (%dsl-acc nil))
 				    (if (null %dsl-p)
-				        (error (concatenate 'string %dsl-op ": no package named ~A") %dsl-pkg))
+				        ;; A constant control string: a computed one brings the renderer.
+				        (error "~A: no package named ~A" %dsl-op %dsl-pkg))
 				    ;; The baked rows carry each universe as one packed string
 				    ;; (quoted symbols would trip the backends' reference scans
 				    ;; and grow the top-level body past the wasmtime bound);
@@ -6151,6 +6147,24 @@ public final class LispPreludeLibrary {
 				        (setq %rfs-index (- (+ %rfs-start (file-position %rfs-s)) %rfs-kept))))
 				    (values %rfs-value %rfs-index)))
 				""");
+		// What a load changes in *package* and *readtable* ends with it, and the file it
+		// loads is in *load-pathname*: a stream's is the one it was opened on, if any
+		// (the 4 is LispLayout.STREAM_PATH_CELL). The name of the second parameter makes
+		// its load the raw call (LispMacroExpander.isRawLoadCall).
+		SOURCES.put(LispNames.LOAD_SOURCE_INTERNAL, """
+				(defun %load-source (source |__load_ns|)
+				  (let* ((stream (streamp source))
+				         (*package* *package*)
+				         (*readtable* *readtable*)
+				         (*load-pathname* (cond ((not stream) |__load_ns|)
+				                                ((%obj-is source '%STREAM) (%obj-ref source 4))))
+				         (*load-truename* *load-pathname*))
+				    (if stream
+				        (do ((form (read source nil source) (read source nil source)))
+				            ((eq form source) t)
+				          (eval form))
+				        (load |__load_ns|))))
+				""");
 		SOURCES.put(LispNames.READ_LINE_FULL_INTERNAL, """
 				(defun %read-line-full (stream eof-error-p eof-value)
 				  (read-line stream eof-error-p eof-value))
@@ -7605,6 +7619,12 @@ public final class LispPreludeLibrary {
 				return false;
 			}, LispNames.READ_LINE);
 		}
+		// %load-source: the load lowering calls it (LispMacroExpander
+		// .expandLoadFileErrorSignal), inside the expression compilers.
+		if (LispNames.LOAD_SOURCE_INTERNAL.equals(entry)) {
+			return spelled.walkedAny("load",
+					forms -> forms.stream().anyMatch(form -> callsOrTakesLoad(form, canonical)), LispNames.LOAD);
+		}
 		// The readtable reader's entries the one-argument read-from-string lowering
 		// calls from inside the expression compilers
 		// (LispMacroExpander.expandReadFromStringFailure, expandReadFromStringEnd): in a
@@ -8365,6 +8385,23 @@ public final class LispPreludeLibrary {
 			}
 			rest = cell.cdr();
 			index++;
+		}
+		return false;
+	}
+
+	/** Whether the form calls {@code load} anywhere, or takes it as a value. */
+	private static boolean callsOrTakesLoad(LispVal form, boolean canonical) {
+		if (form instanceof LispCons cons
+				&& (cons.car() instanceof LispSymbol head && matches(head.name(), LispNames.LOAD, canonical)
+						&& cons.cdr() instanceof LispCons || isDesignatorOf(cons, LispNames.LOAD, canonical))) {
+			return true;
+		}
+		LispVal rest = form;
+		while (rest instanceof LispCons cell) {
+			if (callsOrTakesLoad(cell.car(), canonical)) {
+				return true;
+			}
+			rest = cell.cdr();
 		}
 		return false;
 	}

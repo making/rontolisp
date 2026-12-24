@@ -448,8 +448,9 @@ final class WasmArrayRuntimeBuilder {
 		declareEqrefLocals(w, 2);
 		int curSlot = 2, targetSlot = 3;
 		emitResolve(w, curSlot, 1);
-		// A STRING VIEW's data slot holds the string it aliases: read character `flat`
-		// through the shared UTF-8 accessor and box it as the runtime CHARACTER.
+		// A string in string form holds its string in the data slot (a view of one
+		// reaches it through its cell): read character `flat` through the shared UTF-8
+		// accessor and box it as the runtime CHARACTER.
 		w.write(Instruction.BLOCK, 0x40);
 		emitDataSlot(w, curSlot);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
@@ -495,26 +496,28 @@ final class WasmArrayRuntimeBuilder {
 	static byte[] buildArrSetBody(boolean simd, boolean identityHash) {
 		ByteArrayOutputStream out = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(out);
-		// locals: 3 = cur, 4 = promoted, 5 = str, 6 = buckets, 7 = packed target
-		// (ref null eq); 8 = n, 9 = i, 10 = the index as it arrived (i32).
+		// locals: 3 = cur, 4 = str, 5 = buckets, 6 = packed target (ref null eq); 7 = n,
+		// 8 = i, 9 = the index as it arrived (i32).
 		w.write(2);
-		w.write(5);
+		w.write(4);
 		w.writeRefType(true, Type.EQ.code());
 		w.write(3);
 		w.write(Type.I32);
-		int curSlot = 3, promotedSlot = 4, strSlot = 5, bucketsSlot = 6, targetSlot = 7, nSlot = 8, iSlot = 9,
-				rawIdxSlot = 10;
+		int curSlot = 3, strSlot = 4, bucketsSlot = 5, targetSlot = 6, nSlot = 7, iSlot = 8, rawIdxSlot = 9;
 		// The walk folds each hop's offset into the index parameter, so the index a
 		// packed store has to READ BACK through _arr_get (which walks again) is kept
 		// here first -- three instructions instead of a second copy of the packed read.
 		get(w, 1);
 		set(w, rawIdxSlot);
 		emitResolve(w, curSlot, 1);
-		// A STRING VIEW over an IMMUTABLE string cannot be written through: promote the
-		// target ONCE into a mutable character vector, hang it in the view's data slot,
-		// and store into that. Every later access through this view -- and
-		// array-displacement's answer -- sees the promoted vector, so the view behaves
-		// as a mutable string from here on, exactly as the JVM's _strToCharVec does.
+		// The header the walk ends on holds an IMMUTABLE string in its data slot: a
+		// string in STRING FORM (emitNewStringFormCell), which a producer made or a view
+		// of a literal was given as its target, and which nothing has written yet. This
+		// first store makes a character vector of it IN PLACE: one TYPE_CHAR per
+		// character in a buckets array of its own, and a fresh (adjustable . offset) --
+		// no flag, the character vector's marker 1. The string itself is left as it was:
+		// a literal stays as written, and a view over the header keeps seeing it, the
+		// header being the same.
 		w.write(Instruction.BLOCK, 0x40);
 		emitDataSlot(w, curSlot);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
@@ -524,29 +527,28 @@ final class WasmArrayRuntimeBuilder {
 		emitDataSlot(w, curSlot);
 		w.write(Instruction.SET_LOCAL);
 		w.writeUnsignedLeb128(strSlot);
-		emitStringToCharVecCell(w, strSlot, bucketsSlot, nSlot, iSlot, identityHash);
-		w.write(Instruction.SET_LOCAL);
-		w.writeUnsignedLeb128(promotedSlot);
-		// (meta . data) is cur.cdr: replace its cdr with the promoted cell.
+		emitStringToBuckets(w, strSlot, bucketsSlot, nSlot, iSlot);
 		get(w, curSlot);
 		consGet(w, 1);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
 		w.writeHeapType(WasmLispCompiler.TYPE_CONS);
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(promotedSlot);
+		get(w, bucketsSlot);
 		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_SET);
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
 		w.writeUnsignedLeb128(1);
-		// cur = the promoted cell's header, so the store below lands in its buckets.
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(promotedSlot);
+		get(w, curSlot);
+		consGet(w, 1);
+		consGet(w, 0);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(WasmLispCompiler.TYPE_CELL);
-		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CELL);
-		w.writeUnsignedLeb128(0);
-		w.write(Instruction.SET_LOCAL);
-		w.writeUnsignedLeb128(curSlot);
+		w.writeHeapType(WasmLispCompiler.TYPE_CONS);
+		w.write(Instruction.REF_NULL);
+		w.writeHeapType(Type.EQ.code());
+		i32(w, 1);
+		w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
+		WasmEmitHelper.emitNewCons(w, identityHash);
+		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_SET);
+		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
+		w.writeUnsignedLeb128(1);
 		w.write(Instruction.END); // block
 		// A view over a PACKED target stores into that target's unboxed slot and
 		// answers the value AS STORED -- read back through the same arm the read uses,
@@ -1741,15 +1743,11 @@ final class WasmArrayRuntimeBuilder {
 		w.writeUnsignedLeb128(flatSlot);
 	}
 
-	// Builds a mutable character vector CELL holding the characters of the string in
-	// strSlot, and leaves it on the stack: the general array shape whose meta offset is
-	// the character-vector marker i31 1, its dimension the character count, and its
-	// buckets one TYPE_CHAR per character. This is what a write through a string view
-	// over an IMMUTABLE string promotes the target to (the JVM twin is
-	// JvmArrayRuntimeBuilder's _strToCharVec), and what _str_to_cv
-	// (WasmStringRuntimeBuilder.buildStrToCvBody) wraps as a callable function.
-	static void emitStringToCharVecCell(WasmWriter w, int strSlot, int bucketsSlot, int nSlot, int iSlot,
-			boolean identityHash) {
+	// Fills bucketsSlot with a fresh buckets array of one TYPE_CHAR per character of the
+	// string in strSlot, and nSlot with their count: the storage of the mutable character
+	// vector a string in string form becomes when it is written (buildArrSetBody; the
+	// JVM twin is JvmArrayRuntimeBuilder's _strToCharVec).
+	private static void emitStringToBuckets(WasmWriter w, int strSlot, int bucketsSlot, int nSlot, int iSlot) {
 		get(w, strSlot);
 		WasmEmitHelper.emitStrCharCountCall(w);
 		w.write(Instruction.SET_LOCAL);
@@ -1787,7 +1785,57 @@ final class WasmArrayRuntimeBuilder {
 		w.write(Instruction.BR, 0);
 		w.write(Instruction.END); // loop
 		w.write(Instruction.END); // block
-		emitFreshCharVecCellFromBuckets(w, bucketsSlot, nSlot, identityHash);
+	}
+
+	/**
+	 * Builds a mutable string in STRING FORM around the immutable string in
+	 * {@code strSlot}, and leaves its cell on the stack: the general array shape whose
+	 * data slot is that string -- no element is made -- with one dimension, the character
+	 * count, no fill pointer, no flag and offset 0. It is what a string producer answers
+	 * ({@code _str_to_cv}): a string nothing has written yet, which most never are. A
+	 * whole-string consumer reads the string it holds ({@code _charvec_to_str}), an index
+	 * reads a character of it ({@code _str_char_ref}), and the first store makes a
+	 * character vector of it in place ({@link #buildArrSetBody}).
+	 *
+	 * <p>
+	 * <b>No other header holds a string in its data slot</b>, so that slot's type is the
+	 * whole test. A view of an immutable string ({@code make-array :displaced-to}) is a
+	 * view of a string in string form made around it ({@code _view_target},
+	 * {@link WasmBulkRuntimeBuilder}).
+	 * @param w the writer
+	 * @param strSlot the local holding the quote-framed {@code TYPE_STRING}
+	 * @param identityHash whether a cons carries the identity-hash field
+	 * @param viewTarget whether it is made as the target of a view of the string, its
+	 * flag slot then set ({@code _view_target})
+	 */
+	static void emitNewStringFormCell(WasmWriter w, int strSlot, boolean identityHash, boolean viewTarget) {
+		// dims = [the character count]
+		get(w, strSlot);
+		WasmEmitHelper.emitStrCharCountCall(w);
+		w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
+		i32(w, 1);
+		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_NEW);
+		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
+		// meta = (null . (flag . i31 0)), the flag null but for a view's target
+		w.write(Instruction.REF_NULL);
+		w.writeHeapType(Type.EQ.code());
+		if (viewTarget) {
+			i32(w, 1);
+			w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
+		}
+		else {
+			w.write(Instruction.REF_NULL);
+			w.writeHeapType(Type.EQ.code());
+		}
+		i32(w, 0);
+		w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
+		WasmEmitHelper.emitNewCons(w, identityHash);
+		WasmEmitHelper.emitNewCons(w, identityHash);
+		// (meta . string), then (dims . that), then the cell
+		get(w, strSlot);
+		WasmEmitHelper.emitNewCons(w, identityHash);
+		WasmEmitHelper.emitNewCons(w, identityHash);
+		WasmEmitHelper.emitNewArrayCell(w, identityHash);
 	}
 
 	// Assembles a fresh character-vector CELL around a pre-filled buckets array of n

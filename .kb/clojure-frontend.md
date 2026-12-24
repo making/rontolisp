@@ -168,12 +168,12 @@ another slice). A bare kebab-case pin is a `clojure-spec.yaml` case. Deviations 
 | `intern` | `%clojure-intern` | a new var gets a cell of its own; a `def`/`defn` of the name keeps its own cell ("Vars and metadata") |
 | `with-meta` `meta` `vary-meta`, reader `^` | "Vars and metadata" | |
 | `var` / `#'` | `(rontolisp::%clojure-var "ns/x" (lambda () ROOT) META)` | "Vars and metadata" |
-| `defmacro` `macroexpand(-1)` `gensym`, `` ` `` `~` `~@` | "Macros" | `unquote`/`unquote-splicing` as values are unbound roots, the oracle's `Var$Unbound` (pin `core-functions-resolve-as-values`) |
+| `defmacro` `macroexpand(-1)` `gensym`, `` ` `` `~` `~@` | "Macros" | `unquote`/`unquote-splicing` as values are unbound roots, the oracle's `Var$Unbound` (pin `core-functions-resolve-as-values`); a `gensym` prefix is what `str` spells of it, a string literal itself (pin `gensym-answers-fresh-symbols`) |
 | `defmulti` `defmethod` hierarchies `defprotocol` `defrecord` `deftype` `reify` `extend*` `satisfies?` `instance?` `class` `type` | "Dispatch" | interfaces and `Object` overrides: "Host interfaces"; as values the protocol and multimethod verbs read the run-time registries (pin `protocol-value-arms-run-where-calls-run`) |
 | `ns` `require` `use` `import` `in-ns` | alias and refer wiring; a project namespace's file loaded at the `require` | "Namespaces and project files"; `require`/`use`/`in-ns` as values refuse every application at run time (pin `eval-and-resolve-of-a-computed-symbol-refuse-at-run-time`) |
 | `all-ns` `loaded-libs` | `%clojure-all-ns` / `%clojure-loaded-libs` over the names known at lower time | a mapping past a hundred pairs is built in pieces ("Namespaces and project files") |
 | `create-ns` `remove-ns` | `%clojure-create-ns` / `%clojure-remove-ns` | `find-ns`/`the-ns` read the run-time table beside the lower-time names ("Namespaces and project files") |
-| `ns-publics` `ns-interns` `ns-map` `ns-refers` `ns-aliases` `ns-imports` | the map the lowering knows; anything computed refuses at run time | as a value one program-wide object (it closes over nothing, so no per-snapshot key; "Namespaces and project files") |
+| `ns-publics` `ns-interns` `ns-map` `ns-refers` `ns-aliases` `ns-imports` | the map the lowering knows; anything computed refuses at run time | as a value one program-wide object (it closes over nothing, so no per-snapshot key; "Namespaces and project files"); in a macro body: "Macros", the namespaces a body asks for; a known library's own name is no alias |
 | `alias` `refer` `refer-clojure` `ns-unmap` `ns-unalias` | lower-time wiring; anything computed refuses at run time | "Namespaces and project files" |
 | `requiring-resolve` | the var `resolve` answers, loading a project namespace first | only a quoted symbol resolves ("Namespaces and project files") |
 | `load-string` `load-file` | a literal text (or a literal path's file, from the working directory like `Compiler/loadFile`) lowered where the call stands; anything computed lowers at run time on the interpreter ("Lowering at run time") | an `ns`/`in-ns` inside is the load's own, the namespace restored after the call like the oracle's `Compiler/load` binding (pin `requiring-resolve-and-load-string`) |
@@ -1045,7 +1045,7 @@ for line. The first probes' gaps are pinned by clojure-spec cases named after ea
 | core.memoize 1.2.281 | = | = | = | = | transitive core.cache 1.2.254 -> 1.2.999 by newest-wins; wasm warns `JAVA:NEW`+`JAVA:CALL` from core.cache, off the path |
 | potpuri 0.5.3 | = | = | = | = | |
 | core.unify 0.7.3 | = | = | = | = | |
-| integrant 1.0.1 + weavejester/dependency 1.0.0 | = | = | = | = | `load-hierarchy`/`resources` refuse when called: no class loader exists here |
+| integrant 1.0.1 + weavejester/dependency 1.0.0 | = | = | = | = | `load-hierarchy`/`resources` refuse when called, at `enumeration-seq` (`RT/baseLoader` answers the thread's loader, whose resources are not the source path's) |
 | cc.qbits/ex 0.1.3 | = | = | = | = | |
 | spec.alpha 0.5.238 + core.specs.alpha 0.4.74 | = | = | = | = | no `deps.edn` needed; gaps in "clojure.spec.alpha (g90)" |
 | tools.reader 1.3.6 | = | = | = | = | on the interpreter and the JVM the host Calendar's `print-calendar` stops at `format`'s `%t` ("The lowering table", `format`) |
@@ -1062,53 +1062,66 @@ for line. The first probes' gaps are pinned by clojure-spec cases named after ea
 | datascript 1.8.1 | = | = | = | = | its indexes are persistent-sorted-set's port, `datascript.storage` its storage-less `.cljs` ("ClojureScript ports"); wasm warns `JAVA:CALL`/`JAVA:NEW`/`JAVA:STATIC` off the path |
 | specter 1.1.6 | = | = | = | = | riddley is the built-in one ("riddley (j27)"); without a host, `MutableCell` and `Util` are read from their class files ("Portable reading of a dependency's Java class"); wasm warns `JAVA:NEW`/`JAVA:FIELD` off the path. A path closing over a local compiles through `eval` at its first call, refused on wasm ("Lowering at run time"); `setval` of `NONE` over a lazy seq answers it reversed on every backend (`(empty (range 3))` is nil here, so its `list?` arm misses) |
 | malli 0.20.3 | = | = | = | = | needs every site-independent core value shared program-wide (`%clojure-shared-value`); `type` of a pattern is the host class, the designator where no host is. Print probe lines with `pr-str`: bare `println` shows an undecoded `"1"` as `1` |
+| core.async 1.6.681 | 3 of 12 | 3 of 12 | - | - | "core.async and tools.analyzer.jvm (g87)": `go` expands through tools.analyzer.jvm 1.2.3 at macro time; a map key's lost symbol metadata and a condition handed to a host member stop a block that parks with a value alive; wasm not attempted |
 
 ### core.async and tools.analyzer.jvm (g87)
 
 Probe `{:deps {org.clojure/core.async {:mvn/version "1.6.681"}}}`,
 `(let [c (a/chan)] (a/go (a/>! c 1)) (println (a/<!! c)))` (oracle `1`; the newest release,
-1.9.865, has the same `go`). Measured 2026-10-29; the remaining chain is `.todo/g87`'s plan.
+1.9.865, has the same `go`). **It prints `1` on the interpreter and as a JVM class, from the
+jars as they are** (2026-12-24). The channel half (`impl.protocols`, `.buffers`, `.channels`,
+`.timers` ...) loads verbatim; `go` runs tools.analyzer.jvm 1.2.3's `analyze` at macro time on
+every body, the namespace's own some forty while `clojure.core.async` loads.
 
-- The channel half (`impl.protocols`, `.buffers`, `.channels`, `.timers` ...) loads verbatim
-  and prints the oracle's lines on the interpreter and the JVM.
-- **What stops the probe**: `clojure.core.async` requires `impl.ioc-macros`, whose `go` calls
-  tools.analyzer.jvm 1.2.3's `analyze` at macro time on every body, the namespace's own
-  `go`/`go-loop` bodies (`pipe`, `mult` ...) while it loads (its computed `extends?` before
-  them: the lowering table's type-predicates row).
-- **tools.analyzer.jvm**, each blocker patched in a `:local/root` copy to see the next:
-  `clojure.tools.analyzer` loads verbatim, `clojure.reflect` ships ("clojure.jar namespaces"),
-  but (1) `jvm.utils`' `type-reflect` stops at `(RT/baseLoader)` (`No such class:
-  clojure.lang.RT`); with tools.reader the analyzer loads and `(analyze 1)` runs to (2)
-  `Compiler/LOADER` bound to `(RT/makeClassLoader)` (`No such class: clojure.lang.Compiler`),
-  then (3) `build-ns-map`'s `ns-map` over `(all-ns)`, refused for a computed namespace at macro
-  time and re-run after every expansion of a macro outside `ns-safe-macro`.
-- **Class values no longer block the analyzer** (2026-11-26, "Class values"). `analyze` run at
-  run time on the interpreter (a computed `ns-map` lowers there, so (2) and (3) are out of the
-  way) over a copy with `RT/baseLoader`, `RT/classForName` and `Compiler/LOADER` patched to host
-  calls answers the oracle's op and tag for all 18 forms of the measured list: `1`,
-  `(let [x 1] x)`, `(:a {:a 1})`, `(throw (Exception. "x"))`, `'(1 2)`, a var, `case`, `letfn`, a
-  string, keyword, vector, map, set and fn, `(try 1 (catch Exception e 2))`,
-  `(let [x 1] (instance? String x))`, `Math/PI` and map destructuring (its
-  `PersistentArrayMap/createAsIfByAssoc` a stub's member). Two blockers besides the class values:
-  `ns-map` mapped an import to a symbol (now its class value), and a `defmulti` dropped its
-  docstring and attr map, so `box`'s and `warn-on-reflection`'s `:pass-info` were missing and
-  `schedule` ran `warn-on-reflection` ahead of `validate` (clojure-spec
-  `var-quote-metadata-and-test`).
-- **Cost of the namespace maps** (interpreter, run-time lowering): every `ns-map` holds
-  clojure.core's ~770 referred vars, each a var site lowered and evaluated:
-  `(ns-map 'clojure.core)` 173 ms literal, 205-290 ms computed, a small program's 11
-  namespaces 1.7 s. `build-ns-map` over the analyzer's ~45 namespaces is 7-10 s, run once per
-  `go` and again after every expansion of a macro outside `ns-safe-macro` (`doseq`'s analysis
-  spent 30 s in three rebuilds): the macro-time maps need a cache keyed by each namespace's
-  state.
-- Read off the code, not yet reached: (4) `macroexpand-1` calls a macro's var as
-  `(apply v form (:locals env) (rest form))`, which a macro's var root answers ("Macros", the
-  core macros); (5) `go` reads each `&env` value as a `Compiler$LocalBinding` ("riddley
-  (j27)", the `&env` contract); (6) at macro time `all-ns`, `find-ns` and `the-ns` answer the
-  namespaces created above their call site, which predates `clojure.core.async`; (7) the
-  emitted machine calls `Var/getThreadBindingFrame` and `resetThreadBindingFrame`, builds an
-  `AtomicReferenceArray` and embeds the analyzer's `Class` objects in `.`/`new`/`instance?`/
-  catch forms; (8) every `go` body runs the analyzer in the macro-time interpreter.
+- **What the chain took, each a general rule** (its section in parentheses): the namespaces and
+  mappings a macro body asks for, the image's class walk, a constructor head in a syntax-quote
+  and a class value where a class name is read ("Macros"); a class-valued `defmethod` key
+  ("Dispatch"); `&env`'s local bindings ("riddley (j27)"); `Var`'s frame statics ("Vars and
+  metadata"); a `gensym` prefix through `str`; `Compiler/LOADER` (a dynamic var,
+  `clojure.lang/Compiler-LOADER`) and `RT/baseLoader`/`makeClassLoader`/`classForName`, a part
+  of the shipped `clojure.lang` (`lang_loader.clj`), the loader being the thread's context
+  class loader outside a binding of `LOADER` (no loader is made here).
+- **Trap: a `go` block that expands is no evidence the analyzer ran.** With the image's
+  `isa?` blind to classes, `-analyze-form` took `:default` for every seq form, the body came
+  back a constant and ran as written (`>! used not in (go ...) block`).
+- **What still stops a real go block** (a 12-line probe: `go-loop`, `alts!`, `timeout`, a
+  `try` around a park, binding conveyance, `thread`, `pipe`, a transducer channel, `mult`,
+  nested `go`, a hinted local across a park; 2026-12-24, the interpreter and a JVM class
+  alike: 3 lines the oracle's, `(go (+ 1 2))` and `thread` beside the todo's, then a `<!!`
+  that never returns; the class took 5 min 38 s wall and 8 min 19 s CPU to compile):
+  1. **A map key loses a symbol's metadata** (`%clojure-store-key` keeps the bare symbol). The
+     state machine indexes its values by symbols tagged `{::instruction true}` and counts the
+     ones living across blocks with `(filter instruction? (keys index))`: zero here, so the
+     state array has no slot for them (`Index 6 out of bounds for length 6`) in every block
+     that parks with a value alive. The oracle keeps the first key object: `(meta (first (keys
+     (assoc {} (with-meta 'a {:m 1}) 1))))` is `{:m 1}`, and a later `assoc` of the bare
+     symbol keeps it. A vector key keeps its metadata here already (the identity table).
+  2. **A condition handed to a host member comes back as its host twin, or does not cross.**
+     The machine stores a caught exception in its `AtomicReferenceArray` and reads it back to
+     dispatch its catches: an `ex-info` comes back a plain host exception (no `ex-data`, no
+     `ExceptionInfo` class), and a condition with no twin (a runtime error's) is `class
+     LispInstance cannot be cast to class java.lang.Object`. `%clojure-host-member` already
+     gives a collection's member a handle that comes back as itself; an argument does not
+     ("Host exceptions").
+- **Cost** (a shared machine, 2026-12-24; the oracle: 11.5 s wall, 48 s CPU): the todo's probe
+  2 min 34 s wall and 3 min 52 s CPU on the interpreter -- two lowering passes of 69 s and
+  78 s, a run of 3.4 s; `-o P.class` 4 min 16 s wall and 6 min 58 s CPU, 46 class files of
+  17.0 MB, then 4.1 s to run. Requiring `impl.ioc-macros` alone (the analyzer and the go
+  macros, no go block) is three passes of 5.6 s, 3.5 s and 3.2 s: nine tenths of a pass is
+  `clojure.core.async`'s own go blocks analyzed in the image, paid once per pass by every
+  program requiring it. Per namespace state the image keeps one mapping ("Macros"), without
+  which `build-ns-map` was 7-10 s a call.
+- **Size of what uses none of it** (2026-12-24, against the tree before): `examples/clojure`'s
+  `demo.clj`, `collections.clj`, `state.clj`, `text.clj`, `java-interop.clj` and `macros.clj`
+  byte-identical as wasm P1 (`macros.clj` 580,955 B), `ring-hello.clj` as a component
+  (937,298 B, 205,982 gzip -9). As a JVM class `demo.clj`, `state.clj` and `text.clj` are
+  byte-identical; `collections.clj` (696,562), `java-interop.clj` (415,863) and `macros.clj`
+  (1,555,892) are +403 B each, the members the stub rows of `RT`, `Compiler` and `Var` gained,
+  which a JVM program making a `clojure.lang` stub class carries ("Class values").
+- Found beside it, not done: `class` of a var is `clojure.lang.PersistentList` (the var arm is
+  missing from the tag), so a var object in a form would take `-analyze-form`'s `ISeq` row;
+  `all-ns` in a function of an earlier namespace still answers its call site's names where the
+  program RUNS (pinned snapshots, "Namespaces and project files").
 - No other Clojure runs tools.analyzer.jvm: cljw stops at `Long/getLong`, ClojureScript and
   ClojureCLR port the analyzer, babashka maps `go` to `thread`.
 
@@ -1178,12 +1191,19 @@ from outside (a `proxy` of `Compiler$ObjMethod`, `Compiler/LOCAL_ENV` & co., and
   page; of them, a key's lost metadata ("Vars and metadata") is what manifold's `let-flow`
   reads, and `walk-exprs`' `(eval x)` of a picked `(var x)` makes the program a JVM host
   ("Lowering at run time"), refused on wasm.
-- **The `&env` contract, decided with g87**: `&env`, `macroexpand-1`'s environment and
+- **The `&env` contract**: `&env`, `macroexpand-1`'s environment and
   `riddley.compiler/locals` are one value, `%clojure-local-env`, keyed by each local's symbol
-  and valued by the symbol, written by `ClojureMacroLowering.envValue` and by
-  `register-local`/`register-arg`. A `Compiler$LocalBinding` face (`.sym`, `.tag`,
-  `.hasJavaClass`, `.getJavaClass`; `.todo/g87` step 3) replaces the value at both places
-  together; no consumer measured here reads it (specter, potemkin and manifold read the keys).
+  and valued by its local binding `(:C%LOCAL-BINDING sym class)`, written by
+  `ClojureMacroLowering.envValue` and by `register-local`/`register-arg` (the kernel
+  `rontolisp.internal.locals/binding`). The instance calls answer `.sym`, `.tag` (the symbol's
+  `:tag`), `.hasJavaClass` and `.getJavaClass` (`ClojureValueMethodLowering`), the class being
+  what the lowering knows of the local: its hint (`localHint`), else a `let`-bound
+  construction's (`hostClassOf`); a walk's registration has none. The oracle's compiler infers
+  one for a literal and a tagged call too, and its `getJavaClass` of an untagged parameter
+  throws. Only the image makes one, so the tests are `ClojureArms.Family.LOCAL_BINDING`'s,
+  folded in every program. Not answered: `.name`, `.isArg`, `class` (a list's) and the
+  printer. core.async's `go` reads the two class members; specter, potemkin and manifold read
+  the keys. Pin: clojure-spec `macro-env-and-form-ns-resolve-and-a-require-that-runs-later`.
 - A 25-line riddley probe (every special form, nested `&env`, `tag-of`, `locals`) is the
   oracle's on all four backends. Past riddley (interpreter): potemkin 0.4.7's `deftype+`
   expands, and clj-http 3.13.1 stops at `Unable to resolve classname:
@@ -2676,7 +2696,29 @@ real `Class` objects, so a class value of another shape would be unequal to them
   `#defmacroRefusesCoreFormsAndEnvironments`.
 - **`&form` and `&env`** (`doc/en/clojure/semantics.md`) are bound at lower time only for a
   macro whose body reads either (`ClojureLowering.envMacros`); generated destructuring locals
-  are not in `&env`. A run-time expansion binds both through the macro's root.
+  are not in `&env`. A run-time expansion binds both through the macro's root. An `&env` value
+  is a local binding ("riddley (j27)", the `&env` contract).
+- **The namespaces a body asks for are the lowering's when it expands** (`ClojureMacroTime`):
+  `all-ns`, `find-ns` and `the-ns` take the names known then, not the ones their call site
+  knew (a helper of a namespace loaded earlier would miss the namespace of the call it
+  expands), and a mapping verb over a computed namespace is `mappingsOfNamed` lowered detached
+  and evaluated in the image. One mapping is several hundred var sites (173 ms for
+  `clojure.core`'s), so the image keeps the newest per verb and namespace under
+  `ClojureNamespaceLowering.mappingsState`: the namespace's interns, refers, aliases, imports
+  and core filter, and per var the kind, definition count and metadata generation. A var is one
+  object per name, so only membership can go stale; the per-var part is there because a cached
+  mapping no longer re-points a getter or stores a later definition's metadata. The map is
+  built whole (no chunk defuns: nothing of it joins the program), under `macroBodyDepth`, so a
+  macro's var reads its root in the image. Traps: the pre-scan interns a file's definitions
+  ahead, so a mapping holds a var defined below the call (deviation); the mapping's var sites
+  still set the pass's flags (`unsetVarSites`, `redefMisses`), like an `eval`'d form's. Pin:
+  clojure-spec `a-macro-body-evaluates-a-form-while-it-expands`.
+- **The image's hierarchy walks classes** (`macroTimeRuntimeForms`: `usedClassChains`,
+  `allClassRows`, `classObjects`, `hostClassWalk`): a helper's `isa?` and its multimethods'
+  class-valued rows answer like the program's. Without it every class question at macro time
+  was false, silently: tools.analyzer's `-analyze-form` took its `:default` for every seq
+  form, so a `go` body "expanded" untransformed. Pin: clojure-spec
+  `class-dispatch-maps-host-spellings-to-kind-keywords`.
 - **The locals in reach, the oracle's `Compiler/LOCAL_ENV`**: every lower-time expansion binds
   `%clojure-local-env` to the call's `&env`; `C%MACROEXPAND-1` passes it on (nil where the
   program runs) and leaves a form whose head names a local unexpanded (the oracle's
@@ -2797,6 +2839,9 @@ real `Class` objects, so a class value of another shape would be unequal to them
   them.
 - Syntax-quote qualifies like the oracle (`doc/en/clojure/deviations.md`); `quote` and
   syntax-quote build data symbols (`dataSym`), so `'*out*` is `*out*`, not the stream alias. A
+  constructor head of an imported or `java.lang` class spells the class ahead of the dot
+  (`` `(String. "a") `` is `(java.lang.String. "a")`; a base naming no class stays), so an
+  expansion constructs where the import is not (core.async's `AtomicReferenceArray.`). A
   template form's reader metadata travels as `(%with-meta form meta)`
   (`ClojureMacroLowering.syntaxQuotedMeta`, "Vars and metadata"), a marker that must never
   qualify (core.async's `(^:once fn* ...)`, a hinted gensym parameter). Pin: clojure-spec
@@ -2828,7 +2873,11 @@ real `Class` objects, so a class value of another shape would be unequal to them
   under `%embedded` (a `quote` round trip would turn its head into a `:C%KEYWORD` wrapper). One
   form for both, since the binary's macro-time class values are designators ("Class values")
   and its IR must be the JVM's (`ClojureNativeLoweringE2eTest`). So datascript's `defn+` `:tag`
-  is the oracle's class on the interpreter and the JVM, a designator on wasm.
+  is the oracle's class on the interpreter and the JVM, a designator on wasm. Where the compiler
+  reads a class NAME -- the operand of `new`, the target of `.`, a `catch`'s class -- a class
+  value decodes to the symbol of its name (`namesClassNext`), as the oracle's compiler takes a
+  class object there (measured 2026-12-24); `instance?` evaluates its operand, so the constant
+  serves. What tools.analyzer.jvm's ASTs hand core.async's state machine.
   Pins: clojure-spec `a-macro-expansion-holding-a-class-value-lowers`,
   `a-macro-expansions-tag-metadata-holds-the-class-value` (the host legs),
   `ClojureLoweringTest#aMacroExpansionHoldingAClassValueLowersAsAConstant`.
@@ -2980,7 +3029,11 @@ function replacement.
 - `defmulti`: a method table, a default, a prefers table and an `Object` slot plus a rest-args
   dispatcher; `defmethod`'s tail is `fn`'s, like the oracle's. `dispatchKeyForm` keys a method: a
   class spelling by the keyword `class` answers, `nil` by the `(:C%NIL)` marker the dispatcher maps
-  a true nil to (no table keys on nil; a literal `:nil` keeps its row).
+  a true nil to (no table keys on nil; a literal `:nil` keeps its row). A class no keyword stands
+  for (`clojure.lang.ISeq`) keys its row by its class value, which a kind's keyword reaches only
+  through the class rows: such a key sets `usedClassChains` and `allClassRows`
+  (`dispatchElementForm`), as `isa?` does. Before, the row was dead in a program naming no other
+  class walk (measured 2026-12-24: a list answered `:default` beside an `ISeq` method).
 - The six introspection verbs (`methods`, `get-method`, `remove-method`, `prefer-method`,
   `prefers`, `remove-all-methods`; answers: `doc/en/clojure/deviations.md`) take a `defmulti`
   name. A computed multimethod and the six as values read the run-time registry
@@ -4522,6 +4575,18 @@ User-facing deviations of this section and the next: `doc/en/clojure/deviations.
   live in (as values at run time, `ClojureLoweringTest#lowerTimeOnlyVerbsRefuseAtRunTimeAsValues`);
   `get-thread-bindings` signals when called, `bound-fn*` snapshots instead. Pin: clojure-spec
   `thread-bindings-bind-vars-through-var-objects`.
+- **`Var`'s frame statics are the same capture and a scoped binding**
+  (`ClojureStateLowering.threadBindingFrame`, `frameThreadBindings`, `framedTry`):
+  `getThreadBindingFrame`/`cloneThreadBindingFrame` answer `bound-fn*`'s map, and a
+  `resetThreadBindingFrame` STATEMENT becomes `with-bindings` of its frame over the rest of its
+  body, over the whole `try` it is the first form of, so that `try`'s `finally` reads the body's
+  bindings (core.async's state machine stores the frame back there) and the bindings before
+  are back when the body ends. Deviations (user doc): pushed over the thread's bindings, not
+  replacing them; ends with the body; a call nothing follows binds nothing. The capture is one
+  hoisted function per program (`c%thread-bindings%frame`; inline in a session and under
+  `with-local-vars`): inline, three sites per `go` block took a state machine's lambda to
+  86,308 B of JVM code, past the method limit (2026-12-24). Pin: clojure-spec
+  `bound-fn-captures-the-creation-bindings`.
 - **Bound functions**: `bound-fn*` pushes the creation-time bindings of every program dynamic var
   and core special thread-bound where the call stands, plus the lexically enclosing
   `with-local-vars` cells. A core special is

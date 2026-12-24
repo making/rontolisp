@@ -110,7 +110,7 @@ final class WasmParameterOrder {
 	 */
 	static int @Nullable [] best(List<Passing> calls, int parameters) {
 		int[] order = IntStream.range(0, parameters).toArray();
-		int least = cost(calls, order, Integer.MAX_VALUE);
+		int least = cost(calls, order);
 		int @Nullable [] best = null;
 		boolean more = least > 0;
 		while (more) {
@@ -133,6 +133,16 @@ final class WasmParameterOrder {
 			}
 		}
 		return best;
+	}
+
+	/**
+	 * What an order costs.
+	 * @param calls the calls of a function
+	 * @param order the order
+	 * @return the bytes of the locals its arguments wait in
+	 */
+	static int cost(List<Passing> calls, int[] order) {
+		return cost(calls, order, Integer.MAX_VALUE);
 	}
 
 	private static int cost(List<Passing> calls, int[] order, int least) {
