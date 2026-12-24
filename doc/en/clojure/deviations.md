@@ -405,7 +405,13 @@ Conformance is partial by design. Where behavior departs from the Clojure oracle
   only where the program also expands macros as it runs or takes that macro's var; a verb
   taken out of a namespace's mapping (`@(get (ns-map 'user) 'eval)`) never opens it, so
   called over computed arguments in a program nothing else opens, it throws the
-  `UnsupportedOperationException`. A value no literal spells (a function, an atom) stands in
+  `UnsupportedOperationException`. Nor does a mapping prepare the program's vars for
+  `alter-var-root`, `with-redefs-fn`, `with-bindings*` or `bound-fn*`: one of them reached
+  only through a mapping, in a program spelling it nowhere else, finds no var prepared --
+  `alter-var-root` throws the `UnsupportedOperationException` of a var with no root to
+  replace, `with-bindings*` of a `^:dynamic` var an `IllegalStateException`,
+  `with-redefs-fn` rebinds only what reads the var object, and `bound-fn*` captures the
+  dynamic vars declared above the mapping. A value no literal spells (a function, an atom) stands in
   an `eval`'d form as itself, where the oracle embeds a function but refuses an
   atom (`Can't embed object in code`); a form that does not lower throws a
   `Compiler$CompilerException` with the lowering's words. In a macro body `eval` and
@@ -911,9 +917,8 @@ Conformance is partial by design. Where behavior departs from the Clojure oracle
   another thread accepts `set!` there, which the oracle's refuses.
   `with-local-vars` binds each name to a fresh var cell, unbound at the root and
   restored by leaving (an `unwind-protect` restores every cell, so a throw still
-  restores); the cells print `#'ns/name` (the oracle's are unnamed),
-  `alter-var-root` of one is refused, and a `recur` across the body is refused
-  like the oracle's `try` boundary.
+  restores); the cells print `#'ns/name` (the oracle's are unnamed), and a `recur`
+  across the body is refused like the oracle's `try` boundary.
 - In the REPL, a local named like a `^:dynamic` var that a later input defines binds
   that var for its extent once it is defined, so a function called there reads the
   local's value; the oracle binds a local lexically, and the function reads the var.
