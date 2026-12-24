@@ -55,7 +55,7 @@ wasm, 2026-12-25 (suite `ca06bd9`): 2,278 of 2,439 pass, the interpreter alike; 
 - Single rows: `(prin1 #\Space)` writes `#\Space`, SBCL `#\ ` (`print.char.4`/`.10`); an external symbol
   outside its package prints with `::` (`print.symbol.prefix.9`); a `~<...~:>` or
   `pprint-logical-block` whose prefix is no string ends a wasm run with a cast failure
-  (`pprint-logical-block.7`, `.error.1`-`.3`, 7 rows). `write-to-string.4` is `.todo/p46`'s.
+  (`pprint-logical-block.7`, `.error.1`-`.3`, 7 rows).
 - Not planned: SBCL's XP measures a section tab after a closed nested block from that block's
   start while the line fits, and prints an ended block's per-line prefix on later lines of an
   enclosing one; neither has a CLHS basis (`.kb/pretty-printer.md`, the fuzz numbers).

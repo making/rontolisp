@@ -58,6 +58,15 @@ public interface ClojureMacroEvaluator {
 	}
 
 	/**
+	 * Whether an evaluation is under way: the lowering then runs under a macro body, an
+	 * {@code eval}'d form or a reader function, which may catch what the lowering throws.
+	 * @return {@code true} inside {@link #evaluate}
+	 */
+	default boolean evaluating() {
+		return false;
+	}
+
+	/**
 	 * The metadata maps of macro-time values, in order, or null when this evaluator
 	 * cannot answer: one {@code meta} of each quoted value. Decoding a macro expansion
 	 * back to a datum consults it, so a collection carrying metadata at macro time (an

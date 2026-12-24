@@ -7005,6 +7005,7 @@ final class StartupFold {
 	private Value makeArray(LispCons site, List<Value> args) {
 		Value held = Value.BOTTOM;
 		boolean data = false;
+		boolean typed = false;
 		boolean initial = false;
 		LispVal form = site.cdr() instanceof LispCons dims ? dims.cdr() : LispNil.INSTANCE;
 		for (int i = 1; i + 1 < args.size() && form instanceof LispCons key
@@ -7020,9 +7021,11 @@ final class StartupFold {
 					initial = true;
 				}
 				case ":ELEMENT-TYPE" -> {
+					// the leftmost of a repeated keyword counts
 					LispVal type = designatorDatum(value.car());
-					data = type != null && !(type instanceof LispTrue)
+					data = typed ? data : type != null && !(type instanceof LispTrue)
 							&& !(type instanceof LispSymbol t && "T".equals(t.name()));
+					typed = true;
 				}
 				case ":ADJUSTABLE", ":FILL-POINTER" -> {
 				}

@@ -83,6 +83,7 @@ final class WasmLambdaCompiler {
 		int funcIndex = ctx.userFuncBase + ctx.numDefuns + ctx.lambdaDecls.size();
 		ctx.lambdaDecls.add(new WasmLispCompiler.LambdaInfo(funcId, methodName, paramNames, nf.variadic(),
 				nf.optionals(), bodyExprs, new ArrayList<>(freeVars), funcIndex, null));
+		ctx.designatorFlow.compiles(cons, funcId);
 		WasmUncaughtLocations.registerLambda(funcId, cons, bodyExprs, ctx);
 		if (ctx.writtenIn != null) {
 			ctx.lambdaWrittenIn.put(funcId, ctx.writtenIn);

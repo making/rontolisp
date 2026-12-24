@@ -276,8 +276,10 @@
   ;; reserves before the tail (LispLayout.FUNCALLABLE_CELL, -2 from the end of
   ;; the storage), where every backend's call through a value reads it. A
   ;; funcallable instance handed over as the function is wrapped, so the cell
-  ;; always holds a plain function.
-  (if (typep instance 'closer-mop:funcallable-standard-object)
+  ;; always holds a plain function. An instance that is a function is a
+  ;; funcallable one: a type test of the class would register it in every
+  ;; program loading this library.
+  (if (and (%obj-p instance) (functionp instance))
       (if (functionp function)
           (%obj-set instance -2
                     (if (%obj-p function)

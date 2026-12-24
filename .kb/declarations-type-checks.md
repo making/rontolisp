@@ -104,8 +104,10 @@ Four sources (`WasmArrayCompiler.arrayKindOfExpr`):
 2. A binding INITIALIZER this compile chose a representation for (`initExprPin`): a literal packed
    `make-array`, a `make-array` with NO `:element-type` (`GENERAL`, not with `:displaced-to`), a
    slot-typed accessor call, a kinded outer variable -- only while the body never reassigns the
-   name. Without it `(setf (aref v i) x)` on a `make-array`-bound `v` asked `stringp` per store
-   (11% of a Starlark `list(range(n))`). **Every modify form assigns**
+   name. **An `:element-type` known at run time proves nothing** (`isRuntimeElementType`): read as
+   `GENERAL`, the first access of a `(make-array 2 :element-type et)` holding bytes trapped (ci-spec
+   `runtime-element-type-make-array`). Without the pin `(setf (aref v i) x)` on a
+   `make-array`-bound `v` asked `stringp` per store (11% of a Starlark `list(range(n))`). **Every modify form assigns**
    (`macro.AssignedVariables.collect`: `rotatef`, `shiftf`, `(setf (values ..))`, not
    `setq`/`setf` alone), or the cast stays on a variable handed another array and a correct
    program traps; pin `swap-made` in
@@ -354,7 +356,11 @@ it in a `%typep-compound-runtime` defun -- separate from `%typep-runtime` becaus
 - **`%typep-runtime`'s FIRST cond arm is the `consp` route into it**, before the instance branch,
   since an instance is an ordinary member of an `(or foo bar)` and the tag table only knows NAMES.
 - A name missing from `RUNTIME_TYPEP_BUILTINS` answers nil when computed; check it when adding a
-  type name.
+  type name. **An INSTANCE asks only `%typep-tag-table%`**: a built-in type some instances are of
+  needs its name on their tags there (`stream`; `function` and `compiled-function` on the funcallable
+  ones), or the compile paths answer nil where the literal type, a predicate call, answers t.
+  `subtypep` holds the same pairs in `namedSubtypep`'s class arm. ci-spec
+  `funcallable-instances-call-their-installed-function`.
 - Size: it reaches the generic array accessors and `funcall`: `hello-clack` Worker
   (`--no-wasi --optimize=size`) +5.2% raw / +5.9% gzipped, ~half the ARRAY arm; no computed
   `typep` -> byte-identical. **Trigger: if a Worker row needs the bytes back, move the array arm

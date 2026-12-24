@@ -56,7 +56,7 @@ that is not checked; the count (failing rows on wasm) orders within a class.
 |---|---|---:|---|
 | 1 | `call-next-method` with no arguments passes an assigned or rebound parameter: a wrong answer, no error | 1 | `.todo/p55` |
 | 2 | the object system: a method on `change-class` is never called, `shared-initialize` applies `make-instance`'s defaults, the interpreter and the compiled program differ on `slot-missing` and on a class defined again | ~90 | `.todo/p56` |
-| 3 | small wrong answers: `equalp` of a string and a vector, `union`'s test order, `(incf x (setf x 1))`, `(setf (get s k d) v)`, arguments that are not checked | ~75 | `.todo/p57`, `.todo/p46` (a repeated keyword), `.todo/p54` (a result type's length) |
+| 3 | small wrong answers: `equalp` of a string and a vector, `union`'s test order, `(incf x (setf x 1))`, `(setf (get s k d) v)`, arguments that are not checked | ~75 | `.todo/p57`, `.todo/p67` (an ignored argument's form), `.todo/p54` (a result type's length) |
 | 4 | types: `coerce` to a literal type answers another type, `(subtypep x 'atom)`, the intervals of the float types | 140, 73 of them the intervals | `.todo/035` |
 | 5 | `t` as a stream is never `*terminal-io*`; `:case`, logical pathnames as files, the condition types of a bad designator | ~110 | `.todo/p58` |
 | 6 | conditions: `ecase` signals no `type-error` (13 rows of `data-and-control-flow`), restarts of a condition, `assert`'s `continue` | ~70 | `.todo/039` |
@@ -100,7 +100,7 @@ runtime, so most causes coincide; measure a fix on both.
 | `always`/`thereis` beside an accumulation refuses the build | 6 | 6 | `.todo/029` |
 | `find-symbol` of a name `cl-user` lacks | 3 | 3 | `.todo/p48` |
 | `user-homedir-pathname` without a `HOME` | 3 | 0 | `.todo/042` |
-| the rest, one to three rows a chapter | 14 | 11 | `.todo/p57`, `.todo/p46` |
+| the rest, one to three rows a chapter | 14 | 11 | `.todo/p57`, `.todo/p67` |
 
 The other way round, about 25 names pass compiled and fail on the interpreter (`replace` of a string from
 a list, a local function's default form, an escape inside a token): `.todo/p59`.

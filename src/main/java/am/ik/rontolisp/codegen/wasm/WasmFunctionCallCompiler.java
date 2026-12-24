@@ -80,7 +80,7 @@ final class WasmFunctionCallCompiler {
 		ctx.indirectCallArities.add(arity);
 		// The seam the sequence operators arrive at too -- (every f l) and its family
 		// expand into a loop over (funcall #pred elem) during Pass 2.
-		ctx.designatorFlow.dispatches(parts.get(1), ctx);
+		ctx.designatorFlow.dispatches(parts.get(1), args, ctx);
 		int dispatchFuncIdx = WasmLispCompiler.dispatchFuncIndex(arity, ctx.extraDispatchFuncBase);
 
 		// Push funcval

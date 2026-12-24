@@ -14426,23 +14426,29 @@
     ("clojure.lang.PersistentArrayMap$TransientArrayMap" 16
      "clojure.lang.ATransientMap" "")
     ("clojure.lang.PersistentHashMap" 1 "clojure.lang.APersistentMap"
-     "clojure.lang.IEditableCollection clojure.lang.IObj clojure.lang.IMapIterable clojure.lang.IKVReduce")
+     "clojure.lang.IEditableCollection clojure.lang.IObj clojure.lang.IMapIterable clojure.lang.IKVReduce"
+     "f:EMPTY:Lclojure/lang/PersistentHashMap;")
     ("clojure.lang.PersistentHashMap$TransientHashMap" 16
      "clojure.lang.ATransientMap" "")
     ("clojure.lang.PersistentHashSet" 1 "clojure.lang.APersistentSet"
      "clojure.lang.IObj clojure.lang.IEditableCollection"
-     "s:createWithCheck:(Lclojure/lang/ISeq;)Lclojure/lang/PersistentHashSet; s:createWithCheck:(Ljava/util/List;)Lclojure/lang/PersistentHashSet; s:createWithCheck:([Ljava/lang/Object;)Lclojure/lang/PersistentHashSet;")
+     "s:createWithCheck:(Lclojure/lang/ISeq;)Lclojure/lang/PersistentHashSet; s:createWithCheck:(Ljava/util/List;)Lclojure/lang/PersistentHashSet; s:createWithCheck:([Ljava/lang/Object;)Lclojure/lang/PersistentHashSet; f:EMPTY:Lclojure/lang/PersistentHashSet;")
     ("clojure.lang.PersistentHashSet$TransientHashSet" 16
      "clojure.lang.ATransientSet" "")
     ("clojure.lang.PersistentList" 1 "clojure.lang.ASeq"
      "clojure.lang.IPersistentList clojure.lang.IReduce java.util.List clojure.lang.Counted"
-     "s:create:(Ljava/util/List;)Lclojure/lang/IPersistentList;")
+     "s:create:(Ljava/util/List;)Lclojure/lang/IPersistentList; f:EMPTY:Lclojure/lang/PersistentList$EmptyList;")
+    ("clojure.lang.PersistentList$EmptyList" 8 "clojure.lang.Obj"
+     "clojure.lang.IPersistentList java.util.List clojure.lang.ISeq clojure.lang.Counted clojure.lang.IHashEq")
     ("clojure.lang.PersistentTreeMap" 1 "clojure.lang.APersistentMap"
-     "clojure.lang.IObj clojure.lang.Reversible clojure.lang.Sorted clojure.lang.IKVReduce")
+     "clojure.lang.IObj clojure.lang.Reversible clojure.lang.Sorted clojure.lang.IKVReduce"
+     "f:EMPTY:Lclojure/lang/PersistentTreeMap;")
     ("clojure.lang.PersistentTreeSet" 1 "clojure.lang.APersistentSet"
-     "clojure.lang.IObj clojure.lang.Reversible clojure.lang.Sorted")
+     "clojure.lang.IObj clojure.lang.Reversible clojure.lang.Sorted"
+     "f:EMPTY:Lclojure/lang/PersistentTreeSet;")
     ("clojure.lang.PersistentVector" 1 "clojure.lang.APersistentVector"
-     "clojure.lang.IObj clojure.lang.IEditableCollection clojure.lang.IReduce clojure.lang.IKVReduce clojure.lang.IDrop")
+     "clojure.lang.IObj clojure.lang.IEditableCollection clojure.lang.IReduce clojure.lang.IKVReduce clojure.lang.IDrop"
+     "f:EMPTY:Lclojure/lang/PersistentVector;")
     ("clojure.lang.PersistentVector$TransientVector" 16 "clojure.lang.AFn"
      "clojure.lang.ITransientVector clojure.lang.ITransientAssociative2 clojure.lang.Counted")
     ("clojure.lang.RT" 1 "java.lang.Object" ""
@@ -14578,6 +14584,7 @@ clojure.lang.PersistentHashMap$TransientHashMap clojure.lang.ATransientMap
 clojure.lang.PersistentHashSet clojure.lang.APersistentSet clojure.lang.IObj clojure.lang.IEditableCollection
 clojure.lang.PersistentHashSet$TransientHashSet clojure.lang.ATransientSet
 clojure.lang.PersistentList clojure.lang.ASeq clojure.lang.IPersistentList clojure.lang.IReduce java.util.List clojure.lang.Counted
+clojure.lang.PersistentList$EmptyList clojure.lang.Obj clojure.lang.IPersistentList java.util.List clojure.lang.ISeq clojure.lang.Counted clojure.lang.IHashEq
 clojure.lang.PersistentTreeMap clojure.lang.APersistentMap clojure.lang.IObj clojure.lang.Reversible clojure.lang.Sorted clojure.lang.IKVReduce
 clojure.lang.PersistentTreeSet clojure.lang.APersistentSet clojure.lang.IObj clojure.lang.Reversible clojure.lang.Sorted
 clojure.lang.PersistentVector clojure.lang.APersistentVector clojure.lang.IObj clojure.lang.IEditableCollection clojure.lang.IReduce clojure.lang.IKVReduce clojure.lang.IDrop
@@ -16461,29 +16468,34 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
 
 (defun rontolisp::%clojure-local-var (name box)
   "A with-local-vars var cell: the var NAME (\"ns/name\") holding BOX, a cons
-   of the current value and the binding depth. Deref and var-get read the
-   current value -- the unbound root outside the extent, like the oracle's --
-   thread-bound? the depth, the binder save/restores both around a call, and
-   var-set stores through it when bound. Fresh per evaluation, never interned."
-  (let ((v
-         (list :C%VAR name
-               (vector (lambda () (car box)) (lambda () (cdr box))
-                       (lambda (value thunk)
-                         (let ((old-value (car box)) (old-depth (cdr box)))
-                           (rplaca box value)
-                           (rplacd box (+ old-depth 1))
-                           (unwind-protect (funcall thunk)
-                             (rplaca box old-value)
-                             (rplacd box old-depth))))
-                       (lambda (value)
-                         (if (<= (cdr box) 0)
-                             (rontolisp::%clojure-illegal-state-exception
-                              (concatenate 'string
-                               "Can't change/establish root binding of: "
-                               (rontolisp::%clojure-var-short-name
-                                (list :C%VAR name)) " with set")))
-                         (rplaca box value)
-                         value)))))
+   of the value its extent binds and the binding depth, over a root of its
+   own, the unbound root BOX starts with. Deref and var-get read the bound
+   value under the extent and the root outside it, like the oracle's --
+   thread-bound? the depth, the binder save/restores both around a call,
+   var-set stores through it when bound, and alter-var-root replaces the root,
+   the cell's fifth slot (%clojure-alter-var-root). Fresh per evaluation,
+   never interned."
+  (let* ((root (list (car box)))
+         (v
+          (list :C%VAR name
+                (vector (lambda () (if (> (cdr box) 0) (car box) (car root)))
+                        (lambda () (cdr box))
+                        (lambda (value thunk)
+                          (let ((old-value (car box)) (old-depth (cdr box)))
+                            (rplaca box value)
+                            (rplacd box (+ old-depth 1))
+                            (unwind-protect (funcall thunk)
+                              (rplaca box old-value)
+                              (rplacd box old-depth))))
+                        (lambda (value)
+                          (if (<= (cdr box) 0)
+                              (rontolisp::%clojure-illegal-state-exception
+                               (concatenate 'string
+                                "Can't change/establish root binding of: "
+                                (rontolisp::%clojure-var-short-name
+                                 (list :C%VAR name)) " with set")))
+                          (rplaca box value)
+                          value) root))))
     (rontolisp::%clojure-put-meta v
                                   (rontolisp::%clojure-map-literal
                                    (list (list :C%KEYWORD "ns") nil
@@ -16589,25 +16601,40 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
 
 (defun rontolisp::%clojure-alter-var-root (v f args)
   "alter-var-root of a var computed at run time: through the setter a site of
-   it registered. Anything that is no var signals like the oracle's cast."
+   it registered, a with-local-vars cell through the root it carries. Anything
+   that is no var signals like the oracle's cast."
   (if (rontolisp::%clojure-var-p v)
       (let ((setter
              (rontolisp:with-mutex (rontolisp::%clojure-var-guard)
-               (values (gethash v rontolisp::%clojure-var-setters)))))
+               (values (gethash v rontolisp::%clojure-var-setters))))
+            (cell (car (cdr (cdr v)))))
         (if setter
             (rontolisp::%clojure-alter-root v setter f args)
-            (rontolisp::%clojure-unsupported-operation-exception
-             (concatenate 'string "alter-var-root of #'" (car (cdr v))
-                          " is not supported: "
-                          (if (eql (search "clojure.core/" (car (cdr v))) 0)
-                              "a clojure.core verb lowers inline at every call"
-                              (concatenate 'string
-                               "its calls do not go through the var (a defn an"
-                               " earlier input defined without ^:redef, a"
-                               " multimethod, protocol method, record"
-                               " constructor or test)"))))))
+            (if (> (length cell) 4)
+                (rontolisp::%clojure-alter-local-root v (aref cell 4) f args)
+                (rontolisp::%clojure-unsupported-operation-exception
+                 (concatenate 'string "alter-var-root of #'" (car (cdr v))
+                              " is not supported: "
+                              (if (eql (search "clojure.core/" (car (cdr v))) 0)
+                                  "a clojure.core verb lowers inline at every call"
+                                  (concatenate 'string
+                                   "its calls do not go through the var (a defn an"
+                                   " earlier input defined without ^:redef, a"
+                                   " multimethod, protocol method, record"
+                                   " constructor or test)")))))))
       (rontolisp::%clojure-class-cast-exception-of "alter-var-root needs a var"
                                                    v)))
+
+(defun rontolisp::%clojure-alter-local-root (v root f args)
+  "alter-var-root of the with-local-vars cell V over ROOT, the cons holding
+   its root: the root, not the value its extent binds, becomes
+   (apply f root args), which the call answers, like the oracle's."
+  (rontolisp:with-mutex ((rontolisp::%clojure-monitor v))
+    (let ((old (car root)))
+      (rontolisp::%clojure-ref-notified (setf (car root)
+                                              (rontolisp::%clojure-ref-validated
+                                               (rontolisp::%clojure-call f
+                                                (cons old args)) v)) v old))))
 
 (defun rontolisp::%clojure-alter-var-root-v (&rest args)
   "alter-var-root as a value."
