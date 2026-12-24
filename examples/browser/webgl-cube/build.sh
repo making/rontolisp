@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Recompile cube.lisp to a browser-loadable WebAssembly reactor.
 # --no-wasi drops all WASI imports, so the module's only imports are the host
-# functions cube.lisp declares with rontolisp:wasm-import ("gl", "canvas" and
-# "math"); --optimize tree-shakes the runtime so only the reachable functions
-# ship.
+# functions cube.lisp declares with rontolisp:wasm-import ("gl" and "canvas");
+# --optimize tree-shakes the runtime so only the reachable functions ship.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"

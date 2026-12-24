@@ -124,9 +124,16 @@ only finalizer a wasm-GC module can have (`p_new_handle`, [objc.md](objc.md), "-
 ## Directives inside a user `defpackage`
 The quoted NAME argument of both directives IS package-resolved
 (`PackageResolver.resolveWasmDirective`), matching what call sites canonicalize to. The default
-host field is the bare MEMBER name (`WasmExportCompiler.unqualifiedMember`). **Caveat**: a program
-taking functions as values keeps same-arity import wrappers reachable via the funcall dispatcher,
-so `--optimize` cannot shake them.
+host field is the bare MEMBER name (`WasmExportCompiler.unqualifiedMember`). A program taking
+functions as values keeps no import for its arity alone: only what a call, a `#'name` or a spelled
+name reaches is imported (2026-12-25: `webgl-heat3d` over `linalg` 32 imports, `disable` and
+`depthMask` gone).
+
+**A standard function's name is not importable under itself**: `(sin x)` compiles to the built-in,
+with a warning, and the import is shaken. So a host's `Math` is worth an import only for size or for
+what the module lacks (`random`). `atan2` imported against the built-in `(atan y x)`, raw / gzip -9
+(2026-12-25): `webgl-platformer` 75,867 / 21,135 against 77,268 / 21,758, `webgl-battlefront` 210,990
+/ 50,988 against 212,390 / 51,645, `webgl-robot-arm` 121,786 / 33,291 against 121,790 / 33,272.
 
 ## It is also a LOWERING TARGET ([[wit]])
 On Preview 1 a `rontolisp:wit-import` expands to one directive per WIT function, byte-identical to
