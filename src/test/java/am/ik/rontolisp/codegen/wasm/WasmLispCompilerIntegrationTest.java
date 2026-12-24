@@ -2828,8 +2828,9 @@ class WasmLispCompilerIntegrationTest {
 		// it: shadowed's inner v is a string (it trapped on the u8 cast until
 		// 2026-11-20), and neither is a handler-case variable or a dotimes counter, nor
 		// a lambda's w the array the outer w holds (each trapped until 2026-11-20). A
-		// parameter declared a packed vector may still be nil where nothing reads it.
-		// Both
+		// parameter declared a packed vector may still be nil where nothing reads it,
+		// and a binding a make-array pinned is no longer that array once a rotatef or
+		// a shiftf assigns it (swap-made trapped on the cast until 2026-12-24). Both
 		// optimize levels must agree with each other and with the
 		// interpreter/JVM text.
 		String program = """
@@ -2866,6 +2867,15 @@ class WasmLispCompilerIntegrationTest {
 				(defun first-or-none (v)
 				  (declare (type (simple-array (unsigned-byte 8) (*)) v))
 				  (if v (+ (aref v 0) (length v)) :none))
+				(defun swap-made ()
+				  (let ((v (make-array 2 :element-type '(unsigned-byte 8) :initial-element 7))
+				        (w (make-array 2 :initial-element 'x)))
+				    (rotatef v w)
+				    (let ((u (make-array 2 :element-type '(unsigned-byte 8) :initial-element 9))
+				          (z (make-array 2 :element-type '(unsigned-byte 8) :initial-element 5)))
+				      (shiftf u v nil)
+				      (setf (values z v) (values u 3))
+				      (list (aref u 0) (aref w 0) v (aref z 1)))))
 				(defun shadowed (v)
 				  (declare (type (simple-array (unsigned-byte 8) (*)) v))
 				  (let ((w (make-array (length v) :element-type '(unsigned-byte 8))))
@@ -2914,7 +2924,8 @@ class WasmLispCompilerIntegrationTest {
 				    (print (aref maybe 0 0)))
 				  (print (shadowed (make-array 2 :element-type '(unsigned-byte 8) :initial-element 7)))
 				  (print (list (first-or-none (make-array 2 :element-type '(unsigned-byte 8) :initial-element 7))
-				               (first-or-none nil))))
+				               (first-or-none nil)))
+				  (print (swap-made)))
 				""";
 		List<LispVal> parsed = LispReader.readAllFromString(program);
 		byte[] fast = WasmLispCompiler.builder().optimize(OptimizeLevel.DEFAULT).build().compile(parsed);
@@ -2937,7 +2948,8 @@ class WasmLispCompilerIntegrationTest {
 				900
 				5
 				(12 3 :ERR (0 0) 2)
-				(9 :NONE)""");
+				(9 :NONE)
+				(X 7 3 X)""");
 		// A parameter declared a packed vector is cast once, where the function starts
 		// (WasmPackedViews), so a false declaration traps there: head-sum never reads
 		// the general vector it is handed. Not at the size level, which casts at each

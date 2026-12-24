@@ -61,6 +61,11 @@ count) is made opaque. This backend's own:
   registered: an invalid module (`expected i64, found eqref`) on wasm, "leaf not registered" on
   the JVM. Pinned by the `read-again` lines of both backends'
   `fusedIntegerExpressionTreesMatchTheGenericPath`.
+- **A raw local's reads share one snapshot only where nothing in the site assigns it**
+  (`Site.assignedNames`, both backends, through `compiler.AssignedVariables`: every modify form,
+  not `setq`/`setf` alone). `(+ i (incf i) i)` read the first `i` three times on wasm and the
+  JVM. Pinned by `testsupport/DeclaredIntegerProgram`'s `stepped` (an `incf`, a `rotatef` and a
+  `decf` between two reads; the JVM, P1 and the component).
 - **A settled defun tail is still a substitutable body.** Any multiple-value operator settles
   every defun tail (`LispMacroExpander.settleDefunTails`, [multiple-values.md](multiple-values.md)),
   wrapping it in a `%mv-spill` clear; `inlinableBody` reads through

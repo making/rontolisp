@@ -105,7 +105,11 @@ Four sources (`WasmArrayCompiler.arrayKindOfExpr`):
    `make-array`, a `make-array` with NO `:element-type` (`GENERAL`, not with `:displaced-to`), a
    slot-typed accessor call, a kinded outer variable -- only while the body never reassigns the
    name. Without it `(setf (aref v i) x)` on a `make-array`-bound `v` asked `stringp` per store
-   (11% of a Starlark `list(range(n))`).
+   (11% of a Starlark `list(range(n))`). **Every modify form assigns**
+   (`compiler.AssignedVariables.collect`: `rotatef`, `shiftf`, `(setf (values ..))`, not
+   `setq`/`setf` alone), or the cast stays on a variable handed another array and a correct
+   program traps; pin `swap-made` in
+   `WasmLispCompilerIntegrationTest.declaredArrayTypesEmitSingleArmAccessorsWithoutChangingResults`.
 3. A `defstruct` slot `:type` read through its accessor (`ClosRegistry.registerStructSlotType`, a
    side table; `LispLayout` stays type-free). Trusted only while the accessor's generated body is
    the ONE definition the call can reach: off under `--dynamic` and for a name defined more than
@@ -150,7 +154,7 @@ Four sources (`WasmArrayCompiler.arrayKindOfExpr`):
   may observe index/value side effects before the cast traps -- inside UB.
 - **A parameter pinned to a packed kind is cast once** (`WasmPackedViews`, the speed levels): a
   required parameter a declaration pins to a simple array of `(unsigned-byte 8|16|32)`, not nil's
-  stand-in, an ordinary local the body never assigns (`WasmCountedLoopCompiler.rebindsName`: a
+  stand-in, an ordinary local the body never assigns (`AssignedVariables.assigns`: a
   store through `aref` or a struct accessor is no assignment of it) and accesses twice, an access
   in a loop counted twice, is cast where the function starts into a `(ref null T)` local of a
   run of its own (`Ctx.packedViews`, by the parameter's slot, so a binding that shadows the name
