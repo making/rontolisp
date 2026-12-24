@@ -54,6 +54,17 @@ final class JvmFetchRuntimeBuilder {
 
 	static final String OCTETS_DESC = "(Ljava/lang/Object;)Ljava/lang/Object;";
 
+	/**
+	 * {@code _fetchString(Object v, String message) -> String}: a string value (a
+	 * quote-framed runtime string, or a mutable character vector rendered through
+	 * {@code _strv}) as its inner text; anything else throws {@code RuntimeException}
+	 * with {@code message}. One helper serves the URL, the method and each header's name
+	 * and value, so each refusal is checked in one place.
+	 */
+	static final String STRING_NAME = "_fetchString";
+
+	static final String STRING_DESC = "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/String;";
+
 	/** The transport class {@code _fetch} calls, in internal form. */
 	static final String TRANSPORT_CLASS = "am/ik/rontolisp/runtime/RontoFetch";
 
@@ -123,7 +134,13 @@ final class JvmFetchRuntimeBuilder {
 		StringEntry bodyKey = cp.stringEntry(":body");
 		StringEntry connectTimeoutKey = cp.stringEntry(":connect-timeout");
 		StringEntry firstByteTimeoutKey = cp.stringEntry(":first-byte-timeout");
-		StringEntry unsupportedMsg = cp.stringEntry("fetch: unsupported method");
+		MethodRefEntry fetchStringRef = cp.methodRef(thisClass, STRING_NAME, STRING_DESC);
+		MethodRefEntry unsupportedMethodRef = cp.methodRef(fetchClass, "unsupportedMethod",
+				"(Ljava/lang/String;)Ljava/lang/RuntimeException;");
+		StringEntry urlMsg = cp.stringEntry(RontoFetch.URL_REFUSAL);
+		StringEntry optionsMsg = cp.stringEntry(RontoFetch.OPTIONS_REFUSAL);
+		StringEntry methodMsg = cp.stringEntry(RontoFetch.METHOD_REFUSAL);
+		StringEntry headersMsg = cp.stringEntry(RontoFetch.HEADERS_REFUSAL);
 		// The supported HTTP methods, in canonical (upper-case) form. The request is sent
 		// with the canonical spelling regardless of the case the caller used.
 		String[] methods = { "GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS", "PATCH" };
@@ -132,13 +149,53 @@ final class JvmFetchRuntimeBuilder {
 			methodConsts[i] = cp.stringEntry(methods[i]);
 		}
 
-		// Local slots: 0 url, 1 options, 3 cursor, 9 request headers, 10 method value,
-		// 11 plist cursor, 15 request-body value, 16 canonical method (String),
-		// 17 method scratch (unquoted String),
+		// Local slots: 0 url, 1 options, 3 cursor, 4 options value cell, 9 request
+		// headers, 10 method value, 11 plist cursor, 15 request-body value, 16 canonical
+		// method (String), 17 method scratch (unquoted String),
 		// 19 flattened request fields (ArrayList), 20 the current field pair,
 		// 21 the connect timeout, 22 the first-byte timeout (each as written: the
 		// transport refuses what is no positive integer, at this call).
 		MethodCode a = new MethodCode();
+
+		// --- the URL into slot 0: a string, refused at the call otherwise ---
+		a.aload(0);
+		a.ldc(urlMsg);
+		a.invokestatic(fetchStringRef);
+		a.astore(0);
+
+		// --- the options (slot 1): nil or a proper property list of even length ---
+		a.aload(1);
+		a.astore(3);
+		MethodCode.Label optionsLoop = a.newLabel();
+		MethodCode.Label optionsEnd = a.newLabel();
+		MethodCode.Label optionsBad = a.newLabel();
+		a.labelBinding(optionsLoop);
+		a.aload(3);
+		a.ifnull(optionsEnd);
+		a.aload(3);
+		a.instanceOf(objectArrayClass);
+		a.ifeq(optionsBad);
+		a.aload(3);
+		a.checkcast(objectArrayClass);
+		a.iconst_1();
+		a.aaload();
+		a.astore(4);
+		a.aload(4);
+		a.instanceOf(objectArrayClass);
+		a.ifeq(optionsBad);
+		a.aload(4);
+		a.checkcast(objectArrayClass);
+		a.iconst_1();
+		a.aaload();
+		a.astore(3);
+		a.goto_(optionsLoop);
+		a.labelBinding(optionsBad);
+		a.new_(runtimeExceptionClass);
+		a.dup();
+		a.ldc(optionsMsg);
+		a.invokespecial(runtimeExceptionInit);
+		a.athrow();
+		a.labelBinding(optionsEnd);
 
 		// --- options parsing: method (10), request headers (9), request body (15) ---
 		// Keyword-argument matching is case-insensitive (the reader upcases source
@@ -151,7 +208,8 @@ final class JvmFetchRuntimeBuilder {
 
 		// --- resolve the canonical method into slot 16: nil defaults to GET, otherwise
 		// it
-		// must match one of the supported methods (case-insensitively). ---
+		// must be a string matching one of the supported methods (case-insensitively).
+		// ---
 		MethodCode.Label methodDone = a.newLabel();
 		a.aload(10);
 		MethodCode.Label methodGiven = a.newLabel();
@@ -161,7 +219,8 @@ final class JvmFetchRuntimeBuilder {
 		a.goto_(methodDone);
 		a.labelBinding(methodGiven);
 		a.aload(10);
-		stripQuotesValue(a, stringClass, stringLength, stringSubstring, strvRef); // [methodStr]
+		a.ldc(methodMsg);
+		a.invokestatic(fetchStringRef); // [methodStr]
 		a.astore(17);
 		for (StringEntry m : methodConsts) {
 			MethodCode.Label next = a.newLabel();
@@ -174,11 +233,9 @@ final class JvmFetchRuntimeBuilder {
 			a.goto_(methodDone);
 			a.labelBinding(next);
 		}
-		// none matched: throw new RuntimeException("fetch: unsupported method")
-		a.new_(runtimeExceptionClass);
-		a.dup();
-		a.ldc(unsupportedMsg);
-		a.invokespecial(runtimeExceptionInit);
+		// none matched: throw RontoFetch.unsupportedMethod(method)
+		a.aload(17);
+		a.invokestatic(unsupportedMethodRef);
 		a.athrow();
 		a.labelBinding(methodDone);
 
@@ -191,23 +248,30 @@ final class JvmFetchRuntimeBuilder {
 		a.astore(3); // cursor = request headers
 		MethodCode.Label hLoop = a.newLabel();
 		MethodCode.Label hEnd = a.newLabel();
+		MethodCode.Label hBad = a.newLabel();
 		a.labelBinding(hLoop);
 		a.aload(3);
 		a.ifnull(hEnd); // while cursor != null
-		// pair = ((Object[]) cursor)[0]
+		// cursor must be a cons; pair = ((Object[]) cursor)[0] must be a cons too
+		a.aload(3);
+		a.instanceOf(objectArrayClass);
+		a.ifeq(hBad);
 		a.aload(3);
 		a.checkcast(objectArrayClass);
 		a.loadConstant(0);
 		a.aaload();
-		a.checkcast(objectArrayClass);
 		a.astore(20);
+		a.aload(20);
+		a.instanceOf(objectArrayClass);
+		a.ifeq(hBad);
 		for (int part = 0; part < 2; part++) {
 			a.aload(19);
 			a.aload(20);
+			a.checkcast(objectArrayClass);
 			a.loadConstant(part);
 			a.aaload();
-			stripQuotesValue(a, stringClass, stringLength, stringSubstring, strvRef); // [list,
-																						// text]
+			a.ldc(headersMsg);
+			a.invokestatic(fetchStringRef); // [list, text]
 			a.invokevirtual(arrayListAdd);
 			a.pop();
 		}
@@ -218,13 +282,19 @@ final class JvmFetchRuntimeBuilder {
 		a.aaload();
 		a.astore(3);
 		a.goto_(hLoop);
+		a.labelBinding(hBad);
+		a.new_(runtimeExceptionClass);
+		a.dup();
+		a.ldc(headersMsg);
+		a.invokespecial(runtimeExceptionInit);
+		a.athrow();
 		a.labelBinding(hEnd);
 
 		// return RontoFetch.start(url, method, headers, body, defaultUserAgent,
 		// connectTimeout, firstByteTimeout): the request starts NOW, and what comes back
 		// is the future of the response plist. The body goes as the value it is, in the
 		// two shapes the transport reads: a string rendered, octets packed.
-		stripQuotes(a, 0, stringClass, stringLength, stringSubstring, strvRef); // [url]
+		a.aload(0); // the URL, stripped by _fetchString
 		a.aload(16);
 		a.aload(19);
 		a.aload(15);
@@ -236,8 +306,57 @@ final class JvmFetchRuntimeBuilder {
 		a.invokestatic(fetchStart);
 		a.areturn();
 
-		return List.of(new FetchMethod(cp.utf8Entry(METHOD_NAME), cp.utf8Entry(METHOD_DESC), a), new FetchMethod(
-				cp.utf8Entry(OCTETS_NAME), cp.utf8Entry(OCTETS_DESC), buildOctets(cp, thisClass, objectArrayClass)));
+		return List.of(new FetchMethod(cp.utf8Entry(METHOD_NAME), cp.utf8Entry(METHOD_DESC), a),
+				new FetchMethod(cp.utf8Entry(OCTETS_NAME), cp.utf8Entry(OCTETS_DESC),
+						buildOctets(cp, thisClass, objectArrayClass)),
+				new FetchMethod(cp.utf8Entry(STRING_NAME), cp.utf8Entry(STRING_DESC),
+						buildString(cp, stringClass, stringLength, stringSubstring, strvRef)));
+	}
+
+	// _fetchString(v, message): a string value as its inner text. A quote-framed
+	// runtime String or a mutable character vector rendered through _strv; anything else
+	// throws RuntimeException(message). Locals: 0 = v, 1 = message, 2 = normalized v.
+	private static MethodCode buildString(ConstantPool cp, ClassEntry stringClass, MethodRefEntry stringLength,
+			MethodRefEntry stringSubstring, MethodRefEntry strvRef) {
+		ClassEntry runtimeExceptionClass = cp.classEntry("java/lang/RuntimeException");
+		MethodRefEntry runtimeExceptionInit = cp.methodRef(runtimeExceptionClass, "<init>", "(Ljava/lang/String;)V");
+		MethodRefEntry stringCharAt = cp.methodRef(stringClass, "charAt", "(I)C");
+		MethodCode s = new MethodCode();
+		MethodCode.Label fail = s.newLabel();
+		s.aload(0);
+		s.invokestatic(strvRef);
+		s.astore(2);
+		s.aload(2);
+		s.instanceOf(stringClass);
+		s.ifeq(fail);
+		s.aload(2);
+		s.checkcast(stringClass);
+		s.invokevirtual(stringLength);
+		s.iconst_2();
+		s.if_icmplt(fail);
+		s.aload(2);
+		s.checkcast(stringClass);
+		s.iconst_0();
+		s.invokevirtual(stringCharAt);
+		s.loadConstant(34);
+		s.if_icmpne(fail);
+		s.aload(2);
+		s.checkcast(stringClass);
+		s.iconst_1();
+		s.aload(2);
+		s.checkcast(stringClass);
+		s.invokevirtual(stringLength);
+		s.iconst_1();
+		s.isub();
+		s.invokevirtual(stringSubstring);
+		s.areturn();
+		s.labelBinding(fail);
+		s.new_(runtimeExceptionClass);
+		s.dup();
+		s.aload(1);
+		s.invokespecial(runtimeExceptionInit);
+		s.athrow();
+		return s;
 	}
 
 	// _fetchOctets(v): an ArrayList with an Object[] header of rank 1 whose %array-alike
@@ -301,7 +420,15 @@ final class JvmFetchRuntimeBuilder {
 		a.labelBinding(loop);
 		a.aload(cursorSlot);
 		a.ifnull(end);
-		// key = car(cursor)
+		// key = car(cursor): a string (a keyword is a bare String; a non-string key is
+		// skipped, as the interpreter's plistGet skips it)
+		MethodCode.Label notMatch = a.newLabel();
+		a.aload(cursorSlot);
+		a.checkcast(objectArrayClass);
+		a.loadConstant(0);
+		a.aaload();
+		a.instanceOf(stringClass);
+		a.ifeq(notMatch);
 		a.aload(cursorSlot);
 		a.checkcast(objectArrayClass);
 		a.loadConstant(0);
@@ -309,7 +436,6 @@ final class JvmFetchRuntimeBuilder {
 		a.checkcast(stringClass);
 		a.ldc(key);
 		a.invokevirtual(stringEquals); // [bool]
-		MethodCode.Label notMatch = a.newLabel();
 		a.ifeq(notMatch);
 		// value = car(cdr(cursor))
 		a.aload(cursorSlot);
@@ -333,32 +459,6 @@ final class JvmFetchRuntimeBuilder {
 		a.astore(cursorSlot);
 		a.goto_(loop);
 		a.labelBinding(end);
-	}
-
-	/** Loads local {@code slot} (a quoted runtime String) and strips the quotes. */
-	private static void stripQuotes(MethodCode a, int slot, ClassEntry stringClass, MethodRefEntry stringLength,
-			MethodRefEntry stringSubstring, MethodRefEntry strvRef) {
-		a.aload(slot);
-		stripQuotesValue(a, stringClass, stringLength, stringSubstring, strvRef);
-	}
-
-	/**
-	 * Strips the surrounding quotes off the String on top of the stack. A mutable
-	 * character vector renders to its quote-framed string first through {@code _strv} (a
-	 * concatenate/subseq/format-built URL, method or header -- the relay-handler shape
-	 * builds its upstream URL with {@code concatenate}).
-	 */
-	private static void stripQuotesValue(MethodCode a, ClassEntry stringClass, MethodRefEntry stringLength,
-			MethodRefEntry stringSubstring, MethodRefEntry strvRef) {
-		a.invokestatic(strvRef);
-		a.checkcast(stringClass); // [s]
-		a.dup(); // [s, s]
-		a.invokevirtual(stringLength); // [s, len]
-		a.loadConstant(1);
-		a.isub(); // [s, len-1]
-		a.loadConstant(1);
-		a.swap(); // [s, 1, len-1]
-		a.invokevirtual(stringSubstring); // [inner]
 	}
 
 }
