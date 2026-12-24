@@ -37,7 +37,7 @@ Gray ストリーム拡張を同梱しています: ユーザークラスが `ro
 | `open-stream-p` | `t` を返します -- `close` と同じく、プログラムが所有できる名前です |
 | `streamp`, `(typep x 'stream)` | `t` を返します -- Gray ストリームはストリームそのものなので、型で分岐するライブラリは Lisp ストリーム側の枝を選びます |
 | `stream-element-type` | `character`、`fundamental-binary-stream` の下なら `(unsigned-byte 8)`。両方を継承したクラス (バイバレントなストリーム) は `character` を返します。この答えはどちらのバッファを確保すべきかを示すものだからです。プログラムが所有できる名前です |
-| `read-sequence` / `write-sequence` | `rontolisp:stream-read-sequence` / `-write-sequence` (デフォルトメソッドは要素総称関数をループ。文字列は 1 回の `stream-write-string` に渡す) |
+| `read-sequence` / `write-sequence` | `rontolisp:stream-read-sequence` / `-write-sequence` (デフォルトメソッドは要素総称関数をループ。文字列は 1 回の `stream-write-string` に渡し、それ以外のシーケンスは要素ごとに、文字を `stream-write-char`、オクテットを `stream-write-byte` に渡す。読み込みは、文字列を文字で、オクテットのベクタをオクテットで埋め、リストと汎用ベクタは、バイナリ専用のクラスならオクテット、それ以外なら文字で埋める) |
 | `file-position` | `rontolisp:stream-file-position`。2 引数形式は `(setf rontolisp:stream-file-position)` ライタ総称関数を呼ぶ |
 
 `*standard-output*` や `*standard-input*` に束縛したインスタンスは、SBCL と同じく

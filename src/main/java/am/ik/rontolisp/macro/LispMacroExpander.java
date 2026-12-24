@@ -22414,9 +22414,11 @@ public final class LispMacroExpander {
 		// esrap's failed-parse declares both a full make-failed-parse and a
 		// make-failed-parse/no-position BOA over a subset of the inherited slots.
 		// Empty = the default keyword constructor; suppressConstructor = (:constructor
-		// nil).
+		// nil); defaultConstructor = (:constructor), which asks for the default one
+		// beside the others.
 		List<StructConstructor> constructors = new java.util.ArrayList<>();
 		boolean suppressConstructor = false;
+		boolean defaultConstructor = false;
 		String concNameOverride = null;
 		boolean concNameGiven = false;
 		String customPredicate = null;
@@ -22482,6 +22484,7 @@ public final class LispMacroExpander {
 						if (optParts.size() == 1) {
 							// No argument names the default constructor; nil suppresses
 							// it.
+							defaultConstructor = true;
 							continue;
 						}
 						if (optValue instanceof LispSymbol s) {
@@ -22660,14 +22663,14 @@ public final class LispMacroExpander {
 			slotSpecs = slotSpecs.subList(1, slotSpecs.size());
 		}
 		for (LispVal spec : slotSpecs) {
-			LispSymbol slot;
+			LispSymbol slot = structSlotName(spec);
 			LispVal dflt = LispNil.INSTANCE;
 			LispVal slotType = null;
-			if (spec instanceof LispSymbol s) {
-				slot = s;
+			if (slot == null) {
+				throw new IllegalArgumentException(
+						LispNames.DEFSTRUCT + " expects a slot name or (name default), got " + spec.print());
 			}
-			else if (spec instanceof LispCons specCons && specCons.car() instanceof LispSymbol s) {
-				slot = s;
+			if (spec instanceof LispCons specCons) {
 				List<LispVal> specParts = specCons.toList();
 				if (specParts.size() >= 2) {
 					dflt = specParts.get(1);
@@ -22686,12 +22689,8 @@ public final class LispMacroExpander {
 					}
 				}
 				if (slotOptionReadOnly(specParts)) {
-					readOnlySlots.add(s.memberName());
+					readOnlySlots.add(slot.memberName());
 				}
-			}
-			else {
-				throw new IllegalArgumentException(
-						LispNames.DEFSTRUCT + " expects a slot name or (name default), got " + spec.print());
 			}
 			if (slot.isKeyword()) {
 				// A slot named by a keyword is the slot of that name; the constructor's
@@ -22811,8 +22810,10 @@ public final class LispMacroExpander {
 			}
 		}
 		if (!suppressConstructor) {
-			List<StructConstructor> declared = constructors.isEmpty()
-					? List.of(new StructConstructor(inPackage.apply("MAKE-" + base), null)) : constructors;
+			List<StructConstructor> declared = new java.util.ArrayList<>(constructors);
+			if (defaultConstructor || constructors.isEmpty()) {
+				declared.addFirst(new StructConstructor(inPackage.apply("MAKE-" + base), null));
+			}
 			for (StructConstructor ctor : declared) {
 				if (ctor.boaLambdaList() != null) {
 					// (defun name (<boa lambda list>) (%obj-new '%struct-<name>
@@ -23222,8 +23223,8 @@ public final class LispMacroExpander {
 	 * Collects the parameter symbols a BOA constructor lambda list binds, keyed by their
 	 * plain (package-stripped) name so they can be matched against slot names.
 	 * Lambda-list markers ({@code &optional}/{@code &rest}/{@code &key}/{@code &aux}/
-	 * {@code &allow-other-keys}) are skipped; {@code (name default)} entries bind
-	 * {@code name}.
+	 * {@code &allow-other-keys}) are skipped; {@code (name default)} and
+	 * {@code ((:keyword name) default)} entries bind {@code name}.
 	 * @param lambdaList the BOA lambda list (possibly nil)
 	 * @return plain parameter name to the symbol as written
 	 */
@@ -23231,21 +23232,22 @@ public final class LispMacroExpander {
 		java.util.Map<String, LispSymbol> bound = new java.util.LinkedHashMap<>();
 		LispVal cur = lambdaList;
 		while (cur instanceof LispCons c) {
-			LispVal item = c.car();
-			LispSymbol var = null;
-			if (item instanceof LispSymbol s && !s.isLambdaListKeyword()) {
-				var = s;
-			}
-			else if (item instanceof LispCons pc && pc.car() instanceof LispSymbol s) {
-				var = s;
-			}
+			LispSymbol var = boaParameter(c.car());
 			if (var != null) {
-				PackageRegistry.QualifiedName qn = var.qualifiedName();
-				bound.put(qn == null ? var.name() : qn.member(), var);
+				bound.put(plainSymbolName(var), var);
 			}
 			cur = c.cdr();
 		}
 		return bound;
+	}
+
+	/** The variable an item of a BOA lambda list binds, or null for a marker. */
+	private static @Nullable LispSymbol boaParameter(LispVal item) {
+		LispVal var = item instanceof LispCons entry ? entry.car() : item;
+		if (var instanceof LispCons keywordAndVar && keywordAndVar.cdr() instanceof LispCons second) {
+			var = second.car();
+		}
+		return var instanceof LispSymbol symbol && !symbol.isLambdaListKeyword() ? symbol : null;
 	}
 
 	/**
@@ -23272,12 +23274,11 @@ public final class LispMacroExpander {
 				out.add(item);
 				continue;
 			}
-			LispSymbol bare = item instanceof LispSymbol s ? s
-					: item instanceof LispCons one && one.car() instanceof LispSymbol s && one.cdr() instanceof LispNil
-							? s : null;
+			LispSymbol bare = item instanceof LispCons given && !(given.cdr() instanceof LispNil) ? null
+					: boaParameter(item);
 			int slot = !defaulted || bare == null ? -1 : slotBases.indexOf(plainSymbolName(bare));
 			if (slot >= 0 && !(slotDefaults.get(slot) instanceof LispNil)) {
-				out.add(listToCons(List.of(bare, slotDefaults.get(slot))));
+				out.add(listToCons(List.of(item instanceof LispCons one ? one.car() : item, slotDefaults.get(slot))));
 				changed = true;
 			}
 			else {
@@ -23285,6 +23286,20 @@ public final class LispMacroExpander {
 			}
 		}
 		return changed ? listToCons(out) : lambdaList;
+	}
+
+	/**
+	 * The name a slot description of a {@code defstruct} gives, {@code nil} and {@code t}
+	 * included.
+	 * @param spec {@code name} or {@code (name default option...)}
+	 * @return the name, or null when the description gives none
+	 */
+	private static @Nullable LispSymbol structSlotName(LispVal spec) {
+		LispVal name = spec instanceof LispCons entry ? entry.car() : spec;
+		if (name instanceof LispNil || name instanceof LispTrue) {
+			return new LispSymbol(name.print());
+		}
+		return name instanceof LispSymbol symbol ? symbol : null;
 	}
 
 	private static String plainSymbolName(LispSymbol symbol) {
@@ -23325,6 +23340,7 @@ public final class LispMacroExpander {
 		LispSymbol nameSym;
 		List<String> constructorNames = new java.util.ArrayList<>();
 		boolean defaultConstructor = true;
+		boolean askedDefaultConstructor = false;
 		String customPredicate = null;
 		boolean suppressPredicate = false;
 		String customCopier = null;
@@ -23349,7 +23365,12 @@ public final class LispMacroExpander {
 				LispVal optValue = optParts.size() > 1 ? optParts.get(1) : LispNil.INSTANCE;
 				switch (optSym.name()) {
 					case ":CONSTRUCTOR" -> {
-						defaultConstructor = false;
+						if (optParts.size() == 1) {
+							askedDefaultConstructor = true;
+						}
+						else {
+							defaultConstructor = false;
+						}
 						if (optValue instanceof LispSymbol s) {
 							constructorNames.add(s.name());
 						}
@@ -23398,6 +23419,7 @@ public final class LispMacroExpander {
 		boolean nilConcName = concNameGiven && concNameOverride == null;
 		String concName = concNameGiven ? (concNameOverride == null ? "" : concNameOverride) : base + "-";
 		List<String> defined = new java.util.ArrayList<>(prunerSpellings(structName));
+		defaultConstructor |= askedDefaultConstructor;
 		if (defaultConstructor) {
 			defined.addAll(derivedSpellings(structName, internPackage, "MAKE-" + base));
 		}
@@ -23418,8 +23440,7 @@ public final class LispMacroExpander {
 			slotSpecs = slotSpecs.subList(1, slotSpecs.size());
 		}
 		for (LispVal spec : slotSpecs) {
-			LispSymbol slot = spec instanceof LispSymbol s ? s
-					: spec instanceof LispCons specCons && specCons.car() instanceof LispSymbol s ? s : null;
+			LispSymbol slot = structSlotName(spec);
 			if (slot != null) {
 				ownSlotBases.add(slot.memberName());
 				if (accessorIsSlotSymbol(slot, nilConcName, home)) {
@@ -23526,6 +23547,7 @@ public final class LispMacroExpander {
 		boolean suppressConstructor = false;
 		List<StructSlotFlow.CtorFlow> constructors = new java.util.ArrayList<>();
 		boolean explicitConstructor = false;
+		boolean askedDefaultConstructor = false;
 		String concNameOverride = null;
 		boolean concNameGiven = false;
 		String includeParent = null;
@@ -23548,6 +23570,10 @@ public final class LispMacroExpander {
 				LispVal optValue = optParts.size() > 1 ? optParts.get(1) : LispNil.INSTANCE;
 				switch (optSym.name()) {
 					case ":CONSTRUCTOR" -> {
+						if (optParts.size() == 1) {
+							askedDefaultConstructor = true;
+							continue;
+						}
 						explicitConstructor = true;
 						if (optValue instanceof LispSymbol s && optParts.size() <= 3) {
 							constructors.add(new StructSlotFlow.CtorFlow(prunerSpellings(s.name()),
@@ -23610,7 +23636,7 @@ public final class LispMacroExpander {
 		String base = LispSymbol.memberName(structName);
 		boolean nilConcName = concNameGiven && concNameOverride == null;
 		String concName = concNameGiven ? (concNameOverride == null ? "" : concNameOverride) : base + "-";
-		if (!explicitConstructor && !suppressConstructor) {
+		if ((askedDefaultConstructor || !explicitConstructor) && !suppressConstructor) {
 			constructors
 				.add(new StructSlotFlow.CtorFlow(derivedSpellings(structName, internPackage, "MAKE-" + base), null));
 		}
@@ -26097,7 +26123,8 @@ public final class LispMacroExpander {
 	/**
 	 * The variables of a generated keyword constructor's parameters: the slots' names,
 	 * but another name where an initform after the slot mentions its name, which is the
-	 * variable the definition sees (CLHS {@code defstruct}, 7.1.3), not the slot.
+	 * variable the definition sees (CLHS {@code defstruct}, 7.1.3), not the slot, and for
+	 * a slot named {@code t} or {@code nil}, which no variable is.
 	 * @param names the slots' names
 	 * @param initforms the slots' initforms, parallel to {@code names}
 	 */
@@ -26105,8 +26132,10 @@ public final class LispMacroExpander {
 		List<LispSymbol> variables = new java.util.ArrayList<>(names);
 		java.util.Set<String> mentioned = new java.util.HashSet<>();
 		for (int i = names.size() - 1; i >= 0; i--) {
-			if (mentioned.contains(names.get(i).name())) {
-				variables.set(i, new LispSymbol("%slot-" + names.get(i).name()));
+			String name = names.get(i).name();
+			if (mentioned.contains(name) || LispNil.INSTANCE.print().equals(name)
+					|| LispTrue.INSTANCE.print().equals(name)) {
+				variables.set(i, new LispSymbol("%slot-" + name));
 			}
 			if (!(initforms.get(i) instanceof LispCons quoted && quoted.car() instanceof LispSymbol head
 					&& LispNames.isQuote(head.name()))) {
@@ -36840,11 +36869,16 @@ public final class LispMacroExpander {
 				if (LispNames.isQuote(member)) {
 					return node;
 				}
-				if (LispNames.DEFMETHOD.equals(member) && isMethodDefinitionShape(cons, true)) {
-					return expandNestedDefmethod(cons, closRegistry, structAccessors, generics, hoisted, valueUsed);
+				try {
+					if (LispNames.DEFMETHOD.equals(member) && isMethodDefinitionShape(cons, true)) {
+						return expandNestedDefmethod(cons, closRegistry, structAccessors, generics, hoisted, valueUsed);
+					}
+					if (LispNames.DEFGENERIC.equals(member) && isMethodDefinitionShape(cons, false)) {
+						return expandNestedDefgeneric(cons, closRegistry, generics, structAccessors, hoisted);
+					}
 				}
-				if (LispNames.DEFGENERIC.equals(member) && isMethodDefinitionShape(cons, false)) {
-					return expandNestedDefgeneric(cons, closRegistry, generics, structAccessors, hoisted);
+				catch (RuntimeException ex) {
+					throw SourceProvenance.noteFailure(cons, ex);
 				}
 			}
 			return null;
@@ -39085,7 +39119,8 @@ public final class LispMacroExpander {
 
 	/**
 	 * The pad string for a pad-character parameter: a literal string for a {@code 'c}
-	 * parameter, or a {@code (princ-to-string v)} expression for a runtime (v) parameter.
+	 * parameter, or a {@code (princ-to-string (or v def))} expression for a runtime (v)
+	 * parameter, whose nil is one not given.
 	 */
 	private static LispVal fmtPadChar(List<LispVal> params, int idx, char def) {
 		if (idx < params.size() && params.get(idx) instanceof LispInteger code) {
@@ -39094,7 +39129,9 @@ public final class LispMacroExpander {
 		if (idx < params.size() && !(params.get(idx) instanceof LispNil)) {
 			// A runtime (v) parameter, or a substituted literal that is not a character
 			// (a string, say): the pad is its printed text.
-			return fmtCall(LispNames.PRINC_PIECE_INTERNAL, params.get(idx));
+			LispVal pad = params.get(idx);
+			return fmtCall(LispNames.PRINC_PIECE_INTERNAL, pad instanceof LispString ? pad
+					: listToCons(List.of(new LispSymbol(LispNames.OR), pad, new LispChar(def))));
 		}
 		return new LispString(String.valueOf(def));
 	}

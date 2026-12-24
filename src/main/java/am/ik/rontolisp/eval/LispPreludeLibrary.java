@@ -1727,6 +1727,8 @@ public final class LispPreludeLibrary {
 				  %tw-b)
 				(defmethod rontolisp:stream-clear-input ((%tw %two-way-stream))
 				  (clear-input (%two-way-input %tw)))
+				(defmethod rontolisp::%gray-element-type ((%tw %two-way-stream))
+				  (stream-element-type (%two-way-input %tw)))
 				(defun make-two-way-stream (input-stream output-stream)
 				  (if (input-stream-p input-stream)
 				      nil
@@ -1789,6 +1791,8 @@ public final class LispPreludeLibrary {
 				  %es-b)
 				(defmethod rontolisp:stream-clear-input ((%es %echo-stream))
 				  (clear-input (%echo-input %es)))
+				(defmethod rontolisp::%gray-element-type ((%es %echo-stream))
+				  (stream-element-type (%echo-input %es)))
 				(defmethod rontolisp:stream-peek-char ((%es %echo-stream))
 				  ;; Only what is READ echoes: a peek looks at the input component
 				  ;; without writing, so the output stream's position does not move.
@@ -1849,6 +1853,9 @@ public final class LispPreludeLibrary {
 				(defmethod rontolisp:stream-clear-input ((%cs %concatenated-stream))
 				  (let ((%cs-st (%concatenated-stream-streams %cs)))
 				    (if %cs-st (clear-input (car %cs-st)) nil)))
+				(defmethod rontolisp::%gray-element-type ((%cs %concatenated-stream))
+				  (let ((%cs-st (%concatenated-stream-streams %cs)))
+				    (if %cs-st (stream-element-type (car %cs-st)) nil)))
 				(defun make-concatenated-stream (&rest %mcs-streams)
 				  (dolist (%mcs-s %mcs-streams)
 				    (if (input-stream-p %mcs-s)
