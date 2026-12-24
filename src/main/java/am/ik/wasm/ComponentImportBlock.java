@@ -164,9 +164,12 @@ public final class ComponentImportBlock {
 	 * free component type index for whatever the wrapper emits next
 	 * @param members the names each surviving interface still exports -- functions and
 	 * types, in declaration order
+	 * @param projected the component type index of each type the block projects out of
+	 * one instance for another's type, by {@code <interface id>#<type>} (the first of a
+	 * type's projections): a wrapper naming the type needs no alias of its own
 	 */
 	public record Pruned(byte[] bytes, LinkedHashMap<String, Integer> instanceOf, int typeCount,
-			LinkedHashMap<String, LinkedHashSet<String>> members) {
+			LinkedHashMap<String, LinkedHashSet<String>> members, LinkedHashMap<String, Integer> projected) {
 	}
 
 	private final byte[] block;
@@ -321,6 +324,7 @@ public final class ComponentImportBlock {
 		Map<Integer, Integer> typeRemap = new LinkedHashMap<>();
 		LinkedHashMap<String, Integer> instanceOf = new LinkedHashMap<>();
 		LinkedHashMap<String, LinkedHashSet<String>> members = new LinkedHashMap<>();
+		LinkedHashMap<String, Integer> projections = new LinkedHashMap<>();
 		ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();
 		for (int g = 0; g < this.groups.size(); g++) {
 			boolean[] marks = live.get(g);
@@ -337,6 +341,9 @@ public final class ComponentImportBlock {
 					}
 					entries.add(renumbered(projection.start(), projection.end(), List.of(projection.instance()),
 							instanceRemap, typeRemap, Map.of()));
+					projections.putIfAbsent(
+							this.groups.get(projection.instance().index()).interfaceId() + "#" + projection.name(),
+							typeRemap.size());
 					typeRemap.put(projection.typeIndex(), typeRemap.size());
 				}
 				if (!entries.isEmpty()) {
@@ -380,7 +387,7 @@ public final class ComponentImportBlock {
 			instanceOf.put(group.interfaceId(), instanceOf.size());
 			members.put(group.interfaceId(), exports);
 		}
-		return new Pruned(out.toByteArray(), instanceOf, typeRemap.size(), members);
+		return new Pruned(out.toByteArray(), instanceOf, typeRemap.size(), members, projections);
 	}
 
 	// Marks a declarator and everything its indices reach: the declarators defining the

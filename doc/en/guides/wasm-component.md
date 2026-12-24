@@ -14,9 +14,10 @@ wasmtime run hello.wasm
 ```
 
 In WASI 0.3 all byte I/O flows through the built-in component-model
-`stream<u8>` / `future<T>` types and the async canonical ABI. rontolisp keeps
-the same Preview 1 core module unchanged — it still imports the nine
-`wasi_snapshot_preview1` functions — and an **adapter** core module
+`stream<u8>` / `future<T>` types and the async canonical ABI. rontolisp
+compiles the program to a core module whose I/O goes through the
+`wasi_snapshot_preview1` functions, as a Preview 1 build's does, and an
+**adapter** core module beside it
 implements them over WASI 0.3 (`wasi:cli`, `wasi:filesystem`, `wasi:clocks`,
 `wasi:random`) using `stream.new`/`stream.read`/`stream.write` and
 `future.read`. Those built-ins are the **asynchronous** (non-blocking)
@@ -26,6 +27,11 @@ straight-line code. The component's `wasi:cli/run@0.3.0` export (an
 `async func`) is lifted as an async-typed export, from which that blocking
 wait is legal. All of this sits on the base component-model async ABI,
 enabled by default in wasmtime 50+ — no gated feature flags remain.
+
+The names those core modules import and export by are inner wiring no host reads, so
+a component shortens them to a letter or two (`--optimize=off` spells them out). What
+a component imports and exports is its WIT type: read it with
+`wasm-tools component wit`, or [`--emit-wit`](wit-contracts.md#emitting-the-wit-world---emit-wit).
 
 The wasmtime invocation does **not** select the output kind. `wasmtime run`
 is wasmtime's default subcommand and auto-detects a core module vs a
@@ -115,7 +121,8 @@ component that only prints imports
 the program can actually write there ([`warn`](../reference/macros/warn.md),
 `*error-output*`, or the report an uncaught condition prints) — which is what a `wasm-tools component wit` on it, and the
 `--emit-wit` output below, will show. Nothing about the flags you run it with
-changes; a host simply has less to provide. A component built with
+changes; a host simply has less to provide. A served component is narrowed the
+same way: a handler that fetches nothing imports no `wasi:http/client`. A component built with
 `--optimize=off` instead declares all of the above whether or not the program
 uses them, so its imported surface is the same for every program.
 

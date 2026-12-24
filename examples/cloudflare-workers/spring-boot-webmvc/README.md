@@ -45,7 +45,7 @@ image, and the module starts from what it generated
 
 The module is 3.3 MB, 1.9 MB with `gzip -9`, within the 3 MiB of gzip a Worker of the free
 plan may be: [`../rest-controller`](../rest-controller)'s, the same kind of controller with a
-bootstrap written by hand and a converter over tiny-json, is 1.53 MB (0.85 MB). The difference
+bootstrap written by hand and a converter over tiny-json, is 1.52 MB (0.84 MB). The difference
 is Spring Boot -- `SpringApplication`, the environment and its property sources, the binder,
 the auto-configurations' beans --, Jackson, which makes the module 1.0 MB (0.45 MB) larger,
 and logback.
@@ -56,7 +56,7 @@ and logback.
 the start are the build's, and an instance's first request takes 0.23-0.35 s under node 24
 (some 20 ms of it the module's memory decoded), every later one a few milliseconds. Without the parameter the compiler compiles the program
 both ways and keeps the smaller module, which is this one too: the one its start-up is left
-to is 3.7 MB (1.9 MB), and its first request takes 1.2-1.3 s.
+to is 3.6 MB (1.9 MB), and its first request takes 1.2-1.3 s.
 
 The rest is [`../hello-mvcfn-one-source`](../hello-mvcfn-one-source)'s: the generated glue,
 and

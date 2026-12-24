@@ -153,6 +153,9 @@ class WasmLocalCoalesceTest {
 			w.writeUnsignedLeb128(0);
 			w.write(Instruction.CALL_REF);
 			w.writeUnsignedLeb128(0);
+		})), Arguments.of("read by a catch's code after a call through a table", caught(w -> {
+			w.write(Instruction.I32_CONST, 0);
+			w.write(Instruction.CALL_INDIRECT, 0, 0);
 		})));
 	}
 

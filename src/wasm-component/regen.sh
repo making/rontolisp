@@ -8,19 +8,16 @@
 #   <resources>/.../component/import-block.bin  <- uni.wit (world uni) + deps/ + core.wat
 #   <test resources>/am/ik/wasm/import-block-no-stat.bin  <- the same, four imports fewer
 #
-# After editing the sources, run this, then re-derive the wiring constants in
-# WasmComponentBuilder.build from `wasm-tools dump` of a generated component (the component
-# instance/type indices and per-function canonical options) and re-run the tests. Appending
-# an interface LAST in uni.wit keeps existing indices stable.
+# After editing the sources, run this and re-run the tests. WasmComponentBuilder parses the
+# blocks (am.ik.wasm.ComponentImportBlock) and reads every instance and type index back; what
+# has to match them is its member names and per-function canonical options.
 #
 # A served component takes mem.wasm too, raised to the sixteen pages its preview1 bridge
 # imports (WasmComponentBuilder.memModuleFor). Both rontolisp:fetch AND rontolisp:http-handler are Lisp libraries now
 # (fetch.lisp / serve.lisp) over wit-imported wasi:http (eval/FetchLibrary, eval/ServeLibrary);
 # the standalone http-client adapter, the serve adapter and the extended serve+fetch bridge
 # are all gone. Every dep under deps/ is WASI 0.3 (the 0.2-era version-suffixed directories
-# are deleted; the --no-gc print micro-adapter, the last 0.2 consumer, is on 0.3 too). After
-# regenerating an import block, re-derive the fixed instance / type constants in
-# WasmServeComponentBuilder (NARROW / WIDE) from `wasm-tools dump`.
+# are deleted; the --no-gc print micro-adapter, the last 0.2 consumer, is on 0.3 too).
 set -euo pipefail
 cd "$(dirname "$0")"
 OUT=../main/resources/am/ik/rontolisp/codegen/wasm/component
@@ -96,8 +93,8 @@ wasm-tools validate -f component-model -f cm-async uni-http-server.wasm
 slice_import_block uni-http-server.wasm "$OUT/import-block-http-server.bin"
 
 echo "== the serve pruner's oracle: the serve block of a stub making no request-options =="
-# WasmServeComponentBuilder prunes the serve block without the request-options members for
-# a program naming no timeout; ComponentImportBlockTest pins that prune to these bytes.
+# Pruning the serve block to the members of a program naming no timeout must land on these
+# bytes (ComponentImportBlockTest).
 grep -v 'request-options' core-http-server.wat > core-http-server-untimed.wat
 [ "$(grep -c '(import ' core-http-server.wat)" -eq "$(( $(grep -c '(import ' core-http-server-untimed.wat) + 3 ))" ]
 wasm-tools parse core-http-server-untimed.wat -o core-http-server-untimed.wasm

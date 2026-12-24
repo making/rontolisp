@@ -31,12 +31,13 @@ four backends); a region across a suspension,
 
 ## What the wasm passes owe a pad
 
-- Every flow over locals or a global has an edge from each `call`, `call_ref` and `throw` in a
-  `try_table` body to every enclosing catch target
+- Every flow over locals or a global has an edge from each `call`, `call_ref`, `call_indirect` and
+  `throw` in a `try_table` body to every enclosing catch target
   ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md)). The refresh, a write of
   every live local in the pad, had hidden one that was missing: `WasmLocalCoalesce` went on past a
   `call_ref`, so a local set behind it in the same block shared its slot with one the pad reads
-  (fixed 2026-12-23; `WasmLocalCoalesceTest`).
+  (fixed 2026-12-23; `WasmLocalCoalesceTest`). `WasmLocalFlow` holds the edges for every pass that
+  asks what is live.
 - `WasmInliner` moves a body that holds a `try_table`. What it leaves is a `return_call` whose
   handler the move would change (same file, "The single-call-site move").
 - A `--report-locations` pad notes the position locals before its own code moves them

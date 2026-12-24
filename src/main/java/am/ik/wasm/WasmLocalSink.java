@@ -3,6 +3,7 @@ package am.ik.wasm;
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.List;
 import java.util.Objects;
 
@@ -50,10 +51,15 @@ import org.jspecify.annotations.Nullable;
  * below it, and the gap's own instructions are part of the scanned range. A write by
  * {@code local.tee} sinks a COPY (the value stays on the stack for its other consumer)
  * and is taken only when the copy is shorter than the {@code tee} and {@code get} it
- * replaces. Two degenerate cases ride along because the renumbering is already paid for:
- * a local nothing reads has its {@code tee}s deleted and its {@code set}s turned into
- * {@code drop} -- or deleted together with the pure expression that fed them -- and a
- * local nothing touches leaves the declaration.
+ * replaces.
+ * <p>
+ * A store NO PATH READS -- the local is stored again first, or not read behind it
+ * ({@link WasmLocalFlow}) -- is not made: a {@code tee} goes, and a {@code set} is a
+ * {@code drop}, or goes with the pure expression that fed it. Once the merge of the
+ * locals gives one slot to several, a slot has reads of other values, and such a store is
+ * most often the {@code tee} of a call's result used off the stack at once. A local that
+ * is never null keeps its stores while anything reads it: validation asks for one in
+ * front of a read. A local nothing touches leaves the declaration.
  * <p>
  * An expression that reads a local the same round moves takes that local's expression
  * NESTED in place of the read, so a chain of hand-overs -- one per element of a long list
@@ -97,7 +103,8 @@ public final class WasmLocalSink {
 	 * does rewrite, so nothing it leaves becomes reachable. The rontolisp backends emit
 	 * their whole runtime and let the shake cut it, so that is most of the module -- and
 	 * was most of this pass's time (.kb/optimize-dead-code-elimination.md, "The
-	 * single-use local").
+	 * single-use local"). Nor does it ask there which stores a path reads: no merge has
+	 * given a local a second value yet, and the pass in front of the merge asks.
 	 * @param module a core WASM module (the 8-byte header followed by sections)
 	 * @param reachableOnly whether to leave the bodies no root reaches untouched
 	 * @return the module with those locals removed; the input itself when none was
@@ -137,18 +144,13 @@ public final class WasmLocalSink {
 				done[d] = entry;
 				return;
 			}
-			int params = types.func(defTypeIdx[d]).params().size();
 			byte[] out = entry;
 			try {
-				byte[] next;
-				while ((next = sinkEntry(out, types, params)) != out) {
-					out = next;
-				}
+				out = sinkBody(entry, types, types.func(defTypeIdx[d]).params().size(), !reachableOnly);
 			}
 			catch (RuntimeException ex) {
 				// An opcode outside the model's subset: leave the body alone rather than
 				// taking the whole module out of the pass.
-				out = entry;
 			}
 			changedHere[d] = out != entry;
 			done[d] = out;
@@ -297,6 +299,15 @@ public final class WasmLocalSink {
 			return this.regionEnd[def] > use;
 		}
 
+		// Whether some path reads every store of the local without asking the flow: it
+		// has none, or one that dominates the last read.
+		boolean readBehindItsOnlyWrite(int local, int lastRead) {
+			int first = this.writeStart[local];
+			int count = this.writeStart[local + 1] - first;
+			return count == 0
+					|| count == 1 && this.writeAt[first] < lastRead && dominates(this.writeAt[first], lastRead);
+		}
+
 		// The last instruction whose execution can separate the expression from the read:
 		// the read itself, or the `end` of the outermost loop opened after the write that
 		// is still open at the read -- its next iteration reaches the read without
@@ -332,13 +343,31 @@ public final class WasmLocalSink {
 	}
 
 	/**
+	 * Rounds over one code entry until one changes nothing.
+	 * @param entry the code entry (locals vector and instructions)
+	 * @param types the module's types
+	 * @param params how many of the entry's locals are its parameters
+	 * @param paths whether to ask of each store if some path reads it
+	 * @return the rewritten entry; the input itself when no round changes it
+	 */
+	static byte[] sinkBody(byte[] entry, TypeSection types, int params, boolean paths) {
+		byte[] out = entry;
+		byte[] next;
+		while ((next = sinkEntry(out, types, params, paths)) != out) {
+			out = next;
+		}
+		return out;
+	}
+
+	/**
 	 * One round over one code entry: every write this round's verdicts take out.
 	 * @param entry the code entry (locals vector and instructions)
 	 * @param types the module's types
 	 * @param params how many of the entry's locals are its parameters
+	 * @param paths whether to ask of each store if some path reads it
 	 * @return the rewritten entry; the input itself when the round changes nothing
 	 */
-	static byte[] sinkEntry(byte[] entry, TypeSection types, int params) {
+	static byte[] sinkEntry(byte[] entry, TypeSection types, int params, boolean paths) {
 		Body body = WasmCodeModel.decode(entry, types);
 		List<Instr> code = body.code();
 		int total = params + body.locals().size();
@@ -361,6 +390,7 @@ public final class WasmLocalSink {
 			}
 		}
 		Layout layout = new Layout(code, writes);
+		BitSet unread = paths ? unread(code, body.locals(), params, layout, gets, getAt) : new BitSet();
 		// Writes are decided in order, so a read inside an expression meets the verdict
 		// on the local it reads: every read in an expression comes after that local's
 		// write. A moved local read by a later expression nests into it; one whose
@@ -370,13 +400,13 @@ public final class WasmLocalSink {
 		List<Sink> applied = new ArrayList<>();
 		for (int def = 0; def < code.size(); def++) {
 			Instr in = code.get(def);
-			if ((in.op != Instruction.SET_LOCAL && in.op != Instruction.TEE_LOCAL) || in.a < params) {
+			if (in.op != Instruction.SET_LOCAL && in.op != Instruction.TEE_LOCAL) {
 				continue;
 			}
 			int n = (int) in.a;
 			boolean tee = in.op == Instruction.TEE_LOCAL;
-			if (gets[n] == 0) {
-				// Nothing reads the local: a `tee` goes, a `set` becomes a `drop` -- or
+			if (gets[n] == 0 || unread.get(def)) {
+				// Nothing reads the store: a `tee` goes, a `set` becomes a `drop` -- or
 				// goes with the pure expression that fed it.
 				int[] span = tee ? null : expressionBefore(code, def, types);
 				if (span != null && readsMoved(code, span, moved)) {
@@ -386,7 +416,7 @@ public final class WasmLocalSink {
 					.add(span == null ? Sink.drop(n, def, def, def, tee) : Sink.drop(n, span[0], span[1], def, false));
 				continue;
 			}
-			if (writes[n] != 1 || gets[n] != 1) {
+			if (n < params || writes[n] != 1 || gets[n] != 1) {
 				continue;
 			}
 			int use = getAt[n];
@@ -419,10 +449,13 @@ public final class WasmLocalSink {
 		if (movesSomething) {
 			applied.removeIf(s -> s.drops() && !s.copy);
 		}
-		// A local leaves the declaration once every write to it is taken out.
+		// A local leaves the declaration once every write to it is taken out and nothing
+		// reads the value it starts with.
 		int[] taken = new int[total];
 		for (Sink s : applied) {
-			taken[s.local]++;
+			if (gets[s.local] == 0 || moved[s.local] != null) {
+				taken[s.local]++;
+			}
 		}
 		for (int n = params; n < total; n++) {
 			removed[n] |= taken[n] > 0 && taken[n] == writes[n];
@@ -435,6 +468,35 @@ public final class WasmLocalSink {
 			return entry;
 		}
 		return encode(entry, body, params, removed, applied);
+	}
+
+	// The stores of a local something reads that no path reads: it is stored again
+	// first, or not read behind them. A local that is never null keeps its stores:
+	// validation asks for one in front of a read, whichever that reads.
+	private static BitSet unread(List<Instr> code, List<ValType> locals, int params, Layout layout, int[] gets,
+			int[] getAt) {
+		BitSet unread = new BitSet();
+		int[] numbers = new int[gets.length];
+		Arrays.fill(numbers, -1);
+		int count = 0;
+		for (int n = 0; n < numbers.length; n++) {
+			if (gets[n] > 0 && !layout.readBehindItsOnlyWrite(n, getAt[n])
+					&& (n < params || !locals.get(n - params).isRef() || locals.get(n - params).nullable())) {
+				numbers[n] = count++;
+			}
+		}
+		if (count == 0) {
+			return unread;
+		}
+		WasmLocalFlow flow = new WasmLocalFlow(code);
+		if ((long) flow.nodes() * count <= WasmLocalFlow.MAX_BITS) {
+			flow.stores(numbers, (at, local, live) -> {
+				if (!live.get(local)) {
+					unread.set(at);
+				}
+			});
+		}
+		return unread;
 	}
 
 	// Whether the expression reads a local this round moves.

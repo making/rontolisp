@@ -40,6 +40,7 @@ import am.ik.rontolisp.compiler.LispCompiler;
 import am.ik.rontolisp.compiler.OptimizeLevel;
 import am.ik.rontolisp.compiler.SplicedComponentGroups;
 import am.ik.rontolisp.compiler.StrictMathFunction;
+import am.ik.wasm.ComponentCoreNames;
 import am.ik.wasm.ExternalKind;
 import am.ik.wasm.Instruction;
 import am.ik.wasm.Mutability;
@@ -1030,10 +1031,12 @@ public final class NoGcWasmCompiler implements LispCompiler {
 			// the body, the function entry and the type only that entry named; then the
 			// single-use local sink, over the residue the move's argument hand-over and
 			// the emitter's own temporaries leave, in front of the shake so the locals'
-			// coalescing and their renumbering LAST see the frames it has left.
-			module = am.ik.wasm.WasmLocalOrder
-				.reorder(am.ik.wasm.WasmLocalCoalesce.coalesce(am.ik.wasm.WasmTreeShaker.shake(am.ik.wasm.WasmLocalSink
-					.sink(am.ik.wasm.WasmInliner.inline(am.ik.wasm.WasmPeephole.rewrite(module)), true))));
+			// coalescing and their renumbering LAST see the frames it has left -- and
+			// behind it again, for the stores no path reads.
+			module = am.ik.wasm.WasmLocalSink
+				.sink(am.ik.wasm.WasmInliner.inline(am.ik.wasm.WasmPeephole.rewrite(module)), true);
+			module = am.ik.wasm.WasmLocalSink.sink(am.ik.wasm.WasmTreeShaker.shake(module));
+			module = am.ik.wasm.WasmLocalOrder.reorder(am.ik.wasm.WasmLocalCoalesce.coalesce(module));
 		}
 		if (this.component) {
 			// Post-stage wrap: the core module is byte-identical to the non-component
@@ -1066,7 +1069,8 @@ public final class NoGcWasmCompiler implements LispCompiler {
 			}
 			this.componentWit = WitEmitter
 				.emitNoGc(printAdapter ? WitEmitter.VARIANT_NOGC_PRINT : WitEmitter.VARIANT_NOGC, lifted, userImports);
-			return NoGcWasmComponentBuilder.build(module, lifted, printAdapter, userImports);
+			byte[] component = NoGcWasmComponentBuilder.build(module, lifted, printAdapter, userImports);
+			return this.optimize.eliminatesDeadCode() ? ComponentCoreNames.shorten(component) : component;
 		}
 		return module;
 	}
@@ -3577,7 +3581,9 @@ public final class NoGcWasmCompiler implements LispCompiler {
 					// import's :string argument points into it.
 					exports.addExport("memory", ExternalKind.MEMORY, 0);
 				}
-				if (mem.hostArena()) {
+				// (a component's host allocates through cabi_realloc and gives nothing
+				// back, so its core exports none of these)
+				if (mem.hostArena() && !this.component) {
 					// The allocator the host reserves its input buffers with -- NOT the
 					// internal __alloc: it holds four bytes back for the [len] header
 					// the export wrapper writes at ptr - 4 -- and the arena API over

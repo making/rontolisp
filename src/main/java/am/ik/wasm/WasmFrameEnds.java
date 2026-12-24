@@ -45,8 +45,9 @@ import org.jspecify.annotations.Nullable;
  * local, computed where it is taken ({@link WasmOperandOrder}): the rules leave more of
  * both.</li>
  * </ul>
- * The last pass over a body: the ones that look for the shape of an arm run in front of
- * it.
+ * Where they find no more, the locals of a body they changed ({@link WasmLocalSink}): the
+ * stores no path reads any more and the locals read once; then the rules again. The last
+ * pass over a body: the ones that look for the shape of an arm run in front of it.
  */
 public final class WasmFrameEnds {
 
@@ -137,6 +138,11 @@ public final class WasmFrameEnds {
 				// stays on the stack changes. The drop that goes may have kept two
 				// instructions apart that they read together.
 				next = round(out, type, context, Body::leave);
+			}
+			if (next == out && out != entry) {
+				// Then the locals: the frames' ends and the operands' order leave stores
+				// no path reads.
+				next = WasmLocalSink.sinkBody(out, context.types(), type.params().size(), true);
 			}
 			if (next == out) {
 				break;

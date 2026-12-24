@@ -25011,9 +25011,9 @@ cases:
       ;; values are stringified, repeated names stay repeated
       (print (rontolisp::%http-normalize-response
               (list 200 '((:x-a . 1) ("Set-Cookie" . "a=1") ("set-cookie" . "b=2")) nil)))
-      ;; an (unsigned-byte 8) vector body comes back AS IS -- the normalizer no
-      ;; longer flattens it to one character per octet, because only a
-      ;; transport knows whether it can write bytes (see the tail of this case)
+      ;; an (unsigned-byte 8) vector body comes back as octets, not flattened to
+      ;; one character per octet, because only a transport knows whether it can
+      ;; write bytes (see the tail of this case)
       (print (rontolisp::%http-normalize-response
               (list 200 nil (make-array 2 :element-type '(unsigned-byte 8)
                                           :initial-contents '(104 105)))))
@@ -25061,17 +25061,20 @@ cases:
       ;; envelope's no-sink arm, through rontolisp::%octets-to-string: the
       ;; LENIENT UTF-8 decode, so text-in-octets crosses as the text it was and
       ;; a byte that leads no sequence is its own character.
-      (defvar *ci-norm-octets*
-        (let ((v (make-array 3 :element-type '(unsigned-byte 8))))
-          (setf (aref v 0) #xFF)
-          (setf (aref v 1) #xFE)
-          (setf (aref v 2) #x41)
-          v))
-      (print (map 'list #'identity
-                  (car (cdr (cdr (rontolisp::%http-normalize-response
-                                  (list 200 nil *ci-norm-octets*)))))))
-      (print (map 'list #'char-code
-                  (rontolisp::%octets-to-string *ci-norm-octets*)))
+      ;; Whatever vector holds them -- the packed one, or one with a fill pointer,
+      ;; a general array -- they come back packed, and a copy: a client may still
+      ;; be taking a body when the application fills its buffer for the next.
+      (dolist (buffer (list (make-array 3 :element-type '(unsigned-byte 8))
+                            (make-array 3 :element-type '(unsigned-byte 8)
+                                          :fill-pointer 3)))
+        (replace buffer '(#xFF #xFE #x41))
+        (let ((body (car (cdr (cdr (rontolisp::%http-normalize-response
+                                    (list 200 nil buffer)))))))
+          (fill buffer 0)
+          (print (list (typep body '(simple-array (unsigned-byte 8) (*)))
+                       (map 'list #'identity body)
+                       (map 'list #'char-code
+                            (rontolisp::%octets-to-string body))))))
       (print (rontolisp::%octets-to-string
               (make-array 3 :element-type '(unsigned-byte 8)
                             :initial-contents '(227 129 130))))
@@ -25089,8 +25092,8 @@ cases:
       :REFUSED-FUNCTION
       :REFUSED-BARE-STRING
       :REFUSED-STATUS
-      (255 254 65)
-      (255 254 65)
+      (T (255 254 65) (255 254 65))
+      (T (255 254 65) (255 254 65))
       "あ"
   - name: http-buffered-body-stream
     sbcl: 'extension: the rontolisp package'

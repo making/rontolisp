@@ -402,9 +402,9 @@ shaker collects them anyway, and the population is a fixed set of runtime helper
 
 `am.ik.wasm.WasmLocalCoalesce.coalesce` runs in front of `WasmLocalOrder` on both wasm backends at
 every `eliminatesDeadCode()` level: two locals of one type whose values are never needed at once
-share a slot (liveness over the basic blocks, an interference at each write, greedy colours in
-the order the body first names the locals, a copy's partner's colour first), and a copy between
-two that share goes. A colour takes the slot of the first local declared with it, so no index
+share a slot (liveness over the basic blocks, `WasmLocalFlow`; an interference at each write, greedy
+colours in the order the body first names the locals, a copy's partner's colour first), and a copy
+between two that share goes. A colour takes the slot of the first local declared with it, so no index
 grows and the declaration vector gets no more runs: raw cannot grow.
 
 **It pays twice** (2026-12-14, against the same tree without it): V8's baseline compiler takes a
@@ -428,22 +428,24 @@ The pass: 0.5 s warm (1.8 cold) over the Boot module, 0.15 over `rest-controller
 
 - **An exception reaches a handler from every call and throw inside a `try_table`**: an edge to
   each catch label (resolved outside it) and to the next `try_table` out; a tail call's callee
-  throws past the frame. **`call_ref` ends its block there as `call` does** (fixed 2026-12-23): a
-  local written behind one in the same block had read as dead at the catch, which the landing
-  pads' refresh hid.
+  throws past the frame. **`call_ref` and `call_indirect` end their block there as `call` does**: a
+  local written behind one in the same block reads as dead at the catch otherwise. The first was
+  missing until 2026-12-23, which the landing pads' refresh hid; the second stands behind the table
+  passes alone, where the liveness is asked too (below, "A store no path reads").
 - **Every local holds its type's default where the function starts**: one read before any write
   is live from the entry, and two such hold one value until a write.
 - **Parameters keep their slots and take no local's**: a written parameter makes
   `WasmI31Arguments` skip its callee.
-- **The flow follows exactly `WasmCodeModel`'s subset**: the decoder throws on the rest
-  (`call_indirect`, the legacy `try`) and the body stays as it is. A decoder that
-  learns a branch or a call has to teach this flow.
+- **The flow follows exactly `WasmCodeModel`'s subset**: the decoder throws on the rest (the
+  legacy `try`), the flow on an instruction that is neither a branch it knows nor `Instr.isPlain`,
+  and the body stays as it is. A call the decoder learns is plain: it has to be taught to this
+  flow, `calls`.
 - A body whose solution would take more than 2^27 bits (candidates x flow nodes, candidates
   squared) stays as it is.
 
 Pins: `WasmLocalCoalesceTest` (a shared slot and its copy gone; a local live at the other's write
-by a later read, its default, a loop's turn, a catch after a call) and `WasmTreeShakerCorpusTest`
-(must shrink, validate and round-trip over the corpus).
+by a later read, its default, a loop's turn, a catch after a call, direct or not) and
+`WasmTreeShakerCorpusTest` (must shrink, validate and round-trip over the corpus).
 
 ### The local renumbering
 
@@ -923,8 +925,9 @@ local written ONCE, by a pure expression, and read ONCE, at a point the write do
 the expression moves to the read, and every local above it moves down an index. One decode pays for
 three things:
 
-It also deletes dead writes and untouched locals, and writes an adjacent `set N; get N` as `tee N`;
-the real programs' frames shed a third or more of their locals BEFORE `WasmLocalOrder` sees them.
+It also deletes dead writes (below) and untouched locals, and writes an adjacent `set N; get N` as
+`tee N`; the real programs' frames shed a third or more of their locals BEFORE `WasmLocalOrder` sees
+them.
 It renumbers only a function's own locals, so every index-addressed claim the shake reads holds.
 
 - **An allocation sinks only while it is still evaluated ONCE**: never as a copy, and never into a
@@ -951,6 +954,66 @@ leg on `.wasm` (50,000 links), `WasmTreeShakerCorpusTest` (the whole `ci-spec` c
 validates and round-trips) and `WasmLispCompilerIntegrationTest.mapcanMapconLongInput` /
 `sequenceBoundingKeywords` (a closure's cell mutated across iterations -- the two that caught the
 allocation rule).
+
+### A store no path reads (every level)
+`WasmLocalSink` too: a store whose local is stored again first, or not read behind it, is not made
+(`WasmLocalFlow`'s liveness of every local). Once the merge gives a slot to several locals, a slot
+has loads of other values than the store's. Most are the `local.tee` of a value used off the stack
+at once, which the order of the operands and the null tests' branches leave.
+
+- **Where it asks**: in front of the first merge, where such a store keeps its slot from every local
+  live there; behind the last single-call-site move; in front of the ends of the frames, and in each
+  body those change until neither finds more, the rules leaving some again. hello-servlet's Worker:
+  666 B at the places the sink stood in already, 93 in front of the merge, 228 in the ends' rounds
+  (the same bytes as five turns over the whole module). A merge of the locals once more behind it: 4 B.
+- **Not on the way to the shake**, `sink(module, true)`: no slot has two values there. 2 to 108 B a
+  module, for 3 s of CPU of the 130 `shakeCore` takes on hello-mvcfn-spring's. The `--no-gc` backend
+  sinks behind its shake for it.
+- **A local that is never null keeps its stores while something reads it**: validation asks for one
+  in front of a load in its frame or one around it, whichever store the load reads. No module
+  measured has a dead one.
+- A store's `drop` stays where a call made the value: no call goes.
+
+Measured 2026-12-24 against `ab8465c9d`, raw / gzip -9:
+
+| | before | after |
+| --- | ---: | ---: |
+| hello-servlet's Worker | 179,334 / 86,511 | 178,349 / 86,131 |
+| hello-mvcfn `-Pspring`'s | 662,853 / 402,040 | 657,804 / 399,848 |
+| the same, `--optimize=size` | 4,291,903 / 1,502,272 | 4,098,407 / 1,490,840 |
+| mvcfn `-Pspring`'s | 1,358,463 / 749,708 | 1,345,561 / 744,815 |
+| the same, `--optimize=size` | 4,444,634 / 1,547,489 | 4,244,206 / 1,538,743 |
+| rest-controller's | 1,528,658 / 849,088 | 1,515,007 / 843,931 |
+| under `@EnableWebMvc` | 1,704,934 / 961,103 | 1,688,727 / 953,911 |
+| spring-boot-webmvc's | 3,322,637 / 1,916,855 | 3,284,015 / 1,904,197 |
+| its start-up left to the module | 3,652,795 / 1,933,313 | 3,612,010 / 1,920,451 |
+| spring-boot-rest-client's | 3,393,614 / 1,954,082 | 3,354,442 / 1,940,933 |
+| rest-controller's component | 1,594,794 / 881,866 | 1,581,842 / 876,182 |
+| spring-boot-webmvc's | 3,433,187 / 1,956,371 | 3,394,953 / 1,942,786 |
+| at `--optimize=size` | 13,402,946 / 3,970,026 | 12,860,009 / 3,953,624 |
+| at the default level | 23,957,261 / 4,880,228 | 23,633,191 / 4,867,582 |
+| spring-boot-rest-client's | 3,488,912 / 1,984,280 | 3,450,282 / 1,970,632 |
+| ci-spec corpus in one program, Preview 1 | 11,375,471 / 1,978,133 | 11,341,932 / 1,971,288 |
+| the same, `--optimize=size` | 3,719,260 / 1,301,396 | 3,697,835 / 1,295,067 |
+| the same, a component | 11,435,602 / 2,001,001 | 11,398,336 / 1,993,563 |
+
+At size without `closed` Spring's modules lose 4 % and not 1: half of mvcfn's 200,428 B are the
+stores in front of the merge, half the runs made functions (below), a run ending at a store: 563 more
+of them. Of 92 programs of the size report, the Java examples and the Workers 72 shrink, 20 are
+identical and none grows; java-http-server's Worker gains 450 B and the size report's zlib at
+`--optimize` 62 by `gzip -9` alone (zlib has both smaller). The first request under node 24, thread
+CPU, medians: spring-boot-webmvc's 324.7 -> 323.4 ms over 30 processes each in turn, mvcfn's 215.9 ->
+212.3 over 16, rest-controller's 211.1 -> 211.8 and hello-mvcfn's 107.3 -> 108.1 over 12. The liveness
+is 2.5 % of the CPU `shakeCore` takes on spring-boot-webmvc's, half of what it was with the locals
+asked for too whose one store dominates the last load.
+
+Not made: `P; local.set A; Q; local.get A`, Q leaving the stack as it is and the load the only one
+the store reaches, as `P; Q`. On the modules above: 324 B of hello-servlet's Worker, 5,112 of
+spring-boot-webmvc's, 38,580 of the ci-spec corpus at size.
+
+Pins: `WasmFrameEndsTest#stores` (one path of two, a loop's next round, a handler alone, of a call,
+one through the table and a throw, the branches on null, a table of labels, a tail call, a parameter,
+the never-null local), `WasmTreeShakerCorpusTest`.
 
 ### A parameter no body reads
 `am.ik.wasm.WasmUnusedParams.drop`, behind the sink and in front of the shake (GC backend; `--no-gc`
@@ -1688,8 +1751,9 @@ optimizing level (the operands' merge, at the size levels, and the indices by us
 code behind it) end in written once, a condition two tests make, an `if` instead of a block a
 `br_if` leaves, drops, stores nothing reads. The class lists the rules. It works on `WasmBodyTree`
 (frames in frames, branches naming frames) with the operand stack's heights, and goes round until a
-round saves nothing: the rules, the order of the operands (below), and, where those find no more,
-the values a transfer takes along. What the source does not say:
+round saves nothing: the rules, the order of the operands (below), where those find no more the
+values a transfer takes along, and then the body's locals (above, "A store no path reads"). What the
+source does not say:
 
 - **Last, because `WasmKeyedCallees` and `WasmTabledArms` read an arm by the `return` it ends in.**
   In front of the inliner or of the shake as well it costs: rest-controller's Worker +14,813 and
@@ -1772,8 +1836,8 @@ front of the move alone, 1,601,441 with `WasmLocalCopies`' place, 1,598,226 once
   runs of a quoted list is there to keep the stack shallow ([quoted-data.md](quoted-data.md), "A
   long list is built in runs"); without the bound the pass undid it, 1,000 symbols under one
   another's calls. 24 and no bound give -283 and -319 B on rest-controller's Worker.
-- Not made: at the size levels the merge of the locals has given A's slot to other values, and the
-  `tee` stays although none of its reads is of this one: that takes the locals' liveness.
+- At the size levels the merge of the locals has given A's slot to other values, and a `tee` is left
+  that no path reads (above, "A store no path reads").
 
 Measured 2026-12-24 against integration's `98c6e6251`, a region's cleanups once
 ([wasm-landing-pad-refresh.md](wasm-landing-pad-refresh.md), "The rethrow"), the ends, the null tests
@@ -1804,7 +1868,7 @@ under node 24 takes the same (thread CPU, the order the processes start in rotat
 rounds' differences and its 95 % interval): spring-boot-webmvc's -3.6 ms [-10.0, +5.6] of 255 over 99
 rounds, a copy of the module before beside it -3.1 [-11.8, +2.9]; rest-controller's -1.8 [-4.9, +2.4]
 of 211 over 24, the copy -1.0 [-3.1, +1.8]. The medians of 24 rounds, unpaired, had put Boot's 13 ms
-behind.
+behind. The sizes since then: above, "A store no path reads".
 
 Pins: `WasmFrameEndsTest`, `WasmTreeShakerCorpusTest`,
 `WasmLispCompilerTest#aLongQuotedListKeepsNoMoreThanOneRunOfCellsOnTheOperandStack`.
@@ -2099,8 +2163,8 @@ larger: raw 40,752,722 -> 40,685,411, gzip 15,665,079 -> 15,642,607 (larger on f
 smaller: hello-mvcfn's closed Worker on `webmvc-fn-lite` +605 B, guestbook at `size` +217, yavi-member +195, mvcfn at
 `size` +136). The ci-spec corpus as one program: 12,230,874 -> 12,223,222, at `size` 3,918,897 ->
 3,914,125, its components 12,300,821 -> 12,290,385 and 4,175,007 -> 4,171,455, the same 10,496 lines.
-With the ends, the null tests and the operands' order above in the same tree (`4e03fc0a3`), the figures
-of the user pages: Boot's Worker 3,322,637 / 1,916,855, its component 3,441,288 / 1,958,016,
+With the ends, the null tests and the operands' order above in the same tree (`4e03fc0a3`; since then
+above, "A store no path reads"): Boot's Worker 3,322,637 / 1,916,855, its component 3,441,288 / 1,958,016,
 rest-controller's Worker 1,528,658 / 849,088, mvcfn `-Pspring`'s 1,358,463 / 749,708, hello-mvcfn
 `-Pspring`'s 662,853 / 402,040; the 95 modules 39,136,673 / 15,459,501.
 Pins: `WasmTreeShakerTest#aClosureWhoseEveryCreatorIsShakenTakesItsLadderArmAlong` (a program with
@@ -2237,7 +2301,8 @@ arguments at `size`, the default level's answers and reports).
 
 ### The component WRAPPER: adapter + WASI surface
 The adapter and the `wasi:*` declarations follow the core through one chain, every step *observed*
-rather than declared (`WasmComponentBuilder.fixedSurface`, base variant only): the core's surviving
+rather than declared (`WasmComponentBuilder.fixedSurface`; its `Variant` is the block and the adapter
+narrowed: the base's, or a served component's block and preview1 bridge): the core's surviving
 `wasi_snapshot_preview1` imports become exactly the adapter's exports, the adapter is shaken
 **including its own `"w"` imports**, the surviving `"w"` names select their entries in `W_MEMBERS`,
 and `ComponentImportBlock.prune` cuts the import blob to the members those name -- functions and
@@ -2270,8 +2335,13 @@ types inside an interface, since 2026-11-25 (`.kb/wasi-component.md`, "The prune
   functions back through the parser.
 - **`--emit-wit` moves with it** (`WasmComponentBuilder.wasiMembers` is the same map); package
   order follows the world's first references, as `wasm-tools component wit` prints them.
-- **Serve is deliberately NOT pruned** (`WasmServeComponentBuilder` keeps its fixed block constants
-  and embeds the preview1 bridge whole).
+- **A served component imports what its core module reaches** (2026-12-24): a handler that fetches
+  nothing imports no `wasi:http/client`, one that reads no clock no `wasi:clocks`; the bridge names
+  its imports from `W_MEMBERS` (`WitOracleE2eTest#serveComponentWitMatchesWasmToolsModuloTheRestoredUseClause`).
+- **What the program itself binds is cut by member too** (`importedBy`, `Import.narrowedTo`): a
+  function, a built-in, a drop the core no longer imports is in no instance type and is not lowered.
+  "The program makes nothing of this import" is refused before that cut (`rejectUnusedUserImports`),
+  so shaking never raises it.
 
 **The last fixed costs.** **`wasi:cli/stderr`, 185 B**: fd 2 is the RESERVED `*error-output*`
 handle (`StreamDesignators.STANDARD_ERROR_HANDLE` alone), so "can this program present fd 2" is a
@@ -2291,8 +2361,8 @@ drift). **The floor**: the synchronous
 `stream.write`/`future.read` built-ins sit behind `component-model-more-async-builtins`, not
 default-on, while **rontolisp's contract is that a component runs with ZERO flags** -- so the
 adapter's stream/future/waitable trio (~279 B) stays; when that gate opens, drop it from
-`adapter.wat` and the async keyword from those two canons. The `"w"` field names (~232 B) are
-deliberately left long.
+`adapter.wat` and the async keyword from those two canons. The names all of this is wired by cost
+next to nothing: `.kb/wasi-component.md`, "The names the core modules are wired by".
 
 **Decoder correctness** rests on the backend emitting (a) no `call_indirect`/element segments --
 first-class calls go through dispatch functions with direct `call` -- and (b) a finite, enumerated
@@ -2302,9 +2372,11 @@ opcode set (`0xFB` GC ops, `0xFD` SIMD via `skipSimd`, `0xFC` saturating truncat
 
 **Why renumbering the core is invisible to the wrapper**: every linkage is by NAME. The wrapper
 reaches in only through `alias core func (instance N) "name"` (`ComponentWriter.aliasCoreFunc`), and
-everything it names is a core EXPORT, hence already a shaker root; the core's imports are satisfied
-`from-exports`, so a dropped import leaves one unused name in the map. The memory import is kept
-verbatim with every other non-function import.
+everything it names is a core EXPORT, hence already a shaker root; what it supplies is what the core
+still imports. The memory import is kept verbatim with every other non-function import.
+**An export nothing aliases is a root for nothing**: a served core exported `run` and
+`__ronto_alloc`, a `--no-gc` component's `__ronto_alloc*`; component mode exports what the wrapper
+names and no more.
 
 ## What an external optimizer still finds, and what it is made of
 
