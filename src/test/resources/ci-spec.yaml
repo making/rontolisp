@@ -4416,12 +4416,10 @@ cases:
     sbcl: 'deviation: slot lookup matches the base slot name across packages (macros/slot-value.md)'
     source: |
       ;; rove's make-reporter names its class by INTERNING it: (make-instance
-      ;; (intern (format nil "~A-~A" style '#:reporter) package) ...). The compile
-      ;; paths carry no package registry at run time, so intern always builds the
-      ;; single-colon EXTERNAL spelling (CI-RCD:SPEC-REP) while the class is
-      ;; registered as CI-RCD::SPEC-REP -- every generated designator dispatch
-      ;; (make-instance, find-class, typep, subtypep, the condition-class arm of
-      ;; error) answers to both, so the class need not be exported.
+      ;; (intern (format nil "~A-~A" style '#:reporter) package) ...). The interned
+      ;; name is the class's own symbol, exported or not, which every generated
+      ;; designator dispatch (make-instance, find-class, typep, subtypep, the
+      ;; condition-class arm of error) compares with.
       (defpackage :ci-rcd (:use :cl))
       (in-package :ci-rcd)
       (defclass spec-rep () ((s :initarg :s)))
@@ -5850,10 +5848,14 @@ cases:
       (print (list (equal (funcall #'rontolisp:version) (rontolisp:version))
                    (stringp (getf (apply #'rontolisp:version nil) :version))))
       (print (mapcar #'rontolisp:json-stringify (mapcar #'rontolisp:json-parse (list "[1,2]" "\"a\""))))
+      ;; A call answers one value, whatever a form in front of it published.
+      (print (list (length (multiple-value-list (progn (values 8 9) (rontolisp:version))))
+                   (length (multiple-value-list (progn (values 8 9) (rontolisp:make-mutex))))))
     expected: |
       (:OK :OK :OK)
       (T T)
       ("[1,2]" "\"a\"")
+      (1 1)
   - name: future-combinators-signal-a-type-error-over-a-non-future
     sbcl: 'extension: the rontolisp package'
     # rontolisp:then, then*, catch and finally of a first argument that is no future are
@@ -10595,7 +10597,7 @@ cases:
         (let ((cube (linalg:reshape (linalg:arange 8) '(2 2 2))))
           (print (linalg:add cube 10))
           (print (linalg:sum cube))
-          (print (linalg:amax cube))
+          (print (multiple-value-list (progn (values 8 9) (linalg:amax cube))))
           (print (linalg:array-equal (linalg:flatten cube) (linalg:arange 8)))))
       (ci-linalg-rank-n)
     expected: |
@@ -10630,7 +10632,7 @@ cases:
       5.0
       #d(((10.0 11.0) (12.0 13.0)) ((14.0 15.0) (16.0 17.0)))
       28.0
-      7.0
+      (7.0)
       T
   # linalg numpy-style broadcasting: two arrays of different shapes align their
   # trailing axes, and an axis of extent 1 (or a missing leading axis) stretches
@@ -10960,7 +10962,9 @@ cases:
           (print (vec:mul a b))
           (print (vec:scale a 2))
           (print (vec:dot a b))
-          (print (vec:sum a)))
+          (print (vec:sum a))
+          ;; A kernel answers one value, whatever a form in front of it published.
+          (print (multiple-value-list (progn (values 8 9) (vec:dot a b)))))
         (print (vec:aref (vec:add #d(10.0 20.0) #d(1.0 2.0)) 1))
         (print (vec:length (vec:arange 5)))
         (print (vec:to-list (vec:arange 4)))
@@ -10981,6 +10985,7 @@ cases:
       #d(2.0 4.0 6.0)
       32.0
       6.0
+      (32.0)
       22.0
       5
       (0.0 1.0 2.0 3.0)
@@ -11560,7 +11565,7 @@ cases:
           (print (geom:centroid b))
           (print (geom:bounds-extent (geom:bounds b)))
           (print (geom:mesh-triangle-count b))
-          (print (length (geom:wireframe b)))
+          (print (mapcar #'length (multiple-value-list (progn (values 8 9) (geom:wireframe b)))))
           (print (eq (geom:mesh b) (geom:mesh b)))
           (print (array-element-type (geom:mesh b)))
           (print (array-element-type (geom:vertices-of b))))
@@ -11590,7 +11595,7 @@ cases:
       #f(0.0 0.0 0.0)
       #f(100.0 200.0 300.0)
       12
-      72
+      (72)
       T
       SINGLE-FLOAT
       SINGLE-FLOAT
@@ -16926,6 +16931,40 @@ cases:
       (print (multiple-value-list (block b (return-from b (values 1 2)))))
       (print (multiple-value-list (catch 'c (throw 'c (values 1 2)))))
       (print (multiple-value-list (dolist (x '(1 2)) (when (= x 2) (return (values x 9))))))
+      ; An operator that answers one value hands on nothing a form before it
+      ; published, as a consumer's producer or as a tail: prints those that do.
+      (defmacro ci-svc-extra (&rest forms)
+        `(print (append ,@(mapcar (lambda (form)
+                                    `(let ((p (multiple-value-list (progn (values 8 9) ,form)))
+                                           (f (multiple-value-list (funcall (lambda () (values 8 9) ,form)))))
+                                       (if (or (cdr p) (cdr f)) (list ',(if (consp form) (car form) form)) nil)))
+                                  forms))))
+      (define-symbol-macro ci-svc-gs (values 1 2))
+      (ci-svc-extra (cadr '(1 2)) (cddr '(1 2)) (caddr '(1 2 3)) (cdddr '(1 2 3)) (caar '((1)))
+                    (complement #'car) (documentation 'car 'function) (format nil "abc")
+                    (make-condition 'error) (make-sequence 'list 1) (slot-exists-p 1 'a) (typep 1 'integer)
+                    (concatenate 'string "ab" "cd") (string-upcase "abc") (subseq "abc" 1)
+                    (dotimes (i 1) (values 8 9) (return)) (block b (values 8 9) (return-from b))
+                    (restart-bind ((r (lambda () 1))) (values 8 9) 3)
+                    (with-output-to-string (s (make-array 0 :element-type 'character :fill-pointer t :adjustable t))
+                      (values 8 9) 3)
+                    (list ci-svc-gs) (symbol-macrolet ((s (values 1 2))) (list s))
+                    (with-accessors ((s ci-svc-two1)) 1 (list s)) (eval '(when (values t 2))))
+      ; A symbol macro's expansion, a restart's clause, setf of a values place, a
+      ; symbol loop and time answer every value.
+      (ci-svc-p ci-svc-gs (funcall (lambda () ci-svc-gs)) (symbol-macrolet ((s (values 1 2))) s)
+                (with-accessors ((s ci-svc-two1)) 1 s)
+                (restart-case (invoke-restart 'r 1) (r (x) (values x 2)))
+                (with-simple-restart (r "r") (invoke-restart 'r))
+                (let (a b) (setf (values a b) (floor 7 2))) (setf (values) (floor 7 2))
+                (do-external-symbols (s :cl-user (values 1 2))) (do-all-symbols (s) (return (values 2 (symbolp s))))
+                (with-output-to-string (*standard-output* (make-array 0 :element-type 'character :fill-pointer t :adjustable t))
+                  (let ((*trace-output* *standard-output*)) (time (floor 7 2)))))
+      ; A key or a variable named as an exit is none.
+      (print (list (case 'throw ((return throw) 1) (t 2)) (let ((return 5)) (list return))
+                   (funcall (lambda (throw a) (list throw a)) 3 4)
+                   (multiple-value-bind (return z) (values 5 6) (list return z))
+                   (prog (return) (setq return 3) (return return))))
     expected: |
       ((1 T) (3 1) (1 T) (1 T) (1 T) (1 T) (1 T) (1 T) (3 1) (1 T) (1 T) (1 T) (3 1) (1 T) (1 T) (1 T))
       (6)
@@ -16967,6 +17006,9 @@ cases:
       (1 2)
       (1 2)
       (2 9)
+      NIL
+      ((1 2) (1 2) (1 2) (1 6) (1 2) (NIL T) (3 1) NIL (1 2) (2 T) (3 1))
+      (1 (5) (3 4) (5 6) 3)
   - name: a-cleanup-a-return-from-runs-is-outside-every-handler-it-left
     source: |
       ; A return-from leaving an unwind-protect runs the cleanup once, outside the
@@ -17839,7 +17881,7 @@ cases:
       ;; string / symbol-name do -- the compiled backends used to drop only a
       ;; LEADING keyword colon, so (string-downcase 'pkg::test) kept "pkg::".
       ;; sxql renders a column name with that call (mito's migration DDL).
-      (defpackage :sym-api-other (:use :cl))
+      (defpackage :sym-api-other (:use :cl) (:export #:grade #:octet #:*rate* #:twice #:put))
       (print (list (string-downcase 'sym-api-other::test)
                    (string-upcase 'sym-api-other::test)
                    (string-capitalize 'sym-api-other::test)
@@ -17891,6 +17933,34 @@ cases:
       (print (funcall (fdefinition (list 'setf (intern "SYM-API-OTHER:PLACE-OF"))) 1 2))
       (setf (symbol-function (intern "SYM-API-OTHER:FN-OF")) (lambda (x) (list :fn-of-new x)))
       (print (list (sym-api-other::fn-of 3) (funcall 'sym-api-other::fn-of 4)))
+      ;; So is a variable's, a datum's and a class's, which every class designator takes,
+      ;; and an exported symbol, with its two colons, is the one of one colon.
+      (defvar sym-api-other::*unit* 7)
+      (defvar sym-api-other:*rate* 3)
+      (defun sym-api-other:twice (x) (* 2 x))
+      (defun (setf sym-api-other:put) (value x) (list :put value x))
+      (defclass sym-api-other::shape () ((side :initarg :side)))
+      (defstruct (sym-api-other::pin (:constructor sym-api-pin)) tip)
+      (define-condition sym-api-other::trouble (error) ((why :initarg :why :reader sym-api-why)))
+      (deftype sym-api-other::small () '(integer 0 9))
+      (deftype sym-api-other:grade () '(integer 0 9))
+      (deftype sym-api-other:octet () '(unsigned-byte 8))
+      (destructuring-bind (unit datum shape pin trouble small grade octet rate twice put)
+          (mapcar (lambda (name) (intern (concatenate 'string "SYM-API-OTHER:" name)))
+                  '("*UNIT*" "DATUM" "SHAPE" "PIN" "TROUBLE" "SMALL" "GRADE" ":OCTET" ":*RATE*" ":TWICE"
+                    ":PUT"))
+        (print (list unit datum shape pin trouble small grade octet rate twice))
+        (print (list (boundp unit) (symbol-value unit) (progn (set unit 8) sym-api-other::*unit*)
+                     (progv (list unit) '(9) (symbol-value 'sym-api-other::*unit*))
+                     (assoc datum '((sym-api-other::datum . 1))) (eq shape 'sym-api-other::shape)))
+        (print (list (type-of (make-instance shape)) (class-name (find-class shape))
+                     (typep (make-instance 'sym-api-other::shape) shape) (typep (sym-api-pin) pin)
+                     (handler-case (error trouble :why 5) (sym-api-other::trouble (c) (sym-api-why c)))
+                     (type-of (make-condition trouble)) (subtypep trouble 'error)
+                     (typep 4 small) (typep 4 grade)
+                     (array-element-type (make-array 1 :element-type octet))))
+        (print (list (symbol-value rate) (funcall twice 4)
+                     (funcall (fdefinition (list 'setf put)) 1 2))))
     expected: |
       "FOO"
       "BAR"
@@ -17938,6 +18008,10 @@ cases:
       (T T)
       (:PLACE-OF 1 2)
       ((:FN-OF-NEW 3) (:FN-OF-NEW 4))
+      (SYM-API-OTHER::*UNIT* SYM-API-OTHER::DATUM SYM-API-OTHER::SHAPE SYM-API-OTHER::PIN SYM-API-OTHER::TROUBLE SYM-API-OTHER::SMALL SYM-API-OTHER:GRADE SYM-API-OTHER:OCTET SYM-API-OTHER:*RATE* SYM-API-OTHER:TWICE)
+      (T 7 8 9 (SYM-API-OTHER::DATUM . 1) T)
+      (SYM-API-OTHER::SHAPE SYM-API-OTHER::SHAPE T T 5 SYM-API-OTHER::TROUBLE T T T (UNSIGNED-BYTE 8))
+      (3 8 (:PUT 1 2))
   - name: macroexpand-of-iteration-answers-standard-operators
     source: |
       ;; A code walker (arnesi's) knows block and tagbody and has to meet the block a

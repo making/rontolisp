@@ -318,8 +318,8 @@ final class JvmSymbolApiCompiler {
 
 	/**
 	 * Has the class's {@code intern} pass every name through {@code ownSpelling}
-	 * ({@link JvmEvalRuntimeBuilder#OWN_SPELLING_NAME}). Which names the registry answers
-	 * is known once every body has been emitted, the helper among them.
+	 * ({@link JvmEvalRuntimeBuilder#OWN_SPELLING_NAME}). Which names the program holds is
+	 * known once every body has been emitted, the helper among them.
 	 * @param ctx a context of the class
 	 * @param ownSpelling the method
 	 */
@@ -852,8 +852,10 @@ final class JvmSymbolApiCompiler {
 		JvmExprCompiler.compileExpr(parts.get(1), ctx, className);
 		ctx.body.checkcast(ctx.stringClass);
 		ctx.body.invokevirtual(JvmEmitHelper.stringMethod(ctx, "concat", "(Ljava/lang/String;)Ljava/lang/String;"));
-		// A place built at run time may hold one colon for an internal function's two.
-		if (ctx.linked || ctx.functions.keySet().stream().anyMatch(DesignatorSpellings::internalPlaceName)) {
+		// A place built at run time may hold the other number of colons.
+		if (ctx.linked || ctx.functions.keySet()
+			.stream()
+			.anyMatch(name -> DesignatorSpellings.placeTakesOther(name, ctx.nameAsGiven))) {
 			ctx.body
 				.invokestatic(ctx.sharedHelpers.computeIfAbsent(JvmEvalRuntimeBuilder.OWN_SPELLING_NAME, name -> ctx.cp
 					.methodRef(ctx.cp.classEntry(className), name, JvmEvalRuntimeBuilder.OWN_SPELLING_DESC)));
@@ -984,6 +986,7 @@ final class JvmSymbolApiCompiler {
 	 */
 	static void emitSymbolIsTest(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
 		List<LispVal> parts = cons.toList();
+		ctx.testedNames.add(symbolIsName(cons));
 		JvmEmitHelper.compileUnspelledLiteral(symbolIsName(cons), ctx);
 		JvmExprCompiler.compileExpr(parts.get(1), ctx, className);
 		ctx.body.invokevirtual(ctx.objectEquals);

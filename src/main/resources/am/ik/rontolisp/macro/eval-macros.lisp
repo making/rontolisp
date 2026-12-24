@@ -148,7 +148,8 @@
 
 (defun %eval-row-declare (args env) nil)
 
-(defun %eval-row-load-time-value (args env) (car args))
+(defun %eval-row-load-time-value (args env)
+  `(let ((%eval-first ,(car args))) %eval-first))
 
 (defun %eval-row-with-compilation-unit (args env) (cons 'progn (cdr args)))
 

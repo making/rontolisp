@@ -68,6 +68,7 @@ import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.macro.SlotProtocol;
 import am.ik.rontolisp.macro.SpecialVarCollector;
+import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.compiler.BuiltinCallArity;
 import am.ik.rontolisp.compiler.BuiltinFunctionWrappers;
 import am.ik.rontolisp.compiler.ShadowedBuiltins;
@@ -1428,7 +1429,7 @@ public final class LispEvaluator {
 	 * {@code emitMacroGeneratedDeftypes}).
 	 * @return the registered deftype names
 	 */
-	public java.util.Set<String> deftypeNames() {
+	public List<String> deftypeNames() {
 		return this.closRegistry.deftypeNames();
 	}
 
@@ -10349,7 +10350,9 @@ public final class LispEvaluator {
 	 */
 	LispVal evalAtom(LispVal expr, Environment env) {
 		if (expr instanceof LispSymbol sym) {
-			return singleValue(evalSymbolRef(sym, env));
+			LispVal expansion = symbolMacroPlace(sym.name(), env);
+			// A global symbol macro answers every value of its expansion.
+			return expansion != null ? eval(expansion, env) : singleValue(evalSymbolRef(sym, env));
 		}
 		return switch (expr) {
 			case LispSymbol sym -> singleValue(evalSymbolRef(sym, env));
@@ -12873,7 +12876,7 @@ public final class LispEvaluator {
 				ensureRestartRuntimeLoaded();
 				return builtinMacroExpansion(cons, LispMacroExpander::expandWithSimpleRestart, false);
 			case LispNames.TIME:
-				return builtinMacroExpansion(cons, LispMacroExpander::expandTime);
+				return builtinMacroExpansion(cons, LispMacroExpander::expandTimeAnsweringEveryValue);
 			case LispNames.FIFTH:
 				if (cons.properLength() != 2) {
 					break;
@@ -13211,17 +13214,6 @@ public final class LispEvaluator {
 				return builtinMacroExpansion(cons, LispMacroExpander::expandDpb);
 			case LispNames.DESTRUCTURING_BIND:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandDestructuringBind);
-			case LispNames.FFLOOR:
-			case LispNames.FCEILING:
-			case LispNames.FROUND:
-			case LispNames.FTRUNCATE:
-				// (ffloor a [b]) -> (float (floor a [b])): the same exact quotient
-				// floor/ceiling/round/truncate already compute (the case above), with
-				// only the primary value floated. The remainder, reached only
-				// through a multiple-value consumer, is handled by
-				// LispMacroExpander#lowerMvProducer before this dispatch is ever
-				// reached.
-				return builtinMacroExpansion(cons, LispMacroExpander::expandFFamily);
 			case LispNames.LIST_STAR:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandListStar);
 			case LispNames.ACONS:
@@ -14786,9 +14778,33 @@ public final class LispEvaluator {
 	private LispVal multipleValueConsumerExpansion(LispCons cons,
 			java.util.function.Function<LispCons, LispVal> expander) {
 		if (this.methodedProducerDispatch.isEmpty()) {
-			return builtinMacroExpansion(cons, expander, true, true);
+			return builtinMacroExpansion(cons, consumer -> expander.apply(readingSymbolMacros(consumer)), true, true);
 		}
-		return expander.apply((LispCons) dispatchingMethodedProducers(cons));
+		return expander.apply(readingSymbolMacros((LispCons) dispatchingMethodedProducers(cons)));
+	}
+
+	/**
+	 * A multiple-value consumer whose producer names a global symbol macro, the producer
+	 * inside a {@code symbol-macrolet} of nothing. The consumer's expansion takes a name
+	 * for a variable, one value it need not read the channel behind, except in the body
+	 * of a form that binds symbol macros.
+	 */
+	private LispCons readingSymbolMacros(LispCons consumer) {
+		if (this.globalSymbolMacros.isEmpty() || !consumer.isProperList()) {
+			return consumer;
+		}
+		String op = ((LispSymbol) consumer.car()).name();
+		List<LispVal> parts = consumer.toList();
+		int first = LispNames.MULTIPLE_VALUE_LIST.equals(op) || LispNames.QUIET_MULTIPLE_VALUE_LIST_INTERNAL.equals(op)
+				|| LispNames.MULTIPLE_VALUE_PROG1.equals(op) ? 1 : 2;
+		int end = LispNames.MULTIPLE_VALUE_CALL.equals(op) ? parts.size() : Math.min(first + 1, parts.size());
+		for (int i = first; i < end; i++) {
+			if (SymbolCensus.apart(List.of(parts.get(i))).holdsAny(this.globalSymbolMacros::containsKey)) {
+				parts.set(i,
+						consList(List.of(new LispSymbol(LispNames.SYMBOL_MACROLET), LispNil.INSTANCE, parts.get(i))));
+			}
+		}
+		return (LispCons) LispCons.rebuiltList(consumer, parts);
 	}
 
 	/**
@@ -15993,7 +16009,7 @@ public final class LispEvaluator {
 		ensureUiopSetfPlaceLoaded(cons);
 		ensureUsocketSetfPlaceLoaded(cons);
 		if (this.setfExpanders.isEmpty()) {
-			return LispMacroExpander.expandSetf(cons, this.structAccessors, this.closRegistry);
+			return LispMacroExpander.expandSetfAnsweringEveryValue(cons, this.structAccessors, this.closRegistry);
 		}
 		List<LispVal> parts = cons.toList();
 		if (parts.size() > 3 && parts.size() % 2 == 1) {
@@ -16011,7 +16027,7 @@ public final class LispEvaluator {
 				&& lookupSetfExpander(accessor.name()) != null) {
 			return expandUserSetfPlace(place, parts.get(2));
 		}
-		return LispMacroExpander.expandSetf(cons, this.structAccessors, this.closRegistry);
+		return LispMacroExpander.expandSetfAnsweringEveryValue(cons, this.structAccessors, this.closRegistry);
 	}
 
 	/**

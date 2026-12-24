@@ -4,6 +4,9 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.IntPredicate;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 /**
  * Which emitted function MAKES each function value: the funcIds Pass 2 materializes as a
@@ -24,7 +27,9 @@ import java.util.Set;
  * {@code _start} (Pass 2b, its top-level chunks included -- each is called from
  * {@code _start} directly), a lambda (Pass 2c). A body compiled while one of those is
  * open -- an async lambda's resume halves, a top-level chunk -- is reached only through
- * code that unit emitted, so crediting the unit is never later than the truth. A value
+ * code that unit emitted, so crediting the unit is never later than the truth. A function
+ * several sites call and the first to ask compiles (a quoted datum's builder) is a unit
+ * of its own ({@link #enter}): the first to ask may be the one nothing reaches. A value
  * made while no unit is open is {@link #UNATTRIBUTED}: made unconditionally.
  */
 final class WasmValueMakers {
@@ -38,6 +43,10 @@ final class WasmValueMakers {
 
 	private final Map<String, Set<Integer>> spellers = new HashMap<>();
 
+	private final Map<String, Set<Integer>> testers = new HashMap<>();
+
+	private Set<String> walked = Set.of();
+
 	/**
 	 * Opens the unit every value noted until {@link #close} is credited to.
 	 * @param funcIndex the module index (before host-import injection) of the function
@@ -45,6 +54,17 @@ final class WasmValueMakers {
 	 */
 	void open(int funcIndex) {
 		this.unit = funcIndex;
+	}
+
+	/**
+	 * Opens a unit within the open one, for a body compiled while that one is.
+	 * @param funcIndex the module index of the function being compiled
+	 * @return the unit open so far, which {@link #open} takes back
+	 */
+	int enter(int funcIndex) {
+		int outer = this.unit;
+		this.unit = funcIndex;
+		return outer;
 	}
 
 	/** Closes the open unit: a value noted now is {@link #UNATTRIBUTED}. */
@@ -69,13 +89,44 @@ final class WasmValueMakers {
 	}
 
 	/**
-	 * The functions whose bodies hold a literal.
-	 * @param spelling the literal's spelling
-	 * @return the functions ({@link #UNATTRIBUTED} among them for a literal spelled
-	 * outside any unit)
+	 * Records the spellings a package walk makes at run time, whichever function asks for
+	 * them. No literal holds one.
+	 * @param spellings the spellings
+	 */
+	void noteWalked(Set<String> spellings) {
+		this.walked = spellings;
+	}
+
+	/**
+	 * Records that the open unit compares a run-time name with {@code name}, which it
+	 * hands to nothing (a {@code %symbol-is} test).
+	 * @param name the name compared with
+	 */
+	void noteTested(String name) {
+		this.testers.computeIfAbsent(name, k -> new HashSet<>()).add(this.unit);
+	}
+
+	/**
+	 * Whether a function holds a symbol, as a literal or to compare a run-time name with.
+	 * @param symbol the spellings asked about
+	 * @param kept the functions asked, by module index
+	 * @return whether one of them, or code outside any unit, holds one
+	 */
+	boolean holdsSymbol(Predicate<String> symbol, IntPredicate kept) {
+		return Stream.of(this.spellers, this.testers)
+			.flatMap(holders -> holders.entrySet().stream())
+			.anyMatch(held -> symbol.test(held.getKey())
+					&& held.getValue().stream().anyMatch(unit -> unit == UNATTRIBUTED || kept.test(unit)));
+	}
+
+	/**
+	 * The functions that hand out a spelling.
+	 * @param spelling the spelling
+	 * @return the functions whose bodies hold it ({@link #UNATTRIBUTED} for a literal
+	 * spelled outside any unit, and for one a package walk makes)
 	 */
 	Set<Integer> spellers(String spelling) {
-		return this.spellers.getOrDefault(spelling, Set.of());
+		return this.walked.contains(spelling) ? Set.of(UNATTRIBUTED) : this.spellers.getOrDefault(spelling, Set.of());
 	}
 
 	/**

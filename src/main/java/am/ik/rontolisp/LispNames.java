@@ -6237,10 +6237,7 @@ public final class LispNames {
 	 *
 	 * <p>
 	 * Lite deviation: CL returns {@code (values defaulted-new-name old-truename
-	 * new-truename)} and this returns the defaulted new name only, the same rule
-	 * {@link #ENSURE_DIRECTORIES_EXIST} follows -- a prelude defun's secondary values
-	 * would not survive the function boundary on the compile paths, so promising them
-	 * would be the lie.
+	 * new-truename)} and this returns the defaulted new name only.
 	 */
 	public static final String RENAME_FILE = "RENAME-FILE";
 
@@ -11394,8 +11391,7 @@ public final class LispNames {
 	 *
 	 * <p>
 	 * Lite deviation: Common Lisp returns {@code (values pathspec created)} and this
-	 * returns the pathspec only -- a prelude defun's secondary value would not survive
-	 * the function boundary on the compile paths, so promising one would be the lie.
+	 * returns the pathspec only.
 	 */
 	public static final String ENSURE_DIRECTORIES_EXIST = "ENSURE-DIRECTORIES-EXIST";
 

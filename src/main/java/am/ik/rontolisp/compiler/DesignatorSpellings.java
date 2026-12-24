@@ -7,6 +7,8 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 import am.ik.rontolisp.ClosRegistry;
+import am.ik.rontolisp.LispLayout;
+import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.PackageRegistry;
 
 /**
@@ -52,13 +54,12 @@ public final class DesignatorSpellings {
 	public static List<String> of(String name, boolean symbolBuilders) {
 		List<String> spellings = new ArrayList<>();
 		spellings.add(name);
-		// A run-time intern of an internal name spelled with ONE colon answers the
-		// function's own name (internalName), so that spelling reaches the function just
-		// as its canonical name does.
-		int q = name.indexOf("::");
-		String oneColon = q > 0 ? name.substring(0, q) + name.substring(q + 1) : null;
-		if (oneColon != null) {
-			spellings.add(oneColon);
+		// A run-time intern answers the function's own name for the one with the other
+		// number of colons (functionTakesOther), so that spelling reaches the function
+		// just as its canonical name does.
+		String other = otherSpelling(name);
+		if (other != null) {
+			spellings.add(other);
 		}
 		// (intern "EX-FN" :pkg) spells only the MEMBER name at compile time; the run
 		// time assembles the qualified one.
@@ -70,8 +71,8 @@ public final class DesignatorSpellings {
 		if (symbolBuilders) {
 			// (intern "RUN" pkg) -- clack's handler discovery -- spells "RUN" framed.
 			spellings.add("\"" + name + "\"");
-			if (oneColon != null) {
-				spellings.add("\"" + oneColon + "\"");
+			if (other != null) {
+				spellings.add("\"" + other + "\"");
 			}
 			spellings.add("\"" + member + "\"");
 			// (uiop:symbol-call :pkg :member) spells both halves as keywords; the
@@ -101,39 +102,95 @@ public final class DesignatorSpellings {
 	}
 
 	/**
-	 * Whether a run-time {@code intern} has to answer {@code name} for its one-colon
-	 * spelling: {@code name} is an internal function's, {@code PKG::NAME}, which a
-	 * builder that does not know what the package exports spells {@code PKG:NAME}. The
-	 * symbol API and the function registry then hold the one spelling. A {@code %} name
-	 * of a pre-seeded package is the implementation's own, which only a program spelling
-	 * it asks for.
+	 * A package-qualified name with the other number of colons, which names the same
+	 * symbol: a builder that does not know what the package exports spells one, and a
+	 * program may write two whether the name is exported or not.
+	 * @param name a canonical name, a function's of a {@code (setf place)} included
+	 * @return {@code PKG:NAME} of {@code PKG::NAME} and the other way round, or null of a
+	 * name without a package
+	 */
+	private static @Nullable String otherSpelling(String name) {
+		int colon = name.startsWith("#:") ? -1 : name.indexOf(':');
+		if (colon <= 0) {
+			return null;
+		}
+		return name.substring(0, colon + 1) + name.substring(name.startsWith("::", colon) ? colon + 2 : colon);
+	}
+
+	/**
+	 * Whether a run-time {@code intern} has to answer {@code name}, a function's, for its
+	 * other spelling, so that the symbol API and the function registry hold the canonical
+	 * one alone. A pre-seeded package's is spelled with one colon wherever its designator
+	 * is computed, any other name only as given. A {@code %} name of such a package is
+	 * the implementation's own, which only a program spelling it asks for.
 	 * @param name the canonical name of a function the registry answers
 	 * @param spelledLiterals the spellings Pass 2 emitted as runtime values
 	 * @param symbolBuilders whether the program contains a symbol builder
 	 * @param setfNamesBuilt whether the program maps a {@code (setf place)} list built at
 	 * run time onto its function
-	 * @return whether the module's {@code intern} looks past the one colon for it
+	 * @param asGiven {@link RuntimeNameProducers#anyNameAsGiven}
+	 * @return whether the module's {@code intern} tries the other colons for it
 	 */
-	public static boolean internalName(String name, Set<String> spelledLiterals, boolean symbolBuilders,
-			boolean setfNamesBuilt) {
+	public static boolean functionTakesOther(String name, Set<String> spelledLiterals, boolean symbolBuilders,
+			boolean setfNamesBuilt, boolean asGiven) {
 		String place = ClosRegistry.setfPlaceOfFunctionName(name);
 		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(place != null ? place : name);
-		return qn != null && qn.internal()
-				&& (!qn.member().startsWith("%") || !PackageRegistry.isBuiltinPackageName(qn.pkg())
-						|| anySpelled(name, spelledLiterals, symbolBuilders, setfNamesBuilt));
+		if (qn == null || !PackageRegistry.isBuiltinPackageName(qn.pkg())) {
+			return qn != null && asGiven;
+		}
+		return builtWithOneColon(qn)
+				? !qn.member().startsWith("%") || anySpelled(name, spelledLiterals, symbolBuilders, setfNamesBuilt)
+				: spelledLiterals.contains("\"" + otherSpelling(name) + "\"");
 	}
 
 	/**
-	 * Whether {@code name} is the function of a {@code (setf place)} whose place is an
-	 * internal name: a list built at run time may hold that place with one colon.
-	 * @param name the canonical name of a function
-	 * @return whether the name the list maps to is asked for as {@link #internalName}'s
-	 * are
+	 * Whether a computed designator of a pre-seeded package spells the name with one
+	 * colon: an internal one, but for {@code cl-user}'s, which a lowering qualifies
+	 * itself.
 	 */
-	public static boolean internalPlaceName(String name) {
+	private static boolean builtWithOneColon(PackageRegistry.QualifiedName qn) {
+		return qn.internal() && !LispNames.CL_USER_PKG.equalsIgnoreCase(qn.pkg());
+	}
+
+	/**
+	 * Whether a literal is a symbol a run-time {@code intern} has to answer for its other
+	 * spelling, as {@link #functionTakesOther} asks of a function's name: a variable's, a
+	 * class's, a datum's. A symbol of a pre-seeded package is the implementation's own,
+	 * unless a string of the program holds its other spelling or, for an internal one, a
+	 * string or a package-less designator its name.
+	 * @param literal a spelling Pass 2 emitted
+	 * @param spelledLiterals every spelling Pass 2 emitted as a runtime value
+	 * @param asGiven {@link RuntimeNameProducers#anyNameAsGiven}
+	 * @return whether the module's {@code intern} tries the other colons for it
+	 */
+	public static boolean symbolTakesOther(String literal, Set<String> spelledLiterals, boolean asGiven) {
+		if (literal.startsWith("\"") || literal.startsWith(LispLayout.CLASS_TAG_PREFIX)
+				|| literal.startsWith(LispLayout.STRUCT_TAG_PREFIX)
+				|| literal.startsWith(ClosRegistry.SETF_FUNCTION_PREFIX)) {
+			return false;
+		}
+		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(literal);
+		if (qn == null || !PackageRegistry.isBuiltinPackageName(qn.pkg())) {
+			return qn != null && asGiven;
+		}
+		return spelledLiterals.contains("\"" + otherSpelling(literal) + "\"")
+				|| builtWithOneColon(qn) && (spelledLiterals.contains("\"" + qn.member() + "\"")
+						|| spelledLiterals.contains(":" + qn.member()) || spelledLiterals.contains("#:" + qn.member()));
+	}
+
+	/**
+	 * Whether {@code name} is the function of a {@code (setf place)} whose place a list
+	 * built at run time may hold in its other spelling: {@code intern} answers it for the
+	 * one it is given where the program holds the place's symbol nowhere.
+	 * @param name the canonical name of a function
+	 * @param asGiven {@link RuntimeNameProducers#anyNameAsGiven}
+	 * @return whether the name the list maps to is asked for as
+	 * {@link #functionTakesOther}'s are
+	 */
+	public static boolean placeTakesOther(String name, boolean asGiven) {
 		String place = ClosRegistry.setfPlaceOfFunctionName(name);
 		PackageRegistry.QualifiedName qn = place == null ? null : PackageRegistry.splitQualified(place);
-		return qn != null && qn.internal();
+		return qn != null && (PackageRegistry.isBuiltinPackageName(qn.pkg()) ? qn.internal() : asGiven);
 	}
 
 	/**

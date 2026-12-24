@@ -1138,19 +1138,68 @@ final class JvmEvalRuntimeBuilder {
 	}
 
 	/**
-	 * The method a symbol's spelling goes through where the registry answers an internal
-	 * function's name ({@code compiler.DesignatorSpellings.internalName}):
-	 * {@code PKG:NAME} is {@code PKG::NAME} where {@code _lookup} finds a function of
-	 * that name, and any other spelling is itself.
+	 * The method a symbol's spelling goes through where the program holds a qualified
+	 * name ({@code compiler.DesignatorSpellings.symbolTakesOther}): {@code PKG:NAME} is
+	 * {@code PKG::NAME}, and the other way round, where that is one of the program's, and
+	 * any other spelling is itself.
 	 */
 	static final String OWN_SPELLING_NAME = "_ownSpelling";
 
 	/** {@link #OWN_SPELLING_NAME}'s descriptor. */
 	static final String OWN_SPELLING_DESC = "(Ljava/lang/String;)Ljava/lang/String;";
 
-	/** Builds the {@link #OWN_SPELLING_NAME} method body. */
-	static MethodCode buildOwnSpelling(EvalConstants k) {
-		return new JvmEvalRuntimeBuilder(k).ownSpellingBody();
+	/** Whether a name is one of the program's that no {@code _lookup} answers. */
+	private static final String HOLDS_NAME = "_holdsName";
+
+	private static final String HOLDS_DESC = "(Ljava/lang/Object;)Z";
+
+	/**
+	 * Builds the {@link #OWN_SPELLING_NAME} method and the chained segments of the
+	 * question it asks ({@link #HOLDS_NAME}), as {@link #buildLookupSegments}' are.
+	 * @param cp the class's constant pool
+	 * @param thisClass the class being emitted
+	 * @param stringClass {@code java.lang.String}
+	 * @param objectEquals {@code Object.equals}
+	 * @param lookup the class's {@code _lookup}, which answers for the functions a name
+	 * reaches, or null in a class without one
+	 * @param names the other qualified names of the program
+	 * @return the bodies by method name, in emission order
+	 */
+	static java.util.SequencedMap<String, MethodCode> buildOwnSpelling(ConstantPool cp, ClassEntry thisClass,
+			ClassEntry stringClass, MethodRefEntry objectEquals,
+			@org.jspecify.annotations.Nullable MethodRefEntry lookup, List<String> names) {
+		java.util.SequencedMap<String, MethodCode> methods = new java.util.LinkedHashMap<>();
+		methods.put(OWN_SPELLING_NAME, ownSpellingBody(cp, stringClass, lookup,
+				names.isEmpty() ? null : cp.methodRef(thisClass, HOLDS_NAME, HOLDS_DESC)));
+		int index = 0;
+		while (index < names.size()) {
+			MethodCode a = new MethodCode();
+			MethodCode.Label held = a.newLabel();
+			while (index < names.size() && a.size() < LOOKUP_SEGMENT_BUDGET) {
+				a.aload(0);
+				a.ldc(cp.stringEntry(names.get(index++)));
+				a.invokevirtual(objectEquals);
+				a.ifne(held);
+			}
+			if (index < names.size()) {
+				a.aload(0);
+				a.invokestatic(cp.methodRef(thisClass, HOLDS_NAME + "$" + methods.size(), HOLDS_DESC));
+			}
+			else {
+				a.iconst_0();
+			}
+			a.ireturn();
+			a.labelBinding(held);
+			a.iconst_1();
+			a.ireturn();
+			methods.put(methods.size() == 1 ? HOLDS_NAME : HOLDS_NAME + "$" + (methods.size() - 1), a);
+		}
+		return methods;
+	}
+
+	/** The descriptor of a method {@link #buildOwnSpelling} made. */
+	static String ownSpellingDesc(String method) {
+		return OWN_SPELLING_NAME.equals(method) ? OWN_SPELLING_DESC : HOLDS_DESC;
 	}
 
 	/** Builds the {@code _envLookup} method body. */
@@ -1305,24 +1354,21 @@ final class JvmEvalRuntimeBuilder {
 
 	// === _ownSpelling(String name) -> String ===
 
-	private MethodCode ownSpellingBody() {
+	private static MethodCode ownSpellingBody(ConstantPool cp, ClassEntry string,
+			@org.jspecify.annotations.Nullable MethodRefEntry lookup,
+			@org.jspecify.annotations.Nullable MethodRefEntry holds) {
 		MethodCode a = new MethodCode();
-		final int NAME = 0, COLON = 1, INTERNAL = 2;
-		ConstantPool cp = this.k.cp();
-		ClassEntry string = this.k.stringClass();
+		final int NAME = 0, COLON = 1, OTHER = 2;
 		MethodCode.Label keep = a.newLabel();
+		MethodCode.Label own = a.newLabel();
 		a.aload(NAME);
 		a.loadConstant((int) ':');
 		a.invokevirtual(cp.methodRef(string, "indexOf", "(I)I"));
 		a.istore(COLON);
-		// a bare name, a keyword, or two colons already
+		// a bare name or a keyword
 		a.iload(COLON);
 		a.ifle(keep);
-		a.aload(NAME);
-		ldcStr(a, "::");
-		a.iload(COLON);
-		a.invokevirtual(cp.methodRef(string, "startsWith", "(Ljava/lang/String;I)Z"));
-		a.ifne(keep);
+		// "PKG:" and the name from its colon on, or from past the second one
 		a.aload(NAME);
 		a.loadConstant(0);
 		a.iload(COLON);
@@ -1331,13 +1377,31 @@ final class JvmEvalRuntimeBuilder {
 		a.invokevirtual(cp.methodRef(string, "substring", "(II)Ljava/lang/String;"));
 		a.aload(NAME);
 		a.iload(COLON);
+		a.aload(NAME);
+		a.ldc(cp.stringEntry("::"));
+		a.iload(COLON);
+		a.invokevirtual(cp.methodRef(string, "startsWith", "(Ljava/lang/String;I)Z"));
+		a.loadConstant(1);
+		a.ishl();
+		a.iadd();
 		a.invokevirtual(cp.methodRef(string, "substring", "(I)Ljava/lang/String;"));
 		a.invokevirtual(cp.methodRef(string, "concat", "(Ljava/lang/String;)Ljava/lang/String;"));
-		a.astore(INTERNAL);
-		a.aload(INTERNAL);
-		a.invokestatic(this.k.lookupRef());
-		a.ifnull(keep);
-		a.aload(INTERNAL);
+		a.astore(OTHER);
+		if (lookup != null) {
+			a.aload(OTHER);
+			a.invokestatic(lookup);
+			a.ifnonnull(own);
+		}
+		if (holds != null) {
+			a.aload(OTHER);
+			a.invokestatic(holds);
+			a.ifeq(keep);
+		}
+		else {
+			a.goto_(keep);
+		}
+		a.labelBinding(own);
+		a.aload(OTHER);
 		a.areturn();
 		a.labelBinding(keep);
 		a.aload(NAME);
@@ -2444,6 +2508,7 @@ final class JvmEvalRuntimeBuilder {
 		// ---- symbol-function: like function but the argument is evaluated ----
 		n = special(a, OP, LispNames.SYMBOL_FUNCTION);
 		evalCar(a, REST, ENV);
+		clearValues(a);
 		a.astore(ACC);
 		MethodCode.Label sfSym = a.newLabel();
 		a.aload(ACC);
@@ -2570,9 +2635,10 @@ final class JvmEvalRuntimeBuilder {
 		// ---- when ----
 		n = special(a, OP, LispNames.WHEN);
 		evalCar(a, REST, ENV);
+		// The nil of a false test and of an empty body.
+		clearValues(a);
 		MethodCode.Label whenProceed = a.newLabel();
 		a.ifnonnull(whenProceed);
-		clearValues(a);
 		a.aconst_null();
 		a.areturn();
 		a.labelBinding(whenProceed);
@@ -2586,9 +2652,9 @@ final class JvmEvalRuntimeBuilder {
 		// ---- unless ----
 		n = special(a, OP, LispNames.UNLESS);
 		evalCar(a, REST, ENV);
+		clearValues(a);
 		MethodCode.Label unlessProceed = a.newLabel();
 		a.ifnull(unlessProceed);
-		clearValues(a);
 		a.aconst_null();
 		a.areturn();
 		a.labelBinding(unlessProceed);

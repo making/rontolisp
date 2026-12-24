@@ -1394,12 +1394,12 @@ public final class UserMacroExpander {
 		for (LispVal form : result) {
 			if (isOperator(form, LispNames.DEFTYPE) && form instanceof LispCons cons && cons.isProperList()
 					&& cons.toList().size() >= 2 && cons.toList().get(1) instanceof LispSymbol name) {
-				alreadyEmitted.add(name.name());
+				alreadyEmitted.add(ClosRegistry.normalize(name.name()));
 			}
 		}
 		for (String name : macroEval.deftypeNames()) {
 			LispVal expansion = macroEval.findDeftype(name);
-			if (expansion != null && alreadyEmitted.add(name)) {
+			if (expansion != null && alreadyEmitted.add(ClosRegistry.normalize(name))) {
 				result
 					.add(requalifyShadowedClNames(
 							properList(List.of(new LispSymbol(LispNames.DEFTYPE), new LispSymbol(name),

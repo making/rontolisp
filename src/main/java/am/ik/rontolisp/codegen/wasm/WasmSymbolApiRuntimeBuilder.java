@@ -142,19 +142,21 @@ final class WasmSymbolApiRuntimeBuilder {
 	 * the plain canonicalization)
 	 * @param emptyNameOffset the string-table offset of the empty name's spelling, under
 	 * the same condition
-	 * @param ownSpelling whether {@code PKG:NAME} answers the symbol {@code PKG::NAME}
-	 * where {@code _lookup} finds a function of that name
-	 * ({@code compiler.DesignatorSpellings.internalName})
+	 * @param internBase the address of the compile-time intern table, where a qualified
+	 * name answers the program's symbol of either colon spelling
+	 * ({@code compiler.DesignatorSpellings.symbolTakesOther}), or -1 where no name needs
+	 * it
 	 */
-	static byte[] buildInternSym(int nilOffset, int emptyNameOffset, boolean ownSpelling) {
+	static byte[] buildInternSym(int nilOffset, int emptyNameOffset, int internBase) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
-		final int STR = 0, OFF = 1, LEN = 2, K = 3;
+		final int STR = 0, OFF = 1, LEN = 2, K = 3, STEP = 4;
+		boolean otherSpelling = internBase >= 0;
 		w.write(1);
-		w.writeUnsignedLeb128(ownSpelling ? 3 : 2);
+		w.writeUnsignedLeb128(otherSpelling ? 4 : 2);
 		w.write(Type.I32);
-		if (ownSpelling) {
-			w.write(Instruction.LOOP, 0x40); // the name with two colons, then as given
+		if (otherSpelling) {
+			w.write(Instruction.LOOP, 0x40); // the other spelling, then the given one
 		}
 		// Copy the string's bytes into linear scratch at HEAP_PTR (not advanced here).
 		// The
@@ -201,8 +203,8 @@ final class WasmSymbolApiRuntimeBuilder {
 			w.write(0x00, 0x00);
 			w.write(Instruction.END);
 		}
-		if (ownSpelling) {
-			emitOwnSpelling(w, OFF, LEN, K);
+		if (otherSpelling) {
+			emitOtherSpelling(w, OFF, LEN, K, STEP, internBase);
 			w.write(Instruction.END); // loop
 		}
 		// struct.new string(_intern(off, len), len): _intern compacts the token down to
@@ -234,14 +236,15 @@ final class WasmSymbolApiRuntimeBuilder {
 	}
 
 	/**
-	 * Makes the name at (OFF, LEN) {@code PKG::NAME} where it is {@code PKG:NAME} and
-	 * {@code _lookup} finds a function of that other name, and branches back for the name
-	 * as given, which building the other one overwrote, where it finds none. K keeps the
-	 * place of the colon it tried, so the pass after goes past it, and a keyword's colon
-	 * is none.
+	 * Makes the name at (OFF, LEN) {@code PKG::NAME} where it is {@code PKG:NAME}, and
+	 * the other way round, where that other name is one of the program's: {@code _intern}
+	 * answers its address among the compile-time strings, which lie below their table at
+	 * {@code internBase}, the run-time ones above it. Else branches back for the name as
+	 * given, which building the other one overwrote. K is past any name's end by then, so
+	 * the pass after tries none, and a keyword's colon is no qualifier's.
 	 */
-	private static void emitOwnSpelling(WasmWriter w, int OFF, int LEN, int K) {
-		// k = the first colon past the k before; none within the name is the way out
+	private static void emitOtherSpelling(WasmWriter w, int OFF, int LEN, int K, int STEP, int internBase) {
+		// k = the first colon; none within the name is the way out
 		w.write(Instruction.LOOP, 0x40);
 		get(w, K);
 		i32(w, 1);
@@ -259,10 +262,21 @@ final class WasmSymbolApiRuntimeBuilder {
 		w.write(Instruction.I32_NE);
 		w.write(Instruction.BR_IF);
 		w.writeUnsignedLeb128(1);
-		// PKG and its colon move down over the opening quote: PKG::NAME from off - 1
-		get(w, OFF);
+		// PKG and its colon move up over a second colon, or down over the opening quote:
+		// the other name starts at off + step
 		i32(w, 1);
-		w.write(Instruction.I32_SUB);
+		i32(w, -1);
+		get(w, OFF);
+		get(w, K);
+		w.write(Instruction.I32_ADD);
+		w.write(Instruction.I32_LOAD8_U, 0x00, 0x01);
+		i32(w, ':');
+		w.write(Instruction.I32_EQ);
+		w.write(Instruction.SELECT);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(STEP);
+		get(w, OFF);
+		w.write(Instruction.I32_ADD);
 		get(w, OFF);
 		get(w, K);
 		i32(w, 1);
@@ -271,21 +285,21 @@ final class WasmSymbolApiRuntimeBuilder {
 		w.writeUnsignedLeb128(Instruction.MEMORY_COPY);
 		w.write(0x00, 0x00);
 		get(w, OFF);
-		i32(w, 1);
-		w.write(Instruction.I32_SUB);
-		get(w, LEN);
-		i32(w, 1);
+		get(w, STEP);
 		w.write(Instruction.I32_ADD);
+		get(w, LEN);
+		get(w, STEP);
+		w.write(Instruction.I32_SUB);
 		w.write(Instruction.TEE_LOCAL);
 		w.writeUnsignedLeb128(LEN);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(K);
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_INTERN);
 		w.write(Instruction.TEE_LOCAL);
 		w.writeUnsignedLeb128(OFF);
-		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_LOOKUP);
-		i32(w, 0);
-		w.write(Instruction.I32_LT_S);
+		i32(w, internBase);
+		w.write(Instruction.I32_GE_U);
 		w.write(Instruction.BR_IF);
 		w.writeUnsignedLeb128(2);
 		w.write(Instruction.END); // if

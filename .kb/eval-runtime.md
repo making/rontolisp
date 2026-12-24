@@ -278,9 +278,11 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
   (ANSI `declaim.11`; ci-spec `eval-expands-the-built-in-macros`).
 - **Values** (`.kb/multiple-values.md`). The channel is what a consumer reads of an eval'd form, so `_eval` empties it on
   entry, after a call's arguments, and on every arm that answers one value after evaluating something else (`if` with
-  no else, `cond`, an `and`/`or` stopping before its last form, `while`, `setq`/`setf`/`push`/`pop`, `+`, a `c[ad]+r`),
-  and `_apply` before a closure's body: `(multiple-value-list (eval '(progn (values 1 2) 3)))` answered `(3 2)`. A call
-  or a tail form publishes for itself. Only where the program runs forms through eval.
+  no else, `when`/`unless` of an empty body, `cond`, an `and`/`or` stopping before its last form, `while`,
+  `setq`/`setf`/`push`/`pop`, `symbol-function`, `+`, a `c[ad]+r`), and `_apply` before a closure's body:
+  `(multiple-value-list (eval '(progn (values 1 2) 3)))` answered `(3 2)`. A call or a tail form publishes for itself.
+  Only where the program runs forms through eval. Residue: an eval'd `with-output-to-string` onto a given string answers
+  one value.
 - `setq` and `setf` are one arm: `(setf a 1 b 2)` assigned the first pair and dropped the rest. `let` takes `(x)` and a bare
   `x`, which threw and trapped. A `throw` and a `return-from` carry their value's values as a list (`%eval-throw-values`).
 - **`loop`'s keyword clauses** (2026-11-05, ci-spec `eval-runs-the-keyword-clauses-of-loop`, agrees with SBCL 2.2.9 where

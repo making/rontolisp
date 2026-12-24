@@ -63,7 +63,7 @@ Upcased because the compile paths' spelling comes from reader-upcased literals.
   registry knows a baked package reaches (import, re-export, `:use`-inherited, recorded own member)
   answers as interpreted (`.kb/packages.md`, "Compiled lookups answer through the registry"). Else
   the build: `PKG::NAME :internal` in a program package, `PKG:NAME :external` in a pre-seeded one
-  (an internal function's symbol is its own there too, "An internal function has one name").
+  (an internal symbol the program holds is its own there too, "A symbol has one name").
   **`gentemp` treats a name as taken only when `find-symbol` answers nil for a name nothing
   interned too** (`%gt-taken-p`): the compiled lookup of a computed name, 1- or 2-argument on
   `cl-user`, answers a built `NAME :internal`, so a bare `(gentemp)` looped forever on the JVM and
@@ -576,31 +576,38 @@ route (the interpreter resolves against the live environment):
   stub is built during body compilation, after the condition scans, so `PACKAGE_ERROR_SITES` stands
   in for the tag in `conditionNarrowing` and wasm's `usedLayoutTags`. Pinned by ci-spec `intern-into-a-missing-package`,
   `{LispEvaluatorTest,JvmLispCompilerTest,WasmLispCompilerIntegrationTest}#internIntoAMissingPackage*`.
-- **An internal function has one name, `PKG::NAME`: a run-time intern of `PKG:NAME` answers it**, so
-  the registry and the function cells hold no row for the other spelling and `eq`, `print` and the
-  namespace agree with the interpreter. A builder that cannot tell what a package exports spells
-  one colon: a computed designator of a pre-seeded package, `(intern "GEO:HELPER")`, the reader of a
-  program without `%read-home`, the place of a `(setf place)` list built at run time. `_intern_sym`
-  (`WasmSymbolApiRuntimeBuilder.buildInternSym`) and the JVM's `_ownSpelling` ask `_lookup` for the
-  two-colon name and keep the name as given on a miss.
-  - **Gate**: a row a name can hit is such a name (`DesignatorSpellings.internalName`; wasm asks again
-    among the rows `narrowLadders` leaves), a `%` name of a pre-seeded package only where the program
-    spells it. A class linked to others (`JvmLinkage`) asks always: another class may hold the row.
+- **A symbol has one name: a run-time intern of `PKG:NAME` or `PKG::NAME` answers the symbol the
+  program holds**, a function's, a variable's, a class's or a datum's, exported or not. So the
+  registry, the function cells and the class designators' tables (`.kb/clos.md`) hold the canonical
+  spelling alone, and `eq`, `print` and the namespaces agree with the interpreter. The other spelling
+  comes from `(intern "GEO:HELPER")` of a string as given, a computed designator of a PRE-SEEDED
+  package, the reader of a program without `%read-home`, the place of a `(setf place)` list built at
+  run time. `_intern_sym` (`WasmSymbolApiRuntimeBuilder.buildInternSym`) interns the name with the
+  other colons first and takes the answer below `internBase`, where the compile-time strings lie; else
+  the name as given (a miss leaves the other spelling in the run-time table, which answers nothing).
+  The JVM's `_ownSpelling` asks `_lookup`, then `_holdsName`, the names no row has as segments of
+  `equals`.
+  - **Gate** (the body is some 90 bytes): a row a name can hit (`DesignatorSpellings.functionTakesOther`)
+    or a symbol a body holds or compares a name with (`symbolTakesOther`; a `%symbol-is` and a name
+    dispatch hand it to nothing, so they are noted apart); wasm asks again among what `narrowLadders`
+    leaves. A program package's name counts only where one arrives as given
+    (`RuntimeNameProducers.anyNameAsGiven`: a one-argument call, `#'intern`, `eval`): given a package,
+    the lowerings spell the canonical name. A pre-seeded package's is the implementation's own, unless
+    the program spells it. The spellings a package walk makes are no held names: counting them put the
+    body in every walking module and 9.7 KB of names in its class. A class linked to others
+    (`JvmLinkage`) asks always: another class may hold the row.
   - **The place of a list** goes through the same body (`compileSetfFunctionSymbol`) where the program
-    has a `(setf place)` function of an internal place: `_intern_sym` reads a framed string, so the
-    bytes get the quotes first.
-  - **Limits**: a variable's or a datum's one-colon spelling stays a symbol of its own (an internal
-    special resolves through `_genv` only where the build spells it `PKG::NAME`), and so does a
-    function's in a wasm module that calls nothing by name: it holds no `_lookup`, and asking would
-    bring one. The JVM answers `GEO::HELPER` there.
-  - Rejected: asking the string table for `PKG::NAME` instead of `_lookup`. Shorter, and it would
-    cover variables and classes, but a class's designators hold both spellings (`.kb/clos.md`), so
-    the one-colon one would have to go first, and the JVM would need a table of the spellings.
+    has a `(setf place)` function a list can name so (`placeTakesOther`): the program need not hold the
+    place's symbol. `_intern_sym` reads a framed string, so the bytes get the quotes first.
+  - **Limits**: a name the program holds nowhere keeps the colons it is given (`GEO:FRESH`, where the
+    interpreter makes `GEO::FRESH`), and so does a pre-seeded package's variable or class named by
+    a string assembled from pieces. A class the JVM image compiles at run time knows the other
+    classes' functions, not their other symbols.
+  - **Rejected**: one direction only (`PKG:NAME` -> `PKG::NAME`), 18 bytes less. The tables held an
+    exported type's two-colon spelling too, so `(typep 4 (intern "GEO::TINY"))` turned NIL.
   - Sizes: `.kb/optimize-dead-code-elimination.md`, "The names of the functions, one list". Pinned by
-    ci-spec `symbol-runtime-api`, `DesignatorSpellingsTest#anInternalNameIsAskedForWithOneColon`,
-    `WasmLispCompilerTest#anInternalFunctionIsNamedOnceForItsTwoSpellings`.
-- **Class names get the same widening at the LOOKUP**: every generated class-designator dispatch
-  matches BOTH colon spellings (`LispMacroExpander.addDesignatorSpellings`, ungated, `.kb/clos.md`).
+    ci-spec `symbol-runtime-api`, `DesignatorSpellingsTest`,
+    `WasmLispCompilerTest#aNameOfAPackageIsHeldOnceForItsTwoSpellings`.
 - **`_apply`'s symbol miss is LOUD** (`The function X is undefined` / trap), as the tree-shaker
   carve-out (`.kb/library-defun-pruning.md`) promises.
 - **Computed `(symbol-function x)` / `(fdefinition x)` BOX the resolved funcId as a function value**,
