@@ -37,10 +37,11 @@ import am.ik.rontolisp.LispVal;
  * <p>
  * The fourth round added the print family: {@code princ-to-string} /
  * {@code prin1-to-string} / {@code write-to-string}. The expander builds string PIECES
- * with the same conversion at ~25 sites ({@code format}'s directives, {@code map
- * 'string}'s per-element accumulator, condition messages, computed {@code gensym} names),
- * and wrapping the shared compiler case had measured 17-80% on the whole string-building
- * family; those sites now spell the internal, print-object-routing {@code %princ-piece} /
+ * with the same conversion at ~25 sites ({@code format}'s directives, condition messages,
+ * computed {@code gensym} names -- {@code map 'string} builds no piece: it collects
+ * characters and calls the shared {@code %reversed-chars-to-string} once), and wrapping
+ * the shared compiler case had measured 17-80% on the whole string-building family; those
+ * sites now spell the internal, print-object-routing {@code %princ-piece} /
  * {@code %prin1-piece} ({@link am.ik.rontolisp.LispNames#PRINC_PIECE_INTERNAL}), which
  * the backends compile WITHOUT the wrap, so only the value the program receives pays it.
  *

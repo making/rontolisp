@@ -6772,13 +6772,15 @@ class LispEvaluatorTest {
 	}
 
 	@Test
-	void theStringResultOfMapCollectsItsPiecesAndJoinsThemOnceRatherThanConcatenatingPerElement() {
+	void theStringResultOfMapIsBuiltOnceFromItsCharacters() {
 		// (map 'string ...) accumulated (%string-concat acc (princ-to-string call)) per
-		// element, which rebuilds the whole result every element and is quadratic in the
-		// OUTPUT -- a different defect from the head-walk beside it, and one the cursor
-		// could not reach. The pieces are collected and joined pairwise instead. Odd and
-		// even counts and an empty and a one-element sequence are what the halving has to
-		// get right.
+		// element, which rebuilt the whole result every element and was quadratic in the
+		// OUTPUT; it then collected pieces and joined them pairwise (O(n log n) in the
+		// total length, inline at every site); it now collects the checked characters and
+		// builds the string ONCE (%reversed-chars-to-string). Empty and one-element
+		// sequences, and code points of several UTF-8 bytes and of the supplementary
+		// planes
+		// (one slot each), are what the build has to get right.
 		assertThat(evalMulti("""
 				(list (map 'string #'identity nil)
 				      (map 'string #'identity (list #\\a))
@@ -6790,9 +6792,30 @@ class LispEvaluatorTest {
 				      (map 'string #'identity "")
 				      (map 'string #'identity #(#\\x #\\y)))
 				""").print()).isEqualTo("(\"\" \"a\" \"ab\" \"abc\" \"abcd\" \"abcde\" \"ABC\" \"\" \"xy\")");
+		assertThat(evalMulti("""
+				(let ((s (map 'string #'identity
+				              (list (code-char 97) (code-char 233) (code-char 12354) (code-char 128512)
+				                    (code-char 233) (code-char 128512) (code-char 98)))))
+				  (list (length s) (map 'list #'char-code s) (char-code (char s 3))))
+				""").print()).isEqualTo("(7 (97 233 12354 128512 233 128512 98) 128512)");
+		assertThat(eval("(map 'string (lambda (x y) (if (< x y) #\\< #\\>)) '(1 2 3) '(3 2))").print())
+			.isEqualTo("\"<>\"");
+		// A program's own (map 'string ...) is a FRESH string every call: a write through
+		// one alias reaches neither another call's result nor the source list.
+		assertThat(evalMulti("""
+				(let ((a (map 'string #'identity (list #\\a #\\b))) (b (map 'string #'identity (list #\\a #\\b))))
+				  (setf (char a 0) #\\z)
+				  (list (eq a b) a b))
+				""").print()).isEqualTo("(NIL \"zb\" \"ab\")");
 		// coerce's string arm IS this body, so it moved with it -- including the signal
-		// for a non-character element, which is never its printed text.
+		// for a non-character element, which is never its printed text, and its
+		// freshness.
 		assertThat(eval("(coerce (list #\\x #\\y #\\z) 'string)").print()).isEqualTo("\"xyz\"");
+		assertThat(evalMulti("""
+				(let ((a (coerce (list #\\a #\\b) 'string)) (b (coerce (list #\\a #\\b) 'string)))
+				  (setf (char a 1) #\\y)
+				  (list (eq a b) a b))
+				""").print()).isEqualTo("(NIL \"ay\" \"ab\")");
 		assertThatThrownBy(() -> eval("(map 'string #'identity (list 1 2 33))"))
 			.hasMessageContaining("The value 1 is not of type CHARACTER");
 		assertThatThrownBy(() -> eval("(coerce '(#\\a 2) 'string)"))

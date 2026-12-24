@@ -7135,6 +7135,33 @@ public final class Environment implements Scope {
 			}
 			return new LispString(a.value() + b.value());
 		}));
+		// %reversed-chars-to-string: the characters of a REVERSED proper list as one
+		// fresh
+		// string in forward order -- what the expander's (map 'string ...) answers after
+		// collecting its checked characters in reverse (.kb/map-family.md). The list is
+		// counted first, so the code-point buffer is allocated once.
+		env.defineFunction(LispNames.REVERSED_CHARS_TO_STRING_INTERNAL,
+				new LispFunction(LispNames.REVERSED_CHARS_TO_STRING_INTERNAL, args -> {
+					requireCallShape(LispNames.REVERSED_CHARS_TO_STRING_INTERNAL, args);
+					int n = 0;
+					LispVal cur = args.get(0);
+					while (cur instanceof LispCons cell) {
+						n++;
+						cur = cell.cdr();
+					}
+					int[] codePoints = new int[n];
+					int k = n;
+					cur = args.get(0);
+					while (cur instanceof LispCons cell) {
+						if (!(cell.car() instanceof LispChar c)) {
+							throw new LispEvalException(LispNames.REVERSED_CHARS_TO_STRING_INTERNAL + ": "
+									+ cell.car().print() + " is not a character");
+						}
+						codePoints[--k] = c.codePoint();
+						cur = cell.cdr();
+					}
+					return LispString.wrapCodePoints(codePoints);
+				}));
 		// %text-control / %control-text: rendered text as the format-control that
 		// renders it verbatim, and back (ClosRegistry.textControl).
 		env.defineFunction(LispNames.TEXT_CONTROL_INTERNAL, new LispFunction(LispNames.TEXT_CONTROL_INTERNAL, args -> {

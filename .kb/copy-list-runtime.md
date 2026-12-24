@@ -37,9 +37,8 @@ not a copy-list matter.
 ## `map 'string` element check
 
 `expandMap`'s string accumulator wraps each element in
-`(if (characterp e) e (error "The value ~s is not of type CHARACTER" e))` before
-`%princ-piece`. `coerceToStringBody` is a `(map '%seq-string-result #'identity ...)`, so
-the conversion trio, every inline `coerce` to string, `concatenate 'string`'s argument
-normalizer and the interpreter's declined fast arm all inherit it. Same string-datum class
-rule as above; the inherited check costs a program with a `coerce`, a
-`map 'string` and string sequence operators only a few bytes.
+`(if (characterp e) e (error "The value ~s is not of type CHARACTER" e))` and collects it for
+`%reversed-chars-to-string`, which builds the string once (`.kb/map-family.md`).
+`coerceToStringBody` is a `(map '%seq-string-result #'identity ...)`, so the conversion trio,
+every inline `coerce` to string, `concatenate 'string`'s argument normalizer and the
+interpreter's declined fast arm all inherit it. Same string-datum class rule as above.

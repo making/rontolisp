@@ -4245,6 +4245,19 @@ public final class LispNames {
 	public static final String SORT_BY_KEYS = "%SORT-BY-KEYS";
 
 	/**
+	 * The {@code %reversed-chars-to-string} internal helper:
+	 * {@code (%reversed-chars-to-string
+	 * list)} answers the characters of the proper LIST -- held in REVERSE order, the way
+	 * a {@code map} accumulator holds them -- as one fresh string in forward order, built
+	 * in ONE pass sized before the first write -- what {@code (map 'string ...)} and with
+	 * it a literal {@code (coerce x 'string)} call once after their loop instead of
+	 * joining per-element string pieces ({@code .kb/map-family.md}). The elements are the
+	 * caller's to check: each must be a character, and the list fresh and proper. Never
+	 * read from source.
+	 */
+	public static final String REVERSED_CHARS_TO_STRING_INTERNAL = "%REVERSED-CHARS-TO-STRING";
+
+	/**
 	 * The {@code %seq-string-result} internal TYPE DESIGNATOR: "a string, built by a
 	 * sequence operator's own result conversion rather than by a program-written
 	 * {@code coerce} / {@code map}". It reads as {@code string} everywhere the two

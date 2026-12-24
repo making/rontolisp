@@ -16,14 +16,17 @@ import am.ik.jvm.MethodCode;
  * ({@code .kb/bulk-primitives.md}): {@code %string-split}, {@code %string-join},
  * {@code %string-count}, {@code %sort-by-keys}, and with them {@code %string-search} and
  * {@code %replace-bulk}. Each answers what its caller's own loop answers, or null --
- * nothing decided -- and the loop runs.
+ * nothing decided -- and the loop runs. The block also holds {@code _revCharsToString},
+ * the JVM half of {@code %reversed-chars-to-string}: one shared helper that never
+ * declines, building {@code (map 'string ...)}'s result once ({@code .kb/map-family.md}).
  *
  * <pre>{@code _strSearch(needle, s, start1, end1, start2, end2) -> a Long, or null
  * _strCount(needle, s, start, end)                    -> a Long, or null
  * _strSplit(s, separator, limit)                      -> a fresh vector, or null
  * _strJoin(strings, separator)                        -> a String, or null
  * _sortKeys(keys, elements, out, descending)          -> out, or null
- * _bulkCopy(dst, src, start1, start2, n)              -> "T", or null}</pre>
+ * _bulkCopy(dst, src, start1, start2, n)              -> "T", or null
+ * _revCharsToString(list)                             -> a String}</pre>
  *
  * <p>
  * The methods read the two representations they serve directly and call nothing of the
@@ -92,6 +95,11 @@ final class JvmBulkRuntimeBuilder {
 
 	static final String COPY_DESC = "(" + OBJECT.repeat(5) + ")" + OBJECT;
 
+	/** {@code _revCharsToString}: the {@code %reversed-chars-to-string} helper. */
+	static final String REVERSED_CHARS_TO_STRING = "_revCharsToString";
+
+	static final String REVERSED_CHARS_TO_STRING_DESC = "(" + OBJECT + ")" + OBJECT;
+
 	private static final String FRAMED = "_bulkStr";
 
 	private static final String FRAMED_DESC = "(" + OBJECT + ")" + STRING;
@@ -134,6 +142,8 @@ final class JvmBulkRuntimeBuilder {
 	private final ClassEntry longClass;
 
 	private final ClassEntry longArrayClass;
+
+	private final ClassEntry intArrayClass;
 
 	private final ClassEntry listClass;
 
@@ -186,6 +196,7 @@ final class JvmBulkRuntimeBuilder {
 		this.stringClass = cp.classEntry("java/lang/String");
 		this.longClass = cp.classEntry("java/lang/Long");
 		this.longArrayClass = cp.classEntry("[J");
+		this.intArrayClass = cp.classEntry("[I");
 		this.listClass = cp.classEntry("java/util/ArrayList");
 		this.builderClass = cp.classEntry("java/lang/StringBuilder");
 		this.stringLength = cp.methodRef(this.stringClass, "length", "()I");
@@ -232,11 +243,78 @@ final class JvmBulkRuntimeBuilder {
 		methods.add(b.method(RADIX, RADIX_DESC, b.buildRadix()));
 		methods.add(b.method(SORT, SORT_DESC, b.buildSort(selfClass)));
 		methods.add(b.method(COPY, COPY_DESC, b.buildCopy()));
+		methods.add(b.method(REVERSED_CHARS_TO_STRING, REVERSED_CHARS_TO_STRING_DESC, b.buildReversedCharsToString()));
 		return methods;
 	}
 
 	private BulkMethod method(String name, String desc, MethodCode code) {
 		return new BulkMethod(this.cp.utf8Entry(name), this.cp.utf8Entry(desc), code);
+	}
+
+	// _revCharsToString(list): the characters of the REVERSED proper list as one fresh
+	// immutable string in forward order -- the JVM half of %reversed-chars-to-string
+	// (.kb/map-family.md). Each element is a character (an int[] of one code point) by
+	// the caller's check. The width of the result is summed first, then the framed
+	// char[] is filled from the closing quote backwards: each character's units go in
+	// order where the cursor lands, so the reversed list makes the forward string. One
+	// allocation, no list reversal, and nothing of the array runtime.
+	private MethodCode buildReversedCharsToString() {
+		// Slots: 0 = list, 1 = cur, 2 = cons array, 3 = cp, 4 = units, 5 = chars, 6 =
+		// pos.
+		MethodRefEntry charCount = this.cp.methodRef(this.cp.classEntry("java/lang/Character"), "charCount", "(I)I");
+		MethodRefEntry stringOfChars = this.cp.methodRef(this.stringClass, "<init>", "([CII)V");
+		MethodCode a = new MethodCode();
+		MethodCode.Label count = a.newLabel();
+		MethodCode.Label counted = a.newLabel();
+		MethodCode.Label fill = a.newLabel();
+		MethodCode.Label filled = a.newLabel();
+		MethodCode.Label bmp = a.newLabel();
+		MethodCode.Label next = a.newLabel();
+		a.loadConstant(0).istore(4);
+		a.aload(0).astore(1);
+		a.labelBinding(count);
+		a.aload(1).ifnull(counted);
+		a.aload(1).checkcast(this.objectArrayClass).astore(2);
+		a.iload(4).aload(2).loadConstant(0).aaload().checkcast(this.intArrayClass).loadConstant(0).iaload();
+		a.invokestatic(charCount).iadd().istore(4);
+		a.aload(2).loadConstant(1).aaload().astore(1);
+		a.goto_(count);
+		a.labelBinding(counted);
+		a.iload(4).loadConstant(2).iadd().newarray(TypeKind.CHAR).astore(5);
+		a.aload(5).loadConstant(0).loadConstant(34).castore();
+		a.aload(5).iload(4).loadConstant(1).iadd().loadConstant(34).castore();
+		a.iload(4).loadConstant(1).iadd().istore(6);
+		a.aload(0).astore(1);
+		a.labelBinding(fill);
+		a.aload(1).ifnull(filled);
+		a.aload(1).checkcast(this.objectArrayClass).astore(2);
+		a.aload(2).loadConstant(0).aaload().checkcast(this.intArrayClass).loadConstant(0).iaload().istore(3);
+		a.iload(3).loadConstant(this.cp, 0x10000).if_icmplt(bmp);
+		// a supplementary code point: two units, the high surrogate then the low
+		a.iload(6).iload(3).invokestatic(charCount).isub().istore(6);
+		a.aload(5).iload(6);
+		a.iload(3)
+			.loadConstant(this.cp, 0x10000)
+			.isub()
+			.loadConstant(10)
+			.ishr()
+			.loadConstant(this.cp, 0xD800)
+			.iadd()
+			.i2c()
+			.castore();
+		a.aload(5).iload(6).loadConstant(1).iadd();
+		a.iload(3).loadConstant(0x3FF).iand().loadConstant(this.cp, 0xDC00).iadd().i2c().castore();
+		a.goto_(next);
+		a.labelBinding(bmp);
+		a.iload(6).loadConstant(1).isub().istore(6);
+		a.aload(5).iload(6).iload(3).i2c().castore();
+		a.labelBinding(next);
+		a.aload(2).loadConstant(1).aaload().astore(1);
+		a.goto_(fill);
+		a.labelBinding(filled);
+		a.new_(this.stringClass).dup().aload(5).loadConstant(0).iload(4).loadConstant(2).iadd();
+		a.invokespecial(stringOfChars).areturn();
+		return a;
 	}
 
 	// _bulkStr(o): o when it is an immutable string -- a String of two units or more
