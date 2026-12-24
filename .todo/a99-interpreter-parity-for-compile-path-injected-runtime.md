@@ -10,8 +10,11 @@ where a spliced definition replaces an interpreter native, where the dump does n
 the program held, or where the dump's own lowering expands without the program around it.
 
 Corpus run (the acceptance run; method in `.kb/ir-dump.md`, "Round trip, measured
-2026-12-24"): ci-spec's 1,430 cases as one program, `.class` dump, 17,132 forms, read with
-`t`/`nil` as each package reads them: **290 -> 87 failing forms, 91 -> 19 cases differing**.
+2026-12-24", harness and commands in
+`.todo/artefacts/a99-interpreter-parity-for-compile-path-injected-runtime/`): ci-spec's 1,430
+cases as one program, `.class` dump, 17,132 forms, read with `t`/`nil` as each package reads
+them: **290 -> 87 failing forms, 91 -> 19 cases differing** (the same 87 and 19 over the
+1,429 cases and 17,144 forms of the spec merged since).
 Step by step (read with `t`/`nil` as `cl`'s everywhere):
 
 | | failing forms | cases differing |
