@@ -598,6 +598,22 @@ class ClojureLoweringTest {
 			.contains("PLIST-HASH-TABLE");
 		assertThat(lowered("(def s #{:a}) (s :a) (contains? s :a)")).doesNotContain("%CLOJURE-SET-PUT")
 			.doesNotContain("%CLOJURE-TABLE-KEY");
+		// a literal symbol key is read and stored under the key its table holds for it,
+		// a view of the symbol-meta family: the symbol itself, placed like any other
+		// literal, in a program making no symbol carrying metadata
+		String symbolKeys = "(defn f [m s] [(get m 'a) (contains? s 'a) (dissoc m 'a) (disj s 'a)])"
+				+ " (defmulti mm identity) (defmethod mm 'a [_] 1)";
+		assertThat(lowered(symbolKeys)).contains("(GETHASH (RONTOLISP::%CLOJURE-SYMBOL-KEY")
+			.contains("(REMHASH (RONTOLISP::%CLOJURE-SYMBOL-KEY (RONTOLISP::%CLOJURE-SORTED-KEY '|c%a|")
+			.contains("(SETF (GETHASH (RONTOLISP::%CLOJURE-SYMBOL-KEY '|c%a| |c%mm%methods|) |c%mm%methods|)");
+		assertThat(ClojureArms.strip(Clojure.read(symbolKeys, null), ClojureArms.Family.SYMBOL_META)
+			.stream()
+			.map(LispVal::print)
+			.collect(Collectors.joining("\n"))).doesNotContain("%CLOJURE-SYMBOL-KEY")
+			.contains("(REMHASH (RONTOLISP::%CLOJURE-SORTED-KEY '|c%a|")
+			.contains("(SETF (GETHASH '|c%a| |c%mm%methods|)");
+		// a literal of literals alone holds no such symbol
+		assertThat(lowered("#{'a :b}")).doesNotContain("%CLOJURE-SYMBOL-KEY");
 		// any other key goes through it: a lookup reads the stored = key, a store
 		// writes the representative
 		assertThat(lowered("(def m {[1 1] :a}) (get m [1 1]) (contains? m [1 1])"))

@@ -201,28 +201,66 @@ final class ClojureCollectionLowering {
 		return ClojureLowerUtil.list(new LispSymbol(LispNames.COPY_EQUAL_TABLE_INTERNAL_QUALIFIED), table);
 	}
 
+	/** How a lowered key form finds the key a table holds for it. */
+	enum KeyKind {
+
+		/**
+		 * A literal whose {@code =} an {@code equal} table already decides: a keyword
+		 * construction, a string, number or character literal, {@code nil}, {@code true}
+		 * or a quoted literal, placed directly.
+		 */
+		SCALAR,
+
+		/**
+		 * A quoted symbol: itself, or the symbol carrying metadata {@code =} to it that
+		 * the table holds, which the view {@link #SYMBOL_KEY} finds; itself, placed
+		 * directly, in a program making no such symbol.
+		 */
+		SYMBOL,
+
+		/** Anything else: the structural-key runtime. */
+		COMPUTED;
+
+		static KeyKind of(LispVal form) {
+			if (isScalarLiteral(form)) {
+				return SCALAR;
+			}
+			List<LispVal> parts = ClojureLowerUtil.items(form);
+			if (parts == null) {
+				return COMPUTED;
+			}
+			if (parts.size() == 3 && ClojureLowerUtil.isSymbolNamed(parts.get(0), "LIST")
+					&& ClojureLowerUtil.isSymbolNamed(parts.get(1), KEYWORD_TAG.name())
+					&& parts.get(2) instanceof LispString) {
+				return SCALAR;
+			}
+			if (parts.size() == 2 && ClojureLowerUtil.isSymbolNamed(parts.get(0), "QUOTE")) {
+				if (parts.get(1) instanceof LispSymbol) {
+					return SYMBOL;
+				}
+				if (isScalarLiteral(parts.get(1))) {
+					return SCALAR;
+				}
+			}
+			return COMPUTED;
+		}
+
+	}
+
 	/**
-	 * Whether a lowered key form is a literal whose {@code =} an {@code equal} table
-	 * already decides: a keyword construction, a string, number or character literal,
-	 * {@code nil}, {@code true}, or a quoted symbol or literal. Such a key skips the
-	 * structural-key runtime (clojure.lisp, "Structural keys"), so the common keyword
-	 * lookup pays nothing.
+	 * The symbol-meta family's view of a literal symbol key a table is read or written
+	 * under ({@code clojure.lisp}): the key the table holds for it, else the symbol.
+	 */
+	static final String SYMBOL_KEY = "RONTOLISP::%CLOJURE-SYMBOL-KEY";
+
+	/**
+	 * Whether a lowered key form is a literal ({@link KeyKind#SCALAR} or
+	 * {@link KeyKind#SYMBOL}): a form with no effect that a site may spell more than
+	 * once, and that skips the structural-key runtime (clojure.lisp, "Structural keys"),
+	 * so the common keyword lookup pays nothing.
 	 */
 	static boolean isScalarKeyForm(LispVal form) {
-		if (isScalarLiteral(form)) {
-			return true;
-		}
-		List<LispVal> parts = ClojureLowerUtil.items(form);
-		if (parts == null) {
-			return false;
-		}
-		if (parts.size() == 3 && ClojureLowerUtil.isSymbolNamed(parts.get(0), "LIST")
-				&& ClojureLowerUtil.isSymbolNamed(parts.get(1), KEYWORD_TAG.name())
-				&& parts.get(2) instanceof LispString) {
-			return true;
-		}
-		return parts.size() == 2 && ClojureLowerUtil.isSymbolNamed(parts.get(0), "QUOTE")
-				&& (parts.get(1) instanceof LispSymbol || isScalarLiteral(parts.get(1)));
+		return KeyKind.of(form) != KeyKind.COMPUTED;
 	}
 
 	private static boolean isScalarLiteral(LispVal form) {
@@ -240,25 +278,33 @@ final class ClojureCollectionLowering {
 	 * forms must be side-effect-free when {@code table} is named again at the site.
 	 */
 	static LispVal lookupKey(LispVal key, LispVal table) {
-		return lookupKey(key, table, isScalarKeyForm(key));
+		return lookupKey(key, table, KeyKind.of(key));
 	}
 
 	/**
-	 * {@link #lookupKey} for a key already bound to a temporary, whose literal-scalar
-	 * test the caller made on the form it bound.
+	 * {@link #lookupKey} for a key already bound to a temporary, whose kind the caller
+	 * read off the form it bound. {@code table} is a variable or a {@code car}/
+	 * {@code cdr} read of one, which a literal symbol's view drops with its fold.
 	 */
-	static LispVal lookupKey(LispVal key, LispVal table, boolean scalar) {
-		return scalar ? key : ClojureLowerUtil.list(new LispSymbol("RONTOLISP::%CLOJURE-TABLE-KEY"), key, table);
+	static LispVal lookupKey(LispVal key, LispVal table, KeyKind kind) {
+		return switch (kind) {
+			case SCALAR -> key;
+			case SYMBOL -> ClojureLowerUtil.list(new LispSymbol(SYMBOL_KEY), key, table);
+			case COMPUTED -> ClojureLowerUtil.list(new LispSymbol("RONTOLISP::%CLOJURE-TABLE-KEY"), key, table);
+		};
 	}
 
 	/**
 	 * The key a store of {@code key} into {@code table} writes under
 	 * ({@code rontolisp::%clojure-store-key}: the {@code =} key the table holds, else the
-	 * program's representative), or a literal scalar key itself.
+	 * program's representative), a literal scalar key itself, or a literal symbol's view.
 	 */
 	static LispVal storeKey(LispVal key, LispVal table) {
-		return isScalarKeyForm(key) ? key
-				: ClojureLowerUtil.list(new LispSymbol("RONTOLISP::%CLOJURE-STORE-KEY"), key, table);
+		return switch (KeyKind.of(key)) {
+			case SCALAR -> key;
+			case SYMBOL -> ClojureLowerUtil.list(new LispSymbol(SYMBOL_KEY), key, table);
+			case COMPUTED -> ClojureLowerUtil.list(new LispSymbol("RONTOLISP::%CLOJURE-STORE-KEY"), key, table);
+		};
 	}
 
 	/**
@@ -275,11 +321,23 @@ final class ClojureCollectionLowering {
 	 * runtime ({@code rontolisp::%clojure-set-put}); a literal scalar member inline.
 	 */
 	static LispVal setPut(LispVal table, LispVal member) {
-		if (isScalarKeyForm(member)) {
-			return ClojureLowerUtil.list(ClojureLowerUtil.sym("setf"),
-					ClojureLowerUtil.list(ClojureLowerUtil.sym("gethash"), member, table), member);
-		}
-		return ClojureLowerUtil.list(new LispSymbol("RONTOLISP::%CLOJURE-SET-PUT"), table, member);
+		return switch (KeyKind.of(member)) {
+			case SCALAR -> setPutDirect(table, member);
+			// the member the table holds for the symbol, its key and its value alike
+			case SYMBOL -> ClojureLowerUtil.list(ClojureLowerUtil.sym("setf"),
+					ClojureLowerUtil.list(ClojureLowerUtil.sym("gethash"), storeKey(member, table), table),
+					storeKey(member, table));
+			case COMPUTED -> ClojureLowerUtil.list(new LispSymbol("RONTOLISP::%CLOJURE-SET-PUT"), table, member);
+		};
+	}
+
+	/**
+	 * One literal member ({@link #isScalarKeyForm}) placed in a set's table under itself:
+	 * what a table holding no symbol carrying metadata takes.
+	 */
+	static LispVal setPutDirect(LispVal table, LispVal member) {
+		return ClojureLowerUtil.list(ClojureLowerUtil.sym("setf"),
+				ClojureLowerUtil.list(ClojureLowerUtil.sym("gethash"), member, table), member);
 	}
 
 	/**
@@ -514,9 +572,11 @@ final class ClojureCollectionLowering {
 		List<LispVal> bindings = new ArrayList<>();
 		bindings.add(ClojureLowerUtil.list(table, makeTable()));
 		List<LispVal> body = new ArrayList<>();
+		// literals alone make no symbol carrying metadata, so each is placed directly
+		boolean literals = elements.stream().allMatch(ClojureCollectionLowering::isScalarKeyForm);
 		for (LispVal element : elements) {
 			if (isScalarKeyForm(element)) {
-				body.add(setPut(table, element));
+				body.add(literals ? setPutDirect(table, element) : setPut(table, element));
 				continue;
 			}
 			LispSymbol one = ctx.freshTemp();
@@ -623,7 +683,7 @@ final class ClojureCollectionLowering {
 			LispVal key = ctx.lower(items.get(i));
 			keys.add(key);
 			body.add(ClojureLowerUtil.list(ClojureLowerUtil.sym("remhash"),
-					lookupKey(storedKey(key, map), copy, isScalarKeyForm(key)), copy));
+					lookupKey(storedKey(key, map), copy, KeyKind.of(key)), copy));
 		}
 		body.add(dissocAnswer(ctx, map, copy));
 		LispVal lowered = ctx.lower(items.get(1));
@@ -708,8 +768,8 @@ final class ClojureCollectionLowering {
 		LispSymbol one = ctx.freshTemp();
 		LispVal src = dissocSource(bound);
 		LispVal drops = ClojureLowerUtil.list(ClojureLowerUtil.sym("dolist"), ClojureLowerUtil.list(List.of(one, keys)),
-				ClojureLowerUtil.list(ClojureLowerUtil.sym("remhash"), lookupKey(storedKey(one, bound), copy, false),
-						copy));
+				ClojureLowerUtil.list(ClojureLowerUtil.sym("remhash"),
+						lookupKey(storedKey(one, bound), copy, KeyKind.COMPUTED), copy));
 		LispVal rebuilt = ClojureLowerUtil.list(ClojureLowerUtil.sym("let"),
 				ClojureLowerUtil.list(List.of(ClojureLowerUtil.list(copy, copyTable(src)))), drops,
 				dissocAnswer(ctx, bound, copy));
@@ -767,9 +827,8 @@ final class ClojureCollectionLowering {
 		LispSymbol dfltSym = ctx.freshTemp();
 		List<LispVal> bindings = List.of(ClojureLowerUtil.list(collSym, coll), ClojureLowerUtil.list(keySym, key),
 				ClojureLowerUtil.list(dfltSym, dflt));
-		return ClojureLowerUtil.list(ClojureLowerUtil.sym("let"), ClojureLowerUtil.list(bindings),
-				ClojureLowerUtil.cons(ClojureLowerUtil.sym("cond"),
-						getBranches(ctx, collSym, keySym, dfltSym, isScalarKeyForm(key), supplied)));
+		return ClojureLowerUtil.list(ClojureLowerUtil.sym("let"), ClojureLowerUtil.list(bindings), ClojureLowerUtil
+			.cons(ClojureLowerUtil.sym("cond"), getBranches(ctx, collSym, keySym, dfltSym, KeyKind.of(key), supplied)));
 	}
 
 	/**
@@ -777,22 +836,22 @@ final class ClojureCollectionLowering {
 	 * default: a set answers its member, a map its value, a vector or a string its
 	 * indexed element, anything else the default. The three arrive as side-effect-free
 	 * forms (bound temporaries, a lambda parameter), so the branches may name them more
-	 * than once. {@code scalarKey} says the key is a literal scalar
-	 * ({@link #isScalarKeyForm}), read without the structural-key runtime;
+	 * than once. {@code keyKind} is the kind of the form the key was bound to
+	 * ({@link KeyKind}), a literal scalar read without the structural-key runtime;
 	 * {@code supplied} whether the call gave the default ({@link #getForm}).
 	 */
-	static List<LispVal> getBranches(ClojureLowering ctx, LispVal coll, LispVal key, LispVal dflt, boolean scalarKey,
+	static List<LispVal> getBranches(ClojureLowering ctx, LispVal coll, LispVal key, LispVal dflt, KeyKind keyKind,
 			LispVal supplied) {
 		List<LispVal> branches = new ArrayList<>();
 		branches.add(ClojureLowerUtil.list(isSetForm(coll), ClojureLowerUtil.list(ClojureLowerUtil.sym("gethash"),
-				lookupKey(key, setInner(coll), scalarKey), setInner(coll), dflt)));
+				lookupKey(key, setInner(coll), keyKind), setInner(coll), dflt)));
 		// a record reads through its entry table, like a map; a deftype or reify is
 		// opaque and falls to the default, like the oracle
 		LispVal entries = ClojureProtocolLowering.typedTableOf(coll);
 		branches.add(ClojureLowerUtil.list(ClojureProtocolLowering.isRecordForm(coll), ClojureLowerUtil
-			.list(ClojureLowerUtil.sym("gethash"), lookupKey(key, entries, scalarKey), entries, dflt)));
+			.list(ClojureLowerUtil.sym("gethash"), lookupKey(key, entries, keyKind), entries, dflt)));
 		branches.add(ClojureLowerUtil.list(ClojureLowerUtil.list(ClojureLowerUtil.sym("hash-table-p"), coll),
-				ClojureLowerUtil.list(ClojureLowerUtil.sym("gethash"), lookupKey(key, coll, scalarKey), coll, dflt)));
+				ClojureLowerUtil.list(ClojureLowerUtil.sym("gethash"), lookupKey(key, coll, keyKind), coll, dflt)));
 		branches.add(ClojureLowerUtil.list(indexForm(coll, key, true),
 				ClojureLowerUtil.list(ClojureLowerUtil.sym("elt"), coll, key)));
 		branches.add(ClojureLowerUtil.list(indexForm(coll, key, false),
@@ -867,7 +926,7 @@ final class ClojureCollectionLowering {
 	 * anything else like the oracle's.
 	 */
 	static LispVal containsForm(ClojureLowering ctx, LispVal coll, LispVal key) {
-		boolean scalar = isScalarKeyForm(key);
+		KeyKind kind = KeyKind.of(key);
 		LispSymbol bound = ctx.freshTemp();
 		LispSymbol at = ctx.freshTemp();
 		LispSymbol miss = ctx.freshTemp();
@@ -876,24 +935,25 @@ final class ClojureCollectionLowering {
 						ClojureLowerUtil.list(ClojureLowerUtil.sym("list"), ClojureLowering.NIL_CONST)));
 		List<LispVal> branches = new ArrayList<>();
 		branches.add(
-				ClojureLowerUtil.list(isSetForm(bound),
-						ctx.booleanAnswer(ClojureLowerUtil.list(ClojureLowerUtil.sym("not"),
-								ClojureLowerUtil.list(ClojureLowerUtil.sym("eq"),
-										ClojureLowerUtil.list(ClojureLowerUtil.sym("gethash"),
-												lookupKey(at, setInner(bound), scalar), setInner(bound), miss),
-										miss)))));
+				ClojureLowerUtil
+					.list(isSetForm(bound),
+							ctx.booleanAnswer(ClojureLowerUtil.list(ClojureLowerUtil.sym("not"),
+									ClojureLowerUtil.list(ClojureLowerUtil.sym("eq"),
+											ClojureLowerUtil.list(ClojureLowerUtil.sym("gethash"),
+													lookupKey(at, setInner(bound), kind), setInner(bound), miss),
+											miss)))));
 		branches.add(ClojureLowerUtil.list(ClojureProtocolLowering.isRecordForm(bound),
 				ctx.booleanAnswer(ClojureLowerUtil.list(ClojureLowerUtil.sym("not"),
 						ClojureLowerUtil.list(ClojureLowerUtil.sym("eq"),
 								ClojureLowerUtil.list(ClojureLowerUtil.sym("gethash"),
-										lookupKey(at, ClojureProtocolLowering.typedTableOf(bound), scalar),
+										lookupKey(at, ClojureProtocolLowering.typedTableOf(bound), kind),
 										ClojureProtocolLowering.typedTableOf(bound), miss),
 								miss)))));
 		branches
 			.add(ClojureLowerUtil.list(ClojureLowerUtil.list(ClojureLowerUtil.sym("hash-table-p"), bound),
 					ctx.booleanAnswer(ClojureLowerUtil.list(ClojureLowerUtil.sym("not"),
 							ClojureLowerUtil.list(ClojureLowerUtil.sym("eq"), ClojureLowerUtil
-								.list(ClojureLowerUtil.sym("gethash"), lookupKey(at, bound, scalar), bound, miss),
+								.list(ClojureLowerUtil.sym("gethash"), lookupKey(at, bound, kind), bound, miss),
 									miss)))));
 		branches.add(ClojureLowerUtil.list(indexForm(bound, at, true), ClojureLowering.TRUE_CONST));
 		branches.add(ClojureLowerUtil.list(indexForm(bound, at, false), ClojureLowering.TRUE_CONST));
@@ -1388,7 +1448,7 @@ final class ClojureCollectionLowering {
 		List<LispVal> drops = new ArrayList<>();
 		for (LispVal member : members) {
 			drops.add(ClojureLowerUtil.list(ClojureLowerUtil.sym("remhash"),
-					lookupKey(storedKey(member, set), table, isScalarKeyForm(member)), table));
+					lookupKey(storedKey(member, set), table, KeyKind.of(member)), table));
 		}
 		drops.add(table);
 		return ClojureLowerUtil.cons(ClojureLowerUtil.sym("progn"), drops);
@@ -1407,7 +1467,7 @@ final class ClojureCollectionLowering {
 		LispSymbol one = ctx.freshTemp();
 		LispVal drops = ClojureLowerUtil.list(ClojureLowerUtil.sym("dolist"),
 				ClojureLowerUtil.list(List.of(one, members)), ClojureLowerUtil.list(ClojureLowerUtil.sym("remhash"),
-						lookupKey(storedKey(one, bound), table, false), table));
+						lookupKey(storedKey(one, bound), table, KeyKind.COMPUTED), table));
 		LispVal kept = ClojureLowerUtil.list(ClojureLowerUtil.sym("let"),
 				ClojureLowerUtil.list(List.of(ClojureLowerUtil.list(table, copyTable(setInner(hashedSet(bound)))))),
 				drops, shrunkSet(table, bound));
