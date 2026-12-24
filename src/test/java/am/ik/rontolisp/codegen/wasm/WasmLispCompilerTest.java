@@ -1622,6 +1622,12 @@ class WasmLispCompilerTest {
 		// the zlib module before the sharing (the JVM backend's _length was always out
 		// of line). Measured 4.
 		assertThat(marginalBytesPerSite("(length *v*)")).isLessThan(60);
+		// A close in a program of two or more is one call too (.kb/read-load-streams.md,
+		// "A stream is a VALUE, not a handle"): measured 2, and 179 with the check of the
+		// argument, the closed mark and the descriptor's close at every site.
+		assertThat(marginalBytesPerSite("(defvar *s* (make-string-input-stream \"a\"))\n", "(close *s*)",
+				OptimizeLevel.DEFAULT))
+			.isLessThan(60);
 	}
 
 	@Test

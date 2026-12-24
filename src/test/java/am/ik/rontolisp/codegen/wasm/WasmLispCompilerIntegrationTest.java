@@ -13959,7 +13959,10 @@ class WasmLispCompilerIntegrationTest {
 				(print (uiop:with-input (s "ab") (read-char s)))
 				(uiop:copy-file "wconts.txt" "wcontc.txt")
 				(print (uiop:read-file-string "wcontc.txt"))
-				(print (uiop:safe-read-from-string "(+ 1 2)"))
+				(print (multiple-value-list (uiop:safe-read-from-string "xx(+ 1 2) x" :start 2)))
+				(print (handler-case (uiop:safe-read-from-string 42) (type-error () :type-error)))
+				(print (multiple-value-list
+				        (block b (uiop:with-safe-io-syntax () (return-from b (floor 7 2))) :after)))
 				(print (uiop:eval-input "(+ 1 2) (* 3 4)"))
 				(print (uiop:eval-thunk "(+ 1 2)"))
 				(print (uiop:standard-eval-thunk "(+ 1 2)"))
@@ -13983,7 +13986,9 @@ class WasmLispCompilerIntegrationTest {
 				"hello
 				world
 				"
-				(+ 1 2)
+				((+ 1 2) 10)
+				:TYPE-ERROR
+				(3 1)
 				12
 				3
 				3
@@ -14015,14 +14020,15 @@ class WasmLispCompilerIntegrationTest {
 				(print (let ((p (uiop:with-temporary-file (:stream s :pathname p :directory "" :keep t)
 				                    (write-string "kept" s) p)))
 				        (and (probe-file p) t)))
-				(print (let ((p (uiop:with-temporary-file (:stream s :pathname p :directory "")
-				                    (write-string "gone" s) p)))
-				        (and (probe-file p) t)))
-				(print (let ((p (uiop:call-with-temporary-file
-				                (lambda (pn) pn)
-				                :want-stream-p nil :want-pathname-p t
-				                :directory "")))
-				        (and (probe-file p) t)))
+				(print (multiple-value-bind (p n)
+				           (uiop:with-temporary-file (:stream s :pathname p :directory "")
+				             (write-string "gone" s) (values p 2))
+				         (list n (and (probe-file p) t))))
+				(print (multiple-value-bind (p there)
+				           (uiop:call-with-temporary-file
+				            (lambda (pn) (values pn (and (probe-file pn) t)))
+				            :want-stream-p nil :want-pathname-p t :directory "")
+				         (list there (and (probe-file p) t))))
 				(let* ((p "w360staged.txt")
 				       (tp (uiop:tmpize-pathname p)))
 				  (print (subseq (pathname-name tp) 0 10))
@@ -14038,8 +14044,8 @@ class WasmLispCompilerIntegrationTest {
 				""";
 		String expected = """
 				T
-				NIL
-				NIL
+				(2 NIL)
+				(T NIL)
 				"w360staged"
 				"txt"
 				"hello"

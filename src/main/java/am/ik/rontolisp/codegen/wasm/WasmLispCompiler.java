@@ -5078,7 +5078,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				() -> LispMacroExpander.programUsesSet(sharedProgram),
 				() -> LispMacroExpander.programUsesComputedSymbolValue(sharedProgram),
 				() -> LispMacroExpander.programCallsProgv(sharedProgram),
-				() -> getfCallers(defuns, finalWrappers, wrapperReached));
+				() -> getfCallers(defuns, finalWrappers, wrapperReached),
+				() -> usesStreamValues && LispMacroExpander.sharesCloseRuntime(sharedProgram));
 		boolean hasSort = (Boolean) shared[0];
 		boolean sharesPosition = (Boolean) shared[1];
 		boolean sharesParseInteger = (Boolean) shared[2];
@@ -5098,6 +5099,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		boolean programProgv = (Boolean) shared[13];
 		@SuppressWarnings("unchecked")
 		Set<String> getfCallers = (Set<String>) shared[14];
+		boolean sharesClose = (Boolean) shared[15];
 		// Their forms too, for the dynamically-bound collection under --reentrant: the
 		// injected runtime is compiled like the program, so a parameter of it named like
 		// a special binds it.
@@ -5270,6 +5272,16 @@ public final class WasmLispCompiler implements LispCompiler {
 		// A name read that nothing defines, after every other global for the same reason.
 		undefinedGlobals.removeAll(globals);
 		globals.addAll(undefinedGlobals);
+		// The shared close, once per program spelling two sites
+		// (.kb/read-load-streams.md, "A stream is a VALUE, not a handle"): here because
+		// its check reads which standard streams are globals. The wrappers are not
+		// counted, as for the shared position scan.
+		if (!userDefinedNames.contains(LispNames.CLOSE_RUNTIME) && sharesClose) {
+			inject(LispMacroExpander.closeRuntimeWrapper(
+					globals.contains(LispNames.STANDARD_OUTPUT_VAR) || globals.contains(LispNames.STANDARD_INPUT_VAR)),
+					defuns, injectedRuntimeDefuns, injectedForms, specialVars);
+			callOnlyRuntimes.add(defuns.getLast().name);
+		}
 		// The one dispatch every access of a global by name goes through -- a computed
 		// symbol-value, a set, the eval runtime's variable lookup and assignment -- here
 		// because its arms are the FINAL global set. A program that only reads gets the
