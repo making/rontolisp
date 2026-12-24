@@ -151,7 +151,8 @@ Before and after, one tree, raw / `gzip -9` (2026-12-24):
 The octet test alone was 260 to 270 octets a place at `size`, 630 to 670 at the default; every row is now
 below the same module with `nil` in the test's place. Whole programs, 221 modules (size-report, the
 examples, the servers, the Workers at two levels, Spring, the ci-spec corpus), their memory packed by the
-encoder before `HuffmanPackEncoder`: 195 smaller, 26 alike, none larger. Of them:
+encoder before `HuffmanPackEncoder`: 195 smaller, 26 alike, none larger. With that encoder
+rest-controller's Worker is 1,504,253 / 832,747 -> 1,472,844 / 825,507. Of them:
 
 | module | before | after |
 | --- | --- | --- |
