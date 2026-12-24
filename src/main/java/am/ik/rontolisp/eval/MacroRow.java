@@ -89,9 +89,15 @@ final class MacroRow {
 		List<LispVal> bindings = new ArrayList<>();
 		List<LispVal> parameters = new ArrayList<>();
 		LispVal cursor = lambdaList;
+		LispVal wholePattern = null;
 		if (cursor instanceof LispCons cons && cons.car() instanceof LispSymbol marker
 				&& LispNames.LAMBDA_WHOLE.equals(marker.name()) && cons.cdr() instanceof LispCons named) {
-			bindings.add(list(named.car(), whole));
+			if (named.car() instanceof LispSymbol) {
+				bindings.add(list(named.car(), whole));
+			}
+			else {
+				wholePattern = named.car();
+			}
 			cursor = named.cdr();
 		}
 		LispVal tail = LispNil.INSTANCE;
@@ -112,6 +118,9 @@ final class MacroRow {
 		bind.add(arguments);
 		bind.add(list(block));
 		LispVal expander = list(bind);
+		if (wholePattern != null) {
+			expander = list(new LispSymbol(LispNames.DESTRUCTURING_BIND), wholePattern, whole, expander);
+		}
 		if (!bindings.isEmpty()) {
 			expander = list(new LispSymbol(LispNames.LET), list(bindings), expander);
 		}

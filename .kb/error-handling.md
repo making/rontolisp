@@ -799,8 +799,7 @@ products -- that is why the gate is a separate surface scan.**
   interpreter re-expands per evaluation so later signals pick the hook up.
 - `FreeVarAnalyzer` expands all four macros; `expandHandlerBindForAnalysis` substitutes `t` for clause
   type tests.
-- Lite deviations (on the doc pages): `&optional` clause parameters take nil rather than their
-  default, no condition-restart association, restart records print as plain lists,
+- Lite deviations (on the doc pages): no condition-restart association, restart records print as plain lists,
   `:report`/`:interactive` rendered/run only by `rontolisp --swank`'s debugger ([swank.md](swank.md)).
 
 ### The correctable operators in restart mode

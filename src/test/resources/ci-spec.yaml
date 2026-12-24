@@ -5276,6 +5276,8 @@ cases:
       (print (do-symbols (s :cl-user "ci-ds") (when (string= (symbol-name s) "CAR") (return :ci-found))))
       (print (do-external-symbols (s :cl "ci-de") (when (string= (symbol-name s) "CAR") (return :ci-found))))
       (print (do-all-symbols (s "ci-da")))
+      (print (list (multiple-value-list (do-symbols (s :keyword (floor 7 2)))) (multiple-value-list (do-all-symbols (s 5)))
+                   (multiple-value-list (do-external-symbols (s :cl) (return (values 1 2))))))
       (print (apropos "CAR" :cl))
     expected: |
       :CI-RPKG
@@ -5311,6 +5313,7 @@ cases:
       :CI-FOUND
       :CI-FOUND
       "ci-da"
+      ((3 1) (5) (1 2))
       CAR
       MAPCAR
       NIL
@@ -16647,7 +16650,7 @@ cases:
       (A (1 B) :OTHER)
       (T (LIST :M 2 1 2) (LIST :M 3 1 3))
   - name: macrolet-compiler-macro-restart-case
-    sbcl: 'implementation-dependent: whether a compiler macro is applied (CLHS 3.2.2.1.3)'
+    sbcl: 'implementation-dependent: whether a compiler macro is applied (CLHS 3.2.2.1.3); SBCL takes no pattern after a macro''s &whole'
     source: |
       ;; macrolet: local macros expanded away (compile path via UserMacroExpander,
       ;; interpreter natively); the body's calls to the locals are expanded.
@@ -16661,6 +16664,9 @@ cases:
         (macrolet ((ci-mklist (&rest xs) `(list ,@xs)))
           (ci-mklist n (* n n))))
       (print (ci-in-body 4))
+      ;; a pattern in &whole's place (CLHS 3.4.4.1), which SBCL refuses here.
+      (print (list (macrolet ((m (&whole (n a) b) `'(,n ,a ,b))) (m 1))
+                   (eval '(macrolet ((m (&whole (n (a b)) &rest (c)) `(list ',n ,a ,b ',c))) (m (1 2))))))
       ;; define-compiler-macro: rewrites the call sites of the function it names.
       (defun ci-myinc (x) (+ x 1))
       (define-compiler-macro ci-myinc (x) `(+ ,x 100))
@@ -16711,6 +16717,7 @@ cases:
       35
       10
       (4 16)
+      ((M 1 1) (M 1 2 (1 2)))
       110
       9
       T
@@ -17311,6 +17318,16 @@ cases:
       (defmacro ci-db-fixup (a (() &body normal) &optional ((() &body circular) '(())))
         `(list ,a ,@normal ,@circular))
       (print (list (ci-db-fixup 1 (() 2)) (ci-db-fixup 1 (() 2) (() 3 4))))
+      ;; A pattern in &whole's place, and a dotted macro lambda list; a default form
+      ;; reads the &whole parameter.
+      (print (list (destructuring-bind (&whole (a . b) c . d) '(1 . 2) (list a b c d))
+                   (destructuring-bind (a (&whole (b &optional (c 9)) d)) '(1 (2)) (list a b c d))
+                   (destructuring-bind (&whole () &rest r) '() r)
+                   (handler-case (destructuring-bind (&whole (a b) &rest r) '(1) (list a b r)) (error () :e))))
+      (defmacro ci-db-dotted (&whole w a &environment e . b) (declare (ignore e)) `'(,(car w) ,a ,b))
+      (print (list (ci-db-dotted 1 2 3)
+                   (macrolet ((m (a . b) `'(,a ,b))) (m 1 2 3))
+                   (macrolet ((m (&whole w &optional (x (car w))) `'(,w ,x))) (m))))
     expected: |
       10
       (1 10 NIL)
@@ -17333,6 +17350,8 @@ cases:
       (1 2 1)
       (1 7)
       ((1 2) (1 2 3 4))
+      ((1 2 1 2) (1 2 9 2) NIL :E)
+      ((CI-DB-DOTTED 1 (2 3)) (1 (2 3)) ((M) M))
   # An element past a destructuring pattern is the surplus-argument program-error
   # (LispMacroExpander.destructuringBindings, LambdaLists.destructuringSurplusCheck).
   - name: destructuring-bind-surplus-elements-signal-program-error
@@ -34476,13 +34495,23 @@ cases:
       (1 2)
       (1 2 3)
       (99 T)
-  - name: restart-case-normal-completion-returns-primary-values
+  - name: restart-case-returns-the-values-of-its-form-or-clause
     source: |
       (print (restart-case (+ 1 2) (retry () :retried)))
       (print (multiple-value-list (restart-case (values 1 2) (retry () nil))))
+      (defun rcv-clause () (restart-case (invoke-restart 'foo) (foo () :report "Foo" (floor 7 2))))
+      (defun rcv-one () (restart-case (invoke-restart 'foo (values 1 2)) (foo (x) x)))
+      (defun rcv-none () (restart-case (progn (values 1 2) (invoke-restart 'foo)) (foo ())))
+      (defun rcv-bind () (restart-bind ((foo (lambda () 1))) (floor 7 2)))
+      (print (list (multiple-value-list (rcv-clause)) (multiple-value-list (rcv-one)) (multiple-value-list (rcv-none))
+                   (multiple-value-list (rcv-bind))
+                   (multiple-value-list (restart-case (invoke-restart 'foo) (foo () (floor 7 2))))
+                   (multiple-value-list (restart-bind ((foo (lambda () (values 1 2)))) (invoke-restart 'foo)))
+                   (multiple-value-list (with-simple-restart (foo "Foo") (list 1)))))
     expected: |
       3
       (1 2)
+      ((3 1) (1) (NIL) (3 1) (3 1) (1 2) ((1)))
   - name: handler-bind-invokes-keyword-restart-across-functions
     source: |
       (defun rs-f ()
@@ -34661,8 +34690,16 @@ cases:
     source: |
       (print (handler-bind ((error (lambda (c) (invoke-restart 'skip))))
                (multiple-value-list (with-simple-restart (skip "Skip it") (error "x")))))
+      ;; A restart named nil is an anonymous one, reached through compute-restarts.
+      (print (list (multiple-value-list (with-simple-restart (nil "") (invoke-restart (first (compute-restarts)))))
+                   (restart-case (loop for nil from 1 to 3 for r in (compute-restarts) collect (restart-name r))
+                     (foo () 1) (nil () :report "Anonymous" 2) (t () 3))
+                   (restart-case (invoke-restart 't 7) (t (x) (list :got x)))
+                   (restart-bind ((nil (lambda (x) (list :bound x)) :report-function (lambda (s) (princ "Anon" s))))
+                     (invoke-restart (first (compute-restarts)) 4))))
     expected: |
       (NIL T)
+      ((NIL T) (FOO NIL T) (:GOT 7) (:BOUND 4))
   - name: signal-runs-handler-bind-handlers-and-returns-nil
     source: |
       (print (let ((log nil))
@@ -40062,6 +40099,8 @@ cases:
       (print (eval '(macrolet ((m (&optional (x 5) &rest r) `(list ,x ',r))) (list (m) (m 1 2 3)))))
       (print (eval '(macrolet ((m (a (b c) &key d) `(list ,a ,b ,c ,d))) (m 1 (2 3) :d 4))))
       (print (eval '(macrolet ((m (&whole w x) `(list ',w ,x))) (m 1))))
+      (print (eval '(macrolet ((m (a . b) `(list ,a ',b))) (m 1 2 3))))
+      (print (eval '(destructuring-bind (&whole (a &optional (b 9)) c &optional ((d e) '(3 4) p)) '(1) (list a b c d e p))))
       (print (eval '(macrolet ((m (x) (return-from m (list '+ x 1)))) (m 2))))
       (print (eval '(macrolet ((m (x) (declare (ignore x)) "doc" 1)) (m 2))))
       (print (eval '(macrolet ((outer () '(inner)) (inner () 1)) (macrolet ((inner () 2)) (outer)))))
@@ -40127,6 +40166,8 @@ cases:
       ((5 NIL) (1 (2 3)))
       (1 2 3 4)
       ((M 1) 1)
+      (1 (2 3))
+      (1 9 1 3 4 NIL)
       3
       1
       2

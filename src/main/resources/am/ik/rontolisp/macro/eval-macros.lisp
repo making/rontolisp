@@ -1398,12 +1398,28 @@
 
 (defun %eval-row-destructuring-bind (args env)
   `(let* ((%eval-cursors (list ,(cadr args)))
-          ,@(%eval-destructure
-             (car args)
-             :required (%eval-required-count (car args))
-             (%eval-positional-count (car args))
-             0))
+          ,@(%eval-destructure-list (car args)))
      ,@(cddr args)))
+
+;; The let* bindings of a destructuring lambda list. %eval-cursors is a stack of the
+;; lists being walked, its head the current one: each binding rebinds it to advance.
+(defun %eval-destructure-list (lambda-list)
+  (if (and (consp lambda-list) (eq (car lambda-list) '&whole))
+      (append
+       (%eval-destructure-parameter (cadr lambda-list) '(car %eval-cursors))
+       (%eval-destructure-list (cddr lambda-list)))
+      (%eval-destructure lambda-list
+                         :required (%eval-required-count lambda-list)
+                         (%eval-positional-count lambda-list) 0)))
+
+;; A parameter bound to VALUE. A nested list pushes it and pops it when its own parameters
+;; are done.
+(defun %eval-destructure-parameter (parameter value)
+  (if (listp parameter)
+      (append `((%eval-cursors (cons ,value %eval-cursors)))
+              (%eval-destructure-list parameter)
+              '((%eval-cursors (cdr %eval-cursors))))
+      `((,parameter ,value))))
 
 ;; The parameters before the first lambda-list keyword.
 (defun %eval-required-count (lambda-list)
@@ -1411,8 +1427,7 @@
            (not
             (member (car lambda-list)
                     '(&optional &rest &body &key &aux &allow-other-keys))))
-      (+ (if (eq (car lambda-list) '&whole) 0 1)
-         (%eval-required-count (cdr lambda-list)))
+      (+ 1 (%eval-required-count (cdr lambda-list)))
       0))
 
 ;; The required and optional parameters.
@@ -1425,11 +1440,8 @@
          (%eval-positional-count (cdr lambda-list)))
       0))
 
-;; The let* bindings of a destructuring lambda list. %eval-cursors is a stack of the
-;; lists being walked, its head the current one: each binding rebinds it to advance, a
-;; nested list pushes its element and pops it when its own parameters are done. MIN and
-;; MAX are this level's counts and K the parameters walked so far, what a wrong count
-;; reports.
+;; The rest of a lambda list from a parameter on. MIN and MAX are its counts and K the
+;; parameters walked so far, what a wrong count reports.
 (defun %eval-destructure (rest mode min max k)
   (cond ((null rest)
          (if (or (eq mode :required) (eq mode :optional))
@@ -1438,17 +1450,16 @@
         ((symbolp rest) `((,rest (car %eval-cursors))))
         ((eq (car rest) '&optional)
          (%eval-destructure (cdr rest) :optional min max k))
-        ((or (eq (car rest) '&rest) (eq (car rest) '&body)
-             (eq (car rest) '&whole))
-         (cons (list (cadr rest) '(car %eval-cursors))
-               (%eval-destructure (cddr rest)
-                                  (if (eq (car rest) '&whole) mode :rested) min
-                                  max k)))
+        ((or (eq (car rest) '&rest) (eq (car rest) '&body))
+         (append (%eval-destructure-parameter (cadr rest) '(car %eval-cursors))
+                 (%eval-destructure (cddr rest) :rested min max k)))
         ((or (eq (car rest) '&key) (eq (car rest) '&allow-other-keys))
          (%eval-destructure (cdr rest) :key min max k))
         ((eq (car rest) '&aux) (mapcar #'%eval-binding (cdr rest)))
         ((eq mode :required)
-         (append (%eval-destructure-required (car rest) min k)
+         (append (%eval-destructure-parameter (car rest)
+                  `(%eval-required (car %eval-cursors) ,min ,k))
+                 (list (%eval-advance))
                  (%eval-destructure (cdr rest) mode min max (+ k 1))))
         ((eq mode :optional)
          (append (%eval-destructure-optional (car rest))
@@ -1461,25 +1472,15 @@
 (defun %eval-advance ()
   '(%eval-cursors (cons (cdr (car %eval-cursors)) (cdr %eval-cursors))))
 
-(defun %eval-destructure-required (parameter min k)
-  (append (if (consp parameter)
-              (append `((%eval-cursors
-                         (cons (%eval-required (car %eval-cursors) ,min ,k)
-                               %eval-cursors)))
-                      (%eval-destructure parameter
-                       :required (%eval-required-count parameter)
-                       (%eval-positional-count parameter) 0)
-                      '((%eval-cursors (cdr %eval-cursors))))
-              `((,parameter (%eval-required (car %eval-cursors) ,min ,k))))
-          (list (%eval-advance))))
-
 (defun %eval-destructure-optional (parameter)
   (let ((name (if (consp parameter) (car parameter) parameter))
         (default (if (consp parameter) (cadr parameter) nil))
         (supplied (if (consp parameter) (caddr parameter) nil)))
     (append (if supplied `((,supplied (if (car %eval-cursors) t nil))) nil)
-     `((,name (if (car %eval-cursors) (car (car %eval-cursors)) ,default)))
-     (list (%eval-advance)))))
+            (if name
+                (%eval-destructure-parameter name
+                 `(if (car %eval-cursors) (car (car %eval-cursors)) ,default))
+                nil) (list (%eval-advance)))))
 
 (defun %eval-destructure-key (parameter)
   (let* ((spec (if (consp parameter) (car parameter) parameter))
@@ -1577,8 +1578,13 @@
          (parameters (if whole (cddr lambda-list) lambda-list))
          (body (cddr definition)))
     `(lambda (%eval-macro-form)
-       (let (,@(if whole `((,(cadr lambda-list) %eval-macro-form)) nil)
-             ,@(%eval-macro-environment parameters))
+       (let* ((%eval-cursors nil)
+              ,@(if
+                 whole
+                 (%eval-destructure-parameter (cadr lambda-list)
+                                              '%eval-macro-form)
+                 nil)
+              ,@(%eval-macro-environment parameters))
          (destructuring-bind ,(%eval-macro-parameters parameters)
              (cdr %eval-macro-form)
            ,(%eval-soft-block (car definition) (cons 'progn body) body))))))

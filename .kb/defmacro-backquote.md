@@ -105,7 +105,8 @@ unknown-`&key` check as a `__ll_check` throwaway) over `__db<N>_r<i>`. Nested su
 recurse through `__db<N>_g<i>`; a dotted tail normalizes to `&rest`.
 
 - **A pattern stands where ordinary syntax has a parameter name and no list of its own** (CLHS
-  3.4.4.1): required, after `&rest`/`&body`, heading an `&optional` spec, the variable of
+  3.4.4.1): required, after `&rest`/`&body` or `&whole` (SBCL 2.2.9 takes one there in
+  `destructuring-bind` and refuses it in a macro lambda list), heading an `&optional` spec, the variable of
   `((keyword var) ...)`. `tailPatternsAsTemporaries` hands `appendTailBindings` a `__db<N>_g<i>` for
   each, and the pattern's bindings follow that temporary's, so a later default reads its variables
   (`(&rest (a b) &aux (c a))` read an unbound `a` until 2026-11-05) and a default destructures once,
@@ -123,7 +124,8 @@ recurse through `__db<N>_g<i>`; a dotted tail normalizes to `&rest`.
   rest destructures it again; in a `defmacro` lambda list `expandMacroCall` binds it to the call
   form itself (`__macro_whole`, `eq` to it, so a compiler macro declining with `&whole` answers the
   form: introspect-environment's `compiler-macroexpand-1` tests `(eql form new)`, and serapeum's
-  `op` looped there until 2026-11-07) and forces the destructuring path.
+  `op` looped there until 2026-11-07) and forces the destructuring path. Its binding is outside the
+  `destructuring-bind` of the arguments, so a default form reads it, as in a carried macro's row.
 - **A keyword names a local macro** (`macrolet ((:method ...))`, serapeum's `defmethods`,
   spinneret's `:raw`): both `evalMacrolet` and `UserMacroExpander.expandMacroletBody` refused or
   skipped one until 2026-11-07. ci-spec `macrolet-compiler-macro-restart-case`.
@@ -131,7 +133,8 @@ recurse through `__db<N>_g<i>`; a dotted tail normalizes to `&rest`.
   `expandMacroCall`: nil, or the symbol macros in scope for `macroexpand` to read
   (`.kb/symbol-macrolet.md`); still an error inside `destructuring-bind` itself. A
   `define-setf-expander`'s is its own, always nil.
-- A non-simple `defmacro` lambda list (`isSimpleMacroLambdaList`) is stored rest-only
+- A non-simple `defmacro` lambda list (`isSimpleMacroLambdaList`, or a dotted one: `(a . rest)` is a valid
+  macro lambda list, CLHS 3.4.4) is stored rest-only
   (`__macro_args`) with the body wrapped in `destructuring-bind`, validated by a dry-run
   expansion; simple ones keep the strict arity check.
 
