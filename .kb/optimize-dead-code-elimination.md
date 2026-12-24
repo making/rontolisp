@@ -239,9 +239,10 @@ segment as one active segment per surviving run, **each at the address it alread
   (`LispMacroExpander.noApplicableMethod`).
 - **A runtime table whose readers the compiler builds is decided by THOSE READERS, not observed**
   (`StringTable.appendReaderOwnedBlob`, `DroppableDataRange.readBy`): the Schubfach tables
-  (`_schub_g`), the fdlibm reduction tables (the `addressesTables` functions), the operand-type
-  operator table (`_type_err`) and the funcId -> name table (`_fun_name`), each kept while a
-  registered reader (`StringTable.readBlob`) survives -- probed instead, a live constant equal to the
+  (`_schub_g`), the fdlibm reduction tables (the `addressesTables` functions) and the operand-type
+  operator table (`_type_err`), each kept while a
+  registered reader (`StringTable.readBlob`) survives, and what `_fun_name` alone reads of the
+  functions' names (`WasmFunctionNames.Span`) -- probed instead, a live constant equal to the
   base (chipz's `2048`) pinned dead tables. **Two obligations**: every body handed the base
   registers (for fdlibm,
   `WasmLispCompilerTest#everyFdlibmBodyThatCitesTheTablesIsOneTheShakerCountsAsTheirReader`), and
@@ -2085,8 +2086,9 @@ A function value's number -- field 0 of its closure, what a dispatcher selects b
 funcId while the bodies are emitted (one counter over every defun, then every lambda the
 compiler saw: 80,243 for Boot's Worker, some 3,800 of them left) and is given last, in
 `WasmLispCompiler.narrowLadders`, which knows the values a kept function makes:
-`WasmValueNumbers.of`, a permutation of the funcIds. Those values are 0, 1, .. (the defuns
-`_fun_name` has a name of, then the others by funcId), the functions a report names a callee by
+`WasmValueNumbers.of`, a permutation of the funcIds. Those values are 0, 1, .. (the functions with a
+name, in the order "The names of the functions" below asks for, then the others by funcId), the
+functions a report names a callee by
 follow, then the rest, which nothing the module runs carries. The JVM and the interpreter number on
 their own, and no program sees a number (`#<function NAME>`).
 
@@ -2099,9 +2101,9 @@ their own, and no program sees a number (`#<function NAME>`).
     (`WasmAsyncEmit`, packed with its state in one of two places), the shape in front of
     `_arity_chk` (`WasmApplyCompiler`, `WasmArityBundler`, `eval`'s `CountChecks`);
   - a body `numberValues` builds again: the ladders and their pages, `_arity_message`,
-    `_uc_frame_p`, `_funcref` (its array's length), `_fun_name`;
-  - data `numberValues` writes again: the word at 4 of a `_lookup` row, which is all a value
-    made by name at run time reads (`eval`, `symbol-function`), and `_fun_name`'s rows;
+    `_uc_frame_p`, `_funcref` (its array's length), `_lookup`, `_fun_name`;
+  - data `numberValues` writes again: the names those two read (`_lookup`'s answer is all a value
+    made by name at run time reads: `eval`, `symbol-function`);
   - the set `shakeCore`'s `valueDispatchers` hands `WasmKeyedCallees`.
 
   The start-up image holds its functions as forms, by their place among the makers.
@@ -2112,13 +2114,8 @@ their own, and no program sees a number (`#<function NAME>`).
   Workers' `__ronto_seed_random`. So `resolve` leaves them long, the shake's scan takes a long one
   for no address (`WasmSections.scanInstr`), and `shorten` follows the shake.
 - **A report's shape has sixteen bits for the number** (`ARITY_MAX_NAMED_FUNC_ID`): where the
-  values and the functions a report names are more, the latter come first, and `_fun_name` searches
-  its rows, as it does at the off level.
-- **`_fun_name`'s rows stand at their numbers** (`buildIndexedFunNameBody`: -68 to -87 B a module
-  that prints a value), and the rows and names of values nothing makes are cut. A row without its
-  number is 4 B less and no better: a program of 985 names 3,433 B smaller at the default level and
-  1,031 larger at `size`, whose pack copies a row from the `_lookup` row 12 KB before it; 58
-  programs of the examples -242 B together.
+  values and the functions a report names are more, the latter come first, and a name's place is no
+  longer its function's number.
 - **A vector of function values counts** (`am.ik.wasm.WasmCountedArrays`, the size levels, right
   behind `shorten`): an `array.new_fixed` over elements the same but for an integer one more each
   time is `i32.const FIRST; i32.const N; call F`, a function an element's shape, where that pays.
@@ -2173,6 +2170,65 @@ and without functions nothing reaches: the same bytes),
 `#whatAnUnrelatedConstantEqualToABlobsBaseKeeps`, `WasmWriterEncodingTest#aLateConstantIsAByteLongerUntilItIsShortened`,
 `WasmAritySpanTest#theUnbackedEvalIdIsNotIssuedPastTheNamedCeiling` (the order),
 `WasmCountedArraysTest`, `WasmLispCompilerIntegrationTest#aSparseArityLadderDispatchesTheSame`.
+
+### The names of the functions, one list (every level that drops dead code)
+`_lookup` answers the number of the function a symbol's name reaches, `_fun_name` prints a number's
+name. A module is emitted with rows of 12 bytes for each. Once its values are numbered
+(`narrowLadders`), `WasmFunctionNames.least` tells the names left again, in the greater of the two
+rooms and in the shape that makes the module least; the numbers go by it, and both bodies are built
+for it.
+
+- **`Runs`, from 48 names on, the two's counted apart**: one list, a byte a name. The names lie one
+  behind the other, so the byte is the length and a name starts where the one before ends; a 0 byte
+  and three more skip. A name's place is its function's number, but for the further names of a
+  function (`PKG:NAME` of `PKG::NAME`): those are last, two bytes each in front of the list the step
+  from the number before. The names no symbol reaches their functions by (a redefined function's, a
+  built-in's a dispatcher shadows) are first, and `_lookup` starts behind them.
+- **What a report names comes first of the rest**: numbered by address alone, hello-clack's 300 lay
+  scattered over 1,388 numbers and `_arity_message`'s table took 609 B more; first, 49 less than by
+  funcId.
+- **`Words`, for fewer names where the data is packed by bytes or not at all**: a word a name for each
+  of the two.
+- **`Rows`, as emitted**: fewer names under the size levels' pack, the off level, a name of more than
+  255 bytes, and the numbers of a module whose reports name more than their shape holds.
+  **Trap: the Huffman stream is no measure of so few bytes** (the size moves with a few octets,
+  "Huffman codes by block"): two random bytes of `HttpServer`'s image move it by -30 to +38 B, where a
+  row costs some 5. Words in the place of the rows moved a module by -86 to +43 B, a list by -143 to
+  +47. So their data stays as it is, and the gain is the bodies', some 15 B a module: `_lookup`
+  answers the number, not its row's address, and `_fun_name` has no binary search.
+- **Trap: what the table leaves of its room is cut in parts of 16 KiB** (`LONGEST_HOLE`) where the data
+  is packed: the rooms are 24 B a function, and a hole of `DataPackSegments.CLUSTER_GAP` (64 KiB)
+  parts the packed run (hello-ningle's Worker +17 KB).
+- **Tried on hello-clack's Worker** (the image's Huffman stream / LZ4 / the table's own bytes): rows
+  87,266 / 143,994 / 38,244, columns of 4 bytes a name 81,994 / 146,237, a list by address alone
+  78,771 / 121,196 / 2,965 (what a report names first, 0.1 KB more), no table at all 78,104 /
+  120,449. The further names' steps inside the list are 0.2 KB more
+  there and 1.1 on hello-ningle's, their functions' numbers in place of the steps 0.2-0.4.
+- **Time**: a look-up walks the list. Among 680 names one takes 0.3 -> 0.6 us (wasmtime 51), a name
+  no function has 2.1 -> 2.8; a `fib` through `eval` the same.
+
+Measured 2026-12-24 on `102682547` (raw / `gzip -9 -n`), the rows of the two against this:
+
+| module | rows | one list |
+| --- | --- | --- |
+| hello-ningle's Worker | 1,289,572 / 522,894 | 1,269,539 / 503,009 |
+| hello-tiny-routes' over the full library | 841,698 / 351,537 | 830,677 / 340,401 |
+| hello-tiny-routes' | 677,918 / 288,902 | 669,556 / 280,506 |
+| hello-clack's | 649,240 / 275,879 | 641,254 / 267,844 |
+| `examples/net/hello-clack.lisp`'s component, not packed (default level) | 2,012,285 / 407,066 | 1,972,318 / 388,014 |
+| `examples/net/httpbin-ningle.lisp`'s | 4,808,629 / 788,006 | 4,714,956 / 747,477 |
+| spring-boot-webmvc's Worker | 3,283,691 / 1,903,983 | 3,283,677 / 1,903,930 |
+| its component | 3,393,785 / 1,941,861 | 3,393,771 / 1,941,851 |
+| the ci-spec corpus as one program | 11,334,332 / 1,971,090 | 11,214,297 / 1,893,455 |
+| at `size` | 3,696,533 / 1,295,245 | 3,657,895 / 1,257,032 |
+| the corpus of 95 | 38,894,967 / 15,365,135 | 38,755,430 / 15,227,153 |
+
+Of the 95 modules 75 are smaller, 20 the same bytes, none larger (gzip larger on 16, by 1-6 B): the 13
+Lisp Workers by 8.0-20.0 KB, the others by 15-133 B. The ci-spec corpus prints its 10,496 lines at both
+levels and as components, and the Workers answer their requests, as before. The user page's row of
+hello-clack's Worker is of this tree: 1,378,738 B at the default level. Pins: `WasmFunctionNamesTest`
+and the program with a name `HIDDEN` in
+`WasmLispCompilerIntegrationTest#optimizedModulesPrintExactlyWhatTheUnoptimizedOnesDo`.
 
 ### The callees of function values, a table by funcId (`--optimize=size`)
 `am.ik.wasm.WasmKeyedCallees.table`, in `shakeCore` at the size levels, in front of
@@ -2577,9 +2633,9 @@ programs in `WasmLispCompilerIntegrationTest#optimizedModulesPrintExactlyWhatThe
 defun that backquotes a name). `WasmValueMakers` credits each spelling to the unit emitting it, and
 `narrowLadders` makes a row's funcId only from reached units holding one of its spellings
 (`DesignatorSpellings.all`), or from `_lookup` where a run can produce any name. A spelling with no
-unit (a package walk's) is always held. A dead row goes to `shakeCore` as a range no function reads;
-`_lookup` is the stub when every row is. Under `!usesIntern` the row's name is a body string
-(`addBodyString`): a row compares offsets and reads no bytes. With `_intern` the name stays pinned,
+unit (a package walk's) is always held. A dead row is no name of the finished module's ("The names of
+the functions"); `_lookup` is the stub when every row is dead. Under `!usesIntern` the row's name is a body string
+(`addBodyString`): `_lookup` compares offsets and reads no bytes. With `_intern` the name stays pinned,
 since `(intern "FOO")` finds `FOO` only through the table. **The JVM is not narrowed this way**: a forged name spelled only
 in dead code resolves there and misses on WASM, both inside the documented carve-out, and a dead row
 on the JVM costs class bytes no host pays for by the kilobyte.
