@@ -1301,14 +1301,32 @@
 
 (defun %eval-row-decf (args env) (%eval-step-place args '-))
 
-(defun %eval-row-pushnew (args env)
-  (%eval-with-places (list (cadr args))
+;; The item is evaluated in front of the place's arguments (CLHS 5.1.1.1), so its
+;; binding stands around theirs.
+(defun %eval-row-push (args env)
+  `(let ((%eval-item ,(car args)))
+     ,(%eval-with-places (list (cadr args))
+                         (lambda (places)
+                           (let ((place (car places)))
+                             `(setf ,place (cons %eval-item ,place)))))))
+
+(defun %eval-row-pop (args env)
+  (%eval-with-places (list (car args))
                      (lambda (places)
                        (let ((place (car places)))
-                         `(let ((%eval-item ,(car args)))
-                            (if (member %eval-item ,place ,@(cddr args))
-                                ,place
-                                (setf ,place (cons %eval-item ,place))))))))
+                         `(let ((%eval-popped ,place))
+                            (let ((%eval-first (car %eval-popped)))
+                              (setf ,place (cdr %eval-popped))
+                              %eval-first))))))
+
+(defun %eval-row-pushnew (args env)
+  `(let ((%eval-item ,(car args)))
+     ,(%eval-with-places (list (cadr args))
+                         (lambda (places)
+                           (let ((place (car places)))
+                             `(if (member %eval-item ,place ,@(cddr args))
+                                  ,place
+                                  (setf ,place (cons %eval-item ,place))))))))
 
 (defun %eval-row-remf (args env)
   (%eval-with-places (list (car args))
@@ -1580,11 +1598,17 @@
       (setq tail (cddr tail)))
     (if tail (cadr tail) (funcall default))))
 
+;; What is left where a parameter is due: nothing is a wrong count, and anything but a
+;; list is car's type-error, as the compiled destructuring signals it.
 (defun %eval-required (cursor min k)
-  (if (consp cursor) (car cursor) (%eval-wrong-count "least" min k)))
+  (if cursor (car cursor) (%eval-wrong-count "least" min k)))
 
+;; What is left past the last parameter counts by its conses: a value that is no list
+;; where the lambda list has an empty one is none.
 (defun %eval-no-more (cursor max k)
-  (if cursor (%eval-wrong-count "most" max (+ k (length cursor))) nil))
+  (if cursor
+      (%eval-wrong-count "most" max (+ k (if (listp cursor) (length cursor) 0)))
+      nil))
 
 (defun %eval-wrong-count (bound limit got)
   (%program-error
@@ -1602,20 +1626,27 @@
      ,(%eval-soft-block (car definition) (cons 'progn (cddr definition))
                         (cddr definition))))
 
+;; The key a local function or macro has in its alist. _eval's lookup compares symbols,
+;; and nil, which names one as any symbol does, is none to it.
+(defun %eval-local-key (name) (if name name '%eval-nil))
+
 ;; A local function hides a local macro of its name; _eval asks for the macro first.
 (defun %eval-unshadowed-macros (definitions env)
   (let ((binding (assoc '%eval-macros env)))
     (if binding
         `((%eval-macros
-           ',(remove-if (lambda (entry) (assoc (car entry) definitions))
-                        (cdr binding))))
+           ',(remove-if (lambda (entry)
+                          (member (car entry)
+                                  (mapcar (lambda (definition)
+                                            (%eval-local-key (car definition)))
+                                          definitions))) (cdr binding))))
         nil)))
 
 (defun %eval-row-flet (args env)
   `(let ((%eval-functions
           (append (list
                    ,@(mapcar (lambda (definition)
-                               `(cons ',(car definition)
+                               `(cons ',(%eval-local-key (car definition))
                                       ,(%eval-local-function definition)))
                              (car args))) ',(%eval-functions-of env)))
          ,@(%eval-unshadowed-macros (car args) env))
@@ -1623,7 +1654,8 @@
 
 (defun %eval-row-labels (args env)
   `(let ((%eval-functions
-          (append ',(mapcar (lambda (definition) (cons (car definition) nil))
+          (append ',(mapcar (lambda (definition)
+                              (cons (%eval-local-key (car definition)) nil))
                             (car args)) ',(%eval-functions-of env)))
          ,@(%eval-unshadowed-macros (car args) env))
      (%eval-bind-functions %eval-functions
@@ -1647,7 +1679,7 @@
   `(let ((%eval-macros
           (append (list
                    ,@(mapcar (lambda (definition)
-                               `(cons ',(car definition)
+                               `(cons ',(%eval-local-key (car definition))
                                       ,(%eval-macro-function definition)))
                              (car args))) ',(cdr (assoc '%eval-macros env)))))
      ,@(cdr args)))
@@ -1754,10 +1786,12 @@
 ;; macro the environment binds, a function it binds shadowing a global one.
 (defun %eval-expand-once (form env)
   (if (and (consp form) (symbolp (car form)))
-      (let ((local (assoc (car form) (cdr (assoc '%eval-macros env)))))
+      (let ((local
+             (assoc (%eval-local-key (car form))
+                    (cdr (assoc '%eval-macros env)))))
         (cond (local (funcall (cdr local) form))
-              ((assoc (car form) (%eval-functions-of env)) form)
-              (t (%eval-global-expansion (car form) form env))))
+         ((assoc (%eval-local-key (car form)) (%eval-functions-of env)) form)
+         (t (%eval-global-expansion (car form) form env))))
       form))
 
 (defun %eval-expand-places (forms env)

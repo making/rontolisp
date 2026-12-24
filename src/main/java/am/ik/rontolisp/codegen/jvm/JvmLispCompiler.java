@@ -1522,6 +1522,10 @@ public final class JvmLispCompiler implements LispCompiler {
 		// Before the find-package helper: the rows' status helper calls find-package.
 		am.ik.rontolisp.macro.BakedSymbolAccess symbolAccess = am.ik.rontolisp.macro.BakedSymbolAccess
 			.of(packageResolver);
+		if (linkedCompile) {
+			// A host and its fragments each read a part of what the packages hold.
+			symbolAccess.linked();
+		}
 		program = LispMacroExpander.injectBakedAccess(program, symbolAccess);
 		program = LispMacroExpander.injectPrintStandardNames(program, symbolPrintTable);
 		// The computed find-package lookup, once per program: its sites call it instead
