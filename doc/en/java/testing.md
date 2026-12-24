@@ -105,8 +105,7 @@ What differs from AssertJ on a JDK there: a throwable's `getStackTrace()` answer
 frame, the test's own where it was made, so the trace a message prints (that of the
 exception `hasMessage` checks) has no frame; soft assertions, which AssertJ makes with Byte
 Buddy proxies where they run, throw `NoClassDefFoundError` there, and the compilation warns
-of them; a check that writes a `Date` throws `NoClassDefFoundError`
-(`java.text.SimpleDateFormat`).
+of them.
 
 The status is **0** when every test passed, **1** when one failed, when what is compiled
 is refused or when no test ran, and **2** for a wrong command line. A test that throws an

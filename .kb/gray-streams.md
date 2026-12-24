@@ -271,7 +271,8 @@ the real package's (trivial-gray-streams 20241012;
 **The run-time test is not optional**: nil is format's "return the string" destination
 ([standard-output-redirect.md](standard-output-redirect.md)), and the rewrite fires over the WHOLE
 program once ANY part uses the protocol. **A `t` the destination EVALUATES to is `*standard-output*`, the
-helpers' `t` is `*terminal-io*`**: where the program binds the variable the stream handed over is
+helpers' `t` is `*terminal-io*`**, already read by `TerminalDesignators` in a program that rebinds
+it: where the program binds `*standard-output*` the stream handed over is
 `(if (eq s t) nil s)`; the function value reads the variable itself, Gray stream or not
 ([standard-output-redirect.md](standard-output-redirect.md)). The walk is `compiler.CallSiteWalk`, shared with
 `ShadowedBuiltins` and `WasmSocketsRewrite` ([lisp2-namespaces.md](lisp2-namespaces.md), "A lexical

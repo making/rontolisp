@@ -19,6 +19,7 @@ import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.PackageResolver;
 import am.ik.rontolisp.UiopExports;
 import am.ik.rontolisp.Version;
+import am.ik.rontolisp.compiler.TerminalDesignators;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.reader.Features;
@@ -6920,8 +6921,9 @@ public final class LispPreludeLibrary {
 	 * The entries a program that can tell gets whole in another form, the one the
 	 * interpreter runs: the functions whose further values cost work or bytes to compute,
 	 * where a program may read them or pass the keyword the standard form does not take
-	 * ({@link #tellsTheWideForm}). Any other program gets the {@link #SOURCES} form,
-	 * which answers the primary value alone.
+	 * ({@link #tellsTheWideForm}), and {@code interactive-stream-p} with the one stream
+	 * only a program that rebinds {@code *terminal-io*} can hand it. Any other program
+	 * gets the {@link #SOURCES} form, which answers the primary value alone.
 	 */
 	private static final Map<String, String> VALUES_SOURCES = new LinkedHashMap<>();
 
@@ -6934,6 +6936,22 @@ public final class LispPreludeLibrary {
 				                 (mapcar (lambda (%mlfss-v) (list 'quote %mlfss-v))
 				                         (%obj-slots object)))
 				          nil))
+				""");
+		// The stream value *terminal-io* starts as where a program rebinds it
+		// (compiler.TerminalDesignators) is the last arm of the %STREAM ones.
+		VALUES_SOURCES.put(LispNames.INTERACTIVE_STREAM_P, """
+				(defun interactive-stream-p (%isp-s)
+				  (cond ((eq %isp-s t) (and (%terminal-p 0) (%terminal-p 1)))
+				        ((%obj-is %isp-s '%STREAM)
+				         (let ((%isp-k (%obj-ref %isp-s 1)))
+				           (cond ((equal %isp-k :standard) (%terminal-p (%obj-ref %isp-s 0)))
+				                 ((equal %isp-k :standard-output) (%terminal-p 1))
+				                 ((equal %isp-k :standard-input) (%terminal-p 0))
+				                 ((equal %isp-k :terminal) (interactive-stream-p t)))))
+				        ((%obj-is %isp-s '%SYNONYM-STREAM)
+				         (interactive-stream-p (funcall (the rontolisp::%function (%obj-ref %isp-s 1)))))
+				        ((streamp %isp-s) nil)
+				        (t (error 'type-error :datum %isp-s :expected-type 'stream))))
 				""");
 		// The truenames are probe-file's answers, one on each side of the rename.
 		VALUES_SOURCES.put(LispNames.RENAME_FILE, """
@@ -8248,6 +8266,9 @@ public final class LispPreludeLibrary {
 	private static boolean tellsTheWideForm(String name, Spellings spelled) {
 		if (!spelled.spells(name)) {
 			return false;
+		}
+		if (LispNames.INTERACTIVE_STREAM_P.equals(name)) {
+			return spelled.spells(TerminalDesignators.HELPER);
 		}
 		boolean read = spelled.spellsAny(LispNames.MULTIPLE_VALUE_BIND, LispNames.MULTIPLE_VALUE_LIST,
 				LispNames.MULTIPLE_VALUE_CALL, LispNames.MULTIPLE_VALUE_SETQ, LispNames.NTH_VALUE, LispNames.VALUES,

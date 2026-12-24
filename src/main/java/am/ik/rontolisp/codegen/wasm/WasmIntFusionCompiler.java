@@ -498,7 +498,7 @@ final class WasmIntFusionCompiler {
 		}
 
 		private static void collectAssignedNames(LispVal form, java.util.Set<String> out) {
-			am.ik.rontolisp.compiler.AssignedVariables.collect(form, out);
+			am.ik.rontolisp.macro.AssignedVariables.collect(form, out);
 		}
 
 	}

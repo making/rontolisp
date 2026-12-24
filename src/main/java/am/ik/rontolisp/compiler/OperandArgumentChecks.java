@@ -83,6 +83,9 @@ public final class OperandArgumentChecks {
 
 	private static final Check WRITE_LINE_CHECK = new Check(LispNames.WRITE_LINE, OperandTypes.Kind.STRING);
 
+	private static final Check WITH_INPUT_FROM_STRING_CHECK = new Check(LispNames.WITH_INPUT_FROM_STRING,
+			OperandTypes.Kind.STRING);
+
 	private static final Map<String, Check> CHECKS = checks();
 
 	/**
@@ -188,7 +191,7 @@ public final class OperandArgumentChecks {
 
 	/** What a form the rewrite changes names: every other form is left as it is. */
 	private static final String[] REWRITTEN = Stream
-		.of(CHECKS.keySet(), HELPERS.keySet(), Set.of(LispNames.SYMBOL_VALUE))
+		.of(CHECKS.keySet(), HELPERS.keySet(), Set.of(LispNames.SYMBOL_VALUE, LispNames.WITH_INPUT_FROM_STRING))
 		.flatMap(Set::stream)
 		.toArray(String[]::new);
 
@@ -271,6 +274,47 @@ public final class OperandArgumentChecks {
 		out.set(1, checkOf(check, out.get(1)));
 		return SourceProvenance.inherit(call,
 				list(List.of(ReaderSymbols.LET_STAR, list(bindings), LispCons.rebuiltList(call, out))));
+	}
+
+	/**
+	 * A {@code with-input-from-string} form with its string checked as the
+	 * {@code make-string-input-stream} call CLHS expands it into checks one: after the
+	 * bounds are evaluated. The interpreter calls it ahead of the expansion, whose
+	 * {@code subseq} of a bounded string would name another type, and the pushback pass
+	 * where it expands an indexed form itself.
+	 * @param form the form
+	 * @return the form checked, or {@code form} itself when its string's form cannot hold
+	 * another value or its shape is the expansion's to refuse
+	 */
+	public static LispVal checkedInputString(LispCons form) {
+		if (!form.isProperList() || !(form.cdr() instanceof LispCons rest) || !(rest.car() instanceof LispCons specCons)
+				|| !specCons.isProperList()) {
+			return form;
+		}
+		List<LispVal> spec = specCons.toList();
+		if (spec.size() < 2 || passes(spec.get(1), OperandTypes.Kind.STRING)) {
+			return form;
+		}
+		List<LispVal> out = new ArrayList<>(spec);
+		List<LispVal> bindings = new ArrayList<>();
+		for (int i = 3; i < spec.size(); i += 2) {
+			boolean place = spec.get(i - 1) instanceof LispSymbol key && ":INDEX".equals(key.name());
+			if (!place && !isQuiet(spec.get(i))) {
+				LispSymbol held = new LispSymbol(TEMP_PREFIX + i);
+				bindings.add(list(List.of(held, spec.get(i))));
+				out.set(i, held);
+			}
+		}
+		if (!bindings.isEmpty()) {
+			LispSymbol held = new LispSymbol(TEMP_PREFIX + 1);
+			bindings.add(0, list(List.of(held, spec.get(1))));
+			out.set(1, held);
+		}
+		out.set(1, checkOf(WITH_INPUT_FROM_STRING_CHECK, out.get(1)));
+		LispVal checked = LispCons.rebuilt(form, form.car(),
+				new LispCons(LispCons.rebuiltList(specCons, out), rest.cdr()));
+		return bindings.isEmpty() ? checked
+				: SourceProvenance.inherit(form, list(List.of(ReaderSymbols.LET_STAR, list(bindings), checked)));
 	}
 
 	// A form that may be evaluated after the check: a constant, or a variable read.
@@ -412,6 +456,10 @@ public final class OperandArgumentChecks {
 			}
 			if (LispNames.SETF.equals(name)) {
 				return this.withCheckedSymbolValuePlace(form);
+			}
+			if (LispNames.WITH_INPUT_FROM_STRING.equals(name)) {
+				LispVal checked = checkedInputString(form);
+				return checked == form ? null : CallSiteWalk.walk(checked, this);
 			}
 			Check check = this.shadowed.contains(name) ? null : CHECKS.get(name);
 			if (check == null) {

@@ -9,11 +9,13 @@
 // set, earlier than any later set. Which fields decide is the order they were set in,
 // kept here: 0 never set, 1 computed, then 2, 3 .. by the program since. When a
 // computation happens, what the fields of an instant are, and what a zone and the week
-// pair change are a JDK's answers.
+// pair change are a JDK's answers. So is a calendar that is not lenient (the probe
+// StrictCalendar of .todo/artefacts/k87-java-library-java-text-beyond-messageformat/dates):
+// equality tells it from a lenient one, a copy keeps it, and what compares two calendars
+// reads the instant its fields name leniently; the refusals are GregorianCalendar's.
 package java.util;
 
 import java.io.Serializable;
-import java.time.temporal.WeekFields;
 
 public abstract class Calendar implements Serializable, Cloneable, Comparable<Calendar> {
 
@@ -127,7 +129,11 @@ public abstract class Calendar implements Serializable, Cloneable, Comparable<Ca
 
     protected boolean areFieldsSet;
 
-    /** When each field was set: 0 never, 1 by a computation, 2 on in the order the program set them. */
+    /**
+     * When each field was set: 0 never, 1 by a computation, 2 on in the order the program set
+     * them. In a program that can make a calendar that is not lenient (strict), one more
+     * after the fields: 1 where this one is not.
+     */
     int[] order;
 
     /** The order the next set gives. */
@@ -165,38 +171,45 @@ public abstract class Calendar implements Serializable, Cloneable, Comparable<Ca
     Calendar(TimeZone zone) {
         this(zone, SUNDAY, 1);
         if (rontolisp.internal.Locales.chosen()) {
-            WeekFields week = weekOf(rontolisp.internal.Locales.format());
-            firstDayOfWeek = week.getFirstDayOfWeek().getValue() % 7 + 1;
-            minimalDaysInFirstWeek = week.getMinimalDaysInFirstWeek();
+            int week = weekOf(rontolisp.internal.Locales.format());
+            firstDayOfWeek = week / 8;
+            minimalDaysInFirstWeek = week % 8;
         }
     }
 
-    /** A calendar in a zone, of a locale's week pair: java.time's WeekFields of the locale. */
+    /** A calendar in a zone, of a locale's week pair: the one java.time's WeekFields of the locale has. */
     Calendar(TimeZone zone, Locale locale) {
         this(zone, weekOf(locale));
     }
 
-    private Calendar(TimeZone zone, WeekFields week) {
-        this(zone, week.getFirstDayOfWeek().getValue() % 7 + 1, week.getMinimalDaysInFirstWeek());
+    private Calendar(TimeZone zone, int week) {
+        this(zone, week / 8, week % 8);
     }
 
     private Calendar(TimeZone zone, int firstDayOfWeek, int minimalDaysInFirstWeek) {
         fields = new int[FIELD_COUNT];
         isSet = new boolean[FIELD_COUNT];
-        order = new int[FIELD_COUNT];
+        order = new int[strict() ? FIELD_COUNT + 1 : FIELD_COUNT];
         nextOrder = 2;
         this.zone = zone;
         this.firstDayOfWeek = firstDayOfWeek;
         this.minimalDaysInFirstWeek = minimalDaysInFirstWeek;
     }
 
-    // a null locale is refused as a JDK refuses it, before the zone, with no message: a
-    // JDK's helpful one names its own code
-    private static WeekFields weekOf(Locale locale) {
+    // A locale's week pair, the first day by this class's numbers times eight and the least
+    // count of days: what WeekFields.of(locale) answers, read where it reads it and with no
+    // WeekFields made (its fields would bring java.time's into a program of calendars). A
+    // null locale is refused as a JDK refuses it, before the zone, with no message: a JDK's
+    // helpful one names its own code.
+    private static int weekOf(Locale locale) {
         if (locale == null) {
             throw new NullPointerException();
         }
-        return WeekFields.of(locale);
+        if (rontolisp.internal.Locales.foreign()) {
+            int week = rontolisp.internal.Locales.week(locale);
+            return (week / 8 % 7 + 1) * 8 + week % 8;
+        }
+        return locale.getCountry().equals("GB") ? MONDAY * 8 + 4 : SUNDAY * 8 + 1;
     }
 
     public static Calendar getInstance() {
@@ -352,16 +365,51 @@ public abstract class Calendar implements Serializable, Cloneable, Comparable<Ca
         }
     }
 
+    /**
+     * Whether the program can make a calendar that is not lenient: answered by the compiler,
+     * by whether it reaches setLenient.
+     */
+    static native boolean strict();
+
     public boolean isLenient() {
+        if (strict()) {
+            return order[FIELD_COUNT] == 0;
+        }
         return true;
     }
 
-    /** Only leniency: the library computes no other. */
     public void setLenient(boolean lenient) {
-        if (!lenient) {
-            throw new UnsupportedOperationException(
-                    "a calendar that is not lenient is not supported by the experimental Java subset yet");
+        order[FIELD_COUNT] = lenient ? 0 : 1;
+    }
+
+    /**
+     * The instant the fields name, read leniently: what equals, hashCode and the comparisons
+     * take of a calendar that is not lenient, whose own computation would refuse.
+     */
+    private long instant() {
+        if (!isTimeSet && !isLenient()) {
+            Calendar copy = (Calendar) clone();
+            copy.setLenient(true);
+            return copy.getTimeInMillis();
         }
+        return getTimeInMillis();
+    }
+
+    /** A calendar of no week dates, as the documentation states the default: GregorianCalendar has them. */
+    public boolean isWeekDateSupported() {
+        return false;
+    }
+
+    public int getWeekYear() {
+        throw new UnsupportedOperationException();
+    }
+
+    public void setWeekDate(int weekYear, int weekOfYear, int dayOfWeek) {
+        throw new UnsupportedOperationException();
+    }
+
+    public int getWeeksInWeekYear() {
+        throw new UnsupportedOperationException();
     }
 
     public int getFirstDayOfWeek() {
@@ -445,8 +493,8 @@ public abstract class Calendar implements Serializable, Cloneable, Comparable<Ca
     }
 
     public int compareTo(Calendar anotherCalendar) {
-        long one = getTimeInMillis();
-        long other = anotherCalendar.getTimeInMillis();
+        long one = strict() ? instant() : getTimeInMillis();
+        long other = strict() ? anotherCalendar.instant() : anotherCalendar.getTimeInMillis();
         return one < other ? -1 : one == other ? 0 : 1;
     }
 
@@ -462,15 +510,21 @@ public abstract class Calendar implements Serializable, Cloneable, Comparable<Ca
         return obj == this || obj instanceof Calendar that && same(that);
     }
 
-    /** The same instant, week pair and an equal zone (both lenient). */
+    /** The same instant, week pair and leniency and an equal zone. */
     final boolean same(Calendar that) {
+        if (strict()) {
+            return isLenient() == that.isLenient() && instant() == that.instant()
+                    && firstDayOfWeek == that.firstDayOfWeek && minimalDaysInFirstWeek == that.minimalDaysInFirstWeek
+                    && zone.equals(that.zone);
+        }
         return getTimeInMillis() == that.getTimeInMillis() && firstDayOfWeek == that.firstDayOfWeek
                 && minimalDaysInFirstWeek == that.minimalDaysInFirstWeek && zone.equals(that.zone);
     }
 
     public int hashCode() {
-        // any number equal calendars share: Objects.hash of what equals compares
-        return Objects.hash(getTimeInMillis(), firstDayOfWeek, minimalDaysInFirstWeek, zone.hashCode());
+        // any number equal calendars share: Objects.hash of what equals compares but the leniency
+        return Objects.hash(strict() ? instant() : getTimeInMillis(), firstDayOfWeek, minimalDaysInFirstWeek,
+                zone.hashCode());
     }
 
     public Object clone() {
