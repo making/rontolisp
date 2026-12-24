@@ -5389,6 +5389,15 @@ public final class LispNames {
 	public static final String MACRO_FN_INTERNAL = "%MACRO-FN";
 
 	/**
+	 * The {@code %operator-named-p} internal: {@code (%operator-named-p symbol names)},
+	 * whether a text of operator names ({@code LispPreludeLibrary.nameTable}) lists the
+	 * symbol. The names of {@link #SPECIAL_OPERATOR_P} and {@link #MACRO_FN_INTERNAL} are
+	 * text because a quoted symbol is a mention of the operator to every scan of the
+	 * program.
+	 */
+	public static final String OPERATOR_NAMED_P_INTERNAL = "%OPERATOR-NAMED-P";
+
+	/**
 	 * The {@code %macro-expander-stub} internal: what {@link #MACRO_FUNCTION} answers on
 	 * the compiled backends. Non-nil (the predicate every caller uses is exact) and
 	 * signals when actually CALLED -- the macro it would expand is gone before the
@@ -7842,6 +7851,17 @@ public final class LispNames {
 	 * {@code open-stream-p} to be.
 	 */
 	public static final String OPEN_STREAM_P_RAW_QUALIFIED = "RONTOLISP::" + OPEN_STREAM_P_RAW_INTERNAL;
+
+	/**
+	 * The internal {@code rontolisp::%stream-handle-p} question about what
+	 * {@code %stream-target} answers: whether it is a stream's native handle -- a WASI
+	 * descriptor's integer or a string stream's record -- and not the designator of a
+	 * standard stream (nil or {@code t}). WASM only, whose handles are not all integers.
+	 */
+	public static final String STREAM_HANDLE_P_INTERNAL = "%STREAM-HANDLE-P";
+
+	/** The canonical internal-qualified spelling of {@link #STREAM_HANDLE_P_INTERNAL}. */
+	public static final String STREAM_HANDLE_P_QUALIFIED = "RONTOLISP::" + STREAM_HANDLE_P_INTERNAL;
 
 	/**
 	 * The compile paths' per-file-stream element-type registry: a prelude defun that

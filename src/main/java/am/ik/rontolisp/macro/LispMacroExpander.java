@@ -1117,7 +1117,7 @@ public final class LispMacroExpander {
 	 * @return the program with every wrapper expanded
 	 */
 	public static List<LispVal> rewriteAsyncSugar(List<LispVal> program) {
-		if (!SymbolCensus.of(program).listsMember(LispNames.ASYNC)) {
+		if (!SymbolCensus.of(program).holdsMember(LispNames.ASYNC)) {
 			return program;
 		}
 		List<LispVal> out = new ArrayList<>(program.size());
@@ -22076,25 +22076,28 @@ public final class LispMacroExpander {
 	 *   (if (if (streamp x) t (if (null x) designator-p RAW)) x
 	 *       (%operand-type-error x op 'stream)))
 	 * </pre>
-	 * @param rawHandle the test of {@code x} being the handle of a string stream, in a
+	 * @param handleP the predicate RAW asks: it tells the handle of a string stream, in a
 	 * program that keeps raw handles for the ones its reports open
-	 * ({@code .kb/read-load-streams.md}, "A stream is a VALUE, not a handle"), a function
-	 * of the variable
+	 * ({@code .kb/read-load-streams.md}, "A stream is a VALUE, not a handle"), from every
+	 * other integer, or from every other value that is none
+	 * @param integers whether that handle is an integer
 	 * @return the helper's definition, wrapper-shaped
 	 */
-	public static LispVal checkStreamRuntimeWrapper(java.util.function.UnaryOperator<LispVal> rawHandle) {
+	public static LispVal checkStreamRuntimeWrapper(String handleP, boolean integers) {
 		LispSymbol x = new LispSymbol(CHECK_STREAM_VALUE_VAR);
 		LispSymbol op = new LispSymbol(CHECK_STREAM_OPERATOR_VAR);
 		LispSymbol designator = new LispSymbol(CHECK_STREAM_DESIGNATOR_VAR);
-		LispVal raw = makeIf(callOf(LispNames.INTEGERP, x), rawHandle.apply(x), LispNil.INSTANCE);
+		LispVal handle = callOf(handleP, x);
+		LispVal raw = makeIf(callOf(LispNames.INTEGERP, x), integers ? handle : LispNil.INSTANCE,
+				integers ? LispNil.INSTANCE : handle);
 		return checkStreamDefinition(listToCons(List.of(x, op, designator)), notAStreamCheck(raw));
 	}
 
 	/**
-	 * {@link #checkStreamRuntimeWrapper(java.util.function.UnaryOperator)} in a program
-	 * whose streams are all values: a site also passes what its operator needs of the
-	 * stream ({@link LispLayout.Abilities}, nil asking nothing), and a stream value that
-	 * is closed or cannot do it is refused. Those arms cost this one body, and a program
+	 * {@link #checkStreamRuntimeWrapper(String, boolean)} in a program whose streams are
+	 * all values: a site also passes what its operator needs of the stream
+	 * ({@link LispLayout.Abilities}, nil asking nothing), and a stream value that is
+	 * closed or cannot do it is refused. Those arms cost this one body, and a program
 	 * that can build no stream value keeps the shape above
 	 * ({@code .kb/error-handling.md}, "A closed stream and a stream of the wrong
 	 * direction").
@@ -34965,7 +34968,7 @@ public final class LispMacroExpander {
 		}
 		// Every change-class target, recorded BEFORE the walk so the capacity reservation
 		// below can widen its ancestors the moment the whole registry is known.
-		if (census.lists(LispNames.CHANGE_CLASS)) {
+		if (census.holds(LispNames.CHANGE_CLASS)) {
 			registerChangeClassTargets(program, closRegistry);
 		}
 		// A change-class with a COMPUTED class argument: any registered class can be
@@ -35352,7 +35355,7 @@ public final class LispMacroExpander {
 				out.addAll(classDirectSubclassesDefuns(closRegistry));
 			}
 		}
-		if (census.listsMember(LispNames.CLASS_DEFAULT_INITARGS_INTERNAL)
+		if (census.holdsMember(LispNames.CLASS_DEFAULT_INITARGS_INTERNAL)
 				&& program.stream().anyMatch(f -> referencesFunction(f, LispNames.CLASS_DEFAULT_INITARGS_INTERNAL))) {
 			out.addAll(classDefaultInitargsDefuns(closRegistry));
 		}
@@ -35463,7 +35466,7 @@ public final class LispMacroExpander {
 		}
 		boolean slotNameFold = false;
 		if ((closRegistry.slotProtocol()
-				|| census.listsMember(LispNames.SLOT_VALUE, LispNames.SLOT_BOUNDP, LispNames.WITH_SLOTS))
+				|| census.holdsMember(LispNames.SLOT_VALUE, LispNames.SLOT_BOUNDP, LispNames.WITH_SLOTS))
 				&& needsRuntimeSlotNameDispatch(program, closRegistry)) {
 			// The shared runtime-slot-name dispatch defuns: the slot-value/slot-boundp
 			// call sites lower to them during the backend passes, and the bodies are
@@ -35473,14 +35476,14 @@ public final class LispMacroExpander {
 			out.addAll(runtimeSlotBoundpDefuns(closRegistry));
 			slotNameFold = true;
 		}
-		if (census.listsMember(LispNames.SLOT_EXISTS_P) && needsRuntimeSlotExistsDispatch(program)) {
+		if (census.holdsMember(LispNames.SLOT_EXISTS_P) && needsRuntimeSlotExistsDispatch(program)) {
 			// The existence twin, separately gated so programs without a runtime-name
 			// slot-exists-p stay byte-identical.
 			out.addAll(runtimeSlotExistsPDefuns(closRegistry));
 			slotNameFold = true;
 		}
 		if ((closRegistry.slotProtocol()
-				|| census.listsMember(LispNames.SLOT_VALUE, LispNames.SLOT_MAKUNBOUND, LispNames.WITH_SLOTS))
+				|| census.holdsMember(LispNames.SLOT_VALUE, LispNames.SLOT_MAKUNBOUND, LispNames.WITH_SLOTS))
 				&& needsRuntimeSlotSetDispatch(program, closRegistry)) {
 			// The write-side twin, separately gated so read-only programs stay
 			// byte-identical.
@@ -35571,7 +35574,7 @@ public final class LispMacroExpander {
 					closRegistry, signalSites.rendersArguments(operator), restartMode, signalClauseMatch,
 					signalMessages != SignalMessages.LAZY));
 		}
-		if (census.lists(LispNames.CERROR)
+		if (census.holds(LispNames.CERROR)
 				&& program.stream().anyMatch(f -> containsFunctionReference(f, LispNames.CERROR))) {
 			out.add(runtimeCerrorDefun(restartMode));
 		}
@@ -35647,7 +35650,7 @@ public final class LispMacroExpander {
 		// method set, whatever order the defmethods came in.
 		if (!printObjectTags(closRegistry).isEmpty() || closRegistry.printsConditionReports()) {
 			boolean printReadably = (census.holdsMember(LispNames.PRINT_READABLY_VAR)
-					|| census.lists(LispNames.WRITE_TO_STRING))
+					|| census.holds(LispNames.WRITE_TO_STRING))
 					&& program.stream().anyMatch(form -> mentionsPrinterVariable(form, LispNames.PRINT_READABLY_VAR));
 			for (LispVal form : printObjectStrDefuns(closRegistry, usesPrintControls(program),
 					programUsesGeneralArrayOp(out),
@@ -43936,8 +43939,8 @@ public final class LispMacroExpander {
 	 * @return whether it does
 	 */
 	private static boolean readsSequenceTypesAtRunTime(List<LispVal> program, SymbolCensus census) {
-		boolean maps = census.lists(LispNames.MAP);
-		if (!maps && !census.lists(LispNames.LIST_AS_SEQUENCE_INTERNAL) && !census.lists(LispNames.MAKE_SEQUENCE)) {
+		boolean maps = census.holds(LispNames.MAP);
+		if (!maps && !census.holds(LispNames.LIST_AS_SEQUENCE_INTERNAL) && !census.holds(LispNames.MAKE_SEQUENCE)) {
 			return false;
 		}
 		return countSites(program, cons -> buildsSequenceOfComputedType(cons) || makesSequenceOfComputedType(cons)

@@ -10,11 +10,11 @@ import am.ik.wasm.Instruction;
 import am.ik.wasm.Type;
 
 /**
- * Compiles the {@code listen} built-in. A string input stream (a negative i31 handle to a
- * {@code [kind][cursor][end]} record) answers whether a character remains, without
- * consuming anything; anything else keeps the call-time unsupported stub (no non-blocking
- * input probe exists on this WASM target). The parked unread-char cell rides ahead of
- * this helper (the {@code %unread-listen} rewrite), so only the record is consulted here.
+ * Compiles the {@code listen} built-in. A string input stream answers whether a character
+ * remains, without consuming anything, and an output one nil; anything else keeps the
+ * call-time unsupported stub (no non-blocking input probe exists on this WASM target).
+ * The parked unread-char cell rides ahead of this helper (the {@code %unread-listen}
+ * rewrite), so only the record is consulted here.
  */
 final class WasmListenCompiler {
 
@@ -30,35 +30,10 @@ final class WasmListenCompiler {
 		WasmExprCompiler.compileExpr(stream != null ? stream : LispNil.INSTANCE, ctx);
 		ctx.writer.write(Instruction.SET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(tmp);
-		// is-i31(tmp) && i31.get_s(tmp) < 0 ? 1 : 0 -- a negative handle is a
-		// string-stream record.
-		ctx.writer.write(Instruction.GET_LOCAL);
-		ctx.writer.writeUnsignedLeb128(tmp);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(Type.I31.code());
-		ctx.writer.write(Instruction.IF, 0x7F);
-		ctx.writer.write(Instruction.GET_LOCAL);
-		ctx.writer.writeUnsignedLeb128(tmp);
-		WasmEmitHelper.castI31GetS(ctx);
-		ctx.writer.write(Instruction.I32_CONST);
-		ctx.writer.writeSignedLeb128(0);
-		ctx.writer.write(Instruction.I32_LT_S);
-		ctx.writer.write(Instruction.ELSE);
-		ctx.writer.write(Instruction.I32_CONST);
-		ctx.writer.writeSignedLeb128(0);
-		ctx.writer.write(Instruction.END);
+		emitIsRecord(ctx, tmp, WasmLispCompiler.TYPE_STR_ISTREAM);
 		ctx.writer.write(Instruction.IF);
 		ctx.writer.writeRefType(true, Type.EQ.code());
-		// String path: kind == 0 (input) and cursor < end.
-		emitRecField(ctx, tmp, 0);
-		ctx.writer.write(Instruction.I32_CONST);
-		ctx.writer.writeSignedLeb128(0);
-		ctx.writer.write(Instruction.I32_EQ);
-		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
-		emitRecField(ctx, tmp, 4);
-		emitRecField(ctx, tmp, 8);
-		ctx.writer.write(Instruction.I32_LT_S);
+		WasmStringStreamRuntimeBuilder.emitHasNext(ctx.writer, tmp);
 		ctx.writer.write(Instruction.IF);
 		ctx.writer.writeRefType(true, Type.EQ.code());
 		WasmEmitHelper.emitTrue(ctx);
@@ -66,8 +41,10 @@ final class WasmListenCompiler {
 		emitNil(ctx);
 		ctx.writer.write(Instruction.END);
 		ctx.writer.write(Instruction.ELSE);
+		emitIsRecord(ctx, tmp, WasmLispCompiler.TYPE_STR_OSTREAM);
+		ctx.writer.write(Instruction.IF);
+		ctx.writer.writeRefType(true, Type.EQ.code());
 		emitNil(ctx);
-		ctx.writer.write(Instruction.END);
 		ctx.writer.write(Instruction.ELSE);
 		// Anything else keeps the call-time unsupported stub. The stream was
 		// already evaluated once into the temp, so the stub errors without
@@ -80,23 +57,14 @@ final class WasmListenCompiler {
 				+ " the JVM backend, a string stream or a --component or --native socket"
 				+ " (no non-blocking input probe exists for this stream on a WASM target)"), ctx);
 		ctx.writer.write(Instruction.END);
+		ctx.writer.write(Instruction.END);
 	}
 
-	/**
-	 * Pushes {@code i32.load((0 - i31.get_s(tmp)) + offset)} -- one field of the
-	 * string-stream record behind the temp's negative handle.
-	 */
-	private static void emitRecField(WasmLispCompiler.Ctx ctx, int tmp, int offset) {
-		ctx.writer.write(Instruction.I32_CONST);
-		ctx.writer.writeSignedLeb128(0);
+	private static void emitIsRecord(WasmLispCompiler.Ctx ctx, int tmp, int type) {
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(tmp);
-		WasmEmitHelper.castI31GetS(ctx);
-		ctx.writer.write(Instruction.I32_SUB);
-		ctx.writer.write(Instruction.I32_CONST);
-		ctx.writer.writeSignedLeb128(offset);
-		ctx.writer.write(Instruction.I32_ADD);
-		ctx.writer.write(Instruction.I32_LOAD, 0x02, 0x00);
+		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		ctx.writer.writeHeapType(type);
 	}
 
 	private static void emitNil(WasmLispCompiler.Ctx ctx) {

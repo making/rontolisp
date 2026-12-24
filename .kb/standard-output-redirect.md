@@ -35,14 +35,14 @@ VALUES (next-but-one section).
 ## Input side
 The read helpers' "standard input" test must NOT be `handle == null` -- a `t` designator is
 not null. JVM: `JvmIoRuntimeBuilder.emitResolveReader` / `_readLineStream` test
-`handle instanceof Long`. WASM: `_read_char`/`_peek_char` take an eq ref and dispatch on
-`ref.test (ref i31)`, while `_read_line`/`_read` take an **i32 fd**, so call sites unbox
-through `WasmEmitHelper.streamFdOrStdin`.
+`handle instanceof Long`. WASM: `_read_line`/`_read_char`/`_peek_char` take the designator as it is
+and dispatch on `ref.test`: a string stream's record, an i31 fd, anything else standard input.
 
 - **`--component` spliced dispatchers resolve the designator THEMSELVES**, sitting ahead of
   the native built-in: `sockets.lisp` / `stdin-dispatch.lisp`'s `%io-read-line` /
   `%io-read-char` and `stdin.lisp`'s `%stdin-read-*-or-raw-f` bind `(or s *standard-input*)`
-  and dispatch on `(integerp in)`. Do NOT turn either back into a null test.
+  and dispatch on `(rontolisp::%stream-handle-p in)`. Do NOT turn it into a null test (`t` is not
+  null) or `integerp` (a string stream's handle is a record).
 - `listen` has no WASM implementation outside a string-stream record and a
   `--component` socket stream, so the input redirect covers it on interpreter + JVM only.
   `WasmSocketsRewrite` redirects `open-stream-p` and `listen` onto `%IO-OPEN-STREAM-P` /
@@ -153,10 +153,10 @@ nothing is byte-counted. `LispEvaluatorTest#evalWithOutputToStringBindingStandar
   `DynamicBindings` first, then the global cell; JVM
   `JvmStringStreamCompiler.defaultStreamArg(ctx)` reads dynamic-first via `_dget`
   (`.kb/dynamic-special-variables.md`), global `_g$` seeded to `"T"` in `<clinit>`; WASM
-  `WasmEmitHelper.defaultStreamArg(ctx)` over `_write_stream_str` (null/t -> stdout, negative
-  i31 -> string-stream record, fd -> `fd_write`), global seeded `(call $_t_sym)` in `_start`.
+  `WasmEmitHelper.defaultStreamArg(ctx)` over `_write_stream_str` (null/t -> stdout, a
+  string stream's record -> its buffer, i31 fd -> `fd_write`), global seeded `(call $_t_sym)` in `_start`.
   `_fresh_line_stream` (`FUNC_FRESH_LINE_STREAM`) reads the last written byte out of the
-  record's byte buffer (index `len`; index 0 is the frame quote).
+  record's byte buffer.
 - `format`'s literal `t` lowers to `princ`/`terpri` and literal `nil` folds into string
   concatenation, but any OTHER destination builds the string then tests at RUN time: a stream
   takes one `write-string`, a `t` value the stream-argument-less `write-string`, a **nil value

@@ -16,6 +16,7 @@ import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
+import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.macro.BuiltinKeywords;
@@ -376,34 +377,17 @@ public final class BuiltinFunctionWrappers {
 	 * forward a runtime number of arguments, which is what {@code apply} is for.
 	 *
 	 * <p>
-	 * They are injected ungated, but a backend that GATES its {@code apply} runtime on
-	 * the source program using {@code apply} would not see them -- the gate scans the
-	 * program, not the injected wrappers. On WASM that gate is {@code usesEval}, and
-	 * missing it did not fail loudly: {@code _apply} degrades to a stub answering nil, so
-	 * {@code (funcall #'mapcar #'list '(1 2) '(3 4))} answered {@code (NIL NIL)} in a
-	 * program that used {@code apply} nowhere else. Use
-	 * {@link #referencesApplyingWrapper(LispVal)} in such a gate.
+	 * A backend that gates its {@code apply} runtime on the program's own use of
+	 * {@code apply} does not see them, and a name can reach one from anywhere a symbol
+	 * comes from: {@code #'mapcar}, quoted data, a name read or built at run time. The
+	 * JVM backend injects them where the program can reach one of them, and its runtime
+	 * with them. The WASM backends inject them always and ask the calls of the compiled
+	 * functions that can run ({@code WasmDesignatorFlow.running}).
 	 */
 	public static final Set<String> APPLY_USING_FUNCTIONS = Set.of(LispNames.MAPCAR, LispNames.MAPC, LispNames.MAPCAN,
 			LispNames.MAPLIST, LispNames.MAPCON, LispNames.MAPL, LispNames.EVERY, LispNames.SOME, LispNames.NOTANY,
 			LispNames.NOTEVERY, LispNames.MAP, LispNames.MAP_INTO, LispNames.FUNCALL, LispNames.APPLY,
 			LispNames.COMPLEMENT);
-
-	/**
-	 * Whether the expression takes any {@link #APPLY_USING_FUNCTIONS} member as a
-	 * first-class function value, i.e. whether an injected wrapper body calling
-	 * {@code apply} can actually be reached at run time.
-	 * @param expr the expression to scan
-	 * @return true when one of those wrappers is reachable
-	 */
-	public static boolean referencesApplyingWrapper(LispVal expr) {
-		for (String name : APPLY_USING_FUNCTIONS) {
-			if (referencesFunctionValue(expr, name)) {
-				return true;
-			}
-		}
-		return false;
-	}
 
 	/**
 	 * The multiple-value producers other than the floor family -- the operators whose
@@ -416,11 +400,12 @@ public final class BuiltinFunctionWrappers {
 
 	/**
 	 * The {@link #VALUE_PUBLISHING_PRODUCERS} a program names as a function designator
-	 * ({@link #referencesFunctionDesignator}), or all of them where it runs forms at run
-	 * time, whose calls reach these wrappers -- the ones whose wrapper publishes its
-	 * second value. Every other program carries the one-value wrapper it always did, so
-	 * its output stays byte-identical; what it gives up is the second value of a wrapper
-	 * reached through a designator computed at run time.
+	 * ({@link #referencesFunctionDesignator}; a name only its quoted data holds is
+	 * referenced where a call can take it, {@code FunctionDesignators.dataCalledNames}),
+	 * or all of them where it runs forms at run time, whose calls reach these wrappers --
+	 * the ones whose wrapper publishes its second value. Every other program carries the
+	 * one-value wrapper; what it gives up is the second value of a wrapper reached
+	 * through a name built or read at run time.
 	 * @param program the top-level forms
 	 * @param extraForms further forms that count as the program's (a condition's
 	 * {@code :report} lambdas)
@@ -535,17 +520,21 @@ public final class BuiltinFunctionWrappers {
 
 	/**
 	 * Whether the expression spells one of the names as a SYMBOL CONSTANT: anywhere
-	 * inside a {@code (quote ...)} datum, at any depth (list, dotted tail or vector
-	 * element), or as {@code (function name)}. That is exactly how a symbol designator
-	 * naming a built-in can exist at run time in a program with no symbol builder and no
-	 * data evaluator -- the name registry answers only names the program loads as values
-	 * -- so a computed {@code funcall} target can reach one of the names' wrappers only
-	 * when this answers true.
+	 * inside a {@code (quote ...)} datum or a self-evaluating vector or structure, at any
+	 * depth (list, dotted tail, vector element or structure slot), or as
+	 * {@code (function name)}. That is exactly how a symbol designator naming a built-in
+	 * can exist at run time in a program with no symbol builder and no data evaluator --
+	 * the name registry answers only names the program loads as values -- so a computed
+	 * {@code funcall} target can reach one of the names' wrappers only when this answers
+	 * true.
 	 * @param expr the expression to scan
 	 * @param names the operator names
 	 * @return {@code true} when one of the names occurs as a symbol constant
 	 */
 	public static boolean spellsSymbolConstant(LispVal expr, Set<String> names) {
+		if (LispTrees.holdsData(expr)) {
+			return mentionsSymbol(expr, names);
+		}
 		LispVal node = expr;
 		while (node instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol op
@@ -561,23 +550,7 @@ public final class BuiltinFunctionWrappers {
 	}
 
 	private static boolean mentionsSymbol(LispVal datum, Set<String> names) {
-		while (datum instanceof LispCons cons) {
-			if (mentionsSymbol(cons.car(), names)) {
-				return true;
-			}
-			datum = cons.cdr();
-		}
-		if (datum instanceof LispSymbol sym) {
-			return names.contains(sym.name());
-		}
-		if (datum instanceof am.ik.rontolisp.LispArray array) {
-			for (LispVal element : array.data()) {
-				if (mentionsSymbol(element, names)) {
-					return true;
-				}
-			}
-		}
-		return false;
+		return LispTrees.anyDatumNode(datum, node -> node instanceof LispSymbol sym && names.contains(sym.name()));
 	}
 
 	/**
