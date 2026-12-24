@@ -28,7 +28,10 @@ CONSTANT.
   `WasmLispCompiler.QuoteGlobals`): one `(mut (ref null eq)) = null` global per datum,
   appended AFTER every fixed-index global, filled lazily. The allocator is
   shared into `WasmAsyncEmit`'s fresh contexts so async resume bodies reach the one
-  table.
+  table. At an optimizing level the global of a datum made of numbers, characters and `nil`,
+  and of `#'f`, is immutable and holds it from the start
+  ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "An object an
+  initializer makes").
 - **At the size levels a wasm site calls the constant's one reader** (2026-12-10,
   `WasmQuoteCompiler.emitSlot`): the read, the build and store while the global is null, the
   read again are a function per constant (`builderFunction` under `QuoteGlobals.readerKey`),
