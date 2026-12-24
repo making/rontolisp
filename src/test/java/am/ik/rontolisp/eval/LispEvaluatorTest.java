@@ -2953,8 +2953,7 @@ class LispEvaluatorTest {
 		assertThat(evalMulti("""
 				(defun te (thunk) (funcall thunk))
 				(defun fc (control &rest args)
-				  (let ((c (make-condition 'simple-error :format-control control :format-arguments args)))
-				    (princ-to-string c)))
+				  (princ-to-string (make-condition 'simple-error :format-control control :format-arguments args)))
 				(list (fc (lambda (s) (format s "none")))
 				      (fc (lambda (s x) (format s "one ~a" x)) 1)
 				      (fc (lambda (s x y) (format s "two ~a ~a" x y)) 1 2)
@@ -2962,6 +2961,15 @@ class LispEvaluatorTest {
 				      (fc 'te 1))
 				""").print()).isEqualTo("(\"none\" \"one 1\" \"two 1 2\" \"three 1 2 3\""
 				+ " \"#<SIMPLE-ERROR :FORMAT-CONTROL TE :FORMAT-ARGUMENTS (1)>\")");
+		// The printer decides on the value it is handed: the condition its argument makes
+		// may be the program's first, here behind a print-object method, and a function
+		// value of a printer is called from no form of the operator's.
+		assertThat(evalMulti("""
+				(defclass k () ())
+				(defmethod print-object ((k k) s) (write-string "K!" s))
+				(defun mk () (make-condition 'simple-error :format-control "x ~a" :format-arguments '(1)))
+				(list (princ-to-string (mk)) (mapcar #'princ-to-string (list (mk) (make-instance 'k))))
+				""").print()).isEqualTo("(\"x 1\" (\"x 1\" \"K!\"))");
 	}
 
 	@Test
