@@ -1,0 +1,20 @@
+empty 16: java.lang.NumberFormatException For input string: "" under radix 16
+empty long 2: java.lang.NumberFormatException For input string: "" under radix 2
+letter 16: java.lang.NumberFormatException Error at index 0 in: "zz"
+sign 16: java.lang.NumberFormatException Error at index 1 in: "-"
+plus: java.lang.NumberFormatException Error at index 1 in: "+"
+two signs: java.lang.NumberFormatException Error at index 1 in: "--1"
+sign later: java.lang.NumberFormatException Error at index 1 in: "1-1"
+min: java.lang.NumberFormatException Error at index 10 in: "-2147483649"
+max: java.lang.NumberFormatException Error at index 9 in: "2147483648"
+max ok: 2147483647 -2147483648 2147483647 1295
+hex over: java.lang.NumberFormatException Error at index 7 in: "80000000"
+long min: java.lang.NumberFormatException Error at index 19 in: "-9223372036854775809"
+long max: java.lang.NumberFormatException Error at index 18 in: "9223372036854775808"
+long ok: 9223372036854775807 -9223372036854775808 1
+wide digits: 13 10
+space: java.lang.NumberFormatException Error at index 0 in: " 1"
+builder: 12 12
+long radix: java.lang.NumberFormatException radix 37 greater than Character.MAX_RADIX
+long null: java.lang.NullPointerException null
+zero length whole: java.lang.NumberFormatException For input string: ""

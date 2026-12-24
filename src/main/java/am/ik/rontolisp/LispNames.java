@@ -6956,6 +6956,15 @@ public final class LispNames {
 	public static final String RUNTIME_EXTERNAL_FIND_INTERNAL = "%RUNTIME-EXTERNAL-FIND";
 
 	/**
+	 * The {@code %runtime-package-reads-p} helper of the compiled backends:
+	 * {@code (%runtime-package-reads-p name symbol standard)} answers whether the runtime
+	 * package of that name makes the symbol accessible, for the printer's qualifier. The
+	 * symbol may be its spelling, and {@code standard} is the answer for {@code cl}'s
+	 * externals, which are not walked.
+	 */
+	public static final String RUNTIME_PACKAGE_READS_P_INTERNAL = "%RUNTIME-PACKAGE-READS-P";
+
+	/**
 	 * The {@code %runtime-package-op} helper of the compiled backends:
 	 * {@code (%runtime-package-op operator symbols package)} runs one of the member-table
 	 * mutations ({@code export} / {@code unexport} / {@code import} /

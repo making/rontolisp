@@ -33,8 +33,11 @@ import org.jspecify.annotations.Nullable;
  * source calls and stores while it lowers it. A comparator is a function made for
  * {@code java.util.Comparator}, one given to a member of it, the {@code compare} of a
  * class under it and the {@code compareTo} of a {@code Comparable} one; it is read with
- * the methods of the program it calls. What a function held in a variable does is not
- * found where a comparator is made of it, nor what a library's comparator does.
+ * the methods of the program it calls. Where a member of {@code Comparator} is given a
+ * value that is no function written in place (a variable, a field, a parameter, what a
+ * method answers), every function the program writes for that parameter's interface
+ * counts as one a comparator is made of: which of them the value holds is not followed.
+ * What a library's comparator does is not found.
  */
 final class JavaComparisons {
 
@@ -76,6 +79,19 @@ final class JavaComparisons {
 	private final Map<Expression, Body> functions = new IdentityHashMap<>();
 
 	private final List<Body> comparators = new ArrayList<>();
+
+	/** A function with the interface it is written for. */
+	private record Made(JavaClass target, Body body) {
+	}
+
+	/** The functions of the program's own source that are written for an interface. */
+	private final List<Made> made = new ArrayList<>();
+
+	/**
+	 * The interfaces a member of {@code Comparator} takes a value of that is no function
+	 * written in place.
+	 */
+	private final Set<String> held = new HashSet<>();
 
 	private boolean unordered;
 
@@ -140,7 +156,14 @@ final class JavaComparisons {
 	void names(Method method, List<Expression> arguments) {
 		if (method.owner.name.equals(COMPARATOR)) {
 			// in a field's initializer too, which is no body of the program's
-			arguments.forEach(this::compares);
+			for (int i = 0; i < arguments.size(); i++) {
+				if (this.functions.containsKey(arguments.get(i))) {
+					compares(arguments.get(i));
+				}
+				else if (i < method.parameters.size() && method.parameters.get(i) instanceof JavaType.ClassType taken) {
+					this.held.add(taken.declaration().name);
+				}
+			}
 		}
 		if (this.current != null && !method.owner.isProgram()
 				&& (method.returnType == JavaType.Primitive.VOID || CHANGING.contains(method.name)
@@ -177,6 +200,14 @@ final class JavaComparisons {
 		}
 	}
 
+	/** Notes the interface a function of the program's own source is written for. */
+	void writtenFor(Expression function, JavaClass target) {
+		Body own = this.functions.get(function);
+		if (own != null) {
+			this.made.add(new Made(target, own));
+		}
+	}
+
 	/** Whether the program can tell what a comparator it wrote is asked. */
 	boolean told() {
 		if (this.unordered) {
@@ -184,6 +215,11 @@ final class JavaComparisons {
 		}
 		Set<Method> seen = new HashSet<>();
 		Deque<Body> open = new ArrayDeque<>(this.comparators);
+		for (Made function : this.made) {
+			if (this.held.stream().anyMatch(function.target()::isUnder)) {
+				open.push(function.body());
+			}
+		}
 		while (!open.isEmpty()) {
 			Body body = open.pop();
 			if (body.traced) {
