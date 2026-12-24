@@ -1798,16 +1798,24 @@ class WasmLispCompilerIntegrationTest {
 		// the one adding big, whose bignum and float bail and come back through the
 		// generic path, unboxed into the slot or signalling. peek reads a defconstant's
 		// packed table directly, and before the definition ran reports what the generic
-		// read does. u32x/u16x substitute into words through their array parameter,
+		// read does; mix3 and maybe, which read it more than once, hold it in a typed
+		// local from their entry on, report the same way and start without a word
+		// where they read nothing. u32x/u16x substitute into words through their array
+		// parameter,
 		// dpb and all, and an index past the octets reports as the call did. The
 		// interpreter's output, on P1 and as a component.
 		String exact = """
 				(defun mod32x (a b) (ldb (byte 32 0) (+ a b)))
 				(defun peek (i) (logand (+ (aref +tbl+ i) 1) 255))
+				(defun mix3 (x)
+				  (declare (type (unsigned-byte 32) x))
+				  (logand (+ (logxor x (aref +tbl+ 0)) (aref +tbl+ 1) (aref +tbl+ 2) (aref +tbl+ 3)) 4294967295))
+				(defun maybe (flag) (if flag (logand (+ (aref +tbl+ 0) (aref +tbl+ 3)) 65535) :skipped))
 				(print (handler-case (peek 0) (error () :unbound)))
+				(print (list (handler-case (mix3 5) (error () :unbound)) (maybe nil)))
 				(defconstant +tbl+ (make-array 4 :element-type '(unsigned-byte 8)
 				                                 :initial-contents '(10 20 30 255)))
-				(print (list (peek 0) (peek 3) (handler-case (peek 4) (error () :out))))
+				(print (list (peek 0) (peek 3) (handler-case (peek 4) (error () :out)) (mix3 5) (maybe t)))
 				(defun u16x (vector offset) (dpb (aref vector offset) (byte 8 8) (aref vector (1+ offset))))
 				(defun u32x (vector offset) (dpb (u16x vector offset) (byte 16 16) (u16x vector (+ offset 2))))
 				(defun words (block octets start)
@@ -1840,7 +1848,8 @@ class WasmLispCompilerIntegrationTest {
 				""";
 		String exactExpected = """
 				:UNBOUND
-				(11 0 :OUT)
+				(:UNBOUND :SKIPPED)
+				(11 0 :OUT 320 265)
 				#(490362740 2444151784)
 				:OUT
 				#(1467257262 2444151784)
@@ -1890,6 +1899,35 @@ class WasmLispCompilerIntegrationTest {
 				  (dotimes (i 200000) (setq s (logand (+ s (regs3-b (initial-regs3))) 65535)))
 				  (print s))
 				""", 40_000_000L)).isEqualTo("62144");
+		// A packed vector made with a literal :initial-element is one array.new of the
+		// element the literal masks to, where it was array.new_default and a store an
+		// element through a boxed counter; a computed element keeps the loop, which
+		// masks as a store does. 100,000 pairs of 64 octets filled with hmac's two pads
+		// measured 52.5 M fuel, 413.7 M as loops (2026-12-24, wasmtime 51; the start-up
+		// 16.8 M).
+		assertThat(compileAndRunWithFuel("""
+				(defun pads (n)
+				  (let ((a (make-array n :element-type '(unsigned-byte 8) :initial-element #x36))
+				        (b (make-array n :element-type '(unsigned-byte 8) :initial-element #x5c))
+				        (c (make-array n :element-type '(unsigned-byte 8) :initial-element 0)))
+				    (declare (type (simple-array (unsigned-byte 8) (*)) a b c))
+				    (logxor (aref a 0) (aref b (- n 1)) (aref c 1) (length a))))
+				(defun fills (n k)
+				  (list (make-array 3 :element-type '(unsigned-byte 8) :initial-element 300)
+				        (make-array 2 :element-type '(unsigned-byte 16) :initial-element 65537)
+				        (make-array 2 :element-type '(unsigned-byte 32) :initial-element 4294967295)
+				        (make-array 2 :element-type '(unsigned-byte 8) :initial-element -1)
+				        (make-array n :element-type '(unsigned-byte 16) :initial-element 7)
+				        (make-array n :element-type '(unsigned-byte 8) :initial-element k)
+				        (make-array 0 :element-type '(unsigned-byte 8) :initial-element 9)
+				        (make-array (list n 2) :element-type '(unsigned-byte 8) :initial-element 5)))
+				(print (fills 3 258))
+				(let ((s 0))
+				  (dotimes (i 100000) (setq s (logand (+ s (pads 64)) 65535)))
+				  (print s))
+				""", 120_000_000L)).isEqualTo("""
+				(#(44 44 44) #(1 1) #(4294967295 4294967295) #(255 255) #(7 7 7) #(2 2 2) #() #2A((5 5) (5 5) (5 5)))
+				5696""");
 		// A declared parameter stepped by incf or decf is as raw as one a setq steps
 		// (.kb/wasm-unboxed-locals.md, "The exact flavour"), and an incf that is a
 		// statement stores and stops: a million octets through xor-into's loop measured
@@ -1911,6 +1949,45 @@ class WasmLispCompilerIntegrationTest {
 				  (dotimes (r 1000) (xor-into 1000 a 0 b 0 out 0))
 				  (print (aref out 999)))
 				""", 100_000_000L)).isEqualTo("90");
+		// A counter a loop steps beside the one its test bounds has the range the trips
+		// leave it, and one that starts from a declared variable the range from there to
+		// its limit (.kb/wasm-counted-loops.md, "A counter stepped beside the counted
+		// one"): ironclad's block fill and buffer copy keep all four in exact locals,
+		// where they were dual ones behind a sentinel test, a snapshot barrier and a
+		// fallback of calls at every read. The type-specs are ironclad's and prove
+		// nothing: its (integer 0 64) is false of a 128-octet buffer, SHA-512's, and
+		// still answers. 20,000 fills and copies measured 99.9 M fuel, 229.8 M before
+		// (2026-12-24, wasmtime 51; the start-up 16.8 M).
+		assertThat(compileAndRunWithFuel("""
+				(defun u16x (vector offset) (dpb (aref vector offset) (byte 8 8) (aref vector (1+ offset))))
+				(defun u32x (vector offset) (dpb (u16x vector offset) (byte 16 16) (u16x vector (+ offset 2))))
+				(defun fill-words (block octets offset)
+				  (declare (type (simple-array (unsigned-byte 32) (*)) block)
+				           (type (simple-array (unsigned-byte 8) (*)) octets)
+				           (type (integer 0 1000000) offset))
+				  (loop for i of-type (integer 0 16) from 0
+				        for j of-type (integer 0 1000064) from offset to (+ offset 63) by 4
+				        do (setf (aref block i) (u32x octets j)))
+				  block)
+				(defun copy-part (from from-offset count buffer buffer-offset)
+				  (declare (type (integer 0 1000000) from-offset)
+				           (type (integer 0 127) count buffer-offset)
+				           (type (simple-array (unsigned-byte 8) (*)) from buffer))
+				  (loop for buffer-index of-type (integer 0 64) from buffer-offset
+				        for from-index of-type fixnum from from-offset
+				        below (+ from-offset count)
+				        do (setf (aref buffer buffer-index) (aref from from-index))))
+				(let ((octets (make-array 128 :element-type '(unsigned-byte 8)))
+				      (block (make-array 16 :element-type '(unsigned-byte 32)))
+				      (buffer (make-array 128 :element-type '(unsigned-byte 8)))
+				      (s 0))
+				  (dotimes (i 128) (setf (aref octets i) (logand (* 29 (1+ i)) 255)))
+				  (dotimes (r 20000)
+				    (fill-words block octets (logand r 63))
+				    (copy-part octets (logand r 31) 64 buffer (logand r 64))
+				    (setq s (logand (+ s (aref block (logand r 15)) (aref buffer (logand r 127))) 1073741823)))
+				  (print s))
+				""", 150_000_000L)).isEqualTo("51875952");
 		// A false declaration is a trap where the trusted value meets it, never a wrong
 		// value: an int32 the call answers past its range, read in a fused site, an
 		// octet assigned 256, stored into its raw slot, and one an incf steps to it.
@@ -2991,6 +3068,97 @@ class WasmLispCompilerIntegrationTest {
 				  (+ (aref v 3) 1))
 				(print (handler-case (fourth-octet (make-array 2 :element-type '(unsigned-byte 8))) (error () :caught)))
 				""")).contains("wasm trap");
+		// A replace with no bounding keyword whose destination a declaration says is a
+		// packed vector moves the elements both have with one array.copy where the two
+		// turn out to be vectors of that type, and is the shared runtime's for anything
+		// else (.kb/sequence-op-runtimes.md, "The bulk-copy arm"): the declaration names
+		// the type to test for and is trusted for nothing, so a list, a general vector,
+		// a wider packed one, the vector itself and a false declaration answer as they
+		// did. 200,000 copies of eight words and of 64 octets between two structures
+		// measured 39.7 M fuel, 98.3 M through the shared runtime (2026-12-24, wasmtime
+		// 51; the start-up 16.8 M).
+		assertThat(compileAndRunWithFuel("""
+				(defstruct (regs8 (:type (vector (unsigned-byte 32))) (:constructor initial-regs8 ()))
+				  (a 1) (b 4294967295) (c 3) (d 4) (e 5) (f 6) (g 7) (h 8))
+				(deftype regs8 () '(simple-array (unsigned-byte 32) (8)))
+				(defstruct holder
+				  (regs (initial-regs8) :type regs8)
+				  (buffer (make-array 64 :element-type '(unsigned-byte 8)) :type (simple-array (unsigned-byte 8) (64))))
+				(defun copy-holder (to from)
+				  (replace (holder-regs to) (holder-regs from))
+				  (replace (holder-buffer to) (holder-buffer from))
+				  to)
+				(defun pad (key)
+				  (declare (type (simple-array (unsigned-byte 8) (*)) key))
+				  (let ((padded (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0)))
+				    (declare (type (simple-array (unsigned-byte 8) (*)) padded))
+				    (replace padded key)
+				    padded))
+				(defun into (dst src)
+				  (declare (type (simple-array (unsigned-byte 8) (*)) dst))
+				  (replace dst src))
+				(let ((a (make-holder)) (b (make-holder)) (s 0))
+				  (dotimes (i 64) (setf (aref (holder-buffer a) i) (logand (* i 7) 255)))
+				  (setf (aref (holder-regs a) 3) 99)
+				  (dotimes (r 100000)
+				    (copy-holder b a)
+				    (setq s (logand (+ s (aref (holder-regs b) 3) (aref (holder-buffer b) (logand r 63))) 65535)))
+				  (print s)
+				  (print (pad (make-array 3 :element-type '(unsigned-byte 8) :initial-contents '(9 8 7))))
+				  (print (pad (make-array 20 :element-type '(unsigned-byte 8) :initial-element 5)))
+				  (let ((d (make-array 4 :element-type '(unsigned-byte 8) :initial-element 0)))
+				    (print (list (into d '(1 2 3)) (into d (vector 7 8)) (into d d) (eq d (into d d))
+				                 (into d (make-array 2 :element-type '(unsigned-byte 32) :initial-contents '(300 4)))
+				                 (handler-case (into d 5) (error () :not-a-sequence))
+				                 (into (vector 1 2 3) (list 9 9))))))
+				""", 65_000_000L)).isEqualTo("""
+				47280
+				#(9 8 7 0 0 0 0 0 0 0 0 0 0 0 0 0)
+				#(5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5)
+				(#(44 4 3 0) #(44 4 3 0) #(44 4 3 0) T #(44 4 3 0) :NOT-A-SEQUENCE #(9 9 3))""");
+		// A call that is one element read -- a struct accessor over a packed vector,
+		// where it is an argument and no operand of a fused tree -- is the read where
+		// the call stands when a declaration pins the vector and nothing in the read can
+		// bail (.kb/wasm-int-fusion.md, "What else rides the fast path"); the callee
+		// reads through the generic dispatch and its bound's helper. Undeclared, it is
+		// the call still, and answers a general vector, a list and a short vector as it
+		// did. 400,000 register reads handed to a setf function measured 94.8 M fuel,
+		// 124.0 M as calls (2026-12-24, wasmtime 51; the start-up 16.8 M).
+		assertThat(compileAndRunWithFuel(
+				"""
+						(defstruct (regs4 (:type (vector (unsigned-byte 32))) (:constructor initial-regs4 ()))
+						  (a 1) (b 4294967295) (c 3000000000) (d 4))
+						(deftype regs4 () '(simple-array (unsigned-byte 32) (4)))
+						(defun (setf u32at) (value vector offset)
+						  (declare (type (unsigned-byte 32) value) (type (simple-array (unsigned-byte 8) (*)) vector)
+						           (type (integer 0 1000) offset))
+						  (setf (aref vector offset) (ldb (byte 8 24) value)
+						        (aref vector (+ offset 1)) (ldb (byte 8 16) value)
+						        (aref vector (+ offset 2)) (ldb (byte 8 8) value)
+						        (aref vector (+ offset 3)) (logand value 255))
+						  value)
+						(defun regs-digest (regs buffer start)
+						  (declare (type regs4 regs) (type (simple-array (unsigned-byte 8) (*)) buffer) (type (integer 0 1000) start))
+						  (setf (u32at buffer (+ start 0)) (regs4-a regs)
+						        (u32at buffer (+ start 4)) (regs4-b regs)
+						        (u32at buffer (+ start 8)) (regs4-c regs)
+						        (u32at buffer (+ start 12)) (regs4-d regs))
+						  buffer)
+						(defun first-of (regs) (declare (type regs4 regs)) (regs4-a regs))
+						(defun loose (regs) (regs4-c regs))
+						(let ((r (initial-regs4)) (buf (make-array 20 :element-type '(unsigned-byte 8))) (s 0))
+						  (dotimes (i 100000)
+						    (regs-digest r buf (logand i 3))
+						    (setq s (logand (+ s (aref buf (logand i 15))) 65535)))
+						  (print s)
+						  (print (list (first-of r) (loose r) (loose (vector 1 2 3)) (multiple-value-list (first-of r))
+						               (handler-case (loose (list 1 2 3)) (error () :not-an-array))
+						               (handler-case (loose (vector 1 2)) (error () :out-of-range)))))
+						""",
+				110_000_000L))
+			.isEqualTo("""
+					11560
+					(1 3000000000 3 (1) :NOT-AN-ARRAY :OUT-OF-RANGE)""");
 	}
 
 	@Test
@@ -16548,67 +16716,6 @@ class WasmLispCompilerIntegrationTest {
 			assertThat(compileAndRunProgram(forms)).as(label).isEqualTo(program.getValue());
 			assertThat(compileComponentAndRunProgram(forms)).as(label).isEqualTo(program.getValue());
 		}
-	}
-
-	@Test
-	void runtimePackageMemberTable() throws Exception {
-		// The JvmLispCompilerTest.compileAndRunRuntimePackageMemberTable twin: the
-		// %runtime-packages% member table, answering exactly like the interpreter's
-		// live registry.
-		assertThat(compileAndRunPrelude("""
-				(let ((p (make-package "WT-MT1" :use nil)))
-				  (print (multiple-value-list (find-symbol "FOO" p)))
-				  (print (multiple-value-list (intern "FOO" p)))
-				  (print (multiple-value-list (intern "FOO" p)))
-				  (print (eq (intern "FOO" p) (find-symbol "FOO" p)))
-				  (print (symbol-package (find-symbol "FOO" p)))
-				  (print (export (intern "FOO" p) p))
-				  (print (multiple-value-list (find-symbol "FOO" p)))
-				  (let ((q (make-package "WT-MT2" :use nil)))
-				    (print (use-package p q))
-				    (print (multiple-value-list (find-symbol "FOO" q)))
-				    (print (shadow "FOO" q))
-				    (print (multiple-value-list (find-symbol "FOO" q)))
-				    (print (package-shadowing-symbols q))
-				    (print (unintern (find-symbol "FOO" q) q))
-				    (print (multiple-value-list (find-symbol "FOO" q)))
-				    (print (unuse-package p q))
-				    (print (find-symbol "FOO" q))
-				    (print (shadowing-import (intern "BAR" p) q))
-				    (print (multiple-value-list (find-symbol "BAR" q)))
-				    (let (acc) (do-symbols (s q) (push s acc)) (print acc))
-				    (intern "BAZ" q)
-				    (let (acc)
-				      (with-package-iterator (next q :internal :external :inherited)
-				        (loop (multiple-value-bind (more sym status pkg) (next)
-				                (unless more (return))
-				                (push (list sym status pkg) acc))))
-				      (print (sort acc #'string< :key (lambda (e) (symbol-name (car e))))))
-				    (print (delete-package q)))
-				  (print (delete-package p)))
-				""")).isEqualTo("""
-				(NIL NIL)
-				(WT-MT1::FOO NIL)
-				(WT-MT1::FOO :INTERNAL)
-				T
-				:WT-MT1
-				T
-				(WT-MT1::FOO :EXTERNAL)
-				T
-				(WT-MT1::FOO :INHERITED)
-				T
-				(WT-MT2::FOO :INTERNAL)
-				(WT-MT2::FOO)
-				T
-				(WT-MT1::FOO :INHERITED)
-				T
-				NIL
-				T
-				(WT-MT1::BAR :INTERNAL)
-				(WT-MT1::BAR)
-				((WT-MT1::BAR :INTERNAL :WT-MT2) (WT-MT2::BAZ :INTERNAL :WT-MT2))
-				T
-				T""");
 	}
 
 	@Test

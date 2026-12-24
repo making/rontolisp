@@ -19,10 +19,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * A copy {@code local.get A; local.set B} of a local nothing else writes, from a local
  * nothing writes at all, whose reads the copy dominates -- at the top level, in a block
- * or a loop (a back edge passes the copy again) -- goes and the reads take A. A copy a
- * path to a read can bypass (a read before it, a read in another arm of an {@code if}, a
- * read after a loop's copy on its first pass before it, an exception thrown before it
- * inside the {@code try_table}), a second write or a write of A leaves it as it is.
+ * or a loop (a back edge passes the copy again) -- goes and the reads take A; one by
+ * {@code local.tee B} leaves its {@code local.get A}, whose value it kept. A copy a path
+ * to a read can bypass (a read before it, a read in another arm of an {@code if}, a read
+ * after a loop's copy on its first pass before it, an exception thrown before it inside
+ * the {@code try_table}), a second write or a write of A leaves it as it is.
  */
 class WasmLocalCopiesTest {
 
@@ -31,8 +32,8 @@ class WasmLocalCopiesTest {
 
 	@Test
 	void aCopyThatDominatesItsReadsIsGoneAndTheReadsTakeA() throws Exception {
-		// (param i32) -> i32: B := A at the top level and C := A inside a block, each
-		// read only after its copy; A + B + C = 3A.
+		// (param i32) -> i32: B := A at the top level, C := A inside a block and D := A
+		// there with the value kept, each read only after its copy; A + B + C + D = 4A.
 		byte[] body = body(w -> {
 			op(w, Instruction.GET_LOCAL, 0);
 			op(w, Instruction.SET_LOCAL, 1);
@@ -41,9 +42,12 @@ class WasmLocalCopiesTest {
 			op(w, Instruction.GET_LOCAL, 0);
 			op(w, Instruction.SET_LOCAL, 2);
 			op(w, Instruction.GET_LOCAL, 0);
+			op(w, Instruction.TEE_LOCAL, 3);
 			op(w, Instruction.GET_LOCAL, 1);
 			w.write(Instruction.I32_ADD);
 			op(w, Instruction.GET_LOCAL, 2);
+			w.write(Instruction.I32_ADD);
+			op(w, Instruction.GET_LOCAL, 3);
 			w.write(Instruction.I32_ADD);
 			w.write(Instruction.END);
 		});
@@ -52,11 +56,11 @@ class WasmLocalCopiesTest {
 		byte[] out = WasmLocalCopies.eliminate(module);
 
 		validate(out);
-		assertThat(code(out, 0)).containsExactly("02", "20 0", "20 0", "6a", "20 0", "6a", "0b", "0b");
+		assertThat(code(out, 0)).containsExactly("02", "20 0", "20 0", "6a", "20 0", "6a", "20 0", "6a", "0b", "0b");
 		assertThat(out.length).isLessThan(module.length);
 		@Nullable String answer = invoke(module, "main", "41");
 		if (answer != null) {
-			assertThat(answer).isEqualTo("123");
+			assertThat(answer).isEqualTo("164");
 			assertThat(invoke(out, "main", "41")).isEqualTo(answer);
 		}
 
@@ -121,13 +125,17 @@ class WasmLocalCopiesTest {
 		byte[] module = module(body);
 		assertThat(WasmLocalCopies.eliminate(module)).isSameAs(module);
 
-		// B := A at the top level with a read of B before the copy.
+		// B := A at the top level with a read of B before the copy, and one of C before
+		// its copy that keeps the value.
 		byte[] before = module(body(w -> {
-			op(w, Instruction.GET_LOCAL, 0);
+			op(w, Instruction.GET_LOCAL, 2);
 			op(w, Instruction.GET_LOCAL, 1);
 			w.write(Instruction.I32_ADD);
 			op(w, Instruction.GET_LOCAL, 0);
 			op(w, Instruction.SET_LOCAL, 1);
+			op(w, Instruction.GET_LOCAL, 0);
+			op(w, Instruction.TEE_LOCAL, 2);
+			w.write(Instruction.I32_ADD);
 		}));
 		assertThat(WasmLocalCopies.eliminate(before)).isSameAs(before);
 

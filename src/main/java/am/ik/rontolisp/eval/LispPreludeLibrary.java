@@ -2390,9 +2390,9 @@ public final class LispPreludeLibrary {
 		//
 		// Entry layout, baked and runtime alike: (name use nicknames) with the name
 		// and use entries as keywords and the nicknames as upcased strings. Baked
-		// entries carry the symbol universes after that (accessible externals, as
-		// packed spelling strings), the import redirects (dotted (member . home)
-		// pairs) and the packed shadowing symbols. A runtime entry carries its MEMBER
+		// entries carry packed columns after that: the accessible symbols, the
+		// externals, the imported symbols and the shadowing ones, each nil where no
+		// function of the program reads it. A runtime entry carries its MEMBER
 		// TABLE instead: a list of (name symbol status) triples -- the symbols intern,
 		// export, import, shadowing-import and shadow put there, status :internal or
 		// :external -- and the list of its shadowing names; what it inherits comes
@@ -2403,63 +2403,60 @@ public final class LispPreludeLibrary {
 		SOURCES.put(LispNames.DELETED_PACKAGES_INTERNAL, """
 				(defvar %deleted-packages% nil)
 				""");
+		// What a package exports under a name: the member triple of a runtime entry, or
+		// the
+		// (name symbol) cell of a baked row's table. A cell, not the symbol, so NIL is
+		// told
+		// from a name nothing exports.
 		SOURCES.put(LispNames.RUNTIME_EXTERNAL_FIND_INTERNAL, """
 				(defun %runtime-external-find (%ref-pkg %ref-name)
 				  (let* ((%ref-s (%string %ref-pkg))
 				         (%ref-e (%runtime-package-find %ref-s)))
 				    (if %ref-e
 				        (let ((%ref-hit (assoc %ref-name (cadddr %ref-e) :test #'string=)))
-				          (if (and %ref-hit (eq (caddr %ref-hit) :external)) (cadr %ref-hit) nil))
-				        (let ((%ref-row (%baked-package-find %ref-s))
-				              (%ref-found nil))
-				          (when %ref-row
-				            (dolist (%ref-sp (%split-packed (fifth %ref-row)))
-				              (when (and (null %ref-found) (string= %ref-name (%symbol-name (intern %ref-sp))))
-				                (setq %ref-found (intern %ref-sp)))))
-				          %ref-found))))
+				          (if (eq (caddr %ref-hit) :external) %ref-hit nil))
+				        (let ((%ref-row (%baked-package-find %ref-s)))
+				          (if %ref-row (gethash %ref-name (%baked-symbols (cddddr %ref-row))) nil)))))
+				""");
+		SOURCES.put(LispNames.BAKED_SYMBOLS_INTERNAL, am.ik.rontolisp.macro.LispMacroExpander.bakedSymbolsDefinition());
+		// The cell of the symbol a runtime entry makes accessible under a name: its own
+		// member, else what the first package it uses that exports the name answers.
+		SOURCES.put(LispNames.RUNTIME_MEMBER_HIT_INTERNAL, """
+				(defun %runtime-member-hit (%rmh-e %rmh-name)
+				  (let ((%rmh-hit (assoc %rmh-name (cadddr %rmh-e) :test #'string=)))
+				    (dolist (%rmh-u (cadr %rmh-e) %rmh-hit)
+				      (unless %rmh-hit
+				        (setq %rmh-hit (%runtime-external-find %rmh-u %rmh-name))))))
 				""");
 		SOURCES.put(LispNames.RUNTIME_MEMBER_FIND_INTERNAL, """
 				(defun %runtime-member-find (%rmf-e %rmf-name)
-				  (let ((%rmf-hit (assoc %rmf-name (cadddr %rmf-e) :test #'string=)))
-				    (if %rmf-hit
-				        (cadr %rmf-hit)
-				        (let ((%rmf-found nil))
-				          (dolist (%rmf-u (cadr %rmf-e) %rmf-found)
-				            (when (null %rmf-found)
-				              (setq %rmf-found (%runtime-external-find %rmf-u %rmf-name))))))))
+				  (cadr (%runtime-member-hit %rmf-e %rmf-name)))
 				""");
 		SOURCES.put(LispNames.RUNTIME_MEMBER_STATUS_INTERNAL, """
 				(defun %runtime-member-status (%rms-e %rms-name)
-				  (let ((%rms-hit (assoc %rms-name (cadddr %rms-e) :test #'string=)))
-				    (if %rms-hit
+				  (let ((%rms-hit (%runtime-member-hit %rms-e %rms-name)))
+				    (if (member %rms-hit (cadddr %rms-e))
 				        (caddr %rms-hit)
-				        (if (%runtime-member-find %rms-e %rms-name) :inherited nil))))
+				        (if %rms-hit :inherited nil))))
 				""");
 		SOURCES.put(LispNames.RUNTIME_MEMBER_INTERN_INTERNAL, """
 				(defun %runtime-member-intern (%rmi-e %rmi-name)
-				  (or (%runtime-member-find %rmi-e %rmi-name)
-				      (let ((%rmi-sym (intern (concatenate 'string (%string (car %rmi-e)) "::" %rmi-name))))
-				        (rplaca (nthcdr 3 %rmi-e) (cons (list %rmi-name %rmi-sym :internal) (cadddr %rmi-e)))
-				        %rmi-sym)))
+				  (let ((%rmi-hit (%runtime-member-hit %rmi-e %rmi-name)))
+				    (if %rmi-hit
+				        (cadr %rmi-hit)
+				        (let ((%rmi-sym (intern (concatenate 'string (%string (car %rmi-e)) "::" %rmi-name))))
+				          (rplaca (nthcdr 3 %rmi-e) (cons (list %rmi-name %rmi-sym :internal) (cadddr %rmi-e)))
+				          %rmi-sym))))
 				""");
-		// The printer's question of a runtime package. cl's externals (979 names, 2 ms on
-		// WASM through %runtime-external-find) are the caller's to answer, and t is asked
-		// in the place of nil, which that lookup answers for a name it does not find.
+		// The printer's question of a runtime package: whether reading the symbol's name
+		// there answers it.
 		SOURCES.put(LispNames.RUNTIME_PACKAGE_READS_P_INTERNAL, """
-				(defun %runtime-package-reads-p (%rpr-pkg %rpr-x %rpr-standard)
+				(defun %runtime-package-reads-p (%rpr-pkg %rpr-x)
 				  (let ((%rpr-e (%runtime-package-find %rpr-pkg)))
 				    (if %rpr-e
 				        (let* ((%rpr-s (if (stringp %rpr-x) (intern %rpr-x) %rpr-x))
-				               (%rpr-n (%symbol-name %rpr-s))
-				               (%rpr-hit (assoc %rpr-n (cadddr %rpr-e) :test #'string=)))
-				          (if %rpr-hit
-				              (eq (cadr %rpr-hit) %rpr-s)
-				              (find-if (lambda (%rpr-u)
-				                         (if (eq %rpr-u :cl)
-				                             %rpr-standard
-				                             (eq (%runtime-external-find %rpr-u (if %rpr-s %rpr-n "T"))
-				                                 (or %rpr-s t))))
-				                       (cadr %rpr-e))))
+				               (%rpr-hit (%runtime-member-hit %rpr-e (%symbol-name %rpr-s))))
+				          (if %rpr-hit (eq (cadr %rpr-hit) %rpr-s) nil))
 				        nil)))
 				""");
 		// The member-table mutations behind export / unexport / import /
@@ -2492,27 +2489,28 @@ public final class LispPreludeLibrary {
 						               (if (null %rpo-k)
 						                   (error 'package-error :package (intern (string-upcase (%string %rpo-u)) :keyword)
 						                          :format-control (concatenate 'string "USE-PACKAGE: no such package: " (%string %rpo-u))))
-						               (unless (member (%string %rpo-k) (mapcar (lambda (%rpo-x) (%string %rpo-x)) (cadr %rpo-e)) :test #'string=)
+						               (unless (member (%string %rpo-k) (cadr %rpo-e) :test #'string=)
 						                 (rplaca (cdr %rpo-e) (append (cadr %rpo-e) (list %rpo-k)))))))
 						          ((string= %rpo-op "UNUSE-PACKAGE")
 						           (dolist (%rpo-u %rpo-list t)
 						             (let ((%rpo-us (%string %rpo-u)))
 						               (rplaca (cdr %rpo-e)
-						                       (remove-if (lambda (%rpo-x) (string= %rpo-us (%string %rpo-x))) (cadr %rpo-e))))))
+						                       (remove %rpo-us (cadr %rpo-e) :test #'string=)))))
 						          (t (dolist (%rpo-x %rpo-list %rpo-r)
 						               (setq %rpo-r (%runtime-member-op %rpo-op %rpo-e %rpo-x)))))))
 						(defun %baked-export-check (%bec-op %bec-b %bec-x)
-						  (let ((%bec-name (%symbol-name %bec-x)))
+						  (let* ((%bec-name (%symbol-name %bec-x))
+						         (%bec-hit (gethash %bec-name (%baked-symbols (cdddr %bec-b)))))
 						    (unless (or (eq %bec-x (if (string= (car %bec-b) "CL-USER")
 						                               (intern %bec-name)
 						                               (intern (concatenate 'string (car %bec-b) "::" %bec-name))))
-						                (member-if (lambda (%bec-sp) (eq (intern %bec-sp) %bec-x)) (%split-packed (fourth %bec-b))))
+						                (and %bec-hit (eq (cadr %bec-hit) %bec-x)))
 						      (error 'package-error :package (intern (car %bec-b) :keyword)
 						             :format-control (concatenate 'string %bec-op ": the symbol " (prin1-to-string %bec-x)
 						                                          " is not accessible in package " (car %bec-b))))))
 						(defun %runtime-export-check (%rec-op %rec-e %rec-x %rec-name %rec-hit)
-						  (let ((%rec-acc (%runtime-member-find %rec-e %rec-name)))
-						    (unless (eq %rec-acc %rec-x)
+						  (let ((%rec-acc (%runtime-member-hit %rec-e %rec-name)))
+						    (unless (and %rec-acc (eq (cadr %rec-acc) %rec-x))
 						      (error 'package-error :package (car %rec-e)
 						             :format-control (concatenate 'string %rec-op ": the symbol " (prin1-to-string %rec-x)
 						                                          (if %rec-acc " conflicts with a symbol accessible in package "
@@ -2521,8 +2519,7 @@ public final class LispPreludeLibrary {
 						    (when (string= %rec-op "EXPORT")
 						      (dolist (%rec-u %runtime-packages%)
 						        (when (and (not (eq (car %rec-u) (car %rec-e)))
-						                   (member (%string (car %rec-e)) (mapcar (lambda (%rec-x2) (%string %rec-x2)) (cadr %rec-u))
-						                           :test #'string=)
+						                   (member (%string (car %rec-e)) (cadr %rec-u) :test #'string=)
 						                   (not (member %rec-name (nth 4 %rec-u) :test #'string=)))
 						          (let ((%rec-p (assoc %rec-name (cadddr %rec-u) :test #'string=)))
 						            (when (and %rec-p (not (eq (cadr %rec-p) (if %rec-hit (cadr %rec-hit) %rec-x))))
@@ -2557,7 +2554,7 @@ public final class LispPreludeLibrary {
 						          ((string= %rmo-op "SHADOWING-IMPORT")
 						           (rplaca (nthcdr 3 %rmo-e)
 						                   (cons (list %rmo-name %rmo-x :internal)
-						                         (remove-if (lambda (%rmo-m) (string= %rmo-name (car %rmo-m))) %rmo-members)))
+						                         (remove %rmo-hit %rmo-members)))
 						           (unless (member %rmo-name (nth 4 %rmo-e) :test #'string=)
 						             (rplaca (nthcdr 4 %rmo-e) (cons %rmo-name (nth 4 %rmo-e))))
 						           t)
@@ -2576,14 +2573,14 @@ public final class LispPreludeLibrary {
 						                   (let ((%rmo-seen nil))
 						                     (dolist (%rmo-u (cadr %rmo-e))
 						                       (let ((%rmo-f (%runtime-external-find %rmo-u %rmo-name)))
-						                         (when (and %rmo-f (not (member %rmo-f %rmo-seen)))
-						                           (push %rmo-f %rmo-seen))))
+						                         (when (and %rmo-f (not (member (cadr %rmo-f) %rmo-seen)))
+						                           (push (cadr %rmo-f) %rmo-seen))))
 						                     (when (cdr %rmo-seen)
 						                       (error 'package-error :package (car %rmo-e)
 						                              :format-control (concatenate 'string "UNINTERN: uninterning " (prin1-to-string %rmo-x)
 						                                                           " from package " (%string (car %rmo-e))
 						                                                           " would leave a name conflict"))))) (rplaca (nthcdr 3 %rmo-e)
-						                              (remove-if (lambda (%rmo-m) (string= %rmo-name (car %rmo-m))) %rmo-members))
+						                              (remove %rmo-hit %rmo-members))
 						                      (rplaca (nthcdr 4 %rmo-e) (remove %rmo-name (nth 4 %rmo-e) :test #'string=))
 						                      t)
 						               nil))
@@ -2619,13 +2616,8 @@ public final class LispPreludeLibrary {
 						""");
 		SOURCES.put(LispNames.BAKED_IMPORT_REDIRECT_INTERNAL, """
 				(defun %baked-import-redirect (%bir-name %bir-home)
-				  (let* ((%bir-e (assoc (%string %bir-home) %baked-packages% :test #'string=))
-				         (%bir-hit (if %bir-e (assoc %bir-name (sixth %bir-e) :test #'string=) nil)))
-				    (when %bir-hit
-				      (let ((%bir-dest (cdr %bir-hit)))
-				        (if (string= %bir-dest "CL")
-				            (intern %bir-name)
-				            (intern (concatenate 'string %bir-dest ":" %bir-name)))))))
+				  (let ((%bir-row (assoc (%string %bir-home) %baked-packages% :test #'string=)))
+				    (cadr (gethash %bir-name (%baked-symbols (nthcdr 5 %bir-row))))))
 				""");
 		SOURCES.put(LispNames.PACKAGE_SPELLING_NORMALIZE_INTERNAL, """
 				(defun %package-spelling-normalize (%psn-s)
@@ -2637,19 +2629,23 @@ public final class LispPreludeLibrary {
 				              (find-symbol %psn-name %psn-home)
 				              %psn-s)))))
 				""");
+		// The scans of the two tables are loops and removes of an entry, not a find-if or
+		// a remove-if: those call their predicate through a variable, where a symbol may
+		// arrive for all the backends know, and a program that holds the baked table
+		// spells every function of cl (RuntimeNameProducers.packageWalkSpellings).
 		SOURCES.put(LispNames.BAKED_PACKAGE_FIND_INTERNAL, """
 				(defun %baked-package-find (%bpf-s)
-				  (find-if (lambda (%bpf-e)
-				             (or (string= %bpf-s (%string (car %bpf-e)))
-				                 (member %bpf-s (caddr %bpf-e) :test #'string=)))
-				           %baked-packages%))
+				  (dolist (%bpf-e %baked-packages%)
+				    (if (or (string= %bpf-s (%string (car %bpf-e)))
+				            (member %bpf-s (caddr %bpf-e) :test #'string=))
+				        (return %bpf-e))))
 				""");
 		SOURCES.put(LispNames.RUNTIME_PACKAGE_FIND_INTERNAL, """
 				(defun %runtime-package-find (%rpf-s)
-				  (find-if (lambda (%rpf-e)
-				             (or (string= %rpf-s (%string (car %rpf-e)))
-				                 (member %rpf-s (caddr %rpf-e) :test #'string=)))
-				           %runtime-packages%))
+				  (dolist (%rpf-e %runtime-packages%)
+				    (if (or (string= %rpf-s (%string (car %rpf-e)))
+				            (member %rpf-s (caddr %rpf-e) :test #'string=))
+				        (return %rpf-e))))
 				""");
 		SOURCES.put(LispNames.PACKAGE_SYMBOLS_WHERE_INTERNAL, """
 				(defun %package-symbols-where (%psw-pat %psw-exact %psw-pkg)
@@ -2678,17 +2674,19 @@ public final class LispPreludeLibrary {
 				                (setf (gethash %psw-n %psw-seen) t)
 				                (push %psw-n %psw-acc)))))))))
 				""");
+		// The spellings PackedSpellings packed, nil for an empty or an absent column.
 		SOURCES.put(LispNames.SPLIT_PACKED_INTERNAL, """
 				(defun %split-packed (%sp-s)
-				  (if (or (null %sp-s) (string= %sp-s "")) nil
-				      (let ((%sp-acc nil) (%sp-i 0) (%sp-n (length %sp-s)))
-				        (while (< %sp-i %sp-n)
-				          (let ((%sp-j (position #\\: %sp-s :start %sp-i)))
-				            (let ((%sp-len (parse-integer (subseq %sp-s %sp-i %sp-j)))
-				                  (%sp-k (+ %sp-j 1)))
-				              (push (subseq %sp-s %sp-k (+ %sp-k %sp-len)) %sp-acc)
-				              (setq %sp-i (+ %sp-k %sp-len)))))
-				        (nreverse %sp-acc))))
+				  (let ((%sp-acc nil) (%sp-i 0) (%sp-p "") (%sp-n (length %sp-s)))
+				    (while (< %sp-i %sp-n)
+				      (let* ((%sp-j (+ %sp-i 2))
+				             (%sp-e (+ %sp-j (- (char-code (char %sp-s (+ %sp-i 1))) 48))))
+				        (setq %sp-p (concatenate 'string
+				                                 (subseq %sp-p 0 (- (char-code (char %sp-s %sp-i)) 48))
+				                                 (subseq %sp-s %sp-j %sp-e)))
+				        (push %sp-p %sp-acc)
+				        (setq %sp-i %sp-e)))
+				    (nreverse %sp-acc)))
 				""");
 		SOURCES.put(LispNames.DO_SYMBOLS_LIST_INTERNAL, """
 				(defun %do-symbols-list (%dsl-pkg %dsl-ext-only %dsl-op)
@@ -2698,7 +2696,8 @@ public final class LispPreludeLibrary {
 				  (let ((%dsl-p (find-package %dsl-pkg))
 				        (%dsl-acc nil))
 				    (if (null %dsl-p)
-				        (error (concatenate 'string %dsl-op ": no package named ~A") %dsl-pkg))
+				        ;; A constant control string: a computed one brings the renderer.
+				        (error "~A: no package named ~A" %dsl-op %dsl-pkg))
 				    ;; The baked rows carry each universe as one packed string
 				    ;; (quoted symbols would trip the backends' reference scans
 				    ;; and grow the top-level body past the wasmtime bound);
@@ -2783,13 +2782,10 @@ public final class LispPreludeLibrary {
 		SOURCES.put(LispNames.DELETE_PACKAGE,
 				"""
 						(defun delete-package (%dp-pkg)
-						  (let ((%dp-s (%string %dp-pkg)))
-						    (if (%runtime-package-find %dp-s)
-						        (progn (setq %runtime-packages%
-						                    (remove-if (lambda (%dp-e)
-						                                 (or (string= %dp-s (%string (car %dp-e)))
-						                                     (member %dp-s (caddr %dp-e) :test #'string=)))
-						                               %runtime-packages%))
+						  (let* ((%dp-s (%string %dp-pkg))
+						         (%dp-e (%runtime-package-find %dp-s)))
+						    (if %dp-e
+						        (progn (setq %runtime-packages% (remove %dp-e %runtime-packages%))
 						               t)
 						        (let ((%dp-b (%baked-package-find %dp-s)))
 						          (cond ((null %dp-b)
@@ -2930,11 +2926,7 @@ public final class LispPreludeLibrary {
 						                                   (error 'package-error :package (intern %rp-k :keyword) :format-control (concatenate 'string "RENAME-PACKAGE: package already exists: " %rp-k))
 						                                   %rp-k)))
 						                           %rp-nn) #'string<))
-						      (setq %runtime-packages%
-						            (remove-if (lambda (%rp-e)
-						                         (or (string= %rp-s (%string (car %rp-e)))
-						                             (member %rp-s (caddr %rp-e) :test #'string=)))
-						                       %runtime-packages%))
+						      (setq %runtime-packages% (remove %rp-old %runtime-packages%))
 						      (push (list (intern %rp-n :keyword) (cadr %rp-old) %rp-nn (cadddr %rp-old) (nth 4 %rp-old))
 						            %runtime-packages%)
 						      (intern %rp-n :keyword))))
@@ -7072,14 +7064,16 @@ public final class LispPreludeLibrary {
 	 * live registry, and what it has no reason to run as Lisp. An entry's spliced
 	 * definition of one is the compiled backends' alone ({@link #compiledBackendsOwn}).
 	 * <p>
-	 * Not among them, though the interpreter binds them natively too: the macro
-	 * reflection ({@code macro-function}, {@code compiler-macro-function} and its writer,
-	 * {@code macroexpand}, {@code macroexpand-1}, {@code %macroexpand-all}), whose
-	 * spliced definitions answer from the rows the splice bakes of the program's macros.
-	 * A program printed to be read back holds its macros nowhere else, so the interpreter
-	 * runs those definitions as it reads them.
+	 * Among them the macro reflection ({@code macro-function},
+	 * {@code compiler-macro-function} and its writer, {@code macroexpand},
+	 * {@code macroexpand-1}, {@code %macroexpand-all}): the spliced definitions answer
+	 * from the names and rows a compile bakes of the program's macros, the interpreter's
+	 * from the macros it holds, which a program printed to be read back defines for it
+	 * where they stood ({@link ConsumedDefinitions}).
 	 */
 	static final java.util.Set<String> INTERPRETER_NATIVE = java.util.Set.of(LispNames.EQUALP, LispNames.CHAR_NAME,
+			LispNames.MACRO_FUNCTION, LispNames.COMPILER_MACRO_FUNCTION, LispNames.SET_COMPILER_MACRO_FUNCTION,
+			LispNames.MACROEXPAND, LispNames.MACROEXPAND_1, LispNames.MACROEXPAND_ALL_INTERNAL_QUALIFIED,
 			LispNames.SYMBOL_PACKAGE, LispNames.PACKAGE_SHADOWING_SYMBOLS, LispNames.SHADOW, LispNames.SHADOWING_IMPORT,
 			LispNames.UNINTERN, LispNames.MAKE_PACKAGE, LispNames.DELETE_PACKAGE, LispNames.RENAME_PACKAGE,
 			LispNames.PACKAGE_NICKNAMES, LispNames.PACKAGE_ITERATOR_ENTRIES_INTERNAL,
@@ -7092,9 +7086,52 @@ public final class LispPreludeLibrary {
 			LispNames.OCTETS_TO_STRING_REPLACING_INTERNAL_QUALIFIED);
 
 	/**
+	 * The two entries a compile's front end writes calls of where the source had an
+	 * operation the interpreter carries out itself: {@code %set-macro-function} for a
+	 * {@code (setf macro-function)} the program runs, {@code %operator-function} for the
+	 * {@code symbol-function} of an operator. The spliced definitions keep a list of
+	 * written macros and a function per operator of their own, which the interpreter's
+	 * {@code macro-function} and {@code symbol-function} do not read. So the interpreter
+	 * defines each, the first time a program read back names it, as the operation it
+	 * stands for -- no Java function is bound, and nothing a compile reads knows the
+	 * names as built-ins -- and the spliced definition is the compiled backends' alone
+	 * ({@link #compiledBackendsOwn}).
+	 */
+	private static final String INTERPRETERS_OWN = """
+			(defun %set-macro-function (symbol function)
+			  (setf (macro-function symbol) function))
+			(defun %operator-function (symbol)
+			  (if (or (special-operator-p symbol) (macro-function symbol))
+			      (symbol-function symbol)
+			      nil))
+			""";
+
+	private static final java.util.Set<String> INTERPRETERS_OWN_NAMES = java.util.Set.of(LispNames.SET_MACRO_FUNCTION,
+			LispNames.OPERATOR_FUNCTION_INTERNAL);
+
+	/**
+	 * Whether the interpreter defines the function itself the first time a program names
+	 * it ({@link #interpreterForms}).
+	 * @param name a function's canonical name
+	 * @return whether it is one of the two
+	 */
+	static boolean isInterpretersOwn(String name) {
+		return INTERPRETERS_OWN_NAMES.contains(name);
+	}
+
+	/**
+	 * The definitions of {@link #isInterpretersOwn} as the interpreter makes them.
+	 * @return the definitions
+	 */
+	static List<LispVal> interpreterForms() {
+		return LispReader.readAllFromString(INTERPRETERS_OWN, Features.INTERPRETER);
+	}
+
+	/**
 	 * Says, of each top-level form of a spliced program in turn, whether it is the
 	 * compiled backends' alone: this library's definition of a function the interpreter
-	 * answers itself -- one of {@link #INTERPRETER_NATIVE}, or the function a
+	 * answers itself -- one of {@link #INTERPRETER_NATIVE}, one it defines on first use
+	 * ({@link #isInterpretersOwn}), or the function a
 	 * {@link LispMacroExpander#PRELUDE_DEFUN_MARKER} names, which the interpreter loads
 	 * from this library where a method is defined on it -- or that marker, which only a
 	 * compile reads. A program printed to be read back ({@code --dump-ir}) prints such a
@@ -7111,7 +7148,7 @@ public final class LispPreludeLibrary {
 	 */
 	public static java.util.function.Predicate<LispVal> compiledBackendsOwn(java.util.Set<String> spliced) {
 		java.util.Set<String> pending = new java.util.HashSet<>(spliced);
-		pending.retainAll(INTERPRETER_NATIVE);
+		pending.removeIf(name -> !INTERPRETER_NATIVE.contains(name) && !isInterpretersOwn(name));
 		return form -> {
 			if (!(form instanceof LispCons cons && cons.car() instanceof LispSymbol op)) {
 				return false;
@@ -8134,7 +8171,7 @@ public final class LispPreludeLibrary {
 		});
 	}
 
-	@Nullable private static String defunName(LispVal form) {
+	@Nullable static String defunName(LispVal form) {
 		if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op
 				&& (LispNames.DEFUN.equals(op.unqualifiedName()) || LispNames.ASYNC_DEFUN.equals(op.unqualifiedName()))
 				&& cons.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol defName) {

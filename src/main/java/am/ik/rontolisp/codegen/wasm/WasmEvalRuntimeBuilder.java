@@ -1159,24 +1159,6 @@ final class WasmEvalRuntimeBuilder {
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END);
 
-		// ---- symbol-function: like function but the argument is evaluated ----
-		openSpecial(w, OFF, off.of(LispNames.SYMBOL_FUNCTION));
-		emitEvalCar(w, REST, ENV);
-		emitClearValues(w, CHANNEL);
-		setLocal(w, ACC);
-		getLocal(w, ACC);
-		refTest(w, WasmLispCompiler.TYPE_STRING);
-		w.write(Instruction.IF, 0x40);
-		getLocal(w, ACC);
-		refCast(w, WasmLispCompiler.TYPE_STRING);
-		structGet(w, WasmLispCompiler.TYPE_STRING, 0);
-		setLocal(w, IDX);
-		emitFunctionLookupReturn(w, ACC, IDX, TMP, ADDR, identityHash, funcrefFuncIndex);
-		w.write(Instruction.END);
-		emitNull(w);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
-
 		// ---- cond ----
 		openSpecial(w, OFF, off.of(LispNames.COND));
 		getLocal(w, REST);

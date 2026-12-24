@@ -13733,10 +13733,52 @@ cases:
       (defmethod clos-apo (x (y clos-apo-b)) (list :yb (call-next-method)))
       (defmethod clos-apo (x y) :root)
       (print (clos-apo (make-instance 'clos-apo-b) (make-instance 'clos-apo-b)))
+      ;; A method on a type the eql object is of applies to it too: as the next method,
+      ;; around it, beside it in a combination, and where two eql specializers meet.
+      (defgeneric clos-eql-next (x y))
+      (defmethod clos-eql-next ((x (eql 1)) (y integer)) (list :a (call-next-method)))
+      (defmethod clos-eql-next ((x integer) (y (eql 2))) (list :b (call-next-method)))
+      (defmethod clos-eql-next ((x integer) (y integer)) (list :z (call-next-method)))
+      (defmethod clos-eql-next (x y) :t)
+      (defmethod clos-eql-next :around ((x number) y) (list :around (call-next-method)))
+      (dolist (args '((0 0) (1 0) (0 2) (1 2) (1 :k)))
+        (print (apply #'clos-eql-next args)))
+      (defgeneric clos-eql-kinds (x) (:method-combination list))
+      (defmethod clos-eql-kinds list ((x (eql nil))) :eql)
+      (defmethod clos-eql-kinds list ((x (eql :k))) :eql)
+      (defmethod clos-eql-kinds list ((x (eql #\a))) :eql)
+      (defmethod clos-eql-kinds list ((x (eql 1/2))) :eql)
+      (defmethod clos-eql-kinds list ((x (eql 1.5))) :eql)
+      (defmethod clos-eql-kinds list ((x (eql 100000000000000000000))) :eql)
+      (defmethod clos-eql-kinds list ((x null)) 'null)
+      (defmethod clos-eql-kinds list ((x list)) 'list)
+      (defmethod clos-eql-kinds list ((x sequence)) 'sequence)
+      (defmethod clos-eql-kinds list ((x symbol)) 'symbol)
+      (defmethod clos-eql-kinds list ((x character)) 'character)
+      (defmethod clos-eql-kinds list ((x ratio)) 'ratio)
+      (defmethod clos-eql-kinds list ((x integer)) 'integer)
+      (defmethod clos-eql-kinds list ((x float)) 'float)
+      (defmethod clos-eql-kinds list ((x number)) 'number)
+      (dolist (x '(nil :k #\a 1/2 1.5 100000000000000000000 :other 2.5 (1)))
+        (print (clos-eql-kinds x)))
     expected: |
       ((:DEFAULT 5) (:SPECIAL :BR))
       (:DEFAULT 9)
       (:YB (:XB :ROOT))
+      (:AROUND (:Z :T))
+      (:AROUND (:A (:Z :T)))
+      (:AROUND (:B (:Z :T)))
+      (:AROUND (:A (:B (:Z :T))))
+      (:AROUND :T)
+      (:EQL NULL SYMBOL LIST SEQUENCE)
+      (:EQL SYMBOL)
+      (:EQL CHARACTER)
+      (:EQL RATIO NUMBER)
+      (:EQL FLOAT NUMBER)
+      (:EQL INTEGER NUMBER)
+      (SYMBOL)
+      (FLOAT NUMBER)
+      (LIST SEQUENCE)
   - name: clos-defmethod-eql-specializer-over-a-constant
     source: |
       (defconstant +clos-eql-utf8+ 12)
@@ -14355,6 +14397,15 @@ cases:
       (print (cnm-m (make-instance 'cnm-sub) "q"))
       (print (cnm-m (make-instance 'cnm-sub) 7))
       (print (cnm-m (make-instance 'cnm-base) "q"))
+      ;; (3) two built-in types meet in the type below both: nil is a symbol and a
+      ;; sequence, a vector an array and a sequence.
+      (defgeneric cnm-t (x)
+        (:method ((x symbol)) (list :symbol (call-next-method)))
+        (:method ((x sequence)) (list :sequence (call-next-method)))
+        (:method ((x array)) (list :array (call-next-method)))
+        (:method (x) :any))
+      (dolist (x (list nil 'a '(1) "s" (vector 1) (make-array '(1 1)) 5))
+        (print (cnm-t x)))
     expected: |
       (:SUB 42 (:BASE 42))
       (:SUB NIL (:BASE NIL))
@@ -14367,6 +14418,13 @@ cases:
       (:SUB :NONE)
       :BEFORE-BASE-STRING
       (:BASE-STRING "q")
+      (:SYMBOL (:SEQUENCE :ANY))
+      (:SYMBOL :ANY)
+      (:SEQUENCE :ANY)
+      (:ARRAY (:SEQUENCE :ANY))
+      (:ARRAY (:SEQUENCE :ANY))
+      (:ARRAY :ANY)
+      :ANY
   - name: clos-unbound-slots-shadowing-change-class-and-print-object
     source: |
       (defclass clos-u-base ()
@@ -31090,12 +31148,16 @@ cases:
       (print (handler-case (eval '(reduce #'+)) (program-error (c) (princ-to-string c))))
       (print (handler-case (eval '(-)) (program-error (c) (princ-to-string c))))
       (print (handler-case (eval '(eval 1 2)) (program-error (c) (princ-to-string c))))
+      (print (handler-case (eval '(symbol-function)) (program-error (c) (princ-to-string c))))
+      (print (handler-case (eval '(symbol-function 'car nil)) (program-error (c) (princ-to-string c))))
+      (print (handler-case (eval '(symbol-function 5)) (type-error (c) (type-error-datum c))))
       (print (handler-case (eval '(ev-wide 1 2)) (program-error (c) (princ-to-string c))))
       (print (handler-case (funcall #'max) (program-error (c) (princ-to-string c))))
       (print (list (eval '(mapcar #'+ '(1 2) '(10 20))) (eval '(first nil)) (eval '(rest nil)) (eval '(+)) (eval '(*))
                    (eval '(reduce #'list '(1 2 3) :from-end t)) (eval '(reduce #'+ nil))
                    (eval '(ev-wide 1 2 3 4 5 6 7 8 9 10 11)) (funcall #'ev-wide 1 2 3 4 5 6 7 8 9 10 11)
-                   (funcall #'reduce #'+ '(1 2 3) :initial-value 10 :from-end t)))
+                   (funcall #'reduce #'+ '(1 2 3) :initial-value 10 :from-end t)
+                   (eval '(progn (defun ev-late (x) (* x 2)) (funcall (symbol-function 'ev-late) 21)))))
     expected: |
       "FUNCALL expects at least 1 argument, got 0"
       "MAPCAR expects at least 2 arguments, got 1"
@@ -31105,9 +31167,12 @@ cases:
       "REDUCE expects at least 2 arguments, got 1"
       "- expects at least 1 argument, got 0"
       "EVAL expects 1 argument, got 2"
+      "SYMBOL-FUNCTION expects 1 argument, got 0"
+      "SYMBOL-FUNCTION expects 1 argument, got 2"
+      5
       "Function expects 11 arguments, got 2"
       "MAX expects at least 1 argument, got 0"
-      ((11 22) NIL NIL 0 1 (1 (2 3)) 0 (1 11) (1 11) 16)
+      ((11 22) NIL NIL 0 1 (1 (2 3)) 0 (1 11) (1 11) 16 42)
   - name: builtin-function-values-take-their-keywords-and-apply-checks-its-list
     sbcl: 'implementation-dependent: arity report text; apply with a non-list last argument is undefined'
     source: |
@@ -33543,9 +33608,16 @@ cases:
                (psetf last-cdr fresh
                       (cdr last-cdr) fresh)
                (list tail last-cdr)))
+      ;; A place that stores into several, or back through another (CLHS 5.1.2.2-5.1.2.4).
+      (print (let ((a 1) (b 2) (c 3)) (psetf (values a b) (floor 7 2) c a) (list a b c)))
+      (print (let ((x 0) (y 255) (z 1) (p nil) (q (list 1 2 3)))
+               (psetf (ldb (byte 4 0) x) 3 (mask-field (byte 4 0) y) x (the integer z) y (getf p :a) z (getf (cdr q) 2) 9)
+               (list x y z p q)))
     expected: |
       (2 1)
       ((2 3) (3))
+      (3 1 1)
+      (3 240 255 (:A 1) (1 2 9))
   - name: clos-reader-methods-dispatch-per-class
     source: |
       (defclass w1 () ((pad :initarg :pad) (size :initarg :size :accessor size)))
@@ -36204,19 +36276,33 @@ cases:
       (let ((x 1) (y 2)) (rotatef x y) (print (list x y)))
       (let ((a 1) (b 2) (c 3)) (rotatef a b c) (print (list a b c)))
       (let ((x (cons 1 2))) (rotatef (car x) (cdr x)) (print x))
+      (let ((a 1) (b 2) (c 3) (d 4) (e 5)) (rotatef (values a b) c (values d e)) (print (list a b c d e)))
+      (let ((i 0) (v (list 1 2 3 4)))
+        (rotatef (values (nth (incf i) v) (nth (incf i) v)) (values (nth (incf i) v) (car v)))
+        (print (list i v)))
     expected: |
       (2 1)
       (2 3 1)
       (2 . 1)
+      (3 NIL 4 1 2)
+      (3 (3 4 1 2))
   - name: shiftf
     source: |
       (let ((x 1) (y 2) (z 3)) (print (shiftf x y z 4)) (print (list x y z)))
       (let ((c (cons 1 2))) (print (shiftf (car c) 9)) (print c))
+      ;; A values place answers the values it had and takes those of the next place or form.
+      (let ((a 1) (b 2) (c 3))
+        (print (list (multiple-value-list (shiftf (values a b) (values b c) (floor 7 2))) a b c)))
+      (print (list (multiple-value-list (funcall (lambda () (let ((a 1) (b 2)) (shiftf (values a b) 3)))))
+                   (let ((a 1) (b 2)) (list (shiftf (values a b) 3) a b))
+                   (multiple-value-list (let ((a 1)) (values 8 9) (shiftf a (floor 7 2))))))
     expected: |
       1
       (2 3 4)
       1
       (9 . 2)
+      ((1 2) 2 3 1)
+      ((1 2) (1 3 NIL) (1))
   - name: slot-value-of-a-name-two-unrelated-classes-place-differently
     source: |
       (defclass other () ((filler :initarg :filler) (message :initarg :message :reader message)))
@@ -36257,9 +36343,21 @@ cases:
     source: |
       (let ((a 0) (b 0)) (setf (values a b) (values 1 2)) (print (list a b)))
       (let ((x 0)) (setf (the integer x) 5) (print x))
+      ;; The subforms of the places evaluate in front of the values, and once in a macro
+      ;; that reads and stores through another place.
+      (let ((i 0) (v (list 0 0 0)))
+        (setf (values (nth (incf i) v) (nth (incf i) v)) (values i i))
+        (print (list i v)))
+      (let ((i 0) (v (list 1 2 (list :k 5) nil)))
+        (incf (the fixnum (nth (1- (incf i)) v)))
+        (incf (ldb (byte (incf i) 0) (nth 1 v)))
+        (push 6 (getf (nth (incf i) v) :k))
+        (print (list (remf (nth (- (incf i) 2) v) :k) i v)))
     expected: |
       (1 2)
       5
+      (2 (0 2 2))
+      (T 4 (2 3 NIL (:K (6))))
   - name: symbolp-nil-and-t
     source: |
       (print (list (symbolp nil) (symbolp t) (symbolp 'foo) (symbolp "s") (symbolp 1)))

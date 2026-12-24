@@ -30,10 +30,9 @@ rontolisp の Common Lisp フロントエンドは意図的に小さくした Co
 
 [`values`](../reference/functions/values.md) とその消費側は、ユーザ定義関数の
 多値も含めて利用できます。足りないのは、Common Lisp では複数の値を返す次の
-演算子が主値しか返さない点です:
-[`rename-file`](../reference/functions/rename-file.md)、
-[`ensure-directories-exist`](../reference/functions/ensure-directories-exist.md)、
-`(values ...)` の place に対する [`shiftf`](../reference/macros/shiftf.md)。
+2 つの演算子が主値しか返さない点です:
+[`rename-file`](../reference/functions/rename-file.md) と
+[`ensure-directories-exist`](../reference/functions/ensure-directories-exist.md)。
 
 ## 非局所脱出
 

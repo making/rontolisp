@@ -1,0 +1,24 @@
+;; What SBCL makes of a loop variable declared narrower than the value it leaves the loop with.
+(defun f1 () (loop for i of-type (integer 0 9) from 0 below 10 sum i))
+(defun f2 () (let ((last nil)) (loop for i of-type (integer 0 9) from 0 below 10 do (setq last i) finally (return (list last i)))))
+(defun f3 () (loop for i of-type (integer 0 9) downfrom 9 to 0 sum i))
+(defun f4 (n) (loop for i of-type (integer 0 9) from 0 below n sum i))
+(defun f5 () (loop for i of-type (integer 0 9) from 0 for j from 0 below 10 sum i))
+(defun f6 (start) (loop for i of-type (integer 1 9) from start below 5 sum i))
+(defun f7 () (loop for x of-type float from 0 to 1 by 0.5 collect x))
+(defun f8 () (loop for i of-type (integer 0 3) from 0 to 3 collect i))
+(dolist (f '(f1 f2 f3 (f4 10) (f4 12) f5 (f6 0) f7 f8))
+  (format t "~a => ~a~%" f
+          (handler-case (if (consp f) (apply (car f) (cdr f)) (funcall f))
+            (error (e) (format nil "ERROR ~a: ~a" (type-of e) (substitute #\space #\newline (princ-to-string e)))))))
+
+;; SBCL 2.2.9.debian, 2026-12-24 (sbcl --noinform --non-interactive --load):
+;; F1 => ERROR SIMPLE-TYPE-ERROR: Value of 10 in (LET ..) is 10, not a (MOD 10).
+;; F2 => ERROR SIMPLE-TYPE-ERROR: Value of 10 in (LET ..) is 10, not a (MOD 10).
+;; F3 => ERROR TYPE-ERROR: The value -1 is not of type (MOD 10)
+;; (F4 10) => ERROR TYPE-ERROR: The value 10 is not of type (MOD 10) when binding #:LOOP-LIMIT-0
+;; (F4 12) => ERROR TYPE-ERROR: The value 12 is not of type (MOD 10) when binding #:LOOP-LIMIT-0
+;; F5 => ERROR TYPE-ERROR: The value 10 is not of type (MOD 10)
+;; (F6 0) => ERROR TYPE-ERROR: The value 0 is not of type (INTEGER 1 9) when binding I
+;; F7 => ERROR SIMPLE-TYPE-ERROR: Value of 0 in (LET ..) is 0, not a FLOAT.
+;; F8 => ERROR TYPE-ERROR: The value 4 is not of type (UNSIGNED-BYTE 2)

@@ -61,6 +61,17 @@ count) is made opaque. This backend's own:
   registered: an invalid module (`expected i64, found eqref`) on wasm, "leaf not registered" on
   the JVM. Pinned by the `read-again` lines of both backends'
   `fusedIntegerExpressionTreesMatchTheGenericPath`.
+- **A call that is one element read is the read where nothing in it can bail**
+  (`tryCompile`'s accessor arm, the speed levels, 2026-12-24): `(sha256-regs-a regs)` as an
+  argument is no operand of a tree, so it stayed a call of the accessor, whose own read is the
+  generic one -- the dispatch over every representation, `_idx_ref` and the box. Where the
+  caller's declaration pins the vector and the subscript has a range (`canBail` false after
+  `markDirectReads`), the substituted leaf is the root: the view's read and the box, and the
+  channel's clear as any substituted call. Undeclared it is the call still. ironclad's
+  `*-regs-digest` (eight calls a digest) were 7.2% of a PBKDF2 derivation: 40 derivations 4.48 ->
+  4.08 s of CPU (medians of seven alternating runs, load 108-116), 400,000 reads handed to a
+  setf function 124.0 -> 94.8 M fuel, about 30 B a site (the component +923 B), nothing at
+  `--optimize=size`. Pin: `WasmLispCompilerIntegrationTest.declaredArrayTypesEmitSingleArmAccessorsWithoutChangingResults`.
 - **A raw local's reads share one snapshot only where nothing in the site assigns it**
   (`Site.assignedNames`, both backends, through `compiler.AssignedVariables`: every modify form,
   not `setq`/`setf` alone). `(+ i (incf i) i)` read the first `i` three times on wasm and the
@@ -150,7 +161,19 @@ or checked step; `fastBails` mirrors `emitFast`'s choices) emits its fast path a
   names no variable at run time (no `eval`, `set`, `symbol-value`, `progv`, `--dynamic`): a fused
   read knows its kind and length (ironclad's `+sha256-round-constants+`: no bound check). Fused
   reads only -- `arrayKindOfExpr` does not answer it, so the unfused read stays generic for a
-  read before the definition.
+  read before the definition. **A function that reads one twice (once in a loop) reads its
+  global once, where it starts** (`WasmPackedViews.enterFunction`, `Ctx.constantViews`, the
+  speed levels, 2026-12-24): into a local and, where it holds the vector, a typed one; a read
+  then tests that for null where it tested the type, and casts nothing. Sound because nothing a
+  function calls runs the constant's top-level definition, so the global is what it was at the
+  entry for the whole activation; the entry read signals nothing (a function that reads no
+  element before the definition answers as before), and the top level -- which does run the
+  definition -- an async body and a constant a read may find unbound (`Ctx.unboundGlobals`)
+  have no view. `update-sha256-block` (64 reads, a `ref.test` and a `ref.cast` each) 17,677 ->
+  17,183 B, the PBKDF2 component 1,030,117 -> 1,029,615; a function of two reads +2 B; time
+  within the noise of seven alternating runs, the hand edit before it 0.19 s of 4.7 over nine.
+  Pin: the exact-locals program's `mix3` and `maybe` in
+  `WasmLispCompilerIntegrationTest.fusedLocalFunctionsAndUnboxedLocalsMatchTheGenericPath`.
 - **Array parameters** (`arrayParams`). A substituted body's parameter that only names an
   `aref`'s array reads the caller's variable, which must be bare and unassigned by the other
   arguments; not for a celled call, whose fallback passes every argument's node. With

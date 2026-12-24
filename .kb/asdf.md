@@ -820,11 +820,22 @@ Quicklisp cache is verified MANUALLY on all four (a ci-spec case cannot carry a 
     used in two arms"; the rest in [packed-integer-vectors.md](packed-integer-vectors.md),
     [wasm-unboxed-locals.md](wasm-unboxed-locals.md), "The exact flavour", and
     [declarations-type-checks.md](declarations-type-checks.md), "Declaration-driven array emission").
-    Where the round goes now (component, samples of the machine code): `update-sha256-block` 18%,
-    `sha256-expand-block` 9%, `fill-block-ub8-be` 7%, `xor-block` 6%, `copy-to-buffer` 6%, the
-    `produce-digest` method's closure 4%, hmac's `shared-initialize :after` 4%, `(setf ub16ref/be)` 3%,
-    `replace` 3%, `seq-len` 3%; the dispatchers, the keyword scans and `reinitialize-instance` under 2%
-    each.
+    The same day's second round, on the tree that ended the first (medians of nine runs alternating
+    every stage's component, 40 derivations each, load 59-101): 128 -> 94 ms -- the counters stepped
+    beside a counted one ([wasm-counted-loops.md](wasm-counted-loops.md)), `replace` between packed
+    vectors ([sequence-op-runtimes.md](sequence-op-runtimes.md), "The bulk-copy arm"), an accessor call
+    that is one element read and a constant's table held from the entry
+    ([wasm-int-fusion.md](wasm-int-fusion.md), "What else rides the fast path", "Ranges, and sites with
+    nothing to bail on"); the component 1,034,302 -> 1,029,615 B (gzip 237,245 -> 237,123). Merged
+    with the passes over the finished module that landed beside them, 88 ms and 885,182 B (gzip
+    177,062), and 75 ms and 884,861 B with hmac's pads made by one `array.new` each
+    ([packed-integer-vectors.md](packed-integer-vectors.md), "Unboxed fast paths").
+    Where the round goes now (component, 976 samples of the machine code): `update-sha256-block` 18%,
+    `sha256-expand-block` 15%, `xor-block` 10%, `fill-block-ub8-be` 7%, `(setf ub16ref/be)` 5%,
+    `copy-to-buffer` 4%, the `produce-digest` method's closure 4%, the digest's constructor 2%, the
+    `copy-digest` method 2%; `replace`, the register accessors, hmac's `shared-initialize :after`,
+    `_ub_read`, `_idx_ref` and `_arr_check_rank` are off the list, the dispatchers, the keyword scans
+    and `reinitialize-instance` 1.6% or less each.
 - **alexandria 1.0.1** — `AlexandriaE2eTest` (all four), vendored UNMODIFIED. **The exercise IS
   `examples/asdf/alexandria-demo.lisp` verbatim — keep the two in sync.** ci-spec `last-with-a-count` /
   `every-some-over-many-sequences` / `coerce-to-a-computed-result-type` /
