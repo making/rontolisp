@@ -40363,6 +40363,12 @@ cases:
       (defun er-report (form)
         (handler-case (eval form)
           (error () :error)))
+      (defun er-storing (value form)
+        (handler-bind ((error (lambda (c) (declare (ignore c)) (store-value value))))
+          (eval form)))
+      (defun er-type-error (form)
+        (handler-case (eval form)
+          (type-error (c) (list (type-error-datum c) (type-error-expected-type c)))))
       (print (eval '(restart-case (invoke-restart 'r) (r () 1))))
       (print (eval '(restart-case (+ 1 2))))
       (print (eval '(restart-case (+ 1 2) (r () 1))))
@@ -40391,6 +40397,18 @@ cases:
       (print (eval '(macrolet ((rr (x) `(restart-case (invoke-restart 'r ,x) (r (v) v)))) (rr 3))))
       (print (eval '(symbol-macrolet ((s 3)) (restart-case (invoke-restart 'r s) (r (v) (+ v s))))))
       (print (eval '(loop for i in '(1 2) collect (restart-case (invoke-restart 'r i) (r (v) (* v 2))))))
+      ;; what store-value supplies goes into the place, and the test runs again
+      (print (er-storing 'c '(let ((x 1)) (list (ccase x (a 1) ((b c) 2)) x))))
+      (print (er-storing "s" '(let ((x (list 1))) (list (ctypecase (car x) (symbol 1) (string 2)) x))))
+      (print (er-storing 'z '(let ((x 1)) (list (check-type x symbol) x))))
+      (print (er-storing 5 '(let ((x 1) (y (list 2))) (assert (= (+ x (car y)) 10) (x (car y))) (list x y))))
+      (print (er-values '(let ((x 1)) (ccase x (1 (values :a :b))))))
+      (print (er-type-error '(let ((x 1)) (ccase x (a 1) ((b c) 2) (nil 3)))))
+      (print (er-type-error '(let ((x 1)) (ctypecase x (symbol 1) (string 2)))))
+      (print (er-type-error '(let ((x 1)) (check-type x symbol))))
+      (print (er-type-error '(assert nil () 'type-error :datum 1 :expected-type 'symbol)))
+      ;; no setf stores in a literal: the error is the one a program without restarts signals
+      (print (handler-case (eval '(ccase "x" (7 :seven))) (error (c) (princ-to-string c))))
     expected: |
       1
       3
@@ -40420,6 +40438,16 @@ cases:
       3
       6
       (2 4)
+      (2 C)
+      (2 ("s"))
+      (NIL Z)
+      (5 (5))
+      (:A :B)
+      (1 (MEMBER A B C))
+      (1 (OR SYMBOL STRING))
+      (1 SYMBOL)
+      (1 SYMBOL)
+      "ECASE: no clause matches \"x\""
   - name: eval-binds-specials-by-name-and-answers-its-own-values
     source: |
       (defvar *em-s* 1)

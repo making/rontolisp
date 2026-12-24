@@ -834,6 +834,10 @@ the lite expansion, as does an `assert` with no places.
   primary; the place is re-read each attempt.
 - `assert`: the stored value is written to EVERY place; no `continue` restart (SBCL prompts
   under continue instead; deviation).
+- In a form a compiled `eval` runs the same four take the rows `%eval-correctable-NAME`
+  ([eval-runtime.md](eval-runtime.md), "Restarts"), gated on the whole program too. The
+  interpreter's gate opens at the first restart form it EVALUATES: a failing `ccase` that runs
+  before one is a `simple-error` there and a `type-error` in compiled output.
 - Tags built after the scans: `type-error` joins `conditionNarrowing` and wasm's
   `usedLayoutTags` only when `restartMode` and the program names `ccase`/`ctypecase` -- programs
   using neither stay byte-identical. The interpreter's `ccase`/`ctypecase`/`check-type`/`assert`

@@ -329,6 +329,9 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
 - **Restarts** (2026-11-05, ci-spec `eval-establishes-restarts`, agrees with SBCL 2.2.9 but for printing a restart object:
   on every backend it prints the record, SBCL its report). `%eval-restart-case` pushes the records the compile-time
   expansion writes, names computed, through an empty `restart-bind`: its save and restore, and what opens restart mode.
+  Where the program or a row uses the restart system, `EvalMacroRows.select` takes `%eval-correctable-NAME` for the row
+  of `ccase`, `ctypecase`, `check-type` and `assert` (2026-12-24: 378,269 -> 381,104 B wasm, gzip 98,596 -> 99,391, for
+  an eval'd `ccase` under `handler-bind`).
 - **Left out:** `pprint-logical-block` and the definers; the doc page lists them.
 - **The interpreter's `eval` answers what `_eval` does** (2026-11-05, `LispEvaluator.evalDatum`; SBCL 2.2.9's answers). The
   form's tail is a tail (`spillEscapingMvProducers`): `(multiple-value-list (eval '(gethash 1 h)))` was `(5)`. And an `eval-when`

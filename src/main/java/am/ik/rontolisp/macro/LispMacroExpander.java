@@ -48376,7 +48376,7 @@ public final class LispMacroExpander {
 	}
 
 	/** The surface operators that flip a program into restart mode. */
-	private static final java.util.Set<String> RESTART_SYSTEM_MACROS = java.util.Set.of(LispNames.HANDLER_BIND,
+	static final java.util.Set<String> RESTART_SYSTEM_MACROS = java.util.Set.of(LispNames.HANDLER_BIND,
 			LispNames.RESTART_CASE, LispNames.RESTART_BIND, LispNames.WITH_SIMPLE_RESTART);
 
 	/** The restart-runtime defun names (also restart-mode triggers when called). */
