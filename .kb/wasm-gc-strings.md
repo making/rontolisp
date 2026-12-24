@@ -300,8 +300,12 @@ STREAM not per read, which is what keeps `_read_line`'s linear scan working ([[r
 `__ronto_alloc_mark` / `__ronto_alloc_reset` reclaim a resident host's input buffer, but the reset
 is `HEAP_PTR = max(mark, RT_INTERN_HEAP_ADDR)` (cell 172), NOT a bare `HEAP_PTR = mark`: popping
 below it dangles every symbol interned during the call, so a call that interns a NEW symbol keeps
-the host's buffer. A string INPUT stream's copy is permanent and NOT guarded -- the same trade
-`cabi_post_*` makes, and the reason the output free list lives in the TABLE ([[wasm-export-no-wasi]]).
+the host's buffer. A string stream's linear part (the record of either kind, an INPUT stream's copy)
+is permanent and NOT guarded, which is why the output free list lives in the TABLE
+([[wasm-export-no-wasi]]). Measured 2026-12-25: a stream kept across two calls of the generated glue
+is broken by the reset between them -- an input stream reads the next call's argument, an output
+stream traps -- and where no host resets, 400,000 `with-input-from-string` (or `read-from-string`)
+over 1,000 characters hold 446 MB.
 A component's `_intern` writes no high-water; there cell 172 is the floor of the answers the
 host lowered while a wrapper waited ([[wasi-component]], "Shared-memory map").
 
