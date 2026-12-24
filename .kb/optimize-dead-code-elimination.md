@@ -2314,7 +2314,7 @@ longer where it answers the two-colon name. Measured 2026-12-24 on `255a0323f` (
 | hello-ningle's Worker | 1,265,932 / 499,031 | 1,244,387 / 489,614 |
 | hello-tiny-routes' | 667,833 / 278,593 | 664,443 / 276,616 |
 | hello-clack's | 639,059 / 265,487 | 635,928 / 263,416 |
-| `examples/wasm/cloudflare-workers/httpbin`'s | 126,690 / 55,987 | 126,628 / 55,963 |
+| httpbin's, without Clack | 126,690 / 55,987 | 126,628 / 55,963 |
 | hello-servlet's | 212,965 / 100,574 | 212,903 / 100,546 |
 | `examples/java/http/Server.java`'s | 165,532 / 78,537 | 165,470 / 78,514 |
 | its component | 359,573 / 101,871 | 359,510 / 101,852 |
@@ -2324,7 +2324,7 @@ longer where it answers the two-colon name. Measured 2026-12-24 on `255a0323f` (
 | a Clojure host's (`.kb/jvm-run-time-lowering.md`), `(eval '(defn ...))` | 18,304,815 | 16,583,229 |
 
 A program with one internal function called by a built name is 1 byte less at the default level, 4 at
-`size`. Pins: `WasmFunctionNamesTest` and the program with a name
+`size`; six cases of the ci-spec corpus, each a module of its own, are 1 to 488 less. Pins: `WasmFunctionNamesTest` and the program with a name
 `HIDDEN` in `WasmLispCompilerIntegrationTest#optimizedModulesPrintExactlyWhatTheUnoptimizedOnesDo`.
 
 ### The callees of function values, a table by funcId (`--optimize=size`)
