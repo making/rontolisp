@@ -117,9 +117,7 @@ final class WasmFunctionCells {
 		List<Entry> entries = new ArrayList<>();
 		celled.forEach((name, shape) -> entries.add(new Entry(name, new Shape(shape[0], shape[1], shape[2] != 0),
 				java.util.Objects.requireNonNull(globals.get(name)))));
-		// A spelling's compile-time name and the one-colon alias of an internal name.
-		long rows = globals.keySet().stream().mapToLong(name -> name.contains("::") ? 2 : 1).sum();
-		int segments = (int) Math.max(1, (rows + PUBLISH_SEGMENT_ROWS - 1) / PUBLISH_SEGMENT_ROWS);
+		int segments = Math.max(1, (globals.size() + PUBLISH_SEGMENT_ROWS - 1) / PUBLISH_SEGMENT_ROWS);
 		return new WasmFunctionCells(functionBase, globals, entries, segments);
 	}
 
