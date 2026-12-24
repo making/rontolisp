@@ -2447,7 +2447,8 @@ final class WasmExprCompiler {
 			case LispNames.GO -> WasmTagbodyCompiler.compileGo(cons, ctx);
 			case LispNames.PRINT_UNREADABLE_OBJECT ->
 				compileExpansion(LispMacroExpander.expandPrintUnreadableObject(cons,
-						ctx.functions.containsKey(LispNames.PRINT_NOT_READABLE_INTERNAL)), ctx, tail);
+						ctx.functions.containsKey(LispNames.PRINT_NOT_READABLE_INTERNAL),
+						ctx.closRegistry.textWriter()), ctx, tail);
 			case LispNames.DO_EXTERNAL_SYMBOLS ->
 				compileExpansion(LispMacroExpander.expandDoSymbols(cons, true), ctx, tail);
 			case LispNames.DO_SYMBOLS -> compileExpansion(LispMacroExpander.expandDoSymbols(cons, false), ctx, tail);
@@ -2735,6 +2736,9 @@ final class WasmExprCompiler {
 					WasmExprCompiler.compileExpr(LispMacroExpander.expandMap(cons), ctx);
 				}
 			}
+			case LispNames.LIST_AS_SEQUENCE_INTERNAL -> compileExpansion(LispMacroExpander.expandListAsSequence(cons,
+					ctx.functions.containsKey(LispNames.DEFTYPE_ALIAS_RUNTIME),
+					ctx.functions.containsKey(LispNames.CONCATENATE)), ctx, tail);
 			case LispNames.MAPCAR -> WasmMapcarCompiler.compile(cons, ctx);
 			case LispNames.MAPC -> WasmMapcCompiler.compile(cons, ctx);
 			case LispNames.MAPCAN -> WasmMapcanCompiler.compile(cons, ctx);

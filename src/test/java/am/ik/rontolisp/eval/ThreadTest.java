@@ -276,11 +276,12 @@ class ThreadTest {
 		assertThat(evalAll(evaluator, """
 				(defvar *bt2-cap* (make-string-output-stream))
 				(defvar *bt2-cfg* 'unset)
-				(let ((th (bt2:make-thread (lambda () (princ "bt2-thread") *bt2-cfg*)
+				(let ((th (bt2:make-thread (lambda () (princ "bt2-thread") (list *bt2-cfg* (package-name *package*)))
 				                           :name "worker"
 				                           :initial-bindings
 				                           (list (cons '*standard-output* *bt2-cap*)
-				                                 (cons '*bt2-cfg* '(quote configured))))))
+				                                 (cons '*bt2-cfg* '(quote configured))
+				                                 (cons '*package* (find-package :cl))))))
 				  (list (bordeaux-threads:threadp th)
 				        (bt2:join-thread th)
 				        (bordeaux-threads:thread-alive-p th)
@@ -290,7 +291,7 @@ class ThreadTest {
 				        (eq (bt2:thread-native-thread th) th)
 				        (handler-case (bt2:join-thread (bt2:make-thread (lambda () (error "boom"))))
 				          (bt2:abnormal-exit (c) (princ-to-string (bt2:abnormal-exit-condition c))))))
-				""").print()).isEqualTo("(T CONFIGURED NIL \"bt2-thread\" UNSET NIL T \"boom\")");
+				""").print()).isEqualTo("(T (CONFIGURED \"COMMON-LISP\") NIL \"bt2-thread\" UNSET NIL T \"boom\")");
 	}
 
 	@Test

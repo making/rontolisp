@@ -12147,6 +12147,11 @@ public final class WasmLispCompiler implements LispCompiler {
 		// every call of a function does"): it runs no more for it, so not only at the
 		// size level.
 		shaken = am.ik.wasm.WasmCallSites.absorb(shaken);
+		// Then the adjacent-instruction peepholes over the finished bodies: what that one
+		// makes adjacent, a constant boxed at every call and unboxed by the callee, and
+		// the tests, whose shapes no pass reads any more
+		// (.kb/optimize-dead-code-elimination.md, "The adjacent-instruction peepholes").
+		shaken = am.ik.wasm.WasmPeephole.finish(shaken);
 		// Then a value stored in front of a frame that loads it first, the frame's
 		// parameter (.kb/optimize-dead-code-elimination.md, "A value a frame takes").
 		shaken = am.ik.wasm.WasmFrameParams.enter(shaken);
@@ -12156,6 +12161,14 @@ public final class WasmLispCompiler implements LispCompiler {
 					finished(FUNC_START + importShift, finalRemap));
 			shaken = merged.module();
 			finalRemap = composed(finalRemap, merged.funcRemap());
+		}
+		else {
+			// At the speed levels, over bodies no pass changes any more: a null test
+			// and a failed cast a call that does not come back answers leave for one
+			// landing a body, where the sites pay for it
+			// (.kb/optimize-dead-code-elimination.md, "The misses of a body, one
+			// landing"). The size levels' sites are calls already.
+			shaken = am.ik.wasm.WasmMissLandings.rewrite(shaken);
 		}
 		// Last, the indices themselves: what the code names most takes the indices a
 		// one-byte LEB128 holds, and a type nothing names goes

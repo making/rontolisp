@@ -17,6 +17,7 @@ import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
+import am.ik.rontolisp.PackageResolver;
 import am.ik.rontolisp.macro.EvalMacroRows;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.macro.SymbolCensus;
@@ -231,7 +232,7 @@ public final class EvalReferences {
 			}
 		}
 		List<LispVal> macroRows = new ArrayList<>();
-		Map<String, String> macroRowNames = macroRows(macros, readForms, user, macroRows);
+		Map<String, String> macroRowNames = macroRows(macros, readForms, userForms, user, macroRows);
 		rowOperators = new TreeSet<>(rowOperators);
 		rowOperators.addAll(user.spelled);
 		EvalMacroRows.Selection rows = EvalMacroRows.select(rowOperators,
@@ -438,18 +439,19 @@ public final class EvalReferences {
 	 * Selects the macros of the program a form its {@code eval} runs can name -- every
 	 * one of the program's own when the forms are read at run time, else those a quoted
 	 * form spells, and those the rows of those spell -- and makes their rows.
+	 * @param userForms the forms {@code user} walked
 	 * @param rowDefinitions receives the definitions
 	 * @return the dispatch names of the macros by name, and what their rows spell is
 	 * added to {@code user}
 	 */
-	private static Map<String, String> macroRows(UserMacroRows macros, boolean readForms, Scan user,
-			List<LispVal> rowDefinitions) {
+	private static Map<String, String> macroRows(UserMacroRows macros, boolean readForms, List<LispVal> userForms,
+			Scan user, List<LispVal> rowDefinitions) {
 		Map<String, String> byName = new LinkedHashMap<>();
 		if (macros.names().isEmpty()) {
 			return byName;
 		}
 		Set<String> candidates = new TreeSet<>(macros.names());
-		Set<String> wanted = new TreeSet<>();
+		Set<String> wanted = quotedNames(userForms);
 		if (readForms) {
 			wanted.addAll(macros.programNames());
 		}
@@ -475,6 +477,21 @@ public final class EvalReferences {
 			}
 		}
 		return byName;
+	}
+
+	/**
+	 * The symbols quoted data spells, each as the package its form stands in reads it.
+	 */
+	private static Set<String> quotedNames(List<LispVal> forms) {
+		PackageResolver packages = new PackageResolver();
+		Set<String> names = new TreeSet<>();
+		for (LispVal form : forms) {
+			packages.followReadPackageDirective(form);
+			Scan scan = new Scan();
+			scan.code(form);
+			scan.symbols.forEach(symbol -> names.add(packages.readSpelling(symbol)));
+		}
+		return names;
 	}
 
 	private static final String MACRO_ROW_PREFIX = "%EVAL-USER-ROW-";
@@ -659,9 +676,7 @@ public final class EvalReferences {
 					this.reads = this.reads || name != null && READERS.contains(name);
 					if (LispNames.READ_FROM_STRING.equals(name) && cons.cdr() instanceof LispCons argument
 							&& argument.car() instanceof LispString unseen) {
-						for (String token : unseen.value().split("[\\s()'`,\"#;|]+")) {
-							nameIn(token.toUpperCase(Locale.ROOT));
-						}
+						FunctionDesignators.namesRead(unseen.value()).forEach(this::nameIn);
 					}
 					this.loads = this.loads || LispNames.LOAD.equals(name);
 				}

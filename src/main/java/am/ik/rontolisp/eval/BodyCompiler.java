@@ -271,7 +271,7 @@ final class BodyCompiler {
 			return new CompiledForms.Constant(symbol);
 		}
 		int epoch = this.ev.specialEpoch();
-		if (LispNames.PACKAGE_VAR.equals(symbol.name()) || this.ev.isSpecial(symbol)) {
+		if (this.ev.isSpecial(symbol)) {
 			return new CompiledForms.Walked(this.ev, symbol);
 		}
 		long where = scope.resolve(symbol.name());
@@ -490,8 +490,7 @@ final class BodyCompiler {
 		for (int i = 0; i < keys.length; i++) {
 			LispSymbol symbol = symbols[i];
 			int epoch = this.ev.specialEpoch();
-			long where = symbol.isKeyword() || LispNames.PACKAGE_VAR.equals(symbol.name()) || this.ev.isSpecial(symbol)
-					? UNKNOWN : scope.resolve(symbol.name());
+			long where = symbol.isKeyword() || this.ev.isSpecial(symbol) ? UNKNOWN : scope.resolve(symbol.name());
 			keys[i] = where < 0 ? new CompiledForms.Key(this.ev, symbol, -1, -1, epoch)
 					: new CompiledForms.Key(this.ev, symbol, (int) (where >>> 32), (int) where, epoch);
 		}
@@ -549,8 +548,8 @@ final class BodyCompiler {
 
 	/**
 	 * A {@code let} whose bindings are all lexical now
-	 * ({@code LispEvaluator.lexicalLet}); one binding a special or {@code *package*} is
-	 * {@link #specialLet}'s, any other shape the walk's.
+	 * ({@code LispEvaluator.lexicalLet}); one binding a special is {@link #specialLet}'s,
+	 * any other shape the walk's.
 	 */
 	private CompiledForm let(LispCons cons, Layout scope, @Nullable LocatedCons here) {
 		if (!(cons.cdr() instanceof LispCons bindingsCell)) {
@@ -569,8 +568,7 @@ final class BodyCompiler {
 					|| !(pair.cdr() instanceof LispCons init)) {
 				return pending(cons, scope, here);
 			}
-			if (LispNames.PACKAGE_VAR.equals(name.name()) || this.ev.isSpecial(name)
-					|| declared.contains(name.name())) {
+			if (this.ev.isSpecial(name) || declared.contains(name.name())) {
 				return specialLet(cons, bindingsCell, scope, here);
 			}
 			bound.add(name);
@@ -608,8 +606,8 @@ final class BodyCompiler {
 	}
 
 	/**
-	 * A {@code let} binding a special or {@code *package*}, as {@code evalLetIn} binds
-	 * it, its body's scope laid out from the names proclaimed special now.
+	 * A {@code let} binding a special, as {@code evalLetIn} binds it, its body's scope
+	 * laid out from the names proclaimed special now.
 	 */
 	private CompiledForm specialLet(LispCons cons, LispCons bindingsCell, Layout scope, @Nullable LocatedCons here) {
 		int epoch = this.ev.specialEpoch();
@@ -637,7 +635,6 @@ final class BodyCompiler {
 		}
 		int count = names.size();
 		boolean[] dynamic = new boolean[count];
-		boolean[] swapsPackage = new boolean[count];
 		List<String> lexical = new ArrayList<>();
 		List<Integer> sources = new ArrayList<>();
 		List<String> marks = new ArrayList<>();
@@ -648,7 +645,6 @@ final class BodyCompiler {
 			boolean special = this.ev.isProclaimedSpecial(name);
 			watched.add(name);
 			proclaimed.add(special);
-			swapsPackage[i] = LispNames.PACKAGE_VAR.equals(name);
 			dynamic[i] = special || declared.contains(name);
 			if (!dynamic[i]) {
 				lexical.add(name);
@@ -686,7 +682,7 @@ final class BodyCompiler {
 		}
 		// the body's forms but the last run in frames of their own, the last in the let's
 		CompiledForms.Body body = body(bindingsCell.cdr(), inner, null);
-		return new CompiledForms.SpecialLet(this.ev, cons, here, names.toArray(NO_NAMES), values, dynamic, swapsPackage,
+		return new CompiledForms.SpecialLet(this.ev, cons, here, names.toArray(NO_NAMES), values, dynamic,
 				slots.toArray(NO_NAMES), sourceIndexes, watched.toArray(NO_NAMES), watchedProclaimed, declared, body,
 				!(bindingsCell.cdr() instanceof LispCons), epoch);
 	}
@@ -711,8 +707,7 @@ final class BodyCompiler {
 				return pending(cons, scope, here);
 			}
 			targets[i] = target;
-			long where = LispNames.PACKAGE_VAR.equals(target.name()) || this.ev.isSpecial(target) ? UNKNOWN
-					: scope.resolve(target.name());
+			long where = this.ev.isSpecial(target) ? UNKNOWN : scope.resolve(target.name());
 			depths[i] = where < 0 ? -1 : (int) (where >>> 32);
 			indexes[i] = where < 0 ? -1 : (int) where;
 			valueForms[i] = valueCell.car();

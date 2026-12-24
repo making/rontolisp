@@ -31,7 +31,6 @@ backends:
 | an eval'd `macrolet` binds dynamically a parameter that some other form of the program declares `special` for itself | `macrolet.43` |
 | `constantp`, asked while a macro of the program expands, does not know a `defconstant` above it | `constantp.6` |
 | an eval'd `defgeneric` / `defclass` of a computed name (documented) | `complement.9`, `psetf.35`, `rotatef.35` |
-| `(let ((*package* p)) (gentemp))` interns in `cl-user`: `.todo/p31` | `gentemp.1`/`.2` |
 | wasm only: `ctypecase.12` ends in a trap (`cast failure`) in the chapter's module; the form alone answers right | `ctypecase.12` |
 
 No ANSI test:
