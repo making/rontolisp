@@ -135,7 +135,10 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
     tables (their names are spelled in packages the program makes).
   - Measured 2026-12-24: the corpus dump minus its 211 carried lines and its guards is the dump
     before, form for form, but for the forms now left as written (below) and the five method
-    combinations. Pinned by `dumpIrShowsTheExpandedCoreFormsAndRoundTrips`.
+    combinations. Against `origin/integration` (`2acc3f14a`) the classes and wasm-GC modules of
+    eight ci-spec programs (macros, a method combination, an image package, run-time macro
+    writes) and the two Workers are byte-identical: `hello-java` 2,729 / 1,572 gzip -9 with its
+    glue, `httpbin` 120,326 / 54,414. Pinned by `dumpIrShowsTheExpandedCoreFormsAndRoundTrips`.
 - **A package the compile's image made answers the program's `make-package` once on the
   interpreter too** (`PackageRegistry.takeImagePackage`, asked by `createRuntimePackage`): the
   `%image-packages` marker a dump holds makes the package where it is read, and the program's
@@ -219,7 +222,7 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
   from 87 / 19: the carried definitions, the guarded reflection and `%operator-function`
   69 / 14 (six cases gone, one new: a compiler macro applied again), the `notinline` kept and
   the image's package 68 / 13, the method combinations, the run-time macro writes and the
-  `setf` of `fdefinition` 36 / 11 (the same over the spec merged since: 17,313 forms, 217
+  `setf` of `fdefinition` 36 / 11 (the same over the spec merged since: 17,332 forms, 217
   carried).
   Read as the CLI reads it, 4,774 forms failed before any of it: one readtable case leaves
   `*readtable*` inverted and every later form misreads. The dump does not compile on a
