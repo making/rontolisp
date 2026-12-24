@@ -3695,6 +3695,20 @@ public final class LispNames {
 	public static final String BAKED_ACCESS_FILL_INTERNAL = "%BAKED-ACCESS-FILL";
 
 	/**
+	 * The loader behind {@link #BAKED_ACCESS_INTERNAL} that reads what a package known
+	 * whole has from its {@code %baked-packages%} row, where the program carries the
+	 * accessible symbols there.
+	 */
+	public static final String BAKED_ACCESS_COLUMN_INTERNAL = "%BAKED-ACCESS-COLUMN";
+
+	/**
+	 * The {@code (%baked-note table name symbol)} helper: adds the symbol an
+	 * {@code intern} built to the table of a row that is the whole of its package, so
+	 * that a later {@code find-symbol} answers it.
+	 */
+	public static final String BAKED_NOTE_INTERNAL = "%BAKED-NOTE";
+
+	/**
 	 * The {@code (%baked-access-status package name)} helper: the status half of a
 	 * {@code find-symbol} / {@code intern} with a computed package designator, which
 	 * reads a package value (a keyword) without a second {@code find-package}.

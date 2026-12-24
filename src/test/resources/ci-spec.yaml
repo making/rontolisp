@@ -30702,6 +30702,52 @@ cases:
       (print (funcall (intern (string-upcase "data") :ci-iis) 1))
       (print (funcall (car (ci-iis::ci-iis-in "HELPER" "CI-IIS-NONE"))))
       (print (package-name (symbol-package (car (ci-iis::ci-iis-in "DATA" :ci-iis)))))
+      ;; A name a package of the program's own does not have is nil, whatever spells the
+      ;; name and the package; one it has is the symbol: read, derived by a defstruct,
+      ;; exported, inherited. sxql finds an operator's constructor so, and takes its
+      ;; function only where a symbol answered.
+      (defpackage :ci-iis-own (:use :cl) (:nicknames :ci-iis-ownn) (:export #:area))
+      (defpackage :ci-iis-user (:use :cl :ci-iis-own))
+      (defpackage :ci-iis-empty (:use))
+      (in-package :ci-iis-own)
+      (defstruct point x y)
+      (defstruct (pin (:constructor pin-of (tip))) tip)
+      (defun area (p) (* (point-x p) (point-y p)))
+      (defun helper (p) p)
+      (defvar *scale* 2)
+      (defmacro twice (x) `(* 2 ,x))
+      (in-package :cl-user)
+      (defun ci-iis-name (a b) (concatenate 'string a b))
+      (defun ci-iis-find (n p) (multiple-value-list (find-symbol n p)))
+      (print (list (multiple-value-list (find-symbol "NOPE" :ci-iis-own))
+                   (multiple-value-list (find-symbol (ci-iis-name "NO" "PE") :ci-iis-own))
+                   (multiple-value-list (find-symbol (ci-iis-name "NO" "PE") "CI-IIS-OWNN"))
+                   (ci-iis-find "NOPE" :ci-iis-own) (ci-iis-find "NOPE" (find-package :ci-iis-ownn))
+                   (ci-iis-find "NOPE" :ci-iis-user) (ci-iis-find "NOPE" :ci-iis-empty)
+                   (multiple-value-list (funcall #'find-symbol (ci-iis-name "NO" "PE") :ci-iis-own))))
+      (print (mapcar (lambda (n) (ci-iis-find n :ci-iis-own))
+                     '("HELPER" "P" "*SCALE*" "TWICE" "POINT" "MAKE-POINT" "COPY-POINT" "POINT-P" "POINT-X"
+                       "PIN-OF" "PIN-TIP" "AREA" "CAR")))
+      (print (list (ci-iis-find "AREA" :ci-iis-user) (ci-iis-find "HELPER" :ci-iis-user)
+                   (ci-iis-find "CAR" :ci-iis-user)
+                   (multiple-value-list (find-symbol (ci-iis-name "MAKE-" "POINT") :ci-iis-own))
+                   (multiple-value-list (find-symbol "MAKE-POINT" :ci-iis-own))))
+      (defun ci-iis-constructor (name)
+        (let ((symbol (find-symbol (ci-iis-name "MAKE-" name) :ci-iis-own)))
+          (if symbol (symbol-function symbol) (lambda (&rest args) (list :no-constructor name args)))))
+      (print (list (ci-iis-own::point-x (funcall (ci-iis-constructor "POINT") :x 1 :y 2))
+                   (funcall (ci-iis-constructor "COUNT") 3)))
+      ;; An intern makes the symbol the package's: nil before it, with a nil status
+      ;; where it made the symbol, internal after.
+      (print (list (ci-iis-find "FRESH" :ci-iis-own) (ci-iis::ci-iis-in "FRESH" :ci-iis-own)
+                   (ci-iis-find "FRESH" :ci-iis-own) (ci-iis::ci-iis-in "FRESH" "CI-IIS-OWNN")
+                   (ci-iis-find "FRESH" :ci-iis-user)
+                   (eq (car (ci-iis-find "FRESH" :ci-iis-own)) (car (ci-iis::ci-iis-in "FRESH" :ci-iis-own)))))
+      (print (list (multiple-value-list (intern (ci-iis-name "FRE" "SH2") :ci-iis-own))
+                   (multiple-value-list (find-symbol (ci-iis-name "FRE" "SH2") :ci-iis-own))
+                   (multiple-value-list (find-symbol "FRESH2" :ci-iis-own))))
+      (print (list (ci-iis::ci-iis-in "E1" :ci-iis-empty) (ci-iis-find "E1" :ci-iis-empty)
+                   (ci-iis-find "E2" :ci-iis-empty)))
     expected: |
       (CI-IIS::DATA CI-IIS::DATA CI-IIS:PUB CI-IIS:PUB)
       (CI-IIS::DATA CI-IIS:PUB CAR)
@@ -30717,6 +30763,13 @@ cases:
       (:DATA 1)
       :HELPER
       "CI-IIS"
+      ((NIL NIL) (NIL NIL) (NIL NIL) (NIL NIL) (NIL NIL) (NIL NIL) (NIL NIL) (NIL NIL))
+      ((CI-IIS-OWN::HELPER :INTERNAL) (CI-IIS-OWN::P :INTERNAL) (CI-IIS-OWN::*SCALE* :INTERNAL) (CI-IIS-OWN::TWICE :INTERNAL) (CI-IIS-OWN::POINT :INTERNAL) (CI-IIS-OWN::MAKE-POINT :INTERNAL) (CI-IIS-OWN::COPY-POINT :INTERNAL) (CI-IIS-OWN::POINT-P :INTERNAL) (CI-IIS-OWN::POINT-X :INTERNAL) (CI-IIS-OWN::PIN-OF :INTERNAL) (CI-IIS-OWN::PIN-TIP :INTERNAL) (CI-IIS-OWN:AREA :EXTERNAL) (CAR :INHERITED))
+      ((CI-IIS-OWN:AREA :INHERITED) (NIL NIL) (CAR :INHERITED) (CI-IIS-OWN::MAKE-POINT :INTERNAL) (CI-IIS-OWN::MAKE-POINT :INTERNAL))
+      (1 (:NO-CONSTRUCTOR "COUNT" (3)))
+      ((NIL NIL) (CI-IIS-OWN::FRESH NIL) (CI-IIS-OWN::FRESH :INTERNAL) (CI-IIS-OWN::FRESH :INTERNAL) (NIL NIL) T)
+      ((CI-IIS-OWN::FRESH2 NIL) (CI-IIS-OWN::FRESH2 :INTERNAL) (CI-IIS-OWN::FRESH2 :INTERNAL))
+      ((CI-IIS-EMPTY::E1 NIL) (CI-IIS-EMPTY::E1 :INTERNAL) (NIL NIL))
   # A token of a run-time read is a symbol of the current package, and a qualified one the
   # symbol its package reaches the name as, whatever spelling the text gives it. SBCL
   # 2.2.9 agrees, but that the reader folds t and nil ahead of a package using no cl
