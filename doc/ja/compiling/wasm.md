@@ -97,12 +97,15 @@ rontolisp hello.lisp --component --optimize=off -o hello-full.wasm   # ~165 KB
 
 シンボル**ビルダー** — `intern`、`find-symbol`、`make-symbol`、`uiop:symbol-call` — を持つプログラムでは、絞り込みは有効なままで、代わりに範囲が広がります: モジュールが持つ文字列やキーワードの定数は実行時に指定子になりうるため、コンパイラは各関数名のそれらの綴りも調べます。ハンドラの発見を `(find-symbol "RUN" pkg)` で行う Worker が、直接しか呼ばないものをそれでも削ぎ落とせるのはこのためです。
 
-この絞り込みは全部か無かで、無効になるのは、今回のコンパイルが決して目にしないデータからプログラムが関数を名指しできる場合です。該当するのは `eval`、`read`、`read-from-string`、実行時の `load` のいずれかの使用で、読み込んだライブラリの中にあるものも含みます。ビルドが期待ほど縮まないときは、どの演算子が原因かをコンパイラに尋ねてください:
+この絞り込みは全部か無かで、無効になるのは、今回のコンパイルが決して目にしないデータからプログラムが関数を名指しできる場合です。該当するのは `eval` と実行時の `load` の使用、そして `(funcall (read) 1)` のようにシンボルが届きうる呼び出しを持つプログラムでの `read` と `read-from-string` の使用で、読み込んだライブラリの中にあるものも含みます。データを読んでも、呼ぶのが自分で書き下した関数だけのプログラム（`(mapcar (lambda (x) ...) (read))` や `(sort rows #'< :key #'second)` など）では有効なままです。コンパイラは、ローカル変数と、定義した関数の引数およびキーワード引数を通して関数を追います。大域変数、リスト、構造体、ハッシュテーブルから取り出した値と、呼び出しの返す値は、シンボルかもしれないものとして扱います。ビルドが期待ほど縮まないときは、どの演算子が原因か、シンボルが届きうるのはどの呼び出しかをコンパイラに尋ねてください:
 
 ```bash
 rontolisp -Drontolisp.debug.dispatchgate=true app.lisp -o app.wasm
-# => [dispatch-gate] every function stays dispatchable because of: EVAL
+# => [dispatch-gate] every function stays dispatchable because of: READ
+# => [dispatch-gate] a symbol may arrive at  (GETHASH NAME *HANDLERS*)  in  DISPATCH  ...
 ```
+
+そのような呼び出しがなければ `no name keeps a function: no symbol arrives at a call` と表示します。
 
 format の制御文字列に含まれる `~/name/` ディレクティブも該当します。実行時に関数を名前で指定するためです。ただし持ち込まれるのはコンパイラが見つけられる制御文字列だけなので、そのディレクティブを綴らないプログラムには影響しません（[`format`](../reference/macros/format.md)を参照）。
 

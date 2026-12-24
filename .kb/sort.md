@@ -25,10 +25,6 @@ Stability is a FACT, not a promise: the docs say equal-element order is unspecif
 - `JvmSortCompiler`/`WasmSortCompiler` (inline SELECTION sorts) survive as a fallback reachable
   only by a program that DEFINES `%sort-runtime` itself -- correct, quadratic, differently
   permuting.
-- **Wasm name registry is armed at the SITE.** A symbol designator resolves only through it,
-  and injected runtime bodies are excluded (`Ctx.injectedRuntimeBody`), so `WasmExprCompiler`'s
-  `SORT` case arms it itself (`Ctx.runtimeDesignatorDispatch`). Without that the program traps
-  on `unreachable` in the arity-2 dispatcher.
 
 ## Tests
 - ci-spec `sort-is-linearithmic-and-stable` (all four; 20,000 elements + repeated keys).

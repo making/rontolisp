@@ -27,7 +27,9 @@ fail silently at the call site.
    past HotSpot's 8,000-byte `HugeMethodLimit`, so it ran interpreted on every
    cons. Add a case to any slice with room; `HugeMethodTest`
    fails when one crosses the limit, and the answer is another slice, never an allow-list
-   entry.
+   entry. A case that binds a variable, calls a function value or calls a compiled function by
+   index tells `WasmDesignatorFlow` (`.kb/optimize-dead-code-elimination.md`, "A name keeps a wasm
+   function only while a symbol can arrive at a call").
 5. `BuiltinFunctionWrappers.WRAPPER_DEFS` entry so it works as a first-class value -- or, for a
    built-in the interpreter binds as a Java `LispFunction` and the compilers lower in call
    position, a `NativeCallShapes` row plus a `NATIVE_VALUE_FUNCTIONS` entry, which derives the

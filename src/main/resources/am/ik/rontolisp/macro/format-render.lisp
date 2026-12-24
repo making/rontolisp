@@ -446,7 +446,7 @@
    ;; handed (CLHS 22.2.1.3).
    ((functionp ctrl)
     (let ((s (make-string-output-stream)))
-      (apply ctrl s args)
+      (apply (the rontolisp::%function ctrl) s args)
       (get-output-stream-string s)))
    (t (%princ-piece ctrl))))
 

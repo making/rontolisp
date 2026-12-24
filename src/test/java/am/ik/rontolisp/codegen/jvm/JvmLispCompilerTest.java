@@ -6342,7 +6342,8 @@ class JvmLispCompilerTest {
 		// The evaluator twin is aConditionCarryingRenderedTextReportsItOnce. The probes
 		// alone leave the condition narrowing free to decline the format renderer, so
 		// the report's control goes through %control-text; the explicit :format-control
-		// appended forces the renderer back, and the text must read the same.
+		// appended forces the renderer back, and the text must read the same. A control
+		// that is a function is called, one that names a function is not.
 		String probes = """
 				(defun te (thunk) (handler-case (funcall thunk) (type-error (e) (princ-to-string e))))
 				(print (handler-case (error "a~~b") (error (e) (princ-to-string e))))
@@ -6360,11 +6361,23 @@ class JvmLispCompilerTest {
 				"~/x/ 100~%"
 				"s~t\"""";
 		assertThat(compileAndRun(probes)).isEqualTo(expected);
-		assertThat(compileAndRun(
-				probes + """
-						(print (princ-to-string (make-condition 'simple-error :format-control "~a!" :format-arguments (list 1))))
-						"""))
-			.isEqualTo(expected + "\n\"1!\"");
+		assertThat(compileAndRun(probes + """
+				(defun fc (control &rest args)
+				  (princ-to-string (make-condition 'simple-error :format-control control :format-arguments args)))
+				(print (fc "~a!" 1))
+				(print (fc (lambda (s) (format s "none"))))
+				(print (fc (lambda (s x) (format s "one ~a" x)) 1))
+				(print (fc (lambda (s x y) (format s "two ~a ~a" x y)) 1 2))
+				(print (fc (lambda (s x y z) (format s "three ~a ~a ~a" x y z)) 1 2 3))
+				(print (fc 'te 1))
+				""")).isEqualTo(expected + """
+
+				"1!"
+				"none"
+				"one 1"
+				"two 1 2"
+				"three 1 2 3"
+				"#<SIMPLE-ERROR :FORMAT-CONTROL TE :FORMAT-ARGUMENTS (1)>\"""");
 	}
 
 	@Test
@@ -11597,13 +11610,19 @@ class JvmLispCompilerTest {
 		// The name registry answers the names the baked package universes carry, so a
 		// symbol do-external-symbols or apropos-list hands back calls its function --
 		// one only ever called directly, one taken as a value, one taken as a value only
-		// in dead code. The twins are
+		// in dead code. So does one that comes to a call any other way. The twins are
 		// LispEvaluatorTest#aSymbolAPackageWalkProducesCallsItsFunction and
 		// WasmLispCompilerIntegrationTest#aSymbolAPackageWalkProducesCallsItsFunction.
 		assertThat(compileAndRun(
 				am.ik.rontolisp.cli.CompileFrontendAccess.corpus(am.ik.rontolisp.PackageWalkDesignatorFixture.PROGRAM,
 						am.ik.rontolisp.reader.Features.JVM, false, false)))
 			.isEqualTo(am.ik.rontolisp.PackageWalkDesignatorFixture.EXPECTED);
+		for (Map.Entry<String, String> arrival : am.ik.rontolisp.PackageWalkDesignatorFixture.ARRIVALS.entrySet()) {
+			assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(arrival.getKey(),
+					am.ik.rontolisp.reader.Features.JVM, false, false)))
+				.as(arrival.getKey())
+				.isEqualTo(arrival.getValue());
+		}
 	}
 
 	@Test

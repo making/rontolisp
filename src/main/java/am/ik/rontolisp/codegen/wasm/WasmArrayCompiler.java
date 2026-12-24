@@ -4927,8 +4927,8 @@ final class WasmArrayCompiler {
 		List<String> names = List.of("__rplc_1", "__rplc_2");
 		WasmShadowedNames outer = WasmShadowedNames.shadow(names, ctx);
 		ctx.locals = new java.util.HashMap<>(savedLocals);
-		ctx.locals.put(names.get(0), dst);
-		ctx.locals.put(names.get(1), src);
+		ctx.bindLocal(names.get(0), dst);
+		ctx.bindLocal(names.get(1), src);
 		LispCons site = new LispCons(cons.car(), new LispCons(new LispSymbol(names.get(0)),
 				new LispCons(new LispSymbol(names.get(1)), LispNil.INSTANCE)));
 		generic.accept(site);

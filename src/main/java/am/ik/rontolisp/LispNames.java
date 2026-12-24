@@ -3014,6 +3014,22 @@ public final class LispNames {
 	public static final String THE = "THE";
 
 	/**
+	 * The type the runtime's own Lisp gives a value it calls,
+	 * {@code (the rontolisp::%function form)}: a function, and a symbol naming one only
+	 * where {@link #FUNCTION_DESIGNATOR_TYPE_INTERNAL} marked what was stored. The wasm
+	 * backend keeps no name of the program for such a call
+	 * ({@code codegen/wasm/WasmDesignatorFlow}). {@code the} checks nothing, so a
+	 * program's own {@code (the function form)} promises no such thing.
+	 */
+	public static final String FUNCTION_TYPE_INTERNAL = "%FUNCTION";
+
+	/**
+	 * The type the runtime's own Lisp gives a value of the program it keeps and calls
+	 * later as a {@link #FUNCTION_TYPE_INTERNAL}.
+	 */
+	public static final String FUNCTION_DESIGNATOR_TYPE_INTERNAL = "%FUNCTION-DESIGNATOR";
+
+	/**
 	 * The {@code deftype} macro. Parsed no-op like {@link #DECLAIM}: the type name is NOT
 	 * registered, so it is only useful where the defined type is never used in a runtime
 	 * type test (e.g. inside {@code declaim ftype} declarations, themselves no-ops); a

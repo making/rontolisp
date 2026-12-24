@@ -109,6 +109,7 @@ final class WasmSetqCompiler {
 				WasmCountedLoopCompiler.compileStep(name, valueExpr, raw, ctx);
 			}
 			else if (raw != null) {
+				ctx.designatorFlow.gives(name, valueExpr, ctx);
 				WasmIntFusionCompiler.compileRawStore(valueExpr, ctx, raw);
 			}
 			else {
@@ -124,6 +125,9 @@ final class WasmSetqCompiler {
 			// store is dropped and only the value remains (.kb/multiple-values.md).
 			WasmExprCompiler.compileExpr(valueExpr, ctx);
 			return;
+		}
+		if (ctx.isLexical(name)) {
+			ctx.designatorFlow.gives(name, valueExpr, ctx);
 		}
 		// A declared float's f64 local: raw store, the value boxed as the form's.
 		Integer f64Slot = ctx.f64Locals.get(name);
@@ -221,7 +225,7 @@ final class WasmSetqCompiler {
 		// Plain local (not boxed)
 		WasmExprCompiler.compileExpr(valueExpr, ctx);
 		if (slot == null) {
-			slot = ctx.allocLocal(name);
+			slot = ctx.allocLocal(name, valueExpr);
 		}
 		ctx.writer.write(Instruction.TEE_LOCAL);
 		ctx.writer.writeUnsignedLeb128(slot);

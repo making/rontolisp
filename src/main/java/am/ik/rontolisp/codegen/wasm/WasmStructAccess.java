@@ -120,6 +120,7 @@ final class WasmStructAccess {
 			return true;
 		}
 		WasmLispCompiler.WasmFunctionInfo function = java.util.Objects.requireNonNull(ctx.functions.get(name));
+		ctx.designatorFlow.callsWithAnything(function, ctx);
 		WasmInstanceCompiler.emitReadOr(ctx, objSlot, (int) ((LispInteger) parts.get(2)).value(), () -> {
 			// Anything but an instance: the definition's own check and report.
 			ctx.writer.write(Instruction.REF_NULL);
