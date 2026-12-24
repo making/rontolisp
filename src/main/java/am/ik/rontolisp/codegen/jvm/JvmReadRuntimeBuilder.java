@@ -4802,8 +4802,9 @@ final class JvmReadRuntimeBuilder {
 		a.invokevirtual(this.stringSubstring);
 		a.astore(2); // path
 		// content = Files.readString(Paths.get(path, new String[0])); a file that cannot
-		// be read answers null, which the shared lowering around the call turns into a
-		// file-error (LispMacroExpander.expandLoadFileErrorSignal)
+		// be read, or a path the host cannot spell, answers null, which the shared
+		// lowering around the call turns into a file-error
+		// (LispMacroExpander.expandLoadFileErrorSignal)
 		MethodCode.Label tryStart = a.newBoundLabel();
 		a.aload(2);
 		a.loadConstant(0);
@@ -4879,12 +4880,12 @@ final class JvmReadRuntimeBuilder {
 		// symbol), NOT the integer 1 -- the interpreter's load answers t.
 		ldc(a, "T");
 		a.areturn();
-		// catch (IOException e) { return null; }
+		// catch (Exception e) { return null; }
 		MethodCode.Label unreadable = a.newBoundLabel();
 		a.pop();
 		a.aconst_null();
 		a.areturn();
-		a.exceptionCatch(tryStart, tryEnd, unreadable, this.cp.classEntry("java/io/IOException"));
+		a.exceptionCatch(tryStart, tryEnd, unreadable, this.cp.classEntry("java/lang/Exception"));
 		return a;
 	}
 

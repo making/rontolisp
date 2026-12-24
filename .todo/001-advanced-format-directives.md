@@ -1,64 +1,26 @@
-# Advanced `format` directives (deferred scope)
+# `format`: what is left
 
-**Status:** mostly implemented; a small remainder is still deferred.
+Difficulty: Low
 
-The `format` macro now covers, in addition to the original "Basic Formatting"
-set (`~a`/`~s`, `~d`, `~f`, `~e`, `~$`, `~%`, `~&`, `~~`, prefix parameters,
-`:`/`@` modifiers):
+Every CLHS 22.3 directive is there, in the static expansion and in the run-time renderer
+(`.kb/format.md`; the two agree, `FormatRendererTest.staticAndRuntimeRenderingAgree`). What the
+2026-12-25 run of the ANSI printer chapter (suite `ca06bd9`) and probes against SBCL 2.2.9 still
+find, the same on all four backends:
 
-- Radix integers: `~x`/`~o`/`~b` (uppercase digits, same parameters/modifiers
-  as `~d`) and `~NR` (radix parameter required). The reader also gained
-  `#x`/`#o`/`#b` integer literals.
-- `~c` (character), with `@` (`#\` prin1 syntax) and `:` (names for non-graphic
-  characters, derived from `prin1-to-string` minus the `#\` prefix).
-- Case conversion `~( ... ~)` with all four variants (`~(`, `~:(`, `~@(`,
-  `~:@(`).
-- Conditionals `~[ ... ~]` incl. `~;` / `~:;` default clauses, `~:[`, `~@[`,
-  literal `~N[` and `~#[` selectors. Because the expansion is static, a
-  runtime-selected `~[` requires every clause to consume the same number of
-  arguments (a literal/`#` selector is resolved at expansion time and lifts
-  the restriction); `~@[` must consume exactly the tested argument.
-- Iteration `~{ ... ~}` with `~:{`, `~@{`, `~:@{` and a max-pass count
-  (literal or `v` for the runtime-list forms; `~@{`/`~:@{` unroll statically
-  over the remaining arguments). Bodies parse against a runtime argument
-  source (`FmtArgs.forRuntimeItems`), so directives inside the body consume
-  list elements via car/nthcdr chains. `#` and `~@{` are not available inside
-  a `~{` body.
-- Argument jumps `~*`, `~N*`, `~:*`, `~N:*`, `~N@*`.
-- `~g` (no prefix parameters): plain float representation for magnitudes in
-  [0.1, 1e16) and zero, the `~e` default form otherwise — an approximation of
-  the CLHS significant-digit rule.
-- Runtime (`v`) pad characters (`~v,vd`), `~f` scale factor and overflowchar,
-  `~e` exponent-digit count / overflowchar / exponentchar / scale factor.
-- `~<newline>` (line continuation), with its `:` / `@` variants.
-- `~w` (write): `prin1` of the argument on both paths. It takes no prefix
-  parameters, and its modifiers bind printer variables that change no text
-  today (`~:W` -> `*print-pretty*`, `~@W` -> `*print-level*`/`*print-length*`),
-  so all three spellings are one call; it never reads `*print-escape*`
-  (`.kb/format.md` has the reason and the re-evaluation trigger).
+| shape | ANSI tests |
+|---|---|
+| `~b` / `~o` / `~x` / `~nr` of a ratio print it in decimal: `(format nil "~b" 3/5)` is `3/5`, SBCL `11/101`; `~3r` `10/12` | `format.b.18`-`.21` |
+| `~/name/` calls the function without the directive's prefix parameters: `~3@/f/` passes 4 arguments, SBCL 5 (`3` last). `~3@/pprint-tabular/` loses its column width to it | `format./.16`/`.18`/`.19` |
+| `~w,dF` where the leading zero does not fit: `~3,2F` of `1/2` is `0.50`, SBCL `.50`; `~4,2@F` `+0.50`, `+.50` | `format.f.13`-`.16` |
+| the name of a control character: `(char-name (code-char 1))` is `U+0001`, SBCL `Soh`; `~:c`, `~@c` and `prin1` write the character itself | `format.c.4a`/`.6`/`.6a` |
+| `~C`, `~A`, `~S` over every code below #x10000 stop at a lone surrogate (`.kb/error-handling.md`, "What still traps in EH mode") | `format.a.8`, `format.s.8`, `formatter.c.1a`/`.2a`/`.4a` |
+| `*print-circle*` in a logical block (`.todo/041`) | `format.logical-block.circle.1`/`.2` |
 
-Implementation: `LispMacroExpander.FmtParser` (recursive descent) +
-`FmtArgs` (static temporaries at the top level, on-demand item temporaries
-inside iteration bodies). All expansions remain pure-Lisp over primitives the
-three backends already share; covered by `LispEvaluatorTest` /
-`JvmLispCompilerTest` / `WasmLispCompilerIntegrationTest` format cases and the
-`format-directives-*` cases in `ci-spec.yaml` (verified on all four backends).
+`format.f.5`/`.8`/`.45`/`.46` are no gap: SBCL answers `1.` for `~2f` of 1 too.
 
-Still not implemented (possible future work):
+No ANSI test:
 
-- Column control: `~t` (tabulate), `~<...~>` (justification).
-- The `~:^`/`~@^` variants and prefix parameters of the loop escape (plain
-  `~^` landed 2026-07-28 with todo-195: supported at the top level -- where
-  the static argument count decides it at expansion time -- and inside
-  `~{`/`~@{`/`~:{` bodies via the `FmtCut` segment lowering; pinned by
-  `LispEvaluatorTest.evalFormatIterationEscape` and the
-  `s-sql-enablement-language-group` ci-spec case).
-- `~r` without a radix (English cardinal/ordinal, Roman numerals `~@r`).
-- A runtime `v` count for `~%`/`~&`/`~~`, and accurate column tracking for
-  `~&` with destination `nil` and inside composite bodies (still a static
-  approximation).
-- Runtime-selected `~[` with clauses of uneven argument consumption (would
-  need a runtime argument cursor instead of the static expansion).
-- `~e` notes carried over: the mantissa is built from integer arithmetic, the
-  digit count must be a literal, and the WASM i31 cap limits precision to
-  roughly `~,De` with `D` <= 8.
+- **`~,dE` is wrong from `d` = 18 on, silently**: `~,18e` of `1.5d0` is `1.000000000000000000e+1`, `~,19e`
+  `-.12670116110564327424e+0`; wanted `1.5` padded with zeros. The scaled mantissa leaves 64 bits. Take 17
+  significant digits and pad.
+- The digit count of a static `~E` has to be a literal.

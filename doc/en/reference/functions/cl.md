@@ -39,7 +39,7 @@ page.
 | `nstring-upcase` `nstring-downcase` `nstring-capitalize` | `(nstring-upcase (copy-seq "abc"))` | `"ABC"` — the destructive spellings: the fold is written back into the argument (a mutable character vector is written in place on every backend; an immutable string is rebuilt on the compile paths) |
 | `subseq` | `(subseq "hello" 1 3)` | `"el"` (works on strings and lists, e.g. `(subseq '(1 2 3 4) 1 3)` => `(2 3)`; the `end` argument is optional) |
 | `make-string` | `(make-string 3 :initial-element #\x)` | `"xxx"` -- a fresh string of `n` copies of `:initial-element` (default space); `:element-type` is accepted and ignored |
-| `make-sequence` | `(make-sequence 'list 3)` | `(nil nil nil)` -- a sequence of the literal quoted result type (string types via `make-string`, `list` via `make-list`, vector types via `make-array`) |
+| `make-sequence` | `(make-sequence 'list 3)` | `(nil nil nil)` -- a sequence of the result type (string types via `make-string`, `list` via `make-list`, vector types via `make-array`) |
 | `replace` | `(replace (make-string 5 :initial-element #\a) "XY" :start1 1)` | `"aXYaa"` -- copy `sequence-2` into `sequence-1` (`:start1`/`:end1`/`:start2`/`:end2`); string-aware, mutates an allocated buffer in place |
 | `fill` | `(fill (list 1 2 3) 7)` | `(7 7 7)` -- store one item into every element between `:start`/`:end`; destructive over a vector or list, string-aware like `replace` |
 | `string=` | `(string= "abc" "abc")`, `(string= "together" "frog" :start1 1 :end1 3 :start2 2)` | `t` (case-sensitive string equality; `:start1`/`:end1`/`:start2`/`:end2` bound the compared substrings) |
@@ -78,7 +78,7 @@ page.
 | `parse-namestring` | `(parse-namestring "d/a.txt")` | `#P"d/a.txt"` (and the stop position as a second value) — lite: no host parsing, the whole string is the namestring |
 | `make-pathname` | `(make-pathname :name "b" :defaults "d/a.sql")` | `#P"d/b.sql"` — composes a pathname from `:directory`/`:name`/`:type`, taking every UNSUPPLIED component from `:defaults`. Component-wise, NOT a merge: a supplied component replaces the defaults' one and an explicit `nil` means "no component". A real function on all four backends; literal calls are additionally folded at compile time |
 | `namestring` | `(namestring #P"/tmp/x")` | `"/tmp/x"` — the namestring a pathname carries; a string (a designator) passes through, anything else signals. `uiop:namestring` and `uiop:native-namestring` are the same function |
-| `merge-pathnames` | `(merge-pathnames "zoneinfo/" "/opt/lt/")` | Fills the gaps in the first pathname from the second (both spellings accepted): an absolute directory wins, a relative one is appended, an absent one is taken from the defaults. `uiop:merge-pathnames*` is the same merge |
+| `merge-pathnames` | `(merge-pathnames "zoneinfo/" "/opt/lt/")` | Fills the gaps in the first pathname from the second (both spellings accepted): an absolute directory wins, a relative one is appended, an absent one is taken from the defaults, and so are a missing name and a missing type, each on its own. `uiop:merge-pathnames*` is the same merge |
 | `open-stream-p` | `(open-stream-p stream)` | `t` while the stream is open, `nil` after `close` |
 | `force-output` | `(force-output stream)` | Flush an output stream (no argument = standard output). Returns nil |
 | `finish-output` | `(finish-output stream)` | The same operation as `force-output` -- every write here is synchronous once flushed |
@@ -159,7 +159,7 @@ page.
 | `gentemp` | `(gentemp "Q")` | `Q1` -- a fresh INTERNED symbol named prefix + a counter (CLHS-deprecated; iterate uses it) |
 | `copy-symbol` | `(copy-symbol 'foo)` | `#:FOO` -- an uninterned symbol of the same name; the property-list argument is ignored, and the copy inherits `make-symbol`'s identity deviation |
 | `intern` | `(intern "foo")` | The symbol `foo`, interned into the current package (`in-package` state) or the designated one and recorded in its member table; `(intern name :keyword)` builds a keyword. The second value is the status the name had before the intern (`nil` for a fresh one) |
-| `find-symbol` | `(find-symbol "car")` | `car` when the package makes the name accessible (a present member, an inherited export, a standard name, a keyword), else `nil`; a package that does not exist yields `nil` too (compilers: only a literal string can answer `nil` for a read/compile-time package; a `make-package` product's member table is consulted everywhere) |
+| `find-symbol` | `(find-symbol "car")` | `car` when the package makes the name accessible (a present member, an inherited export, a standard name, a keyword), else `nil`; a package that does not exist yields `nil` too (compilers: a package the program defines answers as the interpreter does, while `cl-user` and the pre-seeded packages build a symbol for a computed name; a `make-package` product's member table is consulted everywhere) |
 | `find-package` | `(find-package :cl)` | `:cl` -- lite: the upcased package name as a keyword (no package objects), `nil` when unknown (the compilers answer a computed designator from a table baked in at compile time) |
 | `symbol-name` | `(symbol-name 'foo)` | `"FOO"` -- symbols read upcased like CL, so `(symbol-name 'car)` is `"CAR"` too |
 | `symbol-package` | `(symbol-package :foo)` | `:keyword` -- the same keyword shape `find-package` returns (`:cl` for standard symbols, `t` and `nil` included, `:cl-user` otherwise, `nil` for `#:` symbols and for a symbol `unintern` removed from its home) |
@@ -439,7 +439,7 @@ page.
 | `file-write-date` | `(file-write-date "x.txt")` | the file's modification time as a universal time; `nil` when it cannot be determined |
 | `ensure-directories-exist` | `(ensure-directories-exist "logs/app.log")` | create the pathspec's directory component; two values, the pathspec and whether anything was created |
 | `delete-file` | `(delete-file "notes.txt")` | delete the named file and return `t`; anything that leaves it in place signals, "it was not there" included |
-| `rename-file` | `(rename-file "notes.txt" "notes.bak")` | rename (move) the file; three values, the defaulted new name as a pathname and the truename before and after. The new name is merged with the old one, so a bare file name keeps the directory. Anything that leaves the file in place signals, "it was not there" included |
+| `rename-file` | `(rename-file "notes.txt" "notes.bak")` | rename (move) the file; three values, the defaulted new name as a pathname and the truename before and after. The new name is merged with the old one, so a bare file name keeps the directory, and one without a type the type too. Anything that leaves the file in place signals, "it was not there" included |
 | `make-string-output-stream` | `(make-string-output-stream)` | a fresh string output stream -- the explicit form of what `with-output-to-string` builds |
 | `make-string-input-stream` | `(make-string-input-stream string &optional start end)` | an input stream reading from a string -- the explicit form of what `with-input-from-string` binds |
 | `get-output-stream-string` | `(get-output-stream-string s)` | everything written to a string output stream so far, CLEARING it (CL's contract) |
@@ -461,7 +461,7 @@ page.
 | `pathnamep` | `(pathnamep #P"/tmp/x")` | `t` — whether the value is a pathname (the value `#P"..."` denotes); a string is NOT one, and it agrees with `(typep x 'pathname)` |
 | `input-stream-p` | `(input-stream-p s)` | `t` when the stream can be read from |
 | `output-stream-p` | `(output-stream-p s)` | `t` when the stream can be written to |
-| `stream-element-type` | `(stream-element-type s)` | always `character` -- every stream is a character stream |
+| `stream-element-type` | `(stream-element-type s)` | the integer type a binary file stream was opened with, `character` for a text stream |
 | `class-of` | `(class-of 42)` | The value's class metaobject, `eq` to `(find-class 'integer)`; built-ins, CLOS and struct instances alike |
 | `type-of` | `(type-of 42)` | `integer` -- the type NAME symbol: a struct/CLOS instance answers its structure/class name, agreeing with `(class-name (class-of x))` |
 | `simple-condition-format-control` | `(simple-condition-format-control c)` | the condition's `:format-control` slot, or `nil` |

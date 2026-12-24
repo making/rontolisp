@@ -6,8 +6,9 @@ Renames (moves) `file` to `new-name` and returns three values: the defaulted new
 name as a pathname, and the [`truename`](truename.md) of the file before and after
 the rename. `new-name` is merged with `file` the way
 [`merge-pathnames`](merge-pathnames.md) merges, so a bare file name keeps the
-original directory. Anything that leaves the file where it was signals -- "it
-was not there" included, exactly like [`delete-file`](delete-file.md).
+original directory, and one without a type the original type too. Anything that
+leaves the file where it was signals -- "it was not there" included, exactly like
+[`delete-file`](delete-file.md).
 
 ```console
 CL-USER> (rename-file "notes.txt" "notes.bak")

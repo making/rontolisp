@@ -2532,6 +2532,19 @@ public final class LispEvaluator {
 		// (salza2's octet) must select the representation its expansion designates --
 		// a packed (unsigned-byte 8) vector, not a general array of nil.
 		this.globalEnv.defineFunction(LispNames.MAKE_ARRAY, Environment.makeArrayBuiltin(this.closRegistry));
+		// make-sequence, in a call too: the type is read where the call runs, through the
+		// deftypes registered by then, and the expansion of the call with that type
+		// written literally makes the sequence.
+		this.globalEnv.defineFunction(LispNames.MAKE_SEQUENCE, new LispFunction(LispNames.MAKE_SEQUENCE, args -> {
+			Environment.requireCallShape(LispNames.MAKE_SEQUENCE, args);
+			Environment.requireBuiltinKeywords(LispNames.MAKE_SEQUENCE, args, 2);
+			LispVal call = LispNil.INSTANCE;
+			for (int i = args.size() - 1; i >= 0; i--) {
+				call = new LispCons(i >= 2 && i % 2 == 0 ? args.get(i) : quoteValue(args.get(i)), call);
+			}
+			return eval(LispMacroExpander.expandMakeSequence(
+					new LispCons(new LispSymbol(LispNames.MAKE_SEQUENCE), call), this.closRegistry), this.globalEnv);
+		}));
 		// subtypep over the built-in type lattice + the CLOS class registry. A single
 		// primary value: t when sub is known to be a subtype of super, nil otherwise.
 		this.globalEnv.defineFunction(LispNames.SUBTYPEP, new LispFunction(LispNames.SUBTYPEP, args -> {
@@ -4393,26 +4406,32 @@ public final class LispEvaluator {
 						LispNames.MAKE_PACKAGE + " expects a package name");
 			}
 			String name = packageDesignator(LispNames.MAKE_PACKAGE, args.get(0));
-			// A package that has the name already is the failure reported first.
-			boolean named = this.packageResolver.findGlobalPackageName(name) != null;
-			List<String> use = new ArrayList<>();
+			LispVal used = LispNil.INSTANCE;
 			List<String> nicknames = new ArrayList<>();
+			Set<String> seen = new HashSet<>();
 			for (int i = 1; i < args.size(); i += 2) {
 				if (i + 1 >= args.size() || !(args.get(i) instanceof LispSymbol key) || !key.isKeyword()) {
 					throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
 							LispNames.MAKE_PACKAGE + " expects :use / :nicknames keyword arguments");
 				}
-				if (LispNames.USE_KEYWORD.equals(key.name())) {
-					use.addAll(named ? List.of() : existingPackages(LispNames.MAKE_PACKAGE, args.get(i + 1)));
-				}
-				else if (LispNames.NICKNAMES_KEYWORD.equals(key.name())) {
-					nicknames.addAll(designatorList(LispNames.MAKE_PACKAGE, args.get(i + 1)));
-				}
-				else {
+				boolean uses = LispNames.USE_KEYWORD.equals(key.name());
+				if (!uses && !LispNames.NICKNAMES_KEYWORD.equals(key.name())) {
 					throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
 							LispNames.MAKE_PACKAGE + " does not accept " + key.name());
 				}
+				// The first of a repeated keyword counts.
+				if (seen.add(key.name())) {
+					if (uses) {
+						used = args.get(i + 1);
+					}
+					else {
+						nicknames.addAll(designatorList(LispNames.MAKE_PACKAGE, args.get(i + 1)));
+					}
+				}
 			}
+			// A package that has the name already is the failure reported first.
+			List<String> use = this.packageResolver.findGlobalPackageName(name) != null ? List.of()
+					: existingPackages(LispNames.MAKE_PACKAGE, used);
 			try {
 				return packageKeyword(this.packageResolver.createRuntimePackage(name, use, nicknames));
 			}
@@ -9886,12 +9905,12 @@ public final class LispEvaluator {
 	}
 
 	/**
-	 * What this evaluator's reader recorded, for the compilers' resolution pass
-	 * ({@link PackageResolver#readSymbolsMarker}).
-	 * @return the marker, or null when nothing was recorded
+	 * Everything this evaluator's reader recorded, for the compilers' resolution pass
+	 * ({@link PackageResolver#wholeReadSymbolsMarker}).
+	 * @return the marker
 	 */
-	public @Nullable LispVal readSymbolsMarker() {
-		return this.packageResolver.readSymbolsMarker();
+	public LispVal wholeReadSymbolsMarker() {
+		return this.packageResolver.wholeReadSymbolsMarker();
 	}
 
 	/**
@@ -13212,8 +13231,6 @@ public final class LispEvaluator {
 				return builtinMacroExpansion(cons, LispMacroExpander::expandBytePosition);
 			case LispNames.LDB:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandLdb);
-			case LispNames.MAKE_SEQUENCE:
-				return builtinMacroExpansion(cons, LispMacroExpander::expandMakeSequence);
 			case LispNames.DPB:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandDpb);
 			case LispNames.DESTRUCTURING_BIND:
@@ -14908,15 +14925,16 @@ public final class LispEvaluator {
 			throw new LispEvalException(operator + " expects ((var package [result]) body...): " + cons.print());
 		}
 		List<LispVal> spec = specCons.toList();
-		String pkg = spec.size() >= 2 ? packageName(operator, eval(spec.get(1), env))
-				: this.packageResolver.currentPackageName();
-		List<LispSymbol> symbols = LispNames.DO_SYMBOLS.equals(operator) ? this.packageResolver.accessibleSymbols(pkg)
-				: this.packageResolver.externalSymbols(pkg);
-		// The implicit nil block every iteration macro establishes: a (return ...)
-		// in the body exits the whole form, skipping the result form.
+		// The implicit nil block every iteration macro establishes stands around the
+		// package form and the result form as well: a (return ...) in the body exits the
+		// whole form, skipping the result form.
 		Environment blockEnv = new Environment(env);
 		blockEnv.installBlock(NIL_BLOCK);
 		try {
+			String pkg = spec.size() >= 2 ? packageName(operator, eval(spec.get(1), blockEnv))
+					: this.packageResolver.currentPackageName();
+			List<LispSymbol> symbols = LispNames.DO_SYMBOLS.equals(operator)
+					? this.packageResolver.accessibleSymbols(pkg) : this.packageResolver.externalSymbols(pkg);
 			for (LispSymbol sym : symbols) {
 				Environment iterEnv = new Environment(blockEnv);
 				iterEnv.define(var.name(), symbolOfSpelling(sym.name()));
@@ -14924,17 +14942,17 @@ public final class LispEvaluator {
 					eval(bodyForm, iterEnv);
 				}
 			}
+			if (spec.size() >= 3) {
+				Environment resultEnv = new Environment(blockEnv);
+				resultEnv.define(var.name(), LispNil.INSTANCE);
+				return eval(spec.get(2), resultEnv);
+			}
 		}
 		catch (BlockReturnSignal signal) {
 			if (signal.target() == blockEnv) {
 				return signal.value();
 			}
 			throw signal;
-		}
-		if (spec.size() >= 3) {
-			Environment resultEnv = new Environment(blockEnv);
-			resultEnv.define(var.name(), LispNil.INSTANCE);
-			return eval(spec.get(2), resultEnv);
 		}
 		return singleValue(LispNil.INSTANCE);
 	}
@@ -20381,7 +20399,8 @@ public final class LispEvaluator {
 		LispVal startValue = new LispInteger(0);
 		LispVal endValue = LispNil.INSTANCE;
 		Environment.requireBuiltinKeywords(opName, args, 2);
-		for (int i = 2; i < args.size(); i += 2) {
+		// Walked from the last pair, so the first of a repeated keyword is the one kept.
+		for (int i = args.size() - 2; i >= 2; i -= 2) {
 			if (!(args.get(i) instanceof LispSymbol kw)) {
 				// Admitted by :allow-other-keys t.
 				continue;

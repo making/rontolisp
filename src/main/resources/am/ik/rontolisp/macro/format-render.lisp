@@ -447,7 +447,8 @@
 (defun %fmt-run (ctrl start end all i)
   (if (functionp ctrl)
       (let* ((s (make-string-output-stream))
-             (left (apply ctrl s (nthcdr i (nth 0 all)))))
+             (left
+              (apply (the rontolisp::%function ctrl) s (nthcdr i (nth 0 all)))))
         (list (get-output-stream-string s)
               (- (%fmt-count all) (if (listp left) (length left) 0)) nil))
       (let ((n (if end end (length ctrl))) (st (list "" start i nil)))

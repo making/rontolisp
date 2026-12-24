@@ -3,10 +3,12 @@ package am.ik.rontolisp.compiler;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
+import am.ik.rontolisp.ClosRegistry;
 import am.ik.rontolisp.LispArray;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
@@ -48,7 +50,10 @@ import org.jspecify.annotations.Nullable;
  * name, so it references all of them, but for {@link #NOT_REFERENCED_FOR_READ_FORMS}. A
  * spliced ASDF system does not count here: a library's own {@code eval} of what it reads
  * (a feature probe, a config file) is no reason to put every wrapper in every program
- * using the library, and most such definitions are pruned later.</li>
+ * using the library, and most such definitions are pruned later. Text the program holds
+ * is no such form: a {@code read-from-string} of a string literal reads the names the
+ * literal spells, and {@code intern}, {@code find-symbol} and {@code make-symbol} of one
+ * build that name, so those names count as the program's data ({@link Scan#held}).</li>
  * <li>A program that can turn a string into a name at run time
  * ({@link RuntimeNameProducers}) references the gated built-ins its strings spell: a
  * string that is the name as {@code intern} takes it, case and all, and each token, case
@@ -122,6 +127,43 @@ public final class EvalReferences {
 
 	private static final String SPECIAL = "SPECIAL";
 
+	/**
+	 * The runtimes a {@code #'} reference injects ({@code FunctionDesignators}): no gate
+	 * holds a wrapper of theirs, and a form naming one finds no function without it.
+	 */
+	private static final Set<String> INJECTED_BY_REFERENCE = Set.of(LispNames.COMPILE, LispNames.FIND_CLASS);
+
+	/**
+	 * What takes text or a name the compile does not read once a form names it: text the
+	 * program holds that spells one can name anything.
+	 */
+	private static final Set<String> TAKES_UNSEEN_TEXT = Set.of(LispNames.LOAD, LispNames.READ,
+			LispNames.READ_FROM_STRING, LispNames.READ_PRESERVING_WHITESPACE, LispNames.READ_DELIMITED_LIST,
+			LispNames.INTERN, LispNames.FIND_SYMBOL, LispNames.MAKE_SYMBOL, LispNames.SYMBOL_CALL, LispNames.DO_SYMBOLS,
+			LispNames.DO_EXTERNAL_SYMBOLS, LispNames.DO_ALL_SYMBOLS, LispNames.FIND_ALL_SYMBOLS, LispNames.APROPOS_LIST,
+			LispNames.WITH_PACKAGE_ITERATOR);
+
+	/**
+	 * What changes how text is cut into tokens: in a program naming one, a string literal
+	 * does not say what a read of it names.
+	 */
+	private static final Set<String> CHANGES_SYNTAX = Set.of(LispNames.SET_MACRO_CHARACTER,
+			LispNames.SET_DISPATCH_MACRO_CHARACTER, LispNames.MAKE_DISPATCH_MACRO_CHARACTER,
+			LispNames.SET_SYNTAX_FROM_CHAR);
+
+	/** What makes a form of text. */
+	private static final Set<String> READERS = Set.of(LispNames.READ, LispNames.READ_FROM_STRING,
+			LispNames.READ_PRESERVING_WHITESPACE, LispNames.READ_DELIMITED_LIST);
+
+	/** The operators {@link Scan#dataBinding} reads the names a quoted form binds off. */
+	private static final Set<String> BINDING_OPERATORS = Set.of(LispNames.LET, LispNames.LET_STAR, LispNames.DO,
+			LispNames.DO_STAR, LispNames.PROG, LispNames.PROG_STAR, LispNames.MULTIPLE_VALUE_BIND,
+			LispNames.WITH_INPUT_FROM_STRING, LispNames.WITH_OUTPUT_TO_STRING, LispNames.WITH_OPEN_FILE,
+			LispNames.WITH_OPEN_STREAM, LispNames.DOLIST, LispNames.DOTIMES);
+
+	/** What ends a token of text a {@code read} takes, a string's quote among them. */
+	private static final String TOKEN_ENDS = "[\\s\\p{Z}\\p{Cc}()'`,\";]+";
+
 	private static Set<String> gatedOperators() {
 		Set<String> gated = new TreeSet<>(BuiltinFunctionWrappers.REFERENCE_GATED_FUNCTIONS);
 		gated.addAll(BuiltinFunctionWrappers.COMPLEX_GATED_FUNCTIONS);
@@ -170,7 +212,7 @@ public final class EvalReferences {
 		List<LispVal> userForms = new ArrayList<>();
 		scan(program, user, library, userForms);
 		SymbolCensus spelledByUser = SymbolCensus.of(userForms);
-		boolean readForms = readForms(user, spelledByUser);
+		boolean readForms = readForms(user, spelledByUser, program);
 		Set<String> stringNamed = !user.stringNamed.isEmpty()
 				&& (RuntimeNameProducers.anyNameResolvable(spelledByUser::holds)
 						|| RuntimeNameProducers.anySymbolBuilder(spelledByUser)) ? user.stringNamed : Set.of();
@@ -203,28 +245,42 @@ public final class EvalReferences {
 			operators.removeAll(NOT_REFERENCED_FOR_READ_FORMS);
 		}
 		operators.addAll(stringNamed);
+		Set<String> named = new TreeSet<>();
 		if (readForms) {
 			operators.addAll(BuiltinFunctionWrappers.WIDENED_BY_REFERENCE);
-			// The runtimes a reference injects (FunctionDesignators).
-			operators.add(LispNames.COMPILE);
-			operators.add(LispNames.FIND_CLASS);
+			operators.addAll(INJECTED_BY_REFERENCE);
+			named.addAll(libraryFunctions);
+			named.removeAll(NOT_REFERENCED_FOR_READ_FORMS);
+			named.addAll(PackageRegistry.standardVariableNames());
+			named.add(LispNames.READ_CONDITION_NAMES);
 		}
 		else {
 			operators.addAll(user.widened);
 			operators.addAll(library.widened);
+			// compile and coerce run a definition, which names neither, and a spliced
+			// system's data is not what the program's eval runs.
+			for (String name : INJECTED_BY_REFERENCE) {
+				if (user.spelled.contains(name) && user.evaluates) {
+					operators.add(name);
+				}
+			}
+			// A symbol in the program's data is a mention every other gate counts; a
+			// name its text spells is none until it stands here.
+			for (String name : user.held) {
+				if (libraryFunctions.contains(name) || PackageRegistry.standardVariableNames().contains(name)
+						|| ClosRegistry.CONDITION_CLASS_NAMES.contains(name)) {
+					named.add(name);
+				}
+			}
 		}
-		if (operators.isEmpty() && rows.forms().isEmpty() && rows.macroDispatch() == null && !readForms) {
+		if (operators.isEmpty() && rows.forms().isEmpty() && rows.macroDispatch() == null && named.isEmpty()) {
 			return program;
 		}
 		List<LispVal> out = new ArrayList<>(program.size() + operators.size() + rows.forms().size() + 1);
 		for (String operator : operators) {
 			out.add(form(LispNames.FUNCTION, new LispSymbol(operator)));
 		}
-		if (readForms) {
-			Set<String> named = new TreeSet<>(libraryFunctions);
-			named.removeAll(NOT_REFERENCED_FOR_READ_FORMS);
-			named.addAll(PackageRegistry.standardVariableNames());
-			named.add(LispNames.READ_CONDITION_NAMES);
+		if (!named.isEmpty()) {
 			List<LispVal> names = new ArrayList<>();
 			for (String name : named) {
 				names.add(new LispSymbol(name));
@@ -272,14 +328,44 @@ public final class EvalReferences {
 		Scan user = new Scan();
 		List<LispVal> userForms = new ArrayList<>();
 		scan(program, user, library, userForms);
-		return readForms(user, SymbolCensus.of(userForms))
+		return readForms(user, SymbolCensus.of(userForms), program)
 				|| (user.evaluates || library.evaluates || user.compiles || library.compiles)
 						&& (user.spelled.contains(operator) || library.spelled.contains(operator));
 	}
 
-	/** Whether the program can evaluate a form it reads or builds when it runs. */
-	private static boolean readForms(Scan user, SymbolCensus spelledByUser) {
-		return user.loads || user.evaluates && (user.reads || RuntimeNameProducers.anySymbolBuilder(spelledByUser));
+	/**
+	 * Whether the program can evaluate a form it reads or builds, when it runs, out of
+	 * text the compile does not read. Where it cannot, what the text it holds spells
+	 * joins what its data spells.
+	 */
+	private static boolean readForms(Scan user, SymbolCensus spelledByUser, List<LispVal> program) {
+		boolean any = user.loads || user.evaluates && user.reads;
+		if (!any && user.evaluates) {
+			Set<String> built = new TreeSet<>();
+			any = RuntimeNameProducers.anySymbolBuilderOfUnseenName(spelledByUser, built);
+			built.forEach(user::hold);
+			any = any || user.reads || user.heldTextIsUnseen(program);
+		}
+		if (any || !user.evaluates) {
+			user.held.clear();
+		}
+		user.spellHeld();
+		return any;
+	}
+
+	private static boolean mentions(LispVal form, Set<String> names) {
+		if (form instanceof LispSymbol symbol) {
+			String name = standardName(symbol);
+			return name != null && names.contains(name);
+		}
+		LispVal cursor = form;
+		while (cursor instanceof LispCons cons) {
+			if (mentions(cons.car(), names)) {
+				return true;
+			}
+			cursor = cons.cdr();
+		}
+		return cursor instanceof LispSymbol && mentions(cursor, names);
 	}
 
 	/**
@@ -309,9 +395,12 @@ public final class EvalReferences {
 			boolean load = user.loads || user.symbols.contains(LispNames.LOAD);
 			this.evaluates = eval || load || user.compiles || library.compiles
 					|| COMPILING_OPERATORS.stream().anyMatch(this.spelled::contains);
+			Set<String> built = new TreeSet<>();
+			boolean unseen = RuntimeNameProducers.anySymbolBuilderOfUnseenName(program, built);
+			built.forEach(user::hold);
 			this.any = load || eval && (user.reads || user.symbols.contains(LispNames.READ)
-					|| user.symbols.contains(LispNames.READ_FROM_STRING)
-					|| RuntimeNameProducers.anySymbolBuilder(program));
+					|| user.symbols.contains(LispNames.READ_FROM_STRING) || unseen);
+			this.spelled.addAll(user.held);
 		}
 
 		/**
@@ -374,7 +463,8 @@ public final class EvalReferences {
 				if (byName.containsKey(dispatchName(name))) {
 					continue;
 				}
-				if (!wanted.contains(name) && !user.symbols.contains(unqualified(name))) {
+				if (!wanted.contains(name) && !user.symbols.contains(unqualified(name))
+						&& !user.held.contains(member(name))) {
 					continue;
 				}
 				LispVal row = macros.row(name, MACRO_ROW_PREFIX + byName.size());
@@ -413,6 +503,12 @@ public final class EvalReferences {
 	 */
 	private static String dispatchName(String name) {
 		return PackageRegistry.splitQualified(name) == null ? LispNames.CL_USER_PKG + "::" + name : name;
+	}
+
+	/** A name without the package a spelling may carry. */
+	private static String member(String name) {
+		PackageRegistry.QualifiedName qualified = PackageRegistry.splitQualified(name);
+		return qualified == null ? name : qualified.member();
 	}
 
 	/** A name without the {@code cl-user} qualifier a spelling may carry. */
@@ -460,6 +556,15 @@ public final class EvalReferences {
 		/** The built-ins ({@link #STRING_NAMED}) a string spells. */
 		final Set<String> stringNamed = new TreeSet<>();
 
+		/**
+		 * The names text the program holds spells, without a package: each token of the
+		 * string literal a {@code read-from-string} in its code reads, and the string
+		 * literal a symbol is built from. A form the program evaluates can hold their
+		 * symbols as it holds those of its quoted data, where nothing else it can
+		 * evaluate comes from text the compile does not read ({@link #readForms}).
+		 */
+		final Set<String> held = new TreeSet<>();
+
 		/** The names a quoted {@code let} or {@code let*} binds. */
 		final Set<String> boundInData = new TreeSet<>();
 
@@ -479,6 +584,7 @@ public final class EvalReferences {
 
 		boolean compiles;
 
+		/** Whether a {@code read} or a {@code read-from-string} takes unseen text. */
 		boolean reads;
 
 		boolean loads;
@@ -554,6 +660,11 @@ public final class EvalReferences {
 				}
 			}
 			LispVal cursor = form;
+			LispCons text = heldText(form);
+			if (text != null) {
+				holdTokens(((LispString) text.car()).value());
+				cursor = text.cdr();
+			}
 			while (cursor instanceof LispCons cons) {
 				if (cons.car() instanceof LispSymbol head) {
 					String name = standardName(head);
@@ -563,10 +674,10 @@ public final class EvalReferences {
 					}
 					this.evaluates = this.evaluates || LispNames.EVAL.equals(name);
 					this.compiles = this.compiles || name != null && COMPILING_OPERATORS.contains(name);
-					this.reads = this.reads || LispNames.READ.equals(name) || LispNames.READ_FROM_STRING.equals(name);
+					this.reads = this.reads || name != null && READERS.contains(name);
 					if (LispNames.READ_FROM_STRING.equals(name) && cons.cdr() instanceof LispCons argument
-							&& argument.car() instanceof LispString text) {
-						FunctionDesignators.namesRead(text.value()).forEach(this::nameIn);
+							&& argument.car() instanceof LispString unseen) {
+						FunctionDesignators.namesRead(unseen.value()).forEach(this::nameIn);
 					}
 					this.loads = this.loads || LispNames.LOAD.equals(name);
 				}
@@ -574,6 +685,106 @@ public final class EvalReferences {
 					code(cons.car());
 				}
 				cursor = cons.cdr();
+			}
+		}
+
+		/**
+		 * The cell of the string literal a call of {@code read-from-string} reads whole:
+		 * with no keyword after it a read starts at the text's first character, and with
+		 * no escape in it a token is the name it spells. Null for any other form.
+		 */
+		private static @Nullable LispCons heldText(LispVal form) {
+			if (!(form instanceof LispCons call && call.car() instanceof LispSymbol operator
+					&& LispNames.READ_FROM_STRING.equals(standardName(operator))
+					&& call.cdr() instanceof LispCons argument && argument.car() instanceof LispString text)) {
+				return null;
+			}
+			int following = 0;
+			for (LispVal rest = argument.cdr(); rest instanceof LispCons cell; rest = cell.cdr()) {
+				following++;
+			}
+			String value = text.value();
+			for (int i = value.indexOf('\\'); i >= 0; i = value.indexOf('\\', i + 1)) {
+				// #\x is a character; any other backslash escapes a symbol's.
+				if (i == 0 || value.charAt(i - 1) != '#') {
+					return null;
+				}
+			}
+			// ~/name/ in a control string names a function no token spells.
+			return following > 2 || value.indexOf('|') >= 0 || value.contains("~/") ? null : argument;
+		}
+
+		/**
+		 * Whether a form evaluated out of the held names can come by a name they do not
+		 * spell: a walk over a package's symbols, or text the program's own syntax cuts
+		 * otherwise.
+		 */
+		boolean heldTextIsUnseen(List<LispVal> program) {
+			if (this.held.isEmpty()) {
+				return false;
+			}
+			if (this.held.contains(LispNames.LOOP)
+					&& this.held.stream().anyMatch(name -> EvalMacroRows.loopWordWalk(name) != null)) {
+				return true;
+			}
+			return program.stream().anyMatch(form -> mentions(form, CHANGES_SYNTAX));
+		}
+
+		/**
+		 * Holds every name a read of the text can make a symbol of, in upper case as any
+		 * readtable case folds a standard name: a token, and what follows a {@code #} and
+		 * the character after it ({@code #'f}, {@code #:f}, {@code #.f}). A character's
+		 * name and a keyword are no operator's.
+		 */
+		private void holdTokens(String text) {
+			for (String token : text.split(TOKEN_ENDS)) {
+				String upper = token.toUpperCase(Locale.ROOT);
+				nameIn(upper);
+				String[] parts = upper.split("#+", -1);
+				for (int i = 0; i < parts.length; i++) {
+					String part = parts[i];
+					if (i > 0 && part.startsWith("\\")) {
+						continue;
+					}
+					hold(part);
+					if (i > 0 && !part.isEmpty()) {
+						nameIn(part.substring(1));
+						hold(part.substring(1));
+					}
+				}
+				hold(upper);
+			}
+		}
+
+		/**
+		 * Holds the name a string spells as a symbol: what follows its last colon. A name
+		 * that takes text the compile does not read reads it.
+		 */
+		void hold(String spelling) {
+			if (spelling.isEmpty() || spelling.startsWith(":")) {
+				return;
+			}
+			String name = spelling.substring(spelling.lastIndexOf(':') + 1);
+			if (name.isEmpty()) {
+				return;
+			}
+			this.held.add(name);
+			this.reads = this.reads || TAKES_UNSEEN_TEXT.contains(name);
+		}
+
+		/** Counts the held names as what quoted data spells. */
+		void spellHeld() {
+			for (String name : this.held) {
+				LispSymbol symbol = new LispSymbol(name);
+				this.symbols.add(name);
+				spell(symbol);
+				loopWord(symbol);
+				if (BuiltinFunctionWrappers.WIDENED_BY_REFERENCE.contains(name)) {
+					this.widened.add(name);
+				}
+			}
+			if (this.held.stream().anyMatch(BINDING_OPERATORS::contains)) {
+				this.boundInData.addAll(this.held);
 			}
 		}
 
@@ -588,6 +799,8 @@ public final class EvalReferences {
 				if (!this.quiet) {
 					this.symbols.add(unqualified(symbol.name()));
 				}
+				// 'eval is the function a funcall or a symbol-function is handed.
+				this.evaluates = this.evaluates || LispNames.EVAL.equals(standardName(symbol));
 				spell(symbol);
 				loopWord(symbol);
 			}
@@ -617,8 +830,18 @@ public final class EvalReferences {
 					if (LispNames.LOOP.equals(name)) {
 						loopWords(list.cdr());
 					}
+					if (LispNames.QUOTE.equals(name) && list.cdr() instanceof LispCons quoted
+							&& quoted.car() instanceof LispSymbol designator) {
+						// 'f in a form is the function its funcall or mapcar is handed.
+						datum(designator);
+					}
 				}
 				LispVal cursor = list;
+				if (list.car() instanceof LispSymbol head && LispNames.EVAL_WHEN.equals(standardName(head))
+						&& list.cdr() instanceof LispCons situations) {
+					// (compile load eval) is a list of situations, no call of compile.
+					cursor = situations.cdr();
+				}
 				while (cursor instanceof LispCons cons) {
 					if (cons.car() instanceof LispCons || cons.car() instanceof LispArray
 							|| cons.car() instanceof LispString) {
@@ -704,8 +927,8 @@ public final class EvalReferences {
 
 		private void spell(LispSymbol symbol) {
 			String name = standardName(symbol);
-			if (name != null
-					&& (GATED_OPERATORS.contains(name) || EvalMacroRows.holds(name) || EvalMacroRows.stores(name))) {
+			if (name != null && (GATED_OPERATORS.contains(name) || INJECTED_BY_REFERENCE.contains(name)
+					|| EvalMacroRows.holds(name) || EvalMacroRows.stores(name))) {
 				this.spelled.add(name);
 			}
 		}

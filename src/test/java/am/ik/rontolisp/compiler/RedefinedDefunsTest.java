@@ -5,8 +5,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import am.ik.rontolisp.LispNames;
+import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.macro.LispMacroExpander;
+import am.ik.rontolisp.macro.PackedSpellings;
 import am.ik.rontolisp.reader.LispReader;
 import org.junit.jupiter.api.Test;
 
@@ -97,6 +100,15 @@ class RedefinedDefunsTest {
 		assertThat(celled("(defun a ()) (defun %b ()) (defun %g--m1 ()) (defun %c ()) (defun d ())"
 				+ " (setf (fdefinition 'd) #'a) (print '%c) (eval 1)", Map.of()))
 			.isEqualTo("A %C");
+		// A package walk names what its table lists, the implementation's own names
+		// aside: the table lists them all.
+		String table = PackedSpellings
+			.pack(List.of(new LispSymbol("A"), new LispSymbol("P::%B"), new LispSymbol(LispNames.PATH_NS)));
+		assertThat(celled(
+				"(defvar %baked-packages% '((\"P\" \"" + table + "\"))) (defun %split-packed (s) s)"
+						+ " (defun a ()) (defun p::%b ()) (defun %path-ns (x) x) (defun c ()) (fmakunbound n)",
+				Map.of()))
+			.isEqualTo("A P::%B");
 		// A writer's name counts as the function it is, not as an internal one.
 		assertThat(celled("(defun |%setf-A| (v)) (eval 1)", Map.of())).isEqualTo("%setf-A");
 		// A generic on a lowered built-in is written through its dispatcher's cell, by
