@@ -38853,7 +38853,8 @@ public final class LispMacroExpander {
 
 	/**
 	 * The pad string for a pad-character parameter: a literal string for a {@code 'c}
-	 * parameter, or a {@code (princ-to-string v)} expression for a runtime (v) parameter.
+	 * parameter, or a {@code (princ-to-string (or v def))} expression for a runtime (v)
+	 * parameter, whose nil is one not given.
 	 */
 	private static LispVal fmtPadChar(List<LispVal> params, int idx, char def) {
 		if (idx < params.size() && params.get(idx) instanceof LispInteger code) {
@@ -38862,7 +38863,9 @@ public final class LispMacroExpander {
 		if (idx < params.size() && !(params.get(idx) instanceof LispNil)) {
 			// A runtime (v) parameter, or a substituted literal that is not a character
 			// (a string, say): the pad is its printed text.
-			return fmtCall(LispNames.PRINC_PIECE_INTERNAL, params.get(idx));
+			LispVal pad = params.get(idx);
+			return fmtCall(LispNames.PRINC_PIECE_INTERNAL, pad instanceof LispString ? pad
+					: listToCons(List.of(new LispSymbol(LispNames.OR), pad, new LispChar(def))));
 		}
 		return new LispString(String.valueOf(def));
 	}
