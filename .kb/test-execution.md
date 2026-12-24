@@ -428,7 +428,7 @@ Without `-Drontolisp.binary`, `CiSpecE2eTest` runs the scalar `INTERPRETER` leg 
 corpus (1,429 cases) through an always-present stand-in: `java -Xmx6g -cp <test classpath>
 am.ik.rontolisp.cli.RontoLispCli`, a child process because the corpus needs a working
 directory of its own (`@TempDir`). The rest of the legs -- JVM, WASM, WASM_COMPONENT,
-`--simd`, the 91 standalone cases -- report themselves skipped; the native legs keep the
+`--simd`, the standalone cases -- report themselves skipped; the native legs keep the
 full check. The JVM leg's per-case expected output is pinned in the plain test job by
 `JvmDeadMethodEliminationCorpusTest` (it already compiles and runs the corpus at two levels,
 so it passes `alpha beta` and slices the run against each case's `jvm` lines at no compile

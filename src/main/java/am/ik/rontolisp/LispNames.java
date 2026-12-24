@@ -2385,11 +2385,11 @@ public final class LispNames {
 
 	/**
 	 * The {@code %array-become-displaced} internal built-in function:
-	 * {@code (%array-become-displaced array dims target offset fill-pointer)} turns
-	 * {@code array} (an {@code :adjustable} array) into a DISPLACED view over
-	 * {@code target} in place and returns it (the in-place half of {@code adjust-array}
-	 * with {@code :displaced-to} on an adjustable array, which keeps its identity like
-	 * any other adjustable adjustment).
+	 * {@code (%array-become-displaced array view)} turns {@code array} (an
+	 * {@code :adjustable} array) into {@code view} (a displaced array nothing else refers
+	 * to) in place and returns it: the in-place half of {@code adjust-array} with
+	 * {@code :displaced-to} on an adjustable array, which keeps its identity like any
+	 * other adjustable adjustment.
 	 */
 	public static final String ARRAY_BECOME_DISPLACED = "%ARRAY-BECOME-DISPLACED";
 

@@ -30,6 +30,7 @@ import am.ik.rontolisp.LispEquality;
 import am.ik.rontolisp.LispFunction;
 import am.ik.rontolisp.LispArray;
 import am.ik.rontolisp.LispFloatArray;
+import am.ik.rontolisp.LispForeignPointer;
 import am.ik.rontolisp.LispHashTable;
 import am.ik.rontolisp.LispChar;
 import am.ik.rontolisp.LispInstance;
@@ -413,6 +414,8 @@ public final class LispEvaluator {
 	private boolean usocketLibraryLoaded = false;
 
 	private boolean witLibraryLoaded = false;
+
+	private boolean unreadHelpersLoaded = false;
 
 	/**
 	 * User macros defined with {@code defmacro}, keyed by name. A macro call is expanded
@@ -6489,7 +6492,8 @@ public final class LispEvaluator {
 
 	/**
 	 * The built-in type name of a runtime value (the {@code %class-designator} view; the
-	 * result set is {@code ClosRegistry.BUILTIN_CLASS_NAMES}).
+	 * result set is {@code ClosRegistry.BUILTIN_CLASS_NAMES}). It has no default: a kind
+	 * of value that answers {@code t} says so.
 	 */
 	private static String builtinTypeName(LispVal v) {
 		return switch (v) {
@@ -6507,7 +6511,11 @@ public final class LispEvaluator {
 			case LispHashTable ignored -> "hash-table";
 			case am.ik.rontolisp.LispQuantizedMatrix ignored -> "quantized-matrix";
 			case LispFunction ignored -> "function";
-			default -> "t";
+			case LispLambda ignored -> "function";
+			// classOfTypeName narrows the arrays
+			case LispArray _, LispFloatArray _, LispIntVector _ -> "t";
+			case LispStream _, LispFuture _, LispThread _, LispJavaObject _, LispForeignPointer _ -> "t";
+			case LispInstance _, LispStructLiteral _, LispCircularLiteral _ -> "t";
 		};
 	}
 
@@ -18011,6 +18019,20 @@ public final class LispEvaluator {
 			// usocket:-qualified function.
 			if (!this.usocketLibraryLoaded && UsocketLibrary.isUsocketQualified(name)) {
 				ensureUsocketLoaded();
+				LispVal loaded = this.globalEnv.lookupFunctionOrNull(name);
+				if (loaded != null) {
+					return loaded;
+				}
+			}
+			// The pushback defuns a compile's front end rewrites the character reads of
+			// an unread-char program onto (unread-char.lisp) are, here, the operators
+			// they stand for: the built-ins park the character themselves. Only such a
+			// program read back names one (UnreadCharLibrary.interpreterForms).
+			if (!this.unreadHelpersLoaded && UnreadCharLibrary.isHelper(name)) {
+				this.unreadHelpersLoaded = true;
+				for (LispVal form : UnreadCharLibrary.interpreterForms()) {
+					eval(form, this.globalEnv);
+				}
 				LispVal loaded = this.globalEnv.lookupFunctionOrNull(name);
 				if (loaded != null) {
 					return loaded;

@@ -200,12 +200,6 @@ expression that was `null` by names that depend on how the class was compiled. A
 `ClassCastException`'s message names the two classes and leaves out what a JDK adds of
 their modules and class loaders. A stack overflow is no `StackOverflowError` a program can catch.
 
-**A `null` given for a text is not always refused.** Where a JDK throws a
-`NullPointerException`, `contains`, `replace`, the delimiter of `String.join` and
-`new StringBuilder(CharSequence)` take it as the text `null`, `startsWith` and `endsWith`
-answer `false`, and `indexOf`, `lastIndexOf`, `new String(String)`,
-`new StringBuilder(String)` and `StringBuilder.replace` take it as an empty text.
-
 **An uncaught exception is reported without a stack trace.** Standard error gets what a JDK
 writes but the frames: `Exception in thread "main"` and the exception's `toString()`, then
 the exceptions it suppressed and its causes, and the program exits with the status 1. One
@@ -295,12 +289,13 @@ run.
 **A library's comparator may be asked about other pairs than a JDK's.** Where a comparator in the
 program's own source prints, counts or stores, or answers no order (`a > b ? 1 : -1`,
 `(int) (a - b)`), every sort, `TreeMap` and `TreeSet` asks about a JDK's pairs, and a sort refuses
-what a JDK's refuses (`Comparison method violates its general contract!`). In any other program a
+what a JDK's refuses (`Comparison method violates its general contract!`); a function the program
+gives `Comparator.comparing` or one of its kin is such a comparator, written in place or held in a
+variable first. In any other program a
 sort of 32 elements or more is a merge sort of rontolisp's own, 5 to 13 KB of wasm smaller, and the
 `size()` of a view of a range (`subMap`, `headMap`, `tailMap`, `subSet` ..) asks about its bounds at
 each call: the order is a JDK's, the pairs are not. That shows where the comparator that counts is a
-library's, where the function that counts is held in a variable before `Comparator.comparing` takes
-it, and in the order `a - b` leaves where it overflows.
+library's, and in the order `a - b` leaves where it overflows.
 
 **A map's views are made at each call.** `keySet()`, `values()`, `entrySet()` and
 `descendingMap()` answer a new view, where a JDK's map answers the same object every time:
@@ -853,10 +848,12 @@ the third argument of `collect` and `reduce` are never called. A stream made ins
 `flatMap` is closed once its last element is taken or the stream stops asking (`findFirst`,
 `limit`, a match, `takeWhile`), as under a JDK; it is not closed where a later stage throws,
 where a JDK closes it. `iterator()` and `Stream.concat` take the elements of such a stream
-one at a time, where a JDK takes all of them before it hands on the first. A collector made
-of a collector of the program's own class (`groupingBy`, `partitioningBy`,
-`collectingAndThen`, `teeing`) asks for that one's members in another order than a JDK's, and
-does not refuse a `null` it answers for one before the collector is used. A spliterator of the
+one at a time, where a JDK takes all of them before it hands on the first.
+`Collectors.joining` refuses a `null` delimiter, prefix or suffix where it is called; a JDK's
+does where the collector is used, with a message. `toUnmodifiableMap` refuses a `null`
+function without the name a JDK's message gives it. `mapping`, `filtering` and `flatMapping`
+of a collector of the program's own class whose `characteristics()` answers `null` refuse
+it, where a JDK's hand the `null` on. A spliterator of the
 subset's classes never splits: `trySplit` answers `null`. A collection changed while its
 spliterator is read throws `ConcurrentModificationException` before the next element, where a
 JDK hands that element on first.
