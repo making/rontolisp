@@ -509,6 +509,16 @@ own" is a number of our own, not a JDK's.
   `IO` calls and when `IO.readln` makes its reader are JDK 25's answers (`defaults/`,
   `members/`, `calendar/`). `ThreadLocalRandom`'s numbers are `Random`'s of a seed of our own;
   `nextExponential` is the logarithm of an even draw, the distribution its page names.
+  **The third round's**: which members a collector of `Collectors` asks a collector for, in
+  which order, and where a null is refused and in which words (`coll/Coll2.java` ..
+  `Coll4.java`); the order of `StringBuilder.replace`'s refusals (`null/Rep.java`);
+  `CharSequence.compare`'s numbers and what it asks of a sequence (`members/Cmp.java`); the
+  members added, each from its API page -- a UUID's three fields of time are the layout the
+  class's page states, `compress` and `expand` the bit moves theirs state, a reader's lines
+  the line ends its page names -- with the refusals' words, the entry `Map.Entry.copyOf`
+  answers as it is, the cut of `TimeUnit.convert(Duration)` and the index a refused parse of
+  a part names JDK 25's answers (`members/Mem2.java` .. `Mem4.java`); the overflow test of
+  that parse is arithmetic of our own.
 - **k85 `Formatter`, `Formattable`, `%g` `%a` `%t`**.
 - **k72 `StringJoiner`, `StringTokenizer`, `BitSet`, `Scanner`, `Readable`, `Buffer`,
   `CharBuffer`, hexadecimal floats**:

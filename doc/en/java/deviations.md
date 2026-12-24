@@ -14,7 +14,8 @@ answer the UTF-16 units, and where text is made of them -- `new String(char[])`,
 concatenation, the `toString` of a `StringBuilder` they were appended to -- a high surrogate
 followed by a low one is the one character the two spell, so the text is the one the units
 came from. A `StringBuilder` holds a unit appended alone as it came: its `length` and
-`charAt` count the two halves of a pair appended one by one as two. `toUpperCase` and
+`charAt` count the two halves of a pair appended one by one as two, and its `codePointAt`
+and `codePointBefore` read two such halves side by side as the one character. `toUpperCase` and
 `toLowerCase` change one character into one: `"ß".toUpperCase()` is `ß`, where a JDK answers
 `SS`. A surrogate with no partner is `?` in UTF-8 and on the standard output, and the two
 halves of a pair printed one after the other are the character they spell, as under a JDK.

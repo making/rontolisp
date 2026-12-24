@@ -2956,8 +2956,8 @@ class JavaLoweringTest {
 						"1:49: the Mac SslMacMD5" },
 				{ "void main() { IO.println(java.nio.charset.StandardCharsets.UTF_32); }",
 						"1:60: StandardCharsets.UTF_32" },
-				{ "void main() { var s = new StringBuilder(); s.codePointAt(0); }",
-						"1:46: StringBuilder.codePointAt(int)" },
+				{ "void main() { var s = new StringBuilder(); s.offsetByCodePoints(0, 0); }",
+						"1:46: StringBuilder.offsetByCodePoints(int,int)" },
 				// a constructor a subclass calls is named as a `new` of it, not as a use
 				// of
 				// this before the supertype's constructor
