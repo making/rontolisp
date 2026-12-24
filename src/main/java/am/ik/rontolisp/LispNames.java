@@ -3438,6 +3438,15 @@ public final class LispNames {
 	public static final String GRAY_WRITE_LINE_DISPATCH = "RONTOLISP::%GRAY-WRITE-LINE-DISPATCH";
 
 	/**
+	 * The Gray write-string dispatch helper ({@code gray.lisp}), as the compile paths
+	 * register it: what a form made after the Gray rewrite writes its text with when the
+	 * program carries it -- the expansion of {@code print-unreadable-object}, a
+	 * {@code formatter}'s function, {@code print-object}'s system method -- since no pass
+	 * is left to rewrite a {@code write-string} it would spell.
+	 */
+	public static final String GRAY_WRITE_STRING_DISPATCH = "RONTOLISP::%GRAY-WRITE-STRING-DISPATCH";
+
+	/**
 	 * The name prefix of every {@code gray.lisp} helper defun in the {@code rontolisp}
 	 * package -- the dispatch helpers the Gray rewrite substitutes for the stream
 	 * built-ins and the default element loops. All are ordinary defuns: they evaluate
@@ -5546,9 +5555,10 @@ public final class LispNames {
 
 	/**
 	 * The word {@code EvalReferences} leaves among a program's data where a form it reads
-	 * when it runs can name any condition class: {@link #MAKE_CONDITION_RUNTIME} then
-	 * holds every one, and the dispatches of the signal operators construct through it
-	 * what they have no arm for.
+	 * when it runs can name anything: {@link #MAKE_CONDITION_RUNTIME} then holds every
+	 * condition class, and the dispatches of the signal operators construct through it
+	 * what they have no arm for. Beside a Gray stream class it gives the value of every
+	 * stream operator its dispatch.
 	 */
 	public static final String READ_CONDITION_NAMES = "%READ-CONDITION-NAMES";
 

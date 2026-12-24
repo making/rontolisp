@@ -30681,7 +30681,7 @@ public final class LispMacroExpander {
 		// creates is also what a DIRECT (print-object x s) call resolves to.
 		if (LispNames.PRINT_OBJECT.equals(plainName(generic.name())) && !hasDefaultPrimary(generic)) {
 			List<LispVal> synthesized = new java.util.ArrayList<>();
-			synthesizePrintObjectDefault(generic, synthesized);
+			synthesizePrintObjectDefault(generic, closRegistry, synthesized);
 			synthesized.add(methodDefun);
 			return withEqlCellAssignments(eqlCellAssignments, makeProgn(synthesized));
 		}
@@ -31258,7 +31258,7 @@ public final class LispMacroExpander {
 			ClosRegistry.GenericInfo generic = new ClosRegistry.GenericInfo(name,
 					List.of(PRINT_OBJECT_VALUE_VAR, PRINT_OBJECT_STREAM_VAR));
 			closRegistry.registerGeneric(generic);
-			synthesizePrintObjectDefault(generic, out);
+			synthesizePrintObjectDefault(generic, closRegistry, out);
 			return out;
 		}
 		if (LispNames.MAKE_LOAD_FORM.equals(name)) {
@@ -31317,9 +31317,11 @@ public final class LispMacroExpander {
 	 * cycle through it still ends in {@code #}. A program with nothing to route has no
 	 * walk, and takes the raw conversions ({@link #expandPrintObjectDefault}).
 	 * @param generic the print-object generic
+	 * @param closRegistry the registry, naming the operator the text is written with
 	 * @param out the forms to append the default method's defun to
 	 */
-	private static void synthesizePrintObjectDefault(ClosRegistry.GenericInfo generic, List<LispVal> out) {
+	private static void synthesizePrintObjectDefault(ClosRegistry.GenericInfo generic, ClosRegistry closRegistry,
+			List<LispVal> out) {
 		List<ClosRegistry.Specializer> defaults = new java.util.ArrayList<>();
 		for (int i = 0; i < generic.paramNames().size(); i++) {
 			defaults.add(ClosRegistry.Specializer.DEFAULT);
@@ -31334,7 +31336,7 @@ public final class LispMacroExpander {
 				: LispTrue.INSTANCE;
 		LispVal rendered = callOf(LispNames.PRINT_OBJECT_DEFAULT_INTERNAL, value);
 		LispVal body = makeProgn(
-				List.of(listToCons(List.of(new LispSymbol(LispNames.WRITE_STRING), rendered, stream)), value));
+				List.of(listToCons(List.of(new LispSymbol(closRegistry.textWriter()), rendered, stream)), value));
 		out.add(listToCons(
 				List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(defaultName), listToCons(params), body)));
 	}
@@ -34299,6 +34301,10 @@ public final class LispMacroExpander {
 		// scan
 		// of it below finds.
 		SymbolCensus census = modified ? SymbolCensus.of(program) : scans.census;
+		if (census.holds(LispNames.GRAY_WRITE_STRING_DISPATCH)
+				&& definesName(program, LispNames.GRAY_WRITE_STRING_DISPATCH)) {
+			closRegistry.writeTextThroughGrayDispatch();
+		}
 		// Every change-class target, recorded BEFORE the walk so the capacity reservation
 		// below can widen its ancestors the moment the whole registry is known.
 		if (census.lists(LispNames.CHANGE_CLASS)) {
@@ -35309,8 +35315,10 @@ public final class LispMacroExpander {
 				withRenderer.addAll(dynamic || FormatRenderer.namesFunctionDesignator(scanned)
 						? FormatRenderer.functionDesignatorDefuns() : FormatRenderer.functionDesignatorStubDefuns());
 				withRenderer.addAll(FormatRenderer.floatDefuns());
-				withRenderer.addAll(FormatRenderer.definesPrettyLayout(forms) ? FormatRenderer.prettyDefuns()
-						: FormatRenderer.prettyStubDefuns());
+				for (LispVal defun : FormatRenderer.definesPrettyLayout(forms) ? FormatRenderer.prettyDefuns()
+						: FormatRenderer.prettyStubDefuns()) {
+					withRenderer.add(FormatRenderer.writingWith(closRegistry.textWriter(), defun));
+				}
 				withRenderer.addAll(dynamic || FormatRenderer.spellsJustification(scanned)
 						? FormatRenderer.justifyDefuns() : FormatRenderer.justifyStubDefuns());
 				return withRenderer;
@@ -45360,6 +45368,18 @@ public final class LispMacroExpander {
 	 * @return the expanded expression
 	 */
 	public static LispVal expandPrintUnreadableObject(LispCons cons, boolean readable) {
+		return expandPrintUnreadableObject(cons, readable, LispNames.WRITE_STRING);
+	}
+
+	/**
+	 * As {@link #expandPrintUnreadableObject(LispCons, boolean)}, writing its text with
+	 * the operator a compile path's registry names.
+	 * @param cons the print-unreadable-object expression
+	 * @param readable whether the program carries the readable half of the renderer
+	 * @param writer {@link ClosRegistry#textWriter()}
+	 * @return the expanded expression
+	 */
+	public static LispVal expandPrintUnreadableObject(LispCons cons, boolean readable, String writer) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() < 2 || !(parts.get(1) instanceof LispCons specCons)) {
 			throw new IllegalArgumentException(
@@ -45384,22 +45404,22 @@ public final class LispMacroExpander {
 		if (readable) {
 			body.add(callOf(LispNames.PRINT_NOT_READABLE_INTERNAL, obj));
 		}
-		body.add(listToCons(List.of(new LispSymbol(LispNames.WRITE_STRING), new LispString("#<"), stream)));
+		body.add(listToCons(List.of(new LispSymbol(writer), new LispString("#<"), stream)));
 		if (!(typeArg instanceof LispNil)) {
 			// The printed designator is the TYPE NAME (PARSER), not the internal instance
 			// tag %class-designator yields (%struct-PARSER). The strip is INLINED rather
 			// than
 			// delegated to the prelude's type-of, because this expansion runs inside the
 			// compilers -- long after the prelude pre-pass that would have spliced it.
-			body.add(listToCons(List.of(new LispSymbol(LispNames.WRITE_STRING), typeNameOf(obj), stream)));
+			body.add(listToCons(List.of(new LispSymbol(writer), typeNameOf(obj), stream)));
 			if (parts.size() > 2) {
 				// CL separates the type from the body with a space; with no body (and no
 				// printable identity) there is nothing to separate, so none is written.
-				body.add(listToCons(List.of(new LispSymbol(LispNames.WRITE_STRING), new LispString(" "), stream)));
+				body.add(listToCons(List.of(new LispSymbol(writer), new LispString(" "), stream)));
 			}
 		}
 		body.addAll(parts.subList(2, parts.size()));
-		body.add(listToCons(List.of(new LispSymbol(LispNames.WRITE_STRING), new LispString(">"), stream)));
+		body.add(listToCons(List.of(new LispSymbol(writer), new LispString(">"), stream)));
 		body.add(LispNil.INSTANCE);
 		return listToCons(body);
 	}

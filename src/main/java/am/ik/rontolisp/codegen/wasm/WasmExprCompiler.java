@@ -2447,7 +2447,8 @@ final class WasmExprCompiler {
 			case LispNames.GO -> WasmTagbodyCompiler.compileGo(cons, ctx);
 			case LispNames.PRINT_UNREADABLE_OBJECT ->
 				compileExpansion(LispMacroExpander.expandPrintUnreadableObject(cons,
-						ctx.functions.containsKey(LispNames.PRINT_NOT_READABLE_INTERNAL)), ctx, tail);
+						ctx.functions.containsKey(LispNames.PRINT_NOT_READABLE_INTERNAL),
+						ctx.closRegistry.textWriter()), ctx, tail);
 			case LispNames.DO_EXTERNAL_SYMBOLS ->
 				compileExpansion(LispMacroExpander.expandDoSymbols(cons, true), ctx, tail);
 			case LispNames.DO_SYMBOLS -> compileExpansion(LispMacroExpander.expandDoSymbols(cons, false), ctx, tail);
