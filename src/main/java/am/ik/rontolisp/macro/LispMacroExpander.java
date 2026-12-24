@@ -1412,10 +1412,41 @@ public final class LispMacroExpander {
 	 * @return the expanded expression
 	 */
 	public static LispVal expandDo(LispCons cons) {
+		return makeBlock(iteration(cons, false));
+	}
+
+	/**
+	 * Expands (do* ((var init [step])...) (end-test result...) body...) into a
+	 * {@code let*} plus {@code while} loop wrapped in a {@code %block}. Unlike
+	 * {@code do}, bindings are established sequentially (each init form sees the
+	 * variables bound before it) and step forms are assigned sequentially each iteration
+	 * (each step sees the updates already made this iteration), matching Common Lisp
+	 * {@code do*} semantics.
+	 * @param cons the do* expression
+	 * @return the expanded expression
+	 */
+	public static LispVal expandDoStar(LispCons cons) {
+		return makeBlock(iteration(cons, true));
+	}
+
+	/** The loop of a {@code do}, or of a {@code do*} when {@code sequential}. */
+	private static LispVal iteration(LispCons cons, boolean sequential) {
 		List<LispVal> parts = cons.toList();
-		LispVal bindingsForm = parts.get(1);
-		LispVal endClause = parts.get(2);
 		List<LispVal> body = parts.subList(3, parts.size());
+		// A special declaration of the body is the bindings'
+		// (SpecialDeclarations.hoisted),
+		// covering the steps, the end test and the results as well.
+		return doLoop(parts.get(1), parts.get(2), SpecialDeclarations.hoisted(body, false), iterationBody(body),
+				sequential);
+	}
+
+	/**
+	 * {@code (let BINDINGS DECLARATIONS (while (not end) body... steps) (progn result...))},
+	 * or the same in a {@code let*} with the steps assigned in order when
+	 * {@code sequential}.
+	 */
+	private static LispVal doLoop(LispVal bindingsForm, LispVal endClause, List<LispVal> declarations,
+			List<LispVal> body, boolean sequential) {
 		List<LispVal> letBindings = new java.util.ArrayList<>();
 		// Stepped variables, in source order: each entry is {var, step-form}.
 		List<LispVal[]> steps = new java.util.ArrayList<>();
@@ -1448,8 +1479,15 @@ public final class LispMacroExpander {
 		List<LispVal> whileParts = new java.util.ArrayList<>();
 		whileParts.add(new LispSymbol(LispNames.WHILE));
 		whileParts.add(makeNot(endTest));
-		whileParts.addAll(iterationBody(body));
-		whileParts.addAll(makeStepForms(steps));
+		whileParts.addAll(body);
+		if (sequential) {
+			for (LispVal[] s : steps) {
+				whileParts.add(listToCons(List.of(new LispSymbol(LispNames.SETQ), s[0], s[1])));
+			}
+		}
+		else {
+			whileParts.addAll(makeStepForms(steps));
+		}
 		LispVal whileExpr = listToCons(whileParts);
 		// Result: nil with no result forms, the form itself for one, else a progn.
 		LispVal resultExpr;
@@ -1462,89 +1500,38 @@ public final class LispMacroExpander {
 		else {
 			resultExpr = makeProgn(resultForms);
 		}
-		// (do () ...) is legal: an empty binding list stays nil. A special declaration of
-		// the body is the bindings' (SpecialDeclarations.hoisted), covering the steps,
-		// the end test and the results as well.
+		// (do () ...) is legal: an empty binding list stays nil.
 		LispVal bindings = letBindings.isEmpty() ? LispNil.INSTANCE : listToCons(letBindings);
 		List<LispVal> letParts = new java.util.ArrayList<>();
-		letParts.add(new LispSymbol(LispNames.LET));
+		letParts.add(new LispSymbol(sequential ? LispNames.LET_STAR : LispNames.LET));
 		letParts.add(bindings);
-		letParts.addAll(SpecialDeclarations.hoisted(body, false));
+		letParts.addAll(declarations);
 		letParts.add(whileExpr);
 		letParts.add(resultExpr);
-		return makeBlock(listToCons(letParts));
-
+		return listToCons(letParts);
 	}
 
 	/**
-	 * Expands (do* ((var init [step])...) (end-test result...) body...) into a
-	 * {@code let*} plus {@code while} loop wrapped in a {@code %block}. Unlike
-	 * {@code do}, bindings are established sequentially (each init form sees the
-	 * variables bound before it) and step forms are assigned sequentially each iteration
-	 * (each step sees the updates already made this iteration), matching Common Lisp
-	 * {@code do*} semantics.
-	 * @param cons the do* expression
-	 * @return the expanded expression
+	 * The loop an expansion runs for itself: a {@code do}'s without the nil block. Forms
+	 * of the program stand inside -- an argument in a binding, a {@code :test} or
+	 * {@code :key} lambda in the body -- and a {@code (return)} in one is the program's.
 	 */
-	public static LispVal expandDoStar(LispCons cons) {
-		List<LispVal> parts = cons.toList();
-		LispVal bindingsForm = parts.get(1);
-		LispVal endClause = parts.get(2);
-		List<LispVal> body = parts.subList(3, parts.size());
-		List<LispVal> letBindings = new java.util.ArrayList<>();
-		// Stepped variables, in source order: each entry is {var, step-form}.
-		List<LispVal[]> steps = new java.util.ArrayList<>();
-		if (bindingsForm instanceof LispCons bindingsCons) {
-			for (LispVal binding : bindingsCons.toList()) {
-				if (binding instanceof LispSymbol bare) {
-					letBindings.add(listToCons(List.of(bare, LispNil.INSTANCE)));
-				}
-				else {
-					List<LispVal> spec = ((LispCons) binding).toList();
-					LispVal var = spec.get(0);
-					LispVal init = spec.size() > 1 ? spec.get(1) : LispNil.INSTANCE;
-					letBindings.add(listToCons(List.of(var, init)));
-					if (spec.size() > 2) {
-						steps.add(new LispVal[] { var, spec.get(2) });
-					}
-				}
-			}
-		}
-		LispVal endTest = LispNil.INSTANCE;
-		List<LispVal> resultForms = List.of();
-		if (endClause instanceof LispCons endCons) {
-			List<LispVal> endParts = endCons.toList();
-			endTest = endParts.get(0);
-			resultForms = endParts.subList(1, endParts.size());
-		}
-		// (while (not end-test) body... (setq v1 s1) (setq v2 s2) ...) -- sequential
-		// steps.
-		List<LispVal> whileParts = new java.util.ArrayList<>();
-		whileParts.add(new LispSymbol(LispNames.WHILE));
-		whileParts.add(makeNot(endTest));
-		whileParts.addAll(iterationBody(body));
-		for (LispVal[] s : steps) {
-			whileParts.add(listToCons(List.of(new LispSymbol(LispNames.SETQ), s[0], s[1])));
-		}
-		LispVal whileExpr = listToCons(whileParts);
-		LispVal resultExpr;
-		if (resultForms.isEmpty()) {
-			resultExpr = LispNil.INSTANCE;
-		}
-		else if (resultForms.size() == 1) {
-			resultExpr = resultForms.get(0);
-		}
-		else {
-			resultExpr = makeProgn(resultForms);
-		}
-		LispVal bindings = letBindings.isEmpty() ? LispNil.INSTANCE : listToCons(letBindings);
-		List<LispVal> letParts = new java.util.ArrayList<>();
-		letParts.add(new LispSymbol(LispNames.LET_STAR));
-		letParts.add(bindings);
-		letParts.addAll(SpecialDeclarations.hoisted(body, false));
-		letParts.add(whileExpr);
-		letParts.add(resultExpr);
-		return makeBlock(listToCons(letParts));
+	private static LispVal scanLoop(LispVal bindings, LispVal endClause, LispVal... body) {
+		return doLoop(bindings, endClause, List.of(), List.of(body), false);
+	}
+
+	/**
+	 * {@link #scanLoop} in the block its {@link #exitScan} leaves, which no program can
+	 * name ({@link LispNames#SCAN_BLOCK}).
+	 */
+	private static LispVal exitingScanLoop(LispVal bindings, LispVal endClause, LispVal... body) {
+		return listToCons(List.of(new LispSymbol(LispNames.BLOCK), new LispSymbol(LispNames.SCAN_BLOCK),
+				scanLoop(bindings, endClause, body)));
+	}
+
+	/** Leaves the enclosing {@link #exitingScanLoop} with a value. */
+	private static LispVal exitScan(LispVal value) {
+		return listToCons(List.of(new LispSymbol(LispNames.RETURN_FROM), new LispSymbol(LispNames.SCAN_BLOCK), value));
 	}
 
 	/**
@@ -4244,8 +4231,7 @@ public final class LispMacroExpander {
 		// ever did (ANSI's sort.order.2, stable-sort.order.1/2).
 		LispVal dispatch = seqResultDispatchForm(parts.get(1), lst -> {
 			LispVal bindings = listToCons(List.of(listToCons(List.of(cur, lst, callOf(LispNames.CDR, cur)))));
-			LispVal scan = expandDo((LispCons) listToCons(
-					List.of(new LispSymbol(LispNames.DO), bindings, endClause, accumulate, increment)));
+			LispVal scan = scanLoop(bindings, endClause, accumulate, increment);
 			LispVal body = makeProgn(List.of(scan, mapcarResult));
 			LispVal wrapped = makeLet(idx.name(), new LispInteger(0), body);
 			wrapped = makeLet(dec.name(), LispNil.INSTANCE, wrapped);
@@ -4862,16 +4848,14 @@ public final class LispMacroExpander {
 					// (do ((tail place (cddr tail))) ((or (null tail) (eq (car tail)
 					// ind))
 					// tail))
-					LispVal walk = expandDo((LispCons) listToCons(List
-						.of(new LispSymbol(LispNames.DO),
-								listToCons(List
-									.of(listToCons(List.of(walkVar, plistPlace, callOf(CDDR_COMPOSITION, walkVar))))),
-								listToCons(List.of(
-										listToCons(
-												List.of(new LispSymbol(LispNames.OR), callOf(LispNames.NULL, walkVar),
-														listToCons(List.of(new LispSymbol(LispNames.EQ_GENERAL),
-																callOf(LispNames.CAR, walkVar), indVar)))),
-										walkVar)))));
+					LispVal walk = scanLoop(
+							listToCons(List.of(listToCons(
+									List.of(walkVar, plistPlace, callOf(CDDR_COMPOSITION, walkVar))))),
+							listToCons(List
+								.of(listToCons(List.of(new LispSymbol(LispNames.OR), callOf(LispNames.NULL, walkVar),
+										listToCons(List.of(new LispSymbol(LispNames.EQ_GENERAL),
+												callOf(LispNames.CAR, walkVar), indVar)))),
+										walkVar)));
 					LispVal update = makeProgn(List.of(
 							listToCons(
 									List.of(new LispSymbol(LispNames.RPLACA), callOf(LispNames.CDR, cellVar), valVar)),
@@ -5677,7 +5661,8 @@ public final class LispMacroExpander {
 				&& LispNames.QUOTE.equals(quoteOp.name())) {
 			return makeProgn(List.of(item, parts.get(2)));
 		}
-		LispVal keywordError = keywordTailError(cons, LispNames.PUSHNEW, parts, 3);
+		// A repeated keyword is left to the tail below: the place is no value to bind.
+		LispVal keywordError = programErrorOrNull(cons, BuiltinKeywords.problem(LispNames.PUSHNEW, parts, 3));
 		if (keywordError != null) {
 			return keywordError;
 		}
@@ -7177,7 +7162,7 @@ public final class LispMacroExpander {
 					listToCons(List.of(cur, lst, callOf(LispNames.CDR, cur)))));
 			LispVal endClause = listToCons(
 					List.of(callOf(LispNames.ATOM, cur), checkListOf(cur, LispNames.REVERSE), acc));
-			return expandDo((LispCons) listToCons(List.of(new LispSymbol(LispNames.DO), bindings, endClause)));
+			return scanLoop(bindings, endClause);
 		}, arraysExist, false, null);
 	}
 
@@ -7214,9 +7199,8 @@ public final class LispMacroExpander {
 		LispVal endClause = listScanEnd(cur, parts.get(2), LispNames.MEMBER);
 		LispVal element = keyedForm(keyForm, callOf(LispNames.CAR, cur));
 		LispVal match = testMatchForm(testForm, item, element);
-		LispVal body = makeIf(match, makeReturn(cur), LispNil.INSTANCE);
-		return tail
-			.wrap(expandDo((LispCons) listToCons(List.of(new LispSymbol(LispNames.DO), bindings, endClause, body))));
+		LispVal body = makeIf(match, exitScan(cur), LispNil.INSTANCE);
+		return tail.wrap(exitingScanLoop(bindings, endClause, body));
 	}
 
 	// Scans a keyword/value argument tail starting at the given index for the named
@@ -7228,6 +7212,62 @@ public final class LispMacroExpander {
 			}
 		}
 		return null;
+	}
+
+	/**
+	 * A call that spells a keyword more than once as the call the pairs reduce to: the
+	 * LEFTMOST pair of each counts (CLHS 3.4.1.4). The form of a pair left out is an
+	 * argument all the same, so every form that is no literal is bound ahead of the call,
+	 * in its order. Asked before a tail is read ({@link #keywordTailError}): an expansion
+	 * drops the form it does not use, and one that walks the pairs would use the last.
+	 * @param cons the call
+	 * @param start the index its keyword tail begins at
+	 * @return the reduced call, or null when each keyword stands once
+	 */
+	public static @Nullable LispVal leftmostKeywords(LispCons cons, int start) {
+		KeywordTail tail = KeywordTail.leftmost(cons.toList(), start, "__kwl");
+		return tail == null ? null : tail.wrap(listToCons(tail.parts()));
+	}
+
+	/**
+	 * A {@code :start} / {@code :end} call as the call to lower in its place, where a
+	 * lowering that evaluates the two bounds in that order would not evaluate this one as
+	 * it is spelled: the leftmost pairs of a tail that repeats a keyword
+	 * ({@link #leftmostKeywords}), the forms bound ahead of the call where {@code :end}
+	 * stands first.
+	 * @param cons the call
+	 * @param start the index its keyword tail begins at
+	 * @return the call to lower instead, or null when the lowering's order is the call's
+	 */
+	public static @Nullable LispVal boundsInCallOrder(LispCons cons, int start) {
+		LispVal leftmost = leftmostKeywords(cons, start);
+		List<LispVal> parts = cons.toList();
+		if (leftmost != null || keywordsInOrder(parts, FILL_KEYWORDS, start) || callCount(parts) < 2) {
+			return leftmost;
+		}
+		KeywordTail tail = KeywordTail.of(parts, start, "__bio");
+		// A lambda stays in its place, and is counted as a call.
+		return callCount(tail.parts()) < 2 ? tail.wrap(listToCons(tail.parts())) : null;
+	}
+
+	/**
+	 * An option plist with the leftmost pair of each option. In a macro's spec that is
+	 * all there is to it: the macro drops the other forms, unevaluated.
+	 */
+	private static List<LispVal> leftmostOptions(List<LispVal> options) {
+		List<LispVal> kept = new ArrayList<>();
+		java.util.Set<String> seen = new java.util.HashSet<>();
+		for (int i = 0; i < options.size(); i += 2) {
+			if (i + 1 == options.size()) {
+				// A key without a value, for the operator to refuse.
+				kept.add(options.get(i));
+			}
+			else if (!(options.get(i) instanceof LispSymbol key) || seen.add(key.name())) {
+				kept.add(options.get(i));
+				kept.add(options.get(i + 1));
+			}
+		}
+		return kept;
 	}
 
 	/**
@@ -7313,6 +7353,29 @@ public final class LispMacroExpander {
 				rewritten.set(i + 1, new LispSymbol(name));
 			}
 			return new KeywordTail(rewritten, names, inits);
+		}
+
+		/**
+		 * Reads the tail of a call that spells a keyword more than once, keeping the
+		 * leftmost pair of each; what the others hold is bound like the rest.
+		 * @param parts the call's elements
+		 * @param start the index its keyword tail begins at
+		 * @param prefix the expansion's variable prefix
+		 * @return the tail, or null when each keyword stands once (or the tail is no list
+		 * of pairs)
+		 */
+		static @Nullable KeywordTail leftmost(List<LispVal> parts, int start, String prefix) {
+			if (parts.size() < start + 4 || (parts.size() - start) % 2 != 0) {
+				return null;
+			}
+			List<LispVal> options = parts.subList(start, parts.size());
+			if (leftmostOptions(options).size() == options.size()) {
+				return null;
+			}
+			KeywordTail tail = of(parts, start, prefix);
+			List<LispVal> once = new ArrayList<>(tail.parts.subList(0, start));
+			once.addAll(leftmostOptions(tail.parts.subList(start, tail.parts.size())));
+			return new KeywordTail(once, tail.names, tail.inits);
 		}
 
 		/** The call, with every hoisted form replaced by the variable it bound to. */
@@ -8253,7 +8316,7 @@ public final class LispMacroExpander {
 				listToCons(List.of(new LispSymbol(LispNames.QUOTE), listToCons(List.of(new LispChar(' '),
 						new LispChar('\t'), new LispChar('\n'), new LispChar('\r'), new LispChar((char) 12))))));
 		LispVal pastEnd = mvCall(LispNames.GE, i, end);
-		LispVal skipWhitespace = piDo(mvCall(LispNames.OR, pastEnd, makeNot(atWhitespace)), List.of(advance));
+		LispVal skipWhitespace = piDo(mvCall(LispNames.OR, pastEnd, makeNot(atWhitespace)), advance);
 		// (if (< i end) (if (eql c #\+) advance (if (eql c #\-) (sign -1; advance))))
 		LispVal signStep = makeIf(mvCall(LispNames.LT, i, end),
 				makeIf(mvCall(LispNames.EQL, charAt, new LispChar('+')), advance,
@@ -8265,8 +8328,8 @@ public final class LispMacroExpander {
 		LispVal digitTest = mvCall(LispNames.OR, pastEnd,
 				makeNot(piSetq(digit, mvCall(LispNames.DIGIT_CHAR_P, charAt, radix))));
 		LispVal digitLoop = piDo(digitTest,
-				List.of(piSetq(acc, mvCall(LispNames.ADD, mvCall(LispNames.MUL, acc, radix), digit)),
-						piSetq(saw, LispTrue.INSTANCE), advance));
+				piSetq(acc, mvCall(LispNames.ADD, mvCall(LispNames.MUL, acc, radix), digit)),
+				piSetq(saw, LispTrue.INSTANCE), advance);
 		LispVal result = mvCall(LispNames.VALUES, mvCall(LispNames.MUL, sign, acc), i);
 		LispVal junkError = callOf(LispNames.PARSE_ERROR_INTERNAL,
 				formatMessagePieces("parse-integer: junk in string ~s", List.of(str)));
@@ -8346,14 +8409,9 @@ public final class LispMacroExpander {
 		return listToCons(List.of(new LispSymbol(LispNames.SETQ), var, value));
 	}
 
-	/** Builds a body-only {@code (do () (endTest nil) body...)} loop, pre-expanded. */
-	private static LispVal piDo(LispVal endTest, List<LispVal> body) {
-		List<LispVal> doParts = new java.util.ArrayList<>();
-		doParts.add(new LispSymbol(LispNames.DO));
-		doParts.add(LispNil.INSTANCE);
-		doParts.add(listToCons(List.of(endTest, LispNil.INSTANCE)));
-		doParts.addAll(body);
-		return expandDo((LispCons) listToCons(doParts));
+	/** The {@link #scanLoop} of an end test and a body alone. */
+	private static LispVal piDo(LispVal endTest, LispVal... body) {
+		return scanLoop(LispNil.INSTANCE, listToCons(List.of(endTest, LispNil.INSTANCE)), body);
 	}
 
 	/**
@@ -8548,7 +8606,7 @@ public final class LispMacroExpander {
 		LispSymbol answer = new LispSymbol("__pos_answer");
 		LispVal yield = choice != null ? answer : resultKind == PositionResult.ELEMENT ? elemForm : idx;
 		LispVal recordFound = listToCons(List.of(new LispSymbol(LispNames.SETQ), found, yield));
-		LispVal onHit = fromEndForm == null ? makeReturn(yield) : makeIf(fromv, recordFound, makeReturn(yield));
+		LispVal onHit = fromEndForm == null ? exitScan(yield) : makeIf(fromv, recordFound, exitScan(yield));
 		LispVal body;
 		if (choice != null) {
 			body = makeLet(elem.name(), elemRead,
@@ -8557,8 +8615,7 @@ public final class LispMacroExpander {
 		else {
 			body = makeIf(match, onHit, LispNil.INSTANCE);
 		}
-		LispVal scan = expandDo(
-				(LispCons) listToCons(List.of(new LispSymbol(LispNames.DO), bindings, endClause, body)));
+		LispVal scan = exitingScanLoop(bindings, endClause, body);
 		LispVal result = makeLet(hit.name(), scan, makeIf(hit, hit, found));
 		result = makeLet(found.name(), LispNil.INSTANCE, result);
 		if (fromEndForm != null) {
@@ -8906,7 +8963,7 @@ public final class LispMacroExpander {
 							LispNil.INSTANCE, listToCons(List.of(new LispSymbol(LispNames.CONS), cell, acc))))));
 			LispVal endClause = listToCons(
 					List.of(callOf(LispNames.ATOM, cell), makeIf(this.fromEnd, acc, nreverseListForm(acc))));
-			return expandDo((LispCons) listToCons(List.of(new LispSymbol(LispNames.DO), bindings, endClause)));
+			return scanLoop(bindings, endClause);
 		}
 
 		// The forward :start, 0 when absent, else the start as given: wrap's bounds check
@@ -8981,9 +9038,11 @@ public final class LispMacroExpander {
 	// an odd tail and a wrong count program-errors the CALL signals, so the interpreter's
 	// handler-case sees them and the compiled backends keep the program compilable,
 	// signaling at the call site (the undefined-function precedent). The form inherits
-	// the call's position so a compile-time warning can name it.
+	// the call's position so a compile-time warning can name it. A well-formed tail that
+	// repeats a keyword answers the call it reduces to, so no expansion reads one.
 	private static @Nullable LispVal keywordTailError(LispCons call, String name, List<LispVal> parts, int start) {
-		return programErrorOrNull(call, BuiltinKeywords.problem(name, parts, start));
+		LispVal error = programErrorOrNull(call, BuiltinKeywords.problem(name, parts, start));
+		return error != null ? error : leftmostKeywords(call, start);
 	}
 
 	private static @Nullable LispVal programErrorOrNull(LispCons call, @Nullable String problem) {
@@ -9461,8 +9520,7 @@ public final class LispMacroExpander {
 		LispVal increment = listToCons(List.of(new LispSymbol(LispNames.SETQ), n,
 				listToCons(List.of(new LispSymbol(LispNames.ADD), n, new LispInteger(1)))));
 		LispVal body = scan.select(matchOf.apply(scan.elementOf(cur)), increment, LispNil.INSTANCE, true);
-		LispVal loop = scan.wrap(expandDo(
-				(LispCons) listToCons(List.of(new LispSymbol(LispNames.DO), listToCons(bindings), endClause, body))));
+		LispVal loop = scan.wrap(scanLoop(listToCons(bindings), endClause, body));
 		if (bounds.absent()) {
 			return loop;
 		}
@@ -9506,9 +9564,8 @@ public final class LispMacroExpander {
 		LispVal comparison = testMatchForm(testForm, key, keyedForm(keyForm, callOf(LispNames.CAR, pair)));
 		LispVal match = listToCons(List.of(new LispSymbol(LispNames.AND),
 				listToCons(List.of(new LispSymbol(LispNames.CONSP), pair)), comparison));
-		LispVal body = makeIf(match, makeReturn(pair), LispNil.INSTANCE);
-		return tail
-			.wrap(expandDo((LispCons) listToCons(List.of(new LispSymbol(LispNames.DO), bindings, endClause, body))));
+		LispVal body = makeIf(match, exitScan(pair), LispNil.INSTANCE);
+		return tail.wrap(exitingScanLoop(bindings, endClause, body));
 	}
 
 	/**
@@ -9541,9 +9598,8 @@ public final class LispMacroExpander {
 		LispVal endClause = listScanEnd(cur, parts.get(2), LispNames.MEMBER_IF);
 		LispVal test = listToCons(
 				List.of(new LispSymbol(LispNames.FUNCALL), pred, keyedForm(keyForm, callOf(LispNames.CAR, cur))));
-		LispVal body = makeIf(test, makeReturn(cur), LispNil.INSTANCE);
-		return tail
-			.wrap(expandDo((LispCons) listToCons(List.of(new LispSymbol(LispNames.DO), bindings, endClause, body))));
+		LispVal body = makeIf(test, exitScan(cur), LispNil.INSTANCE);
+		return tail.wrap(exitingScanLoop(bindings, endClause, body));
 	}
 
 	/**
@@ -9576,9 +9632,8 @@ public final class LispMacroExpander {
 		LispVal match = listToCons(List.of(new LispSymbol(LispNames.AND),
 				listToCons(List.of(new LispSymbol(LispNames.CONSP), pair)), listToCons(List
 					.of(new LispSymbol(LispNames.FUNCALL), pred, keyedForm(keyForm, callOf(LispNames.CAR, pair))))));
-		LispVal body = makeIf(match, makeReturn(pair), LispNil.INSTANCE);
-		return tail
-			.wrap(expandDo((LispCons) listToCons(List.of(new LispSymbol(LispNames.DO), bindings, endClause, body))));
+		LispVal body = makeIf(match, exitScan(pair), LispNil.INSTANCE);
+		return tail.wrap(exitingScanLoop(bindings, endClause, body));
 	}
 
 	/**
@@ -9706,9 +9761,8 @@ public final class LispMacroExpander {
 		LispVal match = listToCons(List.of(new LispSymbol(LispNames.AND),
 				listToCons(List.of(new LispSymbol(LispNames.CONSP), pair)), listToCons(List
 					.of(new LispSymbol(LispNames.FUNCALL), pred, keyedForm(keyForm, callOf(LispNames.CDR, pair))))));
-		LispVal body = makeIf(match, makeReturn(pair), LispNil.INSTANCE);
-		return tail
-			.wrap(expandDo((LispCons) listToCons(List.of(new LispSymbol(LispNames.DO), bindings, endClause, body))));
+		LispVal body = makeIf(match, exitScan(pair), LispNil.INSTANCE);
+		return tail.wrap(exitingScanLoop(bindings, endClause, body));
 	}
 
 	/**
@@ -9718,10 +9772,8 @@ public final class LispMacroExpander {
 	 * {@code getf} is a FUNCTION in CL, so the default is evaluated whether or not the
 	 * indicator is found: it is bound in front of the loop (evaluated once) rather than
 	 * left in the result position, where a hit would skip it and the compile paths would
-	 * diverge from the interpreter's eager argument evaluation. The bindings are a
-	 * {@code let} around the {@code do} and not its own: a {@code (return)} written in an
-	 * argument leaves the program's block. A literal symbol is compared where it stands,
-	 * needing no variable. The partner of {@code remf}.
+	 * diverge from the interpreter's eager argument evaluation. A literal symbol is
+	 * compared where it stands, needing no variable. The partner of {@code remf}.
 	 * @param cons the getf expression
 	 * @return the expanded expression
 	 */
@@ -9775,10 +9827,9 @@ public final class LispMacroExpander {
 	private static LispVal getfScan(LispSymbol cur, LispVal key, LispVal dflt) {
 		LispSymbol rest = new LispSymbol("__getf_rest");
 		LispVal pair = makeLet(rest.name(), callOf(LispNames.CDR, cur),
-				makeIf(callOf(LispNames.EQL, callOf(LispNames.CAR, cur), key), makeReturn(callOf(LispNames.CAR, rest)),
+				makeIf(callOf(LispNames.EQL, callOf(LispNames.CAR, cur), key), exitScan(callOf(LispNames.CAR, rest)),
 						listToCons(List.of(new LispSymbol(LispNames.SETQ), cur, callOf(LispNames.CDR, rest)))));
-		return expandDo((LispCons) listToCons(List.of(new LispSymbol(LispNames.DO), LispNil.INSTANCE,
-				listToCons(List.of(callOf(LispNames.NULL, cur), dflt)), pair)));
+		return exitingScanLoop(LispNil.INSTANCE, listToCons(List.of(callOf(LispNames.NULL, cur), dflt)), pair);
 	}
 
 	/**
@@ -9902,7 +9953,7 @@ public final class LispMacroExpander {
 		LispVal keep = listToCons(List.of(new LispSymbol(LispNames.SETQ), acc,
 				listToCons(List.of(new LispSymbol(LispNames.CONS), callOf(LispNames.CAR, cur), acc))));
 		LispVal body = makeIf(dup, LispNil.INSTANCE, keep);
-		return expandDo((LispCons) listToCons(List.of(new LispSymbol(LispNames.DO), bindings, endClause, body)));
+		return scanLoop(bindings, endClause, body);
 	}
 
 	/**
@@ -9949,8 +10000,7 @@ public final class LispMacroExpander {
 		scan.addBindings(bindings);
 		LispVal endClause = listToCons(List.of(callOf(LispNames.ATOM, cur), scan.finish(acc)));
 		LispVal body = scan.select(dup, LispNil.INSTANCE, keep, true);
-		LispVal loop = scan.wrap(expandDo(
-				(LispCons) listToCons(List.of(new LispSymbol(LispNames.DO), listToCons(bindings), endClause, body))));
+		LispVal loop = scan.wrap(scanLoop(listToCons(bindings), endClause, body));
 		// The direction binds OUTSIDE the scan's own let chain; every value in it is a
 		// variable or a literal by now (KeywordTail hoisted the rest in source order), so
 		// nothing here can move an evaluation.
@@ -9990,8 +10040,7 @@ public final class LispMacroExpander {
 				List.of(listToCons(List.of(len, new LispInteger(0), fmtCall(LispNames.ADD, len, new LispInteger(1)))),
 						listToCons(List.of(probe, list, callOf(LispNames.CDR, probe)))));
 		LispVal lengthEnd = listToCons(List.of(callOf(LispNames.ATOM, probe), fmtCall(LispNames.SUB, len, count)));
-		LispVal kept = expandDo((LispCons) listToCons(
-				List.of(new LispSymbol(LispNames.DO), lengthBindings, lengthEnd, LispNil.INSTANCE)));
+		LispVal kept = scanLoop(lengthBindings, lengthEnd, LispNil.INSTANCE);
 		// (do ((__butlast_acc nil) (__butlast_keep k (- __butlast_keep 1))
 		// (__butlast_cur l (cdr __butlast_cur)))
 		// ((<= __butlast_keep 0) (nreverse __butlast_acc))
@@ -10002,8 +10051,7 @@ public final class LispMacroExpander {
 		LispVal copyEnd = listToCons(List.of(fmtCall(LispNames.LE, keep, new LispInteger(0)), nreverseListForm(acc)));
 		LispVal copyBody = listToCons(List.of(new LispSymbol(LispNames.SETQ), acc,
 				listToCons(List.of(new LispSymbol(LispNames.CONS), callOf(LispNames.CAR, cur), acc))));
-		LispVal copy = expandDo(
-				(LispCons) listToCons(List.of(new LispSymbol(LispNames.DO), copyBindings, copyEnd, copyBody)));
+		LispVal copy = scanLoop(copyBindings, copyEnd, copyBody);
 		// Both operands bind OUTSIDE, in call order: the list is walked twice and the
 		// count is read once per element of the copy loop.
 		LispVal bindings = listToCons(
@@ -10038,7 +10086,7 @@ public final class LispMacroExpander {
 		LispVal endClause = listToCons(List.of(endTest, nreverseListForm(acc)));
 		LispVal body = listToCons(List.of(new LispSymbol(LispNames.SETQ), acc,
 				listToCons(List.of(new LispSymbol(LispNames.CONS), callOf(LispNames.CAR, cur), acc))));
-		return expandDo((LispCons) listToCons(List.of(new LispSymbol(LispNames.DO), bindings, endClause, body)));
+		return scanLoop(bindings, endClause, body);
 	}
 
 	/**
@@ -10303,7 +10351,7 @@ public final class LispMacroExpander {
 				List.of(listToCons(List.of(i, checked, iStep)), listToCons(List.of(acc, LispNil.INSTANCE, accStep))));
 		LispVal endTest = listToCons(List.of(new LispSymbol(LispNames.LE), i, new LispInteger(0)));
 		LispVal endClause = listToCons(List.of(endTest, acc));
-		LispVal loop = expandDo((LispCons) listToCons(List.of(new LispSymbol(LispNames.DO), bindings, endClause)));
+		LispVal loop = scanLoop(bindings, endClause);
 		if (element == null) {
 			return loop;
 		}
@@ -10402,8 +10450,7 @@ public final class LispMacroExpander {
 		LispVal prepend = listToCons(List.of(new LispSymbol(LispNames.SETQ), acc,
 				listToCons(List.of(new LispSymbol(LispNames.CONS), elem, acc))));
 		LispVal body = makeIf(match, LispNil.INSTANCE, prepend);
-		LispVal scan = expandDo(
-				(LispCons) listToCons(List.of(new LispSymbol(LispNames.DO), bindings, endClause, body)));
+		LispVal scan = scanLoop(bindings, endClause, body);
 		if (!bindFirst) {
 			return tail.wrap(scan);
 		}
@@ -10448,8 +10495,7 @@ public final class LispMacroExpander {
 		LispVal collect = listToCons(List.of(new LispSymbol(LispNames.SETQ), acc,
 				listToCons(List.of(new LispSymbol(LispNames.CONS), elem, acc))));
 		LispVal body = makeIf(match, collect, LispNil.INSTANCE);
-		return tail
-			.wrap(expandDo((LispCons) listToCons(List.of(new LispSymbol(LispNames.DO), bindings, endClause, body))));
+		return tail.wrap(scanLoop(bindings, endClause, body));
 	}
 
 	/**
@@ -10487,8 +10533,7 @@ public final class LispMacroExpander {
 		LispVal collect = listToCons(List.of(new LispSymbol(LispNames.SETQ), acc,
 				listToCons(List.of(new LispSymbol(LispNames.CONS), elem, acc))));
 		LispVal body = makeIf(match, LispNil.INSTANCE, collect);
-		return tail
-			.wrap(expandDo((LispCons) listToCons(List.of(new LispSymbol(LispNames.DO), bindings, endClause, body))));
+		return tail.wrap(scanLoop(bindings, endClause, body));
 	}
 
 	/**
@@ -10523,9 +10568,8 @@ public final class LispMacroExpander {
 		LispVal endClause = listScanEndThen(cur, parts.get(1), LispNames.SUBSETP, LispTrue.INSTANCE);
 		LispVal elem = callOf(LispNames.CAR, cur);
 		LispVal match = memberCallForm(keyedForm(keyForm, elem), b, testForm, keyForm);
-		LispVal body = makeIf(match, LispNil.INSTANCE, makeReturn(LispNil.INSTANCE));
-		return tail
-			.wrap(expandDo((LispCons) listToCons(List.of(new LispSymbol(LispNames.DO), bindings, endClause, body))));
+		LispVal body = makeIf(match, LispNil.INSTANCE, exitScan(LispNil.INSTANCE));
+		return tail.wrap(exitingScanLoop(bindings, endClause, body));
 	}
 
 	/**
@@ -10606,18 +10650,14 @@ public final class LispMacroExpander {
 			endTest = listToCons(orParts);
 		}
 		LispVal call = listToCons(callArgs);
-		List<LispVal> form = new java.util.ArrayList<>();
-		form.add(new LispSymbol(LispNames.DO));
-		form.add(listToCons(bindings));
-		form.add(listToCons(List.of(endTest, every ? LispTrue.INSTANCE : LispNil.INSTANCE)));
+		LispVal endClause = listToCons(List.of(endTest, every ? LispTrue.INSTANCE : LispNil.INSTANCE));
 		if (every) {
-			form.add(makeIf(call, LispNil.INSTANCE, makeReturn(LispNil.INSTANCE)));
+			return exitingScanLoop(listToCons(bindings), endClause,
+					makeIf(call, LispNil.INSTANCE, exitScan(LispNil.INSTANCE)));
 		}
-		else {
-			form.add(listToCons(List.of(new LispSymbol(LispNames.SETQ), res, call)));
-			form.add(makeIf(res, makeReturn(res), LispNil.INSTANCE));
-		}
-		return expandDo((LispCons) listToCons(form));
+		return exitingScanLoop(listToCons(bindings), endClause,
+				listToCons(List.of(new LispSymbol(LispNames.SETQ), res, call)),
+				makeIf(res, exitScan(res), LispNil.INSTANCE));
 	}
 
 	/**
@@ -11314,8 +11354,7 @@ public final class LispMacroExpander {
 		LispVal keep = listToCons(List.of(new LispSymbol(LispNames.SETQ), acc,
 				listToCons(List.of(new LispSymbol(LispNames.CONS), element, acc))));
 		LispVal body = scan.select(match, LispNil.INSTANCE, keep, !keepWhenMatch);
-		return scan.wrap(expandDo(
-				(LispCons) listToCons(List.of(new LispSymbol(LispNames.DO), listToCons(bindings), endClause, body))));
+		return scan.wrap(scanLoop(listToCons(bindings), endClause, body));
 	}
 
 	/**
@@ -11338,8 +11377,7 @@ public final class LispMacroExpander {
 		LispVal chosen = scan.select(matchOf.apply(element), newItem, element, replaceWhenMatch);
 		LispVal body = listToCons(List.of(new LispSymbol(LispNames.SETQ), acc,
 				listToCons(List.of(new LispSymbol(LispNames.CONS), chosen, acc))));
-		return scan.wrap(expandDo(
-				(LispCons) listToCons(List.of(new LispSymbol(LispNames.DO), listToCons(bindings), endClause, body))));
+		return scan.wrap(scanLoop(listToCons(bindings), endClause, body));
 	}
 
 	/**
@@ -11375,8 +11413,7 @@ public final class LispMacroExpander {
 		LispVal endClause = listToCons(List.of(callOf(LispNames.ATOM, cur), list));
 		LispVal replace = listToCons(List.of(new LispSymbol(LispNames.RPLACA), scan.cellOf(cur), newItem));
 		LispVal body = scan.select(matchOf.apply(scan.elementOf(cur)), replace, LispNil.INSTANCE, replaceWhenMatch);
-		return scan.wrap(expandDo(
-				(LispCons) listToCons(List.of(new LispSymbol(LispNames.DO), listToCons(bindings), endClause, body))));
+		return scan.wrap(scanLoop(listToCons(bindings), endClause, body));
 	}
 
 	/**
@@ -11506,6 +11543,14 @@ public final class LispMacroExpander {
 		LispVal var = specParts.get(0);
 		LispVal filename = specParts.get(1);
 		List<LispVal> options = specParts.subList(2, specParts.size());
+		// The options are open's arguments, so a repeated one is as in a call; a plist
+		// built at run time (a computed key) is read by getf, leftmost first.
+		KeywordTail leftmost = hasComputedOpenOptionKey(options) ? null : KeywordTail.leftmost(specParts, 2, "__kwl");
+		if (leftmost != null) {
+			List<LispVal> once = new ArrayList<>(parts);
+			once.set(1, listToCons(leftmost.parts()));
+			return leftmost.wrap(expandWithOpenFile((LispCons) listToCons(once), unwindProtect, admission));
+		}
 		if (admission.nativeOpen() && (hasComputedOpenOptionKey(options) || hasUnknownOpenOptionKey(options)
 				|| hasRuntimeOpenOption(options) || needsOpenExistenceGuard(options))) {
 			// The interpreter's open reads every option itself (CLHS: with-open-file
@@ -12774,13 +12819,14 @@ public final class LispMacroExpander {
 		List<LispVal> specParts = spec.toList();
 		LispVal stringForm = specParts.size() >= 2 ? specParts.get(1) : LispNil.INSTANCE;
 		LispVal elementType = null;
-		for (int i = 2; i < specParts.size(); i += 2) {
-			if (i + 1 >= specParts.size() || !(specParts.get(i) instanceof LispSymbol key)
-					|| !LispNames.ELEMENT_TYPE_KEYWORD.equals(key.name()) || elementType != null) {
+		List<LispVal> options = leftmostOptions(specParts.subList(Math.min(2, specParts.size()), specParts.size()));
+		for (int i = 0; i < options.size(); i += 2) {
+			if (i + 1 >= options.size() || !(options.get(i) instanceof LispSymbol key)
+					|| !LispNames.ELEMENT_TYPE_KEYWORD.equals(key.name())) {
 				return callTimeUnsupportedStub(LispNames.WITH_OUTPUT_TO_STRING
 						+ " expects a (var &optional string-form &key element-type) spec, got " + spec.print());
 			}
-			elementType = specParts.get(i + 1);
+			elementType = options.get(i + 1);
 		}
 		LispVal openCall = listToCons(List.of(new LispSymbol(LispNames.MAKE_STRING_OUTPUT_STREAM_INTERNAL)));
 		if (stringForm != LispNil.INSTANCE) {
@@ -13191,23 +13237,17 @@ public final class LispMacroExpander {
 		LispVal index = null;
 		LispVal start = null;
 		LispVal end = null;
-		for (int i = 2; i < specParts.size(); i += 2) {
-			String key = i + 1 < specParts.size() && specParts.get(i) instanceof LispSymbol sym ? sym.name() : "";
-			boolean rejected = switch (key) {
-				case ":INDEX" -> index != null;
-				case ":START" -> start != null;
-				case ":END" -> end != null;
-				default -> true;
-			};
-			if (rejected) {
-				return callTimeUnsupportedStub(LispNames.WITH_INPUT_FROM_STRING
-						+ " expects a (var string &key index start end) spec, got " + spec.print());
-			}
-			LispVal value = specParts.get(i + 1);
+		List<LispVal> options = leftmostOptions(specParts.subList(2, specParts.size()));
+		for (int i = 0; i < options.size(); i += 2) {
+			String key = i + 1 < options.size() && options.get(i) instanceof LispSymbol sym ? sym.name() : "";
 			switch (key) {
-				case ":INDEX" -> index = value;
-				case ":START" -> start = value;
-				default -> end = value;
+				case ":INDEX" -> index = options.get(i + 1);
+				case ":START" -> start = options.get(i + 1);
+				case ":END" -> end = options.get(i + 1);
+				default -> {
+					return callTimeUnsupportedStub(LispNames.WITH_INPUT_FROM_STRING
+							+ " expects a (var string &key index start end) spec, got " + spec.print());
+				}
 			}
 		}
 		LispVal bodyExpr = prognOrNil(parts.subList(2, parts.size()));
@@ -15755,8 +15795,8 @@ public final class LispMacroExpander {
 		if (parts.size() < 3 || parts.size() % 2 == 0) {
 			throw new IllegalArgumentException("fill expects (fill sequence item [:start s] [:end e])");
 		}
-		// The bindings below take :start before :end; a call spelling them otherwise, or
-		// one twice, evaluates its forms in its own order first.
+		// The bindings below take :start before :end; a call spelling them otherwise
+		// evaluates its forms in its own order first.
 		KeywordTail order = keywordsInOrder(parts, FILL_KEYWORDS, 3) || callCount(parts) < 2 ? null
 				: KeywordTail.of(parts, 3, "__fllo");
 		if (order != null) {
@@ -16569,7 +16609,7 @@ public final class LispMacroExpander {
 			throw new UnsupportedOperationException(
 					LispNames.UIOP_WITH_TEMPORARY_FILE_QUALIFIED + " expects an option plist as the first argument");
 		}
-		List<LispVal> options = parts.get(1) instanceof LispCons spec ? spec.toList() : List.of();
+		List<LispVal> options = parts.get(1) instanceof LispCons spec ? leftmostOptions(spec.toList()) : List.of();
 		LispVal streamVar = null;
 		LispVal pathVar = null;
 		LispVal directory = LispNil.INSTANCE;
@@ -17270,14 +17310,15 @@ public final class LispMacroExpander {
 		List<LispVal> specParts = spec.toList();
 		LispVal pathname = variable;
 		LispVal defaults = new LispSymbol(LispNames.DEFAULT_PATHNAME_DEFAULTS_VAR);
-		for (int i = 1; i + 1 < specParts.size(); i += 2) {
-			if (!(specParts.get(i) instanceof LispSymbol key)) {
+		List<LispVal> options = leftmostOptions(specParts.subList(1, specParts.size()));
+		for (int i = 0; i + 1 < options.size(); i += 2) {
+			if (!(options.get(i) instanceof LispSymbol key)) {
 				throw new UnsupportedOperationException(UiopExports.qualified(LispNames.WITH_ENOUGH_PATHNAME)
 						+ " expects keyword options: " + cons.print());
 			}
 			switch (key.name()) {
-				case ":PATHNAME" -> pathname = specParts.get(i + 1);
-				case ":DEFAULTS" -> defaults = specParts.get(i + 1);
+				case ":PATHNAME" -> pathname = options.get(i + 1);
+				case ":DEFAULTS" -> defaults = options.get(i + 1);
 				default -> throw new UnsupportedOperationException(UiopExports.qualified(LispNames.WITH_ENOUGH_PATHNAME)
 						+ " unknown option " + key.name() + ": " + cons.print());
 			}
@@ -21620,6 +21661,10 @@ public final class LispMacroExpander {
 		if (keywordError != null) {
 			return keywordError;
 		}
+		LispVal ordered = boundsInCallOrder(cons, i);
+		if (ordered != null) {
+			return ordered;
+		}
 		LispVal startExpr = null;
 		LispVal endExpr = null;
 		// CL: the FIRST occurrence of a keyword is the one that counts, and a true
@@ -21748,6 +21793,9 @@ public final class LispMacroExpander {
 		LispVal start = null;
 		LispVal end = null;
 		LispVal tailError = keywordTailError(cons, op, parts, 3);
+		if (tailError == null) {
+			tailError = boundsInCallOrder(cons, 3);
+		}
 		for (int i = 3; tailError == null && i + 1 < parts.size(); i += 2) {
 			if (!(parts.get(i) instanceof LispSymbol key)) {
 				tailError = callTimeUnsupportedStub(
@@ -29242,17 +29290,14 @@ public final class LispMacroExpander {
 				|| parts.size() % 2 != 0) {
 			return false;
 		}
-		boolean textControl = false;
 		for (int i = 2; i + 1 < parts.size(); i += 2) {
 			if (!(parts.get(i) instanceof LispSymbol key) || !key.isKeyword()
 					|| ":FORMAT-ARGUMENTS".equals(key.name())) {
 				return false;
 			}
-			if (":FORMAT-CONTROL".equals(key.name())) {
-				textControl = textControlOfVariable(parts.get(i + 1)) != null;
-			}
 		}
-		return textControl;
+		LispVal control = keywordValue(parts, 2, ":FORMAT-CONTROL");
+		return control != null && textControlOfVariable(control) != null;
 	}
 
 	/**
@@ -41251,7 +41296,7 @@ public final class LispMacroExpander {
 		LispVal nSpec = listToCons(List.of(n, new LispInteger(1),
 				listToCons(List.of(new LispSymbol(LispNames.MUL), n, callOf(LispNames.CAR, d)))));
 		LispVal end = listToCons(List.of(callOf(LispNames.NULL, d), n));
-		return listToCons(List.of(new LispSymbol(LispNames.DO), listToCons(List.of(dSpec, nSpec)), end));
+		return scanLoop(listToCons(List.of(dSpec, nSpec)), end);
 	}
 
 	/**
@@ -41383,6 +41428,10 @@ public final class LispMacroExpander {
 		LispVal keywordError = programErrorOrNull(cons, BuiltinKeywords.problem(LispNames.ADJUST_ARRAY, judged, 3));
 		if (keywordError != null) {
 			return keywordError;
+		}
+		LispVal leftmost = leftmostKeywords(cons, 3);
+		if (leftmost != null) {
+			return leftmost;
 		}
 		LispVal initExpr = null;
 		boolean initGiven = false;
@@ -42825,9 +42874,8 @@ public final class LispMacroExpander {
 		LispVal comparison = testMatchForm(testForm, key, keyedForm(keyForm, callOf(LispNames.CDR, pair)));
 		LispVal match = listToCons(List.of(new LispSymbol(LispNames.AND),
 				listToCons(List.of(new LispSymbol(LispNames.CONSP), pair)), comparison));
-		LispVal body = makeIf(match, makeReturn(pair), LispNil.INSTANCE);
-		return tail
-			.wrap(expandDo((LispCons) listToCons(List.of(new LispSymbol(LispNames.DO), bindings, endClause, body))));
+		LispVal body = makeIf(match, exitScan(pair), LispNil.INSTANCE);
+		return tail.wrap(exitingScanLoop(bindings, endClause, body));
 	}
 
 	/**
@@ -42862,7 +42910,7 @@ public final class LispMacroExpander {
 				List.of(new LispSymbol(LispNames.CONS), callOf(LispNames.CAR, keys), callOf(LispNames.CAR, data)));
 		LispVal body = listToCons(List.of(new LispSymbol(LispNames.SETQ), acc,
 				listToCons(List.of(new LispSymbol(LispNames.CONS), pair, acc))));
-		return expandDo((LispCons) listToCons(List.of(new LispSymbol(LispNames.DO), bindings, endClause, body)));
+		return scanLoop(bindings, endClause, body);
 	}
 
 	/**
@@ -42892,7 +42940,7 @@ public final class LispMacroExpander {
 		LispVal copied = makeIf(listToCons(List.of(new LispSymbol(LispNames.CONSP), element)), copiedPair, element);
 		LispVal body = listToCons(List.of(new LispSymbol(LispNames.SETQ), acc,
 				listToCons(List.of(new LispSymbol(LispNames.CONS), copied, acc))));
-		return expandDo((LispCons) listToCons(List.of(new LispSymbol(LispNames.DO), bindings, endClause, body)));
+		return scanLoop(bindings, endClause, body);
 	}
 
 	/**
@@ -43066,8 +43114,7 @@ public final class LispMacroExpander {
 		List<LispVal> endClause = new java.util.ArrayList<>();
 		endClause.add(endTest);
 		endClause.addAll(result);
-		LispVal loop = expandDo((LispCons) listToCons(
-				List.of(new LispSymbol(LispNames.DO), listToCons(bindings), listToCons(endClause), body)));
+		LispVal loop = scanLoop(listToCons(bindings), listToCons(endClause), body);
 		return wrapMapListGuard(fn, parts.get(1), lists, parts.subList(2, parts.size()), loop);
 	}
 
@@ -43671,8 +43718,7 @@ public final class LispMacroExpander {
 
 		LispVal endTest = listToCons(List.of(new LispSymbol(LispNames.GE), iVar, nVar));
 		LispVal endClause = listToCons(List.of(endTest, resultForm));
-		LispVal doStar = listToCons(List.of(new LispSymbol(LispNames.DO_STAR), listToCons(bindings), endClause));
-		return expandDoStar((LispCons) doStar);
+		return doLoop(listToCons(bindings), endClause, List.of(), List.of(), true);
 	}
 
 	/**
@@ -45992,12 +46038,8 @@ public final class LispMacroExpander {
 			throw new IllegalArgumentException(
 					LispNames.PRINT_UNREADABLE_OBJECT + " expects (object stream &key type identity): " + cons.print());
 		}
-		LispVal typeArg = LispNil.INSTANCE;
-		for (int i = 2; i + 1 < spec.size(); i += 2) {
-			if (spec.get(i) instanceof LispSymbol kw && ":TYPE".equals(kw.name())) {
-				typeArg = spec.get(i + 1);
-			}
-		}
+		LispVal typeOption = keywordValue(spec, 2, ":TYPE");
+		LispVal typeArg = typeOption == null ? LispNil.INSTANCE : typeOption;
 		LispSymbol obj = new LispSymbol(PUO_OBJ_VAR);
 		LispSymbol stream = new LispSymbol(PUO_STREAM_VAR);
 		List<LispVal> body = new java.util.ArrayList<>();
@@ -49414,6 +49456,10 @@ public final class LispMacroExpander {
 		if (keywordError != null) {
 			return keywordError;
 		}
+		LispVal leftmost = leftmostKeywords(cons, 2);
+		if (leftmost != null) {
+			return leftmost;
+		}
 		LispSymbol objectVar = new LispSymbol("__wts" + MV_COUNTER.getAndIncrement());
 		List<LispVal> bindings = new java.util.ArrayList<>();
 		boolean picksConversion = false;
@@ -50829,7 +50875,7 @@ public final class LispMacroExpander {
 	 * @param elementType the {@code :element-type} value expression
 	 * @return true when the designator is only known at run time
 	 */
-	private static boolean isRuntimeElementType(LispVal elementType) {
+	public static boolean isRuntimeElementType(LispVal elementType) {
 		if (elementType instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol q && LispNames.QUOTE.equals(q.name())) {
 				return false;
@@ -50915,17 +50961,8 @@ public final class LispMacroExpander {
 		if (parts.size() < 2) {
 			return null;
 		}
-		LispVal elementType = null;
-		List<LispVal> others = new java.util.ArrayList<>();
-		for (int i = 2; i + 1 < parts.size(); i += 2) {
-			if (parts.get(i) instanceof LispSymbol kw && LispNames.ELEMENT_TYPE_KEYWORD.equals(kw.name())) {
-				elementType = parts.get(i + 1);
-			}
-			else {
-				others.add(parts.get(i));
-				others.add(parts.get(i + 1));
-			}
-		}
+		LispVal elementType = keywordValue(parts, 2, LispNames.ELEMENT_TYPE_KEYWORD);
+		List<LispVal> others = withoutKeyword(parts.subList(2, parts.size()), LispNames.ELEMENT_TYPE_KEYWORD);
 		if (elementType == null || !isRuntimeElementType(elementType)) {
 			return null;
 		}
@@ -51078,17 +51115,9 @@ public final class LispMacroExpander {
 			// never does.
 			if (cons.car() instanceof LispSymbol head && LispNames.MAKE_ARRAY.equals(head.unqualifiedName())) {
 				List<LispVal> parts = cons.toList();
-				LispVal elementType = null;
-				List<LispVal> others = new java.util.ArrayList<>();
-				for (int i = 2; i + 1 < parts.size(); i += 2) {
-					if (parts.get(i) instanceof LispSymbol kw && LispNames.ELEMENT_TYPE_KEYWORD.equals(kw.name())) {
-						elementType = parts.get(i + 1);
-					}
-					else {
-						others.add(parts.get(i));
-						others.add(parts.get(i + 1));
-					}
-				}
+				LispVal elementType = keywordValue(parts, 2, LispNames.ELEMENT_TYPE_KEYWORD);
+				List<LispVal> others = withoutKeyword(parts.subList(Math.min(2, parts.size()), parts.size()),
+						LispNames.ELEMENT_TYPE_KEYWORD);
 				if (elementType != null && isRuntimeElementType(elementType) && helperServesRuntimeElementType(others)
 						&& helperShapeIsFillPointer(others) == fillPointerShape) {
 					return true;
@@ -51175,17 +51204,8 @@ public final class LispMacroExpander {
 		if (parts.size() < 2) {
 			return false;
 		}
-		LispVal elementType = null;
-		List<LispVal> others = new java.util.ArrayList<>();
-		for (int i = 2; i + 1 < parts.size(); i += 2) {
-			if (parts.get(i) instanceof LispSymbol kw && LispNames.ELEMENT_TYPE_KEYWORD.equals(kw.name())) {
-				elementType = parts.get(i + 1);
-			}
-			else {
-				others.add(parts.get(i));
-				others.add(parts.get(i + 1));
-			}
-		}
+		LispVal elementType = keywordValue(parts, 2, LispNames.ELEMENT_TYPE_KEYWORD);
+		List<LispVal> others = withoutKeyword(parts.subList(2, parts.size()), LispNames.ELEMENT_TYPE_KEYWORD);
 		return elementType != null && isRuntimeElementType(elementType) && !helperShapeIsFillPointer(others)
 				&& !findKeywordPair(others, LispNames.DISPLACED_TO_KEYWORD);
 	}

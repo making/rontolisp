@@ -1377,11 +1377,12 @@ class LispMacroExpanderTest {
 		assertThat(reordered.indexOf("(S1)")).isLessThan(reordered.indexOf("(S2)"));
 		assertThat(reordered.indexOf("(S2)")).isLessThan(reordered.indexOf("(E1)"));
 		assertThat(reordered.indexOf("(E1)")).isLessThan(reordered.indexOf("(ST1)"));
-		// A repeated keyword runs both values and uses the first; so does a literal one.
+		// A repeated keyword runs both values and uses the first: the call without the
+		// other pair is what the lowering meets next.
 		String repeated = stringBoundsExpansionOf("(string= \"abc\" \"abc\" :start1 (f) :start1 (h))");
 		assertThat(repeated.indexOf("(F)")).isLessThan(repeated.indexOf("(H)"));
 		assertThat(stringBoundsExpansionOf("(string= \"abc\" \"abc\" :start1 1 :start1 0)"))
-			.isEqualTo("(STRING= (SUBSEQ \"abc\" 1) \"abc\")");
+			.isEqualTo("(STRING= \"abc\" \"abc\" :START1 1)");
 	}
 
 	private static String stringBoundsExpansionOf(String source) {
