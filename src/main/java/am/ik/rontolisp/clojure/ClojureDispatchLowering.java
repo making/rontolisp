@@ -605,6 +605,12 @@ final class ClojureDispatchLowering {
 	/** The arm test of an exception or a runtime error ({@code clojure.lisp}). */
 	static final String EXCEPTION_P = "RONTOLISP::%CLOJURE-EXCEPTION-P";
 
+	/**
+	 * The var family's test of a var ({@code clojure.lisp}): what {@code class} answers
+	 * {@code clojure.lang.Var} for, where a var's wrapper would read as a list.
+	 */
+	static final String VAR_VALUE_P = "RONTOLISP::%CLOJURE-VAR-VALUE-P";
+
 	/** The class of an exception or a runtime error, as a keyword. */
 	static final String EXCEPTION_CLASS = "RONTOLISP::%CLOJURE-EXCEPTION-CLASS";
 
@@ -690,6 +696,11 @@ final class ClojureDispatchLowering {
 		// arm a program making none sheds (ClojureArms.Family.UNBOUND)
 		branches.add(ClojureLowerUtil.list(ClojureLowerUtil.list(new LispSymbol("RONTOLISP::%CLOJURE-UNBOUND-P"), one),
 				ClojureCollectionLowering.keywordForm("clojure.lang.Var$Unbound")));
+		// a var answers its class value (its wrapper is a cons), which a method row of
+		// clojure.lang.Var is stored under: an arm a program making none sheds
+		// (ClojureArms.Family.VAR)
+		branches.add(ClojureLowerUtil.list(ClojureLowerUtil.list(new LispSymbol(VAR_VALUE_P), one),
+				ClojureLowerUtil.list(new LispSymbol("RONTOLISP::%CLOJURE-VAR-CLASS"))));
 		// a decimal or a math context answers its class's keyword (its wrapper is a
 		// cons): an arm a program making neither sheds (ClojureArms.Family.DECIMAL)
 		branches
