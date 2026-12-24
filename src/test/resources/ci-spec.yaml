@@ -14307,6 +14307,43 @@ cases:
       (print (let ((*default-pathname-defaults* #P"/d/y.txt"))
                (mapcar (lambda (path) (merge-pathnames (enough-namestring path)))
                        (list "/d/z" "/d/z.q" "/d/e/" "/e/z"))))
+      ;; :case :common swaps a component that is all of one case. make-pathname
+      ;; reads the components it is given so, and not its defaults'.
+      (print (list (pathname-directory "/a/B/Cd/../*/foo.LISP" :case :common)
+                   (pathname-name "/a/B/Cd/foo.LISP" :case :common)
+                   (pathname-type "/a/B/Cd/foo.LISP" :case :common)
+                   (pathname-name "Foo.*" :case :common) (pathname-type "Foo.*" :case :common)
+                   (pathname-name "foo" :case :local) (pathname-device "foo" :case :common)
+                   (apply #'pathname-name '("abc.D" :foo 1 :allow-other-keys t :case :common))))
+      (print (list (make-pathname :name "Foo" :type "LISP" :directory '(:absolute "A" "b" "Cd") :case :common)
+                   (make-pathname :name (string-downcase "FOO") :defaults "bar/BAZ" :case :common)))
+      (print (list (make-pathname :directory :wild :name "x")
+                   (pathname-directory (make-pathname :directory (car (list :wild))))))
+      ;; Every operator that takes a designator refuses what is none with one
+      ;; type-error, whatever it would have done with the namestring.
+      (defun pn-refusal (function &rest arguments)
+        (handler-case (apply function arguments)
+          (type-error (c)
+            (if (equal (type-error-expected-type c) '(or string pathname synonym-stream file-stream))
+                (or (eq (type-error-datum c) (car (last arguments))) :datum)
+                (list :type-error (type-error-datum c))))
+          (program-error () :program-error)))
+      (dolist (x (list (car (list nil)) (car (list 0)) (make-string-input-stream "x")))
+        (print (mapcar (lambda (function) (pn-refusal function x))
+                       (list #'pathname #'namestring #'parse-namestring #'pathname-name #'pathname-type
+                             #'pathname-directory #'pathname-host #'pathname-device #'pathname-version
+                             #'merge-pathnames (lambda (x) (merge-pathnames "a" x)) #'wild-pathname-p
+                             (lambda (x) (pathname-match-p x "a")) (lambda (x) (pathname-match-p "a" x))
+                             (lambda (x) (translate-pathname x "a" "b")) #'translate-logical-pathname
+                             #'enough-namestring #'file-namestring #'directory-namestring #'host-namestring
+                             #'probe-file #'truename #'directory #'delete-file #'ensure-directories-exist))))
+      (print (list (handler-case (make-pathname :defaults (car (list 0))) (type-error (c) (type-error-datum c)))
+                   (pn-refusal (lambda () (make-pathname :name (car (list 0)))))
+                   (pn-refusal (lambda () (make-pathname :directory (car (list 0)))))
+                   (pn-refusal (lambda () (wild-pathname-p "a" (car (list :foo)))))
+                   (pn-refusal #'pathname-type "a" :case :foo) (pn-refusal #'pathname-directory "a" :case nil)
+                   (pn-refusal #'pathname-name "a" :case) (pn-refusal #'pathname-host "a" :foo t)
+                   (pn-refusal #'pathname-version "a" nil)))
       ;; lack's finalize-response body cond, verbatim: a STRING takes the wrap
       ;; branch, a pathname passes through.
       (defun body-shape (body)
@@ -14346,6 +14383,13 @@ cases:
       ((NIL NIL "x") (NIL NIL "x") ((:RELATIVE "e") NIL "x") ((:RELATIVE "d") NIL "txt") (NIL "z" ""))
       (T NIL #P"q.x" #P"d/q." #P"d/q" #P"d/a.fasl")
       (#P"/d/z.txt" #P"/d/z.q" #P"/d/e/y.txt" #P"/e/z.txt")
+      ((:ABSOLUTE "A" "b" "Cd" :UP :WILD) "FOO" "lisp" "Foo" :WILD "foo" NIL "ABC")
+      (#P"/a/B/Cd/Foo.lisp" #P"bar/FOO")
+      (#P"/**/x" (:ABSOLUTE :WILD-INFERIORS))
+      (T T T T T T T T T T T T T T T T T T T T T T T T T)
+      (T T T T T T T T T T T T T T T T T T T T T T T T T)
+      (T T T T T T T T T T T T T T T T T T T T T T T T T)
+      (0 (:TYPE-ERROR 0) (:TYPE-ERROR 0) (:TYPE-ERROR :FOO) (:TYPE-ERROR :FOO) (:TYPE-ERROR NIL) :PROGRAM-ERROR :PROGRAM-ERROR :PROGRAM-ERROR)
       ((("hello")) (#P"f.txt") (("x")))
       fan1
       out
@@ -14709,15 +14753,16 @@ cases:
       255
       -1
   - name: file-length-of-a-file-of-a-known-size
-    sbcl: 'deviation: file-length of a non-file stream is nil (reference/functions/file-length.md); SBCL buffers output'
+    sbcl: 'deviation: file-length of a standard or closed stream is nil (reference/functions/file-length.md); SBCL buffers output'
     # file-length is REAL on all four backends: the interpreter and the JVM stat
     # the path the stream was opened with, both WASM backends stat the descriptor
     # through fd_filestat_get (component mode: the adapter's re-encode of
     # wasi:filesystem's descriptor.stat). What still answers nil is what has no
-    # length -- a string stream, a standard stream, a closed handle -- which is
-    # Common Lisp's "cannot be determined". The trailing (min 4096 ...) is the
-    # caller shape that used to TRAP one call later on the two WASM backends
-    # rather than take a fallback.
+    # length -- a standard stream, a closed handle -- which is Common Lisp's
+    # "cannot be determined". The trailing (min 4096 ...) is the caller shape that
+    # used to TRAP one call later on the two WASM backends rather than take a
+    # fallback. A synonym stream and a broadcast stream answer the stream they
+    # stand for; any other stream is refused as SBCL refuses it.
     source: |
       (with-open-file (out "fl.dat" :direction :output :if-exists :supersede
                             :element-type '(unsigned-byte 8))
@@ -14725,10 +14770,29 @@ cases:
         (print (file-length out)))
       (with-open-file (in "fl.dat" :element-type '(unsigned-byte 8))
         (print (file-length in)))
-      (with-input-from-string (s "abcdef") (print (file-length s)))
       (print (file-length *standard-output*))
-      (print (file-length t))
       (let ((h (open "fl.dat"))) (close h) (print (file-length h)))
+      (defvar *fl-file*)
+      (defun fl-try (x)
+        (handler-case (file-length x)
+          (type-error (c)
+            (list (eq (type-error-datum c) x)
+                  (equal (type-error-expected-type c) '(or file-stream synonym-stream broadcast-stream))))))
+      (with-open-file (in "fl.dat" :element-type '(unsigned-byte 8))
+        (setq *fl-file* in)
+        (print (mapcar #'fl-try
+                       (list (make-synonym-stream '*fl-file*) (make-broadcast-stream)
+                             (make-broadcast-stream (make-broadcast-stream)) (make-string-input-stream "abc")
+                             (make-string-output-stream) (make-concatenated-stream in)
+                             (make-two-way-stream in (make-broadcast-stream))
+                             (make-echo-stream in (make-broadcast-stream)) t nil 0 "fl.dat" #P"fl.dat")))
+        (print (list (handler-case (file-length t) (type-error (c) (type-error-datum c)))
+                     (handler-case (funcall #'file-length (make-string-input-stream "a")) (type-error () :refused)))))
+      ;; The variable of a with-open-file is no file's stream where it may hold another value.
+      (print (list (handler-case (with-open-file (in "fl.dat") (let ((in 3)) (file-length in))) (type-error () :refused))
+                   (handler-case (with-open-file (in "fl.dat") (setq in 4) (file-length in)) (type-error () :refused))
+                   (handler-case (with-open-file (in "fl.none" :if-does-not-exist nil) (file-length in))
+                     (type-error () :refused))))
       (with-open-file (in "fl.dat" :element-type '(unsigned-byte 8))
         (print (min 4096 (file-length in))))
     expected: |
@@ -14736,8 +14800,9 @@ cases:
       300
       NIL
       NIL
-      NIL
-      NIL
+      (300 0 0 (T T) (T T) (T T) (T T) (T T) (T T) (T T) (T T) (T T) (T T))
+      (T :REFUSED)
+      (:REFUSED :REFUSED :REFUSED)
       300
   - name: file-position-round-trips-on-a-binary-file-stream
     # file-position is REAL on all four backends. Preview 1 queries and moves the
@@ -20783,7 +20848,7 @@ cases:
       (print (funcall (fdefinition 'lbr-double) 21))
       ;; pathnamep answers NIL for a string (a pathname is a distinct value)
       ;; and T only for one.
-      (print (list (file-position t) (file-length t) (pathnamep "/tmp/x") (pathnamep #P"/tmp/x")))
+      (print (list (file-position t) (pathnamep "/tmp/x") (pathnamep #P"/tmp/x")))
       (print (list (input-stream-p t) (output-stream-p (make-broadcast-stream))
                    (handler-case (input-stream-p "s") (type-error () :type-error))))
       (print (stream-element-type t))
@@ -20813,7 +20878,7 @@ cases:
       "U+0001"
       (#\Space #\Newline 1 NIL NIL)
       42
-      (NIL NIL NIL T)
+      (NIL NIL T)
       (T T :TYPE-ERROR)
       CHARACTER
       (INTEGER STRING NULL BOOLEAN)
@@ -43039,6 +43104,10 @@ standalone:
                      (snc-class (cdr row) 'snc-x))))
       ;; A literal, too, and a binding, which is when SBCL's declared type refuses it.
       (print (handler-case (write-char #\a 3) (type-error (c) (format nil "~a" c))))
+      ;; A keyword is one only to the operators whose own keywords can stand there.
+      (print (list (snc-class (lambda (v) v (terpri :end)) nil) (snc-class (lambda (v) v (open-stream-p :end)) nil)
+                   (snc-class #'input-stream-p :end)))
+      (write-line "abc" :end 1)
       (print (handler-case (let ((*standard-output* (make-snc-x))) nil) (type-error (c) (format nil "~a" c))))
       ;; nil and t designate a standard stream, and nil is no stream to a query.
       (print (list (input-stream-p t) (stream-element-type t)))
@@ -43078,15 +43147,17 @@ standalone:
       ("peek-char" "PEEK-CHAR: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
       ("listen" "LISTEN: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
       ("file-position" "FILE-POSITION: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
-      ("file-length" "FILE-LENGTH: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
+      ("file-length" "FILE-LENGTH: The value 3 is not of type (OR FILE-STREAM SYNONYM-STREAM BROADCAST-STREAM)" :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
       ("input-stream-p" "INPUT-STREAM-P: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
       ("output-stream-p" "OUTPUT-STREAM-P: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
       ("open-stream-p" "OPEN-STREAM-P: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
       ("stream-element-type" "STREAM-ELEMENT-TYPE: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
       ("#'princ" "PRINC: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
       ("#'read-char" "READ-CHAR: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
-      ("#'file-length" "FILE-LENGTH: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
+      ("#'file-length" "FILE-LENGTH: The value 3 is not of type (OR FILE-STREAM SYNONYM-STREAM BROADCAST-STREAM)" :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
       "WRITE-CHAR: The value 3 is not of type STREAM"
+      (:TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
+      a
       "*STANDARD-OUTPUT*: The value #S(SNC-X) is not of type STREAM"
       (T CHARACTER)
       :TYPE-ERROR
@@ -43301,7 +43372,7 @@ standalone:
       ("unread-char" "UNREAD-CHAR: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
       ("file-position" "FILE-POSITION: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
       ("file-position-set" "FILE-POSITION: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
-      ("file-length" "FILE-LENGTH: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
+      ("file-length" "FILE-LENGTH: The value 3 is not of type (OR FILE-STREAM SYNONYM-STREAM BROADCAST-STREAM)" :TYPE-ERROR :TYPE-ERROR)
       ("input-stream-p" "INPUT-STREAM-P: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
       ("output-stream-p" "OUTPUT-STREAM-P: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
       ("open-stream-p" "OPEN-STREAM-P: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)

@@ -2259,6 +2259,33 @@ public final class LispNames {
 	public static final String OPERAND_TYPE_ERROR_INTERNAL = "%OPERAND-TYPE-ERROR";
 
 	/**
+	 * The one-symbol name of the type of a pathname designator, as a
+	 * {@link #OPERAND_TYPE_ERROR_INTERNAL} form names it
+	 * ({@code LispMacroExpander.namedOperandType}).
+	 */
+	public static final String PATHNAME_DESIGNATOR_TYPE = "%PATHNAME-DESIGNATOR";
+
+	/**
+	 * The one-symbol name of the type of what {@link #FILE_LENGTH} takes, as
+	 * {@link #PATHNAME_DESIGNATOR_TYPE} is of a pathname designator.
+	 */
+	public static final String FILE_LENGTH_STREAM_TYPE = "%FILE-LENGTH-STREAM";
+
+	/**
+	 * The {@code %check-file-stream} internal helper: {@code (%check-file-stream s)}
+	 * answers {@code s} when {@link #FILE_LENGTH} takes it and otherwise signals its
+	 * {@code type-error}. The check of that one operator, in place of
+	 * {@link #CHECK_STREAM_INTERNAL} ({@code compiler.StreamOperandChecks}).
+	 */
+	public static final String CHECK_FILE_STREAM_INTERNAL = "%CHECK-FILE-STREAM";
+
+	/**
+	 * The {@code %pathname-case} internal helper: a pathname component as the
+	 * {@code :case} argument of its reader or of {@code make-pathname} asks for it.
+	 */
+	public static final String PATHNAME_CASE_INTERNAL = "%PATHNAME-CASE";
+
+	/**
 	 * The {@code %check-sequence} internal: {@code (%check-sequence x 'op)} answers
 	 * {@code x} when it is a sequence (a list or a vector) and otherwise signals
 	 * {@code op}'s {@code SEQUENCE} type-error -- unnamed when {@code op} is nil. A
@@ -6013,15 +6040,6 @@ public final class LispNames {
 	 * namestring has no host to parse against).
 	 */
 	public static final String PARSE_NAMESTRING = "PARSE-NAMESTRING";
-
-	/**
-	 * The {@code %path-ns} internal helper: a pathname value's namestring, anything else
-	 * unchanged. The LENIENT unwrap the prelude path functions coerce their arguments
-	 * through before doing string work -- unlike {@link #NAMESTRING_CL} it never signals,
-	 * so the existing "a non-string coerces to the empty namestring" tolerance of the
-	 * directory family is preserved.
-	 */
-	public static final String PATH_NS = "%PATH-NS";
 
 	/**
 	 * The {@code %list-directory} internal primitive: the one directory-LISTING call each

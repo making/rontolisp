@@ -3667,7 +3667,7 @@ public final class LispEvaluator {
 			}
 			String path = PathnameOps.designatorNamestring(args.get(0));
 			if (path == null) {
-				throw new LispEvalException(LispNames.FILE_WRITE_DATE + " expects a pathname designator");
+				throw OperandTypeException.notAPathname(args.get(0));
 			}
 			Long universal = this.sourceLoader.writeDate(path);
 			return universal == null ? LispNil.INSTANCE : new LispInteger(universal);
@@ -5352,7 +5352,7 @@ public final class LispEvaluator {
 			}
 			String path = PathnameOps.designatorNamestring(args.get(0));
 			if (path == null) {
-				throw new LispEvalException(LispNames.LOAD + " expects a pathname designator");
+				throw OperandTypeException.notAPathname(args.get(0));
 			}
 			// CL's keyword options. :verbose and :print ask for progress output this
 			// load does not produce and :external-format for a decoder that does not
@@ -10888,7 +10888,7 @@ public final class LispEvaluator {
 			return true;
 		}
 		LispVal stream = args.get(index);
-		return stream instanceof LispNil || (stream instanceof LispSymbol keyword && keyword.name().startsWith(":"))
+		return stream instanceof LispNil || StreamOperandChecks.beginsKeywords(stream, operator)
 				|| (stream instanceof LispTrue && LispNames.FORMAT.equals(operator));
 	}
 
@@ -10964,10 +10964,13 @@ public final class LispEvaluator {
 	// stream, nil. A keyword is what a stream-less keyword call spells at that position,
 	// which the built-in reads.
 	private void checkStreamOperand(LispVal value, @Nullable String operator, boolean designator) {
+		if (LispNames.FILE_LENGTH.equals(operator)) {
+			apply(resolveFunction(LispNames.CHECK_FILE_STREAM_INTERNAL), List.of(value), this.globalEnv);
+			return;
+		}
 		boolean stream = value instanceof LispTrue || (designator && value instanceof LispNil)
-				|| (value instanceof LispSymbol symbol && symbol.name().startsWith(":"))
-				|| Environment.isStreamValue(value) || Environment.isSynonymStream(value)
-				|| isGrayStreamInstance(value);
+				|| StreamOperandChecks.beginsKeywords(value, operator) || Environment.isStreamValue(value)
+				|| Environment.isSynonymStream(value) || isGrayStreamInstance(value);
 		if (!stream) {
 			throw operator == null ? OperandTypeException.of(value, OperandTypes.Kind.STREAM)
 					: OperandTypeException.of(value, OperandTypes.Kind.STREAM, operator);

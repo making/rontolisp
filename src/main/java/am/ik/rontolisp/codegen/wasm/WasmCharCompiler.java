@@ -185,7 +185,7 @@ final class WasmCharCompiler {
 	/**
 	 * Pushes a compound type as the Lisp value it spells: a symbol its name (unspelled,
 	 * as {@code digit-char-p}'s {@code (INTEGER 2 36)} spells its head), an integer a
-	 * fixnum, a list a chain of conses.
+	 * fixnum, a list a chain of conses, nil the null reference.
 	 */
 	private static void emitTypeValue(LispVal type, WasmLispCompiler.Ctx ctx) {
 		if (type instanceof LispCons list) {
@@ -206,6 +206,10 @@ final class WasmCharCompiler {
 			ctx.writer.write(Instruction.I32_CONST);
 			ctx.writer.writeSignedLeb128(Math.toIntExact(n.value()));
 			ctx.writer.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
+		}
+		else if (type instanceof LispNil) {
+			ctx.writer.write(Instruction.REF_NULL);
+			ctx.writer.writeHeapType(Type.EQ.code());
 		}
 		else {
 			throw new IllegalArgumentException("not a type: " + type.print());
