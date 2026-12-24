@@ -254,8 +254,8 @@ index, everywhere one can be written:
   NOT advance monotonically.
 - **A quadratic ACCUMULATOR is the family's twin and the cursor cannot see it.**
   Any loop whose accumulator step is `%string-concat`/`concatenate` of the
-  accumulator is O(n^2) in the OUTPUT; collect and join
-  (`joinStringPiecesReversed`, `%fmt-join`). `.kb/map-family.md` worked example.
+  accumulator is O(n^2) in the OUTPUT; collect and build once
+  (`%reversed-chars-to-string`, `%fmt-join`). `.kb/map-family.md` worked example.
 
 ## Pinning tests
 
@@ -280,7 +280,7 @@ directives around the materialization threshold, and long operands.
 `replaceReadsAListSourceThroughACursorRatherThanIndexingItFromTheHead`,
 `theFormatRendererReadsItsArgumentListThroughAMaterializedVectorRatherThanNthPerDirective`,
 `theMapIntoWrapperWalksAListDestinationWithACursorRatherThanStoringByIndex`,
-`theStringResultOfMapCollectsItsPiecesAndJoinsThemOnceRatherThanConcatenatingPerElement`;
+`theStringResultOfMapIsBuiltOnceFromItsCharacters`;
 pre-existing `evalCopyTreeAndSearch`,
 `coerceConvertsBetweenListVectorAndString`, `coerceAcceptsAComputedResultType`.
 
@@ -292,7 +292,7 @@ pre-existing `evalCopyTreeAndSearch`,
 `compileAndRunAListIntoAListReplaceReadsItsSourceWithACursor`,
 `compileAndRunTheMapIntoWrapperWalksAListDestinationWithACursor`,
 `compileCoerceConversions`; ci-spec `map-walks-a-list-with-a-cursor`,
-`the-string-result-of-map-joins-its-pieces-once`.
+`the-string-result-of-map-is-built-once`.
 
 `WasmLispCompilerIntegrationTest`, the twins:
 `sequenceCoerceAnswersTheSameForEveryRepresentation`,
