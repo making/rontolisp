@@ -922,7 +922,7 @@ locale of any language, script, country, variant and extensions, as a JDK does. 
 locale writes -- the numbers and words of `String.format`, `printf` and `Formatter`, a
 `java.time` formatter's words and patterns, `DecimalStyle.of`, a field's or a calendar's
 name, the numbers a `Scanner` reads and a `MessageFormat` writes, the symbols and patterns
-of a `NumberFormat` -- is the root's for
+of a `NumberFormat` and of a `DateFormat` -- is the root's for
 `ROOT` and for a language a JDK has no data of (`xx`, `tlh`), the English ones' for
 `ENGLISH`, `US`, `UK` and `CANADA`. Any other locale (`fr`, `en-AU`, one with a script, a
 variant or a Unicode keyword such as `-u-nu-arab`) is refused by name, with an
@@ -1580,10 +1580,41 @@ their own, equal for equal objects.
 leaves the others computed, where a JDK has computed the instant alone and still counts the
 fields the program set as the ones set.
 
-**Not there**, refused by name: the calendar that is not lenient (`setLenient(false)`),
-`getDisplayName` and `getDisplayNames`, week years, `setGregorianChange`,
-`GregorianCalendar.from`; `TimeZone.getAvailableIDs`, `getDisplayName`; `Date`'s `parse`,
-`toLocaleString`, `toGMTString` and the constructor of a text.
+**A calendar that is not lenient refuses as a JDK's does**, in its words, but two cases
+with an `UnsupportedOperationException`: a day of October 1582 named by a week of the month,
+and `getWeekYear` of a date before the year 1 (a JDK's week years there follow no rule
+found). `setWeekDate` and `getWeeksInWeekYear` are refused by name.
+
+**A `SimpleDateFormat` writes and reads the names of UTC and GMT alone.** The letter `z`
+writes `UTC`, `GMT`, their names in full and the offset an id states (`GMT+09:00`,
+`Etc/GMT+5`); of a zone of another id -- a region such as `America/Los_Angeles`, a
+`SimpleTimeZone` of a name of its own -- it is refused with an
+`UnsupportedOperationException`, where a JDK writes `PDT` or `GMT-07:00`. The letters `Z`
+and `X` write every zone's offset. A text is read where it is `GMT` with or without an
+offset, an offset, `UTC`, or one of the two names in full; a region's name (`PST`, `Japan
+Standard Time`, the British `Greenwich Mean Time` of London) is not read, and the reading
+fails as for any other text. A JDK looks for a name among the names of its default zone
+before the others (`UTC` is then read as `Etc/UTC` where that is the default zone); here
+the default zone is not looked at.
+
+**A `SimpleDateFormat`'s numbers are its own.** They are written and read as the format's
+number format does as it is made (an integer format of no grouping, digits of any script
+read), except that a number read is a minus sign and digits alone: a JDK's also reads
+`NaN`, `∞` and an exponent there (`1E3` as 1000). `setNumberFormat` is refused by name, and
+changes to the format `getNumberFormat` answers are not followed. The protected
+`numberFormat` is set once the program calls `getNumberFormat` somewhere. The words are the
+symbols': a calendar of the program's own is not asked for its `getDisplayName`.
+
+**Not there in a date format**, refused by name: a week year read (the letter `Y`; it is
+written, from the year 1 on), `DateFormatSymbols.getZoneStrings` and `setZoneStrings`;
+`DateFormat.Field` and `formatToCharacterIterator` are not there. `getAvailableLocales`
+answers the five locales the library writes. `DateFormatSymbols.hashCode` is a number of
+rontolisp's own.
+
+**Not there**, refused by name: `getDisplayName` and `getDisplayNames`,
+`setGregorianChange`, `GregorianCalendar.from`; `TimeZone.getAvailableIDs`,
+`getDisplayName`; `Date`'s `parse`, `toLocaleString`, `toGMTString` and the constructor of
+a text.
 
 ## JDBC
 

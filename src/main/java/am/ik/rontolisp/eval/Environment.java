@@ -12063,6 +12063,9 @@ public final class Environment implements Scope {
 		if (kind.name().equals(LispLayout.Kinds.STANDARD_OUTPUT)) {
 			return 2;
 		}
+		if (kind.name().equals(LispLayout.Kinds.TERMINAL)) {
+			return 3;
+		}
 		if (!(inst.slot(0) instanceof LispInteger handle)) {
 			return 0;
 		}

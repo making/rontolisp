@@ -1213,33 +1213,29 @@
 ;;; a rank-1 vector; the native arm takes nil as "the whole buffer" itself, which
 ;;; is what lets a rank-2 packed float array be read in bulk
 ;;; (.kb/binary-sequence-io.md).
-(rontolisp:async-defun rontolisp::%read-sequence-future
-    (seq s &optional start end)
-  (let ((a (if start start 0)))
-    (let ((e (rontolisp::%sock-entry s)))
-      (if e
-          (rontolisp:await
-           (rontolisp::%sock-read-seq-f e seq a (if end end (length seq))))
-          (rontolisp::%read-sequence-raw seq s :start a :end end)))))
+(rontolisp:async-defun rontolisp::%read-sequence-future (seq s start end)
+  (let ((e (rontolisp::%sock-entry s)))
+    (if e
+        (rontolisp:await
+         (rontolisp::%sock-read-seq-f e seq start (if end end (length seq))))
+        (rontolisp::%read-sequence-raw seq s :start start :end end))))
 
-(defun rontolisp::%io-read-sequence (seq s &optional start end)
-  (let ((a (if start start 0)))
-    (if (rontolisp::%sock-entry s)
-        (rontolisp::%future-force
-         (rontolisp::%read-sequence-future seq s a (if end end (length seq))))
-        (rontolisp::%read-sequence-raw seq s :start a :end end))))
+(defun rontolisp::%io-read-sequence (seq s start end)
+  (if (rontolisp::%sock-entry s)
+      (rontolisp::%future-force
+       (rontolisp::%read-sequence-future seq s start end))
+      (rontolisp::%read-sequence-raw seq s :start start :end end)))
 
-(defun rontolisp::%io-write-sequence (seq s &optional start end)
-  (let ((a (if start start 0)))
-    (let ((e (rontolisp::%sock-entry s)))
-      (if e
-          (let ((payload
-                 (rontolisp::%sock-seq-payload seq a
-                                               (if end end (length seq)))))
-            (rontolisp::%sock-write-string e payload)
-            (if (stringp seq) (rontolisp::%sock-track-line e payload))
-            seq)
-          (rontolisp::%write-sequence-raw seq s :start a :end end)))))
+(defun rontolisp::%io-write-sequence (seq s start end)
+  (let ((e (rontolisp::%sock-entry s)))
+    (if e
+        (let ((payload
+               (rontolisp::%sock-seq-payload seq start
+                                             (if end end (length seq)))))
+          (rontolisp::%sock-write-string e payload)
+          (if (stringp seq) (rontolisp::%sock-track-line e payload))
+          seq)
+        (rontolisp::%write-sequence-raw seq s :start start :end end))))
 
 ;;; --- writes (the synchronous stream.write built-in blocks until the host has
 ;;; taken every byte, which it does as its send buffer has room; FIN = dropping the

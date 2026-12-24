@@ -873,7 +873,8 @@ public final class EvalReferences {
 			LispVal cursor = clauses;
 			while (cursor instanceof LispCons cons) {
 				if (cons.car() instanceof LispSymbol word) {
-					loopWord(word);
+					// A clause's words are names: loop takes a keyword for one.
+					loopWord(new LispSymbol(word.memberName()));
 				}
 				cursor = cons.cdr();
 			}

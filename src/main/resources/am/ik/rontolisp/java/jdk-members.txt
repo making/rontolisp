@@ -7577,6 +7577,31 @@ f 25 YEAR_FIELD int
 f 4 calendar java.util.Calendar
 f 4 numberFormat java.text.NumberFormat
 k 4 - -
+C java.text.DateFormatSymbols 1 java.base java.lang.Object java.io.Serializable,java.lang.Cloneable
+m 1 clone java.lang.Object - -
+m 1 equals boolean java.lang.Object -
+m 1 getAmPmStrings [Ljava.lang.String; - -
+m 9 getAvailableLocales [Ljava.util.Locale; - -
+m 1 getEras [Ljava.lang.String; - -
+m 25 getInstance java.text.DateFormatSymbols - -
+m 25 getInstance java.text.DateFormatSymbols java.util.Locale -
+m 1 getLocalPatternChars java.lang.String - -
+m 1 getMonths [Ljava.lang.String; - -
+m 1 getShortMonths [Ljava.lang.String; - -
+m 1 getShortWeekdays [Ljava.lang.String; - -
+m 1 getWeekdays [Ljava.lang.String; - -
+m 1 getZoneStrings [[Ljava.lang.String; - -
+m 1 hashCode int - -
+m 1 setAmPmStrings void [Ljava.lang.String; -
+m 1 setEras void [Ljava.lang.String; -
+m 1 setLocalPatternChars void java.lang.String -
+m 1 setMonths void [Ljava.lang.String; -
+m 1 setShortMonths void [Ljava.lang.String; -
+m 1 setShortWeekdays void [Ljava.lang.String; -
+m 1 setWeekdays void [Ljava.lang.String; -
+m 1 setZoneStrings void [[Ljava.lang.String; -
+k 1 - -
+k 1 java.util.Locale -
 C java.text.DecimalFormat 1 java.base java.text.NumberFormat -
 m 1 applyLocalizedPattern void java.lang.String -
 m 1 applyPattern void java.lang.String -
@@ -7801,6 +7826,26 @@ m 1 setErrorIndex void int -
 m 1 setIndex void int -
 m 1 toString java.lang.String - -
 k 1 int -
+C java.text.SimpleDateFormat 1 java.base java.text.DateFormat -
+m 1 applyLocalizedPattern void java.lang.String -
+m 1 applyPattern void java.lang.String -
+m 1 clone java.lang.Object - -
+m 1 equals boolean java.lang.Object -
+m 1 format java.lang.StringBuffer java.util.Date,java.lang.StringBuffer,java.text.FieldPosition -
+m 1 formatToCharacterIterator java.text.AttributedCharacterIterator java.lang.Object -
+m 1 get2DigitYearStart java.util.Date - -
+m 1 getDateFormatSymbols java.text.DateFormatSymbols - -
+m 1 hashCode int - -
+m 1 parse java.util.Date java.lang.String,java.text.ParsePosition -
+m 1 set2DigitYearStart void java.util.Date -
+m 1 setDateFormatSymbols void java.text.DateFormatSymbols -
+m 1 toLocalizedPattern java.lang.String - -
+m 1 toPattern java.lang.String - -
+m 1 toString java.lang.String - -
+k 1 - -
+k 1 java.lang.String -
+k 1 java.lang.String,java.text.DateFormatSymbols -
+k 1 java.lang.String,java.util.Locale -
 C java.time.Clock 1025 java.base java.lang.Object java.time.InstantSource
 m 1 equals boolean java.lang.Object -
 m 9 fixed java.time.Clock java.time.Instant,java.time.ZoneId -

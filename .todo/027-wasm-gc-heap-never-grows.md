@@ -20,5 +20,5 @@ Pinned by `WasmLispCompilerIntegrationTest#heapGrowsForStringsLargerThanInitialM
 `uiopImageTheCommandLineCompilesAndRuns`, `loadMultipleForms` and `ReadLineValuesFixture`. The rules
 and the numbers are in `.kb/wasm-gc-strings.md` ("HEAP_PTR is a stack pointer; identity is a counter").
 
-The one part of the title that still holds, a string stream's record and an input stream's copy of its
-source, is an item of its own: `p51`.
+The one part of the title that still held, a string stream's record and an input stream's copy of its
+source, is done as well (`.kb/wasm-gc-strings.md`, "String streams").

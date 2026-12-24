@@ -2643,6 +2643,12 @@ public final class WasmLispCompiler implements LispCompiler {
 	// helper so no index above shifts, and shaken when no site steps.
 	static final int FUNC_NTHCDR_STEP = FUNC_BULK_BASE + WasmBulkRuntimeBuilder.FUNC_COUNT;
 
+	// _nthcdr ((ref null eq) count, (ref null eq) list) -> (ref null eq): the walk of an
+	// nthcdr by any other count (WasmNthcdrCompiler), its check included. Reuses the
+	// binary callable signature; appended after the last fixed helper so no index above
+	// shifts, and shaken when no site calls it.
+	static final int FUNC_NTHCDR = FUNC_NTHCDR_STEP + 1;
+
 	/**
 	 * The fixed function index of an fdlibm function.
 	 * @param fn the function
@@ -2673,7 +2679,7 @@ public final class WasmLispCompiler implements LispCompiler {
 	// above keeps its value; the user defuns below shift by
 	// WasmVecSimdRuntimeBuilder.FUNC_COUNT when the block is present. Read the base
 	// through userFuncBase(), never FUNC_USER_BASE.
-	static final int FUNC_VEC_BASE = FUNC_NTHCDR_STEP + 1;
+	static final int FUNC_VEC_BASE = FUNC_NTHCDR + 1;
 
 	// User defuns start after the dispatch functions, the plist helper, the two
 	// hash-table runtime helpers, the two mod/rem helpers, the gensym helper, the
@@ -2699,12 +2705,12 @@ public final class WasmLispCompiler implements LispCompiler {
 	// hash-table runtime (_ht_*), the working directory (_host_getcwd), the terminal
 	// probe (_terminal_p), the wait (_sleep_ms), a path's stat and its times' writer
 	// (_file_stat, _file_set_times), the bulk primitives (_str_split, _str_join,
-	// _sort_keys, _str_cat) and the step of a counted cdr (_nthcdr_step)
+	// _sort_keys, _str_cat) and nthcdr's step and walk (_nthcdr_step, _nthcdr)
 	// -- plus,
 	// under --simd, the vec: SIMD block, and the conditional helpers (the _arity_* /
 	// _undefined_function / _unbound_variable / _lit_stage / _funcref chain and the
 	// complex block). Use userFuncBase(), which adds those offsets.
-	static final int FUNC_USER_BASE = FUNC_NTHCDR_STEP + 1;
+	static final int FUNC_USER_BASE = FUNC_NTHCDR + 1;
 
 	// Type indices
 	static final int TYPE_FD_WRITE = 0;
@@ -4131,15 +4137,15 @@ public final class WasmLispCompiler implements LispCompiler {
 		// What the run-time reader asks of the current package, where it can be another
 		// than the pristine cl-user (LispMacroExpander.injectReadHome).
 		program = LispMacroExpander.injectReadHome(program, packageResolver);
+		am.ik.rontolisp.macro.BakedSymbolAccess symbolAccess = am.ik.rontolisp.macro.BakedSymbolAccess
+			.of(packageResolver);
 		// The read/compile-time package table for the runtime package API (see
 		// .kb/packages.md): injected after package resolution, from the resolver's
 		// final registry, only when the program can need it at run time.
-		program = LispMacroExpander.injectBakedPackageTable(program, packageResolver);
+		program = LispMacroExpander.injectBakedPackageTable(program, symbolAccess);
 		// The rows a find-symbol / intern the lowerings cannot fold reads what a package
 		// reaches through an import, a re-export or a use from (injectBakedAccess).
 		// Before the find-package helper: the rows' status helper calls find-package.
-		am.ik.rontolisp.macro.BakedSymbolAccess symbolAccess = am.ik.rontolisp.macro.BakedSymbolAccess
-			.of(packageResolver);
 		program = LispMacroExpander.injectBakedAccess(program, symbolAccess);
 		program = LispMacroExpander.injectPrintStandardNames(program, symbolPrintTable);
 		// The computed find-package lookup, once per program: its sites call it instead
@@ -9637,6 +9643,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				}
 				fnDef.addFunction(TYPE_CALLABLE_BASE + 0); // _nthcdr_step (list) -> value
 															// (FUNC_NTHCDR_STEP)
+				fnDef.addFunction(TYPE_CALLABLE_BASE + 1); // _nthcdr (count, list) ->
+															// value (FUNC_NTHCDR)
 				// vec: SIMD block (--simd only): the three element helpers + twelve
 				// kernels
 				if (this.simd) {
@@ -10866,6 +10874,10 @@ public final class WasmLispCompiler implements LispCompiler {
 				// the step of an nthcdr by a literal count (FUNC_NTHCDR_STEP):
 				// _cdr's body under NTHCDR's name, shaken with its sites.
 				code.addFunction(WasmConsRuntimeBuilder.buildFieldBody(1, operandOpGlobalIndex,
+						operandOperators.ids().getOrDefault(LispNames.NTHCDR, 0)));
+				// the walk of an nthcdr by any other count (FUNC_NTHCDR), shaken with its
+				// sites.
+				code.addFunction(WasmConsRuntimeBuilder.buildNthcdrBody(operandOpGlobalIndex,
 						operandOperators.ids().getOrDefault(LispNames.NTHCDR, 0)));
 				// vec: SIMD block bodies (--simd only), in FUNC_VEC_BASE index order.
 				if (this.simd) {
@@ -12159,12 +12171,19 @@ public final class WasmLispCompiler implements LispCompiler {
 			// (.kb/optimize-dead-code-elimination.md, "The misses of a body, one
 			// landing"). The size levels' sites are calls already.
 			shaken = am.ik.wasm.WasmMissLandings.rewrite(shaken);
-			// Then a field no instruction stores, read again of a local the body
-			// never assigns, is read once (.kb/optimize-dead-code-elimination.md, "A
-			// field read again, read once") -- an instance's slots, which the size
-			// levels read in a reader's call -- and the blocks whose branches all
-			// went with the reads go.
+			// Then a field no instruction stores, read or tested again of a local not
+			// assigned since, is read once (.kb/optimize-dead-code-elimination.md, "A
+			// field read again, read once") -- an instance's slots and its layout's
+			// address, which the size levels read in a reader's and a predicate's
+			// call -- and the blocks whose branches all went with the reads go.
 			shaken = am.ik.wasm.WasmUntargetedBlocks.unwrap(am.ik.wasm.WasmFieldsOnce.rewrite(shaken));
+			// Then the ends of the frames once more, which the landings and the reads
+			// left other than they found them (.kb/optimize-dead-code-elimination.md,
+			// "The end of a frame"), and the locals: the ones those reads keep their
+			// values in share the slots of the ones never live with them, as every
+			// other local does.
+			shaken = am.ik.wasm.WasmFrameEnds.shorten(shaken);
+			shaken = am.ik.wasm.WasmLocalOrder.reorder(am.ik.wasm.WasmLocalCoalesce.coalesce(shaken));
 		}
 		// Last, the indices themselves: what the code names most takes the indices a
 		// one-byte LEB128 holds, and a type nothing names goes

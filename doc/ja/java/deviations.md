@@ -919,8 +919,8 @@ Spring のネイティブイメージ対応がイメージのビルド時に計�
 `Locale.forLanguageTag`、`Locale.of`、コンストラクター、ビルダーは、JDK と同じく任意の言語、
 文字体系、国、バリアント、拡張のロケールを作ります。ロケールが書くもの（`String.format`、`printf`、
 `Formatter` の数値と語、`java.time` のフォーマッターの語とパターン、`DecimalStyle.of`、
-フィールドや暦の名前、`Scanner` が読み `MessageFormat` が書く数値、`NumberFormat` の記号と
-パターン）は、`ROOT` と、JDK がデータを
+フィールドや暦の名前、`Scanner` が読み `MessageFormat` が書く数値、`NumberFormat` と
+`DateFormat` の記号とパターン）は、`ROOT` と、JDK がデータを
 持たない言語（`xx`、`tlh`）ではルートのもの、`ENGLISH`、`US`、`UK`、`CANADA` では英語のものです。
 それ以外のロケール（`fr`、`en-AU`、文字体系、バリアント、`-u-nu-arab` のような Unicode
 キーワードを持つもの）は、プログラムがそのロケール自身のデータを必要とする位置で、名前を示す
@@ -1616,10 +1616,37 @@ tz データベースのすべての地域を持ちます。`.wasm` では一つ
 `clear(int)` はほかのフィールドを計算した値のまま残します。JDK では、`getTime()` は時点だけを計算し、
 設定されているのはプログラムが設定したフィールドだけです。
 
-**次のものはありません。** 名前を示して拒否します。寛容でない暦（`setLenient(false)`）、
-`getDisplayName` と `getDisplayNames`、週の年、`setGregorianChange`、`GregorianCalendar.from`。
-`TimeZone.getAvailableIDs`、`getDisplayName`。`Date` の `parse`、`toLocaleString`、`toGMTString` と、
-文字列を取るコンストラクター。
+**寛容でない暦は、JDK が拒否するものを JDK と同じ言葉で拒否します。** 例外は次の 2 つで、
+`UnsupportedOperationException` を投げます。月の週で指した 1582 年 10 月の日と、西暦 1 年より前の
+日付の `getWeekYear` です（その範囲の JDK の週の年には規則が見つかりませんでした）。
+`setWeekDate` と `getWeeksInWeekYear` は名前を示して拒否します。
+
+**`SimpleDateFormat` が書いて読むゾーンの名前は、UTC と GMT のものだけです。** 文字 `z` は
+`UTC`、`GMT`、それぞれの完全な名前、ID が示すオフセット（`GMT+09:00`、`Etc/GMT+5`）を書きます。
+ほかの ID のゾーン（`America/Los_Angeles` のような地域、独自の名前を持つ `SimpleTimeZone`）では
+`UnsupportedOperationException` を投げます。JDK は `PDT` や `GMT-07:00` を書きます。文字 `Z` と
+`X` は、どのゾーンでもオフセットを書きます。読むのは、オフセットが続く、または続かない `GMT`、
+オフセット、`UTC`、2 つの完全な名前です。地域の名前（`PST`、`Japan Standard Time`、イギリスの
+ロケールでロンドンの時刻を指す `Greenwich Mean Time`）は読まず、ほかのテキストと同じく読み取りに
+失敗します。JDK は、名前をまず既定のゾーンの名前から探します（既定のゾーンが `Etc/UTC` なら、
+`UTC` を `Etc/UTC` として読みます）。ここでは既定のゾーンを見ません。
+
+**`SimpleDateFormat` の数値は、書式が自分で書いて読みます。** 書き方と読み方は、作られたときの
+数値書式（桁区切りのない整数の書式で、どの文字体系の数字も読みます）と同じです。ただし、数値として
+読むのはマイナス記号と数字だけです。JDK は `NaN`、`∞`、指数（`1E3` は 1000）も数値として読みます。
+`setNumberFormat` は名前を示して拒否し、`getNumberFormat` が返した書式への変更には従いません。
+protected の `numberFormat` は、プログラムのどこかが `getNumberFormat` を呼ぶときに設定されます。
+語は記号（`DateFormatSymbols`）のものを使い、プログラム独自の暦の `getDisplayName` は呼びません。
+
+**日付の書式にないもの。** 名前を示して拒否するのは、週の年の読み取り（文字 `Y`。書くことは
+西暦 1 年以降でできます）と、`DateFormatSymbols.getZoneStrings`、`setZoneStrings` です。
+`DateFormat.Field` と `formatToCharacterIterator` はありません。`getAvailableLocales` は、
+ライブラリがテキストを書く 5 つのロケールを返します。`DateFormatSymbols.hashCode` は rontolisp
+独自の数値です。
+
+**次のものはありません。** 名前を示して拒否します。`getDisplayName` と `getDisplayNames`、
+`setGregorianChange`、`GregorianCalendar.from`。`TimeZone.getAvailableIDs`、`getDisplayName`。
+`Date` の `parse`、`toLocaleString`、`toGMTString` と、文字列を取るコンストラクター。
 
 ## JDBC
 

@@ -40,6 +40,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 
 import org.jspecify.annotations.Nullable;
 
@@ -2434,11 +2435,8 @@ public final class LispMacroExpander {
 				parseForBeingHash(piece, pattern, hashKeys);
 				return;
 			}
-			// The singular spellings (each symbol / each external-symbol) are the same
-			// clause in CL.
-			if (!"symbols".equals(kind) && !"symbol".equals(kind) && !"present-symbols".equals(kind)
-					&& !"present-symbol".equals(kind) && !"external-symbols".equals(kind)
-					&& !"external-symbol".equals(kind)) {
+			LoopPackageSymbols symbols = LoopPackageSymbols.named(kind);
+			if (symbols == null) {
 				throw new UnsupportedOperationException(
 						"loop: unsupported being clause (only hash-keys/hash-values/{external-,present-,}symbols): "
 								+ kind);
@@ -2451,7 +2449,7 @@ public final class LispMacroExpander {
 				pkg = new LispSymbol(LispNames.PACKAGE_VAR);
 			}
 			LispVal universe;
-			if ("present-symbols".equals(kind) || "present-symbol".equals(kind)) {
+			if (symbols == LoopPackageSymbols.PRESENT) {
 				// (mapcar #'car (%package-iterator-entries pkg '(:internal :external)))
 				universe = call(LispNames.MAPCAR,
 						listToCons(List.of(new LispSymbol(LispNames.FUNCTION), new LispSymbol(LispNames.CAR))),
@@ -2461,8 +2459,7 @@ public final class LispMacroExpander {
 			}
 			else {
 				universe = listToCons(List.of(new LispSymbol(LispNames.DO_SYMBOLS_LIST_INTERNAL), pkg,
-						"external-symbols".equals(kind) || "external-symbol".equals(kind) ? LispTrue.INSTANCE
-								: LispNil.INSTANCE,
+						symbols == LoopPackageSymbols.EXTERNAL ? LispTrue.INSTANCE : LispNil.INSTANCE,
 						new LispString(LispNames.LOOP)));
 			}
 			LispSymbol cursor = gensym("scur");
@@ -2516,12 +2513,16 @@ public final class LispMacroExpander {
 		 * ({@code in} is a loop keyword, {@code of} is not), or null when it names none.
 		 */
 		private @Nullable LispVal beingSource() {
-			String of = plainName(peekToken());
-			if (!"of".equals(of) && !"in".equals(of)) {
+			if (!isSourcePreposition(peekToken())) {
 				return null;
 			}
 			pos++;
 			return nextForm();
+		}
+
+		private static boolean isSourcePreposition(@Nullable LispVal token) {
+			String of = plainName(token);
+			return "of".equals(of) || "in".equals(of);
 		}
 
 		/** Walks a snapshot's list by a cursor. */
@@ -18875,7 +18876,8 @@ public final class LispMacroExpander {
 		// a package has a symbol, the row of a package known whole holds everything it
 		// has: from the accessible symbols the program already carries, else spelled out.
 		PackageResolver.WholeRows wholeRows = !sites.asks || !access.knowsWhatWasRead() ? PackageResolver.WholeRows.NONE
-				: readsAccessibleColumns(program) ? PackageResolver.WholeRows.COLUMNS : PackageResolver.WholeRows.ROWS;
+				: carriesSymbolColumns(program, access) ? PackageResolver.WholeRows.COLUMNS
+						: PackageResolver.WholeRows.ROWS;
 		java.util.Map<String, PackageResolver.AccessRow> rows = wholeRows == PackageResolver.WholeRows.NONE
 				? access.rows(standardNames) : access.rows(standardNames, wholeRows, ownSpellings(program, sites));
 		String clUser = LispNames.CL_USER_PKG.toUpperCase(java.util.Locale.ROOT);
@@ -18921,7 +18923,7 @@ public final class LispMacroExpander {
 		if (standardNames) {
 			if (program.stream().noneMatch(form -> isDefunOf(form, LispNames.STANDARD_NAME_P_INTERNAL))) {
 				// symbol-package's prelude splice may already carry it.
-				out.addAll(standardNameForms(program));
+				out.addAll(standardNameForms(program, carriesClExternals(program)));
 			}
 			if (computedStandard) {
 				out.add(clUsersTable(access, rows));
@@ -18938,24 +18940,14 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Whether the {@code %baked-packages%} table of the program carries the accessible
-	 * symbols of every package ({@link #injectBakedPackageTable}'s condition for that
-	 * column).
+	 * Whether the lookups can read a package's symbols from the {@code %baked-packages%}
+	 * table: every row there carries the accessible and the external ones, and the
+	 * program the two definitions that read a column.
 	 */
-	private static boolean carriesAccessibleColumn(List<LispVal> program) {
-		return definesName(program, LispNames.DO_SYMBOLS_LIST_INTERNAL)
-				|| definesName(program, LispNames.RUNTIME_PACKAGE_OP_INTERNAL);
-	}
-
-	/**
-	 * Whether a lookup can read what a package known whole has from the
-	 * {@code %baked-packages%} table: the program carries the accessible and the external
-	 * symbols there, and the two definitions that read a column.
-	 */
-	private static boolean readsAccessibleColumns(List<LispVal> program) {
-		return needsBakedPackageTable(program) && carriesAccessibleColumn(program) && readsBakedExternals(program)
-				&& definesName(program, LispNames.BAKED_SYMBOLS_INTERNAL)
-				&& definesName(program, LispNames.SPLIT_PACKED_INTERNAL);
+	private static boolean carriesSymbolColumns(List<LispVal> program, BakedSymbolAccess access) {
+		return needsBakedPackageTable(program) && definesName(program, LispNames.BAKED_SYMBOLS_INTERNAL)
+				&& definesName(program, LispNames.SPLIT_PACKED_INTERNAL)
+				&& bakedPackageColumns(program, access).every();
 	}
 
 	/**
@@ -19575,23 +19567,40 @@ public final class LispMacroExpander {
 
 	/**
 	 * The definition of {@code %standard-name-p} a program is given: over {@code cl}'s
-	 * row where the baked package table carries the externals, else over the names' own
+	 * row where the baked package table carries its externals, else over the names' own
 	 * table.
 	 */
-	private static List<LispVal> standardNameForms(List<LispVal> program) {
+	private static List<LispVal> standardNameForms(List<LispVal> program, boolean clExternals) {
 		String source = STANDARD_NAME_SOURCE;
-		if (readsBakedExternals(program)) {
+		if (clExternals) {
 			source = definesName(program, LispNames.BAKED_SYMBOLS_INTERNAL) ? STANDARD_NAME_ROW_SOURCE
 					: BAKED_SYMBOLS_SOURCE + STANDARD_NAME_ROW_SOURCE;
 		}
 		return LispReader.readAllFromString(source, Features.INTERPRETER);
 	}
 
-	/** Whether the baked package table of the program carries the externals. */
-	private static boolean readsBakedExternals(List<LispVal> program) {
-		return definesName(program, LispNames.RUNTIME_EXTERNAL_FIND_INTERNAL)
-				|| definesName(program, LispNames.DO_SYMBOLS_LIST_INTERNAL);
+	/** Whether the program's baked package table carries {@code cl}'s externals. */
+	private static boolean carriesClExternals(List<LispVal> program) {
+		for (LispVal form : program) {
+			if (element(form, 0) instanceof LispSymbol op && LispNames.DEFVAR.equals(op.name())
+					&& element(form, 1) instanceof LispSymbol name
+					&& LispNames.BAKED_PACKAGES_INTERNAL.equals(name.name())) {
+				// (defvar %baked-packages% '(ROW...))
+				for (LispVal rows = element(element(form, 2), 1); rows instanceof LispCons cell; rows = cell.cdr()) {
+					if (element(cell.car(), 0) instanceof LispString pkg && STANDARD_PACKAGE_ROW.equals(pkg.value())) {
+						return element(cell.car(), BAKED_EXTERNALS) instanceof LispString;
+					}
+				}
+			}
+		}
+		return false;
 	}
+
+	/** The name of {@code cl}'s row in the baked package table. */
+	private static final String STANDARD_PACKAGE_ROW = LispNames.CL_PKG.toUpperCase(java.util.Locale.ROOT);
+
+	/** The element of a baked package row holding the external symbols. */
+	private static final int BAKED_EXTERNALS = 4;
 
 	/** Whether a form is one of {@link #standardNameDefinition}'s. */
 	private static boolean isStandardNameForm(LispVal form) {
@@ -19942,7 +19951,8 @@ public final class LispMacroExpander {
 				return false;
 			}
 			if (cons.car() instanceof LispSymbol op && LispNames.LOOP.equals(op.unqualifiedName())
-					&& loopClausesIteratePackageSymbols(cons.cdr(), presentOnly)) {
+					&& loopPackageWalks(cons.cdr()).stream()
+						.anyMatch(walk -> !presentOnly || walk.symbols() == LoopPackageSymbols.PRESENT)) {
 				return true;
 			}
 			if (loopIteratesPackageSymbols(cons.car(), presentOnly)) {
@@ -19953,26 +19963,52 @@ public final class LispMacroExpander {
 		return false;
 	}
 
+	/** The symbols of a package a {@code being} clause of a loop walks. */
+	private enum LoopPackageSymbols {
+
+		ACCESSIBLE, PRESENT, EXTERNAL;
+
+		/** The ones a clause's word names, singular or plural, or null. */
+		private static @Nullable LoopPackageSymbols named(@Nullable String word) {
+			return switch (word) {
+				case "symbols", "symbol" -> ACCESSIBLE;
+				case "present-symbols", "present-symbol" -> PRESENT;
+				case "external-symbols", "external-symbol" -> EXTERNAL;
+				case null, default -> null;
+			};
+		}
+
+	}
+
 	/**
-	 * Whether a loop's clause list holds {@code being [the|each] <package-symbols kind>}.
+	 * A clause {@code being [the|each] SYMBOLS [of|in PACKAGE]} of a loop.
+	 *
+	 * @param symbols the symbols it walks
+	 * @param designator the package form, or null where it names none
 	 */
-	private static boolean loopClausesIteratePackageSymbols(LispVal clauses, boolean presentOnly) {
+	private record LoopPackageWalk(LoopPackageSymbols symbols, @Nullable LispVal designator) {
+	}
+
+	/**
+	 * The package walks of a loop's clauses, the words read as its expansion reads them.
+	 */
+	private static List<LoopPackageWalk> loopPackageWalks(LispVal clauses) {
+		List<LoopPackageWalk> walks = new java.util.ArrayList<>();
 		boolean afterBeing = false;
 		for (LispVal cursor = clauses; cursor instanceof LispCons cell; cursor = cell.cdr()) {
-			String word = cell.car() instanceof LispSymbol sym ? sym.unqualifiedName() : "";
-			if (afterBeing && ("THE".equals(word) || "EACH".equals(word))) {
+			String word = LoopExpander.plainName(cell.car());
+			if (afterBeing && ("the".equals(word) || "each".equals(word))) {
 				continue;
 			}
-			if (afterBeing) {
-				boolean present = "PRESENT-SYMBOLS".equals(word) || "PRESENT-SYMBOL".equals(word);
-				if (present || (!presentOnly && ("SYMBOLS".equals(word) || "SYMBOL".equals(word)
-						|| "EXTERNAL-SYMBOLS".equals(word) || "EXTERNAL-SYMBOL".equals(word)))) {
-					return true;
-				}
+			LoopPackageSymbols symbols = afterBeing ? LoopPackageSymbols.named(word) : null;
+			if (symbols != null) {
+				LispVal designator = cell.cdr() instanceof LispCons of && of.cdr() instanceof LispCons source
+						&& LoopExpander.isSourcePreposition(of.car()) ? source.car() : null;
+				walks.add(new LoopPackageWalk(symbols, designator));
 			}
-			afterBeing = "BEING".equals(word);
+			afterBeing = "being".equals(word);
 		}
-		return false;
+		return walks;
 	}
 
 	/**
@@ -20012,20 +20048,30 @@ public final class LispMacroExpander {
 	 * (`.kb/wasm-function-body-size.md`), while data segments cost nothing. The readers
 	 * decode with {@code string} (a no-op over strings) and materialize symbols through
 	 * {@code intern} only where values are answered.
+	 * <p>
+	 * The accessible and the external symbols stand in the rows the program reads them of
+	 * ({@link BakedPackageColumns}); where only a walk of named packages reads the table,
+	 * theirs are its rows.
 	 * @param program the resolved top-level forms
-	 * @param packageResolver the resolver holding the final registry
+	 * @param access the view of the final registry
 	 * @return the program with the table initializer prepended, or unchanged
 	 */
-	public static List<LispVal> injectBakedPackageTable(List<LispVal> program, PackageResolver packageResolver) {
+	public static List<LispVal> injectBakedPackageTable(List<LispVal> program, BakedSymbolAccess access) {
 		if (!needsBakedPackageTable(program)) {
 			return program;
 		}
-		boolean accessible = carriesAccessibleColumn(program);
-		boolean externals = readsBakedExternals(program);
+		BakedPackageColumns columns = bakedPackageColumns(program, access);
 		boolean imports = definesName(program, LispNames.BAKED_IMPORT_REDIRECT_INTERNAL);
 		boolean shadows = definesName(program, LispNames.PACKAGE_SHADOWING_SYMBOLS);
+		boolean everyRow = needsBakedPackageTable(
+				program.stream().filter(form -> !isDefunOf(form, LispNames.DO_SYMBOLS_LIST_INTERNAL)).toList());
 		List<LispVal> entries = new java.util.ArrayList<>();
-		for (PackageResolver.BakedPackage pkg : packageResolver.runtimeBakedPackages()) {
+		for (PackageResolver.BakedPackage pkg : access.packages()) {
+			boolean accessible = columns.accessible(pkg.name());
+			boolean externals = columns.externals(pkg.name());
+			if (!everyRow && !accessible && !externals) {
+				continue;
+			}
 			List<LispVal> entry = new java.util.ArrayList<>();
 			entry.add(new LispString(pkg.name()));
 			entry.add(consList(pkg.use().stream().map(use -> (LispVal) new LispString(use)).toList()));
@@ -20042,7 +20088,7 @@ public final class LispMacroExpander {
 			}
 			entries.add(listToCons(entry));
 		}
-		LispVal table = listToCons(List.of(new LispSymbol(LispNames.QUOTE), listToCons(entries)));
+		LispVal table = listToCons(List.of(new LispSymbol(LispNames.QUOTE), consList(entries)));
 		LispVal defvar = listToCons(
 				List.of(new LispSymbol(LispNames.DEFVAR), new LispSymbol(LispNames.BAKED_PACKAGES_INTERNAL), table));
 		List<LispVal> out = new java.util.ArrayList<>(program.size() + 2);
@@ -20050,7 +20096,7 @@ public final class LispMacroExpander {
 		if (deletesPackages(program)) {
 			// The packages its delete-package may delete: the program's own.
 			List<LispVal> names = new java.util.ArrayList<>();
-			for (String name : packageResolver.programPackageNames()) {
+			for (String name : access.programPackageNames()) {
 				names.add(new LispString(name));
 			}
 			out.add(listToCons(
@@ -20058,9 +20104,10 @@ public final class LispMacroExpander {
 							listToCons(List.of(new LispSymbol(LispNames.QUOTE), consList(names))))));
 		}
 		// symbol-package's splice of the standard names gives way to cl's row.
-		boolean row = externals && definesName(program, LispNames.STANDARD_NAME_P_INTERNAL);
+		boolean row = columns.externals(STANDARD_PACKAGE_ROW)
+				&& definesName(program, LispNames.STANDARD_NAME_P_INTERNAL);
 		if (row) {
-			out.addAll(standardNameForms(program));
+			out.addAll(standardNameForms(program, true));
 		}
 		for (LispVal form : program) {
 			if (!row || !isStandardNameForm(form)) {
@@ -20068,6 +20115,73 @@ public final class LispMacroExpander {
 			}
 		}
 		return out;
+	}
+
+	/** The accessible and external symbols a program reads of the baked package table. */
+	private static BakedPackageColumns bakedPackageColumns(List<LispVal> program, BakedSymbolAccess access) {
+		BakedPackageColumns columns = new BakedPackageColumns(access,
+				definesName(program, LispNames.RUNTIME_PACKAGE_OP_INTERNAL),
+				definesName(program, LispNames.RUNTIME_EXTERNAL_FIND_INTERNAL));
+		if (definesName(program, LispNames.DO_SYMBOLS_LIST_INTERNAL)) {
+			for (LispVal form : program) {
+				if (!isDefunOf(form, LispNames.DO_SYMBOLS_LIST_INTERNAL)) {
+					notePackageWalks(form, columns);
+				}
+			}
+		}
+		return columns;
+	}
+
+	/**
+	 * Notes the package walks of a form: the calls of {@code %do-symbols-list}, and the
+	 * operators that lower to one. Quoted data counts, since a form there may be
+	 * evaluated.
+	 */
+	private static void notePackageWalks(LispVal form, BakedPackageColumns columns) {
+		if (!(form instanceof LispCons cons)) {
+			return;
+		}
+		if (cons.car() instanceof LispSymbol op) {
+			switch (op.unqualifiedName()) {
+				case LispNames.DO_SYMBOLS -> notePackageWalk(element(element(cons, 1), 1), false, columns);
+				case LispNames.DO_EXTERNAL_SYMBOLS -> notePackageWalk(element(element(cons, 1), 1), true, columns);
+				case LispNames.DO_SYMBOLS_LIST_INTERNAL ->
+					notePackageWalk(element(cons, 1), element(cons, 2) instanceof LispTrue, columns);
+				case LispNames.LOOP -> {
+					for (LoopPackageWalk walk : loopPackageWalks(cons.cdr())) {
+						// The present symbols' walk is a definition's, of any package.
+						if (walk.symbols() != LoopPackageSymbols.PRESENT) {
+							notePackageWalk(walk.designator(), walk.symbols() == LoopPackageSymbols.EXTERNAL, columns);
+						}
+					}
+				}
+				default -> {
+				}
+			}
+		}
+		else {
+			notePackageWalks(cons.car(), columns);
+		}
+		for (LispVal rest = cons.cdr(); rest instanceof LispCons cell; rest = cell.cdr()) {
+			if (cell.car() instanceof LispSymbol value && LispNames.DO_SYMBOLS_LIST_INTERNAL.equals(value.name())) {
+				notePackageWalk(null, false, columns);
+			}
+			notePackageWalks(cell.car(), columns);
+		}
+	}
+
+	private static void notePackageWalk(@Nullable LispVal designator, boolean externalsOnly,
+			BakedPackageColumns columns) {
+		columns.walk(designator == null ? null : literalPackageDesignator(designator), externalsOnly);
+	}
+
+	/** The element of a list at an index, or null where there is none. */
+	private static @Nullable LispVal element(@Nullable LispVal list, int index) {
+		LispVal rest = list;
+		for (int i = 0; i < index && rest instanceof LispCons cell; i++) {
+			rest = cell.cdr();
+		}
+		return rest instanceof LispCons cell ? cell.car() : null;
 	}
 
 	/** The symbol of an import redirect {@code (member home)}, spelled at its home. */
@@ -20367,7 +20481,7 @@ public final class LispMacroExpander {
 				|| definesName(program, LispNames.STANDARD_NAME_P_INTERNAL)) {
 			return program;
 		}
-		List<LispVal> out = new java.util.ArrayList<>(standardNameForms(program));
+		List<LispVal> out = new java.util.ArrayList<>(standardNameForms(program, carriesClExternals(program)));
 		out.addAll(program);
 		return out;
 	}
@@ -30706,20 +30820,23 @@ public final class LispMacroExpander {
 	 * @param closRegistry mutated: the generic (and any inline methods) are registered
 	 * @param methodDefuns mutated: the generated method-body defuns of inline
 	 * {@code (:method ...)} clauses are appended, or the refusal
+	 * @param prepared what the caller does to a standalone {@code defmethod} form before
+	 * its expansion, done to each inline clause's
 	 * @return the normalized generic-function name
 	 */
-	public static String registerDefgeneric(LispCons cons, ClosRegistry closRegistry, List<LispVal> methodDefuns) {
-		return registerDefgeneric(cons, closRegistry, methodDefuns, false);
+	public static String registerDefgeneric(LispCons cons, ClosRegistry closRegistry, List<LispVal> methodDefuns,
+			UnaryOperator<LispCons> prepared) {
+		return registerDefgeneric(cons, closRegistry, methodDefuns, prepared, false);
 	}
 
 	/**
-	 * As {@link #registerDefgeneric(LispCons, ClosRegistry, List)}, expanding the inline
-	 * {@code (:method ...)} clauses with {@code nested} (see
+	 * As {@link #registerDefgeneric(LispCons, ClosRegistry, List, UnaryOperator)},
+	 * expanding the inline {@code (:method ...)} clauses with {@code nested} (see
 	 * {@link #expandDefmethod(LispCons, ClosRegistry, boolean)}): true for a defgeneric
 	 * inside a top-level {@code let} body, whose clauses may close over the let.
 	 */
 	private static String registerDefgeneric(LispCons cons, ClosRegistry closRegistry, List<LispVal> methodDefuns,
-			boolean nested) {
+			UnaryOperator<LispCons> prepared, boolean nested) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() < 3 || !(parts.get(1) instanceof LispSymbol nameSym)) {
 			throw new IllegalArgumentException(
@@ -30886,7 +31003,7 @@ public final class LispMacroExpander {
 				.stream()
 				.map(ClosRegistry.MethodInfo::functionName)
 				.collect(java.util.stream.Collectors.toSet());
-			methodDefuns.add(expandDefmethod(method, closRegistry, nested));
+			methodDefuns.add(expandDefmethod(prepared.apply(method), closRegistry, nested));
 			info.methods().forEach((key, added) -> {
 				if (!before.contains(added.functionName())) {
 					info.inlineMethodKeys().add(key);
@@ -30937,8 +31054,7 @@ public final class LispMacroExpander {
 	 * lexicographically). The lambda list may continue past the required parameters
 	 * ({@code &optional}/{@code &rest}/{@code &key}): the tail is kept verbatim on the
 	 * method-body defun and the dispatcher forwards its own {@code &rest} tail with
-	 * {@code apply} (a bare {@code call-next-method} then forwards the required arguments
-	 * only -- lite). Defining the same qualifier + specializers again replaces the
+	 * {@code apply}. Defining the same qualifier + specializers again replaces the
 	 * previous method. The caller regenerates the dispatcher with
 	 * {@link #generateDispatcher(String, ClosRegistry)}. A lambda list not congruent with
 	 * the generic's (CLHS 7.6.4) registers nothing and expands to a
@@ -31129,14 +31245,7 @@ public final class LispMacroExpander {
 				.stream()
 				.noneMatch(p -> p instanceof LispSymbol s && LispNames.LAMBDA_ALLOW_OTHER_KEYS.equals(s.name()))) {
 				// It closes the &key section, so it goes ahead of an &aux section.
-				int auxAt = tail.size();
-				for (int i = 0; i < tail.size(); i++) {
-					if (tail.get(i) instanceof LispSymbol s && LispNames.LAMBDA_AUX.equals(s.name())) {
-						auxAt = i;
-						break;
-					}
-				}
-				tail.add(auxAt, new LispSymbol(LispNames.LAMBDA_ALLOW_OTHER_KEYS));
+				tail.add(sectionStart(tail, LispNames.LAMBDA_AUX), new LispSymbol(LispNames.LAMBDA_ALLOW_OTHER_KEYS));
 			}
 		}
 		// A bare (call-next-method) passes the method's ORIGINAL arguments, the optional
@@ -31206,23 +31315,28 @@ public final class LispMacroExpander {
 		// Every method-body defun takes a leading %next-method thunk; call-next-method
 		// and next-method-p in the body are rewritten against it (harmless for methods
 		// that do not use them -- the dispatcher passes nil).
-		List<LispVal> methodParams = new java.util.ArrayList<>();
-		methodParams.add(new LispSymbol(NEXT_METHOD_VAR));
-		paramNames.stream().<LispVal>map(LispSymbol::new).forEach(methodParams::add);
-		methodParams.addAll(tail);
-		List<LispVal> defun = new java.util.ArrayList<>();
-		defun.add(new LispSymbol(LispNames.DEFUN));
-		defun.add(new LispSymbol(functionName));
-		defun.add(listToCons(methodParams));
+		//
 		// The method body establishes a block named after the GENERIC (not the
 		// internal %<generic>--mN defun), so (return-from <generic> v) inside a
 		// defmethod exits the method, as in CL (scanner-style code relies on it).
 		List<LispVal> blockParts = new java.util.ArrayList<>();
 		blockParts.add(new LispSymbol(LispNames.BLOCK));
 		blockParts.add(new LispSymbol(generic.name()));
+		int auxAt = sectionStart(tail, LispNames.LAMBDA_AUX);
+		OriginalArguments originals = new OriginalArguments(paramNames, optionalForwards, methodRestVar,
+				auxAt < tail.size() ? tail.subList(auxAt + 1, tail.size()) : List.of(), body);
 		for (LispVal form : body) {
-			blockParts.add(rewriteNextMethod(form, paramNames, methodRestVar, optionalForwards));
+			blockParts.add(rewriteNextMethod(form, originals));
 		}
+		List<LispVal> methodParams = new java.util.ArrayList<>();
+		methodParams.add(new LispSymbol(NEXT_METHOD_VAR));
+		paramNames.stream().<LispVal>map(LispSymbol::new).forEach(methodParams::add);
+		methodParams.addAll(tail.subList(0, auxAt));
+		methodParams.addAll(originals.auxSection());
+		List<LispVal> defun = new java.util.ArrayList<>();
+		defun.add(new LispSymbol(LispNames.DEFUN));
+		defun.add(new LispSymbol(functionName));
+		defun.add(listToCons(methodParams));
 		defun.add(listToCons(blockParts));
 		LispVal methodDefun = listToCons(defun);
 		// The instance-initialization generics (initialize-instance /
@@ -32207,25 +32321,19 @@ public final class LispMacroExpander {
 
 	/**
 	 * Rewrites {@code (call-next-method args...)} to a guarded {@code funcall} of the
-	 * method's {@code %next-method} thunk (no args reuse the method's own parameters, so
-	 * a bare {@code (call-next-method)} passes the current arguments),
-	 * {@code (apply/funcall #'call-next-method args...)} to the same guarded call over
-	 * the thunk, and {@code (next-method-p)} to a nil-test of that thunk. Quoted data and
-	 * other symbols are left untouched.
+	 * method's {@code %next-method} thunk (no args pass the method's own
+	 * {@link OriginalArguments}), {@code (apply/funcall #'call-next-method args...)} to
+	 * the same guarded call over the thunk, and {@code (next-method-p)} to a nil-test of
+	 * that thunk. Quoted data and other symbols are left untouched.
 	 */
-	private static LispVal rewriteNextMethod(LispVal form, List<String> paramNames, @Nullable String restVar,
-			List<OptionalForward> optionals) {
+	private static LispVal rewriteNextMethod(LispVal form, OriginalArguments originals) {
 		if (isCallNextMethodReference(form)) {
 			// #'call-next-method as a VALUE (contextl's figure-editor hands it to a
 			// function): the local function, a closure calling the next method with the
 			// arguments it is given, or the method's own when it is given none.
-			LispSymbol cnmArgs = new LispSymbol("%cnm-args");
-			LispVal withArgs = listToCons(List.of(new LispSymbol(LispNames.APPLY), form, cnmArgs));
-			LispVal without = listToCons(List.of(new LispSymbol(LispNames.CALL_NEXT_METHOD)));
 			return listToCons(List.of(new LispSymbol(LispNames.LAMBDA),
-					listToCons(List.of(new LispSymbol(LispNames.LAMBDA_REST), cnmArgs)),
-					makeIf(cnmArgs, rewriteNextMethod(withArgs, paramNames, restVar, optionals),
-							rewriteNextMethod(without, paramNames, restVar, optionals))));
+					listToCons(List.of(new LispSymbol(LispNames.LAMBDA_REST), new LispSymbol(NEXT_METHOD_ARGS))),
+					nextMethodCallWithListed(originals)));
 		}
 		if (!(form instanceof LispCons cons) || !cons.isProperList()) {
 			return form;
@@ -32238,54 +32346,65 @@ public final class LispMacroExpander {
 			// (apply #'call-next-method args...) / (funcall #'call-next-method args...)
 			// -- mito's :around idiom on every metaclass hook. The function reference is
 			// the thunk itself, guarded like the direct-call rewrite; the explicit args
-			// are recursively rewritten, never defaulted (the spelling always passes
-			// them).
+			// are recursively rewritten. Only a list applied alone can be empty.
 			if ((LispNames.APPLY.equals(plain) || LispNames.FUNCALL.equals(plain))
 					&& cons.cdr() instanceof LispCons callee && isCallNextMethodReference(callee.car())) {
-				List<LispVal> parts = cons.toList();
-				List<LispVal> call = new java.util.ArrayList<>();
-				call.add(new LispSymbol(plain));
-				call.add(new LispSymbol(NEXT_METHOD_VAR));
-				for (int i = 2; i < parts.size(); i++) {
-					call.add(rewriteNextMethod(parts.get(i), paramNames, restVar, optionals));
+				boolean apply = LispNames.APPLY.equals(plain);
+				List<LispVal> args = rewriteNextMethodIn(callee.cdr(), originals);
+				if (args.isEmpty() && !apply) {
+					return inheriting(cons, originals.nextMethodCall());
 				}
-				return inheriting(cons, makeIf(new LispSymbol(NEXT_METHOD_VAR), listToCons(call), listToCons(
-						List.of(new LispSymbol(LispNames.ERROR), new LispString("call-next-method: no next method")))));
+				return inheriting(cons,
+						args.size() == 1 && apply
+								? makeLet(NEXT_METHOD_ARGS, args.get(0), nextMethodCallWithListed(originals))
+								: nextMethodCall(plain, args));
 			}
 			if (LispNames.CALL_NEXT_METHOD.equals(plain)) {
-				List<LispVal> rawArgs = cons.toList().subList(1, cons.toList().size());
-				List<LispVal> args = rawArgs.isEmpty() ? paramNames.stream().<LispVal>map(LispSymbol::new).toList()
-						: rawArgs.stream().map(a -> rewriteNextMethod(a, paramNames, restVar, optionals)).toList();
-				List<LispVal> call = new java.util.ArrayList<>();
-				// A bare (call-next-method) in a method with a rest tail forwards that
-				// tail too (the original arguments, keywords included), so it becomes an
-				// apply rather than a funcall.
-				String forwardedRest = rawArgs.isEmpty() ? restVar : null;
-				call.add(new LispSymbol(forwardedRest != null ? LispNames.APPLY : LispNames.FUNCALL));
-				call.add(new LispSymbol(NEXT_METHOD_VAR));
-				call.addAll(args);
-				if (forwardedRest != null) {
-					// With optionals in play the apply's last argument is the ORIGINAL
-					// tail rebuilt: the optionals that were actually supplied, then
-					// whatever &rest holds. Without them it is the rest variable alone,
-					// exactly as before.
-					call.add(rawArgs.isEmpty() && !optionals.isEmpty() ? forwardedTail(optionals, forwardedRest)
-							: new LispSymbol(forwardedRest));
-				}
-				return inheriting(cons, makeIf(new LispSymbol(NEXT_METHOD_VAR), listToCons(call), listToCons(
-						List.of(new LispSymbol(LispNames.ERROR), new LispString("call-next-method: no next method")))));
+				List<LispVal> args = rewriteNextMethodIn(cons.cdr(), originals);
+				return inheriting(cons,
+						args.isEmpty() ? originals.nextMethodCall() : nextMethodCall(LispNames.FUNCALL, args));
 			}
 			if (LispNames.NEXT_METHOD_P.equals(plain) && cons.toList().size() == 1) {
 				return inheriting(cons, callOf(LispNames.NOT, callOf(LispNames.NULL, new LispSymbol(NEXT_METHOD_VAR))));
 			}
 		}
-		List<LispVal> out = new java.util.ArrayList<>();
-		for (LispVal element : cons.toList()) {
-			out.add(rewriteNextMethod(element, paramNames, restVar, optionals));
-		}
 		// Identity-preserving (.kb/source-positions.md): a method body with no
 		// call-next-method in a form keeps that form -- and its source position.
-		return rebuilt(cons, out);
+		return rebuilt(cons, rewriteNextMethodIn(cons, originals));
+	}
+
+	/** {@link #rewriteNextMethod} of each element of a list. */
+	private static List<LispVal> rewriteNextMethodIn(LispVal list, OriginalArguments originals) {
+		List<LispVal> out = new java.util.ArrayList<>();
+		for (LispVal rest = list; rest instanceof LispCons cell; rest = cell.cdr()) {
+			out.add(rewriteNextMethod(cell.car(), originals));
+		}
+		return out;
+	}
+
+	/** The argument list of a {@code #'call-next-method} closure or application. */
+	private static final String NEXT_METHOD_ARGS = "%cnm-args";
+
+	/**
+	 * The next method called with the arguments {@link #NEXT_METHOD_ARGS} lists, or with
+	 * the method's own when it lists none.
+	 */
+	private static LispVal nextMethodCallWithListed(OriginalArguments originals) {
+		LispSymbol listed = new LispSymbol(NEXT_METHOD_ARGS);
+		return makeIf(listed, nextMethodCall(LispNames.APPLY, List.of(listed)), originals.nextMethodCall());
+	}
+
+	/**
+	 * {@code (operator %next-method args...)}, guarded against there being no next
+	 * method.
+	 */
+	private static LispVal nextMethodCall(String operator, List<LispVal> args) {
+		List<LispVal> call = new java.util.ArrayList<>();
+		call.add(new LispSymbol(operator));
+		call.add(new LispSymbol(NEXT_METHOD_VAR));
+		call.addAll(args);
+		return makeIf(new LispSymbol(NEXT_METHOD_VAR), listToCons(call),
+				callOf(LispNames.ERROR, new LispString("call-next-method: no next method")));
 	}
 
 	/**
@@ -32297,6 +32416,93 @@ public final class LispMacroExpander {
 	 * @param suppliedP its supplied-p variable name
 	 */
 	private record OptionalForward(String var, String suppliedP) {
+	}
+
+	/**
+	 * What a bare {@code (call-next-method)} passes: the arguments the method was called
+	 * with, which no assignment and no binding of a parameter's name changes (CLHS
+	 * {@code call-next-method}). A variable the method's body or {@code &aux} section may
+	 * change is read from a copy the lambda list binds ahead of that section; any other
+	 * is read where it is, so a method that changes none is the defun it always was.
+	 */
+	private static final class OriginalArguments {
+
+		private final List<String> required;
+
+		private final List<OptionalForward> optionals;
+
+		private final @Nullable String rest;
+
+		private final List<LispVal> aux;
+
+		private final List<LispVal> body;
+
+		private @Nullable Set<String> changed;
+
+		private final java.util.Map<String, LispSymbol> copies = new java.util.LinkedHashMap<>();
+
+		OriginalArguments(List<String> required, List<OptionalForward> optionals, @Nullable String rest,
+				List<LispVal> aux, List<LispVal> body) {
+			this.required = required;
+			this.optionals = optionals;
+			this.rest = rest;
+			this.aux = aux;
+			this.body = body;
+		}
+
+		/** The guarded call passing them. */
+		LispVal nextMethodCall() {
+			List<LispVal> args = new java.util.ArrayList<>();
+			for (String parameter : this.required) {
+				args.add(original(parameter));
+			}
+			if (this.rest == null) {
+				return LispMacroExpander.nextMethodCall(LispNames.FUNCALL, args);
+			}
+			// The rest list goes too, keywords included, so the call is an apply: with
+			// optionals in play its last argument is the tail rebuilt, the optionals
+			// that were actually supplied and then whatever &rest holds --
+			// (append (if sp1 (list o1) nil) ... rest).
+			LispVal tail = original(this.rest);
+			if (!this.optionals.isEmpty()) {
+				List<LispVal> supplied = new java.util.ArrayList<>();
+				supplied.add(new LispSymbol(LispNames.APPEND));
+				for (OptionalForward optional : this.optionals) {
+					supplied.add(makeIf(original(optional.suppliedP()),
+							callOf(LispNames.LIST, original(optional.var())), LispNil.INSTANCE));
+				}
+				supplied.add(tail);
+				tail = listToCons(supplied);
+			}
+			args.add(tail);
+			return LispMacroExpander.nextMethodCall(LispNames.APPLY, args);
+		}
+
+		/** The variable holding what the parameter was passed. */
+		private LispSymbol original(String parameter) {
+			if (this.changed == null) {
+				this.changed = ChangedVariables.in(this.aux, this.body);
+			}
+			return this.changed.contains(parameter)
+					? this.copies.computeIfAbsent(parameter, name -> new LispSymbol("%next-arg-" + this.copies.size()))
+					: new LispSymbol(parameter);
+		}
+
+		/**
+		 * The lambda list's {@code &aux} section: the copies the calls read, then the
+		 * method's own.
+		 */
+		List<LispVal> auxSection() {
+			if (this.copies.isEmpty() && this.aux.isEmpty()) {
+				return List.of();
+			}
+			List<LispVal> section = new java.util.ArrayList<>();
+			section.add(new LispSymbol(LispNames.LAMBDA_AUX));
+			this.copies.forEach((parameter, copy) -> section.add(listToCons(List.of(copy, new LispSymbol(parameter)))));
+			section.addAll(this.aux);
+			return section;
+		}
+
 	}
 
 	/** Whether a lambda-list tail declares an {@code &optional} section. */
@@ -32351,36 +32557,23 @@ public final class LispMacroExpander {
 
 	/**
 	 * Inserts {@code &rest <name>} at the only position CL's section order allows once an
-	 * {@code &optional} section is present: immediately before {@code &key} /
-	 * {@code &allow-other-keys} when there is one, otherwise at the end.
+	 * {@code &optional} section is present: immediately before the {@code &key},
+	 * {@code &allow-other-keys} or {@code &aux} that follows it, otherwise at the end.
 	 */
 	private static void insertRestVariable(List<LispVal> tail, String name) {
-		int at = tail.size();
-		for (int i = 0; i < tail.size(); i++) {
-			if (tail.get(i) instanceof LispSymbol marker && (LispNames.LAMBDA_KEY.equals(marker.name())
-					|| LispNames.LAMBDA_ALLOW_OTHER_KEYS.equals(marker.name()))) {
-				at = i;
-				break;
-			}
-		}
+		int at = sectionStart(tail, LispNames.LAMBDA_KEY, LispNames.LAMBDA_ALLOW_OTHER_KEYS, LispNames.LAMBDA_AUX);
 		tail.add(at, new LispSymbol(name));
 		tail.add(at, new LispSymbol(LispNames.LAMBDA_REST));
 	}
 
-	/**
-	 * The argument list a bare {@code call-next-method} applies: the supplied optionals
-	 * followed by the {@code &rest} tail --
-	 * {@code (append (if sp1 (list o1) nil) ... restVar)}.
-	 */
-	private static LispVal forwardedTail(List<OptionalForward> optionals, String restVar) {
-		List<LispVal> call = new java.util.ArrayList<>();
-		call.add(new LispSymbol(LispNames.APPEND));
-		for (OptionalForward opt : optionals) {
-			call.add(makeIf(new LispSymbol(opt.suppliedP()),
-					listToCons(List.of(new LispSymbol(LispNames.LIST), new LispSymbol(opt.var()))), LispNil.INSTANCE));
+	/** Where the first of the lambda-list keywords stands in a tail, or its end. */
+	private static int sectionStart(List<LispVal> tail, String... keywords) {
+		for (int i = 0; i < tail.size(); i++) {
+			if (tail.get(i) instanceof LispSymbol marker && List.of(keywords).contains(marker.name())) {
+				return i;
+			}
 		}
-		call.add(new LispSymbol(restVar));
-		return listToCons(call);
+		return tail.size();
 	}
 
 	/**
@@ -36750,7 +36943,7 @@ public final class LispMacroExpander {
 		ClosRegistry.GenericInfo prior = defgeneric.cdr() instanceof LispCons named
 				&& named.car() instanceof LispSymbol nameSym ? closRegistry.findGeneric(nameSym.name()) : null;
 		int priorRequired = prior == null ? -1 : prior.paramNames().size();
-		String generic = registerDefgeneric(defgeneric, closRegistry, methodDefuns, nested);
+		String generic = registerDefgeneric(defgeneric, closRegistry, methodDefuns, UnaryOperator.identity(), nested);
 		if (prior != null && prior.paramNames().size() != priorRequired) {
 			closRegistry.arityChanged(prior, defgeneric);
 		}
@@ -52429,20 +52622,6 @@ public final class LispMacroExpander {
 	 * otherwise every form around a local call would lose the line an uncaught report
 	 * gives for a condition inside it.
 	 */
-	private static final Set<String> LOOP_DATA_KEYWORDS = Set.of("FOR", "AS", "WITH", "AND", "USING", "OF-TYPE",
-			"INTO");
-
-	/**
-	 * Whether a {@code loop} element is a keyword a variable, a destructuring pattern or
-	 * a type follows -- data a walk over the clauses must not take for a call form.
-	 * Compared by name in any package, as {@code loop} compares its keywords.
-	 * @param element the element before the one in question
-	 * @return whether the next element is data
-	 */
-	public static boolean isLoopDataKeyword(LispVal element) {
-		return element instanceof LispSymbol sym && LOOP_DATA_KEYWORDS.contains(sym.memberName());
-	}
-
 	private static LispVal rewriteLocalCalls(LispVal form, java.util.Map<String, LispSymbol> fns) {
 		if (fns.isEmpty() || !(form instanceof LispCons cons)) {
 			return form;
@@ -52537,7 +52716,8 @@ public final class LispMacroExpander {
 				out.add(parts.get(0));
 				for (int i = 1; i < parts.size(); i++) {
 					LispVal part = parts.get(i);
-					out.add(isLoopDataKeyword(parts.get(i - 1)) ? part : rewriteLocalCalls(part, fns));
+					out.add(parts.get(i - 1) instanceof LispSymbol keyword && keyword.isLoopDataKeyword() ? part
+							: rewriteLocalCalls(part, fns));
 				}
 				return rebuilt(cons, out);
 			}
@@ -53462,7 +53642,8 @@ public final class LispMacroExpander {
 			case LispNames.CASE, LispNames.ECASE, LispNames.CCASE -> index > 1 ? ExitPart.ENTRY : ExitPart.FORM;
 			case LispNames.COND -> index > 0 ? ExitPart.FORMS : ExitPart.FORM;
 			case LispNames.LOOP ->
-				index > 1 && isLoopDataKeyword(parts.get(index - 1)) ? ExitPart.NAMES : ExitPart.FORM;
+				index > 1 && parts.get(index - 1) instanceof LispSymbol keyword && keyword.isLoopDataKeyword()
+						? ExitPart.NAMES : ExitPart.FORM;
 			default -> ExitPart.FORM;
 		};
 	}
