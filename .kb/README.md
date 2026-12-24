@@ -98,7 +98,7 @@ invariants and test names is at its resting size.
 - [sequence-bounding-keywords.md](sequence-bounding-keywords.md) -- `:start`/`:end`/`:count`/`:from-end` across the sequence functions; every bound checked once before the walk (`%check-bounds`)
 - [sequence-designator-evaluation.md](sequence-designator-evaluation.md) -- a computed `:test`/`:test-not`/`:key` is evaluated once, in argument order
 - [cons-set-and-tree-operators.md](cons-set-and-tree-operators.md) -- the `n`-prefixed set/tree spellings are aliases, and the family's one first-class shape
-- [string-write-runtime.md](string-write-runtime.md) -- the shared string arm behind every rank-1 element write; the producers whose result is mutable and the internal ones that are not (`%string-concat`, `%substring`)
+- [string-write-runtime.md](string-write-runtime.md) -- the shared string arm behind every rank-1 element write; the producers whose result is mutable and the internal ones that are not (`%string-concat`, `%substring`); wasm's string form (a producer's result held as the string it was made of until a store), what still renders, measured
 - [integer-bitwise-fast-paths.md](integer-bitwise-fast-paths.md) -- fixnum fast paths for the logical/shift operators and the byte-specifier fold
 - [jzon-cl-additions.md](jzon-cl-additions.md) -- the jzon-driven all-backend CL additions
 
