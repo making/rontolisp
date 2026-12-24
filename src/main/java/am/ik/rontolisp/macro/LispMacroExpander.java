@@ -18944,7 +18944,7 @@ public final class LispMacroExpander {
 	 */
 	private static boolean carriesAccessibleColumn(List<LispVal> program) {
 		return definesName(program, LispNames.DO_SYMBOLS_LIST_INTERNAL)
-				|| definesName(program, LispNames.RUNTIME_PACKAGE_OP_INTERNAL);
+				|| definesName(program, LispNames.RUNTIME_EXPORT_OP_INTERNAL);
 	}
 
 	/**
@@ -19982,7 +19982,7 @@ public final class LispMacroExpander {
 	 * resolution, on the program the front end spliced and pruned, so the gate is the
 	 * reader itself rather than a list of the operators whose defuns happen to reach one:
 	 * such a list missed {@code shadow} / {@code shadowing-import} / {@code unintern},
-	 * whose defuns reach the table through {@code %runtime-package-op}, and compiled them
+	 * whose defuns reach the table through {@code %baked-package-find}, and compiled them
 	 * to a reference to an undefined variable.
 	 * @param program the top-level forms
 	 * @return {@code true} when the baked package table must be injected
@@ -20501,17 +20501,18 @@ public final class LispMacroExpander {
 	 * and every reference already resolved -- so there is nothing left for the call to
 	 * change: it evaluates its arguments, looks up the packages they name
 	 * ({@code (%require-packages "EXPORT" designators)}, which signals for one that does
-	 * not exist) and yields {@code t}, CL's return value. A call whose packages exist for
-	 * sure looks nothing up; the macro-time/interpreter side, which still resolves, runs
-	 * the real one. trivia level2's set-vector-matcher (arrays.lisp) is the driving
-	 * consumer.
+	 * not exist, or {@code (%use-package packages package)}, which does for
+	 * {@code KEYWORD} too) and yields {@code t}, CL's return value. A call whose packages
+	 * exist for sure looks nothing up; the macro-time/interpreter side, which still
+	 * resolves, runs the real one. trivia level2's set-vector-matcher (arrays.lisp) is
+	 * the driving consumer.
 	 *
 	 * <p>
 	 * In a program that can create packages at run time the call becomes
-	 * {@code (%runtime-package-op "EXPORT" symbols [package])}: the prelude helper makes
-	 * the same check, runs the operation against a {@code %runtime-packages%} entry's
-	 * member table, and still answers {@code t} unchanged for a read/compile-time
-	 * package.
+	 * {@code (%runtime-package-op "IMPORT" symbols [package])}, or
+	 * {@code %runtime-export-op}: the prelude helper makes the same check, runs the
+	 * operation against a {@code %runtime-packages%} entry's member table, and still
+	 * answers {@code t} unchanged for a read/compile-time package.
 	 * @param cons the export/unexport/import/use-package/unuse-package call
 	 * @param packageTable the designator-to-package-name table
 	 * @param runtimeMutation whether the program can create packages at run time
@@ -20525,8 +20526,16 @@ public final class LispMacroExpander {
 		if ((parts.size() == 2 || parts.size() == 3) && cons.car() instanceof LispSymbol op) {
 			LispString operator = new LispString(op.memberName());
 			if (runtimeMutation) {
-				return new LispCons(new LispSymbol(LispNames.RUNTIME_PACKAGE_OP_INTERNAL),
+				boolean exports = LispNames.EXPORT.equals(op.memberName())
+						|| LispNames.UNEXPORT.equals(op.memberName());
+				return new LispCons(
+						new LispSymbol(
+								exports ? LispNames.RUNTIME_EXPORT_OP_INTERNAL : LispNames.RUNTIME_PACKAGE_OP_INTERNAL),
 						new LispCons(operator, cons.cdr()));
+			}
+			if (LispNames.USE_PACKAGE.equals(op.memberName()) && asksUsingPackage(parts, packageTable)
+					&& definedFunction.test(LispNames.USE_PACKAGE_INTERNAL)) {
+				return new LispCons(new LispSymbol(LispNames.USE_PACKAGE_INTERNAL), cons.cdr());
 			}
 			LispVal packages = definedFunction.test(LispNames.REQUIRE_PACKAGES_INTERNAL)
 					? packagesToLookUp(op.memberName(), parts, packageTable) : null;
@@ -20542,11 +20551,20 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * Whether a {@code (use-package PACKAGES PACKAGE)} may be refused for the package
+	 * that is to use the others: it may not exist, or be {@code KEYWORD}.
+	 */
+	private static boolean asksUsingPackage(List<LispVal> parts, java.util.Map<String, String> packageTable) {
+		return parts.size() == 3 && (isKeywordPackageDesignator(parts.get(2))
+				|| !namesExistingPackage(parts.get(2), false, packageTable));
+	}
+
+	/**
 	 * The expression that evaluates the arguments of a run-time package operation and
-	 * answers the designators to look up, in SBCL's order -- the packages
-	 * {@code use-package} is to use before the one that is to use them,
-	 * {@code unuse-package}'s after it -- or null when every package named exists for
-	 * sure.
+	 * answers the designators to look up, in SBCL's order -- the package
+	 * {@code unuse-package} changes before the ones it is to use no more -- or null when
+	 * every package named exists for sure. Of a {@code use-package} that passed
+	 * {@link #asksUsingPackage}, the ones to use alone.
 	 */
 	private static @Nullable LispVal packagesToLookUp(String operator, List<LispVal> parts,
 			java.util.Map<String, String> packageTable) {
@@ -20559,13 +20577,12 @@ public final class LispMacroExpander {
 		if (target == null && namesExistingPackages(parts.get(1), packageTable)) {
 			return null;
 		}
-		// (let ((%pq-d PACKAGES)) (append (if (listp %pq-d) %pq-d (list %pq-d)) (list
-		// PACKAGE))), the other way round for unuse-package
+		// (let ((%pq-d PACKAGES)) (append (list PACKAGE) (if (listp %pq-d) %pq-d (list
+		// %pq-d))))
 		LispSymbol usedVar = new LispSymbol("%PQ-D");
 		LispVal used = makeIf(callOf(LispNames.LISTP, usedVar), usedVar, callOf(LispNames.LIST, usedVar));
 		if (target != null) {
-			used = LispNames.USE_PACKAGE.equals(operator) ? callOf(LispNames.APPEND, used, target)
-					: callOf(LispNames.APPEND, target, used);
+			used = callOf(LispNames.APPEND, target, used);
 		}
 		return listToCons(List.of(new LispSymbol(LispNames.LET),
 				listToCons(List.of(listToCons(List.of(usedVar, parts.get(1))))), used));
@@ -20611,27 +20628,48 @@ public final class LispMacroExpander {
 	 * @return whether some call may need {@code %require-packages}
 	 */
 	public static boolean looksPackagesUp(List<LispVal> program) {
-		return program.stream().anyMatch(form -> looksPackagesUp(form));
+		return anyRuntimePackageCall(program, RUNTIME_PACKAGE_OPERATORS,
+				(operator, parts) -> packagesToLookUp(operator, parts, STANDARD_PACKAGES) != null);
 	}
 
-	private static boolean looksPackagesUp(LispVal form) {
+	/**
+	 * {@link #looksPackagesUp} for {@code %use-package}: whether some {@code use-package}
+	 * names the package that is to use the others, and may be refused for it.
+	 * @param program the top-level forms
+	 * @return whether some call may need {@code %use-package}
+	 */
+	public static boolean asksUsingPackage(List<LispVal> program) {
+		return anyRuntimePackageCall(program, List.of(LispNames.USE_PACKAGE),
+				(operator, parts) -> asksUsingPackage(parts, STANDARD_PACKAGES));
+	}
+
+	/**
+	 * Whether a call of one of the operators passes the test, or one is anywhere but at
+	 * the head of a call.
+	 */
+	private static boolean anyRuntimePackageCall(List<LispVal> forms, List<String> operators,
+			java.util.function.BiPredicate<String, List<LispVal>> test) {
+		return forms.stream().anyMatch(form -> anyRuntimePackageCall(form, operators, test));
+	}
+
+	private static boolean anyRuntimePackageCall(LispVal form, List<String> operators,
+			java.util.function.BiPredicate<String, List<LispVal>> test) {
 		LispVal node = form;
 		if (node instanceof LispCons call && call.car() instanceof LispSymbol op
-				&& RUNTIME_PACKAGE_OPERATORS.contains(op.unqualifiedName()) && call.isProperList()) {
+				&& operators.contains(op.unqualifiedName()) && call.isProperList()) {
 			List<LispVal> parts = call.toList();
-			if ((parts.size() == 2 || parts.size() == 3)
-					&& packagesToLookUp(op.unqualifiedName(), parts, STANDARD_PACKAGES) != null) {
+			if ((parts.size() == 2 || parts.size() == 3) && test.test(op.unqualifiedName(), parts)) {
 				return true;
 			}
 			node = call.cdr();
 		}
 		while (node instanceof LispCons cell) {
-			if (looksPackagesUp(cell.car())) {
+			if (anyRuntimePackageCall(cell.car(), operators, test)) {
 				return true;
 			}
 			node = cell.cdr();
 		}
-		return node instanceof LispSymbol sym && RUNTIME_PACKAGE_OPERATORS.contains(sym.unqualifiedName());
+		return node instanceof LispSymbol sym && operators.contains(sym.unqualifiedName());
 	}
 
 	/** The packages every program has. */

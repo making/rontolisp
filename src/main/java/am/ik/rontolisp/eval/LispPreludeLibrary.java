@@ -2362,9 +2362,11 @@ public final class LispPreludeLibrary {
 				                  (%no-such-package "PACKAGE-SHADOWING-SYMBOLS" %pss-pkg)))))))
 				""");
 		// shadow / shadowing-import / unintern: the member-table mutations, over the
-		// %runtime-packages% entries through %runtime-package-op (a read/compile-time
-		// package is frozen there and answers t -- nil for unintern -- without a
-		// change). The interpreter binds natives over its live registry instead.
+		// %runtime-packages% entries (a read/compile-time package is frozen there and
+		// answers t without a change, nil for unintern -- a keyword is present in
+		// KEYWORD). The interpreter binds natives over its live registry instead. Only
+		// unintern reads what the used packages export: it is no part of
+		// %runtime-package-op.
 		SOURCES.put(LispNames.SHADOW, """
 				(defun shadow (%sh-names &optional (%sh-pkg *package*))
 				  (%runtime-package-op "SHADOW" %sh-names %sh-pkg))
@@ -2373,10 +2375,31 @@ public final class LispPreludeLibrary {
 				(defun shadowing-import (%si-syms &optional (%si-pkg *package*))
 				  (%runtime-package-op "SHADOWING-IMPORT" %si-syms %si-pkg))
 				""");
-		SOURCES.put(LispNames.UNINTERN, """
-				(defun unintern (%un-sym &optional (%un-pkg *package*))
-				  (%runtime-package-op "UNINTERN" (list %un-sym) %un-pkg))
-				""");
+		SOURCES.put(LispNames.UNINTERN,
+				"""
+						(defun unintern (%un-sym &optional (%un-pkg *package*))
+						  (%require-packages "UNINTERN" (list %un-pkg))
+						  (let* ((%un-s (%string (find-package %un-pkg)))
+						         (%un-e (%runtime-package-find %un-s))
+						         (%un-name (if (symbolp %un-sym) (%symbol-name %un-sym) ""))
+						         (%un-hit (assoc %un-name (cadddr %un-e) :test #'string=)))
+						    (cond ((null %un-e) (and (keywordp %un-sym) (string= %un-s "KEYWORD")))
+						          ((and %un-hit (eq (cadr %un-hit) %un-sym))
+						           (when (member %un-name (nth 4 %un-e) :test #'string=)
+						             (let ((%un-seen nil))
+						               (dolist (%un-u (cadr %un-e))
+						                 (let ((%un-f (%runtime-external-find %un-u %un-name)))
+						                   (when (and %un-f (not (member (cadr %un-f) %un-seen)))
+						                     (push (cadr %un-f) %un-seen))))
+						               (when (cdr %un-seen)
+						                 (error 'package-error :package (car %un-e)
+						                        :format-control (concatenate 'string "UNINTERN: uninterning " (%prin1-to-string %un-sym)
+						                                                     " from package " (%string (car %un-e))
+						                                                     " would leave a name conflict"))))
+						             (rplaca (nthcdr 4 %un-e) (remove %un-name (nth 4 %un-e) :test #'string=)))
+						           (rplaca (nthcdr 3 %un-e) (remove %un-hit (cadddr %un-e)))
+						           t))))
+						""");
 		// The runtime-tier package API (see .kb/packages.md): make-package /
 		// delete-package / rename-package / package-nicknames as prelude defuns for
 		// the COMPILED backends, over the injected %baked-packages% table (the
@@ -2456,58 +2479,80 @@ public final class LispPreludeLibrary {
 				          (if %rpr-hit (eq (cadr %rpr-hit) %rpr-s) nil))
 				        nil)))
 				""");
-		// The member-table mutations behind export / unexport / import /
-		// shadowing-import / shadow / unintern / use-package / unuse-package on a
-		// runtime package (the lowerings and the prelude defuns above route here). A
-		// designator naming a read/compile-time package answers t unchanged (nil for
-		// unintern): that registry is frozen. One naming nothing is a package-error, and
-		// nothing has changed then.
+		// The member-table mutations behind import / shadowing-import / shadow /
+		// use-package / unuse-package on a runtime package (the lowerings and the prelude
+		// defuns above route here). A designator naming a read/compile-time package
+		// answers t unchanged: that registry is frozen. One naming nothing is a
+		// package-error, and nothing has changed then.
 		SOURCES.put(LispNames.RUNTIME_PACKAGE_OP_INTERNAL,
 				"""
 						(defun %runtime-package-op (%rpo-op %rpo-syms &optional (%rpo-pkg *package*))
-						  (let* ((%rpo-list (if (listp %rpo-syms) %rpo-syms (list %rpo-syms)))
-						         (%rpo-use (string= %rpo-op "USE-PACKAGE"))
-						         (%rpo-unuse (string= %rpo-op "UNUSE-PACKAGE"))
-						         ;; The order expandRuntimeExport looks them up in.
-						         (%rpo-r (%require-packages %rpo-op
-						                                    (cond (%rpo-use (append %rpo-list (list %rpo-pkg)))
-						                                          (%rpo-unuse (cons %rpo-pkg %rpo-list))
-						                                          (t (list %rpo-pkg)))))
-						         (%rpo-s (%string (find-package %rpo-pkg)))
-						         (%rpo-e (%runtime-package-find %rpo-s)))
-						    (cond ((null %rpo-e)
-						           (when (or (string= %rpo-op "EXPORT") (string= %rpo-op "UNEXPORT"))
-						             (let ((%rpo-b (%baked-package-find %rpo-s)))
-						               (when %rpo-b
-						                 (dolist (%rpo-x %rpo-list)
-						                   (when (symbolp %rpo-x) (%baked-export-check %rpo-op %rpo-b %rpo-x))))))
-						           (if (string= %rpo-op "UNINTERN") nil t))
-						          (%rpo-use
-						           (dolist (%rpo-u %rpo-list t)
-						             (let ((%rpo-k (find-package %rpo-u)))
-						               (unless (member (%string %rpo-k) (cadr %rpo-e) :test #'string=)
-						                 (rplaca (cdr %rpo-e) (append (cadr %rpo-e) (list %rpo-k)))))))
-						          (%rpo-unuse
-						           (dolist (%rpo-u %rpo-list t)
-						             (rplaca (cdr %rpo-e)
-						                     (remove (%string (find-package %rpo-u)) (cadr %rpo-e) :test #'string=))))
-						          (t (dolist (%rpo-x %rpo-list %rpo-r)
-						               (setq %rpo-r (%runtime-member-op %rpo-op %rpo-e %rpo-x)))))))
-						(defun %baked-export-check (%bec-op %bec-b %bec-x)
-						  (let* ((%bec-name (%symbol-name %bec-x))
-						         (%bec-hit (gethash %bec-name (%baked-symbols (cdddr %bec-b)))))
-						    (unless (or (eq %bec-x (if (string= (car %bec-b) "CL-USER")
-						                               (intern %bec-name)
-						                               (intern (concatenate 'string (car %bec-b) "::" %bec-name))))
-						                (and %bec-hit (eq (cadr %bec-hit) %bec-x)))
-						      (error 'package-error :package (intern (car %bec-b) :keyword)
-						             :format-control (concatenate 'string %bec-op ": the symbol " (prin1-to-string %bec-x)
-						                                          " is not accessible in package " (car %bec-b))))))
+						  (let ((%rpo-list (if (listp %rpo-syms) %rpo-syms (list %rpo-syms)))
+						        (%rpo-use (string= %rpo-op "USE-PACKAGE"))
+						        (%rpo-unuse (string= %rpo-op "UNUSE-PACKAGE")))
+						    (if %rpo-use
+						        (%use-package %rpo-list %rpo-pkg)
+						        ;; The order expandRuntimeExport looks them up in.
+						        (%require-packages %rpo-op (cons %rpo-pkg (if %rpo-unuse %rpo-list nil))))
+						    (let ((%rpo-e (%runtime-package-find (%string (find-package %rpo-pkg)))))
+						      (when %rpo-e
+						        (dolist (%rpo-x %rpo-list)
+						          (cond (%rpo-use
+						                 (let ((%rpo-k (find-package %rpo-x)))
+						                   (unless (member (%string %rpo-k) (cadr %rpo-e) :test #'string=)
+						                     (rplaca (cdr %rpo-e) (append (cadr %rpo-e) (list %rpo-k))))))
+						                (%rpo-unuse
+						                 (rplaca (cdr %rpo-e)
+						                         (remove (%string (find-package %rpo-x)) (cadr %rpo-e) :test #'string=)))
+						                (t (%runtime-member-op %rpo-op %rpo-e %rpo-x))))))
+						    t))
+						(defun %runtime-member-op (%rmo-op %rmo-e %rmo-x)
+						  (let* ((%rmo-name (if (stringp %rmo-x) %rmo-x (%symbol-name %rmo-x)))
+						         (%rmo-members (cadddr %rmo-e))
+						         (%rmo-hit (assoc %rmo-name %rmo-members :test #'string=)))
+						    (cond ((string= %rmo-op "IMPORT")
+						           (if %rmo-hit
+						               (unless (eq (cadr %rmo-hit) %rmo-x)
+						                 (error 'package-error :package (car %rmo-e)
+						                        :format-control (concatenate 'string "IMPORT: the symbol " (%prin1-to-string %rmo-x)
+						                                                     " conflicts with a symbol present in package " (%string (car %rmo-e)))))
+						               (rplaca (nthcdr 3 %rmo-e) (cons (list %rmo-name %rmo-x :internal) %rmo-members))))
+						          (t
+						           (if (string= %rmo-op "SHADOW")
+						               (unless %rmo-hit
+						                 (rplaca (nthcdr 3 %rmo-e)
+						                         (cons (list %rmo-name (intern (concatenate 'string (%string (car %rmo-e)) "::" %rmo-name)) :internal)
+						                               %rmo-members)))
+						               (rplaca (nthcdr 3 %rmo-e)
+						                       (cons (list %rmo-name %rmo-x :internal)
+						                             (remove %rmo-hit %rmo-members))))
+						           (unless (member %rmo-name (nth 4 %rmo-e) :test #'string=)
+						             (rplaca (nthcdr 4 %rmo-e) (cons %rmo-name (nth 4 %rmo-e))))))))
+						""");
+		// %runtime-export: an export or an unexport of one symbol of a runtime package,
+		// for
+		// %runtime-export-op and an evaluated defpackage. The texts here and below spell
+		// a
+		// symbol canonically, whatever the current package reads: the printer's renderer
+		// costs a wasm module 5 KB.
+		SOURCES.put(LispNames.RUNTIME_EXPORT_INTERNAL,
+				"""
+						(defun %runtime-export (%rex-op %rex-e %rex-x)
+						  (let* ((%rex-name (if (stringp %rex-x) %rex-x (%symbol-name %rex-x)))
+						         (%rex-hit (assoc %rex-name (cadddr %rex-e) :test #'string=)))
+						    (when (symbolp %rex-x)
+						      (%runtime-export-check %rex-op %rex-e %rex-x %rex-name %rex-hit))
+						    (cond ((string= %rex-op "UNEXPORT")
+						           (when %rex-hit (rplaca (cddr %rex-hit) :internal)))
+						          (%rex-hit (rplaca (cddr %rex-hit) :external))
+						          (t (rplaca (nthcdr 3 %rex-e)
+						                     (cons (list %rex-name (or (%runtime-member-find %rex-e %rex-name) %rex-x) :external)
+						                           (cadddr %rex-e)))))))
 						(defun %runtime-export-check (%rec-op %rec-e %rec-x %rec-name %rec-hit)
 						  (let ((%rec-acc (%runtime-member-hit %rec-e %rec-name)))
 						    (unless (and %rec-acc (eq (cadr %rec-acc) %rec-x))
 						      (error 'package-error :package (car %rec-e)
-						             :format-control (concatenate 'string %rec-op ": the symbol " (prin1-to-string %rec-x)
+						             :format-control (concatenate 'string %rec-op ": the symbol " (%prin1-to-string %rec-x)
 						                                          (if %rec-acc " conflicts with a symbol accessible in package "
 						                                              " is not accessible in package ")
 						                                          (%string (car %rec-e)))))
@@ -2519,68 +2564,36 @@ public final class LispPreludeLibrary {
 						          (let ((%rec-p (assoc %rec-name (cadddr %rec-u) :test #'string=)))
 						            (when (and %rec-p (not (eq (cadr %rec-p) (if %rec-hit (cadr %rec-hit) %rec-x))))
 						              (error 'package-error :package (car %rec-e)
-						                     :format-control (concatenate 'string "EXPORT: the symbol " (prin1-to-string %rec-x)
-						                                                  " conflicts with " (prin1-to-string (cadr %rec-p))
+						                     :format-control (concatenate 'string "EXPORT: the symbol " (%prin1-to-string %rec-x)
+						                                                  " conflicts with " (%prin1-to-string (cadr %rec-p))
 						                                                  ", which is present in package " (%string (car %rec-u)))))))))))
-						(defun %runtime-member-op (%rmo-op %rmo-e %rmo-x)
-						  (let* ((%rmo-name (if (stringp %rmo-x) %rmo-x (%symbol-name %rmo-x)))
-						         (%rmo-members (cadddr %rmo-e))
-						         (%rmo-hit (assoc %rmo-name %rmo-members :test #'string=)))
-						    (when (and (symbolp %rmo-x) (or (string= %rmo-op "EXPORT") (string= %rmo-op "UNEXPORT")))
-						      (%runtime-export-check %rmo-op %rmo-e %rmo-x %rmo-name %rmo-hit))
-						    (cond ((string= %rmo-op "EXPORT")
-						           (if %rmo-hit
-						               (rplaca (cddr %rmo-hit) :external)
-						               (let ((%rmo-inh (%runtime-member-find %rmo-e %rmo-name)))
-						                 (rplaca (nthcdr 3 %rmo-e)
-						                         (cons (list %rmo-name (if %rmo-inh %rmo-inh %rmo-x) :external) %rmo-members))))
-						           t)
-						          ((string= %rmo-op "UNEXPORT")
-						           (when %rmo-hit (rplaca (cddr %rmo-hit) :internal))
-						           t)
-						          ((string= %rmo-op "IMPORT")
-						           (if %rmo-hit
-						               (unless (eq (cadr %rmo-hit) %rmo-x)
-						                 (error 'package-error :package (car %rmo-e)
-						                        :format-control (concatenate 'string "IMPORT: the symbol " (prin1-to-string %rmo-x)
-						                                                     " conflicts with a symbol present in package " (%string (car %rmo-e)))))
-						               (rplaca (nthcdr 3 %rmo-e) (cons (list %rmo-name %rmo-x :internal) %rmo-members)))
-						           t)
-						          ((string= %rmo-op "SHADOWING-IMPORT")
-						           (rplaca (nthcdr 3 %rmo-e)
-						                   (cons (list %rmo-name %rmo-x :internal)
-						                         (remove %rmo-hit %rmo-members)))
-						           (unless (member %rmo-name (nth 4 %rmo-e) :test #'string=)
-						             (rplaca (nthcdr 4 %rmo-e) (cons %rmo-name (nth 4 %rmo-e))))
-						           t)
-						          ((string= %rmo-op "SHADOW")
-						           (unless %rmo-hit
-						             (rplaca (nthcdr 3 %rmo-e)
-						                     (cons (list %rmo-name (intern (concatenate 'string (%string (car %rmo-e)) "::" %rmo-name)) :internal)
-						                           %rmo-members)))
-						           (unless (member %rmo-name (nth 4 %rmo-e) :test #'string=)
-						             (rplaca (nthcdr 4 %rmo-e) (cons %rmo-name (nth 4 %rmo-e))))
-						           t)
-						          ((string= %rmo-op "UNINTERN")
-						           (if (and %rmo-hit (eq (cadr %rmo-hit) %rmo-x))
-						               (progn
-						                 (when (member %rmo-name (nth 4 %rmo-e) :test #'string=)
-						                   (let ((%rmo-seen nil))
-						                     (dolist (%rmo-u (cadr %rmo-e))
-						                       (let ((%rmo-f (%runtime-external-find %rmo-u %rmo-name)))
-						                         (when (and %rmo-f (not (member (cadr %rmo-f) %rmo-seen)))
-						                           (push (cadr %rmo-f) %rmo-seen))))
-						                     (when (cdr %rmo-seen)
-						                       (error 'package-error :package (car %rmo-e)
-						                              :format-control (concatenate 'string "UNINTERN: uninterning " (prin1-to-string %rmo-x)
-						                                                           " from package " (%string (car %rmo-e))
-						                                                           " would leave a name conflict"))))) (rplaca (nthcdr 3 %rmo-e)
-						                              (remove %rmo-hit %rmo-members))
-						                      (rplaca (nthcdr 4 %rmo-e) (remove %rmo-name (nth 4 %rmo-e) :test #'string=))
-						                      t)
-						               nil))
-						          (t t))))
 						""");
+		// %runtime-export-op: export / unexport the way %runtime-package-op does the
+		// others,
+		// apart because its check reads the accessible symbols of every read/compile-time
+		// package (injectBakedPackageTable), which no other operation does.
+		SOURCES.put(LispNames.RUNTIME_EXPORT_OP_INTERNAL, """
+				(defun %runtime-export-op (%reo-op %reo-syms &optional (%reo-pkg *package*))
+				  (%require-packages %reo-op (list %reo-pkg))
+				  (let* ((%reo-s (%string (find-package %reo-pkg)))
+				         (%reo-e (%runtime-package-find %reo-s))
+				         (%reo-b (if %reo-e nil (%baked-package-find %reo-s))))
+				    (dolist (%reo-x (if (listp %reo-syms) %reo-syms (list %reo-syms)) t)
+				      (if %reo-e
+				          (%runtime-export %reo-op %reo-e %reo-x)
+				          (when (and %reo-b (symbolp %reo-x)) (%baked-export-check %reo-op %reo-b %reo-x))))))
+				(defun %baked-export-check (%bec-op %bec-b %bec-x)
+				  (let* ((%bec-name (%symbol-name %bec-x))
+				         (%bec-hit (gethash %bec-name (%baked-symbols (cdddr %bec-b)))))
+				    (unless (or (and (keywordp %bec-x) (string= (car %bec-b) "KEYWORD"))
+				                (eq %bec-x (if (string= (car %bec-b) "CL-USER")
+				                               (intern %bec-name)
+				                               (intern (concatenate 'string (car %bec-b) "::" %bec-name))))
+				                (and %bec-hit (eq (cadr %bec-hit) %bec-x)))
+				      (error 'package-error :package (intern (car %bec-b) :keyword)
+				             :format-control (concatenate 'string %bec-op ": the symbol " (%prin1-to-string %bec-x)
+				                                          " is not accessible in package " (car %bec-b))))))
+				""");
 		// %no-such-package: one signal a program, whatever it walks or asks. The slot
 		// holds the designator as given, as SBCL's does: a keyword of the upcased name
 		// costs a wasm module string-upcase's tables. The interpreter binds a native.
@@ -2593,6 +2606,14 @@ public final class LispPreludeLibrary {
 				(defun %require-packages (%rqp-op %rqp-pkgs)
 				  (dolist (%rqp-p %rqp-pkgs t)
 				    (if (null (find-package %rqp-p)) (%no-such-package %rqp-op %rqp-p))))
+				""");
+		SOURCES.put(LispNames.USE_PACKAGE_INTERNAL, """
+				(defun %use-package (%upk-used %upk-pkg)
+				  (let ((%upk-list (if (listp %upk-used) %upk-used (list %upk-used))))
+				    (%require-packages "USE-PACKAGE" (append %upk-list (list %upk-pkg)))
+				    (if (and %upk-list (eq (find-package %upk-pkg) :keyword))
+				        (%package-error :keyword "USE-PACKAGE: KEYWORD cannot use a package")
+				        t)))
 				""");
 		// %package-iterator-entries: the (symbol status package) triples behind
 		// with-package-iterator, over the %do-symbols-list universe. A runtime entry's
@@ -2892,7 +2913,7 @@ public final class LispPreludeLibrary {
 						                  (%runtime-member-op "IMPORT" %dpr-e (%dpr-member (car %dpr-i) %dpr-n))))
 						              (dolist (%dpr-n %dpr-interns) (%runtime-member-intern %dpr-e %dpr-n))
 						              (dolist (%dpr-n %dpr-exports)
-						                (%runtime-member-op "EXPORT" %dpr-e (%runtime-member-intern %dpr-e %dpr-n)))
+						                (%runtime-export "EXPORT" %dpr-e (%runtime-member-intern %dpr-e %dpr-n)))
 						              %dpr-k))))))
 						""");
 		// %in-package-run: an in-package handed to eval on the compiled backends (the
@@ -8047,16 +8068,26 @@ public final class LispPreludeLibrary {
 		if (LispNames.STRING_LT.equals(entry)) {
 			return mutatesPackages(spelled);
 		}
-		// %runtime-package-op: the export / unexport / import / use-package /
-		// unuse-package lowerings route to it when the program can create packages
-		// (the shadow / shadowing-import / unintern defuns reference it directly).
+		// %runtime-package-op / %runtime-export-op: the export / unexport / import /
+		// use-package / unuse-package lowerings route to them when the program can create
+		// packages (the shadow / shadowing-import defuns reference the first directly).
 		if (LispNames.RUNTIME_PACKAGE_OP_INTERNAL.equals(entry)) {
-			return mutatesPackages(spelled) && spelled.spellsAny(RUNTIME_PACKAGE_OPERATORS);
+			return mutatesPackages(spelled)
+					&& spelled.spellsAny(LispNames.IMPORT, LispNames.USE_PACKAGE, LispNames.UNUSE_PACKAGE);
+		}
+		if (LispNames.RUNTIME_EXPORT_OP_INTERNAL.equals(entry)) {
+			return mutatesPackages(spelled) && spelled.spellsAny(LispNames.EXPORT, LispNames.UNEXPORT);
 		}
 		// %require-packages: the same lowerings' check in any other program.
 		if (LispNames.REQUIRE_PACKAGES_INTERNAL.equals(entry)) {
 			return spelled.spellsAny(RUNTIME_PACKAGE_OPERATORS) && spelled.walkedAny("packages-looked-up",
 					am.ik.rontolisp.macro.LispMacroExpander::looksPackagesUp, RUNTIME_PACKAGE_OPERATORS);
+		}
+		// %use-package: the use-package lowering of such a program, for a package that
+		// may be missing or KEYWORD.
+		if (LispNames.USE_PACKAGE_INTERNAL.equals(entry)) {
+			return spelled.spells(LispNames.USE_PACKAGE) && spelled.walkedAny("using-package-asked",
+					am.ik.rontolisp.macro.LispMacroExpander::asksUsingPackage, LispNames.USE_PACKAGE);
 		}
 		// %no-such-package: the package queries' lowering calls it, from inside the
 		// expression compilers.

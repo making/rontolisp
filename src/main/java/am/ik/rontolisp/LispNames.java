@@ -7067,13 +7067,27 @@ public final class LispNames {
 	/**
 	 * The {@code %runtime-package-op} helper of the compiled backends:
 	 * {@code (%runtime-package-op operator symbols [package])} runs one of the
-	 * member-table mutations ({@code export} / {@code unexport} / {@code import} /
-	 * {@code shadowing-import} / {@code shadow} / {@code unintern} / {@code use-package}
-	 * / {@code unuse-package}) against a {@code %runtime-packages%} entry, answering
-	 * {@code t} unchanged for a read/compile-time package (whose registry is frozen) and
-	 * signalling a {@code package-error} for a designator naming nothing.
+	 * member-table mutations ({@code import} / {@code shadowing-import} / {@code shadow}
+	 * / {@code use-package} / {@code unuse-package}) against a {@code %runtime-packages%}
+	 * entry, answering {@code t} unchanged for a read/compile-time package (whose
+	 * registry is frozen) and signalling a {@code package-error} for a designator naming
+	 * nothing.
 	 */
 	public static final String RUNTIME_PACKAGE_OP_INTERNAL = "%RUNTIME-PACKAGE-OP";
+
+	/**
+	 * {@link #RUNTIME_PACKAGE_OP_INTERNAL} for {@code export} and {@code unexport}, which
+	 * check of a read/compile-time package too that their symbols are accessible in it.
+	 */
+	public static final String RUNTIME_EXPORT_OP_INTERNAL = "%RUNTIME-EXPORT-OP";
+
+	/**
+	 * The {@code %runtime-export} helper of the compiled backends:
+	 * {@code (%runtime-export operator entry symbol)} exports or unexports one symbol of
+	 * the package of a {@code %runtime-packages%} entry, after the checks of the
+	 * operator.
+	 */
+	public static final String RUNTIME_EXPORT_INTERNAL = "%RUNTIME-EXPORT";
 
 	/**
 	 * The {@code %require-packages} helper of the compiled backends:
@@ -7084,6 +7098,15 @@ public final class LispNames {
 	 * {@code use-package} / {@code unuse-package} do where the registry is frozen.
 	 */
 	public static final String REQUIRE_PACKAGES_INTERNAL = "%REQUIRE-PACKAGES";
+
+	/**
+	 * The {@code %use-package} helper of the compiled backends:
+	 * {@code (%use-package packages package)} makes the checks of a {@code use-package}
+	 * and answers {@code t}: every package exists ({@link #REQUIRE_PACKAGES_INTERNAL}),
+	 * and the one that is to use the others is not {@code KEYWORD}, a
+	 * {@code package-error}.
+	 */
+	public static final String USE_PACKAGE_INTERNAL = "%USE-PACKAGE";
 
 	/**
 	 * Internal marker {@code (%own-symbol "NAME")} the compile path's macro expander
