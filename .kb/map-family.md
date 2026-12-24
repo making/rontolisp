@@ -91,7 +91,7 @@ and give each a warm-up call.
 bytes straight from the list was 364 B, inlined into `concatenate 'string`'s argument conversion,
 which nearly every module holds: 21 of the size report's 39 modules GREW, by 7-301 B. Filling a
 character vector takes 81 B and leaves the encoding to `_charvec_to_str`, which a module with a
-mutable string has already. Those 21 and a Spring Worker, raw / `gzip -9`:
+mutable string has already. Those 21 and two Spring Workers, raw / `gzip -9`:
 
 | | before | after |
 | --- | ---: | ---: |
@@ -103,6 +103,7 @@ mutable string has already. Those 21 and a Spring Worker, raw / `gzip -9`:
 | `examples/java/http/Server.java` | 165,348 / 77,796 | 164,625 / 77,696 |
 | hello-servlet | 212,779 / 101,231 | 212,020 / 101,383 |
 | hello-mvcfn-spring's Worker | 652,898 / 394,758 | 651,906 / 394,665 |
+| spring-boot-webmvc's | 3,322,637 / 1,916,855 | 3,246,430 / 1,865,033 |
 
 The other fourteen are 476-2,115 B smaller raw; hello-servlet's is the one `gzip` that grew. Of the
 report's other 18, httpbin-ningle's Worker is 2,854 B smaller, the four `--optimize=off` modules
