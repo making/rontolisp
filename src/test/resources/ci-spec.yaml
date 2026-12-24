@@ -1908,8 +1908,10 @@ cases:
   # load of a missing file is a file-error carrying the designator; close and get-output-stream-string
   # of a non-stream a STREAM type-error, make-string-input-stream of a non-string a STRING one and its
   # bounds subseq's -- in call position and first class; a with-open-file whose open answers nil closes
-  # nothing. SBCL's answers but for get-output-stream-string's
-  # expected type (SBCL's internal STRING-OUTPUT-STREAM) and the standard stream a close leaves open
+  # nothing; a pathname with a type and no name is no file, and an open that cannot create its file a
+  # file-error. SBCL's answers but for get-output-stream-string's
+  # expected type (SBCL's internal STRING-OUTPUT-STREAM), the standard stream a close leaves open and
+  # the nameless pathname under :if-does-not-exist nil, which signals too
   # (StreamOperandErrorsFixture.PROGRAM).
   - name: nested-require-loads-nothing-when-it-runs
     sbcl: 'implementation-dependent: the values require returns are implementation-dependent'
@@ -1961,6 +1963,10 @@ cases:
       (soe-row (make-string-input-stream "abc" 2 1) (make-string-input-stream "abc" -1) (funcall #'make-string-input-stream "abc" 0 *soe-5*) (values (read-line (make-string-input-stream "abcdef" 1 3))))
       (soe-row (close (make-string-output-stream)) (let ((s (make-string-input-stream "x"))) (close s) (close s)) (apply #'close (list *soe-5*)) (close *standard-output*))
       (soe-row (with-open-file (s *soe-missing* :if-does-not-exist nil) s) (with-open-file (s *soe-missing* :direction :probe) s) (with-open-stream (s *soe-nil*) s) (with-open-file (s *soe-missing* :if-does-not-exist *soe-nil*) s))
+      (print (mapcar (lambda (op) (car (soe-probe (lambda () (funcall op (make-pathname :type "x"))))))
+                     (list #'load #'truename (lambda (p) (open p :direction :output))
+                           (lambda (p) (open p :if-does-not-exist :create)) (lambda (p) (open p :if-does-not-exist nil))
+                           (lambda (p) (open (merge-pathnames "soe-no-such-dir/f" p) :if-does-not-exist :create)))))
     expected: |
       ((:FILE-ERROR "soe-no-such-file.lisp") (:FILE-ERROR "soe-no-such-file.lisp") (:FILE-ERROR "soe-no-such-file.lisp") (NIL))
       ((:TYPE-ERROR 1 STREAM) (:TYPE-ERROR NIL STREAM) (:TYPE-ERROR A STREAM) (:TYPE-ERROR 1 STREAM))
@@ -1969,6 +1975,7 @@ cases:
       (:TYPE-ERROR :TYPE-ERROR :TYPE-ERROR ("bc"))
       ((T) (T) (:TYPE-ERROR 5 STREAM) (T))
       ((NIL) (NIL) (:TYPE-ERROR NIL STREAM) (NIL))
+      (:FILE-ERROR :FILE-ERROR :FILE-ERROR :FILE-ERROR NIL :FILE-ERROR)
   # get-output-stream-string of a stream that is no string output stream -- a string input stream, the
   # standard error, a synonym stream, a file, two-way, broadcast or Gray stream -- is a type-error over
   # the stream as given expecting (AND STRING-STREAM (SATISFIES OUTPUT-STREAM-P)), in call position and
@@ -14271,6 +14278,32 @@ cases:
       (print (list (equal #P"a" #P"a") (equal #P"a" "a") (equalp #P"a" #P"a")))
       (print (multiple-value-list (parse-namestring "d/a.txt")))
       (print (merge-pathnames #P"b.txt" #P"d/a.sql"))
+      ;; The merge fills a missing name and a missing type one at a time: a bare
+      ;; name takes the defaults' type, a bare type their name. A type with no
+      ;; name is therefore a pathname of its own, not the dotfile of that
+      ;; spelling -- built at compile time, at run time and by a supplied nil.
+      (defun pn-onto (defaults paths)
+        (mapcar (lambda (path) (merge-pathnames path defaults)) paths))
+      (defun pn-typed (type) (make-pathname :type type))
+      (print (pn-onto "d/y.txt" (list "z" "z.q" "z." "a.b.c" ".x" "e/" "/e/z" "../z" "" "*"
+                                      (make-pathname :type "x") (pn-typed "x")
+                                      (make-pathname :directory '(:absolute "e") :type "x"))))
+      (print (mapcar (lambda (defaults) (merge-pathnames "z" defaults))
+                     (list "d/y" "d/y." "d/.y" "d/a.b.c" "d/" (pn-typed "x")
+                           (make-pathname :name nil :defaults "d/y.txt"))))
+      (print (mapcar (lambda (path)
+                       (list (pathname-directory path) (pathname-name path) (pathname-type path)))
+                     (list (make-pathname :type "x") (pn-typed "x") (merge-pathnames "e/" (pn-typed "x"))
+                           (make-pathname :name nil :defaults "d/y.txt") "z.")))
+      (print (list (equal (make-pathname :type "x") (pn-typed "x")) (equal (pn-typed "x") #P".x")
+                   (make-pathname :name "q" :defaults (pn-typed "x"))
+                   (make-pathname :name "q" :type "" :defaults "d/y.txt")
+                   (make-pathname :name "q" :type (car (list :unspecific)) :defaults "d/y.txt")
+                   (translate-pathname "d/a.lisp" "d/*.lisp" (pn-typed "fasl"))))
+      ;; enough-namestring inverts the merge.
+      (print (let ((*default-pathname-defaults* #P"/d/y.txt"))
+               (mapcar (lambda (path) (merge-pathnames (enough-namestring path)))
+                       (list "/d/z" "/d/z.q" "/d/e/" "/e/z"))))
       ;; lack's finalize-response body cond, verbatim: a STRING takes the wrap
       ;; branch, a pathname passes through.
       (defun body-shape (body)
@@ -14305,6 +14338,11 @@ cases:
       (T NIL T)
       (#P"d/a.txt" 7)
       #P"d/b.txt"
+      (#P"d/z.txt" #P"d/z.q" #P"d/z." #P"d/a.b.c" #P"d/.x.txt" #P"d/e/y.txt" #P"/e/z.txt" #P"d/../z.txt" #P"d/y.txt" #P"d/*.txt" #P"d/y.x" #P"d/y.x" #P"/e/y.x")
+      (#P"d/z" #P"d/z." #P"d/z" #P"d/z.c" #P"d/z" #P"z.x" #P"d/z.txt")
+      ((NIL NIL "x") (NIL NIL "x") ((:RELATIVE "e") NIL "x") ((:RELATIVE "d") NIL "txt") (NIL "z" ""))
+      (T NIL #P"q.x" #P"d/q." #P"d/q" #P"d/a.fasl")
+      (#P"/d/z.txt" #P"/d/z.q" #P"/d/e/y.txt" #P"/e/z.txt")
       ((("hello")) (#P"f.txt") (("x")))
       fan1
       out
@@ -14810,6 +14848,8 @@ cases:
     # created, and rename-file answers the truenames before and after; both reach a
     # caller of the function whose tail makes the call. A truename is absolute where the
     # backend has a working directory, so it is printed below the run directory's own.
+    # The directories go at the end: the backends of one run share that directory, and
+    # each has to make them.
     source: |
       (defun w257-rel (p) (and p (pathname (enough-namestring p (truename "")))))
       (defun w257-make (p) (ensure-directories-exist p))
@@ -14829,6 +14869,7 @@ cases:
       (print (delete-file "w257/sub/dir/y.txt"))
       (print (probe-file "w257/sub/dir/y.txt"))
       (print (ignore-errors (delete-file "w257/sub/dir/y.txt")))
+      (dolist (d '("w257/sub/dir/" "w257/sub/" "w257/v/" "w257/")) (ignore-errors (delete-file d)))
     expected: |
       ("w257/sub/dir/x.txt" T)
       ("w257/sub/dir/x.txt" NIL)

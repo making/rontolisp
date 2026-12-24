@@ -39,7 +39,7 @@ rontolisp の[パス名](../data-types.md)は 1 つのフラットな名前文�
 | `uiop:normalize-pathname-directory-component` | ディレクトリ成分を CLHS のリスト形式に (`"foo"` → `(:absolute "foo")`) |
 | `uiop:denormalize-pathname-directory-component` | 恒等関数 — 正規化形式がネイティブ形式です |
 | `uiop:merge-pathname-directory-components` | マージのディレクトリリスト部分。`:back` の処理も含みます |
-| `uiop:*unspecific-pathname-type*` | `nil` — ここでは存在しない成分は `nil` です |
+| `uiop:*unspecific-pathname-type*` | `nil` — ここでは存在しない成分は `nil` で、マージはそれを補います。`(uiop:merge-pathnames* (uiop:parse-unix-namestring "z") "d/y.txt")` は `#P"d/z.txt"` です。SBCL では解析した名前に「型なし」の印が付くため `d/z` のままです |
 
 ```lisp
 (print (uiop:subpathname #P"/tmp/foo/" "bar/baz.txt"))

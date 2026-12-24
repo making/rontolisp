@@ -25,9 +25,10 @@ layer's call still works.
 
 `:defaults` supplies every component the call did NOT, **component-wise -- this
 is not a merge**. A supplied component REPLACES the defaults' one instead of
-combining with it, and an explicitly supplied `nil` means "no component" rather
-than "take the default". That is Common Lisp's rule, so a supplied `:directory`
-does not nest under the defaults' directory:
+combining with it, and an explicitly supplied `nil` (`:name` and `:type` take
+`:unspecific` for it too) means "no component" rather than "take the default".
+That is Common Lisp's rule, so a supplied `:directory` does not nest under the
+defaults' directory:
 
 | Call | Result |
 |------|--------|
@@ -36,6 +37,11 @@ does not nest under the defaults' directory:
 | `(make-pathname :type "txt" :defaults "d/a.sql")` | `#P"d/a.txt"` |
 | `(make-pathname :directory (list :relative "m") :name "b" :defaults "d/a.sql")` | `#P"m/b.sql"` |
 | `(make-pathname :directory (list :absolute "u" "s") :name "b" :type "c")` | `#P"/u/s/b.c"` |
+
+A type without a name -- `(make-pathname :type "x")` -- is a pathname whose name
+[`merge-pathnames`](merge-pathnames.md) still fills in, not the dotfile
+`#P".x"`. Its namestring holds the character NUL where the name would be, so no
+file operation finds a file by it (SBCL's `namestring` signals instead).
 
 Naming a sibling file is what this is for: [`pathname-name`](pathname-name.md)
 and [`pathname-type`](pathname-type.md) take a namestring apart by the same rule

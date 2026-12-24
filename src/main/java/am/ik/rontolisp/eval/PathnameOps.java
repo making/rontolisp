@@ -18,7 +18,7 @@ import org.jspecify.annotations.Nullable;
  * instance carrying its namestring ({@code LispLayout.PATHNAME}); the computation here is
  * all on the namestring, so these helpers unwrap a pathname argument up front and work on
  * strings from there: a "directory" is the prefix through the last {@code /}, the
- * "name.type" is what follows.
+ * "name.type" is what follows ({@link Components}).
  *
  * <p>
  * Design constraint: match the specific patterns real Quicklisp libraries emit for
@@ -85,30 +85,19 @@ public final class PathnameOps {
 	/**
 	 * Merges {@code specified} onto {@code defaults}, following the CL {@code
 	 * merge-pathnames} rule: the {@code specified} directory/name/type override
-	 * {@code defaults}'s where present, otherwise {@code defaults} fills in the gap. A
-	 * relative {@code specified} directory is appended to {@code defaults}'s directory.
+	 * {@code defaults}'s where present, and each one absent is filled from
+	 * {@code defaults} on its own. A relative {@code specified} directory is appended to
+	 * {@code defaults}'s directory.
 	 * @param specified the primary namestring
 	 * @param defaults the defaults namestring
 	 * @return the merged namestring
 	 */
 	public static String mergePathnames(String specified, String defaults) {
-		Parts p = split(specified);
-		Parts d = split(defaults);
-		// Directory: an absolute specified wins; otherwise the specified's tail is
-		// appended to defaults's directory (matching CL merge-pathnames on a relative
-		// primary). A specified with no directory keeps the defaults's directory.
-		String directory;
-		if (p.directory.isEmpty()) {
-			directory = d.directory;
-		}
-		else if (p.directory.startsWith("/")) {
-			directory = p.directory;
-		}
-		else {
-			directory = combineDirectories(d.directory, p.directory);
-		}
-		String filename = p.filename.isEmpty() ? d.filename : p.filename;
-		return directory + filename;
+		Components p = components(specified);
+		Components d = components(defaults);
+		String directory = p.directory().startsWith("/") ? p.directory() : d.directory() + p.directory();
+		return new Components(directory, p.name() == null ? d.name() : p.name(), p.type() == null ? d.type() : p.type())
+			.namestring();
 	}
 
 	/**
@@ -158,25 +147,44 @@ public final class PathnameOps {
 				default -> throw new LispEvalException(LispNames.MAKE_PATHNAME + ": unsupported option " + key.name());
 			}
 		}
-		Components defaults = defaultsArg == null ? new Components("", "", "")
-				: components(namestring(LispNames.MAKE_PATHNAME, defaultsArg));
-		String directory = directoryArg == null ? defaults.directory() : formatDirectory(directoryArg);
-		String name = nameArg == null ? defaults.name() : optionalString(nameArg);
-		String type = typeArg == null ? defaults.type() : optionalString(typeArg);
-		return directory + filename(name, type);
+		Components defaults = components(defaultsArg == null ? "" : namestring(LispNames.MAKE_PATHNAME, defaultsArg));
+		return new Components(directoryArg == null ? defaults.directory() : formatDirectory(directoryArg),
+				nameArg == null ? defaults.name() : componentString(nameArg),
+				typeArg == null ? defaults.type() : componentString(typeArg))
+			.namestring();
 	}
 
 	/**
-	 * The three namestring components CL's {@code make-pathname} defaults independently.
-	 * {@code directory} carries its trailing {@code /}; {@code name} and {@code type} are
-	 * the empty string when absent (the pathname value carries only its namestring, so
-	 * there is no {@code nil} component to model).
+	 * The three components of a namestring, which {@code make-pathname} and
+	 * {@code merge-pathnames} default independently. {@code directory} carries its
+	 * trailing {@code /}; {@code name} and {@code type} are null when absent, while an
+	 * empty type is the one {@code "a."} ends in.
 	 *
 	 * @param directory the directory prefix through the last {@code /}
 	 * @param name the file name without its type
 	 * @param type the file type (extension) without its dot
 	 */
-	record Components(String directory, String name, String type) {
+	record Components(String directory, @Nullable String name, @Nullable String type) {
+
+		/**
+		 * What stands where the name would be in the namestring of a type with no name:
+		 * the character no file name can hold, so no file and no other pathname is
+		 * spelled this way.
+		 */
+		private static final String NO_NAME = "\0";
+
+		/**
+		 * The namestring these components make, which {@link #components} takes apart
+		 * again.
+		 * @return the namestring
+		 */
+		String namestring() {
+			if (this.type == null) {
+				return this.name == null ? this.directory : this.directory + this.name;
+			}
+			return this.directory + (this.name == null ? NO_NAME : this.name) + "." + this.type;
+		}
+
 	}
 
 	/**
@@ -189,66 +197,29 @@ public final class PathnameOps {
 	 * @return its components
 	 */
 	static Components components(String namestring) {
-		Parts parts = split(namestring);
-		String file = parts.filename();
-		int dot = file.lastIndexOf('.');
-		if (dot <= 0) {
-			return new Components(parts.directory(), file, "");
-		}
-		return new Components(parts.directory(), file.substring(0, dot), file.substring(dot + 1));
+		int file = namestring.lastIndexOf('/') + 1;
+		int dot = namestring.lastIndexOf('.');
+		boolean typed = dot > file;
+		String name = namestring.substring(file, typed ? dot : namestring.length());
+		return new Components(namestring.substring(0, file), name.equals(typed ? Components.NO_NAME : "") ? null : name,
+				typed ? namestring.substring(dot + 1) : null);
 	}
 
-	/**
-	 * Recomposes a name and a type into the file part of a namestring: no type is the
-	 * name alone, and a type with no name is the dotted extension by itself (CL's
-	 * {@code #P".sql"}).
-	 * @param name the name component
-	 * @param type the type component
-	 * @return the file part
-	 */
-	static String filename(String name, String type) {
-		if (type.isEmpty()) {
-			return name;
-		}
-		return name + "." + type;
-	}
-
-	private record Parts(String directory, String filename) {
-	}
-
-	private static Parts split(String namestring) {
-		int slash = namestring.lastIndexOf('/');
-		if (slash < 0) {
-			return new Parts("", namestring);
-		}
-		return new Parts(namestring.substring(0, slash + 1), namestring.substring(slash + 1));
-	}
-
-	private static String combineDirectories(String defaultsDir, String specifiedDir) {
-		if (defaultsDir.isEmpty()) {
-			return specifiedDir;
-		}
-		if (specifiedDir.isEmpty()) {
-			return defaultsDir;
-		}
-		String left = defaultsDir.endsWith("/") ? defaultsDir : defaultsDir + "/";
-		return left + specifiedDir;
-	}
-
-	private static String optionalString(@Nullable LispVal value) {
-		if (value == null || value instanceof LispNil
-				|| (value instanceof LispSymbol sym && "NIL".equals(sym.name()))) {
-			return "";
+	@Nullable private static String componentString(LispVal value) {
+		if (value instanceof LispNil || (value instanceof LispSymbol sym && "NIL".equals(sym.name()))) {
+			return null;
 		}
 		if (value instanceof LispString str) {
 			return str.value();
 		}
 		if (value instanceof LispSymbol sym) {
-			// :wild is CL's name for the * component, not a component spelled "WILD".
-			if (":WILD".equals(sym.name())) {
-				return "*";
-			}
-			return sym.isKeyword() ? sym.name().substring(1) : sym.name();
+			// :wild is CL's name for the * component, not a component spelled "WILD",
+			// and :unspecific its name for none.
+			return switch (sym.name()) {
+				case ":WILD" -> "*";
+				case ":UNSPECIFIC" -> null;
+				default -> sym.isKeyword() ? sym.name().substring(1) : sym.name();
+			};
 		}
 		throw new LispEvalException(
 				LispNames.MAKE_PATHNAME + ": :name and :type must be a string or nil, got " + value.print());

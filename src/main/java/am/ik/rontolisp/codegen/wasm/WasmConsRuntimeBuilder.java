@@ -12,7 +12,8 @@ import am.ik.wasm.WasmWriter;
  * is exactly the shape a {@code car}/{@code cdr} site emits inline -- nil is returned
  * as-is, a cons yields its field, anything else traps on the cast -- so a site that calls
  * it instead answers byte for byte what the inline spelling answered
- * ({@code .kb/cons-access-runtime.md}).
+ * ({@code .kb/cons-access-runtime.md}). {@code _nthcdr_step} ({@code FUNC_NTHCDR_STEP})
+ * is {@code _cdr} once more, under {@code NTHCDR}'s name.
  */
 final class WasmConsRuntimeBuilder {
 
@@ -29,8 +30,8 @@ final class WasmConsRuntimeBuilder {
 	 * ({@code WasmEmitHelper.emitCheckedConsField}), so the id is the function's own.
 	 * @param field the cons field the function reads
 	 * @param operatorGlobal the operator register, or -1 outside EH mode
-	 * @param operatorId the operator table's row for {@code CAR}/{@code CDR}, 0 when the
-	 * program spells neither (the report is unnamed then)
+	 * @param operatorId the operator table's row for {@code CAR}/{@code CDR}/
+	 * {@code NTHCDR}, 0 when the program does not spell it (the report is unnamed then)
 	 * @return the code entry
 	 */
 	static byte[] buildFieldBody(int field, int operatorGlobal, int operatorId) {
