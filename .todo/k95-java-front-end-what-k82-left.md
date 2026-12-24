@@ -32,7 +32,12 @@ halves of a pair written alone (`half/`); an enum leaving an interface's method 
 constants, a constant named in full as a label over a type above its enum, `sealed` and
 `static` where the language implies them, `Collections.disjoint` and `copy`,
 `BinaryOperator.minBy` and `maxBy`, `binarySearch` and `fill` of a range (`idiom/`: 62 programs
-of everyday idioms answer as a JDK).
+of everyday idioms answer as a JDK). 2026-12-24, the second round, all but the last in a program
+that can tell alone, a question answered while the program is lowered: a sort of 32 elements or
+more and a range of a `TreeMap` ask a comparator about a JDK's pairs (`sort/told.py`); a stream's
+spliterator reports what a JDK's does, and `sorted()` and `distinct()` hand on what is so already
+(`marks/`); `Locale.setDefault`, `TimeZone.setDefault`, `System.setOut`, `setErr` and `setIn`
+(`defaults/`); the members listed as lacking (`members/`, `calendar/`).
 
 **How a member's answer is learned**: a Java program printing a transcript, run under a
 JDK and under the four backends and compared -- a grid where the cases can be listed, a
@@ -51,15 +56,13 @@ checked exception, and a line that differs from a JDK by decision can be in no c
   end has no cause (a `catch`: +7.1 KB default, +3.5 `size` in a program walking such a list);
   a map's views are new at each call, so `m.values().equals(m.values())` is `false` (a field a
   view in every `HashMap` is some 275 B each).
-- **A sort of 32 elements or more asks its comparator about other pairs than a JDK's**
-  (`deviations.md`). The whole published sort is written and asks exactly a JDK 25's
-  (`sort/Sorting.java`, `SortLib.java`: 0 of 9,000 seeded rounds differ), refusing a comparator that
-  contradicts itself; it is +12.3 to 15.3 KB of wasm (default), +4.9 to 6.8 (`size`) in every
-  program sorting objects. Lead: a question answered while the program is compiled, whether its
-  comparators can be seen asking (one prints, counts or stores) -- no analysis says that yet.
-- **A view of a range of a `TreeMap`** counts its size at each call, where a JDK's does once until
-  the map changes, and its `keySet()` asks about fewer pairs in a removal
-  (`tree/TreeViews.java`: 57 of 2,351 lines).
+- **A comparator that tells its pairs and is not seen to** (`JavaComparisons`,
+  `deviations.md`): a library's (its counting would put the sort's 12.8 KB in every program of the
+  library), one whose counting function is held in a variable before `Comparator.comparing` takes
+  it, the order `a - b` leaves where it overflows. The second needs what a variable of a
+  functional interface was given.
+- **A library's collection with a `spliterator()` of its own** is streamed by its iterator
+  (`deviations.md`): asking it was +1.3 KB in the smallest Spring Worker, +7.7 in `spring-di`.
 - **A bridge's cast is made in a dispatcher's arms only**: a call going straight to its one
   body and a lambda take a value of another class unchecked (`deviations.md`). A dispatcher
   made for the one body was 2.6 KB in a program putting into an `EnumMap` through `Map`.
@@ -84,19 +87,6 @@ checked exception, and a line that differs from a JDK by decision can be in no c
 
 ## The streams (each runs; `doc/*/java/deviations.md` states them)
 
-- **A stream's spliterator reports `ORDERED` and its size, not what a JDK keeps track of
-  through the stages** (`DISTINCT`, `SORTED`, a source's `NONNULL` / `IMMUTABLE` /
-  `CONCURRENT`, the source's own spliterator of a stream with no stage, its estimate behind
-  a `filter`), and `sorted()` over a sorted stream takes every element ahead. k26 wrote it
-  (one `int` of the pipeline: the source's marks and a mask, cleared by every stage that
-  changes the elements; 558 of the probe's 580 lines) and took it out: 0.4 to 2.5 KB of wasm
-  in every stream program (`.kb/java-frontend.md`, "java.util.stream"; the table in the k26
-  artefacts). Lead: keep the marks only in a program that asks a stream for its spliterator
-  -- a member of the library lowered by what the program reaches, as
-  `JavaLowering.exactFunction` hands a format its third function only where a `BigInteger`
-  is made. A `native` member whose form is `nil` in other programs leaves the dead branch to
-  the backends; whether they drop it is not measured. A sorted set's stream needs the same
-  question for `sorted()`.
 - **`mapMulti` and a gatherer hold what they give for one element**: a `push` answers `true`
   in the middle of an element where a JDK's answers `false` (a gatherer looping until
   `false` does not return), a `peek` after `mapMulti` sees an element's outputs after the
@@ -116,8 +106,10 @@ checked exception, and a line that differs from a JDK by decision can be in no c
   order (`coll/OwnColl.java`: 32 of 130 lines) and refuses a `null` for one when it is used
   (`coll/Nulls.java`: 14 of 201).
 - `unordered()` of a source in no order is a new stream here and the stream itself under a
-  JDK; `String.lines()`' spliterator estimates `Long.MAX_VALUE`, a JDK's the characters left
-  plus one.
+  JDK; the spliterator of `String.lines()` and `Files.lines` estimates `Long.MAX_VALUE`, a JDK's
+  the characters left plus one; `IMMUTABLE` is not reported of `chars()`, `codePoints()` and a
+  builder's stream of fewer than two (`marks/`: 3 of 1,927, 11 of 105 lines, and 50 of 3,000
+  chains after a `limit(0)` or half a `concat`).
 
 ## What a program pays
 
@@ -130,11 +122,12 @@ checked exception, and a line that differs from a JDK by decision can be in no c
   stages fused where the lowering sees the whole chain.
 - **An `int` field changed in place is 221 B of wasm** (k26: `origin.marks &= MASK` in a method
   that also calls one other; a boolean stored instead 97 B, and 108 B more in `_dispatch_1`);
-  it is what made the marks above too dear. Where they go (`field/` of the k95 artefacts, 357 B
-  over a constant store): a slot is an `eqref`, so the read unboxes both tiers (an i31 or a
-  32-bit struct, with a trap) and the store boxes with a range test and `_int_new`; a program
-  printing the field takes `_print_i64` (158 B) for a value no longer known. Lead: a slot of a
-  declared `int` held unboxed in the instance -- a backend representation, every class.
+  it is why a stream keeps its marks only where they are asked for. Where they go (`field/` of
+  the k95 artefacts, 357 B over a constant store): a slot is an `eqref`, so the read unboxes
+  both tiers (an i31 or a 32-bit struct, with a trap) and the store boxes with a range test and
+  `_int_new`; a program printing the field takes `_print_i64` (158 B) for a value no longer
+  known. Lead: a slot of a declared `int` held unboxed in the instance -- a backend
+  representation, every class.
 - **A second iterator class dispatches every walk** (k55): iterating a
   `ConcurrentLinkedQueue` is 63,954 -> 66,243 B of wasm since its iterator removes from the
   queue (`java.util.concurrent.Copied`), most of it the dispatchers of `hasNext` and `next`
@@ -234,19 +227,36 @@ checked exception, and a line that differs from a JDK by decision can be in no c
   input traps there (wasmtime 49). A `listen` the wasm backends answer (WASI `poll_oneoff` on
   preview 1, a pollable on the component) would make the two variants of `%java-input-more`
   one.
-- **Members met and left refused** (each refused by name; add where one is met):
-  `Runtime.totalMemory` / `freeMemory` / `maxMemory` (the interpreter and the JVM can answer
-  their host's; a `.wasm` has no measure of its collector's heap: what it answers is a
-  decision to make -- `maxMemory` documents `Long.MAX_VALUE` for no limit); the charsets' `aliases()`, `UTF-32` and the other names a JDK has;
-  `Random.nextGaussian(mean, stddev)` and `nextExponential`, which a JDK draws by an algorithm
-  of its own (k47's `Rand.java`). **What else the library's classes lack**
-  (`idiom/missing.py` lists a class's from `jdk-members.txt`, 2026-12-24), the likeliest met first:
-  `ThreadLocalRandom`; `Arrays.mismatch`, `compare`, `equals` of ranges, `parallelPrefix`,
-  `parallelSort`, `sort` of a `byte[]`, a `short[]` or a `float[]`, `copyOf` of the last two;
-  `ExecutorCompletionService`; `Collections.checkedList` and its kin, `asLifoQueue`; the plain,
-  opaque, acquire and release forms of the atomics; `Reader.readAllLines` and its kin (JDK 25);
-  `Class.getPermittedSubclasses`; `SplittableRandom`, `StreamTokenizer`, `PipedInputStream`,
-  `SimpleDateFormat`, `Collator`, `BreakIterator`, `ScopedValue`, `ObjectOutputStream`.
+- **Members met and left refused** (each refused by name; add where one is met): the charsets'
+  `aliases()`, `UTF-32` and the other names a JDK has; `Random.nextGaussian(mean, stddev)` and
+  `nextExponential`, whose numbers of a seed a JDK draws by an algorithm of its own (k47's
+  `Rand.java`; `ThreadLocalRandom`, of no seed, has them). **What else the library's classes
+  lack** (`idiom/missing.py` lists a class's from `jdk-members.txt`, 2026-12-24), the likeliest met
+  first: `Collections.checkedList` and its kin, `asLifoQueue`; `ExecutorCompletionService`,
+  `Executors.newWorkStealingPool`, `TimeUnit.of`, `convert(Duration)` and `toChronoUnit`,
+  `ConcurrentHashMap`'s bulk operations, the plain, opaque, acquire and release forms of the
+  atomics; `Reader.readAllLines` and its kin (JDK 25); `String.transform` and
+  `splitWithDelimiters`, `StringBuffer`'s code points, `Math.powExact`, `Integer.compress` and
+  `expand`, `Integer.parseInt(CharSequence, int, int, int)`, `new Integer(..)` and its kin,
+  `Character.getName`, `System.getLogger`; `Vector.setSize` and `copyInto`,
+  `Objects.checkIndex(long, long)`, `Map.Entry.copyOf`, `UUID.timestamp` and its kin,
+  `Date.parse`, `Locale.getDisplayName` and its kin, `Currency.getSymbol`;
+  `Class.getPermittedSubclasses`; `SplittableRandom` and `RandomGenerator`, `StreamTokenizer`,
+  `PipedInputStream`, `ScopedValue`, `ObjectOutputStream` (`java.text`'s: `.todo/k87`). A member
+  added costs a program that asks a class of its members where it runs: the 200 of 2026-12-24
+  +352 B (raw) in hello-mvcfn's Worker, +731 in rest-controller's, +3,776 in `spring-di` at
+  `size`, half of it an arms' table `WasmTabledArms` now takes.
+- **The calendar** (`deviations.md`, `calendar/`): `isSet` and `clear(int)` after `getTime()`,
+  which computes every field here and the instant alone under a JDK (50 of 720 lines; a mark of
+  it is a slot of every calendar); `YEAR` or `MONTH` cleared with `DAY_OF_MONTH` (4 of 720);
+  `getActualMaximum` of `YEAR`, of the weeks before the year 1 and of `WEEK_OF_MONTH` in 1582, for
+  which no rule was found; `setLenient(false)`, the names, week years, `setGregorianChange`.
+- **The streams a program sets** (`deviations.md`, `defaults/`): what `main` leaves uncaught goes to
+  the host's standard error whatever `System.setErr` was given; `println`, `printf` and `append` of
+  a `PrintStream` do not call its overridable `print`, and a stack trace is one `println`.
+- **`new String((String) null)` and `new StringBuilder((String) null)`** are empty where a JDK
+  throws; `IO.println` of a `char[]` prints its characters where a JDK prints `[C@..` (met
+  2026-12-24, in no page).
 - **`Class.toGenericString()` leaves out `sealed` and `non-sealed`** (`deviations.md`): written,
   they were +705 to +788 B in the Spring programs, whose libraries reach the member
   (2026-12-24); a form only the program's own call pays for is the lead.

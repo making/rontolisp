@@ -158,12 +158,17 @@ public abstract class Calendar implements Serializable, Cloneable, Comparable<Ca
     }
 
     /**
-     * A calendar in a zone, of the default locale's week pair: the default locale is the
-     * United States' (Locale.getDefault()), whose weeks start on Sunday and whose year's
-     * first week is the one holding its first day.
+     * A calendar in a zone, of the default locale's week pair: the United States' weeks,
+     * the default where the program sets no other, start on Sunday and their year's first
+     * week is the one holding its first day.
      */
     Calendar(TimeZone zone) {
         this(zone, SUNDAY, 1);
+        if (rontolisp.internal.Locales.chosen()) {
+            WeekFields week = weekOf(rontolisp.internal.Locales.format());
+            firstDayOfWeek = week.getFirstDayOfWeek().getValue() % 7 + 1;
+            minimalDaysInFirstWeek = week.getMinimalDaysInFirstWeek();
+        }
     }
 
     /** A calendar in a zone, of a locale's week pair: java.time's WeekFields of the locale. */
@@ -200,6 +205,24 @@ public abstract class Calendar implements Serializable, Cloneable, Comparable<Ca
 
     public static Calendar getInstance(TimeZone zone) {
         return new GregorianCalendar(zone);
+    }
+
+    public static Calendar getInstance(Locale aLocale) {
+        return getInstance(TimeZone.getDefault(), aLocale);
+    }
+
+    // A JDK counts years otherwise in the Thai language of Thailand and where the locale
+    // names a calendar of its own.
+    public static Calendar getInstance(TimeZone zone, Locale aLocale) {
+        if (aLocale.getLanguage().equals("th") && aLocale.getCountry().equals("TH") || other(aLocale.getUnicodeLocaleType("ca"))) {
+            throw new UnsupportedOperationException("Calendar.getInstance of the locale " + aLocale
+                    + " is not supported by the experimental Java subset yet");
+        }
+        return new GregorianCalendar(zone, aLocale);
+    }
+
+    private static boolean other(String named) {
+        return named != null && !named.equals("gregory") && !named.equals("gregorian");
     }
 
     public final Date getTime() {
@@ -271,6 +294,19 @@ public abstract class Calendar implements Serializable, Cloneable, Comparable<Ca
     public final void set(int year, int month, int date, int hourOfDay, int minute, int second) {
         set(year, month, date, hourOfDay, minute);
         set(SECOND, second);
+    }
+
+    public final boolean isSet(int field) {
+        return isSet[field];
+    }
+
+    /** The field as if it had never been set. */
+    public final void clear(int field) {
+        fields[field] = 0;
+        isSet[field] = false;
+        order[field] = 0;
+        isTimeSet = false;
+        areFieldsSet = false;
     }
 
     public final void clear() {
@@ -389,6 +425,24 @@ public abstract class Calendar implements Serializable, Cloneable, Comparable<Ca
     public abstract int getGreatestMinimum(int field);
 
     public abstract int getLeastMaximum(int field);
+
+    /** GregorianCalendar's alone: a calendar of the program's own is not asked for its days. */
+    public int getActualMinimum(int field) {
+        throw actual("getActualMinimum");
+    }
+
+    public int getActualMaximum(int field) {
+        throw actual("getActualMaximum");
+    }
+
+    private static UnsupportedOperationException actual(String name) {
+        return new UnsupportedOperationException(name
+                + "(int) of a calendar that is no GregorianCalendar is not supported by the experimental Java subset yet");
+    }
+
+    public final java.time.Instant toInstant() {
+        return java.time.Instant.ofEpochMilli(getTimeInMillis());
+    }
 
     public int compareTo(Calendar anotherCalendar) {
         long one = getTimeInMillis();

@@ -415,6 +415,9 @@ interface JavaEmitter {
 		 */
 		boolean sourceGives(String supertype, String method);
 
+		/** Whether what is being lowered is the library's own Java source. */
+		boolean inLibrary();
+
 		/**
 		 * Whether the program reaches a method of the library's Java source, by its class
 		 * and name ({@code java.time.format.DateTimeFormatter.withDecimalStyle}): one the

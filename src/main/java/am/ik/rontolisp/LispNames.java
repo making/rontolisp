@@ -4931,6 +4931,17 @@ public final class LispNames {
 	public static final String SIMPLE_ARRAY_P_INTERNAL = "%SIMPLE-ARRAY-P";
 
 	/**
+	 * The internal {@code (%array-type-p value pattern)} predicate: whether a value is an
+	 * array of the kind a literal pattern describes ({@link ArrayElementTypes#kindMask}),
+	 * which is the whole test of an array type specifier that states no size. Total, like
+	 * {@link #SIMPLE_ARRAY_P_INTERNAL}: a value that is no array answers nil. A program
+	 * tests the same specifier at many places, so the WASM backends answer from one
+	 * shared function; the JVM backend compiles the predicates it stands for
+	 * ({@code LispMacroExpander.expandArrayTypeP}).
+	 */
+	public static final String ARRAY_TYPE_P_INTERNAL = "%ARRAY-TYPE-P";
+
+	/**
 	 * The internal {@code %string-dimension} accessor: the array DIMENSION of a string,
 	 * which is the only size a sized string type specifier ({@code (string n)},
 	 * {@code (simple-array character (n))} and every sibling) is allowed to compare

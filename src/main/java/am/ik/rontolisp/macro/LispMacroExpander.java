@@ -4002,10 +4002,8 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Expands {@code (arrayp x)} to {@code (or (stringp x) (%arrayp x))} over a let-bound
-	 * temporary, so the argument is evaluated once. A string is an array in CL but is not
-	 * one of the array representations {@link am.ik.rontolisp.LispNames#ARRAYP_INTERNAL}
-	 * knows, hence the two-part test.
+	 * Expands {@code (arrayp x)} to the {@code array} type specifier's test over a
+	 * let-bound temporary, so the argument is evaluated once.
 	 * @param cons the arrayp expression
 	 * @return the expanded expression
 	 */
@@ -4015,9 +4013,7 @@ public final class LispMacroExpander {
 			throw new IllegalArgumentException(LispNames.ARRAYP + " expects 1 argument: " + cons.print());
 		}
 		LispSymbol v = new LispSymbol("__arrp");
-		LispVal test = listToCons(List.of(new LispSymbol(LispNames.OR), callOf(LispNames.STRINGP, v),
-				callOf(LispNames.ARRAYP_INTERNAL, v)));
-		return makeLet(v.name(), parts.get(1), test);
+		return makeLet(v.name(), parts.get(1), arrayTypeP(v, 0));
 	}
 
 	/**
@@ -20685,11 +20681,8 @@ public final class LispMacroExpander {
 		// is SUBSEQ's SEQUENCE type-error (the core walked it as an empty list).
 		LispVal listDispatch = makeIf(callOf(LispNames.LISTP, seqVar), coreCall,
 				sequenceTypeErrorOf(seqVar, LispNames.SUBSEQ));
-		// A rank-1 array only: the outer stringp already answered strings, so this
-		// avoids vectorp's own string arm and its heavier test.
-		LispVal rank1Array = listToCons(List
-			.of(new LispSymbol(LispNames.AND), callOf(LispNames.ARRAYP_INTERNAL, seqVar), listToCons(
-					List.of(new LispSymbol(LispNames.EQ), callOf(LispNames.ARRAY_RANK, seqVar), new LispInteger(1)))));
+		// A rank-1 array only; the outer stringp already answered strings.
+		LispVal rank1Array = arrayTypeP(seqVar, ArrayElementTypes.KIND_VECTOR | ArrayElementTypes.KIND_NO_STRING);
 		LispVal arrayDispatch = makeIf(rank1Array, vectorBody, listDispatch);
 		return makeIf(callOf(LispNames.STRINGP, seqVar), coreCall, arrayDispatch);
 	}
@@ -26102,12 +26095,12 @@ public final class LispMacroExpander {
 	 *
 	 * <p>
 	 * TWO narrowings sit between the two views. The lite designator answers {@code t} for
-	 * every ARRAY, while {@code class-of} answers the {@code vector} / {@code array}
-	 * built-in classes. The test is {@code %arrayp} -- the array representations WITHOUT
-	 * strings -- so a string keeps the narrower {@code string} the designator already
-	 * gives. And it answers an instance tag for a value of a fixed layout, while
-	 * {@code class-of} answers {@code ClosRegistry.VALUE_LAYOUT_CLASS_NAMES}'s built-in
-	 * class. The interpreter's {@code classOfTypeName} is the same dispatch, and
+	 * every ARRAY that is no string, while {@code class-of} answers the
+	 * {@code bit-vector} / {@code vector} / {@code array} built-in classes; a string is a
+	 * {@code string} whatever holds its characters. And it answers an instance tag for a
+	 * value of a fixed layout, while {@code class-of} answers
+	 * {@code ClosRegistry.VALUE_LAYOUT_CLASS_NAMES}'s built-in class. The interpreter's
+	 * {@code classOfTypeName} is the same dispatch, and
 	 * {@code ClosRegistry.BUILTIN_CLASS_NAMES} is the result set of both.
 	 * @param cons the class-of expression
 	 * @param hashTablesExist see
@@ -26126,16 +26119,14 @@ public final class LispMacroExpander {
 		LispSymbol v = new LispSymbol("__cof" + MV_COUNTER.getAndIncrement() + "_v");
 		LispVal designator = expandClassDesignator((LispCons) fmtCall(LispNames.CLASS_DESIGNATOR_INTERNAL, v),
 				hashTablesExist, synonymStreams, streamValues, closRegistry);
-		LispVal rankOne = listToCons(
-				List.of(new LispSymbol(LispNames.EQ), callOf(LispNames.ARRAY_RANK, v), new LispInteger(1)));
-		// A bit vector IS the general boxed array stamped bit: rank-1 bit-stamped
-		// arrays answer the bit-vector class, every other array the vector/array
-		// narrowing. The stamp read is array-element-type, the same fact
+		// A bit vector IS the general boxed array stamped bit, the same fact
 		// bit-vector-p/typep answer from.
-		LispVal isBit = mvCall(LispNames.EQUAL, mvCall(LispNames.ARRAY_ELEMENT_TYPE, v), unspelledQuoteOf("BIT"));
-		LispVal vectorOrBit = makeIf(isBit, unspelledQuoteOf("BIT-VECTOR"), unspelledQuoteOf("VECTOR"));
-		LispVal narrowed = makeIf(callOf(LispNames.ARRAYP_INTERNAL, v),
-				makeIf(rankOne, vectorOrBit, unspelledQuoteOf("ARRAY")), designator);
+		LispVal vector = makeIf(arrayTypeP(v, ArrayElementTypes.kindOf(ArrayElementTypes.BIT, true, false)),
+				unspelledQuoteOf("BIT-VECTOR"), makeIf(arrayTypeP(v, ArrayElementTypes.KIND_VECTOR),
+						unspelledQuoteOf("VECTOR"), unspelledQuoteOf("ARRAY")));
+		LispVal isString = arrayTypeP(v, ArrayElementTypes.kindOf(ArrayElementTypes.CHARACTER, true, false));
+		LispVal narrowed = makeIf(arrayTypeP(v, ArrayElementTypes.KIND_NO_STRING),
+				makeIf(isString, unspelledQuoteOf("STRING"), vector), designator);
 		for (java.util.Map.Entry<String, String> value : ClosRegistry.VALUE_LAYOUT_CLASS_NAMES.entrySet()) {
 			narrowed = makeIf(objIs(v, List.of(value.getKey())), unspelledQuoteOf(value.getValue()), narrowed);
 		}
@@ -35127,6 +35118,7 @@ public final class LispMacroExpander {
 							LispNames.ARRAY_DISP_OFFSET, LispNames.ARRAY_ALIKE, LispNames.ARRAY_DEFAULT_ELEMENT,
 							LispNames.ARRAY_ADOPT_ELEMENT_TYPE, LispNames.ARRAY_JAVA_COMPONENT,
 							LispNames.ARRAY_BECOME_DISPLACED, LispNames.ARRAY_UNDISPLACE, LispNames.COERCE,
+							LispNames.ARRAY_TYPE_P_INTERNAL,
 							// fill/read-sequence/write-sequence join the list for the
 							// same
 							// reason as make-string: each has an array-typed arm the JVM
@@ -43040,16 +43032,15 @@ public final class LispMacroExpander {
 		// %pos-* names, and every one of them is an invalid format specifier.
 		StringBuilder exclusions = new StringBuilder();
 		for (LispFloatArray proto : LispFloatArray.widths()) {
-			exclusions.append("\n			      (not (equal (array-element-type %pos-x) '")
+			exclusions.append("\n			      (not (typep %pos-x '(array ")
 				.append(proto.elementType())
-				.append("))");
+				.append(")))");
 		}
 		// Closes the (and ... whose head the first text block opens; one paren for
 		// however many conjuncts the table emitted, including none.
 		exclusions.append(")\n");
 		return """
-				((and (vectorp %pos-x) (not (stringp %pos-x)) (eql (array-rank %pos-x) 1)
-				      (equal (array-element-type %pos-x) 'bit)
+				((and (typep %pos-x 'bit-vector)
 				      (let ((%pos-i 0) (%pos-ok t))
 				        (declare (type (integer 0 1000000000) %pos-i))
 				        (while (and %pos-ok (< %pos-i (length %pos-x)))
@@ -43064,7 +43055,7 @@ public final class LispMacroExpander {
 				   (while (< %pos-j (length %pos-x))
 				     (%pos-put (if (eql (aref %pos-x %pos-j) 1) "1" "0") %pos-s)
 				     (setq %pos-j (+ %pos-j 1)))))
-				((and (vectorp %pos-x) (not (stringp %pos-x)) (eql (array-rank %pos-x) 1)""" + exclusions + """
+				((and (vectorp %pos-x) (not (stringp %pos-x))""" + exclusions + """
 				 (if (or (%pos-on-path %pos-x %pos-path) (>= %pos-depth 256)
 				         (and *print-level* (>= %pos-lvl *print-level*)))
 				     (%pos-put "#" %pos-s)
@@ -45253,10 +45244,7 @@ public final class LispMacroExpander {
 				// atomic `array` specifier from `vector` above. The SIMPLE- spelling
 				// narrows the same set to the arrays with no fill pointer, not
 				// adjustable and not displaced.
-				LispVal anyArray = listToCons(List.of(new LispSymbol(LispNames.OR), callOf(LispNames.STRINGP, value),
-						callOf(LispNames.ARRAYP_INTERNAL, value)));
-				return "SIMPLE-ARRAY".equals(name) ? listToCons(List.of(new LispSymbol(LispNames.AND),
-						callOf(LispNames.SIMPLE_ARRAY_P_INTERNAL, value), anyArray)) : anyArray;
+				return arrayTypeP(value, "SIMPLE-ARRAY".equals(name) ? ArrayElementTypes.KIND_SIMPLE : 0);
 			case "SIMPLE-STRING", "SIMPLE-BASE-STRING":
 				// A string with no fill pointer, not adjustable and not displaced. The
 				// two base- spellings stay collapsed onto their general counterparts
@@ -45573,6 +45561,10 @@ public final class LispMacroExpander {
 	 * FILL POINTER instead. The array arm reads {@code array-element-type} and the
 	 * dimensions, all behind the {@code %arrayp} guard so neither is called on a value
 	 * that has none.
+	 *
+	 * <p>
+	 * A specifier that states no size is one {@code %array-type-p} instead, which is
+	 * those predicates in one ({@link #expandArrayTypeP}).
 	 * @param value the (temp-bound) value form
 	 * @param elementSpec the declared element type, or null when the specifier omits it
 	 * @param dimensionSpec the declared dimensions, or null when the specifier omits them
@@ -45581,15 +45573,51 @@ public final class LispMacroExpander {
 	 */
 	private static LispVal makeArrayTypeTest(LispVal value, @Nullable LispVal elementSpec,
 			@Nullable LispVal dimensionSpec, ClosRegistry closRegistry, boolean simple) {
-		boolean anyElement = elementSpec == null || isWildcardTypeArgument(elementSpec);
-		LispVal expectedElement = anyElement ? LispTrue.INSTANCE : upgradedArrayElementType(
-				java.util.Objects.requireNonNullElse(resolveElementTypeAlias(elementSpec, closRegistry), elementSpec));
-		boolean characterElement = !anyElement && expectedElement instanceof LispSymbol sym
-				&& LispNames.CHARACTER_TYPE.equals(sym.name());
+		LispVal expectedElement = elementSpec == null || isWildcardTypeArgument(elementSpec) ? null
+				: upgradedArrayElementType(java.util.Objects
+					.requireNonNullElse(resolveElementTypeAlias(elementSpec, closRegistry), elementSpec));
 		ArrayDimensionSpec dims = arrayDimensionSpec(dimensionSpec);
+		if (dims.dimensions().stream().allMatch(java.util.Objects::isNull) && (dims.rank() < 0 || dims.rank() == 1)) {
+			// No size stated: the array's kind says it all.
+			return arrayTypeP(value,
+					(expectedElement == null ? 0 : ArrayElementTypes.codeOf(expectedElement) + 1)
+							| (dims.rank() == 1 ? ArrayElementTypes.KIND_VECTOR : 0)
+							| (simple ? ArrayElementTypes.KIND_SIMPLE : 0));
+		}
+		return arrayTypePredicates(value, expectedElement, dims, simple, false);
+	}
+
+	private static LispVal arrayTypeP(LispVal value, int pattern) {
+		return listToCons(List.of(new LispSymbol(LispNames.ARRAY_TYPE_P_INTERNAL), value, new LispInteger(pattern)));
+	}
+
+	/**
+	 * Expands {@code (%array-type-p value pattern)} into the predicates it stands for:
+	 * the JVM backend's compilation of it.
+	 * @param cons the %array-type-p expression
+	 * @return a truthy test form
+	 */
+	public static LispVal expandArrayTypeP(LispCons cons) {
+		List<LispVal> parts = cons.toList();
+		int pattern = (int) ((LispInteger) parts.get(2)).value();
+		int element = pattern & ArrayElementTypes.KIND_ELEMENT;
+		return arrayTypePredicates(parts.get(1), element == 0 ? null : ArrayElementTypes.valueOf(element - 1),
+				(pattern & ArrayElementTypes.KIND_VECTOR) != 0 ? new ArrayDimensionSpec(1, List.of())
+						: ArrayDimensionSpec.ANY,
+				(pattern & ArrayElementTypes.KIND_SIMPLE) != 0, (pattern & ArrayElementTypes.KIND_NO_STRING) != 0);
+	}
+
+	// The test of an array type specifier as makeArrayTypeTest describes it, over the
+	// element type it upgrades to -- null when it states none -- and without the arm of
+	// the strings where another test answers of those.
+	private static LispVal arrayTypePredicates(LispVal value, @Nullable LispVal expectedElement,
+			ArrayDimensionSpec dims, boolean simple, boolean noString) {
+		boolean anyElement = expectedElement == null;
+		boolean characterElement = expectedElement instanceof LispSymbol sym
+				&& LispNames.CHARACTER_TYPE.equals(sym.name());
 
 		LispVal stringArm = null;
-		if (anyElement || characterElement) {
+		if (!noString && (anyElement || characterElement)) {
 			if (dims.rank() < 0) {
 				stringArm = callOf(LispNames.STRINGP, value);
 			}
@@ -45605,7 +45633,7 @@ public final class LispMacroExpander {
 		List<LispVal> arrayTests = new java.util.ArrayList<>();
 		arrayTests.add(new LispSymbol(LispNames.AND));
 		arrayTests.add(callOf(LispNames.ARRAYP_INTERNAL, value));
-		if (!anyElement) {
+		if (expectedElement != null) {
 			// The general element type is the BOOLEAN t on every backend, so it is an
 			// eq test; a packed element type is a symbol or an (unsigned-byte N) list.
 			arrayTests.add(expectedElement instanceof LispTrue

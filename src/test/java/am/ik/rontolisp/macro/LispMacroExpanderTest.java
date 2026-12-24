@@ -757,7 +757,7 @@ class LispMacroExpanderTest {
 		// The parameter names are spelled in lower case on purpose: the reader upcases,
 		// so a name in this shape cannot collide with anything the program can write.
 		assertThat(helper).startsWith("(SETQ %SUBSEQ-RUNTIME (LAMBDA (|%ssr_seq| |%ssr_start| |%ssr_end|)");
-		assertThat(helper).contains("STRINGP").contains("%ARRAYP").contains("%ARRAY-ALIKE").contains("%ASET");
+		assertThat(helper).contains("STRINGP").contains("%ARRAY-TYPE-P").contains("%ARRAY-ALIKE").contains("%ASET");
 		assertThat(helper).contains("(%SUBSEQ-CORE |%ssr_seq| |%ssr_start| |%ssr_end|)");
 		// It must not call subseq itself, or the lowering would re-enter it forever.
 		assertThat(helper).doesNotContain("(SUBSEQ ");

@@ -484,7 +484,7 @@ public final class DateTimeFormatterBuilder {
     }
 
     public DateTimeFormatter toFormatter() {
-        return toFormatter(Locale.getDefault());
+        return toFormatter(rontolisp.internal.Locales.format());
     }
 
     public DateTimeFormatter toFormatter(Locale locale) {

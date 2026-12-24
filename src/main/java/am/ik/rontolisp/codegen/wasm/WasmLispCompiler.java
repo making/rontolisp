@@ -5836,6 +5836,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		// Set by a computed symbol-name site (Ctx.symbolNameCompiled), read where the
 		// runtime intern table is decided.
 		boolean[] symbolNameCompiled = new boolean[1];
+		// Filled by the array type tests (Ctx.arrayKindsAsked), read where _array_kind is
+		// built.
+		WasmArrayKind.Asked arrayKindsAsked = new WasmArrayKind.Asked();
 		// The lambdas the injected runtime bodies build; see Ctx.injectedRuntimeLambdas.
 		Set<Integer> injectedRuntimeLambdas = new HashSet<>();
 		// The async waiter wake-up goes through the arity-1 dispatch (the resume
@@ -5936,6 +5939,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			.runtimeDesignatorDispatch(runtimeDesignatorDispatch)
 			.sleepCompiled(sleepCompiled)
 			.symbolNameCompiled(symbolNameCompiled)
+			.arrayKindsAsked(arrayKindsAsked)
 			.injectedRuntimeLambdas(injectedRuntimeLambdas)
 			.valueFuncIds(valueFuncIds)
 			.valueMakers(valueMakers)
@@ -10853,7 +10857,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				// the bulk primitives (FUNC_BULK_BASE ..): shaken with their sites.
 				WasmBulkRuntimeBuilder.Flags bulkFlags = new WasmBulkRuntimeBuilder.Flags(this.usesIdentityHashTables,
 						this.charvecPossible, !this.optimize.prefersSizeOverSpeed(), this.pairsJoined, internLive,
-						symbolNameCache);
+						symbolNameCache, arrayKindsAsked, this.simd);
 				// _lit_init and its parts: a literal counted as it is built where speed
 				// is asked for; and where the top level is the start function, it runs
 				// behind them.
@@ -11162,7 +11166,8 @@ public final class WasmLispCompiler implements LispCompiler {
 						hostImports.size(), quoteGlobals::isLiteralGlobal, packsData(),
 						this.optimize.prefersSizeOverSpeed(), keyedConstantsBase, staticEnd,
 						globalIndices.getOrDefault(LispNames.MV_SPILL, -1), runtimeFunctions(functions),
-						valueDispatchers(tablesValues ? ladders : List.of(), hostImports.size(), valueNumbers));
+						valueDispatchers(tablesValues ? ladders : List.of(), hostImports.size(), valueNumbers),
+						arrayKindsAsked);
 			}
 			else if (funcSizeNames != null) {
 				dumpFuncSizes(coreModule, funcSizeNames, hostImports.size(),
@@ -11256,7 +11261,8 @@ public final class WasmLispCompiler implements LispCompiler {
 					hostImports.size(), quoteGlobals::isLiteralGlobal, packsData(),
 					this.optimize.prefersSizeOverSpeed(), keyedConstantsBase, staticEnd,
 					globalIndices.getOrDefault(LispNames.MV_SPILL, -1), runtimeFunctions(functions),
-					valueDispatchers(tablesValues ? ladders : List.of(), hostImports.size(), valueNumbers));
+					valueDispatchers(tablesValues ? ladders : List.of(), hostImports.size(), valueNumbers),
+					arrayKindsAsked);
 			// The glue was built before the shake decided the hooks: it may call only the
 			// ones that survived.
 			HostGlueEmitter.Surface surface = this.hostGlue;
@@ -11773,7 +11779,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			List<am.ik.wasm.WasmTreeShaker.HostCellHook> hostCellHooks, @Nullable Map<Integer, String> funcNames,
 			int importShift, java.util.function.IntPredicate literalGlobals, boolean packData, boolean prefersSize,
 			int keyedConstantsBase, int keyedConstantsEnd, int mvSpillGlobal, java.util.function.IntPredicate runtime,
-			ValueDispatchers dispatchers) {
+			ValueDispatchers dispatchers, WasmArrayKind.Asked arrayKinds) {
 		// The functions the module has as the passes below receive it: one past them is a
 		// function a pass made.
 		int emitted = am.ik.wasm.WasmSections.functionCount(coreModule);
@@ -11822,9 +11828,10 @@ public final class WasmLispCompiler implements LispCompiler {
 			}
 		}
 		// A literal's global is assigned by the start function, _lit_init, before any
-		// body reads it: the fold takes the string it holds for what a read answers.
-		coreModule = am.ik.wasm.WasmCallForwarding
-			.redirect(am.ik.wasm.WasmRefTypeFolder.fold(coreModule, literalGlobals));
+		// body reads it: the fold takes the string it holds for what a read answers. And
+		// an array type test is a call the fold decides as the type tests it stands for.
+		coreModule = am.ik.wasm.WasmCallForwarding.redirect(am.ik.wasm.WasmRefTypeFolder.fold(coreModule,
+				literalGlobals, WasmArrayKind.classifiers(arrayKinds, importShift)));
 		// The fold retires readers; what they read goes before the peepholes collect the
 		// values it stored.
 		coreModule = am.ik.wasm.WasmWriteOnlyGlobals.rewrite(coreModule);
@@ -13264,6 +13271,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				|| programUsesSymbol(program, LispNames.ARRAY_HAS_FILL_POINTER_P)
 				|| programUsesSymbol(program, LispNames.ADJUSTABLE_ARRAY_P)
 				|| programUsesSymbol(program, LispNames.ARRAY_ELEMENT_TYPE)
+				|| programUsesSymbol(program, LispNames.ARRAY_TYPE_P_INTERNAL)
 				|| programUsesSymbol(program, LispNames.VECTOR_PUSH) || programUsesSymbol(program, LispNames.VECTOR_POP)
 				|| programUsesSymbol(program, LispNames.VECTOR_PUSH_EXTEND)
 				|| programUsesSymbol(program, LispNames.ADJUST_ARRAY)
@@ -14612,6 +14620,12 @@ public final class WasmLispCompiler implements LispCompiler {
 		boolean[] symbolNameCompiled;
 
 		/**
+		 * What the array type tests ask of {@code _array_kind}. Shared by every
+		 * {@code Ctx}, like {@link #sleepCompiled}.
+		 */
+		WasmArrayKind.Asked arrayKindsAsked;
+
+		/**
 		 * Whether the body being emitted is INJECTED runtime rather than the user's
 		 * program -- a {@code BuiltinFunctionWrappers} catalog entry or one of the shared
 		 * sequence helpers. Every one of those bodies funcalls a designator PARAMETER, so
@@ -15707,6 +15721,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			this.runtimeDesignatorDispatch = builder.runtimeDesignatorDispatch;
 			this.sleepCompiled = builder.sleepCompiled;
 			this.symbolNameCompiled = builder.symbolNameCompiled;
+			this.arrayKindsAsked = builder.arrayKindsAsked;
 			this.injectedRuntimeBody = builder.injectedRuntimeBody;
 			this.injectedRuntimeLambdas = builder.injectedRuntimeLambdas;
 			this.lambdaWrittenIn = builder.lambdaWrittenIn;
@@ -15882,6 +15897,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			private boolean[] sleepCompiled = new boolean[1];
 
 			private boolean[] symbolNameCompiled = new boolean[1];
+
+			private WasmArrayKind.Asked arrayKindsAsked = new WasmArrayKind.Asked();
 
 			private boolean injectedRuntimeBody = false;
 
@@ -16122,6 +16139,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				this.runtimeDesignatorDispatch = proto.runtimeDesignatorDispatch;
 				this.sleepCompiled = proto.sleepCompiled;
 				this.symbolNameCompiled = proto.symbolNameCompiled;
+				this.arrayKindsAsked = proto.arrayKindsAsked;
 				this.injectedRuntimeBody = proto.injectedRuntimeBody;
 				this.injectedRuntimeLambdas = proto.injectedRuntimeLambdas;
 				this.lambdaWrittenIn = proto.lambdaWrittenIn;
@@ -16314,6 +16332,11 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			Builder symbolNameCompiled(boolean[] symbolNameCompiled) {
 				this.symbolNameCompiled = symbolNameCompiled;
+				return this;
+			}
+
+			Builder arrayKindsAsked(WasmArrayKind.Asked arrayKindsAsked) {
+				this.arrayKindsAsked = arrayKindsAsked;
 				return this;
 			}
 

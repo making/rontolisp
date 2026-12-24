@@ -1952,7 +1952,7 @@ final class WasmJsonRuntimeBuilder {
 	/** The kinds of local the bodies declare. */
 	enum Kind {
 
-		EQ, BYTES, ARR, INTS, I32, I64, F64
+		EQ, BYTES, ARR, INTS, CONS, I32, I64, F64
 
 	}
 
@@ -2012,6 +2012,7 @@ final class WasmJsonRuntimeBuilder {
 					case BYTES -> header.writeRefType(true, BYTES);
 					case ARR -> header.writeRefType(true, ARR);
 					case INTS -> header.writeRefType(true, WasmLispCompiler.TYPE_I32ARR);
+					case CONS -> header.writeRefType(true, WasmLispCompiler.TYPE_CONS);
 					case I32 -> header.write(Type.I32);
 					case I64 -> header.write(Type.I64);
 					case F64 -> header.write(Type.F64);
@@ -2100,6 +2101,21 @@ final class WasmJsonRuntimeBuilder {
 			return this;
 		}
 
+		// A block a brOnCastFail leaves with the value it refused.
+		Asm blockEq(String label) {
+			this.w.write(Instruction.BLOCK);
+			this.w.writeRefType(true, Type.EQ.code());
+			this.labels.add(label);
+			return this;
+		}
+
+		Asm blockI32(String label) {
+			this.w.write(Instruction.BLOCK);
+			this.w.write(Type.I32);
+			this.labels.add(label);
+			return this;
+		}
+
 		Asm loop(String label) {
 			this.w.write(Instruction.LOOP);
 			this.w.write(0x40);
@@ -2146,6 +2162,16 @@ final class WasmJsonRuntimeBuilder {
 		Asm brIf(String label) {
 			this.w.write(Instruction.BR_IF);
 			this.w.writeUnsignedLeb128(depth(label));
+			return this;
+		}
+
+		// The operand cast, or the branch taken with it as it was.
+		Asm brOnCastFail(String label, int heapType) {
+			gc(Instruction.BR_ON_CAST_FAIL);
+			this.w.write(0x01); // the operand nullable, the cast not
+			this.w.writeUnsignedLeb128(depth(label));
+			this.w.writeHeapType(Type.EQ.code());
+			this.w.writeHeapType(heapType);
 			return this;
 		}
 

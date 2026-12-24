@@ -74,6 +74,22 @@ public final class Support {
     // Integer.decode and Long.decode: a sign, then 0x, 0X or # ahead of hexadecimal
     // digits or 0 ahead of octal ones, else decimal digits. The digits are parsed with
     // the sign in front of them, which is the text a refusal names.
+    public static byte decodeByte(String s) {
+        return (byte) decodeWithin(s, "Byte", Byte.MIN_VALUE, Byte.MAX_VALUE);
+    }
+
+    public static short decodeShort(String s) {
+        return (short) decodeWithin(s, "Short", Short.MIN_VALUE, Short.MAX_VALUE);
+    }
+
+    private static int decodeWithin(String s, String type, int least, int most) {
+        int value = (int) decode(s, Integer.MIN_VALUE, Integer.MAX_VALUE);
+        if (value < least || value > most) {
+            throw new NumberFormatException("Value " + value + " out of range from input " + s);
+        }
+        return value;
+    }
+
     public static long decode(String s, long least, long most) {
         if (s == null) {
             throw new NullPointerException();

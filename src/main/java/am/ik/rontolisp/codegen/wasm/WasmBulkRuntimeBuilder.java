@@ -86,7 +86,22 @@ final class WasmBulkRuntimeBuilder {
 	 */
 	static final int REVERSED_CHARS_TO_STRING = SYM_NAME + 1;
 
-	static final int FUNC_COUNT = REVERSED_CHARS_TO_STRING + 1;
+	/**
+	 * {@code _array_kind (value) -> i32}: what the array type specifiers that state no
+	 * size ask ({@link WasmArrayKind}).
+	 */
+	static final int ARRAY_KIND = REVERSED_CHARS_TO_STRING + 1;
+
+	/**
+	 * {@code _simple_array_kind (value) -> i32}: what the ones ask that take only a
+	 * simple array.
+	 */
+	static final int SIMPLE_ARRAY_KIND = ARRAY_KIND + 1;
+
+	/** {@code _array_dims (array) -> list}: a fresh list of an array's dimensions. */
+	static final int ARRAY_DIMS = SIMPLE_ARRAY_KIND + 1;
+
+	static final int FUNC_COUNT = ARRAY_DIMS + 1;
 
 	/**
 	 * Which of {@code _lit_init}'s parts the block's function at an offset is.
@@ -139,9 +154,11 @@ final class WasmBulkRuntimeBuilder {
 	 * @param internLive whether the module carries the real {@code _intern}
 	 * @param symbolNameCache the global holding {@code _sym_name}'s cache of names, -1
 	 * where no computed {@code symbol-name} site compiled
+	 * @param arrayKinds what the module's array type tests ask
+	 * @param simd whether a packed float array's data is a vblock
 	 */
 	record Flags(boolean identityHash, boolean charvecPossible, boolean speed, boolean pairsJoined, boolean internLive,
-			int symbolNameCache) {
+			int symbolNameCache, WasmArrayKind.Asked arrayKinds, boolean simd) {
 	}
 
 	/**
@@ -152,11 +169,44 @@ final class WasmBulkRuntimeBuilder {
 	static int typeIndexOf(int i) {
 		return switch (i) {
 			case SPLIT, VEC_PUT -> WasmLispCompiler.TYPE_CALLABLE_BASE + 2;
-			case STR_DECODE, VEC_OF, SYM_NAME, REVERSED_CHARS_TO_STRING -> WasmLispCompiler.TYPE_CALLABLE_BASE;
+			case STR_DECODE, VEC_OF, SYM_NAME, REVERSED_CHARS_TO_STRING, ARRAY_DIMS ->
+				WasmLispCompiler.TYPE_CALLABLE_BASE;
 			case JOIN -> WasmLispCompiler.TYPE_CALLABLE_BASE + 1;
 			case SORT, CAT, COUNT -> WasmLispCompiler.TYPE_CALLABLE_BASE + 3;
+			case ARRAY_KIND, SIMPLE_ARRAY_KIND -> WasmLispCompiler.TYPE_RAT_GET;
 			default -> throw new IllegalArgumentException("no bulk runtime function " + i);
 		};
+	}
+
+	private static byte[] buildArrayDimensions(Flags flags) {
+		Asm a = new Asm(1);
+		int dims = a.local(Kind.ARR);
+		int list = a.local(Kind.EQ);
+		int at = a.local(Kind.I32);
+		a.block("held").blockI32("vector");
+		// A string and a packed integer vector hold no dimensions: they have one, their
+		// length.
+		a.get(0).refTest(WasmLispCompiler.TYPE_STRING).ifVoid();
+		a.get(0).call(WasmLispCompiler.FUNC_STR_CHAR_COUNT).br("vector").end();
+		a.get(0).refTest(Type.ARRAY_HT.code()).op(Instruction.I32_EQZ).brIf("held");
+		a.get(0).refCast(Type.ARRAY_HT.code()).arrayLen();
+		a.end();
+		a.i31().refNull();
+		WasmEmitHelper.emitNewCons(a.w, flags.identityHash());
+		a.ret().end();
+		a.get(0).refTest(WasmLispCompiler.TYPE_FARRAY).ifEq();
+		a.get(0).refCast(WasmLispCompiler.TYPE_FARRAY).structGet(WasmLispCompiler.TYPE_FARRAY, 0);
+		a.elseArm();
+		a.get(0).refCast(WasmLispCompiler.TYPE_CELL).structGet(WasmLispCompiler.TYPE_CELL, 0);
+		a.refCast(WasmLispCompiler.TYPE_CONS).structGet(WasmLispCompiler.TYPE_CONS, 0);
+		a.end();
+		a.refCast(WasmLispCompiler.TYPE_HASH_BUCKETS).tee(dims).arrayLen().set(at);
+		a.loop("more").get(at).ifVoid();
+		a.get(dims).get(at).i32(1).op(Instruction.I32_SUB).tee(at).arrayGet(WasmLispCompiler.TYPE_HASH_BUCKETS);
+		a.get(list);
+		WasmEmitHelper.emitNewCons(a.w, flags.identityHash());
+		a.set(list).br("more").end().end();
+		return a.get(list).finish();
 	}
 
 	/**
@@ -177,6 +227,9 @@ final class WasmBulkRuntimeBuilder {
 			case VEC_PUT -> buildVecPut();
 			case SYM_NAME -> WasmSymbolApiRuntimeBuilder.buildSymbolName(flags.internLive(), flags.symbolNameCache());
 			case REVERSED_CHARS_TO_STRING -> buildReversedCharsToString();
+			case ARRAY_KIND -> WasmArrayKind.buildBody(flags.arrayKinds(), flags.simd());
+			case SIMPLE_ARRAY_KIND -> WasmArrayKind.buildSimpleBody();
+			case ARRAY_DIMS -> buildArrayDimensions(flags);
 			default -> throw new IllegalArgumentException("no bulk runtime function " + i);
 		};
 	}
