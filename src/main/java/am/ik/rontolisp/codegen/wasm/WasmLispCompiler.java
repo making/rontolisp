@@ -7966,8 +7966,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				.add(stringTable, LispNames.SETF)
 				.add(stringTable, LispNames.PUSH)
 				.add(stringTable, LispNames.POP)
-				.add(stringTable, LispNames.FUNCTION)
-				.add(stringTable, LispNames.SYMBOL_FUNCTION);
+				.add(stringTable, LispNames.FUNCTION);
 			for (String directive : EvalReferences.UNPROCESSED_DIRECTIVES) {
 				offsetsBuilder.add(stringTable, directive);
 			}
