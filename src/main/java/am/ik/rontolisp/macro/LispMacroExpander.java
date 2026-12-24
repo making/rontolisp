@@ -9143,13 +9143,14 @@ public final class LispMacroExpander {
 	 * Whether a compiled program records the namestring each file stream was opened with
 	 * ({@link #recordingStreamPath}): only where a reader of the record is spliced --
 	 * {@code pathname}, {@code namestring} or {@code %path-ns}, which every path-taking
-	 * prelude operator funnels through -- so a program that cannot ask keeps its bytes.
+	 * prelude operator funnels through, or {@code %load-source} -- so a program that
+	 * cannot ask keeps its bytes.
 	 * @param defined whether the program defines a function of that name
 	 * @return whether every {@code open} records its path
 	 */
 	public static boolean recordsStreamPaths(java.util.function.Predicate<String> defined) {
 		return defined.test(LispNames.PATHNAME) || defined.test(LispNames.NAMESTRING_CL)
-				|| defined.test(LispNames.PATH_NS);
+				|| defined.test(LispNames.PATH_NS) || defined.test(LispNames.LOAD_SOURCE_INTERNAL);
 	}
 
 	/**
@@ -9210,23 +9211,25 @@ public final class LispMacroExpander {
 	 * signals a {@code file-error} carrying the designator as given (CLHS {@code load}),
 	 * the {@link #expandOpenFileErrorSignal} shape: the backend's {@code _load} answers
 	 * nil when the open fails and {@code t} otherwise, and the expansion tests that nil.
-	 * Returns null for the call the expansion itself makes, over its own namestring
-	 * temporary, which the backend compiles as the raw {@code _load} call.
+	 * Returns null for the call {@code %load-source} makes over its own namestring
+	 * parameter, which the backend compiles as the raw {@code _load} call; a program
+	 * without the prelude makes that call in place of {@code %load-source}.
 	 *
 	 * <pre>
 	 * (load p) ->
 	 *   (let* ((__load_file p)
 	 *          (__load_ns &lt;namestring of __load_file&gt;)
-	 *          (__load_done (load __load_ns)))
+	 *          (__load_done (%load-source __load_file __load_ns)))
 	 *     (if __load_done
 	 *         __load_done
 	 *         (%file-error __load_file (%string-concat "LOAD: cannot open file " __load_ns))))
 	 * </pre>
 	 * @param cons the {@code load} call
 	 * @param instances whether a pathname instance can exist in the program
+	 * @param sources whether the program defines {@code %load-source}
 	 * @return the lowered form, or null for the raw call
 	 */
-	public static @Nullable LispVal expandLoadFileErrorSignal(LispCons cons, boolean instances) {
+	public static @Nullable LispVal expandLoadFileErrorSignal(LispCons cons, boolean instances, boolean sources) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() != 2 || isRawLoadCall(cons)) {
 			return null;
@@ -9236,18 +9239,17 @@ public final class LispMacroExpander {
 		LispSymbol doneVar = new LispSymbol(LOAD_DONE_VAR);
 		LispVal namestring = instances
 				? makeIf(objIs(fileVar, List.of(LispLayout.PATHNAME_TAG)), objRef(fileVar, 0), fileVar) : fileVar;
-		LispVal bindings = listToCons(
-				List.of(listToCons(List.of(fileVar, parts.get(1))), listToCons(List.of(nsVar, namestring)),
-						listToCons(List.of(doneVar, listToCons(List.of(parts.get(0), nsVar))))));
+		LispVal load = sources ? callOf(LispNames.LOAD_SOURCE_INTERNAL, fileVar, nsVar) : callOf(LispNames.LOAD, nsVar);
+		LispVal bindings = listToCons(List.of(listToCons(List.of(fileVar, parts.get(1))),
+				listToCons(List.of(nsVar, namestring)), listToCons(List.of(doneVar, load))));
 		LispVal signal = listToCons(List.of(new LispSymbol(LispNames.FILE_ERROR_INTERNAL), fileVar, listToCons(
 				List.of(new LispSymbol(LispNames.STRING_CONCAT), new LispString(LOAD_FAILURE_PREFIX), nsVar))));
 		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), bindings, makeIf(doneVar, doneVar, signal)));
 	}
 
 	/**
-	 * Whether {@code cons} is the raw {@code load} call
-	 * {@link #expandLoadFileErrorSignal} makes: one argument, its own namestring
-	 * temporary.
+	 * Whether {@code cons} is the raw {@code load} call {@code %load-source} makes: one
+	 * argument, its own namestring parameter.
 	 * @param cons the {@code load} call
 	 * @return whether the backend compiles it as the bare {@code _load} call
 	 */
@@ -12484,7 +12486,7 @@ public final class LispMacroExpander {
 	 * <pre>
 	 * (load p :if-does-not-exist nil) ->
 	 * (let* ((__load_path p) (__load_opt0 nil))
-	 *   (if (or __load_opt0 (%probe-file __load_path)) (load __load_path) nil))
+	 *   (if (or __load_opt0 (streamp __load_path) (%probe-file __load_path)) (load __load_path) nil))
 	 * </pre>
 	 *
 	 * Every option value is BOUND, in the order it was written, so an option this
@@ -12493,7 +12495,8 @@ public final class LispMacroExpander {
 	 * for progress output, and rontolisp's {@code load} produces none -- and so is
 	 * {@code :external-format}: every backend reads UTF-8 and there is no second decoder
 	 * to select. {@code :if-does-not-exist} is REAL: a false value turns the missing-file
-	 * signal into a nil answer, which is the whole point of passing it.
+	 * signal into a nil answer, which is the whole point of passing it; a stream is
+	 * there.
 	 * @param cons the load form
 	 * @return the lowered expression, or null when the form carries no options
 	 */
@@ -12507,26 +12510,21 @@ public final class LispMacroExpander {
 		LispSymbol ifDoesNotExist = null;
 		int temps = 0;
 		for (int i = 2; i < parts.size(); i += 2) {
-			if (i + 1 >= parts.size() || !(parts.get(i) instanceof LispSymbol key) || !key.name().startsWith(":")) {
-				throw new UnsupportedOperationException(
-						LispNames.LOAD + " expects :option value pairs: " + cons.print());
-			}
+			// The leftmost of a repeated keyword counts; the others are evaluated for
+			// effect, then dropped: there is nothing to do.
 			LispSymbol var = new LispSymbol(LOAD_OPTION_VAR_PREFIX + temps++);
 			bindings.add(listToCons(List.of(var, parts.get(i + 1))));
-			switch (key.name()) {
-				case ":VERBOSE", ":PRINT", EXTERNAL_FORMAT_KEYWORD -> {
-					// Evaluated for effect, then dropped: there is nothing to do.
-				}
-				case IF_DOES_NOT_EXIST_KEYWORD -> ifDoesNotExist = var;
-				default ->
-					throw new UnsupportedOperationException(LispNames.LOAD + ": unsupported option " + key.name());
+			if (ifDoesNotExist == null && parts.get(i) instanceof LispSymbol key
+					&& IF_DOES_NOT_EXIST_KEYWORD.equals(key.name())) {
+				ifDoesNotExist = var;
 			}
 		}
 		LispVal loadCall = callOf(LispNames.LOAD, new LispSymbol(LOAD_PATH_VAR));
 		LispVal body = loadCall;
 		if (ifDoesNotExist != null) {
 			body = makeIf(
-					listToCons(List.of(new LispSymbol(LispNames.OR), ifDoesNotExist, existenceProbe(LOAD_PATH_VAR))),
+					listToCons(List.of(new LispSymbol(LispNames.OR), ifDoesNotExist,
+							callOf(LispNames.STREAMP, new LispSymbol(LOAD_PATH_VAR)), existenceProbe(LOAD_PATH_VAR))),
 					loadCall, LispNil.INSTANCE);
 		}
 		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), listToCons(bindings), body));
@@ -48471,7 +48469,7 @@ public final class LispMacroExpander {
 	}
 
 	/** The surface operators that flip a program into restart mode. */
-	private static final java.util.Set<String> RESTART_SYSTEM_MACROS = java.util.Set.of(LispNames.HANDLER_BIND,
+	static final java.util.Set<String> RESTART_SYSTEM_MACROS = java.util.Set.of(LispNames.HANDLER_BIND,
 			LispNames.RESTART_CASE, LispNames.RESTART_BIND, LispNames.WITH_SIMPLE_RESTART);
 
 	/** The restart-runtime defun names (also restart-mode triggers when called). */

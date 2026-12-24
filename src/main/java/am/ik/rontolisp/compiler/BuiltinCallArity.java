@@ -52,11 +52,12 @@ public final class BuiltinCallArity {
 	/**
 	 * The built-ins whose keyword tail is judged here, by their {@link BuiltinKeywords}
 	 * row, with the argument index the tail begins at: those no expansion every backend
-	 * goes through checks -- the compilers lower {@code make-array} and
-	 * {@code make-hash-table} themselves, reading only the literal keywords they know.
+	 * goes through checks -- the compilers lower {@code make-array},
+	 * {@code make-hash-table} and {@code load} themselves, reading only the literal
+	 * keywords they know.
 	 */
 	private static final Map<String, Integer> CALL_CHECKED_KEYWORD_TAILS = Map.of(LispNames.MAKE_ARRAY, 1,
-			LispNames.MAKE_HASH_TABLE, 0);
+			LispNames.MAKE_HASH_TABLE, 0, LispNames.LOAD, 1);
 
 	private BuiltinCallArity() {
 	}
@@ -277,10 +278,10 @@ public final class BuiltinCallArity {
 	 * ({@link CompileWarnings#warnStaticProgramError}). A three-argument {@code close}
 	 * whose second argument is not the literal {@code :abort} is rejected as the
 	 * interpreter's implementation rejects it ({@code CLOSE expects 1 argument, got 3}).
-	 * A {@code make-array} or {@code make-hash-table} whose keyword tail its row rejects
-	 * ({@link #CALL_CHECKED_KEYWORD_TAILS}) signals the same way, with the text the
-	 * interpreter's implementation reports; a computed indicator is rejected, as every
-	 * other row's call-form check rejects one.
+	 * A {@code make-array}, {@code make-hash-table} or {@code load} whose keyword tail
+	 * its row rejects ({@link #CALL_CHECKED_KEYWORD_TAILS}) signals the same way, with
+	 * the text the interpreter's implementation reports; a computed indicator is
+	 * rejected, as every other row's call-form check rejects one.
 	 * @param call the call, a proper list headed by a symbol
 	 * @return the replacement form, or {@code null} when the count and the tail fit
 	 */

@@ -44,6 +44,9 @@ final class ClojureLangClasses {
 	/** {@code clojure.lang.Compiler}, whose {@code CHAR_MAP} is a constant map here. */
 	private static final String COMPILER = "clojure.lang.Compiler";
 
+	/** The var of {@link #NAMESPACE} that {@code Compiler/LOADER} is. */
+	private static final String COMPILER_LOADER = "Compiler-LOADER";
+
 	/** The keys of the oracle's {@code CHAR_MAP}, in the order it walks them. */
 	private static final String CHAR_MAP_ORDER = "@!\"#%&'*+-/:[{<\\|=]}>^~?";
 
@@ -169,6 +172,21 @@ final class ClojureLangClasses {
 					ClojureLowerUtil.list(new LispSymbol("RONTOLISP::%CLOJURE-INT-CAST"), args.get(1)));
 			// what a record expansion's equals, hashCode and hasheq call (a deftype*
 			// implementing IRecord, ClojureTypeSpecials)
+			// the bindings in effect as a frame, and a frame installed: a statement
+			// binds it for the rest of its body (ClojureStateLowering
+			// #frameThreadBindings), so the call itself, which nothing follows,
+			// evaluates the frame and binds nothing
+			case "Var/getThreadBindingFrame/0", "Var/cloneThreadBindingFrame/0" ->
+				ClojureStateLowering.threadBindingFrame(ctx);
+			case "Var/resetThreadBindingFrame/1" ->
+				ClojureLowerUtil.list(ClojureLowerUtil.sym("progn"), args.get(0), ClojureLowering.NIL_CONST);
+			// the loader classes resolve through and a loader of its own below it: no
+			// loader is made here, so both are the one a binding of Compiler/LOADER
+			// holds, else the thread's (tools.analyzer.jvm's reflector and analyze)
+			case "RT/baseLoader/0" -> langCall(ctx, "RT-baseLoader", args);
+			case "RT/makeClassLoader/0" -> langCall(ctx, "RT-makeClassLoader", args);
+			// a class by its name, as Class/forName answers it
+			case "RT/classForName/1", "RT/classForName/3" -> spelled(ctx, "java.lang.Class/forName", args);
 			case "APersistentMap/mapEquals/2" -> ClojureTypeSpecials.recordsCall(ctx, "map-equals", args);
 			case "APersistentMap/mapHash/1" -> ClojureTypeSpecials.recordsCall(ctx, "map-hash", args);
 			case "APersistentMap/mapHasheq/1" -> ClojureTypeSpecials.recordsCall(ctx, "map-hasheq", args);
@@ -178,12 +196,26 @@ final class ClojureLangClasses {
 
 	/** The core verb over already-lowered arguments, lowered as its core call. */
 	private static LispVal core(ClojureLowering ctx, String verb, List<LispVal> args) {
+		return spelled(ctx, ClojureCoreNames.PREFIX + verb, args);
+	}
+
+	/** The call of a head as written over already-lowered arguments, lowered. */
+	private static LispVal spelled(ClojureLowering ctx, String head, List<LispVal> args) {
 		List<LispVal> call = new ArrayList<>();
-		call.add(new LispSymbol(ClojureCoreNames.PREFIX + verb));
+		call.add(new LispSymbol(head));
 		for (LispVal arg : args) {
 			call.add(ClojureLowerUtil.list(ClojureRunTime.EMBEDDED, arg));
 		}
 		return ctx.lower(ClojureLowerUtil.list(call));
+	}
+
+	/**
+	 * A function of {@link #NAMESPACE} answering a static method over already-lowered
+	 * arguments, the namespace loaded first.
+	 */
+	private static LispVal langCall(ClojureLowering ctx, String function, List<LispVal> args) {
+		ctx.loadLangNamespace();
+		return spelled(ctx, NAMESPACE + "/" + function, args);
 	}
 
 	/**
@@ -261,6 +293,14 @@ final class ClojureLangClasses {
 				entries.add(LispString.literal(ClojureLowerUtil.munge(String.valueOf(c))));
 			}
 			return ctx.lower(ClojureLowerUtil.list(entries));
+		}
+		if (cls.equals(COMPILER) && member.equals("LOADER")) {
+			// the dynamic var a load binds the class loader in, here a var of the
+			// namespace (the oracle's is interned nowhere): what with-bindings binds
+			// and RT/baseLoader reads
+			ctx.loadLangNamespace();
+			return ctx
+				.lower(ClojureLowerUtil.list(new LispSymbol("var"), new LispSymbol(NAMESPACE + "/" + COMPILER_LOADER)));
 		}
 		Map<String, String> statics = STATICS.get(cls);
 		String var = statics == null ? null : statics.get(member);

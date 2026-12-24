@@ -284,7 +284,7 @@ final class ClojureKernelLowering {
 			Map.entry(ClojureIoLowering.NAMESPACE, ClojureIoLowering.kernels()),
 			Map.entry("rontolisp.internal.locals",
 					new Kernels("riddley.compiler", "RONTOLISP::%CLOJURE-LOCALS-",
-							Map.of("env", 0, "with-env", 2, "set-env!", 1),
+							Map.of("env", 0, "with-env", 2, "set-env!", 1, "binding", 1),
 							Map.of("set-env!", "RONTOLISP::%CLOJURE-LOCALS-SET-ENV"), false)));
 
 	private ClojureKernelLowering() {
