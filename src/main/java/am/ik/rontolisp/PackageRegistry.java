@@ -1710,6 +1710,17 @@ public final class PackageRegistry {
 	}
 
 	/**
+	 * Whether {@code fboundp} answers true for a name because an operator has it: a
+	 * special operator or a macro. {@code declare} is neither (CLHS 3.3): its symbol
+	 * heads a declaration, which is no form.
+	 * @param name the canonical name
+	 * @return whether the name is an operator's
+	 */
+	public static boolean isFboundOperator(String name) {
+		return specialOperatorNames().contains(name) && !LispNames.DECLARE.equals(name);
+	}
+
+	/**
 	 * Returns the 25 ANSI special operators -- the exact set {@code special-operator-p}
 	 * answers t for.
 	 * @return the ANSI special operator names

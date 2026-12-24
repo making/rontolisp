@@ -333,9 +333,9 @@ final class WasmSymbolApiCompiler {
 				}
 				return;
 			}
-			boolean bound = PackageRegistry.specialOperatorNames().contains(name)
-					|| PackageRegistry.clFunctionNames().contains(name) || LispNames.isCarCdrComposition(name)
-					|| ctx.userDefunNames.contains(name) || ctx.functions.containsKey(name);
+			boolean bound = PackageRegistry.isFboundOperator(name) || PackageRegistry.clFunctionNames().contains(name)
+					|| LispNames.isCarCdrComposition(name) || ctx.userDefunNames.contains(name)
+					|| ctx.functions.containsKey(name);
 			LispVal writtenMacro = bound ? null : RuntimeFunctionNames.writtenMacro(parts.get(1),
 					ctx.functions.containsKey(LispNames.SET_MACRO_FUNCTION));
 			if (writtenMacro != null) {

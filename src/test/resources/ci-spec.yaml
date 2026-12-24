@@ -827,6 +827,12 @@ cases:
       (print (replace (make-array 5 :initial-element 0) (list 1 2 3) :start1 1))
       (print (replace (make-array 5 :element-type '(unsigned-byte 8) :initial-element 0)
                       (list 1 2 3) :start1 2))
+      ;; A string destination takes the characters of any sequence.
+      (print (list (replace (copy-seq "abcdef") '(#\x #\y #\z))
+                   (replace (copy-seq "abcdef") (vector #\x #\y #\z) :start1 2 :start2 1)
+                   (let ((rl-t (copy-seq "abcdef"))) (setf (subseq rl-t 1 3) '(#\Y #\Z)) rl-t)
+                   (funcall #'replace (make-string 3 :initial-element #\-) '(#\x))
+                   (replace (copy-seq "abc") nil)))
     expected: |
       (1 9 9 4 5)
       (1 9 9 4 5)
@@ -840,6 +846,7 @@ cases:
       (4 5 6)
       #(0 1 2 3 0)
       #(0 0 1 2 3)
+      ("xyzdef" "abyzef" "aYZdef" "x--" "abc")
   # Both sides of the replace/fill arm-narrowing gate in ONE program
   # (.kb/sequence-op-runtimes.md). sor-copy's destination is one this compile PROVES
   # is an array, so the wasm backend routes those sites past the shared runtime's
@@ -19155,7 +19162,7 @@ cases:
       (print (let ((*fv-nv* 1)) (mapcar #'boundp '(*fv-nv* *fv*))))
       (print (list (funcall #'boundp '*fv*) (apply #'boundp '(*fv-nv*))))
       (print (mapcar #'boundp '(t nil :fv-kw)))
-      (print (mapcar #'fboundp '(fv-none)))
+      (print (cons (fboundp 'declare) (mapcar #'fboundp '(fv-none declare))))
       (print (and (funcall #'fboundp 'car) t))
       (print (mapcar (lambda (s) (and (funcall #'fboundp s) t)) '(fv-fn car fv-none alphanumericp equalp string< aref cadr)))
       (print (and (apply #'fboundp '(fv-fn)) t))
@@ -19174,7 +19181,7 @@ cases:
       (T T)
       (T NIL)
       (T T T)
-      (NIL)
+      (NIL NIL NIL)
       T
       (T T NIL T T T T T)
       T
@@ -19722,6 +19729,26 @@ cases:
                (let ((sds-x :good))
                  (list (funcall (lambda (&aux (y sds-x)) (declare (special sds-x)) y))
                        (funcall (lambda (&optional (y sds-x)) (declare (special sds-x)) (list y sds-x)))))))
+      ;; The declaration heading the body of these covers the body: labels' functions stay
+      ;; outside of it, and the variable a macro binds around the body is special with it.
+      (defclass sds-k () ((a :initform 1 :accessor sds-k-a)))
+      (defmacro sds-both (form)
+        `(let ((sds-b :special)) (declare (special sds-b)) (let ((sds-b :lexical)) ,form)))
+      (print (list (sds-both (labels ((f () sds-b)) (declare (special sds-b)) (list (f) sds-b)))
+                   (sds-both (macrolet ((m () 'sds-b)) (declare (special sds-b)) (list (m) sds-b)))
+                   (sds-both (symbol-macrolet ((m sds-b)) (declare (special sds-b)) (list m sds-b)))
+                   (sds-both (with-accessors ((a sds-k-a)) (make-instance 'sds-k)
+                               (declare (special sds-b))
+                               (list a sds-b)))))
+      (print (list (sds-both (handler-case (error "x") (error () (declare (special sds-b)) sds-b)))
+                   (handler-case (error "x")
+                     (error (sds-a) (declare (special sds-a)) (typep (sds-peek-a) 'error)))
+                   (handler-case :v (error () 1) (:no-error (sds-a) (declare (special sds-a)) (sds-peek-a)))))
+      (print (list (sds-both (with-input-from-string (s "a") (declare (special sds-b)) (list (read-char s) sds-b)))
+                   (with-input-from-string (sds-a "a") (declare (special sds-a)) (read-char (sds-peek-a)))
+                   (sds-both (with-output-to-string (s) (declare (special sds-b)) (prin1 sds-b s)))
+                   (sds-both (do-external-symbols (s :keyword sds-b) (declare (special sds-b))))
+                   (sds-both (with-package-iterator (next :cl :external) (declare (special sds-b)) sds-b))))
 
     expected: |
       (:TOP :OUTER :TOP :OUTER :SET)
@@ -19734,6 +19761,9 @@ cases:
       (:MACRO (:LEX2 :SPECIAL))
       (:GLOBAL :OTHER :LEX)
       (:GOOD (:GOOD :BAD))
+      ((:LEXICAL :SPECIAL) (:SPECIAL :SPECIAL) (:SPECIAL :SPECIAL) (1 :SPECIAL))
+      (:SPECIAL T :V)
+      ((#\a :SPECIAL) #\a ":SPECIAL" :SPECIAL :SPECIAL)
   - name: a-global-assigned-only-inside-a-function
     source: |
       ;; A name assigned only inside a function body -- a defun, a lambda or labels
@@ -21797,6 +21827,23 @@ cases:
       (print *nbrf-left*)
       (print (list (block nil (list (setf (row-major-aref (vector 1 2) (return 7)) 0)))
                    (block nil (list (setf (row-major-aref (vector 1 2) 0) (return 7))))))
+      ;; The block of a function holds its body and not its default forms, and hides an
+      ;; outer block of the name from the body, a lambda in it included.
+      (print (list (block nbrf-f (flet ((nbrf-f (&optional (x (return-from nbrf-f :default))) x)) (nbrf-f) :bad))
+                   (block nbrf-f (labels ((nbrf-f (&key (x (return-from nbrf-f :default))) x)) (nbrf-f) :bad))
+                   (block nbrf-d
+                     (defun nbrf-d (&optional (x (return-from nbrf-d :default))) x)
+                     (list (nbrf-d 1) (nbrf-d)))
+                   (block nbrf-f
+                     (flet ((nbrf-f (&optional (x 1) (y (if x 2 (return-from nbrf-f :default))))
+                              (return-from nbrf-f (list x y))))
+                       (list (nbrf-f) (nbrf-f 3 4) (nbrf-f nil 5))))
+                   (block nbrf-f
+                     (flet ((nbrf-f (l) (mapc (lambda (x) (when (evenp x) (return-from nbrf-f x))) l) :none))
+                       (list (nbrf-f '(1 2 3)) (nbrf-f '(1 3)))))
+                   (block nbrf-f
+                     (labels ((nbrf-f (l) (dolist (x l :none) (when (evenp x) (return-from nbrf-f x)))))
+                       (list (nbrf-f '(1 2 3)) (nbrf-f '(1 3)))))))
     expected: |
       400
       (6 :NONE)
@@ -21806,6 +21853,7 @@ cases:
       (1 3 5)
       124
       (7 7)
+      (:DEFAULT :DEFAULT :DEFAULT ((1 2) (3 4) (NIL 5)) (2 :NONE) (2 :NONE))
   - name: cross-lambda-return-from
     source: |
       ;; A return-from inside a lambda (a separately compiled method/function) exits the
@@ -29736,6 +29784,26 @@ cases:
                    (eq (mku-install 'mku-other #'mku-cm) #'mku-cm) (eq (compiler-macro-function 'mku-other) #'mku-cm)
                    (progn (setf (compiler-macro-function 'mku-other nil) nil) (compiler-macro-function 'mku-other))
                    (handler-case (mku-install 'mku-other 42) (type-error () :type-error))))
+      ;; A call of a function compile made runs no compiler macro: not where it expanded, not
+      ;; where it declined, and not where the lambda declares the function notinline.
+      (defvar *mku-ran* 0)
+      (define-compiler-macro mku-inc (&whole form x)
+        (incf *mku-ran*)
+        (if (eql x 0) :zero form))
+      (defun mku-inc (x) (list :called x))
+      (print (let ((expanded (compile nil '(lambda () (mku-inc 0))))
+                   (declined (compile nil '(lambda (x) (mku-inc x))))
+                   (declared (compile nil '(lambda () (declare (notinline mku-inc)) (mku-inc 0)))))
+               (setq *mku-ran* 0)
+               (list (funcall expanded) (funcall declined 0) (funcall declared) *mku-ran*)))
+      ;; The declaration covers the body it heads, what a macro call there expands to too.
+      (print (let ((x 0))
+               (list (mku-inc 0)
+                     (let ((y x)) (declare (notinline mku-inc)) (list y (mku-inc 0)))
+                     (flet ((f () (mku-inc 0))) (declare (notinline mku-inc)) (list (f) (mku-inc 0)))
+                     (macrolet ((m () '(mku-inc 0))) (declare (notinline mku-inc)) (m))
+                     (handler-case (error "x") (error () (declare (notinline mku-inc)) (mku-inc 0)))
+                     (mku-inc 0))))
     expected: |
       (*MKU-A* NIL (:UNBOUND *MKU-A*))
       (T 3)
@@ -29746,6 +29814,8 @@ cases:
       (T NIL)
       (T NIL T 25)
       ((:REWRITTEN (:CALLED 1)) :REWRITTEN T T NIL :TYPE-ERROR)
+      (:ZERO (:CALLED 0) (:CALLED 0) 0)
+      (:ZERO (0 (:CALLED 0)) (:ZERO (:CALLED 0)) (:CALLED 0) (:CALLED 0) :ZERO)
 
   # The tokenizer package (tokenizers.lisp, .kb/tokenizers.md): the five byte-level
   # pre-tokenizer shapes, the ranked merge loop, the special-token scan, Llama 3's

@@ -2379,7 +2379,8 @@ public final class LispEvaluator {
 					&& LispNames.DEFPACKAGE.equals(head.memberName())) {
 				return registerRuntimeDefpackage(form);
 			}
-			return evalDatum(args.get(0), true);
+			return evalDatum(args.get(0),
+					resolved -> LispMacroExpander.spillEscapingMvProducers(dispatchingMethodedProducers(resolved)));
 		}, true));
 		// compile answers the name, or with no name the function, and neither failure
 		// value: nothing here warns.
@@ -10161,10 +10162,10 @@ public final class LispEvaluator {
 	 * @return the result
 	 */
 	private LispVal evalDatum(LispVal datum) {
-		return evalDatum(datum, false);
+		return evalDatum(datum, java.util.function.UnaryOperator.identity());
 	}
 
-	private LispVal evalDatum(LispVal datum, boolean tail) {
+	private LispVal evalDatum(LispVal datum, java.util.function.UnaryOperator<LispVal> prepare) {
 		LispVal resolved;
 		try {
 			resolved = this.packageResolver.resolveDatum(datum);
@@ -10180,9 +10181,7 @@ public final class LispEvaluator {
 			// A package directive the resolver ran, which refused it.
 			return signalPackageError(String.valueOf(ex.getMessage()), ex.designator());
 		}
-		return evalResolved(
-				tail ? LispMacroExpander.spillEscapingMvProducers(dispatchingMethodedProducers(resolved)) : resolved,
-				false);
+		return evalResolved(prepare.apply(resolved), false);
 	}
 
 	/**
@@ -13168,7 +13167,6 @@ public final class LispEvaluator {
 			case LispNames.WITH_COMPILATION_UNIT:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandWithCompilationUnit);
 			case LispNames.LOCALLY:
-				markNotinlineCalls(cons);
 				return builtinMacroExpansion(cons, LispMacroExpander::expandLocally);
 			case LispNames.WITH_STANDARD_IO_SYNTAX:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandWithStandardIoSyntax);
@@ -13451,7 +13449,8 @@ public final class LispEvaluator {
 			case LispNames.MACROLET:
 				return evalMacrolet(cons, env, cons == this.topLevelForm.get());
 			case LispNames.SYMBOL_MACROLET:
-				return evalAtTopLevel(expandSymbolMacrolet(cons, env), env);
+				return evalAtTopLevel(expandSymbolMacrolet(cons, env, LispMacroExpander::expandTopLevelSymbolMacrolet),
+						env);
 			case LispNames.JAVA_NEW_QUALIFIED:
 			case LispNames.JAVA_CALL_QUALIFIED:
 			case LispNames.JAVA_STATIC_QUALIFIED:
@@ -13964,17 +13963,17 @@ public final class LispEvaluator {
 		// wrap the body in a block named after the function, so (return-from name v)
 		// exits the function even from inside a do/loop (whose %block does not catch
 		// the named signal).
-		LambdaLists.Expanded expanded = LambdaLists.expand(parts.get(2), parts.subList(3, parts.size()), false,
-				setfPlace != null ? null : funcName);
 		LispSymbol blockNameSym = setfPlace != null ? setfPlace : (LispSymbol) nameForm;
-		List<LispVal> blockParts = new ArrayList<>();
-		blockParts.add(new LispSymbol(LispNames.BLOCK));
-		blockParts.add(blockNameSym);
-		blockParts.addAll(expanded.body());
-		LispVal blockForm = LispNil.INSTANCE;
-		for (int i = blockParts.size() - 1; i >= 0; i--) {
-			blockForm = new LispCons(blockParts.get(i), blockForm);
+		List<LispVal> forms = parts.subList(3, parts.size());
+		boolean blockBehindDefaults = LispMacroExpander.defaultsReturnFrom(parts.get(2), blockNameSym);
+		if (blockBehindDefaults) {
+			forms = List.of(LispMacroExpander.blockForm(blockNameSym, forms));
 		}
+		LambdaLists.Expanded expanded = LambdaLists.expand(parts.get(2), forms, false,
+				setfPlace != null ? null : funcName);
+		List<LispVal> body = blockBehindDefaults ? new ArrayList<>(expanded.body())
+				: new ArrayList<>(List.of(LispMacroExpander.blockForm(blockNameSym, expanded.body())));
+		LispVal blockForm = body.removeLast();
 		// A syntactic multiple-value producer (gethash/floor-family/find-symbol/
 		// intern/array-displacement) in the body's tail publishes through %mv-spill,
 		// so its secondary value survives the function return like a values tail
@@ -13998,7 +13997,8 @@ public final class LispEvaluator {
 		// Whether its body was read from a named file decides whether the uncaught
 		// report may name it (ConditionTrace): a library's function never does.
 		boolean sourced = LispTrees.anyCons(blockForm, form -> form instanceof LocatedCons);
-		this.globalEnv.defineFunction(funcName, new LispLambda(expanded.required(), expanded.rest(), List.of(blockForm),
+		body.add(blockForm);
+		this.globalEnv.defineFunction(funcName, new LispLambda(expanded.required(), expanded.rest(), List.copyOf(body),
 				env, funcName, sourced, readPackageOf(env)));
 		recordDefinition(funcName, source, parts);
 		return singleValue(nameForm);
@@ -14935,14 +14935,29 @@ public final class LispEvaluator {
 					: this.packageResolver.currentPackageName();
 			List<LispSymbol> symbols = LispNames.DO_SYMBOLS.equals(operator)
 					? this.packageResolver.accessibleSymbols(pkg) : this.packageResolver.externalSymbols(pkg);
+			List<LispVal> body = parts.subList(2, parts.size());
+			List<LispVal> special = SpecialDeclarations.hoisted(body, false);
+			// A special variable is bound dynamically, and a declaration heading the body
+			// scopes over it and the result form: what a let does.
+			boolean bindsByLet = !special.isEmpty() || this.specialVars.contains(var.name());
 			for (LispSymbol sym : symbols) {
+				LispVal symbol = symbolOfSpelling(sym.name());
+				if (bindsByLet) {
+					eval(letBinding(var, symbol, body), blockEnv);
+					continue;
+				}
 				Environment iterEnv = new Environment(blockEnv);
-				iterEnv.define(var.name(), symbolOfSpelling(sym.name()));
-				for (LispVal bodyForm : parts.subList(2, parts.size())) {
+				iterEnv.define(var.name(), symbol);
+				for (LispVal bodyForm : body) {
 					eval(bodyForm, iterEnv);
 				}
 			}
 			if (spec.size() >= 3) {
+				List<LispVal> result = new ArrayList<>(special);
+				result.add(spec.get(2));
+				if (bindsByLet) {
+					return eval(letBinding(var, LispNil.INSTANCE, result), blockEnv);
+				}
 				Environment resultEnv = new Environment(blockEnv);
 				resultEnv.define(var.name(), LispNil.INSTANCE);
 				return eval(spec.get(2), resultEnv);
@@ -15069,36 +15084,56 @@ public final class LispEvaluator {
 		return expansion;
 	}
 
+	/** Whether a body around the code of a scope declares a function notinline. */
+	private static boolean declaredNotinline(String function, Environment scope) {
+		return scope.lookupLexical(SpecialDeclarations.notinlineMark(function)) != null;
+	}
+
 	/**
-	 * Records the calls a {@code (locally (declare (notinline f ...)) body...)} makes of
-	 * a function with a compiler macro, which then expands none of them (CLHS 3.2.2.1.3).
-	 * spinneret's {@code html} compiler macro expands to such a {@code locally} around a
-	 * call of {@code html}; expanding that call again never ended. A local function of
+	 * Records the calls a body makes behind a {@code (declare (notinline f ...))}, for a
+	 * walk that expands them before they run: a call of a function so declared that has a
+	 * compiler macro expands none (CLHS 3.2.2.1.3), one a macro call there expands to
+	 * included. spinneret's {@code html} compiler macro expands to a {@code locally} so
+	 * declared around a call of {@code html}; expanding that call again never ended. The
+	 * code a scope runs asks the scope ({@link #declaredNotinline}). A local function of
 	 * the name inside the body is not told apart, nor is a global {@code declaim}.
-	 * @param locally the {@code locally} form
+	 * @param form a form whose body, or whose clause, declarations can head, or the
+	 * definition of a local function
 	 */
-	void markNotinlineCalls(LispCons locally) {
+	void markNotinlineCalls(LispCons form) {
 		if (this.compilerMacros.isEmpty()) {
 			return;
 		}
+		markBehindDeclarations(form);
+		for (LispVal rest = form.cdr(); rest instanceof LispCons cell; rest = cell.cdr()) {
+			if (cell.car() instanceof LispCons clause) {
+				markBehindDeclarations(clause);
+			}
+		}
+	}
+
+	private void markBehindDeclarations(LispCons form) {
 		Set<String> names = new HashSet<>();
-		LispVal body = locally.cdr();
-		for (; body instanceof LispCons cell && cell.car() instanceof LispCons declaration
-				&& declaration.car() instanceof LispSymbol head
-				&& LispNames.DECLARE.equals(head.name()); body = cell.cdr()) {
-			for (LispVal spec = declaration.cdr(); spec instanceof LispCons specCell; spec = specCell.cdr()) {
-				if (specCell.car() instanceof LispCons clause && clause.car() instanceof LispSymbol kind
-						&& LispNames.NOTINLINE.equals(kind.name())) {
-					for (LispVal item = clause.cdr(); item instanceof LispCons itemCell; item = itemCell.cdr()) {
-						if (itemCell.car() instanceof LispSymbol fn && this.compilerMacros.containsKey(fn.name())) {
-							names.add(fn.name());
-						}
+		for (LispVal rest = form.cdr(); rest instanceof LispCons cell; rest = cell.cdr()) {
+			if (SpecialDeclarations.isDeclaration(cell.car())) {
+				collectNotinline((LispCons) cell.car(), names);
+			}
+			else if (!names.isEmpty()) {
+				markCalls(cell.car(), Set.copyOf(names));
+			}
+		}
+	}
+
+	private void collectNotinline(LispCons declaration, Set<String> names) {
+		for (LispVal spec = declaration.cdr(); spec instanceof LispCons specCell; spec = specCell.cdr()) {
+			if (specCell.car() instanceof LispCons clause && clause.car() instanceof LispSymbol kind
+					&& LispNames.NOTINLINE.equals(kind.name())) {
+				for (LispVal item = clause.cdr(); item instanceof LispCons itemCell; item = itemCell.cdr()) {
+					if (itemCell.car() instanceof LispSymbol fn && this.compilerMacros.containsKey(fn.name())) {
+						names.add(fn.name());
 					}
 				}
 			}
-		}
-		if (!names.isEmpty()) {
-			markCalls(body, names);
 		}
 	}
 
@@ -15110,8 +15145,14 @@ public final class LispEvaluator {
 			if (LispNames.isQuote(head.name())) {
 				return;
 			}
-			if (names.contains(head.name())) {
-				this.notinlineCalls.add(cons);
+			Set<String> before = this.notinlineCalls.get(cons);
+			if (before == null) {
+				this.notinlineCalls.put(cons, names);
+			}
+			else if (!before.containsAll(names)) {
+				Set<String> all = new HashSet<>(before);
+				all.addAll(names);
+				this.notinlineCalls.put(cons, all);
 			}
 		}
 		for (LispVal cursor = cons; cursor instanceof LispCons cell; cursor = cell.cdr()) {
@@ -15119,23 +15160,37 @@ public final class LispEvaluator {
 		}
 	}
 
-	/** The calls {@link #markNotinlineCalls} recorded, by identity. */
-	private final Set<LispCons> notinlineCalls = java.util.Collections
-		.synchronizedSet(java.util.Collections.newSetFromMap(new IdentityHashMap<>()));
+	/** Marks what a marked call expanded to like the call ({@link #markCalls}). */
+	private LispVal markedLike(LispCons call, LispVal expansion) {
+		Set<String> names = this.compilerMacros.isEmpty() ? null : this.notinlineCalls.get(call);
+		if (names != null) {
+			markCalls(expansion, names);
+		}
+		return expansion;
+	}
+
+	/**
+	 * For each call in code where some functions run no compiler macro, their names: a
+	 * body declares them {@code notinline} ({@link #markNotinlineCalls}), or
+	 * {@code compile} expanded what it could ({@link #expandedDefinition}).
+	 */
+	private final FormMemo<Set<String>> notinlineCalls = new FormMemo<>();
 
 	private LispVal computeCompilerMacroExpansion(LispCons form, @Nullable Environment site) {
-		if (!(form.car() instanceof LispSymbol op) || this.notinlineCalls.contains(form)) {
+		if (!(form.car() instanceof LispSymbol op)) {
 			return form;
 		}
 		UserMacro macro = this.compilerMacros.get(op.name());
-		if (macro == null) {
+		Set<String> notinline = this.notinlineCalls.get(form);
+		if (macro == null || notinline != null && notinline.contains(op.name())
+				|| site != null && declaredNotinline(op.name(), site)) {
 			return form;
 		}
 		boolean savedMute = this.out.muted();
 		this.out.muted(true);
 		try {
 			LispVal expansion = withoutDebugger(() -> expandMacroCall(op.name(), macro, form, site));
-			return expansion.print().equals(form.print()) ? form : expansion;
+			return expansion.print().equals(form.print()) ? form : markedLike(form, expansion);
 		}
 		catch (RuntimeException | StackOverflowError ex) {
 			return form;
@@ -15337,9 +15392,17 @@ public final class LispEvaluator {
 			added.add(name.name());
 		}
 		try {
+			List<LispVal> body = parts.subList(2, parts.size());
+			// No lexical binding is around a top-level body for a declaration to hide.
+			Set<String> declared = topLevel ? Set.of() : declaredSpecials(body, false);
+			Environment bodyEnv = env;
+			if (!declared.isEmpty()) {
+				bodyEnv = new Environment(env);
+				markDeclaredSpecials(declared, bodyEnv);
+			}
 			LispVal result = LispNil.INSTANCE;
-			for (LispVal bodyForm : parts.subList(2, parts.size())) {
-				result = evalMacroletForm(bodyForm, env, topLevel);
+			for (LispVal bodyForm : body) {
+				result = evalMacroletForm(bodyForm, bodyEnv, topLevel);
 			}
 			return result;
 		}
@@ -15430,7 +15493,9 @@ public final class LispEvaluator {
 					return evalMacrolet(cons, env, topLevel);
 				case LispNames.SYMBOL_MACROLET:
 					if (topLevel) {
-						return evalMacroletForm(expandSymbolMacrolet(cons, env), env, true);
+						return evalMacroletForm(
+								expandSymbolMacrolet(cons, env, LispMacroExpander::expandTopLevelSymbolMacrolet), env,
+								true);
 					}
 					break;
 				default:
@@ -16412,6 +16477,12 @@ public final class LispEvaluator {
 		return result;
 	}
 
+	/** {@code (let ((var 'value)) form...)}. */
+	private static LispVal letBinding(LispSymbol var, LispVal value, List<LispVal> forms) {
+		LispVal bindings = consList(List.of(consList(List.of(var, quotedValue(value)))));
+		return new LispCons(new LispSymbol(LispNames.LET), new LispCons(bindings, consList(forms)));
+	}
+
 	/**
 	 * Expands a user macro call by one step: binds the unevaluated argument forms to the
 	 * macro parameters and evaluates the macro body, returning the expansion form. The
@@ -16427,7 +16498,7 @@ public final class LispEvaluator {
 	private LispVal expandUserMacro(LispCons form, @Nullable Environment site) {
 		if (form.car() instanceof LispSymbol op && this.userMacros.get(op.name()) instanceof UserMacro scoped
 				&& expandsPerScope(scoped)) {
-			return expandMacroCall(op.name(), scoped, form, site);
+			return markedLike(form, expandMacroCall(op.name(), scoped, form, site));
 		}
 		String name = ((LispSymbol) form.car()).name();
 		UserMacro macro = this.userMacros.get(name);
@@ -16436,9 +16507,9 @@ public final class LispEvaluator {
 		}
 		SiteExpansion cached = this.userMacroExpansions.get(form);
 		if (cached != null && cached.macro() == macro) {
-			return cached.expansion();
+			return markedLike(form, cached.expansion());
 		}
-		LispVal expansion = expandMacroCall(name, macro, form, site);
+		LispVal expansion = markedLike(form, expandMacroCall(name, macro, form, site));
 		this.userMacroExpansions.put(form, new SiteExpansion(expansion, macro, 0));
 		return expansion;
 	}
@@ -16880,7 +16951,27 @@ public final class LispEvaluator {
 		if (this.compiledTemplateSink != null) {
 			this.compiledTemplateSink.add(CompiledTemplates.registration(lambdaExpression));
 		}
-		return evalDatum(defCons);
+		return evalDatum(defCons, this::expandedDefinition);
+	}
+
+	/**
+	 * A lambda expression {@code compile} was given with its macro and compiler macro
+	 * calls expanded: a call of the compiled function expands none (CLHS 3.2.2.2), nor
+	 * one that an expansion left standing. Where an expansion signals the lambda stays as
+	 * written, and the call of the function signals.
+	 */
+	private LispVal expandedDefinition(LispVal lambda) {
+		LispVal expanded;
+		try {
+			expanded = expandAllInterpreted(lambda);
+		}
+		catch (LispEvalException | IllegalArgumentException | LispPackageException ex) {
+			return lambda;
+		}
+		if (!this.compilerMacros.isEmpty()) {
+			markCalls(expanded, Set.copyOf(this.compilerMacros.keySet()));
+		}
+		return expanded;
 	}
 
 	/**
@@ -18797,6 +18888,15 @@ public final class LispEvaluator {
 	 * under whatever package its caller is in.
 	 */
 	private LispVal expandAllAtSite(LispVal form, Environment env) {
+		Set<String> notinline = new HashSet<>();
+		for (String name : this.compilerMacros.keySet()) {
+			if (declaredNotinline(name, env)) {
+				notinline.add(name);
+			}
+		}
+		if (!notinline.isEmpty()) {
+			markCalls(form, notinline);
+		}
 		return inSitePackage(env, () -> expandAllInterpreted(form));
 	}
 
@@ -18957,21 +19057,22 @@ public final class LispEvaluator {
 	 * The names the special declarations at the head of a binding form's body declare
 	 * ({@link SpecialDeclarations}), recorded as names a local declaration has named:
 	 * from here on a free reference to one consults the dynamic store
-	 * ({@link #evalSymbolRef}). Empty for the commonest body, whose first form is no
-	 * declaration.
+	 * ({@link #evalSymbolRef}). With them the marks of the functions declared
+	 * {@code notinline} ({@link #declaredNotinline}). Empty for the commonest body, whose
+	 * first form is no declaration.
 	 * @param body the body forms, a cons chain
 	 * @param functionBody whether the body is a function's
 	 * @return the declared names
 	 */
 	private Set<String> declaredSpecials(LispVal body, boolean functionBody) {
-		Set<String> names = SpecialDeclarations.leading(body, functionBody);
+		Set<String> names = SpecialDeclarations.inScope(body, functionBody);
 		recordLocalSpecials(names);
 		return names;
 	}
 
 	/** {@link #declaredSpecials(LispVal, boolean)} over a body held as a list. */
 	private Set<String> declaredSpecials(List<LispVal> body, boolean functionBody) {
-		Set<String> names = SpecialDeclarations.leading(body, functionBody);
+		Set<String> names = SpecialDeclarations.inScope(body, functionBody);
 		recordLocalSpecials(names);
 		return names;
 	}
@@ -19629,7 +19730,7 @@ public final class LispEvaluator {
 				if (eval(test, clauseEnv) == LispNil.INSTANCE) {
 					continue;
 				}
-				List<LispVal> bound = HandlerCaseClauses.letBound(clauseParts, this.specialVars, names -> false);
+				List<LispVal> bound = clauseBoundByLet(clauseParts);
 				if (bound.get(1) instanceof LispCons varList && varList.car() instanceof LispSymbol var) {
 					clauseEnv.define(var.name(), condition);
 				}
@@ -19642,8 +19743,7 @@ public final class LispEvaluator {
 			throw e;
 		}
 		if (noErrorClause != null) {
-			List<LispVal> clauseParts = HandlerCaseClauses.letBound(noErrorClause.toList(), this.specialVars,
-					names -> false);
+			List<LispVal> clauseParts = clauseBoundByLet(noErrorClause.toList());
 			Environment clauseEnv = new Environment(env);
 			// Bind the protected form's full value list to the :no-error variable list,
 			// missing values as nil and surplus values dropped -- the same shape
@@ -19670,6 +19770,17 @@ public final class LispEvaluator {
 			return clauseParts.size() > 2 ? result : singleValue(result);
 		}
 		return value;
+	}
+
+	/**
+	 * A {@code handler-case} clause whose variables a {@code let} binds where a special
+	 * is one of them or a declaration heading the body names one: the {@code let} reads
+	 * the declarations. A compiled program's names are told apart before
+	 * ({@code compiler.SpecialDeclarationScoping}).
+	 */
+	private List<LispVal> clauseBoundByLet(List<LispVal> clauseParts) {
+		return HandlerCaseClauses.letBound(clauseParts, this.specialVars,
+				names -> !SpecialDeclarations.inScope(clauseParts.subList(2, clauseParts.size()), false).isEmpty());
 	}
 
 	/**
@@ -21464,7 +21575,7 @@ public final class LispEvaluator {
 		// function (alphanumericp, equalp, uiop:split-string, ...) none until its first
 		// resolution loads it: each is a function all the same, so the probe loads what a
 		// call would.
-		return SPECIAL_OPERATORS.contains(name) || this.userMacros.containsKey(name)
+		return PackageRegistry.isFboundOperator(name) || this.userMacros.containsKey(name)
 				|| this.globalEnv.lookupFunctionOrNull(name) != null || (!this.retiredFunctions.contains(name)
 						&& (BuiltinFunctionWrappers.names().contains(name) || loadFunction(name) != null));
 	}

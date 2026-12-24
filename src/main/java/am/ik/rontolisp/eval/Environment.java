@@ -9676,16 +9676,16 @@ public final class Environment implements Scope {
 			// return it, so buffers filled by successive REPLACE calls (cl-who's
 			// string-list-to-string, uax-15's canonical-ordering's
 			// (setf (subseq vec beg end) sorted)) accumulate correctly.
-			if (target instanceof LispString targetStr) {
-				String s2 = requireString(LispNames.REPLACE, source);
-				// ... except into a SOURCE LITERAL, which is never written on any
-				// backend (.kb/string-write-runtime.md): the write lands on a fresh
-				// copy and reaches the program only through the return value, since a
-				// function call has no place to rebind. That is what the three compile
-				// paths already answer -- their functional branch builds the new string
-				// and the source constant never moves.
-				LispString into = targetStr.sourceLiteral() ? targetStr.copyForBulkWrite() : targetStr;
-				into.replaceInPlace(start1, s2, start2, copied);
+			// ... except into a SOURCE LITERAL, which is never written on any
+			// backend (.kb/string-write-runtime.md): the write lands on a fresh
+			// copy and reaches the program only through the return value, since a
+			// function call has no place to rebind. That is what the three compile
+			// paths already answer -- their functional branch builds the new string
+			// and the source constant never moves.
+			LispString into = target instanceof LispString targetStr
+					? (targetStr.sourceLiteral() ? targetStr.copyForBulkWrite() : targetStr) : null;
+			if (into != null && source instanceof LispString sourceStr) {
+				into.replaceInPlace(start1, sourceStr.value(), start2, copied);
 				return into;
 			}
 			if (target instanceof LispIntVector targetIv && source instanceof LispIntVector sourceIv && copied > 0
@@ -9698,7 +9698,7 @@ public final class Environment implements Scope {
 				LispIntVector.copy(sourceIv, start2, targetIv, start1, copied);
 				return targetIv;
 			}
-			// All three destructive arms below read the source the same way, so one
+			// All the destructive arms below read the source the same way, so one
 			// cursor serves them all: a list source is walked once rather than indexed
 			// from its head per element, every other representation is the slot read it
 			// always was, and an exhausted list source still signals (above).
@@ -9714,6 +9714,14 @@ public final class Environment implements Scope {
 					region[k] = reader.read(start2 + k);
 				}
 				element = k -> region[k];
+			}
+			if (into != null) {
+				// A list's or a general vector's elements, each a character or the
+				// type-error of one (setf char) signals.
+				for (int k = 0; k < copied; k++) {
+					into.setCharAt(start1 + k, requireChar(LispNames.REPLACE, element.apply(k)).codePoint());
+				}
+				return into;
 			}
 			if (target instanceof LispArray targetArr && targetArr.dimensions().length == 1) {
 				for (int k = 0; k < copied; k++) {
