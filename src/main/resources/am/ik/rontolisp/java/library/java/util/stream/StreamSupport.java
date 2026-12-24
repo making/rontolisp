@@ -7,6 +7,7 @@ import java.util.Objects;
 import java.util.Spliterator;
 import java.util.function.Supplier;
 import rontolisp.internal.DoubleFlow;
+import rontolisp.internal.Flow;
 import rontolisp.internal.IntFlow;
 import rontolisp.internal.LongFlow;
 import rontolisp.internal.ObjectFlow;
@@ -18,7 +19,8 @@ public final class StreamSupport {
 
     public static <T> Stream<T> stream(Spliterator<T> spliterator, boolean parallel) {
         Objects.requireNonNull(spliterator);
-        return ObjectFlow.split(() -> spliterator, spliterator.characteristics(), parallel);
+        return ObjectFlow.split(() -> spliterator,
+                Flow.marked() ? Flow.reported(spliterator) : spliterator.characteristics(), parallel);
     }
 
     public static <T> Stream<T> stream(Supplier<? extends Spliterator<T>> supplier, int characteristics,
@@ -29,7 +31,8 @@ public final class StreamSupport {
 
     public static IntStream intStream(Spliterator.OfInt spliterator, boolean parallel) {
         Objects.requireNonNull(spliterator);
-        return IntFlow.split(() -> spliterator, spliterator.characteristics(), parallel);
+        return IntFlow.split(() -> spliterator,
+                Flow.marked() ? Flow.reported(spliterator) : spliterator.characteristics(), parallel);
     }
 
     public static IntStream intStream(Supplier<? extends Spliterator.OfInt> supplier, int characteristics,
@@ -40,7 +43,8 @@ public final class StreamSupport {
 
     public static LongStream longStream(Spliterator.OfLong spliterator, boolean parallel) {
         Objects.requireNonNull(spliterator);
-        return LongFlow.split(() -> spliterator, spliterator.characteristics(), parallel);
+        return LongFlow.split(() -> spliterator,
+                Flow.marked() ? Flow.reported(spliterator) : spliterator.characteristics(), parallel);
     }
 
     public static LongStream longStream(Supplier<? extends Spliterator.OfLong> supplier, int characteristics,
@@ -51,7 +55,8 @@ public final class StreamSupport {
 
     public static DoubleStream doubleStream(Spliterator.OfDouble spliterator, boolean parallel) {
         Objects.requireNonNull(spliterator);
-        return DoubleFlow.split(() -> spliterator, spliterator.characteristics(), parallel);
+        return DoubleFlow.split(() -> spliterator,
+                Flow.marked() ? Flow.reported(spliterator) : spliterator.characteristics(), parallel);
     }
 
     public static DoubleStream doubleStream(Supplier<? extends Spliterator.OfDouble> supplier, int characteristics,

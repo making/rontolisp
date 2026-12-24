@@ -6215,6 +6215,7 @@ cases:
 
           static void shape() {
               int state = 3;
+              long answers = 0;
               TreeMap<Integer, Integer> m = new TreeMap<>(TreeOrder::asked);
               for (int i = 0; i < 1500; i++) {
                   state = state * 1103515245 + 12345;
@@ -6225,15 +6226,16 @@ cases:
                       case 5 -> m.merge(k, 1, (a, b) -> k % 2 == 0 ? null : a + b);
                       case 6 -> m.computeIfAbsent(k, x -> x % 3 == 0 ? null : x);
                       case 7 -> m.compute(k, (x, v) -> v == null ? 7 : null);
-                      case 8 -> pairs += m.putIfAbsent(k, 1) == null ? 1 : 2;
-                      case 9 -> pairs += m.getOrDefault(k, -1) + (m.replace(k, 5) == null ? 0 : 3);
-                      case 10 -> pairs += (m.remove(k, 5) ? 1 : 0) + (m.containsKey(k) ? 1 : 0) + (m.replace(k, 1, 2) ? 1 : 0);
-                      case 11 -> pairs += Objects.hash(m.floorKey(k), m.higherKey(k), m.pollFirstEntry());
+                      case 8 -> answers += m.putIfAbsent(k, 1) == null ? 1 : 2;
+                      case 9 -> answers += m.getOrDefault(k, -1) + (m.replace(k, 5) == null ? 0 : 3);
+                      case 10 -> answers += (m.remove(k, 5) ? 1 : 0) + (m.containsKey(k) ? 1 : 0) + (m.replace(k, 1, 2) ? 1 : 0);
+                      case 11 -> answers += Objects.hash(m.floorKey(k), m.higherKey(k), m.pollFirstEntry());
                       case 12 -> m.keySet().removeIf(x -> x % 11 == k % 11);
                       case 13 -> {
                           NavigableMap<Integer, Integer> part = m.subMap(k, true, k + 30, false);
                           part.merge(k + 3, 4, Integer::sum);
-                          pairs += part.size() + (part.isEmpty() ? 0 : part.lastKey()) + Objects.hash(part.ceilingKey(k + 9), part.descendingMap().firstEntry());
+                          answers += part.size() * part.keySet().size() + (part.isEmpty() ? 0 : part.lastKey()) + Objects.hash(part.ceilingKey(k + 9), part.descendingMap().firstEntry());
+                          answers += (part.keySet().remove(k + 5) ? 1 : 0) + (part.headMap(k + 9).keySet().remove(k + 6) ? 2 : 0) + part.descendingMap().size();
                       }
                       case 14 -> {
                           if (i % 5 == 0) {
@@ -6244,11 +6246,11 @@ cases:
                       default -> {
                           TreeSet<Integer> set = new TreeSet<>(m.navigableKeySet());
                           set.headSet(k).clear();
-                          pairs += set.size() + (set.descendingSet().contains(k) ? 1 : 0);
+                          answers += set.size() + (set.descendingSet().contains(k) ? 1 : 0);
                       }
                   }
               }
-              System.out.println(few + "" + calls + " " + pairs + " " + m.size());
+              System.out.println(few + "" + calls + " " + pairs + " " + answers + " " + m.size());
           }
 
           static void attempt(String label, Supplier<Object> s) {
@@ -6394,7 +6396,7 @@ cases:
           }
       }
     expected: |
-      93:123 96:93 96:123 96:96 93:96 96:123 123:96 93:96 96:123 96:123 123:96 96:93 102:93 102:96 93:123 123:96 96:93 73:96 52:96 52:73 20:50 23:20 23:50 23:96 12791 -3310859056503124761 45
+      93:123 96:93 96:123 96:96 93:96 96:123 123:96 93:96 96:123 96:123 123:96 96:93 102:93 102:96 93:123 123:96 96:93 98:93 98:123 98:96 102:93 123:102 93:102 16833 6294211211288006990 7494806 43
       {apple=2, banana=1, cherry=1, date=1, fig=2, kiwi=1, pear=1} apple pear 2 2 null 1 true null
       apple=2 cherry=1 date fig=10 null kiwi=1 {apple=2, banana=1, cherry=1, date=1, fig=10, grape=3}
       {apple=2, banana=1, cherry=1} {fig=10, grape=3} {banana=1, cherry=1, date=1, fig=10} {grape=3, fig=10, date=1, cherry=1, banana=1, apple=2} [grape, fig, date, cherry, banana, apple] {grape=3, fig=10} grape
@@ -7634,16 +7636,18 @@ cases:
               return "removed";
           }
 
-          // fewer than 32 elements are sorted by the comparisons a JDK makes: the pairs a
-          // comparator is asked about, in their order, of runs up and down and of none, and the
-          // order an answer that contradicts itself leaves
+          // a comparator that can be seen asked is asked about the pairs a JDK's sort asks
+          // about, in their order, of few elements and of many, of runs up and down and of
+          // none, and an answer that contradicts itself leaves the order it leaves there, or is
+          // refused; a stream's least element asks with the one it has first
           static void asking() {
               int[] state = {7};
               long pairs = 0;
               int calls = 0;
               StringBuilder few = new StringBuilder();
+              List<String> refused = new ArrayList<>();
               for (int round = 0; round < 400; round++) {
-                  int n = round % 32, shape = round % 5;
+                  int n = round % 32 + (round % 8 == 3 ? round * 2 : 0), shape = round % 5;
                   List<int[]> sorted = new ArrayList<>();
                   for (int i = 0; i < n; i++) {
                       state[0] = state[0] * 1103515245 + 12345;
@@ -7652,17 +7656,23 @@ cases:
                   }
                   List<Integer> asked = new ArrayList<>();
                   Comparator<int[]> noted = (a, b) -> {
-                      asked.add(a[1] * 100 + b[1]);
+                      asked.add(a[1] * 1000 + b[1]);
                       return round(shape) ? a[0] > b[0] ? 1 : -1 : Integer.compare(a[0], b[0]);
                   };
-                  if (round % 3 == 0) {
-                      sorted.sort(noted);
-                  } else if (round % 3 == 1) {
-                      int[][] array = sorted.toArray(new int[0][]);
-                      Arrays.sort(array, n / 4, n, noted);
-                      sorted = Arrays.asList(array);
-                  } else {
-                      sorted = sorted.stream().sorted(noted).toList();
+                  try {
+                      if (round % 3 == 0) {
+                          sorted.sort(noted);
+                      } else if (round % 3 == 1) {
+                          int[][] array = sorted.toArray(new int[0][]);
+                          Arrays.sort(array, n / 4, n, noted);
+                          sorted = Arrays.asList(array);
+                      } else {
+                          sorted = sorted.stream().sorted(noted).toList();
+                      }
+                      pairs += sorted.stream().min(noted).map(least -> least[1]).orElse(-1) * 31L + sorted.stream().max(noted).map(most -> most[1]).orElse(-1);
+                  } catch (IllegalArgumentException ex) {
+                      refused.add(round + " " + ex.getMessage());
+                      sorted = List.of();
                   }
                   calls += asked.size();
                   for (int each : asked) {
@@ -7675,7 +7685,7 @@ cases:
                       few.append(asked).append(' ');
                   }
               }
-              System.out.println(few + "" + calls + " " + pairs);
+              System.out.println(few + "" + calls + " " + pairs + " " + refused.size() + " " + refused.get(0));
           }
 
           static boolean round(int shape) {
@@ -7974,7 +7984,7 @@ cases:
       {k=1} 1 0 [k][1][k=1] true 106 true true falsefalse 12false 2[x, x] -1
       [] [] {} true true true true true false 0 true java.util.Collections$EmptyList
       true true true false false false true true false false true true false [1][1]{1=2}
-      [201, 302, 302, 301, 403, 401, 503, 502, 603, 602, 605] [100, 201, 302, 301, 302, 401, 403, 402, 503, 502, 504, 603, 604, 605, 702, 705, 706] 16220 -1733259348792263468
+      [2001, 3002, 3001, 4001, 4003, 5003, 5001, 6005, 6004, 6003, 2, 2001, 2005, 2003, 2006, 2004, 2, 1, 5, 3, 6, 6004] [1000, 2001, 2001, 2000, 3000, 3002, 4000, 4002, 4003, 5002, 5003, 5004, 6002, 6004, 6005, 7003, 7005, 7006, 7006, 7005, 7004, 7003, 7002, 7000, 7001, 7006, 6005, 5004, 4003, 3002, 2000, 1] 169227 -3551181608602231514 7 67 Comparison method violates its general contract!
       [1, 1, 2, 3, 3, 8, 7, 5, 6, 9] 1 1123356789 true [1, 1, 2, 5, 3, 8, 7, 9, 6] true [1, 1, 5, 3, 7, 9] [1, 2, 3, 6, 5, 4, 7, 8, 9] true6
       1 3 2 5 9 7x 8x 6 4x | [1, 3, 2, 5, 9, 6] hightop[Chore[name=mid, rank=5], Chore[name=low, rank=1]] [c, b, a]c true
       IllegalArgumentException, NullPointerException, NoSuchElementException, IllegalStateException, ConcurrentModificationException, ClassCastException, IllegalArgumentException, 
@@ -11067,6 +11077,66 @@ cases:
                   open.forEachRemaining(x -> { });
                   System.out.println("walked");
                   System.out.println("of a stream's " + StreamSupport.stream(list.stream().filter(x -> x > 1).spliterator(), false).map(x -> x * 2).toList());
+                  kept(list);
+              }
+
+              static void kept(String what, Supplier<Stream<Integer>> source) {
+                  Map<String, Function<Stream<Integer>, BaseStream<?, ?>>> stages = new LinkedHashMap<>();
+                  stages.put("none", s -> s.onClose(() -> { }));
+                  stages.put("filter", s -> s.filter(x -> x > 1));
+                  stages.put("map", s -> s.map(x -> x));
+                  stages.put("flatMap", s -> s.flatMap(Stream::of));
+                  stages.put("distinct", s -> s.distinct().peek(x -> { }));
+                  stages.put("sorted", s -> s.sorted().dropWhile(x -> x < 2));
+                  stages.put("sorted by", s -> s.sorted(Comparator.reverseOrder()).limit(2));
+                  stages.put("unordered", s -> s.unordered());
+                  stages.put("skip 0", s -> s.skip(0));
+                  stages.put("skip 1", s -> s.skip(1));
+                  stages.put("long", s -> s.mapToInt(x -> x).sorted().asLongStream());
+                  stages.put("boxed", s -> s.mapToLong(x -> x).distinct().boxed());
+                  stages.put("double", s -> s.mapToDouble(x -> x).unordered().sorted().takeWhile(x -> x < 2));
+                  StringBuilder line = new StringBuilder(what + ":");
+                  stages.forEach((name, stage) -> {
+                      Spliterator<?> s = stage.apply(source.get()).spliterator();
+                      line.append(' ').append(name).append(' ').append(Integer.toHexString(s.characteristics())).append('/');
+                      line.append(s.estimateSize() == Long.MAX_VALUE ? "max" : "" + s.estimateSize());
+                      line.append(s.hasCharacteristics(Spliterator.SORTED) ? s.getComparator() == null ? " natural," : " by," : ",");
+                  });
+                  System.out.println(line);
+              }
+
+              // what a stream's spliterator reports of its source, as far as its stages leave it
+              static void kept(List<Integer> list) {
+                  kept("list", () -> list.stream());
+                  kept("set", () -> new HashSet<>(list).stream());
+                  kept("tree", () -> new TreeSet<>(list).stream());
+                  kept("tree by", () -> {
+                      TreeSet<Integer> by = new TreeSet<>(Comparator.reverseOrder());
+                      by.addAll(list);
+                      return by.stream();
+                  });
+                  kept("queue", () -> new PriorityQueue<>(list).stream());
+                  kept("one", () -> Stream.of(1));
+                  kept("array", () -> Arrays.stream(new Integer[] { 2, 1 }));
+                  kept("none", () -> Stream.empty());
+                  kept("iterate", () -> Stream.iterate(1, x -> x < 4, x -> x + 1));
+                  kept("range", () -> IntStream.range(0, 3).boxed());
+                  kept("longs", () -> LongStream.range(0, 3).mapToObj(x -> (int) x));
+                  kept("concat", () -> Stream.concat(new TreeSet<>(list).stream(), list.stream().filter(x -> x > 1)));
+                  kept("given", () -> StreamSupport.stream(Spliterators.spliterator(list, Spliterator.NONNULL), false));
+                  Spliterator<Integer> source = new HashSet<>(list).spliterator();
+                  System.out.println("own " + (StreamSupport.stream(source, false).spliterator() == source));
+                  walk("range", IntStream.rangeClosed(1, 3).spliterator());
+                  walk("empty", LongStream.empty().spliterator());
+                  walk("long double", LongStream.rangeClosed(1, 3).asDoubleStream().spliterator());
+                  walk("drawn", new Random(5).ints(2, 0, 9).spliterator());
+                  walk("bits", BitSet.valueOf(new long[] { 5 }).stream().spliterator());
+                  walk("concat ints", IntStream.concat(IntStream.of(1), IntStream.range(0, 2)).spliterator());
+                  // a sort of what is sorted takes no element ahead
+                  Spliterator<Integer> ahead = new TreeSet<>(list).stream().peek(x -> System.out.print("a" + x + " ")).sorted()
+                          .peek(x -> System.out.print("b" + x + " ")).spliterator();
+                  ahead.forEachRemaining(x -> System.out.print(x + " "));
+                  System.out.println();
               }
 
           public static void main(String[] args) {
@@ -11415,6 +11485,27 @@ cases:
       null action: java.lang.NullPointerException
       walked
       of a stream's [6, 4]
+      list: none 4050/3, filter 10/3, map 4050/3, flatMap 10/3, distinct 11/3, sorted 14/3 natural, sorted by 4050/2, unordered 4040/3, skip 0 4050/3, skip 1 4050/2, long 4054/3 natural, boxed 10/3, double 14/3 natural,
+      set: none 41/3, filter 1/3, map 40/3, flatMap 0/3, distinct 1/3, sorted 15/3 natural, sorted by 51/2, unordered 41/3, skip 0 41/3, skip 1 41/2, long 54/3 natural, boxed 0/3, double 14/3 natural,
+      tree: none 55/3 natural, filter 15/3 natural, map 50/3, flatMap 10/3, distinct 15/3 natural, sorted 15/3 natural, sorted by 51/2, unordered 41/3, skip 0 55/3 natural, skip 1 55/2 natural, long 54/3 natural, boxed 10/3, double 14/3 natural,
+      tree by: none 55/3 by, filter 11/3, map 50/3, flatMap 10/3, distinct 11/3, sorted 15/3 natural, sorted by 51/2, unordered 41/3, skip 0 55/3 by, skip 1 51/2, long 54/3 natural, boxed 10/3, double 14/3 natural,
+      queue: none 4140/3, filter 0/3, map 4040/3, flatMap 0/3, distinct 1/3, sorted 14/3 natural, sorted by 4050/2, unordered 4140/3, skip 0 4140/3, skip 1 4040/2, long 4054/3 natural, boxed 0/3, double 14/3 natural,
+      one: none 4450/1, filter 10/1, map 4050/1, flatMap 10/1, distinct 11/1, sorted 14/1 natural, sorted by 4050/1, unordered 4040/1, skip 0 4450/1, skip 1 4050/0, long 4054/1 natural, boxed 10/1, double 14/1 natural,
+      array: none 4450/2, filter 10/2, map 4050/2, flatMap 10/2, distinct 11/2, sorted 14/2 natural, sorted by 4050/2, unordered 4040/2, skip 0 4450/2, skip 1 4050/1, long 4054/2 natural, boxed 10/2, double 14/2 natural,
+      none: none 4040/0, filter 0/0, map 4040/0, flatMap 0/0, distinct 1/0, sorted 14/0 natural, sorted by 4050/0, unordered 4040/0, skip 0 4040/0, skip 1 4040/0, long 4054/0 natural, boxed 0/0, double 14/0 natural,
+      iterate: none 410/max, filter 10/max, map 10/max, flatMap 10/max, distinct 11/max, sorted 14/max natural, sorted by 10/max, unordered 0/max, skip 0 410/max, skip 1 10/max, long 14/max natural, boxed 10/max, double 14/max natural,
+      range: none 4055/3 natural, filter 15/3 natural, map 4050/3, flatMap 10/3, distinct 15/3 natural, sorted 15/3 natural, sorted by 4051/2, unordered 4041/3, skip 0 4055/3 natural, skip 1 4055/2 natural, long 4054/3 natural, boxed 10/3, double 14/3 natural,
+      longs: none 4050/3, filter 10/3, map 4050/3, flatMap 10/3, distinct 11/3, sorted 14/3 natural, sorted by 4050/2, unordered 4040/3, skip 0 4050/3, skip 1 4050/2, long 4054/3 natural, boxed 10/3, double 14/3 natural,
+      concat: none 10/6, filter 10/6, map 10/6, flatMap 10/6, distinct 11/6, sorted 14/6 natural, sorted by 10/6, unordered 0/6, skip 0 10/6, skip 1 10/6, long 14/6 natural, boxed 10/6, double 14/6 natural,
+      given: none 4140/3, filter 0/3, map 4040/3, flatMap 0/3, distinct 1/3, sorted 14/3 natural, sorted by 4050/2, unordered 4140/3, skip 0 4140/3, skip 1 4040/2, long 4054/3 natural, boxed 0/3, double 14/3 natural,
+      own true
+      range: 17749 ORDERED|DISTINCT|SORTED|SIZED|NONNULL|IMMUTABLE|SUBSIZED, 3/3 -> 2 -> 1 -> 0 [1, 2, 3] split null
+      empty: 16448 SIZED|SUBSIZED, 0/0 [] split null
+      long double: 16468 ORDERED|SORTED|SIZED|SUBSIZED, 3/3 -> 2 -> 1 -> 0 [1.0, 2.0, 3.0] split null
+      drawn: 17728 SIZED|NONNULL|IMMUTABLE|SUBSIZED, 2/2 -> 1 -> 0 [8, 1] split null
+      bits: 85 ORDERED|DISTINCT|SORTED|SIZED, 2/2 -> 2 -> 2 [0, 2] split null
+      concat ints: 17488 ORDERED|SIZED|IMMUTABLE|SUBSIZED, 3/3 -> 2 -> 1 -> 0 [1, 0, 1] split null
+      a1 b1 1 a2 b2 2 a3 b3 3 
   # java.time.Duration: seconds and the nanoseconds past them, each member's answer and
   # each refusal a JDK 25's (.kb/java-frontend.md, "The library").
   - name: a-duration-counts-seconds-and-nanoseconds
@@ -19037,6 +19128,8 @@ standalone:
   # creation, a class under the map -- takes that enum's constants from its class object,
   # in a program that never reaches getEnumConstants, so no other enum's class object
   # holds them (Kept's: JavaLoweringTest); a file of its own, since the corpus reaches it.
+  # A collection of the program's own declaring its spliterator gives a stream those
+  # elements, in a program that asks no stream for one, as the corpus does.
   - name: a-set-or-a-map-of-enum-constants-takes-the-constants-of-the-enum-its-call-names
     file: Universes.java
     source: |
@@ -19075,7 +19168,25 @@ standalone:
 
           enum Kept { ONE, TWO }
 
+          static class Halves extends AbstractCollection<Integer> {
+              public Iterator<Integer> iterator() {
+                  return List.of(8, 6).iterator();
+              }
+
+              public int size() {
+                  return 2;
+              }
+
+              public Spliterator<Integer> spliterator() {
+                  System.out.print("asked ");
+                  return List.of(4, 3, 5).spliterator();
+              }
+          }
+
           public static void main(String[] args) {
+              Collection<Integer> halves = new Halves();
+              System.out.println(halves + " " + halves.stream().sorted().toList() + " " + halves.parallelStream().count() + " "
+                      + new HashSet<>(halves).stream().map(x -> x / 2).toList());
               Function<Class<Suit>, EnumSet<Suit>> none = EnumSet::noneOf;
               EnumSet<Suit> suits = none.apply(Suit.class);
               suits.add(Suit.SPADES);
@@ -19094,6 +19205,7 @@ standalone:
           }
       }
     stdout: |
+      asked asked [8, 6] [3, 4, 5] 3 [3, 4]
       [SPADES] [S, L] [TUE, WED] [SQUARE] [DEBUG, INFO] Kept
       {TAILS=2} {HIGH=h} {B=2} false
   # A program of several files: the classes the file names are found under the root of its
@@ -32527,6 +32639,14 @@ standalone:
               System.out.println(net + " " + tax + " " + net.add(tax) + " " + net.subtract(tax).negate() + " " + net.divide(d("7"), 4, RoundingMode.HALF_EVEN) + " " + net.divide(d("8")) + " " + net.divide(d("7"), MathContext.DECIMAL32) + " " + net.remainder(d("7")) + " " + net.divideToIntegralValue(d("7")) + " " + net.max(tax) + " " + net.min(tax));
               List<BigDecimal> amounts = new ArrayList<>(List.of(d("2.50"), d("2.5"), d("-1E+3"), d("0.000"), BigDecimal.TEN, d("2.49")));
               Collections.sort(amounts);
+              // many, equal ones of other scales among them, which stay as they stand: the sort
+              // of a program that cannot tell what a comparator is asked
+              List<BigDecimal> many = new ArrayList<>();
+              for (int i = 0; i < 90; i++) {
+                  many.add(BigDecimal.valueOf(i * 37 % 12).setScale(i / 12 % 3));
+              }
+              Collections.sort(many);
+              System.out.println(many);
               Map<BigDecimal, String> named = new HashMap<>();
               named.put(d("2.5"), "a");
               named.put(d("2.50"), "b");
@@ -32683,6 +32803,7 @@ standalone:
       ArithmeticException: BigInteger divide by zero|ArithmeticException: BigInteger: modulus not positive|ArithmeticException: BigInteger out of long range|ArithmeticException: Negative exponent|ArithmeticException: Negative BigInteger|ArithmeticException: BigInteger not invertible.|ArithmeticException: Negative bit address
       NumberFormatException: For input string: "12x"|NumberFormatException: For input string: "4567890x1"|NumberFormatException: Zero length BigInteger|NumberFormatException: Illegal embedded sign character|NumberFormatException: For input string: "19" under radix 8|NumberFormatException: Radix out of range|NumberFormatException: signum-magnitude mismatch
       59.97 4.95 64.92 -55.02 8.5671 7.49625 8.567143 3.97 8.00 59.97 4.95
+      [0, 0.0, 0.00, 0, 0.0, 0.00, 0, 0.0, 1, 1.0, 1.00, 1, 1.0, 1.00, 1, 1.0, 2, 2.0, 2.00, 2, 2.0, 2.00, 2, 2.0, 3, 3.0, 3.00, 3, 3.0, 3.00, 3, 3.0, 4, 4.0, 4.00, 4, 4.0, 4.00, 4, 4.0, 5, 5.0, 5.00, 5, 5.0, 5.00, 5, 5.0, 6, 6.0, 6.00, 6, 6.0, 6.00, 6, 7, 7.0, 7.00, 7, 7.0, 7.00, 7, 8, 8.0, 8.00, 8, 8.0, 8.00, 8, 9, 9.0, 9.00, 9, 9.0, 9.00, 9, 10, 10.0, 10.00, 10, 10.0, 10.00, 10, 11, 11.0, 11.00, 11, 11.0, 11.00, 11]
       [-1E+3, 0.000, 2.49, 2.50, 2.5, 10] -982.510 10 6 b2 false 0 776 7752 -34
       0 0 0 0 1 0 0 0 1 0.00 0 0E+2; 0.00 0.00 0.00 2 1 0 0 0 0.01 0.0000 0 0; 0E+3 0E+3 0 -3 1 0 0 0 1E+3 0 0 0E+5; -1.50 -1.50 -1.50 2 3 -150 -1 -1.5 0.01 -0.0150 -150 -150; 1E+3 1E+3 1000 -3 1 1 1 1E+3 1E+3 10 100000 1E+5; 123.456 123.456 123.456 3 6 123456 1 123.456 0.001 1.23456 12345.6 12345.6; 1E-10 100E-12 0.0000000001 10 1 1 1 1E-10 1E-10 1E-12 1E-8 1E-8; 1E-7 100E-9 0.0000001 7 1 1 1 1E-7 1E-7 1E-9 0.00001 0.00001; -1.23456789E+14 -123.456789E+12 -123456789000000 -6 9 -123456789 -1 -1.23456789E+14 1E+6 -1234567890000 -12345678900000000 -1.23456789E+16; 0E-8 0.00E-6 0.00000000 8 1 0 0 0 1E-8 0E-10 0.000000 0.000000;
       UP 3 -3 1.2 -1.3 1.4143 1.00E+3; DOWN 2 -2 1.1 -1.2 1.4142 999; CEILING 3 -2 1.2 -1.2 1.4143 1.00E+3; FLOOR 2 -3 1.1 -1.3 1.4142 999; HALF_UP 3 -3 1.2 -1.2 1.4142 1.00E+3; HALF_DOWN 2 -2 1.1 -1.2 1.4142 999; HALF_EVEN 2 -2 1.2 -1.2 1.4142 1.00E+3; UNNECESSARY ArithmeticException: Rounding necessary ArithmeticException: Rounding necessary ArithmeticException: Rounding necessary ArithmeticException: Rounding necessary ArithmeticException: Computed square root not exact. ArithmeticException: Rounding necessary;

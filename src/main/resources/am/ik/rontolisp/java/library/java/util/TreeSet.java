@@ -79,6 +79,12 @@ public class TreeSet<E> extends AbstractSet<E> implements NavigableSet<E>, Clone
     }
 
     public boolean remove(Object o) {
+        if (Arrays.asked() && this instanceof TreeMap.KeySet) {
+            // the keys of a range tell a removal by the size, which asks about the bounds
+            int size = map.size();
+            map.remove(o);
+            return map.size() != size;
+        }
         return map.remove(o) != null;
     }
 

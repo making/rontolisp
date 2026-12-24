@@ -481,7 +481,7 @@ public class BitSet implements Cloneable, Serializable {
     // cardinality when the stream asks for it.
     public IntStream stream() {
         BitSet set = this;
-        return IntFlow.over(new PrimitiveIterator.OfInt() {
+        return IntFlow.told(IntFlow.over(new PrimitiveIterator.OfInt() {
             // the index to look from, or -1 past the last bit there can be
             private int from;
 
@@ -503,6 +503,7 @@ public class BitSet implements Cloneable, Serializable {
                 next = -2;
                 return bit;
             }
-        }, () -> set.cardinality());
+        }, () -> set.cardinality()),
+                Spliterator.ORDERED | Spliterator.DISTINCT | Spliterator.SORTED | Spliterator.SIZED);
     }
 }

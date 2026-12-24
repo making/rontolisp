@@ -6,6 +6,7 @@ package java.util;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.stream.Stream;
+import rontolisp.internal.Flow;
 import rontolisp.internal.ObjectFlow;
 import rontolisp.internal.Splits;
 
@@ -517,6 +518,9 @@ public class WeakHashMap<K, V> extends AbstractMap<K, V> {
 
         // the elements in the spliterator's order
         public Stream<K> stream() {
+            if (Flow.marked()) {
+                return super.stream();
+            }
             return ObjectFlow.over(() -> new Ascending<>(this.map, 0), null);
         }
     }
@@ -551,6 +555,9 @@ public class WeakHashMap<K, V> extends AbstractMap<K, V> {
 
         // the elements in the spliterator's order
         public Stream<V> stream() {
+            if (Flow.marked()) {
+                return super.stream();
+            }
             return ObjectFlow.over(() -> new Ascending<>(this.map, 1), null);
         }
     }
@@ -594,6 +601,9 @@ public class WeakHashMap<K, V> extends AbstractMap<K, V> {
 
         // the elements in the spliterator's order
         public Stream<Map.Entry<K, V>> stream() {
+            if (Flow.marked()) {
+                return super.stream();
+            }
             return ObjectFlow.over(() -> new Ascending<>(this.map, 2), null);
         }
     }

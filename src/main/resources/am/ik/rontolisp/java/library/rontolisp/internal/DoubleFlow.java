@@ -64,11 +64,20 @@ public final class DoubleFlow extends Flow implements DoubleStream {
         }
     }
 
+    // a source's stream, as ObjectFlow.told
+    public static native DoubleFlow told(DoubleFlow source, int marks);
+
+    static DoubleFlow marked(DoubleFlow source, int marks) {
+        Spliterator.OfDouble own = new Walk(source, source.count, null, source.count == null ? marks & ~Marked.KNOWN : marks,
+                (marks & Spliterator.SUBSIZED) != 0);
+        return split(() -> own, own.characteristics(), false);
+    }
+
     public static DoubleFlow of(double[] array, int from, int to) {
         Ending ending = new Ending();
         int[] at = { from };
         long length = to - from;
-        return new DoubleFlow(new Origin(), ending, () -> length, () -> {
+        return told(new DoubleFlow(new Origin(), ending, () -> length, () -> {
             int i = at[0];
             if (i < to) {
                 at[0] = i + 1;
@@ -76,7 +85,7 @@ public final class DoubleFlow extends Flow implements DoubleStream {
             }
             ending.reached = true;
             return 0;
-        });
+        }), Spliterator.ORDERED | Spliterator.IMMUTABLE | Marked.KNOWN);
     }
 
     public static DoubleFlow iterated(double seed, DoublePredicate more, DoubleUnaryOperator step) {
@@ -84,7 +93,7 @@ public final class DoubleFlow extends Flow implements DoubleStream {
         Ending ending = new Ending();
         double[] last = new double[1];
         boolean[] started = new boolean[1];
-        return new DoubleFlow(new Origin(), ending, null, () -> {
+        return told(new DoubleFlow(new Origin(), ending, null, () -> {
             double item = started[0] ? step.applyAsDouble(last[0]) : seed;
             started[0] = true;
             if (more != null && !more.test(item)) {
@@ -93,12 +102,12 @@ public final class DoubleFlow extends Flow implements DoubleStream {
             }
             last[0] = item;
             return item;
-        });
+        }), Spliterator.ORDERED | Spliterator.NONNULL | Spliterator.IMMUTABLE);
     }
 
     public static DoubleFlow generated(DoubleSupplier supplier) {
         given(supplier);
-        return new DoubleFlow(new Origin(), new Ending(), null, () -> supplier.getAsDouble());
+        return told(new DoubleFlow(new Origin(), new Ending(), null, () -> supplier.getAsDouble()), Spliterator.IMMUTABLE);
     }
 
     // so many elements of a supplier, each asked for when the stream is read: the
@@ -106,7 +115,7 @@ public final class DoubleFlow extends Flow implements DoubleStream {
     public static DoubleFlow drawn(DoubleSupplier supplier, long size) {
         Ending ending = new Ending();
         long[] left = { size };
-        return new DoubleFlow(new Origin(), ending, () -> size, () -> {
+        return told(new DoubleFlow(new Origin(), ending, () -> size, () -> {
             long n = left[0];
             if (n == 0) {
                 ending.reached = true;
@@ -114,10 +123,16 @@ public final class DoubleFlow extends Flow implements DoubleStream {
             }
             left[0] = n - 1;
             return supplier.getAsDouble();
-        });
+        }), Spliterator.NONNULL | Spliterator.IMMUTABLE | Marked.KNOWN);
     }
 
     public static DoubleFlow concat(DoubleStream a, DoubleStream b) {
+        if (Flow.marked()) {
+            Two own = new Two(a.spliterator(), b.spliterator());
+            DoubleFlow both = split(() -> own, own.characteristics(), false);
+            both.joining((DoubleFlow) a, (DoubleFlow) b);
+            return both;
+        }
         DoubleFlow first = entered(a);
         DoubleFlow second = entered(b);
         DoublePull head = first.pull;
@@ -134,6 +149,25 @@ public final class DoubleFlow extends Flow implements DoubleStream {
             }
             return tail.next();
         });
+    }
+
+    private static final class Two extends Joined<Double, Spliterator.OfDouble> implements Spliterator.OfDouble {
+
+        Two(Spliterator.OfDouble first, Spliterator.OfDouble second) {
+            super(first, second);
+        }
+
+        public boolean tryAdvance(DoubleConsumer action) {
+            if (!passed && first.tryAdvance(action)) {
+                return true;
+            }
+            passed = true;
+            return second.tryAdvance(action);
+        }
+
+        public Spliterator.OfDouble trySplit() {
+            return null;
+        }
     }
 
     // a stream another stream reads: it is asked here, once
@@ -154,8 +188,11 @@ public final class DoubleFlow extends Flow implements DoubleStream {
     }
 
     public DoubleStream unordered() {
+        if (Flow.marked() && !holds(Spliterator.ORDERED)) {
+            return this;
+        }
         link();
-        return new DoubleFlow(origin, ending, count, pull);
+        return new DoubleFlow(Flow.marked() ? marks(Spliterator.ORDERED | Spliterator.SORTED, 0) : origin, ending, count, pull);
     }
 
     public DoubleStream onClose(Runnable handler) {
@@ -183,7 +220,7 @@ public final class DoubleFlow extends Flow implements DoubleStream {
         link();
         DoublePull pull = this.pull;
         Ending ending = this.ending;
-        return new DoubleFlow(origin, ending, count, () -> {
+        return new DoubleFlow(Flow.marked() ? others() : origin, ending, count, () -> {
             double item = pull.next();
             return ending.reached ? 0 : mapper.applyAsDouble(item);
         });
@@ -194,7 +231,7 @@ public final class DoubleFlow extends Flow implements DoubleStream {
         link();
         DoublePull pull = this.pull;
         Ending ending = this.ending;
-        return new ObjectFlow<U>(origin, ending, count, () -> {
+        return new ObjectFlow<U>(Flow.marked() ? others() : origin, ending, count, () -> {
             double item = pull.next();
             return ending.reached ? null : mapper.apply(item);
         });
@@ -205,7 +242,7 @@ public final class DoubleFlow extends Flow implements DoubleStream {
         link();
         DoublePull pull = this.pull;
         Ending ending = this.ending;
-        return new IntFlow(origin, ending, count, () -> {
+        return new IntFlow(Flow.marked() ? others() : origin, ending, count, () -> {
             double item = pull.next();
             return ending.reached ? 0 : mapper.applyAsInt(item);
         });
@@ -216,7 +253,7 @@ public final class DoubleFlow extends Flow implements DoubleStream {
         link();
         DoublePull pull = this.pull;
         Ending ending = this.ending;
-        return new LongFlow(origin, ending, count, () -> {
+        return new LongFlow(Flow.marked() ? others() : origin, ending, count, () -> {
             double item = pull.next();
             return ending.reached ? 0 : mapper.applyAsLong(item);
         });
@@ -230,7 +267,7 @@ public final class DoubleFlow extends Flow implements DoubleStream {
         Ending flat = new Ending();
         Held<DoubleFlow> inner = new Held<>();
         within(origin, inner);
-        return new DoubleFlow(origin, flat, null, () -> {
+        return new DoubleFlow(Flow.marked() ? others() : origin, flat, null, () -> {
             for (;;) {
                 DoubleFlow in = inner.value;
                 if (in != null) {
@@ -293,7 +330,7 @@ public final class DoubleFlow extends Flow implements DoubleStream {
         link();
         DoublePull pull = this.pull;
         Ending ending = this.ending;
-        return fed(origin, ending, to -> {
+        return fed(Flow.marked() ? others() : origin, ending, to -> {
             double item = pull.next();
             if (!ending.reached) {
                 mapper.accept(item, to);
@@ -306,7 +343,7 @@ public final class DoubleFlow extends Flow implements DoubleStream {
         DoublePull pull = this.pull;
         Ending ending = this.ending;
         HashSet<Double> met = new HashSet<>();
-        return new DoubleFlow(origin, ending, null, () -> {
+        return new DoubleFlow(Flow.marked() ? others() : origin, ending, null, () -> {
             for (;;) {
                 double item = pull.next();
                 if (ending.reached || met.add(item)) {
@@ -319,6 +356,12 @@ public final class DoubleFlow extends Flow implements DoubleStream {
     // every element is taken when the first is asked for
     public DoubleStream sorted() {
         link();
+        if (Flow.marked()) {
+            if (holds(Spliterator.SORTED)) {
+                return new DoubleFlow(origin, ending, count, pull);
+            }
+            marks(0, Spliterator.ORDERED | Spliterator.SORTED);
+        }
         Ending sorted = new Ending();
         Held<double[]> held = new Held<>();
         int[] at = new int[1];
@@ -388,6 +431,9 @@ public final class DoubleFlow extends Flow implements DoubleStream {
 
     public DoubleStream skip(long n) {
         atLeastZero(n);
+        if (Flow.marked() && n == 0) {
+            return this;
+        }
         link();
         DoublePull pull = this.pull;
         Ending ending = this.ending;
@@ -659,7 +705,8 @@ public final class DoubleFlow extends Flow implements DoubleStream {
         DoubleConsumer take = item -> taken[0] = item;
         Count count = (characteristics & Spliterator.SIZED) == 0 ? null
                 : () -> supplied(source, supplier).getExactSizeIfKnown();
-        DoubleFlow flow = new DoubleFlow(new Origin(), ending, count, () -> {
+        Origin origin = Flow.marked() ? new Marked(characteristics, () -> supplied(source, supplier)) : new Origin();
+        DoubleFlow flow = new DoubleFlow(origin, ending, count, () -> {
             if (supplied(source, supplier).tryAdvance(take)) {
                 return taken[0];
             }
@@ -694,8 +741,9 @@ public final class DoubleFlow extends Flow implements DoubleStream {
     }
 
     public Spliterator.OfDouble spliterator() {
+        Spliterator.OfDouble own = (Spliterator.OfDouble) own();
         link();
-        return new Walk(this, count, null, marks(), true);
+        return own != null ? own : new Walk(this, count, estimate(), marks(), false);
     }
 
     private static final class Walk extends Walked<Double> implements Spliterator.OfDouble {
@@ -712,6 +760,9 @@ public final class DoubleFlow extends Flow implements DoubleStream {
 
         public boolean tryAdvance(DoubleConsumer action) {
             given(action);
+            if (Flow.marked() && ending.reached) {
+                return false;
+            }
             double item = pull.next();
             if (!took(ending)) {
                 return false;

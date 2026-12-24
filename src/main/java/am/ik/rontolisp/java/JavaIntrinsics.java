@@ -730,6 +730,23 @@ final class JavaIntrinsics {
 			List.of("java.time.temporal.TemporalField", "java.time.temporal.ChronoField"));
 
 	/**
+	 * Whether the program asks a stream for its spliterator, so that a stream keeps what
+	 * its source reports.
+	 */
+	private static final String MARKED = "rontolisp.internal.Flow.marked()";
+
+	/** What a stream's spliterator is made by: reached where the program asks for one. */
+	private static final String SPLIT_ASKED = "rontolisp.internal.Flow.own";
+
+	/**
+	 * Whether a collection of the program's own source declares its spliterator, which a
+	 * JDK's stream of a collection takes its elements from. One of a library the program
+	 * uses is streamed by its iterator: Spring's maps have such a collection, and every
+	 * program of it would pay for the asking.
+	 */
+	private static final String SPLIT_OVERRIDDEN = "rontolisp.internal.Flow.overridden()";
+
+	/**
 	 * The questions answered by whether the program reaches a method of the library: the
 	 * characters of a formatter's numbers where it can give one a decimal style, the
 	 * cutting of the fields read where it can name the fields to resolve, a lenient
@@ -746,7 +763,7 @@ final class JavaIntrinsics {
 			FORMATTER + ".withZone", "java.lang.reflect.Method.full0()", "java.lang.reflect.Method.found",
 			"java.lang.Thread.contextSet()", "java.lang.Thread.setContextClassLoader",
 			"java.text.DecimalFormat.bigDecimals()", "java.text.DecimalFormat.setParseBigDecimal",
-			"java.util.logging.LogManager.reads()", "java.util.logging.Configuration.read");
+			"java.util.logging.LogManager.reads()", "java.util.logging.Configuration.read", MARKED, SPLIT_ASKED);
 
 	/** The class a program that registers something for its end ends through. */
 	static final String SHUTDOWN = "rontolisp.internal.Shutdown";
@@ -756,6 +773,9 @@ final class JavaIntrinsics {
 
 	/** Whether a text of the program can hold half a surrogate pair alone. */
 	private static final String HALVES = "java.io.StandardOutput.halves()";
+
+	/** Whether the program can tell what its comparators are asked. */
+	private static final String ASKED = "java.util.Arrays.asked()";
 
 	/** What registers something for the end: a hook, a file to delete. */
 	static final List<String> ENDING = List.of(SHUTDOWN + ".addHook", SHUTDOWN + ".deleteOnExit");
@@ -864,6 +884,9 @@ final class JavaIntrinsics {
 		if (member.equals(HALVES)) {
 			return lowering.halvesPairs();
 		}
+		if (member.equals(ASKED)) {
+			return lowering.comparisonsTold();
+		}
 		if (RESTS.contains(member)) {
 			return lowering.oneThread();
 		}
@@ -872,6 +895,9 @@ final class JavaIntrinsics {
 		}
 		if (member.equals(RUN_OVERRIDDEN)) {
 			return lowering.declaresBelow(THREAD, Set.of("run"));
+		}
+		if (member.equals(SPLIT_OVERRIDDEN)) {
+			return lowering.sourceGives("java.util.Collection", "spliterator");
 		}
 		if (member.equals(GROUPS)) {
 			return groups(lowering);
@@ -2817,6 +2843,15 @@ final class JavaIntrinsics {
 		natives.put(arrays + "sortRange(long[],int,int)", runtime("sort-numbers"));
 		natives.put(arrays + "sortRange(double[],int,int)", runtime("sort-doubles"));
 		natives.put(arrays + "sortRange(char[],int,int)", runtime("sort-numbers"));
+		natives.put(SPLIT_OVERRIDDEN, (lowering, call) -> lowering.sourceGives("java.util.Collection", "spliterator")
+				? JavaForms.T : JavaForms.NIL);
+		// a source's stream is the one it is given but where the program asks a stream
+		// for its spliterator
+		for (String kind : List.of("ObjectFlow", "IntFlow", "LongFlow", "DoubleFlow")) {
+			String flow = "rontolisp.internal." + kind;
+			natives.put(flow + ".told(" + flow + ",int)", (lowering, call) -> lowering.reaches(SPLIT_ASKED)
+					? lowering.library(flow, "marked", operands(call)) : call.argument(0));
+		}
 		// a list of List.of's kind that holds nulls, made by a class of java.util the
 		// streams' package cannot name
 		natives.put("rontolisp.internal.Flow.listed(Object[])", (lowering, call) -> lowering
@@ -2896,6 +2931,7 @@ final class JavaIntrinsics {
 		natives.put("java.io.StandardOutput.write0(boolean,String)",
 				(lowering, call) -> call("write-string", call.argument(1), standard(call.argument(0))));
 		natives.put(HALVES, (lowering, call) -> lowering.halvesPairs() ? JavaForms.T : JavaForms.NIL);
+		natives.put(ASKED, (lowering, call) -> lowering.comparisonsTold() ? JavaForms.T : JavaForms.NIL);
 		natives.put("java.io.StandardOutput.text0(boolean,String,boolean)",
 				(lowering, call) -> call("write-string",
 						runtimeCall("written", call.argument(1), call.argument(2), call.argument(0)),

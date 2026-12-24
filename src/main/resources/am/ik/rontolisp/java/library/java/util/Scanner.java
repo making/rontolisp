@@ -1421,7 +1421,7 @@ public final class Scanner implements Iterator<String>, Closeable {
         open();
         Scanner scanner = this;
         int[] expected = {changes};
-        return ObjectFlow.over(new Iterator<String>() {
+        return ObjectFlow.told(ObjectFlow.over(new Iterator<String>() {
             public boolean hasNext() {
                 scanner.walking(expected[0]);
                 return scanner.hasNext();
@@ -1433,7 +1433,7 @@ public final class Scanner implements Iterator<String>, Closeable {
                 expected[0] = scanner.changes;
                 return token;
             }
-        }).onClose(() -> scanner.close());
+        }), Spliterator.ORDERED | Spliterator.NONNULL | Spliterator.IMMUTABLE).onClose(() -> scanner.close());
     }
 
     public Stream<MatchResult> findAll(Pattern pattern) {
@@ -1443,7 +1443,7 @@ public final class Scanner implements Iterator<String>, Closeable {
         int[] expected = {changes};
         // where the next search starts past an empty match at the position
         boolean[] stepped = new boolean[1];
-        return ObjectFlow.over(new Iterator<MatchResult>() {
+        return ObjectFlow.told(ObjectFlow.over(new Iterator<MatchResult>() {
             private MatchResult ahead;
 
             public boolean hasNext() {
@@ -1463,7 +1463,7 @@ public final class Scanner implements Iterator<String>, Closeable {
                 ahead = null;
                 return found;
             }
-        }).onClose(() -> scanner.close());
+        }), Spliterator.ORDERED | Spliterator.NONNULL | Spliterator.IMMUTABLE).onClose(() -> scanner.close());
     }
 
     private void walking(int expected) {

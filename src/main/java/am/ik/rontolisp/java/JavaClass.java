@@ -60,6 +60,11 @@ final class JavaClass {
 			return this.origin == Origin.DEPENDENCY;
 		}
 
+		/** Whether it is a file of the program itself. */
+		boolean program() {
+			return this.origin == Origin.PROGRAM;
+		}
+
 		/** Whether only what the program reaches of it is lowered. */
 		boolean partial() {
 			return this.origin != Origin.PROGRAM;
@@ -596,6 +601,27 @@ final class JavaClass {
 	 */
 	String lispName() {
 		return this.name.startsWith("java.lang.") && this.name.indexOf('.', 10) < 0 ? this.simple : this.name;
+	}
+
+	/**
+	 * Whether it is the class of a name or under it, asked of the classes above it alone:
+	 * the question reads no class into the table.
+	 */
+	boolean isUnder(String name) {
+		if (this.name.equals(name) || this.superclass != null && this.superclass.isUnder(name)) {
+			return true;
+		}
+		for (JavaClass implemented : this.interfaces) {
+			if (implemented.isUnder(name)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Whether it is a class of the program's own files. */
+	boolean isProgram() {
+		return this.source != null && this.source.program();
 	}
 
 	boolean isSubclassOf(JavaClass other) {

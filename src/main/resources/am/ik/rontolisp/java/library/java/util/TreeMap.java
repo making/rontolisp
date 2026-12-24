@@ -967,7 +967,7 @@ public class TreeMap<K, V> extends AbstractMap<K, V> implements NavigableMap<K, 
     // The keys between two bounds (each one there or not, holding its key or not), in
     // the tree's order or against it. The bounds and the order are the tree's own:
     // against it, the low bound is where the view ends.
-    static final class View<K, V> extends AbstractMap<K, V> implements NavigableMap<K, V>, Serializable {
+    static class View<K, V> extends AbstractMap<K, V> implements NavigableMap<K, V>, Serializable {
 
         final TreeMap<K, V> tree;
 
@@ -1015,7 +1015,9 @@ public class TreeMap<K, V> extends AbstractMap<K, V> implements NavigableMap<K, 
             else if (!toEnd) {
                 tree.compare(hi, hi);
             }
-            return new View<>(tree, descending, fromStart, lo, loInclusive, toEnd, hi, hiInclusive, false);
+            return Arrays.asked()
+                    ? new Counted<>(tree, descending, fromStart, lo, loInclusive, toEnd, hi, hiInclusive)
+                    : new View<>(tree, descending, fromStart, lo, loInclusive, toEnd, hi, hiInclusive, false);
         }
 
         private boolean tooLow(Object key) {
@@ -1318,6 +1320,39 @@ public class TreeMap<K, V> extends AbstractMap<K, V> implements NavigableMap<K, 
 
         public SortedMap<K, V> tailMap(K fromKey) {
             return tailMap(fromKey, true);
+        }
+    }
+
+    // A view whose entries are counted once until the tree changes and whose descending view is
+    // made once: what a program that can tell which pairs its comparators are asked about has
+    // of a range.
+    static final class Counted<K, V> extends View<K, V> {
+
+        private int size;
+
+        // the tree's changes the count was made at
+        private int at = -1;
+
+        private NavigableMap<K, V> down;
+
+        Counted(TreeMap<K, V> tree, boolean descending, boolean fromStart, K lo, boolean loInclusive, boolean toEnd,
+                K hi, boolean hiInclusive) {
+            super(tree, descending, fromStart, lo, loInclusive, toEnd, hi, hiInclusive, false);
+        }
+
+        public int size() {
+            if (at != tree.changes) {
+                size = super.size();
+                at = tree.changes;
+            }
+            return size;
+        }
+
+        public NavigableMap<K, V> descendingMap() {
+            if (down == null) {
+                down = super.descendingMap();
+            }
+            return down;
         }
     }
 }

@@ -5,6 +5,7 @@ package rontolisp.internal;
 
 import java.util.Iterator;
 import java.util.NoSuchElementException;
+import java.util.Spliterator;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
@@ -30,7 +31,7 @@ public final class Flows {
     // the two; what follows the last of them only when it is not empty
     public static Stream<String> lines(String s) {
         int length = s.length();
-        return ObjectFlow.over(new Iterator<String>() {
+        return ObjectFlow.told(ObjectFlow.over(new Iterator<String>() {
             private int at;
 
             public boolean hasNext() {
@@ -52,6 +53,6 @@ public final class Flows {
                 at = end + 1;
                 return line;
             }
-        });
+        }), Spliterator.ORDERED | Spliterator.NONNULL | Spliterator.IMMUTABLE);
     }
 }
