@@ -10,8 +10,13 @@ $ cat greeting.lisp
 (defmacro shout (s) `(concatenate 'string ,s "!"))
 (print (shout "hello"))
 $ rontolisp greeting.lisp --dump-ir
+#+rontolisp-interpreter (DEFMACRO SHOUT (S) (LIST 'CONCATENATE (LIST 'QUOTE 'STRING) S "!"))
 (PRINT (CONCATENATE 'STRING "hello" "!"))
 ```
+
+呼び出しは展開されています。マクロの定義はコンパイルが消費したもので、リーダ条件
+`#+rontolisp-interpreter`が付いているため、インタプリタだけが読みます
+（[後述](#the-macros-of-the-program)）。
 
 ダンプはそのまま Common Lisp として読めるので、`rontolisp`に食わせれば同じプログラムと
 して動きます。マクロ展開や Scheme の lowering が実際に何を生成したかは、diff 一つで確かめ
@@ -33,7 +38,11 @@ $ rontolisp greeting.lisp --dump-ir
 も同じです。`slot-value`の場所への書き込み（`setf`・`incf`・`push`・`with-slots`の本体）、
 プログラムが拡張できるクラス（`error`・`standard-object`・`structure-object`・`stream`）を
 節に持つ`typecase`、変数が保持するものの要素への格納（`(setf (aref s 0) c)`。文字列を保持
-しているときは変数を設定します）がこれにあたります。引用データには立ち入りません。下げられた
+しているときは変数を設定します）がこれにあたります。消費者が書かれたままのフォームから
+読み取るものも、そのまま出力します。`(setf (fdefinition 'name) ...)`と
+`(setf (symbol-function 'name) ...)`は、`name`が関数であることをコンパイルに伝えます。関数を
+`notinline`と宣言する`locally`は、その関数のコンパイラマクロの適用を止めます。
+引用データには立ち入りません。下げられた
 ダンプも同じ出力に実行でき、その往復を CLI のテストが確かめています。
 
 フォームは、読み戻されるパッケージに合わせて出力されます。`cl`を use しないパッケージ、または
@@ -59,16 +68,46 @@ $ rontolisp -e '(print (package-name (make-package "P")))' --dump-ir
 インタプリタでもソースと同じ結果になります。プログラム自身がその名前を定義した場合、その
 定義にリーダ条件は付きません。
 
+## プログラムのマクロ
+
+コンパイルは、展開のあいだだけ存在する定義を消費します。`defmacro`・
+`define-compiler-macro`・`define-modify-macro`・`defsetf`・`define-setf-expander`・
+`define-symbol-macro`、トップレベルの`(setf (macro-function ...))`、それに引数を取る
+`deftype`（引数なしの形に畳み込みます）です。コンパイルされたプログラムは、これらの定義の
+代わりに、フロントエンドが末尾に足す表を参照します。インタプリタは実行しながらマクロを保持
+するので、ダンプは消費された定義を元の位置に`#+rontolisp-interpreter`を付けて出力し、表と、
+接合された`macroexpand-1`などには`#-rontolisp-interpreter`を付けます。
+
+```console
+$ cat ask.lisp
+(defmacro twice (x) `(* 2 ,x))
+(deftype below (n) `(integer 0 ,n))
+(print (list (twice 4) (and (macro-function 'twice) t) (typep 9 '(below 5))))
+$ rontolisp ask.lisp --dump-ir
+...
+#+rontolisp-interpreter (DEFMACRO TWICE (X) (LIST '* 2 X))
+(DEFTYPE BELOW NIL '(INTEGER 0 *))
+#+rontolisp-interpreter (DEFTYPE BELOW (N) (LIST 'INTEGER 0 N))
+(PRINT (LIST (* 2 4) (IF (MACRO-FUNCTION 'TWICE) T NIL) (TYPEP 9 '(BELOW 5))))
+(DECLAIM (%DEFTYPE-INSTANCE '(CL-USER::BELOW 5) '(CL-USER::INTEGER 0 5)))
+#-rontolisp-interpreter (DEFUN MACRO-FUNCTION (SYMBOL &OPTIONAL ENVIRONMENT) ...)
+```
+
+そのため、`macro-function`・`macroexpand`・マクロ名に対する`compile`・マクロ呼び出しの
+`eval`は、インタプリタでもコンパイルでも、ダンプからソースと同じ結果を返します。引数を取る
+`deftype`は二度出力されます。先にコンパイラ向けの畳み込んだ形、続いて書かれたままの形で、
+フォームを順に読むインタプリタでは後者が有効になります。トップレベルより下にある定義
+（関数本体の中の`defmacro`）は、それを含んでいたフォームの手前に出力されます。
+
 往復はすべてのプログラムで成り立つわけではありません。次の場合、ダンプは元のプログラムと
 同じには読み戻せません。
 
 - リードテーブルの変更。ダンプは標準の構文で書かれますが、リードテーブルを切り替えるフォームは
   そのまま残るので、読み戻すと標準の構文のテキストが変更後のリードテーブルで読まれます。
-- プリンタが書けない定数。循環する`#n=`リテラル、フォームの中の関数オブジェクトや
-  クラスオブジェクト（長形式の`define-method-combination`）です。
-- プログラムのマクロ。ダンプにはマクロ定義が残らないので、実行時にマクロを問い合わせる
-  プログラム（`macro-function`・`macroexpand`・名前に対する`compile`）は、インタプリタでは
-  ソースと違う結果になります。ダンプをコンパイルした場合は同じ結果になります。
+- プリンタが書けない定数。循環する`#n=`リテラルと、読み取り時評価がフォームの中に置いた
+  関数オブジェクトです（クラスオブジェクトは`#.(CL:FIND-CLASS 'name)`と出力されます）。
+- 展開済みの呼び出しに対して違う結果を返すコンパイラマクロ。コンパイルが残した呼び出しに、
+  インタプリタはダンプ中の定義をもう一度適用します。
 
 プログラムが引き起こすライブラリの接合もダンプに現れるため、`scheme` や `vec:` を使うプログラムの
 ダンプには、プログラム本体のフォームに先立ってそれらの定義が並びます。処理系自身が呼ぶ `%` 名の
