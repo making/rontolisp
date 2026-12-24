@@ -2324,7 +2324,9 @@ longer where it answers the two-colon name. Measured 2026-12-24 on `255a0323f` (
 | a Clojure host's (`.kb/jvm-run-time-lowering.md`), `(eval '(defn ...))` | 18,304,815 | 16,583,229 |
 
 A program with one internal function called by a built name is 1 byte less at the default level, 4 at
-`size`; six cases of the ci-spec corpus, each a module of its own, are 1 to 488 less. Pins: `WasmFunctionNamesTest` and the program with a name
+`size`; six cases of the ci-spec corpus, each a module of its own, are 1 to 488 less. Over `122845687`,
+whose own changes are most of the difference to the table, hello-ningle's Worker is 1,229,591 / 490,639 ->
+1,207,955 / 481,024 and hello-clack's 618,122 / 261,441 -> 614,988 / 259,480. Pins: `WasmFunctionNamesTest` and the program with a name
 `HIDDEN` in `WasmLispCompilerIntegrationTest#optimizedModulesPrintExactlyWhatTheUnoptimizedOnesDo`.
 
 ### The callees of function values, a table by funcId (`--optimize=size`)
