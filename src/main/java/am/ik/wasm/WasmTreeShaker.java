@@ -612,7 +612,8 @@ public final class WasmTreeShaker {
 		// ... and so do the ranges inside a surviving segment that no survivor addresses.
 		List<DataSegment> dataSegments = dataSec == null ? List.of() : parseDataSection(dataSec.payload());
 		List<DroppableDataRange> deadRanges = deadRanges(droppableDataRanges, dataSegments, deadSegments, reachable,
-				numImportedFuncs, bodyConstants, globalConstants(globalSec));
+				numImportedFuncs, bodyConstants, globalSec == null ? new IntList()
+						: globalConstants(globalSec.payload(), globalEntries, globalLive, numImportedGlobals));
 
 		if (next == totalFuncs && nextType == totalTypes && nextGlobal == totalGlobals && deadSegments.isEmpty()
 				&& deadRanges.isEmpty() && droppedExports.isEmpty()) {
@@ -1046,17 +1047,18 @@ public final class WasmTreeShaker {
 		return segments;
 	}
 
-	// The droppable ranges no surviving function body (nor a global initializer) still
-	// addresses. A range survives when some live i32.const lands in its PROBED interval
-	// [address, address + length) -- the HALF-OPEN interval: a start or interior pointer
-	// keeps its range, a bare one-past-the-end pointer does not. A body cannot use a
-	// range from its end alone (it needs the base to read from), so every real consumer
-	// holds a const inside the range as well, and an end pointer that is also the next
-	// range's start would otherwise pin a genuinely dead neighbour -- which is what kept
-	// the printer prologue's " . " alive behind "\n", and a dead builtin-wrapper literal
-	// alive behind the one the program actually prints. The probed interval is the
-	// range's own bytes unless the caller tied it to another, and a range that names its
-	// reader functions is decided by their reachability instead (see DroppableDataRange).
+	// The droppable ranges no survivor -- a function body, a global's initializer --
+	// still addresses. A range survives when some live i32.const lands in its PROBED
+	// interval [address, address + length) -- the HALF-OPEN interval: a start or interior
+	// pointer keeps its range, a bare one-past-the-end pointer does not. A body cannot
+	// use a range from its end alone (it needs the base to read from), so every real
+	// consumer holds a const inside the range as well, and an end pointer that is also
+	// the next range's start would otherwise pin a genuinely dead neighbour -- which is
+	// what kept the printer prologue's " . " alive behind "\n", and a dead
+	// builtin-wrapper literal alive behind the one the program actually prints. The
+	// probed interval is the range's own bytes unless the caller tied it to another, and
+	// a range that names its reader functions is decided by their reachability instead
+	// (see DroppableDataRange).
 	private static List<DroppableDataRange> deadRanges(List<DroppableDataRange> candidates, List<DataSegment> segments,
 			List<Integer> deadSegments, boolean[] reachable, int numImportedFuncs,
 			List<@Nullable IntList> bodyConstants, IntList globalConstants) {
@@ -1106,10 +1108,14 @@ public final class WasmTreeShaker {
 		return from < sorted.length && sorted[from] <= hi;
 	}
 
-	private static IntList globalConstants(@Nullable Section globalSec) {
+	private static IntList globalConstants(byte[] payload, List<WasmSections.GlobalEntry> globals, boolean[] live,
+			int numImportedGlobals) {
 		IntList constants = new IntList();
-		if (globalSec != null) {
-			WasmSections.scanGlobalSection(globalSec.payload(), constants);
+		for (int i = 0; i < globals.size(); i++) {
+			if (live[numImportedGlobals + i]) {
+				WasmSections.scanConstExpr(payload, new int[] { WasmSections.initializer(payload, globals.get(i)) },
+						new ArrayList<>(), constants);
+			}
 		}
 		return constants;
 	}

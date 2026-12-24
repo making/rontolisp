@@ -11842,6 +11842,11 @@ public final class WasmLispCompiler implements LispCompiler {
 				throw new java.io.UncheckedIOException(ex);
 			}
 		}
+		// First the quoted data and the function values made of constants alone, each its
+		// global's initializer instead of what the first site stores
+		// (.kb/optimize-dead-code-elimination.md, "An object an initializer makes"): the
+		// fold reads more off such a global.
+		coreModule = am.ik.wasm.WasmConstantGlobals.initialize(coreModule, prefersSize);
 		// A literal's global is assigned by the start function, _lit_init, before any
 		// body reads it: the fold takes the string it holds for what a read answers. And
 		// an array type test is a call the fold decides as the type tests it stands for.

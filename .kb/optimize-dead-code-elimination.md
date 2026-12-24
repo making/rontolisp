@@ -66,7 +66,8 @@ DOMINATED on both axes (larger than declining both, slower than keeping both).
 `-Drontolisp.debug.norawlocals=true` still switches the locals alone.
 
 ## Before the wasm shaker: the type-test fold and the forwarder redirect
-`am.ik.wasm.WasmRefTypeFolder.fold`, `WasmCallForwarding.redirect`, `WasmWriteOnlyGlobals.rewrite`
+`am.ik.wasm.WasmConstantGlobals.initialize` ("An object an initializer makes"),
+`WasmRefTypeFolder.fold`, `WasmCallForwarding.redirect`, `WasmWriteOnlyGlobals.rewrite`
 and `WasmPeephole.rewrite` run in that order in `WasmLispCompiler.shakeCore` ahead of
 `WasmTreeShaker.shake` at every level but `off` (`.kb/wasm-ref-type-fold.md`: the licence, the
 lattice, the numbers). All rewrite bodies in place and renumber nothing, so the claims below still
@@ -1522,6 +1523,44 @@ Measured 2026-12-17 (raw / gzip -9), the CLI's Worker builds: rest-controller `A
 2,952,891 / 1,054,754 -> 2,943,216 / 1,054,316 (573 globals), hello-mvcfn-spring 2,458,084 /
 887,263 -> 2,450,182 / 887,565 (387 globals). Pins: `WasmI31ConstantsTest`,
 `WasmTreeShakerCorpusTest` (must not grow, validates, round-trips).
+
+### An object an initializer makes (every level)
+`am.ik.wasm.WasmConstantGlobals.initialize`, first in `shakeCore`: the global of a quoted datum or
+of a function value (`QuoteGlobals`), which its first site fills -- `global.get G; ref.is_null; if;
+E; global.set G; end; global.get G` --, is immutable and initialized with `E` where `E` is a
+constant expression, and a site is the one `global.get`. The box of `#'f` in a module without
+`_funcref` always is (15 to 19 B a site before, 2 or 3 after), and a list of numbers, characters,
+`nil`; not one of strings or symbols, whose globals `_lit_init` assigns. The object is one an
+instance as before.
+
+- **Every use of `G` in the module has to be such a site's, and every `E` the same bytes**; an
+  exported `G` stays. `array.new` / `array.new_default` in `E` keep it with its first reader: an
+  instance would pay for its length.
+- **In front of the fold**, which gives such a global a member of its own and no null
+  ([wasm-ref-type-fold.md](wasm-ref-type-fold.md), "Singleton objects"): the 26 ci-spec programs of
+  173 with a box written out, 1,945,388 B, lose 11,863 there, 8,278 behind the fold and 7,805
+  behind the shake. `json-codec-edges` 2,270 against 47: no function value of it can be nil.
+- **What an `E` costs an initializer and not a body**: a boxed integer the module shares
+  (`WasmI31Constants` reads bodies), and at the size levels whatever the runs make a call. 200 lists
+  of one-digit numbers, a list: at the default level 3.2 B less for four numbers, 6.6 more for ten;
+  at `--optimize=size` 8.2 less for three, 6.5 more for six (3,000 lists of three wider ones 97,180 ->
+  112,073 B). So `fits`: the shared integers may cost the 10 B a site gives back, and beside the runs
+  `E` is 17 B at most (24 made one program of 54 a byte larger).
+- **A late constant keeps its extra byte in an initializer until `WasmLateConstants.shorten`**, and
+  the shake takes the numbers of a LIVE global's initializer alone for addresses.
+- `_funcref` stays where the program boxes by name: five bytes a site against 13 a function in the
+  global section (hello-clack 72 sites of 52 functions, hello-ningle 342 of 301).
+
+Measured 2026-12-25 (raw / gzip -9), none larger: `size-report`'s hello-clack 490,745 / 220,630 ->
+490,727 / 220,617, hello-ningle 1,013,333 / 425,371 -> 1,013,175 / 425,220, httpbin 112,991 / 53,091
+-> 112,860 / 53,047, `java/http/Server.java`'s Worker 148,976 / 74,360 -> 148,856 / 74,298 (the
+default level 289,165 / 94,341 -> 288,042 / 94,254), hello-servlet-one-source 192,616 / 95,532 ->
+192,491 / 95,479, `wasm/zlib` at size 56,606 / 27,166 -> 56,507 / 27,103; `llm.lisp` 590,483 /
+156,797 -> 590,176 / 156,677; spring-di at size 1,183,621 / 642,568 -> 1,183,513 / 642,519. ci-spec:
+87 programs 3,521,689 -> 3,518,512 B, 24 smaller and the others the same bytes; 44 at
+`--optimize=size` 1,290,977 -> 1,290,426, 10 smaller. Where names are held and a wrapper's `#'eql`
+stands at a hundred sites, 2,014 of 444,326 B. Pins: `WasmConstantGlobalsTest`,
+`WasmTreeShakerTest#aLiteralDesignatorSiteBuysNoLadderCase`.
 
 ### The boxed constants' and copies' 2026-12-17 sizes (raw / gzip -9)
 The CLI builds at closed (the two rest-controller mains and spring-proxies with the start-up
@@ -3020,9 +3059,7 @@ a number or a string is no symbol.
   (`LispMacroExpander.usesRuntimeFunctionBox`): a computed `symbol-function` or `fdefinition`, and a
   `coerce` to `function` or to a COMPUTED type. A compound literal naming a collection, `(coerce x
   '(vector (unsigned-byte 8)))`, is not one: beside a `read` it cost a program 167,774 / 57,663 B
-  for 34,261 / 15,170. Taking it for one gave a module whose names are held anyway `_funcref`, which
-  each `#'eql` of the held wrappers calls in 29 B less than the box written out: `llm.lisp` is
-  1,758 B larger without.
+  for 34,261 / 15,170.
 
 Raw / `gzip -9`, Preview 1, 2026-12-25:
 

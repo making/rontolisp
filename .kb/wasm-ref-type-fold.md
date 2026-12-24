@@ -122,7 +122,8 @@ off for that module** -- silently, by design; the loss is size, never an answer.
   makes) does not -- a fresh `struct.new` of the same type is never that object. `ref.eq`
   is then a set question (`Walk.stepRefEq`): disjoint operand sets answer 0, and against a
   value that can only be the singleton it is `Bool(local, {member})`, decided or refining
-  like a type test. The backend's one such global is the raw-local sentinel, which is also
+  like a type test. The backend's are the quoted data and function values
+  `WasmConstantGlobals` initializes, and the raw-local sentinel, which is also
   the UNSUPPLIED marker of a physical optional (`.kb/lambda-lists.md`): the `%supplied-p`
   prologue folds wherever every call passes the optional, or none does, and an unboxed
   local's `shadow == sentinel` folds where the shadow never holds a boxed value.
