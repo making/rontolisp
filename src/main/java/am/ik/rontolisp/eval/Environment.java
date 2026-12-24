@@ -4604,12 +4604,13 @@ public final class Environment implements Scope {
 		}));
 		env.defineFunction(LispNames.LOGBITP, new LispFunction(LispNames.LOGBITP, args -> {
 			requireArgCount(LispNames.LOGBITP, args, 2);
-			int index = (int) asLong(args.get(0));
-			if (index >= 0 && args.get(1) instanceof LispInteger i) {
-				// An index at or past the sign bit reads the sign.
-				return (i.value() >>> Math.min(index, 63) & 1) == 1 ? LispTrue.INSTANCE : LispNil.INSTANCE;
+			// An index at or past the sign bit reads the sign, however wide it is.
+			if (args.get(0) instanceof LispInteger at && at.value() >= 0 && args.get(1) instanceof LispInteger i) {
+				return (i.value() >>> Math.min(at.value(), 63) & 1) == 1 ? LispTrue.INSTANCE : LispNil.INSTANCE;
 			}
-			return asBigInteger(args.get(1)).testBit(index) ? LispTrue.INSTANCE : LispNil.INSTANCE;
+			BigInteger index = asBigInteger(args.get(0)).min(BigInteger.valueOf(Integer.MAX_VALUE))
+				.max(BigInteger.ONE.negate());
+			return asBigInteger(args.get(1)).testBit(index.intValue()) ? LispTrue.INSTANCE : LispNil.INSTANCE;
 		}));
 		env.defineFunction(LispNames.LOGTEST, new LispFunction(LispNames.LOGTEST, args -> {
 			requireArgCount(LispNames.LOGTEST, args, 2);

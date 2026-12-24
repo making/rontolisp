@@ -6963,6 +6963,10 @@ cases:
       (print (logbitp 2 5))
       (print (logbitp 3 -1))
       (print (mapcar #'integer-length '(0 1 7 8)))
+      ;; An index past the integer's width reads the sign, however wide it is itself.
+      (print (mapcar (lambda (at) (list (logbitp at 5) (logbitp at -5) (logbitp at (- (expt 2 80)))))
+                     (list 64 (expt 2 32) most-positive-fixnum (expt 2 70))))
+      (print (list (logbitp 1180591620717411303424 5) (logbitp 1180591620717411303424 -5)))
     expected: |
       0
       3
@@ -6974,6 +6978,8 @@ cases:
       T
       T
       (0 1 3 4)
+      ((NIL T NIL) (NIL T T) (NIL T T) (NIL T T))
+      (NIL T)
   - name: logtest
     source: |
       (print (logtest 1 2))
