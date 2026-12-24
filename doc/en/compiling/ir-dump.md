@@ -153,7 +153,10 @@ where the program has:
 - a constant the printer cannot spell: a function object a read-time evaluation put inside
   a form (a class object prints as `#.(CL:FIND-CLASS 'name)`);
 - a compiler macro that answers differently for a call it has expanded already: the
-  interpreter applies the definition the dump holds for it to the calls the compile left.
+  interpreter applies the definition the dump holds for it to the calls the compile left;
+- a literal form handed to `eval` that the compiler refuses: a compile leaves that form to
+  the compiled `eval` and goes on, where the dump holds it compiled ahead, and a compile of
+  the dump stops at it (the interpreter runs the dump).
 
 The library splices a program triggers ride the dump too, so a dump of a program using
 `scheme` or `vec:` carries their definitions ahead of the program's own forms. A library's
