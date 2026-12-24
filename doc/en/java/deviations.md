@@ -200,6 +200,12 @@ expression that was `null` by names that depend on how the class was compiled. A
 `ClassCastException`'s message names the two classes and leaves out what a JDK adds of
 their modules and class loaders. A stack overflow is no `StackOverflowError` a program can catch.
 
+**A `null` given for a text is not always refused.** Where a JDK throws a
+`NullPointerException`, `contains`, `replace`, the delimiter of `String.join` and
+`new StringBuilder(CharSequence)` take it as the text `null`, `startsWith` and `endsWith`
+answer `false`, and `indexOf`, `lastIndexOf`, `new String(String)`,
+`new StringBuilder(String)` and `StringBuilder.replace` take it as an empty text.
+
 **An uncaught exception is reported without a stack trace.** Standard error gets what a JDK
 writes but the frames: `Exception in thread "main"` and the exception's `toString()`, then
 the exceptions it suppressed and its causes, and the program exits with the status 1. One

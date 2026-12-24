@@ -254,9 +254,16 @@ checked exception, and a line that differs from a JDK by decision can be in no c
 - **The streams a program sets** (`deviations.md`, `defaults/`): what `main` leaves uncaught goes to
   the host's standard error whatever `System.setErr` was given; `println`, `printf` and `append` of
   a `PrintStream` do not call its overridable `print`, and a stack trace is one `println`.
-- **`new String((String) null)` and `new StringBuilder((String) null)`** are empty where a JDK
-  throws; `IO.println` of a `char[]` prints its characters where a JDK prints `[C@..` (met
-  2026-12-24, in no page).
+- **A null text not refused by the members of `String` and `StringBuilder` that take one**
+  (`deviations.md`; `null/Nul.java`: 14 of 47 lines, `null/Order.java` a null beside a bad
+  index). Refused at all but `StringBuilder.replace` (`null/refused.py`, a patch of
+  2026-12-24): +583 B raw, -98 `gzip -9` in rest-controller's Worker, some 50 of them in the run
+  time's functions and the rest at the call sites. Leads, neither measured: a call site asked
+  only where its form can be `null` (a concatenation, a `toString()` of the run time's cannot);
+  `contains` and `indexOf` of a computed text as one function of the run time that asks, not a
+  scan in line.
+- `CharSequence.compare` is lacking; `IO.println` of a `char[]` prints its characters where a JDK
+  prints `[C@..` (met 2026-12-24, in no page).
 - **`Class.toGenericString()` leaves out `sealed` and `non-sealed`** (`deviations.md`): written,
   they were +705 to +788 B in the Spring programs, whose libraries reach the member
   (2026-12-24); a form only the program's own call pays for is the lead.

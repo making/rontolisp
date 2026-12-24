@@ -1924,6 +1924,7 @@ cases:
               attempt("list", () -> System.out.println(list.size()));
               attempt("compared", () -> System.out.println("a".compareTo(s)));
               attempt("compared ignoring case", () -> System.out.println("a".compareToIgnoreCase(s)));
+              attempt("concat", () -> System.out.println("a".concat(s)));
               attempt("throw", () -> { RuntimeException e = null; throw e; });
               attempt("cast", () -> System.out.println((Integer) text));
               attempt("negative", () -> System.out.println(new int[args.length - 2].length));
@@ -1973,6 +1974,7 @@ cases:
       list: java.lang.NullPointerException true
       compared: java.lang.NullPointerException true
       compared ignoring case: java.lang.NullPointerException true
+      concat: java.lang.NullPointerException true
       throw: java.lang.NullPointerException true
       cast: true
       negative: java.lang.NegativeArraySizeException: -2

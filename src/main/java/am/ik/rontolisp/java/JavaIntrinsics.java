@@ -9,6 +9,7 @@ import java.util.Set;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispDouble;
+import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.java.JavaEmitter.Context;
@@ -2077,6 +2078,11 @@ final class JavaIntrinsics {
 		return lowering.stringOf(argument, call.pos());
 	}
 
+	/** An argument the API refuses where it is {@code null}: a literal is itself. */
+	private static LispVal present(LispVal argument) {
+		return argument instanceof LispString ? argument : call("or", argument, runtimeCall("npe"));
+	}
+
 	private static JavaClass string(Builder builder, JavaClasses classes) {
 		ClassType string = new ClassType(builder.made, List.of());
 		ClassType object = classes.libraryType(OBJECT);
@@ -2172,7 +2178,9 @@ final class JavaIntrinsics {
 					(lowering, call) -> runtimeCall("replace-text", call.self(), text(lowering, call, 0),
 							text(lowering, call, 1)),
 					object, object)
-			.method("concat", string, (lowering, call) -> call("%string-concat", call.self(), call.argument(0)), string)
+			// a null is no text of the run time's: wasm ends the program at one
+			.method("concat", string,
+					(lowering, call) -> call("%string-concat", call.self(), present(call.argument(0))), string)
 			.method("toCharArray", characters, units(runtime("to-chars")))
 			.method("split", new ArrayType(string), (lowering, call) -> split(lowering, call, integer(0)), string)
 			.method("split", new ArrayType(string), (lowering, call) -> split(lowering, call, call.argument(1)), string,
@@ -2264,9 +2272,9 @@ final class JavaIntrinsics {
 		Primitive i = Primitive.INT;
 		// new String(builder): the text's class has it where the builder's class is read,
 		// since reading a builder's with every text's reorders every program's structures
-		string.declaration().methods.add(new JavaClass.Method(string.declaration(), "<init>", List.of(self),
-				Primitive.VOID, false, false, null,
-				(lowering, call) -> runtimeCall("sb-string", call("or", call.argument(0), runtimeCall("npe"))), false));
+		string.declaration().methods
+			.add(new JavaClass.Method(string.declaration(), "<init>", List.of(self), Primitive.VOID, false, false, null,
+					(lowering, call) -> runtimeCall("sb-string", present(call.argument(0))), false));
 		return builder.constructor((lowering, call) -> characters())
 			.constructor((lowering, call) -> characters(), i)
 			.constructor((lowering, call) -> runtimeCall("sb-append", characters(), call.argument(0)), string)

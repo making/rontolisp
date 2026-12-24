@@ -10353,6 +10353,11 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
 - **A `NullPointerException` the run time raises has no message**: a JDK's names the null
   expression by its class file's names (`"<local4>"` under the source launcher, `"p"` under
   `javac -g`), no one text to match.
+- **A null text given to a member of `String` or `StringBuilder`** is refused where the run
+  time's function meets it (`compareTo`, `regionMatches`, a pattern) and at `concat`, whose
+  wasm form traps at one. The rest take it (`deviations.md`): refused, they are +583 B raw,
+  -98 `gzip -9` in rest-controller's Worker (2026-12-24; the patch: `null/refused.py` of the
+  k95 artefacts), some 50 of them in the run time's functions, the rest at the call sites.
 - **Uncaught: the entry is `(%reporting-uncaught #'%java-uncaught-line (%host-exit 1) init.. start)`**
   ([error-handling.md](error-handling.md), "A program's own line"): `Exception in thread "main"
   <text>`, the location line (`  at File.java:4 in Uncaught.check(int,int)`: the interpreter

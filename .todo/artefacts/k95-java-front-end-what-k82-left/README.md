@@ -244,3 +244,8 @@ backends.
 | `calendar/Cal6.java` | The constructors' hours, what `getActualMaximum` leaves pending, `clear(int)` of one and of two fields | 4 of 720: `YEAR` or `MONTH` cleared with `DAY_OF_MONTH` |
 | `calendar/Cal4.java` | `isSet` and `clear(int)` after `getTime()`, which computes the instant alone under a JDK | 50 of 720 |
 | `calendar/Old.java` | `java.util.Date`'s and `java.sql`'s members of the fields, in five zones | 0 of 849 |
+| `null/Nul.java` | A null text given to `String`, `StringBuilder` and the parsing members | 14 of 47 (`String.concat` answers since 2026-12-24) |
+| `null/Order.java` | A null text beside a bad index | a JDK's answers alone |
+
+`null/refused.py JavaIntrinsics.java java.lisp` patches the two files so that every such member but
+`StringBuilder.replace` refuses a null: measured, not applied.
