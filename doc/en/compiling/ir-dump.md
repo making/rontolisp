@@ -60,15 +60,16 @@ $ rontolisp -e '(print (package-name (make-package "P")))' --dump-ir
 A compile reads the definition; the interpreter skips it and keeps its own, so the dump runs
 there as the source does. The program's own definition of such a name is never guarded.
 
-The round trip does not hold for every program. A dump does not carry:
+The round trip does not hold for every program. A dump does not read back as its program
+where the program has:
 
-- a change of the readtable: the dump is written in the standard syntax, and the forms that
-  switch stay in it;
+- a change of the readtable: the dump is written in the standard syntax, the forms that
+  switch stay in it, and the text is then read with the changed readtable;
 - a constant the printer cannot spell: a circular `#n=` literal, a function or class object
   inside a form (a long-form `define-method-combination`);
-- the program's macros, for the interpreter: a program that asks for them as it runs
-  (`macro-function`, `macroexpand`, `compile` of a name) answers differently there. A compile
-  of the dump keeps them.
+- macros it asks for as it runs (`macro-function`, `macroexpand`, `compile` of a name): the
+  dump holds no macro definition, so the interpreter answers differently from the source. A
+  compile of the dump answers as a compile of the source does.
 
 The library splices a program triggers ride the dump too, so a dump of a program using
 `scheme` or `vec:` carries their definitions ahead of the program's own forms. A library's

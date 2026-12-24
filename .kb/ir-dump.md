@@ -71,9 +71,10 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
   the front end reports what the splice defined (`CompileFrontend.Result.preludeFunctions`), the
   splice defines nothing the program defines and stands ahead of it, so only the FIRST
   top-level defun of a reported name is guarded; the program's own `make-package` never is.
-  The IR is untouched: compiled outputs are byte-identical to the tree without it (2026-12-24,
-  against integration `fe03b5eb5`: the classes and modules of six programs, the Workers
-  `hello-java` 2,742 / 1,593 gzip -9 and `httpbin` 124,592 / 55,284). Rejected: a marker in
+  The IR is untouched: compiled outputs are byte-identical to the tree without the dump's
+  changes (2026-12-24, `5526f669a` against itself with their main sources reverse-applied: the
+  classes, modules and components of seven programs, 13 files; the Workers `hello-java`
+  2,742 / 1,593 gzip -9 with its glue and `httpbin` 123,673 / 55,028). Rejected: a marker in
   the IR for every such entry (a quoted name roots the defun in `LibraryDefunPruner`, and
   `StartupImage`, which runs the module's own definitions on purpose, would stop at it);
   keeping the native by name in the interpreter (a program's own `(defun make-package ...)`
