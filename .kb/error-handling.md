@@ -1226,6 +1226,7 @@ type T` with the type the operator requires, as a catchable `type-error` answeri
 | Form | Report |
 | --- | --- |
 | `(car 5)`, `(first 5)` / `(cdr "s")`, `(rest 5)` | `CAR: ... 5 ... LIST` / `CDR: ...` |
+| `(getf 5 :a)`, `(getf '(:a . 1) :b)` / `(getf '(:a . 1) :a)` | `CDR: ... LIST` / `CAR: ...` ([getf-runtime.md](getf-runtime.md)) |
 | `(nth nil l)`, `(nthcdr 1.5 l)` | `NTHCDR: ... INTEGER` |
 | `(aref v nil)`, `(svref v nil)` | `AREF: ... INTEGER` |
 | `(setf (aref v nil) x)`, `(setf (aref #d(1.0) 0) "x")` | `(SETF AREF): ... INTEGER` / `... REAL` |

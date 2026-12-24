@@ -2447,7 +2447,8 @@ final class WasmExprCompiler {
 			case LispNames.GO -> WasmTagbodyCompiler.compileGo(cons, ctx);
 			case LispNames.PRINT_UNREADABLE_OBJECT ->
 				compileExpansion(LispMacroExpander.expandPrintUnreadableObject(cons,
-						ctx.functions.containsKey(LispNames.PRINT_NOT_READABLE_INTERNAL)), ctx, tail);
+						ctx.functions.containsKey(LispNames.PRINT_NOT_READABLE_INTERNAL),
+						ctx.closRegistry.textWriter()), ctx, tail);
 			case LispNames.DO_EXTERNAL_SYMBOLS ->
 				compileExpansion(LispMacroExpander.expandDoSymbols(cons, true), ctx, tail);
 			case LispNames.DO_SYMBOLS -> compileExpansion(LispMacroExpander.expandDoSymbols(cons, false), ctx, tail);
@@ -2567,7 +2568,8 @@ final class WasmExprCompiler {
 			case LispNames.ASSOC -> compileExpansion(LispMacroExpander.expandAssoc(cons), ctx, tail);
 			case LispNames.ASSOC_IF -> compileExpansion(LispMacroExpander.expandAssocIf(cons), ctx, tail);
 			case LispNames.RASSOC_IF -> compileExpansion(LispMacroExpander.expandRassocIf(cons), ctx, tail);
-			case LispNames.GETF -> compileExpansion(LispMacroExpander.expandGetf(cons), ctx, tail);
+			case LispNames.GETF -> compileExpansion(callsSharedGetf(ctx) ? LispMacroExpander.expandSharedGetf(cons)
+					: LispMacroExpander.expandGetf(cons), ctx, tail);
 			case LispNames.EVERY -> compileExpansion(LispMacroExpander.expandEvery(cons), ctx, tail);
 			case LispNames.SOME -> compileExpansion(LispMacroExpander.expandSome(cons), ctx, tail);
 			case LispNames.REMOVE -> compileExpansion(LispMacroExpander.expandRemove(cons), ctx, tail);
@@ -3473,6 +3475,18 @@ final class WasmExprCompiler {
 	// (let ((var init)) body)
 	private static LispCons ieee754Let(LispSymbol var, LispVal init, LispVal body) {
 		return list(new LispSymbol(LispNames.LET), list(list(var, init)), body);
+	}
+
+	/**
+	 * Whether a {@code getf} is a call of {@code %getf-runtime} rather than a loop of its
+	 * own, in a module that holds the helper: at the size levels, and at every level in
+	 * the functions of the runtime that hold many, the keyword parsing of a built-in's
+	 * wrapper most of all. At the others the program's keep the loop, the faster there
+	 * (.kb/getf-runtime.md).
+	 */
+	private static boolean callsSharedGetf(WasmLispCompiler.Ctx ctx) {
+		return ctx.functions.containsKey(LispNames.GETF_RUNTIME) && (ctx.optimize.prefersSizeOverSpeed()
+				|| ctx.declinesSpeedTrades || ctx.writtenIn != null && ctx.getfCallers.contains(ctx.writtenIn));
 	}
 
 }
