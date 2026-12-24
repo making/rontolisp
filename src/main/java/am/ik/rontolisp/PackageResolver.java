@@ -3288,7 +3288,7 @@ public final class PackageResolver {
 		}
 		LispVal nameOrHeader = nameCell.car();
 		LispVal name = nameOrHeader instanceof LispCons given ? given.car() : nameOrHeader;
-		if (!(name instanceof LispSymbol nameSym) || nameSym.isKeyword() || namesInternPackage(nameOrHeader)) {
+		if (!(name instanceof LispSymbol nameSym) || namesInternPackage(nameOrHeader)) {
 			return resolved;
 		}
 		PackageRegistry.QualifiedName qn = nameSym.qualifiedName();

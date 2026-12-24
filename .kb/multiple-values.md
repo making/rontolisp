@@ -374,8 +374,6 @@ LAST. Remaining difference from SBCL 2.2.9: `print` omits CL's leading newline /
 ## Documented deviations
 - A program's own `defun` of a `cl` function name answering several values is one value on the
   compile paths ("A tail settles the channel", residue).
-- `uiop:call-with-temporary-file` (so `with-temporary-file`) and `uiop:safe-read-from-string` answer
-  the primary value only.
 
 ## Wiring points
 `FreeVarAnalyzer` both walks (expand before walking); `UserMacroExpander.expandAll` +

@@ -2288,6 +2288,12 @@ public final class LispNames {
 	public static final String CHECK_STREAM_RUNTIME = "%CHECK-STREAM-RUNTIME";
 
 	/**
+	 * The shared {@code close} a wasm program of two sites or more calls,
+	 * {@code (%close-runtime stream)} ({@code LispMacroExpander.closeRuntimeWrapper}).
+	 */
+	public static final String CLOSE_RUNTIME = "%CLOSE-RUNTIME";
+
+	/**
 	 * {@code (%closed-stream-error stream)}: what {@link #CHECK_STREAM_RUNTIME} signals
 	 * on a closed stream, lowered like {@code %file-error}
 	 * ({@code LispMacroExpander.lowerClosedStreamError}). Only the helper spells it.
@@ -3584,6 +3590,14 @@ public final class LispNames {
 	 * directly and never see it.
 	 */
 	public static final String PACKAGE_ERROR_INTERNAL = "%PACKAGE-ERROR";
+
+	/**
+	 * The {@code (%no-such-package operator designator)} signal of the package walks, the
+	 * package queries and {@code package-name} for a designator that names no package: a
+	 * {@code package-error} whose {@code package} slot holds the designator as given. A
+	 * prelude defun on the compiled backends, a native on the interpreter.
+	 */
+	public static final String NO_SUCH_PACKAGE_INTERNAL = "%NO-SUCH-PACKAGE";
 
 	/**
 	 * The {@code (%symbol-in-package name package)} prelude helper a compiled

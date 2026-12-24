@@ -77,7 +77,7 @@ a real one. A value the HOST hands over is not an invention.
 | slot | behaviour |
 | --- | --- |
 | `fd_write` | SINK: `*nwritten = iovs[0].len`, errno 0; a host import under `--host-output` |
-| `environ_sizes_get` / `environ_get` | EMPTY environment: 0 vars, 0 bytes, errno 0 |
+| `environ_sizes_get` / `environ_get` | EMPTY environment: 0 vars, 0 bytes, errno 0; no caller, `_getenv` is a nil body |
 | `path_open` | errno 44 `ENOENT` |
 | `fd_close` / `fd_readdir` | errno 8 `EBADF` |
 | `random_get` | SplitMix64 over `RANDOM_STATE_ADDR`; a host import under `--host-random` |

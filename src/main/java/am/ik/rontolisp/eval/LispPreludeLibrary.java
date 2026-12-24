@@ -2342,7 +2342,7 @@ public final class LispPreludeLibrary {
 		SOURCES.put(LispNames.PACKAGE_NAME, """
 				(defun package-name (%pn-pkg)
 				  (let ((%pn-s (%string (or (find-package %pn-pkg)
-				                           (error "PACKAGE-NAME: no package named ~A" %pn-pkg)))))
+				                           (%no-such-package "PACKAGE-NAME" %pn-pkg)))))
 				    (cond ((string= %pn-s "CL") "COMMON-LISP")
 				          ((string= %pn-s "CL-USER") "COMMON-LISP-USER")
 				          (t %pn-s))))
@@ -2350,8 +2350,7 @@ public final class LispPreludeLibrary {
 		// package-shadowing-symbols: a runtime package's shadowing members (its entry's
 		// fifth cell names them), a read/compile-time package's baked shadows (the
 		// defpackage :shadow / :shadowing-import-from names, spelled as the symbols
-		// they resolve to). The interpreter answers from its live registry instead. An
-		// unknown designator signals through package-name, exactly as it does there.
+		// they resolve to). The interpreter answers from its live registry instead.
 		SOURCES.put(LispNames.PACKAGE_SHADOWING_SYMBOLS, """
 				(defun package-shadowing-symbols (%pss-pkg)
 				  (let* ((%pss-s (%string %pss-pkg))
@@ -2362,7 +2361,9 @@ public final class LispPreludeLibrary {
 				        (let ((%pss-row (%baked-package-find %pss-s)))
 				          (if %pss-row
 				              (mapcar (lambda (%pss-sp) (intern %pss-sp)) (%split-packed (seventh %pss-row)))
-				              (progn (package-name %pss-pkg) nil))))))
+				              (if (find-package %pss-pkg)
+				                  nil
+				                  (%no-such-package "PACKAGE-SHADOWING-SYMBOLS" %pss-pkg)))))))
 				""");
 		// shadow / shadowing-import / unintern: the member-table mutations, over the
 		// %runtime-packages% entries through %runtime-package-op (a read/compile-time
@@ -2586,6 +2587,14 @@ public final class LispPreludeLibrary {
 						               nil))
 						          (t t))))
 						""");
+		// %no-such-package: one signal a program, whatever it walks or asks. The slot
+		// holds the designator as given, as SBCL's does: a keyword of the upcased name
+		// costs a wasm module string-upcase's tables. The interpreter binds a native.
+		SOURCES.put(LispNames.NO_SUCH_PACKAGE_INTERNAL,
+				"""
+						(defun %no-such-package (%nsp-op %nsp-pkg)
+						  (%package-error %nsp-pkg (%string-concat %nsp-op (%string-concat ": no such package: " (%string %nsp-pkg)))))
+						""");
 		// %package-iterator-entries: the (symbol status package) triples behind
 		// with-package-iterator, over the %do-symbols-list universe. A runtime entry's
 		// member table carries the status; a baked row answers :external from its
@@ -2599,11 +2608,10 @@ public final class LispPreludeLibrary {
 						(defun %package-iterator-entries (%pie-pkgs %pie-types)
 						  (let ((%pie-acc nil))
 						    (dolist (%pie-p (if (listp %pie-pkgs) %pie-pkgs (list %pie-pkgs)) (nreverse %pie-acc))
-						      (let* ((%pie-k (find-package %pie-p))
-						             (%pie-e (if %pie-k (%runtime-package-find (%string %pie-k)) nil))
-						             (%pie-ext (if %pie-k (%do-symbols-list %pie-k t "WITH-PACKAGE-ITERATOR") nil)))
-						        (if (null %pie-k)
-						            (error "WITH-PACKAGE-ITERATOR: no package named ~A" %pie-p))
+						      ;; The walk of the externals signals for a designator that names no package.
+						      (let* ((%pie-ext (%do-symbols-list %pie-p t "WITH-PACKAGE-ITERATOR"))
+						             (%pie-k (find-package %pie-p))
+						             (%pie-e (%runtime-package-find (%string %pie-k))))
 						        (dolist (%pie-s (%do-symbols-list %pie-k nil "WITH-PACKAGE-ITERATOR"))
 						          (let ((%pie-st (cond (%pie-e (%runtime-member-status %pie-e (%symbol-name %pie-s)))
 						                               ((member %pie-s %pie-ext) :external)
@@ -2695,9 +2703,7 @@ public final class LispPreludeLibrary {
 				  ;; order.
 				  (let ((%dsl-p (find-package %dsl-pkg))
 				        (%dsl-acc nil))
-				    (if (null %dsl-p)
-				        ;; A constant control string: a computed one brings the renderer.
-				        (error "~A: no package named ~A" %dsl-op %dsl-pkg))
+				    (if (null %dsl-p) (%no-such-package %dsl-op %dsl-pkg))
 				    ;; The baked rows carry each universe as one packed string
 				    ;; (quoted symbols would trip the backends' reference scans
 				    ;; and grow the top-level body past the wasmtime bound);
@@ -3323,23 +3329,21 @@ public final class LispPreludeLibrary {
 		// The uniqueness rule behind uiop:with-temporary-file: create the directory,
 		// then draw random names until one names nothing. Deliberately NOT seeded from
 		// the clock -- (random n) is the one entropy source every backend shares. The
-		// name is PREFIX, the draw, SUFFIX and .TYPE, inside DIR unless PREFIX is an
-		// absolute path itself (upstream's ensure-absolute-pathname of the prefix:
-		// cffi-toolchain names its temporary beside the file it stands for).
+		// name is PREFIX, the draw, SUFFIX and .TYPE, inside DIR (a directory's
+		// namestring) unless PREFIX is an absolute path itself (upstream's
+		// ensure-absolute-pathname of the prefix: cffi-toolchain names its temporary
+		// beside the file it stands for).
 		SOURCES.put(LispNames.TEMP_FILE_NAME, """
 				(defun %temp-file-name (%tfn-dir %tfn-prefix %tfn-suffix %tfn-type)
 				  (let* ((%tfn-p (or %tfn-prefix "tmp"))
-				         (%tfn-d (if (and (plusp (length %tfn-p)) (char= (char %tfn-p 0) #\\/))
-				                     ""
-				                     (namestring (uiop/pathname:ensure-directory-pathname
-				                                  (or %tfn-dir (uiop/stream:default-temporary-directory))))))
-				         (%tfn-t (if %tfn-type (concatenate 'string "." %tfn-type) ""))
+				         (%tfn-b (if (and (plusp (length %tfn-p)) (char= (char %tfn-p 0) #\\/))
+				                     %tfn-p
+				                     (concatenate 'string %tfn-dir %tfn-p)))
+				         (%tfn-e (concatenate 'string %tfn-suffix (if %tfn-type ".") %tfn-type))
 				         (%tfn-n nil))
-				    (ensure-directories-exist (concatenate 'string %tfn-d %tfn-p))
+				    (ensure-directories-exist %tfn-b)
 				    (do () (%tfn-n %tfn-n)
-				      (let ((%tfn-c (concatenate 'string %tfn-d %tfn-p
-				                                 (write-to-string (random 1000000000))
-				                                 (or %tfn-suffix "") %tfn-t)))
+				      (let ((%tfn-c (concatenate 'string %tfn-b (write-to-string (random 1000000000)) %tfn-e)))
 				        (unless (probe-file %tfn-c) (setq %tfn-n %tfn-c))))))
 				""");
 		// The uiop/stream designator tables (.kb/uiop.md): upstream defines
@@ -7122,7 +7126,7 @@ public final class LispPreludeLibrary {
 			LispNames.UNINTERN, LispNames.MAKE_PACKAGE, LispNames.DELETE_PACKAGE, LispNames.RENAME_PACKAGE,
 			LispNames.PACKAGE_NICKNAMES, LispNames.PACKAGE_ITERATOR_ENTRIES_INTERNAL,
 			LispNames.PACKAGE_SPELLING_NORMALIZE_INTERNAL, LispNames.DO_SYMBOLS_LIST_INTERNAL,
-			LispNames.DUMP_IMAGE_PRIMITIVE, LispNames.MAKE_INSTANCES_OBSOLETE,
+			LispNames.NO_SUCH_PACKAGE_INTERNAL, LispNames.DUMP_IMAGE_PRIMITIVE, LispNames.MAKE_INSTANCES_OBSOLETE,
 			LispNames.DOUBLE_SPELLED_INTERNAL_QUALIFIED, LispNames.DOUBLE_SPELLED_P_INTERNAL_QUALIFIED,
 			LispNames.RONTOLISP_PKG + "::" + LispNames.FUNCTION_LAMBDA_LIST_INTERNAL,
 			LispNames.RONTOLISP_PKG + "::" + LispNames.PRIN1_KEEPING_FLOAT_SPELLING_INTERNAL,
@@ -7466,7 +7470,7 @@ public final class LispPreludeLibrary {
 	public static List<LispVal> process(List<LispVal> program, Features features,
 			java.util.@Nullable Set<String> definedNames) {
 		// uiop rides this pass. The two libraries are mutually dependent -- a uiop body
-		// calls namestring / pathname / directory here, and %temp-file-name below calls
+		// calls namestring / pathname / directory here, and %call-with-input below calls
 		// uiop back -- so they are ONE pass with a fixed order, and every pipeline that
 		// splices the prelude needs both. Splicing uiop first is what lets the selection
 		// below see the prelude names its bodies reach. The program's resolution is the
@@ -8034,6 +8038,11 @@ public final class LispPreludeLibrary {
 			return mutatesPackages(spelled) && (spelled.spells(LispNames.EXPORT) || spelled.spells(LispNames.UNEXPORT)
 					|| spelled.spells(LispNames.IMPORT) || spelled.spells(LispNames.USE_PACKAGE)
 					|| spelled.spells(LispNames.UNUSE_PACKAGE));
+		}
+		// %no-such-package: the package queries' lowering calls it, from inside the
+		// expression compilers.
+		if (LispNames.NO_SUCH_PACKAGE_INTERNAL.equals(entry)) {
+			return spelled.spells(LispNames.PACKAGE_USE_LIST) || spelled.spells(LispNames.PACKAGE_USED_BY_LIST);
 		}
 		// %package-iterator-entries: the with-package-iterator expansion calls it, and
 		// the expansion happens inside the expression compilers, after this pass.

@@ -1085,10 +1085,14 @@ On all four backends (`macro/generic-functions.lisp`, `GenericFunctions`): `ensu
   runtime, which a precompiled definition would read in the program's package ("Precompiled
   definitions").
 - **`find-method`/`remove-method` take the generic's function** (`%gf-designated`; Drei's
-  `lisp-syntax-swine.lisp` removes a method through `#'name`).
+  `lisp-syntax-swine.lisp` removes a method through `#'name`). `find-method` searches the metaobject's
+  methods, then the `defmethod`s the dispatcher was generated from (`%gf-static-table`), and signals on a
+  specializer count that is not the generic's (CLHS; ci-spec `generic-function-protocol`). One such form
+  in the ANSI suite's `universe.lsp` stood ahead of `*UNIVERSE*`: 491 tests in 16 chapters errored
+  behind it (interpreter, 2026-12-25).
 - **`compute-applicable-methods`** sorts as `%dynamic-dispatch` does, newest first between equals as
   SBCL. `%gf-static-methods` (`LispMacroExpander.staticMethodsForm`) has arms only in a program
-  naming `compute-applicable-methods` (they keep every generic alive). No dispatcher consults it, so
+  naming `compute-applicable-methods` or `find-method` (they keep every generic alive). No dispatcher consults it, so
   a method on it changes only what its caller sees (McCLIM's `:around`, "Out of scope"). Once `ensure-generic-function` has installed the metaobject as the name's function, `#'name` is no longer the dispatcher the `%gf-static-methods` arms test with `eq`, so the Lisp side asks with the metaobject too (ci-spec `compute-applicable-methods-of-a-generic-with-a-run-time-method`). A function
   that is no generic answers nil where SBCL signals. Trap: the walk records a dispatcher under the
   normalized `PKG::NAME` while an exported generic keeps `PKG:NAME` (fset's `compare` answered 0
@@ -1194,8 +1198,7 @@ offending form (`JvmLispCompiler` chunk-loop wrapper).
 - **A generic's VALUE is still a plain function** (`#'g`, a literal `fdefinition`) outside the
   generic-function protocol: access's `etypecase` takes the function arm, trivia's
   `unary-function-p` its test-call arm. Unserved consumers in the local Quicklisp cache:
-  moptilities' method side, cl-store, trivial-arguments, documentation-utils, clunit2, in-nomine
-  (`find-method` of a `defmethod`'s method, which only a generic naming its metaobject classes lists).
+  moptilities' method side, cl-store, trivial-arguments, documentation-utils, clunit2, in-nomine.
 - **McCLIM (interpreter)**: `(ql:quickload :clim)` loads (`clim-core`, `drei-mcclim`) in under 3
   minutes and a 46-form exercise answers as SBCL 2.2.9 but for addresses and five error wordings;
   nothing needing a port was run. Its `compute-applicable-methods :around` has no effect (harmless

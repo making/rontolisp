@@ -1,43 +1,24 @@
 # 27 - WASM GC backend: linear-memory string heap (OOB on large allocation / never freed)
 
-## STATUS: core issue RESOLVED. Only 2 bounded single-read I/O bump sites remain unguarded.
+Difficulty: Low
 
-The GC backend kept string BYTES in a shared linear bump heap at `HEAP_PTR_ADDR`
-(cons/closures/symbols-as-structs are GC objects, not linear). Two problems:
-**(a)** it never grew, so a program allocating past the initial memory trapped
-"memory access out of bounds"; **(b)** it never freed, so it grew without bound
-(a resident reactor building strings across calls -- the *cumulative* symptom,
-reproduced by `examples/browser/rainbow/rainbow.lisp`'s O(n^2) concatenate).
+**Status (2026-12-25): the implementation is complete. What remains is only the removal of this file
+and its history row (status `completed`, model `claude-opus-5-6`); the removal waits for the user's
+decision. Nothing here is left to implement.**
 
-Both are now fixed:
+Done, in 252c61cd2 and 2084fe0f8:
 
-- **(a) grow-on-demand** (2026-06-29): `WasmEmitHelper.emitGrowHeapTo(w, pushTop)`
-  -- a pure-stack "grow if it doesn't cover `top`" guard (no new local/function, so
-  the `FUNC_*` indices + component blobs stay valid). Emitted at the string
-  builders (`emitBuildCore`, `buildToStringBody`, `buildWriteStrBody` capture,
-  `buildStrFromMemBody`, `__ronto_alloc`, `_str_to_mem`, `_intern` pool copy).
-- **(b) no-more-leak** (landed as commit `6c32b12`, 2026-07-07): string bytes moved onto the wasm-GC
-  heap (`$str_bytes` arrays); `HEAP_PTR` is now a STACK pointer -- runtime string
-  builds assemble in a reused scratch and POP it (id = a monotonic counter, not the
-  offset). So string building no longer advances `HEAP_PTR`. Verified bounded/steady
-  linear memory across N=200000 builds. Details: `.kb/wasm-gc-strings.md`.
+- `getenv` and the program arguments are read at the size they have (they were cut to fixed 16 KiB
+  windows: a value was wrong from byte 57,329, an argument from byte 24,566).
+- `read-line` was guarded in its loop already; the write of an empty line's quotes at the very end of
+  the memory was not, and trapped.
+- A computed `load` reads block by block and grows as it goes (450 KB trapped on Preview 1, 4.5 MB on
+  the component too).
+- Every guard is a call of one function, `_grow`.
 
-## Remaining (low priority): 2 unguarded single-allocation bump sites
+Pinned by `WasmLispCompilerIntegrationTest#heapGrowsForStringsLargerThanInitialMemory`,
+`uiopImageTheCommandLineCompilesAndRuns`, `loadMultipleForms` and `ReadLineValuesFixture`. The rules
+and the numbers are in `.kb/wasm-gc-strings.md` ("HEAP_PTR is a stack pointer; identity is a counter").
 
-A SINGLE value larger than the current linear size can still OOB at these two
-sites, which assemble bytes inline WITHOUT an `emitGrowHeapTo` guard (both bounded
-single I/O reads, unlikely to exceed memory in one call):
-
-- `WasmGetenvRuntimeBuilder.build` -- the getenv value copy (0 guards).
-- `WasmRuntimeBuilder.buildReadLineBody` -- the `fd_read` byte-at-a-time line assembly.
-
-(The fetch response string used to be a third site. `WasmFetchRuntimeBuilder` was
-deleted in commit `00aef99`, and the current component fetch path --
-`WasmComponentImportCompiler.emitStageStringParam` -- IS guarded via
-`emitGrowHeapTo`.)
-
-Fix: add `emitGrowHeapTo` at each bump (trivial; the string builders + `_str_to_mem`
-are the pattern; `NoGcWasmCompiler.allocBody` is the `--no-gc` reference). Then
-re-verify all four backends + native + the component path (byte-sensitive).
-
-Related: `.kb/wasm-gc-strings.md` (the leak fix + representation).
+The one part of the title that still holds, a string stream's record and an input stream's copy of its
+source, is an item of its own: `p51`.
