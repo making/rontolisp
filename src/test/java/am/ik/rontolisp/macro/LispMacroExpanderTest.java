@@ -834,18 +834,21 @@ class LispMacroExpanderTest {
 		// A program without the run-time support reads the type as it is and builds a
 		// general vector.
 		assertThat(LispMacroExpander.expandListAsSequence(asSequence, name -> false, false, false).print())
-			.contains("(COERCE __SEQ_RES 'VECTOR)")
+			.contains("(COERCE |__seq_res| 'VECTOR)")
 			.doesNotContain("%DEFTYPE-ALIAS")
 			.doesNotContain("MAKE-ARRAY");
 		// The alias resolver is there for every form that reads a result type where it
 		// runs, and for no literal one.
-		String alias = "(deftype octets () '(vector (unsigned-byte 8))) (defun f (ty g x) %s)";
+		String program = "(deftype octets () '(vector (unsigned-byte 8))) (defun f (ty g x) %s) (f 'octets #'1+ '(1))";
 		for (String reading : List.of("(map ty g x)", "(funcall #'map ty g x)", "(make-sequence ty 2)",
 				"(funcall #'make-sequence ty 2)", "(eval '(map 'octets #'1+ x))")) {
-			assertThat(expanded(alias.formatted(reading)).toString()).as(reading).contains("DEFUN %DEFTYPE-ALIAS ");
+			assertThat(expanded(program.formatted(reading))).as(reading)
+				.extracting(LispVal::print)
+				.anyMatch(form -> form.startsWith("(DEFUN %DEFTYPE-ALIAS "));
 		}
-		assertThat(expanded(alias.formatted("(list (map 'octets g x) (make-sequence 'octets 2))")).toString())
-			.doesNotContain("%DEFTYPE-ALIAS");
+		assertThat(expanded(program.formatted("(list (map 'octets g x) (make-sequence 'octets 2))")))
+			.extracting(LispVal::print)
+			.noneMatch(form -> form.contains("%DEFTYPE-ALIAS"));
 	}
 
 	@Test

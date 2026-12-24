@@ -565,8 +565,8 @@ class LispEvaluatorTest {
 	@Test
 	void evalMapRejectsUnsupportedResultType() {
 		assertThat(eval("(map 'vector #'1+ '(1 2 3))").print()).isEqualTo("#(2 3 4)");
-		assertThatThrownBy(() -> eval("(map 'hash-table #'1+ '(1 2 3))"))
-			.isInstanceOf(UnsupportedOperationException.class);
+		assertThat(eval("(handler-case (map 'hash-table #'1+ '(1 2 3)) (type-error (e) (type-error-datum e)))").print())
+			.isEqualTo("HASH-TABLE");
 	}
 
 	@Test
