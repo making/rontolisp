@@ -160,11 +160,11 @@
 
 ;; :end stays nil for the native built-in: it takes nil as "the whole buffer",
 ;; and a rank-2 packed float array has no length (.kb/binary-sequence-io.md).
-(defun rontolisp::%io-read-sequence (seq s &optional start end)
-  (rontolisp::%read-sequence-raw seq s :start (if start start 0) :end end))
+(defun rontolisp::%io-read-sequence (seq s start end)
+  (rontolisp::%read-sequence-raw seq s :start start :end end))
 
-(defun rontolisp::%read-sequence-future (seq s &optional start end)
-  (rontolisp::%read-sequence-raw seq s :start (if start start 0) :end end))
+(defun rontolisp::%read-sequence-future (seq s start end)
+  (rontolisp::%read-sequence-raw seq s :start start :end end))
 
-(defun rontolisp::%io-write-sequence (seq s &optional start end)
-  (rontolisp::%write-sequence-raw seq s :start (if start start 0) :end end))
+(defun rontolisp::%io-write-sequence (seq s start end)
+  (rontolisp::%write-sequence-raw seq s :start start :end end))

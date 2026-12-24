@@ -5,6 +5,7 @@ import java.util.Map;
 import java.util.Set;
 
 import am.ik.rontolisp.LispCons;
+import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
@@ -430,6 +431,10 @@ final class WasmSocketsRewrite {
 					: replaceHead(parts, IO_READ_LINE_EOF, context);
 		}
 		if (LispNames.READ_SEQUENCE.equals(head) || LispNames.WRITE_SEQUENCE.equals(head)) {
+			LispVal ordered = parts.size() > 3 ? LispMacroExpander.boundsInCallOrder(consOf(parts), 3) : null;
+			if (ordered != null) {
+				return walk(ordered, context);
+			}
 			List<LispVal> bounded = boundedSequenceArgs(parts);
 			if (bounded != null) {
 				if (LispNames.WRITE_SEQUENCE.equals(head)) {
@@ -502,16 +507,17 @@ final class WasmSocketsRewrite {
 	}
 
 	// (op seq stream [:start a] [:end b]) -> the POSITIONAL argument list the %io-*
-	// sequence dispatch defuns take, (op seq stream start end). A missing bound becomes
-	// nil (the defuns normalize it to 0 / (length seq), so the bound is computed on the
-	// same value the socket arm and the native fall-through both see). Returns null for
-	// any other shape -- a non-literal keyword or a stray positional argument -- leaving
-	// the call unrewritten so it errors under its public name.
+	// sequence dispatch defuns take, (op seq stream start end), for a call whose bounds
+	// stand once and in that order (boundsInCallOrder). A missing :start is 0 and a
+	// missing :end nil, the sequence's length: a nil start is the program's, which the
+	// arms refuse. Returns null for any other shape -- a non-literal keyword or a stray
+	// positional argument -- leaving the call unrewritten so it errors under its public
+	// name.
 	private static @org.jspecify.annotations.Nullable List<LispVal> boundedSequenceArgs(List<LispVal> parts) {
 		if (parts.size() < 3 || (parts.size() - 3) % 2 != 0) {
 			return null;
 		}
-		LispVal start = LispNil.INSTANCE;
+		LispVal start = new LispInteger(0);
 		LispVal end = LispNil.INSTANCE;
 		for (int i = 3; i < parts.size(); i += 2) {
 			if (!(parts.get(i) instanceof LispSymbol key)) {

@@ -3047,12 +3047,14 @@ would arm rows for slot names and layout tables.
   the servlet / WebMvc.fn / session Workers -74 to -94 KB; size-report's other rows and the
   ci-spec corpus's modules, which read with `eval`, unchanged).
 - **A package walk's spellings count as spelled** (`RuntimeNameProducers.packageWalkSpellings`):
-  the baked package table carries each universe as one packed string that `%split-packed` decodes
-  and `intern`s at run time (`do-symbols`, `apropos-list`, ...), so a program defining that decoder
+  the baked package table carries each universe a walk may read as one packed string that `%split-packed`
+  decodes and `intern`s at run time (`do-symbols`, `apropos-list`, ...), so a program defining that decoder
   holds every packed spelling and its member name; otherwise a walk symbol naming a defun nothing
   else spelled is undefined on the compiled backends only. `mayReachTrig` reads the same set. Pin:
   `PackageWalkDesignatorFixture` (interpreter, JVM, P1, component). What it costs wasm: a program with the
-  decoder and one call a symbol may arrive at (next section) holds every function of `cl`, 125 KB raw.
+  decoder and one call a symbol may arrive at (next section) holds every function of `cl`, 125 KB raw --
+  where a walk may read `cl`'s row, not where every walk names another package (`.kb/packages.md`,
+  "Runtime tier").
 - **A gensym's prefix is no spelling**: neither backend emits the `"#:G"` prefix through
   `compileStringLiteral` (with a builder present the `#:member` probe would arm any defun named `G`).
 - **The five widened spellings apply only while the program contains a symbol BUILDER at all** --
