@@ -2594,10 +2594,11 @@ public final class WasmLispCompiler implements LispCompiler {
 	// _vec_sync ((ref null eq) cell) -> (ref null eq): gives the cell of a general array
 	// its storage and meta fields -- the header's own when the array is rank 1 with
 	// storage of its own, else null -- and answers the cell
-	// (WasmArrayRuntimeBuilder.buildVecSyncBody). The fields' one writer: called where an
-	// array is made and wherever one's dimensions, storage or header are replaced. Reuses
-	// the unary callable signature; appended after the last fixed helper so no index
-	// above shifts, and shaken with its sites.
+	// (WasmArrayRuntimeBuilder.buildVecSyncBody). Called where an array is made, but by
+	// _vec_of and _charvec_of, whose cell is made with its fields, and wherever one's
+	// dimensions, storage or header are replaced. Reuses the unary callable signature;
+	// appended after the last fixed helper so no index above shifts, and shaken with its
+	// sites.
 	static final int FUNC_VEC_SYNC = FUNC_SLEEP_MS + 1;
 
 	// _file_stat ((ref null eq) path, follow) -> (ref null eq): what the host's stat or
@@ -2640,7 +2641,8 @@ public final class WasmLispCompiler implements LispCompiler {
 	// The bulk primitives (WasmBulkRuntimeBuilder): _str_split, _str_join and _sort_keys,
 	// the wasm halves of %string-split, %string-join and %sort-by-keys, and _str_cat,
 	// what a chain of %string-concat compiles to (WasmStringConcatCompiler), and
-	// _vec_of and _vec_put, what a vector call compiles to (WasmArrayCompiler) --
+	// _vec_of and _vec_put, what a vector call compiles to (WasmArrayCompiler), and
+	// _list_to_vec, the wasm half of %seq-list-to-vector --
 	// WasmBulkRuntimeBuilder.FUNC_COUNT functions at FUNC_BULK_BASE + the builder's
 	// offsets. Each reuses a TYPE_CALLABLE_BASE signature, so no type is added; appended
 	// after the last fixed helper so no index above shifts, and shaken from a module
@@ -2734,9 +2736,10 @@ public final class WasmLispCompiler implements LispCompiler {
 	// storage, (mut (ref null TYPE_CONS)) meta}. The two fields behind the value are a
 	// general rank-1 array's with storage of its own -- its buckets array and its
 	// (fillPointer . (adjustable . offset)) cons, the ones its header holds -- and null
-	// in every other cell (WasmArrayRuntimeBuilder.buildVecSyncBody is their one
-	// writer): an element access and a length read them behind one cast of the array
-	// (WasmArrayCompiler.emitSimpleVectorAccess, WasmLengthCompiler).
+	// in every other cell (written by WasmArrayRuntimeBuilder.buildVecSyncBody, or made
+	// with the cell by WasmBulkRuntimeBuilder.VEC_OF): an element access and a length
+	// read them behind one cast of the array (WasmArrayCompiler.emitSimpleVectorAccess,
+	// WasmLengthCompiler).
 	static final int TYPE_CELL = 5;
 
 	/** {@code TYPE_CELL}'s field holding a vector's storage, or null. */
@@ -10589,7 +10592,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				code.addFunction(WasmEmitHelper.buildAsF64Body());
 				// shared general-array element access bodies (FUNC_ARR_GET/FUNC_ARR_SET)
 				code.addFunction(WasmArrayRuntimeBuilder.buildArrGetBody(this.simd));
-				code.addFunction(WasmArrayRuntimeBuilder.buildArrSetBody(this.simd, this.usesIdentityHashTables));
+				code.addFunction(WasmArrayRuntimeBuilder.buildArrSetBody(this.simd));
 				// shared generic sequence-length dispatch body (FUNC_SEQ_LEN)
 				// (a non-sequence lands in _type_err_list under LENGTH in EH mode)
 				code.addFunction(WasmLengthCompiler.buildSeqLenBody(operandOpGlobalIndex,
@@ -10646,10 +10649,9 @@ public final class WasmLispCompiler implements LispCompiler {
 				// either-representation character index body (FUNC_STR_CHAR_REF)
 				code.addFunction(WasmStringRuntimeBuilder.buildStrCharRefBody(ehMode));
 				// string -> mutable character vector body (FUNC_STR_TO_CV)
-				code.addFunction(WasmStringRuntimeBuilder.buildStrToCvBody(this.usesIdentityHashTables));
+				code.addFunction(WasmStringRuntimeBuilder.buildStrToCvBody());
 				// mutable-result string/list subseq lane body (FUNC_SUBSEQ_STR)
-				code.addFunction(WasmStringRuntimeBuilder.buildSubseqStrBody(this.usesIdentityHashTables, ehMode,
-						subseqBoundsForLength));
+				code.addFunction(WasmStringRuntimeBuilder.buildSubseqStrBody(ehMode, subseqBoundsForLength));
 				// flipped-producer mutable-result wrap body (FUNC_TO_MUT_STR)
 				code.addFunction(WasmStringRuntimeBuilder.buildToMutStrBody());
 				// shared make-array dimension parse bodies

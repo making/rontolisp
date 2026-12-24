@@ -214,6 +214,22 @@ final class WasmArrayCompiler {
 			refNull(ctx);
 		}
 		int initSlot = setTemp(ctx);
+		int marker = elementTypeMarker(elementTypeCode);
+		if (integer != null && fpArg == null && adjArg == null && marker <= 1) {
+			// A general vector or a mutable string of a length of its own: the storage,
+			// and the shared maker of the array around it.
+			if (charVector) {
+				WasmEmitHelper.requireCharvecPossible(ctx, "a character-element-type make-array");
+			}
+			emitDimensionCheck(ctx, dimsSlot, integer);
+			getLocal(ctx, initSlot);
+			getLocal(ctx, dimsSlot);
+			WasmEmitHelper.castI31GetS(ctx);
+			arrayNew(ctx);
+			callFixed(ctx, WasmLispCompiler.FUNC_BULK_BASE
+					+ (marker == 0 ? WasmBulkRuntimeBuilder.VEC_OF : WasmBulkRuntimeBuilder.CHARVEC_OF));
+			return;
+		}
 		int dimsArrSlot = ctx.allocTemp();
 		int totalSlot = ctx.allocTemp(); // holds an i31-boxed total element count
 		emitParseDims(ctx, dimsSlot, dimsArrSlot, totalSlot, integer);
@@ -267,7 +283,7 @@ final class WasmArrayCompiler {
 		}
 		// A character array of any rank is the general array under one marker: which of
 		// them is a string is the rank's to say, a runtime fact _charvec_p asks.
-		i32Const(ctx, elementTypeMarker(elementTypeCode));
+		i32Const(ctx, marker);
 		boxI31(ctx);
 		WasmEmitHelper.emitNewCons(ctx);
 		WasmEmitHelper.emitNewCons(ctx);
@@ -1002,26 +1018,7 @@ final class WasmArrayCompiler {
 	private static void emitParseDims(WasmLispCompiler.Ctx ctx, int dimsSlot, int dimsArrSlot, int totalSlot,
 			WasmIntFusionCompiler.@Nullable Range integer) {
 		if (integer != null) {
-			int limit = (int) ClConstants.arraySizeLimit(true);
-			if (WasmEmitHelper.checksConsFields(ctx) && (integer.lo() < 0 || integer.hi() >= limit)) {
-				getLocal(ctx, dimsSlot);
-				ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-				ctx.writer.writeHeapType(Type.I31.code());
-				ctx.writer.write(Instruction.IF);
-				ctx.writer.write(Type.I32);
-				getLocal(ctx, dimsSlot);
-				WasmEmitHelper.castI31GetS(ctx);
-				i32Const(ctx, limit);
-				ctx.writer.write(Instruction.I32_GE_U);
-				ctx.writer.write(Instruction.ELSE);
-				i32Const(ctx, 1);
-				ctx.writer.write(Instruction.END);
-				ctx.writer.write(Instruction.IF, 0x40);
-				getLocal(ctx, dimsSlot);
-				WasmOperandTypes.emitCall(ctx, WasmLispCompiler.FUNC_ARR_DIMS);
-				ctx.writer.write(Instruction.UNREACHABLE);
-				ctx.writer.write(Instruction.END);
-			}
+			emitDimensionCheck(ctx, dimsSlot, integer);
 			getLocal(ctx, dimsSlot);
 			i32Const(ctx, 1);
 			arrayNew(ctx);
@@ -1063,6 +1060,32 @@ final class WasmArrayCompiler {
 		callFixed(ctx, WasmLispCompiler.FUNC_ARR_TOTAL);
 		setLocal(ctx, totalSlot);
 		ctx.writer.write(Instruction.END); // end outer if
+	}
+
+	// The check of emitParseDims over a dimension form proven an integer.
+	private static void emitDimensionCheck(WasmLispCompiler.Ctx ctx, int dimsSlot,
+			WasmIntFusionCompiler.Range integer) {
+		int limit = (int) ClConstants.arraySizeLimit(true);
+		if (!WasmEmitHelper.checksConsFields(ctx) || (integer.lo() >= 0 && integer.hi() < limit)) {
+			return;
+		}
+		getLocal(ctx, dimsSlot);
+		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		ctx.writer.writeHeapType(Type.I31.code());
+		ctx.writer.write(Instruction.IF);
+		ctx.writer.write(Type.I32);
+		getLocal(ctx, dimsSlot);
+		WasmEmitHelper.castI31GetS(ctx);
+		i32Const(ctx, limit);
+		ctx.writer.write(Instruction.I32_GE_U);
+		ctx.writer.write(Instruction.ELSE);
+		i32Const(ctx, 1);
+		ctx.writer.write(Instruction.END);
+		ctx.writer.write(Instruction.IF, 0x40);
+		getLocal(ctx, dimsSlot);
+		WasmOperandTypes.emitCall(ctx, WasmLispCompiler.FUNC_ARR_DIMS);
+		ctx.writer.write(Instruction.UNREACHABLE);
+		ctx.writer.write(Instruction.END);
 	}
 
 	// call $_arr_dims / $_arr_total and the other fixed-index runtime helpers.
@@ -2687,16 +2710,15 @@ final class WasmArrayCompiler {
 
 	/**
 	 * A rank-1 access of a general vector with storage of its own, inline, at the speed
-	 * levels: the array in {@code arrSlot} a cell whose storage field is set -- which
-	 * {@code _vec_sync} does for exactly that array
-	 * ({@link WasmArrayRuntimeBuilder#buildVecSyncBody}) -- and the boxed subscript in
-	 * {@code idxSlot} a fixnum below the storage's length. Then the element is read, or
-	 * with a {@code valSlot} the value in it stored and answered. Anything else --
-	 * another representation, a displaced view, another rank, a wide or out-of-range
-	 * subscript, a value that is no array -- runs {@code slow}, the access as the size
-	 * level makes it, which is what checks and reports. Two type tests, the cell's and
-	 * the subscript's, and no call: what the access cost was the type tests of the
-	 * dispatch over every representation, about a nanosecond each, and the live
+	 * levels: the array in {@code arrSlot} a cell whose storage field is set -- which it
+	 * is for exactly that array ({@link WasmArrayRuntimeBuilder#buildVecSyncBody}) -- and
+	 * the boxed subscript in {@code idxSlot} a fixnum below the storage's length. Then
+	 * the element is read, or with a {@code valSlot} the value in it stored and answered.
+	 * Anything else -- another representation, a displaced view, another rank, a wide or
+	 * out-of-range subscript, a value that is no array -- runs {@code slow}, the access
+	 * as the size level makes it, which is what checks and reports. Two type tests, the
+	 * cell's and the subscript's, and no call: what the access cost was the type tests of
+	 * the dispatch over every representation, about a nanosecond each, and the live
 	 * references each call spills ({@code .kb/adjustable-arrays.md}, "What an element
 	 * access costs"). The storage is held in the body's storage scratch, a local of its
 	 * own type; an async resume body, whose locals are spilled as {@code (ref null eq)},

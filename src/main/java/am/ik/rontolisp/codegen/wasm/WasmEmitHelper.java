@@ -898,7 +898,7 @@ final class WasmEmitHelper {
 
 	/**
 	 * Emits {@code struct.new TYPE_CELL} over the value on the stack, its storage and
-	 * meta fields null: the cell of an array gets them from {@code _vec_sync}
+	 * meta fields null: the cell of an array made so gets them from {@code _vec_sync}
 	 * ({@link WasmArrayRuntimeBuilder#buildVecSyncBody}) and of anything else never. The
 	 * cell's identity-hash slot rides behind the three exactly as the cons's does behind
 	 * the cdr.

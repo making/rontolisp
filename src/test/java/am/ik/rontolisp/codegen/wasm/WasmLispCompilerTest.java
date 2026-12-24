@@ -1622,6 +1622,14 @@ class WasmLispCompilerTest {
 		assertThat(marginalBytesPerSite("(position i *v*)")).isLessThan(150);
 		assertThat(marginalBytesPerSite("(find i *v* :start 1)")).isLessThan(150);
 		assertThat(marginalBytesPerSite("(parse-integer *v* :start i)")).isLessThan(150);
+		// A list becomes a vector by one loop over its cells into the storage the shared
+		// maker of vectors is given, so a program that has no array operator has none of
+		// the generic element accesses either: over the same program calling vector,
+		// measured 188, and 1,248 with the loop a defun's over (setf aref).
+		String program = "(defun f (l) (%s (mapcar #'1+ l)%s))(print (length (f (list 1 2))))";
+		assertThat(compiled(OptimizeLevel.DEFAULT, program.formatted("coerce", " 'vector")).length
+				- compiled(OptimizeLevel.DEFAULT, program.formatted("vector", "")).length)
+			.isLessThan(300);
 	}
 
 	@Test

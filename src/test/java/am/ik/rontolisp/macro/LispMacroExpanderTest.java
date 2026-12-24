@@ -831,9 +831,11 @@ class LispMacroExpanderTest {
 		// re-enter the routing forever, nor a map, whose string arms no value reaches:
 		// a sequence is read once, by %seq-to-list, and a string built once, by the
 		// helper whose backend's %reversed-chars-to-string answers its kind of string.
-		for (boolean buildsMutable : new boolean[] { true, false }) {
-			List<LispVal> helpers = LispMacroExpander.seqConversionWrappers(buildsMutable);
-			assertThat(helpers).hasSize(5);
+		// The vector's fill is a definition of the JVM's alone, wasm's a function of its
+		// runtime.
+		for (boolean wasm : new boolean[] { true, false }) {
+			List<LispVal> helpers = LispMacroExpander.seqConversionWrappers(wasm);
+			assertThat(helpers).hasSize(wasm ? 4 : 5);
 			String toList = helpers.get(0).print();
 			// The parameter names are spelled in lower case on purpose: the reader
 			// upcases, so a name in this shape cannot collide with anything the program
@@ -843,9 +845,9 @@ class LispMacroExpanderTest {
 			String toString = helpers.get(1).print();
 			String toFreshString = helpers.get(2).print();
 			String built = "(%CHECK-CHARACTER |__coerce_c| NIL)";
-			String builder = buildsMutable ? toFreshString : toString;
+			String builder = wasm ? toFreshString : toString;
 			assertThat(builder).contains("(%SEQ-TO-LIST ").contains(built).contains("(%REVERSED-CHARS-TO-STRING ");
-			assertThat(buildsMutable ? toString : toFreshString).isEqualTo(buildsMutable
+			assertThat(wasm ? toString : toFreshString).isEqualTo(wasm
 					? "(SETQ %SEQ-TO-STRING (LAMBDA (|%sts_x|) (IF (STRINGP |%sts_x|) |%sts_x| "
 							+ "(%NORMALIZE-STRING (%SEQ-TO-FRESH-STRING |%sts_x|)))))"
 					: "(SETQ %SEQ-TO-FRESH-STRING (LAMBDA (|%stf_x|) (IF (STRINGP |%stf_x|) |%stf_x| "
@@ -853,9 +855,11 @@ class LispMacroExpanderTest {
 			String toVector = helpers.get(3).print();
 			assertThat(toVector).startsWith("(SETQ %SEQ-TO-VECTOR (LAMBDA (|%stv_x|)");
 			assertThat(toVector).contains("(%SEQ-LIST-TO-VECTOR (%SEQ-TO-LIST |%stv_x|))");
-			assertThat(helpers.get(4).print()).startsWith("(SETQ %SEQ-LIST-TO-VECTOR (LAMBDA (|%ltv_l|)")
-				.contains("MAKE-ARRAY")
-				.contains("%ASET");
+			if (!wasm) {
+				assertThat(helpers.get(4).print()).startsWith("(SETQ %SEQ-LIST-TO-VECTOR (LAMBDA (|%ltv_l|)")
+					.contains("MAKE-ARRAY")
+					.contains("%ASET");
+			}
 			for (LispVal helper : helpers) {
 				assertThat(helper.print()).doesNotContain("(COERCE ").doesNotContain("(MAP ");
 			}

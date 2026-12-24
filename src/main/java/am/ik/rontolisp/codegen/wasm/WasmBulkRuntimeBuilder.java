@@ -101,7 +101,20 @@ final class WasmBulkRuntimeBuilder {
 	/** {@code _array_dims (array) -> list}: a fresh list of an array's dimensions. */
 	static final int ARRAY_DIMS = SIMPLE_ARRAY_KIND + 1;
 
-	static final int FUNC_COUNT = ARRAY_DIMS + 1;
+	/**
+	 * {@code _charvec_of (data) -> string}: {@link #VEC_OF} over characters, a mutable
+	 * string.
+	 */
+	static final int CHARVEC_OF = ARRAY_DIMS + 1;
+
+	/**
+	 * {@code _list_to_vec (list) -> vector}: the elements of a proper list as a fresh
+	 * general vector -- the WASM half of {@code %seq-list-to-vector}
+	 * ({@code .kb/seq-conversion-runtime.md}).
+	 */
+	static final int LIST_TO_VECTOR = CHARVEC_OF + 1;
+
+	static final int FUNC_COUNT = LIST_TO_VECTOR + 1;
 
 	/**
 	 * Which of {@code _lit_init}'s parts the block's function at an offset is.
@@ -169,7 +182,7 @@ final class WasmBulkRuntimeBuilder {
 	static int typeIndexOf(int i) {
 		return switch (i) {
 			case SPLIT, VEC_PUT -> WasmLispCompiler.TYPE_CALLABLE_BASE + 2;
-			case STR_DECODE, VEC_OF, SYM_NAME, REVERSED_CHARS_TO_STRING, ARRAY_DIMS ->
+			case STR_DECODE, VEC_OF, SYM_NAME, REVERSED_CHARS_TO_STRING, ARRAY_DIMS, CHARVEC_OF, LIST_TO_VECTOR ->
 				WasmLispCompiler.TYPE_CALLABLE_BASE;
 			case JOIN -> WasmLispCompiler.TYPE_CALLABLE_BASE + 1;
 			case SORT, CAT, COUNT -> WasmLispCompiler.TYPE_CALLABLE_BASE + 3;
@@ -223,29 +236,57 @@ final class WasmBulkRuntimeBuilder {
 			case CAT -> buildCat(flags.pairsJoined());
 			case COUNT -> buildCount();
 			case STR_DECODE -> WasmStringRuntimeBuilder.buildStrDecodeBody();
-			case VEC_OF -> buildVecOf(flags);
+			case VEC_OF -> buildVecOf(0, flags);
 			case VEC_PUT -> buildVecPut();
 			case SYM_NAME -> WasmSymbolApiRuntimeBuilder.buildSymbolName(flags.internLive(), flags.symbolNameCache());
-			case REVERSED_CHARS_TO_STRING -> buildReversedCharsToString(flags.identityHash());
+			case REVERSED_CHARS_TO_STRING -> buildReversedCharsToString();
 			case ARRAY_KIND -> WasmArrayKind.buildBody(flags.arrayKinds(), flags.simd());
 			case SIMPLE_ARRAY_KIND -> WasmArrayKind.buildSimpleBody();
 			case ARRAY_DIMS -> buildArrayDimensions(flags);
+			case CHARVEC_OF -> buildVecOf(1, flags);
+			case LIST_TO_VECTOR -> buildListToVector();
 			default -> throw new IllegalArgumentException("no bulk runtime function " + i);
 		};
 	}
 
-	// _vec_of (data): (dims . ((nil . (nil . 0)) . data)) and _vec_sync, the general
-	// vector of no fill pointer that (make-array n) builds, over the storage it is given.
-	private static byte[] buildVecOf(Flags flags) {
+	// _vec_of (data) and _charvec_of (data): (dims . ((nil . (nil . marker)) . data)),
+	// the
+	// general vector of no fill pointer that (make-array n) builds, over the storage it
+	// is
+	// given. Its cell names that storage and the meta cons, as _vec_sync would have it.
+	private static byte[] buildVecOf(int marker, Flags flags) {
 		Asm a = new Asm(1);
+		int meta = a.local(Kind.CONS);
 		a.get(0).refCast(ARR).arrayLen().i31().arrayNewFixed(ARR, 1);
-		a.refNull().refNull().i32(0).i31();
+		a.refNull().refNull().i32(marker).i31();
 		WasmEmitHelper.emitNewCons(a.w, flags.identityHash());
 		WasmEmitHelper.emitNewCons(a.w, flags.identityHash());
-		a.get(0);
+		a.tee(meta).get(0);
 		WasmEmitHelper.emitNewCons(a.w, flags.identityHash());
 		WasmEmitHelper.emitNewCons(a.w, flags.identityHash());
-		WasmEmitHelper.emitNewArrayCell(a.w, flags.identityHash());
+		a.get(0).refCast(ARR).get(meta);
+		if (flags.identityHash()) {
+			a.i32(0);
+		}
+		a.structNew(CELL);
+		return a.finish();
+	}
+
+	// _list_to_vec (list): the elements stored in the list's own order, and _vec_of. A
+	// list _seq_len counted is proper, so the walk's casts hold.
+	private static byte[] buildListToVector() {
+		Asm a = new Asm(1);
+		int data = a.local(Kind.ARR);
+		int i = a.local(Kind.I32);
+		a.get(0).call(WasmLispCompiler.FUNC_SEQ_LEN).unI31().arrayNewDefault(ARR).set(data);
+		a.block("stored").loop("store");
+		a.get(0).isNull().brIf("stored");
+		a.get(data).get(i).get(0).refCast(CONS).structGet(CONS, 0).arraySet(ARR);
+		increment(a, i);
+		a.get(0).refCast(CONS).structGet(CONS, 1).set(0);
+		a.br("store");
+		a.end().end();
+		a.get(data).call(WasmLispCompiler.FUNC_BULK_BASE + VEC_OF);
 		return a.finish();
 	}
 
@@ -494,12 +535,11 @@ final class WasmBulkRuntimeBuilder {
 	// caller's check, and outside EH mode, where that check is none, by the cast. No
 	// UTF-8 is written here: a caller that needs the immutable string has _charvec_to_str
 	// for it.
-	private static byte[] buildReversedCharsToString(boolean identityHash) {
+	private static byte[] buildReversedCharsToString() {
 		Asm a = new Asm(1);
 		int chars = a.local(Kind.ARR);
-		int n = a.local(Kind.I32);
 		int i = a.local(Kind.I32);
-		a.get(0).call(WasmLispCompiler.FUNC_SEQ_LEN).unI31().tee(n).tee(i).arrayNewDefault(ARR).set(chars);
+		a.get(0).call(WasmLispCompiler.FUNC_SEQ_LEN).unI31().tee(i).arrayNewDefault(ARR).set(chars);
 		a.block("stored").loop("store");
 		a.get(i).op(Instruction.I32_EQZ).brIf("stored");
 		a.get(chars).get(i).i32(1).op(Instruction.I32_SUB).tee(i);
@@ -507,7 +547,7 @@ final class WasmBulkRuntimeBuilder {
 		a.get(0).refCast(CONS).structGet(CONS, 1).set(0);
 		a.br("store");
 		a.end().end();
-		WasmArrayRuntimeBuilder.emitFreshCharVecCellFromBuckets(a.w, chars, n, identityHash);
+		a.get(chars).call(WasmLispCompiler.FUNC_BULK_BASE + CHARVEC_OF);
 		return a.finish();
 	}
 

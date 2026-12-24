@@ -2646,6 +2646,7 @@ final class WasmExprCompiler {
 			case LispNames.STRING_JOIN -> compileBulkCall(cons, 2, WasmBulkRuntimeBuilder.JOIN, ctx);
 			case LispNames.STRING_COUNT -> compileBulkCall(cons, 4, WasmBulkRuntimeBuilder.COUNT, ctx);
 			case LispNames.SORT_BY_KEYS -> compileBulkCall(cons, 4, WasmBulkRuntimeBuilder.SORT, ctx);
+			case LispNames.SEQ_LIST_TO_VECTOR -> compileBulkCall(cons, 1, WasmBulkRuntimeBuilder.LIST_TO_VECTOR, ctx);
 			case LispNames.REVERSED_CHARS_TO_STRING_INTERNAL -> {
 				WasmEmitHelper.requireCharvecPossible(ctx, "%reversed-chars-to-string");
 				compileBulkCall(cons, 1, WasmBulkRuntimeBuilder.REVERSED_CHARS_TO_STRING, ctx);

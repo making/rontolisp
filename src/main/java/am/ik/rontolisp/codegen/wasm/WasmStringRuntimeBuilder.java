@@ -3149,7 +3149,7 @@ final class WasmStringRuntimeBuilder {
 	 * @return the function body (signature {@code ((ref null eq)) -> (ref null eq)},
 	 * TYPE_CALLABLE_BASE + 0)
 	 */
-	static byte[] buildStrToCvBody(boolean identityHash) {
+	static byte[] buildStrToCvBody() {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		// params: str = 0. locals: buckets = 1 (eqref); n = 2, i = 3 (i32).
@@ -3158,7 +3158,7 @@ final class WasmStringRuntimeBuilder {
 		w.writeRefType(true, Type.EQ.code());
 		w.write(2);
 		w.write(Type.I32);
-		WasmArrayRuntimeBuilder.emitStringToCharVecCell(w, 0, 1, 2, 3, identityHash);
+		WasmArrayRuntimeBuilder.emitStringToCharVecCell(w, 0, 1, 2, 3);
 		w.write(Instruction.END); // function
 		return body.toByteArray();
 	}
@@ -3174,7 +3174,6 @@ final class WasmStringRuntimeBuilder {
 	 * while a list result passes through unchanged. The character-vector arm checks
 	 * {@code 0 <= start <= end <= (length seq)} first, with {@code _subseq}'s string
 	 * report ({@link #buildSubseqBody}).
-	 * @param identityHash whether a cons carries the identity-hash field
 	 * @param ehMode whether the module is in EH mode
 	 * @param boundsForLength {@code " for string of length "}, non-null exactly when
 	 * {@code ehMode}
@@ -3182,7 +3181,7 @@ final class WasmStringRuntimeBuilder {
 	 * {@code ((ref null eq), (ref null eq), (ref null eq)) -> (ref null eq)},
 	 * TYPE_CALLABLE_BASE + 2)
 	 */
-	static byte[] buildSubseqStrBody(boolean identityHash, boolean ehMode,
+	static byte[] buildSubseqStrBody(boolean ehMode,
 			WasmLispCompiler.StringTable.@Nullable StringEntry boundsForLength) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
@@ -3262,7 +3261,7 @@ final class WasmStringRuntimeBuilder {
 		w.write(Instruction.BR, 0);
 		w.write(Instruction.END); // loop
 		w.write(Instruction.END); // block
-		WasmArrayRuntimeBuilder.emitFreshCharVecCellFromBuckets(w, buckets, n, identityHash);
+		WasmArrayRuntimeBuilder.emitFreshCharVecCellFromBuckets(w, buckets);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END); // if
 		// The immutable / list arm: byte-level _subseq, then a string result is

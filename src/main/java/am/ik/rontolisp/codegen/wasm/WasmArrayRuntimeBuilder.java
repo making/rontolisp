@@ -492,7 +492,7 @@ final class WasmArrayRuntimeBuilder {
 	 * {@code ((ref null eq), i32, (ref null eq)) -> (ref null eq)},
 	 * {@link WasmLispCompiler#TYPE_ARR_SET})
 	 */
-	static byte[] buildArrSetBody(boolean simd, boolean identityHash) {
+	static byte[] buildArrSetBody(boolean simd) {
 		ByteArrayOutputStream out = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(out);
 		// locals: 3 = cur, 4 = promoted, 5 = str, 6 = buckets, 7 = packed target
@@ -524,7 +524,7 @@ final class WasmArrayRuntimeBuilder {
 		emitDataSlot(w, curSlot);
 		w.write(Instruction.SET_LOCAL);
 		w.writeUnsignedLeb128(strSlot);
-		emitStringToCharVecCell(w, strSlot, bucketsSlot, nSlot, iSlot, identityHash);
+		emitStringToCharVecCell(w, strSlot, bucketsSlot, nSlot, iSlot);
 		w.write(Instruction.SET_LOCAL);
 		w.writeUnsignedLeb128(promotedSlot);
 		// (meta . data) is cur.cdr: replace its cdr with the promoted cell.
@@ -1320,8 +1320,8 @@ final class WasmArrayRuntimeBuilder {
 	}
 
 	/**
-	 * Builds {@code _vec_sync (cell) -> cell}: the one writer of a cell's storage and
-	 * meta fields ({@link WasmLispCompiler#CELL_STORAGE_FIELD},
+	 * Builds {@code _vec_sync (cell) -> cell}: the writer of a cell's storage and meta
+	 * fields ({@link WasmLispCompiler#CELL_STORAGE_FIELD},
 	 * {@link WasmLispCompiler#CELL_META_FIELD}). They hold what the header of a general
 	 * array of rank 1 with storage of its own holds -- its header
 	 * {@code (dims . (meta . data))} with one dimension, the data slot the buckets array
@@ -1332,9 +1332,10 @@ final class WasmArrayRuntimeBuilder {
 	 * pointer off the meta cons ({@link WasmLengthCompiler}), so the fields must never
 	 * name what the header no longer does: every site that replaces an array's
 	 * dimensions, its data slot or its header calls this again, and a site that makes an
-	 * array calls it once. The meta cons itself is never replaced in a header that stays
-	 * (a fill pointer is stored into it), so a fill pointer needs no call. Null fields
-	 * are always sound -- the access then runs as the size level emits it.
+	 * array calls it once -- not where {@link WasmBulkRuntimeBuilder#VEC_OF} makes it,
+	 * which knows the fields. The meta cons itself is never replaced in a header that
+	 * stays (a fill pointer is stored into it), so a fill pointer needs no call. Null
+	 * fields are always sound -- the access then runs as the size level emits it.
 	 * @return the function body (signature {@code ((ref null eq)) -> (ref null eq)},
 	 * {@code TYPE_CALLABLE_BASE + 0})
 	 */
@@ -1748,8 +1749,7 @@ final class WasmArrayRuntimeBuilder {
 	// over an IMMUTABLE string promotes the target to (the JVM twin is
 	// JvmArrayRuntimeBuilder's _strToCharVec), and what _str_to_cv
 	// (WasmStringRuntimeBuilder.buildStrToCvBody) wraps as a callable function.
-	static void emitStringToCharVecCell(WasmWriter w, int strSlot, int bucketsSlot, int nSlot, int iSlot,
-			boolean identityHash) {
+	static void emitStringToCharVecCell(WasmWriter w, int strSlot, int bucketsSlot, int nSlot, int iSlot) {
 		get(w, strSlot);
 		WasmEmitHelper.emitStrCharCountCall(w);
 		w.write(Instruction.SET_LOCAL);
@@ -1787,34 +1787,14 @@ final class WasmArrayRuntimeBuilder {
 		w.write(Instruction.BR, 0);
 		w.write(Instruction.END); // loop
 		w.write(Instruction.END); // block
-		emitFreshCharVecCellFromBuckets(w, bucketsSlot, nSlot, identityHash);
+		emitFreshCharVecCellFromBuckets(w, bucketsSlot);
 	}
 
-	// Assembles a fresh character-vector CELL around a pre-filled buckets array of n
-	// TYPE_CHAR elements and leaves it on the stack: dims = [n], meta =
-	// (null . (null . i31 1)) -- no fill pointer, not adjustable, the character-vector
-	// marker in the offset word -- then (dims . (meta . buckets)) boxed in a TYPE_CELL.
-	static void emitFreshCharVecCellFromBuckets(WasmWriter w, int bucketsSlot, int nSlot, boolean identityHash) {
-		// dims = [n]
-		get(w, nSlot);
-		w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
-		i32(w, 1);
-		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_NEW);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
-		// meta = (null . (null . i31 1))
-		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
-		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
-		i32(w, 1);
-		w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
-		WasmEmitHelper.emitNewCons(w, identityHash);
-		WasmEmitHelper.emitNewCons(w, identityHash);
-		// (meta . buckets), then (dims . that), then the cell
+	// The fresh character vector over a buckets array of TYPE_CHAR elements, left on the
+	// stack: no fill pointer, not adjustable (WasmBulkRuntimeBuilder.CHARVEC_OF).
+	static void emitFreshCharVecCellFromBuckets(WasmWriter w, int bucketsSlot) {
 		get(w, bucketsSlot);
-		WasmEmitHelper.emitNewCons(w, identityHash);
-		WasmEmitHelper.emitNewCons(w, identityHash);
-		WasmEmitHelper.emitNewArrayCell(w, identityHash);
+		call(w, WasmLispCompiler.FUNC_BULK_BASE + WasmBulkRuntimeBuilder.CHARVEC_OF);
 	}
 
 	// call <index> -- a fixed runtime helper (indices below FX_FUNC_LAST never shift).
