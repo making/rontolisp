@@ -12182,9 +12182,14 @@ public final class WasmLispCompiler implements LispCompiler {
 			finalRemap = composed(finalRemap, merged.funcRemap());
 		}
 		else {
-			// At the speed levels, over bodies no pass changes any more: a null test
-			// and a failed cast a call that does not come back answers leave for one
-			// landing a body, where the sites pay for it
+			// At the speed levels, over bodies no pass changes any more: a field no
+			// instruction stores, read again of a local the body never assigns, is
+			// read once (.kb/optimize-dead-code-elimination.md, "A field read again,
+			// read once") -- an instance's slots through a declared `this`, which the
+			// size levels read in a reader's call.
+			shaken = am.ik.wasm.WasmFieldsOnce.rewrite(shaken);
+			// Then a null test and a failed cast a call that does not come back
+			// answers leave for one landing a body, where the sites pay for it
 			// (.kb/optimize-dead-code-elimination.md, "The misses of a body, one
 			// landing"). The size levels' sites are calls already.
 			shaken = am.ik.wasm.WasmMissLandings.rewrite(shaken);

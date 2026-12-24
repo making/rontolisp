@@ -814,6 +814,20 @@ public final class WasmSections {
 	 * @return the offset of every instruction, then the entry's length
 	 */
 	static int[] instructionStarts(byte[] entry, int from) {
+		return instructionStarts(entry, from, false);
+	}
+
+	/**
+	 * Where each instruction of one code entry starts, as
+	 * {@link #instructionStarts(byte[], int)} gives them, of a body of a finished module
+	 * too: one that names data segments ({@code array.new_data}, {@code array.init_data},
+	 * {@code memory.init}, {@code data.drop}), which the code model does not read.
+	 * @param entry a code section entry (locals + body)
+	 * @param from the offset of its first instruction, past the local declarations
+	 * @param finished whether the body may name data segments
+	 * @return the offset of every instruction, then the entry's length
+	 */
+	static int[] instructionStarts(byte[] entry, int from, boolean finished) {
 		int[] starts = new int[Math.max(8, (entry.length - from) / 2 + 2)];
 		int count = 0;
 		int[] p = { from };
@@ -822,7 +836,7 @@ public final class WasmSections {
 				starts = java.util.Arrays.copyOf(starts, starts.length * 2);
 			}
 			starts[count++] = p[0];
-			scanInstr(entry, p, null, null, false);
+			scanInstr(entry, p, null, null, finished);
 		}
 		starts[count++] = entry.length;
 		return java.util.Arrays.copyOf(starts, count);
