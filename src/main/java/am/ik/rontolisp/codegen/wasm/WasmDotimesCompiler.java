@@ -272,7 +272,7 @@ final class WasmDotimesCompiler {
 			ctx.blockMarkers.pop();
 			String countLocal = COUNT_LOCAL + countSlot;
 			ctx.locals = new HashMap<>(savedLocals);
-			ctx.locals.put(countLocal, countSlot);
+			ctx.bindLocal(countLocal, countSlot);
 			boolean savedDeclines = ctx.declinesFixnumVersions;
 			ctx.declinesFixnumVersions = true;
 			List<LispVal> genericSpec = new ArrayList<>(specParts);

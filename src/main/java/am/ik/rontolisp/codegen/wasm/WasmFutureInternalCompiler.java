@@ -42,6 +42,9 @@ final class WasmFutureInternalCompiler {
 				// bug rather than a program error.
 				throw new IllegalStateException("rontolisp::" + member + " has no stream type in this module");
 			}
+			// both thunks are called by the stream's runtime
+			ctx.designatorFlow.dispatches(streamArgs.get(1), ctx);
+			ctx.designatorFlow.dispatches(streamArgs.get(2), ctx);
 			ctx.writer.write(Instruction.I32_CONST);
 			ctx.writer.writeSignedLeb128(0); // eof = 0
 			WasmExprCompiler.compileExpr(streamArgs.get(1), ctx);
@@ -75,6 +78,7 @@ final class WasmFutureInternalCompiler {
 				List<LispVal> deferredArgs = cons.toList();
 				expectArgs(member, deferredArgs, 1);
 				ctx.indirectCallArities.add(0);
+				ctx.designatorFlow.dispatches(deferredArgs.get(1), ctx);
 				ctx.writer.write(Instruction.I32_CONST);
 				ctx.writer.writeSignedLeb128(WasmP1FutureRuntimeBuilder.KIND_DEFERRED);
 				WasmExprCompiler.compileExpr(deferredArgs.get(1), ctx);
@@ -137,6 +141,8 @@ final class WasmFutureInternalCompiler {
 			}
 			case LispNames.SUBTASK_FUTURE_INTERNAL -> {
 				expectArgs(member, args, 2);
+				// the lift of the settled subtask's result
+				ctx.designatorFlow.dispatches(args.get(2), ctx);
 				WasmExprCompiler.compileExpr(args.get(1), ctx);
 				WasmExprCompiler.compileExpr(args.get(2), ctx);
 				ctx.writer.write(Instruction.CALL);
@@ -158,6 +164,7 @@ final class WasmFutureInternalCompiler {
 				// %future-settled-p answers t of it: no await of it suspends.
 				expectArgs(member, args, 1);
 				ctx.indirectCallArities.add(0);
+				ctx.designatorFlow.dispatches(args.get(1), ctx);
 				ctx.writer.write(Instruction.I32_CONST);
 				ctx.writer.writeSignedLeb128(WasmFutureRuntimeBuilder.STATE_DEFERRED);
 				WasmExprCompiler.compileExpr(args.get(1), ctx);

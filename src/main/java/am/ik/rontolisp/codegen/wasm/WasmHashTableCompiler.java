@@ -351,11 +351,8 @@ final class WasmHashTableCompiler {
 	static void compileMaphash(LispCons cons, WasmLispCompiler.Ctx ctx) {
 		List<LispVal> args = cons.toList();
 		ctx.indirectCallArities.add(2);
-		// maphash always dispatches (it has no direct-call route), so the registry gate
-		// reads the designator itself -- see Ctx.runtimeDesignatorDispatch.
-		if (!ctx.injectedRuntimeBody && !LispMacroExpander.isStaticFunctionDesignator(args.get(1))) {
-			ctx.runtimeDesignatorDispatch[0] = true;
-		}
+		// maphash always dispatches: it has no direct-call route
+		ctx.designatorFlow.dispatches(args.get(1), ctx);
 		int dispatchFuncIdx = WasmLispCompiler.FUNC_DISPATCH_BASE + 2;
 
 		WasmExprCompiler.compileExpr(WasmFunctionFormCompiler.designator(args.get(1), ctx), ctx);

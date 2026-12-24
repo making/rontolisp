@@ -3916,9 +3916,7 @@ public final class LispMacroExpander {
 		body.add(new LispSymbol(LispNames.LET));
 		body.add(listToCons(List.of(listToCons(List.of(s, parts.get(1))))));
 		if (synonymStreams) {
-			body.add(listToCons(List.of(new LispSymbol(LispNames.WHILE),
-					objIs(s, List.of(LispLayout.SYNONYM_STREAM_TAG)), listToCons(List.of(new LispSymbol(LispNames.SETQ),
-							s, listToCons(List.of(new LispSymbol(LispNames.FUNCALL), objRef(s, 1))))))));
+			body.add(throughSynonymStreams(s));
 		}
 		body.add(makeIf(objIs(s, List.of(LispLayout.STREAM_TAG)),
 				makeIf(objRef(s, LispLayout.STREAM_CLOSED_CELL), LispNil.INSTANCE, LispTrue.INSTANCE),
@@ -13679,6 +13677,17 @@ public final class LispMacroExpander {
 				List.of(new LispSymbol(LispNames.OBJ_NEW), quoteOf(LispLayout.SYNONYM_STREAM_TAG), symbol, reader));
 	}
 
+	/**
+	 * {@code (while (%obj-is s '%SYNONYM-STREAM) (setq s (funcall (%obj-ref s 1))))}: a
+	 * variable left on the stream its synonyms stand for. What it calls is the closure
+	 * {@link #synonymStreamOf} makes.
+	 */
+	private static LispVal throughSynonymStreams(LispSymbol s) {
+		return listToCons(List.of(new LispSymbol(LispNames.WHILE), objIs(s, List.of(LispLayout.SYNONYM_STREAM_TAG)),
+				listToCons(List.of(new LispSymbol(LispNames.SETQ), s,
+						listToCons(List.of(new LispSymbol(LispNames.FUNCALL), knownFunction(objRef(s, 1))))))));
+	}
+
 	/** The temporary {@link #checkedClose} binds the stream to. */
 	private static final String CLOSE_CHECKED_VAR = "__close_chk";
 
@@ -16226,9 +16235,7 @@ public final class LispMacroExpander {
 		body.add(new LispSymbol(LispNames.LET));
 		body.add(listToCons(List.of(listToCons(List.of(s, parts.get(1))))));
 		if (synonymStreams) {
-			body.add(listToCons(List.of(new LispSymbol(LispNames.WHILE),
-					objIs(s, List.of(LispLayout.SYNONYM_STREAM_TAG)), listToCons(List.of(new LispSymbol(LispNames.SETQ),
-							s, listToCons(List.of(new LispSymbol(LispNames.FUNCALL), objRef(s, 1))))))));
+			body.add(throughSynonymStreams(s));
 		}
 		body.add(test);
 		return listToCons(body);
@@ -21719,13 +21726,8 @@ public final class LispMacroExpander {
 		LispVal body = makeIf(makeIf(needs, objIs(s, List.of(LispLayout.STREAM_TAG)), LispNil.INSTANCE), stream,
 				notAStreamCheck(LispNil.INSTANCE));
 		if (synonymStreams) {
-			body = listToCons(
-					List.of(new LispSymbol(LispNames.LET), listToCons(List.of(listToCons(List.of(s, x)))),
-							listToCons(List.of(new LispSymbol(LispNames.WHILE),
-									objIs(s, List.of(LispLayout.SYNONYM_STREAM_TAG)),
-									listToCons(List.of(new LispSymbol(LispNames.SETQ), s,
-											listToCons(List.of(new LispSymbol(LispNames.FUNCALL), objRef(s, 1))))))),
-							body));
+			body = listToCons(List.of(new LispSymbol(LispNames.LET), listToCons(List.of(listToCons(List.of(s, x)))),
+					throughSynonymStreams(s), body));
 		}
 		return checkStreamDefinition(listToCons(List.of(x, op, designator, needs)), body);
 	}
@@ -45388,28 +45390,33 @@ public final class LispMacroExpander {
 	 * everywhere. A control that is a FUNCTION (the standard allows it) is called on the
 	 * stream and the arguments -- through fixed-arity {@code funcall}s rather than
 	 * {@code apply}, which would drag the whole eval runtime into every program that
-	 * prints a condition. A nil control is no report at all, and answers nil so the
-	 * caller falls back.
+	 * prints a condition. Anything else -- nil, a symbol, which is no format control even
+	 * where it names a function -- is no report at all, and answers nil so the caller
+	 * falls back.
 	 */
 	private static LispVal formatConditionDefun(boolean declineRenderer, boolean functionControls) {
 		LispSymbol control = new LispSymbol("__fcc");
 		LispSymbol args = new LispSymbol("__fca");
 		LispSymbol stream = new LispSymbol("__fcs");
-		LispVal first = callOf(LispNames.CAR, args);
+		LispSymbol first = new LispSymbol("__fcf");
+		LispVal function = knownFunction(control);
+		// The second test steps the arguments past the first, which is bound by then.
 		LispVal rest = callOf(LispNames.CDR, args);
-		LispVal second = callOf(LispNames.CAR, rest);
-		LispVal third = callOf(LispNames.CAR, callOf(LispNames.CDR, rest));
+		LispVal second = callOf(LispNames.CAR, args);
+		LispVal third = callOf(LispNames.CAR, rest);
 		List<LispVal> arity = new java.util.ArrayList<>();
 		arity.add(new LispSymbol(LispNames.COND));
 		arity.add(listToCons(List.of(callOf(LispNames.NULL, args),
-				listToCons(List.of(new LispSymbol(LispNames.FUNCALL), control, stream)))));
+				listToCons(List.of(new LispSymbol(LispNames.FUNCALL), function, stream)))));
+		arity.add(listToCons(
+				List.of(callOf(LispNames.NULL, listToCons(List.of(new LispSymbol(LispNames.SETQ), args, rest))),
+						listToCons(List.of(new LispSymbol(LispNames.FUNCALL), function, stream, first)))));
 		arity.add(listToCons(List.of(callOf(LispNames.NULL, rest),
-				listToCons(List.of(new LispSymbol(LispNames.FUNCALL), control, stream, first)))));
-		arity.add(listToCons(List.of(callOf(LispNames.NULL, callOf(LispNames.CDR, rest)),
-				listToCons(List.of(new LispSymbol(LispNames.FUNCALL), control, stream, first, second)))));
+				listToCons(List.of(new LispSymbol(LispNames.FUNCALL), function, stream, first, second)))));
 		arity.add(listToCons(List.of(LispTrue.INSTANCE,
-				listToCons(List.of(new LispSymbol(LispNames.FUNCALL), control, stream, first, second, third)))));
-		LispVal functionControl = renderedToString(stream, listToCons(arity));
+				listToCons(List.of(new LispSymbol(LispNames.FUNCALL), function, stream, first, second, third)))));
+		LispVal functionControl = renderedToString(stream,
+				makeLet(first.name(), callOf(LispNames.CAR, args), listToCons(arity)));
 		// The renderer arm is what pulls format-render.lisp (~33 KB of source) into
 		// every artifact that can build a condition. When conditionNarrowing PROVED
 		// every reachable control has no directive but ~~ (a rendered message's text
@@ -45419,7 +45426,7 @@ public final class LispMacroExpander {
 		LispVal stringArm = declineRenderer ? callOf(LispNames.CONTROL_TEXT_INTERNAL, control)
 				: FormatRenderer.call(control, args);
 		LispVal body = makeIf(callOf(LispNames.STRINGP, control), stringArm, functionControls
-				? makeIf(callOf(LispNames.NULL, control), LispNil.INSTANCE, functionControl) : LispNil.INSTANCE);
+				? makeIf(callOf(LispNames.FUNCTIONP, control), functionControl, LispNil.INSTANCE) : LispNil.INSTANCE);
 		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.FORMAT_CONDITION_INTERNAL),
 				listToCons(List.of(control, args)), body));
 	}
@@ -48198,7 +48205,11 @@ public final class LispMacroExpander {
 				LispVal test = analysisOnly ? LispTrue.INSTANCE : makeHandlerTypeTest(condVar, bp.get(0), closRegistry);
 				LispVal testLambda = listToCons(
 						List.of(new LispSymbol(LispNames.LAMBDA), listToCons(List.<LispVal>of(condVar)), test));
-				clusterParts.add(listToCons(List.of(new LispSymbol(LispNames.CONS), testLambda, bp.get(1))));
+				LispVal handler = listToCons(List.of(
+						new LispSymbol(LispNames.THE), new LispSymbol(PackageRegistry
+							.qualifyInternal(LispNames.RONTOLISP_PKG, LispNames.FUNCTION_DESIGNATOR_TYPE_INTERNAL)),
+						bp.get(1)));
+				clusterParts.add(listToCons(List.of(new LispSymbol(LispNames.CONS), testLambda, handler)));
 			}
 		}
 		LispVal push = listToCons(List.of(new LispSymbol(LispNames.SETQ), clustersVar,
@@ -49599,10 +49610,10 @@ public final class LispMacroExpander {
 		// stack restored and the handler-bind's own pad reruns the failing handler.
 		// The pad rethrows it saying its handlers ran, so every pad further out passes
 		// it on untouched.
-		LispVal callHandler = listToCons(List.of(new LispSymbol(LispNames.HB_GUARD_INTERNAL),
-				listToCons(List.of(new LispSymbol(LispNames.FUNCALL), callOf(LispNames.CDR, entry), c))));
+		LispVal callHandler = listToCons(List.of(new LispSymbol(LispNames.HB_GUARD_INTERNAL), listToCons(
+				List.of(new LispSymbol(LispNames.FUNCALL), knownFunction(callOf(LispNames.CDR, entry)), c))));
 		LispVal callEntry = makeIf(
-				listToCons(List.of(new LispSymbol(LispNames.FUNCALL), callOf(LispNames.CAR, entry), c)),
+				listToCons(List.of(new LispSymbol(LispNames.FUNCALL), knownFunction(callOf(LispNames.CAR, entry)), c)),
 				makeIf(callOf(LispNames.CDR, entry), callHandler,
 						listToCons(List.of(new LispSymbol(LispNames.SETQ), stop, LispTrue.INSTANCE))),
 				LispNil.INSTANCE);
@@ -49654,10 +49665,9 @@ public final class LispMacroExpander {
 		LispSymbol found = new LispSymbol("__hm_found");
 		LispSymbol globalVar = new LispSymbol(LispNames.HANDLER_CLUSTERS_VAR);
 		LispVal entry = callOf(LispNames.CAR, entries);
-		LispVal testEntry = makeIf(callOf(LispNames.NULL, callOf(LispNames.CDR, entry)),
-				makeIf(listToCons(List.of(new LispSymbol(LispNames.FUNCALL), callOf(LispNames.CAR, entry), c)),
-						listToCons(List.of(new LispSymbol(LispNames.SETQ), found, LispTrue.INSTANCE)),
-						LispNil.INSTANCE),
+		LispVal testEntry = makeIf(callOf(LispNames.NULL, callOf(LispNames.CDR, entry)), makeIf(
+				listToCons(List.of(new LispSymbol(LispNames.FUNCALL), knownFunction(callOf(LispNames.CAR, entry)), c)),
+				listToCons(List.of(new LispSymbol(LispNames.SETQ), found, LispTrue.INSTANCE)), LispNil.INSTANCE),
 				LispNil.INSTANCE);
 		LispVal entriesLoop = makeLet(entries.name(), callOf(LispNames.CAR, clusters),
 				listToCons(List.of(new LispSymbol(LispNames.WHILE),
@@ -49745,7 +49755,7 @@ public final class LispMacroExpander {
 				makeIf(callOf(LispNames.NULL, restart),
 						listToCons(
 								List.of(new LispSymbol(LispNames.ERROR), new LispString("No active restart: ~a"), r)),
-						listToCons(List.of(new LispSymbol(LispNames.FUNCALL), invoker, args))));
+						listToCons(List.of(new LispSymbol(LispNames.FUNCALL), knownFunction(invoker), args))));
 		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.INVOKE_RESTART),
 				listToCons(List.of(r, new LispSymbol(LispNames.LAMBDA_REST), args)), body));
 	}
@@ -49931,6 +49941,17 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal expandDocumentation(LispCons cons) {
 		return LispNil.INSTANCE;
+	}
+
+	/**
+	 * {@code (the rontolisp::%function form)}: a value the runtime's own Lisp knows to be
+	 * a function ({@link LispNames#FUNCTION_TYPE_INTERNAL}).
+	 */
+	private static LispVal knownFunction(LispVal form) {
+		return listToCons(List.of(new LispSymbol(LispNames.THE),
+				new LispSymbol(
+						PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG, LispNames.FUNCTION_TYPE_INTERNAL)),
+				form));
 	}
 
 	/**
