@@ -8279,12 +8279,18 @@ cases:
       (print (eq (read-from-string "car") 'car))
       (print (eval (read-from-string "(reverse (list 1 2 3))")))
       (print (read-from-string ":cl"))
+      ;; An escape in a token that begins like a number is one too.
+      (print (mapcar (lambda (s) (symbol-name (read-from-string s)))
+                     '("12\\34x" "1#||#2" "1\\2" "-1|a b|" "1.5\\e3" "1/2\\3" "1\\.5" "+1\\2")))
+      (print (list (symbol-name '1\2x) (symbol-name '1|a b|2)))
     expected: |
       FOO
       "FOO"
       T
       (3 2 1)
       :CL
+      ("1234X" "1##2" "12" "-1a b" "1.5e3" "1/23" "1.5" "+12")
+      ("12X" "1a b2")
   - name: read-from-string-stop-index
     source: |
       (print (multiple-value-list (read-from-string "abc def")))
