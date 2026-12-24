@@ -10,7 +10,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import am.ik.rontolisp.ClosRegistry;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispNames;
@@ -156,7 +155,7 @@ final class NestedClassDefinitions {
 	 * @param program the program, each nested definition hoisted ahead of its form
 	 * @param ids each hoisted definition (by identity) to the id its marker carries
 	 * @param marked the forms holding a marker, by identity
-	 * @param classNames the normalized names of the classes defined below the top level
+	 * @param classNames the names of the classes defined below the top level
 	 * @param containers each hoisted definition (by identity) to the form it stood in
 	 * @param closedForms each call of a cell in a hoisted definition (by identity) to the
 	 * form the definition was written with
@@ -569,7 +568,7 @@ final class NestedClassDefinitions {
 		else {
 			int id = this.ids.size() + 1;
 			this.ids.put(closed, id);
-			this.classNames.add(ClosRegistry.normalize(((LispSymbol) name).name()));
+			this.classNames.add(((LispSymbol) name).name());
 			forms.add(listOf(MARKER, List.of(new LispInteger(id))));
 		}
 		if (used) {

@@ -376,13 +376,10 @@ class JvmLispCompilerTest {
 	@Test
 	void compileRuntimeClassDesignatorResolvesAnInternedNonExportedName() throws Exception {
 		// rove's make-reporter is (make-instance (intern (format nil "~A-~A" style
-		// '#:reporter) package) ...): the compile paths have no package registry at run
-		// time, so intern always builds the single-colon EXTERNAL spelling
-		// (RCD-PKG:SPEC-REP) while the class is registered as RCD-PKG::SPEC-REP. Every
-		// generated designator dispatch matches both spellings, so the class need not be
+		// '#:reporter) package) ...): the interned name is the class's own symbol, which
+		// every generated designator dispatch compares with, so the class need not be
 		// exported for make-instance / find-class / typep / subtypep / the
-		// condition-class arm of error to resolve it -- the interpreter's registry folds
-		// the same two spellings (ClosRegistry.normalize).
+		// condition-class arm of error to resolve it.
 		assertThat(compileAndRun("""
 				(defpackage :rcd-pkg (:use :cl))
 				(in-package :rcd-pkg)

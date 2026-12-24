@@ -7037,8 +7037,7 @@ class LispEvaluatorTest {
 		// '#:reporter) package) ...)): a class named by a runtime-interned symbol
 		// resolves whether or not its package exports it -- the interpreter registry
 		// folds the single-colon and double-colon spellings alike
-		// (ClosRegistry.normalize), which is what the compile paths' designator
-		// dispatches were widened to match
+		// (ClosRegistry.normalize), as a compiled intern does
 		// (JvmLispCompilerTest#compileRuntimeClassDesignatorResolvesAnInternedNonExportedName).
 		LispVal result = evalMulti("""
 				(defpackage :rcd-pkg (:use :cl))

@@ -486,13 +486,16 @@ lowers an unknown class to a runtime `error` instead of failing the compile.
   `setf-slot-value-with-a-runtime-slot-name`, `with-slots-write-through` and
   `slot-value-of-a-name-two-unrelated-classes-place-differently`.
 
-## A RUNTIME class designator: both colon spellings
-The compile paths carry no package registry at run time, so `intern` assembles `PKG:MEMBER`
-(`.kb/symbol-runtime-api.md`) while the class is registered as `PKG::MEMBER`, and generated
-dispatches match by SPELLING. `LispMacroExpander.addDesignatorSpellings` is the ONE place turning a
-registered name into its designating spellings; every generated table/dispatch from a class, struct,
-condition or alias name goes through it. One package cannot house two symbols of one member name, so
-the added spelling never designates another class; a `cl-user` program is byte-identical.
+## A RUNTIME class designator: the name and the member name
+A generated table or dispatch compares symbols, and `intern` answers a class's own for either number
+of colons (`.kb/symbol-runtime-api.md`, "A symbol has one name"), so it holds the name as its
+definition spells it (`ClassInfo.name`, `ClassAlias.name`, `ClosRegistry.deftypeNames`: never the
+normalized key, which is no symbol of an exported name) and the bare member name where the registry's
+lookups take it, on the interpreter too: `typeDesignators` (`typep`, `subtypep`, a `deftype`),
+`classDesignators` (`make-instance`, `error`: where the member name finds this class), `findClassNames`
+(a class, but for a built-in's name; a struct answers to its own name alone). `make-condition`,
+`change-class` and an element type take the name alone. `designatorTest` spells the test, `(eq x 'NAME)`:
+the least of the forms for one name.
 
 ## `change-class` — in place, on all four backends
 Object identity and every slot whose NAME both classes have survive (CLHS 7.2, also between
