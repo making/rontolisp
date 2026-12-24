@@ -1,5 +1,6 @@
 package am.ik.rontolisp.macro;
 
+import am.ik.rontolisp.Binary32;
 import am.ik.rontolisp.ClosRegistry;
 import am.ik.rontolisp.ClConstants;
 import am.ik.rontolisp.LambdaLists;
@@ -18700,7 +18701,7 @@ public final class LispMacroExpander {
 		if (standardNames) {
 			if (program.stream().noneMatch(form -> isDefunOf(form, LispNames.STANDARD_NAME_P_INTERNAL))) {
 				// symbol-package's prelude splice may already carry it.
-				out.addAll(LispReader.readAllFromString(standardNameDefinition(), Features.INTERPRETER));
+				out.addAll(standardNameForms(program));
 			}
 			if (computedStandard) {
 				out.add(clUsersTable(access, rows));
@@ -19067,7 +19068,7 @@ public final class LispMacroExpander {
 	 * The {@code %standard-name-p} prelude defun and its table: whether {@code cl}
 	 * exports a name. One definition for {@code symbol-package} (a prelude edge) and the
 	 * computed lookups ({@link #injectBakedAccess}), so the two cannot disagree on the
-	 * set.
+	 * set. {@link #standardNameForms} answers it over the baked package table instead.
 	 * @return the source of the defvars and the defun
 	 */
 	public static String standardNameDefinition() {
@@ -19078,10 +19079,9 @@ public final class LispMacroExpander {
 	 * The sorted standard names front-coded: per name one mark character,
 	 * {@code (code-char (+ 96 K))} for the K leading characters it shares with the name
 	 * before it, then the rest of it. No standard name holds a character at or past the
-	 * mark range, so a mark also ends the name before it and the decoder needs no length.
-	 * Half the length-prefixed packing the package tables use (979 names, 11,276
-	 * characters, 7.4 K packed), and printable ASCII, which keeps every index into it
-	 * O(1) on every backend ({@code .kb/string-index-cost.md}).
+	 * mark range, so a mark also ends the name before it and the decoder needs no length:
+	 * 979 names, 11,276 characters, 7.4 K packed. Printable ASCII, which keeps every
+	 * index into it O(1) on every backend ({@code .kb/string-index-cost.md}).
 	 * @param sorted the names, sorted
 	 * @return the packed names
 	 */
@@ -19133,6 +19133,68 @@ public final class LispMacroExpander {
 			""".replace("MARK", Integer.toString(STANDARD_NAME_MARK))
 		.replace("LENGTH", Integer.toString(packStandardNames(PackageRegistry.standardNames()).length()))
 		.replace("\"PACKED\"", new LispString(packStandardNames(PackageRegistry.standardNames())).print());
+
+	/**
+	 * The {@code %baked-symbols} defun and its tables: the symbols of a packed
+	 * {@code %baked-packages%} column by name, decoded on the column's first lookup and
+	 * kept under the row's cons that holds it. The prelude's entry, and
+	 * {@link #standardNameForms}' for a program without it.
+	 * @return the source of the defvar and the defun
+	 */
+	public static String bakedSymbolsDefinition() {
+		return BAKED_SYMBOLS_SOURCE;
+	}
+
+	private static final String BAKED_SYMBOLS_SOURCE = """
+			(defvar %baked-symbol-tables% nil)
+			(defun %baked-symbols (%bsy-column)
+			  (let ((%bsy-hit (assoc %bsy-column %baked-symbol-tables%)))
+			    (if %bsy-hit
+			        (cdr %bsy-hit)
+			        (let ((%bsy-h (make-hash-table :test 'equal)))
+			          (dolist (%bsy-p (%split-packed (car %bsy-column)))
+			            (let* ((%bsy-s (intern %bsy-p)) (%bsy-n (%symbol-name %bsy-s)))
+			              (setf (gethash %bsy-n %bsy-h) (list %bsy-n %bsy-s))))
+			          (push (cons %bsy-column %bsy-h) %baked-symbol-tables%)
+			          %bsy-h))))
+			""";
+
+	/**
+	 * {@code %standard-name-p} over {@code cl}'s row of the baked package table, whose
+	 * externals are the standard names: their own table is 7.4 K more.
+	 */
+	private static final String STANDARD_NAME_ROW_SOURCE = """
+			(defun %standard-name-p (%snp-n)
+			  (gethash %snp-n (%baked-symbols (cddddr (assoc "CL" %baked-packages% :test #'string=)))))
+			""";
+
+	/**
+	 * The definition of {@code %standard-name-p} a program is given: over {@code cl}'s
+	 * row where the baked package table carries the externals, else over the names' own
+	 * table.
+	 */
+	private static List<LispVal> standardNameForms(List<LispVal> program) {
+		String source = STANDARD_NAME_SOURCE;
+		if (readsBakedExternals(program)) {
+			source = definesName(program, LispNames.BAKED_SYMBOLS_INTERNAL) ? STANDARD_NAME_ROW_SOURCE
+					: BAKED_SYMBOLS_SOURCE + STANDARD_NAME_ROW_SOURCE;
+		}
+		return LispReader.readAllFromString(source, Features.INTERPRETER);
+	}
+
+	/** Whether the baked package table of the program carries the externals. */
+	private static boolean readsBakedExternals(List<LispVal> program) {
+		return definesName(program, LispNames.RUNTIME_EXTERNAL_FIND_INTERNAL)
+				|| definesName(program, LispNames.DO_SYMBOLS_LIST_INTERNAL);
+	}
+
+	/** Whether a form is one of {@link #standardNameDefinition}'s. */
+	private static boolean isStandardNameForm(LispVal form) {
+		return isDefunOf(form, LispNames.STANDARD_NAME_P_INTERNAL) || form instanceof LispCons cons
+				&& cons.car() instanceof LispSymbol head && LispNames.DEFVAR.equals(head.name())
+				&& cons.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol defined
+				&& ("%STANDARD-NAMES%".equals(defined.name()) || "%STANDARD-NAME-TABLE%".equals(defined.name()));
+	}
 
 	private static LispVal inlineRuntimeFindPackage(LispVal designatorForm, java.util.Map<String, String> table,
 			boolean runtimeMutation) {
@@ -19532,12 +19594,12 @@ public final class LispMacroExpander {
 	 * Prepends the {@code (defvar %baked-packages% '...)} table a program needing the
 	 * runtime package API reads at run time: one entry per registered package --
 	 * {@code (name use nicknames accessible externals imports shadows)}, everything a
-	 * string (names upcased, symbol universes in their canonical spellings, imports as
-	 * dotted {@code (member . home)} pairs with the home upcased), and a {@code t} after
-	 * them for a package the compile image made by running code -- built from the
-	 * resolver's final registry. A no-op for every other program, which stays
-	 * byte-identical. Runs after package resolution, so the data is already canonical and
-	 * needs no further pass.
+	 * string (names upcased, the four symbol columns {@link PackedSpellings} of canonical
+	 * spellings, an import at its home), and a {@code t} after them for a package the
+	 * compile image made by running code -- built from the resolver's final registry. A
+	 * column no function of the program reads is nil. A no-op for every other program,
+	 * which stays byte-identical. Runs after package resolution, so the data is already
+	 * canonical and needs no further pass.
 	 *
 	 * <p>
 	 * Strings rather than symbols and keywords on purpose: the table is quoted program
@@ -19557,23 +19619,21 @@ public final class LispMacroExpander {
 		if (!needsBakedPackageTable(program)) {
 			return program;
 		}
+		boolean accessible = definesName(program, LispNames.DO_SYMBOLS_LIST_INTERNAL)
+				|| definesName(program, LispNames.RUNTIME_PACKAGE_OP_INTERNAL);
+		boolean externals = readsBakedExternals(program);
+		boolean imports = definesName(program, LispNames.BAKED_IMPORT_REDIRECT_INTERNAL);
+		boolean shadows = definesName(program, LispNames.PACKAGE_SHADOWING_SYMBOLS);
 		List<LispVal> entries = new java.util.ArrayList<>();
 		for (PackageResolver.BakedPackage pkg : packageResolver.runtimeBakedPackages()) {
 			List<LispVal> entry = new java.util.ArrayList<>();
 			entry.add(new LispString(pkg.name()));
 			entry.add(consList(pkg.use().stream().map(use -> (LispVal) new LispString(use)).toList()));
 			entry.add(consList(pkg.nicknames().stream().map(nick -> (LispVal) new LispString(nick)).toList()));
-			entry.add(new LispString(packSpellings(pkg.accessible())));
-			entry.add(new LispString(packSpellings(pkg.externals())));
-			List<LispVal> redirects = new java.util.ArrayList<>();
-			for (java.util.List<String> redirect : pkg.imports()) {
-				// A dotted (member . home) pair, so (cdr (assoc ...)) is the home.
-				redirects.add(new LispCons(new LispString(redirect.get(0)), new LispString(redirect.get(1))));
-			}
-			entry.add(consList(redirects));
-			// The shadowing symbols, packed like the universes (package-shadowing-symbols
-			// answers them for a read/compile-time package).
-			entry.add(new LispString(packSpellings(pkg.shadows())));
+			entry.add(packedColumn(accessible, pkg.accessible()));
+			entry.add(packedColumn(externals, pkg.externals()));
+			entry.add(packedColumn(imports, pkg.imports().stream().map(LispMacroExpander::importedSymbol).toList()));
+			entry.add(packedColumn(shadows, pkg.shadows()));
 			// A package the compile image made by running code is the one the program's
 			// make-package of its name makes: the call answers it once (.kb/packages.md,
 			// "The compile image's packages").
@@ -19597,25 +19657,28 @@ public final class LispMacroExpander {
 					List.of(new LispSymbol(LispNames.DEFVAR), new LispSymbol(LispNames.PROGRAM_PACKAGES_INTERNAL),
 							listToCons(List.of(new LispSymbol(LispNames.QUOTE), consList(names))))));
 		}
-		out.addAll(program);
+		// symbol-package's splice of the standard names gives way to cl's row.
+		boolean row = externals && definesName(program, LispNames.STANDARD_NAME_P_INTERNAL);
+		if (row) {
+			out.addAll(standardNameForms(program));
+		}
+		for (LispVal form : program) {
+			if (!row || !isStandardNameForm(form)) {
+				out.add(form);
+			}
+		}
 		return out;
 	}
 
-	/**
-	 * Packs canonically spelled symbols into one length-prefixed string
-	 * ({@code "3:CAR6:MAPCAR"}) for the baked table: length-delimited, so every spelling
-	 * round-trips whatever it contains, the length counted in characters as the decoder's
-	 * {@code subseq} counts them. See {@link #injectBakedPackageTable} for why the
-	 * universes travel packed.
-	 * @param symbols the spellings, already sorted
-	 * @return the packed string, empty when there is nothing to pack
-	 */
-	private static String packSpellings(java.util.List<LispSymbol> symbols) {
-		StringBuilder packed = new StringBuilder();
-		for (LispSymbol sym : symbols) {
-			packed.append(sym.name().codePointCount(0, sym.name().length())).append(':').append(sym.name());
-		}
-		return packed.toString();
+	/** The symbol of an import redirect {@code (member home)}, spelled at its home. */
+	private static LispSymbol importedSymbol(List<String> redirect) {
+		String home = redirect.get(1);
+		return new LispSymbol(LispNames.CL_PKG.equalsIgnoreCase(home) ? redirect.get(0) : home + ":" + redirect.get(0));
+	}
+
+	/** A packed column of the baked table: nil where no function reads it. */
+	private static LispVal packedColumn(boolean read, java.util.List<LispSymbol> symbols) {
+		return read && !symbols.isEmpty() ? new LispString(PackedSpellings.pack(symbols)) : LispNil.INSTANCE;
 	}
 
 	/** The fixed temporary the runtime-table scans below bind their entry to. */
@@ -19743,8 +19806,8 @@ public final class LispMacroExpander {
 		LispVal ownSymbol = callOf(LispNames.STRING_EQ, pkgVar, curVar);
 		LispVal body = ownSymbol;
 		if (table.runtimePackages() && definedFunction.test(LispNames.RUNTIME_PACKAGE_READS_P_INTERNAL)) {
-			body = makeIf(listToCons(List.of(new LispSymbol(LispNames.RUNTIME_PACKAGE_READS_P_INTERNAL), curVar, symVar,
-					LispNil.INSTANCE)), LispTrue.INSTANCE, ownSymbol);
+			body = makeIf(callOf(LispNames.RUNTIME_PACKAGE_READS_P_INTERNAL, curVar, symVar), LispTrue.INSTANCE,
+					ownSymbol);
 		}
 		List<LispVal> bindings = new java.util.ArrayList<>(
 				List.of(listToCons(List.of(symVar, parts.get(1))), listToCons(List.of(pkgVar, parts.get(2))),
@@ -19835,8 +19898,7 @@ public final class LispMacroExpander {
 			body = makeIf(userVar, clUserPrefix, body);
 		}
 		if (asksRuntimePackages) {
-			body = makeIf(listToCons(List.of(new LispSymbol(LispNames.RUNTIME_PACKAGE_READS_P_INTERNAL), curVar, argVar,
-					userSymbols ? callOf(LispNames.NOT, userVar) : LispTrue.INSTANCE)), LispNil.INSTANCE, body);
+			body = makeIf(callOf(LispNames.RUNTIME_PACKAGE_READS_P_INTERNAL, curVar, argVar), LispNil.INSTANCE, body);
 		}
 		if (body != LispNil.INSTANCE) {
 			body = makeIf(callOf(LispNames.STRING_EQ, curVar, new LispString(LispNames.CL_USER_PKG)), LispNil.INSTANCE,
@@ -19865,8 +19927,7 @@ public final class LispMacroExpander {
 	 * keywords are {@code cl}'s in every package a read can make current, which
 	 * {@code KEYWORD} is not. A name the program does not spell is told a standard one by
 	 * the table of them, else by {@code cl}'s externals where the run-time packages
-	 * brought them: a walk, which a package that uses {@code cl} is spared. With neither
-	 * it prints bare.
+	 * brought them. With neither it prints bare.
 	 */
 	private static LispVal standardPrefix(am.ik.rontolisp.SymbolPrintTable table, LispSymbol nameVar, LispSymbol curVar,
 			LispVal stringEq, boolean namesTable, boolean externals) {
@@ -19891,19 +19952,16 @@ public final class LispMacroExpander {
 					callOf(LispNames.STRING_EQ, curVar, new LispString(am.ik.rontolisp.CurrentPackages.KEYWORD)),
 					clPrefix, bare) : bare;
 		}
-		LispVal standard = namesTable ? callOf(LispNames.STANDARD_NAME_P_INTERNAL, nameVar)
+		LispVal standard = namesTable ? callOf(LispNames.STANDARD_NAME_P_INTERNAL, nameVar) : externals
+				? callOf(LispNames.RUNTIME_EXTERNAL_FIND_INTERNAL, new LispSymbol(":" + LispNames.CL_PKG), nameVar)
 				: stringMember(nameVar, quotedStrings(spelled), stringEq);
-		if (!namesTable && externals) {
-			standard = makeIf(standard, LispTrue.INSTANCE,
-					callOf(LispNames.RUNTIME_EXTERNAL_FIND_INTERNAL, new LispSymbol(":" + LispNames.CL_PKG), nameVar));
-		}
 		LispVal clUserPrefix = everyName ? new LispString(am.ik.rontolisp.SymbolPrintTable.CL_USER_PREFIX)
 				: LispNil.INSTANCE;
 		if (table.clPackages().isEmpty()) {
 			return makeIf(standard, clPrefix, clUserPrefix);
 		}
 		LispVal usesCl = stringMember(curVar, quotedStrings(table.clPackages()), stringEq);
-		return namesTable ? makeIf(standard, makeIf(usesCl, LispNil.INSTANCE, clPrefix), clUserPrefix)
+		return everyName ? makeIf(standard, makeIf(usesCl, LispNil.INSTANCE, clPrefix), clUserPrefix)
 				: makeIf(usesCl, LispNil.INSTANCE, makeIf(standard, clPrefix, clUserPrefix));
 	}
 
@@ -19923,8 +19981,7 @@ public final class LispMacroExpander {
 				|| definesName(program, LispNames.STANDARD_NAME_P_INTERNAL)) {
 			return program;
 		}
-		List<LispVal> out = new java.util.ArrayList<>(
-				LispReader.readAllFromString(standardNameDefinition(), Features.INTERPRETER));
+		List<LispVal> out = new java.util.ArrayList<>(standardNameForms(program));
 		out.addAll(program);
 		return out;
 	}
@@ -32824,7 +32881,7 @@ public final class LispMacroExpander {
 			// least as specific as x.
 			boolean aFromB = specApplies(a, b, closRegistry);
 			boolean bFromA = specApplies(b, a, closRegistry);
-			if (!aFromB && !bFromA) {
+			if (!aFromB && !bFromA && builtInTypeMeet(a, b) == null) {
 				return null;
 			}
 			leftDominates &= bFromA;
@@ -32838,9 +32895,31 @@ public final class LispMacroExpander {
 		for (int i = 0; i < size; i++) {
 			ClosRegistry.Specializer a = i < left.size() ? left.get(i) : ClosRegistry.Specializer.DEFAULT;
 			ClosRegistry.Specializer b = i < right.size() ? right.get(i) : ClosRegistry.Specializer.DEFAULT;
-			meet.add(specApplies(a, b, closRegistry) ? b : a);
+			ClosRegistry.Specializer below = builtInTypeMeet(a, b);
+			meet.add(below != null ? below : specApplies(a, b, closRegistry) ? b : a);
 		}
 		return List.copyOf(meet);
+	}
+
+	/**
+	 * The built-in type two others meet in, neither being below the other, or null: the
+	 * two classes of CLHS 4.3.7 with two superclasses, {@code null} (a symbol and a list)
+	 * and {@code vector} (an array and a sequence).
+	 */
+	private static ClosRegistry.@Nullable Specializer builtInTypeMeet(ClosRegistry.Specializer a,
+			ClosRegistry.Specializer b) {
+		if (a.kind() != ClosRegistry.SpecializerKind.TYPE || b.kind() != ClosRegistry.SpecializerKind.TYPE
+				|| a.name() == null || b.name() == null) {
+			return null;
+		}
+		String type = switch (a.name()) {
+			case "SYMBOL" -> "LIST".equals(b.name()) || "SEQUENCE".equals(b.name()) ? "NULL" : null;
+			case "LIST" -> "SYMBOL".equals(b.name()) ? "NULL" : null;
+			case "SEQUENCE" -> "SYMBOL".equals(b.name()) ? "NULL" : "ARRAY".equals(b.name()) ? "VECTOR" : null;
+			case "ARRAY" -> "SEQUENCE".equals(b.name()) ? "VECTOR" : null;
+			default -> null;
+		};
+		return type == null ? null : new ClosRegistry.Specializer(ClosRegistry.SpecializerKind.TYPE, null, type);
 	}
 
 	/**
@@ -33062,7 +33141,8 @@ public final class LispMacroExpander {
 	 * applies when the branch's parameter is a descendant class; a struct (type)
 	 * parameter applies when the branch's struct descends from it through
 	 * {@code :include}; a built-in type parameter applies to a branch of a type below it
-	 * in the lattice; an eql parameter only when the branch's parameter matches exactly.
+	 * in the lattice and to an eql branch whose literal is of the type; an eql parameter
+	 * only when the branch's parameter matches exactly.
 	 */
 	private static boolean appliesToBranch(ClosRegistry.MethodInfo m, ClosRegistry.@Nullable MethodInfo branchRep,
 			ClosRegistry closRegistry) {
@@ -33101,6 +33181,10 @@ public final class LispMacroExpander {
 				yield branchClass != null && branchClass.ancestors().contains(spec.name());
 			}
 			case TYPE -> {
+				if (branch.kind() == ClosRegistry.SpecializerKind.EQL) {
+					yield spec.name() != null && closRegistry.findStructTag(spec.name()) == null
+							&& eqlLiteralHasType(java.util.Objects.requireNonNull(branch.eqlValue()), spec.name());
+				}
 				if (branch.kind() != ClosRegistry.SpecializerKind.TYPE) {
 					// Every class instance is a standard-object.
 					yield branch.kind() == ClosRegistry.SpecializerKind.CLASS
@@ -33123,6 +33207,38 @@ public final class LispMacroExpander {
 				yield branch.name() != null && spec.name() != null
 						&& builtInTypeHasAncestor(branch.name(), spec.name());
 			}
+		};
+	}
+
+	/**
+	 * Whether the literal of an {@code (eql literal)} specializer is of the built-in
+	 * type, as the type's dispatch test answers for it. False where only the running
+	 * program can tell: the value of a computed {@code eql} form, a keyword's being a
+	 * {@code package}.
+	 */
+	private static boolean eqlLiteralHasType(LispVal literal, String type) {
+		boolean symbol = literal instanceof LispSymbol || literal instanceof LispTrue || literal instanceof LispNil;
+		boolean integer = literal instanceof LispInteger || literal instanceof LispBigInteger;
+		boolean rational = integer || literal instanceof LispRatio;
+		return switch (type) {
+			case "NULL", "LIST", "SEQUENCE" -> literal instanceof LispNil;
+			case "BOOLEAN" -> literal instanceof LispNil || literal instanceof LispTrue;
+			case "KEYWORD" -> literal instanceof LispSymbol name && name.isKeyword();
+			case "SYMBOL" -> symbol;
+			case "CHARACTER", "BASE-CHAR" -> literal instanceof LispChar;
+			case "STANDARD-CHAR" -> literal instanceof LispChar c
+					&& (c.codePoint() == '\n' || c.codePoint() >= ' ' && c.codePoint() <= '~');
+			case "INTEGER", "FIXNUM", "BIGNUM", "SIGNED-BYTE" -> integer;
+			case "UNSIGNED-BYTE" -> literal instanceof LispInteger n && n.value() >= 0
+					|| literal instanceof LispBigInteger big && big.value().signum() >= 0;
+			case "BIT" -> literal instanceof LispInteger n && (n.value() == 0 || n.value() == 1);
+			case "RATIO" -> literal instanceof LispRatio;
+			case "RATIONAL" -> rational;
+			case "FLOAT", "DOUBLE-FLOAT", "LONG-FLOAT" -> literal instanceof LispDouble;
+			case "SINGLE-FLOAT", "SHORT-FLOAT" -> literal instanceof LispDouble f && Binary32.holds(f.value());
+			case "REAL", "NUMBER" -> rational || literal instanceof LispDouble;
+			case "ATOM" -> symbol || rational || literal instanceof LispDouble || literal instanceof LispChar;
+			default -> false;
 		};
 	}
 
@@ -52750,9 +52866,8 @@ public final class LispMacroExpander {
 				// A user or local function, a generic function, a library's defun:
 				// whatever it answers travels as is. A uiop macro is its expansion, whose
 				// lambda over the body no walk of the program has seen.
-				yield expansion == null ? new SettledTail(form, false)
-						: settleTail(SourceProvenance.inherit(cons, settleLambdaTails(expansion, restartMode)), mode,
-								restartMode);
+				yield expansion == null ? new SettledTail(form, false) : settleTail(
+						SourceProvenance.inherit(cons, settleLambdaTails(expansion, restartMode)), mode, restartMode);
 			}
 		};
 	}

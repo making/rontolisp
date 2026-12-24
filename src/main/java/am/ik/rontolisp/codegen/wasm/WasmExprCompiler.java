@@ -1931,10 +1931,13 @@ final class WasmExprCompiler {
 			// runtime's array arm directly, skipping the %arrayp dispatch. A program
 			// with no unproven site then leaves the wide one -- the list rewrite and
 			// the string rebuild -- without a caller (.kb/sequence-op-runtimes.md).
-			case LispNames.REPLACE -> compileExpansion(
-					LispMacroExpander.expandReplace(cons, true, ctx.functions.containsKey(LispNames.REPLACE_RUNTIME),
-							routesToArrayArm(cons, LispNames.REPLACE_ARRAY_RUNTIME, ctx)),
-					ctx, tail);
+			case LispNames.REPLACE -> {
+				boolean arrayArm = routesToArrayArm(cons, LispNames.REPLACE_ARRAY_RUNTIME, ctx);
+				if (!WasmArrayCompiler.tryCompilePackedReplace(cons, ctx,
+						site -> compileReplaceSite(site, ctx, false, arrayArm))) {
+					compileReplaceSite(cons, ctx, tail, arrayArm);
+				}
+			}
 			case LispNames.FILL ->
 				compileExpansion(LispMacroExpander.expandFill(cons, ctx.functions.containsKey(LispNames.FILL_RUNTIME),
 						routesToArrayArm(cons, LispNames.FILL_ARRAY_RUNTIME, ctx)), ctx, tail);
@@ -3443,6 +3446,13 @@ final class WasmExprCompiler {
 			return false;
 		}
 		return WasmArrayCompiler.provesArrayValue(rest.car(), ctx);
+	}
+
+	// A replace site through the shared runtime: its array arm alone where the
+	// destination is a proven array.
+	private static void compileReplaceSite(LispCons cons, WasmLispCompiler.Ctx ctx, boolean tail, boolean arrayArm) {
+		compileExpansion(LispMacroExpander.expandReplace(cons, true,
+				ctx.functions.containsKey(LispNames.REPLACE_RUNTIME), arrayArm), ctx, tail);
 	}
 
 	/** 2^64: what lifts a signed 64-bit pattern into the unsigned range and back. */

@@ -285,14 +285,14 @@ spells a qualifier only when the symbol is NOT accessible in the current `*packa
     grows: 16,629 / 7,132 -> 26,149 / 13,316. `examples/net/hello-clack.lisp` as a Worker 612,735 /
     258,996 -> 611,233 / 257,999.
   - **A package made at run time** is asked of its entry (`%runtime-package-reads-p`): its members, then the
-    externals of what it uses. A name the program does not spell is looked up in `cl`'s externals under one
-    using no `cl` alone: that walk, `find-symbol`'s too, takes 2.4 ms on P1.
+    externals of what it uses. A program that makes one tells every name `cl`'s or `cl-user`'s by `cl`'s
+    externals, as with `%standard-name-p`: a table lookup (`.kb/packages.md`, "Runtime tier").
 - **What a compile path still prints bare:** a `cl-user` symbol interned under a computed name that no
-  form spells, under a package using `cl` in a program without `%standard-name-p`. Its name is all there
-  is, and no intern table says it was `cl-user`'s. And a standard symbol under a `KEYWORD` that only
-  `symbol-package` or a computed string names. The interpreter's answer is exact. `'nil` read under a
-  package using no `cl` is `cl`'s `nil` on every backend (the reader folds it ahead of the resolver), so
-  it prints `COMMON-LISP:NIL` where SBCL prints the package's own `NIL`.
+  form spells, under a package using `cl` in a program with neither `%standard-name-p` nor a package made
+  at run time. Its name is all there is, and no intern table says it was `cl-user`'s. And a standard symbol
+  under a `KEYWORD` that only `symbol-package` or a computed string names. The interpreter's answer is
+  exact. `'nil` read under a package using no `cl` is `cl`'s `nil` on every backend (the reader folds it
+  ahead of the resolver), so it prints `COMMON-LISP:NIL` where SBCL prints the package's own `NIL`.
 - **`print-unreadable-object :type t` follows the package** (2026-11-05, all four backends):
   `%pc-type-name` lowers, where a control can be in effect (`Ctx.printControls`, the interpreter's
   `printControlsInEffect`), to `%pc-unqualified` over the peeled text under `prin1` and `%pc-fold` under both,
