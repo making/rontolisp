@@ -7,6 +7,7 @@ import java.util.stream.Stream;
 
 import org.jspecify.annotations.Nullable;
 
+import am.ik.rontolisp.ImplementationNames;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
@@ -41,8 +42,8 @@ import am.ik.rontolisp.macro.SymbolCensus;
  * {@code symbol-function}, {@code fdefinition}, {@code fboundp},
  * {@code uiop:symbol-call}) used to force the same full bail, and no longer do: a symbol
  * they produce is built FROM A STRING, and any string the program holds is a compile-time
- * constant the {@code registryFuncIds} probes already read -- the canonical name, its
- * one-colon spelling, the bare member, each in symbol, framed-string-literal and keyword
+ * constant the {@code registryFuncIds} probes already read -- the name with either number
+ * of colons and the bare member, each in symbol, framed-string-literal and keyword
  * spelling. The framed-string and keyword spellings are probed only while a builder from
  * {@link #anySymbolBuilder} is present at all -- without one, no runtime path can turn a
  * string constant into a designator, so a gate-closed program stops paying rows for
@@ -93,7 +94,7 @@ public final class RuntimeNameProducers {
 	 * spellings of a defun's name reachable as designators, so {@code registryFuncIds}
 	 * widens its probes to those spellings exactly when one occurs -- without one, no
 	 * runtime path can turn a string constant into a designator, and the
-	 * symbol/one-colon/member probes suffice. The list matches the WASM backend's
+	 * symbol/other-colon/member probes suffice. The list matches the WASM backend's
 	 * {@code usesIntern} trigger ({@code intern}, {@code find-symbol},
 	 * {@code uiop:symbol-call} -- the operators that wire the {@code _intern} runtime a
 	 * string-built designator resolves through), plus {@code make-symbol}: its product
@@ -213,6 +214,69 @@ public final class RuntimeNameProducers {
 			cur = cell.cdr();
 		}
 		return cur instanceof LispSymbol && scanBuilders(cur);
+	}
+
+	/** Code out of data, which may call anything. */
+	private static final Set<String> RUNS_FORMS = Set.of(LispNames.EVAL, LispNames.LOAD);
+
+	/** The operators whose one argument names its symbol, qualifier and all. */
+	private static final Set<String> TAKES_A_NAME = Set.of(LispNames.INTERN, LispNames.FIND_SYMBOL);
+
+	/**
+	 * Whether a run can hand {@code intern} a package-qualified name as a string spells
+	 * it, with one colon or two: {@code (intern s)} or {@code (find-symbol s)} of a
+	 * string this compile does not read, or of one holding a colon, either operator as a
+	 * value, or code run from data. Given a package, the lowering spells the canonical
+	 * name itself (a computed designator of a pre-seeded package apart, whose internal
+	 * names {@link DesignatorSpellings} takes always), and so do the implementation's own
+	 * definitions.
+	 * @param program the program, after every AST pass the backend runs before codegen
+	 * @return true when a name of a program's package may arrive with the other number of
+	 * colons
+	 */
+	public static boolean anyNameAsGiven(List<LispVal> program) {
+		for (LispVal form : program) {
+			if (takesNameAsGiven(form, isImplementationDefun(form))) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean takesNameAsGiven(LispVal val, boolean spellsCanonically) {
+		if (val instanceof LispSymbol sym) {
+			return RUNS_FORMS.contains(sym.name()) || !spellsCanonically && TAKES_A_NAME.contains(sym.name());
+		}
+		LispVal cur = val;
+		if (cur instanceof LispCons call && call.car() instanceof LispSymbol op) {
+			if (LispNames.UNSPELLED_QUOTE.equals(op.name())) {
+				return false; // an operator a message names
+			}
+			if (TAKES_A_NAME.contains(op.name()) && call.cdr() instanceof LispCons name
+					&& (name.cdr() instanceof LispCons
+							|| name.car() instanceof LispString str && str.value().indexOf(':') < 0)) {
+				// The arguments may still hold a taker of their own.
+				cur = name;
+			}
+		}
+		while (cur instanceof LispCons cell) {
+			if (takesNameAsGiven(cell.car(), spellsCanonically)) {
+				return true;
+			}
+			cur = cell.cdr();
+		}
+		return cur instanceof LispSymbol && takesNameAsGiven(cur, spellsCanonically);
+	}
+
+	/**
+	 * A top-level defun under a name of the implementation's, standard or internal, whose
+	 * interns spell canonical names.
+	 */
+	private static boolean isImplementationDefun(LispVal form) {
+		return form instanceof LispCons defun && defun.car() instanceof LispSymbol op
+				&& LispNames.DEFUN.equals(op.name()) && defun.cdr() instanceof LispCons rest
+				&& rest.car() instanceof LispSymbol name && (PackageRegistry.isClSymbol(name.name())
+						|| PackageRegistry.isClInternal(name.name()) || ImplementationNames.contains(name.name()));
 	}
 
 	/** The injected slot-name fold's own definition, at top level. */

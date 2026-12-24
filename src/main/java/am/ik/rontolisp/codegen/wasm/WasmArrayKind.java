@@ -241,6 +241,9 @@ final class WasmArrayKind {
 		a.get(0).refTest(CELL).ifI32();
 		a.get(0).refCast(CELL).structGet(CELL, 0).refCast(CONS).structGet(CONS, 1).refCast(CONS);
 		a.tee(meta).structGet(CONS, 1).refTest(BUCKETS);
+		// the string a string in string form holds is its own, as storage is
+		// (WasmArrayRuntimeBuilder.emitNewStringFormCell)
+		a.get(meta).structGet(CONS, 1).refTest(WasmLispCompiler.TYPE_STRING).op(Instruction.I32_OR);
 		a.get(meta).structGet(CONS, 0).refCast(CONS).tee(meta).structGet(CONS, 0).isNull().op(Instruction.I32_AND);
 		a.get(meta).structGet(CONS, 1).refCast(CONS).structGet(CONS, 0).isNull().op(Instruction.I32_AND);
 		a.elseArm().i32(1).end();

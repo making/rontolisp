@@ -79,7 +79,9 @@ final class WasmCharIoRuntimeBuilder {
 		refCast(w, WasmLispCompiler.TYPE_CELL);
 		structGet(w, WasmLispCompiler.TYPE_CELL, 0);
 		setLocal(w, HEADER);
-		// data = header.cdr.cdr: the element buckets, or the target of a view (declined).
+		// data = header.cdr.cdr: the element buckets, or the target of a view and the
+		// string of a string in string form (declined: the generic loop stores into
+		// both).
 		consField(w, HEADER, 1);
 		refCast(w, WasmLispCompiler.TYPE_CONS);
 		structGet(w, WasmLispCompiler.TYPE_CONS, 1);

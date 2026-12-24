@@ -14176,7 +14176,7 @@
      "s:fromBigInteger:(Ljava/math/BigInteger;)Lclojure/lang/BigInt;")
     ("clojure.lang.Box" 1 "java.lang.Object" "")
     ("clojure.lang.Compiler" 1 "java.lang.Object" "clojure.asm.Opcodes"
-     "s:munge:(Ljava/lang/String;)Ljava/lang/String; s:demunge:(Ljava/lang/String;)Ljava/lang/String;")
+     "s:munge:(Ljava/lang/String;)Ljava/lang/String; s:demunge:(Ljava/lang/String;)Ljava/lang/String; f:LOADER:Lclojure/lang/Var;")
     ("clojure.lang.Compiler$CompilerException" 1 "java.lang.RuntimeException"
      "clojure.lang.IExceptionInfo")
     ("clojure.lang.Cons" 17 "clojure.lang.ASeq" "java.io.Serializable")
@@ -14288,7 +14288,7 @@
     ("clojure.lang.PersistentVector$TransientVector" 16 "clojure.lang.AFn"
      "clojure.lang.ITransientVector clojure.lang.ITransientAssociative2 clojure.lang.Counted")
     ("clojure.lang.RT" 1 "java.lang.Object" ""
-     "s:map:([Ljava/lang/Object;)Lclojure/lang/IPersistentMap; s:iter:(Ljava/lang/Object;)Ljava/util/Iterator; s:nextID:()I s:assoc:(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Lclojure/lang/Associative; s:aget:([ZI)Z s:aget:([II)I s:aget:([BI)B s:aget:([JI)J s:aget:([SI)S s:aget:([CI)C s:aget:([Ljava/lang/Object;I)Ljava/lang/Object; s:aget:([DI)D s:aget:([FI)F s:alength:([B)I s:alength:([Z)I s:alength:([S)I s:alength:([Ljava/lang/Object;)I s:alength:([I)I s:alength:([D)I s:alength:([F)I s:alength:([J)I s:alength:([C)I s:aset:([SIS)S s:aset:([JIJ)J s:aset:([FIF)F s:aset:([BIB)B s:aset:([CIC)C s:aset:([DID)D s:aset:([III)I s:aset:([Ljava/lang/Object;ILjava/lang/Object;)Ljava/lang/Object; s:aset:([ZIZ)Z v:checkSpecAsserts:Z")
+     "s:map:([Ljava/lang/Object;)Lclojure/lang/IPersistentMap; s:iter:(Ljava/lang/Object;)Ljava/util/Iterator; s:nextID:()I s:assoc:(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Lclojure/lang/Associative; s:aget:([ZI)Z s:aget:([II)I s:aget:([BI)B s:aget:([JI)J s:aget:([SI)S s:aget:([CI)C s:aget:([Ljava/lang/Object;I)Ljava/lang/Object; s:aget:([DI)D s:aget:([FI)F s:alength:([B)I s:alength:([Z)I s:alength:([S)I s:alength:([Ljava/lang/Object;)I s:alength:([I)I s:alength:([D)I s:alength:([F)I s:alength:([J)I s:alength:([C)I s:aset:([SIS)S s:aset:([JIJ)J s:aset:([FIF)F s:aset:([BIB)B s:aset:([CIC)C s:aset:([DID)D s:aset:([III)I s:aset:([Ljava/lang/Object;ILjava/lang/Object;)Ljava/lang/Object; s:aset:([ZIZ)Z s:baseLoader:()Ljava/lang/ClassLoader; s:makeClassLoader:()Ljava/lang/ClassLoader; s:classForName:(Ljava/lang/String;)Ljava/lang/Class; s:classForName:(Ljava/lang/String;ZLjava/lang/ClassLoader;)Ljava/lang/Class; v:checkSpecAsserts:Z")
     ("clojure.lang.Ratio" 1 "java.lang.Number" "java.lang.Comparable")
     ("clojure.lang.ReaderConditional" 1 "java.lang.Object"
      "clojure.lang.ILookup")
@@ -14307,7 +14307,8 @@
     ("clojure.lang.Util" 1 "java.lang.Object" ""
      "s:hasheq:(Ljava/lang/Object;)I s:equiv:(Ljava/lang/Object;Z)Z s:equiv:(ZZ)Z s:equiv:(DLjava/lang/Object;)Z s:equiv:(Ljava/lang/Object;D)Z s:equiv:(DD)Z s:equiv:(JLjava/lang/Object;)Z s:equiv:(Ljava/lang/Object;J)Z s:equiv:(CC)Z s:equiv:(Ljava/lang/Object;Ljava/lang/Object;)Z s:equiv:(JJ)Z s:equiv:(ZLjava/lang/Object;)Z s:hashCombine:(II)I")
     ("clojure.lang.Var" 17 "clojure.lang.ARef"
-     "clojure.lang.IFn clojure.lang.IRef clojure.lang.Settable java.io.Serializable")
+     "clojure.lang.IFn clojure.lang.IRef clojure.lang.Settable java.io.Serializable"
+     "s:getThreadBindingFrame:()Ljava/lang/Object; s:cloneThreadBindingFrame:()Ljava/lang/Object; s:resetThreadBindingFrame:(Ljava/lang/Object;)V")
     ("clojure.lang.Var$Unbound" 1 "clojure.lang.AFn" "")
     ("clojure.lang.Volatile" 17 "java.lang.Object" "clojure.lang.IDeref"))
   "The clojure.lang classes a value here has, the ones whose statics this front
@@ -16627,7 +16628,7 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
         (t x)))
 
 ;; A macro body's &env and &form: the call's locals (a map of each local's symbol
-;; to itself, nil without one) and the call itself, which an expansion while the
+;; to its local binding, nil without one) and the call itself, which an expansion while the
 ;; program lowers binds (clojure/ClojureMacroLowering), and a run-time expansion
 ;; binds &form for. Nil elsewhere, so a run-time macroexpand's &env is nil, like
 ;; the oracle's.
@@ -16661,6 +16662,25 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
 (defun rontolisp::%clojure-locals-set-env (env)
   "Makes ENV the locals in reach until the innermost binding of them ends."
   (setq rontolisp::%clojure-local-env env))
+
+;; A local binding, what &env holds for a local, the oracle's
+;; Compiler$LocalBinding: (:C%LOCAL-BINDING sym class), the local's symbol and
+;; the class value the lowering inferred for it (a let-bound construction's),
+;; nil where it inferred none. Only an expansion's &env and riddley.compiler's
+;; registrations make one, so each test of one is an arm a program making none
+;; sheds (clojure/ClojureArms, the LOCAL_BINDING family).
+(defun rontolisp::%clojure-local-binding (sym class)
+  "The local binding of the local SYM, whose class value is CLASS or nil."
+  (list :C%LOCAL-BINDING sym class))
+
+(defun rontolisp::%clojure-local-binding-p (x)
+  "Whether X is a local binding."
+  (and (consp x) (eq (car x) :C%LOCAL-BINDING)))
+
+(defun rontolisp::%clojure-locals-binding (sym)
+  "The binding riddley.compiler registers for the local SYM: no class is
+   inferred where a walk binds."
+  (rontolisp::%clojure-local-binding sym nil))
 
 (defun rontolisp::%clojure-eval (form)
   "eval at run time: the lowering's (%clojure-lower-at-run-time)."

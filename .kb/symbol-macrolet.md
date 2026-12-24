@@ -21,6 +21,10 @@ Consumers: trivia `match`, dbi `driver.lisp`, mito `core/type.lisp`.
   macro or a compiler macro expanded there (petalisp's `(print-unreadable-object (range stream))`,
   `range` having a compiler macro, became `(make-range 0 stream 1)`, 2026-11-07). Pin: ci-spec
   `macrolet-compiler-macro-restart-case`.
+- **A local macro's definition sees the symbol macros around the `macrolet`** (CLHS):
+  `UserMacroExpander.seeingSymbolMacros` wraps its body and its parameters' defaults in a
+  `symbol-macrolet` of the names in the walk's scope, where it mentions one; a parameter shadows its
+  name.
 - `(setq name v)` whose substituted target is a cons becomes `setf`. `loop` and `prog`/`prog*` are
   expanded one step first (`expandLoop`/`expandProg`). Declarations directly in the body are
   DROPPED.

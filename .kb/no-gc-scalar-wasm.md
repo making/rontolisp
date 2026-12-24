@@ -274,10 +274,11 @@ at the call through which the walk first reached it (`firstCalls`), the message 
 chain (`, called from 'Calc.parse(String)'`). Only file-located forms are noted: a library read
 with no file would fill the slot with a location that prints nothing.
 
-**Trap: an expansion shared with this backend must be DETERMINISTIC** -- fixed temporary names
-(a `__name-` prefix, like `CHECK_TYPE_VAR`), never an `MV_COUNTER` gensym: the fixpoint
-re-expands every call per pass, a fresh name adds a local per pass, and `changed` never settles
-(infinite compile).
+**A macro call is expanded ONCE** (`expandMacro`, keyed by the call's identity), so an expansion
+that names its temporaries from a counter (`MV_COUNTER`) binds the same ones in every walk.
+Expanded again per pass of the fixpoint, a fresh name is a new local per pass, `changed` never
+settles and the compile never ends (`multiple-value-bind`, `rotatef`). Pinned by
+`WasmLispCompilerIntegrationTest#noGcSupportsIterationAndLocalMutation`.
 
 `--optimize` composes (`WasmTreeShaker` is GC-agnostic; `WasmPeephole` + `WasmInliner` +
 `WasmLocalSink` run as on GC). This backend is where the single-call-site move pays

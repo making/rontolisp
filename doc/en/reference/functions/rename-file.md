@@ -16,10 +16,7 @@ CL-USER> (rename-file "db/2026.up.sql" "2026.down.sql")
 ```
 
 Lite deviation: Common Lisp returns `(values defaulted-new-name old-truename
-new-truename)` and this returns the defaulted new name only -- the same rule
-[`ensure-directories-exist`](ensure-directories-exist.md) follows, because a
-secondary value would not survive the function boundary on the compiled
-backends.
+new-truename)` and this returns the defaulted new name only.
 
 ## Backend support
 

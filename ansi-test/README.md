@@ -86,9 +86,8 @@ counterparts:
   every test's result was the same with and without the resume (2026-12-01).
 
 Runtime `eval` of a `deftest` (a chapter that builds its tests in a `loop` around `eval`)
-finds no `deftest` -- a compiled program has no run-time `defmacro`
-(`doc/en/guides/eval-limitations.md`) -- so each such form is lost with every test it
-would have defined.
+expands the shim's macro as the interpreter does (`doc/en/guides/eval-limitations.md`), so the
+tests such a form defines run.
 
 A full wasm run took 21 minutes with 12 chapters at a time on 64 cores (2026-12-01): 1,847
 compiles and 235 runs, `objects` alone 475 compiles and most of the wall time. A full JVM run took

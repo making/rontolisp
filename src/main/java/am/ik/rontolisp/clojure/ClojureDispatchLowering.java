@@ -1046,6 +1046,13 @@ final class ClojureDispatchLowering {
 			if (cls != null) {
 				return cls;
 			}
+			if (!ctx.isLocal(name) && ctx.lookupVar(name) == null && ClojureNamespaceLowering.isClasslike(ctx, name)) {
+				// a class no keyword stands for keys its row by its class value
+				// (clojure.lang.ISeq): the keyword class answers for a value reaches
+				// the row through the class rows, like isa? of it
+				ctx.usedClassChains = true;
+				ctx.allClassRows = true;
+			}
 			return ctx.lower(datum);
 		}
 		List<LispVal> parts = ClojureLowerUtil.items(datum);

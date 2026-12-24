@@ -87,10 +87,17 @@ snooze's `define-content` / `defroute` and contextl's `test/layer-gc.lisp` (laye
   (`%find-class-overrides%`, "Setf methods and class-name aliases"); each of its definitions ends
   that where it runs (`classDefinedForms`), so snooze's `unless` runs its branch once. `class-of`,
   `typep`, `subtypep`, `make-instance` and dispatch answer the static class from the start.
-- **Capture is refused**: initforms and default initargs are inlined into top-level constructors,
-  so one mentioning a variable a surrounding form binds is a compile error naming it (the
-  interpreter runs it). An initfunction closure would lift that at a funcall per construction; no
-  program needing it is known.
+- **Capture goes through a cell**: initforms and default initargs are inlined into top-level
+  constructors and call sites, so one mentioning a name a surrounding form binds (a variable, an
+  `flet` function; every symbol of a binding form's part counts, which at worst makes a cell for
+  nothing) becomes `(funcall %NESTED-FORM-n%)`, and `(setq %NESTED-FORM-n% (lambda () ...))` stays
+  where the definition stood, so each run of it rebinds what later instances read. The same holds
+  for a `:report` and for a structure's initforms, `:include` overrides, constructor defaults
+  (handed the parameters ahead of them) and print function (`LaterForms`). A class-allocated slot's
+  cell starts unbound and is filled by the first run. The interpreter closes the same forms over
+  the definition's environment (`LispEvaluator.closedOver`); without that a default initarg, a
+  `:report` and `shared-initialize` read the global environment. The metaobjects answer the form as
+  written (`ClosRegistry.writtenForm`).
 - **Methods and generics below any top-level form** take the closure-over-let path ("Where each
   path hooks in"). A computed `eql` specializer's cell is assigned where the method is defined
   (`splitNestedMethodExpansion`): hoisted, contextl's `(eql (find-layer-class 'bar))` ran before
@@ -430,7 +437,10 @@ Three congruence rules:
   `&aux` section (access's `rem-arg-list-key-value`; ci-spec `lambda-list-extensions`).
 - **A defclass constructor tolerates extra initargs** (`&allow-other-keys`, a slot-less class
   included, `keywordConstructorShape`): an initarg an `initialize-instance` method declares is valid
-  (CLHS 7.1.2). ci-spec `defclass-default-initargs`.
+  (CLHS 7.1.2). ci-spec `defclass-default-initargs`. A parameter is named like its slot, a
+  structure's too, but for one a later initform mentions (`constructorVariables`): the initform means
+  the variable around the definition. A BOA constructor's parameters are visible to the initforms it
+  evaluates, as in SBCL 2.2.9. ci-spec `classes-and-methods-defined-below-the-top-level`.
 - **A bare `(call-next-method)` forwards the WHOLE original argument list** (`apply` over the
   `&rest`, injecting `%method-args`). **`&optional` needs more than the rest variable**: `&rest`
   binds what is left AFTER the optionals, so each optional is normalized to `(var init supplied-p)`
@@ -479,13 +489,16 @@ lowers an unknown class to a runtime `error` instead of failing the compile.
   `setf-slot-value-with-a-runtime-slot-name`, `with-slots-write-through` and
   `slot-value-of-a-name-two-unrelated-classes-place-differently`.
 
-## A RUNTIME class designator: both colon spellings
-The compile paths carry no package registry at run time, so `intern` assembles `PKG:MEMBER`
-(`.kb/symbol-runtime-api.md`) while the class is registered as `PKG::MEMBER`, and generated
-dispatches match by SPELLING. `LispMacroExpander.addDesignatorSpellings` is the ONE place turning a
-registered name into its designating spellings; every generated table/dispatch from a class, struct,
-condition or alias name goes through it. One package cannot house two symbols of one member name, so
-the added spelling never designates another class; a `cl-user` program is byte-identical.
+## A RUNTIME class designator: the name and the member name
+A generated table or dispatch compares symbols, and `intern` answers a class's own for either number
+of colons (`.kb/symbol-runtime-api.md`, "A symbol has one name"), so it holds the name as its
+definition spells it (`ClassInfo.name`, `ClassAlias.name`, `ClosRegistry.deftypeNames`: never the
+normalized key, which is no symbol of an exported name) and the bare member name where the registry's
+lookups take it, on the interpreter too: `typeDesignators` (`typep`, `subtypep`, a `deftype`),
+`classDesignators` (`make-instance`, `error`: where the member name finds this class), `findClassNames`
+(a class, but for a built-in's name; a struct answers to its own name alone). `make-condition`,
+`change-class` and an element type take the name alone. `designatorTest` spells the test, `(eq x 'NAME)`:
+the least of the forms for one name.
 
 ## `change-class` — in place, on all four backends
 Object identity and every slot whose NAME both classes have survive (CLHS 7.2, also between
@@ -620,7 +633,10 @@ cached Quicklisp systems. No run-time part: what the body computes becomes the d
   form is CLHS's long-form equivalent. The body gets a `standard-method` holding only the qualifiers
   (`methodObject`), and the answer's macros are expanded (arnesi's `closure-with-nextmethod`).
 - **The compile paths** run the form in the macro-time evaluator and leave
-  `(%define-method-combination 'name '#<function>)` (`UserMacroExpander.stripDefmacroDefinitions`).
+  `(%define-method-combination 'name '#<function>)` (`UserMacroExpander.stripDefmacroDefinitions`),
+  for one below the top level too: found in the expanded form (its text may stand in a macro call's
+  argument that is data), it is replaced with its quoted name (`registerNestedDefinitions`), which
+  replays it inside the constant bindings of the `let`s around it.
 - **The effective method** (`definedCombinationEffectiveMethod`, `MethodCombinations.lowered`): the
   arguments are rebound to `%MC-ARG-n`, as the answer may bind a variable named like a parameter
   around a `call-method` (values-max-min's `max`). A signal of the function (an empty required

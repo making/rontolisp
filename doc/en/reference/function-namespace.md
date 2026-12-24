@@ -68,20 +68,14 @@ Built-in operators like `+`, `car`, `1+` can be passed to higher-order functions
 ```
 
 **Compiler restrictions.** In the JVM/WASM compilers, `#'name` resolves against the
-functions known at compile time (user `defun`s and built-in operators). `#'reduce` and
-`#'apply` themselves are not available as values there (the interpreter has them);
-`#'mapcar`, `#'mapcan`, `#'sort` and `#'funcall` are. `symbol-function` requires a quoted
-symbol literal argument. In
+functions known at compile time (user `defun`s and built-in operators). In
 `--dynamic` mode an unresolved `#'name` is deferred to the runtime `eval` environment like
-any other unresolved reference. In compiled code `apply`/`funcall` dispatch by the actual
-argument count against a fixed-arity wrapper synthesized for each built-in operator. The
-naturally variadic operators -- `+`, `-`, `*`, `/`, `list`, `min`, `max` -- have variadic
-wrappers, so `(funcall #'+ 1 2 3)`, `(apply #'list ...)` and the like accept any argument
-count. Every other multi-argument built-in keeps a fixed wrapper arity: `#'cons`,
-`#'append`, `#'gcd` and the comparison chains (`#'<`, `#'=`, ...) are binary, so applying
-them to a different count is unsupported on the compile path (matching the
-[Compiled `eval` limitations](../guides/eval-limitations.md)); use a user-defined function
-or a `lambda` for other arities. The interpreter has no such restriction.
+any other unresolved reference.
+
+On every backend a built-in's function value takes the arguments a call of the built-in
+takes: `(apply #'append lists)`, `(apply #'< numbers)` and `(funcall #'gethash key table
+default)` answer what the direct calls do, and a wrong argument count signals
+`program-error`.
 
 ## Redefining a COMMON-LISP function
 

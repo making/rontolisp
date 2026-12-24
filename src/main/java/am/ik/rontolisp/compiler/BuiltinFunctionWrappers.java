@@ -20,6 +20,7 @@ import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.macro.BuiltinKeywords;
 import am.ik.rontolisp.macro.LispMacroExpander;
+import am.ik.rontolisp.macro.NativeCallShapes;
 import am.ik.rontolisp.macro.OpenAdmission;
 import org.jspecify.annotations.Nullable;
 
@@ -918,7 +919,10 @@ public final class BuiltinFunctionWrappers {
 	 * that can hand the value more than one argument -- and is the one-argument
 	 * {@code prin1-to-string} alias otherwise. {@code #'read-from-string} takes CL's
 	 * whole lambda list through {@code %read-from-string-full} under the same condition,
-	 * and the one-argument read otherwise.
+	 * and the one-argument read otherwise. {@code #'read-line} hands its
+	 * {@code eof-error-p} to {@code %read-line-full} where it can be a true one, and
+	 * answers nil at the end otherwise: its wrapper is in every program, where a computed
+	 * one would be the construction of an {@code end-of-file}.
 	 */
 	private static final Map<String, HelperWrapper> HELPER_WRAPPERS = Map
 		.of(LispNames.MAKE_ARRAY, new HelperWrapper(LispNames.MAKE_ARRAY_ET_FP_INTERNAL, variadicMakeArray()),
@@ -931,7 +935,18 @@ public final class BuiltinFunctionWrappers {
 						new WrapperDef(LispNames.WRITE_TO_STRING, List.of("a"),
 								List.of(call(LispNames.WRITE_TO_STRING, "a")))),
 				LispNames.READ_FROM_STRING,
-				new HelperWrapper(LispNames.READ_FROM_STRING_FULL_INTERNAL, unary(LispNames.READ_FROM_STRING)));
+				new HelperWrapper(LispNames.READ_FROM_STRING_FULL_INTERNAL, unary(LispNames.READ_FROM_STRING)),
+				LispNames.READ_LINE, new HelperWrapper(LispNames.READ_LINE_FULL_INTERNAL, narrowReadLine()));
+
+	/**
+	 * The built-ins whose function value takes the rest of their arguments only in a
+	 * program that names it ({@link #HELPER_WRAPPERS}): a call a program holds as data,
+	 * or reads, is a call of that value. {@code make-broadcast-stream} is not one of
+	 * them: naming it anywhere splices its helper, and a reference for a form nobody has
+	 * read yet would bring the Gray protocol.
+	 */
+	public static final Set<String> WIDENED_BY_REFERENCE = Set.of(LispNames.MAKE_ARRAY, LispNames.WRITE_TO_STRING,
+			LispNames.READ_FROM_STRING, LispNames.READ_LINE);
 
 	/**
 	 * A stream operator's wrapper in a program whose pre-pass rewrites that operator's
@@ -1182,12 +1197,15 @@ public final class BuiltinFunctionWrappers {
 				List.of(call(name, "s", "e", "v")));
 	}
 
-	// (read-line &optional s (e t) v r): read-line's wrapper is NOT reference-gated, so a
-	// computed eof-error-p -- an end-of-file construction the instance gate cannot see
-	// coming -- must not reach its body. A true one keeps the one-argument call (the
-	// wrapper's shape before it took the tail), a false one the literal-nil call that
-	// answers the eof-value.
+	// (read-line &optional s e v r), its eof-error-p nil by default as the call's is.
 	private static WrapperDef readLineWrapper() {
+		return new WrapperDef(LispNames.READ_LINE, List.of(LispNames.LAMBDA_OPTIONAL, "s", "e", "v", "r"),
+				List.of(call(LispNames.READ_LINE_FULL_INTERNAL, "s", "e", "v")));
+	}
+
+	// #'read-line where %read-line-full is not in the program: a true eof-error-p, which
+	// only a designator the surface does not show can hand it, reads as none given.
+	private static WrapperDef narrowReadLine() {
 		LispVal dispatch = listToCons(List.of(new LispSymbol(LispNames.IF), new LispSymbol("e"),
 				call(LispNames.READ_LINE, "s"), listToCons(List.of(new LispSymbol(LispNames.READ_LINE),
 						new LispSymbol("s"), LispNil.INSTANCE, new LispSymbol("v")))));
@@ -3553,7 +3571,8 @@ public final class BuiltinFunctionWrappers {
 			new WrapperDef(LispNames.SUBTYPEP, List.of("a", "b", LispNames.LAMBDA_OPTIONAL, "e"),
 					List.of(call(LispNames.SUBTYPEP, "a", "b"))),
 			// The CL functions the expander rewrites in call position
-			// (PackageRegistry.inlineExpandedClFunctions), all REFERENCE_GATED_FUNCTIONS.
+			// (PackageRegistry.isInlineExpandedClFunction), all
+			// REFERENCE_GATED_FUNCTIONS.
 			// Each body is the call with its arguments as parameters: a computed slot
 			// name lowers to the %slot-*-runtime dispatches, documentation and proclaim
 			// answer nil as their calls do. The two whose call position needs a literal

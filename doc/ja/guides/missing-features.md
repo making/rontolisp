@@ -29,29 +29,10 @@ rontolisp の Common Lisp フロントエンドは意図的に小さくした Co
 ## 多値
 
 [`values`](../reference/functions/values.md) とその消費側は、ユーザ定義関数の
-多値も含めて利用できます。Common Lisp からの残る相違点は次のとおりです:
-
-- **末尾以外**の位置で `values` を呼んでから通常の値を返すプロデューサは
-  古い余剰値を残すことがあるため、`values` は結果位置で使ってください
-  （消費側は受け取った値をクリアするので、余剰値が残るのは何も消費しない
-  `values` 呼び出しだけです）。
-- `funcall #'values`（ファーストクラス値）はコンパイル済みプログラムでは
-  主値のみを返します。
-- 組み込みの `#'name` を渡した `multiple-value-call` はラッパーの固定
-  アリティのままです — それ以外の引数個数にはユーザ定義関数か `lambda` を
-  渡してください。
-- CL で副次値を持つ他の組み込み関数（比に対する `truncate` 系の剰余など）は
-  単一値のままです —
-  [`decode-universal-time`](../reference/functions/decode-universal-time.md) と
-  [`get-decoded-time`](../reference/functions/get-decoded-time.md) は 9 個の値すべてを、
-  [`find-symbol`](../reference/functions/find-symbol.md) と
-  [`intern`](../reference/functions/intern.md) はアクセス可能性ステータスを、
-  [`macroexpand-1`](../reference/functions/macroexpand-1.md) /
-  [`macroexpand`](../reference/functions/macroexpand.md) は `expanded-p` を、
-  [`subtypep`](../reference/functions/subtypep.md) は `valid-p` を、
-  [`read-from-string`](../reference/functions/read-from-string.md) は
-  停止インデックスを、[`read-line`](../reference/functions/read-line.md) は
-  `missing-newline-p` を返します。
+多値も含めて利用できます。足りないのは、Common Lisp では複数の値を返す次の
+2 つの演算子が主値しか返さない点です:
+[`rename-file`](../reference/functions/rename-file.md) と
+[`ensure-directories-exist`](../reference/functions/ensure-directories-exist.md)。
 
 ## 非局所脱出
 
@@ -247,9 +228,9 @@ rontolisp は整数（任意精度の bignum を含む）、比（`1/3`）、倍
 ## その他の省略事項
 
 - ラムダリスト: funcall/apply 経由の呼び出しでは関数の物理パラメータは 10 個までです。
-- ユーザーマクロはコンパイル済みプログラムの実行時 `eval` では認識されず、
-  その `eval` がランタイムに構築する `lambda` はラムダリストキーワードを
-  解釈しません（[コンパイル済み eval の制限](eval-limitations.md)を参照）。
+- コンパイル済みプログラムでは、`eval` が実行時に構築する `lambda` は
+  ラムダリストキーワードを解釈せず、実行時のリーダーはバッククォートを
+  認識しません（[コンパイル済み eval の制限](eval-limitations.md)を参照）。
 - **プリティプリンタ**は、プリティプリント操作が出力するものをレイアウトします。論理ブロック（`pprint-logical-block`、`format` の `~<...~:>`、`pprint-fill` / `pprint-linear` / `pprint-tabular`）は `*print-right-margin*` で行を分けます。通常の印字操作は何もレイアウトしません。`print`、`prin1`、`princ`、`pprint`、`write` と `~a` / `~s` は、どれほど長いリストも 1 行に出力し、`*print-pprint-dispatch*` も参照しません（エントリが呼ばれるのは、プログラム自身がエントリ関数を呼ぶ箇所だけです）。文字列出力ストリーム以外のストリームに開いたブロックは、ストリームのカラムにかかわらずカラム 0 から始まります。`*print-circle*`、nil の `*print-array*`、論理ブロックに対する `*print-level*` は出力に反映されません。その他の `*print-*` 変数はすべて反映されます。`*print-case*` はプリンタが綴るシンボルの大小文字を変換しますが、構造体・CLOS インスタンス・ハッシュテーブル・階数が 1 以外の配列に入れ子になったシンボルは格納された綴りのままです（[リーダのケース](reader-case.md)）。
 - `.asd` ファイルでは、`defsystem` 内の `#.` はロード対象を決める箇所でだけ評価され、
   無視されるメタデータ（`:long-description`、`:version` など）では評価されずに捨てられます。

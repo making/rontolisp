@@ -2843,6 +2843,32 @@ public final class ClosRegistry {
 		return false;
 	}
 
+	/**
+	 * The initforms and default initargs held as a call of their closure, by identity, to
+	 * the form the definition was written with.
+	 */
+	private final Map<LispVal, LispVal> writtenForms = new java.util.IdentityHashMap<>();
+
+	/**
+	 * Records what a definition was written with where the registry holds the call of a
+	 * closure over the bindings around the definition.
+	 * @param call the form held
+	 * @param written the initform or default initarg as written
+	 */
+	public void recordWrittenForm(LispVal call, LispVal written) {
+		this.writtenForms.put(call, written);
+	}
+
+	/**
+	 * The initform or default initarg a definition was written with, which the
+	 * metaobjects answer.
+	 * @param form the form held
+	 * @return the written form, {@code form} itself unless it is the call of a closure
+	 */
+	public LispVal writtenForm(LispVal form) {
+		return this.writtenForms.getOrDefault(form, form);
+	}
+
 	/** The classes a {@code defclass} gave {@code :default-initargs}, normalized. */
 	private final Set<String> defaultInitargClasses = new java.util.HashSet<>();
 
@@ -3131,7 +3157,16 @@ public final class ClosRegistry {
 	 * user-defined type name (single- and double-colon spellings match, like
 	 * {@link #findStructTag}).
 	 */
-	private final Map<String, LispVal> deftypes = new LinkedHashMap<>();
+	private final Map<String, Deftype> deftypes = new LinkedHashMap<>();
+
+	/**
+	 * A zero-parameter {@code deftype}.
+	 *
+	 * @param name the name as spelled in the deftype, which is its symbol's
+	 * @param expansion the literal type specifier it expands to
+	 */
+	private record Deftype(String name, LispVal expansion) {
+	}
 
 	/**
 	 * The expansions of COMPOUND specifiers headed by a parameterized {@code deftype}
@@ -3209,7 +3244,16 @@ public final class ClosRegistry {
 	 * {@code make-instance}/{@code typep}/{@code handler-case} through the alias behave
 	 * exactly as through the target.
 	 */
-	private final Map<String, String> classAliases = new LinkedHashMap<>();
+	private final Map<String, ClassAlias> classAliases = new LinkedHashMap<>();
+
+	/**
+	 * A second name of a class.
+	 *
+	 * @param name the alias as its registration spells it, which is its symbol's
+	 * @param target the name (normalized) of the class
+	 */
+	public record ClassAlias(String name, String target) {
+	}
 
 	/**
 	 * {@link #uniqueByMember}'s answers, keyed by member name: the one package-qualified
@@ -3280,14 +3324,13 @@ public final class ClosRegistry {
 	}
 
 	/**
-	 * The registered {@code (setf find-class)} aliases: alias name (normalized) to the
-	 * canonical class name it resolves to. The compile paths add each alias as an extra
-	 * SPELLING of its target's metaobject-table entry, so a runtime
+	 * The registered {@code (setf find-class)} aliases. The compile paths add each alias
+	 * as an extra name of its target's metaobject-table entry, so a runtime
 	 * {@code (find-class 'alias)} answers the same object there as in the interpreter.
-	 * @return the alias table, possibly empty
+	 * @return the aliases, possibly none
 	 */
-	public Map<String, String> classAliases() {
-		return java.util.Collections.unmodifiableMap(this.classAliases);
+	public Collection<ClassAlias> classAliases() {
+		return java.util.Collections.unmodifiableCollection(this.classAliases.values());
 	}
 
 	/**
@@ -3307,7 +3350,7 @@ public final class ClosRegistry {
 		}
 		String key = normalize(alias);
 		String canonical = normalize(info.name());
-		if (canonical.equals(this.classAliases.get(key))) {
+		if (this.classAliases.get(key) instanceof ClassAlias known && canonical.equals(known.target())) {
 			return;
 		}
 		if (this.classes.containsKey(key)) {
@@ -3323,7 +3366,7 @@ public final class ClosRegistry {
 					+ ")) is only supported at top level on the compiled backends: the class table is built at "
 					+ "compile time, so an alias registered from inside a function body would not exist at run time");
 		}
-		this.classAliases.put(key, canonical);
+		this.classAliases.put(key, new ClassAlias(alias, canonical));
 		this.aliasesByMember = null;
 	}
 
@@ -3341,7 +3384,7 @@ public final class ClosRegistry {
 	 * @param expansion the literal type specifier the name expands to
 	 */
 	public void registerDeftype(String name, LispVal expansion) {
-		this.deftypes.put(normalize(name), expansion);
+		this.deftypes.put(normalize(name), new Deftype(name, expansion));
 	}
 
 	/**
@@ -3396,23 +3439,20 @@ public final class ClosRegistry {
 	 * @return the literal type specifier the name expands to, or null
 	 */
 	@Nullable public LispVal findDeftype(String name) {
-		LispVal exact = this.deftypes.get(normalize(name));
-		if (exact != null) {
-			return exact;
+		Deftype found = this.deftypes.get(normalize(name));
+		if (found == null && PackageRegistry.splitQualified(name) instanceof PackageRegistry.QualifiedName qn) {
+			found = this.deftypes.get(qn.member());
 		}
-		if (PackageRegistry.splitQualified(name) instanceof PackageRegistry.QualifiedName qn) {
-			return this.deftypes.get(qn.member());
-		}
-		return null;
+		return found == null ? null : found.expansion();
 	}
 
 	/**
-	 * The registered {@code deftype} names (normalized), in registration order -- the
-	 * user-type extension of the runtime-subtypep universe.
+	 * The registered {@code deftype} names as their definitions spell them, in
+	 * registration order -- the user-type extension of the runtime-subtypep universe.
 	 * @return the deftype names
 	 */
-	public java.util.Set<String> deftypeNames() {
-		return java.util.Collections.unmodifiableSet(this.deftypes.keySet());
+	public List<String> deftypeNames() {
+		return this.deftypes.values().stream().map(Deftype::name).toList();
 	}
 
 	/**
@@ -4117,13 +4157,11 @@ public final class ClosRegistry {
 		if (this.classAliases.isEmpty()) {
 			return null;
 		}
-		String canonical = this.classAliases.get(normalize(name));
-		if (canonical == null) {
-			canonical = this.classAliases.get(plainNameOf(name));
+		ClassAlias alias = this.classAliases.get(normalize(name));
+		if (alias == null) {
+			alias = this.classAliases.get(plainNameOf(name));
 		}
-		if (canonical == null) {
-			canonical = uniqueAliasByMember(plainNameOf(name));
-		}
+		String canonical = alias != null ? alias.target() : uniqueAliasByMember(plainNameOf(name));
 		// The target was canonicalized at registration time, so this is a plain lookup --
 		// never a recursion back through findClass.
 		return canonical == null ? null : this.classes.get(canonical);
@@ -4135,10 +4173,10 @@ public final class ClosRegistry {
 		Map<String, java.util.Optional<String>> index = this.aliasesByMember;
 		if (index == null) {
 			index = new java.util.HashMap<>();
-			for (Map.Entry<String, String> entry : this.classAliases.entrySet()) {
-				PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(entry.getKey());
+			for (ClassAlias alias : this.classAliases.values()) {
+				PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(alias.name());
 				if (qn != null) {
-					index.merge(qn.member(), java.util.Optional.of(entry.getValue()),
+					index.merge(qn.member(), java.util.Optional.of(alias.target()),
 							(first, second) -> java.util.Optional.empty());
 				}
 			}
@@ -4236,9 +4274,10 @@ public final class ClosRegistry {
 		readerNames.addAll(slot.accessors());
 		return newSeededInstance(
 				direct ? STANDARD_DIRECT_SLOT_DEFINITION_NAME : STANDARD_EFFECTIVE_SLOT_DEFINITION_NAME,
-				new LispSymbol(slot.name()), initargs, slot.initformSupplied() ? slot.initform() : LispNil.INSTANCE,
-				new LispSymbol(slot.type()), symbolList(readerNames), LispNil.INSTANCE,
-				direct ? slotWriters(slot) : LispNil.INSTANCE, slotAllocation(slot));
+				new LispSymbol(slot.name()), initargs,
+				slot.initformSupplied() ? writtenForm(slot.initform()) : LispNil.INSTANCE, new LispSymbol(slot.type()),
+				symbolList(readerNames), LispNil.INSTANCE, direct ? slotWriters(slot) : LispNil.INSTANCE,
+				slotAllocation(slot));
 	}
 
 	/**
