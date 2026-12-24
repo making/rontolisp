@@ -9,11 +9,12 @@ import am.ik.rontolisp.LispSymbol;
 
 /**
  * A sorted list of symbol spellings as one front-coded string, the form the baked package
- * table carries a symbol universe in ({@link LispMacroExpander#injectBakedPackageTable}):
- * per spelling a character for the number of leading characters it shares with the one
- * before it, a character for the length of the rest, each {@code (code-char (+ 48 n))},
- * then the rest. The lengths count characters (code points), as {@code %split-packed},
- * the decoder of the compiled programs, does. Any character may be in a spelling.
+ * table carries a symbol universe in ({@link LispMacroExpander#injectBakedPackageTable})
+ * and the lookups' rows their entries ({@link LispMacroExpander#injectBakedAccess}): per
+ * spelling a character for the number of leading characters it shares with the one before
+ * it, a character for the length of the rest, each {@code (code-char (+ 48 n))}, then the
+ * rest. The lengths count characters (code points), as {@code %split-packed}, the decoder
+ * of the compiled programs, does. Any character may be in a spelling.
  */
 public final class PackedSpellings {
 
@@ -39,10 +40,19 @@ public final class PackedSpellings {
 	 * @return the packed string, empty when there is nothing to pack
 	 */
 	public static String pack(List<LispSymbol> symbols) {
+		return packStrings(symbols.stream().map(LispSymbol::name).toList());
+	}
+
+	/**
+	 * Packs strings as {@link #pack} packs the spellings of symbols.
+	 * @param strings the strings; sorted ones share the most
+	 * @return the packed string, empty when there is nothing to pack
+	 */
+	static String packStrings(List<String> strings) {
 		StringBuilder packed = new StringBuilder();
 		int[] previous = {};
-		for (LispSymbol symbol : symbols) {
-			int[] spelling = symbol.name().codePoints().toArray();
+		for (String string : strings) {
+			int[] spelling = string.codePoints().toArray();
 			int limit = Math.min(MAX_SHARED, Math.min(previous.length, spelling.length));
 			int shared = 0;
 			while (shared < limit && previous[shared] == spelling[shared]) {
