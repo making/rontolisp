@@ -1925,6 +1925,26 @@ cases:
               attempt("compared", () -> System.out.println("a".compareTo(s)));
               attempt("compared ignoring case", () -> System.out.println("a".compareToIgnoreCase(s)));
               attempt("concat", () -> System.out.println("a".concat(s)));
+              // a null in the place of a text is refused by each member that takes one, after an
+              // index that is refused; where a null is a text to the member it is the text null
+              CharSequence none = s;
+              Runnable[] texts = {() -> "a".contains(s), () -> "a".contains(none), () -> "a".contains(null), () -> "a".replace(s, "x"), () -> "a".replace("a", none), () -> String.join(s, "a", "b"),
+                      () -> String.join(none, List.of("a")), () -> new StringBuilder(s), () -> new StringBuilder(none), () -> new StringBuffer(s), () -> "a".startsWith(s), () -> "a".startsWith(s, 5),
+                      () -> "a".endsWith(s), () -> "a".indexOf(s), () -> "a".indexOf(s, -1), () -> "a".lastIndexOf(s), () -> "a".lastIndexOf(s, 9), () -> new String(s), () -> b.indexOf(s),
+                      () -> b.indexOf(s, 1), () -> b.lastIndexOf(s), () -> b.replace(0, 1, s), () -> b.replace(1, 5, s), () -> b.replace(3, 4, s), () -> b.replace(1, 0, s)};
+              StringBuilder refused = new StringBuilder();
+              for (Runnable each : texts) {
+                  try {
+                      each.run();
+                      refused.append('-');
+                  } catch (NullPointerException e) {
+                      refused.append('n');
+                  } catch (StringIndexOutOfBoundsException e) {
+                      refused.append('i');
+                  }
+              }
+              System.out.println(refused + " " + b + " " + "a".startsWith(s, -1) + " " + "a".equals(s) + " " + "a".equalsIgnoreCase(s) + " " + String.join(",", s, "b") + " "
+                      + new StringBuilder("a").append(s).insert(0, s) + " " + "a".contains("") + "ab".indexOf("b") + "ab".contains(new StringBuilder("b")) + "abab".replace(new StringBuilder("b"), "c"));
               attempt("throw", () -> { RuntimeException e = null; throw e; });
               attempt("cast", () -> System.out.println((Integer) text));
               attempt("negative", () -> System.out.println(new int[args.length - 2].length));
@@ -1975,6 +1995,7 @@ cases:
       compared: java.lang.NullPointerException true
       compared ignoring case: java.lang.NullPointerException true
       concat: java.lang.NullPointerException true
+      nnnnnnnnnnnnnnnnnnnnnnnii ab false false false null,b nullanull true1trueacac
       throw: java.lang.NullPointerException true
       cast: true
       negative: java.lang.NegativeArraySizeException: -2
@@ -7519,7 +7540,36 @@ cases:
               }
           }
 
+          // the checks of long indices, an entry copied, a vector's size set and its elements
+          // copied into an array, the fields of a UUID of a time
+          static void lacked() {
+              Vector<Integer> v = new Vector<>(List.of(1, 2, 3));
+              v.setSize(5);
+              Object[] into = new Object[6];
+              into[5] = "kept";
+              v.copyInto(into);
+              String grown = v + Arrays.toString(into);
+              v.setSize(2);
+              Map.Entry<String, Integer> made = Map.entry("k", 1), simple = new AbstractMap.SimpleEntry<>("a", 1), copied = Map.Entry.copyOf(simple);
+              simple.setValue(9);
+              UUID one = UUID.fromString("c232ab00-9414-11ec-b3c8-9f6bdeced846");
+              System.out.println(Objects.checkIndex(3L, 5L) + " " + Objects.checkFromToIndex(1L << 40, 1L << 41, 1L << 42) + " " + Objects.checkFromIndexSize(1L, 2L, 5L) + " " + grown + v + " " + copied
+                      + simple + (Map.Entry.copyOf(made) == made) + (Map.Entry.copyOf(copied) == copied) + copied.equals(Map.entry("a", 1)) + " " + one.timestamp() + " " + one.clockSequence() + " " + one.node());
+              Runnable[] refused = {() -> Objects.checkIndex(5L, 5L), () -> Objects.checkFromToIndex(2L, 1L, 5L), () -> Objects.checkFromIndexSize(Long.MAX_VALUE, Long.MAX_VALUE, Long.MAX_VALUE),
+                      () -> copied.setValue(3), () -> Map.Entry.copyOf(new AbstractMap.SimpleEntry<>("a", null)), () -> v.copyInto(new Object[1]), () -> UUID.randomUUID().timestamp(),
+                      () -> new UUID(0, 0).node()};
+              for (Runnable each : refused) {
+                  try {
+                      each.run();
+                  } catch (RuntimeException ex) {
+                      System.out.print(ex.getClass().getSimpleName() + " " + ex.getMessage() + "; ");
+                  }
+              }
+              System.out.println();
+          }
+
           static void later() {
+              lacked();
               Runnable[] refused = {() -> Objects.requireNonNullElseGet(null, () -> null), () -> Objects.requireNonNullElseGet(null, null), () -> Objects.requireNonNull(null, () -> "the message"), () -> new AbstractMap.SimpleImmutableEntry<>("k", 1).setValue(2), () -> Map.entry("a", 1).setValue(2), () -> System.getProperty(""), () -> System.getProperty(null)};
               for (Runnable each : refused) {
                   try {
@@ -7993,6 +8043,8 @@ cases:
       add | 3 ok [a, b, c, x] | 4 ArrayIndexOutOfBoundsException 4 > 3
       insertElementAt | 3 ok [a, b, c, x] | 4 ArrayIndexOutOfBoundsException 4 > 3
       addAll | 3 ok [a, b, c, p] | 4 ArrayIndexOutOfBoundsException Array index out of range: 4 | -1 ArrayIndexOutOfBoundsException Array index out of range: -1
+      3 1099511627776 1 [1, 2, 3, null, null][1, 2, 3, null, null, kept][1, 2] a=1a=9truetruetrue 138648505420000000 13256 175285648414790
+      IndexOutOfBoundsException Index 5 out of bounds for length 5; IndexOutOfBoundsException Range [2, 1) out of bounds for length 5; IndexOutOfBoundsException Range [9223372036854775807, 9223372036854775807 + 9223372036854775807) out of bounds for length 9223372036854775807; UnsupportedOperationException not supported; NullPointerException null; ArrayIndexOutOfBoundsException arraycopy: last destination index 2 out of bounds for object array[1]; UnsupportedOperationException Not a time-based UUID; UnsupportedOperationException Not a time-based UUID; 
       java.lang.NullPointerException: supplier.get()
       java.lang.NullPointerException: supplier
       java.lang.NullPointerException: the message
@@ -9889,6 +9941,9 @@ cases:
                       fruit().collect(Collectors.toSet()).stream().mapToInt(String::length).sum(),
                       fruit().collect(Collectors.toCollection(TreeSet::new)).last().length(),
                       fruit().collect(Collectors.toCollection(() -> new TreeSet<>(Comparator.comparing(s -> -s.length())))).first().length(),
+                      fruit().collect(Collectors.toCollection(() -> {
+                          return new TreeSet<>(Comparator.comparing(s -> -s.length()));
+                      })).first().length(),
                       fruit().collect(Collectors.mapping(s -> s + "!", Collectors.toCollection(ArrayDeque::new))).peekLast().length(),
                       fruit().collect(Collectors.groupingBy(Function.identity(), TreeMap::new, Collectors.counting())).firstKey().length(),
                       fruit().collect(Collectors.groupingBy(String::length, TreeMap::new, Collectors.toCollection(TreeSet::new))).lastEntry().getValue().first().length(),
@@ -9951,9 +10006,121 @@ cases:
                       + fruit().collect(Collectors.collectingAndThen(given, text -> text)) + " " + given.characteristics().contains(null));
           }
 
+          // a collector that notes which of its members it is asked for, and answers null for one
+          record Noting(StringBuilder asked, int without) implements Collector<String, StringBuilder, Object> {
+              public Supplier<StringBuilder> supplier() {
+                  asked.append('s');
+                  return without == 0 ? null : StringBuilder::new;
+              }
+
+              public BiConsumer<StringBuilder, String> accumulator() {
+                  asked.append('a');
+                  return without == 1 ? null : StringBuilder::append;
+              }
+
+              public BinaryOperator<StringBuilder> combiner() {
+                  asked.append('c');
+                  return without == 2 ? null : StringBuilder::append;
+              }
+
+              public Function<StringBuilder, Object> finisher() {
+                  asked.append('f');
+                  return without == 3 ? null : text -> {
+                      asked.append('!').append(text.length());
+                      return text.toString();
+                  };
+              }
+
+              public Set<Characteristics> characteristics() {
+                  asked.append('m');
+                  return Set.of();
+              }
+          }
+
+          static String refusal(NullPointerException e) {
+              String message = e.getMessage();
+              return "NPE" + (message != null && (message.startsWith("downstream") || !message.contains(" ")) ? " " + message : "");
+          }
+
+          // the collectors made of a collector ask it for its members in a JDK's order, the
+          // halves of partitioningBy at each half, and teeing refuses a null one by name
+          static void asked() {
+              for (int without = 0; without < 5; without++) {
+                  StringBuilder asked = new StringBuilder();
+                  Noting noting = new Noting(asked, without);
+                  List<Supplier<Object>> made = List.of(() -> fruit().collect(Collectors.groupingBy(String::length, noting)),
+                          () -> new TreeMap<>(fruit().collect(Collectors.groupingByConcurrent(String::length, noting))),
+                          () -> fruit().collect(Collectors.partitioningBy(s -> s.length() > 3, noting)),
+                          () -> fruit().collect(Collectors.collectingAndThen(noting, text -> text + ".")),
+                          () -> fruit().collect(Collectors.teeing(noting, Collectors.counting(), (text, count) -> text + "/" + count)),
+                          () -> Collectors.teeing(Collectors.counting(), noting, (count, text) -> text).characteristics(),
+                          () -> Collectors.partitioningBy(s -> true, noting).characteristics(),
+                          () -> fruit().collect(Collectors.mapping(s -> s + ".", noting)), () -> fruit().collect(noting));
+                  StringBuilder line = new StringBuilder();
+                  for (Supplier<Object> each : made) {
+                      String answer;
+                      try {
+                          answer = String.valueOf(each.get());
+                      }
+                      catch (NullPointerException e) {
+                          answer = refusal(e);
+                      }
+                      line.append(asked).append('=').append(answer).append("; ");
+                      asked.setLength(0);
+                  }
+                  System.out.println(line);
+              }
+          }
+
+          @SuppressWarnings({"unchecked", "rawtypes"})
+          static String tried(Supplier<Collector> make, Stream<String> of) {
+              try {
+                  Collector made = make.get();
+                  Object value = of == null ? "made" : of.collect(made);
+                  return String.valueOf(value instanceof Map<?, ?> map ? new TreeMap<>(map) : value);
+              }
+              catch (NullPointerException e) {
+                  return refusal(e);
+              }
+          }
+
+          // a null in the place of a function is met where the collector is used, as under a
+          // JDK, which refuses it at once only in minBy, maxBy, collectingAndThen and teeing
+          // (and in toUnmodifiableMap, by name)
+          @SuppressWarnings({"unchecked", "rawtypes"})
+          static void nulls() {
+              Function<String, String> same = s -> s;
+              List<Supplier<Collector>> made = List.of(() -> Collectors.toCollection(null), () -> Collectors.mapping(null, Collectors.toList()),
+                      () -> Collectors.mapping(same, null), () -> Collectors.flatMapping(null, Collectors.toList()),
+                      () -> Collectors.filtering(null, Collectors.toList()), () -> Collectors.collectingAndThen(Collectors.toList(), null),
+                      () -> Collectors.minBy(null), () -> Collectors.maxBy(null), () -> Collectors.summingInt(null),
+                      () -> Collectors.summingLong(null), () -> Collectors.summingDouble(null), () -> Collectors.averagingInt(null),
+                      () -> Collectors.averagingLong(null), () -> Collectors.averagingDouble(null), () -> Collectors.reducing("", null),
+                      () -> Collectors.reducing(null), () -> Collectors.reducing("", null, (String a, String b) -> a + b),
+                      () -> Collectors.reducing("", same, null), () -> Collectors.groupingBy(null),
+                      () -> Collectors.groupingBy(null, Collectors.toList()), () -> Collectors.groupingBy(same, null),
+                      () -> Collectors.groupingBy(same, null, Collectors.toList()), () -> Collectors.groupingByConcurrent(null),
+                      () -> Collectors.partitioningBy(null), () -> Collectors.partitioningBy(null, Collectors.toList()),
+                      () -> Collectors.partitioningBy(s -> true, null), () -> Collectors.toMap(null, same),
+                      () -> Collectors.toMap(same, null), () -> Collectors.toMap(same, same, null),
+                      () -> Collectors.toMap(same, same, (a, b) -> a, null), () -> Collectors.toConcurrentMap(null, same),
+                      () -> Collectors.toConcurrentMap(same, same, null),
+                      () -> Collectors.summarizingInt(null), () -> Collectors.summarizingLong(null),
+                      () -> Collectors.summarizingDouble(null), () -> Collectors.teeing(null, Collectors.toList(), (a, b) -> a),
+                      () -> Collectors.teeing(Collectors.toList(), null, (a, b) -> a),
+                      () -> Collectors.teeing(Collectors.toList(), Collectors.toList(), null), () -> Collectors.teeing(null, null, null));
+              StringBuilder line = new StringBuilder();
+              for (Supplier<Collector> each : made) {
+                  line.append(tried(each, null)).append('|').append(tried(each, Stream.empty())).append('|').append(tried(each, Stream.of("b", "a"))).append("; ");
+              }
+              System.out.println(line);
+          }
+
           public static void main(String[] args) {
               chained();
               owned();
+              asked();
+              nulls();
               List<String> words = List.of("apple", "fig", "kiwi", "plum", "pear", "banana", "fig");
               List<Person> people = people();
               // the lists and sets
@@ -10327,11 +10494,17 @@ cases:
           }
       }
     expected: |
-      [5, 12, 4, 5, 4, 5, 5, 5, 4, 5, 4]
+      [5, 12, 4, 5, 5, 4, 5, 5, 5, 4, 5, 4]
       7 9 11 5 6 {3=2, 4=1, 5=1} {apple=5, fig=3, pear=4} [pear, fig, apple, fig, 1]
       pearfigapplefig {3=figfig, 4=pear, 5=apple} {false=figfig, true=pearapple} pear.fig.apple.fig. [IDENTITY_FINISH][IDENTITY_FINISH]
       <pearfigapplefig> {3=<figfig>, 4=<pear>, 5=<apple>} {false=<figfig>, true=<pearapple>} <pear.fig.apple.fig.> [UNORDERED][]
       pearfigapplefig {3=figfig, 4=pear, 5=apple} <pearfigapplefig> false
+      sacmf=NPE; sacmmf=NPE; acms=NPE; msacf=NPE; s=NPE downstream1 supplier; s=NPE downstream2 supplier; acm=[]; ascfm=NPE; sacm=NPE; 
+      sacmf=NPE; sacmmf=NPE; acmss=NPE; msacf=NPE; sa=NPE downstream1 accumulator; sa=NPE downstream2 accumulator; acm=[]; ascfm=NPE; sacm=NPE; 
+      sacmf!6!4!5={3=figfig, 4=pear, 5=apple}; sacmmf!6!4!5={3=figfig, 4=pear, 5=apple}; acmssf!9f!6={false=figfig, true=pearapple}; msacf!15=pearfigapplefig.; sac=NPE downstream1 combiner; sac=NPE downstream2 combiner; acm=[]; ascfm!19=pear.fig.apple.fig.; sacmmf!15=pearfigapplefig; 
+      sacmf=NPE; sacmmf=NPE; acmssf=NPE; msacf=NPE; sacf=NPE downstream1 finisher; sacf=NPE downstream2 finisher; acm=[]; ascfm=NPE; sacmmf=NPE; 
+      sacmf!6!4!5={3=figfig, 4=pear, 5=apple}; sacmmf!6!4!5={3=figfig, 4=pear, 5=apple}; acmssf!9f!6={false=figfig, true=pearapple}; msacf!15=pearfigapplefig.; sacfm!15=pearfigapplefig/4; sacfm=[]; acm=[]; ascfm!19=pear.fig.apple.fig.; sacmmf!15=pearfigapplefig; 
+      made|NPE|NPE; made|[]|NPE; NPE|NPE|NPE; made|[]|NPE; made|[]|NPE; NPE|NPE|NPE; NPE|NPE|NPE; NPE|NPE|NPE; made|0|NPE; made|0|NPE; made|0.0|NPE; made|0.0|NPE; made|0.0|NPE; made|0.0|NPE; made||NPE; made|Optional.empty|NPE; made||NPE; made||NPE; made|{}|NPE; made|{}|NPE; NPE|NPE|NPE; made|NPE|NPE; made|{}|NPE; made|{false=[], true=[]}|NPE; made|{false=[], true=[]}|NPE; NPE|NPE|NPE; made|{}|NPE; made|{}|NPE; made|{}|NPE; made|NPE|NPE; made|{}|NPE; made|{}|NPE; made|IntSummaryStatistics{count=0, sum=0, min=2147483647, average=0.000000, max=-2147483648}|NPE; made|LongSummaryStatistics{count=0, sum=0, min=9223372036854775807, average=0.000000, max=-9223372036854775808}|NPE; made|DoubleSummaryStatistics{count=0, sum=0.000000, min=Infinity, average=0.000000, max=-Infinity}|NPE; NPE downstream1|NPE downstream1|NPE downstream1; NPE downstream2|NPE downstream2|NPE downstream2; NPE merger|NPE merger|NPE merger; NPE downstream1|NPE downstream1|NPE downstream1; 
       [apple, fig, kiwi, plum, pear, banana, fig, more]
       [plum, banana, apple, kiwi, pear, fig] 6
       [apple, fig, kiwi, plum, pear, banana, fig]
@@ -11593,6 +11766,17 @@ cases:
           }
 
           public static void main(String[] args) {
+              // a duration in a unit of time, cut toward zero and held to a long, and the units of the
+              // two kinds
+              StringBuilder units = new StringBuilder();
+              for (java.util.concurrent.TimeUnit unit : java.util.concurrent.TimeUnit.values()) {
+                  units.append(unit.toChronoUnit()).append(java.util.concurrent.TimeUnit.of(unit.toChronoUnit()) == unit).append(' ').append(unit.convert(Duration.ofSeconds(90061, 123456789))).append(' ')
+                      .append(unit.convert(Duration.ofSeconds(-90061, 123456789))).append(' ').append(unit.convert(Duration.ofSeconds(Long.MAX_VALUE, 999999999))).append(' ')
+                      .append(unit.convert(Duration.ofSeconds(Long.MIN_VALUE))).append(' ').append(unit.convert(Duration.ofNanos(-1))).append(' ').append(unit.convert(Duration.ofSeconds(-9223372037L, 1))).append("; ");
+              }
+              System.out.println(units);
+              attempt("no unit", () -> java.util.concurrent.TimeUnit.of(ChronoUnit.WEEKS));
+              attempt("null unit", () -> java.util.concurrent.TimeUnit.of(null));
               System.out.println(parts(Duration.ZERO) + " | " + parts(Duration.ofSeconds(90061, 123456789)) + " | " + parts(Duration.ofDays(2)));
               System.out.println(parts(Duration.ofMillis(-1500)) + " | " + parts(Duration.ofNanos(-1)) + " | " + parts(Duration.ofSeconds(-3661, -5)));
               System.out.println(Duration.ofHours(25) + " " + Duration.ofMinutes(61) + " " + Duration.ofSeconds(1, 1500000000) + " " + Duration.ofSeconds(3, -1)
@@ -11638,6 +11822,9 @@ cases:
           }
       }
     expected: |
+      Nanostrue 90061123456789 -90060876543211 9223372036854775807 -9223372036854775808 -1 -9223372036854775808; Microstrue 90061123456 -90060876543 9223372036854775807 -9223372036854775808 0 -9223372036999999; Millistrue 90061123 -90060876 9223372036854775807 -9223372036854775808 0 -9223372036999; Secondstrue 90061 -90060 9223372036854775807 -9223372036854775808 0 -9223372036; Minutestrue 1501 -1501 153722867280912930 -153722867280912930 0 -153722867; Hourstrue 25 -25 2562047788015215 -2562047788015215 0 -2562047; Daystrue 1 -1 106751991167300 -106751991167300 0 -106751; 
+      no unit: java.lang.IllegalArgumentException: No TimeUnit equivalent for Weeks
+      null unit: java.lang.NullPointerException: chronoUnit
       PT0S 0+0 0d0h0m0s 0/0/0/0/0/0 truefalsefalse 0 | PT25H1M1.123456789S 90061+123456789 1d25h1501m90061s 1/1/1/1/123/123456789 falsefalsetrue 2001419004 | PT48H 172800+0 2d48h2880m172800s 2/0/0/0/0/0 falsefalsetrue 172800
       PT-1.5S -2+500000000 0d0h0m-2s 0/0/0/-2/500/500000000 falsetruefalse -269803775 | PT-0.000000001S -1+999999999 0d0h0m-1s 0/0/0/-1/999/999999999 falsetruefalse -539607603 | PT-1H-1M-1.000000005S -3662+999999995 0d-1h-61m-3662s 0/-1/-1/-2/999/999999995 falsetruefalse -539604146
       PT25H PT1H1M PT2.5S PT2.999999999S PT0.001S PT2562047788015215H30M7.999999999S PT-2562047788015215H-30M-8S
@@ -14766,6 +14953,15 @@ cases:
           // a code point, a search from the end, a region, the UTF-16 units, the indentation
           // and the order that ignores case; what a StringBuilder searches, compares and repeats
           static void rest() {
+              // two sequences are compared as two texts are, two of one class that orders itself by it
+              System.out.println(CharSequence.compare("abc", new StringBuilder("abd")) + " " + CharSequence.compare(new StringBuilder("b"), "a") + " " + CharSequence.compare("", "ab") + " "
+                      + CharSequence.compare("a", "B") + " " + CharSequence.compare(new StringBuffer("x"), new StringBuffer("x")) + " " + CharSequence.compare("\u00e9", new StringBuilder("z")) + " "
+                      + CharSequence.compare(CharBuffer.wrap("ab"), "abc") + " " + CharSequence.compare("b", CharBuffer.wrap("ab")) + " " + CharSequence.compare(CharBuffer.wrap("a"), CharBuffer.wrap("b")));
+              try {
+                  CharSequence.compare("a", null);
+              } catch (NullPointerException ex) {
+                  System.out.println("no sequence");
+              }
               String s = "hello, world; hello";
               System.out.println(s.codePointAt(4) + " " + s.codePointBefore(4) + " " + s.lastIndexOf('o', 17) + " " + s.lastIndexOf("hello", 13) + " " + s.lastIndexOf("", 100) + " " + s.lastIndexOf('o', -1) + " " + s.regionMatches(7, "a World", 2, 5) + " " + s.regionMatches(true, 7, "a World", 2, 5) + " " + s.regionMatches(0, "hello", 0, -1) + " " + s.regionMatches(15, "hello", 0, 5) + " " + s.contentEquals(new StringBuilder(s)) + " " + s.contentEquals("hello") + " " + String.copyValueOf(new char[] {'a', 'b', 'c'}, 1, 2) + String.copyValueOf(new char[] {'x'}) + String.valueOf(new char[] {'a', 'b', 'c'}, 0, 2));
               char[] into = {'.', '.', '.', '.', '.', '.', '.', '.'};
@@ -14906,6 +15102,8 @@ cases:
       [a, b, , c][, a, b][a, b, c][a, b][a, b,c][a, b, , ][][a, b, c][k=v, x=y][a, b, c]
       Jello]1.5true 13 2 13 e el ab llo]1.5true el false false J
       Je cJ42eJe x1nullnull fub
+      -1 1 -2 31 0 111 -1 1 -1
+      no sequence
       111 108 8 0 19 -1 false true true false true false bcxab
       ..world.|    a/      b/  Tc/  /  d/|a/ b/c/||
       Range [0, 0 + 9) out of bounds for length 8
@@ -15371,7 +15569,24 @@ cases:
     main: BoxMembers
     source: |
       class BoxMembers {
+          // the constructors of the boxes answer what valueOf answers
+          @SuppressWarnings({"removal", "deprecation"})
+          static void constructed() {
+              System.out.println(new Integer(5) + " " + new Integer("-7") + " " + new Integer(5).equals(5) + " " + new Long(5L) + " " + new Long("-9") + " " + new Double(1.5) + " " + new Double("2.5e3") + " "
+                      + new Float(2.5f) + " " + new Float("1e2") + " " + new Short((short) 3) + " " + new Short("-4") + " " + new Byte((byte) 4) + " " + new Byte("-5") + " " + new Boolean(true) + " "
+                      + new Boolean("TRUE") + " " + new Boolean("yes") + " " + new Boolean((String) null) + " " + new Character('c') + " " + new Character('c').equals('c'));
+              for (Supplier<Object> each : List.<Supplier<Object>>of(() -> new Integer("x1"), () -> new Long(""), () -> new Double("x"), () -> new Short("70000"), () -> new Byte("200"), () -> new Float("f"))) {
+                  try {
+                      each.get();
+                  } catch (NumberFormatException ex) {
+                      System.out.print(ex.getMessage() + "; ");
+                  }
+              }
+              System.out.println();
+          }
+
           public static void main(String[] args) {
+              constructed();
               System.out.println(Integer.toBinaryString(10) + " " + Integer.toHexString(-1) + " " + Integer.toOctalString(8) + " " + Integer.toString(255, 16) + " " + Integer.toString(-255, 2) + " " + Integer.parseInt("ff", 16) + " " + Integer.parseInt("+12") + " " + Integer.valueOf("12") + " " + Long.parseLong("-9000000000") + " " + Long.toBinaryString(5L) + " " + Long.toHexString(-1L) + " " + Integer.bitCount(255) + " " + Long.bitCount(-1L) + " " + Integer.signum(-9) + " " + Integer.compare(1, 2) + " " + Integer.sum(1, 2) + Integer.max(1, 2) + Integer.min(1, 2) + " " + Long.MAX_VALUE + " " + Integer.MIN_VALUE);
               System.out.println(Double.parseDouble("3.25e2") + " " + Double.parseDouble("0.1") + " " + Double.parseDouble(" -1.5 ") + " " + Double.parseDouble("1e-320") + " " + Double.parseDouble("1.7976931348623157e308") + " " + Double.parseDouble("123456789012345678901234567890") + " " + Double.valueOf("1.5") + " " + Double.MAX_VALUE + " " + Double.MIN_VALUE + " " + Double.POSITIVE_INFINITY + " " + Double.NEGATIVE_INFINITY + " " + Double.NaN + " " + Double.isNaN(0.0 / 0.0) + " " + Double.isInfinite(1 / 0.0) + " " + Double.isFinite(1.5) + " " + Double.compare(0.0, -0.0) + " " + Double.toString(1e21) + " " + Double.sum(1.5, 2) + " " + Double.max(-0.0, 0.0) + " " + Double.min(-0.0, 0.0) + " " + Double.parseDouble("0x1.8p1") + " " + Double.parseDouble("-0X.4P-2") + " " + Float.parseFloat("0x1.fffffep127f") + " " + Double.parseDouble("0x1p-1074d") + " " + Double.parseDouble("0".repeat(400) + "1") + " " + Float.parseFloat("0." + "0".repeat(450) + "1e450"));
               System.out.println(Double.doubleToLongBits(1.0) + " " + Double.doubleToLongBits(-0.0) + " " + Double.doubleToLongBits(5e-324) + " " + Double.doubleToLongBits(-2.5) + " " + Double.doubleToLongBits(1e308) + " " + Double.valueOf(2.5).hashCode() + " " + Double.hashCode(0.1) + " " + Double.valueOf(0.0).equals(-0.0) + " " + Double.valueOf(Double.NaN).equals(Double.NaN) + " " + new SourceListsPoint(1, "a").hashCode());
@@ -15488,6 +15703,8 @@ cases:
           }
       }
     expected: |
+      5 -7 true 5 -9 1.5 2500.0 2.5 100.0 3 -4 4 -5 true true false false c true
+      For input string: "x1"; For input string: ""; For input string: "x"; Value out of range. Value:"70000" Radix:10; Value out of range. Value:"200" Radix:10; For input string: "f"; 
       1010 ffffffff 10 ff -11111111 255 12 12 -9000000000 101 ffffffffffffffff 8 64 -1 -1 321 9223372036854775807 -2147483648
       325.0 0.1 -1.5 1.0E-320 1.7976931348623157E308 1.2345678901234568E29 1.5 1.7976931348623157E308 4.9E-324 Infinity -Infinity NaN true true true 1 1.0E21 3.5 0.0 -0.0 3.0 -0.0625 3.4028235E38 4.9E-324 1.0 0.1
       4607182418800017408 -9223372036854775808 1 -4610560118520545280 9214871658872686752 1074003968 -1507852285 false true 128
@@ -19290,6 +19507,19 @@ standalone:
           }
 
           public static void main(String[] args) {
+              // a comparator made of a function that counts, held in a variable first, is asked
+              // about the pairs a JDK's sort asks about
+              int[] asked = {0};
+              Function<Integer, Integer> key = x -> {
+                  asked[0]++;
+                  return x % 7;
+              };
+              List<Integer> many = new ArrayList<>();
+              for (int i = 0; i < 70; i++) {
+                  many.add(i * 37 % 1009);
+              }
+              many.sort(Comparator.comparing(key));
+              System.out.println(asked[0] + " " + many.hashCode());
               Collection<Integer> halves = new Halves();
               System.out.println(halves + " " + halves.stream().sorted().toList() + " " + halves.parallelStream().count() + " "
                       + new HashSet<>(halves).stream().map(x -> x / 2).toList());
@@ -19311,6 +19541,7 @@ standalone:
           }
       }
     stdout: |
+      664 1129234333
       asked asked [8, 6] [3, 4, 5] 3 [3, 4]
       [SPADES] [S, L] [TUE, WED] [SQUARE] [DEBUG, INFO] Kept
       {TAILS=2} {HIGH=h} {B=2} false
@@ -34378,6 +34609,13 @@ standalone:
 
           static void streams() throws Exception {
               System.out.println("same " + (FIRST == System.out));
+              // an array of chars is an object to IO, where a PrintStream prints its characters
+              String shown = captured(() -> {
+                  IO.println(new char[] {'a', 'b'});
+                  IO.print(new char[] {'c'});
+                  return null;
+              });
+              System.out.println(shown.startsWith("[C@") + " " + shown.contains("|[C@") + " " + shown.contains("ab"));
               System.out.println(captured(() -> {
                   System.out.println("one");
                   System.out.print('c');
@@ -34563,6 +34801,7 @@ standalone:
       124 5 15 6 23 59 7 -60 1718492347000
       false
       same true
+      true true false
       one|c1.5|3-x| 2.00after|static import|ab|ABCdefghio|p|1|2|
       kept goes to the first
       inner|

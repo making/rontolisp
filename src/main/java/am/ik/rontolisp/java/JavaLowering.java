@@ -10963,8 +10963,13 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		finally {
 			this.comparisons.left(written, around);
-			if (expected instanceof ClassType target && target.declaration().isUnder(JavaComparisons.COMPARATOR)) {
-				this.comparisons.compares(written);
+			if (expected instanceof ClassType target) {
+				if (target.declaration().isUnder(JavaComparisons.COMPARATOR)) {
+					this.comparisons.compares(written);
+				}
+				else {
+					this.comparisons.writtenFor(written, target.declaration());
+				}
 			}
 		}
 	}
@@ -11020,6 +11025,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		try {
 			this.returnType = inferring ? this.objectType : wanted;
 			this.returns = inferring ? returned : null;
+			if (inferring) {
+				this.returning.put(returned, new Returning(wanted, Objects.requireNonNull(inference)));
+			}
 			this.lambdaBody = true;
 			this.methodName = this.unit.tree().lambdaNames().get(lambda.pos());
 			Expression written = lambda.expression();
@@ -11084,6 +11092,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			});
 		}
 		finally {
+			this.returning.remove(returned);
 			this.returnType = savedReturn;
 			this.returns = savedReturns;
 			this.lambdaBody = savedLambda;
@@ -11107,6 +11116,16 @@ final class JavaLowering implements JavaEmitter.Context {
 										prepend(list(parameters), declaring(boundParameters, List.of(body)))))),
 				Objects.requireNonNull(expected));
 	}
+
+	/**
+	 * What the lambda being lowered gives where the call it is given to finds the type:
+	 * the type its interface answers and the call's inference, by the list its values'
+	 * types are noted in ({@link #returns}).
+	 */
+	private record Returning(JavaType wanted, Inference inference) {
+	}
+
+	private final Map<List<JavaType>, Returning> returning = new IdentityHashMap<>();
 
 	/**
 	 * The value of a lambda whose type the call it is given to finds. A creation with
@@ -25819,6 +25838,11 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * accessor and an array's {@code aref} need no test: the host's type error over
 	 * {@code nil} is the exception already ({@code %java-exception-of}).
 	 */
+	@Override
+	public LispVal present(LispVal form) {
+		return dereferenced(form);
+	}
+
 	private LispVal dereferenced(LispVal form) {
 		if (form == THIS || form == RECEIVER || form instanceof LispString || this.nonNull.contains(form)
 				|| (form instanceof LispSymbol symbol && symbol.name().startsWith("*"))) {
@@ -26654,8 +26678,11 @@ final class JavaLowering implements JavaEmitter.Context {
 										: "incompatible types: unexpected return value");
 					}
 					if (this.returns != null) {
-						// a lambda whose value's type the call it is an argument of finds
-						Typed returned = expression(exit.value(), null);
+						// a lambda whose value's type the call it is given to finds: a
+						// block's return is wanted as an expression's value is
+						Returning of = this.returning.get(this.returns);
+						Typed returned = of == null ? expression(exit.value(), null)
+								: found(exit.value(), of.wanted(), of.inference());
 						if (returned.type() == Primitive.VOID) {
 							throw error(exit.value().pos(), "incompatible types: unexpected return value");
 						}

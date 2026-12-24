@@ -1176,7 +1176,7 @@ final class JavaIntrinsics {
 			intrinsic.methods.add(new JavaClass.Method(intrinsic, "join",
 					List.of(classes.libraryType(OBJECT), new ClassType(named, List.of())),
 					new ClassType(intrinsic, List.of()), true, false, null, (lowering, call) -> lowering
-						.library(SUPPORT, "join", List.of(text(lowering, call, 0), call.argument(1))),
+						.library(SUPPORT, "join", List.of(presentText(lowering, call, 0, false), call.argument(1))),
 					false));
 		}
 	}
@@ -1742,21 +1742,24 @@ final class JavaIntrinsics {
 					.method("shortValue", Primitive.SHORT, (lowering, call) -> JavaForms
 						.signed(lowering.member(NUMBER, "intValue()", call.receiver()), 16)).made;
 			case "java.lang.Integer":
-				return integerClass(new Builder(name, false, classes), classes);
+				return constructed(integerClass(new Builder(name, false, classes), classes), Primitive.INT, classes);
 			case "java.lang.Long":
-				return longClass(new Builder(name, false, classes), classes);
+				return constructed(longClass(new Builder(name, false, classes), classes), Primitive.LONG, classes);
 			case "java.lang.Double":
-				return doubleClass(new Builder(name, false, classes), classes);
+				return constructed(doubleClass(new Builder(name, false, classes), classes), Primitive.DOUBLE, classes);
 			case "java.lang.Float":
-				return floatClass(new Builder(name, false, classes), classes);
+				return constructed(floatClass(new Builder(name, false, classes), classes), Primitive.FLOAT, classes);
 			case "java.lang.Byte":
-				return smallClass(new Builder(name, false, classes), classes, Primitive.BYTE);
+				return constructed(smallClass(new Builder(name, false, classes), classes, Primitive.BYTE),
+						Primitive.BYTE, classes);
 			case "java.lang.Short":
-				return smallClass(new Builder(name, false, classes), classes, Primitive.SHORT);
+				return constructed(smallClass(new Builder(name, false, classes), classes, Primitive.SHORT),
+						Primitive.SHORT, classes);
 			case "java.lang.Boolean":
-				return booleanClass(new Builder(name, false, classes), classes);
+				return constructed(booleanClass(new Builder(name, false, classes), classes), Primitive.BOOLEAN,
+						classes);
 			case "java.lang.Character":
-				return character(new Builder(name, false, classes), classes);
+				return constructed(character(new Builder(name, false, classes), classes), Primitive.CHAR, classes);
 			case "java.lang.System": {
 				ClassType object = classes.libraryType(OBJECT);
 				Builder system = new Builder(name, false, classes);
@@ -1887,14 +1890,17 @@ final class JavaIntrinsics {
 			case "java.lang.IO": {
 				ClassType object = classes.libraryType(OBJECT);
 				ClassType string = classes.libraryType(STRING);
+				// an array of chars is an object to IO, where a PrintStream prints its
+				// characters
+				JavaEmitter said = (lowering, call) -> lowering.stringOf(call.arguments().get(0), call.pos());
 				return new Builder(name, false, classes)
 					.any("println", true, Primitive.VOID, object,
-							(lowering, call) -> say(lowering, text(lowering, call, 0), true))
+							(lowering, call) -> say(lowering, said.emit(lowering, call), true))
 					.statik("println", Primitive.VOID,
 							(lowering, call) -> lowering.reaches(OUT_REPLACE)
 									? lowering.library(STANDARD_OUTPUT, "say", List.of()) : newline(lowering, OUT))
 					.any("print", true, Primitive.VOID, object,
-							(lowering, call) -> say(lowering, text(lowering, call, 0), false))
+							(lowering, call) -> say(lowering, said.emit(lowering, call), false))
 					.statik("readln", string, (lowering, call) -> readln(lowering))
 					.nullable()
 					.statik("readln", string,
@@ -1906,6 +1912,22 @@ final class JavaIntrinsics {
 			default:
 				return null;
 		}
+	}
+
+	/**
+	 * The constructors of a box, deprecated and still a JDK 25's: what {@code valueOf} of
+	 * the value and of its text answer, a box being its value.
+	 */
+	private static JavaClass constructed(JavaClass box, JavaType held, JavaClasses classes) {
+		ClassType string = classes.libraryType(STRING);
+		for (JavaClass.Method method : List.copyOf(box.methods)) {
+			if (method.name.equals("valueOf") && method.isStatic && method.parameters.size() == 1
+					&& (method.parameters.get(0).equals(held) || method.parameters.get(0).equals(string))) {
+				box.methods.add(new JavaClass.Method(box, "<init>", method.parameters, Primitive.VOID, false, false,
+						null, method.emitter, false));
+			}
+		}
+		return box;
 	}
 
 	/**
@@ -2078,9 +2100,44 @@ final class JavaIntrinsics {
 		return lowering.stringOf(argument, call.pos());
 	}
 
-	/** An argument the API refuses where it is {@code null}: a literal is itself. */
-	private static LispVal present(LispVal argument) {
-		return argument instanceof LispString ? argument : call("or", argument, runtimeCall("npe"));
+	/**
+	 * The text of an argument the API refuses where it is {@code null}: a text is handed
+	 * on as it is where the member's run-time function asks (ASKED), else tested here; a
+	 * sequence of another kind is tested before it is asked for its text.
+	 */
+	private static LispVal presentText(Context lowering, Invocation call, int index, boolean asked) {
+		Typed argument = call.arguments().get(index);
+		if (argument.type() == JavaType.Null.NULL
+				|| argument.type() instanceof ClassType type && type.declaration().name.equals(STRING)) {
+			return asked ? argument.form() : lowering.present(argument.form());
+		}
+		return lowering.stringOf(new Typed(lowering.present(argument.form()), argument.type()), call.pos());
+	}
+
+	/**
+	 * A member that is a function of the run time taking the receiver, a text it does not
+	 * ask about and what else the member takes: the text is tested where it can be
+	 * {@code null}, once the other arguments have their values, as a JDK refuses it
+	 * inside the member.
+	 */
+	private static JavaEmitter asked(String name) {
+		return (lowering, call) -> {
+			List<LispVal> operands = operands(call);
+			int at = call.receiver() == null ? 0 : 1;
+			LispVal text = operands.get(at);
+			if (lowering.present(text) == text) {
+				return runtimeCall(name, operands.toArray(LispVal[]::new));
+			}
+			List<LispVal> bindings = new ArrayList<>();
+			if (operands.subList(at + 1, operands.size()).stream().anyMatch(operand -> !JavaForms.isSimple(operand))) {
+				for (int i = 0; i < operands.size(); i++) {
+					operands.set(i, held(lowering, operands.get(i), bindings));
+				}
+			}
+			operands.set(at, lowering.present(operands.get(at)));
+			LispVal asked = runtimeCall(name, operands.toArray(LispVal[]::new));
+			return bindings.isEmpty() ? asked : list(cl("let*"), list(bindings), asked);
+		};
 	}
 
 	private static JavaClass string(Builder builder, JavaClasses classes) {
@@ -2092,8 +2149,13 @@ final class JavaIntrinsics {
 		ArrayType bytes = new ArrayType(Primitive.BYTE);
 		JavaEmitter format = (lowering, call) -> formatted(lowering, java.util.Objects.requireNonNull(call.receiver()),
 				call.arguments().get(0));
+		// before an index below zero no text is asked for
+		JavaEmitter startsAt = (lowering, call) -> {
+			boolean present = lowering.present(call.argument(0)) == call.argument(0);
+			return runtimeCall(present ? "starts-with" : "starts-with-asked", operands(call).toArray(LispVal[]::new));
+		};
 		return builder.constructor((lowering, call) -> JavaForms.string(""))
-			.constructor(runtime("string-copy"), string)
+			.constructor(asked("string-copy"), string)
 			.constructor((lowering, call) -> runtimeCall("chars-string", call.argument(0), integer(0), JavaForms.NIL),
 					characters)
 			.constructor((lowering, call) -> runtimeCall("chars-string", call.argument(0), call.argument(1),
@@ -2132,9 +2194,8 @@ final class JavaIntrinsics {
 			.method("substring", string,
 					(lowering, call) -> runtimeCall("substring", call.self(), call.argument(0), JavaForms.NIL), i)
 			.method("substring", string, runtime("substring"), i, i)
-			.method("indexOf", i,
-					(lowering, call) -> call("or", call("search", call.argument(0), call.self()), integer(-1)), string)
-			.method("indexOf", i, runtime("index-of"), string, i)
+			.method("indexOf", i, runtime("index-of-text"), string)
+			.method("indexOf", i, asked("index-of"), string, i)
 			.method("indexOf", i,
 					(lowering, call) -> runtimeCall("index-of-char", call.self(), call.argument(0), integer(0)), i)
 			.method("indexOf", i, runtime("index-of-char"), i, i)
@@ -2142,9 +2203,9 @@ final class JavaIntrinsics {
 			.method("indexOf", i, support("indexOfText"), string, i, i)
 			.method("codePointCount", i, support("codePointCount"), i, i)
 			.method("offsetByCodePoints", i, support("offsetByCodePoints"), i, i)
-			.method("lastIndexOf", i, runtime("last-index-of"), string)
+			.method("lastIndexOf", i, asked("last-index-of"), string)
 			.method("lastIndexOf", i, runtime("last-index-of-char"), i)
-			.method("lastIndexOf", i, runtime("last-index-of-from"), string, i)
+			.method("lastIndexOf", i, asked("last-index-of-from"), string, i)
 			.method("lastIndexOf", i, runtime("last-index-of-char-from"), i, i)
 			.method("regionMatches", b,
 					(lowering, call) -> runtimeCall("region-matches", call.self(), JavaForms.NIL, call.argument(0),
@@ -2157,13 +2218,14 @@ final class JavaIntrinsics {
 			.method("stripIndent", string, support("stripIndent"))
 			.method("translateEscapes", string, support("translateEscapes"))
 			.method("contains", b,
-					(lowering, call) -> call("if", call("search", text(lowering, call, 0), call.self()), JavaForms.T,
-							JavaForms.NIL),
+					(lowering, call) -> runtimeCall("contains", call.self(), presentText(lowering, call, 0, true)),
 					object)
 			.method("startsWith", b,
-					(lowering, call) -> runtimeCall("starts-with", call.self(), call.argument(0), integer(0)), string)
-			.method("startsWith", b, runtime("starts-with"), string, i)
-			.method("endsWith", b, runtime("ends-with"), string)
+					(lowering, call) -> runtimeCall("starts-with", call.self(), lowering.present(call.argument(0)),
+							integer(0)),
+					string)
+			.method("startsWith", b, startsAt, string, i)
+			.method("endsWith", b, asked("ends-with"), string)
 			.method("toUpperCase", string, cased("upper", "%string-upcase-piece"))
 			.method("toLowerCase", string, cased("lower", "%string-downcase-piece"))
 			.method("trim", string, runtime("trim"))
@@ -2175,12 +2237,12 @@ final class JavaIntrinsics {
 			.method("repeat", string, runtime("repeat"), i)
 			.method("replace", string, runtime("replace-char"), Primitive.CHAR, Primitive.CHAR)
 			.method("replace", string,
-					(lowering, call) -> runtimeCall("replace-text", call.self(), text(lowering, call, 0),
-							text(lowering, call, 1)),
+					(lowering, call) -> runtimeCall("replace-text", call.self(), presentText(lowering, call, 0, true),
+							presentText(lowering, call, 1, true)),
 					object, object)
 			// a null is no text of the run time's: wasm ends the program at one
 			.method("concat", string,
-					(lowering, call) -> call("%string-concat", call.self(), present(call.argument(0))), string)
+					(lowering, call) -> call("%string-concat", call.self(), lowering.present(call.argument(0))), string)
 			.method("toCharArray", characters, units(runtime("to-chars")))
 			.method("split", new ArrayType(string), (lowering, call) -> split(lowering, call, integer(0)), string)
 			.method("split", new ArrayType(string), (lowering, call) -> split(lowering, call, call.argument(1)), string,
@@ -2206,7 +2268,7 @@ final class JavaIntrinsics {
 					new ArrayType(object))
 			.varargs()
 			.statik("join", string,
-					(lowering, call) -> runtimeCall("join", text(lowering, call, 0), call.argument(1),
+					(lowering, call) -> runtimeCall("join", presentText(lowering, call, 0, true), call.argument(1),
 							lowering.stringFunction()),
 					object, new ArrayType(object))
 			.varargs()
@@ -2274,11 +2336,14 @@ final class JavaIntrinsics {
 		// since reading a builder's with every text's reorders every program's structures
 		string.declaration().methods
 			.add(new JavaClass.Method(string.declaration(), "<init>", List.of(self), Primitive.VOID, false, false, null,
-					(lowering, call) -> runtimeCall("sb-string", present(call.argument(0))), false));
+					(lowering, call) -> runtimeCall("sb-string", lowering.present(call.argument(0))), false));
 		return builder.constructor((lowering, call) -> characters())
 			.constructor((lowering, call) -> characters(), i)
-			.constructor((lowering, call) -> runtimeCall("sb-append", characters(), call.argument(0)), string)
-			.constructor((lowering, call) -> runtimeCall("sb-append", characters(), text(lowering, call, 0)), object)
+			.constructor((lowering, call) -> runtimeCall("sb-append", characters(), lowering.present(call.argument(0))),
+					string)
+			.constructor(
+					(lowering, call) -> runtimeCall("sb-append", characters(), presentText(lowering, call, 0, false)),
+					object)
 			.any("append", false, self, object,
 					(lowering, call) -> call.arguments().get(0).type() == Primitive.CHAR
 							? runtimeCall("sb-append-char", call.self(), call.argument(0))
@@ -2304,10 +2369,10 @@ final class JavaIntrinsics {
 					(lowering, call) -> runtimeCall("sb-delete-char", call.self(), call.argument(0)), i)
 			.method("delete", self, runtime("sb-delete"), i, i)
 			.method("replace", self, runtime("sb-replace"), i, i, string)
-			.method("indexOf", i, runtime("sb-index-of"), string)
-			.method("indexOf", i, runtime("index-of"), string, i)
-			.method("lastIndexOf", i, runtime("last-index-of"), string)
-			.method("lastIndexOf", i, runtime("last-index-of-from"), string, i)
+			.method("indexOf", i, asked("sb-index-of"), string)
+			.method("indexOf", i, asked("index-of"), string, i)
+			.method("lastIndexOf", i, asked("last-index-of"), string)
+			.method("lastIndexOf", i, asked("last-index-of-from"), string, i)
 			.method("compareTo", i,
 					(lowering, call) -> runtimeCall("string-compare", runtimeCall("sb-string", call.self()),
 							runtimeCall("sb-string", call.argument(0))),

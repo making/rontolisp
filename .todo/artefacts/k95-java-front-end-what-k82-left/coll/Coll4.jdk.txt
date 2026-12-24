@@ -1,0 +1,70 @@
+toCollection: made | NullPointerException | NullPointerException
+joining 1: made | NullPointerException The delimiter must not be null | NullPointerException The delimiter must not be null
+joining 3a: made | NullPointerException The delimiter must not be null | NullPointerException The delimiter must not be null
+joining 3b: made | NullPointerException The prefix must not be null | NullPointerException The prefix must not be null
+joining 3c: made | NullPointerException The suffix must not be null | NullPointerException The suffix must not be null
+mapping a: made | [] | NullPointerException
+mapping b: NullPointerException | NullPointerException | NullPointerException
+flatMapping a: made | [] | NullPointerException
+flatMapping b: NullPointerException | NullPointerException | NullPointerException
+filtering a: made | [] | NullPointerException
+filtering b: NullPointerException | NullPointerException | NullPointerException
+collectingAndThen a: NullPointerException | NullPointerException | NullPointerException
+collectingAndThen b: NullPointerException | NullPointerException | NullPointerException
+minBy: NullPointerException | NullPointerException | NullPointerException
+maxBy: NullPointerException | NullPointerException | NullPointerException
+summingInt: made | 0 | NullPointerException
+summingLong: made | 0 | NullPointerException
+summingDouble: made | 0.0 | NullPointerException
+averagingInt: made | 0.0 | NullPointerException
+averagingLong: made | 0.0 | NullPointerException
+averagingDouble: made | 0.0 | NullPointerException
+reducing 2: made |  | NullPointerException
+reducing 1: made | Optional.empty | NullPointerException
+reducing 3a: made |  | NullPointerException
+reducing 3b: made |  | NullPointerException
+groupingBy 1: made | {} | NullPointerException
+groupingBy 2a: made | {} | NullPointerException
+groupingBy 2b: NullPointerException | NullPointerException | NullPointerException
+groupingBy 3a: made | {} | NullPointerException
+groupingBy 3b: made | NullPointerException | NullPointerException
+groupingBy 3c: NullPointerException | NullPointerException | NullPointerException
+groupingByConcurrent 1: made | {} | NullPointerException
+groupingByConcurrent 2b: NullPointerException | NullPointerException | NullPointerException
+groupingByConcurrent 3a: made | {} | NullPointerException
+groupingByConcurrent 3b: made | NullPointerException | NullPointerException
+partitioningBy 1: made | {false=[], true=[]} | NullPointerException
+partitioningBy 2a: made | {false=[], true=[]} | NullPointerException
+partitioningBy 2b: NullPointerException | NullPointerException | NullPointerException
+toMap 2a: made | {} | NullPointerException
+toMap 2b: made | {} | NullPointerException
+toMap 3a: made | {} | NullPointerException
+toMap 3b: made | {} | NullPointerException
+toMap 3c: made | {} | NullPointerException
+toMap 4a: made | {} | NullPointerException
+toMap 4b: made | {} | NullPointerException
+toMap 4c: made | {} | NullPointerException
+toMap 4d: made | NullPointerException | NullPointerException
+toMap 4c twice: made | {} | NullPointerException
+toUnmodifiableMap 2a: NullPointerException keyMapper | NullPointerException keyMapper | NullPointerException keyMapper
+toUnmodifiableMap 2b: NullPointerException valueMapper | NullPointerException valueMapper | NullPointerException valueMapper
+toUnmodifiableMap 3a: NullPointerException keyMapper | NullPointerException keyMapper | NullPointerException keyMapper
+toUnmodifiableMap 3b: NullPointerException valueMapper | NullPointerException valueMapper | NullPointerException valueMapper
+toUnmodifiableMap 3c: NullPointerException mergeFunction | NullPointerException mergeFunction | NullPointerException mergeFunction
+toConcurrentMap 2a: made | {} | NullPointerException
+toConcurrentMap 2b: made | {} | NullPointerException
+toConcurrentMap 3c: made | {} | NullPointerException
+toConcurrentMap 4a: made | {} | NullPointerException
+toConcurrentMap 4d: made | NullPointerException | NullPointerException
+summarizingInt: made | IntSummaryStatistics{count=0, sum=0, min=2147483647, average=0.000000, max=-2147483648} | NullPointerException
+summarizingLong: made | LongSummaryStatistics{count=0, sum=0, min=9223372036854775807, average=0.000000, max=-9223372036854775808} | NullPointerException
+summarizingDouble: made | DoubleSummaryStatistics{count=0, sum=0.000000, min=Infinity, average=0.000000, max=-Infinity} | NullPointerException
+teeing a: NullPointerException downstream1 | NullPointerException downstream1 | NullPointerException downstream1
+teeing b: NullPointerException downstream2 | NullPointerException downstream2 | NullPointerException downstream2
+teeing c: NullPointerException merger | NullPointerException merger | NullPointerException merger
+of a: NullPointerException | NullPointerException | NullPointerException
+of b: NullPointerException | NullPointerException | NullPointerException
+of c: NullPointerException | NullPointerException | NullPointerException
+of d: NullPointerException | NullPointerException | NullPointerException
+of 5a: NullPointerException | NullPointerException | NullPointerException
+of 5d: NullPointerException | NullPointerException | NullPointerException
