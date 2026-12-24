@@ -10,6 +10,7 @@ the JVM and wasm unless said.
 |---|---|---|---|
 | **a method on `change-class`, any qualifier, is accepted and never called** | `(defmethod change-class :before ((o a) (c standard-class) ...))` has no effect, no warning | runs | `change-class.5`/`.6.*`/`.7.*`/`.8.*` (11) |
 | a method on `update-instance-for-different-class` is never called (documented on `change-class`'s page) | no effect | runs | 7 |
+| **`change-class` of an object that is no standard instance is not checked** | wasm: a number ends the program (`cast failure`); the JVM accepts a cons; the interpreter and the JVM accept a structure, a condition, a class object | an error for each | `change-class.error.6` |
 | `(shared-initialize obj t)` applies the class's `:default-initargs` | the slot is bound to the default | unbound: they are `make-instance`'s (CLHS 7.1.3) | `shared-initialize.2.1`/`.2.5`/`.2.6`/`.4.3`-`.4.5` |
 | `shared-initialize` of a slot with `:allocation :class` | not filled from its initform | filled when unbound | `shared-initialize.5.1`-`.5.3` |
 | `slot-missing` under `slot-boundp` | nil whatever the method answers | `t` for a true answer | `slot-missing.4` |
@@ -33,9 +34,7 @@ rejects no keyword.
 - `(eval (make-load-form-saving-slots x))`: `The function %OBJ-NEW is undefined`
   (`make-load-form-saving-slots.1`-`.12`, 11).
 - `(eval '(defmethod ...))` with a malformed lambda list signals nothing (`defmethod.error.1`-`.13`), an
-  `eval`'d `defclass` whose superclass is defined later (`defclass.forward-ref.*`, 4), a `change-class` with a
-  bad initarg that ends the JVM program with `Index 3 out of bounds for length 2`, wasm with a trap
-  (`change-class.error.6`).
+  `eval`'d `defclass` whose superclass is defined later (`defclass.forward-ref.*`, 4).
 
 ## Order
 
