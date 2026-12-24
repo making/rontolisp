@@ -6200,8 +6200,10 @@ class JvmLispCompilerTest {
 				(princ "|")
 				(princ (with-input-from-string (s "l") (if (funcall #'listen s) "ready" "empty")))
 				(princ "|")
-				(princ (with-output-to-string (*standard-output*) (funcall #'princ 'dyn)))
-				(princ "|done")""")).isEqualTo("FOO|(A B)|Z\n|\n|ab\n-c|hi\n|xyz|lon|one|c|p|ready|DYN|done");
+				(princ (with-output-to-string (*standard-output*)
+				          (funcall #'princ 'dyn)
+				          (funcall #'format t "~&~a" 1)))
+				(princ "|done")""")).isEqualTo("FOO|(A B)|Z\n|\n|ab\n-c|hi\n|xyz|lon|one|c|p|ready|DYN\n1|done");
 	}
 
 	@Test
