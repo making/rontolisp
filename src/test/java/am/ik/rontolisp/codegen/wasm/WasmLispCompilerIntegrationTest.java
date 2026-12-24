@@ -2827,7 +2827,9 @@ class WasmLispCompilerIntegrationTest {
 		// storage. A lambda's parameter is no declared variable of the same name around
 		// it: shadowed's inner v is a string (it trapped on the u8 cast until
 		// 2026-11-20), and neither is a handler-case variable or a dotimes counter, nor
-		// a lambda's w the array the outer w holds (each trapped until 2026-11-20). Both
+		// a lambda's w the array the outer w holds (each trapped until 2026-11-20). A
+		// parameter declared a packed vector may still be nil where nothing reads it.
+		// Both
 		// optimize levels must agree with each other and with the
 		// interpreter/JVM text.
 		String program = """
@@ -2861,6 +2863,9 @@ class WasmLispCompilerIntegrationTest {
 				(defun count-general (v)
 				  (declare (type (vector t) v))
 				  (+ (aref v 0) (length v)))
+				(defun first-or-none (v)
+				  (declare (type (simple-array (unsigned-byte 8) (*)) v))
+				  (if v (+ (aref v 0) (length v)) :none))
 				(defun shadowed (v)
 				  (declare (type (simple-array (unsigned-byte 8) (*)) v))
 				  (let ((w (make-array (length v) :element-type '(unsigned-byte 8))))
@@ -2907,7 +2912,9 @@ class WasmLispCompilerIntegrationTest {
 				    (declare (type (simple-array t *) maybe))
 				    (setf (aref maybe 0 0) 5)
 				    (print (aref maybe 0 0)))
-				  (print (shadowed (make-array 2 :element-type '(unsigned-byte 8) :initial-element 7))))
+				  (print (shadowed (make-array 2 :element-type '(unsigned-byte 8) :initial-element 7)))
+				  (print (list (first-or-none (make-array 2 :element-type '(unsigned-byte 8) :initial-element 7))
+				               (first-or-none nil))))
 				""";
 		List<LispVal> parsed = LispReader.readAllFromString(program);
 		byte[] fast = WasmLispCompiler.builder().optimize(OptimizeLevel.DEFAULT).build().compile(parsed);
@@ -2929,7 +2936,49 @@ class WasmLispCompilerIntegrationTest {
 				T
 				900
 				5
-				(12 3 :ERR (0 0) 2)""");
+				(12 3 :ERR (0 0) 2)
+				(9 :NONE)""");
+		// A parameter declared a packed vector is cast once, where the function starts
+		// (WasmPackedViews), so a false declaration traps there: head-sum never reads
+		// the general vector it is handed. Not at the size level, which casts at each
+		// access, and not nil, which first-or-none above tests before it reads.
+		String unread = """
+				(defun head-sum (v n)
+				  (declare (type (simple-array (unsigned-byte 8) (*)) v))
+				  (if (> n 0) (+ (aref v 0) (aref v 1)) 0))
+				(print (head-sum (vector 1 2) 0))
+				""";
+		assertThat(compileAndRunExpectTrap(unread)).contains("wasm trap");
+		assertThat(runModule(WasmLispCompiler.builder()
+			.optimize(OptimizeLevel.SIZE)
+			.build()
+			.compile(LispReader.readAllFromString(unread)), "decl-unread-size.wasm")).isEqualTo("0");
+		// A dimension a declaration spells bounds a subscript whose range is below it
+		// (DeclaredArrayTypes.Pin#length): in a module that reports bounds such a site
+		// keeps the engine's own check alone. 20,000 schedules of 48 words measured
+		// 69.8 M fuel, 98.9 M with each read compared with the vector's length first
+		// (2026-12-24, wasmtime 51; the start-up 16.8 M).
+		assertThat(compileAndRunWithFuel("""
+				(defun expand (block)
+				  (declare (type (simple-array (unsigned-byte 32) (64)) block))
+				  (loop for i from 16 below 64
+				        do (setf (aref block i)
+				                 (logand (+ (aref block (- i 2)) (aref block (- i 7)) (aref block (- i 15))
+				                            (aref block (- i 16)))
+				                         4294967295)))
+				  (logxor (aref block 63) (aref block 0)))
+				(let ((block (make-array 64 :element-type '(unsigned-byte 32) :initial-element 1)) (s 0))
+				  (dotimes (r 20000) (setq s (logand (+ s (expand block)) 4294967295)))
+				  (print (handler-case s (error () :err))))
+				""", 84_000_000L)).isEqualTo("974640000");
+		// So a vector shorter than its declared dimension, a false declaration, is the
+		// engine's trap at the read and no longer the bound's report.
+		assertThat(compileAndRunExpectTrap("""
+				(defun fourth-octet (v)
+				  (declare (type (simple-array (unsigned-byte 8) (4)) v))
+				  (+ (aref v 3) 1))
+				(print (handler-case (fourth-octet (make-array 2 :element-type '(unsigned-byte 8))) (error () :caught)))
+				""")).contains("wasm trap");
 	}
 
 	@Test
@@ -20185,7 +20234,7 @@ class WasmLispCompilerIntegrationTest {
 		// adjust-array with :displaced-to on an :adjustable SOURCE turns the source
 		// into the displaced view IN PLACE (eq), like any other adjustable adjustment,
 		// matching the interpreter and SBCL -- a NON-adjustable source still answers a
-		// FRESH displaced array.
+		// FRESH displaced array. Another rank than the array's is refused.
 		assertThat(compileAndRun("""
 				(defparameter *a0* (make-array 7 :initial-contents (list 1 2 3 4 5 6 7)))
 				(defparameter *a1* (make-array 5 :adjustable t :initial-contents (list 'a 'b 'c 'd 'e)))
@@ -20199,9 +20248,11 @@ class WasmLispCompilerIntegrationTest {
 				(print (list (eq *s* *ss*) *ss* (stringp *ss*) (array-dimensions *s*)
 				             (adjustable-array-p *s*)
 				             (multiple-value-list (array-displacement *s*))))
+				(print (handler-case (adjust-array *s* '(1 2) :displaced-to *tg*) (error () :refused)))
 				""")).isEqualTo("""
 				(T 4 (4) T (#(1 2 3 4 5 6 7) 0))
-				(T "wx" T (2) T ("wxyz" 0))""");
+				(T "wx" T (2) T ("wxyz" 0))
+				:REFUSED""");
 	}
 
 	@Test
@@ -20298,7 +20349,8 @@ class WasmLispCompilerIntegrationTest {
 	void compileDisplacedStringView() throws Exception {
 		// Displacing onto a STRING answers a string VIEW, not a bare array view: it is
 		// stringp, prints and measures as a string, and aliases the target's characters
-		// in both directions -- including a view of a view.
+		// in both directions -- including a view of a view. Of a rank other than 1 it is
+		// the array it says it is, and a rank-1 view of that one a string again.
 		assertThat(compileAndRun("""
 				(defparameter *s* (make-string 6 :initial-element #\\a))
 				(dotimes (i 6) (setf (char *s* i) (char "abcdef" i)))
@@ -20315,12 +20367,19 @@ class WasmLispCompilerIntegrationTest {
 				                                :displaced-index-offset 1))
 				(setf (char *w* 1) #\\Q)
 				(print (list *w* *v* *s*))
+				(let* ((a (make-array '(2 2) :element-type 'character :displaced-to *s*
+				                             :displaced-index-offset 1))
+				       (r (make-array 2 :element-type 'character :displaced-to a
+				                        :displaced-index-offset 1)))
+				  (setf (aref a 0 1) #\\- (char r 1) #\\+)
+				  (print (list (stringp a) (vectorp a) a (stringp r) r *s*)))
 				""")).isEqualTo("""
 				(T 3 "bcd" #\\b "cd")
 				("Xcd" "aXcdef")
 				("XcY" "aXcYef" T)
 				(T 1)
-				("cQ" "XcQ" "aXcQef")""");
+				("cQ" "XcQ" "aXcQef")
+				(NIL NIL #2A((#\\X #\\-) (#\\+ #\\e)) T "-+" "aX-+ef")""");
 	}
 
 	@Test
@@ -20526,20 +20585,26 @@ class WasmLispCompilerIntegrationTest {
 	void compileStringpClassifiesEveryCellShape() throws Exception {
 		// stringp's TYPE_CELL arm asks _charvec_p for the marker shape instead of
 		// rendering the vector through _charvec_to_str, so this pins that the split
-		// kept every one of the normalization's early exits: only the marked rank-1
-		// character array (meta offset i31 == 1) is a string, and the values that
-		// share the TYPE_CELL box -- a general/adjustable/multi-dimensional array, a
-		// packed vector, a displaced array, a hash table, a struct, an instance, a
-		// closure, a stream -- are not.
+		// kept every one of the normalization's early exits: only a rank-1 array whose
+		// elements -- those at the end of its displacement chain -- are a string's or
+		// carry the character marker is a string, and the values that share the
+		// TYPE_CELL box -- a general/adjustable/multi-dimensional array, a packed
+		// vector, a displaced array, a hash table, a struct, an instance, a closure, a
+		// stream -- are not.
 		assertThat(compileAndRun("""
 				(defstruct pt x)
 				(defclass cls () ((a :initform 1)))
 				(defparameter *cv* (make-array 3 :element-type 'character :fill-pointer 3 :adjustable t))
 				(print (list (stringp "abc") (stringp (make-string 3)) (stringp *cv*)
 				             (stringp (make-array 3 :element-type 'character :adjustable t))
-				             (stringp (copy-seq (make-string 3))) (stringp (symbol-name 'foo))))
+				             (stringp (copy-seq (make-string 3))) (stringp (symbol-name 'foo))
+				             (stringp (make-array 2 :element-type 'character
+				                                    :displaced-to (make-array '(1 2) :element-type 'character)))))
 				(print (list (stringp (make-array 3)) (stringp (make-array 3 :adjustable t))
 				             (stringp (make-array '(2 2))) (stringp (make-array 3 :displaced-to (make-array 3)))
+				             (stringp (make-array '(1 2) :element-type 'character))
+				             (stringp (make-array '(1 2) :element-type 'character :displaced-to "abc"))
+				             (stringp (make-array '(1 2) :element-type 'character :displaced-to *cv*))
 				             (stringp (make-array 3 :element-type '(unsigned-byte 8)))
 				             (stringp (make-array 3 :element-type 'double-float))
 				             (stringp (make-hash-table))))
@@ -20547,8 +20612,8 @@ class WasmLispCompilerIntegrationTest {
 				             (stringp (lambda (x) x)) (stringp (make-string-output-stream))
 				             (stringp '(1 2)) (stringp 12345678901234567890) (stringp 1/3) (stringp #\\a)))
 				""")).isEqualTo("""
-				(T T T T T T)
-				(NIL NIL NIL NIL NIL NIL NIL)
+				(T T T T T T T)
+				(NIL NIL NIL NIL NIL NIL NIL NIL NIL NIL)
 				(NIL NIL NIL NIL NIL NIL NIL NIL NIL)""");
 		// And asking costs the same however long the vector is: rendering it made every
 		// stringp of a character vector O(n). 200,000 asks of an 8,192-character buffer
@@ -24223,6 +24288,9 @@ class WasmLispCompilerIntegrationTest {
 				             (point-x (point-x (make-point :x (make-point :x 9)))) (point3-z (make-point3 :z 3))))
 				(print (te (lambda () (point-x (point-y (make-point :y 42))))))
 				(print (te (lambda () (xs (list 1)))))
+				(defun sum (p) (list (point-x (the point p)) (point-y (the point p))))
+				(defun zs (p) (list (point-x (the point3 p)) (point3-z (the point3 p)) (point3-z (the point p))))
+				(print (list (sum (make-point :x 1 :y 2)) (sum (make-point3 :x 3 :y 4)) (zs (make-point3 :x 6 :z 8))))
 				""";
 		String expected = """
 				(42 T "POINT-X: The value 42 is not of type POINT")
@@ -24234,10 +24302,13 @@ class WasmLispCompilerIntegrationTest {
 				(#S(POINT :X 2 :Y 2) #S(POINT :X 2 :Y 2))
 				(:POINT3 :POINT :OTHER T T (1 2) 9 3)
 				(42 T "POINT-X: The value 42 is not of type POINT")
-				(1 T "POINT-X: The value 1 is not of type POINT")""";
+				(1 T "POINT-X: The value 1 is not of type POINT")
+				((1 2) (3 4) (6 8 8))""";
 		// A call of a predicate or a reader is the type test or the slot read its body
 		// is (WasmStructAccess), at the speed levels; a reader handed anything else
-		// calls the definition, whose report it is. Every level, P1 and component.
+		// calls the definition, whose report it is; a reader of a value declared the
+		// structure, or one including it, is the read alone. Every level, P1 and
+		// component.
 		List<LispVal> program = am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(source));
 		for (OptimizeLevel level : OptimizeLevel.values()) {
 			assertThat(runModule(WasmLispCompiler.builder().optimize(level).build().compile(program),
@@ -24246,6 +24317,18 @@ class WasmLispCompilerIntegrationTest {
 				.isEqualTo(expected);
 		}
 		assertThat(compileComponentAndRunProgram(program)).isEqualTo(expected);
+		// A false declaration is a trap at the read, at the speed levels
+		// (.kb/declarations-type-checks.md): no miss stands there to report it.
+		wasmtime.copyFileToContainer(Transferable.of(new WasmLispCompiler().compile(LispReader.readAllFromString("""
+				(defstruct point x y)
+				(defun px (p) (point-x (the point p)))
+				(print (px (make-point :x 5)))
+				(print (handler-case (px 42) (error (e) e)))
+				"""))), path("struct-access-declared.wasm"));
+		ExecResult falsely = wasmtime.execInContainer("wasmtime", "run", path("struct-access-declared.wasm"));
+		assertThat(falsely.getExitCode()).isNotZero();
+		assertThat(falsely.getStdout().trim()).isEqualTo("5");
+		assertThat(falsely.getStderr()).doesNotContain("Unhandled condition");
 		// A name a run-time definition can replace keeps its call: every defun of a
 		// program holding eval has a cell, and the call answers what the cell holds.
 		assertThat(runModule(new WasmLispCompiler().compile(am.ik.rontolisp.cli.CompileFrontendAccess.corpus("""

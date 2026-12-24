@@ -27,6 +27,10 @@ Same lesson as `.kb/wasm-shared-coercion.md`, `.kb/sequence-op-runtimes.md`.
   site pinned to the general kind (below).
 - Marginal cost of one more generic site: single-digit bytes. Rows:
   `size-report/results/wasm-flags.md`.
+- **Not done: a range for a length in `WasmIntFusionCompiler.valueRange`** (2026-12-24, by equivalents
+  written by hand, default level / `--optimize=size`): `eq` for the `=` of two lengths is 21 / 4 B
+  smaller, `eql` for `(= (length x) 3)` 4 / 4, a mask on the length of `(- (length x) 1)` 18 / none. In
+  the hello-clack Worker some 40 of `_seq_len`'s 236 results go to a comparison: under 200 B of 623,899.
 - Per-site ladders of the same shape (`position`, `assoc`, `reverse`, `elt`, `member`,
   `eql`, `aref`) still inline -- separate decisions.
 - A new tier edits `buildSeqLenBody` alone; a hot `_seq_len` gets a fast path, never a

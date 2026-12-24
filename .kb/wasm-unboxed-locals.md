@@ -283,7 +283,9 @@ Like an i64 local, only where `buildLocalsAndPatch` finishes the body: not in an
 **The f64 locals are one run behind those** (`writeF64LocalIndex`, slots recorded at
 `Ctx.F64_SLOT_BASE` and up in the same list), declared only in a body that has one. The unpacked
 arrays' storage locals, `(ref null TYPE_F64ARR)`, are one run behind those (`writeF64ArrLocalIndex`,
-`Ctx.F64ARR_SLOT_BASE`; "Declared arrays of doubles").
+`Ctx.F64ARR_SLOT_BASE`; "Declared arrays of doubles"), and the parameters held as their packed
+vector a run a width behind those (`writePackedViewIndex`, `Ctx.PACKED_VIEW_SLOT_BASE`;
+[declarations-type-checks.md](declarations-type-checks.md), "Declaration-driven array emission").
 
 ## Tests
 

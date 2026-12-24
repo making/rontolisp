@@ -1996,6 +1996,17 @@ class WasmLispCompilerTest {
 		// reading its box: measured 15 and 15, against 53 and 30 with both at the site.
 		assertThat(marginalBytesPerSite(structure, "(print (setf (pt-a *p*) i))", OptimizeLevel.SIZE)).isLessThan(30);
 		assertThat(marginalBytesPerSite(structure, "(print (funcall i #'car))", OptimizeLevel.SIZE)).isLessThan(22);
+		// A reader of a value declared the structure is the read alone, with no miss
+		// calling the definition (WasmStructAccess): measured 23 bytes against 36. The
+		// parameter holds an instance at one call and a fixnum at another, so no fold
+		// decides the cast.
+		String either = structure + "(defun g () (f *p*))\n(g)\n";
+		int declared = marginalBytesPerSite(either, "(print (pt-b (the pt i)))", OptimizeLevel.DEFAULT);
+		int undeclared = marginalBytesPerSite(either, "(print (pt-b i))", OptimizeLevel.DEFAULT);
+		assertThat(declared).isLessThan(undeclared - 8);
+		// The size levels keep the reader's call either way.
+		assertThat(marginalBytesPerSite(either, "(print (pt-b (the pt i)))", OptimizeLevel.SIZE))
+			.isEqualTo(marginalBytesPerSite(either, "(print (pt-b i))", OptimizeLevel.SIZE));
 	}
 
 	// The bytes one more occurrence of `site` adds to a module that already has four of

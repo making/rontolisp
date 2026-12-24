@@ -52,6 +52,7 @@ import am.ik.rontolisp.eval.LispPreludeLibrary;
 import am.ik.rontolisp.eval.ObjcInterop;
 import am.ik.rontolisp.eval.SourceLanguage;
 import am.ik.rontolisp.eval.SourceStandards;
+import am.ik.rontolisp.eval.UnreadCharLibrary;
 import am.ik.rontolisp.eval.SourceSession;
 import am.ik.rontolisp.eval.VecSimd;
 import am.ik.rontolisp.eval.DistClient;
@@ -1104,7 +1105,8 @@ public final class RontoLispCli {
 		// A spliced library's definition of a function the interpreter answers itself
 		// is the compiled backends' alone, and says so to the reader: read back by the
 		// interpreter it would replace the interpreter's own, and the package
-		// operators' reads a table only a compile injects.
+		// operators' reads a table only a compile injects. So is a pushback defun, whose
+		// operator's built-in parks the character there.
 		Predicate<LispVal> compiledBackendsOwn = LispPreludeLibrary.compiledBackendsOwn(ir.preludeFunctions());
 		// The load-context brackets are lowered as every backend lowers them first:
 		// to the assignments a program reading the variables needs, and to nothing
@@ -1112,20 +1114,28 @@ public final class RontoLispCli {
 		// So are the spliced components' brackets: to the asdf:perform calls and
 		// top-level groups a program defining a perform method compiles, and to
 		// nothing otherwise.
-		for (LispVal form : SplicedComponentGroups.lower(LispMacroExpander.lowerLoadContextMarkers(ir.program()),
-				null)) {
+		List<LispVal> forms = SplicedComponentGroups.lower(LispMacroExpander.lowerLoadContextMarkers(ir.program()),
+				null);
+		List<Boolean> definesItsOwnClInternal = new PackageResolver().definesItsOwnClInternal(forms);
+		for (int i = 0; i < forms.size(); i++) {
+			LispVal form = forms.get(i);
 			// A (%struct-definition (defstruct ...)) marker is compile-path bookkeeping
 			// the BACKENDS consume (LispMacroExpander.expandTopLevelDefinitions); the
 			// interpreter knows only the defstruct itself, whose generated defuns
 			// already ride the stream. The dump carries the payload, so the output runs
 			// as it stands.
+			LispVal lowered = BuiltinMacroLowering
+				.lower(LispMacroExpander.structDefinitionPayload(form) instanceof LispCons payload ? payload : form);
 			// A spliced library's definition of an implementation-internal name prints
 			// CL:: qualified, the implementation's symbol, or it reads back as a
-			// cl-user definition of that name, which every path refuses.
-			LispVal lowered = PackageResolver.qualifyClInternalDefinitions(BuiltinMacroLowering
-				.lower(LispMacroExpander.structDefinitionPayload(form) instanceof LispCons payload ? payload : form));
-			this.out.println((compiledBackendsOwn.test(form) ? NOT_THE_INTERPRETERS : "")
-					+ RenderCycleGuard.readBack(lowered::print));
+			// cl-user definition of that name, which every path refuses. A package of
+			// the program's own defining the name defines its own function, read back
+			// in that package as it stands: qualified, it replaced the implementation's.
+			if (!definesItsOwnClInternal.get(i)) {
+				lowered = PackageResolver.qualifyClInternalDefinitions(lowered);
+			}
+			boolean guarded = compiledBackendsOwn.test(form) || UnreadCharLibrary.definesHelper(form);
+			this.out.println((guarded ? NOT_THE_INTERPRETERS : "") + RenderCycleGuard.readBack(lowered::print));
 		}
 		this.out.flush();
 	}

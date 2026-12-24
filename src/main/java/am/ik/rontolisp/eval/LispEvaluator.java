@@ -414,6 +414,8 @@ public final class LispEvaluator {
 
 	private boolean witLibraryLoaded = false;
 
+	private boolean unreadHelpersLoaded = false;
+
 	/**
 	 * User macros defined with {@code defmacro}, keyed by name. A macro call is expanded
 	 * (the body evaluated with the unevaluated argument forms bound) and the expansion is
@@ -18001,6 +18003,20 @@ public final class LispEvaluator {
 			// usocket:-qualified function.
 			if (!this.usocketLibraryLoaded && UsocketLibrary.isUsocketQualified(name)) {
 				ensureUsocketLoaded();
+				LispVal loaded = this.globalEnv.lookupFunctionOrNull(name);
+				if (loaded != null) {
+					return loaded;
+				}
+			}
+			// The pushback defuns a compile's front end rewrites the character reads of
+			// an unread-char program onto (unread-char.lisp) are, here, the operators
+			// they stand for: the built-ins park the character themselves. Only such a
+			// program read back names one (UnreadCharLibrary.interpreterForms).
+			if (!this.unreadHelpersLoaded && UnreadCharLibrary.isHelper(name)) {
+				this.unreadHelpersLoaded = true;
+				for (LispVal form : UnreadCharLibrary.interpreterForms()) {
+					eval(form, this.globalEnv);
+				}
 				LispVal loaded = this.globalEnv.lookupFunctionOrNull(name);
 				if (loaded != null) {
 					return loaded;
