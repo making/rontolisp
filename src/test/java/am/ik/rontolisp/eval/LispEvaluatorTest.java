@@ -7135,11 +7135,14 @@ class LispEvaluatorTest {
 				      (type-of (make-array 4 :element-type '(unsigned-byte 8)))
 				      (type-of (make-array 4 :fill-pointer 0))
 				      (type-of (make-array 4 :adjustable t))
-				      (type-of "abc"))
+				      (type-of "abc")
+				      (type-of (list 1 2))
+				      (type-of #'car)
+				      (type-of (lambda (x) x)))
 				""");
 		assertThat(types.print()).isEqualTo("((SIMPLE-VECTOR 4) (SIMPLE-ARRAY T (2 3)) (SIMPLE-ARRAY T NIL)"
 				+ " (SIMPLE-ARRAY SINGLE-FLOAT (4)) (SIMPLE-ARRAY DOUBLE-FLOAT (2 2))"
-				+ " (SIMPLE-ARRAY (UNSIGNED-BYTE 8) (4)) (VECTOR T 4) (VECTOR T 4) STRING)");
+				+ " (SIMPLE-ARRAY (UNSIGNED-BYTE 8) (4)) (VECTOR T 4) (VECTOR T 4) STRING CONS FUNCTION FUNCTION)");
 		LispVal tests = evalMulti("""
 				(list (typep (make-array '(2 2) :element-type 'single-float) '(simple-array single-float (2 2)))
 				      (typep (make-array '(2 2) :element-type 'single-float) '(simple-array single-float (2 3)))
