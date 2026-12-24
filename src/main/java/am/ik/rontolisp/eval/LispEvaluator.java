@@ -21214,14 +21214,16 @@ public final class LispEvaluator {
 	 * -- into the response this server writes.
 	 */
 	private RontoHttpServer.Response normalizeClackResponse(LispVal response) {
-		if (!(response instanceof LispCons res)) {
+		if (Environment.isFunction(response)) {
 			// Clack's DELAYED response: call it with a responder that captures the real
 			// response. Handed the head alone, (status headers), the responder answers
 			// the streaming WRITER: the head goes out at once through the reply of the
 			// exchange being dispatched, and each chunk as it is written; where none is
 			// (no transport of this server's), the chunks are kept. The body ends where
-			// the writer is closed or the delayed function returns -- short where it
-			// unwinds (http-server.lisp's %http-normalize-socket, arm for arm).
+			// the writer is closed or the delayed function has answered all it will: it
+			// returned, or the future it answered settled -- short where it unwinds,
+			// which only this thread can make it, so it waits
+			// (http-server.lisp's %http-normalize-socket, arm for arm).
 			LispVal[] captured = new LispVal[1];
 			java.io.ByteArrayOutputStream written = new java.io.ByteArrayOutputStream();
 			boolean[] writing = new boolean[3];
@@ -21252,7 +21254,7 @@ public final class LispEvaluator {
 			});
 			boolean returned = false;
 			try {
-				apply(response, List.of(responder), this.globalEnv);
+				awaitValue(apply(response, List.of(responder), this.globalEnv));
 				returned = true;
 			}
 			finally {
@@ -21277,9 +21279,13 @@ public final class LispEvaluator {
 				return new RontoHttpServer.Response((int) status.value(), responseHeaders(second(head)),
 						written.toByteArray());
 			}
-			return normalizeClackResponse(captured[0]);
+			return wholeClackResponse(captured[0]);
 		}
-		if (!(res.car() instanceof LispInteger status)) {
+		return wholeClackResponse(response);
+	}
+
+	private RontoHttpServer.Response wholeClackResponse(LispVal response) {
+		if (!(response instanceof LispCons res) || !(res.car() instanceof LispInteger status)) {
 			throw new LispEvalException(LispNames.HTTP_HANDLER
 					+ ": a handler must return (status headers) or (status headers body), got: " + response.print());
 		}

@@ -12,7 +12,6 @@ import java.util.TreeMap;
 
 import am.ik.wasm.WasmCodeModel.Body;
 import am.ik.wasm.WasmCodeModel.Catch;
-import am.ik.wasm.WasmCodeModel.CastBranch;
 import am.ik.wasm.WasmCodeModel.FuncType;
 import am.ik.wasm.WasmCodeModel.Instr;
 import am.ik.wasm.WasmCodeModel.TypeSection;
@@ -965,7 +964,7 @@ public final class WasmKeyedCallees {
 				else if (in.op == Instruction.END) {
 					nested--;
 				}
-				else if (in.op == Instruction.BR || in.op == Instruction.BR_IF || in.isCastBranch()) {
+				else if (in.isBranch()) {
 					if (in.a >= nested) {
 						return null;
 					}
@@ -1810,20 +1809,12 @@ public final class WasmKeyedCallees {
 				}
 				return;
 			}
-			@Nullable CastBranch cast = in.cast;
-			if (cast != null) {
-				out.write(Instruction.GC_PREFIX);
-				WasmSections.writeU(out, in.sub);
-				out.write((cast.fromNullable() ? 0x01 : 0) | (cast.toNullable() ? 0x02 : 0));
-				WasmSections.writeU(out, labels[0]);
-				WasmSections.writeS(out, cast.from());
-				WasmSections.writeS(out, cast.to());
+			if (in.isBranch()) {
+				WasmCodeModel.writeBranch(out, this.entry, in, labels[0]);
 				return;
 			}
-			out.write(in.op);
-			if (in.op == Instruction.BR_TABLE) {
-				WasmSections.writeU(out, labels.length - 1);
-			}
+			out.write(Instruction.BR_TABLE);
+			WasmSections.writeU(out, labels.length - 1);
 			for (int label : labels) {
 				WasmSections.writeU(out, label);
 			}
@@ -1831,7 +1822,7 @@ public final class WasmKeyedCallees {
 
 		// The labels an instruction names, in the order it holds them.
 		private static int[] labels(Instr in) {
-			if (in.op == Instruction.BR || in.op == Instruction.BR_IF || in.isCastBranch()) {
+			if (in.isBranch()) {
 				return new int[] { (int) in.a };
 			}
 			if (in.op == Instruction.BR_TABLE) {

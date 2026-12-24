@@ -1671,6 +1671,25 @@ class LispMacroExpanderTest {
 	}
 
 	@Test
+	void quotedOperatorNamesAreDataNotCallsForTheGate() {
+		// gray.lisp's write-sequence dispatch spells (%check-sequence sequence
+		// 'write-sequence): the quoted symbol is data, not a call to WRITE-SEQUENCE, and
+		// reading it as one routed condition reports into every program that splices the
+		// dispatch.
+		String grayCheck = "(defun f (x) (%check-sequence x 'write-sequence) x) (print (f '(1)))";
+		assertThat(routesReports(grayCheck)).isFalse();
+		assertThat(routesReportsLazy(grayCheck)).isFalse();
+		assertThat(LispMacroExpander.mayCreateInstances(LispReader.readAllFromString(grayCheck), new ClosRegistry()))
+			.isFalse();
+		// A real call still counts, and a folded instance literal inside quoted data is
+		// still a value the program holds.
+		assertThat(routesReports("(defun f (s x) (write-sequence x s)) (print (f *standard-output* '(1)))")).isTrue();
+		assertThat(LispMacroExpander.mayCreateInstances(LispReader.readAllFromString("(print '(#P\"x\"))"),
+				new ClosRegistry()))
+			.isTrue();
+	}
+
+	@Test
 	void aHandlerBindHandlerThatCanSeeItsConditionRoutesReports() {
 		// Every handler-bind handler is CALLED with the instance, so a lambda whose body
 		// mentions its parameter holds it -- on the message-rendering backends and where

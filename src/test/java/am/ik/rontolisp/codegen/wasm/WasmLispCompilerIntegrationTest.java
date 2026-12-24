@@ -6957,17 +6957,37 @@ class WasmLispCompilerIntegrationTest {
 		// /cut is a delayed response that signals once its head and a chunk are out: the
 		// body ends short, so curl reads a transfer that never ended (18) after "sent",
 		// or nothing (52) where the host had not sent the head yet -- never a whole body.
+		// /waiting-cut waits before it signals, so the chunk is out.
+		// /held waits for the /tell that calls its responder: the answer is its own, not
+		// the /tell's, whose task the head was handed over on.
 		// /boom signals before any head: the plain 500 the interpreter and the JVM
-		// answer, the condition's report on standard error alone.
+		// answer. The conditions' reports are on standard error alone.
 		byte[] componentBytes = compileServeComponent("""
+				(defvar *held* nil)
 				(defun handle (env)
-				  (if (equal (getf env :path-info) "/boom") (error "secret detail"))
-				  (if (equal (getf env :path-info) "/cut")
-				      (lambda (responder)
-				        (funcall (funcall responder (list 200 nil)) "sent")
-				        (error "after the head"))
-				      (list 200 nil
-				            (list (symbol-name (getf env :request-method)) " " (getf env :path-info)))))
+				  (let ((path (getf env :path-info)))
+				    (cond ((equal path "/boom") (error "secret detail"))
+				          ((equal path "/held")
+				           (rontolisp:async-lambda (responder)
+				             (setq *held* responder)
+				             (while *held* (rontolisp:await (rontolisp:wait-for 20)))))
+				          ((and (equal path "/tell") *held*)
+				           (let ((writer (funcall *held* (list 202 nil))))
+				             (funcall writer "he")
+				             (funcall writer "ld" :close t)
+				             (setq *held* nil)
+				             (list 200 nil (list "told"))))
+				          ((equal path "/cut")
+				           (lambda (responder)
+				             (funcall (funcall responder (list 200 nil)) "sent")
+				             (error "after the head")))
+				          ((equal path "/waiting-cut")
+				           (rontolisp:async-lambda (responder)
+				             (funcall (funcall responder (list 200 nil)) "sent")
+				             (rontolisp:await (rontolisp:wait-for 100))
+				             (error "after a wait")))
+				          (t (list 200 nil
+				                   (list (symbol-name (getf env :request-method)) " " path))))))
 				(rontolisp:http-handler 'handle)
 				""", null);
 		wasmtime.copyFileToContainer(Transferable.of(componentBytes), path("serve.wasm"));
@@ -6976,19 +6996,27 @@ class WasmLispCompilerIntegrationTest {
 				+ " sleep 0.3; kill -0 $pid 2>/dev/null || { echo 'wasmtime serve exited immediately; log:' 1>&2;"
 				+ " cat " + path("serve.log") + " 1>&2; exit 1; };" + awaitServePort("port", path("serve.log"))
 				+ " for i in $(seq 1 60); do out=$(curl -s http://127.0.0.1:$port/hello) && [ -n \"$out\" ]"
-				+ " && { echo \"$out\"; cut=$(curl -s http://127.0.0.1:$port/cut); echo \"$cut $?\";"
-				+ " curl -s -D - http://127.0.0.1:$port/boom | grep -iv '^date:'; grep -c 'handler failed: secret detail' "
-				+ path("serve.log") + "; exit 0; };" + " sleep 0.25; done; cat " + path("serve.log") + "; exit 1");
+				+ " && { echo \"$out\"; for cut in cut waiting-cut; do out=$(curl -s http://127.0.0.1:$port/$cut);"
+				+ " echo \"$out $?\"; done; curl -s -D - http://127.0.0.1:$port/boom | grep -iv '^date:';"
+				+ " curl -s -w ' %{http_code}' http://127.0.0.1:$port/held > " + path("held.out") + " & held=$!;"
+				+ " for i in $(seq 1 100); do out=$(curl -s http://127.0.0.1:$port/tell); [ \"$out\" = told ] && break;"
+				+ " sleep 0.1; done; [ \"$out\" = told ] && wait $held; echo \"$out $(cat " + path("held.out") + ")\";"
+				+ " grep -o 'handler failed: .*' " + path("serve.log") + " | sort; exit 0; };"
+				+ " sleep 0.25; done; cat " + path("serve.log") + "; exit 1");
 		assertThat(result.getExitCode()).as("wasmtime serve round trip; log: %s", result.getStderr()).isZero();
 		assertThat(result.getStdout().replace("\r", "").trim()).matches("""
 				GET /hello
 				(sent)? (18|52)
+				sent 18
 				HTTP/1.1 500 Internal Server Error
 				content-type: text/plain
 				(transfer-encoding: chunked|content-length: 21)
 
 				Internal Server Error
-				1""");
+				told held 202
+				handler failed: after a wait
+				handler failed: after the head
+				handler failed: secret detail""");
 	}
 
 	@Test

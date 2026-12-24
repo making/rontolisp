@@ -129,6 +129,9 @@ public interface Instruction {
 	/** {@code SET_GLOBAL} (0x24). */
 	int SET_GLOBAL = 0X24;
 
+	/** {@code TABLE_GET} (0x25): the reference in a table's slot. */
+	int TABLE_GET = 0x25;
+
 	/** {@code I32_LOAD} (0x28). */
 	int I32_LOAD = 0X28;
 
@@ -655,6 +658,18 @@ public interface Instruction {
 
 	/** {@code REF_EQ} (0xD3). */
 	int REF_EQ = 0xD3;
+
+	/**
+	 * {@code BR_ON_NULL} (0xD5 label): branch to the label, without the operand, where
+	 * the operand is null; else go on with it, now non-null.
+	 */
+	int BR_ON_NULL = 0xD5;
+
+	/**
+	 * {@code BR_ON_NON_NULL} (0xD6 label): branch to the label with the operand, now
+	 * non-null, where it is not null; else go on without it.
+	 */
+	int BR_ON_NON_NULL = 0xD6;
 
 	// GC prefix
 	/** {@code GC_PREFIX} (0xFB). */

@@ -315,7 +315,7 @@ public final class WasmLocalCoalesce {
 						}
 					}
 					case Instruction.BR -> edge(from, to, b, blockOf[target(openers, (int) in.a)]);
-					case Instruction.BR_IF -> {
+					case Instruction.BR_IF, Instruction.BR_ON_NULL, Instruction.BR_ON_NON_NULL -> {
 						edge(from, to, b, blockOf[i + 1]);
 						edge(from, to, b, blockOf[target(openers, (int) in.a)]);
 					}
@@ -421,9 +421,9 @@ public final class WasmLocalCoalesce {
 							tryDepth--;
 						}
 					}
-					case Instruction.BR, Instruction.BR_IF, Instruction.BR_TABLE, Instruction.RETURN,
-							Instruction.UNREACHABLE, Instruction.THROW, Instruction.THROW_REF, Instruction.RETURN_CALL,
-							Instruction.RETURN_CALL_REF ->
+					case Instruction.BR, Instruction.BR_IF, Instruction.BR_ON_NULL, Instruction.BR_ON_NON_NULL,
+							Instruction.BR_TABLE, Instruction.RETURN, Instruction.UNREACHABLE, Instruction.THROW,
+							Instruction.THROW_REF, Instruction.RETURN_CALL, Instruction.RETURN_CALL_REF ->
 						leader[i + 1] = true;
 					case Instruction.CALL, Instruction.CALL_REF -> {
 						if (tryDepth > 0) {

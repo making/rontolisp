@@ -24,8 +24,9 @@ import org.jspecify.annotations.Nullable;
  * moved away from the bodies it resembles costs the compressor the repetition it found
  * there, so only what changes length moves. Imports keep their indices (they come first
  * in their index space); a global whose initializer reads another defined global still
- * follows it. A permutation: the bodies, initializers, exports and the start function are
- * rewritten, nothing is dropped. The last step over a finished module, beside
+ * follows it. The bodies, initializers, exports and the start function are rewritten, a
+ * permutation; what goes is a type nothing names, which the passes behind the shake leave
+ * where they take its last use. The last step over a finished module, beside
  * {@link WasmLocalOrder}'s renumbering of each function's locals.
  */
 public final class WasmIndexOrder {
@@ -121,9 +122,6 @@ public final class WasmIndexOrder {
 			typeUses.count(e.refs());
 		}
 		typeUses.count(tagRefs);
-		for (WasmSections.TypeEntry e : typeEntries) {
-			typeUses.count(e.refs());
-		}
 		List<List<Ref>> bodyRefs = new ArrayList<>(entries.size());
 		for (byte[] entry : entries) {
 			List<Ref> refs = WasmSections.scanFinishedBody(entry);
@@ -157,7 +155,8 @@ public final class WasmIndexOrder {
 		int[] globalTiers = tiered(importedGlobals, globalUses);
 		int[] globalRemap = cheaper(follows(globalTiers, importedGlobals, readers) ? globalTiers
 				: order(importedGlobals, globalUses, readers, pending), globalUses);
-		int[] typeRemap = typeOrder(typeEntries, typeUses);
+		List<WasmSections.TypeEntry> named = named(typeEntries, typeUses);
+		int[] typeRemap = typeOrder(named, typeUses);
 		if (identity(funcRemap) && identity(globalRemap) && identity(typeRemap)) {
 			return new Reordered(module, null);
 		}
@@ -192,7 +191,7 @@ public final class WasmIndexOrder {
 		List<Section> rebuilt = new ArrayList<>(sections.size());
 		for (Section s : sections) {
 			switch (s.id()) {
-				case SEC_TYPE -> rebuilt.add(new Section(SEC_TYPE, typeSection(s.payload(), typeEntries, remaps)));
+				case SEC_TYPE -> rebuilt.add(new Section(SEC_TYPE, typeSection(s.payload(), named, remaps)));
 				case SEC_IMPORT -> rebuilt.add(new Section(SEC_IMPORT, importSection(imports, remaps)));
 				case SEC_TAG -> rebuilt.add(new Section(SEC_TAG, applyRefs(s.payload(), tagRefs, remaps)));
 				case SEC_FUNCTION -> rebuilt.add(new Section(SEC_FUNCTION, functions.toByteArray()));
@@ -417,13 +416,37 @@ public final class WasmIndexOrder {
 			}
 		}
 
+		boolean names(WasmSections.TypeEntry group) {
+			for (int t = group.firstTypeIndex(); t < group.firstTypeIndex() + group.typeCount(); t++) {
+				if (this.unsigned[t] + this.signed[t] > 0) {
+					return true;
+				}
+			}
+			return false;
+		}
+
 		long bytes(int type, int index) {
 			return this.unsigned[type] * sizeU(index) + this.signed[type] * sizeS(index);
 		}
 
 	}
 
-	// Old type index to new. A recursion group moves whole, its members in their order,
+	// The groups the rest of the module names, and the ones those name, whose uses are
+	// counted here: a group names itself and groups in front of it, so one pass from the
+	// last finds them.
+	private static List<WasmSections.TypeEntry> named(List<WasmSections.TypeEntry> entries, Uses uses) {
+		BitSet named = new BitSet();
+		for (int g = entries.size() - 1; g >= 0; g--) {
+			if (uses.names(entries.get(g))) {
+				named.set(g);
+				uses.count(entries.get(g).refs());
+			}
+		}
+		return named.stream().mapToObj(entries::get).toList();
+	}
+
+	// Old type index to new, -1 for one of no group here. A recursion group moves whole,
+	// its members in their order,
 	// and follows every group it names (validation reads a type's references against the
 	// groups before its own). The groups take the indices by their uses per member, a
 	// group named by a more used one taking that one's place in the queue; then, as for
@@ -486,10 +509,7 @@ public final class WasmIndexOrder {
 				}
 			}
 		}
-		int[] same = new int[types];
-		for (int t = 0; t < types; t++) {
-			same[t] = t;
-		}
+		int[] same = remapOf(IntStream.range(0, groups).toArray(), entries, types);
 		if (placed != groups) {
 			return same; // a cycle between groups cannot validate
 		}
@@ -522,6 +542,7 @@ public final class WasmIndexOrder {
 	// The type remap of the groups in this order.
 	private static int[] remapOf(int[] order, List<WasmSections.TypeEntry> entries, int types) {
 		int[] remap = new int[types];
+		Arrays.fill(remap, -1);
 		int next = 0;
 		for (int g : order) {
 			WasmSections.TypeEntry e = entries.get(g);

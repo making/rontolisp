@@ -520,6 +520,15 @@ public final class WasmUnusedParams {
 					pop(2);
 					push(OPAQUE);
 				}
+				case 0xD5 -> { // br_on_null: the operand stays
+					pop(1);
+					escape((int) in.a, 0);
+					push(OPAQUE);
+				}
+				case 0xD6 -> { // br_on_non_null: the operand rides out
+					pop(1);
+					escape((int) in.a, 0);
+				}
 				case 0x3F -> push(OPAQUE); // memory.size
 				case 0x40 -> { // memory.grow
 					pop(1);

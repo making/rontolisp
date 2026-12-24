@@ -1879,6 +1879,9 @@ public final class WasmRefTypeFolder {
 					Val a = pop();
 					return stepRefEq(i, in, a, b);
 				}
+				case 0xD5, 0xD6 -> {
+					return stepNullBranch(i, in);
+				}
 				case 0xFB -> {
 					return stepGc(i, in);
 				}
@@ -2481,6 +2484,66 @@ public final class WasmRefTypeFolder {
 			push(new Val(true, falls, null, v.local(), v.getPos(), v.spanStart()));
 			if (v.local() >= 0 && target != null) {
 				addRefinement(new Bool(v.local(), target, false, v.getPos()), onFail, i, regionEnd(fr, i));
+			}
+			return i + 1;
+		}
+
+		// br_on_null (0xD5) / br_on_non_null (0xD6): the operand's set splits into null
+		// and
+		// the rest. The label takes the one the branch asks for, a null less itself, and
+		// the other falls through, a null again less itself. Falling through is a guard
+		// on
+		// the operand's local, as a br_if's is.
+		private int stepNullBranch(int i, Instr in) {
+			boolean onNull = in.op == 0xD5;
+			int depth = (int) in.a;
+			Frame fr = top();
+			Val v = pop();
+			boolean mayBeNull = v.refSet().intersects(this.m.nullSet);
+			BitSet some = (BitSet) v.refSet().clone();
+			some.andNot(this.m.nullSet);
+			if (some.isEmpty() && mayBeNull) {
+				discard(v, i);
+				if (!onNull) {
+					return i + 1;
+				}
+				branchTo(depth, true);
+				emitBranch(null, 0x0C, depth);
+				return unreachable(fr);
+			}
+			if (some.isEmpty()) {
+				// Nothing reaches the branch: the code from here on is dead.
+				if (this.out != null) {
+					this.out.write(0x00);
+				}
+				return unreachable(fr);
+			}
+			Val nonNull = new Val(true, some, null, v.local(), v.getPos(), v.spanStart());
+			if (onNull) {
+				// One no value takes stays where what follows may ask for the non-null
+				// type it leaves; a throw_ref does not.
+				if (mayBeNull || this.code.get(i + 1).op != 0x0A) {
+					branchTo(depth, false);
+					emitBranch(in, 0xD5, depth);
+				}
+				push(nonNull);
+			}
+			else {
+				push(nonNull);
+				branchTo(depth, false);
+				pop();
+				emitBranch(in, 0xD6, depth);
+				if (!mayBeNull) {
+					// Always taken, and still the branch: the label may ask for the
+					// non-null type a br of the operand does not have.
+					if (this.out != null) {
+						this.out.write(0x00);
+					}
+					return unreachable(fr);
+				}
+			}
+			if (v.local() >= 0) {
+				addRefinement(new Bool(v.local(), this.m.nullSet, false, v.getPos()), !onNull, i, regionEnd(fr, i));
 			}
 			return i + 1;
 		}

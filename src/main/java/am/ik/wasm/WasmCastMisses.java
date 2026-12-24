@@ -147,7 +147,7 @@ public final class WasmCastMisses {
 			if (i == b + 2) {
 				continue;
 			}
-			if ((op == Instruction.BR || op == Instruction.BR_IF || in.isCastBranch()) && in.a == depth) {
+			if (in.isBranch() && in.a == depth) {
 				return false;
 			}
 			if (op == Instruction.BR_TABLE) {

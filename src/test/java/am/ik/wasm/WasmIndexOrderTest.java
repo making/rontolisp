@@ -19,7 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * The renumbering of a module's functions, globals and types on a hand-assembled module:
  * what the code names most takes the one-byte indices, the rest keeps its order, a global
  * still follows the one its initializer reads, a recursion group moves whole behind the
- * groups it names, and every reference follows what it named.
+ * groups it names, every reference follows what it named, and a type nothing names goes.
  */
 class WasmIndexOrderTest {
 
@@ -27,11 +27,12 @@ class WasmIndexOrderTest {
 
 	private static final int GLOBALS = 130;
 
-	// Types 0-127 no one names; 128 a struct, the group of 129 and 130 a struct naming
-	// 128 and the type of every function.
-	private static final int UNNAMED_TYPES = 128;
+	// Types 0-127 function 1 names once each; 128 a struct, the group of 129 and 130 a
+	// struct naming 128 and the type of every function. 131 only 132 names, and no one
+	// that.
+	private static final int PLAIN_TYPES = 128;
 
-	private static final int FUNCTION_TYPE = UNNAMED_TYPES + 2;
+	private static final int FUNCTION_TYPE = PLAIN_TYPES + 2;
 
 	private static byte[] body(Consumer<WasmWriter> instructions) {
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -68,7 +69,7 @@ class WasmIndexOrderTest {
 				w.write(Instruction.DROP);
 			}
 			w.write(Instruction.REF_NULL);
-			w.writeSignedLeb128(UNNAMED_TYPES);
+			w.writeSignedLeb128(PLAIN_TYPES);
 			w.write(Instruction.DROP);
 			w.write(Instruction.I32_CONST);
 			w.writeSignedLeb128(0);
@@ -76,13 +77,18 @@ class WasmIndexOrderTest {
 		for (int f = 1; f < FUNCTIONS; f++) {
 			int value = f;
 			bodies.add(body(w -> {
+				for (int t = 0; value == 1 && t < PLAIN_TYPES; t++) {
+					w.write(Instruction.REF_NULL);
+					w.writeSignedLeb128(t);
+					w.write(Instruction.DROP);
+				}
 				w.write(Instruction.I32_CONST);
 				w.writeSignedLeb128(value);
 			}));
 		}
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		new WasmWriter(out).write("\0asm").writeLittleEndian4(1).writeTypeSection(types -> {
-			for (int t = 0; t < UNNAMED_TYPES; t++) {
+			for (int t = 0; t < PLAIN_TYPES; t++) {
 				// Seven parameters, i32 or i64 by the bits of t: no two types alike.
 				Type[] params = new Type[7];
 				for (int bit = 0; bit < params.length; bit++) {
@@ -94,8 +100,14 @@ class WasmIndexOrderTest {
 					group -> group.addSubFinalStruct(fields -> fields.addField(false, w -> w.write(Type.I32))));
 			types.addRecGroup(group -> group.addSubFinalStruct(fields -> fields.addField(false, w -> {
 				w.write(Type.REFNULL.code());
-				w.writeSignedLeb128(UNNAMED_TYPES);
+				w.writeSignedLeb128(PLAIN_TYPES);
 			})).addSubFinalFunc(new Type[] {}, new Type[] { Type.I32 }));
+			types
+				.addRecGroup(group -> group.addSubFinalStruct(fields -> fields.addField(true, w -> w.write(Type.I64))));
+			types.addRecGroup(group -> group.addSubFinalStruct(fields -> fields.addField(true, w -> {
+				w.write(Type.REFNULL.code());
+				w.writeSignedLeb128(FUNCTION_TYPE + 1);
+			})));
 		}).writeFunction(functions -> {
 			for (int f = 0; f < FUNCTIONS; f++) {
 				functions.addFunction(FUNCTION_TYPE);
@@ -191,7 +203,7 @@ class WasmIndexOrderTest {
 			.parseTypeSection(Objects.requireNonNull(WasmSections.find(sections, 1)).payload());
 		assertThat(types.get(62).typeCount()).isEqualTo(2);
 		assertThat(types.get(62).refs()).extracting(WasmSections.Ref::index).containsExactly(61);
-		assertThat(types).hasSize(UNNAMED_TYPES + 2);
+		assertThat(types).hasSize(PLAIN_TYPES + 2);
 		assertThat(WasmIndexOrder.reorder(out).module()).isEqualTo(out);
 	}
 
