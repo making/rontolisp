@@ -33974,6 +33974,20 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * Whether the program names a funcallable MOP class, quoted data included. The
+	 * closer-mop shim's {@code set-funcallable-instance-function} does not count: every
+	 * program loading the library holds it, and it names the class only as the
+	 * {@code :expected-type} of the condition it signals.
+	 * @param program the top-level forms
+	 * @return true when {@link ClosRegistry#ensureFuncallableClassesSeeded()} is due
+	 */
+	private static boolean namesFuncallableClass(List<LispVal> program) {
+		String installer = LispNames.CLOSER_MOP_PKG + ":" + LispNames.SET_FUNCALLABLE_INSTANCE_FUNCTION;
+		return program.stream()
+			.anyMatch(form -> usesAnySymbol(form, FUNCALLABLE_CLASS_SPELLINGS) && !definesFunction(form, installer));
+	}
+
+	/**
 	 * Whether the program references {@code find-class} -- a call, or
 	 * {@code #'find-class} taken as a value -- without bringing its own definition, which
 	 * is the condition under which {@link #expandTopLevelDefinitions} injects the
@@ -34370,8 +34384,7 @@ public final class LispMacroExpander {
 		}
 		// The funcallable MOP classes likewise, wherever the program names one (a
 		// funcallable-standard-class :metaclass, a superclass, a type test).
-		if (modified ? program.stream().anyMatch(f -> usesAnySymbol(f, FUNCALLABLE_CLASS_SPELLINGS))
-				: scans.funcallableClasses) {
+		if (modified ? namesFuncallableClass(program) : scans.funcallableClasses) {
 			closRegistry.ensureFuncallableClassesSeeded();
 		}
 		// And the method metaobject classes, family by family, so a find-class of one
@@ -35284,9 +35297,9 @@ public final class LispMacroExpander {
 					() -> program.stream().anyMatch(f -> usesAnySymbol(f, JAVA_EXCEPTION_NAMES)),
 					() -> mayCreateStreamValues(program),
 					() -> program.stream().anyMatch(f -> usesAnySymbol(f, INTERACTIVE_INTERRUPT_NAMES)),
-					() -> program.stream().anyMatch(f -> usesAnySymbol(f, FUNCALLABLE_CLASS_SPELLINGS)),
-					() -> needsFindClassRuntime(program), () -> needsClassDirectSubclassesRuntime(program),
-					() -> usesRuntimeSetfFindClass(program), () -> referencesClassOf(program),
+					() -> namesFuncallableClass(program), () -> needsFindClassRuntime(program),
+					() -> needsClassDirectSubclassesRuntime(program), () -> usesRuntimeSetfFindClass(program),
+					() -> referencesClassOf(program),
 					() -> program.stream()
 						.anyMatch(f -> usesSymbol(f, LispNames.SLOT_UNBOUND) || usesSymbol(f, LispNames.SLOT_MISSING)),
 					() -> needsAllocateInstanceRuntime(program), () -> needsCompileRuntime(program),

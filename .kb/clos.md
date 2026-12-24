@@ -983,7 +983,11 @@ but for the printed instance and the condition an unset instance signals.
   `FUNCALLABLE_CLASS_SPELLINGS`, `seedMopClassesNamedBy`), under the names closer-mop exports. (The
   slot-definition classes are seeded under bare ones:
   `(find-class 'closer-mop:standard-direct-slot-definition)` answers on the interpreter and signals on
-  the compile paths.)
+  the compile paths.) **The closer-mop shim is no mention of them**: `namesFuncallableClass` skips its
+  `set-funcallable-instance-function`, which tests `%obj-p` and `functionp` because a type test of the
+  class would seed it in the walk. The two classes' table rows cost a program that only loads the
+  library 2,296-3,083 B raw / 471-528 B gzip of wasm (ci-spec `classes-made-at-run-time`,
+  `slot-access-protocol-methods`, 2026-12-25).
 - A metaclass descending from FSC APPENDS FSO to the superclasses (AMOP's default), after the
   declared ones so the layout prefix stays.
 - **Storage**: `LispLayout.asFuncallable()` adds two cells past the declared slots,
