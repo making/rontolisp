@@ -5533,6 +5533,14 @@ public final class LispNames {
 	public static final String MAKE_CONDITION_RUNTIME = "%MAKE-CONDITION-RUNTIME";
 
 	/**
+	 * The word {@code EvalReferences} leaves among a program's data where a form it reads
+	 * when it runs can name any condition class: {@link #MAKE_CONDITION_RUNTIME} then
+	 * holds every one, and the dispatches of the signal operators construct through it
+	 * what they have no arm for.
+	 */
+	public static final String READ_CONDITION_NAMES = "%READ-CONDITION-NAMES";
+
+	/**
 	 * The slot-name fold every runtime-slot-name dispatch above applies to its name
 	 * argument first: {@code (%slot-name-key n)} is {@code (intern (symbol-name n))},
 	 * which re-spells a symbol arriving in the caller's package as the bare base name the
@@ -11066,6 +11074,13 @@ public final class LispNames {
 	 * built-in.
 	 */
 	public static final String READ_FROM_STRING_FULL_INTERNAL = "%READ-FROM-STRING-FULL";
+
+	/**
+	 * The prelude defun {@code #'read-line} reads through where its value can be handed a
+	 * true {@code eof-error-p}: a {@code read-line} whose one is computed, where the
+	 * passes that look for the {@code end-of-file} it signals see it.
+	 */
+	public static final String READ_LINE_FULL_INTERNAL = "%READ-LINE-FULL";
 
 	/**
 	 * {@code (%equalp-hash-tables a b)}: {@code equalp} of two hash tables, the prelude's

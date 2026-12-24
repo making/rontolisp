@@ -61,7 +61,20 @@ class EvalReferencesTest {
 		// make-hash-table reads its :test only beside the helper a reference selects, so
 		// a form spelling it as data, and any form read at run time, references it too.
 		assertThat(references("(eval '(make-hash-table :test 'eq))")).containsExactly("MAKE-HASH-TABLE");
-		assertThat(references("(eval (read))")).contains("MAKE-HASH-TABLE");
+		assertThat(references("(eval (read))")).contains("MAKE-HASH-TABLE", "MAKE-ARRAY", "READ-LINE", "COMPILE");
+		// make-array takes what follows its dimensions on the same terms.
+		assertThat(references("(eval '(make-array 2 :element-type 'bit))")).containsExactly("MAKE-ARRAY");
+		assertThat(references("(eval '(make-array 2))")).isEmpty();
+	}
+
+	@Test
+	void aFormReadAtRunTimeNamesTheLibraryFunctionsButTheCostlyOnes() {
+		Set<String> library = Set.of("STRING<", "MAKE-PATHNAME");
+		List<LispVal> program = LispReader.readAllFromString("(eval (read))");
+		assertThat(EvalReferences.process(program, UserMacroRows.NONE, library).toString()).contains("STRING<")
+			.doesNotContain("MAKE-PATHNAME");
+		program = LispReader.readAllFromString("(print (eval '(+ 1 2)))");
+		assertThat(EvalReferences.process(program, UserMacroRows.NONE, library)).isSameAs(program);
 	}
 
 	@Test
@@ -128,7 +141,8 @@ class EvalReferencesTest {
 			}
 		};
 		Set<String> spelled = new TreeSet<>();
-		for (LispVal form : EvalReferences.process(LispReader.readAllFromString("(eval (list 'm 1))"), macros)) {
+		for (LispVal form : EvalReferences.process(LispReader.readAllFromString("(eval (list 'm 1))"), macros,
+				Set.of())) {
 			if (form instanceof LispCons cons && cons.cdr() instanceof LispCons rest
 					&& rest.car() instanceof LispSymbol name) {
 				spelled.add(name.name());
@@ -138,7 +152,7 @@ class EvalReferencesTest {
 		// program's.
 		assertThat(spelled).contains("%EVAL-USER-ROW-0", "%EVAL-USER-ROW-1", LispNames.EVAL_EXPANSION);
 		spelled.clear();
-		for (LispVal form : EvalReferences.process(LispReader.readAllFromString("(eval (read))"), macros)) {
+		for (LispVal form : EvalReferences.process(LispReader.readAllFromString("(eval (read))"), macros, Set.of())) {
 			if (form instanceof LispCons cons && cons.cdr() instanceof LispCons rest
 					&& rest.car() instanceof LispSymbol name) {
 				spelled.add(name.name());

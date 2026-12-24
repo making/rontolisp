@@ -77,9 +77,31 @@ public final class EvalReferences {
 	 * {@code sleep}: under {@code --component} its wrapper puts the whole module in async
 	 * mode. {@code load}: a reference keeps every library definition from the pruner. The
 	 * package-qualified operators are out of {@link #GATED_OPERATORS} altogether: the
-	 * {@code rontolisp:} natives refuse the compile on the backends without them.
+	 * {@code rontolisp:} natives refuse the compile on the backends without them. The
+	 * others are the library functions that would bring the most code for a program that
+	 * rarely wants them: the operations on whole bit arrays, calendar time, the operators
+	 * that change a package, streams made of streams, pathnames and the file system,
+	 * readtables, the pretty printer, {@code compile-file}, and the CLOS protocol.
 	 */
-	private static final Set<String> NOT_REFERENCED_FOR_READ_FORMS = Set.of(LispNames.SLEEP, LispNames.LOAD);
+	private static final Set<String> NOT_REFERENCED_FOR_READ_FORMS = Set.of(LispNames.SLEEP, LispNames.LOAD, "BIT-AND",
+			"BIT-ANDC1", "BIT-ANDC2", "BIT-EQV", "BIT-IOR", "BIT-NAND", "BIT-NOR", "BIT-NOT", "BIT-ORC1", "BIT-ORC2",
+			"BIT-XOR", "DECODE-UNIVERSAL-TIME", "ENCODE-UNIVERSAL-TIME", "GET-DECODED-TIME", "DELETE-PACKAGE",
+			"FIND-ALL-SYMBOLS", "MAKE-PACKAGE", "RENAME-PACKAGE", "SHADOW", "SHADOWING-IMPORT", "UNINTERN",
+			"BROADCAST-STREAM-STREAMS", "CONCATENATED-STREAM-STREAMS", "ECHO-STREAM-INPUT-STREAM",
+			"ECHO-STREAM-OUTPUT-STREAM", "MAKE-CONCATENATED-STREAM", "MAKE-ECHO-STREAM", "MAKE-TWO-WAY-STREAM",
+			"SYNONYM-STREAM-SYMBOL", "TWO-WAY-STREAM-INPUT-STREAM", "TWO-WAY-STREAM-OUTPUT-STREAM", "DELETE-FILE",
+			"DIRECTORY", "DIRECTORY-NAMESTRING", "ENOUGH-NAMESTRING", "ENSURE-DIRECTORIES-EXIST", "FILE-NAMESTRING",
+			"HOST-NAMESTRING", "LOAD-LOGICAL-PATHNAME-TRANSLATIONS", "LOGICAL-PATHNAME",
+			"LOGICAL-PATHNAME-TRANSLATIONS", "MAKE-PATHNAME", "MERGE-PATHNAMES", "NAMESTRING", "PARSE-NAMESTRING",
+			"PATHNAME", "PATHNAME-DEVICE", "PATHNAME-DIRECTORY", "PATHNAME-HOST", "PATHNAME-MATCH-P", "PATHNAME-NAME",
+			"PATHNAME-TYPE", "PATHNAME-VERSION", "PROBE-FILE", "RENAME-FILE", "TRANSLATE-LOGICAL-PATHNAME",
+			"TRANSLATE-PATHNAME", "TRUENAME", "USER-HOMEDIR-PATHNAME", "WILD-PATHNAME-P", "COPY-READTABLE",
+			"GET-DISPATCH-MACRO-CHARACTER", "GET-MACRO-CHARACTER", "MAKE-DISPATCH-MACRO-CHARACTER", "READTABLE-CASE",
+			"READTABLEP", "SET-DISPATCH-MACRO-CHARACTER", "SET-MACRO-CHARACTER", "SET-SYNTAX-FROM-CHAR",
+			"COPY-PPRINT-DISPATCH", "PPRINT", "PPRINT-DISPATCH", "PPRINT-FILL", "PPRINT-INDENT", "PPRINT-LINEAR",
+			"PPRINT-NEWLINE", "PPRINT-TAB", "PPRINT-TABULAR", "SET-PPRINT-DISPATCH", "COMPILE-FILE",
+			"COMPILE-FILE-PATHNAME", "INVALID-METHOD-ERROR", "MAKE-INSTANCES-OBSOLETE", "MAKE-LOAD-FORM-SAVING-SLOTS",
+			"METHOD-COMBINATION-ERROR");
 
 	private static final Set<String> GATED_OPERATORS = gatedOperators();
 
@@ -129,7 +151,7 @@ public final class EvalReferences {
 	 * @return the program, itself when it evaluates no form or needs no reference
 	 */
 	public static List<LispVal> process(List<LispVal> program) {
-		return process(program, UserMacroRows.NONE);
+		return process(program, UserMacroRows.NONE, Set.of());
 	}
 
 	/**
@@ -138,9 +160,11 @@ public final class EvalReferences {
 	 * @param program the program after user-macro expansion, before any library splice,
 	 * which has to see the references: a wrapper's body reaches the prelude
 	 * @param macros the macros the expansion consumed
+	 * @param libraryFunctions the standard functions a library splice defines where the
+	 * program names them
 	 * @return the program, itself when it evaluates no form or needs no reference
 	 */
-	public static List<LispVal> process(List<LispVal> program, UserMacroRows macros) {
+	public static List<LispVal> process(List<LispVal> program, UserMacroRows macros, Set<String> libraryFunctions) {
 		Scan library = new Scan();
 		Scan user = new Scan();
 		List<LispVal> userForms = new ArrayList<>();
@@ -179,6 +203,16 @@ public final class EvalReferences {
 			operators.removeAll(NOT_REFERENCED_FOR_READ_FORMS);
 		}
 		operators.addAll(stringNamed);
+		if (readForms) {
+			operators.addAll(BuiltinFunctionWrappers.WIDENED_BY_REFERENCE);
+			// The runtimes a reference injects (FunctionDesignators).
+			operators.add(LispNames.COMPILE);
+			operators.add(LispNames.FIND_CLASS);
+		}
+		else {
+			operators.addAll(user.widened);
+			operators.addAll(library.widened);
+		}
 		if (operators.isEmpty() && rows.forms().isEmpty() && rows.macroDispatch() == null && !readForms) {
 			return program;
 		}
@@ -187,9 +221,13 @@ public final class EvalReferences {
 			out.add(form(LispNames.FUNCTION, new LispSymbol(operator)));
 		}
 		if (readForms) {
+			Set<String> named = new TreeSet<>(libraryFunctions);
+			named.removeAll(NOT_REFERENCED_FOR_READ_FORMS);
+			named.addAll(PackageRegistry.standardVariableNames());
+			named.add(LispNames.READ_CONDITION_NAMES);
 			List<LispVal> names = new ArrayList<>();
-			for (String variable : new TreeSet<>(PackageRegistry.standardVariableNames())) {
-				names.add(new LispSymbol(variable));
+			for (String name : named) {
+				names.add(new LispSymbol(name));
 			}
 			out.add(form(LispNames.QUOTE, list(names)));
 		}
@@ -396,6 +434,13 @@ public final class EvalReferences {
 		/** Every symbol quoted data spells alone or at the head of a list. */
 		final Set<String> symbols = new TreeSet<>();
 
+		/**
+		 * The built-ins quoted data calls with more than one argument whose function
+		 * value takes them only beside a reference
+		 * ({@link BuiltinFunctionWrappers#WIDENED_BY_REFERENCE}).
+		 */
+		final Set<String> widened = new TreeSet<>();
+
 		/** The built-ins ({@link #STRING_NAMED}) a string spells. */
 		final Set<String> stringNamed = new TreeSet<>();
 
@@ -550,6 +595,10 @@ public final class EvalReferences {
 					}
 					if (list.cdr() instanceof LispCons rest && name != null) {
 						dataBinding(name, rest.car());
+						if (rest.cdr() instanceof LispCons
+								&& BuiltinFunctionWrappers.WIDENED_BY_REFERENCE.contains(name)) {
+							this.widened.add(name);
+						}
 					}
 					if (LispNames.LOOP.equals(name)) {
 						loopWords(list.cdr());

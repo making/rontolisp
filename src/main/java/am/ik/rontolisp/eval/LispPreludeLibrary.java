@@ -6132,6 +6132,10 @@ public final class LispPreludeLibrary {
 				        (setq %rfs-index (- (+ %rfs-start (file-position %rfs-s)) %rfs-kept))))
 				    (values %rfs-value %rfs-index)))
 				""");
+		SOURCES.put(LispNames.READ_LINE_FULL_INTERNAL, """
+				(defun %read-line-full (stream eof-error-p eof-value)
+				  (read-line stream eof-error-p eof-value))
+				""");
 		// The compiled one-argument read-from-string under a true *read-suppress* (CLHS
 		// 2.2): read's scan over the string, which delimits and builds nothing, so a
 		// token
@@ -7015,6 +7019,17 @@ public final class LispPreludeLibrary {
 	}
 
 	/**
+	 * The functions of the standard this library defines for a program that names them.
+	 * @return their names
+	 */
+	public static java.util.Set<String> standardFunctions() {
+		return SOURCES.keySet()
+			.stream()
+			.filter(PackageRegistry::isClFunctionName)
+			.collect(java.util.stream.Collectors.toUnmodifiableSet());
+	}
+
+	/**
 	 * The functions of this library the interpreter answers itself, with a Java function
 	 * bound to the name before any program runs: the package operators and walks over its
 	 * live registry, and what it has no reason to run as Lisp. An entry's spliced
@@ -7558,6 +7573,18 @@ public final class LispPreludeLibrary {
 				}
 				return false;
 			}, LispNames.READ_FROM_STRING);
+		}
+		// %read-line-full: called only from the #'read-line wrapper, and needed only
+		// where that value can be handed a true eof-error-p.
+		if (LispNames.READ_LINE_FULL_INTERNAL.equals(entry)) {
+			return spelled.walkedAny("read-line-eof-error-p", forms -> {
+				for (LispVal form : forms) {
+					if (mayPassEofErrorP(form, LispNames.READ_LINE, canonical)) {
+						return true;
+					}
+				}
+				return false;
+			}, LispNames.READ_LINE);
 		}
 		// The readtable reader's entries the one-argument read-from-string lowering
 		// calls from inside the expression compilers
@@ -8310,6 +8337,45 @@ public final class LispPreludeLibrary {
 			if (!(index == oneArgument && cell.car() instanceof LispCons designator
 					&& isDesignatorOf(designator, name, canonical))
 					&& mayPassMoreThanOneArgument(cell.car(), name, canonical)) {
+				return true;
+			}
+			rest = cell.cdr();
+			index++;
+		}
+		return false;
+	}
+
+	/**
+	 * Whether the function value of {@code name}, a reader of a stream, may be handed an
+	 * {@code eof-error-p} that is not nil: {@link #mayPassMoreThanOneArgument}, but for a
+	 * {@code (funcall #'name stream nil ...)}.
+	 */
+	private static boolean mayPassEofErrorP(LispVal form, String name, boolean canonical) {
+		if (!(form instanceof LispCons cons)) {
+			return false;
+		}
+		if (cons.car() instanceof LispSymbol head && matches(head.name(), LispNames.FUNCALL, canonical)
+				&& cons.cdr() instanceof LispCons callee && callee.car() instanceof LispCons designator
+				&& isDesignatorOf(designator, name, canonical) && callee.cdr() instanceof LispCons stream
+				&& stream.cdr() instanceof LispCons eofErrorP && eofErrorP.car() instanceof LispNil
+				&& stream.isProperList()) {
+			for (LispVal argument : stream.toList()) {
+				if (mayPassEofErrorP(argument, name, canonical)) {
+					return true;
+				}
+			}
+			return false;
+		}
+		if (isDesignatorOf(cons, name, canonical)) {
+			return true;
+		}
+		int oneArgument = cons.car() instanceof LispSymbol head && cons.isProperList()
+				? oneArgumentDesignatorIndex(head.name(), cons.toList().size(), canonical) : -1;
+		int index = 0;
+		LispVal rest = cons;
+		while (rest instanceof LispCons cell) {
+			if (!(index == oneArgument && cell.car() instanceof LispCons designator
+					&& isDesignatorOf(designator, name, canonical)) && mayPassEofErrorP(cell.car(), name, canonical)) {
 				return true;
 			}
 			rest = cell.cdr();

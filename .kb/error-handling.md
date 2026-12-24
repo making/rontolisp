@@ -679,7 +679,9 @@ ns per iteration, wasmtime / V8:
 - **The dispatch is narrowed to the classes a datum can name (`runtimeDesignatedClasses`)**. A program
   calling `intern`, `find-symbol`, `read`, `read-from-string`, `type-of` or `class-name` reaches all its
   own classes; a seeded one it builds from a string and never spells is a `type-error` (the deviation
-  that buys this: a seeded class is 66 KB of helpers). `--dynamic` keeps every class.
+  that buys this: a seeded class is 66 KB of helpers). `--dynamic` keeps every class, and a program
+  whose `eval` runs forms it reads constructs every one ([eval-runtime.md](eval-runtime.md), "What a
+  form can reach").
 - **`(format nil ...)` and `(concatenate 'string ...)` take no dispatch** (`isKnownStringDatum`). A
   wasm-GC `error` outside EH mode with no class to name stays inline (`ObjectDatum.UNCHECKED`).
 - **Where the check sits**: the fallback's `%obj-is` over `condition`'s tags, once per operator

@@ -191,8 +191,8 @@ function, nil once unbound), for every writer: a run-time `(setf macro-function)
   (`incf`, `rotatef` ...) are handed it expanded (`%eval-expand-places`), so its subforms evaluate once. Carried where data
   spells a storing operator and the program has a macro a form can name. Before, `(eval '(setf (m x) 1))` assigned nothing.
 - **Cost**: a program that uses none of it is byte-identical (59 programs that evaluate forms, JVM and wasm). One whose
-  forms are read at run time carries the rows and the writers: 944,993 -> 953,402 B wasm (+0.9%; gzip -9 255,980 ->
-  258,634), JVM +1.2%.
+  forms are read at run time carries the rows and the writers: 939,948 -> 948,358 B wasm (+0.9%; gzip -9 255,461 ->
+  257,774), JVM +1.2%.
 
 ## Shape
 
@@ -351,10 +351,18 @@ wrapper's body reaches the prelude (placed after the pruner, `#'format` called a
   the table a form's `:test` asks for (`eql` with none) only beside the helper its reference selects
   (`.kb/hash-tables.md`, "The four tests").
 - A program that can evaluate what it reads or builds at run time (`load`, or `eval` beside `read`,
-  `read-from-string` or a `RuntimeNameProducers` symbol builder) references all of them and every standard
-  variable (`PackageRegistry.standardVariableNames`); an ASDF system's forms do not count for this, so a
-  library's feature probe does not grow every program using it. Pinned standalone by
-  `eval-reaches-every-standard-name-from-a-form-read-at-run-time`.
+  `read-from-string` or a `RuntimeNameProducers` symbol builder) references all of them, `compile` and
+  `find-class`, and names in quoted data every standard variable (`PackageRegistry.standardVariableNames`) and every
+  standard function the prelude defines (`LispPreludeLibrary.standardFunctions`) but those of
+  `NOT_REFERENCED_FOR_READ_FORMS`; an ASDF system's forms do not count for this, so a library's feature probe does not
+  grow every program using it. Pinned standalone by `eval-reaches-every-standard-name-from-a-form-read-at-run-time`.
+- **An argument tail needs a reference too** (`BuiltinFunctionWrappers.WIDENED_BY_REFERENCE`: `make-array`,
+  `write-to-string`, `read-from-string`, `read-line`): the value of each takes what follows its first argument only
+  beside a helper `(function op)` selects, so a quoted call passing more references it (`Scan.widened`), and read forms
+  reference all four. Without it `(eval '(make-array 3 :element-type 'bit))` answers a general vector.
+- **Read forms name any condition class**: the marker `%read-condition-names` has `%make-condition-runtime` hold every
+  class, one construction each, and `%error-runtime` / `%signal-runtime` construct through it what they have no arm for
+  (`runtimeSignalDefuns`, `constructs`); `warn` has the three classes it takes among its own arms.
 - A program that can turn a string into a name (`RuntimeNameProducers`: a data evaluator or a symbol
   builder) references the GATED built-ins its strings spell (`EvalReferences.STRING_NAMED`: the operators
   above plus the hash-table and array groups): a string literal that is the name as `intern` takes it,
@@ -368,6 +376,13 @@ wrapper's body reaches the prelude (placed after the pruner, `#'format` called a
   `--component` it switches the whole module to async mode) and `load` (`LibraryDefunPruner` bails on a
   surviving one, keeping every library definition) unless the program names them; and `--no-gc`, which has
   no `_eval`.
+- **Cost of reading forms** (2026-12-24, ci-spec `eval-and-symbol-value-read-the-binding`, wasm raw / gzip -9): 924,571 /
+  255,184 -> 1,075,378 / 285,085, of it the argument tails +33.8 KB raw, the condition classes +15.1, the library
+  functions +97.9, `compile` and `find-class` +4.0. The classes as arms of all three signal operators would be +51.5.
+  Naming the rest of the library too would make 1,581,655 / 370,629; what is left out, each group alone: CLOS protocol
+  +158 KB, calendar time +70, whole bit arrays +70, readtables +51, streams of streams +44, pathnames +39, changing a
+  package +32, files +21, logical pathnames +20, pretty printer +10. A program that evaluates only its own data is
+  byte-identical.
 - Cost, measured 2026-11-05 on `(print (eval '(+ 1 2)))` (422,425 B JVM / 276,481 B P1) with one more name:
   `typep` +34 KB / +42 KB, `coerce` +42 / +49, `subtypep` +133 / +95, `aref` +131 / +113, `format` +105 / +81.
   A program that names none of them is unchanged.
