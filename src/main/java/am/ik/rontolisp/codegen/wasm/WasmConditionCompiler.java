@@ -8,6 +8,7 @@ import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.wasm.Instruction;
 import am.ik.wasm.Type;
 
@@ -50,6 +51,15 @@ final class WasmConditionCompiler {
 			return;
 		}
 		WasmExprCompiler.compileExpr(test, ctx);
+		emitTruthOfValue(ctx, negated);
+	}
+
+	/**
+	 * Replaces the value on the stack by the i32 {@link #compile} answers of it.
+	 * @param ctx the function context
+	 * @param negated whether to answer the complement
+	 */
+	static void emitTruthOfValue(WasmLispCompiler.Ctx ctx, boolean negated) {
 		ctx.writer.write(Instruction.REF_IS_NULL);
 		if (!negated) {
 			ctx.writer.write(Instruction.I32_EQZ);
@@ -150,8 +160,35 @@ final class WasmConditionCompiler {
 				}
 				return true;
 			}
+			case LispNames.MEMBER -> {
+				return tryCompileMember(args, ctx, negated);
+			}
 			case LispNames.IF -> {
 				return tryCompileIf(cons, args, ctx, negated);
+			}
+			case LispNames.COND -> {
+				return tryCompile(LispMacroExpander.expandCond(cons), ctx, negated);
+			}
+			case LispNames.TYPEP -> {
+				return args.size() == 3
+						&& tryCompile(LispMacroExpander.expandTypep(cons, ctx.closRegistry, false), ctx, negated);
+			}
+			case LispNames.LET -> {
+				WasmExprCompiler.compileAsForm(cons, ctx, () -> WasmLetCompiler.compileTest(cons, ctx, negated));
+				return true;
+			}
+			case LispNames.LET_STAR -> {
+				return tryCompile(LispMacroExpander.expandLetStar(cons), ctx, negated);
+			}
+			case LispNames.PROGN -> {
+				if (args.size() < 2 || ctx.asyncResume != null) {
+					return false;
+				}
+				for (LispVal form : args.subList(1, args.size() - 1)) {
+					WasmExprCompiler.compileForEffect(form, ctx);
+				}
+				compile(args.get(args.size() - 1), ctx, negated);
+				return true;
 			}
 			case LispNames.ARRAY_TYPE_P_INTERNAL, LispNames.SIMPLE_ARRAY_P_INTERNAL -> {
 				WasmArrayKind.emitI32(cons, ctx, negated);
@@ -177,6 +214,42 @@ final class WasmConditionCompiler {
 						|| WasmComparisonCompiler.tryCompileConditionI32(test, ctx, negated);
 			}
 		}
+	}
+
+	/**
+	 * The most names a {@code member} test compares the item with in place: one is a
+	 * constant and a compare, some eight bytes, where the list's element is a few and the
+	 * walk over it some 65 whatever its length.
+	 */
+	private static final int MAX_MEMBER_NAMES = 32;
+
+	// (member x '(a b c)) as a test: literal symbols compare by id, so neither the list
+	// nor the walk over it is there, the item's id read once and compared with each
+	// name's. A list of one is `eql` of the item and the element.
+	private static boolean tryCompileMember(List<LispVal> args, WasmLispCompiler.Ctx ctx, boolean negated) {
+		if (args.size() != 3 || !(args.get(2) instanceof LispCons quote) || !quote.isProperList()
+				|| !(quote.car() instanceof LispSymbol head) || !LispNames.QUOTE.equals(head.name())
+				|| quote.toList().size() != 2 || !(quote.toList().get(1) instanceof LispCons list)
+				|| !list.isProperList()) {
+			return false;
+		}
+		List<LispVal> elements = list.toList()
+			.stream()
+			.<LispVal>map(element -> new LispCons(head, new LispCons(element, LispNil.INSTANCE)))
+			.toList();
+		if (elements.size() == 1) {
+			return WasmEmitHelper.tryEmitDirectComparison(List.of(head, args.get(1), elements.get(0)), ctx, negated);
+		}
+		List<String> names = elements.stream()
+			.map(WasmEmitHelper::literalSymbolName)
+			.filter(java.util.Objects::nonNull)
+			.toList();
+		if (names.size() < elements.size() || names.size() > MAX_MEMBER_NAMES || ctx.asyncResume != null) {
+			return false;
+		}
+		int[] ids = names.stream().mapToInt(name -> WasmEmitHelper.internSpelledLiteral(name, ctx).offset()).toArray();
+		WasmSymbolApiCompiler.emitStringIdAmongTest(args.get(1), ids, ctx, negated);
+		return true;
 	}
 
 	/**
@@ -216,6 +289,12 @@ final class WasmConditionCompiler {
 		LispVal elseForm = args.size() > 3 ? args.get(3) : LispNil.INSTANCE;
 		if (test instanceof LispTrue || test instanceof LispNil) {
 			compile(test instanceof LispTrue ? args.get(2) : elseForm, ctx, negated);
+			return true;
+		}
+		if (args.get(2) instanceof LispTrue && elseForm instanceof LispNil
+				|| args.get(2) instanceof LispNil && elseForm instanceof LispTrue) {
+			// What a typep expands into: the test itself, or its complement.
+			compile(test, ctx, negated == args.get(2) instanceof LispTrue);
 			return true;
 		}
 		compile(test, ctx, false);

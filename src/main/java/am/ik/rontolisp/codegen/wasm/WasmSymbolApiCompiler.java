@@ -771,13 +771,22 @@ final class WasmSymbolApiCompiler {
 
 	/**
 	 * The operand is a string struct whose id is {@code offset}, as an i32 truth value
-	 * (the complement when {@code negated}).
+	 * (the complement when {@code negated}): in line at the speed levels, a call at the
+	 * size levels.
 	 * @param operand the form to compile
 	 * @param offset the string-table offset
 	 * @param ctx the compilation context
 	 * @param negated whether to answer the complement
 	 */
 	static void emitStringIdTest(LispVal operand, int offset, WasmLispCompiler.Ctx ctx, boolean negated) {
+		if (ctx.optimize.prefersSizeOverSpeed()) {
+			WasmExprCompiler.compileExpr(operand, ctx);
+			emitIdTestCall(WasmBulkRuntimeBuilder.SYMBOL_IS, offset, ctx);
+			if (negated) {
+				ctx.writer.write(Instruction.I32_EQZ);
+			}
+			return;
+		}
 		int slot = -1;
 		WasmExprCompiler.compileExpr(operand, ctx);
 		if (!(operand instanceof LispSymbol)) {
@@ -808,6 +817,99 @@ final class WasmSymbolApiCompiler {
 		ctx.writer.write(Instruction.I32_CONST);
 		ctx.writer.writeSignedLeb128(negated ? 1 : 0);
 		ctx.writer.write(Instruction.END);
+	}
+
+	/**
+	 * The operand is a string struct whose id is one of {@code offsets}, as an i32 truth
+	 * value (the complement when {@code negated}): the id read once, into an i64 scratch
+	 * local, and compared with each -- at the size levels a call an id, six bytes and the
+	 * item's. Not in state-machine mode, whose resume bodies declare no such local.
+	 * @param operand the form to compile
+	 * @param offsets the string-table offsets, at least one
+	 * @param ctx the compilation context
+	 * @param negated whether to answer the complement
+	 */
+	static void emitStringIdAmongTest(LispVal operand, int[] offsets, WasmLispCompiler.Ctx ctx, boolean negated) {
+		if (ctx.optimize.prefersSizeOverSpeed()) {
+			int item = WasmExprCompiler.plainLocalSlot(operand, ctx);
+			if (item < 0) {
+				item = ctx.allocTemp();
+				WasmExprCompiler.compileExpr(operand, ctx);
+				ctx.writer.write(Instruction.SET_LOCAL);
+				ctx.writer.writeUnsignedLeb128(item);
+			}
+			for (int i = 0; i < offsets.length; i++) {
+				ctx.writer.write(Instruction.GET_LOCAL);
+				ctx.writer.writeUnsignedLeb128(item);
+				emitIdTestCall(WasmBulkRuntimeBuilder.SYMBOL_IS, offsets[i], ctx);
+				if (i > 0) {
+					ctx.writer.write(Instruction.I32_OR);
+				}
+			}
+			if (negated) {
+				ctx.writer.write(Instruction.I32_EQZ);
+			}
+			return;
+		}
+		int savedI64Locals = ctx.nextI64Local;
+		int key = ctx.allocI64Temp();
+		int slot = -1;
+		WasmExprCompiler.compileExpr(operand, ctx);
+		if (!(operand instanceof LispSymbol)) {
+			slot = ctx.allocTemp();
+			ctx.writer.write(Instruction.TEE_LOCAL);
+			ctx.writer.writeUnsignedLeb128(slot);
+		}
+		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_STRING);
+		ctx.writer.write(Instruction.IF);
+		ctx.writer.write(Type.I32);
+		if (slot < 0) {
+			WasmExprCompiler.compileExpr(operand, ctx);
+		}
+		else {
+			ctx.writer.write(Instruction.GET_LOCAL);
+			ctx.writer.writeUnsignedLeb128(slot);
+		}
+		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_STRING);
+		ctx.writer.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
+		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TYPE_STRING);
+		ctx.writer.writeUnsignedLeb128(0);
+		ctx.writer.write(Instruction.I64_EXTEND_U_I32);
+		ctx.writer.write(Instruction.SET_LOCAL);
+		ctx.writeI64LocalIndex(key);
+		// Each id is an i32.const, which keeps the name's string through the tree shaker
+		// as a name dispatch's does (WasmNameDispatchCompiler).
+		for (int i = 0; i < offsets.length; i++) {
+			ctx.writer.write(Instruction.GET_LOCAL);
+			ctx.writeI64LocalIndex(key);
+			ctx.writer.write(Instruction.I32_CONST);
+			ctx.writer.writeSignedLeb128(offsets[i]);
+			ctx.writer.write(Instruction.I64_EXTEND_U_I32);
+			ctx.writer.write(negated ? Instruction.I64_NE : Instruction.I64_EQ);
+			if (i > 0) {
+				ctx.writer.write(negated ? Instruction.I32_AND : Instruction.I32_OR);
+			}
+		}
+		ctx.writer.write(Instruction.ELSE);
+		ctx.writer.write(Instruction.I32_CONST);
+		ctx.writer.writeSignedLeb128(negated ? 1 : 0);
+		ctx.writer.write(Instruction.END);
+		ctx.nextI64Local = savedI64Locals;
+	}
+
+	/**
+	 * Emits the call of {@code _sym_is} or {@code _obj_is} over the value on the stack.
+	 * @param function which of {@link WasmBulkRuntimeBuilder}'s functions
+	 * @param id the id it asks about
+	 * @param ctx the compilation context
+	 */
+	static void emitIdTestCall(int function, int id, WasmLispCompiler.Ctx ctx) {
+		ctx.writer.write(Instruction.I32_CONST);
+		ctx.writer.writeSignedLeb128(id);
+		ctx.writer.write(Instruction.CALL);
+		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_BULK_BASE + function);
 	}
 
 	/** {@code (%symbol-is x 'NAME)} as a Lisp boolean. */

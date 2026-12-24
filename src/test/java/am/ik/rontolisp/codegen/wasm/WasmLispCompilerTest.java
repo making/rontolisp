@@ -2369,6 +2369,25 @@ class WasmLispCompilerTest {
 			.collect(java.util.stream.Collectors.joining("\n", "",
 					"\n(defun nda-set (s v) (set s v))\n(print (nda-set (intern \"*NDA-7*\") 3))\n"));
 		assertThat(WasmModuleInspector.largestFunctionBodySize(compilePrelude(program))).isLessThan(arms * 32);
+		// So is every test over literal symbols (.kb/eq-numbers.md): of t, which the
+		// symbol's global is one reference to and intern another, and a member over a
+		// quoted list, which neither holds the list nor walks it (measured 66 for one
+		// name and 83 for three, the pop included; 98 of t, 171 and 181 of the lists).
+		// At the size level each is a call, one the type-test fold still decides: of a
+		// vector every one of them is nothing.
+		String unknown = "(defvar *u* (list 1 'foo t nil))\n";
+		for (OptimizeLevel level : List.of(OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
+			int name = marginalBytesPerSite(unknown, "(when (eq (pop *u*) 'foo) (print i))", level);
+			for (String test : List.of("(eq %s t)", "(member %s '(foo))", "(member %s '(foo bar baz))")) {
+				assertThat(marginalBytesPerSite(unknown, "(when " + test.formatted("(pop *u*)") + " (print i))", level))
+					.as("%s at %s", test, level)
+					.isLessThan(name + 25);
+				assertThat(marginalBytesPerSite("(defvar *v* (vector 1 2))\n",
+						"(when " + test.formatted("*v*") + " (setq i 2))", level))
+					.as("%s of a vector at %s", test, level)
+					.isLessThanOrEqualTo(0);
+			}
+		}
 	}
 
 	@Test

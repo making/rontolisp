@@ -597,6 +597,16 @@ final class WasmInstanceCompiler {
 			ctx.writer.write(Instruction.END);
 			return;
 		}
+		if (ctx.optimize.prefersSizeOverSpeed()) {
+			for (int i = 0; i < addresses.size(); i++) {
+				getLocal(ctx, objSlot);
+				WasmSymbolApiCompiler.emitIdTestCall(WasmBulkRuntimeBuilder.OBJ_IS, addresses.get(i), ctx);
+				if (i > 0) {
+					ctx.writer.write(Instruction.I32_OR);
+				}
+			}
+			return;
+		}
 		getLocal(ctx, objSlot);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		ctx.writer.writeHeapType(ctx.instanceTypeIndex);
