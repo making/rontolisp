@@ -12,7 +12,7 @@ the program held, or where the dump's own lowering expands without the program a
 Corpus run (the acceptance run; method in `.kb/ir-dump.md`, "Round trip, measured
 2026-12-24", harness and commands in
 `.todo/artefacts/a99-interpreter-parity-for-compile-path-injected-runtime/`): ci-spec's 1,429
-cases as one program, `.class` dump, 17,144 forms and 211 carried definitions, read with
+cases as one program, `.class` dump, 17,313 forms and 217 carried definitions, read with
 `t`/`nil` as each package reads them: **290 -> 36 failing forms, 91 -> 11 cases differing**.
 Step by step (the first six rows read with `t`/`nil` as `cl`'s everywhere):
 

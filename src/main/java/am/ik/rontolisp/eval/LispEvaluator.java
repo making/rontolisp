@@ -418,6 +418,12 @@ public final class LispEvaluator {
 	private boolean unreadHelpersLoaded = false;
 
 	/**
+	 * Whether the macro helpers of a program read back are defined
+	 * ({@link LispPreludeLibrary#interpreterForms}).
+	 */
+	private boolean macroHelpersLoaded = false;
+
+	/**
 	 * User macros defined with {@code defmacro}, keyed by name. A macro call is expanded
 	 * (the body evaluated with the unevaluated argument forms bound) and the expansion is
 	 * evaluated in its place. Concurrent: an editor's request defines a macro on one
@@ -2469,18 +2475,6 @@ public final class LispEvaluator {
 					}
 					return writeCompilerMacroFunction(args.get(0), args.get(1));
 				}));
-		// %set-macro-function, what a compile makes of a (setf (macro-function name)
-		// function) the program runs (LispMacroExpander.expandSetf): the write that form
-		// is here, so a compile's forms read back define the macro macro-function then
-		// answers for.
-		this.globalEnv.defineFunction(LispNames.SET_MACRO_FUNCTION,
-				new LispFunction(LispNames.SET_MACRO_FUNCTION, args -> {
-					if (args.size() != 2) {
-						throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
-								LispNames.SET_MACRO_FUNCTION + " expects 2 arguments, got " + args.size());
-					}
-					return writeMacroFunction(args.get(0), args.get(1));
-				}));
 		this.globalEnv.defineFunction(LispNames.SYMBOL_FUNCTION, new LispFunction(LispNames.SYMBOL_FUNCTION, args -> {
 			if (args.size() != 1) {
 				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
@@ -2505,22 +2499,6 @@ public final class LispEvaluator {
 			}
 			return symbolFunction(name);
 		}));
-		// %operator-function, what a compile makes of a literal (symbol-function 'if)
-		// (UserMacroExpander.foldMacroFboundp) and asks on a registry miss: the function
-		// symbol-function answers here for a special operator or a macro, nil for any
-		// other name. A compile's forms read back here then answer the one function per
-		// name whichever of the two they ask.
-		this.globalEnv.defineFunction(LispNames.OPERATOR_FUNCTION_INTERNAL,
-				new LispFunction(LispNames.OPERATOR_FUNCTION_INTERNAL, args -> {
-					if (args.size() != 1) {
-						throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
-								LispNames.OPERATOR_FUNCTION_INTERNAL + " expects 1 argument, got " + args.size());
-					}
-					String name = standardSymbolName(args.get(0));
-					return name != null
-							&& (PackageRegistry.ansiSpecialOperatorNames().contains(name) || isMacroName(name))
-									? symbolFunction(name) : LispNil.INSTANCE;
-				}));
 		// concatenate re-registered WITH the class registry, so a result-type designator
 		// naming a user deftype (fast-http's simple-byte-vector) resolves through its
 		// registered expansion to the family -- the same resolution the compile paths
@@ -15625,17 +15603,7 @@ public final class LispEvaluator {
 		if (place.size() > 2) {
 			eval(place.get(2), env);
 		}
-		return writeMacroFunction(name, eval(parts.get(2), env));
-	}
-
-	/**
-	 * Makes a function a macro's expander
-	 * ({@link #writeMacroFunction(LispCons, Environment)}).
-	 * @param name the macro's name
-	 * @param expander the function
-	 * @return the function, what the setf answers
-	 */
-	private LispVal writeMacroFunction(LispVal name, LispVal expander) {
+		LispVal expander = eval(parts.get(2), env);
 		if (!(name instanceof LispSymbol sym)) {
 			throw LispEvalException.ofClass(ClosRegistry.TYPE_ERROR_CLASS_NAME,
 					"setf " + LispNames.MACRO_FUNCTION + " expects a symbol, got " + name.print());
@@ -18114,6 +18082,24 @@ public final class LispEvaluator {
 			if (!this.unreadHelpersLoaded && UnreadCharLibrary.isHelper(name)) {
 				this.unreadHelpersLoaded = true;
 				for (LispVal form : UnreadCharLibrary.interpreterForms()) {
+					eval(form, this.globalEnv);
+				}
+				LispVal loaded = this.globalEnv.lookupFunctionOrNull(name);
+				if (loaded != null) {
+					return loaded;
+				}
+			}
+			// So are %set-macro-function and %operator-function, what a compile makes of
+			// a (setf macro-function) the program runs and of the symbol-function of an
+			// operator: the macros are this evaluator's own, and the function per
+			// operator the one symbol-function answers
+			// (LispPreludeLibrary.interpreterForms). On a live interpreter alone: a
+			// compile's macro-time evaluator runs the library's, as the program it
+			// compiles will.
+			if (!this.macroHelpersLoaded && this.mopEvalSpliceSink == null
+					&& LispPreludeLibrary.isInterpretersOwn(name)) {
+				this.macroHelpersLoaded = true;
+				for (LispVal form : LispPreludeLibrary.interpreterForms()) {
 					eval(form, this.globalEnv);
 				}
 				LispVal loaded = this.globalEnv.lookupFunctionOrNull(name);

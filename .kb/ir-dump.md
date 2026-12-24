@@ -62,10 +62,10 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
   the pretty printer's `%pp-start` read back by the interpreter and a compile's front end).
 - **A spliced definition the interpreter answers itself prints behind
   `#-rontolisp-interpreter`** (`LispPreludeLibrary.compiledBackendsOwn`, asked by `printIr`): the
-  prelude entries a fresh interpreter binds to a Java function (`INTERPRETER_NATIVE`, 30: the
+  prelude entries a fresh interpreter binds to a Java function (`INTERPRETER_NATIVE`, 28: the
   package operators and walks over its registry, `equalp`, `char-name`, the octet decoders,
-  `%dump-image`, `make-instances-obsolete`, the float-spelling helpers, the macro reflection and
-  its two writers, `%operator-function`), and a
+  `%dump-image`, `make-instances-obsolete`, the float-spelling helpers, the macro reflection),
+  the two it defines on first use (below), and a
   `(%PRELUDE-DEFUN 'name)` marker with the definition it names. Unguarded, the dump's defun
   replaced the native: `make-package` then read `%BAKED-PACKAGES%`, which only a compile
   injects, and a methoded `class-name` stopped at its marker. Provenance is exact, not by name:
@@ -83,14 +83,19 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
   **The macro reflection is guarded** (`macro-function`, `compiler-macro-function` and its
   writer, `macroexpand`, `macroexpand-1`, `%macroexpand-all`): the spliced copies answer from
   the baked names and rows, the natives from the macros the dump defines for the interpreter
-  (next bullet). Two natives exist for the dump's sake, each the compile's spelling of what the
-  interpreter does on the source form: `%set-macro-function` (the run-time `(setf
-  macro-function)`; the spliced one fills a list only the spliced `macro-function` reads) and
-  `%operator-function` (`symbol-function` of an operator; the spliced one keeps a function per
-  name of its own, so `(eq (fdefinition 'unless) (symbol-function (intern "UNLESS")))` was NIL).
-  Both are on `startup-barred-builtins.txt`. Pinned by
+  (next bullet). Two more are guarded that the interpreter binds to nothing: `%set-macro-function`
+  (the run-time `(setf macro-function)`; the spliced one fills a list only the spliced
+  `macro-function` reads) and `%operator-function` (`symbol-function` of an operator; the
+  spliced one keeps a function per name of its own, so `(eq (fdefinition 'unless)
+  (symbol-function (intern "UNLESS")))` was NIL). It defines each in Lisp, as the operation it
+  stands for, the first time a program names it (`LispPreludeLibrary.interpreterForms`, the
+  pushback defuns' way). **Not natives**: a Java function of an internal name has to be known
+  to the compile paths -- a call shape, the tail discipline
+  (`everyFunctionThatAnswersSeveralValuesIsKnownToTheTailDiscipline`), the start-up run's list
+  -- and a known single-valued name gets its tail calls settled, which changes the code of a
+  program that calls it. Pinned by
   `LispPreludeLibraryTest#theEntriesTheInterpreterBindsNativelyAreTheOnesAReadBackProgramKeepsFromIt`
-  (the natives among the entries are exactly the 30) and
+  (the natives among the entries are exactly the 28) and
   `dumpIrShowsTheExpandedCoreFormsAndRoundTrips`.
 - **What the macro pass consumes prints behind `#+rontolisp-interpreter`, where it stood**
   (`eval/ConsumedDefinitions`). A compiled program holds no macro table and asks what the pass
@@ -214,7 +219,8 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
   from 87 / 19: the carried definitions, the guarded reflection and `%operator-function`
   69 / 14 (six cases gone, one new: a compiler macro applied again), the `notinline` kept and
   the image's package 68 / 13, the method combinations, the run-time macro writes and the
-  `setf` of `fdefinition` 36 / 11.
+  `setf` of `fdefinition` 36 / 11 (the same over the spec merged since: 17,313 forms, 217
+  carried).
   Read as the CLI reads it, 4,774 forms failed before any of it: one readtable case leaves
   `*readtable*` inverted and every later form misreads. The dump does not compile on a
   compiled backend at that scale (`#<circular literal>`). Each of the 90 cases alone (source
