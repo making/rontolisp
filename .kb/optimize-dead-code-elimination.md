@@ -3011,8 +3011,7 @@ message path, and its removal changes an answer.
   `ObjectUtils.nullSafeToString(float[])`, `SynthesizedMergedAnnotationInvocationHandler.toString`,
   `%JAVA-TO-STRING`'s `(eq (cdr x) :float)` boxed-Float arm, and the `%jdk-methods` tables.
 - `%POS-WALK`: `%POS-TEXT` calls it when the value is a cons or a non-string vector; the type
-  fold keeps the test because `%SEQ-TO-STRING` (called: `%HTTP-DELAYED-END` 15x, ...) prints each
-  element of any sequence and the `%FMT-*` argument printers take any format argument, so the
+  fold keeps the test because the `%FMT-*` argument printers take any format argument, so the
   cons and vector types are in `%PRINT-OBJECT-STR`'s parameter set. A printed list changes text.
 - Ladders: `_dispatch_spread` <- `FUNC_APPLY`; `_dispatch_3` / `_dispatch_4` / `_dispatch_8` <-
   `%FORMAT-CONDITION` and `_dispatch_spread` (`_dispatch_8` also `%JAVA-FORMAT-TO`).

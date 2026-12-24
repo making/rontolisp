@@ -5183,14 +5183,14 @@ public final class WasmLispCompiler implements LispCompiler {
 				&& (hasSubseq || LispMacroExpander.programUsesSubseq(seqOpHelpers))) {
 			inject(LispMacroExpander.subseqRuntimeWrapper(), defuns, injectedRuntimeDefuns, injectedForms, specialVars);
 		}
-		// The shared sequence-conversion trio, once per program whose lowerings can
+		// The shared sequence conversions, once per program whose lowerings can
 		// reach a literal coerce -- every generic sequence operator's dispatch does, and
 		// most sites live in the wrapper bodies just added, so this sits beside the
 		// subseq helper for the same reason. No array gate here either; the compilers'
-		// coerce case routes a site to the trio exactly when it is present
+		// coerce case routes a site to them exactly when they are present
 		// (.kb/seq-conversion-runtime.md).
 		if (!userDefinedNames.contains(LispNames.SEQ_TO_LIST) && hasSeqConversion) {
-			for (LispVal helper : LispMacroExpander.seqConversionWrappers()) {
+			for (LispVal helper : LispMacroExpander.seqConversionWrappers(true)) {
 				inject(helper, defuns, injectedRuntimeDefuns, injectedForms, specialVars);
 			}
 		}
@@ -5640,7 +5640,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				? stringTable.addBodyString(WasmSubseqCompiler.STRING_LENGTH) : null;
 		final List<LispVal> spelledProgram = program;
 		WasmOperandTypes.Operators operandOperators = ehMode ? WasmOperandTypes.Operators.place(stringTable,
-				name -> programUsesSymbol(spelledProgram, name), streamCheckOperators, argumentChecked)
+				name -> programUsesSymbol(spelledProgram, name), resolvesAnyName, streamCheckOperators, argumentChecked)
 				: WasmOperandTypes.Operators.NONE;
 		// The symbols of the type a rank mismatch in _arr_check_rank is not of, interned
 		// HERE for the same reason as operandTexts above: where the table names an
