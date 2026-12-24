@@ -117,7 +117,7 @@ public interface IntStream extends BaseStream<Integer, IntStream> {
     }
 
     static IntStream empty() {
-        return IntFlow.of(new int[0], 0, 0);
+        return IntFlow.told(IntFlow.of(new int[0], 0, 0), Spliterator.SIZED | Spliterator.SUBSIZED);
     }
 
     static IntStream of(int t) {

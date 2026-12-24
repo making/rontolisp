@@ -16,6 +16,7 @@ import rontolisp.internal.DoubleFlow;
 import rontolisp.internal.IntFlow;
 import rontolisp.internal.LongFlow;
 import rontolisp.internal.ObjectFlow;
+import rontolisp.internal.Sorting;
 
 // The sorts of the numbers are forms over the host's sort; a sort of objects is a merge
 // sort written here, stable as the specification asks.
@@ -190,14 +191,23 @@ public final class Arrays {
     // A stable merge sort of a range: by the comparator, or by compareTo when it is null.
     // Fewer than 32 elements are sorted by the comparisons of the published list sort a JDK's
     // Arrays.sort names, the pairs a JDK asks about: the run the range starts with, one that
-    // descends reversed, then each further element put after its equals by a binary search.
+    // descends reversed, then each further element put after its equals by a binary search. A
+    // program that can tell the pairs of more sorts by the whole of that sort.
     static void sortObjects(Object[] a, int from, int to, Comparator c) {
+        if (asked()) {
+            Sorting.sort(a, from, to, c);
+            return;
+        }
         if (to - from < 2) {
             return;
         }
         Object[] spare = new Object[to - from];
         merge(a, spare, from, to, c);
     }
+
+    // Whether the program can tell which pairs its comparators are asked about: answered while
+    // it is compiled.
+    static native boolean asked();
 
     private static int order(Object x, Object y, Comparator c) {
         return c == null ? ((Comparable) x).compareTo(y) : c.compare(x, y);

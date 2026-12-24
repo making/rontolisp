@@ -68,29 +68,43 @@ public final class ObjectFlow<T> extends Flow implements Stream<T> {
         }
     }
 
+    // A source's stream. In a program asking a stream for its spliterator its elements come
+    // from the spliterator a JDK's source has, reporting the marks given; in any other the
+    // stream is the one given (JavaIntrinsics' natives).
+    public static native <T> ObjectFlow<T> told(ObjectFlow<T> source, int marks);
+
+    static <T> ObjectFlow<T> marked(ObjectFlow<T> source, int marks) {
+        Spliterator<T> own = new Walk<T>(source, null, source.count == null ? marks & ~Marked.KNOWN : marks, true);
+        return split(() -> own, own.characteristics(), false);
+    }
+
     public static <T> ObjectFlow<T> none() {
         Ending ending = new Ending();
-        return new ObjectFlow<T>(new Origin(), ending, () -> 0, () -> {
+        return told(new ObjectFlow<T>(new Origin(), ending, () -> 0, () -> {
             ending.reached = true;
             return null;
-        });
+        }), Marked.KNOWN);
     }
 
     public static <T> ObjectFlow<T> one(T only) {
         Ending ending = new Ending();
         boolean[] given = new boolean[1];
-        return new ObjectFlow<T>(new Origin(), ending, () -> 1, () -> {
+        return told(new ObjectFlow<T>(new Origin(), ending, () -> 1, () -> {
             if (given[0]) {
                 ending.reached = true;
                 return null;
             }
             given[0] = true;
             return only;
-        });
+        }), Spliterator.ORDERED | Spliterator.IMMUTABLE | Marked.KNOWN);
     }
 
     // the elements an Iterable gives when the stream is first asked for one
+    @SuppressWarnings("unchecked")
     public static <T> ObjectFlow<T> over(Iterable<? extends T> source, Count count) {
+        if (Flow.marked() || Flow.overridden()) {
+            return over((Spliterator<T>) source.spliterator());
+        }
         Ending ending = new Ending();
         Held<Iterator<? extends T>> held = new Held<>();
         return new ObjectFlow<T>(new Origin(), ending, count, () -> {
@@ -118,6 +132,10 @@ public final class ObjectFlow<T> extends Flow implements Stream<T> {
         });
     }
 
+    public static <T> ObjectFlow<T> over(Spliterator<T> source) {
+        return split(() -> source, reported(source), false);
+    }
+
     // the elements a spliterator gives: the supplier is asked for it at the first pull, or
     // at the count where the characteristics say SIZED
     public static <T> ObjectFlow<T> split(Supplier<? extends Spliterator<T>> supplier, int characteristics,
@@ -128,7 +146,8 @@ public final class ObjectFlow<T> extends Flow implements Stream<T> {
         Consumer<T> take = item -> taken.value = item;
         Count count = (characteristics & Spliterator.SIZED) == 0 ? null
                 : () -> supplied(source, supplier).getExactSizeIfKnown();
-        ObjectFlow<T> flow = new ObjectFlow<T>(new Origin(), ending, count, () -> {
+        Origin origin = Flow.marked() ? new Marked(characteristics, () -> supplied(source, supplier)) : new Origin();
+        ObjectFlow<T> flow = new ObjectFlow<T>(origin, ending, count, () -> {
             if (supplied(source, supplier).tryAdvance(take)) {
                 T item = taken.value;
                 taken.value = null;
@@ -155,7 +174,7 @@ public final class ObjectFlow<T> extends Flow implements Stream<T> {
         Ending ending = new Ending();
         int[] at = { from };
         long length = to - from;
-        return new ObjectFlow<T>(new Origin(), ending, () -> length, () -> {
+        return told(new ObjectFlow<T>(new Origin(), ending, () -> length, () -> {
             int i = at[0];
             if (i < to) {
                 at[0] = i + 1;
@@ -163,7 +182,7 @@ public final class ObjectFlow<T> extends Flow implements Stream<T> {
             }
             ending.reached = true;
             return null;
-        });
+        }), Spliterator.ORDERED | Spliterator.IMMUTABLE | Marked.KNOWN);
     }
 
     public static <T> ObjectFlow<T> iterated(T seed, Predicate<? super T> more, UnaryOperator<T> step) {
@@ -171,7 +190,7 @@ public final class ObjectFlow<T> extends Flow implements Stream<T> {
         Ending ending = new Ending();
         Held<T> last = new Held<>();
         boolean[] started = new boolean[1];
-        return new ObjectFlow<T>(new Origin(), ending, null, () -> {
+        return told(new ObjectFlow<T>(new Origin(), ending, null, () -> {
             T item = started[0] ? step.apply(last.value) : seed;
             started[0] = true;
             if (more != null && !more.test(item)) {
@@ -180,15 +199,22 @@ public final class ObjectFlow<T> extends Flow implements Stream<T> {
             }
             last.value = item;
             return item;
-        });
+        }), Spliterator.ORDERED | Spliterator.IMMUTABLE);
     }
 
     public static <T> ObjectFlow<T> generated(Supplier<? extends T> supplier) {
         given(supplier);
-        return new ObjectFlow<T>(new Origin(), new Ending(), null, () -> supplier.get());
+        return told(new ObjectFlow<T>(new Origin(), new Ending(), null, () -> supplier.get()), Spliterator.IMMUTABLE);
     }
 
+    @SuppressWarnings("unchecked")
     public static <T> ObjectFlow<T> concat(Stream<? extends T> a, Stream<? extends T> b) {
+        if (Flow.marked()) {
+            ObjectFlow<T> both = over(
+                    new Two<T>((Spliterator<T>) a.spliterator(), (Spliterator<T>) b.spliterator()));
+            both.joining((ObjectFlow<? extends T>) a, (ObjectFlow<? extends T>) b);
+            return both;
+        }
         ObjectFlow<? extends T> first = entered(a);
         ObjectFlow<? extends T> second = entered(b);
         Pull<? extends T> head = first.pull;
@@ -205,6 +231,25 @@ public final class ObjectFlow<T> extends Flow implements Stream<T> {
             }
             return tail.next();
         });
+    }
+
+    private static final class Two<T> extends Joined<T, Spliterator<T>> implements Spliterator<T> {
+
+        Two(Spliterator<T> first, Spliterator<T> second) {
+            super(first, second);
+        }
+
+        public boolean tryAdvance(Consumer<? super T> action) {
+            if (!passed && first.tryAdvance(action)) {
+                return true;
+            }
+            passed = true;
+            return second.tryAdvance(action);
+        }
+
+        public Spliterator<T> trySplit() {
+            return null;
+        }
     }
 
     // a stream another stream reads: it is asked here, once
@@ -225,8 +270,12 @@ public final class ObjectFlow<T> extends Flow implements Stream<T> {
     }
 
     public Stream<T> unordered() {
+        if (Flow.marked() && !holds(Spliterator.ORDERED)) {
+            return this;
+        }
         link();
-        return new ObjectFlow<T>(origin, ending, count, pull);
+        return new ObjectFlow<T>(Flow.marked() ? marks(Spliterator.ORDERED | Spliterator.SORTED, 0) : origin, ending, count,
+                pull);
     }
 
     public Stream<T> onClose(Runnable handler) {
@@ -254,7 +303,7 @@ public final class ObjectFlow<T> extends Flow implements Stream<T> {
         link();
         Pull<T> pull = this.pull;
         Ending ending = this.ending;
-        return new ObjectFlow<R>(origin, ending, count, () -> {
+        return new ObjectFlow<R>(Flow.marked() ? others() : origin, ending, count, () -> {
             T item = pull.next();
             return ending.reached ? null : mapper.apply(item);
         });
@@ -265,7 +314,7 @@ public final class ObjectFlow<T> extends Flow implements Stream<T> {
         link();
         Pull<T> pull = this.pull;
         Ending ending = this.ending;
-        return new IntFlow(origin, ending, count, () -> {
+        return new IntFlow(Flow.marked() ? others() : origin, ending, count, () -> {
             T item = pull.next();
             return ending.reached ? 0 : mapper.applyAsInt(item);
         });
@@ -276,7 +325,7 @@ public final class ObjectFlow<T> extends Flow implements Stream<T> {
         link();
         Pull<T> pull = this.pull;
         Ending ending = this.ending;
-        return new LongFlow(origin, ending, count, () -> {
+        return new LongFlow(Flow.marked() ? others() : origin, ending, count, () -> {
             T item = pull.next();
             return ending.reached ? 0 : mapper.applyAsLong(item);
         });
@@ -287,7 +336,7 @@ public final class ObjectFlow<T> extends Flow implements Stream<T> {
         link();
         Pull<T> pull = this.pull;
         Ending ending = this.ending;
-        return new DoubleFlow(origin, ending, count, () -> {
+        return new DoubleFlow(Flow.marked() ? others() : origin, ending, count, () -> {
             T item = pull.next();
             return ending.reached ? 0 : mapper.applyAsDouble(item);
         });
@@ -301,7 +350,7 @@ public final class ObjectFlow<T> extends Flow implements Stream<T> {
         Ending flat = new Ending();
         Held<ObjectFlow<? extends R>> inner = new Held<>();
         within(origin, inner);
-        return new ObjectFlow<R>(origin, flat, null, () -> {
+        return new ObjectFlow<R>(Flow.marked() ? others() : origin, flat, null, () -> {
             for (;;) {
                 ObjectFlow<? extends R> in = inner.value;
                 if (in != null) {
@@ -333,7 +382,7 @@ public final class ObjectFlow<T> extends Flow implements Stream<T> {
         Ending flat = new Ending();
         Held<IntFlow> inner = new Held<>();
         within(origin, inner);
-        return new IntFlow(origin, flat, null, () -> {
+        return new IntFlow(Flow.marked() ? others() : origin, flat, null, () -> {
             for (;;) {
                 IntFlow in = inner.value;
                 if (in != null) {
@@ -365,7 +414,7 @@ public final class ObjectFlow<T> extends Flow implements Stream<T> {
         Ending flat = new Ending();
         Held<LongFlow> inner = new Held<>();
         within(origin, inner);
-        return new LongFlow(origin, flat, null, () -> {
+        return new LongFlow(Flow.marked() ? others() : origin, flat, null, () -> {
             for (;;) {
                 LongFlow in = inner.value;
                 if (in != null) {
@@ -397,7 +446,7 @@ public final class ObjectFlow<T> extends Flow implements Stream<T> {
         Ending flat = new Ending();
         Held<DoubleFlow> inner = new Held<>();
         within(origin, inner);
-        return new DoubleFlow(origin, flat, null, () -> {
+        return new DoubleFlow(Flow.marked() ? others() : origin, flat, null, () -> {
             for (;;) {
                 DoubleFlow in = inner.value;
                 if (in != null) {
@@ -430,7 +479,7 @@ public final class ObjectFlow<T> extends Flow implements Stream<T> {
         ArrayList<R> held = new ArrayList<>();
         int[] at = new int[1];
         Consumer<R> take = item -> held.add(item);
-        return new ObjectFlow<R>(origin, ending, null, () -> {
+        return new ObjectFlow<R>(Flow.marked() ? others() : origin, ending, null, () -> {
             for (;;) {
                 int i = at[0];
                 if (i < held.size()) {
@@ -453,7 +502,7 @@ public final class ObjectFlow<T> extends Flow implements Stream<T> {
         link();
         Pull<T> pull = this.pull;
         Ending ending = this.ending;
-        return IntFlow.fed(origin, ending, to -> {
+        return IntFlow.fed(Flow.marked() ? others() : origin, ending, to -> {
             T item = pull.next();
             if (!ending.reached) {
                 mapper.accept(item, to);
@@ -466,7 +515,7 @@ public final class ObjectFlow<T> extends Flow implements Stream<T> {
         link();
         Pull<T> pull = this.pull;
         Ending ending = this.ending;
-        return LongFlow.fed(origin, ending, to -> {
+        return LongFlow.fed(Flow.marked() ? others() : origin, ending, to -> {
             T item = pull.next();
             if (!ending.reached) {
                 mapper.accept(item, to);
@@ -479,7 +528,7 @@ public final class ObjectFlow<T> extends Flow implements Stream<T> {
         link();
         Pull<T> pull = this.pull;
         Ending ending = this.ending;
-        return DoubleFlow.fed(origin, ending, to -> {
+        return DoubleFlow.fed(Flow.marked() ? others() : origin, ending, to -> {
             T item = pull.next();
             if (!ending.reached) {
                 mapper.accept(item, to);
@@ -493,14 +542,20 @@ public final class ObjectFlow<T> extends Flow implements Stream<T> {
         given(gatherer);
         link();
         Gathering<?, ?, T> stage = gathering;
-        return stage != null ? stage.then(origin, gatherer)
-                : Gathering.over(origin, pull, ending, (Gatherer<T, Object, R>) gatherer);
+        return stage != null ? stage.then(Flow.marked() ? others() : origin, gatherer)
+                : Gathering.over(Flow.marked() ? others() : origin, pull, ending, (Gatherer<T, Object, R>) gatherer);
     }
 
     public Stream<T> distinct() {
         link();
         Pull<T> pull = this.pull;
         Ending ending = this.ending;
+        if (Flow.marked()) {
+            if (holds(Spliterator.DISTINCT)) {
+                return new ObjectFlow<T>(origin, ending, null, pull);
+            }
+            marks(0, Spliterator.DISTINCT);
+        }
         HashSet<T> met = new HashSet<>();
         return new ObjectFlow<T>(origin, ending, null, () -> {
             for (;;) {
@@ -524,6 +579,13 @@ public final class ObjectFlow<T> extends Flow implements Stream<T> {
     // every element is taken when the first is asked for
     private Stream<T> inOrder(Comparator<? super T> order) {
         link();
+        if (Flow.marked()) {
+            if (order == null && holds(Spliterator.SORTED)) {
+                return new ObjectFlow<T>(origin, ending, count, pull);
+            }
+            marks(order == null ? 0 : Spliterator.SORTED,
+                    order == null ? Spliterator.ORDERED | Spliterator.SORTED : Spliterator.ORDERED);
+        }
         Ending sorted = new Ending();
         Held<ArrayList<T>> held = new Held<>();
         int[] at = new int[1];
@@ -589,6 +651,9 @@ public final class ObjectFlow<T> extends Flow implements Stream<T> {
 
     public Stream<T> skip(long n) {
         atLeastZero(n);
+        if (Flow.marked() && n == 0) {
+            return this;
+        }
         link();
         Pull<T> pull = this.pull;
         Ending ending = this.ending;
@@ -771,7 +836,7 @@ public final class ObjectFlow<T> extends Flow implements Stream<T> {
             return Optional.empty();
         }
         for (T item = pull.next(); !ending.reached; item = pull.next()) {
-            if (comparator.compare(item, least) < 0) {
+            if (comparator.compare(least, item) > 0) {
                 least = item;
             }
         }
@@ -788,7 +853,7 @@ public final class ObjectFlow<T> extends Flow implements Stream<T> {
             return Optional.empty();
         }
         for (T item = pull.next(); !ending.reached; item = pull.next()) {
-            if (comparator.compare(item, most) > 0) {
+            if (comparator.compare(most, item) < 0) {
                 most = item;
             }
         }
@@ -865,9 +930,11 @@ public final class ObjectFlow<T> extends Flow implements Stream<T> {
         return findFirst();
     }
 
+    @SuppressWarnings("unchecked")
     public Spliterator<T> spliterator() {
+        Spliterator<T> own = (Spliterator<T>) own();
         link();
-        return new Walk<T>(this);
+        return own != null ? own : new Walk<T>(this, estimate(), marks(), false);
     }
 
     private static final class Walk<T> extends Walked<T> implements Spliterator<T> {
@@ -876,14 +943,17 @@ public final class ObjectFlow<T> extends Flow implements Stream<T> {
 
         private final Ending ending;
 
-        Walk(ObjectFlow<T> flow) {
-            super(flow.count, null, flow.marks(), true);
+        Walk(ObjectFlow<T> flow, Count about, int marks, boolean counted) {
+            super(flow.count, about, marks, counted);
             this.pull = flow.pull;
             this.ending = flow.ending;
         }
 
         public boolean tryAdvance(Consumer<? super T> action) {
             given(action);
+            if (ending.reached) {
+                return false;
+            }
             T item = pull.next();
             if (!took(ending)) {
                 return false;

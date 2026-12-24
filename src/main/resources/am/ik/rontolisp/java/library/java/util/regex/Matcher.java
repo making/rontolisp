@@ -7,6 +7,7 @@ import java.util.Objects;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Spliterator;
 import java.util.function.Function;
 import java.util.stream.Stream;
 import rontolisp.internal.ObjectFlow;
@@ -160,7 +161,7 @@ public final class Matcher implements MatchResult {
 
     // each match from where this matcher stands when the stream is read
     public Stream<MatchResult> results() {
-        return ObjectFlow.over(new Iterator<MatchResult>() {
+        return ObjectFlow.told(ObjectFlow.over(new Iterator<MatchResult>() {
             // 0 before a search, 1 with a match not handed on, 2 once a search found none
             private int state;
 
@@ -178,7 +179,7 @@ public final class Matcher implements MatchResult {
                 state = 0;
                 return toMatchResult();
             }
-        });
+        }), Spliterator.ORDERED | Spliterator.NONNULL);
     }
 
     public MatchResult toMatchResult() {

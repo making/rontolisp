@@ -578,6 +578,12 @@ final class JavaClasses {
 	boolean halfWritten;
 
 	/**
+	 * Whether the program can tell which pairs a comparator of its own source is asked
+	 * about ({@code JavaComparisons}).
+	 */
+	boolean comparisonsTold;
+
+	/**
 	 * Whether a format of the program can be given a {@code long} or a {@code Date},
 	 * which {@code %t} reads in the host's zone: an argument of a type that can hold one,
 	 * or an array of arguments given as it is.

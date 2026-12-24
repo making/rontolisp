@@ -115,7 +115,7 @@ public interface LongStream extends BaseStream<Long, LongStream> {
     }
 
     static LongStream empty() {
-        return LongFlow.of(new long[0], 0, 0);
+        return LongFlow.told(LongFlow.of(new long[0], 0, 0), Spliterator.SIZED | Spliterator.SUBSIZED);
     }
 
     static LongStream of(long t) {

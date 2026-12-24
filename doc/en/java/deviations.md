@@ -286,14 +286,15 @@ collector has cleared them, and a cache keyed by objects the program drops grows
 The null key of a `WeakHashMap` is walked first, where a JDK's place for it changes from run to
 run.
 
-**A sort of 32 elements or more asks its comparator about other pairs than a JDK's.** Such a
-sort is a merge sort of rontolisp's own, so a comparator that counts or prints its calls sees
-other pairs and another number of them, and one that contradicts itself leaves another order,
-where a JDK's sort may refuse it (`Comparison method violates its general contract!`). The order
-of any other comparator is a JDK's, and fewer elements are sorted by the comparisons a JDK makes.
-A `TreeMap` and a `TreeSet` ask about a JDK's pairs too, but for a view of a range (`subMap`,
-`headMap`, `tailMap`, `subSet` ..): its `size()` asks about its bounds at each call, where a JDK's
-asks once until the map changes, and a removal through its `keySet()` asks about fewer pairs.
+**A library's comparator may be asked about other pairs than a JDK's.** Where a comparator in the
+program's own source prints, counts or stores, or answers no order (`a > b ? 1 : -1`,
+`(int) (a - b)`), every sort, `TreeMap` and `TreeSet` asks about a JDK's pairs, and a sort refuses
+what a JDK's refuses (`Comparison method violates its general contract!`). In any other program a
+sort of 32 elements or more is a merge sort of rontolisp's own, 5 to 13 KB of wasm smaller, and the
+`size()` of a view of a range (`subMap`, `headMap`, `tailMap`, `subSet` ..) asks about its bounds at
+each call: the order is a JDK's, the pairs are not. That shows where the comparator that counts is a
+library's, where the function that counts is held in a variable before `Comparator.comparing` takes
+it, and in the order `a - b` leaves where it overflows.
 
 **A map's views are made at each call.** `keySet()`, `values()`, `entrySet()` and
 `descendingMap()` answer a new view, where a JDK's map answers the same object every time:
@@ -857,14 +858,16 @@ until `push` answers `false` never returns here. The elements a stream hands on 
 same. `Gatherers.mapConcurrent` hands a result on when as many mappings as its limit are
 under way or the stream ends; a JDK may hand on a finished one sooner.
 
-**A stream's `spliterator()` reports an order and the size.** Its characteristics are
-`ORDERED`, with `SIZED` and `SUBSIZED` where the stream knows its count, and its estimate
-is that count or `Long.MAX_VALUE`. A JDK also reports what it keeps track of through the
-stages: `DISTINCT`, `SORTED`, a source's `NONNULL`, `IMMUTABLE` and `CONCURRENT`, no
-`ORDERED` for a `HashSet`, a source's own estimate behind a `filter`; and its `sorted()`
-takes no element ahead where the stream is sorted already (`IntStream.range`), where
-here it does. `StreamSupport.stream(s, false).spliterator()` is a spliterator of its
-own, not `s`.
+**A stream that is sorted already is sorted again.** `sorted()` of a stream in its
+elements' own order (`IntStream.range`, a `TreeSet`'s) takes every element before it hands
+on the first, and `distinct()` of a set's stream asks each element its hash code; under a
+JDK both hand on what they are given. A program that asks a stream for its `spliterator()`
+gets a JDK's `sorted()` and `distinct()`, and a spliterator that reports what a JDK's does,
+but that the one of `String.lines()` and `Files.lines` estimates `Long.MAX_VALUE` elements,
+and that `IMMUTABLE` is not reported of `chars()`, `codePoints()` and a builder's stream of
+fewer than two elements. The stream of a library's collection takes the elements of its
+iterator, though the collection has a `spliterator()` of its own; a collection of the program's
+own source is asked for it.
 
 **What a program asks of its host has fixed answers.** `Runtime.availableProcessors()` is
 1. `System.getProperty` answers `line.separator`, `file.separator`, `path.separator` and

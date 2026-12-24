@@ -112,7 +112,7 @@ public interface DoubleStream extends BaseStream<Double, DoubleStream> {
     }
 
     static DoubleStream empty() {
-        return DoubleFlow.of(new double[0], 0, 0);
+        return DoubleFlow.told(DoubleFlow.of(new double[0], 0, 0), Spliterator.SIZED | Spliterator.SUBSIZED);
     }
 
     static DoubleStream of(double t) {

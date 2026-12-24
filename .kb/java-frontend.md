@@ -6131,9 +6131,11 @@ JDK 25's answers ([java-frontend-provenance.md](java-frontend-provenance.md)).
   copy of a sorted map compares nothing (`Calls.java`): it is the balanced tree of its size
   whose nodes below the last full level are red.
 - **The comparator's calls** (`TreeSeq.java`, `TreeViews.java` of the k95 artefacts, seeded):
-  0 of 440 rounds over a map and a set differ from JDK 25's; of 2,351 lines over views 57, all of a
-  range's: a JDK's view counts its size once until the map changes, and its `keySet()` asks
-  for the size before and after a `remove` (left: `deviations.md`). A key is passed down with
+  0 of 440 rounds over a map and a set and 0 of 2,351 lines over views differ from JDK 25's in a
+  program that can tell them (`Arrays.asked()`, above): there a range is a `TreeMap.Counted`,
+  counted once until the map changes and keeping its descending view, whose `keySet()` asks for the
+  size before and after a `remove` (+1.1 KB default, +0.4 `size`). Any other program's range is
+  counted at each call (`deviations.md`). A key is passed down with
   its own static type, never read back from the node: `node.key` loses the type flow, and the
   comparisons of a map of strings go through the dispatcher (+232 B).
 - **A view is the tree and its bounds** (`TreeMap.View`, one class for the four kinds; its
@@ -6288,14 +6290,20 @@ probes ([java-frontend-provenance.md](java-frontend-provenance.md)).
   `ImmutableCollections` itself they were in every program calling any static of it (+4,693 B of
   a `Map.of` program). `List.of` of an empty array and `copyOf` of an empty collection are
   still new ones.
-- **A sort of fewer than 32 elements makes a JDK's comparisons**: the published list sort (Peters'
-  `listsort.txt`) sorts so few by a binary insertion after the run it finds, +1,384 B
-  (default), +260 (`size`) in a program sorting objects over the plain insertion of eight. From 32
-  on the merge is our own and the pairs differ. The whole published sort -- runs, their
-  minimum by halving below 32, galloping from 7, the invariant of the top four runs, the
-  refusal of a comparator contradicting itself -- asks exactly a JDK 25's pairs
-  (`SortSeq*.java`: 0 of 9,000 seeded rounds differ) and weighs +12.3 to 15.3 KB (default), +4.9 to
-  6.8 (`size`) in every program that sorts: not made for all (`.todo/k95`).
+- **A sort makes a JDK's comparisons where the program can tell them** (`Arrays.asked()`, a
+  question answered while lowering, `JavaComparisons`): the published list sort
+  (`rontolisp.internal.Sorting`; Peters' `listsort.txt`: runs, their minimum by halving below 32,
+  galloping from 7, the invariant of the top four runs, the refusal of a comparator contradicting
+  itself) asks exactly a JDK 25's pairs (`SortSeq*.java`: 0 of 9,000 seeded rounds differ), at
+  +12.8 KB (default), +4.8 (`size`). What tells: a comparator of the program's own source -- a
+  function made for `Comparator` or given to a member of it, a `compare`, a `compareTo`, read with
+  the program's methods it calls -- that stores into a field or an element, calls a library's
+  member that answers nothing or is named as changing what it is called on, answers constants of
+  one or two signs, or cuts an arithmetic result to an `int` (`sort/told.py`: a program of each).
+  Every other program sorts by a merge of our own whose runs of fewer than 32 elements are the
+  published sort's insertion, and is what it was to the byte. Not told (`deviations.md`): a
+  library's comparator (its counting would put the 12.8 KB in every program of the library), a
+  counting function held in a variable, `a - b` overflowing.
 - **Measured and not made** (wasm bytes): the array's words of `List.of` of one or two as a
   JDK's (+632 default, +264 `size` in every `List.of(..).get` program), `Map.of`'s keys and
   values as `AbstractMap`'s views (500 B), the cause of an `AbstractList` iterator past its end
@@ -8621,22 +8629,26 @@ JDK 25's answers to probes ([java-frontend-provenance.md](java-frontend-provenan
   **Decided: nothing splits** (`trySplit` answers `null`, within the specification: a stream
   here runs in order, and how a JDK's `AbstractSpliterator` batches is its own). Left as
   measured: a change while one is read throws before the next element (a JDK's `ArrayList`
-  and `HashSet` hand it on first); a program's collection overriding `spliterator()` and not
-  `stream()` streams its iterator; a `SORTED` or `DISTINCT` source leaves `sorted()` /
-  `distinct()` a stage.
-- **The spliterators of numbers** are a JDK 25's (`Prim.java`). **Decided: a stream's
-  `spliterator()` reports `ORDERED`, and `SIZED | SUBSIZED` where the stream knows its
-  count, and nothing a JDK keeps track of through the stages** (`Split.java`, 29 sources by
-  19 stages): kept in one `int` of the pipeline, the marks cost 0.4 to 2.5 KB of wasm in
-  every stream program, an `&=` of an `int` field being 221 B of a method every stage
-  changing the elements would call (where they go, 2026-11-29, `field/F1.java` of the k95
-  artefacts, 357 B over a constant store: the slot's unbox of both tiers and the box with its
-  range test, `_int_new`, the `_print_i64` a value no longer known brings; the setter's
-  `_ub_read` went with [wasm-unboxed-locals.md](wasm-unboxed-locals.md)'s "uses it raw" rule,
-  -29 B). Its estimate
-  of an unknown count is `Long.MAX_VALUE` (a JDK's: its source's), and `sorted()` always
-  takes every element (`deviations.md`). Lead (`.todo/k95`): the marks only in a program
-  asking for one.
+  and `HashSet` hand it on first). A collection's stream takes the elements of its iterator;
+  where the program's own source has a collection that declares its `spliterator()`
+  (`Flow.overridden()`, a question) every collection's takes its spliterator's, as a JDK's. A
+  library's does not count: Spring's maps have three that answer their iterator's elements,
+  and the asking was +1.3 KB in its smallest Worker, +7.7 in `spring-di`.
+- **The spliterators of numbers** are a JDK 25's (`Prim.java`). **A stream keeps what its
+  source reports only in a program that asks a stream for its spliterator** (`Flow.marked()`,
+  a question: `Flow.own` is reached): there a source is a `split` of a spliterator of a JDK's
+  marks (`told`, a native answering its argument elsewhere), the pipeline's origin a
+  `Flow.Marked` holding them and that spliterator, each stage says which it leaves, and
+  `sorted()` of a `SORTED` stream and `distinct()` of a `DISTINCT` one hand on what they are
+  given. Any other program is byte-identical; one asking pays 4.4 KB (default), 2.1 (`size`)
+  of wasm (`marks/SzSplitAsked.java` of the k95 artefacts; kept in every stream program they
+  were 0.4 to 2.5 KB: an `&=` of an `int` field is 221 B, `field/F1.java` there, the slot's
+  unbox of both tiers, the box with its range test, `_int_new`). JDK 25's answers
+  (`marks/Marks.java`, 44 sources by 43 stages and 35 streams of numbers: 3 of 1,927 lines
+  differ, `chars`, `codePoints` and `lines`; `Chains.java`, 3,000 seeded chains walked: 50
+  differ, all in what is reported once the first half of a `concat` is through, after a
+  `limit(0)` or of a `builder` of one). Trap: a question is found by the class declaring it,
+  so a subclass asks `Flow.marked()`, never `marked()` (the branch stays in every program).
 - **A `Random`'s streams** draw an element when it is read. A `long` and a `double` between
   bounds are the documentation's draws; for an `int`, which no documentation states, the
   long's draws over `nextInt` gave a JDK 25's numbers on all 2,891 seeded ranges,
@@ -12044,8 +12056,10 @@ initialization is not wrapped ("Exceptions").
   `a-gatherer-is-a-stage-holding-what-it-pushes-until-it-is-asked`; `numbers` in the
   spliterators' case, `drawn` in the streams' case, `concurrent` in the collectors' case. A line
   where this differs from a JDK by decision (a `push` in the middle of an element, a `peek` after
-  `mapMulti` under a `limit`, a stream's spliterator's marks) is in no case, the JDK leg would
-  refuse it; the probes of the k26 artefacts hold them.
+  `mapMulti` under a `limit`) is in no case, the JDK leg would refuse it; the probes of the k26
+  artefacts hold them. What a stream's spliterator reports is `kept` in the spliterators' case
+  (so the corpus's program is one that asks), a program's own `spliterator()` `Halves` in the
+  standalone case of the enums' sets.
 - **Thread cases.** The `standalone:` cases `threads-are-started-joined-and-hold-monitors` (the
   classes a JDK synchronizes), `locks-latches-queues-and-executors-hand-work-between-threads`
   (`stamps`, `phases`, `transfers`, `hooksAndSizes`) and

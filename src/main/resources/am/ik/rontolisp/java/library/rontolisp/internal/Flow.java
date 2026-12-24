@@ -6,6 +6,7 @@ package rontolisp.internal;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Spliterator;
+import java.util.function.Supplier;
 
 // What the four kinds of stream are made of. A stream hands its elements on one at a
 // time through a function, its pull: each call answers the next element, and a call
@@ -20,13 +21,79 @@ public abstract class Flow {
     }
 
     // what the stages of one stream share from its source on
-    public static final class Origin {
+    public static class Origin {
 
         boolean parallel;
 
         Runnable closing;
 
         Told told;
+    }
+
+    // Whether the program asks a stream for its spliterator: only then does a stream keep
+    // what its source reports, as far as its stages leave it so (JavaIntrinsics' questions).
+    // Which stage leaves what is a JDK's answer to probes, as is a source's own spliterator.
+    public static native boolean marked();
+
+    // whether a collection of the program's own answers a spliterator of its own, which its
+    // stream is then made of
+    static native boolean overridden();
+
+    // the origin of a stream in such a program
+    static final class Marked extends Origin {
+
+        static final int CHANGED = Spliterator.DISTINCT | Spliterator.SORTED;
+
+        static final int KNOWN = Spliterator.SIZED | Spliterator.SUBSIZED;
+
+        static final int RANGE = Spliterator.ORDERED | CHANGED | KNOWN | Spliterator.NONNULL | Spliterator.IMMUTABLE;
+
+        int marks;
+
+        // the source's own spliterator: a stream with no stage answers it
+        final Supplier<? extends Spliterator<?>> source;
+
+        boolean staged;
+
+        Marked(int marks, Supplier<? extends Spliterator<?>> source) {
+            this.marks = marks;
+            this.source = source;
+        }
+    }
+
+    // a stage that hands on other elements than it is given
+    final Origin others() {
+        return marks(Marked.CHANGED, 0);
+    }
+
+    // a stage after which some marks no longer hold and others do
+    final Origin marks(int cleared, int set) {
+        if (origin instanceof Marked kept) {
+            kept.marks = kept.marks & ~cleared | set;
+        }
+        return origin;
+    }
+
+    final boolean holds(int mark) {
+        return origin instanceof Marked kept && (kept.marks & mark) != 0;
+    }
+
+    // what a source reports to the stages: one sorted by a comparator is in no order they
+    // can use
+    public static int reported(Spliterator<?> source) {
+        int marks = source.characteristics();
+        return (marks & Spliterator.SORTED) != 0 && source.getComparator() != null ? marks & ~Spliterator.SORTED
+                : marks;
+    }
+
+    // the source's own spliterator where the stream has no stage, else null
+    final Spliterator<?> own() {
+        return origin instanceof Marked kept && !kept.staged ? kept.source.get() : null;
+    }
+
+    // how many elements the source estimates, asked at each call
+    final Count estimate() {
+        return origin instanceof Marked kept ? () -> kept.source.get().estimateSize() : null;
     }
 
     // What the stages of one stream are told, the stage that was made last first; each
@@ -116,6 +183,10 @@ public abstract class Flow {
         }
 
         public long estimateSize() {
+            if (Flow.marked() && !counted) {
+                Count now = sized != null ? sized : about;
+                return now == null ? Long.MAX_VALUE : now.now();
+            }
             if (left < 0) {
                 Count known = sized != null ? sized : about;
                 left = known == null ? Long.MAX_VALUE : known.now();
@@ -147,11 +218,11 @@ public abstract class Flow {
         }
     }
 
-    // What a stream's spliterator reports: an order, and its size where the stream knows
-    // its count. The marks a JDK keeps track of through the stages are not kept here.
+    // what the spliterator of a stream with a stage reports: what the stages left of the
+    // source's marks, and a size where the stream knows its count
     final int marks() {
-        return count == null ? Spliterator.ORDERED
-                : Spliterator.ORDERED | Spliterator.SIZED | Spliterator.SUBSIZED;
+        int marks = origin instanceof Marked kept ? kept.marks : Spliterator.ORDERED;
+        return marks & (Spliterator.ORDERED | Marked.CHANGED | (count == null ? 0 : Marked.KNOWN));
     }
 
     // a stream is asked once, for its elements or for the stream after it
@@ -160,6 +231,54 @@ public abstract class Flow {
             throw new IllegalStateException("stream has already been operated upon or closed");
         }
         linked = true;
+        if (Flow.marked() && origin instanceof Marked kept) {
+            kept.staged = true;
+        }
+    }
+
+    // The spliterator of two streams, one after the other: what both report, but for the
+    // orders of each, and once the first is through what the second does.
+    abstract static class Joined<T, S extends Spliterator<T>> {
+
+        final S first;
+
+        final S second;
+
+        boolean passed;
+
+        Joined(S first, S second) {
+            this.first = first;
+            this.second = second;
+        }
+
+        public long estimateSize() {
+            long rest = second.estimateSize();
+            long both = passed ? rest : first.estimateSize() + rest;
+            return both < 0 ? Long.MAX_VALUE : both;
+        }
+
+        public int characteristics() {
+            if (passed) {
+                return second.characteristics();
+            }
+            int both = first.characteristics() & second.characteristics() & ~Marked.CHANGED;
+            return first.estimateSize() + second.estimateSize() < 0 ? both & ~Marked.KNOWN : both;
+        }
+
+        public Comparator<? super T> getComparator() {
+            if (passed) {
+                return second.getComparator();
+            }
+            throw new IllegalStateException();
+        }
+    }
+
+    // a stream over the spliterator of two takes from both what else is theirs
+    final void joining(Flow first, Flow second) {
+        Origin both = joined(first, second);
+        origin.parallel = both.parallel;
+        origin.closing = both.closing;
+        origin.told = both.told;
     }
 
     public boolean isParallel() {

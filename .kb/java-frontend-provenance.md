@@ -497,10 +497,12 @@ own" is a number of our own, not a JDK's.
   (`JavaFormatControls`, `%java-format-check`): which flags, widths and precisions a
   conversion takes is the `Formatter` documentation's table; the order of the refusals, their
   words, the text after a `%` that is no specifier and a number past an int are JDK 25's
-  answers (`fmt/`), as the Clojure front end's table of steps was. **The sort of fewer than 32
-  elements**: the description of the list sort `Arrays.sort`'s documentation names (Tim Peters,
-  `listsort.txt`, a text of CPython's source, read as text), what it leaves open settled by
-  the pairs a JDK's comparator is asked about (`SortSeq*.java`).
+  answers (`fmt/`), as the Clojure front end's table of steps was. **The sort of objects**
+  (`rontolisp.internal.Sorting`, the insertion of `Arrays.merge`): the description of the list
+  sort `Arrays.sort`'s documentation names (Tim Peters, `listsort.txt`, a text of CPython's
+  source, read as text), what it leaves open settled by the pairs a JDK's comparator is asked
+  about (`SortSeq*.java`). **What a stream's spliterator reports** (`Flow.Marked`): a model of
+  the stages fitted to JDK 25's answers (`marks/Marks.java`).
 - **k85 `Formatter`, `Formattable`, `%g` `%a` `%t`**.
 - **k72 `StringJoiner`, `StringTokenizer`, `BitSet`, `Scanner`, `Readable`, `Buffer`,
   `CharBuffer`, hexadecimal floats**:

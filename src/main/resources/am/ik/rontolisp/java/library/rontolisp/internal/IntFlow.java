@@ -65,11 +65,20 @@ public final class IntFlow extends Flow implements IntStream {
         }
     }
 
+    // a source's stream, as ObjectFlow.told
+    public static native IntFlow told(IntFlow source, int marks);
+
+    static IntFlow marked(IntFlow source, int marks) {
+        Spliterator.OfInt own = new Walk(source, source.count, null, source.count == null ? marks & ~Marked.KNOWN : marks,
+                (marks & Spliterator.SUBSIZED) != 0);
+        return split(() -> own, own.characteristics(), false);
+    }
+
     public static IntFlow of(int[] array, int from, int to) {
         Ending ending = new Ending();
         int[] at = { from };
         long length = to - from;
-        return new IntFlow(new Origin(), ending, () -> length, () -> {
+        return told(new IntFlow(new Origin(), ending, () -> length, () -> {
             int i = at[0];
             if (i < to) {
                 at[0] = i + 1;
@@ -77,7 +86,7 @@ public final class IntFlow extends Flow implements IntStream {
             }
             ending.reached = true;
             return 0;
-        });
+        }), Spliterator.ORDERED | Spliterator.IMMUTABLE | Marked.KNOWN);
     }
 
     // from a number up to one that is still an element
@@ -85,7 +94,7 @@ public final class IntFlow extends Flow implements IntStream {
         Ending ending = new Ending();
         long[] at = { from };
         long length = Math.max(0, last - from + 1);
-        return new IntFlow(new Origin(), ending, () -> length, () -> {
+        return told(new IntFlow(new Origin(), ending, () -> length, () -> {
             long i = at[0];
             if (i <= last) {
                 at[0] = i + 1;
@@ -93,7 +102,7 @@ public final class IntFlow extends Flow implements IntStream {
             }
             ending.reached = true;
             return 0;
-        });
+        }), last < from ? Marked.KNOWN : Marked.RANGE);
     }
 
     public static IntFlow iterated(int seed, IntPredicate more, IntUnaryOperator step) {
@@ -101,7 +110,7 @@ public final class IntFlow extends Flow implements IntStream {
         Ending ending = new Ending();
         int[] last = new int[1];
         boolean[] started = new boolean[1];
-        return new IntFlow(new Origin(), ending, null, () -> {
+        return told(new IntFlow(new Origin(), ending, null, () -> {
             int item = started[0] ? step.applyAsInt(last[0]) : seed;
             started[0] = true;
             if (more != null && !more.test(item)) {
@@ -110,12 +119,12 @@ public final class IntFlow extends Flow implements IntStream {
             }
             last[0] = item;
             return item;
-        });
+        }), Spliterator.ORDERED | Spliterator.NONNULL | Spliterator.IMMUTABLE);
     }
 
     public static IntFlow generated(IntSupplier supplier) {
         given(supplier);
-        return new IntFlow(new Origin(), new Ending(), null, () -> supplier.getAsInt());
+        return told(new IntFlow(new Origin(), new Ending(), null, () -> supplier.getAsInt()), Spliterator.IMMUTABLE);
     }
 
     // so many elements of a supplier, each asked for when the stream is read: the
@@ -123,7 +132,7 @@ public final class IntFlow extends Flow implements IntStream {
     public static IntFlow drawn(IntSupplier supplier, long size) {
         Ending ending = new Ending();
         long[] left = { size };
-        return new IntFlow(new Origin(), ending, () -> size, () -> {
+        return told(new IntFlow(new Origin(), ending, () -> size, () -> {
             long n = left[0];
             if (n == 0) {
                 ending.reached = true;
@@ -131,10 +140,16 @@ public final class IntFlow extends Flow implements IntStream {
             }
             left[0] = n - 1;
             return supplier.getAsInt();
-        });
+        }), Spliterator.NONNULL | Spliterator.IMMUTABLE | Marked.KNOWN);
     }
 
     public static IntFlow concat(IntStream a, IntStream b) {
+        if (Flow.marked()) {
+            Two own = new Two(a.spliterator(), b.spliterator());
+            IntFlow both = split(() -> own, own.characteristics(), false);
+            both.joining((IntFlow) a, (IntFlow) b);
+            return both;
+        }
         IntFlow first = entered(a);
         IntFlow second = entered(b);
         IntPull head = first.pull;
@@ -151,6 +166,25 @@ public final class IntFlow extends Flow implements IntStream {
             }
             return tail.next();
         });
+    }
+
+    private static final class Two extends Joined<Integer, Spliterator.OfInt> implements Spliterator.OfInt {
+
+        Two(Spliterator.OfInt first, Spliterator.OfInt second) {
+            super(first, second);
+        }
+
+        public boolean tryAdvance(IntConsumer action) {
+            if (!passed && first.tryAdvance(action)) {
+                return true;
+            }
+            passed = true;
+            return second.tryAdvance(action);
+        }
+
+        public Spliterator.OfInt trySplit() {
+            return null;
+        }
     }
 
     // a stream another stream reads: it is asked here, once
@@ -171,8 +205,11 @@ public final class IntFlow extends Flow implements IntStream {
     }
 
     public IntStream unordered() {
+        if (Flow.marked() && !holds(Spliterator.ORDERED)) {
+            return this;
+        }
         link();
-        return new IntFlow(origin, ending, count, pull);
+        return new IntFlow(Flow.marked() ? marks(Spliterator.ORDERED | Spliterator.SORTED, 0) : origin, ending, count, pull);
     }
 
     public IntStream onClose(Runnable handler) {
@@ -200,7 +237,7 @@ public final class IntFlow extends Flow implements IntStream {
         link();
         IntPull pull = this.pull;
         Ending ending = this.ending;
-        return new IntFlow(origin, ending, count, () -> {
+        return new IntFlow(Flow.marked() ? others() : origin, ending, count, () -> {
             int item = pull.next();
             return ending.reached ? 0 : mapper.applyAsInt(item);
         });
@@ -211,7 +248,7 @@ public final class IntFlow extends Flow implements IntStream {
         link();
         IntPull pull = this.pull;
         Ending ending = this.ending;
-        return new ObjectFlow<U>(origin, ending, count, () -> {
+        return new ObjectFlow<U>(Flow.marked() ? others() : origin, ending, count, () -> {
             int item = pull.next();
             return ending.reached ? null : mapper.apply(item);
         });
@@ -222,7 +259,7 @@ public final class IntFlow extends Flow implements IntStream {
         link();
         IntPull pull = this.pull;
         Ending ending = this.ending;
-        return new LongFlow(origin, ending, count, () -> {
+        return new LongFlow(Flow.marked() ? others() : origin, ending, count, () -> {
             int item = pull.next();
             return ending.reached ? 0 : mapper.applyAsLong(item);
         });
@@ -233,7 +270,7 @@ public final class IntFlow extends Flow implements IntStream {
         link();
         IntPull pull = this.pull;
         Ending ending = this.ending;
-        return new DoubleFlow(origin, ending, count, () -> {
+        return new DoubleFlow(Flow.marked() ? others() : origin, ending, count, () -> {
             int item = pull.next();
             return ending.reached ? 0 : mapper.applyAsDouble(item);
         });
@@ -247,7 +284,7 @@ public final class IntFlow extends Flow implements IntStream {
         Ending flat = new Ending();
         Held<IntFlow> inner = new Held<>();
         within(origin, inner);
-        return new IntFlow(origin, flat, null, () -> {
+        return new IntFlow(Flow.marked() ? others() : origin, flat, null, () -> {
             for (;;) {
                 IntFlow in = inner.value;
                 if (in != null) {
@@ -310,7 +347,7 @@ public final class IntFlow extends Flow implements IntStream {
         link();
         IntPull pull = this.pull;
         Ending ending = this.ending;
-        return fed(origin, ending, to -> {
+        return fed(Flow.marked() ? others() : origin, ending, to -> {
             int item = pull.next();
             if (!ending.reached) {
                 mapper.accept(item, to);
@@ -323,7 +360,7 @@ public final class IntFlow extends Flow implements IntStream {
         IntPull pull = this.pull;
         Ending ending = this.ending;
         HashSet<Integer> met = new HashSet<>();
-        return new IntFlow(origin, ending, null, () -> {
+        return new IntFlow(Flow.marked() ? others() : origin, ending, null, () -> {
             for (;;) {
                 int item = pull.next();
                 if (ending.reached || met.add(item)) {
@@ -336,6 +373,12 @@ public final class IntFlow extends Flow implements IntStream {
     // every element is taken when the first is asked for
     public IntStream sorted() {
         link();
+        if (Flow.marked()) {
+            if (holds(Spliterator.SORTED)) {
+                return new IntFlow(origin, ending, count, pull);
+            }
+            marks(0, Spliterator.ORDERED | Spliterator.SORTED);
+        }
         Ending sorted = new Ending();
         Held<int[]> held = new Held<>();
         int[] at = new int[1];
@@ -405,6 +448,9 @@ public final class IntFlow extends Flow implements IntStream {
 
     public IntStream skip(long n) {
         atLeastZero(n);
+        if (Flow.marked() && n == 0) {
+            return this;
+        }
         link();
         IntPull pull = this.pull;
         Ending ending = this.ending;
@@ -692,7 +738,8 @@ public final class IntFlow extends Flow implements IntStream {
         IntConsumer take = item -> taken[0] = item;
         Count count = (characteristics & Spliterator.SIZED) == 0 ? null
                 : () -> supplied(source, supplier).getExactSizeIfKnown();
-        IntFlow flow = new IntFlow(new Origin(), ending, count, () -> {
+        Origin origin = Flow.marked() ? new Marked(characteristics, () -> supplied(source, supplier)) : new Origin();
+        IntFlow flow = new IntFlow(origin, ending, count, () -> {
             if (supplied(source, supplier).tryAdvance(take)) {
                 return taken[0];
             }
@@ -727,8 +774,9 @@ public final class IntFlow extends Flow implements IntStream {
     }
 
     public Spliterator.OfInt spliterator() {
+        Spliterator.OfInt own = (Spliterator.OfInt) own();
         link();
-        return new Walk(this, count, null, marks(), true);
+        return own != null ? own : new Walk(this, count, estimate(), marks(), false);
     }
 
     private static final class Walk extends Walked<Integer> implements Spliterator.OfInt {
@@ -745,6 +793,9 @@ public final class IntFlow extends Flow implements IntStream {
 
         public boolean tryAdvance(IntConsumer action) {
             given(action);
+            if (Flow.marked() && ending.reached) {
+                return false;
+            }
             int item = pull.next();
             if (!took(ending)) {
                 return false;
