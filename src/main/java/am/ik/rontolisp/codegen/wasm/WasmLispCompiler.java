@@ -12144,12 +12144,15 @@ public final class WasmLispCompiler implements LispCompiler {
 			// (.kb/optimize-dead-code-elimination.md, "The misses of a body, one
 			// landing"). The size levels' sites are calls already.
 			shaken = am.ik.wasm.WasmMissLandings.rewrite(shaken);
-			// Then a field no instruction stores, read again of a local the body
-			// never assigns, is read once (.kb/optimize-dead-code-elimination.md, "A
-			// field read again, read once") -- an instance's slots, which the size
-			// levels read in a reader's call -- and the blocks whose branches all
-			// went with the reads go.
+			// Then a field no instruction stores, read or tested again of a local not
+			// assigned since, is read once (.kb/optimize-dead-code-elimination.md, "A
+			// field read again, read once") -- an instance's slots and its layout's
+			// address, which the size levels read in a reader's and a predicate's
+			// call -- and the blocks whose branches all went with the reads go.
 			shaken = am.ik.wasm.WasmUntargetedBlocks.unwrap(am.ik.wasm.WasmFieldsOnce.rewrite(shaken));
+			// The locals those reads keep their values in share the slots of the ones
+			// never live with them, as every other local does.
+			shaken = am.ik.wasm.WasmLocalOrder.reorder(am.ik.wasm.WasmLocalCoalesce.coalesce(shaken));
 		}
 		// Last, the indices themselves: what the code names most takes the indices a
 		// one-byte LEB128 holds, and a type nothing names goes
