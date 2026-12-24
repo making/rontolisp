@@ -150,41 +150,20 @@ public final class RontoHttpClack {
 	 * returned -- {@code (status header-alist body)} in the JVM runtime representation --
 	 * into the {@link RontoHttpServer.Response} the server writes.
 	 * @param triple the normalized response triple
-	 * @param drainedBody the triple's body after the emitted {@code _drain_body} pass (a
-	 * stream body arrives as its quoted concatenation, an {@code (unsigned-byte 8)} body
-	 * as the packed vector the normalizer deliberately did not flatten)
 	 * @return the response to write back
 	 */
-	public static RontoHttpServer.Response toResponse(Object triple, Object drainedBody) {
+	public static RontoHttpServer.Response toResponse(Object triple) {
 		Object[] cons = (Object[]) triple;
-		int status = (int) ((Long) cons[0]).longValue();
-		Object[] rest = (Object[]) cons[1];
-		List<RontoHttpServer.Header> headers = new ArrayList<>();
-		Object cursor = rest[0];
-		while (cursor instanceof Object[] cell) {
-			// Each entry is a (name . value) pair of quoted strings; the normalizer
-			// already lowercased the names and dropped the framing headers.
-			if (cell[0] instanceof Object[] pair && pair[0] instanceof String name && pair[1] instanceof String value) {
-				headers.add(new RontoHttpServer.Header(unquote(name), unquote(value)));
-			}
-			cursor = cell[1];
-		}
-		byte[] body = switch (drainedBody) {
-			case String text -> unquote(text).getBytes(StandardCharsets.UTF_8);
-			// An (unsigned-byte 8) body, the bare byte[] here. The octets go out as they
-			// are -- which is why the shared normalizer deliberately did not flatten them
-			// into characters this transport would then UTF-8 encode -- copied, as the
-			// interpreter copies them, so the program's vector is not the one written.
-			case byte[] octets -> octets.clone();
-			// A wider packed vector, long[]{width, e0, ...}: each element narrowed to
-			// the octet a byte sink keeps of it.
-			case long[] wide -> octetsBytes(wide);
-			case null, default -> EMPTY_BODY;
-		};
-		return new RontoHttpServer.Response(status, headers, body);
+		Object[] fields = (Object[]) cons[1];
+		return new RontoHttpServer.Response((int) ((Long) cons[0]).longValue(), headers(fields[0]),
+				octets(((Object[]) fields[1])[0]));
 	}
 
-	private static final byte[] EMPTY_BODY = new byte[0];
+	// What http-server.lisp's %http-payload answers of a body or of a chunk -- a rendered
+	// string, or octets in a packed vector no one else has -- as the transport writes it.
+	private static byte[] octets(Object payload) {
+		return payload instanceof String text ? unquote(text).getBytes(StandardCharsets.UTF_8) : (byte[]) payload;
+	}
 
 	/**
 	 * {@code rontolisp::%http-server-take}: the exchange the calling thread dispatches,
@@ -257,17 +236,12 @@ public final class RontoHttpClack {
 	 * {@code rontolisp::%http-server-write}: octets of a reply's body, or a rendered
 	 * string's UTF-8 encoding.
 	 * @param reply the reply
-	 * @param octets an {@code (unsigned-byte 8)} vector, or a rendered string
+	 * @param payload a packed {@code (unsigned-byte 8)} vector, or a rendered string
 	 * @return nil
 	 */
 	@SuppressWarnings("NullAway")
-	public static Object replyWrite(Object reply, Object octets) {
-		RontoHttpServer.write(reply, switch (octets) {
-			case String text -> unquote(text).getBytes(StandardCharsets.UTF_8);
-			case byte[] bytes -> bytes.clone();
-			case long[] wide -> octetsBytes(wide);
-			default -> EMPTY_BODY;
-		});
+	public static Object replyWrite(Object reply, Object payload) {
+		RontoHttpServer.write(reply, octets(payload));
 		return null;
 	}
 
@@ -325,15 +299,6 @@ public final class RontoHttpClack {
 	@SuppressWarnings("NullAway")
 	public static Object bufferedBody(RontoHttpServer.Request request) {
 		return request.declaresBody() ? request.body() : null;
-	}
-
-	// long[]{width, e0, ...} -> the raw octets, each element narrowed to its low byte.
-	private static byte[] octetsBytes(long[] octets) {
-		byte[] out = new byte[Math.max(0, octets.length - 1)];
-		for (int i = 0; i < out.length; i++) {
-			out[i] = (byte) octets[i + 1];
-		}
-		return out;
 	}
 
 	/**

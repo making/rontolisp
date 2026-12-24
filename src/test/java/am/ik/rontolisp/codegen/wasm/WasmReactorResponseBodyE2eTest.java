@@ -4,9 +4,11 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.ServedOctetBodyFixture;
 import am.ik.rontolisp.compiler.HostBoundary;
 import am.ik.rontolisp.compiler.WitExportDirective;
 import am.ik.rontolisp.eval.GrayStreamsLibrary;
@@ -85,19 +87,11 @@ class WasmReactorResponseBodyE2eTest {
 			  (let ((out nil))
 			    (dotimes (i n) (setq out (cons (make-string 4096 :initial-element #\\x) out)))
 			    out))
-			(defun octets ()
-			  (let ((v (make-array 3 :element-type '(unsigned-byte 8))))
-			    (setf (aref v 0) #xff)
-			    (setf (aref v 1) #xfe)
-			    (setf (aref v 2) #x41)
-			    v))
 			(defun handle (env)
 			  (let ((path (getf env :path-info)))
 			    (cond ((string= path "/text")
 			           (list 200 (list :content-type "text/plain") (list "こんにちは")))
 			          ((string= path "/empty") (list 200 nil (list "")))
-			          ((string= path "/binary")
-			           (list 200 (list :content-type "application/octet-stream") (octets)))
 			          ((string= path "/stream")
 			           (list 200 nil (parts-stream (list "one " "two " "three")
 			                                       (function next-part))))
@@ -105,7 +99,7 @@ class WasmReactorResponseBodyE2eTest {
 			           (list 200 nil (parts-stream (list "taken") (function failing-part))))
 			          ((string= path "/big")
 			           (list 200 nil (parts-stream (big-parts 64) (function next-part))))
-			          (t (error "no route")))))
+			          (t (or (serve-octets env) (error "no route"))))))
 			(rontolisp:http-handler 'handle 8080)
 			""";
 
@@ -153,10 +147,12 @@ class WasmReactorResponseBodyE2eTest {
 			// no chunks, which is exactly why the key has to be absent rather than "".
 			r = call('/empty');
 			console.log('body' in r, out.length);
-			// 3. binary: three octets a JSON string cannot carry, and which every
-			// character-per-octet flattening turns into five.
-			call('/binary');
-			console.log(hex(collected()));
+			// 3. binary: octets a JSON string cannot carry, and of which every
+			// character-per-octet flattening doubles the high ones.
+			for (const path of process.argv.slice(3)) {
+			  r = call(path);
+			  console.log(path, r.status, 'body' in r ? hex(enc.encode(r.body)) : hex(collected()));
+			}
 			// 4. a stream body is FORWARDED: three chunks, in order, none collected first.
 			call('/stream');
 			console.log(out.length, dec.decode(collected()));
@@ -178,15 +174,19 @@ class WasmReactorResponseBodyE2eTest {
 		Files.write(wasmFile, compile());
 		Path driver = this.tempDir.resolve("driver.js");
 		Files.writeString(driver, DRIVER);
-		assertThat(runNode(driver, wasmFile).lines().toList()).containsExactly("false こんにちは 1", "false 0", "fffe41",
-				"3 one two three", "500 Internal Server Error true taken", "262144 true");
+		List<String> lines = runNode(driver, wasmFile).lines().toList();
+		int served = 2 + ServedOctetBodyFixture.PATHS.size();
+		assertThat(lines.subList(0, 2)).containsExactly("false こんにちは 1", "false 0");
+		ServedOctetBodyFixture.assertAnswers(String.join("\n", lines.subList(2, served)));
+		assertThat(lines.subList(served, lines.size())).containsExactly("3 one two three",
+				"500 Internal Server Error true taken", "262144 true");
 	}
 
 	// The CLI's --no-wasi reactor pipeline, in its order -- the same one
 	// WasmReactorBodyE2eTest compiles.
 	private static byte[] compile() {
-		List<LispVal> loaded = HttpReactorInliner
-			.lowerHttpHandler(LispReader.readAllFromString(MODULE, Features.WASM_REACTOR));
+		List<LispVal> loaded = HttpReactorInliner.lowerHttpHandler(
+				LispReader.readAllFromString(ServedOctetBodyFixture.PROGRAM + MODULE, Features.WASM_REACTOR));
 		loaded = HttpReactorInliner.process(loaded, WitExportDirective.Backend.WASM_GC, true, HostBoundary.STREAMING);
 		loaded = HttpReactorLibrary.process(loaded);
 		loaded = HttpServerLibrary.process(loaded, false, am.ik.rontolisp.reader.Features.WASM);
@@ -196,8 +196,9 @@ class WasmReactorResponseBodyE2eTest {
 	}
 
 	private static String runNode(Path driver, Path wasmFile) throws IOException, InterruptedException {
-		Process process = new ProcessBuilder("node", driver.toString(), wasmFile.toString()).redirectErrorStream(false)
-			.start();
+		List<String> command = new ArrayList<>(List.of("node", driver.toString(), wasmFile.toString()));
+		command.addAll(ServedOctetBodyFixture.PATHS);
+		Process process = new ProcessBuilder(command).redirectErrorStream(false).start();
 		String stdout = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
 		String stderr = new String(process.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
 		int exit = process.waitFor();

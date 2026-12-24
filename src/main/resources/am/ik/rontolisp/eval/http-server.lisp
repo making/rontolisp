@@ -550,10 +550,8 @@
 
 (defun rontolisp::%http-octets-join (chunks total)
   ;; A list of (unsigned-byte 8) vectors and their total length -> ONE packed
-  ;; vector holding them in order; a single chunk is answered as it is. The
-  ;; blit both drains share (the async one below, the reactor's synchronous
-  ;; twin): chunks collected and copied once, so a body pulled in n chunks
-  ;; costs one copy. `replace` is native on the interpreter and, the destination
+  ;; vector holding them in order; a single chunk is answered as it is.
+  ;; `replace` is native on the interpreter and, the destination
   ;; being provably an array, the narrow runtime arm on the compile paths. The
   ;; prelude's %octets-join is this same defun -- this library is prelude-free
   ;; by rule, so it carries its own.
@@ -564,39 +562,6 @@
           (replace out v :start1 k)
           (setq k (+ k (length v))))
         out)))
-
-(rontolisp:async-defun rontolisp::%http-drain (s)
-  ;; Drain a rontolisp asynchronous stream into ONE body value the transport
-  ;; writes as it is. Every HTTP body stream -- a fetched reply's :body, the
-  ;; default :raw-body -- answers OCTET chunks, so the ordinary proxy shape
-  ;; (list status headers (getf res :body)) drains to an (unsigned-byte 8)
-  ;; vector holding the upstream's exact bytes: NOTHING here decodes, which is
-  ;; what makes a relayed binary body byte-exact (a JPEG's ff d8 ff used to
-  ;; come out c3 bf d8, a stray ff decoded to U+00FF and re-encoded). String
-  ;; chunks (a guest make-stream) drain to one string through a string output
-  ;; stream, not (concatenate 'string acc chunk) -- quadratic in the body size.
-  ;; The octet join is %http-octets-join above: chunks collected and blitted
-  ;; once, so a body pulled in n chunks costs one copy. A stream mixing the two
-  ;; kinds is refused rather than guessed at.
-  (let ((chunks nil)
-        (octets nil)
-        (text nil)
-        (total 0)
-        (chunk (rontolisp:await (rontolisp:stream-read s))))
-    (while chunk
-      (if (stringp chunk) (setq text t) (setq octets t))
-      (setq total (+ total (length chunk)))
-      (setq chunks (cons chunk chunks))
-      (setq chunk (rontolisp:await (rontolisp:stream-read s))))
-    (setq chunks (nreverse chunks))
-    (cond
-     ((and octets text)
-      (error
-       "http-handler: a stream response body mixes string and octet chunks"))
-     (octets (rontolisp::%http-octets-join chunks total))
-     (t (let ((out (make-string-output-stream)))
-          (dolist (c chunks) (write-string c out))
-          (get-output-stream-string out))))))
 
 (defun rontolisp::%http-join-strings (parts)
   ;; A NIL element contributes the empty string, as upstream renders it:
@@ -616,16 +581,73 @@
     ;; reads the RENDERED string representation -- render once at the boundary.
     (%normalize-string (get-output-stream-string out))))
 
+(defun rontolisp::%http-payload (value from upto)
+  ;; What of VALUE -- a body, or a chunk of one -- lies between FROM and UPTO, nil its
+  ;; end, as every transport writes it: a string, or octets in ONE PACKED vector,
+  ;; whatever vector holds them (one with a fill pointer, an adjustable or a displaced
+  ;; one is a general array). A COPY, for the client may take it long after the
+  ;; application handed it over and filled its buffer anew. Anything else is refused.
+  (if (or (stringp value) (typep value '(vector (unsigned-byte 8))))
+      (subseq value from upto)
+      (error "http-handler: unsupported response body type")))
+
+(defun rontolisp::%http-chunks-join (chunks)
+  ;; The chunks of a body, the newest first, as the ONE string or octet vector they
+  ;; make: collected and copied once, so a body of n chunks costs one copy. A body
+  ;; mixing the two kinds is refused rather than guessed at.
+  (let ((parts nil) (text nil) (total nil))
+    (dolist (chunk chunks)
+      (setq parts (cons chunk parts))
+      (if (stringp chunk)
+          (setq text t)
+          (setq total (+ (or total 0) (length chunk)))))
+    (cond ((null total) (rontolisp::%http-join-strings parts))
+          (text (error
+                 "http-handler: a response body mixes string and octet chunks"))
+          (t (rontolisp::%http-octets-join parts total)))))
+
+(rontolisp:async-defun rontolisp::%http-drain (s)
+  ;; Drain a rontolisp asynchronous stream into ONE body value the transport
+  ;; writes as it is. Every HTTP body stream -- a fetched reply's :body, the
+  ;; default :raw-body -- answers OCTET chunks, so the ordinary proxy shape
+  ;; (list status headers (getf res :body)) drains to an (unsigned-byte 8)
+  ;; vector holding the upstream's exact bytes: NOTHING here decodes, which is
+  ;; what makes a relayed binary body byte-exact (a JPEG's ff d8 ff used to
+  ;; come out c3 bf d8, a stray ff decoded to U+00FF and re-encoded).
+  (let ((chunks nil) (chunk (rontolisp:await (rontolisp:stream-read s))))
+    (while chunk
+      (setq chunks (cons chunk chunks))
+      (setq chunk (rontolisp:await (rontolisp:stream-read s))))
+    (rontolisp::%http-chunks-join chunks)))
+
+(defun rontolisp::%http-stream-chunk (s)
+  ;; The next chunk of a stream body, nil its end, on a transport whose frame is
+  ;; synchronous: a JDK's, whose thread waits for it, and a reactor, whose reads are
+  ;; settled. What a program writes to a stream of its own (make-stream, which no WASM
+  ;; module has) is a payload as a writer's chunk is.
+  (let ((chunk (rontolisp::%future-force (rontolisp:stream-read s))))
+    #-rontolisp-wasm
+    (if chunk (setq chunk (rontolisp::%http-payload chunk 0 nil)))
+    chunk))
+
+(defun rontolisp::%http-drain-sync (s)
+  ;; %http-drain, where await is not legal.
+  (let ((chunks nil) (chunk (rontolisp::%http-stream-chunk s)))
+    (while chunk
+      (setq chunks (cons chunk chunks))
+      (setq chunk (rontolisp::%http-stream-chunk s)))
+    (rontolisp::%http-chunks-join chunks)))
+
 (defun rontolisp::%http-body-string (body)
   ;; A Clack response body -> what the transport writes: a STRING, an
-  ;; (unsigned-byte 8) vector, or a rontolisp STREAM. The last two are returned
-  ;; AS IS -- draining a stream needs an await, and keeping this a plain defun
+  ;; (unsigned-byte 8) vector, or a rontolisp STREAM. A stream is returned
+  ;; AS IS -- draining it needs an await, and keeping this a plain defun
   ;; keeps the whole normalizer synchronous (%http-serve-request, the one async
   ;; frame on the request path, drains it); on the interpreter every
   ;; async-defun call costs a future and a virtual thread, so "one async frame
   ;; per request" is a measured throughput property, not a style choice.
   ;;
-  ;; OCTETS stay octets for the same reason a stream does: only the transport
+  ;; OCTETS stay octets for the reason a stream stays one: only the transport
   ;; knows what it can carry. Every transport that writes the wire itself takes
   ;; them as they are; only the reactor envelope, whose head is a JSON string,
   ;; renders them as the text they spell (http-reactor.lisp's
@@ -636,16 +658,15 @@
   ;; A BARE STRING is deliberately rejected, as Clack itself rejects it (lack's
   ;; finalize-response wraps a string controller result in a list, so a bare
   ;; string reaching the transport is a malformed response). A PATHNAME body
-  ;; -- lack/app/file's file-serving form, a distinct value here -- falls to
-  ;; the unsupported-type arm below until the transport can serve a file.
+  ;; -- lack/app/file's file-serving form, a distinct value here -- is refused as
+  ;; an unsupported type until the transport can serve a file.
   (cond ((null body) "")
         ((consp body) (rontolisp::%http-join-strings body))
         ((stringp body)
          (error
           "http-handler: a response body must be a list of strings, not a bare string -- wrap it, e.g. (list body)"))
-        ((typep body '(vector (unsigned-byte 8))) body)
         ((rontolisp:streamp body) body)
-        (t (error "http-handler: unsupported response body type"))))
+        (t (rontolisp::%http-payload body 0 nil))))
 
 ;;; --- Clack's streaming writer -------------------------------------------------
 ;;;
@@ -672,31 +693,6 @@
 
 (defun rontolisp::%http-writer-refused ()
   (error "http-handler: a response delivered whole has no writer"))
-
-(defun rontolisp::%http-writer-part (chunk options)
-  ;; The part of CHUNK one writer call names, nil for a call with no chunk.
-  (if (null chunk)
-      nil
-      (let ((from (getf options :start)) (upto (getf options :end)))
-        (if (or from upto)
-            (subseq chunk (or from 0) (or upto (length chunk)))
-            chunk))))
-
-(defun rontolisp::%http-written-body (chunks)
-  ;; The chunks a writer kept, the newest first, as ONE body the transport writes:
-  ;; octets joined, or the strings as a body list. A body mixing the two is
-  ;; refused as a stream's is, rather than guessed at.
-  (let ((parts nil) (octets nil) (text nil) (total 0))
-    (dolist (chunk chunks)
-      (if (stringp chunk) (setq text t) (setq octets t))
-      (setq parts (cons chunk parts))
-      (setq total (+ total (length chunk))))
-    (cond
-     ((and octets text)
-      (error
-       "http-handler: a written response body mixes string and octet chunks"))
-     (octets (rontolisp::%http-octets-join parts total))
-     (t parts))))
 
 (defun rontolisp::%http-normalize-whole (res)
   ;; (status headers) or (status headers body) -> (status header-alist
@@ -747,7 +743,11 @@
   ;; The writer of a response whose head the responder was handed alone. Answers what
   ;; the transport's function does of a chunk, nil for a chunk kept.
   (lambda (chunk &rest options)
-    (let ((part (rontolisp::%http-writer-part chunk options))
+    (let ((part
+           (if chunk
+               (rontolisp::%http-payload chunk (or (getf options :start) 0)
+                                         (getf options :end))
+               nil))
           (body (car state))
           (kept (cdr state))
           (taken nil))
@@ -793,11 +793,12 @@
            (error "http-handler: a delayed response delivered no response"))
           #-(or rontolisp-reactor rontolisp-native)
           ((cdr (car state)) (list (car captured) nil ""))
-          ((cdr kept)
-           (rontolisp::%http-normalize-whole
-            (list (car captured) (car (cdr captured))
-                  (rontolisp::%http-written-body (cdr kept)))))
-          (t (rontolisp::%http-normalize-whole captured)))))
+          (t (let ((triple (rontolisp::%http-normalize-whole captured)))
+               ;; a head alone has no body: it is the chunks its writer kept
+               (if (cdr kept)
+                   (rplaca (cdr (cdr triple))
+                           (rontolisp::%http-chunks-join (cdr kept))))
+               triple)))))
 
 ;; The interpreter's and the JVM's own server (RontoHttpServer): a head handed alone
 ;; goes out at once through the reply of the exchange being dispatched -- taken by
@@ -805,22 +806,29 @@
 ;; chunk as a write and a flush, the end as the last chunk; an unwind cuts the body
 ;; (%http-server-finish's FAILED), which only the thread dispatching the exchange can:
 ;; it waits here for a function that answers a future. Where no exchange is being
-;; dispatched (the Servlet war) the response is kept and sent whole.
+;; dispatched (the Servlet war) the response is kept and sent whole. A stream body is
+;; drained here too: the transport is handed a string or octets.
 #-rontolisp-wasm
 (defun rontolisp::%http-normalize-socket (res)
-  (let ((reply (if (functionp res) (rontolisp::%http-server-reply) nil)))
-    (if reply
-        (let ((state (rontolisp::%http-delayed-state)))
-          (unwind-protect (progn
-                            (rontolisp::%future-force
-                             (funcall res
-                                      (rontolisp::%http-delayed-responder state
-                                       (rontolisp::%http-socket-respond
-                                        reply))))
-                            (rontolisp::%http-delayed-shut state nil))
-            (rontolisp::%http-delayed-shut state t))
-          (rontolisp::%http-delayed-end state))
-        (rontolisp::%http-normalize-response res))))
+  (let* ((reply (if (functionp res) (rontolisp::%http-server-reply) nil))
+         (triple
+          (if reply
+              (let ((state (rontolisp::%http-delayed-state)))
+                (unwind-protect (progn
+                                  (rontolisp::%future-force
+                                   (funcall res
+                                            (rontolisp::%http-delayed-responder
+                                             state
+                                             (rontolisp::%http-socket-respond
+                                              reply))))
+                                  (rontolisp::%http-delayed-shut state nil))
+                  (rontolisp::%http-delayed-shut state t))
+                (rontolisp::%http-delayed-end state))
+              (rontolisp::%http-normalize-response res)))
+         (body (cdr (cdr triple))))
+    (if (rontolisp:streamp (car body))
+        (rplaca body (rontolisp::%http-drain-sync (car body))))
+    triple))
 
 #-rontolisp-wasm
 (defun rontolisp::%http-socket-respond (reply)

@@ -68,7 +68,8 @@ The handler returns Clack's positional response list `(status headers body)`:
   computes them); `nil` is fine.
 - `body` — a **list of strings** (joined), `nil` or omitted (an empty body —
   the two-element `(status headers)` form is valid), an `(unsigned-byte 8)`
-  vector (written byte for byte — a binary response is byte-exact), or a
+  vector (written byte for byte up to its fill pointer — a binary response is
+  byte-exact — and copied, so the handler may fill it anew), or a
   rontolisp stream (e.g. a proxied fetch body). A **bare string
   signals an error** — deliberately, and faithfully to Clack, which refuses
   strings too. A pathname body means "serve this file" (lack's static-file
@@ -79,10 +80,12 @@ The handler returns Clack's positional response list `(status headers body)`:
   The function may answer a future, as a `rontolisp:async-lambda` does: the
   response then ends when the future settles, on every backend.
   A responder handed the head alone, `(list status headers)`, answers Clack's
-  streaming writer, `(funcall writer chunk &key start end close)`: the
-  interpreter, the JVM and a `wasmtime serve` component send each chunk as it
-  is written; a native executable, a war and a reactor send the whole body once
-  the response has ended. A function that signals once its head was handed
+  streaming writer, `(funcall writer chunk &key start end close)`. A chunk is a
+  string or an `(unsigned-byte 8)` vector, copied as a body is; any other value
+  signals an error. The interpreter, the JVM and a `wasmtime serve` component
+  send each chunk as it is written; a native executable, a war and a reactor
+  send the whole body once the response has ended, and refuse one that mixes
+  strings and octets. A function that signals once its head was handed
   over ends the body short where chunks are sent as written, which its client
   reads as a broken transfer; elsewhere nothing was sent yet, and the failure is
   a 500. A handler that signals before any of its response went out is a 500

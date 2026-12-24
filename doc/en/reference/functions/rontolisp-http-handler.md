@@ -44,18 +44,21 @@ as is (see [Clack Web Applications](../../guides/clack.md)):
   / `transfer-encoding` are dropped (the server computes them), and `nil` is
   fine. `body` is a list of strings (joined), `nil`/omitted (an empty body —
   the two-element `(status headers)` form is valid), an `(unsigned-byte 8)`
-  vector, or a rontolisp stream (e.g. a proxied fetch body) drained by the
-  server; a **bare string signals an error** (a rontolisp pathname is its
+  vector (written byte for byte up to its fill pointer, and copied, so the
+  handler may fill it anew), or a rontolisp stream (e.g. a proxied fetch body)
+  drained by the server; a **bare string signals an error** (a rontolisp pathname is its
   namestring, and in Clack a pathname body means "serve this file"). A
   function response is Clack's delayed form —
   `(lambda (responder) ... (funcall responder (list 200 nil (list "later"))))`.
   The function may answer a future, as a `rontolisp:async-lambda` does: the
   response then ends when the future settles, on every backend.
   A responder handed the head alone, `(list status headers)`, answers Clack's
-  streaming writer, `(funcall writer chunk &key start end close)`: the
-  interpreter, the JVM and a `wasmtime serve` component send each chunk as it
-  is written; a native executable, a war and a reactor send the whole body once
-  the response has ended. A function that signals once its head was handed
+  streaming writer, `(funcall writer chunk &key start end close)`. A chunk is a
+  string or an `(unsigned-byte 8)` vector, copied as a body is; any other value
+  signals an error. The interpreter, the JVM and a `wasmtime serve` component
+  send each chunk as it is written; a native executable, a war and a reactor
+  send the whole body once the response has ended, and refuse one that mixes
+  strings and octets. A function that signals once its head was handed
   over ends the body short where chunks are sent as written, which its client
   reads as a broken transfer; elsewhere nothing was sent yet, and the failure is
   a 500. A handler that signals before any of its response went out is a 500

@@ -19,6 +19,7 @@ import am.ik.rontolisp.AsyncStreamOperandFixture;
 import am.ik.rontolisp.FastPathEvaluationOrderFixture;
 import am.ik.rontolisp.CharacterFilePositionFixture;
 import am.ik.rontolisp.HelperWrapperFixture;
+import am.ik.rontolisp.ServedOctetBodyFixture;
 import am.ik.rontolisp.MethodedBuiltinFixture;
 import am.ik.rontolisp.BuiltinFunctionValueCountFixture;
 import am.ik.rontolisp.MethodedBuiltinTailFixture;
@@ -7105,33 +7106,20 @@ class WasmLispCompilerIntegrationTest {
 
 	@Test
 	void httpHandlerServesAnOctetBodyByteExactlyUnderWasmtimeServe() throws Exception {
-		// An (unsigned-byte 8) response body crosses the wasi:http body stream as the
-		// RAW octets it holds: %http-serve-request hands them to the transport
-		// unflattened, and stream<u8>.write stages a packed byte vector without the
-		// UTF-8 encode a string parameter gets. Asserting the wire bytes is the point --
-		// as text, the two octets >= #x80 would each come back doubled.
-		byte[] componentBytes = compileServeComponent("""
-				(defun handle (env)
-				  (let ((v (make-array 3 :element-type '(unsigned-byte 8))))
-				    (setf (aref v 0) 255)
-				    (setf (aref v 1) 254)
-				    (setf (aref v 2) 65)
-				    (list 200 (list :content-type "application/octet-stream") v)))
-				(rontolisp:http-handler 'handle)
-				""", null);
+		byte[] componentBytes = compileServeComponent(
+				ServedOctetBodyFixture.PROGRAM + "(rontolisp:http-handler 'serve-octets)\n", null);
 		wasmtime.copyFileToContainer(Transferable.of(componentBytes), path("serve-octets.wasm"));
 		ExecResult result = wasmtime
 			.execInContainer("bash", "-c", "wasmtime serve --addr 127.0.0.1:0 " + path("serve-octets.wasm") + " >"
 					+ path("serve-octets.log") + " 2>&1 & pid=$!; trap 'kill $pid 2>/dev/null' EXIT;"
 					+ " sleep 0.3; kill -0 $pid 2>/dev/null || { echo 'wasmtime serve exited immediately; log:' 1>&2;"
 					+ " cat " + path("serve-octets.log") + " 1>&2; exit 1; };"
-					+ awaitServePort("port", path("serve-octets.log"))
-					+ " for i in $(seq 1 60); do code=$(curl -s -m 20 -o " + path("octets.out") + " -w '%{http_code}'"
-					+ " http://127.0.0.1:$port/) && [ \"$code\" != 000 ]" + " && { od -An -tx1 " + path("octets.out")
-					+ " | tr -d ' \\n'; echo; exit 0; }; sleep 0.25; done;" + " cat " + path("serve-octets.log")
-					+ "; exit 1");
+					+ awaitServePort("port", path("serve-octets.log")) + " for p in "
+					+ String.join(" ", ServedOctetBodyFixture.PATHS) + "; do echo \"$p $(curl -s -m 20 -o "
+					+ path("octets.out") + " -w '%{http_code}' http://127.0.0.1:$port$p) $(od -An -v -tx1 "
+					+ path("octets.out") + " | tr -d ' \\n')\"; done; cat " + path("serve-octets.log") + " 1>&2");
 		assertThat(result.getExitCode()).as("wasmtime serve octet body; log: %s", result.getStderr()).isZero();
-		assertThat(result.getStdout().trim()).isEqualTo("fffe41");
+		ServedOctetBodyFixture.assertAnswers(result.getStdout().trim());
 	}
 
 	@Test
