@@ -1947,6 +1947,9 @@ calls 526; the single-use local behind the last single-call-site move and in fro
 the copies 911 and the null tests 53 behind that move; stores nothing reads, and a store next to its
 load whatever computes the value, 2,064.
 
+At the speed levels it runs once more behind the misses' landings and the fields read once, which
+leave ends its rules shorten (below, "A field read again, read once": spring-di -8,373 B).
+
 Pins: `WasmFrameEndsTest`, `WasmTreeShakerCorpusTest`.
 
 ### A null test as the branch (every level)
@@ -2021,6 +2024,13 @@ are the same measured 1.025 / 1.000 and 1.064 / 1.025 apart in those runs. sprin
 compile 25.9 -> 25.5 s of CPU (`wasmtime compile`, three in turn), its precompiled module
 20,963,656 -> 20,649,136 B, the start from it 0.1 s either way.
 
+With the fields read once where the first read stands straight in front (below), the tree of
+`499e6a1e8` with and without the two (2026-12-25, raw / gzip -9): hello-mvcfn-spring's Worker at
+the default level 7,361,263 / 1,881,126 -> 7,241,033 / 1,895,491; `size-report`'s 19 Worker rows
+the same bytes; the 27 modules `ExamplesE2eTest` compiles of the Java examples at the default
+level -353,230 B together and +31,369 gzip, none larger (spring-di -107,803, shiori -43,897,
+`java/shop` -3,143), hello-java and `no-wasi/Calc.java` the same bytes.
+
 Pins: `WasmMissLandingsTest` (the shapes, a `try_table`'s landing inside it, and what every
 function answers and throws under wasmtime), `WasmTreeShakerCorpusTest`; the artefacts'
 `bench/Misses.java` prints a JDK 25's lines on the four backends.
@@ -2068,10 +2078,14 @@ does not fail, and what stands behind it runs only where its own did not.
   behind a read in each of four arms); a key that pays no more than a local's declaration stays,
   the locals of one type sharing one; an index past 127 counts 3 B. A body that comes out no
   smaller stays as it was.
-- **The locals are coalesced once more behind it** (`WasmLocalCoalesce`, `WasmLocalOrder`): the
-  values kept share the slots of the locals never live with them, which gives gzip back what a
-  local of a site's own costs it (spring-di -542 B and -2,237 gzip, the Worker -1,026 and -4,064,
-  for 0.7 and 1.7 s of their compiles).
+- **The frames' ends and the locals once more behind it** (`WasmFrameEnds.shorten`, then
+  `WasmLocalCoalesce` and `WasmLocalOrder`): the landings and the reads leave ends the rules
+  shorten (spring-di -8,373 B and -2,170 gzip, the Worker -11,879 and -2,880; behind the
+  landings alone spring-di -5,967 B), and the values kept share the slots of the locals never
+  live with them, which gives gzip back what a local of a site's own costs it (spring-di -542 B
+  and -2,237 gzip, the Worker -1,026 and -4,064). The ends in front of the reads instead leave
+  them fewer (spring-di 3,876 B more). 0.6 and 0.7 s of spring-di's compile, 2.3 and 1.7 of the
+  Worker's.
 - **A landing whose sites all read the local is a block no branch names**: `WasmUntargetedBlocks`
   runs once more behind the pass and takes it with the miss behind it. It takes 1,028 B of
   spring-di besides, which the two passes leave.
@@ -2080,26 +2094,33 @@ does not fail, and what stands behind it runs only where its own did not.
 
 Measured 2026-12-25, the tree of `499e6a1e8` with the reads that stand straight in front in a
 frame's own instructions, of a local the body never assigns (the rule before), and with this one
-(raw / gzip -9): spring-di at the default level 2,650,295 / 926,093 -> 2,602,060 / 923,904 (the
+(raw / gzip -9): spring-di at the default level 2,650,295 / 926,093 -> 2,593,687 / 921,734 (the
 paths 2,649,145 / 926,330, the locals a body assigns 2,641,930 / 926,245, the tests 2,602,602 /
-926,141, the locals coalesced the rest); hello-mvcfn-spring's Worker at the default level
-7,241,033 / 1,895,491 -> 7,122,187 / 1,898,590 (the paths 7,240,432 / 1,895,788, the locals a
-body assigns 7,174,496 / 1,902,941 -- its resumable bodies store `this` where they go on, and
-**gzip pays for those** as for every read: a read's 9 B were one string --, the tests 7,123,213 /
-1,902,654). The 27 modules `ExamplesE2eTest` compiles of the Java examples, the pass without the
-coalescing: -262,484 B together and -1,807 gzip, none larger (shiori -38,554, yavi's `Booking`
--16,813, `java/shop` -3,135), hello-java and `no-wasi/Calc.java` the same bytes; `size-report`'s
-18 program rows the same bytes but `zlib` at the default level, 105,785 / 34,830 -> 104,736 /
-34,695, and `pi_approx` there, the same size and 2 B of gzip. Of spring-di's 3,551 class tests
-1,976 are a comparison, 553 keep the address and 1,022 stand (most the only one of their local: a
-`br_table`'s arms each test alone); of its slot reads 3,933 plain and 1,290 that branch stand,
-839 of a local the body assigns. Its locals 20,949 -> 21,248 (21,881 before the coalescing), the
-Worker's 92,003 -> 93,142. **CPU: less** (`wasmtime` 51 `run --allow-precompiled`, user + sys, 9
-rounds taken in turn, load 75-80 of 64; the least / the median against the module of the rule
-before): a chain of `instanceof` and an interface's method over five classes 0.712 / 0.710,
-field reads 0.955 / 0.970, `int` fields 1.000 / 0.981, a ring's method a turn 1.008 / 1.000, a
-string's length and character 0.956 / 1.006 (of 31), a program over `HashMap`, `TreeMap`, a sort
-and `StringBuilder` 0.990 / 1.034. The pass takes 0.8 s of spring-di's compile and 1.6 of the
+926,141, the ends and the locals behind the rest); hello-mvcfn-spring's Worker at the default
+level 7,241,033 / 1,895,491 -> 7,110,308 / 1,895,710 (the paths 7,240,432 / 1,895,788, the
+locals a body assigns 7,174,496 / 1,902,941 -- its resumable bodies store `this` where they go
+on, and **gzip pays for those** as for every read: a read's 9 B were one string --, the tests
+7,123,213 / 1,902,654). The 27 modules `ExamplesE2eTest` compiles of the Java examples, the pass
+alone: -262,484 B together and -1,807 gzip, none larger (shiori -38,554, yavi's `Booking`
+-16,813, `java/shop` -3,135), hello-java and `no-wasi/Calc.java` the same bytes. All of it on
+the tree of `32b558877`: `java/shop` 174,773 / 63,052 -> 171,429 / 63,006, `java/http/Server.java`
+241,465 / 81,494 -> 237,323 / 81,403, yavi's `Member` 447,248 / 147,084 -> 440,976 / 146,575 and
+`Booking` 580,893 / 187,785 -> 563,405 / 186,920, spring-di's size module the same bytes;
+`size-report`'s 18 program rows the same bytes but `zlib` at the default level (105,785 / 34,830
+-> 104,736 / 34,695 by the pass on `499e6a1e8`, 12 B more by the ends) and `pi_approx` there,
+the same size and 2 B of gzip.
+
+Of spring-di's 3,551 class tests 1,976 are a comparison, 553 keep the address and 1,022 stand
+(most the only one of their local: a `br_table`'s arms each test alone); of its slot reads 3,933
+plain and 1,290 that branch stand, 839 of a local the body assigns. Its locals 20,949 -> 21,248
+(21,881 before the coalescing), the Worker's 92,003 -> 93,142. **CPU: less** (`wasmtime` 51 `run
+--allow-precompiled`, user + sys, 9 rounds taken in turn, load 55-80 of 64; the least / the
+median against the module of the rule before): a chain of `instanceof` and an interface's method
+over five classes 0.822 / 0.755 (0.712 / 0.710 before the ends), field reads 0.962 / 0.959 (of
+13), a ring's method a turn 0.891 / 1.015, a program over `HashMap`, `TreeMap`, a sort and
+`StringBuilder` 0.809 / 0.966; `int` fields 1.000 / 0.981 and a string's length and character
+0.956 / 1.006 (of 31), two modules the ends leave the same bytes. Two runs of one module measured
+5 to 10 % apart in that hour. The pass takes 0.8 s of spring-di's compile and 1.6 of the
 Worker's.
 
 The rule before, each step against its own tree without it (raw / gzip -9): the plain casts,

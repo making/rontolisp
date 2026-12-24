@@ -56,5 +56,9 @@ The fields and the tests read once on every path, with the locals coalesced behi
 program, as `shakeCore` hands it to the pass, with the rule before and with this one; 9 rounds,
 load 75-80 of 64, the least / the median): `TestBench` 0.712 / 0.710, `FieldBench` 0.955 / 0.970,
 `IntBench` 1.000 / 0.981, `NullBench` 1.008 / 1.000, `NullBench2` 0.956 / 1.006 (of 31; 1.036 /
-0.918 of 15 and 1.098 / 1.138 of 9 in the same hour), `Macro` 0.990 / 1.034. `Misses.java` prints
-a JDK 25's lines on every backend and `Wrong.java` what it printed before.
+0.918 of 15 and 1.098 / 1.138 of 9 in the same hour), `Macro` 0.990 / 1.034. With the frames'
+ends shortened once more behind them (load 55-70): `TestBench` 0.822 / 0.755, `FieldBench` 0.962
+/ 0.959 (of 13), `NullBench` 0.891 / 1.015, `Macro` 0.809 / 0.966; `IntBench` and `NullBench2`
+are the same bytes with and without the ends, and measured 1.05 / 1.06 and 1.08 / 1.03 apart
+from themselves. `Misses.java` prints a JDK 25's lines on every backend and `Wrong.java` what
+it printed before.

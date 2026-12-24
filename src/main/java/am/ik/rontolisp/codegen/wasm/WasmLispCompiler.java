@@ -12165,8 +12165,12 @@ public final class WasmLispCompiler implements LispCompiler {
 			// address, which the size levels read in a reader's and a predicate's
 			// call -- and the blocks whose branches all went with the reads go.
 			shaken = am.ik.wasm.WasmUntargetedBlocks.unwrap(am.ik.wasm.WasmFieldsOnce.rewrite(shaken));
-			// The locals those reads keep their values in share the slots of the ones
-			// never live with them, as every other local does.
+			// Then the ends of the frames once more, which the landings and the reads
+			// left other than they found them (.kb/optimize-dead-code-elimination.md,
+			// "The end of a frame"), and the locals: the ones those reads keep their
+			// values in share the slots of the ones never live with them, as every
+			// other local does.
+			shaken = am.ik.wasm.WasmFrameEnds.shorten(shaken);
 			shaken = am.ik.wasm.WasmLocalOrder.reorder(am.ik.wasm.WasmLocalCoalesce.coalesce(shaken));
 		}
 		// Last, the indices themselves: what the code names most takes the indices a
