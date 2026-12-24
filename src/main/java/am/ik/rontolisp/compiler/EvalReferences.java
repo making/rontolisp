@@ -810,6 +810,11 @@ public final class EvalReferences {
 					if (LispNames.LOOP.equals(name)) {
 						loopWords(list.cdr());
 					}
+					if (LispNames.QUOTE.equals(name) && list.cdr() instanceof LispCons quoted
+							&& quoted.car() instanceof LispSymbol designator) {
+						// 'f in a form is the function its funcall or mapcar is handed.
+						datum(designator);
+					}
 				}
 				LispVal cursor = list;
 				if (list.car() instanceof LispSymbol head && LispNames.EVAL_WHEN.equals(standardName(head))

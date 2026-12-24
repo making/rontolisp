@@ -83,6 +83,9 @@ class EvalReferencesTest {
 		// a form spelling it as data, and any form read at run time, references it too.
 		assertThat(references("(eval '(make-hash-table :test 'eq))")).containsExactly("MAKE-HASH-TABLE");
 		assertThat(references("(eval (read))")).contains("MAKE-HASH-TABLE", "MAKE-ARRAY", "READ-LINE", "COMPILE");
+		// A quoted symbol in the data is the function a funcall of the form is handed.
+		assertThat(references("(eval '(list (funcall 'typep 1 'integer) (mapcar 'coerce l '(float))))"))
+			.containsExactly("COERCE", "TYPEP");
 		// make-array takes what follows its dimensions on the same terms.
 		assertThat(references("(eval '(make-array 2 :element-type 'bit))")).containsExactly("MAKE-ARRAY");
 		assertThat(references("(eval '(make-array 2))")).isEmpty();
