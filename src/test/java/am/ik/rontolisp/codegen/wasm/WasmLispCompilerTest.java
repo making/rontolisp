@@ -1475,6 +1475,14 @@ class WasmLispCompilerTest {
 		// level a loop at the site, whose raw counter a literal count starts unchecked.
 		assertThat(marginalConsSiteBytes(OptimizeLevel.SIZE, "(nthcdr 1 x)")).isLessThanOrEqualTo(9);
 		assertThat(marginalConsSiteBytes(OptimizeLevel.SIZE, "(nthcdr (car x) x)")).isLessThanOrEqualTo(12);
+		// The steps of a larger literal count are a call of the walk where the program
+		// holds it anyway, and steps where it does not.
+		assertThat(compileConsSites(OptimizeLevel.SIZE,
+				"(nthcdr 5 (nthcdr (car x) (nthcdr 9 (nthcdr (car (cdr x)) x))))", 1).length)
+			.isLessThanOrEqualTo(
+					compileConsSites(OptimizeLevel.SIZE, "(nthcdr (car x) (nthcdr (car (cdr x)) x))", 1).length + 16);
+		assertThat(compileConsSites(OptimizeLevel.SIZE, "(nthcdr 9 x)", 1).length)
+			.isLessThanOrEqualTo(compileConsSites(OptimizeLevel.SIZE, "(nthcdr 2 x)", 1).length + 14);
 		assertThat(marginalConsSiteBytes(OptimizeLevel.DEFAULT, "(nthcdr (car x) x)")).isLessThanOrEqualTo(66);
 		assertThat(marginalConsSiteBytes(OptimizeLevel.DEFAULT, "(nthcdr 3 x)")).isLessThanOrEqualTo(60);
 		// The shared body ships once, and only when a site calls it: the one function

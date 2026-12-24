@@ -1,6 +1,6 @@
 # pathname-name
 
-`(pathname-name pathname)`
+`(pathname-name pathname &key case)`
 
 パス名のファイル名部分を、型 (拡張子) を除いて返します。最後の `/` より後ろで、
 かつ**最後の**ドットより前の部分です。位置 0 のドットは型の区切りではなく名前の
@@ -21,6 +21,13 @@
 
 名前がちょうど `*` の場合は `:WILD` を返します。[`make-pathname`](make-pathname.md) が
 それを組み立てるときのキーワードそのもので、ここでも分解は組み立ての逆になっています。
+
+`:case :common` は、英字がすべて大文字かすべて小文字の構成要素を大文字と小文字を入れ替えて返し、
+混在するものはそのまま返します (既定の `:local` は綴りどおりに返します)。
+
+```lisp
+(pathname-name "src/main.lisp" :case :common)   ; => "MAIN"
+```
 
 ## バックエンドサポート
 

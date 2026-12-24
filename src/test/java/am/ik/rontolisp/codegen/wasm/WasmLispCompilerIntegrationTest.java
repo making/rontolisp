@@ -1329,7 +1329,7 @@ class WasmLispCompilerIntegrationTest {
 				(print (funcall #'concatenate '(vector (unsigned-byte 8)) '(1 260)))
 				(print (array-element-type (funcall #'concatenate 'vector '(1))))
 				""";
-		assertThat(compileAndRun(program)).isEqualTo("""
+		assertThat(compileAndRunPrelude(program)).isEqualTo("""
 				((UNSIGNED-BYTE 8) T #(1 2 4))
 				(UNSIGNED-BYTE 16)
 				(UNSIGNED-BYTE 32)
@@ -1405,7 +1405,7 @@ class WasmLispCompilerIntegrationTest {
 				(print (array-element-type (funcall #'concatenate 'vector '(1))))
 				(print (handler-case (coerce '(1.0) '(vector bfloat16)) (error (e) (format nil "~a" e))))
 				""";
-		assertThat(compileAndRun(program)).isEqualTo("""
+		assertThat(compileAndRunPrelude(program)).isEqualTo("""
 				(SINGLE-FLOAT T #f(1.0 2.0))
 				#d(1.0 2.5)
 				#d(1.0 -2.0 0.5)
@@ -1431,7 +1431,7 @@ class WasmLispCompilerIntegrationTest {
 				(print (funcall #'concatenate '(vector character) "ab" '(#\\c)))
 				(print (array-element-type (apply #'concatenate '(vector character) (list "ab"))))
 				""";
-		assertThat(compileAndRun(program)).isEqualTo("""
+		assertThat(compileAndRunPrelude(program)).isEqualTo("""
 				(CHARACTER T T "ab")
 				"abc"
 				CHARACTER
@@ -2560,7 +2560,9 @@ class WasmLispCompilerIntegrationTest {
 		// do-stepped local as operands; the required parameters of an apply'd
 		// function walked off its list, exact and with a rest tail; and a non-list
 		// trapping on the cast through the shared reader exactly as it did inline. The
-		// walk of an nthcdr by a computed count is a loop at the site or one call.
+		// walk of an nthcdr by a computed count is a loop at the site or one call, which
+		// the size level makes of a larger literal count's steps too, one count under
+		// the other where they nest.
 		String program = """
 				(defvar *l* (list 1 (list 2 3) nil))
 				(defun second-of (x) (car (cdr x)))
@@ -2581,6 +2583,7 @@ class WasmLispCompilerIntegrationTest {
 				(let ((f (car (list #'second-of)))) (print (funcall f (list 'a 'b))))
 				(print (mapcar (lambda (n) (drop n *l*)) '(-1 0 2 3 40)))
 				(print (nthcdr 10 *l*))
+				(print (nthcdr 8 (nth 9 '(0 1 2 3 4 5 6 7 (a b c d e f g h i j k) (0 1 2 3 4 5 6 7 8 9)))))
 				""";
 		String expected = """
 				NIL
@@ -2595,7 +2598,8 @@ class WasmLispCompilerIntegrationTest {
 				(1 (2 3 4))
 				B
 				((1 (2 3) NIL) (1 (2 3) NIL) (NIL) NIL NIL)
-				NIL""";
+				NIL
+				(8 9)""";
 		for (OptimizeLevel level : List.of(OptimizeLevel.NONE, OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
 			byte[] module = WasmLispCompiler.builder()
 				.optimize(level)
@@ -2649,6 +2653,7 @@ class WasmLispCompilerIntegrationTest {
 				(print (te (lambda () (drop 2 (cons 1 2)))))
 				(print (te (lambda () (drop "n" *l*))))
 				(print (te (lambda () (nthcdr 10 (cons 1 2)))))
+				(print (te (lambda () (tenth (cons 1 2)))))
 				""";
 		String expected = """
 				NIL
@@ -2665,6 +2670,7 @@ class WasmLispCompilerIntegrationTest {
 				((1 (2 3) NIL) (1 (2 3) NIL) (NIL) NIL NIL)
 				("NTHCDR: The value 2 is not of type LIST" 2)
 				("NTHCDR: The value \\"n\\" is not of type INTEGER" "n")
+				("NTHCDR: The value 2 is not of type LIST" 2)
 				("NTHCDR: The value 2 is not of type LIST" 2)""";
 		// type-error-datum is prelude Lisp.
 		List<LispVal> forms = am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(program));
@@ -10828,11 +10834,11 @@ class WasmLispCompilerIntegrationTest {
 		assertThat(compileAndRun("(print (mask-field (byte 4 4) 255))" + " (print (mask-field (byte 8 0) 300))"
 				+ " (print (scale-float 1.5 3))" + " (print (scale-float 1.0 -100000))"
 				+ " (defun fd-doubler (x) (* x 2)) (print (funcall (fdefinition 'fd-doubler) 21))"
-				+ " (print (file-position t)) (print (file-length t)) (print (pathnamep \"/tmp/x\"))"
-				+ " (print (pathnamep #P\"/tmp/x\"))" + " (print (stream-element-type t))"
-				+ " (print (input-stream-p t))" + " (print (output-stream-p (make-string-output-stream)))"
+				+ " (print (file-position t)) (print (pathnamep \"/tmp/x\"))" + " (print (pathnamep #P\"/tmp/x\"))"
+				+ " (print (stream-element-type t))" + " (print (input-stream-p t))"
+				+ " (print (output-stream-p (make-string-output-stream)))"
 				+ " (print (handler-case (input-stream-p \"s\") (type-error () :type-error)))"))
-			.isEqualTo("240\n44\n12.0\n0.0\n42\nNIL\nNIL\nNIL\nT\nCHARACTER\nT\nT\n:TYPE-ERROR");
+			.isEqualTo("240\n44\n12.0\n0.0\n42\nNIL\nNIL\nT\nCHARACTER\nT\nT\n:TYPE-ERROR");
 	}
 
 	@Test
@@ -12733,9 +12739,9 @@ class WasmLispCompilerIntegrationTest {
 	/**
 	 * The program both {@code file-length} tests run: a file of a KNOWN size, its length
 	 * read back through the output stream that wrote it and through a fresh input stream,
-	 * then every designator that genuinely has no length. The last line is the shape that
-	 * used to TRAP one call later -- {@code (min 4096 nil)} is a cast failure on this
-	 * backend, not an error -- which is what made the nil answer worse than a wrong
+	 * then every stream that has no length or is no file's. The last line is the shape
+	 * that used to TRAP one call later -- {@code (min 4096 nil)} is a cast failure on
+	 * this backend, not an error -- which is what made the nil answer worse than a wrong
 	 * number would have been.
 	 */
 	private static final String FILE_LENGTH_PROGRAM = """
@@ -12745,15 +12751,16 @@ class WasmLispCompilerIntegrationTest {
 			  (print (file-length out)))
 			(with-open-file (in "len.bin" :element-type '(unsigned-byte 8))
 			  (print (file-length in)))
-			(with-input-from-string (s "abcdef") (print (file-length s)))
+			(with-input-from-string (s "abcdef")
+			  (print (handler-case (file-length s) (type-error () :type-error))))
 			(print (file-length *standard-output*))
-			(print (file-length t))
+			(print (handler-case (file-length t) (type-error () :type-error)))
 			(let ((h (open "len.bin"))) (close h) (print (file-length h)))
 			(with-open-file (in "len.bin" :element-type '(unsigned-byte 8))
 			  (print (min 4096 (file-length in))))
 			""";
 
-	private static final String FILE_LENGTH_EXPECTED = "300\n300\nNIL\nNIL\nNIL\nNIL\n300";
+	private static final String FILE_LENGTH_EXPECTED = "300\n300\n:TYPE-ERROR\nNIL\n:TYPE-ERROR\nNIL\n300";
 
 	@Test
 	void fileLengthAnswersTheSizeOfARealFile() throws Exception {

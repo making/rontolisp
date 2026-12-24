@@ -592,7 +592,8 @@ class LispPreludeLibraryTest {
 				"(make-pathname :type \"c\")", "(make-pathname :name nil :defaults \"d/a.sql\")",
 				"(make-pathname :name \"b\" :type :unspecific :defaults \"d/a.sql\")",
 				"(make-pathname :directory (list :absolute \"u\" \"s\") :name \"b\" :type \"c\")",
-				"(make-pathname :directory (list :relative \"m\") :defaults \"d/a.sql\")");
+				"(make-pathname :directory (list :relative \"m\") :defaults \"d/a.sql\")",
+				"(make-pathname :directory :wild :name \"b\")");
 		for (String form : forms) {
 			LispCons call = (LispCons) LispReader.readFromString(form);
 			List<LispVal> args = new java.util.ArrayList<>(call.toList().subList(1, call.toList().size()));
@@ -825,6 +826,7 @@ class LispPreludeLibraryTest {
 				am.ik.rontolisp.LispNames.RD_EVALUATE_INTERNAL, am.ik.rontolisp.LispNames.READ_GUARDED_INTERNAL,
 				am.ik.rontolisp.LispNames.WRITE_TO_STRING_KEYED_INTERNAL,
 				am.ik.rontolisp.LispNames.MAKE_ARRAY_ET_INTERNAL, am.ik.rontolisp.LispNames.MAKE_ARRAY_ET_FP_INTERNAL,
+				am.ik.rontolisp.LispNames.SIZED_SEQUENCE_INTERNAL,
 				am.ik.rontolisp.LispNames.MAKE_HASH_TABLE_BY_TEST_INTERNAL,
 				am.ik.rontolisp.LispNames.SYMBOL_IN_PACKAGE_INTERNAL, am.ik.rontolisp.LispNames.FUNCTION_NAME_INTERNAL,
 				am.ik.rontolisp.LispNames.FDEFINITION_INTERNAL, am.ik.rontolisp.LispNames.FMAKUNBOUND_INTERNAL,

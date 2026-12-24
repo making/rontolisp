@@ -110,9 +110,17 @@ final class WasmCharCompiler {
 		ctx.writer.write(Instruction.SET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(slot);
 		LispCons compoundType = form.compoundType();
-		if (compoundType != null) {
+		LispVal typeForm = form.typeForm();
+		if (compoundType != null || typeForm != null) {
 			// A compound type is the report's own, printed and carried as it is: the
 			// compound landing under the operator's row.
+			int typeSlot = -1;
+			if (typeForm != null) {
+				WasmExprCompiler.compileExpr(typeForm, ctx);
+				typeSlot = ctx.allocTemp();
+				ctx.writer.write(Instruction.SET_LOCAL);
+				ctx.writer.writeUnsignedLeb128(typeSlot);
+			}
 			if (operatorForm != null) {
 				WasmExprCompiler.compileExpr(operatorForm, ctx);
 				WasmEmitHelper.castI31GetS(ctx);
@@ -125,7 +133,17 @@ final class WasmCharCompiler {
 				ctx.writer.write(Instruction.SET_GLOBAL);
 				ctx.writer.writeUnsignedLeb128(ctx.operandOpGlobalIndex);
 			}
-			emitCompoundLanding(ctx, slot, compoundType);
+			if (compoundType != null) {
+				emitCompoundLanding(ctx, slot, compoundType);
+				return;
+			}
+			ctx.writer.write(Instruction.GET_LOCAL);
+			ctx.writer.writeUnsignedLeb128(slot);
+			ctx.writer.write(Instruction.GET_LOCAL);
+			ctx.writer.writeUnsignedLeb128(typeSlot);
+			ctx.writer.write(Instruction.CALL);
+			ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_TYPE_ERR_OF);
+			ctx.writer.write(Instruction.UNREACHABLE);
 			return;
 		}
 		OperandTypes.Kind kind = OperandTypes.Kind.named(java.util.Objects.requireNonNull(form.kind()));
@@ -167,7 +185,7 @@ final class WasmCharCompiler {
 	/**
 	 * Pushes a compound type as the Lisp value it spells: a symbol its name (unspelled,
 	 * as {@code digit-char-p}'s {@code (INTEGER 2 36)} spells its head), an integer a
-	 * fixnum, a list a chain of conses.
+	 * fixnum, a list a chain of conses, nil the null reference.
 	 */
 	private static void emitTypeValue(LispVal type, WasmLispCompiler.Ctx ctx) {
 		if (type instanceof LispCons list) {
@@ -188,6 +206,10 @@ final class WasmCharCompiler {
 			ctx.writer.write(Instruction.I32_CONST);
 			ctx.writer.writeSignedLeb128(Math.toIntExact(n.value()));
 			ctx.writer.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
+		}
+		else if (type instanceof LispNil) {
+			ctx.writer.write(Instruction.REF_NULL);
+			ctx.writer.writeHeapType(Type.EQ.code());
 		}
 		else {
 			throw new IllegalArgumentException("not a type: " + type.print());

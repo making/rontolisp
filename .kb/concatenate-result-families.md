@@ -4,9 +4,10 @@
 `doc/{en,ja}/reference/functions/concatenate.md`.
 
 - `resultSpec(designator, closRegistry)` normalizes an EVALUATED designator to
-  `ResultSpec(family, elementType)` -- families `STRING`, `LIST`, `VECTOR` (bit-vector
+  `ResultSpec(family, elementType, length)` -- families `STRING`, `LIST`, `VECTOR` (bit-vector
   spellings included), `elementType` an `ArrayElementTypes` CODE (`T` for a general
-  result). **The code, not a width**: the packed representations are a closed code space
+  result), `length` -1 where the type spells none ([seq-conversion-runtime.md](seq-conversion-runtime.md)).
+  **The code, not a width**: the packed representations are a closed code space
   and a second width field beside the integer one is what left the float widths with
   nowhere to be for months (`.todo/707`, 2026-09-06). Which representation a code names is
   asked of the representations -- `ConcatenateForms.packedIntWidth` (via
@@ -36,9 +37,8 @@
   SBCL's `make-sequence` type-error over the length, `(integer 1)` for `cons` and `(eql 0)` for
   `null`, for a literal result type (`ConcatenateForms.isNullResultType`; the interpreter takes
   the same lowering for a literal `concatenate`). A computed one: `make-sequence` checks the length
-  (`checkedListResult` over the head), `map` and `merge` signal over the type, and `concatenate`
-  signals on all four, an arm in its wrapper costing every program taking that value +251 B wasm /
-  +1,034 B `.class` (2026-12-06) for no caller. **Trap: the signal is `%operand-type-error`, not `(error 'type-error ...)`**
+  (`checkedListResult` over the head); `map`, `merge` and `concatenate` answer NIL for no elements and
+  signal over the type for any. **Trap: the signal is `%operand-type-error`, not `(error 'type-error ...)`**
   -- the expansion runs after the whole-program gates, so a program with no condition class of its
   own failed to compile (`%OBJ-NEW reached the compiler`). SBCL answers a list for
   `(map 'null f '(1))`. A
@@ -54,8 +54,8 @@ ANSI requires the result to BE the requested type, so these build the PACKED rep
   `(make-array (length l) :element-type '(unsigned-byte N))` allocations, then a `do` loop of
   `%aset`. The element type must be LITERAL for each backend's packed recognizer, hence three
   allocations. A CALL, not inline (`.kb/wasm-function-body-size.md`).
-- Gate: `needsSeqIntVector(program)` OR a `#'concatenate` reference. The same flag forces the
-  JVM's `usesIntArray` gate on; wasm-GC needs no forcing.
+- Gate: `needsSeqIntVector(program)`. The same flag forces the JVM's `usesIntArray` gate on; wasm-GC
+  needs no forcing.
 - **Trap: element type is a SHAPE rule, not a position rule** -- `(vector T ...)` leads with
   it while `(simple-vector SIZE)` carries a SIZE, so reading position 1 unconditionally makes
   `(simple-vector 41)` a specialized request. Unsupported widths stay general vectors.
@@ -66,17 +66,13 @@ ANSI requires the result to BE the requested type, so these build the PACKED rep
   alias to its family's spelling (`map` refused an alias until 2026-11-05 and answered a general vector for
   `'(simple-array (unsigned-byte 8) (*))`; on wasm that vector then trapped in a function declaring the
   type, measured on fast-http's parser). `needsPackedVector` reads `map`'s designator too.
-- **A computed `coerce` type and `#'coerce`** reach the `#'concatenate` wrapper for a compound
-  spec. Only where the wrapper is in the program: `ConcatenateForms.convertsToPackedAtRunTime` appends the
-  reference for a computed conversion in a program spelling `unsigned-byte`, a packed float or a character
-  type somewhere (`FunctionDesignators.withDataCalledReferences`), and `expandCoerce`'s `concatenatePresent`
-  keeps the general arm elsewhere. A miss is a general vector, not an error: a type built with no such
-  spelling in the source, `type-of` of a string in a program spelling no `character`.
-- **A computed `map`, `merge` or `make-sequence` type, `#'map` and `#'make-sequence`** ask
-  `%make-array-et` instead ([seq-conversion-runtime.md](seq-conversion-runtime.md)).
-- **An element type that is itself a `deftype` name** (`(vector octet)`) is read by `make-sequence` and by
-  the computed `map` and `merge`; a literal `map` and every `coerce` and `concatenate` build a general
-  vector for one, on all four.
+- **Every computed type** (`coerce`, `concatenate`, `map`, `merge`, `make-sequence`, and each taken as a
+  function) asks `%make-array-et` for its vector ([seq-conversion-runtime.md](seq-conversion-runtime.md)). A
+  miss is a general vector, not an error: a type built with no packed element type spelled in the source,
+  `type-of` of a string in a program spelling no `character`.
+- **An element type that is itself a `deftype` name** (`(vector octet)`) is what it names: at a literal type
+  in `LispMacroExpander.sequenceTypeNamed`, which `resultSpec` reads the designator through, at a computed
+  one in `%make-array-et-alias`.
 - Pinned by ci-spec `map-and-coerce-build-the-vector-their-result-type-asks-for`, standalone because the
   concatenated corpus names every builder.
 
@@ -131,17 +127,13 @@ the same calls, because a `(vector character)` result IS a string in CL.
   type asks for `(vector character)` always needs `%seq-string` (unlike the STRING family's
   own gate, which only fires for a non-literal-string argument), via the same
   `needsPackedVector` scan `needsSeqIntVector` / `needsSeqFloatVector` use.
-- `BuiltinFunctionWrappers.concatenateWrapper`'s vector arm gained a CHARACTER test
-  (`member` over `ArrayElementTypes.CHARACTER_SPELLINGS`) ahead of the float/general
-  fallback, calling `%seq-string` the same way -- so a `#'concatenate` reference now forces
-  `usesSeqString` on too, exactly as it already forced `usesSeqIntVector` /
-  `usesSeqFloatVector`.
 
 ## `coerce` shares those arms
-- `packedVectorCoerce(cons, closRegistry)`: same `literalResultSpec`, same helpers, same
-  gates (widened to a `coerce` designator at index 2). The three coerce sites consult it
-  BEFORE `LispMacroExpander.expandCoerce`; no packed element type -> null -> byte-identical
-  output.
+- `resolvedCoerce(cons, closRegistry)`: same `resultSpec`, same helpers, same gates (widened to a
+  `coerce` designator at index 2). The three coerce sites consult it BEFORE
+  `LispMacroExpander.expandCoerce`, which has no registry: a `deftype` of ANY type becomes the `coerce` to
+  what it names (an alias of `string` or `bit-vector` built a general vector, one of `double-float` left an
+  integer), a length its check. A type spelled out that packs nothing -> null -> byte-identical output.
 - Width test lives in `LispNames.unsignedByteWidth` / `packedVectorWidth` (root package)
   because `PureBuiltinFolder` asks from `macro`, which may not import `compiler`;
   `packedVectorElementType` is the SHAPE rule both of them and the float side read.
@@ -153,9 +145,8 @@ the same calls, because a `(vector character)` result IS a string in CL.
 `needsSeqString`. **Ordering**: the WASM compiler runs that scan AFTER
 `expandTopLevelDefinitions` so the registry is populated. The interpreter builtin is
 re-registered with the evaluator's registry (`Environment.concatenateBuiltin`). The
-`#'concatenate` wrapper has no registry at run time, so `wrappersReadingAliases` puts one arm per
-alias of a result family at the head of its lambda; a program with no such alias keeps the wrapper's
-bytes.
+`#'concatenate` wrapper has no registry at run time and reads its type through `%deftype-alias`; a program
+with no such alias keeps the wrapper's bytes.
 
 ## String family takes any character sequence (`%seq-string`)
 `(concatenate 'string "a" '(#\b #\c) #(#\d) nil "e")` = `"abcde"` on every backend; a
@@ -173,13 +164,9 @@ the scan, and wrapping those would call a helper the gate did not inject.
 
 ## First-class value, computed `coerce`, `--no-gc`
 - `BuiltinFunctionWrappers.concatenateWrapper` (`REFERENCE_GATED_FUNCTIONS`, injected only on
-  `(function concatenate)`) re-does family dispatch with `member` at run time, mirroring
-  `expand` arm for arm; the vector arm compares `(cadr type)` with `equal` against each
-  `(unsigned-byte N)` list and each packed float NAME, and with `member` against
-  `ArrayElementTypes.CHARACTER_SPELLINGS` for CHARACTER -- no spec-shape reading, and the
-  float names come from the same `packedFloatElementTypeCodes()` the helper's arms do. A
-  `#'concatenate` reference therefore gates all THREE helpers in
-  (`usesSeqIntVector` / `usesSeqFloatVector` / `usesSeqString`).
+  `(function concatenate)`) builds the string family itself and hands the list of the elements to
+  `%list-as-sequence` for every other, as `map` and `merge` do. A `#'concatenate` reference gates
+  `%seq-string` in (`usesSeqString`) for that arm, no packed helper.
 - **The wrapper mirrors `expand`'s VALUES, not its shape, and must not FOLD** -- it is the
   arm `apply` reaches with a runtime argument list, so its argument count is the DATA's and
   not the program text's. Its string arm sizes the result once (`mapcar` normalize, a

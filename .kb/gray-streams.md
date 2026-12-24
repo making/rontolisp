@@ -450,7 +450,8 @@ test is the class tag, exact on all four backends. A Lisp source spells the tag 
 
 **A broadcast stream answers the file queries for its LAST component, or for an empty list when it
 has none** (length 0, position 0, string-length 1, external-format `:default`):
-`%gray-broadcast-file-length` is recursive (nested broadcasts); `file-string-length` and
+`%gray-broadcast-file-length` is recursive (nested broadcasts), behind `%check-file-stream`, which
+refuses the other composites (`.kb/read-load-streams.md`); `file-string-length` and
 `stream-external-format` are prelude defuns testing the tag inline.
 
 - `#'make-broadcast-stream` is the same Gray stream: the catalog wrapper is `(&rest c)

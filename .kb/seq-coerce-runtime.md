@@ -43,7 +43,7 @@ declining-primitive shape of `.kb/binary-sequence-io.md`, in Java:
    expansion's answer (error, oddity, identity) unchanged.
 
 - Packed `(vector (unsigned-byte N))` types are unaffected:
-  `ConcatenateForms.packedVectorCoerce` runs first
+  `ConcatenateForms.resolvedCoerce` runs first
   (`.kb/concatenate-result-families.md`).
 - `sequenceElementsAsList` is the converter: `LispString` by CODE POINT
   (`codePointCount`/`codePointAt` -- a supplementary character is ONE element),

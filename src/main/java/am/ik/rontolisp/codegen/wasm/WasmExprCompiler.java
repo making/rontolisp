@@ -2713,16 +2713,14 @@ final class WasmExprCompiler {
 			case LispNames.ARRAY_DISP_OFFSET -> WasmArrayCompiler.compileDispOffset(cons, ctx);
 			case LispNames.ARRAY_UNDISPLACE -> WasmArrayCompiler.compileArrayUndisplace(cons, ctx);
 			case LispNames.COERCE -> {
-				// A packed (unsigned-byte 8|16|32) result type lowers through the
-				// shared %seq-int-vector helper, exactly as concatenate's does;
-				// everything else is expandCoerce as before.
-				LispVal packed = ConcatenateForms.packedVectorCoerce(cons, ctx.closRegistry);
-				WasmExprCompiler.compileExpr(packed != null ? packed
-						: LispMacroExpander.expandCoerce(cons, true, ctx.functions.containsKey(LispNames.SEQ_TO_LIST),
-								ctx.functions.containsKey(LispNames.DEFTYPE_ALIAS_RUNTIME), null,
-								ctx.functions.containsKey(LispNames.COMPILE),
-								ctx.functions.containsKey(LispNames.CONCATENATE)),
-						ctx);
+				LispVal resolved = ConcatenateForms.resolvedCoerce(cons, ctx.closRegistry);
+				WasmExprCompiler
+					.compileExpr(
+							resolved != null ? resolved
+									: LispMacroExpander.expandCoerce(cons, true,
+											ctx.functions.containsKey(LispNames.SEQ_TO_LIST),
+											ctx.functions::containsKey, ctx.functions.containsKey(LispNames.COMPILE)),
+							ctx);
 			}
 			case LispNames.MAP_INTO -> compileExpansion(LispMacroExpander.expandMapInto(cons,
 					ctx.functions.containsKey(LispNames.mapIntoRuntime(cons.toList().size() - 3))), ctx, tail);
@@ -3113,6 +3111,13 @@ final class WasmExprCompiler {
 			case LispNames.OPERAND_TYPE_ERROR_INTERNAL -> WasmCharCompiler.compileOperandTypeError(cons, ctx);
 			case LispNames.CHECK_SEQUENCE_INTERNAL -> WasmCharCompiler.compileCheckSequence(cons, ctx);
 			case LispNames.CHECK_STREAM_INTERNAL -> WasmCharCompiler.compileCheckStream(cons, ctx);
+			case LispNames.CHECK_FILE_STREAM_INTERNAL -> {
+				if (WasmEmitHelper.checksConsFields(ctx)) {
+					return false;
+				}
+				// Outside EH mode a check is its operand alone, as %check-stream's is.
+				compileExpr(cons.toList().get(1), ctx);
+			}
 			case LispNames.CHECK_BOUNDS_INTERNAL -> WasmSubseqCompiler.compileCheckBounds(cons, ctx);
 			case LispNames.CHECK_CHARACTER_INTERNAL -> WasmCharCompiler.compileCheckCharacter(cons, ctx);
 			case LispNames.ELT -> compileExpansion(LispMacroExpander.expandElt(cons), ctx, tail);
