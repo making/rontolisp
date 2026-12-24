@@ -2827,7 +2827,9 @@ class WasmLispCompilerIntegrationTest {
 		// storage. A lambda's parameter is no declared variable of the same name around
 		// it: shadowed's inner v is a string (it trapped on the u8 cast until
 		// 2026-11-20), and neither is a handler-case variable or a dotimes counter, nor
-		// a lambda's w the array the outer w holds (each trapped until 2026-11-20). Both
+		// a lambda's w the array the outer w holds (each trapped until 2026-11-20). A
+		// parameter declared a packed vector may still be nil where nothing reads it.
+		// Both
 		// optimize levels must agree with each other and with the
 		// interpreter/JVM text.
 		String program = """
@@ -2861,6 +2863,9 @@ class WasmLispCompilerIntegrationTest {
 				(defun count-general (v)
 				  (declare (type (vector t) v))
 				  (+ (aref v 0) (length v)))
+				(defun first-or-none (v)
+				  (declare (type (simple-array (unsigned-byte 8) (*)) v))
+				  (if v (+ (aref v 0) (length v)) :none))
 				(defun shadowed (v)
 				  (declare (type (simple-array (unsigned-byte 8) (*)) v))
 				  (let ((w (make-array (length v) :element-type '(unsigned-byte 8))))
@@ -2907,7 +2912,9 @@ class WasmLispCompilerIntegrationTest {
 				    (declare (type (simple-array t *) maybe))
 				    (setf (aref maybe 0 0) 5)
 				    (print (aref maybe 0 0)))
-				  (print (shadowed (make-array 2 :element-type '(unsigned-byte 8) :initial-element 7))))
+				  (print (shadowed (make-array 2 :element-type '(unsigned-byte 8) :initial-element 7)))
+				  (print (list (first-or-none (make-array 2 :element-type '(unsigned-byte 8) :initial-element 7))
+				               (first-or-none nil))))
 				""";
 		List<LispVal> parsed = LispReader.readAllFromString(program);
 		byte[] fast = WasmLispCompiler.builder().optimize(OptimizeLevel.DEFAULT).build().compile(parsed);
@@ -2929,7 +2936,23 @@ class WasmLispCompilerIntegrationTest {
 				T
 				900
 				5
-				(12 3 :ERR (0 0) 2)""");
+				(12 3 :ERR (0 0) 2)
+				(9 :NONE)""");
+		// A parameter declared a packed vector is cast once, where the function starts
+		// (WasmPackedViews), so a false declaration traps there: head-sum never reads
+		// the general vector it is handed. Not at the size level, which casts at each
+		// access, and not nil, which first-or-none above tests before it reads.
+		String unread = """
+				(defun head-sum (v n)
+				  (declare (type (simple-array (unsigned-byte 8) (*)) v))
+				  (if (> n 0) (+ (aref v 0) (aref v 1)) 0))
+				(print (head-sum (vector 1 2) 0))
+				""";
+		assertThat(compileAndRunExpectTrap(unread)).contains("wasm trap");
+		assertThat(runModule(WasmLispCompiler.builder()
+			.optimize(OptimizeLevel.SIZE)
+			.build()
+			.compile(LispReader.readAllFromString(unread)), "decl-unread-size.wasm")).isEqualTo("0");
 	}
 
 	@Test

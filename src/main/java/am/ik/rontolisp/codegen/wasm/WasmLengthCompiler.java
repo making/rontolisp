@@ -48,9 +48,16 @@ final class WasmLengthCompiler {
 		am.ik.rontolisp.compiler.DeclaredArrayTypes.Kind kind = pin == null ? null : pin.kind();
 		am.ik.rontolisp.compiler.DeclaredArrayTypes.Kind vector = pin == null ? null : pin.arrayKind();
 		if (vector != null && vector.packedIntWidth() != 0) {
-			WasmExprCompiler.compileExpr(args.get(1), ctx);
-			ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-			ctx.writer.writeHeapType(WasmArrayCompiler.intArrType(vector.packedIntWidth()));
+			int type = WasmArrayCompiler.intArrType(vector.packedIntWidth());
+			int viewed = WasmPackedViews.slotOf(args.get(1), ctx);
+			if (viewed >= 0) {
+				WasmPackedViews.push(ctx, viewed, type);
+			}
+			else {
+				WasmExprCompiler.compileExpr(args.get(1), ctx);
+				ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+				ctx.writer.writeHeapType(type);
+			}
 			ctx.writer.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
 			ctx.writer.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
 			return;

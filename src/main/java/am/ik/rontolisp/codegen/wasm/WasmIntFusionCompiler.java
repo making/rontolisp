@@ -2899,10 +2899,8 @@ final class WasmIntFusionCompiler {
 			ctx.writer.writeUnsignedLeb128(leaf.slot);
 		}
 		else if (node instanceof ArefLeaf aref) {
-			WasmExprCompiler.compileExpr(aref.arrayExpr, ctx);
-			aref.arrSlot = ctx.allocTemp();
-			ctx.writer.write(Instruction.SET_LOCAL);
-			ctx.writer.writeUnsignedLeb128(aref.arrSlot);
+			// a parameter held as its packed vector is read where it lives
+			aref.arrSlot = WasmArrayCompiler.evalArray(aref.arrayExpr, ctx);
 		}
 		else if (node instanceof RawLeaf raw) {
 			if (raw.src.counted()) {
@@ -3690,10 +3688,7 @@ final class WasmIntFusionCompiler {
 			// reports it rather than trapping here.
 			pushIndex.run();
 			if (type >= 0) {
-				ctx.writer.write(Instruction.GET_LOCAL);
-				ctx.writer.writeUnsignedLeb128(leaf.arrSlot);
-				ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-				ctx.writer.writeHeapType(type);
+				WasmPackedViews.push(ctx, leaf.arrSlot, type);
 				ctx.writer.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
 			}
 			else {
@@ -3811,10 +3806,7 @@ final class WasmIntFusionCompiler {
 	 */
 	private static void emitPastBound(ArefLeaf leaf, Runnable pushIndex64, WasmLispCompiler.Ctx ctx) {
 		pushIndex64.run();
-		ctx.writer.write(Instruction.GET_LOCAL);
-		ctx.writer.writeUnsignedLeb128(leaf.arrSlot);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		ctx.writer.writeHeapType(leaf.packedType);
+		WasmPackedViews.push(ctx, leaf.arrSlot, leaf.packedType);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
 		ctx.writer.write(Instruction.I64_EXTEND_U_I32);
 		ctx.writer.write(Instruction.I64_GE_U);
