@@ -122,11 +122,16 @@ off for that module** -- silently, by design; the loss is size, never an answer.
   makes) does not -- a fresh `struct.new` of the same type is never that object. `ref.eq`
   is then a set question (`Walk.stepRefEq`): disjoint operand sets answer 0, and against a
   value that can only be the singleton it is `Bool(local, {member})`, decided or refining
-  like a type test. The backend's are the quoted data and function values
-  `WasmConstantGlobals` initializes, and the raw-local sentinel, which is also
+  like a type test. The backend's first such global is the raw-local sentinel, which is also
   the UNSUPPLIED marker of a physical optional (`.kb/lambda-lists.md`): the `%supplied-p`
   prologue folds wherever every call passes the optional, or none does, and an unboxed
-  local's `shadow == sentinel` folds where the shadow never holds a boxed value.
+  local's `shadow == sentinel` folds where the shadow never holds a boxed value; the others are
+  the quoted data and function values `WasmConstantGlobals` initializes.
+  **Only a global some body reads as an operand of a `ref.eq` is a member** (`Model.compared`,
+  off the bytes); any other is its type, not null. A member is one more thing every set can
+  grow by, each growth a walk: with one for each of the ci-spec corpus's constants the fold of
+  that module (18.9 MB) was not done in 120 s, with the compared ones 22 s, as without
+  (2026-12-25); the size report's modules are the same bytes either way.
 - **Refinement**: an `if` on a `Bool` narrows the local inside the arm it selects (and
   after an arm that never falls through; after a not-taken `br_if`; after a
   `br_on_cast`/`br_on_cast_fail` over a `local.get`, which leaves the local outside / inside the

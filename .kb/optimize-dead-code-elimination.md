@@ -1536,10 +1536,10 @@ instance as before.
 - **Every use of `G` in the module has to be such a site's, and every `E` the same bytes**; an
   exported `G` stays. `array.new` / `array.new_default` in `E` keep it with its first reader: an
   instance would pay for its length.
-- **In front of the fold**, which gives such a global a member of its own and no null
-  ([wasm-ref-type-fold.md](wasm-ref-type-fold.md), "Singleton objects"): the 26 ci-spec programs of
-  173 with a box written out, 1,945,388 B, lose 11,863 there, 8,278 behind the fold and 7,805
-  behind the shake. `json-codec-edges` 2,270 against 47: no function value of it can be nil.
+- **In front of the fold**, which reads the object's type off such a global and no null
+  ([wasm-ref-type-fold.md](wasm-ref-type-fold.md)): the 26 ci-spec programs of 173 with a box
+  written out, 1,945,388 B, lose 11,863 there, 8,278 behind the fold and 7,805 behind the shake.
+  `json-codec-edges` 2,270 against 47: no function value of it can be nil.
 - **What an `E` costs an initializer and not a body**: a boxed integer the module shares
   (`WasmI31Constants` reads bodies), and at the size levels whatever the runs make a call. 200 lists
   of one-digit numbers, a list: at the default level 3.2 B less for four numbers, 6.6 more for ten;
