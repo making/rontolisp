@@ -2788,16 +2788,6 @@ final class WasmExprCompiler {
 						LispVal sharedSort = LispMacroExpander.sortRuntimeCall(cons,
 								ctx.functions.containsKey(LispNames.SORT_RUNTIME));
 						if (sharedSort != null) {
-							// The predicate is dispatched one frame down, inside the
-							// helper, whose body is injected runtime and therefore
-							// arms nothing -- so the SITE says a designator it
-							// cannot read reaches a call, exactly as the inline sort
-							// did through WasmDesignatorCall
-							// (Ctx.runtimeDesignatorDispatch).
-							if (!ctx.injectedRuntimeBody
-									&& !LispMacroExpander.isStaticFunctionDesignator(cons.toList().get(2))) {
-								ctx.runtimeDesignatorDispatch[0] = true;
-							}
 							WasmExprCompiler.compileExpr(sharedSort, ctx);
 						}
 						else {
@@ -3149,7 +3139,10 @@ final class WasmExprCompiler {
 			case LispNames.DECLARE -> compileExpansion(LispMacroExpander.expandDeclare(cons), ctx, tail);
 			case LispNames.DECLAIM -> compileExpansion(LispMacroExpander.expandDeclaim(cons), ctx, tail);
 			case LispNames.PROCLAIM -> compileExpansion(LispMacroExpander.expandProclaim(cons), ctx, tail);
-			case LispNames.THE -> compileExpansion(LispMacroExpander.expandThe(cons), ctx, tail);
+			case LispNames.THE -> {
+				ctx.designatorFlow.keeps(cons, ctx);
+				compileExpansion(LispMacroExpander.expandThe(cons), ctx, tail);
+			}
 			case LispNames.EVAL_WHEN -> compileExpansion(LispMacroExpander.expandEvalWhen(cons), ctx, tail);
 			case LispNames.WITH_COMPILATION_UNIT ->
 				compileExpansion(LispMacroExpander.expandWithCompilationUnit(cons), ctx, tail);

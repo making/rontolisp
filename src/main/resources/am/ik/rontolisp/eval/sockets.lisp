@@ -93,7 +93,8 @@
 ;; prelude selection, and every socket operation goes through %sock-entry.
 (defun rontolisp::%sock-handle (s)
   (if (%obj-is s '%SYNONYM-STREAM)
-      (rontolisp::%sock-handle (funcall (%obj-ref s 1)))
+      (rontolisp::%sock-handle
+       (funcall (the rontolisp::%function (%obj-ref s 1))))
       (if (%obj-is s '%STREAM) (%obj-ref s 0) s)))
 
 ;; The stream VALUE %sock-entry resolved last and its entry: a program reading a
