@@ -39,6 +39,7 @@ import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Set;
+import java.util.Spliterator;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiPredicate;
 import java.util.stream.Stream;
@@ -1524,7 +1525,7 @@ public final class Files {
     }
 
     public static Stream<Path> list(Path dir) throws IOException {
-        return ObjectFlow.over(entries(dir).iterator());
+        return ObjectFlow.told(ObjectFlow.over(entries(dir).iterator()), Spliterator.DISTINCT);
     }
 
     // The entries of a directory, listed when the stream is opened; the filter is asked
@@ -1734,7 +1735,7 @@ public final class Files {
         walked(start, follow);
         Deque<Iterator<Path>> open = new ArrayDeque<>();
         List<Path> within = new ArrayList<>();
-        return ObjectFlow.over(new Iterator<Path>() {
+        return ObjectFlow.told(ObjectFlow.over(new Iterator<Path>() {
             private Path next = start;
 
             // the real path of the next one where it is a directory to be gone into
@@ -1789,6 +1790,6 @@ public final class Files {
                 }
                 return walked;
             }
-        });
+        }), 0);
     }
 }

@@ -6,6 +6,7 @@ package java.io;
 import java.util.Iterator;
 import java.util.NoSuchElementException;
 import java.util.Objects;
+import java.util.Spliterator;
 import java.util.stream.Stream;
 import rontolisp.internal.ObjectFlow;
 
@@ -159,7 +160,7 @@ public class BufferedReader extends Reader {
 
     // the lines readLine gives, each read when the stream asks for it
     public Stream<String> lines() {
-        return ObjectFlow.over(new Iterator<String>() {
+        return ObjectFlow.told(ObjectFlow.over(new Iterator<String>() {
             private String line;
 
             private boolean over;
@@ -185,7 +186,7 @@ public class BufferedReader extends Reader {
                 line = null;
                 return read;
             }
-        });
+        }), Spliterator.ORDERED | Spliterator.NONNULL);
     }
 
     public String readLine() throws IOException {

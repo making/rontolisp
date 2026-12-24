@@ -7,6 +7,7 @@ import java.io.Serializable;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Spliterator;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 import rontolisp.internal.ObjectFlow;
@@ -121,7 +122,7 @@ public final class Pattern implements Serializable {
     // the pieces split gives, found when the stream is read
     public Stream<String> splitAsStream(CharSequence input) {
         String text = input.toString();
-        return ObjectFlow.over(() -> Arrays.asList(split(text, 0)).iterator(), null);
+        return ObjectFlow.told(ObjectFlow.over(() -> Arrays.asList(split(text, 0)).iterator(), null), Spliterator.ORDERED | Spliterator.NONNULL);
     }
 
     // The numbers of the named groups: a new map nothing changes at each call, as a JDK's.

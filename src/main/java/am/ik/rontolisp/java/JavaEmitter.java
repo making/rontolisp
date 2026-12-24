@@ -364,6 +364,12 @@ interface JavaEmitter {
 		boolean halvesPairs();
 
 		/**
+		 * Whether the program can tell which pairs a comparator of its own source is
+		 * asked about, and in what order.
+		 */
+		boolean comparisonsTold();
+
+		/**
 		 * Whether a control of the program can name a conversion: {@code h}, {@code g},
 		 * {@code a}, {@code t}, {@code f}, {@code e} or {@code c} of either case,
 		 * {@code Z} for a {@code %t} writing a zone's name ({@code %tZ}, {@code %tc}), or
@@ -401,6 +407,13 @@ interface JavaEmitter {
 		 * among them: a {@code TemporalAdjuster} of its own.
 		 */
 		boolean makesOwn(String supertype);
+
+		/**
+		 * Whether the program makes an instance of a class under the library's
+		 * {@code supertype} that a class of the program's own source, none of a library
+		 * it uses, gives an instance method of this name.
+		 */
+		boolean sourceGives(String supertype, String method);
 
 		/**
 		 * Whether the program reaches a method of the library's Java source, by its class

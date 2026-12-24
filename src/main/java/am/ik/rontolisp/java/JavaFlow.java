@@ -340,6 +340,42 @@ final class JavaFlow {
 	}
 
 	/**
+	 * The values the {@code return}s of a function's body give, as they are written: not
+	 * those of a function or a class inside it.
+	 */
+	static List<Expression> returned(@Nullable Statement body) {
+		List<Expression> values = new ArrayList<>();
+		returned(body, values);
+		return values;
+	}
+
+	private static void returned(@Nullable Statement statement, List<Expression> values) {
+		switch (statement) {
+			case Return exit when exit.value() != null -> values.add(exit.value());
+			case Block block -> block.statements().forEach(each -> returned(each, values));
+			case If branch -> {
+				returned(branch.then(), values);
+				returned(branch.otherwise(), values);
+			}
+			case While loop -> returned(loop.body(), values);
+			case DoWhile loop -> returned(loop.body(), values);
+			case For loop -> returned(loop.body(), values);
+			case ForEach loop -> returned(loop.body(), values);
+			case JavaSyntax.Labeled labeled -> returned(labeled.body(), values);
+			case JavaSyntax.Synchronized held -> returned(held.body(), values);
+			case Try attempt -> {
+				returned(attempt.body(), values);
+				attempt.catches().forEach(clause -> returned(clause.body(), values));
+				returned(attempt.finallyBlock(), values);
+			}
+			case JavaSyntax.Switch choice ->
+				choice.cases().forEach(arm -> arm.body().forEach(each -> returned(each, values)));
+			case null, default -> {
+			}
+		}
+	}
+
+	/**
 	 * What a compiler refuses of the flow of a class's bodies, or {@code null}: its
 	 * methods, its constructors with the initializers they run, its static
 	 * initialization, and those of the classes declared in it -- its member classes, and

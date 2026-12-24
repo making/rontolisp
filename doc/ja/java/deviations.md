@@ -284,14 +284,15 @@ rontolisp が割り当てる識別番号と、`Name@` にその番号の 16 進�
 大きくなります。`WeakHashMap` の null キーは最初にたどられます。JDK では、その位置は実行のたびに
 変わります。
 
-**32 要素以上のソートがコンパレータに比べさせる組は JDK と異なります。** そのようなソートは
-rontolisp 独自のマージソートであるため、呼び出しを数えたり表示したりするコンパレータには、別の組が
-別の回数で渡されます。答えが矛盾するコンパレータでは順序も異なり、JDK のソートなら
-`Comparison method violates its general contract!` で拒むことがあります。それ以外のコンパレータでは
-順序は JDK と同じです。32 要素未満のソートは、JDK と同じ組を同じ順に比べます。`TreeMap` と
-`TreeSet` が比べる組も JDK と同じですが、範囲のビュー（`subMap`、`headMap`、`tailMap`、`subSet`
-など）は異なります。ビューの `size()` は呼ぶたびに範囲の端を比べます。JDK のものは、マップが変わるまで
-1 度しか比べません。ビューの `keySet()` を通した削除が比べる組は JDK より少なくなります。
+**ライブラリのコンパレータに渡る組は JDK と異なることがあります。** プログラム自身のソースに、表示や
+計数や代入をするコンパレータ、または順序にならない答えを返すコンパレータ（`a > b ? 1 : -1`、
+`(int) (a - b)`）があれば、すべてのソートと `TreeMap` と `TreeSet` が JDK と同じ組を同じ順に比べ、
+ソートは JDK が拒むものを拒みます（`Comparison method violates its general contract!`）。それ以外の
+プログラムでは、32 要素以上のソートは rontolisp 独自のマージソートであり（wasm が 5〜13 KB
+小さくなります）、範囲のビュー（`subMap`、`headMap`、`tailMap`、`subSet` など）の `size()` は呼ぶたびに
+範囲の端を比べます。このとき順序は JDK と同じですが、比べる組は異なります。違いが見えるのは、数える
+コンパレータがライブラリのものである場合、数える関数を変数に入れてから `Comparator.comparing` に渡した
+場合、桁あふれする `a - b` が残す順序です。
 
 **マップのビューは呼ぶたびに作られます。** `keySet()`、`values()`、`entrySet()`、`descendingMap()` は
 新しいビューを返します。JDK のマップは毎回同じオブジェクトを返します。そのため
@@ -857,14 +858,16 @@ JDK にあるドメインのコンストラクタと、パーミッションは�
 `Gatherers.mapConcurrent` が結果を渡すのは、実行中のマッピングが上限の数に達したときと、
 ストリームが終わったときです。JDK は、終わった結果をそれより早く渡すことがあります。
 
-**ストリームの `spliterator()` が報告するのは、順序と大きさです。** 特性は `ORDERED` で、
-ストリームが要素数を知っている場合は `SIZED` と `SUBSIZED` が加わります。見積もりは、その
-要素数か `Long.MAX_VALUE` です。JDK は、段を通して追跡している内容も報告します。`DISTINCT`、
-`SORTED`、ソースの `NONNULL`、`IMMUTABLE`、`CONCURRENT` を報告し、`HashSet` のストリームには
-`ORDERED` を付けず、`filter` の後ではソースの見積もりを返します。また JDK の `sorted()` は、
-すでに整列しているストリーム（`IntStream.range`）では要素を先に取り出しません。ここでは
-取り出します。`StreamSupport.stream(s, false).spliterator()` は `s` ではなく、別の
-スプリッテレーターです。
+**すでに整列しているストリームも、`sorted()` は並べ替えます。** 自然順に並んでいるストリーム
+（`IntStream.range` や `TreeSet` のストリーム）の `sorted()` は、すべての要素を取り出してから
+最初の要素を渡します。セットのストリームの `distinct()` は、各要素のハッシュコードを求めます。
+JDK では、どちらも受け取った要素をそのまま渡します。ストリームに `spliterator()` を求める
+プログラムでは、`sorted()` と `distinct()` は JDK と同じ動作になり、スプリッテレーターも JDK と
+同じ内容を報告します。違いは 2 つです。`String.lines()` と `Files.lines` の見積もりは
+`Long.MAX_VALUE` です。`chars()`、`codePoints()` と、要素が 2 つ未満のビルダーのストリームは、
+`IMMUTABLE` を報告しません。独自の `spliterator()` を持つコレクションのうち、プログラム自身の
+ソースにあるものは、JDK と同じくその `spliterator()` からストリームを作ります。ライブラリーの
+ものは、イテレーターから作ります。
 
 **ホストへの問い合わせには決まった値を返します。** `Runtime.availableProcessors()` は 1 です。
 `System.getProperty` は `line.separator`、`file.separator`、`path.separator` と、エンコーディング

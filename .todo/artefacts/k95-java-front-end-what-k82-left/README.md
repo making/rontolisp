@@ -131,9 +131,10 @@ and by a JDK and compare the comparator's calls.
 |---|---|---|
 | `SortSeq.java`, `SortSeq2.java` | The settings: the count below which one run is made by insertion, the elements in a row that start the galloping, what leaving it adds, the invariant asked of the fourth run | 32, 7, 2, asked: 0 of 9,000 rounds differ (at 16: 891, 64: 874; 6: 949, 8: 894; 1: 3,092, 3: 3,090; not asked: 8) |
 | `SortSeq3.java`, `SortSeq4.java` | The natural order, a part of an array, `List.sort`, `Collections.sort`, `Stream.sorted`; comparators that contradict themselves; one that throws | The same calls; `IllegalArgumentException: Comparison method violates its general contract!` where a merge uses up the run it took out; the same array left |
-| `Sorting.java`, `SortLib.java` | That sort in the library's Java: the same calls as a JDK's, 12.3 to 15.3 KB of wasm (default), 4.9 to 6.8 (`size`) in every sorting program | Its part below 32 elements (`Arrays.merge`) |
+| `Sorting.java`, `SortLib.java` | That sort in the library's Java: the same calls as a JDK's, 12.3 to 15.3 KB of wasm (default), 4.9 to 6.8 (`size`) in every sorting program | All of it (`rontolisp.internal.Sorting`, the same text) where the program can tell the pairs, its part below 32 elements (`Arrays.merge`) elsewhere |
+| `told.py` | A program for each way a comparator tells what it is asked, and two whose comparators do not (2026-12-24) | Each prints a JDK's line; the two are the bytes they were |
 | `TreeSeq.java` | 440 seeded rounds of every member of a map and a set, the comparator's calls hashed | The red-black tree: 0 rounds differ |
-| `TreeViews.java` | The same of views | 57 of 2,351 lines differ (a range's cached size) |
+| `TreeViews.java` | The same of views | 57 of 2,351 lines differed (a range's cached size), none since `TreeMap.Counted` (2026-12-24) |
 | `Imm.java`, `ImmSet.java`, `OneEntry.java` | Every member of the lists, sets and maps nothing changes, with a null, a change that changes nothing, an iterator before `next()` | `Set.of` and `Map.of` refuse a null asked for, but for the entries of a map of none or many; an iterator's `remove()` and `set` before `next()`; one object for `List.of()`, `Set.of()`, `Map.of()` |
 
 wasm (Preview 1), default / `size`, B, before (`09ec775fa`) and after:
@@ -208,3 +209,18 @@ for their modifiers and `isSealed()`, raw / `gzip -9`, B: rest-controller's Work
 1,475,199 / 706,170 (`size`), its component 3,450,108 / 1,015,503 -> 3,450,165 / 1,015,538. The Boot Worker
 (`spring-boot-webmvc`) is 3,897,518 / 2,020,190 with all of the above from `infer/` on, 3,897,431 / 2,020,763
 before.
+
+## marks/ (2026-12-24, JDK 25.0.5.1)
+
+What the spliterator of a stream reports: programs written here, run under a JDK and on the four backends.
+
+| Probe | What it asks | Lines that differ, before -> after |
+|---|---|---|
+| `Marks.java` | 44 sources by 43 stages and chains of stages, 35 streams of numbers | 1,365 -> 3 of 1,927 |
+| `Chains.java` | 3,000 seeded chains over 36 sources, walked: what is reported before, while and after the elements are taken, and in which order the stages see them | 2,484 -> 50 of 3,000 |
+| `Prims.java` | Streams of numbers of no element and of more than a `long` counts; which hash codes `distinct()` of a set's stream asks | -> 0 of 39 |
+| `Rest.java` | The streams of `String`, `Pattern`, `Matcher`, `Scanner`, `BufferedReader`, `BitSet`, `Files`, the concurrent and the weak collections | -> 11 of 105 |
+
+The rules were read off `Marks.jdk.txt`: a model of eight stages over the marks of the source gave all of its
+1,892 lines of objects. `SzSplitAsked.java`, the one program that pays: 87,234 / 33,163 -> 91,595 / 34,480 B of
+wasm (default, raw / `gzip -9`), 62,651 / 30,063 -> 64,769 / 31,092 (`size`).

@@ -65,11 +65,20 @@ public final class LongFlow extends Flow implements LongStream {
         }
     }
 
+    // a source's stream, as ObjectFlow.told
+    public static native LongFlow told(LongFlow source, int marks);
+
+    static LongFlow marked(LongFlow source, int marks) {
+        Spliterator.OfLong own = new Walk(source, source.count, null, source.count == null ? marks & ~Marked.KNOWN : marks,
+                (marks & Spliterator.SUBSIZED) != 0);
+        return split(() -> own, own.characteristics(), false);
+    }
+
     public static LongFlow of(long[] array, int from, int to) {
         Ending ending = new Ending();
         int[] at = { from };
         long length = to - from;
-        return new LongFlow(new Origin(), ending, () -> length, () -> {
+        return told(new LongFlow(new Origin(), ending, () -> length, () -> {
             int i = at[0];
             if (i < to) {
                 at[0] = i + 1;
@@ -77,7 +86,7 @@ public final class LongFlow extends Flow implements LongStream {
             }
             ending.reached = true;
             return 0;
-        });
+        }), Spliterator.ORDERED | Spliterator.IMMUTABLE | Marked.KNOWN);
     }
 
     public static LongFlow range(long from, long to, boolean closed) {
@@ -86,7 +95,7 @@ public final class LongFlow extends Flow implements LongStream {
         boolean[] over = { closed ? from > to : from >= to };
         long length = over[0] ? 0 : to - from + (closed ? 1 : 0);
         // a range of more elements than a long counts is counted by running it
-        return new LongFlow(new Origin(), ending, length > 0 || over[0] ? () -> length : null, () -> {
+        return told(new LongFlow(new Origin(), ending, length > 0 || over[0] ? () -> length : null, () -> {
             if (over[0]) {
                 ending.reached = true;
                 return 0;
@@ -99,7 +108,7 @@ public final class LongFlow extends Flow implements LongStream {
                 at[0] = i + 1;
             }
             return i;
-        });
+        }), length > 0 ? Marked.RANGE : over[0] ? Marked.KNOWN : Marked.RANGE & ~Marked.CHANGED);
     }
 
     public static LongFlow iterated(long seed, LongPredicate more, LongUnaryOperator step) {
@@ -107,7 +116,7 @@ public final class LongFlow extends Flow implements LongStream {
         Ending ending = new Ending();
         long[] last = new long[1];
         boolean[] started = new boolean[1];
-        return new LongFlow(new Origin(), ending, null, () -> {
+        return told(new LongFlow(new Origin(), ending, null, () -> {
             long item = started[0] ? step.applyAsLong(last[0]) : seed;
             started[0] = true;
             if (more != null && !more.test(item)) {
@@ -116,12 +125,12 @@ public final class LongFlow extends Flow implements LongStream {
             }
             last[0] = item;
             return item;
-        });
+        }), Spliterator.ORDERED | Spliterator.NONNULL | Spliterator.IMMUTABLE);
     }
 
     public static LongFlow generated(LongSupplier supplier) {
         given(supplier);
-        return new LongFlow(new Origin(), new Ending(), null, () -> supplier.getAsLong());
+        return told(new LongFlow(new Origin(), new Ending(), null, () -> supplier.getAsLong()), Spliterator.IMMUTABLE);
     }
 
     // so many elements of a supplier, each asked for when the stream is read: the
@@ -129,7 +138,7 @@ public final class LongFlow extends Flow implements LongStream {
     public static LongFlow drawn(LongSupplier supplier, long size) {
         Ending ending = new Ending();
         long[] left = { size };
-        return new LongFlow(new Origin(), ending, () -> size, () -> {
+        return told(new LongFlow(new Origin(), ending, () -> size, () -> {
             long n = left[0];
             if (n == 0) {
                 ending.reached = true;
@@ -137,10 +146,16 @@ public final class LongFlow extends Flow implements LongStream {
             }
             left[0] = n - 1;
             return supplier.getAsLong();
-        });
+        }), Spliterator.NONNULL | Spliterator.IMMUTABLE | Marked.KNOWN);
     }
 
     public static LongFlow concat(LongStream a, LongStream b) {
+        if (Flow.marked()) {
+            Two own = new Two(a.spliterator(), b.spliterator());
+            LongFlow both = split(() -> own, own.characteristics(), false);
+            both.joining((LongFlow) a, (LongFlow) b);
+            return both;
+        }
         LongFlow first = entered(a);
         LongFlow second = entered(b);
         LongPull head = first.pull;
@@ -157,6 +172,25 @@ public final class LongFlow extends Flow implements LongStream {
             }
             return tail.next();
         });
+    }
+
+    private static final class Two extends Joined<Long, Spliterator.OfLong> implements Spliterator.OfLong {
+
+        Two(Spliterator.OfLong first, Spliterator.OfLong second) {
+            super(first, second);
+        }
+
+        public boolean tryAdvance(LongConsumer action) {
+            if (!passed && first.tryAdvance(action)) {
+                return true;
+            }
+            passed = true;
+            return second.tryAdvance(action);
+        }
+
+        public Spliterator.OfLong trySplit() {
+            return null;
+        }
     }
 
     // a stream another stream reads: it is asked here, once
@@ -177,8 +211,11 @@ public final class LongFlow extends Flow implements LongStream {
     }
 
     public LongStream unordered() {
+        if (Flow.marked() && !holds(Spliterator.ORDERED)) {
+            return this;
+        }
         link();
-        return new LongFlow(origin, ending, count, pull);
+        return new LongFlow(Flow.marked() ? marks(Spliterator.ORDERED | Spliterator.SORTED, 0) : origin, ending, count, pull);
     }
 
     public LongStream onClose(Runnable handler) {
@@ -206,7 +243,7 @@ public final class LongFlow extends Flow implements LongStream {
         link();
         LongPull pull = this.pull;
         Ending ending = this.ending;
-        return new LongFlow(origin, ending, count, () -> {
+        return new LongFlow(Flow.marked() ? others() : origin, ending, count, () -> {
             long item = pull.next();
             return ending.reached ? 0 : mapper.applyAsLong(item);
         });
@@ -217,7 +254,7 @@ public final class LongFlow extends Flow implements LongStream {
         link();
         LongPull pull = this.pull;
         Ending ending = this.ending;
-        return new ObjectFlow<U>(origin, ending, count, () -> {
+        return new ObjectFlow<U>(Flow.marked() ? others() : origin, ending, count, () -> {
             long item = pull.next();
             return ending.reached ? null : mapper.apply(item);
         });
@@ -228,7 +265,7 @@ public final class LongFlow extends Flow implements LongStream {
         link();
         LongPull pull = this.pull;
         Ending ending = this.ending;
-        return new IntFlow(origin, ending, count, () -> {
+        return new IntFlow(Flow.marked() ? others() : origin, ending, count, () -> {
             long item = pull.next();
             return ending.reached ? 0 : mapper.applyAsInt(item);
         });
@@ -239,7 +276,7 @@ public final class LongFlow extends Flow implements LongStream {
         link();
         LongPull pull = this.pull;
         Ending ending = this.ending;
-        return new DoubleFlow(origin, ending, count, () -> {
+        return new DoubleFlow(Flow.marked() ? others() : origin, ending, count, () -> {
             long item = pull.next();
             return ending.reached ? 0 : mapper.applyAsDouble(item);
         });
@@ -253,7 +290,7 @@ public final class LongFlow extends Flow implements LongStream {
         Ending flat = new Ending();
         Held<LongFlow> inner = new Held<>();
         within(origin, inner);
-        return new LongFlow(origin, flat, null, () -> {
+        return new LongFlow(Flow.marked() ? others() : origin, flat, null, () -> {
             for (;;) {
                 LongFlow in = inner.value;
                 if (in != null) {
@@ -316,7 +353,7 @@ public final class LongFlow extends Flow implements LongStream {
         link();
         LongPull pull = this.pull;
         Ending ending = this.ending;
-        return fed(origin, ending, to -> {
+        return fed(Flow.marked() ? others() : origin, ending, to -> {
             long item = pull.next();
             if (!ending.reached) {
                 mapper.accept(item, to);
@@ -329,7 +366,7 @@ public final class LongFlow extends Flow implements LongStream {
         LongPull pull = this.pull;
         Ending ending = this.ending;
         HashSet<Long> met = new HashSet<>();
-        return new LongFlow(origin, ending, null, () -> {
+        return new LongFlow(Flow.marked() ? others() : origin, ending, null, () -> {
             for (;;) {
                 long item = pull.next();
                 if (ending.reached || met.add(item)) {
@@ -342,6 +379,12 @@ public final class LongFlow extends Flow implements LongStream {
     // every element is taken when the first is asked for
     public LongStream sorted() {
         link();
+        if (Flow.marked()) {
+            if (holds(Spliterator.SORTED)) {
+                return new LongFlow(origin, ending, count, pull);
+            }
+            marks(0, Spliterator.ORDERED | Spliterator.SORTED);
+        }
         Ending sorted = new Ending();
         Held<long[]> held = new Held<>();
         int[] at = new int[1];
@@ -411,6 +454,9 @@ public final class LongFlow extends Flow implements LongStream {
 
     public LongStream skip(long n) {
         atLeastZero(n);
+        if (Flow.marked() && n == 0) {
+            return this;
+        }
         link();
         LongPull pull = this.pull;
         Ending ending = this.ending;
@@ -661,7 +707,7 @@ public final class LongFlow extends Flow implements LongStream {
     public DoubleStream asDoubleStream() {
         link();
         LongPull pull = this.pull;
-        return new DoubleFlow(origin, ending, count, () -> pull.next());
+        return new DoubleFlow(Flow.marked() ? marks(Spliterator.DISTINCT, 0) : origin, ending, count, () -> pull.next());
     }
 
     public Stream<Long> boxed() {
@@ -692,7 +738,8 @@ public final class LongFlow extends Flow implements LongStream {
         LongConsumer take = item -> taken[0] = item;
         Count count = (characteristics & Spliterator.SIZED) == 0 ? null
                 : () -> supplied(source, supplier).getExactSizeIfKnown();
-        LongFlow flow = new LongFlow(new Origin(), ending, count, () -> {
+        Origin origin = Flow.marked() ? new Marked(characteristics, () -> supplied(source, supplier)) : new Origin();
+        LongFlow flow = new LongFlow(origin, ending, count, () -> {
             if (supplied(source, supplier).tryAdvance(take)) {
                 return taken[0];
             }
@@ -727,8 +774,9 @@ public final class LongFlow extends Flow implements LongStream {
     }
 
     public Spliterator.OfLong spliterator() {
+        Spliterator.OfLong own = (Spliterator.OfLong) own();
         link();
-        return new Walk(this, count, null, marks(), true);
+        return own != null ? own : new Walk(this, count, estimate(), marks(), false);
     }
 
     private static final class Walk extends Walked<Long> implements Spliterator.OfLong {
@@ -745,6 +793,9 @@ public final class LongFlow extends Flow implements LongStream {
 
         public boolean tryAdvance(LongConsumer action) {
             given(action);
+            if (Flow.marked() && ending.reached) {
+                return false;
+            }
             long item = pull.next();
             if (!took(ending)) {
                 return false;

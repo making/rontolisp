@@ -612,6 +612,9 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	private final Map<Method, Effects> methodEffects = new LinkedHashMap<>();
 
+	/** What the comparators of the program's own source do. */
+	private final JavaComparisons comparisons = new JavaComparisons();
+
 	/** The static initialization of each class: its forms, in the class's order. */
 	private final Map<JavaClass, List<LispVal>> staticInits = new LinkedHashMap<>();
 
@@ -1126,7 +1129,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * of a library method one of the program's own classes reaches in one step.
 	 */
 	private boolean directlyReached() {
-		return this.unit.source().origin() == JavaClass.Origin.PROGRAM
+		return this.unit.source().program()
 				|| this.reaching != null && this.classes.directlyReached.contains(this.reaching);
 	}
 
@@ -1301,7 +1304,7 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	/** Whether a run's own file, the tests', is being lowered: its functions mark. */
 	private boolean marking() {
-		return this.suite != null && this.unit.source().origin() == JavaClass.Origin.PROGRAM;
+		return this.suite != null && this.unit.source().program();
 	}
 
 	/**
@@ -2265,6 +2268,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 		}
 		this.effects.calls.add(method);
+		this.comparisons.calls(method);
 		reach(method);
 	}
 
@@ -2289,7 +2293,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	private void reach(Method method) {
-		if (isPartial(method.owner) && this.unit.source().origin() == JavaClass.Origin.PROGRAM) {
+		if (isPartial(method.owner) && this.unit.source().program()) {
 			this.classes.directlyReached.add(method);
 		}
 		if (method.emitter == null && isPartial(method.owner)) {
@@ -2312,7 +2316,7 @@ final class JavaLowering implements JavaEmitter.Context {
 					&& this.classes.reachedOutside.add(member)) {
 				this.classes.changed();
 			}
-			if (!this.classes.annotationsRead && this.unit.source().origin() == JavaClass.Origin.PROGRAM
+			if (!this.classes.annotationsRead && this.unit.source().program()
 					&& (method.name.equals("getAnnotation") || method.name.equals("getDeclaredAnnotation"))
 					&& (method.owner.name.equals(CLASS)
 							|| method.owner.name.equals("java.lang.reflect.AnnotatedElement"))) {
@@ -2712,7 +2716,9 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 			}
 			if (!more) {
-				more = lowerTrees() || reasked(this.questions);
+				more = lowerTrees();
+				noteComparisons();
+				more |= reasked(this.questions);
 			}
 		}
 	}
@@ -3776,6 +3782,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		Effects saved = this.effects;
 		this.effects = new Effects();
 		this.methodEffects.put(method, this.effects);
+		JavaComparisons.Body compared = this.comparisons.entered(method);
 		this.scopes.push(new Scope(null));
 		List<LispVal> parameters = new ArrayList<>();
 		if (!method.isStatic) {
@@ -3784,6 +3791,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		List<Local> bound = bindParameters(method);
 		parameters.addAll(symbols(bound));
 		LispVal body = framed(() -> functionBody(Objects.requireNonNull(written.body())));
+		this.comparisons.left(compared);
 		LispSymbol name = JavaNames.function(method);
 		// the check of an assertion that may be a soft one: its body is a function of its
 		// own, called by what hands a failure of it to the assertion's collector
@@ -4043,6 +4051,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		Effects saved = this.effects;
 		this.effects = new Effects();
 		this.methodEffects.put(constructor, this.effects);
+		JavaComparisons.Body compared = this.comparisons.entered(constructor);
 		this.scopes.push(new Scope(null));
 		List<Local> bound = bindParameters(constructor);
 		List<LispSymbol> parameters = symbols(bound);
@@ -4117,6 +4126,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		finally {
 			this.currentConstructor = savedConstructor;
 		}
+		this.comparisons.left(compared);
 		this.targets.addAll(savedTargets);
 		this.frames.pop();
 		this.scopes.pop();
@@ -6094,7 +6104,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	private Typed constantString(String value) {
-		if (!this.classes.halfWritten && this.unit.source().origin() == JavaClass.Origin.PROGRAM
+		if (!this.classes.halfWritten && this.unit.source().program()
 				&& value.codePoints().anyMatch(code -> code >= 0xD800 && code < 0xE000)) {
 			this.classes.halfWritten = true;
 			this.classes.changed();
@@ -6882,7 +6892,7 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	@Override
 	public void takesUnits() {
-		if (!this.classes.textSplit && this.unit.source().origin() == JavaClass.Origin.PROGRAM) {
+		if (!this.classes.textSplit && this.unit.source().program()) {
 			this.classes.textSplit = true;
 			this.classes.changed();
 		}
@@ -6890,7 +6900,7 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	/** Notes that a text or an object is made of one {@code char} here. */
 	private void tellsUnit() {
-		if (!this.classes.unitTold && this.unit.source().origin() == JavaClass.Origin.PROGRAM) {
+		if (!this.classes.unitTold && this.unit.source().program()) {
 			this.classes.unitTold = true;
 			this.classes.changed();
 		}
@@ -6900,6 +6910,21 @@ final class JavaLowering implements JavaEmitter.Context {
 	public boolean halvesPairs() {
 		return asked("halvesPairs", () -> this.classes.session || this.classes.halfWritten || this.classes.unitTold
 				&& (this.classes.textSplit || this.classes.reachedMembers.contains(JavaIntrinsics.UNITS)));
+	}
+
+	private static final String COMPARISONS = "comparisonsTold";
+
+	@Override
+	public boolean comparisonsTold() {
+		return asked(COMPARISONS, () -> this.classes.session || this.classes.comparisonsTold);
+	}
+
+	/** Notes what the comparators lowered so far do, where the library asked. */
+	private void noteComparisons() {
+		if (!this.classes.comparisonsTold && this.questions.containsKey(COMPARISONS) && this.comparisons.told()) {
+			this.classes.comparisonsTold = true;
+			this.classes.changed();
+		}
 	}
 
 	@Override
@@ -7338,6 +7363,27 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	@Override
+	public boolean sourceGives(String supertype, String method) {
+		return asked("sourceGives " + supertype + "." + method, () -> {
+			if (this.classes.session) {
+				return true;
+			}
+			JavaClass above = this.classes.library(supertype);
+			for (JavaClass candidate : this.classes.all()) {
+				if (!isLibrary(candidate) && isMade(candidate) && candidate.isSubclassOf(above)) {
+					for (JavaClass at = candidate; at != null && !isLibrary(at); at = at.superclass) {
+						if (at.isProgram()
+								&& at.methods.stream().anyMatch(own -> !own.isStatic && own.name.equals(method))) {
+							return true;
+						}
+					}
+				}
+			}
+			return false;
+		});
+	}
+
+	@Override
 	public boolean reaches(String member) {
 		return asked("reaches " + member, () -> this.classes.session || this.classes.reachedMembers.contains(member));
 	}
@@ -7545,8 +7591,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	public void setsProperty(@Nullable String key) {
 		boolean more = key == null ? !this.classes.setsAnyProperty : this.classes.propertiesSet.add(key);
 		this.classes.setsAnyProperty |= key == null;
-		if (key == null && this.unit.source().origin() == JavaClass.Origin.PROGRAM
-				&& !this.classes.setsProgramAnyProperty) {
+		if (key == null && this.unit.source().program() && !this.classes.setsProgramAnyProperty) {
 			this.classes.setsProgramAnyProperty = true;
 			more = true;
 		}
@@ -7650,7 +7695,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		List<JavaClass> refused = new ArrayList<>();
 		for (JavaClass candidate : this.classes.all()) {
 			if (!candidate.isAbstract && isMade(candidate) && (any || candidate.isSubclassOf(through))) {
-				(under(candidate, "java.lang.Cloneable") ? copied : refused).add(candidate);
+				(candidate.isUnder("java.lang.Cloneable") ? copied : refused).add(candidate);
 			}
 		}
 		if (refused.isEmpty()) {
@@ -9435,8 +9480,10 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 				LispVal element = call("aref", stabilized(JavaForms.knownArray(type, array.form()), stable, bindings),
 						stabilized(at.form(), stable, bindings));
-				return new Place(type.element(), elementRead(type.element(), element),
-						value -> call("setf", element, elementStored(type.element(), value)), bindings);
+				return new Place(type.element(), elementRead(type.element(), element), value -> {
+					this.comparisons.stores();
+					return call("setf", element, elementStored(type.element(), value));
+				}, bindings);
 			}
 			default:
 				throw error(expression.pos(), "unexpected type; required: variable, found: value");
@@ -9461,6 +9508,9 @@ final class JavaLowering implements JavaEmitter.Context {
 					&& field.initializer == null && (field.isStatic || object == THIS);
 			if (field.form != null || read.constant() != null || (field.isFinal && !constructed)) {
 				throw error(pos, "cannot assign a value to final variable " + field.name);
+			}
+			if (field.isStatic || object != THIS || this.constructing != field.owner) {
+				this.comparisons.stores();
 			}
 			if (!field.isStatic) {
 				if (isVolatile(field)) {
@@ -10888,6 +10938,30 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * its value is still to be found there: what the body gives is told to it
 	 */
 	private Typed lambda(Lambda lambda, @Nullable JavaType expected, @Nullable Inference inference) {
+		return functionValue(lambda, expected, () -> loweredLambda(lambda, expected, inference));
+	}
+
+	/**
+	 * A lambda or a method reference, what it does noted where the program's own source
+	 * writes it ({@link JavaComparisons}).
+	 */
+	private Typed functionValue(Expression written, @Nullable JavaType expected, Supplier<Typed> lowered) {
+		if (!this.unit.source().program()) {
+			return lowered.get();
+		}
+		JavaComparisons.Body around = this.comparisons.entered(written);
+		try {
+			return lowered.get();
+		}
+		finally {
+			this.comparisons.left(written, around);
+			if (expected instanceof ClassType target && target.declaration().isUnder(JavaComparisons.COMPARATOR)) {
+				this.comparisons.compares(written);
+			}
+		}
+	}
+
+	private Typed loweredLambda(Lambda lambda, @Nullable JavaType expected, @Nullable Inference inference) {
 		Descriptor function = functional(expected);
 		if (function == null) {
 			presentTarget(expected);
@@ -11080,6 +11154,11 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * which is evaluated once, where the reference stands.
 	 */
 	private Typed methodReference(JavaSyntax.MethodReference reference, @Nullable JavaType expected,
+			@Nullable Inference inference) {
+		return functionValue(reference, expected, () -> loweredReference(reference, expected, inference));
+	}
+
+	private Typed loweredReference(JavaSyntax.MethodReference reference, @Nullable JavaType expected,
 			@Nullable Inference inference) {
 		int pos = reference.pos();
 		Descriptor function = functional(expected);
@@ -11429,29 +11508,6 @@ final class JavaLowering implements JavaEmitter.Context {
 		};
 	}
 
-	/** Whether a statement holds a {@code return} of a value that is its function's. */
-	private static boolean returnsValue(@Nullable Statement statement) {
-		return switch (statement) {
-			case null -> false;
-			case Return exit -> exit.value() != null;
-			case Block block -> block.statements().stream().anyMatch(JavaLowering::returnsValue);
-			case If branch -> returnsValue(branch.then()) || returnsValue(branch.otherwise());
-			case While loop -> returnsValue(loop.body());
-			case DoWhile loop -> returnsValue(loop.body());
-			case For loop -> returnsValue(loop.body());
-			case ForEach loop -> returnsValue(loop.body());
-			case JavaSyntax.Labeled labeled -> returnsValue(labeled.body());
-			case JavaSyntax.Synchronized held -> returnsValue(held.body());
-			case Try attempt -> returnsValue(attempt.body())
-					|| attempt.catches().stream().anyMatch(clause -> returnsValue(clause.body()))
-					|| returnsValue(attempt.finallyBlock());
-			case JavaSyntax.Switch block -> block.cases()
-				.stream()
-				.anyMatch(written -> written.body().stream().anyMatch(JavaLowering::returnsValue));
-			default -> false;
-		};
-	}
-
 	/**
 	 * Whether a lambda's body can be a function of a kind: one giving a value, or one
 	 * giving none.
@@ -11464,7 +11520,8 @@ final class JavaLowering implements JavaEmitter.Context {
 							&& (unary.operator().equals("++") || unary.operator().equals("--")));
 		}
 		Block block = Objects.requireNonNull(lambda.block());
-		return isVoid ? !returnsValue(block) : returnsValue(block) || exits(block);
+		boolean returns = !JavaFlow.returned(block).isEmpty();
+		return isVoid ? !returns : returns || exits(block);
 	}
 
 	/** Whether each lambda met so far gives no value, where that was looked for. */
@@ -23833,7 +23890,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private static boolean programClass(JavaClass declaration) {
 		return !declaration.intrinsic && declaration.declaration != null && declaration.source != null
-				&& declaration.source.origin() == JavaClass.Origin.PROGRAM;
+				&& declaration.source.program();
 	}
 
 	/**
@@ -24945,6 +25002,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		Resolved resolved = resolve(accessible(candidates), site, explicit, call.arguments(), expected,
 				"method " + call.name(), in, pos);
 		Method method = resolved.method();
+		this.comparisons.names(method, call.arguments());
 		if (namesClass(method) && resolved.arguments().get(0).constant() instanceof String named) {
 			if (method.isStatic) {
 				literalForName(named);
@@ -25201,7 +25259,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private void acquires(Method method, @Nullable Expression target, JavaType type, LispVal call) {
 		if (this.suspended && LOCK_TAKING.contains(method.name)
-				&& under(method.owner, "java.util.concurrent.locks.Lock")) {
+				&& method.owner.isUnder("java.util.concurrent.locks.Lock")) {
 			this.resumable.acquired.put(call, lockOf(target, type));
 		}
 	}
@@ -26821,30 +26879,11 @@ final class JavaLowering implements JavaEmitter.Context {
 			return lowered;
 		}
 		if (variable(name.identifier(), name.pos(), true) instanceof LocalRef(Local local)
-				&& local.type instanceof ClassType type && (under(type.declaration(), "java.util.Iterator")
-						|| under(type.declaration(), "java.util.Enumeration"))) {
+				&& local.type instanceof ClassType type && (type.declaration().isUnder("java.util.Iterator")
+						|| type.declaration().isUnder("java.util.Enumeration"))) {
 			(asks ? this.resumable.asks : this.resumable.takes).put(lowered.form(), local.key);
 		}
 		return lowered;
-	}
-
-	/**
-	 * Whether a class is the class of a name or under it, asked of the classes above it
-	 * alone: the question reads no class into the table.
-	 */
-	private static boolean under(JavaClass declaration, String name) {
-		if (declaration.name.equals(name)) {
-			return true;
-		}
-		if (declaration.superclass != null && under(declaration.superclass, name)) {
-			return true;
-		}
-		for (JavaClass implemented : declaration.interfaces) {
-			if (under(implemented, name)) {
-				return true;
-			}
-		}
-		return false;
 	}
 
 	/** A method of no argument the enhanced {@code for} calls: of a class, by name. */
