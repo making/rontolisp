@@ -20,13 +20,17 @@ formats). Left, by what programs name:
   fails (UTC's and GMT's names and every offset are there). java.text's names are
   java.time's (`dates/ZoneWords.out`: 100 of 25,280 differ, the three-letter ids' root
   `zzzz`), so writing is a native bridge to `java.time.format.ZoneNames.name` by the zone's
-  id and `DST_OFFSET != 0`. Decide by measuring first what it costs: every program making a
-  `SimpleDateFormat` asks the default zone and so holds every region, and the names of all
-  of them (not measured; `zone-names.txt` is 174 KB before a program's cut) would come with
-  any pattern that may name `z` -- Jackson's RFC 1123 pattern does, in the Spring Boot
-  Worker. A question over the patterns a program gives (`JavaLowering.namesPattern`'s kind,
-  for `SimpleDateFormat`'s constructors and `applyPattern`) keeps the others out. Reading
-  needs the region a JDK reads a name as: its default zone's names first, then the order of
+  id and `DST_OFFSET != 0` (a three-letter id's names are its region's, but the root's in
+  full, an offset). What it costs: every program making a `SimpleDateFormat` asks the
+  default zone and so holds every region, and the names of all of them would come with any
+  pattern that may name `z`. A `DateTimeFormatter` writing `z` beside one writing none, every
+  region held, is +11,943 B raw / +3,693 gzip -9 of a Preview 1 module, the part's code
+  included (2026-12-25). The three Spring Workers would pay it: `ServletWebRequest`'s and
+  Jackson's RFC 1123 patterns are constants naming `z`, so a question over the patterns a
+  program gives (`JavaLowering.namesPattern`'s kind, for `SimpleDateFormat`'s constructors
+  and `applyPattern`) spares only programs whose patterns name none. Weigh it against
+  `.todo/p77` (a Worker's default zone can only be GMT). Reading needs the region a JDK
+  reads a name as: its default zone's names first, then the order of
   `DateFormatSymbols.getZoneStrings` (632 rows of 7), which `zone-names.txt` does not hold.
 - **A week year read** (`Y`), `GregorianCalendar.setWeekDate` and `getWeeksInWeekYear`:
   `dates/Edges3.out`'s `week year` lines (the week date wins over the month and the day; a
