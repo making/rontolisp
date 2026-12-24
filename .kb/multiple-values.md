@@ -152,8 +152,10 @@ SELECTIVE -- an unconditional spill would tax the hottest built-ins on every cal
   excepted. `multiple-value-prog1` needs no walk.
 - **A `return`, `return-from` or `throw` anywhere** (`settleExits`, compile paths): its value leaves
   however deep the exit sits (trivia's `match` returns from inside a `tagbody`; serapeum's `href`
-  is an early return). Quoted data is skipped. The value is settled as a tail -- a single value
+  is an early return). The value is settled as a tail -- a single value, a bare exit's nil too,
   CLEARS -- and a `%nlx-catch` (a block a cross-lambda exit leaves) is a block to the tail walk.
+  The walk goes by POSITION (`exitPart`): a variable, a `case` key or a clause head NAMED `return` or
+  `throw` is no exit (`(let ((return 5)) ...)` did not compile). Quoted data and `defmacro` are skipped.
   **Trap**: without either, a `return-from` out of an `flet`, or the normal exit of its block,
   passes on what the caller's arguments published (`(funcall (values f nil nil) 1)` answered
   `(-2 NIL NIL)`: 44 ANSI `misc` tests once their `compile` was compiled ahead). Pinned by ci-spec
@@ -197,22 +199,41 @@ case and its three backend-test copies.
 **Invariant: once a function body's tail has run, the channel holds that body's extra values. The
 channel is read only by a consumer that cleared it first and then ran a settled form, so a publish
 in a non-tail position never reaches a consumer.** `LispMacroExpander.settleTail` classifies a tail:
-- **Passes values along, untouched**: a `values` tail; a call of any operator that is not a `cl`
-  function name; `funcall`/`apply`/`eval`/`multiple-value-call`/`multiple-value-prog1`; the `cl`
-  functions answering several values here (`passesMultipleValues`, pinned against the prelude
-  source by `LispPreludeLibraryTest`), the standard generic functions a program's methods answer for
-  among them (`make-load-form` answers two values by definition) but not `slot-unbound` and
-  `slot-missing`, of which the caller uses the primary value alone (CLHS). A LITERAL designator is
-  classified by its name.
-  `rontolisp:await` too (`.kb/async-await.md`, "Multiple values").
+- **Passes values along, untouched**: a `values` tail; `funcall`/`apply`/`eval`/
+  `multiple-value-call`/`multiple-value-prog1`; the functions answering several values here, `cl`'s
+  and the natives' (`passesMultipleValues`), the standard generic functions a program's methods
+  answer for among them (`make-load-form` answers two values by definition) but not `slot-unbound`
+  and `slot-missing`, of which the caller uses the primary value alone (CLHS); a call of a name the
+  walk does not know -- a user's, a local or a library function, whose own tail settled the channel.
+  A LITERAL designator is classified by its name. `rontolisp:await` too (`.kb/async-await.md`,
+  "Multiple values").
 - **One value, cleared**: atoms and constructing forms get `clearBefore`; any other `cl` function
-  call, the assignment macros (a `setf` whose last place, or a `shiftf` whose first, is a
-  `(values ...)` place aside: one value a place, CLHS 5.1.2.3), the definers, `format`/
-  `error`/..., `rontolisp::%async-run` get `clearAfter` (an argument or a callback may have
-  published), or `clearBefore` when the operator is in `QUIET_OPERATORS` and every argument is quiet
-  -- a structure's reader and predicate bodies among them (as internal helpers they passed an
-  argument's values on; ci-spec
-  `a-structure-reader-or-predicate-answers-one-value-from-a-function-tail`). `while`, `tagbody` and
+  call -- the ones the expander rewrites in line (`typep`, `format`, `make-instance`:
+  `PackageRegistry.isInlineExpandedClFunction`) and every `c[ad]+r` included --, the assignment
+  macros, the definers get `clearAfter` (an argument or a callback may have published), or
+  `clearBefore` when the operator is in `QUIET_OPERATORS` and every argument is quiet.
+- **A native a backend lowers where it is called is one value too** (`macro/SingleValuedNatives`:
+  every row of `NativeCallShapes`/`InternalCallShapes`, `java:`, `ffi:` and a list of the rest). No
+  function tail stands behind it, so left unknown it hands on what an argument, or a form in front
+  of it, published (`(progn (values 8 9) (rontolisp:version))`; a structure's reader and predicate:
+  ci-spec `a-structure-reader-or-predicate-answers-one-value-from-a-function-tail`). Whether it
+  publishes is the interpreter's `LispFunction.passesValues`; `LispPreludeLibraryTest` compares the
+  two for every native and every prelude defun, so a new one is caught there.
+- **A kernel lowered in place of a library function** (`vec:`, `linalg:`, `geom:` under `--simd`,
+  `--blas`, `--gpu`): the function's tail would have cleared, and only the backend knows it is not
+  called, so the backend clears behind the kernel (`settleKernelCall`). Pinned by the ci-spec rows of
+  `vec-kernels-cross-backend`, `linalg-package-cross-backend`, `geom-solids-cross-backend` (`--simd`)
+  and `JvmSimdAccelCompilerTest`.
+- **`(setf (values ...) form)`, `time` and the `do-symbols` family answer every value** where they can
+  escape: the walk makes the expansion that publishes (`setfAnsweringValues`,
+  `expandTimeAnsweringEveryValue`), anywhere else the extra values would be a list consed for
+  nothing. The interpreter always makes it. A `shiftf` whose first place is a `(values ...)` place
+  hands on that place's old values.
+- **A symbol macro is substituted in front of the walks** (`substituteSymbolMacrolets`,
+  `with-accessors` too): to them a name is a variable, one value, and the name may stand for
+  `(values 1 2)`. The interpreter wraps a consumer's producer that spells a global one in a
+  `symbol-macrolet` of nothing (`readingSymbolMacros`).
+- `while`, `tagbody` and
   a result-less `dotimes` whose body names no nil-block exit get `clearAfterStatement` (an exit out
   skips the clear and keeps its own values). **A `dotimes` whose body may `return` gets a cleared nil
   as its RESULT form instead**: its own nil block takes the `return`, so a clear behind the whole
@@ -222,10 +243,9 @@ in a non-tail position never reaches a consumer.** `LispMacroExpander.settleTail
 - **Tails of their own, settled each**: bodies of the binding/block forms -- a `block` or `catch` is
   never single for sure, its value may come through an exit fired anywhere inside (ironclad's
   `loop ... finally (return (values a b c))`) --, `if` (a missing else is a cleared nil), the
-  protected form, exit values, `handler-case` and `restart-case` parts, `typecase` clauses.
-  `with-simple-restart` is never single (its restart answers `(values nil t)`), and neither is
-  `invoke-restart` (a `restart-bind` function's values). `cond`/`case`/`and`/`or`/`when`/`dolist`/
-  `loop`/`prog1`/`do-symbols`/`time`/... are EXPANDED first -- only the expansion shows a `cond`'s
+  protected form, exit values, `handler-case` parts, `restart-case` clauses, `typecase` clauses.
+  `with-simple-restart` is a block too: its restart answers `(values nil t)`. `cond`/`case`/`and`/`or`/
+  `when`/`dolist`/`do-symbols`/`loop`/`prog1`/... are EXPANDED first -- only the expansion shows a `cond`'s
   fall-through nil or a `prog1`'s temporary -- while `dotimes` keeps its form (the wasm counted loop
   and the JVM typed loop read it).
 - Where it runs: every top-level `defun` (`settleDefunTails`, gated on `usesMv` -- a consumer-free
@@ -236,13 +256,18 @@ in a non-tail position never reaches a consumer.** `LispMacroExpander.settleTail
   its shape because the macro-time purity walks read stored bodies), `PUBLISH_AND_CLEAR`, `CLEAR`.
 - Every rebuild carries the original's source position (`SourceProvenance.inherit`,
   [[source-positions]] "Half 2"; `RontoLispCliTest.aMalformedFormKeepsItsLineWhenTheProgramAlsoTriggersALibrarySplice`).
+- **Trap: a recognizer of a body's shape has to read a settled tail** (`LispMacroExpander.clearedForm`
+  peels both clears). One that does not falls back without a word: the start-up image's instance maker
+  ([startup-image.md](startup-image.md)) cost 621 B of hello-servlet's Worker that way.
 - Residue, by construction: a program REDEFINING a `cl` function to answer several values is
-  classified by the name (one value); a `macrolet` expansion is produced after the walk; an operator
-  the walk does not know passes values along -- the leak-safe direction (a stale publish may travel,
-  never a value lost).
+  classified by the name (one value).
 - Cost: a program without a multiple-value operator is byte-identical. With one, the settled
   `let`-temporary tail costs nothing measurable on the JVM, and on wasm the same as a bare tail once
   the generic helpers' i31 head landed (`.kb/wasm-int-fusion.md`).
+- **The clears left in a wasm module are not worth joining** (2026-12-24, hello-clack, whose consumers
+  sit behind the funcall dispatcher): 943 at `--optimize=size` in 699 of 3,311 functions, 1,875 by
+  default, 4 B each; hoisting one out of both arms of an `if`, moved up over code that touches
+  neither the channel nor a call, joins 20 and 146 of them.
 
 ## A store no consumer reads (wasm-GC)
 **Invariant: on wasm-GC (every `--optimize` level but `off`), a store to the channel goes when
@@ -364,11 +389,12 @@ the `AwaitValuesMatrix.CONCURRENT_PROGRAM` tests; `JvmExportTest#theFirstThreadT
 `mv-producer-lambda-tail` ci-spec case), `evalMultipleValueConsumerClearsTheSpillChannel`,
 `evalValuesAtTopLevelIgnoresValuesPassedAsAnArgument`,
 `evalMultipleValueChannelIsExactInSingleValueContexts`);
-`LispPreludeLibraryTest.everyPreludeDefunOfAClFunctionThatAnswersSeveralValuesIsKnownToTheTailDiscipline`;
+`LispPreludeLibraryTest.everyFunctionThatAnswersSeveralValuesIsKnownToTheTailDiscipline`;
 `RontoLispCliTest.theSchemeReplEchoesThroughTheSchemePrinter`, `ClPpcreE2eTest` (`(scan "abc"
 "xyz")` is `(NIL)` on every leg); `RontoLispCliTest.replEchoesEveryValueOnItsOwnLine`;
 `JvmLispCompilerTest.compileAndRun*` and `WasmLispCompilerIntegrationTest` twins
-(`*MultipleValueChannelIsExactInSingleValueContexts` is the shared matrix); ci-spec
+(`*MultipleValueChannelIsExactInSingleValueContexts` is the shared matrix, one program:
+`MultipleValueContextsFixture`); ci-spec
 `multiple-values-core`, `multiple-values-single-value-contexts` (SBCL's answers),
 `floor-family-function-object` (+ `evalFloorFamilyFunctionObject*` and twins),
 `unwind-protect-values` (adds `--component`), `mv-producer-function-return` (its

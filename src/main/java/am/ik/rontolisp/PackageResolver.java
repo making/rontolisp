@@ -3482,8 +3482,9 @@ public final class PackageResolver {
 				// immutable at run time, so the answer cannot change -- unless the
 				// program can delete one of its own.
 				boolean mutable = this.runtimePackagesMutable || referencesRuntimePackageMutation(cons, false);
-				if (found != null && !(this.programDeletesPackages && !PackageRegistry.isBuiltinPackageName(found))
-						|| found == null && !mutable) {
+				boolean deletable = this.programDeletesPackages && found != null && !"keyword".equals(found)
+						&& !PackageRegistry.isBuiltinPackageName(found);
+				if (found != null ? !deletable : !mutable) {
 					return SourceProvenance.inherit(cons, found == null ? LispNil.INSTANCE
 							: quotedSymbol(":" + found.toUpperCase(java.util.Locale.ROOT)));
 				}
@@ -5416,33 +5417,58 @@ public final class PackageResolver {
 	 * the qualifier of an accessible symbol without a registry. Read AFTER
 	 * {@link #resolveProgram}, over the RESOLVED program: the correction lists are
 	 * computed for every package-qualified symbol that occurs in it, against every
-	 * registered package, by asking {@link #printsBare} the same question the interpreter
-	 * asks at print time -- so the two agree on every symbol the program spells, and a
-	 * symbol interned at run time follows the structural rule alone.
+	 * registered package it can make current, by asking {@link #printsBare} the same
+	 * question the interpreter asks at print time -- so the two agree on every symbol the
+	 * program spells, and a symbol interned at run time follows the structural rule
+	 * alone.
 	 * @param resolvedProgram the resolved top-level forms
+	 * @param packages the packages the program can make current
 	 * @return the table, in a deterministic order
 	 */
-	public synchronized SymbolPrintTable symbolPrintTable(List<LispVal> resolvedProgram) {
-		java.util.SequencedMap<String, List<String>> rows = new java.util.LinkedHashMap<>();
-		java.util.SequencedMap<String, List<String>> extra = new java.util.LinkedHashMap<>();
-		java.util.SequencedMap<String, List<String>> excluded = new java.util.LinkedHashMap<>();
+	public synchronized SymbolPrintTable symbolPrintTable(List<LispVal> resolvedProgram, CurrentPackages packages) {
 		java.util.Set<String> occurring = new java.util.LinkedHashSet<>();
 		// Nil and t reach the printer from anywhere, spelled or not.
 		java.util.Set<String> printableBare = new java.util.LinkedHashSet<>(List.of("NIL", "T"));
 		for (LispVal form : resolvedProgram) {
 			collectQualifiedSymbols(form, occurring);
-			collectPrintableBareSymbols(form, printableBare);
+			collectPrintableBareSymbols(form, printableBare, false);
 		}
 		List<String> clUserSymbols = printableBare.stream()
 			.filter(name -> !PackageRegistry.isClMemberName(name))
 			.toList();
 		java.util.Set<String> clUserSymbolSet = java.util.Set.copyOf(clUserSymbols);
+		boolean runtimePackages = packages.any() && this.runtimePackagesMutable;
+		List<String> clPackages = new ArrayList<>();
 		List<String> noClPackages = new ArrayList<>();
+		if (packages.named().contains(CurrentPackages.KEYWORD)) {
+			noClPackages.add(CurrentPackages.KEYWORD);
+		}
+		java.util.SequencedMap<String, List<String>> rows = new java.util.LinkedHashMap<>();
+		java.util.SequencedMap<String, List<String>> extra = new java.util.LinkedHashMap<>();
+		java.util.SequencedMap<String, List<String>> excluded = new java.util.LinkedHashMap<>();
 		java.util.SequencedMap<String, List<String>> bareExtra = new java.util.LinkedHashMap<>();
 		java.util.SequencedMap<String, List<String>> bareExcluded = new java.util.LinkedHashMap<>();
 		String savedPackage = current();
 		try {
+			List<String> reachable = new ArrayList<>();
 			for (String pkg : new java.util.TreeSet<>(this.registry.designatorTable().values())) {
+				LispPackage registered = this.registry.get(pkg);
+				String key = pkg.toUpperCase(java.util.Locale.ROOT);
+				boolean named = packages.named().contains(key);
+				if (registered == null || !named && !packages.any() && !LispNames.CL_USER_PKG.equals(key)) {
+					continue;
+				}
+				reachable.add(pkg);
+				setCurrent(pkg);
+				if (readsStandardNames(pkg, registered)) {
+					clPackages.add(key);
+				}
+				else if (named || !PackageRegistry.isBuiltinPackageName(pkg)) {
+					noClPackages.add(key);
+				}
+			}
+			boolean readsNoCl = runtimePackages || !noClPackages.isEmpty();
+			for (String pkg : reachable) {
 				LispPackage registered = this.registry.get(pkg);
 				if (registered == null) {
 					continue;
@@ -5455,7 +5481,9 @@ public final class PackageResolver {
 					}
 				}
 				String key = pkg.toUpperCase(java.util.Locale.ROOT);
-				rows.put(key, List.copyOf(row));
+				if (row.size() > 1 || !pkg.equals(key)) {
+					rows.put(key, List.copyOf(row));
+				}
 				setCurrent(pkg);
 				List<String> extraHere = new ArrayList<>();
 				List<String> excludedHere = new ArrayList<>();
@@ -5480,10 +5508,10 @@ public final class PackageResolver {
 				if (!excludedHere.isEmpty()) {
 					excluded.put(key, List.copyOf(excludedHere));
 				}
-				boolean readsCl = readsStandardNames(pkg, registered);
-				if (!readsCl) {
-					noClPackages.add(key);
-				}
+				boolean readsCl = clPackages.contains(key);
+				// Nothing asks what a standard name reads in a built-in package the
+				// program never names.
+				boolean unasked = !readsNoCl && !readsCl;
 				// What a package may read differently from the rule: a spelled symbol, a
 				// standard name it imports or shadows, and, past cl's own users, any
 				// standard name another package hands it.
@@ -5498,14 +5526,16 @@ public final class PackageResolver {
 				List<String> bareExtraHere = new ArrayList<>();
 				List<String> bareExcludedHere = new ArrayList<>();
 				for (String name : candidates) {
-					boolean rule = clUserSymbolSet.contains(name) ? LispNames.CL_USER_PKG.equals(pkg)
-							: readsCl || !PackageRegistry.isStandardName(name)
-									|| PackageRegistry.isClLambdaListKeyword(name) || LispNames.QUOTE.equals(name);
+					boolean clUserSymbol = clUserSymbolSet.contains(name);
+					if (unasked && !clUserSymbol) {
+						continue;
+					}
+					boolean rule = clUserSymbol ? LispNames.CL_USER_PKG.equals(pkg) : readsCl
+							|| !PackageRegistry.isStandardName(name) || PackageRegistry.readsClInEveryPackage(name);
 					// cl-user's name holding a colon or starting with a double quote is
 					// asked by its own spelling
-					boolean truth = printsBare(
-							clUserSymbolSet.contains(name) && !name.isEmpty() && LispSymbol.needsClUserFrame(name)
-									? LispSymbol.clUserSpelling(name) : name);
+					boolean truth = printsBare(clUserSymbol && !name.isEmpty() && LispSymbol.needsClUserFrame(name)
+							? LispSymbol.clUserSpelling(name) : name);
 					if (truth && !rule) {
 						bareExtraHere.add(name);
 					}
@@ -5520,12 +5550,28 @@ public final class PackageResolver {
 					bareExcluded.put(key, List.copyOf(bareExcludedHere));
 				}
 			}
+			boolean standardNames = !noClPackages.isEmpty() && packages.unspelledNames();
+			clPackages.remove(LispNames.CL_USER_PKG);
+			return new SymbolPrintTable(rows, extra, excluded, clUserIsPristine(),
+					readsNoCl ? List.copyOf(clPackages) : List.of(), List.copyOf(noClPackages), runtimePackages,
+					standardNames, readsNoCl && !standardNames ? printableStandardSymbols(resolvedProgram) : List.of(),
+					clUserSymbols, bareExtra, bareExcluded);
 		}
 		finally {
 			setCurrent(savedPackage);
 		}
-		return new SymbolPrintTable(rows, extra, excluded, clUserIsPristine(), List.copyOf(noClPackages), clUserSymbols,
-				bareExtra, bareExcluded);
+	}
+
+	/**
+	 * The standard names a program that prints no name it does not spell can print; a
+	 * stream's rendering spells its own.
+	 */
+	private static List<String> printableStandardSymbols(List<LispVal> resolvedProgram) {
+		java.util.Set<String> names = new java.util.LinkedHashSet<>(List.of("NIL", "T", "STREAM"));
+		for (LispVal form : resolvedProgram) {
+			collectPrintableBareSymbols(form, names, true);
+		}
+		return names.stream().filter(PackageRegistry::isStandardName).toList();
 	}
 
 	/**
@@ -5546,11 +5592,16 @@ public final class PackageResolver {
 	}
 
 	/**
-	 * Every bare symbol the printer can meet from this form: spelled in quoted data, or
-	 * naming a structure, class or condition, whose instances print the name.
+	 * Every bare symbol the printer can meet from this form: spelled in quoted data or a
+	 * literal, or naming a structure, class or condition, whose instances print the name.
+	 * @param printed whether a datum a call only compares with is left out: no such call
+	 * hands it on, so a printed name is spelled elsewhere too
 	 */
-	private static void collectPrintableBareSymbols(LispVal form, java.util.Set<String> into) {
+	private static void collectPrintableBareSymbols(LispVal form, java.util.Set<String> into, boolean printed) {
 		if (!(form instanceof LispCons cons)) {
+			if (form instanceof LispArray || form instanceof LispStructLiteral || form instanceof LispCircularLiteral) {
+				collectBareSymbols(form, into);
+			}
 			return;
 		}
 		if (cons.car() instanceof LispSymbol op && cons.cdr() instanceof LispCons rest) {
@@ -5563,34 +5614,41 @@ public final class PackageResolver {
 					LispVal named = rest.car() instanceof LispCons options ? options.car() : rest.car();
 					collectBareSymbols(named, into);
 				}
+				case LispNames.EQ, LispNames.EQL, LispNames.EQUAL, LispNames.TYPEP -> {
+					if (printed) {
+						for (LispVal cur = rest; cur instanceof LispCons cell; cur = cell.cdr()) {
+							if (!(cell.car() instanceof LispCons quote && quote.car() instanceof LispSymbol head
+									&& LispNames.QUOTE.equals(head.name()))) {
+								collectPrintableBareSymbols(cell.car(), into, true);
+							}
+						}
+						return;
+					}
+				}
 				default -> {
 				}
 			}
 		}
 		for (LispVal cur = form; cur instanceof LispCons cell; cur = cell.cdr()) {
-			collectPrintableBareSymbols(cell.car(), into);
+			collectPrintableBareSymbols(cell.car(), into, printed);
 		}
 	}
 
 	private static void collectBareSymbols(LispVal datum, java.util.Set<String> into) {
-		if (datum instanceof LispSymbol sym) {
-			String name = sym.name();
-			String framed = LispSymbol.framedClUserMember(name);
-			if (framed != null) {
-				into.add(framed);
+		LispTrees.anyDatumNode(datum, node -> {
+			if (node instanceof LispSymbol sym) {
+				String name = sym.name();
+				String framed = LispSymbol.framedClUserMember(name);
+				if (framed != null) {
+					into.add(framed);
+				}
+				else if (!sym.isKeyword() && !name.startsWith("#:") && !PackageRegistry.isClInternal(name)
+						&& PackageRegistry.splitQualified(name) == null) {
+					into.add(name);
+				}
 			}
-			else if (!sym.isKeyword() && !name.startsWith("#:") && !PackageRegistry.isClInternal(name)
-					&& PackageRegistry.splitQualified(name) == null) {
-				into.add(name);
-			}
-			return;
-		}
-		for (LispVal cur = datum; cur instanceof LispCons cell; cur = cell.cdr()) {
-			collectBareSymbols(cell.car(), into);
-			if (!(cell.cdr() instanceof LispCons) && !(cell.cdr() instanceof LispNil)) {
-				collectBareSymbols(cell.cdr(), into);
-			}
-		}
+			return false;
+		});
 	}
 
 	/**

@@ -1434,6 +1434,21 @@ class WasmLispCompilerTest {
 	}
 
 	@Test
+	void aStartUpImagesInstanceMakerIsATableThoughItsTailsAreSettled() {
+		// WasmStartupDecoder reads the tags off the halves the image's writer makes, and
+		// in a program with a multiple-value consumer -- every Java program -- each tail
+		// clears the channel around its instance. A shape it does not read is compiled as
+		// it stands, without a word: some 30 B a tag, 56 KB of Spring Boot's Worker.
+		String program = """
+				(defstruct sta a)
+				(defstruct stb a b)
+				(defun rontolisp::%startup-new (k) (if (< k 1) (%obj-new '|%struct-STA|) (%obj-new '|%struct-STB|)))
+				(print (multiple-value-list (rontolisp::%startup-new 1)))
+				""";
+		assertThat(compile(program).length).isLessThan(compile(program.replace("%startup-new", "%startup-nex")).length);
+	}
+
+	@Test
 	void aConsAccessSiteIsOneCallAtTheSizeLevelAndReadsAPlainLocalInPlaceOtherwise() {
 		// The three spellings of a (car x) site (.kb/cons-access-runtime.md), pinned as
 		// byte budgets on one site in statement position (its value dropped): under
@@ -2062,15 +2077,20 @@ class WasmLispCompilerTest {
 	}
 
 	@Test
-	void anInternalFunctionIsNamedOnceForItsTwoSpellings() {
-		// _lookup matches interned OFFSETS, and a run-time intern can be handed
-		// PKG:NAME for the internal PKG::NAME: _intern_sym answers the function's own
-		// name, so neither the registry nor the function cells hold the other. One per
-		// internal function of a library: 21 KB of hello-ningle's Worker.
+	void aNameOfAPackageIsHeldOnceForItsTwoSpellings() {
+		// A symbol is its interned OFFSET, and a run-time intern can be handed PKG:NAME
+		// for the internal PKG::NAME, or the other way round for an exported name:
+		// _intern_sym answers the program's own symbol, so neither the registry and the
+		// function cells nor a class designator's tables hold the other. One per
+		// internal function of a library was 21 KB of hello-ningle's Worker, one per
+		// class and type name another 20 KB.
 		String pkg = """
-				(defpackage :geo (:use :cl))
+				(defpackage :geo (:use :cl) (:export #:ring))
 				(in-package :geo)
+				(defvar *unit* 7)
 				(defun helper (x) (* x 2))
+				(defclass shape () ())
+				(deftype ring () '(integer 0 9))
 				(in-package :cl-user)
 				""";
 		for (String program : List.of("(defvar *f* 'geo::helper) (print (funcall *f* 4))",
@@ -2078,10 +2098,15 @@ class WasmLispCompilerTest {
 						(defun f (p) (intern "HELPER" p))
 						(setf (symbol-function (f :geo)) (lambda (x) x))
 						(print (geo::helper 4))
+						""", """
+						(defun f (name) (intern (concatenate 'string "GEO:" name)))
+						(print (list (funcall (f "HELPER") 4) (symbol-value (f "*UNIT*")) (make-instance (f "SHAPE"))
+						             (typep 4 (f ":RING"))))
 						""")) {
 			byte[] module = compileUnshaken(pkg + program);
 			assertThat(occurrences(module, "GEO::HELPER")).as(program).isEqualTo(1);
-			assertThat(occurrences(module, "GEO:HELPER")).as(program).isZero();
+			assertThat(List.of("GEO:HELPER", "GEO:*UNIT*", "GEO:SHAPE", "GEO::RING")).as(program)
+				.allMatch(other -> occurrences(module, other) == 0);
 		}
 	}
 

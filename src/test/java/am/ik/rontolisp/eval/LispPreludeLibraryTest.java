@@ -1,5 +1,7 @@
 package am.ik.rontolisp.eval;
 
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -653,27 +655,44 @@ class LispPreludeLibraryTest {
 	}
 
 	@Test
-	void everyPreludeDefunOfAClFunctionThatAnswersSeveralValuesIsKnownToTheTailDiscipline() {
-		// The compile paths clear the multiple-value channel after a tail call of a cl
-		// FUNCTION, by name (.kb/multiple-values.md, "A tail settles the channel"), so
-		// a prelude defun of a cl name that answers other than one value -- a (values)
-		// or a (values a b ...) anywhere in its body -- must be listed in
-		// LispMacroExpander.passesMultipleValues, or its extra values die at every
-		// caller's tail.
-		List<String> unlisted = new ArrayList<>();
+	void everyFunctionThatAnswersSeveralValuesIsKnownToTheTailDiscipline() {
+		// The compile paths clear the multiple-value channel after a tail call of a
+		// function that answers one value, by name (.kb/multiple-values.md, "A tail
+		// settles the channel"), so a prelude defun of a cl name that answers other than
+		// one value -- a (values) or a (values a b ...) anywhere in its body -- must be
+		// listed in LispMacroExpander.passesMultipleValues, or its extra values die at
+		// every caller's tail.
+		List<String> misread = new ArrayList<>();
 		for (String entry : LispPreludeLibrary.names()) {
 			List<LispVal> forms = new ArrayList<>(LispPreludeLibrary.formsFor(entry));
-			forms.addAll(LispPreludeLibrary.formsFor(entry, true));
+			forms.addAll(LispPreludeLibrary.interpreterFormsFor(entry));
 			for (LispVal form : forms) {
 				String name = definitionName(form);
 				if (name != null && am.ik.rontolisp.PackageRegistry.isClFunctionName(name)
 						&& mentionsValuesOtherThanOne(form)
 						&& !am.ik.rontolisp.macro.LispMacroExpander.passesMultipleValues(name)) {
-					unlisted.add(name);
+					misread.add(name);
 				}
 			}
 		}
-		assertThat(unlisted).isEmpty();
+		assertThat(misread).isEmpty();
+		// A native says it itself (LispFunction.passesValues), and no defun's tail
+		// settles
+		// the channel behind one: it is known for one value exactly when it answers one,
+		// or
+		// its call hands on what a form before it published. A syntactic producer is
+		// walked
+		// as such; the MOP's entry points are defuns of a compiled program.
+		Environment global = new LispEvaluator(new PrintStream(new ByteArrayOutputStream())).globalEnvironment();
+		for (String name : global.functionNames()) {
+			if (global.lookupFunctionOrNull(name) instanceof am.ik.rontolisp.LispFunction function
+					&& !am.ik.rontolisp.macro.LispMacroExpander.isSyntacticMultipleValueProducerName(name)
+					&& !name.contains("CLOSER-MOP:")
+					&& am.ik.rontolisp.macro.LispMacroExpander.answersOneValue(name) == function.passesValues()) {
+				misread.add(name);
+			}
+		}
+		assertThat(misread).isEmpty();
 	}
 
 	// rename-file's truenames bring probe-file's walk of the links with them, 8.7 KB of a
@@ -691,6 +710,8 @@ class LispPreludeLibraryTest {
 				"(defun f (x) (etypecase x (symbol x) ((or pathname string) (rename-file x \"b\") x)))",
 				"(defun f (x) (ignore-errors (rename-file x \"b\")) x)",
 				"(defun f (l) (loop for x in l do (rename-file x \"b\")))",
+				"(defun f () (print '((a . 1) (b . 2))) (with-open-file (s (rename-file \"a\" \"b\")) (read-line s)))",
+				"(defparameter *x* (rename-file \"a\" \"b\"))",
 				"(defun f (x) (handler-case (rename-file x \"b\") (file-error () nil)) x)",
 				"(mapc #'rename-file (list \"a\"))")) {
 			assertThat(splicedNames(reader + single)).as(single).contains("RENAME-FILE").doesNotContain("PROBE-FILE");
@@ -700,6 +721,7 @@ class LispPreludeLibraryTest {
 				"(defun f (x) (flet ((g (y) (rename-file y \"b\"))) (g x)))",
 				"(defun f (x) (cond ((stringp x) (print x) (rename-file x \"b\"))))",
 				"(defun f (l) (loop for x in l return (rename-file x \"b\")))",
+				"(defun f (l) (dolist (list l (rename-file \"a\" \"b\")) (print list)))",
 				"(defun f (x) (block nil (when x (return (rename-file x \"b\"))) (print x)))",
 				"(let (a b) (setf (values a b) (rename-file \"a\" \"b\")) (print b))", "(print (mapcar #'rename-file '(\"a\") '(\"b\")))",
 				"(handler-case (rename-file \"a\" \"b\") (:no-error (a b c) (print (list a b c))))")) {

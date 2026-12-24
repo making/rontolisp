@@ -100,8 +100,10 @@ an external, or an imported one — and `pkg:name` / `pkg::name` otherwise;
 prints as `HELPER`, and from `cl-user` as `MYPKG::HELPER`. A standard symbol
 printed from a package that reads its name as another symbol prints as
 `COMMON-LISP:name`, a `cl-user` symbol outside `cl-user` as
-`COMMON-LISP-USER::name`. One gap on the compile paths: a `cl-user` symbol interned
-under a computed name, which no form of the program spells, prints bare.
+`COMMON-LISP-USER::name`. Nothing but a keyword is accessible in `KEYWORD`, so
+binding `*package*` to `(find-package :keyword)` prints every other symbol in full.
+One gap on the compile paths: a `cl-user` symbol interned under a computed name,
+which no form of the program spells, prints bare under a package that uses `cl`.
 
 ## User-defined packages (`defpackage`)
 

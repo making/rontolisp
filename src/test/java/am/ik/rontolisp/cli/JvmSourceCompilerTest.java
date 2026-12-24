@@ -147,12 +147,11 @@ class JvmSourceCompilerTest {
 
 	@Test
 	void aLiteralFormTheCompilePathsRefuseIsLeftToTheCompiledEval() throws Exception {
-		// The first eval's structure refers to a variable a form around it binds, which
-		// the compile paths refuse below the top level: that one site runs through the
-		// compiled eval, which has no defstruct, and the other is still compiled ahead.
-		// What the first compile warned is printed once.
+		// The first eval's class has a slot option the compile paths refuse: that one
+		// site runs through the compiled eval, which has no defclass, and the other is
+		// still compiled ahead. What the first compile warned is printed once.
 		String source = """
-				(print (handler-case (eval '(let ((d 1)) (defstruct cap (x d)))) (error () :left-to-eval)))
+				(print (handler-case (eval '(let ((d 1)) (defclass cap () ((x :no-such d))))) (error () :left-to-eval)))
 				(print (eval '(defstruct kept (x (no-such-fn)))))
 				(print (kept-p (make-kept :x 1)))
 				""";

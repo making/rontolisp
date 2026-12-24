@@ -559,6 +559,21 @@ final class WasmExprCompiler {
 		compileConsLocated(cons, ctx, tail);
 	}
 
+	/**
+	 * Clears the {@code %mv-spill} channel behind a kernel called in place of a library
+	 * function: the function's tail would have, and the tail walk leaves its call alone
+	 * ({@link LispMacroExpander#settleMvTail}).
+	 */
+	private static void settleKernelCall(WasmLispCompiler.Ctx ctx) {
+		Integer channel = ctx.globalIndices.get(LispNames.MV_SPILL);
+		if (channel != null) {
+			ctx.writer.write(Instruction.REF_NULL);
+			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.write(Instruction.SET_GLOBAL);
+			ctx.writer.writeUnsignedLeb128(channel);
+		}
+	}
+
 	private static void compileConsLocated(LispCons cons, WasmLispCompiler.Ctx ctx, boolean tail) {
 		LispVal head = cons.car();
 		// A dotted tail is only meaningful as data (inside quote); in call position it
@@ -622,6 +637,7 @@ final class WasmExprCompiler {
 			// helpers instead of the scalar vec.lisp defun of the same name.
 			if (ctx.simd && WasmVecSimdCompiler.handles(sym.name())) {
 				WasmVecSimdCompiler.compile(sym.name(), cons, ctx);
+				settleKernelCall(ctx);
 				return;
 			}
 			// --simd: the fifteen accelerated linalg: kernels. Unlike vec:, each call is
@@ -630,6 +646,7 @@ final class WasmExprCompiler {
 			// scalar linalg.lisp defun over the same locals.
 			if (ctx.simd && WasmLinalgSimdCompiler.handles(sym.name())) {
 				WasmLinalgSimdCompiler.compile(sym.name(), cons, ctx);
+				settleKernelCall(ctx);
 				return;
 			}
 			PackageRegistry.QualifiedName qn = sym.qualifiedName();
@@ -1486,8 +1503,9 @@ final class WasmExprCompiler {
 			// The printer's accessibility question (CLHS 22.1.3.3.1), answered from
 			// the
 			// table baked in at compile time (.kb/pretty-printer.md).
-			case LispNames.SYMBOL_PRINT_BARE_P_INTERNAL ->
-				compileExpansion(LispMacroExpander.expandSymbolPrintBareP(cons, ctx.symbolPrintTable), ctx, tail);
+			case LispNames.SYMBOL_PRINT_BARE_P_INTERNAL -> compileExpansion(
+					LispMacroExpander.expandSymbolPrintBareP(cons, ctx.symbolPrintTable, ctx.functions::containsKey),
+					ctx, tail);
 			case LispNames.HOME_SPELLING_INTERNAL -> compileExpansion(((LispCons) cons.cdr()).car(), ctx, tail);
 			case LispNames.SYMBOL_PRINT_PREFIX_INTERNAL -> compileExpansion(
 					LispMacroExpander.expandSymbolPrintPrefix(cons, ctx.symbolPrintTable, ctx.functions::containsKey),

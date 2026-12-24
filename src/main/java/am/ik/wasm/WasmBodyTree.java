@@ -138,7 +138,7 @@ final class WasmBodyTree {
 		/** The opcode that opens it, 0 for the function's. */
 		final int op;
 
-		final List<ValType> params;
+		List<ValType> params;
 
 		List<ValType> results;
 
@@ -182,6 +182,18 @@ final class WasmBodyTree {
 			Frame frame = new Frame(op, List.of(), results);
 			frame.body.addAll(body);
 			return new Node(new Instr(op, -1, 0), null, frame, NOWHERE);
+		}
+
+		/**
+		 * Has it take values, of the operand stack where it begins.
+		 * @param types the values' types
+		 * @param type the index of the type of its parameters and results
+		 */
+		void takes(List<ValType> types, int type) {
+			ByteArrayOutputStream index = new UnsynchronizedByteArrayOutputStream();
+			WasmSections.writeS(index, type);
+			this.params = types;
+			this.type = index.toByteArray();
 		}
 
 		/** Gives it other results, and no parameters. */
@@ -418,6 +430,20 @@ final class WasmBodyTree {
 	byte[] write() {
 		ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();
 		out.write(this.entry, 0, this.code);
+		return write(out);
+	}
+
+	/**
+	 * Writes the body behind other locals.
+	 * @param declared the types of the locals, the parameters excluded
+	 */
+	byte[] write(List<ValType> declared) {
+		ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();
+		WasmCodeModel.writeLocals(out, declared);
+		return write(out);
+	}
+
+	private byte[] write(ByteArrayOutputStream out) {
 		this.root.depth = 0;
 		write(out, this.root.body, 0);
 		out.write(Instruction.END);

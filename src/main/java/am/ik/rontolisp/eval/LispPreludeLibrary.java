@@ -542,9 +542,17 @@ public final class LispPreludeLibrary {
 				(defun macro-function (symbol &optional environment)
 				  (%macro-fn symbol nil))
 				""");
-		// The write of a (setf macro-function) the program runs: an alist macro-function
-		// reads first (UserMacroExpander.emitMacroFunctionTable). Same refusals, in the
-		// same order and words, as LispEvaluator.writeMacroFunction.
+		// The write of a macro function the program runs -- a (setf macro-function), a
+		// defmacro below the top level or an eval'd one: an alist macro-function reads
+		// first (MACRO_WRITES_SOURCES), and the compiled eval ahead of its functions.
+		// Same refusals, in the same order and words, as
+		// LispEvaluator.writeMacroFunction. %written-macro is the macro function a form's
+		// operator names when macroexpand[-1] runs: a macro the eval'd macrolet around
+		// the
+		// form binds, by the environment _eval hands a macro function (its alist,
+		// .kb/eval-runtime.md), else a written one. %unbind-macro is what fmakunbound and
+		// (setf symbol-function) do to a name's macro: gone, one the compile consumed
+		// included, so its entry stays with no function.
 		SOURCES.put(LispNames.SET_MACRO_FUNCTION, """
 				(defvar %macro-function-writes% nil)
 				(defun %set-macro-function (symbol function)
@@ -567,6 +575,25 @@ public final class LispPreludeLibrary {
 				        (setq %macro-function-writes%
 				              (cons (cons symbol function) %macro-function-writes%))))
 				  function)
+				(defun %written-macro (name environment)
+				  (let ((local (if (consp environment)
+				                   (assoc name (cdr (assoc '%eval-macros environment)))
+				                   nil)))
+				    (if local
+				        (let ((expander (cdr local)))
+				          (lambda (form environment)
+				            (declare (ignore environment))
+				            (funcall expander form)))
+				        (cdr (assoc name %macro-function-writes%)))))
+				(defun %unbind-macro (name)
+				  (if (symbolp name)
+				      (let ((written (assoc name %macro-function-writes%)))
+				        (if written
+				            (rplacd written nil)
+				            (setq %macro-function-writes%
+				                  (cons (cons name nil) %macro-function-writes%))))
+				      nil)
+				  name)
 				""");
 		// compiler-macro-function: nil for every name in a program without a compiler
 		// macro; UserMacroExpander overrides it with the program's own table, answering
@@ -2414,6 +2441,26 @@ public final class LispPreludeLibrary {
 				      (let ((%rmi-sym (intern (concatenate 'string (%string (car %rmi-e)) "::" %rmi-name))))
 				        (rplaca (nthcdr 3 %rmi-e) (cons (list %rmi-name %rmi-sym :internal) (cadddr %rmi-e)))
 				        %rmi-sym)))
+				""");
+		// The printer's question of a runtime package. cl's externals (979 names, 2 ms on
+		// WASM through %runtime-external-find) are the caller's to answer, and t is asked
+		// in the place of nil, which that lookup answers for a name it does not find.
+		SOURCES.put(LispNames.RUNTIME_PACKAGE_READS_P_INTERNAL, """
+				(defun %runtime-package-reads-p (%rpr-pkg %rpr-x %rpr-standard)
+				  (let ((%rpr-e (%runtime-package-find %rpr-pkg)))
+				    (if %rpr-e
+				        (let* ((%rpr-s (if (stringp %rpr-x) (intern %rpr-x) %rpr-x))
+				               (%rpr-n (%symbol-name %rpr-s))
+				               (%rpr-hit (assoc %rpr-n (cadddr %rpr-e) :test #'string=)))
+				          (if %rpr-hit
+				              (eq (cadr %rpr-hit) %rpr-s)
+				              (find-if (lambda (%rpr-u)
+				                         (if (eq %rpr-u :cl)
+				                             %rpr-standard
+				                             (eq (%runtime-external-find %rpr-u (if %rpr-s %rpr-n "T"))
+				                                 (or %rpr-s t))))
+				                       (cadr %rpr-e))))
+				        nil)))
 				""");
 		// The member-table mutations behind export / unexport / import /
 		// shadowing-import / shadow / unintern / use-package / unuse-package on a
@@ -6105,6 +6152,10 @@ public final class LispPreludeLibrary {
 				        (setq %rfs-index (- (+ %rfs-start (file-position %rfs-s)) %rfs-kept))))
 				    (values %rfs-value %rfs-index)))
 				""");
+		SOURCES.put(LispNames.READ_LINE_FULL_INTERNAL, """
+				(defun %read-line-full (stream eof-error-p eof-value)
+				  (read-line stream eof-error-p eof-value))
+				""");
 		// The compiled one-argument read-from-string under a true *read-suppress* (CLHS
 		// 2.2): read's scan over the string, which delimits and builds nothing, so a
 		// token
@@ -6765,6 +6816,49 @@ public final class LispPreludeLibrary {
 	 */
 	private static final Map<String, String> READTABLE_SOURCES = new LinkedHashMap<>();
 
+	/**
+	 * The entries a program that writes a macro function when it runs
+	 * ({@link LispNames#SET_MACRO_FUNCTION}) gets in another form: what it wrote answers
+	 * first. The function of a macro only the compile knew cannot expand, but it can be
+	 * installed under another name: handed a form of that name, it answers the same form
+	 * of its own.
+	 */
+	private static final Map<String, String> MACRO_WRITES_SOURCES = Map.of(LispNames.MACRO_FN_INTERNAL, """
+			(defun %%macro-fn (symbol names)
+			  (let ((written (assoc symbol %%macro-function-writes%%)))
+			    (cond (written (cdr written))
+			          ((or (member symbol names) (member symbol '(%s)))
+			           (lambda (form environment)
+			             (if (and (consp form) (not (eq (car form) symbol)))
+			                 (cons symbol (cdr form))
+			                 (%%macro-expander-stub form environment))))
+			          (t nil))))
+			""".formatted(nameTable(PackageRegistry.runtimeMacroNames())), LispNames.MACROEXPAND, """
+			(defun macroexpand (form &optional environment)
+			  (let ((written (if (consp form) (%written-macro (car form) environment) nil)))
+			    (cond (written (values (macroexpand (funcall written form environment) environment) t))
+			          ((and (consp form) (macro-function (car form)))
+			           (error "macroexpand: a compiled program cannot expand a macro at run time"))
+			          (t (values form nil)))))
+			""", LispNames.MACROEXPAND_1, """
+			(defun macroexpand-1 (form &optional environment)
+			  (let ((written (if (consp form) (%written-macro (car form) environment) nil)))
+			    (cond (written (values (funcall written form environment) t))
+			          ((and (consp form) (macro-function (car form)))
+			           (error "macroexpand-1: a compiled program cannot expand a macro at run time"))
+			          (t (values form nil)))))
+			""");
+
+	/**
+	 * {@link #MACRO_WRITES_SOURCES} of a program that writes a compiler macro
+	 * ({@link LispNames#SET_COMPILER_MACRO_FUNCTION}).
+	 */
+	private static final Map<String, String> COMPILER_MACRO_WRITES_SOURCES = Map.of(LispNames.COMPILER_MACRO_FUNCTION,
+			"""
+					(defun compiler-macro-function (name &optional environment)
+					  (cdr (assoc name %compiler-macro-function-writes%)))
+					""");
+
 	static {
 		READTABLE_ARMS.put(LispNames.READ,
 				"(%rtr-read (or stream *standard-input*) eof-error-p eof-value recursive-p nil)");
@@ -6988,6 +7082,17 @@ public final class LispPreludeLibrary {
 	}
 
 	/**
+	 * The functions of the standard this library defines for a program that names them.
+	 * @return their names
+	 */
+	public static java.util.Set<String> standardFunctions() {
+		return SOURCES.keySet()
+			.stream()
+			.filter(PackageRegistry::isClFunctionName)
+			.collect(java.util.stream.Collectors.toUnmodifiableSet());
+	}
+
+	/**
 	 * The functions of this library the interpreter answers itself, with a Java function
 	 * bound to the name before any program runs: the package operators and walks over its
 	 * live registry, and what it has no reason to run as Lisp. An entry's spliced
@@ -7064,25 +7169,34 @@ public final class LispPreludeLibrary {
 		});
 	}
 
-	private static final Map<String, List<LispVal>> WIDE_CACHE = new ConcurrentHashMap<>();
-
 	/**
-	 * {@link #formsFor(String)} for the interpreter, or for a program that needs the
-	 * entry's wide form ({@link #wideEntries}): an entry {@link #READTABLE_ARMS},
-	 * {@link #READTABLE_SOURCES} or {@link #VALUES_SOURCES} names in that form, any other
-	 * as it is.
+	 * The definition the interpreter loads for a prelude function: the form that honors
+	 * the readtable and answers every value.
 	 * @param name a prelude function name (bare)
-	 * @param wide whether to answer the wide form where the entry has one
 	 * @return the library forms
 	 */
-	public static List<LispVal> formsFor(String name, boolean wide) {
+	public static List<LispVal> interpreterFormsFor(String name) {
+		return Variant.INTERPRETER.formsFor(name);
+	}
+
+	private static final Map<String, List<LispVal>> READTABLE_CACHE = new ConcurrentHashMap<>();
+
+	/**
+	 * {@link #formsFor(String)} for a program that reads with the readtable current when
+	 * it reads: an entry {@link #READTABLE_ARMS} or {@link #READTABLE_SOURCES} names in
+	 * that form, any other as it is.
+	 * @param name a prelude function name (bare)
+	 * @param readtables whether the forms are such a program's, or the interpreter's
+	 * @return the library forms
+	 */
+	private static List<LispVal> formsFor(String name, boolean readtables) {
 		String key = member(name);
-		String whole = READTABLE_SOURCES.getOrDefault(key, VALUES_SOURCES.get(key));
+		String whole = READTABLE_SOURCES.get(key);
 		String armSource = READTABLE_ARMS.get(key);
-		if (!wide || whole == null && armSource == null) {
+		if (!readtables || whole == null && armSource == null) {
 			return formsFor(name);
 		}
-		return WIDE_CACHE.computeIfAbsent(key, n -> {
+		return READTABLE_CACHE.computeIfAbsent(key, n -> {
 			if (whole != null) {
 				return List.copyOf(LispReader.readAllFromString(whole, Features.INTERPRETER));
 			}
@@ -7093,6 +7207,62 @@ public final class LispPreludeLibrary {
 			}
 			return List.copyOf(forms);
 		});
+	}
+
+	/**
+	 * The forms a program gets the entries in, by what it does when it runs.
+	 *
+	 * @param readtables whether it reads with a readtable it can change
+	 * ({@link #honorsReadtables})
+	 * @param writesMacros whether it writes a macro function
+	 * @param writesCompilerMacros whether it writes a compiler macro
+	 * @param wide the {@link #VALUES_SOURCES} entries it can tell from their standard
+	 * form
+	 */
+	private record Variant(boolean readtables, boolean writesMacros, boolean writesCompilerMacros,
+			java.util.Set<String> wide) {
+
+		static final Variant INTERPRETER = new Variant(true, false, false, VALUES_SOURCES.keySet());
+
+		private static final Map<String, List<LispVal>> FORMS = new ConcurrentHashMap<>();
+
+		private static final Map<String, java.util.Set<String>> MEMBER_NAMES = new ConcurrentHashMap<>();
+
+		static Variant of(Spellings spelled) {
+			return new Variant(honorsReadtables(spelled), selectedBy(LispNames.SET_MACRO_FUNCTION, spelled),
+					selectedBy(LispNames.SET_COMPILER_MACRO_FUNCTION, spelled),
+					VALUES_SOURCES.keySet()
+						.stream()
+						.filter(name -> tellsTheWideForm(name, spelled))
+						.collect(java.util.stream.Collectors.toUnmodifiableSet()));
+		}
+
+		private static boolean selectedBy(String entry, Spellings spelled) {
+			return spelled.spells(entry) || referencedBySurfaceForm(entry, spelled);
+		}
+
+		/** The source of an entry this program gets in a form of its own, or null. */
+		private @Nullable String ownSource(String key) {
+			String source = this.writesMacros ? MACRO_WRITES_SOURCES.get(key) : null;
+			if (source == null && this.writesCompilerMacros) {
+				source = COMPILER_MACRO_WRITES_SOURCES.get(key);
+			}
+			return source == null && this.wide.contains(key) ? VALUES_SOURCES.get(key) : source;
+		}
+
+		List<LispVal> formsFor(String name) {
+			String key = member(name);
+			String source = ownSource(key);
+			return source == null ? LispPreludeLibrary.formsFor(name, this.readtables) : FORMS.computeIfAbsent(key,
+					n -> List.copyOf(LispReader.readAllFromString(source, Features.INTERPRETER)));
+		}
+
+		java.util.Set<String> memberNames(String name) {
+			String key = member(name);
+			return ownSource(key) == null ? entryMemberNames(name, this.readtables)
+					: MEMBER_NAMES.computeIfAbsent(key, n -> symbolNames(formsFor(n), false));
+		}
+
 	}
 
 	/**
@@ -7116,25 +7286,6 @@ public final class LispPreludeLibrary {
 			list = new LispCons(items[i], list);
 		}
 		return list;
-	}
-
-	/**
-	 * The entries a compiled program gets in their wide form: the reads of a program that
-	 * honors the readtable, and each {@link #VALUES_SOURCES} entry the program can tell
-	 * from its standard form.
-	 */
-	private static java.util.Set<String> wideEntries(Spellings spelled) {
-		java.util.Set<String> wide = new java.util.HashSet<>();
-		if (honorsReadtables(spelled)) {
-			wide.addAll(READTABLE_ARMS.keySet());
-			wide.addAll(READTABLE_SOURCES.keySet());
-		}
-		for (String name : VALUES_SOURCES.keySet()) {
-			if (tellsTheWideForm(name, spelled)) {
-				wide.add(name);
-			}
-		}
-		return wide;
 	}
 
 	/**
@@ -7297,7 +7448,11 @@ public final class LispPreludeLibrary {
 		}
 		Map<String, Boolean> usedByProgram = new java.util.HashMap<>();
 		Spellings spelled = new Spellings(census, canonical);
-		java.util.Set<String> wide = wideEntries(spelled);
+		// A program that can change a readtable and read gets its reads in the form
+		// that tests the readtable, one that writes macro functions the readers of
+		// them that ask what it wrote, and one that can read a function's further
+		// values the form that answers them; every other one the forms it always had.
+		Variant variant = Variant.of(spelled);
 		Map<String, Spellings> pulledSpellings = new java.util.HashMap<>();
 		java.util.Set<String> referenced = new java.util.LinkedHashSet<>();
 		boolean grew = true;
@@ -7326,10 +7481,10 @@ public final class LispPreludeLibrary {
 					// %stream-target and whose bounded write-string checks through
 					// %check-sequence-bounds: those edges are the protocol, not a
 					// spelling.
-					used = used || entryMemberNames(pulled, wide.contains(pulled)).contains(member(name))
+					used = used || variant.memberNames(pulled).contains(member(name))
 							|| (PULLED_SURFACE_ENTRIES.contains(name) && referencedBySurfaceForm(name,
 									pulledSpellings.computeIfAbsent(pulled,
-											key -> new Spellings(formsFor(key, wide.contains(key)), false))))
+											key -> new Spellings(variant.formsFor(key), false))))
 							|| ((LispNames.STREAM_TARGET.equals(name)
 									|| LispNames.CHECK_SEQUENCE_BOUNDS_INTERNAL.equals(name))
 									&& GrayStreamsLibrary.usesProtocol(formsFor(pulled)));
@@ -7357,7 +7512,7 @@ public final class LispPreludeLibrary {
 				if (definedNames != null) {
 					definedNames.add(defined);
 				}
-				out.addAll(formsFor(name, wide.contains(name)));
+				out.addAll(variant.formsFor(name));
 			}
 		}
 		out.addAll(program);
@@ -7453,6 +7608,14 @@ public final class LispPreludeLibrary {
 			return spelled.walkedAny("setf-macro-function",
 					am.ik.rontolisp.macro.LispMacroExpander::usesRuntimeSetfMacroFunction, LispNames.MACRO_FUNCTION);
 		}
+		// %unbind-macro: the backends hand it the name fmakunbound and
+		// %set-symbol-function are given, in a program that can write a macro function.
+		if (LispNames.UNBIND_MACRO_INTERNAL.equals(entry)) {
+			return spelled.spellsAny(LispNames.FMAKUNBOUND, LispNames.SYMBOL_FUNCTION, LispNames.FDEFINITION,
+					LispNames.SET_SYMBOL_FUNCTION_INTERNAL, LispNames.COMPILE)
+					&& (spelled.spells(LispNames.SET_MACRO_FUNCTION)
+							|| referencedBySurfaceForm(LispNames.SET_MACRO_FUNCTION, spelled));
+		}
 		if (LispNames.SET_COMPILER_MACRO_FUNCTION.equals(entry)) {
 			return spelled.walkedAny("setf-compiler-macro-function",
 					am.ik.rontolisp.macro.LispMacroExpander::usesRuntimeSetfCompilerMacroFunction,
@@ -7497,6 +7660,18 @@ public final class LispPreludeLibrary {
 				}
 				return false;
 			}, LispNames.READ_FROM_STRING);
+		}
+		// %read-line-full: called only from the #'read-line wrapper, and needed only
+		// where that value can be handed a true eof-error-p.
+		if (LispNames.READ_LINE_FULL_INTERNAL.equals(entry)) {
+			return spelled.walkedAny("read-line-eof-error-p", forms -> {
+				for (LispVal form : forms) {
+					if (mayPassEofErrorP(form, LispNames.READ_LINE, canonical)) {
+						return true;
+					}
+				}
+				return false;
+			}, LispNames.READ_LINE);
 		}
 		// The readtable reader's entries the one-argument read-from-string lowering
 		// calls from inside the expression compilers
@@ -7777,6 +7952,11 @@ public final class LispPreludeLibrary {
 				|| LispNames.RUNTIME_MEMBER_INTERN_INTERNAL.equals(entry)) {
 			return mutatesPackages(spelled);
 		}
+		// The printer's question of such a package, from the %symbol-print-prefix /
+		// %symbol-print-bare-p lowerings.
+		if (LispNames.RUNTIME_PACKAGE_READS_P_INTERNAL.equals(entry)) {
+			return mutatesPackages(spelled) && referencedBySurfaceForm(LispNames.PRINT_CASED_INTERNAL, spelled);
+		}
 		// string<: the list-all-packages / package-used-by-list lowerings sort the
 		// runtime tier's names into the baked ones with #'string< whenever the program
 		// can create packages at run time -- and the #'list-all-packages wrapper every
@@ -8000,13 +8180,14 @@ public final class LispPreludeLibrary {
 		if (form instanceof LispSymbol symbol) {
 			return matches(symbol.name(), name, canonical);
 		}
-		if (!(form instanceof LispCons cons) || !cons.isProperList()) {
-			return form instanceof LispCons;
+		if (!(form instanceof LispCons cons)) {
+			return false;
+		}
+		// Data, or the call of a lambda form.
+		if (!cons.isProperList() || !(cons.car() instanceof LispSymbol head)) {
+			return elementStandsForSeveralValues(cons, name, canonical, true, true);
 		}
 		List<LispVal> parts = cons.toList();
-		if (!(parts.getFirst() instanceof LispSymbol head)) {
-			return parts.stream().anyMatch(part -> standsForSeveralValues(part, name, canonical, true));
-		}
 		String op = head.name();
 		boolean itself = matches(op, name, canonical);
 		if (itself && read) {
@@ -8020,8 +8201,11 @@ public final class LispPreludeLibrary {
 				// The last form answers for these, the others for nobody.
 				case LispNames.PROGN, LispNames.LOCALLY, LispNames.EVAL_WHEN, LispNames.BLOCK, LispNames.WHEN,
 						LispNames.UNLESS, LispNames.AND, LispNames.OR, LispNames.IGNORE_ERRORS,
-						LispNames.WITH_OPEN_FILE, LispNames.WITH_SLOTS, LispNames.WITH_ACCESSORS ->
+						LispNames.WITH_SLOTS, LispNames.WITH_ACCESSORS ->
 					standsForSeveralValues(part, name, canonical, last && read);
+				case LispNames.WITH_OPEN_FILE ->
+					i == 1 ? elementStandsForSeveralValues(part, name, canonical, false, false)
+							: standsForSeveralValues(part, name, canonical, last && read);
 				case LispNames.LET, LispNames.LET_STAR, LispNames.FLET, LispNames.LABELS ->
 					i == 1 ? bindingStandsForSeveralValues(op, part, name, canonical)
 							: standsForSeveralValues(part, name, canonical, last && read);
@@ -8030,24 +8214,29 @@ public final class LispPreludeLibrary {
 					standsForSeveralValues(part, name, canonical, last);
 				case LispNames.IF -> standsForSeveralValues(part, name, canonical, i > 1 && read);
 				case LispNames.UNWIND_PROTECT -> standsForSeveralValues(part, name, canonical, i == 1 && read);
-				case LispNames.COND -> clauseStandsForSeveralValues(part, name, canonical, read);
+				case LispNames.COND -> elementStandsForSeveralValues(part, name, canonical, false, read);
 				case LispNames.CASE, LispNames.ECASE, LispNames.CCASE, LispNames.TYPECASE, LispNames.ETYPECASE,
 						LispNames.CTYPECASE ->
 					i == 1 ? standsForSeveralValues(part, name, canonical, false)
-							: clauseStandsForSeveralValues(part, name, canonical, read);
+							: elementStandsForSeveralValues(part, name, canonical, false, read);
 				// A :no-error clause reads the values of the form.
 				case LispNames.HANDLER_CASE -> i == 1
 						? standsForSeveralValues(part, name, canonical, read || parts.stream()
 							.anyMatch(clause -> clause instanceof LispCons entry
 									&& entry.car() instanceof LispSymbol type && ":NO-ERROR".equals(type.name())))
-						: clauseStandsForSeveralValues(part, name, canonical, read);
+						: elementStandsForSeveralValues(part, name, canonical, false, read);
 				case LispNames.MULTIPLE_VALUE_BIND, LispNames.DESTRUCTURING_BIND ->
 					standsForSeveralValues(part, name, canonical, i == 2 || last && read);
 				// The body answers nobody; the result form stands in the list ahead of it.
-				case LispNames.DOLIST, LispNames.DOTIMES -> standsForSeveralValues(part, name, canonical, i == 1);
+				case LispNames.DOLIST, LispNames.DOTIMES ->
+					i == 1 ? elementStandsForSeveralValues(part, name, canonical, false, read)
+							: standsForSeveralValues(part, name, canonical, false);
 				case LispNames.LOOP -> standsForSeveralValues(part, name, canonical,
 						parts.get(i - 1) instanceof LispSymbol keyword && "RETURN".equals(keyword.unqualifiedName()));
-				case LispNames.SETQ -> standsForSeveralValues(part, name, canonical, false);
+				// One value is stored, or handed on.
+				case LispNames.SETQ, LispNames.DEFVAR, LispNames.DEFPARAMETER, LispNames.DEFCONSTANT,
+						LispNames.PROG1 ->
+					standsForSeveralValues(part, name, canonical, false);
 				default ->
 					!(i == mapped && part instanceof LispCons function && isDesignatorOf(function, name, canonical))
 							&& standsForSeveralValues(part, name, canonical,
@@ -8061,17 +8250,21 @@ public final class LispPreludeLibrary {
 	}
 
 	/**
-	 * {@link #standsForSeveralValues} of the clause of a conditional or a
-	 * {@code handler-case}: its last form answers for it, its test, keys, parameters and
-	 * other forms for nobody.
+	 * {@link #standsForSeveralValues} of the elements of a list that is no call: a clause
+	 * of a conditional, what a {@code dolist} or {@code with-open-file} names ahead of its
+	 * body, data.
+	 * @param others whether the values of the elements but the last can be read
+	 * @param last whether those of the last can
 	 */
-	private static boolean clauseStandsForSeveralValues(LispVal clause, String name, boolean canonical, boolean read) {
-		for (LispVal cur = clause; cur instanceof LispCons cell; cur = cell.cdr()) {
-			if (standsForSeveralValues(cell.car(), name, canonical, !(cell.cdr() instanceof LispCons) && read)) {
+	private static boolean elementStandsForSeveralValues(LispVal list, String name, boolean canonical, boolean others,
+			boolean last) {
+		LispVal rest = list;
+		for (; rest instanceof LispCons cell; rest = cell.cdr()) {
+			if (standsForSeveralValues(cell.car(), name, canonical, cell.cdr() instanceof LispCons ? others : last)) {
 				return true;
 			}
 		}
-		return false;
+		return standsForSeveralValues(rest, name, canonical, last);
 	}
 
 	/**
@@ -8117,13 +8310,13 @@ public final class LispPreludeLibrary {
 	 */
 	static String definedName(String key) {
 		return DEFINED_NAMES.computeIfAbsent(key, k -> {
-			for (LispVal form : formsFor(k)) {
+			for (LispVal form : SOURCES.containsKey(k) ? formsFor(k) : List.<LispVal>of()) {
 				String name = defunName(form);
 				if (name != null && k.equals(member(name))) {
 					return name;
 				}
 			}
-			// Defensive: an entry whose source does not define its own key.
+			// A definition another entry holds beside its own (%unbind-macro).
 			return k;
 		});
 	}
@@ -8145,12 +8338,15 @@ public final class LispPreludeLibrary {
 	}
 
 	/** {@link #entryMemberNames(String)} of the form a program gets the entry in. */
-	private static java.util.Set<String> entryMemberNames(String entry, boolean wide) {
-		return wide ? WIDE_MEMBER_NAMES.computeIfAbsent(member(entry), n -> symbolNames(formsFor(n, true), false))
-				: entryMemberNames(entry);
+	private static java.util.Set<String> entryMemberNames(String entry, boolean readtables) {
+		String key = member(entry);
+		if (!readtables || !(READTABLE_ARMS.containsKey(key) || READTABLE_SOURCES.containsKey(key))) {
+			return entryMemberNames(entry);
+		}
+		return READTABLE_MEMBER_NAMES.computeIfAbsent(key, n -> symbolNames(formsFor(n, true), false));
 	}
 
-	private static final Map<String, java.util.Set<String>> WIDE_MEMBER_NAMES = new ConcurrentHashMap<>();
+	private static final Map<String, java.util.Set<String>> READTABLE_MEMBER_NAMES = new ConcurrentHashMap<>();
 
 	/**
 	 * What a program's symbols spell, as {@link #matches} compares names, by the
@@ -8376,6 +8572,45 @@ public final class LispPreludeLibrary {
 			if (!(index == oneArgument && cell.car() instanceof LispCons designator
 					&& isDesignatorOf(designator, name, canonical))
 					&& mayPassMoreThanOneArgument(cell.car(), name, canonical)) {
+				return true;
+			}
+			rest = cell.cdr();
+			index++;
+		}
+		return false;
+	}
+
+	/**
+	 * Whether the function value of {@code name}, a reader of a stream, may be handed an
+	 * {@code eof-error-p} that is not nil: {@link #mayPassMoreThanOneArgument}, but for a
+	 * {@code (funcall #'name stream nil ...)}.
+	 */
+	private static boolean mayPassEofErrorP(LispVal form, String name, boolean canonical) {
+		if (!(form instanceof LispCons cons)) {
+			return false;
+		}
+		if (cons.car() instanceof LispSymbol head && matches(head.name(), LispNames.FUNCALL, canonical)
+				&& cons.cdr() instanceof LispCons callee && callee.car() instanceof LispCons designator
+				&& isDesignatorOf(designator, name, canonical) && callee.cdr() instanceof LispCons stream
+				&& stream.cdr() instanceof LispCons eofErrorP && eofErrorP.car() instanceof LispNil
+				&& stream.isProperList()) {
+			for (LispVal argument : stream.toList()) {
+				if (mayPassEofErrorP(argument, name, canonical)) {
+					return true;
+				}
+			}
+			return false;
+		}
+		if (isDesignatorOf(cons, name, canonical)) {
+			return true;
+		}
+		int oneArgument = cons.car() instanceof LispSymbol head && cons.isProperList()
+				? oneArgumentDesignatorIndex(head.name(), cons.toList().size(), canonical) : -1;
+		int index = 0;
+		LispVal rest = cons;
+		while (rest instanceof LispCons cell) {
+			if (!(index == oneArgument && cell.car() instanceof LispCons designator
+					&& isDesignatorOf(designator, name, canonical)) && mayPassEofErrorP(cell.car(), name, canonical)) {
 				return true;
 			}
 			rest = cell.cdr();

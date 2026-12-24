@@ -105,7 +105,7 @@ final class JvmNlxCompiler {
 		// ex = new RuntimeException([message])
 		ctx.body.new_(runtimeEx).dup();
 		if (message != null) {
-			JvmEmitHelper.compileStringLiteral(message, ctx);
+			JvmEmitHelper.compileUnspelledLiteral(message, ctx);
 		}
 		ctx.body.invokespecial(exCtor).astore(exSlot);
 		// _nleTl.set(new Object[]{ex, id, value, previous}) -- pushing onto the channel

@@ -95,7 +95,7 @@ public final class ReadTimeImage {
 	 */
 	public ReadTimeImage(Features features, Map<String, AsdfSystems.LispSystem> systems,
 			Map<String, String> systemPackages, Collection<String> spliced) {
-		this.session = new UserMacroExpander.Session(true, features);
+		this.session = new UserMacroExpander.Session(features);
 		this.session.macroEval.answerSystemsFrom(systems, systemPackages, spliced);
 		this.featuresAtStart = LispEvaluator.printedFeatures(this.session.macroEval.currentFeatures());
 	}

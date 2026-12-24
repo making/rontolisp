@@ -688,7 +688,7 @@ final class JvmHandlerCaseCompiler {
 			JvmLispCompiler.Ctx ctx) {
 		MethodCode.Label skip = ctx.body.newLabel();
 		emitInstanceOfJump(excSlot, type, ctx, false, skip);
-		JvmEmitHelper.compileStringLiteral(text, ctx);
+		JvmEmitHelper.compileUnspelledLiteral(text, ctx);
 		ctx.body.astore(rawSlot);
 		ctx.body.labelBinding(skip);
 	}
@@ -972,7 +972,7 @@ final class JvmHandlerCaseCompiler {
 		MethodCode.Label ifNullPos = ctx.body.newLabel();
 		ctx.body.ifnull(ifNullPos);
 		ctx.body.aload(rawSlot);
-		JvmEmitHelper.compileStringLiteral(prefix, ctx);
+		JvmEmitHelper.compileUnspelledLiteral(prefix, ctx);
 		ctx.body.invokevirtual(JvmEmitHelper.stringMethod(ctx, "startsWith", "(Ljava/lang/String;)Z"));
 		ctx.body.ifne(hit);
 		ctx.body.labelBinding(ifNullPos);
@@ -990,7 +990,7 @@ final class JvmHandlerCaseCompiler {
 		MethodCode.Label ifNullPos = ctx.body.newLabel();
 		ctx.body.ifnull(ifNullPos);
 		ctx.body.aload(rawSlot);
-		JvmEmitHelper.compileStringLiteral(argument, ctx);
+		JvmEmitHelper.compileUnspelledLiteral(argument, ctx);
 		ctx.body.invokevirtual(JvmEmitHelper.stringMethod(ctx, method, descriptor));
 		MethodCode.Label pos = ctx.body.newLabel();
 		ctx.body.ifne(pos);

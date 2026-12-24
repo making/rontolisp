@@ -42,8 +42,9 @@ answers `["outer"]`.
 - No function carries an inline expansion ([definline](definline.md) defines a plain function),
   so a call such as `(+ n 1)` stays a call, where riddley expands it to
   `(. clojure.lang.Numbers (add n 1))`.
-- Each local in `locals` maps to its symbol, as in `&env`, where riddley holds the compiler's
-  `LocalBinding`; a symbol keys the map without its metadata ([Deviations](../deviations.md)).
+- Each local in `locals` maps to its local binding, as in `&env`; one a walk registers has
+  no class (`.hasJavaClass` is false). A symbol keys the map without its metadata
+  ([Deviations](../deviations.md)).
 - `walk-exprs` evaluates a `(var x)` form its predicate picks, like riddley: on the JVM a program
   whose run reaches that carries the compiler ([eval](eval.md)), and WebAssembly refuses it when
   it runs.

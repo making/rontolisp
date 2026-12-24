@@ -376,13 +376,10 @@ class JvmLispCompilerTest {
 	@Test
 	void compileRuntimeClassDesignatorResolvesAnInternedNonExportedName() throws Exception {
 		// rove's make-reporter is (make-instance (intern (format nil "~A-~A" style
-		// '#:reporter) package) ...): the compile paths have no package registry at run
-		// time, so intern always builds the single-colon EXTERNAL spelling
-		// (RCD-PKG:SPEC-REP) while the class is registered as RCD-PKG::SPEC-REP. Every
-		// generated designator dispatch matches both spellings, so the class need not be
+		// '#:reporter) package) ...): the interned name is the class's own symbol, which
+		// every generated designator dispatch compares with, so the class need not be
 		// exported for make-instance / find-class / typep / subtypep / the
-		// condition-class arm of error to resolve it -- the interpreter's registry folds
-		// the same two spellings (ClosRegistry.normalize).
+		// condition-class arm of error to resolve it.
 		assertThat(compileAndRun("""
 				(defpackage :rcd-pkg (:use :cl))
 				(in-package :rcd-pkg)
@@ -5271,7 +5268,7 @@ class JvmLispCompilerTest {
 		assertThat(compileAndRun(program.toString())).isEqualTo(expected.toString());
 	}
 
-	// A native built-in outside the wrapper catalog (compiler/NativeCallShapes) called
+	// A native built-in outside the wrapper catalog (macro/NativeCallShapes) called
 	// with a wrong count is the same run-time report: its lowering used to fail the
 	// compile ((boundp)), answer ((export 'x p 3) was T) or, for a prelude defun, say
 	// Function -- and the surplus past a library defun's &optional tail (find-class)
@@ -9625,76 +9622,9 @@ class JvmLispCompilerTest {
 		// of a defun, a lambda, a flet function, a consumer's producer form -- clears
 		// what an argument, a let initform, a form before the last, a setq or a
 		// callback published, so a consumer reads the callee's own values and nothing
-		// older; (values) and an empty values-list are no value at all. Shared verbatim
-		// with LispEvaluatorTest / WasmLispCompilerIntegrationTest and the
-		// multiple-values-single-value-contexts ci-spec case; every line is SBCL's.
-		assertThat(compileAndRun("""
-				(defvar ci-svc-q nil)
-				(defun ci-svc-floor () (floor 7 2))
-				(defun ci-svc-none () (values))
-				(defun ci-svc-inc (x) (+ x 1))
-				(defun ci-svc-two () (values 5 6))
-				(defun ci-svc-two1 (x) (values x 6))
-				(defun ci-svc-let () (let ((x (values 1 2))) x))
-				(defun ci-svc-progn () (progn (values 1 2) 3))
-				(defun ci-svc-setq () (setq ci-svc-q (values 1 2)))
-				(defun ci-svc-if () (if (values t 2) t nil))
-				(defun ci-svc-or () (or (values nil 2) nil))
-				(defun ci-svc-dotimes () (dotimes (i 2) (ci-svc-two)))
-				(defun ci-svc-dolist () (let ((r nil)) (dolist (x '(1 2) r) (setq r (ci-svc-two)))))
-				(defun ci-svc-cond () (cond ((values 1 2))))
-				(defun ci-svc-case (x) (case x (1 (values 1 2))))
-				(defun ci-svc-lambda () (funcall (lambda (x) (* x (values 2 3))) 5))
-				(defun ci-svc-mapcar () (mapcar #'ci-svc-two1 '(1)))
-				(defun ci-svc-sort () (sort (list 3 1 2) (lambda (a b) (values (< a b) 9))))
-				(defun ci-svc-prog1 () (prog1 (values 1 2) (ci-svc-two)))
-				(defun ci-svc-mvp1 () (multiple-value-prog1 (ci-svc-none) (ci-svc-two)))
-				(defun ci-svc-handler () (handler-case (values 1 2) (error () nil)))
-				(defun ci-svc-flet () (flet ((inner (x) (+ x 1))) (inner (values 1 2))))
-				(print (multiple-value-list (+ 1 (values 5 6))))
-				(print (multiple-value-list (list (ci-svc-floor))))
-				(print (multiple-value-list (ci-svc-inc (values 1 2))))
-				(print (multiple-value-list (funcall #'+ (values 5 6) 1)))
-				(print (multiple-value-list (car (list (values 5 6)))))
-				(print (multiple-value-list (ci-svc-flet)))
-				(print (multiple-value-list (let ((x (values 1 2))) x)))
-				(print (multiple-value-list (progn (values 1 2) 3)))
-				(print (multiple-value-list (ci-svc-let)))
-				(print (multiple-value-list (ci-svc-progn)))
-				(print (multiple-value-list (ci-svc-setq)))
-				(print (multiple-value-list (ci-svc-if)))
-				(print (multiple-value-list (ci-svc-or)))
-				(print (multiple-value-list (ci-svc-dotimes)))
-				(print (multiple-value-list (ci-svc-dolist)))
-				(print (multiple-value-list (ci-svc-cond)))
-				(print (multiple-value-list (ci-svc-case 1)))
-				(print (multiple-value-list (ci-svc-case 2)))
-				(print (multiple-value-list (ci-svc-lambda)))
-				(print (multiple-value-list (ci-svc-mapcar)))
-				(print (multiple-value-list (ci-svc-sort)))
-				(print (multiple-value-list (ci-svc-prog1)))
-				(print (multiple-value-list (ci-svc-handler)))
-				(print (multiple-value-list (ci-svc-none)))
-				(print (multiple-value-list (funcall #'values)))
-				(print (multiple-value-list (apply #'values '())))
-				(print (multiple-value-list (funcall #'values 1 2)))
-				(print (multiple-value-list (values-list nil)))
-				(print (multiple-value-list (ci-svc-mvp1)))
-				(print (multiple-value-list (eval '(values 1 2))))
-				(print (multiple-value-list (eval '(values))))
-				(print (multiple-value-call #'list (values) (ci-svc-none) 1))
-				(print (multiple-value-call #'list (values 1 2) (ci-svc-none) (ci-svc-two)))
-				(multiple-value-bind (a b) (ci-svc-none) (print (list a b)))
-				(print (multiple-value-list (multiple-value-prog1 (values 1 2) (ci-svc-two))))
-				(multiple-value-bind (p q) (loop for a = 3 for b = 5 until t finally (return (values a b)))
-				  (print (list p q)))
-				(print (multiple-value-list (block b (return-from b (values 1 2)))))
-				(print (multiple-value-list (catch 'c (throw 'c (values 1 2)))))
-				(print (multiple-value-list (dolist (x '(1 2)) (when (= x 2) (return (values x 9))))))
-				""")).isEqualTo(String.join("\n", "(6)", "((3))", "(2)", "(6)", "(5)", "(2)", "(1)", "(3)", "(1)",
-				"(3)", "(1)", "(T)", "(NIL)", "(NIL)", "(5)", "(1)", "(1 2)", "(NIL)", "(10)", "((1))", "((1 2 3))",
-				"(1)", "(1 2)", "NIL", "NIL", "NIL", "(1 2)", "NIL", "NIL", "(1 2)", "NIL", "(1)", "(1 2 5 6)",
-				"(NIL NIL)", "(1 2)", "(3 5)", "(1 2)", "(1 2)", "(2 9)"));
+		// older; (values) and an empty values-list are no value at all.
+		assertThat(compileAndRunExpanded(am.ik.rontolisp.MultipleValueContextsFixture.SOURCE))
+			.isEqualTo(am.ik.rontolisp.MultipleValueContextsFixture.EXPECTED);
 	}
 
 	@Test
@@ -9847,6 +9777,10 @@ class JvmLispCompilerTest {
 		assertThat(compileAndRun("(let ((i 0)) (tagbody top (setq i (+ i 1))"
 				+ " (unwind-protect (if (< i 3) (go top)) (print (list :cleanup i)))) (print i))"))
 			.isEqualTo("(:CLEANUP 1)\n(:CLEANUP 2)\n(:CLEANUP 3)\n3");
+		// An exit the cleanup takes, behind arguments already evaluated.
+		assertThat(compileAndRun("(print (list 1 (block b (unwind-protect 2 (return-from b 3)))"
+				+ " (block nil (unwind-protect (error \"x\") (return 4))) (tagbody (unwind-protect 5 (go e)) e)))"))
+			.isEqualTo("(1 3 4 NIL)");
 	}
 
 	@Test
@@ -11927,7 +11861,7 @@ class JvmLispCompilerTest {
 
 	// A wrong count of a native built-in outside the wrapper catalog is the
 	// interpreter's run-time program-error, not a failed compile
-	// (compiler/NativeCallShapes).
+	// (macro/NativeCallShapes).
 	@Test
 	void compileAndRunAWrongCountFetchOrAwaitSignalsAtCallTime() throws Exception {
 		assertThat(compileAndRun("""
@@ -15380,15 +15314,6 @@ class JvmLispCompilerTest {
 				(print (geo::dist2 p))
 				(print (geo::pt-p p))
 				""")).isEqualTo("25\nT");
-	}
-
-	@Test
-	void aNestedDefstructIsHoistedUnlessAnInitformReadsAVariableAroundIt() throws Exception {
-		assertThat(compileAndRun("(defun f () (defstruct point x (y 2))) (print (f)) (print (point-y (make-point)))"))
-			.isEqualTo("POINT\n2");
-		assertThatThrownBy(() -> compileAndRun("(let ((d 1)) (defstruct point2 (x d)))"))
-			.isInstanceOf(UnsupportedOperationException.class)
-			.hasMessageContaining("a structure defined below the top level refers in an initform to D");
 	}
 
 	@Test
