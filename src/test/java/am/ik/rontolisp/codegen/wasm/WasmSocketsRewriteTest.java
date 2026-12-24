@@ -78,10 +78,16 @@ class WasmSocketsRewriteTest {
 			.doesNotContain(":START");
 		assertThat(rewriteInDefun("(read-sequence seq s :start 1 :end 3)")).contains("RONTOLISP::%IO-READ-SEQUENCE")
 			.doesNotContain(":END");
-		// The unbounded forms keep working, now with the bounds filled in as nil (the
-		// dispatch defuns normalize them against the sequence they were handed).
-		assertThat(rewriteInDefun("(write-sequence seq s)")).contains("RONTOLISP::%IO-WRITE-SEQUENCE");
-		assertThat(rewriteInDefun("(read-sequence seq s)")).contains("RONTOLISP::%IO-READ-SEQUENCE");
+		// An unspelled :start is 0 and an unspelled :end nil, the sequence's length: a
+		// nil
+		// start is the program's own, which the dispatch refuses.
+		assertThat(rewriteInDefun("(write-sequence seq s)")).contains("(RONTOLISP::%IO-WRITE-SEQUENCE SEQ S 0 NIL)");
+		assertThat(rewriteInDefun("(read-sequence seq s)")).contains("(RONTOLISP::%IO-READ-SEQUENCE SEQ S 0 NIL)");
+		// The leftmost value of a bound counts, and the forms run in the call's order.
+		assertThat(rewriteInDefun("(read-sequence seq s :start 2 :start 1)"))
+			.contains("(RONTOLISP::%IO-READ-SEQUENCE SEQ S 2 NIL)");
+		assertThat(rewriteInDefun("(write-sequence seq s :end (f) :start (g))")).containsSubsequence("(F)", "(G)",
+				"RONTOLISP::%IO-WRITE-SEQUENCE");
 		// Async context: reads promote to a future + await, writes never do.
 		assertThat(rewriteTopLevel("(read-sequence seq s :start 1 :end 3)")).contains("RONTOLISP:AWAIT",
 				"RONTOLISP::%READ-SEQUENCE-FUTURE");
