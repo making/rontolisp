@@ -351,15 +351,15 @@ JDK との違いはログにあり、レスポンスにはありません。Spri
 
 | | サイズ | gzip -9 | 起動 |
 | --- | --- | --- | --- |
-| コンポーネント（`wasmtime serve`） | 3,454,330 B | 1,961,662 | インスタンスの最初のリクエストは 0.09〜0.14 秒 |
-| 起動処理を残したコンポーネント | 3,803,033 B | 1,980,417 | 1.1〜1.3 秒。このときインスタンスが起動する |
-| `<optimize>size</optimize>` のコンポーネント | 13,474,112 B | 3,991,477 | 2.5〜2.6 秒 |
-| 既定のレベルのコンポーネント | 23,989,124 B | 4,892,719 | 1.7〜1.8 秒 |
-| Worker（`startupImage` `all`） | 3,333,983 B | 1,920,794 | node 24 での最初のリクエストは、メモリを LZ4 で格納したとき 220〜346 ms。Huffman 符号で格納した現在は、インスタンスの生成が約 6 ms 長くなる |
-| 起動処理をモジュールに残した Worker | 3,662,117 B | 1,934,293 | 1.2〜1.3 秒 |
+| コンポーネント（`wasmtime serve`） | 3,441,288 B | 1,958,016 | インスタンスの最初のリクエストは 0.09〜0.14 秒 |
+| 起動処理を残したコンポーネント | 3,791,095 B | 1,975,675 | 1.1〜1.3 秒。このときインスタンスが起動する |
+| `<optimize>size</optimize>` のコンポーネント | 13,413,642 B | 3,974,811 | 2.5〜2.6 秒 |
+| 既定のレベルのコンポーネント | 23,968,970 B | 4,883,454 | 1.7〜1.8 秒 |
+| Worker（`startupImage` `all`） | 3,322,637 B | 1,916,855 | node 24 での最初のリクエストは、メモリを LZ4 で格納したとき 220〜346 ms。Huffman 符号で格納した現在は、インスタンスの生成が約 6 ms 長くなる |
+| 起動処理をモジュールに残した Worker | 3,652,795 B | 1,933,313 | 1.2〜1.3 秒 |
 
 Jackson によって Worker のモジュールは 1.0 MB（gzip 後で 0.45 MB）大きくなりますが、Cloudflare の
-無料プランの Worker に許される gzip 後 3 MiB に収まります。残りは 1,225 KB です。`mvn package` は 2 つのモジュールを同時にコンパイルし、約 5 分かかり、メモリを約 10 GB 使います（`-Xmx8g` では 7 GB です。マシンの負荷が高く、JVM のヒープを広げられるときは 10 GB を超えます）。Maven を実行する JVM のヒープの上限が 6 GiB に満たないときは 1 つずつコンパイルし、約 10 分かかり、メモリを約 5.5 GB 使います（[`concurrent`](../compiling/maven-plugin.md#wasm) でどちらかに決められます）。Linux では、2 回目以降のビルドを rontolisp のネイティブバイナリでコンパイルします（[`engine`](../compiling/maven-plugin.md#wasm)）。モジュールは同じで、時間も約 5 分のままですが、プロセッサ時間は約半分になり、メモリはモジュールごとのプロセスが約 4 GB ずつ使います。何も変えないビルドは何も再コンパイルしません。起動のコードを手で書いた同じ種類の
+無料プランの Worker に許される gzip 後 3 MiB に収まります。残りは 1,229 KB です。`mvn package` は 2 つのモジュールを同時にコンパイルし、約 5 分かかり、メモリを約 10 GB 使います（`-Xmx8g` では 7 GB です。マシンの負荷が高く、JVM のヒープを広げられるときは 10 GB を超えます）。Maven を実行する JVM のヒープの上限が 6 GiB に満たないときは 1 つずつコンパイルし、約 10 分かかり、メモリを約 5.5 GB 使います（[`concurrent`](../compiling/maven-plugin.md#wasm) でどちらかに決められます）。Linux では、2 回目以降のビルドを rontolisp のネイティブバイナリでコンパイルします（[`engine`](../compiling/maven-plugin.md#wasm)）。モジュールは同じで、時間も約 5 分のままですが、プロセッサ時間は約半分になり、メモリはモジュールごとのプロセスが約 4 GB ずつ使います。何も変えないビルドは何も再コンパイルしません。起動のコードを手で書いた同じ種類の
 コントローラーの Worker（下の[例](#the-example)）は 1.53 MB です。
 
 ## 例
@@ -370,7 +370,7 @@ Jackson によって Worker のモジュールは 1.0 MB（gzip 後で 0.45 MB�
 （[`examples/cloudflare-workers/rest-controller/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/rest-controller)）
 のどれでも、JDK と同じレスポンスを返します。Worker のモジュールは約 1.53 MB、gzip で 0.85 MB です
 （[`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed)）。
-Spring Framework の上の WebMvc.fn の hello world は 0.67 MB、gzip で 0.40 MB です
+Spring Framework の上の WebMvc.fn の hello world は 0.66 MB、gzip で 0.40 MB です
 （[MVC.fn かアノテーションのコントローラーか](webmvc-fn.md#mvcfn-or-annotated-controllers)）。
 [Spring Boot のアプリケーション](#a-spring-boot-application)と同じく、`mvn package` が `wasm` ゴールの
 2 つ目の実行で Worker を `target/worker/` に書き出します。`webmvc` プロファイル（`mvn -Pwebmvc package`）は、

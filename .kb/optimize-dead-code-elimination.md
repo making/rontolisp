@@ -2099,6 +2099,10 @@ larger: raw 40,752,722 -> 40,685,411, gzip 15,665,079 -> 15,642,607 (larger on f
 smaller: hello-mvcfn's closed Worker on `webmvc-fn-lite` +605 B, guestbook at `size` +217, yavi-member +195, mvcfn at
 `size` +136). The ci-spec corpus as one program: 12,230,874 -> 12,223,222, at `size` 3,918,897 ->
 3,914,125, its components 12,300,821 -> 12,290,385 and 4,175,007 -> 4,171,455, the same 10,496 lines.
+With the ends, the null tests and the operands' order above in the same tree (`4e03fc0a3`), the figures
+of the user pages: Boot's Worker 3,322,637 / 1,916,855, its component 3,441,288 / 1,958,016,
+rest-controller's Worker 1,528,658 / 849,088, mvcfn `-Pspring`'s 1,358,463 / 749,708, hello-mvcfn
+`-Pspring`'s 662,853 / 402,040; the 95 modules 39,136,673 / 15,459,501.
 Pins: `WasmTreeShakerTest#aClosureWhoseEveryCreatorIsShakenTakesItsLadderArmAlong` (a program with
 and without functions nothing reaches: the same bytes),
 `#aFunctionValueWhoseNameNothingSpellsHasNoRegistryRow` (the names),
