@@ -36611,11 +36611,16 @@ public final class LispMacroExpander {
 				if (LispNames.isQuote(member)) {
 					return node;
 				}
-				if (LispNames.DEFMETHOD.equals(member) && isMethodDefinitionShape(cons, true)) {
-					return expandNestedDefmethod(cons, closRegistry, structAccessors, generics, hoisted, valueUsed);
+				try {
+					if (LispNames.DEFMETHOD.equals(member) && isMethodDefinitionShape(cons, true)) {
+						return expandNestedDefmethod(cons, closRegistry, structAccessors, generics, hoisted, valueUsed);
+					}
+					if (LispNames.DEFGENERIC.equals(member) && isMethodDefinitionShape(cons, false)) {
+						return expandNestedDefgeneric(cons, closRegistry, generics, structAccessors, hoisted);
+					}
 				}
-				if (LispNames.DEFGENERIC.equals(member) && isMethodDefinitionShape(cons, false)) {
-					return expandNestedDefgeneric(cons, closRegistry, generics, structAccessors, hoisted);
+				catch (RuntimeException ex) {
+					throw SourceProvenance.noteFailure(cons, ex);
 				}
 			}
 			return null;

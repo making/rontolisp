@@ -1970,18 +1970,29 @@ class RontoLispCliTest {
 	void aMalformedFormDeepInsideADefunNamesItsOwnLineOnBothCompileBackends() throws Exception {
 		// The position must survive the whole pipeline -- inliner, resolver, expander,
 		// lambda-list desugaring, the cross-lambda exit lowering -- down to the form that
-		// actually fails, on the JVM and the WASM backend alike.
-		Path file = this.tempDir.resolve("bad.lisp");
-		Files.writeString(file, """
+		// actually fails, on the JVM and the WASM backend alike. A generic function
+		// defined below the top level is registered by a pass of its own, before the
+		// backend reaches the form.
+		record Case(String source, String position) {
+		}
+		Case[] cases = { new Case("""
 				(defun g (x)
 				  (let ((a 1) 2)
 				    a))
 				(print (g 1))
-				""");
-		for (String output : new String[] { "Bad.class", "bad.wasm" }) {
-			assertThatThrownBy(() -> runCli("", file.toString(), "-o", this.tempDir.resolve(output).toString()))
-				.isInstanceOf(LispCompileException.class)
-				.hasMessageContaining("bad.lisp:2:3:");
+				""", "bad.lisp:2:3:"), new Case("""
+				(handler-case
+				    (defgeneric g (x) (:method-combination times))
+				  (error (e) (print e)))
+				""", "bad.lisp:2:5:") };
+		Path file = this.tempDir.resolve("bad.lisp");
+		for (Case testCase : cases) {
+			Files.writeString(file, testCase.source());
+			for (String output : new String[] { "Bad.class", "bad.wasm" }) {
+				assertThatThrownBy(() -> runCli("", file.toString(), "-o", this.tempDir.resolve(output).toString()))
+					.isInstanceOf(LispCompileException.class)
+					.hasMessageContaining(testCase.position());
+			}
 		}
 	}
 
