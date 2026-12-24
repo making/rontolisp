@@ -102,10 +102,9 @@
                        :params '()
                        :returns :float)
 
-;; The WASM backend has no transcendental built-ins, so borrow the host's; the
-;; host also supplies entropy (trooper fire timing, muzzle jitter).
-(rontolisp:wasm-import 'sin :from "math" :params '(:float) :returns :float)
-(rontolisp:wasm-import 'cos :from "math" :params '(:float) :returns :float)
+;; Borrowed from the host: Math.atan2, an import entry where the built-in
+;; (atan y x) is part of the module, and entropy (trooper fire timing, muzzle
+;; jitter).
 (rontolisp:wasm-import 'atan2
                        :from "math"
                        :params '(:float :float)

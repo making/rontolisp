@@ -122,11 +122,11 @@ Firefox 120+, Safari 18.2+, Edge 119+).
 
 ## Notes
 
-- `solids.wasm` imports 27 host functions under `--optimize`: the WebGL2 entries the
-  program actually reaches, the three staging entries above and `canvas.width` /
-  `canvas.height`. The page spreads the whole generated `glImports` union rather than
-  picking fields, so an entry the tree-shaker keeps reachable through the funcall
-  dispatcher is still provided.
+- `solids.wasm` imports 30 host functions under `--optimize`: the WebGL2 entries the
+  program actually reaches, `ui.fail`, the three staging entries above and
+  `canvas.width` / `canvas.height`. The page spreads the whole generated `glImports`
+  union rather than picking fields, so an entry the tree-shaker keeps reachable through
+  the funcall dispatcher is still provided.
 - There is no `math` module. `sin`, `cos` and `tan` are rontolisp built-ins, so the
   projection and the orbit are computed in Lisp with nothing imported for them.
 - On the interpreter and JVM backends the `rontolisp:wasm-import` directives define stubs

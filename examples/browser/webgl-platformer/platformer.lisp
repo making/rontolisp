@@ -71,9 +71,8 @@
                        :params '()
                        :returns :float)
 
-;; The WASM backend has no transcendental built-ins, so borrow the host's.
-(rontolisp:wasm-import 'sin :from "math" :params '(:float) :returns :float)
-(rontolisp:wasm-import 'cos :from "math" :params '(:float) :returns :float)
+;; Math.atan2, borrowed from the host: an import entry where the built-in
+;; (atan y x) is part of the module.
 (rontolisp:wasm-import 'atan2
                        :from "math"
                        :params '(:float :float)

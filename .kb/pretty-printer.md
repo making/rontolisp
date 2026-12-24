@@ -250,9 +250,9 @@ spells a qualifier only when the symbol is NOT accessible in the current `*packa
   answer them too (`.kb/packages.md`, "Nicknames"). `%pc-unqualified` asks `%symbol-print-prefix`;
   the prefix goes through `%pc-qualifier`, so a local nickname of `cl` prints `C:CAR`.
   Interpreter: `PackageResolver.bareSymbolPrefix`, `printsBare`'s bare arm, the same resolution question.
-  `nil`, `t` and the 93 names `cl` exports without implementing are no `isClSymbol` names: the bare arm
-  answers them for a package using `cl`, so `cl:find-method` prints bare there although a read of
-  `find-method` is the package's own (`.kb/packages.md`, "The `cl` external list").
+  `nil`, `t` and the names `cl` exports without implementing are no `isClSymbol` names: the bare arm
+  answers them for a package using `cl`, so `cl:function-keywords` prints bare there although a read of
+  `function-keywords` is the package's own (`.kb/packages.md`, "The `cl` external list").
 - The compile path's half of the table (lowered by `LispMacroExpander.expandSymbolPrintPrefix`) is rule +
   corrections like the qualified half, both for the packages the program can make current alone.
   Rule: a name in `clUserSymbols` is qualified outside `cl-user`; any other prints bare under
