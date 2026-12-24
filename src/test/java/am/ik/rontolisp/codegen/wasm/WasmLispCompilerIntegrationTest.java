@@ -11201,6 +11201,26 @@ class WasmLispCompilerIntegrationTest {
 				(print (list (funcall #'make-sequence (intern "BIT-VECTOR") 2 :initial-element 1)
 				             (type-of (make-condition 'simple-error))))
 				""")).isEqualTo("(#*11 SIMPLE-ERROR)");
+		// Beside the run-time typep the size level tells a result type's family by its
+		// name's place in one quoted list: the first and the last name of each family.
+		byte[] small = WasmLispCompiler.builder()
+			.optimize(OptimizeLevel.SIZE)
+			.build()
+			.compile(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(
+					"""
+							(defun built (type)
+							  (handler-case
+							      (let ((v (funcall #'map type #'identity (if (member type '(string simple-base-string)) "ab" '(1 0)))))
+							        (if (arrayp v) (list v (array-element-type v)) v))
+							    (type-error () :type-error)))
+							(print (mapcar #'built '(vector simple-array bit-vector simple-bit-vector string simple-base-string)))
+							(print (mapcar #'built '(list cons null fixnum)))
+							(print (list (funcall #'map (car (list 'null)) #'1+ '()) (typep 1 (car (list 'fixnum)))))
+							""")));
+		assertThat(runModule(small, "sequence-type-names.wasm")).isEqualTo("""
+				((#(1 0) T) (#(1 0) T) (#*10 BIT) (#*10 BIT) ("ab" CHARACTER) ("ab" CHARACTER))
+				((1 0) (1 0) :TYPE-ERROR :TYPE-ERROR)
+				(NIL T)""");
 	}
 
 	@Test

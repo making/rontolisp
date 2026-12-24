@@ -9262,7 +9262,7 @@ public final class Environment implements Scope {
 			if (family == null) {
 				throw OperandTypeException.of(type, OperandTypes.Kind.SEQUENCE, ((LispSymbol) args.get(2)).name());
 			}
-			return concatenate.body().apply(List.of(type, list));
+			return concatenate.body().apply(List.of(LispMacroExpander.sequenceTypeNamed(type, closRegistry), list));
 		});
 	}
 

@@ -481,7 +481,21 @@ public final class BuiltinFunctionWrappers {
 	 * @return whether one does
 	 */
 	public static boolean namesFreshLine(java.util.Collection<LispVal> forms) {
-		Set<String> names = Set.of(LispNames.FRESH_LINE);
+		return spellsSymbolConstant(forms, LispNames.FRESH_LINE);
+	}
+
+	/**
+	 * Whether forms spell {@code map} as a symbol constant: the name a computed call can
+	 * reach its wrapper by where the program builds no symbol and evaluates no data.
+	 * @param forms the forms
+	 * @return whether one does
+	 */
+	public static boolean namesMap(java.util.Collection<LispVal> forms) {
+		return spellsSymbolConstant(forms, LispNames.MAP);
+	}
+
+	private static boolean spellsSymbolConstant(java.util.Collection<LispVal> forms, String name) {
+		Set<String> names = Set.of(name);
 		return forms.stream().anyMatch(form -> spellsSymbolConstant(form, names));
 	}
 
@@ -655,6 +669,27 @@ public final class BuiltinFunctionWrappers {
 		LispVal fresh = new WrapperDef(LispNames.STRING, List.of("a"), List.of(call(LispNames.STRING_RAW, "a")))
 			.toSetqLambda();
 		return wrappers.stream().map(wrapper -> canonical.equals(wrapper) ? fresh : wrapper).toList();
+	}
+
+	/**
+	 * The wrappers with {@code map}'s walk and dispatch left out, for a program that
+	 * cannot reach it ({@link #namesMap}): a compile path compiles it still, and every
+	 * name it compares places the strings interned after it. What is left is a list of
+	 * six of them, which keep their places in the module of such a program.
+	 * @param wrappers the wrapper forms
+	 * @return the same forms, {@code map}'s replaced
+	 */
+	public static List<LispVal> withoutMapDispatch(List<LispVal> wrappers) {
+		LispVal canonical = mapWrapper().toSetqLambda();
+		List<LispVal> names = new ArrayList<>();
+		for (String name : List.of("STRING", "SIMPLE-STRING", "BASE-STRING", "SIMPLE-BASE-STRING", LispNames.LIST,
+				"CONS")) {
+			names.add(new LispSymbol(name));
+		}
+		LispVal placeholder = new WrapperDef(LispNames.MAP, List.of("type", "f", "s", LispNames.LAMBDA_REST, "more"),
+				List.of(callV(LispNames.QUOTE, listToCons(names))))
+			.toSetqLambda();
+		return wrappers.stream().map(wrapper -> canonical.equals(wrapper) ? placeholder : wrapper).toList();
 	}
 
 	/**
@@ -868,8 +903,8 @@ public final class BuiltinFunctionWrappers {
 				if (LispNames.FORMAT.equals(def.name) && userDefinedNames.contains(LispNames.FORMAT_WRITE_INTERNAL)) {
 					chosen = formatThroughDestinationWrapper();
 				}
-				if (LispNames.MAP.equals(def.name) && excludedNames.contains(LispNames.CONCATENATE)) {
-					chosen = mapWrapper(false);
+				if (LispNames.MAKE_SEQUENCE.equals(def.name)) {
+					chosen = makeSequenceWrapper(userDefinedNames);
 				}
 				wrappers.add(chosen.toSetqLambda());
 			}
@@ -1641,69 +1676,62 @@ public final class BuiltinFunctionWrappers {
 
 	// #'map: (lambda (type f s &rest more) ...). Both of the operator's static facts are
 	// runtime values here -- the result type (a literal designator in call position) and
-	// the sequence COUNT -- so the wrapper walks the sequences itself, in the
-	// everySomeWrapper shape, and converts the collected list through the same runtime
-	// family dispatch a computed coerce uses. A nil result type means "for effect", which
-	// coerce has no designator for, so it is tested first.
+	// the sequence COUNT -- so the wrapper walks the sequences itself, as lists, and ends
+	// in the conversion a computed map takes (LispMacroExpander.expandListAsSequence). A
+	// nil result type means "for effect". Every program that evaluates a form carries
+	// this wrapper: the walk is one loop over the lists, last first, which conses the
+	// arguments in order and steps each list in the fresh list holding them.
 	//
 	// (lambda (type f s &rest more)
-	// (let ((__map_r (do ((ss (mapcar (lambda (x) (coerce x 'list)) (cons s more))) (acc
-	// nil))
-	// ((member nil ss) (reverse acc))
-	// (setq acc (cons (apply f (mapcar (lambda (x) (car x)) ss)) acc))
-	// (setq ss (mapcar (lambda (x) (cdr x)) ss)))))
-	// (if (null type) nil
-	// (let ((__map_t (if (consp type) (car type) type)))
-	// (if (member __map_t '(string ...)) (coerce __map_r 'string)
-	// (if (member __map_t '(list cons)) (coerce __map_r 'list)
-	// (coerce __map_r 'vector)))))))
-	private static WrapperDef mapWrapper(boolean concatenatePresent) {
+	// (let ((ss nil) (acc nil))
+	// (do ((c (cons s more) (cdr c))) ((null c)) (setq ss (cons (coerce (car c) 'list)
+	// ss)))
+	// (block walk
+	// (do () (nil)
+	// (let ((args nil))
+	// (do ((c ss (cdr c))) ((null c))
+	// (if (car c) nil (return-from walk nil))
+	// (setq args (cons (car (car c)) args))
+	// (rplaca c (cdr (car c))))
+	// (setq acc (cons (apply f args) acc)))))
+	// (if type (%list-as-sequence <acc reversed> type 'map) nil)))
+	private static WrapperDef mapWrapper() {
 		LispSymbol seqs = new LispSymbol("__map_ss");
 		LispSymbol acc = new LispSymbol("__map_acc");
-		LispSymbol collected = new LispSymbol("__map_r");
-		LispVal asLists = callV(LispNames.MAPCAR, coerceToListLambda(LispNames.MAP),
-				callV(LispNames.CONS, new LispSymbol("s"), new LispSymbol("more")));
-		LispVal bindings = listToCons(
-				List.of(listToCons(List.of(seqs, asLists)), listToCons(List.of(acc, LispNil.INSTANCE))));
-		LispVal exit = listToCons(
-				List.of(callV(LispNames.MEMBER, LispNil.INSTANCE, seqs), callV(LispNames.REVERSE, acc)));
-		LispVal apply = callV(LispNames.APPLY, new LispSymbol("f"),
-				callV(LispNames.MAPCAR, projection(LispNames.CAR), seqs));
-		LispVal collect = callV(LispNames.SETQ, acc, callV(LispNames.CONS, apply, acc));
-		LispVal advance = callV(LispNames.SETQ, seqs, callV(LispNames.MAPCAR, projection(LispNames.CDR), seqs));
-		LispVal walk = listToCons(List.of(new LispSymbol(LispNames.DO), bindings, exit, collect, advance));
-		// The result type is dispatched HERE, onto three LITERAL coerces, rather than
-		// handed to coerce as a computed designator. map's result type is a sequence
-		// designator by contract, so the three arms are the whole surface -- and a
-		// computed coerce would end in its "already of that type" arm, which is a
-		// computed typep, i.e. the %typep-runtime defun; that defun's gate scans the
-		// SOURCE program and would never see this wrapper body. The (function typep)
-		// rule in LispMacroExpander.needsRuntimeTypep answers the same problem by
-		// counting the reference that injects the wrapper -- which cannot work here,
-		// where the map wrapper rides the eval runtime's gate instead of a name.
-		LispSymbol head = new LispSymbol("__map_t");
-		LispVal headOf = listToCons(List.of(new LispSymbol(LispNames.IF), call(LispNames.CONSP, "type"),
-				callV(LispNames.CAR, new LispSymbol("type")), new LispSymbol("type")));
-		// A compound type carries an element type only the #'concatenate wrapper can
-		// dispatch over, where that wrapper is in the program (generate).
-		LispVal toGeneralVector = coerceTo(collected.name(), "VECTOR");
-		LispVal toVector = concatenatePresent ? listToCons(List.of(new LispSymbol(LispNames.IF),
-				call(LispNames.CONSP, "type"),
-				callV(LispNames.FUNCALL,
-						listToCons(List.of(new LispSymbol(LispNames.FUNCTION), new LispSymbol(LispNames.CONCATENATE))),
-						new LispSymbol("type"), collected),
-				toGeneralVector)) : toGeneralVector;
-		LispVal toList = coerceTo(collected.name(), "LIST");
-		LispVal toString = coerceTo(collected.name(), "STRING");
-		LispVal byFamily = listToCons(List.of(new LispSymbol(LispNames.IF),
-				memberOf(head, "STRING", "SIMPLE-STRING", "BASE-STRING", "SIMPLE-BASE-STRING"), toString,
-				listToCons(List.of(new LispSymbol(LispNames.IF), memberOf(head, "LIST", "CONS"), toList, toVector))));
-		LispVal convert = listToCons(List.of(new LispSymbol(LispNames.IF), call(LispNames.NULL, "type"),
-				LispNil.INSTANCE, listToCons(List.of(new LispSymbol(LispNames.LET),
-						listToCons(List.of(listToCons(List.of(head, headOf)))), byFamily))));
-		LispVal body = listToCons(List.of(new LispSymbol(LispNames.LET),
-				listToCons(List.of(listToCons(List.of(collected, walk)))), convert));
+		LispSymbol args = new LispSymbol("__map_args");
+		LispSymbol cursor = new LispSymbol("__map_c");
+		LispSymbol walk = new LispSymbol("__map_walk");
+		LispVal at = callV(LispNames.CAR, cursor);
+		LispVal asLists = eachCell(cursor, callV(LispNames.CONS, new LispSymbol("s"), new LispSymbol("more")),
+				pushed(seqs, coerceChecked(at, LispNames.LIST, LispNames.MAP)));
+		LispVal step = eachCell(cursor, seqs,
+				callV(LispNames.IF, at, LispNil.INSTANCE, callV(LispNames.RETURN_FROM, walk, LispNil.INSTANCE)),
+				pushed(args, callV(LispNames.CAR, at)), callV(LispNames.RPLACA, cursor, callV(LispNames.CDR, at)));
+		LispVal round = callV(LispNames.LET, listToCons(List.of((LispVal) listToCons(List.of(args, LispNil.INSTANCE)))),
+				step, pushed(acc, callV(LispNames.APPLY, new LispSymbol("f"), args)));
+		LispVal rounds = callV(LispNames.DO, LispNil.INSTANCE, listToCons(List.of((LispVal) LispNil.INSTANCE)), round);
+		LispVal sequence = callV(LispNames.LIST_AS_SEQUENCE_INTERNAL, LispMacroExpander.nreverseListForm(acc),
+				new LispSymbol("type"), callV(LispNames.QUOTE, new LispSymbol(LispNames.MAP)));
+		LispVal body = callV(LispNames.LET,
+				listToCons(List.of(listToCons(List.of(seqs, LispNil.INSTANCE)),
+						listToCons(List.of(acc, LispNil.INSTANCE)))),
+				asLists, callV(LispNames.BLOCK, walk, rounds),
+				callV(LispNames.IF, new LispSymbol("type"), sequence, LispNil.INSTANCE));
 		return new WrapperDef(LispNames.MAP, List.of("type", "f", "s", LispNames.LAMBDA_REST, "more"), List.of(body));
+	}
+
+	// (do ((cursor list (cdr cursor))) ((null cursor)) body...)
+	private static LispVal eachCell(LispSymbol cursor, LispVal list, LispVal... body) {
+		List<LispVal> loop = new ArrayList<>(List.of(new LispSymbol(LispNames.DO),
+				listToCons(List.of((LispVal) listToCons(List.of(cursor, list, callV(LispNames.CDR, cursor))))),
+				listToCons(List.of((LispVal) callV(LispNames.NULL, cursor)))));
+		loop.addAll(List.of(body));
+		return listToCons(loop);
+	}
+
+	// (setq list (cons value list))
+	private static LispVal pushed(LispSymbol list, LispVal value) {
+		return callV(LispNames.SETQ, list, callV(LispNames.CONS, value, list));
 	}
 
 	// #'map-into: (lambda (r f &rest seqs) ...). The sequence count is a runtime property
@@ -1955,8 +1983,9 @@ public final class BuiltinFunctionWrappers {
 	// elements, a list passes through, and anything else is the operator's SEQUENCE
 	// type-error.
 	private static LispVal coerceToListLambda(String operator) {
-		return listToCons(List.of(new LispSymbol(LispNames.LAMBDA), listToCons(List.of((LispVal) new LispSymbol("x"))),
-				coerceChecked("x", "LIST", operator)));
+		LispSymbol x = new LispSymbol("x");
+		return listToCons(List.of(new LispSymbol(LispNames.LAMBDA), listToCons(List.of((LispVal) x)),
+				coerceChecked(x, "LIST", operator)));
 	}
 
 	// (lambda (x) (op x)) -- spelled inline rather than as #'car / #'cdr so the wrapper
@@ -2870,8 +2899,9 @@ public final class BuiltinFunctionWrappers {
 		// pay a conversion for nothing.
 		// A concatenate 'string argument that is no sequence is CONCATENATE's type-error
 		// (the conversion would name COERCE): every other caller hands it a sequence.
-		LispVal body = listToCons(List.of(new LispSymbol(LispNames.IF), call(LispNames.STRINGP, "x"),
-				new LispSymbol("x"), coerceChecked("x", LispNames.SEQ_STRING_RESULT, LispNames.CONCATENATE)));
+		LispVal body = listToCons(
+				List.of(new LispSymbol(LispNames.IF), call(LispNames.STRINGP, "x"), new LispSymbol("x"),
+						coerceChecked(new LispSymbol("x"), LispNames.SEQ_STRING_RESULT, LispNames.CONCATENATE)));
 		return new WrapperDef(LispNames.SEQ_STRING, List.of("x"), List.of(body));
 	}
 
@@ -3026,7 +3056,7 @@ public final class BuiltinFunctionWrappers {
 		LispVal normalize = listToCons(List.of(new LispSymbol(LispNames.LAMBDA),
 				listToCons(List.of(new LispSymbol("x"))),
 				listToCons(List.of(new LispSymbol(LispNames.IF), call(LispNames.STRINGP, "x"), new LispSymbol("x"),
-						coerceChecked("x", LispNames.SEQ_STRING_RESULT, LispNames.CONCATENATE)))));
+						coerceChecked(new LispSymbol("x"), LispNames.SEQ_STRING_RESULT, LispNames.CONCATENATE)))));
 		LispVal normalized = callV(LispNames.MAPCAR, normalize, new LispSymbol("seqs"));
 		LispVal sumStep = listToCons(
 				List.of(new LispSymbol(LispNames.LAMBDA), listToCons(List.of(new LispSymbol("n"), new LispSymbol("s"))),
@@ -3055,20 +3085,20 @@ public final class BuiltinFunctionWrappers {
 	// too. Built per use so the two dispatch arms never share one AST node.
 	private static LispVal concatenatedElements() {
 		LispVal step = listToCons(List.of(new LispSymbol(LispNames.LAMBDA),
-				listToCons(List.of(new LispSymbol("x"), new LispSymbol("a"))),
-				callV(LispNames.APPEND, coerceChecked("x", "LIST", LispNames.CONCATENATE), new LispSymbol("a"))));
+				listToCons(List.of(new LispSymbol("x"), new LispSymbol("a"))), callV(LispNames.APPEND,
+						coerceChecked(new LispSymbol("x"), "LIST", LispNames.CONCATENATE), new LispSymbol("a"))));
 		return listToCons(List.of(new LispSymbol(LispNames.REDUCE), step, new LispSymbol("seqs"),
 				new LispSymbol(LispNames.FROM_END_KEYWORD), LispTrue.INSTANCE,
 				new LispSymbol(LispNames.INITIAL_VALUE_KEYWORD), LispNil.INSTANCE));
 	}
 
-	// (coerce <checked var> '<type>): the conversion of a value checked to be a sequence
-	// first, so one that is not is the operator's own SEQUENCE type-error rather than
-	// coerce's.
-	private static LispVal coerceChecked(String var, String type, String operator) {
-		return listToCons(List.of(new LispSymbol(LispNames.COERCE),
-				LispMacroExpander.checkedSequenceOf(new LispSymbol(var), operator),
-				listToCons(List.of(new LispSymbol(LispNames.QUOTE), new LispSymbol(type)))));
+	// (coerce <checked value> '<type>): the conversion of a value checked to be a
+	// sequence first, so one that is not is the operator's own SEQUENCE type-error rather
+	// than coerce's.
+	private static LispVal coerceChecked(LispVal value, String type, String operator) {
+		return listToCons(
+				List.of(new LispSymbol(LispNames.COERCE), LispMacroExpander.checkedSequenceOf(value, operator),
+						listToCons(List.of(new LispSymbol(LispNames.QUOTE), new LispSymbol(type)))));
 	}
 
 	// (coerce <var> '<type>)
@@ -3137,56 +3167,80 @@ public final class BuiltinFunctionWrappers {
 				List.of(body));
 	}
 
-	// #'make-sequence: the call position needs a literal result type, so the wrapper
-	// classifies the runtime type the way expandMakeSequence classifies the literal one
-	// and takes that family's call position, forwarding :initial-element only when the
-	// tail carries one (an omitted element is not a nil one).
+	// #'make-sequence, which a call of a computed type goes through too: the constructor
+	// of what the type names, by its head. `defined` are the names the program defines
+	// once the prelude is spliced: a deftype name is read through %deftype-alias where
+	// the
+	// program has the resolver, and a vector's element type goes to %make-array-et where
+	// it can be a packed one (LispPreludeLibrary) -- elsewhere a vector is general or of
+	// bits. An element that is not given is told by the rest list itself, which no
+	// element is, and is the kind's own default.
 	//
 	// (lambda (type size &rest kw)
-	// (let ((h (if (consp type) (car type) type)))
-	// (cond ((member h '(string ...)) <'string arm>)
-	// ((eq h 'list) <'list arm>)
-	// ((or (member h '(bit-vector simple-bit-vector))
-	// (and (member h '(vector array simple-array)) (eq (car (cdr type)) 'bit)))
-	// <'bit-vector arm>)
-	// ((member h '(vector simple-vector array simple-array)) <'vector arm>)
-	// (t (error "make-sequence: unsupported result type ~S" type)))))
-	private static WrapperDef makeSequenceWrapper() {
+	// (let* ((s (%deftype-alias type)) (h (if (consp s) (car s) s))
+	// (e (getf kw :initial-element kw)))
+	// (if (or (eq h 'list) (eq h 'cons) (eq h 'null)) <(make-list size ...), checked>
+	// (if (or (eq h 'string) ...) (make-string size :initial-element (if (eq e kw)
+	// #\Space e))
+	// (%make-array-et size
+	// (if (or (eq h 'vector) ...) (if (consp s) (car (cdr s)) t)
+	// (if (or (eq h 'bit-vector) ...) 'bit <type-error over type>))
+	// e (not (eq e kw)))))))
+	private static WrapperDef makeSequenceWrapper(Set<String> defined) {
 		LispSymbol type = new LispSymbol("type");
+		LispSymbol size = new LispSymbol("size");
+		LispSymbol spec = new LispSymbol("s");
 		LispSymbol head = new LispSymbol("h");
-		LispVal headOf = callV(LispNames.IF, callV(LispNames.CONSP, type), callV(LispNames.CAR, type), type);
-		LispVal bitElement = callV(LispNames.AND, memberOf(head, "VECTOR", "ARRAY", "SIMPLE-ARRAY"),
-				callV(LispNames.EQ_GENERAL, callV(LispNames.CAR, callV(LispNames.CDR, type)),
-						callV(LispNames.QUOTE, new LispSymbol(LispNames.BIT))));
-		LispVal cond = callV(LispNames.COND,
-				listToCons(List.of(memberOf(head, "STRING", "SIMPLE-STRING", "BASE-STRING", "SIMPLE-BASE-STRING"),
-						makeSequenceArm("STRING"))),
-				listToCons(List.of(
-						callV(LispNames.EQ_GENERAL, head, callV(LispNames.QUOTE, new LispSymbol(LispNames.LIST))),
-						makeSequenceArm(LispNames.LIST))),
-				listToCons(List.of(
-						callV(LispNames.OR, memberOf(head, "BIT-VECTOR", "SIMPLE-BIT-VECTOR"),
-								callV(LispNames.AND, callV(LispNames.CONSP, type), bitElement)),
-						makeSequenceArm("BIT-VECTOR"))),
-				listToCons(List.of(memberOf(head, "VECTOR", "SIMPLE-VECTOR", "ARRAY", "SIMPLE-ARRAY"),
-						makeSequenceArm("VECTOR"))),
-				listToCons(List.of(LispTrue.INSTANCE,
-						callV(LispNames.ERROR, new LispString("make-sequence: unsupported result type ~S"), type))));
-		LispVal body = listToCons(List.of(new LispSymbol(LispNames.LET),
-				listToCons(List.of((LispVal) listToCons(List.of(head, headOf)))), cond));
+		LispSymbol element = new LispSymbol("e");
+		LispVal compound = callV(LispNames.CONSP, spec);
+		LispVal absent = call(LispNames.EQ_GENERAL, "e", "kw");
+		LispVal bindings = listToCons(List.of(
+				listToCons(List.of(spec,
+						defined.contains(LispNames.DEFTYPE_ALIAS_RUNTIME) ? callV(LispNames.DEFTYPE_ALIAS_RUNTIME, type)
+								: type)),
+				listToCons(List.of(head, callV(LispNames.IF, compound, callV(LispNames.CAR, spec), spec))),
+				listToCons(List.of(element, getfKwDefault(LispNames.INITIAL_ELEMENT_KEYWORD, new LispSymbol("kw"))))));
+		LispVal list = LispMacroExpander.checkedListResult(makeSequenceArm(LispNames.MAKE_LIST, null, LispNil.INSTANCE),
+				head, size);
+		LispVal string = makeSequenceArm(LispNames.MAKE_STRING, null,
+				new LispChar(ArrayElementTypes.DEFAULT_CHARACTER));
+		LispVal elementType = callV(LispNames.IF, compound, callV(LispNames.CAR, callV(LispNames.CDR, spec)),
+				LispTrue.INSTANCE);
+		boolean packs = defined.contains(LispNames.MAKE_ARRAY_ET_INTERNAL);
+		if (packs && defined.contains(LispNames.MAKE_ARRAY_ET_ALIAS_INTERNAL)) {
+			elementType = callV(LispNames.MAKE_ARRAY_ET_ALIAS_INTERNAL, elementType);
+		}
+		LispVal bit = callV(LispNames.QUOTE, new LispSymbol(LispNames.BIT));
+		LispVal elements = callV(LispNames.IF,
+				LispMacroExpander.isOneOf(head, "VECTOR", "SIMPLE-VECTOR", "ARRAY", "SIMPLE-ARRAY"), elementType,
+				callV(LispNames.IF, LispMacroExpander.isOneOf(head, "BIT-VECTOR", "SIMPLE-BIT-VECTOR"), bit,
+						callV(LispNames.OPERAND_TYPE_ERROR_INTERNAL, type,
+								callV(LispNames.QUOTE, new LispSymbol(LispNames.MAKE_SEQUENCE)),
+								callV(LispNames.QUOTE, new LispSymbol(OperandTypes.Kind.SEQUENCE.typeName())))));
+		LispVal vector = packs
+				? callV(LispNames.MAKE_ARRAY_ET_INTERNAL, size, elements, element, callV(LispNames.NOT, absent))
+				: callV(LispNames.IF, callV(LispNames.EQ_GENERAL, elements, bit),
+						makeSequenceArm(LispNames.MAKE_ARRAY, bit, new LispInteger(0)),
+						makeSequenceArm(LispNames.MAKE_ARRAY, null, LispNil.INSTANCE));
+		LispVal body = callV(LispNames.LET_STAR, bindings, callV(LispNames.IF,
+				LispMacroExpander.isOneOf(head, LispNames.LIST, "CONS", "NULL"), list,
+				callV(LispNames.IF,
+						LispMacroExpander.isOneOf(head, "STRING", "SIMPLE-STRING", "BASE-STRING", "SIMPLE-BASE-STRING"),
+						string, vector)));
 		return new WrapperDef(LispNames.MAKE_SEQUENCE, List.of("type", "size", LispNames.LAMBDA_REST, "kw"),
 				List.of(body));
 	}
 
-	// (if kw (make-sequence 'family size :initial-element (getf kw :initial-element))
-	// (make-sequence 'family size))
-	private static LispVal makeSequenceArm(String family) {
-		LispVal quoted = callV(LispNames.QUOTE, new LispSymbol(family));
-		LispSymbol size = new LispSymbol("size");
-		return callV(LispNames.IF, new LispSymbol("kw"),
-				callV(LispNames.MAKE_SEQUENCE, quoted, size, new LispSymbol(LispNames.INITIAL_ELEMENT_KEYWORD),
-						callV(LispNames.GETF, new LispSymbol("kw"), new LispSymbol(LispNames.INITIAL_ELEMENT_KEYWORD))),
-				callV(LispNames.MAKE_SEQUENCE, quoted, size));
+	// (constructor size [:element-type et] :initial-element (if (eq e kw) <default> e))
+	private static LispVal makeSequenceArm(String constructor, @Nullable LispVal elementType, LispVal fallback) {
+		List<LispVal> call = new ArrayList<>(List.of(new LispSymbol(constructor), new LispSymbol("size")));
+		if (elementType != null) {
+			call.add(new LispSymbol(LispNames.ELEMENT_TYPE_KEYWORD));
+			call.add(elementType);
+		}
+		call.add(new LispSymbol(LispNames.INITIAL_ELEMENT_KEYWORD));
+		call.add(callV(LispNames.IF, call(LispNames.EQ_GENERAL, "e", "kw"), fallback, new LispSymbol("e")));
+		return listToCons(call);
 	}
 
 	private static final List<WrapperDef> WRAPPER_DEFS = List.of(
@@ -3581,14 +3635,14 @@ public final class BuiltinFunctionWrappers {
 			// LispMacroExpander generates for a program naming the operator as a value.
 			unary(LispNames.COMPLEMENT), binary(LispNames.DOCUMENTATION), unary(LispNames.PROCLAIM),
 			binary(LispNames.SLOT_VALUE), binary(LispNames.SLOT_BOUNDP), binary(LispNames.SLOT_EXISTS_P),
-			binary(LispNames.SLOT_MAKUNBOUND), makeSequenceWrapper(),
+			binary(LispNames.SLOT_MAKUNBOUND), makeSequenceWrapper(Set.of()),
 			new WrapperDef(LispNames.MAKE_CONDITION, List.of("type", LispNames.LAMBDA_REST, "r"),
 					List.of(call(LispNames.MAKE_CONDITION_RUNTIME, "type", "r"))),
 			new WrapperDef(LispNames.CHANGE_CLASS, List.of("o", "c", LispNames.LAMBDA_REST, "r"),
 					List.of(call(LispNames.CHANGE_CLASS_RUNTIME, "o", "c", "r"))),
 			unary(LispNames.ENDP), listStarWrapper(), binary(LispNames.REVAPPEND), binary(LispNames.NRECONC),
 			vectorWrapper(), binary(LispNames.SVREF), unary(LispNames.ARRAY_RANK), binary(LispNames.ARRAY_DIMENSION),
-			unary(LispNames.ARRAY_TOTAL_SIZE), arrayRowMajorIndexWrapper(), mapWrapper(true), mapIntoWrapper(),
+			unary(LispNames.ARRAY_TOTAL_SIZE), arrayRowMajorIndexWrapper(), mapWrapper(), mapIntoWrapper(),
 			boundedSequenceIo(LispNames.READ_SEQUENCE), boundedSequenceIo(LispNames.WRITE_SEQUENCE));
 
 	/** Backing set of {@link #names()}; initialized after {@code WRAPPER_DEFS}. */

@@ -2307,10 +2307,9 @@ final class JvmExprCompiler {
 					}
 				}
 			}
-			case LispNames.LIST_AS_SEQUENCE_INTERNAL ->
-				JvmExprCompiler.compileExpr(LispMacroExpander.expandListAsSequence(cons,
-						ctx.functions.containsKey(LispNames.DEFTYPE_ALIAS_RUNTIME),
-						ctx.functions.containsKey(LispNames.CONCATENATE)), ctx, className);
+			case LispNames.LIST_AS_SEQUENCE_INTERNAL -> JvmExprCompiler.compileExpr(
+					LispMacroExpander.expandListAsSequence(cons, ctx.functions::containsKey, ctx.usesBitVectors, false),
+					ctx, className);
 			case LispNames.MAPCAR -> JvmMapcarCompiler.compile(cons, ctx, className);
 			case LispNames.MAPC -> JvmMapcCompiler.compile(cons, ctx, className);
 			case LispNames.MAPCAN -> JvmMapcanCompiler.compile(cons, ctx, className);
@@ -2757,8 +2756,8 @@ final class JvmExprCompiler {
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandFloatRadix(cons), ctx, className);
 			case LispNames.LOGTEST ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandLogtest(cons), ctx, className);
-			case LispNames.MAKE_SEQUENCE ->
-				JvmExprCompiler.compileExpr(LispMacroExpander.expandMakeSequence(cons), ctx, className);
+			case LispNames.MAKE_SEQUENCE -> JvmExprCompiler
+				.compileExpr(LispMacroExpander.expandMakeSequence(cons, ctx.closRegistry), ctx, className);
 			case LispNames.DESTRUCTURING_BIND ->
 				compileExpansion(cons, LispMacroExpander.expandDestructuringBind(cons), ctx, className);
 			case LispNames.FIRST -> JvmExprCompiler.compileExpr(LispMacroExpander.expandFirst(cons), ctx, className);
