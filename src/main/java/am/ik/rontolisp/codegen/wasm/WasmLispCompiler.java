@@ -5688,10 +5688,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		boolean mayReachTrig = this.simd || resolvesAnyName;
 		// With a symbol BUILDER in the program, a STRING literal spelling one of these
 		// names makes its wrapper dispatchable too (DesignatorSpellings.of's framed
-		// spellings, applied by registryFuncIds after Pass 2) -- the baked package
-		// table's import-redirect cells spell every cl name that way -- so the tables
-		// must be placed for that shape as well, or the wrapper body compiles against
-		// an unplaced blob.
+		// spellings, applied by registryFuncIds after Pass 2), so the tables must be
+		// placed for that shape as well, or the wrapper body compiles against an
+		// unplaced blob.
 		boolean symbolBuildersForTrig = settled.symbolBuilder.get();
 		// A package walk arms every name the baked universes carry (registryFuncIds
 		// reads walkSpellings), the trig names among them.
