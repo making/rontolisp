@@ -21869,6 +21869,55 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * Replaces the forms a {@code defstruct}'s options hold: the initforms of the slots
+	 * an {@code :include} overrides, the defaults of a {@code :constructor}'s lambda list
+	 * and a printer's lambda expression.
+	 * @param nameAndOptions the structure's name, or the list of it and its options
+	 * @param form what a form becomes
+	 * @return the name and options, themselves when no form changed
+	 */
+	public static LispVal mapStructureOptionForms(LispVal nameAndOptions,
+			java.util.function.UnaryOperator<LispVal> form) {
+		if (!(nameAndOptions instanceof LispCons cons) || !cons.isProperList()) {
+			return nameAndOptions;
+		}
+		List<LispVal> options = cons.toList();
+		for (int i = 1; i < options.size(); i++) {
+			if (!(options.get(i) instanceof LispCons option) || !option.isProperList()
+					|| !(option.car() instanceof LispSymbol key)) {
+				continue;
+			}
+			List<LispVal> parts = option.toList();
+			switch (key.name()) {
+				case ":INCLUDE" -> {
+					for (int j = 2; j < parts.size(); j++) {
+						if (parts.get(j) instanceof LispCons slot && slot.isProperList()
+								&& slot.cdr() instanceof LispCons) {
+							List<LispVal> slotParts = slot.toList();
+							slotParts.set(1, form.apply(slotParts.get(1)));
+							parts.set(j, LispCons.rebuiltList(slot, slotParts));
+						}
+					}
+				}
+				case ":CONSTRUCTOR" -> {
+					if (parts.size() > 2) {
+						parts.set(2, LambdaLists.mapDefaults(parts.get(2), false, form));
+					}
+				}
+				case ":PRINT-FUNCTION", ":PRINT-OBJECT" -> {
+					if (parts.size() > 1 && parts.get(1) instanceof LispCons) {
+						parts.set(1, form.apply(parts.get(1)));
+					}
+				}
+				default -> {
+				}
+			}
+			options.set(i, LispCons.rebuiltList(option, parts));
+		}
+		return LispCons.rebuiltList(cons, options);
+	}
+
+	/**
 	 * As {@link #expandDefstruct(LispCons, java.util.Map, ClosRegistry)}, with the oracle
 	 * that decides how a SYNTHESIZED name is spelled.
 	 *

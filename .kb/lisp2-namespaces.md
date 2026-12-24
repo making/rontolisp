@@ -116,14 +116,15 @@ own copy.
 
 **A default form is code wherever its lambda list stands** (`LambdaLists.mapDefaults`): a
 function's, a `destructuring-bind` pattern's at any depth, a `restart-case` clause's, a
-`defstruct` constructor's -- as are an `:include`'s initforms and a printer's lambda expression.
-Left unwalked (measured 2026-12-24), a `close` with a user method signalled `TYPE-ERROR` there, a
-`write-char` to a Gray stream wrote to standard output (so did a printer a `print-object` call
-hands one) and a component's `read-line` lost a line. A structure's options are walked under
-`Rewriter.body("DEFSTRUCT")`, which `StreamOperandChecks` declines: a printer writes to the stream
-its print call checked, and checking it again cost a program with one 448 B of P1 (22,792 ->
-23,240). Pinned by ci-spec `clos-methods-take-effect-where-their-forms-run` and
-`CurrentPackageScanTest`.
+`defstruct` constructor's -- as are an `:include`'s initforms and a printer's lambda expression
+(`LispMacroExpander.mapStructureOptionForms`; the macro expander shares both helpers,
+[defmacro-backquote.md](defmacro-backquote.md)). Left unwalked (measured 2026-12-24), a `close`
+with a user method signalled `TYPE-ERROR` there, a `write-char` to a Gray stream wrote to standard
+output (so did a printer a `print-object` call hands one) and a component's `read-line` lost a
+line. A structure's options are walked under `Rewriter.body("DEFSTRUCT")`, which
+`StreamOperandChecks` declines: a printer writes to the stream its print call checked, and checking
+it again cost a program with one 448 B of P1 (22,792 -> 23,240). Pinned by ci-spec
+`clos-methods-take-effect-where-their-forms-run` and `CurrentPackageScanTest`.
 
 Until 2026-10-24 each pass had its own walk, and they had drifted: the socket rewrite knew no
 binding form at all, so a `--component` program splicing socket I/O (any program reading stdin

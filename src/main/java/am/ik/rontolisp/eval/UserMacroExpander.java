@@ -3059,10 +3059,11 @@ public final class UserMacroExpander {
 				}
 				case LispNames.DEFSTRUCT: {
 					// (defstruct name (slot default)...): the struct and slot names stay,
-					// only slot defaults are expressions.
+					// only slot defaults and what the options hold are expressions.
 					List<LispVal> newParts = new ArrayList<>();
 					newParts.add(parts.get(0));
-					newParts.add(parts.get(1));
+					newParts.add(LispMacroExpander.mapStructureOptionForms(parts.get(1),
+							inner -> expandAll(inner, macroEval)));
 					for (int i = 2; i < parts.size(); i++) {
 						if (parts.get(i) instanceof LispCons slotCons) {
 							List<LispVal> slotParts = slotCons.toList();
@@ -3269,10 +3270,11 @@ public final class UserMacroExpander {
 					return parts.size() < 2 ? form : rebuild(cons, parts, 2, macroEval, parts.get(1));
 				case LispNames.HANDLER_CASE, LispNames.RESTART_CASE: {
 					// (handler-case form (type ([var]) body...)...): a clause's type (a
-					// restart's name) and lambda list are data, its body expressions.
+					// restart's name) and its lambda list's names are data, its body
+					// expressions.
 					LispVal noError = LispNames.HANDLER_CASE.equals(sym.name())
 							? LispMacroExpander.expandNoErrorLambdaList(cons) : null;
-					return noError != null ? expandAll(noError, macroEval) : expandClauses(cons, parts, 2, macroEval);
+					return noError != null ? expandAll(noError, macroEval) : expandClauses(cons, parts, macroEval);
 				}
 				case LispNames.HANDLER_BIND, LispNames.RESTART_BIND: {
 					// (handler-bind ((type handler)...) body...): a binding's type (a
@@ -3475,19 +3477,11 @@ public final class UserMacroExpander {
 					if (!binds) {
 						return null;
 					}
-					for (int i = 1; i < parts.size(); i++) {
-						java.util.Map<String, LispVal> inner = i < 2 ? scope
-								: symbolMacrosWithoutClauseNames(scope, parts.get(i));
-						if (inner == scope) {
-							out.add(expandAll(parts.get(i), macroEval));
-						}
-						else {
-							LispCons clause = (LispCons) parts.get(i);
-							List<LispVal> clauseParts = clause.toList();
-							macroEval.symbolMacroScope(inner);
-							out.add(rebuild(clause, clauseParts, 2, macroEval, clauseParts.get(1)));
-							macroEval.symbolMacroScope(scope);
-						}
+					out.add(expandAll(parts.get(1), macroEval));
+					for (int i = 2; i < parts.size(); i++) {
+						macroEval.symbolMacroScope(symbolMacrosWithoutClauseNames(scope, parts.get(i)));
+						out.add(expandFunctionClause(parts.get(i), macroEval));
+						macroEval.symbolMacroScope(scope);
 					}
 					return LispCons.rebuiltList(cons, out);
 				}
@@ -3783,20 +3777,29 @@ public final class UserMacroExpander {
 		return rebuild(cons, parts, 2, macroEval, expandClause(parts.get(1), keep, macroEval));
 	}
 
-	/**
-	 * Expands {@code (operator form clause...)} whose clauses each start with
-	 * {@code keep} elements of data ({@code handler-case}'s type and lambda list).
-	 */
-	private static LispVal expandClauses(LispCons cons, List<LispVal> parts, int keep, LispEvaluator macroEval) {
+	/** Expands {@code (operator form (name lambda-list form...)...)}. */
+	private static LispVal expandClauses(LispCons cons, List<LispVal> parts, LispEvaluator macroEval) {
 		List<LispVal> newParts = new ArrayList<>(parts.size());
 		newParts.add(parts.get(0));
 		if (parts.size() > 1) {
 			newParts.add(expandAll(parts.get(1), macroEval));
 		}
 		for (int i = 2; i < parts.size(); i++) {
-			newParts.add(expandClause(parts.get(i), keep, macroEval));
+			newParts.add(expandFunctionClause(parts.get(i), macroEval));
 		}
 		return LispCons.rebuiltList(cons, newParts);
+	}
+
+	/**
+	 * Expands a {@code (name lambda-list form...)} clause, whose name (a
+	 * {@code handler-case}'s type) and lambda list's names are data.
+	 */
+	private static LispVal expandFunctionClause(LispVal clause, LispEvaluator macroEval) {
+		if (!(clause instanceof LispCons cons) || !cons.isProperList() || !(cons.cdr() instanceof LispCons)) {
+			return clause;
+		}
+		List<LispVal> parts = cons.toList();
+		return rebuild(cons, parts, 2, macroEval, expandLambdaList(parts.get(1), false, macroEval));
 	}
 
 	/**

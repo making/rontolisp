@@ -12,6 +12,7 @@ import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.SourceProvenance;
+import am.ik.rontolisp.macro.LispMacroExpander;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -229,7 +230,7 @@ public final class CallSiteWalk {
 			case LispNames.DEFSTRUCT -> {
 				List<LispVal> out = new ArrayList<>(parts);
 				Rewriter body = rewriter.body(op);
-				out.set(1, mapList(parts.get(1), option -> structureOption(option, body), rewriter));
+				out.set(1, LispMacroExpander.mapStructureOptionForms(parts.get(1), form -> walk(form, body)));
 				int slotsFrom = parts.size() > 2 && parts.get(2) instanceof LispString ? 3 : 2;
 				for (int i = slotsFrom; i < parts.size(); i++) {
 					out.set(i, slot(parts.get(i), 2, rewriter));
@@ -346,29 +347,6 @@ public final class CallSiteWalk {
 			out.set(i, keyword ? parts.get(i) : walk(parts.get(i), rewriter));
 		}
 		return rebuilt(cons, out, rewriter);
-	}
-
-	// A defstruct option: the initforms of the slots an :include overrides, the defaults
-	// of a constructor's lambda list and a printer's lambda expression are code, of the
-	// constructor's and the printer's bodies.
-	private static LispVal structureOption(LispVal option, Rewriter body) {
-		if (!(option instanceof LispCons cons) || !cons.isProperList() || !(cons.car() instanceof LispSymbol key)) {
-			return option;
-		}
-		List<LispVal> parts = cons.toList();
-		return switch (key.name()) {
-			case ":INCLUDE" -> {
-				List<LispVal> out = new ArrayList<>(parts);
-				for (int i = 2; i < parts.size(); i++) {
-					out.set(i, slot(parts.get(i), 2, body));
-				}
-				yield rebuilt(cons, out, body);
-			}
-			case ":CONSTRUCTOR" -> function(cons, parts, 2, body);
-			case ":PRINT-FUNCTION", ":PRINT-OBJECT" ->
-				parts.size() == 2 && parts.get(1) instanceof LispCons ? clause(cons, 1, body) : cons;
-			default -> cons;
-		};
 	}
 
 	// A place names its setf expansion, not a call: (setf (gethash k h) v) keeps the
