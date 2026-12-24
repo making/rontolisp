@@ -1537,7 +1537,7 @@ final class WasmIoRuntimeBuilder {
 		w.write(Type.I32);
 		final int STREAM = 0, FD = 1, OFF = 2, ERR = 3;
 
-		// A non-handle designator has no file behind it.
+		// A string stream and a non-handle designator have no file behind them.
 		getLocal(w, STREAM);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		w.writeHeapType(Type.I31.code());
@@ -1550,7 +1550,7 @@ final class WasmIoRuntimeBuilder {
 		refCast(w, Type.I31.code());
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		setLocal(w, FD);
-		// A negative handle is a string stream; 0/1/2 are the process standard streams.
+		// 0/1/2 are the process standard streams.
 		getLocal(w, FD);
 		i32(w, (int) am.ik.rontolisp.compiler.StreamDesignators.FIRST_USER_HANDLE);
 		w.write(Instruction.I32_LT_S);
@@ -1616,10 +1616,9 @@ final class WasmIoRuntimeBuilder {
 	}
 
 	/**
-	 * Builds the _file_position(stream) function body: a string stream's (a negative
-	 * handle's) character position, or the byte position of the file the stream is open
-	 * on, as an exact integer, or {@code ref.null eq} (nil) when the position cannot be
-	 * determined.
+	 * Builds the _file_position(stream) function body: a string stream's character
+	 * position, or the byte position of the file the stream is open on, as an exact
+	 * integer, or {@code ref.null eq} (nil) when the position cannot be determined.
 	 *
 	 * <p>
 	 * For a file, the fd is already in hand, so the position is one host call away:
@@ -1647,15 +1646,23 @@ final class WasmIoRuntimeBuilder {
 	static byte[] buildFilePositionBody(@Nullable FilePositionAbi abi) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
-		// param: STREAM=0 (ref) ; i32 locals: FD=1, OFF=2, ERR=3, then the string arm's
-		// REC=4, P=5, N=6, END=7, BOUND=8 ; ref local: BUF=9
+		// param: STREAM=0 (ref) ; i32 locals: FD=1, OFF=2, ERR=3, the string arm's P, N
+		// and END ; ref local: BYTES=4
 		w.write(2);
-		w.write(8);
+		w.write(3);
 		w.write(Type.I32);
 		w.write(1);
 		w.writeRefType(true, WasmLispCompiler.TYPE_STR_BYTES);
 		final int STREAM = 0, FD = 1, OFF = 2, ERR = 3;
 
+		// A string stream answers its character position.
+		WasmStringStreamRuntimeBuilder.emitPositionQueryArm(w, STREAM,
+				new WasmStringStreamRuntimeBuilder.PositionLocals(FD, OFF, ERR, 4));
+		if (abi == null) {
+			emitNil(w);
+			w.write(Instruction.END);
+			return body.toByteArray();
+		}
 		// A non-handle designator has no file behind it.
 		getLocal(w, STREAM);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
@@ -1669,14 +1676,6 @@ final class WasmIoRuntimeBuilder {
 		refCast(w, Type.I31.code());
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		setLocal(w, FD);
-		// A negative handle is a string stream, which answers its character position.
-		WasmStringStreamRuntimeBuilder.emitPositionQueryArm(w, FD,
-				new WasmStringStreamRuntimeBuilder.PositionLocals(4, 5, 6, 7, 8, 9));
-		if (abi == null) {
-			emitNil(w);
-			w.write(Instruction.END);
-			return body.toByteArray();
-		}
 		// 0/1/2 are the process standard streams.
 		getLocal(w, FD);
 		i32(w, (int) am.ik.rontolisp.compiler.StreamDesignators.FIRST_USER_HANDLE);
@@ -1758,15 +1757,23 @@ final class WasmIoRuntimeBuilder {
 	static byte[] buildFilePositionSetBody(@Nullable FilePositionAbi abi) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
-		// params: STREAM=0 (ref), POS=1 (ref) ; i32 locals: FD=2, OFF=3, ERR=4, then the
-		// string arm's REC=5, P=6, N=7, END=8, BOUND=9 ; ref local: BUF=10
+		// params: STREAM=0 (ref), POS=1 (ref) ; i32 locals: FD=2, OFF=3, ERR=4, the
+		// string arm's P, N and END ; ref local: BYTES=5
 		w.write(2);
-		w.write(8);
+		w.write(3);
 		w.write(Type.I32);
 		w.write(1);
 		w.writeRefType(true, WasmLispCompiler.TYPE_STR_BYTES);
 		final int STREAM = 0, POS = 1, FD = 2, OFF = 3, ERR = 4;
 
+		// A string stream repositions by character.
+		WasmStringStreamRuntimeBuilder.emitPositionSetArm(w, POS, STREAM,
+				new WasmStringStreamRuntimeBuilder.PositionLocals(FD, OFF, ERR, 5));
+		if (abi == null) {
+			emitNil(w);
+			w.write(Instruction.END);
+			return body.toByteArray();
+		}
 		getLocal(w, STREAM);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		w.writeHeapType(Type.I31.code());
@@ -1779,14 +1786,6 @@ final class WasmIoRuntimeBuilder {
 		refCast(w, Type.I31.code());
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		setLocal(w, FD);
-		// A negative handle is a string stream, which repositions by character.
-		WasmStringStreamRuntimeBuilder.emitPositionSetArm(w, POS, FD,
-				new WasmStringStreamRuntimeBuilder.PositionLocals(5, 6, 7, 8, 9, 10));
-		if (abi == null) {
-			emitNil(w);
-			w.write(Instruction.END);
-			return body.toByteArray();
-		}
 		getLocal(w, FD);
 		i32(w, (int) am.ik.rontolisp.compiler.StreamDesignators.FIRST_USER_HANDLE);
 		w.write(Instruction.I32_LT_S);
@@ -3248,40 +3247,36 @@ final class WasmIoRuntimeBuilder {
 
 	/**
 	 * Builds the _close(stream) function body. Closes the file descriptor via WASI
-	 * fd_close and returns the symbol {@code T}.
+	 * fd_close and returns the symbol {@code T}. A string OUTPUT stream lets go of its
+	 * buffer, an input one is nothing but its record and needs no unwinding.
 	 * @param st the string table (for the {@code T} symbol)
-	 * @param ostreamTableGlobal the module global holding the string output-stream buffer
-	 * table
 	 * @return the function body bytes
 	 */
-	static byte[] buildCloseBody(WasmLispCompiler.StringTable st, int ostreamTableGlobal, boolean lineStarts) {
+	static byte[] buildCloseBody(WasmLispCompiler.StringTable st, boolean lineStarts) {
 		WasmLispCompiler.StringTable.StringEntry t = st.addBodyString("T");
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
-		// param: FD_VAL=0 (ref) ; i32 locals: FD=1, REC=2, SLOT=3
+		// param: FD_VAL=0 (ref) ; i32 local: FD=1
 		w.write(1);
-		w.write(3);
+		w.write(1);
 		w.write(Type.I32);
-		final int FD = 1, REC = 2, SLOT = 3;
+		final int FD_VAL = 0, FD = 1;
+		getLocal(w, FD_VAL);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		w.writeHeapType(WasmLispCompiler.TYPE_STR_OSTREAM);
+		w.write(Instruction.IF, 0x40);
+		WasmStringStreamRuntimeBuilder.emitCloseOutputRecord(w, FD_VAL);
+		w.write(Instruction.ELSE);
+		getLocal(w, FD_VAL);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		w.writeHeapType(WasmLispCompiler.TYPE_STR_ISTREAM);
+		w.write(Instruction.I32_EQZ);
+		w.write(Instruction.IF, 0x40);
 		// fd = i31.get_s(fd_val)
-		getLocal(w, 0);
+		getLocal(w, FD_VAL);
 		refCast(w, Type.I31.code());
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		setLocal(w, FD);
-		// A negative handle is a string stream: an OUTPUT one hands its buffer table slot
-		// back so the bytes become collectable and the slot is reused (the record's own
-		// 12 bytes stay -- see WasmStringStreamRuntimeBuilder), an input one is nothing
-		// but its record and needs no unwinding.
-		getLocal(w, FD);
-		i32(w, 0);
-		w.write(Instruction.I32_LT_S);
-		w.write(Instruction.IF, 0x40);
-		i32(w, 0);
-		getLocal(w, FD);
-		w.write(Instruction.I32_SUB);
-		setLocal(w, REC);
-		WasmStringStreamRuntimeBuilder.emitCloseOutputRecord(w, REC, SLOT, ostreamTableGlobal);
-		w.write(Instruction.END);
 		// fd_close only for a real USER fd -- the process standard streams (0/1/2, among
 		// them the *error-output* designator) outlive a close of them, as they do on the
 		// interpreter and the JVM.
@@ -3303,6 +3298,8 @@ final class WasmIoRuntimeBuilder {
 			w.writeUnsignedLeb128(WasmLispCompiler.FUNC_LINE_MARK);
 		}
 		w.write(Instruction.END);
+		w.write(Instruction.END);
+		w.write(Instruction.END);
 		// return t
 		i32(w, t.offset());
 		i32(w, t.length());
@@ -3323,16 +3320,20 @@ final class WasmIoRuntimeBuilder {
 	static byte[] buildWriteLineBody(WasmLispCompiler.StringTable st, boolean charvecPossible, boolean lineStarts) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
-		// params: STR=0 (ref), FD_VAL=1 (ref) ; i32 locals: OFF=2, LEN=3, FD=4, REC=5
-		// (the last only for the string-stream branch); ref local NSTR=6 (the rendered
-		// form the write reads -- STR itself is returned, so a character vector
-		// argument keeps its identity)
-		w.write(2);
+		// params: STR=0 (ref), FD_VAL=1 (ref) ; i32 locals: OFF=2, LEN=3, FD=4 ; ref
+		// local NSTR=5 (the rendered form the write reads -- STR itself is returned, so a
+		// character vector argument keeps its identity) ; the string-stream branch's
+		// OUT=6 (the record) and SRC=7 (the string's bytes)
 		w.write(4);
+		w.write(3);
 		w.write(Type.I32);
 		w.write(1);
 		w.writeRefType(true, Type.EQ.code());
-		final int STR = 0, FD_VAL = 1, OFF = 2, LEN = 3, FD = 4, REC = 5, NSTR = 6;
+		w.write(1);
+		w.writeRefType(true, WasmLispCompiler.TYPE_STR_OSTREAM);
+		w.write(1);
+		w.writeRefType(true, WasmLispCompiler.TYPE_STR_BYTES);
+		final int STR = 0, FD_VAL = 1, OFF = 2, LEN = 3, FD = 4, NSTR = 5, OUT = 6, SRC = 7;
 		final int IOV = WasmLispCompiler.IOV_OFFSET;
 		final int NWRITTEN = WasmLispCompiler.NWRITTEN_OFFSET;
 
@@ -3341,54 +3342,17 @@ final class WasmIoRuntimeBuilder {
 		getLocal(w, STR);
 		setLocal(w, NSTR);
 		WasmEmitHelper.emitCharvecToStrLocal(w, NSTR, charvecPossible);
-		// fd = stream is an i31 handle ? i31.get_s(stream) : 1 (stdout) -- nil and the
-		// designator t (a redirected *standard-output*'s default) both mean stdout. The
-		// dispatch comes FIRST: the string-output-stream branch copies GC array to GC
-		// array and must not stage the string into linear memory at all.
-		getLocal(w, FD_VAL);
-		w.write(Instruction.REF_IS_NULL);
-		w.write(Instruction.I32_EQZ);
-		w.write(Instruction.IF);
-		w.write(Type.I32);
-		getLocal(w, FD_VAL);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
-		w.write(Instruction.IF);
-		w.write(Type.I32);
-		getLocal(w, FD_VAL);
-		refCast(w, Type.I31.code());
-		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
-		w.write(Instruction.ELSE);
-		i32(w, 1);
-		w.write(Instruction.END);
-		w.write(Instruction.ELSE);
-		i32(w, 1);
-		w.write(Instruction.END);
+		// A string output stream takes the content and a newline into its byte buffer
+		// (see WasmStringStreamRuntimeBuilder). The dispatch comes FIRST: that branch
+		// copies GC array to GC array and must not stage the string into linear memory at
+		// all.
+		WasmStringStreamRuntimeBuilder.emitRecordArm(w, FD_VAL, WasmLispCompiler.TYPE_STR_OSTREAM, OUT, () -> {
+			WasmStringStreamRuntimeBuilder.emitAppendString(w, NSTR, OUT, SRC, LEN);
+			WasmStringStreamRuntimeBuilder.emitAppendByte(w, OUT, 10);
+			getLocal(w, STR);
+		});
+		WasmStringStreamRuntimeBuilder.emitDescriptor(w, FD_VAL, 1);
 		setLocal(w, FD);
-		// A negative handle is a string output stream: append the content and a newline
-		// to its byte buffer (see WasmStringStreamRuntimeBuilder) and return the string.
-		getLocal(w, FD);
-		i32(w, 0);
-		w.write(Instruction.I32_LT_S);
-		w.write(Instruction.IF, 0x40);
-		i32(w, 0);
-		getLocal(w, FD);
-		w.write(Instruction.I32_SUB);
-		setLocal(w, REC);
-		getLocal(w, NSTR);
-		WasmEmitHelper.emitStrBytesArray(w);
-		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
-		i32(w, 2);
-		w.write(Instruction.I32_SUB);
-		setLocal(w, LEN);
-		WasmStringStreamRuntimeBuilder.emitAppend(w, REC, LEN, () -> {
-			getLocal(w, NSTR);
-			WasmEmitHelper.emitStrBytesArray(w);
-		}, () -> i32(w, 1));
-		WasmStringStreamRuntimeBuilder.emitAppendByte(w, REC, 10);
-		getLocal(w, STR);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
 		// The string's bytes live on the GC heap: copy them into linear scratch at
 		// HEAP_PTR so OFF/LEN name a real linear range (off = base, len = total incl.
 		// quotes). HEAP_PTR is NOT advanced -- the fd_write below consumes the copy
@@ -3464,7 +3428,8 @@ final class WasmIoRuntimeBuilder {
 	 * A non-handle designator -- nil, or the {@code t} an unbound
 	 * {@code *standard-input*} reads as -- is fd 0, the process standard input, exactly
 	 * like {@code _read_char}'s dispatch: the test is "is a handle", not "is nil",
-	 * because a {@code ref.cast} on the {@code t} struct would trap.
+	 * because a {@code ref.cast} on the {@code t} struct would trap. A string stream has
+	 * no bytes to read, and is at its end.
 	 * @return the function body bytes
 	 */
 	static byte[] buildReadByteBody() {
@@ -3480,18 +3445,7 @@ final class WasmIoRuntimeBuilder {
 		final int NWRITTEN = WasmLispCompiler.NWRITTEN_OFFSET;
 		final int SCRATCH = WasmLispCompiler.BYTE_SCRATCH_ADDR;
 
-		// fd = stream is an i31 handle ? i31.get_s(stream) : 0 (stdin)
-		getLocal(w, STREAM);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
-		w.write(Instruction.IF);
-		w.write(Type.I32);
-		getLocal(w, STREAM);
-		refCast(w, Type.I31.code());
-		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
-		w.write(Instruction.ELSE);
-		i32(w, 0);
-		w.write(Instruction.END);
+		WasmStringStreamRuntimeBuilder.emitByteDescriptor(w, STREAM, 0);
 		setLocal(w, FD);
 		// iov.ptr = BYTE_SCRATCH_ADDR ; iov.len = 1
 		i32(w, IOV);
@@ -3535,134 +3489,37 @@ final class WasmIoRuntimeBuilder {
 	 * Unicode CODE POINT (1..4 UTF-8 bytes) from the stream and returns it as a character
 	 * struct -- WASM strings are UTF-8 encoded on the byte model but a CHARACTER is a
 	 * code point on every backend, so read-char decodes the sequence starting at the
-	 * cursor. A nil stream reads from standard input (fd 0); a negative i31 handle is a
-	 * string input stream whose {@code [kind][cursor][end]} record is consumed 1..4 bytes
-	 * at a time (the sequence is clamped against the buffer end -- a truncated tail
-	 * yields the lead byte as a bare CHARACTER); a non-negative handle is a WASI fd whose
-	 * bytes, the fd's pushback first, go through {@link WasmUtf8StreamDecoder} one at a
-	 * time -- malformed input decodes as the JVM decodes it, and a byte that interrupted
-	 * a sequence is pushed back to start the next character. On EOF at the start returns
-	 * eof-value when eof-error-p is nil, otherwise traps.
+	 * cursor. A nil stream reads from standard input (fd 0); a string input stream's
+	 * record is consumed 1..4 bytes at a time
+	 * ({@link WasmStringStreamRuntimeBuilder#emitReadCharArm}); an i31 handle is a WASI
+	 * fd whose bytes, the fd's pushback first, go through {@link WasmUtf8StreamDecoder}
+	 * one at a time -- malformed input decodes as the JVM decodes it, and a byte that
+	 * interrupted a sequence is pushed back to start the next character. On EOF at the
+	 * start returns eof-value when eof-error-p is nil, otherwise traps.
 	 * @return the function body bytes
 	 */
 	static byte[] buildReadCharBody() {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		// params: STREAM=0 (ref), EOF_ERROR_P=1 (ref), EOF_VALUE=2 (ref) ; i32 locals:
-		// FD=3, REC=4, CUR=5, END=6, NEEDED=7, B0=8, B1=9, B2=10, B3=11, then the fd
-		// decode's B=12, CP=13, NEED=14, K=15, N=16, OFF=17, LO=18, RANGE=19
+		// FD=3, then the fd decode's B0=4, B=5, CP=6, NEED=7, K=8, N=9, OFF=10, LO=11,
+		// RANGE=12 ; the string arm's IN=13 (the record) and BYTES=14, its i32 ones being
+		// FD, B0 and B
+		w.write(3);
+		w.write(10);
+		w.write(Type.I32);
 		w.write(1);
-		w.write(17);
-		w.write(Type.I32);
-		final int STREAM = 0, EOF_ERROR_P = 1, EOF_VALUE = 2, FD = 3, REC = 4, CUR = 5, END = 6, NEEDED = 7, B0 = 8,
-				B1 = 9, B2 = 10, B3 = 11;
-		final WasmUtf8StreamDecoder.Locals decode = new WasmUtf8StreamDecoder.Locals(B0, 12, 13, 14, 15, 16, 17, 18,
-				19);
+		w.writeRefType(true, WasmLispCompiler.TYPE_STR_ISTREAM);
+		w.write(1);
+		w.writeRefType(true, WasmLispCompiler.TYPE_STR_BYTES);
+		final int STREAM = 0, EOF_ERROR_P = 1, EOF_VALUE = 2, FD = 3, B0 = 4;
+		final WasmUtf8StreamDecoder.Locals decode = new WasmUtf8StreamDecoder.Locals(B0, 5, 6, 7, 8, 9, 10, 11, 12);
 
-		// fd = stream is an i31 handle ? i31.get_s(stream) : 0 (stdin). The test is
-		// "is a handle", not "is nil": nil AND the t designator (what *standard-input*
-		// holds by default) are both standard input, and a ref.cast on t would trap.
-		getLocal(w, STREAM);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
-		w.write(Instruction.IF);
-		w.write(Type.I32);
-		getLocal(w, STREAM);
-		refCast(w, Type.I31.code());
-		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
-		w.write(Instruction.ELSE);
-		i32(w, 0);
-		w.write(Instruction.END);
+		WasmStringStreamRuntimeBuilder.emitReadCharArm(w, STREAM,
+				new WasmStringStreamRuntimeBuilder.ReadCharLocals(13, 14, FD, B0, decode.b()),
+				() -> emitReadCharEof(w, EOF_ERROR_P, EOF_VALUE));
+		WasmStringStreamRuntimeBuilder.emitDescriptor(w, STREAM, 0);
 		setLocal(w, FD);
-		// A negative handle is a string input stream: decode a UTF-8 sequence within the
-		// [cursor, end) range.
-		getLocal(w, FD);
-		i32(w, 0);
-		w.write(Instruction.I32_LT_S);
-		w.write(Instruction.IF, 0x40);
-		i32(w, 0);
-		getLocal(w, FD);
-		w.write(Instruction.I32_SUB);
-		setLocal(w, REC);
-		// cur = mem[rec + 4]; end = mem[rec + 8];
-		getLocal(w, REC);
-		i32(w, 4);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.I32_LOAD, 0x02, 0x00);
-		setLocal(w, CUR);
-		getLocal(w, REC);
-		i32(w, 8);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.I32_LOAD, 0x02, 0x00);
-		setLocal(w, END);
-		// if (cur >= end): EOF
-		getLocal(w, CUR);
-		getLocal(w, END);
-		w.write(Instruction.I32_GE_S);
-		w.write(Instruction.IF, 0x40);
-		emitReadCharEof(w, EOF_ERROR_P, EOF_VALUE);
-		w.write(Instruction.END);
-		// b0 = mem_u8[cur]; needed = utf8ByteCount(b0);
-		getLocal(w, CUR);
-		w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
-		setLocal(w, B0);
-		emitUtf8ByteCount(w, B0);
-		setLocal(w, NEEDED);
-		// If cur + needed > end: needed = 1 (truncated tail -- return bare lead byte).
-		getLocal(w, CUR);
-		getLocal(w, NEEDED);
-		w.write(Instruction.I32_ADD);
-		getLocal(w, END);
-		w.write(Instruction.I32_GT_S);
-		w.write(Instruction.IF, 0x40);
-		i32(w, 1);
-		setLocal(w, NEEDED);
-		w.write(Instruction.END);
-		// Load b1..b3 as needed.
-		getLocal(w, NEEDED);
-		i32(w, 2);
-		w.write(Instruction.I32_GE_S);
-		w.write(Instruction.IF, 0x40);
-		getLocal(w, CUR);
-		i32(w, 1);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
-		setLocal(w, B1);
-		w.write(Instruction.END);
-		getLocal(w, NEEDED);
-		i32(w, 3);
-		w.write(Instruction.I32_GE_S);
-		w.write(Instruction.IF, 0x40);
-		getLocal(w, CUR);
-		i32(w, 2);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
-		setLocal(w, B2);
-		w.write(Instruction.END);
-		getLocal(w, NEEDED);
-		i32(w, 4);
-		w.write(Instruction.I32_EQ);
-		w.write(Instruction.IF, 0x40);
-		getLocal(w, CUR);
-		i32(w, 3);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
-		setLocal(w, B3);
-		w.write(Instruction.END);
-		// mem[rec + 4] = cur + needed
-		getLocal(w, REC);
-		i32(w, 4);
-		w.write(Instruction.I32_ADD);
-		getLocal(w, CUR);
-		getLocal(w, NEEDED);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.I32_STORE, 0x02, 0x00);
-		// return TYPE_CHAR(decodeUtf8(needed, b0, b1, b2, b3))
-		emitUtf8DecodeFromLocals(w, NEEDED, B0, B1, B2, B3);
-		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_NEW);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CHAR);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
 		// WASI fd branch: the lead byte (the fd's pushback first), end of file before it,
 		// then the rest of the sequence through the shared decoder.
 		WasmUtf8StreamDecoder.emitNextByte(w, FD, B0);
@@ -3687,122 +3544,33 @@ final class WasmIoRuntimeBuilder {
 
 	/**
 	 * Builds the _peek_char(stream, eof-error-p, eof-value) function body: the next
-	 * character of the stream, LEFT IN PLACE. A string input stream (a negative i31
-	 * handle) decodes the UTF-8 sequence at its record's cursor WITHOUT advancing it, so
-	 * peeking there is exact and unlimited. A WASI fd cannot be un-read, so the character
-	 * is decoded as {@code _read_char} decodes it and EVERY byte the decode took -- the
-	 * one that interrupted a malformed sequence included -- goes back to the front of the
-	 * fd's byte pushback ({@link WasmUtf8StreamDecoder}), keyed on the fd so a peek on
-	 * one stream is never consumed by a read on another. The next read, or a repeated
-	 * peek, decodes the same bytes to the same character.
+	 * character of the stream, LEFT IN PLACE. A string input stream is read and its
+	 * cursor put back, so peeking there is exact and unlimited. A WASI fd cannot be
+	 * un-read, so the character is decoded as {@code _read_char} decodes it and EVERY
+	 * byte the decode took -- the one that interrupted a malformed sequence included --
+	 * goes back to the front of the fd's byte pushback ({@link WasmUtf8StreamDecoder}),
+	 * keyed on the fd so a peek on one stream is never consumed by a read on another. The
+	 * next read, or a repeated peek, decodes the same bytes to the same character.
 	 * @return the function body bytes
 	 */
 	static byte[] buildPeekCharBody() {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		// params: STREAM=0 (ref), EOF_ERROR_P=1 (ref), EOF_VALUE=2 (ref) ; i32 locals:
-		// FD=3, REC=4, CUR=5, END=6, NEEDED=7, B0=8, B1=9, B2=10, B3=11, then the fd
-		// decode's B=12, CP=13, NEED=14, K=15, N=16, OFF=17, LO=18, RANGE=19 and the
-		// bytes it took, TAKEN=20 (the first in the low byte), TAKEN_N=21
+		// FD=3 (the string arm's cursor), then the fd decode's B0=4, B=5, CP=6, NEED=7,
+		// K=8, N=9, OFF=10, LO=11, RANGE=12 and the bytes it took, TAKEN=13 (the first in
+		// the low byte), TAKEN_N=14 ; the string arm's IN=15 (the record)
+		w.write(2);
+		w.write(12);
+		w.write(Type.I32);
 		w.write(1);
-		w.write(19);
-		w.write(Type.I32);
-		final int STREAM = 0, EOF_ERROR_P = 1, EOF_VALUE = 2, FD = 3, REC = 4, CUR = 5, END = 6, NEEDED = 7, B0 = 8,
-				B1 = 9, B2 = 10, B3 = 11, TAKEN = 20, TAKEN_N = 21;
-		final WasmUtf8StreamDecoder.Locals decode = new WasmUtf8StreamDecoder.Locals(B0, 12, 13, 14, 15, 16, 17, 18,
-				19);
+		w.writeRefType(true, WasmLispCompiler.TYPE_STR_ISTREAM);
+		final int STREAM = 0, EOF_ERROR_P = 1, EOF_VALUE = 2, FD = 3, B0 = 4, TAKEN = 13, TAKEN_N = 14, IN = 15;
+		final WasmUtf8StreamDecoder.Locals decode = new WasmUtf8StreamDecoder.Locals(B0, 5, 6, 7, 8, 9, 10, 11, 12);
 
-		// fd = stream is an i31 handle ? i31.get_s(stream) : 0 (stdin). The test is
-		// "is a handle", not "is nil": nil AND the t designator (what *standard-input*
-		// holds by default) are both standard input, and a ref.cast on t would trap.
-		getLocal(w, STREAM);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
-		w.write(Instruction.IF);
-		w.write(Type.I32);
-		getLocal(w, STREAM);
-		refCast(w, Type.I31.code());
-		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
-		w.write(Instruction.ELSE);
-		i32(w, 0);
-		w.write(Instruction.END);
+		WasmStringStreamRuntimeBuilder.emitPeekCharArm(w, STREAM, IN, FD);
+		WasmStringStreamRuntimeBuilder.emitDescriptor(w, STREAM, 0);
 		setLocal(w, FD);
-		// A negative handle is a string input stream: decode at the cursor, leave it.
-		getLocal(w, FD);
-		i32(w, 0);
-		w.write(Instruction.I32_LT_S);
-		w.write(Instruction.IF, 0x40);
-		i32(w, 0);
-		getLocal(w, FD);
-		w.write(Instruction.I32_SUB);
-		setLocal(w, REC);
-		getLocal(w, REC);
-		i32(w, 4);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.I32_LOAD, 0x02, 0x00);
-		setLocal(w, CUR);
-		getLocal(w, REC);
-		i32(w, 8);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.I32_LOAD, 0x02, 0x00);
-		setLocal(w, END);
-		getLocal(w, CUR);
-		getLocal(w, END);
-		w.write(Instruction.I32_GE_S);
-		w.write(Instruction.IF, 0x40);
-		emitReadCharEof(w, EOF_ERROR_P, EOF_VALUE);
-		w.write(Instruction.END);
-		getLocal(w, CUR);
-		w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
-		setLocal(w, B0);
-		emitUtf8ByteCount(w, B0);
-		setLocal(w, NEEDED);
-		// If cur + needed > end: needed = 1 (truncated tail -- bare lead byte).
-		getLocal(w, CUR);
-		getLocal(w, NEEDED);
-		w.write(Instruction.I32_ADD);
-		getLocal(w, END);
-		w.write(Instruction.I32_GT_S);
-		w.write(Instruction.IF, 0x40);
-		i32(w, 1);
-		setLocal(w, NEEDED);
-		w.write(Instruction.END);
-		getLocal(w, NEEDED);
-		i32(w, 2);
-		w.write(Instruction.I32_GE_S);
-		w.write(Instruction.IF, 0x40);
-		getLocal(w, CUR);
-		i32(w, 1);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
-		setLocal(w, B1);
-		w.write(Instruction.END);
-		getLocal(w, NEEDED);
-		i32(w, 3);
-		w.write(Instruction.I32_GE_S);
-		w.write(Instruction.IF, 0x40);
-		getLocal(w, CUR);
-		i32(w, 2);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
-		setLocal(w, B2);
-		w.write(Instruction.END);
-		getLocal(w, NEEDED);
-		i32(w, 4);
-		w.write(Instruction.I32_EQ);
-		w.write(Instruction.IF, 0x40);
-		getLocal(w, CUR);
-		i32(w, 3);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
-		setLocal(w, B3);
-		w.write(Instruction.END);
-		// The cursor is NOT advanced -- that is the whole difference from _read_char.
-		emitUtf8DecodeFromLocals(w, NEEDED, B0, B1, B2, B3);
-		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_NEW);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CHAR);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
 		// WASI fd: decode the next character, recording every byte taken, then push them
 		// all back -- the stream is left exactly where it was.
 		WasmUtf8StreamDecoder.emitNextByte(w, FD, B0);
@@ -3857,115 +3625,6 @@ final class WasmIoRuntimeBuilder {
 		w.write(Instruction.END);
 	}
 
-	// Pushes the UTF-8 sequence length (1..4) implied by a lead byte, based on the
-	// same high-bit ranges as _str_char_at: [0..0x80)=1, [0x80..0xE0)=2,
-	// [0xE0..0xF0)=3, else 4.
-	static void emitUtf8ByteCount(WasmWriter w, int b0Local) {
-		getLocal(w, b0Local);
-		i32(w, 0x80);
-		w.write(Instruction.I32_LT_U);
-		w.write(Instruction.IF);
-		w.write(Type.I32);
-		i32(w, 1);
-		w.write(Instruction.ELSE);
-		getLocal(w, b0Local);
-		i32(w, 0xE0);
-		w.write(Instruction.I32_LT_U);
-		w.write(Instruction.IF);
-		w.write(Type.I32);
-		i32(w, 2);
-		w.write(Instruction.ELSE);
-		getLocal(w, b0Local);
-		i32(w, 0xF0);
-		w.write(Instruction.I32_LT_U);
-		w.write(Instruction.IF);
-		w.write(Type.I32);
-		i32(w, 3);
-		w.write(Instruction.ELSE);
-		i32(w, 4);
-		w.write(Instruction.END);
-		w.write(Instruction.END);
-		w.write(Instruction.END);
-	}
-
-	// Pushes the decoded Unicode code point given the sequence length in {@code
-	// neededLocal} and the 1..4 bytes in {@code b0Local}..{@code b3Local}. Follows the
-	// same 6-bit continuation decoding as _str_char_at.
-	static void emitUtf8DecodeFromLocals(WasmWriter w, int neededLocal, int b0Local, int b1Local, int b2Local,
-			int b3Local) {
-		getLocal(w, neededLocal);
-		i32(w, 1);
-		w.write(Instruction.I32_EQ);
-		w.write(Instruction.IF);
-		w.write(Type.I32);
-		getLocal(w, b0Local);
-		w.write(Instruction.ELSE);
-		getLocal(w, neededLocal);
-		i32(w, 2);
-		w.write(Instruction.I32_EQ);
-		w.write(Instruction.IF);
-		w.write(Type.I32);
-		// ((b0 & 0x1F) << 6) | (b1 & 0x3F)
-		getLocal(w, b0Local);
-		i32(w, 0x1F);
-		w.write(Instruction.I32_AND);
-		i32(w, 6);
-		w.write(Instruction.I32_SHL);
-		getLocal(w, b1Local);
-		i32(w, 0x3F);
-		w.write(Instruction.I32_AND);
-		w.write(Instruction.I32_OR);
-		w.write(Instruction.ELSE);
-		getLocal(w, neededLocal);
-		i32(w, 3);
-		w.write(Instruction.I32_EQ);
-		w.write(Instruction.IF);
-		w.write(Type.I32);
-		// ((b0 & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F)
-		getLocal(w, b0Local);
-		i32(w, 0x0F);
-		w.write(Instruction.I32_AND);
-		i32(w, 12);
-		w.write(Instruction.I32_SHL);
-		getLocal(w, b1Local);
-		i32(w, 0x3F);
-		w.write(Instruction.I32_AND);
-		i32(w, 6);
-		w.write(Instruction.I32_SHL);
-		w.write(Instruction.I32_OR);
-		getLocal(w, b2Local);
-		i32(w, 0x3F);
-		w.write(Instruction.I32_AND);
-		w.write(Instruction.I32_OR);
-		w.write(Instruction.ELSE);
-		// 4-byte: ((b0 & 0x07) << 18) | ((b1 & 0x3F) << 12) | ((b2 & 0x3F) << 6) |
-		// (b3 & 0x3F)
-		getLocal(w, b0Local);
-		i32(w, 0x07);
-		w.write(Instruction.I32_AND);
-		i32(w, 18);
-		w.write(Instruction.I32_SHL);
-		getLocal(w, b1Local);
-		i32(w, 0x3F);
-		w.write(Instruction.I32_AND);
-		i32(w, 12);
-		w.write(Instruction.I32_SHL);
-		w.write(Instruction.I32_OR);
-		getLocal(w, b2Local);
-		i32(w, 0x3F);
-		w.write(Instruction.I32_AND);
-		i32(w, 6);
-		w.write(Instruction.I32_SHL);
-		w.write(Instruction.I32_OR);
-		getLocal(w, b3Local);
-		i32(w, 0x3F);
-		w.write(Instruction.I32_AND);
-		w.write(Instruction.I32_OR);
-		w.write(Instruction.END);
-		w.write(Instruction.END);
-		w.write(Instruction.END);
-	}
-
 	/**
 	 * Builds the _write_byte(byte, stream) function body. Writes the byte's low 8 bits as
 	 * one raw byte to the stream's file descriptor via fd_write -- no quote framing, no
@@ -3975,7 +3634,8 @@ final class WasmIoRuntimeBuilder {
 	 * The designator mirror of {@link #buildReadByteBody}: a non-handle -- nil, or the
 	 * {@code t} an unbound {@code *standard-output*} reads as -- is fd 1, the process
 	 * standard output. The reserved handle 2 needs no branch of its own here: fd 2 IS
-	 * stderr for {@code fd_write}, the same reason the string writers have none.
+	 * stderr for {@code fd_write}, the same reason the string writers have none. A string
+	 * stream takes no byte.
 	 * @return the function body bytes
 	 */
 	static byte[] buildWriteByteBody() {
@@ -4001,18 +3661,7 @@ final class WasmIoRuntimeBuilder {
 		i32(w, IOV + 4);
 		i32(w, 1);
 		w.write(Instruction.I32_STORE, 0x02, 0x00);
-		// fd = stream is an i31 handle ? i31.get_s(stream) : 1 (stdout)
-		getLocal(w, STREAM);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
-		w.write(Instruction.IF);
-		w.write(Type.I32);
-		getLocal(w, STREAM);
-		refCast(w, Type.I31.code());
-		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
-		w.write(Instruction.ELSE);
-		i32(w, 1);
-		w.write(Instruction.END);
+		WasmStringStreamRuntimeBuilder.emitByteDescriptor(w, STREAM, 1);
 		// fd_write(fd, IOV, 1, NWRITTEN) ; drop errno
 		i32(w, IOV);
 		i32(w, 1);

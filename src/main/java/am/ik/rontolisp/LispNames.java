@@ -7853,6 +7853,17 @@ public final class LispNames {
 	public static final String OPEN_STREAM_P_RAW_QUALIFIED = "RONTOLISP::" + OPEN_STREAM_P_RAW_INTERNAL;
 
 	/**
+	 * The internal {@code rontolisp::%stream-handle-p} question about what
+	 * {@code %stream-target} answers: whether it is a stream's native handle -- a WASI
+	 * descriptor's integer or a string stream's record -- and not the designator of a
+	 * standard stream (nil or {@code t}). WASM only, whose handles are not all integers.
+	 */
+	public static final String STREAM_HANDLE_P_INTERNAL = "%STREAM-HANDLE-P";
+
+	/** The canonical internal-qualified spelling of {@link #STREAM_HANDLE_P_INTERNAL}. */
+	public static final String STREAM_HANDLE_P_QUALIFIED = "RONTOLISP::" + STREAM_HANDLE_P_INTERNAL;
+
+	/**
 	 * The compile paths' per-file-stream element-type registry: a prelude defun that
 	 * records a binary {@code open}'s element type against its stream and answers the
 	 * stream. Called around every literal binary {@code open} leaf once the program can
