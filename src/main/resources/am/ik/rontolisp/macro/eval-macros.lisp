@@ -407,21 +407,18 @@
     (%eval-loop-skip-type state)
     (let ((sub (%eval-loop-peek state)))
       (if (null sub) (error "loop: incomplete for clause for ~S" variable))
-      (cond ((%eval-loop-word-in sub '("IN" "ON"))
-             (%eval-loop-for-list state piece variable sub))
-            ((string= sub "=") (%eval-loop-for-equals state piece variable))
-            ((%eval-loop-word-in sub
-                                 '("FROM" "UPFROM" "DOWNFROM" "TO" "UPTO"
-                                   "BELOW" "DOWNTO" "ABOVE" "BY"))
-             (%eval-loop-for-numeric state piece
-              (%eval-loop-require-variable variable "numeric stepping")))
-            ((string= sub "ACROSS")
-             (%eval-loop-for-across state piece
-              (%eval-loop-require-variable variable "across")))
-            ((string= sub "BEING")
-             (%eval-loop-for-being state piece
-              (%eval-loop-require-variable variable "being")))
-            (t (error "loop: unsupported for clause: ~A" sub))))
+      (cond
+       ((%eval-loop-word-in sub '("IN" "ON"))
+        (%eval-loop-for-list state piece variable sub))
+       ((string= sub "=") (%eval-loop-for-equals state piece variable))
+       ((%eval-loop-word-in sub
+                            '("FROM" "UPFROM" "DOWNFROM" "TO" "UPTO" "BELOW"
+                              "DOWNTO" "ABOVE" "BY"))
+        (%eval-loop-for-numeric state piece
+         (%eval-loop-require-variable variable "numeric stepping")))
+       ((string= sub "ACROSS") (%eval-loop-for-across state piece variable))
+       ((string= sub "BEING") (%eval-loop-for-being state piece variable))
+       (t (error "loop: unsupported for clause: ~A" sub))))
     piece))
 
 (defun %eval-loop-require-variable (variable what)
@@ -651,7 +648,7 @@
     (%eval-loop-add piece :binds (list (car pair) (cadr pair) t))
     (%eval-loop-add piece :syncs (%eval-loop-set (car pair) (cadr pair)))))
 
-(defun %eval-loop-for-across (state piece variable)
+(defun %eval-loop-for-across (state piece pattern)
   (%eval-loop-skip state)
   (let* ((form (%eval-loop-next state))
          (sequence (%eval-loop-temp state))
@@ -661,12 +658,11 @@
                 (list 'elt sequence index) nil)))
     (%eval-loop-add piece :binds (list sequence form nil))
     (%eval-loop-add piece :binds (list index 0 nil))
-    (%eval-loop-add piece :binds (list variable element t))
     (%eval-loop-add piece :ends (list '>= index (list 'length sequence)))
     (%eval-loop-add piece :steps (list index (list '+ index 1)))
-    (%eval-loop-add piece :syncs (%eval-loop-set variable element))))
+    (%eval-loop-destructure-into piece pattern element)))
 
-(defun %eval-loop-for-being (state piece variable)
+(defun %eval-loop-for-being (state piece pattern)
   (%eval-loop-skip state)
   (if (%eval-loop-word-in
        (%eval-loop-plain-name (car (%eval-loop-get state :tokens)))
@@ -678,16 +674,21 @@
                              '("OF" "IN")))
         (error "loop: a being clause expects of or in"))
     (cond ((%eval-loop-word-in kind '("HASH-KEY" "HASH-KEYS"))
-           (%eval-loop-for-being-hash state piece variable t))
+           (%eval-loop-for-being-hash state piece pattern t))
           ((%eval-loop-word-in kind '("HASH-VALUE" "HASH-VALUES"))
-           (%eval-loop-for-being-hash state piece variable nil))
+           (%eval-loop-for-being-hash state piece pattern nil))
           ((%eval-loop-word-in kind
                                '("SYMBOL" "SYMBOLS" "EXTERNAL-SYMBOL"
                                  "EXTERNAL-SYMBOLS" "PRESENT-SYMBOL"
                                  "PRESENT-SYMBOLS"))
-           (%eval-loop-walk-cursor state piece variable
-            (%eval-soft-loop-symbols kind (%eval-loop-next state))
-            (lambda (cursor) (list 'car cursor))))
+           (let ((variable
+                  (%eval-loop-require-variable pattern
+                   "being the symbols of a package")))
+             (%eval-loop-walk-into piece variable
+                                   (list 'car
+                                         (%eval-loop-walk-cursor state piece
+                                          (%eval-soft-loop-symbols kind
+                                           (%eval-loop-next state)))))))
           (t (error "loop: unsupported being clause: ~A" kind)))))
 
 ;; What a package walk snapshots. Its rows come along only for a program spelling the word
@@ -700,8 +701,11 @@
           (list '%eval-package-entries package '(quote (:internal :external)))))
         (t (list '%eval-symbols-of package))))
 
-(defun %eval-loop-for-being-hash (state piece variable keys)
-  (let ((table (%eval-loop-next state)) (using nil) (using-key nil))
+(defun %eval-loop-for-being-hash (state piece pattern keys)
+  (let ((cursor
+         (%eval-loop-walk-cursor state piece
+          (%eval-loop-hash-pairs (%eval-loop-next state)))))
+    (%eval-loop-walk-into piece pattern (%eval-loop-hash-part cursor keys))
     (if (%eval-loop-word-in
          (%eval-loop-plain-name (car (%eval-loop-get state :tokens)))
          '("USING"))
@@ -709,23 +713,12 @@
                (progn
                  (%eval-loop-skip state)
                  (%eval-loop-next state))))
-          (setq using-key
-                (%eval-loop-word-in (%eval-loop-plain-name (car spec))
-                                    '("HASH-KEY" "HASH-KEYS")))
-          (setq using (cadr spec))))
-    (let ((cursor
-           (%eval-loop-walk-cursor state piece variable
-            (%eval-loop-hash-pairs table)
-            (lambda (cursor) (%eval-loop-hash-part cursor keys)))))
-      (if using
-          (progn
-            (%eval-loop-add piece
-             :binds (list using (%eval-loop-hash-part cursor using-key) t))
-            (%eval-loop-add piece
-                            :post-steps (%eval-loop-set using
-                                                        (%eval-loop-hash-part
-                                                         cursor
-                                                         using-key))))))))
+          (if (cadr spec)
+              (%eval-loop-walk-into piece (cadr spec)
+                                    (%eval-loop-hash-part cursor
+                                     (%eval-loop-word-in
+                                      (%eval-loop-plain-name (car spec))
+                                      '("HASH-KEY" "HASH-KEYS")))))))))
 
 (defun %eval-loop-hash-part (cursor key)
   (list (if key 'car 'cdr) (list 'car cursor)))
@@ -738,16 +731,22 @@
               ,table)
      %eval-entries))
 
-;; A walk over a snapshot: the variable keeps what the exhausted cursor holds, nil.
-(defun %eval-loop-walk-cursor (state piece variable universe read)
+;; A walk over a snapshot.
+(defun %eval-loop-walk-cursor (state piece universe)
   (let ((cursor (%eval-loop-temp state)))
     (%eval-loop-add piece :binds (list cursor universe nil))
     (%eval-loop-add piece :ends (list 'not (list 'consp cursor)))
-    (%eval-loop-add piece :binds (list variable (funcall read cursor) t))
     (%eval-loop-add piece :steps (list cursor (list 'cdr cursor)))
-    (%eval-loop-add piece
-                    :post-steps (%eval-loop-set variable (funcall read cursor)))
     cursor))
+
+;; What the walk reads: a variable is left what the exhausted cursor holds, nil, and a
+;; pattern's variables the last entry's parts.
+(defun %eval-loop-walk-into (piece pattern source)
+  (if (%eval-loop-variable-p pattern)
+      (progn
+        (%eval-loop-add piece :binds (list pattern source t))
+        (%eval-loop-add piece :post-steps (%eval-loop-set pattern source)))
+      (%eval-loop-destructure-into piece pattern source)))
 
 (defun %eval-loop-for-equals (state piece pattern)
   (%eval-loop-skip state)

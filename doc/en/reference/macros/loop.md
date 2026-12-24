@@ -17,7 +17,7 @@ Otherwise it is an **extended loop** built from clauses. The supported clauses a
 
 - Numeric stepping: `for VAR from LO [to|upto|below|downto|above HI] [by STEP]` (also `upfrom`/`downfrom`; a limit keyword with no `from` starts at 0).
 - List stepping: `for VAR in LIST [by FN]` and `for VAR on LIST [by FN]` (`VAR` may be a destructuring pattern). `in` tests the list's end with `endp`, so a list that does not end in nil signals a `type-error`.
-- Sequence stepping: `for VAR across SEQ` binds `VAR` to each character of a string or each element of a vector in turn.
+- Sequence stepping: `for VAR across SEQ` binds `VAR` to each character of a string or each element of a vector in turn (`VAR` may be a destructuring pattern).
 - General stepping: `for VAR = INIT [then STEP]` (`VAR` may be a destructuring pattern).
 - Local variables: `with VAR [= INIT]` (`VAR` may be a destructuring pattern; `and`-joined `with` bindings are parallel).
 - Type declaration: `for`/`as`/`with` accept an optional type spec right after `VAR`, in either ANSI spelling — `of-type TYPE` or the simple bare `fixnum`/`float`/`t`/`nil` — before the rest of the clause. It is parsed and discarded: rontolisp's loop expansion is untyped, so the declaration carries no semantics.
@@ -49,7 +49,7 @@ The variable is assigned only once its own termination test has passed, so the c
 (loop for x in '(1 2 3) for y in '(10 20) finally (return (list x y))) ; => (3 20)
 ```
 
-`for VAR on` is the apparent exception and is not one: there the variable *is* the cursor, so it legitimately ends at `nil`, as does a `being the hash-key`/`hash-value` variable. A numeric variable ends one step past its limit:
+`for VAR on` is the apparent exception and is not one: there the variable *is* the cursor, so it legitimately ends at `nil`, as does a `being the hash-key`/`hash-value` variable (the variables of a pattern there keep the last entry's parts). A numeric variable ends one step past its limit:
 
 ```lisp
 (loop for i from 1 to 3 finally (return i)) ; => 4
@@ -125,12 +125,18 @@ A dotted pattern binds the rest of the list, so it walks an alist directly:
 (loop for x across #(1 2 3 4 5) collect (* x x)) ; => (1 4 9 16 25)
 ```
 
-`for VAR being {the|each} {hash-keys|hash-key|hash-values|hash-value} {of|in} TABLE` drives the loop over a hash table, with an optional `using (hash-value V)` (or `using (hash-key K)`) to bind the other half:
+`for VAR being {the|each} {hash-keys|hash-key|hash-values|hash-value} {of|in} TABLE` drives the loop over a hash table, with an optional `using (hash-value V)` (or `using (hash-key K)`) to bind the other half. Either variable may be a destructuring pattern:
 
 ```lisp
 (let ((h (make-hash-table)))
   (setf (gethash 'a h) 1)
   (loop for k being the hash-keys of h using (hash-value v) collect (list k v))) ; => ((A 1))
+```
+
+```lisp
+(let ((h (make-hash-table)))
+  (setf (gethash 'a h) '(1 . 2))
+  (loop for k being the hash-keys of h using (hash-value (x . y)) collect (list k x y))) ; => ((A 1 2))
 ```
 
 The clause snapshots the table and walks the snapshot, so the iteration order is the table's, and mutating the table inside the body does not affect the walk in progress.

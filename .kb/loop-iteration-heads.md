@@ -25,7 +25,8 @@ later clause's head see. Do NOT make it a fresh binding per iteration — `dolis
 `loop` steps one; both match SBCL.
 
 - Clauses that legitimately end at nil keep the end-of-body assignment (`ForPiece.postSteps`):
-  `for c on LIST` without destructuring, `for k being the hash-key/hash-value`, and
+  `for c on LIST` without destructuring, `for k being the hash-key/hash-value` (a pattern there or in
+  `using` is head-synced instead and keeps the last entry's parts, as on SBCL), and
   `for s being the [external-|present-]symbols of P` -- since 2026-10-31 a snapshot of what
   `do-symbols` / `do-external-symbols` (`%do-symbols-list`) or `with-package-iterator`'s
   `:internal :external` (`%package-iterator-entries`) enumerate; it iterated nothing before.

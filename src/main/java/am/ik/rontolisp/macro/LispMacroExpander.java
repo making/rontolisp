@@ -1572,7 +1572,9 @@ public final class LispMacroExpander {
 	 * <li>general stepping: {@code for v = INIT [then STEP]} ({@code v} may be a
 	 * destructuring pattern),</li>
 	 * <li>sequence stepping: {@code for v across SEQ} (a string's characters or a
-	 * vector's elements),</li>
+	 * vector's elements; {@code v} may be a destructuring pattern),</li>
+	 * <li>walks over a snapshot: {@code for v being {the|each} KIND {of|in} SOURCE} over
+	 * a hash table's entries or a package's symbols,</li>
 	 * <li>parallel {@code for} groups: {@code for a ... and b ...} binds and steps the
 	 * group in parallel (each init/step sees the previous iteration's values),</li>
 	 * <li>local variables: {@code with v [= INIT]} ({@code v} may be a destructuring
@@ -1594,18 +1596,10 @@ public final class LispMacroExpander {
 	 * </ul>
 	 *
 	 * <p>
-	 * The {@code for v being {the|each} {symbols|present-symbols|external-symbols}
-	 * {of|in} PACKAGE} clause is accepted but <em>lite</em>: rontolisp has no runtime
-	 * intern table, so it iterates the empty sequence (the loop body never runs and
-	 * accumulation yields nil). It exists so cl-who's hyperdoc table loads.
-	 *
-	 * <p>
-	 * Limitations: {@code being} hash-table iteration ({@code hash-key}/
-	 * {@code hash-value}), {@code named}/ {@code return-from}, and lambda-list keywords
-	 * inside destructuring patterns. Accumulation clauses without {@code into} must all
-	 * be of the same kind (collecting clauses build the list in order; the result list is
-	 * produced with {@code nreverse}) and cannot be combined with
-	 * {@code thereis}/{@code always}/ {@code never}.
+	 * Limitations: lambda-list keywords inside destructuring patterns. Accumulation
+	 * clauses without {@code into} must all be of the same kind (collecting clauses build
+	 * the list in order; the result list is produced with {@code nreverse}) and cannot be
+	 * combined with {@code thereis}/{@code always}/ {@code never}.
 	 * @param cons the loop expression
 	 * @return the expanded expression
 	 */
@@ -2071,8 +2065,8 @@ public final class LispMacroExpander {
 				case "=" -> parseForEquals(piece, var);
 				case "from", "upfrom", "downfrom", "to", "upto", "below", "downto", "above", "by" ->
 					parseForNumeric(piece, requireSymbol(var, "numeric stepping"));
-				case "across" -> parseForAcross(piece, requireSymbol(var, "across"));
-				case "being" -> parseForBeing(piece, requireSymbol(var, "being"));
+				case "across" -> parseForAcross(piece, var);
+				case "being" -> parseForBeing(piece, var);
 				default -> throw new UnsupportedOperationException("loop: unsupported for clause: " + sub);
 			}
 			return piece;
@@ -2368,7 +2362,7 @@ public final class LispMacroExpander {
 			}
 		}
 
-		private void parseForAcross(ForPiece piece, LispSymbol var) {
+		private void parseForAcross(ForPiece piece, LispVal pattern) {
 			pos++; // consume across
 			LispVal seqForm = nextForm();
 			// `across` walks a random-access sequence (a string's characters or a
@@ -2379,12 +2373,17 @@ public final class LispMacroExpander {
 			// per-iteration sync runs only once the end test has passed).
 			LispSymbol seq = gensym("seq");
 			LispSymbol idx = gensym("idx");
+			// A pattern reads its positions off a hidden variable holding the element.
+			LispSymbol var = pattern instanceof LispSymbol s ? s : gensym("elt");
 			piece.binds.add(new ForBinding(seq, seqForm, false));
 			piece.binds.add(new ForBinding(idx, new LispInteger(0), false));
-			piece.binds.add(new ForBinding(var, guardedElt(seq, idx), true));
+			piece.binds.add(new ForBinding(var, guardedElt(seq, idx), var == pattern));
 			piece.endTests.add(call(LispNames.GE, idx, call(LispNames.LENGTH, seq)));
 			piece.steps.add(new LispVal[] { idx, call(LispNames.ADD, idx, new LispInteger(1)) });
 			piece.headSyncs.add(setq(var, guardedElt(seq, idx)));
+			if (var != pattern) {
+				destructureInto(piece, pattern, var);
+			}
 		}
 
 		/**
@@ -2406,12 +2405,9 @@ public final class LispMacroExpander {
 		 * into a {@code (key . value)} alist (via {@code maphash}), then walked like a
 		 * list. {@code VAR} takes the key (for {@code hash-keys}) or value (for
 		 * {@code hash-values}); an optional {@code using (hash-value V)} /
-		 * {@code (hash-key K)} binds the companion variable. Iteration order is
-		 * unspecified (it follows the backend's hash-table order). Unlike the
-		 * element-holding clauses ({@code in}/{@code across}), the variable is synced at
-		 * the END of every iteration and so is left nil once the table is exhausted --
-		 * which is what CL leaves there too (a closure over a {@code hash-key} variable
-		 * answers nil after the loop on SBCL).</li>
+		 * {@code (hash-key K)} binds the companion variable. Either may be a
+		 * destructuring pattern. Iteration order is unspecified (it follows the backend's
+		 * hash-table order).</li>
 		 * <li>{@code symbols}/{@code present-symbols}/{@code external-symbols} of a
 		 * package walk what {@code do-symbols} (the accessible symbols),
 		 * {@code with-package-iterator}'s {@code :internal :external} (the present ones)
@@ -2420,7 +2416,7 @@ public final class LispMacroExpander {
 		 * the clause iterated nothing.</li>
 		 * </ul>
 		 */
-		private void parseForBeing(ForPiece piece, LispSymbol var) {
+		private void parseForBeing(ForPiece piece, LispVal pattern) {
 			pos++; // consume being
 			// Optional `the`/`each` filler (plain symbols, not loop keywords).
 			String filler = plainName(peekToken());
@@ -2431,7 +2427,7 @@ public final class LispMacroExpander {
 			boolean hashKeys = "hash-keys".equals(kind) || "hash-key".equals(kind);
 			boolean hashValues = "hash-values".equals(kind) || "hash-value".equals(kind);
 			if (hashKeys || hashValues) {
-				parseForBeingHash(piece, var, hashKeys);
+				parseForBeingHash(piece, pattern, hashKeys);
 				return;
 			}
 			// The singular spellings (each symbol / each external-symbol) are the same
@@ -2443,6 +2439,8 @@ public final class LispMacroExpander {
 						"loop: unsupported being clause (only hash-keys/hash-values/{external-,present-,}symbols): "
 								+ kind);
 			}
+			// A symbol has no parts to bind.
+			LispSymbol var = requireSymbol(pattern, "being the symbols of a package");
 			// `of` | `in` (`in` is a loop keyword, `of` is not -- consume either
 			// literally).
 			String of = plainName(nextForm());
@@ -2466,11 +2464,8 @@ public final class LispMacroExpander {
 						new LispString(LispNames.LOOP)));
 			}
 			LispSymbol cursor = gensym("scur");
-			piece.binds.add(new ForBinding(cursor, universe, false));
-			piece.endTests.add(makeNot(call(LispNames.CONSP, cursor)));
-			piece.binds.add(new ForBinding(var, call(LispNames.CAR, cursor), true));
-			piece.steps.add(new LispVal[] { cursor, call(LispNames.CDR, cursor) });
-			piece.postSteps.add(setq(var, call(LispNames.CAR, cursor)));
+			walk(piece, cursor, universe);
+			walkInto(piece, var, call(LispNames.CAR, cursor));
 		}
 
 		/**
@@ -2479,19 +2474,18 @@ public final class LispMacroExpander {
 		 * {@code using (hash-value V)} / {@code (hash-key K)} binds the companion
 		 * variable to the other component.
 		 */
-		private void parseForBeingHash(ForPiece piece, LispSymbol var, boolean iterKeys) {
+		private void parseForBeingHash(ForPiece piece, LispVal pattern, boolean iterKeys) {
 			String of = plainName(nextForm());
 			if (!"of".equals(of) && !"in".equals(of)) {
 				throw new IllegalArgumentException("loop: being hash clause expects of/in, got: " + of);
 			}
 			LispVal hashForm = nextForm();
-			LispSymbol usingVar = null;
+			LispVal companion = LispNil.INSTANCE;
 			boolean usingKey = false;
 			if ("using".equals(plainName(peekToken()))) {
 				pos++; // consume using
 				LispVal spec = nextForm();
-				if (!(spec instanceof LispCons specCons) || !(specCons.cdr() instanceof LispCons specTail)
-						|| (!(specTail.car() instanceof LispSymbol) && !(specTail.car() instanceof LispNil))) {
+				if (!(spec instanceof LispCons specCons) || !(specCons.cdr() instanceof LispCons specTail)) {
 					throw new IllegalArgumentException(
 							"loop: being hash clause expects using (hash-value V) / (hash-key K)");
 				}
@@ -2502,21 +2496,40 @@ public final class LispMacroExpander {
 					throw new IllegalArgumentException(
 							"loop: being hash `using` expects hash-key/hash-value, got: " + specKind);
 				}
-				// A NIL companion means "don't bind it".
-				usingVar = specTail.car() instanceof LispSymbol s ? s : null;
+				companion = specTail.car();
 			}
 			// Snapshot the table into a (key . value) alist once, then walk it like a
 			// list.
 			LispSymbol cursor = gensym("hcur");
-			piece.binds.add(new ForBinding(cursor, hashPairsForm(hashForm), false));
-			piece.endTests.add(makeNot(call(LispNames.CONSP, cursor)));
-			piece.binds.add(new ForBinding(var, hashComponent(cursor, iterKeys), true));
-			piece.steps.add(new LispVal[] { cursor, call(LispNames.CDR, cursor) });
-			piece.postSteps.add(setq(var, hashComponent(cursor, iterKeys)));
-			if (usingVar != null) {
-				piece.binds.add(new ForBinding(usingVar, hashComponent(cursor, usingKey), true));
-				piece.postSteps.add(setq(usingVar, hashComponent(cursor, usingKey)));
+			walk(piece, cursor, hashPairsForm(hashForm));
+			walkInto(piece, pattern, hashComponent(cursor, iterKeys));
+			// A NIL companion means "don't bind it".
+			if (!(companion instanceof LispNil)) {
+				walkInto(piece, companion, hashComponent(cursor, usingKey));
 			}
+		}
+
+		/** Walks a snapshot's list by a cursor. */
+		private static void walk(ForPiece piece, LispSymbol cursor, LispVal snapshot) {
+			piece.binds.add(new ForBinding(cursor, snapshot, false));
+			piece.endTests.add(makeNot(call(LispNames.CONSP, cursor)));
+			piece.steps.add(new LispVal[] { cursor, call(LispNames.CDR, cursor) });
+		}
+
+		/**
+		 * Binds what a snapshot's walk reads. Unlike the element-holding clauses
+		 * ({@code in}/{@code across}), a plain variable is synced at the END of every
+		 * iteration and so is left nil once the walk is over, as on SBCL (a closure over
+		 * a {@code hash-key} variable answers nil after the loop); a pattern's variables
+		 * keep the last entry's parts, on SBCL too.
+		 */
+		private void walkInto(ForPiece piece, LispVal pattern, LispVal source) {
+			if (!(pattern instanceof LispSymbol var)) {
+				destructureInto(piece, pattern, source);
+				return;
+			}
+			piece.binds.add(new ForBinding(var, source, true));
+			piece.postSteps.add(setq(var, source));
 		}
 
 		/**

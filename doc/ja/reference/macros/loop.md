@@ -17,7 +17,7 @@ ANSI `loop` マクロの限定的なサブセットです。既存の反復コ�
 
 - 数値ステップ: `for VAR from LO [to|upto|below|downto|above HI] [by STEP]` (`upfrom`/`downfrom` も可。`from` のない上限キーワードは 0 から開始)。
 - リストステップ: `for VAR in LIST [by FN]` と `for VAR on LIST [by FN]` (`VAR` には分配束縛パターンも指定可能)。`in` はリストの終端を `endp` で判定するため、nil で終わらないリストは `type-error` を通知します。
-- シーケンスステップ: `for VAR across SEQ` は `VAR` を文字列の各文字、またはベクタの各要素に順に束縛します。
+- シーケンスステップ: `for VAR across SEQ` は `VAR` を文字列の各文字、またはベクタの各要素に順に束縛します (`VAR` には分配束縛パターンも指定可能)。
 - 汎用ステップ: `for VAR = INIT [then STEP]` (`VAR` には分配束縛パターンも指定可能)。
 - ローカル変数: `with VAR [= INIT]` (`VAR` には分配束縛パターンも指定可能。`and` で連結した `with` の束縛は並行に行われます)。
 - 型宣言: `for`/`as`/`with` は `VAR` の直後、残りの節より前に、ANSI のいずれかの綴りによる型宣言を省略可能な要素として受け付けます — `of-type TYPE` の明示形式、または `fixnum`/`float`/`t`/`nil` の単純形式です。rontolisp の loop 展開は型を扱わないため、この宣言は解析されるだけで意味を持ちません。
@@ -49,7 +49,7 @@ ANSI `loop` マクロの限定的なサブセットです。既存の反復コ�
 (loop for x in '(1 2 3) for y in '(10 20) finally (return (list x y))) ; => (3 20)
 ```
 
-`for VAR on` は一見例外に見えますが例外ではありません。この場合、変数そのものがカーソルなので `nil` で終わるのが正しい挙動です。`being the hash-key`/`hash-value` の変数も同様です。数値変数は上限を 1 ステップ超えた値で終わります。
+`for VAR on` は一見例外に見えますが例外ではありません。この場合、変数そのものがカーソルなので `nil` で終わるのが正しい挙動です。`being the hash-key`/`hash-value` の変数も同様です (分配束縛パターンの変数は最後のエントリの値を保持します)。数値変数は上限を 1 ステップ超えた値で終わります。
 
 ```lisp
 (loop for i from 1 to 3 finally (return i)) ; => 4
@@ -125,12 +125,18 @@ ANSI `loop` マクロの限定的なサブセットです。既存の反復コ�
 (loop for x across #(1 2 3 4 5) collect (* x x)) ; => (1 4 9 16 25)
 ```
 
-`for VAR being {the|each} {hash-keys|hash-key|hash-values|hash-value} {of|in} TABLE` はハッシュテーブルを反復します。`using (hash-value V)` (または `using (hash-key K)`) でもう一方を束縛できます。
+`for VAR being {the|each} {hash-keys|hash-key|hash-values|hash-value} {of|in} TABLE` はハッシュテーブルを反復します。`using (hash-value V)` (または `using (hash-key K)`) でもう一方を束縛できます。どちらの変数にも分配束縛パターンを指定できます。
 
 ```lisp
 (let ((h (make-hash-table)))
   (setf (gethash 'a h) 1)
   (loop for k being the hash-keys of h using (hash-value v) collect (list k v))) ; => ((A 1))
+```
+
+```lisp
+(let ((h (make-hash-table)))
+  (setf (gethash 'a h) '(1 . 2))
+  (loop for k being the hash-keys of h using (hash-value (x . y)) collect (list k x y))) ; => ((A 1 2))
 ```
 
 この節はテーブルのスナップショットを取ってそれを走査するため、反復順序はテーブルのものになり、本体でテーブルを変更しても進行中の走査には影響しません。

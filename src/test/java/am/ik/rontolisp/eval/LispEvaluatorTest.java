@@ -4637,6 +4637,11 @@ class LispEvaluatorTest {
 			.isEqualTo("(1 2 3 5 8)");
 		assertThat(eval("(loop with (x y) = '(10 20) repeat 1 collect (+ x y))").print()).isEqualTo("(30)");
 		assertThat(eval("(loop for (x) on '(1 2 3) collect x)").print()).isEqualTo("(1 2 3)");
+		assertThat(eval("(loop for (a (b)) across #((1 (2)) (3 (4))) collect (list a b))").print())
+			.isEqualTo("((1 2) (3 4))");
+		assertThatThrownBy(() -> eval("(loop for (a) being the symbols of :cl-user return a)"))
+			.isInstanceOf(LispEvalException.class)
+			.hasMessageContaining("does not support destructuring");
 	}
 
 	@Test
