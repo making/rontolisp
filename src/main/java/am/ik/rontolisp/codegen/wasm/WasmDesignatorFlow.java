@@ -83,6 +83,9 @@ final class WasmDesignatorFlow {
 		/** What it calls through a function value. */
 		private final List<Site> sites = new ArrayList<>();
 
+		/** Whether it hands a function value and a list to {@code _apply}. */
+		private boolean applies;
+
 		Unit(String name) {
 			this.name = name;
 		}
@@ -344,6 +347,14 @@ final class WasmDesignatorFlow {
 	}
 
 	/**
+	 * A call of {@code _apply} is emitted.
+	 * @param ctx the compilation context
+	 */
+	void applies(WasmLispCompiler.Ctx ctx) {
+		unit(ctx).applies = true;
+	}
+
+	/**
 	 * A {@code (the type form)} is compiled. The runtime's own Lisp marks a value of the
 	 * program's it keeps to call later
 	 * ({@link LispNames#FUNCTION_DESIGNATOR_TYPE_INTERNAL}): that call is told of here,
@@ -362,13 +373,11 @@ final class WasmDesignatorFlow {
 				&& PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG, internal).equals(name.name());
 	}
 
-	/**
-	 * Whether a symbol may arrive at a site.
-	 * @param compiled the compiled functions
-	 * @return {@code false} only where every site that can run calls a function the
-	 * program writes out
-	 */
-	boolean symbolArrives(Collection<WasmLispCompiler.WasmFunctionInfo> compiled) {
+	/** The units the top level and the host reach, and of them the values made. */
+	private record Reached(Set<Unit> running, Set<Unit> values) {
+	}
+
+	private Reached reach(Collection<WasmLispCompiler.WasmFunctionInfo> compiled, Set<Integer> named) {
 		Map<Integer, Unit> byFuncId = new HashMap<>();
 		for (WasmLispCompiler.WasmFunctionInfo function : compiled) {
 			byFuncId.put(function.funcId(), function(function.name()));
@@ -377,6 +386,12 @@ final class WasmDesignatorFlow {
 		Set<Unit> values = new HashSet<>();
 		Deque<Unit> open = new ArrayDeque<>();
 		open.add(this.topLevel);
+		for (int funcId : named) {
+			Unit function = byFuncId.get(funcId);
+			if (function != null) {
+				open.add(function);
+			}
+		}
 		while (!open.isEmpty()) {
 			Unit unit = open.poll();
 			if (!running.add(unit)) {
@@ -390,6 +405,47 @@ final class WasmDesignatorFlow {
 				}
 			}
 		}
+		return new Reached(running, values);
+	}
+
+	/**
+	 * What can run, once it is decided which names are answered: what an injected
+	 * function needs of a runtime counts only where the function can.
+	 * @param compiled the compiled functions
+	 * @param named the funcIds of the functions a symbol arriving at a call may name
+	 * @return the functions the top level, the host or such a name reaches
+	 */
+	Running running(Collection<WasmLispCompiler.WasmFunctionInfo> compiled, Set<Integer> named) {
+		Set<String> functions = new HashSet<>();
+		boolean applies = false;
+		for (Unit unit : reach(compiled, named).running()) {
+			if (unit != this.topLevel) {
+				functions.add(unit.name);
+			}
+			applies |= unit.applies;
+		}
+		return new Running(functions, applies);
+	}
+
+	/**
+	 * What {@link #running} answers.
+	 *
+	 * @param functions the names of the functions that can run
+	 * @param applies whether one of them, or the top level, calls {@code _apply}
+	 */
+	record Running(Set<String> functions, boolean applies) {
+	}
+
+	/**
+	 * Whether a symbol may arrive at a site.
+	 * @param compiled the compiled functions
+	 * @return {@code false} only where every site that can run calls a function the
+	 * program writes out
+	 */
+	boolean symbolArrives(Collection<WasmLispCompiler.WasmFunctionInfo> compiled) {
+		Reached reached = reach(compiled, Set.of());
+		Set<Unit> running = reached.running();
+		Set<Unit> values = reached.values();
 		boolean report = Boolean.getBoolean("rontolisp.debug.dispatchgate");
 		boolean arrives = false;
 		Set<Question> asked = new HashSet<>();

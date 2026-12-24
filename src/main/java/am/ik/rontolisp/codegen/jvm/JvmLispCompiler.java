@@ -2235,37 +2235,31 @@ public final class JvmLispCompiler implements LispCompiler {
 		boolean symbolBuilders = RuntimeNameProducers.anySymbolBuilder(program);
 		boolean runTimeNames = this.dynamic || nameResolvable || symbolBuilders;
 		boolean nameAsGiven = runTimeNames && RuntimeNameProducers.anyNameAsGiven(program);
-		// #'funcall's wrapper body is (apply f r), which compiles to the eval runtime's
-		// _apply -- a helper emitted only when the program uses eval. The wrapper is dead
-		// weight unless the program takes #'funcall as a value, so it is injected exactly
-		// then, and that same reference forces the eval runtime on (usesEval below).
-		// Without the pairing the wrapper referenced _apply in EVERY class and
-		// (reduce #'funcall fns) died with NoSuchMethodError the moment it ran.
-		// A stable alias for the scans below: `program` is reassigned by the passes
-		// above, so a lambda cannot close over it.
-		List<LispVal> resolvedProgram = program;
-		boolean usesFuncallValue = referencesFunctionDesignator(resolvedProgram, closRegistry, LispNames.FUNCALL);
-		// The rest of that family -- mapcar/mapc/every/some/map/... -- has wrapper bodies
-		// of exactly the same shape, and is gated the same way: naming one as a function
-		// designator forces the eval runtime on, and a program that names none of them
-		// gets none of those wrappers. Ungated they went into EVERY program, the finished
-		// class then called an _apply it had never declared, the post-compile self-check
-		// answered that with GROUP_EVAL forced on -- and so the eval runtime was switched
-		// on for programs with no eval in them. Invisible while --optimize shook the
-		// wrappers back out, but not once the program had a top-level global: its setq
-		// then mirrored into the eval env and the class grew 8.5x.
+		// The wrapper body of funcall/mapcar/mapc/every/some/map/... is (apply f r),
+		// which compiles to _apply: a wrapper of that family and the tier its body calls
+		// are gated on one question, whether the program can reach a wrapper. Ungated the
+		// wrappers went into EVERY program, the finished class then called an _apply it
+		// had never declared, the post-compile self-check answered that with GROUP_EVAL
+		// forced on -- and so the eval runtime was switched on for programs with no eval
+		// in them. Invisible while --optimize shook the wrappers back out, but not once
+		// the program had a top-level global: its setq then mirrored into the eval env
+		// and the class grew 8.5x.
 		//
 		// The scan counts 'name as well as #'name (FunctionDesignators normalizes the
 		// first into the second) and gives up entirely on a program that can hand the
 		// name registry a designator it cannot read: a name the program reads or builds
-		// at run time. A computed funcall/apply target counts only beside a symbol
-		// constant spelling one of the names (quoted data at any depth): the registry
-		// answers only names the program loads as values, so without one no symbol can
-		// reach a wrapper. Counting every computed target switched the whole eval
-		// runtime on for any higher-order function -- (funcall f x) over a parameter
-		// was 49 KB of class against 8 KB without it -- and for every program that
-		// spliced the stream resolver, whose synonym arm calls a closure.
-		boolean usesApplyingWrapperValue = (LispMacroExpander.usesRuntimeFunctionDesignator(program)
+		// at run time. A designator the program computes, for a funcall or for any other
+		// operator that calls one, counts only beside a symbol constant spelling one of
+		// the names (quoted data at any depth): the registry answers only names the
+		// program loads as values, so without one no symbol can reach a wrapper. Counting
+		// every computed target switched the whole eval runtime on for any higher-order
+		// function -- (funcall f x) over a parameter was 49 KB of class against 8 KB
+		// without it -- and for every program that spliced the stream resolver, whose
+		// synonym arm calls a closure.
+		// A stable alias for the scans below: `program` is reassigned by the passes
+		// above, so a lambda cannot close over it.
+		List<LispVal> resolvedProgram = program;
+		boolean usesApplyingWrapperValue = (am.ik.rontolisp.compiler.FunctionDesignators.turnsDataIntoCalls(program)
 				&& spellsSymbolConstant(resolvedProgram, closRegistry, BuiltinFunctionWrappers.APPLY_USING_FUNCTIONS))
 				|| nameResolvable || symbolBuilders || BuiltinFunctionWrappers.APPLY_USING_FUNCTIONS.stream()
 					.anyMatch(op -> referencesFunctionDesignator(resolvedProgram, closRegistry, op));
@@ -2350,18 +2344,12 @@ public final class JvmLispCompiler implements LispCompiler {
 		if (!reachesFreshLineValue) {
 			wrapperExcludes.add(LispNames.FRESH_LINE);
 		}
-		// With the eval runtime on, a runtime funcall designator -- (eval '(funcall)), a
-		// read or interned FUNCALL -- resolves through _lookup like any wrapper name, and
-		// the _apply its body calls is there.
-		if (!usesFuncallValue && !usesEval) {
-			wrapperExcludes.add(LispNames.FUNCALL);
-		}
-		// The map*/every/some family, gated as a whole rather than on each name: with
-		// neither the eval runtime nor a reachable wrapper reference nothing can reach a
-		// wrapper the program does not spell (and its body would call an _apply that is
-		// not there), while with eval ON an eval'd (mapcar ...) resolves the name through
-		// _lookup and needs every wrapper registered. A wrapper reference alone brings
-		// the apply tier the bodies call.
+		// The funcall/map*/every/some family, gated as a whole rather than on each name:
+		// with neither the eval runtime nor a reachable wrapper reference nothing can
+		// reach a wrapper the program does not spell (and its body would call an _apply
+		// that is not there), while with eval ON an eval'd (mapcar ...) resolves the name
+		// through _lookup and needs every wrapper registered. A wrapper reference alone
+		// brings the apply tier the bodies call.
 		if (!usesEval && !usesApplyingWrapperValue) {
 			wrapperExcludes.addAll(BuiltinFunctionWrappers.APPLY_USING_FUNCTIONS);
 		}
@@ -7510,11 +7498,11 @@ public final class JvmLispCompiler implements LispCompiler {
 	private static final Set<String> SYMBOL_READERS = Set.of(LispNames.SET, LispNames.SYMBOL_VALUE, LispNames.FBOUNDP);
 
 	private static boolean programUsesSymbol(List<LispVal> program, String name) {
-		return SymbolCensus.of(program).lists(name);
+		return SymbolCensus.of(program).holds(name);
 	}
 
 	private static boolean programUsesAnySymbol(List<LispVal> program, List<String> names) {
-		return names.stream().anyMatch(SymbolCensus.of(program)::lists);
+		return names.stream().anyMatch(SymbolCensus.of(program)::holds);
 	}
 
 	// The host types the program text gives its variables lowered onto the java: sites

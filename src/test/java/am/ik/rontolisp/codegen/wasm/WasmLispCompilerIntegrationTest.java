@@ -5783,17 +5783,25 @@ class WasmLispCompilerIntegrationTest {
 	}
 
 	// The map* family reached through funcall with the lists SPREAD OUT, in a program
-	// that uses apply nowhere else. The wrapper body is (apply f ...), and usesEval --
-	// which gates the _apply runtime here -- scans the SOURCE program, not the injected
-	// wrappers: without the wrapper clause in that gate _apply stayed a nil-answering
-	// stub and this answered (NIL NIL) while the interpreter and the JVM answered
-	// ((1 3) (2 4)). Every assertion below must be the ONLY form in its program.
+	// that uses apply nowhere else. The wrapper body is (apply f ...), which no scan of
+	// the SOURCE program sees: without the runtime behind it _apply is a nil-answering
+	// stub and the first row answers (NIL NIL). Every assertion below must be the ONLY
+	// form in its program.
 	@Test
 	void applyUsingWrapperReachedByFuncallCompilesAndRuns() throws Exception {
 		assertThat(compileAndRun("(print (funcall #'mapcar #'list '(1 2) '(3 4)))")).isEqualTo("((1 3) (2 4))");
 		assertThat(compileAndRun("(print (funcall #'mapcan #'list '(1 2) '(3 4)))")).isEqualTo("(1 3 2 4)");
 		assertThat(compileAndRun("(print (funcall #'every #'< '(1 2) '(3 4)))")).isEqualTo("T");
 		assertThat(compileAndRun("(print (funcall #'some #'> '(1 5) '(3 4)))")).isEqualTo("T");
+		// Named by a symbol instead: one a fold turns into a literal designator, one the
+		// name registry answers, one the program builds.
+		assertThat(compileAndRun("(print (funcall (car '(mapcar)) 'list '(1 2) '(3 4)))")).isEqualTo("((1 3) (2 4))");
+		assertThat(compileAndRun("(defvar *ops* '((:all . every))) (print (funcall (cdar *ops*) '< '(1 2) '(3 4)))"))
+			.isEqualTo("T");
+		assertThat(compileAndRun("(print (funcall (intern \"MAPCAN\") 'list '(1 2) '(3 4)))")).isEqualTo("(1 3 2 4)");
+		// The transcendental functions' runtime is the other one only a wrapper's body
+		// calls: a trap where nothing but the folded designator reaches it.
+		assertThat(compileAndRun("(print (funcall (car '(cos)) 0.0))")).isEqualTo("1.0");
 	}
 
 	// The four primitives alexandria forced: (last list n), every/some over N sequences,

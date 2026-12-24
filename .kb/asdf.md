@@ -842,11 +842,10 @@ Quicklisp cache is verified MANUALLY on all four (a ci-spec case cannot carry a 
   `read-sequence-into-a-character-buffer`.
   - **`#'mapcar` as a first-class VALUE** must take N lists on every backend — **read
     `.kb/map-family.md` before touching any of them**.
-  - An injected wrapper calling `apply` must keep WASM's `apply` runtime emitted (`usesEval` scans the
-    SOURCE; wrappers come later): `BuiltinFunctionWrappers.APPLY_USING_FUNCTIONS` +
-    `referencesApplyingWrapper`; pinned by
+  - An injected wrapper calling `apply` must keep WASM's `apply` runtime emitted
+    ([map-family.md](map-family.md), "The wrapper's `apply` and the emission gates"); pinned by
     `WasmLispCompilerIntegrationTest.applyUsingWrapperReachedByFuncallCompilesAndRuns` — **each assertion
-    must be the ONLY form in its program**, so ci-spec cannot cover it.
+    must be the ONLY form in its program**, so the ci-spec corpus cannot cover it.
   - NOT supported: `format-symbol`/`ensure-symbol`/`ensure-function` on a symbol (interpreted only);
     `type=` answers unknown (nil nil) where `subtypep` is uncertain, of a compound specifier;
     `shuffle`/`random-elt`/`gaussian-random` use each backend's own entropy.
