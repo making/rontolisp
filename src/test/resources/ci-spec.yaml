@@ -25011,9 +25011,9 @@ cases:
       ;; values are stringified, repeated names stay repeated
       (print (rontolisp::%http-normalize-response
               (list 200 '((:x-a . 1) ("Set-Cookie" . "a=1") ("set-cookie" . "b=2")) nil)))
-      ;; an (unsigned-byte 8) vector body comes back AS IS -- the normalizer no
-      ;; longer flattens it to one character per octet, because only a
-      ;; transport knows whether it can write bytes (see the tail of this case)
+      ;; an (unsigned-byte 8) vector body comes back as octets, not flattened to
+      ;; one character per octet, because only a transport knows whether it can
+      ;; write bytes (see the tail of this case)
       (print (rontolisp::%http-normalize-response
               (list 200 nil (make-array 2 :element-type '(unsigned-byte 8)
                                           :initial-contents '(104 105)))))
@@ -25061,17 +25061,20 @@ cases:
       ;; envelope's no-sink arm, through rontolisp::%octets-to-string: the
       ;; LENIENT UTF-8 decode, so text-in-octets crosses as the text it was and
       ;; a byte that leads no sequence is its own character.
-      (defvar *ci-norm-octets*
-        (let ((v (make-array 3 :element-type '(unsigned-byte 8))))
-          (setf (aref v 0) #xFF)
-          (setf (aref v 1) #xFE)
-          (setf (aref v 2) #x41)
-          v))
-      (print (map 'list #'identity
-                  (car (cdr (cdr (rontolisp::%http-normalize-response
-                                  (list 200 nil *ci-norm-octets*)))))))
-      (print (map 'list #'char-code
-                  (rontolisp::%octets-to-string *ci-norm-octets*)))
+      ;; Whatever vector holds them -- the packed one, or one with a fill pointer,
+      ;; a general array -- they come back packed, and a copy: a client may still
+      ;; be taking a body when the application fills its buffer for the next.
+      (dolist (buffer (list (make-array 3 :element-type '(unsigned-byte 8))
+                            (make-array 3 :element-type '(unsigned-byte 8)
+                                          :fill-pointer 3)))
+        (replace buffer '(#xFF #xFE #x41))
+        (let ((body (car (cdr (cdr (rontolisp::%http-normalize-response
+                                    (list 200 nil buffer)))))))
+          (fill buffer 0)
+          (print (list (typep body '(simple-array (unsigned-byte 8) (*)))
+                       (map 'list #'identity body)
+                       (map 'list #'char-code
+                            (rontolisp::%octets-to-string body))))))
       (print (rontolisp::%octets-to-string
               (make-array 3 :element-type '(unsigned-byte 8)
                             :initial-contents '(227 129 130))))
@@ -25089,8 +25092,8 @@ cases:
       :REFUSED-FUNCTION
       :REFUSED-BARE-STRING
       :REFUSED-STATUS
-      (255 254 65)
-      (255 254 65)
+      (T (255 254 65) (255 254 65))
+      (T (255 254 65) (255 254 65))
       "あ"
   - name: http-buffered-body-stream
     sbcl: 'extension: the rontolisp package'
@@ -32246,7 +32249,7 @@ cases:
                    (handler-case (copy-list 5) (error () :not-a-list))))
     expected: |
       ((1 2 . 3) ((A . B) (C)) :NOT-A-LIST)
-  - name: the-string-result-of-map-joins-its-pieces-once
+  - name: the-string-result-of-map-is-built-once
     source: |
       (print (list (map 'string #'identity nil)
                    (map 'string #'identity (list #\a))
@@ -32262,10 +32265,35 @@ cases:
                    (handler-case (map 'string #'identity (list #\a 33)) (error () :not-a-character))))
       (let ((s (map 'string #'char-upcase (make-string 5000 :initial-element #\q))))
         (print (list (length s) (subseq s 0 4) (char s 4999))))
+      ;; The result is one string built from the collected characters, not pieces joined:
+      ;; a character of several bytes and a supplementary code point each count one
+      ;; slot, and the element check holds on every position and for coerce.
+      (let ((s (map 'string #'identity
+                    (list (code-char 97) (code-char 233) (code-char 12354) (code-char 128512)
+                          (code-char 233) (code-char 128512) (code-char 98)))))
+        (print (list (length s) (map 'list #'char-code s) (char-code (char s 3))
+                     (string= s (coerce (list (code-char 97) (code-char 233) (code-char 12354)
+                                              (code-char 128512) (code-char 233)
+                                              (code-char 128512) (code-char 98))
+                                        'string)))))
+      ;; Several sequences read in parallel stop at the shortest, as for 'list.
+      (print (map 'string (lambda (x y) (if (< x y) #\< #\>)) '(1 2 3) '(3 2)))
+      ;; A program's own (map 'string ...) and (coerce x 'string) answer a FRESH string
+      ;; every call, a write through one alias reaches neither the other nor the source.
+      (let ((a (map 'string #'identity (list #\a #\b))) (b (map 'string #'identity (list #\a #\b))))
+        (setf (char a 0) #\z)
+        (print (list (eq a b) a b)))
+      (let ((a (coerce (list #\a #\b) 'string)) (b (coerce (list #\a #\b) 'string)))
+        (setf (char a 1) #\y)
+        (print (list (eq a b) a b)))
     expected: |
       ("" "a" "ab" "abc" "abcd" "abcde" "ABC" "" "xy")
       ("xyz" :NOT-A-CHARACTER :NOT-A-CHARACTER)
       (5000 "QQQQ" #\Q)
+      (7 (97 233 12354 128512 233 128512 98) 128512 T)
+      "<>"
+      (NIL "zb" "ab")
+      (NIL "ay" "ab")
   - name: case-predicates-and-constantp
     source: |
       (print (list (lower-case-p #\a) (upper-case-p #\A)))

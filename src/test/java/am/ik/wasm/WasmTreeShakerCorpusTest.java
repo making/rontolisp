@@ -138,14 +138,18 @@ class WasmTreeShakerCorpusTest {
 			byte[] copied = WasmLocalCopies.eliminate(hoisted);
 			assertThat(copied.length).as("the local copies eliminated must not grow the module (noWasi=%s)", noWasi)
 				.isLessThanOrEqualTo(hoisted.length);
-			// The locals' coalescing, then their renumbering, last, over the shaken
-			// module as the compile path runs them: the first takes slots and copies
-			// away, the second is a permutation of each function's own locals, so
-			// neither may grow the module, and every body they touch goes through the
-			// validator and the round-trip oracle.
-			byte[] coalesced = WasmLocalCoalesce.coalesce(copied);
-			assertThat(coalesced.length).as("the locals' coalescing must shrink the module (noWasi=%s)", noWasi)
+			// The locals' sink with the stores no path reads, their coalescing, then
+			// their renumbering, last, over the shaken module as the compile path runs
+			// them. The first two take expressions' locals, stores, slots and copies
+			// away and the last is a permutation of each function's own locals, so none
+			// may grow the module, and every body they touch goes through the validator
+			// and the round-trip oracle.
+			byte[] sunk = WasmLocalSink.sink(copied);
+			assertThat(sunk.length).as("the locals' sink must shrink the module (noWasi=%s)", noWasi)
 				.isLessThan(copied.length);
+			byte[] coalesced = WasmLocalCoalesce.coalesce(sunk);
+			assertThat(coalesced.length).as("the locals' coalescing must shrink the module (noWasi=%s)", noWasi)
+				.isLessThan(sunk.length);
 			byte[] ordered = WasmLocalOrder.reorder(coalesced);
 			assertThat(ordered.length).as("the local renumbering must not grow the module (noWasi=%s)", noWasi)
 				.isLessThanOrEqualTo(coalesced.length);

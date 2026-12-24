@@ -20,6 +20,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
+import am.ik.rontolisp.ServedOctetBodyFixture;
 import am.ik.rontolisp.cli.JvmSourceCompiler;
 import am.ik.rontolisp.cli.RontoLispCli;
 import org.apache.catalina.Context;
@@ -61,10 +62,10 @@ class WarE2eTest {
 	}
 
 	/**
-	 * The spike's handler: an echo, a signalling arm, a slow awaited arm, an octet arm, a
-	 * delayed function that waits between two chunks and may signal after them.
+	 * The spike's handler: an echo, a signalling arm, a slow awaited arm, the octet
+	 * bodies, a delayed function that waits between two chunks and may signal after them.
 	 */
-	private static final String HANDLER = """
+	private static final String HANDLER = ServedOctetBodyFixture.PROGRAM + """
 			(rontolisp:async-defun handler (env)
 			  (let ((path (getf env :path-info))
 			        (script (getf env :script-name))
@@ -80,12 +81,7 @@ class WarE2eTest {
 			       (rontolisp:await (rontolisp:wait-for 300))
 			       (list 200 (list :content-type "text/plain")
 			             (list (java:call (java:static "java.lang.Thread" "currentThread") "toString"))))
-			      ((string= path "/bin")
-			       (let ((octets (make-array 3 :element-type '(unsigned-byte 8))))
-			         (setf (aref octets 0) #xff)
-			         (setf (aref octets 1) #xfe)
-			         (setf (aref octets 2) #x41)
-			         (list 200 (list :content-type "application/octet-stream") octets)))
+			      ((serve-octets env))
 			      ((string= path "/delayed")
 			       (rontolisp:async-lambda (responder)
 			         (let ((writer (funcall responder (list 201 nil))))
@@ -222,12 +218,7 @@ class WarE2eTest {
 		assertThat(head.statusCode()).isEqualTo(200);
 		assertThat(head.body()).isEmpty();
 
-		// An (unsigned-byte 8) body reaches the wire byte-exact -- asserted on the RAW
-		// bytes, because the text spelling passes on a double-encode
-		// (.kb/http-server.md).
-		HttpResponse<byte[]> bin = client.send(HttpRequest.newBuilder(uri(port, "/bin")).build(),
-				HttpResponse.BodyHandlers.ofByteArray());
-		assertThat(bin.body()).containsExactly(0xff, 0xfe, 0x41);
+		ServedOctetBodyFixture.assertServed(port);
 
 		// A signalling handler answers 500 PROMPTLY (complete() in a finally) rather
 		// than hanging to the async timeout -- the client timeout is what fails this

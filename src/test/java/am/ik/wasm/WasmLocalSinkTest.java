@@ -498,10 +498,10 @@ class WasmLocalSinkTest {
 		byte[] entry = WasmSections.parseCodeEntries(Objects.requireNonNull(WasmSections.find(sections, 10)).payload())
 			.get(0);
 
-		byte[] once = WasmLocalSink.sinkEntry(entry, types, 0);
+		byte[] once = WasmLocalSink.sinkEntry(entry, types, 0, true);
 
 		assertThat(WasmCodeModel.decode(once, types).locals()).hasSizeLessThan(levels / 10);
-		assertThat(WasmLocalSink.sinkEntry(once, types, 0)).isSameAs(once);
+		assertThat(WasmLocalSink.sinkEntry(once, types, 0, true)).isSameAs(once);
 		byte[] sunk = sinkAndValidate(module);
 		assertThat(decode(sunk, 0).locals()).hasSameSizeAs(WasmCodeModel.decode(once, types).locals());
 	}

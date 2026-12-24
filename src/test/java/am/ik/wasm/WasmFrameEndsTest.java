@@ -10,9 +10,9 @@ import org.junit.jupiter.params.provider.MethodSource;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * What {@link WasmFrameEnds}, {@link WasmNullBranches} and {@link WasmOperandOrder} spell
- * in fewer bytes and what they have to leave, each on the one function of
- * {@link WasmUntargetedBlocksTest#module(String)}.
+ * What {@link WasmFrameEnds}, {@link WasmNullBranches}, {@link WasmOperandOrder} and
+ * {@link WasmLocalSink} spell in fewer bytes and what they have to leave, each on the one
+ * function of {@link WasmUntargetedBlocksTest#module(String)}.
  */
 class WasmFrameEndsTest {
 
@@ -22,8 +22,10 @@ class WasmFrameEndsTest {
 
 	private static final UnaryOperator<byte[]> ORDER = module -> WasmOperandOrder.order(module, false);
 
+	private static final UnaryOperator<byte[]> STORES = WasmLocalSink::sink;
+
 	@ParameterizedTest(name = "{0}")
-	@MethodSource({ "ends", "nulls", "order" })
+	@MethodSource({ "ends", "nulls", "order", "stores" })
 	void spellsAFramesEndInFewerBytes(String what, UnaryOperator<byte[]> pass, String body, String left) {
 		byte[] module = WasmUntargetedBlocksTest.module(body);
 		assertThat(WasmUntargetedBlocksTest.code(module)).isEqualTo(body);
@@ -92,7 +94,7 @@ class WasmFrameEndsTest {
 						"local.get 0, call 0, if, i32.const 7, return, end, local.get 1, call 0, if, i32.const 7, return, end, "
 								+ "local.get 1, call 0, local.set 1, i32.const 7, end",
 						"local.get 0, call 0, if, else, i32.const 7, local.get 1, call 0, br_if 1, drop, "
-								+ "local.get 1, call 0, local.set 1, end, i32.const 7, end"),
+								+ "local.get 1, call 0, drop, end, i32.const 7, end"),
 				Arguments.of("a loop a br_if of the negation leaves", ENDS,
 						"block, loop, local.get 0, i32.eqz, br_if 1, local.get 0, call 0, local.set 0, br 0, end, end, "
 								+ "local.get 1, end",
@@ -144,6 +146,57 @@ class WasmFrameEndsTest {
 				Arguments.of("which may store the global an operand reads", ORDER,
 						"local.get 0, local.get 0, call_indirect 0, local.set 1, global.get 0, local.get 1, i32.add, end",
 						"local.get 0, local.get 0, call_indirect 0, local.set 1, global.get 0, local.get 1, i32.add, end"));
+	}
+
+	static Stream<Arguments> stores() {
+		String twice = "local.get 1, local.get 1, i32.add, end";
+		String handled = "block i32, try_table catch 1 0, i32.const 5, local.set 1, local.get 0, %s, end, local.get 1, "
+				+ "return, end, local.get 1, i32.add, end";
+		String neverNull = "i32.const 1, ref.i31, local.set 4, local.get 0, if, i32.const 2, ref.i31, local.set 4, else, "
+				+ "i32.const 3, ref.i31, local.set 4, end, local.get 4, ref.is_null, local.get 4, ref.is_null, i32.add, "
+				+ "end";
+		return Stream.of(Arguments.of("a store another follows on every path", STORES,
+				"local.get 0, call 0, local.tee 1, call 0, local.set 1, local.get 0, if, i32.const 2, local.set 1, "
+						+ "else, i32.const 3, local.set 1, end, " + twice,
+				"local.get 0, call 0, call 0, drop, local.get 0, if, i32.const 2, local.set 1, else, "
+						+ "i32.const 3, local.set 1, end, " + twice),
+				kept("one path of two reads",
+						"local.get 0, call 0, local.set 1, local.get 0, if, i32.const 2, local.set 1, end, " + twice),
+				kept("a loop's next round reads",
+						"loop, local.get 1, call 0, drop, local.get 0, call 0, local.set 1, local.get 0, br_if 0, end, "
+								+ "i32.const 1, end"),
+				kept("the handler of a call reads", handled.formatted("call 0, local.set 1")),
+				kept("the handler of a call through the table reads",
+						handled.formatted("local.get 0, call_indirect 0, local.set 1")),
+				kept("the handler of a throw reads", handled.formatted("throw 1")),
+				Arguments.of("a store in front of a call whose handler does not read it", STORES,
+						"block i32, try_table catch 1 0, i32.const 5, local.set 1, local.get 0, call 0, local.set 1, end, "
+								+ twice.replace("end", "return, end, end"),
+						"block i32, try_table catch 1 0, local.get 0, call 0, local.set 1, end, "
+								+ twice.replace("end", "return, end, end")),
+				kept("a branch for a null leads to a read of",
+						"block, i32.const 5, local.set 1, ref.null, br_on_null 0, drop, i32.const 6, local.set 1, end, "
+								+ twice),
+				kept("a branch for a reference leads to a read of",
+						"block eqref, i32.const 5, local.set 1, ref.null, br_on_non_null 0, i32.const 6, local.set 1, "
+								+ "ref.null, end, drop, " + twice),
+				kept("a label of several leads to a read of",
+						"block, block, i32.const 5, local.set 1, local.get 0, br_table 0 1, end, i32.const 6, "
+								+ "local.set 1, end, " + twice),
+				Arguments.of("a store in front of a tail call through the table", STORES,
+						"local.get 1, drop, local.get 0, call 0, local.set 1, local.get 0, i32.const 0, "
+								+ "return_call_indirect 0, end",
+						"local.get 1, drop, local.get 0, call 0, drop, local.get 0, i32.const 0, "
+								+ "return_call_indirect 0, end"),
+				Arguments.of("a parameter's, and that of a local read as it starts", STORES,
+						"local.get 1, local.get 0, call 0, local.tee 0, i32.add, local.tee 1, end",
+						"local.get 1, local.get 0, call 0, i32.add, end"),
+				Arguments.of("not a store validation asks for, the local never null", STORES, neverNull,
+						neverNull.replace(" 4", " 1")));
+	}
+
+	private static Arguments kept(String what, String body) {
+		return Arguments.of("not a store " + what, STORES, body, body);
 	}
 
 	static Stream<Arguments> nulls() {

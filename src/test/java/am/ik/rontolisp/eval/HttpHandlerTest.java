@@ -4,6 +4,7 @@ import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.ServedOctetBodyFixture;
 import am.ik.rontolisp.runtime.RontoHttpServer;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -70,18 +71,6 @@ class HttpHandlerTest {
 		HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).GET().build();
 		return client.send(request, HttpResponse.BodyHandlers.ofByteArray());
 	}
-
-	// The (unsigned-byte 8) response body every backend's round-trip test serves: three
-	// octets, two of them >= #x80, so a transport that flattens them into characters and
-	// UTF-8 encodes the result answers five bytes instead of three.
-	static final String OCTET_BODY_PROGRAM = """
-			(defun handle (env)
-			  (let ((v (make-array 3 :element-type '(unsigned-byte 8))))
-			    (setf (aref v 0) 255)
-			    (setf (aref v 1) 254)
-			    (setf (aref v 2) 65)
-			    (list 200 (list :content-type "application/octet-stream") v)))
-			""";
 
 	// The relay every backend's round-trip test serves: /relay answers a fetched reply's
 	// :body STREAM as its own response body -- the proxy shape, nothing reads the
@@ -707,15 +696,11 @@ class HttpHandlerTest {
 
 	@Test
 	void directiveServesAnOctetBodyByteExactly() throws Exception {
-		// An (unsigned-byte 8) body is a documented Clack body shape, and the RAW
-		// response bytes are what has to match: the shared normalizer hands the octets
-		// through unflattened and this transport writes them as they are. Asserting the
-		// TEXT would pass on the flattening that used to double every octet >= #x80.
 		int port = freePort();
-		serveInBackground(OCTET_BODY_PROGRAM + "(rontolisp:http-handler 'handle %d)\n".formatted(port), port);
-		HttpResponse<byte[]> response = getBytes(port, "/");
-		assertThat(response.statusCode()).isEqualTo(200);
-		assertThat(response.body()).containsExactly(0xff, 0xfe, 0x41);
+		serveInBackground(
+				ServedOctetBodyFixture.STREAMS_PROGRAM + "(rontolisp:http-handler 'serve-streams %d)\n".formatted(port),
+				port);
+		ServedOctetBodyFixture.assertStreamsServed(port);
 	}
 
 	@Test

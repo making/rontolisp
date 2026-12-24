@@ -272,7 +272,7 @@ second read primitive on four stream runtimes).
 Per backend: interpreter `HttpSupport.BodyPump`, one `LispIntVector` per publisher batch; JVM
 `RontoFetch` with `BodyHandlers.ofPublisher()`, future settling at the head, `RontoFetch.BodyPump`
 queuing one `byte[]` per batch -- a mid-body failure is a failed future ahead of the pill; a
-program-closed stream cancels the subscription; `_drain_body` refuses a mixed stream; `usesIntArray`
+program-closed stream cancels the subscription; `usesIntArray`
 forced on by `usesFetch || usesHttpHandler`. The pump travels as a second class file
 (`JvmFetchRuntimeBuilder.RUNTIME_CLASS_FILES`). Pinned by `RontoFetchTest` (a held reply's first part
 before the rest; a cut transfer) and the clojure-http corpus' `/held` case on JVM. Component: the
