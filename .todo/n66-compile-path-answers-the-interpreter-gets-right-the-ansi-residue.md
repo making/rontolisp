@@ -4,60 +4,75 @@ Difficulty: Medium
 
 What is left of the compile-path gap (`.todo/715`, "The compile paths") once the owned causes are
 taken out. Each row is a cross-backend divergence; fix it on all four backends, test first, or
-decide it and say so in `doc/{en,ja}`. Both = JVM and wasm.
+decide it and say so in `doc/{en,ja}`. Instrument: the passing names of a chapter against the
+interpreter's (`.todo/715`), and for a form `eval` runs, the same form on the interpreter and in
+compiled output (`handler-case` around `(eval '(op))` for every standard function found what the
+suite does not).
 
-Measured 2026-12-07 (suite `ca06bd9`, every chapter but `objects`, a diff of passing names against
-the interpreter's): before the fixes below the interpreter passed 215 tests the JVM did not and 235
-wasm did not; the rows here are the part of that this item owns.
+## Left (measured 2026-12-24, suite `ca06bd9`, four chapters)
 
-| shape | tests | where |
-|---|---:|---|
-| a macro defined or looked up at run time: an eval'd `defmacro` (`defmacro.1`-`.21`, `define-compiler-macro.3`/`.5`/`.6`/`.8`), `(setf macro-function)` of a run-time function and `eval` of a form calling a run-time-named macro (`macro-function.7`-`.10`, `.12`-`.14`): a compiled program cannot expand a macro at run time, `(macro-function 'pop)` is a stub | ~33 | both |
-| `find-symbol.5`, `find-symbol.order.1`: a literal name in `"COMMON-LISP-USER"` that the program never read answers a built symbol where the interpreter answers `nil nil` (the documented spelling-identity deviation, `.kb/symbol-runtime-api.md`); a package argument written `(progn side-effect "COMMON-LISP")` is not a literal designator, so the computed arm builds `COMMON-LISP:CAR`. Folding the first needs the cl-user member table to be complete (no run-time `intern`/`read` into it); the second needs the side effects hoisted ahead of the lookup without evaluating the designator twice across the value/status halves | 2 | both |
-| `load` of a string stream (`load.3`/`.8`/`.13`/`.15`/`.15a`/`.16`/`.16a`): CLHS `load` takes a source stream; the interpreter and JVM refuse it as no pathname designator, wasm traps (`cast failure`). The tests also pass `:allow-other-keys t` (refused as an unsupported option everywhere) and `:verbose`/`:print`, whose output the test reads | 7 | wasm traps; all four refuse |
-| `#'read-line` with a true eof-error-p in a program with neither Gray streams nor `unread-char`: the plain wrapper answers nil at the end (it is not reference-gated, so it cannot construct the `end-of-file`; `.kb/read-load-streams.md`, "`read-line`, `read-char`, `peek-char`"); the interpreter signals | 0 ANSI | both |
-| `adjust-array` of a packed vector: CL answers a fresh array of the same element type; the interpreter and JVM refuse it (`not applicable to a packed ... array`), wasm traps (pinned as the parity bar by `WasmLispCompilerIntegrationTest#compileAdjustArrayTrapsOnAPackedFloatArray`) | 0 ANSI | all four refuse |
-| an eval'd `(make-array n :element-type T ...)` answers a general array: quoted (`(eval '(make-array 3 :element-type 'bit :initial-element 1))` is `(SIMPLE-VECTOR 3)`, the interpreter's `(SIMPLE-BIT-VECTOR 3)`) or in a `lambda` built at run time and coerced; the same for `character`, `double-float`, `(unsigned-byte 8)` (measured 2026-12-24: 8 of 112 probes, each alone). `LispPreludeLibrary.mayPassKeywordsToMakeArray` counts `#'make-array` and `'make-array`, not a call the program holds as data, so the wrapper is `variadicMakeArray`, which ignores the keyword (`.kb/adjustable-arrays.md`) | 0 ANSI | both |
-| `(eval (read-from-string "(make-condition 'simple-error :format-control \"x\")"))` signals `The value SIMPLE-ERROR is not of type CONDITION` (measured 2026-12-24) | 0 ANSI | both |
+Passing names, before and after that day's work where there are two (wasm is Preview 1):
 
-Done: 2026-12-09 (`streams`, passing names: JVM and wasm 690 -> 709, interpreter 705 -> 709;
-`files` unchanged): a computed `:io` / `:overwrite` / `:probe` opens where the program spells the
-keyword beside a computed open site, and a computed wide integer `:element-type` is classified at
-run time where the type is held near the open (`macro/OpenAdmission`,
-`opensComputedWideElementStream`; `.kb/read-load-streams.md`, "Computed open options"); the
-interpreter's `with-open-file` hands computed options to its own `open` (`open.error.3`/`.9`-`.11`/
-`.13`/`.14`, `stream-element-type.2`-`.4`, `read-byte.3`/`.4`, `file-length.2`-`.5`, and on all
-four `file-position.7`/`.8`, `open.65`, `make-two-way-stream.13`). The 261 corpus programs stay
-byte-identical.
+| chapter | interpreter | JVM | wasm |
+|---|---:|---|---:|
+| `data-and-control-flow` | 1,350 | 1,313 -> 1,341 | 1,307 -> 1,335 |
+| `eval-and-compile` | 263 | 243 -> 277 | 276 |
+| `system-construction` | 33 | 29 -> 33 | 33 |
+| `symbols` | 1,102 | 1,100 | not run |
 
-Done: 2026-12-07 (the seven chapters the fixes reach, passing names: JVM 5,141 -> 5,145, wasm 5,138
--> 5,142): `array-displacement` of a packed vector answers nil / 0 (`vector-push-extend.26`/`.30`;
-the JVM refused, wasm trapped); an eval'd `(declaim (special x))` makes `x` special for later
-eval'd bindings, and a quoted `with-input-from-string` / `with-open-file` / `dolist` / `do` /
-`multiple-value-bind` ... binding a special selects the special-binding hook as a quoted `let`
-did (`declaim.11`); the `end-of-file` of a read with no stream reports `*standard-input*`, under
-the multiple-value `read-line` and the `--component` dispatchers too (`peek-char.error.2`, which
-was the two together: `_eval` bound `*standard-input*` lexically and the condition's stream was
-nil); `#'open` and a computed-key `open` refuse a key `open` does not take at run time, and a
-literal one is an error when the call runs instead of a refused compile (`open.error.18`);
-`#'read-line` beside Gray streams or `unread-char` defaulted eof-error-p to t, so
-`read-line.error.2` passed compiled only -- it now fails as on the interpreter (the documented
-nil default). Earlier (2026-12-05): a Gray rewrite took the LAST of a repeated `:start`/`:end`
-(`read-sequence.string.12`, `write-sequence.string.12`, `write-sequence.bv.6`);
-`SpecialDeclarationScoping` did not expand `do-all-symbols` (`do-all-symbols.4`); `#'open` /
-`eval`'d `open` of a missing file with `:if-exists :append` created it (`open.error.12`).
+The names only the interpreter passes there, all of them but the decided ones below, on both
+backends:
 
-Gone since 2026-12-02 without a fix here: `*terminal-io*` bound to a two-way stream, a broadcast
-stream under the pretty printer, `describe` of an instance end no wasm run;
-`make-concatenated-stream.error.2` is no longer an interpreter-only pass. The printer's JVM-only
-failures (`format.:@{.error.5`, `print.symbol.prefix.7`, a random `print.backquote.random`) are
-unchanged and not this item's.
+| shape | tests |
+|---|---|
+| `flet`, `labels`, `macrolet` of a function named `nil` in a form built at run time: `(nil)` is read as no call | `flet.49`/`.50`, `labels.24`/`.25`, `macrolet.16` |
+| an eval'd `defsetf` or `define-setf-expander` built at run time: undefined function. The compiler takes both at the top level only, and `_store` has no table of run-time expanders | `defsetf.1`/`.7a`, `define-setf-expander.6`/`.7` |
+| `(macro-function 'defsetf)`, `(macro-function 'define-setf-expander)`: nil in compiled code | `defsetf.error.1`, `define-setf-expander.error.1` |
+| an eval'd `(setf (f 'a) 'b)` of a `(setf f)` that `(setf (fdefinition (list 'setf f)) ...)` or an eval'd `defun` defines assigns nothing (documented): `%eval-setf-form` knows the compiled definitions only | `fdefinition.5` |
+| a `nil` in the lambda list of an eval'd `destructuring-bind`: a type-error where the interpreter signals a `program-error` | `destructuring-bind.error.10` |
+| an eval'd `macrolet` binds dynamically a parameter that some other form of the program declares `special` for itself | `macrolet.43` |
+| `constantp`, asked while a macro of the program expands, does not know a `defconstant` above it | `constantp.6` |
+| an eval'd `defgeneric` / `defclass` of a computed name (documented) | `complement.9`, `psetf.35`, `rotatef.35` |
+| `(let ((*package* p)) (gentemp))` interns in `cl-user`: `.todo/p31` | `gentemp.1`/`.2` |
+| wasm only: `ctypecase.12` ends in a trap (`cast failure`) in the chapter's module; the form alone answers right | `ctypecase.12` |
+
+No ANSI test:
+
+| shape | where |
+|---|---|
+| `adjust-array` of a packed vector: CL answers a fresh array of the same element type (SBCL: new slots zero); the interpreter and the JVM refuse it (`not applicable to a packed ... array`), wasm traps (`WasmLispCompilerIntegrationTest#compileAdjustArrayTrapsOnAPackedFloatArray`). `expandAdjustArray` writes the whole copy at each site; a prelude function over `%array-alike` behind one representation test per site would do. Before writing it, see whether the Lisp Workers have such a site: they may not grow | all four |
+| an eval'd `push`/`pop` evaluates the subforms of its place twice: `(eval '(let ((v (vector nil nil nil)) (i 0)) (push 1 (aref v (setq i (+ i 1)))) (list v i)))` is `(#(NIL NIL (1)) 2)`, the interpreter's and SBCL's `(#(NIL (1) NIL) 1)`. Both are arms of `_eval`: drop them as `symbol-function`'s was and give the two rows over `%eval-with-places` (`UPDATING_OPERATORS` too), which `incf`, `remf` and `shiftf` have. An eval'd `pushnew` evaluates its place's subforms before its item: bind the item first | both |
+| `macroexpand-1` of a form read at run time whose macro only the compile knew signals; `eval` expands it | both |
+| a form read at run time cannot name 102 functions (`EvalReferences.NOT_REFERENCED_FOR_READ_FORMS`, listed in `doc/en/guides/eval-limitations.md`). What a group adds to a 1,075,378 B module, KB raw: CLOS protocol 158, calendar time 70, bit arrays 70, readtables 51, streams of streams 44, pathnames 39, package changers 32, files 21, logical pathnames 20, `pprint` 10 | both |
+| `*load-truename*` of a file loaded at run time is the path as given, the interpreter's is absolute (documented) | both |
+| `load`'s `:verbose` and `:print` write nothing (documented); `load.8`/`.13` read the output | all four |
+
+Before the next round, measure the other chapters on wasm and the JVM: they were last measured
+2026-12-07.
+
+Closed 2026-12-24 (each `.kb` file names its pins): an eval'd `defmacro`,
+`(setf macro-function)` and `define-compiler-macro`, a run-time-named macro (33 tests), the
+standard functions, condition classes and argument tails a form read at run time names, an eval'd
+`make-array`'s `:element-type`, `#'read-line`'s eof-error-p (`.kb/eval-runtime.md`,
+`.kb/read-load-streams.md`); `load` of a stream and its keyword checks (`.kb/read-load-streams.md`,
+"Load-context variables and `load` options"); an eval'd `ccase`, `ctypecase`, `check-type` and
+`assert` in a program that uses restarts (`.kb/error-handling.md`, "The correctable operators in
+restart mode"); an eval'd `symbol-function` checks its arguments (`.kb/eval-runtime.md`, "Argument
+counts"). `find-symbol.5` and `find-symbol.order.1` pass since one symbol answers to both colon
+counts.
+
+Closed 2026-12-05 to 2026-12-09: `array-displacement` of a packed vector, an eval'd `declaim
+special` and the special-binding forms, the stream of an `end-of-file` with no stream argument,
+`open`'s keys as a value and computed, a repeated `:start`/`:end` of a Gray rewrite,
+`do-all-symbols` over a special (`.kb/read-load-streams.md`, `.kb/eval-runtime.md`).
 
 Decided, not gaps: `*load-pathname*`/`*load-truename*` hold the entry file in a compiled program,
 as a file run by the interpreter does (`load-pathname.1`/`load-truename.1` assume a non-loading
 run; the suite's own drivers remove them when `*load-pathname*` is set; `.kb/read-load-streams.md`,
 "Load-context variables"); `most-positive-fixnum` is `2^30-1` on wasm (`.kb/read-time-constants.md`;
-`incf.9`, `logandc2.3`, `function.17`, `ecase.8`, `subtypep.fixnum.integer`); a wrong-type or
-erroneous call that traps on wasm is `.todo/n40`; the `format`/`formatter` traps over every code
-below #x10000 are an interpreter failure too (`.kb/error-handling.md`, "What still traps in EH
-mode").
+`incf.9`, `logandc2.3`, `function.17`, `case.5`, `ccase.8`, `ecase.8`, `dynamic-extent.8`,
+`subtypep.fixnum.integer`) and its `call-arguments-limit` 256 (`apply.4`); a wrong-type or
+erroneous call that traps on wasm, `(load 5)` among them, is `.todo/n40`; the `format`/`formatter`
+traps over every code below #x10000 are an interpreter failure too (`.kb/error-handling.md`, "What
+still traps in EH mode"); the interpreter's `ccase` before the first restart form a program runs is
+a `simple-error` (`.kb/error-handling.md`).
