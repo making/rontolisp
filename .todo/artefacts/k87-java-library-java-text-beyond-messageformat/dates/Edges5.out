@@ -1,0 +1,40 @@
+[yy yy yyyy] [50 51 0049] = -60621004800000 @10/-1: set(1,49)
+[yy yy] [50 49] = 2493072000000 @5/-1: set(1,2049)
+[yy yy] [51 50] = 2524608000000 @5/-1: set(1,1950) set(1,2050)
+[yy yyyy yy] [50 0049 51] = -599616000000 @10/-1: set(1,1951)
+[yyyy yy] [0049 50] = 2524608000000 @7/-1: set(1,1950) set(1,2050)
+[yy y] [50 0049] = -57465244800000 @7/-1: set(1,49) set(1,149)
+[yy y] [51 50] = 2524608000000 @5/-1: set(1,1950) set(1,2050)
+era of symbols given [AD]: null @0/0
+era of the locale's symbols given [AD]: read @2/-1
+era of symbols set [AD]: read @2/-1
+era of symbols given [BC]: null @0/0
+era of the locale's symbols given [BC]: read @2/-1
+era of symbols set [BC]: read @2/-1
+era of symbols given [Anno Domini]: null @0/0
+era of the locale's symbols given [Anno Domini]: null @0/0
+era of symbols set [Anno Domini]: null @0/0
+era of symbols given [Before Christ]: read @6/-1
+era of the locale's symbols given [Before Christ]: null @0/0
+era of symbols set [Before Christ]: null @0/0
+era of symbols given [after]: read @5/-1
+era of the locale's symbols given [after]: null @0/0
+era of symbols set [after]: null @0/0
+era of symbols given [before]: read @6/-1
+era of the locale's symbols given [before]: null @0/0
+era of symbols set [before]: null @0/0
+era of symbols given [AFTER]: read @5/-1
+era of the locale's symbols given [AFTER]: null @0/0
+era of symbols set [AFTER]: null @0/0
+equal root: nsf --- --- --- --- -s- ---
+equal en: --- nsf -s- --- --- --- ---
+equal en_US: --- -s- nsf --- --- --- ---
+equal en_GB: --- --- --- nsf --- --- ---
+equal en_CA: --- --- --- --- nsf --- ---
+equal xx: -s- --- --- --- --- nsf ---
+equal en_AU: --- --- --- --- --- --- nsf
+a number format set: 2024-07-14 12 same true
+the number format got changed: 2024-07-14 12
+a number format of null: java.lang.NullPointerException: Cannot invoke "Object.getClass()" because "this.numberFormat" is null
+a calendar of null: java.lang.NullPointerException: Cannot invoke "java.util.Calendar.setTime(java.util.Date)" because "this.calendar" is null
+a copy's number format apart: true true
