@@ -37,7 +37,7 @@ found): `getWeekYear` of such a date is refused.
 ## The library beside a JDK, by generated cases
 
 Two programs with a generator of their own print a line a case, the same under a JDK and
-under the library (2026-12-25: the interpreter and the Preview 1 module, no line differing).
+under the library (2026-12-25: the four backends, no line differing).
 Their outputs are not kept; the digests are of the JDK's (`java -Duser.language=en
 -Duser.country=US X.java | sha256sum`).
 
