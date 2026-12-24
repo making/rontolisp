@@ -9769,6 +9769,10 @@ class JvmLispCompilerTest {
 		assertThat(compileAndRun("(let ((i 0)) (tagbody top (setq i (+ i 1))"
 				+ " (unwind-protect (if (< i 3) (go top)) (print (list :cleanup i)))) (print i))"))
 			.isEqualTo("(:CLEANUP 1)\n(:CLEANUP 2)\n(:CLEANUP 3)\n3");
+		// An exit the cleanup takes, behind arguments already evaluated.
+		assertThat(compileAndRun("(print (list 1 (block b (unwind-protect 2 (return-from b 3)))"
+				+ " (block nil (unwind-protect (error \"x\") (return 4))) (tagbody (unwind-protect 5 (go e)) e)))"))
+			.isEqualTo("(1 3 4 NIL)");
 	}
 
 	@Test
