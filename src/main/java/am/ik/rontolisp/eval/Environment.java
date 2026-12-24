@@ -3422,9 +3422,10 @@ public final class Environment implements Scope {
 						LispNames.FETCH + " expects 1 or 2 arguments, got " + args.size());
 			}
 			if (!(args.get(0) instanceof LispString url)) {
-				throw new LispEvalException(LispNames.FETCH + " expects a string URL, got: " + args.get(0).print());
+				throw new LispEvalException(RontoFetch.URL_REFUSAL);
 			}
 			LispVal options = args.size() == 2 ? args.get(1) : LispNil.INSTANCE;
+			requireFetchOptions(options);
 			String method = fetchMethod(options);
 			List<HttpSupport.Header> requestHeaders = parseHeaderAlist(plistGet(options, ":HEADERS"));
 			Object body = fetchBody(options);
@@ -3565,6 +3566,21 @@ public final class Environment implements Scope {
 	private static final List<String> SUPPORTED_METHODS = List.of("GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS",
 			"PATCH");
 
+	// The optional options argument: a property list of even length, refused at the call
+	// in the words every transport uses.
+	private static void requireFetchOptions(LispVal options) {
+		LispVal current = options;
+		while (current instanceof LispCons key) {
+			if (!(key.cdr() instanceof LispCons valueCell)) {
+				throw new LispEvalException(RontoFetch.OPTIONS_REFUSAL);
+			}
+			current = valueCell.cdr();
+		}
+		if (!(current instanceof LispNil)) {
+			throw new LispEvalException(RontoFetch.OPTIONS_REFUSAL);
+		}
+	}
+
 	// Resolves the :method option (default GET), normalizing it to upper case. Only the
 	// methods in SUPPORTED_METHODS are accepted.
 	private static String fetchMethod(LispVal options) {
@@ -3577,11 +3593,11 @@ public final class Environment implements Scope {
 			method = str.value();
 		}
 		else {
-			throw new LispEvalException(LispNames.FETCH + " :method must be a string, got: " + methodVal.print());
+			throw new LispEvalException(RontoFetch.METHOD_REFUSAL);
 		}
 		String canonical = method.toUpperCase(Locale.ROOT);
 		if (!SUPPORTED_METHODS.contains(canonical)) {
-			throw new LispEvalException(LispNames.FETCH + ": unsupported method: " + method + " (supported: "
+			throw new LispEvalException("fetch: unsupported method: " + method + " (supported: "
 					+ String.join(", ", SUPPORTED_METHODS) + ")");
 		}
 		return canonical;
@@ -3598,7 +3614,7 @@ public final class Environment implements Scope {
 			return number.value();
 		}
 		throw new LispEvalException(
-				LispNames.FETCH + ": " + key.toLowerCase(Locale.ROOT) + " expects a positive integer of milliseconds");
+				"fetch: " + key.toLowerCase(Locale.ROOT) + " expects a positive integer of milliseconds");
 	}
 
 	// The request body: a string's text, an (unsigned-byte 8) vector's octets, or null
@@ -3629,11 +3645,13 @@ public final class Environment implements Scope {
 		while (current instanceof LispCons cons) {
 			if (!(cons.car() instanceof LispCons pair) || !(pair.car() instanceof LispString name)
 					|| !(pair.cdr() instanceof LispString value)) {
-				throw new LispEvalException(
-						LispNames.FETCH + " :headers must be an alist of (name . value) string pairs");
+				throw new LispEvalException(RontoFetch.HEADERS_REFUSAL);
 			}
 			result.add(new HttpSupport.Header(name.value(), value.value()));
 			current = cons.cdr();
+		}
+		if (!(current instanceof LispNil)) {
+			throw new LispEvalException(RontoFetch.HEADERS_REFUSAL);
 		}
 		return result;
 	}

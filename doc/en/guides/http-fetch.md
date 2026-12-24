@@ -102,6 +102,11 @@ pairs) and `:body` (a string, or an `(unsigned-byte 8)` vector for a binary body
 milliseconds) limit how long the connection and the start of the response may
 take; a request that passes one fails at `await` like any other.
 
+An argument of another kind signals an error when `fetch` is called, with the
+same message on every backend: the URL must be a string, the options a property
+list, `:method` a string, `:headers` an alist of `(name . value)` string pairs
+and `:body` a string or an `(unsigned-byte 8)` vector.
+
 The supported methods are `GET`, `HEAD`, `POST`, `PUT`, `DELETE`, `OPTIONS`
 and `PATCH`; see the [fetch](../reference/functions/rontolisp-fetch.md)
 reference page for validation timing and error behavior per backend (a failed
