@@ -365,9 +365,9 @@
 ;; on the way in, by the constructor and the setf alike), and it selects the
 ;; codec: drakma reads and writes headers through one stream as Latin-1 and
 ;; switches it to the body's charset by setf-ing it. The element type is
-;; recorded and readable back but selects nothing: the stream is bivalent, so
-;; read-byte and read-char both work whatever it says, and a non-string
-;; sequence handed to read-sequence is filled with octets.
+;; what stream-element-type answers, and chooses what read-sequence fills a list or
+;; a general vector with, as upstream: characters for `character`, else octets. The
+;; stream is bivalent, so read-byte and read-char both work whatever it says.
 
 (defclass flexi-streams:flexi-stream (rontolisp:fundamental-character-input-stream
                                       rontolisp:fundamental-character-output-stream
@@ -453,6 +453,9 @@
                        (setf (flexi-streams:flexi-stream-position stream)
                         (- (flexi-streams:flexi-stream-position stream) 1))))
                  char)))))
+
+(defmethod rontolisp::%gray-element-type ((stream flexi-streams:flexi-stream))
+  (flexi-streams:flexi-stream-element-type stream))
 
 (defmethod rontolisp:stream-write-byte
     ((stream flexi-streams:flexi-stream) byte)

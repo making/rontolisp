@@ -53,7 +53,20 @@ lists (`mappedCoreVars`, by identity). Weighed 2026-10-30:
   carried the compiler, for a path -- a verb taken out of the mapping and called over
   computed arguments -- that refuses instead (all four backends).
 
-Pins: `ClojureLoweringTest#evalAndResolveRefuseWhatTheyCannotTake`, clojure-spec
+**A closed pass stops where its program turns out open** (`ClojureRunTime.Reach`, the walk
+of `reachesAny` fed the forms as they join the program: a loaded namespace's definitions and
+init, a top-level datum's forms). The forms so far run in the whole program too, so the
+answer only turns true, and what the pass would lower from there on the open pass lowers
+again. The stop (`ClojureLowering.reopenWhereReached`) is taken between two namespaces or
+top-level datums, never under a macro body's evaluation (`ClojureMacroEvaluator.evaluating`:
+the body could catch it, and the image would be left half way); the misses so far seed the
+open pass, which finds the rest, and walks, guards and binders are the open shape's anyway.
+Measured 2026-12-25 on core.async's one-line probe (`.kb/clojure-frontend.md`, "core.async
+and tools.analyzer.jvm (g87)"): the closed pass 81.7 s -> 4.9 s of the lowering thread's CPU,
+stopping once tools.reader, whose `read-eval` calls `eval`, is whole.
+
+Pins: `ClojureLoweringTest#evalAndResolveRefuseWhatTheyCannotTake`,
+`#aClosedPassStopsWhereItsProgramTurnsOutOpen`, clojure-spec
 `ns-map-answers-interns-refers-and-core-vars` in the JVM leg's corpus.
 
 ## Compile time: the host

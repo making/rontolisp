@@ -714,6 +714,7 @@ public final class SwankSources implements LispEvaluator.LoadRecorder {
 			String conc = member + "-";
 			List<String> functions = new ArrayList<>();
 			boolean constructor = true;
+			boolean askedConstructor = false;
 			boolean predicate = true;
 			boolean copier = true;
 			if (spec instanceof LispCons cell) {
@@ -726,7 +727,8 @@ public final class SwankSources implements LispEvaluator.LoadRecorder {
 					switch (key) {
 						case ":CONC-NAME" -> conc = text == null ? "" : text;
 						case ":CONSTRUCTOR" -> {
-							constructor = parts.size() == 1;
+							constructor = false;
+							askedConstructor |= parts.size() == 1;
 							if (text != null && !(value instanceof LispNil)) {
 								functions.add(text);
 							}
@@ -749,7 +751,7 @@ public final class SwankSources implements LispEvaluator.LoadRecorder {
 					}
 				}
 			}
-			if (constructor) {
+			if (constructor || askedConstructor) {
 				functions.add("MAKE-" + member);
 			}
 			if (predicate) {

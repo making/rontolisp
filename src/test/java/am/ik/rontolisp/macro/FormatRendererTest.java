@@ -50,6 +50,7 @@ class FormatRendererTest {
 			"~d ~:d ~@d|-5 -1234567 -7", "~,3f ~,2f|-3.14159 -0.005", "~e ~,3e|0.0 0.0", "~,3,2e|1234.5",
 			// Padding parameters: a run-time one may be nil, which is one not given.
 			"[~va][~v@s][~v,vd][~vx][~8,vr][~v,2f][~v,2e][~,,v$][~va]|nil 1 nil 2 nil nil 3 nil 4 nil 5 nil 1.5 nil 1.5 nil 1.5 4 6",
+			"[~v,vd][~5,,,va][~v,vx]|6 (car '(nil)) 42 (car '(nil)) :x 6 (car '(#\\*)) 42",
 			// The static expansion DECLINES these: a column increment, a comma character
 			// or interval read at run time, a parameter past 64 bits, an empty ~{ body.
 			"[~4,3a][~,,2a][~+6d]|nil 1 2", "~,,v:d ~,,',,v:d ~,,v,v:x|#\\. 1234567 2 1234567 #\\_ 4 65536",

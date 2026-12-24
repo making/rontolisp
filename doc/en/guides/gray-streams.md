@@ -39,7 +39,7 @@ element class itself.
 | `open-stream-p` | answers `t` -- like `close`, a name a program may own |
 | `streamp`, `(typep x 'stream)` | answer `t` -- a Gray stream IS a stream, so a library that dispatches on the type routes it to its Lisp-stream arm |
 | `stream-element-type` | `character`, or `(unsigned-byte 8)` below `fundamental-binary-stream` -- a class subclassing BOTH (a bivalent stream) answers `character`, because the answer is which buffer to allocate. A name a program may own |
-| `read-sequence` / `write-sequence` | `rontolisp:stream-read-sequence` / `-write-sequence` (default methods loop the element generics; a string goes to `stream-write-string` in one call) |
+| `read-sequence` / `write-sequence` | `rontolisp:stream-read-sequence` / `-write-sequence` (default methods loop the element generics; a string goes to `stream-write-string` in one call, and of any other sequence each character goes to `stream-write-char` and each octet to `stream-write-byte`; reading fills a string with characters, an octet vector with octets, and a list or a general vector with characters unless the class is a binary one only) |
 | `file-position` | `rontolisp:stream-file-position`; the two-argument form calls the `(setf rontolisp:stream-file-position)` writer generic |
 
 An instance bound to `*standard-output*` or `*standard-input*` is the stream

@@ -386,6 +386,12 @@
  実行中にマクロを展開するか、そのマクロの var を取る場合だけです。名前空間のマッピングから
  取り出した動詞（`@(get (ns-map 'user) 'eval)`）はプログラムを開かないため、ほかに開く理由の
  ないプログラムでそれを計算した引数で呼ぶと `UnsupportedOperationException` を投げます。
+ マッピングは `alter-var-root`、`with-redefs-fn`、`with-bindings*`、`bound-fn*` のための準備も
+ プログラムの var にしません。これらをマッピング経由でだけ取り出し、ほかのどこにも綴らない
+ プログラムでは、準備された var がありません。`alter-var-root` は置き換える根のない var と同じ
+ `UnsupportedOperationException` を投げ、`^:dynamic` な var への `with-bindings*` は
+ `IllegalStateException` を投げます。`with-redefs-fn` が束縛し直すのは var オブジェクトを読む箇所
+ だけで、`bound-fn*` が取り込むのはマッピングより上で宣言した動的 var です。
  リテラルで綴れない値（関数、atom）はその値自身として `eval` するフォームに入ります（oracle は関数は埋め込みますが atom は
  `Can't embed object in code` で拒否します）。lower できないフォームは lower の文言の
  `Compiler$CompilerException` を投げます。マクロ本体の中の `eval` と計算したシンボルの
@@ -862,8 +868,8 @@
   （oracle は拒否します）。`with-local-vars` は各 name を新しい var
   セルに束縛します。根は unbound で、範囲を出ると復元されます（`unwind-protect`
   が全セルを復元するため、throw しても復元されます）。セルは `#'ns/name` と
-  印字され（オラクルのセルは無名です）、セルへの `alter-var-root` は拒否され、
-  body をまたぐ `recur` はオラクルの `try` 境界同様拒否されます。
+  印字され（オラクルのセルは無名です）、body をまたぐ `recur` はオラクルの `try`
+  境界同様拒否されます。
 - REPL では、後の入力が `^:dynamic` として定義する var と同じ名前のローカルは、
   その定義以後、エクステントの間その var を束縛します。そこで呼ばれた関数は
   ローカルの値を読みます。オラクルではローカルはレキシカルに束縛され、関数は var を
