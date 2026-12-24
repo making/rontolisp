@@ -26466,7 +26466,7 @@ cases:
       (defun lopt-ld (text &rest options)
         (with-input-from-string (s text) (apply #'load s :allow-other-keys t options)))
       (print (lopt-ld "(defun lopt-f () (list 'good (lopt-file))) (print (lopt-f))" :bogus 1))
-      (print (car (funcall 'lopt-f)))
+      (lopt-ld "(print (car (lopt-f)))")
       (defun lopt-ld-open (path)
         (with-open-file (in path) (list (load in :if-does-not-exist nil) (read in nil :end))))
       (print (lopt-ld-open "lopt-ok.lisp"))
