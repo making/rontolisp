@@ -1,4 +1,4 @@
-package am.ik.rontolisp.compiler;
+package am.ik.rontolisp.macro;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -126,8 +126,10 @@ public final class AssignedVariables {
 	/**
 	 * Adds the variables a store into the place assigns: the place itself when it is one,
 	 * and those the places that store back through a subplace name.
+	 * @param place the place
+	 * @param out the names, added to
 	 */
-	static void collectPlace(LispVal place, Set<String> out) {
+	public static void collectPlace(LispVal place, Set<String> out) {
 		if (place instanceof LispSymbol sym) {
 			out.add(sym.name());
 			return;

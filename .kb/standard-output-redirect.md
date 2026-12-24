@@ -5,11 +5,11 @@
 read family (`read-line`/`read-char`/`read`/`peek-char`/`listen`) resolve their stream from
 the CURRENT — dynamic-first — value of `*standard-output*` / `*standard-input*` at call time,
 on all four backends, so `(with-output-to-string (*standard-output*) ...)` captures output
-from CALLED functions. `t` means process standard output; the seeded defaults are stream
-VALUES (next-but-one section).
+from CALLED functions. `t` means process standard output until the program rebinds `*terminal-io*`
+("`t` is `*terminal-io*`"); the seeded defaults are stream VALUES (next-but-one section).
 
 ## Designator rules
-- **Omitted stream argument == explicit `nil`**; only `t` names process stdout. The argument
+- **Omitted stream argument == explicit `nil`**; `t` is not that designator. The argument
   arrives in a VARIABLE, so the test cannot be hoisted: `compiler/StreamDesignators` (shared,
   backend-free AST rewrite) turns a non-literal stream expression into
   `(or <expr> *standard-output*)` — evaluated exactly once — and an omitted/literal-nil
@@ -35,14 +35,14 @@ VALUES (next-but-one section).
 ## Input side
 The read helpers' "standard input" test must NOT be `handle == null` -- a `t` designator is
 not null. JVM: `JvmIoRuntimeBuilder.emitResolveReader` / `_readLineStream` test
-`handle instanceof Long`. WASM: `_read_char`/`_peek_char` take an eq ref and dispatch on
-`ref.test (ref i31)`, while `_read_line`/`_read` take an **i32 fd**, so call sites unbox
-through `WasmEmitHelper.streamFdOrStdin`.
+`handle instanceof Long`. WASM: `_read_line`/`_read_char`/`_peek_char` take the designator as it is
+and dispatch on `ref.test`: a string stream's record, an i31 fd, anything else standard input.
 
 - **`--component` spliced dispatchers resolve the designator THEMSELVES**, sitting ahead of
   the native built-in: `sockets.lisp` / `stdin-dispatch.lisp`'s `%io-read-line` /
   `%io-read-char` and `stdin.lisp`'s `%stdin-read-*-or-raw-f` bind `(or s *standard-input*)`
-  and dispatch on `(integerp in)`. Do NOT turn either back into a null test.
+  and dispatch on `(rontolisp::%stream-handle-p in)`. Do NOT turn it into a null test (`t` is not
+  null) or `integerp` (a string stream's handle is a record).
 - `listen` has no WASM implementation outside a string-stream record and a
   `--component` socket stream, so the input redirect covers it on interpreter + JVM only.
   `WasmSocketsRewrite` redirects `open-stream-p` and `listen` onto `%IO-OPEN-STREAM-P` /
@@ -82,7 +82,30 @@ names it keeps the bare `t` (the fallback read arm, and a global only a `progv` 
   `load-and-stream-operators-signal-their-condition`.
 - `interactive-stream-p` asks fd 1 for `*standard-output*` and fd 0 for `*standard-input*` (SBCL
   2.2.9 the same); `t` / `*terminal-io*` both.
-- `*trace-output*`, `*debug-io*`, `*query-io*`, `*terminal-io*` still hold `t` (`PRINTER_MODE_VARS`).
+- `*trace-output*`, `*debug-io*`, `*query-io*`, `*terminal-io*` hold `t` (`PRINTER_MODE_VARS`) in a
+  program that never rebinds `*terminal-io*`.
+- Pinned by ci-spec `error-output-identity-and-top-level-stream-direction`.
+
+### `t` is `*terminal-io*` (`compiler/TerminalDesignators`)
+**Invariant**: `t` as the stream argument of every operator but `format` is the CURRENT value of
+`*terminal-io*`. The backends keep taking `t` for the process's streams, the same thing while the
+variable has its first value; so only a program that REBINDS it (`rebinds`: a dynamic binding, an
+assignment, quoted thread bindings) is rewritten, and every other program is byte-identical.
+- A rebinding program: a literal `t` becomes the variable, an argument that can be `t` goes through
+  `(%terminal-designator x)`, the function values included. The pass runs BEHIND the prelude (whose
+  own calls it covers) and AHEAD of the Gray rewrite, which takes a literal `t` for no instance;
+  the seeds go in ahead of the prelude, whose selection sees them.
+- There `*terminal-io*` starts as a stream value over the handle `t`, kind `:terminal` (both
+  directions), so an old value a program keeps still names the terminal. `*query-io*` /
+  `*debug-io*` keep the `t` and follow the variable; `*trace-output*` takes the standard output's
+  value (SBCL 2.2.9 the same).
+- Interpreter: the same swap ahead of the first top-level form that rebinds
+  (`LispEvaluator.noteSpecials`), and `terminalDesignator` where an operator resolves its stream.
+  Limit: a value read off `*terminal-io*` by an EARLIER top-level form is still `t`.
+- Cost (2026-12-25, P1 / component / class): `(let ((*terminal-io* o)) ...)` over two writers
+  12,661 -> 13,445 / 13,899 -> 14,690 / 16,282 -> 16,387; one that reads and writes `t` through a
+  two-way stream 27,821 -> 36,804 / 29,471 -> 38,414 / 56,762 -> 71,451 (the Gray dispatch of both
+  operators, which `t` skipped).
 - Pinned by ci-spec `error-output-identity-and-top-level-stream-direction`.
 
 ### `*error-output*`
@@ -153,10 +176,10 @@ nothing is byte-counted. `LispEvaluatorTest#evalWithOutputToStringBindingStandar
   `DynamicBindings` first, then the global cell; JVM
   `JvmStringStreamCompiler.defaultStreamArg(ctx)` reads dynamic-first via `_dget`
   (`.kb/dynamic-special-variables.md`), global `_g$` seeded to `"T"` in `<clinit>`; WASM
-  `WasmEmitHelper.defaultStreamArg(ctx)` over `_write_stream_str` (null/t -> stdout, negative
-  i31 -> string-stream record, fd -> `fd_write`), global seeded `(call $_t_sym)` in `_start`.
+  `WasmEmitHelper.defaultStreamArg(ctx)` over `_write_stream_str` (null/t -> stdout, a
+  string stream's record -> its buffer, i31 fd -> `fd_write`), global seeded `(call $_t_sym)` in `_start`.
   `_fresh_line_stream` (`FUNC_FRESH_LINE_STREAM`) reads the last written byte out of the
-  record's byte buffer (index `len`; index 0 is the frame quote).
+  record's byte buffer.
 - `format`'s literal `t` lowers to `princ`/`terpri` and literal `nil` folds into string
   concatenation, but any OTHER destination builds the string then tests at RUN time: a stream
   takes one `write-string`, a `t` value the stream-argument-less `write-string`, a **nil value

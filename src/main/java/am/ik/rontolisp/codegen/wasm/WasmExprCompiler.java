@@ -842,6 +842,11 @@ final class WasmExprCompiler {
 					}
 					return;
 				}
+				if (LispNames.STREAM_HANDLE_P_INTERNAL.equals(qn.member())) {
+					WasmConditionCompiler.compile(cons, ctx, false);
+					WasmEmitHelper.emitBoolFromI32(ctx);
+					return;
+				}
 				if (LispNames.STR_BYTE_LENGTH_INTERNAL.equals(qn.member())
 						|| LispNames.STR_BYTE_REF_INTERNAL.equals(qn.member())
 						|| LispNames.STR_FROM_BYTE_INTERNAL.equals(qn.member())

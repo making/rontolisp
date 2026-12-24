@@ -1095,6 +1095,27 @@ class JavaLoweringTest {
 		assertThat(lower(parsed.formatted(""), "L21.java")).noneMatch(form -> form.contains("java.math.BigDecimal"));
 		assertThat(lower(parsed.formatted(" d.setParseBigDecimal(true);"), "L21.java"))
 			.anyMatch(form -> form.contains("java.math.BigDecimal"));
+		// A SimpleDateFormat writes and reads its numbers itself: it holds a number
+		// format only in a program that asks a date format for one, and its calendar
+		// checks the fields set only in a program that can make a calendar not lenient.
+		String dated = """
+				class L22 {
+				    public static void main(String[] args) throws Exception {
+				        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US);%s
+				        System.out.println(f.format(f.parse(args[0])));
+				    }
+				}
+				""";
+		assertThat(lower(dated.formatted(""), "L22.java"))
+			.anyMatch(form -> form.startsWith("(DEFUN |java.util.GregorianCalendar.computeTime()| "))
+			.noneMatch(form -> form.contains("java.text.DecimalFormat")
+					|| form.contains("java.util.GregorianCalendar.Strict"));
+		assertThat(lower(dated.formatted(" f.getNumberFormat();"), "L22.java"))
+			.anyMatch(form -> form.contains("java.text.DecimalFormat"))
+			.noneMatch(form -> form.contains("java.util.GregorianCalendar.Strict"));
+		assertThat(lower(dated.formatted(" f.setLenient(false);"), "L22.java"))
+			.anyMatch(form -> form.contains("java.util.GregorianCalendar.Strict"))
+			.noneMatch(form -> form.contains("java.text.DecimalFormat"));
 		// A charset named by a constant is the charset: the member taking a Charset is
 		// called, so a program naming UTF-8 holds no other charset's codec. A name
 		// computed where the program runs is looked up among all of them.

@@ -948,14 +948,14 @@
 (defun rontolisp::%io-read-line (&optional s)
   (let* ((designator (or s *standard-input*))
          (in (rontolisp::%sock-handle designator)))
-    (if (or (rontolisp::%sock-entry in) (not (integerp in)))
+    (if (or (rontolisp::%sock-entry in) (not (rontolisp::%stream-handle-p in)))
         (rontolisp::%future-force (rontolisp::%read-line-future in))
         (rontolisp::%read-line-raw designator))))
 
 (defun rontolisp::%io-read-char (&optional s)
   (let* ((designator (or s *standard-input*))
          (in (rontolisp::%sock-handle designator)))
-    (if (or (rontolisp::%sock-entry in) (not (integerp in)))
+    (if (or (rontolisp::%sock-entry in) (not (rontolisp::%stream-handle-p in)))
         (rontolisp::%future-force (rontolisp::%read-char-future in))
         (rontolisp::%read-char-raw designator))))
 
@@ -1177,7 +1177,7 @@
 (defun rontolisp::%io-read-char-eof (s eof-error-p &optional eof-value)
   (let* ((designator (or s *standard-input*))
          (in (rontolisp::%sock-handle designator)))
-    (if (or (rontolisp::%sock-entry in) (not (integerp in)))
+    (if (or (rontolisp::%sock-entry in) (not (rontolisp::%stream-handle-p in)))
         (rontolisp::%future-force
          (rontolisp::%read-char-eof-future in eof-error-p eof-value))
         (rontolisp::%read-char-raw designator eof-error-p eof-value))))
@@ -1201,7 +1201,7 @@
 (defun rontolisp::%io-read-line-eof (s eof-error-p &optional eof-value)
   (let* ((designator (or s *standard-input*))
          (in (rontolisp::%sock-handle designator)))
-    (if (or (rontolisp::%sock-entry in) (not (integerp in)))
+    (if (or (rontolisp::%sock-entry in) (not (rontolisp::%stream-handle-p in)))
         (rontolisp::%future-force
          (rontolisp::%read-line-eof-future in eof-error-p eof-value))
         (rontolisp::%read-line-raw designator eof-error-p eof-value))))

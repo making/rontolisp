@@ -9,7 +9,13 @@
 // a year, else the Gregorian unless the local time is before the change), a local time
 // past the long (wrapped), the weeks, and what add and roll make of each field. Where no
 // JDK answer was found to model -- a roll of a week field about the change of calendar,
-// or of a day in a week another year numbers -- it is refused.
+// or of a day in a week another year numbers -- it is refused. Not lenient, it refuses
+// what a JDK refuses, in its words (the probes StrictCalendar and Edges of
+// .todo/artefacts/k87-java-library-java-text-beyond-messageformat/dates): a field the
+// program set outside the field's least and greatest values, a day of the ten October
+// 1582 lacks, a field set that the instant's own is not. The week year is the year the
+// week of the year is numbered in, from the year 1 on (Edges3: every day of the years 1
+// to 9999 in eleven week pairs); a JDK's of an earlier year follows no rule found.
 package java.util;
 
 public class GregorianCalendar extends Calendar {
@@ -166,6 +172,16 @@ public class GregorianCalendar extends Calendar {
     // ---- the instant of the fields
 
     protected void computeTime() {
+        if (Calendar.strict()) {
+            if (order[FIELD_COUNT] != 0) {
+                // not lenient: each field the program set, within the field's limits
+                for (int field = 0; field < FIELD_COUNT; field++) {
+                    if (order[field] > 1 && (fields[field] < getMinimum(field) || fields[field] > getMaximum(field))) {
+                        throw new IllegalArgumentException(Strict.name(field));
+                    }
+                }
+            }
+        }
         int era = order[ERA] == 0 ? AD : fields[ERA];
         if (era != BC && era != AD) {
             throw new IllegalArgumentException("Invalid era");
@@ -226,6 +242,11 @@ public class GregorianCalendar extends Calendar {
                 + (order[SECOND] == 0 ? 0 : fields[SECOND] * 1000L) + (order[MILLISECOND] == 0 ? 0 : fields[MILLISECOND]);
         // the day of the week brought into 1 to 7, the subtraction in 32 bits
         int wanted = Math.floorMod((weekday == 0 ? getFirstDayOfWeek() : fields[DAY_OF_WEEK]) - 1, 7) + 1;
+        if (Calendar.strict()) {
+            if (order[FIELD_COUNT] != 0 && year == 1582 && month == OCTOBER) {
+                Strict.october(by, order[DAY_OF_MONTH] == 0 ? 1 : fields[DAY_OF_MONTH]);
+            }
+        }
         long day;
         if (year <= (by == DAY_OF_YEAR || by == WEEK_OF_YEAR ? 1582 : 1581)) {
             day = day(by, year, month, true, wanted);
@@ -238,8 +259,63 @@ public class GregorianCalendar extends Calendar {
         }
         boolean zoneSet = order[ZONE_OFFSET] > 1;
         boolean dstSet = order[DST_OFFSET] > 1;
+        if (Calendar.strict()) {
+            if (order[FIELD_COUNT] != 0) {
+                agreed(read(day, timeOfDay, zoneSet, dstSet), (zoneSet ? 1 : 0) | (dstSet ? 2 : 0));
+            }
+        }
         time = read(day, timeOfDay, zoneSet, dstSet);
         kept = (zoneSet ? 1 : 0) | (dstSet ? 2 : 0);
+    }
+
+    /**
+     * Refuses the fields the program set where the fields of the instant they name are
+     * others, the first of them by its number: read off a copy, so that a refused calendar
+     * is left as it was.
+     */
+    private void agreed(long instant, int offsets) {
+        GregorianCalendar copy = (GregorianCalendar) clone();
+        copy.time = instant;
+        copy.kept = offsets;
+        copy.computeFields();
+        for (int field = 0; field < FIELD_COUNT; field++) {
+            if (order[field] > 1 && fields[field] != copy.fields[field]) {
+                throw new IllegalArgumentException(Strict.name(field) + ": " + fields[field] + " -> " + copy.fields[field]);
+            }
+        }
+    }
+
+    /** What only a calendar that is not lenient asks: a class of its own, which no other program holds. */
+    private static final class Strict {
+
+        private static final String NAMES = "ERA,YEAR,MONTH,WEEK_OF_YEAR,WEEK_OF_MONTH,DAY_OF_MONTH,DAY_OF_YEAR,"
+                + "DAY_OF_WEEK,DAY_OF_WEEK_IN_MONTH,AM_PM,HOUR,HOUR_OF_DAY,MINUTE,SECOND,MILLISECOND,ZONE_OFFSET,"
+                + "DST_OFFSET,";
+
+        /** A field's name, as a refusal names it. */
+        static String name(int field) {
+            int at = 0;
+            for (int i = 0; i < field; i++) {
+                at = NAMES.indexOf(',', at) + 1;
+            }
+            return NAMES.substring(at, NAMES.indexOf(',', at));
+        }
+
+        /**
+         * A day of October 1582 named by the month: the fifth to the fourteenth are not
+         * there, and a week of the month there follows no rule found.
+         */
+        static void october(int by, int dayOfMonth) {
+            if (by == DAY_OF_MONTH) {
+                if (dayOfMonth >= 5 && dayOfMonth <= 14) {
+                    throw new IllegalArgumentException("the specified date doesn't exist");
+                }
+            }
+            else if (by == WEEK_OF_MONTH || by == DAY_OF_WEEK_IN_MONTH) {
+                throw new UnsupportedOperationException("a week of October 1582 in a calendar that is not lenient"
+                        + " is not supported by the experimental Java subset yet");
+            }
+        }
     }
 
     /** The day a combination of the date's fields names in one of the calendars. */
@@ -569,6 +645,10 @@ public class GregorianCalendar extends Calendar {
         GregorianCalendar now = this;
         if (!isTimeSet || !areFieldsSet) {
             now = (GregorianCalendar) clone();
+            if (Calendar.strict()) {
+                // a limit is read leniently
+                now.setLenient(true);
+            }
             now.complete();
         }
         long year = now.fields[ERA] == AD ? now.fields[YEAR] : 1L - now.fields[YEAR];
@@ -610,6 +690,35 @@ public class GregorianCalendar extends Calendar {
 
     public boolean isLeapYear(int year) {
         return CalendarDays.leap(year, year <= 1582);
+    }
+
+    public final boolean isWeekDateSupported() {
+        return true;
+    }
+
+    /**
+     * The year the date's week of the year is numbered in: the next where the first week
+     * holds days of December, the one before where January's days are of a last week.
+     */
+    public int getWeekYear() {
+        int year = get(YEAR);
+        if (fields[ERA] != AD) {
+            throw new UnsupportedOperationException("GregorianCalendar.getWeekYear() of a date before the year 1"
+                    + " is not supported by the experimental Java subset yet");
+        }
+        int week = fields[WEEK_OF_YEAR];
+        int month = fields[MONTH];
+        return week == 1 && month == DECEMBER ? year + 1 : week > 6 && month == JANUARY ? year - 1 : year;
+    }
+
+    public void setWeekDate(int weekYear, int weekOfYear, int dayOfWeek) {
+        throw new UnsupportedOperationException(
+                "GregorianCalendar.setWeekDate(int,int,int) is not supported by the experimental Java subset yet");
+    }
+
+    public int getWeeksInWeekYear() {
+        throw new UnsupportedOperationException(
+                "GregorianCalendar.getWeeksInWeekYear() is not supported by the experimental Java subset yet");
     }
 
     public String getCalendarType() {

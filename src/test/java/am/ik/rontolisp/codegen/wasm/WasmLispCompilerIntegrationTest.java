@@ -2559,13 +2559,15 @@ class WasmLispCompilerIntegrationTest {
 		// nil out; a cons's field; a special (spilled), a parameter (in place) and a
 		// do-stepped local as operands; the required parameters of an apply'd
 		// function walked off its list, exact and with a rest tail; and a non-list
-		// trapping on the cast through the shared reader exactly as it did inline.
+		// trapping on the cast through the shared reader exactly as it did inline. The
+		// walk of an nthcdr by a computed count is a loop at the site or one call.
 		String program = """
 				(defvar *l* (list 1 (list 2 3) nil))
 				(defun second-of (x) (car (cdr x)))
 				(defun walk (l) (let ((n 0)) (do ((c l (cdr c))) ((null c) n) (when (car c) (setq n (+ n 1))))))
 				(defun three (a b c) (list a b c))
 				(defun rest-of (a &rest r) (list a r))
+				(defun drop (n l) (nthcdr n l))
 				(print (car nil))
 				(print (cdr nil))
 				(print (car *l*))
@@ -2577,6 +2579,8 @@ class WasmLispCompilerIntegrationTest {
 				(print (apply (car (list #'three)) 1 '(2 3)))
 				(print (apply (car (list #'rest-of)) '(1 2 3 4)))
 				(let ((f (car (list #'second-of)))) (print (funcall f (list 'a 'b))))
+				(print (mapcar (lambda (n) (drop n *l*)) '(-1 0 2 3 40)))
+				(print (nthcdr 10 *l*))
 				""";
 		String expected = """
 				NIL
@@ -2589,7 +2593,9 @@ class WasmLispCompilerIntegrationTest {
 				(1 2 3)
 				(1 2 3)
 				(1 (2 3 4))
-				B""";
+				B
+				((1 (2 3) NIL) (1 (2 3) NIL) (NIL) NIL NIL)
+				NIL""";
 		for (OptimizeLevel level : List.of(OptimizeLevel.NONE, OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
 			byte[] module = WasmLispCompiler.builder()
 				.optimize(level)
@@ -2617,12 +2623,14 @@ class WasmLispCompilerIntegrationTest {
 		// Nil and a cons answer as before at every level, whatever the operand (a
 		// parameter, a special, a nested read, a do-stepped local, apply's walk), and a
 		// non-list is CAR's / CDR's catchable type-error, wherever a site took it: an
-		// inline site, a nested one, a walk that ran off a dotted tail.
+		// inline site, a nested one, a walk that ran off a dotted tail. An nthcdr's walk
+		// reports under its own name, the count as the list.
 		String program = """
 				(defvar *l* (list 1 (list 2 3) nil))
 				(defun second-of (x) (car (cdr x)))
 				(defun walk (l) (let ((n 0)) (do ((c l (cdr c))) ((null c) n) (when (car c) (setq n (+ n 1))))))
 				(defun three (a b c) (list a b c))
+				(defun drop (n l) (nthcdr n l))
 				(defun te (thunk)
 				  (handler-case (funcall thunk)
 				    (type-error (e) (list (princ-to-string e) (type-error-datum e)))))
@@ -2637,6 +2645,10 @@ class WasmLispCompilerIntegrationTest {
 				(print (te (lambda () (second-of (cons 1 "s")))))
 				(print (te (lambda () (walk (cons 1 2)))))
 				(print (te (lambda () (car (car *l*)))))
+				(print (mapcar (lambda (n) (drop n *l*)) '(-1 0 2 3 40)))
+				(print (te (lambda () (drop 2 (cons 1 2)))))
+				(print (te (lambda () (drop "n" *l*))))
+				(print (te (lambda () (nthcdr 10 (cons 1 2)))))
 				""";
 		String expected = """
 				NIL
@@ -2649,7 +2661,11 @@ class WasmLispCompilerIntegrationTest {
 				("CAR: The value 5 is not of type LIST" 5)
 				("CAR: The value \\"s\\" is not of type LIST" "s")
 				("CAR: The value 2 is not of type LIST" 2)
-				("CAR: The value 1 is not of type LIST" 1)""";
+				("CAR: The value 1 is not of type LIST" 1)
+				((1 (2 3) NIL) (1 (2 3) NIL) (NIL) NIL NIL)
+				("NTHCDR: The value 2 is not of type LIST" 2)
+				("NTHCDR: The value \\"n\\" is not of type INTEGER" "n")
+				("NTHCDR: The value 2 is not of type LIST" 2)""";
 		// type-error-datum is prelude Lisp.
 		List<LispVal> forms = am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(program));
 		for (OptimizeLevel level : List.of(OptimizeLevel.NONE, OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
@@ -5783,17 +5799,25 @@ class WasmLispCompilerIntegrationTest {
 	}
 
 	// The map* family reached through funcall with the lists SPREAD OUT, in a program
-	// that uses apply nowhere else. The wrapper body is (apply f ...), and usesEval --
-	// which gates the _apply runtime here -- scans the SOURCE program, not the injected
-	// wrappers: without the wrapper clause in that gate _apply stayed a nil-answering
-	// stub and this answered (NIL NIL) while the interpreter and the JVM answered
-	// ((1 3) (2 4)). Every assertion below must be the ONLY form in its program.
+	// that uses apply nowhere else. The wrapper body is (apply f ...), which no scan of
+	// the SOURCE program sees: without the runtime behind it _apply is a nil-answering
+	// stub and the first row answers (NIL NIL). Every assertion below must be the ONLY
+	// form in its program.
 	@Test
 	void applyUsingWrapperReachedByFuncallCompilesAndRuns() throws Exception {
 		assertThat(compileAndRun("(print (funcall #'mapcar #'list '(1 2) '(3 4)))")).isEqualTo("((1 3) (2 4))");
 		assertThat(compileAndRun("(print (funcall #'mapcan #'list '(1 2) '(3 4)))")).isEqualTo("(1 3 2 4)");
 		assertThat(compileAndRun("(print (funcall #'every #'< '(1 2) '(3 4)))")).isEqualTo("T");
 		assertThat(compileAndRun("(print (funcall #'some #'> '(1 5) '(3 4)))")).isEqualTo("T");
+		// Named by a symbol instead: one a fold turns into a literal designator, one the
+		// name registry answers, one the program builds.
+		assertThat(compileAndRun("(print (funcall (car '(mapcar)) 'list '(1 2) '(3 4)))")).isEqualTo("((1 3) (2 4))");
+		assertThat(compileAndRun("(defvar *ops* '((:all . every))) (print (funcall (cdar *ops*) '< '(1 2) '(3 4)))"))
+			.isEqualTo("T");
+		assertThat(compileAndRun("(print (funcall (intern \"MAPCAN\") 'list '(1 2) '(3 4)))")).isEqualTo("(1 3 2 4)");
+		// The transcendental functions' runtime is the other one only a wrapper's body
+		// calls: a trap where nothing but the folded designator reaches it.
+		assertThat(compileAndRun("(print (funcall (car '(cos)) 0.0))")).isEqualTo("1.0");
 	}
 
 	// The four primitives alexandria forced: (last list n), every/some over N sequences,
@@ -15308,11 +15332,14 @@ class WasmLispCompilerIntegrationTest {
 					(print (list (special-operator-p 'defun) (and (macro-function 'defun) t)
 					             (and (macro-function (intern "WHEN")) t)
 					             (macro-function 'car) (macro-function 'if)))
+					(print (mapcar #'special-operator-p (list 'if :if '#:if '|IF LET| '|if| "IF" nil)))
+					(print (mapcar #'macro-function (list :when '#:when '|WHEN UNLESS| '|when| "WHEN" nil)))
 					(print (list (multiple-value-list (macroexpand-1 '(mfp-mac 1)))
 					             (multiple-value-list (macroexpand-1 '(+ 1 2)))))
 					""")))))
 			.isEqualTo("(:SPECIAL :SPECIAL :MACRO :MACRO :MACRO :FUNCTION :FUNCTION)\n"
-					+ "(NIL T T NIL NIL)\n(((LIST 1) T) ((+ 1 2) NIL))");
+					+ "(NIL T T NIL NIL)\n(T NIL NIL NIL NIL NIL NIL)\n(NIL NIL NIL NIL NIL NIL)\n"
+					+ "(((LIST 1) T) ((+ 1 2) NIL))");
 	}
 
 	@Test

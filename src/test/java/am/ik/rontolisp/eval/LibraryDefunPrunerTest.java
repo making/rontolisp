@@ -322,6 +322,18 @@ class LibraryDefunPrunerTest {
 				(defun used () (helper 1 *standard-output*))
 				(defun helper (o s) (pprint-logical-block (s o) (princ 1 s)))
 				"""))).contains("USED", "HELPER", "WRITE");
+		// The lists of operator names macro-function and special-operator-p ask are the
+		// implementation's own: neither says the program walks a package or prints
+		// pretty.
+		assertThat(systemDefinedNames("(asdf:load-system :demo) (print (demo:used 'when))", demoSystem("""
+				(defun used (name) (or (macro-function name) (special-operator-p name)))
+				(defun unused (p s)
+				  (do-symbols (x p) (princ x))
+				  (with-package-iterator (next p :external) (next))
+				  (pprint-logical-block (s p) (princ 1 s)))
+				"""))).contains("USED", "%MACRO-FN", "SPECIAL-OPERATOR-P")
+			.doesNotContain("UNUSED", "%DO-SYMBOLS-LIST", "%PACKAGE-SYMBOLS-WHERE", "%PACKAGE-ITERATOR-ENTRIES",
+					"WRITE");
 	}
 
 	@Test

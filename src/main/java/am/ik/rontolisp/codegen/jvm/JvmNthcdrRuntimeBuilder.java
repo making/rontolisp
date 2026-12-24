@@ -11,7 +11,7 @@ import am.ik.rontolisp.compiler.OperandTypes;
 /**
  * Builds the {@code _nthcdr} runtime helper behind the {@code nthcdr} built-in:
  *
- * <pre>{@code _nthcdr(int n, Object list) -> Object}</pre>
+ * <pre>{@code _nthcdr(Object list, long n) -> Object}</pre>
  *
  * <p>
  * Walks {@code cdr} {@code n} times, stopping early on {@code nil} because
@@ -39,36 +39,42 @@ final class JvmNthcdrRuntimeBuilder {
 
 	static final String METHOD = "_nthcdr";
 
-	static final String DESC = "(ILjava/lang/Object;)Ljava/lang/Object;";
+	static final String DESC = "(Ljava/lang/Object;J)Ljava/lang/Object;";
 
 	private JvmNthcdrRuntimeBuilder() {
 	}
 
 	static NthcdrMethod build(ConstantPool cp, JvmOperandTypeRuntime.ConsShape consShape, ClassEntry thisClass) {
-		// Slots: 0 = n (int), 1 = the list cursor, 2 = it as a cons, 3 = its car.
+		// Slots: 0 = the list cursor, 1 = n (long), 3 = the cursor as a cons, 4 = its
+		// car.
 		MethodCode a = new MethodCode();
 		MethodCode.Label loop = a.newLabel();
 		MethodCode.Label done = a.newLabel();
 		MethodCode.Label notList = a.newLabel();
 
 		a.labelBinding(loop);
-		a.iload(0);
+		a.lload(1);
+		a.lconst_0();
+		a.lcmp();
 		a.ifle(done);
-		a.aload(1);
+		a.aload(0);
 		a.ifnull(done);
-		consShape.emitTest(a, 1, 2, 3, notList);
-		a.aload(2);
+		consShape.emitTest(a, 0, 3, 4, notList);
+		a.aload(3);
 		a.loadConstant(1);
 		a.aaload();
-		a.astore(1);
-		a.iinc(0, -1);
+		a.astore(0);
+		a.lload(1);
+		a.lconst_1();
+		a.lsub();
+		a.lstore(1);
 		a.goto_(loop);
 		a.labelBinding(done);
-		a.aload(1);
+		a.aload(0);
 		a.areturn();
 		// throw _opTypeErr(_teRaw(list, "LIST"), "NTHCDR", FUNNEL_TYPE)
 		a.labelBinding(notList);
-		a.aload(1);
+		a.aload(0);
 		a.ldc(cp.stringEntry(OperandTypes.Kind.LIST.name()));
 		a.invokestatic(JvmOperandTypeRuntime.self(cp, thisClass, JvmOperandTypeRuntime.TE_RAW,
 				JvmOperandTypeRuntime.TE_RAW_DESC));

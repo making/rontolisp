@@ -993,7 +993,7 @@ final class JvmIntFusionCompiler {
 		}
 
 		private static void collectAssignedNames(LispVal form, Set<String> out) {
-			am.ik.rontolisp.compiler.AssignedVariables.collect(form, out);
+			am.ik.rontolisp.macro.AssignedVariables.collect(form, out);
 		}
 
 	}
