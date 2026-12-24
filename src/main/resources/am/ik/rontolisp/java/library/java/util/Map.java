@@ -35,6 +35,14 @@ public interface Map<K, V> {
             Objects.requireNonNull(order);
             return (Comparator<Map.Entry<K, V>> & Serializable) (Map.Entry<K, V> a, Map.Entry<K, V> b) -> order.compare(a.getValue(), b.getValue());
         }
+
+        // an entry of Map.entry's is answered as it is
+        static <K, V> Map.Entry<K, V> copyOf(Map.Entry<? extends K, ? extends V> e) {
+            if (e instanceof ImmutableCollections.Pair<?, ?> pair) {
+                return (Map.Entry<K, V>) pair;
+            }
+            return Map.entry(e.getKey(), e.getValue());
+        }
     }
 
     int size();
