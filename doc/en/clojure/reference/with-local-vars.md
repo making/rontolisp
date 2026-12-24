@@ -12,8 +12,9 @@ unbound root. Inits run in order after every cell exists, so an init reads the
 earlier cells unbound. A `recur` across the body is refused, like the oracle's
 `try` boundary, and `set!` of a cell is the `Cannot assign to non-mutable`
 refusal. [`bound-fn`](bound-fn.md) created in the body captures the cells. A
-cell prints `#'ns/name` (the oracle's cells are unnamed); `alter-var-root` of
-one is refused. As a value it answers the run-time once-expansion delegate
+cell prints `#'ns/name` (the oracle's cells are unnamed);
+[`alter-var-root`](alter-var-root.md) of one replaces its root, which an escaped
+cell derefs to. As a value it answers the run-time once-expansion delegate
 (see [bound-fn](bound-fn.md)); the oracle refuses a bare macro name in value
 position at compile time.
 

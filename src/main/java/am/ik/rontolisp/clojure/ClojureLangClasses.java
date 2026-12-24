@@ -262,6 +262,30 @@ final class ClojureLangClasses {
 	}
 
 	/**
+	 * The empty collection the {@code EMPTY} of a core collection class holds, as a
+	 * datum, or null for any other class: the empty map map destructuring's expansion
+	 * spells ({@code PersistentArrayMap/EMPTY}) and the one specter's map transform makes
+	 * transient ({@code PersistentHashMap/EMPTY}), the empty vector, set and list, and
+	 * the empty sorted map and set. Each is the value its literal or constructor answers
+	 * here, a fresh one per read where the oracle's is one shared object.
+	 */
+	private static @Nullable LispVal emptyOf(String cls) {
+		return switch (cls) {
+			case PERSISTENT_ARRAY_MAP, "clojure.lang.PersistentHashMap" ->
+				ClojureLowerUtil.list(new LispSymbol("%hash-map"));
+			case "clojure.lang.PersistentVector" -> ClojureLowerUtil.list(ClojureReader.VECTOR);
+			case "clojure.lang.PersistentHashSet" -> ClojureLowerUtil.list(new LispSymbol("%hash-set"));
+			case "clojure.lang.PersistentList" ->
+				ClojureLowerUtil.list(new LispSymbol(ClojureCoreNames.PREFIX + "list"));
+			case "clojure.lang.PersistentTreeMap" ->
+				ClojureLowerUtil.list(new LispSymbol(ClojureCoreNames.PREFIX + "sorted-map"));
+			case "clojure.lang.PersistentTreeSet" ->
+				ClojureLowerUtil.list(new LispSymbol(ClojureCoreNames.PREFIX + "sorted-set"));
+			default -> null;
+		};
+	}
+
+	/**
 	 * {@link #staticValue(ClojureLowering, String)} over a resolved class and a member.
 	 * @param ctx the hub
 	 * @param cls the class's binary name
@@ -273,9 +297,9 @@ final class ClojureLangClasses {
 		if (global != null) {
 			return new LispSymbol(global);
 		}
-		if (cls.equals(PERSISTENT_ARRAY_MAP) && member.equals("EMPTY")) {
-			// the empty map, which map destructuring's expansion spells
-			return ctx.lower(ClojureLowerUtil.list(new LispSymbol("%hash-map")));
+		LispVal empty = member.equals("EMPTY") ? emptyOf(cls) : null;
+		if (empty != null) {
+			return ctx.lower(empty);
 		}
 		if (cls.equals("clojure.lang.RT") && member.equals("EMPTY_ARRAY")) {
 			// an empty Object array (persistent-sorted-set's arrays/array of no

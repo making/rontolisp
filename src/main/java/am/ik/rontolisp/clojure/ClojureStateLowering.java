@@ -1908,21 +1908,35 @@ final class ClojureStateLowering {
 		if (ctx.incremental || !ctx.localVarScopes.isEmpty()) {
 			// a later input may declare a dynamic var, and a with-local-vars cell is
 			// the site's own: the capture where the call stands
-			return captureForm(ctx);
+			return captureHere(ctx);
 		}
 		// one function for the program: a state machine reads the frame at every step,
 		// and the capture names every dynamic var (inline, three sites took a
-		// core.async go block's function past the JVM's method size)
-		if (!ctx.frameCaptureDefined) {
-			ctx.frameCaptureDefined = true;
-			LispVal capture = ClojureLowerUtil.list(ClojureLowerUtil.sym("defun"), FRAME_CAPTURE,
-					ClojureLowerUtil.list(), captureForm(ctx));
-			ctx.hoisted.add(capture);
-			if (ctx.macroEvaluator != null) {
-				ctx.macroEvaluator.define(capture);
-			}
+		// core.async go block's function past the JVM's method size). The program's
+		// is defined when the pass ends (frameCapture), over the vars declared below
+		// the call too; the macro-time image holds the one over the vars so far
+		if (ctx.macroEvaluator != null && ctx.frameCaptures != ctx.dynamicVars.size()) {
+			ctx.macroEvaluator.define(frameCaptureOf(ctx));
 		}
+		ctx.frameCaptures = ctx.dynamicVars.size();
 		return ClojureLowerUtil.list(FRAME_CAPTURE);
+	}
+
+	private static LispVal frameCaptureOf(ClojureLowering ctx) {
+		return ClojureLowerUtil.list(ClojureLowerUtil.sym("defun"), FRAME_CAPTURE, ClojureLowerUtil.list(),
+				captureForm(ctx));
+	}
+
+	/**
+	 * The definition of the program's one function answering the bindings in effect as a
+	 * frame, over every dynamic var the pass declared -- a var declared below a call of
+	 * it is captured like one above, so no such declaration lowers the program again --
+	 * or null where the program calls none.
+	 * @param ctx the hub, every datum lowered
+	 * @return the definition, or null
+	 */
+	static @Nullable LispVal frameCapture(ClojureLowering ctx) {
+		return ctx.frameCaptures < 0 ? null : frameCaptureOf(ctx);
 	}
 
 	/**
@@ -2172,8 +2186,8 @@ final class ClojureStateLowering {
 	 * caller's own bindings, through the binder each var's site carries, so a call on
 	 * another thread sees the captured values. A var bound nowhere at creation stays out
 	 * of the map, like the oracle's frame. The capture enumerates the program's dynamic
-	 * vars, so a pass that declares more of them after a capture site lowers again with
-	 * the full set seeded.
+	 * vars where it stands ({@link #captureHere}), so a pass that declares more of them
+	 * after one lowers again with the full set seeded.
 	 */
 	static LispVal boundFnStarOf(ClojureLowering ctx, List<LispVal> items) {
 		ClojureCoreLowering.arity("bound-fn*", items.size() - 1, 1, 1);
@@ -2195,7 +2209,7 @@ final class ClojureStateLowering {
 		LispSymbol cap = ctx.freshTemp();
 		return ClojureLowerUtil.list(ClojureLowerUtil.sym("let*"),
 				ClojureLowerUtil
-					.list(List.of(ClojureLowerUtil.list(f, fun), ClojureLowerUtil.list(cap, captureForm(ctx)))),
+					.list(List.of(ClojureLowerUtil.list(f, fun), ClojureLowerUtil.list(cap, captureHere(ctx)))),
 				ClojureLowerUtil.list(BOUND_FN_STAR, f, cap));
 	}
 
@@ -2208,7 +2222,18 @@ final class ClojureStateLowering {
 		ctx.needThreadBinders();
 		LispSymbol f = ctx.freshTemp();
 		return ClojureLowerUtil.list(ClojureLowerUtil.sym("lambda"), ClojureLowerUtil.list(f),
-				ClojureLowerUtil.list(BOUND_FN_STAR, f, captureForm(ctx)));
+				ClojureLowerUtil.list(BOUND_FN_STAR, f, captureHere(ctx)));
+	}
+
+	/**
+	 * {@link #captureForm} where the capture stands: it names the dynamic vars declared
+	 * so far, the first one's count kept ({@link ClojureLowering#capturedDynamics}).
+	 */
+	private static LispVal captureHere(ClojureLowering ctx) {
+		if (ctx.capturedDynamics < 0) {
+			ctx.capturedDynamics = ctx.dynamicVars.size();
+		}
+		return captureForm(ctx);
 	}
 
 	/**
@@ -2301,6 +2326,7 @@ final class ClojureStateLowering {
 		ctx.scopes.add(scope);
 		ctx.directScopes.add(new HashSet<>());
 		ctx.localVarScopes.addLast(new LinkedHashSet<>(names));
+		ctx.localVarScopeMaps.add(scope);
 		try {
 			List<LispVal> pairs = new ArrayList<>();
 			List<LispVal> sets = new ArrayList<>();
@@ -2331,10 +2357,17 @@ final class ClojureStateLowering {
 			cleanup.add(barrierBody(ctx, items, 2));
 			cleanup.addAll(restores);
 			guarded.add(ClojureLowerUtil.list(cleanup));
-			return ClojureLowerUtil.list(ClojureLowerUtil.sym("let*"), ClojureLowerUtil.list(pairs),
+			LispVal lowered = ClojureLowerUtil.list(ClojureLowerUtil.sym("let*"), ClojureLowerUtil.list(pairs),
 					ClojureLowerUtil.cons(ClojureLowerUtil.sym("progn"), guarded));
+			if (items.size() > 2 && ClojureLowerUtil.stripMeta(items.get(items.size() - 1)) instanceof LispSymbol answer
+					&& ctx.isOwnLocalVar(answer.name())) {
+				// the form answers a cell of its own: a var no site names
+				ctx.freshVarAnswers.add(lowered);
+			}
+			return lowered;
 		}
 		finally {
+			ctx.localVarScopeMaps.remove(scope);
 			ctx.localVarScopes.removeLast();
 			ctx.directScopes.remove(ctx.directScopes.size() - 1);
 			ctx.scopes.remove(ctx.scopes.size() - 1);
