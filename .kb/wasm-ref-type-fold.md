@@ -87,6 +87,16 @@ off for that module** -- silently, by design; the loss is size, never an answer.
   questions about the same local (no assignment between the two reads) into one, so
   `emitIsExactInt`'s `x is i31 | x is bignum | x is bigint` decides as ONE question. Every
   other i32 is opaque.
+- **A classifier** (2026-12-24): `fold(module, assignedAtStart, classifiers)` takes the caller's word
+  for a function of one reference whose i32 depends on its argument's type (`Classifier`: the values it
+  can answer per type, an empty array for any; it has no effect and does not trap). Its call pushes an
+  `Answer`, which `i32.and`/`eq`/`ne`/`eqz` with a constant map value by value: one value left over the
+  argument's set is a constant, and an undecided one refines its local to the members that can give the
+  branch's truth. The call counts as pure, so a decided test takes it along, and where the compares
+  right behind it decide (`decidedBehind`) the argument is not joined into the callee's parameter: a
+  function no undecided test calls stays unreached. The backend's are `_array_kind` and
+  `_simple_array_kind` ([packed-integer-vectors.md](packed-integer-vectors.md), "An array type test is one
+  call"). `WasmRefTypeFolderTest#aClassifierCallDecidesAndRefinesAsTheTypeTestsInItsBodyWould`.
 - **A global the start function assigns** (2026-11-16): `fold(module, assignedAtStart)` takes the
   caller's word for the globals whose declared value nobody reads, and does not walk their
   initializers, so the null they are declared with is no member of their set. The backend's are
@@ -121,6 +131,10 @@ off for that module** -- silently, by design; the loss is size, never an answer.
   boolean box its caller tests is one more: all of it needs the first decision to reach the next. Without
   this the rewrite left `i32.const 0; if` for a second run to fold, and two more runs of the whole pass
   gave what this does in one (`(nreverse acc)` 14,013 / 1,658 / 1,224 bytes, here 1,210).
+- **An undecided `if` whose arms leave one constant is that constant** (2026-12-24, `Walk.eitherWay`):
+  `(and a b)` with a `b` that can not hold. The merge dropped it, the peepholes then made
+  `i32.const 0; if` of it, and the arm behind stayed, with all it makes counted as reachable
+  (`ch03/mnist-show.lisp` 48,231 -> 44,433).
 - **An identity in a runtime body fills the set** (2026-11-05): `_charvec_to_str` answers what it does not
   convert, so `x = _charvec_to_str(x)` at the head of `_princ_val` gave `x` every value any caller of it
   passes. `WasmEmitHelper.emitCharvecToStrLocal` tests `TYPE_CELL` first: where no caller hands a cell, the
@@ -274,7 +288,7 @@ under wasmtime: the one-question merge, the undecidable half kept, the arm refin
 bare splice with reindexed branches, the targeted arm keeping its block, the always-failing
 cast, the cast branch never taken / always taken / undecided with its refinement / reindexed
 across a spliced arm, the declined boundary, the reactor's float tests gone and the fold's idempotence;
-an `if` behind a spliced arm, a guard up to the next assignment and not across a loop holding it, `nreverse`
+an `if` behind a spliced arm and behind two arms of one constant, a guard up to the next assignment and not across a loop holding it, `nreverse`
 of a list the program built leaving no sequence function;
 the identity test against a singleton global decided both ways and refining its arms, a type
 test still admitting the singleton, and the unpassed optional no larger than its

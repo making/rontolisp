@@ -88,9 +88,9 @@ registry, the `concatenateBuiltin` arrangement); `JvmArrayCompiler.compileMake` 
 - A masked store returns the value AS STORED; a `TYPE_BIGINT`-tier store contributes its LOW
   32 bits everywhere; an out-of-range index is the access's `type-error` naming its bound
   (`.kb/error-handling.md`, "An out-of-range subscript"; wasm-GC outside EH mode traps).
-- `typep` for `(simple-array (unsigned-byte 8) (*))` tests `%arrayp` AND
-  `(equal (array-element-type x) '(unsigned-byte N))`, dimensions unchecked -- so a general
-  `#(...)` is never a `(vector (unsigned-byte 8))` (s-sql's `sql-escape` dispatches on it).
+- `typep` for `(simple-array (unsigned-byte 8) (*))` asks the element type the array REMEMBERS,
+  dimensions unchecked -- so a general `#(...)` is never a `(vector (unsigned-byte 8))` (s-sql's
+  `sql-escape` dispatches on it).
 - `subseq`/`copy-seq` are TYPE-PRESERVING via `%array-alike` (`LispNames.ARRAY_ALIKE`, in
   `CL_INTERNALS`); `replace` mask-stores element-wise, a self-overlapping region read out first
   (fixed on every backend 2026-09-19, `.todo/872`); `coerce`/`concatenate`/`map` pack when the
@@ -115,6 +115,60 @@ registry, the `concatenateBuiltin` arrangement); `JvmArrayCompiler.compileMake` 
   interpreter, error on JVM, trap on wasm) -- keep out of ci-spec. A packed vector IS a valid
   `:displaced-to` target ([adjustable-arrays.md](adjustable-arrays.md)); the view stays general
   but its elements mask. `equal`/`eql` are identity only.
+
+## An array type test is one call
+**An array specifier that states no size is `(%array-type-p value pattern)`
+(`LispMacroExpander.arrayTypeP`), and the pattern is a KIND: one number for what such a specifier can
+ask of a value** (`ArrayElementTypes.KIND_ELEMENT`: the element type's code + 1; 16 rank 1; 32 simple;
+the kind of no array is 0; a field a pattern leaves 0 is open). `typep`, `arrayp`, `class-of`, the
+`subseq` dispatch and the prelude's printers and `equalp` ask it. Interpreter: `Environment.arrayKind`.
+JVM: `expandArrayTypeP`, the predicates in place. Wasm-GC: `_array_kind` (`WasmArrayKind`, in the bulk
+block), a mask and a compare, 5 to 11 octets a place.
+- The function has arms for what the module's own tests ask (`WasmArrayKind.Asked`, filled as bodies
+  compile, read when the function is built; a pattern noted after that throws).
+- `_simple_array_kind` is a function of its own: the prelude's `coerce` guard asks for simplicity in
+  every program and is dead in most, which cost each 40 octets inside `_array_kind`.
+- **The type-test fold is told what the two answer** (`WasmArrayKind.classifiers`,
+  [wasm-ref-type-fold.md](wasm-ref-type-fold.md)). Without the claim a module with one live test GREW:
+  the fold no longer saw that no array reaches it, and kept what the test guards.
+- `KIND_NO_STRING` in a pattern: an immutable string is another test's. Where a site has it and the
+  module makes no array the arm folds away; `subseq` and `class-of` need it.
+- `_array_dims` (same block) is the list `array-rank`, `array-dimensions` and `array-total-size` read,
+  one call where each place walked the header.
+- A literal test of a SIZED specifier keeps the predicates in place (`arrayTypePredicates`).
+
+Before and after, one tree, raw / `gzip -9` (2026-12-24):
+
+| module | `--optimize=size` | the default |
+| --- | --- | --- |
+| a handler that answers `"hello"`, a component | 83,190 -> 82,396 / 34,439 -> 34,070 | 112,989 -> 109,859 / 37,443 -> 36,996 |
+| the same, a reactor | 86,178 -> 85,143 / 39,370 -> 38,789 | 132,751 -> 127,992 / 44,369 -> 43,724 |
+| a component that posts (`rontolisp:fetch`) | 106,486 -> 105,331 / 50,626 -> 50,099 | 185,297 -> 181,623 / 58,648 -> 58,127 |
+| a reactor that posts | 76,861 -> 75,991 / 34,576 -> 34,393 | 109,842 -> 105,752 / 38,302 -> 37,788 |
+| a relay, a component | 145,259 -> 144,069 / 59,924 -> 59,471 | 233,492 -> 229,469 / 69,526 -> 68,715 |
+| a relay, a reactor | 90,465 -> 89,143 / 40,979 -> 40,672 | 141,426 -> 136,059 / 46,839 -> 45,857 |
+
+The octet test alone was 260 to 270 octets a place at `size`, 630 to 670 at the default; every row is now
+below the same module with `nil` in the test's place. Whole programs, 221 modules (size-report, the
+examples, the servers, the Workers at two levels, Spring, the ci-spec corpus), their memory packed by the
+encoder before `HuffmanPackEncoder`: 195 smaller, 26 alike, none larger. Of them:
+
+| module | before | after |
+| --- | --- | --- |
+| rest-controller's Worker (`closed`) | 1,515,134 / 844,045 | 1,483,773 / 836,806 |
+| its component (`closed`) | 1,580,559 / 875,105 | 1,548,689 / 868,141 |
+| spring-boot-webmvc's Worker (`closed`) | 3,283,926 / 1,904,318 | 3,233,840 / 1,893,133 |
+| spring-boot-rest-client's (`closed`) | 3,354,536 / 1,940,696 | 3,304,298 / 1,930,068 |
+| hello-ningle's (`size`) | 1,287,977 / 521,994 | 1,265,424 / 517,568 |
+| hello-clack's (`size`) | 649,497 / 277,179 | 635,216 / 274,298 |
+| `java/spring-di` (`size`) | 3,174,047 / 971,055 | 3,073,709 / 956,345 |
+| the ci-spec corpus as one module (`size`) | 3,695,870 / 1,294,561 | 3,625,020 / 1,279,470 |
+| the same (the default) | 11,337,939 / 1,971,727 | 11,090,719 / 1,932,696 |
+
+Nor slower: nine million answers over nine kinds of value under wasmtime, the best of three in ms, the
+octet test 872 -> 270, `vectorp` 732 -> 344, `arrayp` 418 -> 333. A JVM class grows by up to 0.6 % where
+the prelude's printer or `equalp` is in it (`clojure/demo.clj` 130,482 -> 131,267): the predicates stand
+in place there.
 
 ## The reader literal
 `#N@(...)` ([reader-features.md](reader-features.md)) reads packed for N in {8, 16, 32}

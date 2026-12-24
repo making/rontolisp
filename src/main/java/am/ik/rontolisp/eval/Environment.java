@@ -1763,16 +1763,17 @@ public final class Environment implements Scope {
 		env.defineFunction(LispNames.SIMPLE_ARRAY_P_INTERNAL,
 				new LispFunction(LispNames.SIMPLE_ARRAY_P_INTERNAL, args -> {
 					requireArgCount(LispNames.SIMPLE_ARRAY_P_INTERNAL, args, 1);
-					boolean simple = switch (args.get(0)) {
-						case LispString str -> str.fillPointer() < 0 && !str.adjustable() && str.displacedTo() == null;
-						case LispArray array ->
-							!array.hasFillPointer() && !array.adjustable() && array.displacedTo() == null;
-						case LispFloatArray ignored -> true;
-						case LispIntVector ignored -> true;
-						default -> false;
-					};
-					return simple ? LispTrue.INSTANCE : LispNil.INSTANCE;
+					return (arrayKind(args.get(0)) & ArrayElementTypes.KIND_SIMPLE) != 0 ? LispTrue.INSTANCE
+							: LispNil.INSTANCE;
 				}));
+		// %array-type-p: the whole test of an array type specifier that states no size.
+		env.defineFunction(LispNames.ARRAY_TYPE_P_INTERNAL, new LispFunction(LispNames.ARRAY_TYPE_P_INTERNAL, args -> {
+			requireArgCount(LispNames.ARRAY_TYPE_P_INTERNAL, args, 2);
+			int kind = arrayKind(args.get(0));
+			int pattern = (int) ((LispInteger) args.get(1)).value();
+			return kind != 0 && ((kind ^ pattern) & ArrayElementTypes.kindMask(pattern)) == 0 ? LispTrue.INSTANCE
+					: LispNil.INSTANCE;
+		}));
 		// %string-dimension: the array DIMENSION of a string, which is what a sized
 		// string type specifier compares against -- the capacity, not the fill-pointer-
 		// bounded length `length` answers. A displaced string view reports its own span.
@@ -2516,6 +2517,34 @@ public final class Environment implements Scope {
 			case LispArray array -> array.elementTypeCode();
 			default -> ArrayElementTypes.T;
 		};
+	}
+
+	// The kind of an array (ArrayElementTypes.KIND_ELEMENT), 0 for any other value.
+	private static int arrayKind(LispVal value) {
+		boolean vector;
+		boolean simple;
+		switch (value) {
+			case LispString string -> {
+				vector = true;
+				simple = string.fillPointer() < 0 && !string.adjustable() && string.displacedTo() == null;
+			}
+			case LispArray array -> {
+				vector = array.dimensions().length == 1;
+				simple = !array.hasFillPointer() && !array.adjustable() && array.displacedTo() == null;
+			}
+			case LispFloatArray packed -> {
+				vector = packed.rank() == 1;
+				simple = true;
+			}
+			case LispIntVector ignored -> {
+				vector = true;
+				simple = true;
+			}
+			default -> {
+				return 0;
+			}
+		}
+		return ArrayElementTypes.kindOf(arrayElementTypeCode(value), vector, simple);
 	}
 
 	// The shared adjust-array core: build the resized copy (preserving the elements at

@@ -153,6 +153,10 @@ final class WasmConditionCompiler {
 			case LispNames.IF -> {
 				return tryCompileIf(cons, args, ctx, negated);
 			}
+			case LispNames.ARRAY_TYPE_P_INTERNAL, LispNames.SIMPLE_ARRAY_P_INTERNAL -> {
+				WasmArrayKind.emitI32(cons, ctx, negated);
+				return true;
+			}
 			case LispNames.OBJ_IS -> {
 				WasmInstanceCompiler.emitIsI32(cons, ctx);
 				if (negated) {
