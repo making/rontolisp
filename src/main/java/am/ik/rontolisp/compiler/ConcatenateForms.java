@@ -51,7 +51,7 @@ import am.ik.rontolisp.PackageRegistry;
  *
  * <p>
  * <b>{@code coerce} shares the packed arms.</b> A result-type designator means the same
- * thing whichever operator reads it, so {@link #packedVectorCoerce} lowers
+ * thing whichever operator reads it, so {@link #resolvedCoerce} lowers
  * {@code (coerce seq '(vector (unsigned-byte 8)))} and
  * {@code (coerce seq '(vector single-float))} through the very same helpers and the very
  * same gates ({@link #needsSeqIntVector} / {@link #needsSeqFloatVector}). That retires
