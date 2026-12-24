@@ -70,7 +70,7 @@ public final class CurrentPackageIntern {
 	 */
 	public static boolean leavesClUser(List<LispVal> program) {
 		SymbolCensus census = SymbolCensus.of(program);
-		if (census.listsMember(LispNames.IN_PACKAGE)) {
+		if (census.holdsMember(LispNames.IN_PACKAGE)) {
 			boolean evaluates = census.holdsMember(LispNames.EVAL);
 			if (program.stream().anyMatch(form -> switchesPackage(form, evaluates))) {
 				return true;

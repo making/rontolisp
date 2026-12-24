@@ -42212,6 +42212,42 @@ standalone:
       EQL
       #(5 5)
       EQ
+  - name: a-built-in-only-quoted-data-names-answers-a-call
+    source: |
+      ;; Standalone: but for gethash's place, no built-in a table names is written in a call or
+      ;; behind #', and nothing reads or builds a name: a call can reach only what the data spells.
+      (defstruct dn-op name function)
+      (defvar *dn-list* '((all every) (both . mapcar) (call funcall) (wave . cos) (second cadr) (kind . typep)))
+      (defvar *dn-vector* #(some (table . make-hash-table) make-array write-to-string gethash format))
+      (defvar *dn-op* '#S(dn-op :name :root :function sqrt))
+      (defun dn-listed (key)
+        (let ((entry (cdr (assoc key *dn-list*)))) (if (consp entry) (car entry) entry)))
+      (defun dn-held (index)
+        (let ((entry (aref *dn-vector* index))) (if (consp entry) (cdr entry) entry)))
+      (print (list (funcall (dn-listed 'both) 'list '(1 2) '(3 4)) (funcall (dn-listed 'all) '< '(1 2) '(3 1))
+                   (funcall (dn-held 0) '> '(1 5) '(3 4)) (funcall (dn-listed 'wave) 0.0)
+                   (funcall (dn-op-function *dn-op*) 16.0)))
+      ;; Taken by an operator other than funcall, a :key and a :test among them.
+      (print (list (mapcar (dn-listed 'both) '(1+ 1-) '((1 2) (3 4)))
+                   (reduce (dn-listed 'call) '(1- 1+ 5) :from-end t)
+                   (sort (list '(5 3) '(6 1) '(4 2)) '< :key (dn-listed 'second))
+                   (find 7 '(string integer list) :test (dn-listed 'kind))
+                   (merge 'list (list 1 4) (list 2 3) (car '(<)))))
+      ;; The arguments behind the first, and a second value.
+      (let ((table (funcall (dn-held 1) :test 'equalp))
+            (out (funcall (dn-held 2) 4 :element-type 'character :fill-pointer 0)))
+        (setf (gethash "Key" table) 1)
+        (funcall (dn-held 5) out "~a-~a" 1 2)
+        (print (list (hash-table-test table) (hash-table-test (funcall (dn-held 1))) out
+                     (multiple-value-list (funcall (dn-held 4) "KEY" table))
+                     (multiple-value-list (funcall (dn-held 4) 2 table :none)))))
+      (print (list (funcall (dn-held 2) 3 :element-type '(unsigned-byte 8) :initial-contents '(1 2 3))
+                   (funcall (dn-held 3) 10 :base 2 :radix t)))
+    stdout: |
+      (((1 3) (2 4)) NIL T 1.0 4.0)
+      (((2 3) (2 3)) 5 ((6 1) (4 2) (5 3)) INTEGER (1 2 3 4))
+      (EQUALP EQL "1-2" (1 T) (:NONE NIL))
+      (#(1 2 3) "#b1010")
   - name: intern-reads-a-package-the-program-only-binds
     source: |
       ;; Standalone: the corpus switches packages, which alone makes a one-argument intern

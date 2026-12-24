@@ -18592,14 +18592,17 @@ class JvmLispCompilerTest {
 	@Test
 	void aComputedTargetBesideAQuotedWrapperNameStillReachesTheWrapper() throws Exception {
 		// The name spelled inside quoted data is a registry row a computed target can
-		// resolve, so the wrapper -- and the _apply its body calls -- stays.
-		String program = """
-				(defvar *f* (car '(mapcar)))
-				(print (funcall *f* #'1+ '(1 2)))
-				""";
-		byte[] classBytes = new JvmLispCompiler("Test").compile(LispReader.readAllFromString(program));
-		assertThat(declaredMethodNames(classBytes)).contains("_apply");
-		assertThat(runClass(classBytes)).isEqualTo("(2 3)");
+		// resolve, whichever operator calls it, so the wrapper -- and the _apply its body
+		// calls -- stays.
+		for (Map.Entry<String, String> program : Map
+			.of("(defvar *f* (car '(mapcar))) (print (funcall *f* #'1+ '(1 2)))", "(2 3)",
+					"(defvar *f* '((:f . mapcar))) (print (mapcar (cdar *f*) '(1+) '((1 2))))", "((2 3))",
+					"(defvar *f* #(funcall)) (print (reduce (aref *f* 0) '(1+ 2)))", "3")
+			.entrySet()) {
+			byte[] classBytes = new JvmLispCompiler("Test").compile(LispReader.readAllFromString(program.getKey()));
+			assertThat(declaredMethodNames(classBytes)).as(program.getKey()).containsAnyOf("_apply", "_applyRaw");
+			assertThat(runClass(classBytes)).as(program.getKey()).isEqualTo(program.getValue());
+		}
 	}
 
 	@Test

@@ -3061,10 +3061,12 @@ which.** Parallel now:
   `programUsesSymbol` of both backends. The last program's census is kept (`of`), known by
   its form objects, and the census of the program a pass makes of that one reads only the
   forms the pass made. **Invariants**:
-  - a guard names every spelling the walk behind it matches -- `lists` for a walk that
-    compares an operator's whole name, `listsMember` its unqualified one, `holds` and
-    `holdsMember` where a dotted list's end or a bare form counts -- so it is only ever a
-    necessary condition and the output is what the walk gives;
+  - a guard names every spelling the walk behind it matches -- `holds` a whole name,
+    `holdsMember` an unqualified one -- so it is only ever a necessary condition and the
+    output is what the walk gives;
+  - a name counts wherever a program can take it from: a list's element or dotted end, a
+    vector's element, a structure literal's slot. A runtime gate that counted elements of
+    lists alone left out what `(a . cos)` or `#(typep)` calls;
   - a form that was read is not read again: no pass changes one in place, and behind the
     program's own code, which may (a macro that makes its `&whole` form the expansion), the
     census is let go (`UserMacroExpander.expand`;
