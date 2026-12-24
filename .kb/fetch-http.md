@@ -351,8 +351,13 @@ Size (raw / `gzip -9 -n`, same tree before -> after, 2026-12-24): btc-ticker Wor
 679,936/281,952 -> 680,783/282,198 (+847/+246); dog-fetcher Worker 713,326/295,461 ->
 714,110/295,911 (+784/+450); dog-relay Worker 713,399/295,696 -> 714,156/295,876
 (+757/+180); net/dog-fetcher component 184,029/70,725 -> 184,255/70,821 (+226/+96);
-wasmcloud http-client 154,626/61,877 -> 154,897/61,977 (+271/+100). Non-fetch modules
-are byte-identical (hello Worker 1,676/1,063; httpbin served component 176,938/67,983).
+wasmcloud http-client 154,626/61,877 -> 154,897/61,977 (+271/+100). Spring at 6ddcbdc
+(same scratch plugin, `--optimize=closed`, startup image `all`): spring-boot-rest-client
+Worker 3,593,271/1,996,713 -> 3,593,446/1,996,631 (+175/-82), its served component
+3,699,522/2,028,568 -> 3,699,085/2,028,123 (-437/-445; the shared checks fold under the
+closed optimizer). Non-fetch modules are byte-identical: hello Worker 1,676/1,063;
+httpbin served component 176,938/67,983; spring-boot-webmvc Worker 3,520,554/1,959,385
+and component 3,640,570/2,001,368.
 
 ## The request body
 
