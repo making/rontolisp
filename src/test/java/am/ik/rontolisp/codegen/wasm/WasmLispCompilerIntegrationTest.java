@@ -25792,12 +25792,18 @@ class WasmLispCompilerIntegrationTest {
 			.isEqualTo(am.ik.rontolisp.HandlersRunOnceFixture.EXPECTED);
 	}
 
-	// The interpreter twin is LispEvaluatorTest#remfPastTheFirstKeyComparesWithEq.
+	// The interpreter twin is LispEvaluatorTest#propertyListOperatorsAnswerAlike. A getf
+	// is a loop of its own or a call of the shared scan by the level
+	// (.kb/getf-runtime.md).
 	@Test
-	void remfPastTheFirstKeyComparesWithEq() throws Exception {
-		assertThat(compileAndRunProgram(am.ik.rontolisp.cli.CompileFrontendAccess
-			.corpus(am.ik.rontolisp.RemfIndicatorFixture.SOURCE, am.ik.rontolisp.reader.Features.WASM, true, false)))
-			.isEqualTo(am.ik.rontolisp.RemfIndicatorFixture.EXPECTED);
+	void propertyListOperatorsAnswerAlike() throws Exception {
+		List<LispVal> program = am.ik.rontolisp.cli.CompileFrontendAccess
+			.corpus(am.ik.rontolisp.PropertyListFixture.SOURCE, am.ik.rontolisp.reader.Features.WASM, true, false);
+		for (OptimizeLevel level : List.of(OptimizeLevel.NONE, OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
+			byte[] module = WasmLispCompiler.builder().optimize(level).build().compile(program);
+			assertThat(runModule(module, "property-lists-" + level.name().toLowerCase() + ".wasm")).as(level.name())
+				.isEqualTo(am.ik.rontolisp.PropertyListFixture.EXPECTED);
+		}
 	}
 
 	@Test

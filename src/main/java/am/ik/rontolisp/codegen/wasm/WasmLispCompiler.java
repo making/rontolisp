@@ -5078,8 +5078,10 @@ public final class WasmLispCompiler implements LispCompiler {
 			generated = BuiltinFunctionWrappers.withFreshStringWrapper(generated);
 		}
 		generated = BuiltinFunctionWrappers.withOpenAdmission(generated, openAdmission);
-		List<LispVal> wrappers = ConcatenateForms.wrappersReadingAliases(BuiltinFunctionWrappers.withKeywordTailChecks(
-				generated, name -> anyWrapperReached || designatedNames.contains(name)), closRegistry);
+		java.util.function.Predicate<String> wrapperReached = name -> anyWrapperReached
+				|| designatedNames.contains(name);
+		List<LispVal> wrappers = ConcatenateForms.wrappersReadingAliases(
+				BuiltinFunctionWrappers.withKeywordTailChecks(generated, wrapperReached), closRegistry);
 		if (checksArguments) {
 			// A built-in's function value checks what its call checks: the wrapper of a
 			// name the program spells, or of any name where one can be resolved at run
@@ -5122,6 +5124,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				() -> LispMacroExpander.programUsesSet(sharedProgram),
 				() -> LispMacroExpander.programUsesComputedSymbolValue(sharedProgram),
 				() -> LispMacroExpander.programCallsProgv(sharedProgram),
+				() -> getfCallers(defuns, finalWrappers, wrapperReached),
 				() -> usesStreamValues && LispMacroExpander.sharesCloseRuntime(sharedProgram));
 		boolean hasSort = (Boolean) shared[0];
 		boolean sharesPosition = (Boolean) shared[1];
@@ -5140,7 +5143,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		boolean programSets = (Boolean) shared[11];
 		boolean programComputedSymbolValue = (Boolean) shared[12];
 		boolean programProgv = (Boolean) shared[13];
-		boolean sharesClose = (Boolean) shared[14];
+		@SuppressWarnings("unchecked")
+		Set<String> getfCallers = (Set<String>) shared[14];
+		boolean sharesClose = (Boolean) shared[15];
 		// Their forms too, for the dynamically-bound collection under --reentrant: the
 		// injected runtime is compiled like the program, so a parameter of it named like
 		// a special binds it.
@@ -5174,6 +5179,13 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (!userDefinedNames.contains(LispNames.COPY_LIST_RUNTIME) && hasCopyList) {
 			inject(LispMacroExpander.copyListRuntimeWrapper(), defuns, injectedRuntimeDefuns, injectedForms,
 					specialVars);
+		}
+		// The shared scan of a getf, where two sites or more would call it
+		// (WasmExprCompiler.callsSharedGetf).
+		if (!userDefinedNames.contains(LispNames.GETF_RUNTIME) && this.optimize.eliminatesDeadCode()
+				&& (getfCallers.stream().anyMatch(wrapperReached.or(WasmLispCompiler::isImplementationName))
+						|| this.optimize.prefersSizeOverSpeed() && LispMacroExpander.countGetfs(program) >= 2)) {
+			inject(LispMacroExpander.getfRuntimeWrapper(), defuns, injectedRuntimeDefuns, injectedForms, specialVars);
 		}
 		// The keyword-tail check the wrappers of keyword-taking built-ins call; shaken
 		// with them where no wrapper is reached.
@@ -5240,6 +5252,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// resolves through GLOBAL_FENV, and a registry row would answer the forwarder
 		// before the setf ran.
 		Set<String> callOnlyRuntimes = new HashSet<>(fenvForwarders);
+		callOnlyRuntimes.add(LispNames.GETF_RUNTIME);
 		// What every landing pad reads its condition with. A pad has the instance
 		// representation on, and a module without a pad drops the function again.
 		if (ehMode && this.usesInstances && !this.handlersReadNoClass) {
@@ -5951,6 +5964,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			.usesSeqString(usesSeqString)
 			.mutableStringProducers(mutableStringProducers)
 			.charvecPossible(this.charvecPossible)
+			.getfCallers(getfCallers)
 			.ehDepthGlobalIndex(ehDepthGlobalIndex)
 			.operandOpGlobalIndex(operandOpGlobalIndex)
 			.operandOperators(operandOperators)
@@ -11165,6 +11179,11 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (funcSizeNames != null && arityReport != null && arityReport.sharedIndex() >= 0) {
 			funcSizeNames.put(arityReport.sharedIndex(), "_arity_err");
 		}
+		// What the type fold cannot read off a call of the shared getf: its list is the
+		// parameter behind the environment, and it answers a car.
+		WasmFunctionInfo getf = functions.get(LispNames.GETF_RUNTIME);
+		Map<Integer, am.ik.wasm.WasmRefTypeFolder.Search> searches = getf == null ? Map.of() : Map
+			.of(getf.funcIndex() + hostImports.size(), new am.ik.wasm.WasmRefTypeFolder.Search(1, 2, TYPE_CONS, 0));
 		if (this.component) {
 			if (this.optimize.eliminatesDeadCode()) {
 				coreModule = shakeCore(coreModule, caseFoldSegments, stringRanges, hostCellHooks, funcSizeNames,
@@ -11172,7 +11191,7 @@ public final class WasmLispCompiler implements LispCompiler {
 						this.optimize.prefersSizeOverSpeed(), keyedConstantsBase, staticEnd,
 						globalIndices.getOrDefault(LispNames.MV_SPILL, -1), runtimeFunctions(functions),
 						valueDispatchers(tablesValues ? ladders : List.of(), hostImports.size(), valueNumbers),
-						arrayKindsAsked);
+						arrayKindsAsked, searches);
 			}
 			else if (funcSizeNames != null) {
 				dumpFuncSizes(coreModule, funcSizeNames, hostImports.size(),
@@ -11267,7 +11286,7 @@ public final class WasmLispCompiler implements LispCompiler {
 					this.optimize.prefersSizeOverSpeed(), keyedConstantsBase, staticEnd,
 					globalIndices.getOrDefault(LispNames.MV_SPILL, -1), runtimeFunctions(functions),
 					valueDispatchers(tablesValues ? ladders : List.of(), hostImports.size(), valueNumbers),
-					arrayKindsAsked);
+					arrayKindsAsked, searches);
 			// The glue was built before the shake decided the hooks: it may call only the
 			// ones that survived.
 			HostGlueEmitter.Surface surface = this.hostGlue;
@@ -11814,7 +11833,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			List<am.ik.wasm.WasmTreeShaker.HostCellHook> hostCellHooks, @Nullable Map<Integer, String> funcNames,
 			int importShift, java.util.function.IntPredicate literalGlobals, boolean packData, boolean prefersSize,
 			int keyedConstantsBase, int keyedConstantsEnd, int mvSpillGlobal, java.util.function.IntPredicate runtime,
-			ValueDispatchers dispatchers, WasmArrayKind.Asked arrayKinds) {
+			ValueDispatchers dispatchers, WasmArrayKind.Asked arrayKinds,
+			Map<Integer, am.ik.wasm.WasmRefTypeFolder.Search> searches) {
 		// The functions the module has as the passes below receive it: one past them is a
 		// function a pass made.
 		int emitted = am.ik.wasm.WasmSections.functionCount(coreModule);
@@ -11866,7 +11886,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// body reads it: the fold takes the string it holds for what a read answers. And
 		// an array type test is a call the fold decides as the type tests it stands for.
 		coreModule = am.ik.wasm.WasmCallForwarding.redirect(am.ik.wasm.WasmRefTypeFolder.fold(coreModule,
-				literalGlobals, WasmArrayKind.classifiers(arrayKinds, importShift)));
+				literalGlobals, WasmArrayKind.classifiers(arrayKinds, importShift), searches));
 		// The fold retires readers; what they read goes before the peepholes collect the
 		// values it stored.
 		coreModule = am.ik.wasm.WasmWriteOnlyGlobals.rewrite(coreModule);
@@ -12158,6 +12178,11 @@ public final class WasmLispCompiler implements LispCompiler {
 		// every call of a function does"): it runs no more for it, so not only at the
 		// size level.
 		shaken = am.ik.wasm.WasmCallSites.absorb(shaken);
+		// Then the adjacent-instruction peepholes over the finished bodies: what that one
+		// makes adjacent, a constant boxed at every call and unboxed by the callee, and
+		// the tests, whose shapes no pass reads any more
+		// (.kb/optimize-dead-code-elimination.md, "The adjacent-instruction peepholes").
+		shaken = am.ik.wasm.WasmPeephole.finish(shaken);
 		// Then a value stored in front of a frame that loads it first, the frame's
 		// parameter (.kb/optimize-dead-code-elimination.md, "A value a frame takes").
 		shaken = am.ik.wasm.WasmFrameParams.enter(shaken);
@@ -12167,6 +12192,14 @@ public final class WasmLispCompiler implements LispCompiler {
 					finished(FUNC_START + importShift, finalRemap));
 			shaken = merged.module();
 			finalRemap = composed(finalRemap, merged.funcRemap());
+		}
+		else {
+			// At the speed levels, over bodies no pass changes any more: a null test
+			// and a failed cast a call that does not come back answers leave for one
+			// landing a body, where the sites pay for it
+			// (.kb/optimize-dead-code-elimination.md, "The misses of a body, one
+			// landing"). The size levels' sites are calls already.
+			shaken = am.ik.wasm.WasmMissLandings.rewrite(shaken);
 		}
 		// Last, the indices themselves: what the code names most takes the indices a
 		// one-byte LEB128 holds, and a type nothing names goes
@@ -13616,6 +13649,37 @@ public final class WasmLispCompiler implements LispCompiler {
 		return fi.funcIndex();
 	}
 
+	// The functions of the runtime whose getfs call the shared scan at every level: the
+	// wrappers of the built-ins and the implementation's own, where a wrapper the program
+	// reaches holds two getfs or more; else those holding as many, so that a scan the
+	// shaker keeps has two callers. One alone is the smaller as a loop.
+	private static Set<String> getfCallers(List<DefunDecl> defuns, List<LispVal> wrappers,
+			java.util.function.Predicate<String> reached) {
+		Map<String, Integer> counts = new LinkedHashMap<>();
+		for (LispVal wrapper : wrappers) {
+			counts.put(((LispSymbol) ((LispCons) ((LispCons) wrapper).cdr()).car()).name(),
+					LispMacroExpander.countGetfs(List.of(wrapper)));
+		}
+		int least = counts.entrySet().stream().anyMatch(e -> e.getValue() >= 2 && reached.test(e.getKey())) ? 1 : 2;
+		for (DefunDecl defun : defuns) {
+			if (isImplementationName(defun.name)) {
+				counts.put(defun.name, LispMacroExpander.countGetfs(defun.bodyExprs));
+			}
+		}
+		counts.values().removeIf(count -> count < least);
+		return counts.keySet();
+	}
+
+	/**
+	 * Whether a function is one of the implementation's, by the {@code %} its name starts
+	 * with (.kb/core-representation.md).
+	 * @param name the function's name
+	 * @return true for the implementation's
+	 */
+	static boolean isImplementationName(String name) {
+		return name.startsWith("%");
+	}
+
 	// One injected runtime defun -- a wrapper or a shared sequence helper, a (setq name
 	// (lambda ...)) form -- into Pass 1's defuns, named as injected
 	// (Ctx.injectedRuntimeBody), its form kept for the dynamically-bound collection.
@@ -15058,6 +15122,12 @@ public final class WasmLispCompiler implements LispCompiler {
 		boolean charvecPossible = true;
 
 		/**
+		 * The functions of the runtime whose {@code getf}s are calls of
+		 * {@code %getf-runtime} at every level.
+		 */
+		Set<String> getfCallers;
+
+		/**
 		 * The names of the INJECTED runtime defuns -- the built-in wrapper catalog and
 		 * the shared sequence helpers. Read only by the charvec gate's guard: those
 		 * bodies are compiled as if a character vector were possible, so a call REACHING
@@ -15844,6 +15914,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			this.usesSeqString = builder.usesSeqString;
 			this.mutableStringProducers = builder.mutableStringProducers;
 			this.charvecPossible = builder.charvecPossible;
+			this.getfCallers = builder.getfCallers;
 			this.injectedRuntimeDefunNames = builder.injectedRuntimeDefunNames;
 			this.ehDepthGlobalIndex = builder.ehDepthGlobalIndex;
 			this.operandOpGlobalIndex = builder.operandOpGlobalIndex;
@@ -16061,6 +16132,8 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			private boolean charvecPossible = true;
 
+			private Set<String> getfCallers = Set.of();
+
 			private Set<String> injectedRuntimeDefunNames = Set.of();
 
 			private int ehDepthGlobalIndex = -1;
@@ -16265,6 +16338,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				this.usesSeqString = proto.usesSeqString;
 				this.mutableStringProducers = proto.mutableStringProducers;
 				this.charvecPossible = proto.charvecPossible;
+				this.getfCallers = proto.getfCallers;
 				this.injectedRuntimeDefunNames = proto.injectedRuntimeDefunNames;
 				this.ehDepthGlobalIndex = proto.ehDepthGlobalIndex;
 				this.operandOpGlobalIndex = proto.operandOpGlobalIndex;
@@ -16545,6 +16619,11 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			Builder mutableStringProducers(boolean mutableStringProducers) {
 				this.mutableStringProducers = mutableStringProducers;
+				return this;
+			}
+
+			Builder getfCallers(Set<String> getfCallers) {
+				this.getfCallers = getfCallers;
 				return this;
 			}
 

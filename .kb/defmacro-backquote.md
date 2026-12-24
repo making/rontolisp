@@ -48,10 +48,13 @@ so all backends get it for free.
   `dolist`/`dotimes` vars), and drops the definitions. A lambda list's NAMES stay but an
   `&optional`/`&key`/`&aux` default is an expression (`expandLambdaList`: `lambda`, `defun`,
   `defmethod`, a `defgeneric`'s `(:method ...)`, `flet`/`labels`, `destructuring-bind` with its
-  nested patterns). Until 2026-10-31 the whole list stayed verbatim and a user macro there
-  compiled "undefined function" on JVM and both WASM (lisp-binary's `read-bytes` `&key` default,
-  a quasiquote-2.0 template). Pin: `UserMacroExpanderTest#lambdaListNamesStayButDefaultFormsExpand`. **Anything compiling without the CLI
-  (corpus tests) must apply the pass itself.**
+  nested patterns, a `restart-case` clause), and so are the forms in a `defstruct`'s options
+  (`LispMacroExpander.mapStructureOptionForms`: an `:include`'s initforms, a constructor's
+  defaults, a printer's lambda expression). Kept verbatim, a user macro there compiles "undefined
+  function" on JVM and both WASM (lisp-binary's `read-bytes` `&key` default, a quasiquote-2.0
+  template). Pins: `UserMacroExpanderTest#lambdaListNamesStayButDefaultFormsExpand`,
+  `#defstructNamesAreNotMistakenForMacroCallsButSlotDefaultsExpand`. **Anything compiling without
+  the CLI (corpus tests) must apply the pass itself.**
 - Compiled output's `_eval`/`read` knows neither `defmacro` nor `` ` ``: define before use.
 
 ### Macro-time globals are LAZY

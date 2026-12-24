@@ -14,7 +14,7 @@ Multiple place/value pairs assign sequentially (each pair sees the effects of th
 (let ((x (list 1 2 3))) (setf (car x) 9 (second x) 8) x) ; => (9 8 3)
 ```
 
-`(setf (getf place indicator) value)` writes a property list: when the indicator already has a cell its VALUE cell is written in place (so an alias of the same list sees the update), otherwise the pair is consed onto the front and the result stored back through `place`. A third subform in the place is `getf`'s default and is ignored by the write.
+`(setf (getf place indicator) value)` writes a property list: when the indicator already has a cell its VALUE cell is written in place (so an alias of the same list sees the update), otherwise the pair is consed onto the front and the result stored back through `place`. A third subform in the place is `getf`'s default: it is evaluated and never stored.
 
 ```lisp
 (let ((p (list :a 1))) (setf (getf p :b) 2) p) ; => (:B 2 :A 1)

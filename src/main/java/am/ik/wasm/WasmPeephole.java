@@ -72,10 +72,19 @@ import org.jspecify.annotations.Nullable;
  * already what the enclosing {@code end} wants, so the type checker no longer needs it
  * either.</li>
  * </ul>
+ * and, of a finished module ({@link #finish}), whose tests no other pass reads any more:
+ * <ul>
+ * <li>an integer comparison, then {@code i32.eqz} -&gt; the opposite comparison (1
+ * byte);</li>
+ * <li>{@code i32.const 0; i32.eq} -&gt; {@code i32.eqz}, and {@code i32.const 0; i32.ne}
+ * in front of an {@code if} or {@code br_if} -&gt; nothing (2 and 3 bytes);</li>
+ * <li>{@code i32.const K; i64.extend_i32_s} -&gt; {@code i64.const K} (1 byte).</li>
+ * </ul>
  * Adjacency is adjacency in the DECODED instruction list, so a block opener, an
  * {@code else} or an {@code end} between two instructions separates them: a
  * {@code local.get} that starts a block body is not the consumer of a {@code local.set}
- * that precedes the opener. Sizes and where these shapes come from:
+ * that precedes the opener. A body with an instruction outside {@link WasmCodeModel}'s
+ * subset stays as it is. Sizes and where these shapes come from:
  * {@code .kb/optimize-dead-code-elimination.md}.
  */
 public final class WasmPeephole {
@@ -108,6 +117,20 @@ public final class WasmPeephole {
 	 * @return the module with its bodies rewritten; the input itself when no rule fires
 	 */
 	public static byte[] rewrite(byte[] module, java.util.function.IntPredicate pureNonNullCall) {
+		return rewrite(module, pureNonNullCall, false);
+	}
+
+	/**
+	 * Rewrites every code entry of a finished module: {@link #rewrite(byte[])}, and the
+	 * rules over its tests, whose shapes the passes in front of this one read.
+	 * @param module a core WASM module (the 8-byte header followed by sections)
+	 * @return the module with its bodies rewritten; the input itself when no rule fires
+	 */
+	public static byte[] finish(byte[] module) {
+		return rewrite(module, f -> false, true);
+	}
+
+	private static byte[] rewrite(byte[] module, java.util.function.IntPredicate pureNonNullCall, boolean finished) {
 		List<Section> sections = WasmSections.parseSections(module);
 		@Nullable Section typeSec = null;
 		@Nullable Section functionSec = null;
@@ -141,14 +164,23 @@ public final class WasmPeephole {
 			pureBodies[d] = pureBody(entries.get(d));
 		}
 		PureCalls pure = new PureCalls(pureNonNullCall, f -> f >= imported && pureBodies[f - imported],
-				f -> f < imported ? -1 : types.func(defTypeIdx[f - imported]).params().size());
+				f -> f < imported ? -1 : types.func(defTypeIdx[f - imported]).params().size(), finished);
 		// The functions each body the first pass left alone calls (null for a body it
 		// changed): such a body can only change again at a call of a constant function.
 		Object[] first = new Object[bodies];
 		Object[] firstCallees = new Object[bodies];
 		WasmParallel.forEach(bodies, WasmParallel.threads(), d -> {
 			byte[] entry = entries.get(d);
-			Body body = WasmCodeModel.decode(entry, types);
+			Body body;
+			try {
+				body = WasmCodeModel.decode(entry, types);
+			}
+			catch (RuntimeException ex) {
+				// A body outside the code model's subset stays as it is.
+				first[d] = entry;
+				firstCallees[d] = new int[0];
+				return;
+			}
 			byte[] out = rewriteEntry(entry, body, types.func(defTypeIdx[d]).results().isEmpty(), pure, NO_CONSTANTS);
 			if (out == entry) {
 				firstCallees[d] = callees(body);
@@ -221,8 +253,8 @@ public final class WasmPeephole {
 	/**
 	 * One instruction on the way out: the decoded instruction it came from (which owns
 	 * its byte span) and, when a rule retyped it, the opcode to write in place of the
-	 * span's first byte. Only {@code local.set}/{@code local.tee} are ever retyped, and
-	 * they share an encoding, so the immediate bytes are copied through untouched.
+	 * span's first byte. An instruction is only retyped to one of the same encoding, so
+	 * the immediate bytes are copied through untouched.
 	 */
 	private static final class Op {
 
@@ -256,11 +288,12 @@ public final class WasmPeephole {
 
 	/**
 	 * The calls a caller named pure producers of a non-null reference, the functions
-	 * whose whole body is one pure value, and each function's parameter count (-1 for an
-	 * import, which is never either).
+	 * whose whole body is one pure value, each function's parameter count (-1 for an
+	 * import, which is never either), and whether the module is finished
+	 * ({@link #finish}).
 	 */
 	private record PureCalls(java.util.function.IntPredicate pure, java.util.function.IntPredicate pureBody,
-			IntUnaryOperator paramCount) {
+			IntUnaryOperator paramCount, boolean finished) {
 
 		boolean test(int function) {
 			return this.pure.test(function);
@@ -483,7 +516,67 @@ public final class WasmPeephole {
 			out.remove(n - 3);
 			return true;
 		}
+		return pureNonNullCall.finished() && collapseTest(out, a, b);
+	}
+
+	// The rules of a finished module, over the last two instructions.
+	private static boolean collapseTest(List<Op> out, Op a, Op b) {
+		int n = out.size();
+		if (b.opcode == Instruction.I32_EQZ && opposite(a.opcode) >= 0) {
+			a.opcode = opposite(a.opcode);
+			out.remove(n - 1);
+			return true;
+		}
+		if (b.opcode == Instruction.I32_EQ && isZero(a)) {
+			b.opcode = Instruction.I32_EQZ;
+			out.remove(n - 2);
+			return true;
+		}
+		if ((b.opcode == Instruction.IF || b.opcode == Instruction.BR_IF) && n >= 3 && a.opcode == Instruction.I32_NE
+				&& isZero(out.get(n - 3))) {
+			out.remove(n - 2);
+			out.remove(n - 3);
+			return true;
+		}
+		if (b.opcode == Instruction.I64_EXTEND_S_I32 && a.opcode == Instruction.I32_CONST && a.bytes == null) {
+			// The immediate is a signed LEB128 in both.
+			a.opcode = Instruction.I64_CONST;
+			out.remove(n - 1);
+			return true;
+		}
 		return false;
+	}
+
+	private static boolean isZero(Op op) {
+		return op.opcode == Instruction.I32_CONST && immediate(op) == 0;
+	}
+
+	// The integer comparison that answers 0 where the given one answers 1 and 1 where it
+	// answers 0, or -1. No floating-point one: a NaN is neither less nor not less.
+	private static int opposite(int comparison) {
+		return switch (comparison) {
+			case Instruction.I32_EQ -> Instruction.I32_NE;
+			case Instruction.I32_NE -> Instruction.I32_EQ;
+			case Instruction.I32_LT_S -> Instruction.I32_GE_S;
+			case Instruction.I32_LT_U -> Instruction.I32_GE_U;
+			case Instruction.I32_GT_S -> Instruction.I32_LE_S;
+			case Instruction.I32_GT_U -> Instruction.I32_LE_U;
+			case Instruction.I32_LE_S -> Instruction.I32_GT_S;
+			case Instruction.I32_LE_U -> Instruction.I32_GT_U;
+			case Instruction.I32_GE_S -> Instruction.I32_LT_S;
+			case Instruction.I32_GE_U -> Instruction.I32_LT_U;
+			case Instruction.I64_EQ -> Instruction.I64_NE;
+			case Instruction.I64_NE -> Instruction.I64_EQ;
+			case Instruction.I64_LT_S -> Instruction.I64_GE_S;
+			case Instruction.I64_LT_U -> Instruction.I64_GE_U;
+			case Instruction.I64_GT_S -> Instruction.I64_LE_S;
+			case Instruction.I64_GT_U -> Instruction.I64_LE_U;
+			case Instruction.I64_LE_S -> Instruction.I64_GT_S;
+			case Instruction.I64_LE_U -> Instruction.I64_GT_U;
+			case Instruction.I64_GE_S -> Instruction.I64_LT_S;
+			case Instruction.I64_GE_U -> Instruction.I64_LT_U;
+			default -> -1;
+		};
 	}
 
 	private static boolean isGc(Op op, int sub) {

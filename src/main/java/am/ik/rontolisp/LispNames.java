@@ -3444,6 +3444,15 @@ public final class LispNames {
 	public static final String GRAY_WRITE_LINE_DISPATCH = "RONTOLISP::%GRAY-WRITE-LINE-DISPATCH";
 
 	/**
+	 * The Gray write-string dispatch helper ({@code gray.lisp}), as the compile paths
+	 * register it: what a form made after the Gray rewrite writes its text with when the
+	 * program carries it -- the expansion of {@code print-unreadable-object}, a
+	 * {@code formatter}'s function, {@code print-object}'s system method -- since no pass
+	 * is left to rewrite a {@code write-string} it would spell.
+	 */
+	public static final String GRAY_WRITE_STRING_DISPATCH = "RONTOLISP::%GRAY-WRITE-STRING-DISPATCH";
+
+	/**
 	 * The name prefix of every {@code gray.lisp} helper defun in the {@code rontolisp}
 	 * package -- the dispatch helpers the Gray rewrite substitutes for the stream
 	 * built-ins and the default element loops. All are ordinary defuns: they evaluate
@@ -4563,6 +4572,16 @@ public final class LispNames {
 	public static final String SEQ_LIST_TO_VECTOR = "%SEQ-LIST-TO-VECTOR";
 
 	/**
+	 * The {@code (%list-as-sequence list type 'op)} internal operator: the elements of a
+	 * list as the sequence a result type known only at run time names, which is what
+	 * {@code map} makes of what it collected. A type naming no sequence is {@code op}'s
+	 * type-error over the type. The interpreter binds it as a function reading its class
+	 * registry; the compile paths expand it in place
+	 * ({@code LispMacroExpander.expandListAsSequence}).
+	 */
+	public static final String LIST_AS_SEQUENCE_INTERNAL = "%LIST-AS-SEQUENCE";
+
+	/**
 	 * The {@code %replace-runtime} internal helper: the whole
 	 * {@link am.ik.rontolisp.macro.LispMacroExpander#expandReplace} dispatch -- the
 	 * destructive element-copy loop, the list source read and the immutable-string
@@ -4659,6 +4678,12 @@ public final class LispNames {
 	 * native and keeps the tail the same way).
 	 */
 	public static final String COPY_LIST_RUNTIME = "%COPY-LIST-RUNTIME";
+
+	/**
+	 * The {@code %getf-runtime} internal helper: the scan of a {@code getf} as one defun,
+	 * which the sites of the wasm-GC backend that do not write the loop themselves call.
+	 */
+	public static final String GETF_RUNTIME = "%GETF-RUNTIME";
 
 	/**
 	 * The {@code %position-runtime} internal helper: the shared scan a {@code position}
@@ -5542,9 +5567,10 @@ public final class LispNames {
 
 	/**
 	 * The word {@code EvalReferences} leaves among a program's data where a form it reads
-	 * when it runs can name any condition class: {@link #MAKE_CONDITION_RUNTIME} then
-	 * holds every one, and the dispatches of the signal operators construct through it
-	 * what they have no arm for.
+	 * when it runs can name anything: {@link #MAKE_CONDITION_RUNTIME} then holds every
+	 * condition class, and the dispatches of the signal operators construct through it
+	 * what they have no arm for. Beside a Gray stream class it gives the value of every
+	 * stream operator its dispatch.
 	 */
 	public static final String READ_CONDITION_NAMES = "%READ-CONDITION-NAMES";
 

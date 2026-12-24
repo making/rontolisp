@@ -4015,6 +4015,26 @@ public final class ClosRegistry {
 		this.printsConditionReports = routes && prints;
 	}
 
+	private String textWriter = LispNames.WRITE_STRING;
+
+	/**
+	 * The {@code (operator string stream)} a form made after the Gray rewrite writes text
+	 * with -- {@code print-unreadable-object}'s expansion, a {@code formatter}'s
+	 * function, {@code print-object}'s system method: no pass is left to rewrite a
+	 * {@code write-string} of theirs, so they spell the dispatch helper themselves where
+	 * the program carries it. A program fact, here for the reason
+	 * {@link #routesConditionReports()} is.
+	 * @return {@code write-string}, or {@link LispNames#GRAY_WRITE_STRING_DISPATCH}
+	 */
+	public String textWriter() {
+		return this.textWriter;
+	}
+
+	/** Records that the program carries the Gray write-string dispatch helper. */
+	public void writeTextThroughGrayDispatch() {
+		this.textWriter = LispNames.GRAY_WRITE_STRING_DISPATCH;
+	}
+
 	/**
 	 * The generic functions by normalized name, in definition order.
 	 * @return the generic-function registry

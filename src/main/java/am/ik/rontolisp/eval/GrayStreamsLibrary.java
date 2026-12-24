@@ -11,6 +11,7 @@ import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.compiler.BuiltinFunctionWrappers;
 import am.ik.rontolisp.compiler.CallSiteWalk;
+import am.ik.rontolisp.compiler.FunctionDesignators;
 import am.ik.rontolisp.compiler.StreamOperandChecks;
 import am.ik.rontolisp.macro.IgnoredArgument;
 import am.ik.rontolisp.reader.Features;
@@ -403,16 +404,20 @@ public final class GrayStreamsLibrary {
 	}
 
 	/**
-	 * Splices the dispatch helpers of every stream operator the program designates as a
-	 * function value ({@code #'write-string}, {@code 'read-char}), so the backends inject
-	 * that operator's Gray wrapper ({@code BuiltinFunctionWrappers.grayDispatchHelpers}),
-	 * which calls them: a function value has no call site for {@link #rewrite} to see. An
-	 * operator the program owns keeps its own method, as at a call site.
+	 * Splices the dispatch helpers of every stream operator the program can call as a
+	 * function value, so the backends inject that operator's Gray wrapper
+	 * ({@code BuiltinFunctionWrappers.grayDispatchHelpers}), which calls them: a function
+	 * value has no call site for {@link #rewrite} to see, whether the program designates
+	 * it ({@code #'write-string}) or its data names it for a computed {@code funcall} or
+	 * a compiled {@code eval} ({@link FunctionDesignators#valueNames}). A form read when
+	 * the program runs can name any ({@link LispNames#READ_CONDITION_NAMES}). An operator
+	 * the program owns keeps its own method, as at a call site.
 	 */
 	private static void markFunctionValueHelpers(List<LispVal> program, RewriteContext ctx) {
-		java.util.Set<String> designated = BuiltinFunctionWrappers.functionDesignatorNames(program);
-		for (String op : new java.util.TreeSet<>(designated)) {
-			if (!ctx.owned().contains(op)) {
+		java.util.Set<String> named = FunctionDesignators.valueNames(program);
+		boolean any = named.contains(LispNames.READ_CONDITION_NAMES);
+		for (String op : BuiltinFunctionWrappers.grayOperators()) {
+			if ((any || named.contains(op)) && !ctx.owned().contains(op)) {
 				for (String helper : BuiltinFunctionWrappers.grayDispatchHelpers(op)) {
 					ctx.used().add(member(helper));
 				}
@@ -685,6 +690,10 @@ public final class GrayStreamsLibrary {
 
 	}
 
+	/** {@code eq}, whatever the package the call reads in makes of the bare name. */
+	private static final am.ik.rontolisp.LispSymbol CL_EQ = new am.ik.rontolisp.LispSymbol(
+			am.ik.rontolisp.PackageRegistry.qualify(LispNames.CL_PKG, LispNames.EQ_GENERAL));
+
 	private static final java.util.SequencedSet<String> STANDARD_OUTPUT = java.util.Collections
 		.unmodifiableSequencedSet(new java.util.LinkedHashSet<>(List.of(LispNames.STANDARD_OUTPUT_VAR)));
 
@@ -840,6 +849,14 @@ public final class GrayStreamsLibrary {
 			dispatchSymbol(WRITE_LINE_DISPATCH, ctx);
 		}
 		List<LispVal> parts = cons.toList();
+		if (writesTextMadeLater(opName, parts, ctx)) {
+			dispatchSymbol(WRITE_STRING_DISPATCH, ctx);
+		}
+		// time's report is four stream-less writes its expansion spells: expanded here in
+		// a program that binds the stream they go to, as (format t ...) below.
+		if (LispNames.TIME.equals(opName) && parts.size() == 2 && ctx.standardOutput()) {
+			return rewrite(am.ik.rontolisp.macro.LispMacroExpander.expandTimeAnsweringEveryValue(cons), ctx);
+		}
 		// with-open-stream closes its stream with a close call no source ever spelled,
 		// so the dispatch has to be named in the spec.
 		if (LispNames.WITH_OPEN_STREAM.equals(opName) && parts.size() >= 2
@@ -1113,11 +1130,17 @@ public final class GrayStreamsLibrary {
 			LispVal heldControl = fmtNil.get(2);
 			fmtNil.set(2, control);
 			LispVal startsFresh = am.ik.rontolisp.macro.LispMacroExpander.formatStartsFresh(control);
-			LispVal dispatch = listOf(dispatchSymbol(WRITE_STRING_DISPATCH, ctx), result, temp);
+			// A t the destination evaluates to is *standard-output*, which the helpers
+			// read for nil: their own t is *terminal-io*. The two differ only where the
+			// program binds the variable.
+			LispVal stream = ctx.standardOutput() ? listOf(ReaderSymbols.IF,
+					listOf(CL_EQ, temp, am.ik.rontolisp.LispTrue.INSTANCE), am.ik.rontolisp.LispNil.INSTANCE, temp)
+					: temp;
+			LispVal dispatch = listOf(dispatchSymbol(WRITE_STRING_DISPATCH, ctx), result, stream);
 			LispVal wrote = startsFresh == null
 					? listOf(ReaderSymbols.PROGN, dispatch, am.ik.rontolisp.LispNil.INSTANCE)
 					: listOf(ReaderSymbols.PROGN, listOf(ReaderSymbols.IF, startsFresh,
-							listOf(dispatchSymbol(FRESH_LINE_DISPATCH, ctx), temp), am.ik.rontolisp.LispNil.INSTANCE),
+							listOf(dispatchSymbol(FRESH_LINE_DISPATCH, ctx), stream), am.ik.rontolisp.LispNil.INSTANCE),
 							dispatch, am.ik.rontolisp.LispNil.INSTANCE);
 			LispVal tested = listOf(ReaderSymbols.IF, temp, wrote, result);
 			LispVal bindResult = listOf(ReaderSymbols.LET,
@@ -1130,6 +1153,23 @@ public final class GrayStreamsLibrary {
 					bindResult);
 		}
 		return null;
+	}
+
+	/**
+	 * Whether the call writes to a possible instance with a form made after this pass,
+	 * which spells the write-string dispatch itself where the program carries it
+	 * ({@code ClosRegistry.textWriter}): the text {@code print-unreadable-object} puts
+	 * around its body, a {@code formatter}'s, and {@code print-object}'s system method's.
+	 */
+	private static boolean writesTextMadeLater(String opName, List<LispVal> parts, RewriteContext ctx) {
+		return switch (opName) {
+			case LispNames.PRINT_UNREADABLE_OBJECT ->
+				parts.size() >= 2 && parts.get(1) instanceof am.ik.rontolisp.LispCons spec && spec.isProperList()
+						&& mayDispatch(spec.toList(), 1, ctx.standardOutput());
+			case LispNames.PRINT_OBJECT -> mayDispatch(parts, 2, ctx.standardOutput());
+			case LispNames.FORMATTER, LispNames.FMT_APPLY -> true;
+			default -> false;
+		};
 	}
 
 	/**

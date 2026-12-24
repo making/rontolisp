@@ -136,9 +136,16 @@ public final class WasmDeadEnds {
 		return left;
 	}
 
-	// All of them until a path back is found: one that does nothing but call itself has
-	// none.
-	private static BitSet never(@Nullable WasmBodyTree[] trees, WasmFrameEnds.Context context, int threads) {
+	/**
+	 * The functions that never return: all of them until a path back is found, so that
+	 * one that does nothing but call itself is one.
+	 * @param trees the bodies, measured; null for one the code model does not read, which
+	 * is taken to return
+	 * @param context the module
+	 * @param threads the threads to spread them over
+	 * @return the functions, by index
+	 */
+	static BitSet never(@Nullable WasmBodyTree[] trees, WasmFrameEnds.Context context, int threads) {
 		int imported = context.imported();
 		BitSet never = new BitSet();
 		for (int d = 0; d < trees.length; d++) {

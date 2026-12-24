@@ -4654,6 +4654,14 @@ cases:
         (import 'csq-home-symbol made)
         (shadowing-import 'csq-none::car made)
         (csq-under made '(cdr csq-home-symbol csq-none::car)))
+      ;; A parameter and progv bind the package as let does: for what runs below them, an
+      ;; assignment inside included, and no longer. A let's inits are read outside it.
+      (defun csq-below () (print '(car csq-home-symbol)))
+      (let ((none (find-package :csq-none)) (plain (find-package :csq-plain)))
+        ((lambda (*package*) (csq-below) (setq *package* none) (csq-below)) plain)
+        (progv '(*package*) (list none) (csq-below))
+        (let ((*package* none) (outside (prin1-to-string 'csq-home-symbol))) (print outside))
+        (csq-below))
       ;; A bit vector prints #*bits in a package of its own, as in cl-user.
       (in-package :csq-plain)
       (print (list #*101 (bit-and #*1100 #*1010)))
@@ -4689,6 +4697,11 @@ cases:
       (COMMON-LISP:CAR COMMON-LISP-USER::CSQ-HOME-SYMBOL :KW COMMON-LISP:NIL COMMON-LISP:T CSQ-NONE::CAR)
       (CAR CDR COMMON-LISP-USER::CSQ-HOME-SYMBOL NIL CSQ-NONE::CAR)
       (COMMON-LISP:CDR CSQ-HOME-SYMBOL CAR)
+      (CAR COMMON-LISP-USER::CSQ-HOME-SYMBOL)
+      (COMMON-LISP:CAR COMMON-LISP-USER::CSQ-HOME-SYMBOL)
+      (COMMON-LISP:CAR COMMON-LISP-USER::CSQ-HOME-SYMBOL)
+      "CSQ-HOME-SYMBOL"
+      (CAR CSQ-HOME-SYMBOL)
       (#*101 #*1000)
   - name: expansion-time-read-homes-in-the-macro-package
     source: |
@@ -13946,6 +13959,9 @@ cases:
       (print (handler-case (close 1) (error () :not-a-stream)))
       (defmethod close ((x pord-closable) &key abort) (declare (ignore abort)) :closed)
       (print (close *pord-closable*))
+      ;; The default form of any lambda list is a call too.
+      (print (destructuring-bind (&optional (c (close *pord-closable*))) nil c))
+      (print (restart-case (invoke-restart 'pord-r) (pord-r (&optional (c (close *pord-closable*))) c)))
     expected: |
       :PORD-INIT
       :PORD-SUBCLASS
@@ -14015,6 +14031,8 @@ cases:
       :THREE
       :PORD-BUILTIN
       :NOT-A-STREAM
+      :CLOSED
+      :CLOSED
       :CLOSED
   - name: clos-defmethod-bit-vector-specializer
     source: |
@@ -15939,6 +15957,11 @@ cases:
       (print (merge 'vector (vector 1 3) (vector 2 4) #'<))
       (print (merge 'string "ac" "bd" #'char<))
       (print (merge 'list (list '(1 a)) (list '(1 b) '(2 c)) #'< :key #'car))
+      (deftype ci-ssx-octets () '(vector (unsigned-byte 8)))
+      (print (mapcar (lambda (type)
+                       (handler-case (merge type (list 1) (list 2) #'<)
+                         (type-error (e) (list :type-error (type-error-datum e)))))
+                     '(ci-ssx-octets cons fixnum t nil)))
       (print (funcall #'tree-equal '(1 2) '(1 2)))
       ; tree-equal walks the CDR direction with a loop, so two long flat lists
       ; do not recurse once per element.
@@ -15963,6 +15986,7 @@ cases:
       #(1 2 3 4)
       "abcd"
       ((1 A) (1 B) (2 C))
+      (#(1 2) (1 2) (:TYPE-ERROR FIXNUM) (:TYPE-ERROR T) (:TYPE-ERROR NIL))
       T
       T
   - name: cons-tree-prelude-long-lists
@@ -20767,6 +20791,24 @@ cases:
         (finish-output gow-s)
         (clear-output gow-s)
         (print (slot-value gow-s 'gow-acc)))
+      ; So do the writes no source spells: the text around the body of
+      ; print-unreadable-object, a formatter's, the one print-object's system
+      ; method makes, warn's report as a function value, and time's.
+      (defclass gow-thing () ())
+      (let ((gow-s (make-instance 'gow-col)))
+        (print-unreadable-object ((make-instance 'gow-thing) gow-s :type t) (princ "b" gow-s))
+        (print-unreadable-object (12 gow-s) (princ "c" gow-s))
+        (let ((*standard-output* gow-s))
+          (print-unreadable-object ((make-instance 'gow-thing) nil :type t))
+          (print-unreadable-object (12 t))
+          (terpri t))
+        (print (funcall (formatter " ~a ~s ") gow-s 'a "x" 'left) gow-s)
+        (print-object 'abc gow-s)
+        (let ((*error-output* gow-s)) (funcall #'warn "w~a" 1))
+        (print (slot-value gow-s 'gow-acc)))
+      (let ((gow-s (make-instance 'gow-col)))
+        (print (list (let ((*standard-output* gow-s)) (time (+ 1 2)))
+                     (search "Elapsed" (slot-value gow-s 'gow-acc)))))
       ; A broadcast stream is prelude Lisp over the same protocol, so it gained
       ; the line operators for free, and fresh-line on one asks its component.
       (print (with-output-to-string (gow-o)
@@ -20783,6 +20825,11 @@ cases:
       l
       7
       f1"
+      #<>
+      "#<GOW-THING b>#<c>#<GOW-THING> A \"x\" (LEFT)
+      ABCWARNING: w1
+      "
+      (3 2)
       "a
       b
       :C
@@ -24494,19 +24541,23 @@ cases:
     source: |
       ;; coalton-impl/entry shadows compile and defines its own; cl's stays defined, in
       ;; this program and in every case around it that calls it.
-      (defpackage :ci-own-compile (:use :cl) (:shadow #:compile #:macroexpand-1))
+      (defpackage :ci-own-compile (:use :cl) (:shadow #:compile #:macroexpand-1 #:intern))
       (in-package :ci-own-compile)
       (defun compile (x) (list :own x))
       (print (list (compile 1) (funcall (cl:compile nil '(lambda (y) (+ y 1))) 41)))
+      ;; Its own intern takes no package; cl's reads the current one.
+      (defun intern (x) (list :own x))
+      (print (list (intern "A") (mapcar #'intern '("B")) (package-name (symbol-package (cl:intern "C")))))
       ;; Its own macroexpand-1, which nothing defines, is undefined, and asking for it
       ;; leaves cl's alone (cl-environments' cl-overrides): the interpreter loaded the
       ;; compiled programs' stand-in for the member name, over cl's.
-      (print (handler-case (funcall (intern "MACROEXPAND-1" :ci-own-compile) '(when t 1))
+      (print (handler-case (funcall (cl:intern "MACROEXPAND-1" :ci-own-compile) '(when t 1))
                (undefined-function (c) (cell-error-name c))))
       (print (cl:macroexpand-1 '(when t 1)))
       (in-package :cl-user)
     expected: |
       ((:OWN 1) 42)
+      ((:OWN "A") ((:OWN "B")) "CI-OWN-COMPILE")
       MACROEXPAND-1
       (IF T 1 NIL)
   - name: a-cons-walk-refuses-the-values-that-are-no-cons
@@ -24783,6 +24834,9 @@ cases:
         (print (coerce (map ty #'1+ '(1 2 3)) 'list)))
       (let ((ty (car (list 'list))))
         (print (map ty #'1+ #(1 2 3))))
+      (deftype ci-mc-octets () '(vector (unsigned-byte 8)))
+      (let ((ty (car (list 'ci-mc-octets))))
+        (print (map ty #'1+ '(1 2 3))))
       ;; package-name: the name STRING of a package designator, resolved
       ;; through find-package (dbi's connection-driver-type reads
       ;; (package-name (symbol-package (type-of conn))))
@@ -24823,6 +24877,7 @@ cases:
       (NIL M G)
       (2 3 4)
       (2 3 4)
+      #(2 3 4)
       "COMMON-LISP-USER"
       "KEYWORD"
       :FROM-OWNER
@@ -33426,10 +33481,20 @@ cases:
   - name: getf
     source: |
       (print (getf '(:a 1 :b 2) :b)) (print (getf '(:a 1) :x)) (print (funcall #'getf '(:x 10 :y 20) :y))
+      ;; The first key that is the indicator, never a value.
+      (print (list (getf '(nil 7) nil 'd) (getf '(:a :b :b 2) :b 'd) (getf '(:a 1 :a 2) :a 'd)
+                   (getf (list "a" 1) (copy-seq "a") 'd)))
+      ;; The list is read as far as the key it finds; a tail that is no list is a type-error.
+      (defun ci-getf-read (plist key)
+        (list (handler-case (getf plist key 'd) (type-error (e) (list 'type-error (type-error-datum e))))
+              (handler-case (funcall #'getf plist key 'd) (type-error () 'type-error))))
+      (print (append (ci-getf-read '(:a 1 . :b) :a) (ci-getf-read '(:a 1 . :b) :b) (ci-getf-read 5 :a)))
     expected: |
       2
       NIL
       20
+      (7 2 1 D)
+      (1 1 (TYPE-ERROR :B) TYPE-ERROR (TYPE-ERROR 5) TYPE-ERROR)
   - name: remove-duplicates
     source: |
       (print (remove-duplicates '(1 2 1 3))) (print (remove-duplicates '(1 2 3))) (print (funcall #'remove-duplicates '(a b a a c)))
@@ -35799,6 +35864,14 @@ cases:
       (terpri)
       (let ((n 0)) (getf '(:a 1) :b (setq n 1)) (princ n))
       (terpri)
+      ;; A (return) in an argument leaves the program's block.
+      (princ (block nil (list (getf '(:a 1) :b (return :left)))))
+      (terpri)
+      ;; As a place: its subforms once and in order, the default too, then the value.
+      (let ((i 0) (v (vector nil (list :a 1))))
+        (setf (getf (aref v (incf i)) :b (incf i)) (incf i 10))
+        (princ (list i v)))
+      (terpri)
       (princ (rassoc-if #'consp '((1 . 2) (3 4 . 5))))
       (terpri)
       (princ (funcall #'rassoc-if #'consp '((1 . 2) (3 4 . 5))))
@@ -35810,6 +35883,8 @@ cases:
       NONE
       1
       1
+      LEFT
+      (12 #(NIL (B 12 A 1)))
       (3 4 . 5)
       (3 4 . 5)
   - name: string-trim-list-character-bag
@@ -41728,6 +41803,28 @@ standalone:
       EQL
       #(5 5)
       EQ
+  - name: intern-reads-a-package-the-program-only-binds
+    source: |
+      ;; Standalone: the corpus switches packages, which alone makes a one-argument intern
+      ;; read the current one.
+      (defpackage :ipb (:use :cl) (:export #:out))
+      (defmacro ipb-quote (name) (list 'quote (intern name)))
+      (defstruct (ipb-node (:constructor ipb-node (&optional (name (intern "SLOT"))))) name)
+      (defun ipb-homes (make)
+        (mapcar (lambda (symbol) (package-name (symbol-package symbol)))
+                (list (funcall make "NEW") (intern "CAR") (car (mapcar #'intern '("MAPPED"))) (gentemp) (gentemp "IPB-")
+                      (eval (list 'ipb-quote "EVALUATED")) (ipb-node-name (ipb-node))
+                      (destructuring-bind (&optional (name (intern "DEFAULTED"))) nil name))))
+      (let ((*package* (find-package :ipb)))
+        (print (ipb-homes (lambda (name) (intern name))))
+        (print (eq (find-symbol "OUT") 'ipb:out)))
+      (print (ipb-homes (lambda (name) (intern name))))
+      (print (find-symbol "OUT"))
+    stdout: |
+      ("IPB" "COMMON-LISP" "IPB" "IPB" "IPB" "IPB" "IPB" "IPB")
+      T
+      ("COMMON-LISP-USER" "COMMON-LISP" "COMMON-LISP-USER" "COMMON-LISP-USER" "COMMON-LISP-USER" "COMMON-LISP-USER" "COMMON-LISP-USER" "COMMON-LISP-USER")
+      NIL
   - name: a-defun-written-through-a-name-held-as-a-value
     source: |
       ;; Standalone: nothing here evaluates data, so a function can be written only by a name
@@ -42024,6 +42121,11 @@ standalone:
       (print (eval '(multiple-value-list (values 1 2))))
       (print (eval '(case 1 (1 'one))))
       (print (eval '(prog1 1 2)))
+      ;; A macro of the program, spelled bare in the package it is of.
+      (defpackage :em-pkg (:use :cl))
+      (in-package :em-pkg)
+      (defmacro em-m (x) `(list :m ,x))
+      (print (eval (list 'em-m 1)))
     stdout: |
       1
       2
@@ -42036,6 +42138,7 @@ standalone:
       (1 2)
       ONE
       1
+      (:M 1)
   - name: eval-reaches-what-a-macro-expands-to
     source: |
       ;; Standalone: what the rows here reach beyond themselves comes along by name.
@@ -42151,6 +42254,67 @@ standalone:
       ((K 1) INTEGER)
       ("a" "b")
       2
+  - name: eval-of-a-stream-operator-reaches-a-gray-stream
+    source: |
+      ;; Standalone: the corpus names every operator as a value, which routes them all, and
+      ;; defines a close method.
+      (defclass egs-out (rontolisp:fundamental-character-output-stream) ((egs-log :initform "")))
+      (defmethod rontolisp:stream-write-string ((s egs-out) text &optional start end)
+        (setf (slot-value s 'egs-log)
+              (concatenate 'string (slot-value s 'egs-log) (subseq text start end)))
+        text)
+      (defclass egs-in (rontolisp:fundamental-character-input-stream)
+        ((egs-chars :initform (coerce (format nil "ab cd~%efg") 'list))))
+      (defmethod rontolisp:stream-read-char ((s egs-in))
+        (or (pop (slot-value s 'egs-chars)) :eof))
+      (defvar *egs* nil)
+      (dolist (form '((print-unreadable-object (1 *egs*) (princ "b" *egs*))
+                      (print-unreadable-object ((make-instance 'egs-in) *egs* :type t) (princ 5 *egs*))
+                      (princ "a" *egs*) (prin1 "a" *egs*) (print 5 *egs*) (write 5 :stream *egs*)
+                      (write-char #\a *egs*) (write-string "abc" *egs*)
+                      (write-string "abc" *egs* :start 1) (write-line "abc" *egs* :end 1)
+                      (write-sequence "abc" *egs* :start 2) (terpri *egs*)
+                      (format *egs* "~a" 5) (funcall (formatter "~a") *egs* 5) (print-object 5 *egs*)
+                      (let ((*standard-output* *egs*))
+                        (prin1 5) (format t "~a" 6) (print-unreadable-object (1 nil)) (write-line "x"))
+                      (let ((*error-output* *egs*)) (warn "w~a" 1))
+                      (with-open-stream (s *egs*) (prin1 5 s))
+                      (close *egs*)))
+        (setq *egs* (make-instance 'egs-out))
+        (print (list (car form) (eval form) (slot-value *egs* 'egs-log))))
+      (setq *egs* (make-instance 'egs-in))
+      (print (eval '(list (read-char *egs*) (peek-char nil *egs*) (read-char-no-hang *egs*)
+                          (unread-char #\b *egs*) (read-char *egs*) (peek-char t *egs*) (read-line *egs*)
+                          (let ((b (make-string 2))) (list (read-sequence b *egs*) b))
+                          (read-char *egs* nil :eof) (read-char *egs* nil :eof))))
+      (print (eval '(let ((*standard-input* (make-instance 'egs-in))) (list (read-char) (read-line)))))
+    stdout: |
+      (PRINT-UNREADABLE-OBJECT NIL "#<b>")
+      (PRINT-UNREADABLE-OBJECT NIL "#<EGS-IN 5>")
+      (PRINC "a" "a")
+      (PRIN1 "a" "\"a\"")
+      (PRINT 5 "5
+      ")
+      (WRITE 5 "5")
+      (WRITE-CHAR #\a "a")
+      (WRITE-STRING "abc" "abc")
+      (WRITE-STRING "abc" "bc")
+      (WRITE-LINE "abc" "a
+      ")
+      (WRITE-SEQUENCE "abc" "c")
+      (TERPRI NIL "
+      ")
+      (FORMAT NIL "5")
+      (FUNCALL NIL "5")
+      (PRINT-OBJECT 5 "5")
+      (LET "x" "56#<>x
+      ")
+      (LET NIL "WARNING: w1
+      ")
+      (WITH-OPEN-STREAM 5 "5")
+      (CLOSE T "")
+      (#\a #\b #\b NIL #\b #\c "cd" (2 "ef") #\g :EOF)
+      (#\a "b cd")
   - name: a-standard-condition-a-program-signals-reports-with-no-control
     source: |
       ;; Standalone: the corpus's computed datums turn off the narrowing that decides,
@@ -42200,6 +42364,10 @@ standalone:
       (print (handler-case (open-stream-p (make-cin-t)) (type-error () :type-error)))
       (print (close (make-synonym-stream '*standard-output*)))
       (print (close (make-string-output-stream)))
+      ;; As a function value too.
+      (print (list (funcall #'close (make-instance 'cin-s)) (mapcar 'close (list (make-instance 'cin-s)))
+                   (funcall #'close (make-instance 'cin-s) :abort t)
+                   (handler-case (funcall #'close (make-instance 'cin-o)) (type-error () :type-error))))
     stdout: |
       (T T)
       :TYPE-ERROR
@@ -42207,6 +42375,7 @@ standalone:
       :TYPE-ERROR
       T
       T
+      (T (T) T :TYPE-ERROR)
   - name: stream-operators-refuse-a-non-stream-in-a-program-with-no-stream
     source: |
       ;; Standalone: no stream can be built here, so no stream value, no Gray dispatch and no
@@ -42696,6 +42865,58 @@ standalone:
       (#(1) (UNSIGNED-BYTE 8))
       ("A" CHARACTER)
       (#(2) T)
+  - name: map-to-a-computed-type-in-a-program-computing-no-other
+    source: |
+      ;; Standalone: elsewhere the concatenated corpus computes the type of a coerce or a
+      ;; typep, whose run-time dispatch hides a call to it this program must not make.
+      (deftype mc-octets () '(vector (unsigned-byte 8)))
+      (deftype mc-text () 'string)
+      (deftype mc-pair () 'list)
+      (deftype mc-empty () 'null)
+      (deftype mc-small () '(integer 0 10))
+      (defun mc-line (v) (format t "~S~%" v))
+      (defun mc-inc (type list) (map type #'1+ list))
+      ;; map to a type computed at run time
+      (mc-line (mapcar (lambda (type) (mc-inc type '(1 2)))
+                       '(mc-octets mc-pair vector (vector t 2) (simple-array (unsigned-byte 16) (*)) (cons integer list))))
+      (mc-line (mapcar (lambda (type) (map type #'char-upcase "ab")) '(mc-text string (string 2) (vector character))))
+      (mc-line (let* ((s (map (car (list 'string)) #'char-upcase "ab")) (same s)) (setf (char same 0) #\z) s))
+      (mc-line (mapcar (lambda (type) (map type #'- '(1 0) #(0 0))) '(bit-vector (vector bit 2))))
+      (mc-line (map (type-of #*01) #'- #*11 #*10))
+      (mc-line (mapcar (lambda (type) (mc-inc type nil)) '(null mc-empty list vector)))
+      ;; nil calls the function for its effect
+      (let ((seen nil))
+        (mc-line (list (map (car (list nil)) (lambda (x) (push x seen)) #(1 2)) seen)))
+      ;; a type naming no sequence is a type-error over it
+      (dolist (type '(fixnum mc-small mc-unknown t (or list vector) (integer 0 5)))
+        (mc-line (handler-case (mc-inc type '(1)) (type-error (e) (type-error-datum e)))))
+      (mc-line (handler-case (map (car (list 'string)) #'identity '(1)) (type-error (e) (type-error-datum e))))
+      ;; a literal compound type of a list or a string, and of neither
+      (mc-line (list (map '(string 1) #'char-upcase "a") (map '(cons integer null) #'1+ #(1))
+                     (handler-case (map '(or list vector) #'1+ '(1)) (type-error () :type-error))))
+      ;; coerce to a literal type that is no sequence's
+      (mc-line (list (coerce 5 '(integer 0 10)) (coerce 5 '(or integer string)) (coerce 5 't)
+                     (= 1 (coerce 1 '(double-float 0d0 2d0))) (coerce '(1 0) '(bit-vector))))
+      (mc-line (list (handler-case (coerce 50 '(integer 0 10)) (error () :error))
+                     (handler-case (coerce 5 '(or null string)) (error () :error))))
+    stdout: |
+      (#(2 3) (2 3) #(2 3) #(2 3) #(2 3) (2 3))
+      ("AB" "AB" "AB" "AB")
+      "zB"
+      (#*10 #*10)
+      #*01
+      (NIL NIL NIL #())
+      (NIL (2 1))
+      FIXNUM
+      MC-SMALL
+      MC-UNKNOWN
+      T
+      (OR LIST VECTOR)
+      (INTEGER 0 5)
+      1
+      ("A" (2) :TYPE-ERROR)
+      (5 5 5 T #*10)
+      (:ERROR :ERROR)
   - name: uncaught-defmethod-lambda-list-refusal
     source: |
       ;; A handler-case anywhere puts the wasm module in EH mode, where an uncaught
@@ -43720,7 +43941,8 @@ standalone:
       (deftype ptd-tuple (&rest types)
         `(and list ,(reduce (lambda (e acc) `(cons ,e ,acc)) types :from-end t :initial-value 'null)))
       (deftype ptd-alist (&optional (k '*) (v '*)) `(ptd-list (cons ,k ,v)))
-      (defun ptd-tp (x ty) (typep x ty))
+      ;; the environment argument leaves the type computed
+      (defun ptd-tp (x ty) (typep x ty nil))
       (print (list (typep '(1 2) '(ptd-list integer)) (typep 3 '(ptd-list integer)) (typep '(1) '(ptd-list))
                    (typep (vector 1 2) '(ptd-vec 2)) (typep (vector 1 2 3) '(ptd-vec 2))
                    (typep 'a '(ptd-non-nil symbol)) (typep nil '(ptd-non-nil symbol)) (typep nil 'ptd-non-nil)

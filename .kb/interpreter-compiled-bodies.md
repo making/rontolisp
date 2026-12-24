@@ -95,7 +95,7 @@ The compiler runs and expands nothing. It reads what the walk left on the forms 
 
 The special forms `evalCons` runs itself are compiled from its arms: `quote`, `if` (a
 `DispatchChain` included: each shape combination's tests and arms compiled when met), `let`
-(`lexicalLet`'s, and `evalLetIn`'s for a special or `*package*` binding: its layout made from the
+(`lexicalLet`'s, and `evalLetIn`'s for a special binding: its layout made from the
 names proclaimed special at the compile, re-checked when a proclamation moves their epoch),
 `progn`, `setq` (a free name the walk's way, through a global symbol macro too), `function`,
 `lambda`, `block`/`%block`, `return-from`, `return`, `while`, `tagbody`, `go`, `unwind-protect`,

@@ -377,7 +377,8 @@ array.
 - Size: the check and the copy are 0.3 to 0.5 KB of a component whose `fetch` takes options at
   `--optimize=size`, 0.8 to 1.1 KB at the default (`gzip -9` up to 0.3), nearly all of it the
   `typep` spelled out where it stands. Where every call names the URL alone, `(getf nil ...)` folds
-  them and the method's check away; a `getf` helper of the library's own stops the fold (+0.3 KB).
+  them and the method's check away; a `getf` helper of the library's own stops the fold (+0.3 KB), the
+  compiler's shared one does not ([getf-runtime.md](getf-runtime.md)).
 
 **`--host-fetch` and `--native` hand the host the body's octets BESIDE the request JSON**
 (`%host-fetch-octets`, an `:octets` argument, whichever the body boundary); the record's `body` says

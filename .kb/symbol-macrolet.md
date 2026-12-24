@@ -41,8 +41,10 @@ Consumers: trivia `match`, dbi `driver.lisp`, mito `core/type.lisp`.
   ([declarations-type-checks.md](declarations-type-checks.md), "An eval-when's position").
 - Wiring: evaluator case, `Jvm/WasmExprCompiler.compileCons`, `FreeVarAnalyzer`,
   `rewriteLocalCalls`, `expandBuiltinMacro`.
-- Lite: `defmethod` `&optional`/`&key` defaults are unwalked; a special-variable name is substituted
-  anyway.
+- Lite: `defmethod` `&optional`/`&key` defaults are unwalked, and so are a `destructuring-bind`
+  pattern's and a `restart-case` clause's (`(symbol-macrolet ((v (f))) (destructuring-bind
+  (&optional (x v)) nil x))` finds `V` unbound on every backend, 2026-12-24); a special-variable
+  name is substituted anyway.
 
 ## `macroexpand` through `&environment`
 
