@@ -106,9 +106,7 @@ final class WasmLambdaCompiler {
 		// lambda is only ever reached through a dispatcher, so its case must stay --
 		// but only when some emitted body actually builds the closure.
 		ctx.noteFunctionValue(funcId);
-		// funcId
-		ctx.writer.write(Instruction.I32_CONST);
-		ctx.writer.writeSignedLeb128(funcId);
+		WasmValueNumbers.write(ctx.writer, funcId, ctx.lateFuncIds);
 
 		// Build env as cons list of cells for captured variables
 		if (freeVarList.isEmpty()) {

@@ -296,6 +296,12 @@ final class WasmArrayCompiler {
 	}
 
 	/**
+	 * The most function values one {@code array.new_fixed} of a vector takes at the size
+	 * levels.
+	 */
+	private static final int FUNCTION_RUN = 256;
+
+	/**
 	 * {@code (vector e...)}: the general rank-1 array {@link #compileMake} builds for
 	 * {@code (make-array n)}, its storage made by {@code array.new_fixed} over the
 	 * elements rather than stored one {@code aset} at a time, and the array around it by
@@ -304,8 +310,10 @@ final class WasmArrayCompiler {
 	 * elements are one {@code array.new_fixed}; a longer call's are put into an
 	 * {@code array.new_default} a run at a time ({@code _vec_put}), so the operand stack
 	 * never holds more than a run's elements across their calls (the quoted list's
-	 * reason, {@code .kb/quoted-data.md}). An argument that can suspend never sits on the
-	 * stack: {@link WasmAwaitNormalizer} has hoisted it into a binding.
+	 * reason, {@code .kb/quoted-data.md}); at the size levels a run of function values is
+	 * {@link #FUNCTION_RUN} long, being one call in the finished module. An argument that
+	 * can suspend never sits on the stack: {@link WasmAwaitNormalizer} has hoisted it
+	 * into a binding.
 	 * @param cons the vector call
 	 * @param ctx the compile context
 	 */
@@ -313,7 +321,11 @@ final class WasmArrayCompiler {
 		List<LispVal> parts = cons.toList();
 		List<LispVal> elements = parts.subList(1, parts.size());
 		int n = elements.size();
-		int run = WasmQuoteCompiler.QUOTED_RUN;
+		// Function values one array.new_fixed holds have consecutive numbers, which
+		// am.ik.wasm.WasmCountedArrays makes one call of.
+		boolean counted = ctx.optimize.prefersSizeOverSpeed()
+				&& elements.stream().allMatch(WasmArrayCompiler::isLambda);
+		int run = counted ? FUNCTION_RUN : WasmQuoteCompiler.QUOTED_RUN;
 		if (n <= run) {
 			for (LispVal element : elements) {
 				WasmExprCompiler.compileExpr(element, ctx);
@@ -336,6 +348,12 @@ final class WasmArrayCompiler {
 			}
 		}
 		callFixed(ctx, WasmLispCompiler.FUNC_BULK_BASE + WasmBulkRuntimeBuilder.VEC_OF);
+	}
+
+	private static boolean isLambda(LispVal form) {
+		return form instanceof LispCons cons && cons.car() instanceof LispSymbol head
+				&& (LispNames.LAMBDA.equals(head.name()) || LispNames.FUNCTION.equals(head.name())
+						&& cons.cdr() instanceof LispCons rest && isLambda(rest.car()));
 	}
 
 	// array.new_fixed TYPE_HASH_BUCKETS over the top `count` values.

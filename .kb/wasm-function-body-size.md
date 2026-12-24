@@ -187,7 +187,9 @@ assign a global inside an async body -- the `usesEval` mirror a plain defun alre
 The SPREAD dispatcher (`WasmRuntimeBuilder.buildDispatch(..., spread = true, ...)`, what
 `_apply` calls) is a `br_table` over EVERY callable, ~110 bytes per case, ~410 at its
 widest. Past `WasmRuntimeBuilder.DISPATCH_PAGE_BUDGET_BYTES` (128 KiB, half the bound) it
-is emitted as a TREE keyed on successive 8-bit digits of the funcId, ~256 cases per leaf,
+is emitted as a TREE keyed on successive 8-bit digits of the callee's number (its funcId, or
+the one [optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "The numbers
+of the function values", gives it), ~256 cases per leaf,
 so **the body no longer depends on the function count** — one extra call per level.
 - **Pages are appended after EVERY other function**, so no index moves and a program
   needing none is byte-for-byte unchanged (`.kb/wasm-callable-arity.md`).
@@ -196,12 +198,13 @@ so **the body no longer depends on the function count** — one extra call per l
 - **Two gates page a ladder: its body past 128 KiB, or more than
   `DISPATCH_FLAT_MAX_CASES` (1,024) callables, 512 for the spread one** -- every other
   ladder stays one body, one call deep on the `funcall`/`mapcar`/`sort` path, at every
-  `--optimize` level. Both shrink with the cases, so a ladder `narrowLadders` rebuilds never
-  needs more pages than its first build placed. Pinned by
+  `--optimize` level. A ladder `narrowLadders` builds again over the numbers of the values
+  left has the page slots any of those values could need (`maxDispatchPages`), not the pages of
+  its first build, whose digits are the funcIds'. Pinned by
   `WasmDispatchPagingTest#aLadderIsFlatUpToItsCaseBound`.
 - **At the size levels a ladder past the case bound is one body where a table takes its
   cases** (`buildDispatch`'s `tabled`): where the compiler plans the table by funcId
-  (`calleesFitTable`;
+  (`WasmKeyedCallees.fits`;
   [optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "The callees
   of function values, a table by funcId") and at most 64 callees of a rest list or
   optional parameters are left for the dispatcher to select
@@ -428,7 +431,7 @@ module global. At the corpus's 8,099 ids (2026-11-04, unnamed `_func_341` then):
 the component, 261,672 on Preview 1, so `requireRunnableModule` refused both `--component` legs and
 ~2,600 cases never ran. The JVM's `_funcrefs` was already a table.
 
-It is now one array indexed by funcId, allocated by its first call and held in one quoted-data
+It is now one array indexed by the value's number, allocated by its first call and held in one quoted-data
 global (`QuoteGlobals.funcBoxTableIndex`): 82 bytes at any function count, O(1) at run time, and the
 per-box globals are gone. A static `#'f` site in such a module calls it, so a static site and a
 computed one still answer one object; a module without `_funcref` keeps one global per box, with no
