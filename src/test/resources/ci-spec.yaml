@@ -17491,12 +17491,24 @@ cases:
       (let ((ci-sm-n 10))
         (symbol-macrolet ((ci-sm-big (* ci-sm-n ci-sm-n)))
           (print (funcall (lambda () ci-sm-big)))))
+      ;; A local macro's definition sees the symbol macros around the macrolet.
+      (symbol-macrolet ((ci-sm-table '(:a (1 2) :b (3 4))) (ci-sm-k 5))
+        (macrolet ((ci-sm-row (key) "Doc." (declare (ignorable key)) `',(getf ci-sm-table key))
+                   (ci-sm-opt (&optional (k ci-sm-k) &aux (j (list ci-sm-k k))) `(list ,k ',j))
+                   (ci-sm-own (ci-sm-k) `(list ,ci-sm-k)))
+          (print (list (ci-sm-row :a) (ci-sm-row :b) (ci-sm-opt) (ci-sm-opt 1) (ci-sm-own ci-sm-k)))))
+      (symbol-macrolet ((ci-sm-names '(ci-sm-one ci-sm-two)))
+        (macrolet ((ci-sm-define () `(progn ,@(mapcar (lambda (n) `(defun ,n () ',n)) ci-sm-names))))
+          (ci-sm-define)))
+      (print (list (ci-sm-one) (ci-sm-two)))
     expected: |
       (1 42)
       2
       (99 2)
       ON
       100
+      ((1 2) (3 4) (5 (5 5)) (1 (5 1)) (5))
+      (CI-SM-ONE CI-SM-TWO)
   # A macro with a user setf expander is that expander's place (CLHS 5.1.2.7: the
   # expander before the macro), also as what a symbol macro names -- anaphora's slet,
   # whose IT is an internal-symbol-macrolet place. incf, push and pop read such a place
@@ -33538,9 +33550,16 @@ cases:
                (psetf last-cdr fresh
                       (cdr last-cdr) fresh)
                (list tail last-cdr)))
+      ;; A place that stores into several, or back through another (CLHS 5.1.2.2-5.1.2.4).
+      (print (let ((a 1) (b 2) (c 3)) (psetf (values a b) (floor 7 2) c a) (list a b c)))
+      (print (let ((x 0) (y 255) (z 1) (p nil) (q (list 1 2 3)))
+               (psetf (ldb (byte 4 0) x) 3 (mask-field (byte 4 0) y) x (the integer z) y (getf p :a) z (getf (cdr q) 2) 9)
+               (list x y z p q)))
     expected: |
       (2 1)
       ((2 3) (3))
+      (3 1 1)
+      (3 240 255 (:A 1) (1 2 9))
   - name: clos-reader-methods-dispatch-per-class
     source: |
       (defclass w1 () ((pad :initarg :pad) (size :initarg :size :accessor size)))
@@ -36199,19 +36218,33 @@ cases:
       (let ((x 1) (y 2)) (rotatef x y) (print (list x y)))
       (let ((a 1) (b 2) (c 3)) (rotatef a b c) (print (list a b c)))
       (let ((x (cons 1 2))) (rotatef (car x) (cdr x)) (print x))
+      (let ((a 1) (b 2) (c 3) (d 4) (e 5)) (rotatef (values a b) c (values d e)) (print (list a b c d e)))
+      (let ((i 0) (v (list 1 2 3 4)))
+        (rotatef (values (nth (incf i) v) (nth (incf i) v)) (values (nth (incf i) v) (car v)))
+        (print (list i v)))
     expected: |
       (2 1)
       (2 3 1)
       (2 . 1)
+      (3 NIL 4 1 2)
+      (3 (3 4 1 2))
   - name: shiftf
     source: |
       (let ((x 1) (y 2) (z 3)) (print (shiftf x y z 4)) (print (list x y z)))
       (let ((c (cons 1 2))) (print (shiftf (car c) 9)) (print c))
+      ;; A values place answers the values it had and takes those of the next place or form.
+      (let ((a 1) (b 2) (c 3))
+        (print (list (multiple-value-list (shiftf (values a b) (values b c) (floor 7 2))) a b c)))
+      (print (list (multiple-value-list (funcall (lambda () (let ((a 1) (b 2)) (shiftf (values a b) 3)))))
+                   (let ((a 1) (b 2)) (list (shiftf (values a b) 3) a b))
+                   (multiple-value-list (let ((a 1)) (values 8 9) (shiftf a (floor 7 2))))))
     expected: |
       1
       (2 3 4)
       1
       (9 . 2)
+      ((1 2) 2 3 1)
+      ((1 2) (1 3 NIL) (1))
   - name: slot-value-of-a-name-two-unrelated-classes-place-differently
     source: |
       (defclass other () ((filler :initarg :filler) (message :initarg :message :reader message)))
@@ -36252,9 +36285,21 @@ cases:
     source: |
       (let ((a 0) (b 0)) (setf (values a b) (values 1 2)) (print (list a b)))
       (let ((x 0)) (setf (the integer x) 5) (print x))
+      ;; The subforms of the places evaluate in front of the values, and once in a macro
+      ;; that reads and stores through another place.
+      (let ((i 0) (v (list 0 0 0)))
+        (setf (values (nth (incf i) v) (nth (incf i) v)) (values i i))
+        (print (list i v)))
+      (let ((i 0) (v (list 1 2 (list :k 5) nil)))
+        (incf (the fixnum (nth (1- (incf i)) v)))
+        (incf (ldb (byte (incf i) 0) (nth 1 v)))
+        (push 6 (getf (nth (incf i) v) :k))
+        (print (list (remf (nth (- (incf i) 2) v) :k) i v)))
     expected: |
       (1 2)
       5
+      (2 (0 2 2))
+      (T 4 (2 3 NIL (:K (6))))
   - name: symbolp-nil-and-t
     source: |
       (print (list (symbolp nil) (symbolp t) (symbolp 'foo) (symbolp "s") (symbolp 1)))
@@ -37516,6 +37561,12 @@ cases:
                             (:constructor make-ncd-s) (:print-object tag))
             a (b (incf k)) d (e k))))
       (print (list (ncd-boa 1) (ncd-s-d (ncd-boa 1)) (make-ncd-s) (ncd-s-e (make-ncd-s :b 0)) (make-ncd-s :b 1)))
+      ;; An initform that mentions another slot's name means the variable, not the slot.
+      (defvar ncd-size 10)
+      (defclass ncd-buffer () ((ncd-size :initarg :size :initform 1) (data :initform (list ncd-size) :reader ncd-data)))
+      (defstruct ncd-range (ncd-size 1) (end ncd-size))
+      (print (list (ncd-data (make-instance 'ncd-buffer)) (ncd-data (make-instance 'ncd-buffer :size 5))
+                   (make-ncd-range) (ncd-range-end (make-ncd-range :ncd-size 5))))
     expected: |
       (NIL NIL)
       ((0) 10 (1 20) NIL NCD-VALUED)
@@ -37524,6 +37575,7 @@ cases:
       (7 2 (7 1) 4 8 3 "5 of 8")
       ((3 9) (3 16) 1)
       (<6 (1 5)> ((1 5) NIL) <6 6> 6 <6 1>)
+      ((10) (10) #S(NCD-RANGE :NCD-SIZE 1 :END 10) 10)
   - name: literal-forms-handed-to-eval-or-compile-are-compiled-ahead
     source: |
       ;; A literal form handed to eval that the compiled eval cannot run, and a literal

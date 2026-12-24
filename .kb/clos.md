@@ -437,7 +437,10 @@ Three congruence rules:
   `&aux` section (access's `rem-arg-list-key-value`; ci-spec `lambda-list-extensions`).
 - **A defclass constructor tolerates extra initargs** (`&allow-other-keys`, a slot-less class
   included, `keywordConstructorShape`): an initarg an `initialize-instance` method declares is valid
-  (CLHS 7.1.2). ci-spec `defclass-default-initargs`.
+  (CLHS 7.1.2). ci-spec `defclass-default-initargs`. A parameter is named like its slot, a
+  structure's too, but for one a later initform mentions (`constructorVariables`): the initform means
+  the variable around the definition. A BOA constructor's parameters are visible to the initforms it
+  evaluates, as in SBCL 2.2.9. ci-spec `classes-and-methods-defined-below-the-top-level`.
 - **A bare `(call-next-method)` forwards the WHOLE original argument list** (`apply` over the
   `&rest`, injecting `%method-args`). **`&optional` needs more than the rest variable**: `&rest`
   binds what is left AFTER the optionals, so each optional is normalized to `(var init supplied-p)`
