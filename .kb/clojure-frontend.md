@@ -1171,6 +1171,16 @@ every body, the namespace's own some forty while `clojure.core.async` loads.
   `clojure.core.async`'s own go blocks analyzed in the image, paid once per pass by every
   program requiring it. Per namespace state the image keeps one mapping ("Macros"), without
   which `build-ns-map` was 7-10 s a call.
+- **What makes the second pass** (2026-12-24, the whole-program loop printing its misses over
+  the one-line probe): `redefMisses` alone, 922 function vars (ioc-macros 90, the core macros'
+  namespace 86, core.async 81, pprint 80, tools.reader 60, tools.analyzer 37, ...), no other
+  flag. `rootSetters` is on from the pre-scan of tools.reader's `reader_types.clj`, whose
+  `source-logging-push-back-reader` alters the root of a var it just made (`(doto (make-var)
+  (alter-var-root (constantly ...)))`, a `with-local-vars` var no site of the program names),
+  and under it every var site of a function called directly is a miss
+  (`ClojureVarLowering.varOfKey`): the mappings the image asks for, several hundred var sites
+  each though nothing of one joins the program ("Macros"), and tools.analyzer.jvm's `#'pass`
+  sets. The second pass then lowers all 922 through their value cells.
 - **Size of what uses none of it** (2026-12-24, against the tree before): `examples/clojure`'s
   `demo.clj`, `collections.clj`, `state.clj`, `text.clj`, `java-interop.clj` and `macros.clj`
   byte-identical as wasm P1 (`macros.clj` 580,955 B), `ring-hello.clj` as a component
