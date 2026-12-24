@@ -984,6 +984,17 @@ public final class BuiltinFunctionWrappers {
 	private static final Map<String, DispatchWrapper> PUSHBACK_WRAPPERS = pushbackWrappers();
 
 	/**
+	 * The helpers of the function values that are no catalog wrapper, or reach a stream
+	 * through a lowering of their own: {@code close}'s twin
+	 * ({@code FunctionValueWrappers}), {@code warn}'s report ({@code %warn}) and
+	 * {@code print-object}'s system method ({@code ClosRegistry.textWriter}).
+	 */
+	private static final Map<String, List<String>> GRAY_HELPERS_BESIDE_THE_CATALOG = Map.of(LispNames.CLOSE,
+			List.of(rontolispInternal("%GRAY-CLOSE-DISPATCH")), LispNames.WARN,
+			List.of(LispNames.GRAY_WRITE_LINE_DISPATCH), LispNames.PRINT_OBJECT,
+			List.of(LispNames.GRAY_WRITE_STRING_DISPATCH));
+
+	/**
 	 * The dispatch helpers a function value of the operator calls in a program carrying
 	 * the Gray protocol, by their names in {@code gray.lisp}; empty for an operator with
 	 * no Gray twin.
@@ -992,7 +1003,17 @@ public final class BuiltinFunctionWrappers {
 	 */
 	public static List<String> grayDispatchHelpers(String name) {
 		DispatchWrapper gray = GRAY_WRAPPERS.get(name);
-		return gray == null ? List.of() : gray.helpers();
+		return gray == null ? GRAY_HELPERS_BESIDE_THE_CATALOG.getOrDefault(name, List.of()) : gray.helpers();
+	}
+
+	/**
+	 * The operators with {@link #grayDispatchHelpers}.
+	 * @return their names, sorted
+	 */
+	public static java.util.SortedSet<String> grayOperators() {
+		java.util.SortedSet<String> operators = new java.util.TreeSet<>(GRAY_WRAPPERS.keySet());
+		operators.addAll(GRAY_HELPERS_BESIDE_THE_CATALOG.keySet());
+		return operators;
 	}
 
 	private static Map<String, DispatchWrapper> grayWrappers() {
@@ -1095,7 +1116,7 @@ public final class BuiltinFunctionWrappers {
 		String writeString = rontolispInternal("%GRAY-WRITE-STRING-DISPATCH");
 		String freshLine = rontolispInternal("%GRAY-FRESH-LINE-DISPATCH");
 		table.put(LispNames.FORMAT,
-				new DispatchWrapper(List.of(writeString, freshLine), formatWrapper(writeString, freshLine)));
+				new DispatchWrapper(List.of(writeString, freshLine), grayFormatWrapper(writeString, freshLine)));
 		return java.util.Collections.unmodifiableMap(table);
 	}
 
@@ -2751,20 +2772,29 @@ public final class BuiltinFunctionWrappers {
 	// string, anything else (the t designator or a stream handle) gets one write-string
 	// call and nil.
 	private static WrapperDef formatWrapper() {
-		return formatWrapper(LispNames.WRITE_STRING, LispNames.FRESH_LINE);
+		return formatWrapper(LispNames.WRITE_STRING, LispNames.FRESH_LINE, new LispSymbol("dest"));
+	}
+
+	// The Gray twin. The dispatch helpers read *standard-output*, which format's t is,
+	// where they are handed nil: their own t is *terminal-io*.
+	private static WrapperDef grayFormatWrapper(String writer, String freshLine) {
+		return formatWrapper(writer, freshLine,
+				callV(LispNames.IF, callV(LispNames.EQ_GENERAL, new LispSymbol("dest"), LispTrue.INSTANCE),
+						LispNil.INSTANCE, new LispSymbol("dest")));
 	}
 
 	// writer: the (writer string destination) call that writes the rendered text.
 	// freshLine: the (freshLine destination) call a ~& opening the control makes.
-	private static WrapperDef formatWrapper(String writer, String freshLine) {
+	// stream: the destination the two are handed.
+	private static WrapperDef formatWrapper(String writer, String freshLine, LispVal stream) {
 		LispSymbol strVar = new LispSymbol("__fmt_str");
 		LispVal rendered = am.ik.rontolisp.macro.FormatRenderer.callTo(new LispSymbol("ctrl"), new LispSymbol("r"),
 				new LispSymbol("dest"));
 		LispVal bindings = listToCons(List.of((LispVal) listToCons(List.of(strVar, rendered))));
-		LispVal writeForm = listToCons(List.of(new LispSymbol(LispNames.PROGN),
-				listToCons(List.of(new LispSymbol(LispNames.IF), call(LispNames.FMT_STARTS_FRESH, "ctrl"),
-						call(freshLine, "dest"), LispNil.INSTANCE)),
-				callV(writer, strVar, new LispSymbol("dest")), LispNil.INSTANCE));
+		LispVal writeForm = listToCons(List.of(
+				new LispSymbol(LispNames.PROGN), listToCons(List.of(new LispSymbol(LispNames.IF),
+						call(LispNames.FMT_STARTS_FRESH, "ctrl"), callV(freshLine, stream), LispNil.INSTANCE)),
+				callV(writer, strVar, stream), LispNil.INSTANCE));
 		LispVal ifForm = listToCons(
 				List.of(new LispSymbol(LispNames.IF), call(LispNames.NULL, "dest"), strVar, writeForm));
 		LispVal body = listToCons(List.of(new LispSymbol(LispNames.LET), bindings, ifForm));

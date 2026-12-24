@@ -1897,7 +1897,8 @@ final class JvmExprCompiler {
 			case LispNames.GO -> JvmGoCompiler.compile(cons, ctx, className);
 			case LispNames.PRINT_UNREADABLE_OBJECT ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandPrintUnreadableObject(cons,
-						ctx.functions.containsKey(LispNames.PRINT_NOT_READABLE_INTERNAL)), ctx, className);
+						ctx.functions.containsKey(LispNames.PRINT_NOT_READABLE_INTERNAL),
+						ctx.closRegistry.textWriter()), ctx, className);
 			case LispNames.WITH_PACKAGE_ITERATOR ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandWithPackageIterator(cons), ctx, className);
 			case LispNames.WITH_HASH_TABLE_ITERATOR ->

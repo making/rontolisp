@@ -20,7 +20,7 @@ element class itself.
 | built-in | dispatches to |
 | --- | --- |
 | `write-char` | `rontolisp:stream-write-char` |
-| `write-string`, `format` (stream destination) | `rontolisp:stream-write-string` |
+| `write-string`, `format` (stream destination), a `formatter` function, the text `print-unreadable-object` writes | `rontolisp:stream-write-string` |
 | `princ`, `prin1`, `print` | `rontolisp:stream-write-string` of the rendered text (`print` then `stream-terpri`) |
 | `terpri` | `rontolisp:stream-terpri` (default method writes a newline through `stream-write-char`) |
 | `fresh-line` | `rontolisp:stream-fresh-line` (default method: `stream-terpri` unless `stream-start-line-p`) |
@@ -254,13 +254,11 @@ rontolisp protocol has, so a portable class that defines only
   closed or dropped with one parked does not affect any other; a second
   `unread-char` on a stream whose character is still parked signals.
   `read-byte`, `read-sequence` and `read` do not consult it.
-- `listen` on a Gray instance works on the interpreter and the JVM; the
-  Preview 1 WASM backend rejects any `listen` call at compile time (a
-  pre-existing platform limit, Gray or not).
 - `write-string` and `write-line` with `:start` / `:end` check the bounds before the
   method runs, as SBCL does: a `nil`, negative or non-integer `:start`, a bound past
   the string's length and a `:start` after the `:end` are a `type-error` with nothing
   written. The method then receives integer `start` and `end` (a `nil` or omitted
   `:end` is the length).
 - The operators above dispatch as function values too (`(funcall #'read-byte
-  instance)`, `(apply #'write-line args)`, `(funcall #'write-char #\x instance)`).
+  instance)`, `(apply #'write-line args)`, `(funcall #'write-char #\x instance)`),
+  and in a form a compiled program evaluates (`(eval '(prin1 5 instance))`).
