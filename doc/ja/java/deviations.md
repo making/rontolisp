@@ -198,6 +198,12 @@ java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 2 [in
 `ClassCastException` のメッセージは 2 つのクラスを示し、JDK が加えるモジュールとクラス
 ローダーの説明を含みません。スタックオーバーフローは、プログラムが捕捉できる `StackOverflowError` になりません。
 
+**テキストの引数に渡した `null` を拒否しないメンバーがあります。** JDK では、次のどれも
+`NullPointerException` になります。`contains`、`replace`、`String.join` の区切り、
+`new StringBuilder(CharSequence)` は `null` という文字列として扱います。`startsWith` と `endsWith` は
+`false` を返します。`indexOf`、`lastIndexOf`、`new String(String)`、`new StringBuilder(String)`、
+`StringBuilder.replace` は空の文字列として扱います。
+
 **捕捉されなかった例外は、スタックトレースなしで報告されます。** 標準エラー出力には、JDK が
 書く内容からフレームの行を除いたものを書きます。`Exception in thread "main"` と例外の
 `toString()`、続いてその例外が抑制した例外と原因です。そのあと終了ステータス 1 で終了します。
