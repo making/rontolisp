@@ -850,14 +850,15 @@ operator only on nil (every `(:count ...)`, `mito:count-dao`).
   `intern` records nothing, and `cl-user` holds every spliced library's names); the enumerations do
   not list a run-time intern; a one-argument `(intern "P::X")` adds nothing to `P`'s table; a use or
   an import made when the program runs changes nothing.
-- **Sizes** (2026-12-25, raw / `gzip -9`). `COLUMNS`, `--no-wasi --optimize=size`: hello-clack
-  533,284 / 230,253 -> 530,658 / 227,294, hello-tiny-routes 554,708 / 240,657 -> 550,798 /
-  236,498, hello-ningle 1,077,281 / 438,982 -> 1,071,668 / 433,173 (the rows of the program's
-  packages are gone). `ROWS`: a program of two sxql statements, Preview 1 1,450,995 / 342,927 ->
-  1,462,733 / 352,341, the component 1,455,979 / 345,182 -> 1,467,724 / 354,451, the JVM classes
-  3,466,632 -> 3,501,361 B (`%baked-access%` 24.9 -> 55 KB of text). The same bytes: hello-java,
-  spring-di at the size level (1,189,080 / 644,802), a `cl-user` program of `find-symbol`s. Not
-  made: the PRESENT strings front-coded (an estimated third of the `ROWS` growth).
+- **Sizes** (2026-12-25, raw / `gzip -9`). `COLUMNS`, `--no-wasi --optimize=size`, on the merged
+  tree: hello-clack 510,625 / 228,053 -> 508,070 / 225,198, hello-tiny-routes 531,259 / 238,766
+  -> 527,462 / 234,373, hello-ningle 1,047,209 / 437,808 -> 1,041,815 / 432,766 (the rows of
+  the program's packages are gone). `ROWS`: a program of two sxql statements, Preview 1
+  1,450,995 / 342,927 -> 1,462,733 / 352,341, the component 1,455,979 / 345,182 -> 1,467,724 /
+  354,451, the JVM classes 3,466,632 -> 3,501,361 B (`%baked-access%` 24.9 -> 55 KB of text).
+  The same bytes with and without it: hello-java, spring-di at the size level, a `cl-user`
+  program of `find-symbol`s. Not made: the PRESENT strings front-coded (an estimated third of
+  the `ROWS` growth).
 - ANSI `packages` on the JVM: the same 443 of 499 pass (2026-12-25). `find-symbol.11` answers
   `(NIL NIL)` where it built `CL-TEST::FIND-SYMBOL.11`, a fail either way: the driver reads the
   tests in `cl-user`, so `CL-TEST` never had the name (the interpreter's answer too).
