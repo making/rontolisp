@@ -2063,8 +2063,10 @@ resumable bodies store `this` where they go on. **gzip pays** as for the landing
 were one string. **CPU: less** (`wasmtime` 51 `run --allow-precompiled`, user + sys, 9 rounds
 taken in turn, load 70-95 of 64; the least / the median against the same module without the
 pass): field reads 0.962 / 0.910, `int` fields 0.822 / 0.917, a ring's method a turn 0.934 /
-0.973, a program over `HashMap`, `TreeMap`, a sort and `StringBuilder` 0.957 / 0.918. The pass
-takes 0.5 s of spring-di's compile.
+0.973, a program over `HashMap`, `TreeMap`, a sort and `StringBuilder` 0.957 / 0.918.
+spring-di's Cranelift compile 24.8 -> 23.8 s of CPU (`wasmtime compile`, three in turn), its
+precompiled module 20,054,568 -> 19,484,944 B, the start from it 0.1 s either way. The pass takes
+0.5 s of spring-di's compile.
 
 - Not made: a first read hoisted to where the frames of a body's reads meet (it would trap on a
   false declaration where no read runs); a local assigned once in front of its reads; a read of
