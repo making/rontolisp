@@ -541,24 +541,19 @@ final class WasmIntFusionCompiler {
 			return false;
 		}
 		Node top = classified.roots().get(0);
-		if (!((top instanceof CelledCall celled ? celled.body : top) instanceof OpNode root)
-				|| (tail && top instanceof CelledCall)) {
-			return false;
-		}
 		List<Node> leaves = classified.site().leaves;
-		int ops = countOps(root);
-		if (ops > MAX_OPS || leaves.size() > MAX_EXPR_LEAVES) {
-			return false;
+		if (call && top instanceof ArefLeaf && speedTradesEnabled(ctx)) {
+			// A call that is one element read, an accessor's: the read where the call
+			// stands when nothing in it can bail -- a vector a declaration pins, a
+			// subscript of a range -- and the call for anything else. The callee's own
+			// read is the generic one: a call, the dispatch over every representation
+			// and its bound's helper.
+			markDirectReads(classified.site());
+			if (leaves.size() > MAX_EXPR_LEAVES || canBail(classified.site(), List.of(top))) {
+				return false;
+			}
 		}
-		if (speedTradesEnabled(ctx) && ops < 2 && !hasRawRead(leaves) && !hasConstOperand(root)
-				&& !(LispNames.MASK_SIGNED_FIELD.equals(root.op()) && !canBail(classified.site(), List.of(top)))) {
-			// A masked signed field over a leaf it cannot bail on is fused all the same:
-			// what it declines to is the lowering, inline, not a call.
-			return false;
-		}
-		if (!speedTradesEnabled(ctx) && !WasmSizeChoice.fusedIsSmaller(WasmSizeChoice.Kind.VALUE, cons,
-				leafForms(leaves), ctx, () -> tryCompile(cons, ctx, call, tail),
-				() -> WasmExprCompiler.compileDispatched(cons, ctx, tail))) {
+		else if (!acceptsTree(cons, classified, top, call, tail, ctx)) {
 			return false;
 		}
 
@@ -609,6 +604,31 @@ final class WasmIntFusionCompiler {
 		}
 		ctx.nextI64Local = savedI64;
 		return true;
+	}
+
+	// Whether a classified tree whose root is an operation is worth its fused emission:
+	// within the caps, more than a lone operation over plain leaves at the speed levels,
+	// the smaller of the two emissions at the size level.
+	private static boolean acceptsTree(LispCons cons, Classified classified, Node top, boolean call, boolean tail,
+			WasmLispCompiler.Ctx ctx) {
+		if (!((top instanceof CelledCall celled ? celled.body : top) instanceof OpNode root)
+				|| (tail && top instanceof CelledCall)) {
+			return false;
+		}
+		List<Node> leaves = classified.site().leaves;
+		int ops = countOps(root);
+		if (ops > MAX_OPS || leaves.size() > MAX_EXPR_LEAVES) {
+			return false;
+		}
+		if (speedTradesEnabled(ctx) && ops < 2 && !hasRawRead(leaves) && !hasConstOperand(root)
+				&& !(LispNames.MASK_SIGNED_FIELD.equals(root.op()) && !canBail(classified.site(), List.of(top)))) {
+			// A masked signed field over a leaf it cannot bail on is fused all the same:
+			// what it declines to is the lowering, inline, not a call.
+			return false;
+		}
+		return speedTradesEnabled(ctx) || WasmSizeChoice.fusedIsSmaller(WasmSizeChoice.Kind.VALUE, cons,
+				leafForms(leaves), ctx, () -> tryCompile(cons, ctx, call, tail),
+				() -> WasmExprCompiler.compileDispatched(cons, ctx, tail));
 	}
 
 	/** Clears the multiple-value channel, in a module that has one. */

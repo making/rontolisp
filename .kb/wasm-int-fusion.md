@@ -61,6 +61,17 @@ count) is made opaque. This backend's own:
   registered: an invalid module (`expected i64, found eqref`) on wasm, "leaf not registered" on
   the JVM. Pinned by the `read-again` lines of both backends'
   `fusedIntegerExpressionTreesMatchTheGenericPath`.
+- **A call that is one element read is the read where nothing in it can bail**
+  (`tryCompile`'s accessor arm, the speed levels, 2026-12-24): `(sha256-regs-a regs)` as an
+  argument is no operand of a tree, so it stayed a call of the accessor, whose own read is the
+  generic one -- the dispatch over every representation, `_idx_ref` and the box. Where the
+  caller's declaration pins the vector and the subscript has a range (`canBail` false after
+  `markDirectReads`), the substituted leaf is the root: the view's read and the box, and the
+  channel's clear as any substituted call. Undeclared it is the call still. ironclad's
+  `*-regs-digest` (eight calls a digest) were 7.2% of a PBKDF2 derivation: 40 derivations 4.48 ->
+  4.08 s of CPU (medians of seven alternating runs, load 108-116), 400,000 reads handed to a
+  setf function 124.0 -> 94.8 M fuel, about 30 B a site (the component +923 B), nothing at
+  `--optimize=size`. Pin: `WasmLispCompilerIntegrationTest.declaredArrayTypesEmitSingleArmAccessorsWithoutChangingResults`.
 - **A raw local's reads share one snapshot only where nothing in the site assigns it**
   (`Site.assignedNames`, both backends, through `compiler.AssignedVariables`: every modify form,
   not `setq`/`setf` alone). `(+ i (incf i) i)` read the first `i` three times on wasm and the

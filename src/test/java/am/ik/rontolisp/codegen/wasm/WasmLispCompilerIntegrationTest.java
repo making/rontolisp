@@ -3078,6 +3078,49 @@ class WasmLispCompilerIntegrationTest {
 				#(9 8 7 0 0 0 0 0 0 0 0 0 0 0 0 0)
 				#(5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5)
 				(#(44 4 3 0) #(44 4 3 0) #(44 4 3 0) T #(44 4 3 0) :NOT-A-SEQUENCE #(9 9 3))""");
+		// A call that is one element read -- a struct accessor over a packed vector,
+		// where it is an argument and no operand of a fused tree -- is the read where
+		// the call stands when a declaration pins the vector and nothing in the read can
+		// bail (.kb/wasm-int-fusion.md, "What else rides the fast path"); the callee
+		// reads through the generic dispatch and its bound's helper. Undeclared, it is
+		// the call still, and answers a general vector, a list and a short vector as it
+		// did. 400,000 register reads handed to a setf function measured 94.8 M fuel,
+		// 124.0 M as calls (2026-12-24, wasmtime 51; the start-up 16.8 M).
+		assertThat(compileAndRunWithFuel(
+				"""
+						(defstruct (regs4 (:type (vector (unsigned-byte 32))) (:constructor initial-regs4 ()))
+						  (a 1) (b 4294967295) (c 3000000000) (d 4))
+						(deftype regs4 () '(simple-array (unsigned-byte 32) (4)))
+						(defun (setf u32at) (value vector offset)
+						  (declare (type (unsigned-byte 32) value) (type (simple-array (unsigned-byte 8) (*)) vector)
+						           (type (integer 0 1000) offset))
+						  (setf (aref vector offset) (ldb (byte 8 24) value)
+						        (aref vector (+ offset 1)) (ldb (byte 8 16) value)
+						        (aref vector (+ offset 2)) (ldb (byte 8 8) value)
+						        (aref vector (+ offset 3)) (logand value 255))
+						  value)
+						(defun regs-digest (regs buffer start)
+						  (declare (type regs4 regs) (type (simple-array (unsigned-byte 8) (*)) buffer) (type (integer 0 1000) start))
+						  (setf (u32at buffer (+ start 0)) (regs4-a regs)
+						        (u32at buffer (+ start 4)) (regs4-b regs)
+						        (u32at buffer (+ start 8)) (regs4-c regs)
+						        (u32at buffer (+ start 12)) (regs4-d regs))
+						  buffer)
+						(defun first-of (regs) (declare (type regs4 regs)) (regs4-a regs))
+						(defun loose (regs) (regs4-c regs))
+						(let ((r (initial-regs4)) (buf (make-array 20 :element-type '(unsigned-byte 8))) (s 0))
+						  (dotimes (i 100000)
+						    (regs-digest r buf (logand i 3))
+						    (setq s (logand (+ s (aref buf (logand i 15))) 65535)))
+						  (print s)
+						  (print (list (first-of r) (loose r) (loose (vector 1 2 3)) (multiple-value-list (first-of r))
+						               (handler-case (loose (list 1 2 3)) (error () :not-an-array))
+						               (handler-case (loose (vector 1 2)) (error () :out-of-range)))))
+						""",
+				110_000_000L))
+			.isEqualTo("""
+					11560
+					(1 3000000000 3 (1) :NOT-AN-ARRAY :OUT-OF-RANGE)""");
 	}
 
 	@Test
