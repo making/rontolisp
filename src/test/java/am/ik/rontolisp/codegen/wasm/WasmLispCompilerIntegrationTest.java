@@ -3030,6 +3030,54 @@ class WasmLispCompilerIntegrationTest {
 				  (+ (aref v 3) 1))
 				(print (handler-case (fourth-octet (make-array 2 :element-type '(unsigned-byte 8))) (error () :caught)))
 				""")).contains("wasm trap");
+		// A replace with no bounding keyword whose destination a declaration says is a
+		// packed vector moves the elements both have with one array.copy where the two
+		// turn out to be vectors of that type, and is the shared runtime's for anything
+		// else (.kb/sequence-op-runtimes.md, "The bulk-copy arm"): the declaration names
+		// the type to test for and is trusted for nothing, so a list, a general vector,
+		// a wider packed one, the vector itself and a false declaration answer as they
+		// did. 200,000 copies of eight words and of 64 octets between two structures
+		// measured 39.7 M fuel, 98.3 M through the shared runtime (2026-12-24, wasmtime
+		// 51; the start-up 16.8 M).
+		assertThat(compileAndRunWithFuel("""
+				(defstruct (regs8 (:type (vector (unsigned-byte 32))) (:constructor initial-regs8 ()))
+				  (a 1) (b 4294967295) (c 3) (d 4) (e 5) (f 6) (g 7) (h 8))
+				(deftype regs8 () '(simple-array (unsigned-byte 32) (8)))
+				(defstruct holder
+				  (regs (initial-regs8) :type regs8)
+				  (buffer (make-array 64 :element-type '(unsigned-byte 8)) :type (simple-array (unsigned-byte 8) (64))))
+				(defun copy-holder (to from)
+				  (replace (holder-regs to) (holder-regs from))
+				  (replace (holder-buffer to) (holder-buffer from))
+				  to)
+				(defun pad (key)
+				  (declare (type (simple-array (unsigned-byte 8) (*)) key))
+				  (let ((padded (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0)))
+				    (declare (type (simple-array (unsigned-byte 8) (*)) padded))
+				    (replace padded key)
+				    padded))
+				(defun into (dst src)
+				  (declare (type (simple-array (unsigned-byte 8) (*)) dst))
+				  (replace dst src))
+				(let ((a (make-holder)) (b (make-holder)) (s 0))
+				  (dotimes (i 64) (setf (aref (holder-buffer a) i) (logand (* i 7) 255)))
+				  (setf (aref (holder-regs a) 3) 99)
+				  (dotimes (r 100000)
+				    (copy-holder b a)
+				    (setq s (logand (+ s (aref (holder-regs b) 3) (aref (holder-buffer b) (logand r 63))) 65535)))
+				  (print s)
+				  (print (pad (make-array 3 :element-type '(unsigned-byte 8) :initial-contents '(9 8 7))))
+				  (print (pad (make-array 20 :element-type '(unsigned-byte 8) :initial-element 5)))
+				  (let ((d (make-array 4 :element-type '(unsigned-byte 8) :initial-element 0)))
+				    (print (list (into d '(1 2 3)) (into d (vector 7 8)) (into d d) (eq d (into d d))
+				                 (into d (make-array 2 :element-type '(unsigned-byte 32) :initial-contents '(300 4)))
+				                 (handler-case (into d 5) (error () :not-a-sequence))
+				                 (into (vector 1 2 3) (list 9 9))))))
+				""", 65_000_000L)).isEqualTo("""
+				47280
+				#(9 8 7 0 0 0 0 0 0 0 0 0 0 0 0 0)
+				#(5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5)
+				(#(44 4 3 0) #(44 4 3 0) #(44 4 3 0) T #(44 4 3 0) :NOT-A-SEQUENCE #(9 9 3))""");
 	}
 
 	@Test

@@ -17109,6 +17109,15 @@ public final class WasmLispCompiler implements LispCompiler {
 		}
 
 		/**
+		 * Two locals of each packed vector type's run that an inline copy holds its two
+		 * vectors in between their type test and the copy
+		 * ({@code WasmArrayCompiler.tryCompilePackedReplace}), {@code TYPE_I8ARR} first;
+		 * null until a site of the body takes them. Never live across a call, so one pair
+		 * serves every site of a body.
+		 */
+		final int[] @org.jspecify.annotations.Nullable [] packedScratch = new int[3][];
+
+		/**
 		 * Writes a reference to the {@code slot}th {@code (ref null type)} local of
 		 * {@link #packedViews}, a placeholder resolved like
 		 * {@link #writeI64LocalIndex}'s.

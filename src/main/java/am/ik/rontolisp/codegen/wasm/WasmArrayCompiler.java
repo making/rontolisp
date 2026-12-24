@@ -4859,6 +4859,98 @@ final class WasmArrayCompiler {
 	}
 
 	/**
+	 * Compiles {@code (replace dst src)} -- no bounding keyword -- whose destination a
+	 * declaration says is a packed integer vector as one {@code array.copy} where both
+	 * turn out to be vectors of that type: the elements both have, from the start, which
+	 * is what the shared runtime moves for them behind its bounds, its sequence checks
+	 * and its calls. The declaration only names the type to test for: anything else at
+	 * run time -- another array, a list, a string, {@code nil} -- is the site through the
+	 * shared runtime ({@code generic}, handed the two values in the temporaries a bounded
+	 * site binds), so a false declaration answers what it did. One object copied onto
+	 * itself from the start moves nothing either way. Not at the size level, whose site
+	 * is the call alone, and not in an async body.
+	 * @param cons the {@code replace} form
+	 * @param ctx the compile context
+	 * @param generic compiles a {@code replace} site through the shared runtime
+	 * @return whether the site was compiled
+	 */
+	static boolean tryCompilePackedReplace(LispCons cons, WasmLispCompiler.Ctx ctx,
+			java.util.function.Consumer<LispCons> generic) {
+		if (!cons.isProperList() || !WasmIntFusionCompiler.speedTradesEnabled(ctx) || ctx.asyncResume != null) {
+			return false;
+		}
+		List<LispVal> parts = cons.toList();
+		if (parts.size() != 3) {
+			return false;
+		}
+		DeclaredArrayTypes.Pin pin = declaredPinOfExpr(parts.get(1), ctx);
+		DeclaredArrayTypes.Pin source = declaredPinOfExpr(parts.get(2), ctx);
+		if (pin == null || pin.kind().packedIntWidth() == 0 || source != null && source.kind() != pin.kind()) {
+			return false;
+		}
+		int type = intArrType(pin.kind().packedIntWidth());
+		int[] typed = ctx.packedScratch[type - WasmLispCompiler.TYPE_I8ARR];
+		if (typed == null) {
+			typed = new int[] { ctx.allocPackedViewLocal(type), ctx.allocPackedViewLocal(type) };
+			ctx.packedScratch[type - WasmLispCompiler.TYPE_I8ARR] = typed;
+		}
+		ctx.tailPosition = false;
+		WasmExprCompiler.compileExpr(parts.get(1), ctx);
+		int dst = setTemp(ctx);
+		WasmExprCompiler.compileExpr(parts.get(2), ctx);
+		int src = setTemp(ctx);
+		am.ik.wasm.WasmWriter w = ctx.writer;
+		for (int slot : new int[] { dst, src }) {
+			getLocal(ctx, slot);
+			w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+			w.writeHeapType(type);
+		}
+		w.write(Instruction.I32_AND);
+		w.write(Instruction.IF);
+		w.writeRefType(true, Type.EQ.code());
+		ctx.wasmCtrlDepth++;
+		// array.copy: the destination, 0, the source, 0, the shorter of the two lengths
+		int[] slots = { dst, src };
+		for (int i = 0; i < 2; i++) {
+			getLocal(ctx, slots[i]);
+			w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+			w.writeHeapType(type);
+			w.write(Instruction.TEE_LOCAL);
+			ctx.writePackedViewIndex(type, typed[i]);
+			i32Const(ctx, 0);
+		}
+		for (int round = 0; round < 2; round++) {
+			for (int i = 0; i < 2; i++) {
+				w.write(Instruction.GET_LOCAL);
+				ctx.writePackedViewIndex(type, typed[i]);
+				w.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
+			}
+		}
+		w.write(Instruction.I32_LT_U);
+		w.write(Instruction.SELECT);
+		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_COPY);
+		w.writeUnsignedLeb128(type);
+		w.writeUnsignedLeb128(type);
+		getLocal(ctx, dst);
+		w.write(Instruction.ELSE);
+		// the two values under the names a bounded site binds them to
+		Map<String, Integer> savedLocals = ctx.locals;
+		List<String> names = List.of("__rplc_1", "__rplc_2");
+		WasmShadowedNames outer = WasmShadowedNames.shadow(names, ctx);
+		ctx.locals = new java.util.HashMap<>(savedLocals);
+		ctx.locals.put(names.get(0), dst);
+		ctx.locals.put(names.get(1), src);
+		LispCons site = new LispCons(cons.car(), new LispCons(new LispSymbol(names.get(0)),
+				new LispCons(new LispSymbol(names.get(1)), LispNil.INSTANCE)));
+		generic.accept(site);
+		ctx.locals = savedLocals;
+		outer.restore(ctx);
+		ctx.wasmCtrlDepth--;
+		w.write(Instruction.END);
+		return true;
+	}
+
+	/**
 	 * Compiles {@code (%replace-bulk dst src s1 s2 n)} -- the bulk-copy arm the shared
 	 * {@code %replace-runtime-array} body fronts its element loop with
 	 * ({@code LispMacroExpander.replaceDispatch}): when {@code dst} and {@code src} are
