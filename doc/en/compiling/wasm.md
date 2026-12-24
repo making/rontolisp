@@ -259,8 +259,9 @@ still shake out everything it calls only directly.
 The listing is all-or-nothing, and what switches it off is a program that can
 name a function out of data this compile never sees: any use of `eval` or a
 runtime `load`, and a `read` or `read-from-string` in a program with a call that a
-symbol can come to, such as `(funcall (read) 1)` — including one inside a library
-you loaded. A program that reads data and calls only functions it writes out,
+symbol can come to, such as `(funcall (read) 1)`, or one that makes a function of a
+name it computes, such as `(symbol-function name)` or `(coerce name 'function)` —
+including one inside a library you loaded. A program that reads data and calls only functions it writes out,
 like `(mapcar (lambda (x) ...) (read))` or `(sort rows #'< :key #'second)`, keeps
 the listing. The compiler follows a function through local variables and through
 the parameters and keyword arguments of the functions you define; what comes out
