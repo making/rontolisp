@@ -821,6 +821,15 @@ class LispMacroExpanderTest {
 		assertThat(LispMacroExpander.expandCoerce(computed, true, true).print()).contains("(%SEQ-TO-LIST ")
 			.contains("(%SEQ-TO-STRING ")
 			.contains("(%SEQ-TO-VECTOR ");
+		// A map to one is no computed coerce, whose last arm is the run-time typep: its
+		// type names a sequence or is an error.
+		LispCons map = (LispCons) LispReader.readAllFromString("(map ty f x)").get(0);
+		assertThat(LispMacroExpander.expandMap(map).print()).contains("(%LIST-AS-SEQUENCE ").doesNotContain("(COERCE ");
+		LispCons asSequence = (LispCons) LispReader.readAllFromString("(%list-as-sequence l ty 'map)").get(0);
+		assertThat(LispMacroExpander.expandListAsSequence(asSequence, true, true).print())
+			.contains("(%DEFTYPE-ALIAS TY)")
+			.contains("(%OPERAND-TYPE-ERROR TY 'MAP 'SEQUENCE)")
+			.doesNotContain("TYPEP ");
 	}
 
 	@Test
@@ -831,9 +840,11 @@ class LispMacroExpanderTest {
 		// re-enter the routing forever, nor a map, whose string arms no value reaches:
 		// a sequence is read once, by %seq-to-list, and a string built once, by the
 		// helper whose backend's %reversed-chars-to-string answers its kind of string.
-		for (boolean buildsMutable : new boolean[] { true, false }) {
-			List<LispVal> helpers = LispMacroExpander.seqConversionWrappers(buildsMutable);
-			assertThat(helpers).hasSize(5);
+		// The vector's fill is a definition of the JVM's alone, wasm's a function of its
+		// runtime.
+		for (boolean wasm : new boolean[] { true, false }) {
+			List<LispVal> helpers = LispMacroExpander.seqConversionWrappers(wasm);
+			assertThat(helpers).hasSize(wasm ? 4 : 5);
 			String toList = helpers.get(0).print();
 			// The parameter names are spelled in lower case on purpose: the reader
 			// upcases, so a name in this shape cannot collide with anything the program
@@ -843,9 +854,9 @@ class LispMacroExpanderTest {
 			String toString = helpers.get(1).print();
 			String toFreshString = helpers.get(2).print();
 			String built = "(%CHECK-CHARACTER |__coerce_c| NIL)";
-			String builder = buildsMutable ? toFreshString : toString;
+			String builder = wasm ? toFreshString : toString;
 			assertThat(builder).contains("(%SEQ-TO-LIST ").contains(built).contains("(%REVERSED-CHARS-TO-STRING ");
-			assertThat(buildsMutable ? toString : toFreshString).isEqualTo(buildsMutable
+			assertThat(wasm ? toString : toFreshString).isEqualTo(wasm
 					? "(SETQ %SEQ-TO-STRING (LAMBDA (|%sts_x|) (IF (STRINGP |%sts_x|) |%sts_x| "
 							+ "(%NORMALIZE-STRING (%SEQ-TO-FRESH-STRING |%sts_x|)))))"
 					: "(SETQ %SEQ-TO-FRESH-STRING (LAMBDA (|%stf_x|) (IF (STRINGP |%stf_x|) |%stf_x| "
@@ -853,9 +864,11 @@ class LispMacroExpanderTest {
 			String toVector = helpers.get(3).print();
 			assertThat(toVector).startsWith("(SETQ %SEQ-TO-VECTOR (LAMBDA (|%stv_x|)");
 			assertThat(toVector).contains("(%SEQ-LIST-TO-VECTOR (%SEQ-TO-LIST |%stv_x|))");
-			assertThat(helpers.get(4).print()).startsWith("(SETQ %SEQ-LIST-TO-VECTOR (LAMBDA (|%ltv_l|)")
-				.contains("MAKE-ARRAY")
-				.contains("%ASET");
+			if (!wasm) {
+				assertThat(helpers.get(4).print()).startsWith("(SETQ %SEQ-LIST-TO-VECTOR (LAMBDA (|%ltv_l|)")
+					.contains("MAKE-ARRAY")
+					.contains("%ASET");
+			}
 			for (LispVal helper : helpers) {
 				assertThat(helper.print()).doesNotContain("(COERCE ").doesNotContain("(MAP ");
 			}
@@ -1891,9 +1904,11 @@ class LispMacroExpanderTest {
 
 	@Test
 	void theStandardNameTableAnswersExactlyTheNamesClExports() {
-		// The front-coded table, decoded on the interpreter and asked for every
-		// standard name and the near misses around each: one character more, one
-		// less, the last one moved up or down, lower case.
+		// The front-coded table, and cl's row of the baked package table, which answers
+		// in
+		// its place where a program looks names up in run-time packages: decoded on the
+		// interpreter and asked for every standard name and the near misses around each,
+		// one character more, one less, the last one moved up or down, lower case.
 		List<String> standard = am.ik.rontolisp.PackageRegistry.standardNames();
 		java.util.Set<String> probes = new java.util.TreeSet<>(standard);
 		probes.addAll(List.of("", "a", "`", "CAR`", "~", "ZZZZ", "&", "*", "CAAAAAR"));
@@ -1906,17 +1921,34 @@ class LispMacroExpanderTest {
 		StringBuilder call = new StringBuilder("(let ((hits nil)) (dolist (n '(");
 		probes.forEach(probe -> call.append(new LispString(probe).print()).append(' '));
 		call.append(")) (if (%standard-name-p n) (push n hits))) (nreverse hits))");
-		am.ik.rontolisp.eval.LispEvaluator evaluator = new am.ik.rontolisp.eval.LispEvaluator(
-				new java.io.PrintStream(new java.io.ByteArrayOutputStream()));
-		// Spelled as the implementation's own definition, which the interpreter admits.
-		LispReader.readAllFromString(LispMacroExpander.standardNameDefinition())
-			.forEach(form -> evaluator.eval(am.ik.rontolisp.PackageResolver.qualifyClInternalDefinitions(form)));
-		List<String> hits = new ArrayList<>();
-		for (LispVal hit = evaluator
-			.eval(LispReader.readFromString(call.toString())); hit instanceof LispCons cell; hit = cell.cdr()) {
-			hits.add(((LispString) cell.car()).value());
+		List<LispVal> lookups = new ArrayList<>();
+		for (String entry : List.of(LispNames.RUNTIME_EXTERNAL_FIND_INTERNAL, LispNames.BAKED_PACKAGE_FIND_INTERNAL,
+				LispNames.BAKED_SYMBOLS_INTERNAL, LispNames.SPLIT_PACKED_INTERNAL,
+				LispNames.STANDARD_NAME_P_INTERNAL)) {
+			lookups.addAll(am.ik.rontolisp.eval.LispPreludeLibrary.formsFor(entry));
 		}
-		assertThat(hits).isEqualTo(probes.stream().filter(standard::contains).toList());
+		List<LispVal> byRow = LispMacroExpander.injectBakedPackageTable(lookups, new am.ik.rontolisp.PackageResolver());
+		// The row holds the one column the program's functions read, and the names' own
+		// table is gone.
+		assertThat(byRow.get(0).print()).startsWith("(DEFVAR %BAKED-PACKAGES% ")
+			.contains("(\"CL\" NIL (\"COMMON-LISP\") NIL \"0A&ALLOW-OTHER-KEYS")
+			.contains("(\"CL-USER\" (\"CL\") (\"COMMON-LISP-USER\") NIL NIL NIL NIL)");
+		assertThat(byRow).noneSatisfy(form -> assertThat(form.print()).contains("%STANDARD-NAMES%"));
+		for (List<LispVal> definition : List
+			.of(LispReader.readAllFromString(LispMacroExpander.standardNameDefinition()), byRow)) {
+			am.ik.rontolisp.eval.LispEvaluator evaluator = new am.ik.rontolisp.eval.LispEvaluator(
+					new java.io.PrintStream(new java.io.ByteArrayOutputStream()));
+			// Spelled as the implementation's own definition, which the interpreter
+			// admits.
+			definition
+				.forEach(form -> evaluator.eval(am.ik.rontolisp.PackageResolver.qualifyClInternalDefinitions(form)));
+			List<String> hits = new ArrayList<>();
+			for (LispVal hit = evaluator
+				.eval(LispReader.readFromString(call.toString())); hit instanceof LispCons cell; hit = cell.cdr()) {
+				hits.add(((LispString) cell.car()).value());
+			}
+			assertThat(hits).isEqualTo(probes.stream().filter(standard::contains).toList());
+		}
 	}
 
 	@Test

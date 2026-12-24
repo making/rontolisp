@@ -7,10 +7,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.codegen.jvm.JvmLispCompiler;
+import am.ik.rontolisp.compiler.BuiltinFunctionWrappers;
+import am.ik.rontolisp.compiler.EvalReferences;
 import am.ik.rontolisp.compiler.OptimizeLevel;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
@@ -77,26 +80,54 @@ class GrayStreamsLibraryTest {
 	}
 
 	/**
-	 * A stream operator the program takes as a function value has no call site to
-	 * rewrite, so the pass splices the dispatch helpers its Gray wrapper calls -- every
-	 * one of them a gray.lisp defun.
+	 * What writes or reads with no call site to rewrite has the dispatch helpers it needs
+	 * spliced. A stream operator taken as a function value does however the program names
+	 * it -- a designator, quoted data a computed {@code funcall} or a compiled
+	 * {@code eval} takes it from, a string an {@code intern} does -- and a program
+	 * evaluating forms it reads names them all ({@code EvalReferences}). So does a form
+	 * whose text is written by one made after the pass ({@code ClosRegistry.textWriter}),
+	 * where its stream can be an instance.
 	 */
 	@Test
-	void aStreamOperatorTakenAsAValueSplicesItsDispatchHelpers() {
-		List<String> operators = am.ik.rontolisp.compiler.BuiltinFunctionWrappers.names()
-			.stream()
-			.filter(op -> !am.ik.rontolisp.compiler.BuiltinFunctionWrappers.grayDispatchHelpers(op).isEmpty())
-			.sorted()
-			.toList();
-		assertThat(operators).contains("WRITE-STRING", "READ-BYTE", "FILE-POSITION");
+	void whatHasNoCallSiteToRewriteSplicesItsDispatchHelpers() {
+		Set<String> operators = BuiltinFunctionWrappers.grayOperators();
+		assertThat(operators).contains("WRITE-STRING", "READ-BYTE", "FILE-POSITION", "CLOSE", "WARN");
+		List<String> every = new ArrayList<>();
 		for (String op : operators) {
-			List<LispVal> processed = GrayStreamsLibrary.process(LispReader.readAllFromString(
-					"(defclass c (rontolisp:fundamental-character-output-stream) ()) (print #'" + op + ")"));
-			List<String> defuns = processed.stream().map(LispVal::print).filter(f -> f.startsWith("(DEFUN ")).toList();
-			for (String helper : am.ik.rontolisp.compiler.BuiltinFunctionWrappers.grayDispatchHelpers(op)) {
-				assertThat(defuns).as(op).anyMatch(f -> f.startsWith("(DEFUN " + helper + " "));
+			List<String> helpers = BuiltinFunctionWrappers.grayDispatchHelpers(op);
+			every.addAll(helpers);
+			for (String naming : List.of("#'" + op, "#'cl:" + op, "'((1 " + op + "))", "#(" + op + ")",
+					"(intern \"" + op + "\")", "(read-from-string \"cl:" + op.toLowerCase(Locale.ROOT) + "\")")) {
+				assertThat(splicedHelpers("(f " + naming + ")")).as(naming).containsAll(helpers);
 			}
+			assertThat(splicedHelpers("(f \"" + op + "\")")).as(op).isEmpty();
 		}
+		assertThat(splicedHelpers(EvalReferences.process(LispReader.readAllFromString("(eval (read))"))))
+			.containsAll(every);
+		for (String form : List.of("(print-unreadable-object (1 s) 2)", "(print-object 1 s)", "(formatter \"~a\")",
+				"(let ((*standard-output* s)) (print-unreadable-object (1 nil) 2))")) {
+			assertThat(splicedHelpers("(defun f (s) " + form + ")")).as(form)
+				.containsExactly("RONTOLISP::%GRAY-WRITE-STRING-DISPATCH");
+		}
+		assertThat(splicedHelpers("(defun f (s) (print-unreadable-object (s nil) 2))")).isEmpty();
+	}
+
+	private static List<String> splicedHelpers(String source) {
+		return splicedHelpers(LispReader.readAllFromString(source));
+	}
+
+	private static List<String> splicedHelpers(List<LispVal> forms) {
+		List<LispVal> program = new ArrayList<>(
+				LispReader.readAllFromString("(defclass c (rontolisp:fundamental-character-output-stream) ())"));
+		program.addAll(forms);
+		List<LispVal> processed = new ArrayList<>(GrayStreamsLibrary.process(program));
+		processed.removeAll(GrayStreamsLibrary.protocolForms());
+		String defun = "(DEFUN ";
+		return processed.stream()
+			.map(LispVal::print)
+			.filter(form -> form.startsWith(defun + "RONTOLISP::%GRAY-"))
+			.map(form -> form.substring(defun.length(), form.indexOf(' ', defun.length())))
+			.toList();
 	}
 
 	/**
@@ -131,7 +162,7 @@ class GrayStreamsLibraryTest {
 	 */
 	@Test
 	void aProgramBindingNoStandardStreamKeepsItsStreamlessCallsAndItsNonCalls() {
-		String user = "(defun f (l k) (princ \"x\") (format t \"~a\" 1) (read-char) (peek-char)"
+		String user = "(defun f (l k) (princ \"x\") (format t \"~a\" 1) (time l) (read-char) (peek-char)"
 				+ " (dolist (read-line l) (print read-line)) (case k (close 1)) (let ((write-string l)) write-string))";
 		List<LispVal> processed = GrayStreamsLibrary.process(LispReader
 			.readAllFromString("(defclass c (rontolisp:fundamental-character-output-stream) ()) " + user));
@@ -147,9 +178,10 @@ class GrayStreamsLibraryTest {
 	void bindingAStandardStreamRoutesOnlyItsOwnFamily() {
 		List<LispVal> processed = GrayStreamsLibrary
 			.process(LispReader.readAllFromString("(defclass c (rontolisp:fundamental-character-output-stream) ()) "
-					+ "(defun f () (let ((*standard-output* (make-instance 'c))) (princ \"x\") (read-char)))"));
+					+ "(defun f () (let ((*standard-output* (make-instance 'c))) (princ \"x\") (time (read-char))))"));
 		String f = processed.get(processed.size() - 1).print();
-		assertThat(f).contains("(RONTOLISP::%GRAY-PRINC-DISPATCH \"x\" NIL)").contains("(READ-CHAR)");
+		assertThat(f).contains("(RONTOLISP::%GRAY-PRINC-DISPATCH \"x\" NIL)")
+			.contains("(READ-CHAR) (RONTOLISP::%GRAY-PRINC-DISPATCH \"; Elapsed real time: \" NIL)");
 		// A fragment of a host carrying the protocol and the unread-char pushback binds
 		// neither stream itself, yet a Gray instance or a parked character the host made
 		// may reach any of its calls: both families route, the reads reach the pushback,

@@ -123,9 +123,11 @@ public final class AssignedVariables {
 		}
 	}
 
-	// The variables a store into the place assigns: the place itself when it is one, and
-	// those the places that store back through a subplace name.
-	private static void collectPlace(LispVal place, Set<String> out) {
+	/**
+	 * Adds the variables a store into the place assigns: the place itself when it is one,
+	 * and those the places that store back through a subplace name.
+	 */
+	static void collectPlace(LispVal place, Set<String> out) {
 		if (place instanceof LispSymbol sym) {
 			out.add(sym.name());
 			return;

@@ -420,6 +420,76 @@ class WasmPeepholeTest {
 	}
 
 	@Test
+	void foldsTheTestsOfAFinishedModuleOnly() {
+		// A negated comparison is the opposite one, one with zero a negation, or nothing
+		// in front of a branch, and a constant widened a wide constant. A comparison of
+		// doubles, which a NaN answers no either way, keeps its negation. The passes in
+		// front look for these shapes, so the other entry point leaves them.
+		byte[] negated = body(0, w -> {
+			local(w, Instruction.GET_LOCAL, 0);
+			w.write(Instruction.I32_CONST);
+			w.writeSignedLeb128(5);
+			w.write(Instruction.I32_LT_S);
+			w.write(Instruction.I32_EQZ);
+		});
+		byte[] withZero = body(0, w -> {
+			local(w, Instruction.GET_LOCAL, 0);
+			w.write(Instruction.I32_CONST);
+			w.writeSignedLeb128(0);
+			w.write(Instruction.I32_EQ);
+			w.write(Instruction.I32_CONST);
+			w.writeSignedLeb128(0);
+			w.write(Instruction.I32_NE);
+			w.write(Instruction.IF);
+			w.write(Type.I32);
+			w.write(Instruction.I32_CONST);
+			w.writeSignedLeb128(1);
+			w.write(Instruction.ELSE);
+			w.write(Instruction.I32_CONST);
+			w.writeSignedLeb128(2);
+			w.write(Instruction.END);
+		});
+		byte[] widened = body(0, w -> {
+			w.write(Instruction.I32_CONST);
+			w.writeSignedLeb128(-300);
+			w.write(Instruction.I64_EXTEND_S_I32);
+			w.write(Instruction.I32_WRAP_I64);
+		});
+		byte[] doubles = body(0, w -> {
+			local(w, Instruction.GET_LOCAL, 0);
+			w.write(Instruction.F64_CONVERT_S_I32);
+			local(w, Instruction.GET_LOCAL, 0);
+			w.write(Instruction.F64_CONVERT_S_I32);
+			w.write(Instruction.F64_LT);
+			w.write(Instruction.I32_EQZ);
+		});
+		// An instruction the code model does not have: the body stays as it is.
+		byte[] outside = body(0, w -> {
+			w.write(Instruction.I32_CONST);
+			w.writeSignedLeb128(0);
+			w.write(Instruction.I32_CONST);
+			w.writeSignedLeb128(0);
+			w.write(Instruction.I32_EQ);
+			w.write(Instruction.I32_CONST);
+			w.writeSignedLeb128(4);
+			w.write(Instruction.GC_PREFIX, Instruction.ARRAY_NEW_DATA, 0, 0);
+			w.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
+		});
+		byte[] module = module(new int[] { 0, 0, 0, 0, 0 }, List.of(negated, withZero, widened, doubles, outside));
+		byte[] finished = WasmPeephole.finish(module);
+
+		assertThat(code(finished, 0)).containsExactly("local.get 0", "i32.const", "0x4E", "end");
+		assertThat(code(finished, 1)).containsExactly("local.get 0", "i32.eqz", "if", "i32.const", "else", "i32.const",
+				"end", "end");
+		assertThat(code(finished, 2)).containsExactly("0x42", "0xA7", "end");
+		assertThat(code(finished, 3)).hasSize(7);
+		assertThat(WasmSections.parseCodeEntries(
+				java.util.Objects.requireNonNull(WasmSections.find(WasmSections.parseSections(finished), 10)).payload())
+			.get(4)).isEqualTo(outside);
+		assertThat(WasmPeephole.rewrite(module)).isSameAs(module);
+	}
+
+	@Test
 	void deletesTheTrapAfterALoopThatNeverEnds() {
 		// `block; loop; br 0; end; unreachable; end`: the loop's last instruction is the
 		// branch back, so nothing falls out of it and nothing reaches the trap; the

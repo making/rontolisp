@@ -20,6 +20,7 @@ import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
+import am.ik.rontolisp.SourceProvenance;
 
 /**
  * Which earlier method tables of a generic function a compiled program can observe. The
@@ -171,6 +172,17 @@ final class MethodGenerations {
 			// default took its key: that one stays visible from the start too.
 			if (systemGeneric && table.values().stream().noneMatch(m -> m.isPrimary() && m.isDefault())) {
 				continue;
+			}
+			ClosRegistry.ArityChange arityChange = generic.arityChange();
+			if (arityChange != null && position <= arityChange.position()) {
+				// The interpreter redefines the generic in place (CLHS defgeneric); a
+				// compiled program has ONE dispatcher per generic, whose lambda list
+				// cannot be both.
+				throw SourceProvenance.noteFailure(arityChange.form(),
+						new UnsupportedOperationException(LispNames.DEFGENERIC + " "
+								+ ClosRegistry.functionNameForReport(generic.name())
+								+ ": redefining a generic function with a different number of required parameters"
+								+ " after a call of it is supported by the interpreter only"));
 			}
 			generations.add(new ClosRegistry.MethodGeneration(generic.generationFlag(generations.size()), position,
 					table, generic.existsBefore(position)));

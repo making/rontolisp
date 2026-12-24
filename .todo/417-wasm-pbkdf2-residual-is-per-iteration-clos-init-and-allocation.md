@@ -22,18 +22,20 @@ the plumbing around the compression. Each row's numbers are in the `.kb` section
 | single-armed register stores (`.kb/wasm-int-fusion.md`, "A value first used in two arms") | 214 | 1,056,069 / 241,370 |
 | literal packed vectors in one allocation (`.kb/packed-integer-vectors.md`); declared counts stepped by `incf` raw (`.kb/wasm-unboxed-locals.md`, "The exact flavour") | 184 | 1,051,923 / 239,436 |
 | a declared packed parameter cast once, a declared dimension bounding a subscript (`.kb/declarations-type-checks.md`, "Declaration-driven array emission") | 135 | 1,042,309 / 238,400 |
-| the second round's start (other workers' changes merged) | 140 | 1,034,302 / 237,245 |
-| counters stepped beside a counted one (`.kb/wasm-counted-loops.md`, "A counter stepped beside the counted one") | 128 | 1,028,445 / 236,866 |
-| `replace` between packed vectors (`.kb/sequence-op-runtimes.md`, "The bulk-copy arm") | 112 | 1,029,194 / 237,096 |
-| an accessor call that is one element read (`.kb/wasm-int-fusion.md`, "What else rides the fast path") | 102 | 1,030,117 / 237,115 |
-| a constant's table held from the entry (`.kb/wasm-int-fusion.md`, "Ranges, and sites with nothing to bail on") | 102 | 1,029,615 / 237,123 |
+| the second round's start (other workers' changes merged) | 128 | 1,034,302 / 237,245 |
+| counters stepped beside a counted one (`.kb/wasm-counted-loops.md`, "A counter stepped beside the counted one") | 120 | 1,028,445 / 236,866 |
+| `replace` between packed vectors (`.kb/sequence-op-runtimes.md`, "The bulk-copy arm") | 108 | 1,029,194 / 237,096 |
+| an accessor call that is one element read (`.kb/wasm-int-fusion.md`, "What else rides the fast path") | 94 | 1,030,117 / 237,115 |
+| a constant's table held from the entry (`.kb/wasm-int-fusion.md`, "Ranges, and sites with nothing to bail on") | 94 | 1,029,615 / 237,123 |
+| the same, merged with the other workers' passes over the finished module | 88 | 885,182 / 177,062 |
+| a literal fill as one `array.new`, no array of an integer dimension (`.kb/packed-integer-vectors.md`, "Unboxed fast paths") | 75 | 884,861 / 177,035 |
 
 wasmtime 51.0.0, Xeon E5-2697A v4, a dozen other workers on the machine. The first round's
-rows are medians of six alternating runs at load 68-74, the second's of seven at load
-75-116, each row alternated with its neighbours and the round's start (`probes/alt.sh`); the
-last row is its neighbour's within the noise (2.77 against 2.78 s at load 38-44, where the
-round's start is 92 ms a derivation and its end 69). Two runs minutes apart differ by a
-third: only the alternation compares.
+rows are medians of six alternating runs at load 68-74; the second's seven are the medians of
+nine runs that alternate all seven components (`probes/alt.sh`, load 59-101), so they are on
+one scale, which is not the first round's. Two runs minutes apart differ by a third (the
+second round's start measured 92 ms at load 38-44 and 140 at 108-116): only the alternation
+compares, and each `.kb` section has its lever's own pair.
 
 **Not taken, measured**: `loop`'s type-spec as the variable's declaration. It gave the
 counters' functions the same code, and ironclad's own `copy-to-buffer` is false under it
@@ -43,13 +45,13 @@ declaration.
 
 ## Where a derivation goes now
 
-1,068 samples of 40 derivations (self time): `update-sha256-block` 21%,
-`sha256-expand-block` 15%, `xor-block` 10%, `fill-block-ub8-be` 6%, hmac's
-`shared-initialize :after` 6%, `(setf ub16ref/be)` 4%, `copy-to-buffer` 3.5%, the
-`%copy-digest` method 3%, the `%produce-digest` method's closure 3%, `(setf ub32ref/be)`
-2%, `%make-sha256-digest` 2%, the host (allocation, `memset`, `memcpy`) 3%, and under 1.5%
-each: `_seq_len`, `mdx-updater`, `%ll-key-cell`, `sha256-regs-digest`,
-`reinitialize-instance`, the dispatchers.
+976 samples of 40 derivations (self time): `update-sha256-block` 18%,
+`sha256-expand-block` 15%, `xor-block` 10%, `fill-block-ub8-be` 7%, `(setf ub16ref/be)`
+5%, `copy-to-buffer` 4%, the `%produce-digest` method's closure 4%, `%make-sha256-digest`
+2%, the `%copy-digest` method 2%, `mdx-updater` 2%, the host (allocation, `memset`,
+`memcpy`) 3%, and 1.6% or less each: `%ll-key-cell`, `copy-digest`, `%update-digest`,
+`(setf ub32ref/be)`, the dispatchers, `sha256-regs-digest`, `_seq_len`,
+`reinitialize-instance`; hmac's `shared-initialize :after` is 0.6% where it was 6.
 
 ## What is left, by what it should buy
 
@@ -70,14 +72,19 @@ each: `_seq_len`, `mdx-updater`, `%ll-key-cell`, `sha256-regs-digest`,
    closed integer trees: substituting such a body at its call would keep the word raw from
    the register to the octets. `offset` in `(setf ub16ref/be)` also stays boxed (one raw use,
    one subscript: `readMostlyRaw` needs more raw than boxed).
-4. **hmac's `shared-initialize :after`** (6%): three 64-octet `make-array`s a
-   reinitialization (allocation and `memset` are the host's 3%), two `xor-block`s of 64 and
-   the keyword tail.
+4. **The allocations of a reinitialization** (the host's 3%, `%make-sha256-digest` 2%):
+   hmac's three 64-octet vectors, and a whole digest structure a `copy-digest`. A packed
+   vector made with a computed `:initial-element` still fills through a boxed counter
+   (`.kb/packed-integer-vectors.md`); none is on this path.
 5. **Views of what is no parameter**: a `let` binding, a struct slot's accessor
    (`(sha256-block state)` in `mdx-updater`, the `%produce-digest` closure and
-   `%copy-digest`: 7% of self time together, the casts' share of it not measured).
-   `WasmPackedViews` keeps a view by the slot; a `let` binding's slot is reused after its
-   scope.
+   `%copy-digest`: 8% of self time together). The closure's two zero-fill loops cast
+   `buffer` twice a trip, two of the trip's four or five type-test-sized steps; the other
+   two functions cast once a call. `WasmPackedViews` keeps a view by the slot, and a `let`
+   binding's slot is reused after its scope: the view has to leave with it. Cast where the
+   binding is made, a false declaration would trap there and no longer at an access -- a
+   test and a cast into a local that stays null traps nowhere new, for about 19 B a
+   binding against a parameter's 8.
 6. **A counter beside a counted one bound outside it** (`for i from 0 below n for k from 10
    by 2`: the limited clause first). `steppedRange` takes the counter beside only where the
    path binds it; an outer one needs its `while` known to be entered once in its lifetime.

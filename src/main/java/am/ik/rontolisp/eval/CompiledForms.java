@@ -777,12 +777,11 @@ final class CompiledForms {
 	}
 
 	/**
-	 * A {@code let} that binds a special or {@code *package*}
-	 * ({@code LispEvaluator.evalLetIn}): the inits evaluated in the outer scope, a
-	 * {@code *package*} swapped as its init is evaluated, a special bound dynamically
-	 * (and marked in the body's scope when only a declaration makes it one), every other
-	 * name bound in that scope, the body run in a frame of its own and the bindings
-	 * undone on any exit. One whose names a proclamation has changed since is the walk's.
+	 * A {@code let} that binds a special ({@code LispEvaluator.evalLetIn}): the inits
+	 * evaluated in the outer scope, a special bound dynamically (and marked in the body's
+	 * scope when only a declaration makes it one), every other name bound in that scope,
+	 * the body run in a frame of its own and the bindings undone on any exit. One whose
+	 * names a proclamation has changed since is the walk's.
 	 */
 	static final class SpecialLet extends Walking {
 
@@ -791,8 +790,6 @@ final class CompiledForms {
 		private final CompiledForm[] inits;
 
 		private final boolean[] dynamic;
-
-		private final boolean[] swapsPackage;
 
 		private final String[] slots;
 
@@ -817,7 +814,6 @@ final class CompiledForms {
 		 * @param names the bound names in their order
 		 * @param inits their inits
 		 * @param dynamic which of them bind dynamically
-		 * @param swapsPackage which of them bind {@code *package*}
 		 * @param slots the body scope's names: the lexical ones, then the marked ones
 		 * @param sources the binding each lexical slot holds
 		 * @param watched the names whose proclamation the layout read
@@ -828,13 +824,12 @@ final class CompiledForms {
 		 * @param epoch the proclaimed specials' epoch the layout was made under
 		 */
 		SpecialLet(LispEvaluator ev, LispCons form, @Nullable LocatedCons located, String[] names, CompiledForm[] inits,
-				boolean[] dynamic, boolean[] swapsPackage, String[] slots, int[] sources, String[] watched,
-				boolean[] proclaimed, java.util.Set<String> declared, Body body, boolean empty, int epoch) {
+				boolean[] dynamic, String[] slots, int[] sources, String[] watched, boolean[] proclaimed,
+				java.util.Set<String> declared, Body body, boolean empty, int epoch) {
 			super(ev, form, located);
 			this.names = names;
 			this.inits = inits;
 			this.dynamic = dynamic;
-			this.swapsPackage = swapsPackage;
 			this.slots = slots;
 			this.sources = sources;
 			this.watched = watched;
@@ -870,12 +865,8 @@ final class CompiledForms {
 			}
 			String[] names = this.names;
 			LispVal[] vals = new LispVal[names.length];
-			String savedPackage = null;
 			for (int i = 0; i < names.length; i++) {
 				vals[i] = this.inits[i].eval(env);
-				if (this.swapsPackage[i] && savedPackage == null) {
-					savedPackage = this.ev.rebindPackage(vals[i]);
-				}
 			}
 			int[] sources = this.sources;
 			LispVal[] values = new LispVal[this.slots.length];
@@ -904,9 +895,6 @@ final class CompiledForms {
 					if (this.dynamic[i]) {
 						this.ev.unbindDynamic(names[i]);
 					}
-				}
-				if (savedPackage != null) {
-					this.ev.restorePackage(savedPackage);
 				}
 			}
 		}

@@ -5286,12 +5286,17 @@ public final class Environment implements Scope {
 			LispVal cur = args.get(0);
 			LispVal key = args.get(1);
 			// Walk the property list two cells at a time, returning the value after the
-			// first key eql to the indicator.
-			while (cur instanceof LispCons cell && cell.cdr() instanceof LispCons valueCell) {
+			// first key eql to the indicator. The list is read as the compiled loop reads
+			// it, by car and cdr alone (LispMacroExpander.expandGetf): a value missing at
+			// its end is nil, and a tail that is no list is their type-error.
+			while (requireListArgument(LispNames.CDR, cur) instanceof LispCons cell) {
+				LispVal rest = cell.cdr();
 				if (isEq(key, cell.car())) {
-					return valueCell.car();
+					return requireListArgument(LispNames.CAR, rest) instanceof LispCons value ? value.car()
+							: LispNil.INSTANCE;
 				}
-				cur = valueCell.cdr();
+				cur = requireListArgument(LispNames.CDR, rest) instanceof LispCons value ? value.cdr()
+						: LispNil.INSTANCE;
 			}
 			// Absent: the optional default, nil when it was not supplied.
 			return (args.size() == 3) ? args.get(2) : LispNil.INSTANCE;
@@ -7166,6 +7171,7 @@ public final class Environment implements Scope {
 		// it with concatenateBuiltin(closRegistry) so 'simple-byte-vector-style alias
 		// designators resolve exactly as they do on the compile paths.
 		env.defineFunction(LispNames.CONCATENATE, concatenateBuiltin(null));
+		env.defineFunction(LispNames.LIST_AS_SEQUENCE_INTERNAL, listAsSequenceBuiltin(null));
 		// %string-concat: internal binary string concatenation used by
 		// format/concatenate.
 		env.defineFunction(LispNames.STRING_CONCAT, new LispFunction(LispNames.STRING_CONCAT, args -> {
@@ -9238,6 +9244,34 @@ public final class Environment implements Scope {
 	}
 
 	/**
+	 * The {@code (%list-as-sequence list type 'operator)} builtin: the list itself for a
+	 * list type, what {@link #concatenateBuiltin} builds of its elements for a string or
+	 * a vector one, nil for {@code null} and no element, and {@code operator}'s
+	 * type-error over the type for anything else. Registered twice like that builtin, for
+	 * the same aliases.
+	 * @param closRegistry the registry whose {@code deftype} expansions resolve alias
+	 * designators, or null for the built-in family members only
+	 * @return the builtin function
+	 */
+	public static LispFunction listAsSequenceBuiltin(@Nullable ClosRegistry closRegistry) {
+		LispFunction concatenate = concatenateBuiltin(closRegistry);
+		return new LispFunction(LispNames.LIST_AS_SEQUENCE_INTERNAL, args -> {
+			requireArgCount(LispNames.LIST_AS_SEQUENCE_INTERNAL, args, 3);
+			LispVal list = args.get(0);
+			LispVal type = args.get(1);
+			ConcatenateForms.ResultFamily family = ConcatenateForms.resultFamily(type, closRegistry);
+			if (family == ConcatenateForms.ResultFamily.LIST
+					|| list instanceof LispNil && ConcatenateForms.isNullResultType(type, closRegistry)) {
+				return list;
+			}
+			if (family == null) {
+				throw OperandTypeException.of(type, OperandTypes.Kind.SEQUENCE, ((LispSymbol) args.get(2)).name());
+			}
+			return concatenate.body().apply(List.of(type, list));
+		});
+	}
+
+	/**
 	 * The {@code %schar-set} primitive: writes {@code c} into slot {@code i} of the
 	 * string and answers {@code c}.
 	 *
@@ -10257,13 +10291,9 @@ public final class Environment implements Scope {
 				// eq, as remf's first key is compared: a fresh string or instance and a
 				// host object by identity.
 				if (isEqStrict(nextKeyCell.car(), indicator)) {
-					LispVal rest = nextKeyCell.cdr();
-					if (rest instanceof LispCons restCons) {
-						valueCell.setCdr(restCons.cdr());
-					}
-					else {
-						valueCell.setCdr(LispNil.INSTANCE);
-					}
+					// (cddr next-key-cell): nil where the value is missing
+					valueCell.setCdr(requireListArgument(LispNames.CDR, nextKeyCell.cdr()) instanceof LispCons value
+							? value.cdr() : LispNil.INSTANCE);
 					return LispTrue.INSTANCE;
 				}
 				current = nextKeyCell;

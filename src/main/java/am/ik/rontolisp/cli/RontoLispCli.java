@@ -25,6 +25,8 @@ import java.util.function.Predicate;
 import am.ik.maven.MavenResolver;
 import am.ik.maven.RemoteRepository;
 import am.ik.rontolisp.LispCons;
+import am.ik.rontolisp.LispSymbol;
+import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageResolver;
 import am.ik.rontolisp.RenderCycleGuard;
@@ -40,6 +42,7 @@ import am.ik.rontolisp.eval.ClojureCommandLine;
 import am.ik.rontolisp.eval.ClojureNrepl;
 import am.ik.rontolisp.eval.CommonLispSwank;
 import am.ik.rontolisp.eval.CompiledAheadForms;
+import am.ik.rontolisp.eval.ConsumedDefinitions;
 import am.ik.rontolisp.eval.ClojureDepsRepositories;
 import am.ik.rontolisp.eval.HttpLibrary;
 import am.ik.rontolisp.eval.ImageBuilder;
@@ -1108,6 +1111,9 @@ public final class RontoLispCli {
 		// operators' reads a table only a compile injects. So is a pushback defun, whose
 		// operator's built-in parks the character there.
 		Predicate<LispVal> compiledBackendsOwn = LispPreludeLibrary.compiledBackendsOwn(ir.preludeFunctions());
+		// So are the tables the macro pass appended for a compiled program to ask where
+		// the interpreter asks the macros themselves, which the dump defines for it.
+		Predicate<LispVal> macroTables = ConsumedDefinitions.compiledBackendsOwn();
 		// The load-context brackets are lowered as every backend lowers them first:
 		// to the assignments a program reading the variables needs, and to nothing
 		// otherwise -- a marker is no Common Lisp to read back.
@@ -1123,6 +1129,25 @@ public final class RontoLispCli {
 		PackageResolver sections = new PackageResolver();
 		for (int i = 0; i < forms.size(); i++) {
 			LispVal form = forms.get(i);
+			// (asked before the form is followed: an in-package is read where it stands)
+			boolean ownPackage = !sections.inClUser();
+			// A definition the macro pass consumed -- a defmacro, a compiler macro, a
+			// parameterized deftype -- is the interpreter's alone, and says so to the
+			// reader: a compile holds it in the tables it reads instead, the interpreter
+			// in the tables it keeps as it runs. As it was spelled where it stood, and
+			// what the source did not spell under a package that reads cl's names as
+			// its own.
+			LispVal consumed = ConsumedDefinitions.carried(form);
+			if (consumed != null) {
+				LispVal spelled = sections.readsClNamesAsClUserDoes() ? consumed : sections.spellingClNames(consumed);
+				LispVal definition = ownPackage ? spellingFramedClUserNames(spelled) : spelled;
+				this.out.println(THE_INTERPRETERS + RenderCycleGuard.readBack(definition::print));
+				continue;
+			}
+			boolean macroTable = macroTables.test(form);
+			if (ConsumedDefinitions.stands(form)) {
+				continue;
+			}
 			// A (%struct-definition (defstruct ...)) marker is compile-path bookkeeping
 			// the BACKENDS consume (LispMacroExpander.expandTopLevelDefinitions); the
 			// interpreter knows only the defstruct itself, whose generated defuns
@@ -1152,10 +1177,23 @@ public final class RontoLispCli {
 			if (!definesItsOwnClInternal.get(i)) {
 				lowered = PackageResolver.qualifyClInternalDefinitions(lowered);
 			}
-			boolean guarded = compiledBackendsOwn.test(form) || UnreadCharLibrary.definesHelper(form);
-			this.out.println((guarded ? NOT_THE_INTERPRETERS : "") + RenderCycleGuard.readBack(lowered::print));
+			boolean guarded = compiledBackendsOwn.test(form) || UnreadCharLibrary.definesHelper(form) || macroTable;
+			LispVal printed = ownPackage ? spellingFramedClUserNames(lowered) : lowered;
+			this.out.println((guarded ? NOT_THE_INTERPRETERS : "") + RenderCycleGuard.readBack(printed::print));
 		}
 		this.out.flush();
+	}
+
+	// A cl-user symbol whose name has no bare spelling -- the empty name, a name holding
+	// a
+	// colon or starting with a double quote -- prints as a bare one does (||, |a:b|).
+	// Read back in a package of the program's own that is the package's symbol, so a form
+	// printed for one spells such a symbol with its package.
+	private static LispVal spellingFramedClUserNames(LispVal form) {
+		return LispTrees.rewriteDatumSymbols(form, symbol -> {
+			String member = LispSymbol.framedClUserMember(symbol.name());
+			return member == null ? symbol : new LispSymbol("COMMON-LISP-USER::" + member);
+		});
 	}
 
 	// Takes the resolver past a form as a read of it does: an in-package changes the
@@ -1176,6 +1214,13 @@ public final class RontoLispCli {
 	 * reads the form, the interpreter does not.
 	 */
 	private static final String NOT_THE_INTERPRETERS = "#-rontolisp-interpreter ";
+
+	/**
+	 * The reader guard a {@code --dump-ir} prints ahead of a definition the compile's
+	 * macro pass consumed ({@link ConsumedDefinitions}): the interpreter reads it, no
+	 * compile does.
+	 */
+	private static final String THE_INTERPRETERS = "#+rontolisp-interpreter ";
 
 	/**
 	 * The output a {@code --dump-ir} with no {@code -o} dumps the compile of: a native
@@ -1502,6 +1547,9 @@ public final class RontoLispCli {
 					.oneThread(optimize.assumesOneThread())
 					.prefersSize(wasmOutput && optimize.prefersSizeOverSpeed())
 					.startupStackBytes(this.stackBytes)
+					// A dump is printed, never compiled: it holds what the macro pass
+					// consumed, for the reader that keeps its macros as it runs.
+					.carriesConsumedDefinitions(dumpIr)
 					.build())
 				.build());
 			if (dumpIr) {

@@ -2,8 +2,9 @@
 
 `(rename-file file new-name)`
 
-Renames (moves) `file` to `new-name` and returns the defaulted new name as a
-pathname. `new-name` is merged with `file` the way
+Renames (moves) `file` to `new-name` and returns three values: the defaulted new
+name as a pathname, and the [`truename`](truename.md) of the file before and after
+the rename. `new-name` is merged with `file` the way
 [`merge-pathnames`](merge-pathnames.md) merges, so a bare file name keeps the
 original directory. Anything that leaves the file where it was signals -- "it
 was not there" included, exactly like [`delete-file`](delete-file.md).
@@ -13,10 +14,9 @@ CL-USER> (rename-file "notes.txt" "notes.bak")
 #P"notes.bak"
 CL-USER> (rename-file "db/2026.up.sql" "2026.down.sql")
 #P"db/2026.down.sql"
+CL-USER> (multiple-value-list (rename-file "notes.bak" "notes.txt"))
+(#P"notes.txt" #P"/home/me/notes.bak" #P"/home/me/notes.txt")
 ```
-
-Lite deviation: Common Lisp returns `(values defaulted-new-name old-truename
-new-truename)` and this returns the defaulted new name only.
 
 ## Backend support
 

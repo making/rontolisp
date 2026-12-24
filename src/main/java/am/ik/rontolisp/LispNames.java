@@ -1210,7 +1210,7 @@ public final class LispNames {
 
 	/**
 	 * The {@code apropos} standard function: prints each {@link #APROPOS_LIST} match on
-	 * its own line and answers {@code nil}. A prelude defun on every backend.
+	 * its own line and answers no values. A prelude defun on every backend.
 	 */
 	public static final String APROPOS = "APROPOS";
 
@@ -1234,10 +1234,10 @@ public final class LispNames {
 	 * The read/compile-time package table a compiled program carries when it can create,
 	 * rename, delete, enumerate or nickname packages at run time: one entry per
 	 * registered package -- the upcased name, the upcased use list, the nickname strings,
-	 * the canonically spelled accessible symbols and the external subset -- injected by
-	 * the backends after package resolution (they are the one place holding the final
-	 * registry). The interpreter never binds it (its natives read the live registry
-	 * instead).
+	 * and the packed columns of its symbols the program reads
+	 * ({@code LispMacroExpander.injectBakedPackageTable}) -- injected by the backends
+	 * after package resolution (they are the one place holding the final registry). The
+	 * interpreter never binds it (its natives read the live registry instead).
 	 */
 	public static final String BAKED_PACKAGES_INTERNAL = "%BAKED-PACKAGES%";
 
@@ -1316,18 +1316,17 @@ public final class LispNames {
 	public static final String PACKAGE_SPELLING_NORMALIZE_INTERNAL = "%PACKAGE-SPELLING-NORMALIZE";
 
 	/**
-	 * The {@code %baked-import-redirect} probe: a member's recorded import home in the
-	 * {@code %baked-packages%} table, spelled at that home, or nil.
+	 * The {@code %baked-import-redirect} probe: the symbol a {@code %baked-packages%} row
+	 * records an import of under a name, spelled at its home, or nil.
 	 */
 	public static final String BAKED_IMPORT_REDIRECT_INTERNAL = "%BAKED-IMPORT-REDIRECT";
 
 	/**
-	 * The {@code %split-packed} decoder behind {@code %do-symbols-list}: the baked
-	 * universe rows travel as one length-prefixed string per package
-	 * ({@code "3:CAR6:MAPCAR"}), not as thousands of quoted constants -- a quoted
-	 * constant per symbol would grow the top-level function body past the wasmtime bound
-	 * the corpus already approaches (`.kb/wasm-function-body-size.md`), while data
-	 * segments cost nothing. Answers the spelling list, nil for an empty row.
+	 * The {@code %split-packed} decoder of the baked package table's columns: each is one
+	 * string ({@code macro.PackedSpellings}), not thousands of quoted constants -- a
+	 * quoted constant per symbol would grow the top-level function body past the wasmtime
+	 * bound the corpus already approaches (`.kb/wasm-function-body-size.md`), while data
+	 * segments cost nothing. Answers the spelling list, nil for a column that is nil.
 	 */
 	public static final String SPLIT_PACKED_INTERNAL = "%SPLIT-PACKED";
 
@@ -3439,6 +3438,15 @@ public final class LispNames {
 	public static final String GRAY_WRITE_LINE_DISPATCH = "RONTOLISP::%GRAY-WRITE-LINE-DISPATCH";
 
 	/**
+	 * The Gray write-string dispatch helper ({@code gray.lisp}), as the compile paths
+	 * register it: what a form made after the Gray rewrite writes its text with when the
+	 * program carries it -- the expansion of {@code print-unreadable-object}, a
+	 * {@code formatter}'s function, {@code print-object}'s system method -- since no pass
+	 * is left to rewrite a {@code write-string} it would spell.
+	 */
+	public static final String GRAY_WRITE_STRING_DISPATCH = "RONTOLISP::%GRAY-WRITE-STRING-DISPATCH";
+
+	/**
 	 * The name prefix of every {@code gray.lisp} helper defun in the {@code rontolisp}
 	 * package -- the dispatch helpers the Gray rewrite substitutes for the stream
 	 * built-ins and the default element loops. All are ordinary defuns: they evaluate
@@ -3599,8 +3607,9 @@ public final class LispNames {
 	/**
 	 * The {@code (%standard-name-p name)} helper: whether {@code cl} exports the name,
 	 * read from the table of the standard names the compiled runtime decodes on first
-	 * use. {@code symbol-package} asks it of a bare symbol, and the {@code %baked-access}
-	 * rows of a package that uses {@code cl}
+	 * use, or from {@code cl}'s row of {@link #BAKED_PACKAGES_INTERNAL} where that
+	 * carries the externals. {@code symbol-package} asks it of a bare symbol, and the
+	 * {@code %baked-access} rows of a package that uses {@code cl}
 	 * ({@code LispMacroExpander.standardNameDefinition}).
 	 */
 	public static final String STANDARD_NAME_P_INTERNAL = "%STANDARD-NAME-P";
@@ -4551,9 +4560,20 @@ public final class LispNames {
 	/**
 	 * The {@code %seq-list-to-vector} internal helper: {@link #SEQ_TO_VECTOR} of a value
 	 * known to be a list, which keeps the reading of any other sequence out of the
-	 * program; see {@link #SEQ_TO_LIST}.
+	 * program; see {@link #SEQ_TO_LIST}. A defun on the JVM, a function of the runtime on
+	 * wasm-GC.
 	 */
 	public static final String SEQ_LIST_TO_VECTOR = "%SEQ-LIST-TO-VECTOR";
+
+	/**
+	 * The {@code (%list-as-sequence list type 'op)} internal operator: the elements of a
+	 * list as the sequence a result type known only at run time names, which is what
+	 * {@code map} makes of what it collected. A type naming no sequence is {@code op}'s
+	 * type-error over the type. The interpreter binds it as a function reading its class
+	 * registry; the compile paths expand it in place
+	 * ({@code LispMacroExpander.expandListAsSequence}).
+	 */
+	public static final String LIST_AS_SEQUENCE_INTERNAL = "%LIST-AS-SEQUENCE";
 
 	/**
 	 * The {@code %replace-runtime} internal helper: the whole
@@ -4652,6 +4672,12 @@ public final class LispNames {
 	 * native and keeps the tail the same way).
 	 */
 	public static final String COPY_LIST_RUNTIME = "%COPY-LIST-RUNTIME";
+
+	/**
+	 * The {@code %getf-runtime} internal helper: the scan of a {@code getf} as one defun,
+	 * which the sites of the wasm-GC backend that do not write the loop themselves call.
+	 */
+	public static final String GETF_RUNTIME = "%GETF-RUNTIME";
 
 	/**
 	 * The {@code %position-runtime} internal helper: the shared scan a {@code position}
@@ -5203,9 +5229,10 @@ public final class LispNames {
 	 * answering the {@code (%obj-new '<tag> 'v1 ... 'vn)} creation form that rebuilds the
 	 * instance with its current slot values -- which is exactly what the quote compilers
 	 * dump an instance as, so a library method delegating to it (cl-ppcre's
-	 * charmap/charset) gets the built-in answer. Lite: {@code :slot-names} is ignored
-	 * (every slot travels) and the object is rebuilt, not allocated-then-filled, so a
-	 * circular reference back to it is not supported.
+	 * charmap/charset) gets the built-in answer -- and nil for the initialization form,
+	 * there being nothing left to fill. Lite: {@code :slot-names} is ignored (every slot
+	 * travels) and the object is rebuilt, not allocated-then-filled, so a circular
+	 * reference back to it is not supported.
 	 */
 	public static final String MAKE_LOAD_FORM_SAVING_SLOTS = "MAKE-LOAD-FORM-SAVING-SLOTS";
 
@@ -5534,9 +5561,10 @@ public final class LispNames {
 
 	/**
 	 * The word {@code EvalReferences} leaves among a program's data where a form it reads
-	 * when it runs can name any condition class: {@link #MAKE_CONDITION_RUNTIME} then
-	 * holds every one, and the dispatches of the signal operators construct through it
-	 * what they have no arm for.
+	 * when it runs can name anything: {@link #MAKE_CONDITION_RUNTIME} then holds every
+	 * condition class, and the dispatches of the signal operators construct through it
+	 * what they have no arm for. Beside a Gray stream class it gives the value of every
+	 * stream operator its dispatch.
 	 */
 	public static final String READ_CONDITION_NAMES = "%READ-CONDITION-NAMES";
 
@@ -6229,15 +6257,10 @@ public final class LispNames {
 	public static final String DELETE_FILE_INTERNAL = "%DELETE-FILE";
 
 	/**
-	 * The {@code rename-file} built-in function: renames (moves) a file, answering the
-	 * new name as a pathname. Interpreter and JVM rename for real; both WASM backends
-	 * signal at CALL time, exactly like {@link #DELETE_FILE} and for the same reason --
-	 * the WASI import set here carries no rename call, and "the file is at the new name
-	 * afterwards" has no honest non-answer.
-	 *
-	 * <p>
-	 * Lite deviation: CL returns {@code (values defaulted-new-name old-truename
-	 * new-truename)} and this returns the defaulted new name only.
+	 * The {@code rename-file} built-in function: renames (moves) a file on all four
+	 * backends, answering {@code (values defaulted-new-name old-truename new-truename)}.
+	 * The truenames are {@code probe-file}'s answers, which a compiled program links only
+	 * where it can read them ({@code LispPreludeLibrary}, {@code VALUES_SOURCES}).
 	 */
 	public static final String RENAME_FILE = "RENAME-FILE";
 
@@ -6946,18 +6969,32 @@ public final class LispNames {
 	public static final String RUNTIME_MEMBER_INTERN_INTERNAL = "%RUNTIME-MEMBER-INTERN";
 
 	/**
-	 * The {@code %runtime-external-find} helper of the compiled backends: the symbol a
-	 * package (a runtime entry or a baked row) EXPORTS under a name, or nil -- what a
-	 * using package inherits.
+	 * The {@code %runtime-member-hit} helper of the compiled backends: the member triple
+	 * or {@link #RUNTIME_EXTERNAL_FIND_INTERNAL} cell behind the other
+	 * {@code %runtime-member-*} helpers, nil only when nothing answers the name.
+	 */
+	public static final String RUNTIME_MEMBER_HIT_INTERNAL = "%RUNTIME-MEMBER-HIT";
+
+	/**
+	 * The {@code %runtime-external-find} helper of the compiled backends: a list whose
+	 * second element is the symbol a package (a runtime entry or a baked row) EXPORTS
+	 * under a name, or nil -- what a using package inherits.
 	 */
 	public static final String RUNTIME_EXTERNAL_FIND_INTERNAL = "%RUNTIME-EXTERNAL-FIND";
 
 	/**
+	 * The {@code %baked-symbols} helper of the compiled backends: the {@code equal} hash
+	 * table from a name to {@code (name symbol)} over a packed column of a
+	 * {@link #BAKED_PACKAGES_INTERNAL} row, decoded on its first lookup. The argument is
+	 * the row's cons that holds the column.
+	 */
+	public static final String BAKED_SYMBOLS_INTERNAL = "%BAKED-SYMBOLS";
+
+	/**
 	 * The {@code %runtime-package-reads-p} helper of the compiled backends:
-	 * {@code (%runtime-package-reads-p name symbol standard)} answers whether the runtime
-	 * package of that name makes the symbol accessible, for the printer's qualifier. The
-	 * symbol may be its spelling, and {@code standard} is the answer for {@code cl}'s
-	 * externals, which are not walked.
+	 * {@code (%runtime-package-reads-p name symbol)} answers whether the runtime package
+	 * of that name makes the symbol accessible, for the printer's qualifier. The symbol
+	 * may be its spelling.
 	 */
 	public static final String RUNTIME_PACKAGE_READS_P_INTERNAL = "%RUNTIME-PACKAGE-READS-P";
 
@@ -11390,8 +11427,9 @@ public final class LispNames {
 	 * agrees).
 	 *
 	 * <p>
-	 * Lite deviation: Common Lisp returns {@code (values pathspec created)} and this
-	 * returns the pathspec only.
+	 * The second value, whether anything was created, and {@code :verbose} take the wide
+	 * form a compiled program gets only where it can tell ({@code LispPreludeLibrary},
+	 * {@code VALUES_SOURCES}).
 	 */
 	public static final String ENSURE_DIRECTORIES_EXIST = "ENSURE-DIRECTORIES-EXIST";
 

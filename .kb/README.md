@@ -76,7 +76,7 @@ invariants and test names is at its resting size.
 - [hash-tables.md](hash-tables.md) -- the one representation (flat, a structure-sharing trie once copied, insertion-order walk), `equalp` key fold (an instance's behind a marker), depth cap and work budget, the wasm identity-hash slot and `%identity-hash`
 - [array-literals.md](array-literals.md) -- an array literal is a constructor, not a constant; rank-0 arrays; when `:element-type` specializes
 - [quoted-data.md](quoted-data.md) -- a quoted datum is one shared constant per quote site on all four backends, and a node two literals reach one object (`QuotedSharing`'s units); a long list is built in runs of 16 on wasm-GC (Cranelift time vs. live values across calls)
-- [adjustable-arrays.md](adjustable-arrays.md) -- fill pointers, `:adjustable`, displaced arrays, `vector-push*`, `adjust-array`; a wasm element access's cost and the vector cell (`_vec_sync`); the JVM's packed general array, the `Long.MIN_VALUE` it holds, and its boxed copy under threads
+- [adjustable-arrays.md](adjustable-arrays.md) -- fill pointers, `:adjustable`, displaced arrays, `vector-push*`, `adjust-array`; a wasm element access's cost and the vector cell's fields; the JVM's packed general array, the `Long.MIN_VALUE` it holds, and its boxed copy under threads
 - [packed-integer-vectors.md](packed-integer-vectors.md) -- `(unsigned-byte 8|16|32)` rank-1 packs, `#N@(...)`, per-backend raw paths
 - [bfloat16.md](bfloat16.md) -- bfloat16 conversion pair, the packed `#bf16` width, and the width's account (why bf16, the name, the prefix, the lattice entry)
 - [pathnames.md](pathnames.md) -- a pathname is a distinct value; `#P"..."` in the frontend and both emitted readers; logical hosts as a recorded translation table, `pathname-match-p`
@@ -88,11 +88,12 @@ invariants and test names is at its resting size.
 - [concatenate-result-families.md](concatenate-result-families.md) -- `concatenate`'s `string`/`list`/`vector` result families; `map`'s result type, a type `coerce` or `map` computes reaching the packed builders
 - [sort.md](sort.md) -- one merge sort shared by every backend and by `stable-sort`
 - [copy-list-runtime.md](copy-list-runtime.md) -- `copy-list` keeps a dotted tail; `map 'string` / `coerce` to string reject a non-character
+- [getf-runtime.md](getf-runtime.md) -- `getf` as a loop at the site or one scan the module shares, by level and by whose site it is (wasm-GC); what a malformed property list answers; the type fold through the call
 - [length-runtime.md](length-runtime.md) -- generic `length` dispatch as a shared callee
 - [subseq-runtime.md](subseq-runtime.md) -- `subseq` and general-array element access as shared callees; the bounds check every representation takes, one text
 - [seq-conversion-runtime.md](seq-conversion-runtime.md) -- the literal sequence conversions (`coerce` to `'list`/`'string`/`'vector`)
 - [seq-coerce-runtime.md](seq-coerce-runtime.md) -- the interpreter converts a sequence in Java, not through an interpreted `map`
-- [sequence-op-runtimes.md](sequence-op-runtimes.md) -- `replace`/`fill`/`map-into` as shared callees
+- [sequence-op-runtimes.md](sequence-op-runtimes.md) -- `replace`/`fill`/`map-into` as shared callees; the `replace` between packed vectors a site moves itself
 - [position-runtime.md](position-runtime.md) -- `position`/`find`/`parse-integer` as shared callees once a program spells two sites
 - [bulk-primitives.md](bulk-primitives.md) -- `%string-split`, `%string-join`, `%string-count`, `%sort-by-keys`: one wasm-GC function each, hand-assembled bytecode on the JVM (`JvmBulkRuntimeBuilder`, with `%string-search` and `%replace-bulk`), nil on the interpreter; radix vs merge and `array.copy`, measured
 - [sequence-bounding-keywords.md](sequence-bounding-keywords.md) -- `:start`/`:end`/`:count`/`:from-end` across the sequence functions; every bound checked once before the walk (`%check-bounds`)
@@ -199,7 +200,7 @@ invariants and test names is at its resting size.
 - [wasm-complex.md](wasm-complex.md) -- the tagged `TYPE_COMPLEX` struct (the `TYPE_FARRAY` twin that forced the tag), the `_c*` runtime group, the `containsComplex` steering, and a complex through a variable or beside a float literal found at run time
 - [wasm-int-fusion.md](wasm-int-fusion.md) -- integer expression-tree fusion keeping raw i64; the order checks with an inline probe; declared leaves, counted shifts, the bitwise operations' signed-field ranges; a leaf defun compiled twice; `--optimize=size` keeping a site fused where that is the smaller emission (`WasmSizeChoice`); the guest profiler's trap
 - [wasm-ref-type-fold.md](wasm-ref-type-fold.md) -- a closed module's `ref.test`/`ref.cast` are decided by its own constructors: the byte-level type-flow fold before the shaker, the call-forwarding redirect, the exact integer export lane, the raw condition compare
-- [wasm-counted-loops.md](wasm-counted-loops.md) -- a loop induction variable as a bare `i64` counter
+- [wasm-counted-loops.md](wasm-counted-loops.md) -- a loop induction variable as a bare `i64` counter, and the range its trips leave a counter stepped beside it
 - [wasm-unboxed-locals.md](wasm-unboxed-locals.md) -- dual-representation `let` locals, the exact flavour, a declared binding or parameter kept raw where it is read mostly raw; declared floats in f64 locals and raw float arithmetic, and what boxing cost mandelbrot (measured); a declared array of doubles unpacked once and its elements read and stored raw (matmul, measured)
 - [wasm-callable-arity.md](wasm-callable-arity.md) -- the 10-parameter callable limit as an index origin
 - [wasm-tail-calls.md](wasm-tail-calls.md) -- every tail call is a `return_call` (the dispatcher and `_apply` too): constant stack; the consumed-at-entry flag, the post-passes, the inliner's three rules, the numbers, the crash-reads-as-fast trap

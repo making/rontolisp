@@ -28,11 +28,8 @@ rontolisp の Common Lisp フロントエンドは意図的に小さくした Co
 
 ## 多値
 
-[`values`](../reference/functions/values.md) とその消費側は、ユーザ定義関数の
-多値も含めて利用できます。足りないのは、Common Lisp では複数の値を返す次の
-2 つの演算子が主値しか返さない点です:
-[`rename-file`](../reference/functions/rename-file.md) と
-[`ensure-directories-exist`](../reference/functions/ensure-directories-exist.md)。
+[`values`](../reference/functions/values.md) とその消費側を利用できます。組み込み関数は、
+関数オブジェクトとして呼んだときも含めて、Common Lisp が定める値をすべて返します。
 
 ## 非局所脱出
 

@@ -27,6 +27,7 @@ import am.ik.rontolisp.eval.FfiInterop;
 import am.ik.rontolisp.eval.CheckpointLibrary;
 import am.ik.rontolisp.eval.ClojureLibrary;
 import am.ik.rontolisp.eval.ClojureProgramLowering;
+import am.ik.rontolisp.eval.ConsumedDefinitions;
 import am.ik.rontolisp.eval.GeomLibrary;
 import am.ik.rontolisp.eval.GgufLibrary;
 import am.ik.rontolisp.eval.GrayStreamsLibrary;
@@ -323,6 +324,10 @@ final class CompileFrontend {
 	 * second run of such a start-up takes on a thread of its own beside the first
 	 * ({@link StartupImage#apply(List, Features, StartupImage.Level, String, long)}); 0
 	 * for the second run after the first, on the front end's thread
+	 * @param carriesConsumedDefinitions whether the program handed back carries the
+	 * definitions the macro pass consumed, each where it stood
+	 * ({@link ConsumedDefinitions}): what {@code --dump-ir} prints for the interpreter,
+	 * and never set for a program a backend compiles
 	 * @param loader where the pipeline reads the files a program names (a WIT world): the
 	 * filesystem, or the browser playground's uploaded files
 	 */
@@ -331,7 +336,7 @@ final class CompileFrontend {
 			boolean wasiLogging, HostBoundary hostBoundary, boolean reentrant, boolean noPrune,
 			@Nullable String nativePlatform, boolean pageHosted, boolean oneThread, boolean prefersSize,
 			StartupImage.@Nullable Level startupImage, @Nullable String sourceDateEpoch, long startupStackBytes,
-			SourceLoader loader) {
+			boolean carriesConsumedDefinitions, SourceLoader loader) {
 
 		/**
 		 * Whether the module is a native executable's -- the WASI command module a runner
@@ -410,6 +415,8 @@ final class CompileFrontend {
 			private @Nullable String sourceDateEpoch;
 
 			private long startupStackBytes;
+
+			private boolean carriesConsumedDefinitions;
 
 			private @Nullable SourceLoader loader;
 
@@ -571,6 +578,18 @@ final class CompileFrontend {
 			}
 
 			/**
+			 * Sets whether the program handed back carries the definitions the macro pass
+			 * consumed ({@link ConsumedDefinitions}).
+			 * @param carriesConsumedDefinitions whether it does: only for a program that
+			 * is printed, never for one a backend compiles
+			 * @return this builder
+			 */
+			Builder carriesConsumedDefinitions(boolean carriesConsumedDefinitions) {
+				this.carriesConsumedDefinitions = carriesConsumedDefinitions;
+				return this;
+			}
+
+			/**
 			 * Sets where the pipeline reads the files a program names.
 			 * @param loader the loader; the filesystem when never set
 			 * @return this builder
@@ -586,7 +605,7 @@ final class CompileFrontend {
 						this.hostBoundary != null ? this.hostBoundary : HostBoundary.ENVELOPE, this.reentrant,
 						this.noPrune, this.nativePlatform, this.pageHosted, this.oneThread, this.prefersSize,
 						this.startupImage, this.sourceDateEpoch, this.startupStackBytes,
-						this.loader != null ? this.loader : SourceLoader.fileSystem());
+						this.carriesConsumedDefinitions, this.loader != null ? this.loader : SourceLoader.fileSystem());
 			}
 
 		}
@@ -1143,15 +1162,21 @@ final class CompileFrontend {
 		// is named only by clojure.lisp's HTTP client, and a wasm target compiles the
 		// Lisp one (the interpreter and the JVM have runtime/RontoInflate); inside the
 		// prelude, which supplies what the decoder is written over.
-		// A one-argument intern / find-symbol of the user program reads *package*
-		// (CurrentPackageIntern): right after user-macro expansion, before any library
-		// splice, whose own one-argument interns take a canonical spelling verbatim.
 		// What the forms a compiled eval runs can reach, ahead of the splices: a
 		// wrapper's
 		// body reaches the prelude. Not on --no-gc, which has no eval runtime.
 		UserMacroRows[] macros = { UserMacroRows.NONE };
-		List<LispVal> expanded = CurrentPackageIntern.rewrite(UserMacroExpander.expand(ObjcLibrary.withMacros(loaded),
-				programHead, features, consumed -> macros[0] = new RewrittenRows(consumed)));
+		List<LispVal> expanded = UserMacroExpander.expand(ObjcLibrary.withMacros(loaded), programHead, features,
+				consumed -> macros[0] = consumed, options.carriesConsumedDefinitions());
+		// A one-argument intern / find-symbol of the user program, its macros included,
+		// reads *package* (CurrentPackageIntern): right after user-macro expansion,
+		// before any library splice, whose own one-argument interns take a canonical
+		// spelling verbatim.
+		boolean leavesClUser = CurrentPackageIntern.leavesClUser(expanded);
+		if (leavesClUser) {
+			expanded = CurrentPackageIntern.rewrite(expanded);
+		}
+		UserMacroRows macroRows = new RewrittenRows(macros[0], leavesClUser);
 		// RegexLibrary right OUTSIDE the front ends' libraries too: the engine is named
 		// only by clojure.lisp and java.lisp. UriLibrary beside it: java.net.URI's rules
 		// are named only by clojure.lisp and a lowered Java program.
@@ -1168,7 +1193,7 @@ final class CompileFrontend {
 															.process(StarlarkLibrary.process(JavaLibrary.process(
 																	noGc ? expanded
 																			: EvalReferences.process(expanded,
-																					macros[0],
+																					macroRows,
 																					LispPreludeLibrary
 																						.standardFunctions()),
 																	features)), features, input.standards()),
@@ -1432,8 +1457,10 @@ final class CompileFrontend {
 		return component ? WitExportDirective.Backend.WASM_COMPONENT : WitExportDirective.Backend.WASM_GC;
 	}
 
-	/** The program's macros with the same rewrite its own forms had. */
-	private record RewrittenRows(UserMacroRows rows) implements UserMacroRows {
+	/**
+	 * The program's macros with the rewrite its own forms had, or one of their own needs.
+	 */
+	private record RewrittenRows(UserMacroRows rows, boolean leavesClUser) implements UserMacroRows {
 
 		@Override
 		public java.util.Set<String> names() {
@@ -1448,7 +1475,8 @@ final class CompileFrontend {
 		@Override
 		public @Nullable LispVal row(String name, String rowName) {
 			LispVal row = this.rows.row(name, rowName);
-			return row == null ? null : CurrentPackageIntern.rewrite(List.of(row)).get(0);
+			return row != null && (this.leavesClUser || CurrentPackageIntern.leavesClUser(List.of(row)))
+					? CurrentPackageIntern.rewrite(row) : row;
 		}
 
 		@Override
