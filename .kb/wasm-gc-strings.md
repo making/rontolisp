@@ -1,8 +1,7 @@
 # WASM GC backend: strings as wasm-GC byte arrays
 
 Scope: the **GC WASM backend only** (`codegen.wasm`). Invariant: a string's BYTES live on the
-wasm-GC heap (reclaimable), not in a linear-memory bump heap that only grew
-([[27-wasm-gc-heap-never-grows]]).
+wasm-GC heap (reclaimable), not in a linear-memory bump heap that only grew.
 
 ## Representation
 
@@ -239,6 +238,12 @@ Two disciplines share the linear scratch at `HEAP_PTR_ADDR`:
   strings and uninterned symbols `eq`-distinct.
 - **Permanent (advance, never pop)** -- the interned-symbol pool: `_intern`
   (`WasmReadRuntimeBuilder.buildInternBody`) COPIES a first-seen token to stable storage.
+- **Every write above `HEAP_PTR` grows the memory first** (`WasmEmitHelper.emitGrowHeapTo`), a
+  one-byte one too: an advance grows to its own top and no further, so `HEAP_PTR` can stand at the
+  very end of the memory. Where the length is the input's, the guard is in the loop, in front of the
+  host's read: `_load` a block at a time, `_read_line` a character at a time (the quotes of an empty
+  line trapped there). Test:
+  `WasmLispCompilerIntegrationTest#heapGrowsForStringsLargerThanInitialMemory`.
 - **The counter counts DOWN from 0** (zero-initialized, no data segment): runtime ids run from
   `0xFFFFFFFF`, intern offsets (the pool included) are linear addresses growing up from
   `heapBase`, so the two meet only past 4 GiB minus the memory in ids. A counter counting up from
@@ -418,5 +423,5 @@ bytes. That is the measurement's answer, not a plan.
 - Leak pin: strings grown in a loop have FLAT peak RSS vs the iteration count.
 
 ## Related
-[[string-index-cost]], [[27-wasm-gc-heap-never-grows]], [[read-load-streams]],
+[[string-index-cost]], [[read-load-streams]],
 [[symbol-runtime-api]], [[no-gc-scalar-wasm]].

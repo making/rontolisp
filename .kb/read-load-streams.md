@@ -389,8 +389,14 @@ Pinned by `ReadFromStringLambdaListFixture` (`.PROGRAM`, sbcl's answers, ci-spec
   (`conditionNarrowing`, `WasmLispCompiler.usedLayoutTags`).
 - **A `load` that cannot open its file signals a `file-error` on every backend**, reporting
   `LOAD: cannot open file <namestring>` (`expandLoadFileErrorSignal`; `isRawLoadCall`; `LOAD` is in
-  `FILE_ERROR_SITES`). `require` and ASDF components keep `cannot read file <resolved>`. A top-level
-  literal `(load "missing.lisp")` still fails the compile in `LoadInliner`.
+  `FILE_ERROR_SITES`). So does one whose file cannot be read: a DIRECTORY opens on Preview 1, and the
+  errno of `fd_read` is the answer then, its count being what the last write left (`_load`; dropped,
+  it read forever). The component answers T for a directory, an empty file to it: `adapter.wat`'s
+  `fd_read` drops the read's own result. `_load` closes what it opened -- the adapter has 64 slots.
+  Tests: `WasmLispCompilerIntegrationTest#loadMultipleForms`,
+  `#loadRefusesAFormTheTextEndsInsideOrAStrayCloseParen`. `require` and ASDF components keep
+  `cannot read file <resolved>`. A top-level literal `(load "missing.lisp")` still fails the compile
+  in `LoadInliner`.
 - **`with-open-file` closes only a stream** when its open may answer nil (`buildWithOpenFileFrom`'s
   `mayBeNil`, CL's `(when var (close var))`); `close` of nil is a `type-error` ("The stream
   operators that take a stream" in `.kb/error-handling.md`).

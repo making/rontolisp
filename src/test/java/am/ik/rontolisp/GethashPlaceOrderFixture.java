@@ -49,6 +49,7 @@ public final class GethashPlaceOrderFixture {
 			(print (let ((i 0) a b d e) (list (make-array (progn (setf a (incf i)) 5) :element-type (progn (setf b (incf i)) t) :fill-pointer (progn (setf d (incf i)) nil) :initial-element (progn (setf e (incf i)) 'a)) i a b d e)))
 			(print (let ((i 0) x y) (list (getf (progn (setf x (incf i)) '(a b)) (progn (setf y (incf i)) 'a)) i x y)))
 			(print (let ((i 0) x y z) (list (getf (progn (setf x (incf i)) '(a b)) (progn (setf y (incf i)) 'a) (setf z (incf i))) i x y z)))
+			(print (let ((v (vector (list 'a 1)))) (list (setf (getf (aref (gpo-tr "a" v) (gpo-tr "b" 0)) (gpo-tr "c" 'b) (gpo-tr "x" 0)) (gpo-tr "d" 2)) v (gpo-take))))
 			(print (let ((i 0) x y z w (a (copy-seq #(a a a a)))) (list (fill (progn (setf x (incf i)) a) (progn (setf y (incf i)) 'z) :end (progn (setf z (incf i)) 3) :start (progn (setf w (incf i)) 1)) i x y z w)))
 			(print (let ((i 0) a b c d e f) (list (replace (progn (setf a (incf i)) (list 'a 'b 'c)) (progn (setf b (incf i)) (list 'e 'f)) :end2 (progn (setf c (incf i)) 2) :start2 (progn (setf d (incf i)) 0) :end1 (progn (setf e (incf i)) 3) :start1 (progn (setf f (incf i)) 1)) i a b c d e f)))
 			(print (let ((i 0) a b) (list (logbitp (progn (setf a (incf i)) 2) (progn (setf b (incf i)) #b111010)) i a b)))
@@ -59,7 +60,7 @@ public final class GethashPlaceOrderFixture {
 	public static final String EVALUATION_ORDER_EXPECTED = String.join("\n", "(2 \"abc\")", "(3 \"abxc\")",
 			"(3 \"abx\")", "(13 \"abxc\")", "((7) \"cabx\")", "(6 \"c\")", "8", "\"x\"", "(2 NIL)", "(T NIL)", "3",
 			"(3 9)", "(:ERROR \"tv\")", "(:ERROR \"td\")", "2", "(#(A A A A A) 4 1 2 3 4)", "(#(A A A A A) 4 1 2 3 4)",
-			"(B 2 1 2)", "(B 3 1 2 3)", "(#(A Z Z A) 4 1 2 3 4)", "((A E F) 6 1 2 3 4 5 6)", "(NIL 2 1 2)",
-			"(T 2 1 2)");
+			"(B 2 1 2)", "(B 3 1 2 3)", "(2 #((B 2 A 1)) \"abcxd\")", "(#(A Z Z A) 4 1 2 3 4)",
+			"((A E F) 6 1 2 3 4 5 6)", "(NIL 2 1 2)", "(T 2 1 2)");
 
 }
