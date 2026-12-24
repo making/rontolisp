@@ -25452,8 +25452,12 @@ public final class LispMacroExpander {
 			// value, like every other setf expansion.
 			return mvCall(LispNames.SLOT_VALUE_SET_RUNTIME, placeParts.get(1), placeParts.get(2), value);
 		}
-		if (litSlot != null && resolveSlotBaseName(slotBaseSpelling(litSlot), closRegistry) == null) {
+		if (litSlot != null) {
+			// The slot's place is its class's: of a slot no class declares, and of one
+			// a built-in class happens to declare (a metaobject's name) alike.
 			requireTheProgramsClasses(closRegistry);
+		}
+		if (litSlot != null && resolveSlotBaseName(slotBaseSpelling(litSlot), closRegistry) == null) {
 			// No registered class declares the slot: a run-time error like
 			// the READ's, never a compile-time one (see missingSlotStub).
 			return missingSlotAccess(litSlot, closRegistry, placeParts.get(1), value);
