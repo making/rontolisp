@@ -574,9 +574,18 @@ final class WasmArrayCompiler {
 		WasmIntFusionCompiler.Range integer = integerDimension(args.get(1), ctx);
 		WasmExprCompiler.compileExpr(args.get(1), ctx);
 		int dimsSlot = setTemp(ctx);
-		int dimsArrSlot = ctx.allocTemp();
+		int dimsArrSlot = integer == null ? ctx.allocTemp() : -1;
 		int totalSlot = ctx.allocTemp();
-		emitParseDims(ctx, dimsSlot, dimsArrSlot, totalSlot, integer);
+		if (integer != null) {
+			// An integer dimension is rank 1 and the vector is all there is: no
+			// dimensions to keep, where the array of them was allocated and dropped.
+			emitIntegerDimensionCheck(ctx, dimsSlot, integer);
+			getLocal(ctx, dimsSlot);
+			setLocal(ctx, totalSlot);
+		}
+		else {
+			emitParseDims(ctx, dimsSlot, dimsArrSlot, totalSlot, null);
+		}
 		// An unsupplied element is 0, not nil: the packed branch is zero-filled by
 		// array.new_default anyway, and the rank-n GENERAL fallback below must fill with
 		// an integer too -- an array asked to hold bytes holds bytes at every rank.
@@ -592,13 +601,25 @@ final class WasmArrayCompiler {
 			ctx.writer.write(Instruction.I32_EQ);
 			emitIfEq(ctx);
 		}
-		// packed: arr = array.new_default (zero-filled), plus a mask-store fill loop
-		// for a non-zero :initial-element.
-		getLocal(ctx, totalSlot);
-		WasmEmitHelper.castI31GetS(ctx);
-		intArrNewDefault(ctx, type);
-		int arrSlot = setTemp(ctx);
-		if (!(init instanceof LispInteger zero && zero.value() == 0)) {
+		// packed: arr = array.new_default (zero-filled); for a literal :initial-element
+		// one array.new of the element it masks to, which is what a store of it leaves;
+		// for any other a mask-store fill loop.
+		int arrSlot;
+		if (init instanceof LispInteger fill && fill.value() != 0) {
+			i32Const(ctx, (int) (fill.value() & (width == 32 ? 0xFFFFFFFFL : (1L << width) - 1)));
+			getLocal(ctx, totalSlot);
+			WasmEmitHelper.castI31GetS(ctx);
+			ctx.writer.write(Instruction.GC_PREFIX, Instruction.ARRAY_NEW);
+			ctx.writer.writeUnsignedLeb128(type);
+			arrSlot = setTemp(ctx);
+		}
+		else {
+			getLocal(ctx, totalSlot);
+			WasmEmitHelper.castI31GetS(ctx);
+			intArrNewDefault(ctx, type);
+			arrSlot = setTemp(ctx);
+		}
+		if (!(init instanceof LispInteger)) {
 			int iSlot = ctx.allocTemp();
 			i32Const(ctx, 0);
 			boxI31(ctx);
@@ -995,6 +1016,34 @@ final class WasmArrayCompiler {
 		return WasmIntFusionCompiler.answersInteger(dims, ctx) ? WasmIntFusionCompiler.Range.FULL : null;
 	}
 
+	// The check of a dimension proven an integer of the range (integerDimension): none
+	// for a range within [0, array-dimension-limit), else in EH mode an integer that is
+	// no i31, or an i31 past the limit, goes to _arr_dims, which reports it and never
+	// returns.
+	private static void emitIntegerDimensionCheck(WasmLispCompiler.Ctx ctx, int dimsSlot,
+			WasmIntFusionCompiler.Range integer) {
+		int limit = (int) ClConstants.arraySizeLimit(true);
+		if (WasmEmitHelper.checksConsFields(ctx) && (integer.lo() < 0 || integer.hi() >= limit)) {
+			getLocal(ctx, dimsSlot);
+			ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+			ctx.writer.writeHeapType(Type.I31.code());
+			ctx.writer.write(Instruction.IF);
+			ctx.writer.write(Type.I32);
+			getLocal(ctx, dimsSlot);
+			WasmEmitHelper.castI31GetS(ctx);
+			i32Const(ctx, limit);
+			ctx.writer.write(Instruction.I32_GE_U);
+			ctx.writer.write(Instruction.ELSE);
+			i32Const(ctx, 1);
+			ctx.writer.write(Instruction.END);
+			ctx.writer.write(Instruction.IF, 0x40);
+			getLocal(ctx, dimsSlot);
+			WasmOperandTypes.emitCall(ctx, WasmLispCompiler.FUNC_ARR_DIMS);
+			ctx.writer.write(Instruction.UNREACHABLE);
+			ctx.writer.write(Instruction.END);
+		}
+	}
+
 	// emitParseDims, or with `integer` -- the range of a dimension form proven an
 	// integer (integerDimension) -- the rank-1 shorthand alone: no list arm, and no
 	// check at all for a range within [0, array-dimension-limit). Outside that range an
@@ -1004,26 +1053,7 @@ final class WasmArrayCompiler {
 	private static void emitParseDims(WasmLispCompiler.Ctx ctx, int dimsSlot, int dimsArrSlot, int totalSlot,
 			WasmIntFusionCompiler.@Nullable Range integer) {
 		if (integer != null) {
-			int limit = (int) ClConstants.arraySizeLimit(true);
-			if (WasmEmitHelper.checksConsFields(ctx) && (integer.lo() < 0 || integer.hi() >= limit)) {
-				getLocal(ctx, dimsSlot);
-				ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-				ctx.writer.writeHeapType(Type.I31.code());
-				ctx.writer.write(Instruction.IF);
-				ctx.writer.write(Type.I32);
-				getLocal(ctx, dimsSlot);
-				WasmEmitHelper.castI31GetS(ctx);
-				i32Const(ctx, limit);
-				ctx.writer.write(Instruction.I32_GE_U);
-				ctx.writer.write(Instruction.ELSE);
-				i32Const(ctx, 1);
-				ctx.writer.write(Instruction.END);
-				ctx.writer.write(Instruction.IF, 0x40);
-				getLocal(ctx, dimsSlot);
-				WasmOperandTypes.emitCall(ctx, WasmLispCompiler.FUNC_ARR_DIMS);
-				ctx.writer.write(Instruction.UNREACHABLE);
-				ctx.writer.write(Instruction.END);
-			}
+			emitIntegerDimensionCheck(ctx, dimsSlot, integer);
 			getLocal(ctx, dimsSlot);
 			i32Const(ctx, 1);
 			arrayNew(ctx);

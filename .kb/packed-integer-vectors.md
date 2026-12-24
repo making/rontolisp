@@ -210,6 +210,29 @@ Machinery: [wasm-int-fusion.md](wasm-int-fusion.md).
   constructions 56.2 -> 27.4 M fuel, the start-up 16.8 M. Pinned by that budget in
   `WasmLispCompilerIntegrationTest.fusedLocalFunctionsAndUnboxedLocalsMatchTheGenericPath` and
   `testsupport/DeclaredIntegerProgram`'s `mix` (a literal past the fixnum range read back).
+- **A literal `:initial-element` is one `array.new`** (`compilePackedIntMake`, every level,
+  2026-12-24): the element the literal masks to and the length, where the vector was
+  `array.new_default` and a store an element through a boxed counter -- a cast of the vector, two
+  of the counter and one of the element a store. A computed element keeps the loop, whose store
+  masks and traps as a store does. hmac's two 64-octet pads a reinitialization were most of its
+  `shared-initialize :after`, 6% of an ironclad PBKDF2 derivation: 40 derivations 3.25 -> 3.02 s
+  of CPU (medians of seven alternating runs, load 63-79); 100,000 pairs of pads 413.7 -> 52.5 M
+  fuel; the component 885,182 -> 885,043 B, a module of nine such sites 6,748 -> 6,143 (7,380 ->
+  6,988 at `--optimize=size`). Pin: that budget in
+  `WasmLispCompilerIntegrationTest.fusedLocalFunctionsAndUnboxedLocalsMatchTheGenericPath` (a
+  literal past each width, a negative one, a computed one, no elements, a rank-2 shape).
+  **A vector of an integer dimension makes no array of its dimensions** (the same day): rank 1 is
+  known there and the vector is all that is answered, yet `emitParseDims` built the one-element
+  array, dropped once the module was finished -- an allocation `wasmtime` runs. Every Java
+  `new byte[n]` is such a site. At `--optimize=size`: the Java HTTP server Worker 156,951 ->
+  156,909 B (gzip 76,027 -> 76,008), spring-di 1,190,081 -> 1,189,892 (645,081 -> 644,994), the
+  hello-clack Worker byte-identical; a site costs 0.75 B there where it cost 6.0 (shared whole),
+  and 10.25 B filled with a literal at the default where the loop was 68.25; the PBKDF2 component
+  with both 885,182 -> 884,861 B, 3.56 -> 3.40 s for 40 derivations (nine alternating runs, load
+  64-94), hmac's method 5.8% -> 0.6% of the samples. Pin:
+  `WasmLispCompilerTest.anElementOfALiteralTableOrAVectorCallCostsItsOwnBytes`. **Left**: a
+  computed `:initial-element` keeps its loop of stores through a boxed counter (44 B a site at
+  the default).
 - Fused-call defun inlining: a uniquely-defined fixed-arity defun whose single body expression
   is a closed integer-op tree over its parameters (whitelist
   `+ - * mod rem logand logior logxor lognot ash 1+ 1- ldb byte aref`;

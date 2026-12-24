@@ -1899,6 +1899,35 @@ class WasmLispCompilerIntegrationTest {
 				  (dotimes (i 200000) (setq s (logand (+ s (regs3-b (initial-regs3))) 65535)))
 				  (print s))
 				""", 40_000_000L)).isEqualTo("62144");
+		// A packed vector made with a literal :initial-element is one array.new of the
+		// element the literal masks to, where it was array.new_default and a store an
+		// element through a boxed counter; a computed element keeps the loop, which
+		// masks as a store does. 100,000 pairs of 64 octets filled with hmac's two pads
+		// measured 52.5 M fuel, 413.7 M as loops (2026-12-24, wasmtime 51; the start-up
+		// 16.8 M).
+		assertThat(compileAndRunWithFuel("""
+				(defun pads (n)
+				  (let ((a (make-array n :element-type '(unsigned-byte 8) :initial-element #x36))
+				        (b (make-array n :element-type '(unsigned-byte 8) :initial-element #x5c))
+				        (c (make-array n :element-type '(unsigned-byte 8) :initial-element 0)))
+				    (declare (type (simple-array (unsigned-byte 8) (*)) a b c))
+				    (logxor (aref a 0) (aref b (- n 1)) (aref c 1) (length a))))
+				(defun fills (n k)
+				  (list (make-array 3 :element-type '(unsigned-byte 8) :initial-element 300)
+				        (make-array 2 :element-type '(unsigned-byte 16) :initial-element 65537)
+				        (make-array 2 :element-type '(unsigned-byte 32) :initial-element 4294967295)
+				        (make-array 2 :element-type '(unsigned-byte 8) :initial-element -1)
+				        (make-array n :element-type '(unsigned-byte 16) :initial-element 7)
+				        (make-array n :element-type '(unsigned-byte 8) :initial-element k)
+				        (make-array 0 :element-type '(unsigned-byte 8) :initial-element 9)
+				        (make-array (list n 2) :element-type '(unsigned-byte 8) :initial-element 5)))
+				(print (fills 3 258))
+				(let ((s 0))
+				  (dotimes (i 100000) (setq s (logand (+ s (pads 64)) 65535)))
+				  (print s))
+				""", 120_000_000L)).isEqualTo("""
+				(#(44 44 44) #(1 1) #(4294967295 4294967295) #(255 255) #(7 7 7) #(2 2 2) #() #2A((5 5) (5 5) (5 5)))
+				5696""");
 		// A declared parameter stepped by incf or decf is as raw as one a setq steps
 		// (.kb/wasm-unboxed-locals.md, "The exact flavour"), and an incf that is a
 		// statement stores and stops: a million octets through xor-into's loop measured
