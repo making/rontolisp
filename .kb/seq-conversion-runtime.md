@@ -102,35 +102,67 @@ the injected wrappers nor what a lowering makes of a call. These must stay in st
   and `(function coerce)` beside `(function typep)`, including inside QUOTED data
   (`BuiltinFunctionWrappers.referencesFunctionValue`);
 - `#'coerce` is in `REFERENCE_GATED_FUNCTIONS`, injected only for a program naming it;
-- the `#'map` wrapper dispatches onto three LITERAL coerces, riding the EVAL runtime's gate, so
-  no reference scan could see it coming;
 - a `coerce` to a literal type of no sequence family (`(integer 0 10)`, `(or integer string)`, `t`)
   is decided where it is written (`coerceToLiteralType`), its `typep` a literal one.
 
-## A `map` or `merge` to a computed type builds its sequence, and calls no `typep`
-**Their result type names a sequence or is an error (CLHS), so the lowering has no "already of that
-type" arm**: `expandMap` and the prelude's `merge` collect a list and hand it to
-`(%list-as-sequence list type 'map)`; a type naming no list, string or vector type is the operator's
-`SEQUENCE` type-error over the type (SBCL's datum). Sent through the computed `coerce`, a `map` called
-a `%typep-runtime` no gate injected and a `merge` carried one.
-- Compile paths expand it in place (`expandListAsSequence`); the interpreter binds a function
-  (`Environment.listAsSequenceBuiltin`), since a `map` site's expansion is memoized
+## A result type read at run time builds its sequence, and calls no `typep`
+**The result type of `map`, `merge` and `make-sequence` names a sequence or is an error (CLHS), so the
+lowering has no "already of that type" arm.** `expandMap`, the `#'map` wrapper and the prelude's `merge`
+collect a list and hand it to `(%list-as-sequence list type 'map)`; a computed `make-sequence` is a call
+of its wrapper. Both read the type through `%deftype-alias`, and a type naming no list, string or vector
+type is the operator's `SEQUENCE` type-error over the type as given, for a literal one too. Sent through
+the computed `coerce`, a `map` called a `%typep-runtime` no gate injected and a `merge` carried one.
+- Compile paths expand `%list-as-sequence` in place (`expandListAsSequence`); the interpreter binds a
+  function (`Environment.listAsSequenceBuiltin`), since a `map` site's expansion is memoized
   ([interpreter-expansion-memo.md](interpreter-expansion-memo.md)) and a later `deftype` must count.
-- An alias needs `%deftype-alias` alone, so a program computing no other type gets that resolver with
-  the aliases of a sequence type it spells (`RuntimeDeftypeTable.ofSequences`), no typep runtime.
+- An alias needs `%deftype-alias` alone: a program computing no other type gets that resolver with the
+  aliases of a sequence type it spells (`RuntimeDeftypeTable.ofSequences`), no typep runtime
+  (`readsSequenceTypesAtRunTime`; `#'map` and an evaluated `map` count).
+- The vector is `%make-array-et`'s of the element type, filled. The prelude splices that helper for a
+  program that computes such a type (`buildsVectorOfComputedType`) and spells a packed element type; a
+  program spelling none builds a general vector or one of bits. `#'concatenate`, which `map` and `merge`
+  went through, is 20 KB more.
 - The result may be a string, so the form is a mutable-string producer on the JVM's gate
   ([string-write-runtime.md](string-write-runtime.md)); a computed `coerce` stays immutable.
-- One predicate, `LispMacroExpander.buildsSequenceOfComputedType`, for both gates.
-- **Measured 2026-12-24**, Preview 1, raw / gzip -9: `(map ty #'1+ '(1 2 3))` alone 9,195 / 3,953 B
-  (16,280 / 6,510 with the undefined call; a computed `coerce` in its place 43,571 / 16,520),
-  `(merge 'list ...)` alone 10,584 / 4,626 (22,615 / 9,524 through `coerce`; class 94,022 -> 42,663).
-- `#'map` keeps its own dispatch: an alias or a type of no family builds a general vector there.
+- **Trap: every wasm module compiles the `#'map` wrapper and shakes it after, and the names it compares
+  place the strings interned after them.** A program that cannot reach it gets `withoutMapDispatch`'s
+  placeholder, or the module of every program moves (httpbin's +26 B). Reached means what a computed
+  call can name: `#'map`, the symbol anywhere in quoted data, a symbol builder, an evaluator.
+- The wrapper's walk is one loop over the lists, held last first: 160 B at the size level against 315 for a
+  `mapcar` each to test, take and step them. **Trap: an `nreverse` call of the collected list carries
+  the string and vector arms** (class +9,400 B); `nreverseListForm` is the list's.
+- The head is told by `eq` tests, 22 B a name. A `member` of one quoted list is 170 B less in a module
+  holding the names as data already (hello-clack's), 173 B more in a small one: only at the size level
+  beside `%typep-runtime`.
+- Different from SBCL on all four: a length spelled in the type (`(string 2)`) is not compared,
+  `(unsigned-byte 4)` is a general vector, `null` over results is a type-error (SBCL answers the list,
+  or NIL through `#'map`), and the datum is the type as given (SBCL's its expansion).
+
+**Measured 2026-12-25**, Preview 1 at the default level, raw / gzip -9; `octets` is
+`(deftype octets () '(vector (unsigned-byte 8)))`:
+
+| | before | after |
+| --- | ---: | ---: |
+| `(funcall #'map 'vector #'1+ '(1 2 3))` | 10,875 / 4,624 | 10,314 / 4,439 |
+| `(funcall #'map 'octets ...)`, a general vector before | 11,670 / 4,814 | 23,285 / 8,965 |
+| `(map ty #'1+ '(1 2 3))` | 8,708 / 3,826 | 7,376 / 3,360 |
+| the same given `octets` | 35,853 / 12,861 | 15,299 / 7,130 |
+| `(merge 'list ...)` | 9,495 / 4,187 | 8,152 / 3,752 |
+| `(merge 'octets ...)` | 36,677 / 13,311 | 15,200 / 7,043 |
+| `(make-sequence ty 3)` | 6,978 / 3,169 | 6,908 / 3,190 |
+| the same given `octets`, an error before | 6,988 / 3,177 | 12,778 / 5,985 |
+| `(print (eval (list '+ 1 2)))` | 208,786 / 51,892 | 208,561 / 51,879 |
+| hello-clack's Worker | 532,576 / 229,834 | 532,555 / 229,895 |
+
+httpbin's Worker and spring-di (1,188,483 at the size level) are the same bytes. Classes: `#'map`
+32,159 -> 29,576, the computed `map` 27,488 -> 25,897, `make-sequence` 20,670 -> 19,747.
 
 ## Tests
 `LispMacroExpanderTest.aCoerceSiteIsOneCallWhenTheProgramCarriesTheSharedConversions`,
 `.theSharedConversionsAnswerTheSameThingAsTheInlinedOnes`,
 `.theSeqConversionGateNamesTheOperatorsThatCanReachAConversion`;
 `WasmLispCompilerTest.aSequenceOperatorSiteDoesNotCarryItsOwnCopyOfTheSharedConversions` (byte
-budgets). Behavior stays pinned by the sequence cases in `ci-spec.yaml` (the computed `map` alone in a
-program: `map-to-a-computed-type-in-a-program-computing-no-other`), `LispEvaluatorTest`,
+budgets). Behavior stays pinned by the sequence cases in `ci-spec.yaml` (a result type read at run time,
+alone in a program: `map-to-a-computed-type-in-a-program-computing-no-other`,
+`map-as-a-value-and-make-sequence-read-their-result-type`), `LispEvaluatorTest`,
 `JvmLispCompilerTest`, `WasmLispCompilerIntegrationTest`, `ExamplesE2eTest`.

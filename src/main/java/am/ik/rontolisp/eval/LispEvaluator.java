@@ -2532,6 +2532,19 @@ public final class LispEvaluator {
 		// (salza2's octet) must select the representation its expansion designates --
 		// a packed (unsigned-byte 8) vector, not a general array of nil.
 		this.globalEnv.defineFunction(LispNames.MAKE_ARRAY, Environment.makeArrayBuiltin(this.closRegistry));
+		// make-sequence, in a call too: the type is read where the call runs, through the
+		// deftypes registered by then, and the expansion of the call with that type
+		// written literally makes the sequence.
+		this.globalEnv.defineFunction(LispNames.MAKE_SEQUENCE, new LispFunction(LispNames.MAKE_SEQUENCE, args -> {
+			Environment.requireCallShape(LispNames.MAKE_SEQUENCE, args);
+			Environment.requireBuiltinKeywords(LispNames.MAKE_SEQUENCE, args, 2);
+			LispVal call = LispNil.INSTANCE;
+			for (int i = args.size() - 1; i >= 0; i--) {
+				call = new LispCons(i >= 2 && i % 2 == 0 ? args.get(i) : quoteValue(args.get(i)), call);
+			}
+			return eval(LispMacroExpander.expandMakeSequence(
+					new LispCons(new LispSymbol(LispNames.MAKE_SEQUENCE), call), this.closRegistry), this.globalEnv);
+		}));
 		// subtypep over the built-in type lattice + the CLOS class registry. A single
 		// primary value: t when sub is known to be a subtype of super, nil otherwise.
 		this.globalEnv.defineFunction(LispNames.SUBTYPEP, new LispFunction(LispNames.SUBTYPEP, args -> {
@@ -13244,8 +13257,6 @@ public final class LispEvaluator {
 				return builtinMacroExpansion(cons, LispMacroExpander::expandBytePosition);
 			case LispNames.LDB:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandLdb);
-			case LispNames.MAKE_SEQUENCE:
-				return builtinMacroExpansion(cons, LispMacroExpander::expandMakeSequence);
 			case LispNames.DPB:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandDpb);
 			case LispNames.DESTRUCTURING_BIND:
