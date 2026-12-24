@@ -3949,6 +3949,12 @@ class JvmLispCompilerTest {
 				""")).isEqualTo("#<function CAR>\n" + "T\n" + "#<function RRD-ADD>\n" + "5\n" + "T\n"
 				+ "#<function RRD-MUL>\n" + "6\n" + "T\n" + "#<function RRD-SUB>\n" + "2\n" + "T\n"
 				+ "#<function RRD-DIV>\n" + "2\n" + "\"#<function CAR>\"\n" + "7\n" + "81\n" + "81");
+		// No form of this one says an instance can exist, and the compile runtime it
+		// brings builds one: the compile runs again with the instance gate open.
+		assertThat(compileAndRun("""
+				(defun rrd-run (code) (funcall (coerce `(lambda () ,@code) 'function)))
+				(print (rrd-run '((+ 1 1))))
+				""")).isEqualTo("2");
 	}
 
 	@Test

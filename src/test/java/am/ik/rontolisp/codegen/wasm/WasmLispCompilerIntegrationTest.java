@@ -17033,6 +17033,12 @@ class WasmLispCompilerIntegrationTest {
 		// dispatch -- the interpreter's answer on every shape
 		// (LispEvaluatorTest#runtimeResolvedDesignatorsAreFunctionValues).
 		assertThat(compileAndRun(RUNTIME_DESIGNATOR_VALUE_PROGRAM)).isEqualTo(RUNTIME_DESIGNATOR_VALUE_OUTPUT);
+		// No form of this one says an instance can exist, and the compile runtime it
+		// brings builds one: the compile runs again with the instance gate open.
+		assertThat(compileAndRun("""
+				(defun rrd-run (code) (funcall (coerce `(lambda () ,@code) 'function)))
+				(print (rrd-run '((+ 1 1))))
+				""")).isEqualTo("2");
 	}
 
 	@Test

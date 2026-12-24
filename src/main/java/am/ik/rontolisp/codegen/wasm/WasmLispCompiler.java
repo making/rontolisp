@@ -72,6 +72,7 @@ import am.ik.rontolisp.compiler.ReadBeforeStore;
 import am.ik.rontolisp.compiler.HostGlueEmitter;
 import am.ik.rontolisp.compiler.HostSockets;
 import am.ik.rontolisp.compiler.HostTimer;
+import am.ik.rontolisp.compiler.InstanceGateRefusal;
 import am.ik.rontolisp.compiler.LispCompiler;
 import am.ik.rontolisp.compiler.NoWasiFilesystemStubs;
 import am.ik.rontolisp.compiler.NoWasiLoadPathRefusals;
@@ -3614,11 +3615,14 @@ public final class WasmLispCompiler implements LispCompiler {
 		// The uncaught-report retry flips its flag once, so it adds at most one attempt.
 		Map<String, AstOutliner.Budget> outline = new LinkedHashMap<>();
 		boolean reportsUncaught = false;
+		// The instance tags an attempt built without the scans' having predicted them
+		// (InstanceGateRefusal): the set strictly grows too.
+		Set<String> unforeseenInstances = new LinkedHashSet<>();
 		this.readsUndefined = false;
 		while (true) {
 			CompileWarnings.startAttempt();
 			try {
-				byte[] bytes = compileProgram(program, outline, reportsUncaught);
+				byte[] bytes = compileProgram(program, outline, reportsUncaught, unforeseenInstances);
 				CompileWarnings.flushAttempt();
 				return bytes;
 			}
@@ -3631,6 +3635,14 @@ public final class WasmLispCompiler implements LispCompiler {
 				reportsUncaught = true;
 			}
 			catch (RuntimeException | Error ex) {
+				String unforeseen = InstanceGateRefusal.tagOf(ex);
+				if (unforeseen != null && unforeseenInstances.add(unforeseen)) {
+					CompileWarnings.discardAttempt();
+					if (Boolean.getBoolean("rontolisp.debug.gate")) {
+						System.err.println("[gate] underpredicted=[instances] unresolved=" + unforeseen);
+					}
+					continue;
+				}
 				if (!this.readsUndefined && !this.dynamic && UndefinedVariableRefusal.isCause(ex)) {
 					// A read of a name nothing defines: again, with each such name a
 					// global that signals unbound-variable when read.
@@ -3649,7 +3661,7 @@ public final class WasmLispCompiler implements LispCompiler {
 	}
 
 	private byte[] compileProgram(List<LispVal> program, Map<String, AstOutliner.Budget> outlineBudgets,
-			boolean reportsUncaughtUnforeseen) {
+			boolean reportsUncaughtUnforeseen, Set<String> unforeseenInstances) {
 		// The load-context brackets LoadInliner put around each spliced file become
 		// assignments of *load-pathname* / *load-truename* -- when the program reads
 		// either; otherwise they are dropped here and nothing downstream sees them.
@@ -4255,7 +4267,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				() -> LispMacroExpander.programMakesEqualpHashTable(gatesProgram),
 				() -> LispMacroExpander.programHashesByIdentity(gatesProgram),
 				() -> LispMacroExpander.mayCreateStreamValues(gatesProgram), () -> OpenAdmission.of(gatesProgram));
-		this.usesInstances = (Boolean) gates[0];
+		this.usesInstances = (Boolean) gates[0] || !unforeseenInstances.isEmpty();
 		// The complex gate, decided on the same snapshot and for the same reason: the
 		// complex block shifts userFuncBase(), which every body compiled from here on
 		// reads.
@@ -4597,9 +4609,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		this.emitsJsonSpan = programUsesSymbol(program, LispNames.JSON_SCAN_INTERNAL_QUALIFIED);
 		// The instance layouts this module bakes (null: every one), decided here because
 		// the gate below reads them, and baked in front of Pass 2a.
-		java.util.@Nullable Set<String> bakedLayoutTags = this.usesInstances
-				? usedLayoutTags(settled, closRegistry, usesEval || usesRead, readsUnboundGlobal, restartMode)
-				: java.util.Set.of();
+		java.util.@Nullable Set<String> bakedLayoutTags = this.usesInstances ? usedLayoutTags(settled, closRegistry,
+				usesEval || usesRead, readsUnboundGlobal, restartMode, unforeseenInstances) : java.util.Set.of();
 		// Whether this module carries _undefined_function: for a name fmakunbound
 		// retired,
 		// and for a direct call of a name no definition has (WasmFunctionCallCompiler's
@@ -17116,7 +17127,7 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * the pruner's class gates bail on.
 	 */
 	private java.util.@Nullable Set<String> usedLayoutTags(SettledProgram program, ClosRegistry closRegistry,
-			boolean open, boolean readsUnboundGlobal, boolean restartMode) {
+			boolean open, boolean readsUnboundGlobal, boolean restartMode, Set<String> unforeseenInstances) {
 		if (open || this.dynamic) {
 			return null;
 		}
@@ -17134,7 +17145,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				return null;
 			}
 		}
-		java.util.Set<String> used = new java.util.HashSet<>();
+		java.util.Set<String> used = new java.util.HashSet<>(unforeseenInstances);
 		used.add(LispLayout.CLASS_TAG_PREFIX + "SIMPLE-ERROR");
 		used.add(LispLayout.CLASS_TAG_PREFIX + "SIMPLE-CONDITION");
 		used.add(LispLayout.CLASS_TAG_PREFIX + "SIMPLE-WARNING");

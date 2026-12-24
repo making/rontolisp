@@ -284,7 +284,7 @@ spells a qualifier only when the symbol is NOT accessible in the current `*packa
   `%home-spelling` qualifies it for that `intern` by `cl-user`, and is the text itself on the compile
   paths. It wraps the `intern` argument and does not replace the `intern`: the wasm `_intern` runtime
   gate, `RuntimeNameProducers` and `PACKAGE_ERROR_SITES` all key on that name, and a replacement that
-  answered the first two still left nine programs with `no layout was baked for %class-PACKAGE-ERROR`.
+  answered the first two still left nine programs whose `package-error` layout no scan asked for.
 - Pinned by ci-spec `a-bare-symbol-prints-qualified-where-the-package-reads-another`,
   `PackageResolverTest#{aBareSymbolPrintsTheQualifierOfItsHomeWhereThePackageReadsAnother,symbolPrintTableCarriesTheCorrectionsForTheSymbolsTheProgramSpells}`.
 

@@ -192,7 +192,7 @@ fixes `instanceTypeIndex`) and the JVM predicates' instance exclusion + `_equal`
 (`Ctx.mayUseInstances`); with the gate off, an instance-free program is byte-identical to a build
 that never knew about instances. Only CONSTRUCTION needs it on -- the reading primitives compile to a
 constant nil when it is off, so an over-approximation costs one unused type entry and an
-under-approximation is a loud compile error, never wrong output. The UNCHECKED `%obj-set` compiles
+under-approximation a second compile, never wrong output (below). The UNCHECKED `%obj-set` compiles
 gate-off too, failing as a non-instance fails gate-on (JVM `checkcast`, WASM `unreachable`): no
 operand can be an instance then, and a library writes a reserved cell behind an `%obj-is` test
 without knowing the gate (`unread-char.lisp`'s pushback). The checked (defstruct) store still
@@ -210,6 +210,15 @@ requires it.
   counts for the instance walk. Reading a quoted list's head as a call made gray.lisp's
   `(%check-sequence sequence 'write-sequence)` -- and `(print 'write-sequence)` by itself -- route
   condition reports. Pin: `LispMacroExpanderTest#quotedOperatorNamesAreDataNotCallsForTheGate`.
+- **A miss compiles the program again with the gate open** (`compiler/InstanceGateRefusal`, both
+  backends' attempt loops): a construction no scan saw refuses and names its class or structure, whose
+  layout wasm then bakes too. `(coerce <computed lambda> 'function)` alone takes that path: the compile
+  runtime's `(setf (fdefinition name) f)` lowers to a `simple-type-error` while the bodies compile.
+  `-Drontolisp.debug.gate=true` prints a miss. **Trap: nothing else does, so a construction in a body
+  every program carries would compile every program twice and put the representation in it.** A fixed
+  layout's (`%STREAM`) construction still fails the compile: its readers have gates of their own. Pinned by
+  ci-spec `coerce-a-computed-lambda-expression-to-function` (standalone: another case of the corpus opens
+  the gate), `JvmLispCompilerTest#compileAndRunRuntimeResolvedDesignatorsAreFunctionValues` (+ wasm twin).
 - Do NOT gate on `closRegistry.classes().isEmpty()` / `layouts().isEmpty()`: the registry seeds 21
   built-in condition classes, so it is never empty. The scan also answers true for
   `read`/`read-from-string`/`load` heads (the emitted runtime reader can construct a PATHNAME
