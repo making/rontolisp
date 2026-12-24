@@ -26,8 +26,9 @@ public final class DeclaredIntegerProgram {
 	 * round, and twice's first subscript assigns the variable its second read names.
 	 * Mix's registers are a struct that is a packed vector, made of literals past the
 	 * fixnum range and stored through its accessors a pair and two pairs at a time
-	 * ({@link #ACCESSOR_STORES}). The values are the interpreter's, and a JDK's for the
-	 * hash, the shifts, the masked quotients, rho and sched.
+	 * ({@link #ACCESSOR_STORES}). Xor-into steps its declared counts and subscripts by
+	 * incf and decf. The values are the interpreter's, and a JDK's for the hash, the
+	 * shifts, the masked quotients, rho and sched.
 	 */
 	public static final String PROGRAM = """
 			(deftype int32 () '(signed-byte 32))
@@ -139,6 +140,15 @@ public final class DeclaredIntegerProgram {
 			  (setf (regs3-a regs) (logand (+ (regs3-a regs) k) 4294967295))
 			  (setf (regs3-b regs) (logand (* (regs3-b regs) 3) 4294967295)
 			        (regs3-c regs) (logxor (regs3-c regs) (regs3-a regs))))
+			(defun xor-into (n a i b j out k)
+			  (declare (type (simple-array (unsigned-byte 8) (*)) a b out) (type (integer 0 1000000) n i j k))
+			  (loop until (< n 1)
+			        do (setf (aref out k) (logxor (aref a i) (aref b j)))
+			           (incf k)
+			           (incf i 1)
+			           (incf j 2)
+			           (decf n))
+			  (list n i j k out))
 			(print (hash32 "the quick brown fox jumps over the lazy dog"))
 			(print (lanes 9223372036854775807 3))
 			(print (lanes -9223372036854775808 63))
@@ -162,6 +172,9 @@ public final class DeclaredIntegerProgram {
 			(print (swap 5))
 			(print (twice (make-array 2 :initial-element 1) (make-array 2 :initial-element 10)))
 			(print (let ((r (initial-regs3))) (list (mix r 4000000000) (mix r 4000000000) r (initial-regs3))))
+			(print (xor-into 3 (make-array 4 :element-type '(unsigned-byte 8) :initial-contents '(1 2 3 255))
+			                 1 (make-array 6 :element-type '(unsigned-byte 8) :initial-contents (list 16 32 64 128 0 255))
+			                 0 (make-array 5 :element-type '(unsigned-byte 8)) 2))
 			""";
 
 	/** Mix's stores as {@link #PROGRAM} writes them: through the struct's accessors. */
@@ -203,6 +216,7 @@ public final class DeclaredIntegerProgram {
 			(40 #(-9223372036854775807 41 -9223372036854775807 5))
 			(35 #(11 45 22) #(24 12 1))
 			31
-			(4000000002 851277827 #(3705032705 4294967287 851277827) #(1 4294967295 3))""";
+			(4000000002 851277827 #(3705032705 4294967287 851277827) #(1 4294967295 3))
+			(0 4 6 5 #(0 0 18 67 255))""";
 
 }

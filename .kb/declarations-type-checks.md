@@ -168,7 +168,8 @@ What the Java front end lowers every `int` and `long` operation to (`.kb/java-fr
   X)` of a leaf. `emitTrustedUnbox` checks only what the representation does not prove, then
   `unreachable`. It is not a guard of an order boundary (`pendingGuard`).
 - **An exact local over a declared range** (`RawLocal.declared`): a declared `let` binding or
-  required parameter, only where nothing captures it, only `setq`/`setf` assign it and it is **read
+  required parameter, only where nothing captures it, only `setq`/`setf` assign it (an `incf` or
+  `decf` of it is one) and it is **read
   mostly raw** (`DeclaredIntegerTypes.readMostlyRaw`, the JVM's rule too): every other read boxes it
   again, past the fixnum range an allocation each. Measured: every declared variable raw beat none
   (Booking 1,143,837 -> 1,136,369 B), the rule beat that (1,133,686), every declared parameter raw

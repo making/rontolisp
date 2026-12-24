@@ -6923,6 +6923,28 @@ public final class LispMacroExpander {
 
 	}
 
+	/**
+	 * The value an {@code (incf name [delta])} or {@code (decf name [delta])} of a bare
+	 * variable assigns it -- {@code (+ name delta)}, {@code (- name delta)}, the value
+	 * form of the {@code setf} it expands to -- or null for any other form: a scan that
+	 * reads a variable's assignments reads these among them.
+	 * @param form the form
+	 * @return the assigned value form, or null
+	 */
+	public static @Nullable LispVal modifiedVariableValue(LispCons form) {
+		if (!(form.car() instanceof LispSymbol head) || !form.isProperList()) {
+			return null;
+		}
+		boolean incf = LispNames.INCF.equals(head.name());
+		List<LispVal> parts = form.toList();
+		if (!incf && !LispNames.DECF.equals(head.name()) || parts.size() < 2 || parts.size() > 3
+				|| !(parts.get(1) instanceof LispSymbol)) {
+			return null;
+		}
+		return listToCons(List.of(new LispSymbol(incf ? LispNames.ADD : LispNames.SUB), parts.get(1),
+				parts.size() > 2 ? parts.get(2) : new LispInteger(1)));
+	}
+
 	private static LispVal expandIncfDecf(LispCons cons, String op) {
 		List<LispVal> parts = cons.toList();
 		PlaceTemps temps = new PlaceTemps(cons);

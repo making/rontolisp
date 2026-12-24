@@ -178,6 +178,14 @@ final class WasmExprCompiler {
 				WasmSetqCompiler.compileForEffect(cons, ctx);
 				return;
 			}
+			if (LispNames.INCF.equals(sym.name()) || LispNames.DECF.equals(sym.name())) {
+				// The setf it expands to, as a statement too: a loop's (incf i) stores
+				// and stops, where the expansion compiled as a value boxed the sum to
+				// drop it.
+				compileForEffect(LispNames.INCF.equals(sym.name()) ? LispMacroExpander.expandIncf(cons)
+						: LispMacroExpander.expandDecf(cons), ctx);
+				return;
+			}
 			// Statement position propagates through the sequencing forms, so a
 			// tail-position setq of an unboxed local inside them stops re-reading the
 			// value it just stored only to have it dropped here (ironclad's SHA-256

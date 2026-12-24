@@ -113,6 +113,22 @@ shadow, no `_ub_read`) and the fused sites over it read its range (`.kb/wasm-int
   (`unboxDeclaredParameters`, for a defun and a lambda), checked against its range. Its
   stores check what the stored value's range does not prove
   ([declarations-type-checks.md](declarations-type-checks.md), "Declared integer ranges").
+- **An `incf` or `decf` of the variable is the `setq` it expands to**
+  (`LispMacroExpander.modifiedVariableValue`, 2026-12-24): `plainAssignedValues` reads its sum
+  or difference as an assigned value and `readMostlyRaw` / `readNoLessRaw` count its store and
+  its read raw, so a declared count a loop steps with `incf` is exact as one a `setq` steps.
+  Until then it stayed boxed, unboxed at every read and boxed again at every step. As a
+  statement `(incf x)` is compiled for effect (`WasmExprCompiler.compileForEffect`): as a value
+  its expansion boxed the sum to drop it. ironclad's `xor-block` (four `index` parameters) 631
+  -> 416 B, a third fewer samples; a million octets 122.9 -> 79.9 M fuel (the start-up 16.8 M).
+  **Not taken: the same count in `usedRaw`**, the dual flavour's gate: `pbkdf2-derive-key`'s
+  `count` and `key-position`, stepped once a block and read boxed, became dual locals, +186 B.
+  A count stepped past its declared range now traps as one a `setq` steps: the declared counts
+  `incf` steps in zlib, hello-clack and postgres-hello (chipz' `crc32` and `update-adler32`,
+  cl-base64, ironclad) each stay within theirs. Default level, with the literal vectors of
+  [packed-integer-vectors.md](packed-integer-vectors.md): zlib 123,104 -> 123,005 B,
+  postgres-hello 2,604,945 -> 2,601,011, hello-clack the same bytes; the size level takes no
+  local.
 - **A declared binding that would be a dual local is an exact one where it is read raw no
   less often than boxed, the one subscript of an element access a raw read**
   (`DeclaredIntegerTypes.readNoLessRaw`, 2026-12-03): some assignment is integer-shaped
@@ -276,7 +292,8 @@ program: exact locals, a bailing assignment through a bignum and a float, consta
 parameters; P1 and component, and with `eval` added, where `churn` is a leaf compiled twice; the
 fuel budget of a declared general vector's walk, 75 M against 105.5 M as an unboxed local; of the
 sift, 75 M against 79.4 M with `child` a dual local; of a list walked into a declared slot, 101 M
-against 110.0 M); ci-spec `flet-fusion-and-unboxed-locals`,
+against 110.0 M; of counts stepped by `incf`, 100 M against 122.9 M boxed, and one stepped past
+its range trapping); ci-spec `flet-fusion-and-unboxed-locals`,
 `declared-integer-ranges-answer-what-undeclared-code-answers` (the sift and a read past either
 end, on the four backends). The ci-spec corpus holds `eval`, so it reaches the exact flavour
 only in a leaf's first copy ([wasm-int-fusion.md](wasm-int-fusion.md), "A leaf compiled twice").
