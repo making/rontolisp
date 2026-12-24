@@ -129,12 +129,45 @@ public final class WasmRefTypeFolder {
 	 */
 	public static byte[] fold(byte[] module, java.util.function.IntPredicate assignedAtStart,
 			Map<Integer, Classifier> classifiers) {
+		return fold(module, assignedAtStart, classifiers, Map.of());
+	}
+
+	/**
+	 * A function that walks a list of cells and answers its last argument, or what a
+	 * field of a cell holds once the field of another held a value of the key's type; for
+	 * a null list it answers the last argument and does nothing else. The caller vouches
+	 * for both.
+	 *
+	 * @param list the parameter that is the list
+	 * @param key the parameter that is the key
+	 * @param cell the type index of a cell
+	 * @param field the field compared and answered, null for one missing
+	 */
+	public record Search(int list, int key, int cell, int field) {
+	}
+
+	/**
+	 * Folds as {@link #fold(byte[], java.util.function.IntPredicate, Map)} does, and
+	 * through the calls of the module's searches, as the loops in those functions would
+	 * fold where the calls stand: one of a list that can only be null is its last
+	 * argument, and any other answers that argument or a field, never what another call
+	 * passes.
+	 * @param module a core WASM module (the 8-byte header followed by sections)
+	 * @param assignedAtStart which global indices the start function assigns first
+	 * @param classifiers the classifiers, by function index
+	 * @param searches the searches, by function index
+	 * @return the module with its function bodies rewritten; the input itself when
+	 * nothing could be decided or the module is not closed (see the class note)
+	 */
+	public static byte[] fold(byte[] module, java.util.function.IntPredicate assignedAtStart,
+			Map<Integer, Classifier> classifiers, Map<Integer, Search> searches) {
 		@Nullable Model model = Model.parse(module);
 		if (model == null) {
 			return module;
 		}
 		model.assignedAtStart = assignedAtStart;
 		classifiers.forEach((function, classifier) -> model.classifiers.put(function, model.answers(classifier)));
+		model.searches.putAll(searches);
 		return model.run();
 	}
 
@@ -529,6 +562,9 @@ public final class WasmRefTypeFolder {
 		// Per classifier (fold's third argument), what it answers of each member.
 		final Map<Integer, int[][]> classifiers = new HashMap<>();
 
+		// By function index (fold's fourth argument).
+		final Map<Integer, Search> searches = new HashMap<>();
+
 		final @Nullable BitSet[][] tagSets;
 
 		final Map<Long, @Nullable BitSet[]> loopParamSets = new HashMap<>();
@@ -761,6 +797,19 @@ public final class WasmRefTypeFolder {
 				}
 			});
 			return values;
+		}
+
+		// Whether a value of the one set can be of the type a value of the other is.
+		boolean shareType(BitSet a, BitSet b) {
+			if (a.intersects(b)) {
+				return true;
+			}
+			for (BitSet members : this.typeTestSet) {
+				if (members.intersects(a) && members.intersects(b)) {
+					return true;
+				}
+			}
+			return false;
 		}
 
 		boolean isSingleton(BitSet set) {
@@ -1498,6 +1547,50 @@ public final class WasmRefTypeFolder {
 			push(Val.i32(new Const(c), a.spanStart()));
 		}
 
+		// Leaves the last argument of a search of a list that can only be null where its
+		// call's answer would be, the others gone; false, having done nothing, for any
+		// other call. Whether they are pure is the same question at every visit, so a
+		// call answered so is one the callee's sets never hear of.
+		private boolean answersItsLast(int callee) {
+			@Nullable Search search = this.m.searches.get(callee);
+			if (search == null) {
+				return false;
+			}
+			List<Val> args = peekN(this.m.funcTypes[callee].params().size());
+			BitSet members = (BitSet) args.get(search.list()).refSet().clone();
+			members.andNot(this.m.nullSet);
+			int first = args.getFirst().spanStart();
+			Val last = args.getLast();
+			if (!members.isEmpty() || !pureRange(first, last.spanStart())) {
+				return false;
+			}
+			if (this.out != null) {
+				int from = this.emitPos[first];
+				int to = this.emitPos[last.spanStart()];
+				this.out.delete(from, to);
+				shiftEmitPos(from, to);
+			}
+			popN(args.size());
+			push(last);
+			return true;
+		}
+
+		// What a call of the callee with these arguments can answer.
+		private List<Val> answersOf(int callee, FuncType type, List<Val> args, int spanStart) {
+			@Nullable Search search = this.m.searches.get(callee);
+			if (search == null) {
+				return valuesOf(type.results(), this.m.returnSets[callee], spanStart);
+			}
+			Model.reads(this.m.fieldReaders, search.cell(), this.f);
+			BitSet held = java.util.Objects.requireNonNull(this.m.fieldSets[search.cell()][search.field()]);
+			BitSet set = (BitSet) args.getLast().refSet().clone();
+			if (this.m.shareType(held, args.get(search.key()).refSet())) {
+				set.or(held);
+				set.or(this.m.nullSet);
+			}
+			return List.of(Val.ref(set, spanStart));
+		}
+
 		// --- locals ---
 
 		private boolean assignedIn(int local, int from, int to) {
@@ -1846,6 +1939,9 @@ public final class WasmRefTypeFolder {
 				}
 				case 0x10 -> { // call
 					int callee = (int) in.a;
+					if (answersItsLast(callee)) {
+						return i + 1;
+					}
 					int @Nullable [][] answers = this.m.classifiers.get(callee);
 					@Nullable Answer answer = null;
 					if (answers != null) {
@@ -1896,7 +1992,7 @@ public final class WasmRefTypeFolder {
 						push(Val.i32(answer, spanStart));
 					}
 					else {
-						pushAll(valuesOf(ft.results(), this.m.returnSets[callee], spanStart));
+						pushAll(answersOf(callee, ft, args, spanStart));
 					}
 					emit(in);
 					// Where the frame's arm ends: its else, or its end.
@@ -1920,6 +2016,13 @@ public final class WasmRefTypeFolder {
 				}
 				case 0x12 -> { // return_call: a call whose results are this function's
 					int callee = (int) in.a;
+					if (answersItsLast(callee)) {
+						branchTo(this.frames.size() - 1, true);
+						if (this.out != null) {
+							this.out.write(0x0F);
+						}
+						return unreachable(fr);
+					}
 					FuncType ft = this.m.funcTypes[callee];
 					List<Val> args = popN(ft.params().size());
 					if (callee >= this.m.numImports) {
@@ -1943,7 +2046,7 @@ public final class WasmRefTypeFolder {
 					// callee's return sets to the function frame as a `return` would,
 					// then nothing below is reachable.
 					int spanStart = args.isEmpty() ? i : args.get(0).spanStart();
-					pushAll(valuesOf(ft.results(), this.m.returnSets[callee], spanStart));
+					pushAll(answersOf(callee, ft, args, spanStart));
 					branchTo(this.frames.size() - 1, true);
 					emit(in);
 					return unreachable(fr);

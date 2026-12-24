@@ -73,13 +73,12 @@ final class JvmRemfTailCompiler {
 		ctx.body.ifnull(ifNoMatchPos);
 
 		// Match! splice: rplacd(valueCell, cddr(nextKeyCell))
-		// ((Object[])valueCell)[1] = ((Object[])((Object[])nextKeyCell)[1])[1]
+		// ((Object[])valueCell)[1] = _cdr(((Object[])nextKeyCell)[1])
 		ctx.body.aload(valueCellSlot).checkcast(ctx.objectArrayClass).iconst_1();
-		// Compute cddr(nextKeyCell)
+		// Compute cddr(nextKeyCell), nil where the value is missing
 		ctx.body.aload(nextKeyCellSlot).checkcast(ctx.objectArrayClass).iconst_1();
 		ctx.body.aaload(); // cdr(nextKeyCell)
-		ctx.body.checkcast(ctx.objectArrayClass).iconst_1();
-		ctx.body.aaload(); // cddr(nextKeyCell)
+		ctx.body.invokestatic(ctx.numOp(JvmOperandTypeRuntime.CDR)); // cddr(nextKeyCell)
 		ctx.body.aastore();
 		// Return t = Long(1)
 		JvmEmitHelper.compileTrue(ctx);
