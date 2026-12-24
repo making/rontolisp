@@ -2,9 +2,9 @@
 
 ## `symbol-name` drops the package qualifier
 **`symbol-name` and every string-designator coercion return the MEMBER name**:
-`(symbol-name 'foo::bar)` is `"BAR"` (`LispSymbol.memberName`); `princ`/`~A` keep the qualifier,
-`prin1` everything. Otherwise `(intern (concatenate 'string (symbol-name x) "-SUFFIX"))` under
-`(in-package p)` re-qualifies into `P::P:X-SUFFIX`. The case-folding designators are in the set
+`(symbol-name 'foo::bar)` is `"BAR"` (`LispSymbol.memberName`), what `princ`/`~A` write too; `prin1`
+writes the marker or qualifier. Otherwise `(intern (concatenate 'string (symbol-name x) "-SUFFIX"))`
+under `(in-package p)` re-qualifies into `P::P:X-SUFFIX`. The case-folding designators are in the set
 (dropping only a leading keyword colon made `(string-downcase 'foo::test)` answer `"foo::test"`
 compiled). Pinned by ci-spec `symbol-runtime-api` (four backends, SBCL-checked).
 

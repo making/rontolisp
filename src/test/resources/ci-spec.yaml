@@ -4181,8 +4181,13 @@ cases:
       (terpri)
       (princ "hello")
       (terpri)
-      (princ '(1 "hello" 3))
+      ;; princ and ~a write a keyword as its name alone, at any depth of a list too;
+      ;; prin1 and ~s keep the colon.
+      (princ '(1 "hello" :three (:four . #(:five))))
       (terpri)
+      (prin1 '(1 "hello" :three (:four . #(:five))))
+      (terpri)
+      (format t "~a ~s~%" (list :one "s") (list :one "s"))
       (prin1 1)
       (princ 2)
       (terpri)
@@ -4191,7 +4196,9 @@ cases:
       "hello"
       42
       hello
-      (1 hello 3)
+      (1 hello THREE (FOUR . #(FIVE)))
+      (1 "hello" :THREE (:FOUR . #(:FIVE)))
+      (ONE s) (:ONE "s")
       12
   - name: prin1-escapes-quotes-and-backslashes
     source: |
@@ -41037,6 +41044,7 @@ standalone:
       (princ (show 'probe-a:ext)) (terpri)
       (princ (show :kw)) (terpri)
       (princ (show '(plain probe-a::int :kw "s" 1 2.5))) (terpri)
+      (princ (list :kw (vector :kw) (cons :kw 'probe-a::int))) (terpri)
       (princ (show "string")) (terpri)
       (princ (show (make-thing :a 'probe-a::int))) (terpri)
       (princ (show nil)) (terpri)
@@ -41048,6 +41056,7 @@ standalone:
       [EXT]
       [KW]
       [(PLAIN INT KW s 1 2.5)]
+      (KW #(KW) (KW . INT))
       [string]
       [#S(THING :A INT)]
       [NIL]
