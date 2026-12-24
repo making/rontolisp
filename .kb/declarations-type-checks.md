@@ -163,9 +163,9 @@ Four sources (`WasmArrayCompiler.arrayKindOfExpr`):
   2026-12-24 (wasmtime 51): ironclad PBKDF2, 40 derivations of 4096 rounds, 5.68 -> 4.12 s of
   CPU at the median, 4.69 -> 3.29 at the best (alternating, load 43-57); `update-sha256-block`
   20,630 -> 20,101 B (190 fewer casts), a module of `xor-into` alone +11 B (three vectors read
-  once each in a loop: three casts and a run of locals for six casts fewer). Left as they were: a `let`
-  binding, a struct slot's accessor (`(sha256-block state)`), a constant's table (a `ref.test`
-  and a cast a round of `update-sha256-block`), the size level. Pins:
+  once each in a loop: three casts and a run of locals for six casts fewer). Left as they were:
+  a `let` binding, a struct slot's accessor (`(sha256-block state)`), a constant's table (a
+  `ref.test` and a cast a round of `update-sha256-block`), the size level. Pins:
   `WasmLispCompilerIntegrationTest.declaredArrayTypesEmitSingleArmAccessorsWithoutChangingResults`
   (an unread general vector traps at the entry and answers at size; nil unread answers; a
   lambda's parameter of the name has no view).
