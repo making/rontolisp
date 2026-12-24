@@ -57622,7 +57622,8 @@ public final class LispMacroExpander {
 								return true;
 							}
 						}
-						else if (!(parts.get(2) instanceof LispString)) {
+						else if (!(parts.get(2) instanceof LispString)
+								&& quotedCompoundTypeHead(parts.get(2)) == null) {
 							// A computed result type can name FUNCTION at run time.
 							return true;
 						}
