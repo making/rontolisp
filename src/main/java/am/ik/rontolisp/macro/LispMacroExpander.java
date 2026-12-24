@@ -40500,21 +40500,23 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Expands (adjust-array array new-dimensions &amp;key initial-element fill-pointer)
-	 * into a build-and-copy over the existing primitives: a fresh array of the new shape
-	 * is filled with the elements at the subscripts valid in both shapes (per-subscript,
-	 * not flat), then an {@code :adjustable} array is adjusted in place via
+	 * Expands (adjust-array array new-dimensions &amp;key initial-element
+	 * initial-contents fill-pointer displaced-to displaced-index-offset) into a
+	 * build-and-copy over the existing primitives: a fresh array of the new shape is
+	 * filled with the elements at the subscripts valid in both shapes (per-subscript, not
+	 * flat), then an {@code :adjustable} array is adjusted in place via
 	 * {@code %array-become} (returning the array itself) while a non-adjustable one
 	 * returns the fresh copy. Without an explicit {@code :fill-pointer} the old fill
 	 * pointer is carried over ({@code make-array} range-checks it against the new size),
 	 * and the fresh copy adopts the adjusted array's remembered element type
-	 * ({@code %array-adopt-element-type}), which {@code adjust-array} never changes.
-	 * {@code :displaced-to} is rejected at expansion time. An {@code :adjustable}
-	 * DISPLACED input array un-displaces first ({@code %array-undisplace}, in place) --
-	 * its current view contents become its own storage and the displacement drops,
-	 * matching SBCL 2.2.9 -- before the rest of the expansion runs; a non-adjustable one
-	 * is copied from and left a view. Matches the interpreter's {@code adjust-array}
-	 * built-in.
+	 * ({@code %array-adopt-element-type}), which {@code adjust-array} never changes. With
+	 * {@code :displaced-to} the result is {@code make-array}'s view of the target, which
+	 * an {@code :adjustable} array becomes in place ({@code %array-become-displaced}).
+	 * Without it an {@code :adjustable} DISPLACED input array un-displaces first
+	 * ({@code %array-undisplace}, in place) -- its current view contents become its own
+	 * storage and the displacement drops, matching SBCL 2.2.9 -- before the rest of the
+	 * expansion runs; a non-adjustable one is copied from and left a view. Matches the
+	 * interpreter's {@code adjust-array} built-in.
 	 * @param cons the adjust-array expression
 	 * @return the expanded expression
 	 */
@@ -40578,27 +40580,25 @@ public final class LispMacroExpander {
 						makeIf(callOf(LispNames.LISTP, nd), nd, mvCall(LispNames.CONS, nd, LispNil.INSTANCE)))),
 				listToCons(List.of(fp, fpInit)));
 		if (displaced) {
-			// :displaced-to now matches the interpreter: an :adjustable SOURCE is turned
-			// into the displaced view IN PLACE (eq, like any other adjustable adjustment)
-			// via %array-become-displaced; a NON-adjustable source still answers a FRESH
-			// displaced array built by make-array (which shares the whole displaced
-			// surface, fill pointer and :adjustable flag included). `a` is read only for
-			// the adjustable flag and the carried-over fill pointer, never undisplaced.
-			LispVal offset = displacedOffsetExpr != null ? displacedOffsetExpr : new LispInteger(0);
-			LispVal target = java.util.Objects.requireNonNull(displacedToExpr);
-			LispVal becomeDisplaced = mvCall(LispNames.ARRAY_BECOME_DISPLACED, a, ndl, target, offset, fp);
+			// The view is make-array's, which has the whole displaced surface (the fill
+			// pointer and the :adjustable flag included). A NON-adjustable source answers
+			// it as it is; an :adjustable one becomes it IN PLACE (eq, like any other
+			// adjustable adjustment). `a` is read only for its rank, the adjustable flag
+			// and the carried-over fill pointer, never undisplaced.
 			List<LispVal> makeParts = new java.util.ArrayList<>(List.of(new LispSymbol(LispNames.MAKE_ARRAY), ndl));
 			makeParts.add(new LispSymbol(LispNames.DISPLACED_TO_KEYWORD));
-			makeParts.add(target);
+			makeParts.add(java.util.Objects.requireNonNull(displacedToExpr));
 			makeParts.add(new LispSymbol(LispNames.DISPLACED_INDEX_OFFSET_KEYWORD));
-			makeParts.add(offset);
+			makeParts.add(displacedOffsetExpr != null ? displacedOffsetExpr : new LispInteger(0));
 			makeParts.add(new LispSymbol(LispNames.FILL_POINTER_KEYWORD));
 			makeParts.add(fp);
 			makeParts.add(new LispSymbol(LispNames.ADJUSTABLE_KEYWORD));
 			makeParts.add(callOf(LispNames.ADJUSTABLE_ARRAY_P, a));
-			LispVal fresh = listToCons(makeParts);
-			LispVal result = makeIf(callOf(LispNames.ADJUSTABLE_ARRAY_P, a), becomeDisplaced, fresh);
-			return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), listToCons(baseBindings), result));
+			LispSymbol view = new LispSymbol("__adj_view");
+			LispVal result = makeLet(view.name(), listToCons(makeParts), makeIf(callOf(LispNames.ADJUSTABLE_ARRAY_P, a),
+					mvCall(LispNames.ARRAY_BECOME_DISPLACED, a, view), view));
+			return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), listToCons(baseBindings),
+					adjustedRankCheck(ndl, callOf(LispNames.ARRAY_DIMENSIONS, a)), result));
 		}
 		LispSymbol od = new LispSymbol("__adj_od");
 		LispSymbol newArr = new LispSymbol("__adj_new");
@@ -40651,8 +40651,7 @@ public final class LispMacroExpander {
 				listToCons(List.of(od, callOf(LispNames.ARRAY_DIMENSIONS, a))), listToCons(List.of(fp, srcFpInit)),
 				listToCons(List.of(newArr, mvCall(LispNames.ARRAY_ADOPT_ELEMENT_TYPE, fresh, a))),
 				listToCons(List.of(total, callOf(LispNames.ARRAY_TOTAL_SIZE, newArr)))));
-		LispVal rankCheck = makeIf(mvCall(LispNames.EQ, callOf(LispNames.LENGTH, ndl), callOf(LispNames.LENGTH, od)),
-				LispNil.INSTANCE, mvCall(LispNames.ERROR, new LispString("adjust-array: rank mismatch")));
+		LispVal rankCheck = adjustedRankCheck(ndl, od);
 		// The overlap copy is skipped for :initial-contents, which fills the result
 		// wholesale; both backends need a no-op there, and the form below only drives the
 		// (unused when absent) copy.
@@ -40663,6 +40662,15 @@ public final class LispMacroExpander {
 				newArr);
 		return listToCons(
 				List.of(new LispSymbol(LispNames.LET_STAR), listToCons(bindings), rankCheck, copyLoop, result));
+	}
+
+	// An adjustment keeps the array's rank: as many new dimensions as old ones. The two
+	// lengths are asked with eq, whose wasm needs no runtime for them where = has one.
+	private static LispVal adjustedRankCheck(LispVal newDimensions, LispVal oldDimensions) {
+		return makeIf(
+				mvCall(LispNames.EQ_GENERAL, callOf(LispNames.LENGTH, newDimensions),
+						callOf(LispNames.LENGTH, oldDimensions)),
+				LispNil.INSTANCE, mvCall(LispNames.ERROR, new LispString("adjust-array: rank mismatch")));
 	}
 
 	// The fill pointer an adjustment carries: an explicit :fill-pointer (t, or an index)

@@ -530,7 +530,8 @@ class JavaLoweringTest {
 					"(DEFUN |Base.<init>(String)| (|this| |label|) (PROGN (SETF (|Base.label| |this|) \"b\") (SETF "
 							+ "(|Base.label| |this|) |label|) (SETQ |Base.count| (%MASK-SIGNED-FIELD 32 (+ (THE "
 							+ "(SIGNED-BYTE 32) |Base.count|) 1)))))",
-					"(DEFUN |Base.toString()| (|this|) (%STRING-CONCAT (OR (|Base.label| |this|) \"null\") (RONTOLISP::%JAVA-DOUBLE-STRING "
+					"(DEFUN |Base.toString()| (|this|) (%STRING-CONCAT (OR (|Base.label| (THE "
+							+ "|Base| |this|)) \"null\") (RONTOLISP::%JAVA-DOUBLE-STRING "
 							+ "(|Base.area()%v| |this|))))",
 					"(DEFUN |Circle.new(double)| (|r|) (LET ((|this| (|%make-Circle|))) (|Circle.<init>(double)| "
 							+ "|this| |r|) |this|))",
@@ -539,7 +540,8 @@ class JavaLoweringTest {
 					"(DEFUN |Circle.<init>(double)| (|this| |r|) (DECLARE (TYPE DOUBLE-FLOAT |r|)) (PROGN "
 							+ "(|Base.<init>(String)| |this| \"circle\") (SETF (|Circle.r| |this|) |r|)))",
 					"(DEFUN |Rect.area()| (|this|) (LET ((|one| 1.0)) (DECLARE (TYPE SINGLE-FLOAT |one|)) |one|))",
-					"(DEFUN |Circle.area()| (|this|) (* (* 3.0 (|Circle.r| |this|)) (|Circle.r| |this|)))",
+					"(DEFUN |Circle.area()| (|this|) (* (* 3.0 (|Circle.r| (THE |Circle| |this|))) "
+							+ "(|Circle.r| (THE |Circle| |this|))))",
 					"(DEFUN |Rect.new()| NIL (LET ((|this| (|%make-Rect|))) (|Rect.<init>()| |this|) |this|))",
 					"(DEFUN |L1.twice(int)| (|x|) (DECLARE (TYPE (SIGNED-BYTE 32) |x|)) (%MASK-SIGNED-FIELD 32 (* "
 							+ "|x| 2)))",
@@ -775,11 +777,13 @@ class JavaLoweringTest {
 							+ "|L2.Inner?|) (:COPIER NIL) (:%UNNAMED-MISS)) (|this$0| NIL))",
 					"(DEFSTRUCT (|j%L2$1| (:CONC-NAME L2$1.) (:CONSTRUCTOR |%make-L2$1| NIL) (:PREDICATE |j%L2$1?|) "
 							+ "(:COPIER NIL) (:%UNNAMED-MISS)) (|val$step$0| NIL))",
-					"(DEFUN |Circle.toString()| (|this|) (%STRING-CONCAT (%STRING-CONCAT \"Circle[r=\" (RONTOLISP::%JAVA-DOUBLE-STRING "
-							+ "(|Circle.r| |this|))) \"]\"))",
-					"(DEFUN |Circle.equals(Object)| (|this| |$o|) (LET ((|$that| NIL)) (AND (AND (|Circle?| |$o|) "
-							+ "(PROGN (SETQ |$that| |$o|) T)) (= (THE (SIGNED-BYTE 32) (RONTOLISP::%JAVA-DOUBLE-COMPARE "
-							+ "(|Circle.r| |this|) (|Circle.r| |$that|))) 0))))",
+					"(DEFUN |Circle.toString()| (|this|) (%STRING-CONCAT (%STRING-CONCAT "
+							+ "\"Circle[r=\" (RONTOLISP::%JAVA-DOUBLE-STRING (|Circle.r| (THE "
+							+ "|Circle| |this|)))) \"]\"))",
+					"(DEFUN |Circle.equals(Object)| (|this| |$o|) (LET ((|$that| NIL)) (AND (AND "
+							+ "(|Circle?| |$o|) (PROGN (SETQ |$that| |$o|) T)) (= (THE (SIGNED-BYTE "
+							+ "32) (RONTOLISP::%JAVA-DOUBLE-COMPARE (|Circle.r| (THE |Circle| "
+							+ "|this|)) (|Circle.r| |$that|))) 0))))",
 					"(DEFUN |Log.line()| NIL (PROGN (|Log.<clinit>|) (SETQ |Log.lines| (%MASK-SIGNED-FIELD 32 (+ "
 							+ "(THE (SIGNED-BYTE 32) |Log.lines|) 1)))))",
 					"(DEFUN |L2.name(int)| (|n|) (DECLARE (TYPE (SIGNED-BYTE 32) |n|)) (COND ((EQL |n| 1) \"one\") "
@@ -807,12 +811,12 @@ class JavaLoweringTest {
 							+ "(|%t2| 0)) (WHILE (< |%t2| |%t3|) (LET ((|x| (%MASK-SIGNED-FIELD 32 (AREF |%t1| |%t2|)))) "
 							+ "(DECLARE (TYPE (SIGNED-BYTE 32) |x|)) (IF (< |x| 0) (RETURN-FROM |outer%break| NIL)) (SETQ "
 							+ "|t| (%MASK-SIGNED-FIELD 32 (+ |t| |x|)))) (SETQ |%t2| (+ |%t2| 1))))) |t|))",
-					"(DEFUN |L2$1.run()| (|this|) (PROGN (|Log.line()|) (WRITE-LINE (%DECIMAL-PIECE (|L2$1.val$step$0| "
-							+ "|this|)))))",
+					"(DEFUN |L2$1.run()| (|this|) (PROGN (|Log.line()|) (WRITE-LINE (%DECIMAL-PIECE "
+							+ "(|L2$1.val$step$0| (THE |j%L2$1| |this|))))))",
 					"(DEFUN |L2$1.new()| (|%c0|) (LET ((|this| (|%make-L2$1|))) (SETF (|L2$1.val$step$0| |this|) "
 							+ "|%c0|) |this|))",
-					"(DEFUN |L2.Inner.twice()| (|this|) (%MASK-SIGNED-FIELD 32 (* (THE (SIGNED-BYTE 32) (|L2.base| "
-							+ "(|L2.Inner.this$0| |this|))) 2)))",
+					"(DEFUN |L2.Inner.twice()| (|this|) (%MASK-SIGNED-FIELD 32 (* (THE (SIGNED-BYTE "
+							+ "32) (|L2.base| (|L2.Inner.this$0| (THE |L2$Inner| |this|)))) 2)))",
 					"(DEFUN |L2.Inner.new()| (|%outer|) (LET ((|this| (|%make-L2.Inner|))) (SETF (|L2.Inner.this$0| "
 							+ "|this|) |%outer|) |this|))",
 					"(DEFUN |Log.<clinit>| NIL (IF |Log.<clinit>%done| NIL (PROGN (SETQ |Log.<clinit>%done| T) "
@@ -874,9 +878,9 @@ class JavaLoweringTest {
 					"(DEFSTRUCT (|Named$$Lambda| (:CONSTRUCTOR |%make-Named$$Lambda| (|%f|)) (:PREDICATE |Named$$Lambda?|) "
 							+ "(:COPIER NIL) (:%UNNAMED-MISS)) |%f|)",
 					"(DEFUN |Box.above(Comparable)| (|this| |other|) (> (THE (SIGNED-BYTE 32) "
-							+ "(|Comparable.compareTo(Object)%v| (|Box.held| |this|) |other|)) 0))",
-					"(DEFUN |Box.with(java.util.function.Function)| (|this| |f|) (FUNCALL (OR |f| (RONTOLISP::%JAVA-NPE)) "
-							+ "(|Box.held| |this|)))",
+							+ "(|Comparable.compareTo(Object)%v| (|Box.held| (THE |Box| |this|)) " + "|other|)) 0))",
+					"(DEFUN |Box.with(java.util.function.Function)| (|this| |f|) (FUNCALL (OR |f| "
+							+ "(RONTOLISP::%JAVA-NPE)) (|Box.held| (THE |Box| |this|))))",
 					"(DEFUN |L3.pick(Object,Object)| (|a| |b|) (IF (NOT (NULL |a|)) |a| |b|))",
 					"(DEFUN |L3.sum(Long,Integer)| (|a| |b|) (%MASK-SIGNED-FIELD 64 (+ (THE (SIGNED-BYTE 64) (CAR "
 							+ "(OR |a| (RONTOLISP::%JAVA-NULL-UNBOX)))) (THE (SIGNED-BYTE 64) (OR |b| "
@@ -941,8 +945,8 @@ class JavaLoweringTest {
 				"(DEFSTRUCT (|java.util.ArrayList| (:INCLUDE |java.util.AbstractList|) (:CONC-NAME |java.util.ArrayList.|) "
 						+ "(:CONSTRUCTOR |%make-java.util.ArrayList| NIL) (:PREDICATE |java.util.ArrayList?|) (:COPIER "
 						+ "NIL) (:%UNNAMED-MISS)) (|items| NIL) (|count| 0))",
-				"(DEFUN |Bag.iterator()| (|this|) (|java.util.ArrayList.iterator()| (OR (|Bag.items| |this|) "
-						+ "(RONTOLISP::%JAVA-NPE))))",
+				"(DEFUN |Bag.iterator()| (|this|) (|java.util.ArrayList.iterator()| (OR "
+						+ "(|Bag.items| (THE |Bag| |this|)) (RONTOLISP::%JAVA-NPE))))",
 				"(DEFUN |L4.main(String[])| (|args|) (DECLARE (TYPE (OR NULL (SIMPLE-ARRAY T (*))) |args|)) "
 						+ "(LET ((|bag| (|Bag.new()|))) "
 						+ "(|java.util.ArrayList.add(Object)| (OR (|Bag.items| |bag|) (RONTOLISP::%JAVA-NPE)) "
@@ -999,10 +1003,11 @@ class JavaLoweringTest {
 						+ "(|java.io.StandardOutput.flush()| (OR (|java.io.PrintStream.printf(String,Object[])| "
 						+ "(OR (|java.io.StandardOutput.err()|) (RONTOLISP::%JAVA-NPE)) \"%d%n\" (VECTOR 4)) "
 						+ "(RONTOLISP::%JAVA-NPE))))))",
-				"(DEFUN |java.io.StandardOutput.text(String,boolean)| (|this| |s| |line|) (PROGN (WRITE-STRING |s| (IF "
-						+ "(|java.io.StandardOutput.error| |this|) *ERROR-OUTPUT* *STANDARD-OUTPUT*)) (IF |line| "
-						+ "(WRITE-CHAR (CODE-CHAR 10) (IF (|java.io.StandardOutput.error| |this|) *ERROR-OUTPUT* "
-						+ "*STANDARD-OUTPUT*)))))");
+				"(DEFUN |java.io.StandardOutput.text(String,boolean)| (|this| |s| |line|) (PROGN "
+						+ "(WRITE-STRING |s| (IF (|java.io.StandardOutput.error| (THE |java.io.StandardOutput| "
+						+ "|this|)) *ERROR-OUTPUT* *STANDARD-OUTPUT*)) (IF |line| (WRITE-CHAR (CODE-CHAR 10) "
+						+ "(IF (|java.io.StandardOutput.error| (THE |java.io.StandardOutput| |this|)) "
+						+ "*ERROR-OUTPUT* *STANDARD-OUTPUT*)))))");
 		// A double's conversions, %f and %e, are a function of the run time a format is
 		// handed only where a control of the program can name one -- the NIL of the
 		// program above, whose controls name %d alone -- and with the library's where
@@ -2250,9 +2255,9 @@ class JavaLoweringTest {
 				""", "demo/app/Main.java")).contains(
 				"(DEFSTRUCT (|demo.app.T| (:CONC-NAME |demo.app.T.|) (:CONSTRUCTOR |%make-demo.app.T| NIL) "
 						+ "(:PREDICATE |demo.app.T?|) (:COPIER NIL) (:%UNNAMED-MISS)) (|j%CAR| 0))",
-				"(DEFUN |demo.app.T.CDR(int)| (|this| |j%LIST|) (DECLARE (TYPE (SIGNED-BYTE 32) |j%LIST|)) "
-						+ "(%MASK-SIGNED-FIELD 32 (+ (%MASK-SIGNED-FIELD 32 (+ |j%LIST| (THE (SIGNED-BYTE 32) "
-						+ "(|demo.app.T.j%CAR| |this|)))) 16)))",
+				"(DEFUN |demo.app.T.CDR(int)| (|this| |j%LIST|) (DECLARE (TYPE (SIGNED-BYTE 32) "
+						+ "|j%LIST|)) (%MASK-SIGNED-FIELD 32 (+ (%MASK-SIGNED-FIELD 32 (+ |j%LIST| "
+						+ "(THE (SIGNED-BYTE 32) (|demo.app.T.j%CAR| (THE |demo.app.T| |this|))))) " + "16)))",
 				"(DEFUN |demo.app.Main.main(String[])| (|args|) (DECLARE (TYPE (OR NULL (SIMPLE-ARRAY T (*))) "
 						+ "|args|)) (LET ((|j%T| (|demo.app.T.new()|))) (LET ((|c| "
 						+ "98)) (DECLARE (TYPE (INTEGER 0 1114111) |c|)) (LET ((|big| 2147483648)) (DECLARE (TYPE "
@@ -2607,34 +2612,39 @@ class JavaLoweringTest {
 				}
 				""";
 		assertThat(lower(threads, "T1.java")).contains(
-				"(DEFUN |Cell.add(Cell)| (|this| |other|) (LET ((|%t1| (RONTOLISP::%JAVA-MONITOR-ENTER |this|))) "
-						+ "(UNWIND-PROTECT (PROGN (SETF (|Cell.held| |this|) (%MASK-SIGNED-FIELD 32 (+ (THE "
-						+ "(SIGNED-BYTE 32) (|Cell.held| |this|)) 1))) (LET* ((|%t0| (RONTOLISP:WITH-MUTEX "
-						+ "((RONTOLISP::%JAVA-VOLATILE)) (|Cell.next| |other|)))) (RONTOLISP:WITH-MUTEX "
-						+ "((RONTOLISP::%JAVA-VOLATILE)) (SETF (|Cell.next| |this|) |%t0|)))) "
-						+ "(RONTOLISP::%JAVA-MONITOR-EXIT |%t1|))))",
+				"(DEFUN |Cell.add(Cell)| (|this| |other|) (LET ((|%t1| "
+						+ "(RONTOLISP::%JAVA-MONITOR-ENTER |this|))) (UNWIND-PROTECT (PROGN (SETF (|Cell.held| "
+						+ "|this|) (%MASK-SIGNED-FIELD 32 (+ (THE (SIGNED-BYTE 32) (|Cell.held| (THE |Cell| "
+						+ "|this|))) 1))) (LET* ((|%t0| (RONTOLISP:WITH-MUTEX ((RONTOLISP::%JAVA-VOLATILE)) "
+						+ "(|Cell.next| |other|)))) (RONTOLISP:WITH-MUTEX ((RONTOLISP::%JAVA-VOLATILE)) (SETF "
+						+ "(|Cell.next| |this|) |%t0|)))) (RONTOLISP::%JAVA-MONITOR-EXIT |%t1|))))",
 				"(DEFUN |Cell.bump()| NIL (LET ((|%t3| (RONTOLISP::%JAVA-MONITOR-ENTER '|Cell|))) "
 						+ "(UNWIND-PROTECT (PROG1 (THE (SIGNED-BYTE 32) (RONTOLISP:WITH-MUTEX "
 						+ "((RONTOLISP::%JAVA-VOLATILE)) |Cell.hits|)) (LET* ((|%t2| (%MASK-SIGNED-FIELD 32 (+ (THE "
 						+ "(SIGNED-BYTE 32) (RONTOLISP:WITH-MUTEX ((RONTOLISP::%JAVA-VOLATILE)) |Cell.hits|)) 1)))) "
 						+ "(RONTOLISP:WITH-MUTEX ((RONTOLISP::%JAVA-VOLATILE)) (SETQ |Cell.hits| |%t2|)))) "
 						+ "(RONTOLISP::%JAVA-MONITOR-EXIT |%t3|))))",
-				"(DEFUN |Cell.twice(Object)| (|this| |lock|) (LET ((|%t5| (RONTOLISP::%JAVA-MONITOR-ENTER "
-						+ "|lock|))) (UNWIND-PROTECT (PROGN (LET ((|%t4| (RONTOLISP::%JAVA-MONITOR-ENTER '|Cell|))) "
-						+ "(UNWIND-PROTECT (SETF (|Cell.held| |this|) (%MASK-SIGNED-FIELD 32 (+ (THE (SIGNED-BYTE 32) "
-						+ "(|Cell.held| |this|)) 2))) (RONTOLISP::%JAVA-MONITOR-EXIT |%t4|))) "
-						+ "(|Thread.await(Object,long)| (OR |lock| (RONTOLISP::%JAVA-NPE)) 0) "
-						+ "(|Thread.signal(Object,boolean)| (OR |lock| (RONTOLISP::%JAVA-NPE)) T)) "
-						+ "(RONTOLISP::%JAVA-MONITOR-EXIT |%t5|))))",
-				"(DEFUN |Thread.start()| (|this|) (PROGN (LET ((|%t7| (RONTOLISP::%JAVA-MONITOR-ENTER |this|))) "
-						+ "(UNWIND-PROTECT (PROGN (IF (|Thread.started| |this|) (RONTOLISP::%JAVA-THROW "
-						+ "(|IllegalThreadStateException.new()|) #'|Throwable.toString()|)) (SETF (|Thread.started| "
-						+ "|this|) T) (RONTOLISP:WITH-MUTEX ((RONTOLISP::%JAVA-VOLATILE)) (SETF (|Thread.alive| |this|) "
-						+ "T))) (RONTOLISP::%JAVA-MONITOR-EXIT |%t7|))) (LET ((|%t8| |this|)) "
-						+ "(RONTOLISP::%JAVA-THREAD-START (|Thread.carrier| |this|) (|Thread.daemon| |this|) (LAMBDA "
-						+ "NIL (UNWIND-PROTECT (HANDLER-CASE (|Thread.body(Thread)| |%t8|) (ERROR (|%t9|) "
-						+ "(|Thread.report(Thread,String)| |%t8| (RONTOLISP::%JAVA-TRACED-TEXT |%t9| (LAMBDA "
-						+ "(|%t10|) (|Throwable.trace(Throwable)| |%t10|)))))) (|Thread.finish(Thread)| |%t8|)))))))",
+				"(DEFUN |Cell.twice(Object)| (|this| |lock|) (LET ((|%t5| "
+						+ "(RONTOLISP::%JAVA-MONITOR-ENTER |lock|))) (UNWIND-PROTECT (PROGN (LET "
+						+ "((|%t4| (RONTOLISP::%JAVA-MONITOR-ENTER '|Cell|))) (UNWIND-PROTECT (SETF "
+						+ "(|Cell.held| |this|) (%MASK-SIGNED-FIELD 32 (+ (THE (SIGNED-BYTE 32) "
+						+ "(|Cell.held| (THE |Cell| |this|))) 2))) (RONTOLISP::%JAVA-MONITOR-EXIT "
+						+ "|%t4|))) (|Thread.await(Object,long)| (OR |lock| (RONTOLISP::%JAVA-NPE)) "
+						+ "0) (|Thread.signal(Object,boolean)| (OR |lock| (RONTOLISP::%JAVA-NPE)) "
+						+ "T)) (RONTOLISP::%JAVA-MONITOR-EXIT |%t5|))))",
+				"(DEFUN |Thread.start()| (|this|) (PROGN (LET ((|%t7| "
+						+ "(RONTOLISP::%JAVA-MONITOR-ENTER |this|))) (UNWIND-PROTECT (PROGN (IF "
+						+ "(|Thread.started| (THE |java.lang.Thread| |this|)) "
+						+ "(RONTOLISP::%JAVA-THROW (|IllegalThreadStateException.new()|) "
+						+ "#'|Throwable.toString()|)) (SETF (|Thread.started| |this|) T) "
+						+ "(RONTOLISP:WITH-MUTEX ((RONTOLISP::%JAVA-VOLATILE)) (SETF (|Thread.alive| "
+						+ "|this|) T))) (RONTOLISP::%JAVA-MONITOR-EXIT |%t7|))) (LET ((|%t8| "
+						+ "|this|)) (RONTOLISP::%JAVA-THREAD-START (|Thread.carrier| (THE "
+						+ "|java.lang.Thread| |this|)) (|Thread.daemon| (THE |java.lang.Thread| "
+						+ "|this|)) (LAMBDA NIL (UNWIND-PROTECT (HANDLER-CASE (|Thread.body(Thread)| "
+						+ "|%t8|) (ERROR (|%t9|) (|Thread.report(Thread,String)| |%t8| "
+						+ "(RONTOLISP::%JAVA-TRACED-TEXT |%t9| (LAMBDA (|%t10|) "
+						+ "(|Throwable.trace(Throwable)| |%t10|)))))) (|Thread.finish(Thread)| " + "|%t8|)))))))",
 				"(DEFUN |Lazy.<clinit>| NIL (IF (EQ |Lazy.<clinit>%done| :ENDED) NIL (LET ((|%t17| "
 						+ "(RONTOLISP::%JAVA-SELF))) (IF (EQ |Lazy.<clinit>%done| |%t17|) NIL (PROGN "
 						+ "(RONTOLISP::%JAVA-INIT-ENTER) (WHILE (RONTOLISP::%JAVA-INIT-BUSY |Lazy.<clinit>%done|)) "
@@ -2670,19 +2680,21 @@ class JavaLoweringTest {
 		// monitor no suspended thread can hold is entered as anywhere, and a function
 		// that never waits is the function it was
 		assertThat(Java.read(threads, "T1.java", JavaFiles.NONE, null, true).stream().map(LispVal::print).toList())
-			.contains("(DEFUN |Cell.add(Cell)| (|this| |other|) (LET ((|%t1| (RONTOLISP::%JAVA-MONITOR-ENTER "
-					+ "|this|))) (UNWIND-PROTECT (PROGN (SETF (|Cell.held| |this|) (%MASK-SIGNED-FIELD 32 (+ (THE "
-					+ "(SIGNED-BYTE 32) (|Cell.held| |this|)) 1))) (LET* ((|%t0| (RONTOLISP:WITH-MUTEX "
-					+ "((RONTOLISP::%JAVA-VOLATILE)) (|Cell.next| |other|)))) (RONTOLISP:WITH-MUTEX "
-					+ "((RONTOLISP::%JAVA-VOLATILE)) (SETF (|Cell.next| |this|) |%t0|)))) "
-					+ "(RONTOLISP::%JAVA-MONITOR-EXIT |%t1|))))",
+			.contains(
+					"(DEFUN |Cell.add(Cell)| (|this| |other|) (LET ((|%t1| "
+							+ "(RONTOLISP::%JAVA-MONITOR-ENTER |this|))) (UNWIND-PROTECT (PROGN (SETF (|Cell.held| "
+							+ "|this|) (%MASK-SIGNED-FIELD 32 (+ (THE (SIGNED-BYTE 32) (|Cell.held| (THE |Cell| "
+							+ "|this|))) 1))) (LET* ((|%t0| (RONTOLISP:WITH-MUTEX ((RONTOLISP::%JAVA-VOLATILE)) "
+							+ "(|Cell.next| |other|)))) (RONTOLISP:WITH-MUTEX ((RONTOLISP::%JAVA-VOLATILE)) (SETF "
+							+ "(|Cell.next| |this|) |%t0|)))) (RONTOLISP::%JAVA-MONITOR-EXIT |%t1|))))",
 					"(RONTOLISP:ASYNC-DEFUN |Cell.twice(Object)| (|this| |lock|) (LET ((|%t5| "
 							+ "(RONTOLISP::%JAVA-MONITOR-ENTER |lock|))) (UNWIND-PROTECT (PROGN (LET ((|%t4| "
-							+ "(RONTOLISP::%JAVA-MONITOR-ENTER '|Cell|))) (UNWIND-PROTECT (SETF (|Cell.held| |this|) "
-							+ "(%MASK-SIGNED-FIELD 32 (+ (THE (SIGNED-BYTE 32) (|Cell.held| |this|)) 2))) "
-							+ "(RONTOLISP::%JAVA-MONITOR-EXIT |%t4|))) (RONTOLISP:AWAIT (|Thread.await(Object,long)| (OR "
-							+ "|lock| (RONTOLISP::%JAVA-NPE)) 0)) (|Thread.signal(Object,boolean)| (OR |lock| "
-							+ "(RONTOLISP::%JAVA-NPE)) T)) (RONTOLISP::%JAVA-MONITOR-EXIT |%t5|))))",
+							+ "(RONTOLISP::%JAVA-MONITOR-ENTER '|Cell|))) (UNWIND-PROTECT (SETF (|Cell.held| "
+							+ "|this|) (%MASK-SIGNED-FIELD 32 (+ (THE (SIGNED-BYTE 32) (|Cell.held| (THE |Cell| "
+							+ "|this|))) 2))) (RONTOLISP::%JAVA-MONITOR-EXIT |%t4|))) (RONTOLISP:AWAIT "
+							+ "(|Thread.await(Object,long)| (OR |lock| (RONTOLISP::%JAVA-NPE)) 0)) "
+							+ "(|Thread.signal(Object,boolean)| (OR |lock| (RONTOLISP::%JAVA-NPE)) T)) "
+							+ "(RONTOLISP::%JAVA-MONITOR-EXIT |%t5|))))",
 					"(DEFUN |Thread.join()| (|this|) (|Thread.join(long)| |this| 0))",
 					"(RONTOLISP:ASYNC-DEFUN |T1.main(String[])| (|args|) (DECLARE (TYPE (OR NULL (SIMPLE-ARRAY T "
 							+ "(*))) |args|)) (LET ((|cell| (|Cell.new()|))) (LET "
@@ -2821,11 +2833,12 @@ class JavaLoweringTest {
 				}
 				""", "T2.java")).contains(
 				"(DEFUN |T2.add(Object,T2)| (|this| |lock| |other|) (PROGN (PROGN (OR |lock| "
-						+ "(RONTOLISP::%JAVA-NPE)) (SETF (|T2.n| |this|) (%MASK-SIGNED-FIELD 32 (+ (THE (SIGNED-BYTE "
-						+ "32) (|T2.n| |this|)) 1)))) (SETF (|T2.n| |this|) (%MASK-SIGNED-FIELD 32 (+ (THE "
-						+ "(SIGNED-BYTE 32) (|T2.n| |this|)) 1))) (PROGN (OR (|T2.self()| (OR |other| "
-						+ "(RONTOLISP::%JAVA-NPE))) (RONTOLISP::%JAVA-NPE)) (SETF (|T2.n| |this|) (%MASK-SIGNED-FIELD "
-						+ "32 (+ (THE (SIGNED-BYTE 32) (|T2.n| |this|)) 1))))))",
+						+ "(RONTOLISP::%JAVA-NPE)) (SETF (|T2.n| |this|) (%MASK-SIGNED-FIELD 32 (+ (THE "
+						+ "(SIGNED-BYTE 32) (|T2.n| (THE |j%T2| |this|))) 1)))) (SETF (|T2.n| |this|) "
+						+ "(%MASK-SIGNED-FIELD 32 (+ (THE (SIGNED-BYTE 32) (|T2.n| (THE |j%T2| |this|))) 1))) "
+						+ "(PROGN (OR (|T2.self()| (OR |other| (RONTOLISP::%JAVA-NPE))) "
+						+ "(RONTOLISP::%JAVA-NPE)) (SETF (|T2.n| |this|) (%MASK-SIGNED-FIELD 32 (+ (THE "
+						+ "(SIGNED-BYTE 32) (|T2.n| (THE |j%T2| |this|))) 1))))))",
 				"(DEFUN |Lazy.<clinit>| NIL (IF |Lazy.<clinit>%done| NIL (PROGN (SETQ |Lazy.<clinit>%done| T) "
 						+ "(WRITE-LINE \"made\"))))",
 				"(DEFUN |Late.<clinit>| NIL (IF (EQ |Late.<clinit>%done| T) NIL (IF |Late.<clinit>%done| "

@@ -1084,37 +1084,43 @@ final class WasmEmitHelper {
 	}
 
 	/**
-	 * {@code eq} or {@code eql} of two operands, one of them a literal the comparison
-	 * needs no object or call for, as an i32 truth value. Against a literal symbol the
-	 * other operand is a string struct at the name's offset: what
-	 * {@link #emitEqlComparison} answers for that pair, without an object for the
-	 * literal. The name is recorded as a literal the program spelled, so the gates read
-	 * the same program whichever way the comparison is written. Against an integer in the
-	 * i31 range it is that i31, since {@code _int_new} never boxes one
+	 * {@code eq} or {@code eql} of two operands, one of which the comparison needs no
+	 * object or call for, as an i32 truth value. Against a literal symbol the other
+	 * operand is a string struct at the name's offset: what {@link #emitEqlComparison}
+	 * answers for that pair, without an object for the literal. The name is recorded as a
+	 * literal the program spelled, so the gates read the same program whichever way the
+	 * comparison is written. Against an integer in the i31 range -- a literal, or what a
+	 * {@code length} answers -- it is that i31, since {@code _int_new} never boxes one
 	 * ({@link WasmBignumRuntimeBuilder}).
 	 * @param args the call form's elements, the operator first
 	 * @param ctx the compilation context
 	 * @param negated whether to answer the complement
 	 * @return whether the comparison was emitted; false, having emitted nothing, when
-	 * neither operand is such a literal or both are
+	 * neither operand is such a one or both are literals
 	 */
-	static boolean tryEmitLiteralComparison(List<LispVal> args, WasmLispCompiler.Ctx ctx, boolean negated) {
+	static boolean tryEmitDirectComparison(List<LispVal> args, WasmLispCompiler.Ctx ctx, boolean negated) {
 		if (args.size() != 3) {
 			return false;
 		}
 		boolean firstIsLiteral = isComparedWithoutAnObject(args.get(1));
 		if (firstIsLiteral == isComparedWithoutAnObject(args.get(2))) {
-			return false;
+			if (!isLengthCall(args.get(1)) && !isLengthCall(args.get(2))) {
+				return false;
+			}
+			WasmExprCompiler.compileExpr(args.get(1), ctx);
+			WasmExprCompiler.compileExpr(args.get(2), ctx);
 		}
-		LispVal literal = args.get(firstIsLiteral ? 1 : 2);
-		LispVal other = args.get(firstIsLiteral ? 2 : 1);
-		String name = literalSymbolName(literal);
-		if (name != null) {
-			WasmSymbolApiCompiler.emitStringIdTest(other, internSpelledLiteral(name, ctx).offset(), ctx, negated);
-			return true;
+		else {
+			LispVal literal = args.get(firstIsLiteral ? 1 : 2);
+			LispVal other = args.get(firstIsLiteral ? 2 : 1);
+			String name = literalSymbolName(literal);
+			if (name != null) {
+				WasmSymbolApiCompiler.emitStringIdTest(other, internSpelledLiteral(name, ctx).offset(), ctx, negated);
+				return true;
+			}
+			WasmExprCompiler.compileExpr(other, ctx);
+			compileIntegerLiteral(((am.ik.rontolisp.LispInteger) unquoted(literal)).value(), ctx);
 		}
-		WasmExprCompiler.compileExpr(other, ctx);
-		compileIntegerLiteral(((am.ik.rontolisp.LispInteger) unquoted(literal)).value(), ctx);
 		ctx.writer.write(Instruction.REF_EQ);
 		if (negated) {
 			ctx.writer.write(Instruction.I32_EQZ);
@@ -1124,6 +1130,11 @@ final class WasmEmitHelper {
 
 	private static boolean isComparedWithoutAnObject(LispVal operand) {
 		return literalSymbolName(operand) != null || isI31Literal(unquoted(operand));
+	}
+
+	private static boolean isLengthCall(LispVal operand) {
+		return operand instanceof LispCons call && call.car() instanceof LispSymbol head
+				&& LispNames.LENGTH.equals(head.name());
 	}
 
 	/**

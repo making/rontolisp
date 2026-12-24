@@ -73,6 +73,12 @@ interface JavaEmitter {
 		LispVal stringOf(Typed value, int pos);
 
 		/**
+		 * A reference a member refuses where it is {@code null}: tested, unless it surely
+		 * is none (a constant, a concatenation, what the run time's own members answer).
+		 */
+		LispVal present(LispVal form);
+
+		/**
 		 * A call of one of {@code Object}'s methods no class of the receiver declares.
 		 */
 		LispVal objectMethod(String signature, Typed receiver, Invocation call);

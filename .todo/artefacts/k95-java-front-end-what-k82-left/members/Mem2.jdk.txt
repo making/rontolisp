@@ -1,0 +1,85 @@
+Integer: 5 -7 true 5
+Long: 5 -9 true
+Double: 1.5 2500.0 true
+Float: 2.5 100.0 true
+Short Byte: 3 -4 4 -5
+Boolean: true true false false
+Character: c true
+Integer text: java.lang.NumberFormatException For input string: "x1"
+Integer null: java.lang.NumberFormatException
+Long text: java.lang.NumberFormatException For input string: ""
+Double text: java.lang.NumberFormatException For input string: "x"
+Double null: java.lang.NullPointerException
+Short text: java.lang.NumberFormatException Value out of range. Value:"70000" Radix:10
+Byte text: java.lang.NumberFormatException Value out of range. Value:"200" Radix:10
+Float text: java.lang.NumberFormatException For input string: "f"
+checkIndex 3 5: 3
+checkIndex 5 5: java.lang.IndexOutOfBoundsException Index 5 out of bounds for length 5
+checkIndex -1 5: java.lang.IndexOutOfBoundsException Index -1 out of bounds for length 5
+checkIndex 0 0: java.lang.IndexOutOfBoundsException Index 0 out of bounds for length 0
+checkIndex 1099511627776 2199023255552: 1099511627776
+checkIndex 2199023255552 1099511627776: java.lang.IndexOutOfBoundsException Index 2199023255552 out of bounds for length 1099511627776
+checkIndex 0 -1: java.lang.IndexOutOfBoundsException Index 0 out of bounds for length -1
+checkFromToIndex [1, 2, 5]: 1
+checkFromIndexSize [1, 2, 5]: 1
+checkFromToIndex [2, 1, 5]: java.lang.IndexOutOfBoundsException Range [2, 1) out of bounds for length 5
+checkFromIndexSize [2, 1, 5]: 2
+checkFromToIndex [-1, 2, 5]: java.lang.IndexOutOfBoundsException Range [-1, 2) out of bounds for length 5
+checkFromIndexSize [-1, 2, 5]: java.lang.IndexOutOfBoundsException Range [-1, -1 + 2) out of bounds for length 5
+checkFromToIndex [1, 6, 5]: java.lang.IndexOutOfBoundsException Range [1, 6) out of bounds for length 5
+checkFromIndexSize [1, 6, 5]: java.lang.IndexOutOfBoundsException Range [1, 1 + 6) out of bounds for length 5
+checkFromToIndex [5, 5, 5]: 5
+checkFromIndexSize [5, 5, 5]: java.lang.IndexOutOfBoundsException Range [5, 5 + 5) out of bounds for length 5
+checkFromToIndex [0, 0, -1]: java.lang.IndexOutOfBoundsException Range [0, 0) out of bounds for length -1
+checkFromIndexSize [0, 0, -1]: java.lang.IndexOutOfBoundsException Range [0, 0 + 0) out of bounds for length -1
+checkFromToIndex [1099511627776, 2199023255552, 4398046511104]: 1099511627776
+checkFromIndexSize [1099511627776, 2199023255552, 4398046511104]: 1099511627776
+checkFromIndexSize overflow: java.lang.IndexOutOfBoundsException Range [9223372036854775807, 9223372036854775807 + 9223372036854775807) out of bounds for length 9223372036854775807
+copyOf: a=1 b=2 true false true true false
+copyOf kept: a=1 a=9
+copyOf set: java.lang.UnsupportedOperationException not supported
+copyOf null: java.lang.NullPointerException
+copyOf null key: java.lang.NullPointerException
+copyOf null value: java.lang.NullPointerException
+copyOf of a map's: a=1
+setSize grow: [1, 2, 3, null, null] 5
+setSize shrink: [1, 2] 2
+setSize same: [1, 2]
+setSize negative: java.lang.ArrayIndexOutOfBoundsException Index -1 out of bounds for length 6
+setSize zero: [] true
+copyInto: [1, 2, null, kept]
+copyInto small: java.lang.ArrayIndexOutOfBoundsException arraycopy: last destination index 2 out of bounds for object array[1]
+copyInto null: java.lang.NullPointerException
+copyInto typed: [1, 2]
+copyInto wrong: java.lang.ArrayStoreException arraycopy: element type mismatch: can not cast one of the elements of java.lang.Object[] to the type of the destination array, java.lang.String
+uuid 1: 1 2 138648505420000000 13256 175285648414790
+uuid 4 timestamp: java.lang.UnsupportedOperationException Not a time-based UUID
+uuid 4 clockSequence: java.lang.UnsupportedOperationException Not a time-based UUID
+uuid 4 node: java.lang.UnsupportedOperationException Not a time-based UUID
+uuid 0 timestamp: java.lang.UnsupportedOperationException Not a time-based UUID
+uuid 1 high: 1 1152921504606846975 16383 281474976710655
+of Nanos: NANOSECONDS
+of Micros: MICROSECONDS
+of Millis: MILLISECONDS
+of Seconds: SECONDS
+of Minutes: MINUTES
+of Hours: HOURS
+of HalfDays: java.lang.IllegalArgumentException No TimeUnit equivalent for HalfDays
+of Days: DAYS
+of Weeks: java.lang.IllegalArgumentException No TimeUnit equivalent for Weeks
+of Months: java.lang.IllegalArgumentException No TimeUnit equivalent for Months
+of Years: java.lang.IllegalArgumentException No TimeUnit equivalent for Years
+of Decades: java.lang.IllegalArgumentException No TimeUnit equivalent for Decades
+of Centuries: java.lang.IllegalArgumentException No TimeUnit equivalent for Centuries
+of Millennia: java.lang.IllegalArgumentException No TimeUnit equivalent for Millennia
+of Eras: java.lang.IllegalArgumentException No TimeUnit equivalent for Eras
+of Forever: java.lang.IllegalArgumentException No TimeUnit equivalent for Forever
+of null: java.lang.NullPointerException chronoUnit
+toChronoUnit NANOSECONDS: Nanos 90061123456789 -90060876543211 9223372036854775807 -9223372036854775808 0 -1 9223372036854775807 -9223372036000000000 -9223372036854775808
+toChronoUnit MICROSECONDS: Micros 90061123456 -90060876543 9223372036854775807 -9223372036854775808 0 0 9223372036854775807 -9223372036000000 -9223372036999999
+toChronoUnit MILLISECONDS: Millis 90061123 -90060876 9223372036854775807 -9223372036854775808 0 0 9223372036854775807 -9223372036000 -9223372036999
+toChronoUnit SECONDS: Seconds 90061 -90060 9223372036854775807 -9223372036854775808 0 0 9223372036854776 -9223372036 -9223372036
+toChronoUnit MINUTES: Minutes 1501 -1501 153722867280912930 -153722867280912930 0 0 153722867280912 -153722867 -153722867
+toChronoUnit HOURS: Hours 25 -25 2562047788015215 -2562047788015215 0 0 2562047788015 -2562047 -2562047
+toChronoUnit DAYS: Days 1 -1 106751991167300 -106751991167300 0 0 106751991167 -106751 -106751
+convert null: java.lang.NullPointerException
