@@ -14842,6 +14842,8 @@ cases:
     # created, and rename-file answers the truenames before and after; both reach a
     # caller of the function whose tail makes the call. A truename is absolute where the
     # backend has a working directory, so it is printed below the run directory's own.
+    # The directories go at the end: the backends of one run share that directory, and
+    # each has to make them.
     source: |
       (defun w257-rel (p) (and p (pathname (enough-namestring p (truename "")))))
       (defun w257-make (p) (ensure-directories-exist p))
@@ -14861,6 +14863,7 @@ cases:
       (print (delete-file "w257/sub/dir/y.txt"))
       (print (probe-file "w257/sub/dir/y.txt"))
       (print (ignore-errors (delete-file "w257/sub/dir/y.txt")))
+      (dolist (d '("w257/sub/dir/" "w257/sub/" "w257/v/" "w257/")) (ignore-errors (delete-file d)))
     expected: |
       ("w257/sub/dir/x.txt" T)
       ("w257/sub/dir/x.txt" NIL)
