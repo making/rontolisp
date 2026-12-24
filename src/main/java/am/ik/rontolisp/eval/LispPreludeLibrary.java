@@ -1523,8 +1523,7 @@ public final class LispPreludeLibrary {
 		// argument wider. CL merges the new name with the old one, so
 		// (rename-file "d/a.txt" "b.txt") lands on "d/b.txt"; the answer is the
 		// defaulted new name as a pathname. Lite: CL's other two values (the old and new
-		// truenames) are not returned -- a prelude defun's secondary values do not
-		// survive the function boundary on the compile paths (LispNames.RENAME_FILE).
+		// truenames) are not returned (LispNames.RENAME_FILE).
 		SOURCES.put(LispNames.RENAME_FILE, """
 				(defun rename-file (%rnf-file %rnf-new-name)
 				  (let ((%rnf-from (namestring %rnf-file))

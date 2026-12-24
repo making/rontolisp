@@ -2238,7 +2238,7 @@ VALUE compiled. Pinned by ci-spec `wrong-arity-funcall-signals-program-error` an
 - **A DIRECT call of a native built-in outside the catalog**. **Invariant: a built-in the interpreter
   implements natively that has no `BuiltinFunctionWrappers` entry (`boundp`, `export`,
   `get-universal-time`, `rontolisp:tcp-connect`, `rontolisp:tls-connect`, ...) is judged by the same
-  `BuiltinCallArity` check, its shape from `compiler/NativeCallShapes`, and reports under the
+  `BuiltinCallArity` check, its shape from `macro/NativeCallShapes`, and reports under the
   interpreter's name for it** (`TCP-CONNECT expects 2 arguments, got 1`, `TLS-CONNECT expects 2 or 4
   arguments, got 3`). Pinned by ci-spec `direct-native-builtin-call-wrong-count-signals-program-error`,
   `NativeCallArityCompileTest` (every row x every wrong count, through the CLI for the JVM, wasm and the

@@ -1,5 +1,7 @@
 package am.ik.rontolisp.eval;
 
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -611,25 +613,42 @@ class LispPreludeLibraryTest {
 	}
 
 	@Test
-	void everyPreludeDefunOfAClFunctionThatAnswersSeveralValuesIsKnownToTheTailDiscipline() {
-		// The compile paths clear the multiple-value channel after a tail call of a cl
-		// FUNCTION, by name (.kb/multiple-values.md, "A tail settles the channel"), so
-		// a prelude defun of a cl name that answers other than one value -- a (values)
-		// or a (values a b ...) anywhere in its body -- must be listed in
-		// LispMacroExpander.passesMultipleValues, or its extra values die at every
-		// caller's tail.
-		List<String> unlisted = new ArrayList<>();
+	void everyFunctionThatAnswersSeveralValuesIsKnownToTheTailDiscipline() {
+		// The compile paths clear the multiple-value channel after a tail call of a
+		// function that answers one value, by name (.kb/multiple-values.md, "A tail
+		// settles the channel"), so a prelude defun of a cl name that answers other than
+		// one value -- a (values) or a (values a b ...) anywhere in its body -- must be
+		// listed in LispMacroExpander.passesMultipleValues, or its extra values die at
+		// every caller's tail.
+		List<String> misread = new ArrayList<>();
 		for (String source : LispPreludeLibrary.sources().values()) {
 			for (LispVal form : LispReader.readAllFromString(source)) {
 				String name = definitionName(form);
 				if (name != null && am.ik.rontolisp.PackageRegistry.isClFunctionName(name)
 						&& mentionsValuesOtherThanOne(form)
 						&& !am.ik.rontolisp.macro.LispMacroExpander.passesMultipleValues(name)) {
-					unlisted.add(name);
+					misread.add(name);
 				}
 			}
 		}
-		assertThat(unlisted).isEmpty();
+		assertThat(misread).isEmpty();
+		// A native says it itself (LispFunction.passesValues), and no defun's tail
+		// settles
+		// the channel behind one: it is known for one value exactly when it answers one,
+		// or
+		// its call hands on what a form before it published. A syntactic producer is
+		// walked
+		// as such; the MOP's entry points are defuns of a compiled program.
+		Environment global = new LispEvaluator(new PrintStream(new ByteArrayOutputStream())).globalEnvironment();
+		for (String name : global.functionNames()) {
+			if (global.lookupFunctionOrNull(name) instanceof am.ik.rontolisp.LispFunction function
+					&& !am.ik.rontolisp.macro.LispMacroExpander.isSyntacticMultipleValueProducerName(name)
+					&& !name.contains("CLOSER-MOP:")
+					&& am.ik.rontolisp.macro.LispMacroExpander.answersOneValue(name) == function.passesValues()) {
+				misread.add(name);
+			}
+		}
+		assertThat(misread).isEmpty();
 	}
 
 	private static boolean mentionsValuesOtherThanOne(LispVal form) {

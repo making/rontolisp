@@ -32,7 +32,11 @@ fail silently at the call site.
    built-in the interpreter binds as a Java `LispFunction` and the compilers lower in call
    position, a `NativeCallShapes` row plus a `NATIVE_VALUE_FUNCTIONS` entry, which derives the
    value from the row (`.kb/lisp2-namespaces.md`, "A native built-in's function value").
-   `StandardFunctionValueCompileTest` fails for a `cl` function with neither.
+   `StandardFunctionValueCompileTest` fails for a `cl` function with neither. One that answers
+   several values says so twice: `LispFunction.passesValues` and
+   `LispMacroExpander.passesMultipleValues` (`LispPreludeLibraryTest` compares them). A kernel
+   lowered in place of a library's defun clears the channel itself (`settleKernelCall`;
+   `.kb/multiple-values.md`, "A tail settles the channel").
 6. A case in `src/test/resources/ci-spec.yaml` if it deserves end-to-end coverage.
 7. Docs: a per-operator page under `reference/{functions,macros,special-forms}/` (H1 = name,
    signature, one runnable ```lisp example with a `; => value`), a `_catalog.yaml` entry, and

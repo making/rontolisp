@@ -907,8 +907,21 @@ public final class PackageRegistry {
 			LispNames.THE, LispNames.THROW, LispNames.UNWIND_PROTECT);
 
 	/**
+	 * The CL FUNCTIONS that sit in {@link #CL_MACROS} only because the expander rewrites
+	 * their calls inline. CL gives them no macro function and {@code macroexpand-1}
+	 * leaves their calls alone (SBCL 2.2.9): iterate's walker asks {@code macro-function}
+	 * about every head and warned "a macro that won't expand" for each {@code typep} in
+	 * an {@code iter} body.
+	 */
+	private static final Set<String> INLINE_EXPANDED_CL_FUNCTIONS = Set.of(LispNames.CERROR, LispNames.CHANGE_CLASS,
+			LispNames.COMPLEMENT, LispNames.DOCUMENTATION, LispNames.ERROR, LispNames.FORMAT, LispNames.MAKE_CONDITION,
+			LispNames.MAKE_INSTANCE, LispNames.MAKE_SEQUENCE, LispNames.PROCLAIM, LispNames.SIGNAL,
+			LispNames.SLOT_BOUNDP, LispNames.SLOT_EXISTS_P, LispNames.SLOT_MAKUNBOUND, LispNames.SLOT_VALUE,
+			LispNames.TYPEP, LispNames.WARN);
+
+	/**
 	 * The operators {@code macro-function} answers NIL for: the 25 ANSI special
-	 * operators, {@code while}, and the names of {@link #inlineExpandedClFunctions()}.
+	 * operators, {@code while}, and the {@link #INLINE_EXPANDED_CL_FUNCTIONS}.
 	 * {@code while} is rontolisp's OWN extension, not a CL name at all, and it only sits
 	 * in the {@code cl} package because that is where the built-in operators live -- so
 	 * claiming a macro function for it answers a question about a symbol CL does not
@@ -919,23 +932,7 @@ public final class PackageRegistry {
 	 * its exit test.
 	 */
 	private static final Set<String> NO_MACRO_FUNCTION = union(ANSI_SPECIAL_OPERATORS, Set.of(LispNames.WHILE),
-			Set.of(LispNames.DECLARE), PackageRegistry.inlineExpandedClFunctions());
-
-	/**
-	 * The CL FUNCTIONS (and {@code declare}, which CL defines as no operator at all) that
-	 * sit in {@link #CL_MACROS} only because the expander rewrites their calls inline. CL
-	 * gives them no macro function and {@code macroexpand-1} leaves their calls alone
-	 * (SBCL 2.2.9): iterate's walker asks {@code macro-function} about every head and
-	 * warned "a macro that won't expand" for each {@code typep} in an {@code iter} body.
-	 * @return the inline-expanded CL function names
-	 */
-	private static Set<String> inlineExpandedClFunctions() {
-		return Set.of(LispNames.CERROR, LispNames.CHANGE_CLASS, LispNames.COMPLEMENT, LispNames.DOCUMENTATION,
-				LispNames.ERROR, LispNames.FORMAT, LispNames.MAKE_CONDITION, LispNames.MAKE_INSTANCE,
-				LispNames.MAKE_SEQUENCE, LispNames.PROCLAIM, LispNames.SIGNAL, LispNames.SLOT_BOUNDP,
-				LispNames.SLOT_EXISTS_P, LispNames.SLOT_MAKUNBOUND, LispNames.SLOT_VALUE, LispNames.TYPEP,
-				LispNames.WARN);
-	}
+			Set.of(LispNames.DECLARE), INLINE_EXPANDED_CL_FUNCTIONS);
 
 	/**
 	 * Returns the operators {@code macro-function} must answer nil for -- the ANSI
@@ -1684,6 +1681,17 @@ public final class PackageRegistry {
 	 */
 	public static boolean isClFunctionName(String name) {
 		return CL_FUNCTIONS.contains(name);
+	}
+
+	/**
+	 * Returns whether the given unqualified name is a {@code cl} FUNCTION whose calls the
+	 * expander rewrites inline ({@code typep}, {@code format}, {@code make-instance}), so
+	 * that {@link #isClFunctionName} does not list it.
+	 * @param name the canonical (upper-case, unqualified) name
+	 * @return {@code true} if it names such a function
+	 */
+	public static boolean isInlineExpandedClFunction(String name) {
+		return INLINE_EXPANDED_CL_FUNCTIONS.contains(name);
 	}
 
 	/**

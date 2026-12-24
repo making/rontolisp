@@ -1111,6 +1111,7 @@ final class WasmEvalRuntimeBuilder {
 		// ---- symbol-function: like function but the argument is evaluated ----
 		openSpecial(w, OFF, off.of(LispNames.SYMBOL_FUNCTION));
 		emitEvalCar(w, REST, ENV);
+		emitClearValues(w, CHANNEL);
 		setLocal(w, ACC);
 		getLocal(w, ACC);
 		refTest(w, WasmLispCompiler.TYPE_STRING);
@@ -1241,9 +1242,10 @@ final class WasmEvalRuntimeBuilder {
 		// ---- when ----
 		openSpecial(w, OFF, off.of(LispNames.WHEN));
 		emitEvalCar(w, REST, ENV);
+		// The nil of a false test and of an empty body.
+		emitClearValues(w, CHANNEL);
 		w.write(Instruction.REF_IS_NULL);
 		w.write(Instruction.IF, 0x40);
-		emitClearValues(w, CHANNEL);
 		emitNull(w);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END);
@@ -1257,10 +1259,10 @@ final class WasmEvalRuntimeBuilder {
 		// ---- unless ----
 		openSpecial(w, OFF, off.of(LispNames.UNLESS));
 		emitEvalCar(w, REST, ENV);
+		emitClearValues(w, CHANNEL);
 		w.write(Instruction.REF_IS_NULL);
 		w.write(Instruction.I32_EQZ);
 		w.write(Instruction.IF, 0x40);
-		emitClearValues(w, CHANNEL);
 		emitNull(w);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END);

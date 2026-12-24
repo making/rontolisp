@@ -931,8 +931,7 @@ body and the import when unused.
 
 **Three write-side operators share one shape: prelude Lisp over one primitive that answers nil rather
 than signalling**, so "a failure is a `file-error`" lives once in the Lisp above it. CL's extra values
-are not returned — a prelude defun's secondary value does not cross the function boundary on the
-compile paths.
+(`rename-file`'s truenames, `ensure-directories-exist`'s created-p) are not returned.
 
 - `ensure-directories-exist` over `%make-directories` (WASM `_make_directories`,
   `WasmMakeDirectoriesCompiler`). Preview 1 creates ONE level per call, so the body walks the prefixes.
