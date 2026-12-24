@@ -198,6 +198,12 @@ that method; a redefined method's first body never ran). The interpreter regener
   (`.kb/hot-path-method-size.md`). Residual: two tables ordering two branches apart get the last
   table's order, which can matter only between branches of one rank.
 - **`compute-applicable-methods` answers the table of its time** (`staticMethodsForm`).
+- **A `defgeneric` giving another number of required parameters** (`ClosRegistry.ArityChange`): the
+  dispatcher takes the new list, unless a generation keeps an earlier table -- one dispatcher has one
+  lambda list, so the build is refused at that form
+  (`JvmLispCompilerTest#compileRefusesRedefiningACalledGenericWithADifferentRequiredCount`).
+  Residual: a call of the first definition inside the one top-level form that redefines it, or
+  before a function that does is called, is a warned call-time `program-error`.
 - **The log**: every table write records a `MethodChange` (`ClosRegistry.changeMethod`, a removal
   by a second `defgeneric` included) at `definitionPosition`; `methodsBefore(p)` replays it. A
   redefinition mints a new `%g--mN`, so the old body stays callable.

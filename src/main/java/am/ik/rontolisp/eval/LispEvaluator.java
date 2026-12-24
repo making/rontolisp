@@ -18507,7 +18507,7 @@ public final class LispEvaluator {
 			defineNoApplicableMethodSignal(this.globalEnv);
 		}
 		// The reads in the form that tests the readtable: any program may change one.
-		for (LispVal form : LispPreludeLibrary.formsFor(name, true)) {
+		for (LispVal form : LispPreludeLibrary.interpreterFormsFor(name)) {
 			eval(form, this.globalEnv);
 		}
 		LispVal loaded = this.globalEnv.lookupFunctionOrNull(name);

@@ -181,7 +181,7 @@ public final class LispMacroExpander {
 			case LispNames.ERROR -> expandError(cons);
 			case LispNames.CERROR -> expandCerror(cons, false);
 			case LispNames.SIGNAL -> expandSignalMacro(cons);
-			case LispNames.TIME -> expandTime(cons);
+			case LispNames.TIME -> expandTimeAnsweringEveryValue(cons);
 			case LispNames.LOOP -> expandLoop(cons);
 			case LispNames.CHECK_TYPE -> expandCheckType(cons);
 			case LispNames.ASSERT -> expandAssert(cons);
@@ -25039,8 +25039,9 @@ public final class LispMacroExpander {
 		LispSymbol instance = new LispSymbol("__instance");
 		LispSymbol name = new LispSymbol("__name");
 		LispVal isUnbound = objIs(value, List.of(ClosRegistry.UNBOUND_TAG));
-		LispVal signal = routed ? listToCons(
-				List.of(new LispSymbol(LispNames.SLOT_UNBOUND), callOf(LispNames.CLASS_OF, instance), instance, name))
+		// The primary value of what the method answers is the read's (CLHS slot-unbound).
+		LispVal signal = routed ? callOf(LispNames.VALUES, listToCons(
+				List.of(new LispSymbol(LispNames.SLOT_UNBOUND), callOf(LispNames.CLASS_OF, instance), instance, name)))
 				: unboundSlotSignal(instance, name);
 		LispVal read = listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.SLOT_READ_INTERNAL),
 				listToCons(List.of(value, instance, name)), makeIf(isUnbound, signal, value)));
@@ -36101,13 +36102,7 @@ public final class LispMacroExpander {
 		int priorRequired = prior == null ? -1 : prior.paramNames().size();
 		String generic = registerDefgeneric(defgeneric, closRegistry, methodDefuns, nested);
 		if (prior != null && prior.paramNames().size() != priorRequired) {
-			// The interpreter redefines the generic in place (CLHS defgeneric); a
-			// compiled program has ONE dispatcher per generic, whose lambda list
-			// cannot be both.
-			throw new UnsupportedOperationException(
-					LispNames.DEFGENERIC + " " + ClosRegistry.functionNameForReport(generic)
-							+ ": redefining a generic function with a different number of required parameters"
-							+ " is supported by the interpreter only");
+			closRegistry.arityChanged(prior, defgeneric);
 		}
 		return generic;
 	}
@@ -45238,11 +45233,11 @@ public final class LispMacroExpander {
 	 * the compiled backends' prelude defun over the baked table plus the runtime member
 	 * table); {@code name} is bound to a LOCAL FUNCTION -- an {@code flet}, not CL's
 	 * {@code macrolet}, which no backend has -- that pops the next triple and answers
-	 * CL's four values, {@code (values nil nil nil nil)} once the list is exhausted. The
-	 * cursor lives in a cons cell the closure {@code rplaca}s, so no backend has to box a
-	 * captured variable for a {@code setq}. Symbol types are checked at expansion time:
-	 * none, or one outside {@code :internal} / {@code :external} / {@code :inherited}, is
-	 * a {@code program-error} where the form runs (CLHS).
+	 * CL's four values, the one value nil once the list is exhausted. The cursor lives in
+	 * a cons cell the closure {@code rplaca}s, so no backend has to box a captured
+	 * variable for a {@code setq}. Symbol types are checked at expansion time: none, or
+	 * one outside {@code :internal} / {@code :external} / {@code :inherited}, is a
+	 * {@code program-error} where the form runs (CLHS).
 	 * @param cons the with-package-iterator expression
 	 * @return the expanded expression
 	 */
@@ -45273,7 +45268,7 @@ public final class LispMacroExpander {
 		// (flet ((NAME () (if (car cursor) (let ((%wpi-e (car (car cursor)))) (rplaca
 		// cursor (cdr (car cursor))) (values t (car e) (car (cdr e)) (car (cdr (cdr
 		// e)))))
-		// (values nil nil nil nil)))) body...)
+		// nil))) body...)
 		LispSymbol entry = new LispSymbol(WITH_PACKAGE_ITERATOR_ENTRY_VAR);
 		LispVal head = callOf(LispNames.CAR, cursor);
 		LispVal advance = listToCons(List.of(new LispSymbol(LispNames.RPLACA), cursor,
@@ -45283,9 +45278,7 @@ public final class LispMacroExpander {
 				callOf(LispNames.CAR, callOf(LispNames.CDR, callOf(LispNames.CDR, entry)))));
 		LispVal step = listToCons(List.of(new LispSymbol(LispNames.LET),
 				listToCons(List.of(listToCons(List.of(entry, callOf(LispNames.CAR, head))))), advance, produce));
-		LispVal exhausted = listToCons(List.of(new LispSymbol(LispNames.VALUES), LispNil.INSTANCE, LispNil.INSTANCE,
-				LispNil.INSTANCE, LispNil.INSTANCE));
-		LispVal iterator = listToCons(List.of(name, LispNil.INSTANCE, makeIf(head, step, exhausted)));
+		LispVal iterator = listToCons(List.of(name, LispNil.INSTANCE, makeIf(head, step, LispNil.INSTANCE)));
 		List<LispVal> flet = new java.util.ArrayList<>();
 		flet.add(new LispSymbol(LispNames.FLET));
 		flet.add(listToCons(List.of(iterator)));
@@ -45352,7 +45345,7 @@ public final class LispMacroExpander {
 	 * Expands {@code (with-hash-table-iterator (name table) body...)} into a SNAPSHOT
 	 * alist plus an {@code flet} binding {@code name} to a local function -- not CL's
 	 * {@code macrolet} -- that pops one entry per call and answers
-	 * {@code (values t key value)}, or {@code (values nil nil nil)} once exhausted.
+	 * {@code (values t key value)}, or the one value nil once exhausted.
 	 *
 	 * <p>
 	 * The snapshot is the same {@code maphash}-into-an-alist walk {@code loop}'s
@@ -45415,10 +45408,7 @@ public final class LispMacroExpander {
 				listToCons(List.of(new LispSymbol(LispNames.VALUES), LispTrue.INSTANCE,
 						listToCons(List.of(new LispSymbol(LispNames.CAR), entry)),
 						listToCons(List.of(new LispSymbol(LispNames.CDR), entry))))));
-		LispVal exhausted = listToCons(
-				List.of(new LispSymbol(LispNames.VALUES), LispNil.INSTANCE, LispNil.INSTANCE, LispNil.INSTANCE));
-		LispVal iterator = listToCons(List.of(name, LispNil.INSTANCE,
-				listToCons(List.of(new LispSymbol(LispNames.IF), rest, step, exhausted))));
+		LispVal iterator = listToCons(List.of(name, LispNil.INSTANCE, makeIf(rest, step, LispNil.INSTANCE)));
 		List<LispVal> flet = new java.util.ArrayList<>();
 		flet.add(new LispSymbol(LispNames.FLET));
 		flet.add(listToCons(List.of(iterator)));
@@ -52830,8 +52820,12 @@ public final class LispMacroExpander {
 			case LispNames.IGNORE_ERRORS ->
 				mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandIgnoreErrors(cons)), mode, restartMode)
 						: new SettledTail(form, false);
-			case LispNames.TIME -> mode.clears()
-					? settleTail(SourceProvenance.inherit(cons, expandTimeAnsweringEveryValue(cons)), mode, restartMode)
+			// One value of the timed form needs no capture around the report.
+			case LispNames.TIME -> mode.clears() && parts.size() == 2
+					? settleTail(SourceProvenance.inherit(cons,
+							settleTail(parts.get(1), mode, restartMode).single() ? expandTime(cons)
+									: expandTimeAnsweringEveryValue(cons)),
+							mode, restartMode)
 					: new SettledTail(form, false);
 			default -> {
 				// (funcall #'name ...) / (apply #'name ...) over a LITERAL designator
@@ -52855,9 +52849,10 @@ public final class LispMacroExpander {
 				}
 				LispVal expansion = mode.clears() ? uiopMacroExpansion(cons) : null;
 				// A user or local function, a generic function, a library's defun:
-				// whatever it answers travels as is.
-				yield expansion == null ? new SettledTail(form, false)
-						: settleTail(SourceProvenance.inherit(cons, expansion), mode, restartMode);
+				// whatever it answers travels as is. A uiop macro is its expansion, whose
+				// lambda over the body no walk of the program has seen.
+				yield expansion == null ? new SettledTail(form, false) : settleTail(
+						SourceProvenance.inherit(cons, settleLambdaTails(expansion, restartMode)), mode, restartMode);
 			}
 		};
 	}
@@ -52868,9 +52863,9 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * What a {@code uiop} macro call every backend expands the same way expands to, null
-	 * for any other form. {@code with-temporary-file} is left out: its cleanup depends on
-	 * the backend.
+	 * What a {@code uiop} macro call expands to, null for any other form.
+	 * {@code with-temporary-file} is left out: the function it calls answers one value
+	 * whatever its body answers, so a body made to publish would only cost bytes.
 	 */
 	private static @Nullable LispVal uiopMacroExpansion(LispCons cons) {
 		PackageRegistry.QualifiedName name = ((LispSymbol) cons.car()).qualifiedName();
@@ -52897,9 +52892,12 @@ public final class LispMacroExpander {
 	 * Common Lisp function names whose call may answer other than exactly one value on
 	 * this implementation, so a tail call of one passes its values along untouched: the
 	 * spreaders and the publishers (Java built-ins that write the channel, prelude defuns
-	 * ending in a {@code values}), and the callers of arbitrary code; and the natives
-	 * outside {@code cl} that publish. {@code LispPreludeLibraryTest} pins it against the
-	 * prelude source and the interpreter's registry.
+	 * ending in a {@code values}), and the callers of arbitrary code; the natives outside
+	 * {@code cl} that publish; and the generic functions a program's methods answer for
+	 * ({@code make-load-form} answers two values by its definition) -- not the slot
+	 * protocol's, whose caller uses the primary value alone (CLHS {@code slot-unbound},
+	 * {@code slot-missing}). {@code LispPreludeLibraryTest} pins it against the prelude
+	 * source and the interpreter's registry.
 	 * @param name a canonical operator name
 	 * @return {@code true} when a call of it must not be cleared after
 	 */
@@ -52912,12 +52910,13 @@ public final class LispMacroExpander {
 					LispNames.FUNCTION_LAMBDA_EXPRESSION, LispNames.GET_PROPERTIES, LispNames.GET_SETF_EXPANSION,
 					LispNames.PARSE_NAMESTRING, LispNames.PPRINT_DISPATCH, LispNames.PPRINT,
 					LispNames.GET_MACRO_CHARACTER, LispNames.COMPILE, LispNames.DESCRIBE, LispNames.INVOKE_RESTART,
-					LispNames.MAKE_LOAD_FORM, LispNames.QUIET_VALUES_INTERNAL, LispNames.FUTURE_FORCE_QUALIFIED,
+					LispNames.RENAME_FILE, LispNames.ENSURE_DIRECTORIES_EXIST, LispNames.MAKE_LOAD_FORM_SAVING_SLOTS,
+					LispNames.APROPOS, LispNames.QUIET_VALUES_INTERNAL, LispNames.FUTURE_FORCE_QUALIFIED,
 					LispNames.FUTURE_SETTLED_QUALIFIED, LispNames.MACROEXPAND_ALL_INTERNAL_QUALIFIED,
 					LispNames.AWAIT_QUALIFIED, LispNames.RONTOLISP_PKG + ":" + LispNames.JSON_SPAN,
 					LispNames.RONTOLISP_PKG + ":" + LispNames.JSON_VALUE ->
 				true;
-			default -> false;
+			default -> isCallableSystemGenericName(name) && !isSlotProtocolGeneric(name);
 		};
 	}
 

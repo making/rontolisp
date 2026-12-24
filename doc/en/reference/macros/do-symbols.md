@@ -4,7 +4,7 @@
 
 Evaluates the body once per symbol ACCESSIBLE in `package` -- the current package
 when omitted -- with `var` bound to the symbol, then evaluates `result` with
-`var` bound to nil and returns its value (nil when no result form is given).
+`var` bound to nil and returns its values (nil when no result form is given).
 Accessible means the symbols the package owns, internal and external alike, plus
 the exports it inherits through its use list; each is spelled against the package
 that owns it, so a package using `cl` yields the bare `cl` names. The package's own

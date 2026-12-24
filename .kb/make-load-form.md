@@ -34,8 +34,9 @@ at the end of it -- a form reaches `result` by several routes (kept `eval-when` 
   rontolisp's built-in default, written in Java: every `#S(...)` literal travels unchanged on every
   backend.
 - `make-load-form-saving-slots` (prelude defun) spells that answer as data --
-  `(%obj-new '<tag> 'v1 ... 'vn)` over `%obj-tag` / `%obj-slots`. Lite: `:slot-names` ignored (every
-  slot travels); the object is rebuilt, not allocated-then-filled, so no self-reference.
+  `(%obj-new '<tag> 'v1 ... 'vn)` over `%obj-tag` / `%obj-slots`, and nil for the initialization form.
+  Lite: `:slot-names` ignored (every slot travels); the object is rebuilt, not
+  allocated-then-filled, so no self-reference.
 - **A method answering that form leaves the object a literal** (2026-11-06,
   `LoadFormSubstituter.staysLiteral`): its tag, its slots by identity and no init form, and every
   object its slots reach staying a literal too. The quote compilers then build the graph where it

@@ -4,7 +4,7 @@
 
 The ready-made [`make-load-form`](make-load-form.md) answer: a form that rebuilds the object with its slot values as they are now. A method that has nothing special to say delegates to it, which is what cl-ppcre's `charmap` and `charset` methods do.
 
-The form it returns is the internal instance constructor — the same one the compiler writes out for an instance with no method at all — so delegating to it asks for the built-in behavior explicitly rather than changing it.
+The form it returns is the internal instance constructor — the same one the compiler writes out for an instance with no method at all — so delegating to it asks for the built-in behavior explicitly rather than changing it. The second value, the initialization form, is nil: the constructor leaves nothing to fill in.
 
 ```lisp
 (defstruct mlfss-pt x y)
