@@ -1438,14 +1438,21 @@ class WasmLispCompilerTest {
 		// WasmStartupDecoder reads the tags off the halves the image's writer makes, and
 		// in a program with a multiple-value consumer -- every Java program -- each tail
 		// clears the channel around its instance. A shape it does not read is compiled as
-		// it stands, without a word: some 30 B a tag, 56 KB of Spring Boot's Worker.
+		// it stands, without a word: some 30 B a tag, 56 KB of Spring Boot's Worker. Two
+		// tags hardly pay for the table itself, so four.
 		String program = """
 				(defstruct sta a)
 				(defstruct stb a b)
-				(defun rontolisp::%startup-new (k) (if (< k 1) (%obj-new '|%struct-STA|) (%obj-new '|%struct-STB|)))
+				(defstruct stc a b c)
+				(defstruct std a b c d)
+				(defun rontolisp::%startup-new (k)
+				  (if (< k 2)
+				      (if (< k 1) (%obj-new '|%struct-STA|) (%obj-new '|%struct-STB|))
+				      (if (< k 3) (%obj-new '|%struct-STC|) (%obj-new '|%struct-STD|))))
 				(print (multiple-value-list (rontolisp::%startup-new 1)))
 				""";
-		assertThat(compile(program).length).isLessThan(compile(program.replace("%startup-new", "%startup-nex")).length);
+		assertThat(compile(program).length)
+			.isLessThan(compile(program.replace("%startup-new", "%startup-nex")).length - 40);
 	}
 
 	@Test

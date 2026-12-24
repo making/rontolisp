@@ -337,8 +337,9 @@ NAME, so the survivor set needs its own soundness argument.
 ### The adjacent-instruction peepholes
 `am.ik.wasm.WasmPeephole.rewrite` runs between `WasmCallForwarding.redirect` and
 `WasmInliner.inline` on BOTH wasm backends (`WasmLispCompiler.shakeCore`;
-`NoGcWasmCompiler.compile`), at every `eliminatesDeadCode()` level, and on the wasm-GC backend
-once more behind `WasmLocalSink`. Every rewrite is decided by two or three ADJACENT
+`NoGcWasmCompiler.compile`), at every `eliminatesDeadCode()` level, on the wasm-GC backend
+once more behind `WasmLocalSink`, and on both over the finished bodies (`finish`, behind
+`WasmCallSites`). Every rewrite is decided by two or three ADJACENT
 instructions in one block -- no dataflow, no renumbering -- and all DELETE bytes, so raw and
 gzip move together (`size-measurement.md`).
 
@@ -361,6 +362,16 @@ The rules are listed in `WasmPeephole`. What the source does not say:
   for nobody. Measured 2026-12-23 behind the `with-mutex` lever ([mutexes.md](mutexes.md)): the
   Boot Worker 3,951,833 -> 3,945,943 (71 functions fewer, 805 calls of `%java-volatile` among
   what went), a Lisp Worker some 300 B; none larger.
+- **`finish` alone rewrites a test**: a negated integer comparison is the opposite one, one with
+  zero an `i32.eqz`, or nothing in front of a branch, a constant widened an `i64.const`. The passes
+  in front read the longer forms (`WasmFrameEnds`, `WasmNullBranches`, `WasmUntargetedBlocks`): with
+  the rules in the runs above, too, httpbin's Worker is 13 B larger and `http/Server.java`'s 20. The
+  rest of what it finds is `WasmCallSites`': a constant every call boxed, moved into the callee that
+  unboxes it. Measured 2026-12-24, raw / `gzip -9`: 71 small programs 602,697 -> 600,988 raw and
+  552,098 -> 550,387 at the size level, none larger; httpbin's Worker 120,077 / 54,326 -> 119,875 /
+  54,251, `http/Server.java`'s 156,597 / 75,916 -> 156,373 / 75,859, hello-clack's 533,278 / 230,110
+  -> 532,828 / 229,973, hello-ningle's 1,078,139 / 438,833 -> 1,077,566 / 438,660; `--no-gc` 0-1 B. A
+  run over Boot's 3.2 MB is 0.4 s of CPU.
 - `call F` of a function whose whole body is `i32.const K` is a SECOND pass (the fold's debris hides
   the constant). The case is `_eql_tail` in a module with no boxed number or character
   (`.kb/eq-numbers.md`): **a never-taken call still costs the caller ~8-10% in a tight loop**
