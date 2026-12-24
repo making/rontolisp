@@ -1973,10 +1973,9 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * @return the predicate over pre-shake function indices
 	 */
 	public static java.util.function.IntPredicate peepholePureNonNullCalls(int importShift) {
+		int[] idTests = WasmBulkRuntimeBuilder.idTests(importShift);
 		return f -> f == FUNC_T_SYM + importShift || f == FUNC_STR_BUILD + importShift
-				|| f == FUNC_STR_LIT + importShift
-				|| f == FUNC_BULK_BASE + WasmBulkRuntimeBuilder.SYMBOL_IS + importShift
-				|| f == FUNC_BULK_BASE + WasmBulkRuntimeBuilder.OBJ_IS + importShift;
+				|| f == FUNC_STR_LIT + importShift || Arrays.stream(idTests).anyMatch(test -> test == f);
 	}
 
 	/**
@@ -3098,7 +3097,10 @@ public final class WasmLispCompiler implements LispCompiler {
 	// _sym_is and _obj_is (WasmBulkRuntimeBuilder), a value against an id.
 	static final int TYPE_ID_TEST = TYPE_RAT_STEP_F64 + 1; // ((ref null eq), i32) -> i32
 
-	static final int SCHUB_TYPE_LAST = TYPE_ID_TEST;
+	// _obj_in, a value against a run of layout records.
+	static final int TYPE_RUN_TEST = TYPE_ID_TEST + 1; // ((ref null eq), i32, i32) -> i32
+
+	static final int SCHUB_TYPE_LAST = TYPE_RUN_TEST;
 
 	// --- the --simd block (see WasmVecSimdRuntimeBuilder) -------------------------
 	//
@@ -8839,15 +8841,21 @@ public final class WasmLispCompiler implements LispCompiler {
 					w.write(1);
 					w.write(Type.F64);
 				});
-				// TYPE_ID_TEST: ((ref null eq), i32 id) -> i32
-				types.add(w -> {
-					w.write(Type.FUNC);
-					w.write(2);
-					w.writeRefType(true, Type.EQ.code());
-					w.write(Type.I32);
-					w.write(1);
-					w.write(Type.I32);
-				});
+				// TYPE_ID_TEST: ((ref null eq), i32 id) -> i32, then TYPE_RUN_TEST:
+				// ((ref null eq), i32 start, i32 span) -> i32
+				for (int ids = 1; ids <= 2; ids++) {
+					int numbers = ids;
+					types.add(w -> {
+						w.write(Type.FUNC);
+						w.write(1 + numbers);
+						w.writeRefType(true, Type.EQ.code());
+						for (int k = 0; k < numbers; k++) {
+							w.write(Type.I32);
+						}
+						w.write(1);
+						w.write(Type.I32);
+					});
+				}
 				if (this.simd) {
 					// type 48 (TYPE_V128ARR): array (mut v128) -- the lane-group storage
 					// of a packed float array. Declaring it at all requires the SIMD
@@ -11166,8 +11174,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		// The type tests that are calls: an array's, and an id's.
 		Map<Integer, am.ik.wasm.WasmRefTypeFolder.Classifier> classifiers = new HashMap<>(
 				WasmArrayKind.classifiers(arrayKindsAsked, hostImports.size()));
-		classifiers
-			.putAll(WasmBulkRuntimeBuilder.idTests(this.usesInstances ? instanceTypeBase() : -1, hostImports.size()));
+		classifiers.putAll(WasmBulkRuntimeBuilder.idTestAnswers(this.usesInstances ? instanceTypeBase() : -1,
+				hostImports.size()));
 		if (this.component) {
 			if (this.optimize.eliminatesDeadCode()) {
 				coreModule = shakeCore(coreModule, caseFoldSegments, stringRanges, hostCellHooks, funcSizeNames,
@@ -12101,12 +12109,17 @@ public final class WasmLispCompiler implements LispCompiler {
 			// Then the single-call-site move again, whatever the size of the body, no
 			// pass behind it making one of two (.kb/optimize-dead-code-elimination.md,
 			// "The single-call-site move"): not into the runtime's functions, which every
-			// path of a program runs through, and not where the tables below read.
+			// path of a program runs through, but for an id test, a few instructions
+			// that stood in line there, and not where the tables below read.
+			java.util.BitSet idTests = new java.util.BitSet();
+			for (int f : finished(WasmBulkRuntimeBuilder.idTests(importShift), finalRemap)) {
+				idTests.set(f);
+			}
 			byte[] moved = am.ik.wasm.WasmInliner.inlineLast(shaken,
 					finished(java.util.stream.IntStream
 						.concat(Arrays.stream(dispatchers.callers()), Arrays.stream(dispatchers.readers()))
 						.toArray(), finalRemap),
-					keptWhole(finalRemap, importShift, emittedOrHeld, runtimeOrHeld));
+					keptWhole(finalRemap, importShift, emittedOrHeld, runtimeOrHeld), idTests::get);
 			if (moved != shaken) {
 				// As behind the first one: an argument handed over in a local goes where
 				// the body reads it, and a body's null tests stand in its caller's
@@ -15574,6 +15587,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		 */
 		Map<String, Integer> layoutAddresses = Map.of();
 
+		/** The addresses of {@link #layoutAddresses}, ascending. */
+		int[] layoutRecords = {};
+
 		/**
 		 * The shape of {@link #layoutAddresses}' records ({@code WasmInstanceLayouts}).
 		 */
@@ -15958,6 +15974,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			this.instanceTypeIndex = builder.instanceTypeIndex;
 			this.caughtTypeIndex = builder.caughtTypeIndex;
 			this.layoutAddresses = builder.layoutAddresses;
+			this.layoutRecords = builder.layoutRecords;
 			this.layoutFormat = builder.layoutFormat;
 			this.asyncFuncBase = builder.asyncFuncBase;
 			this.asyncDefunNames = builder.asyncDefunNames;
@@ -16235,6 +16252,8 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			private Map<String, Integer> layoutAddresses = Map.of();
 
+			private int[] layoutRecords = {};
+
 			private WasmInstanceLayouts.Format layoutFormat = WasmInstanceLayouts.Format.WIDE;
 
 			private int asyncFuncBase = -1;
@@ -16382,6 +16401,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				this.instanceTypeIndex = proto.instanceTypeIndex;
 				this.caughtTypeIndex = proto.caughtTypeIndex;
 				this.layoutAddresses = proto.layoutAddresses;
+				this.layoutRecords = proto.layoutRecords;
 				this.layoutFormat = proto.layoutFormat;
 				this.asyncFuncBase = proto.asyncFuncBase;
 				this.asyncDefunNames = proto.asyncDefunNames;
@@ -16954,6 +16974,7 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			Builder layoutAddresses(Map<String, Integer> layoutAddresses) {
 				this.layoutAddresses = layoutAddresses;
+				this.layoutRecords = layoutAddresses.values().stream().mapToInt(Integer::intValue).sorted().toArray();
 				return this;
 			}
 

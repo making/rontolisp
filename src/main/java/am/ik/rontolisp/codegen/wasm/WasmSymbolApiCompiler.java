@@ -781,7 +781,7 @@ final class WasmSymbolApiCompiler {
 	static void emitStringIdTest(LispVal operand, int offset, WasmLispCompiler.Ctx ctx, boolean negated) {
 		if (ctx.optimize.prefersSizeOverSpeed()) {
 			WasmExprCompiler.compileExpr(operand, ctx);
-			emitIdTestCall(WasmBulkRuntimeBuilder.SYMBOL_IS, offset, ctx);
+			emitSymbolIsCall(offset, ctx);
 			if (negated) {
 				ctx.writer.write(Instruction.I32_EQZ);
 			}
@@ -841,7 +841,7 @@ final class WasmSymbolApiCompiler {
 			for (int i = 0; i < offsets.length; i++) {
 				ctx.writer.write(Instruction.GET_LOCAL);
 				ctx.writer.writeUnsignedLeb128(item);
-				emitIdTestCall(WasmBulkRuntimeBuilder.SYMBOL_IS, offsets[i], ctx);
+				emitSymbolIsCall(offsets[i], ctx);
 				if (i > 0) {
 					ctx.writer.write(Instruction.I32_OR);
 				}
@@ -899,17 +899,12 @@ final class WasmSymbolApiCompiler {
 		ctx.nextI64Local = savedI64Locals;
 	}
 
-	/**
-	 * Emits the call of {@code _sym_is} or {@code _obj_is} over the value on the stack.
-	 * @param function which of {@link WasmBulkRuntimeBuilder}'s functions
-	 * @param id the id it asks about
-	 * @param ctx the compilation context
-	 */
-	static void emitIdTestCall(int function, int id, WasmLispCompiler.Ctx ctx) {
+	// The call of _sym_is over the value on the stack.
+	private static void emitSymbolIsCall(int id, WasmLispCompiler.Ctx ctx) {
 		ctx.writer.write(Instruction.I32_CONST);
 		ctx.writer.writeSignedLeb128(id);
 		ctx.writer.write(Instruction.CALL);
-		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_BULK_BASE + function);
+		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_BULK_BASE + WasmBulkRuntimeBuilder.SYMBOL_IS);
 	}
 
 	/** {@code (%symbol-is x 'NAME)} as a Lisp boolean. */

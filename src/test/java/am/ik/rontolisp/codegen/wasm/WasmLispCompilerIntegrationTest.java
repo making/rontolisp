@@ -21835,7 +21835,8 @@ class WasmLispCompilerIntegrationTest {
 		// leaf are some sixteen of code) and the two short ones stay trees, so the module
 		// of one search is the smaller by more than a kilobyte; at the default level
 		// both are trees. Each answers a structure's clause, and nil for the structure
-		// of no clause and for what is no structure.
+		// of no clause and for what is no structure. %obj-is compares with a run of
+		// records once: of three, of one, and of the last two.
 		StringBuilder structures = new StringBuilder();
 		StringBuilder[] clauses = { new StringBuilder(), new StringBuilder(), new StringBuilder() };
 		for (int i = 0; i < 200; i++) {
@@ -21848,11 +21849,15 @@ class WasmLispCompilerIntegrationTest {
 		}
 		String asked = "(print (list (sw-which (make-sw0)) (sw-which (make-sw1)) (sw-which (make-sw77))"
 				+ " (sw-which (make-sw100)) (sw-which (make-sw198)) (sw-which (make-sw199)) (sw-which 5)"
-				+ " (sw-which nil) (sw-which \"s\")))\n";
+				+ " (sw-which nil) (sw-which \"s\")))\n"
+				+ "(defun sw-is (o) (if (%obj-is o '|%struct-SW5| '|%struct-SW198| '|%struct-SW3| '|%struct-SW9|"
+				+ " '|%struct-SW4| '|%struct-SW199|) 1 0))\n"
+				+ "(print (mapcar #'sw-is (list (make-sw2) (make-sw3) (make-sw4) (make-sw5) (make-sw6) (make-sw8)"
+				+ " (make-sw9) (make-sw10) (make-sw197) (make-sw198) (make-sw199) 5 nil \"s\")))\n";
 		String one = structures + "(defun sw-which (o) (%obj-which o" + clauses[0] + "))\n" + asked;
 		String two = structures + "(defun sw-which (o) (or (%obj-which o" + clauses[1] + ") (let ((w (%obj-which o"
 				+ clauses[2] + "))) (if w (+ w 100) nil))))\n" + asked;
-		String answered = "(0 1 77 100 198 NIL NIL NIL NIL)";
+		String answered = "(0 1 77 100 198 NIL NIL NIL NIL)\n(0 1 1 1 0 0 1 0 0 1 1 0 0 0)";
 		int[] sizes = new int[4];
 		int at = 0;
 		for (OptimizeLevel level : List.of(OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {

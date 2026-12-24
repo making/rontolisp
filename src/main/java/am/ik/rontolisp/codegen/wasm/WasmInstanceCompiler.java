@@ -550,17 +550,19 @@ final class WasmInstanceCompiler {
 
 	/**
 	 * Whether the object in {@code objSlot} is an instance of one of the quoted
-	 * {@code tags}, as an i32. At the speed levels one tag is one type test, five bytes
-	 * more than the test and the cast it replaces:
-	 * {@code block (result i32) block (result eqref) local.get obj; br_on_cast_fail 0
-	 * eqref (ref $instance); struct.get $instance 0; i32.const address; i32.eq; br 1 end
-	 * drop; i32.const 0 end}. A module no instance can exist in answers 0.
+	 * {@code tags}, as an i32: its record's address against each run of theirs, an
+	 * equality where the run is one record. At the size levels a run is a call. At the
+	 * speed levels one run is one type test, five bytes more than the test and the cast
+	 * it replaces: {@code block (result i32) block (result eqref) local.get obj;
+	 * br_on_cast_fail 0 eqref (ref $instance); struct.get $instance 0; i32.const address;
+	 * i32.eq; br 1 end drop; i32.const 0 end}. A module no instance can exist in answers
+	 * 0.
 	 * @param ctx the compile context
 	 * @param objSlot the local holding the object
 	 * @param tags the quoted tags
 	 */
 	static void emitIsI32(WasmLispCompiler.Ctx ctx, int objSlot, List<LispVal> tags) {
-		List<Integer> addresses = new java.util.ArrayList<>();
+		java.util.Set<Integer> addresses = new java.util.HashSet<>();
 		for (LispVal tag : tags) {
 			// A tag no registered layout carries can never match; the interpreter
 			// answers nil for it too.
@@ -573,7 +575,25 @@ final class WasmInstanceCompiler {
 			i32Const(ctx, 0);
 			return;
 		}
-		if (addresses.size() == 1 && WasmIntFusionCompiler.speedTradesEnabled(ctx)) {
+		List<Run> runs = runsOf(ctx, addresses);
+		if (ctx.optimize.prefersSizeOverSpeed()) {
+			for (int i = 0; i < runs.size(); i++) {
+				Run run = runs.get(i);
+				getLocal(ctx, objSlot);
+				i32Const(ctx, run.start());
+				if (run.span() > 0) {
+					i32Const(ctx, run.span());
+				}
+				ctx.writer.write(Instruction.CALL);
+				ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_BULK_BASE
+						+ (run.span() > 0 ? WasmBulkRuntimeBuilder.OBJ_IN : WasmBulkRuntimeBuilder.OBJ_IS));
+				if (i > 0) {
+					ctx.writer.write(Instruction.I32_OR);
+				}
+			}
+			return;
+		}
+		if (runs.size() == 1 && WasmIntFusionCompiler.speedTradesEnabled(ctx)) {
 			ctx.writer.write(Instruction.BLOCK);
 			ctx.writer.write(Type.I32);
 			ctx.writer.write(Instruction.BLOCK);
@@ -587,8 +607,7 @@ final class WasmInstanceCompiler {
 			ctx.writer.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
 			ctx.writer.writeUnsignedLeb128(ctx.instanceTypeIndex);
 			ctx.writer.writeUnsignedLeb128(0);
-			i32Const(ctx, addresses.get(0));
-			ctx.writer.write(Instruction.I32_EQ);
+			emitInRun(ctx, runs.get(0));
 			ctx.writer.write(Instruction.BR);
 			ctx.writer.writeUnsignedLeb128(1);
 			ctx.writer.write(Instruction.END);
@@ -597,26 +616,15 @@ final class WasmInstanceCompiler {
 			ctx.writer.write(Instruction.END);
 			return;
 		}
-		if (ctx.optimize.prefersSizeOverSpeed()) {
-			for (int i = 0; i < addresses.size(); i++) {
-				getLocal(ctx, objSlot);
-				WasmSymbolApiCompiler.emitIdTestCall(WasmBulkRuntimeBuilder.OBJ_IS, addresses.get(i), ctx);
-				if (i > 0) {
-					ctx.writer.write(Instruction.I32_OR);
-				}
-			}
-			return;
-		}
 		getLocal(ctx, objSlot);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		ctx.writer.writeHeapType(ctx.instanceTypeIndex);
 		ctx.writer.write(Instruction.IF);
 		ctx.writer.write(Type.I32);
-		for (int i = 0; i < addresses.size(); i++) {
+		for (int i = 0; i < runs.size(); i++) {
 			getLocal(ctx, objSlot);
 			pushLayoutAddress(ctx);
-			i32Const(ctx, addresses.get(i));
-			ctx.writer.write(Instruction.I32_EQ);
+			emitInRun(ctx, runs.get(i));
 			if (i > 0) {
 				ctx.writer.write(Instruction.I32_OR);
 			}
@@ -624,6 +632,44 @@ final class WasmInstanceCompiler {
 		ctx.writer.write(Instruction.ELSE);
 		i32Const(ctx, 0);
 		ctx.writer.write(Instruction.END);
+	}
+
+	/**
+	 * Layout records no other stands among: the address of the first, and the bytes from
+	 * there to the record behind them, 0 for one record, which is that address alone.
+	 */
+	private record Run(int start, int span) {
+	}
+
+	private static List<Run> runsOf(WasmLispCompiler.Ctx ctx, java.util.Set<Integer> addresses) {
+		int[] records = ctx.layoutRecords;
+		int[] at = addresses.stream()
+			.mapToInt(address -> java.util.Arrays.binarySearch(records, address))
+			.sorted()
+			.toArray();
+		List<Run> runs = new java.util.ArrayList<>();
+		for (int i = 0; i < at.length;) {
+			int first = at[i];
+			int last = first;
+			while (++i < at.length && at[i] == last + 1) {
+				last++;
+			}
+			int behind = last + 1 < records.length ? records[last + 1] : records[last] + 1;
+			runs.add(new Run(records[first], last == first ? 0 : behind - records[first]));
+		}
+		return runs;
+	}
+
+	// Whether the address on the stack is in the run.
+	private static void emitInRun(WasmLispCompiler.Ctx ctx, Run run) {
+		i32Const(ctx, run.start());
+		if (run.span() == 0) {
+			ctx.writer.write(Instruction.I32_EQ);
+			return;
+		}
+		ctx.writer.write(Instruction.I32_SUB);
+		i32Const(ctx, run.span());
+		ctx.writer.write(Instruction.I32_LT_U);
 	}
 
 	/**
@@ -876,7 +922,7 @@ final class WasmInstanceCompiler {
 	 * 0, below every record; the last at the address past the last record a clause lists.
 	 */
 	private static List<long[]> runs(WasmLispCompiler.Ctx ctx, Map<Integer, Integer> clauseOf) {
-		int[] addresses = ctx.layoutAddresses.values().stream().mapToInt(Integer::intValue).sorted().toArray();
+		int[] addresses = ctx.layoutRecords;
 		int first = -1;
 		int last = -1;
 		for (int i = 0; i < addresses.length; i++) {

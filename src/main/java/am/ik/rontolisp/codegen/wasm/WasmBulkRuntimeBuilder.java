@@ -160,7 +160,14 @@ final class WasmBulkRuntimeBuilder {
 	 */
 	static final int OBJ_IS = SYMBOL_IS + 1;
 
-	static final int FUNC_COUNT = OBJ_IS + 1;
+	/**
+	 * {@code _obj_in (x, start, span) -> i32}: whether X is an instance of a layout
+	 * record at START or less than SPAN bytes behind it -- a class with the ones under
+	 * it, whose records no other stands among.
+	 */
+	static final int OBJ_IN = OBJ_IS + 1;
+
+	static final int FUNC_COUNT = OBJ_IN + 1;
 
 	/**
 	 * Which of {@code _lit_init}'s parts the block's function at an offset is.
@@ -238,6 +245,7 @@ final class WasmBulkRuntimeBuilder {
 			case ARRAY_KIND, SIMPLE_ARRAY_KIND -> WasmLispCompiler.TYPE_RAT_GET;
 			case GROW -> WasmLispCompiler.TYPE_PRINT_I32;
 			case SYMBOL_IS, OBJ_IS -> WasmLispCompiler.TYPE_ID_TEST;
+			case OBJ_IN -> WasmLispCompiler.TYPE_RUN_TEST;
 			default -> throw new IllegalArgumentException("no bulk runtime function " + i);
 		};
 	}
@@ -300,37 +308,56 @@ final class WasmBulkRuntimeBuilder {
 			case LIST_TO_VECTOR -> buildListToVector();
 			case ARRAY_OF -> buildArrayOf(flags);
 			case GROW -> buildGrow();
-			case SYMBOL_IS -> buildIdTest(STRING);
-			case OBJ_IS -> buildIdTest(flags.instanceType());
+			case SYMBOL_IS -> buildIdTest(STRING, false);
+			case OBJ_IS -> buildIdTest(flags.instanceType(), false);
+			case OBJ_IN -> buildIdTest(flags.instanceType(), true);
 			default -> throw new IllegalArgumentException("no bulk runtime function " + i);
 		};
 	}
 
 	/**
-	 * What {@code _sym_is} and {@code _obj_is} answer by their first argument's
-	 * representation, for the type-test fold: 0 of anything but their struct, as the type
-	 * test in line does.
+	 * The functions that test an id: {@code _sym_is}, {@code _obj_is}, {@code _obj_in}.
+	 * @param importShift what the functions' indices are moved by
+	 * @return their indices
+	 */
+	static int[] idTests(int importShift) {
+		int first = WasmLispCompiler.FUNC_BULK_BASE + importShift;
+		return new int[] { first + SYMBOL_IS, first + OBJ_IS, first + OBJ_IN };
+	}
+
+	/**
+	 * What the id tests answer by their first argument's representation, for the
+	 * type-test fold: 0 of anything but their struct, as the type test in line does.
 	 * @param instanceType the type index of an instance, -1 where the module has none
 	 * @param importShift what the functions' indices are moved by
 	 * @return the claims by function index
 	 */
-	static Map<Integer, WasmRefTypeFolder.Classifier> idTests(int instanceType, int importShift) {
+	static Map<Integer, WasmRefTypeFolder.Classifier> idTestAnswers(int instanceType, int importShift) {
 		int[] either = { 0, 1 };
-		int first = WasmLispCompiler.FUNC_BULK_BASE + importShift;
-		return Map.of(first + SYMBOL_IS, new WasmRefTypeFolder.Classifier(Map.of(STRING, either), 0), first + OBJ_IS,
-				new WasmRefTypeFolder.Classifier(instanceType < 0 ? Map.of() : Map.of(instanceType, either), 0));
+		WasmRefTypeFolder.Classifier instance = new WasmRefTypeFolder.Classifier(
+				instanceType < 0 ? Map.of() : Map.of(instanceType, either), 0);
+		int[] tests = idTests(importShift);
+		return Map.of(tests[0], new WasmRefTypeFolder.Classifier(Map.of(STRING, either), 0), tests[1], instance,
+				tests[2], instance);
 	}
 
-	// _sym_is, _obj_is (x, id): x is a struct of the type, whose first field is the id.
-	// No site calls the one of a type the module does not have. One br_on_cast_fail is a
-	// byte less here, but three more where a module's only site takes the body in line.
-	private static byte[] buildIdTest(int type) {
-		Asm a = new Asm(2);
+	// _sym_is, _obj_is (x, id), _obj_in (x, start, span): x is a struct of the type, whose
+	// first field is the id, or in the run. No site calls the one of a type the module
+	// does not have. One br_on_cast_fail is a byte less here, but three more where a
+	// module's only site takes the body in line.
+	private static byte[] buildIdTest(int type, boolean run) {
+		Asm a = new Asm(run ? 3 : 2);
 		if (type < 0) {
 			return a.i32(0).finish();
 		}
 		a.get(0).refTest(type).ifI32();
-		a.get(0).refCast(type).structGet(type, 0).get(1).op(Instruction.I32_EQ);
+		a.get(0).refCast(type).structGet(type, 0).get(1);
+		if (run) {
+			a.op(Instruction.I32_SUB).get(2).op(Instruction.I32_LT_U);
+		}
+		else {
+			a.op(Instruction.I32_EQ);
+		}
 		return a.elseArm().i32(0).end().finish();
 	}
 

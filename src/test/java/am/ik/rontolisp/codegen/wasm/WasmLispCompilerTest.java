@@ -2387,6 +2387,17 @@ class WasmLispCompilerTest {
 					.as("%s of a vector at %s", test, level)
 					.isLessThanOrEqualTo(0);
 			}
+			// An instance's layout record is such an id too, and records in a row are one
+			// range: forty of them are a constant and a subtraction more than one.
+			String structures = unknown + java.util.stream.IntStream.range(0, 40)
+				.mapToObj(i -> "(defstruct ids" + i + ")\n")
+				.collect(java.util.stream.Collectors.joining());
+			String tags = java.util.stream.IntStream.range(0, 40)
+				.mapToObj(i -> " '|%struct-IDS" + i + "|")
+				.collect(java.util.stream.Collectors.joining());
+			String is = "(when (%%obj-is (pop *u*)%s) (print i))";
+			assertThat(marginalBytesPerSite(structures, is.formatted(tags), level)).as("forty records at %s", level)
+				.isLessThan(marginalBytesPerSite(structures, is.formatted(" '|%struct-IDS0|"), level) + 10);
 		}
 	}
 
