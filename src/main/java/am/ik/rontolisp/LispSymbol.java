@@ -273,27 +273,28 @@ public final class LispSymbol implements LispVal {
 			return escape(framed);
 		}
 		int colon = qualifierEnd(this.name);
-		if (colon > 0 && !isInstanceTag(this.name)) {
-			return this.name.substring(0, colon) + escape(this.name.substring(colon));
+		if (colon <= 0) {
+			return escape(this.name);
 		}
-		if (colon > 0 && RenderCycleGuard.readingBack()) {
+		if (isInstanceTag(this.name) && RenderCycleGuard.readingBack()) {
 			// The tag of a type of a package of the program's own, in a text a front end
 			// reads back: the prefix, then the type's name as it prints, its package
-			// marker a marker -- the token the resolver tells a tag by. Barred whole it
-			// reads as a cl-user symbol whose name holds a colon, which names no type.
+			// marker a marker -- the token the resolver tells a tag by. Printed as the
+			// compiled programs print it, it reads as a symbol of a package the tag's
+			// prefix begins.
 			int prefix = this.name.indexOf('-') + 1;
 			return escape(this.name.substring(0, prefix)) + new LispSymbol(this.name.substring(prefix)).print();
 		}
-		return escape(this.name);
+		return this.name.substring(0, colon) + escape(this.name.substring(colon));
 	}
 
 	/**
 	 * Whether the name is an instance tag ({@code %struct-PKG::NAME} /
 	 * {@code %class-PKG::NAME}, {@link LispLayout}): one token over an already-canonical
-	 * name, not a package-qualified symbol -- its embedded {@code ::} must not print as a
-	 * qualifier, or the reader reads the tag's prefix as a package name
-	 * ({@code %struct-RONTOLISP}) and the re-read symbol is not the tag the program
-	 * registered.
+	 * name, not a package-qualified symbol -- in a text the reader reads back, its
+	 * embedded {@code ::} must not print as a qualifier, or the reader reads the tag's
+	 * prefix as a package name ({@code %struct-RONTOLISP}) and the re-read symbol is not
+	 * the tag the program registered.
 	 */
 	private static boolean isInstanceTag(String name) {
 		return name.startsWith(LispLayout.STRUCT_TAG_PREFIX) || name.startsWith(LispLayout.CLASS_TAG_PREFIX);

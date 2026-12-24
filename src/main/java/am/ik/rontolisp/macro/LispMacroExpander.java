@@ -45877,70 +45877,27 @@ public final class LispMacroExpander {
 				List.of(new LispSymbol(escape ? LispNames.PRIN1_TO_STRING_RAW : LispNames.PRINC_TO_STRING_RAW), value));
 	}
 
-	/**
-	 * The type NAME of a value as a string: the {@code %class-designator} answer with the
-	 * {@code %struct-}/{@code %class-} instance-tag prefix stripped (the prelude
-	 * {@code type-of}'s rule, minus the {@code intern} a printed name does not need).
-	 *
-	 * <p>
-	 * The designator is spelled the way CL writes the type SYMBOL at that moment, which
-	 * is what {@code *print-escape*} decides: {@code prin1} keeps the package qualifier
-	 * ({@code #<MAP-SET:MAP-SET of 1 element>}), {@code princ} writes only the symbol's
-	 * name ({@code #<MAP-SET of 1 element>}) -- SBCL-checked, and the difference is
-	 * visible to any program whose struct/class lives in a package of its own. The
-	 * escape-off spelling needs no qualifier strip of its own: the tag prefix attaches to
-	 * the PACKAGE half ({@code %struct-MAP-SET:MAP-SET}), so a qualified name's member
-	 * part is already the bare type name and only the unqualified spelling reaches the
-	 * cond below.
-	 *
-	 * <p>
-	 * The escape-on spelling also needs the {@code |...|} framing {@code prin1-to-string}
-	 * gives a symbol whose name is not upcase-invariant peeled back off before the prefix
-	 * match runs, since the tag prefix is always lowercase (an unqualified tag now
-	 * round-trips as {@code "|%struct-PT|"}) -- inlined here, not delegated to the
-	 * prelude's {@code %unescaped-symbol-text} twin, for the same reason the strip itself
-	 * is inlined (this expansion runs inside the compilers, after the prelude splice
-	 * pre-pass already ran). The conversion is the raw one: the printer controls apply to
-	 * the peeled name ({@link #expandPrintedTypeName}), and a qualifier in front of the
-	 * tag would hide it.
-	 */
-	private static LispVal typeNameOf(LispVal obj) {
-		String prefix = "__ptn" + MV_COUNTER.getAndIncrement();
-		LispSymbol designator = new LispSymbol(prefix + "_d");
-		LispSymbol raw = new LispSymbol(prefix + "_r");
-		LispSymbol text = new LispSymbol(prefix + "_s");
-		LispSymbol size = new LispSymbol(prefix + "_n");
-		LispVal spelled = makeIf(new LispSymbol(LispNames.PRINT_ESCAPE_VAR),
-				fmtCall(LispNames.PRIN1_TO_STRING_RAW, designator),
-				fmtCall(LispNames.PRINC_PIECE_INTERNAL, designator));
-		LispVal unpiped = makeIf(
-				listToCons(List.of(new LispSymbol(LispNames.AND),
-						fmtCall(LispNames.GT, fmtCall(LispNames.LENGTH, raw), new LispInteger(1)),
-						fmtCall(LispNames.CHAR_EQ, fmtCall(LispNames.CHAR, raw, new LispInteger(0)),
-								new LispChar('|')))),
-				fmtCall(LispNames.SUBSEQ, raw, new LispInteger(1),
-						fmtCall(LispNames.SUB, fmtCall(LispNames.LENGTH, raw), new LispInteger(1))),
-				raw);
-		LispVal bindings = listToCons(
-				List.of(listToCons(List.of(designator, fmtCall(LispNames.CLASS_DESIGNATOR_INTERNAL, obj))),
-						listToCons(List.of(raw, spelled)), listToCons(List.of(text, unpiped)),
-						listToCons(List.of(size, fmtCall(LispNames.LENGTH, text)))));
-		return callOf(LispNames.PRINT_CASED_TYPE_NAME_INTERNAL, listToCons(
-				List.of(new LispSymbol(LispNames.LET_STAR), bindings, ClosRegistry.tagStrippedText(text, size))));
-	}
-
 	private static final String PUO_OBJ_VAR = "__puo_obj";
 
 	private static final String PUO_STREAM_VAR = "__puo_stream";
 
+	private static final String PUO_OPERAND_VAR = "__puo_operand";
+
+	private static final String PUO_TYPE_VAR = "__puo_type";
+
+	private static final String PUO_IDENTITY_VAR = "__puo_identity";
+
 	/**
 	 * Expands {@code (print-unreadable-object (object stream &key type identity)
 	 * body...)} into writes of {@code #<}...{@code >} around the body over once-evaluated
-	 * temps: a literal truthy {@code :type} prints the {@code type-of} designator first
-	 * (followed by a space when a body follows it), {@code :identity} is accepted but
-	 * prints NO address -- there is no object-identity token in the value model, and a
-	 * per-backend one would break the byte-identical cross-backend output the whole test
-	 * suite rests on. The whole form yields nil, like CL.
+	 * temps: a true {@code :type} writes the object's type name first
+	 * ({@link LispNames#PRINTED_TYPE_NAME_INTERNAL}), followed by a space when the form
+	 * has a body, and {@code :identity} writes NO address -- there is no object-identity
+	 * token in the value model, and a per-backend one would break the byte-identical
+	 * cross-backend output the whole test suite rests on. The options are evaluated for
+	 * their value and their effects, {@code :type} first however they are spelled, before
+	 * anything is written; an option that is a literal is read here. The whole form
+	 * yields nil, like CL.
 	 * @param cons the print-unreadable-object expression
 	 * @return the expanded expression
 	 */
@@ -45979,38 +45936,101 @@ public final class LispMacroExpander {
 			throw new IllegalArgumentException(
 					LispNames.PRINT_UNREADABLE_OBJECT + " expects (object stream &key type identity): " + cons.print());
 		}
-		LispVal typeArg = LispNil.INSTANCE;
-		for (int i = 2; i + 1 < spec.size(); i += 2) {
-			if (spec.get(i) instanceof LispSymbol kw && ":TYPE".equals(kw.name())) {
-				typeArg = spec.get(i + 1);
-			}
-		}
 		LispSymbol obj = new LispSymbol(PUO_OBJ_VAR);
 		LispSymbol stream = new LispSymbol(PUO_STREAM_VAR);
+		LispVal type = unreadableObjectOption(spec, ":TYPE");
+		LispVal identity = unreadableObjectOption(spec, ":IDENTITY");
+		boolean testsType = !isLiteralOption(type);
+		boolean runsIdentity = !isLiteralOption(identity);
+		List<LispVal> bindings = new java.util.ArrayList<>();
+		bind(obj, spec.get(0), bindings);
+		LispVal streamForm = spec.get(1);
+		// The compile paths check the stream where it is spelled
+		// (compiler.StreamOperandChecks), the interpreter as it first writes: behind an
+		// option that runs, the check moves there.
+		LispCons check = (testsType || runsIdentity) && isNamedForm(streamForm, LispNames.CHECK_STREAM_INTERNAL)
+				&& ((LispCons) streamForm).cdr() instanceof LispCons operand ? operand : null;
+		LispSymbol operandVar = new LispSymbol(PUO_OPERAND_VAR);
+		bind(check == null ? stream : operandVar, check == null ? streamForm : check.car(), bindings);
+		if (testsType) {
+			type = bind(new LispSymbol(PUO_TYPE_VAR), type, bindings);
+		}
+		if (runsIdentity) {
+			bind(new LispSymbol(PUO_IDENTITY_VAR), identity, bindings);
+		}
+		if (check != null) {
+			bind(stream, new LispCons(new LispSymbol(LispNames.CHECK_STREAM_INTERNAL),
+					new LispCons(operandVar, check.cdr())), bindings);
+		}
 		List<LispVal> body = new java.util.ArrayList<>();
 		body.add(new LispSymbol(LispNames.LET_STAR));
-		body.add(listToCons(List.of(listToCons(List.of(obj, spec.get(0))), listToCons(List.of(stream, spec.get(1))))));
+		body.add(listToCons(bindings));
 		if (readable) {
 			body.add(callOf(LispNames.PRINT_NOT_READABLE_INTERNAL, obj));
 		}
-		body.add(listToCons(List.of(new LispSymbol(writer), new LispString("#<"), stream)));
-		if (!(typeArg instanceof LispNil)) {
-			// The printed designator is the TYPE NAME (PARSER), not the internal instance
-			// tag %class-designator yields (%struct-PARSER). The strip is INLINED rather
-			// than
-			// delegated to the prelude's type-of, because this expansion runs inside the
-			// compilers -- long after the prelude pre-pass that would have spliced it.
-			body.add(listToCons(List.of(new LispSymbol(writer), typeNameOf(obj), stream)));
+		body.add(callOf(writer, new LispString("#<"), stream));
+		if (!isLiteralNil(type)) {
+			List<LispVal> name = new java.util.ArrayList<>();
+			name.add(callOf(writer, callOf(LispNames.PRINTED_TYPE_NAME_INTERNAL, obj), stream));
 			if (parts.size() > 2) {
 				// CL separates the type from the body with a space; with no body (and no
 				// printable identity) there is nothing to separate, so none is written.
-				body.add(listToCons(List.of(new LispSymbol(writer), new LispString(" "), stream)));
+				name.add(callOf(writer, new LispString(" "), stream));
+			}
+			if (testsType) {
+				body.add(makeIf(type, makeProgn(name), LispNil.INSTANCE));
+			}
+			else {
+				body.addAll(name);
 			}
 		}
 		body.addAll(parts.subList(2, parts.size()));
-		body.add(listToCons(List.of(new LispSymbol(writer), new LispString(">"), stream)));
+		body.add(callOf(writer, new LispString(">"), stream));
 		body.add(LispNil.INSTANCE);
 		return listToCons(body);
+	}
+
+	/** The first form given for a keyword option of the spec, nil where none is. */
+	private static LispVal unreadableObjectOption(List<LispVal> spec, String keyword) {
+		for (int i = 2; i + 1 < spec.size(); i += 2) {
+			if (spec.get(i) instanceof LispSymbol option && keyword.equals(option.name())) {
+				return spec.get(i + 1);
+			}
+		}
+		return LispNil.INSTANCE;
+	}
+
+	/** Whether an option's truth is read off its form, as a quoted datum's is not. */
+	private static boolean isLiteralOption(LispVal option) {
+		return IgnoredArgument.isInert(option) && !(option instanceof LispCons);
+	}
+
+	/**
+	 * Whether the program holds a {@code print-unreadable-object} whose {@code :type} may
+	 * be true, the shape {@link #expandPrintUnreadableObject} expands to a call of
+	 * {@code %printed-type-name}. That expansion runs inside the expression compilers, so
+	 * the prelude selects the helper on this surface fact.
+	 * @param program the top-level forms
+	 * @return whether an object's type name can be written
+	 */
+	public static boolean mayWriteTypeName(List<LispVal> program) {
+		return program.stream().anyMatch(LispMacroExpander::mayWriteTypeName);
+	}
+
+	private static boolean mayWriteTypeName(LispVal form) {
+		while (form instanceof LispCons cons) {
+			if (cons.car() instanceof LispSymbol head
+					&& LispNames.PRINT_UNREADABLE_OBJECT.equals(head.unqualifiedName())
+					&& cons.cdr() instanceof LispCons args && args.car() instanceof LispCons spec && spec.isProperList()
+					&& !isLiteralNil(unreadableObjectOption(spec.toList(), ":TYPE"))) {
+				return true;
+			}
+			if (mayWriteTypeName(cons.car())) {
+				return true;
+			}
+			form = cons.cdr();
+		}
+		return false;
 	}
 
 	/**
@@ -49346,7 +49366,6 @@ public final class LispMacroExpander {
 
 	static {
 		java.util.Set<String> names = new java.util.HashSet<>(PRINTER_MODE_VARS.keySet());
-		names.add(LispNames.PRINT_UNREADABLE_OBJECT);
 		names.add(LispNames.PRINT_OBJECT);
 		CL_SPELLED_PRINTER_NAMES = java.util.Set.copyOf(names);
 	}
@@ -61231,18 +61250,13 @@ public final class LispMacroExpander {
 		java.util.Set<String> clSpelled = null;
 		java.util.Set<String> keywords = null;
 		for (String name : PRINTER_MODE_VARS.keySet()) {
-			// print-unreadable-object READS *print-escape* to decide how it spells the
-			// :type designator, and its expansion happens in Pass 2 -- long after this
-			// scan -- so the un-expanded operator has to count as the reference. Nothing
-			// else in a program that only prints its own #<...> forms mentions the name.
-			// print-object counts for the same reason: its SYNTHESIZED system default
-			// (expandTopLevelDefinitions) reads the variable to tell prin1 from princ,
-			// and that defun does not exist yet when this scan runs.
+			// print-object's SYNTHESIZED system default (expandTopLevelDefinitions) READS
+			// *print-escape* to tell prin1 from princ, and that defun does not exist yet
+			// when this scan runs, so the operator has to count as the reference.
 			// A write-to-string keyword is a binding the Pass-2 lowering
 			// (expandWriteToStringKeywords) has not written yet, so it counts here too.
 			boolean escapeReader = LispNames.PRINT_ESCAPE_VAR.equals(name);
-			if (mentioned.contains(name) || (escapeReader && (mentioned.contains(LispNames.PRINT_UNREADABLE_OBJECT)
-					|| mentioned.contains(LispNames.PRINT_OBJECT)))) {
+			if (mentioned.contains(name) || (escapeReader && mentioned.contains(LispNames.PRINT_OBJECT))) {
 				printerVars.add(name);
 				continue;
 			}
@@ -61264,8 +61278,7 @@ public final class LispMacroExpander {
 				keywords = writeToStringKeywords(program);
 			}
 			if (clSpelled.contains(name) || keywordMentions(keywords, name)
-					|| (escapeReader && (clSpelled.contains(LispNames.PRINT_UNREADABLE_OBJECT)
-							|| clSpelled.contains(LispNames.PRINT_OBJECT)))) {
+					|| (escapeReader && clSpelled.contains(LispNames.PRINT_OBJECT))) {
 				printerVars.add(name);
 			}
 		}

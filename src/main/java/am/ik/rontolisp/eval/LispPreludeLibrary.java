@@ -888,6 +888,27 @@ public final class LispPreludeLibrary {
 				                   (t (list 'simple-array et dims)))))
 				          (t c))))
 				""");
+		// The name print-unreadable-object writes under :type: the designator's text less
+		// its tag prefix (an array's designator stays T). The texts are the raw
+		// conversions', %pc-type-name applying the printer controls to the name. An
+		// unqualified tag prints in bars under prin1, being lowercase, so its name comes
+		// off princ's text; a qualified one keeps its package under prin1 and is the bare
+		// name under princ. The codes: the % behind the bar, then the s and the c of
+		// %struct- and %class-, read by %string-code because a char in spliced Lisp gives
+		// an eval program the array wrappers. print-unreadable-object expands inside the
+		// expression compilers, so the surface form selects the entry
+		// (referencedBySurfaceForm).
+		SOURCES.put(LispNames.PRINTED_TYPE_NAME_INTERNAL, """
+				(defun %printed-type-name (object)
+				  (%pc-type-name
+				   (let* ((d (%class-designator object))
+				          (r (%prin1-to-string d))
+				          (s (cond ((eql (%string-code r 1) 37) (%princ-piece d))
+				                   (*print-escape* r))))
+				     (if s
+				         (%substring s (case (%string-code s 1) (115 8) (99 7) (t 0)) (length s))
+				         (%princ-piece d)))))
+				""");
 		// class-name reads the metaobject's name slot -- index 0 of the seeded
 		// standard-class slot-order contract (ClosRegistry.ensureMopClassesSeeded),
 		// the same read the closer-mop shim's class-name does. Anything but a class is
@@ -7678,6 +7699,14 @@ public final class LispPreludeLibrary {
 			return spelled.walkedAny("setf-macro-function",
 					am.ik.rontolisp.macro.LispMacroExpander::usesRuntimeSetfMacroFunction, LispNames.MACRO_FUNCTION);
 		}
+		// %printed-type-name: print-unreadable-object's expansion calls it where :type
+		// can be true, inside the expression compilers; the generic-function runtime's
+		// print-object methods do too, and that runtime is prepended there.
+		if (LispNames.PRINTED_TYPE_NAME_INTERNAL.equals(entry)) {
+			return spelled.walkedAny("print-unreadable-object-type",
+					am.ik.rontolisp.macro.LispMacroExpander::mayWriteTypeName, LispNames.PRINT_UNREADABLE_OBJECT)
+					|| spelled.usesGenericFunctionProtocol();
+		}
 		// %unbind-macro: the backends hand it the name fmakunbound and
 		// %set-symbol-function are given, in a program that can write a macro function.
 		if (LispNames.UNBIND_MACRO_INTERNAL.equals(entry)) {
@@ -8529,6 +8558,21 @@ public final class LispPreludeLibrary {
 			return walkedAny("print-control-variable",
 					am.ik.rontolisp.macro.LispMacroExpander::mentionsPrintControlVariable, PRINT_CONTROL_SPELLINGS);
 		}
+
+		/**
+		 * {@code LispMacroExpander.usesGenericFunctionProtocol}: an operator of the
+		 * protocol is named, or a {@code defgeneric} names its metaobject classes.
+		 */
+		boolean usesGenericFunctionProtocol() {
+			return walkedAny("generic-function-protocol",
+					am.ik.rontolisp.macro.LispMacroExpander::usesGenericFunctionProtocol,
+					GENERIC_FUNCTION_PROTOCOL_SPELLINGS);
+		}
+
+		private static final String[] GENERIC_FUNCTION_PROTOCOL_SPELLINGS = java.util.stream.Stream
+			.concat(am.ik.rontolisp.macro.GenericFunctions.ENTRY_NAMES.stream().map(LispPreludeLibrary::member),
+					java.util.stream.Stream.of(LispNames.DEFGENERIC))
+			.toArray(String[]::new);
 
 		/** {@code LispMacroExpander.printsUnderAPackage}. */
 		boolean printsUnderAPackage() {

@@ -210,9 +210,8 @@ general rank-1 vector or instance slot.
   ignored.
 - **Trap: the forms must go through `addExpandedDefinition`; routed past it, the raw `defmethod`
   reaches Pass 1 as an unknown top-level form.**
-- `print-unreadable-object`'s `:type t` spelling follows `*print-escape*`
-  (`LispMacroExpander.typeNameOf`); its expansion runs in Pass 2, AFTER `injectMvSpillGlobal`'s
-  reference scan, so that scan counts the UN-EXPANDED operator as the declaring reference.
+- `print-unreadable-object`'s `:type` name follows `*print-escape*` (`%printed-type-name`,
+  `.kb/clos.md`).
 
 ## setf on accessors, and setf-functions
 `LispMacroExpander.expandSetf`'s place list is a hard-coded switch (`defsetf` /
