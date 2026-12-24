@@ -60,6 +60,7 @@ import am.ik.rontolisp.compiler.DesignatorSpellings;
 import am.ik.rontolisp.compiler.FreeVarAnalyzer;
 import am.ik.rontolisp.compiler.FunctionNameUses;
 import am.ik.rontolisp.compiler.GlobalVarCollector;
+import am.ik.rontolisp.compiler.InstanceGateRefusal;
 import am.ik.rontolisp.compiler.LispCompiler;
 import am.ik.rontolisp.compiler.NestedDefunNamespace;
 import am.ik.rontolisp.compiler.NestedDefunRedefinition;
@@ -568,6 +569,12 @@ public final class JvmLispCompiler implements LispCompiler {
 	 * against, whose stream a fragment's {@code fresh-line} may ask.
 	 */
 	private static final String GROUP_LINE_STARTS = "line-starts";
+
+	/**
+	 * The instance representation: forced on when the attempt reached a construction the
+	 * source scan did not predict ({@link InstanceGateRefusal}).
+	 */
+	private static final String GROUP_INSTANCES = "instances";
 
 	/**
 	 * The operators whose lowering calls the embedded reader ({@code _readFromString}):
@@ -1333,6 +1340,14 @@ public final class JvmLispCompiler implements LispCompiler {
 				}
 			}
 			catch (RuntimeException ex) {
+				String unforeseen = InstanceGateRefusal.tagOf(ex);
+				if (unforeseen != null && forced.add(GROUP_INSTANCES)) {
+					CompileWarnings.discardAttempt();
+					if (Boolean.getBoolean("rontolisp.debug.gate")) {
+						System.err.println("[gate] underpredicted=[" + GROUP_INSTANCES + "] unresolved=" + unforeseen);
+					}
+					continue;
+				}
 				if (!this.readsUndefined && !this.dynamic && UndefinedVariableRefusal.isCause(ex)) {
 					// A read of a name nothing defines: again, with each such name a
 					// global that signals unbound-variable when read.
@@ -1563,7 +1578,7 @@ public final class JvmLispCompiler implements LispCompiler {
 		// instances. Restart mode forces it on: the signal hook synthesizes simple-*
 		// instances for plain string signals.
 		boolean mayUseInstances = LispMacroExpander.mayCreateInstances(program, closRegistry) || restartMode
-				|| linksMode(JvmLinkage.Mode.INSTANCES);
+				|| linksMode(JvmLinkage.Mode.INSTANCES) || forcedGroups.contains(GROUP_INSTANCES);
 		// Whether a handler landing pad exists -- the gate for a %program-error signal
 		// carrying its program-error INSTANCE (LispMacroExpander.lowerProgramError).
 		// Decided on the same snapshot as the instance gate, which a pad forces on.
@@ -2515,18 +2530,18 @@ public final class JvmLispCompiler implements LispCompiler {
 						|| LispMacroExpander.programUsesSubseq(seqOpHelpers))) {
 			inject(LispMacroExpander.subseqRuntimeWrapper(), defuns, injectedForms, specialVars);
 		}
-		// The shared sequence-conversion trio, beside the subseq helper for the same
+		// The shared sequence conversions, beside the subseq helper for the same
 		// reason (most conversion sites live in the wrapper bodies just added). Gated on
-		// the array runtime the same way: the trio's vector arms name aref/%aset/
+		// the array runtime the same way: their vector arms name aref/%aset/
 		// make-array, so injecting it into an array-free program would pull the array
 		// runtime into a class with no use for it. When the gate is off the compilers'
 		// coerce case inlines the (vector-arm-free) dispatch as before, so nothing calls
-		// the missing trio (.kb/seq-conversion-runtime.md).
+		// a missing one (.kb/seq-conversion-runtime.md).
 		if (!userDefinedNames.contains(LispNames.SEQ_TO_LIST)
 				&& (programUsesAnyArrayOp(program) || forcedGroups.contains(GROUP_ARRAYS))
 				&& (LispMacroExpander.programUsesSeqConversion(program)
 						|| LispMacroExpander.programUsesSeqConversion(wrappers))) {
-			for (LispVal helper : LispMacroExpander.seqConversionWrappers()) {
+			for (LispVal helper : LispMacroExpander.seqConversionWrappers(false)) {
 				inject(helper, defuns, injectedForms, specialVars);
 			}
 		}

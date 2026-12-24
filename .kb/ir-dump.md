@@ -71,46 +71,78 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
   the front end reports what the splice defined (`CompileFrontend.Result.preludeFunctions`), the
   splice defines nothing the program defines and stands ahead of it, so only the FIRST
   top-level defun of a reported name is guarded; the program's own `make-package` never is.
-  The IR is untouched (compiled outputs byte-identical, 2026-12-24: `Prog.class` 605,750 B,
-  wasm 445,496 B, component 447,071 B, the Workers `hello-java` 2,761 / 1,606 gzip -9 and
-  `httpbin` 125,613 / 55,598). Rejected: a marker in the IR for every such entry (a quoted
-  name roots the defun in `LibraryDefunPruner`, and `StartupImage`, which runs the module's own
-  definitions on purpose, would stop at it); keeping the native by name in the interpreter (a
-  program's own `(defun make-package ...)` replaces it on every path, and must).
+  The IR is untouched: compiled outputs are byte-identical to the tree without it (2026-12-24,
+  against integration `fe03b5eb5`: the classes and modules of six programs, the Workers
+  `hello-java` 2,742 / 1,593 gzip -9 and `httpbin` 124,592 / 55,284). Rejected: a marker in
+  the IR for every such entry (a quoted name roots the defun in `LibraryDefunPruner`, and
+  `StartupImage`, which runs the module's own definitions on purpose, would stop at it);
+  keeping the native by name in the interpreter (a program's own `(defun make-package ...)`
+  replaces it on every path, and must).
   **Not guarded: the macro reflection** (`macro-function`, `compiler-macro-function` and its
   writer, `macroexpand`, `macroexpand-1`, `%macroexpand-all`), native on the interpreter too:
   their spliced copies answer from the baked rows of the program's macros, which a dump holds
   nowhere else. Pinned by `LispPreludeLibraryTest#theEntriesTheInterpreterBindsNativelyAreTheOnesAReadBackProgramKeepsFromIt`
   (the 28 natives are the 22 plus those 6) and `dumpIrShowsTheExpandedCoreFormsAndRoundTrips`.
-- **A write of a `slot-value` place is left to the consumer** (`LispMacroExpander.CONTEXT_FREE`,
-  set by `BuiltinMacroLowering.lower`): the registry-less `setf` knows no class, so `setf`,
-  `incf`, `push`, `pop`, a `with-slots` body and a symbol macro over one dumped as
-  `(PROGN obj value (ERROR "The slot A is missing"))` and signalled on every backend. The
-  refusal propagates out of the enclosing expander, so a `with-slots` holding a write stays
-  whole, its body walked (`(setf a v)` becomes `(setq a v)`, which every backend takes as the
-  slot write). Pinned by `dumpIrLeavesShadowedAndUnlowerableFormsAlone`.
+- **The pushback defuns are guarded by name** (`UnreadCharLibrary.definesHelper`: the seven
+  `rontolisp::%unread-*` a rewritten read names, the implementation's, which no program
+  defines), and the interpreter defines them itself on first use as the operators they stand
+  for (`interpreterForms`: `(defun rontolisp::%unread-read-char (a b c) (read-char a b c))`
+  and so on, Lisp so that `read-line`'s second value comes through). Its built-ins already
+  park the character and check their stream where they are called: the library's bodies, run
+  there, answered `file-position` one parked character short (-1 for 0) and parked a character
+  on a closed stream, where a compile wraps the helper's stream in `%check-stream`. No native
+  and no `InternalCallShapes` row: nothing a compile reads changed.
+- **What the printer spells so it reads back as it was**: a packed integer vector with its
+  width (`#8@(1 2 44)`; `LispIntVector.print` under `RenderCycleGuard.readingBack()`: as
+  `#(...)` its `array-element-type` was T and a store did not wrap); a definition of an
+  implementation-internal name `CL::`-qualified only where it is a library's, in `cl-user` --
+  under an `in-package` of the program's own it is that package's function and keeps its
+  spelling (`PackageResolver.definesItsOwnClInternal`, the walk `resolveProgram` notes
+  `definedClInternals` with: qualified, the package's `%string-compare` replaced the
+  library's under `string<`, 35 forms of the corpus).
+- **A form whose expansion takes from its consumer what the dump's lowering has not is left
+  as written** (`LispMacroExpander.CONTEXT_FREE`, set by `BuiltinMacroLowering.lower`; the
+  refusal `LeftToTheConsumer` leaves through the enclosing expander, so a `with-slots` holding
+  a write stays whole and its body is walked, `(setf a v)` becoming `(setq a v)`, which every
+  backend takes as the slot write). Three things, each measured as a dump that ran wrong on
+  every backend: the program's classes off the empty registry -- a write of a `slot-value`
+  place dumped `(PROGN obj value (ERROR "The slot A is missing"))`, and a `typecase` clause of
+  `error`, `standard-object`, `structure-object` or `stream` listed the tags the registry-less
+  expander knows, none of the program's (a user condition fell to the `t` clause); and whether
+  strings exist -- the registry-less `setf` is `macroexpand-1`'s and the scalar backend's, so
+  a store into an element of what a variable holds (`aref`, `elt`, `row-major-aref`) dumped the
+  bare `%aset` with no string arm (`%ASET on a string literal`, the JVM a cast failure). A
+  store into what a call answers has no such arm and is lowered. **The correctable operators
+  stay whole** (`ccase`, `ctypecase`, `check-type`, `assert`; the walk's own arm, their keys
+  and type specifiers being data): the dispatch's expansion is the fallback that signals and
+  offers no `store-value`, which a consumer's establishes over its restart runtime
+  (`ECASE: no clause matches "x"` under a handler that stores). Pinned by
+  `dumpIrLeavesShadowedAndUnlowerableFormsAlone`.
 - **Round trip, measured 2026-12-24** on the ci-spec corpus (1,430 cases as one program, a
   marker line between cases; `.class` dump, 17,132 forms; the interpreter run form by form,
   going on after a failing one, read in the standard syntax with `t`/`nil` as `cl`'s):
-  failing forms 261 -> 197 (the guard) -> 151 (the slot writes), cases whose output differs
-  90 -> 78 -> 56. Read as the CLI reads it, 4,774 forms fail: one readtable case leaves
-  `*readtable*` inverted and every later form misreads. The dump does not compile on a
-  compiled backend at that scale either (`#<circular literal>`). Each of the 90 cases alone
-  (source -> dump -> interpreter and JVM, before the two changes): 22 differ on the interpreter
-  alone, 57 on both alike, 1 on the JVM alone (`package-local-nicknames-read-in-the-package-that-has-them`),
-  9 only inside the corpus, 1 does not run alone. What is left, by cause (a99):
+  failing forms 261 -> 107, cases whose output differs 90 -> 27 (the guard 197 / 78, the slot
+  writes 151 / 56, the pushback defuns, the packed vectors and the packages' own internal
+  names 111 / 34, the type tests and the string stores 107 / 27). Read as the CLI reads it,
+  4,774 forms failed before: one readtable case leaves `*readtable*` inverted and every later
+  form misreads. The dump does not compile on a compiled backend at that scale
+  (`#<circular literal>`). Each of the 90 cases alone (source -> dump -> interpreter and JVM,
+  before the changes): 22 differed on the interpreter alone, 57 on both alike, 1 on the JVM
+  alone, 9 only inside the corpus, 1 does not run alone. What is left, by cause (a99):
   - on both: `#<...>` printed for a circular or shared literal, a method combination's
-    function, a class object as specializer; a packed `#8@(...)` literal printed `#(...)`
-    (`array-element-type` T, no wrap); a rewrite's `NIL` and bare spellings read in a package
-    not using `cl`; `%READTABLE` / `%class-...` instance types spelled in the current package;
-    a mutated string literal; `ccase`/`check-type` restarts; a package defining an
-    implementation-internal name (`%string-compare` of the library and the package's read as
-    one).
-  - interpreter alone: the macro reflection (5 cases); the pushback helpers
-    (`rontolisp::%unread-*` run as Lisp over natives that already park the character:
-    no closed-stream check at a helper call, `file-position` counts the parked character
-    twice; 3 cases); `runtime-reads-honor-the-current-readtable`; a package the compile image
-    made (`make-package` of it answers once on a compile, signals here);
-    `reader-per-backend-features` by design (the dump is one target's).
+    function, a class object as specializer (33 forms); in a section read in a package of
+    the program's own, what a rewrite or the dump's lowering wrote -- `NIL` and bare `cl`
+    names where the package does not use `cl` or shadows them, `'%READTABLE` and
+    `%class-...` instance types as data anywhere; `ccase`/`check-type` restarts;
+    `make-load-form`; an `allocate-instance`d object filled by slot index.
+  - interpreter alone: the program's macros. The front end drops `defmacro`,
+    `define-compiler-macro` and `(setf macro-function)`, and appends what a compiled
+    program asks instead (`macro-function` over the names, `%eval-expansion` and its rows)
+    AFTER the program, for the packages to exist where it is resolved
+    (`UserMacroExpander.emitMacroFunctionTable`); a compile defines every top-level function
+    before the first form runs, the interpreter in order, so the natives answer until the end
+    and know no macro of the dump (5 cases). `reader-per-backend-features` by design (the
+    dump is one target's). A package the compile image made (`make-package` of it answers once
+    on a compile, signals here).
   Other splices' definitions of names the interpreter binds natively are not guarded, none
   seen to differ: `uiop:symbol-call`, `rontolisp:json-*`, `geom:mesh`/`wireframe`/`read-obj`.

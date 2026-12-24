@@ -42,30 +42,43 @@ an `UnsupportedOperationException` from the emitter -- a compile error, the coun
 ## `map` is a different lowering
 `expandMap` reads operands by INDEX (it serves vectors and strings), its list read carrying a cons
 cursor with the indexed read as fallback (`.kb/seq-coerce-runtime.md`). `(map 'string ...)` collects
-its checked characters in a list and builds the result ONCE: one call of the shared
-`%reversed-chars-to-string` (a proper list of characters in reverse, the accumulator's order, sized
-before the first write and written backwards -- JVM `_revCharsToString`, wasm
-`_rev_chars_to_string`, interpreter `Environment`). **Every literal `(coerce x 'string)` runs
-`coerceToStringBody`**, a `(map '%seq-string-result #'identity ...)`. Open defect: `make-string`
-yields a mutable character VECTOR whose `(char v i)` renders the whole vector per access --
-quadratic in the READ (`.kb/adjustable-arrays.md`, `.kb/geom.md`).
+its characters in a list, each through `(%check-character c nil)` -- an element that is none is an
+unnamed `CHARACTER` type-error -- and builds the result ONCE: one call of the shared
+`%reversed-chars-to-string`, a proper list of characters in reverse, the accumulator's order. Its
+answer is the kind of string the backend makes in one pass: on wasm (`_rev_chars_to_string`) a
+MUTABLE one, a character vector made at its size and filled from its end; on the JVM
+(`_revCharsToString`) an immutable one, which the program-written forms still wrap; the
+interpreter's strings are mutable. The conversions to a string (`coerce`, `concatenate`'s arguments,
+the sequence operators) call the same helper ([seq-conversion-runtime.md](seq-conversion-runtime.md)).
+Open defect: `make-string` yields a mutable character VECTOR whose `(char v i)` renders the whole
+vector per access -- quadratic in the READ (`.kb/adjustable-arrays.md`, `.kb/geom.md`).
 
-### The result is built once (2026-12-24)
-The string arm used to build a string of each element and join the pieces pairwise (inline at every
-site, O(n log n) in the total length). Measured 400,000 elements, ms, median; wasm and JVM 5 runs x 5
-rounds (one warm-up call first, ONE SHAPE PER PROCESS), interpreter 5 runs x 1 round; load 110-140,
-before/after from one tree interleaved:
+A high surrogate followed by a low one in the list is the ONE character the pair spells wherever a
+module joins pairs: the interpreter and the JVM join as they build, wasm when the vector is next read
+as UTF-8 (`_charvec_to_str`, `pairsJoined`: a Java program). java-spec
+`a-string-has-its-everyday-surface-and-two-constants-of-a-text-are-one` (`String.replace` of a char
+beside its other half).
 
-| | wasm before | wasm after | component before | component after | JVM before | JVM after | interp before | interp after |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `(map 'string #'code-char v)` | 212 | 77 | 179 | 75 | 382 | 120 | 2610 | 570 |
-| `(map 'string #'identity l)` (characters) | 167 | 90 | 214 | 87 | 415 | 78 | 4638 | 1216 |
-| `(coerce l 'string)` | 161 | 87 | 209 | 85 | 137 | 70 | 37 | 40 |
-| `(map 'vector #'code-char v)` (reference) | 52 | 55 | 53 | 52 | 156 | 134 | 1218 | 1281 |
+### Speed (2026-12-24)
+400,000 elements, ms, median of 25 (5 runs x 5 rounds after a warm-up call, ONE SHAPE PER PROCESS),
+arms interleaved, load 30-90. Before: a string of each element, joined pairwise.
 
-Exit (within twice `(map 'vector ...)` on the compiled backends): wasm 77 vs 55, component 75 vs 52,
-JVM 120 vs 134 (medians; mins 53/36, 49/45, 61/58). The interpreter's `coerce` has its own native
-fast arm, so it moved with nothing.
+| | wasm before | after | component before | after | JVM before | after |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `(map 'string #'code-char v)` | 136 | 29 | 145 | 31 | 451 | 81 |
+| `(map 'string #'identity l)`, `l` characters | 106 | 38 | 116 | 37 | 329 | 87 |
+| `(coerce l 'string)` | 115 | 31 | 92 | 33 | 180 | 67 |
+| `(coerce v 'string)` | 140 | 40 | 142 | 37 | 156 | 46 |
+| `(map 'string #'char-upcase s)` | 294 | 90 | 285 | 91 | 314 | 83 |
+| `(concatenate 'string "a" l)` | 139 | 74 | 158 | 70 | 162 | 46 |
+| `(coerce s 'list)` | 50 | 17 | 49 | 16 | 19 | 10 |
+| `(coerce s 'vector)` | 85 | 27 | 83 | 24 | 70 | 61 |
+| `(reverse s)` | 228 | 65 | 209 | 65 | 191 | 60 |
+| `(remove #\a s)` | 176 | 54 | 186 | 64 | 196 | 77 |
+| `(map 'vector #'code-char v)` (reference) | 36 | 31 | 35 | 31 | 117 | 106 |
+
+The interpreter, 5 runs, before -> after: 2,610 -> 570, 4,638 -> 1,216 and 37 -> 40 for the first
+three (its `coerce` has a native arm of its own).
 
 **Trap: one process running several shapes in a row is not a measurement of the later ones.** In a
 probe that ran `map 'string` first, the BEFORE arm's later `map 'list`/`map 'vector` rows read 2-3x
@@ -73,20 +86,32 @@ faster than the AFTER arm's with the same code -- the before arm's string loop a
 garbage to leave wasmtime's GC heap larger and the JVM's JIT warmer. Compile one shape per program
 and give each a warm-up call.
 
-### Size
-`%reversed-chars-to-string` is one function (JVM `_revCharsToString`, wasm `_rev_chars_to_string`,
-interpreter `Environment`). Wasm raw / `gzip -9 -n`, 2026-12-24, before -> after: `(map 'string
-#'identity l)` 10,749 -> 8,443 (4,866 -> 4,066 gz), `(coerce l 'string)` 10,421 -> 8,388, the
-ci-spec corpus as one module 11,382,610 -> 11,371,433 (gz 1,981,900 -> 1,980,396). A program with one `concatenate 'string` normalizer
-(`%SEQ-STRING`, whose body is `coerceToStringBody`) GROWS: zlib `--optimize=size` 67,842 -> 68,017
-(+175), `--component` 70,051 -> 70,226, clack 651,387 -> 651,786 (+399), ningle 1,293,752 ->
-1,294,051 (+299). The old inline pairwise join was only 184 B of wasm; the new UTF-8 encoder is
-364 B (written compactly: width as 1 + three compares, one continuation loop; the unrolled ladder
-was 486 B and +297/+521/+421), inlined into the single caller `%SEQ-STRING`; clack/ningle also pay
-~100-220 B of call-index LEB growth from the one added function in the bulk block. The programs
-that build through a program-written `map 'string`/`coerce` shrink (their `PRINT_VAL` also loses
-the print-object arms `%princ-piece` used to pull in); a program without either is byte-identical
-but for the build-info strings.
+### Size (2026-12-24)
+**Trap: a string builder must not bring a UTF-8 encoder of its own.** One that wrote the immutable
+bytes straight from the list was 364 B, inlined into `concatenate 'string`'s argument conversion,
+which nearly every module holds: 21 of the size report's 39 modules GREW, by 7-301 B. Filling a
+character vector takes 81 B and leaves the encoding to `_charvec_to_str`, which a module with a
+mutable string has already. Those 21 and a Spring Worker, raw / `gzip -9`:
+
+| | before | after |
+| --- | ---: | ---: |
+| zlib, `--optimize` | 129,424 / 38,452 | 126,960 / 38,141 |
+| zlib, `--optimize=size` | 67,626 / 29,888 | 67,152 / 29,581 |
+| httpbin's Worker | 126,502 / 55,412 | 125,820 / 55,358 |
+| hello-clack's | 638,889 / 266,479 | 637,145 / 266,120 |
+| hello-ningle's | 1,265,873 / 499,890 | 1,263,049 / 499,337 |
+| `examples/java/http/Server.java` | 165,348 / 77,796 | 164,625 / 77,696 |
+| hello-servlet | 212,779 / 101,231 | 212,020 / 101,383 |
+| hello-mvcfn-spring's Worker | 652,898 / 394,758 | 651,906 / 394,665 |
+
+The other fourteen are 476-2,115 B smaller raw; hello-servlet's is the one `gzip` that grew. Of the
+report's other 18, httpbin-ningle's Worker is 2,854 B smaller, the four `--optimize=off` modules
+4,118-4,513, and the rest are the same raw size.
+
+Small programs lose more: `(concatenate 'string "Hello, " x)` alone 8,120 -> 6,079, `(reverse s)`
+9,455 -> 7,138, `(coerce l 'string)` 7,728 -> 4,725. Of 54 of them two grew: `(map 'string f l)` under
+a `handler-case` by 37-44 B, for the type-error (it was a `simple-error`), and `(coerce l 'vector)` by
+4 B at the default level. Their JVM classes went from 1,446,541 to 1,375,243 B, none larger.
 
 ## Divergences from CL
 `mapcan`/`mapcon` use non-destructive `append`, not `nconc` (documented). `every`/`some` are a

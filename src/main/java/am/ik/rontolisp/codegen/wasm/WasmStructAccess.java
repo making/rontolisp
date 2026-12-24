@@ -26,6 +26,12 @@ import org.jspecify.annotations.Nullable;
  * A reader handed anything but an instance calls the definition, which checks and reports
  * as it always did; the definition also stays for {@code #'name}, and the tree-shaker
  * drops it when nothing reaches it.
+ *
+ * <p>
+ * A reader over {@code (the structure form)}, the structure the reader's own or one that
+ * includes it, is the read alone: the declaration says an instance is there, so the cast
+ * traps on anything else and no miss stands at the site
+ * ({@code .kb/declarations-type-checks.md}, the false-declaration policy).
  */
 final class WasmStructAccess {
 
@@ -109,6 +115,10 @@ final class WasmStructAccess {
 			WasmEmitHelper.emitBoolFromI32(ctx);
 			return true;
 		}
+		if (declaredInstance(call, name, ctx)) {
+			WasmInstanceCompiler.emitRead(ctx, objSlot, (int) ((LispInteger) parts.get(2)).value());
+			return true;
+		}
 		WasmLispCompiler.WasmFunctionInfo function = java.util.Objects.requireNonNull(ctx.functions.get(name));
 		WasmInstanceCompiler.emitReadOr(ctx, objSlot, (int) ((LispInteger) parts.get(2)).value(), () -> {
 			// Anything but an instance: the definition's own check and report.
@@ -148,10 +158,27 @@ final class WasmStructAccess {
 		return true;
 	}
 
+	// Whether the argument of a reader's call is declared an instance its slot is in:
+	// (the structure form), the structure the accessor's or one including it.
+	private static boolean declaredInstance(LispCons call, String reader, WasmLispCompiler.Ctx ctx) {
+		if (!(((LispCons) call.cdr()).car() instanceof LispCons argument) || !argument.isProperList()
+				|| !(argument.car() instanceof LispSymbol head) || !LispNames.THE.equals(head.name())) {
+			return false;
+		}
+		List<LispVal> parts = argument.toList();
+		String owner = ctx.closRegistry.structOfAccessor(reader);
+		return parts.size() == 3 && owner != null && parts.get(1) instanceof LispSymbol declared
+				&& ctx.closRegistry.findStructTag(declared.name()) != null
+				&& ctx.closRegistry.structAncestorNames(declared.name())
+					.stream()
+					.anyMatch(ancestor -> java.util.Objects.equals(ctx.closRegistry.findStructTag(ancestor),
+							ctx.closRegistry.findStructTag(owner)));
+	}
+
 	// The local the argument is read from: a variable's own, read in place, else a temp
 	// holding its value.
 	private static int compileArgument(LispCons call, WasmLispCompiler.Ctx ctx) {
-		LispVal argument = ((LispCons) call.cdr()).car();
+		LispVal argument = WasmIntFusionCompiler.withoutThe(((LispCons) call.cdr()).car());
 		int own = WasmExprCompiler.plainLocalSlot(argument, ctx);
 		if (own >= 0) {
 			return own;

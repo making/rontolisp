@@ -21190,17 +21190,6 @@ cases:
       "x=5 y=7"
       to-stdout ok
       "\"q\""
-  - name: coerce-a-computed-lambda-expression-to-function
-    source: |
-      ;; (coerce <lambda expression> 'function) is compile nil's result when the
-      ;; expression is built at run time (lisp-unit's run-code), not only for a literal.
-      (defun run-code (code) (funcall (coerce `(lambda () ,@code) 'function)))
-      (print (run-code '((+ 1 1))))
-      (defun make-adder (n) (coerce (list 'lambda '(x) (list '+ 'x n)) 'function))
-      (print (funcall (make-adder 5) 10))
-    expected: |
-      2
-      15
   - name: runtime-resolved-designators-are-function-values
     sbcl: 'implementation-dependent: #<...> printing of a function'
     source: |
@@ -23464,7 +23453,9 @@ cases:
                    (eq (class-of (make-fcm-node :value 1)) (find-class 'fcm-node))
                    (eq (class-of 42) (find-class 'integer))
                    (class-name (class-of (make-fcm-node)))
-                   (class-name (find-class 'string))))
+                   (class-name (find-class 'string))
+                   (mapcar (lambda (f) (eq (class-of f) (find-class 'function)))
+                           (list #'car (lambda (x) x)))))
       (print (class-of 42))
       ;; The built-in class lattice: find-class answers for its INTERIOR too
       ;; (array/vector/bit-vector, number/real/rational, sequence/list,
@@ -23551,7 +23542,7 @@ cases:
       NIL
       :SIGNALED
       (TYPE-ERROR ERROR)
-      (T T T FCM-NODE STRING)
+      (T T T FCM-NODE STRING (T T))
       #<BUILT-IN-CLASS :NAME INTEGER :DIRECT-SUPERCLASSES NIL :DIRECT-SLOTS NIL :EFFECTIVE-SLOTS NIL :FINALIZED-P T>
       ((ARRAY VECTOR BIT-VECTOR NUMBER REAL RATIONAL SEQUENCE LIST STRUCTURE-OBJECT BUILT-IN-CLASS) T NIL T T)
       (VECTOR ARRAY STRING STRING T (SIMPLE-VECTOR 3))
@@ -32291,8 +32282,18 @@ cases:
                    (map 'string #'identity "")
                    (map 'string #'identity #(#\x #\y))))
       (print (list (coerce (list #\x #\y #\z) 'string)
-                   (handler-case (coerce '(1 2) 'string) (error () :not-a-character))
-                   (handler-case (map 'string #'identity (list #\a 33)) (error () :not-a-character))))
+                   (handler-case (coerce '(1 2) 'string)
+                     (type-error (e) (list (type-error-datum e) (type-error-expected-type e))))
+                   (handler-case (map 'string #'identity (list #\a 33 34))
+                     (type-error (e) (list (type-error-datum e) (type-error-expected-type e))))
+                   (handler-case (concatenate 'string "a" (vector #\b 2))
+                     (type-error (e) (list (type-error-datum e) (type-error-expected-type e))))
+                   (handler-case (coerce (cons #\a #\b) 'string)
+                     (type-error (e) (type-error-datum e)))
+                   (handler-case (concatenate 'string "a" (cons #\c #\d))
+                     (type-error (e) (type-error-datum e)))
+                   (handler-case (coerce (cons 1 2) 'vector)
+                     (type-error (e) (type-error-datum e)))))
       (let ((s (map 'string #'char-upcase (make-string 5000 :initial-element #\q))))
         (print (list (length s) (subseq s 0 4) (char s 4999))))
       ;; The result is one string built from the collected characters, not pieces joined:
@@ -32318,7 +32319,7 @@ cases:
         (print (list (eq a b) a b)))
     expected: |
       ("" "a" "ab" "abc" "abcd" "abcde" "ABC" "" "xy")
-      ("xyz" :NOT-A-CHARACTER :NOT-A-CHARACTER)
+      ("xyz" (1 CHARACTER) (33 CHARACTER) (2 CHARACTER) #\b #\d 2)
       (5000 "QQQQ" #\Q)
       (7 (97 233 12354 128512 233 128512 98) 128512 T)
       "<>"
@@ -41331,6 +41332,19 @@ standalone:
       3
       OUTER
       ERR
+  - name: coerce-a-computed-lambda-expression-to-function
+    source: |
+      ;; (coerce <lambda expression> 'function) is compile nil's result when the
+      ;; expression is built at run time (lisp-unit's run-code), not only for a literal.
+      ;; Standalone: no form here says the program can hold an instance, which the
+      ;; compile runtime it brings builds.
+      (defun run-code (code) (funcall (coerce `(lambda () ,@code) 'function)))
+      (print (run-code '((+ 1 1))))
+      (defun make-adder (n) (coerce (list 'lambda '(x) (list '+ 'x n)) 'function))
+      (print (funcall (make-adder 5) 10))
+    stdout: |
+      2
+      15
   - name: eval-reaches-a-gated-operator-its-forms-spell
     source: |
       ;; Standalone: the corpus reads forms at run time, which references them all.
@@ -42384,7 +42398,10 @@ standalone:
                    (type-of (make-array 4 :element-type '(unsigned-byte 8)))
                    (type-of (make-array 4 :fill-pointer 0))
                    (type-of (make-array 4 :adjustable t))
-                   (type-of "abc")))
+                   (type-of "abc")
+                   (type-of (list 1 2))
+                   (type-of #'car)
+                   (type-of (lambda (x) x))))
       (print (list (typep (make-array '(2 2) :element-type 'single-float) '(simple-array single-float (2 2)))
                    (typep (make-array '(2 2) :element-type 'single-float) '(simple-array single-float (2 3)))
                    (typep (make-array 4) '(simple-vector 4))
@@ -42398,7 +42415,7 @@ standalone:
                    (typep (make-array 4) '(vector (unsigned-byte 8)))))
       (print (eq (array-element-type (make-array 4)) t))
     stdout: |
-      ((SIMPLE-VECTOR 4) (SIMPLE-ARRAY T (2 3)) (SIMPLE-ARRAY T NIL) (SIMPLE-ARRAY SINGLE-FLOAT (4)) (SIMPLE-ARRAY DOUBLE-FLOAT (2 2)) (SIMPLE-ARRAY (UNSIGNED-BYTE 8) (4)) (VECTOR T 4) (VECTOR T 4) STRING)
+      ((SIMPLE-VECTOR 4) (SIMPLE-ARRAY T (2 3)) (SIMPLE-ARRAY T NIL) (SIMPLE-ARRAY SINGLE-FLOAT (4)) (SIMPLE-ARRAY DOUBLE-FLOAT (2 2)) (SIMPLE-ARRAY (UNSIGNED-BYTE 8) (4)) (VECTOR T 4) (VECTOR T 4) STRING CONS FUNCTION FUNCTION)
       (T NIL T NIL T NIL T T NIL T NIL)
       T
   - name: computed-compound-type-specifier
@@ -43134,13 +43151,15 @@ standalone:
       (print (handler-case (copy-list (ci-cpl-id 5))
                (type-error (e) (list (princ-to-string e) (type-error-datum e) (type-error-expected-type e)))
                (error (e) (list :not-a-type-error (princ-to-string e)))))
-      ;; A string's elements are characters: a non-character element is an error,
-      ;; from coerce and from map 'string alike, never its printed text.
+      ;; A string's elements are characters: a non-character element is a type-error
+      ;; naming no operator, from coerce, map 'string and concatenate alike, never its
+      ;; printed text.
       (print (coerce (list #\a #\b) 'string))
       (print (coerce (vector #\c #\d) 'string))
-      (print (handler-case (coerce (list #\a 1) 'string) (error () :not-a-character)))
-      (print (handler-case (coerce (vector 1 2) 'string) (error () :not-a-character)))
-      (print (handler-case (map 'string #'identity (list #\a "b")) (error () :not-a-character)))
+      (print (handler-case (coerce (list #\a 1) 'string) (type-error (e) (princ-to-string e))))
+      (print (handler-case (coerce (vector 1 2) 'string) (type-error (e) (princ-to-string e))))
+      (print (handler-case (map 'string #'identity (list #\a "b")) (type-error (e) (princ-to-string e))))
+      (print (handler-case (concatenate 'string "a" (vector #\b 2)) (type-error (e) (princ-to-string e))))
       (print (map 'string #'char-upcase "ab"))
     stdout: |
       (1 2 . 3)
@@ -43151,9 +43170,10 @@ standalone:
       ("COPY-LIST: The value 5 is not of type LIST" 5 LIST)
       "ab"
       "cd"
-      :NOT-A-CHARACTER
-      :NOT-A-CHARACTER
-      :NOT-A-CHARACTER
+      "The value 1 is not of type CHARACTER"
+      "The value 1 is not of type CHARACTER"
+      "The value \"b\" is not of type CHARACTER"
+      "The value 2 is not of type CHARACTER"
       "AB"
   # intern into a package that does not exist signals a catchable package-error
   # for a literal and a computed designator alike, and creates nothing.

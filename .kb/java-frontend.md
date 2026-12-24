@@ -62,6 +62,30 @@ scalar values ("A reactor on `--no-gc`" below). A section's heading names the it
   raw because their data fell under `WasmDataPack.MIN_SAVING` and is no longer packed. The
   Worker's first request under node 24 (seven fresh processes, medians, a loaded machine): 462 ->
   448 ms wall, 1,106 -> 1,049 ms process CPU.
+- **A field read through this** (2026-12-24, `JavaLowering.instance`): the object of a field's,
+  a captured local's or the outer instance's read that is `this` is `(the Structure this)`, so
+  wasm at the speed levels reads the slot behind a trapping cast, with no miss calling the
+  accessor ([defstruct.md](defstruct.md), "A call of a predicate or a reader is the
+  primitive"). **Why it holds**: every call the lowering writes hands a body a receiver it
+  tested (`dereferenced`), dispatched on (a dispatcher's arms are structure tests) or made, and
+  reflection tests the class first (`fieldUse`, `MethodUse`). **Not in a file Common Lisp
+  loads** (`loaded`): a Lisp caller hands a body anything, and its `NullPointerException` stays.
+  A `setf` place keeps the bare `this` (`fieldPlace`): a declared object would be bound to a
+  temporary by the expansion and the size levels' shared store reads a symbol. **The
+  difference left**: a receiver that is no object and not null -- what an unchecked cast let
+  through, where a JDK's `checkcast` throws `ClassCastException` -- reaching a body called
+  directly traps at its first read through `this` on wasm at the speed levels, where the
+  interpreter, the JVM and the size levels throw the `RuntimeException: slot: ..` above (probe:
+  the artefacts' `Wrong.java`; the null of a method reference and reflection's null and wrong
+  class answer as a JDK on every backend). `JavaResumable.same` reads through the declaration
+  (a wait on a field's lock is a wait on the region's own). Measured (raw / gzip -9, at
+  `5405e370a`): spring-di default 3,063,743 / 953,645 -> 2,954,290 / 945,227, its component
+  3,073,628 / 959,298 -> 2,964,120 / 949,873, both size modules and hello-mvcfn-spring's closed
+  Worker (640,713 / 392,462) byte-identical, that Worker at the default level 7,929,119 /
+  1,951,556 -> 7,772,938 / 1,941,485; a loop of reads through `this` 17 % less CPU. Left
+  checked: 2,392 reads of another receiver and 978 stores (the census of
+  `.todo/artefacts/o03-spring-di-the-wasm-as-small-as-it-goes/`). Pin:
+  `JavaLoweringTest` (the forms of seven of its programs).
 - **Names** (`JavaNames`): verbatim when holding an ASCII lowercase letter, else `j%` + the name,
   so `T`, `NIL`, `LIST`, a class `A` never meet the pipeline's. A class's Lisp name is its
   qualified name, a `java.lang` class's its simple one; a program's class named as a `java.lang`
