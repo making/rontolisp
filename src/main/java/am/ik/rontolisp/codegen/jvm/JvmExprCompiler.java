@@ -2222,15 +2222,14 @@ final class JvmExprCompiler {
 			case LispNames.ARRAY_DISP_OFFSET -> JvmArrayCompiler.compileDispOffset(cons, ctx, className);
 			case LispNames.ARRAY_UNDISPLACE -> JvmArrayCompiler.compileArrayUndisplace(cons, ctx, className);
 			case LispNames.COERCE -> {
-				// A packed (unsigned-byte 8|16|32) result type lowers through the
-				// shared %seq-int-vector helper, exactly as concatenate's does;
-				// everything else is expandCoerce as before.
-				LispVal packed = ConcatenateForms.packedVectorCoerce(cons, ctx.closRegistry);
-				JvmExprCompiler.compileExpr(packed != null ? packed : LispMacroExpander.expandCoerce(cons,
-						ctx.usesArrays, ctx.functions.containsKey(LispNames.SEQ_TO_LIST),
-						ctx.functions.containsKey(LispNames.DEFTYPE_ALIAS_RUNTIME), null,
-						ctx.functions.containsKey(LispNames.COMPILE), ctx.functions.containsKey(LispNames.CONCATENATE)),
-						ctx, className);
+				LispVal resolved = ConcatenateForms.resolvedCoerce(cons, ctx.closRegistry);
+				JvmExprCompiler
+					.compileExpr(
+							resolved != null ? resolved
+									: LispMacroExpander.expandCoerce(cons, ctx.usesArrays,
+											ctx.functions.containsKey(LispNames.SEQ_TO_LIST),
+											ctx.functions::containsKey, ctx.functions.containsKey(LispNames.COMPILE)),
+							ctx, className);
 			}
 			case LispNames.MAP_INTO -> JvmExprCompiler.compileExpr(LispMacroExpander.expandMapInto(cons,
 					ctx.functions.containsKey(LispNames.mapIntoRuntime(cons.toList().size() - 3)), ctx.usesArrays), ctx,

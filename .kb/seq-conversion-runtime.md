@@ -119,9 +119,23 @@ the computed `coerce`, a `map` called a `%typep-runtime` no gate injected and a 
   aliases of a sequence type it spells (`RuntimeDeftypeTable.ofSequences`), no typep runtime
   (`readsSequenceTypesAtRunTime`; `#'map` and an evaluated `map` count).
 - The vector is `%make-array-et`'s of the element type, filled. The prelude splices that helper for a
-  program that computes such a type (`buildsVectorOfComputedType`) and spells a packed element type; a
-  program spelling none builds a general vector or one of bits. `#'concatenate`, which `map` and `merge`
-  went through, is 20 KB more.
+  program that computes such a type (`buildsVectorOfComputedType`: a computed `coerce` and `concatenate`
+  too) that can name a packed vector (`namesPackedVectorType`: the source spells a packed element type, and
+  its data `vector`, `array` or `simple-array`, or it calls `type-of` or the reader); any other builds a
+  general vector or one of bits. The element type alone is no sign: `(coerce n ty)` with `'single-float` in
+  the data converts a number, and the dispatch opens every packed arm of a program with arrays (+1.5 KB,
+  parse-number's +3.4 KB) even where the shaker then drops the dispatch itself.
+- **Bits need the program to be one that has them** (`makeArrayElementTypeCodes`), and a computed type is
+  no `'(vector bit)` a scan of quoted specs meets: any bit vector's name in quoted data or behind a
+  `deftype` counts (`namesBitVectors`) where such a type is computed. Without that J and W built a general
+  vector for `(map ty ..)` of `'(list bit-vector)`, unseen beside any `#*10`: ci-spec
+  `a-bit-vector-type-only-data-names-builds-a-bit-vector`.
+- **A length the type spells is checked** (`LispNames.sequenceTypeLength`; an integer behind `array` is a
+  rank), by a type-error over the length the result has, `(eql n)` expected, SBCL's of `make-sequence`: at
+  a literal type by a comparison there (`sizedSequence`), none where the type spells none, at a computed
+  one by `%sized-sequence`, which the prelude splices where such a type is computed and the data can spell
+  a length (`spellsSequenceLength`; `` `(vector t ,n) `` reads as a call of `list`). SBCL signals a plain
+  `error` for a literal `coerce` and nothing for `(map ty ..)` of `(vector t 2)`.
 - The result may be a string, so the form is a mutable-string producer on the JVM's gate
   ([string-write-runtime.md](string-write-runtime.md)); a computed `coerce` stays immutable.
 - **Trap: every wasm module compiles the `#'map` wrapper and shakes it after, and the names it compares
@@ -134,9 +148,9 @@ the computed `coerce`, a `map` called a `%typep-runtime` no gate injected and a 
 - The head is told by `eq` tests, 22 B a name. A `member` of one quoted list is 170 B less in a module
   holding the names as data already (hello-clack's), 173 B more in a small one: only at the size level
   beside `%typep-runtime`.
-- Different from SBCL on all four: a length spelled in the type (`(string 2)`) is not compared,
-  `(unsigned-byte 4)` is a general vector, `null` over results is a type-error (SBCL answers the list,
-  or NIL through `#'map`), and the datum is the type as given (SBCL's its expansion).
+- Different from SBCL on all four: `(unsigned-byte 4)` is a general vector, `null` over results is a
+  type-error (SBCL answers the list, or NIL through `#'map`), and the datum is the type as given (SBCL's
+  its expansion).
 
 **Measured 2026-12-25**, Preview 1 at the default level, raw / gzip -9; `octets` is
 `(deftype octets () '(vector (unsigned-byte 8)))`:
@@ -157,6 +171,22 @@ the computed `coerce`, a `map` called a `%typep-runtime` no gate injected and a 
 httpbin's Worker and spring-di (1,188,483 at the size level) are the same bytes. Classes: `#'map`
 32,159 -> 29,576, the computed `map` 27,488 -> 25,897, `make-sequence` 20,670 -> 19,747.
 
+`coerce` and `concatenate` of a computed type through the same builder, and the lengths, the same day:
+
+| | before | after |
+| --- | ---: | ---: |
+| `(coerce '(1 2 3) ty)` given `octets` | 64,345 / 22,572 | 35,816 / 14,576 |
+| the same given `(vector t 3)` | 32,559 / 13,459 | 35,003 / 14,560 |
+| `(apply #'concatenate 'string l)` | 33,055 / 12,436 | 18,119 / 7,427 |
+| the same of `'octets` | 33,728 / 12,627 | 34,498 / 12,779 |
+| `(map ty #'1+ '(1 2 3))` given `(vector t 3)` | 8,850 / 4,036 | 9,376 / 4,237 |
+| `(make-sequence ty 3)` given it | 7,595 / 3,513 | 7,957 / 3,655 |
+| `(coerce l '(simple-array (unsigned-byte 8) (3)))` | 7,981 / 3,693 | 8,683 / 3,995 |
+
+hello-clack's and httpbin's Workers and spring-di (1,182,712 at the size level) are the same bytes. A
+library that computes such a type trades the wrapper's own dispatch for the shared one: -1,474 B
+(alexandria) to +542 B (esrap) at the size level, -864 B over fourteen of them.
+
 ## Tests
 `LispMacroExpanderTest.aCoerceSiteIsOneCallWhenTheProgramCarriesTheSharedConversions`,
 `.theSharedConversionsAnswerTheSameThingAsTheInlinedOnes`,
@@ -164,5 +194,7 @@ httpbin's Worker and spring-di (1,188,483 at the size level) are the same bytes.
 `WasmLispCompilerTest.aSequenceOperatorSiteDoesNotCarryItsOwnCopyOfTheSharedConversions` (byte
 budgets). Behavior stays pinned by the sequence cases in `ci-spec.yaml` (a result type read at run time,
 alone in a program: `map-to-a-computed-type-in-a-program-computing-no-other`,
-`map-as-a-value-and-make-sequence-read-their-result-type`), `LispEvaluatorTest`,
+`map-as-a-value-and-make-sequence-read-their-result-type`; every constructor over one list of types,
+literal and computed: `every-sequence-constructor-reads-its-type-s-element-alias-and-length`),
+`LispEvaluatorTest`,
 `JvmLispCompilerTest`, `WasmLispCompilerIntegrationTest`, `ExamplesE2eTest`.

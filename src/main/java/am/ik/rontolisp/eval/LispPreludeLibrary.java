@@ -1615,6 +1615,25 @@ public final class LispPreludeLibrary {
 		SOURCES.put(LispNames.MAKE_ARRAY_ET_FP_INTERNAL,
 				makeArrayElementTypeDispatch(LispNames.MAKE_ARRAY_ET_FP_INTERNAL, "%maef", " %maef-fp %maef-adj",
 						"\n                     :fill-pointer %maef-fp :adjustable %maef-adj"));
+		// %sized-sequence: what a sequence operator of a computed result type builds,
+		// checked against the length the type spells -- an integer after the head, or
+		// after vector's element type, or in array's list of dimensions: an integer
+		// there is a rank.
+		SOURCES.put(LispNames.SIZED_SEQUENCE_INTERNAL, """
+				(defun %sized-sequence (%ss-type %ss-seq)
+				  (if (consp %ss-type)
+				      (let ((%ss-size (car (cdr %ss-type))))
+				        (if (integerp %ss-size)
+				            nil
+				            (let ((%ss-next (car (cdr (cdr %ss-type)))))
+				              (setq %ss-size (if (consp %ss-next)
+				                                 (car %ss-next)
+				                                 (if (eq (car %ss-type) 'vector) %ss-next nil)))))
+				        (if (if (integerp %ss-size) (eql %ss-size (length %ss-seq)) t)
+				            nil
+				            (%operand-type-error (length %ss-seq) nil (list 'eql %ss-size)))))
+				  %ss-seq)
+				""");
 		// %make-hash-table-by-test: a compiled make-hash-table whose :test is computed
 		// calls it (LispMacroExpander.lowerComputedTestMakeHashTable), and so does the
 		// #'make-hash-table wrapper. A test is a symbol or one of the four function
@@ -7633,6 +7652,10 @@ public final class LispPreludeLibrary {
 			LispNames.PRINT_CASE_FOLD_INTERNAL, LispNames.PRINT_RADIXED_INTERNAL, LispNames.DECIMAL_TEXT_INTERNAL,
 			LispNames.MAKE_HASH_TABLE_BY_TEST_INTERNAL);
 
+	/** The heads of the sequence types a length can be spelled in. */
+	private static final String[] SIZED_TYPE_NAMES = { "VECTOR", "SIMPLE-VECTOR", "ARRAY", "SIMPLE-ARRAY", "STRING",
+			"SIMPLE-STRING", "BASE-STRING", "SIMPLE-BASE-STRING", "BIT-VECTOR", "SIMPLE-BIT-VECTOR" };
+
 	/** The names a packed element type is spelled with ({@link ArrayElementTypes}). */
 	private static final String[] PACKED_ELEMENT_TYPE_NAMES = packedElementTypeNames();
 
@@ -7646,6 +7669,30 @@ public final class LispPreludeLibrary {
 			}
 		}
 		return names.toArray(String[]::new);
+	}
+
+	/** The heads of the vector types that name an element type. */
+	private static final String[] ELEMENT_TYPED_NAMES = { "VECTOR", "ARRAY", "SIMPLE-ARRAY" };
+
+	/**
+	 * Whether a type known only at run time can name a packed vector: the program spells
+	 * a packed element type, and its data the head of a vector type -- or it asks
+	 * {@code type-of} or the reader for one. A program that spells a float type to
+	 * convert a number to carries no packed arrays for it.
+	 */
+	private static boolean namesPackedVectorType(Spellings spelled) {
+		return spelled.spellsMember(PACKED_ELEMENT_TYPE_NAMES) && (spelled.walkedAny("vector-type",
+				forms -> am.ik.rontolisp.macro.LispMacroExpander.namesInData(forms,
+						java.util.Set.of(ELEMENT_TYPED_NAMES)),
+				ELEMENT_TYPED_NAMES)
+				|| spelled.spellsAny(LispNames.TYPE_OF, LispNames.READ, LispNames.READ_FROM_STRING));
+	}
+
+	/** Whether the program can build a vector of a type known only at run time. */
+	private static boolean buildsVectorOfComputedType(Spellings spelled) {
+		return spelled.walkedAny("vector-of-computed-type",
+				am.ik.rontolisp.macro.LispMacroExpander::buildsVectorOfComputedType, LispNames.MAKE_SEQUENCE,
+				LispNames.MAP, LispNames.MERGE, LispNames.CONCATENATE, LispNames.COERCE);
 	}
 
 	/**
@@ -7848,18 +7895,21 @@ public final class LispPreludeLibrary {
 		// that one keeps the inline expansion, and a program with only such sites must
 		// splice nothing.
 		// A sequence operator of a computed result type calls it too -- the
-		// #'make-sequence wrapper, %list-as-sequence -- where the program spells a packed
-		// element type for that type to name.
+		// #'make-sequence wrapper, %list-as-sequence, a computed coerce -- where that
+		// type can name a packed vector.
 		if (LispNames.MAKE_ARRAY_ET_INTERNAL.equals(entry)) {
 			return spelled.walkedAny("make-array-runtime-element-type",
 					forms -> am.ik.rontolisp.macro.LispMacroExpander.callsMakeArrayWithRuntimeElementType(forms, false),
 					LispNames.MAKE_ARRAY)
 					|| spelled.walkedAny("make-array-keywords", forms -> mayPassKeywordsToMakeArray(forms, canonical),
 							LispNames.MAKE_ARRAY)
-					|| spelled.walkedAny("vector-of-computed-type",
-							am.ik.rontolisp.macro.LispMacroExpander::buildsVectorOfComputedType,
-							LispNames.MAKE_SEQUENCE, LispNames.MAP, LispNames.MERGE)
-							&& spelled.spellsMember(PACKED_ELEMENT_TYPE_NAMES);
+					|| buildsVectorOfComputedType(spelled) && namesPackedVectorType(spelled);
+		}
+		// %sized-sequence: the same operators call it, where the program's data can spell
+		// a length for that type to have.
+		if (LispNames.SIZED_SEQUENCE_INTERNAL.equals(entry)) {
+			return buildsVectorOfComputedType(spelled) && spelled.walkedAny("sequence-length",
+					am.ik.rontolisp.macro.LispMacroExpander::spellsSequenceLength, SIZED_TYPE_NAMES);
 		}
 		// %make-hash-table-by-test: the same timing, for a make-hash-table whose :test is
 		// computed, or make-hash-table taken as a value (its wrapper passes the :test of

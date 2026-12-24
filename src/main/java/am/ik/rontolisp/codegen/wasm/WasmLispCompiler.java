@@ -4167,28 +4167,25 @@ public final class WasmLispCompiler implements LispCompiler {
 				() -> ConcatenateForms.needsSeqIntVector(postProgram, closRegistry),
 				() -> ConcatenateForms.needsSeqFloatVector(postProgram, closRegistry),
 				() -> WasmSocketsRewrite.builtinDispatchAliases(postProgram));
-		// Whether the packed (unsigned-byte 8|16|32) vector builder is reachable: a
-		// concatenate whose result type spells a packed element type lowers to a call to
-		// it, and so does the #'concatenate wrapper's own vector arm (its designator is a
-		// runtime value, so it re-does the width dispatch there). No array gate to force
-		// here -- the packed array types and _iv_set are unconditional on wasm-GC. The
-		// wrapper's CHARACTER arm calls %seq-string the same way, so a #'concatenate
-		// reference forces usesSeqString on too -- otherwise the wrapper body would call
-		// a helper the exclusion list just dropped.
-		boolean referencesConcatenateValue = (Boolean) post[2];
-		boolean usesSeqString = (Boolean) post[0] || referencesConcatenateValue;
+		// The #'concatenate wrapper's string arm calls %seq-string too: without this its
+		// body would call a helper the exclusion list just dropped.
+		boolean usesSeqString = (Boolean) post[0] || (Boolean) post[2];
 		// Whether the flipped string producers wrap their results into mutable
 		// character vectors -- the same scan the JVM backend wraps (and joins its array
 		// gate) under, so the backends agree on which results carry identity.
 		boolean mutableStringProducers = (Boolean) post[1];
-		boolean usesSeqIntVector = (Boolean) post[3] || referencesConcatenateValue;
+		// Whether the packed (unsigned-byte 8|16|32) vector builder is reachable: a
+		// concatenate whose result type spells a packed element type lowers to a call to
+		// it. No array gate to force here -- the packed array types and _iv_set are
+		// unconditional on wasm-GC.
+		boolean usesSeqIntVector = (Boolean) post[3];
 		// The same for the packed FLOAT builder, on its own gate so a program that asks
 		// only for packed integer vectors carries none of the float allocations. No array
 		// gate to force here either: the packed float array types are unconditional on
 		// wasm-GC -- and the helper's bfloat16 arm compiles to the call-time signal
 		// WasmArrayCompiler emits for the width, provably dead in a program that never
 		// names it (.kb/bfloat16.md).
-		boolean usesSeqFloatVector = (Boolean) post[4] || referencesConcatenateValue;
+		boolean usesSeqFloatVector = (Boolean) post[4];
 		// A generic function whose name is a compiler-lowered built-in (fast-io's close
 		// methods): rename its dispatcher, keep the built-in as the default method, and
 		// route the program's call sites through it. No-op without such a generic.
@@ -5039,8 +5036,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		generated = BuiltinFunctionWrappers.withOpenAdmission(generated, openAdmission);
 		java.util.function.Predicate<String> wrapperReached = name -> anyWrapperReached
 				|| designatedNames.contains(name);
-		List<LispVal> wrappers = ConcatenateForms.wrappersReadingAliases(
-				BuiltinFunctionWrappers.withKeywordTailChecks(generated, wrapperReached), closRegistry);
+		List<LispVal> wrappers = BuiltinFunctionWrappers.withKeywordTailChecks(generated, wrapperReached);
 		if (checksArguments) {
 			// A built-in's function value checks what its call checks: the wrapper of a
 			// name the program spells, or of any name where one can be resolved at run

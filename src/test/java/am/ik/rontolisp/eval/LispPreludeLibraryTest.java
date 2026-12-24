@@ -811,6 +811,7 @@ class LispPreludeLibraryTest {
 				am.ik.rontolisp.LispNames.RD_EVALUATE_INTERNAL, am.ik.rontolisp.LispNames.READ_GUARDED_INTERNAL,
 				am.ik.rontolisp.LispNames.WRITE_TO_STRING_KEYED_INTERNAL,
 				am.ik.rontolisp.LispNames.MAKE_ARRAY_ET_INTERNAL, am.ik.rontolisp.LispNames.MAKE_ARRAY_ET_FP_INTERNAL,
+				am.ik.rontolisp.LispNames.SIZED_SEQUENCE_INTERNAL,
 				am.ik.rontolisp.LispNames.MAKE_HASH_TABLE_BY_TEST_INTERNAL,
 				am.ik.rontolisp.LispNames.SYMBOL_IN_PACKAGE_INTERNAL, am.ik.rontolisp.LispNames.FUNCTION_NAME_INTERNAL,
 				am.ik.rontolisp.LispNames.FDEFINITION_INTERNAL, am.ik.rontolisp.LispNames.FMAKUNBOUND_INTERNAL,

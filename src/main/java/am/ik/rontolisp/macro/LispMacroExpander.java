@@ -22260,18 +22260,19 @@ public final class LispMacroExpander {
 	 * What a {@code (%operand-type-error x op 'kind)} form names
 	 * ({@link #sequenceTypeErrorOf}): a literal operator -- quoted, or nil for an unnamed
 	 * report -- or, in {@link #checkSequenceRuntimeWrapper()}'s body, an operator token
-	 * computed at run time. The type is a quoted kind's type name or a quoted COMPOUND
-	 * type ({@link #stringOutputStreamType}), which the report prints and the
-	 * {@code type-error} carries as it is.
+	 * computed at run time. The type is a quoted kind's type name, a quoted COMPOUND type
+	 * ({@link #stringOutputStreamType}), which the report prints and the
+	 * {@code type-error} carries as it is, or a form computing such a type.
 	 *
 	 * @param operator the literal operator's symbol name, or null (unnamed, or a computed
 	 * one)
 	 * @param operatorForm the form computing the operator token, or null for a literal
 	 * @param kind the kind's type name, or null for a compound type
 	 * @param compoundType the compound type, or null for a kind
+	 * @param typeForm the form computing a compound type, or null for a quoted type
 	 */
 	public record OperandTypeErrorForm(@Nullable String operator, @Nullable LispVal operatorForm, @Nullable String kind,
-			@Nullable LispCons compoundType) {
+			@Nullable LispCons compoundType, @Nullable LispVal typeForm) {
 
 		/**
 		 * Reads the form.
@@ -22280,24 +22281,25 @@ public final class LispMacroExpander {
 		 */
 		public static OperandTypeErrorForm of(LispCons cons) {
 			List<LispVal> parts = cons.toList();
-			if (parts.size() == 4 && parts.get(3) instanceof LispCons typeQuote
-					&& typeQuote.cdr() instanceof LispCons typeBody
-					&& (typeBody.car() instanceof LispSymbol || typeBody.car() instanceof LispCons)) {
-				String kind = typeBody.car() instanceof LispSymbol symbol ? symbol.name() : null;
-				LispCons compound = typeBody.car() instanceof LispCons type ? type : null;
+			if (parts.size() == 4 && parts.get(3) instanceof LispCons type) {
+				LispVal quoted = type.car() instanceof LispSymbol q && LispNames.isQuote(q.name())
+						&& type.cdr() instanceof LispCons typeBody ? typeBody.car() : null;
+				String kind = quoted instanceof LispSymbol symbol ? symbol.name() : null;
+				LispCons compound = quoted instanceof LispCons named ? named : null;
+				LispVal typeForm = quoted == null ? type : null;
 				LispVal opPart = parts.get(2);
 				if (opPart instanceof LispNil) {
-					return new OperandTypeErrorForm(null, null, kind, compound);
+					return new OperandTypeErrorForm(null, null, kind, compound, typeForm);
 				}
 				if (opPart instanceof LispCons opQuote && opQuote.car() instanceof LispSymbol q
 						&& LispNames.isQuote(q.name()) && opQuote.cdr() instanceof LispCons opBody
 						&& opBody.car() instanceof LispSymbol sym) {
-					return new OperandTypeErrorForm(sym.name(), null, kind, compound);
+					return new OperandTypeErrorForm(sym.name(), null, kind, compound, typeForm);
 				}
-				return new OperandTypeErrorForm(null, opPart, kind, compound);
+				return new OperandTypeErrorForm(null, opPart, kind, compound, typeForm);
 			}
 			throw new IllegalArgumentException(LispNames.OPERAND_TYPE_ERROR_INTERNAL
-					+ " expects a value, an operator and a quoted type: " + cons.print());
+					+ " expects a value, an operator and a type: " + cons.print());
 		}
 
 	}
@@ -41869,38 +41871,31 @@ public final class LispMacroExpander {
 	 * @return the expanded expression
 	 */
 	public static LispVal expandCoerce(LispCons cons, boolean arraysExist, boolean helpersPresent) {
-		return expandCoerce(cons, arraysExist, helpersPresent, false, null, false, false);
+		return expandCoerce(cons, arraysExist, helpersPresent, name -> false, false);
 	}
 
 	/**
-	 * Like {@link #expandCoerce(LispCons, boolean, boolean)}, but resolves a COMPUTED
-	 * result type that names a user {@code deftype} before the family dispatch reads its
-	 * head, so {@code (coerce '(#\a) ty)} with {@code ty} bound to an alias of
-	 * {@code string} builds a string rather than falling through to the "already of that
-	 * type" arm. A literal result type needs none of this -- {@code quotedSymbolName} /
-	 * {@code quotedCompoundTypeHead} read the spelling the source wrote.
+	 * Like {@link #expandCoerce(LispCons, boolean, boolean)}, but reads a COMPUTED result
+	 * type with what the program defines for it: {@link LispNames#DEFTYPE_ALIAS_RUNTIME}
+	 * resolves a user {@code deftype} before the family dispatch reads its head, so
+	 * {@code (coerce '(#\a) ty)} with {@code ty} bound to an alias of {@code string}
+	 * builds a string rather than falling through to the "already of that type" arm;
+	 * {@link LispNames#MAKE_ARRAY_ET_INTERNAL} builds the vector of a compound type's
+	 * element type, elsewhere a general one; {@link LispNames#SIZED_SEQUENCE_INTERNAL}
+	 * checks the length such a type spells. A literal type needs none of this: the
+	 * callers resolve it first ({@code ConcatenateForms.resolvedCoerce}).
 	 * @param cons the coerce expression
 	 * @param arraysExist whether a general array can exist in this program
 	 * @param helpersPresent whether the program defines the shared conversions
-	 * @param aliasResolverPresent whether the program defines
-	 * {@link LispNames#DEFTYPE_ALIAS_RUNTIME} (the compile paths' shared resolver)
-	 * @param closRegistry the live {@code deftype} registry, for the interpreter, which
-	 * has no injected defun to call and spells the resolution inline; null on the compile
-	 * paths
+	 * @param defined whether the program defines a runtime function of the given name
 	 * @param compilePresent whether {@code compile} is callable: always on the
 	 * interpreter, and on a compile path only when the program carries the
 	 * {@code compile} runtime ({@code CompileRuntime}). It decides whether a COMPUTED
 	 * {@code 'function} coercion of a cons answers {@code (compile nil x)} or signals.
-	 * @param concatenatePresent whether {@code #'concatenate} is callable: always on the
-	 * interpreter, and on a compile path only when a program can ask for a packed vector
-	 * at run time ({@code ConcatenateForms.convertsToPackedAtRunTime}). It decides
-	 * whether a COMPUTED compound vector type reaches that wrapper or builds a general
-	 * vector.
 	 * @return the expanded expression
 	 */
 	public static LispVal expandCoerce(LispCons cons, boolean arraysExist, boolean helpersPresent,
-			boolean aliasResolverPresent, @Nullable ClosRegistry closRegistry, boolean compilePresent,
-			boolean concatenatePresent) {
+			java.util.function.Predicate<String> defined, boolean compilePresent) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() != 3) {
 			throw new UnsupportedOperationException("coerce expects a value and a result type");
@@ -41954,7 +41949,7 @@ public final class LispMacroExpander {
 			// one is the binary32 nearest it.
 			return floatConversion(parts.get(1), type);
 		}
-		if (coerceResultIsBitVector(parts.get(2), closRegistry)) {
+		if (isBitVectorResultType(parts.get(2), quotedSymbolName(parts.get(2)))) {
 			// A bit-vector result builds the stamped general array, not the T vector
 			// the family collapse above would answer: atomic 'bit-vector (or the
 			// simple- spelling) and any vector-family compound spelling a bit element.
@@ -41989,8 +41984,8 @@ public final class LispMacroExpander {
 			return coerceToLiteralType(parts.get(1), literal, compilePresent);
 		}
 		if (type == null && !(parts.get(2) instanceof LispString)) {
-			return expandComputedCoerce(parts.get(1), parts.get(2), arraysExist, helpersPresent, aliasResolverPresent,
-					closRegistry, compilePresent, concatenatePresent);
+			return expandComputedCoerce(parts.get(1), parts.get(2), arraysExist, helpersPresent, defined,
+					compilePresent);
 		}
 		if (helpersPresent) {
 			// The helper is a one-argument function, so the call IS the one-shot
@@ -42116,14 +42111,12 @@ public final class LispMacroExpander {
 	 * @param typeForm the result-type expression
 	 * @param arraysExist whether a general array can exist in this program
 	 * @param helpersPresent whether the program defines the shared conversions
-	 * @param aliasResolverPresent whether the shared alias resolver defun is present
-	 * @param closRegistry the live registry for the interpreter's inline resolution
+	 * @param defined whether the program defines a runtime function of the given name
 	 * @param compilePresent whether {@code compile} is callable (the function arm)
 	 * @return the expanded expression
 	 */
 	private static LispVal expandComputedCoerce(LispVal valueForm, LispVal typeForm, boolean arraysExist,
-			boolean helpersPresent, boolean aliasResolverPresent, @Nullable ClosRegistry closRegistry,
-			boolean compilePresent, boolean concatenatePresent) {
+			boolean helpersPresent, java.util.function.Predicate<String> defined, boolean compilePresent) {
 		LispSymbol x = new LispSymbol("__coerce_x");
 		LispSymbol spec = new LispSymbol("__coerce_spec");
 		LispSymbol t = new LispSymbol("__coerce_t");
@@ -42144,31 +42137,29 @@ public final class LispMacroExpander {
 				identity);
 		LispVal toGeneralVector = helpersPresent ? listToCons(List.of(new LispSymbol(LispNames.SEQ_TO_VECTOR), x))
 				: coerceToVectorBody(x, true);
-		// A compound spec carries an element type only the value can tell: the
-		// #'concatenate wrapper dispatches over it, packed or general. Where the wrapper
-		// is absent no packed vector can be asked for
-		// (ConcatenateForms.convertsToPackedAtRunTime).
-		LispVal toVector = concatenatePresent
-				? makeIf(callOf(LispNames.CONSP, spec),
-						listToCons(List.of(new LispSymbol(LispNames.FUNCALL),
-								listToCons(List.of(new LispSymbol(LispNames.FUNCTION),
-										new LispSymbol(LispNames.CONCATENATE))),
-								spec, x)),
-						toGeneralVector)
-				: toGeneralVector;
 		LispVal toString = helpersPresent ? listToCons(List.of(new LispSymbol(LispNames.SEQ_TO_STRING), x))
 				: coerceToStringBody(x, arraysExist);
 		LispVal toList = helpersPresent ? listToCons(List.of(new LispSymbol(LispNames.SEQ_TO_LIST), x))
 				: coerceToListBody(x, arraysExist);
-		LispVal vectorArm = makeIf(memberOfTypeNames(t, "VECTOR", "SIMPLE-VECTOR", "ARRAY", "SIMPLE-ARRAY"), toVector,
-				functionArm);
+		// A compound spec carries an element type only the value can tell, which
+		// %make-array-et dispatches over; where the prelude spliced none no packed
+		// vector can be asked for (buildsVectorOfComputedType).
+		LispVal toVector = toGeneralVector;
+		if (defined.test(LispNames.MAKE_ARRAY_ET_INTERNAL)) {
+			LispSymbol elements = new LispSymbol("__coerce_l");
+			toVector = makeIf(callOf(LispNames.CONSP, spec),
+					makeLet(elements.name(), toList, vectorOfElementType(elements, elementTypeOf(spec, defined))),
+					toGeneralVector);
+		}
+		LispVal vectorArm = makeIf(memberOfTypeNames(t, "VECTOR", "SIMPLE-VECTOR", "ARRAY", "SIMPLE-ARRAY"),
+				sizedSequence(toVector, spec, defined), functionArm);
 		// A computed designator means what the literal one means: an atomic
 		// bit-vector spelling builds the stamped array, like the literal arm above,
 		// and so does a computed COMPOUND spelling with a bit element
-		// ((vector bit) held in a variable -- the mirror of coerceResultIsBitVector).
+		// ((vector bit) held in a variable -- the mirror of isBitVectorResultType).
 		// The element is read out of the held value: (cadr spec) naming bit under a
 		// vector-family head.
-		LispVal bitElement = callOf(LispNames.CAR, callOf(LispNames.CDR, spec));
+		LispVal bitElement = elementTypeOf(spec, defined);
 		LispVal bitElementIsBit = mvCall(LispNames.MEMBER, bitElement,
 				listToCons(List.of(new LispSymbol(LispNames.QUOTE), listToCons(List.of(new LispSymbol("BIT"))))));
 		LispVal bitCompound = listToCons(List.of(new LispSymbol(LispNames.AND),
@@ -42176,14 +42167,15 @@ public final class LispMacroExpander {
 				callOf(LispNames.CONSP, callOf(LispNames.CDR, spec)), bitElementIsBit));
 		LispVal bitTest = listToCons(List.of(new LispSymbol(LispNames.OR),
 				memberOfTypeNames(t, "BIT-VECTOR", "SIMPLE-BIT-VECTOR"), bitCompound));
-		LispVal bitVectorArm = makeIf(bitTest, coerceToBitVectorBody(x), vectorArm);
+		LispVal bitVectorArm = makeIf(bitTest, sizedSequence(coerceToBitVectorBody(x), spec, defined), vectorArm);
 		// The SIMPLE- string designators take the same conversion, then narrow the
 		// "already of the result type" answer to the simple strings -- a computed
 		// designator means what the literal one means (.kb/declarations-type-checks.md).
 		LispVal toSimpleString = makeIf(callOf(LispNames.STRINGP, x), stringIdentityOrCopy(x, true), toString);
-		LispVal simpleStringArm = makeIf(memberOfTypeNames(t, "SIMPLE-STRING", "SIMPLE-BASE-STRING"), toSimpleString,
-				bitVectorArm);
-		LispVal stringArm = makeIf(memberOfTypeNames(t, "STRING", "BASE-STRING"), toString, simpleStringArm);
+		LispVal simpleStringArm = makeIf(memberOfTypeNames(t, "SIMPLE-STRING", "SIMPLE-BASE-STRING"),
+				sizedSequence(toSimpleString, spec, defined), bitVectorArm);
+		LispVal stringArm = makeIf(memberOfTypeNames(t, "STRING", "BASE-STRING"),
+				sizedSequence(toString, spec, defined), simpleStringArm);
 		LispVal listArm = makeIf(memberOfTypeNames(t, "LIST", "CONS"), toList, stringArm);
 		// A computed designator naming COMPLEX answers the canonical value (a real
 		// demotes when exact, like the literal arm); REAL answers a real as is and
@@ -42198,29 +42190,65 @@ public final class LispMacroExpander {
 		LispVal head = makeIf(callOf(LispNames.CONSP, spec), callOf(LispNames.CAR, spec), spec);
 		// A designator naming a user deftype is resolved into spec BEFORE the head is
 		// read, so an alias of a SEQUENCE type reaches its family arm rather than the
-		// "already of that type" fall-through. Both shapes bind one extra variable only
-		// when the program has an alias to resolve, so every other program expands to
-		// exactly what it did before.
-		List<LispVal> bindingList = new java.util.ArrayList<>();
-		bindingList.add(listToCons(List.of(x, valueForm)));
-		if (aliasResolverPresent) {
-			bindingList.add(listToCons(List.of(spec, mvCall(LispNames.DEFTYPE_ALIAS_RUNTIME, typeForm))));
-		}
-		else if (closRegistry != null
-				&& deftypeAliasResolution(new LispSymbol("__coerce_spec0"), closRegistry) != null) {
-			// The interpreter: no injected defun to call, so the resolution is spelled
-			// inline over a first binding of the raw designator.
-			LispSymbol raw = new LispSymbol("__coerce_spec0");
-			bindingList.add(listToCons(List.of(raw, typeForm)));
-			bindingList.add(listToCons(
-					List.of(spec, java.util.Objects.requireNonNull(deftypeAliasResolution(raw, closRegistry)))));
-		}
-		else {
-			bindingList.add(listToCons(List.of(spec, typeForm)));
-		}
-		bindingList.add(listToCons(List.of(t, head)));
-		LispVal bindings = listToCons(bindingList);
+		// "already of that type" fall-through.
+		LispVal bindings = listToCons(List.of(listToCons(List.of(x, valueForm)),
+				listToCons(List.of(spec,
+						defined.test(LispNames.DEFTYPE_ALIAS_RUNTIME)
+								? mvCall(LispNames.DEFTYPE_ALIAS_RUNTIME, typeForm) : typeForm)),
+				listToCons(List.of(t, head))));
 		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), bindings, body));
+	}
+
+	/**
+	 * The element type of the vector type {@code spec} holds, a cons, for
+	 * {@code %make-array-et}: an element type naming a {@code deftype} is read through
+	 * the program's resolver of those.
+	 */
+	private static LispVal elementTypeOf(LispSymbol spec, java.util.function.Predicate<String> defined) {
+		LispVal elementType = callOf(LispNames.CAR, callOf(LispNames.CDR, spec));
+		return defined.test(LispNames.MAKE_ARRAY_ET_ALIAS_INTERNAL)
+				? callOf(LispNames.MAKE_ARRAY_ET_ALIAS_INTERNAL, elementType) : elementType;
+	}
+
+	/** {@code %make-array-et}'s vector of an element type, filled from a list. */
+	private static LispVal vectorOfElementType(LispSymbol list, LispVal elementType) {
+		return filledFromList(list, mvCall(LispNames.MAKE_ARRAY_ET_INTERNAL, callOf(LispNames.LENGTH, list),
+				elementType, LispNil.INSTANCE, LispNil.INSTANCE));
+	}
+
+	/**
+	 * A sequence built to a type known at run time, checked against the length the type
+	 * spells where the program defines the check
+	 * ({@link LispNames#SIZED_SEQUENCE_INTERNAL}): the prelude splices it where such a
+	 * type can spell one ({@link #spellsSequenceLength}).
+	 * @param sequence the form building the sequence
+	 * @param type the variable holding the type, a {@code deftype} resolved
+	 * @param defined whether the program defines a runtime function of the given name
+	 * @return the form
+	 */
+	public static LispVal sizedSequence(LispVal sequence, LispSymbol type,
+			java.util.function.Predicate<String> defined) {
+		return defined.test(LispNames.SIZED_SEQUENCE_INTERNAL)
+				? mvCall(LispNames.SIZED_SEQUENCE_INTERNAL, type, sequence) : sequence;
+	}
+
+	/**
+	 * A sequence built to a literal type, checked against the length the type spells: the
+	 * type-error over the length it has, SBCL's report for {@code make-sequence}.
+	 * @param sequence the form building the sequence
+	 * @param length the length, or -1 where the type spells none
+	 * @return the form, itself without a length
+	 */
+	public static LispVal sizedSequence(LispVal sequence, int length) {
+		if (length < 0) {
+			return sequence;
+		}
+		LispSymbol result = new LispSymbol("__seq_result");
+		LispVal actual = callOf(LispNames.LENGTH, result);
+		LispVal size = new LispInteger(length);
+		return makeLet(result.name(), sequence,
+				makeIf(mvCall(LispNames.EQ, actual, size), result, mvCall(LispNames.OPERAND_TYPE_ERROR_INTERNAL, actual,
+						LispNil.INSTANCE, quoteOf(listToCons(List.of(new LispSymbol(LispNames.EQL), size))))));
 	}
 
 	/** {@code (member sym '(NAME...))} over type-designator names. */
@@ -42854,47 +42882,6 @@ public final class LispMacroExpander {
 		LispVal loop = listToCons(List.of(new LispSymbol(LispNames.DO), doBindings, endClause, store));
 		return listToCons(
 				List.of(new LispSymbol(LispNames.LET), listToCons(List.of(listToCons(List.of(v, make)))), loop));
-	}
-
-	/**
-	 * Whether a {@code coerce} result-type form designates a bit vector: the atomic
-	 * {@code 'bit-vector} / {@code 'simple-bit-vector} spellings, or a vector-family
-	 * compound spelling a {@code bit} element ({@code (vector bit)}, {@code (array bit
-	 * dims)}, ...). A {@code (bit-vector n)} spelling takes no element argument -- its
-	 * head alone decides. A user {@code deftype} alias in the element position resolves
-	 * first, the way {@code makeArrayTypeTest} reads one.
-	 * @param typeForm the result-type argument as written
-	 * @param closRegistry the registry whose {@code deftype} table resolves an element
-	 * alias, or null for the built-in spellings only
-	 * @return whether the coercion must build a bit vector
-	 */
-	private static boolean coerceResultIsBitVector(LispVal typeForm, @Nullable ClosRegistry registry) {
-		if (!(typeForm instanceof LispCons quoted) || !(quoted.car() instanceof LispSymbol q)
-				|| !LispNames.QUOTE.equals(q.name()) || !(quoted.cdr() instanceof LispCons rest)) {
-			return false;
-		}
-		LispVal designator = rest.car();
-		if (designator instanceof LispSymbol sym) {
-			String member = plainTypeName(sym);
-			return "BIT-VECTOR".equals(member) || "SIMPLE-BIT-VECTOR".equals(member);
-		}
-		if (!(designator instanceof LispCons spec) || !(spec.car() instanceof LispSymbol head)
-				|| !(spec.cdr() instanceof LispCons args)) {
-			return false;
-		}
-		String h = plainTypeName(head);
-		if ("BIT-VECTOR".equals(h) || "SIMPLE-BIT-VECTOR".equals(h)) {
-			return true;
-		}
-		boolean vectorFamily = "VECTOR".equals(h) || "ARRAY".equals(h) || "SIMPLE-ARRAY".equals(h);
-		if (!vectorFamily) {
-			return false;
-		}
-		LispVal element = resolveElementTypeAlias(args.car(), registry);
-		if (element == null) {
-			element = args.car();
-		}
-		return element instanceof LispSymbol sym && "BIT".equals(canonicalElementTypeName(sym));
 	}
 
 	/**
@@ -43852,19 +43839,23 @@ public final class LispMacroExpander {
 	 * Whether the program makes a sequence of a type it reads at run time, through
 	 * {@link LispNames#DEFTYPE_ALIAS_RUNTIME}: a conversion of a computed type
 	 * ({@link #buildsSequenceOfComputedType}), a {@code make-sequence} of one
-	 * ({@link #makesSequenceOfComputedType}), {@code #'map}, or a {@code map} among the
-	 * forms it runs, which is a call of that function.
+	 * ({@link #makesSequenceOfComputedType}), {@code #'map} or {@code #'concatenate},
+	 * which a call of a computed type is, or a {@code map} among the forms it runs, which
+	 * is a call of that function.
 	 * @param program the top-level forms
 	 * @param census the program's census
 	 * @return whether it does
 	 */
 	private static boolean readsSequenceTypesAtRunTime(List<LispVal> program, SymbolCensus census) {
 		boolean maps = census.holds(LispNames.MAP);
-		if (!maps && !census.holds(LispNames.LIST_AS_SEQUENCE_INTERNAL) && !census.holds(LispNames.MAKE_SEQUENCE)) {
+		if (!maps && !census.holds(LispNames.LIST_AS_SEQUENCE_INTERNAL) && !census.holds(LispNames.MAKE_SEQUENCE)
+				&& !census.holds(LispNames.CONCATENATE)) {
 			return false;
 		}
-		return countSites(program, cons -> buildsSequenceOfComputedType(cons) || makesSequenceOfComputedType(cons)
-				|| takesFunction(cons, LispNames.MAP)) > 0 || maps && runsFormsAtRunTime(program);
+		return countSites(program,
+				cons -> buildsSequenceOfComputedType(cons) || makesSequenceOfComputedType(cons)
+						|| takesFunction(cons, LispNames.MAP) || takesFunction(cons, LispNames.CONCATENATE)) > 0
+				|| maps && runsFormsAtRunTime(program);
 	}
 
 	/**
@@ -43890,23 +43881,86 @@ public final class LispMacroExpander {
 		return countSites(forms, LispMacroExpander::buildsVectorOfComputedType) > 0;
 	}
 
-	// A make-sequence or a map of a computed type, #'map, or a merge -- a function,
-	// whose type is computed whatever the call spells -- to anything but a name of
-	// lists, strings or general vectors.
+	// A make-sequence, map, concatenate or coerce of a computed type, one of those
+	// taken as a function, or a merge -- a function, whose type is computed whatever the
+	// call spells -- to anything but a name of lists, strings or general vectors.
 	private static boolean buildsVectorOfComputedType(LispCons cons) {
-		if (makesSequenceOfComputedType(cons) || takesFunction(cons, LispNames.MAP)
-				|| takesFunction(cons, LispNames.MERGE)) {
-			return true;
-		}
 		if (!(cons.car() instanceof LispSymbol op) || !(cons.cdr() instanceof LispCons args)) {
 			return false;
 		}
-		if (LispNames.MAP.equals(op.unqualifiedName())) {
-			return literalTypeSpecifier(args.car()) == null;
+		return switch (op.unqualifiedName()) {
+			case LispNames.FUNCTION -> args.car() instanceof LispSymbol named && switch (named.unqualifiedName()) {
+				case LispNames.MAKE_SEQUENCE, LispNames.MAP, LispNames.MERGE, LispNames.CONCATENATE, LispNames.COERCE ->
+					true;
+				default -> false;
+			};
+			case LispNames.MAKE_SEQUENCE -> computesSequenceType(cons);
+			case LispNames.MAP, LispNames.CONCATENATE -> literalTypeSpecifier(args.car()) == null;
+			case LispNames.COERCE -> args.cdr() instanceof LispCons type && literalTypeSpecifier(type.car()) == null;
+			case LispNames.MERGE -> !(literalTypeSpecifier(args.car()) instanceof LispSymbol name
+					&& GENERAL_SEQUENCE_TYPES.contains(plainTypeName(name)));
+			default -> false;
+		};
+	}
+
+	/**
+	 * Whether a type of the program's data can spell a length: a sequence type in a
+	 * quoted datum, a {@code deftype}'s expansion included, that has one
+	 * ({@link LispNames#sequenceTypeLength}), or a list built of such a type's head.
+	 * @param forms the forms, their names resolved or not
+	 * @return whether one can
+	 */
+	public static boolean spellsSequenceLength(List<LispVal> forms) {
+		for (LispVal form : forms) {
+			if (spellsSequenceLength(form, false)) {
+				return true;
+			}
 		}
-		return LispNames.MERGE.equals(op.unqualifiedName())
-				&& !(literalTypeSpecifier(args.car()) instanceof LispSymbol name
-						&& GENERAL_SEQUENCE_TYPES.contains(plainTypeName(name)));
+		return false;
+	}
+
+	private static boolean spellsSequenceLength(LispVal form, boolean data) {
+		while (form instanceof LispCons cons) {
+			if (data ? LispNames.sequenceTypeLength(cons) >= 0 : listsSequenceLength(cons)) {
+				return true;
+			}
+			if (!data && cons.car() instanceof LispSymbol quote && LispNames.isQuote(quote.name())) {
+				return cons.cdr() instanceof LispCons datum && spellsSequenceLength(datum.car(), true);
+			}
+			if (spellsSequenceLength(cons.car(), data)) {
+				return true;
+			}
+			form = cons.cdr();
+		}
+		return false;
+	}
+
+	// (list 'vector t n), as `(vector t ,n) reads, or a list of such a head whose rest
+	// is not written there: (append (list 'vector) rest).
+	private static boolean listsSequenceLength(LispCons cons) {
+		if (!(cons.car() instanceof LispSymbol op) || !(cons.cdr() instanceof LispCons args)
+				|| !(literalTypeSpecifier(args.car()) instanceof LispSymbol head)) {
+			return false;
+		}
+		boolean list = LispNames.LIST.equals(op.unqualifiedName());
+		if (!list && !LispNames.CONS.equals(op.unqualifiedName())
+				&& !LispNames.LIST_STAR.equals(op.unqualifiedName())) {
+			return false;
+		}
+		int at = switch (plainTypeName(head)) {
+			case "VECTOR", "ARRAY", "SIMPLE-ARRAY" -> 1;
+			case "STRING", "SIMPLE-STRING", "BASE-STRING", "SIMPLE-BASE-STRING", "SIMPLE-VECTOR", "BIT-VECTOR",
+					"SIMPLE-BIT-VECTOR" ->
+				0;
+			default -> -1;
+		};
+		if (at < 0 || !list || !(args.cdr() instanceof LispCons rest)) {
+			return at >= 0;
+		}
+		LispVal size = at == 0 ? rest.car() : rest.cdr() instanceof LispCons more ? more.car() : LispNil.INSTANCE;
+		LispVal literal = literalTypeSpecifier(size);
+		return literal == null || LispNames.sequenceTypeLength(
+				listToCons(at == 0 ? List.of(head, literal) : List.of(head, LispTrue.INSTANCE, literal))) >= 0;
 	}
 
 	/** The names of a sequence type that ask for no packed vector. */
@@ -43938,16 +43992,19 @@ public final class LispMacroExpander {
 	 * The vector is {@code %make-array-et}'s of the element type, filled, where the
 	 * program has that dispatch -- the prelude splices it where a type can name a packed
 	 * element type ({@link #buildsVectorOfComputedType}) -- and elsewhere a general one,
-	 * or one of bits. With {@code namesAsData}, {@code __las_h} is the length of the
-	 * {@code member} tail of the head in one quoted list of the thirteen names, which the
-	 * tests compare: half the bytes where the module holds those names as data already,
-	 * more where it does not ({@code .kb/seq-conversion-runtime.md}).
+	 * or one of bits; it and the string are checked against the length the type spells
+	 * ({@link #sizedSequence(LispVal, LispSymbol, java.util.function.Predicate)}). With
+	 * {@code namesAsData}, {@code __las_h} is the length of the {@code member} tail of
+	 * the head in one quoted list of the thirteen names, which the tests compare: half
+	 * the bytes where the module holds those names as data already, more where it does
+	 * not ({@code .kb/seq-conversion-runtime.md}).
 	 * @param cons the form
 	 * @param defined whether the program defines a runtime function of the given name:
 	 * {@link LispNames#DEFTYPE_ALIAS_RUNTIME}, without which it spells no {@code deftype}
 	 * of a sequence type and the type is read as it is,
-	 * {@link LispNames#MAKE_ARRAY_ET_INTERNAL} and
-	 * {@link LispNames#MAKE_ARRAY_ET_ALIAS_INTERNAL}
+	 * {@link LispNames#MAKE_ARRAY_ET_INTERNAL},
+	 * {@link LispNames#MAKE_ARRAY_ET_ALIAS_INTERNAL} and
+	 * {@link LispNames#SIZED_SEQUENCE_INTERNAL}
 	 * @param bitVectorsExist whether an array of this program can be stamped {@code bit};
 	 * without it a bit vector is the general vector every array is
 	 * @param namesAsData whether to look the head up in a quoted list
@@ -43995,21 +44052,17 @@ public final class LispMacroExpander {
 			ofNull = isOneOf(head, "NULL");
 		}
 		bindings.add(listToCons(List.of(head, headOf)));
-		LispVal second = callOf(LispNames.CAR, callOf(LispNames.CDR, spec));
+		LispVal elementType = elementTypeOf(spec, defined);
 		LispVal vector;
 		if (defined.test(LispNames.MAKE_ARRAY_ET_INTERNAL)) {
-			LispVal elementType = makeIf(compound, second, LispTrue.INSTANCE);
-			if (defined.test(LispNames.MAKE_ARRAY_ET_ALIAS_INTERNAL)) {
-				elementType = callOf(LispNames.MAKE_ARRAY_ET_ALIAS_INTERNAL, elementType);
-			}
-			vector = filledFromList(list, mvCall(LispNames.MAKE_ARRAY_ET_INTERNAL, callOf(LispNames.LENGTH, list),
-					makeIf(ofBits, quoteOf(LispNames.BIT), elementType), LispNil.INSTANCE, LispNil.INSTANCE));
+			vector = vectorOfElementType(list,
+					makeIf(ofBits, quoteOf(LispNames.BIT), makeIf(compound, elementType, LispTrue.INSTANCE)));
 		}
 		else {
 			vector = coerceTo(list, "VECTOR");
 			if (bitVectorsExist) {
 				LispVal bitElements = mvCall(LispNames.AND, compound,
-						mvCall(LispNames.EQ_GENERAL, second, quoteOf(LispNames.BIT)));
+						mvCall(LispNames.EQ_GENERAL, elementType, quoteOf(LispNames.BIT)));
 				vector = makeIf(mvCall(LispNames.OR, ofBits, bitElements), coerceListToBitVector(list), vector);
 			}
 		}
@@ -44017,7 +44070,8 @@ public final class LispMacroExpander {
 		LispVal nothing = makeIf(mvCall(LispNames.OR, list, callOf(LispNames.NOT, ofNull)), noSequence,
 				LispNil.INSTANCE);
 		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), listToCons(bindings),
-				makeIf(ofVector, vector, makeIf(ofString, coerceTo(list, "STRING"), makeIf(ofList, list, nothing)))));
+				makeIf(ofVector, sizedSequence(vector, spec, defined), makeIf(ofString,
+						sizedSequence(coerceTo(list, "STRING"), spec, defined), makeIf(ofList, list, nothing)))));
 	}
 
 	/**
@@ -44092,13 +44146,13 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Whether a quoted {@code map}/{@code make-sequence} result-type form designates a
-	 * bit vector without consulting a deftype registry: the atomic {@code 'bit-vector} /
-	 * {@code 'simple-bit-vector} spellings (package qualifier ignored), a
-	 * {@code (bit-vector n)} head, or a vector-family compound spelling a {@code bit}
-	 * element ({@code '(vector bit)}, ...). The {@code atomicName} already carries the
-	 * qualifier-stripped atomic spelling when the form is one (null otherwise), so the
-	 * atomic test is a string compare.
+	 * Whether a quoted {@code map}/{@code coerce}/{@code make-sequence} result-type form
+	 * designates a bit vector, its {@code deftype}s resolved: the atomic
+	 * {@code 'bit-vector} / {@code 'simple-bit-vector} spellings (package qualifier
+	 * ignored), a {@code (bit-vector n)} head, or a vector-family compound spelling a
+	 * {@code bit} element ({@code '(vector bit)}, ...). The {@code atomicName} already
+	 * carries the qualifier-stripped atomic spelling when the form is one (null
+	 * otherwise), so the atomic test is a string compare.
 	 * @param form the result-type argument as written
 	 * @param atomicName the qualifier-stripped atomic spelling, or null
 	 * @return whether the sequence must build a bit vector
@@ -50832,7 +50886,56 @@ public final class LispMacroExpander {
 		for (LispVal expr : program) {
 			mask |= makeArrayElementTypeCodes(expr, registry);
 		}
-		return mask;
+		// A result type computed at run time can be any the program's data names.
+		int bit = 1 << ArrayElementTypes.BIT;
+		return (mask & bit) == 0 && namesBitVectors(program, registry) && buildsVectorOfComputedType(program)
+				? mask | bit : mask;
+	}
+
+	// Whether a deftype's expansion or a quoted datum holds a name a bit vector's type is
+	// spelled with.
+	private static boolean namesBitVectors(List<LispVal> program, @Nullable ClosRegistry registry) {
+		if (registry != null && (registry.deftypeNames()
+			.stream()
+			.map(registry::findDeftype)
+			.anyMatch(expansion -> namesInData(expansion, true, BIT_VECTOR_TYPE_NAMES))
+				|| registry.deftypeInstances()
+					.stream()
+					.anyMatch(instance -> namesInData(instance.expansion(), true, BIT_VECTOR_TYPE_NAMES)))) {
+			return true;
+		}
+		return namesInData(program, BIT_VECTOR_TYPE_NAMES);
+	}
+
+	/** The names a bit vector's type is spelled with. */
+	private static final Set<String> BIT_VECTOR_TYPE_NAMES = Set.of("BIT", "BIT-VECTOR", "SIMPLE-BIT-VECTOR");
+
+	/**
+	 * Whether a quoted datum of the program holds one of the type names.
+	 * @param forms the forms, their names resolved or not
+	 * @param names the unqualified names
+	 * @return whether one does
+	 */
+	public static boolean namesInData(List<LispVal> forms, Set<String> names) {
+		for (LispVal form : forms) {
+			if (namesInData(form, false, names)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean namesInData(@Nullable LispVal form, boolean data, Set<String> names) {
+		LispVal node = form;
+		boolean quoted = data;
+		while (node instanceof LispCons cons) {
+			if (namesInData(cons.car(), quoted, names)) {
+				return true;
+			}
+			quoted |= cons.car() instanceof LispSymbol quote && LispNames.isQuote(quote.name());
+			node = cons.cdr();
+		}
+		return quoted && node instanceof LispSymbol sym && names.contains(plainTypeName(sym));
 	}
 
 	private static int makeArrayElementTypeCodes(LispVal val, @Nullable ClosRegistry registry) {
@@ -54567,10 +54670,11 @@ public final class LispMacroExpander {
 	 * Expands {@code (make-sequence 'TYPE size &key initial-element)} onto the
 	 * constructor of what the type names, a {@code deftype} read through to its
 	 * expansion: {@code make-string}, {@code make-list}, or {@code make-array} of the
-	 * element type the type spells. A type naming no list, string or vector is the
-	 * operator's {@code SEQUENCE} type-error over it, signalled where the call runs. A
-	 * computed type goes through the first-class function, which reads it there
-	 * ({@link #computesMakeSequenceType} tells the compilers' gate).
+	 * element type the type spells, its length checked against one the type spells. A
+	 * type naming no list, string or vector is the operator's {@code SEQUENCE} type-error
+	 * over it, signalled where the call runs. A computed type goes through the
+	 * first-class function, which reads it there ({@link #computesMakeSequenceType} tells
+	 * the compilers' gate).
 	 * @param cons the make-sequence expression
 	 * @param registry the registry holding the {@code deftype} expansions, or null
 	 * @return the expanded expression
@@ -54592,9 +54696,13 @@ public final class LispMacroExpander {
 			return listToCons(call);
 		}
 		LispVal type = literalSequenceType(parts.get(1), registry);
+		int length = LispNames.sequenceTypeLength(type);
+		if (parts.get(2) instanceof LispInteger size && size.value() == length) {
+			length = -1;
+		}
 		LispVal array = arrayOfSequenceType(type, parts, registry);
 		if (array != null) {
-			return array;
+			return sizedSequence(array, length);
 		}
 		List<LispVal> arguments = parts.subList(2, parts.size());
 		String name = typeHeadName(type);
@@ -54603,7 +54711,7 @@ public final class LispMacroExpander {
 			List<LispVal> call = new java.util.ArrayList<>();
 			call.add(new LispSymbol(list ? LispNames.MAKE_LIST : LispNames.MAKE_STRING));
 			call.addAll(arguments);
-			return checkedListResult(listToCons(call), name);
+			return sizedSequence(checkedListResult(listToCons(call), name), length);
 		}
 		// The arguments run first, as a function's do.
 		List<LispVal> refused = new java.util.ArrayList<>();
@@ -54668,17 +54776,18 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * A result type as a function building its sequence at run time reads it: a
-	 * {@code deftype} followed to what it names, and so a vector's element type.
+	 * What a type names: a {@code deftype} followed to its expansion, and so a vector's
+	 * element type.
 	 * @param type the type
 	 * @param registry the registry holding the {@code deftype} expansions, or null
-	 * @return the type spelled out
+	 * @return the type spelled out, {@code type} itself where it names no {@code deftype}
 	 */
 	public static LispVal sequenceTypeNamed(LispVal type, @Nullable ClosRegistry registry) {
 		LispVal named = registry == null ? type : followDeftypeHops(type, registry);
 		LispVal elementType = LispNames.packedVectorElementType(named);
 		LispVal spelled = resolveElementTypeAlias(elementType, registry);
-		if (spelled == null || !(named instanceof LispCons spec && spec.cdr() instanceof LispCons rest)) {
+		if (spelled == null || spelled == elementType
+				|| !(named instanceof LispCons spec && spec.cdr() instanceof LispCons rest)) {
 			return named;
 		}
 		return new LispCons(spec.car(), new LispCons(spelled, rest.cdr()));
@@ -57112,31 +57221,32 @@ public final class LispMacroExpander {
 	 * Follows a deftype expansion to the end of its chain -- an alias NAME to the
 	 * specifier it names, a compound specifier headed by a parameterized deftype to what
 	 * its body computed -- so the run-time resolver answers in one hop. Bounded like
-	 * {@link #resolveElementTypeAlias}, which is what makes a self-referential deftype
-	 * terminate.
+	 * {@link #resolveElementTypeAlias}: a chain that comes back to itself names nothing,
+	 * and is the type as given.
 	 */
-	private static LispVal followDeftypeHops(LispVal spec, ClosRegistry registry) {
+	private static LispVal followDeftypeHops(LispVal type, ClosRegistry registry) {
+		LispVal spec = type;
 		for (int hop = 0; hop < ELEMENT_TYPE_ALIAS_HOPS; hop++) {
 			LispVal next;
 			if (spec instanceof LispSymbol sym) {
 				next = registry.findDeftype(sym.name());
 				if (next instanceof LispSymbol self
 						&& ClosRegistry.normalize(self.name()).equals(ClosRegistry.normalize(sym.name()))) {
-					break;
+					return spec;
 				}
 			}
 			else if (spec instanceof LispCons compound) {
 				next = registry.expandDeftypeSpecifier(compound);
 			}
 			else {
-				break;
+				return spec;
 			}
 			if (next == null) {
-				break;
+				return spec;
 			}
 			spec = next;
 		}
-		return spec;
+		return type;
 	}
 
 	/**
