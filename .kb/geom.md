@@ -35,9 +35,6 @@ program that calls none. Nothing else here may do I/O.
 - **Trap -- a library-internal helper may not be named `%make-<class>`.** `expandDefclass` generates
   constructors as `PKG::%make-<member>`, so a hand-written `geom::%make-solid` SILENTLY replaced
   `geom:solid`'s constructor. The builder is `geom::%build-solid`.
-- **Ordering seam:** the printing operators route BEFORE evaluating the argument, so the first
-  `(print (geom:box ...))` of a session must load geom first -- `LispEvaluator.referencesGeom`, the
-  twin of the torch pre-load beside it.
 
 ## The type model
 

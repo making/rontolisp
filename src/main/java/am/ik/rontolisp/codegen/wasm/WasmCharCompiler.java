@@ -110,9 +110,17 @@ final class WasmCharCompiler {
 		ctx.writer.write(Instruction.SET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(slot);
 		LispCons compoundType = form.compoundType();
-		if (compoundType != null) {
+		LispVal typeForm = form.typeForm();
+		if (compoundType != null || typeForm != null) {
 			// A compound type is the report's own, printed and carried as it is: the
 			// compound landing under the operator's row.
+			int typeSlot = -1;
+			if (typeForm != null) {
+				WasmExprCompiler.compileExpr(typeForm, ctx);
+				typeSlot = ctx.allocTemp();
+				ctx.writer.write(Instruction.SET_LOCAL);
+				ctx.writer.writeUnsignedLeb128(typeSlot);
+			}
 			if (operatorForm != null) {
 				WasmExprCompiler.compileExpr(operatorForm, ctx);
 				WasmEmitHelper.castI31GetS(ctx);
@@ -125,7 +133,17 @@ final class WasmCharCompiler {
 				ctx.writer.write(Instruction.SET_GLOBAL);
 				ctx.writer.writeUnsignedLeb128(ctx.operandOpGlobalIndex);
 			}
-			emitCompoundLanding(ctx, slot, compoundType);
+			if (compoundType != null) {
+				emitCompoundLanding(ctx, slot, compoundType);
+				return;
+			}
+			ctx.writer.write(Instruction.GET_LOCAL);
+			ctx.writer.writeUnsignedLeb128(slot);
+			ctx.writer.write(Instruction.GET_LOCAL);
+			ctx.writer.writeUnsignedLeb128(typeSlot);
+			ctx.writer.write(Instruction.CALL);
+			ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_TYPE_ERR_OF);
+			ctx.writer.write(Instruction.UNREACHABLE);
 			return;
 		}
 		OperandTypes.Kind kind = OperandTypes.Kind.named(java.util.Objects.requireNonNull(form.kind()));

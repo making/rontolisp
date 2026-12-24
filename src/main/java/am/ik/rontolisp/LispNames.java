@@ -2166,6 +2166,14 @@ public final class LispNames {
 	 */
 	public static final String MAKE_ARRAY_ET_ALIAS_INTERNAL = "%MAKE-ARRAY-ET-ALIAS";
 
+	/**
+	 * The {@code %sized-sequence} prelude helper: {@code (%sized-sequence type sequence)}
+	 * answers the sequence, or signals the type-error of one whose length is not the one
+	 * a type known only at run time spells. {@code sequenceTypeLength} is the reading of
+	 * a literal type.
+	 */
+	public static final String SIZED_SEQUENCE_INTERNAL = "%SIZED-SEQUENCE";
+
 	/** The {@code aref} built-in function (array element access). */
 	public static final String AREF = "AREF";
 
@@ -5688,8 +5696,9 @@ public final class LispNames {
 
 	/**
 	 * The {@code print-unreadable-object} macro: a lite expansion writing
-	 * {@code #<[class ]...>} around the body ({@code :type} prints the {@code class-of}
-	 * designator, {@code :identity} is ignored), returning nil.
+	 * {@code #<[type ]...>} around the body (a true {@code :type} writes
+	 * {@link #PRINTED_TYPE_NAME_INTERNAL}, {@code :identity} writes nothing), returning
+	 * nil.
 	 */
 	public static final String PRINT_UNREADABLE_OBJECT = "PRINT-UNREADABLE-OBJECT";
 
@@ -12322,11 +12331,18 @@ public final class LispNames {
 	public static final String PRINT_CASED_FOLD_LEAF_INTERNAL = "%PC-FOLD";
 
 	/**
-	 * The internal {@code (%pc-type-name text)} leaf of {@code print-unreadable-object}'s
-	 * {@code :type}: the type name as {@code write} spells that symbol under the printer
-	 * controls in effect, and the text itself where a program can have none.
+	 * The internal {@code (%pc-type-name text)} leaf of
+	 * {@link #PRINTED_TYPE_NAME_INTERNAL}: the type name as {@code write} spells that
+	 * symbol under the printer controls in effect, and the text itself where a program
+	 * can have none.
 	 */
 	public static final String PRINT_CASED_TYPE_NAME_INTERNAL = "%PC-TYPE-NAME";
+
+	/**
+	 * The internal {@code (%printed-type-name object)} helper (prelude): the name of the
+	 * object's type as {@code print-unreadable-object} writes it under {@code :type}.
+	 */
+	public static final String PRINTED_TYPE_NAME_INTERNAL = "%PRINTED-TYPE-NAME";
 
 	/**
 	 * The internal {@code (%pc-radixed n)} leaf of {@link #PRINT_CASED_WALK_INTERNAL}:
@@ -14823,6 +14839,33 @@ public final class LispNames {
 			default -> false;
 		};
 		return carriesElementType ? rest.car() : null;
+	}
+
+	/**
+	 * The length a SEQUENCE type spells, or -1 when it spells none: {@code (string 2)},
+	 * {@code (simple-vector 2)} and the bit vectors lead with it, {@code (vector T 2)}
+	 * has it after the element type, and {@code (array T (2))} as its one dimension -- an
+	 * integer there is a rank.
+	 * @param designator the type, already unquoted
+	 * @return the length, or -1
+	 */
+	public static int sequenceTypeLength(@org.jspecify.annotations.Nullable LispVal designator) {
+		if (!(designator instanceof LispCons spec) || !(spec.car() instanceof LispSymbol head)
+				|| !(spec.cdr() instanceof LispCons rest)) {
+			return -1;
+		}
+		PackageRegistry.QualifiedName qn = head.qualifiedName();
+		LispVal length = switch (qn == null ? head.name() : qn.member()) {
+			case "STRING", "SIMPLE-STRING", "BASE-STRING", "SIMPLE-BASE-STRING", "SIMPLE-VECTOR", "BIT-VECTOR",
+					"SIMPLE-BIT-VECTOR" ->
+				rest.car();
+			case "VECTOR" -> rest.cdr() instanceof LispCons size ? size.car() : null;
+			case "ARRAY", "SIMPLE-ARRAY" -> rest.cdr() instanceof LispCons dimensions
+					&& dimensions.car() instanceof LispCons only && only.cdr() instanceof LispNil ? only.car() : null;
+			default -> null;
+		};
+		return length instanceof LispInteger n && n.value() >= 0 && n.value() <= Integer.MAX_VALUE ? (int) n.value()
+				: -1;
 	}
 
 	private LispNames() {

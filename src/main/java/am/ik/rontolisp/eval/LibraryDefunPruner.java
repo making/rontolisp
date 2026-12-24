@@ -290,7 +290,8 @@ public final class LibraryDefunPruner {
 		// LispPreludeLibrary selects it by, or the tree-shaker drops the very entry that
 		// pass just spliced.
 		// uiop:with-temporary-file's two expansion callees are the same case: the macro
-		// expands inside the expression compilers, after this walk.
+		// expands inside the expression compilers, after this walk, as
+		// print-unreadable-object does onto %printed-type-name.
 		// %stream-target is the same case twice over: both compile-path stream seams
 		// insert the call inside the expression compilers, and gray.lisp's dispatch
 		// helpers -- which call it -- are spliced after this walk.
@@ -437,15 +438,15 @@ public final class LibraryDefunPruner {
 			LispNames.PRINT_RADIXED_INTERNAL, LispNames.DECIMAL_TEXT_INTERNAL, LispNames.PRINT_NOT_READABLE_INTERNAL,
 			LispNames.PRINT_READABLE_RAW_INTERNAL, LispNames.PRINT_READABLE_LEAF_INTERNAL,
 			LispNames.PRINT_READABLE_INSTANCE_INTERNAL, LispNames.MAKE_ARRAY_ET_INTERNAL,
-			LispNames.MAKE_ARRAY_ET_FP_INTERNAL, LispNames.SYMBOL_IN_PACKAGE_INTERNAL,
-			LispNames.MAKE_HASH_TABLE_BY_TEST_INTERNAL, LispNames.FUNCTION_NAME_INTERNAL,
-			LispNames.FDEFINITION_INTERNAL, LispNames.FMAKUNBOUND_INTERNAL, LispNames.RUNTIME_PACKAGES_INTERNAL,
-			LispNames.DO_SYMBOLS_LIST_INTERNAL, LispNames.PACKAGE_SYMBOLS_WHERE_INTERNAL,
-			LispNames.RUNTIME_MEMBER_FIND_INTERNAL, LispNames.RUNTIME_MEMBER_STATUS_INTERNAL,
-			LispNames.RUNTIME_MEMBER_INTERN_INTERNAL, LispNames.RUNTIME_PACKAGE_READS_P_INTERNAL,
-			LispNames.RUNTIME_PACKAGE_OP_INTERNAL, LispNames.REQUIRE_PACKAGES_INTERNAL,
-			LispNames.PACKAGE_ITERATOR_ENTRIES_INTERNAL, LispNames.NO_SUCH_PACKAGE_INTERNAL,
-			LispNames.CALL_WITH_INPUT_INTERNAL, LispNames.CALL_WITH_OUTPUT_INTERNAL,
+			LispNames.MAKE_ARRAY_ET_FP_INTERNAL, LispNames.SIZED_SEQUENCE_INTERNAL,
+			LispNames.SYMBOL_IN_PACKAGE_INTERNAL, LispNames.MAKE_HASH_TABLE_BY_TEST_INTERNAL,
+			LispNames.FUNCTION_NAME_INTERNAL, LispNames.FDEFINITION_INTERNAL, LispNames.FMAKUNBOUND_INTERNAL,
+			LispNames.RUNTIME_PACKAGES_INTERNAL, LispNames.DO_SYMBOLS_LIST_INTERNAL,
+			LispNames.PACKAGE_SYMBOLS_WHERE_INTERNAL, LispNames.RUNTIME_MEMBER_FIND_INTERNAL,
+			LispNames.RUNTIME_MEMBER_STATUS_INTERNAL, LispNames.RUNTIME_MEMBER_INTERN_INTERNAL,
+			LispNames.RUNTIME_PACKAGE_READS_P_INTERNAL, LispNames.RUNTIME_PACKAGE_OP_INTERNAL,
+			LispNames.REQUIRE_PACKAGES_INTERNAL, LispNames.PACKAGE_ITERATOR_ENTRIES_INTERNAL,
+			LispNames.NO_SUCH_PACKAGE_INTERNAL, LispNames.CALL_WITH_INPUT_INTERNAL, LispNames.CALL_WITH_OUTPUT_INTERNAL,
 			LispNames.FILE_STREAM_REGISTER_INTERNAL, LispNames.FILE_STREAM_RETYPE_INTERNAL,
 			LispNames.OPEN_ELEMENT_ENTRY_INTERNAL, LispNames.FILE_STREAM_ELEMENT_TYPE_INTERNAL,
 			LispNames.FILE_STREAM_FORGET_INTERNAL, LispNames.WIDE_READ_BYTE_INTERNAL,
@@ -457,7 +458,8 @@ public final class LibraryDefunPruner {
 			LispNames.RT_PLAIN_P_INTERNAL, LispNames.RTR_READ_FROM_STRING, LispNames.RTR_END_OF, LispNames.STRING_LT,
 			LispNames.MACRO_FUNCTION, LispNames.OPERATOR_FUNCTION_INTERNAL, LispNames.SET_MACRO_FUNCTION,
 			LispNames.UNBIND_MACRO_INTERNAL, LispNames.SET_COMPILER_MACRO_FUNCTION, LispNames.WRITE,
-			LispNames.FORMAT_DESTINATION_INTERNAL, LispNames.FORMAT_WRITE_INTERNAL);
+			LispNames.FORMAT_DESTINATION_INTERNAL, LispNames.FORMAT_WRITE_INTERNAL,
+			LispNames.PRINTED_TYPE_NAME_INTERNAL);
 
 	private static final List<String> EVAL_TABLE_ENTRIES = List.of(LispNames.EVAL_EXPANSION,
 			LispNames.EVAL_PLACE_EXPANSION, LispNames.EVAL_SPECIAL_LET, LispNames.EVAL_RUN_TIME_MACRO,

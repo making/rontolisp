@@ -874,7 +874,7 @@ public final class ClosRegistry {
 	 * @param size the variable holding its length
 	 * @return the {@code cond} form
 	 */
-	public static LispVal tagStrippedText(LispSymbol text, LispSymbol size) {
+	private static LispVal tagStrippedText(LispSymbol text, LispSymbol size) {
 		LispVal clauses = list(list(LispTrue.INSTANCE, text));
 		for (String tagPrefix : List.of(LispLayout.CLASS_TAG_PREFIX, LispLayout.STRUCT_TAG_PREFIX)) {
 			LispInteger length = new LispInteger(tagPrefix.length());

@@ -14625,6 +14625,16 @@ cases:
       (defmethod print-object ((b clos-u-base) stream)
         (print-unreadable-object (b stream :type t) (princ (clos-u-conn b) stream)))
       (print (list (princ-to-string clos-u-s) (format nil "~a|~s" clos-u-s clos-u-s)))
+      ;; print-unreadable-object evaluates :type, then :identity, once each and before it
+      ;; writes, whichever is spelled first; of two :type options it reads the first.
+      (let ((order nil))
+        (flet ((puo (type)
+                 (with-output-to-string (s)
+                   (print-unreadable-object ('x s :identity (progn (push :identity order) nil)
+                                                  :type (progn (push :type order) type) :type t)
+                     (push :body order)
+                     (write-string "b" s)))))
+          (print (list (puo :any) (puo nil) (reverse order)))))
     expected: |
       (T NIL T)
       (:UNBOUND TAG CLOS-U-BASE)
@@ -14634,6 +14644,7 @@ cases:
       (:MAYBE :NONE)
       (CLOS-U-SUB "c" :POOLED T NIL)
       ("#<CLOS-U-SUB d>" "#<CLOS-U-SUB d>|#<CLOS-U-SUB d>")
+      ("#<SYMBOL b>" "#<b>" (:TYPE :IDENTITY :BODY :TYPE :IDENTITY :BODY))
   - name: clos-print-object-method-defined-below-its-first-use
     sbcl: 'implementation-dependent: #<...> instance printing'
     source: |
@@ -38006,11 +38017,12 @@ cases:
       (defclass itn-puo () ())
       (defmethod print-object ((o itn-puo) s)
         (print-unreadable-object (o s :type t) (write-string "b" s)))
+      (defclass |itn Bar| (itn-puo) ())
       ;; print-unreadable-object :type writes the type's symbol.
       (print (list (make-instance 'itn-puo) (make-instance 'cl-user::itn-here)))
       (print (princ-to-string (make-instance 'cl-user::itn-here)))
       (in-package :cl-user)
-      (print (list (make-instance 'itn-home::itn-puo) (make-instance 'itn-here)))
+      (print (list (make-instance 'itn-home::itn-puo) (make-instance 'itn-home::|itn Bar|) (make-instance 'itn-here)))
       (print (princ-to-string (make-instance 'itn-home::itn-puo)))
       (print (let ((*print-case* :downcase)) (prin1-to-string (make-instance 'itn-here))))
       (in-package :itn-home)
@@ -38029,7 +38041,7 @@ cases:
     expected: |
       (#<ITN-PUO b> #<COMMON-LISP-USER::ITN-HERE>)
       "#<ITN-HERE>"
-      (#<ITN-HOME::ITN-PUO b> #<ITN-HERE>)
+      (#<ITN-HOME::ITN-PUO b> #<ITN-HOME::|itn Bar| b> #<ITN-HERE>)
       "#<ITN-PUO b>"
       "#<itn-here>"
       (#<ITN-OWN> #<ITN-EXPORTED> #S(ITN-STRUCT :A 1))
@@ -42869,6 +42881,8 @@ standalone:
       (defvar *egs* nil)
       (dolist (form '((print-unreadable-object (1 *egs*) (princ "b" *egs*))
                       (print-unreadable-object ((make-instance 'egs-in) *egs* :type t) (princ 5 *egs*))
+                      (print-unreadable-object ('x *egs* :type (car '(t))))
+                      (print-unreadable-object ('x *egs* :type (car nil)) (princ 5 *egs*))
                       (princ "a" *egs*) (prin1 "a" *egs*) (print 5 *egs*) (write 5 :stream *egs*)
                       (write-char #\a *egs*) (write-string "abc" *egs*)
                       (write-string "abc" *egs* :start 1) (write-line "abc" *egs* :end 1)
@@ -42890,6 +42904,8 @@ standalone:
     stdout: |
       (PRINT-UNREADABLE-OBJECT NIL "#<b>")
       (PRINT-UNREADABLE-OBJECT NIL "#<EGS-IN 5>")
+      (PRINT-UNREADABLE-OBJECT NIL "#<SYMBOL>")
+      (PRINT-UNREADABLE-OBJECT NIL "#<5>")
       (PRINC "a" "a")
       (PRIN1 "a" "\"a\"")
       (PRINT 5 "5
@@ -43211,7 +43227,8 @@ standalone:
                          (cons "input-stream-p" (lambda (v) (input-stream-p v)))
                          (cons "output-stream-p" (lambda (v) (output-stream-p v)))
                          (cons "open-stream-p" (lambda (v) (open-stream-p v)))
-                         (cons "print-unreadable-object" (lambda (v) (print-unreadable-object (1 v))))
+                         (cons "print-unreadable-object"
+                               (lambda (v) (print-unreadable-object (1 v :type (princ "t")))))
                          (cons "pprint-newline" (lambda (v) (pprint-newline :linear v)))
                          (cons "make-broadcast-stream" (lambda (v) (make-broadcast-stream v)))
                          (cons "#'write-char" (lambda (v) (funcall #'write-char #\a v)))
@@ -43288,7 +43305,7 @@ standalone:
       ("input-stream-p" "INPUT-STREAM-P: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
       ("output-stream-p" "OUTPUT-STREAM-P: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
       ("open-stream-p" "OPEN-STREAM-P: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
-      ("print-unreadable-object" "WRITE-STRING: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
+      ttt("print-unreadable-object" "WRITE-STRING: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
       ("pprint-newline" "PPRINT-NEWLINE: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
       ("make-broadcast-stream" "The value 3 is not of type (SATISFIES OUTPUT-STREAM-P)" :TYPE-ERROR :TYPE-ERROR)
       ("#'write-char" "WRITE-CHAR: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
@@ -43621,6 +43638,96 @@ standalone:
       (OR LIST VECTOR)
       (0 3)
       (:TYPE-ERROR :TYPE-ERROR :TYPE-ERROR NIL)
+  - name: every-sequence-constructor-reads-its-type-s-element-alias-and-length
+    source: |
+      (deftype el-octet () '(unsigned-byte 8))
+      (deftype el-octets () '(vector (unsigned-byte 8)))
+      (deftype el-bytes () '(simple-array el-octet (*)))
+      (deftype el-octets-of (n) `(vector el-octet ,n))
+      (deftype el-flag () 'bit)
+      (deftype el-glyph () 'character)
+      (deftype el-real () 'double-float)
+      (deftype el-text () 'string)
+      (deftype el-two () '(string 2))
+      (deftype el-pair () 'list)
+      (defun el-line (v) (format t "~S~%" (if (arrayp v) (list v (array-element-type v)) v)))
+      (defun el-coerce (type x) (coerce x type))
+      (defun el-join (type &rest parts) (apply #'concatenate type parts))
+      (defun el-map (type f x) (map type f x))
+      (defun el-merge (type a b) (merge type a b (constantly nil)))
+      (defun el-make (type size) (make-sequence type size))
+      ;; the one answer of every operator, or all of them
+      (defun el-same (values)
+        (if (every (lambda (v) (and (equalp v (car values)) (equal (type-of v) (type-of (car values))))) values)
+            (car values)
+            values))
+      (defmacro el-built (a b &rest types)
+        `(progn
+           ,@(mapcar (lambda (type)
+                       `(el-line (el-same (list (coerce (list ,a ,b) ',type) (el-coerce ',type (list ,a ,b))
+                                                (concatenate ',type (list ,a) (vector ,b)) (el-join ',type (list ,a) (vector ,b))
+                                                (map ',type #'identity (list ,a ,b)) (el-map ',type #'identity (list ,a ,b))
+                                                (merge ',type (list ,a) (list ,b) (constantly nil))
+                                                (el-merge ',type (list ,a) (list ,b))))))
+                     types)))
+      (defmacro el-refused (form)
+        `(handler-case ,form
+           (type-error (e) (list (type-error-datum e) (type-error-expected-type e)))))
+      ;; three elements for a type of two
+      (defmacro el-short (a &rest types)
+        `(progn
+           ,@(mapcar (lambda (type)
+                       `(el-line (el-same (list (el-refused (coerce (list ,a ,a ,a) ',type)) (el-refused (el-coerce ',type (list ,a ,a ,a)))
+                                                (el-refused (concatenate ',type (list ,a) (vector ,a ,a))) (el-refused (el-join ',type (list ,a) (vector ,a ,a)))
+                                                (el-refused (map ',type #'identity (list ,a ,a ,a))) (el-refused (el-map ',type #'identity (list ,a ,a ,a)))
+                                                (el-refused (merge ',type (list ,a) (list ,a ,a) (constantly nil)))
+                                                (el-refused (el-merge ',type (list ,a) (list ,a ,a)))
+                                                (el-refused (make-sequence ',type 3)) (el-refused (el-make ',type 3))))))
+                     types)))
+      (el-built 1 0 (vector el-octet) (simple-array el-octet (*)) el-octets el-bytes (el-octets-of 2) (vector el-flag) (vector bit) bit-vector (vector * 2) el-pair)
+      (el-built #\a #\b (vector el-glyph) el-text el-two)
+      (el-short 1 (vector t 2) (simple-vector 2) (bit-vector 2) (simple-array t (2)) (array (unsigned-byte 8) (2)) (el-octets-of 2) (vector el-flag 2))
+      (el-short #\a (string 2) el-two)
+      ;; an array's integer is its rank
+      (el-line (make-sequence '(array bit 1) 3))
+      ;; an alias of another type is that type too
+      (el-line (list (= 1 (coerce 1 'el-real)) (= 1 (el-coerce 'el-real 1))))
+    stdout: |
+      (#(1 0) (UNSIGNED-BYTE 8))
+      (#(1 0) (UNSIGNED-BYTE 8))
+      (#(1 0) (UNSIGNED-BYTE 8))
+      (#(1 0) (UNSIGNED-BYTE 8))
+      (#(1 0) (UNSIGNED-BYTE 8))
+      (#*10 BIT)
+      (#*10 BIT)
+      (#*10 BIT)
+      (#(1 0) T)
+      (1 0)
+      ("ab" CHARACTER)
+      ("ab" CHARACTER)
+      ("ab" CHARACTER)
+      (3 (EQL 2))
+      (3 (EQL 2))
+      (3 (EQL 2))
+      (3 (EQL 2))
+      (3 (EQL 2))
+      (3 (EQL 2))
+      (3 (EQL 2))
+      (3 (EQL 2))
+      (3 (EQL 2))
+      (#*000 BIT)
+      (T T)
+  - name: a-bit-vector-type-only-data-names-builds-a-bit-vector
+    source: |
+      ;; Standalone: elsewhere a literal makes the program one that has bit arrays.
+      (deftype bo-flag () 'bit)
+      (dolist (type '(list (vector bo-flag) bit-vector))
+        (print (list (coerce '(1 0) type) (concatenate type '(1) '(0)) (map type #'identity '(1 0))
+                     (merge type (list 1) (list 0) (constantly nil)))))
+    stdout: |
+      ((1 0) (1 0) (1 0) (1 0))
+      (#*10 #*10 #*10 #*10)
+      (#*10 #*10 #*10 #*10)
   - name: uncaught-defmethod-lambda-list-refusal
     source: |
       ;; A handler-case anywhere puts the wasm module in EH mode, where an uncaught

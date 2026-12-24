@@ -899,6 +899,27 @@ public final class LispPreludeLibrary {
 				                   (t (list 'simple-array et dims)))))
 				          (t c))))
 				""");
+		// The name print-unreadable-object writes under :type: the designator's text less
+		// its tag prefix (an array's designator stays T). The texts are the raw
+		// conversions', %pc-type-name applying the printer controls to the name. An
+		// unqualified tag prints in bars under prin1, being lowercase, so its name comes
+		// off princ's text; a qualified one keeps its package under prin1 and is the bare
+		// name under princ. The codes: the % behind the bar, then the s and the c of
+		// %struct- and %class-, read by %string-code because a char in spliced Lisp gives
+		// an eval program the array wrappers. print-unreadable-object expands inside the
+		// expression compilers, so the surface form selects the entry
+		// (referencedBySurfaceForm).
+		SOURCES.put(LispNames.PRINTED_TYPE_NAME_INTERNAL, """
+				(defun %printed-type-name (object)
+				  (%pc-type-name
+				   (let* ((d (%class-designator object))
+				          (r (%prin1-to-string d))
+				          (s (cond ((eql (%string-code r 1) 37) (%princ-piece d))
+				                   (*print-escape* r))))
+				     (if s
+				         (%substring s (case (%string-code s 1) (115 8) (99 7) (t 0)) (length s))
+				         (%princ-piece d)))))
+				""");
 		// class-name reads the metaobject's name slot -- index 0 of the seeded
 		// standard-class slot-order contract (ClosRegistry.ensureMopClassesSeeded),
 		// the same read the closer-mop shim's class-name does. Anything but a class is
@@ -1616,6 +1637,25 @@ public final class LispPreludeLibrary {
 		SOURCES.put(LispNames.MAKE_ARRAY_ET_FP_INTERNAL,
 				makeArrayElementTypeDispatch(LispNames.MAKE_ARRAY_ET_FP_INTERNAL, "%maef", " %maef-fp %maef-adj",
 						"\n                     :fill-pointer %maef-fp :adjustable %maef-adj"));
+		// %sized-sequence: what a sequence operator of a computed result type builds,
+		// checked against the length the type spells -- an integer after the head, or
+		// after vector's element type, or in array's list of dimensions: an integer
+		// there is a rank.
+		SOURCES.put(LispNames.SIZED_SEQUENCE_INTERNAL, """
+				(defun %sized-sequence (%ss-type %ss-seq)
+				  (if (consp %ss-type)
+				      (let ((%ss-size (car (cdr %ss-type))))
+				        (if (integerp %ss-size)
+				            nil
+				            (let ((%ss-next (car (cdr (cdr %ss-type)))))
+				              (setq %ss-size (if (consp %ss-next)
+				                                 (car %ss-next)
+				                                 (if (eq (car %ss-type) 'vector) %ss-next nil)))))
+				        (if (if (integerp %ss-size) (eql %ss-size (length %ss-seq)) t)
+				            nil
+				            (%operand-type-error (length %ss-seq) nil (list 'eql %ss-size)))))
+				  %ss-seq)
+				""");
 		// %make-hash-table-by-test: a compiled make-hash-table whose :test is computed
 		// calls it (LispMacroExpander.lowerComputedTestMakeHashTable), and so does the
 		// #'make-hash-table wrapper. A test is a symbol or one of the four function
@@ -7651,6 +7691,10 @@ public final class LispPreludeLibrary {
 			LispNames.PRINT_CASE_FOLD_INTERNAL, LispNames.PRINT_RADIXED_INTERNAL, LispNames.DECIMAL_TEXT_INTERNAL,
 			LispNames.MAKE_HASH_TABLE_BY_TEST_INTERNAL);
 
+	/** The heads of the sequence types a length can be spelled in. */
+	private static final String[] SIZED_TYPE_NAMES = { "VECTOR", "SIMPLE-VECTOR", "ARRAY", "SIMPLE-ARRAY", "STRING",
+			"SIMPLE-STRING", "BASE-STRING", "SIMPLE-BASE-STRING", "BIT-VECTOR", "SIMPLE-BIT-VECTOR" };
+
 	/** The names a packed element type is spelled with ({@link ArrayElementTypes}). */
 	private static final String[] PACKED_ELEMENT_TYPE_NAMES = packedElementTypeNames();
 
@@ -7664,6 +7708,30 @@ public final class LispPreludeLibrary {
 			}
 		}
 		return names.toArray(String[]::new);
+	}
+
+	/** The heads of the vector types that name an element type. */
+	private static final String[] ELEMENT_TYPED_NAMES = { "VECTOR", "ARRAY", "SIMPLE-ARRAY" };
+
+	/**
+	 * Whether a type known only at run time can name a packed vector: the program spells
+	 * a packed element type, and its data the head of a vector type -- or it asks
+	 * {@code type-of} or the reader for one. A program that spells a float type to
+	 * convert a number to carries no packed arrays for it.
+	 */
+	private static boolean namesPackedVectorType(Spellings spelled) {
+		return spelled.spellsMember(PACKED_ELEMENT_TYPE_NAMES) && (spelled.walkedAny("vector-type",
+				forms -> am.ik.rontolisp.macro.LispMacroExpander.namesInData(forms,
+						java.util.Set.of(ELEMENT_TYPED_NAMES)),
+				ELEMENT_TYPED_NAMES)
+				|| spelled.spellsAny(LispNames.TYPE_OF, LispNames.READ, LispNames.READ_FROM_STRING));
+	}
+
+	/** Whether the program can build a vector of a type known only at run time. */
+	private static boolean buildsVectorOfComputedType(Spellings spelled) {
+		return spelled.walkedAny("vector-of-computed-type",
+				am.ik.rontolisp.macro.LispMacroExpander::buildsVectorOfComputedType, LispNames.MAKE_SEQUENCE,
+				LispNames.MAP, LispNames.MERGE, LispNames.CONCATENATE, LispNames.COERCE);
 	}
 
 	/**
@@ -7706,6 +7774,14 @@ public final class LispPreludeLibrary {
 		if (LispNames.SET_MACRO_FUNCTION.equals(entry)) {
 			return spelled.walkedAny("setf-macro-function",
 					am.ik.rontolisp.macro.LispMacroExpander::usesRuntimeSetfMacroFunction, LispNames.MACRO_FUNCTION);
+		}
+		// %printed-type-name: print-unreadable-object's expansion calls it where :type
+		// can be true, inside the expression compilers; the generic-function runtime's
+		// print-object methods do too, and that runtime is prepended there.
+		if (LispNames.PRINTED_TYPE_NAME_INTERNAL.equals(entry)) {
+			return spelled.walkedAny("print-unreadable-object-type",
+					am.ik.rontolisp.macro.LispMacroExpander::mayWriteTypeName, LispNames.PRINT_UNREADABLE_OBJECT)
+					|| spelled.usesGenericFunctionProtocol();
 		}
 		// %unbind-macro: the backends hand it the name fmakunbound and
 		// %set-symbol-function are given, in a program that can write a macro function.
@@ -7866,18 +7942,21 @@ public final class LispPreludeLibrary {
 		// that one keeps the inline expansion, and a program with only such sites must
 		// splice nothing.
 		// A sequence operator of a computed result type calls it too -- the
-		// #'make-sequence wrapper, %list-as-sequence -- where the program spells a packed
-		// element type for that type to name.
+		// #'make-sequence wrapper, %list-as-sequence, a computed coerce -- where that
+		// type can name a packed vector.
 		if (LispNames.MAKE_ARRAY_ET_INTERNAL.equals(entry)) {
 			return spelled.walkedAny("make-array-runtime-element-type",
 					forms -> am.ik.rontolisp.macro.LispMacroExpander.callsMakeArrayWithRuntimeElementType(forms, false),
 					LispNames.MAKE_ARRAY)
 					|| spelled.walkedAny("make-array-keywords", forms -> mayPassKeywordsToMakeArray(forms, canonical),
 							LispNames.MAKE_ARRAY)
-					|| spelled.walkedAny("vector-of-computed-type",
-							am.ik.rontolisp.macro.LispMacroExpander::buildsVectorOfComputedType,
-							LispNames.MAKE_SEQUENCE, LispNames.MAP, LispNames.MERGE)
-							&& spelled.spellsMember(PACKED_ELEMENT_TYPE_NAMES);
+					|| buildsVectorOfComputedType(spelled) && namesPackedVectorType(spelled);
+		}
+		// %sized-sequence: the same operators call it, where the program's data can spell
+		// a length for that type to have.
+		if (LispNames.SIZED_SEQUENCE_INTERNAL.equals(entry)) {
+			return buildsVectorOfComputedType(spelled) && spelled.walkedAny("sequence-length",
+					am.ik.rontolisp.macro.LispMacroExpander::spellsSequenceLength, SIZED_TYPE_NAMES);
 		}
 		// %make-hash-table-by-test: the same timing, for a make-hash-table whose :test is
 		// computed, or make-hash-table taken as a value (its wrapper passes the :test of
@@ -8572,6 +8651,21 @@ public final class LispPreludeLibrary {
 			return walkedAny("print-control-variable",
 					am.ik.rontolisp.macro.LispMacroExpander::mentionsPrintControlVariable, PRINT_CONTROL_SPELLINGS);
 		}
+
+		/**
+		 * {@code LispMacroExpander.usesGenericFunctionProtocol}: an operator of the
+		 * protocol is named, or a {@code defgeneric} names its metaobject classes.
+		 */
+		boolean usesGenericFunctionProtocol() {
+			return walkedAny("generic-function-protocol",
+					am.ik.rontolisp.macro.LispMacroExpander::usesGenericFunctionProtocol,
+					GENERIC_FUNCTION_PROTOCOL_SPELLINGS);
+		}
+
+		private static final String[] GENERIC_FUNCTION_PROTOCOL_SPELLINGS = java.util.stream.Stream
+			.concat(am.ik.rontolisp.macro.GenericFunctions.ENTRY_NAMES.stream().map(LispPreludeLibrary::member),
+					java.util.stream.Stream.of(LispNames.DEFGENERIC))
+			.toArray(String[]::new);
 
 		/** {@code LispMacroExpander.printsUnderAPackage}. */
 		boolean printsUnderAPackage() {

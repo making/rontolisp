@@ -65,10 +65,17 @@ level alone, never by the program:
     level; 40 million `tenth`s there 1,378 / 1,496 -> 1,078 / 1,168.
   - **The default level keeps the loop**: a call of the walk is 52 B a site less than it, but 12 to 25%
     slower at counts of 0 to 30.
-  - **A small literal count is not the walk's**: from three up it would take 48 / 54 B off hello-clack's
-    Worker and 40 million `tenth`s at the size level from 2,724 / 2,789 to 1,664 / 1,781 ms, and a program of
-    one such site would grow by 28 to 40 B. Which of the two a program is shows once the type fold has run,
-    and that has specialized the walk to the callers it had.
+  - **Three steps or more of a literal count are a call of the walk too at the size level**, in a module
+    that calls it from two places anyway (`am.ik.wasm.WasmRepeatedCalls`; which module that is shows once it
+    is whole, and in front of the type fold, which fits the walk to its callers). Sizes (2026-12-25, raw /
+    gzip -9): hello-clack's Worker 461,869 / 199,264 -> 461,807 / 199,218, hello-tiny-routes' 480,537 /
+    207,704 -> 480,459 / 207,617, httpbin's 110,659 / 51,945 -> 110,658 / 51,944, hello-servlet's 158,941 /
+    80,455 -> 158,933 / 80,475, hello-mvcfn `-Pspring`'s 623,420 / 392,392 -> 623,397 / 392,321, `spring-di`
+    1,181,737 / 641,720 -> 1,181,725 / 641,690; of the 65 ci-spec programs, raw 2,652,900 -> 2,652,530, four
+    larger by 2 to 6 B. CPU at the size level (as above): 100 million `fourth`s 2,947 / 3,103 -> 2,358 /
+    2,626 ms, 60 million `sixth`s 2,275 / 2,823 -> 1,856 / 1,952, 40 million `tenth`s 2,859 / 3,171 -> 1,641
+    / 1,759. A program without a walk keeps the steps, `tenth`'s nine calls included: the walk is up to 40 B
+    more than they are.
 - **Why `br_on_cast_fail`.** The first checked site (`local.get x; ref.test $cons; if (result
   eqref) local.get x; ref.cast $cons; struct.get else local.get x; call _car end`) tested the type
   twice on the cons path. Benchmarked 2026-09-26 on wasmtime 49 over list-walking loops in an

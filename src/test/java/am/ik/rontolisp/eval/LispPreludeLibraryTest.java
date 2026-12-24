@@ -814,7 +814,7 @@ class LispPreludeLibraryTest {
 				(defun l (x) (let ((*print-readably* t)) (print x)))
 				(defun m (x) (format x :fill-pointer t "~a" 1))
 				(defun n (x) (list #'write-to-string))
-				(defun o (s o) (print-unreadable-object (s o) (princ 1 s)))
+				(defun o (s o) (print-unreadable-object (s o :type s) (princ 1 s)))
 				(print '(setf z))
 				""";
 		List<String> entries = List.of(am.ik.rontolisp.LispNames.OPERATOR_FUNCTION_INTERNAL,
@@ -825,6 +825,7 @@ class LispPreludeLibraryTest {
 				am.ik.rontolisp.LispNames.RD_EVALUATE_INTERNAL, am.ik.rontolisp.LispNames.READ_GUARDED_INTERNAL,
 				am.ik.rontolisp.LispNames.WRITE_TO_STRING_KEYED_INTERNAL,
 				am.ik.rontolisp.LispNames.MAKE_ARRAY_ET_INTERNAL, am.ik.rontolisp.LispNames.MAKE_ARRAY_ET_FP_INTERNAL,
+				am.ik.rontolisp.LispNames.SIZED_SEQUENCE_INTERNAL,
 				am.ik.rontolisp.LispNames.MAKE_HASH_TABLE_BY_TEST_INTERNAL,
 				am.ik.rontolisp.LispNames.SYMBOL_IN_PACKAGE_INTERNAL, am.ik.rontolisp.LispNames.FUNCTION_NAME_INTERNAL,
 				am.ik.rontolisp.LispNames.FDEFINITION_INTERNAL, am.ik.rontolisp.LispNames.FMAKUNBOUND_INTERNAL,
@@ -837,7 +838,8 @@ class LispPreludeLibraryTest {
 				am.ik.rontolisp.LispNames.PACKAGE_ITERATOR_ENTRIES_INTERNAL,
 				am.ik.rontolisp.LispNames.DO_SYMBOLS_LIST_INTERNAL,
 				am.ik.rontolisp.LispNames.MAKE_BROADCAST_STREAM_INTERNAL,
-				am.ik.rontolisp.LispNames.DESCRIBE_OBJECT_DEFAULT_INTERNAL);
+				am.ik.rontolisp.LispNames.DESCRIBE_OBJECT_DEFAULT_INTERNAL,
+				am.ik.rontolisp.LispNames.PRINTED_TYPE_NAME_INTERNAL);
 		for (boolean canonical : List.of(true, false)) {
 			List<LispVal> before = forms(first, canonical);
 			List<LispVal> after = forms(second, canonical);

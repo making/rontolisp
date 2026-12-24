@@ -6754,7 +6754,7 @@ public final class Environment implements Scope {
 			return str;
 		}));
 		// (object &key ...): the keyword tail never reaches here -- the evaluator wraps
-		// this function (LispEvaluator.wrapPrintCaseOperator) and lowers a tail as the
+		// this function (LispEvaluator.wrapPrintingOperator) and lowers a tail as the
 		// call position does -- so only the missing object is this body's to report.
 		env.defineFunction(LispNames.WRITE_TO_STRING, new LispFunction(LispNames.WRITE_TO_STRING, args -> {
 			requireMinArgCount(LispNames.WRITE_TO_STRING, args, 1);
@@ -9180,7 +9180,7 @@ public final class Environment implements Scope {
 	/**
 	 * The {@code concatenate} builtin: the string, list and vector result families over
 	 * any sequence arguments, with the result-type designator resolved through
-	 * {@link ConcatenateForms#resultFamily(LispVal, ClosRegistry)}. Registered
+	 * {@link ConcatenateForms#resultSpec(LispVal, ClosRegistry)}. Registered
 	 * registry-less by {@link #createGlobal}; the evaluator re-registers it with its
 	 * class registry so a user {@code deftype} alias (fast-http's
 	 * {@code simple-byte-vector}) resolves exactly as it does on the compile paths.
@@ -9192,13 +9192,8 @@ public final class Environment implements Scope {
 		return new LispFunction(LispNames.CONCATENATE, args -> {
 			requireMinArgCount(LispNames.CONCATENATE, args, 1);
 			ConcatenateForms.ResultSpec spec = ConcatenateForms.resultSpec(args.get(0), closRegistry);
-			if (spec == null) {
-				throw new LispEvalException(
-						"concatenate supports the string, list and vector result types, got: " + args.get(0).print());
-			}
-			ConcatenateForms.ResultFamily family = spec.family();
 			List<LispVal> rest = args.subList(1, args.size());
-			if (family == ConcatenateForms.ResultFamily.STRING) {
+			if (spec != null && spec.family() == ConcatenateForms.ResultFamily.STRING) {
 				// Like the other two families, the string family takes any character
 				// SEQUENCE -- a string, a cons list, a vector, or nil, the empty list.
 				// The compile paths reach the same contract by sending each non-literal
@@ -9207,6 +9202,7 @@ public final class Environment implements Scope {
 				for (LispVal arg : rest) {
 					appendCharacters(arg, sb);
 				}
+				checkSequenceLength(sb.codePointCount(0, sb.length()), spec.length());
 				return new LispString(sb.toString());
 			}
 			// The list / vector families walk elements, so any sequence argument works.
@@ -9214,7 +9210,11 @@ public final class Environment implements Scope {
 			for (LispVal arg : rest) {
 				appendSequenceElements(arg, elements);
 			}
-			if (family == ConcatenateForms.ResultFamily.VECTOR) {
+			if (spec == null && !(elements.isEmpty() && ConcatenateForms.isNullResultType(args.get(0), closRegistry))) {
+				throw OperandTypeException.of(args.get(0), OperandTypes.Kind.SEQUENCE, LispNames.CONCATENATE);
+			}
+			if (spec != null && spec.family() == ConcatenateForms.ResultFamily.VECTOR) {
+				checkSequenceLength(elements.size(), spec.length());
 				// An (unsigned-byte 8|16|32) or packed float element type asks for the
 				// PACKED representation make-array already builds; the compile paths
 				// reach the same results through %seq-int-vector / %seq-float-vector.
@@ -9245,6 +9245,15 @@ public final class Environment implements Scope {
 			}
 			return list;
 		});
+	}
+
+	// A sequence of another length than its type spells is a type-error over the length,
+	// SBCL's report for make-sequence.
+	private static void checkSequenceLength(int length, int spelled) {
+		if (spelled >= 0 && length != spelled) {
+			throw OperandTypeException.notOfType(new LispInteger(length), new LispCons(new LispSymbol(LispNames.EQL),
+					new LispCons(new LispInteger(spelled), LispNil.INSTANCE)), null);
+		}
 	}
 
 	/**
