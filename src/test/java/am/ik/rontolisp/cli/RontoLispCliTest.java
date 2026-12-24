@@ -2419,6 +2419,42 @@ class RontoLispCliTest {
 		String internalDump = runCli("", "-e", internal, "--dump-ir");
 		assertThat(internalDump).contains("(DEFUN CL::%STRING-COMPARE (SA ").contains("\n(DEFUN %STRING-COMPARE (A B ");
 		assertThat(runCli("", "-e", internalDump)).isEqualTo(runCli("", "-e", internal)).contains("((:MINE 1) 2)");
+		// What the dump writes into a form is spelled for the package the form is read
+		// back in. In one that does not use cl, or shadows a name of it, a lowering's
+		// IF and a nil the source spelled cl:nil would be the package's own symbols:
+		// the form is not lowered, and nil and the reader's own list print cl:
+		// qualified -- and the package's own quote, heading a list of two, with its
+		// package, or it prints as the reader's abbreviation. In a package that reads
+		// cl's names the lowering stands, and an internal name it quotes ('%readtable
+		// under with-standard-io-syntax) prints cl:: qualified, the instance type and
+		// not the package's symbol.
+		String sections = """
+				(defpackage :a99nocl (:use))
+				(in-package :a99nocl)
+				(cl:defun f (x) (cl:when x (cl:list x cl:nil `(a ,x) (cl:if (cl:and x cl:t) :y :n))))
+				(cl:print (f 1))
+				(cl:print (cl:let ((quote 6)) quote))
+				(cl:in-package :cl-user)
+				(defpackage :a99io (:use :cl))
+				(in-package :a99io)
+				(print (with-standard-io-syntax (prin1-to-string (when t 'cl:car))))
+				(in-package :cl-user)
+				(defpackage :a99sh (:use :cl) (:shadow #:if))
+				(in-package :a99sh)
+				(defun if (a) (list :mine a))
+				(print (list (if 1) (when 2 3) (cl:if nil 4 5)))
+				(in-package :cl-user)
+				(print (when 6 7))
+				""";
+		String sectionsRan = runCli("", "-e", sections);
+		assertThat(sectionsRan).contains("(1 COMMON-LISP:NIL (A 1) :Y)").contains("((:MINE 1) 3 5)");
+		String sectionsDump = runCli("", "-e", sections, "--dump-ir");
+		assertThat(sectionsDump).contains("(CL:LIST X CL:NIL (CL:LIST 'A X) (CL:IF (CL:AND X CL:T) :Y :N))")
+			.contains("(CL:LET ((A99NOCL::QUOTE 6)) QUOTE)")
+			.contains("(%OBJ-NEW 'CL::%READTABLE ")
+			.contains("(PRINT (LIST (IF 1) (WHEN 2 3) (CL:IF CL:NIL 4 5)))")
+			.contains("(PRINT (IF 6 7 NIL))");
+		assertThat(runCli("", "-e", sectionsDump)).isEqualTo(sectionsRan);
 	}
 
 	@Test
@@ -2514,14 +2550,15 @@ class RontoLispCliTest {
 				(macrolet ((when (c b) `(progn ,b ,b)))
 				  (when t (print 7)))
 				(print (stable-sort (list 2 1) #'<))
-				(defclass a99s () ((a :initform 1) (l :initform nil)))
+				(defclass a99s () ((a :initform 1) (l :initform nil) (name :initform "x")))
 				(let ((o (make-instance 'a99s)))
+				  (setf (slot-value o 'name) "rex")
 				  (setf (slot-value o 'a) 2)
 				  (incf (slot-value o 'a) 3)
 				  (push 7 (slot-value o 'l))
 				  (with-slots (a l) o (setf a (+ a 1)) (push 8 l))
 				  (symbol-macrolet ((s (slot-value o 'a))) (setf s (+ s 10)))
-				  (print (list (slot-value o 'a) (slot-value o 'l) (pop (slot-value o 'l)))))
+				  (print (list (slot-value o 'a) (slot-value o 'l) (pop (slot-value o 'l)) (slot-value o 'name))))
 				(define-condition a99e (error) ())
 				(defstruct a99p x)
 				(print (list (typecase (make-condition 'a99e) (warning :w) (error :e) (t :o))
@@ -2543,9 +2580,13 @@ class RontoLispCliTest {
 		String ran = runCli("", "-e", program);
 		String dump = runCli("", "-e", program, "--dump-ir");
 		assertThat(runCli("", "-e", dump)).isEqualTo(ran)
-			.endsWith("7\n7\n(1 2)\n(16 (8 7) 8)\n(:E :S :SO :I)\n(\"zyc\" #(9 7 7))\n(:SEVEN 7 7 :INT)\n");
+			.endsWith("7\n7\n(1 2)\n(16 (8 7) 8 \"rex\")\n(:E :S :SO :I)\n(\"zyc\" #(9 7 7))\n(:SEVEN 7 7 :INT)\n");
 		assertThat(dump).contains("(PROGN (PRINT 7) (PRINT 7))").contains("STABLE-SORT");
-		assertThat(dump).contains("(SETF (SLOT-VALUE O 'A) 2)").doesNotContain("is missing");
+		// (A slot a built-in class declares too, a metaobject's name, is no place of
+		// that class: lowered, the write went to its index there.)
+		assertThat(dump).contains("(SETF (SLOT-VALUE O 'A) 2)")
+			.contains("(SETF (SLOT-VALUE O 'NAME) \"rex\")")
+			.doesNotContain("is missing");
 		assertThat(dump).contains("(TYPECASE (MAKE-CONDITION 'A99E) (WARNING :W) (ERROR :E) (T :O))")
 			.contains("(INTEGERP |__typecase|)")
 			.doesNotContain("%class-ERROR");
