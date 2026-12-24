@@ -1125,7 +1125,7 @@ for line. The first probes' gaps are pinned by clojure-spec cases named after ea
 | schema 1.4.2 | = | = | = | = | an 8-line probe (`validate`, `check`, `s/defrecord`, `s/defn` with fn validation, `explain`), 2026-11-26; wasm warns `JAVA:STATIC` off the path |
 | persistent-sorted-set 0.3.1 | = | = | = | = | read from its `.cljs` port ("ClojureScript ports"); `seek` of `(seq set)` takes no `Iter` here (the seq view), so the probe seeks a `slice` |
 | datascript 1.8.1 | = | = | = | = | its indexes are persistent-sorted-set's port, `datascript.storage` its storage-less `.cljs` ("ClojureScript ports"); wasm warns `JAVA:CALL`/`JAVA:NEW`/`JAVA:STATIC` off the path |
-| specter 1.1.6 | = | = | = | = | riddley is the built-in one ("riddley (j27)"); without a host, `MutableCell` and `Util` are read from their class files ("Portable reading of a dependency's Java class"); wasm warns `JAVA:NEW`/`JAVA:FIELD` off the path. A path closing over a local compiles through `eval` at its first call, refused on wasm ("Lowering at run time"); `setval` of `NONE` over a lazy seq answers it reversed on every backend (`(empty (range 3))` is nil here, so its `list?` arm misses) |
+| specter 1.1.6 | = | = | = | = | riddley is the built-in one ("riddley (j27)"); without a host, `MutableCell` and `Util` are read from their class files ("Portable reading of a dependency's Java class"); wasm warns `JAVA:NEW`/`JAVA:FIELD` off the path. A path closing over a local compiles through `eval` at its first call, refused on wasm ("Lowering at run time"); `setval` of `NONE` over a lazy seq answers it reversed on every backend (`(empty (range 3))` is nil here, so its `list?` arm misses). An 8-line probe with a `MAP-VALS` and a `MAP-KEYS` transform, 2026-12-25: a map transform goes through `PersistentHashMap/EMPTY` ("Persistent queues"); the JVM class runs with specter's jar on its class path |
 | malli 0.20.3 | = | = | = | = | needs every site-independent core value shared program-wide (`%clojure-shared-value`); `type` of a pattern is the host class, the designator where no host is. Print probe lines with `pr-str`: bare `println` shows an undecoded `"1"` as `1` |
 | core.async 1.6.681 | = | = | - | - | "core.async and tools.analyzer.jvm (g87)": a 12-line probe (`go-loop`, `alts!`, `timeout`, a `try` around a park, binding conveyance, `thread`, `pipe`, a transducer channel, `mult`, nested `go`, a hinted local across a park), 2026-12-24; `go` expands through tools.analyzer.jvm 1.2.3 at macro time, a minute of lowering per program; wasm not attempted |
 
@@ -2612,6 +2612,21 @@ real `Class` objects, so a class value of another shape would be unequal to them
   oracle-identical), `a-persistent-queue-prints-as-the-host-object-its-hash-left-out` (the
   deviation);
   `ClojureLanguageNamespacesTest#persistentQueueIsADeftypeOfTheClojureLangNamespaceLoadedWhereAProgramFirstNamesIt`.
+- **`EMPTY` of the other core collection classes** (`ClojureLangClasses.emptyOf`:
+  `PersistentArrayMap`, `PersistentHashMap`, `PersistentVector`, `PersistentHashSet`,
+  `PersistentList`, `PersistentTreeMap`, `PersistentTreeSet`) lowers in place to the value
+  the literal or the constructor answers, with no namespace: a fresh one per read where the
+  oracle's is one object, and `PersistentList/EMPTY` the nil the empty list is here. Each is
+  declared in its stub row with the oracle's field type ("Class values";
+  `PersistentList$EmptyList` has a row and a designator line of its own), read off clj
+  1.12.6 by reflection. Why: specter's map transform is extended to
+  `clojure.lang.PersistentHashMap` over `(transient clojure.lang.PersistentHashMap/EMPTY)`,
+  and a protocol extended to both map classes dispatches every map there. Size
+  (2026-12-25, `examples/clojure` against the tree before): every wasm byte-identical; as
+  JVM classes `collections.clj` and `java-interop.clj` +572 B and `macros.clj` +731 B, the
+  rows' six fields and the new row, which a JVM program making a `clojure.lang` stub class
+  carries. Pin: clojure-spec `the-core-collection-classes-hold-their-empty-values` (all
+  four, oracle-identical).
 
 ## clojure.java.io
 

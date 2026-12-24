@@ -14426,23 +14426,29 @@
     ("clojure.lang.PersistentArrayMap$TransientArrayMap" 16
      "clojure.lang.ATransientMap" "")
     ("clojure.lang.PersistentHashMap" 1 "clojure.lang.APersistentMap"
-     "clojure.lang.IEditableCollection clojure.lang.IObj clojure.lang.IMapIterable clojure.lang.IKVReduce")
+     "clojure.lang.IEditableCollection clojure.lang.IObj clojure.lang.IMapIterable clojure.lang.IKVReduce"
+     "f:EMPTY:Lclojure/lang/PersistentHashMap;")
     ("clojure.lang.PersistentHashMap$TransientHashMap" 16
      "clojure.lang.ATransientMap" "")
     ("clojure.lang.PersistentHashSet" 1 "clojure.lang.APersistentSet"
      "clojure.lang.IObj clojure.lang.IEditableCollection"
-     "s:createWithCheck:(Lclojure/lang/ISeq;)Lclojure/lang/PersistentHashSet; s:createWithCheck:(Ljava/util/List;)Lclojure/lang/PersistentHashSet; s:createWithCheck:([Ljava/lang/Object;)Lclojure/lang/PersistentHashSet;")
+     "s:createWithCheck:(Lclojure/lang/ISeq;)Lclojure/lang/PersistentHashSet; s:createWithCheck:(Ljava/util/List;)Lclojure/lang/PersistentHashSet; s:createWithCheck:([Ljava/lang/Object;)Lclojure/lang/PersistentHashSet; f:EMPTY:Lclojure/lang/PersistentHashSet;")
     ("clojure.lang.PersistentHashSet$TransientHashSet" 16
      "clojure.lang.ATransientSet" "")
     ("clojure.lang.PersistentList" 1 "clojure.lang.ASeq"
      "clojure.lang.IPersistentList clojure.lang.IReduce java.util.List clojure.lang.Counted"
-     "s:create:(Ljava/util/List;)Lclojure/lang/IPersistentList;")
+     "s:create:(Ljava/util/List;)Lclojure/lang/IPersistentList; f:EMPTY:Lclojure/lang/PersistentList$EmptyList;")
+    ("clojure.lang.PersistentList$EmptyList" 8 "clojure.lang.Obj"
+     "clojure.lang.IPersistentList java.util.List clojure.lang.ISeq clojure.lang.Counted clojure.lang.IHashEq")
     ("clojure.lang.PersistentTreeMap" 1 "clojure.lang.APersistentMap"
-     "clojure.lang.IObj clojure.lang.Reversible clojure.lang.Sorted clojure.lang.IKVReduce")
+     "clojure.lang.IObj clojure.lang.Reversible clojure.lang.Sorted clojure.lang.IKVReduce"
+     "f:EMPTY:Lclojure/lang/PersistentTreeMap;")
     ("clojure.lang.PersistentTreeSet" 1 "clojure.lang.APersistentSet"
-     "clojure.lang.IObj clojure.lang.Reversible clojure.lang.Sorted")
+     "clojure.lang.IObj clojure.lang.Reversible clojure.lang.Sorted"
+     "f:EMPTY:Lclojure/lang/PersistentTreeSet;")
     ("clojure.lang.PersistentVector" 1 "clojure.lang.APersistentVector"
-     "clojure.lang.IObj clojure.lang.IEditableCollection clojure.lang.IReduce clojure.lang.IKVReduce clojure.lang.IDrop")
+     "clojure.lang.IObj clojure.lang.IEditableCollection clojure.lang.IReduce clojure.lang.IKVReduce clojure.lang.IDrop"
+     "f:EMPTY:Lclojure/lang/PersistentVector;")
     ("clojure.lang.PersistentVector$TransientVector" 16 "clojure.lang.AFn"
      "clojure.lang.ITransientVector clojure.lang.ITransientAssociative2 clojure.lang.Counted")
     ("clojure.lang.RT" 1 "java.lang.Object" ""
@@ -14578,6 +14584,7 @@ clojure.lang.PersistentHashMap$TransientHashMap clojure.lang.ATransientMap
 clojure.lang.PersistentHashSet clojure.lang.APersistentSet clojure.lang.IObj clojure.lang.IEditableCollection
 clojure.lang.PersistentHashSet$TransientHashSet clojure.lang.ATransientSet
 clojure.lang.PersistentList clojure.lang.ASeq clojure.lang.IPersistentList clojure.lang.IReduce java.util.List clojure.lang.Counted
+clojure.lang.PersistentList$EmptyList clojure.lang.Obj clojure.lang.IPersistentList java.util.List clojure.lang.ISeq clojure.lang.Counted clojure.lang.IHashEq
 clojure.lang.PersistentTreeMap clojure.lang.APersistentMap clojure.lang.IObj clojure.lang.Reversible clojure.lang.Sorted clojure.lang.IKVReduce
 clojure.lang.PersistentTreeSet clojure.lang.APersistentSet clojure.lang.IObj clojure.lang.Reversible clojure.lang.Sorted
 clojure.lang.PersistentVector clojure.lang.APersistentVector clojure.lang.IObj clojure.lang.IEditableCollection clojure.lang.IReduce clojure.lang.IKVReduce clojure.lang.IDrop
