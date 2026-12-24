@@ -14625,6 +14625,16 @@ cases:
       (defmethod print-object ((b clos-u-base) stream)
         (print-unreadable-object (b stream :type t) (princ (clos-u-conn b) stream)))
       (print (list (princ-to-string clos-u-s) (format nil "~a|~s" clos-u-s clos-u-s)))
+      ;; print-unreadable-object evaluates :type, then :identity, once each and before it
+      ;; writes, whichever is spelled first; of two :type options it reads the first.
+      (let ((order nil))
+        (flet ((puo (type)
+                 (with-output-to-string (s)
+                   (print-unreadable-object ('x s :identity (progn (push :identity order) nil)
+                                                  :type (progn (push :type order) type) :type t)
+                     (push :body order)
+                     (write-string "b" s)))))
+          (print (list (puo :any) (puo nil) (reverse order)))))
     expected: |
       (T NIL T)
       (:UNBOUND TAG CLOS-U-BASE)
@@ -14634,6 +14644,7 @@ cases:
       (:MAYBE :NONE)
       (CLOS-U-SUB "c" :POOLED T NIL)
       ("#<CLOS-U-SUB d>" "#<CLOS-U-SUB d>|#<CLOS-U-SUB d>")
+      ("#<SYMBOL b>" "#<b>" (:TYPE :IDENTITY :BODY :TYPE :IDENTITY :BODY))
   - name: clos-print-object-method-defined-below-its-first-use
     sbcl: 'implementation-dependent: #<...> instance printing'
     source: |
@@ -38006,11 +38017,12 @@ cases:
       (defclass itn-puo () ())
       (defmethod print-object ((o itn-puo) s)
         (print-unreadable-object (o s :type t) (write-string "b" s)))
+      (defclass |itn Bar| (itn-puo) ())
       ;; print-unreadable-object :type writes the type's symbol.
       (print (list (make-instance 'itn-puo) (make-instance 'cl-user::itn-here)))
       (print (princ-to-string (make-instance 'cl-user::itn-here)))
       (in-package :cl-user)
-      (print (list (make-instance 'itn-home::itn-puo) (make-instance 'itn-here)))
+      (print (list (make-instance 'itn-home::itn-puo) (make-instance 'itn-home::|itn Bar|) (make-instance 'itn-here)))
       (print (princ-to-string (make-instance 'itn-home::itn-puo)))
       (print (let ((*print-case* :downcase)) (prin1-to-string (make-instance 'itn-here))))
       (in-package :itn-home)
@@ -38029,7 +38041,7 @@ cases:
     expected: |
       (#<ITN-PUO b> #<COMMON-LISP-USER::ITN-HERE>)
       "#<ITN-HERE>"
-      (#<ITN-HOME::ITN-PUO b> #<ITN-HERE>)
+      (#<ITN-HOME::ITN-PUO b> #<ITN-HOME::|itn Bar| b> #<ITN-HERE>)
       "#<ITN-PUO b>"
       "#<itn-here>"
       (#<ITN-OWN> #<ITN-EXPORTED> #S(ITN-STRUCT :A 1))
@@ -42869,6 +42881,8 @@ standalone:
       (defvar *egs* nil)
       (dolist (form '((print-unreadable-object (1 *egs*) (princ "b" *egs*))
                       (print-unreadable-object ((make-instance 'egs-in) *egs* :type t) (princ 5 *egs*))
+                      (print-unreadable-object ('x *egs* :type (car '(t))))
+                      (print-unreadable-object ('x *egs* :type (car nil)) (princ 5 *egs*))
                       (princ "a" *egs*) (prin1 "a" *egs*) (print 5 *egs*) (write 5 :stream *egs*)
                       (write-char #\a *egs*) (write-string "abc" *egs*)
                       (write-string "abc" *egs* :start 1) (write-line "abc" *egs* :end 1)
@@ -42890,6 +42904,8 @@ standalone:
     stdout: |
       (PRINT-UNREADABLE-OBJECT NIL "#<b>")
       (PRINT-UNREADABLE-OBJECT NIL "#<EGS-IN 5>")
+      (PRINT-UNREADABLE-OBJECT NIL "#<SYMBOL>")
+      (PRINT-UNREADABLE-OBJECT NIL "#<5>")
       (PRINC "a" "a")
       (PRIN1 "a" "\"a\"")
       (PRINT 5 "5
@@ -43211,7 +43227,8 @@ standalone:
                          (cons "input-stream-p" (lambda (v) (input-stream-p v)))
                          (cons "output-stream-p" (lambda (v) (output-stream-p v)))
                          (cons "open-stream-p" (lambda (v) (open-stream-p v)))
-                         (cons "print-unreadable-object" (lambda (v) (print-unreadable-object (1 v))))
+                         (cons "print-unreadable-object"
+                               (lambda (v) (print-unreadable-object (1 v :type (princ "t")))))
                          (cons "pprint-newline" (lambda (v) (pprint-newline :linear v)))
                          (cons "make-broadcast-stream" (lambda (v) (make-broadcast-stream v)))
                          (cons "#'write-char" (lambda (v) (funcall #'write-char #\a v)))
@@ -43288,7 +43305,7 @@ standalone:
       ("input-stream-p" "INPUT-STREAM-P: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
       ("output-stream-p" "OUTPUT-STREAM-P: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
       ("open-stream-p" "OPEN-STREAM-P: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
-      ("print-unreadable-object" "WRITE-STRING: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
+      ttt("print-unreadable-object" "WRITE-STRING: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
       ("pprint-newline" "PPRINT-NEWLINE: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
       ("make-broadcast-stream" "The value 3 is not of type (SATISFIES OUTPUT-STREAM-P)" :TYPE-ERROR :TYPE-ERROR)
       ("#'write-char" "WRITE-CHAR: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)

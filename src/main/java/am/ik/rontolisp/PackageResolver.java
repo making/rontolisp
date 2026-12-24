@@ -948,8 +948,10 @@ public final class PackageResolver {
 	/**
 	 * Whether a literal designator may mean a package's own nickname when the form
 	 * holding it runs. {@code cl}, {@code common-lisp} and {@code keyword} never do.
+	 * @param designator the package name as given
+	 * @return whether some package of the last resolved program may have it as a nickname
 	 */
-	private boolean mayBeLocalNickname(String designator) {
+	public boolean mayBeLocalNickname(String designator) {
 		return !isReservedNickname(designator)
 				&& (this.programComputesLocalNicknames || this.programLocalNicknames.contains(designator));
 	}

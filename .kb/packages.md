@@ -660,6 +660,24 @@ drivers; the continuation line is blanked to the same width. Pinned by
   `macro/PackedSpellings` and decoded by `%split-packed`: data-segment bytes, not top-level body bytes
   (`.kb/wasm-function-body-size.md`). `injectBakedPackageTable` writes nil for a column no function of the
   program reads: a new reader joins its condition.
+  - **The accessible and the external symbols stand in the rows they are read of** (`BakedPackageColumns`):
+    every row for `%runtime-export-op` and `%runtime-external-find`, and for a walk the one its literal
+    designator names. A walk reads every row where the run decides the package: a computed or omitted
+    designator (so in `%package-symbols-where` and `%package-iterator-entries`), a nickname some package has
+    for itself, a program that can make or rename packages, a JVM host or fragment. A table that only walks
+    of named packages read has no other row (-540 B raw). The scan sees the operators unexpanded: **an
+    operator that lowers to a walk joins `notePackageWalks`**, and a definition that walks any
+    package is spliced by its callers alone. Pinned by
+    `LispMacroExpanderTest#theBakedPackageTableCarriesTheColumnsItsReadersRead` and a
+    `PackageWalkDesignatorFixture` program (four backends).
+  - Raw / `gzip -9`, 2026-12-25: one `do-external-symbols` of a package the program names, P1 57,634 / 37,123
+    -> 25,148 / 10,678, at the size level 45,817 / 33,409 -> 22,507 / 9,933; hello-ningle (cl-ppcre loops
+    over its own externals as it loads) 1,009,477 / 423,463 -> 977,510 / 400,420, its table 782,651 -> 569
+    characters, the lookups' rows counted in ("A package known whole").
+  - Not made: the accessible column without the inherited names, the walk adding the externals of what the
+    package uses. 4,335 names of 7,271 stay, but the data pack stores a repeated name once: -66 and -104 B
+    raw at the size level, -223 and -291 at the default one, for an `apropos-list` and a computed
+    `do-symbols`, before the code that merges.
   - The marks start at `0`. At a space, a `#` came before a name starting with `C`, and a program that
     reads took it for a `#C` literal: the complex runtime, +2.2 KB.
   - An import is one spelling at its home. As quoted `(member . home)` pairs the 72 rows' cost a walking
@@ -879,8 +897,8 @@ operator only on nil (every `(:count ...)`, `mito:count-dao`).
   row AND a site that asks (`AccessSites.asks`: a `find-symbol` with a package, `#'find-symbol`, an
   `intern` whose status is read); any other program keeps its bytes.
 - **Two sources** (`PackageResolver.WholeRows`). `ROWS`: every present name in the row's PRESENT
-  string. `COLUMNS`, where `%baked-packages%` already carries the accessible symbols
-  (`readsAccessibleColumns`): `%baked-access-column` reads the package's row there into the table --
+  string. `COLUMNS`, where `%baked-packages%` already carries the accessible symbols of every package
+  (`carriesSymbolColumns`): `%baked-access-column` reads the package's row there into the table --
   each spelling holding a colon, external where the external column holds the name, internal where
   the spelling starts with the package's name, else inherited -- and the `%baked-access%` row keeps
   only what that answers otherwise (an import, a bare spelling), no uses. **`columnAnswers` says in
@@ -902,7 +920,8 @@ operator only on nil (every `(:count ...)`, `mito:count-dao`).
 - **Sizes** (2026-12-25, raw / `gzip -9`). `COLUMNS`, `--no-wasi --optimize=size`, on the merged
   tree: hello-clack 510,625 / 228,053 -> 508,070 / 225,198, hello-tiny-routes 531,259 / 238,766
   -> 527,462 / 234,373, hello-ningle 1,047,209 / 437,808 -> 1,041,815 / 432,766 (the rows of
-  the program's packages are gone). `ROWS`: a program of two sxql statements, Preview 1
+  the program's packages are gone). The three read `ROWS` where no walk of theirs takes any package,
+  and are smaller for it ("Runtime tier"). `ROWS`: a program of two sxql statements, Preview 1
   1,450,995 / 342,927 -> 1,462,733 / 352,341, the component 1,455,979 / 345,182 -> 1,467,724 /
   354,451, the JVM classes 3,466,632 -> 3,501,361 B (`%baked-access%` 24.9 -> 55 KB of text).
   The same bytes with and without it: hello-java, spring-di at the size level, a `cl-user`
@@ -925,8 +944,8 @@ A standard name reached through `cl` under a computed name or designator must an
   `injectBakedAccess`): `PackageRegistry.standardNames` (`CL_EXTERNALS`, `while` included), sorted and
   front-coded into one ASCII string (mark `(code-char (+ 96 K))` for K shared characters), decoded into
   an `equal` hash table on first call. The global holds the string: a literal in the body was a fresh
-  string per call on WASM (`.kb/string-index-cost.md`). Where the baked package table carries the
-  externals (`readsBakedExternals`) the defun reads `cl`'s row (`standardNameForms`): 4.1 K raw, 3.3 K
+  string per call on WASM (`.kb/string-index-cost.md`). Where the baked package table carries
+  `cl`'s externals (`carriesClExternals`) the defun reads that row (`standardNameForms`): 4.1 K raw, 3.3 K
   `gzip -9` less than both.
 - **A front-coded walk instead of a table was rejected**: allocation-free but reads many characters
   per lookup and was no smaller; only a toy without hash-table runtime would gain.

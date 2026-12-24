@@ -13245,6 +13245,11 @@ class WasmLispCompilerIntegrationTest {
 			.isEqualTo(SequenceBoundsFixture.NIL_START_EXPECTED);
 		assertThat(compileAndRunFrontEndWithDir(SequenceBoundsFixture.NIL_START_PROGRAM, true))
 			.isEqualTo(SequenceBoundsFixture.NIL_START_EXPECTED);
+		// An async body that reads standard input, called or not, puts a component's
+		// read-sequence and write-sequence behind the stdin dispatch.
+		assertThat(compileAndRunFrontEndWithDir(
+				SequenceBoundsFixture.NIL_START_PROGRAM + "(rontolisp:async-defun sbn-later () (read-line))", true))
+			.isEqualTo(SequenceBoundsFixture.NIL_START_EXPECTED);
 	}
 
 	@Test
@@ -22089,7 +22094,7 @@ class WasmLispCompilerIntegrationTest {
 
 	@Test
 	void compileAndRunSlotShadowingChangeClassWithAccessorsAndPrintObject() throws Exception {
-		assertThat(compileAndRun("""
+		assertThat(compileAndRunPrelude("""
 				(defclass wc-base () ((open-p :initform t :reader wc-open-p) (conn :initarg :conn :reader wc-conn)))
 				(defclass wc-sub (wc-base) ((open-p :initform :maybe :accessor wc-sub-open-p)
 				                            (extra :initarg :extra :initform :none :accessor wc-extra)))

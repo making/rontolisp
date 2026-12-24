@@ -175,9 +175,12 @@ class EvalReferencesTest {
 		assertThat(definitions(loop)).contains("%EVAL-ROW-LOOP").doesNotContain("%EVAL-SYMBOLS-OF");
 		assertThat(SymbolCensus.of(EvalReferences.process(LispReader.readAllFromString(loop))).holds(LispNames.READ))
 			.isFalse();
-		assertThat(definitions("(eval '(loop for s being each present-symbol collect s))"))
-			.contains("%EVAL-PRESENT-SYMBOLS-OF")
-			.doesNotContain("%EVAL-SYMBOLS-OF", "%EVAL-ROW-WITH-PACKAGE-ITERATOR");
+		for (String walk : List.of("(eval '(loop for s being each present-symbol collect s))",
+				"(eval '(loop :for s :being :each :present-symbol :collect s))")) {
+			assertThat(definitions(walk)).as(walk)
+				.contains("%EVAL-PRESENT-SYMBOLS-OF")
+				.doesNotContain("%EVAL-SYMBOLS-OF", "%EVAL-ROW-WITH-PACKAGE-ITERATOR");
+		}
 	}
 
 	@Test
