@@ -83,20 +83,22 @@ class CurrentPackageScanTest {
 			assertThat(leavesClUser(app + source)).as(source).isFalse();
 		}
 		// A binding, a case key and quoted data that spell the name are no call of it,
-		// nor
-		// is a call of a package's own function.
+		// nor is a call of a package's own function; a library's definition, as a dump
+		// holds one, means the call it makes.
 		assertThat(CurrentPackageIntern.rewrite(LispReader.readAllFromString("""
 				(let ((intern (list 1))) (case x (intern (find-symbol "A" p)) (t (intern (f 'intern "B")))))
 				(defpackage :own (:use :cl) (:shadow #:intern))
 				(in-package :own)
 				(list (intern "C") #'intern (cl:intern "D"))
+				(defun cl::%baked-symbols (x) (cl:intern x))
 				""")).stream().map(LispVal::print)).containsExactly("""
 				(LET ((INTERN (LIST 1))) (CASE X (INTERN (FIND-SYMBOL "A" P)) \
 				(T (CL:LET ((%CURRENT-PACKAGE-INTERN-NAME (F 'INTERN "B"))) (CL:IF (CL:EQ CL:*PACKAGE* :CL-USER) \
 				(INTERN %CURRENT-PACKAGE-INTERN-NAME) (INTERN %CURRENT-PACKAGE-INTERN-NAME CL:*PACKAGE*))))))""",
 				"(DEFPACKAGE :OWN (:USE :CL) (:SHADOW #:INTERN))", "(IN-PACKAGE :OWN)", """
 						(LIST (INTERN "C") #'INTERN \
-						(CL:IF (CL:EQ CL:*PACKAGE* :CL-USER) (CL:INTERN "D") (CL:INTERN "D" CL:*PACKAGE*)))""");
+						(CL:IF (CL:EQ CL:*PACKAGE* :CL-USER) (CL:INTERN "D") (CL:INTERN "D" CL:*PACKAGE*)))""",
+				"(DEFUN CL::%BAKED-SYMBOLS (X) (CL:INTERN X))");
 		// The default forms of a lambda list are code wherever it stands, and its names
 		// are not; so with what a structure's options hold.
 		for (String source : List.of("""

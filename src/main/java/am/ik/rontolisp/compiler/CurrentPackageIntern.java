@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.function.Predicate;
 
+import am.ik.rontolisp.ImplementationNames;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
@@ -35,7 +36,8 @@ import org.jspecify.annotations.Nullable;
  * macros) before any library is spliced: the implementation's own Lisp sources use the
  * one-argument form to intern a canonical spelling verbatim, and the lowerings synthesize
  * that form later still. A call over {@code (%home-spelling text)} is that verbatim one
- * wherever it stands, and is left as it is. A program that never leaves {@code cl-user}
+ * wherever it stands, as is each in the definition of an {@link ImplementationNames
+ * implementation name}, and is left as it is. A program that never leaves {@code cl-user}
  * ({@link #leavesClUser}) does without -- there the bare build is the answer.
  */
 public final class CurrentPackageIntern {
@@ -98,7 +100,7 @@ public final class CurrentPackageIntern {
 		for (int i = 0; i < out.size(); i++) {
 			LispVal form = program.get(i);
 			packages.followReadPackageDirective(form);
-			if (calling.get(i)) {
+			if (calling.get(i) && !definesImplementationName(form)) {
 				LispVal rewritten = CallSiteWalk.walk(form, defaults);
 				changed |= rewritten != form;
 				out.set(i, rewritten);
@@ -115,6 +117,17 @@ public final class CurrentPackageIntern {
 	 */
 	public static LispVal rewrite(LispVal form) {
 		return CallSiteWalk.walk(form, new Defaults(name -> false));
+	}
+
+	// (defun cl::%name ...): a definition of the implementation's own Lisp, which a
+	// program holds where it is a dump (--dump-ir) read back. Its one-argument calls
+	// name canonical spellings, and the table %baked-symbols fills by them is the one
+	// a rewritten call would look in.
+	private static boolean definesImplementationName(LispVal form) {
+		return form instanceof LispCons definition && definition.car() instanceof LispSymbol definer
+				&& isClOperator(definer, LispNames.DEFUN) && definition.cdr() instanceof LispCons rest
+				&& rest.car() instanceof LispSymbol name && name.qualifiedName() != null
+				&& clMember(name) instanceof String member && ImplementationNames.contains(member);
 	}
 
 	private static boolean switchesPackage(LispVal form, boolean evaluates) {
