@@ -59,7 +59,7 @@ final class WasmSignalCondCompiler {
 			// Ask the clause-type stack whether any armed handler-case clause matches;
 			// the condition rides a pseudo-local so the call compiles as ordinary Lisp.
 			String condVarName = "__sc_cond$" + condSlot;
-			ctx.locals.put(condVarName, condSlot);
+			ctx.bindLocal(condVarName, condSlot);
 			try {
 				WasmExprCompiler.compileExpr(new LispCons(new LispSymbol(LispNames.HC_MATCH_INTERNAL),
 						new LispCons(new LispSymbol(condVarName), LispNil.INSTANCE)), ctx);

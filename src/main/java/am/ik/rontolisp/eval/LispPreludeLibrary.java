@@ -2007,7 +2007,7 @@ public final class LispPreludeLibrary {
 				                 ((equal %isp-k :standard-output) (%terminal-p 1))
 				                 ((equal %isp-k :standard-input) (%terminal-p 0)))))
 				        ((%obj-is %isp-s '%SYNONYM-STREAM)
-				         (interactive-stream-p (funcall (%obj-ref %isp-s 1))))
+				         (interactive-stream-p (funcall (the rontolisp::%function (%obj-ref %isp-s 1)))))
 				        ((streamp %isp-s) nil)
 				        (t (error 'type-error :datum %isp-s :expected-type 'stream))))
 				""");
@@ -2069,7 +2069,7 @@ public final class LispPreludeLibrary {
 		SOURCES.put(LispNames.STREAM_TARGET, """
 				(defun %stream-target (%st-s)
 				  (if (%obj-is %st-s '%SYNONYM-STREAM)
-				      (%stream-target (funcall (%obj-ref %st-s 1)))
+				      (%stream-target (funcall (the rontolisp::%function (%obj-ref %st-s 1))))
 				      (if (%obj-is %st-s '%STREAM)
 				          (%obj-ref %st-s 0)
 				          %st-s)))
