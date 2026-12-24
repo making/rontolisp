@@ -17349,7 +17349,7 @@ cases:
                    (destructuring-bind (a (&whole (b &optional (c 9)) d)) '(1 (2)) (list a b c d))
                    (destructuring-bind (&whole () &rest r) '() r)
                    (handler-case (destructuring-bind (&whole (a b) &rest r) '(1) (list a b r)) (error () :e))))
-      (defmacro ci-db-dotted (&whole w a &environment e . b) (declare (ignore e)) `'(,(car w) ,a ,b))
+      (defmacro ci-db-dotted (&whole w a &environment e . b) (declare (ignore e)) `'(,a ,(car w) ,b))
       (print (list (ci-db-dotted 1 2 3)
                    (macrolet ((m (a . b) `'(,a ,b))) (m 1 2 3))
                    (macrolet ((m (&whole w &optional (x (car w))) `'(,w ,x))) (m))))
@@ -17376,7 +17376,7 @@ cases:
       (1 7)
       ((1 2) (1 2 3 4))
       ((1 2 1 2) (1 2 9 2) NIL :E)
-      ((CI-DB-DOTTED 1 (2 3)) (1 (2 3)) ((M) M))
+      ((1 CI-DB-DOTTED (2 3)) (1 (2 3)) ((M) M))
   # An element past a destructuring pattern is the surplus-argument program-error
   # (LispMacroExpander.destructuringBindings, LambdaLists.destructuringSurplusCheck).
   - name: destructuring-bind-surplus-elements-signal-program-error
