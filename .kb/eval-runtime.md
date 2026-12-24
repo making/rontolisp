@@ -199,7 +199,7 @@ Interpreter: a `LispFunction` registered in `LispEvaluator`'s constructor (avoid
 WASM (`WasmEvalRuntimeBuilder`/`WasmEvalCompiler`) and JVM (`JvmEvalRuntimeBuilder`/
 `JvmEvalCompiler`) mirror each other: `_lookup`/`_env_lookup`/`_eval`/`_apply`/`_store` + a
 persistent top-level env (`GLOBAL_ENV` wasm global / `_genv` JVM field), with
-`setq`/`setf`/`push`/`pop` delegating to `_store`. Emitted only when `programUsesEval`; WASM keeps
+`setq`/`setf` delegating to `_store`. Emitted only when `programUsesEval`; WASM keeps
 stubs to hold fixed function indices, JVM needs none.
 
 ## What a form that is no call answers, and what no binding answers
@@ -278,7 +278,7 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
 - **Values** (`.kb/multiple-values.md`). The channel is what a consumer reads of an eval'd form, so `_eval` empties it on
   entry, after a call's arguments, and on every arm that answers one value after evaluating something else (`if` with
   no else, `when`/`unless` of an empty body, `cond`, an `and`/`or` stopping before its last form, `while`,
-  `setq`/`setf`/`push`/`pop`, `+`, a `c[ad]+r`), and `_apply` before a closure's body:
+  `setq`/`setf`, `+`, a `c[ad]+r`), and `_apply` before a closure's body:
   `(multiple-value-list (eval '(progn (values 1 2) 3)))` answered `(3 2)`. A call or a tail form publishes for itself.
   Only where the program runs forms through eval. Residue: an eval'd `with-output-to-string` onto a given string answers
   one value.
@@ -522,6 +522,14 @@ with its text, on both backends** (2026-09-26). Pinned by ci-spec
   wrapper. The arm answered `(symbol-function 'car nil)` and nil for `(symbol-function 5)`, and
   `(symbol-function)` was a null dereference on the JVM and a trap on wasm. Each of 29 programs with
   `_eval` is 15 to 117 B of wasm smaller without it.
+- **`push` and `pop` are rows over `%eval-with-places`** (2026-12-24, ci-spec `eval-expands-the-built-in-macros`),
+  and `UPDATING_OPERATORS` hands them a macro place expanded. The arms evaluated the place's subforms once to
+  read and again in `_store`: `(push 1 (aref v (setq i (+ i 1))))` stored one element further, and a `pop` of a
+  place holding no list was nil. **The item of `push` and `pushnew` is bound around the place's arguments** (CLHS
+  5.1.1.1: item first). Cost: a program with `_eval` that spells neither is 139 to 235 B of wasm smaller (21 of
+  57), one spelling `push` alone 210,047 -> 211,626 (gzip 52,000 -> 52,479; JVM 387,132 -> 390,257): the row,
+  the place helpers and a dispatch it had none of; a reader of anything +434 B (both rows). Left: `(push 1)`, `(pop)` and `(push 1 2 3)` answer a value
+  on the compile paths, and the interpreter an index error or, for the last, an error no handler sees.
 - **`apply` is a catalog wrapper** (`BuiltinFunctionWrappers.applyWrapper`, `(f a &rest r)`), so
   `eval` reaches it through the registry like any name and the report says `APPLY expects at least
   2 arguments`; it also made `#'apply` compile. It refuses a last argument that is no proper list
@@ -588,7 +596,7 @@ When `usesEval`, a `setq`/`defvar`/`defparameter`/`defconstant` of a name with a
 global backing store (`compiler/GlobalVarCollector`) also calls
 `_store(name, value, genv)` (`Jvm/WasmSetqCompiler.mirrorGlobal`). The other direction exists
 since 2026-10-04 (`.todo/c89`): in a program that runs forms through eval, the runtime's
-`setq`/`setf`/`push`/`pop` of a variable no eval'd binding holds also store through the shared
+`setq`/`setf` (a row's too: `push`, `pop`, `incf`) of a variable no eval'd binding holds also store through the shared
 accessor `%global-access` into the compiled global, and its variable lookup answers a SPECIAL
 from the variable before trying the mirror (`.kb/dynamic-special-variables.md`, "One home"), so
 the mirror is the value of the non-special globals and the `boundp` witness (but of a special

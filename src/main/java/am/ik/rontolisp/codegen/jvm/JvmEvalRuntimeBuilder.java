@@ -2709,68 +2709,6 @@ final class JvmEvalRuntimeBuilder {
 		a.areturn();
 		a.labelBinding(n);
 
-		// ---- push: (push item place) ----
-		n = special(a, OP, LispNames.PUSH);
-		evalCar(a, REST, ENV);
-		a.astore(ACC); // item
-		cdr(a, REST);
-		a.astore(REST); // (place)
-		car(a, REST);
-		a.astore(BODY); // place form
-		// newval = cons(item, eval(place))
-		a.loadConstant(2);
-		a.anewarray(this.k.objectClass());
-		a.dup();
-		a.loadConstant(0);
-		a.aload(ACC);
-		a.aastore();
-		a.dup();
-		a.loadConstant(1);
-		evalCar(a, REST, ENV);
-		a.aastore();
-		a.astore(ACC);
-		globalVariableStore(a, BODY, ACC, ENV);
-		a.aload(BODY);
-		a.aload(ACC);
-		a.aload(ENV);
-		a.invokestatic(this.k.storeRef());
-		clearValues(a);
-		a.areturn();
-		a.labelBinding(n);
-
-		// ---- pop: (pop place) ----
-		n = special(a, OP, LispNames.POP);
-		car(a, REST);
-		a.astore(BODY); // place form
-		evalCar(a, REST, ENV);
-		a.astore(ELEM); // current list value
-		MethodCode.Label popNotCons = a.newLabel();
-		MethodCode.Label popAfter = a.newLabel();
-		a.aload(ELEM);
-		a.instanceOf(this.k.objectArrayClass());
-		a.ifeq(popNotCons);
-		car(a, ELEM);
-		a.astore(ACC);
-		cdr(a, ELEM);
-		a.astore(TMP);
-		a.goto_(popAfter);
-		a.labelBinding(popNotCons);
-		a.aconst_null();
-		a.astore(ACC);
-		a.aconst_null();
-		a.astore(TMP);
-		a.labelBinding(popAfter);
-		globalVariableStore(a, BODY, TMP, ENV);
-		a.aload(BODY);
-		a.aload(TMP);
-		a.aload(ENV);
-		a.invokestatic(this.k.storeRef());
-		a.pop();
-		clearValues(a);
-		a.aload(ACC);
-		a.areturn();
-		a.labelBinding(n);
-
 		// ---- eval (nested) ----
 		// No wrapper backs eval, so the arm reports a wrong count itself.
 		n = special(a, OP, LispNames.EVAL);

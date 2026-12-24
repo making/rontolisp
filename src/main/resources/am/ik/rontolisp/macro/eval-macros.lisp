@@ -1301,14 +1301,32 @@
 
 (defun %eval-row-decf (args env) (%eval-step-place args '-))
 
-(defun %eval-row-pushnew (args env)
-  (%eval-with-places (list (cadr args))
+;; The item is evaluated in front of the place's arguments (CLHS 5.1.1.1), so its
+;; binding stands around theirs.
+(defun %eval-row-push (args env)
+  `(let ((%eval-item ,(car args)))
+     ,(%eval-with-places (list (cadr args))
+                         (lambda (places)
+                           (let ((place (car places)))
+                             `(setf ,place (cons %eval-item ,place)))))))
+
+(defun %eval-row-pop (args env)
+  (%eval-with-places (list (car args))
                      (lambda (places)
                        (let ((place (car places)))
-                         `(let ((%eval-item ,(car args)))
-                            (if (member %eval-item ,place ,@(cddr args))
-                                ,place
-                                (setf ,place (cons %eval-item ,place))))))))
+                         `(let ((%eval-popped ,place))
+                            (let ((%eval-first (car %eval-popped)))
+                              (setf ,place (cdr %eval-popped))
+                              %eval-first))))))
+
+(defun %eval-row-pushnew (args env)
+  `(let ((%eval-item ,(car args)))
+     ,(%eval-with-places (list (cadr args))
+                         (lambda (places)
+                           (let ((place (car places)))
+                             `(if (member %eval-item ,place ,@(cddr args))
+                                  ,place
+                                  (setf ,place (cons %eval-item ,place))))))))
 
 (defun %eval-row-remf (args env)
   (%eval-with-places (list (car args))

@@ -147,6 +147,7 @@ class EvalReferencesTest {
 		assertThat(definitions("(eval '(prog2 1 2 3))")).contains(LispNames.EVAL_EXPANSION, "%EVAL-ROW-PROG2",
 				"%EVAL-ROW-PROG1");
 		assertThat(definitions("(eval (list 'incf 'x))")).contains("%EVAL-ROW-INCF");
+		assertThat(definitions("(eval '(push (pop a) (car b)))")).contains("%EVAL-ROW-PUSH", "%EVAL-ROW-POP");
 		assertThat(definitions("(eval '(check-type x symbol))")).contains("%EVAL-ROW-CHECK-TYPE")
 			.doesNotContain("%EVAL-CORRECTABLE-CHECK-TYPE");
 		assertThat(definitions("(handler-bind () (eval '(check-type x symbol)))"))
