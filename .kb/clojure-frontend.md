@@ -1062,7 +1062,7 @@ for line. The first probes' gaps are pinned by clojure-spec cases named after ea
 | datascript 1.8.1 | = | = | = | = | its indexes are persistent-sorted-set's port, `datascript.storage` its storage-less `.cljs` ("ClojureScript ports"); wasm warns `JAVA:CALL`/`JAVA:NEW`/`JAVA:STATIC` off the path |
 | specter 1.1.6 | = | = | = | = | riddley is the built-in one ("riddley (j27)"); without a host, `MutableCell` and `Util` are read from their class files ("Portable reading of a dependency's Java class"); wasm warns `JAVA:NEW`/`JAVA:FIELD` off the path. A path closing over a local compiles through `eval` at its first call, refused on wasm ("Lowering at run time"); `setval` of `NONE` over a lazy seq answers it reversed on every backend (`(empty (range 3))` is nil here, so its `list?` arm misses) |
 | malli 0.20.3 | = | = | = | = | needs every site-independent core value shared program-wide (`%clojure-shared-value`); `type` of a pattern is the host class, the designator where no host is. Print probe lines with `pr-str`: bare `println` shows an undecoded `"1"` as `1` |
-| core.async 1.6.681 | 3 of 12 | the one-line probe | - | - | "core.async and tools.analyzer.jvm (g87)": `go` expands through tools.analyzer.jvm 1.2.3 at macro time; a map key's lost symbol metadata and a condition handed to a host member stop a block that parks with a value alive; wasm not attempted |
+| core.async 1.6.681 | 3 of 12 | 3 of 12 | - | - | "core.async and tools.analyzer.jvm (g87)": `go` expands through tools.analyzer.jvm 1.2.3 at macro time; a map key's lost symbol metadata and a condition handed to a host member stop a block that parks with a value alive; wasm not attempted |
 
 ### core.async and tools.analyzer.jvm (g87)
 
@@ -1086,8 +1086,9 @@ every body, the namespace's own some forty while `clojure.core.async` loads.
   back a constant and ran as written (`>! used not in (go ...) block`).
 - **What still stops a real go block** (a 12-line probe: `go-loop`, `alts!`, `timeout`, a
   `try` around a park, binding conveyance, `thread`, `pipe`, a transducer channel, `mult`,
-  nested `go`, a hinted local across a park; interpreter, 2026-12-24: 3 lines the oracle's,
-  `(go (+ 1 2))` and `thread` beside the todo's):
+  nested `go`, a hinted local across a park; 2026-12-24, the interpreter and a JVM class
+  alike: 3 lines the oracle's, `(go (+ 1 2))` and `thread` beside the todo's, then a `<!!`
+  that never returns; the class took 5 min 38 s wall and 8 min 19 s CPU to compile):
   1. **A map key loses a symbol's metadata** (`%clojure-store-key` keeps the bare symbol). The
      state machine indexes its values by symbols tagged `{::instruction true}` and counts the
      ones living across blocks with `(filter instruction? (keys index))`: zero here, so the
