@@ -69,9 +69,9 @@ Passing tests the interpreter has and this backend does not, per chapter, agains
 | arrays | 1,333 | 1,334 | -1 | 98.3% | 98.4% |
 | conditions | 604 | 607 | -3 | 89.7% | 90.2% |
 | types-and-classes | 471 | 475 | -4 | 75.4% | 75.9% |
-| printer | 1,925 | 1,932 | -7 | 79.0% | 79.2% |
+| printer | 1,926 | 1,932 | -6 | 79.0% | 79.2% |
 | cons | 1,767 | 1,794 | -27 | 93.9% | 95.3% |
-| **total** | **19,430** | **19,256** | **174** | **88.8%** | **87.8%** |
+| **total** | **19,431** | **19,256** | **175** | **88.8%** | **87.8%** |
 
 ## Most frequent failure reasons
 
