@@ -2003,6 +2003,12 @@ source does not say:
   constant slides under them.
 - A branch a rule writes counts among its frame's before the next rule asks whether the frame has any.
 - `if A then B else 200` is not `A and B`: only 0 and 1 are truth values.
+- **An `if` a frame ends in is a `br_if` to that end where the condition's negation runs its one arm**
+  (`i32.eqz` or an integer comparison in front of it, which answers the other way, or nothing in the first
+  arm), `end` and `else` gone; and an `if` that only leaves, the values it would hand on its label's, is a
+  `br_if`: what an `if` that takes a value ("A value a frame takes") leaves of an arm that only loaded it.
+  hello-clack 2,586 B at `size` and 3,561 at the default level, spring-di 3,231. In front of the rules or
+  where they find no more: 14 B apart.
 - Drops in front of a transfer go, the values left under its results, but at most eight of them
   (`KEPT`), those an earlier round left counted, or every round leaves eight more: 4, 16 and 64
   give +670, -306 and -436 B on rest-controller's Worker.
@@ -2384,21 +2390,78 @@ and the Workers answer as before):
 Pins: `WasmCallSitesTest`, `WasmTreeShakerCorpusTest`.
 
 ### A value a frame takes (every level)
-`am.ik.wasm.WasmFrameParams.enter`, in `shakeCore` behind what every call of a function does: a
-`local.set` in front of a `block`, `if` or `try_table`, nothing between naming the local, going on
-elsewhere or throwing to a handler, stands in the frame's arms instead, the value the frame's
-parameter. `WasmLocalSink` and `WasmFrameEnds` leave it on the operand stack then where an arm loads it
-first, and drop it where one never does. Made where the body is shorter by it; a type the module does
-not have where its frames save more than its 4 to 6 bytes.
+`am.ik.wasm.WasmFrameParams.enter`, in `shakeCore` the last over the bodies, in front of the indices by
+use: what stands in front of a frame becomes its parameter where that makes the body shorter, and the
+module takes on a type for such frames where they save more than its 4 to 8 bytes. In this order:
 
-- 2026-12-24, raw / gzip -9: hello-servlet's Worker -166 / -7 B (0.10 % raw, 58 frames), hello-mvcfn
-  `-Pspring`'s -387 / +68 (0.06, 132), rest-controller's -935 / +21 (0.07, 315), its component -951 /
-  -7, spring-boot-webmvc's -1,526 / +167 (0.05, 556), its component -1,524 / +474, the ci-spec corpus
-  -6,838 / -678, at `size` -2,406 / -146, its component -6,732 / +1,246; the corpus and the Workers
-  answer as before. Two to four types a module, 65 to 70 % of the frames `eqref -> eqref`.
-- An `if` with no `else` takes one that drops the value: 2 of the 4 bytes.
-- Not made: a loop's (a branch to it would have to bring one), a second one, one under values the
-  code between pushes (135 B of spring-boot-webmvc's), one a condition loads too.
+- **What every way into a loop stores** (`WasmLoopParams`): `X local.set L loop A Y local.set L br 0 end` is
+  `X loop (param T) local.set L A Y br 0 end`, one store where each way had one, a `local.tee` where `A`
+  loads L first, and nothing where nothing else does. One local a loop, the one that saves the most; a way
+  that does not store it loads it. Not where another branch than a `br` names the loop, whose value would
+  stay behind it, and not a local that is never null and loaded behind the loop: validation asks for a store
+  there.
+- **What both ways out of a condition push first** (`WasmIfParams`): `X if local.get L A else local.get L
+  B end` is `local.get L X if (param T) A else B end`, the condition on top of the value. The ways are the
+  arms of an `if`, or an arm that leaves and the code behind it, the `if` handing the value on then. The
+  value is what the condition does not change: a local it does not assign, a constant, an immutable global;
+  up to eight, each the last push of both ways where their stack holds nothing of theirs, over what runs in
+  front of it (64 instructions and frames of a way). A local the condition's first operand stores
+  (`local.tee`) is loaded behind that. **An `if` handed a value reaches down under it**: its node's `least`
+  stays where it was while the condition's go up, or an outer `if` takes a later push of its arm for one
+  that may stand beside the value the inner one takes, a wrong value where the types agree.
+- **What is stored in front of it**: a `local.set` in front of a `block`, `if` or `try_table`, nothing
+  between naming the local, going on elsewhere or throwing to a handler, stands in the frame's arms
+  instead. `WasmLocalSink` and `WasmFrameEnds` leave the value on the operand stack then where an arm loads
+  it first, and drop it where one never does. An `if` with no `else` takes one that drops the value: 2 of
+  the 4 bytes.
+
+What the source does not say:
+
+- **The block type's index costs a site nothing**: most of the types wanted are those of functions of the
+  module, below 64 after the indices by use, one byte as the value type they stand for. New ones: 14 in
+  hello-clack at `size`, 25 at the default level, 19 in spring-di, 2 in zlib. The first round has any, the
+  ones that save less than their bytes go and only the bodies that had one are done again. An `if` whose
+  type is refused hands its last value back and asks with one less (115 to 125 B a module against asking
+  for the first type alone).
+- **Behind the operands' merge and the fields read once**, which read an instruction next to the load it
+  takes, and behind a second coalescing of the locals at the size levels, as at the speed ones: 82 B of
+  hello-clack, 124 to 156 of spring-di. The loops behind the `if`s instead: 3 to 29 B more.
+- What each is worth, bytes the module grows by without it (2026-12-25, raw / gzip -9; "ends" the two rules
+  of "The end of a frame" for an `if` that leaves):
+
+  | | loops | `if`s | ends |
+  | --- | --- | --- | --- |
+  | hello-clack, `size` | 4,856 / 325 | 8,033 / -93 | 2,586 / 43 |
+  | hello-clack, default level | 4,721 / 281 | 16,293 / 1,655 | 3,561 / -61 |
+  | zlib, `size` | 466 / 44 | 600 / -70 | 149 / 28 |
+  | spring-di, `size` | 5,287 / 851 | 15,521 / -1,387 | 3,231 / 45 |
+
+- All of it, on `c4e076808` (2026-12-25, raw / gzip -9):
+
+  | | before | after |
+  | --- | --- | --- |
+  | hello-clack, `size` | 400,777 / 186,581 | 392,047 / 186,536 |
+  | hello-clack, default level | 878,483 / 243,715 | 861,939 / 241,670 |
+  | spring-di, `size` | 1,176,974 / 641,577 | 1,153,617 / 642,695 |
+  | hello-clack's Worker | 417,476 / 191,124 | 408,167 / 190,822 |
+  | hello-ningle's | 886,318 / 381,783 | 865,505 / 381,679 |
+  | httpbin's | 105,893 / 51,366 | 103,237 / 51,758 |
+  | hello-servlet's | 189,678 / 94,596 | 185,495 / 94,543 |
+  | hello-mvcfn's | 221,698 / 112,914 | 216,945 / 113,141 |
+  | the ci-spec corpus, `size` | 3,209,682 / 1,221,938 | 3,145,869 / 1,214,143 |
+
+  `size-report`'s 27 rows: none larger, the Workers 0.8 to 2.5 % smaller, the hello world of the default
+  level the same bytes. The corpus answers as before, on Preview 1 and the component. The stores alone,
+  2026-12-24: 0.05 to 0.10 % of a Worker, 65 to 70 % of the frames `eqref -> eqref`.
+- **Its CPU**, one thread, the least of 12: hello-clack 210 -> 391 ms at `size`, 476 -> 898 at the default
+  level, most of it the sink and the ends over more bodies (the loops themselves 40 and 70).
+- Not made, measured on hello-clack at `size` / the default level: the instructions behind the values both
+  ways have in common, over a condition that only computes 185 / 1,637 B, over any 484 / 895; a local the
+  condition assigns otherwise, 51 sites; `local.get X; ref.test T; if local.get X; ref.cast T` as a
+  `br_on_cast_fail`, 1 to 2 B where the arm leaves or ends the body, some 1,300 at the default level; both
+  arms one push as a `select`, 250 / 490; a second round, 3 to 44; a local every way out of a block stores,
+  stored behind it, 4 / 404 (spring-di 48). A store under values the code between pushes: 135 B of
+  spring-boot-webmvc's Worker.
 
 Pins: `WasmFrameEndsTest#params`, `WasmTreeShakerCorpusTest`.
 
@@ -2463,11 +2526,12 @@ tier compiled every arm of a dispatcher at its first call ([startup-image.md](st
   to a third 3,851,946-3,853,432 and no less machine code. The arms of a table over class
   objects that are the same but for the global they read (`%class-annotations%placed`'s,
   651 B of 3,751) stay.
-- **Few passes read a module with a table**: `WasmKeyedFunctions` and `WasmTableParts` (below),
-  `WasmLocalSink`, `WasmFrameEnds`, `WasmOperandParams` and `WasmIndexOrder`, so these alone run
-  behind this one. It writes what `wasm-tools` writes back (the round-trip oracle): table
-  `70 01 n n`, segment `00 41 00 0b vec(funcidx)` behind the declarative one, `13 type 00`. A
-  table `WasmKeyedCallees` made in front of it is the one the arms go on in, behind its slots
+- **Few passes read a module with a table**: `WasmKeyedFunctions` and `WasmTableParts`
+  (below), `WasmLocalSink`, `WasmFrameEnds`, `WasmOperandParams`, `WasmLocalCoalesce`,
+  `WasmLocalOrder`, `WasmFrameParams` and `WasmIndexOrder`, so these alone run behind this
+  one. It writes what `wasm-tools` writes back (the round-trip oracle): table `70 01 n n`,
+  segment `00 41 00 0b vec(funcidx)` behind the declarative one, `13 type 00`. A table
+  `WasmKeyedCallees` made in front of it is the one the arms go on in, behind its slots
   (below: one table a module, 20,000 slots).
 - **Engines**: 1.4-4.2 ns a dispatch dearer under Cranelift, nothing under V8's optimizing
   tier, half the time of a `br_table` of many arms under its baseline tier
