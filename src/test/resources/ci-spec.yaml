@@ -1902,8 +1902,10 @@ cases:
   # load of a missing file is a file-error carrying the designator; close and get-output-stream-string
   # of a non-stream a STREAM type-error, make-string-input-stream of a non-string a STRING one and its
   # bounds subseq's -- in call position and first class; a with-open-file whose open answers nil closes
-  # nothing. SBCL's answers but for get-output-stream-string's
-  # expected type (SBCL's internal STRING-OUTPUT-STREAM) and the standard stream a close leaves open
+  # nothing; a pathname with a type and no name is no file, and an open that cannot create its file a
+  # file-error. SBCL's answers but for get-output-stream-string's
+  # expected type (SBCL's internal STRING-OUTPUT-STREAM), the standard stream a close leaves open and
+  # the nameless pathname under :if-does-not-exist nil, which signals too
   # (StreamOperandErrorsFixture.PROGRAM).
   - name: nested-require-loads-nothing-when-it-runs
     sbcl: 'implementation-dependent: the values require returns are implementation-dependent'
@@ -1955,6 +1957,10 @@ cases:
       (soe-row (make-string-input-stream "abc" 2 1) (make-string-input-stream "abc" -1) (funcall #'make-string-input-stream "abc" 0 *soe-5*) (values (read-line (make-string-input-stream "abcdef" 1 3))))
       (soe-row (close (make-string-output-stream)) (let ((s (make-string-input-stream "x"))) (close s) (close s)) (apply #'close (list *soe-5*)) (close *standard-output*))
       (soe-row (with-open-file (s *soe-missing* :if-does-not-exist nil) s) (with-open-file (s *soe-missing* :direction :probe) s) (with-open-stream (s *soe-nil*) s) (with-open-file (s *soe-missing* :if-does-not-exist *soe-nil*) s))
+      (print (mapcar (lambda (op) (car (soe-probe (lambda () (funcall op (make-pathname :type "x"))))))
+                     (list #'load #'truename (lambda (p) (open p :direction :output))
+                           (lambda (p) (open p :if-does-not-exist :create)) (lambda (p) (open p :if-does-not-exist nil))
+                           (lambda (p) (open (merge-pathnames "soe-no-such-dir/f" p) :if-does-not-exist :create)))))
     expected: |
       ((:FILE-ERROR "soe-no-such-file.lisp") (:FILE-ERROR "soe-no-such-file.lisp") (:FILE-ERROR "soe-no-such-file.lisp") (NIL))
       ((:TYPE-ERROR 1 STREAM) (:TYPE-ERROR NIL STREAM) (:TYPE-ERROR A STREAM) (:TYPE-ERROR 1 STREAM))
@@ -1963,6 +1969,7 @@ cases:
       (:TYPE-ERROR :TYPE-ERROR :TYPE-ERROR ("bc"))
       ((T) (T) (:TYPE-ERROR 5 STREAM) (T))
       ((NIL) (NIL) (:TYPE-ERROR NIL STREAM) (NIL))
+      (:FILE-ERROR :FILE-ERROR :FILE-ERROR :FILE-ERROR NIL :FILE-ERROR)
   # get-output-stream-string of a stream that is no string output stream -- a string input stream, the
   # standard error, a synonym stream, a file, two-way, broadcast or Gray stream -- is a type-error over
   # the stream as given expecting (AND STRING-STREAM (SATISFIES OUTPUT-STREAM-P)), in call position and

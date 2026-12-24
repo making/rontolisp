@@ -39,7 +39,12 @@ read-using program is instance-gated; gate off, `%obj-is` compiles to constant n
   namestring and the layout, the printers, `equal` and every consumer stay as they are.
   Rejected: a split list in the slot, or a second cell -- each of those would have to read it.
 - Divergence: SBCL has no namestring for it (`namestring` signals, the printer writes an
-  unreadable object); ours writes the NUL.
+  unreadable object); ours writes the NUL. It names no file: `open` / `load` / `truename` /
+  `delete-file` / `rename-file` signal the `file-error`, `probe-file`, `file-write-date` and an
+  `:if-does-not-exist nil` answer nil (SBCL signals one there too). The JDK refuses such a path
+  with an unchecked `InvalidPathException`, taken as "no such file" where a path becomes a `Path`
+  (`SourceLoader.hostPath`, `Environment.pathExists`, the JVM's `_load`); pinned by
+  `StreamOperandErrorsFixture`.
 
 ## Producers wrap, consumers coerce, internals stay strings
 Prelude pattern (`LispPreludeLibrary`): every PUBLIC path function coerces through
