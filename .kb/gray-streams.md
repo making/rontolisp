@@ -258,7 +258,8 @@ the real package's (trivial-gray-streams 20241012;
 ([standard-output-redirect.md](standard-output-redirect.md)), and the rewrite fires over the WHOLE
 program once ANY part uses the protocol. **A `t` the destination EVALUATES to is `*standard-output*`, the
 helpers' `t` is `*terminal-io*`**: where the program binds the variable the stream handed over is
-`(if (eq s t) nil s)`, in the function value's twin too. The walk is `compiler.CallSiteWalk`, shared with
+`(if (eq s t) nil s)`; the function value reads the variable itself, Gray stream or not
+([standard-output-redirect.md](standard-output-redirect.md)). The walk is `compiler.CallSiteWalk`, shared with
 `ShadowedBuiltins` and `WasmSocketsRewrite` ([lisp2-namespaces.md](lisp2-namespaces.md), "A lexical
 variable named like a function"):
 - A lambda-list keyword is never a stream arg; rewrite list ELEMENTS, never a cdr TAIL as a call.

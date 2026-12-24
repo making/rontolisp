@@ -14474,8 +14474,10 @@ class WasmLispCompilerIntegrationTest {
 				(princ "|")
 				(princ (with-input-from-string (s "p") (funcall #'peek-char nil s)))
 				(princ "|")
-				(princ (with-output-to-string (*standard-output*) (funcall #'princ 'dyn)))
-				(princ "|done")""")).isEqualTo("FOO|(A B)|Z\n|\n|ab\n-c|hi\n|xyz|lon|one|c|p|DYN|done");
+				(princ (with-output-to-string (*standard-output*)
+				          (funcall #'princ 'dyn)
+				          (funcall #'format t "~&~a" 1)))
+				(princ "|done")""")).isEqualTo("FOO|(A B)|Z\n|\n|ab\n-c|hi\n|xyz|lon|one|c|p|DYN\n1|done");
 	}
 
 	@Test
