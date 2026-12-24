@@ -5,7 +5,6 @@ import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
 import java.util.Objects;
-import java.util.function.Predicate;
 
 import am.ik.wasm.WasmBodyTree.Frame;
 import am.ik.wasm.WasmBodyTree.Node;
@@ -41,9 +40,9 @@ import org.jspecify.annotations.Nullable;
  * where an {@code if} without an {@code else} or a {@code br_if} asks;</li>
  * <li>a constant the {@code if}s of a frame leave with, or tests nested in each other's
  * arms answer with: pushed once in front of the first, and a {@code br_if} each;</li>
- * <li>a store into a local nothing reads, not made, and an operand another waits for in a
- * local, computed where it is taken ({@link WasmOperandOrder}): the rules leave more of
- * both.</li>
+ * <li>a store into a local nothing reads, not made; an operand another waits for in a
+ * local, computed where it is taken, and a value loaded back in its frame, held on the
+ * stack in between ({@link WasmOperandOrder}): the rules leave more of all three.</li>
  * </ul>
  * Where they find no more, the locals of a body they changed ({@link WasmLocalSink}): the
  * stores no path reads any more and the locals read once; then the rules again. The last
@@ -132,13 +131,7 @@ public final class WasmFrameEnds {
 	private static byte[] shorten(byte[] entry, FuncType type, Context context) {
 		byte[] out = entry;
 		for (int round = 0; round < ROUNDS; round++) {
-			byte[] next = round(out, type, context, Body::shorten);
-			if (next == out) {
-				// Where the rules find no more: they compare heights, which a value that
-				// stays on the stack changes. The drop that goes may have kept two
-				// instructions apart that they read together.
-				next = round(out, type, context, Body::leave);
-			}
+			byte[] next = round(out, type, context);
 			if (next == out && out != entry) {
 				// Then the locals: the frames' ends and the operands' order leave stores
 				// no path reads.
@@ -152,18 +145,40 @@ public final class WasmFrameEnds {
 		return out;
 	}
 
-	private static byte[] round(byte[] entry, FuncType type, Context context, Predicate<Body> rules) {
-		WasmBodyTree tree = WasmBodyTree.of(entry, type, context.types(), context.functionTypes());
-		if (tree == null || !tree.measure()) {
+	private static byte[] round(byte[] entry, FuncType type, Context context) {
+		@Nullable WasmBodyTree tree = read(entry, type, context);
+		if (tree == null) {
 			return entry;
 		}
-		boolean changed = rules.test(new Body(tree, context));
+		boolean changed = new Body(tree, context).shorten();
 		tree.measure();
-		if (!WasmOperandOrder.order(tree, context.globals()) && !changed) {
+		if (WasmOperandOrder.order(tree, context.globals(), true) || changed) {
+			byte[] next = written(tree, type, context);
+			if (next.length < entry.length) {
+				return next;
+			}
+			tree = Objects.requireNonNull(read(entry, type, context));
+		}
+		// Where the rules find no more: they compare heights, which a value that stays on
+		// the stack changes. The drop that goes may have kept two instructions apart that
+		// they read together.
+		if (!new Body(tree, context).leave()) {
 			return entry;
 		}
-		byte[] next = WasmUntargetedBlocks.unwrap(tree.write(), type, context.types());
+		tree.measure();
+		WasmOperandOrder.order(tree, context.globals(), true);
+		byte[] next = written(tree, type, context);
 		return next.length < entry.length ? next : entry;
+	}
+
+	// The body as a tree, measured; null where no rule reads it.
+	private static @Nullable WasmBodyTree read(byte[] entry, FuncType type, Context context) {
+		WasmBodyTree tree = WasmBodyTree.of(entry, type, context.types(), context.functionTypes());
+		return tree != null && tree.measure() ? tree : null;
+	}
+
+	private static byte[] written(WasmBodyTree tree, FuncType type, Context context) {
+		return WasmUntargetedBlocks.unwrap(tree.write(), type, context.types());
 	}
 
 	/** One round over one body. */
