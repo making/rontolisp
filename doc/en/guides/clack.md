@@ -78,17 +78,21 @@ standard `(status headers body)` list:
 | `:remote-addr` / `:remote-port` | the real peer on the interpreter, the JVM and a native executable; `nil` on the WASI component (`wasi:http@0.3.0` exposes no peer accessor) |
 
 The response `body` may be a list of strings, a
-`(vector (unsigned-byte 8))` (written byte for byte, so a binary response is
-byte-exact), a rontolisp stream, or `nil`; the two-element `(status headers)`
+`(vector (unsigned-byte 8))` (written byte for byte up to its fill pointer, so a
+binary response is byte-exact, and copied, so the application may fill it
+anew), a rontolisp stream, or `nil`; the two-element `(status headers)`
 form is valid too. A bare string signals a clear error, as Clack itself refuses
 strings; a pathname body (lack's file-serving form) is a distinct value here and
 is refused too, until the transport can serve it. A function body is Clack's delayed response: the
 responder is called with the final response list, or with the head alone, when it
-answers the streaming writer. The function may answer a future, as a
+answers the streaming writer; a chunk is a string or a
+`(vector (unsigned-byte 8))`, copied too, and any other value signals an error.
+The function may answer a future, as a
 `rontolisp:async-lambda` does: the response then ends when the future settles. The
 interpreter, the JVM and a `wasmtime serve` component send each chunk as it is
 written; a native executable, a war and a reactor send the body whole once the
-response has ended. A function that signals once its head was handed over ends the
+response has ended, and refuse one that mixes strings and octets. A function that
+signals once its head was handed over ends the
 body short where chunks are sent as written, which its client reads as a broken
 transfer; elsewhere nothing was sent yet, and the failure is a 500.
 

@@ -16,6 +16,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 
+import am.ik.rontolisp.ServedOctetBodyFixture;
 import am.ik.rontolisp.codegen.jvm.JvmLispCompiler;
 import am.ik.rontolisp.compiler.OptimizeLevel;
 import am.ik.rontolisp.reader.LispReader;
@@ -183,13 +184,14 @@ class HttpHandlerJvmTest {
 	void aNativeExecutableServesTheDirectiveThroughItsRunner() throws Exception {
 		// The directive on a --native executable: its runner serves, and the default
 		// :raw-body is the asynchronous stream an async-defun handler drains with
-		// read-all, as on every other transport; an octet body goes out as it is. A
-		// handler that signals answers the interpreter's and the JVM's plain 500, its
+		// read-all, as on every other transport; the octet bodies are every transport's,
+		// none of them the end of the executable. A handler that signals answers the
+		// interpreter's and the JVM's plain 500, its
 		// report on standard error alone -- a delayed function's too, whose response is
 		// kept until the function has answered all it will.
 		int port = freePort();
 		Path source = this.tempDir.resolve("serve.lisp");
-		Files.writeString(source, """
+		Files.writeString(source, ServedOctetBodyFixture.PROGRAM + """
 				(defun written (failing)
 				  (rontolisp:async-lambda (responder)
 				    (let ((writer (funcall responder (list 201 nil))))
@@ -198,18 +200,13 @@ class HttpHandlerJvmTest {
 				      (funcall writer "tten"))))
 				(rontolisp:async-defun handle (env)
 				  (if (string= (getf env :path-info) "/boom") (error "secret detail"))
-				  (cond ((string= (getf env :path-info) "/octets")
-				         (let ((v (make-array 3 :element-type '(unsigned-byte 8))))
-				           (setf (aref v 0) 255)
-				           (setf (aref v 1) 254)
-				           (setf (aref v 2) 65)
-				           (list 200 (list :content-type "application/octet-stream") v)))
-				        ((string= (getf env :path-info) "/written") (written nil))
+				  (cond ((string= (getf env :path-info) "/waited") (written nil))
 				        ((string= (getf env :path-info) "/cut") (written t))
-				        (t (let ((body (rontolisp:await (rontolisp:read-all (getf env :raw-body)))))
-				             (list 200 nil
-				                   (list (if (eq (getf env :request-method) :POST) "POST" "?") ":" body
-				                         " " (format nil "~a" (getf env :remote-port))))))))
+				        ((eq (getf env :request-method) :POST)
+				         (let ((body (rontolisp:await (rontolisp:read-all (getf env :raw-body)))))
+				           (list 200 nil
+				                 (list "POST:" body " " (format nil "~a" (getf env :remote-port))))))
+				        (t (serve-octets env))))
 				(rontolisp:http-handler 'handle %d)
 				""".formatted(port));
 		Path executable = this.tempDir.resolve("serve");
@@ -233,8 +230,8 @@ class HttpHandlerJvmTest {
 			HttpResponse<String> echo = post(port, "/", "payload");
 			assertThat(echo.body()).as(Files.readString(this.tempDir.resolve("serve.log")))
 				.matches("POST:payload [1-9][0-9]*");
-			assertThat(getBytes(port, "/octets").body()).containsExactly(0xff, 0xfe, 0x41);
-			HttpResponse<String> written = get(port, "/written");
+			ServedOctetBodyFixture.assertServed(port);
+			HttpResponse<String> written = get(port, "/waited");
 			assertThat(written.statusCode()).isEqualTo(201);
 			assertThat(written.body()).isEqualTo("written");
 			for (String failing : java.util.List.of("/boom", "/cut")) {
@@ -341,23 +338,16 @@ class HttpHandlerJvmTest {
 
 	@Test
 	void compiledDirectiveServesAnOctetBodyByteExactly() throws Exception {
-		// The JVM twin of HttpHandlerTest#directiveServesAnOctetBodyByteExactly: the
-		// octets reach toResponse as the long[]{width, e0, ...} the normalizer did not
-		// flatten, and go out unencoded. The RAW bytes are the assertion; the text
-		// spelling would pass on the double-encode.
 		int port = freePort();
 		compileAndServeInBackground(
-				HttpHandlerTest.OCTET_BODY_PROGRAM + "(rontolisp:http-handler 'handle %d)\n".formatted(port), port);
-		HttpResponse<byte[]> response = getBytes(port, "/");
-		assertThat(response.statusCode()).isEqualTo(200);
-		assertThat(response.body()).containsExactly(0xff, 0xfe, 0x41);
+				ServedOctetBodyFixture.STREAMS_PROGRAM + "(rontolisp:http-handler 'serve-streams %d)\n".formatted(port),
+				port);
+		ServedOctetBodyFixture.assertStreamsServed(port);
 	}
 
 	@Test
 	void compiledDirectiveRelaysAFetchedBodyByteExactlyAndReadAllStillDecodesIt() throws Exception {
-		// The JVM twin of HttpHandlerTest#directiveRelaysAFetchedBodyByteExactly...: the
-		// fetch takes the reply as byte[] and answers it as one long[] octet chunk, and
-		// _drain_body hands the octets to toResponse unencoded.
+		// The JVM twin of HttpHandlerTest#directiveRelaysAFetchedBodyByteExactly...
 		int upstream = HttpHandlerTest.startRelayUpstream();
 		int port = freePort();
 		compileAndServeInBackground(

@@ -306,8 +306,7 @@ tiers.
 - **The thunk's answer is resolved AT THE READ, before the end-of-stream test**, on every tier. A
   future wrapping nil is not nil -- without the resolve such a thunk could never report EOF.
 - **A pull stream has no write end**: `stream-write` refuses with "the stream has no write end", not
-  "the stream is closed". The JVM's `_drain_body` reads through `_stream_read` + `_await`, so ONE
-  drain serves both modes.
+  "the stream is closed". `stream-read` is the one read of both modes, so one drain serves both.
 - **Gated on `%stream-new` appearing** (`WasmLispCompiler.usesP1Streams`): the type and functions
   take the slots the async block would have used, which cannot coexist, so no index moves and a
   stream-free module is byte-identical. A module that can hold NO stream keeps the call-time error

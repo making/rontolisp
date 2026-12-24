@@ -170,14 +170,44 @@ program BEFORE `HttpLibrary` rewrites the directive away. The reactor decides at
   component), which is why the mode is compile-time.
 
 ## Response contract
-`(status headers [body])`, normalized by ONE function `%http-normalize-whole` (the
-interpreter mirrors it arm for arm; `%http-normalize-response` takes the delayed form too).
+`(status headers [body])`, normalized by ONE function `%http-normalize-whole`
+(`%http-normalize-response` takes the delayed form too). The interpreter marshals a body of strings
+in Java (`LispEvaluator.normalizeClackResponse`) and calls the library for every other: 12 us a
+response, 30 us a written one (2026-12-24, load 200).
 - A non-integer status SIGNALS (no implicit 200). A ningle 404 is `(404 () (NIL))`.
 - `headers`: keyword plist, or a dotted alist so a fetch result's `:headers` passes through;
   `content-length`/`transfer-encoding` dropped (the transport frames).
-- `body`: a LIST of strings, nil, an `(unsigned-byte 8)` vector, or a stream (drained to one
-  octet vector or one string; mixed is refused). A NIL element is `""`. **A BARE STRING
+- `body`: a LIST of strings, nil, an `(unsigned-byte 8)` vector of any shape, or a stream (drained
+  to one octet vector or one string; mixed is refused). A NIL element is `""`. **A BARE STRING
   SIGNALS.** A PATHNAME body (`lack/app/file`) is refused.
+- **`%http-payload` is the one rule for octets as a body, for a writer's chunk and for a chunk of a
+  stream the program made itself (JDK legs): a string or an `(unsigned-byte 8)` vector, answered as a
+  PACKED COPY; any other value signals `http-handler: unsupported response body type`.** `fetch`'s
+  `:body` has the same rule ([fetch-http.md](fetch-http.md), "The request body").
+  - Packed: what writes the wire takes the packed vector alone (`LispIntVector`, `byte[]`,
+    `TYPE_I8ARR`), and one with a fill pointer, an adjustable or a displaced one is a general array
+    that remembers its element type. Unpacked, such a body was 200 and empty on the JDK transports, a
+    trap in a component and a streaming Worker, and the end of a `--native` executable.
+  - A copy, of a packed one too: a component writes a whole body on after the handler returned
+    (`-write-behind` copies only what a place is given for). 6,000,000 octets in a buffer another
+    request fills anew, read by a slow client, arrived as 3,817,472 of the one and 2,182,528 of the
+    other (wasmtime 51.0.0, 2026-12-24); chunks kept uncopied were the last buffer three times over.
+  - Refused, a body is a 500, and so is a chunk where chunks are kept; where the head went out ahead
+    the body is cut. A function that catches the condition writes on.
+  - Pins: `ServedOctetBodyFixture`, one program and its answers for the interpreter, the JVM, a
+    component, `--native`, a Worker (the envelope's too) and a war; ci-spec
+    `http-response-normalizer` (packed, and a copy).
+  - Size against a writer's chunk unchecked and three drains of their own, raw / `gzip -9`
+    (2026-12-24): the 29 served components -731 to -4,143 / -64 to -1,147, the 27 Workers at
+    `closed` -929 to +54 / -586 to -1, the 19 of `size-report` at `size` -1,207 to +15 / -740 to
+    +415, Spring's three components -1,143 to -1,884 / -953 to -2,055, their Workers -773 to +116 /
+    -662 to +432. What grows is Workers of Java's (`rest-controller` +116, seven of the examples +6
+    to +54) and `httpbin-component`'s module (+15): the type test stood inline in the normalizer, its
+    one place, and is a function now. The directive's served class 62,963 -> 62,798 B,
+    `RontoHttpClack` 11,892 -> 10,713 B.
+  - Measured larger, so not made: the type tested on the copy (`simple-array`, +0.2 KB), and a join
+    written into `%http-chunks-join` (+0.4 to +3.7 KB: `replace`'s general arms come back;
+    `%http-octets-join` is the prelude's `%octets-join` word for word, so the two are one function).
 - A FUNCTION response is Clack's DELAYED form (next section). A function handed to its
   responder is refused, as Clack's handlers refuse it (they destructure a list): what it
   answered was awaited nowhere on a component.
@@ -191,9 +221,8 @@ interpreter mirrors it arm for arm; `%http-normalize-response` takes the delayed
 **A responder handed `(status headers)` answers a writer `(chunk &key start end close)`; the
 component and the JDK transports (interpreter, JVM) send each chunk as it is written; `--native`,
 the war and the reactor keep the chunks and send the response whole.**
-- ONE responder and writer (`%http-delayed-responder`; interpreter mirror
-  `normalizeClackResponse`, `writeClackChunk`), called from one place for each way a transport
-  waits: `%http-normalize-response` (the response whole: a war, a reactor),
+- ONE responder and writer (`%http-delayed-responder`), called from one place for each way a
+  transport waits: `%http-normalize-response` (the response whole: a war, a reactor),
   `%http-normalize-socket` (the JDK transports), `%http-serve-responding` (a component),
   `%http-serve-exchange` (`--native`).
 - **The delayed function has answered all it will where it returns, or where the future it
@@ -214,13 +243,14 @@ the war and the reactor keep the chunks and send the response whole.**
     the failure.
   - `unwind-protect`, not a re-signalling `handler-case`: that made every served JVM program carry
     `RontoSignal.class` (`JvmHttpHandlerTravellingRuntimeTest`).
-- **The JDK transports**: the JVM's `handle(Request)` calls `%http-normalize-socket`, whose
+- **The JDK transports** (the interpreter, the JVM's `handle(Request)`) call
+  `%http-normalize-socket`, which drains a stream body too and whose
   RESPOND is the reply of the exchange being dispatched (`%http-server-reply`, not taken; nil
   under a war, which keeps the chunks): the head is `%http-server-head .. t`, which takes the
   exchange, each chunk a write and a flush, the end the last chunk, an unwind the cut of "An
   exchange the application takes" below. The reply is fetched before the delayed function
-  runs, so a responder called on another thread while it runs still streams. The interpreter
-  mirrors it in `normalizeClackResponse`. `http-server.lisp` is read with the target's
+  runs, so a responder called on another thread while it runs still streams.
+  `http-server.lisp` is read with the target's
   features and these defuns are `#-rontolisp-wasm`: a served component or reactor is
   byte-identical to one built without them. Cost on the JVM (2026-11-30): the directive's
   served class 65,332 -> 66,700 B, a Ring `run-server` class 217,158 -> 218,101 B, no class
@@ -237,8 +267,8 @@ the war and the reactor keep the chunks and send the response whole.**
   `WasmLispCompilerIntegrationTest#httpHandlerServesUnderWasmtimeServe` (`/cut`: curl 18 or 52,
   never 0; `/waiting-cut`; their reports), `HttpHandlerJvmTest`'s `--native` one, `WarE2eTest`
   (`/delayed`), `java-http-server-spec.yaml` `a-handler-that-throws-after-the-head`.
-- A kept body mixing strings and octets is refused (the octet join needs no encoder, which a
-  default-mode program does not carry).
+- A kept body mixing strings and octets is refused (`%http-chunks-join`, a stream's drain too: the
+  octet join needs no encoder, which a default-mode program does not carry).
 - **The component streams**: the head goes by `task.return` from INSIDE the handler, each
   chunk by `-write-behind` (`.kb/wasi-component.md`, "A wait in a wrapper holds the instance"),
   whatever task calls the writer: what the client has yet to take comes to the set of the
@@ -368,8 +398,7 @@ transport that writes the wire.** Carry the octets, do not render them. `--compo
 raw bytes into a `list<u8>` (`WasmComponentImportCompiler.emitStageBytesParam`, `.kb/wit.md`,
 "The settled type mapping"); the reactor uses the byte-shaped `env.writeResponseBody` sink.
 - Tests assert RAW response bytes (the text spelling passes on a double-encode):
-  `HttpHandlerTest.directiveServesAnOctetBodyByteExactly` and its `HttpHandlerJvmTest` /
-  `WasmLispCompilerIntegrationTest` twins.
+  `ServedOctetBodyFixture` ("Response contract").
 - **The one exception, deliberately**: the reactor envelope's NO-SINK arm renders octets as the
   TEXT their UTF-8 bytes spell (its head is a JSON string); a host wanting binary registers
   `env.writeResponseBody`. Decode, not one-char-per-octet (which doubled every octet >= #x80).

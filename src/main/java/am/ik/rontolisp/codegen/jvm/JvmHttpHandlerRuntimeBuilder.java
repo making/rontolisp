@@ -41,12 +41,10 @@ import org.jspecify.annotations.Nullable;
  * <li>the handler dispatch through {@code _invoke_1} + {@code _await} (an async-defun
  * handler returns a future; each request runs on its own virtual thread);</li>
  * <li>the direct call to the compiled {@code %http-normalize-socket} (http-server.lisp),
- * whose delayed-response arm must {@code funcall} back into compiled code, and whose
- * streaming writer sends each chunk through the exchange being dispatched -- a direct
- * INVOKESTATIC, so the {@code --optimize} class shaker sees the edge from its
- * {@code handle} root and keeps the normalizer chain;</li>
- * <li>the {@code _drain_body} pass over the triple's body (a proxied fetch stream body
- * drains to its quoted concatenation).</li>
+ * whose delayed-response arm must {@code funcall} back into compiled code, whose
+ * streaming writer sends each chunk through the exchange being dispatched, and which
+ * drains a stream body -- a direct INVOKESTATIC, so the {@code --optimize} class shaker
+ * sees the edge from its {@code handle} root and keeps the normalizer chain.</li>
  * </ul>
  */
 final class JvmHttpHandlerRuntimeBuilder {
@@ -136,17 +134,13 @@ final class JvmHttpHandlerRuntimeBuilder {
 	 * Builds the constant-pool entries and the {@code handle} method body.
 	 * @param cp the constant pool
 	 * @param thisClass the generated class
-	 * @param objectArrayClass {@code [Ljava/lang/Object;}
-	 * @param stringLength {@code String.length()}
-	 * @param stringConcat {@code String.concat(String)}
 	 * @param bufferBody the program's {@code :raw-body} mode (a compile-time constant --
 	 * one handler slot, one mode)
 	 * @param defun the compiled defun of a qualified name, or {@code null} when the
 	 * program has none
 	 * @return the runtime refs and method body
 	 */
-	static HttpHandlerRuntime build(ConstantPool cp, ClassEntry thisClass, ClassEntry objectArrayClass,
-			MethodRefEntry stringLength, MethodRefEntry stringConcat, boolean bufferBody,
+	static HttpHandlerRuntime build(ConstantPool cp, ClassEntry thisClass, boolean bufferBody,
 			Function<String, JvmLispCompiler.@Nullable FunctionInfo> defun) {
 		ClassEntry handlerInterface = cp.classEntry(SUPPORT_CLASS + "$Handler");
 		ClassEntry requestClass = cp.classEntry(SUPPORT_CLASS + "$Request");
@@ -155,8 +149,7 @@ final class JvmHttpHandlerRuntimeBuilder {
 		MethodRefEntry serve = cp.methodRef(supportClass, "serve", "(IL" + SUPPORT_CLASS + "$Handler;)V");
 
 		// The async runtime helpers (forced on whenever http-handler is used): the
-		// default request body streams in, the handler's future is awaited, a stream
-		// response body drains out.
+		// default request body streams in, the handler's future is awaited.
 		MethodRefEntry makeStream = cp.methodRef(thisClass, JvmAsyncRuntimeBuilder.MAKE_STREAM_METHOD,
 				JvmAsyncRuntimeBuilder.MAKE_STREAM_DESC);
 		MethodRefEntry streamWrite = cp.methodRef(thisClass, JvmAsyncRuntimeBuilder.STREAM_WRITE_METHOD,
@@ -165,8 +158,6 @@ final class JvmHttpHandlerRuntimeBuilder {
 				JvmAsyncRuntimeBuilder.UNARY_DESC);
 		MethodRefEntry awaitHelper = cp.methodRef(thisClass, JvmAsyncRuntimeBuilder.AWAIT_METHOD,
 				JvmAsyncRuntimeBuilder.AWAIT_DESC);
-		MethodRefEntry drainBody = cp.methodRef(thisClass, JvmAsyncRuntimeBuilder.DRAIN_BODY_METHOD,
-				JvmAsyncRuntimeBuilder.UNARY_DESC);
 
 		// The compiled http-server.lisp entry points, called directly (they are methods
 		// of this same generated class; the splice guarantees their presence in every
@@ -182,7 +173,7 @@ final class JvmHttpHandlerRuntimeBuilder {
 		MethodRefEntry buildEnv = cp.methodRef(runtimeClass, "buildEnv",
 				"(L" + SUPPORT_CLASS + "$Request;Ljava/lang/Object;)Ljava/lang/Object;");
 		MethodRefEntry toResponse = cp.methodRef(runtimeClass, "toResponse",
-				"(Ljava/lang/Object;Ljava/lang/Object;)L" + SUPPORT_CLASS + "$Response;");
+				"(Ljava/lang/Object;)L" + SUPPORT_CLASS + "$Response;");
 
 		Utf8Entry handlerFieldName = cp.utf8Entry("_httpHandlerFn");
 		Utf8Entry handlerFieldDesc = cp.utf8Entry("Ljava/lang/Object;");
@@ -191,8 +182,7 @@ final class JvmHttpHandlerRuntimeBuilder {
 		MethodRefEntry invoke1 = cp.methodRef(thisClass, JvmRuntimeBuilder.dispatcherName(1, false),
 				JvmRuntimeBuilder.dispatcherDesc(1, false));
 
-		// handle(Request): slots 0 this, 1 request, 2 rawBody, 3 body text scratch /
-		// env, 4 result / triple, 5 drained body.
+		// handle(Request): slots 0 this, 1 request, 2 rawBody, 3 body octets / env.
 		MethodCode a = new MethodCode();
 		if (bufferBody) {
 			// rawBody = %http-body-stream(bufferedBody(request)) -- the compiled Gray
@@ -240,25 +230,8 @@ final class JvmHttpHandlerRuntimeBuilder {
 		a.invokestatic(invoke1);
 		JvmTailBounce.unwrapRaw(a, cp, thisClass);
 		a.invokestatic(awaitHelper);
-		// triple = %http-normalize-socket(result)
+		// return RontoHttpClack.toResponse(%http-normalize-socket(result))
 		normalizeResponse.emit(a, cp, thisClass);
-		a.astore(4);
-		// drained = _drain_body(third(triple))
-		a.aload(4);
-		a.checkcast(objectArrayClass);
-		a.loadConstant(1);
-		a.aaload();
-		a.checkcast(objectArrayClass);
-		a.loadConstant(1);
-		a.aaload();
-		a.checkcast(objectArrayClass);
-		a.loadConstant(0);
-		a.aaload();
-		a.invokestatic(drainBody);
-		a.astore(5);
-		// return RontoHttpClack.toResponse(triple, drained)
-		a.aload(4);
-		a.aload(5);
 		a.invokestatic(toResponse);
 		a.areturn();
 
