@@ -1,5 +1,6 @@
 package am.ik.rontolisp.macro;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -111,6 +112,34 @@ public final class BakedSymbolAccess {
 		Map<String, PackageResolver.AccessRow> all = this.servedRows != null ? this.servedRows
 				: rows(this.standardNames);
 		return row == null || this.served.contains(row) || !answersItself(all.get(row)) ? row : null;
+	}
+
+	/**
+	 * Whether what a literal package designator names is known only when the program
+	 * runs: the program can make, delete or rename packages, a package has a nickname of
+	 * that name for itself, or classes linked later bring packages of their own.
+	 * @param pkg the literal package designator
+	 * @return whether the registry's answer may not be the run's
+	 */
+	boolean runDecides(String pkg) {
+		return this.linked || this.resolver == null || this.resolver.runtimePackagesMutable()
+				|| this.resolver.mayBeLocalNickname(pkg);
+	}
+
+	/**
+	 * What the baked package table says of every package.
+	 * @return the packages, in the order of their rows
+	 */
+	List<PackageResolver.BakedPackage> packages() {
+		return this.resolver == null ? List.of() : this.resolver.runtimeBakedPackages();
+	}
+
+	/**
+	 * The packages the program defined.
+	 * @return the upcased names, sorted
+	 */
+	List<String> programPackageNames() {
+		return this.resolver == null ? List.of() : this.resolver.programPackageNames();
 	}
 
 	/** Whether a row answers any name itself (not only a used package's exports). */

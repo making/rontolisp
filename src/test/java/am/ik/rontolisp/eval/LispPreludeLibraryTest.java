@@ -90,6 +90,20 @@ class LispPreludeLibraryTest {
 			String source = LispPreludeLibrary.formsFor(lookup).stream().map(LispVal::print).reduce("", String::concat);
 			assertThat(source).as(lookup).contains("(GETHASH ").doesNotContain("%SPLIT-PACKED", "(DOLIST ");
 		}
+		// A walk of one package does not bring the walk of all of them, which reads every
+		// row of the table.
+		for (String one : List.of("(do-external-symbols (s :p) (print s))",
+				"(print (loop :for s :being :the :symbols :of :p :collect s))")) {
+			assertThat(splicedNames(one)).as(one)
+				.contains(am.ik.rontolisp.LispNames.DO_SYMBOLS_LIST_INTERNAL)
+				.doesNotContain(am.ik.rontolisp.LispNames.PACKAGE_SYMBOLS_WHERE_INTERNAL);
+		}
+		for (String all : List.of("(do-all-symbols (s) (print s))", "(print (apropos-list \"X\"))",
+				"(print (find-all-symbols 'x))")) {
+			assertThat(splicedNames(all)).as(all)
+				.contains(am.ik.rontolisp.LispNames.DO_SYMBOLS_LIST_INTERNAL,
+						am.ik.rontolisp.LispNames.PACKAGE_SYMBOLS_WHERE_INTERNAL);
+		}
 	}
 
 	// %read-from-string-full is read-from-string's whole lambda list: a call passing

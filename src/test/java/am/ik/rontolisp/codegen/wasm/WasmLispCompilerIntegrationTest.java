@@ -13245,6 +13245,11 @@ class WasmLispCompilerIntegrationTest {
 			.isEqualTo(SequenceBoundsFixture.NIL_START_EXPECTED);
 		assertThat(compileAndRunFrontEndWithDir(SequenceBoundsFixture.NIL_START_PROGRAM, true))
 			.isEqualTo(SequenceBoundsFixture.NIL_START_EXPECTED);
+		// An async body that reads standard input, called or not, puts a component's
+		// read-sequence and write-sequence behind the stdin dispatch.
+		assertThat(compileAndRunFrontEndWithDir(
+				SequenceBoundsFixture.NIL_START_PROGRAM + "(rontolisp:async-defun sbn-later () (read-line))", true))
+			.isEqualTo(SequenceBoundsFixture.NIL_START_EXPECTED);
 	}
 
 	@Test
