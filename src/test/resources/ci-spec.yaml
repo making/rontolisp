@@ -25029,6 +25029,23 @@ cases:
                   (funcall writer "-tten-" :start 1 :end 5)
                   (funcall writer "!" :close t)
                   (funcall writer "late")))))
+      ;; a function that answers a future is waited for: its response is what it has
+      ;; answered once that settles, and its failure the response's
+      (print (rontolisp::%http-normalize-response
+              (rontolisp:async-lambda (responder)
+                (let ((writer (funcall responder (list 202 nil))))
+                  (rontolisp:await (funcall writer "wri"))
+                  (funcall writer "tten")))))
+      (print (handler-case (rontolisp::%http-normalize-response
+                            (rontolisp:async-lambda (responder)
+                              (funcall (funcall responder (list 200 nil)) "sent")
+                              (error "after a chunk")))
+               (error (e) (princ-to-string e))))
+      ;; a function is no response to hand the responder, in Clack either
+      (print (handler-case (rontolisp::%http-normalize-response
+                            (lambda (responder)
+                              (funcall responder (lambda (r) (funcall r (list 200 nil))))))
+               (error (e) :refused-function)))
       ;; a bare string body is refused, as Clack itself refuses it (a pathname
       ;; body -- lack/app/file's file-serving form -- is a distinct value now
       ;; and is refused separately until the transport can serve it)
@@ -25067,6 +25084,9 @@ cases:
       (200 NIL #(104 105))
       (201 NIL "later")
       (200 NIL "written!")
+      (202 NIL "written")
+      "after a chunk"
+      :REFUSED-FUNCTION
       :REFUSED-BARE-STRING
       :REFUSED-STATUS
       (255 254 65)

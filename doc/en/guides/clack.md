@@ -84,11 +84,13 @@ form is valid too. A bare string signals a clear error, as Clack itself refuses
 strings; a pathname body (lack's file-serving form) is a distinct value here and
 is refused too, until the transport can serve it. A function body is Clack's delayed response: the
 responder is called with the final response list, or with the head alone, when it
-answers the streaming writer. The interpreter, the JVM and a `wasmtime serve`
-component send each chunk as it is written; a native executable, a war and a
-reactor send the body whole once the function has returned. A function that signals
-once its head was handed over ends the body short where chunks are sent as written;
-elsewhere nothing was sent yet, and the failure is a 500.
+answers the streaming writer. The function may answer a future, as a
+`rontolisp:async-lambda` does: the response then ends when the future settles. The
+interpreter, the JVM and a `wasmtime serve` component send each chunk as it is
+written; a native executable, a war and a reactor send the body whole once the
+response has ended. A function that signals once its head was handed over ends the
+body short where chunks are sent as written, which its client reads as a broken
+transfer; elsewhere nothing was sent yet, and the failure is a 500.
 
 ## Getting from one handler to a set of routes
 

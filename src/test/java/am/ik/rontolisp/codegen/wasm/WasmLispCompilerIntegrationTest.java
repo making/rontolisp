@@ -6957,17 +6957,24 @@ class WasmLispCompilerIntegrationTest {
 		// /cut is a delayed response that signals once its head and a chunk are out: the
 		// body ends short, so curl reads a transfer that never ended (18) after "sent",
 		// or nothing (52) where the host had not sent the head yet -- never a whole body.
+		// /waiting-cut waits before it signals, so the chunk is out.
 		// /boom signals before any head: the plain 500 the interpreter and the JVM
-		// answer, the condition's report on standard error alone.
+		// answer. The conditions' reports are on standard error alone.
 		byte[] componentBytes = compileServeComponent("""
 				(defun handle (env)
-				  (if (equal (getf env :path-info) "/boom") (error "secret detail"))
-				  (if (equal (getf env :path-info) "/cut")
-				      (lambda (responder)
-				        (funcall (funcall responder (list 200 nil)) "sent")
-				        (error "after the head"))
-				      (list 200 nil
-				            (list (symbol-name (getf env :request-method)) " " (getf env :path-info)))))
+				  (let ((path (getf env :path-info)))
+				    (cond ((equal path "/boom") (error "secret detail"))
+				          ((equal path "/cut")
+				           (lambda (responder)
+				             (funcall (funcall responder (list 200 nil)) "sent")
+				             (error "after the head")))
+				          ((equal path "/waiting-cut")
+				           (rontolisp:async-lambda (responder)
+				             (funcall (funcall responder (list 200 nil)) "sent")
+				             (rontolisp:await (rontolisp:wait-for 100))
+				             (error "after a wait")))
+				          (t (list 200 nil
+				                   (list (symbol-name (getf env :request-method)) " " path))))))
 				(rontolisp:http-handler 'handle)
 				""", null);
 		wasmtime.copyFileToContainer(Transferable.of(componentBytes), path("serve.wasm"));
@@ -6976,19 +6983,23 @@ class WasmLispCompilerIntegrationTest {
 				+ " sleep 0.3; kill -0 $pid 2>/dev/null || { echo 'wasmtime serve exited immediately; log:' 1>&2;"
 				+ " cat " + path("serve.log") + " 1>&2; exit 1; };" + awaitServePort("port", path("serve.log"))
 				+ " for i in $(seq 1 60); do out=$(curl -s http://127.0.0.1:$port/hello) && [ -n \"$out\" ]"
-				+ " && { echo \"$out\"; cut=$(curl -s http://127.0.0.1:$port/cut); echo \"$cut $?\";"
-				+ " curl -s -D - http://127.0.0.1:$port/boom | grep -iv '^date:'; grep -c 'handler failed: secret detail' "
-				+ path("serve.log") + "; exit 0; };" + " sleep 0.25; done; cat " + path("serve.log") + "; exit 1");
+				+ " && { echo \"$out\"; for cut in cut waiting-cut; do out=$(curl -s http://127.0.0.1:$port/$cut);"
+				+ " echo \"$out $?\"; done; curl -s -D - http://127.0.0.1:$port/boom | grep -iv '^date:';"
+				+ " grep -o 'handler failed: .*' " + path("serve.log") + " | sort; exit 0; };"
+				+ " sleep 0.25; done; cat " + path("serve.log") + "; exit 1");
 		assertThat(result.getExitCode()).as("wasmtime serve round trip; log: %s", result.getStderr()).isZero();
 		assertThat(result.getStdout().replace("\r", "").trim()).matches("""
 				GET /hello
 				(sent)? (18|52)
+				sent 18
 				HTTP/1.1 500 Internal Server Error
 				content-type: text/plain
 				(transfer-encoding: chunked|content-length: 21)
 
 				Internal Server Error
-				1""");
+				handler failed: after a wait
+				handler failed: after the head
+				handler failed: secret detail""");
 	}
 
 	@Test

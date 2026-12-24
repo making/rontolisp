@@ -496,9 +496,9 @@
             (list method target headers body "HTTP/1.1" "http" nil 80 nil nil
                   ""))
            (sent nil)
-           ;; an application that fails with its head already out has ended its
-           ;; body there, short: the task has nothing else to answer; one that
-           ;; fails before answers the other transports' 500
+           ;; an application that fails answers the other transports' 500; with its
+           ;; head already out its body has ended there, short, and the task has
+           ;; nothing else to answer
            (res
             (handler-case (rontolisp:await
                            (rontolisp::%http-serve-responding
@@ -510,7 +510,7 @@
                                       (%http:body-stream-write-place))))
                                 (setq sent (cdr out))
                                 (car out)))))
-              (error (c) (if sent nil (rontolisp::%http-failed c))))))
+              (error (c) (rontolisp::%http-failed c)))))
       (or sent
           (cdr
            (%serve-respond stream (car res) (car (cdr res))

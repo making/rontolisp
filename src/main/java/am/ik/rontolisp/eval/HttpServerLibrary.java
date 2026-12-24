@@ -90,8 +90,8 @@ public final class HttpServerLibrary {
 	// A reference to any of these (or to the http-handler directive / the stoppable
 	// server seam) means the program serves, so the library has to be present.
 	private static final Set<String> ENTRY_POINTS = Set.of(SERVE_REQUEST, SERVE_RESPONDING, MAKE_ENV,
-			NORMALIZE_RESPONSE, "%HTTP-NORMALIZE-STREAMING", "%HTTP-PERCENT-DECODE", "%HTTP-HEADERS-TABLE",
-			"%HTTP-BODY-STREAM", "%HTTP-DRAIN", "%HTTP-RESPONSE-HEADERS-ALIST", "%HTTP-BODY-STRING");
+			NORMALIZE_RESPONSE, "%HTTP-PERCENT-DECODE", "%HTTP-HEADERS-TABLE", "%HTTP-BODY-STREAM", "%HTTP-DRAIN",
+			"%HTTP-RESPONSE-HEADERS-ALIST", "%HTTP-BODY-STRING");
 
 	private static final Map<String, List<LispVal>> FORMS = new ConcurrentHashMap<>();
 

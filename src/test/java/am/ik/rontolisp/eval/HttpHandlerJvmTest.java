@@ -185,22 +185,31 @@ class HttpHandlerJvmTest {
 		// :raw-body is the asynchronous stream an async-defun handler drains with
 		// read-all, as on every other transport; an octet body goes out as it is. A
 		// handler that signals answers the interpreter's and the JVM's plain 500, its
-		// report on standard error alone.
+		// report on standard error alone -- a delayed function's too, whose response is
+		// kept until the function has answered all it will.
 		int port = freePort();
 		Path source = this.tempDir.resolve("serve.lisp");
 		Files.writeString(source, """
+				(defun written (failing)
+				  (rontolisp:async-lambda (responder)
+				    (let ((writer (funcall responder (list 201 nil))))
+				      (rontolisp:await (funcall writer "wri"))
+				      (if failing (error "after a chunk"))
+				      (funcall writer "tten"))))
 				(rontolisp:async-defun handle (env)
 				  (if (string= (getf env :path-info) "/boom") (error "secret detail"))
-				  (if (string= (getf env :path-info) "/octets")
-				      (let ((v (make-array 3 :element-type '(unsigned-byte 8))))
-				        (setf (aref v 0) 255)
-				        (setf (aref v 1) 254)
-				        (setf (aref v 2) 65)
-				        (list 200 (list :content-type "application/octet-stream") v))
-				      (let ((body (rontolisp:await (rontolisp:read-all (getf env :raw-body)))))
-				        (list 200 nil
-				              (list (if (eq (getf env :request-method) :POST) "POST" "?") ":" body
-				                    " " (format nil "~a" (getf env :remote-port)))))))
+				  (cond ((string= (getf env :path-info) "/octets")
+				         (let ((v (make-array 3 :element-type '(unsigned-byte 8))))
+				           (setf (aref v 0) 255)
+				           (setf (aref v 1) 254)
+				           (setf (aref v 2) 65)
+				           (list 200 (list :content-type "application/octet-stream") v)))
+				        ((string= (getf env :path-info) "/written") (written nil))
+				        ((string= (getf env :path-info) "/cut") (written t))
+				        (t (let ((body (rontolisp:await (rontolisp:read-all (getf env :raw-body)))))
+				             (list 200 nil
+				                   (list (if (eq (getf env :request-method) :POST) "POST" "?") ":" body
+				                         " " (format nil "~a" (getf env :remote-port))))))))
 				(rontolisp:http-handler 'handle %d)
 				""".formatted(port));
 		Path executable = this.tempDir.resolve("serve");
@@ -225,12 +234,18 @@ class HttpHandlerJvmTest {
 			assertThat(echo.body()).as(Files.readString(this.tempDir.resolve("serve.log")))
 				.matches("POST:payload [1-9][0-9]*");
 			assertThat(getBytes(port, "/octets").body()).containsExactly(0xff, 0xfe, 0x41);
-			HttpResponse<String> failed = get(port, "/boom");
-			assertThat(failed.statusCode()).isEqualTo(500);
-			assertThat(failed.headers().firstValue("content-type")).hasValue("text/plain");
-			assertThat(failed.body()).isEqualTo("Internal Server Error");
+			HttpResponse<String> written = get(port, "/written");
+			assertThat(written.statusCode()).isEqualTo(201);
+			assertThat(written.body()).isEqualTo("written");
+			for (String failing : java.util.List.of("/boom", "/cut")) {
+				HttpResponse<String> failed = get(port, failing);
+				assertThat(failed.statusCode()).as(failing).isEqualTo(500);
+				assertThat(failed.headers().firstValue("content-type")).as(failing).hasValue("text/plain");
+				assertThat(failed.body()).as(failing).isEqualTo("Internal Server Error");
+			}
 			assertThat(Files.readString(this.tempDir.resolve("serve.log")))
-				.contains("HTTP-HANDLER: handler failed: secret detail");
+				.contains("HTTP-HANDLER: handler failed: secret detail")
+				.contains("HTTP-HANDLER: handler failed: after a chunk");
 		}
 		finally {
 			server.destroyForcibly().waitFor();
