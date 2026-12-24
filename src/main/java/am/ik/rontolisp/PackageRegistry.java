@@ -300,6 +300,12 @@ public final class PackageRegistry {
 			// superclass of standard-class, .kb/clos.md), so the bare spelling is also
 			// what makes (typep x 'class) find it.
 			"CLASS", "STRUCTURE", "TYPE",
+			// The types and classes type-of, class-name and a quoted specifier answer:
+			// one read as the program's package's own is no answer's equal
+			// ((eq (type-of 'x) 'symbol)) and names no class to find-class.
+			"SYMBOL", "KEYWORD", "HASH-TABLE", "RESTART", "STRUCTURE-OBJECT",
+			// What documentation and define-method-combination take as arguments.
+			"VARIABLE", "COMPILER-MACRO", "STANDARD",
 			// The package TYPE name (a package value is find-package's keyword answer,
 			// .kb/symbol-runtime-api.md): cl-package-locks' (etypecase p (package p)
 			// (symbol ...)) must not resolve it to cl-package-locks::package.
@@ -518,11 +524,10 @@ public final class PackageRegistry {
 	 * standard's own list, so neither direction can drift.
 	 */
 	private static final Set<String> CL_EXPORTED_ONLY = Set.of("*BREAK-ON-SIGNALS*", "BREAK", "CALL-METHOD",
-			"CALL-NEXT-METHOD", "COMPILER-MACRO", "DISASSEMBLE", "DRIBBLE", "ED", "FILE-AUTHOR", "FUNCTION-KEYWORDS",
-			"HASH-TABLE", "INSPECT", "INVOKE-RESTART-INTERACTIVELY", "KEYWORD", "LOOP-FINISH", "MAKE-METHOD",
-			"NEXT-METHOD-P", "NIL", "NO-APPLICABLE-METHOD", "NO-NEXT-METHOD", "RESTART", "ROOM", "STANDARD", "STEP",
-			"STRUCTURE-OBJECT", "SYMBOL", "T", "TRACE", "UNTRACE", "UPDATE-INSTANCE-FOR-DIFFERENT-CLASS", "VARIABLE",
-			"WITH-CONDITION-RESTARTS", "YES-OR-NO-P");
+			"CALL-NEXT-METHOD", "DISASSEMBLE", "DRIBBLE", "ED", "FILE-AUTHOR", "FUNCTION-KEYWORDS", "INSPECT",
+			"INVOKE-RESTART-INTERACTIVELY", "LOOP-FINISH", "MAKE-METHOD", "NEXT-METHOD-P", "NIL",
+			"NO-APPLICABLE-METHOD", "NO-NEXT-METHOD", "ROOM", "STEP", "T", "TRACE", "UNTRACE",
+			"UPDATE-INSTANCE-FOR-DIFFERENT-CLASS", "WITH-CONDITION-RESTARTS", "YES-OR-NO-P");
 
 	/**
 	 * The 28 car/cdr compositions ({@code caar} .. {@code cddddr}). Resolution recognizes

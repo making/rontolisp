@@ -32,9 +32,9 @@ import org.jspecify.annotations.Nullable;
  * where each backend decides a form is a built-in call, and a wrong one never reaches a
  * lowering. The shape is the catalog wrapper's lambda list
  * ({@link BuiltinFunctionWrappers}, the function VALUE every backend hands out), which
- * takes the operator's standard lambda list. A count this class accepts is left to the
- * lowering exactly as before; only a count the standard lambda list rules out is
- * rejected.
+ * takes the operator's standard lambda list; a car/cdr composition ({@code cadr}) takes
+ * one argument. A count this class accepts is left to the lowering exactly as before;
+ * only a count the standard lambda list rules out is rejected.
  *
  * <p>
  * The built-ins outside the catalog that the interpreter implements natively take their
@@ -145,11 +145,15 @@ public final class BuiltinCallArity {
 	 * The operator a wrong-count report names for a built-in with a shape here: the name
 	 * the interpreter's implementation reports under ({@link NativeCallShapes#operator},
 	 * {@link InternalCallShapes#operator}) for a native or internal one, the name itself
-	 * for a wrapped one.
+	 * for a wrapped one. A car/cdr composition reports as its function value does, an
+	 * anonymous lambda.
 	 * @param name the operator's canonical name
 	 * @return the operator to report
 	 */
 	public static String operator(String name) {
+		if (LispNames.isCarCdrComposition(name)) {
+			return ClosRegistry.ARITY_ANONYMOUS_OPERATOR;
+		}
 		String nativeOperator = NativeCallShapes.operator(name);
 		if (nativeOperator == null) {
 			nativeOperator = InternalCallShapes.operator(name);
@@ -340,6 +344,12 @@ public final class BuiltinCallArity {
 			LispVal lambda = BuiltinFunctionWrappers.lambdaFor(name);
 			if (lambda instanceof LispCons lambdaCons && lambdaCons.cdr() instanceof LispCons rest) {
 				shapes.put(name, lambdaListShape(rest.car()));
+			}
+		}
+		// a car/cdr composition is lowered inline and has no wrapper
+		for (String name : PackageRegistry.standardNames()) {
+			if (LispNames.isCarCdrComposition(name)) {
+				shapes.put(name, new Shape(1, 1));
 			}
 		}
 		for (String name : NativeCallShapes.names()) {
