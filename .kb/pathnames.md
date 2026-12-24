@@ -30,10 +30,27 @@ read-using program is instance-gated; gate off, `%obj-is` compiles to constant n
 (`pathnamep` stays correct) and the readers' `#P` arm signals. A `#P` literal is what
 `mayCreateInstances` detects, so it flips the gate itself.
 
+## A type without a name is spelled NUL
+`(make-pathname :type "x")` is `<NUL>.x`. `%pathname-join` (Java twin
+`PathnameOps.Components.namestring`) is its one writer, `%pathname-split`
+(`PathnameOps.components`) its one reader: `pathname-name` answers nil and a merge fills it.
+- `.x` cannot spell it: that is the NAME `.x`, and `(equal (make-pathname :type "x") #P".x")` is
+  NIL (SBCL too). NUL is the character no host file name holds, so the value stays one flat
+  namestring and the layout, the printers, `equal` and every consumer stay as they are.
+  Rejected: a split list in the slot, or a second cell -- each of those would have to read it.
+- Divergence: SBCL has no namestring for it (`namestring` signals, the printer writes an
+  unreadable object); ours writes the NUL. It names no file: `open` / `load` / `truename` /
+  `delete-file` / `rename-file` signal the `file-error`, `probe-file`, `file-write-date` and an
+  `:if-does-not-exist nil` answer nil (SBCL signals one there too). The JDK refuses such a path
+  with an unchecked `InvalidPathException`, taken as "no such file" where a path becomes a `Path`
+  (`SourceLoader.hostPath`, `Environment.pathExists`, the JVM's `_load`); pinned by
+  `StreamOperandErrorsFixture`.
+
 ## Producers wrap, consumers coerce, internals stay strings
 Prelude pattern (`LispPreludeLibrary`): every PUBLIC path function coerces through
 `%path-ns` (LENIENT) or the strict `namestring`, computes on namestrings, wraps its answer
-with `(pathname ...)`.
+with `(pathname ...)`, or composes it with `%pathname-join`, the one internal that answers a
+pathname.
 - String-typed internals: `%pathname-split`, `%dir-namestring`, `%wild-match`,
   `%wild-captures`, `%wild-component-p`, `%wild-inferiors-at`,
   `%pathname-directory-component`, `%path-dir-parts`, `%wild-dirs`, `%directory-subdirs`,
@@ -90,6 +107,16 @@ The flat model renders CL's directory keywords as the text CL prints: `:up`/`:ba
   `%list-directory` (`.kb/directory-listing.md`).
 
 ## Deliberate lite edges
+- A name that holds a dot reads back as name + type when it has no type of its own
+  (`(make-pathname :name "a.b")`; SBCL keeps what it was given).
+- No `:unspecific`: `make-pathname` takes it as nil. SBCL's `uiop:parse-unix-namestring "z"` marks
+  the type so and a merge leaves it out; here the merge fills it from a typed defaults (`d/z.txt`
+  for `d/z`: `uiop:merge-pathnames*`, `uiop:ensure-pathname :defaults` over a parsed name). A
+  directory for the defaults, `uiop:subpathname`'s case, has nothing to fill.
+- `enough-namestring` drops a RELATIVE defaults' directory too (SBCL: an absolute one's only), so
+  CLHS's identity with the merge holds for absolute defaults. The ci-spec rows printed below
+  `(truename "")` read it on WASM, where that is `./`.
+
 `(eql #P"a" #P"a")` is T on the interpreter, NIL on the compile paths — the pre-existing
 instance `eql` split; **do not pin `eql`**. No PATHNAME metaobject: `class-of` falls back,
 `find-class 'pathname` is absent, `sxhash` is 0.
@@ -117,6 +144,15 @@ for a defined host and a `type-error` otherwise. No host is predefined (SBCL has
 
 ## The algebra over the flat namestring
 All prelude Lisp, so the four backends run ONE definition each.
+- `merge-pathnames` and `make-pathname` fill a missing name and a missing type one at a time, over
+  `%pathname-split` / `%pathname-join`; `""` (`z.`) is a type, nil is none. So `rename-file` keeps
+  the old type, and a probe under a typed `*default-pathname-defaults*` finds `z.lisp` for `z`.
+  ANSI `MERGE-PATHNAMES.2`-`.4`, `.6`, `.7` want a `:newest` version.
+  - `--optimize=size` raw / `gzip -9`, a merge of the file part as a whole -> component by component
+    (2026-12-25): a lone `merge-pathnames` 9,893 / 4,585 -> 10,537 / 4,859, a lone `pathname-name` and
+    `pathname-type` 11,173 / 4,983 -> 7,466 / 3,529, the Worker hello-clack 515,051 / 228,758 ->
+    515,138 / 228,744.
+  - Trap: `namestring` over `%path-ns` loses the string type, 2.4 KB in a small program.
 - `wild-pathname-p` reads the same `%pathname-split` and wildcards `%wild-match` uses, so
   predicate and matcher cannot disagree. `enough-namestring` is the INVERSE of
   `merge-pathnames` and answers a STRING. `host-namestring` is `""`, written

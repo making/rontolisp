@@ -5,9 +5,9 @@
 `file` を `new-name` へリネーム (移動) し、3つの値を返します。補完後の新しい名前
 (パス名) と、リネーム前後のファイルの [`truename`](truename.md) です。
 `new-name` は [`merge-pathnames`](merge-pathnames.md) と同じ規則で `file` とマージ
-されるため、ファイル名だけを渡すと元のディレクトリに留まります。ファイルが元の場所に
-残る結果になった場合は、[`delete-file`](delete-file.md) と同じく「そもそも存在しなかった」
-場合も含めてエラーになります。
+されるため、ファイル名だけを渡すと元のディレクトリに留まり、型も省くと元の型が付きます。
+ファイルが元の場所に残る結果になった場合は、[`delete-file`](delete-file.md) と同じく
+「そもそも存在しなかった」場合も含めてエラーになります。
 
 ```console
 CL-USER> (rename-file "notes.txt" "notes.bak")
