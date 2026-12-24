@@ -13003,7 +13003,7 @@ class LispEvaluatorTest {
 		assertThat(evalMulti("""
 				(handler-case (in-package :ipe-nopkg)
 				  (package-error (e) (list (package-error-package e) (princ-to-string e))))
-				""").print()).isEqualTo("(:IPE-NOPKG \"No such package: IPE-NOPKG\")");
+				""").print()).isEqualTo("(\"IPE-NOPKG\" \"No such package: IPE-NOPKG\")");
 	}
 
 	@Test
@@ -17279,7 +17279,7 @@ class LispEvaluatorTest {
 				        (package-error (e) (list (package-error-package e) (princ-to-string e))))
 				      (handler-case (ipe-in nil) (package-error () :caught))
 				      (find-package "IPE-NOPKG"))
-				""").print()).isEqualTo("(:CAUGHT (:IPE-NOPKG \"No such package: IPE-NOPKG\") :CAUGHT NIL)");
+				""").print()).isEqualTo("(:CAUGHT (\"IPE-NOPKG\" \"No such package: IPE-NOPKG\") :CAUGHT NIL)");
 	}
 
 	@Test
@@ -17602,7 +17602,7 @@ class LispEvaluatorTest {
 				      (dpn (defpackage "DPN3" (:use "DPN-NOPE")))
 				      (dpn (defpackage "DPN4" (:use) (:import-from "DPN-NOPE" "X")))
 				      (find-package "DPN1"))
-				""").print()).isEqualTo("((:PKG :DPN1) (:PKG :DPN2) (:PKG :DPN-NOPE) (:PKG :DPN-NOPE) NIL)");
+				""").print()).isEqualTo("((:PKG :DPN1) (:PKG :DPN2) (:PKG \"DPN-NOPE\") (:PKG \"DPN-NOPE\") NIL)");
 	}
 
 	@Test
@@ -18227,7 +18227,7 @@ class LispEvaluatorTest {
 				      (handler-case (multiple-value-list (fse-in "FSE-NOPKG")) (package-error () :caught))
 				      (find-package "FSE-NOPKG"))
 				""").print())
-			.isEqualTo("(:CAUGHT (:FSE-NOPKG \"No such package: FSE-NOPKG\") :CAUGHT :CAUGHT :CAUGHT :CAUGHT NIL)");
+			.isEqualTo("(:CAUGHT (\"FSE-NOPKG\" \"No such package: FSE-NOPKG\") :CAUGHT :CAUGHT :CAUGHT :CAUGHT NIL)");
 		// The optional-system probe libraries write guards on find-package first
 		// (postmodern's json-encoder), and that answers nil.
 		assertThat(evalMulti("(and (find-package :simple-date) (find-symbol \"TIMESTAMP\" :simple-date))"))

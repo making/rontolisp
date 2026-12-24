@@ -1423,9 +1423,9 @@ public final class WasmLispCompiler implements LispCompiler {
 
 	static final int FUNC_READ_LIST = FUNC_READ_EXPR + 1;
 
-	static final int FUNC_READ = FUNC_READ_LIST + 1;
+	static final int FUNC_READ_STR = FUNC_READ_LIST + 1;
 
-	static final int FUNC_LOAD = FUNC_READ + 1;
+	static final int FUNC_LOAD = FUNC_READ_STR + 1;
 
 	// Rational (ratio) runtime: always present. _rat_new normalizes and constructs,
 	// _rat_num/_rat_den read the components -- exact integers at any tier -- treating an
@@ -1582,12 +1582,10 @@ public final class WasmLispCompiler implements LispCompiler {
 	static final int FUNC_WRITE_BYTE = FUNC_READ_BYTE + 1;
 
 	// String-stream runtime (with-output-to-string / with-input-from-string): a string
-	// stream is a NEGATIVE i31 handle whose absolute value is the address of a record in
-	// linear memory (a real WASI fd is never negative). An output record heads a chunk
-	// list referencing existing string bytes (the bump allocator never moves them); an
-	// input record holds a cursor/end byte range. Appended before FUNC_USER_BASE like the
-	// mod/rem helpers, so no import/FUNC_START index shifts and the component blobs are
-	// unaffected. See WasmStringStreamRuntimeBuilder.
+	// stream's handle is a GC record, TYPE_STR_OSTREAM or TYPE_STR_ISTREAM, where a WASI
+	// fd is an i31. Appended before FUNC_USER_BASE like the mod/rem helpers, so no
+	// import/FUNC_START index shifts and the component blobs are unaffected. See
+	// WasmStringStreamRuntimeBuilder.
 	static final int FUNC_WRITE_STREAM_STR = FUNC_WRITE_BYTE + 1;
 
 	static final int FUNC_MAKE_STR_OSTREAM = FUNC_WRITE_STREAM_STR + 1;
@@ -1998,10 +1996,9 @@ public final class WasmLispCompiler implements LispCompiler {
 
 	// _fresh_line_stream ((ref null eq) dest) -> (ref null eq): fresh-line for an
 	// explicit or redirected (*standard-output*) destination -- nil/t = stdout via the
-	// LINE_START tracking, a negative i31 inspects the string-stream record's last
-	// byte, a non-negative i31 (WASI fd) asks the descriptor's byte in the module's line
-	// table. Answers t when it wrote the newline, nil when it did not. A stub in a module
-	// that never calls it.
+	// LINE_START tracking, a string stream's record its last byte, an i31 (WASI fd) the
+	// descriptor's byte in the module's line table. Answers t when it wrote the newline,
+	// nil when it did not. A stub in a module that never calls it.
 	static final int FUNC_FRESH_LINE_STREAM = FUNC_PROBE_FILE + 1;
 
 	// _line_mark (i32 fd, i32 mid) -> (): the line table's write, what a character write
@@ -2009,10 +2006,10 @@ public final class WasmLispCompiler implements LispCompiler {
 	static final int FUNC_LINE_MARK = FUNC_FRESH_LINE_STREAM + 1;
 
 	// _peek_char ((ref null eq) stream, eof-error-p, eof-value) -> (ref null eq): the
-	// next character LEFT IN PLACE. A string input record simply decodes at its cursor
-	// without advancing it; a WASI fd cannot un-read, so the bytes the character was
-	// decoded from go back into the fd's byte pushback (PUSHBACK_KEY_ADDR /
-	// PUSHBACK_BYTES_ADDR) that every character read takes its bytes from first.
+	// next character LEFT IN PLACE. A string input record is read and its cursor put
+	// back; a WASI fd cannot un-read, so the bytes the character was decoded from go back
+	// into the fd's byte pushback (PUSHBACK_KEY_ADDR / PUSHBACK_BYTES_ADDR) that every
+	// character read takes its bytes from first.
 	// Appended before FUNC_USER_BASE like the mod/rem helpers, so no import/FUNC_START
 	// index shifts and the component adapter blobs are unaffected.
 	static final int FUNC_PEEK_CHAR = FUNC_LINE_MARK + 1;
@@ -2072,12 +2069,11 @@ public final class WasmLispCompiler implements LispCompiler {
 	// index above shifts.
 	static final int FUNC_SEQ_LEN = FUNC_ARR_SET + 1;
 
-	// _ostream_room (i32 rec, i32 n) -> (ref null eq): the string OUTPUT stream's byte
-	// buffer, grown (doubling) to hold n more content bytes. The one place the
-	// per-stream buffer table is indexed, so every append -- _write_stream_str,
-	// _write_line, fresh-line's newline -- and _str_stream_contents route through it.
-	// Reuses the (i32,i32) -> (ref null eq) signature (TYPE_RAT_NEW), so no new type
-	// entry; appended after the last fixed helper so no index above shifts.
+	// _ostream_room (stream, i32 n) -> bytes (TYPE_OSTREAM_ROOM): the string OUTPUT
+	// stream's byte buffer, grown to hold n more content bytes, which the record's length
+	// counts already. Every append -- _write_stream_str, _write_line, fresh-line's
+	// newline -- routes through it. Appended after the last fixed helper so no index
+	// above shifts.
 	static final int FUNC_OSTREAM_ROOM = FUNC_SEQ_LEN + 1;
 
 	// _iv_utf8_str ((ref null eq) v) -> (ref null eq): a packed (unsigned-byte 8) vector
@@ -2130,11 +2126,11 @@ public final class WasmLispCompiler implements LispCompiler {
 
 	// _file_length (stream) -> integer | nil: the byte length of the file behind a file
 	// stream, read from the fd_filestat_get import (WasmIoRuntimeBuilder). Everything
-	// that genuinely has no length -- a string stream (a negative handle), a standard
-	// stream, a socket, a closed or non-handle designator -- answers nil, which is what
-	// CL prescribes for "cannot be determined". Reuses the ((ref null eq)) ->
-	// (ref null eq) signature (TYPE_CALLABLE_BASE + 0), so no new type entry; appended
-	// after the last fixed helper so no index above shifts.
+	// that genuinely has no length -- a string stream, a standard stream, a socket, a
+	// closed or non-handle designator -- answers nil, which is what CL prescribes for
+	// "cannot be determined". Reuses the ((ref null eq)) -> (ref null eq) signature
+	// (TYPE_CALLABLE_BASE + 0), so no new type entry; appended after the last fixed
+	// helper so no index above shifts.
 	static final int FUNC_FILE_LENGTH = FUNC_EQUALP_KEY + 1;
 
 	// _file_position (stream) -> integer | nil: a string stream's character position,
@@ -2821,11 +2817,11 @@ public final class WasmLispCompiler implements LispCompiler {
 	// type index for _rat_cmp: ((ref null eq), (ref null eq)) -> (i32)
 	static final int TYPE_RAT_CMP = TYPE_RAT_GET + 1; // 30
 
-	// type index for _read_line: (i32 fd) -> (ref null eq)
-	static final int TYPE_READ_LINE_FD = TYPE_RAT_CMP + 1; // 31
+	// (i32) -> (ref null eq): the runtime reader's _rd_radix, _rd_arrayn and _rd_packed
+	static final int TYPE_RD_RADIX = TYPE_RAT_CMP + 1; // 31
 
 	// type index for _open: ((ref null eq) path, i32 mode) -> (ref null eq)
-	static final int TYPE_OPEN = TYPE_READ_LINE_FD + 1; // 32
+	static final int TYPE_OPEN = TYPE_RD_RADIX + 1; // 32
 
 	// clock_time_get (i32 clock_id, i64 precision, i32 result_ptr) -> i32 errno
 	static final int TYPE_CLOCK_TIME_GET = TYPE_OPEN + 1; // 33
@@ -3092,7 +3088,21 @@ public final class WasmLispCompiler implements LispCompiler {
 	static final int TYPE_RAT_STEP_F64 = TYPE_FD_KREM + 1; // ((ref null eq), (ref null
 															// eq)) -> f64
 
-	static final int SCHUB_TYPE_LAST = TYPE_RAT_STEP_F64;
+	// The handles of the string streams (WasmStringStreamRuntimeBuilder), appended after
+	// the exact prefix steps' signature so no fixed type index above moves. One type a
+	// direction, so that a module that opens none of a direction loses its arms to the
+	// type-test fold; each shape is its own (the bytes of the input one are immutable).
+
+	// struct {(ref null $str_bytes) bytes, (mut i32) cursor}
+	static final int TYPE_STR_ISTREAM = TYPE_RAT_STEP_F64 + 1;
+
+	// struct {(mut (ref null $str_bytes)) buffer, (mut i32) length}
+	static final int TYPE_STR_OSTREAM = TYPE_STR_ISTREAM + 1;
+
+	// _ostream_room ((ref null $ostream), i32) -> (ref null $str_bytes)
+	static final int TYPE_OSTREAM_ROOM = TYPE_STR_OSTREAM + 1;
+
+	static final int SCHUB_TYPE_LAST = TYPE_OSTREAM_ROOM;
 
 	// --- the --simd block (see WasmVecSimdRuntimeBuilder) -------------------------
 	//
@@ -3441,17 +3451,6 @@ public final class WasmLispCompiler implements LispCompiler {
 	// --no-wasi module reads this cell; every other build calls the clock_time_get
 	// import, whose slot here stays the trapping backstop.
 	static final int HOST_TIME_ADDR = 224;
-
-	// The string output-stream buffer table's two bookkeeping cells (232/236, still
-	// below the DATA_BASE_OFFSET=256 headroom): the high-water of slots ever handed out,
-	// and the head of the free list of slots handed BACK by _close -- a slot index + 1,
-	// so the untouched-memory zero is the empty list. The list itself is threaded
-	// through the table's own entries (a free slot holds the next such value as an i31),
-	// which puts it on the GC heap where the arena reset a host performs between calls
-	// cannot reach it. See WasmStringStreamRuntimeBuilder.
-	static final int OSTREAM_SLOT_ADDR = 232;
-
-	static final int OSTREAM_FREE_ADDR = 236;
 
 	// The --reentrant park-block allocator's two cells (240/244, still below the
 	// DATA_BASE_OFFSET=256 headroom): the head of the free list of park blocks (0 =
@@ -5196,14 +5195,13 @@ public final class WasmLispCompiler implements LispCompiler {
 		}
 		// The shared check every %check-stream site calls, one streamp for the module. A
 		// program with no stream value keeps raw handles for the string streams its
-		// reports open, and those alone are negative (a WASI descriptor never is).
+		// reports open, which are records: an integer is refused.
 		if (hasStreamCheck) {
 			inject(usesStreamValues
 					? LispMacroExpander.checkStreamValueRuntimeWrapper(
 							programUsesSymbol(program, LispNames.MAKE_SYNONYM_STREAM), ehMode && hasLandingPad)
-					: LispMacroExpander.checkStreamRuntimeWrapper(x -> new LispCons(new LispSymbol("<"),
-							new LispCons(x, new LispCons(new LispInteger(0), LispNil.INSTANCE)))),
-					defuns, injectedRuntimeDefuns, injectedForms, specialVars);
+					: LispMacroExpander.checkStreamRuntimeWrapper(LispNames.STREAM_HANDLE_P_QUALIFIED, false), defuns,
+					injectedRuntimeDefuns, injectedForms, specialVars);
 		}
 		// The shared name dispatches injected below are called only from the sites the
 		// compiler lowers onto them, never through a designator: no dispatcher case
@@ -5454,18 +5452,13 @@ public final class WasmLispCompiler implements LispCompiler {
 		int tSymGlobalIndex = Math.max(Math.max(reentryGuardGlobalIndex, reentrantTaskGlobalIndex), lastModeGlobalIndex)
 				+ 1;
 		int rawSentinelGlobalIndex = tSymGlobalIndex + 1;
-		// The string output-stream buffer table (a TYPE_HASH_BUCKETS of $str_bytes,
-		// created by the first _make_str_ostream and doubled from there): the GC root the
-		// stream records reach their bytes through, since a linear-memory record cannot
-		// hold a reference. Last of all, for the same reason the two above are.
-		int ostreamTableGlobalIndex = rawSentinelGlobalIndex + 1;
 		// The live recursion depth of _hash, the one piece of state its depth cap needs
 		// (its signature is fixed at ((ref null eq)) -> i32, and a hash-table call site
 		// cannot pass a budget in). Emitted only for a hash-table-using program, so
 		// every other module is byte-identical to a build that never knew the cap; if
 		// the source scan under-predicts, _hash simply keeps its uncapped recursion.
-		// Appended AFTER the three above for the same reason they are last.
-		int hashDepthGlobalIndex = programUsesAnyHashOp(program) ? ostreamTableGlobalIndex + 1 : -1;
+		// Appended AFTER the two above for the same reason they are last.
+		int hashDepthGlobalIndex = programUsesAnyHashOp(program) ? rawSentinelGlobalIndex + 1 : -1;
 		// The other piece of state the cap needs: _hash's remaining WORK budget, which
 		// the depth cap does not bound (a key with shared substructure has exponentially
 		// many root-to-leaf paths, so 64 levels of them is astronomical). Refilled by the
@@ -5503,7 +5496,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// appended after the recursion counters for the same reason they are last.
 		int lastCounterGlobalIndex = identityHashSeqGlobalIndex >= 0 ? identityHashSeqGlobalIndex
 				: lastEqualpGlobalIndex >= 0 ? lastEqualpGlobalIndex
-						: hashGasGlobalIndex >= 0 ? hashGasGlobalIndex : ostreamTableGlobalIndex;
+						: hashGasGlobalIndex >= 0 ? hashGasGlobalIndex : rawSentinelGlobalIndex;
 		int renderPathGlobalIndex = lastCounterGlobalIndex + 1;
 		int renderDepthGlobalIndex = lastCounterGlobalIndex + 2;
 		// The operator register (WasmOperandTypes), EH mode only: outside it a
@@ -6483,8 +6476,9 @@ public final class WasmLispCompiler implements LispCompiler {
 			lambdaCtx.closureEnvSlot = 0;
 			// Lambda params start at slot 1
 			for (int i = 0; i < lambda.paramNames.size(); i++) {
-				lambdaCtx.bindLocal(lambda.paramNames.get(i), i + 1);
+				lambdaCtx.locals.put(lambda.paramNames.get(i), i + 1);
 			}
+			designatorFlow.bindsParameters(lambda.funcId(), lambda.paramNames, lambda.variadic, lambdaCtx);
 			lambdaCtx.nextLocal = lambda.paramNames.size() + 1;
 			// (declare (type ...)) at the body head (a local function's sits inside its
 			// (block name ...) wrap): array kinds for the parameters.
@@ -8071,7 +8065,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		final byte[] internBody;
 		final byte[] readExprBody;
 		final byte[] readListBody;
-		final byte[] readBody;
+		final byte[] readStrBody;
 		final byte[] loadBody;
 		final byte[] rdCharlitBody;
 		final byte[] rdRadixBody;
@@ -8156,14 +8150,7 @@ public final class WasmLispCompiler implements LispCompiler {
 						functions.containsKey(LispNames.RD_EVALUATE_INTERNAL), this.complexCapable);
 				readExprBody = WasmReadRuntimeBuilder.buildReadExprBody(readCtx);
 				readListBody = WasmReadRuntimeBuilder.buildReadListBody(readCtx);
-				// FUNC_READ is a RETIRED index: read is prelude rontolisp over read-char
-				// /
-				// unread-char now, so nothing calls the native
-				// one-datum-per-line
-				// helper any more. The index keeps its slot with the unused stub because
-				// removing a function would shift every later index and change the
-				// component blobs.
-				readBody = WasmReadRuntimeBuilder.buildReadStub();
+				readStrBody = WasmReadRuntimeBuilder.buildReadStrBody();
 				loadBody = WasmReadRuntimeBuilder.buildLoadBody(readCtx);
 				rdCharlitBody = WasmReadRuntimeBuilder.buildRdCharlitBody(readCtx);
 				rdRadixBody = WasmReadRuntimeBuilder.buildRdRadixBody(readCtx);
@@ -8182,7 +8169,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			else {
 				readExprBody = WasmReadRuntimeBuilder.buildReadExprStub();
 				readListBody = WasmReadRuntimeBuilder.buildReadListStub();
-				readBody = WasmReadRuntimeBuilder.buildReadStub();
+				readStrBody = WasmReadRuntimeBuilder.buildReadStrStub();
 				loadBody = WasmReadRuntimeBuilder.buildLoadStub();
 				rdCharlitBody = WasmReadRuntimeBuilder.buildRdEqrefStub();
 				rdRadixBody = WasmReadRuntimeBuilder.buildRdEqrefStub();
@@ -8204,7 +8191,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			internBody = WasmReadRuntimeBuilder.buildInternStub();
 			readExprBody = WasmReadRuntimeBuilder.buildReadExprStub();
 			readListBody = WasmReadRuntimeBuilder.buildReadListStub();
-			readBody = WasmReadRuntimeBuilder.buildReadStub();
+			readStrBody = WasmReadRuntimeBuilder.buildReadStrStub();
 			loadBody = WasmReadRuntimeBuilder.buildLoadStub();
 			rdCharlitBody = WasmReadRuntimeBuilder.buildRdEqrefStub();
 			rdRadixBody = WasmReadRuntimeBuilder.buildRdEqrefStub();
@@ -8832,6 +8819,27 @@ public final class WasmLispCompiler implements LispCompiler {
 					w.write(1);
 					w.write(Type.F64);
 				});
+				// TYPE_STR_ISTREAM: struct {(ref null $str_bytes) bytes, (mut i32)
+				// cursor}
+				types.addRecGroup(rec -> rec.addSubFinalStruct(fields -> {
+					fields.addField(false, w -> w.writeRefType(true, TYPE_STR_BYTES));
+					fields.addField(true, w -> w.write(Type.I32));
+				}));
+				// TYPE_STR_OSTREAM: struct {(mut (ref null $str_bytes)) buffer,
+				// (mut i32) length}
+				types.addRecGroup(rec -> rec.addSubFinalStruct(fields -> {
+					fields.addField(true, w -> w.writeRefType(true, TYPE_STR_BYTES));
+					fields.addField(true, w -> w.write(Type.I32));
+				}));
+				// TYPE_OSTREAM_ROOM: ((ref null $ostream), i32) -> (ref null $str_bytes)
+				types.add(w -> {
+					w.write(Type.FUNC);
+					w.write(2);
+					w.writeRefType(true, TYPE_STR_OSTREAM);
+					w.write(Type.I32);
+					w.write(1);
+					w.writeRefType(true, TYPE_STR_BYTES);
+				});
 				if (this.simd) {
 					// type 48 (TYPE_V128ARR): array (mut v128) -- the lane-group storage
 					// of a packed float array. Declaring it at all requires the SIMD
@@ -9266,7 +9274,7 @@ public final class WasmLispCompiler implements LispCompiler {
 					.addFunction(TYPE_WRITE_DEC) // _write_dec
 					.addFunction(TYPE_PRINT_F32) // _print_f32_no_nl
 					.addFunction(TYPE_CALLABLE_BASE + 1) // _append
-					.addFunction(TYPE_READ_LINE_FD) // _read_line
+					.addFunction(TYPE_CALLABLE_BASE + 0) // _read_line (stream) -> value
 					.addFunction(TYPE_PRINT_VAL); // _princ_val
 				fnDef.addFunction(TYPE_LOOKUP); // _lookup
 				fnDef.addFunction(TYPE_ENV_LOOKUP); // _env_lookup
@@ -9277,7 +9285,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				fnDef.addFunction(TYPE_INTERN); // _intern (off, len) -> canonicalOff
 				fnDef.addFunction(TYPE_READ_LINE); // _read_expr () -> value
 				fnDef.addFunction(TYPE_READ_LINE); // _read_list () -> value
-				fnDef.addFunction(TYPE_READ_LINE_FD); // _read (i32 fd) -> value
+				fnDef.addFunction(TYPE_CALLABLE_BASE + 0); // _read_str (str) -> value
 				fnDef.addFunction(TYPE_CALLABLE_BASE + 0); // _load (path) -> value
 				// Rational runtime
 				fnDef.addFunction(TYPE_CALLABLE_BASE + 1); // _rat_new (num, den)
@@ -9383,10 +9391,10 @@ public final class WasmLispCompiler implements LispCompiler {
 				fnDef.addFunction(TYPE_LOOKUP); // _char_digit (FUNC_CHAR_DIGIT)
 				// the reader # dispatch helpers (FUNC_RD_CHARLIT .. FUNC_RD_MEMEQ)
 				fnDef.addFunction(TYPE_READ_LINE); // _rd_charlit () -> value
-				fnDef.addFunction(TYPE_READ_LINE_FD); // _rd_radix (radix) -> value
+				fnDef.addFunction(TYPE_RD_RADIX); // _rd_radix (radix) -> value
 				fnDef.addFunction(TYPE_READ_LINE); // _rd_bits () -> value
-				fnDef.addFunction(TYPE_READ_LINE_FD); // _rd_arrayn (rank) -> value
-				fnDef.addFunction(TYPE_READ_LINE_FD); // _rd_packed (single) -> value
+				fnDef.addFunction(TYPE_RD_RADIX); // _rd_arrayn (rank) -> value
+				fnDef.addFunction(TYPE_RD_RADIX); // _rd_packed (single) -> value
 				fnDef.addFunction(TYPE_READ_LINE); // _rd_struct () -> value
 				fnDef.addFunction(TYPE_RD_TOKEN); // _rd_token () -> (i32, i32)
 				fnDef.addFunction(TYPE_RAT_GET); // _rd_len (v) -> i32
@@ -9461,7 +9469,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				fnDef.addFunction(TYPE_ARR_SET); // _arr_set (header, flat, value) ->
 													// value
 				fnDef.addFunction(TYPE_CALLABLE_BASE + 0); // _seq_len (value) -> length
-				fnDef.addFunction(TYPE_RAT_NEW); // _ostream_room (rec, n) -> buffer
+				fnDef.addFunction(TYPE_OSTREAM_ROOM); // _ostream_room
 				fnDef.addFunction(TYPE_CALLABLE_BASE + 0); // _iv_utf8_str (v) -> string
 															// (FUNC_IV_UTF8_STR)
 				fnDef.addFunction(TYPE_INTERN); // _path_dirfd (ptr, len) -> dirfd
@@ -9966,17 +9974,6 @@ public final class WasmLispCompiler implements LispCompiler {
 					WasmEmitHelper.emitNewCell(g, this.usesIdentityHashTables);
 					g.write(Instruction.END);
 				});
-				// The string output-stream buffer table at ostreamTableGlobalIndex, a
-				// (mut (ref null eq)) = null: allocated by the first _make_str_ostream,
-				// so a program that opens no string stream carries the null and nothing
-				// else.
-				gs.add(g -> {
-					g.writeRefType(true, Type.EQ.code());
-					g.write(am.ik.wasm.Mutability.VAR.code());
-					g.write(Instruction.REF_NULL);
-					g.writeHeapType(Type.EQ.code());
-					g.write(Instruction.END);
-				});
 				// The _hash recursion depth at hashDepthGlobalIndex, a (mut i32) = 0:
 				// incremented on entry and restored on exit, so the cap is by DEPTH and
 				// two equal keys still fold identically.
@@ -10357,7 +10354,7 @@ public final class WasmLispCompiler implements LispCompiler {
 					.addFunction(internBody)
 					.addFunction(readExprBody)
 					.addFunction(readListBody)
-					.addFunction(readBody)
+					.addFunction(readStrBody)
 					.addFunction(loadBody)
 					.addFunction(WasmRatioRuntimeBuilder.buildRatNewBody(!this.optimize.prefersSizeOverSpeed(),
 							divZeroLanding))
@@ -10388,8 +10385,7 @@ public final class WasmLispCompiler implements LispCompiler {
 					.addFunction(WasmStringRuntimeBuilder.buildStringEqBody(true))
 					.addFunction(WasmStringRuntimeBuilder.buildTrimBody())
 					.addFunction(WasmIoRuntimeBuilder.buildOpenBody(usesBidirectionalOpen))
-					.addFunction(WasmIoRuntimeBuilder.buildCloseBody(stringTable, ostreamTableGlobalIndex,
-							lineStartTable >= 0))
+					.addFunction(WasmIoRuntimeBuilder.buildCloseBody(stringTable, lineStartTable >= 0))
 					.addFunction(WasmIoRuntimeBuilder.buildWriteLineBody(stringTable, this.charvecPossible,
 							lineStartTable >= 0))
 					.addFunction(WasmRuntimeBuilder.buildEqualBody(this.usesInstances ? instanceTypeBase() : -1,
@@ -10427,10 +10423,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				// FUNC_MAKE_STR_OSTREAM, FUNC_MAKE_STR_ISTREAM, FUNC_STR_STREAM_CONTENTS)
 				code.addFunction(WasmStringStreamRuntimeBuilder.buildWriteStreamStrBody(this.charvecPossible,
 						lineStartTable >= 0));
-				code.addFunction(WasmStringStreamRuntimeBuilder.buildMakeOutputStreamBody(ostreamTableGlobalIndex));
-				// A program that asks file-position keeps each input record's START,
-				// which a character position counts from.
-				code.addFunction(WasmStringStreamRuntimeBuilder.buildMakeInputStreamBody(usesFilePosition));
+				code.addFunction(WasmStringStreamRuntimeBuilder.buildMakeOutputStreamBody());
+				code.addFunction(WasmStringStreamRuntimeBuilder.buildMakeInputStreamBody());
 				code.addFunction(WasmStringStreamRuntimeBuilder.buildContentsBody());
 				// symbol-API helper bodies (FUNC_MAKE_SYMBOL .. FUNC_FMAKUNBOUND)
 				code.addFunction(makeSymbolBody);
@@ -10588,7 +10582,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				code.addFunction(WasmLengthCompiler.buildSeqLenBody(operandOpGlobalIndex,
 						operandOperators.ids().getOrDefault(LispNames.LENGTH, 0)));
 				// string output-stream buffer helper body (FUNC_OSTREAM_ROOM)
-				code.addFunction(WasmStringStreamRuntimeBuilder.buildOstreamRoomBody(ostreamTableGlobalIndex));
+				code.addFunction(WasmStringStreamRuntimeBuilder.buildOstreamRoomBody());
 				// lenient UTF-8 octet-vector decode body (FUNC_IV_UTF8_STR)
 				code.addFunction(WasmStringRuntimeBuilder.buildIvUtf8StrBody());
 				// preopen-resolving path front end body (FUNC_PATH_DIRFD)
@@ -17081,7 +17075,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		 * @return the local the name was bound to, or {@code null}
 		 */
 		@Nullable Integer bindLocal(String name, int slot, @Nullable LispVal value) {
-			this.designatorFlow.gives(name, value, this);
+			this.designatorFlow.binds(name, value, this);
 			return this.locals.put(name, slot);
 		}
 

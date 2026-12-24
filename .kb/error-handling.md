@@ -1296,10 +1296,10 @@ type T` with the type the operator requires, as a catchable `type-error` answeri
   - **Interpreter: `LispEvaluator.installStreamOperandChecks`**, outermost over the Gray wraps;
     `evalWriteCharWithGrayDispatch` / `evalSequenceWithGrayDispatch`, `StreamOperandChecks.checkedCall`.
     `gray.lisp`'s helpers hand their built-in the stream AS GIVEN.
-  - **A raw integer in a program with no stream value** (`usesStreamValues` false): reports write to a
-    raw handle (`.kb/read-load-streams.md`, "A stream is a VALUE, not a handle"), so the helper passes
-    an integer that is one; a computed integer equal to a live handle during such a report is the one
-    value it cannot refuse.
+  - **A raw handle in a program with no stream value** (`usesStreamValues` false): reports write to one
+    (`.kb/read-load-streams.md`, "A stream is a VALUE, not a handle"), so the helper passes it: on wasm
+    a string stream's record (`%stream-handle-p`), on the JVM an integer in the stream table, where a
+    computed integer equal to a live handle during such a report is the one value it cannot refuse.
   - wasm rows (`WasmOperandTypes.Operators.place`) are no named operators to `OperandTypes`, so a funnel
     inside `write-string` reports as it did.
   - Cost: per-site check speed within noise (3,000,000 `write-char`), so it stays at every site. No
@@ -1322,7 +1322,7 @@ type T` with the type the operator requires, as a catchable `type-error` answeri
 - **`get-output-stream-string` of a CLOSED string output stream**: CLHS leaves it undefined; SBCL answers
   the text (closed by hand) or `MEMORY-FAULT-ERROR` (after `with-output-to-string`). Here the kind
   refusal's `type-error`, via `open-stream-p` of the VALUE (a newer stream reusing the slot changes
-  nothing). The text is not kept: that would defeat the slot recycling (`.kb/read-load-streams.md`
+  nothing). The text is not kept: `close` lets go of it (`.kb/read-load-streams.md`
   "String streams"). Pinned by `OutputStreamStringKindFixture.CLOSED_PROGRAM` (ci-spec
   `get-output-stream-string-of-a-closed-string-output-stream`); SBCL differs by design.
 - **rontolisp's asynchronous stream verbs**: `stream-read`, `stream-close`, `stream-write` of a non-stream
