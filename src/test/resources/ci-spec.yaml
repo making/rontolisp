@@ -40702,6 +40702,7 @@ cases:
       (NIL)
       T
   - name: eval-establishes-restarts
+    sbcl: 'deviation: assert establishes store-value at the signal and the report wording is rontolisp''s (macros/ccase.md)'
     source: |
       (defun er-values (form) (multiple-value-list (eval form)))
       (defun er-report (form)
