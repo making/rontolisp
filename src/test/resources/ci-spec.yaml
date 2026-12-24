@@ -21989,6 +21989,40 @@ cases:
       (defstruct %sid-pt x)
       (defmethod print-object ((p %sid-pt) s) (format s "<pt ~a>" (%sid-pt-x p)))
       (print (let* ((s (princ-to-string (make-%sid-pt :x 7))) (a s)) (setf (char s 0) #\[) (list s a)))
+      ;; What a producer answered is read whole, written and read whole again: the
+      ;; second reading is of what the write left. The compiled wasm backends hold it
+      ;; as the string it was made of until that write
+      ;; (.kb/string-write-runtime.md, "String form").
+      (defun %sid-rw (s)
+        (let ((before (list (string= s "abcdef") (equal s "abcdef") (length s))))
+          (setf (char s 5) #\!)
+          (list before (string= s "abcde!") (search "e!" s)
+                (progn (setf (aref s 0) #\?) (princ-to-string s)) s)))
+      (print (list (%sid-rw (subseq "xabcdefx" 1 7)) (%sid-rw (concatenate 'string "abc" "def"))))
+      (print (list (%sid-rw (string-downcase "ABCDEF")) (%sid-rw (format nil "~a~a" "abc" "def"))))
+      ;; It is a simple string, displaced to nothing, before a write and after.
+      (defun %sid-shape (s)
+        (list (simple-string-p s) (adjustable-array-p s) (array-has-fill-pointer-p s)
+              (multiple-value-list (array-displacement s)) (array-dimensions s)))
+      (print (let ((s (string-upcase "abc")))
+               (list (%sid-shape s) (progn (setf (char s 1) #\-) (%sid-shape s)) s)))
+      ;; A view of it is displaced to IT, and each writes through to the other.
+      (print (let* ((s (concatenate 'string "hello" " world"))
+                    (v (make-array 5 :element-type 'character :displaced-to s
+                                     :displaced-index-offset 6)))
+               (list (eq (array-displacement v) s)
+                     (progn (setf (char v 0) #\W) (copy-seq s))
+                     (progn (setf (char s 10) #\D) (copy-seq v))
+                     (eq (array-displacement v) s) (simple-string-p s))))
+      ;; adjust-array answers a copy of it, of its element type, and leaves it.
+      (print (let* ((s (string-upcase "abc")) (a (adjust-array s 5 :initial-element #\z)))
+               (list s a (eq s a) (array-element-type a))))
+      ;; A write of a character of another width in its encoding.
+      (print (let* ((s (concatenate 'string "日本語" "text")) (c (copy-seq s)))
+               (setf (char c 1) #\x)
+               (setf (char c 4) #\語)
+               (list c s (length c) (string= c s) (char-code (char c 2))
+                     (position #\t c :from-end t))))
     expected: |
       ("Xbcdef" "Xbcdef")
       ("Zello" "Zello")
@@ -22019,6 +22053,12 @@ cases:
       "zzz"
       "QAR"
       ("[pt 7>" "[pt 7>")
+      (((T T 6) T 4 "?bcde!" "?bcde!") ((T T 6) T 4 "?bcde!" "?bcde!"))
+      (((T T 6) T 4 "?bcde!" "?bcde!") ((T T 6) T 4 "?bcde!" "?bcde!"))
+      ((T NIL NIL (NIL 0) (3)) (T NIL NIL (NIL 0) (3)) "A-C")
+      (T "hello World" "WorlD" T T)
+      ("ABC" "ABCzz" NIL CHARACTER)
+      ("日x語t語xt" "日本語text" 7 NIL 35486 6)
   - name: string-case-ops-full-unicode
     source: |
       ;; string-upcase / string-downcase / string-capitalize are defined by CLHS

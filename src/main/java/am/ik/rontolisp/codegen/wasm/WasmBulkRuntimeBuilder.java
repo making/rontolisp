@@ -101,7 +101,22 @@ final class WasmBulkRuntimeBuilder {
 	/** {@code _array_dims (array) -> list}: a fresh list of an array's dimensions. */
 	static final int ARRAY_DIMS = SIMPLE_ARRAY_KIND + 1;
 
-	static final int FUNC_COUNT = ARRAY_DIMS + 1;
+	/**
+	 * {@code _disp_target (array) -> target}: the array an array is displaced to, nil for
+	 * one that is not -- {@code array-displacement}'s first value
+	 * ({@link WasmArrayCompiler#compileDispTarget}).
+	 */
+	static final int DISP_TARGET = ARRAY_DIMS + 1;
+
+	/**
+	 * {@code _view_target (target, total, offset) -> target}: what a view of TARGET holds
+	 * in its data slot -- TARGET, or for an immutable string a mutable string in string
+	 * form made around it --, a trap unless a view of TOTAL elements from OFFSET fits in
+	 * it ({@code WasmArrayCompiler.compileMakeDisplaced}).
+	 */
+	static final int VIEW_TARGET = DISP_TARGET + 1;
+
+	static final int FUNC_COUNT = VIEW_TARGET + 1;
 
 	/**
 	 * Which of {@code _lit_init}'s parts the block's function at an offset is.
@@ -168,8 +183,8 @@ final class WasmBulkRuntimeBuilder {
 	 */
 	static int typeIndexOf(int i) {
 		return switch (i) {
-			case SPLIT, VEC_PUT -> WasmLispCompiler.TYPE_CALLABLE_BASE + 2;
-			case STR_DECODE, VEC_OF, SYM_NAME, REVERSED_CHARS_TO_STRING, ARRAY_DIMS ->
+			case SPLIT, VEC_PUT, VIEW_TARGET -> WasmLispCompiler.TYPE_CALLABLE_BASE + 2;
+			case STR_DECODE, VEC_OF, SYM_NAME, REVERSED_CHARS_TO_STRING, ARRAY_DIMS, DISP_TARGET ->
 				WasmLispCompiler.TYPE_CALLABLE_BASE;
 			case JOIN -> WasmLispCompiler.TYPE_CALLABLE_BASE + 1;
 			case SORT, CAT, COUNT -> WasmLispCompiler.TYPE_CALLABLE_BASE + 3;
@@ -230,8 +245,69 @@ final class WasmBulkRuntimeBuilder {
 			case ARRAY_KIND -> WasmArrayKind.buildBody(flags.arrayKinds(), flags.simd());
 			case SIMPLE_ARRAY_KIND -> WasmArrayKind.buildSimpleBody();
 			case ARRAY_DIMS -> buildArrayDimensions(flags);
+			case DISP_TARGET -> buildDispTarget();
+			case VIEW_TARGET -> buildViewTarget(flags);
 			default -> throw new IllegalArgumentException("no bulk runtime function " + i);
 		};
+	}
+
+	// _disp_target (array): the data slot of a header that is no storage of the array's
+	// own -- a general array's target cell, a packed vector. An immutable string has no
+	// header, and the string a string in string form holds is its own
+	// (WasmArrayRuntimeBuilder.emitNewStringFormCell): nil for both. A view of an
+	// immutable string holds the string in string form _view_target made around it: the
+	// string is the answer while that one still holds it under its flag, and what it
+	// became once a store took the string. A packed vector, which no cell holds, traps on
+	// the cast, as the site's own code did.
+	private static byte[] buildDispTarget() {
+		Asm a = new Asm(1);
+		int data = a.local(Kind.EQ);
+		int rest = a.local(Kind.CONS);
+		a.blockEq("target");
+		a.get(0).refTest(STRING).ifVoid().refNull().ret().end();
+		a.get(0).refCast(CELL).structGet(CELL, 0).refCast(CONS).structGet(CONS, 1).refCast(CONS);
+		a.structGet(CONS, 1).tee(data).refTest(ARR);
+		a.get(data).refTest(STRING).op(Instruction.I32_OR).ifVoid().refNull().ret().end();
+		a.get(data).brOnCastFail("target", CELL).structGet(CELL, 0).refCast(CONS).structGet(CONS, 1).refCast(CONS);
+		a.tee(rest).structGet(CONS, 1).refTest(STRING);
+		a.get(rest).structGet(CONS, 0).refCast(CONS).structGet(CONS, 1).refCast(CONS).structGet(CONS, 0);
+		a.isNull().op(Instruction.I32_EQZ).op(Instruction.I32_AND).ifEq();
+		a.get(rest).structGet(CONS, 1);
+		a.elseArm().get(data).end();
+		a.end();
+		return a.finish();
+	}
+
+	// _view_target (target, total, offset): an immutable string as a string in string
+	// form made around it, its flag slot set -- which no string a producer made has, and
+	// which the store that takes the string resets
+	// (WasmArrayRuntimeBuilder.buildArrSetBody) --, anything else as it is. No header but
+	// a string in string form's holds a string in its data slot, so a view of a string
+	// is a view of one. Then the bound every view is made under, once here rather than
+	// at each site: a trap unless 0 <= offset and total + offset <= the target's element
+	// count -- a packed integer vector's length, else the product of its dims.
+	private static byte[] buildViewTarget(Flags flags) {
+		Asm a = new Asm(3);
+		int count = a.local(Kind.I32);
+		a.get(0).refTest(STRING).ifVoid();
+		WasmArrayRuntimeBuilder.emitNewStringFormCell(a.w, 0, flags.identityHash(), true);
+		a.set(0).end();
+		WasmArrayCompiler.testIntVector(a.w, 0);
+		a.ifI32();
+		WasmArrayCompiler.emitPackedIntLen(a.w, 0);
+		a.elseArm();
+		a.get(0).refTest(WasmLispCompiler.TYPE_FARRAY).ifEq();
+		a.get(0).refCast(WasmLispCompiler.TYPE_FARRAY).structGet(WasmLispCompiler.TYPE_FARRAY, 0);
+		a.elseArm();
+		a.get(0).refCast(CELL).structGet(CELL, 0).refCast(CONS).structGet(CONS, 0);
+		a.end();
+		a.call(WasmLispCompiler.FUNC_ARR_TOTAL).unI31();
+		a.end();
+		a.set(count);
+		a.get(2).unI31().i32(0).op(Instruction.I32_LT_S);
+		a.get(1).unI31().get(2).unI31().op(Instruction.I32_ADD).get(count).op(Instruction.I32_GT_S);
+		a.op(Instruction.I32_OR).ifVoid().op(Instruction.UNREACHABLE).end();
+		return a.get(0).finish();
 	}
 
 	// _vec_of (data): (dims . ((nil . (nil . 0)) . data)) and _vec_sync, the general
