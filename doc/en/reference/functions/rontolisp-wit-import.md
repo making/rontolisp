@@ -188,7 +188,7 @@ WIT does not name as a function. See
 | Preview 1 WASM (`-o prog.wasm`) | one [`rontolisp:wasm-import`](rontolisp-wasm-import.md) per WIT function |
 | `--component` | a component-model **instance import** of the interface, each function `canon lower`ed into the core module |
 | `--no-gc` | the same `rontolisp:wasm-import` per WIT function, keeping each integer's own width (its house integer is `i64`); an `async func` binds under `:blocking t` only |
-| `--no-wasi` (`-o prog.wasm --no-wasi`) | as Preview 1 while every function bound crosses the flat set; else the core imports `--component` gives the core module, the functions the program calls, which the [`--emit-js-glue` glue](../../guides/wasm-host-boundary.md#wit-interfaces-beyond-the-flat-set) answers |
+| `--no-wasi` (`-o prog.wasm --no-wasi`) | as Preview 1 while every function bound crosses the flat set; else canonical-ABI core imports of the functions the program calls, which the [`--emit-js-glue` glue](../../guides/wasm-host-boundary.md#wit-interfaces-beyond-the-flat-set) answers |
 
 On Preview 1 the module is **byte-identical** to the hand-written equivalent, and
 [tree shaking](../../compiling/wasm.md#optimize-tree-shaking) still shakes out the
@@ -203,10 +203,9 @@ imports the program never calls:
 
 Under `--component` the interface becomes an instance import of the component,
 and each bound function a `canon lower`ed core import. A component **only imports
-the functions the program actually calls** (the component path has no core tree
-shaker, so unused interface members are dropped from the import instead;
-`--no-prune` keeps them all). An interface none of whose bound functions the
-compiled program still calls — a call only an unreachable definition makes — is
+the functions the compiled program still calls** — not one only an unreachable
+definition calls; `--optimize=off --no-prune` keeps every member of the interface.
+An interface none of whose bound functions it calls is
 no import at all, and [`--emit-wit`](../../guides/wit-contracts.md#emitting-the-wit-world---emit-wit) writes
 that pruned interface into the component's world — where `wasm-tools component
 wit` agrees with it, byte for byte. An import-free component is unchanged.

@@ -452,8 +452,8 @@ A [`rontolisp:wit-import`](wit-contracts.md#importing-a-wit-interface-wit-import
 whose bound functions all take and answer the flat set (the integers up to 32
 bits, the floats, `bool`, `string`, `list<u8>`, handles) lowers to the
 `rontolisp:wasm-import`s above. On a `--no-wasi` module one that binds a function
-outside it (a `result`, an `option`, a record, a variant, a list) is imported the
-way a component's core module imports it instead: the import module is the
+outside it (a `result`, an `option`, a record, a variant, a list) is imported
+through the canonical ABI instead: the import module is the
 interface's canonical id, the field the function's canonical-ABI name, the
 signature its flattening.
 

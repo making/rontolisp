@@ -87,11 +87,10 @@ around the pruner.
   `orderPackagesByFirstReference` now merges blocks by package and orders the interfaces as
   the world names them (`WitOracleE2eTest#aUserImportOfAPackageTheFixedWorldNamesSharesItsBlock`).
 - **A user import is cut by the core module too** (`WasmComponentBuilder.importedBy`, used by
-  `build` and `--emit-wit` alike): an interface binding functions of which the core module
-  imports none is no import of the component. The core module already imported only the
-  functions its kept code calls; the component level imported every bound interface anyway.
-  Kept besides: an interface owning a resource a kept one reaches, and one binding no
-  function (`appendUserImports` refuses it or keeps it as a type provider). Measured
+  `build`, `buildServe` and `--emit-wit` alike), member by member: what the core module does
+  not import is neither in the instance type nor lowered, and an interface it imports nothing
+  of is no import of the component. Kept besides: an interface owning a resource a kept one
+  reaches, and one the world's exports name a resource of. Measured
   2026-11-25: a Java `main` that cannot throw still names `(%host-exit 1)` after its uncaught
   report, the pad compiles to `unreachable`, and `wasi:cli/exit` cost 291 B
   (`Hello.java` 3,269 -> 2,978); a Lisp reactor whose unreached defun quits 12,660 -> 12,369.
@@ -108,6 +107,47 @@ clock import now); `probe-file` + `file-write-date` + `delete-file` 43,296 -> 43
 `examples/java/shop` 334,885 -> 333,083; a Java `Files.setLastModifiedTime` 198,177 ->
 197,920. `symlink-at` joined the block the same way (2026-11-25): the shop, `Hm` and every
 Lisp component byte-identical; a Java `Files.copy` 214,052 -> 214,494, its link arm binding it.
+
+## The names the core modules are wired by
+A component's core modules import and export by name, and its core instances repeat the
+names; nothing outside reads them (a component's interface is its WIT type), so
+`am.ik.wasm.ComponentCoreNames.shorten` rewrites them on the finished component
+(`WasmLispCompiler.shortNamed`, `NoGcWasmCompiler`). It also merges the inline core instances
+only one instantiation takes and drops the exports, instance members and arguments nothing
+names. `--optimize=off` keeps the written names, and the tests about the wiring compile there.
+
+- **The written names stay the wiring's language**: `fixedSurface`, `importedBy`,
+  `ExportedResources.define`, `memModuleFor`, `--emit-wit` and `WasmTreeShaker` all read them,
+  before the pass. `rl_precompile` / `--native` take Preview 1 modules only. A Preview 1 and a
+  `--no-wasi` module keep theirs: the host reads them.
+- **Trap: `jco transpile` (1.44.0) makes a JavaScript variable of a LIFTED core function's
+  name**, so an empty or a digit-led one is a syntax error in what it writes. Lifted
+  functions are named in letters; the rest may take `""`
+  (`ComponentCoreNamesTest#whatTheWiringNamesHasTheShortestNameAndWhatNothingNamesGoes`).
+- **One component-level type per nominal type**: `ComponentImportBlock.Pruned.projected` hands
+  the block's own projections to the wrapper, and `WitComponentLevelTypes` aliases a value type
+  an instance exports where that is shorter than declaring it again (`wasi:http/types`'
+  `error-code`, some 1,130 octets, was declared a second time by every served or fetching
+  component).
+- **The waitable built-ins are shared**: they are the same canonical ones whichever interface's
+  module they are imported from, so the first interface binding one owns the core's import and
+  `$sched` takes them from there.
+
+Measured 2026-12-24 (raw / `gzip -9 -n`), the names, the dead exports and the served
+component's narrowing together; nothing grew in either:
+
+| component | before | after |
+| --- | ---: | ---: |
+| the 111 component legs of `examples.yaml` | 55,110,812 / 13,295,371 | 54,791,581 / 13,193,572 |
+| `(print "Hello World!")` (size-report) | 1,503 / 908 | 1,151 / 784 |
+| pi_approx (size-report) | 4,571 / 2,961 | 4,219 / 2,832 |
+| `examples/net/http-handler.lisp` | 128,731 / 41,963 | 121,752 / 39,369 |
+| `examples/java/hello-servlet` | 525,963 / 142,960 | 518,685 / 140,493 |
+| `examples/java/rest-controller` (`closed`) | 1,685,901 / 900,617 | 1,677,072 / 898,132 |
+| `examples/java/spring-boot-webmvc` (`closed`) | 3,640,150 / 2,000,313 | 3,631,455 / 1,997,253 |
+| `examples/java/spring-boot-rest-client` (`closed`) | 3,699,100 / 2,028,502 | 3,689,430 / 2,026,536 |
+
+The names alone were 3,180 octets of http-handler and are 99.
 
 ## Gotchas
 - `wasi:cli` and `wasi:filesystem` expose DISTINCT `error-code` types -> separate future
@@ -496,7 +536,7 @@ gets, so the fixed surface is not double-declared).
 
 The builder lifts the core's `handle` wasm-export with `canon lift (memory, utf8, async)`
 against `async func(request: own<request>) -> result<own<response>, error-code>`, built over
-the block's NAMED aliases (type 2=request, 3=response, 4=http error-code -- anonymous
+the block's NAMED aliases (`WasmComponentBuilder.T_HANDLE_FUNC`; anonymous
 structural types in an exported functype fail validation), into `wasi:http/handler@0.3.0`; the
 response is delivered mid-task via `canon task.return`. Serve+fetch selects the SAME block
 (bindings merged by `WasmComponentImportCompiler.mergeByIface`, shared preview1 bridge

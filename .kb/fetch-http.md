@@ -195,15 +195,12 @@ HEAD is due, counted from the call; the body is not timed.
   the first byte (a blackholed address gives up at the first-byte timeout, the head may take it once
   more). Errors: `:CONNECTION-TIMEOUT` / `:CONNECTION-READ-TIMEOUT`. wasmtime 51 answers as 49.
   A component that SERVES makes them alike: `import-block-http-server.bin` declares the three
-  `request-options` members, and `WasmServeComponentBuilder.blockFor` prunes them (with `duration`
-  and `request-options-error`, and the top-level `duration` projection -- every component type from
-  `wasi:http/types` on moves down one) for a program naming no timeout. That prune is `wasm-tools`'
-  block for the stub without them byte for byte (`ComponentImportBlockTest`, oracle
-  `import-block-http-server-untimed.bin`), so every untimed served component is unchanged (9 served
-  examples compared, 2026-12-22). A timed one: block 3,378 -> 3,652 B; a minimal timed Lisp handler
-  257,060 -> 258,696 B raw, 74,108 -> 74,625 gzip -9 (against the build that refused at the call).
+  `request-options` members, and a program naming no timeout imports none of them, as nothing else
+  of the block its core module does not reach. Pruning the three is `wasm-tools`' block for the stub
+  without them byte for byte (`ComponentImportBlockTest`, oracle
+  `import-block-http-server-untimed.bin`).
   `--emit-wit` cuts the http-server template to the block's members (`wasiMembers`); its fixture
-  `http-server.wit` is a timed program's (`regen-wit.sh`).
+  `http-server.wit` is the whole block, an `--optimize=off` build's (`regen-wit.sh`).
 - **`--native`**: the request JSON carries `connect-timeout` / `first-byte-timeout`
   (`%host-fetch-timeout` validates); `wire.rs` uses `TcpStream::connect_timeout` against the earlier
   instant and a `Deadline` arming read timeouts through TLS handshake and head. A first-byte deadline
@@ -440,7 +437,7 @@ WAT http adapter. `WasmFetchCompiler` only validates (arity, literal `:method`) 
   via `canon task.return` before the body streams (the stream built-ins are RENDEZVOUS, so returning
   would complete the task before the host reads). Serve and serve+fetch are ONE component shape over
   ONE import block (`import-block-http-server.bin`); `WasmServeComponentBuilder.build` lowers
-  http.lisp's wasi:http surface FROM the block (`lowerServeIoFromBlock`), user `wit-import`s via
+  http.lisp's wasi:http surface FROM the block (`lowerFixedFromBlock`), user `wit-import`s via
   `appendUserImports`. Run `wasmtime serve`.
 - **Bodies (shared, symmetric)**: `%http-body-value` serves both directions: runs `consume-body`
   eagerly and wraps it into a stream via `rontolisp::%stream-new`. A read that finds the end or is in

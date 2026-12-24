@@ -745,8 +745,14 @@ class WasmLispCompilerTest {
 			.build();
 		byte[] component = compiler.compile(program);
 		assertThat(new String(component, java.nio.charset.StandardCharsets.ISO_8859_1))
-			.contains("wasi:cli/environment@0.3.0");
+			.contains("wasi:cli/environment@0.3.0", "[async-new]body-stream", "wasi_snapshot_preview1");
 		assertThat(compiler.componentWit()).contains("import wasi:cli/environment@0.3.0;");
+		// The core modules' names for the canonical built-ins and for one another are
+		// the component's own, so only that level keeps them.
+		byte[] shortened = WasmLispCompiler.builder().component(true).serve(true).build().compile(program);
+		assertThat(new String(shortened, java.nio.charset.StandardCharsets.ISO_8859_1))
+			.contains("wasi:cli/environment@0.3.0")
+			.doesNotContain("[async-new]", "wasi_snapshot_preview1", "cabi_realloc", "async_cb");
 	}
 
 	@Test

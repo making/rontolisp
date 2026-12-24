@@ -93,7 +93,7 @@ export greet: func(who: string) -> string;
 That line is a fixpoint, though, not a verdict: it is derived *from* the
 world, so it cannot contradict it. The reason to emit anyway is the rest of
 the file — the `wasi:*` imports and the `wasi:cli/run` export that the world
-says nothing about, and that a host has to supply. `greet.wit` is 149 lines
+says nothing about, and that a host has to supply. `greet.wit` is 26 lines
 around that one export. Two differences from the input are deliberate: the
 `///` doc comments are gone, because a component's type does not store them
 (`wasm-tools` cannot recover them either), and the emitted world is always
@@ -395,7 +395,7 @@ imports and `export wasi:cli/run@0.3.0` wrapped around the one `greet` you
 declared, which is as narrow as
 [tree shaking](../compiling/wasm.md#optimize-tree-shaking) can make it. (Build
 the same source with `--optimize=off` and you get the build variant's full
-fixed surface instead — **174 lines**, eleven `wasi:*` imports — which is one
+fixed surface instead — **268 lines**, sixteen `wasi:*` imports — which is one
 more reason to read the emitted world rather than assume it.) Let that same
 `greet` call `rontolisp:fetch` and the build silently adds four more imports
 (`wasi:http/types` and `wasi:http/client`, plus the `wasi:filesystem/types` and
@@ -621,9 +621,8 @@ tool's words. What it accepts, the reader accepts too: repeated `record`
 fields and `enum`/`flags`/`variant` cases, one name in two interfaces of a
 package, and a world that imports and exports one name.
 
-A component imports **only the functions the program actually calls** (there
-is no core tree shaker on this path, so unused interface members are dropped
-from the import itself; `--no-prune` keeps them all), and
+A component imports **only the functions the compiled program still calls**
+(`--optimize=off --no-prune` keeps every member of the interface), and
 [`--emit-wit`](#emitting-the-wit-world---emit-wit) writes that pruned
 interface into the component's world — the type `wasm-tools component wit`
 prints, byte for byte unless the interface spells a type through a `type`
@@ -656,7 +655,7 @@ component's: wasmtime's built-in key-value provider is an in-memory store it
 rebuilds per instance (so, under `wasmtime serve`, per request), while a host
 that links an out-of-process provider keeps them — on wasmCloud (`wash dev`)
 the same component counts 1, 2, 3. The interfaces a served component may
-*not* bind are the ones its own surface already imports: `wasi:http/types`,
+*not* bind are the ones its own surface may import: `wasi:http/types`,
 `wasi:http/client`, `wasi:cli/types`, `wasi:cli/stdout`, `wasi:cli/stderr`,
 `wasi:clocks/*` and `wasi:random/random`.
 

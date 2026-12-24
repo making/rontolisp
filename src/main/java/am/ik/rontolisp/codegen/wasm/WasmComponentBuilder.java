@@ -24,13 +24,12 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * In WASI 0.3 the {@code wasi:io} package is gone: all byte I/O flows through the
  * built-in component-model {@code stream<u8>} / {@code future<T>} types and the async
- * canonical ABI. The wrapped rontolisp core module is unchanged from Preview 1 &mdash; it
- * still imports the eight {@code wasi_snapshot_preview1} functions and prints / reads
- * through them; those imports are satisfied by an <em>adapter</em> core module that
- * implements them over WASI 0.3 ({@code wasi:cli}, {@code wasi:filesystem},
- * {@code wasi:clocks}, {@code wasi:random}) using
- * {@code stream.new}/{@code stream.read}/{@code stream.write} and {@code future.read}
- * (see {@code src/wasm-component/adapter.wat}). The component's
+ * canonical ABI. The wrapped rontolisp core module does its I/O through the
+ * {@code wasi_snapshot_preview1} functions, as a Preview 1 build's does; those imports
+ * are satisfied by an <em>adapter</em> core module that implements them over WASI 0.3
+ * ({@code wasi:cli}, {@code wasi:filesystem}, {@code wasi:clocks}, {@code wasi:random})
+ * using {@code stream.new}/{@code stream.read}/{@code stream.write} and
+ * {@code future.read} (see {@code src/wasm-component/adapter.wat}). The component's
  * {@code wasi:cli/run@0.3.0} export &mdash; an {@code async func} &mdash; is lifted as a
  * <strong>stackful</strong> async export (an ordinary {@link ComponentWriter#canonLift}
  * against an {@link ComponentWriter#asyncFuncTypeResultType async} function type), so the
@@ -54,6 +53,12 @@ import org.jspecify.annotations.Nullable;
  * {@code src/wasm-component/README.md}). Each artifact was validated with
  * {@code wasm-tools validate -f component-model -f cm-async} and executed with
  * {@code wasmtime run}.
+ *
+ * <p>
+ * The core modules are wired together here by the names they are written with (an
+ * interface's id and its canonical-ABI field names, the preview1 names, {@code "w"}).
+ * Nothing outside the component reads those, so {@link am.ik.wasm.ComponentCoreNames}
+ * shortens them once the component is whole.
  */
 public final class WasmComponentBuilder {
 
@@ -149,6 +154,8 @@ public final class WasmComponentBuilder {
 	private static final String IFACE_TERM_STDOUT = "wasi:cli/terminal-stdout@0.3.0";
 
 	private static final String IFACE_TERM_STDERR = "wasi:cli/terminal-stderr@0.3.0";
+
+	private static final String IFACE_HTTP_TYPES = "wasi:http/types@0.3.0";
 
 	/**
 	 * The twenty-four {@code wasi_snapshot_preview1} functions the adapter implements, in
@@ -310,7 +317,27 @@ public final class WasmComponentBuilder {
 
 	private static final String T_RUN_RESULT = "result";
 
-	private static final String T_RUN_FUNC = "async func() -> result";
+	/** The type of the {@code run} a command component lifts. */
+	static final String T_RUN_FUNC = "async func() -> result";
+
+	private static final String T_REQUEST = "request";
+
+	private static final String T_RESPONSE = "response";
+
+	private static final String T_HTTP_ERRCODE = "http-error-code";
+
+	private static final String T_OWN_REQUEST = "own<request>";
+
+	private static final String T_OWN_RESPONSE = "own<response>";
+
+	private static final String T_HANDLE_RESULT = "result<response,http-error-code>";
+
+	/**
+	 * The type of the {@code handle} a served component lifts. An exported function's
+	 * non-structural types must be NAMED ones (the component-model export rule), so it is
+	 * built over the {@code wasi:http/types} import's.
+	 */
+	static final String T_HANDLE_FUNC = "async func(request) -> result<response,http-error-code>";
 
 	/** A type the fixed wiring projects out of one of the block's instances. */
 	private static final java.util.LinkedHashMap<String, BlockFunc> PROJECTED_TYPES = projectedTypes();
@@ -323,6 +350,9 @@ public final class WasmComponentBuilder {
 		types.put(T_DIRENT, new BlockFunc(IFACE_FS_TYPES, "directory-entry"));
 		types.put(T_TERM_IN, new BlockFunc(IFACE_TERM_IN, "terminal-input"));
 		types.put(T_TERM_OUT, new BlockFunc(IFACE_TERM_OUT, "terminal-output"));
+		types.put(T_REQUEST, new BlockFunc(IFACE_HTTP_TYPES, "request"));
+		types.put(T_RESPONSE, new BlockFunc(IFACE_HTTP_TYPES, "response"));
+		types.put(T_HTTP_ERRCODE, new BlockFunc(IFACE_HTTP_TYPES, "error-code"));
 		return types;
 	}
 
@@ -356,6 +386,19 @@ public final class WasmComponentBuilder {
 		types.put(T_RUN_RESULT, new DefinedType(List.of(), t -> ComponentWriter.definedResultVoid()));
 		types.put(T_RUN_FUNC, new DefinedType(List.of(T_RUN_RESULT),
 				t -> ComponentWriter.asyncFuncTypeResultType(at(t, T_RUN_RESULT))));
+		types.put(T_OWN_REQUEST,
+				new DefinedType(List.of(T_REQUEST), t -> ComponentWriter.definedOwn(at(t, T_REQUEST))));
+		types.put(T_OWN_RESPONSE,
+				new DefinedType(List.of(T_RESPONSE), t -> ComponentWriter.definedOwn(at(t, T_RESPONSE))));
+		types.put(T_HANDLE_RESULT,
+				new DefinedType(List.of(T_OWN_RESPONSE, T_HTTP_ERRCODE),
+						t -> ComponentWriter.definedResultOf(ComponentWriter.valTypeIndex(at(t, T_OWN_RESPONSE)),
+								ComponentWriter.valTypeIndex(at(t, T_HTTP_ERRCODE)))));
+		types.put(T_HANDLE_FUNC,
+				new DefinedType(List.of(T_OWN_REQUEST, T_HANDLE_RESULT),
+						t -> ComponentWriter.asyncFuncTypeOf(List.of("request"),
+								List.of(ComponentWriter.valTypeIndex(at(t, T_OWN_REQUEST))),
+								ComponentWriter.valTypeIndex(at(t, T_HANDLE_RESULT)))));
 		return types;
 	}
 
@@ -586,6 +629,30 @@ public final class WasmComponentBuilder {
 	 */
 	private static final java.util.Set<String> BLOCK_INTERFACES = IMPORT_BLOCK.interfaceIds();
 
+	/**
+	 * A component variant's fixed WASI surface, whole: what {@link #fixedSurface} narrows
+	 * to one program.
+	 *
+	 * @param block the interfaces the component may import
+	 * @param adapter the core module implementing the {@link #PREVIEW1_FUNCS} over them
+	 * @param split whether the adapter exports the narrow implementations
+	 * {@link #narrowImpl} chooses among
+	 * @param lifted the type key of the function the component lifts for its host to
+	 * call, {@code null} for none but the program's own exports
+	 */
+	record Variant(ComponentImportBlock block, byte[] adapter, boolean split, @Nullable String lifted) {
+	}
+
+	private static final Variant COMMAND = new Variant(IMPORT_BLOCK, ADAPTER_MODULE, true, T_RUN_FUNC);
+
+	private static final Variant REACTOR = new Variant(IMPORT_BLOCK, ADAPTER_MODULE, true, null);
+
+	/**
+	 * The first core instance behind the fixed surface's: the shared memory's, the
+	 * adapter's {@code "w"} group and the adapter's.
+	 */
+	private static final int FIRST_FREE_CORE_INSTANCE = 3;
+
 	private WasmComponentBuilder() {
 	}
 
@@ -763,8 +830,9 @@ public final class WasmComponentBuilder {
 		// block, never re-imported, so no user import can collide with the surface.
 		final List<WasmComponentImportCompiler.Import> user = additionalImports(imports);
 		rejectDuplicateUserImports(user);
-		return buildBase(coreModule, funcExports, boundFromBlock(imports), importedBy(coreModule, user), narrowing,
-				run);
+		rejectUnusedUserImports(user);
+		return buildBase(coreModule, funcExports, importedBy(coreModule, boundFromBlock(imports)),
+				importedBy(coreModule, user), narrowing, run);
 	}
 
 	/**
@@ -784,8 +852,8 @@ public final class WasmComponentBuilder {
 	 */
 	static java.util.Map<String, ? extends java.util.Set<String>> wasiMembers(byte[] coreModule,
 			List<WasmComponentImportCompiler.Import> imports, Narrowing narrowing) {
-		final FixedSurface surface = fixedSurface(coreModule, boundFromBlock(imports), narrowing, true);
-		return IMPORT_BLOCK.prune(surface.bound()).members();
+		return fixedSurface(COMMAND, coreModule, importedBy(coreModule, boundFromBlock(imports)), narrowing).block()
+			.members();
 	}
 
 	/**
@@ -823,6 +891,25 @@ public final class WasmComponentBuilder {
 	}
 
 	/**
+	 * Refuses an import the program makes nothing of: one binding no function, whose
+	 * resources no import beside it uses. That is a question about what the program
+	 * binds, so it is asked before {@link #importedBy} drops what the core module left
+	 * unused.
+	 */
+	static void rejectUnusedUserImports(List<WasmComponentImportCompiler.Import> imports) {
+		final java.util.Set<String> owners = new java.util.HashSet<>();
+		for (WasmComponentImportCompiler.Import imported : imports) {
+			resourcesReachedBy(imported).forEach(resource -> owners.add(resource.ownerIfaceId()));
+		}
+		for (WasmComponentImportCompiler.Import imported : imports) {
+			if (imported.decls().isEmpty() && imported.calls().isEmpty() && !owners.contains(imported.ifaceId())) {
+				throw new UnsupportedOperationException("rontolisp:wit-import of '" + imported.ifaceId()
+						+ "': the program calls none of its functions, and no other imported interface uses its types");
+			}
+		}
+	}
+
+	/**
 	 * The imports that are NOT bound from the base block's own fixed WASI surface -- the
 	 * genuine user instance imports, which are the only ones the emitted WIT describes on
 	 * top of the fixed world (the counterpart of
@@ -842,31 +929,33 @@ public final class WasmComponentBuilder {
 	}
 
 	/**
-	 * The user imports this core module still imports: an interface whose bound functions
+	 * What this core module still imports of the interfaces a program binds. A member
 	 * nothing the module kept calls -- {@code java.lisp}'s {@code System.exit} under a
-	 * {@code main} that cannot throw -- is no import of the component, which would
-	 * otherwise be given an instance at instantiation it never touches. Kept as well: an
-	 * interface owning a resource a kept one reaches, and one binding no function, which
-	 * {@link #appendUserImports} judges with every import in hand.
+	 * {@code main} that cannot throw -- is no import of the component: not the function
+	 * in the interface's instance type, not its lowering, and not the interface once
+	 * nothing of it is left. An interface owning a resource a kept one reaches stays, and
+	 * so does one the world's exports name a resource of.
 	 * @param coreModule the rontolisp core module compiled in component mode
-	 * @param imports the user interface imports
-	 * @return the imports the component declares, in their order
+	 * @param imports the interface imports
+	 * @return the imports the component declares, in their order, each with the members
+	 * the core module imports
 	 */
 	static List<WasmComponentImportCompiler.Import> importedBy(byte[] coreModule,
 			List<WasmComponentImportCompiler.Import> imports) {
-		final java.util.Set<String> modules = new java.util.HashSet<>();
+		final java.util.Map<String, java.util.Set<String>> fields = new java.util.HashMap<>();
 		for (WasmImports.Entry entry : WasmImports.of(coreModule)) {
-			modules.add(entry.module());
+			fields.computeIfAbsent(entry.module(), module -> new java.util.HashSet<>()).add(entry.field());
 		}
-		final java.util.Map<String, WasmComponentImportCompiler.Import> byId = new java.util.HashMap<>();
+		final java.util.Map<String, WasmComponentImportCompiler.Import> byId = new java.util.LinkedHashMap<>();
 		final java.util.Set<String> kept = new java.util.HashSet<>();
 		final java.util.ArrayDeque<WasmComponentImportCompiler.Import> pending = new java.util.ArrayDeque<>();
 		for (WasmComponentImportCompiler.Import imported : imports) {
-			byId.put(imported.ifaceId(), imported);
-			if (modules.contains(imported.ifaceId()) || (imported.decls().isEmpty() && imported.calls().isEmpty())
-					|| !imported.exportUses().types().isEmpty()) {
+			WasmComponentImportCompiler.Import narrowed = imported
+				.narrowedTo(fields.getOrDefault(imported.ifaceId(), java.util.Set.of()));
+			byId.put(imported.ifaceId(), narrowed);
+			if (fields.containsKey(imported.ifaceId()) || !imported.exportUses().types().isEmpty()) {
 				kept.add(imported.ifaceId());
-				pending.add(imported);
+				pending.add(narrowed);
 			}
 		}
 		while (!pending.isEmpty()) {
@@ -877,7 +966,7 @@ public final class WasmComponentBuilder {
 				}
 			}
 		}
-		return imports.stream().filter(imported -> kept.contains(imported.ifaceId())).toList();
+		return byId.values().stream().filter(imported -> kept.contains(imported.ifaceId())).toList();
 	}
 
 	/**
@@ -1038,14 +1127,10 @@ public final class WasmComponentBuilder {
 					.add(resource.resource());
 			}
 		}
-		for (WasmComponentImportCompiler.Import imported : imports) {
-			if (imported.decls().isEmpty() && imported.calls().isEmpty() && !provides.containsKey(imported.ifaceId())) {
-				throw new UnsupportedOperationException("rontolisp:wit-import of '" + imported.ifaceId()
-						+ "': the program calls none of its functions, and no other imported interface uses its types");
-			}
-		}
-		// "<owner iface id>#<resource>" -> the component type index it was projected to.
+		// "<owner iface id>#<type>" -> the component type index it was projected to, and
+		// where the instance types imported so far export each value type.
 		final java.util.Map<String, Integer> outerOf = new java.util.LinkedHashMap<>();
+		final java.util.Map<String, WitComponentLevelTypes.Exported> exportedTypes = new java.util.HashMap<>();
 		final List<byte[]> funcAliases = new java.util.ArrayList<>();
 		final List<byte[]> lowers = new java.util.ArrayList<>();
 		final List<byte[]> coreInstances = new java.util.ArrayList<>();
@@ -1083,14 +1168,17 @@ public final class WasmComponentBuilder {
 			if (!typeAliases.isEmpty()) {
 				c.rawSection(ComponentWriter.SEC_ALIAS, ComponentWriter.vec(typeAliases));
 			}
-			byte[] instanceType = WitComponentTypeEncoder.encode(imported,
+			WitComponentTypeEncoder.Encoded instanceType = WitComponentTypeEncoder.encode(imported,
 					(ownerId, resource) -> Objects.requireNonNull(outerOf.get(ownerId + "#" + resource),
 							() -> ownerId + "#" + resource),
 					provides.getOrDefault(imported.ifaceId(), new java.util.LinkedHashSet<>()));
-			c.rawSection(ComponentWriter.SEC_TYPE, ComponentWriter.vec(List.of(instanceType)));
+			c.rawSection(ComponentWriter.SEC_TYPE, ComponentWriter.vec(List.of(instanceType.bytes())));
 			c.rawSection(ComponentWriter.SEC_IMPORT,
 					ComponentWriter.vec(List.of(ComponentWriter.importInstance(imported.ifaceId(), typeIdx++))));
 			final int instance = Objects.requireNonNull(instanceOf.get(imported.ifaceId()));
+			instanceType.exportedTypes()
+				.forEach((id, name) -> exportedTypes.putIfAbsent(id,
+						new WitComponentLevelTypes.Exported(instance, name)));
 			final List<String> fields = new java.util.ArrayList<>();
 			final List<Integer> coreIndices = new java.util.ArrayList<>();
 			// One per field: two bindings of the interface may repeat a member, and its
@@ -1187,7 +1275,7 @@ public final class WasmComponentBuilder {
 		// resources projected through the shared outerOf map), so the type count
 		// becomes data-dependent -- which is why this method reports its counts instead
 		// of trusting a static pre-count.
-		final WitComponentLevelTypes componentTypes = new WitComponentLevelTypes(typeIdx, outerOf,
+		final WitComponentLevelTypes componentTypes = new WitComponentLevelTypes(typeIdx, outerOf, exportedTypes,
 				ifaceId -> Objects.requireNonNull(instanceOf.get(ifaceId),
 						() -> "the WIT interface '" + ifaceId + "' owning an async type's resource is not imported"));
 		final List<byte[]> asyncCanons = new java.util.ArrayList<>();
@@ -1224,7 +1312,7 @@ public final class WasmComponentBuilder {
 		// into the same canon run as the async built-ins; the type derivation must
 		// precede the flush below.
 		for (WasmComponentImportCompiler.Import imported : imports) {
-			if (imported.taskReturns().isEmpty() && imported.calls().isEmpty() && imported.asyncs().isEmpty()) {
+			if (imported.taskReturns().isEmpty() && imported.waitables().isEmpty()) {
 				continue;
 			}
 			final List<Integer> coreIndices = asyncCoreOf.computeIfAbsent(imported.ifaceId(),
@@ -1241,17 +1329,13 @@ public final class WasmComponentBuilder {
 				fields.add(tr.field());
 				coreIndices.add(coreFunc++);
 			}
-			if (!imported.calls().isEmpty() || !imported.asyncs().isEmpty()) {
-				// async calls await through the waitable-set; the async (non-blocking)
-				// stream/future built-in wrappers park on it when BLOCKED
-				for (String field : WasmComponentImportCompiler.waitableFields(imported)) {
-					if (!seen.add(field)) {
-						continue;
-					}
-					asyncCanons.add(waitableCanon(field));
-					fields.add(field);
-					coreIndices.add(coreFunc++);
+			for (String field : imported.waitables()) {
+				if (!seen.add(field)) {
+					continue;
 				}
+				asyncCanons.add(waitableCanon(field));
+				fields.add(field);
+				coreIndices.add(coreFunc++);
 			}
 		}
 		typeIdx = componentTypes.nextType();
@@ -1295,23 +1379,19 @@ public final class WasmComponentBuilder {
 	 * may repeat a function). Emits nothing when {@code fixed} is empty.
 	 * @param c the component writer
 	 * @param fixed the block-declared interfaces to lower
-	 * @param instanceOf the block import-instance index of each fixed interface
-	 * @param projected resource projections the block pre-declares, keyed
-	 * {@code "<iface>#<resource>"} (shared with, and extended by, the drop / async-type
-	 * machinery)
-	 * @param firstComponentFunc the first free component function index
-	 * @param firstCoreFunc the first free core function index
-	 * @param firstType the first free component type index
-	 * @param firstCoreInstance the first free core instance index
+	 * @param wired the fixed surface emitted so far; its projections are shared with, and
+	 * extended by, the drop / async-type machinery
+	 * @param answers the allocator of the async-lowered calls
 	 */
-	static FixedIo lowerFixedFromBlock(ComponentWriter c, List<WasmComponentImportCompiler.Import> fixed,
-			java.util.Map<String, Integer> instanceOf, java.util.Map<String, Integer> projected, int firstComponentFunc,
-			int firstCoreFunc, int firstType, int firstCoreInstance, AnswerRealloc answers) {
+	static FixedIo lowerFixedFromBlock(ComponentWriter c, List<WasmComponentImportCompiler.Import> fixed, Wired wired,
+			AnswerRealloc answers) {
+		final java.util.Map<String, Integer> instanceOf = wired.instanceOf();
+		final java.util.Map<String, Integer> projected = wired.projected();
 		if (fixed.isEmpty()) {
 			// Emit nothing and shift nothing, so a component without a block-bound
 			// interface stays byte-identical.
-			return new FixedIo(new java.util.LinkedHashMap<>(), firstComponentFunc, firstCoreFunc, firstType,
-					firstCoreInstance);
+			return new FixedIo(new java.util.LinkedHashMap<>(), wired.nextComponentFunc(), wired.nextCoreFunc(),
+					wired.nextType(), FIRST_FREE_CORE_INSTANCE);
 		}
 		final List<byte[]> funcAliases = new java.util.ArrayList<>();
 		final List<byte[]> lowers = new java.util.ArrayList<>();
@@ -1319,9 +1399,9 @@ public final class WasmComponentBuilder {
 		final List<byte[]> dropCanons = new java.util.ArrayList<>();
 		final java.util.Map<String, List<String>> names = new java.util.LinkedHashMap<>();
 		final java.util.Map<String, List<Integer>> indices = new java.util.LinkedHashMap<>();
-		int compFunc = firstComponentFunc;
-		int coreFunc = firstCoreFunc;
-		int typeIdx = firstType;
+		int compFunc = wired.nextComponentFunc();
+		int coreFunc = wired.nextCoreFunc();
+		int typeIdx = wired.nextType();
 		if (answers.aliasFor(fixed, funcAliases, coreFunc)) {
 			coreFunc++;
 		}
@@ -1397,7 +1477,7 @@ public final class WasmComponentBuilder {
 		// Pass C: the async built-ins (typed by component-level types derived from the
 		// WIT, resources projected through the shared map), the task-return built-ins
 		// and the waitable-set builtins of each async-calling interface.
-		final WitComponentLevelTypes componentTypes = new WitComponentLevelTypes(typeIdx, projected,
+		final WitComponentLevelTypes componentTypes = new WitComponentLevelTypes(typeIdx, projected, wired.exported(),
 				ifaceId -> Objects.requireNonNull(instanceOf.get(ifaceId),
 						() -> "the WIT interface '" + ifaceId + "' owning an async type's resource is not imported"));
 		final List<byte[]> asyncCanons = new java.util.ArrayList<>();
@@ -1428,17 +1508,13 @@ public final class WasmComponentBuilder {
 				fieldNames.add(tr.field());
 				coreIndices.add(coreFunc++);
 			}
-			if (!imported.calls().isEmpty() || !imported.asyncs().isEmpty()) {
-				// async calls await through the waitable-set; the async (non-blocking)
-				// stream/future built-in wrappers park on it when BLOCKED
-				for (String field : WasmComponentImportCompiler.waitableFields(imported)) {
-					if (!seen.add(field)) {
-						continue;
-					}
-					asyncCanons.add(waitableCanon(field));
-					fieldNames.add(field);
-					coreIndices.add(coreFunc++);
+			for (String field : imported.waitables()) {
+				if (!seen.add(field)) {
+					continue;
 				}
+				asyncCanons.add(waitableCanon(field));
+				fieldNames.add(field);
+				coreIndices.add(coreFunc++);
 			}
 		}
 		typeIdx = componentTypes.nextType();
@@ -1448,7 +1524,7 @@ public final class WasmComponentBuilder {
 		}
 		final List<byte[]> coreInstanceDefs = new java.util.ArrayList<>();
 		final java.util.Map<String, Integer> coreInstanceOf = new java.util.LinkedHashMap<>();
-		int coreInstance = firstCoreInstance;
+		int coreInstance = FIRST_FREE_CORE_INSTANCE;
 		for (WasmComponentImportCompiler.Import imported : fixed) {
 			final List<String> fieldNames = Objects.requireNonNull(names.get(imported.ifaceId()));
 			if (fieldNames.isEmpty()) {
@@ -1604,32 +1680,26 @@ public final class WasmComponentBuilder {
 	 * code and the host drives it through the callback. The HTTP glue is Lisp
 	 * (http.lisp), so there is no hand-written serve adapter. Runs under
 	 * {@code wasmtime serve} (wasmtime 50+; everything is base component-model-async).
-	 * @param coreModule the rontolisp core module compiled in serve mode
-	 * @return the wasi:http@0.3.0 handler component binary
-	 */
-	public static byte[] buildServe(byte[] coreModule) {
-		return buildServe(coreModule, List.of());
-	}
-
-	/**
-	 * Assemble the serve-variant component, additionally importing the given interfaces.
-	 * ONE shape serves plain serve AND serve+fetch (the 0.3 service world always imports
-	 * {@code client}); a served handler whose state lives in a real store adds a
-	 * {@code rontolisp:wit-import} (e.g. wasi:keyvalue), wired by
-	 * {@link #appendUserImports}.
+	 * <p>
+	 * ONE shape serves plain serve AND serve+fetch (a handler that fetches binds
+	 * {@code client}'s {@code send} from the same block); a served handler whose state
+	 * lives in a real store adds a {@code rontolisp:wit-import} (e.g. wasi:keyvalue),
+	 * wired by {@link #appendUserImports}.
 	 * @param coreModule the rontolisp core module compiled in serve mode
 	 * @param imports the interface imports (fixed wasi:http from http.lisp, plus any user
 	 * {@code rontolisp:wit-import}; empty for none)
+	 * @param shake whether to narrow the fixed WASI surface to what the core module
+	 * imports ({@code --optimize})
 	 * @return the wasi:http@0.3.0 handler component binary
 	 */
-	static byte[] buildServe(byte[] coreModule, List<WasmComponentImportCompiler.Import> imports) {
+	static byte[] buildServe(byte[] coreModule, List<WasmComponentImportCompiler.Import> imports, boolean shake) {
 		// Only the ADDITIONAL rontolisp:wit-import interfaces are checked for a
 		// double-import collision -- the fixed wasi:http surface is declared by the
-		// import block and lowered from it, not re-imported. ONE world serves plain
-		// serve and serve+fetch (the 0.3 service world always imports client).
-		rejectAdapterImportCollisions(WasmServeComponentBuilder.additionalImports(imports),
-				WitEmitter.VARIANT_HTTP_SERVER);
-		return WasmServeComponentBuilder.build(coreModule, imports);
+		// import block and lowered from it, not re-imported.
+		final List<WasmComponentImportCompiler.Import> user = WasmServeComponentBuilder.additionalImports(imports);
+		rejectAdapterImportCollisions(user, WitEmitter.VARIANT_HTTP_SERVER);
+		rejectUnusedUserImports(user);
+		return WasmServeComponentBuilder.build(coreModule, imports, shake);
 	}
 
 	/**
@@ -1646,13 +1716,12 @@ public final class WasmComponentBuilder {
 	 * @param funcs the {@link #BLOCK_FUNCS} keys those members lower
 	 * @param types the type keys those members name, closed over the definitions' own
 	 * dependencies
-	 * @param bound what the import block is pruned to: the block interfaces all of that
-	 * names, each with the functions and types the wrapper aliases out of its instance --
-	 * or, without {@link Narrowing#shake()}, every member of the block
+	 * @param block the import block pruned to the block interfaces all of that names,
+	 * each with the functions and types the wrapper aliases out of its instance -- or,
+	 * without {@link Narrowing#shake()}, the whole block
 	 */
 	record FixedSurface(byte[] adapter, java.util.LinkedHashSet<String> members, java.util.LinkedHashSet<String> funcs,
-			java.util.LinkedHashSet<String> types,
-			java.util.LinkedHashMap<String, java.util.LinkedHashSet<String>> bound) {
+			java.util.LinkedHashSet<String> types, ComponentImportBlock.Pruned block) {
 	}
 
 	/**
@@ -1668,9 +1737,10 @@ public final class WasmComponentBuilder {
 	 * lowered, which component types are declared, and finally which members of which
 	 * interfaces the import block still has to declare.
 	 * <p>
-	 * Without {@link Narrowing#shake()} the core keeps all fifteen imports, so every step
+	 * Without {@link Narrowing#shake()} the core keeps all of its imports, so every step
 	 * is the identity and the component is the one this builder always emitted: the
 	 * import block is embedded whole, the members nothing binds included.
+	 * @param variant the surface to narrow
 	 * @param coreModule the rontolisp core module compiled in component mode
 	 * @param blockBound the block-declared interfaces the program binds directly
 	 * (wait.lisp's monotonic-clock &c) -- they are reached by the Lisp library rather
@@ -1679,21 +1749,22 @@ public final class WasmComponentBuilder {
 	 * bytes cannot answer
 	 * @return the narrowed surface
 	 */
-	static FixedSurface fixedSurface(byte[] coreModule, List<WasmComponentImportCompiler.Import> blockBound,
-			Narrowing narrowing, boolean run) {
+	static FixedSurface fixedSurface(Variant variant, byte[] coreModule,
+			List<WasmComponentImportCompiler.Import> blockBound, Narrowing narrowing) {
 		final java.util.LinkedHashSet<String> corePreview1 = WasmImports.functionFields(coreModule,
 				"wasi_snapshot_preview1");
-		byte[] adapter = ADAPTER_MODULE;
+		byte[] adapter = variant.adapter();
 		if (narrowing.shake()) {
 			final boolean files = corePreview1.contains("path_open");
 			final java.util.LinkedHashMap<String, String> keep = new java.util.LinkedHashMap<>();
 			for (String preview1 : PREVIEW1_FUNCS) {
 				if (corePreview1.contains(preview1)) {
-					keep.put(narrowImpl(preview1, files, narrowing.reachesStandardError(), narrowing.asksFileKeys()),
-							preview1);
+					keep.put(variant.split()
+							? narrowImpl(preview1, files, narrowing.reachesStandardError(), narrowing.asksFileKeys())
+							: preview1, preview1);
 				}
 			}
-			adapter = WasmTreeShaker.shake(WasmExports.retain(ADAPTER_MODULE, keep));
+			adapter = WasmTreeShaker.shake(WasmExports.retain(adapter, keep));
 		}
 		final java.util.LinkedHashSet<String> bound = WasmImports.functionFields(adapter, "w");
 		final java.util.LinkedHashSet<String> members = new java.util.LinkedHashSet<>();
@@ -1715,14 +1786,14 @@ public final class WasmComponentBuilder {
 			throw new IllegalStateException(
 					"the component adapter imports w." + unknown + ", which the fixed WASI wiring does not declare");
 		}
-		// The run export's own types are needed wherever it is lifted (the lift names
-		// them whatever the program does); a reactor lifts none.
-		if (run) {
-			types.add(T_RUN_FUNC);
+		// The lifted function's own types are needed wherever it is lifted (the lift
+		// names them whatever the program does); a reactor lifts none.
+		if (variant.lifted() != null) {
+			types.add(variant.lifted());
 		}
 		closeOverTypeDependencies(types);
 		if (!narrowing.shake()) {
-			return new FixedSurface(adapter, members, funcs, types, IMPORT_BLOCK.members());
+			return new FixedSurface(adapter, members, funcs, types, variant.block().prune(variant.block().members()));
 		}
 		// Everything aliased out of a block instance, by name: the lowered functions,
 		// the projected types, and what a library binds from the block itself.
@@ -1752,7 +1823,7 @@ public final class WasmComponentBuilder {
 			}
 			reached.forEach(resource -> of.apply(resource.ownerIfaceId()).add(resource.resource()));
 		}
-		return new FixedSurface(adapter, members, funcs, types, boundMembers);
+		return new FixedSurface(adapter, members, funcs, types, variant.block().prune(boundMembers));
 	}
 
 	// A defined type names other types; a type kept for one member keeps those too.
@@ -1767,6 +1838,138 @@ public final class WasmComponentBuilder {
 				}
 			}
 		}
+	}
+
+	/**
+	 * Where {@link #wireFixed} left the index spaces, and what it put in them.
+	 *
+	 * @param instanceOf the component instance index of each interface the block imports
+	 * @param types the component type index of each type key of the surface
+	 * @param projected the component type index of each type projected out of a block
+	 * instance, by {@code <interface id>#<type>}
+	 * @param exported the block instances' exports, by {@code <interface id>#<name>}
+	 * @param nextComponentFunc the first free component function index
+	 * @param nextCoreFunc the first free core function index
+	 * @param nextType the first free component type index
+	 */
+	record Wired(java.util.Map<String, Integer> instanceOf, java.util.Map<String, Integer> types,
+			java.util.Map<String, Integer> projected, java.util.Map<String, WitComponentLevelTypes.Exported> exported,
+			int nextComponentFunc, int nextCoreFunc, int nextType) {
+	}
+
+	/**
+	 * Emits what every component around a rontolisp core starts with: the import block,
+	 * the three core modules, the shared memory's instance, the surface's lowered
+	 * functions and built-ins, and the adapter instantiated over them.
+	 * @param c the component writer, empty so far
+	 * @param surface the narrowed fixed surface
+	 * @param memory the shared memory module
+	 * @param coreModule the rontolisp core module
+	 * @param sharedRealloc whether an option names the memory module's
+	 * {@code cabi_realloc}, which is then core function {@link #SHARED_REALLOC}
+	 * @return the index spaces behind it; core instance 0 is the shared memory's and 2
+	 * the adapter's
+	 */
+	static Wired wireFixed(ComponentWriter c, FixedSurface surface, byte[] memory, byte[] coreModule,
+			boolean sharedRealloc) {
+		// The imported WASI 0.3 interfaces, pruned to the members the surface still
+		// binds. Their component instance indices, and the first free component type
+		// index after the block, come back from the prune -- nothing here may assume
+		// them.
+		final ComponentImportBlock.Pruned block = surface.block();
+		final java.util.Map<String, Integer> instanceOf = block.instanceOf();
+		c.writeRaw(block.bytes());
+		// Core modules: 0 = shared memory, 1 = adapter, 2 = rontolisp. The shared
+		// memory module is sized to fit the rontolisp module's static data / intern
+		// pool (its memory-import min-pages declaration), so a program with a large
+		// data segment does not trap on the very first data-segment write when the
+		// mem module is instantiated with only its default six pages.
+		c.rawSection(ComponentWriter.SEC_CORE_MODULE, memory);
+		c.rawSection(ComponentWriter.SEC_CORE_MODULE, surface.adapter());
+		c.rawSection(ComponentWriter.SEC_CORE_MODULE, coreModule);
+		// Instantiate the shared memory module (core instance 0).
+		c.rawSection(ComponentWriter.SEC_CORE_INSTANCE,
+				ComponentWriter.vec(List.of(ComponentWriter.coreInstanceInstantiate(0, List.of(), List.of()))));
+		// ONE alias section, in three index spaces that each advance in declaration
+		// order: the shared memory (core memory 0) and, when anything below stages
+		// host-owned bytes, cabi_realloc (core func 0 -- SHARED_REALLOC); then the
+		// types the block does not project itself (continuing its component type space);
+		// then the WASI functions (component funcs from 0). A member that shook out
+		// simply leaves a gap nobody names. The format allows repeated sections, so
+		// splitting these three groups apart would still be correct -- it would just
+		// spend a section header per group for nothing.
+		final java.util.Map<String, Integer> typeIndex = new java.util.LinkedHashMap<>();
+		final java.util.Map<String, Integer> projected = new java.util.LinkedHashMap<>(block.projected());
+		final java.util.Map<String, Integer> funcIndex = new java.util.LinkedHashMap<>();
+		final List<byte[]> aliases = new java.util.ArrayList<>();
+		aliases.add(ComponentWriter.aliasCoreMemory(0, "memory"));
+		if (sharedRealloc) {
+			aliases.add(ComponentWriter.aliasCoreFunc(0, "cabi_realloc"));
+		}
+		int nextType = block.typeCount();
+		for (java.util.Map.Entry<String, BlockFunc> projection : PROJECTED_TYPES.entrySet()) {
+			if (!surface.types().contains(projection.getKey())) {
+				continue;
+			}
+			BlockFunc type = projection.getValue();
+			String id = type.iface() + "#" + type.member();
+			if (!projected.containsKey(id)) {
+				aliases.add(ComponentWriter.aliasInstanceType(at(instanceOf, type.iface()), type.member()));
+				projected.put(id, nextType++);
+			}
+			typeIndex.put(projection.getKey(), at(projected, id));
+		}
+		int nextComponentFunc = 0;
+		for (java.util.Map.Entry<String, BlockFunc> func : BLOCK_FUNCS.entrySet()) {
+			if (!surface.funcs().contains(func.getKey())) {
+				continue;
+			}
+			aliases.add(ComponentWriter.aliasInstanceFunc(at(instanceOf, func.getValue().iface()),
+					func.getValue().member()));
+			funcIndex.put(func.getKey(), nextComponentFunc++);
+		}
+		c.rawSection(ComponentWriter.SEC_ALIAS, ComponentWriter.vec(aliases));
+		// The async value/function types the surviving members (and the lifted function)
+		// name.
+		final List<byte[]> types = new java.util.ArrayList<>();
+		for (java.util.Map.Entry<String, DefinedType> defined : DEFINED_TYPES.entrySet()) {
+			if (!surface.types().contains(defined.getKey())) {
+				continue;
+			}
+			types.add(defined.getValue().encode().apply(typeIndex));
+			typeIndex.put(defined.getKey(), nextType++);
+		}
+		c.rawSection(ComponentWriter.SEC_TYPE, ComponentWriter.vec(types));
+		// Lower the WASI functions and emit the canonical built-ins, in W_MEMBERS order:
+		// core funcs after the aliases above (the shared cabi_realloc took index 0
+		// exactly when it was aliased).
+		final List<byte[]> canons = new java.util.ArrayList<>();
+		final List<String> wNames = new java.util.ArrayList<>();
+		final List<Integer> wCoreFuncs = new java.util.ArrayList<>();
+		int nextCoreFunc = sharedRealloc ? 1 : 0;
+		for (java.util.Map.Entry<String, WMember> member : W_MEMBERS.entrySet()) {
+			if (!surface.members().contains(member.getKey())) {
+				continue;
+			}
+			canons.add(member.getValue().encode().apply(funcIndex, typeIndex));
+			wNames.add(member.getKey());
+			wCoreFuncs.add(nextCoreFunc++);
+		}
+		if (!canons.isEmpty()) {
+			c.rawSection(ComponentWriter.SEC_CANON, ComponentWriter.vec(canons));
+		}
+		// One section, two entries: group the lowered functions for the adapter's "w"
+		// import (core instance 1, names matching the adapter's imports), then
+		// instantiate the adapter itself (core instance 2): mem = instance 0, w =
+		// instance 1.
+		c.rawSection(ComponentWriter.SEC_CORE_INSTANCE,
+				ComponentWriter.vec(List.of(ComponentWriter.coreInstanceFromFuncs(wNames, wCoreFuncs),
+						ComponentWriter.coreInstanceInstantiate(1, List.of("mem", "w"), List.of(0, 1)))));
+		final java.util.Map<String, WitComponentLevelTypes.Exported> exported = new java.util.HashMap<>();
+		block.members()
+			.forEach((iface, names) -> names.forEach(name -> exported.put(iface + "#" + name,
+					new WitComponentLevelTypes.Exported(at(instanceOf, iface), name))));
+		return new Wired(instanceOf, typeIndex, projected, exported, nextComponentFunc, nextCoreFunc, nextType);
 	}
 
 	/**
@@ -1785,122 +1988,28 @@ public final class WasmComponentBuilder {
 			Narrowing narrowing, boolean run) {
 		final int userIfaces = imports.size();
 		final ComponentWriter c = new ComponentWriter();
-		final FixedSurface surface = fixedSurface(coreModule, fixed, narrowing, run);
-		// The imported WASI 0.3 interfaces, pruned to the members the surface above
-		// still binds. Their component instance indices, and the first free component
-		// type index after the block, come back from the prune -- nothing here may
-		// assume them.
-		final ComponentImportBlock.Pruned block = IMPORT_BLOCK.prune(surface.bound());
-		final java.util.Map<String, Integer> instanceOf = block.instanceOf();
-		c.writeRaw(block.bytes());
-		// Core modules: 0 = shared memory, 1 = adapter, 2 = rontolisp. The shared
-		// memory module is sized to fit the rontolisp module's static data / intern
-		// pool (its memory-import min-pages declaration), so a program with a large
-		// data segment does not trap on the very first data-segment write when the
-		// mem module is instantiated with only its default six pages.
+		final FixedSurface surface = fixedSurface(run ? COMMAND : REACTOR, coreModule, fixed, narrowing);
 		final boolean sharedRealloc = needsSharedRealloc(surface, fixed, imports);
-		c.rawSection(ComponentWriter.SEC_CORE_MODULE,
-				memModuleFor(coreModule, sharedRealloc, answersStageMemory(fixed) || answersStageMemory(imports)));
-		c.rawSection(ComponentWriter.SEC_CORE_MODULE, surface.adapter());
-		c.rawSection(ComponentWriter.SEC_CORE_MODULE, coreModule);
-		// Instantiate the shared memory module (core instance 0).
-		c.rawSection(ComponentWriter.SEC_CORE_INSTANCE,
-				ComponentWriter.vec(List.of(ComponentWriter.coreInstanceInstantiate(0, List.of(), List.of()))));
-		// ONE alias section, in three index spaces that each advance in declaration
-		// order: the shared memory (core memory 0) and, when anything below stages
-		// host-owned bytes, cabi_realloc (core func 0 -- SHARED_REALLOC); then the
-		// projected types (continuing the block's component type space); then the WASI
-		// functions (component funcs from 0). A member that shook out simply leaves a
-		// gap nobody names. The format allows repeated sections, so splitting these
-		// three groups apart would still be correct -- it would just spend a section
-		// header per group for nothing.
-		final java.util.Map<String, Integer> typeIndex = new java.util.LinkedHashMap<>();
-		final java.util.Map<String, Integer> funcIndex = new java.util.LinkedHashMap<>();
-		final List<byte[]> aliases = new java.util.ArrayList<>();
-		aliases.add(ComponentWriter.aliasCoreMemory(0, "memory"));
-		if (sharedRealloc) {
-			aliases.add(ComponentWriter.aliasCoreFunc(0, "cabi_realloc"));
-		}
-		int nextType = block.typeCount();
-		for (java.util.Map.Entry<String, BlockFunc> projection : PROJECTED_TYPES.entrySet()) {
-			if (!surface.types().contains(projection.getKey())) {
-				continue;
-			}
-			aliases.add(ComponentWriter.aliasInstanceType(at(instanceOf, projection.getValue().iface()),
-					projection.getValue().member()));
-			typeIndex.put(projection.getKey(), nextType++);
-		}
-		int nextComponentFunc = 0;
-		for (java.util.Map.Entry<String, BlockFunc> func : BLOCK_FUNCS.entrySet()) {
-			if (!surface.funcs().contains(func.getKey())) {
-				continue;
-			}
-			aliases.add(ComponentWriter.aliasInstanceFunc(at(instanceOf, func.getValue().iface()),
-					func.getValue().member()));
-			funcIndex.put(func.getKey(), nextComponentFunc++);
-		}
-		c.rawSection(ComponentWriter.SEC_ALIAS, ComponentWriter.vec(aliases));
-		// The async value/function types the surviving members (and the run lift) name.
-		final List<byte[]> types = new java.util.ArrayList<>();
-		for (java.util.Map.Entry<String, DefinedType> defined : DEFINED_TYPES.entrySet()) {
-			if (!surface.types().contains(defined.getKey())) {
-				continue;
-			}
-			types.add(defined.getValue().encode().apply(typeIndex));
-			typeIndex.put(defined.getKey(), nextType++);
-		}
-		c.rawSection(ComponentWriter.SEC_TYPE, ComponentWriter.vec(types));
-		// Lower the WASI functions and emit the canonical built-ins, in W_MEMBERS order:
-		// core funcs after the aliases above (the shared cabi_realloc took index 0
-		// exactly
-		// when it was aliased).
-		final List<byte[]> canons = new java.util.ArrayList<>();
-		final List<String> wNames = new java.util.ArrayList<>();
-		final List<Integer> wCoreFuncs = new java.util.ArrayList<>();
-		int nextCoreFunc = sharedRealloc ? 1 : 0;
-		for (java.util.Map.Entry<String, WMember> member : W_MEMBERS.entrySet()) {
-			if (!surface.members().contains(member.getKey())) {
-				continue;
-			}
-			canons.add(member.getValue().encode().apply(funcIndex, typeIndex));
-			wNames.add(member.getKey());
-			wCoreFuncs.add(nextCoreFunc++);
-		}
-		if (!canons.isEmpty()) {
-			c.rawSection(ComponentWriter.SEC_CANON, ComponentWriter.vec(canons));
-		}
-		// One section, two entries: group the lowered functions for the adapter's "w"
-		// import (core instance 1, names matching adapter.wat's imports), then
-		// instantiate the adapter itself (core instance 2): mem = instance 0, w =
-		// instance 1.
-		c.rawSection(ComponentWriter.SEC_CORE_INSTANCE,
-				ComponentWriter.vec(List.of(ComponentWriter.coreInstanceFromFuncs(wNames, wCoreFuncs),
-						ComponentWriter.coreInstanceInstantiate(1, List.of("mem", "w"), List.of(0, 1)))));
+		final Wired wired = wireFixed(c, surface,
+				memModuleFor(coreModule, sharedRealloc, answersStageMemory(fixed) || answersStageMemory(imports)),
+				coreModule, sharedRealloc);
 		// Block-declared interfaces the program binds (wait.lisp's monotonic-clock,
 		// stdin.lisp's wasi:cli/stdin, environment.lisp's wasi:cli/environment, a
 		// program's own wasi:filesystem): lowered FROM the block's own import instances,
 		// continuing every index space. Emits nothing when there are none. A resource the
 		// wiring above projected (the adapter's descriptor) is the one a drop or an async
-		// type names, so it is projected once.
-		final java.util.Map<String, Integer> projected = new java.util.LinkedHashMap<>();
-		for (java.util.Map.Entry<String, BlockFunc> projection : PROJECTED_TYPES.entrySet()) {
-			Integer type = typeIndex.get(projection.getKey());
-			if (type != null) {
-				projected.put(projection.getValue().iface() + "#" + projection.getValue().member(), type);
-			}
-		}
-		// An async-lowered call answering through the allocator names the memory
-		// module's held one, aliased by the first of the two lowerings with such a call.
+		// type names, so it is projected once. An async-lowered call answering through
+		// the allocator names the memory module's held one, aliased by the first of the
+		// two lowerings with such a call.
 		final AnswerRealloc answers = new AnswerRealloc();
-		final FixedIo io = lowerFixedFromBlock(c, fixed, instanceOf, projected, nextComponentFunc, nextCoreFunc,
-				nextType, 3, answers);
+		final FixedIo io = lowerFixedFromBlock(c, fixed, wired, answers);
 		// User WIT-interface imports (rontolisp:wit-import): instance types, import
 		// instances (right after the block's own), function aliases and lowered core
 		// funcs
 		// continue after the fixed surface. Emits nothing when there are none, so every
 		// fixed index below shifts by zero -- and what it DID consume of each index space
 		// comes back as `user`, the single source every downstream fixed index shifts by.
-		final int blockInstances = instanceOf.size();
+		final int blockInstances = wired.instanceOf().size();
 		final Appended user = appendUserImports(c, imports, io.nextType(), blockInstances, io.nextComponentFunc(),
 				io.nextCoreFunc(), answers);
 		// Instantiate rontolisp (core instance 3 + one per fixed/user interface): mem =
@@ -1944,7 +2053,7 @@ public final class WasmComponentBuilder {
 					resourceTypes);
 			return c.toByteArray();
 		}
-		final int runFuncType = at(typeIndex, T_RUN_FUNC);
+		final int runFuncType = at(wired.types(), T_RUN_FUNC);
 		// Alias rontolisp's run, then lift it with the async function type (an
 		// async-typed
 		// sync-ABI lift: the task may block, no gated feature involved).

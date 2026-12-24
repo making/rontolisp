@@ -2011,7 +2011,8 @@ arguments at `size`, the default level's answers and reports).
 
 ### The component WRAPPER: adapter + WASI surface
 The adapter and the `wasi:*` declarations follow the core through one chain, every step *observed*
-rather than declared (`WasmComponentBuilder.fixedSurface`, base variant only): the core's surviving
+rather than declared (`WasmComponentBuilder.fixedSurface`; its `Variant` is the block and the adapter
+narrowed: the base's, or a served component's block and preview1 bridge): the core's surviving
 `wasi_snapshot_preview1` imports become exactly the adapter's exports, the adapter is shaken
 **including its own `"w"` imports**, the surviving `"w"` names select their entries in `W_MEMBERS`,
 and `ComponentImportBlock.prune` cuts the import blob to the members those name -- functions and
@@ -2044,8 +2045,13 @@ types inside an interface, since 2026-11-25 (`.kb/wasi-component.md`, "The prune
   functions back through the parser.
 - **`--emit-wit` moves with it** (`WasmComponentBuilder.wasiMembers` is the same map); package
   order follows the world's first references, as `wasm-tools component wit` prints them.
-- **Serve is deliberately NOT pruned** (`WasmServeComponentBuilder` keeps its fixed block constants
-  and embeds the preview1 bridge whole).
+- **A served component imports what its core module reaches** (2026-12-24): a handler that fetches
+  nothing imports no `wasi:http/client`, one that reads no clock no `wasi:clocks`; the bridge names
+  its imports from `W_MEMBERS` (`WitOracleE2eTest#serveComponentWitMatchesWasmToolsModuloTheRestoredUseClause`).
+- **What the program itself binds is cut by member too** (`importedBy`, `Import.narrowedTo`): a
+  function, a built-in, a drop the core no longer imports is in no instance type and is not lowered.
+  "The program makes nothing of this import" is refused before that cut (`rejectUnusedUserImports`),
+  so shaking never raises it.
 
 **The last fixed costs.** **`wasi:cli/stderr`, 185 B**: fd 2 is the RESERVED `*error-output*`
 handle (`StreamDesignators.STANDARD_ERROR_HANDLE` alone), so "can this program present fd 2" is a
@@ -2065,8 +2071,8 @@ drift). **The floor**: the synchronous
 `stream.write`/`future.read` built-ins sit behind `component-model-more-async-builtins`, not
 default-on, while **rontolisp's contract is that a component runs with ZERO flags** -- so the
 adapter's stream/future/waitable trio (~279 B) stays; when that gate opens, drop it from
-`adapter.wat` and the async keyword from those two canons. The `"w"` field names (~232 B) are
-deliberately left long.
+`adapter.wat` and the async keyword from those two canons. The names all of this is wired by cost
+next to nothing: `.kb/wasi-component.md`, "The names the core modules are wired by".
 
 **Decoder correctness** rests on the backend emitting (a) no `call_indirect`/element segments --
 first-class calls go through dispatch functions with direct `call` -- and (b) a finite, enumerated
@@ -2076,9 +2082,11 @@ opcode set (`0xFB` GC ops, `0xFD` SIMD via `skipSimd`, `0xFC` saturating truncat
 
 **Why renumbering the core is invisible to the wrapper**: every linkage is by NAME. The wrapper
 reaches in only through `alias core func (instance N) "name"` (`ComponentWriter.aliasCoreFunc`), and
-everything it names is a core EXPORT, hence already a shaker root; the core's imports are satisfied
-`from-exports`, so a dropped import leaves one unused name in the map. The memory import is kept
-verbatim with every other non-function import.
+everything it names is a core EXPORT, hence already a shaker root; what it supplies is what the core
+still imports. The memory import is kept verbatim with every other non-function import.
+**An export nothing aliases is a root for nothing**: a served core exported `run` and
+`__ronto_alloc`, a `--no-gc` component's `__ronto_alloc*`; component mode exports what the wrapper
+names and no more.
 
 ## What an external optimizer still finds, and what it is made of
 
