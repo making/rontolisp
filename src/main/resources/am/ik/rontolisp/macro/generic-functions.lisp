@@ -411,9 +411,8 @@
           ((and methods
                 (/= (length specializers)
                     (length (slot-value (car methods) 'specializers))))
-           (error
-            "The generic function ~S does not take ~D required arguments, the number of specializers ~S."
-            gf (length specializers) specializers))
+           (error "The generic function ~S does not take ~D required arguments, the number of specializers ~S."
+                  gf (length specializers) specializers))
           (errorp
            (error
             "There is no method on ~S with qualifiers ~S and specializers ~S."

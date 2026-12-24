@@ -133,8 +133,7 @@
           ((stringp p) p)
           (t (%princ-piece p)))))
 
-(defun %fmt-number-start-p (c)
-  (or (%fmt-digitp c) (char= c #\-) (char= c #\+)))
+(defun %fmt-number-start-p (c) (or (%fmt-digitp c) (char= c #\-) (char= c #\+)))
 
 (defun %fmt-param-start-p (c)
   (or (%fmt-number-start-p c) (char= c #\') (char= c #\v) (char= c #\V)
@@ -577,10 +576,10 @@
         (c (%fmt-nth params 2))
         (following (if colon (nth 2 all) nil)))
     (if (cond (c (<= a b c))
-         (b (eql a b))
-         (a (eql a 0))
-         (following (<= following 0))
-         (t (>= i (%fmt-count all))))
+              (b (eql a b))
+              (a (eql a 0))
+              (following (<= following 0))
+              (t (>= i (%fmt-count all))))
         (if colon ':all t)
         nil)))
 
