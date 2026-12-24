@@ -31,6 +31,9 @@ WHOLE vector per index.
 - `elt` reaches it through `expandElt`'s `stringp` arm; `aref` never rendered. Whole-string
   consumers (`string=`, `concatenate`, `write-string`, `_equal`/`_hash`/`_print_val`)
   still render once per CALL.
+- **WASM: a producer's result is a string in string form** until it is written
+  (`.kb/string-write-runtime.md`): `_str_char_ref` reads the string it holds by the cursor
+  below, and whole-string consumers read that string.
 
 ## WASM: the string carries its own cursor
 `TYPE_STRING` (rec-group type 4) gained three `(mut i32)` fields:
@@ -195,7 +198,10 @@ byte-reader detour stayed.
   `--optimize` level); `subseq`/`replace`/`position` needed no special-casing, and `search`
   none for the index (what it boxes per position: `.kb/string-search-runtime.md`).
 - **WASM, a multi-byte string indexed randomly far from its cursor**: O(min(i, |i - ci|)).
-  The fix if it matters is a stride index on the same struct, NOT walking from zero.
+  The fix if it matters is a stride index on the same struct, NOT walking from zero. A
+  producer's result (`concatenate`, `subseq`, `read-line` ..) is such a string until it is
+  written (string form), where it was a character vector read in one step: two indexes far
+  apart taken in turn over a long multi-byte result walk between them each time.
 - **JVM, a surrogate-bearing string** costs the walk from its nearest breakpoint, at most 31
   characters -- a constant, not the index. A WASM-style cursor cannot hang off a
   `java.lang.String`, which is why the table lives beside it instead of in it.
