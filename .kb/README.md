@@ -207,7 +207,7 @@ invariants and test names is at its resting size.
 - [cons-access-runtime.md](cons-access-runtime.md) -- `car`/`cdr` as one shared callee under `--optimize=size`; the temp-free plain-local read; what an external optimizer's residue is made of
 - [wasm-shortest-encoding.md](wasm-shortest-encoding.md) -- every emitted byte in its shortest legal encoding
 - [wasm-shared-coercion.md](wasm-shared-coercion.md) -- the numeric-to-`f64` coercion is one runtime function, never an inlined ladder
-- [wasm-linear-memory-layout.md](wasm-linear-memory-layout.md) -- what lives where in a module's linear memory; every address derived from the module's own static-data end (a fixed env/argv block once landed inside large static data and corrupted fold tables); the block reserved only where `environ_get`/`args_get` is reachable; the two fixed component-only regions
+- [wasm-linear-memory-layout.md](wasm-linear-memory-layout.md) -- what lives where in a module's linear memory; every address derived from the module's own static-data end; the host's environment and command line staged on the heap at the size the host says (a window the compiler chose corrupts what stands behind it, silently); the one fixed component-only region
 
 ## Numeric, GPU and native
 

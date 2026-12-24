@@ -51,6 +51,9 @@ final class WasmReadRuntimeBuilder {
 
 	private static final int FUNCTION_LEN = 8; // "function"
 
+	/** What {@code _load} asks its file for at a time. */
+	private static final int LOAD_BLOCK_BYTES = 4096;
+
 	private WasmReadRuntimeBuilder() {
 	}
 
@@ -3826,18 +3829,19 @@ final class WasmReadRuntimeBuilder {
 	 * Opens the file named by the {@code path} string value via WASI {@code path_open}
 	 * (resolved against the preopen table -- a relative path against the first preopened
 	 * directory, fd 3, an absolute one against the preopen whose name is its longest
-	 * prefix; {@code WasmIoRuntimeBuilder.emitDirFdAndPath}), reads it into the heap,
-	 * then parses and evaluates each top-level datum in the global environment. Returns
-	 * {@code t}; on a failed open returns nil.
+	 * prefix; {@code WasmIoRuntimeBuilder.emitDirFdAndPath}), reads it into the heap and
+	 * closes it, then parses and evaluates each top-level datum in the global
+	 * environment. Returns {@code t}, or nil when the file could not be opened or read (a
+	 * directory opens).
 	 */
 	static byte[] buildLoadBody(ReadCtx ctx) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
-		// param: PATH=0 (ref) ; i32 locals: OFF=1, PLEN=2, FD=3, BUF=4, TOTAL=5, NREAD=6
+		// param: PATH=0 (ref) ; i32 locals: OFF=1, PLEN=2, TOP=3, ERRNO=4
 		w.write(1);
-		w.write(6);
+		w.write(4);
 		w.write(Type.I32);
-		final int PATH = 0, OFF = 1, PLEN = 2, FD = 3, BUF = 4, TOTAL = 5, NREAD = 6;
+		final int PATH = 0, OFF = 1, PLEN = 2, TOP = 3, ERRNO = 4;
 		final int IOV = WasmLispCompiler.IOV_OFFSET;
 		final int NWRITTEN = WasmLispCompiler.NWRITTEN_OFFSET;
 		final int FD_ADDR = WasmLispCompiler.READ_FD_ADDR;
@@ -3882,74 +3886,72 @@ final class WasmReadRuntimeBuilder {
 		i32(w, FD_ADDR);
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_PATH_OPEN);
-		// pop the staged path on BOTH exits (PLEN is free now: reuse it for the errno)
-		setLocal(w, PLEN);
+		setLocal(w, ERRNO);
+		// pop the staged path ; top = off
 		i32(w, HEAP);
 		getLocal(w, OFF);
 		w.write(Instruction.I32_STORE, 0x02, 0x00);
-		// if errno != 0: return nil
-		getLocal(w, PLEN);
+		getLocal(w, OFF);
+		setLocal(w, TOP);
+		getLocal(w, ERRNO);
+		w.write(Instruction.I32_EQZ);
 		ifVoid(w);
-		emitNull(w);
-		w.write(Instruction.RETURN);
-		end(w);
-		// fd = mem[FD_ADDR]
-		loadMem32(w, FD_ADDR);
-		setLocal(w, FD);
-		// buf = mem[HEAP_PTR_ADDR]; total = 0
-		loadMem32(w, HEAP);
-		setLocal(w, BUF);
-		i32(w, 0);
-		setLocal(w, TOTAL);
-		// read the whole file in chunks
-		block(w);
+		// read the whole file at off, a block at a time, the memory grown for each; an
+		// errno ends it, NWRITTEN then saying nothing
 		loop(w);
-		// iov.ptr = buf + total ; iov.len = 4096
+		WasmEmitHelper.emitGrowHeapTo(w, () -> {
+			getLocal(w, TOP);
+			i32(w, LOAD_BLOCK_BYTES);
+			w.write(Instruction.I32_ADD);
+		});
+		// iov = (top, LOAD_BLOCK_BYTES)
 		i32(w, IOV);
-		getLocal(w, BUF);
-		getLocal(w, TOTAL);
-		w.write(Instruction.I32_ADD);
+		getLocal(w, TOP);
 		w.write(Instruction.I32_STORE, 0x02, 0x00);
 		i32(w, IOV + 4);
-		i32(w, 4096);
+		i32(w, LOAD_BLOCK_BYTES);
 		w.write(Instruction.I32_STORE, 0x02, 0x00);
-		// fd_read(fd, IOV, 1, NWRITTEN)
-		getLocal(w, FD);
+		// errno = fd_read(fd, IOV, 1, NWRITTEN)
+		loadMem32(w, FD_ADDR);
 		i32(w, IOV);
 		i32(w, 1);
 		i32(w, NWRITTEN);
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_FD_READ);
-		w.write(Instruction.DROP);
-		// nread = mem[NWRITTEN]
-		loadMem32(w, NWRITTEN);
-		setLocal(w, NREAD);
-		// if nread == 0: break
-		getLocal(w, NREAD);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(ERRNO);
 		w.write(Instruction.I32_EQZ);
-		brIf(w, 1);
-		// total += nread
-		getLocal(w, TOTAL);
-		getLocal(w, NREAD);
+		ifVoid(w);
+		// top += nread ; nread == 0 is the end of the file
+		getLocal(w, TOP);
+		loadMem32(w, NWRITTEN);
 		w.write(Instruction.I32_ADD);
-		setLocal(w, TOTAL);
-		br(w, 0);
+		setLocal(w, TOP);
+		loadMem32(w, NWRITTEN);
+		brIf(w, 1);
+		end(w); // if
 		end(w); // loop
-		end(w); // block
-		// cursor = buf ; end = buf + total
+		loadMem32(w, FD_ADDR);
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_FD_CLOSE);
+		w.write(Instruction.DROP);
+		end(w); // if
+		// the errno of the open or of the read: return nil
+		getLocal(w, ERRNO);
+		ifVoid(w);
+		emitNull(w);
+		w.write(Instruction.RETURN);
+		end(w);
+		// cursor = off ; end = top
 		i32(w, CURSOR);
-		getLocal(w, BUF);
+		getLocal(w, OFF);
 		w.write(Instruction.I32_STORE, 0x02, 0x00);
 		i32(w, END_ADDR);
-		getLocal(w, BUF);
-		getLocal(w, TOTAL);
-		w.write(Instruction.I32_ADD);
+		getLocal(w, TOP);
 		w.write(Instruction.I32_STORE, 0x02, 0x00);
 		// advance heap pointer past the file content so parsed strings allocate after it
 		i32(w, HEAP);
-		getLocal(w, BUF);
-		getLocal(w, TOTAL);
-		w.write(Instruction.I32_ADD);
+		getLocal(w, TOP);
 		w.write(Instruction.I32_STORE, 0x02, 0x00);
 		// parse + eval each top-level datum; a form the text ends inside of (an
 		// unterminated #| included) or a ')' that closes nothing is refused before
