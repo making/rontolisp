@@ -178,7 +178,7 @@ public final class LispMacroExpander {
 			case LispNames.PROG2 -> expandProg2(cons);
 			case LispNames.PSETQ -> expandPsetq(cons);
 			case LispNames.ERROR -> expandError(cons);
-			case LispNames.CERROR -> expandCerror(cons, EMPTY_CLOS_REGISTRY);
+			case LispNames.CERROR -> expandCerror(cons, false);
 			case LispNames.SIGNAL -> expandSignalMacro(cons);
 			case LispNames.TIME -> expandTime(cons);
 			case LispNames.LOOP -> expandLoop(cons);
@@ -38859,53 +38859,38 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Expands {@code (cerror continue-format-control datum args...)} to the equivalent
-	 * {@code (error datum args...)}: there is no restart machinery, so the error is not
-	 * continuable and the continue format control is dropped (lite semantics).
-	 * @param cons the cerror expression
-	 * @param closRegistry the class registry
-	 * @return the expanded expression
-	 */
-	public static LispVal expandCerror(LispCons cons, ClosRegistry closRegistry) {
-		List<LispVal> parts = cons.toList();
-		if (parts.size() < 3) {
-			throw new IllegalArgumentException(
-					LispNames.CERROR + " expects a continue format control and a datum: " + cons.print());
-		}
-		List<LispVal> errorParts = new java.util.ArrayList<>();
-		errorParts.add(new LispSymbol(LispNames.ERROR));
-		errorParts.addAll(parts.subList(2, parts.size()));
-		return expandError((LispCons) listToCons(errorParts), closRegistry);
-	}
-
-	/**
-	 * Expands {@code (cerror ...)} like {@link #expandCerror(LispCons, ClosRegistry)},
-	 * but in restart mode the error becomes REAL {@code cerror}: the equivalent
+	 * Expands {@code (cerror continue-format-control datum args...)} to the
+	 * {@code (error datum args...)} it signals through, left for the caller's own
+	 * {@code error} lowering: what a datum designates is decided there alone. In restart
+	 * mode that call becomes REAL {@code cerror}:
 	 * {@code (restart-case (error datum args...) (continue () :report cfc nil))}, so a
 	 * handler (or the {@code continue} function) can resume past it with nil. With format
 	 * arguments, or a control that is not a literal string, the report is
 	 * {@code (lambda (s) (format s cfc args...))} over temporaries the error call assigns
 	 * as it evaluates each non-constant argument, so the error and the report see the
-	 * same values. Outside restart mode nothing can invoke the restart, so the lite
-	 * lowering is behavior-identical and keeps the program byte-identical.
+	 * same values. Outside restart mode nothing can invoke the restart or print its
+	 * report, so the call stands alone.
 	 * @param cons the cerror expression
-	 * @param closRegistry the class registry
 	 * @param restartMode whether the program uses the restart system
 	 * @return the expanded expression
 	 */
-	public static LispVal expandCerror(LispCons cons, ClosRegistry closRegistry, boolean restartMode) {
-		if (!restartMode) {
-			return expandCerror(cons, closRegistry);
-		}
+	public static LispVal expandCerror(LispCons cons, boolean restartMode) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() < 3) {
 			throw new IllegalArgumentException(
 					LispNames.CERROR + " expects a continue format control and a datum: " + cons.print());
 		}
+		LispVal control = parts.get(1);
 		List<LispVal> args = parts.subList(3, parts.size());
+		List<LispVal> errorParts = new ArrayList<>();
+		errorParts.add(new LispSymbol(LispNames.ERROR));
+		errorParts.add(parts.get(2));
+		if (!restartMode) {
+			errorParts.addAll(args);
+			return listToCons(errorParts);
+		}
 		List<LispVal> bindings = new ArrayList<>();
 		java.util.function.Supplier<LispSymbol> temps = freshTemps(CERROR_ARG_VAR, cons);
-		LispVal control = parts.get(1);
 		// A control that is not a literal string goes through format too: as a report it
 		// would name a function.
 		boolean formatted = !args.isEmpty() || !(control instanceof LispString);
@@ -38915,9 +38900,6 @@ public final class LispMacroExpander {
 		// Each non-constant argument is assigned to its temporary where the error call
 		// evaluates it: the order is the call's, and the datum stays as written for the
 		// signal lowering's static dispatch.
-		List<LispVal> errorParts = new ArrayList<>();
-		errorParts.add(new LispSymbol(LispNames.ERROR));
-		errorParts.add(parts.get(2));
 		List<LispVal> reportArgs = new ArrayList<>(args.size());
 		for (LispVal arg : args) {
 			if (isOrderFreeConstant(arg)) {

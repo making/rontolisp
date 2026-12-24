@@ -2414,8 +2414,8 @@ final class JvmExprCompiler {
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandCcase(cons, ctx.restartMode), ctx, className);
 			case LispNames.ERROR -> JvmExprCompiler.compileExpr(
 					LispMacroExpander.expandError(cons, ctx.closRegistry, false, ctx.restartMode), ctx, className);
-			case LispNames.CERROR -> JvmExprCompiler
-				.compileExpr(LispMacroExpander.expandCerror(cons, ctx.closRegistry, ctx.restartMode), ctx, className);
+			case LispNames.CERROR ->
+				JvmExprCompiler.compileExpr(LispMacroExpander.expandCerror(cons, ctx.restartMode), ctx, className);
 			case LispNames.ERROR_INTERNAL -> JvmErrorCompiler.compile(cons, ctx, className);
 			case LispNames.ERROR_COND_INTERNAL -> JvmErrorCondCompiler.compile(cons, ctx, className);
 			case LispNames.WARN -> JvmExprCompiler.compileExpr(

@@ -654,6 +654,11 @@ ns per iteration, wasmtime / V8:
 ## cerror, signal-operator function values, runtime type dispatch
 - `cerror` has TWO lowerings on the restart-mode gate: outside it `(error datum args...)` (nothing
   could invoke `continue`); in restart mode the REAL `(restart-case (error ...) (continue () ...))`.
+  **`expandCerror` answers that `error` call unexpanded, for the backend's own `error` arm**: expanded
+  anywhere else it loses what the interpreter's arm adds (the run-time dispatch, the WIT load), and a
+  computed name, `nil` or `5` is signalled raw, past every clause but `t`. The corpus is one restart-mode
+  program and cannot show it: `ComputedConditionTypeReportFixture`,
+  `LispEvaluatorTest#witErrorIsUsableAsAConditionClassWithoutAnyWitImport`.
 - **A report over format arguments is a function**: `with-simple-restart`'s `:report (lambda (s)
   (format s control args...))`, arguments evaluated when it prints (CLHS, SBCL); `cerror`'s over
   temporaries the `error` call assigns, so error and report see one evaluation and the datum stays as

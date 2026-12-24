@@ -26020,6 +26020,11 @@ class LispEvaluatorTest {
 				(handler-case (boom)
 				  (rontolisp:wit-error (e) (rontolisp:wit-error-payload e)))
 				""").print()).isEqualTo("(:OTHER \"no store\")");
+		// Named by the signal alone, a cerror's here: no clause loads the class first.
+		assertThat(evalMulti("""
+				(defun boom () (cerror "Go on." 'rontolisp:wit-error :payload :none))
+				(handler-case (boom) (error (e) (type-of e)))
+				""").print()).isEqualTo("RONTOLISP:WIT-ERROR");
 	}
 
 	// --- the reader's upcase premise ---

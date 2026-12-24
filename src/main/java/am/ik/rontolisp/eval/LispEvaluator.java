@@ -12060,9 +12060,9 @@ public final class LispEvaluator {
 									if ((next = wrongCountCall(cons, sym.name(), properLength)) != null) {
 										break dispatch;
 									}
-									ensureConditionReportRuntimeLoaded();
-									next = LispMacroExpander.expandCerror(cons, this.closRegistry,
-											this.restartRuntimeLoaded);
+									// The error call it signals through, for the arm
+									// above.
+									next = LispMacroExpander.expandCerror(cons, this.restartRuntimeLoaded);
 									break dispatch;
 								case LispNames.WARN:
 									if ((next = wrongCountCall(cons, sym.name(), properLength)) != null) {

@@ -2846,7 +2846,7 @@ final class WasmExprCompiler {
 			case LispNames.ERROR -> compileSignalling(
 					LispMacroExpander.expandError(cons, ctx.closRegistry, false, ctx.restartMode), ctx, tail);
 			case LispNames.CERROR ->
-				compileSignalling(LispMacroExpander.expandCerror(cons, ctx.closRegistry, ctx.restartMode), ctx, tail);
+				compileSignalling(LispMacroExpander.expandCerror(cons, ctx.restartMode), ctx, tail);
 			case LispNames.ERROR_INTERNAL -> WasmErrorCompiler.compile(cons, ctx);
 			case LispNames.ERROR_COND_INTERNAL ->
 				// Outside EH mode the condition-carrying variant traps like %error (a
