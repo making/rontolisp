@@ -239,11 +239,11 @@ class WasmUntargetedBlocksTest {
 
 	private static String name(Instr in) {
 		return switch (in.op) {
-			case Instruction.BLOCK -> "block" + result(in);
-			case Instruction.LOOP -> "loop" + result(in);
-			case Instruction.IF -> "if" + result(in);
+			case Instruction.BLOCK -> "block" + type(in);
+			case Instruction.LOOP -> "loop" + type(in);
+			case Instruction.IF -> "if" + type(in);
 			case Instruction.TRY_TABLE -> {
-				StringBuilder name = new StringBuilder("try_table" + result(in));
+				StringBuilder name = new StringBuilder("try_table" + type(in));
 				for (Catch c : Objects.requireNonNull(in.catches)) {
 					name.append(c.kind() == Instruction.CATCH ? " catch " + c.tag() + " " : " catch_all ")
 						.append(c.label());
@@ -283,9 +283,10 @@ class WasmUntargetedBlocksTest {
 		};
 	}
 
-	private static String result(Instr in) {
+	private static String type(Instr in) {
 		BlockType type = Objects.requireNonNull(in.blockType);
-		return type.results().isEmpty() ? "" : type.results().get(0).isRef() ? " eqref" : " i32";
+		return (type.params().isEmpty() ? "" : " (" + names(type.params()) + ")")
+				+ (type.results().isEmpty() ? "" : " " + names(type.results()));
 	}
 
 }
