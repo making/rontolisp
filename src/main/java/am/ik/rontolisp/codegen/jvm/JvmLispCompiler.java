@@ -3460,6 +3460,7 @@ public final class JvmLispCompiler implements LispCompiler {
 			.typedLoops(!this.optimize.prefersSizeOverSpeed())
 			.usesIntArray(usesIntArray)
 			.usesTypedArray(usesTypedArray)
+			.usesBitVectors(usesBitVectors)
 			.usesPackedSequenceIo(usesPackedSequenceIo)
 			.usesCharSequenceIo(usesCharSequenceIo)
 			.usesArrays(usesArrays)
@@ -7686,7 +7687,8 @@ public final class JvmLispCompiler implements LispCompiler {
 	// (make-array ... :element-type <runtime designator> ...) form whose inline
 	// dispatch (LispMacroExpander.lowerRuntimeElementTypeMakeArray) can still reach one
 	// of its float arms -- a run-time designator combined with :initial-contents spells
-	// that dispatch inline, at codegen time, after this scan has already run. Gates the
+	// that dispatch inline, at codegen time, after this scan has already run -- or a
+	// make-sequence lowering to one of these (LispMacroExpander.madeArray). Gates the
 	// _fv* dispatch helpers and their routing; when false the
 	// array op compilers call the general _array* helpers directly, keeping the default
 	// build byte-identical.
@@ -7707,9 +7709,10 @@ public final class JvmLispCompiler implements LispCompiler {
 			if (!(val instanceof LispCons cons)) {
 				return false;
 			}
-			if (cons.car() instanceof LispSymbol head && LispNames.MAKE_ARRAY.equals(head.name())
-					&& (makeArrayIsPackedFloat(cons, closRegistry)
-							|| LispMacroExpander.runtimeElementTypeMakeArrayCanPackFloat(cons))) {
+			LispCons array = LispMacroExpander.madeArray(cons, closRegistry);
+			if (array.car() instanceof LispSymbol head && LispNames.MAKE_ARRAY.equals(head.name())
+					&& (makeArrayIsPackedFloat(array, closRegistry)
+							|| LispMacroExpander.runtimeElementTypeMakeArrayCanPackFloat(array))) {
 				return true;
 			}
 			if (usesFloatArray(cons.car(), closRegistry)) {
@@ -7721,7 +7724,9 @@ public final class JvmLispCompiler implements LispCompiler {
 
 	// True when the program can produce a packed integer vector: a #N@(...) literal
 	// (LispIntVector, which also arrives as a macro-time value) or a
-	// (make-array ... :element-type '(unsigned-byte 8|16|32) ...) form. Gates the _iv*
+	// (make-array ... :element-type '(unsigned-byte 8|16|32) ...) form, or a
+	// make-sequence
+	// lowering to one (LispMacroExpander.madeArray). Gates the _iv*
 	// dispatch helpers and their routing; when false the array op compilers keep the
 	// fv/general dispatch, so the default build is byte-identical.
 	private static boolean programUsesIntArray(List<LispVal> program, ClosRegistry closRegistry) {
@@ -7806,8 +7811,9 @@ public final class JvmLispCompiler implements LispCompiler {
 			if (!(val instanceof LispCons cons)) {
 				return false;
 			}
-			if (cons.car() instanceof LispSymbol head && LispNames.MAKE_ARRAY.equals(head.name())
-					&& makeArrayIsPackedInt(cons, closRegistry)) {
+			LispCons array = LispMacroExpander.madeArray(cons, closRegistry);
+			if (array.car() instanceof LispSymbol head && LispNames.MAKE_ARRAY.equals(head.name())
+					&& makeArrayIsPackedInt(array, closRegistry)) {
 				return true;
 			}
 			if (usesIntArray(cons.car(), closRegistry)) {
@@ -9510,6 +9516,12 @@ public final class JvmLispCompiler implements LispCompiler {
 		boolean usesTypedArray = false;
 
 		/**
+		 * True when a general array of this program can be stamped {@code bit}, i.e. when
+		 * a bit vector can exist. Shared across every context.
+		 */
+		boolean usesBitVectors = false;
+
+		/**
 		 * True when the {@code _readSeqPacked} / {@code _writeSeqPacked} helpers are
 		 * emitted ({@code .kb/binary-sequence-io.md}); when they are not, the
 		 * {@code %read-sequence-packed} / {@code %write-sequence-packed} primitives
@@ -10102,6 +10114,7 @@ public final class JvmLispCompiler implements LispCompiler {
 			this.fusedState = builder.fusedState;
 			this.usesIntArray = builder.usesIntArray;
 			this.usesTypedArray = builder.usesTypedArray;
+			this.usesBitVectors = builder.usesBitVectors;
 			this.usesPackedSequenceIo = builder.usesPackedSequenceIo;
 			this.usesCharSequenceIo = builder.usesCharSequenceIo;
 			this.usesArrays = builder.usesArrays;
@@ -10691,6 +10704,8 @@ public final class JvmLispCompiler implements LispCompiler {
 
 			private boolean usesTypedArray = false;
 
+			private boolean usesBitVectors = false;
+
 			private boolean usesPackedSequenceIo = false;
 
 			private boolean usesCharSequenceIo = false;
@@ -11228,6 +11243,11 @@ public final class JvmLispCompiler implements LispCompiler {
 
 			Builder usesTypedArray(boolean usesTypedArray) {
 				this.usesTypedArray = usesTypedArray;
+				return this;
+			}
+
+			Builder usesBitVectors(boolean usesBitVectors) {
+				this.usesBitVectors = usesBitVectors;
 				return this;
 			}
 
