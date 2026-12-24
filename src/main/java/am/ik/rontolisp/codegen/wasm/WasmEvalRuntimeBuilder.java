@@ -172,7 +172,6 @@ final class WasmEvalRuntimeBuilder {
 		i32(w, nameOffset);
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_LOOKUP);
-		w.write(Instruction.I32_LOAD, 0x02, 0x04);
 		emitNull(w);
 		WasmEmitHelper.emitNewClosure(w, identityHash);
 		for (int arg : args) {
@@ -390,7 +389,7 @@ final class WasmEvalRuntimeBuilder {
 	 * {@code _apply}'s symbol probe reports an undefined name, or a retired one. Every
 	 * path ends in {@code return}.
 	 */
-	private static void emitFunctionLookupReturn(WasmWriter w, int nameSlot, int offSlot, int tmpSlot, int addrSlot,
+	private static void emitFunctionLookupReturn(WasmWriter w, int nameSlot, int offSlot, int tmpSlot, int numberSlot,
 			boolean identityHash, int funcrefFuncIndex) {
 		// runtime defun binding in $fenv?
 		getLocal(w, offSlot);
@@ -416,13 +415,12 @@ final class WasmEvalRuntimeBuilder {
 		getLocal(w, offSlot);
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_LOOKUP);
-		setLocal(w, addrSlot);
-		getLocal(w, addrSlot);
+		setLocal(w, numberSlot);
+		getLocal(w, numberSlot);
 		i32(w, 0);
 		w.write(Instruction.I32_GE_S);
 		w.write(Instruction.IF, 0x40);
-		getLocal(w, addrSlot);
-		w.write(Instruction.I32_LOAD, 0x02, 0x04);
+		getLocal(w, numberSlot);
 		if (funcrefFuncIndex >= 0) {
 			// The canonical box for the resolved funcId: what eval'd code resolves
 			// shares with every compiled site, so an eval'd (eq (symbol-function s)
@@ -564,72 +562,6 @@ final class WasmEvalRuntimeBuilder {
 		w.write(0);
 		getLocal(w, 1);
 		w.write(Instruction.END);
-		return body.toByteArray();
-	}
-
-	// === _lookup: registry name-offset -> record address ===
-
-	/**
-	 * Builds {@code _lookup}: {@code (i32 nameOffset) -> i32}. Linearly scans the
-	 * registry (records of 12 bytes: nameOffset, funcId, arity) for a record whose name
-	 * offset equals the argument, returning the record's base address, or -1 if not
-	 * found.
-	 * @param registryBase absolute memory address of the first registry record
-	 * @param registryCount number of registry records
-	 * @return the encoded function body
-	 */
-	static byte[] buildLookupBody(int registryBase, int registryCount) {
-		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
-		WasmWriter w = new WasmWriter(body);
-
-		// locals: slot1 = i (i32), slot2 = addr (i32); param0 = nameOffset
-		w.write(1);
-		w.write(2);
-		w.write(Type.I32);
-
-		final int OFF = 0, I = 1, ADDR = 2;
-
-		i32(w, 0);
-		setLocal(w, I);
-
-		w.write(Instruction.BLOCK, 0x40);
-		w.write(Instruction.LOOP, 0x40);
-
-		// if i >= count: break
-		getLocal(w, I);
-		i32(w, registryCount);
-		w.write(Instruction.I32_GE_S);
-		w.write(Instruction.BR_IF, 1);
-
-		// addr = registryBase + i * 12
-		i32(w, registryBase);
-		getLocal(w, I);
-		i32(w, 12);
-		w.write(Instruction.I32_MUL);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.TEE_LOCAL);
-		w.writeUnsignedLeb128(ADDR);
-		// load name offset at addr+0, compare with param
-		w.write(Instruction.I32_LOAD, 0x02, 0x00);
-		getLocal(w, OFF);
-		w.write(Instruction.I32_EQ);
-		w.write(Instruction.IF, 0x40);
-		getLocal(w, ADDR);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
-
-		// i++
-		getLocal(w, I);
-		i32(w, 1);
-		w.write(Instruction.I32_ADD);
-		setLocal(w, I);
-
-		w.write(Instruction.BR, 0);
-		w.write(Instruction.END); // loop
-		w.write(Instruction.END); // block
-
-		i32(w, -1);
-		w.write(Instruction.END); // function
 		return body.toByteArray();
 	}
 
@@ -1542,9 +1474,6 @@ final class WasmEvalRuntimeBuilder {
 		getLocal(w, OFF);
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_LOOKUP);
-		setLocal(w, ADDR);
-		getLocal(w, ADDR);
-		w.write(Instruction.I32_LOAD, 0x02, 0x04);
 		emitNull(w);
 		WasmEmitHelper.emitNewClosure(w, identityHash);
 		setLocal(w, FN);
@@ -1694,7 +1623,6 @@ final class WasmEvalRuntimeBuilder {
 		w.write(Instruction.I32_GE_S);
 		w.write(Instruction.IF, 0x40);
 		getLocal(w, ADDR);
-		w.write(Instruction.I32_LOAD, 0x02, 0x04);
 		emitNull(w);
 		WasmEmitHelper.emitNewClosure(w, identityHash);
 		setLocal(w, FN);

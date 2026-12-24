@@ -314,28 +314,25 @@ reference for the SHAPE only.
   change ever ran, the same divergence its literal `#'name` twin already carries
   against the interpreter's `T` (pre-existing, not this item's contract, which pins
   `functionp`/printed-text/`funcall`).
-- **WASM**: `_fun_name(funcId)` reuses `TYPE_PRINT_I32` and WRITES the whole tag itself via
-  `emitWriteString` (so prin1/princ cannot drift and no scratch local is needed), from a
-  12-byte-row blob `[number][nameOff][nameLen]`: a row stands at its number where the values are
-  numbered last (`.kb/optimize-dead-code-elimination.md`, "The numbers of the function values"), and is
-  searched for by funcId at the off level. Placed with
-  `appendReaderOwnedBlobUnaligned` -- UNALIGNED on purpose (the reader loads rows with
+- **WASM**: `_fun_name(number)` reuses `TYPE_PRINT_I32` and WRITES the whole tag itself via
+  `emitWriteString` (so prin1/princ cannot drift), from the names `_lookup` searches as well
+  (`WasmFunctionNames`; `.kb/optimize-dead-code-elimination.md`, "The names of the functions"). A
+  module is emitted with rows of 12 bytes for it, `[funcId][nameOff][nameLen]`, placed with
+  `appendUnaligned` on purpose (the reader loads them with
   plain `i32.load`s, and an alignment pad here would charge a quoted u16/u8 vector's next element
   for the pad it shifts, breaking the per-element cost pin in
   `WasmLispCompilerTest#anElementOfALiteralTableOrAVectorCallCostsItsOwnBytes`). The names are
-  interned with plain `addString`, and each joins the droppable ranges DECIDED BY THE BLOB'S READER
-  (`.kb/optimize-dead-code-elimination.md`): `_fun_name` is their only reader and reaches them through words inside the blob, a citation
-  the constant scan cannot follow, so name, blob and `_fun_name` live and fall together. The tag
+  interned with plain `addString`, and each joins the droppable ranges DECIDED BY `_fun_name`
+  (`.kb/optimize-dead-code-elimination.md`), which reaches them through its table, a citation
+  the constant scan cannot follow: they live and fall with it, and with them what it alone reads of
+  the table. The tag
   pieces are `StringTable.lambdaStr`/`funcPrefix` (`addBodyString`, shakeable) and the shared `>` of
-  `hashTableEnd`. The blob and the function are SKIPPED entirely when the table is empty
-  (byte-neutral), and the miss branch falls straight to `#<lambda>`. The rows cover
+  `hashTableEnd`. A program with no such name has no byte of the rows, and the miss branch falls
+  straight to `#<lambda>`. The rows cover
   `valueFuncIds`, or `dispatchableFuncIds` when the program boxes a run-time
   resolution (`usesRuntimeFunctionBox`, above) -- the one case a funcId the gate did
   not see materialized still reaches the printer; of them a numbered module keeps the values a kept
   function makes.
-  Trap, once bitten: the search's `id < key` branch moves HI down and `id > key` moves LO up --
-  inverted, CAR hit its row by coincidence at the first mid and everything else silently printed
-  `#<lambda>`.
 - **Consequence for the acceleration guards**: an exported shim defun and the native kernel
   installed over it print the SAME text, so the `--simd`/`--blas`/`--gpu` dead-flag guards
   discriminate by Java TYPE -- installed kernel `LispFunction`, library defun `LispLambda` --

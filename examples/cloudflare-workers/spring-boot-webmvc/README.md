@@ -43,9 +43,9 @@ image, and the module starts from what it generated
 
 ## Size and start-up
 
-The module is 3.3 MB, 1.9 MB with `gzip -9`, within the 3 MiB of gzip a Worker of the free
+The module is 3.2 MB, 1.9 MB with `gzip -9`, within the 3 MiB of gzip a Worker of the free
 plan may be: [`../rest-controller`](../rest-controller)'s, the same kind of controller with a
-bootstrap written by hand and a converter over tiny-json, is 1.52 MB (0.84 MB). The difference
+bootstrap written by hand and a converter over tiny-json, is 1.50 MB (0.83 MB). The difference
 is Spring Boot -- `SpringApplication`, the environment and its property sources, the binder,
 the auto-configurations' beans --, Jackson, which makes the module 1.0 MB (0.45 MB) larger,
 and logback.
