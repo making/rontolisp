@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 
 import am.ik.rontolisp.ClosRegistry;
 import am.ik.rontolisp.LispCons;
@@ -3730,6 +3731,7 @@ public final class UserMacroExpander {
 			if (def instanceof LispCons defCons && defCons.isProperList()) {
 				List<LispVal> dp = defCons.toList();
 				if (dp.size() >= 2 && macroletName(dp.get(0)) instanceof LispSymbol name) {
+					dp = seeingSymbolMacros(dp, macroEval);
 					Object previous = macroEval.pushLocalMacro(name, dp.get(1), dp.subList(2, dp.size()));
 					// Only remember the binding present before this macrolet (a duplicate
 					// name pushed twice must still restore to the outermost prior value).
@@ -3770,6 +3772,45 @@ public final class UserMacroExpander {
 				macroEval.popLocalMacro(entry.getKey(), entry.getValue());
 			}
 		}
+	}
+
+	/**
+	 * A local macro's definition with the symbol macros around the {@code macrolet} in
+	 * effect in its body and its parameters' defaults (CLHS {@code macrolet}), but for
+	 * those a parameter shadows and the global ones, which its function sees anyway.
+	 * @param definition the {@code (name lambda-list form...)}
+	 * @param macroEval the macro-time evaluator
+	 * @return the definition, itself when it mentions no such name
+	 */
+	private static List<LispVal> seeingSymbolMacros(List<LispVal> definition, LispEvaluator macroEval) {
+		java.util.Map<String, LispVal> global = macroEval.globalSymbolMacroScope();
+		if (macroEval.symbolMacroScope() == global) {
+			return definition;
+		}
+		java.util.Map<String, LispVal> scope = new java.util.LinkedHashMap<>(
+				symbolMacrosWithoutParameters(macroEval.symbolMacroScope(), definition.get(1)));
+		scope.entrySet().removeIf(entry -> global.get(entry.getKey()) == entry.getValue());
+		if (!LispTrees.anyDatumNode(properList(definition.subList(1, definition.size())),
+				node -> node instanceof LispSymbol symbol && scope.containsKey(symbol.name()))) {
+			return definition;
+		}
+		List<LispVal> bindings = new ArrayList<>();
+		scope.forEach((name, expansion) -> bindings.add(properList(List.of(new LispSymbol(name), expansion))));
+		List<LispVal> head = List.of(new LispSymbol(LispNames.SYMBOL_MACROLET), properList(bindings));
+		List<LispVal> closed = new ArrayList<>(List.of(definition.get(0), mapDefaults(definition.get(1), true, form -> {
+			List<LispVal> inner = new ArrayList<>(head);
+			inner.add(form);
+			return properList(inner);
+		})));
+		int body = 2;
+		while (body < definition.size() - 1 && (definition.get(body) instanceof LispString
+				|| isOperator(definition.get(body), LispNames.DECLARE))) {
+			closed.add(definition.get(body++));
+		}
+		List<LispVal> inner = new ArrayList<>(head);
+		inner.addAll(definition.subList(body, definition.size()));
+		closed.add(properList(inner));
+		return closed;
 	}
 
 	/**
@@ -3921,6 +3962,10 @@ public final class UserMacroExpander {
 	 * @return the lambda list with its defaults expanded
 	 */
 	private static LispVal expandLambdaList(LispVal lambdaList, boolean destructuring, LispEvaluator macroEval) {
+		return mapDefaults(lambdaList, destructuring, form -> expandAll(form, macroEval));
+	}
+
+	private static LispVal mapDefaults(LispVal lambdaList, boolean destructuring, UnaryOperator<LispVal> mapping) {
 		if (!(lambdaList instanceof LispCons listCons)) {
 			return lambdaList;
 		}
@@ -3939,15 +3984,15 @@ public final class UserMacroExpander {
 				if (defaults) {
 					List<LispVal> newEntry = entry.toList();
 					if (destructuring) {
-						newEntry.set(0, expandLambdaList(newEntry.get(0), true, macroEval));
+						newEntry.set(0, mapDefaults(newEntry.get(0), true, mapping));
 					}
 					if (newEntry.size() >= 2) {
-						newEntry.set(1, expandAll(newEntry.get(1), macroEval));
+						newEntry.set(1, mapping.apply(newEntry.get(1)));
 					}
 					next = LispCons.rebuiltList(entry, newEntry);
 				}
 				else if (destructuring) {
-					next = expandLambdaList(entry, true, macroEval);
+					next = mapDefaults(entry, true, mapping);
 				}
 			}
 			changed |= next != element;
