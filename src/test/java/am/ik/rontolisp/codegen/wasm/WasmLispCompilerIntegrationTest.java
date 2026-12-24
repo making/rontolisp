@@ -20519,6 +20519,39 @@ class WasmLispCompilerIntegrationTest {
 				  (setf (char s 0) #\\z)
 				  (print (list (char s 0) (char s 65536) (length s) (unlike s 3) (string= s s))))
 				""", 200_000_000L)).isEqualTo("20000\n(#\\z #\\b 65537 3 T)");
+		// A vector with storage of its own is rendered once: behind the first reading of
+		// the whole it is a string in string form too, until a store makes the vector
+		// again (.kb/string-write-runtime.md, "A simple vector is rendered once"). The
+		// same comparisons of a 65,536-character make-string buffer, the store and the
+		// readings: 34 M fuel measured 2026-12-24, a rendering per comparison 59,000 M.
+		assertThat(compileAndRunWithFuel("""
+				(defun unlike (s reps)
+				  (let ((n 0))
+				    (dotimes (i reps) (unless (string= s "x") (setq n (+ n 1))))
+				    n))
+				(let ((s (make-string 65536 :initial-element #\\a)))
+				  (setf (char s 65535) #\\b)
+				  (print (unlike s 20000))
+				  (setf (char s 0) #\\z)
+				  (print (list (char s 0) (char s 65535) (length s) (unlike s 3) (string= s s))))
+				""", 200_000_000L)).isEqualTo("20000\n(#\\z #\\b 65536 3 T)");
+		// That store gives the cell its storage and meta fields back -- a producer's
+		// result's as a rendered buffer's -- so an aref behind it reads the storage
+		// where it stands: 1,310,720 reads of each, 151 M measured 2026-12-24, and 210
+		// M with the result's cell left without them (its reads through the header).
+		assertThat(compileAndRunWithFuel("""
+				(defun touch (s reps)
+				  (let ((n 0))
+				    (dotimes (r reps)
+				      (dotimes (i 65536) (when (eq (aref s i) (aref s i)) (setq n (+ n 1)))))
+				    n))
+				(let ((s (concatenate 'string (make-string 65535 :initial-element #\\a) "c"))
+				      (m (make-string 65536 :initial-element #\\a)))
+				  (print (list (string= s "x") (string= m "x")))
+				  (setf (char s 0) #\\b)
+				  (setf (char m 0) #\\b)
+				  (print (list (touch s 10) (touch m 10) (length s) (length m))))
+				""", 180_000_000L)).isEqualTo("(NIL NIL)\n(655360 655360 65536 65536)");
 	}
 
 	@Test
@@ -25788,12 +25821,18 @@ class WasmLispCompilerIntegrationTest {
 			.isEqualTo(am.ik.rontolisp.HandlersRunOnceFixture.EXPECTED);
 	}
 
-	// The interpreter twin is LispEvaluatorTest#remfPastTheFirstKeyComparesWithEq.
+	// The interpreter twin is LispEvaluatorTest#propertyListOperatorsAnswerAlike. A getf
+	// is a loop of its own or a call of the shared scan by the level
+	// (.kb/getf-runtime.md).
 	@Test
-	void remfPastTheFirstKeyComparesWithEq() throws Exception {
-		assertThat(compileAndRunProgram(am.ik.rontolisp.cli.CompileFrontendAccess
-			.corpus(am.ik.rontolisp.RemfIndicatorFixture.SOURCE, am.ik.rontolisp.reader.Features.WASM, true, false)))
-			.isEqualTo(am.ik.rontolisp.RemfIndicatorFixture.EXPECTED);
+	void propertyListOperatorsAnswerAlike() throws Exception {
+		List<LispVal> program = am.ik.rontolisp.cli.CompileFrontendAccess
+			.corpus(am.ik.rontolisp.PropertyListFixture.SOURCE, am.ik.rontolisp.reader.Features.WASM, true, false);
+		for (OptimizeLevel level : List.of(OptimizeLevel.NONE, OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
+			byte[] module = WasmLispCompiler.builder().optimize(level).build().compile(program);
+			assertThat(runModule(module, "property-lists-" + level.name().toLowerCase() + ".wasm")).as(level.name())
+				.isEqualTo(am.ik.rontolisp.PropertyListFixture.EXPECTED);
+		}
 	}
 
 	@Test

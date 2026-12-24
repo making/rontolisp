@@ -443,21 +443,22 @@ final class WasmArrayRuntimeBuilder {
 	static byte[] buildArrGetBody(boolean simd) {
 		ByteArrayOutputStream out = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(out);
-		// Two extra locals: the walk cursor (the header currently being examined) and
-		// the PACKED target the chain may end on.
-		declareEqrefLocals(w, 2);
-		int curSlot = 2, targetSlot = 3;
-		emitResolve(w, curSlot, 1);
+		// One extra local: the data slot of the header the walk is at, which is the
+		// parameter itself -- the storage, a string, or the PACKED target the chain ends
+		// on.
+		declareEqrefLocals(w, 1);
+		int dataSlot = 2;
+		emitResolve(w, 0, 1, dataSlot, -1);
 		// A string in string form holds its string in the data slot (a view of one
 		// reaches it through its cell): read character `flat` through the shared UTF-8
 		// accessor and box it as the runtime CHARACTER.
 		w.write(Instruction.BLOCK, 0x40);
-		emitDataSlot(w, curSlot);
+		get(w, dataSlot);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		w.writeHeapType(WasmLispCompiler.TYPE_STRING);
 		w.write(Instruction.I32_EQZ);
 		w.write(Instruction.BR_IF, 0);
-		emitDataSlot(w, curSlot);
+		get(w, dataSlot);
 		get(w, 1);
 		WasmEmitHelper.emitStrCharAtCall(w);
 		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_NEW);
@@ -467,16 +468,14 @@ final class WasmArrayRuntimeBuilder {
 		// A view over a PACKED target: the data slot IS that target and the elements
 		// live unboxed in it.
 		w.write(Instruction.BLOCK, 0x40);
-		emitDataSlot(w, curSlot);
+		get(w, dataSlot);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		w.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
 		w.write(Instruction.BR_IF, 0);
-		emitDataSlot(w, curSlot);
-		set(w, targetSlot);
-		emitPackedTargetRead(w, targetSlot, 1, simd);
+		emitPackedTargetRead(w, dataSlot, 1, simd);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END); // block
-		emitDataSlot(w, curSlot);
+		get(w, dataSlot);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
 		w.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
 		get(w, 1);
@@ -487,8 +486,12 @@ final class WasmArrayRuntimeBuilder {
 	}
 
 	/**
-	 * Builds {@code _arr_set (header, flat, value) -> value}: the displacement walk, then
-	 * {@code buckets[index] = value}, answering the value.
+	 * Builds {@code _arr_set (array, flat, value) -> value}: the displacement walk, then
+	 * {@code buckets[index] = value}, answering the value. The array is its header, or
+	 * its cell where the caller has it ({@code %row-major-aset}, which every store of a
+	 * character into a string is): the cell whose header the walk ends on -- that one, or
+	 * the last target of a chain of views -- is then at hand, and a store into a string
+	 * in string form gives it the fields of the vector it becomes.
 	 * @return the function body (signature
 	 * {@code ((ref null eq), i32, (ref null eq)) -> (ref null eq)},
 	 * {@link WasmLispCompiler#TYPE_ARR_SET})
@@ -496,49 +499,66 @@ final class WasmArrayRuntimeBuilder {
 	static byte[] buildArrSetBody(boolean simd, boolean identityHash) {
 		ByteArrayOutputStream out = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(out);
-		// locals: 3 = cur, 4 = str, 5 = buckets, 6 = packed target (ref null eq); 7 = n,
-		// 8 = i, 9 = the index as it arrived (i32).
+		// locals: 3 = cur, 4 = data (ref null eq); 5 = buckets (ref null buckets); 6 =
+		// owner (ref null cell); 7 = rest (ref null cons); 8 = n, 9 = i, 10 = the index
+		// as it arrived (i32).
+		w.write(5);
 		w.write(2);
-		w.write(4);
 		w.writeRefType(true, Type.EQ.code());
+		w.write(1);
+		w.writeRefType(true, WasmLispCompiler.TYPE_HASH_BUCKETS);
+		w.write(1);
+		w.writeRefType(true, WasmLispCompiler.TYPE_CELL);
+		w.write(1);
+		w.writeRefType(true, WasmLispCompiler.TYPE_CONS);
 		w.write(3);
 		w.write(Type.I32);
-		int curSlot = 3, strSlot = 4, bucketsSlot = 5, targetSlot = 6, nSlot = 7, iSlot = 8, rawIdxSlot = 9;
+		int curSlot = 3, dataSlot = 4, bucketsSlot = 5, ownerSlot = 6, restSlot = 7, nSlot = 8, iSlot = 9,
+				rawIdxSlot = 10;
 		// The walk folds each hop's offset into the index parameter, so the index a
 		// packed store has to READ BACK through _arr_get (which walks again) is kept
 		// here first -- three instructions instead of a second copy of the packed read.
 		get(w, 1);
 		set(w, rawIdxSlot);
-		emitResolve(w, curSlot, 1);
+		// The array as its cell is the owner of the header the walk starts at; the
+		// parameter is the header from here on.
+		w.write(Instruction.BLOCK);
+		w.writeRefType(true, Type.EQ.code());
+		get(w, 0);
+		brOnCastFail(w, WasmLispCompiler.TYPE_CELL);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(ownerSlot);
+		structGet(w, WasmLispCompiler.TYPE_CELL, 0);
+		w.write(Instruction.END);
+		set(w, 0);
+		emitResolve(w, curSlot, 1, dataSlot, ownerSlot);
 		// The header the walk ends on holds an IMMUTABLE string in its data slot: a
-		// string in STRING FORM (emitNewStringFormCell), which a producer made or a view
-		// of a literal was given as its target, and which nothing has written yet. This
-		// first store makes a character vector of it IN PLACE: one TYPE_CHAR per
-		// character in a buckets array of its own, and a fresh (adjustable . offset) --
-		// no flag, the character vector's marker 1. The string itself is left as it was:
-		// a literal stays as written, and a view over the header keeps seeing it, the
-		// header being the same.
+		// string in STRING FORM (emitNewStringFormCell), which a producer made, a view
+		// of a literal was given as its target or a whole-string reader left of a
+		// vector it rendered, and which nothing has written since. This store makes a
+		// character vector of it IN PLACE: one TYPE_CHAR per character in a buckets
+		// array of its own, and a fresh (adjustable . offset) -- no flag, the character
+		// vector's marker 1. The string itself is left as it was: a literal stays as
+		// written, and a view over the header keeps seeing it, the header being the
+		// same. The cell of that header, when the walk had it, names the storage and
+		// the meta cons again: one dimension, the buckets as long as it says.
 		w.write(Instruction.BLOCK, 0x40);
-		emitDataSlot(w, curSlot);
+		get(w, dataSlot);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		w.writeHeapType(WasmLispCompiler.TYPE_STRING);
 		w.write(Instruction.I32_EQZ);
 		w.write(Instruction.BR_IF, 0);
-		emitDataSlot(w, curSlot);
-		w.write(Instruction.SET_LOCAL);
-		w.writeUnsignedLeb128(strSlot);
-		emitStringToBuckets(w, strSlot, bucketsSlot, nSlot, iSlot);
+		emitStringToBuckets(w, dataSlot, bucketsSlot, nSlot, iSlot);
 		get(w, curSlot);
 		consGet(w, 1);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
 		w.writeHeapType(WasmLispCompiler.TYPE_CONS);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(restSlot);
 		get(w, bucketsSlot);
-		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_SET);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
-		w.writeUnsignedLeb128(1);
-		get(w, curSlot);
-		consGet(w, 1);
-		consGet(w, 0);
+		structSet(w, WasmLispCompiler.TYPE_CONS, 1);
+		get(w, restSlot);
+		structGet(w, WasmLispCompiler.TYPE_CONS, 0);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
 		w.writeHeapType(WasmLispCompiler.TYPE_CONS);
 		w.write(Instruction.REF_NULL);
@@ -546,27 +566,39 @@ final class WasmArrayRuntimeBuilder {
 		i32(w, 1);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
 		WasmEmitHelper.emitNewCons(w, identityHash);
-		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_SET);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
-		w.writeUnsignedLeb128(1);
+		structSet(w, WasmLispCompiler.TYPE_CONS, 1);
+		get(w, ownerSlot);
+		w.write(Instruction.REF_IS_NULL);
+		w.write(Instruction.I32_EQZ);
+		w.write(Instruction.IF, 0x40);
+		get(w, ownerSlot);
+		get(w, bucketsSlot);
+		structSet(w, WasmLispCompiler.TYPE_CELL, WasmLispCompiler.CELL_STORAGE_FIELD);
+		get(w, ownerSlot);
+		get(w, restSlot);
+		structGet(w, WasmLispCompiler.TYPE_CONS, 0);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+		w.writeHeapType(WasmLispCompiler.TYPE_CONS);
+		structSet(w, WasmLispCompiler.TYPE_CELL, WasmLispCompiler.CELL_META_FIELD);
+		w.write(Instruction.END);
+		get(w, bucketsSlot);
+		set(w, dataSlot);
 		w.write(Instruction.END); // block
 		// A view over a PACKED target stores into that target's unboxed slot and
 		// answers the value AS STORED -- read back through the same arm the read uses,
 		// so a masked or narrowed store answers what the next read will answer.
 		w.write(Instruction.BLOCK, 0x40);
-		emitDataSlot(w, curSlot);
+		get(w, dataSlot);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		w.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
 		w.write(Instruction.BR_IF, 0);
-		emitDataSlot(w, curSlot);
-		set(w, targetSlot);
-		emitPackedTargetWrite(w, targetSlot, 1, 2, simd);
+		emitPackedTargetWrite(w, dataSlot, 1, 2, simd);
 		get(w, 0);
 		get(w, rawIdxSlot);
 		call(w, WasmLispCompiler.FUNC_ARR_GET);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END); // block
-		emitDataSlot(w, curSlot);
+		get(w, dataSlot);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
 		w.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
 		get(w, 1);
@@ -1363,49 +1395,53 @@ final class WasmArrayRuntimeBuilder {
 	}
 
 	// Walks the displacement chain from local 0 (the header) with the flat index in
-	// flatSlot (an i32 parameter, updated in place). curSlot is a scratch (ref null eq)
-	// local and holds the FINAL header on exit; the stack is left empty, so the caller
-	// reads the data slot itself (it is the buckets array, or the string a string view
-	// aliases). The inline original is WasmArrayCompiler's emitResolveDataAndIndex,
-	// which this replaces; the only difference is that the index stays a raw i32 here
-	// rather than being re-boxed as an i31 each round, which a parameter lets it do.
-	private static void emitResolve(WasmWriter w, int curSlot, int flatSlot) {
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(0);
-		w.write(Instruction.SET_LOCAL);
-		w.writeUnsignedLeb128(curSlot);
+	// flatSlot (an i32 parameter, updated in place). curSlot is a (ref null eq) local --
+	// local 0 itself where the caller has no further use of the header -- and holds the
+	// FINAL header on exit, dataSlot its data slot: the buckets array, the string of a
+	// string in string form, or a PACKED target. A header whose data slot is the buckets
+	// array ends the walk with the index as it stands (the offset word of an array with
+	// storage of its own is its element type's marker). Any other header's offset is
+	// added first -- a view's own, 0 of a string in string form -- and the walk goes on
+	// at the target's header while the data slot is a cell; a string or a packed target
+	// ends it. ownerSlot, a (ref null TYPE_CELL) local or -1, is given the cell of each
+	// header the walk moves to, so it names the final header's when the walk moved at
+	// all (and what the caller put there when it did not).
+	private static void emitResolve(WasmWriter w, int curSlot, int flatSlot, int dataSlot, int ownerSlot) {
+		if (curSlot != 0) {
+			get(w, 0);
+			set(w, curSlot);
+		}
 		w.write(Instruction.BLOCK, 0x40);
 		w.write(Instruction.LOOP, 0x40);
-		// exit when the data slot is not a cell (it is the buckets array, or a string)
-		emitDataSlot(w, curSlot);
+		get(w, curSlot);
+		consGet(w, 1);
+		consGet(w, 1);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(dataSlot);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		w.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
+		w.write(Instruction.BR_IF, 1);
+		emitAddMetaOffset(w, curSlot, flatSlot);
+		get(w, dataSlot);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		w.writeHeapType(WasmLispCompiler.TYPE_CELL);
 		w.write(Instruction.I32_EQZ);
 		w.write(Instruction.BR_IF, 1);
-		emitAddMetaOffset(w, curSlot, flatSlot);
 		// cur = the target cell's header
-		emitDataSlot(w, curSlot);
+		get(w, dataSlot);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
 		w.writeHeapType(WasmLispCompiler.TYPE_CELL);
+		if (ownerSlot >= 0) {
+			w.write(Instruction.TEE_LOCAL);
+			w.writeUnsignedLeb128(ownerSlot);
+		}
 		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CELL);
 		w.writeUnsignedLeb128(0);
-		w.write(Instruction.SET_LOCAL);
-		w.writeUnsignedLeb128(curSlot);
+		set(w, curSlot);
 		w.write(Instruction.BR, 0);
 		w.write(Instruction.END); // loop
 		w.write(Instruction.END); // block
-		// A STRING or PACKED target ends the walk WITHOUT a hop, so this view's own
-		// offset has not been folded in yet. (An ordinary array's offset word is 0, and
-		// a character vector's is the marker 1, so only this arm may add it -- which is
-		// exactly "the data slot is not the buckets array".)
-		emitDataSlot(w, curSlot);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
-		w.write(Instruction.I32_EQZ);
-		w.write(Instruction.IF, 0x40);
-		emitAddMetaOffset(w, curSlot, flatSlot);
-		w.write(Instruction.END);
 	}
 
 	// Pushes the boxed element the PACKED displacement target in targetSlot holds at the
@@ -1616,10 +1652,11 @@ final class WasmArrayRuntimeBuilder {
 		w.writeUnsignedLeb128(flatSlot);
 	}
 
-	// Fills bucketsSlot with a fresh buckets array of one TYPE_CHAR per character of the
-	// string in strSlot, and nSlot with their count: the storage of the mutable character
-	// vector a string in string form becomes when it is written (buildArrSetBody; the
-	// JVM twin is JvmArrayRuntimeBuilder's _strToCharVec).
+	// Fills bucketsSlot, a (ref null TYPE_HASH_BUCKETS) local, with a fresh buckets array
+	// of one TYPE_CHAR per character of the string in strSlot, and nSlot with their
+	// count: the storage of the mutable character vector a string in string form becomes
+	// when it is written (buildArrSetBody; the JVM twin is JvmArrayRuntimeBuilder's
+	// _strToCharVec).
 	private static void emitStringToBuckets(WasmWriter w, int strSlot, int bucketsSlot, int nSlot, int iSlot) {
 		get(w, strSlot);
 		WasmEmitHelper.emitStrCharCountCall(w);
@@ -1640,8 +1677,6 @@ final class WasmArrayRuntimeBuilder {
 		w.write(Instruction.I32_GE_S);
 		w.write(Instruction.BR_IF, 1);
 		get(w, bucketsSlot);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
 		get(w, iSlot);
 		get(w, strSlot);
 		get(w, iSlot);
@@ -1717,6 +1752,28 @@ final class WasmArrayRuntimeBuilder {
 	static void emitFreshCharVecCellFromBuckets(WasmWriter w, int bucketsSlot) {
 		get(w, bucketsSlot);
 		call(w, WasmLispCompiler.FUNC_BULK_BASE + WasmBulkRuntimeBuilder.CHARVEC_OF);
+	}
+
+	private static void structGet(WasmWriter w, int type, int field) {
+		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
+		w.writeUnsignedLeb128(type);
+		w.writeUnsignedLeb128(field);
+	}
+
+	private static void structSet(WasmWriter w, int type, int field) {
+		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_SET);
+		w.writeUnsignedLeb128(type);
+		w.writeUnsignedLeb128(field);
+	}
+
+	// br_on_cast_fail 0 (ref null eq) (ref type): the operand cast on the stack, or the
+	// branch to the innermost block taken with it as it was.
+	private static void brOnCastFail(WasmWriter w, int type) {
+		w.write(Instruction.GC_PREFIX, Instruction.BR_ON_CAST_FAIL);
+		w.write(0x01); // the operand nullable, the cast not
+		w.writeUnsignedLeb128(0);
+		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(type);
 	}
 
 	// call <index> -- a fixed runtime helper (indices below FX_FUNC_LAST never shift).

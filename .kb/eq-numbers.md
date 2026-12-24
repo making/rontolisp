@@ -39,7 +39,7 @@ asks `equals`, so `equal` keeps doing it (a host collection included).
 - `%remf-tail` compared with the key's own `equals` on both backends (interpreter: two fresh
   `"s"` one key; JVM: a nil key `NullPointerException`, a character never found, a host by
   `equals`). Both now go through eq (`Environment.isEqStrict`, the JVM `_pEql` helper via
-  `JvmEqGeneralCompiler.emitCall`). Pins: `RemfIndicatorFixture` (interpreter, JVM, wasm).
+  `JvmEqGeneralCompiler.emitCall`). Pins: `PropertyListFixture` (interpreter, JVM, wasm).
   The wasm walk also answered NIL for a pair removed past the first key (measured 2026-10-04,
   both wasm backends; `br` out of the `if` targeted the void `$nil` block, one label short of
   `$result`, which dropped the `t`). Now T on all four, pinned by the fixture's answer rows and

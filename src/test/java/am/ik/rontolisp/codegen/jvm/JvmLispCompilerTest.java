@@ -9147,11 +9147,11 @@ class JvmLispCompilerTest {
 
 	// The %remf-tail walk compares with the eql helper, not the key's Object.equals,
 	// which threw on a nil key and never found a character. The interpreter twin is
-	// LispEvaluatorTest#remfPastTheFirstKeyComparesWithEq.
+	// LispEvaluatorTest#propertyListOperatorsAnswerAlike.
 	@Test
-	void remfPastTheFirstKeyComparesWithEq() throws Exception {
-		assertThat(compileAndRun(am.ik.rontolisp.RemfIndicatorFixture.SOURCE))
-			.isEqualTo(am.ik.rontolisp.RemfIndicatorFixture.EXPECTED);
+	void propertyListOperatorsAnswerAlike() throws Exception {
+		assertThat(compileAndRun(am.ik.rontolisp.PropertyListFixture.SOURCE))
+			.isEqualTo(am.ik.rontolisp.PropertyListFixture.EXPECTED);
 	}
 
 	@Test

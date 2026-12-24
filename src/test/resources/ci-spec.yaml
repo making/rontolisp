@@ -22331,6 +22331,51 @@ cases:
                (setf (char c 4) #\語)
                (list c s (length c) (string= c s) (char-code (char c 2))
                      (position #\t c :from-end t))))
+      ;; A vector with storage of its own -- make-string here, as make-array of
+      ;; characters and a building coerce make it -- is read whole, written by each
+      ;; store and read whole again: a later reading answers what the stores left.
+      ;; The compiled wasm backends leave it a string in string form behind the
+      ;; first whole reading and make the vector again at the store.
+      (defmacro %sid-after (&body body)
+        `(let* ((s (replace (make-string 6) "abcdef")) (a s) (whole (string= s "abcdef")))
+           (list whole (progn ,@body) s (eq s a) (equal s a) (simple-string-p s))))
+      (print (list (%sid-after (setf (char s 0) #\X)) (%sid-after (setf (aref s 2) #\X))
+                   (%sid-after (setf (elt s 3) #\X)) (%sid-after (setf (row-major-aref s 4) #\X))))
+      (print (list (%sid-after (replace s "12" :start1 3)) (%sid-after (fill s #\- :start 4))
+                   (%sid-after (nstring-upcase s)) (%sid-after (sort s #'char>))))
+      (print (list (%sid-after (nreverse s)) (%sid-after (map-into s #'char-upcase s))
+                   (%sid-after (setf (subseq s 0 2) "ZZ"))
+                   (%sid-after (char-code (setf (char s 2) #\日)))))
+      (print (%sid-after (with-input-from-string (in "123456789")
+                           (read-sequence s in :start 1 :end 4))))
+      ;; A store between two whole readings, each time: an element read sees it too.
+      (print (let ((buf (make-string 8 :initial-element #\a)) (hits 0))
+               (dotimes (i 8)
+                 (setf (char buf i) #\b)
+                 (when (string= buf "bbbbaaaa") (setq hits (+ hits 1)))
+                 (when (char= (aref buf i) #\b) (setq hits (+ hits 100))))
+               (list buf hits (length buf))))
+      ;; Its shape is a simple string's before the reading, behind it and behind a store.
+      (print (let ((s (replace (make-string 3) "abc")))
+               (list (%sid-shape s) (string= s "abc") (%sid-shape s)
+                     (progn (setf (char s 1) #\-) (%sid-shape s)) s)))
+      ;; A view of it writes through to it and reads its stores, read whole or not.
+      (print (let* ((s (replace (make-string 6) "abcdef"))
+                    (v (make-array 3 :element-type 'character :displaced-to s
+                                     :displaced-index-offset 2)))
+               (list (string= s "abcdef") (eq (array-displacement v) s)
+                     (progn (setf (char v 0) #\C) (copy-seq s))
+                     (progn (setf (char s 3) #\D) (copy-seq v))
+                     (string= v "CDe") (eq (array-displacement v) s))))
+      ;; A fill pointer or the adjustable flag keeps the vector as it is: the slots
+      ;; past the fill pointer are read, and the flag answered, after a whole reading.
+      (print (let ((fp (make-array 6 :element-type 'character :fill-pointer 3
+                                     :initial-contents "abcdef"))
+                   (adj (make-array 3 :element-type 'character :adjustable t
+                                      :initial-contents "abc")))
+               (list (string= fp "abc") (progn (vector-push #\X fp) (copy-seq fp)) (aref fp 4)
+                     (string= adj "abc") (adjustable-array-p adj)
+                     (let ((a2 (adjust-array adj 5 :initial-element #\z))) (list a2 (eq a2 adj))))))
     expected: |
       ("Xbcdef" "Xbcdef")
       ("Zello" "Zello")
@@ -22367,6 +22412,14 @@ cases:
       (T "hello World" "WorlD" T T)
       ("ABC" "ABCzz" NIL CHARACTER)
       ("日x語t語xt" "日本語text" 7 NIL 35486 6)
+      ((T #\X "Xbcdef" T T T) (T #\X "abXdef" T T T) (T #\X "abcXef" T T T) (T #\X "abcdXf" T T T))
+      ((T "abc12f" "abc12f" T T T) (T "abcd--" "abcd--" T T T) (T "ABCDEF" "ABCDEF" T T T) (T "fedcba" "fedcba" T T T))
+      ((T "fedcba" "fedcba" T T T) (T "ABCDEF" "ABCDEF" T T T) (T "ZZ" "ZZcdef" T T T) (T 26085 "ab日def" T T T))
+      (T 4 "a123ef" T T T)
+      ("bbbbbbbb" 801 8)
+      ((T NIL NIL (NIL 0) (3)) T (T NIL NIL (NIL 0) (3)) (T NIL NIL (NIL 0) (3)) "a-c")
+      (T T "abCdef" "CDe" T T)
+      (T "abcX" #\e T T ("abczz" T))
   - name: string-case-ops-full-unicode
     source: |
       ;; string-upcase / string-downcase / string-capitalize are defined by CLHS
@@ -33447,10 +33500,20 @@ cases:
   - name: getf
     source: |
       (print (getf '(:a 1 :b 2) :b)) (print (getf '(:a 1) :x)) (print (funcall #'getf '(:x 10 :y 20) :y))
+      ;; The first key that is the indicator, never a value.
+      (print (list (getf '(nil 7) nil 'd) (getf '(:a :b :b 2) :b 'd) (getf '(:a 1 :a 2) :a 'd)
+                   (getf (list "a" 1) (copy-seq "a") 'd)))
+      ;; The list is read as far as the key it finds; a tail that is no list is a type-error.
+      (defun ci-getf-read (plist key)
+        (list (handler-case (getf plist key 'd) (type-error (e) (list 'type-error (type-error-datum e))))
+              (handler-case (funcall #'getf plist key 'd) (type-error () 'type-error))))
+      (print (append (ci-getf-read '(:a 1 . :b) :a) (ci-getf-read '(:a 1 . :b) :b) (ci-getf-read 5 :a)))
     expected: |
       2
       NIL
       20
+      (7 2 1 D)
+      (1 1 (TYPE-ERROR :B) TYPE-ERROR (TYPE-ERROR 5) TYPE-ERROR)
   - name: remove-duplicates
     source: |
       (print (remove-duplicates '(1 2 1 3))) (print (remove-duplicates '(1 2 3))) (print (funcall #'remove-duplicates '(a b a a c)))
@@ -35820,6 +35883,14 @@ cases:
       (terpri)
       (let ((n 0)) (getf '(:a 1) :b (setq n 1)) (princ n))
       (terpri)
+      ;; A (return) in an argument leaves the program's block.
+      (princ (block nil (list (getf '(:a 1) :b (return :left)))))
+      (terpri)
+      ;; As a place: its subforms once and in order, the default too, then the value.
+      (let ((i 0) (v (vector nil (list :a 1))))
+        (setf (getf (aref v (incf i)) :b (incf i)) (incf i 10))
+        (princ (list i v)))
+      (terpri)
       (princ (rassoc-if #'consp '((1 . 2) (3 4 . 5))))
       (terpri)
       (princ (funcall #'rassoc-if #'consp '((1 . 2) (3 4 . 5))))
@@ -35831,6 +35902,8 @@ cases:
       NONE
       1
       1
+      LEFT
+      (12 #(NIL (B 12 A 1)))
       (3 4 . 5)
       (3 4 . 5)
   - name: string-trim-list-character-bag
