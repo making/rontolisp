@@ -106,7 +106,7 @@ final class WasmConditionCompiler {
 				if (args.size() != 3) {
 					return false;
 				}
-				if (WasmEmitHelper.tryEmitLiteralComparison(args, ctx, negated)) {
+				if (WasmEmitHelper.tryEmitDirectComparison(args, ctx, negated)) {
 					return true;
 				}
 				WasmExprCompiler.compileExpr(args.get(1), ctx);

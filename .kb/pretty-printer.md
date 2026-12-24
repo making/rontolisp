@@ -216,10 +216,11 @@ spells a qualifier only when the symbol is NOT accessible in the current `*packa
   resolver's FINAL registry (`PackageResolver.symbolPrintTable`, in both `Ctx`s beside
   `packageTable`).
 - Table = rule + corrections. Rule: home is `(%princ-to-string *package*)`, or the current package
-  uses the home and the colon is single. Divergences for symbols OCCURRING in the program bake per
-  package into `extra` (`:import-from`, re-export, late `export`) and `excluded` (`:shadow`, an
-  earlier used package exporting the same name, `unexport`); a run-time intern follows the rule
-  alone (a current package with no row: bare when it is the symbol's home, `expandSymbolPrintBareP`; pin `internIntoAMissingPackageSignalsACatchablePackageError`). A bare spelling has its own lists, below.
+  uses the home and the colon is single (a package that uses nothing but `cl` has no row). Divergences
+  for symbols OCCURRING in the program bake per package into `extra` (`:import-from`, re-export, late
+  `export`) and `excluded` (`:shadow`, an earlier used package exporting the same name, `unexport`); a
+  run-time intern follows the rule alone (pin `internIntoAMissingPackageSignalsACatchablePackageError`).
+  A bare spelling has its own lists, below.
 - Gate: `LispMacroExpander.printsUnderAPackage` — a top-level `in-package` leaving `cl-user`, or
   any other mention of `*package*`. The prelude pulls the renderer for such a program only when a
   `prin1`-style conversion is in reach from the surface (`reachesPrin1FromTheSurface`). **Keying
@@ -252,36 +253,53 @@ spells a qualifier only when the symbol is NOT accessible in the current `*packa
   `nil`, `t` and the 93 names `cl` exports without implementing are no `isClSymbol` names: the bare arm
   answers them for a package using `cl`, so `cl:find-method` prints bare there although a read of
   `find-method` is the package's own (`.kb/packages.md`, "The `cl` external list").
-- The compile path's half of the table (`noClPackages`, `clUserSymbols`, `bareExtra`, `bareExcluded`,
-  lowered by `LispMacroExpander.expandSymbolPrintPrefix`) is rule + corrections like the qualified half.
-  Rule: a name in `clUserSymbols` is qualified outside `cl-user`; any other prints bare, except a
-  standard name under a package of `noClPackages`, the eight lambda-list keywords and `quote` excepted
-  (`PackageRegistry.readsClInEveryPackage`). Corrections are asked of `printsBare` for the names that
-  can differ: what the program can print, a standard name the package imports or shadows, and every
-  standard name for a package using no `cl` with a non-empty use list.
+- The compile path's half of the table (lowered by `LispMacroExpander.expandSymbolPrintPrefix`) is rule +
+  corrections like the qualified half, both for the packages the program can make current alone.
+  Rule: a name in `clUserSymbols` is qualified outside `cl-user`; any other prints bare under
+  `clPackages`, and a standard name is qualified under the rest, the eight lambda-list keywords and
+  `quote` excepted (`PackageRegistry.readsClInEveryPackage`) but under `KEYWORD`. Corrections
+  (`bareExtra`, `bareExcluded`) are asked of `printsBare` for the names that can differ: what the program
+  can print, a standard name the package imports or shadows, and every standard name for a package using
+  no `cl` with a non-empty use list.
   - `clUserSymbols` holds what the printer can meet: bare names in QUOTED data and the names of
     `defstruct`/`defclass`/`define-condition` (an instance's type name reaches it as a string, so these
     lists are strings compared by `string=`). A walk of every position was not taken: a spliced prelude's
     local variables are bare `cl-user` symbols too, and they would all travel.
-  - `noClPackages` is by majority: a package re-exporting most standard names (`closer-common-lisp`,
+  - `clPackages` is by majority: a package re-exporting most standard names (`closer-common-lisp`,
     `clim-lisp`) reads as `cl`, and what it misses is `bareExcluded`.
-  - `%standard-name-p` tells a standard name from a run-time read's bare `FOO` under such a package:
-    `injectPrintStandardNames` splices its 7.4 K table only into a program that defines a package
-    in `noClPackages` or enters a built-in one at top level. Without it the arm answers bare, as before.
+  - **The packages that can be current** (`compiler/CurrentPackageScan`): those the literal values of
+    `*package*` name, or every one where it gets a value any other way (a computed one, a parameter,
+    its name in quoted data). An occurrence the scan does not know is such a way. `KEYWORD`, in no
+    registry, is one where a literal value names it, or beside a computed value where the program holds a
+    folded `(find-package :keyword)` as a value, or gives an operator `:keyword` and calls `find-package`
+    on a computed name. `(intern x :keyword)` and `(eq p (find-package :keyword))` change no byte.
+  - **`%standard-name-p`** (`injectPrintStandardNames`, a 7.4 K table) is there only where such a package
+    uses no `cl` AND the program can print a name no quoted datum spells: `intern`, a run-time read, or an
+    operator that hands out names the implementation chose (`CurrentPackageScan.ANSWERS_NAMES`: a
+    condition, a class, an element type). There every name is told `cl`'s or `cl-user`'s, under a package
+    using `cl` too. Every other program carries the standard names it spells.
+  - Before (a table over every registered package) and after, 2026-12-24, one `print`, P1 raw / `gzip -9`,
+    JVM class: under a package using `cl` 15,257 / 6,431, 52,843 -> 9,263 / 4,211, 41,311; under one using
+    none 29,533 / 14,414, 64,444 -> 10,654 / 4,765, 44,046; under `KEYWORD` 19,018 / 7,460, 53,157 ->
+    14,500 / 5,858, 44,537. A computed `intern` under `KEYWORD` brings the names table, the one shape that
+    grows: 16,629 / 7,132 -> 26,149 / 13,316. `examples/net/hello-clack.lisp` as a Worker 612,735 /
+    258,996 -> 611,233 / 257,999.
+  - **A package made at run time** is asked of its entry (`%runtime-package-reads-p`): its members, then the
+    externals of what it uses. A name the program does not spell is looked up in `cl`'s externals under one
+    using no `cl` alone: that walk, `find-symbol`'s too, takes 2.4 ms on P1.
 - **What a compile path still prints bare:** a `cl-user` symbol interned under a computed name that no
-  form spells, under any package. Its name is all there is, and no intern table says it was `cl-user`'s.
-  The interpreter's answer is exact. And a standard symbol under a package the compile's registry does not
-  hold, `KEYWORD` or a `make-package` one using no `cl` (`.todo/p27`, SBCL and the interpreter:
-  `COMMON-LISP:CAR`). `'nil` read under a package using no `cl` is `cl`'s `nil` on every
-  backend (the reader folds it ahead of the resolver), so it prints `COMMON-LISP:NIL` where SBCL prints
-  the package's own `NIL`.
+  form spells, under a package using `cl` in a program without `%standard-name-p`. Its name is all there
+  is, and no intern table says it was `cl-user`'s. And a standard symbol under a `KEYWORD` that only
+  `symbol-package` or a computed string names. The interpreter's answer is exact. `'nil` read under a
+  package using no `cl` is `cl`'s `nil` on every backend (the reader folds it ahead of the resolver), so
+  it prints `COMMON-LISP:NIL` where SBCL prints the package's own `NIL`.
 - **`print-unreadable-object :type t` follows the package** (2026-11-05, all four backends):
   `%pc-type-name` lowers, where a control can be in effect (`Ctx.printControls`, the interpreter's
   `printControlsInEffect`), to `%pc-unqualified` over the peeled text under `prin1` and `%pc-fold` under both,
   so a `cl-user` class prints `#<COMMON-LISP-USER::HF-C>` under another package and a class of the current
   package `#<D>`, as SBCL prints them. Elsewhere it is the text. The tag itself never takes a prefix
-  (`bareSymbolPrefix`); with one the peel found nothing, and the interpreter printed
-  `#<COMMON-LISP-USER::|%class-GEOM:SOLID|>` under a `cl-user` that uses a package.
+  (`bareSymbolPrefix`; the peeled text is the raw conversion's): with one the peel found nothing, and
+  the printer wrote `#<COMMON-LISP-USER::|%class-GEOM:SOLID|>`.
 - **A printed qualifier reads back:** the compiled run-time readers drop `CL`, `COMMON-LISP`, `CL-USER`
   and `COMMON-LISP-USER` qualifiers at the token (`JvmReadRuntimeBuilder.buildClassify`,
   `WasmReadRuntimeBuilder.emitDropStandardQualifier`), one colon or two. Until then `(read-from-string
@@ -291,9 +309,10 @@ spells a qualifier only when the symbol is NOT accessible in the current `*packa
   `%home-spelling` qualifies it for that `intern` by `cl-user`, and is the text itself on the compile
   paths. It wraps the `intern` argument and does not replace the `intern`: the wasm `_intern` runtime
   gate, `RuntimeNameProducers` and `PACKAGE_ERROR_SITES` all key on that name, and a replacement that
-  answered the first two still left nine programs with `no layout was baked for %class-PACKAGE-ERROR`.
+  answered the first two still left nine programs whose `package-error` layout no scan asked for.
 - Pinned by ci-spec `a-bare-symbol-prints-qualified-where-the-package-reads-another`,
-  `PackageResolverTest#{aBareSymbolPrintsTheQualifierOfItsHomeWhereThePackageReadsAnother,symbolPrintTableCarriesTheCorrectionsForTheSymbolsTheProgramSpells}`.
+  `PackageResolverTest#{aBareSymbolPrintsTheQualifierOfItsHomeWhereThePackageReadsAnother,symbolPrintTableCarriesTheCorrectionsForTheSymbolsTheProgramSpells}`,
+  `CurrentPackageScanTest`.
 
 ## A cyclic value prints finitely instead of overflowing the stack
 **Invariant: no default renderer runs without bound on a cycle.** One mechanism

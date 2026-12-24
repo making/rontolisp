@@ -110,8 +110,8 @@ so neither the native count check nor a dispatcher's shape could see it: before 
   one/one/two arguments and now take CL's whole optional tail; `#'read-line`'s body keeps a
   literal eof-error-p (`(read-line s)` or `(read-line s nil v)`), because its wrapper is not
   reference-gated and a computed one constructs an end-of-file instance the instance gate
-  (decided before the wrappers exist) cannot see -- that first cut failed EVERY wasm
-  compile with `%OBJ-NEW reached the compiler with no instance type emitted`.
+  (decided before the wrappers exist) cannot see -- EVERY module would open it
+  (`.kb/instance-syntax.md`, "The emit gate").
   `#'write-line` takes the whole `(string &optional stream &key start end)` tail since
   2026-09-23 (`.kb/read-load-streams.md`, "`write-line` takes `:start` / `:end`").
 - `complement`'s lambda (arities 0-3, `expandComplement`) takes a fourth argument

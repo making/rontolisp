@@ -11,7 +11,7 @@ $ cat greeting.lisp
 (defmacro shout (s) `(concatenate 'string ,s "!"))
 (print (shout "hello"))
 $ rontolisp greeting.lisp --dump-ir
-(PRINT (CONCATENATE (QUOTE STRING) "hello" "!"))
+(PRINT (CONCATENATE 'STRING "hello" "!"))
 ```
 
 The dump is ordinary Common Lisp: feeding it back to `rontolisp` runs the same program.
@@ -28,16 +28,26 @@ a Java program's `"x\uD800y"` dumps as
 The last expansion happens in the dump itself: a built-in macro call (`cond`, `setf`,
 `unless`, ...) is lowered to the core forms beneath it, the same expansion the interpreter
 performs at eval time and the compilers at codegen -- so what a built-in macro did is one
-diff too. A call whose name a local `flet`/`macrolet`/`symbol-macrolet` shadows, a
+diff too. A call whose name a local `flet`/`macrolet`/`symbol-macrolet` shadows, and a
 call whose lowering is the compile path's own runtime machinery (the condition designators,
-the definition forms), and a write of a `slot-value` place (`setf`, `incf`, `push`, a
-`with-slots` body), whose slot only a class places, print as they stand for the consumer to
-expand; quoted data is never entered. The lowered dump runs identically -- the CLI suite
-round-trips one.
+the definition forms, the correctable `ccase`, `ctypecase`, `check-type` and `assert`),
+print as they stand for the consumer to expand; so does a form whose
+expansion depends on the rest of the program -- a write of a `slot-value` place (`setf`,
+`incf`, `push`, a `with-slots` body), a `typecase` clause of a class the program may extend
+(`error`, `standard-object`, `structure-object`, `stream`), a store into an element of what
+a variable holds (`(setf (aref s 0) c)`, which sets the variable where it holds a string).
+Quoted data is never entered. The lowered dump runs identically -- the CLI suite round-trips
+one.
+
+A form is printed for the package it is read back in. Under an `in-package` of a package
+that does not use `cl`, or shadows one of its names, a lowering's `if` would be the package's
+own symbol: the form is not lowered there, and what the source did not spell -- `nil`, `t`,
+the `list` of a backquote -- prints `cl:`-qualified.
 
 A spliced definition of a function the interpreter implements itself -- `make-package` and
 the other package operators over its own registry, `equalp`, a function the program defines a
-method on -- is the compiled backends' alone, and the dump says so to the reader:
+method on, the helpers the reads of a program calling `unread-char` are rewritten onto -- is
+the compiled backends' alone, and the dump says so to the reader:
 
 ```console
 $ rontolisp -e '(print (package-name (make-package "P")))' --dump-ir
@@ -50,22 +60,23 @@ $ rontolisp -e '(print (package-name (make-package "P")))' --dump-ir
 A compile reads the definition; the interpreter skips it and keeps its own, so the dump runs
 there as the source does. The program's own definition of such a name is never guarded.
 
-The round trip does not hold for every program. A dump does not carry:
+The round trip does not hold for every program. A dump does not read back as its program
+where the program has:
 
-- a change of the readtable, or code read in a package that does not use `cl`: the dump is
-  written in the standard syntax, and the forms that switch stay in it;
-- a constant the printer cannot spell: a circular `#n=` literal, the element type of a
-  `#8@(...)` vector, a function or class object inside a form (a long-form
-  `define-method-combination`);
-- the program's macros, for the interpreter: a program that asks for them as it runs
-  (`macro-function`, `macroexpand`, `compile` of a name) answers differently there. A compile
-  of the dump keeps them.
+- a change of the readtable: the dump is written in the standard syntax, the forms that
+  switch stay in it, and the text is then read with the changed readtable;
+- a constant the printer cannot spell: a circular `#n=` literal, a function or class object
+  inside a form (a long-form `define-method-combination`);
+- macros it asks for as it runs (`macro-function`, `macroexpand`, `compile` of a name): the
+  dump holds no macro definition, so the interpreter answers differently from the source. A
+  compile of the dump answers as a compile of the source does.
 
 The library splices a program triggers ride the dump too, so a dump of a program using
 `scheme` or `vec:` carries their definitions ahead of the program's own forms. A library's
 definition of a `%` name the implementation calls itself prints qualified, as
 `(DEFUN CL::%STRING-COMPARE ...)`: read back, it is the implementation's own definition,
-not a `cl-user` one, which is refused ([Function namespace](../reference/function-namespace.md)). Warnings
+not a `cl-user` one, which is refused ([Function namespace](../reference/function-namespace.md)); a
+package of the program's own that defines such a name keeps its own spelling. Warnings
 print as on a compile, on standard error; the dump itself is the whole standard output.
 
 ## The IR of a target

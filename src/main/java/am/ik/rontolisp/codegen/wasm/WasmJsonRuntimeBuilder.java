@@ -2220,7 +2220,11 @@ final class WasmJsonRuntimeBuilder {
 		}
 
 		Asm unI31() {
-			return refCast(I31).gc(Instruction.I31_GET_S);
+			return refCast(I31).i31Get();
+		}
+
+		Asm i31Get() {
+			return gc(Instruction.I31_GET_S);
 		}
 
 		Asm structGet(int type, int field) {

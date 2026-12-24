@@ -118,6 +118,29 @@ public final class UUID implements Serializable, Comparable<UUID> {
         return (int) ((mostSigBits >> 12) & 0xF);
     }
 
+    // The fields of a version 1 UUID, as the class's page lays them out: sixty bits of time
+    // in three pieces, fourteen of a clock sequence and forty-eight of a node.
+    public long timestamp() {
+        timeBased();
+        return (mostSigBits & 0x0FFFL) << 48 | ((mostSigBits >> 16) & 0xFFFFL) << 32 | mostSigBits >>> 32;
+    }
+
+    public int clockSequence() {
+        timeBased();
+        return (int) ((leastSigBits & 0x3FFF000000000000L) >>> 48);
+    }
+
+    public long node() {
+        timeBased();
+        return leastSigBits & 0x0000FFFFFFFFFFFFL;
+    }
+
+    private void timeBased() {
+        if (version() != 1) {
+            throw new UnsupportedOperationException("Not a time-based UUID");
+        }
+    }
+
     public int variant() {
         if (leastSigBits >= 0) {
             return 0;

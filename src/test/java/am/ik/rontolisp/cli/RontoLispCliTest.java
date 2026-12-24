@@ -2346,8 +2346,12 @@ class RontoLispCliTest {
 		// (natives over its package registry; the spliced ones read %BAKED-PACKAGES%,
 		// which only a compile injects), its %do-symbols-list under find-all-symbols,
 		// its equalp -- and its class-name, the function a method of the program is
-		// defined on, whose marker no interpreter reads. The dump runs there as the
-		// source does. Documented in doc/en/compiling/ir-dump.md.
+		// defined on, whose marker no interpreter reads. The pushback defuns an
+		// unread-char program's reads are rewritten onto are guarded too: the
+		// interpreter's are the operators they stand for, whose built-ins park the
+		// character (the spliced ones counted it twice in file-position, and parked one
+		// on a closed stream). A packed integer vector prints with its width. The dump
+		// runs there as the source does. Documented in doc/en/compiling/ir-dump.md.
 		String splicing = """
 				(make-package "A98Q" :use '("COMMON-LISP"))
 				(rename-package "A98Q" "A98R")
@@ -2357,9 +2361,23 @@ class RontoLispCliTest {
 				(defclass a99c () ())
 				(defmethod class-name ((c a99c)) :mine)
 				(print (list (class-name (make-instance 'a99c)) (class-name (find-class 'a99c))))
+				(let ((s (make-string-input-stream "abc")))
+				  (read-char s)
+				  (unread-char #\\a s)
+				  (print (list (file-position s) (listen s) (peek-char nil s) (read-char s)
+				               (multiple-value-list (read-line s))))
+				  (close s)
+				  (print (list (handler-case (unread-char #\\a s) (stream-error () :closed))
+				               (handler-case (listen s) (stream-error () :closed)))))
+				(print (let ((v (copy-seq #8@(1 2 300)))) (setf (aref v 0) 999) (list v (array-element-type #32@(1)))))
 				""";
 		String splicingRan = runCli("", "-e", splicing);
-		assertThat(splicingRan).contains("\"A98R\"").contains("(CADDR)").contains("(:MINE A99C)");
+		assertThat(splicingRan).contains("\"A98R\"")
+			.contains("(CADDR)")
+			.contains("(:MINE A99C)")
+			.contains("(0 T #\\a #\\a (\"bc\" T))")
+			.contains("(:CLOSED :CLOSED)")
+			.contains("(#(231 2 44) (UNSIGNED-BYTE 32))");
 		String splicingDump = runCli("", "-e", splicing, "--dump-ir");
 		assertThat(splicingDump).contains("(DEFUN CL::%BAKED-PACKAGE-FIND ")
 			.contains("(DEFUN PACKAGE-NAME ")
@@ -2370,7 +2388,13 @@ class RontoLispCliTest {
 			.contains("\n#-rontolisp-interpreter (DEFUN CL::%DO-SYMBOLS-LIST ")
 			.contains("#-rontolisp-interpreter (DEFUN EQUALP ")
 			.contains(
-					"\n#-rontolisp-interpreter (%PRELUDE-DEFUN 'CLASS-NAME)\n#-rontolisp-interpreter (DEFUN CLASS-NAME ");
+					"\n#-rontolisp-interpreter (%PRELUDE-DEFUN 'CLASS-NAME)\n#-rontolisp-interpreter (DEFUN CLASS-NAME ")
+			.contains("\n#-rontolisp-interpreter (DEFUN RONTOLISP::%UNREAD-FILE-POSITION ")
+			.contains("\n(DEFUN RONTOLISP::%UNREAD-KEY ")
+			// A packed integer vector keeps its element type: read back as #(...) it was
+			// a general vector, whose store does not wrap.
+			.contains("#8@(1 2 44)")
+			.contains("#32@(1)");
 		assertThat(runCli("", "-e", splicingDump)).isEqualTo(splicingRan);
 		// A compile reads the guarded definitions: its dump holds them again.
 		assertThat(runCli("", "-e", splicingDump, "--dump-ir")).contains("(DEFUN MAKE-PACKAGE ")
@@ -2381,6 +2405,56 @@ class RontoLispCliTest {
 		String ownDump = runCli("", "-e", own, "--dump-ir");
 		assertThat(ownDump).doesNotContain("#-");
 		assertThat(runCli("", "-e", ownDump)).isEqualTo(runCli("", "-e", own)).contains("(:MINE 1)");
+		// So is a package's own function named like one of the implementation's: the
+		// library's definition prints CL:: qualified, the package's as it stands, read
+		// back in that package. Qualified too, it replaced the library's under string<.
+		String internal = """
+				(defpackage :a99own (:use :cl))
+				(in-package :a99own)
+				(defun %string-compare (a b c d e f g) (declare (ignore b c d e f g)) (list :mine a))
+				(print (list (%string-compare 1 2 3 4 5 6 7) (string< "abc" "abd")))
+				(in-package :cl-user)
+				(print (string< "a" "b"))
+				""";
+		String internalDump = runCli("", "-e", internal, "--dump-ir");
+		assertThat(internalDump).contains("(DEFUN CL::%STRING-COMPARE (SA ").contains("\n(DEFUN %STRING-COMPARE (A B ");
+		assertThat(runCli("", "-e", internalDump)).isEqualTo(runCli("", "-e", internal)).contains("((:MINE 1) 2)");
+		// What the dump writes into a form is spelled for the package the form is read
+		// back in. In one that does not use cl, or shadows a name of it, a lowering's
+		// IF and a nil the source spelled cl:nil would be the package's own symbols:
+		// the form is not lowered, and nil and the reader's own list print cl:
+		// qualified -- and the package's own quote, heading a list of two, with its
+		// package, or it prints as the reader's abbreviation. In a package that reads
+		// cl's names the lowering stands, and an internal name it quotes ('%readtable
+		// under with-standard-io-syntax) prints cl:: qualified, the instance type and
+		// not the package's symbol.
+		String sections = """
+				(defpackage :a99nocl (:use))
+				(in-package :a99nocl)
+				(cl:defun f (x) (cl:when x (cl:list x cl:nil `(a ,x) (cl:if (cl:and x cl:t) :y :n))))
+				(cl:print (f 1))
+				(cl:print (cl:let ((quote 6)) quote))
+				(cl:in-package :cl-user)
+				(defpackage :a99io (:use :cl))
+				(in-package :a99io)
+				(print (with-standard-io-syntax (prin1-to-string (when t 'cl:car))))
+				(in-package :cl-user)
+				(defpackage :a99sh (:use :cl) (:shadow #:if))
+				(in-package :a99sh)
+				(defun if (a) (list :mine a))
+				(print (list (if 1) (when 2 3) (cl:if nil 4 5)))
+				(in-package :cl-user)
+				(print (when 6 7))
+				""";
+		String sectionsRan = runCli("", "-e", sections);
+		assertThat(sectionsRan).contains("(1 COMMON-LISP:NIL (A 1) :Y)").contains("((:MINE 1) 3 5)");
+		String sectionsDump = runCli("", "-e", sections, "--dump-ir");
+		assertThat(sectionsDump).contains("(CL:LIST X CL:NIL (CL:LIST 'A X) (CL:IF (CL:AND X CL:T) :Y :N))")
+			.contains("(CL:LET ((A99NOCL::QUOTE 6)) QUOTE)")
+			.contains("(%OBJ-NEW 'CL::%READTABLE ")
+			.contains("(PRINT (LIST (IF 1) (WHEN 2 3) (CL:IF CL:NIL 4 5)))")
+			.contains("(PRINT (IF 6 7 NIL))");
+		assertThat(runCli("", "-e", sectionsDump)).isEqualTo(sectionsRan);
 	}
 
 	@Test
@@ -2465,27 +2539,70 @@ class RontoLispCliTest {
 		// never throw, leave the form for the consumer) -- dumps as it stands. So does a
 		// write of a slot-value place, by setf, a modify macro, a with-slots body or a
 		// symbol macro: the pass knows no class, and lowered there the write was the
-		// one of a slot no class declares. All round-trip.
+		// one of a slot no class declares. And a typecase clause of a class the program
+		// may extend, which lowered listed the classes the pass knows, none of the
+		// program's; a clause of a type no class is under is lowered. All round-trip.
+		// (The store into a string's element is below.)
 		String program = """
 				(defun elapsed (time) (- time 1))
+				(defun list-to-a99 (v) v)
 				(print (elapsed 3))
 				(macrolet ((when (c b) `(progn ,b ,b)))
 				  (when t (print 7)))
 				(print (stable-sort (list 2 1) #'<))
-				(defclass a99s () ((a :initform 1) (l :initform nil)))
+				(defclass a99s () ((a :initform 1) (l :initform nil) (name :initform "x")))
 				(let ((o (make-instance 'a99s)))
+				  (setf (slot-value o 'name) "rex")
 				  (setf (slot-value o 'a) 2)
 				  (incf (slot-value o 'a) 3)
 				  (push 7 (slot-value o 'l))
 				  (with-slots (a l) o (setf a (+ a 1)) (push 8 l))
 				  (symbol-macrolet ((s (slot-value o 'a))) (setf s (+ s 10)))
-				  (print (list (slot-value o 'a) (slot-value o 'l) (pop (slot-value o 'l)))))
+				  (print (list (slot-value o 'a) (slot-value o 'l) (pop (slot-value o 'l)) (slot-value o 'name))))
+				(define-condition a99e (error) ())
+				(defstruct a99p x)
+				(print (list (typecase (make-condition 'a99e) (warning :w) (error :e) (t :o))
+				             (typecase (make-a99p) (structure-object :s) (t :o))
+				             (typecase (make-instance 'a99s) (standard-object :so) (t :o))
+				             (typecase 1 (integer :i) (t :o))))
+				(let ((s "abc") (v (vector 1 2 3)))
+				  (setf (elt s 0) #\\z)
+				  (setf (aref s 1) #\\y)
+				  (setf (row-major-aref v 0) 9)
+				  (incf (aref v 1) 5)
+				  (setf (aref (list-to-a99 v) 2) 7)
+				  (print (list s v)))
+				(print (handler-bind ((error (lambda (c) (declare (ignore c)) (store-value 7))))
+				         (let ((k "x") (n "5") (a 1) (y "s"))
+				           (list (ccase k (7 :seven) (1 :one)) (progn (check-type n integer) n)
+				                 (progn (assert (= a 7) (a)) a) (ctypecase y (integer :int))))))
 				""";
 		String ran = runCli("", "-e", program);
 		String dump = runCli("", "-e", program, "--dump-ir");
-		assertThat(runCli("", "-e", dump)).isEqualTo(ran).endsWith("7\n7\n(1 2)\n(16 (8 7) 8)\n");
+		assertThat(runCli("", "-e", dump)).isEqualTo(ran)
+			.endsWith("7\n7\n(1 2)\n(16 (8 7) 8 \"rex\")\n(:E :S :SO :I)\n(\"zyc\" #(9 7 7))\n(:SEVEN 7 7 :INT)\n");
 		assertThat(dump).contains("(PROGN (PRINT 7) (PRINT 7))").contains("STABLE-SORT");
-		assertThat(dump).contains("(SETF (SLOT-VALUE O 'A) 2)").doesNotContain("is missing");
+		// (A slot a built-in class declares too, a metaobject's name, is no place of
+		// that class: lowered, the write went to its index there.)
+		assertThat(dump).contains("(SETF (SLOT-VALUE O 'A) 2)")
+			.contains("(SETF (SLOT-VALUE O 'NAME) \"rex\")")
+			.doesNotContain("is missing");
+		assertThat(dump).contains("(TYPECASE (MAKE-CONDITION 'A99E) (WARNING :W) (ERROR :E) (T :O))")
+			.contains("(INTEGERP |__typecase|)")
+			.doesNotContain("%class-ERROR");
+		// A store into an element of what a variable holds stays as well: only a
+		// consumer that has strings gives it the arm that sets the variable. A store
+		// into what a call answers has no such arm, and is lowered.
+		assertThat(dump).contains("(SETF (ELT S 0) #\\z)")
+			.contains("(SETF (AREF S 1) #\\y)")
+			.contains("(SETF (AREF V 1) (+ (AREF V 1) 5))")
+			.contains("(%ASET (LIST-TO-A99 V) 2 7)");
+		// The correctable operators stay whole: the pass's expansion of one signals and
+		// offers no store-value, which a consumer's establishes.
+		assertThat(dump).contains("(CCASE K (7 :SEVEN) (1 :ONE))")
+			.contains("(CHECK-TYPE N INTEGER)")
+			.contains("(ASSERT (= A 7) (A))")
+			.contains("(CTYPECASE Y (INTEGER :INT))");
 		// An argument is an ELEMENT, never a form: the parameter named after the time
 		// macro stays the variable, not a time call in the head position of the argument
 		// list.

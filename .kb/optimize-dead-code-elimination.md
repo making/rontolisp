@@ -1421,6 +1421,31 @@ trusted 32-bit read and its two traps are one function a reader and width
 miss takes the value its cast failed on (`am.ik.wasm.WasmCastMisses`, behind `WasmUnusedParams`:
 [defstruct.md](defstruct.md), "A call of a predicate or a reader is the primitive").
 
+### The size level's calls, measured at the default level (2026-12-24, none taken)
+Each call above, and the two the emitter makes at the size level, switched on alone at the default
+level: spring-di's Preview 1 module (3,063,743 B, gzip -9 953,645, at `5405e370a`) and the CPU of
+a Java loop through that path (`wasmtime` 51 `run --allow-precompiled`, user + sys, the least of
+five to nine runs taken in turn with the baseline's, the machine at load 35-60 of 64).
+
+| as a call at the default level | bytes / gzip | CPU |
+| --- | --- | --- |
+| every reader and predicate (`WasmStructAccess` off) | 2,751,203 / 927,738 (-312,540) | field reads +20 % (median +27 %) |
+| a trusted integer read (`_fx_val`, `WasmCheckedReads`) | 2,911,117 / 937,428 (-152,626) | `int` fields +52 % |
+| a root's box (`_int_new`) | 2,981,339 / 944,877 (-82,404) | the same loop +9 % |
+| a dereference's null test (`WasmNullTests`) | 3,011,659 / 946,778 (-52,084) | a walk of a ring -2 %; a string's length and character a turn +2.4 % (median +8 %) |
+| the operator register's call (`WasmBracketedCalls`) | 3,022,374 / 950,960 (-41,369) | `double` and `long` loops +2 % / -0.5 % (a Java program's sites are fused sites' fallbacks); a generic float loop +7 % (2026-12-07) |
+
+All five on a program over `HashMap`, `ArrayList`, a sort, `TreeMap` and `StringBuilder`: +15 %
+(each alone within its noise of 5 %); the size level +92 %. **The default level keeps each
+inline**: none is free on its own path, and what the level is for is that path. What it takes
+instead is the path made smaller where it stands: a reader of a declared instance
+([defstruct.md](defstruct.md), "A call of a predicate or a reader is the primitive"; -109 KB of
+this module and 17 % less CPU on field reads). The census of this module's code (2,667,246 B):
+inline slot reads 276,536 B over 10,197 sites (27 B), trusted 32-bit reads 145,080 over 4,030
+(36), null tests 70,715 over 10,100 (7), boxes 43,272 over 1,803 (24), the register 41,723 over
+5,129 (8), 64-bit reads 13,584 over 566 (24). The programs and the census:
+`.todo/artefacts/o03-spring-di-the-wasm-as-small-as-it-goes/`.
+
 ### A boxed constant once (every level)
 `am.ik.wasm.WasmI31Constants.hoist`, in `WasmLispCompiler.shakeCore` over the shaken module
 at every optimizing level, before the local passes and `WasmIndexOrder`: an adjacent
@@ -3008,8 +3033,7 @@ message path, and its removal changes an answer.
   `ObjectUtils.nullSafeToString(float[])`, `SynthesizedMergedAnnotationInvocationHandler.toString`,
   `%JAVA-TO-STRING`'s `(eq (cdr x) :float)` boxed-Float arm, and the `%jdk-methods` tables.
 - `%POS-WALK`: `%POS-TEXT` calls it when the value is a cons or a non-string vector; the type
-  fold keeps the test because `%SEQ-TO-STRING` (called: `%HTTP-DELAYED-END` 15x, ...) prints each
-  element of any sequence and the `%FMT-*` argument printers take any format argument, so the
+  fold keeps the test because the `%FMT-*` argument printers take any format argument, so the
   cons and vector types are in `%PRINT-OBJECT-STR`'s parameter set. A printed list changes text.
 - Ladders: `_dispatch_spread` <- `FUNC_APPLY`; `_dispatch_3` / `_dispatch_4` / `_dispatch_8` <-
   `%FORMAT-CONDITION` and `_dispatch_spread` (`_dispatch_8` also `%JAVA-FORMAT-TO`).

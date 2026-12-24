@@ -2011,6 +2011,17 @@ Caused by: " (%substring line 27 (length line)))
    (%string-downcase-piece (%string-upcase-piece a))
    (%string-downcase-piece (%string-upcase-piece b))))
 
+;; String.contains and String.indexOf of a text. A null in the text's place is refused,
+;; as a JDK refuses it: here, in the members below that say so, and where the other
+;; members taking a text are called (JavaIntrinsics' asked).
+(defun rontolisp::%java-contains (s text)
+  (if (null text) (rontolisp::%java-npe))
+  (if (search text s) t nil))
+
+(defun rontolisp::%java-index-of-text (s text)
+  (if (null text) (rontolisp::%java-npe))
+  (or (search text s) -1))
+
 (defun rontolisp::%java-index-of (s text from)
   (let ((start (cond ((< from 0) 0) ((> from (length s)) (length s)) (t from))))
     (let ((found (search text s :start2 start))) (if found found -1))))
@@ -2097,6 +2108,12 @@ Caused by: " (%substring line 27 (length line)))
 (defun rontolisp::%java-ends-with (s suffix)
   (rontolisp::%java-starts-with s suffix (- (length s) (length suffix))))
 
+;; String.startsWith of a prefix that can be null, from an offset: the prefix is asked
+;; for only at an offset that is none below zero.
+(defun rontolisp::%java-starts-with-asked (s prefix offset)
+  (if (and (null prefix) (>= offset 0)) (rontolisp::%java-npe))
+  (rontolisp::%java-starts-with s prefix offset))
+
 ;; String.trim: the characters up to the space are cut from both ends.
 (defun rontolisp::%java-trim (s)
   (let ((start 0) (end (length s)))
@@ -2137,6 +2154,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; String.replace of a text by a text: every occurrence, left to right; an empty
 ;; target stands before each character and at the end.
 (defun rontolisp::%java-replace-text (s target replacement)
+  (if (or (null target) (null replacement)) (rontolisp::%java-npe))
   (let ((builder (rontolisp::%java-sb-new))
         (i 0)
         (n (length s))
@@ -2354,6 +2372,7 @@ Caused by: " (%substring line 27 (length line)))
 
 ;; String.join over the elements of an array, each through TO-STRING.
 (defun rontolisp::%java-join (delimiter items to-string)
+  (if (null delimiter) (rontolisp::%java-npe))
   (let ((builder (rontolisp::%java-sb-new)) (i 0) (n (length items)))
     (while (< i n)
       (if (> i 0) (rontolisp::%java-sb-append builder delimiter))
@@ -2437,6 +2456,9 @@ Caused by: " (%substring line 27 (length line)))
   (rontolisp::%java-sb-delete builder index (+ index 1)))
 
 (defun rontolisp::%java-sb-replace (builder start end text)
+  (rontolisp::%java-sb-check builder start
+                             (if (> end (length builder)) (length builder) end))
+  (if (null text) (rontolisp::%java-npe))
   (rontolisp::%java-sb-delete builder start end)
   (rontolisp::%java-sb-insert builder start text))
 

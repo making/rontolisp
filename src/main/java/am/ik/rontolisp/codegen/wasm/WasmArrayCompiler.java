@@ -113,6 +113,9 @@ final class WasmArrayCompiler {
 			WasmExprCompiler.compileExpr(charContentsLowering, ctx);
 			return;
 		}
+		if (compilePackedLiteralContents(args, ctx)) {
+			return;
+		}
 		LispVal contentsLowering = am.ik.rontolisp.macro.LispMacroExpander.lowerInitialContentsMakeArray(cons);
 		if (contentsLowering != null) {
 			// :initial-contents lowers to the allocation plus an element-wise fill.
@@ -127,17 +130,14 @@ final class WasmArrayCompiler {
 		LispFloatArray packedProto = LispFloatArray.prototypeFor(elementType);
 		LispVal fpArg = findKeywordValue(args, LispNames.FILL_POINTER_KEYWORD);
 		LispVal adjArg = findKeywordValue(args, LispNames.ADJUSTABLE_KEYWORD);
-		// A rank-1 :element-type 'character array is the general array shape holding
-		// TYPE_CHAR elements, marked mutable-character by a meta offset of 1 (an
-		// ordinary array's offset is 0; a displaced array holds a cell in its data
-		// slot). {@code _charvec_to_str} renders it as a UTF-8 encoded string on
+		// An :element-type 'character array is the general array shape holding TYPE_CHAR
+		// elements under the character marker (elementTypeMarker), and a string when its
+		// rank is 1. {@code _charvec_to_str} renders one as a UTF-8 encoded string on
 		// demand, so a non-ASCII code point stored via setf-aref round-trips through
 		// the string boundary intact. Every make-array with :element-type 'character
 		// now takes this route (matching the JVM), so setf-aref writes always land in
 		// place -- the previous immutable TYPE_STRING branch dropped high bytes on
-		// downstream read even for programs that never called mutation. The MARK itself
-		// is conditional on the runtime rank being 1 (below), since nothing above rank 1
-		// is a string.
+		// downstream read even for programs that never called mutation.
 		boolean charVector = am.ik.rontolisp.macro.LispMacroExpander.isCharacterElementType(elementType);
 		int elementTypeCode = ArrayElementTypes.codeOf(elementType);
 		if (packedProto != null) {
@@ -244,8 +244,8 @@ final class WasmArrayCompiler {
 			adjValSlot = setTemp(ctx);
 		}
 
-		// header = cons(dimsArr, cons(cons(fp, cons(adj, offset)), data)); the offset
-		// is 1 for a mutable character vector (the marker), else 0.
+		// header = cons(dimsArr, cons(cons(fp, cons(adj, marker)), data)); the marker
+		// says what the elements were asked to be (elementTypeMarker), 0 for anything.
 		// cell = struct.new TYPE_CELL(header)
 		getLocal(ctx, dimsArrSlot);
 		if (fpValSlot >= 0) {
@@ -264,28 +264,10 @@ final class WasmArrayCompiler {
 			// One of the three charvec CONSTRUCTORS -- see WasmSubseqCompiler for why
 			// this is a throw and not a silent widening.
 			WasmEmitHelper.requireCharvecPossible(ctx, "a character-element-type make-array");
-			// The marker 1 MEANS "a rank-1 character array", i.e. a string, so it is set
-			// only when the runtime rank is 1. Above rank 1 a character element type
-			// selects no representation of its own: the value is the plain general
-			// array, which is what stringp / type-of then answer for -- the same degrade
-			// an (unsigned-byte 8) request takes above rank 1 -- and the marker instead
-			// REMEMBERS the character element type (elementTypeMarker below), which is
-			// the one trace it leaves. Rank 1 gives 2 - 1 = 1, rank n gives 2 - 0 = 2.
-			if (integer != null) {
-				i32Const(ctx, elementTypeMarker(ArrayElementTypes.CHARACTER) - 1);
-			}
-			else {
-				i32Const(ctx, elementTypeMarker(ArrayElementTypes.CHARACTER));
-				getBuckets(ctx, dimsArrSlot);
-				ctx.writer.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
-				i32Const(ctx, 1);
-				ctx.writer.write(Instruction.I32_EQ);
-				ctx.writer.write(Instruction.I32_SUB);
-			}
 		}
-		else {
-			i32Const(ctx, elementTypeMarker(elementTypeCode));
-		}
+		// A character array of any rank is the general array under one marker: which of
+		// them is a string is the rank's to say, a runtime fact _charvec_p asks.
+		i32Const(ctx, elementTypeMarker(elementTypeCode));
 		boxI31(ctx);
 		WasmEmitHelper.emitNewCons(ctx);
 		WasmEmitHelper.emitNewCons(ctx);
@@ -348,6 +330,64 @@ final class WasmArrayCompiler {
 			}
 		}
 		callFixed(ctx, WasmLispCompiler.FUNC_BULK_BASE + WasmBulkRuntimeBuilder.VEC_OF);
+	}
+
+	/** The most elements {@link #compilePackedLiteralContents} writes in line. */
+	private static final int MAX_LITERAL_CONTENTS = 64;
+
+	/**
+	 * Compiles {@code (make-array n :element-type '(unsigned-byte w) :initial-contents
+	 * (list e...))} -- or a quoted list -- of a literal {@code n} whose {@code n}
+	 * contents are integer literals the width holds: the packed vector in one
+	 * {@code array.new_fixed} over its constants. The lowering it stands in for makes the
+	 * list, a box for each element past the fixnum range, and stores them one generic
+	 * access at a time; a {@code (:type (vector (unsigned-byte w)))} struct's constructor
+	 * over literal defaults is this form (ironclad's digest registers, made again for
+	 * every copy of a digest).
+	 * @param args the make-array form's parts
+	 * @param ctx the compile context
+	 * @return whether the form was compiled
+	 */
+	private static boolean compilePackedLiteralContents(List<LispVal> args, WasmLispCompiler.Ctx ctx) {
+		if (args.size() != 6 || !(args.get(1) instanceof LispInteger count) || count.value() < 0
+				|| count.value() > MAX_LITERAL_CONTENTS) {
+			return false;
+		}
+		LispVal contents = findKeywordValue(args, LispNames.INITIAL_CONTENTS_KEYWORD);
+		LispVal declared = findKeywordValue(args, LispNames.ELEMENT_TYPE_KEYWORD);
+		if (contents == null || declared == null || !(contents instanceof LispCons list) || !list.isProperList()
+				|| !(list.car() instanceof LispSymbol head)) {
+			return false;
+		}
+		int width = packedIntElementWidth(
+				am.ik.rontolisp.macro.LispMacroExpander.resolveElementTypeAlias(declared, ctx.closRegistry));
+		List<LispVal> elements;
+		if (LispNames.LIST.equals(head.name())) {
+			elements = list.toList().subList(1, list.toList().size());
+		}
+		else if (LispNames.isQuote(head.name()) && list.toList().size() == 2
+				&& list.toList().get(1) instanceof LispCons quoted && quoted.isProperList()) {
+			elements = quoted.toList();
+		}
+		else {
+			return false;
+		}
+		if (width == 0 || elements.size() != count.value()) {
+			return false;
+		}
+		for (LispVal element : elements) {
+			if (!(element instanceof LispInteger value) || value.value() < 0 || value.value() >> width != 0) {
+				return false;
+			}
+		}
+		for (LispVal element : elements) {
+			// the element's bits: a packed element is read back unsigned
+			i32Const(ctx, (int) ((LispInteger) element).value());
+		}
+		ctx.writer.write(Instruction.GC_PREFIX, Instruction.ARRAY_NEW_FIXED);
+		ctx.writer.writeUnsignedLeb128(intArrType(width));
+		ctx.writer.writeUnsignedLeb128(elements.size());
+		return true;
 	}
 
 	private static boolean isLambda(LispVal form) {
@@ -620,8 +660,8 @@ final class WasmArrayCompiler {
 	// general array the chain end of its displacement walk -- a packed target becomes
 	// the key, and a buckets-backed end leaves its meta MARKER word instead. Then one
 	// dispatch: the key's runtime type for the two packed families, the marker for the
-	// remembered widths (gated per code on Ctx.typedArrayCodes exactly as
-	// emitRememberedElementType's arms are), and the general vector last.
+	// remembered widths (gated per code on Ctx.typedArrayCodes as
+	// emitStorageElementType's arms are), and the general vector last.
 	static void compileArrayAlike(LispCons cons, WasmLispCompiler.Ctx ctx) {
 		requireArgs(cons, 3, "%array-alike expects a sequence and a length");
 		List<LispVal> args = cons.toList();
@@ -658,7 +698,7 @@ final class WasmArrayCompiler {
 		testFarray(ctx, keySlot);
 		emitIfEq(ctx);
 		// The width is the key's own: the data array's type, or under --simd the
-		// vblock's kind word -- the same read emitPackedElementTypeValue makes.
+		// vblock's kind word -- the same read emitPackedFloatElementType makes.
 		if (ctx.simd) {
 			vblockKind(ctx, keySlot);
 			int kindSlot = ctx.allocTemp();
@@ -739,7 +779,7 @@ final class WasmArrayCompiler {
 	// The representation KEY of %array-alike's argument (see compileArrayAlike). A
 	// packed value is its own key. A general array (the %arrayp shape: a TYPE_CELL whose
 	// header car is the dims buckets) is walked to the end of its displacement chain the
-	// way emitRememberedElementType walks it, re-reading each hop's CURRENT header; a
+	// way emitStorageElementType walks it, re-reading each hop's CURRENT header; a
 	// chain end whose data slot is not the buckets array is a packed target (or a string,
 	// which subseq's stringp arm keeps from ever arriving here) and becomes the key,
 	// while a buckets-backed end leaves its meta marker word -- its own remembered
@@ -1089,8 +1129,7 @@ final class WasmArrayCompiler {
 		int subscriptCount = args.size() - 2;
 		// Evaluate the array once; a packed farray reads its unboxed f64 store directly,
 		// a general array resolves the displacement chain into its buckets.
-		WasmExprCompiler.compileExpr(args.get(1), ctx);
-		int arrSlot = setTemp(ctx);
+		int arrSlot = evalArray(args.get(1), ctx);
 		if (subscriptCount <= 1) {
 			// Rank 0 or 1: evaluate the index once (the constant 0 for a bare (aref a):
 			// a rank-0 array holds its one element at row-major index 0), then dispatch
@@ -1242,6 +1281,15 @@ final class WasmArrayCompiler {
 			int given) {
 		if (given != 1 || kind.packedIntWidth() == 0) {
 			emitArefCheckRank(ctx, arrSlot, given);
+			return;
+		}
+		if (WasmPackedViews.holds(ctx, arrSlot, intArrType(kind.packedIntWidth()))) {
+			// held as the vector since the entry's cast, which lets only nil through
+			WasmPackedViews.push(ctx, arrSlot, intArrType(kind.packedIntWidth()));
+			ctx.writer.write(Instruction.REF_IS_NULL);
+			ctx.writer.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
+			emitArefCheckRank(ctx, arrSlot, given);
+			ctx.writer.write(Instruction.END);
 			return;
 		}
 		getLocal(ctx, arrSlot);
@@ -1852,6 +1900,21 @@ final class WasmArrayCompiler {
 		return null;
 	}
 
+	/**
+	 * Evaluates the form at an access's array position and answers the slot the access
+	 * reads it from: a temp, or -- for a parameter held as its packed vector, which
+	 * nothing assigns ({@link WasmPackedViews}) -- the parameter's own, with nothing
+	 * emitted.
+	 */
+	static int evalArray(LispVal arrayExpr, WasmLispCompiler.Ctx ctx) {
+		int viewed = WasmPackedViews.slotOf(arrayExpr, ctx);
+		if (viewed >= 0) {
+			return viewed;
+		}
+		WasmExprCompiler.compileExpr(arrayExpr, ctx);
+		return setTemp(ctx);
+	}
+
 	// The declared-kind single-arm rank-1 read: the one representation's accessor with a
 	// trapping ref.cast where the generic chain runs the 4-way dispatch. arrSlot holds
 	// the array (as eq), idxSlot the boxed index; leaves the boxed element.
@@ -1863,9 +1926,7 @@ final class WasmArrayCompiler {
 		switch (kind) {
 			case U8, U16, U32 -> {
 				int type = intArrType(kind.packedIntWidth());
-				getLocal(ctx, arrSlot);
-				ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-				ctx.writer.writeHeapType(type);
+				WasmPackedViews.push(ctx, arrSlot, type);
 				getLocal(ctx, idxSlot);
 				WasmEmitHelper.castI31GetS(ctx);
 				if (kind == DeclaredArrayTypes.Kind.U32) {
@@ -2202,8 +2263,7 @@ final class WasmArrayCompiler {
 		boolean checksFirst = reportsBounds(ctx) || pin.orNull();
 		LispVal valueExpr = args.get(args.size() - 1);
 		boolean wait = given == 1 && subscriptChecksWait(List.of(idxExpr), valueExpr, ctx);
-		WasmExprCompiler.compileExpr(args.get(1), ctx);
-		int arrSlot = setTemp(ctx);
+		int arrSlot = evalArray(args.get(1), ctx);
 		switch (kind) {
 			case U8, U16, U32 -> {
 				int type = intArrType(kind.packedIntWidth());
@@ -2220,23 +2280,17 @@ final class WasmArrayCompiler {
 					checkWaitingSubscript(ctx, idxExpr, idxSlot, wait);
 					emitKindedCheckRank(ctx, kind, arrSlot, given);
 					emitFlatCheck(ctx, arrSlot, idxSlot, false, () -> {
-						getLocal(ctx, arrSlot);
-						ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-						ctx.writer.writeHeapType(type);
+						WasmPackedViews.push(ctx, arrSlot, type);
 						ctx.writer.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
 					});
-					getLocal(ctx, arrSlot);
-					ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-					ctx.writer.writeHeapType(type);
+					WasmPackedViews.push(ctx, arrSlot, type);
 					getLocal(ctx, idxSlot);
 					WasmEmitHelper.castI31GetS(ctx);
 					raw.run();
 					ctx.nextI64Local = savedI64;
 				}
 				else {
-					getLocal(ctx, arrSlot);
-					ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-					ctx.writer.writeHeapType(type);
+					WasmPackedViews.push(ctx, arrSlot, type);
 					getLocal(ctx, idxSlot);
 					WasmEmitHelper.castI31GetS(ctx);
 					compileRawStoreValue(valueExpr, ctx);
@@ -2383,12 +2437,13 @@ final class WasmArrayCompiler {
 		};
 		Runnable value = compileIntStoreValue(valueExpr, ctx);
 		int type = intArrType(pin.kind().packedIntWidth());
-		if (reportsBounds(ctx)) {
+		// A subscript its range proves below the declared dimension is in bounds: a
+		// shorter array is a false declaration, and the engine's own check its trap.
+		boolean inBounds = !pin.orNull() && pin.length() >= 0 && range.lo() >= 0 && range.hi() < pin.length();
+		if (reportsBounds(ctx) && !inBounds) {
 			Runnable pastBound = () -> {
 				pushIndex.run();
-				getLocal(ctx, arrSlot);
-				ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-				ctx.writer.writeHeapType(type);
+				WasmPackedViews.push(ctx, arrSlot, type);
 				ctx.writer.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
 				ctx.writer.write(Instruction.I64_EXTEND_U_I32);
 				ctx.writer.write(Instruction.I64_GE_U);
@@ -2440,9 +2495,7 @@ final class WasmArrayCompiler {
 				ctx.writer.write(Instruction.END);
 			}
 		}
-		getLocal(ctx, arrSlot);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		ctx.writer.writeHeapType(type);
+		WasmPackedViews.push(ctx, arrSlot, type);
 		pushIndex.run();
 		ctx.writer.write(Instruction.I32_WRAP_I64);
 		value.run();
@@ -2926,9 +2979,7 @@ final class WasmArrayCompiler {
 		}
 		return switch (kind) {
 			case U8, U16, U32 -> () -> {
-				getLocal(ctx, arrSlot);
-				ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-				ctx.writer.writeHeapType(intArrType(kind.packedIntWidth()));
+				WasmPackedViews.push(ctx, arrSlot, intArrType(kind.packedIntWidth()));
 				ctx.writer.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
 			};
 			case FLOAT -> farrayBound(ctx, arrSlot, 0);
@@ -3151,11 +3202,8 @@ final class WasmArrayCompiler {
 	static void compileElementType(LispCons cons, WasmLispCompiler.Ctx ctx) {
 		// (array-element-type array): character for a string (a string is a vector of
 		// characters, the one character type); the symbol single-float / double-float for
-		// a packed farray (by the data array's width); the list (unsigned-byte 8|16|32)
-		// for a packed integer vector; else t (the general array's lite element type,
-		// matching the (if (stringp arr) 'character t) expansion). Emitted
-		// unconditionally
-		// -- the farray types always exist on the GC backend.
+		// a packed farray; the list (unsigned-byte 8|16|32) for a packed integer vector;
+		// for a general array the type it was asked for, or t.
 		List<LispVal> args = cons.toList();
 		if (args.size() != 2) {
 			throw new UnsupportedOperationException("array-element-type expects 1 argument, got " + (args.size() - 1));
@@ -3163,227 +3211,116 @@ final class WasmArrayCompiler {
 		WasmExprCompiler.compileExpr(args.get(1), ctx);
 		int arrSlot = setTemp(ctx);
 		// A value that is no array is the operator's type-error in EH mode, where the
-		// last arm below would answer the general array's t.
+		// arms below would answer something for it.
 		emitArrayCheck(ctx, arrSlot);
-		// A string answers character before the packed/general dispatch: the synthesized
-		// name is unspelled (real run-time data, and character is also a function name).
+		if (ctx.typedArrayCodes != 0) {
+			emitStorageElementType(ctx, arrSlot);
+			return;
+		}
+		// No general array of the program was asked for a type: one that is no string
+		// answers t. The synthesized name is unspelled (real run-time data, and character
+		// is also a function name).
 		WasmStringpCompiler.emitStringpI32(ctx, arrSlot);
 		emitIfEq(ctx);
-		WasmEmitHelper.compileUnspelledLiteral(LispNames.CHARACTER_TYPE, ctx);
+		emitElementTypeValue(ctx, ArrayElementTypes.CHARACTER);
 		ctx.writer.write(Instruction.ELSE);
 		testFarray(ctx, arrSlot);
 		emitIfEq(ctx);
-		// packed: single-float when the data array is a TYPE_F32ARR (--simd: when the
-		// vblock's kind field is 1), else double-float.
-		if (ctx.simd) {
-			vblockKind(ctx, arrSlot);
-		}
-		else {
-			farrayField(ctx, arrSlot, 1);
-			ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-			ctx.writer.writeHeapType(WasmLispCompiler.TYPE_F32ARR);
-		}
-		emitIfEq(ctx);
-		WasmEmitHelper.compileStringLiteral(LispNames.SINGLE_FLOAT, ctx);
+		emitPackedFloatElementType(ctx, arrSlot);
 		ctx.writer.write(Instruction.ELSE);
-		WasmEmitHelper.compileStringLiteral(LispNames.DOUBLE_FLOAT, ctx);
-		ctx.writer.write(Instruction.END);
-		ctx.writer.write(Instruction.ELSE);
-		// packed integer vector: the list (unsigned-byte 8|16|32) by the value's width;
-		// general array: t (the lite element type).
 		testIntVector(ctx, arrSlot);
 		emitIfEq(ctx);
-		WasmEmitHelper.compileStringLiteral(LispNames.UNSIGNED_BYTE, ctx);
-		getLocal(ctx, arrSlot);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_I8ARR);
-		ctx.writer.write(Instruction.IF, Type.I32.code());
-		i32Const(ctx, 8);
+		emitPackedIntElementType(ctx, arrSlot);
 		ctx.writer.write(Instruction.ELSE);
-		getLocal(ctx, arrSlot);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_I16ARR);
-		ctx.writer.write(Instruction.IF, Type.I32.code());
-		i32Const(ctx, 16);
-		ctx.writer.write(Instruction.ELSE);
-		i32Const(ctx, 32);
-		ctx.writer.write(Instruction.END);
-		ctx.writer.write(Instruction.END);
-		boxI31(ctx);
-		refNull(ctx);
-		WasmEmitHelper.emitNewCons(ctx);
-		WasmEmitHelper.emitNewCons(ctx);
-		ctx.writer.write(Instruction.ELSE);
-		emitRememberedElementType(ctx, arrSlot);
+		WasmEmitHelper.emitTrue(ctx);
 		ctx.writer.write(Instruction.END);
 		ctx.writer.write(Instruction.END);
 		ctx.writer.write(Instruction.END);
 	}
 
 	/**
-	 * The GENERAL array's element type: what the array REMEMBERS being asked for, in the
-	 * meta marker word, or {@code t}. Emitted only for the codes the program's
-	 * {@code make-array} calls can actually produce
-	 * ({@link WasmLispCompiler.Ctx#typedArrayCodes}), so a program that never asks for a
-	 * specialized element type gets exactly the constant {@code t} it always got.
+	 * The element type of the array in {@code arrSlot}, which the walk overwrites, in a
+	 * program whose arrays can REMEMBER one. A displaced array's elements are its
+	 * target's, so the question hops down the displacement chain, re-reading each hop's
+	 * header, to the array that owns them -- the array itself where it is no view -- and
+	 * that one answers: a general array what its marker word remembers
+	 * ({@link #elementTypeMarker}; a view's word is its offset), or {@code t}; a string
+	 * and a packed array what they are made of.
 	 *
 	 * <p>
-	 * The shape guard is {@code %arrayp}'s (a {@code TYPE_CELL} whose header car is the
-	 * dims array, which is what tells an array from a hash table); the displacement guard
-	 * is {@code %array-disp-offset}'s, because the marker word holds a real offset on a
-	 * displaced view, where the element type is the TARGET's question and is not
-	 * remembered.
+	 * Only the markers the program's arrays can carry are asked for: those of its
+	 * {@code make-array} calls ({@link WasmLispCompiler.Ctx#typedArrayCodes}) and, where
+	 * a character vector can exist at all, its.
 	 */
-	private static void emitRememberedElementType(WasmLispCompiler.Ctx ctx, int arrSlot) {
-		if (ctx.typedArrayCodes == 0) {
-			WasmEmitHelper.emitTrue(ctx);
-			return;
-		}
-		getLocal(ctx, arrSlot);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_CELL);
-		emitIfEq(ctx);
-		getLocal(ctx, arrSlot);
-		castCellGet0(ctx);
-		int headerSlot = setTemp(ctx);
-		getLocal(ctx, headerSlot);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_CONS);
-		emitIfEq(ctx);
-		getLocal(ctx, headerSlot);
-		castConsGet(ctx, 0);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
-		emitIfEq(ctx);
-		// A DISPLACED view HOPS to its target: it owns no storage, so its elements are
-		// the target's and its element type is the target's, resolved through the whole
-		// chain (the marker word is a real offset on a view, which is why there is
-		// nothing of its own to read). The walk falls straight through for an ordinary
-		// array, whose data slot is already the buckets array.
+	private static void emitStorageElementType(WasmLispCompiler.Ctx ctx, int arrSlot) {
+		int headerSlot = ctx.allocTemp();
+		ctx.writer.write(Instruction.BLOCK);
+		ctx.writer.writeRefType(true, Type.EQ.code());
 		ctx.writer.write(Instruction.BLOCK, 0x40);
 		ctx.writer.write(Instruction.LOOP, 0x40);
-		getLocal(ctx, headerSlot);
-		castConsGet(ctx, 1);
-		castConsGet(ctx, 1);
+		getLocal(ctx, arrSlot);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_CELL);
 		ctx.writer.write(Instruction.I32_EQZ);
 		ctx.writer.write(Instruction.BR_IF, 1);
-		getLocal(ctx, headerSlot);
-		castConsGet(ctx, 1);
-		castConsGet(ctx, 1);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_CELL);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
-		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TYPE_CELL);
-		ctx.writer.writeUnsignedLeb128(0);
+		getLocal(ctx, arrSlot);
+		castCellGet0(ctx);
 		setLocal(ctx, headerSlot);
-		ctx.writer.write(Instruction.BR, 0);
-		ctx.writer.write(Instruction.END); // loop
-		ctx.writer.write(Instruction.END); // block
 		getLocal(ctx, headerSlot);
 		castConsGet(ctx, 1);
 		castConsGet(ctx, 1);
-		int dataSlot = setTemp(ctx);
-		// Only a STRING or a PACKED chain end can still answer here (the walk consumed
-		// every cell), and a string view never reaches this dispatch anyway: the
-		// caller's stringp arm answered character for it.
-		getLocal(ctx, dataSlot);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_STRING);
-		emitIfEq(ctx);
-		WasmEmitHelper.emitTrue(ctx);
-		ctx.writer.write(Instruction.ELSE);
-		// A PACKED chain end's element type IS its representation, so it is read off
-		// the target's width rather than out of the meta word (which still holds this
-		// view's OFFSET while it is a view).
-		getLocal(ctx, dataSlot);
+		setLocal(ctx, arrSlot);
+		getLocal(ctx, arrSlot);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
 		ctx.writer.write(Instruction.I32_EQZ);
-		emitIfEq(ctx);
-		emitPackedElementTypeValue(ctx, dataSlot);
-		ctx.writer.write(Instruction.ELSE);
+		ctx.writer.write(Instruction.BR_IF, 0);
 		getLocal(ctx, headerSlot);
 		getMeta(ctx);
 		castConsGet(ctx, 1);
 		castConsGet(ctx, 1);
-		int markerSlot = setTemp(ctx);
-		int arms = 0;
-		for (int code = ArrayElementTypes.CHARACTER; code <= ArrayElementTypes.DOUBLE_FLOAT; code++) {
-			if ((ctx.typedArrayCodes & (1 << code)) == 0) {
-				continue;
+		int markerSlot = headerSlot;
+		setLocal(ctx, markerSlot);
+		int codes = ctx.typedArrayCodes | (ctx.charvecPossible ? 1 << ArrayElementTypes.CHARACTER : 0);
+		// A packed bfloat16 array does not exist on this backend, nor its marker.
+		codes &= ~(1 << ArrayElementTypes.BFLOAT16);
+		for (int code = 0; code < Integer.SIZE; code++) {
+			if ((codes & (1 << code)) != 0) {
+				getLocal(ctx, markerSlot);
+				i32Const(ctx, elementTypeMarker(code));
+				boxI31(ctx);
+				ctx.writer.write(Instruction.REF_EQ);
+				emitIfEq(ctx);
+				emitElementTypeValue(ctx, code);
+				ctx.writer.write(Instruction.ELSE);
 			}
-			arms++;
-			getLocal(ctx, markerSlot);
-			WasmEmitHelper.castI31GetS(ctx);
-			i32Const(ctx, elementTypeMarker(code));
-			ctx.writer.write(Instruction.I32_EQ);
-			emitIfEq(ctx);
-			emitElementTypeValue(ctx, code);
-			ctx.writer.write(Instruction.ELSE);
-		}
-		// A bit vector is the general boxed array stamped bit: the stamp is the whole
-		// representation, so it reads back here rather than through a packed arm.
-		// Kept out of the range loop above, which ends at DOUBLE_FLOAT:
-		// the loop would otherwise also grow a dead BFLOAT16 arm (marker 8 can never
-		// appear on this backend) into every bfloat16 program's bytes.
-		if ((ctx.typedArrayCodes & (1 << ArrayElementTypes.BIT)) != 0) {
-			arms++;
-			getLocal(ctx, markerSlot);
-			WasmEmitHelper.castI31GetS(ctx);
-			i32Const(ctx, elementTypeMarker(ArrayElementTypes.BIT));
-			ctx.writer.write(Instruction.I32_EQ);
-			emitIfEq(ctx);
-			emitElementTypeValue(ctx, ArrayElementTypes.BIT);
-			ctx.writer.write(Instruction.ELSE);
 		}
 		WasmEmitHelper.emitTrue(ctx);
-		for (int i = 0; i < arms; i++) {
+		for (int arms = Integer.bitCount(codes); arms > 0; arms--) {
 			ctx.writer.write(Instruction.END);
 		}
-		ctx.writer.write(Instruction.END); // packed-vs-buckets if
-		ctx.writer.write(Instruction.END);
+		ctx.writer.write(Instruction.BR, 2);
+		ctx.writer.write(Instruction.END); // loop
+		ctx.writer.write(Instruction.END); // block
+		testFarray(ctx, arrSlot);
+		emitIfEq(ctx);
+		emitPackedFloatElementType(ctx, arrSlot);
 		ctx.writer.write(Instruction.ELSE);
-		WasmEmitHelper.emitTrue(ctx);
-		ctx.writer.write(Instruction.END);
+		getLocal(ctx, arrSlot);
+		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_STRING);
+		emitIfEq(ctx);
+		emitElementTypeValue(ctx, ArrayElementTypes.CHARACTER);
 		ctx.writer.write(Instruction.ELSE);
-		WasmEmitHelper.emitTrue(ctx);
+		emitPackedIntElementType(ctx, arrSlot);
 		ctx.writer.write(Instruction.END);
-		ctx.writer.write(Instruction.ELSE);
-		WasmEmitHelper.emitTrue(ctx);
 		ctx.writer.write(Instruction.END);
+		ctx.writer.write(Instruction.END); // block
 	}
 
-	// The element type of a PACKED value in slot -- the list (unsigned-byte 8|16|32) by
-	// the integer vector's width, the symbol single-float / double-float by the float
-	// array's -- as the value array-element-type answers, left on the stack. The same
-	// dispatch compileElementType runs at the top for a DIRECT packed argument; here it
-	// answers for the view that ends on one.
-	private static void emitPackedElementTypeValue(WasmLispCompiler.Ctx ctx, int slot) {
-		testIntVector(ctx, slot);
-		emitIfEq(ctx);
-		WasmEmitHelper.compileStringLiteral(LispNames.UNSIGNED_BYTE, ctx);
-		getLocal(ctx, slot);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_I8ARR);
-		ctx.writer.write(Instruction.IF, Type.I32.code());
-		i32Const(ctx, 8);
-		ctx.writer.write(Instruction.ELSE);
-		getLocal(ctx, slot);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_I16ARR);
-		ctx.writer.write(Instruction.IF, Type.I32.code());
-		i32Const(ctx, 16);
-		ctx.writer.write(Instruction.ELSE);
-		i32Const(ctx, 32);
-		ctx.writer.write(Instruction.END);
-		ctx.writer.write(Instruction.END);
-		boxI31(ctx);
-		refNull(ctx);
-		WasmEmitHelper.emitNewCons(ctx);
-		WasmEmitHelper.emitNewCons(ctx);
-		ctx.writer.write(Instruction.ELSE);
+	// The element type of the packed float array in slot, by its data array's width
+	// (--simd: the vblock's kind field, 1 for single).
+	private static void emitPackedFloatElementType(WasmLispCompiler.Ctx ctx, int slot) {
 		if (ctx.simd) {
 			vblockKind(ctx, slot);
 		}
@@ -3393,11 +3330,35 @@ final class WasmArrayCompiler {
 			ctx.writer.writeHeapType(WasmLispCompiler.TYPE_F32ARR);
 		}
 		emitIfEq(ctx);
-		WasmEmitHelper.compileStringLiteral(LispNames.SINGLE_FLOAT, ctx);
+		emitElementTypeValue(ctx, ArrayElementTypes.SINGLE_FLOAT);
 		ctx.writer.write(Instruction.ELSE);
-		WasmEmitHelper.compileStringLiteral(LispNames.DOUBLE_FLOAT, ctx);
+		emitElementTypeValue(ctx, ArrayElementTypes.DOUBLE_FLOAT);
+		ctx.writer.write(Instruction.END);
+	}
+
+	// The element type of the packed integer vector in slot, by its width: the list
+	// (unsigned-byte 8|16|32).
+	private static void emitPackedIntElementType(WasmLispCompiler.Ctx ctx, int slot) {
+		WasmEmitHelper.compileStringLiteral(LispNames.UNSIGNED_BYTE, ctx);
+		getLocal(ctx, slot);
+		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_I8ARR);
+		ctx.writer.write(Instruction.IF, Type.I32.code());
+		i32Const(ctx, 8);
+		ctx.writer.write(Instruction.ELSE);
+		getLocal(ctx, slot);
+		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_I16ARR);
+		ctx.writer.write(Instruction.IF, Type.I32.code());
+		i32Const(ctx, 16);
+		ctx.writer.write(Instruction.ELSE);
+		i32Const(ctx, 32);
 		ctx.writer.write(Instruction.END);
 		ctx.writer.write(Instruction.END);
+		boxI31(ctx);
+		refNull(ctx);
+		WasmEmitHelper.emitNewCons(ctx);
+		WasmEmitHelper.emitNewCons(ctx);
 	}
 
 	// The value array-element-type answers for one remembered code: a name symbol, or
@@ -3687,81 +3648,19 @@ final class WasmArrayCompiler {
 	}
 
 	static void compileArrayBecomeDisplaced(LispCons cons, WasmLispCompiler.Ctx ctx) {
-		// (%array-become-displaced a dims target offset fp): turn a (an adjustable
-		// array) IN PLACE into a displaced view over target and return a -- the in-place
-		// half of adjust-array with :displaced-to on an adjustable array, which keeps
-		// its identity (any other adjustable adjustment is a %array-become). The
-		// displaced header is the SAME shape compileMakeDisplaced builds (dimsArr,
-		// (fp . (adj . offset)), target in the data slot), rebuilt and stored into a's
-		// CELL slot 0 -- the cell ref is a's identity, so eq holds. The adjustable slot
-		// is read back out of a's existing header meta, so the raw :adjustable argument
-		// survives.
-		requireArgs(cons, 6, "%array-become-displaced expects 5 arguments");
+		// (%array-become-displaced a view): turn a (an adjustable array) IN PLACE into
+		// the displaced view and return a -- the in-place half of adjust-array with
+		// :displaced-to, which keeps a's identity (any other adjustable adjustment is a
+		// %array-become). The header is the view's own, moved into a's CELL slot 0: the
+		// cell ref is a's identity, so eq holds.
+		requireArgs(cons, 3, "%array-become-displaced expects 2 arguments");
 		List<LispVal> args = cons.toList();
 		WasmExprCompiler.compileExpr(args.get(1), ctx);
 		int aSlot = setTemp(ctx);
-		WasmExprCompiler.compileExpr(args.get(2), ctx);
-		int dimsSlot = setTemp(ctx);
-		int dimsArrSlot = ctx.allocTemp();
-		int totalSlot = ctx.allocTemp();
-		emitParseDims(ctx, dimsSlot, dimsArrSlot, totalSlot);
-		WasmExprCompiler.compileExpr(args.get(3), ctx);
-		int targetSlot = setTemp(ctx);
-		// offset -> offSlot (i31; 0 when absent or nil)
-		WasmExprCompiler.compileExpr(args.get(4), ctx);
-		int offSlot = setTemp(ctx);
-		getLocal(ctx, offSlot);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(Type.I31.code());
-		ctx.writer.write(Instruction.I32_EQZ);
-		ctx.writer.write(Instruction.IF, 0x40);
-		i32Const(ctx, 0);
-		boxI31(ctx);
-		setLocal(ctx, offSlot);
-		ctx.writer.write(Instruction.END);
-		// trap unless 0 <= off and total + off <= targetTotal, as compileMakeDisplaced
-		int targetTotalSlot = ctx.allocTemp();
-		emitTargetDimsProduct(ctx, targetSlot, targetTotalSlot);
-		getLocal(ctx, offSlot);
-		WasmEmitHelper.castI31GetS(ctx);
-		i32Const(ctx, 0);
-		ctx.writer.write(Instruction.I32_LT_S);
-		ctx.writer.write(Instruction.IF, 0x40);
-		ctx.writer.write(Instruction.UNREACHABLE);
-		ctx.writer.write(Instruction.END);
-		getLocal(ctx, totalSlot);
-		WasmEmitHelper.castI31GetS(ctx);
-		getLocal(ctx, offSlot);
-		WasmEmitHelper.castI31GetS(ctx);
-		ctx.writer.write(Instruction.I32_ADD);
-		getLocal(ctx, targetTotalSlot);
-		WasmEmitHelper.castI31GetS(ctx);
-		ctx.writer.write(Instruction.I32_GT_S);
-		ctx.writer.write(Instruction.IF, 0x40);
-		ctx.writer.write(Instruction.UNREACHABLE);
-		ctx.writer.write(Instruction.END);
-		WasmExprCompiler.compileExpr(args.get(5), ctx);
-		int fpValSlot = setTemp(ctx);
-		// adj = a's header meta -> cdr -> car
-		int adjSlot = ctx.allocTemp();
-		getLocal(ctx, aSlot);
-		castCellGet0(ctx);
-		getMeta(ctx);
-		castConsGet(ctx, 1);
-		castConsGet(ctx, 0);
-		setLocal(ctx, adjSlot);
-		// a.cell0 = cons(dimsArr, cons(cons(fp, cons(adj, off)), targetCell))
 		getLocal(ctx, aSlot);
 		castCell(ctx);
-		getLocal(ctx, dimsArrSlot);
-		getLocal(ctx, fpValSlot);
-		getLocal(ctx, adjSlot);
-		getLocal(ctx, offSlot);
-		WasmEmitHelper.emitNewCons(ctx);
-		WasmEmitHelper.emitNewCons(ctx);
-		getLocal(ctx, targetSlot);
-		WasmEmitHelper.emitNewCons(ctx);
-		WasmEmitHelper.emitNewCons(ctx);
+		WasmExprCompiler.compileExpr(args.get(2), ctx);
+		castCellGet0(ctx);
 		structSetCell(ctx, 0);
 		// a view has no storage of its own: the cell's fields are null from here on
 		getLocal(ctx, aSlot);
@@ -3825,60 +3724,26 @@ final class WasmArrayCompiler {
 	 * when it remembers nothing.
 	 *
 	 * <p>
-	 * Two arms, because {@code adjust-array} -- the only caller -- accepts two shapes: a
-	 * STRING (an immutable one or the mutable character vector, both marker 1, the one
-	 * marker no {@code make-array} scan can predict) and a general array cell, whose word
-	 * is read back verbatim. The guards are {@link #emitRememberedElementType}'s: the
-	 * header cons whose car is the dims buckets is what tells an array from a hash table,
-	 * and a DISPLACED array's word is a real offset rather than a type, so it remembers
-	 * nothing. A packed vector reaches here from no caller -- {@code adjust-array}
-	 * rejects a packed integer vector outright -- and answers 0.
+	 * {@code adjust-array} -- the only caller -- hands it an array it has checked and
+	 * un-displaced: a general array cell, whose word is its marker and no offset, an
+	 * immutable string, which is an array of characters and so of marker 1 -- the answer
+	 * of its own type test -- or a packed vector, which carries none.
 	 */
 	private static void emitRememberedMarker(WasmLispCompiler.Ctx ctx, int arrSlot) {
-		WasmStringpCompiler.emitStringpI32(ctx, arrSlot);
-		ctx.writer.write(Instruction.IF, Type.I32.code());
-		// The mutable character vector's marker: rank 1 of the character element type.
-		i32Const(ctx, 1);
-		ctx.writer.write(Instruction.ELSE);
 		getLocal(ctx, arrSlot);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_CELL);
 		ctx.writer.write(Instruction.IF, Type.I32.code());
 		getLocal(ctx, arrSlot);
 		castCellGet0(ctx);
-		int headerSlot = setTemp(ctx);
-		getLocal(ctx, headerSlot);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_CONS);
-		ctx.writer.write(Instruction.IF, Type.I32.code());
-		getLocal(ctx, headerSlot);
-		castConsGet(ctx, 0);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
-		ctx.writer.write(Instruction.IF, Type.I32.code());
-		getLocal(ctx, headerSlot);
-		castConsGet(ctx, 1);
-		castConsGet(ctx, 1);
-		int dataSlot = setTemp(ctx);
-		emitDataSlotIsTarget(ctx, dataSlot);
-		ctx.writer.write(Instruction.IF, Type.I32.code());
-		i32Const(ctx, 0);
-		ctx.writer.write(Instruction.ELSE);
-		getLocal(ctx, headerSlot);
 		getMeta(ctx);
 		castConsGet(ctx, 1);
 		castConsGet(ctx, 1);
 		WasmEmitHelper.castI31GetS(ctx);
-		ctx.writer.write(Instruction.END);
 		ctx.writer.write(Instruction.ELSE);
-		i32Const(ctx, 0);
-		ctx.writer.write(Instruction.END);
-		ctx.writer.write(Instruction.ELSE);
-		i32Const(ctx, 0);
-		ctx.writer.write(Instruction.END);
-		ctx.writer.write(Instruction.ELSE);
-		i32Const(ctx, 0);
-		ctx.writer.write(Instruction.END);
+		getLocal(ctx, arrSlot);
+		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_STRING);
 		ctx.writer.write(Instruction.END);
 	}
 
@@ -5188,9 +5053,7 @@ final class WasmArrayCompiler {
 	// [ ] -> [i64]: data[idx] zero-extended (array.get_u for the sub-i32 widths, a plain
 	// array.get for i32 -- its element IS the raw 32 bits -- then i64.extend_i32_u).
 	static void emitIntArrGetU(WasmLispCompiler.Ctx ctx, int arrSlot, Runnable pushIndex, int type) {
-		getLocal(ctx, arrSlot);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		ctx.writer.writeHeapType(type);
+		WasmPackedViews.push(ctx, arrSlot, type);
 		pushIndex.run();
 		if (type == WasmLispCompiler.TYPE_I32ARR) {
 			ctx.writer.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET);
@@ -5285,14 +5148,6 @@ final class WasmArrayCompiler {
 	}
 
 	/**
-	 * The marker word of the mutable CHARACTER VECTOR -- a string rather than a general
-	 * array remembering a type, so it is outside the remembered-type space and outside
-	 * {@link WasmLispCompiler.Ctx#typedArrayCodes}. It answers the character zero for the
-	 * same reason marker 2 does.
-	 */
-	private static final int CHARACTER_VECTOR_MARKER = 1;
-
-	/**
 	 * Compiles {@code (%array-default-element array)}: the element an UNSUPPLIED slot of
 	 * the array takes -- its element type's own zero, or nil when it remembers nothing.
 	 * {@code adjust-array}'s expansion passes it as the {@code :initial-element} it was
@@ -5375,8 +5230,8 @@ final class WasmArrayCompiler {
 	 * header cons is in {@code headerSlot} takes: its remembered element type's own zero,
 	 * or nil. The arms for the remembered types are gated per width on
 	 * {@link WasmLispCompiler.Ctx#typedArrayCodes}, exactly as
-	 * {@link #emitRememberedElementType}'s are, so a program that never asks for a
-	 * specialized element type emits only the character-vector arm -- the one marker no
+	 * {@link #emitStorageElementType}'s are, so a program that never asks for a
+	 * specialized element type emits only the character arm -- the one marker no
 	 * {@code make-array :element-type} scan can predict, because any mutable string
 	 * carries it.
 	 */
@@ -5388,32 +5243,14 @@ final class WasmArrayCompiler {
 		int markerSlot = setTemp(ctx);
 		int arms = 0;
 		for (int code = ArrayElementTypes.CHARACTER; code <= ArrayElementTypes.DOUBLE_FLOAT; code++) {
-			boolean character = code == ArrayElementTypes.CHARACTER;
-			if (!character && (ctx.typedArrayCodes & (1 << code)) == 0) {
+			if (code != ArrayElementTypes.CHARACTER && (ctx.typedArrayCodes & (1 << code)) == 0) {
 				continue;
 			}
 			arms++;
-			if (character) {
-				// Marker 1 (the string) always, marker 2 (a rank-n character array) only
-				// where a make-array asked for one.
-				getLocal(ctx, markerSlot);
-				WasmEmitHelper.castI31GetS(ctx);
-				i32Const(ctx, CHARACTER_VECTOR_MARKER);
-				ctx.writer.write(Instruction.I32_EQ);
-				if ((ctx.typedArrayCodes & (1 << code)) != 0) {
-					getLocal(ctx, markerSlot);
-					WasmEmitHelper.castI31GetS(ctx);
-					i32Const(ctx, elementTypeMarker(code));
-					ctx.writer.write(Instruction.I32_EQ);
-					ctx.writer.write(Instruction.I32_OR);
-				}
-			}
-			else {
-				getLocal(ctx, markerSlot);
-				WasmEmitHelper.castI31GetS(ctx);
-				i32Const(ctx, elementTypeMarker(code));
-				ctx.writer.write(Instruction.I32_EQ);
-			}
+			getLocal(ctx, markerSlot);
+			WasmEmitHelper.castI31GetS(ctx);
+			i32Const(ctx, elementTypeMarker(code));
+			ctx.writer.write(Instruction.I32_EQ);
 			emitIfEq(ctx);
 			WasmExprCompiler.compileExpr(java.util.Objects.requireNonNull(ArrayElementTypes.defaultElement(code)), ctx);
 			ctx.writer.write(Instruction.ELSE);
@@ -5440,16 +5277,20 @@ final class WasmArrayCompiler {
 
 	/**
 	 * The meta MARKER word for a remembered element type: 0 for {@code t} (nothing
-	 * remembered), and {@code code + 1} for anything else, which leaves 1 -- the mutable
-	 * character vector, {@code _charvec_p}'s marker -- to the one shape that is a string
-	 * rather than a general array carrying a type. The word is only a marker on a
-	 * NON-DISPLACED array; a displaced view holds its offset there and a target cell in
-	 * its data slot, which is how the two are told apart.
+	 * remembered), 1 for {@code character} at every rank -- which of those arrays is a
+	 * string is the rank's to say, and {@code _charvec_p}'s to ask -- and
+	 * {@code code + 1} for anything else. The word is only a marker on a NON-DISPLACED
+	 * array; a displaced view holds its offset there and its target in its data slot,
+	 * which is how the two are told apart.
 	 * @param code an {@code ArrayElementTypes} code
 	 * @return the marker word
 	 */
 	static int elementTypeMarker(int code) {
-		return code == ArrayElementTypes.T ? 0 : code + 1;
+		return switch (code) {
+			case ArrayElementTypes.T -> 0;
+			case ArrayElementTypes.CHARACTER -> 1;
+			default -> code + 1;
+		};
 	}
 
 	// The ArrayElementTypes code for a packed integer width (8/16/32 by construction).

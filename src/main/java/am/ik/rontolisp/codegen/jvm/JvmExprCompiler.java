@@ -1171,8 +1171,9 @@ final class JvmExprCompiler {
 			// The printer's accessibility question (CLHS 22.1.3.3.1), answered from
 			// the
 			// table baked in at compile time (.kb/pretty-printer.md).
-			case LispNames.SYMBOL_PRINT_BARE_P_INTERNAL -> JvmExprCompiler
-				.compileExpr(LispMacroExpander.expandSymbolPrintBareP(cons, ctx.symbolPrintTable), ctx, className);
+			case LispNames.SYMBOL_PRINT_BARE_P_INTERNAL -> JvmExprCompiler.compileExpr(
+					LispMacroExpander.expandSymbolPrintBareP(cons, ctx.symbolPrintTable, ctx.functions::containsKey),
+					ctx, className);
 			case LispNames.HOME_SPELLING_INTERNAL ->
 				JvmExprCompiler.compileExpr(((LispCons) cons.cdr()).car(), ctx, className);
 			case LispNames.SYMBOL_PRINT_PREFIX_INTERNAL -> JvmExprCompiler.compileExpr(
@@ -2284,9 +2285,8 @@ final class JvmExprCompiler {
 				else {
 					JvmExprCompiler.compileExpr(LispMacroExpander.expandMap(cons, ctx.usesArrays), ctx, className);
 					// (map 'string ...) builds a fresh string, so its result carries a
-					// writable identity. (coerce seq 'string) reaches this through the
-					// same form, and a STRING input passes through un-built and so
-					// un-wrapped -- which is exactly what identity wants.
+					// writable identity: %reversed-chars-to-string answers an immutable
+					// one here.
 					if (MutableStringProducers.isMapToString(cons)) {
 						JvmArrayCompiler.emitToMutStr(ctx, className);
 					}
@@ -2415,8 +2415,8 @@ final class JvmExprCompiler {
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandCcase(cons, ctx.restartMode), ctx, className);
 			case LispNames.ERROR -> JvmExprCompiler.compileExpr(
 					LispMacroExpander.expandError(cons, ctx.closRegistry, false, ctx.restartMode), ctx, className);
-			case LispNames.CERROR -> JvmExprCompiler
-				.compileExpr(LispMacroExpander.expandCerror(cons, ctx.closRegistry, ctx.restartMode), ctx, className);
+			case LispNames.CERROR ->
+				JvmExprCompiler.compileExpr(LispMacroExpander.expandCerror(cons, ctx.restartMode), ctx, className);
 			case LispNames.ERROR_INTERNAL -> JvmErrorCompiler.compile(cons, ctx, className);
 			case LispNames.ERROR_COND_INTERNAL -> JvmErrorCondCompiler.compile(cons, ctx, className);
 			case LispNames.WARN -> JvmExprCompiler.compileExpr(

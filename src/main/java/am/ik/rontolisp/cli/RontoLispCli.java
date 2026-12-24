@@ -52,6 +52,7 @@ import am.ik.rontolisp.eval.LispPreludeLibrary;
 import am.ik.rontolisp.eval.ObjcInterop;
 import am.ik.rontolisp.eval.SourceLanguage;
 import am.ik.rontolisp.eval.SourceStandards;
+import am.ik.rontolisp.eval.UnreadCharLibrary;
 import am.ik.rontolisp.eval.SourceSession;
 import am.ik.rontolisp.eval.VecSimd;
 import am.ik.rontolisp.eval.DistClient;
@@ -1104,7 +1105,8 @@ public final class RontoLispCli {
 		// A spliced library's definition of a function the interpreter answers itself
 		// is the compiled backends' alone, and says so to the reader: read back by the
 		// interpreter it would replace the interpreter's own, and the package
-		// operators' reads a table only a compile injects.
+		// operators' reads a table only a compile injects. So is a pushback defun, whose
+		// operator's built-in parks the character there.
 		Predicate<LispVal> compiledBackendsOwn = LispPreludeLibrary.compiledBackendsOwn(ir.preludeFunctions());
 		// The load-context brackets are lowered as every backend lowers them first:
 		// to the assignments a program reading the variables needs, and to nothing
@@ -1112,22 +1114,60 @@ public final class RontoLispCli {
 		// So are the spliced components' brackets: to the asdf:perform calls and
 		// top-level groups a program defining a perform method compiles, and to
 		// nothing otherwise.
-		for (LispVal form : SplicedComponentGroups.lower(LispMacroExpander.lowerLoadContextMarkers(ir.program()),
-				null)) {
+		List<LispVal> forms = SplicedComponentGroups.lower(LispMacroExpander.lowerLoadContextMarkers(ir.program()),
+				null);
+		List<Boolean> definesItsOwnClInternal = new PackageResolver().definesItsOwnClInternal(forms);
+		// The package each form is read back in, followed as a reader of the dump
+		// follows it: what the dump writes into a form -- its lowering's operators and
+		// names, a rewrite's nil -- is spelled for that package.
+		PackageResolver sections = new PackageResolver();
+		for (int i = 0; i < forms.size(); i++) {
+			LispVal form = forms.get(i);
 			// A (%struct-definition (defstruct ...)) marker is compile-path bookkeeping
 			// the BACKENDS consume (LispMacroExpander.expandTopLevelDefinitions); the
 			// interpreter knows only the defstruct itself, whose generated defuns
 			// already ride the stream. The dump carries the payload, so the output runs
 			// as it stands.
+			LispVal written = LispMacroExpander.structDefinitionPayload(form) instanceof LispCons payload ? payload
+					: form;
+			LispVal lowered;
+			if (!sections.readsClNamesAsClUserDoes()) {
+				// A package that does not use cl, or shadows a name of it: a lowering's
+				// IF would be the package's own symbol there, so the form prints as it
+				// is written, and what the source did not spell cl:-qualified.
+				lowered = sections.spellingClNames(written);
+			}
+			else {
+				lowered = BuiltinMacroLowering.lower(written);
+				if (!sections.inClUser()) {
+					lowered = PackageResolver.qualifyingWrittenInternals(written, lowered);
+				}
+			}
+			followPackage(sections, form);
 			// A spliced library's definition of an implementation-internal name prints
 			// CL:: qualified, the implementation's symbol, or it reads back as a
-			// cl-user definition of that name, which every path refuses.
-			LispVal lowered = PackageResolver.qualifyClInternalDefinitions(BuiltinMacroLowering
-				.lower(LispMacroExpander.structDefinitionPayload(form) instanceof LispCons payload ? payload : form));
-			this.out.println((compiledBackendsOwn.test(form) ? NOT_THE_INTERPRETERS : "")
-					+ RenderCycleGuard.readBack(lowered::print));
+			// cl-user definition of that name, which every path refuses. A package of
+			// the program's own defining the name defines its own function, read back
+			// in that package as it stands: qualified, it replaced the implementation's.
+			if (!definesItsOwnClInternal.get(i)) {
+				lowered = PackageResolver.qualifyClInternalDefinitions(lowered);
+			}
+			boolean guarded = compiledBackendsOwn.test(form) || UnreadCharLibrary.definesHelper(form);
+			this.out.println((guarded ? NOT_THE_INTERPRETERS : "") + RenderCycleGuard.readBack(lowered::print));
 		}
 		this.out.flush();
+	}
+
+	// Takes the resolver past a form as a read of it does: an in-package changes the
+	// package the next one is read in, a defpackage makes one known. A form that does
+	// not resolve leaves the package as it is, which the reader reports where it reads.
+	private static void followPackage(PackageResolver sections, LispVal form) {
+		try {
+			sections.resolve(form);
+		}
+		catch (RuntimeException ex) {
+			// the dump is printed all the same
+		}
 	}
 
 	/**
