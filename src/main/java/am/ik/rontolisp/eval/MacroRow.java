@@ -16,11 +16,12 @@ import am.ik.rontolisp.LispVal;
  * ROW (args env) ...)} answers the expansion of the form whose arguments are
  * {@code args}. The shape is {@code macrolet}'s: a {@code &whole} parameter is bound to
  * the form, an {@code &environment} one to nil, the rest of the lambda list destructures
- * the arguments, and the body runs in a block named for the macro. A leading
- * documentation string and declarations are dropped: a declaration would name a variable
- * the {@code let} binds, and a type or an ignore of a macro parameter changes nothing a
- * row answers. The same shape is a {@code macrolet} definition's function quoted into
- * code ({@link #function}).
+ * the arguments, and the body runs in a block named for the macro. The leading
+ * declarations, a documentation string among them, are dropped: a declaration would name
+ * a variable the {@code let} binds, and a type or an ignore of a macro parameter changes
+ * nothing a row answers. The same shape is a macro's function as code
+ * ({@link #function}): of a {@code macrolet} definition quoted into code, and of a
+ * {@code defmacro} below the top level.
  */
 final class MacroRow {
 
@@ -50,10 +51,11 @@ final class MacroRow {
 	}
 
 	/**
-	 * A local macro's function as code: {@code (function (lambda (form env) ...))}, the
+	 * A macro's function as code: {@code (function (lambda (form env) ...))}, the
 	 * two-argument function CLHS 3.1.2.1.2.2 calls with the whole form and an
 	 * environment. A {@code macrolet} definition may reference no binding around it (CLHS
-	 * macrolet), so its expander is a lambda of its own source.
+	 * macrolet), and a {@code defmacro}'s closes over the ones where it stands, so the
+	 * expander is a lambda of the definition's own source.
 	 * @param lambdaList the macro lambda list
 	 * @param body the body forms
 	 * @param name the macro's name
@@ -73,11 +75,15 @@ final class MacroRow {
 	private static LispVal expander(LispVal lambdaList, List<LispVal> body, String name, LispVal whole,
 			LispVal arguments, LispVal environment) {
 		int first = 0;
-		if (body.size() > 1 && body.get(0) instanceof LispString) {
-			first = 1;
-		}
-		while (first < body.size() && body.get(first) instanceof LispCons form && form.car() instanceof LispSymbol head
-				&& LispNames.DECLARE.equals(head.name())) {
+		boolean documented = false;
+		while (first < body.size()) {
+			if (!documented && first + 1 < body.size() && body.get(first) instanceof LispString) {
+				documented = true;
+			}
+			else if (!(body.get(first) instanceof LispCons form && form.car() instanceof LispSymbol head
+					&& LispNames.DECLARE.equals(head.name()))) {
+				break;
+			}
 			first++;
 		}
 		List<LispVal> forms = new ArrayList<>(body.subList(first, body.size()));
@@ -89,9 +95,15 @@ final class MacroRow {
 		List<LispVal> bindings = new ArrayList<>();
 		List<LispVal> parameters = new ArrayList<>();
 		LispVal cursor = lambdaList;
+		LispVal wholePattern = null;
 		if (cursor instanceof LispCons cons && cons.car() instanceof LispSymbol marker
 				&& LispNames.LAMBDA_WHOLE.equals(marker.name()) && cons.cdr() instanceof LispCons named) {
-			bindings.add(list(named.car(), whole));
+			if (named.car() instanceof LispSymbol) {
+				bindings.add(list(named.car(), whole));
+			}
+			else {
+				wholePattern = named.car();
+			}
 			cursor = named.cdr();
 		}
 		LispVal tail = LispNil.INSTANCE;
@@ -112,6 +124,9 @@ final class MacroRow {
 		bind.add(arguments);
 		bind.add(list(block));
 		LispVal expander = list(bind);
+		if (wholePattern != null) {
+			expander = list(new LispSymbol(LispNames.DESTRUCTURING_BIND), wholePattern, whole, expander);
+		}
 		if (!bindings.isEmpty()) {
 			expander = list(new LispSymbol(LispNames.LET), list(bindings), expander);
 		}

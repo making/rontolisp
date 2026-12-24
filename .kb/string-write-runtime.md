@@ -108,16 +108,18 @@ PROGRAM-WRITTEN `(map 'string ...)` and `(coerce seq 'string)`, `uiop:getenv`, t
   string-view input copies through `_rmGet` without rendering the source (chained slicing stays
   linear), an immutable `String` slices by code point and converts once through `_strToCharVec`
   (fill-pointer slot cleared: a subseq result is SIMPLE). WASM: `_subseq_str`
-  (`FUNC_SUBSEQ_STR`) -- `_charvec_p` -> `_arr_get` copy, else byte-level `_subseq` converted once
-  through `_str_to_cv`. `subseq`/`copy-seq`/`replace` joined `programUsesAnyArrayOp`. Interpreter
-  unchanged.
+  (`FUNC_SUBSEQ_STR`) -- an immutable string, or the one a source in string form holds, is cut
+  byte-level by `_subseq` and wrapped by `_str_to_cv` ("String form" below); any other character
+  vector copies its elements through `_arr_get`. `subseq`/`copy-seq`/`replace` joined
+  `programUsesAnyArrayOp`. Interpreter unchanged.
 - **On wasm a `(map 'string ...)` and a building `(coerce seq 'string)` make the character vector
   themselves** (`%reversed-chars-to-string`, [map-family.md](map-family.md)) and carry no wrap; the
   JVM wraps them like the producers below.
 - **Every other producer is a per-SITE wrap**, not a per-primitive rewrite: the `Jvm`/`WasmExprCompiler`
   case compiles the producer as before and finishes with ONE call, `_toMutStr(Object)` /
-  `_to_mut_str` (`FUNC_TO_MUT_STR`). It converts a QUOTE-FRAMED string once (fill pointer cleared)
-  and passes everything else through. **The frame test is load-bearing**: a SYMBOL shares the string
+  `_to_mut_str` (`FUNC_TO_MUT_STR`). It converts a QUOTE-FRAMED string once (the JVM: into a
+  character vector, fill pointer cleared; wasm: wraps it, "String form" below) and passes
+  everything else through. **The frame test is load-bearing**: a SYMBOL shares the string
   representation BARE, and `read-line`'s eof-value or a symbol flowing out of a wrapped expression
   must not be laundered -- unframed, the conversion would even trip the UTF-8 decode.
 - **One gate for both backends**: `compiler/MutableStringProducers.programUsesAny`, a pre-expansion
@@ -230,13 +232,104 @@ entry.
   count where a string costs 8 (`.kb/json.md`, "The wasm-GC codec").
 - Every string PIECE built with `%princ-piece` / `%prin1-piece`.
 
+### String form (wasm-GC): a producer's result is the string it was made of until it is written
+**Invariant, both wasm-GC backends: what `_str_to_cv` answers -- every flipped producer's result,
+and a `subseq`/`copy-seq` of an immutable string or of a string in string form -- is a cell whose
+header `(dims . (meta . data))` holds the immutable `TYPE_STRING` in the DATA slot: `dims` its
+character count, no fill pointer, no flag, offset 0, no element made. No other header holds a
+`TYPE_STRING` there, so `ref.test TYPE_STRING` of that slot is the whole test.** Most strings are
+never written; the character vector is paid by the first store.
+
+- **Readers**: `_charvec_to_str` answers the string (nothing rendered, nothing allocated, the same
+  object each time); `_str_char_ref` reads it by its immutable arm (the cursor,
+  `.kb/string-index-cost.md`); `_subseq_str` cuts it byte-level; `_arr_get` -- `aref`, a view's
+  walk -- decodes and boxes the character. `_charvec_p` already answered 1 for a string there.
+- **The first store** (`_arr_set`, which every general store reaches; the inline arms ask the
+  cell's typed fields, null here): IN PLACE -- one `TYPE_CHAR` per character into a buckets array,
+  the data slot that array, `(flag . offset)` a fresh `(nil . 1)`. The string is left as it was.
+- **A view of an immutable string** (`make-array :displaced-to "literal"`,
+  `%array-become-displaced`): `_view_target` makes a string-form cell around the string with the
+  FLAG slot set (i31 1) and the view is displaced to that cell. `_disp_target`
+  (`%array-disp-target`) answers the STRING while the flagged cell still holds it and the cell
+  once a store took it, which resets the flag -- the `eq` lines of ci-spec
+  `displaced-string-views-cross-backend`. A string a producer made never has the flag: a view of
+  it is displaced to IT.
+- `_simple_array_kind` takes a string in the data slot as storage of the array's own.
+  `adjustable-array-p`, `array-has-fill-pointer-p`, `%array-disp-offset` read nil / nil / 0 as
+  they stand.
+- `_view_target (target, total, offset)` also holds the bound every `:displaced-to` site checked
+  inline (the target's element count against the view's); it and `_disp_target` are functions of
+  the bulk family (`WasmBulkRuntimeBuilder`), shaken with their sites.
+- The JVM converts eagerly and renders per call as before (`_toMutStr`, `_strv`); the interpreter
+  has one representation.
+
+**Traps**
+- **A function answering a string-form cell keeps `ref.test TYPE_STRING` + `call _str_to_cv` in
+  its own body.** `_subseq_str` ending in `call _to_mut_str` (15 B less) made its result "maybe a
+  `TYPE_STRING`" to the type-test fold: +42 B at each `stringp` of a `subseq` result.
+- **A module that stored no string in a cons cdr had the string arms of `_arr_get` / `_arr_set` /
+  `_charvec_p` folded away; the string form's data slot is such a cdr.** +186 B raw on
+  `bench-report/heldout/words.lisp` (15,299 -> 15,485). Modules that already held one (every
+  Worker and Java module measured) lose nothing.
+- **A reader of the meta word that takes a cell for an array with storage of its own reads 0, "no
+  element type", off a string in string form.** `%array-adopt-element-type`
+  (`emitRememberedMarker`) ors the data slot's `ref.test TYPE_STRING` in: without it
+  `adjust-array` of a producer's result answered a general vector of characters. `stringp` first
+  (`%array-default-element`, `array-element-type`) needs nothing.
+- **The cell's typed fields are never set for a producer's result**, written or not: `_arr_set`
+  has the header, not the cell, so `_vec_sync` is not called. A written one takes the size-level
+  access for good.
+- **An index into a multi-byte string in string form costs its distance from the cursor**, as
+  into any immutable string (`.kb/string-index-cost.md`, "Costs and what is still not constant");
+  as a character vector it cost one element read. A scan in either direction is linear.
+- `gzip -9` of a whole module moves by +-0.2% on a 15-byte change of its code (the Java Worker
+  below: code alone gzips 20 B smaller, data identical, the file 238 B larger): compare raw
+  first.
+
+**Measured 2026-12-24** (x86-64, 64 cores under load, wasmtime 51, Preview 1, min of 5 runs
+alternating with the build before):
+
+| program | renders of a character vector | ms before -> after |
+| --- | ---: | ---: |
+| `bench-report/heldout/words.lisp` (`assoc ... :test #'string=` over `subseq` tokens) | 3,749,495 -> 0 | 1,575 -> 787 |
+| tokenizer + keyword `member :test #'string=` + `intern (string-upcase tok)`, 4,000 rounds | 1,572,000 -> 0 | 358 -> 238 |
+| `equal` hash table of down-cased `subseq` words (`examples/console/word-frequency.lisp`'s loop, 3,000 rounds) | 867,000 -> 0 | 290 -> 173 |
+| `bench-report/programs/string.lisp` | 0 -> 0 (the capture's conversion went) | 789 -> 222 |
+| jzon `parse`, 3,000 x a 330-character document | 63,300 -> 61,800 per 300 | 816 -> 857 (noise) |
+| jzon `stringify`, 300 x | | 81 -> 64 |
+
+Before, a render was ~140 ns plus ~8 ns a character (two allocations and two loops), on the JVM
+~7 ns a character: `(string= a b)` over two 8,192-character `make-string` buffers 160 us on wasm
+(24 us immutable) and 113 us on the JVM (0.2 us). The renders were of strings nothing had
+written: 82-100% in `string=`, `_equal` and `_hash` (a small `equal` table compares its key
+with each pair through `_equal`, two renders a pair). The ironclad digest slice rendered nothing
+and `rontolisp:json-parse` nothing on wasm (the codec builds `TYPE_STRING`s).
+
+Raw / gzip -9 bytes, before -> after: hello-clack Worker (`--no-wasi --optimize=size`) 624,548 /
+262,787 -> 624,508 / 262,775; hello-ningle 1,242,695 / 494,682 -> 1,242,436 / 494,520;
+hello-mvcfn-one-source 243,488 / 119,247 -> 243,473 / 119,485; spring-di (Preview 1) 3,063,743 /
+953,645 -> 3,063,730 / 953,627, at `--optimize=size` 1,235,655 / 657,013 -> 1,235,640 / 657,004.
+`size-report`'s `hello_world` / `pi_approx` / `dom_reactor` at `--optimize` and `=size`:
+byte-identical; at `--optimize=off` +328 B (the two functions, unshaken); `zlib` -15 to -419.
+
+### What still renders
+- **A character vector with storage of its own** -- `make-string`, `make-array :element-type
+  'character`, a fill-pointer buffer, a producer's result once written -- renders once per
+  whole-string consumer, on wasm as on the JVM. jzon builds its keys and values so
+  (`make-array` + a fill loop) and compares each with its pool by `string=`: 206 renders a parse
+  above, ~18% of its time. The fix this representation allows: `_charvec_to_str`, having rendered
+  a SIMPLE vector whose rendered character count is `dims[0]`, leaves it in string form (data
+  slot the rendered string, `(flag . offset)` `(nil . 0)`, the cell's fields nulled by
+  `_vec_sync`); the store path above brings the vector back. It costs a writer that alternates
+  one store with one whole-string read an O(n) conversion per store, where it pays O(n) per read
+  today.
+- **The JVM**, every producer's result included.
+
 ### Cost shape
-Per flipped producer call the result is a boxed charvec instead of a `String`/substring.
-Whole-string consumers (`string=`, concatenate, intern, hash, print) render a charvec once per
-CALL -- bounded constant factors, nothing quadratic, because index sites read elements
-(`.kb/string-index-cost.md`) and `subseq`-of-charvec copies the slice. `position`/`find` no longer
-coerce the whole sequence to a list per call (`buildPositionScan`, `.kb/seq-coerce-runtime.md`),
-which is why tokenizer-shaped code got much faster with the flip.
+Index sites read elements or the string's cursor (`.kb/string-index-cost.md`) and `subseq` of a
+character vector copies the slice, so nothing here is quadratic. `position`/`find` do not coerce
+the sequence to a list (`buildPositionScan`, `.kb/seq-coerce-runtime.md`); `count`, `reduce`, a
+`:key` scan, `every`/`some` and `remove`/`substitute` still do, per call (`seqAsListForm`).
 
 ### Unfinished
 If `%schar-set-runtime` becomes hot (one call per character written in `make-string` fill loops),
@@ -263,6 +356,12 @@ the call -- NOT a return to inlining the rebuild.
   `#rowMajorAsetOnAStringLiteralAsAFirstClassCallIsStillAnError`.
 - `row-major-aref` place: ci-spec `row-major-aref-string-cross-backend`;
   `LispEvaluatorTest.rowMajorArefReadsAStringLikeAref` and the two compiler twins.
+- String form: ci-spec `string-identity-cross-backend` (a result read whole, written, read whole
+  again; its shape before and after a write; a view of it; `adjust-array` of it; a write of
+  another byte width) and `displaced-string-views-cross-backend` (a view of a literal);
+  `WasmLispCompilerIntegrationTest.compileAFlippedStringProducerResultHasWritableIdentity` (20,000
+  `string=` of a 65,537-character result under 200 M fuel, 46 M measured; a render per
+  comparison exhausts it).
 - Mutable identity: ci-spec `string-identity-cross-backend`;
   `LispEvaluatorTest.aFlippedStringProducerResultHasWritableIdentity`, and in both compiler tests
   `.compileAFlippedStringProducerResultHasWritableIdentity`,

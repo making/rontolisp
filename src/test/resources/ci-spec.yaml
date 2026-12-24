@@ -4416,12 +4416,10 @@ cases:
     sbcl: 'deviation: slot lookup matches the base slot name across packages (macros/slot-value.md)'
     source: |
       ;; rove's make-reporter names its class by INTERNING it: (make-instance
-      ;; (intern (format nil "~A-~A" style '#:reporter) package) ...). The compile
-      ;; paths carry no package registry at run time, so intern always builds the
-      ;; single-colon EXTERNAL spelling (CI-RCD:SPEC-REP) while the class is
-      ;; registered as CI-RCD::SPEC-REP -- every generated designator dispatch
-      ;; (make-instance, find-class, typep, subtypep, the condition-class arm of
-      ;; error) answers to both, so the class need not be exported.
+      ;; (intern (format nil "~A-~A" style '#:reporter) package) ...). The interned
+      ;; name is the class's own symbol, exported or not, which every generated
+      ;; designator dispatch (make-instance, find-class, typep, subtypep, the
+      ;; condition-class arm of error) compares with.
       (defpackage :ci-rcd (:use :cl))
       (in-package :ci-rcd)
       (defclass spec-rep () ((s :initarg :s)))
@@ -4638,6 +4636,24 @@ cases:
       (print (list 'car 'csq-none::car 'csq-home-symbol))
       (print (list (eq (read-from-string "cl:car") 'car) (eq (read-from-string "common-lisp-user::csq-home-symbol") 'csq-home-symbol)
                    (read-from-string "common-lisp:nil") (read-from-string "cl-user::t")))
+      ;; Under KEYWORD, which reads nothing but keywords, every other symbol is qualified.
+      (let ((*package* (find-package :keyword)))
+        (print '(car csq-home-symbol :kw nil t quote &optional csq-none::car #(cdr csq-home-symbol))))
+      (defun csq-under (package x) (let ((*package* package)) (print x)))
+      (defclass csq-home-class () ())
+      (defmethod print-object ((o csq-home-class) s) (print-unreadable-object (o s :type t) (prin1 (type-of o) s)))
+      (csq-under (find-package :keyword) (list (type-of 'car) (make-csq-home-struct :a 'car) (make-instance 'csq-home-class)))
+      ;; What no form spells is told cl's or cl-user's all the same.
+      (dolist (package (list (find-package :keyword) (find-package :csq-plain)))
+        (csq-under package (list (read-from-string "cddr") (intern "CSQ-UNSPELLED"))))
+      ;; A package made at run time reads what it uses and holds.
+      (csq-under (make-package "CSQ-MADE-NONE" :use nil) '(car csq-home-symbol :kw nil t csq-none::car))
+      (let ((made (make-package "CSQ-MADE" :use '(:cl))))
+        (csq-under made '(car cdr csq-home-symbol nil csq-none::car))
+        (shadow "CDR" made)
+        (import 'csq-home-symbol made)
+        (shadowing-import 'csq-none::car made)
+        (csq-under made '(cdr csq-home-symbol csq-none::car)))
       ;; A bit vector prints #*bits in a package of its own, as in cl-user.
       (in-package :csq-plain)
       (print (list #*101 (bit-and #*1100 #*1010)))
@@ -4666,6 +4682,13 @@ cases:
       (C:CAR CAR COMMON-LISP-USER::CSQ-HOME-SYMBOL)
       (CAR CSQ-NONE::CAR CSQ-HOME-SYMBOL)
       (T T NIL T)
+      (COMMON-LISP:CAR COMMON-LISP-USER::CSQ-HOME-SYMBOL :KW COMMON-LISP:NIL COMMON-LISP:T COMMON-LISP:QUOTE COMMON-LISP:&OPTIONAL CSQ-NONE::CAR #(COMMON-LISP:CDR COMMON-LISP-USER::CSQ-HOME-SYMBOL))
+      (COMMON-LISP:SYMBOL #S(COMMON-LISP-USER::CSQ-HOME-STRUCT :A COMMON-LISP:CAR) #<COMMON-LISP-USER::CSQ-HOME-CLASS COMMON-LISP-USER::CSQ-HOME-CLASS>)
+      (COMMON-LISP:CDDR COMMON-LISP-USER::CSQ-UNSPELLED)
+      (CDDR COMMON-LISP-USER::CSQ-UNSPELLED)
+      (COMMON-LISP:CAR COMMON-LISP-USER::CSQ-HOME-SYMBOL :KW COMMON-LISP:NIL COMMON-LISP:T CSQ-NONE::CAR)
+      (CAR CDR COMMON-LISP-USER::CSQ-HOME-SYMBOL NIL CSQ-NONE::CAR)
+      (COMMON-LISP:CDR CSQ-HOME-SYMBOL CAR)
       (#*101 #*1000)
   - name: expansion-time-read-homes-in-the-macro-package
     source: |
@@ -5276,6 +5299,8 @@ cases:
       (print (do-symbols (s :cl-user "ci-ds") (when (string= (symbol-name s) "CAR") (return :ci-found))))
       (print (do-external-symbols (s :cl "ci-de") (when (string= (symbol-name s) "CAR") (return :ci-found))))
       (print (do-all-symbols (s "ci-da")))
+      (print (list (multiple-value-list (do-symbols (s :keyword (floor 7 2)))) (multiple-value-list (do-all-symbols (s 5)))
+                   (multiple-value-list (do-external-symbols (s :cl) (return (values 1 2))))))
       (print (apropos "CAR" :cl))
     expected: |
       :CI-RPKG
@@ -5311,6 +5336,7 @@ cases:
       :CI-FOUND
       :CI-FOUND
       "ci-da"
+      ((3 1) (5) (1 2))
       CAR
       MAPCAR
       NIL
@@ -5822,10 +5848,14 @@ cases:
       (print (list (equal (funcall #'rontolisp:version) (rontolisp:version))
                    (stringp (getf (apply #'rontolisp:version nil) :version))))
       (print (mapcar #'rontolisp:json-stringify (mapcar #'rontolisp:json-parse (list "[1,2]" "\"a\""))))
+      ;; A call answers one value, whatever a form in front of it published.
+      (print (list (length (multiple-value-list (progn (values 8 9) (rontolisp:version))))
+                   (length (multiple-value-list (progn (values 8 9) (rontolisp:make-mutex))))))
     expected: |
       (:OK :OK :OK)
       (T T)
       ("[1,2]" "\"a\"")
+      (1 1)
   - name: future-combinators-signal-a-type-error-over-a-non-future
     sbcl: 'extension: the rontolisp package'
     # rontolisp:then, then*, catch and finally of a first argument that is no future are
@@ -10567,7 +10597,7 @@ cases:
         (let ((cube (linalg:reshape (linalg:arange 8) '(2 2 2))))
           (print (linalg:add cube 10))
           (print (linalg:sum cube))
-          (print (linalg:amax cube))
+          (print (multiple-value-list (progn (values 8 9) (linalg:amax cube))))
           (print (linalg:array-equal (linalg:flatten cube) (linalg:arange 8)))))
       (ci-linalg-rank-n)
     expected: |
@@ -10602,7 +10632,7 @@ cases:
       5.0
       #d(((10.0 11.0) (12.0 13.0)) ((14.0 15.0) (16.0 17.0)))
       28.0
-      7.0
+      (7.0)
       T
   # linalg numpy-style broadcasting: two arrays of different shapes align their
   # trailing axes, and an axis of extent 1 (or a missing leading axis) stretches
@@ -10932,7 +10962,9 @@ cases:
           (print (vec:mul a b))
           (print (vec:scale a 2))
           (print (vec:dot a b))
-          (print (vec:sum a)))
+          (print (vec:sum a))
+          ;; A kernel answers one value, whatever a form in front of it published.
+          (print (multiple-value-list (progn (values 8 9) (vec:dot a b)))))
         (print (vec:aref (vec:add #d(10.0 20.0) #d(1.0 2.0)) 1))
         (print (vec:length (vec:arange 5)))
         (print (vec:to-list (vec:arange 4)))
@@ -10953,6 +10985,7 @@ cases:
       #d(2.0 4.0 6.0)
       32.0
       6.0
+      (32.0)
       22.0
       5
       (0.0 1.0 2.0 3.0)
@@ -11532,7 +11565,7 @@ cases:
           (print (geom:centroid b))
           (print (geom:bounds-extent (geom:bounds b)))
           (print (geom:mesh-triangle-count b))
-          (print (length (geom:wireframe b)))
+          (print (mapcar #'length (multiple-value-list (progn (values 8 9) (geom:wireframe b)))))
           (print (eq (geom:mesh b) (geom:mesh b)))
           (print (array-element-type (geom:mesh b)))
           (print (array-element-type (geom:vertices-of b))))
@@ -11562,7 +11595,7 @@ cases:
       #f(0.0 0.0 0.0)
       #f(100.0 200.0 300.0)
       12
-      72
+      (72)
       T
       SINGLE-FLOAT
       SINGLE-FLOAT
@@ -16647,7 +16680,7 @@ cases:
       (A (1 B) :OTHER)
       (T (LIST :M 2 1 2) (LIST :M 3 1 3))
   - name: macrolet-compiler-macro-restart-case
-    sbcl: 'implementation-dependent: whether a compiler macro is applied (CLHS 3.2.2.1.3)'
+    sbcl: 'implementation-dependent: whether a compiler macro is applied (CLHS 3.2.2.1.3); SBCL takes no pattern after a macro''s &whole'
     source: |
       ;; macrolet: local macros expanded away (compile path via UserMacroExpander,
       ;; interpreter natively); the body's calls to the locals are expanded.
@@ -16661,6 +16694,9 @@ cases:
         (macrolet ((ci-mklist (&rest xs) `(list ,@xs)))
           (ci-mklist n (* n n))))
       (print (ci-in-body 4))
+      ;; a pattern in &whole's place (CLHS 3.4.4.1), which SBCL refuses here.
+      (print (list (macrolet ((m (&whole (n a) b) `'(,n ,a ,b))) (m 1))
+                   (eval '(macrolet ((m (&whole (n (a b)) &rest (c)) `(list ',n ,a ,b ',c))) (m (1 2))))))
       ;; define-compiler-macro: rewrites the call sites of the function it names.
       (defun ci-myinc (x) (+ x 1))
       (define-compiler-macro ci-myinc (x) `(+ ,x 100))
@@ -16711,6 +16747,7 @@ cases:
       35
       10
       (4 16)
+      ((M 1 1) (M 1 2 (1 2)))
       110
       9
       T
@@ -16894,6 +16931,40 @@ cases:
       (print (multiple-value-list (block b (return-from b (values 1 2)))))
       (print (multiple-value-list (catch 'c (throw 'c (values 1 2)))))
       (print (multiple-value-list (dolist (x '(1 2)) (when (= x 2) (return (values x 9))))))
+      ; An operator that answers one value hands on nothing a form before it
+      ; published, as a consumer's producer or as a tail: prints those that do.
+      (defmacro ci-svc-extra (&rest forms)
+        `(print (append ,@(mapcar (lambda (form)
+                                    `(let ((p (multiple-value-list (progn (values 8 9) ,form)))
+                                           (f (multiple-value-list (funcall (lambda () (values 8 9) ,form)))))
+                                       (if (or (cdr p) (cdr f)) (list ',(if (consp form) (car form) form)) nil)))
+                                  forms))))
+      (define-symbol-macro ci-svc-gs (values 1 2))
+      (ci-svc-extra (cadr '(1 2)) (cddr '(1 2)) (caddr '(1 2 3)) (cdddr '(1 2 3)) (caar '((1)))
+                    (complement #'car) (documentation 'car 'function) (format nil "abc")
+                    (make-condition 'error) (make-sequence 'list 1) (slot-exists-p 1 'a) (typep 1 'integer)
+                    (concatenate 'string "ab" "cd") (string-upcase "abc") (subseq "abc" 1)
+                    (dotimes (i 1) (values 8 9) (return)) (block b (values 8 9) (return-from b))
+                    (restart-bind ((r (lambda () 1))) (values 8 9) 3)
+                    (with-output-to-string (s (make-array 0 :element-type 'character :fill-pointer t :adjustable t))
+                      (values 8 9) 3)
+                    (list ci-svc-gs) (symbol-macrolet ((s (values 1 2))) (list s))
+                    (with-accessors ((s ci-svc-two1)) 1 (list s)) (eval '(when (values t 2))))
+      ; A symbol macro's expansion, a restart's clause, setf of a values place, a
+      ; symbol loop and time answer every value.
+      (ci-svc-p ci-svc-gs (funcall (lambda () ci-svc-gs)) (symbol-macrolet ((s (values 1 2))) s)
+                (with-accessors ((s ci-svc-two1)) 1 s)
+                (restart-case (invoke-restart 'r 1) (r (x) (values x 2)))
+                (with-simple-restart (r "r") (invoke-restart 'r))
+                (let (a b) (setf (values a b) (floor 7 2))) (setf (values) (floor 7 2))
+                (do-external-symbols (s :cl-user (values 1 2))) (do-all-symbols (s) (return (values 2 (symbolp s))))
+                (with-output-to-string (*standard-output* (make-array 0 :element-type 'character :fill-pointer t :adjustable t))
+                  (let ((*trace-output* *standard-output*)) (time (floor 7 2)))))
+      ; A key or a variable named as an exit is none.
+      (print (list (case 'throw ((return throw) 1) (t 2)) (let ((return 5)) (list return))
+                   (funcall (lambda (throw a) (list throw a)) 3 4)
+                   (multiple-value-bind (return z) (values 5 6) (list return z))
+                   (prog (return) (setq return 3) (return return))))
     expected: |
       ((1 T) (3 1) (1 T) (1 T) (1 T) (1 T) (1 T) (1 T) (3 1) (1 T) (1 T) (1 T) (3 1) (1 T) (1 T) (1 T))
       (6)
@@ -16935,6 +17006,9 @@ cases:
       (1 2)
       (1 2)
       (2 9)
+      NIL
+      ((1 2) (1 2) (1 2) (1 6) (1 2) (NIL T) (3 1) NIL (1 2) (2 T) (3 1))
+      (1 (5) (3 4) (5 6) 3)
   - name: a-cleanup-a-return-from-runs-is-outside-every-handler-it-left
     source: |
       ; A return-from leaving an unwind-protect runs the cleanup once, outside the
@@ -17311,6 +17385,16 @@ cases:
       (defmacro ci-db-fixup (a (() &body normal) &optional ((() &body circular) '(())))
         `(list ,a ,@normal ,@circular))
       (print (list (ci-db-fixup 1 (() 2)) (ci-db-fixup 1 (() 2) (() 3 4))))
+      ;; A pattern in &whole's place, and a dotted macro lambda list; a default form
+      ;; reads the &whole parameter.
+      (print (list (destructuring-bind (&whole (a . b) c . d) '(1 . 2) (list a b c d))
+                   (destructuring-bind (a (&whole (b &optional (c 9)) d)) '(1 (2)) (list a b c d))
+                   (destructuring-bind (&whole () &rest r) '() r)
+                   (handler-case (destructuring-bind (&whole (a b) &rest r) '(1) (list a b r)) (error () :e))))
+      (defmacro ci-db-dotted (&whole w a &environment e . b) (declare (ignore e)) `'(,a ,(car w) ,b))
+      (print (list (ci-db-dotted 1 2 3)
+                   (macrolet ((m (a . b) `'(,a ,b))) (m 1 2 3))
+                   (macrolet ((m (&whole w &optional (x (car w))) `'(,w ,x))) (m))))
     expected: |
       10
       (1 10 NIL)
@@ -17333,6 +17417,8 @@ cases:
       (1 2 1)
       (1 7)
       ((1 2) (1 2 3 4))
+      ((1 2 1 2) (1 2 9 2) NIL :E)
+      ((1 CI-DB-DOTTED (2 3)) (1 (2 3)) ((M) M))
   # An element past a destructuring pattern is the surplus-argument program-error
   # (LispMacroExpander.destructuringBindings, LambdaLists.destructuringSurplusCheck).
   - name: destructuring-bind-surplus-elements-signal-program-error
@@ -17795,7 +17881,7 @@ cases:
       ;; string / symbol-name do -- the compiled backends used to drop only a
       ;; LEADING keyword colon, so (string-downcase 'pkg::test) kept "pkg::".
       ;; sxql renders a column name with that call (mito's migration DDL).
-      (defpackage :sym-api-other (:use :cl))
+      (defpackage :sym-api-other (:use :cl) (:export #:grade #:octet #:*rate* #:twice #:put))
       (print (list (string-downcase 'sym-api-other::test)
                    (string-upcase 'sym-api-other::test)
                    (string-capitalize 'sym-api-other::test)
@@ -17847,6 +17933,34 @@ cases:
       (print (funcall (fdefinition (list 'setf (intern "SYM-API-OTHER:PLACE-OF"))) 1 2))
       (setf (symbol-function (intern "SYM-API-OTHER:FN-OF")) (lambda (x) (list :fn-of-new x)))
       (print (list (sym-api-other::fn-of 3) (funcall 'sym-api-other::fn-of 4)))
+      ;; So is a variable's, a datum's and a class's, which every class designator takes,
+      ;; and an exported symbol, with its two colons, is the one of one colon.
+      (defvar sym-api-other::*unit* 7)
+      (defvar sym-api-other:*rate* 3)
+      (defun sym-api-other:twice (x) (* 2 x))
+      (defun (setf sym-api-other:put) (value x) (list :put value x))
+      (defclass sym-api-other::shape () ((side :initarg :side)))
+      (defstruct (sym-api-other::pin (:constructor sym-api-pin)) tip)
+      (define-condition sym-api-other::trouble (error) ((why :initarg :why :reader sym-api-why)))
+      (deftype sym-api-other::small () '(integer 0 9))
+      (deftype sym-api-other:grade () '(integer 0 9))
+      (deftype sym-api-other:octet () '(unsigned-byte 8))
+      (destructuring-bind (unit datum shape pin trouble small grade octet rate twice put)
+          (mapcar (lambda (name) (intern (concatenate 'string "SYM-API-OTHER:" name)))
+                  '("*UNIT*" "DATUM" "SHAPE" "PIN" "TROUBLE" "SMALL" "GRADE" ":OCTET" ":*RATE*" ":TWICE"
+                    ":PUT"))
+        (print (list unit datum shape pin trouble small grade octet rate twice))
+        (print (list (boundp unit) (symbol-value unit) (progn (set unit 8) sym-api-other::*unit*)
+                     (progv (list unit) '(9) (symbol-value 'sym-api-other::*unit*))
+                     (assoc datum '((sym-api-other::datum . 1))) (eq shape 'sym-api-other::shape)))
+        (print (list (type-of (make-instance shape)) (class-name (find-class shape))
+                     (typep (make-instance 'sym-api-other::shape) shape) (typep (sym-api-pin) pin)
+                     (handler-case (error trouble :why 5) (sym-api-other::trouble (c) (sym-api-why c)))
+                     (type-of (make-condition trouble)) (subtypep trouble 'error)
+                     (typep 4 small) (typep 4 grade)
+                     (array-element-type (make-array 1 :element-type octet))))
+        (print (list (symbol-value rate) (funcall twice 4)
+                     (funcall (fdefinition (list 'setf put)) 1 2))))
     expected: |
       "FOO"
       "BAR"
@@ -17894,6 +18008,10 @@ cases:
       (T T)
       (:PLACE-OF 1 2)
       ((:FN-OF-NEW 3) (:FN-OF-NEW 4))
+      (SYM-API-OTHER::*UNIT* SYM-API-OTHER::DATUM SYM-API-OTHER::SHAPE SYM-API-OTHER::PIN SYM-API-OTHER::TROUBLE SYM-API-OTHER::SMALL SYM-API-OTHER:GRADE SYM-API-OTHER:OCTET SYM-API-OTHER:*RATE* SYM-API-OTHER:TWICE)
+      (T 7 8 9 (SYM-API-OTHER::DATUM . 1) T)
+      (SYM-API-OTHER::SHAPE SYM-API-OTHER::SHAPE T T 5 SYM-API-OTHER::TROUBLE T T T (UNSIGNED-BYTE 8))
+      (3 8 (:PUT 1 2))
   - name: macroexpand-of-iteration-answers-standard-operators
     source: |
       ;; A code walker (arnesi's) knows block and tagbody and has to meet the block a
@@ -17982,9 +18100,9 @@ cases:
       (("IF" T T T IF) ("OR" T T T OR) ("WHEN" T T T WHEN) ("MFP-MAC" T T T MFP-MAC))
       (T NIL)
   # A (setf (macro-function ...)) no top-level form leaves is a write the program runs.
-  # The compile paths have expanded every call by then, so this reads the write through
-  # macro-function and macroexpand, never by a call. SBCL 2.2.9 agrees but for the words
-  # of the refusals.
+  # The compile paths have expanded every call of its code by then, so this reads the
+  # write through macro-function, macroexpand and the calls eval runs. SBCL 2.2.9 agrees
+  # but for the words of the refusals and a (setf symbol-function), which leaves its macro.
   - name: setf-macro-function-at-run-time
     sbcl: 'implementation-dependent: report text; redefining a CL macro-function is undefined (SBCL package lock)'
     source: |
@@ -18061,6 +18179,27 @@ cases:
       (print (cw-refusal 'car #'cw-listing))
       (print (cw-refusal 'when #'cw-listing))
       (print (macro-function 'cw-bad))
+      ;; A form eval runs expands through the write, the function of a macro only the
+      ;; compile knew under its new name too; the environment subform evaluates in place
+      ;; order; a function stored under the name replaces the macro.
+      (defun cw-eval (form)
+        (handler-case (eval form) (undefined-function (c) (cell-error-name c))))
+      (print (cw-eval (list 'cw-walked)))
+      (cw-install 'cw-lengthy (macro-function 'cw-long))
+      (cw-install 'cw-when (macro-function 'when))
+      (print (list (cw-eval (list 'cw-lengthy 7)) (cw-eval (list 'cw-when 1 2 3))))
+      (print (cw-eval '(setf (macro-function 'cw-evaluated)
+                             (lambda (form env) (declare (ignore env)) (list 'quote form)))))
+      (print (cw-eval '(cw-evaluated 1)))
+      (let ((order nil))
+        (setf (macro-function (progn (push :name order) 'cw-ordered)
+                              (progn (push :environment order) nil))
+              (progn (push :function order) #'cw-listing))
+        (print (list (reverse order) (cw-eval (list 'cw-ordered 1 2)))))
+      (print (list (fboundp 'cw-ordered) (fmakunbound 'cw-ordered) (fboundp 'cw-ordered)
+                   (macro-function 'cw-ordered) (cw-eval (list 'cw-ordered 1 2))))
+      (print (cw-eval '(setf (symbol-function 'cw-evaluated) (lambda (x) (list :function x)))))
+      (print (list (macro-function 'cw-evaluated) (cw-eval (list 'cw-evaluated 1))))
     expected: |
       NIL
       (T T)
@@ -18085,6 +18224,14 @@ cases:
       (:ERROR "setf MACRO-FUNCTION cannot redefine the standard operator CAR")
       (:ERROR "setf MACRO-FUNCTION cannot redefine the standard operator WHEN")
       NIL
+      41
+      ((:LONG 7) 3)
+      #<lambda>
+      (CW-EVALUATED 1)
+      ((:NAME :ENVIRONMENT :FUNCTION) (1 2))
+      (T CW-ORDERED NIL NIL CW-ORDERED)
+      #<lambda>
+      (NIL (:FUNCTION 1))
   - name: setf-symbol-function-and-fdefinition
     sbcl: 'implementation-dependent: fboundp returns a generalized boolean'
     source: |
@@ -22006,6 +22153,40 @@ cases:
       (defstruct %sid-pt x)
       (defmethod print-object ((p %sid-pt) s) (format s "<pt ~a>" (%sid-pt-x p)))
       (print (let* ((s (princ-to-string (make-%sid-pt :x 7))) (a s)) (setf (char s 0) #\[) (list s a)))
+      ;; What a producer answered is read whole, written and read whole again: the
+      ;; second reading is of what the write left. The compiled wasm backends hold it
+      ;; as the string it was made of until that write
+      ;; (.kb/string-write-runtime.md, "String form").
+      (defun %sid-rw (s)
+        (let ((before (list (string= s "abcdef") (equal s "abcdef") (length s))))
+          (setf (char s 5) #\!)
+          (list before (string= s "abcde!") (search "e!" s)
+                (progn (setf (aref s 0) #\?) (princ-to-string s)) s)))
+      (print (list (%sid-rw (subseq "xabcdefx" 1 7)) (%sid-rw (concatenate 'string "abc" "def"))))
+      (print (list (%sid-rw (string-downcase "ABCDEF")) (%sid-rw (format nil "~a~a" "abc" "def"))))
+      ;; It is a simple string, displaced to nothing, before a write and after.
+      (defun %sid-shape (s)
+        (list (simple-string-p s) (adjustable-array-p s) (array-has-fill-pointer-p s)
+              (multiple-value-list (array-displacement s)) (array-dimensions s)))
+      (print (let ((s (string-upcase "abc")))
+               (list (%sid-shape s) (progn (setf (char s 1) #\-) (%sid-shape s)) s)))
+      ;; A view of it is displaced to IT, and each writes through to the other.
+      (print (let* ((s (concatenate 'string "hello" " world"))
+                    (v (make-array 5 :element-type 'character :displaced-to s
+                                     :displaced-index-offset 6)))
+               (list (eq (array-displacement v) s)
+                     (progn (setf (char v 0) #\W) (copy-seq s))
+                     (progn (setf (char s 10) #\D) (copy-seq v))
+                     (eq (array-displacement v) s) (simple-string-p s))))
+      ;; adjust-array answers a copy of it, of its element type, and leaves it.
+      (print (let* ((s (string-upcase "abc")) (a (adjust-array s 5 :initial-element #\z)))
+               (list s a (eq s a) (array-element-type a))))
+      ;; A write of a character of another width in its encoding.
+      (print (let* ((s (concatenate 'string "日本語" "text")) (c (copy-seq s)))
+               (setf (char c 1) #\x)
+               (setf (char c 4) #\語)
+               (list c s (length c) (string= c s) (char-code (char c 2))
+                     (position #\t c :from-end t))))
     expected: |
       ("Xbcdef" "Xbcdef")
       ("Zello" "Zello")
@@ -22036,6 +22217,12 @@ cases:
       "zzz"
       "QAR"
       ("[pt 7>" "[pt 7>")
+      (((T T 6) T 4 "?bcde!" "?bcde!") ((T T 6) T 4 "?bcde!" "?bcde!"))
+      (((T T 6) T 4 "?bcde!" "?bcde!") ((T T 6) T 4 "?bcde!" "?bcde!"))
+      ((T NIL NIL (NIL 0) (3)) (T NIL NIL (NIL 0) (3)) "A-C")
+      (T "hello World" "WorlD" T T)
+      ("ABC" "ABCzz" NIL CHARACTER)
+      ("日x語t語xt" "日本語text" 7 NIL 35486 6)
   - name: string-case-ops-full-unicode
     source: |
       ;; string-upcase / string-downcase / string-capitalize are defined by CLHS
@@ -23727,6 +23914,29 @@ cases:
       (defmethod dmc-o ((x dmc-a)) (list :a (call-next-method)))
       (defmethod dmc-o ((x dmc-st)) (list :st (call-next-method)))
       (print (list (dmc-o (make-instance 'dmc-a)) (dmc-o (make-dmc-st))))
+      ;; Below the top level: a generic function of the same form selects it, and its
+      ;; forms see what the binding around the definition holds.
+      (defmacro dmc-guarded (&body body)
+        `(eval-when (:load-toplevel :compile-toplevel :execute)
+           (handler-case (progn ,@body) (error (c) (princ c) nil))))
+      (dmc-guarded
+        (defvar *dmc-times* (define-method-combination dmc-times :operator *))
+        (defgeneric dmc-m (x) (:method-combination dmc-times))
+        (defmethod dmc-m dmc-times ((x integer)) 2)
+        (defmethod dmc-m dmc-times ((x number)) 3))
+      (dmc-guarded
+        (defparameter *dmc-last*
+          (let ((order :most-specific-last))
+            (define-method-combination dmc-last (&optional (tag :none)) ((methods * :order order))
+              `(list ,tag ,@(mapcar (lambda (m) `(call-method ,m)) methods)))))
+        (defgeneric dmc-u (x) (:method-combination dmc-last)))
+      (let ((name "closed"))
+        (define-method-combination dmc-named () ((methods *)) `(list ,name (call-method ,(first methods)))))
+      (defgeneric dmc-v (x) (:method-combination dmc-named))
+      (defmethod dmc-u ((x integer)) :integer)
+      (defmethod dmc-u ((x number)) :number)
+      (defmethod dmc-v (x) x)
+      (print (list *dmc-times* (dmc-m 1) (dmc-m 1.5) *dmc-last* (dmc-u 1) (dmc-v 1)))
     expected: |
       ((22 9) (:AROUND-A :A :AFTER-A))
       ((230 105) (:AROUND-C :AROUND-A :BEFORE-B :A :B :AFTER-A :AFTER-B))
@@ -23745,6 +23955,7 @@ cases:
       ((:NULL :SYMBOL) :SYMBOL)
       (:INTEGER :BEFORE-NUMBER)
       ((:A :STANDARD-OBJECT) (:ST :STRUCTURE-OBJECT))
+      (DMC-TIMES 6 3 DMC-LAST (:NONE :NUMBER :INTEGER) ("closed" 1))
   - name: built-in-class-is-a-metaclass
     sbcl: 'extension: bundled library (closer-mop)'
     source: |
@@ -26296,7 +26507,11 @@ cases:
     # RUNTIME load -- a top-level one is spliced by the compile-path inliner.
     # The success case rides along: a runtime load of a file the program just
     # wrote answers t and evaluates its forms -- three backends used to answer
-    # the integer 1 here.
+    # the integer 1 here -- with *load-pathname* the file's.
+    # A stream is a source too: its forms run one by one, so those before an error
+    # did, it stays open at its end, and what a form leaves in *package* ends with the
+    # load; *load-pathname* is what a file stream was opened with and nil otherwise.
+    # A keyword load does not take is a program-error unless :allow-other-keys is true.
     source: |
       (defun lopt-wr (path text dir ie)
         (with-open-file (out path :direction dir :if-exists ie) (write-string text out)))
@@ -26309,14 +26524,39 @@ cases:
       (print (lopt-rd "lopt.dat" 'character))
       (print (lopt-rd1 "lopt.dat" (list 'unsigned-byte 8)))
       (print (load "lopt-no-such.lisp" :if-does-not-exist nil))
-      (lopt-wr "lopt-ok.lisp" "(print 'lopt-loaded)" :output :supersede)
+      (defun lopt-file () (and *load-pathname* (file-namestring *load-pathname*)))
+      (lopt-wr "lopt-ok.lisp" "(print (list 'lopt-loaded (lopt-file)))" :output :supersede)
       (print (load "lopt-ok.lisp"))
+      (defun lopt-ld (text &rest options)
+        (with-input-from-string (s text) (apply #'load s :allow-other-keys t options)))
+      (print (lopt-ld "(defun lopt-f () (list 'good (lopt-file))) (print (lopt-f))" :bogus 1))
+      (lopt-ld "(print (car (lopt-f)))")
+      (defun lopt-ld-open (path)
+        (with-open-file (in path) (list (load in :if-does-not-exist nil) (read in nil :end))))
+      (print (lopt-ld-open "lopt-ok.lisp"))
+      (print (handler-case (lopt-ld "(print :ran) (car 1) (print :never)") (type-error () :type-error)))
+      (print (handler-case (lopt-ld "(print :ran) (print") ((or end-of-file reader-error) () :unreadable)))
+      (print (list (lopt-ld "(setq *package* (find-package :keyword))") (eq *package* (find-package :keyword))))
+      (print (handler-case (load "lopt-ok.lisp" :bogus 1) (program-error () :program-error)))
+      (print (handler-case (funcall #'load "lopt-ok.lisp" :bogus 1) (program-error () :program-error)))
     expected: |
       "onetwo"
       111
       NIL
-      LOPT-LOADED
+      (LOPT-LOADED "lopt-ok.lisp")
       T
+      (GOOD NIL)
+      T
+      GOOD
+      (LOPT-LOADED "lopt-ok.lisp")
+      (T :END)
+      :RAN
+      :TYPE-ERROR
+      :RAN
+      :UNREADABLE
+      (T NIL)
+      :PROGRAM-ERROR
+      :PROGRAM-ERROR
 
   - name: string-designators
     # CL coerces a string DESIGNATOR -- a string, a symbol (nil and t are
@@ -34476,13 +34716,23 @@ cases:
       (1 2)
       (1 2 3)
       (99 T)
-  - name: restart-case-normal-completion-returns-primary-values
+  - name: restart-case-returns-the-values-of-its-form-or-clause
     source: |
       (print (restart-case (+ 1 2) (retry () :retried)))
       (print (multiple-value-list (restart-case (values 1 2) (retry () nil))))
+      (defun rcv-clause () (restart-case (invoke-restart 'foo) (foo () :report "Foo" (floor 7 2))))
+      (defun rcv-one () (restart-case (invoke-restart 'foo (values 1 2)) (foo (x) x)))
+      (defun rcv-none () (restart-case (progn (values 1 2) (invoke-restart 'foo)) (foo ())))
+      (defun rcv-bind () (restart-bind ((foo (lambda () 1))) (floor 7 2)))
+      (print (list (multiple-value-list (rcv-clause)) (multiple-value-list (rcv-one)) (multiple-value-list (rcv-none))
+                   (multiple-value-list (rcv-bind))
+                   (multiple-value-list (restart-case (invoke-restart 'foo) (foo () (floor 7 2))))
+                   (multiple-value-list (restart-bind ((foo (lambda () (values 1 2)))) (invoke-restart 'foo)))
+                   (multiple-value-list (with-simple-restart (foo "Foo") (list 1)))))
     expected: |
       3
       (1 2)
+      ((3 1) (1) (NIL) (3 1) (3 1) (1 2) ((1)))
   - name: handler-bind-invokes-keyword-restart-across-functions
     source: |
       (defun rs-f ()
@@ -34661,8 +34911,16 @@ cases:
     source: |
       (print (handler-bind ((error (lambda (c) (invoke-restart 'skip))))
                (multiple-value-list (with-simple-restart (skip "Skip it") (error "x")))))
+      ;; A restart named nil is an anonymous one, reached through compute-restarts.
+      (print (list (multiple-value-list (with-simple-restart (nil "") (invoke-restart (first (compute-restarts)))))
+                   (restart-case (loop for nil from 1 to 3 for r in (compute-restarts) collect (restart-name r))
+                     (foo () 1) (nil () :report "Anonymous" 2) (t () 3))
+                   (restart-case (invoke-restart 't 7) (t (x) (list :got x)))
+                   (restart-bind ((nil (lambda (x) (list :bound x)) :report-function (lambda (s) (princ "Anon" s))))
+                     (invoke-restart (first (compute-restarts)) 4))))
     expected: |
       (NIL T)
+      ((NIL T) (FOO NIL T) (:GOT 7) (:BOUND 4))
   - name: signal-runs-handler-bind-handlers-and-returns-nil
     source: |
       (print (let ((log nil))
@@ -35069,6 +35327,15 @@ cases:
   # :internal/:external in it -- the compiled walk once answered cl's NIL as present.
   - name: loop-being-symbols
     source: |
+      (defpackage :ci-lbs (:use) (:export #:a #:b))
+      ;; a walk that names no package takes the current one (CLHS 6.1.2.1.7).
+      (let ((*package* (find-package :ci-lbs)))
+        (print (list (loop for s being the symbols count s)
+                     (loop for s being each external-symbol count s)
+                     (loop for s being each present-symbol count s)
+                     (eval '(list (loop for s being the symbols count s)
+                                  (loop for s being each external-symbol count s)
+                                  (loop for s being each present-symbol count s))))))
       (let ((ext (loop for s being the external-symbols of :cl collect s))
             (present (loop for s being each present-symbols in :cl-user collect s)))
         (print (list (and (member 'car ext) t) (and (member 'loop ext) t)
@@ -35077,6 +35344,7 @@ cases:
                       present))
         (print (= (loop for s being each present-symbols in :cl-user count s) (length present))))
     expected: |
+      (2 2 2 (2 2 2))
       (T T T)
       T
       T
@@ -35201,6 +35469,16 @@ cases:
       (print (loop for (a b) in '((1 2) (3 4) (5 6)) collect (+ a b)))
       (print (loop for (a b) = '(1 2) then (list b (+ a b)) repeat 5 collect a))
       (print (loop with (x y) = '(10 20) repeat 1 collect (+ x y)))
+      (print (list (loop for (a (b nil . c)) across #((1 (2 0 . 3)) (4 (5 0 . 6))) collect (list a b c))
+                   (loop for (a b) across (vector) finally (return (list a b)))
+                   (loop for i from 0 and (a) across #((1) (2)) collect (list i a))))
+      ;; A walk's plain variable ends at nil, a pattern's variables at the last entry.
+      (print (let ((h (make-hash-table :test 'equal)))
+               (setf (gethash '(k1 . k2) h) '(v1 . v2))
+               (list (loop for (a . b) being the hash-keys of h using (hash-value (c . d)) collect (list a b c d))
+                     (loop for (nil . b) being each hash-value of h collect b)
+                     (loop for k being the hash-keys of h using (hash-value (nil . d)) finally (return (list k d)))
+                     (mapcar #'funcall (loop for (a) being the hash-keys of h collect (lambda () a))))))
       ;; A pattern's head naming a macro or a local function is still a variable
       ;; (parenscript's `var`).
       (defmacro lpd-var (name &optional value) `(defparameter ,name ,value))
@@ -35215,6 +35493,8 @@ cases:
       (3 7 11)
       (1 2 3 5 8)
       (30)
+      (((1 2 3) (4 5 6)) (NIL NIL) ((0 1) (1 2)))
+      (((K1 K2 V1 V2)) (V2) (NIL V2) (K1))
       ((A 1) (B B))
       ((1 2 20) (3 4 40))
   - name: substitute-as-function-value
@@ -37199,11 +37479,44 @@ cases:
       (ncd-install)
       (when *ncd-on* (defclass ncd-later () ()))
       (print (list (ncd-show "s") (class-name (find-class 'ncd-later))))
+      ;; What a definition evaluates later -- an initform, a default initarg, a
+      ;; report, a constructor's default -- sees the variables and functions bound
+      ;; around it, and what a later run of the definition binds.
+      (defvar *ncd-set* nil)
+      (defvar *ncd-shared* 0)
+      (let ((x 7) (n 0))
+        (flet ((next () (incf n)) (say (c s) (format s "~A of ~A" (ncd-n c) x)))
+          (setq *ncd-set* (lambda (v) (setq x v)))
+          (defclass ncd-reads (ncd-base)
+            ((x :initform x) (n :initform (next) :reader ncd-n) (next :initform #'next :reader ncd-next)
+             (d :initarg :d :reader ncd-d))
+            (:default-initargs :d (list x (next))))
+          (define-condition ncd-reports (error) ((n :initform (next) :reader ncd-n)) (:report say))))
+      (print (let ((o (make-instance 'ncd-reads)) (raw (allocate-instance (find-class 'ncd-reads))))
+               (funcall *ncd-set* 8)
+               (shared-initialize raw '(x n))
+               (list (ncd-x o) (ncd-n o) (ncd-d o) (funcall (ncd-next o)) (ncd-x raw) (ncd-n raw)
+                     (handler-case (error 'ncd-reports) (ncd-reports (c) (princ-to-string c))))))
+      (defun ncd-define (n)
+        (defclass ncd-counts ()
+          ((all :allocation :class :initform (progn (incf *ncd-shared*) n) :reader ncd-all)
+           (own :initform (* n n) :reader ncd-own)))
+        (let ((o (make-instance 'ncd-counts))) (list (ncd-all o) (ncd-own o))))
+      (print (list (ncd-define 3) (ncd-define 4) *ncd-shared*))
+      (let ((k 5))
+        (flet ((tag (o s) (format s "<~A ~A>" k (ncd-s-b o))))
+          (defstruct (ncd-s (:constructor ncd-boa (a &optional (b (list a k) given) &aux (d (list b given))))
+                            (:constructor make-ncd-s) (:print-object tag))
+            a (b (incf k)) d (e k))))
+      (print (list (ncd-boa 1) (ncd-s-d (ncd-boa 1)) (make-ncd-s) (ncd-s-e (make-ncd-s :b 0)) (make-ncd-s :b 1)))
     expected: |
       (NIL NIL)
       ((0) 10 (1 20) NIL NCD-VALUED)
       (:BECAUSE (:BASE 10) (:EQL :NCD-TAG) :NO-METHOD :NOT-YET)
       ((:STRING "s") NCD-LATER)
+      (7 2 (7 1) 4 8 3 "5 of 8")
+      ((3 9) (3 16) 1)
+      (<6 (1 5)> ((1 5) NIL) <6 6> 6 <6 1>)
   - name: literal-forms-handed-to-eval-or-compile-are-compiled-ahead
     source: |
       ;; A literal form handed to eval that the compiled eval cannot run, and a literal
@@ -37300,6 +37613,40 @@ cases:
             do (eval `(uem-deftest ,name ,form ,value)))
       (print (list (mapcar #'funcall '(uem-t1 uem-t2 uem-t3)) (reverse *uem-results*)))
       (print (handler-case (eval (list 'uem-none 1)) (undefined-function (c) (cell-error-name c))))
+      ;; So does a macro defined when the program runs -- below the top level, closing over
+      ;; what is bound there, by an eval'd defmacro, over one of the program -- in the forms
+      ;; evaluated after it, until fmakunbound ends it.
+      (defun uem-try (form)
+        (handler-case (multiple-value-list (eval form))
+          (undefined-function (c) (list :undefined (cell-error-name c)))
+          (error () :error)))
+      (defun uem-define (count)
+        (let ((base (* count 10)))
+          (defmacro uem-nested (x &optional (y base)) "doc" `(list :nested ,x ,y))))
+      (print (uem-define 4))
+      (print (mapcar #'uem-try '((uem-nested 1) (uem-nested 1 2) (uem-nested) (uem-late 1))))
+      (print (uem-try '(defmacro uem-late ((a . b) &key (c a)) (list 'list a (cons 'list b) c))))
+      (print (mapcar #'uem-try '((uem-late (1 2 3)) (uem-late (1) :c 5) (macroexpand-1 '(uem-late (1 2))))))
+      (print (uem-try '(defmacro uem-m (x) (list 'list :again x))))
+      (print (list (eval (list 'uem-m 5)) (functionp (macro-function 'uem-late))))
+      (print (and (fboundp 'uem-late) t))
+      (print (list (fmakunbound 'uem-late) (fboundp 'uem-late) (uem-try (list 'uem-late 1))))
+      (print (uem-try '(define-modify-macro uem-appendf (&rest lists) append)))
+      (print (uem-try '(let ((c (list 1))) (uem-appendf c (list 2) (list 3)) c)))
+      (print (uem-try '(define-compiler-macro uem-helper (x) (list '* x 10))))
+      (print (uem-try '(funcall (compiler-macro-function 'uem-helper) '(uem-helper 3) nil)))
+      ;; A place that is a macro call is its expansion; one read and stored evaluates its
+      ;; subforms once.
+      (defmacro uem-second (x) `(cadr ,x))
+      (print (uem-try '(let ((c (list 1 2)) (n 0))
+                        (setf (uem-second c) 5)
+                        (incf (uem-second (progn (incf n) c)))
+                        (rotatef (car c) (uem-second c))
+                        (list c n))))
+      (print (uem-try '(macrolet ((third-of (x) `(nth 2 ,x)))
+                        (let ((c (list 1 2 3))) (setf (third-of c) :local) c))))
+      (print (uem-try '(progn (setf (symbol-value '*uem-results*) :stored) *uem-results*)))
+      (print *uem-results*)
     expected: |
       (:M 5)
       (:M 6)
@@ -37313,6 +37660,22 @@ cases:
       3
       (((3) ((1)) (2)) ((UEM-T1 T) (UEM-T2 T) (UEM-T3 NIL)))
       UEM-NONE
+      UEM-NESTED
+      (((:NESTED 1 40)) ((:NESTED 1 2)) :ERROR (:UNDEFINED UEM-LATE))
+      (UEM-LATE)
+      (((1 (2 3) 1)) ((1 NIL 5)) ((LIST 1 (LIST 2) 1) T))
+      (UEM-M)
+      ((:AGAIN 5) T)
+      T
+      (UEM-LATE NIL (:UNDEFINED UEM-LATE))
+      (UEM-APPENDF)
+      ((1 2 3))
+      (UEM-HELPER)
+      ((* 3 10))
+      (((6 1) 1))
+      ((1 2 :LOCAL))
+      (:STORED)
+      :STORED
   - name: defvar-below-the-top-level-binds-only-while-unbound
     source: |
       ;; A defvar binds only while its variable is unbound: below the top level (a
@@ -39929,6 +40292,11 @@ cases:
       (print (eval '(loop :for x :in '(1 2) :collect x)))
       (print (eval '(let ((h (make-hash-table))) (setf (gethash 1 h) 2) (loop for k being the hash-keys of h using (hash-value v) collect (list k v)))))
       (print (eval '(let ((h (make-hash-table))) (setf (gethash 1 h) 2) (loop for v being each hash-value in h collect v))))
+      (print (eval '(let ((h (make-hash-table))) (setf (gethash 1 h) '(2 . 3))
+                      (loop for k being the hash-keys of h using (hash-value (a . b)) finally (return (list k a b))))))
+      (print (eval '(let ((h (make-hash-table))) (setf (gethash 1 h) '(2 . 3))
+                      (loop for (nil . b) being the hash-values of h collect b))))
+      (print (eval '(loop for (a (b)) across (vector '(1 (2)) '(3 (4))) collect (list a b))))
       (print (eval '(loop for s being the external-symbols of "COMMON-LISP" thereis (eq s 'car))))
       (print (eval '(loop for s being the symbols of "COMMON-LISP" thereis (eq s 'car))))
       (print (eval '(let ((fs nil)) (loop for x in '(1 2) do (push (lambda () x) fs)) (mapcar #'funcall fs))))
@@ -39999,6 +40367,9 @@ cases:
       (1 2)
       ((1 2))
       (2)
+      (NIL 2 3)
+      (3)
+      ((1 2) (3 4))
       T
       T
       (2 2)
@@ -40032,6 +40403,8 @@ cases:
       (print (eval '(macrolet ((m (&optional (x 5) &rest r) `(list ,x ',r))) (list (m) (m 1 2 3)))))
       (print (eval '(macrolet ((m (a (b c) &key d) `(list ,a ,b ,c ,d))) (m 1 (2 3) :d 4))))
       (print (eval '(macrolet ((m (&whole w x) `(list ',w ,x))) (m 1))))
+      (print (eval '(macrolet ((m (a . b) `(list ,a ',b))) (m 1 2 3))))
+      (print (eval '(destructuring-bind (&whole (a &optional (b 9)) c &optional ((d e) '(3 4) p)) '(1) (list a b c d e p))))
       (print (eval '(macrolet ((m (x) (return-from m (list '+ x 1)))) (m 2))))
       (print (eval '(macrolet ((m (x) (declare (ignore x)) "doc" 1)) (m 2))))
       (print (eval '(macrolet ((outer () '(inner)) (inner () 1)) (macrolet ((inner () 2)) (outer)))))
@@ -40097,6 +40470,8 @@ cases:
       ((5 NIL) (1 (2 3)))
       (1 2 3 4)
       ((M 1) 1)
+      (1 (2 3))
+      (1 9 1 3 4 NIL)
       3
       1
       2
@@ -40159,6 +40534,12 @@ cases:
       (defun er-report (form)
         (handler-case (eval form)
           (error () :error)))
+      (defun er-storing (value form)
+        (handler-bind ((error (lambda (c) (declare (ignore c)) (store-value value))))
+          (eval form)))
+      (defun er-type-error (form)
+        (handler-case (eval form)
+          (type-error (c) (list (type-error-datum c) (type-error-expected-type c)))))
       (print (eval '(restart-case (invoke-restart 'r) (r () 1))))
       (print (eval '(restart-case (+ 1 2))))
       (print (eval '(restart-case (+ 1 2) (r () 1))))
@@ -40187,6 +40568,18 @@ cases:
       (print (eval '(macrolet ((rr (x) `(restart-case (invoke-restart 'r ,x) (r (v) v)))) (rr 3))))
       (print (eval '(symbol-macrolet ((s 3)) (restart-case (invoke-restart 'r s) (r (v) (+ v s))))))
       (print (eval '(loop for i in '(1 2) collect (restart-case (invoke-restart 'r i) (r (v) (* v 2))))))
+      ;; what store-value supplies goes into the place, and the test runs again
+      (print (er-storing 'c '(let ((x 1)) (list (ccase x (a 1) ((b c) 2)) x))))
+      (print (er-storing "s" '(let ((x (list 1))) (list (ctypecase (car x) (symbol 1) (string 2)) x))))
+      (print (er-storing 'z '(let ((x 1)) (list (check-type x symbol) x))))
+      (print (er-storing 5 '(let ((x 1) (y (list 2))) (assert (= (+ x (car y)) 10) (x (car y))) (list x y))))
+      (print (er-values '(let ((x 1)) (ccase x (1 (values :a :b))))))
+      (print (er-type-error '(let ((x 1)) (ccase x (a 1) ((b c) 2) (nil 3)))))
+      (print (er-type-error '(let ((x 1)) (ctypecase x (symbol 1) (string 2)))))
+      (print (er-type-error '(let ((x 1)) (check-type x symbol))))
+      (print (er-type-error '(assert nil () 'type-error :datum 1 :expected-type 'symbol)))
+      ;; no setf stores in a literal: the error is the one a program without restarts signals
+      (print (handler-case (eval '(ccase "x" (7 :seven))) (error (c) (princ-to-string c))))
     expected: |
       1
       3
@@ -40216,6 +40609,16 @@ cases:
       3
       6
       (2 4)
+      (2 C)
+      (2 ("s"))
+      (NIL Z)
+      (5 (5))
+      (:A :B)
+      (1 (MEMBER A B C))
+      (1 (OR SYMBOL STRING))
+      (1 SYMBOL)
+      (1 SYMBOL)
+      "ECASE: no clause matches \"x\""
   - name: eval-binds-specials-by-name-and-answers-its-own-values
     source: |
       (defvar *em-s* 1)
@@ -41377,6 +41780,13 @@ standalone:
       ;; make-hash-table reads its :test, and none is eql
       (print (list (hash-table-test (eval '(make-hash-table))) (hash-table-test (eval '(make-hash-table :test 'eq)))
                    (hash-table-test (eval '(make-hash-table :test #'equalp)))))
+      ;; and these take the arguments past their first
+      (print (list (eval '(make-array 2 :element-type 'bit))
+                   (eval '(make-array 2 :element-type 'character :initial-element #\a))
+                   (type-of (eval '(make-array 2 :element-type 'double-float)))
+                   (type-of (eval '(make-array 2 :element-type '(unsigned-byte 8))))))
+      (print (eval '(write-to-string 5 :base 2)))
+      (print (handler-case (eval (list 'read-line (make-string-input-stream "") t)) (end-of-file () :eof)))
     stdout: |
       T
       NIL
@@ -41392,6 +41802,9 @@ standalone:
       1.0
       NO-SUCH-FN
       (EQL EQ EQUALP)
+      (#*00 "aa" (SIMPLE-ARRAY DOUBLE-FLOAT (2)) (SIMPLE-ARRAY (UNSIGNED-BYTE 8) (2)))
+      "101"
+      :EOF
   - name: eval-reaches-a-macro-its-forms-spell
     source: |
       ;; Standalone: the corpus reads forms at run time, which brings the whole table.
@@ -41480,6 +41893,25 @@ standalone:
       (print (rd "(symbol-macrolet ((m 1)) m)"))
       (print (rd "(restart-case (invoke-restart 'r 1) (r (v) v))"))
       (print (rd "(list (hash-table-test (make-hash-table)) (hash-table-test (make-hash-table :test 'equalp)))"))
+      (print (rd "(list (make-array 2 :element-type 'bit) (type-of (make-array 2 :element-type 'double-float)))"))
+      (print (rd "(list (write-to-string 5 :base 2) (read-from-string \"1 2\" t nil :start 1))"))
+      ;; Every condition class, and the functions the library defines.
+      (defun rdc (s) (handler-case (rd s) (error (c) (princ-to-string c))))
+      (print (rdc "(error 'simple-error :format-control \"x ~a\" :format-arguments '(1))"))
+      (print (rdc "(error 'type-error :datum 1 :expected-type 'string)"))
+      (print (rdc "(error 'division-by-zero)"))
+      (print (rdc "(read-line (make-string-input-stream \"\") t)"))
+      (print (rdc "(cell-error-name (make-condition 'unbound-variable :name 'x))"))
+      (print (rdc "(handler-case (warn 'simple-warning :format-control \"w\") (warning (c) (princ-to-string c)))"))
+      (print (rdc "(handler-case (signal 'file-error :pathname \"p\") (file-error (c) (file-error-pathname c)))"))
+      (print (rdc "(error 'no-such-condition)"))
+      (print (rdc "(warn 'simple-error)"))
+      (print (rd "(list (string< \"a\" \"b\") (string-lessp \"B\" \"a\") (char-lessp #\\a #\\B) (digit-char 7))"))
+      (print (rd "(list (subst 1 2 '(1 2 3)) (mismatch '(1 2) '(1 3)) (merge 'list (list 1 3) (list 2) '<))"))
+      (print (rd "(list (type-of 1) (logcount 7) (boole boole-and 6 3) (float-sign -1.0) (rationalize 0.5))"))
+      (print (rd "(progn (setf (get 'rd-p 'k) 1) (list (symbol-plist 'rd-p) (class-name (find-class 'integer))))"))
+      (print (rd "(sort (list \"b\" \"a\") #'string<)"))
+      (print (rd "(funcall (compile nil '(lambda (x) (+ x 1))) 1)"))
     stdout: |
       T
       1.0
@@ -41500,6 +41932,23 @@ standalone:
       1
       1
       (EQL EQUALP)
+      (#*00 (SIMPLE-ARRAY DOUBLE-FLOAT (2)))
+      ("101" 2)
+      "x 1"
+      "The value 1 is not of type STRING"
+      "Division by zero"
+      "end of file"
+      X
+      "w"
+      "p"
+      "The value NO-SUCH-CONDITION is not of type CONDITION"
+      "The value SIMPLE-ERROR is not of type WARNING"
+      (0 NIL T #\7)
+      ((1 1 3) 1 (1 2 3))
+      (INTEGER 3 2 -1.0 1/2)
+      ((K 1) INTEGER)
+      ("a" "b")
+      2
   - name: a-standard-condition-a-program-signals-reports-with-no-control
     source: |
       ;; Standalone: the corpus's computed datums turn off the narrowing that decides,

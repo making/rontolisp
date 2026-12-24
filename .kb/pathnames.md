@@ -62,13 +62,13 @@ reserved cell, nil on every other stream); `pathname`, `namestring` and `%path-n
 cl-fad's `with-open-temporary-file` deletes `(pathname s)` AFTER the close, which forgets a
 registry entry, and a wasm descriptor is reused by the next `open`.
 - Interpreter: `Environment.fileStreamValue` fills it on every open (`:probe` too);
-  `PathnameOps.designatorNamestring` reads it, so the `open` / `load` built-ins take a stream.
+  `PathnameOps.designatorNamestring` reads it, so the `open` built-in takes a stream.
 - Compile paths: `LispMacroExpander.recordingStreamPath`, applied by both `Jvm/WasmExprCompiler`
   `open` cases AHEAD of `lowerRuntimeOptions` (one record per source open; the inner open, whose
   filespec is the `__open_arg` temporary, comes back unrecorded). It also unwraps a file stream
   given as the filespec (ANSI `OPEN.66`). Gate `recordsStreamPaths`: stream values, instances,
-  and `pathname` / `namestring` / `%path-ns` spliced -- the only readers -- so a program that
-  cannot ask keeps its bytes.
+  and `pathname` / `namestring` / `%path-ns` / `%load-source` spliced -- the only readers -- so a
+  program that cannot ask keeps its bytes.
 - The value is the namestring AS GIVEN (our `open` merges nothing); SBCL's is merged with its
   defaults, so absolute. A string stream designates none and signals, as SBCL's type check does.
   Not done: a synonym stream (SBCL's `pathname` takes one).

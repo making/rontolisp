@@ -1,0 +1,17 @@
+at: 97 233 26085 121
+at length: java.lang.StringIndexOutOfBoundsException: Index 4 out of bounds for length 4
+at below: java.lang.StringIndexOutOfBoundsException: Index -1 out of bounds for length 4
+at far: java.lang.StringIndexOutOfBoundsException: Index 99 out of bounds for length 4
+empty: java.lang.StringIndexOutOfBoundsException: Index 0 out of bounds for length 0
+halves: 128512 56832 98 55357 5
+before: 97 26085 128512 55357 55357
+before 0: java.lang.StringIndexOutOfBoundsException: Index -1 out of bounds for length 4
+before far: java.lang.StringIndexOutOfBoundsException: Index 4 out of bounds for length 4
+count: 4 0 4 3 1
+count bad: java.lang.IndexOutOfBoundsException: Range [2, 1) out of bounds for length 4
+count far: java.lang.IndexOutOfBoundsException: Range [0, 5) out of bounds for length 4
+count below: java.lang.IndexOutOfBoundsException: Range [-1, 2) out of bounds for length 4
+offset: 2 0 3 3 1 3
+offset far: java.lang.IndexOutOfBoundsException
+offset below: java.lang.IndexOutOfBoundsException
+offset index: java.lang.IndexOutOfBoundsException

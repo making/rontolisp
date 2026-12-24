@@ -48,7 +48,7 @@ public final class RuntimeFunctionNames {
 	/**
 	 * Which operators of a program can be handed a {@code (setf place)} list built at run
 	 * time -- what selects the prelude helpers.
-	 * 
+	 *
 	 * @param any whether any can ({@code %function-name})
 	 * @param fdefinition whether {@code fdefinition} can ({@code %fdefinition})
 	 * @param fmakunbound whether {@code fmakunbound} can ({@code %fmakunbound})
@@ -132,6 +132,32 @@ public final class RuntimeFunctionNames {
 	 */
 	public static @Nullable LispCons fmakunboundCall(LispCons call, boolean helperDefined) {
 		return replacement(call, LispNames.FMAKUNBOUND_INTERNAL, helperDefined);
+	}
+
+	/**
+	 * The name argument of an operator that writes a name's function binding --
+	 * {@code fmakunbound}, {@code %set-symbol-function} -- in a program that writes macro
+	 * functions too: {@code (%unbind-macro arg)}, which forgets the name's macro, where
+	 * the program defines the helper, else the argument.
+	 * @param arg the argument form
+	 * @param helperDefined whether the program defines {@code %unbind-macro}
+	 * @return the form naming the function
+	 */
+	public static LispVal unboundMacroArgument(LispVal arg, boolean helperDefined) {
+		return helperDefined ? call(LispNames.UNBIND_MACRO_INTERNAL, arg) : arg;
+	}
+
+	/**
+	 * What a {@code fboundp} of a literal name nothing in the program defines asks first
+	 * in a program that writes macro functions when it runs: the one it gave the name.
+	 * @param quotedName the quoted name
+	 * @param writes whether the program defines {@code %set-macro-function}
+	 * @return the form answering the function or nil, or null where nothing writes one
+	 */
+	public static @Nullable LispVal writtenMacro(LispVal quotedName, boolean writes) {
+		return !writes ? null
+				: call(LispNames.CDR, new LispCons(new LispSymbol(LispNames.ASSOC), new LispCons(quotedName,
+						new LispCons(new LispSymbol(LispNames.MACRO_FUNCTION_WRITES), LispNil.INSTANCE))));
 	}
 
 	/**

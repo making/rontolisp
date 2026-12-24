@@ -29,6 +29,7 @@ import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.SourceLocation;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.compiler.CompileWarnings;
+import am.ik.rontolisp.compiler.EvalReferences;
 import am.ik.rontolisp.macro.CompiledAheadSite;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import org.jspecify.annotations.Nullable;
@@ -59,7 +60,9 @@ import org.jspecify.annotations.Nullable;
  * compiled {@code eval} ({@link #compiling}): a pass or a backend marks the failure with
  * the site ({@link CompiledAheadSite}), else the forms of the site place it; a failure
  * nothing places leaves the sites defining a class or a structure first, then every site
- * -- the compile the program had before.
+ * -- the compile the program had before. The function a {@code defmacro} below the top
+ * level leaves for the compiled {@code eval} ({@link #defineNestedMacro}) is tried and
+ * left the same way.
  */
 public final class CompiledAheadForms {
 
@@ -94,6 +97,9 @@ public final class CompiledAheadForms {
 	 */
 	private static final Set<String> LAMBDA_LIST_KEYWORDS = Set.of("&OPTIONAL", "&REST", "&KEY", "&AUX", "&BODY",
 			"&ALLOW-OTHER-KEYS", "&WHOLE", "&ENVIRONMENT");
+
+	/** What the id of a macro's function starts with, where a site's is its numbers. */
+	private static final String MACRO_ID_PREFIX = "macro ";
 
 	/** The compile run on this thread, while {@link #compiling} runs one. */
 	private static final ThreadLocal<@Nullable Attempt> ATTEMPT = new ThreadLocal<>();
@@ -134,8 +140,30 @@ public final class CompiledAheadForms {
 	/** The id of the site whose form the walk is in at each depth, innermost first. */
 	private final Deque<String> enclosingIds = new ArrayDeque<>();
 
-	CompiledAheadForms() {
+	/** The program as read. */
+	private final List<LispVal> program;
+
+	/** What the forms the program evaluates can name, read when a macro first asks. */
+	private EvalReferences.@Nullable EvaluatedNames evaluatedNames;
+
+	/** Whether the form the walk is in comes from a spliced system. */
+	private boolean inSystem;
+
+	/**
+	 * The forms of a walk.
+	 * @param program the program as read
+	 */
+	CompiledAheadForms(List<LispVal> program) {
+		this.program = program;
 		this.counts.push(new int[1]);
+	}
+
+	/**
+	 * Says where the top-level form the walk takes next comes from.
+	 * @param inSystem whether a spliced system holds it
+	 */
+	void inSystem(boolean inSystem) {
+		this.inSystem = inSystem;
 	}
 
 	/**
@@ -448,29 +476,77 @@ public final class CompiledAheadForms {
 	}
 
 	/**
-	 * A {@code defmacro} in the form of a site -- a form handed to {@code eval} defines
-	 * it -- defines its macro for the walk of the forms after it, as the interpreter's
-	 * {@code eval} of it does for the forms it evaluates after: the program has no macros
-	 * at run time, and a form compiled ahead after it calls it. It answers its name, as
-	 * {@code defmacro} does. A {@code defmacro} below the top level anywhere else is left
-	 * as it stands.
+	 * What the walk makes of a {@code defmacro} below the top level. One in the form of a
+	 * site -- a form handed to {@code eval} defines it -- defines its macro for the walk
+	 * of the forms after it, as the interpreter's {@code eval} of it does for the forms
+	 * it evaluates after; the macro of one anywhere else the walk already has
+	 * ({@code UserMacroExpander.registerNestedDefinitions}). The form answers its name,
+	 * as {@code defmacro} does. Where a form the program evaluates can name the macro,
+	 * the definition runs too, where it stands: it writes the macro function the compiled
+	 * {@code eval} expands a call with ({@code %set-macro-function}), closing over what
+	 * is bound there.
 	 * @param definition the resolved definition
 	 * @param macroEval the macro-time evaluator
-	 * @return the name, quoted, or null to leave the definition
+	 * @return the form standing for the definition, or null to leave it
 	 */
 	@Nullable LispVal defineNestedMacro(LispCons definition, LispEvaluator macroEval) {
-		if (this.enclosingIds.isEmpty() || !(definition.cdr() instanceof LispCons rest)
-				|| !(rest.car() instanceof LispSymbol name)) {
+		if (!(definition.cdr() instanceof LispCons rest) || !(rest.car() instanceof LispSymbol name)) {
 			return null;
 		}
+		if (!this.enclosingIds.isEmpty()) {
+			try {
+				macroEval.evalResolved(definition);
+			}
+			catch (RuntimeException ex) {
+				return null;
+			}
+			UserMacroExpander.consumed(definition, macroEval);
+		}
+		else if (!macroEval.isUserMacro(name.name())) {
+			return null;
+		}
+		LispVal quoted = list(new LispSymbol(LispNames.QUOTE), name);
+		LispVal function = canBeEvaluated(name.name()) ? nestedMacroFunction(definition, rest, name, macroEval) : null;
+		return SourceProvenance.inherit(definition, function == null ? quoted : list(new LispSymbol(LispNames.PROGN),
+				list(new LispSymbol(LispNames.SET_MACRO_FUNCTION), quoted, function), quoted));
+	}
+
+	private boolean canBeEvaluated(String macro) {
+		if (this.evaluatedNames == null) {
+			this.evaluatedNames = new EvalReferences.EvaluatedNames(this.program);
+		}
+		return this.evaluatedNames.canName(macro, this.inSystem);
+	}
+
+	/**
+	 * The function of a macro as code of the place its definition stands at, or null
+	 * where the walk cannot make one, or a compile failed on it before
+	 * ({@link #compiling}): the macro is then the walk's alone.
+	 */
+	private @Nullable LispVal nestedMacroFunction(LispCons definition, LispCons rest, LispSymbol name,
+			LispEvaluator macroEval) {
+		String id = MACRO_ID_PREFIX + name.name();
+		Attempt attempt = ATTEMPT.get();
+		if (!definition.isProperList() || !(rest.cdr() instanceof LispCons lambdaList)
+				|| attempt != null && attempt.leaves(id)) {
+			return null;
+		}
+		int mark = this.pending.size();
+		LispVal function;
 		try {
-			macroEval.evalResolved(definition);
+			List<LispVal> body = lambdaList.cdr() instanceof LispCons forms ? forms.toList() : List.of();
+			function = UserMacroExpander.expandAll(MacroRow.function(lambdaList.car(), body, name.name()), macroEval);
 		}
 		catch (RuntimeException ex) {
+			drop(mark);
 			return null;
 		}
-		UserMacroExpander.consumed(definition, macroEval);
-		return SourceProvenance.inherit(definition, list(new LispSymbol(LispNames.QUOTE), name));
+		if (attempt != null) {
+			Set<SourceLocation> places = attempt.places.computeIfAbsent(id, key -> new HashSet<>());
+			addPlaces(places, definition);
+			addPlaces(places, function);
+		}
+		return function;
 	}
 
 	/** The datum of a {@code (quote X)}, or null for any other form. */

@@ -350,10 +350,11 @@ Pinned by `ReadFromStringLambdaListFixture` (`.PROGRAM`, sbcl's answers, ci-spec
 ## `read-line`, `read-char`, `peek-char`
 - **`#'read-line`'s eof-error-p defaults to nil**, as the call site's does. The Gray and pushback
   wrappers (`BuiltinFunctionWrappers` dispatch tables, only beside their dispatch defuns) pass it
-  through; the plain `readLineWrapper` is not reference-gated, so it cannot construct the
-  `end-of-file` and maps a true one to the one-argument call: `(funcall f s t)` answers nil at the
-  end there, where the interpreter signals (`.todo/n66`). Pin: ci-spec
-  `gray-stream-operators-as-function-values`, `stream-operators-refuse-a-stream-of-the-wrong-direction`.
+  through; the plain wrapper is not reference-gated, so it signals the `end-of-file` through the prelude's
+  `%read-line-full`, spliced where the value can be handed a true one (`mayPassEofErrorP`: not for a
+  `(funcall #'read-line s nil ...)`), and elsewhere a true one reads as none given. Pin:
+  `ReadLineValuesFixture`, ci-spec `gray-stream-operators-as-function-values`,
+  `stream-operators-refuse-a-stream-of-the-wrong-direction`.
 - `read-line`'s second value, missing-newline-p, comes off a separate read that sees the
   terminator, used only where a consumer or a tail can observe it ([[multiple-values]],
   "read-line's missing-newline-p").
@@ -931,8 +932,7 @@ body and the import when unused.
 
 **Three write-side operators share one shape: prelude Lisp over one primitive that answers nil rather
 than signalling**, so "a failure is a `file-error`" lives once in the Lisp above it. CL's extra values
-are not returned — a prelude defun's secondary value does not cross the function boundary on the
-compile paths.
+(`rename-file`'s truenames, `ensure-directories-exist`'s created-p) are not returned.
 
 - `ensure-directories-exist` over `%make-directories` (WASM `_make_directories`,
   `WasmMakeDirectoriesCompiler`). Preview 1 creates ONE level per call, so the body walks the prefixes.
@@ -1177,19 +1177,31 @@ Pinned by `makeSynonymStreamResolvesTheNamedVariable`/`makeSynonymStreamIsAStrea
 
 ## Load-context variables and `load` options
 `*load-pathname*` / `*load-truename*` hold the file being loaded on EVERY backend: the interpreter's
-`loadFile` binds them per file (a COMPONENT by its resolved path, a plain `load` by its spelling;
-nothing absolutizes); the compile paths ASSIGN them per SPLICED file from `LoadInliner`'s
+`loadFile` binds them per file (the first to a COMPONENT's resolved path or a plain `load`'s
+spelling, the second to what `truename` answers); the compile paths ASSIGN them per SPLICED file from `LoadInliner`'s
 `%begin-file` brackets, so the value agrees byte for byte and equals `asdf:component-pathname`.
 The entry file counts as loaded: a compiled program answers its source path, not nil. The ANSI tests `load-pathname.1`/`load-truename.1` assume a non-loading run and the suite's drivers remove them when `*load-pathname*` is set, so they are not a gap.
 **Established at READ time too** (`loadFile` before its read, `UserMacroExpander` around the spliced
 forms): otherwise a `#.` reading `*load-truename*` answers nil, since the bracket's `setq` runs long
 after the datum resolves. Mechanics/gate/tests `.kb/load-inliner.md`; the family `.kb/asdf.md`.
 
+A load that stays for run time runs under `%load-source` (prelude), which binds both to the path AS
+GIVEN: `*load-truename*` is not absolute there, where the interpreter's is (`truename` is 39 KB of
+wasm with its family). It binds `*package*` and `*readtable*` too, as CLHS has `load` do.
+
+**A stream is a source** (CLHS `load`): `%load-source` reads and evaluates it form by form, the
+interpreter's built-in calls the same defun. Its path is the stream's `STREAM_PATH_CELL`
+(`.kb/pathnames.md`), so a program that can load at run time records its opens' paths. SBCL 2.2.9: t,
+the stream left open at its end, an error of the text after the forms before it ran, a malformed text
+a `reader-error` (`end-of-file` here). Cost where a `load` survives, 2026-12-24: +526 B wasm of
+1,060,995 (gzip -9 +145), JVM +1.1 KB; every other program byte-identical.
+
 `*load-verbose*` / `*load-print*` are nil and proclaimed special on every backend. `load`'s
 `:if-does-not-exist` is REAL; `:verbose`/`:print`/`:external-format` are accepted and dropped, every
-value still BOUND in written order (`LispMacroExpander.lowerLoadOptions`, an `(or <value>
-(%probe-file path))` guard; an UNREADABLE file answers nil too). The guard is built after prelude
-selection, so it calls the primitive and splices nothing.
+value still BOUND in written order (`LispMacroExpander.lowerLoadOptions`, an `(or <value> (streamp
+path) (%probe-file path))` guard; an UNREADABLE file answers nil too). The guard is built after prelude
+selection, so it calls the primitives and splices nothing. A keyword `load` does not take is a
+`program-error` by its `BuiltinKeywords` row, `#'load`'s value included.
 
 The SUCCESS value is `t` on every backend. Pinned by `LispEvaluatorTest#loadAcceptsTheKeywordOptions`,
 ci-spec `computed-stream-options`.

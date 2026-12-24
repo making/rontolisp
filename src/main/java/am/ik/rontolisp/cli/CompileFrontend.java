@@ -1181,19 +1181,18 @@ final class CompileFrontend {
 			.process(
 					UnicodeNormalizationLibrary
 						.process(
-								UriLibrary
-									.process(
-											RegexLibrary
-												.process(
-														ClojureLibrary.process(
-																SchemeLibrary.process(
-																		StarlarkLibrary.process(JavaLibrary.process(
-																				noGc ? expanded
-																						: EvalReferences.process(
-																								expanded, macros[0]),
-																				features)),
-																		features, input.standards()),
-																!wasm, input.lowersAtRunTime(), input.linked())))),
+								UriLibrary.process(
+										RegexLibrary.process(
+												ClojureLibrary.process(
+														SchemeLibrary
+															.process(StarlarkLibrary.process(JavaLibrary.process(
+																	noGc ? expanded
+																			: EvalReferences.process(expanded,
+																					macros[0],
+																					LispPreludeLibrary
+																						.standardFunctions()),
+																	features)), features, input.standards()),
+														!wasm, input.lowersAtRunTime(), input.linked())))),
 					witBackend);
 		List<LispVal> macos = ObjcLibrary.process(AppKitLibrary.process(JsonLibrary.process(
 				LinalgLibrary.process(GeomLibrary

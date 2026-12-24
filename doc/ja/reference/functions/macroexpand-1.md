@@ -6,7 +6,7 @@
 
 2 番目の値は Common Lisp の `expanded-p` フラグです: `(multiple-value-list (macroexpand-1 '(unless c x)))` は `((IF C NIL X) T)` になります。シンボルマクロを名指すシンボルは展開形に展開されます。束縛が保持するオブジェクトそのものなので、マクロがそこへ書き込み、後のマクロがそれを読むことができます。環境引数は nil か、マクロの `&environment` パラメータが保持する値です。後者はそのマクロの呼び出し位置でスコープにある [`symbol-macrolet`](../macros/symbol-macrolet.md) の名前を参照し、前者は [`define-symbol-macro`](../special-forms/define-symbol-macro.md) の名前だけを参照します。`macrolet` のマクロはどちらでも見つかります。
 
-コンパイルパスで展開されるのは**リテラル**のクォートされた引数だけです: CLI がコンパイル時に呼び出しを展開結果に畳み込みます。計算された引数はコンパイル済みプログラムに届きますが、そこにはマクロテーブルが残っていないため、フォームをそのまま返し `expanded-p` は nil になります — ただしそのフォーム自体がマクロ呼び出しの場合は `macroexpand-1: a compiled program cannot expand a macro at run time` をシグナルします。これは [`macro-function`](macro-function.md) のスタブがそこで返すのと同じ答えで、「展開されなくなるまで展開する」という定番のループがどのバックエンドでも停止するのはこのためです。
+コンパイルパスで展開されるのは**リテラル**のクォートされた引数だけです: CLI がコンパイル時に呼び出しを展開結果に畳み込みます。計算された引数はコンパイル済みプログラムに届きますが、そこに残っているマクロテーブルは実行中に定義されたマクロ([`(setf macro-function)`](macro-function.md) や、評価された `defmacro`)の分だけです。それらの呼び出しは展開し、マクロ呼び出しでないフォームはそのまま返して `expanded-p` は nil になり、それ以外のマクロの呼び出しには `macroexpand-1: a compiled program cannot expand a macro at run time` をシグナルします。これは [`macro-function`](macro-function.md) のスタブがそこで返すのと同じ答えで、「展開されなくなるまで展開する」という定番のループがどのバックエンドでも停止するのはこのためです。
 
 組み込みの反復マクロは、コードウォーカーが読める標準の演算子に展開します。`dolist`、`dotimes`、`do`、`do*`、`loop`、`prog` は `block` と `tagbody` を返します。`*macroexpand-hook*` は渡された展開関数を呼び出します。これを通して呼ぶ展開関数のためのもので、ここでの展開はこの変数を参照しません。
 

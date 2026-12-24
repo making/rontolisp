@@ -318,8 +318,8 @@ final class JvmSymbolApiCompiler {
 
 	/**
 	 * Has the class's {@code intern} pass every name through {@code ownSpelling}
-	 * ({@link JvmEvalRuntimeBuilder#OWN_SPELLING_NAME}). Which names the registry answers
-	 * is known once every body has been emitted, the helper among them.
+	 * ({@link JvmEvalRuntimeBuilder#OWN_SPELLING_NAME}). Which names the program holds is
+	 * known once every body has been emitted, the helper among them.
 	 * @param ctx a context of the class
 	 * @param ownSpelling the method
 	 */
@@ -621,25 +621,21 @@ final class JvmSymbolApiCompiler {
 			boolean bound = PackageRegistry.specialOperatorNames().contains(name)
 					|| PackageRegistry.clFunctionNames().contains(name) || LispNames.isCarCdrComposition(name)
 					|| ctx.userDefunNames.contains(name) || ctx.functions.containsKey(name);
-			if (!bound && (ctx.bindsRuntimeFunctionNames || ctx.linked)) {
-				// No definition, but the run time can bind the name (or a fragment
-				// defined later, whose name _lookup's miss finds): the probe answers.
-				compileComputedFboundp(parts.get(1), ctx, className);
+			LispVal writtenMacro = bound ? null : RuntimeFunctionNames.writtenMacro(parts.get(1),
+					ctx.functions.containsKey(LispNames.SET_MACRO_FUNCTION));
+			if (writtenMacro != null) {
+				JvmExprCompiler.compileExpr(writtenMacro, ctx, className);
+				MethodCode.Label noMacro = ctx.body.newLabel();
+				MethodCode.Label end = ctx.body.newLabel();
+				ctx.body.ifnull(noMacro);
+				JvmEmitHelper.compileTrue(ctx);
+				ctx.body.goto_(end);
+				ctx.body.labelBinding(noMacro);
+				compileLiteralFboundp(parts.get(1), name, false, ctx, className);
+				ctx.body.labelBinding(end);
 				return;
 			}
-			// A name with a cell answers from its binding: a write of it can come from a
-			// form eval runs, whose fmakunbound no scan of the program sees.
-			MethodCode.Label foldEnd = ctx.usesFmakunbound || ctx.namespaceCells.containsKey(name)
-					? emitTombstoneGuard(name, ctx, className) : null;
-			if (bound) {
-				JvmEmitHelper.compileTrue(ctx);
-			}
-			else {
-				ctx.body.aconst_null();
-			}
-			if (foldEnd != null) {
-				ctx.body.labelBinding(foldEnd);
-			}
+			compileLiteralFboundp(parts.get(1), name, bound, ctx, className);
 			return;
 		}
 		// A special operator or a macro answers t too: the miss arm asks
@@ -656,6 +652,32 @@ final class JvmSymbolApiCompiler {
 				RuntimeFunctionNames.functionNameArgument(parts.get(1),
 						ctx.functions.containsKey(LispNames.FUNCTION_NAME_INTERNAL)),
 				OperatorFunctions.askedOperand(parts.get(1), operators), ctx, className);
+	}
+
+	/**
+	 * {@code fboundp} of a literal name, from what defines it when the program compiles.
+	 */
+	private static void compileLiteralFboundp(LispVal quotedName, String name, boolean bound, JvmLispCompiler.Ctx ctx,
+			String className) {
+		if (!bound && (ctx.bindsRuntimeFunctionNames || ctx.linked)) {
+			// No definition, but the run time can bind the name (or a fragment
+			// defined later, whose name _lookup's miss finds): the probe answers.
+			compileComputedFboundp(quotedName, ctx, className);
+			return;
+		}
+		// A name with a cell answers from its binding: a write of it can come from a
+		// form eval runs, whose fmakunbound no scan of the program sees.
+		MethodCode.Label foldEnd = ctx.usesFmakunbound || ctx.namespaceCells.containsKey(name)
+				? emitTombstoneGuard(name, ctx, className) : null;
+		if (bound) {
+			JvmEmitHelper.compileTrue(ctx);
+		}
+		else {
+			ctx.body.aconst_null();
+		}
+		if (foldEnd != null) {
+			ctx.body.labelBinding(foldEnd);
+		}
 	}
 
 	private static void compileComputedFboundp(LispVal arg, JvmLispCompiler.Ctx ctx, String className) {
@@ -680,7 +702,9 @@ final class JvmSymbolApiCompiler {
 		ctx.body.labelBinding(ifNotNil);
 		// binding = _envLookup(name, _fenv). A binding decides the answer on its own --
 		// fmakunbound leaves a TOMBSTONE here (value cell null) that must SHADOW the
-		// compiled registry probed below, or a retired name would answer t again.
+		// compiled registry probed below, or a retired name would answer t again. Only a
+		// macro written since makes such a name fbound (%unbind-macro forgot the one it
+		// had), so a program that writes them asks %operator-function there too.
 		ctx.body.aload(tempSlot).getstatic(evalField(ctx, className, "_fenv"));
 		ctx.body.invokestatic(envLookupRef(ctx, className)).dup();
 		MethodCode.Label fenvMiss = ctx.body.newLabel();
@@ -692,9 +716,15 @@ final class JvmSymbolApiCompiler {
 		MethodCode.Label gotoEnd2 = ctx.body.newLabel();
 		ctx.body.goto_(gotoEnd2);
 		ctx.body.labelBinding(tombstone);
-		ctx.body.aconst_null();
+		MethodCode.Label registryMiss = ctx.body.newLabel();
 		MethodCode.Label gotoEnd4 = ctx.body.newLabel();
-		ctx.body.goto_(gotoEnd4);
+		if (operand != null && ctx.functions.containsKey(LispNames.UNBIND_MACRO_INTERNAL)) {
+			ctx.body.goto_(registryMiss);
+		}
+		else {
+			ctx.body.aconst_null();
+			ctx.body.goto_(gotoEnd4);
+		}
 		ctx.body.labelBinding(fenvMiss);
 		ctx.body.pop();
 		// _lookup(name) != null -> t
@@ -702,7 +732,6 @@ final class JvmSymbolApiCompiler {
 		MethodRefEntry lookupRef = ctx.cp.methodRef(ctx.cp.classEntry(className), "_lookup",
 				"(Ljava/lang/Object;)[Ljava/lang/Object;");
 		ctx.body.invokestatic(lookupRef);
-		MethodCode.Label registryMiss = ctx.body.newLabel();
 		ctx.body.ifnull(registryMiss);
 		JvmEmitHelper.compileTrue(ctx);
 		MethodCode.Label gotoEnd3 = ctx.body.newLabel();
@@ -766,7 +795,8 @@ final class JvmSymbolApiCompiler {
 			JvmExprCompiler.compileExpr(computed, ctx, className);
 			return;
 		}
-		int nameSlot = compileArgToTemp(parts.get(1), ctx, className);
+		int nameSlot = compileArgToTemp(RuntimeFunctionNames.unboundMacroArgument(parts.get(1),
+				ctx.functions.containsKey(LispNames.UNBIND_MACRO_INTERNAL)), ctx, className);
 		ctx.body.aload(nameSlot).aconst_null();
 		ctx.body.invokestatic(JvmFunctionNamespace.setRef(ctx.cp, ctx.cp.classEntry(className)));
 		ctx.body.aload(nameSlot);
@@ -783,8 +813,10 @@ final class JvmSymbolApiCompiler {
 	static void compileSetSymbolFunction(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
 		List<LispVal> parts = requireArgs(cons, 2, LispNames.SET_SYMBOL_FUNCTION_INTERNAL);
 		// A name built at run time may be a (setf place) list: its writer's name.
-		int nameSlot = compileArgToTemp(RuntimeFunctionNames.functionNameArgument(parts.get(1),
-				ctx.functions.containsKey(LispNames.FUNCTION_NAME_INTERNAL)), ctx, className);
+		int nameSlot = compileArgToTemp(RuntimeFunctionNames.unboundMacroArgument(
+				RuntimeFunctionNames.functionNameArgument(parts.get(1),
+						ctx.functions.containsKey(LispNames.FUNCTION_NAME_INTERNAL)),
+				ctx.functions.containsKey(LispNames.UNBIND_MACRO_INTERNAL)), ctx, className);
 		int valueSlot = compileArgToTemp(parts.get(2), ctx, className);
 		ctx.body.aload(nameSlot).aload(valueSlot);
 		ctx.body.invokestatic(JvmFunctionNamespace.setRef(ctx.cp, ctx.cp.classEntry(className)));
@@ -820,8 +852,10 @@ final class JvmSymbolApiCompiler {
 		JvmExprCompiler.compileExpr(parts.get(1), ctx, className);
 		ctx.body.checkcast(ctx.stringClass);
 		ctx.body.invokevirtual(JvmEmitHelper.stringMethod(ctx, "concat", "(Ljava/lang/String;)Ljava/lang/String;"));
-		// A place built at run time may hold one colon for an internal function's two.
-		if (ctx.linked || ctx.functions.keySet().stream().anyMatch(DesignatorSpellings::internalPlaceName)) {
+		// A place built at run time may hold the other number of colons.
+		if (ctx.linked || ctx.functions.keySet()
+			.stream()
+			.anyMatch(name -> DesignatorSpellings.placeTakesOther(name, ctx.nameAsGiven))) {
 			ctx.body
 				.invokestatic(ctx.sharedHelpers.computeIfAbsent(JvmEvalRuntimeBuilder.OWN_SPELLING_NAME, name -> ctx.cp
 					.methodRef(ctx.cp.classEntry(className), name, JvmEvalRuntimeBuilder.OWN_SPELLING_DESC)));
@@ -952,6 +986,7 @@ final class JvmSymbolApiCompiler {
 	 */
 	static void emitSymbolIsTest(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
 		List<LispVal> parts = cons.toList();
+		ctx.testedNames.add(symbolIsName(cons));
 		JvmEmitHelper.compileUnspelledLiteral(symbolIsName(cons), ctx);
 		JvmExprCompiler.compileExpr(parts.get(1), ctx, className);
 		ctx.body.invokevirtual(ctx.objectEquals);

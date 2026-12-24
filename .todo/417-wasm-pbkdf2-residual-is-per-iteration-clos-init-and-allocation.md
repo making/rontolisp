@@ -49,7 +49,11 @@ ub16ref/be)` 3%, `%replace-runtime-array` 3%, `_seq_len` 3%, `_ub_read` 2%, `%co
    fallback with calls at every read. Declared, they are exact locals. Blast radius: a
    `loop` variable declared narrower than the value it leaves the loop with is a false
    declaration and would trap on wasm; the vendored libraries have to be read for it first
-   (the declared counts `incf` steps were: `.kb/wasm-unboxed-locals.md`).
+   (113 `of-type` in `src/test/resources`, 37 of them ironclad's; the declared counts `incf`
+   steps were read: `.kb/wasm-unboxed-locals.md`). Without trusting the declaration: a
+   second counter stepped by a constant beside a counted one has the range its trip count
+   gives it (`i` in `fill-block-ub8-be`: `j` runs `offset` to `offset + 63` by 4, sixteen
+   times), which `WasmCountedLoopCompiler.analyze` reads of the first binding only.
 2. **The round constants are tested and cast a round** (`update-sha256-block`: 64
    `ref.test` and 64 `ref.cast` of `+sha256-round-constants+`'s global a block, the casts
    left of its 256). A constant's vector held in a typed local where the function first
@@ -68,7 +72,9 @@ ub16ref/be)` 3%, `%replace-runtime-array` 3%, `_seq_len` 3%, `_ub_read` 2%, `%co
    closed"). No hot path measured with it yet; a store of a proven integer could skip the
    string arm if `%aset` of a string answered what `schar-set` does for an integer.
 6. **`xor-block`, `(setf ub16ref/be)`**: three bound comparisons and four range checks a
-   byte; `(setf ub16ref/be)` is called a byte pair with boxed arguments.
+   byte; `(setf ub16ref/be)` is called a byte pair with boxed arguments, and its declared
+   `offset` stays boxed (one raw use, one subscript: `readMostlyRaw` needs more raw than
+   boxed), so its stores go through `_idx_ref` and `_arr_check_rank` (3% together).
 7. **The CLOS chain, keyword tails, `_t_sym`** -- this item's first plan -- are what the
    under-2% rows are: sized now, not worth their blast radius before the rows above.
 8. **SHA-1, SHA-512, MD5**: their blocks keep fallbacks (2,990 calls in

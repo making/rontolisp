@@ -336,23 +336,20 @@ final class WasmSymbolApiCompiler {
 			boolean bound = PackageRegistry.specialOperatorNames().contains(name)
 					|| PackageRegistry.clFunctionNames().contains(name) || LispNames.isCarCdrComposition(name)
 					|| ctx.userDefunNames.contains(name) || ctx.functions.containsKey(name);
-			if (!bound && ctx.bindsRuntimeFunctionNames) {
-				// No definition, but the run time can bind the name: the probe answers.
-				compileUnaryCall(cons, LispNames.FBOUNDP, WasmLispCompiler.FUNC_FBOUNDP, ctx);
-				return;
-			}
-			// A name with a cell answers from its binding: a write of it can come from a
-			// form eval runs, whose fmakunbound no scan of the program sees.
-			if (ctx.usesFmakunbound || ctx.functionCells.containsKey(name)) {
-				emitTombstoneGuardedFold(name, bound ? () -> WasmEmitHelper.emitTrue(ctx) : () -> emitNil(ctx), ctx);
-				return;
-			}
-			if (bound) {
+			LispVal writtenMacro = bound ? null : RuntimeFunctionNames.writtenMacro(parts.get(1),
+					ctx.functions.containsKey(LispNames.SET_MACRO_FUNCTION));
+			if (writtenMacro != null) {
+				WasmExprCompiler.compileExpr(writtenMacro, ctx);
+				ctx.writer.write(Instruction.REF_IS_NULL);
+				ctx.writer.write(Instruction.IF);
+				ctx.writer.writeRefType(true, Type.EQ.code());
+				compileLiteralFboundp(cons, name, false, ctx);
+				ctx.writer.write(Instruction.ELSE);
 				WasmEmitHelper.emitTrue(ctx);
+				ctx.writer.write(Instruction.END);
+				return;
 			}
-			else {
-				emitNil(ctx);
-			}
+			compileLiteralFboundp(cons, name, bound, ctx);
 			return;
 		}
 		// A special operator or a macro answers t too: a miss asks %operator-function
@@ -387,6 +384,27 @@ final class WasmSymbolApiCompiler {
 	}
 
 	/**
+	 * {@code fboundp} of a literal name, from what defines it when the program compiles.
+	 */
+	private static void compileLiteralFboundp(LispCons call, String name, boolean bound, WasmLispCompiler.Ctx ctx) {
+		if (!bound && ctx.bindsRuntimeFunctionNames) {
+			// No definition, but the run time can bind the name: the probe answers.
+			compileUnaryCall(call, LispNames.FBOUNDP, WasmLispCompiler.FUNC_FBOUNDP, ctx);
+		}
+		// A name with a cell answers from its binding: a write of it can come from a
+		// form eval runs, whose fmakunbound no scan of the program sees.
+		else if (ctx.usesFmakunbound || ctx.functionCells.containsKey(name)) {
+			emitTombstoneGuardedFold(name, bound ? () -> WasmEmitHelper.emitTrue(ctx) : () -> emitNil(ctx), ctx);
+		}
+		else if (bound) {
+			WasmEmitHelper.emitTrue(ctx);
+		}
+		else {
+			emitNil(ctx);
+		}
+	}
+
+	/**
 	 * fmakunbound: installs a tombstone in the runtime function namespace, so a
 	 * late-bound reference sees the name undefined again
 	 * ({@link WasmSymbolApiRuntimeBuilder#buildFmakunbound}).
@@ -399,7 +417,11 @@ final class WasmSymbolApiCompiler {
 			WasmExprCompiler.compileExpr(computed, ctx);
 			return;
 		}
-		compileUnaryCall(cons, LispNames.FMAKUNBOUND, WasmLispCompiler.FUNC_FMAKUNBOUND, ctx);
+		LispVal name = requireArgs(cons, LispNames.FMAKUNBOUND).get(1);
+		WasmExprCompiler.compileExpr(RuntimeFunctionNames.unboundMacroArgument(name,
+				ctx.functions.containsKey(LispNames.UNBIND_MACRO_INTERNAL)), ctx);
+		ctx.writer.write(Instruction.CALL);
+		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_FMAKUNBOUND);
 	}
 
 	/**
@@ -415,8 +437,10 @@ final class WasmSymbolApiCompiler {
 					LispNames.SET_SYMBOL_FUNCTION_INTERNAL + " expects 2 arguments, got " + (parts.size() - 1));
 		}
 		// A name built at run time may be a (setf place) list: its writer's name.
-		WasmExprCompiler.compileExpr(RuntimeFunctionNames.functionNameArgument(parts.get(1),
-				ctx.functions.containsKey(LispNames.FUNCTION_NAME_INTERNAL)), ctx);
+		WasmExprCompiler.compileExpr(RuntimeFunctionNames.unboundMacroArgument(
+				RuntimeFunctionNames.functionNameArgument(parts.get(1),
+						ctx.functions.containsKey(LispNames.FUNCTION_NAME_INTERNAL)),
+				ctx.functions.containsKey(LispNames.UNBIND_MACRO_INTERNAL)), ctx);
 		WasmExprCompiler.compileExpr(parts.get(2), ctx);
 		ctx.writer.write(Instruction.CALL);
 		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_SET_SYMBOL_FUNCTION);
@@ -452,13 +476,13 @@ final class WasmSymbolApiCompiler {
 	 * scratch and canonicalized through {@code _intern}, so the symbol's offset is the
 	 * one the namespace and registry lookups compare -- the {@code _intern_sym} rail,
 	 * which is why the program counts as interning ({@code usesIntern}). A place that may
-	 * hold one colon for an internal function's two goes through {@code _intern_sym}
-	 * itself, whose string has a byte on either side of the name.
+	 * hold the other number of colons goes through {@code _intern_sym} itself, whose
+	 * string has a byte on either side of the name.
 	 */
 	static void compileSetfFunctionSymbol(LispCons cons, WasmLispCompiler.Ctx ctx) {
 		List<LispVal> parts = requireArgs(cons, LispNames.SETF_FUNCTION_SYMBOL_INTERNAL);
 		byte[] prefix = ClosRegistry.SETF_FUNCTION_PREFIX.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-		int frame = ctx.buildsInternalPlaces ? 1 : 0;
+		int frame = ctx.placesTakeOther ? 1 : 0;
 		// The place's bytes after the prefix (_str_to_mem grows the memory to hold
 		// them, the prefix's room included); len = prefix + place.
 		WasmExprCompiler.compileExpr(parts.get(1), ctx);
@@ -740,8 +764,9 @@ final class WasmSymbolApiCompiler {
 	static void emitSymbolIsTest(LispCons cons, WasmLispCompiler.Ctx ctx, boolean negated) {
 		List<LispVal> parts = cons.toList();
 		LispCons quoted = (LispCons) parts.get(2);
-		int offset = ctx.stringTable.addString(((LispSymbol) ((LispCons) quoted.cdr()).car()).name()).offset();
-		emitStringIdTest(parts.get(1), offset, ctx, negated);
+		String name = ((LispSymbol) ((LispCons) quoted.cdr()).car()).name();
+		ctx.valueMakers.noteTested(name);
+		emitStringIdTest(parts.get(1), ctx.stringTable.addString(name).offset(), ctx, negated);
 	}
 
 	/**
