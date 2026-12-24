@@ -6200,8 +6200,10 @@ class JvmLispCompilerTest {
 				(princ "|")
 				(princ (with-input-from-string (s "l") (if (funcall #'listen s) "ready" "empty")))
 				(princ "|")
-				(princ (with-output-to-string (*standard-output*) (funcall #'princ 'dyn)))
-				(princ "|done")""")).isEqualTo("FOO|(A B)|Z\n|\n|ab\n-c|hi\n|xyz|lon|one|c|p|ready|DYN|done");
+				(princ (with-output-to-string (*standard-output*)
+				          (funcall #'princ 'dyn)
+				          (funcall #'format t "~&~a" 1)))
+				(princ "|done")""")).isEqualTo("FOO|(A B)|Z\n|\n|ab\n-c|hi\n|xyz|lon|one|c|p|ready|DYN\n1|done");
 	}
 
 	@Test
@@ -9145,11 +9147,11 @@ class JvmLispCompilerTest {
 
 	// The %remf-tail walk compares with the eql helper, not the key's Object.equals,
 	// which threw on a nil key and never found a character. The interpreter twin is
-	// LispEvaluatorTest#remfPastTheFirstKeyComparesWithEq.
+	// LispEvaluatorTest#propertyListOperatorsAnswerAlike.
 	@Test
-	void remfPastTheFirstKeyComparesWithEq() throws Exception {
-		assertThat(compileAndRun(am.ik.rontolisp.RemfIndicatorFixture.SOURCE))
-			.isEqualTo(am.ik.rontolisp.RemfIndicatorFixture.EXPECTED);
+	void propertyListOperatorsAnswerAlike() throws Exception {
+		assertThat(compileAndRun(am.ik.rontolisp.PropertyListFixture.SOURCE))
+			.isEqualTo(am.ik.rontolisp.PropertyListFixture.EXPECTED);
 	}
 
 	@Test
@@ -14948,12 +14950,14 @@ class JvmLispCompilerTest {
 	}
 
 	@Test
-	void compileRefusesRedefiningAGenericWithADifferentRequiredCount() {
+	void compileRefusesRedefiningACalledGenericWithADifferentRequiredCount() {
 		// The interpreter redefines in place (LispEvaluatorTest
 		// #aDefgenericAnExistingMethodIsNotCongruentWithIsRefused); a compiled program
-		// has one dispatcher per generic.
+		// has one dispatcher per generic, so a call of the first definition has none.
 		assertThatThrownBy(() -> compileAndRun("""
 				(defgeneric rd-g (a) (:method (a) (list :one a)))
+				(defun rd-call () (rd-g 1))
+				(print (rd-call))
 				(defgeneric rd-g (a b))
 				""")).hasMessageContaining(
 				"DEFGENERIC RD-G: redefining a generic function with a different number of required parameters");

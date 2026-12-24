@@ -20,7 +20,7 @@ description and a runnable example you can evaluate in your browser.
 | `prog1` | `(prog1 first body...)` | Evaluate all forms in order, return the value of `first` |
 | `multiple-value-prog1` | `(multiple-value-prog1 (floor 17 5) (cleanup))` | Like `prog1` but returns ALL values of the first form |
 | `prog2` | `(prog2 first second body...)` | Evaluate all forms in order, return the value of `second` |
-| `time` | `(time form)` | Evaluate `form`, print the elapsed real time to standard output (`; Elapsed real time: N ms`), and return the form's value. `N` is an integer of milliseconds on the interpreter/JVM and a float of milliseconds on WASM |
+| `time` | `(time form)` | Evaluate `form`, print the elapsed real time to standard output (`; Elapsed real time: N ms`), and return the form's values. `N` is an integer of milliseconds on the interpreter/JVM and a float of milliseconds on WASM |
 | `psetq` | `(psetq v1 e1 v2 e2 ...)` | Parallel assignment: every right-hand side is evaluated before any variable is assigned. Returns nil |
 | `psetf` | `(psetf place1 e1 place2 e2 ...)` | `psetq` generalized to `setf` places: place subforms and values are all evaluated before any assignment. Returns nil |
 | `block` | `(block name body...)` | Named block: returns the last form's value or the value of a matching `(return-from name v)`. The match is lexical on every backend, so a `return-from` inside a closure exits the block that encloses it in the source |
@@ -89,8 +89,8 @@ description and a runnable example you can evaluate in your browser.
 | `pprint-logical-block` | `(pprint-logical-block (s obj :prefix "<" :suffix ">") body...)` | Writes the prefix, the body's output and the suffix as a logical block, its lines broken at the right margin. An `obj` that is not a list prints with `write` and skips the body |
 | `pprint-pop` | `(pprint-pop)` | The next element of the enclosing block's list; prints and leaves the block once `*print-length*` elements are out or the rest is no list |
 | `pprint-exit-if-list-exhausted` | `(pprint-exit-if-list-exhausted)` | Leaves the enclosing block when its list is exhausted |
-| `with-package-iterator` | `(with-package-iterator (next pkgs :external) body...)` | Lite: binds the iterator name to a local FUNCTION always reporting no more symbols (no intern table) |
-| `with-hash-table-iterator` | `(with-hash-table-iterator (next table) body...)` | Binds the iterator name to a local FUNCTION answering `(values t key value)` per call, `(values nil nil nil)` when exhausted; the table is snapshot on entry |
+| `with-package-iterator` | `(with-package-iterator (next pkgs :external) body...)` | Binds the iterator name to a local FUNCTION answering `(values t symbol status package)` per call, nil when exhausted |
+| `with-hash-table-iterator` | `(with-hash-table-iterator (next table) body...)` | Binds the iterator name to a local FUNCTION answering `(values t key value)` per call, nil when exhausted; the table is snapshot on entry |
 | `do-external-symbols` | `(do-external-symbols (s :rontolisp) (print s))` | Iterate a package's exported symbols, in sorted order (compiled backends answer from the table baked in at compile time) |
 | `do-symbols` | `(do-symbols (s :cl-user) (print s))` | Iterate every symbol ACCESSIBLE in a package -- its own plus what it inherits (same baked table on the compiled backends) |
 | `do-all-symbols` | `(do-all-symbols (s) (print s))` | Iterate every distinct symbol accessible in any package, spelled the way code spells it |

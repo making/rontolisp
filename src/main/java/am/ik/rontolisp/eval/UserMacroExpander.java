@@ -7,9 +7,9 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
-import java.util.function.UnaryOperator;
 
 import am.ik.rontolisp.ClosRegistry;
+import am.ik.rontolisp.LambdaLists;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.compiler.EvalReferences;
@@ -3168,10 +3168,11 @@ public final class UserMacroExpander {
 				}
 				case LispNames.DEFSTRUCT: {
 					// (defstruct name (slot default)...): the struct and slot names stay,
-					// only slot defaults are expressions.
+					// only slot defaults and what the options hold are expressions.
 					List<LispVal> newParts = new ArrayList<>();
 					newParts.add(parts.get(0));
-					newParts.add(parts.get(1));
+					newParts.add(LispMacroExpander.mapStructureOptionForms(parts.get(1),
+							inner -> expandAll(inner, macroEval)));
 					for (int i = 2; i < parts.size(); i++) {
 						if (parts.get(i) instanceof LispCons slotCons) {
 							List<LispVal> slotParts = slotCons.toList();
@@ -3378,10 +3379,11 @@ public final class UserMacroExpander {
 					return parts.size() < 2 ? form : rebuild(cons, parts, 2, macroEval, parts.get(1));
 				case LispNames.HANDLER_CASE, LispNames.RESTART_CASE: {
 					// (handler-case form (type ([var]) body...)...): a clause's type (a
-					// restart's name) and lambda list are data, its body expressions.
+					// restart's name) and its lambda list's names are data, its body
+					// expressions.
 					LispVal noError = LispNames.HANDLER_CASE.equals(sym.name())
 							? LispMacroExpander.expandNoErrorLambdaList(cons) : null;
-					return noError != null ? expandAll(noError, macroEval) : expandClauses(cons, parts, 2, macroEval);
+					return noError != null ? expandAll(noError, macroEval) : expandClauses(cons, parts, macroEval);
 				}
 				case LispNames.HANDLER_BIND, LispNames.RESTART_BIND: {
 					// (handler-bind ((type handler)...) body...): a binding's type (a
@@ -3584,19 +3586,11 @@ public final class UserMacroExpander {
 					if (!binds) {
 						return null;
 					}
-					for (int i = 1; i < parts.size(); i++) {
-						java.util.Map<String, LispVal> inner = i < 2 ? scope
-								: symbolMacrosWithoutClauseNames(scope, parts.get(i));
-						if (inner == scope) {
-							out.add(expandAll(parts.get(i), macroEval));
-						}
-						else {
-							LispCons clause = (LispCons) parts.get(i);
-							List<LispVal> clauseParts = clause.toList();
-							macroEval.symbolMacroScope(inner);
-							out.add(rebuild(clause, clauseParts, 2, macroEval, clauseParts.get(1)));
-							macroEval.symbolMacroScope(scope);
-						}
+					out.add(expandAll(parts.get(1), macroEval));
+					for (int i = 2; i < parts.size(); i++) {
+						macroEval.symbolMacroScope(symbolMacrosWithoutClauseNames(scope, parts.get(i)));
+						out.add(expandFunctionClause(parts.get(i), macroEval));
+						macroEval.symbolMacroScope(scope);
 					}
 					return LispCons.rebuiltList(cons, out);
 				}
@@ -3796,11 +3790,12 @@ public final class UserMacroExpander {
 		List<LispVal> bindings = new ArrayList<>();
 		scope.forEach((name, expansion) -> bindings.add(properList(List.of(new LispSymbol(name), expansion))));
 		List<LispVal> head = List.of(new LispSymbol(LispNames.SYMBOL_MACROLET), properList(bindings));
-		List<LispVal> closed = new ArrayList<>(List.of(definition.get(0), mapDefaults(definition.get(1), true, form -> {
+		LispVal lambdaList = LambdaLists.mapDefaults(definition.get(1), true, form -> {
 			List<LispVal> inner = new ArrayList<>(head);
 			inner.add(form);
 			return properList(inner);
-		})));
+		});
+		List<LispVal> closed = new ArrayList<>(List.of(definition.get(0), lambdaList));
 		int body = 2;
 		while (body < definition.size() - 1 && (definition.get(body) instanceof LispString
 				|| isOperator(definition.get(body), LispNames.DECLARE))) {
@@ -3891,20 +3886,29 @@ public final class UserMacroExpander {
 		return rebuild(cons, parts, 2, macroEval, expandClause(parts.get(1), keep, macroEval));
 	}
 
-	/**
-	 * Expands {@code (operator form clause...)} whose clauses each start with
-	 * {@code keep} elements of data ({@code handler-case}'s type and lambda list).
-	 */
-	private static LispVal expandClauses(LispCons cons, List<LispVal> parts, int keep, LispEvaluator macroEval) {
+	/** Expands {@code (operator form (name lambda-list form...)...)}. */
+	private static LispVal expandClauses(LispCons cons, List<LispVal> parts, LispEvaluator macroEval) {
 		List<LispVal> newParts = new ArrayList<>(parts.size());
 		newParts.add(parts.get(0));
 		if (parts.size() > 1) {
 			newParts.add(expandAll(parts.get(1), macroEval));
 		}
 		for (int i = 2; i < parts.size(); i++) {
-			newParts.add(expandClause(parts.get(i), keep, macroEval));
+			newParts.add(expandFunctionClause(parts.get(i), macroEval));
 		}
 		return LispCons.rebuiltList(cons, newParts);
+	}
+
+	/**
+	 * Expands a {@code (name lambda-list form...)} clause, whose name (a
+	 * {@code handler-case}'s type) and lambda list's names are data.
+	 */
+	private static LispVal expandFunctionClause(LispVal clause, LispEvaluator macroEval) {
+		if (!(clause instanceof LispCons cons) || !cons.isProperList() || !(cons.cdr() instanceof LispCons)) {
+			return clause;
+		}
+		List<LispVal> parts = cons.toList();
+		return rebuild(cons, parts, 2, macroEval, expandLambdaList(parts.get(1), false, macroEval));
 	}
 
 	/**
@@ -3951,9 +3955,8 @@ public final class UserMacroExpander {
 	}
 
 	/**
-	 * Expands the default forms of a lambda list -- an {@code &optional}/{@code &key}/
-	 * {@code &aux} entry's second element -- keeping every name, a specializer and a
-	 * supplied-p variable. The same object when nothing expanded.
+	 * Expands the default forms of a lambda list ({@link LambdaLists#mapDefaults}). The
+	 * same object when nothing expanded.
 	 * @param lambdaList the lambda list
 	 * @param destructuring whether a list in a required position is a nested pattern
 	 * (walked the same way) rather than a defmethod's {@code (var specializer)}
@@ -3961,51 +3964,7 @@ public final class UserMacroExpander {
 	 * @return the lambda list with its defaults expanded
 	 */
 	private static LispVal expandLambdaList(LispVal lambdaList, boolean destructuring, LispEvaluator macroEval) {
-		return mapDefaults(lambdaList, destructuring, form -> expandAll(form, macroEval));
-	}
-
-	private static LispVal mapDefaults(LispVal lambdaList, boolean destructuring, UnaryOperator<LispVal> mapping) {
-		if (!(lambdaList instanceof LispCons listCons)) {
-			return lambdaList;
-		}
-		List<LispVal> out = new ArrayList<>();
-		boolean defaults = false;
-		boolean changed = false;
-		LispVal cell = listCons;
-		for (; cell instanceof LispCons c; cell = c.cdr()) {
-			LispVal element = c.car();
-			LispVal next = element;
-			if (element instanceof LispSymbol sym && sym.isLambdaListKeyword()) {
-				defaults = LispNames.LAMBDA_OPTIONAL.equals(sym.name()) || LispNames.LAMBDA_KEY.equals(sym.name())
-						|| LispNames.LAMBDA_AUX.equals(sym.name());
-			}
-			else if (element instanceof LispCons entry && entry.isProperList()) {
-				if (defaults) {
-					List<LispVal> newEntry = entry.toList();
-					if (destructuring) {
-						newEntry.set(0, mapDefaults(newEntry.get(0), true, mapping));
-					}
-					if (newEntry.size() >= 2) {
-						newEntry.set(1, mapping.apply(newEntry.get(1)));
-					}
-					next = LispCons.rebuiltList(entry, newEntry);
-				}
-				else if (destructuring) {
-					next = mapDefaults(entry, true, mapping);
-				}
-			}
-			changed |= next != element;
-			out.add(next);
-		}
-		if (!changed) {
-			return lambdaList;
-		}
-		// A dotted tail (destructuring's (a . rest)) is a name and stays.
-		LispVal result = cell;
-		for (int i = out.size() - 1; i >= 0; i--) {
-			result = new LispCons(out.get(i), result);
-		}
-		return result;
+		return LambdaLists.mapDefaults(lambdaList, destructuring, form -> expandAll(form, macroEval));
 	}
 
 	// Whether a symbol-macrolet binding's expansion is a form whose operator has a user

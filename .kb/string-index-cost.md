@@ -30,8 +30,10 @@ WHOLE vector per index.
   `WasmStringRuntimeBuilder.buildStrCharRefBody`).
 - `elt` reaches it through `expandElt`'s `stringp` arm; `aref` never rendered. Whole-string
   consumers (`string=`, `concatenate`, `write-string`, `_equal`/`_hash`/`_print_val`)
-  still render once per CALL.
-- **WASM: a producer's result is a string in string form** until it is written
+  still render once per CALL on the JVM, and on wasm for a vector with a fill pointer, the
+  adjustable flag or a displacement.
+- **WASM: a producer's result is a string in string form** until it is written, and a simple
+  vector with storage of its own from its first whole reading to the next store
   (`.kb/string-write-runtime.md`): `_str_char_ref` reads the string it holds by the cursor
   below, and whole-string consumers read that string.
 
@@ -177,8 +179,8 @@ reason of its own. Synthetic tokenizer-shaped JSON, 2026-09-05: 88k characters 1
 report saw no first timing line in seven minutes).
 
 Whole-string consumers (`string=`, `concatenate`, `write-string`, `_equal`/`_hash`/`_print_val`)
-still render once per CALL, which is their own cost and not an index's. **Separate mechanism, fixed
-separately**: ACCUMULATING a file into a string was quadratic in its own right --
+still render a character vector once per CALL where the list above says so, which is their own
+cost and not an index's. **Separate mechanism, fixed separately**: ACCUMULATING a file into a string was quadratic in its own right --
 `uiop:read-file-string`'s chunked `concatenate` and the `apply #'concatenate 'string` over
 `read-line` results both re-copied the accumulator per chunk, and neither reached `json-parse`
 at all on a large file. Both are linear now (`.kb/string-accumulate-cost.md`, `.todo/704`); the
@@ -200,8 +202,9 @@ byte-reader detour stayed.
 - **WASM, a multi-byte string indexed randomly far from its cursor**: O(min(i, |i - ci|)).
   The fix if it matters is a stride index on the same struct, NOT walking from zero. A
   producer's result (`concatenate`, `subseq`, `read-line` ..) is such a string until it is
-  written (string form), where it was a character vector read in one step: two indexes far
-  apart taken in turn over a long multi-byte result walk between them each time.
+  written (string form), and so is a `make-string` buffer between a whole reading and the
+  next store, where each was a character vector read in one step: two indexes far apart taken
+  in turn over a long multi-byte one walk between them each time.
 - **JVM, a surrogate-bearing string** costs the walk from its nearest breakpoint, at most 31
   characters -- a constant, not the index. A WASM-style cursor cannot hang off a
   `java.lang.String`, which is why the table lives beside it instead of in it.

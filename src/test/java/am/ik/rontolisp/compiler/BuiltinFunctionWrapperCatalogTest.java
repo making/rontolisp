@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Set;
 
 import am.ik.rontolisp.LispNames;
+import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.eval.LispEvaluator;
 import am.ik.rontolisp.reader.LispReader;
@@ -134,12 +135,43 @@ class BuiltinFunctionWrapperCatalogTest {
 			.isEqualTo("(SETQ WRITE-STRING (LAMBDA (|s| &OPTIONAL |st| &REST |kw|)"
 					+ " (RONTOLISP::%GRAY-WRITE-STRING-BOUNDS-DISPATCH |s| |st| (GETF |kw| :START 0) (GETF |kw| :END))))");
 		assertThat(BuiltinFunctionWrappers.grayDispatchHelpers(LispNames.CAR)).isEmpty();
+		// format's t is *standard-output*, read where the program gives it a global;
+		// its writers' t is *terminal-io*. The destination is checked once.
+		String resolved = "(IF (EQ |dest| T) (SETQ |dest| *STANDARD-OUTPUT*) NIL) (%CHECK-STREAM |dest| ";
+		assertThat(values(LispNames.FORMAT, false)).doesNotContain("*STANDARD-OUTPUT*")
+			.contains("(WRITE-STRING |__fmt_str| |dest|)")
+			.containsOnlyOnce("%CHECK-STREAM");
+		assertThat(values(LispNames.FORMAT, true)).contains(resolved)
+			.contains("(WRITE-STRING |__fmt_str| |dest|)")
+			.containsOnlyOnce("%CHECK-STREAM");
+		assertThat(values(LispNames.FORMAT, true, "%GRAY-WRITE-STRING-DISPATCH", "%GRAY-FRESH-LINE-DISPATCH"))
+			.contains(resolved)
+			.contains("(RONTOLISP::%GRAY-WRITE-STRING-DISPATCH |__fmt_str| |dest|)")
+			.contains("(RONTOLISP::%GRAY-FRESH-LINE-DISPATCH |dest|)")
+			.containsOnlyOnce("%CHECK-STREAM");
+		// close's value is no catalog wrapper: its tail is checked beside the helper too.
+		assertThat(values(LispNames.CLOSE, false)).contains("(CLOSE |a0|)")
+			.doesNotContain("RONTOLISP::%GRAY-CLOSE-DISPATCH");
+		assertThat(values(LispNames.CLOSE, false, "%GRAY-CLOSE-DISPATCH"))
+			.contains("(RONTOLISP::%GRAY-CLOSE-DISPATCH |a0|)")
+			.contains(":ABORT")
+			.doesNotContain("(CLOSE |a0|)");
+	}
+
+	private static String values(String name, boolean standardOutputBound, String... helpers) {
+		Set<String> defined = java.util.Arrays.stream(helpers)
+			.map(helper -> "RONTOLISP::" + helper)
+			.collect(java.util.stream.Collectors.toSet());
+		return injected(name, FunctionValueWrappers.generate(defined, Set.of(), Set.of(), standardOutputBound));
 	}
 
 	private static String injected(String name, Set<String> defined) {
-		return BuiltinFunctionWrappers.generate(defined)
-			.stream()
-			.map(am.ik.rontolisp.LispVal::print)
+		return injected(name, BuiltinFunctionWrappers.generate(defined));
+	}
+
+	private static String injected(String name, List<LispVal> wrappers) {
+		return wrappers.stream()
+			.map(LispVal::print)
 			.filter(form -> form.startsWith("(SETQ " + name + " "))
 			.findFirst()
 			.orElseThrow();

@@ -434,6 +434,30 @@ class ClojureInteropTest {
 				+ " [(count (.getSuppressed e)) (.getMessage (first (.getSuppressed e)))]))", "[1 s]\n");
 		assertBothEqual("(println (let [e (ex-info \"i\" {:a 1})] (.addSuppressed e (Exception. \"s\"))"
 				+ " [(count (.getSuppressed e)) (ex-data e)]))", "[1 {:a 1}]\n");
+		// Java hands that host throwable back as the exception: out of a member answering
+		// an Object, into a fn it calls, and thrown; a runtime error, which stands for no
+		// host throwable, crosses as an object and comes back too
+		assertBothEqual("(println (let [e (ex-info \"i\" {:a 1}) r (java.util.concurrent.atomic.AtomicReference.)"
+				+ " l (java.util.ArrayList.)] (.set r e) (.add l e) [(identical? e (.get r)) (ex-data (.get r))"
+				+ " (instance? clojure.lang.ExceptionInfo (.get r)) (identical? e (.get l 0)) (.remove l e)"
+				+ " (.size l)]))", "[true {:a 1} true true true 0]\n");
+		assertBothEqual("(println (let [e (try (/ 1 0) (catch ArithmeticException e e))"
+				+ " r (java.util.concurrent.atomic.AtomicReferenceArray. 1)] (.set r 0 e)"
+				+ " [(identical? e (.get r 0)) (ex-message (.get r 0)) (instance? ArithmeticException (.get r 0))]))",
+				"[true Divide by zero true]\n");
+		assertBothEqual("(println (let [e (ex-info \"i\" {:a 1}) f (java.util.concurrent.CompletableFuture.)]"
+				+ " (.completeExceptionally f e) [(.get (.exceptionally f (fn [t] [(identical? t e) (ex-data t)])))"
+				+ " (try (.get f) (catch java.util.concurrent.ExecutionException x"
+				+ " [(ex-data (.getCause x)) (ex-data (ex-cause x))]))"
+				+ " (try (try (.get f) (catch java.util.concurrent.ExecutionException x (throw (.getCause x))))"
+				+ " (catch clojure.lang.ExceptionInfo y [(identical? e y) (ex-data y)]))]))",
+				"[[true {:a 1}] [{:a 1} {:a 1}] [true {:a 1}]]\n");
+		// an exception only Java still holds comes back one of its class, message, data
+		// and cause, the same one each time
+		assertBothEqual("(println (let [r (java.util.concurrent.atomic.AtomicReference.)]"
+				+ " (.set r (ex-info \"gone\" {:k 2} (IllegalStateException. \"c\"))) (System/gc)"
+				+ " (let [b (.get r)] [(ex-message b) (ex-data b) (class b) (ex-message (ex-cause b))"
+				+ " (identical? b (.get r))])))", "[gone {:k 2} clojure.lang.ExceptionInfo c true]\n");
 	}
 
 	@Test

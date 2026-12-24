@@ -4,9 +4,11 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 import org.jspecify.annotations.Nullable;
 
@@ -15,6 +17,7 @@ import am.ik.rontolisp.LispArray;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
+import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispVal;
@@ -186,6 +189,81 @@ public final class FunctionDesignators {
 			collectQuotedNames(form, names);
 		}
 		return names;
+	}
+
+	/**
+	 * The standard names a function value of the program may be looked up by: what the
+	 * forms designate, and what their quoted data holds at any depth -- a designator, a
+	 * table of operators, a form a compiled {@code eval} runs -- with what their strings
+	 * are where an operator makes a symbol of one ({@link RuntimeNameProducers}) and what
+	 * the text of a literal {@code read-from-string} spells. For a pass that has to give
+	 * an operator's value what it gives the calls it rewrites.
+	 * @param program the top-level forms, package-resolved or not
+	 * @return the names, a {@code cl:} qualifier dropped
+	 */
+	public static Set<String> valueNames(List<LispVal> program) {
+		boolean strings = RuntimeNameProducers.anySymbolBuilder(program);
+		Set<String> names = new HashSet<>();
+		for (LispVal form : program) {
+			collectValueNames(form, false, strings, names);
+		}
+		return names;
+	}
+
+	private static void collectValueNames(LispVal form, boolean data, boolean strings, Set<String> names) {
+		LispVal node = form;
+		while (node instanceof LispCons cons) {
+			if (!data && cons.car() instanceof LispSymbol op && cons.cdr() instanceof LispCons rest) {
+				String name = standardName(op);
+				if (LispNames.QUOTE.equals(name)) {
+					collectValueNames(rest.car(), true, strings, names);
+					return;
+				}
+				if (LispNames.FUNCTION.equals(name) && rest.car() instanceof LispSymbol designated) {
+					names.add(standardName(designated));
+				}
+				else if (LispNames.READ_FROM_STRING.equals(name) && rest.car() instanceof LispString text) {
+					namesRead(text.value()).forEach(read -> names.add(standardName(new LispSymbol(read))));
+				}
+			}
+			collectValueNames(cons.car(), data, strings, names);
+			node = cons.cdr();
+		}
+		if (node instanceof LispSymbol symbol) {
+			if (data) {
+				names.add(standardName(symbol));
+			}
+		}
+		else if (node instanceof LispString string) {
+			if (strings && !string.value().isEmpty()) {
+				names.add(standardName(new LispSymbol(string.value())));
+			}
+		}
+		else if (node instanceof LispArray array) {
+			for (LispVal element : array.data()) {
+				collectValueNames(element, true, strings, names);
+			}
+		}
+	}
+
+	/**
+	 * What a text spells when it is read, token by token: the symbols, the case folded,
+	 * among whatever else it holds.
+	 * @param text the literal argument of a {@code read-from-string}
+	 * @return the tokens
+	 */
+	static List<String> namesRead(String text) {
+		return Stream.of(text.split("[\\s()'`,\"#;|]+"))
+			.filter(token -> !token.isEmpty())
+			.map(token -> token.toUpperCase(Locale.ROOT))
+			.toList();
+	}
+
+	/** A symbol's name, without the qualifier where that is {@code cl}'s. */
+	private static String standardName(LispSymbol symbol) {
+		PackageRegistry.QualifiedName qualified = symbol.qualifiedName();
+		return qualified != null && (LispNames.CL_PKG.equals(qualified.pkg()) || "COMMON-LISP".equals(qualified.pkg()))
+				? qualified.member() : symbol.name();
 	}
 
 	private static boolean isDataCallable(String name) {

@@ -238,7 +238,8 @@ and a `subseq`/`copy-seq` of an immutable string or of a string in string form -
 header `(dims . (meta . data))` holds the immutable `TYPE_STRING` in the DATA slot: `dims` its
 character count, no fill pointer, no flag, offset 0, no element made. No other header holds a
 `TYPE_STRING` there, so `ref.test TYPE_STRING` of that slot is the whole test.** Most strings are
-never written; the character vector is paid by the first store.
+never written; the character vector is paid by the first store. A simple vector with storage of
+its own takes the same form behind its first whole reading ("A simple vector is rendered once").
 
 - **Readers**: `_charvec_to_str` answers the string (nothing rendered, nothing allocated, the same
   object each time); `_str_char_ref` reads it by its immutable arm (the cursor,
@@ -247,6 +248,11 @@ never written; the character vector is paid by the first store.
 - **The first store** (`_arr_set`, which every general store reaches; the inline arms ask the
   cell's typed fields, null here): IN PLACE -- one `TYPE_CHAR` per character into a buckets array,
   the data slot that array, `(flag . offset)` a fresh `(nil . 1)`. The string is left as it was.
+- **That store gives the cell its storage and meta fields**: `_arr_set`'s first parameter is the
+  array's header or its CELL, which `%row-major-aset` passes (every store of a character into a
+  string: `%schar-set-runtime`, `replace`'s loop), and the walk keeps the cell of each view target
+  it moves to. So an `aref` / `length` behind the store take the inline arm again. A caller with
+  the header alone (`%aset`'s arms, `vector-push`) leaves the fields null, which is sound.
 - **A view of an immutable string** (`make-array :displaced-to "literal"`,
   `%array-become-displaced`): `_view_target` makes a string-form cell around the string with the
   FLAG slot set (i31 1) and the view is displaced to that cell. `_disp_target`
@@ -276,9 +282,6 @@ never written; the character vector is paid by the first store.
   (`emitRememberedMarker`) ors the data slot's `ref.test TYPE_STRING` in: without it
   `adjust-array` of a producer's result answered a general vector of characters. `stringp` first
   (`%array-default-element`, `array-element-type`) needs nothing.
-- **The cell's typed fields are never set for a producer's result**, written or not: `_arr_set`
-  has the header, not the cell, so it cannot store them. A written one takes the size-level
-  access for good.
 - **An index into a multi-byte string in string form costs its distance from the cursor**, as
   into any immutable string (`.kb/string-index-cost.md`, "Costs and what is still not constant");
   as a character vector it cost one element read. A scan in either direction is linear.
@@ -312,18 +315,63 @@ hello-mvcfn-one-source 243,488 / 119,247 -> 243,473 / 119,485; spring-di (Previe
 `size-report`'s `hello_world` / `pi_approx` / `dom_reactor` at `--optimize` and `=size`:
 byte-identical; at `--optimize=off` +328 B (the two functions, unshaken); `zlib` -15 to -419.
 
-### What still renders
-- **A character vector with storage of its own** -- `make-string`, `make-array :element-type
-  'character`, a fill-pointer buffer, a producer's result once written -- renders once per
-  whole-string consumer, on wasm as on the JVM. jzon builds its keys and values so
-  (`make-array` + a fill loop) and compares each with its pool by `string=`: 206 renders a parse
-  above, ~18% of its time. The fix this representation allows: `_charvec_to_str`, having rendered
-  a SIMPLE vector whose rendered character count is `dims[0]`, leaves it in string form (data
-  slot the rendered string, `(flag . offset)` `(nil . 0)`, the cell's fields
-  null); the store path above brings the vector back. It costs a writer that alternates
-  one store with one whole-string read an O(n) conversion per store, where it pays O(n) per read
-  today.
-- **The JVM**, every producer's result included.
+### A simple vector is rendered once (wasm-GC)
+**Invariant, both wasm-GC backends: `_charvec_to_str`, having rendered a vector with storage of
+its own, no fill pointer and no adjustable flag, leaves it a string in string form around what it
+rendered -- data slot the string, the offset word 0 (stored in place), the cell's storage and meta
+fields null.** `make-string`, `make-array :element-type 'character`, what a `coerce` or a
+`(map 'string ...)` built, a producer's result once written. Every later whole reading answers
+that string; the next store makes the vector again ("The first store" above).
+
+- **What keeps rendering per consumer**: a vector with a fill pointer (its slots past it are read,
+  the string would not hold them), one with the adjustable flag (that slot of a string in string
+  form marks a view's target, and the store resets it), a view, and any vector in a module that
+  joins surrogate pairs (a Java module: the string can hold fewer characters than the vector has
+  elements). The JVM renders everything, every producer's result included.
+- **Nothing holds a vector's storage across a call that can render it**: the inline arms read the
+  cell's field at the access, behind the subscript and the value; `%schar-set-runtime`, `replace`,
+  `map-into` and `sort` are Lisp over `%row-major-aset` / `aref`; `_read_seq_chars` declines a
+  string in string form. A path that reaches the data slot for buckets traps on its cast: no stale
+  text. A new runtime loop over a character vector's buckets that calls out must re-read the slot.
+- **The test of the storage is the outer `if`** of the arm: a module that makes no array holds no
+  buckets in a cons, the type fold decides it, and the arm is gone (`hello_world`, `pi_approx`,
+  `dom_reactor`, `bench-report`'s `hash` / `clos` / `list`: byte-identical).
+- **What it costs**: a store behind a whole reading makes the vector's `TYPE_CHAR`s again, 18-22
+  ns a character (`_str_char_at`, a call each) where the render is 13 at the same load -- a
+  writer alternating one store with one whole reading pays +60 % (below). An index into a
+  multi-byte vector behind its whole reading costs its distance from the string's cursor until
+  the next store.
+
+**Measured 2026-12-24** (x86-64, 64 cores at load 60, wasmtime 51, Preview 1, least of 3 runs
+taken in turn with the build before; ms for the count given):
+
+| loop | before -> after |
+| --- | ---: |
+| `string=` of two 64-character `make-string` buffers, 1,000,000 | 2,418 -> 434 |
+| the same over 8,192 characters, 20,000 | 4,435 -> 633 |
+| a 5-character key made by a fill loop, looked up among 8 such by `string=`, 300,000 | 1,383 -> 658 |
+| one store, then one `string=`, 64 characters, 200,000 | 459 -> 736 |
+| the same over 8,192 characters, 2,000 | 456 -> 758 |
+| 6,000,000 `aref`s of a producer's result behind a store | 268 -> 64 |
+| 3,000,000 `length`s of it | 91 -> 42 |
+| jzon `parse`, 3,000 x a 330-character document (median of 7) | 784 -> 682 |
+
+jzon's whole run in fuel (the least `wasmtime run -W fuel=N` completes under, the same on every
+machine): 1,191 M -> 1,019 M.
+
+Raw / gzip -9 bytes, before -> after on one tree, with the walk of `_arr_get` / `_arr_set` that
+reads each data slot once (`.kb/adjustable-arrays.md`, "What an element access costs"):
+hello-clack Worker (`--no-wasi --optimize=size`) 533,290 / 230,113 -> 533,111 / 230,170;
+hello-ningle 1,078,111 / 438,815 -> 1,077,932 / 438,850; `size-report`'s zlib 111,050 / 34,952 ->
+111,046 / 35,048, at the size level 59,074 / 27,162 -> 58,858 / 27,207; `bench-report`'s `sort`
+16,242 / 6,657 -> 16,048 / 6,686 and `string` 22,899 / 9,151 -> 22,811 / 9,149;
+`bench-report/heldout/words.lisp` 16,332 / 6,826 -> 16,209 / 6,877. The Java modules, a merge
+earlier: hello-mvcfn-one-source 192,369 / 96,446 -> 192,098 / 96,411, spring-di at
+`--optimize=size` 1,190,843 / 645,206 -> 1,190,560 / 645,229. The ci-spec corpus as one module
+10,580,941 / 1,788,532 -> 10,580,306 / 1,788,852, at the size level 3,401,761 / 1,230,136 ->
+3,401,687 / 1,230,663. **gzip grows where raw shrinks**:
+the casts that went were a repetition deflate had for almost nothing, the arm that came is new
+text (`.kb/size-measurement.md`).
 
 ### Cost shape
 Index sites read elements or the string's cursor (`.kb/string-index-cost.md`) and `subseq` of a
@@ -334,7 +382,9 @@ the sequence to a list (`buildPositionScan`, `.kb/seq-coerce-runtime.md`); `coun
 ### Unfinished
 If `%schar-set-runtime` becomes hot (one call per character written in `make-string` fill loops),
 the answer is a fast path at the SITE -- a `ref.test` on the mutable-vector representation before
-the call -- NOT a return to inlining the rebuild.
+the call -- NOT a return to inlining the rebuild. Measured 2026-12-24 on wasm (the load and runs
+of the table above, 2,000-character buffer): `(setf (char s i) c)` and `(setf (aref s i) c)`
+130-170 ns a store, `(char s i)` 60-85 ns a read where `(aref s i)` is 14.
 
 ## Pinning tests
 - `LispMacroExpanderTest.aStringWriteSiteIsOneCallAndNotAnInlinedSubseqConcatRebuild` (the site
@@ -358,10 +408,14 @@ the call -- NOT a return to inlining the rebuild.
   `LispEvaluatorTest.rowMajorArefReadsAStringLikeAref` and the two compiler twins.
 - String form: ci-spec `string-identity-cross-backend` (a result read whole, written, read whole
   again; its shape before and after a write; a view of it; `adjust-array` of it; a write of
-  another byte width) and `displaced-string-views-cross-backend` (a view of a literal);
+  another byte width; a `make-string` buffer read whole and then written by every store, a store
+  between two whole readings, its shape, a view of it, a fill pointer and the adjustable flag)
+  and `displaced-string-views-cross-backend` (a view of a literal);
   `WasmLispCompilerIntegrationTest.compileAFlippedStringProducerResultHasWritableIdentity` (20,000
-  `string=` of a 65,537-character result under 200 M fuel, 46 M measured; a render per
-  comparison exhausts it).
+  `string=` of a 65,537-character result under 200 M fuel, 46 M measured, and of a 65,536-character
+  `make-string` buffer, 34 M: a render per comparison is 59,000 M; 1,310,720 `aref`s each of a
+  producer's result and of a rendered buffer behind a store under 180 M, 151 M measured, 210 M
+  with the result's cell left without its fields).
 - Mutable identity: ci-spec `string-identity-cross-backend`;
   `LispEvaluatorTest.aFlippedStringProducerResultHasWritableIdentity`, and in both compiler tests
   `.compileAFlippedStringProducerResultHasWritableIdentity`,

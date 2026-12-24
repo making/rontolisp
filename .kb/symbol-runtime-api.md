@@ -78,9 +78,10 @@ Upcased because the compile paths' spelling comes from reader-upcased literals.
 - **A quoted LONE SYMBOL is package-resolved in ordinary code**, not only in a defmacro template.
   Quoted lists stay untouched; the `wasm-export`/`wasm-import` option tail is exempt
   (`inHostFacingData`: host-facing data).
-- `(let ((*package* X)) ...)` is a real dynamic binding on every backend; the rest of the runtime
-  package API (`make-package` ... `shadow`/`shadowing-import`/`unintern`): `.kb/packages.md`
-  "Runtime tier".
+- `*package*` is a real dynamic variable on every backend: `let`, a parameter, `progv` and a
+  thread's `:initial-bindings` bind it alike (`.kb/packages.md`, "`*package*` is a DYNAMIC
+  variable"); the rest of the runtime package API (`make-package` ...
+  `shadow`/`shadowing-import`/`unintern`): `.kb/packages.md` "Runtime tier".
 
 ## The spelling-identity model (with a member table)
 A symbol IS its canonical spelling -- no symbol objects -- which shapes every deviation. What a
@@ -94,21 +95,40 @@ identity.
   = the distinct `time`.
 - **1-arg `intern` interns into the current package** and records a fresh name
   (`internSpelling(name, record)`, `recordInterned`). **The compile paths reach it by rewriting the
-  call** (`compiler/CurrentPackageIntern`): in a program with an `in-package` of something other
-  than `cl-user`, a user program's 1-arg `intern`/`find-symbol` becomes
+  call** (`compiler/CurrentPackageIntern`): in a program that can leave `cl-user`, a user program's
+  1-arg `intern`/`find-symbol` becomes
   `(if (eq cl:*package* :cl-user) (intern x) (intern x cl:*package*))` before any library splice,
-  so every later gate sees a computed-designator site; function values of them likewise. Why the
+  so every later gate sees a computed-designator site; function values of them likewise, a
+  `gentemp` given no package takes `cl:*package*`, and the rows a compiled `eval` runs the
+  program's macros by have the same rewrite (`CompileFrontend.RewrittenRows`). Why the
   cl-user arm keeps the 1-arg lowering: a computed designator naming cl-user answers a fresh name
   `:external`, and a literal `(find-symbol "car")` would stop folding to NIL (ci-spec
   `mv-producer-function-return` / `symbol-runtime-api`). Why only the user program: the
   implementation's own Lisp uses 1-arg `intern` on CANONICAL spellings (`"PKG::MEMBER"`); a call
-  over `(%home-spelling text)` is that verbatim one wherever it stands and is left, which is
-  how a library definition read back from a dump keeps it (`.kb/ir-dump.md`). Still
-  package-blind: a designator the pass cannot see (`(symbol-function 'intern)`, a symbol in a
-  variable) and `eval`'d code. Pinned by ci-spec
-  `intern-of-an-internal-name-is-the-read-symbol` (SBCL-checked). The runtime READ homes tokens the
-  same way (`PackageResolver.readSpelling`; compiled `%read-home`, `.kb/read-load-streams.md`, "A
-  symbol token reads in the current package").
+  over `(%home-spelling text)` is that verbatim one wherever it stands and is left, as is a
+  definition of a `cl::%name` of the implementation, which is how a library definition read back
+  from a dump keeps it (`.kb/ir-dump.md`).
+  - **The gate** (`leavesClUser`): an `in-package` of something other than `cl-user` (a quoted one
+    where the program names `eval`), `*package*` given a computed value or another package's
+    (`CurrentPackageScan.leavesClUser` over a resolved copy; forms that do not resolve alone count),
+    or `uiop`'s safe syntax, which binds it. A bare `eval`/`load`/`compile` opens nothing: a program
+    that does not spell the variable keeps its bytes, and so does one binding it around no `intern`.
+    What the answer costs a program whose one `intern` runs under a binding (2026-12-24, raw /
+    `gzip -9`): P1 40,066 / 17,484 -> 45,683 / 19,774, `--no-wasi --optimize=size` 33,511 / 16,432 ->
+    36,177 / 18,454, JVM class 65,561 -> 68,763.
+  - **A bare name is `cl`'s only where the package of its form reads it so**
+    (`PackageResolver.followReadPackageDirective` + `currentPackageRereadsClName`): a package may
+    shadow `intern` (coalton-impl/util shadows `find-symbol`), and a rewritten call passes its own
+    function one argument too many. The walk is `CallSiteWalk`'s, so a variable or a `case` key named
+    `intern` is no call and a call in a default form is one; `Rewriter.rebuilt` keeps the source
+    positions of the forms around one.
+  - Still package-blind: a designator the pass cannot see (`(symbol-function 'intern)`, a symbol in
+    a variable, `#'gentemp`) and an `eval`'d `intern`.
+  - Pinned by ci-spec `intern-of-an-internal-name-is-the-read-symbol`, the standalone
+    `intern-reads-a-package-the-program-only-binds` (the corpus switches packages, so no case of it
+    can see the gate) and `CurrentPackageScanTest`.
+  The runtime READ homes tokens the same way (`PackageResolver.readSpelling`; compiled `%read-home`,
+  `.kb/read-load-streams.md`, "A symbol token reads in the current package").
 - `(intern name :keyword)` builds a keyword; another package goes through `internSpellingIn`. A
   designator naming no package is a catchable `package-error` on every backend (the interpreter
   checks before the resolver, whose `LispPackageException` no handler sees).

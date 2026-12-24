@@ -65,7 +65,8 @@ ANSI requires the result to BE the requested type, so these build the PACKED rep
   alias to its family's spelling (`map` refused an alias until 2026-11-05 and answered a general vector for
   `'(simple-array (unsigned-byte 8) (*))`; on wasm that vector then trapped in a function declaring the
   type, measured on fast-http's parser). `needsPackedVector` reads `map`'s designator too.
-- **A computed `coerce` or `map` type, `#'coerce`, `#'map`** reach the `#'concatenate` wrapper for a compound
+- **A computed `coerce`, `map` or `merge` type** ([seq-conversion-runtime.md](seq-conversion-runtime.md)),
+  **`#'coerce`, `#'map`** reach the `#'concatenate` wrapper for a compound
   spec. Only where the wrapper is in the program: `ConcatenateForms.convertsToPackedAtRunTime` appends the
   reference for a computed conversion in a program spelling `unsigned-byte`, a packed float or a character
   type somewhere (`FunctionDesignators.withDataCalledReferences`), and `expandCoerce`'s `concatenatePresent`
@@ -132,7 +133,7 @@ the same calls, because a `(vector character)` result IS a string in CL.
   `usesSeqString` on too, exactly as it already forced `usesSeqIntVector` /
   `usesSeqFloatVector`.
 
-## `coerce` shares those arms; `map` does not
+## `coerce` shares those arms
 - `packedVectorCoerce(cons, closRegistry)`: same `literalResultSpec`, same helpers, same
   gates (widened to a `coerce` designator at index 2). The three coerce sites consult it
   BEFORE `LispMacroExpander.expandCoerce`; no packed element type -> null -> byte-identical
@@ -140,11 +141,6 @@ the same calls, because a `(vector character)` result IS a string in CL.
 - Width test lives in `LispNames.unsignedByteWidth` / `packedVectorWidth` (root package)
   because `PureBuiltinFolder` asks from `macro`, which may not import `compiler`;
   `packedVectorElementType` is the SHAPE rule both of them and the float side read.
-- **`map` still drops it** (`expandMap` collapses a compound vector designator to bare
-  `'VECTOR`, and that collapse is what keeps the gate sound), and **a COMPUTED coerce
-  designator is still general**. Either fix must stop the collapse, route through
-  `packedVectorCoerce`, and widen `needsSeqIntVector` in the SAME pass, or the helper is
-  missing at run time.
 
 ## A user deftype alias resolves through the class registry
 `resultFamily(designator, closRegistry)` resolves a non-built-in designator through

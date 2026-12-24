@@ -1210,7 +1210,7 @@ public final class LispNames {
 
 	/**
 	 * The {@code apropos} standard function: prints each {@link #APROPOS_LIST} match on
-	 * its own line and answers {@code nil}. A prelude defun on every backend.
+	 * its own line and answers no values. A prelude defun on every backend.
 	 */
 	public static final String APROPOS = "APROPOS";
 
@@ -3438,6 +3438,15 @@ public final class LispNames {
 	public static final String GRAY_WRITE_LINE_DISPATCH = "RONTOLISP::%GRAY-WRITE-LINE-DISPATCH";
 
 	/**
+	 * The Gray write-string dispatch helper ({@code gray.lisp}), as the compile paths
+	 * register it: what a form made after the Gray rewrite writes its text with when the
+	 * program carries it -- the expansion of {@code print-unreadable-object}, a
+	 * {@code formatter}'s function, {@code print-object}'s system method -- since no pass
+	 * is left to rewrite a {@code write-string} it would spell.
+	 */
+	public static final String GRAY_WRITE_STRING_DISPATCH = "RONTOLISP::%GRAY-WRITE-STRING-DISPATCH";
+
+	/**
 	 * The name prefix of every {@code gray.lisp} helper defun in the {@code rontolisp}
 	 * package -- the dispatch helpers the Gray rewrite substitutes for the stream
 	 * built-ins and the default element loops. All are ordinary defuns: they evaluate
@@ -4571,6 +4580,16 @@ public final class LispNames {
 	public static final String SEQ_LIST_TO_VECTOR = "%SEQ-LIST-TO-VECTOR";
 
 	/**
+	 * The {@code (%list-as-sequence list type 'op)} internal operator: the elements of a
+	 * list as the sequence a result type known only at run time names, which is what
+	 * {@code map} makes of what it collected. A type naming no sequence is {@code op}'s
+	 * type-error over the type. The interpreter binds it as a function reading its class
+	 * registry; the compile paths expand it in place
+	 * ({@code LispMacroExpander.expandListAsSequence}).
+	 */
+	public static final String LIST_AS_SEQUENCE_INTERNAL = "%LIST-AS-SEQUENCE";
+
+	/**
 	 * The {@code %replace-runtime} internal helper: the whole
 	 * {@link am.ik.rontolisp.macro.LispMacroExpander#expandReplace} dispatch -- the
 	 * destructive element-copy loop, the list source read and the immutable-string
@@ -4667,6 +4686,12 @@ public final class LispNames {
 	 * native and keeps the tail the same way).
 	 */
 	public static final String COPY_LIST_RUNTIME = "%COPY-LIST-RUNTIME";
+
+	/**
+	 * The {@code %getf-runtime} internal helper: the scan of a {@code getf} as one defun,
+	 * which the sites of the wasm-GC backend that do not write the loop themselves call.
+	 */
+	public static final String GETF_RUNTIME = "%GETF-RUNTIME";
 
 	/**
 	 * The {@code %position-runtime} internal helper: the shared scan a {@code position}
@@ -5218,9 +5243,10 @@ public final class LispNames {
 	 * answering the {@code (%obj-new '<tag> 'v1 ... 'vn)} creation form that rebuilds the
 	 * instance with its current slot values -- which is exactly what the quote compilers
 	 * dump an instance as, so a library method delegating to it (cl-ppcre's
-	 * charmap/charset) gets the built-in answer. Lite: {@code :slot-names} is ignored
-	 * (every slot travels) and the object is rebuilt, not allocated-then-filled, so a
-	 * circular reference back to it is not supported.
+	 * charmap/charset) gets the built-in answer -- and nil for the initialization form,
+	 * there being nothing left to fill. Lite: {@code :slot-names} is ignored (every slot
+	 * travels) and the object is rebuilt, not allocated-then-filled, so a circular
+	 * reference back to it is not supported.
 	 */
 	public static final String MAKE_LOAD_FORM_SAVING_SLOTS = "MAKE-LOAD-FORM-SAVING-SLOTS";
 
@@ -5549,9 +5575,10 @@ public final class LispNames {
 
 	/**
 	 * The word {@code EvalReferences} leaves among a program's data where a form it reads
-	 * when it runs can name any condition class: {@link #MAKE_CONDITION_RUNTIME} then
-	 * holds every one, and the dispatches of the signal operators construct through it
-	 * what they have no arm for.
+	 * when it runs can name anything: {@link #MAKE_CONDITION_RUNTIME} then holds every
+	 * condition class, and the dispatches of the signal operators construct through it
+	 * what they have no arm for. Beside a Gray stream class it gives the value of every
+	 * stream operator its dispatch.
 	 */
 	public static final String READ_CONDITION_NAMES = "%READ-CONDITION-NAMES";
 
@@ -6244,15 +6271,10 @@ public final class LispNames {
 	public static final String DELETE_FILE_INTERNAL = "%DELETE-FILE";
 
 	/**
-	 * The {@code rename-file} built-in function: renames (moves) a file, answering the
-	 * new name as a pathname. Interpreter and JVM rename for real; both WASM backends
-	 * signal at CALL time, exactly like {@link #DELETE_FILE} and for the same reason --
-	 * the WASI import set here carries no rename call, and "the file is at the new name
-	 * afterwards" has no honest non-answer.
-	 *
-	 * <p>
-	 * Lite deviation: CL returns {@code (values defaulted-new-name old-truename
-	 * new-truename)} and this returns the defaulted new name only.
+	 * The {@code rename-file} built-in function: renames (moves) a file on all four
+	 * backends, answering {@code (values defaulted-new-name old-truename new-truename)}.
+	 * The truenames are {@code probe-file}'s answers, which a compiled program links only
+	 * where it can read them ({@code LispPreludeLibrary}, {@code VALUES_SOURCES}).
 	 */
 	public static final String RENAME_FILE = "RENAME-FILE";
 
@@ -11419,8 +11441,9 @@ public final class LispNames {
 	 * agrees).
 	 *
 	 * <p>
-	 * Lite deviation: Common Lisp returns {@code (values pathspec created)} and this
-	 * returns the pathspec only.
+	 * The second value, whether anything was created, and {@code :verbose} take the wide
+	 * form a compiled program gets only where it can tell ({@code LispPreludeLibrary},
+	 * {@code VALUES_SOURCES}).
 	 */
 	public static final String ENSURE_DIRECTORIES_EXIST = "ENSURE-DIRECTORIES-EXIST";
 

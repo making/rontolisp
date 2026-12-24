@@ -142,7 +142,8 @@ signalling). ci-spec `eval-and-compile-run-the-macros-of-the-program`.
   package to exist where the quoted name is resolved, and `requalifyShadowedClNames` spells the generated names for the
   package the program ends in. Everything else of the table stays at the head.
 - **Selection** (`EvalReferences.macroRows`): a macro whose name the program's own quoted data spells (alone or at a list's
-  head: ``(eval (list 'm 1))``, ``(eval `(m ,x))``, `(mapcar #'eval '((m 1)))`), every macro defined outside a spliced system when
+  head: ``(eval (list 'm 1))``, ``(eval `(m ,x))``, `(mapcar #'eval '((m 1)))`; read in the package its form stands in, so a
+  bare `m` under `(in-package :app)` is `APP::M`, `quotedNames`), every macro defined outside a spliced system when
   the forms are read at run time (`readForms`), and, to a fixpoint, those the selected rows spell; what a row quotes
   selects built-in rows as any quoted data does. A spliced library's quoted names select nothing: a library macro its own
   `eval` builds is not carried. **Trap: the `macro-function` table the macro pass appends quotes every macro's name**
@@ -368,6 +369,8 @@ wrapper's body reaches the prelude (placed after the pruner, `#'format` called a
   `write-to-string`, `read-from-string`, `read-line`): the value of each takes what follows its first argument only
   beside a helper `(function op)` selects, so a quoted call passing more references it (`Scan.widened`), and read forms
   reference all four. Without it `(eval '(make-array 3 :element-type 'bit))` answers a general vector.
+- A stream operator a form names dispatches to a Gray instance: `GrayStreamsLibrary` reads the same data
+  (`.kb/gray-streams.md`, "Function values").
 - **Read forms name any condition class**: the marker `%read-condition-names` has `%make-condition-runtime` hold every
   class, one construction each, and `%error-runtime` / `%signal-runtime` construct through it what they have no arm for
   (`runtimeSignalDefuns`, `constructs`); `warn` has the three classes it takes among its own arms.

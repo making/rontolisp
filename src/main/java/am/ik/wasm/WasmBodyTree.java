@@ -72,6 +72,16 @@ final class WasmBodyTree {
 			return new Node(this.in, this.entry, null, this.targets.clone()).named();
 		}
 
+		/** The same branch, going to another frame. */
+		Node to(Frame target) {
+			return new Node(this.in, this.entry, null, new Frame[] { target }).named();
+		}
+
+		/** The bytes of an instruction of the entry that names no frame. */
+		byte[] bytes() {
+			return Arrays.copyOfRange(Objects.requireNonNull(this.entry), this.in.start, this.in.end);
+		}
+
 		private Node named() {
 			for (Frame target : this.targets) {
 				target.uses++;

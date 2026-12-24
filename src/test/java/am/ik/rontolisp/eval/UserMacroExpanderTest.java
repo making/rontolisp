@@ -282,12 +282,14 @@ class UserMacroExpanderTest {
 				(flet ((g (&key (q (m 5))) q)) (g))
 				(destructuring-bind (a (b &optional (c (m 6)))) (list 1 (list 2)) (list a b c))
 				(destructuring-bind (&optional ((a &optional (b (m 7))))) (list (list 1)) (list a b))
+				(restart-case (m 8) (m (m &optional (n (m 9))) :report "m" (m 10)))
 				""")).isEqualTo("""
 				(DEFUN F (M &OPTIONAL (O (+ 1 1) O-P) &KEY ((:K M) (+ 2 1)) &AUX (A (+ 3 1))) \
 				(FUNCALL (LAMBDA (M &OPTIONAL (P (+ 4 1))) M) M))
 				(FLET ((G (&KEY (Q (+ 5 1))) Q)) (G))
 				(DESTRUCTURING-BIND (A (B &OPTIONAL (C (+ 6 1)))) (LIST 1 (LIST 2)) (LIST A B C))
-				(DESTRUCTURING-BIND (&OPTIONAL ((A &OPTIONAL (B (+ 7 1))))) (LIST (LIST 1)) (LIST A B))""");
+				(DESTRUCTURING-BIND (&OPTIONAL ((A &OPTIONAL (B (+ 7 1))))) (LIST (LIST 1)) (LIST A B))
+				(RESTART-CASE (+ 8 1) (M (M &OPTIONAL (N (+ 9 1))) :REPORT "m" (+ 10 1)))""");
 	}
 
 	@Test
@@ -452,12 +454,20 @@ class UserMacroExpanderTest {
 	@Test
 	void defstructNamesAreNotMistakenForMacroCallsButSlotDefaultsExpand() {
 		// The struct name and slot names stay verbatim even when a user macro shares
-		// their name; a slot default is an expression and is expanded.
+		// their name; a slot default is an expression and is expanded, and so are the
+		// ones the options hold and a printer's body.
 		assertThat(expand("""
 				(defmacro pt () '(f))
 				(defmacro x (v) `(g ,v))
 				(defstruct pt (x 1) (y (x 2)))
-				""")).isEqualTo("(DEFSTRUCT PT (X 1) (Y (G 2)))");
+				(defstruct x x)
+				(defstruct (pq (:include x (x (x 3))) (:constructor mk (x &optional (y (x 4))))
+				               (:print-function (lambda (x s d) (x 5)))) y)
+				""")).isEqualTo("""
+				(DEFSTRUCT PT (X 1) (Y (G 2)))
+				(DEFSTRUCT X X)
+				(DEFSTRUCT (PQ (:INCLUDE X (X (G 3))) (:CONSTRUCTOR MK (X &OPTIONAL (Y (G 4)))) \
+				(:PRINT-FUNCTION (LAMBDA (X S D) (G 5)))) Y)""");
 	}
 
 	@Test

@@ -61,9 +61,10 @@ public final class PackageResolver {
 
 	/**
 	 * The stack of packages saved by a {@code %push-package} marker (and around a runtime
-	 * {@code load}), restored by the matching {@code %pop-package}. Keeps a loaded file's
-	 * internal {@code in-package} from leaking past the load, mirroring Common Lisp
-	 * binding {@code *package*} for the duration of {@code load} (see
+	 * {@code load}), restored by the matching {@code %pop-package}, and by the
+	 * interpreter around a program's own binding of {@code *package*}. Keeps a loaded
+	 * file's internal {@code in-package} from leaking past the load, mirroring Common
+	 * Lisp binding {@code *package*} for the duration of {@code load} (see
 	 * {@link #pushPackage}).
 	 */
 	private final Deque<String> packageStack = new ArrayDeque<>();
@@ -2042,10 +2043,10 @@ public final class PackageResolver {
 	}
 
 	/**
-	 * Sets the current package to the given (canonicalized) name -- the runtime half of a
-	 * {@code (let ((*package* X)) ...)} rebinding: the interpreter's {@code evalLet}
-	 * swaps the package for the binding's extent so a macro-time {@code (intern ...)}
-	 * under the binding homes where CL would. The caller restores the saved name.
+	 * Sets the current package to the given (canonicalized) name -- what the interpreter
+	 * makes of an assignment of {@code *package*}, and of a binding of it once
+	 * {@link #pushPackage} has saved the one it leaves, so a macro-time
+	 * {@code (intern ...)} under the binding homes where CL would.
 	 * @param name the package name (any case, nickname allowed)
 	 */
 	public synchronized void setCurrentPackage(String name) {
@@ -2059,7 +2060,8 @@ public final class PackageResolver {
 	 * machinery (and via the {@code %push-package} marker on the compile path) before
 	 * descending into a loaded file, so the file's internal {@code in-package} is scoped
 	 * to the load and does not leak to the caller -- mirroring Common Lisp binding
-	 * {@code *package*} for the duration of {@code load}.
+	 * {@code *package*} for the duration of {@code load} -- and by the interpreter where
+	 * a program binds {@code *package*} itself.
 	 */
 	public synchronized void pushPackage() {
 		stack().addLast(current());

@@ -97,6 +97,17 @@ off for that module** -- silently, by design; the loss is size, never an answer.
   function no undecided test calls stays unreached. The backend's are `_array_kind` and
   `_simple_array_kind` ([packed-integer-vectors.md](packed-integer-vectors.md), "An array type test is one
   call"). `WasmRefTypeFolderTest#aClassifierCallDecidesAndRefinesAsTheTypeTestsInItsBodyWould`.
+- **A search** (2026-12-24): `fold(module, assignedAtStart, classifiers, searches)` takes the caller's
+  word for a function that walks a list of cells and answers its last argument, or what a cell's field
+  holds once another cell's held the key (`Search`: the list's and the key's parameter, the cell's type,
+  the field). One body joins what every call passes, so its return set says nothing about one call; the
+  walk answers the call as a loop standing there would (`Walk.answersItsLast`, `answersOf`): of a list
+  that is only null it is its last argument, the others gone where they are pure, for `return_call` too,
+  and never joins the callee's sets; any other answers that argument's set, with the field's and null
+  only where the field can hold a value of the key's TYPE (`Model.shareType`: a singleton's member is not
+  its class's, so member sets alone would call a literal symbol's and a made one's disjoint). The
+  backend's is `%getf-runtime` ([getf-runtime.md](getf-runtime.md)).
+  `WasmRefTypeFolderTest#aSearchCallAnswersAsItsLoopWouldWhereTheCallStands`.
 - **A global the start function assigns** (2026-11-16): `fold(module, assignedAtStart)` takes the
   caller's word for the globals whose declared value nobody reads, and does not walk their
   initializers, so the null they are declared with is no member of their set. The backend's are
@@ -161,7 +172,10 @@ off for that module** -- silently, by design; the loss is size, never an answer.
   hello-mvcfn-spring's closed Worker 634,505 / 390,316 -> 632,708 / 389,779; the copy alone -3,366
   B; 2,605 of spring-di's 10,090 null tests go. Other languages' programs (six Common Lisp ones
   of `examples/console` and `size-report/programs`, a Clojure, a Scheme and a Starlark example,
-  default and size): none larger, the output the same. Pin: `WasmRefTypeFolderTest#refinesTheLocalInsideTheArmTheGuardSelects`.
+  default and size): none larger, the output the same. **One size module is 18 B larger**
+  (`size-report`'s hello-ningle Worker, 1,137,920 -> 1,137,938; its default module 2,877,269 ->
+  2,875,595): `numerator` folds to a call where `denominator` does not, and the two are no longer
+  one body but for their operands (`WasmOperandParams`). Pin: `WasmRefTypeFolderTest#refinesTheLocalInsideTheArmTheGuardSelects`.
 - **An identity in a runtime body fills the set** (2026-11-05): `_charvec_to_str` answers what it does not
   convert, so `x = _charvec_to_str(x)` at the head of `_princ_val` gave `x` every value any caller of it
   passes. `WasmEmitHelper.emitCharvecToStrLocal` tests `TYPE_CELL` first: where no caller hands a cell, the

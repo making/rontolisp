@@ -8,8 +8,9 @@ metadata. Maps, vectors, lists, sets, records, `reify` values, lazy seqs, functi
 symbols carry it; a string, number, keyword or other value signals, like the oracle. A
 symbol's copy is `=` to the symbol and hashes like it, while `identical?` tells them
 apart, and every symbol verb (`name`, `symbol?`, `case`, a map lookup, printing ...)
-reads it as its symbol. As a map key or set member a symbol keeps no metadata, where
-the oracle's does.
+reads it as its symbol. A map or a set keeps the symbol it was first handed as a key
+or a member, metadata included, like the oracle's; a lookup, a store or a removal by
+the bare symbol or by another copy finds that key.
 
 Metadata changes dispatch only for a protocol declared `:extend-via-metadata true`
 (see [defprotocol](defprotocol.md)). `assoc` keeps the source's metadata; any other

@@ -4,33 +4,36 @@ Difficulty: High
 
 The goal is the smallest wasm a Java program over a large library compiles to;
 `examples/java/spring-di` is the yardstick. The number minimized is the module's **raw bytes**
-(Preview 1 and the component, `--optimize=size` and the default); gzip is recorded beside it
-and must not be what pays (`.kb/size-measurement.md`). A smaller module is also a shorter
-Cranelift compile, which is spring-di's start-up without wasmtime's cache.
+(Preview 1 and the component, `--optimize=size` and the default), with gzip -9 recorded beside
+it: raw is the target also where gzip grows (`.kb/size-measurement.md`). A smaller module is
+also a shorter Cranelift compile, which is spring-di's start-up without wasmtime's cache.
 
-Measured 2026-12-24 (the exec jar, `-o x.wasm`, raw / gzip -9): integration `5405e370a`, then
-the tree this round left, with a body's `this` declared an instance
-(`.kb/java-frontend.md`, "A field read through this"), the fold's two rules
-(`.kb/wasm-ref-type-fold.md`, "A guard of a copy", "A call that answers nothing") and the boxed
-arm of a trusted read as a call (`.kb/wasm-int-fusion.md`, `WasmBoxedReads`):
+Measured 2026-12-24 (the exec jar, `-o x.wasm`, raw / gzip -9): integration `5405e370a`; the
+tree of `746901511`, which holds the day's first round (a body's `this` declared an instance,
+the fold's two rules, the boxed arm of a trusted read as a call); the tree of `5c62951da`, with
+the misses of a body landing in one place and what other items merged meanwhile; and that tree
+with a field read again read once (`.kb/optimize-dead-code-elimination.md`, "The misses of a
+body, one landing" and "A field read again, read once"):
 
-| flags | at `5405e370a` | after this round | 2026-12-08 |
-|---|---|---|---|
-| default | 3,063,743 / 953,645 | 2,823,773 / 921,524 | 4,340,602 / 1,457,509 |
-| `--optimize=size` | 1,235,655 / 657,013 | 1,215,382 / 649,960 | 3,107,859 / 1,163,608 |
-| `--component` | 3,073,628 / 959,298 | 2,833,550 / 926,436 | 4,347,537 / 1,458,234 |
-| `--component --optimize=size` | 1,244,597 / 661,963 | 1,224,138 / 654,758 | 3,114,157 / 1,163,445 |
+| flags | at `5405e370a` | `746901511` | `5c62951da` | with the fields read once | 2026-12-08 |
+|---|---|---|---|---|---|
+| default | 3,063,743 / 953,645 | 2,783,391 / 920,352 | 2,706,125 / 922,114 | 2,670,371 / 927,724 | 4,340,602 / 1,457,509 |
+| `--optimize=size` | 1,235,655 / 657,013 | 1,190,081 / 645,081 | 1,188,483 / 644,643 | the same bytes | 3,107,859 / 1,163,608 |
+| `--component` | 3,073,628 / 959,298 | 2,793,298 / 925,552 | 2,715,980 / 927,012 | 2,680,226 / 932,388 | 4,347,537 / 1,458,234 |
+| `--component --optimize=size` | 1,244,597 / 661,963 | 1,198,551 / 649,312 | not compiled again | not compiled again | 3,114,157 / 1,163,445 |
 
-Of the default's 240 KB, other items' changes merged meanwhile are 20.6 KB (2,954,290 ->
-2,933,685 with the declared read alone on both trees), the declared read 109.5 KB, the fold
-29.5 KB and the boxed arm 80.6 KB measured apart (109.9 KB together). hello-mvcfn-spring's
-Worker (`--no-wasi --host-output`, `SOURCE_DATE_EPOCH=1767225600`): `--optimize=closed`
-640,713 / 392,462 at `5405e370a`, 634,505 / 390,316 on the merged tree, 632,708 / 389,779 with the
-fold (the other two change no size level); the default level 7,929,119 / 1,951,556 ->
-7,772,938 / 1,941,485 with the declared read (not compiled again behind the other two);
-`--optimize=size` 4,039,817 / 1,468,202 at `5405e370a`. The default module is 2.3 times the
-size level's. With what other items merged by the round's end (the tree of `2a12e5fe1`):
-default 2,790,132 / 921,576, `--optimize=size` 1,190,857 / 645,227.
+The landings alone, the tree of `746901511` with and without them: default 2,783,391 / 920,352
+-> 2,728,939 / 924,774, the component 2,793,298 / 925,552 -> 2,738,790 / 930,267, both size
+modules the same bytes.
+
+hello-mvcfn-spring's Worker (`--no-wasi --host-output`, `SOURCE_DATE_EPOCH=1767225600`) at the
+default level: 7,419,374 / 1,891,273 at `746901511`, 7,321,927 / 1,901,395 with the landings;
+7,270,245 / 1,892,821 at `5c62951da`, 7,256,402 / 1,896,298 with the fields read once. At
+`--optimize=size` 3,959,069 / 1,448,546 (`746901511`); `--optimize=closed` 632,708 / 389,779 on
+the first round's tree; neither change touches a size level. The default module is 2.2 times
+the size level's. What the first round made of the other programs, measured against a tree
+without it: `.kb/optimize-dead-code-elimination.md`, "The size level's calls, measured at the
+default level".
 
 Left, each sized on today's modules:
 
@@ -40,29 +43,36 @@ Left, each sized on today's modules:
    level"): readers -312,540 B for +20 % on field reads, trusted integer reads -152,626 for
    +52 %, the root's box -82,404 for +9 %, the null test -52,084 for +2.4 % where two
    dereferences are a loop's turn, the operator register -41,369 for +7 % on a generic float
-   loop. What shrinks a path where it stands is what was made (the boxed arm's call is the
-   one that costs: +9 % on a loop reading only values past the i31 range, -5 % on one within
-   it), and what is left
-   (`.todo/artefacts/o03-spring-di-the-wasm-as-small-as-it-goes/`: the programs, the census,
-   the timing; the census below is of the default module after this round, 2,427,536 B of
+   loop. What shrinks a path where it stands is what was made: the declared read, the boxed
+   arm's call, the fold's rules, the landings, which leave a null test 2 B, a read of another
+   receiver 17 and a store 14 less with no call on the path, and the fields read once, which
+   leave a read through `this` behind another 7 B where 14 stood and cost a loop of them
+   less CPU (`.todo/artefacts/o03-spring-di-the-wasm-as-small-as-it-goes/`: the programs, the
+   censuses, the timing). What is left, of the default module with both (2,274,288 B of
    code):
-   - **A null test of a local tested before**: 7,485 tests of 7 B left (10,090 before the
-     fold's rules), 2,662 of a local, 604 of those of a local a test in front of it tested
-     with no assignment between (the count ignores control flow: an arm that ended, a loop).
-     At most 4 KB.
-   - **A store through `this`**: 978 checked stores of some 40 B. The place of a `setf` keeps
-     the bare `this`: a declared object is bound to a temporary by the expansion, and the
-     size levels' shared store reads a symbol (`compileSharedSet`). 16 B a store if the
-     expansion and `%obj-set` read through the declaration: some 23 KB.
-   - **A read of another receiver**: 2,379 inline reads of 27 B (64,701 B). A null test and
-     the declared read is 21 B and throws the `NullPointerException` itself: some 14 KB, and
-     the accessors' definitions go where nothing else calls them.
-   - **The root's box**: 1,781 sites of 24 B (42,744 B); its call is +9 % on an `int` loop.
-   - **The operator register**: 5,106 sites of 8 B (41,539 B). A Java program's are the
-     fallbacks of fused sites, which run where a value left its range: a call there costs a
-     Java loop nothing measurable and a generic Common Lisp float loop 7 %. A pass that
-     takes only the sites behind a fused site's bail would have the first without the second
-     (not built).
+   - **A slots read that stands**: 6,683 of 12,997 `local.get; ref.cast; struct.get` (9 B)
+     are a body's first or stand in an arm of their own, 1,375 of them of a local the body
+     assigns. A first read where the frames of a body's reads meet would take most (it traps
+     on a false declaration where no read runs, so it is the lowering's to ask for, of a
+     body's `this`); a local assigned once in front of its reads is the resumable bodies'
+     `this` (9,428 of the Worker's 15,057 reads).
+   - **A read of another receiver and a store behind a first read of the same local**: they
+     cast with a branch to the landing (6 B) and load the slots again (4 B) where the first
+     read's local holds them: 10 B each, a constructor's stores through `this` (732 stores)
+     and two fields of one object. With it a store through `this` needs no declaration.
+   - **A null test alone in its frame**: 1,628 tests of 7 B (11,414 B). A landing is 6 B and
+     saves a test 5: nothing smaller is known that reports the null where the test stands.
+   - **The root's box**: 1,764 sites of 24 B (42,336 B); its call is +9 % on an `int` loop.
+   - **The operator register**: 3,620 sites of 8 B (29,362 B) and 1,370 stores of another
+     shape (5,619 B). A Java program's are the fallbacks of fused sites, which run where a
+     value left its range, and the runtime's own generic arithmetic: a call there costs a Java
+     loop nothing measurable and a generic Common Lisp float loop 7 %. A pass that takes only
+     the sites behind a fused site's bail would have the first without the second (not built;
+     which of the 3,620 are such is not counted).
+   - **gzip**: the landings cost spring-di +4,422 B gzip for -54,452 raw and the fields read
+     once +5,610 for -35,754: what they shorten was a string a module repeats thousands of
+     times, and a label counted from the site or a local of the body's own is none. Nothing
+     that keeps the raw bytes and gives the gzip back is known.
 2. **The Worker's channel** (done 2026-12-17, `.kb/multiple-values.md`): the premise of
    the 2026-12-08 numbers no longer holds. The three closed Spring Workers
    (`--optimize=closed`, one thread) have no async frames and no `%mv-spill` global: 0

@@ -575,14 +575,25 @@ that outlives its file.
   Top-level forms run in resolution order, so the states agree at every top-level point.
 - **Interpreter**: the variable IS the resolver's current package -- ONE cell, so `intern`, `read`,
   lazy macro expansion and the program's value cannot disagree. A top-level `(setq *package* ...)` makes the interpreter resolve the
-  NEXT form there (compile paths resolve the file up front -- documented divergence). It is the one
-  special the interpreter does NOT thread-scope.
+  NEXT form there (compile paths resolve the file up front -- documented divergence). A binding of
+  it, by whatever binds a special, is a push on the package stack
+  (`.kb/dynamic-special-variables.md`, "The two hand-rolled precedents"); one without a value
+  (`(progv '(*package*) nil ...)`, which SBCL's package lock refuses) moves nothing, so `boundp`
+  stays T there where a compiled program answers NIL. Pinned by
+  `LispEvaluatorTest#packageVarIsReadWhenTheFormRunsNotWhenItIsResolved` and ci-spec
+  `a-bare-symbol-prints-qualified-where-the-package-reads-another`.
 - **Compile paths**: `LispMacroExpander.injectMvSpillGlobal` prepends `(defvar *package* :cl-user)`
   only when the program READS it (anything but the top-level `setq` shape, or `with-standard-io-syntax`)
   (`.kb/dynamic-special-variables.md`). A program that only switches drops its assignments and stays
   byte-identical -- unless its PRINTER observes it (`.kb/pretty-printer.md`).
 - **`with-standard-io-syntax`** binds `*package*` to `:cl-user` (`.kb/pretty-printer.md`,
   "`with-standard-io-syntax`").
+
+**`(in-package :keyword)` is refused on every backend** (`No such package: KEYWORD`): `KEYWORD` is no
+registry entry. Not implemented: none of the 279 releases in the local Quicklisp cache writes it
+(2026-12-24), while 16 BIND `*package*` to it, which works. A file in it can hold little anyway:
+every bare symbol is a keyword, so SBCL refuses its first parameter (`:X is a keyword and cannot be
+used as a local variable`).
 
 **A user macro called inside a FUNCTION BODY expands with the package that body was READ in**
 (`LispLambda.readPackage`, `Environment.lexicalPackage` inherited down the scope chain, swapped in
@@ -645,6 +656,12 @@ drivers; the continuation line is blanked to the same width. Pinned by
     `do-external-symbols` 203,286 / 86,626 -> 56,708 / 37,439 (750,440 -> 465,228); the Workers hello-clack
     581,426 / 251,692 -> 534,098 / 230,664, hello-tiny-routes 605,957 / 263,335 -> 555,579 / 240,909,
     hello-ningle 1,138,374 / 467,314 -> 1,079,910 / 439,834.
+- **No scan of the tables calls a function through a variable** (a `find-if` or a `remove-if` does): the
+  dispatch gate takes that for a call a symbol may arrive at, and the table spells every function of `cl`
+  (`.kb/optimize-dead-code-elimination.md`, "A package walk's spellings count as spelled"). The one
+  `make-package` 181,023 / 70,801 -> 55,679 / 31,771, with a literal `find-symbol` and `intern` 181,876 /
+  70,930 -> 65,613 / 35,470. Pinned by
+  `WasmLispCompilerTest#aComputedFindPackageSiteDoesNotCarryItsOwnCopyOfThePackageTable`.
 - **A lookup asks a table, a walk unpacks the column.** `%baked-symbols` decodes a column on its first
   lookup into an `equal` table of `(name symbol)` cells, kept under the row's cons:
   `%runtime-external-find` (what `find-symbol`, `intern`, a read and the printer ask of a package a

@@ -90,7 +90,7 @@ A nil (or omitted) stream designates the CURRENT standard stream, which may hold
   is a Gray instance; `evalWriteCharWithGrayDispatch` for `(write-char c)`. `(read)` follows for
   free.
 - Pinned by `GrayStreamCallFixture.STANDARD_STREAM_PROGRAM` (SBCL's answers) in the three suites,
-  `GrayStreamsLibraryTest#aProgramBindingNoStandardStreamKeepsItsStreamlessCalls` /
+  `GrayStreamsLibraryTest#aProgramBindingNoStandardStreamKeepsItsStreamlessCallsAndItsNonCalls` /
   `#bindingAStandardStreamRoutesOnlyItsOwnFamily`,
   `WasmLispCompilerIntegrationTest#anAwaitInAGrayDispatchArgumentIsHoistedOnTheComponent`.
 
@@ -177,20 +177,42 @@ as a value went PAST a Gray instance on the compile paths.
 - `BuiltinFunctionWrappers.GRAY_WRAPPERS`: per operator, a twin of the catalog wrapper whose body
   calls the dispatch helpers. `generate` picks it when EVERY helper it names is a defun of the
   program (one fact read after the splice); `lambdaFor` (the interpreter) never sees it.
-- `GrayStreamsLibrary.process` splices those helpers for each operator the program designates
-  (`#'op` or `'op`), except an OWNED one. Helper names live in the wrapper table only;
-  `dispatchDefun` throws if gray.lisp lacks one.
+- `GrayStreamsLibrary.process` splices those helpers for each operator the program can take as a
+  value, except an OWNED one: `FunctionDesignators.valueNames` -- `#'op`, any symbol of its quoted
+  data (a designator, a table of operators a computed `funcall` reads, a form a compiled `eval`
+  runs), a string beside a symbol builder, a token of a literal `read-from-string` -- and EVERY one
+  where a form is read at run time (the word `%read-condition-names`, `.kb/eval-runtime.md`, "What a
+  form can reach"). Helper names live in the wrapper table only; `dispatchDefun` throws if gray.lisp
+  lacks one.
+- `close`, `warn` and `print-object` have helpers and no row in the table
+  (`BuiltinFunctionWrappers.GRAY_HELPERS_BESIDE_THE_CATALOG`): `close`'s value is a native of
+  `FunctionValueWrappers`, and what the other two run spells the helper itself (`%warn` above,
+  `print-object`'s system method below).
+- TRAP: the evaluated names are not handed over by `EvalReferences`. A top-level quoted list of
+  names costs a program without a Gray class too (2026-12-24: class 12,144 -> 29,505, wasm 958 ->
+  2,454), and one more word in the list it leaves changes the bytes of every program reading forms.
 - `write-char`, `write-byte`, `unread-char` are CL functions with function values (SBCL answers
   all three; `(macro-function 'write-char)` is NIL). `write-char` is interpreter-lowered
   (`ShadowedBuiltins.EXPANSION_LOWERED`); `write-byte`'s wrapper is reference-gated (the JVM drains
   raw stdout octets only for a source naming it).
 - Pinned by `GrayStreamCallFixture.FUNCTION_VALUE_PROGRAM` on all four, ci-spec
-  `gray-stream-operators-as-function-values`,
-  `GrayStreamsLibraryTest#aStreamOperatorTakenAsAValueSplicesItsDispatchHelpers`,
+  `gray-stream-operators-as-function-values`, ci-spec standalone
+  `eval-of-a-stream-operator-reaches-a-gray-stream` and `close-of-an-instance-that-is-no-stream`,
+  `GrayStreamsLibraryTest#whatHasNoCallSiteToRewriteSplicesItsDispatchHelpers`,
   `BuiltinFunctionWrapperCatalogTest#aStreamOperatorsWrapperCallsTheGrayDispatchOnlyBesideIt`,
   `GrayStreamCallFixture.WRITE_AND_UNREAD_VALUE_PROGRAM` /
   `StringStreamPrograms.WRITE_AND_UNREAD_VALUE_PROGRAM`, ci-spec
   `write-char-write-byte-and-unread-char-as-function-values`.
+
+## Text a form made after the pass writes
+`print-unreadable-object`, `print-object`'s system method and `%fmt-apply` (what `formatter` calls) are
+expanded or synthesized after the rewrite, so their writes have no call site either.
+- The pass splices `%gray-write-string-dispatch` for such a form where its stream can be an instance
+  (`GrayStreamsLibrary.writesTextMadeLater`); the expansions write with `ClosRegistry.textWriter()`: that
+  helper where the program defines it, `write-string` everywhere else.
+- `(time form)` reports to `*standard-output*` through its expansion's stream-less calls: expanded in the
+  pass where the program binds the variable.
+- Pinned by ci-spec `gray-stream-output-protocol-widening` and the two `GrayStreamCallFixture` programs.
 
 ## Compile path: `GrayStreamsLibrary.process`
 Runs after `UserMacroExpander`; triggered by any protocol name (`splitQualified` member match, so
@@ -200,9 +222,8 @@ Runs after `UserMacroExpander`; triggered by any protocol name (`splitQualified`
    stream-less / literal-nil spellings only under the standard-stream gate above, so a program
    naming no stream and binding none stays byte-identical.
 3. **Splice ONLY the dispatch defuns the rewrites referenced** (`SPLICE_ON_USE`). Load-bearing:
-   `LibraryDefunPruner` covers neither this splice nor the shim systems, and
-   `%gray-listen-dispatch`'s fallback names `listen`, which Preview 1 WASM rejects at COMPILE time.
-   Same reason `ShimLibraries.forms` uses `protocolForms()`.
+   `LibraryDefunPruner` covers neither this splice nor the shim systems. Same reason
+   `ShimLibraries.forms` uses `protocolForms()`.
 
 The walker skips quoted data and gray.lisp's own defun bodies.
 - **`process` OWNS where the protocol sits, even when a load already spliced it**: a form
@@ -235,7 +256,10 @@ the real package's (trivial-gray-streams 20241012;
 
 **The run-time test is not optional**: nil is format's "return the string" destination
 ([standard-output-redirect.md](standard-output-redirect.md)), and the rewrite fires over the WHOLE
-program once ANY part uses the protocol. The walk is `compiler.CallSiteWalk`, shared with
+program once ANY part uses the protocol. **A `t` the destination EVALUATES to is `*standard-output*`, the
+helpers' `t` is `*terminal-io*`**: where the program binds the variable the stream handed over is
+`(if (eq s t) nil s)`; the function value reads the variable itself, Gray stream or not
+([standard-output-redirect.md](standard-output-redirect.md)). The walk is `compiler.CallSiteWalk`, shared with
 `ShadowedBuiltins` and `WasmSocketsRewrite` ([lisp2-namespaces.md](lisp2-namespaces.md), "A lexical
 variable named like a function"):
 - A lambda-list keyword is never a stream arg; rewrite list ELEMENTS, never a cdr TAIL as a call.
@@ -250,8 +274,6 @@ variable named like a function"):
   `format-to-a-string-with-a-fill-pointer-beside-the-gray-dispatch`.
 
 ## Limits
-- `listen` on an instance works interpreter/JVM; Preview 1 WASM rejects ANY `listen` at compile
-  time.
 - `input-stream-p`/`output-stream-p` = `typep` against the two DIRECTION base classes, ownable,
   deliberately not full Gray's per-base-class generics.
 

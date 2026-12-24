@@ -2446,7 +2446,8 @@ public final class JvmLispCompiler implements LispCompiler {
 		// where the program can reach it.
 		boolean anyWrapperReached = usesEval || nameResolvable || this.dynamic;
 		List<LispVal> generated = am.ik.rontolisp.compiler.FunctionValueWrappers.generate(userDefinedNames,
-				wrapperExcludes, dataCalledNames);
+				wrapperExcludes, dataCalledNames,
+				usesThreads || StreamDesignators.standardOutputBound(program, specialVars));
 		if (!anyWrapperReached && !BuiltinFunctionWrappers.takesStringFunction(program)) {
 			generated = BuiltinFunctionWrappers.withFreshStringWrapper(generated);
 		}

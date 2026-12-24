@@ -115,7 +115,7 @@
 | `alphanumericp` | `(alphanumericp #\x)`, `(alphanumericp #\-)` | `t`, `nil`(英字または10進数字) |
 | `graphic-char-p` `standard-char-p` | `(graphic-char-p #\Space)`, `(standard-char-p #\Newline)` | `t`, `t`(印字可能な文字 / 96 個の標準文字) |
 | `make-load-form` | `(make-load-form obj)` | コード中のリテラル**オブジェクト**に対してコンパイラが参照する総称関数。メソッドが返すフォームがそれを再構築する(`print-object` 同様、システムメソッドなし) |
-| `make-load-form-saving-slots` | `(make-load-form-saving-slots obj)` | 出来合いの答え: 現在のスロット値でオブジェクトを再構築するフォーム |
+| `make-load-form-saving-slots` | `(make-load-form-saving-slots obj)` | 出来合いの答え: 現在のスロット値でオブジェクトを再構築するフォームと、初期化フォームとしての nil |
 | `sxhash` | `(sxhash "ab")` | 構造的ハッシュ(整数/文字/文字列/シンボル/コンス)。実行内では安定、バックエンド間では非規定 |
 | `sbit` | `(sbit #*0110 1)` | ビットベクタ要素の読み取り。`(setf (sbit v i) b)` で書き込み |
 | `bit` | `(bit #*0110 1)` | ビット配列の要素読み出し。`(setf (bit v i) b)` で書き込み |
@@ -177,7 +177,7 @@
 | `package-nicknames` | `(package-nicknames :cl)` | `("CL")` -- ニックネーム文字列をソート順で。未知の指示子は `package-error` を signal します |
 | `find-all-symbols` | `(find-all-symbols 'car)` | `(CAR)` -- その名前で到達可能な重複のない全シンボルを、コードが綴る形で |
 | `apropos-list` | `(apropos-list "CAR" :cl)` | `(CAR MAPCAR)` -- 同じ宇宙に対する部分文字列検索(大文字小文字を区別しない) |
-| `apropos` | `(apropos "CAR" :cl)` | 各一致を印字して `nil` を返します |
+| `apropos` | `(apropos "CAR" :cl)` | 各一致を印字し、値は返しません (0個の値) |
 | `package-error-package` | `(package-error-package c)` | `package-error` コンディションから原因の指示子を取り出します |
 | `symbol-value` | `(symbol-value '*level*)` | グローバル変数の値。未束縛の名前はエラー(レキシカルな束縛は見えない) |
 | `set` | `(set '*level* 8)`、`(setf (symbol-value '*level*) 8)` | 計算された名前の変数を `setq` と同様に設定(有効な動的束縛、なければグローバル。未束縛なら作成) |
@@ -437,9 +437,9 @@
 | `file-position` | `(file-position s)` | ファイルストリームの位置（バイナリなら要素単位、文字ならバイト単位）、文字列ストリームの位置（文字単位）。第2引数を与えると位置を移動します。位置を判定できないストリームでは `nil` |
 | `file-length` | `(file-length s)` | ファイルストリームが開いているファイルのバイト長。他のストリームでは `nil` |
 | `file-write-date` | `(file-write-date "x.txt")` | ファイルの更新時刻をユニバーサルタイムで返します。判定できない場合は `nil` |
-| `ensure-directories-exist` | `(ensure-directories-exist "logs/app.log")` | pathspec のディレクトリ部分を作成して pathspec を返します(2つのWASMバックエンドではシグナルを発生させます) |
-| `delete-file` | `(delete-file "notes.txt")` | 指定したファイルを削除して `t` を返します。ファイルが残る場合は「そもそも無かった」場合も含めてシグナルを発生させます(2つのWASMバックエンドでは `ensure-directories-exist` と同じ理由でシグナルを発生させます) |
-| `rename-file` | `(rename-file "notes.txt" "notes.bak")` | ファイルをリネーム (移動) し、補完後の新しい名前をパス名として返します。新しい名前は元の名前とマージされるため、ファイル名だけを渡すとディレクトリはそのままです。ファイルが元の場所に残る結果になった場合は「そもそも無かった」場合も含めてエラーになります (`delete-file` と同じく 2 つの WASM バックエンドではエラー) |
+| `ensure-directories-exist` | `(ensure-directories-exist "logs/app.log")` | pathspec のディレクトリ部分を作成し、pathspec と、何かを作成したかどうかの2つの値を返します |
+| `delete-file` | `(delete-file "notes.txt")` | 指定したファイルを削除して `t` を返します。ファイルが残る場合は「そもそも無かった」場合も含めてシグナルを発生させます |
+| `rename-file` | `(rename-file "notes.txt" "notes.bak")` | ファイルをリネーム (移動) し、補完後の新しい名前 (パス名) と、リネーム前後の truename の3つの値を返します。新しい名前は元の名前とマージされるため、ファイル名だけを渡すとディレクトリはそのままです。ファイルが元の場所に残る結果になった場合は「そもそも無かった」場合も含めてエラーになります |
 | `make-string-output-stream` | `(make-string-output-stream)` | 新しい文字列出力ストリーム。`with-output-to-string` が内部で作るものを明示的に作ります |
 | `make-string-input-stream` | `(make-string-input-stream string &optional start end)` | 文字列から読み込む入力ストリーム。`with-input-from-string` が束縛するものを明示的に作ります |
 | `get-output-stream-string` | `(get-output-stream-string s)` | 文字列出力ストリームにこれまで書き込まれた内容を返し、ストリームを空にします (CL の仕様どおり) |

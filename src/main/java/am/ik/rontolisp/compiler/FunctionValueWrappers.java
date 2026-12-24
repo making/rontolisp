@@ -2,6 +2,7 @@ package am.ik.rontolisp.compiler;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
@@ -9,13 +10,16 @@ import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.compiler.ShadowedBuiltins.BuiltinAlias;
 import am.ik.rontolisp.macro.NativeCallShapes;
 import am.ik.rontolisp.macro.SymbolCensus;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The {@code (setq name (lambda ...))} forms a compile path injects so built-ins work as
- * function values: the catalog's ({@link BuiltinFunctionWrappers#generate(Set, Set)}) and
- * those of the native built-ins the compilers lower only in call position
+ * function values: the catalog's
+ * ({@link BuiltinFunctionWrappers#generate(Set, Set, boolean)}) and those of the native
+ * built-ins the compilers lower only in call position
  * ({@link BuiltinFunctionWrappers#NATIVE_VALUE_FUNCTIONS}), derived from each one's call
  * shape. The second half lives here, above the catalog, because a native body is built by
  * {@link BuiltinCallArity} and {@link ShadowedBuiltins}, which read the catalog.
@@ -26,7 +30,7 @@ public final class FunctionValueWrappers {
 
 	/** The native built-ins' wrapper forms, in injection order. */
 	private static final List<Native> NATIVES = BuiltinFunctionWrappers.NATIVE_VALUE_FUNCTIONS.stream()
-		.map(name -> new Native(name, nativeValue(name)))
+		.map(name -> new Native(name, nativeValue(name, null), grayTwin(name)))
 		.toList();
 
 	private FunctionValueWrappers() {
@@ -37,8 +41,16 @@ public final class FunctionValueWrappers {
 	 *
 	 * @param name the operator
 	 * @param form its {@code (setq name (lambda ...))}
+	 * @param gray the form in a program carrying the Gray dispatch helper of the
+	 * operator, null for one without
 	 */
-	private record Native(String name, LispVal form) {
+	private record Native(String name, LispVal form, @Nullable LispVal gray) {
+
+		LispVal formFor(Set<String> defined) {
+			return this.gray != null && defined.containsAll(BuiltinFunctionWrappers.grayDispatchHelpers(this.name))
+					? this.gray : this.form;
+		}
+
 	}
 
 	/**
@@ -52,14 +64,17 @@ public final class FunctionValueWrappers {
 	 * @param userDefinedNames names the program defines (its own definition wins)
 	 * @param excludedNames names the caller's gates keep out
 	 * @param dataCalledNames the program's {@link FunctionDesignators#dataCalledNames}
+	 * @param standardOutputBound {@link StreamDesignators#standardOutputBound} of the
+	 * program
 	 * @return the wrapper forms
 	 */
 	public static List<LispVal> generate(Set<String> userDefinedNames, Set<String> excludedNames,
-			Set<String> dataCalledNames) {
-		List<LispVal> wrappers = new ArrayList<>(BuiltinFunctionWrappers.generate(userDefinedNames, excludedNames));
+			Set<String> dataCalledNames, boolean standardOutputBound) {
+		List<LispVal> wrappers = new ArrayList<>(
+				BuiltinFunctionWrappers.generate(userDefinedNames, excludedNames, standardOutputBound));
 		for (Native wrapper : NATIVES) {
 			if (!userDefinedNames.contains(wrapper.name()) && !excludedNames.contains(wrapper.name())) {
-				wrappers.add(wrapper.form());
+				wrappers.add(wrapper.formFor(userDefinedNames));
 			}
 		}
 		dataCalledNames.stream()
@@ -67,7 +82,21 @@ public final class FunctionValueWrappers {
 			.sorted()
 			.forEach(name -> wrappers.add(BuiltinFunctionWrappers.setqLambda(name, List.of("x"),
 					List.of(BuiltinFunctionWrappers.call(name, "x")))));
-		return StreamOperandChecks.process(wrappers, SymbolCensus.apart(wrappers));
+		SymbolCensus census = SymbolCensus.apart(wrappers);
+		List<LispVal> checked = new ArrayList<>(StreamOperandChecks.process(wrappers, census));
+		// One that checks its stream itself writes to what it checked: format's, once and
+		// ahead of the rendering, as a call does.
+		census.placesHolding(LispNames.CHECK_STREAM_INTERNAL).stream().forEach(i -> checked.set(i, wrappers.get(i)));
+		return checked;
+	}
+
+	/**
+	 * The function value handed a Gray stream instance: the same dispatch on the tail,
+	 * its one-argument call the {@code gray.lisp} helper's.
+	 */
+	private static @Nullable LispVal grayTwin(String name) {
+		List<String> helpers = BuiltinFunctionWrappers.grayDispatchHelpers(name);
+		return helpers.isEmpty() ? null : nativeValue(name, Map.entry(helpers.get(0), new BuiltinAlias(name, 1, 1)));
 	}
 
 	/**
@@ -82,8 +111,10 @@ public final class FunctionValueWrappers {
 	 * {@code :if-does-not-exist}, the one option that changes what happens, and
 	 * {@code make-string-output-stream} drops {@code :element-type}, as its call position
 	 * does.
+	 * @param alias the defun called in place of the operator for a count it takes, or
+	 * null
 	 */
-	private static LispVal nativeValue(String name) {
+	private static LispVal nativeValue(String name, Map.@Nullable Entry<String, BuiltinAlias> alias) {
 		if (LispNames.LOAD.equals(name)) {
 			return BuiltinFunctionWrappers.setqLambda(name, List.of("f", LispNames.LAMBDA_REST, "kw"),
 					List.of(BuiltinFunctionWrappers.callV(name, new LispSymbol("f"),
@@ -104,7 +135,7 @@ public final class FunctionValueWrappers {
 					List.of(BuiltinFunctionWrappers.call(name, params.toArray(String[]::new))));
 		}
 		List<LispVal> required = params.stream().<LispVal>map(LispSymbol::new).toList();
-		LispVal body = ShadowedBuiltins.tailDispatch(name, required, new LispSymbol("r"), null);
+		LispVal body = ShadowedBuiltins.tailDispatch(name, required, new LispSymbol("r"), alias);
 		List<String> lambdaList = new ArrayList<>(params);
 		lambdaList.add(LispNames.LAMBDA_REST);
 		lambdaList.add("r");

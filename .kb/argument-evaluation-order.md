@@ -89,6 +89,8 @@ was `abx` and, on P1/component, `axb`).
   both a variable or constant (`isOrderFreeAfterTable`). Those sites emit what they did
   before; the JVM, being stack-based, was already in order.
 - `incf`/`push` through such a place bind the default once with `PlaceTemps`, so it already ran.
+- `(setf (getf place k default) v)` is alike (2026-12-24): `place`'s subforms once (`PlaceTemps`; they ran
+  for the search and again for the store), then `k`, an effectful default, `v`.
 
 Pinned by `GethashPlaceOrderFixture.EVALUATION_ORDER` (`aGethashPlaceEvaluatesItsSubformsLeftToRightIncludingTheDefault`
 in the three backend suites; the fixture also covers a variable the value or default
@@ -107,7 +109,7 @@ literals, variables, `getf`/`if`/`car`/... over those) keeps its bytes -- the fi
 `let*` only when its computed values are out of `MAKE_ARRAY_KEYWORDS`' order (the backends' own);
 `fill`/`replace` reuse `KeywordTail`; `getf` binds the plist before the indicator, JVM `logbitp`
 swaps after pushing the index first. Pinned by `GethashPlaceOrderFixture.EVALUATION_ORDER`'s last
-eight rows (ANSI `make-array.order.1`/`.2`, `getf.order.1`/`.2`, `fill.order.3`, `replace.order.3`,
+nine rows (a `getf` place's among them; ANSI `make-array.order.1`/`.2`, `getf.order.1`/`.2`, `fill.order.3`, `replace.order.3`,
 `logbitp.order.1`, `constantp.order.2`). 2026-12-03: `calc`, `sorting`, `word-frequency`,
 `mandelbrot`, `contact-book`, `llm`, `nn-vec`, `life` compile byte-identically on P1, component
 and JVM.
