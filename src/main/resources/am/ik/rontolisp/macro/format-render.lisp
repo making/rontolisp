@@ -31,16 +31,13 @@
 
 (defun %fmt-digitp (c) (and (char>= c #\0) (char<= c #\9)))
 
+;;; Decimal digits behind an optional sign.
 (defun %fmt-parse-int (s)
-  (let ((i 0) (n (length s)) (neg nil) (acc 0))
-    (if (and (> n 0) (char= (char s 0) #\-))
-        (progn
-          (setq neg t)
-          (setq i 1)))
+  (let* ((c (char s 0)) (i (if (%fmt-digitp c) 0 1)) (n (length s)) (acc 0))
     (while (< i n)
       (setq acc (+ (* acc 10) (- (char-code (char s i)) 48)))
       (setq i (+ i 1)))
-    (if neg (- 0 acc) acc)))
+    (if (char= c #\-) (- 0 acc) acc)))
 
 (defun %fmt-pow10 (n)
   (let ((r 1) (k 0))
@@ -123,14 +120,11 @@
 ;;; A parameter is an integer, a character ('c or a runtime v), or nil for an
 ;;; omitted slot -- the same three shapes the static parser records.
 
-(defun %fmt-nth (params k) (if (< k (length params)) (nth k params) nil))
+(defun %fmt-nth (params k) (nth k params))
 
 (defun %fmt-int (params k default)
   (let ((p (%fmt-nth params k)))
-    (cond ((null p) default)
-          ((characterp p) (char-code p))
-          ((integerp p) p)
-          (t default))))
+    (cond ((characterp p) (char-code p)) ((integerp p) p) (t default))))
 
 (defun %fmt-pad-char (params k default)
   (let ((p (%fmt-nth params k)))
@@ -139,8 +133,10 @@
           ((stringp p) p)
           (t (%princ-piece p)))))
 
+(defun %fmt-number-start-p (c) (or (%fmt-digitp c) (char= c #\-) (char= c #\+)))
+
 (defun %fmt-param-start-p (c)
-  (or (%fmt-digitp c) (char= c #\-) (char= c #\') (char= c #\v) (char= c #\V)
+  (or (%fmt-number-start-p c) (char= c #\') (char= c #\v) (char= c #\V)
       (char= c #\#) (char= c #\,)))
 
 ;;; (list params pos i)
@@ -170,7 +166,7 @@
           ((or (char= c #\v) (char= c #\V))
            (list (if all (%fmt-arg all i #\v) nil) (+ pos 1) (+ i 1)))
           ((char= c #\#) (list (- (%fmt-count all) i) (+ pos 1) i))
-          ((or (%fmt-digitp c) (char= c #\-))
+          ((%fmt-number-start-p c)
            (let ((start pos) (p (+ pos 1)))
              (while (and (< p end) (%fmt-digitp (char ctrl p)))
                (setq p (+ p 1)))
@@ -440,23 +436,24 @@
 ;;; %fmt-render-to and %fmt-apply, are in format-render-pretty.lisp or its stub:
 ;;; a logical block's text is laid out where it is written.
 (defun %fmt-render-raw (ctrl args)
-  (cond
-   ((stringp ctrl) (nth 0 (%fmt-run ctrl 0 (length ctrl) (%fmt-args args) 0)))
-   ;; A function control (a formatter's) writes the text to the stream it is
-   ;; handed (CLHS 22.2.1.3).
-   ((functionp ctrl)
-    (let ((s (make-string-output-stream)))
-      (apply ctrl s args)
-      (get-output-stream-string s)))
-   (t (%princ-piece ctrl))))
+  (if (or (stringp ctrl) (functionp ctrl))
+      (nth 0 (%fmt-run ctrl 0 nil (%fmt-args args) 0))
+      (%princ-piece ctrl)))
 
-;;; Renders ctrl[start, end) with the argument cursor at i.
+;;; Renders ctrl[start, end), to its end for a nil end, with the argument cursor
+;;; at i. A function control (a formatter's, CLHS 22.2.1.3) writes the text to
+;;; the stream it is handed and answers the arguments it left.
 ;;; Returns (list out i escaped).
 (defun %fmt-run (ctrl start end all i)
-  (let ((st (list "" start i nil)))
-    (while (and (< (nth 1 st) end) (null (nth 3 st)))
-      (setq st (%fmt-step ctrl end all st)))
-    (list (nth 0 st) (nth 2 st) (nth 3 st))))
+  (if (functionp ctrl)
+      (let* ((s (make-string-output-stream))
+             (left (apply ctrl s (nthcdr i (nth 0 all)))))
+        (list (get-output-stream-string s)
+              (- (%fmt-count all) (if (listp left) (length left) 0)) nil))
+      (let ((n (if end end (length ctrl))) (st (list "" start i nil)))
+        (while (and (< (nth 1 st) n) (null (nth 3 st)))
+          (setq st (%fmt-step ctrl n all st)))
+        (list (nth 0 st) (nth 2 st) (nth 3 st)))))
 
 ;;; One literal character or one directive. State is (out pos i escaped).
 (defun %fmt-step (ctrl end all st)
@@ -506,7 +503,7 @@
          (list (if at (%fmt-cat out (string #\Newline)) out)
                (%fmt-skip-indent ctrl end pos colon) i nil))
         ((char= d #\*) (list out pos (%fmt-jump all i params colon at) nil))
-        ((char= d #\^) (list out pos i (%fmt-escape all i params)))
+        ((char= d #\^) (list out pos i (%fmt-escape all i params colon)))
         ;; ~&, ~T, the conditional newline ~_ and the indentation ~I: what the
         ;; layout of a logical block decides (format-render-pretty.lisp).
         ((or (char= d #\&) (char= d #\t) (char= d #\_) (char= d #\i))
@@ -569,12 +566,22 @@
         (error "format: ~~* moves outside the argument list")
         k)))
 
-;;; ~^ fires when the current argument list is exhausted; ~n^ when n is zero and
-;;; ~n,m^ when n and m are equal.
-(defun %fmt-escape (all i params)
-  (cond ((null params) (if (>= i (%fmt-count all)) t nil))
-        ((null (%fmt-nth params 1)) (if (= (%fmt-int params 0 0) 0) t nil))
-        (t (if (= (%fmt-int params 0 0) (%fmt-int params 1 0)) t nil))))
+;;; ~^ fires when the current argument list is exhausted, ~n^ when n is zero,
+;;; ~n,m^ when n and m are equal and ~n,m,k^ when they do not decrease; a nil
+;;; parameter is one not given. ~:^ ends the iteration its ~:{ pass is in, not
+;;; the pass, and without a parameter fires in the last pass (CLHS 22.3.9.2).
+(defun %fmt-escape (all i params colon)
+  (let ((a (%fmt-nth params 0))
+        (b (%fmt-nth params 1))
+        (c (%fmt-nth params 2))
+        (following (if colon (nth 2 all) nil)))
+    (if (cond (c (<= a b c))
+              (b (eql a b))
+              (a (eql a 0))
+              (following (<= following 0))
+              (t (>= i (%fmt-count all))))
+        (if colon ':all t)
+        nil)))
 
 ;;; ---------------------------------------------------------- value directives
 
@@ -591,7 +598,7 @@
 (defun %fmt-recursive (ctrl end all out pos i at)
   (let ((inner (%fmt-arg all i #\?)))
     (if at
-        (let ((r (%fmt-run inner 0 (length inner) all (+ i 1))))
+        (let ((r (%fmt-run inner 0 nil all (+ i 1))))
           (list (%fmt-cat out (nth 0 r)) pos (nth 1 r) nil))
         (list (%fmt-cat out (%fmt-render-raw inner (%fmt-arg all (+ i 1) #\?)))
               pos (+ i 2) nil))))
@@ -600,7 +607,7 @@
 (defun %fmt-plural (out pos all i colon at)
   (let* ((k (if colon (- i 1) i))
          (v (%fmt-arg all k #\p))
-         (one (and (numberp v) (= v 1)))
+         (one (eql v 1))
          (s (if at (if one "y" "ies") (if one "" "s"))))
     (list (%fmt-cat out s) pos (if colon i (+ i 1)) nil)))
 
@@ -901,75 +908,51 @@
       (let ((r (%fmt-run ctrl (nth 0 seg) (nth 1 seg) all i)))
         (list (%fmt-cat out (nth 0 r)) after (nth 1 r) (nth 2 r)))))
 
-;;; ~{...~}: the four iteration shapes. An empty body takes the control string
-;;; from the next argument, ~n{ caps the passes, and ~:} runs the body at least
-;;; once. A ~^ inside the body ends the iteration without propagating -- a
-;;; ~:{ / ~:@{ pass only, the next sublist starting at once (CLHS 22.3.9.2).
+;;; ~{...~}: the four iteration shapes. An empty body takes the control from the
+;;; next argument, ~n{ caps the passes, and ~:} runs the body at least once. A ~^
+;;; inside the body ends the iteration without propagating -- a ~:{ / ~:@{ pass
+;;; only, the next sublist starting at once; a ~:^ ends those too (CLHS 22.3.9.2).
 (defun %fmt-iterate (ctrl end all out pos i params colon at)
   (let* ((close (%fmt-match ctrl pos end #\}))
          (sh (%fmt-shape ctrl (+ close 1) end))
-         (force (nth 2 sh))
          (after (nth 0 sh))
          (empty (= pos close))
          (body (if empty (%fmt-arg all i #\{) ctrl))
-         (bstart (if empty 0 pos))
-         (bend (if empty (length body) close))
+         (bend (if empty nil close))
          (bi (if empty (+ i 1) i))
-         (maxp (%fmt-nth params 0))
-         (maxn (if (integerp maxp) maxp -1)))
-    (if at
-        (%fmt-iterate-args body bstart bend all out after bi maxn force colon)
-        (%fmt-iterate-list body bstart bend (%fmt-args (%fmt-arg all bi #\{))
-                           out after (+ bi 1) maxn force colon))))
+         (items (if at all (%fmt-args (%fmt-arg all bi #\{))))
+         (r
+          (%fmt-passes body (if empty 0 pos) bend items (if at bi 0) out
+                       (%fmt-int params 0 -1) (nth 2 sh) colon)))
+    (list (nth 0 r) after (if at (nth 1 r) (+ bi 1)) nil)))
 
-;;; ~{ over one list argument (~:{ over a list of sublists).
+;;; The passes over the items from cur on, each item a sublist or all of them one
+;;; argument list; a negative maxn does not cap them. Returns (list out cur).
 ;;; The pieces are COLLECTED and joined once (%fmt-join): growing one accumulator
 ;;; with %fmt-cat per pass rebuilds the whole text every pass, which is quadratic
 ;;; in the output on its own. The pass count is bounded by %fmt-count, an O(1)
 ;;; read of the level's argument set rather than a list walk per test.
-(defun %fmt-iterate-list (ctrl start end items out after i maxn force sublists)
-  (let ((pieces (list out)) (n (%fmt-count items)) (cur 0) (passes 0) (go t))
+(defun %fmt-passes (ctrl start end items cur out maxn force sublists)
+  (let ((pieces (list out)) (n (%fmt-count items)) (passes 0) (go t))
     (while go
-      (if (and (>= cur n) (not (and force (= passes 0))))
+      (if (or (and (>= cur n) (not (and force (= passes 0)))) (= passes maxn))
           (setq go nil)
-          (if (and (>= maxn 0) (>= passes maxn))
-              (setq go nil)
-              (let* ((r
-                      (if sublists
-                          (%fmt-run ctrl start end
-                                    (%fmt-args (%fmt-sublist items cur n)) 0)
-                          (%fmt-run ctrl start end items cur)))
-                     (next (if sublists (+ cur 1) (nth 1 r))))
-                (setq pieces (cons (nth 0 r) pieces))
-                (setq passes (+ passes 1))
-                (if (or (and (nth 2 r) (not sublists))
-                        (and (< maxn 0) (<= next cur)) (>= next n))
-                    (setq go nil))
-                (setq cur next)))))
-    (list (%fmt-join pieces) after i nil)))
+          (let* ((r
+                  (if sublists
+                      (%fmt-run ctrl start end (%fmt-sublist items cur n) 0)
+                      (%fmt-run ctrl start end items cur)))
+                 (next (if sublists (+ cur 1) (nth 1 r))))
+            (setq pieces (cons (nth 0 r) pieces))
+            (setq passes (+ passes 1))
+            (if (or (if sublists (eq (nth 2 r) ':all) (nth 2 r))
+                    (and (< maxn 0) (<= next cur)) (>= next n))
+                (setq go nil))
+            (setq cur next))))
+    (list (%fmt-join pieces) cur)))
 
-;;; A ~:{ / ~:@{ pass's sublist; the forced pass of ~:} over none runs against
+;;; A ~:{ / ~:@{ pass's argument set, with the number of the sublists after it
+;;; (what ~:^ asks) behind the pair; the forced pass of ~:} over none runs against
 ;;; an empty one, so its first read is the one that signals, as SBCL's does.
-(defun %fmt-sublist (all cur n) (if (< cur n) (%fmt-arg all cur #\{) nil))
-
-;;; ~@{ over the remaining arguments (~:@{ treating each as a sublist).
-(defun %fmt-iterate-args (ctrl start end all out after i maxn force sublists)
-  (let ((pieces (list out)) (n (%fmt-count all)) (cur i) (passes 0) (go t))
-    (while go
-      (if (and (>= cur n) (not (and force (= passes 0))))
-          (setq go nil)
-          (if (and (>= maxn 0) (>= passes maxn))
-              (setq go nil)
-              (let* ((r
-                      (if sublists
-                          (%fmt-run ctrl start end
-                                    (%fmt-args (%fmt-sublist all cur n)) 0)
-                          (%fmt-run ctrl start end all cur)))
-                     (next (if sublists (+ cur 1) (nth 1 r))))
-                (setq pieces (cons (nth 0 r) pieces))
-                (setq passes (+ passes 1))
-                (if (or (and (nth 2 r) (not sublists))
-                        (and (< maxn 0) (<= next cur)) (>= next n))
-                    (setq go nil))
-                (setq cur next)))))
-    (list (%fmt-join pieces) after cur nil)))
+(defun %fmt-sublist (all cur n)
+  (append (%fmt-args (if (< cur n) (%fmt-arg all cur #\{) nil))
+          (list (- n cur 1))))

@@ -3789,13 +3789,13 @@ public final class LispEvaluator {
 			// A designator or a LIST of designators, like CL.
 			if (args.get(0) instanceof LispCons list) {
 				for (LispVal element : list.toList()) {
-					used.add(packageNameDesignator(LispNames.USE_PACKAGE, element));
+					used.add(packageDesignator(LispNames.USE_PACKAGE, element));
 				}
 			}
 			else if (!(args.get(0) instanceof LispNil)) {
-				used.add(packageNameDesignator(LispNames.USE_PACKAGE, args.get(0)));
+				used.add(packageDesignator(LispNames.USE_PACKAGE, args.get(0)));
 			}
-			String target = args.size() == 2 ? packageNameDesignator(LispNames.USE_PACKAGE, args.get(1))
+			String target = args.size() == 2 ? packageDesignator(LispNames.USE_PACKAGE, args.get(1))
 					: this.packageResolver.currentPackageName();
 			this.packageResolver.usePackage(used, target);
 			return LispTrue.INSTANCE;
@@ -3812,13 +3812,13 @@ public final class LispEvaluator {
 			List<String> used = new ArrayList<>();
 			if (args.get(0) instanceof LispCons list) {
 				for (LispVal element : list.toList()) {
-					used.add(packageNameDesignator(LispNames.UNUSE_PACKAGE, element));
+					used.add(packageDesignator(LispNames.UNUSE_PACKAGE, element));
 				}
 			}
 			else if (!(args.get(0) instanceof LispNil)) {
-				used.add(packageNameDesignator(LispNames.UNUSE_PACKAGE, args.get(0)));
+				used.add(packageDesignator(LispNames.UNUSE_PACKAGE, args.get(0)));
 			}
-			String target = args.size() == 2 ? packageNameDesignator(LispNames.UNUSE_PACKAGE, args.get(1))
+			String target = args.size() == 2 ? packageDesignator(LispNames.UNUSE_PACKAGE, args.get(1))
 					: this.packageResolver.currentPackageName();
 			this.packageResolver.unusePackage(used, target);
 			return LispTrue.INSTANCE;
@@ -3835,7 +3835,7 @@ public final class LispEvaluator {
 					throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
 							name + " expects 1 or 2 arguments, got " + args.size());
 				}
-				String target = args.size() == 2 ? packageNameDesignator(name, args.get(1))
+				String target = args.size() == 2 ? packageDesignator(name, args.get(1))
 						: this.packageResolver.currentPackageName();
 				// A symbol or a LIST of symbols, like CL; a symbol homed elsewhere must
 				// be accessible in the target, and a name conflict signals, both as a
@@ -4159,11 +4159,11 @@ public final class LispEvaluator {
 			// A string designator or a LIST of them, like CL.
 			if (args.get(0) instanceof LispCons list) {
 				for (LispVal element : list.toList()) {
-					names.add(packageNameDesignator(LispNames.SHADOW, element));
+					names.add(packageDesignator(LispNames.SHADOW, element));
 				}
 			}
 			else if (!(args.get(0) instanceof LispNil)) {
-				names.add(packageNameDesignator(LispNames.SHADOW, args.get(0)));
+				names.add(packageDesignator(LispNames.SHADOW, args.get(0)));
 			}
 			String target = args.size() == 2 ? packageDesignator(LispNames.SHADOW, args.get(1))
 					: this.packageResolver.currentPackageName();
@@ -4574,7 +4574,7 @@ public final class LispEvaluator {
 				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
 						LispNames.IMPORT + " expects 1 or 2 arguments, got " + args.size());
 			}
-			String target = args.size() == 2 ? packageNameDesignator(LispNames.IMPORT, args.get(1))
+			String target = args.size() == 2 ? packageDesignator(LispNames.IMPORT, args.get(1))
 					: this.packageResolver.currentPackageName();
 			// A symbol or a LIST of symbols, like CL; a different symbol of the same
 			// name already present in the target is a name conflict (package-error).
@@ -6525,27 +6525,6 @@ public final class LispEvaluator {
 			}
 			return;
 		}
-	}
-
-	/**
-	 * The package name a runtime designator value denotes: a string, or a symbol whose
-	 * {@code #:}/{@code :} prefix is stripped ({@code '#:jzon} and {@code :jzon} both
-	 * name the package {@code jzon}).
-	 */
-	private static String packageNameDesignator(String operator, LispVal designator) {
-		return switch (designator) {
-			case LispString str -> str.value();
-			case LispSymbol sym -> sym.name().startsWith("#:") ? sym.name().substring(2)
-					: sym.name().startsWith(":") ? sym.name().substring(1) : sym.name();
-			// CLHS glossary: a STRING DESIGNATOR is a character, a symbol or a string,
-			// and a package designator is a string designator (or a package). #\G names
-			// the package "G", and t/nil are the symbols named "T"/"NIL".
-			case LispChar ch -> ch.display();
-			case LispTrue ignored -> "T";
-			case LispNil ignored -> "NIL";
-			default ->
-				throw new LispEvalException(operator + " expects a package designator, got " + designator.print());
-		};
 	}
 
 	/**

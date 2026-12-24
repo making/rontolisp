@@ -1,6 +1,9 @@
 package am.ik.rontolisp.codegen.wasm;
 
+import java.io.ByteArrayOutputStream;
+
 import am.ik.wasm.Instruction;
+import am.ik.wasm.Type;
 import am.ik.wasm.WasmWriter;
 
 /**
@@ -30,32 +33,31 @@ final class WasmHostStrings {
 	 * @param getFunc the function writing the pointers and the strings
 	 * @param ptrs the i32 local to hold the address of the first pointer
 	 * @param end the i32 local to hold the address past the last one
-	 * @param top an i32 local free until the calls are made
 	 */
-	static void emitFetch(WasmWriter w, int sizesGetFunc, int getFunc, int ptrs, int end, int top) {
+	static void emitFetch(WasmWriter w, int sizesGetFunc, int getFunc, int ptrs, int end) {
 		i32(w, WasmLispCompiler.ENV_COUNT_ADDR);
 		i32(w, WasmLispCompiler.ENV_BUFSIZE_ADDR);
 		call(w, sizesGetFunc);
 		w.write(Instruction.DROP);
-		// ptrs = align4(HEAP_PTR) ; end = ptrs + 4 * count
-		load(w, WasmLispCompiler.HEAP_PTR_ADDR);
-		i32(w, 3);
-		w.write(Instruction.I32_ADD);
-		i32(w, -4);
-		w.write(Instruction.I32_AND);
-		teeLocal(w, ptrs);
-		load(w, WasmLispCompiler.ENV_COUNT_ADDR);
-		i32(w, 2);
-		w.write(Instruction.I32_SHL);
-		w.write(Instruction.I32_ADD);
-		teeLocal(w, end);
-		// the byte in front of the first string, then the strings
-		load(w, WasmLispCompiler.ENV_BUFSIZE_ADDR);
-		w.write(Instruction.I32_ADD);
-		i32(w, 1);
-		w.write(Instruction.I32_ADD);
-		setLocal(w, top);
-		WasmEmitHelper.emitGrowHeapTo(w, () -> getLocal(w, top));
+		WasmEmitHelper.emitGrowHeapTo(w, () -> {
+			// ptrs = align4(HEAP_PTR) ; end = ptrs + 4 * count
+			load(w, WasmLispCompiler.HEAP_PTR_ADDR);
+			i32(w, 3);
+			w.write(Instruction.I32_ADD);
+			i32(w, -4);
+			w.write(Instruction.I32_AND);
+			teeLocal(w, ptrs);
+			load(w, WasmLispCompiler.ENV_COUNT_ADDR);
+			i32(w, 2);
+			w.write(Instruction.I32_SHL);
+			w.write(Instruction.I32_ADD);
+			teeLocal(w, end);
+			// the byte in front of the first string, then the strings
+			load(w, WasmLispCompiler.ENV_BUFSIZE_ADDR);
+			w.write(Instruction.I32_ADD);
+			i32(w, 1);
+			w.write(Instruction.I32_ADD);
+		});
 		getLocal(w, ptrs);
 		getLocal(w, end);
 		i32(w, 1);
@@ -129,6 +131,21 @@ final class WasmHostStrings {
 		w.write(Instruction.BR, 1);
 		w.write(Instruction.END);
 		w.write(Instruction.END);
+	}
+
+	/**
+	 * The body of a helper with no host to ask, which answers nil: the helper's index is
+	 * fixed, so there must be one.
+	 * @return the encoded body
+	 */
+	static byte[] buildStub() {
+		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
+		WasmWriter w = new WasmWriter(body);
+		w.write(0); // no locals
+		w.write(Instruction.REF_NULL);
+		w.writeHeapType(Type.EQ.code());
+		w.write(Instruction.END);
+		return body.toByteArray();
 	}
 
 	private static void storeByte(WasmWriter w, int address, int value) {

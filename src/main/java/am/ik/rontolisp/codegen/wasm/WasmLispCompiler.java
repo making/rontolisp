@@ -7759,7 +7759,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		// (a non-list lands in _type_err_list under APPEND in EH mode)
 		byte[] appendBody = WasmRuntimeBuilder.buildAppendBody(this.usesIdentityHashTables, operandOpGlobalIndex,
 				operandOperators.ids().getOrDefault(LispNames.APPEND, 0));
-		byte[] readLineBody = WasmRuntimeBuilder.buildReadLineBody(stringTable, this.usesReadLinePairs);
+		byte[] readLineBody = WasmRuntimeBuilder.buildReadLineBody(stringTable, this.usesReadLinePairs,
+				!this.optimize.prefersSizeOverSpeed());
 		byte[] princValBody = WasmRuntimeBuilder.buildPrincValBody(stringTable, this.simd,
 				this.asyncMode ? asyncTypeBase() : -1, this.usesP1Streams ? p1StreamTypeBase() : -1,
 				this.usesInstances ? instanceTypeBase() : -1, this.layoutFormat, renderPathGlobalIndex,
@@ -10375,7 +10376,8 @@ public final class WasmLispCompiler implements LispCompiler {
 							lineStartTable >= 0))
 					.addFunction(WasmRuntimeBuilder.buildEqualBody(this.usesInstances ? instanceTypeBase() : -1,
 							this.addressKeyedLayout, this.layoutFormat, this.charvecPossible, this.bitVectorsPossible))
-					.addFunction(WasmGetenvRuntimeBuilder.build(usesHostEnviron, this.usesIdentityHashTables));
+					.addFunction(this.noWasi ? WasmHostStrings.buildStub()
+							: WasmGetenvRuntimeBuilder.build(usesHostEnviron, this.usesIdentityHashTables));
 				// Dispatch function bodies
 				for (byte[] body : dispatchBodies) {
 					code.addFunction(body);
@@ -10580,7 +10582,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				// command-line vector body (FUNC_ARGV); a stub unless the program
 				// reads its arguments, since the real one calls imports only a reader
 				// declares.
-				code.addFunction(argvOrdinals == null ? WasmArgvRuntimeBuilder.buildStub()
+				code.addFunction(argvOrdinals == null ? WasmHostStrings.buildStub()
 						: WasmArgvRuntimeBuilder.build(WasmImportCompiler.PLACEHOLDER_FUNC_BASE + argvOrdinals[0],
 								WasmImportCompiler.PLACEHOLDER_FUNC_BASE + argvOrdinals[1],
 								this.usesIdentityHashTables));
@@ -12138,17 +12140,18 @@ public final class WasmLispCompiler implements LispCompiler {
 			finalRemap = composed(finalRemap, merged.funcRemap());
 		}
 		else {
-			// At the speed levels, over bodies no pass changes any more: a field no
-			// instruction stores, read again of a local the body never assigns, is
-			// read once (.kb/optimize-dead-code-elimination.md, "A field read again,
-			// read once") -- an instance's slots through a declared `this`, which the
-			// size levels read in a reader's call.
-			shaken = am.ik.wasm.WasmFieldsOnce.rewrite(shaken);
-			// Then a null test and a failed cast a call that does not come back
-			// answers leave for one landing a body, where the sites pay for it
+			// At the speed levels, over bodies no pass changes any more: a null test
+			// and a failed cast a call that does not come back answers leave for one
+			// landing a body, where the sites pay for it
 			// (.kb/optimize-dead-code-elimination.md, "The misses of a body, one
 			// landing"). The size levels' sites are calls already.
 			shaken = am.ik.wasm.WasmMissLandings.rewrite(shaken);
+			// Then a field no instruction stores, read again of a local the body
+			// never assigns, is read once (.kb/optimize-dead-code-elimination.md, "A
+			// field read again, read once") -- an instance's slots, which the size
+			// levels read in a reader's call -- and the blocks whose branches all
+			// went with the reads go.
+			shaken = am.ik.wasm.WasmUntargetedBlocks.unwrap(am.ik.wasm.WasmFieldsOnce.rewrite(shaken));
 		}
 		// Last, the indices themselves: what the code names most takes the indices a
 		// one-byte LEB128 holds, and a type nothing names goes
