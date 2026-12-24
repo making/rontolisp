@@ -9273,15 +9273,15 @@ public final class LispMacroExpander {
 	/**
 	 * Whether a compiled program records the namestring each file stream was opened with
 	 * ({@link #recordingStreamPath}): only where a reader of the record is spliced --
-	 * {@code pathname}, {@code namestring} or {@code %path-ns}, which every path-taking
-	 * prelude operator funnels through, or {@code %load-source} -- so a program that
-	 * cannot ask keeps its bytes.
+	 * {@code pathname} or {@code namestring}, which every path-taking prelude operator
+	 * funnels through, or {@code %load-source} -- so a program that cannot ask keeps its
+	 * bytes.
 	 * @param defined whether the program defines a function of that name
 	 * @return whether every {@code open} records its path
 	 */
 	public static boolean recordsStreamPaths(java.util.function.Predicate<String> defined) {
 		return defined.test(LispNames.PATHNAME) || defined.test(LispNames.NAMESTRING_CL)
-				|| defined.test(LispNames.PATH_NS) || defined.test(LispNames.LOAD_SOURCE_INTERNAL);
+				|| defined.test(LispNames.LOAD_SOURCE_INTERNAL);
 	}
 
 	/**
@@ -13527,6 +13527,42 @@ public final class LispMacroExpander {
 	public static LispVal stringOutputStreamType() {
 		return listToCons(List.of(new LispSymbol(LispNames.AND), new LispSymbol(STRING_STREAM_TYPE),
 				listToCons(List.of(new LispSymbol(SATISFIES_TYPE), new LispSymbol(LispNames.OUTPUT_STREAM_P)))));
+	}
+
+	/**
+	 * The type of a pathname designator:
+	 * {@code (OR STRING PATHNAME SYNONYM-STREAM FILE-STREAM)}.
+	 * @return the type, a fresh list
+	 */
+	public static LispCons pathnameDesignatorType() {
+		return (LispCons) listToCons(List.of(new LispSymbol(LispNames.OR), new LispSymbol(LispNames.STRING),
+				new LispSymbol(LispNames.PATHNAME), new LispSymbol("SYNONYM-STREAM"), new LispSymbol("FILE-STREAM")));
+	}
+
+	/**
+	 * The compound type a {@code %operand-type-error} form names by one symbol. A library
+	 * definition spells such a name where the type spelled out would read as uses of the
+	 * functions its members name: {@code pathname} quoted in {@code namestring} would
+	 * splice {@code pathname}, and with it the instance representation.
+	 * @param name the type symbol's name
+	 * @return the type, or null when the name is a kind's
+	 */
+	public static @Nullable LispCons namedOperandType(String name) {
+		return switch (name) {
+			case LispNames.PATHNAME_DESIGNATOR_TYPE -> pathnameDesignatorType();
+			case LispNames.FILE_LENGTH_STREAM_TYPE -> fileLengthStreamType();
+			default -> null;
+		};
+	}
+
+	/**
+	 * The type of what {@code file-length} takes:
+	 * {@code (OR FILE-STREAM SYNONYM-STREAM BROADCAST-STREAM)}.
+	 * @return the type, a fresh list
+	 */
+	public static LispCons fileLengthStreamType() {
+		return (LispCons) listToCons(List.of(new LispSymbol(LispNames.OR), new LispSymbol("FILE-STREAM"),
+				new LispSymbol("SYNONYM-STREAM"), new LispSymbol("BROADCAST-STREAM")));
 	}
 
 	private static final String STRING_STREAM_TYPE = "STRING-STREAM";
@@ -22375,8 +22411,9 @@ public final class LispMacroExpander {
 	 * ({@link #sequenceTypeErrorOf}): a literal operator -- quoted, or nil for an unnamed
 	 * report -- or, in {@link #checkSequenceRuntimeWrapper()}'s body, an operator token
 	 * computed at run time. The type is a quoted kind's type name, a quoted COMPOUND type
-	 * ({@link #stringOutputStreamType}), which the report prints and the
-	 * {@code type-error} carries as it is, or a form computing such a type.
+	 * ({@link #stringOutputStreamType}) or the one-symbol name of one
+	 * ({@link #namedOperandType}), which the report prints and the {@code type-error}
+	 * carries as it is, or a form computing such a type.
 	 *
 	 * @param operator the literal operator's symbol name, or null (unnamed, or a computed
 	 * one)
@@ -22399,7 +22436,11 @@ public final class LispMacroExpander {
 				LispVal quoted = type.car() instanceof LispSymbol q && LispNames.isQuote(q.name())
 						&& type.cdr() instanceof LispCons typeBody ? typeBody.car() : null;
 				String kind = quoted instanceof LispSymbol symbol ? symbol.name() : null;
-				LispCons compound = quoted instanceof LispCons named ? named : null;
+				LispCons compound = quoted instanceof LispCons list ? list
+						: kind == null ? null : namedOperandType(kind);
+				if (compound != null) {
+					kind = null;
+				}
 				LispVal typeForm = quoted == null ? type : null;
 				LispVal opPart = parts.get(2);
 				if (opPart instanceof LispNil) {

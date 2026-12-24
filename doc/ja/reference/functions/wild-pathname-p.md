@@ -20,7 +20,7 @@
       (wild-pathname-p "*/a.txt" :directory))   ; => (T NIL T NIL T)
 ```
 
-未知のフィールドキーはエラーになります。
+未知のフィールドキーは `type-error` になります。
 
 ## バックエンドサポート
 

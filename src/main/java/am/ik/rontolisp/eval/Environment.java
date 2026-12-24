@@ -7309,7 +7309,7 @@ public final class Environment implements Scope {
 			requireMinArgCount(LispNames.OPEN, args, 1);
 			String openPath = PathnameOps.designatorNamestring(args.get(0));
 			if (openPath == null) {
-				throw new LispEvalException(LispNames.OPEN + " expects a pathname designator");
+				throw OperandTypeException.notAPathname(args.get(0));
 			}
 			LispString path = new LispString(openPath);
 			// The CL keyword-argument shape ((open path :direction :input :element-type
@@ -10264,7 +10264,9 @@ public final class Environment implements Scope {
 		env.defineFunction(LispNames.OPERAND_TYPE_ERROR_INTERNAL,
 				new LispFunction(LispNames.OPERAND_TYPE_ERROR_INTERNAL, args -> {
 					requireArgCount(LispNames.OPERAND_TYPE_ERROR_INTERNAL, args, 3);
-					if (args.get(2) instanceof LispCons compound) {
+					LispCons compound = args.get(2) instanceof LispCons type ? type
+							: LispMacroExpander.namedOperandType(((LispSymbol) args.get(2)).name());
+					if (compound != null) {
 						throw OperandTypeException.notOfType(args.get(0), compound,
 								args.get(1) instanceof LispSymbol op ? op.name() : null);
 					}

@@ -5588,8 +5588,10 @@ public final class WasmLispCompiler implements LispCompiler {
 			// progv's list checks, which land SYMBOL, and the string designator
 			// coercions, which land a compound type -- one row each the program spells,
 			// STRING's for a bare %string too.
+			// file-length's is its check's, which a library's own call does not make.
 			for (String site : am.ik.rontolisp.compiler.OperandTypes.siteOperators()) {
-				boolean spelled = programUsesSymbol(program, site)
+				boolean spelled = programUsesSymbol(program,
+						LispNames.FILE_LENGTH.equals(site) ? LispNames.CHECK_FILE_STREAM_INTERNAL : site)
 						|| LispNames.STRING.equals(site) && programUsesSymbol(program, LispNames.STRING_RAW);
 				if (spelled && !argumentChecked.containsKey(site)) {
 					argumentChecked.put(site, am.ik.rontolisp.compiler.OperandTypes.siteKind(site));

@@ -1,6 +1,6 @@
 # pathname-device
 
-`(pathname-device pathname)`
+`(pathname-device pathname &key case)`
 
 パス名のデバイス部分を返します。ここでは常に `nil` です。理由は
 [`pathname-host`](pathname-host.md) と同じで、フラットな名前文字列はデバイスを
