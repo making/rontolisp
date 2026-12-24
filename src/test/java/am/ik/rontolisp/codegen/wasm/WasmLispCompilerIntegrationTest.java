@@ -13245,6 +13245,11 @@ class WasmLispCompilerIntegrationTest {
 			.isEqualTo(SequenceBoundsFixture.NIL_START_EXPECTED);
 		assertThat(compileAndRunFrontEndWithDir(SequenceBoundsFixture.NIL_START_PROGRAM, true))
 			.isEqualTo(SequenceBoundsFixture.NIL_START_EXPECTED);
+		// An async body that reads standard input, called or not, puts a component's
+		// read-sequence and write-sequence behind the stdin dispatch.
+		assertThat(compileAndRunFrontEndWithDir(
+				SequenceBoundsFixture.NIL_START_PROGRAM + "(rontolisp:async-defun sbn-later () (read-line))", true))
+			.isEqualTo(SequenceBoundsFixture.NIL_START_EXPECTED);
 	}
 
 	@Test
@@ -18339,8 +18344,30 @@ class WasmLispCompilerIntegrationTest {
 		// futures). Unrewritten they compile to the native stream built-ins, whose
 		// fd_read/fd_write on a socket fd (>= 200) walks off the preview1 adapter's
 		// 64-slot fd table ("unknown handle index"). The :eof value pins the
-		// eof-tolerant read-byte after peer close.
+		// eof-tolerant read-byte after peer close. The bounds are the call's on both of
+		// the dispatch's arms: the leftmost of a repeated one, every form in its order,
+		// a nil :start refused.
 		String program = """
+				(defvar *ran* nil)
+				(defun ran (n x) (push n *ran*) x)
+				(defun probe (thunk)
+				  (setq *ran* nil)
+				  (let ((answer (handler-case (funcall thunk)
+				                  (type-error (c) (list :type-error (type-error-datum c))))))
+				    (print (list answer (reverse *ran*)))))
+				(defun bounds (out in)
+				  (let ((buf (make-array 4 :initial-element 0)))
+				    (probe (lambda ()
+				             (write-sequence (vector 1 2 3 4) out :end (ran 1 3) :start (ran 2 1) :start (ran 3 0))))
+				    (probe (lambda () (read-sequence buf in :end (ran 1 3) :start (ran 2 1) :end (ran 3 9))))
+				    (probe (lambda () (write-sequence buf out :start (ran 1 nil))))
+				    (probe (lambda () (read-sequence buf in :start (ran 1 nil))))
+				    (probe (lambda ()
+				             (with-output-to-string (s)
+				               (write-sequence "abcd" s :end (ran 1 3) :start (ran 2 1) :start (ran 3 0)))))
+				    (probe (lambda () (with-output-to-string (s) (write-sequence "abcd" s :start (ran 1 nil)))))
+				    (probe (lambda ()
+				             (with-input-from-string (s "abcd") (read-sequence buf s :start (ran 1 nil)))))))
 				(defun run-sync ()
 				  (let* ((listener (rontolisp:tcp-listen 0 "127.0.0.1"))
 				         (port (rontolisp:tcp-local-port listener))
@@ -18350,6 +18377,7 @@ class WasmLispCompilerIntegrationTest {
 				    (write-sequence (vector 1 2 250 4) client)
 				    (read-sequence buf server)
 				    (print (list (aref buf 0) (aref buf 1) (aref buf 2) (aref buf 3)))
+				    (bounds client server)
 				    (write-byte 65 client)
 				    (print (read-byte server nil :eof))
 				    (close client)
@@ -18374,7 +18402,19 @@ class WasmLispCompilerIntegrationTest {
 		ExecResult result = wasmtime.execInContainer("wasmtime", "run", "-S", "tcp=y", "-S", "inherit-network=y",
 				path("tcp-seq.component.wasm"));
 		assertThat(result.getExitCode()).as("stderr: %s", result.getStderr()).isZero();
-		assertThat(result.getStdout().trim()).isEqualTo("(1 2 250 4)\n65\n:EOF\n(7 200)\n:EOF");
+		assertThat(result.getStdout().trim()).isEqualTo("""
+				(1 2 250 4)
+				(#(1 2 3 4) (1 2 3))
+				(3 (1 2 3))
+				((:TYPE-ERROR NIL) (1))
+				((:TYPE-ERROR NIL) (1))
+				("bc" (1 2 3))
+				((:TYPE-ERROR NIL) (1))
+				((:TYPE-ERROR NIL) (1))
+				65
+				:EOF
+				(7 200)
+				:EOF""");
 		// Reads of several octets take the chunk's bytes a range at a time:
 		// %tcp-read-some, and read-sequence of an octet vector across chunks.
 		assertThat(
@@ -22054,7 +22094,7 @@ class WasmLispCompilerIntegrationTest {
 
 	@Test
 	void compileAndRunSlotShadowingChangeClassWithAccessorsAndPrintObject() throws Exception {
-		assertThat(compileAndRun("""
+		assertThat(compileAndRunPrelude("""
 				(defclass wc-base () ((open-p :initform t :reader wc-open-p) (conn :initarg :conn :reader wc-conn)))
 				(defclass wc-sub (wc-base) ((open-p :initform :maybe :accessor wc-sub-open-p)
 				                            (extra :initarg :extra :initform :none :accessor wc-extra)))
