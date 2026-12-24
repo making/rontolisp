@@ -3010,7 +3010,15 @@ a number or a string is no symbol.
   `%format-condition` tests `functionp`): CLHS allows a string or a function, and `format` prints one.
 - A function handed to a LOCAL function (`labels`, a `lambda` in a variable) is anything there: the
   arguments of a call through a value are not followed. `examples/llm/llm.lisp` holds its names for
-  that alone (`(lambda (f) .. (funcall f ..))` in its loaders): 873,389 B, 604,658 without.
+  that alone (`(lambda (f) .. (funcall f ..))` in its loaders): 834,907 / 211,849 B, 597,733 /
+  157,616 without.
+- **A name boxed as a function value keeps the registry live by itself**
+  (`LispMacroExpander.usesRuntimeFunctionBox`): a computed `symbol-function` or `fdefinition`, and a
+  `coerce` to `function` or to a COMPUTED type. A compound literal naming a collection, `(coerce x
+  '(vector (unsigned-byte 8)))`, is not one: beside a `read` it cost a program 167,774 / 57,663 B
+  for 34,261 / 15,170. Taking it for one gave a module whose names are held anyway `_funcref`, which
+  each `#'eql` of the held wrappers calls in 29 B less than the box written out: `llm.lisp` is
+  1,758 B larger without.
 
 Raw / `gzip -9`, Preview 1, 2026-12-25:
 
@@ -3025,6 +3033,8 @@ Raw / `gzip -9`, Preview 1, 2026-12-25:
 | the forms of a file, sorted by `:key #'second` | 189,174 / 63,086 | 66,444 / 25,999 |
 | `handler-bind` and `handler-case` around the read | 206,725 / 69,535 | 68,707 / 26,529 |
 | the report of a condition `(apply #'error fmt args)` makes of it | 368,763 / 96,286 | 144,248 / 49,007 |
+| `examples/browser/hiragana/infer.lisp` | 335,535 / 101,386 | 173,087 / 56,994 |
+| the same with `--no-wasi` | 288,668 / 88,536 | 36,258 / 15,466 |
 | a calculator taking its operators out of an alist: a symbol may arrive | 230,902 / 59,695 | the same bytes |
 
 512 of the ci-spec's cases, each compiled alone, 2026-12-25: no name keeps a function in 425, 93
@@ -3033,9 +3043,9 @@ larger: three by 1 B, the data pack's over a pool of other names, and `alist-ope
 which reads and makes `#'rassoc` a value: its `:test` may be handed a symbol, which trapped.
 
 The three clack Workers, hello-mvcfn-spring and rest-controller keep a call a symbol can come to
-(`(funcall (intern "RUN" pkg))`, a functional interface's call) and moved by 0 to -1 B raw, 0 to
--10 `gzip -9`; the size-report's small programs are byte-identical. JVM class files are
-byte-identical but for `%format-condition` (+54 B).
+(`(funcall (intern "RUN" pkg))`, a functional interface's call) and moved by 0 to -1 B raw, -10 to
++6 `gzip -9`; spring-di `--optimize=size` and the size-report's small programs are byte-identical.
+JVM class files are byte-identical but for `%format-condition` (+54 B).
 Debug: `-Drontolisp.debug.dispatchgate=true` prints each call a symbol may arrive at with the
 variable it comes through. Pins: `PackageWalkDesignatorFixture.ARRIVALS` (a program per way, on the
 interpreter, the JVM and P1), `WasmTreeShakerTest#internDoesNotHoldTheFuncallDispatchGateOpen` (the
