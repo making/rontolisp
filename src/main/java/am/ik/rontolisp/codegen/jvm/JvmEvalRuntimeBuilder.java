@@ -2505,21 +2505,6 @@ final class JvmEvalRuntimeBuilder {
 		emitFunctionLookupReturn(a, ACC, TMP, BINDCUR);
 		a.labelBinding(n);
 
-		// ---- symbol-function: like function but the argument is evaluated ----
-		n = special(a, OP, LispNames.SYMBOL_FUNCTION);
-		evalCar(a, REST, ENV);
-		clearValues(a);
-		a.astore(ACC);
-		MethodCode.Label sfSym = a.newLabel();
-		a.aload(ACC);
-		a.instanceOf(this.k.stringClass());
-		a.ifne(sfSym);
-		a.aconst_null();
-		a.areturn();
-		a.labelBinding(sfSym);
-		emitFunctionLookupReturn(a, ACC, TMP, BINDCUR);
-		a.labelBinding(n);
-
 		// ---- cond ----
 		n = special(a, OP, LispNames.COND);
 		a.aload(REST);

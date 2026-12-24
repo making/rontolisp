@@ -4943,37 +4943,24 @@ final class WasmReadRuntimeBuilder {
 		arraySet(w, WasmLispCompiler.TYPE_HASH_BUCKETS);
 		// A bit vector read at run time is stamped with the remembered element type
 		// bit, like the frontend's #* lowering.
-		emitGeneralArrayCell(w, DIMS, DATA, WasmArrayCompiler.elementTypeMarker(am.ik.rontolisp.ArrayElementTypes.BIT),
-				ctx);
+		emitGeneralArrayCell(w, DIMS, DATA, WasmArrayCompiler.elementTypeMarker(am.ik.rontolisp.ArrayElementTypes.BIT));
 		w.write(Instruction.END);
 		return body.toByteArray();
 	}
 
 	/**
-	 * Emits the general-array cell over the dims/data buckets locals: {@code TYPE_CELL{
-	 * cons(dims, cons(cons(nil, cons(nil, i31 0)), data)) }} -- the exact shape the quote
-	 * path and make-array build (no fill pointer, not adjustable, offset 0).
+	 * Emits the general array over the dims/data buckets locals, as the quote path and
+	 * make-array make it (no fill pointer, not adjustable), remembering the element type
+	 * of the marker ({@link WasmBulkRuntimeBuilder#ARRAY_OF}).
 	 */
-	private static void emitGeneralArrayCell(WasmWriter w, int DIMS, int DATA, ReadCtx ctx) {
-		emitGeneralArrayCell(w, DIMS, DATA, 0, ctx);
-	}
-
-	/**
-	 * {@link #emitGeneralArrayCell(WasmWriter, int, int)} with an explicit meta marker
-	 * word: the remembered element type's marker for a stamped array.
-	 */
-	private static void emitGeneralArrayCell(WasmWriter w, int DIMS, int DATA, int marker, ReadCtx ctx) {
+	private static void emitGeneralArrayCell(WasmWriter w, int DIMS, int DATA, int marker) {
 		getLocal(w, DIMS);
+		getLocal(w, DATA);
 		emitNull(w);
 		emitNull(w);
 		i32(w, marker);
 		i31New(w);
-		WasmEmitHelper.emitNewCons(w, ctx.identityHash());
-		WasmEmitHelper.emitNewCons(w, ctx.identityHash());
-		getLocal(w, DATA);
-		WasmEmitHelper.emitNewCons(w, ctx.identityHash());
-		WasmEmitHelper.emitNewCons(w, ctx.identityHash());
-		WasmEmitHelper.emitNewArrayCell(w, ctx.identityHash());
+		call(w, WasmLispCompiler.FUNC_BULK_BASE + WasmBulkRuntimeBuilder.ARRAY_OF);
 	}
 
 	// _rd_len (v) -> i32: proper-list length; an improper tail signals.
@@ -5274,7 +5261,7 @@ final class WasmReadRuntimeBuilder {
 		i32(w, 1);
 		arrayNew(w, WasmLispCompiler.TYPE_HASH_BUCKETS);
 		setLocal(w, DATA);
-		emitGeneralArrayCell(w, DIMS, DATA, ctx);
+		emitGeneralArrayCell(w, DIMS, DATA, 0);
 		w.write(Instruction.RETURN);
 		end(w);
 		call(w, WasmLispCompiler.FUNC_READ_LIST);
@@ -5295,7 +5282,7 @@ final class WasmReadRuntimeBuilder {
 		i32(w, 0);
 		call(w, WasmLispCompiler.FUNC_RD_FLAT);
 		w.write(Instruction.DROP);
-		emitGeneralArrayCell(w, DIMS, DATA, ctx);
+		emitGeneralArrayCell(w, DIMS, DATA, 0);
 		w.write(Instruction.END);
 		return body.toByteArray();
 	}

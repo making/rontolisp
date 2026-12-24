@@ -22,15 +22,19 @@ evaluated left to right on the interpreter, the JVM and both WASM backends.**
 
 ## Sibling: read-modify-write macros evaluate a place's subforms ONCE
 
-**`incf`/`decf`, `push`/`pushnew`/`pop`, `rotatef`/`shiftf` evaluate each subform of their
+**`incf`/`decf`, `push`/`pushnew`/`pop`, `remf`, `rotatef`/`shiftf` evaluate each subform of their
 place exactly once**, on every backend, via `LispMacroExpander.PlaceTemps` (each CALL
 argument of the place bound to a temp in a `let*` in front of the expansion; temp names from
 `freshObjVar`, `.kb/clos.md`).
 
 - A symbol, literal, `(quote ...)` or `#'...` subform stays written out.
-- **`the`/`values`/`ldb`/`mask-field` places hoist nothing** -- their non-atomic argument is
-  read STRUCTURALLY by the `setf` expanders. An `apply` place hoists like a call: its `#'name`
-  stays written out, in `psetf` too.
+- **An argument that is itself a place stays one** (`isSubplace`: `values`, `the`, `ldb`, `mask-field`,
+  the first of `getf`; CLHS 5.1.2.2-5.1.2.4), its own subforms hoisted, in `psetf` and `(setf (values ...))`
+  too: read into a temporary it took the store with it (`(psetf (getf p :a) 1)`, `(push x (getf (cdr c) :k))`
+  assigned nothing). A type specifier and a `(byte size position)` stay written out, the latter's subforms
+  hoisted. An `apply` place hoists like a call: its `#'name` stays written out.
+- **A `(values p1 ... pn)` place of `psetf`/`rotatef`/`shiftf` gives and takes a value a place**, nil for one
+  too few (`valuePlaces`). ci-spec `psetf`, `rotatef`, `shiftf`, `setf-values-and-setf-through-the`.
 - **`(setf (ldb|mask-field bytespec place) v)`** (`expandSetfByteField`): the bytespec, then the
   inner place's subforms (hoisted by `PlaceTemps`), then the value, each once, then `dpb` /
   `deposit-field` into the place. Before 2026-12-06 the value ran before the place's subforms and

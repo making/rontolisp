@@ -159,35 +159,12 @@ final class WasmCountedLoopCompiler {
 	 */
 	private static @Nullable Induction inductionRange(String name, long start, List<LispVal> bodyExprs,
 			@Nullable Function<String, WasmIntFusionCompiler.@Nullable Range> limits) {
-		List<LispCons> writers = new ArrayList<>();
-		for (LispVal form : bodyExprs) {
-			collectWriters(form, name, writers);
-		}
-		if (writers.size() != 1) {
-			// No step at all, or a second assignment that the i64 slot could not
-			// represent -- and, either way, one the range proof cannot account for.
+		Stepped stepped = stepped(name, bodyExprs);
+		if (stepped == null) {
 			return null;
 		}
-		LispCons step = writers.get(0);
-		List<LispVal> stepParts = step.toList();
-		if (stepParts.size() != 3 || !(stepParts.get(0) instanceof LispSymbol setq)
-				|| !LispNames.SETQ.equals(setq.name()) || !isVar(stepParts.get(1), name)) {
-			return null;
-		}
-		long delta = stepDelta(stepParts.get(2), name);
-		if (delta == 0) {
-			return null;
-		}
-		// The step has to run in STATEMENT position -- a counted variable has no boxed
-		// value to hand back -- which being a direct element of a while's body list is.
-		List<LispCons> loops = new ArrayList<>();
-		for (LispVal form : bodyExprs) {
-			collectLoopsStepping(form, step, loops);
-		}
-		if (loops.size() != 1) {
-			return null;
-		}
-		LispCons loop = loops.get(0);
+		long delta = stepped.delta();
+		LispCons loop = stepped.loop();
 		LispVal test = ((LispCons) loop.cdr()).car();
 		Bound bound = boundAtLoopTop(test, name, delta > 0, false, null);
 		if (bound != null) {
@@ -213,6 +190,210 @@ final class WasmCountedLoopCompiler {
 		// A counted read boxes by range, so the range need not be the i31 one.
 		long last = bound.extreme() + delta;
 		return new Induction(name, start, Math.min(start, last), Math.max(start, last), bound.limit());
+	}
+
+	/** The one {@code while} that steps a variable, and the literal it adds each trip. */
+	private record Stepped(LispCons loop, long delta) {
+	}
+
+	/**
+	 * The step of a variable whose one assignment in the forms is
+	 * {@code (setq VAR (+ VAR LITERAL))} -- or the other spellings of {@link #stepDelta}
+	 * -- as a direct element of one {@code while}'s body list, or null.
+	 */
+	private static @Nullable Stepped stepped(String name, List<LispVal> forms) {
+		List<LispCons> writers = new ArrayList<>();
+		for (LispVal form : forms) {
+			collectWriters(form, name, writers);
+		}
+		if (writers.size() != 1) {
+			// No step at all, or a second assignment that the i64 slot could not
+			// represent -- and, either way, one the range proof cannot account for.
+			return null;
+		}
+		LispCons step = writers.get(0);
+		List<LispVal> stepParts = step.toList();
+		if (stepParts.size() != 3 || !(stepParts.get(0) instanceof LispSymbol setq)
+				|| !LispNames.SETQ.equals(setq.name()) || !isVar(stepParts.get(1), name)) {
+			return null;
+		}
+		long delta = stepDelta(stepParts.get(2), name);
+		if (delta == 0) {
+			return null;
+		}
+		// The step has to run in STATEMENT position -- a counted variable has no boxed
+		// value to hand back -- which being a direct element of a while's body list is.
+		List<LispCons> loops = new ArrayList<>();
+		for (LispVal form : forms) {
+			collectLoopsStepping(form, step, loops);
+		}
+		return loops.size() == 1 ? new Stepped(loops.get(0), delta) : null;
+	}
+
+	/**
+	 * Every value of a binding a loop steps, where the loop's test bounds it or another
+	 * counter beside it; null where neither is proven.
+	 *
+	 * <p>
+	 * The binding starts within {@code start}, and its one assignment in the forms is a
+	 * literal step in a {@code while} the forms reach through the bodies of {@code let},
+	 * {@code let*}, {@code progn} and blocks alone, so that the {@code while} is entered
+	 * at most once for each binding. Either its test bounds the variable against a
+	 * literal or a limit of known range -- then no step leaves the bound by more than one
+	 * step -- or it bounds so another variable the path binds, whose one assignment is a
+	 * step of the same body: a trip begins only while that one is within its bound, each
+	 * trip that ends has stepped it once, and one that does not end leaves the loop, so
+	 * the trips are at most what its start and its bound leave room for, and this
+	 * variable is stepped at most once a trip. A limit the path binds counts by its init
+	 * where nothing assigns it; an init is read where the forms stand, clear of the names
+	 * the path binds.
+	 *
+	 * <p>
+	 * The ranges an init is read through are the declarations' ({@code knownRange}), so
+	 * the range answered here holds of a correctly declared program: what keeps the
+	 * variable in it checks its stores ({@code RawLocal.declared}), and a false
+	 * declaration upstream is a trap there, never a value outside the range.
+	 * @param name the variable
+	 * @param start the range of its init
+	 * @param bodyExprs the forms it is bound over
+	 * @param ctx the compile context of the binding form
+	 * @return the range of every value it takes, or null
+	 */
+	static WasmIntFusionCompiler.@Nullable Range steppedRange(String name, WasmIntFusionCompiler.Range start,
+			List<LispVal> bodyExprs, WasmLispCompiler.Ctx ctx) {
+		Stepped own = stepped(name, bodyExprs);
+		if (own == null || wide(start.lo(), start.hi()) == null) {
+			return null;
+		}
+		java.util.Map<String, LispVal> path = new java.util.LinkedHashMap<>();
+		Set<String> twice = new HashSet<>();
+		if (!bindsAlongPath(bodyExprs, own.loop(), path, twice) || path.containsKey(name)) {
+			return null;
+		}
+		Set<String> hidden = new HashSet<>(path.keySet());
+		hidden.add(name);
+		// What a name the path binds once starts as, read clear of the path's names.
+		Function<String, WasmIntFusionCompiler.@Nullable Range> starts = bound -> {
+			LispVal init = path.get(bound);
+			if (init == null || twice.contains(bound) || ctx.specialVars.contains(bound)) {
+				return null;
+			}
+			for (String other : hidden) {
+				if (mentions(init, other)) {
+					return null;
+				}
+			}
+			return WasmIntFusionCompiler.knownRange(init, ctx);
+		};
+		Function<String, WasmIntFusionCompiler.@Nullable Range> limits = limit -> {
+			if (hidden.contains(limit)) {
+				return assignsName(bodyExprs, limit) ? null : starts.apply(limit);
+			}
+			WasmIntFusionCompiler.RawLocal raw = ctx.rawLocals.get(limit);
+			return raw == null || raw.shadowed() ? null : raw.range();
+		};
+		LispVal test = ((LispCons) own.loop().cdr()).car();
+		try {
+			Bound bound = boundOf(test, name, own.delta() > 0, limits);
+			if (bound != null) {
+				long last = Math.addExact(bound.extreme(), own.delta());
+				return wide(Math.min(start.lo(), last), Math.max(start.hi(), last));
+			}
+			for (String counter : path.keySet()) {
+				Stepped beside = stepped(counter, bodyExprs);
+				if (beside == null || beside.loop() != own.loop()) {
+					continue;
+				}
+				WasmIntFusionCompiler.Range from = starts.apply(counter);
+				Bound within = from == null ? null : boundOf(test, counter, beside.delta() > 0, limits);
+				if (from == null || within == null) {
+					continue;
+				}
+				// the trips its bound leaves the counter beside, from its first start
+				long room = beside.delta() > 0 ? Math.subtractExact(within.extreme(), from.lo())
+						: Math.subtractExact(from.hi(), within.extreme());
+				long trips = room < 0 ? 0 : room / Math.abs(beside.delta()) + 1;
+				long reach = Math.multiplyExact(trips, own.delta());
+				return wide(Math.addExact(start.lo(), Math.min(0, reach)),
+						Math.addExact(start.hi(), Math.max(0, reach)));
+			}
+		}
+		catch (ArithmeticException ex) {
+			// past i64: no range
+		}
+		return null;
+	}
+
+	/** The bound a test proves of a variable against a literal, or a limit of a range. */
+	private static @Nullable Bound boundOf(LispVal test, String name, boolean ascending,
+			Function<String, WasmIntFusionCompiler.@Nullable Range> limits) {
+		Bound bound = boundAtLoopTop(test, name, ascending, false, null);
+		if (bound == null) {
+			bound = boundAtLoopTop(test, name, ascending, false, limits);
+		}
+		return bound == null || wide(bound.extreme(), bound.extreme()) == null ? null : bound;
+	}
+
+	// The range, or null where an end is past MAX_WIDE: spelled as a range and not
+	// through Math.abs, which answers a negative number for Long.MIN_VALUE.
+	private static WasmIntFusionCompiler.@Nullable Range wide(long lo, long hi) {
+		return lo < -MAX_WIDE || hi > MAX_WIDE ? null : new WasmIntFusionCompiler.Range(lo, hi);
+	}
+
+	/**
+	 * Whether the forms reach {@code loop} through the bodies of {@code let},
+	 * {@code let*}, {@code progn} and blocks alone, collecting each binding on the way
+	 * into {@code path} by its name; a name bound twice on the way goes to {@code twice}
+	 * and keeps no init.
+	 */
+	private static boolean bindsAlongPath(List<LispVal> forms, LispCons loop, java.util.Map<String, LispVal> path,
+			Set<String> twice) {
+		for (LispVal form : forms) {
+			if (form == loop) {
+				return true;
+			}
+		}
+		for (LispVal form : forms) {
+			if (!(form instanceof LispCons cons) || !cons.isProperList() || !(cons.car() instanceof LispSymbol head)) {
+				continue;
+			}
+			List<LispVal> parts = cons.toList();
+			boolean binds = LispNames.LET.equals(head.name()) || LispNames.LET_STAR.equals(head.name());
+			int body = binds || LispNames.BLOCK.equals(head.name()) ? 2
+					: LispNames.PROGN.equals(head.name()) || LispNames.BLOCK_INTERNAL.equals(head.name()) ? 1 : -1;
+			if (body < 0 || body > parts.size()) {
+				continue;
+			}
+			java.util.Map<String, LispVal> inner = new java.util.LinkedHashMap<>();
+			Set<String> innerTwice = new HashSet<>();
+			if (!bindsAlongPath(parts.subList(body, parts.size()), loop, inner, innerTwice)) {
+				continue;
+			}
+			if (binds && !(parts.get(1) instanceof LispNil)) {
+				if (!(parts.get(1) instanceof LispCons bindings) || !bindings.isProperList()) {
+					return false;
+				}
+				for (LispVal binding : bindings.toList()) {
+					LispVal var = binding instanceof LispCons pair ? pair.car() : binding;
+					if (!(var instanceof LispSymbol sym)) {
+						return false;
+					}
+					LispVal init = binding instanceof LispCons pair && pair.cdr() instanceof LispCons value
+							? value.car() : LispNil.INSTANCE;
+					if (path.put(sym.name(), init) != null) {
+						twice.add(sym.name());
+					}
+				}
+			}
+			for (java.util.Map.Entry<String, LispVal> bound : inner.entrySet()) {
+				if (path.put(bound.getKey(), bound.getValue()) != null) {
+					twice.add(bound.getKey());
+				}
+			}
+			twice.addAll(innerTwice);
+			return true;
+		}
+		return false;
 	}
 
 	/**

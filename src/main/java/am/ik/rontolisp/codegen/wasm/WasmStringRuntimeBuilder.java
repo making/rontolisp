@@ -1599,9 +1599,7 @@ final class WasmStringRuntimeBuilder {
 			w.write(Instruction.GC_PREFIX, Instruction.STRUCT_SET);
 			w.writeUnsignedLeb128(cons);
 			w.writeUnsignedLeb128(1);
-			// The cell names no storage any more: null fields are always sound. They
-			// are stored here, not by _vec_sync: with a call of it here and one where
-			// _arr_set makes the vector again, zlib's module was 169 B larger.
+			// the cell names no storage any more: null fields are always sound
 			for (int field : new int[] { WasmLispCompiler.CELL_STORAGE_FIELD, WasmLispCompiler.CELL_META_FIELD }) {
 				get(w, v);
 				w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
@@ -3276,7 +3274,6 @@ final class WasmStringRuntimeBuilder {
 	 * length) while a list result passes through unchanged. The character-vector arm
 	 * checks {@code 0 <= start <= end <= (length seq)} first, with {@code _subseq}'s
 	 * string report ({@link #buildSubseqBody}).
-	 * @param identityHash whether a cons carries the identity-hash field
 	 * @param ehMode whether the module is in EH mode
 	 * @param boundsForLength {@code " for string of length "}, non-null exactly when
 	 * {@code ehMode}
@@ -3284,7 +3281,7 @@ final class WasmStringRuntimeBuilder {
 	 * {@code ((ref null eq), (ref null eq), (ref null eq)) -> (ref null eq)},
 	 * TYPE_CALLABLE_BASE + 2)
 	 */
-	static byte[] buildSubseqStrBody(boolean identityHash, boolean ehMode,
+	static byte[] buildSubseqStrBody(boolean ehMode,
 			WasmLispCompiler.StringTable.@Nullable StringEntry boundsForLength) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
@@ -3380,7 +3377,7 @@ final class WasmStringRuntimeBuilder {
 		w.write(Instruction.BR, 0);
 		w.write(Instruction.END); // loop
 		w.write(Instruction.END); // block
-		WasmArrayRuntimeBuilder.emitFreshCharVecCellFromBuckets(w, buckets, n, identityHash);
+		WasmArrayRuntimeBuilder.emitFreshCharVecCellFromBuckets(w, buckets);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END); // block
 		// The immutable / list arm: byte-level _subseq, then a string result becomes a

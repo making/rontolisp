@@ -1234,10 +1234,10 @@ public final class LispNames {
 	 * The read/compile-time package table a compiled program carries when it can create,
 	 * rename, delete, enumerate or nickname packages at run time: one entry per
 	 * registered package -- the upcased name, the upcased use list, the nickname strings,
-	 * the canonically spelled accessible symbols and the external subset -- injected by
-	 * the backends after package resolution (they are the one place holding the final
-	 * registry). The interpreter never binds it (its natives read the live registry
-	 * instead).
+	 * and the packed columns of its symbols the program reads
+	 * ({@code LispMacroExpander.injectBakedPackageTable}) -- injected by the backends
+	 * after package resolution (they are the one place holding the final registry). The
+	 * interpreter never binds it (its natives read the live registry instead).
 	 */
 	public static final String BAKED_PACKAGES_INTERNAL = "%BAKED-PACKAGES%";
 
@@ -1316,18 +1316,17 @@ public final class LispNames {
 	public static final String PACKAGE_SPELLING_NORMALIZE_INTERNAL = "%PACKAGE-SPELLING-NORMALIZE";
 
 	/**
-	 * The {@code %baked-import-redirect} probe: a member's recorded import home in the
-	 * {@code %baked-packages%} table, spelled at that home, or nil.
+	 * The {@code %baked-import-redirect} probe: the symbol a {@code %baked-packages%} row
+	 * records an import of under a name, spelled at its home, or nil.
 	 */
 	public static final String BAKED_IMPORT_REDIRECT_INTERNAL = "%BAKED-IMPORT-REDIRECT";
 
 	/**
-	 * The {@code %split-packed} decoder behind {@code %do-symbols-list}: the baked
-	 * universe rows travel as one length-prefixed string per package
-	 * ({@code "3:CAR6:MAPCAR"}), not as thousands of quoted constants -- a quoted
-	 * constant per symbol would grow the top-level function body past the wasmtime bound
-	 * the corpus already approaches (`.kb/wasm-function-body-size.md`), while data
-	 * segments cost nothing. Answers the spelling list, nil for an empty row.
+	 * The {@code %split-packed} decoder of the baked package table's columns: each is one
+	 * string ({@code macro.PackedSpellings}), not thousands of quoted constants -- a
+	 * quoted constant per symbol would grow the top-level function body past the wasmtime
+	 * bound the corpus already approaches (`.kb/wasm-function-body-size.md`), while data
+	 * segments cost nothing. Answers the spelling list, nil for a column that is nil.
 	 */
 	public static final String SPLIT_PACKED_INTERNAL = "%SPLIT-PACKED";
 
@@ -3599,8 +3598,9 @@ public final class LispNames {
 	/**
 	 * The {@code (%standard-name-p name)} helper: whether {@code cl} exports the name,
 	 * read from the table of the standard names the compiled runtime decodes on first
-	 * use. {@code symbol-package} asks it of a bare symbol, and the {@code %baked-access}
-	 * rows of a package that uses {@code cl}
+	 * use, or from {@code cl}'s row of {@link #BAKED_PACKAGES_INTERNAL} where that
+	 * carries the externals. {@code symbol-package} asks it of a bare symbol, and the
+	 * {@code %baked-access} rows of a package that uses {@code cl}
 	 * ({@code LispMacroExpander.standardNameDefinition}).
 	 */
 	public static final String STANDARD_NAME_P_INTERNAL = "%STANDARD-NAME-P";
@@ -4551,7 +4551,8 @@ public final class LispNames {
 	/**
 	 * The {@code %seq-list-to-vector} internal helper: {@link #SEQ_TO_VECTOR} of a value
 	 * known to be a list, which keeps the reading of any other sequence out of the
-	 * program; see {@link #SEQ_TO_LIST}.
+	 * program; see {@link #SEQ_TO_LIST}. A defun on the JVM, a function of the runtime on
+	 * wasm-GC.
 	 */
 	public static final String SEQ_LIST_TO_VECTOR = "%SEQ-LIST-TO-VECTOR";
 
@@ -6946,18 +6947,32 @@ public final class LispNames {
 	public static final String RUNTIME_MEMBER_INTERN_INTERNAL = "%RUNTIME-MEMBER-INTERN";
 
 	/**
-	 * The {@code %runtime-external-find} helper of the compiled backends: the symbol a
-	 * package (a runtime entry or a baked row) EXPORTS under a name, or nil -- what a
-	 * using package inherits.
+	 * The {@code %runtime-member-hit} helper of the compiled backends: the member triple
+	 * or {@link #RUNTIME_EXTERNAL_FIND_INTERNAL} cell behind the other
+	 * {@code %runtime-member-*} helpers, nil only when nothing answers the name.
+	 */
+	public static final String RUNTIME_MEMBER_HIT_INTERNAL = "%RUNTIME-MEMBER-HIT";
+
+	/**
+	 * The {@code %runtime-external-find} helper of the compiled backends: a list whose
+	 * second element is the symbol a package (a runtime entry or a baked row) EXPORTS
+	 * under a name, or nil -- what a using package inherits.
 	 */
 	public static final String RUNTIME_EXTERNAL_FIND_INTERNAL = "%RUNTIME-EXTERNAL-FIND";
 
 	/**
+	 * The {@code %baked-symbols} helper of the compiled backends: the {@code equal} hash
+	 * table from a name to {@code (name symbol)} over a packed column of a
+	 * {@link #BAKED_PACKAGES_INTERNAL} row, decoded on its first lookup. The argument is
+	 * the row's cons that holds the column.
+	 */
+	public static final String BAKED_SYMBOLS_INTERNAL = "%BAKED-SYMBOLS";
+
+	/**
 	 * The {@code %runtime-package-reads-p} helper of the compiled backends:
-	 * {@code (%runtime-package-reads-p name symbol standard)} answers whether the runtime
-	 * package of that name makes the symbol accessible, for the printer's qualifier. The
-	 * symbol may be its spelling, and {@code standard} is the answer for {@code cl}'s
-	 * externals, which are not walked.
+	 * {@code (%runtime-package-reads-p name symbol)} answers whether the runtime package
+	 * of that name makes the symbol accessible, for the printer's qualifier. The symbol
+	 * may be its spelling.
 	 */
 	public static final String RUNTIME_PACKAGE_READS_P_INTERNAL = "%RUNTIME-PACKAGE-READS-P";
 
@@ -11087,6 +11102,14 @@ public final class LispNames {
 	 * passes that look for the {@code end-of-file} it signals see it.
 	 */
 	public static final String READ_LINE_FULL_INTERNAL = "%READ-LINE-FULL";
+
+	/**
+	 * {@code (%load-source source namestring)}: the load itself of a {@code load} (CLHS),
+	 * under the bindings it makes: a stream's forms are read and evaluated one by one,
+	 * the file of any other source is the runtime's to load. Answers t, or nil for a file
+	 * that cannot be opened.
+	 */
+	public static final String LOAD_SOURCE_INTERNAL = "%LOAD-SOURCE";
 
 	/**
 	 * {@code (%equalp-hash-tables a b)}: {@code equalp} of two hash tables, the prelude's

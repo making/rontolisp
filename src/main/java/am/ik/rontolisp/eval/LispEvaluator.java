@@ -418,6 +418,12 @@ public final class LispEvaluator {
 	private boolean unreadHelpersLoaded = false;
 
 	/**
+	 * Whether the macro helpers of a program read back are defined
+	 * ({@link LispPreludeLibrary#interpreterForms}).
+	 */
+	private boolean macroHelpersLoaded = false;
+
+	/**
 	 * User macros defined with {@code defmacro}, keyed by name. A macro call is expanded
 	 * (the body evaluated with the unevaluated argument forms bound) and the expansion is
 	 * evaluated in its place. Concurrent: an editor's request defines a macro on one
@@ -1662,6 +1668,14 @@ public final class LispEvaluator {
 	@Nullable private CompiledAheadForms compiledAheadForms;
 
 	/**
+	 * Where the compile path's macro pass notes each definition it consumed when this
+	 * evaluator is its MACRO-TIME evaluator and the pass carries them
+	 * ({@link ConsumedDefinitions}). Null on a live interpreter and wherever the pass
+	 * carries none.
+	 */
+	@Nullable private List<LispVal> consumedDefinitions;
+
+	/**
 	 * The program's output stream, wrapped so expansion-time output can be silenced; see
 	 * {@link MutablePrintStream}.
 	 */
@@ -1845,6 +1859,24 @@ public final class LispEvaluator {
 	 */
 	@Nullable CompiledAheadForms compiledAheadForms() {
 		return this.compiledAheadForms;
+	}
+
+	/**
+	 * Attaches where the compile path's macro pass notes the definitions it consumed --
+	 * see {@link #consumedDefinitions}.
+	 * @param sink the list the definitions are appended to
+	 */
+	void setConsumedDefinitions(List<LispVal> sink) {
+		this.consumedDefinitions = sink;
+	}
+
+	/**
+	 * Where the compile path's macro pass notes the definitions it consumed, or null
+	 * where it carries none.
+	 * @return the list, or null
+	 */
+	@Nullable List<LispVal> consumedDefinitions() {
+		return this.consumedDefinitions;
 	}
 
 	/**
@@ -5296,9 +5328,14 @@ public final class LispEvaluator {
 		}, true);
 		this.globalEnv.defineFunction(LispNames.APPLY, this.applyBuiltin);
 		this.globalEnv.defineFunction(LispNames.LOAD, new LispFunction(LispNames.LOAD, args -> {
-			if (args.isEmpty() || args.size() % 2 == 0) {
-				throw new LispEvalException(LispNames.LOAD + " expects a pathname and :option value pairs, got "
-						+ args.size() + " arguments");
+			if (args.isEmpty()) {
+				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
+						LispNames.LOAD + " expects at least 1 argument, got 0");
+			}
+			Environment.requireBuiltinKeywords(LispNames.LOAD, args, 1);
+			if (isTruthy(apply(resolveFunction(LispNames.STREAMP), List.of(args.get(0)), this.globalEnv))) {
+				return apply(resolveFunction(LispNames.LOAD_SOURCE_INTERNAL), List.of(args.get(0), LispNil.INSTANCE),
+						this.globalEnv);
 			}
 			String path = PathnameOps.designatorNamestring(args.get(0));
 			if (path == null) {
@@ -5311,14 +5348,9 @@ public final class LispEvaluator {
 			// four in LispMacroExpander.lowerLoadOptions -- keep the two in step.
 			boolean errorIfMissing = true;
 			for (int i = 1; i < args.size(); i += 2) {
-				if (!(args.get(i) instanceof LispSymbol key) || !key.name().startsWith(":")) {
-					throw new LispEvalException(LispNames.LOAD + " expects :option value pairs");
-				}
-				switch (key.name()) {
-					case ":VERBOSE", ":PRINT", ":EXTERNAL-FORMAT" -> {
-					}
-					case ":IF-DOES-NOT-EXIST" -> errorIfMissing = isTruthy(args.get(i + 1));
-					default -> throw new LispEvalException(LispNames.LOAD + ": unsupported option " + key.name());
+				if (args.get(i) instanceof LispSymbol key && ":IF-DOES-NOT-EXIST".equals(key.name())) {
+					errorIfMissing = isTruthy(args.get(i + 1));
+					break;
 				}
 			}
 			if (!errorIfMissing && !sourceReadable(path)) {
@@ -18057,6 +18089,24 @@ public final class LispEvaluator {
 					return loaded;
 				}
 			}
+			// So are %set-macro-function and %operator-function, what a compile makes of
+			// a (setf macro-function) the program runs and of the symbol-function of an
+			// operator: the macros are this evaluator's own, and the function per
+			// operator the one symbol-function answers
+			// (LispPreludeLibrary.interpreterForms). On a live interpreter alone: a
+			// compile's macro-time evaluator runs the library's, as the program it
+			// compiles will.
+			if (!this.macroHelpersLoaded && this.mopEvalSpliceSink == null
+					&& LispPreludeLibrary.isInterpretersOwn(name)) {
+				this.macroHelpersLoaded = true;
+				for (LispVal form : LispPreludeLibrary.interpreterForms()) {
+					eval(form, this.globalEnv);
+				}
+				LispVal loaded = this.globalEnv.lookupFunctionOrNull(name);
+				if (loaded != null) {
+					return loaded;
+				}
+			}
 			// The WIT runtime (wit.lisp: the provider registry, rontolisp:wit-provide and
 			// the
 			// rontolisp:wit-error condition) loads on the first resolution of one of its
@@ -18512,14 +18562,22 @@ public final class LispEvaluator {
 	private void ensurePreludeSetfPlacesLoaded(LispCons cons) {
 		List<LispVal> parts = cons.toList();
 		for (int i = 1; i + 1 < parts.size(); i += 2) {
-			if (parts.get(i) instanceof LispCons placeCons
-					&& LispMacroExpander.setfPlaceFunction(placeCons) instanceof LispSymbol head
-					&& LispPreludeLibrary.isPreludeFunction(head.name())
-					&& this.globalEnv.lookupFunctionOrNull(head.name()) == null
-					&& this.loadedPreludeNames.add(head.name())) {
-				loadPreludeDefinition(head.name());
-			}
+			ensurePreludeSetfPlaceLoaded(parts.get(i));
 		}
+	}
+
+	private void ensurePreludeSetfPlaceLoaded(LispVal place) {
+		if (!(place instanceof LispCons placeCons)) {
+			return;
+		}
+		if (LispMacroExpander.setfPlaceFunction(placeCons) instanceof LispSymbol head
+				&& LispPreludeLibrary.isPreludeFunction(head.name())
+				&& this.globalEnv.lookupFunctionOrNull(head.name()) == null
+				&& this.loadedPreludeNames.add(head.name())) {
+			loadPreludeDefinition(head.name());
+		}
+		// (setf (getf (symbol-plist s) k) v) stores into (symbol-plist s) too.
+		LispMacroExpander.subplaces(placeCons).forEach(this::ensurePreludeSetfPlaceLoaded);
 	}
 
 	/**

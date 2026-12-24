@@ -282,10 +282,6 @@ its own takes the same form behind its first whole reading ("A simple vector is 
   (`emitRememberedMarker`) ors the data slot's `ref.test TYPE_STRING` in: without it
   `adjust-array` of a producer's result answered a general vector of characters. `stringp` first
   (`%array-default-element`, `array-element-type`) needs nothing.
-- **`_vec_sync` is not what nulls or sets those fields here**: `_charvec_to_str` and `_arr_set`
-  store them in line. With a call of it in each, `size-report`'s zlib was 169 B larger at the
-  default level and 43 B at the size level than with the stores (its parameter is then whatever a
-  string consumer is given, and the type fold keeps the casts of its body).
 - **An index into a multi-byte string in string form costs its distance from the cursor**, as
   into any immutable string (`.kb/string-index-cost.md`, "Costs and what is still not constant");
   as a character vector it cost one element read. A scan in either direction is linear.

@@ -12,8 +12,8 @@ decision. Every blocker is infrastructure, never special-cased.
 What the chain took is in `.kb/clojure-frontend.md`, "core.async and tools.analyzer.jvm
 (g87)". What is left was measured there with a 12-line probe (`go-loop`, `alts!`, `timeout`, a
 `try` around a park, binding conveyance, `thread`, `pipe`, a transducer channel, `mult`, nested
-`go`, a hinted local across a park): 3 lines are the oracle's on the interpreter. Plan, in
-order:
+`go`, a hinted local across a park): 3 lines are the oracle's, on the interpreter and as a JVM
+class alike. Plan, in order:
 
 1. **A map and a set keep the key object first stored, a symbol's metadata with it.** The state
    machine counts the values living across blocks with
@@ -40,7 +40,7 @@ order:
    already gets (`%clojure-host-member`).
 3. Run the 12-line probe again on the interpreter and as a JVM class, fix what it shows next
    (binding conveyance across a park, `alts!`, nested `go` were never reached), and replace the
-   "Library probes" row, which today says 3 of 12 on the interpreter. Compiling with the
+   "Library probes" row, which today says 3 of 12 on both. Compiling with the
    native binary was not tried: its image holds class designators and answers only registered
    reflection (`RT/baseLoader`'s `Thread.getContextClassLoader` among the calls).
 4. `class` of a var answers `clojure.lang.PersistentList` (the tag has no var arm): a var object
@@ -60,4 +60,27 @@ order:
    the analyzer's passes from Clojure); a lowering kept between runs is the last resort.
 
 Done when the 12-line probe prints the oracle's lines on the interpreter and the JVM, with a
-"Library probes" row.
+"Library probes" row. The probe (oracle: `1`, `3`, `[1 2 3]`, `[nil false]`, `[boom {:k 1}]`,
+`:bound`, `42`, `[1 2 3]`, `[2 3 4]`, `:x :x`, `7`, `ABC2`):
+
+```clojure
+(require '[clojure.core.async :as a :refer [go go-loop <! >! <!! >!! chan timeout alts! close!]])
+(let [c (chan)] (go (>! c 1)) (println (<!! c)))
+(println (<!! (go (+ 1 2))))
+(let [c (chan 3)]
+  (go (doseq [i [1 2 3]] (>! c i)) (close! c))
+  (println (<!! (go-loop [acc []] (if-let [v (<! c)] (recur (conj acc v)) acc)))))
+(println (<!! (go (let [c (chan) [v port] (alts! [c (timeout 20)])] [v (= port c)]))))
+(println (<!! (go (try (<! (timeout 5)) (throw (ex-info "boom" {:k 1})) (catch clojure.lang.ExceptionInfo e [(ex-message e) (ex-data e)])))))
+(def ^:dynamic *v* :root)
+(println (binding [*v* :bound] (<!! (go (<! (timeout 5)) *v*))))
+(println (<!! (a/thread (* 6 7))))
+(let [in (chan) out (chan)] (a/pipe in out) (a/onto-chan! in [1 2 3]) (println (<!! (a/into [] out))))
+(let [c (chan 5 (map inc))] (a/onto-chan! c [1 2 3]) (println (<!! (a/into [] c))))
+(let [src (chan) m (a/mult src) t1 (chan 2) t2 (chan 2)]
+  (a/tap m t1) (a/tap m t2) (>!! src :x) (println (<!! t1) (<!! t2)))
+(println (<!! (go (<! (go (<! (go 7)))))))
+(println (<!! (go (let [^String s "abc" n 2] (<! (timeout 5)) (str (.toUpperCase s) n)))))
+```
+
+Run it under a timeout: a line that fails leaves its `<!!` waiting.
