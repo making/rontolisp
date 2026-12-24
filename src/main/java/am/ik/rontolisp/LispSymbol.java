@@ -276,6 +276,14 @@ public final class LispSymbol implements LispVal {
 		if (colon > 0 && !isInstanceTag(this.name)) {
 			return this.name.substring(0, colon) + escape(this.name.substring(colon));
 		}
+		if (colon > 0 && RenderCycleGuard.readingBack()) {
+			// The tag of a type of a package of the program's own, in a text a front end
+			// reads back: the prefix, then the type's name as it prints, its package
+			// marker a marker -- the token the resolver tells a tag by. Barred whole it
+			// reads as a cl-user symbol whose name holds a colon, which names no type.
+			int prefix = this.name.indexOf('-') + 1;
+			return escape(this.name.substring(0, prefix)) + new LispSymbol(this.name.substring(prefix)).print();
+		}
 		return escape(this.name);
 	}
 
