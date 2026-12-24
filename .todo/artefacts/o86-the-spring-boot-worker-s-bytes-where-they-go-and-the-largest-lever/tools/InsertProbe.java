@@ -11,7 +11,7 @@ public final class InsertProbe {
 
 	public static void main(String[] args) throws Exception {
 		byte[] image = Files.readAllBytes(Path.of(args[0]));
-		int whole = WasmHuffmanDataPack.compress(image).stream().length;
+		int whole = HuffmanPackEncoder.compress(image).stream().length;
 		System.out.println("whole " + whole);
 		for (int i = 1; i + 1 < args.length; i += 2) {
 			int at = Integer.parseInt(args[i]);
@@ -20,7 +20,7 @@ public final class InsertProbe {
 			System.arraycopy(image, 0, with, 0, at);
 			System.arraycopy(added, 0, with, at, added.length);
 			System.arraycopy(image, at, with, at + added.length, image.length - at);
-			int grown = WasmHuffmanDataPack.compress(with).stream().length;
+			int grown = HuffmanPackEncoder.compress(with).stream().length;
 			System.out.println(Path.of(args[i + 1]).getFileName() + " " + added.length + " B in memory at " + at + ": "
 					+ (grown - whole) + " B of the stream");
 		}

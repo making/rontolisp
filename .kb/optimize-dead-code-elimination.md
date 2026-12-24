@@ -1129,11 +1129,10 @@ example): before user 956.34 + sys 41.00 = 997.34 s CPU, wall 5:15.78; after use
 it compiles the started and left programs on two threads and each packs its own module, 0.2-0.5 s
 each. The package wall difference was contention; CPU work did not grow.
 
-**The data pack's match search (2026-12-18)** -- `WasmDataPack.compress` and
-`WasmHuffmanDataPack.compress` try the greedy search over 32 chain places and a lazy
-search over 256 (a literal where the next byte starts a match more than one byte longer)
-and keep the smaller stream (greedy on a tie); the wire format and the decoder are
-unchanged, so the decoder's instructions are the same. Raw / `gzip -9 -n`, before -> after:
+**The data pack's match search (2026-12-18)** -- `WasmDataPack.compress` tries the greedy
+search over 32 chain places and a lazy search over 256 (a literal where the next byte
+starts a match more than one byte longer) and keeps the smaller stream (greedy on a tie);
+the wire format and the decoder are unchanged, so the decoder's instructions are the same. Raw / `gzip -9 -n`, before -> after:
 rest-controller `Application` 2,229,512 / 1,089,081 -> 2,211,181 / 1,078,115, its start-up
 left 2,467,815 / 1,159,548 -> 2,449,153 / 1,147,526, `WebMvcApplication` 1,867,840 / 873,396 ->
 1,853,338 / 864,947, hello-mvcfn-spring 1,842,514 / 909,958 -> 1,826,851 / 899,752 (size
@@ -1147,7 +1146,7 @@ Java examples 31 default: 9 smaller /
 22 same / 0 larger (raw -30,041, gzip -11,130); at size: 8 smaller / 23 same / 0 larger (raw
 -8,067, gzip -6,210). `size-report` 39 rows: 15 smaller / 24 same / 0 larger (raw -54,115,
 gzip -26,276). The compressor runs the search twice (greedy and lazy), compile time only.
-Pins: `WasmDataPackTest` (both compressors on a match a byte later, and the Huffman round
+Pins: `WasmDataPackTest` (both encoders on a match a byte later, and the Huffman round
 trip), `WasmTreeShakerCorpusTest`. Left out: a variable-length distance (LEB128 distances
 would shrink the LZ4 image by 11,459 B on `Application`, 8,298 B on hello-mvcfn-spring)
 changes the decoder and adds start-up instructions.
@@ -1160,7 +1159,8 @@ The segment reading, the span's choice, the renumbering and the module made agai
 ### The initial memory, packed: Huffman codes by block
 `am.ik.wasm.WasmHuffmanDataPack` (2026-12-22), the second pack `WasmDataPack.pack(module, true)`
 weighs: LZ77 tokens over the whole image as the window, canonical Huffman codes that change by
-block, decoded where the image stands. **The size levels take the smaller raw module of the
+block, decoded where the image stands. Three classes: `HuffmanPackFormat` (the stream),
+`HuffmanPackEncoder` (2026-12-24, below), `WasmHuffmanDataPack` (the decoder's bodies). **The size levels take the smaller raw module of the
 two** (`size` and `closed`, a component serving requests at `closed` included, though each
 of its instances decodes its memory: the user's decision, 2026-12-22); the default level
 keeps LZ4. At `size` a served component packs nothing (`WasmLispCompiler.packsData`). Pins:
@@ -1199,7 +1199,7 @@ its start-up left to it 1,157 -> 1,197, `rest-controller` 64 -> 60, `hello-mvcfn
   codes changing every few thousand tokens (blocks of 65,536 tokens 993 KB, 16,384 969, 4,096
   952, runs of 512 joined where that is smaller 939); the parse by prices (937,322 ->
   878,564 as modules).
-- **The format** is the class's documentation. Fixed by measurement, each on that image
+- **The format** is `HuffmanPackFormat`'s documentation. Fixed by measurement, each on that image
   under a lazy parse: four distances kept (one 958.0 KB and three 944.3 over runs of 2,048
   tokens; two 943.8, three 941.4, four 938.6 over runs of 1,024; they move to the front as
   used, and a block starts with none); main codes of at most 11 bits (12 bits 941.5 KB, 11
@@ -1211,16 +1211,11 @@ its start-up left to it 1,157 -> 1,197, `rest-controller` 64 -> 60, `hello-mvcfn
   distance's low two bits (-1.0 KB), a block's lengths as the differences from the block
   before (+1.9 KB: the blocks joined are the ones that differ). Without the run of the length
   before in the lengths' coding: +0.7 KB.
-- **Trap: the size moves by up to 0.6% with a few octets of the image** (2026-12-23):
-  `spring-boot-webmvc`'s 3,155,937 octets pack to 858,528, and to 862,793 without one message of 44
-  and with nine numbers changed (zlib 1,041,213 and 1,041,214); 50 changed at random gave 858,823 to
-  864,017. So a Boot module 4 KB larger or smaller says nothing of a change: compare the module as
-  it goes into the pack, or the code and the image's length.
 - **Decoded in place.** The stream is copied (`memory.init`) to the end of the span and the
   image written from the span's start: a pack knows of no memory free outside its span, and
   the stream as a GC array is read a byte and a bounds check at a time. The decoder holds 56
   to 63 bits behind one `i64.load`, so after a refill it has read `ceil(bits/8) + 7` bytes
-  of its block; the encoder keeps two rules (`compress`): a token's last byte lies under
+  of its block; the encoder keeps two rules (`written`): a token's last byte lies under
   that place as the token starts, and a block's last byte under the next block's first (a
   block starts at a byte, behind the bits read). The stream ends behind the last token that
   keeps them -- in a block's middle its code of the end is written there -- and the rest of
@@ -1252,30 +1247,69 @@ its start-up left to it 1,157 -> 1,197, `rest-controller` 64 -> 60, `hello-mvcfn
   (LZ4's 12.2, 15.4, 12.5). Some 690,000 tokens and 200 blocks: by the instructions counted,
   not by a run, a block's lengths read and its tables built are some 15% of it. `wasmtime run` of the precompiled module, the whole
   process (median of 9): LZ4 32 ms, this 32, the one-table pack 64, the range coder 115.
-- **The parse** (`compress`): a first parse (the longest match of a chain of 32, a literal
-  where the next byte matches longer, a distance kept where no more than two bytes
-  shorter), the blocks and their codes of it, then two parses by those prices, each the
-  cheapest path over the positions (a literal, each distance kept, each longer match of a
-  chain of 256, every length of them; 32 KB at a time; a match of 128 bytes taken whole).
-  The finder is the last place of each three bytes and a chain of each four: a chain of
-  three bytes gave 885,827 where this 883,258, in a fifth more time. On the Boot image, as
-  modules: no priced parse 937,322; one 883,328; two 878,564; three -0.9 KB more; a chain of
-  64 +5.5 KB, of 1,024 -3.6 KB for half as long again; runs of 256 tokens -1.1 KB, of 1,024
-  +3.6 KB; taken whole at 64 bytes +1.6 KB, at 32 +9.8. The pack's thread CPU, a cold JVM at
-  load 50-100: Boot's module 14 s of a compile's 1,100, rest-controller's 5 s, hello-servlet's
-  0.3 s.
-- **The parse's time** (2026-12-22): a parse asks the finder at a place with every place
-  before it weighed or passed over, so the finder is of the whole image (`Finder`: for each
-  place the nearest place before it of the same three bytes, and of the same four), what it
-  answers is of the image alone, and **the matches of the two priced parses are found once,
-  on up to 8 threads** (`Matches`, each thread a run of places; 1.5 to 2.6 matches a place,
-  kept up to `MATCHES_KEPT` = 8 a place, past which each parse finds its own), beside the
-  first parse; `WasmDataPack.pack(module, true)` builds the two packs side by side, and
-  LZ4's two searches too. The same stream whatever the threads and whether the matches are
-  kept (`WasmDataPackTest`'s round trip asks 1, 3 and 7 threads and none kept). Boot's
-  Worker, the pack in a compile, wall s / CPU s, each pair one load: 11.9 / 33.9 -> 5.5 /
-  31.9 (load 40), 17.3 / 44.0 -> 8.2 / 39.7 (load 45). Left on one thread: the two priced
-  parses' paths (1.6 s) and the blocks' joining (1.6 s over the three parses).
+- **The encoder** (`HuffmanPackEncoder`, 2026-12-24; the image of Boot's component, 3,155,937
+  B, was 858,528 under the one before it and is 824,896, rest-controller's 350,821 and is
+  338,984): every place's matches once (`Matches`: the places of the same first two bytes in a
+  tree ordered by what follows, a nearer place always above a farther one, so the walk to a
+  place's own meets the nearest place of every longer match; 13 nodes and 2.0 matches a
+  place), a greedy parse, then three rounds of cutting the tokens into blocks (`Cuts`: the
+  cheapest path over the cuts every 64 tokens, a block weighed by its symbols' entropy and a
+  linear fit of its header) and parsing each block's bytes by the prices of its own symbols
+  (`Parser`), with no distance kept at its start, as it is decoded. The first round parses from
+  four starts, the last chooses the code lengths with their header (`Steps`); the smallest
+  round is kept. The format and the decoder are as they were, and as fast: 181 blocks and
+  668,423 tokens where there were 204 and 669,128. What a part is worth, the stream without it:
+
+  | left out or changed | Boot | rest-controller |
+  | --- | ---: | ---: |
+  | no match of two bytes at a distance told in full | +14,329 | +3,588 |
+  | one way kept to a place, not 1, 4 and 8 a round, told apart by their last three distances (1, 2 and 2: +4,763 and +1,165; 1, 4 and 16: -706 and -250, a quarter more CPU) | +11,473 | +3,812 |
+  | two rounds, of 4 and 8 ways (a fourth of 8: -447 and -126, a quarter more CPU) | +284 | +425 |
+  | whole bits as every price, not the shares' fractions | +2,696 | +674 |
+  | code lengths of the fewest token bits, not with the header's | +1,560 | +895 |
+  | cuts every 128 tokens (every 32: -149 and -381) | +1,351 | +415 |
+  | a block weighed at the fit's 66 bits, not at 100 more for the tables its decoding builds: 58 and 27 blocks more | +200 | -494 |
+
+- **Trap: a parse by prices goes on using what the tokens before it used**, so a size can hang
+  on a few octets far from the bytes it is lost in. The encoder before this one made 858,528 B
+  of that image and 862,793 of one differing in 53 octets, all 4 KB in 32 KB of it: rising
+  numbers of three base-64 characters, where it pays to tell two bytes at the distance three
+  once, as the distance is then kept. No match under three bytes was offered at a distance told
+  in full, so whether three was kept was chance, and where it was not the literals grew cheaper
+  with each parse. Hence the two-byte matches, a block's own prices, and the first round's
+  starts: its greedy tokens, the blocks beside, every symbol alike (without the last a table of
+  such numbers is 3,233 to 3,661 B by its first 400 octets, with it 3,229 to 3,249; pin:
+  `WasmDataPackTest#theSearchFindsTheMatchesThatPay`). The two images are now 824,896 and
+  825,272 B; the first with 50 octets near one place changed at random, six times, 82 to 633 B
+  more (295 to 5,489 before). What is left is each block's own chance: a module 0.1% smaller or
+  larger says nothing of a change to the code.
+- **Its time**: a round's blocks are parsed side by side on up to 8 threads, the matches and the
+  cuts too, and the stream is the same whatever the threads (`WasmDataPackTest` asks 1, 3 and
+  7). Boot's image in a fresh JVM, the encoder before and this one five times in turn at load
+  130 to 260, the medians and the least: 16.9 (12.6) and 16.7 (14.4) s by the wall, 45 (40) and
+  73 (70) of CPU; some 45 in a JVM that is warm. The module's whole compile is some 1,000.
+
+Measured 2026-12-24 on one tree (`102682547`), at `closed`, the encoder before and this one,
+raw / `gzip -9 -n`:
+
+| module | before | this |
+| --- | ---: | ---: |
+| spring-boot-webmvc's component | 3,393,785 / 1,941,861 | 3,356,388 / 1,902,513 |
+| its Worker | 3,283,691 / 1,903,983 | 3,247,312 / 1,865,615 |
+| rest-controller's component | 1,580,398 / 874,970 | 1,569,366 / 863,402 |
+| its Worker | 1,514,945 / 843,860 | 1,504,046 / 832,575 |
+| hello-mvcfn's Worker on `webmvc-fn-lite` | 204,866 / 100,378 | 203,903 / 99,280 |
+| hello-servlet's | 178,338 / 86,013 | 177,575 / 85,202 |
+
+As the pack receives them at the size levels (`tools/PackAll.java` of the o86 artefacts), Spring's
+18 modules, the other Java examples', the Cloudflare Workers' and `size-report`'s 64: 71 smaller, 11
+that take no Huffman stream the same bytes, none larger (raw -339,410, gzip -356,120); the default
+level's are the same bytes. The ci-spec corpus as one program at `size`: Preview 1 3,696,219 /
+1,294,854 -> 3,687,817 / 1,286,088, a component 3,933,111 / 1,313,008 -> 3,921,758 / 1,301,288,
+each printing what it did. The start: a module of Boot's image alone 20.9 ms of thread CPU
+under node 24 before and 20.8 now, rest-controller's 8.7 and 8.5 (21 fresh compiles in turn); an
+instance and its first request under `wasmtime serve` 176.5 and 176.3 ms of the server's CPU on
+Boot's component (100 each in turn).
 
 Measured 2026-12-22 against `6be824aa8` (raw / `gzip -9 -n`; Workers at `closed`, each the
 CLI's build of its pom's execution, the same bytes as `mvn package`'s; LZ4's column the same
@@ -2227,9 +2261,10 @@ Measured 2026-12-24 on `102682547` (raw / `gzip -9 -n`), the rows of the two aga
 Of the 95 modules 75 are smaller, 20 the same bytes, none larger (gzip larger on 16, by 1-6 B): the 13
 Lisp Workers by 8.0-20.0 KB, the others by 15-133 B. The ci-spec corpus prints its 10,496 lines at both
 levels and as components, and the Workers answer their requests, as before. Merged with `9753e3ba7`,
-which builds a string once (`.kb/map-family.md`, "Size"), hello-clack's Worker is 641,254 -> 641,435 (gzip
-267,909; 1,378,753 at the default level, the user page's row), `examples/java/http/Server.java`'s 165,993 ->
-166,177, hello-servlet's 213,603 -> 213,789. Pins: `WasmFunctionNamesTest` and the program with a name
+which builds a string once (`.kb/map-family.md`, "Size"), hello-clack's Worker is 641,254 -> 641,435,
+`examples/java/http/Server.java`'s 165,993 -> 166,177, hello-servlet's 213,603 -> 213,789; with the pack's
+encoder of `3d0f7b59a` hello-clack's is 639,070 / 265,467 (1,378,753 at the default level: the user page's
+row). Pins: `WasmFunctionNamesTest` and the program with a name
 `HIDDEN` in `WasmLispCompilerIntegrationTest#optimizedModulesPrintExactlyWhatTheUnoptimizedOnesDo`.
 
 ### The callees of function values, a table by funcId (`--optimize=size`)
