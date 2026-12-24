@@ -217,9 +217,13 @@ Conformance is partial by design. Where behavior departs from the Clojure oracle
   `PrintWriter-on` builds a host `PrintWriter` over a proxied writer (print into a
   string with `with-out-str`, or rebind `*out*`, instead), and `primitives-classnames`
   is the print-dup helper map for primitive `Class` objects (a class prints by its
-  name here). A library reaching for the host class loader (`clojure.lang.RT/baseLoader`,
-  e.g. integrant's `load-hierarchy`) refuses at call time the same way: no class loader
-  exists here.
+  name here). `clojure.lang.RT/baseLoader` and `RT/makeClassLoader` answer the thread's
+  context class loader on the interpreter and the JVM, or inside a binding of
+  `clojure.lang.Compiler/LOADER` the loader it holds; the oracle's is a
+  `DynamicClassLoader`, and its `makeClassLoader` makes a new one. Classes resolve through
+  the loader, a file of the source path is no resource of it, and a wasm module refuses the
+  call. `Compiler/LOADER` is a var of `clojure.lang` holding `nil` outside a binding (the
+  oracle's is interned nowhere and holds its REPL's loader).
 - Multimethod dispatch values compare like map keys (by `=`, vectors included);
   dispatch through a hierarchy prefers the strictly most specific method, then
   `prefer-method` choices. A `defmethod` over a class stores under the tag `class` answers
@@ -452,9 +456,12 @@ Conformance is partial by design. Where behavior departs from the Clojure oracle
   forms below resolve in, which `ns` and `in-ns` with a literal name decide. A compiled
   program's `*file*` is the entry file's path when it was compiled. The namespace mappings
   (`ns-publics`, `ns-map`, ...) answer what the lowering knows when the call lowers: a
-  `clojure.core` var the subset lacks stays out, an import maps to a symbol of its class,
+  `clojure.core` var the subset lacks stays out,
   and anything computed answers when the call runs on the interpreter and in a JVM class
-  and refuses in a wasm module. `alias`, `refer`, `ns-unmap` and `ns-unalias` wire while
+  and refuses in a wasm module. In a macro body, on every target, they answer what the
+  lowering knows when the macro expands, and `all-ns`, `find-ns` and `the-ns` know the
+  namespaces that exist then; a definition below the call in the same file is mapped
+  already (the oracle maps it once its form has run). `alias`, `refer`, `ns-unmap` and `ns-unalias` wire while
   the program lowers, so inside a body they still reach the whole file (the oracle's run
   when the body runs); a `load-string` of a literal declares ahead like a file, so the
   same form may already name what it defines (the oracle's needs a later form). The
@@ -890,6 +897,12 @@ Conformance is partial by design. Where behavior departs from the Clojure oracle
   pushed over the caller's own, so a call on another thread sees them; a var
   bound nowhere at creation stays out of the map, and a `bound-fn*` created
   under a dynamically entered `with-local-vars` extent does not see that cell.
+  `clojure.lang.Var/getThreadBindingFrame` and `cloneThreadBindingFrame` answer the same
+  capture, a map, as the frame. A `Var/resetThreadBindingFrame` statement binds its frame
+  for the rest of the body it stands in, around the whole `try` when it is the first form
+  of one, over the thread's own bindings, and the bindings before it are back when the body
+  ends; the oracle's replaces the thread's bindings until the next reset. A frame taken to
+  another thread accepts `set!` there, which the oracle's refuses.
   `with-local-vars` binds each name to a fresh var cell, unbound at the root and
   restored by leaving (an `unwind-protect` restores every cell, so a throw still
   restores); the cells print `#'ns/name` (the oracle's are unnamed),

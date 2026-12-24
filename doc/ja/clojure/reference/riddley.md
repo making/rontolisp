@@ -43,9 +43,9 @@ Clojure ソースで、走査の部分は riddley 自身の実装に沿ってい
 - インライン展開を持つ関数はありません（[definline](definline.md) は通常の関数を定義します）。
   そのため `(+ n 1)` のような呼び出しは呼び出しのまま残り、riddley が展開する
   `(. clojure.lang.Numbers (add n 1))` にはなりません。
-- `locals` の各ローカルの値は `&env` と同じくそのシンボルで、riddley が持つコンパイラの
-  `LocalBinding` ではありません。マップのキーになったシンボルはメタデータを持ちません
-  （[仕様との差異](../deviations.md)）。
+- `locals` の各ローカルの値は、`&env` と同じくそのローカル束縛です。走査が登録した
+  ローカル束縛はクラスを持ちません（`.hasJavaClass` は false）。マップのキーになった
+  シンボルはメタデータを持ちません（[仕様との差異](../deviations.md)）。
 - `walk-exprs` は、riddley と同じく、`predicate` が選んだ `(var x)` フォームを評価します。
   そこまで実行が届くプログラムは、JVM ではコンパイラを抱えたクラスになり（[eval](eval.md)）、
   WebAssembly では実行時にエラーになります。

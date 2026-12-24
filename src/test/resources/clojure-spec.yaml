@@ -2679,7 +2679,11 @@ cases:
     # each. nil answers both the :nil keyword and the identity nil; Object
     # catches past the search but ahead of the default; a dispatch over the
     # vector of argument classes matches [Map Number] pairs element-wise.
-    # Oracle-identical (clj 1.12.6, 2026-10-29).
+    # A class no kind keyword stands for (clojure.lang.ISeq) keys its row by its
+    # class value, which a list's and a lazy seq's class reaches through the class
+    # rows -- in a macro body too, whose isa? walks classes like the program's
+    # (tools.analyzer's -analyze-form keys every seq form by ISeq).
+    # Oracle-identical (clj 1.12.6, 2026-10-29; the ISeq rows 2026-12-24).
     source: |
       (defmulti print-mm class)
       (defmethod print-mm String [s] (str "str:" s))
@@ -2732,6 +2736,12 @@ cases:
       (extend-protocol ByNum Long (by-num-p [_] :pl) Double (by-num-p [_] :pd) Number (by-num-p [_] :pn))
       (println (by-num-p 1) (by-num-p 1.5) (by-num-p 1/2) (satisfies? ByNum 1/2))
       (println (cast Long 1) (try (cast Long 1.5) (catch ClassCastException _ :cce)))
+      (defmulti seq-mm (fn [form _] (class form)))
+      (defmethod seq-mm clojure.lang.IPersistentVector [f e] :vector)
+      (defmethod seq-mm clojure.lang.ISeq [f e] :seq)
+      (defmethod seq-mm :default [f e] :const)
+      (defmacro seq-mm-of [form] [(seq-mm form nil) (isa? (class form) clojure.lang.ISeq) (isa? (class 1) Number)])
+      (println (seq-mm '(a b) nil) (seq-mm (map inc [1]) nil) (seq-mm [1] nil) (seq-mm 1 nil) (seq-mm-of (a b)) (seq-mm-of [1]))
     expected: |
       str:a
       num:1
@@ -2756,6 +2766,7 @@ cases:
       true true false false true
       :pl :pd :pn true
       1 :cce
+      :seq :seq :vector :const [:seq true true] [:vector false true]
   - name: nil-method-stays-distinct-from-nil-keyword
     # A nil method answers a true nil dispatch value only: identity dispatch on
     # a literal :nil keyword falls past it to the :nil method or the default,
@@ -4407,16 +4418,25 @@ cases:
     # macro time, printing as its class's name) travels as the construction it is, the
     # same value on every backend, and a class a macro body's answer holds lowers rather
     # than refusing the expansion (datascript's defn+ patch-tag, db.cljc:73-81). The tag
-    # itself is metadata the backends never read; the case below prints it.
+    # itself is metadata the backends never read; the case below prints it. Where the
+    # compiler reads a class name -- the operand of new, the target of ., a catch's
+    # class -- a class value is that class, like the oracle's (clj 1.12.6): what
+    # tools.analyzer.jvm's ASTs hand core.async's state machine.
     source: |
       (defmacro cvm-type [v] `'~(mapv type v))
       (println (cvm-type [(foo) a 1]))
       (defmacro cvm-tag [] (list 'def (with-meta 'cvm-x {:tag java.lang.Boolean}) true))
       (cvm-tag)
       (println cvm-x)
+      (defmacro cvm-new [s] (list 'new IllegalArgumentException s))
+      (defmacro cvm-static [x] (list '. Math 'abs x))
+      (defmacro cvm-caught [] (list 'try (list 'throw (list 'new IllegalStateException "s")) (list 'catch IllegalStateException 'e :caught)))
+      (defmacro cvm-instance [x] (list 'instance? String x))
+      (println (.getMessage (cvm-new "m")) (cvm-static -1) (cvm-caught) (cvm-instance "a"))
     expected: |
       [clojure.lang.PersistentList clojure.lang.Symbol java.lang.Long]
       true
+      m 1 :caught true
   - name: a-macro-expansions-tag-metadata-holds-the-class-value
     # The class value the macro put in :tag metadata is visible in (meta #'x) and
     # ignored elsewhere. It is the oracle's class on a host, its (:C%CLASS name)
@@ -4512,7 +4532,11 @@ cases:
     # no local of the call site in reach; a lowering error is catchable there. resolve
     # answers the var or nil, of a quoted symbol while the program lowers, of a computed
     # one at expansion time. evm-compile-if is data.priority-map's and instaparse's
-    # compile-if. A def an eval'd form makes is the program's var, unbound when the
+    # compile-if. all-ns, find-ns and the-ns answer the namespaces that exist where the
+    # macro expands, and ns-map and ns-aliases of a computed namespace what the lowering
+    # knows of it then -- in a helper of a namespace loaded earlier too (tools.analyzer.jvm's
+    # build-ns-map under core.async's go) -- a later require showing in the next
+    # expansion; a library's own name is no alias. A def an eval'd form makes is the program's var, unbound when the
     # program starts. clj 1.12.6: oracle-identical but the last line, which is the
     # oracle's AOT compile's (compile, then the classes loaded in a fresh JVM); clj -M
     # keeps the compile-time root and prints [true 5].
@@ -4541,12 +4565,32 @@ cases:
       (println (resolve 'inc) (resolve 'evm-f) (resolve 'when) (resolve 'evm-nowhere) (resolve 'nope/x))
       (defmacro evm-defines [] (eval '(def evm-zz 5)) `[(bound? (var evm-zz)) ~(eval 'evm-zz)])
       (println (evm-defines))
+      (ns mtn.a)
+      (defn mtn-names [] (set (map ns-name (all-ns))))
+      (defn mtn-mapped [n sym] (get (ns-map (the-ns n)) sym))
+      (defn mtn-aliases [n] (into (sorted-map) (map (fn [[k v]] [k (ns-name v)]) (ns-aliases (find-ns n)))))
+      (ns mtn.b (:require [clojure.string :as s] [mtn.a :as a]))
+      (defn mtn-later [] 1)
+      (defmacro mtn-known [n]
+        [(contains? (a/mtn-names) n) (some? (find-ns n)) (try (str (the-ns n)) (catch Exception e (ex-message e)))])
+      (defmacro mtn-map [n sym] `(quote ~(let [v (a/mtn-mapped n sym)] (if (var? v) (symbol v) v))))
+      (defmacro mtn-alias-map [n] `(quote ~(a/mtn-aliases n)))
+      (prn (mtn-known mtn.b) (mtn-known mtn.nowhere))
+      (prn (mtn-map mtn.b mtn-later) (mtn-map mtn.b map) (mtn-map mtn.a mtn-names) (mtn-map mtn.b String) (mtn-map mtn.b union))
+      (prn (mtn-alias-map mtn.b) (mtn-alias-map mtn.a))
+      (require '[clojure.set :as cs :refer [union]])
+      (prn (mtn-alias-map mtn.b) (mtn-map mtn.b union))
+      (in-ns 'lit)
     expected: |
       :has :lacks :f :no-g
       :x3 :f4 :new :yes
       [3 ab [1 2]] 6 1 :caught true false
       #'clojure.core/inc #'lit/evm-f #'clojure.core/when nil nil
       [false 5]
+      [true true "mtn.b"] [false false "No namespace: mtn.nowhere found"]
+      mtn.b/mtn-later clojure.core/map mtn.a/mtn-names java.lang.String nil
+      {a mtn.a, s clojure.string} {}
+      {a mtn.a, cs clojure.set, s clojure.string} clojure.set/union
   - name: a-var-a-macro-interns-while-it-expands-starts-the-program-unbound
     # A var a macro body interns while it expands (specter's inline caches) is the
     # program's from there on, named by its gensym's spelling (a def of a gensym too),
@@ -4937,7 +4981,10 @@ cases:
     # a namespace the program knows, answers nil for a symbol the environment holds, and
     # fails as the oracle does for one that does not exist (find-ns's nil, the-ns's No
     # namespace). A require inside a function of a namespace no root holds fails where
-    # it runs, which instaparse's tree-viz catches. Every line the oracle's (clj 1.12.6).
+    # it runs, which instaparse's tree-viz catches. A value of &env is the local's
+    # binding (the oracle's Compiler$LocalBinding): its sym the key, hasJavaClass and
+    # getJavaClass the class a hint names (core.async's go reads them), no map and no
+    # symbol. Every line the oracle's (clj 1.12.6).
     source: |
       (ns env-ns)
       (defmacro form-of [& args] `(quote ~&form))
@@ -4966,6 +5013,12 @@ cases:
       (def escapable (try (ns-resolve (find-ns 'rhizome.dot) 'escapable-characters) (catch Exception e nil)))
       (prn escapable (ns-resolve 'env-ns 'tree-viz) (ns-resolve *ns* 'my-inc) (ns-resolve 'env-ns {} 'my-inc) (ns-resolve 'env-ns '{my-inc 1} 'my-inc) (ns-resolve 'clojure.core 'map))
       (prn (try (ns-resolve 'no.such.ns 'x) (catch Exception e (ex-message e))))
+      (defmacro env-bindings []
+        (into (sorted-map)
+              (map (fn [[k ^clojure.lang.Compiler$LocalBinding v]]
+                     [(str k) [(.hasJavaClass v) (when (.hasJavaClass v) (some-> v .getJavaClass .getName)) (identical? k (.sym v)) (symbol? v) (map? v)]])
+                   &env)))
+      (prn ((fn [a ^String b] (let [^java.util.List h nil v (identity 1)] (env-bindings))) 1 "x"))
       (in-ns 'lit)
     expected: |
       (form-of 1 2) (quote (form-of 1 2)) (quote (form-of :a))
@@ -4977,6 +5030,7 @@ cases:
       "no rhizome: Could not locate rhizome/viz__init.class, rhizome/viz.clj or rhizome/viz.cljc on classpath."
       nil #'env-ns/tree-viz #'env-ns/my-inc #'env-ns/my-inc nil #'clojure.core/map
       "No namespace: no.such.ns found"
+      {"a" [false nil true false false], "b" [true "java.lang.String" true false false], "h" [true "java.util.List" true false false], "v" [false nil true false false]}
   - name: a-macro-argument-holding-a-regex-literal-expands
     # A macro argument travels quoted into the expander and its answer reads back as a
     # datum: a regex literal answers its pattern, which reads back as the literal (the
@@ -5086,13 +5140,17 @@ cases:
       true
       (true true false)
   - name: gensym-answers-fresh-symbols
+    # The prefix is what str spells of it, like the oracle's (clj 1.12.6): a symbol
+    # (core.async's (gensym 'ex)) and a keyword as well as a string.
     source: |
       (let [sp-g1 (gensym "sp-t") sp-g2 (gensym "sp-t")]
         (println (list (= sp-g1 sp-g1) (= sp-g1 sp-g2))))
       (println (= (gensym) (gensym)))
+      (println (mapv #(subs (str (gensym %)) 0 2) ['ex "a_" :k]) (let [g gensym] (subs (str (g 'vx)) 0 2)))
     expected: |
       (true false)
       false
+      [ex a_ :k] vx
   - name: keep-and-keep-indexed
     # keep answers the non-nil results (false is kept, like the oracle); a
     # signalling function signals -- (keep inc [1 nil 2]) throws on the oracle,
@@ -9242,7 +9300,9 @@ cases:
     # like the oracle, a syntax-quoted symbol qualifies even when it resolves
     # to nothing: a core name the namespace sees spells clojure.core/name, any other
     # unresolved spelling the defining namespace, an alias head its namespace (no var
-    # check) and a class head its fully qualified name (imported or java.lang); a
+    # check) and a class head its fully qualified name (imported or java.lang), a
+    # constructor head (String.) too, so core.async's (AtomicReferenceArray. n) builds
+    # where the import is not; a
     # special form stays bare, and a qualified head naming neither stays as written.
     # A name (:refer-clojure :exclude [map]) hides spells its own namespace instead.
     # A timing macro's expansion pins the composition with macroexpand (which answers
@@ -9280,9 +9340,9 @@ cases:
       (def sq-registry (atom {}))
       (sq/def :a (inc 1))
       (println @sq-registry (sq/& 3) (let [[x & r] [1 2]] [x r]))
-      (ns excl (:refer-clojure :exclude [map]))
+      (ns excl (:refer-clojure :exclude [map]) (:import [java.util.concurrent.atomic AtomicLong]))
       (println `map `filter)
-      (println `java.io.StringWriter `String)
+      (println `java.io.StringWriter `String `(String. "a") `(AtomicLong. 1) `(Nope. 1))
     expected: |
       true
       sq/loose clojure.core/let clojure.string/join clojure.string/nope java.lang.System/nanoTime foo/bar
@@ -9291,7 +9351,7 @@ cases:
       [:mine 1] sq/loose
       {:a (inc 1)} [:amp 3] [1 (2)]
       excl/map clojure.core/filter
-      java.io.StringWriter java.lang.String
+      java.io.StringWriter java.lang.String (java.lang.String. a) (java.util.concurrent.atomic.AtomicLong. 1) (Nope. 1)
   - name: var-quote-metadata-and-test
     # #'x is the interned var (one object per name, printing #'ns/name); its
     # metadata is what the newest definition recorded -- :arglists, the docstring
@@ -14707,8 +14767,10 @@ cases:
     # declared constructors, methods (bridges and natives flagged) and fields as records,
     # array types spelled with <>, :ancestors, a class, a symbol, a value (Long a class
     # here too), the oracle's ClassNotFoundException for a symbol forName misses. Sets
-    # print sorted: a set's walk order is the backend's. Oracle-identical (clj 1.12.6,
-    # 2026-10-29); the WASM legs refuse the reflection (the next case).
+    # print sorted: a set's walk order is the backend's. clojure.lang.RT's baseLoader,
+    # makeClassLoader and classForName and Compiler/LOADER answer the loader and the
+    # class tools.analyzer.jvm's reflector and analyze ask for. Oracle-identical (clj 1.12.6,
+    # 2026-10-29; the loaders 2026-12-24); the WASM legs refuse the reflection (the next case).
     skip:
       wasm: no host class to reflect on; the next case pins the refusal
       wasm_component: no host class to reflect on; the next case pins the refusal
@@ -14736,6 +14798,9 @@ cases:
       (prn (rh #(dissoc (reflect/reflect (java.util.ArrayList.)) :members)))
       (prn (some? (reflect/resolve-class (.getContextClassLoader (Thread/currentThread)) 'java.lang.String)))
       (prn (rh-norm (reflect/->Method 'a 'int 'x [] [] #{})) (record? (reflect/->Field 'f 'int 'x #{})) (count reflect/flag-descriptors))
+      (prn (rh #(:flags (reflect/type-reflect Runnable :reflector (reflect/->JavaReflector (clojure.lang.RT/baseLoader))))))
+      (prn (clojure.lang.RT/classForName "java.lang.String") (try (clojure.lang.RT/classForName "no.such.Klass") (catch ClassNotFoundException e (.getMessage e))))
+      (prn (let [l (clojure.lang.RT/makeClassLoader)] (with-bindings {clojure.lang.Compiler/LOADER l} [(identical? l @clojure.lang.Compiler/LOADER) (identical? l (clojure.lang.RT/baseLoader))])))
     expected: |
       {:bases nil, :flags [:abstract :interface :public], :members [{:declaring-class java.lang.Runnable, :exception-types [], :flags [:abstract :public], :name run, :parameter-types [], :return-type void}]}
       {:bases [java.io.Serializable java.lang.CharSequence java.lang.Comparable java.lang.Object java.lang.constant.Constable java.lang.constant.ConstantDesc], :flags [:final :public]} {:bases [java.lang.Comparable java.lang.Number java.lang.constant.Constable java.lang.constant.ConstantDesc], :flags [:final :public]}
@@ -14752,6 +14817,9 @@ cases:
       {:bases [java.io.Serializable java.lang.Cloneable java.util.AbstractList java.util.List java.util.RandomAccess], :flags [:public]}
       true
       {:declaring-class x, :exception-types [], :flags [], :name a, :parameter-types [], :return-type int} true 17
+      [:abstract :interface :public]
+      java.lang.String "no.such.Klass"
+      [true true]
   - name: clojure-reflect-refuses-to-reflect-where-the-host-is-not
     # On WASM the namespace loads (its records, flag-descriptors and the symbol
     # typename work) and a reflection throws UnsupportedOperationException when called.
@@ -18085,7 +18153,12 @@ cases:
     # caller's own bindings when the function runs -- so a var bound nowhere at
     # creation stays out of the map, and a call on another extent sees the
     # captured values. A program var shadowing a core special's name (the
-    # namespace excludes it) is captured as itself, beside the special. Every
+    # namespace excludes it) is captured as itself, beside the special.
+    # clojure.lang.Var/getThreadBindingFrame answers the same capture as a frame,
+    # and a resetThreadBindingFrame statement binds a frame for the rest of its
+    # body, around the whole try it starts: the shape core.async's state machine
+    # runs each step in, the frame read back in the finally carrying the step's
+    # set!. Every
     # line is the oracle's (clj 1.12.6) but the arity message, which names the
     # anonymous fn the house way, on all four backends.
     source: |
@@ -18116,6 +18189,19 @@ cases:
       (println (with-local-vars [a 9] (def bf-lv (bound-fn [] @a)) (bf-lv)))
       (println (bf-lv))
       (println (try ((bound-fn [x y] x) 1) (catch Exception e (ex-message e))))
+      (defn bf-step [frame box]
+        (let [old (clojure.lang.Var/getThreadBindingFrame)]
+          (try
+            (clojure.lang.Var/resetThreadBindingFrame frame)
+            (let [v [*bf-x* *bf-y*]] (set! *bf-x* (inc *bf-x*)) v)
+            (finally
+              (reset! box (clojure.lang.Var/getThreadBindingFrame))
+              (clojure.lang.Var/resetThreadBindingFrame old)))))
+      (let [box (atom nil)
+            frame (binding [*bf-x* 10 *bf-y* :bound] (clojure.lang.Var/getThreadBindingFrame))
+            a (bf-step frame box)
+            b (bf-step @box box)]
+        (println a b *bf-x* *bf-y*))
       (in-ns 'user)
     expected: |
       [:bound 3]
@@ -18132,6 +18218,7 @@ cases:
       9
       9
       Wrong number of args (1) passed to: g24-bound-fn/fn
+      [10 :bound] [11 :bound] 1 10
   - name: with-local-vars-binds-fresh-var-cells
     # with-local-vars binds each name to a fresh var cell holding the init,
     # thread-locally around the body: deref, var-get and the var read the cell,

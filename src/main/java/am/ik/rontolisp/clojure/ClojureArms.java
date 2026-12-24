@@ -1080,6 +1080,15 @@ public final class ClojureArms {
 				Set.of()),
 
 		/**
+		 * A local binding, what a macro's {@code &env} holds for a local
+		 * ({@code Compiler$LocalBinding}'s members, the instance calls): only an
+		 * expansion's {@code &env}, built in the macro-time image, and
+		 * {@code riddley.compiler}'s registrations make one.
+		 */
+		LOCAL_BINDING("local-binding", Set.of(ClojureMacroLowering.LOCAL_BINDING_P), Set.of(), Map.of(),
+				Set.of(ClojureMacroLowering.LOCAL_BINDING, "RONTOLISP::%CLOJURE-LOCALS-BINDING"), Set.of()),
+
+		/**
 		 * The class a method table's key stands for, noted beside a class-spelled
 		 * {@code defmethod}'s row ({@link ClojureDispatchLowering#NOTE_CLASS_ROW}): only
 		 * {@code methods} reads it, keying such a row by the class value; a program

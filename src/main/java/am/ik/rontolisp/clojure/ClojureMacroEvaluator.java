@@ -115,6 +115,35 @@ public interface ClojureMacroEvaluator {
 		LispVal macroScopeForm(LispVal namespace);
 
 		/**
+		 * What the answer of a namespace mapping verb ({@code ns-map}, {@code ns-aliases}
+		 * ...) over a computed namespace is made of, the namespace's name ahead: two
+		 * calls answering one string answer one mapping, so this environment keeps the
+		 * mapping it built under the string.
+		 * @param namespace the namespace, as the run-time library holds it (a namespace
+		 * object or a symbol naming one)
+		 * @return the namespace's name, a NUL and the state
+		 */
+		String nsMappingState(LispVal namespace);
+
+		/**
+		 * The form a namespace mapping verb over a computed namespace evaluates: the
+		 * mapping the lowering knows now, the oracle's {@code No namespace: n found} for
+		 * a namespace that does not exist.
+		 * @param verb the verb's name
+		 * @param namespace the namespace, as the run-time library holds it
+		 * @return the lowered form
+		 */
+		LispVal nsMappingForm(String verb, LispVal namespace);
+
+		/**
+		 * The namespaces that exist now, what {@code all-ns}, {@code find-ns} and
+		 * {@code the-ns} answer from in this environment: a function of a namespace
+		 * loaded earlier holds the names of its own call site only.
+		 * @return the names
+		 */
+		List<String> namespaceNames();
+
+		/**
 		 * Hears of a var this environment's {@code intern} found or made -- a macro
 		 * body's inline cache, made while the call site expands: a name below that
 		 * resolves to no definition of the program resolves to it.

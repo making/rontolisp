@@ -2883,6 +2883,13 @@ class ClojureLoweringTest {
 			.scan(Clojure.read("(defmulti m identity) (defmethod m String [s] s) (m (class \"s\"))", null),
 					ClojureArms.Family.CLASS_DESIGNATOR)
 			.builds()).isTrue();
+		// a class no keyword stands for keys its method by its class value, which a
+		// kind's keyword reaches through the class rows alone: the dispatcher's isa?
+		// walks them though the program reads no other class (a list missed the ISeq
+		// method of tools.analyzer's -analyze-form)
+		assertThat(lowered("(defmulti m class) (defmethod m clojure.lang.ISeq [s] :seq) (m '(1))"))
+			.containsPattern("%CLOJURE-(HOST-)?CLASS-ISA");
+		assertThat(lowered("(defmulti m class) (defmethod m String [s] s) (m \"s\")")).doesNotContain("CLASS-ISA");
 	}
 
 	@Test

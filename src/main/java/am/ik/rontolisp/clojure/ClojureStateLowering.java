@@ -115,6 +115,10 @@ final class ClojureStateLowering {
 	 * oracle.
 	 */
 	static LispVal tryOf(ClojureLowering ctx, List<LispVal> items) {
+		LispVal framed = framedTry(ctx, items);
+		if (framed != null) {
+			return ctx.lower(framed);
+		}
 		List<LispVal> body = new ArrayList<>();
 		List<List<LispVal>> catches = new ArrayList<>();
 		List<LispVal> fin = new ArrayList<>();
@@ -1884,6 +1888,128 @@ final class ClojureStateLowering {
 		after.add(finallyItems.get(0));
 		after.addAll(finallyItems.subList(pop + 1, finallyItems.size()));
 		return ClojureLowerUtil.list(tryItems.get(0), bound, ClojureLowerUtil.list(after));
+	}
+
+	/** {@code clojure.lang.Var}, whose statics read and install a thread's bindings. */
+	private static final String VAR_CLASS = "clojure.lang.Var";
+
+	/**
+	 * {@code (clojure.lang.Var/getThreadBindingFrame)} (and
+	 * {@code cloneThreadBindingFrame}): the bindings in effect where the call stands, as
+	 * the map {@code bound-fn*} captures -- every program dynamic var and core special
+	 * thread-bound there -- which {@link #frameThreadBindings} binds again. The oracle's
+	 * is an opaque {@code Var$Frame}; here the frame is that map.
+	 * @param ctx the hub
+	 * @return the capture
+	 */
+	static LispVal threadBindingFrame(ClojureLowering ctx) {
+		ctx.boundFnUsed = true;
+		ctx.needThreadBinders();
+		if (ctx.incremental || !ctx.localVarScopes.isEmpty()) {
+			// a later input may declare a dynamic var, and a with-local-vars cell is
+			// the site's own: the capture where the call stands
+			return captureForm(ctx);
+		}
+		// one function for the program: a state machine reads the frame at every step,
+		// and the capture names every dynamic var (inline, three sites took a
+		// core.async go block's function past the JVM's method size)
+		if (!ctx.frameCaptureDefined) {
+			ctx.frameCaptureDefined = true;
+			LispVal capture = ClojureLowerUtil.list(ClojureLowerUtil.sym("defun"), FRAME_CAPTURE,
+					ClojureLowerUtil.list(), captureForm(ctx));
+			ctx.hoisted.add(capture);
+			if (ctx.macroEvaluator != null) {
+				ctx.macroEvaluator.define(capture);
+			}
+		}
+		return ClojureLowerUtil.list(FRAME_CAPTURE);
+	}
+
+	/**
+	 * The program's one function answering the bindings in effect as a frame
+	 * ({@link #threadBindingFrame}): a lone {@code %} before a letter other than
+	 * {@code c} is spelled by no mangled identifier.
+	 */
+	private static final LispSymbol FRAME_CAPTURE = new LispSymbol(
+			ClojureLowering.mangle("thread-bindings") + "%frame");
+
+	/**
+	 * The frame a {@code (clojure.lang.Var/resetThreadBindingFrame frame)} statement
+	 * installs, spelled {@code Var/...} or {@code (. Var resetThreadBindingFrame frame)},
+	 * or null for any other datum.
+	 */
+	private static @Nullable LispVal resetFrame(ClojureLowering ctx, LispVal form) {
+		List<LispVal> items = ClojureLowerUtil.items(form);
+		if (items == null || items.isEmpty() || !(items.get(0) instanceof LispSymbol head)) {
+			return null;
+		}
+		String cls;
+		if (head.name().equals(".") && items.size() == 4 && items.get(1) instanceof LispSymbol target
+				&& ClojureLowerUtil.isSymbolNamed(items.get(2), "resetThreadBindingFrame")) {
+			cls = target.name();
+		}
+		else if (items.size() == 2 && head.name().endsWith("/resetThreadBindingFrame")) {
+			cls = head.name().substring(0, head.name().length() - "/resetThreadBindingFrame".length());
+		}
+		else {
+			return null;
+		}
+		if (ctx.isLocal(cls) || !ClojureNamespaceLowering.isClasslike(ctx, cls)
+				|| !ClojureNamespaceLowering.resolveClass(ctx, cls).equals(VAR_CLASS)) {
+			return null;
+		}
+		return items.get(items.size() - 1);
+	}
+
+	/**
+	 * A body's forms with a {@code (clojure.lang.Var/resetThreadBindingFrame frame)}
+	 * statement and every form after it taken together as one
+	 * {@code (clojure.core/with-bindings frame rest...)}: a thread binding here is a
+	 * dynamic extent, so the frame is bound for the rest of the body the statement stands
+	 * in -- over the thread's own bindings, where the oracle's replaces them -- and the
+	 * bindings before it are back when the body ends (the reset a {@code finally} ends
+	 * with). A statement nothing follows binds nothing. This is how a binding conveyance
+	 * installs a captured frame on another thread: core.async's {@code thread-call} at
+	 * the top of its task. A body without one is answered itself.
+	 */
+	static List<LispVal> frameThreadBindings(ClojureLowering ctx, List<LispVal> forms) {
+		for (int i = 0; i < forms.size() - 1; i++) {
+			LispVal frame = resetFrame(ctx, forms.get(i));
+			if (frame != null) {
+				List<LispVal> bound = new ArrayList<>();
+				bound.add(new LispSymbol(ClojureCoreNames.PREFIX + "with-bindings"));
+				bound.add(frame);
+				bound.addAll(forms.subList(i + 1, forms.size()));
+				List<LispVal> out = new ArrayList<>(forms.subList(0, i));
+				out.add(ClojureLowerUtil.list(bound));
+				return out;
+			}
+		}
+		return forms;
+	}
+
+	/**
+	 * A {@code try} whose body starts with a
+	 * {@code (clojure.lang.Var/resetThreadBindingFrame frame)} statement, as one
+	 * {@code (clojure.core/with-bindings frame (try rest...))}: the catches and the
+	 * {@code finally} run under the frame too, so a {@code getThreadBindingFrame} there
+	 * reads the body's bindings -- the shape core.async's state machine runs each step
+	 * in, storing the frame back before it restores the caller's. Null for any other
+	 * {@code try}.
+	 */
+	static @Nullable LispVal framedTry(ClojureLowering ctx, List<LispVal> items) {
+		if (items.size() < 2) {
+			return null;
+		}
+		LispVal frame = resetFrame(ctx, items.get(1));
+		if (frame == null) {
+			return null;
+		}
+		List<LispVal> rest = new ArrayList<>();
+		rest.add(items.get(0));
+		rest.addAll(items.subList(2, items.size()));
+		return ClojureLowerUtil.list(new LispSymbol(ClojureCoreNames.PREFIX + "with-bindings"), frame,
+				ClojureLowerUtil.list(rest));
 	}
 
 	/**

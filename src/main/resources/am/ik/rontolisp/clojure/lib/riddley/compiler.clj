@@ -18,7 +18,7 @@
 
 (defn locals
   "The locals in reach, the map &env is: each local's symbol to what &env holds
-  for it (the symbol itself here). Outside a walk, nil where the program runs and
+  for it (its local binding). Outside a walk, nil where the program runs and
   in a macro body whose call sees no local."
   []
   (kernel/env))
@@ -48,9 +48,9 @@
   "Registers the local v, bound to the form x, in the innermost scope; a symbol
   registered again takes the new one's place."
   [v x]
-  (kernel/set-env! (assoc (dissoc (locals) v) v v)))
+  (kernel/set-env! (assoc (dissoc (locals) v) v (kernel/binding v))))
 
 (defn register-arg
   "Registers the function parameter x in the innermost scope."
   [x]
-  (kernel/set-env! (assoc (dissoc (locals) x) x x)))
+  (kernel/set-env! (assoc (dissoc (locals) x) x (kernel/binding x))))
