@@ -3204,7 +3204,6 @@ final class WasmStringRuntimeBuilder {
 	 * length) while a list result passes through unchanged. The character-vector arm
 	 * checks {@code 0 <= start <= end <= (length seq)} first, with {@code _subseq}'s
 	 * string report ({@link #buildSubseqBody}).
-	 * @param identityHash whether a cons carries the identity-hash field
 	 * @param ehMode whether the module is in EH mode
 	 * @param boundsForLength {@code " for string of length "}, non-null exactly when
 	 * {@code ehMode}
@@ -3212,7 +3211,7 @@ final class WasmStringRuntimeBuilder {
 	 * {@code ((ref null eq), (ref null eq), (ref null eq)) -> (ref null eq)},
 	 * TYPE_CALLABLE_BASE + 2)
 	 */
-	static byte[] buildSubseqStrBody(boolean identityHash, boolean ehMode,
+	static byte[] buildSubseqStrBody(boolean ehMode,
 			WasmLispCompiler.StringTable.@Nullable StringEntry boundsForLength) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
@@ -3308,7 +3307,7 @@ final class WasmStringRuntimeBuilder {
 		w.write(Instruction.BR, 0);
 		w.write(Instruction.END); // loop
 		w.write(Instruction.END); // block
-		WasmArrayRuntimeBuilder.emitFreshCharVecCellFromBuckets(w, buckets, n, identityHash);
+		WasmArrayRuntimeBuilder.emitFreshCharVecCellFromBuckets(w, buckets);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END); // block
 		// The immutable / list arm: byte-level _subseq, then a string result becomes a

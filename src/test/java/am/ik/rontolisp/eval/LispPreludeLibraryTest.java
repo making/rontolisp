@@ -79,6 +79,14 @@ class LispPreludeLibraryTest {
 				.contains("(MAKE-HASH-TABLE ", "(GETHASH ")
 				.doesNotContain("(REMOVE-DUPLICATES ", "(APPEND ", "(MEMBER ");
 		}
+		// So does a lookup in a run-time package: what a package it uses exports comes
+		// from
+		// a table decoded once, where a walk of cl's 979 names took 2 to 3 ms a lookup.
+		for (String lookup : List.of(am.ik.rontolisp.LispNames.RUNTIME_EXTERNAL_FIND_INTERNAL,
+				am.ik.rontolisp.LispNames.BAKED_IMPORT_REDIRECT_INTERNAL)) {
+			String source = LispPreludeLibrary.formsFor(lookup).stream().map(LispVal::print).reduce("", String::concat);
+			assertThat(source).as(lookup).contains("(GETHASH ").doesNotContain("%SPLIT-PACKED", "(DOLIST ");
+		}
 	}
 
 	// %read-from-string-full is read-from-string's whole lambda list: a call passing

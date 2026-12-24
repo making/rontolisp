@@ -2591,15 +2591,6 @@ public final class WasmLispCompiler implements LispCompiler {
 	// a Preview 1 sleep was compiled.
 	static final int FUNC_SLEEP_MS = FUNC_TERMINAL_P + 1;
 
-	// _vec_sync ((ref null eq) cell) -> (ref null eq): gives the cell of a general array
-	// its storage and meta fields -- the header's own when the array is rank 1 with
-	// storage of its own, else null -- and answers the cell
-	// (WasmArrayRuntimeBuilder.buildVecSyncBody). The fields' one writer: called where an
-	// array is made and wherever one's dimensions, storage or header are replaced. Reuses
-	// the unary callable signature; appended after the last fixed helper so no index
-	// above shifts, and shaken with its sites.
-	static final int FUNC_VEC_SYNC = FUNC_SLEEP_MS + 1;
-
 	// _file_stat ((ref null eq) path, follow) -> (ref null eq): what the host's stat or
 	// lstat says of a path, the list (type size modified accessed nil), or the fixnum of
 	// why it cannot (WasmIoRuntimeBuilder.buildFileStatBody, over the injected
@@ -2607,7 +2598,7 @@ public final class WasmLispCompiler implements LispCompiler {
 	// signature; appended after the last fixed helper so no index above shifts, and
 	// shaken from a program that never names %file-stat. The fixnum 1 (nothing there)
 	// on a --no-wasi module, which has no files.
-	static final int FUNC_FILE_STAT = FUNC_VEC_SYNC + 1;
+	static final int FUNC_FILE_STAT = FUNC_SLEEP_MS + 1;
 
 	// _file_set_times ((ref null eq) path, follow, accessed, modified) -> (ref null eq):
 	// gives a path its times of last access and of last writing, the fixnum 0 or why
@@ -2640,7 +2631,8 @@ public final class WasmLispCompiler implements LispCompiler {
 	// The bulk primitives (WasmBulkRuntimeBuilder): _str_split, _str_join and _sort_keys,
 	// the wasm halves of %string-split, %string-join and %sort-by-keys, and _str_cat,
 	// what a chain of %string-concat compiles to (WasmStringConcatCompiler), and
-	// _vec_of and _vec_put, what a vector call compiles to (WasmArrayCompiler) --
+	// _vec_of and _vec_put, what a vector call compiles to (WasmArrayCompiler), and
+	// _list_to_vec, the wasm half of %seq-list-to-vector --
 	// WasmBulkRuntimeBuilder.FUNC_COUNT functions at FUNC_BULK_BASE + the builder's
 	// offsets. Each reuses a TYPE_CALLABLE_BASE signature, so no type is added; appended
 	// after the last fixed helper so no index above shifts, and shaken from a module
@@ -2701,9 +2693,9 @@ public final class WasmLispCompiler implements LispCompiler {
 	// prefix steps (_rat_add_f64 .. _rat_div_f64), the limb-tier random draw
 	// (_rand_big), the path stat (_file_write_date), the link read (_read_link), the
 	// hash-table runtime (_ht_*), the working directory (_host_getcwd), the terminal
-	// probe (_terminal_p), the wait (_sleep_ms), the vector fields' writer
-	// (_vec_sync), a path's stat and its times' writer (_file_stat, _file_set_times) and
-	// the bulk primitives (_str_split, _str_join, _sort_keys, _str_cat)
+	// probe (_terminal_p), the wait (_sleep_ms), a path's stat and its times' writer
+	// (_file_stat, _file_set_times) and the bulk primitives (_str_split, _str_join,
+	// _sort_keys, _str_cat)
 	// -- plus,
 	// under --simd, the vec: SIMD block, and the conditional helpers (the _arity_* /
 	// _undefined_function / _unbound_variable / _lit_stage / _funcref chain and the
@@ -2731,18 +2723,33 @@ public final class WasmLispCompiler implements LispCompiler {
 	static final int STRING_HASH_FIELD = 6;
 
 	// in rec group - {(mut ref null eq) value, (mut (ref null TYPE_HASH_BUCKETS))
-	// storage, (mut (ref null TYPE_CONS)) meta}. The two fields behind the value are a
-	// general rank-1 array's with storage of its own -- its buckets array and its
-	// (fillPointer . (adjustable . offset)) cons, the ones its header holds -- and null
-	// in every other cell (WasmArrayRuntimeBuilder.buildVecSyncBody is their one
-	// writer): an element access and a length read them behind one cast of the array
-	// (WasmArrayCompiler.emitSimpleVectorAccess, WasmLengthCompiler).
+	// storage, (mut (ref null TYPE_CONS)) meta}: the two vector fields
+	// (CELL_STORAGE_FIELD) behind the value.
 	static final int TYPE_CELL = 5;
 
-	/** {@code TYPE_CELL}'s field holding a vector's storage, or null. */
+	/**
+	 * {@code TYPE_CELL}'s field holding a vector's storage. It and
+	 * {@link #CELL_META_FIELD} hold what the header of a general array of rank 1 with
+	 * storage of its own holds -- the buckets array in its data slot, as long as its one
+	 * dimension says, and its {@code (fillPointer . (adjustable . offset))} cons -- and
+	 * null, both, in any other cell: a displaced view's, another rank's, a string's in
+	 * string form, a hash table's, a closure's box. An element access at the speed levels
+	 * reads the storage behind one cast of the array and takes the storage's own length
+	 * as the bound ({@link WasmArrayCompiler#emitSimpleVectorAccess}), and a length reads
+	 * the fill pointer off the meta cons ({@link WasmLengthCompiler}), so the fields must
+	 * never name what the header no longer does: a site that makes an array gives its
+	 * cell the fields ({@link WasmBulkRuntimeBuilder#VEC_OF},
+	 * {@link WasmBulkRuntimeBuilder#ARRAY_OF}), and one that replaces an array's
+	 * dimensions, its data slot or its header replaces them too. The meta cons itself is
+	 * never replaced in a header that stays (a fill pointer is stored into it). Null
+	 * fields are always sound: the access then runs as the size level emits it.
+	 */
 	static final int CELL_STORAGE_FIELD = 1;
 
-	/** {@code TYPE_CELL}'s field holding a vector's meta cons, or null. */
+	/**
+	 * {@code TYPE_CELL}'s field holding a vector's meta cons
+	 * ({@link #CELL_STORAGE_FIELD}).
+	 */
 	static final int CELL_META_FIELD = 2;
 
 	static final int TYPE_CLOSURE = 6; // in rec group - {i32 funcId, (ref null eq) env}
@@ -5681,10 +5688,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		boolean mayReachTrig = this.simd || resolvesAnyName;
 		// With a symbol BUILDER in the program, a STRING literal spelling one of these
 		// names makes its wrapper dispatchable too (DesignatorSpellings.of's framed
-		// spellings, applied by registryFuncIds after Pass 2) -- the baked package
-		// table's import-redirect cells spell every cl name that way -- so the tables
-		// must be placed for that shape as well, or the wrapper body compiles against
-		// an unplaced blob.
+		// spellings, applied by registryFuncIds after Pass 2), so the tables must be
+		// placed for that shape as well, or the wrapper body compiles against an
+		// unplaced blob.
 		boolean symbolBuildersForTrig = settled.symbolBuilder.get();
 		// A package walk arms every name the baked universes carry (registryFuncIds
 		// reads walkSpellings), the trig names among them.
@@ -9610,8 +9616,6 @@ public final class WasmLispCompiler implements LispCompiler {
 															// (FUNC_TERMINAL_P)
 				fnDef.addFunction(TYPE_CALLABLE_BASE + 0); // _sleep_ms (ms) -> value
 															// (FUNC_SLEEP_MS)
-				fnDef.addFunction(TYPE_CALLABLE_BASE + 0); // _vec_sync (cell) -> cell
-															// (FUNC_VEC_SYNC)
 				fnDef.addFunction(TYPE_CALLABLE_BASE + 1); // _file_stat (path, follow)
 															// -> value (FUNC_FILE_STAT)
 				fnDef.addFunction(TYPE_CALLABLE_BASE + 3); // _file_set_times (path,
@@ -10647,8 +10651,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				// string -> mutable character vector body (FUNC_STR_TO_CV)
 				code.addFunction(WasmStringRuntimeBuilder.buildStrToCvBody(this.usesIdentityHashTables));
 				// mutable-result string/list subseq lane body (FUNC_SUBSEQ_STR)
-				code.addFunction(WasmStringRuntimeBuilder.buildSubseqStrBody(this.usesIdentityHashTables, ehMode,
-						subseqBoundsForLength));
+				code.addFunction(WasmStringRuntimeBuilder.buildSubseqStrBody(ehMode, subseqBoundsForLength));
 				// flipped-producer mutable-result wrap body (FUNC_TO_MUT_STR)
 				code.addFunction(WasmStringRuntimeBuilder.buildToMutStrBody());
 				// shared make-array dimension parse bodies
@@ -10821,8 +10824,6 @@ public final class WasmLispCompiler implements LispCompiler {
 				// where no Preview 1 sleep was compiled.
 				code.addFunction(pollOneoffOrdinal < 0 ? WasmEmitHelper.buildNilBody() : WasmIoRuntimeBuilder
 					.buildSleepMsBody(WasmImportCompiler.PLACEHOLDER_FUNC_BASE + pollOneoffOrdinal));
-				// the vector fields' writer (FUNC_VEC_SYNC): shaken with its sites.
-				code.addFunction(WasmArrayRuntimeBuilder.buildVecSyncBody());
 				// the path stat and its times' writer (FUNC_FILE_STAT,
 				// FUNC_FILE_SET_TIMES): over the injected path_filestat_get and
 				// path_filestat_set_times, or the fixnum 1 (nothing there) on a --no-wasi
@@ -17133,6 +17134,14 @@ public final class WasmLispCompiler implements LispCompiler {
 		Map<Integer, int[]> packedViews = Map.of();
 
 		/**
+		 * The constants whose packed vector the function read once where it starts
+		 * ({@link WasmPackedViews}): the constant's name to the local holding what its
+		 * global held then, which {@link #packedViews} gives a typed local, null where
+		 * the definition had not run. A function's own, never a nested one's.
+		 */
+		Map<String, Integer> constantViews = Map.of();
+
+		/**
 		 * How many {@code (ref null T)} locals {@link #packedViews} names of each packed
 		 * vector type, {@code TYPE_I8ARR} first: a run a type behind the unpacked arrays'
 		 * data, its references placeholders in {@link #i64LocalRefs} at
@@ -17152,6 +17161,15 @@ public final class WasmLispCompiler implements LispCompiler {
 		int allocPackedViewLocal(int type) {
 			return this.packedViewLocals[type - TYPE_I8ARR]++;
 		}
+
+		/**
+		 * Two locals of each packed vector type's run that an inline copy holds its two
+		 * vectors in between their type test and the copy
+		 * ({@code WasmArrayCompiler.tryCompilePackedReplace}), {@code TYPE_I8ARR} first;
+		 * null until a site of the body takes them. Never live across a call, so one pair
+		 * serves every site of a body.
+		 */
+		final int[] @org.jspecify.annotations.Nullable [] packedScratch = new int[3][];
 
 		/**
 		 * Writes a reference to the {@code slot}th {@code (ref null type)} local of
