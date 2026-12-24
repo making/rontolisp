@@ -1171,8 +1171,9 @@ final class JvmExprCompiler {
 			// The printer's accessibility question (CLHS 22.1.3.3.1), answered from
 			// the
 			// table baked in at compile time (.kb/pretty-printer.md).
-			case LispNames.SYMBOL_PRINT_BARE_P_INTERNAL -> JvmExprCompiler
-				.compileExpr(LispMacroExpander.expandSymbolPrintBareP(cons, ctx.symbolPrintTable), ctx, className);
+			case LispNames.SYMBOL_PRINT_BARE_P_INTERNAL -> JvmExprCompiler.compileExpr(
+					LispMacroExpander.expandSymbolPrintBareP(cons, ctx.symbolPrintTable, ctx.functions::containsKey),
+					ctx, className);
 			case LispNames.HOME_SPELLING_INTERNAL ->
 				JvmExprCompiler.compileExpr(((LispCons) cons.cdr()).car(), ctx, className);
 			case LispNames.SYMBOL_PRINT_PREFIX_INTERNAL -> JvmExprCompiler.compileExpr(

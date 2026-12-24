@@ -1563,22 +1563,34 @@ class PackageResolverTest {
 				(print (list 'spa-quoted 'car))
 				(defun spa-code (spa-variable) spa-variable)
 				"""));
-		SymbolPrintTable table = resolver.symbolPrintTable(resolved);
-		// The bare half: what the program can print of cl-user's, and per package what
-		// differs from the rule.
+		SymbolPrintTable table = resolver.symbolPrintTable(resolved,
+				new CurrentPackages(Set.of(CurrentPackages.KEYWORD), true, false));
+		// The bare half: what the program can print of cl-user's and of cl's, and per
+		// package what differs from the rule.
 		assertThat(table.clUserSymbols()).containsExactly("SPA-STRUCT", "SPA-QUOTED");
-		assertThat(table.noClPackages()).contains("SPA-NONE", "SPA-VIA").doesNotContain("SPA-SHADOW", "CL", "CL-USER");
+		assertThat(table.standardSymbols()).containsExactly("NIL", "T", "STREAM", "CAR");
+		assertThat(table.noClPackages()).containsExactly("KEYWORD", "SPA-NONE", "SPA-VIA");
+		assertThat(table.clPackages()).contains("SPA-SHADOW", "CL").doesNotContain("SPA-NONE", "CL-USER");
 		assertThat(table.bareExtra()).containsEntry("SPA-NONE", List.of("CONS"))
 			.containsEntry("SPA-VIA", List.of("CAR"));
 		assertThat(table.bareExcluded()).containsEntry("SPA-SHADOW", List.of("CAR"));
 		assertThat(table.rows()).containsEntry("SPA-APP", List.of("SPA-APP", "SPA-LIB", "SPA-LIB2"))
 			.containsEntry("SPA-APP2", List.of("SPA-APP2", "SPA-MID"))
-			.containsEntry("CL-USER", List.of("CL-USER"));
+			.doesNotContainKeys("CL-USER", "SPA-NONE");
 		assertThat(table.extra()).containsEntry("SPA-APP", List.of("SPA-LIB::HELPER"))
 			.containsEntry("SPA-APP2", List.of("SPA-LIB:FN"));
 		assertThat(table.excluded()).containsEntry("SPA-APP", List.of("SPA-LIB2:OTHER"));
 		assertThat(table.excluded()).doesNotContainKey("SPA-APP2");
 		assertThat(table.clUserPristine()).isTrue();
+		// Nothing of a package the program cannot make current, and the table of the
+		// standard names in the place of the spelled ones where it can meet others.
+		SymbolPrintTable named = resolver.symbolPrintTable(resolved,
+				new CurrentPackages(Set.of("SPA-VIA"), false, true));
+		assertThat(named.noClPackages()).containsExactly("SPA-VIA");
+		assertThat(named.standardNames()).isTrue();
+		assertThat(named.standardSymbols()).isEmpty();
+		assertThat(named.rows()).containsOnlyKeys("SPA-VIA");
+		assertThat(named.extra()).isEmpty();
 	}
 
 	@Test

@@ -27237,10 +27237,10 @@ class WasmLispCompilerIntegrationTest {
 	}
 
 	/**
-	 * The package-accessibility program of
-	 * {@code JvmLispCompilerTest.compileAndRunPrintDropsTheQualifierOfAnAccessibleSymbol}
-	 * (CLHS 22.1.3.3.1): a symbol accessible in the current {@code *package*} prints
-	 * without its qualifier, on the compile paths through the baked SymbolPrintTable.
+	 * CLHS 22.1.3.3.1: a symbol accessible in the current {@code *package*} prints
+	 * without its qualifier, on the compile paths through the baked SymbolPrintTable. No
+	 * form makes a name the program does not spell, so the spelled standard names stand
+	 * in for the table of them all.
 	 */
 	private static final String SYMBOL_QUALIFIER_PROGRAM = """
 						(defpackage :spa-lib (:use :cl) (:export #:fn #:dup))
@@ -27268,6 +27268,10 @@ class WasmLispCompilerIntegrationTest {
 						(print (list 'spa-lib:fn 'spa-mid:fn 'spa-app::own-fn))
 						(in-package :cl-user)
 						(print (list 'spa-lib:fn 'spa-app::own-fn 'car))
+						(defpackage :spa-none (:use))
+						(defun under (package x) (let ((*package* package)) (prin1-to-string x)))
+						(print (under (find-package :keyword) (list 'spa-lib:fn 'spa-user :kw 'car nil '&key)))
+						(print (under (find-package :spa-none) (list 'spa-lib:fn 'spa-user :kw 'car nil)))
 			""";
 
 	/** What SBCL 2.2.9 prints for {@link #SYMBOL_QUALIFIER_PROGRAM}. */
@@ -27283,7 +27287,10 @@ class WasmLispCompilerIntegrationTest {
 			"SPA-APP"
 			"OWN-FN"
 			(FN FN SPA-APP::OWN-FN)
-			(SPA-LIB:FN SPA-APP::OWN-FN CAR)""";
+			(SPA-LIB:FN SPA-APP::OWN-FN CAR)
+			"(SPA-LIB:FN COMMON-LISP-USER::SPA-USER :KW COMMON-LISP:CAR COMMON-LISP:NIL COMMON-LISP:&KEY)"
+			"(SPA-LIB:FN COMMON-LISP-USER::SPA-USER :KW COMMON-LISP:CAR COMMON-LISP:NIL)"\
+			""";
 
 	@Test
 	void printDropsTheQualifierOfAnAccessibleSymbol() throws Exception {

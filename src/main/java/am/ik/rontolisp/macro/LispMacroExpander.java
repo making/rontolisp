@@ -19536,18 +19536,20 @@ public final class LispMacroExpander {
 	 * whose answer the structural rule gets wrong), then the rule -- bare when the
 	 * qualifier IS the current package, or when the current package uses it and the
 	 * symbol is external (the colon count the caller parsed). {@code pkg} is the
-	 * qualifier's spelling as the symbol carries it (the registry's canonical name:
-	 * lower-case for a built-in package, upper-case for a user one), and the row is keyed
-	 * by the upcased name {@code (string *package*)} answers. Without a table -- a
+	 * qualifier's spelling as the symbol carries it (the registry's canonical name), and
+	 * the row is keyed by the upcased name {@code (string *package*)} answers. A package
+	 * made at run time has its rule in the run-time package table. Without a table -- a
 	 * program that never leaves {@code cl-user} -- the answer is a constant {@code nil}:
 	 * the raw spelling is already exact there, and the call is only reached through
 	 * {@code %print-cased}'s walk.
 	 * @param cons the call
 	 * @param table the baked table, or null when the program never leaves cl-user
+	 * @param definedFunction whether the program defines the named function
 	 * @return the equivalent expression
 	 */
 	public static LispVal expandSymbolPrintBareP(LispCons cons,
-			am.ik.rontolisp.@org.jspecify.annotations.Nullable SymbolPrintTable table) {
+			am.ik.rontolisp.@org.jspecify.annotations.Nullable SymbolPrintTable table,
+			java.util.function.Predicate<String> definedFunction) {
 		List<LispVal> parts = cons.toList();
 		if (table == null || parts.size() != 4) {
 			return LispNil.INSTANCE;
@@ -19558,48 +19560,57 @@ public final class LispMacroExpander {
 		LispSymbol curVar = new LispSymbol("%SP-C");
 		LispSymbol rowVar = new LispSymbol("%SP-R");
 		LispVal stringEq = listToCons(List.of(new LispSymbol(LispNames.FUNCTION), new LispSymbol(LispNames.STRING_EQ)));
-		// (if (member %sp-p (cdr %sp-r) :test #'string=) t nil)
-		LispVal viaUse = makeIf(
-				listToCons(List.of(new LispSymbol(LispNames.MEMBER), pkgVar,
-						listToCons(List.of(new LispSymbol(LispNames.CDR), rowVar)), new LispSymbol(":TEST"), stringEq)),
-				LispTrue.INSTANCE, LispNil.INSTANCE);
-		// (if (string= %sp-p (car %sp-r)) t (if %sp-e VIA-USE nil))
-		LispVal byRule = makeIf(
-				listToCons(List.of(new LispSymbol(LispNames.STRING_EQ), pkgVar,
-						listToCons(List.of(new LispSymbol(LispNames.CAR), rowVar)))),
-				LispTrue.INSTANCE, makeIf(extVar, viaUse, LispNil.INSTANCE));
-		// (if (null %sp-r) (string= %sp-p %sp-c) BY-RULE): a current package the program
-		// never names (one made at run time) has no row, so the rule alone applies
-		LispVal body = makeIf(listToCons(List.of(new LispSymbol(LispNames.NULL), rowVar)),
-				listToCons(List.of(new LispSymbol(LispNames.STRING_EQ), pkgVar, curVar)), byRule);
+		// (string= %sp-p %sp-c): the rule of a package that uses cl alone or nothing
+		LispVal ownSymbol = callOf(LispNames.STRING_EQ, pkgVar, curVar);
+		LispVal body = ownSymbol;
+		if (table.runtimePackages() && definedFunction.test(LispNames.RUNTIME_PACKAGE_READS_P_INTERNAL)) {
+			body = makeIf(listToCons(List.of(new LispSymbol(LispNames.RUNTIME_PACKAGE_READS_P_INTERNAL), curVar, symVar,
+					LispNil.INSTANCE)), LispTrue.INSTANCE, ownSymbol);
+		}
+		List<LispVal> bindings = new java.util.ArrayList<>(
+				List.of(listToCons(List.of(symVar, parts.get(1))), listToCons(List.of(pkgVar, parts.get(2))),
+						listToCons(List.of(extVar, parts.get(3))), listToCons(List.of(curVar, currentPackageName()))));
+		if (!table.rows().isEmpty()) {
+			// (if (member %sp-p (cdr %sp-r) :test #'string=) t nil)
+			LispVal viaUse = makeIf(listToCons(List.of(new LispSymbol(LispNames.MEMBER), pkgVar,
+					listToCons(List.of(new LispSymbol(LispNames.CDR), rowVar)), new LispSymbol(":TEST"), stringEq)),
+					LispTrue.INSTANCE, LispNil.INSTANCE);
+			// (if (string= %sp-p (car %sp-r)) t (if %sp-e VIA-USE nil))
+			LispVal byRule = makeIf(
+					callOf(LispNames.STRING_EQ, pkgVar, listToCons(List.of(new LispSymbol(LispNames.CAR), rowVar))),
+					LispTrue.INSTANCE, makeIf(extVar, viaUse, LispNil.INSTANCE));
+			body = makeIf(listToCons(List.of(new LispSymbol(LispNames.NULL), rowVar)), body, byRule);
+			List<LispVal> rows = new java.util.ArrayList<>(table.rows().size());
+			table.rows().forEach((pkg, row) -> {
+				List<LispVal> cells = new java.util.ArrayList<>(row.size() + 1);
+				cells.add(new LispString(pkg));
+				for (String name : row) {
+					cells.add(new LispString(name));
+				}
+				rows.add(listToCons(cells));
+			});
+			bindings.add(listToCons(List.of(rowVar,
+					listToCons(List.of(new LispSymbol(LispNames.CDR),
+							listToCons(List.of(new LispSymbol(LispNames.ASSOC), curVar,
+									listToCons(List.of(new LispSymbol(LispNames.QUOTE), listToCons(rows))),
+									new LispSymbol(":TEST"), stringEq)))))));
+		}
 		if (!table.excluded().isEmpty()) {
 			body = makeIf(symbolListLookup(symVar, curVar, table.excluded(), stringEq), LispNil.INSTANCE, body);
 		}
 		if (!table.extra().isEmpty()) {
 			body = makeIf(symbolListLookup(symVar, curVar, table.extra(), stringEq), LispTrue.INSTANCE, body);
 		}
-		List<LispVal> rows = new java.util.ArrayList<>(table.rows().size());
-		table.rows().forEach((pkg, row) -> {
-			List<LispVal> cells = new java.util.ArrayList<>(row.size() + 1);
-			cells.add(new LispString(pkg));
-			for (String name : row) {
-				cells.add(new LispString(name));
-			}
-			rows.add(listToCons(cells));
-		});
-		LispVal rowLookup = listToCons(List.of(new LispSymbol(LispNames.CDR),
-				listToCons(List.of(new LispSymbol(LispNames.ASSOC), curVar,
-						listToCons(List.of(new LispSymbol(LispNames.QUOTE), listToCons(rows))), new LispSymbol(":TEST"),
-						stringEq))));
-		// The raw princ conversion of the package value (":CL-USER" -> "CL-USER"): a
-		// *print-case* in effect must not fold the name the row is keyed by.
-		LispVal current = listToCons(
-				List.of(new LispSymbol(LispNames.PRINC_TO_STRING_RAW), new LispSymbol(LispNames.PACKAGE_VAR)));
-		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR),
-				listToCons(List.of(listToCons(List.of(symVar, parts.get(1))), listToCons(List.of(pkgVar, parts.get(2))),
-						listToCons(List.of(extVar, parts.get(3))), listToCons(List.of(curVar, current)),
-						listToCons(List.of(rowVar, rowLookup)))),
-				body));
+		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), listToCons(bindings), body));
+	}
+
+	/**
+	 * The current package's name for the printer's tables: the raw princ conversion of
+	 * the package value ({@code ":CL-USER" -> "CL-USER"}), as a {@code *print-case*} in
+	 * effect must not fold the name a row is keyed by.
+	 */
+	private static LispVal currentPackageName() {
+		return callOf(LispNames.PRINC_TO_STRING_RAW, new LispSymbol(LispNames.PACKAGE_VAR));
 	}
 
 	/**
@@ -19607,9 +19618,11 @@ public final class LispMacroExpander {
 	 * symbol spelled bare prints in front of its name in the current {@code *package*} --
 	 * onto the {@link am.ik.rontolisp.SymbolPrintTable}: the corrections, then the rule
 	 * its class comment states. The argument may be a string, the type name an instance's
-	 * rendering leads with. Without a table the raw spelling is already exact. The
-	 * standard-name half of the rule is there only where
-	 * {@link #injectPrintStandardNames} put its table in.
+	 * rendering leads with. Without a table the raw spelling is already exact.
+	 *
+	 * <p>
+	 * A name the program does not spell is {@code cl}'s or {@code cl-user}'s
+	 * ({@link #standardPrefix}).
 	 * @param cons the call
 	 * @param table the baked table, or null when the program never leaves cl-user
 	 * @param definedFunction whether the program defines the named function
@@ -19627,27 +19640,31 @@ public final class LispMacroExpander {
 		LispSymbol curVar = new LispSymbol("%SQ-C");
 		LispSymbol userVar = new LispSymbol("%SQ-U");
 		LispVal stringEq = listToCons(List.of(new LispSymbol(LispNames.FUNCTION), new LispSymbol(LispNames.STRING_EQ)));
-		LispVal prefix = makeIf(userVar, new LispString(am.ik.rontolisp.SymbolPrintTable.CL_USER_PREFIX),
-				new LispString(am.ik.rontolisp.SymbolPrintTable.CL_PREFIX));
-		LispVal readsCl = LispNil.INSTANCE;
-		if (definedFunction.test(LispNames.STANDARD_NAME_P_INTERNAL)) {
-			// (if (%standard-name-p n) (if (member n '(QUOTE &OPTIONAL ...)) nil PREFIX)
-			// nil)
-			List<String> everywhere = new java.util.ArrayList<>(am.ik.rontolisp.ClConstants.LAMBDA_LIST_KEYWORD_NAMES);
-			everywhere.add(LispNames.QUOTE);
-			readsCl = makeIf(callOf(LispNames.STANDARD_NAME_P_INTERNAL, nameVar),
-					makeIf(stringMember(nameVar, quotedStrings(everywhere), stringEq), LispNil.INSTANCE, prefix),
-					LispNil.INSTANCE);
+		LispVal clUserPrefix = new LispString(am.ik.rontolisp.SymbolPrintTable.CL_USER_PREFIX);
+		boolean userSymbols = !table.clUserSymbols().isEmpty();
+		LispVal prefix = userSymbols
+				? makeIf(userVar, clUserPrefix, new LispString(am.ik.rontolisp.SymbolPrintTable.CL_PREFIX))
+				: new LispString(am.ik.rontolisp.SymbolPrintTable.CL_PREFIX);
+		boolean asksRuntimePackages = table.runtimePackages()
+				&& definedFunction.test(LispNames.RUNTIME_PACKAGE_READS_P_INTERNAL);
+		LispVal body = LispNil.INSTANCE;
+		if (table.readsNoCl()) {
+			body = standardPrefix(table, nameVar, curVar, stringEq,
+					definedFunction.test(LispNames.STANDARD_NAME_P_INTERNAL), asksRuntimePackages);
 		}
-		// (if (member c 'NO-CL) READS-CL nil)
-		LispVal byCl = table.noClPackages().isEmpty() ? LispNil.INSTANCE : makeIf(
-				stringMember(curVar, quotedStrings(table.noClPackages()), stringEq), readsCl, LispNil.INSTANCE);
-		// (if u (if (string= c "CL-USER") nil PREFIX) BY-CL)
-		LispVal body = makeIf(userVar,
-				makeIf(listToCons(
-						List.of(new LispSymbol(LispNames.STRING_EQ), curVar, new LispString(LispNames.CL_USER_PKG))),
-						LispNil.INSTANCE, prefix),
-				byCl);
+		if (userSymbols) {
+			body = makeIf(userVar, clUserPrefix, body);
+		}
+		if (asksRuntimePackages) {
+			body = makeIf(
+					listToCons(List.of(new LispSymbol(LispNames.RUNTIME_PACKAGE_READS_P_INTERNAL), curVar, argVar,
+							userSymbols ? callOf(LispNames.NOT, userVar) : LispTrue.INSTANCE)),
+					LispNil.INSTANCE, body);
+		}
+		if (body != LispNil.INSTANCE) {
+			body = makeIf(callOf(LispNames.STRING_EQ, curVar, new LispString(LispNames.CL_USER_PKG)), LispNil.INSTANCE,
+					body);
+		}
 		if (!table.bareExcluded().isEmpty()) {
 			body = makeIf(bareListLookup(nameVar, curVar, table.bareExcluded(), stringEq), prefix, body);
 		}
@@ -19656,53 +19673,83 @@ public final class LispMacroExpander {
 		}
 		LispVal name = makeIf(listToCons(List.of(new LispSymbol(LispNames.STRINGP), argVar)), argVar,
 				listToCons(List.of(new LispSymbol(LispNames.SYMBOL_NAME_RAW), argVar)));
-		LispVal current = listToCons(
-				List.of(new LispSymbol(LispNames.PRINC_TO_STRING_RAW), new LispSymbol(LispNames.PACKAGE_VAR)));
-		LispVal user = table.clUserSymbols().isEmpty() ? LispNil.INSTANCE
-				: stringMember(nameVar, quotedStrings(table.clUserSymbols()), stringEq);
-		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR),
-				listToCons(List.of(listToCons(List.of(argVar, parts.get(1))), listToCons(List.of(nameVar, name)),
-						listToCons(List.of(curVar, current)), listToCons(List.of(userVar, user)))),
-				body));
+		List<LispVal> bindings = new java.util.ArrayList<>(List.of(listToCons(List.of(argVar, parts.get(1))),
+				listToCons(List.of(nameVar, name)), listToCons(List.of(curVar, currentPackageName()))));
+		if (userSymbols) {
+			bindings.add(listToCons(
+					List.of(userVar, stringMember(nameVar, quotedStrings(table.clUserSymbols()), stringEq))));
+		}
+		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), listToCons(bindings), body));
+	}
+
+	/**
+	 * What a name in none of the program's {@code cl-user} symbols prints in front where
+	 * a package using no {@code cl} can be current. {@code quote} and the lambda-list
+	 * keywords are {@code cl}'s in every package a read can make current, which
+	 * {@code KEYWORD} is not. A name the program does not spell is told a standard one
+	 * by the table of them, else by {@code cl}'s externals where the run-time packages
+	 * brought them: a walk, which a package that uses {@code cl} is spared. With neither
+	 * it prints bare.
+	 */
+	private static LispVal standardPrefix(am.ik.rontolisp.SymbolPrintTable table, LispSymbol nameVar, LispSymbol curVar,
+			LispVal stringEq, boolean namesTable, boolean externals) {
+		LispVal clPrefix = new LispString(am.ik.rontolisp.SymbolPrintTable.CL_PREFIX);
+		boolean keyword = table.noClPackages().contains(am.ik.rontolisp.CurrentPackages.KEYWORD);
+		boolean others = table.runtimePackages() || table.noClPackages().size() > (keyword ? 1 : 0);
+		boolean everyName = namesTable || externals;
+		List<String> everywhere = new java.util.ArrayList<>(am.ik.rontolisp.ClConstants.LAMBDA_LIST_KEYWORD_NAMES);
+		everywhere.add(LispNames.QUOTE);
+		List<String> spelled = new java.util.ArrayList<>(table.standardSymbols());
+		if (!everyName) {
+			everywhere.retainAll(spelled);
+			if (!keyword) {
+				spelled.removeAll(everywhere);
+				everywhere.clear();
+			}
+		}
+		if (others && !everywhere.isEmpty()) {
+			LispVal bare = makeIf(stringMember(nameVar, quotedStrings(everywhere), stringEq), LispNil.INSTANCE,
+					clPrefix);
+			clPrefix = keyword ? makeIf(
+					callOf(LispNames.STRING_EQ, curVar, new LispString(am.ik.rontolisp.CurrentPackages.KEYWORD)),
+					clPrefix, bare) : bare;
+		}
+		LispVal standard = namesTable ? callOf(LispNames.STANDARD_NAME_P_INTERNAL, nameVar)
+				: stringMember(nameVar, quotedStrings(spelled), stringEq);
+		if (!namesTable && externals) {
+			standard = makeIf(standard, LispTrue.INSTANCE, callOf(LispNames.RUNTIME_EXTERNAL_FIND_INTERNAL,
+					new LispSymbol(":" + LispNames.CL_PKG), nameVar));
+		}
+		LispVal clUserPrefix = everyName ? new LispString(am.ik.rontolisp.SymbolPrintTable.CL_USER_PREFIX)
+				: LispNil.INSTANCE;
+		if (table.clPackages().isEmpty()) {
+			return makeIf(standard, clPrefix, clUserPrefix);
+		}
+		LispVal usesCl = stringMember(curVar, quotedStrings(table.clPackages()), stringEq);
+		return namesTable ? makeIf(standard, makeIf(usesCl, LispNil.INSTANCE, clPrefix), clUserPrefix)
+				: makeIf(usesCl, LispNil.INSTANCE, makeIf(standard, clPrefix, clUserPrefix));
 	}
 
 	/**
 	 * Prepends the {@code %standard-name-p} table for the printer of a program that can
-	 * print under a package that does not read the standard names as {@code cl}'s: a
-	 * package it defines, or a built-in one it enters. A name no form spells is told from
-	 * that package's own there ({@link #expandSymbolPrintPrefix}). Every other program
-	 * carries nothing.
+	 * print a name no form spells under a package that does not read the standard names
+	 * as {@code cl}'s ({@code SymbolPrintTable.standardNames}): only the table tells a
+	 * standard one ({@link #expandSymbolPrintPrefix}). Every other program carries
+	 * nothing.
 	 * @param program the resolved top-level forms
 	 * @param table the baked table, or null when the program never leaves cl-user
 	 * @return the program, with the table when it needs one
 	 */
 	public static List<LispVal> injectPrintStandardNames(List<LispVal> program,
 			am.ik.rontolisp.@org.jspecify.annotations.Nullable SymbolPrintTable table) {
-		if (table == null || !definesName(program, LispNames.PRINT_CASED_UNQUALIFIED_INTERNAL)
+		if (table == null || !table.standardNames() || !definesName(program, LispNames.PRINT_CASED_UNQUALIFIED_INTERNAL)
 				|| definesName(program, LispNames.STANDARD_NAME_P_INTERNAL)) {
-			return program;
-		}
-		boolean reachesNoCl = table.noClPackages()
-			.stream()
-			.anyMatch(pkg -> !PackageRegistry.isBuiltinPackageName(pkg) || assignedAtTopLevel(program, pkg));
-		if (!reachesNoCl) {
 			return program;
 		}
 		List<LispVal> out = new java.util.ArrayList<>(
 				LispReader.readAllFromString(standardNameDefinition(), Features.INTERPRETER));
 		out.addAll(program);
 		return out;
-	}
-
-	/** Whether a top-level form of the program makes the package current. */
-	private static boolean assignedAtTopLevel(List<LispVal> program, String pkg) {
-		for (LispVal form : program) {
-			if (isTopLevelPackageAssignment(form) && ((LispCons) form).toList().get(2) instanceof LispSymbol value
-					&& (":" + pkg).equalsIgnoreCase(value.name())) {
-				return true;
-			}
-		}
-		return false;
 	}
 
 	/** {@code (member NAME 'STRINGS :test #'string=)}. */
@@ -44613,7 +44660,9 @@ public final class LispMacroExpander {
 	 * round-trips as {@code "|%struct-PT|"}) -- inlined here, not delegated to the
 	 * prelude's {@code %unescaped-symbol-text} twin, for the same reason the strip itself
 	 * is inlined (this expansion runs inside the compilers, after the prelude splice
-	 * pre-pass already ran).
+	 * pre-pass already ran). The conversion is the raw one: the printer controls apply to
+	 * the peeled name ({@link #expandPrintedTypeName}), and a qualifier in front of the
+	 * tag would hide it.
 	 */
 	private static LispVal typeNameOf(LispVal obj) {
 		String prefix = "__ptn" + MV_COUNTER.getAndIncrement();
@@ -44622,7 +44671,7 @@ public final class LispMacroExpander {
 		LispSymbol text = new LispSymbol(prefix + "_s");
 		LispSymbol size = new LispSymbol(prefix + "_n");
 		LispVal spelled = makeIf(new LispSymbol(LispNames.PRINT_ESCAPE_VAR),
-				fmtCall(LispNames.PRIN1_PIECE_INTERNAL, designator),
+				fmtCall(LispNames.PRIN1_TO_STRING_RAW, designator),
 				fmtCall(LispNames.PRINC_PIECE_INTERNAL, designator));
 		LispVal unpiped = makeIf(
 				listToCons(List.of(new LispSymbol(LispNames.AND),

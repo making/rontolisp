@@ -1478,8 +1478,9 @@ final class WasmExprCompiler {
 			// The printer's accessibility question (CLHS 22.1.3.3.1), answered from
 			// the
 			// table baked in at compile time (.kb/pretty-printer.md).
-			case LispNames.SYMBOL_PRINT_BARE_P_INTERNAL ->
-				compileExpansion(LispMacroExpander.expandSymbolPrintBareP(cons, ctx.symbolPrintTable), ctx, tail);
+			case LispNames.SYMBOL_PRINT_BARE_P_INTERNAL -> compileExpansion(
+					LispMacroExpander.expandSymbolPrintBareP(cons, ctx.symbolPrintTable, ctx.functions::containsKey),
+					ctx, tail);
 			case LispNames.HOME_SPELLING_INTERNAL -> compileExpansion(((LispCons) cons.cdr()).car(), ctx, tail);
 			case LispNames.SYMBOL_PRINT_PREFIX_INTERNAL -> compileExpansion(
 					LispMacroExpander.expandSymbolPrintPrefix(cons, ctx.symbolPrintTable, ctx.functions::containsKey),

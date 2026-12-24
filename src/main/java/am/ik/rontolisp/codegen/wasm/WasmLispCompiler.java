@@ -3676,8 +3676,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		// The printer's accessibility table (.kb/pretty-printer.md), as on the JVM
 		// backend: baked only for a program that can print under a package other than
 		// cl-user.
-		am.ik.rontolisp.SymbolPrintTable symbolPrintTable = LispMacroExpander.printsUnderAPackage(program)
-				&& LispMacroExpander.usesPrintControls(program) ? packageResolver.symbolPrintTable(program) : null;
+		am.ik.rontolisp.SymbolPrintTable symbolPrintTable = am.ik.rontolisp.compiler.CurrentPackageScan
+			.symbolPrintTable(program, packageResolver);
 		// Whether the program ITSELF names a printer-control variable, decided here --
 		// before expandTopLevelDefinitions injects the renderer's defvars, which mention
 		// every one of them.
