@@ -11166,7 +11166,7 @@ public final class WasmLispCompiler implements LispCompiler {
 						this.optimize.prefersSizeOverSpeed(), keyedConstantsBase, staticEnd,
 						globalIndices.getOrDefault(LispNames.MV_SPILL, -1), runtimeFunctions(functions),
 						valueDispatchers(tablesValues ? ladders : List.of(), hostImports.size(), valueNumbers),
-						arrayKindsAsked, searches);
+						arrayKindsAsked, searches, operandOpGlobalIndex >= 0 ? FUNC_NTHCDR_STEP : FUNC_CDR);
 			}
 			else if (funcSizeNames != null) {
 				dumpFuncSizes(coreModule, funcSizeNames, hostImports.size(),
@@ -11261,7 +11261,7 @@ public final class WasmLispCompiler implements LispCompiler {
 					this.optimize.prefersSizeOverSpeed(), keyedConstantsBase, staticEnd,
 					globalIndices.getOrDefault(LispNames.MV_SPILL, -1), runtimeFunctions(functions),
 					valueDispatchers(tablesValues ? ladders : List.of(), hostImports.size(), valueNumbers),
-					arrayKindsAsked, searches);
+					arrayKindsAsked, searches, operandOpGlobalIndex >= 0 ? FUNC_NTHCDR_STEP : FUNC_CDR);
 			// The glue was built before the shake decided the hooks: it may call only the
 			// ones that survived.
 			HostGlueEmitter.Surface surface = this.hostGlue;
@@ -11805,7 +11805,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			int importShift, java.util.function.IntPredicate literalGlobals, boolean packData, boolean prefersSize,
 			int keyedConstantsBase, int keyedConstantsEnd, int mvSpillGlobal, java.util.function.IntPredicate runtime,
 			ValueDispatchers dispatchers, WasmArrayKind.Asked arrayKinds,
-			Map<Integer, am.ik.wasm.WasmRefTypeFolder.Search> searches) {
+			Map<Integer, am.ik.wasm.WasmRefTypeFolder.Search> searches, int nthcdrStep) {
 		// The functions the module has as the passes below receive it: one past them is a
 		// function a pass made.
 		int emitted = am.ik.wasm.WasmSections.functionCount(coreModule);
@@ -11852,6 +11852,13 @@ public final class WasmLispCompiler implements LispCompiler {
 			catch (java.io.IOException ex) {
 				throw new java.io.UncheckedIOException(ex);
 			}
+		}
+		// At the size level the steps of an nthcdr by a literal count are a call of the
+		// walk in a module that has it anyway (.kb/cons-access-runtime.md): in front of
+		// the fold, which fits a body to what its callers hand it.
+		if (prefersSize) {
+			coreModule = am.ik.wasm.WasmRepeatedCalls.count(coreModule, nthcdrStep + importShift,
+					FUNC_NTHCDR + importShift);
 		}
 		// A literal's global is assigned by the start function, _lit_init, before any
 		// body reads it: the fold takes the string it holds for what a read answers. And
