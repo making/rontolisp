@@ -354,14 +354,15 @@ final class WasmComponentImportCompiler {
 	private static final List<String> WAITABLE_FIELDS = List.of(FIELD_WAITABLE_SET_NEW, FIELD_WAITABLE_SET_WAIT,
 			FIELD_WAITABLE_SET_DROP, FIELD_WAITABLE_JOIN, FIELD_SUBTASK_DROP);
 
-	/**
-	 * The waitable builtin fields an interface binds, in emission order: a write by a
-	 * function that cannot await gives the host turns.
-	 * @param imported the interface's import
-	 * @return the fields
-	 */
-	static List<String> waitableFields(Import imported) {
-		if (imported.asyncs().stream().noneMatch(async -> async.op() == AsyncOp.WRITE_PLACE)) {
+	// The waitable builtin fields an interface binds, in emission order: async calls
+	// await through the waitable-set, and the async (non-blocking) stream/future built-in
+	// wrappers park on it when BLOCKED; a write by a function that cannot await gives the
+	// host turns.
+	private static List<String> waitableFields(List<Async> asyncs, List<AsyncCall> calls) {
+		if (asyncs.isEmpty() && calls.isEmpty()) {
+			return List.of();
+		}
+		if (asyncs.stream().noneMatch(async -> async.op() == AsyncOp.WRITE_PLACE)) {
 			return WAITABLE_FIELDS;
 		}
 		List<String> fields = new ArrayList<>(WAITABLE_FIELDS);
@@ -392,9 +393,9 @@ final class WasmComponentImportCompiler {
 	// (serve's handle) imports under its own pseudo-module: the per-task context slot
 	// (slot 0 = the task id; wasmtime 46 validates the context immediate to 0, so the
 	// waitable-set handle lives in the task record instead of a second slot), the
-	// intra-component u64 doorbell stream (the cross-task wakeup primitive) and its
-	// own waitable-set new/join pair (independent of any WIT interface's trio, so a
-	// module whose only interface binds no async calls can still run callback tasks).
+	// intra-component u64 doorbell stream (the cross-task wakeup primitive) and a
+	// waitable-set new/join pair (an interface's where one binds the trio; a module
+	// whose only interface binds no async calls can still run callback tasks).
 	static final String SCHED_MODULE = "$sched";
 
 	static final String FIELD_CONTEXT_GET_0 = "[context-get-0]";
@@ -414,6 +415,17 @@ final class WasmComponentImportCompiler {
 	/** The scheduler builtin fields, in emission order. */
 	static final List<String> SCHED_FIELDS = List.of(FIELD_CONTEXT_GET_0, FIELD_CONTEXT_SET_0, FIELD_DOORBELL_NEW,
 			FIELD_DOORBELL_READ, FIELD_DOORBELL_WRITE, FIELD_SCHED_SET_NEW, FIELD_SCHED_JOIN);
+
+	/**
+	 * The waitable builtin a scheduler builtin is, or the field itself for the others.
+	 */
+	static String waitableOf(String schedField) {
+		return switch (schedField) {
+			case FIELD_SCHED_SET_NEW -> FIELD_WAITABLE_SET_NEW;
+			case FIELD_SCHED_JOIN -> FIELD_WAITABLE_JOIN;
+			default -> schedField;
+		};
+	}
 
 	/** The core signature of a scheduler builtin (host-verified on wasmtime 46). */
 	static Type[] schedParamTypes(String field) {
@@ -498,11 +510,38 @@ final class WasmComponentImportCompiler {
 	 * @param asyncs the stream and future built-ins the program binds
 	 * @param calls the async funcs the program binds
 	 * @param taskReturns the task-return built-ins the program binds
+	 * @param waitables the fields of the waitable built-ins its asyncs and calls wait
+	 * through
 	 * @param exportUses what the world's exports name of the interface: an interface the
 	 * program binds nothing of is imported for that alone
 	 */
 	record Import(String ifaceId, WitItem.InterfaceDef iface, WitResolver resolver, List<Decl> decls, List<Drop> drops,
-			List<Async> asyncs, List<AsyncCall> calls, List<TaskReturn> taskReturns, ExportUses exportUses) {
+			List<Async> asyncs, List<AsyncCall> calls, List<TaskReturn> taskReturns, List<String> waitables,
+			ExportUses exportUses) {
+
+		Import(String ifaceId, WitItem.InterfaceDef iface, WitResolver resolver, List<Decl> decls, List<Drop> drops,
+				List<Async> asyncs, List<AsyncCall> calls, List<TaskReturn> taskReturns, ExportUses exportUses) {
+			this(ifaceId, iface, resolver, decls, drops, asyncs, calls, taskReturns, waitableFields(asyncs, calls),
+					exportUses);
+		}
+
+		/**
+		 * This import with the members of the given fields alone: what the component
+		 * wires of it for a core module importing those.
+		 * @param fields the fields the core module imports from the interface
+		 * @return the narrowed import
+		 */
+		Import narrowedTo(java.util.Set<String> fields) {
+			return new Import(ifaceId(), iface(), resolver(), named(decls(), Decl::field, fields),
+					named(drops(), Drop::field, fields), named(asyncs(), Async::field, fields),
+					named(calls(), AsyncCall::field, fields), named(taskReturns(), TaskReturn::field, fields),
+					named(waitables(), field -> field, fields), exportUses());
+		}
+
+		private static <T> List<T> named(List<T> all, java.util.function.Function<T, String> key,
+				java.util.Set<String> fields) {
+			return all.stream().filter(item -> fields.contains(key.apply(item))).toList();
+		}
 
 		/**
 		 * The bound functions the component instance declares: the first binding of each

@@ -399,10 +399,10 @@ because the stream's chunks are the upstream's octets and nothing decodes them
 on the way through, the relay is byte-exact: an image comes out as the image
 that went in.
 
-On the WASI component backend the outgoing-request machinery rides along in
-the same component — serve and serve+fetch are one component shape, importing
-`wasi:http/client@0.3.0`, which `wasmtime serve` provides by default (no
-`-S http=y` needed):
+On the WASI component backend the outgoing request leaves from the same
+component: a handler that fetches imports `wasi:http/client@0.3.0` beside what
+every handler does, and `wasmtime serve` provides it by default (no `-S http=y`
+needed):
 
 ```console
 $ rontolisp proxy.lisp -o proxy.wasm --component

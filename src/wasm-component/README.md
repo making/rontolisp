@@ -178,12 +178,11 @@ makes the pruner's oracle, the test resource `import-block-no-stat.bin`: the sam
 from `core.wat` without its `stat`, `stat-at`, `set-times-at` and `set-times` imports, which
 `ComponentImportBlockTest` requires a prune of `import-block.bin` to reproduce.
 
-The BASE block's instance / type indices are no longer constants anywhere: `WasmComponentBuilder`
+The blocks' instance / type indices are no longer constants anywhere: `WasmComponentBuilder`
 parses the blob (`am.ik.wasm.ComponentImportBlock`) and reads them back, so editing `uni.wit`
-needs no re-derivation there. What still has to match the blob is the per-lowered-function
-canonical options (memory / realloc / utf8) and the member names in
-`WasmComponentBuilder.BLOCK_FUNCS`; the SERVE block's constants
-(`WasmServeComponentBuilder`, NARROW / WIDE) are still hand-derived from a `wasm-tools dump`.
+or `uni-http-server.wit` needs no re-derivation there. What still has to match the blob is the
+per-lowered-function canonical options (memory / realloc / utf8) and the member names in
+`WasmComponentBuilder.BLOCK_FUNCS`.
 After changing `uni.wit` / `core.wat`, re-run `regen.sh` and the test suite. Validate end to
 end with:
 
@@ -315,7 +314,7 @@ stream/future built-ins (the base `adapter.wat`'s cli path), a zero environment 
 world). The `environ_*` pair is unreachable from Lisp: a serve program calling
 `uiop:getenv` binds `wasi:cli/environment@0.3.0` itself through `environment.lisp` (an
 appended user import, since the service world declares no such interface), so the stub
-stays only because the core's twelve preview1 import slots are index-pinned. Off serve the
+stays only because the core's preview1 import slots are index-pinned. Off serve the
 same library binds the interface FROM the base block, which already declares it, leaving
 `adapter.wat`'s environ decode equally unreachable (`../../.kb/time-environment-builtins.md`).
 
@@ -324,17 +323,17 @@ same library binds the interface FROM the base block, which already declares it,
 the alias-derived built-ins, `canon task.return`, the waitable-set builtins), and lifts
 the core's `handle` export as a **callback async** function
 (`async func(request: own<request>) -> result<own<response>, error-code>`, canonical
-options `memory`/`utf8`/`async`/`callback` against the bridge's stub callback): the core
-signature is `[i32] -> [i32 packed-code]` (always `EXIT`) and the response is
+options `memory`/`utf8`/`async`/`callback` against the core's `async_cb`): the core
+signature is `[i32] -> [i32 packed-code]` and the response is
 delivered mid-task through the task-return built-in — 0.3's replacement for 0.2's
 `response-outparam.set`-before-body — after which the body write rendezvouses with the
 host's eager read. The exported function type is built over the block's NAMED
-request/response/error-code aliases (component types 2/3/4): the component-model export
+request/response/error-code aliases: the component-model export
 rule forbids anonymous structural types in an exported signature. The block declares
-import instances 0-8 (`clocks/types` -- dependency-hoisted by `wait-for`'s `duration` --
+`clocks/types` (dependency-hoisted by `wait-for`'s `duration`),
 `http/types`, `http/client`, `random`, `system-clock`, `monotonic-clock`, `cli/types`,
-`stdout`, `stderr`) and the first free component type is 15; re-derive from a fresh
-`wasm-tools dump` after changing `uni-http-server.wit` or `core-http-server.wat`.
+`stdout` and `stderr`; a component imports of them what its core module reaches (see
+"Pruning").
 Details: `../../.kb/fetch-http.md`.
 
 ## Pruning (`--optimize`)
@@ -343,14 +342,18 @@ With `--optimize` the wrapper is no longer fixed cost. The compiled core module'
 `wasi_snapshot_preview1` imports narrow the adapter (`WasmExports.retain` +
 `WasmTreeShaker.shake`), the shaken adapter's surviving `"w"` imports narrow the lowerings and
 component types the wrapper emits, and `ComponentImportBlock.prune` cuts this directory's
-`import-block.bin` down to the members those bind -- whole interfaces, and inside an
+`import-block.bin` (a served component's `import-block-http-server.bin`, its adapter the
+bridge) down to the members those bind -- whole interfaces, and inside an
 interface the functions and types nothing reaches -- renumbering the survivors.
-`(print "Hello World!")` ends up importing `wasi:cli/{types,stdout,stderr}` only.
+`(print "Hello World!")` ends up importing `wasi:cli/{types,stdout}` only. Last,
+`am.ik.wasm.ComponentCoreNames` shortens the names the core modules are wired together by, so
+`wasm-tools print` of a component shows this directory's names only under `--optimize=off`.
 
 Two things to know when editing `adapter.wat`:
 
 - **a new `"w"` import needs a matching `W_MEMBERS` entry** in `WasmComponentBuilder`, or the
-  build throws by name (the wiring table and the adapter are checked against each other);
+  build throws by name (the wiring table and the adapter are checked against each other); the
+  serve bridge names its imports from the same table;
 - **the fd-polymorphic shims are split on purpose.** `$fd_write` dispatches on a runtime fd, so
   a call graph reaches the filesystem from any printing program; the narrow `$fd_write_stdio` /
   `$fd_read_stdin` exist so the wrapper can pick the implementation that provably cannot. Keep

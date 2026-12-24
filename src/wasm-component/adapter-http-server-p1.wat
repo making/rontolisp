@@ -54,7 +54,7 @@
 (module
   (import "mem" "memory" (memory (;0;) 16))
   ;; Lowered wasi 0.3 functions + async built-ins (grouped under "w" by the builder).
-  (import "w" "rand-u64" (func $rand_u64 (result i64)))
+  (import "w" "get-random-u64" (func $rand_u64 (result i64)))
   (import "w" "sys-now" (func $sys_now (param i32)))
   (import "w" "mono-now" (func $mono_now (result i64)))
   (import "w" "stdout-write" (func $stdout_write (param i32) (result i32)))
@@ -78,6 +78,10 @@
   ;; Parks the task until the given handle reports its completion event; returns the
   ;; event payload. Legal from the callback-lifted handle task under base
   ;; component-model-async.
+  ;;
+  ;; SINGLE-TASK BY DESIGN: this bridge keeps ONE cached waitable-set and fixed scratch
+  ;; cells, so do NOT generalize it to the core's per-task waitable-sets / context slots /
+  ;; doorbells.
   (func $await_waitable (param $h i32) (result i32)
     (call $w_join (local.get $h) (call $ensure_ws))
     (block $got
@@ -100,18 +104,6 @@
     (if (i32.eq (local.get $ret) (i32.const -1))
       (then (local.set $ret (call $await_waitable (local.get $f)))))
     (local.get $ret))
-
-  ;; UNUSED since the real serve callback landed: the handle export is now lifted
-  ;; against the CORE's own async_cb (the generated _async_cb runtime function), and a
-  ;; pending handler returns WAIT to the host instead of blocking. This stub export
-  ;; stays only so the compiled blob does not need regenerating; nothing aliases it.
-  ;;
-  ;; SINGLE-TASK BY DESIGN otherwise: this bridge keeps ONE cached waitable-set and
-  ;; fixed scratch cells; $await_waitable's park is legal from the callback task
-  ;; (base component-model-async), so do NOT generalize it to the core's per-task
-  ;; waitable-sets / context slots / doorbells.
-  (func $async_cb (export "async_cb") (param i32 i32 i32) (result i32)
-    unreachable)
 
   ;; fd_write(fd, iov, cnt, nwritten) -> errno. fd 1/2 only; one stream per call, every
   ;; iovec pushed through it, EOF by dropping the writable end, then the write future

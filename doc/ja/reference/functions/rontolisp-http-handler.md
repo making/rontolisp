@@ -149,8 +149,8 @@ serve コンポーネントのハンドラ内でも `random`、時刻系の組�
 （`wasmtime serve --env NAME=value` または `-S inherit-env=y`）。
 ファイルストリームは利用できません。
 [`rontolisp:fetch`](rontolisp-fetch.md) もサービング中のハンドラ内で動作します
-— serve と serve+fetch は 1 つのコンポーネント形状で、その
-`wasi:http/client@0.3.0` インポートは `wasmtime serve` がデフォルトで提供します
+— そのコンポーネントは `wasi:http/client@0.3.0` をインポートし、
+`wasmtime serve` はそれをデフォルトで提供します
 — したがってプロキシ型のハンドラも同じ serve コマンドですべてのバックエンドで
 動作します。await するハンドラ（たとえば serve 内の fetch）は非同期関数であり、
 `defun` ではなく

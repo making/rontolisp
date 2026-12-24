@@ -40,6 +40,7 @@ import am.ik.rontolisp.compiler.LispCompiler;
 import am.ik.rontolisp.compiler.OptimizeLevel;
 import am.ik.rontolisp.compiler.SplicedComponentGroups;
 import am.ik.rontolisp.compiler.StrictMathFunction;
+import am.ik.wasm.ComponentCoreNames;
 import am.ik.wasm.ExternalKind;
 import am.ik.wasm.Instruction;
 import am.ik.wasm.Mutability;
@@ -1066,7 +1067,8 @@ public final class NoGcWasmCompiler implements LispCompiler {
 			}
 			this.componentWit = WitEmitter
 				.emitNoGc(printAdapter ? WitEmitter.VARIANT_NOGC_PRINT : WitEmitter.VARIANT_NOGC, lifted, userImports);
-			return NoGcWasmComponentBuilder.build(module, lifted, printAdapter, userImports);
+			byte[] component = NoGcWasmComponentBuilder.build(module, lifted, printAdapter, userImports);
+			return this.optimize.eliminatesDeadCode() ? ComponentCoreNames.shorten(component) : component;
 		}
 		return module;
 	}
@@ -3577,7 +3579,9 @@ public final class NoGcWasmCompiler implements LispCompiler {
 					// import's :string argument points into it.
 					exports.addExport("memory", ExternalKind.MEMORY, 0);
 				}
-				if (mem.hostArena()) {
+				// (a component's host allocates through cabi_realloc and gives nothing
+				// back, so its core exports none of these)
+				if (mem.hostArena() && !this.component) {
 					// The allocator the host reserves its input buffers with -- NOT the
 					// internal __alloc: it holds four bytes back for the [len] header
 					// the export wrapper writes at ptr - 4 -- and the arena API over

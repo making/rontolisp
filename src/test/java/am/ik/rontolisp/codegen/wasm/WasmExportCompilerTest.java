@@ -235,7 +235,7 @@ class WasmExportCompilerTest {
 		List<LispVal> program = LispReader
 			.readAllFromString("(defun shout (s) (string-upcase s)) (rontolisp:wasm-export 'shout :params '(:string)"
 					+ " :returns :string) (print \"hi\")");
-		byte[] component = WasmLispCompiler.builder().component(true).build().compile(program);
+		byte[] component = component(program, OptimizeLevel.NONE);
 		assertThat(containsAscii(component, "__ronto_alloc_mark")).isFalse();
 		assertThat(containsAscii(component, "cabi_post_i32")).isTrue();
 	}
@@ -800,7 +800,7 @@ class WasmExportCompilerTest {
 		List<LispVal> program = LispReader
 			.readAllFromString("(defun sumsq (a b) (* (+ a b) (+ a b))) (rontolisp:wasm-export 'sumsq"
 					+ " :params '(:int :int) :returns :int) (print \"hi\")");
-		byte[] component = WasmLispCompiler.builder().component(true).build().compile(program);
+		byte[] component = component(program, OptimizeLevel.NONE);
 		assertThat(containsAscii(component, "sumsq")).isTrue();
 		assertThat(containsAscii(component, "__ronto_alloc")).isFalse();
 		assertThat(containsAscii(component, "cabi_post_")).isFalse();
@@ -815,9 +815,21 @@ class WasmExportCompilerTest {
 		List<LispVal> program = LispReader
 			.readAllFromString("(defun shout (s) (string-upcase s)) (rontolisp:wasm-export 'shout :params '(:string)"
 					+ " :returns :string) (print \"hi\")");
-		byte[] component = WasmLispCompiler.builder().component(true).build().compile(program);
+		byte[] component = component(program, OptimizeLevel.NONE);
 		assertThat(containsAscii(component, "shout")).isTrue();
-		assertThat(containsAscii(component, "cabi_post_i32")).isTrue();
+		// Nothing outside the component reads what its core modules call each other, so
+		// every other level spells it as short as it goes.
+		byte[] shortened = component(program, OptimizeLevel.DEFAULT);
+		assertThat(containsAscii(shortened, "shout")).isTrue();
+		for (String name : List.of("cabi_post_i32", "cabi_realloc", "wasi_snapshot_preview1", "fd_write",
+				"stdout-write")) {
+			assertThat(containsAscii(component, name)).as(name).isTrue();
+			assertThat(containsAscii(shortened, name)).as(name).isFalse();
+		}
+	}
+
+	private static byte[] component(List<LispVal> program, OptimizeLevel level) {
+		return WasmLispCompiler.builder().component(true).optimize(level).build().compile(program);
 	}
 
 	@Test
@@ -835,7 +847,7 @@ class WasmExportCompilerTest {
 				(rontolisp:wasm-export 'ratio :params '(:string) :returns :float)
 				(rontolisp:wasm-export 'sink :params '(:string) :returns :void)
 				""");
-		byte[] component = WasmLispCompiler.builder().component(true).build().compile(program);
+		byte[] component = component(program, OptimizeLevel.NONE);
 		assertThat(containsAscii(component, "cabi_post_i32")).isTrue();
 		assertThat(containsAscii(component, "cabi_post_f64")).isTrue();
 		assertThat(containsAscii(component, "cabi_post_void")).isTrue();

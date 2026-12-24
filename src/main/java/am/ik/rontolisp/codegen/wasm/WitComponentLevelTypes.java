@@ -19,15 +19,15 @@ import am.ik.wit.WitType;
  * which is what a {@code canon} entry can reference.
  *
  * <p>
- * Value types are declared structurally (the component model compares them structurally),
- * so a {@code variant}/{@code record}/{@code enum} reached from a stream/future payload
- * is re-declared fresh rather than aliased out of the imported instance -- which keeps
- * the derivation independent of what the instance type happened to export. The one
- * exception is a <strong>resource</strong>: it is nominal, so it MUST be projected out of
- * the defining interface's imported instance ({@code alias export}), exactly like the
+ * The component model compares value types structurally, so a
+ * {@code variant}/{@code record}/{@code enum} reached from a stream/future payload is
+ * either aliased out of an imported instance exporting it or declared again, whichever
+ * takes fewer octets ({@code wasi:http/types}' {@code error-code} is some 1,100 to
+ * declare). A <strong>resource</strong> is nominal, so it MUST be projected out of the
+ * defining interface's imported instance ({@code alias export}), exactly like the
  * hand-assembled base adapter block projects {@code error-code}'s owner types. The caller
  * supplies the projection map (shared with the {@code use}-clause and drop projections,
- * so one resource is projected once) and the instance indices.
+ * so one type is projected once) and the instance indices.
  *
  * <p>
  * Entries are accumulated in index order -- an {@code alias} and a {@code type}
@@ -50,6 +50,18 @@ final class WitComponentLevelTypes {
 
 	}
 
+	/**
+	 * A value type an imported instance exports.
+	 *
+	 * @param instance the component instance index
+	 * @param name the name it exports the type under
+	 */
+	record Exported(int instance, String name) {
+	}
+
+	/** The octets of an alias of an instance's type, besides its name. */
+	private static final int ALIAS_OCTETS = 4;
+
 	private record Entry(int section, byte[] bytes) {
 	}
 
@@ -59,18 +71,31 @@ final class WitComponentLevelTypes {
 	// import of one component build, so one shape is declared once.
 	private final Map<String, Integer> memo = new LinkedHashMap<>();
 
-	// "<owner iface id>#<resource>" -> the projected component type index. SHARED with
-	// the caller's use-clause/drop projections: a resource is nominal, so everything in
-	// this component must point at the one projection.
+	// "<owner iface id>#<type>" -> the projected component type index. SHARED with the
+	// caller's use-clause/drop projections: a resource is nominal, so everything in this
+	// component must point at the one projection.
 	private final Map<String, Integer> outerOf;
+
+	private final Map<String, Exported> exported;
 
 	private final Instances instances;
 
 	private int nextType;
 
-	WitComponentLevelTypes(int nextType, Map<String, Integer> outerOf, Instances instances) {
+	/**
+	 * Creates a deriver.
+	 * @param nextType the first free component type index
+	 * @param outerOf the types projected so far, by {@code <owner iface id>#<type>},
+	 * extended by what is derived here
+	 * @param exported the value types the imported instances export, by
+	 * {@code <owner iface id>#<type>}
+	 * @param instances the imported instances
+	 */
+	WitComponentLevelTypes(int nextType, Map<String, Integer> outerOf, Map<String, Exported> exported,
+			Instances instances) {
 		this.nextType = nextType;
 		this.outerOf = outerOf;
+		this.exported = exported;
 		this.instances = instances;
 	}
 
@@ -145,28 +170,31 @@ final class WitComponentLevelTypes {
 						int resource = resourceIndex(resolver, abi, named.name());
 						yield memoized("own:" + resource, () -> ComponentWriter.definedOwn(resource));
 					}
-					case WitItem.RecordDef record -> memoized("named:" + id, () -> {
-						List<String> names = new ArrayList<>();
-						List<byte[]> types = new ArrayList<>();
-						for (WitItem.Field field : record.fields()) {
-							names.add(field.name());
-							types.add(valType(resolver, in, field.type()));
-						}
-						return ComponentWriter.definedRecordOf(names, types);
-					});
-					case WitItem.VariantDef variant -> memoized("named:" + id, () -> {
-						List<String> names = new ArrayList<>();
-						List<byte @org.jspecify.annotations.Nullable []> payloads = new ArrayList<>();
-						for (WitItem.Case c : variant.cases()) {
-							names.add(c.name());
-							payloads.add(c.payload() == null ? null : valType(resolver, in, c.payload()));
-						}
-						return ComponentWriter.definedVariantOf(names, payloads);
-					});
-					case WitItem.EnumDef en -> memoized("named:" + id,
+					case WitItem.RecordDef record ->
+						named(id, record.fields().stream().map(WitItem.Field::name), () -> {
+							List<String> names = new ArrayList<>();
+							List<byte[]> types = new ArrayList<>();
+							for (WitItem.Field field : record.fields()) {
+								names.add(field.name());
+								types.add(valType(resolver, in, field.type()));
+							}
+							return ComponentWriter.definedRecordOf(names, types);
+						});
+					case WitItem.VariantDef variant ->
+						named(id, variant.cases().stream().map(WitItem.Case::name), () -> {
+							List<String> names = new ArrayList<>();
+							List<byte @org.jspecify.annotations.Nullable []> payloads = new ArrayList<>();
+							for (WitItem.Case c : variant.cases()) {
+								names.add(c.name());
+								payloads.add(c.payload() == null ? null : valType(resolver, in, c.payload()));
+							}
+							return ComponentWriter.definedVariantOf(names, payloads);
+						});
+					case WitItem.EnumDef en -> named(id, en.cases().stream().map(WitItem.Case::name),
 							() -> ComponentWriter.definedEnumOf(en.cases().stream().map(WitItem.Case::name).toList()));
-					case WitItem.FlagsDef flags -> memoized("named:" + id, () -> ComponentWriter
-						.definedFlagsOf(flags.cases().stream().map(WitItem.Case::name).toList()));
+					case WitItem.FlagsDef flags ->
+						named(id, flags.cases().stream().map(WitItem.Case::name), () -> ComponentWriter
+							.definedFlagsOf(flags.cases().stream().map(WitItem.Case::name).toList()));
 					default -> throw new UnsupportedOperationException(
 							"the WIT type '" + named.name() + "' has no component-level type");
 				};
@@ -302,6 +330,29 @@ final class WitComponentLevelTypes {
 		return index;
 	}
 
+	// A named value type: the one projected already, else an alias of the one an imported
+	// instance exports, else declared here -- as it is where its member names, a length
+	// octet each, take no more than the alias.
+	private int named(String id, java.util.stream.Stream<String> members, java.util.function.Supplier<byte[]> encode) {
+		Integer projected = this.outerOf.get(id);
+		if (projected != null) {
+			return projected;
+		}
+		Exported export = this.exported.get(id);
+		if (export == null
+				|| members.mapToInt(name -> 1 + name.length()).sum() <= ALIAS_OCTETS + export.name().length()) {
+			return memoized("named:" + id, encode);
+		}
+		return projected(id, export.instance(), export.name());
+	}
+
+	private int projected(String id, int instance, String name) {
+		this.pending.add(new Entry(ComponentWriter.SEC_ALIAS, ComponentWriter.aliasInstanceType(instance, name)));
+		int index = this.nextType++;
+		this.outerOf.put(id, index);
+		return index;
+	}
+
 	// The projected component type index of a resource, BY THE NAME THE GIVEN SCOPE
 	// CALLS IT; projects it out of the defining interface's imported instance on first
 	// use (SEC_ALIAS also consumes a type index).
@@ -316,11 +367,7 @@ final class WitComponentLevelTypes {
 		if (existing != null) {
 			return existing;
 		}
-		int instance = this.instances.indexOf(ownerId);
-		this.pending.add(new Entry(ComponentWriter.SEC_ALIAS, ComponentWriter.aliasInstanceType(instance, def.name())));
-		int index = this.nextType++;
-		this.outerOf.put(key, index);
-		return index;
+		return projected(key, this.instances.indexOf(ownerId), def.name());
 	}
 
 	private static String nominalId(WitResolver resolver, WitResolver.Owned owned) {

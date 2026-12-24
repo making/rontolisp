@@ -88,7 +88,7 @@ class QuantizedMatrixTest {
 				+ " (typep *m* 'rontolisp:quantized-matrix) (typep *m* 'quantized-matrix) (type-of *m*)"
 				+ " (rontolisp:quantized-matrix-p #f(1.0)) (typep 3 'rontolisp:quantized-matrix))"))
 			.isEqualTo("(NIL NIL NIL T 96 T T QUANTIZED-MATRIX NIL NIL)");
-		assertThatThrownBy(() -> eval(program + "(length *m*)")).hasMessageContaining("not a sequence");
+		assertThatThrownBy(() -> eval(program + "(length *m*)")).hasMessageContaining("is not of type SEQUENCE");
 		assertThat(eval("(rontolisp:make-quantized-matrix 'q8-0 32)")).isEqualTo("#<quantized-matrix q8-0 (32)>");
 		assertThat(eval("(array-dimensions (rontolisp:make-quantized-matrix :q8-0 96))")).isEqualTo("(96)");
 		assertThat(eval("(array-element-type (rontolisp:make-quantized-matrix 'rontolisp:q8-0 '(1 32)))"))

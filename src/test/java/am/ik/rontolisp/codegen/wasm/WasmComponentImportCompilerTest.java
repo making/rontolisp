@@ -16,6 +16,7 @@ import am.ik.rontolisp.compiler.WitImportDirective;
 import am.ik.rontolisp.reader.LispReader;
 import am.ik.wasm.ComponentWriter;
 import am.ik.wasm.Type;
+import am.ik.wasm.WasmImports;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.api.io.TempDir;
@@ -103,10 +104,21 @@ class WasmComponentImportCompilerTest {
 		return compileForms(LispReader.readAllFromString(source));
 	}
 
+	// The same path at the level whose core modules keep the names the wiring is written
+	// with: every other level shortens them (ComponentCoreNames).
+	private static byte[] compileNamedComponent(String source) {
+		return compileForms(LispReader.readAllFromString(source), OptimizeLevel.NONE);
+	}
+
 	// The same path, from forms a directive lowered rather than from source text.
 	private static byte[] compileForms(List<LispVal> forms) {
+		return compileForms(forms, OptimizeLevel.DEFAULT);
+	}
+
+	private static byte[] compileForms(List<LispVal> forms, OptimizeLevel level) {
 		return WasmLispCompiler.builder()
 			.component(true)
+			.optimize(level)
 			.build()
 			.compile(am.ik.rontolisp.eval.WitLibrary.process(forms));
 	}
@@ -251,14 +263,17 @@ class WasmComponentImportCompilerTest {
 		return payload[payload.length - 1];
 	}
 
-	// The keyvalue program the component tests compile: one interface, two bound members,
-	// and (unlike the tokens/bag pair below) nothing used from another interface.
-	private static byte[] keyvalueComponent() {
-		return compileComponent("(defpackage kv (:use cl) (:shadow \"OPEN\") (:export \"OPEN\"))\n"
-				+ importForm("wasi:keyvalue/store@0.2.0-draft", KV_WIT, "(\"open\" \"KV::%OPEN\")",
-						"(\"bucket-get\" \"KV::%BUCKET-GET\")")
-				+ "(defun kv:open (identifier) (rontolisp::%wit-result (kv::%open identifier)))\n"
-				+ "(print (kv:open \"\"))\n");
+	// The keyvalue program the component tests compile: one interface, two bound members
+	// of which one is called, and (unlike the tokens/bag pair below) nothing used from
+	// another interface.
+	private static byte[] keyvalueComponent(OptimizeLevel level) {
+		return compileForms(
+				LispReader.readAllFromString("(defpackage kv (:use cl) (:shadow \"OPEN\") (:export \"OPEN\"))\n"
+						+ importForm("wasi:keyvalue/store@0.2.0-draft", KV_WIT, "(\"open\" \"KV::%OPEN\")",
+								"(\"bucket-get\" \"KV::%BUCKET-GET\")")
+						+ "(defun kv:open (identifier) (rontolisp::%wit-result (kv::%open identifier)))\n"
+						+ "(print (kv:open \"\"))\n"),
+				level);
 	}
 
 	// A program over the tokens/bag pair, with the two %component-import forms written in
@@ -273,12 +288,13 @@ class WasmComponentImportCompilerTest {
 
 	// A program that binds the `token` resource's DROP -- the one binding WIT declares no
 	// function for -- alongside one of its methods.
-	private static byte[] tokensDropComponent() {
-		return compileComponent(
-				"(defpackage tk (:use cl) (:export \"TOKEN-VALUE\" \"TOKEN-DROP\"))\n"
+	private static byte[] tokensDropComponent(OptimizeLevel level) {
+		return compileForms(
+				LispReader.readAllFromString("(defpackage tk (:use cl) (:export \"TOKEN-VALUE\" \"TOKEN-DROP\"))\n"
 						+ importForm(TOKENS_ID, TOKENS_WIT, "(\"token-value\" \"TK:TOKEN-VALUE\")",
 								"(:drop \"token\" \"TK:TOKEN-DROP\")")
-						+ "(print (tk:token-value 1))\n(tk:token-drop 1)\n");
+						+ "(print (tk:token-value 1))\n(tk:token-drop 1)\n"),
+				level);
 	}
 
 	// The same program as the DIRECTIVE lowers it, with and without a call to the drop --
@@ -299,7 +315,7 @@ class WasmComponentImportCompilerTest {
 				TOKENS_WIT, "x.wit", WitExportDirective.Backend.WASM_COMPONENT, java.util.Set.of("token-value"),
 				drop ? java.util.Set.of("token-drop") : java.util.Set.of()));
 		forms.addAll(LispReader.readAllFromString("(print (tk:token-value 1))" + (drop ? "\n(tk:token-drop 1)" : "")));
-		return compileForms(forms);
+		return compileForms(forms, OptimizeLevel.NONE);
 	}
 
 	@Test
@@ -344,12 +360,17 @@ class WasmComponentImportCompilerTest {
 
 	@Test
 	void componentImportsTheInterfaceAndLowersItsFunctions() {
-		byte[] component = keyvalueComponent();
+		byte[] component = keyvalueComponent(OptimizeLevel.NONE);
 		// The component declares the interface as an instance import, and the core module
 		// imports its canonical-ABI function names from it.
 		assertThat(containsAscii(component, "wasi:keyvalue/store@0.2.0-draft")).isTrue();
 		assertThat(containsAscii(component, "[method]bucket.get")).isTrue();
 		assertThat(containsAscii(component, "open")).isTrue();
+		// of a bound member the program never calls, a shaken component declares nothing
+		byte[] shaken = keyvalueComponent(OptimizeLevel.DEFAULT);
+		assertThat(containsAscii(shaken, "wasi:keyvalue/store@0.2.0-draft")).isTrue();
+		assertThat(containsAscii(shaken, "[method]bucket.get")).isFalse();
+		assertThat(containsAscii(shaken, "open")).isTrue();
 	}
 
 	// A keyvalue component binding the given members, with or without (:octets t).
@@ -400,8 +421,8 @@ class WasmComponentImportCompilerTest {
 		assertThat(merged.distinctDecls()).containsExactly(text.decls().get(0));
 		assertThat(merged.distinctDrops()).hasSize(1);
 		WitComponentTypeEncoder.OuterResources none = (owner, resource) -> 0;
-		assertThat(WitComponentTypeEncoder.encode(merged, none, new java.util.LinkedHashSet<>()))
-			.isEqualTo(WitComponentTypeEncoder.encode(text, none, new java.util.LinkedHashSet<>()));
+		assertThat(WitComponentTypeEncoder.encode(merged, none, new java.util.LinkedHashSet<>()).bytes())
+			.isEqualTo(WitComponentTypeEncoder.encode(text, none, new java.util.LinkedHashSet<>()).bytes());
 		// an async func one binding waits on and another starts would be lowered twice,
 		// two functions of one name in the instance type
 		String pull = "package local:x@0.1.0;\n\ninterface s {\n    pull: async func() -> u32;\n}\n";
@@ -455,7 +476,7 @@ class WasmComponentImportCompilerTest {
 			.types()).isEqualTo(1);
 		// Its `bucket` is its own, so the instance type DECLARES the resource rather than
 		// aliasing one in from the enclosing component.
-		List<Section> sections = sections(keyvalueComponent());
+		List<Section> sections = sections(keyvalueComponent(OptimizeLevel.DEFAULT));
 		byte[] instanceType = sections.get(instanceTypeSectionIndex(sections, "wasi:keyvalue/store@0.2.0-draft"))
 			.payload();
 		assertThat(instanceType).containsSequence(ComponentWriter.instanceDeclExportResource("bucket"));
@@ -584,7 +605,7 @@ class WasmComponentImportCompilerTest {
 		String program = "(defpackage sx (:use cl) (:shadow \"READ\") (:export \"READ\" \"FEED\"))\n"
 				+ importForm("local:x/s", streamWit, "(\"read\" \"SX:READ\")", "(\"feed\" \"SX:FEED\")")
 				+ "(sx:feed (sx:read))\n";
-		byte[] component = compileComponent(program);
+		byte[] component = compileNamedComponent(program);
 		assertThat(containsAscii(component, "local:x/s")).isTrue();
 		List<Section> sections = sections(component);
 		byte[] core = coreModule(sections);
@@ -613,7 +634,7 @@ class WasmComponentImportCompilerTest {
 				"(\"read-body\" \"SX:READ-BODY\")", "(\"ready\" \"SX:READY\")");
 		byte[] instanceType = WitComponentTypeEncoder.encode(imported, (ownerId, resource) -> {
 			throw new AssertionError("no foreign resource expected: " + ownerId + "#" + resource);
-		}, new java.util.LinkedHashSet<>());
+		}, new java.util.LinkedHashSet<>()).bytes();
 		// stream<u8> inlines its u8 element -- the exact bytes the base adapter's
 		// stream<u8>
 		// uses.
@@ -1047,7 +1068,7 @@ class WasmComponentImportCompilerTest {
 		// side, by contrast, is an ordinary host import, so the placeholder-ordinal /
 		// WasmImportInjector machinery is reused unchanged. The two sides meet BY NAME
 		// through the synthesized core instance, so their orders are independent.
-		List<Section> sections = sections(tokensDropComponent());
+		List<Section> sections = sections(tokensDropComponent(OptimizeLevel.NONE));
 		int imported = importSectionIndex(sections, TOKENS_ID);
 		int tokensType = importedInstanceTypeIndex(sections, TOKENS_ID);
 		// Right after the one import, in this order: the bound functions' aliases, their
@@ -1110,7 +1131,7 @@ class WasmComponentImportCompilerTest {
 		// core function. Runs where a wasm-tools binary is on PATH (like
 		// WitOracleE2eTest).
 		Path file = tempDir.resolve("token-drop.wasm");
-		Files.write(file, tokensDropComponent());
+		Files.write(file, tokensDropComponent(OptimizeLevel.DEFAULT));
 		Process process = new ProcessBuilder("wasm-tools", "validate", "--features", "all", file.toString())
 			.redirectErrorStream(true)
 			.start();
@@ -1126,7 +1147,7 @@ class WasmComponentImportCompilerTest {
 		// a
 		// component built before drops existed did, which is what the hand-written import
 		// form (the shape the directive emitted then) stands in for here.
-		byte[] preDrops = compileComponent("(defpackage tk (:use cl) (:export \"TOKEN-VALUE\"))\n"
+		byte[] preDrops = compileNamedComponent("(defpackage tk (:use cl) (:export \"TOKEN-VALUE\"))\n"
 				+ importForm(TOKENS_ID, TOKENS_WIT, "(\"token-value\" \"TK:TOKEN-VALUE\")")
 				+ "(print (tk:token-value 1))\n");
 		assertThat(tokensComponentNaming(false)).isEqualTo(preDrops);
@@ -1158,28 +1179,30 @@ class WasmComponentImportCompilerTest {
 			}
 			""";
 
-	private static byte[] asyncHttpComponent() {
-		return compileComponent("(defpackage h (:use cl) (:export fields-get consume body-stream-new body-stream-read"
-				+ " body-stream-write body-stream-drop-readable body-stream-drop-writable body-stream-cancel-read"
-				+ " trailers-future-read trailers-future-write transmit-future-new transmit-future-read))\n"
-				+ importForm(ASYNC_HTTP_ID, ASYNC_HTTP_WIT, "(\"fields-get\" \"H:FIELDS-GET\")",
-						"(\"consume\" \"H:CONSUME\")", "(:async \"body-stream\" \"new\" \"H:BODY-STREAM-NEW\")",
-						"(:async \"body-stream\" \"read\" \"H:BODY-STREAM-READ\")",
-						"(:async \"body-stream\" \"write\" \"H:BODY-STREAM-WRITE\")",
-						"(:async \"body-stream\" \"drop-readable\" \"H:BODY-STREAM-DROP-READABLE\")",
-						"(:async \"body-stream\" \"drop-writable\" \"H:BODY-STREAM-DROP-WRITABLE\")",
-						"(:async \"body-stream\" \"cancel-read\" \"H:BODY-STREAM-CANCEL-READ\")",
-						"(:async \"trailers-future\" \"read\" \"H:TRAILERS-FUTURE-READ\")",
-						"(:async \"trailers-future\" \"write\" \"H:TRAILERS-FUTURE-WRITE\")",
-						"(:async \"transmit-future\" \"new\" \"H:TRANSMIT-FUTURE-NEW\")",
-						"(:async \"transmit-future\" \"read\" \"H:TRANSMIT-FUTURE-READ\")")
-				+ "(let ((ends (h:body-stream-new)))\n" + "  (h:body-stream-write (cdr ends) \"HI\")\n"
-				+ "  (h:body-stream-drop-writable (cdr ends))\n" + "  (print (h:body-stream-read (car ends)))\n"
-				+ "  (print (h:body-stream-cancel-read (car ends)))\n" + "  (h:body-stream-drop-readable (car ends)))\n"
-				+ "(let ((pair (h:consume 1)))\n" + "  (h:trailers-future-write 2 (cons :ok nil))\n"
-				+ "  (print (h:trailers-future-read (car (cdr pair)))))\n"
-				+ "(print (h:transmit-future-read (car (h:transmit-future-new))))\n");
+	private static byte[] asyncHttpComponent(OptimizeLevel level) {
+		return compileForms(LispReader.readAllFromString(ASYNC_HTTP_PROGRAM), level);
 	}
+
+	private static final String ASYNC_HTTP_PROGRAM = "(defpackage h (:use cl) (:export fields-get consume body-stream-new body-stream-read"
+			+ " body-stream-write body-stream-drop-readable body-stream-drop-writable body-stream-cancel-read"
+			+ " trailers-future-read trailers-future-write transmit-future-new transmit-future-read))\n"
+			+ importForm(ASYNC_HTTP_ID, ASYNC_HTTP_WIT, "(\"fields-get\" \"H:FIELDS-GET\")",
+					"(\"consume\" \"H:CONSUME\")", "(:async \"body-stream\" \"new\" \"H:BODY-STREAM-NEW\")",
+					"(:async \"body-stream\" \"read\" \"H:BODY-STREAM-READ\")",
+					"(:async \"body-stream\" \"write\" \"H:BODY-STREAM-WRITE\")",
+					"(:async \"body-stream\" \"drop-readable\" \"H:BODY-STREAM-DROP-READABLE\")",
+					"(:async \"body-stream\" \"drop-writable\" \"H:BODY-STREAM-DROP-WRITABLE\")",
+					"(:async \"body-stream\" \"cancel-read\" \"H:BODY-STREAM-CANCEL-READ\")",
+					"(:async \"trailers-future\" \"read\" \"H:TRAILERS-FUTURE-READ\")",
+					"(:async \"trailers-future\" \"write\" \"H:TRAILERS-FUTURE-WRITE\")",
+					"(:async \"transmit-future\" \"new\" \"H:TRANSMIT-FUTURE-NEW\")",
+					"(:async \"transmit-future\" \"read\" \"H:TRANSMIT-FUTURE-READ\")")
+			+ "(let ((ends (h:body-stream-new)))\n" + "  (h:body-stream-write (cdr ends) \"HI\")\n"
+			+ "  (h:body-stream-drop-writable (cdr ends))\n" + "  (print (h:body-stream-read (car ends)))\n"
+			+ "  (print (h:body-stream-cancel-read (car ends)))\n" + "  (h:body-stream-drop-readable (car ends)))\n"
+			+ "(let ((pair (h:consume 1)))\n" + "  (h:trailers-future-write 2 (cons :ok nil))\n"
+			+ "  (print (h:trailers-future-read (car (cdr pair)))))\n"
+			+ "(print (h:transmit-future-read (car (h:transmit-future-new))))\n";
 
 	@Test
 	void asyncBuiltInsCompileAsCoreImportsTypedByDerivedComponentTypes() {
@@ -1190,7 +1213,7 @@ class WasmComponentImportCompilerTest {
 		// instance, and its canon is typed by a component-level type DERIVED from the
 		// WIT (the stream<u8> declaration is byte-identical to the hand-assembled base
 		// adapter's own).
-		byte[] component = asyncHttpComponent();
+		byte[] component = asyncHttpComponent(OptimizeLevel.NONE);
 		byte[] core = coreModule(sections(component));
 		for (String field : new String[] { "[async-new]body-stream", "[async-read]body-stream",
 				"[async-write]body-stream", "[async-drop-readable]body-stream", "[async-drop-writable]body-stream",
@@ -1201,10 +1224,13 @@ class WasmComponentImportCompilerTest {
 		}
 		// A stream's cancel-read binds too, but outside asyncMode a read parks until it
 		// completes and never stays in flight, so the wrapper answers nil without the
-		// built-in: the core module keeps no import of it (the asyncMode withdrawal runs
-		// in
+		// built-in: the core module imports what it does without the call (the asyncMode
+		// withdrawal runs in
 		// WasmLispCompilerIntegrationTest#componentTcpReadDeadlineListenProbeAndWithdrawnReads).
-		assertThat(containsBytes(core, coreFuncImport(ASYNC_HTTP_ID, "[async-cancel-read]body-stream"))).isFalse();
+		String uncancelled = ASYNC_HTTP_PROGRAM.replace("(h:body-stream-cancel-read (car ends))", "nil");
+		assertThat(uncancelled).isNotEqualTo(ASYNC_HTTP_PROGRAM);
+		assertThat(WasmImports.of(coreModule(sections(asyncHttpComponent(OptimizeLevel.DEFAULT)))))
+			.hasSameSizeAs(WasmImports.of(coreModule(sections(compileComponent(uncancelled)))));
 		assertThat(containsBytes(component, ComponentWriter.definedStream(ComponentWriter.VT_U8))).isTrue();
 		// The trailers future's payload chain re-declares the error-code enum
 		// structurally at component level (value types are structural; only the fields
@@ -1219,7 +1245,7 @@ class WasmComponentImportCompilerTest {
 		// projection can only link against a name the instance type exports, so the
 		// async machinery must force the `fields` declaration exactly as a drop does --
 		// a bound function reaching it is not required.
-		byte[] component = compileComponent("(defpackage h (:use cl) (:export \"TRAILERS-FUTURE-READ\"))\n"
+		byte[] component = compileNamedComponent("(defpackage h (:use cl) (:export \"TRAILERS-FUTURE-READ\"))\n"
 				+ importForm(ASYNC_HTTP_ID, ASYNC_HTTP_WIT,
 						"(:async \"trailers-future\" \"read\" \"H:TRAILERS-FUTURE-READ\")")
 				+ "(print (h:trailers-future-read 1))\n");
@@ -1238,7 +1264,7 @@ class WasmComponentImportCompilerTest {
 		// stream/future types, the projected resource, the canon encodings and every
 		// shifted downstream index must all hold together for the component to validate.
 		Path file = tempDir.resolve("async-http.wasm");
-		Files.write(file, asyncHttpComponent());
+		Files.write(file, asyncHttpComponent(OptimizeLevel.DEFAULT));
 		Process process = new ProcessBuilder("wasm-tools", "validate", "--features", "all", file.toString())
 			.redirectErrorStream(true)
 			.start();
@@ -1254,7 +1280,7 @@ class WasmComponentImportCompilerTest {
 		// resource out of this instance, and an instance can only be projected from for a
 		// name it EXPORTS. It also makes such an import legal at all, since an interface
 		// whose functions the program never calls is otherwise dead weight.
-		byte[] component = compileComponent("(defpackage tk (:use cl) (:export \"TOKEN-DROP\"))\n"
+		byte[] component = compileNamedComponent("(defpackage tk (:use cl) (:export \"TOKEN-DROP\"))\n"
 				+ importForm(TOKENS_ID, TOKENS_WIT, "(:drop \"token\" \"TK:TOKEN-DROP\")") + "(tk:token-drop 1)\n");
 		List<Section> sections = sections(component);
 		assertThat(sections.get(instanceTypeSectionIndex(sections, TOKENS_ID)).payload()).isEqualTo(ComponentWriter.vec(
