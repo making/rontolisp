@@ -30,10 +30,10 @@ import am.ik.wasm.WasmWriter;
  * <p>
  * It answers {@code null} -- "declined" -- for a buffer that is not a rank-1 character
  * vector holding its own elements (a string view, a displaced view and an immutable
- * string all decline) or a stream that is not a WASI fd (a negative i31 is a string
- * stream), which sends the expansion down its per-character loop exactly as before.
- * {@code start} / {@code end} are i31s or nil (0 / the buffer's length); a range outside
- * the buffer declines rather than trapping, so the loop signals exactly as it did.
+ * string all decline) or a stream that is not a WASI fd (a string stream), which sends
+ * the expansion down its per-character loop exactly as before. {@code start} /
+ * {@code end} are i31s or nil (0 / the buffer's length); a range outside the buffer
+ * declines rather than trapping, so the loop signals exactly as it did.
  */
 final class WasmCharIoRuntimeBuilder {
 
@@ -141,19 +141,11 @@ final class WasmCharIoRuntimeBuilder {
 		w.write(Instruction.I32_OR);
 		w.write(Instruction.BR_IF, 0);
 
-		// --- the stream: an i31 fd (a negative one is a string stream: declined), or
-		// the standard-stream designator (fd 0) --------------------------------------
-		getLocal(w, STREAM);
-		refTest(w, Type.I31.code());
-		w.write(Instruction.IF, 0x40);
-		getLocal(w, STREAM);
-		refCast(w, Type.I31.code());
-		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
+		// --- the stream: an i31 fd, or the standard-stream designator (fd 0); a string
+		// stream declines -------------------------------------------------------------
+		WasmStringStreamRuntimeBuilder.emitDeclineStringStream(w, STREAM);
+		WasmStringStreamRuntimeBuilder.emitDescriptor(w, STREAM, 0);
 		setLocal(w, FD);
-		w.write(Instruction.ELSE);
-		i32(w, 0);
-		setLocal(w, FD);
-		w.write(Instruction.END);
 		getLocal(w, FD);
 		i32(w, 0);
 		w.write(Instruction.I32_LT_S);

@@ -618,7 +618,7 @@ final class WasmReadRuntimeBuilder {
 		return refNullStub();
 	}
 
-	static byte[] buildReadStub() {
+	static byte[] buildReadStrStub() {
 		return refNullStub();
 	}
 
@@ -3821,6 +3821,59 @@ final class WasmReadRuntimeBuilder {
 		call(w, WasmLispCompiler.FUNC_RAT_NEW);
 		w.write(Instruction.RETURN);
 		end(w); // bail-out block
+	}
+
+	// === _read_str(str) -> the first datum of the text ===
+
+	/**
+	 * Builds the {@code _read_str(str)} function body, {@code read-from-string}'s parse:
+	 * points the reader's cursor and end at the string's text and parses one datum. The
+	 * bytes are staged at {@code HEAP_PTR} and the staging is RESERVED for the parse, so
+	 * the symbols it interns and the strings it builds stack above the text still unread.
+	 * The parse over, the staging is popped, unless a name the intern pool had not seen
+	 * lies above it. The bytes stay as they are until the next allocation, which
+	 * {@code %read-from-string-end} counts on.
+	 * @return the function body bytes (signature
+	 * {@code ((ref null eq)) -> (ref null eq)})
+	 */
+	static byte[] buildReadStrBody() {
+		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
+		WasmWriter w = new WasmWriter(body);
+		// param: STR=0 (ref) ; i32 locals: START=1, TOP=2
+		w.write(1);
+		w.write(2);
+		w.write(Type.I32);
+		final int STR = 0, START = 1, TOP = 2;
+		// start = HEAP_PTR ; top = start + _str_to_mem(str, start), the quotes included
+		loadMem32(w, HEAP);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(START);
+		getLocal(w, STR);
+		getLocal(w, START);
+		WasmEmitHelper.emitStrToMemCall(w);
+		w.write(Instruction.I32_ADD);
+		setLocal(w, TOP);
+		storeMem32(w, CURSOR, () -> {
+			getLocal(w, START);
+			i32(w, 1);
+			w.write(Instruction.I32_ADD);
+		});
+		storeMem32(w, END_ADDR, () -> {
+			getLocal(w, TOP);
+			i32(w, 1);
+			w.write(Instruction.I32_SUB);
+		});
+		storeMem32(w, WasmLispCompiler.READ_FAIL_ADDR, () -> i32(w, 0));
+		storeMem32(w, HEAP, () -> getLocal(w, TOP));
+		call(w, WasmLispCompiler.FUNC_READ_EXPR);
+		loadMem32(w, HEAP);
+		getLocal(w, TOP);
+		w.write(Instruction.I32_EQ);
+		ifVoid(w);
+		storeMem32(w, HEAP, () -> getLocal(w, START));
+		end(w);
+		w.write(Instruction.END);
+		return body.toByteArray();
 	}
 
 	// === _load(path) -> t (builtin) ===

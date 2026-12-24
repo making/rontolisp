@@ -54,8 +54,8 @@ program and its text: the ACCUMULATE was fixed first (`.kb/string-accumulate-cos
   "rank 1". Bytes stage through a 64 KiB block plus four spare bytes reserved at `HEAP_PTR`
   and popped after (the `_open` discipline). Bytes the fd's pushback holds (a peek's, or a
   byte read past a malformed sequence) are read first, a character at a time through
-  `_read_char`, which takes them before the fd. A negative i31
-  (a string input stream) declines, so `with-input-from-string` keeps the element loop there.
+  `_read_char`, which takes them before the fd. A string input stream
+  declines, so `with-input-from-string` keeps the element loop there.
   A program with no `read-sequence` gets a declining STUB body.
 - **A range outside the buffer DECLINES rather than trapping** on every backend, so the loop
   signals exactly the error it always did.
