@@ -152,9 +152,7 @@ All prelude Lisp, so the four backends run ONE definition each.
     (2026-12-25): a lone `merge-pathnames` 9,893 / 4,585 -> 10,537 / 4,859, a lone `pathname-name` and
     `pathname-type` 11,173 / 4,983 -> 7,466 / 3,529, the Worker hello-clack 515,051 / 228,758 ->
     515,138 / 228,744.
-  - Traps: `second` and `third` are an inline `nthcdr` loop at each site on WASM (35-45 bytes;
-    `cadr` / `caddr` are not), and `namestring` over `%path-ns` loses the string type, 2.4 KB in a
-    small program.
+  - Trap: `namestring` over `%path-ns` loses the string type, 2.4 KB in a small program.
 - `wild-pathname-p` reads the same `%pathname-split` and wildcards `%wild-match` uses, so
   predicate and matcher cannot disagree. `enough-namestring` is the INVERSE of
   `merge-pathnames` and answers a STRING. `host-namestring` is `""`, written

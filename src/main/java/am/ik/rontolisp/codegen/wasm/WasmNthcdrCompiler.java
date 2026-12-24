@@ -3,23 +3,43 @@ package am.ik.rontolisp.codegen.wasm;
 import java.util.List;
 
 import am.ik.rontolisp.LispCons;
+import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispVal;
 import am.ik.wasm.Instruction;
 import am.ik.wasm.Type;
 
 /**
- * Compiles the {@code nthcdr} built-in function. Generates a block/loop that applies
- * {@code cdr} n times to the list argument; in EH mode a non-list met before the count
- * runs out is {@code NTHCDR}'s type-error. The counter is kept as an i31ref since all
- * locals are typed {@code (ref null eq)}.
+ * Compiles the {@code nthcdr} built-in function, which {@code nth} and {@code second} to
+ * {@code tenth} are calls of. A small literal count is that many {@code cdr}s; any other
+ * generates a block/loop that applies {@code cdr} n times to the list argument. In EH
+ * mode a non-list met before the count runs out is {@code NTHCDR}'s type-error either
+ * way. The loop's counter is kept as an i31ref since all locals are typed
+ * {@code (ref null eq)}.
  */
 final class WasmNthcdrCompiler {
+
+	// The largest literal count written as calls of a step, where size is asked for:
+	// tenth's, still shorter than the loop.
+	private static final int MAX_CALLED_STEPS = 9;
+
+	// The largest written as steps at the site, where speed is: two are the loop's
+	// length, and past that the loop is the faster of the two short spellings.
+	private static final int MAX_INLINE_STEPS = 2;
 
 	private WasmNthcdrCompiler() {
 	}
 
 	static void compile(LispCons cons, WasmLispCompiler.Ctx ctx) {
 		List<LispVal> args = cons.toList();
+		boolean called = ctx.optimize.prefersSizeOverSpeed();
+		if (args.get(1) instanceof LispInteger count && count.value() >= 0
+				&& count.value() <= (called ? MAX_CALLED_STEPS : MAX_INLINE_STEPS)) {
+			WasmExprCompiler.compileExpr(args.get(2), ctx);
+			for (int i = 0; i < count.value(); i++) {
+				emitStep(ctx, called);
+			}
+			return;
+		}
 		// Evaluate n (checked: in EH mode a non-integer is NTHCDR's type-error)
 		WasmExprCompiler.compileExpr(args.get(1), ctx);
 		WasmEmitHelper.emitIndexCheck(ctx);
@@ -82,6 +102,30 @@ final class WasmNthcdrCompiler {
 		// result: load list
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(listSlot);
+	}
+
+	// One cdr of the list on the stack. In EH mode its type-error is NTHCDR's, which
+	// _nthcdr_step signals; outside it the cast traps, as cdr's does.
+	private static void emitStep(WasmLispCompiler.Ctx ctx, boolean called) {
+		if (!WasmEmitHelper.checksConsFields(ctx)) {
+			if (called) {
+				WasmConsRuntimeBuilder.emitCall(ctx.writer, 1);
+			}
+			else {
+				WasmEmitHelper.emitConsField(ctx, 1);
+			}
+		}
+		else if (called) {
+			callStep(ctx);
+		}
+		else {
+			WasmEmitHelper.emitCheckedConsField(ctx.writer, 1, () -> callStep(ctx));
+		}
+	}
+
+	private static void callStep(WasmLispCompiler.Ctx ctx) {
+		ctx.writer.write(Instruction.CALL);
+		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_NTHCDR_STEP);
 	}
 
 }
