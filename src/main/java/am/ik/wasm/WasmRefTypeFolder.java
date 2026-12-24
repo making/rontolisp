@@ -512,7 +512,10 @@ public final class WasmRefTypeFolder {
 		 * singleton -- immutable, and initialized by an allocation, so the object exists
 		 * once and nothing but that global's initializer made it; else null. The member
 		 * is a pseudo-member of its own, after null / i31 / other, so an identity test
-		 * ({@code ref.eq}) against the global is a set question like a type test.
+		 * ({@code ref.eq}) against the global is a set question like a type test. Only a
+		 * global a body asks that of has one ({@link #compared}): every member is one
+		 * more the sets of the whole module can grow by, and each time one grows what
+		 * reads it is walked again.
 		 */
 		final @Nullable BitSet[] singletonSets;
 
@@ -689,8 +692,10 @@ public final class WasmRefTypeFolder {
 				this.typeTestSet[t] = (BitSet) this.typeClassSet[t].clone();
 			}
 			int nextBit = this.firstSingletonBit;
+			BitSet compared = compared(codeEntries, this.globalTypes.length);
 			for (int g = 0; g < this.globalTypes.length; g++) {
-				int type = mutable.get(g) || !this.globalTypes[g].isRef() ? -1 : allocatedType(inits.get(g));
+				int type = mutable.get(g) || !this.globalTypes[g].isRef() || !compared.get(g) ? -1
+						: allocatedType(inits.get(g));
 				if (type < 0) {
 					continue;
 				}
@@ -768,6 +773,38 @@ public final class WasmRefTypeFolder {
 			BitSet s = new BitSet();
 			s.set(index);
 			return s;
+		}
+
+		// The globals read as an operand of a ref.eq, off the bytes of the bodies: the
+		// global.get in front of it, or the one in front of another variable's read. One
+		// too many costs a member, one too few leaves a comparison as it is.
+		private static BitSet compared(List<byte[]> codeEntries, int count) {
+			BitSet globals = new BitSet(count);
+			for (byte[] entry : codeEntries) {
+				for (int i = 0; i < entry.length; i++) {
+					if ((entry[i] & 0xff) != Instruction.REF_EQ) {
+						continue;
+					}
+					int end = i;
+					for (int operand = 0; operand < 2; operand++) {
+						int index = end - 1;
+						while (index > 0 && entry[index - 1] < 0) {
+							index--;
+						}
+						int opcode = index - 1;
+						if (opcode < 0 || entry[end - 1] < 0 || entry[opcode] != Instruction.GET_GLOBAL
+								&& entry[opcode] != Instruction.GET_LOCAL && entry[opcode] != Instruction.TEE_LOCAL) {
+							break;
+						}
+						int variable = WasmSections.readU(entry, new int[] { index });
+						if (entry[opcode] == Instruction.GET_GLOBAL && variable >= 0 && variable < count) {
+							globals.set(variable);
+						}
+						end = opcode;
+					}
+				}
+			}
+			return globals;
 		}
 
 		// The type a constant expression's result is allocated as, when the allocation is

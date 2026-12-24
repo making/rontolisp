@@ -1513,19 +1513,19 @@ public final class JvmLispCompiler implements LispCompiler {
 		// What the run-time reader asks of the current package, where it can be another
 		// than the pristine cl-user (LispMacroExpander.injectReadHome).
 		program = LispMacroExpander.injectReadHome(program, packageResolver);
-		// The read/compile-time package table for the runtime package API (see
-		// .kb/packages.md): injected after package resolution, from the resolver's
-		// final registry, only when the program can need it at run time.
-		program = LispMacroExpander.injectBakedPackageTable(program, packageResolver);
-		// The rows a find-symbol / intern the lowerings cannot fold reads what a package
-		// reaches through an import, a re-export or a use from (injectBakedAccess).
-		// Before the find-package helper: the rows' status helper calls find-package.
 		am.ik.rontolisp.macro.BakedSymbolAccess symbolAccess = am.ik.rontolisp.macro.BakedSymbolAccess
 			.of(packageResolver);
 		if (linkedCompile) {
 			// A host and its fragments each read a part of what the packages hold.
 			symbolAccess.linked();
 		}
+		// The read/compile-time package table for the runtime package API (see
+		// .kb/packages.md): injected after package resolution, from the resolver's
+		// final registry, only when the program can need it at run time.
+		program = LispMacroExpander.injectBakedPackageTable(program, symbolAccess);
+		// The rows a find-symbol / intern the lowerings cannot fold reads what a package
+		// reaches through an import, a re-export or a use from (injectBakedAccess).
+		// Before the find-package helper: the rows' status helper calls find-package.
 		program = LispMacroExpander.injectBakedAccess(program, symbolAccess);
 		program = LispMacroExpander.injectPrintStandardNames(program, symbolPrintTable);
 		// The computed find-package lookup, once per program: its sites call it instead
@@ -2176,25 +2176,20 @@ public final class JvmLispCompiler implements LispCompiler {
 		// vectors -- the same scan the WASM backend wraps under, and a member of the
 		// array gate (programUsesAnyArrayOp), so the wrap sites always have _toMutStr.
 		boolean mutableStringProducers = MutableStringProducers.programUsesAny(program);
+		// The #'concatenate wrapper's string arm calls %seq-string too: without this its
+		// body would call a helper the exclusion list just dropped.
+		usesSeqString = usesSeqString || program.stream()
+			.anyMatch(expr -> BuiltinFunctionWrappers.referencesFunctionValue(expr, LispNames.CONCATENATE));
 		// Whether the packed (unsigned-byte 8|16|32) vector builder is reachable: a
 		// concatenate whose result type spells a packed element type lowers to a call to
-		// it, and so does the #'concatenate wrapper's own vector arm (its designator is a
-		// runtime value, so it re-does the width dispatch there). Forces usesIntArray
-		// below -- the helper's make-array calls are in the WRAPPER, which the source
-		// scans below never see. The wrapper's CHARACTER arm calls %seq-string the same
-		// way, so a #'concatenate reference forces usesSeqString on too -- otherwise the
-		// wrapper body would call a helper the exclusion list just dropped.
-		boolean referencesConcatenateValue = program.stream()
-			.anyMatch(expr -> BuiltinFunctionWrappers.referencesFunctionValue(expr, LispNames.CONCATENATE));
-		usesSeqString = usesSeqString || referencesConcatenateValue;
-		boolean usesSeqIntVector = ConcatenateForms.needsSeqIntVector(program, closRegistry)
-				|| referencesConcatenateValue;
+		// it. Forces usesIntArray below -- the helper's make-array calls are in the
+		// WRAPPER, which the source scans below never see.
+		boolean usesSeqIntVector = ConcatenateForms.needsSeqIntVector(program, closRegistry);
 		// The same for the packed FLOAT builder, on its own gate so a program that asks
 		// only for packed integer vectors carries none of the float allocations. Forces
 		// usesFloatArray below for the reason usesSeqIntVector forces usesIntArray: the
 		// helper's make-array calls are in the WRAPPER, which the source scans never see.
-		boolean usesSeqFloatVector = ConcatenateForms.needsSeqFloatVector(program, closRegistry)
-				|| referencesConcatenateValue;
+		boolean usesSeqFloatVector = ConcatenateForms.needsSeqFloatVector(program, closRegistry);
 		// The hash-table runtime gate. Like the array gate it is a source scan that a
 		// lowering can outrun -- (%class-designator x) expands into a hash-table-p test,
 		// so a
@@ -2440,9 +2435,8 @@ public final class JvmLispCompiler implements LispCompiler {
 			generated = BuiltinFunctionWrappers.withFreshStringWrapper(generated);
 		}
 		generated = BuiltinFunctionWrappers.withOpenAdmission(generated, openAdmission);
-		List<LispVal> wrappers = am.ik.rontolisp.compiler.OperandArgumentChecks
-			.process(ConcatenateForms.wrappersReadingAliases(BuiltinFunctionWrappers.withKeywordTailChecks(generated,
-					name -> anyWrapperReached || designated.contains(name)), closRegistry));
+		List<LispVal> wrappers = am.ik.rontolisp.compiler.OperandArgumentChecks.process(BuiltinFunctionWrappers
+			.withKeywordTailChecks(generated, name -> anyWrapperReached || designated.contains(name)));
 		if (LispMacroExpander.declaresMvSpill(program)) {
 			// A wrapper is a function body like any other: its tail settles the
 			// multiple-value channel (the defuns' tails were settled by

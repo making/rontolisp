@@ -1961,6 +1961,7 @@ cases:
       (soe-row (get-output-stream-string *soe-1*) (get-output-stream-string *soe-nil*) (funcall #'get-output-stream-string *soe-a*) (get-output-stream-string (make-string-output-stream)))
       (soe-row (make-string-input-stream *soe-1*) (make-string-input-stream *soe-nil*) (funcall #'make-string-input-stream *soe-a*) (make-string-input-stream "abc" *soe-5*))
       (soe-row (make-string-input-stream "abc" 2 1) (make-string-input-stream "abc" -1) (funcall #'make-string-input-stream "abc" 0 *soe-5*) (values (read-line (make-string-input-stream "abcdef" 1 3))))
+      (soe-row (with-input-from-string (s *soe-1*) s) (with-input-from-string (s *soe-nil* :start *soe-5*) s) (with-input-from-string (s *soe-a* :index *soe-5*) s) (let ((n 0)) (list (soe-probe (lambda () (with-input-from-string (s *soe-1* :start (incf n) :end (incf n)) s))) n)))
       (soe-row (close (make-string-output-stream)) (let ((s (make-string-input-stream "x"))) (close s) (close s)) (apply #'close (list *soe-5*)) (close *standard-output*))
       (soe-row (with-open-file (s *soe-missing* :if-does-not-exist nil) s) (with-open-file (s *soe-missing* :direction :probe) s) (with-open-stream (s *soe-nil*) s) (with-open-file (s *soe-missing* :if-does-not-exist *soe-nil*) s))
       (print (mapcar (lambda (op) (car (soe-probe (lambda () (funcall op (make-pathname :type "x"))))))
@@ -1973,6 +1974,7 @@ cases:
       ((:TYPE-ERROR 1 STREAM) (:TYPE-ERROR NIL STREAM) (:TYPE-ERROR A STREAM) (""))
       ((:TYPE-ERROR 1 STRING) (:TYPE-ERROR NIL STRING) (:TYPE-ERROR A STRING) :TYPE-ERROR)
       (:TYPE-ERROR :TYPE-ERROR :TYPE-ERROR ("bc"))
+      ((:TYPE-ERROR 1 STRING) (:TYPE-ERROR NIL STRING) (:TYPE-ERROR A STRING) (((:TYPE-ERROR 1 STRING) 2)))
       ((T) (T) (:TYPE-ERROR 5 STREAM) (T))
       ((NIL) (NIL) (:TYPE-ERROR NIL STREAM) (NIL))
       (:FILE-ERROR :FILE-ERROR :FILE-ERROR :FILE-ERROR NIL :FILE-ERROR)
@@ -14305,6 +14307,43 @@ cases:
       (print (let ((*default-pathname-defaults* #P"/d/y.txt"))
                (mapcar (lambda (path) (merge-pathnames (enough-namestring path)))
                        (list "/d/z" "/d/z.q" "/d/e/" "/e/z"))))
+      ;; :case :common swaps a component that is all of one case. make-pathname
+      ;; reads the components it is given so, and not its defaults'.
+      (print (list (pathname-directory "/a/B/Cd/../*/foo.LISP" :case :common)
+                   (pathname-name "/a/B/Cd/foo.LISP" :case :common)
+                   (pathname-type "/a/B/Cd/foo.LISP" :case :common)
+                   (pathname-name "Foo.*" :case :common) (pathname-type "Foo.*" :case :common)
+                   (pathname-name "foo" :case :local) (pathname-device "foo" :case :common)
+                   (apply #'pathname-name '("abc.D" :foo 1 :allow-other-keys t :case :common))))
+      (print (list (make-pathname :name "Foo" :type "LISP" :directory '(:absolute "A" "b" "Cd") :case :common)
+                   (make-pathname :name (string-downcase "FOO") :defaults "bar/BAZ" :case :common)))
+      (print (list (make-pathname :directory :wild :name "x")
+                   (pathname-directory (make-pathname :directory (car (list :wild))))))
+      ;; Every operator that takes a designator refuses what is none with one
+      ;; type-error, whatever it would have done with the namestring.
+      (defun pn-refusal (function &rest arguments)
+        (handler-case (apply function arguments)
+          (type-error (c)
+            (if (equal (type-error-expected-type c) '(or string pathname synonym-stream file-stream))
+                (or (eq (type-error-datum c) (car (last arguments))) :datum)
+                (list :type-error (type-error-datum c))))
+          (program-error () :program-error)))
+      (dolist (x (list (car (list nil)) (car (list 0)) (make-string-input-stream "x")))
+        (print (mapcar (lambda (function) (pn-refusal function x))
+                       (list #'pathname #'namestring #'parse-namestring #'pathname-name #'pathname-type
+                             #'pathname-directory #'pathname-host #'pathname-device #'pathname-version
+                             #'merge-pathnames (lambda (x) (merge-pathnames "a" x)) #'wild-pathname-p
+                             (lambda (x) (pathname-match-p x "a")) (lambda (x) (pathname-match-p "a" x))
+                             (lambda (x) (translate-pathname x "a" "b")) #'translate-logical-pathname
+                             #'enough-namestring #'file-namestring #'directory-namestring #'host-namestring
+                             #'probe-file #'truename #'directory #'delete-file #'ensure-directories-exist))))
+      (print (list (handler-case (make-pathname :defaults (car (list 0))) (type-error (c) (type-error-datum c)))
+                   (pn-refusal (lambda () (make-pathname :name (car (list 0)))))
+                   (pn-refusal (lambda () (make-pathname :directory (car (list 0)))))
+                   (pn-refusal (lambda () (wild-pathname-p "a" (car (list :foo)))))
+                   (pn-refusal #'pathname-type "a" :case :foo) (pn-refusal #'pathname-directory "a" :case nil)
+                   (pn-refusal #'pathname-name "a" :case) (pn-refusal #'pathname-host "a" :foo t)
+                   (pn-refusal #'pathname-version "a" nil)))
       ;; lack's finalize-response body cond, verbatim: a STRING takes the wrap
       ;; branch, a pathname passes through.
       (defun body-shape (body)
@@ -14344,6 +14383,13 @@ cases:
       ((NIL NIL "x") (NIL NIL "x") ((:RELATIVE "e") NIL "x") ((:RELATIVE "d") NIL "txt") (NIL "z" ""))
       (T NIL #P"q.x" #P"d/q." #P"d/q" #P"d/a.fasl")
       (#P"/d/z.txt" #P"/d/z.q" #P"/d/e/y.txt" #P"/e/z.txt")
+      ((:ABSOLUTE "A" "b" "Cd" :UP :WILD) "FOO" "lisp" "Foo" :WILD "foo" NIL "ABC")
+      (#P"/a/B/Cd/Foo.lisp" #P"bar/FOO")
+      (#P"/**/x" (:ABSOLUTE :WILD-INFERIORS))
+      (T T T T T T T T T T T T T T T T T T T T T T T T T)
+      (T T T T T T T T T T T T T T T T T T T T T T T T T)
+      (T T T T T T T T T T T T T T T T T T T T T T T T T)
+      (0 (:TYPE-ERROR 0) (:TYPE-ERROR 0) (:TYPE-ERROR :FOO) (:TYPE-ERROR :FOO) (:TYPE-ERROR NIL) :PROGRAM-ERROR :PROGRAM-ERROR :PROGRAM-ERROR)
       ((("hello")) (#P"f.txt") (("x")))
       fan1
       out
@@ -14629,6 +14675,16 @@ cases:
       (defmethod print-object ((b clos-u-base) stream)
         (print-unreadable-object (b stream :type t) (princ (clos-u-conn b) stream)))
       (print (list (princ-to-string clos-u-s) (format nil "~a|~s" clos-u-s clos-u-s)))
+      ;; print-unreadable-object evaluates :type, then :identity, once each and before it
+      ;; writes, whichever is spelled first; of two :type options it reads the first.
+      (let ((order nil))
+        (flet ((puo (type)
+                 (with-output-to-string (s)
+                   (print-unreadable-object ('x s :identity (progn (push :identity order) nil)
+                                                  :type (progn (push :type order) type) :type t)
+                     (push :body order)
+                     (write-string "b" s)))))
+          (print (list (puo :any) (puo nil) (reverse order)))))
     expected: |
       (T NIL T)
       (:UNBOUND TAG CLOS-U-BASE)
@@ -14638,6 +14694,7 @@ cases:
       (:MAYBE :NONE)
       (CLOS-U-SUB "c" :POOLED T NIL)
       ("#<CLOS-U-SUB d>" "#<CLOS-U-SUB d>|#<CLOS-U-SUB d>")
+      ("#<SYMBOL b>" "#<b>" (:TYPE :IDENTITY :BODY :TYPE :IDENTITY :BODY))
   - name: clos-print-object-method-defined-below-its-first-use
     sbcl: 'implementation-dependent: #<...> instance printing'
     source: |
@@ -14702,15 +14759,16 @@ cases:
       255
       -1
   - name: file-length-of-a-file-of-a-known-size
-    sbcl: 'deviation: file-length of a non-file stream is nil (reference/functions/file-length.md); SBCL buffers output'
+    sbcl: 'deviation: file-length of a standard or closed stream is nil (reference/functions/file-length.md); SBCL buffers output'
     # file-length is REAL on all four backends: the interpreter and the JVM stat
     # the path the stream was opened with, both WASM backends stat the descriptor
     # through fd_filestat_get (component mode: the adapter's re-encode of
     # wasi:filesystem's descriptor.stat). What still answers nil is what has no
-    # length -- a string stream, a standard stream, a closed handle -- which is
-    # Common Lisp's "cannot be determined". The trailing (min 4096 ...) is the
-    # caller shape that used to TRAP one call later on the two WASM backends
-    # rather than take a fallback.
+    # length -- a standard stream, a closed handle -- which is Common Lisp's
+    # "cannot be determined". The trailing (min 4096 ...) is the caller shape that
+    # used to TRAP one call later on the two WASM backends rather than take a
+    # fallback. A synonym stream and a broadcast stream answer the stream they
+    # stand for; any other stream is refused as SBCL refuses it.
     source: |
       (with-open-file (out "fl.dat" :direction :output :if-exists :supersede
                             :element-type '(unsigned-byte 8))
@@ -14718,10 +14776,29 @@ cases:
         (print (file-length out)))
       (with-open-file (in "fl.dat" :element-type '(unsigned-byte 8))
         (print (file-length in)))
-      (with-input-from-string (s "abcdef") (print (file-length s)))
       (print (file-length *standard-output*))
-      (print (file-length t))
       (let ((h (open "fl.dat"))) (close h) (print (file-length h)))
+      (defvar *fl-file*)
+      (defun fl-try (x)
+        (handler-case (file-length x)
+          (type-error (c)
+            (list (eq (type-error-datum c) x)
+                  (equal (type-error-expected-type c) '(or file-stream synonym-stream broadcast-stream))))))
+      (with-open-file (in "fl.dat" :element-type '(unsigned-byte 8))
+        (setq *fl-file* in)
+        (print (mapcar #'fl-try
+                       (list (make-synonym-stream '*fl-file*) (make-broadcast-stream)
+                             (make-broadcast-stream (make-broadcast-stream)) (make-string-input-stream "abc")
+                             (make-string-output-stream) (make-concatenated-stream in)
+                             (make-two-way-stream in (make-broadcast-stream))
+                             (make-echo-stream in (make-broadcast-stream)) t nil 0 "fl.dat" #P"fl.dat")))
+        (print (list (handler-case (file-length t) (type-error (c) (type-error-datum c)))
+                     (handler-case (funcall #'file-length (make-string-input-stream "a")) (type-error () :refused)))))
+      ;; The variable of a with-open-file is no file's stream where it may hold another value.
+      (print (list (handler-case (with-open-file (in "fl.dat") (let ((in 3)) (file-length in))) (type-error () :refused))
+                   (handler-case (with-open-file (in "fl.dat") (setq in 4) (file-length in)) (type-error () :refused))
+                   (handler-case (with-open-file (in "fl.none" :if-does-not-exist nil) (file-length in))
+                     (type-error () :refused))))
       (with-open-file (in "fl.dat" :element-type '(unsigned-byte 8))
         (print (min 4096 (file-length in))))
     expected: |
@@ -14729,8 +14806,9 @@ cases:
       300
       NIL
       NIL
-      NIL
-      NIL
+      (300 0 0 (T T) (T T) (T T) (T T) (T T) (T T) (T T) (T T) (T T) (T T))
+      (T :REFUSED)
+      (:REFUSED :REFUSED :REFUSED)
       300
   - name: file-position-round-trips-on-a-binary-file-stream
     # file-position is REAL on all four backends. Preview 1 queries and moves the
@@ -20776,7 +20854,7 @@ cases:
       (print (funcall (fdefinition 'lbr-double) 21))
       ;; pathnamep answers NIL for a string (a pathname is a distinct value)
       ;; and T only for one.
-      (print (list (file-position t) (file-length t) (pathnamep "/tmp/x") (pathnamep #P"/tmp/x")))
+      (print (list (file-position t) (pathnamep "/tmp/x") (pathnamep #P"/tmp/x")))
       (print (list (input-stream-p t) (output-stream-p (make-broadcast-stream))
                    (handler-case (input-stream-p "s") (type-error () :type-error))))
       (print (stream-element-type t))
@@ -20806,7 +20884,7 @@ cases:
       "U+0001"
       (#\Space #\Newline 1 NIL NIL)
       42
-      (NIL NIL NIL T)
+      (NIL NIL T)
       (T T :TYPE-ERROR)
       CHARACTER
       (INTEGER STRING NULL BOOLEAN)
@@ -23258,6 +23336,27 @@ cases:
       (defmethod eo-report-to ((stream stream) thing)
         (format stream "~&eo-report ~a~%" thing))
       (eo-report-to t 1)
+      ;; t as the stream of any operator but format is the value of *terminal-io*, which
+      ;; the program may bind or assign; *query-io* follows it.
+      (defun eo-terminal (in thunk)
+        (let* ((out (make-string-output-stream))
+               (*terminal-io* (make-two-way-stream (make-string-input-stream in) out)))
+          (list (funcall thunk) (get-output-stream-string out))))
+      (defun eo-write (string &optional (stream t)) (write-string string stream))
+      (print (eo-terminal "ab c(d) efg"
+                          (lambda ()
+                            (list (read-char t) (peek-char nil t) (read-char-no-hang t) (unread-char #\b t)
+                                  (read-char t) (read t) (read t) (read-line t) (read-char t nil :eof)))))
+      (print (eo-terminal "" (lambda ()
+                               (write-char #\a t) (eo-write "b") (mapc #'eo-write '("c" "d"))
+                               (apply #'princ '(e t)) (terpri t) (fresh-line t) (write-line "f" t)
+                               (write 1 :stream t) (print-unreadable-object (1 t) (prin1 "g" t))
+                               (format *query-io* "h~a" (format t "")))))
+      (print (let* ((kept *terminal-io*) (*terminal-io* (make-string-output-stream)))
+               (write-line "kept" kept)
+               (list (get-output-stream-string *terminal-io*)
+                     (handler-case (read-char t) (type-error (c) (type-error-expected-type c)))
+                     (mapcar #'output-stream-p (list kept *query-io* *trace-output*)))))
     expected: |
       (T T T)
       (NIL T NIL NIL)
@@ -23265,6 +23364,12 @@ cases:
       (NIL NIL T T T T)
       (T NIL NIL T)
       eo-report 1
+      ((#\a #\b #\b NIL #\b C (D) "efg" :EOF) "")
+      (NIL "abcdE
+      f
+      1#<\"g\">hNIL")
+      kept
+      ("" (SATISFIES INPUT-STREAM-P) (T T T))
 
   - name: binary-standard-output
     sbcl: 'deviation: write-byte/write-sequence accept t/nil designators (reference/functions/streamp.md)'
@@ -38024,11 +38129,12 @@ cases:
       (defclass itn-puo () ())
       (defmethod print-object ((o itn-puo) s)
         (print-unreadable-object (o s :type t) (write-string "b" s)))
+      (defclass |itn Bar| (itn-puo) ())
       ;; print-unreadable-object :type writes the type's symbol.
       (print (list (make-instance 'itn-puo) (make-instance 'cl-user::itn-here)))
       (print (princ-to-string (make-instance 'cl-user::itn-here)))
       (in-package :cl-user)
-      (print (list (make-instance 'itn-home::itn-puo) (make-instance 'itn-here)))
+      (print (list (make-instance 'itn-home::itn-puo) (make-instance 'itn-home::|itn Bar|) (make-instance 'itn-here)))
       (print (princ-to-string (make-instance 'itn-home::itn-puo)))
       (print (let ((*print-case* :downcase)) (prin1-to-string (make-instance 'itn-here))))
       (in-package :itn-home)
@@ -38047,7 +38153,7 @@ cases:
     expected: |
       (#<ITN-PUO b> #<COMMON-LISP-USER::ITN-HERE>)
       "#<ITN-HERE>"
-      (#<ITN-HOME::ITN-PUO b> #<ITN-HERE>)
+      (#<ITN-HOME::ITN-PUO b> #<ITN-HOME::|itn Bar| b> #<ITN-HERE>)
       "#<ITN-PUO b>"
       "#<itn-here>"
       (#<ITN-OWN> #<ITN-EXPORTED> #S(ITN-STRUCT :A 1))
@@ -42887,6 +42993,8 @@ standalone:
       (defvar *egs* nil)
       (dolist (form '((print-unreadable-object (1 *egs*) (princ "b" *egs*))
                       (print-unreadable-object ((make-instance 'egs-in) *egs* :type t) (princ 5 *egs*))
+                      (print-unreadable-object ('x *egs* :type (car '(t))))
+                      (print-unreadable-object ('x *egs* :type (car nil)) (princ 5 *egs*))
                       (princ "a" *egs*) (prin1 "a" *egs*) (print 5 *egs*) (write 5 :stream *egs*)
                       (write-char #\a *egs*) (write-string "abc" *egs*)
                       (write-string "abc" *egs* :start 1) (write-line "abc" *egs* :end 1)
@@ -42908,6 +43016,8 @@ standalone:
     stdout: |
       (PRINT-UNREADABLE-OBJECT NIL "#<b>")
       (PRINT-UNREADABLE-OBJECT NIL "#<EGS-IN 5>")
+      (PRINT-UNREADABLE-OBJECT NIL "#<SYMBOL>")
+      (PRINT-UNREADABLE-OBJECT NIL "#<5>")
       (PRINC "a" "a")
       (PRIN1 "a" "\"a\"")
       (PRINT 5 "5
@@ -43041,6 +43151,10 @@ standalone:
                      (snc-class (cdr row) 'snc-x))))
       ;; A literal, too, and a binding, which is when SBCL's declared type refuses it.
       (print (handler-case (write-char #\a 3) (type-error (c) (format nil "~a" c))))
+      ;; A keyword is one only to the operators whose own keywords can stand there.
+      (print (list (snc-class (lambda (v) v (terpri :end)) nil) (snc-class (lambda (v) v (open-stream-p :end)) nil)
+                   (snc-class #'input-stream-p :end)))
+      (write-line "abc" :end 1)
       (print (handler-case (let ((*standard-output* (make-snc-x))) nil) (type-error (c) (format nil "~a" c))))
       ;; nil and t designate a standard stream, and nil is no stream to a query.
       (print (list (input-stream-p t) (stream-element-type t)))
@@ -43080,15 +43194,17 @@ standalone:
       ("peek-char" "PEEK-CHAR: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
       ("listen" "LISTEN: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
       ("file-position" "FILE-POSITION: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
-      ("file-length" "FILE-LENGTH: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
+      ("file-length" "FILE-LENGTH: The value 3 is not of type (OR FILE-STREAM SYNONYM-STREAM BROADCAST-STREAM)" :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
       ("input-stream-p" "INPUT-STREAM-P: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
       ("output-stream-p" "OUTPUT-STREAM-P: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
       ("open-stream-p" "OPEN-STREAM-P: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
       ("stream-element-type" "STREAM-ELEMENT-TYPE: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
       ("#'princ" "PRINC: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
       ("#'read-char" "READ-CHAR: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
-      ("#'file-length" "FILE-LENGTH: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
+      ("#'file-length" "FILE-LENGTH: The value 3 is not of type (OR FILE-STREAM SYNONYM-STREAM BROADCAST-STREAM)" :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
       "WRITE-CHAR: The value 3 is not of type STREAM"
+      (:TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
+      a
       "*STANDARD-OUTPUT*: The value #S(SNC-X) is not of type STREAM"
       (T CHARACTER)
       :TYPE-ERROR
@@ -43229,7 +43345,8 @@ standalone:
                          (cons "input-stream-p" (lambda (v) (input-stream-p v)))
                          (cons "output-stream-p" (lambda (v) (output-stream-p v)))
                          (cons "open-stream-p" (lambda (v) (open-stream-p v)))
-                         (cons "print-unreadable-object" (lambda (v) (print-unreadable-object (1 v))))
+                         (cons "print-unreadable-object"
+                               (lambda (v) (print-unreadable-object (1 v :type (princ "t")))))
                          (cons "pprint-newline" (lambda (v) (pprint-newline :linear v)))
                          (cons "make-broadcast-stream" (lambda (v) (make-broadcast-stream v)))
                          (cons "#'write-char" (lambda (v) (funcall #'write-char #\a v)))
@@ -43302,11 +43419,11 @@ standalone:
       ("unread-char" "UNREAD-CHAR: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
       ("file-position" "FILE-POSITION: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
       ("file-position-set" "FILE-POSITION: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
-      ("file-length" "FILE-LENGTH: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
+      ("file-length" "FILE-LENGTH: The value 3 is not of type (OR FILE-STREAM SYNONYM-STREAM BROADCAST-STREAM)" :TYPE-ERROR :TYPE-ERROR)
       ("input-stream-p" "INPUT-STREAM-P: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
       ("output-stream-p" "OUTPUT-STREAM-P: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
       ("open-stream-p" "OPEN-STREAM-P: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
-      ("print-unreadable-object" "WRITE-STRING: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
+      ttt("print-unreadable-object" "WRITE-STRING: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
       ("pprint-newline" "PPRINT-NEWLINE: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
       ("make-broadcast-stream" "The value 3 is not of type (SATISFIES OUTPUT-STREAM-P)" :TYPE-ERROR :TYPE-ERROR)
       ("#'write-char" "WRITE-CHAR: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
@@ -43639,6 +43756,96 @@ standalone:
       (OR LIST VECTOR)
       (0 3)
       (:TYPE-ERROR :TYPE-ERROR :TYPE-ERROR NIL)
+  - name: every-sequence-constructor-reads-its-type-s-element-alias-and-length
+    source: |
+      (deftype el-octet () '(unsigned-byte 8))
+      (deftype el-octets () '(vector (unsigned-byte 8)))
+      (deftype el-bytes () '(simple-array el-octet (*)))
+      (deftype el-octets-of (n) `(vector el-octet ,n))
+      (deftype el-flag () 'bit)
+      (deftype el-glyph () 'character)
+      (deftype el-real () 'double-float)
+      (deftype el-text () 'string)
+      (deftype el-two () '(string 2))
+      (deftype el-pair () 'list)
+      (defun el-line (v) (format t "~S~%" (if (arrayp v) (list v (array-element-type v)) v)))
+      (defun el-coerce (type x) (coerce x type))
+      (defun el-join (type &rest parts) (apply #'concatenate type parts))
+      (defun el-map (type f x) (map type f x))
+      (defun el-merge (type a b) (merge type a b (constantly nil)))
+      (defun el-make (type size) (make-sequence type size))
+      ;; the one answer of every operator, or all of them
+      (defun el-same (values)
+        (if (every (lambda (v) (and (equalp v (car values)) (equal (type-of v) (type-of (car values))))) values)
+            (car values)
+            values))
+      (defmacro el-built (a b &rest types)
+        `(progn
+           ,@(mapcar (lambda (type)
+                       `(el-line (el-same (list (coerce (list ,a ,b) ',type) (el-coerce ',type (list ,a ,b))
+                                                (concatenate ',type (list ,a) (vector ,b)) (el-join ',type (list ,a) (vector ,b))
+                                                (map ',type #'identity (list ,a ,b)) (el-map ',type #'identity (list ,a ,b))
+                                                (merge ',type (list ,a) (list ,b) (constantly nil))
+                                                (el-merge ',type (list ,a) (list ,b))))))
+                     types)))
+      (defmacro el-refused (form)
+        `(handler-case ,form
+           (type-error (e) (list (type-error-datum e) (type-error-expected-type e)))))
+      ;; three elements for a type of two
+      (defmacro el-short (a &rest types)
+        `(progn
+           ,@(mapcar (lambda (type)
+                       `(el-line (el-same (list (el-refused (coerce (list ,a ,a ,a) ',type)) (el-refused (el-coerce ',type (list ,a ,a ,a)))
+                                                (el-refused (concatenate ',type (list ,a) (vector ,a ,a))) (el-refused (el-join ',type (list ,a) (vector ,a ,a)))
+                                                (el-refused (map ',type #'identity (list ,a ,a ,a))) (el-refused (el-map ',type #'identity (list ,a ,a ,a)))
+                                                (el-refused (merge ',type (list ,a) (list ,a ,a) (constantly nil)))
+                                                (el-refused (el-merge ',type (list ,a) (list ,a ,a)))
+                                                (el-refused (make-sequence ',type 3)) (el-refused (el-make ',type 3))))))
+                     types)))
+      (el-built 1 0 (vector el-octet) (simple-array el-octet (*)) el-octets el-bytes (el-octets-of 2) (vector el-flag) (vector bit) bit-vector (vector * 2) el-pair)
+      (el-built #\a #\b (vector el-glyph) el-text el-two)
+      (el-short 1 (vector t 2) (simple-vector 2) (bit-vector 2) (simple-array t (2)) (array (unsigned-byte 8) (2)) (el-octets-of 2) (vector el-flag 2))
+      (el-short #\a (string 2) el-two)
+      ;; an array's integer is its rank
+      (el-line (make-sequence '(array bit 1) 3))
+      ;; an alias of another type is that type too
+      (el-line (list (= 1 (coerce 1 'el-real)) (= 1 (el-coerce 'el-real 1))))
+    stdout: |
+      (#(1 0) (UNSIGNED-BYTE 8))
+      (#(1 0) (UNSIGNED-BYTE 8))
+      (#(1 0) (UNSIGNED-BYTE 8))
+      (#(1 0) (UNSIGNED-BYTE 8))
+      (#(1 0) (UNSIGNED-BYTE 8))
+      (#*10 BIT)
+      (#*10 BIT)
+      (#*10 BIT)
+      (#(1 0) T)
+      (1 0)
+      ("ab" CHARACTER)
+      ("ab" CHARACTER)
+      ("ab" CHARACTER)
+      (3 (EQL 2))
+      (3 (EQL 2))
+      (3 (EQL 2))
+      (3 (EQL 2))
+      (3 (EQL 2))
+      (3 (EQL 2))
+      (3 (EQL 2))
+      (3 (EQL 2))
+      (3 (EQL 2))
+      (#*000 BIT)
+      (T T)
+  - name: a-bit-vector-type-only-data-names-builds-a-bit-vector
+    source: |
+      ;; Standalone: elsewhere a literal makes the program one that has bit arrays.
+      (deftype bo-flag () 'bit)
+      (dolist (type '(list (vector bo-flag) bit-vector))
+        (print (list (coerce '(1 0) type) (concatenate type '(1) '(0)) (map type #'identity '(1 0))
+                     (merge type (list 1) (list 0) (constantly nil)))))
+    stdout: |
+      ((1 0) (1 0) (1 0) (1 0))
+      (#*10 #*10 #*10 #*10)
+      (#*10 #*10 #*10 #*10)
   - name: uncaught-defmethod-lambda-list-refusal
     source: |
       ;; A handler-case anywhere puts the wasm module in EH mode, where an uncaught

@@ -1329,7 +1329,7 @@ class WasmLispCompilerIntegrationTest {
 				(print (funcall #'concatenate '(vector (unsigned-byte 8)) '(1 260)))
 				(print (array-element-type (funcall #'concatenate 'vector '(1))))
 				""";
-		assertThat(compileAndRun(program)).isEqualTo("""
+		assertThat(compileAndRunPrelude(program)).isEqualTo("""
 				((UNSIGNED-BYTE 8) T #(1 2 4))
 				(UNSIGNED-BYTE 16)
 				(UNSIGNED-BYTE 32)
@@ -1405,7 +1405,7 @@ class WasmLispCompilerIntegrationTest {
 				(print (array-element-type (funcall #'concatenate 'vector '(1))))
 				(print (handler-case (coerce '(1.0) '(vector bfloat16)) (error (e) (format nil "~a" e))))
 				""";
-		assertThat(compileAndRun(program)).isEqualTo("""
+		assertThat(compileAndRunPrelude(program)).isEqualTo("""
 				(SINGLE-FLOAT T #f(1.0 2.0))
 				#d(1.0 2.5)
 				#d(1.0 -2.0 0.5)
@@ -1431,7 +1431,7 @@ class WasmLispCompilerIntegrationTest {
 				(print (funcall #'concatenate '(vector character) "ab" '(#\\c)))
 				(print (array-element-type (apply #'concatenate '(vector character) (list "ab"))))
 				""";
-		assertThat(compileAndRun(program)).isEqualTo("""
+		assertThat(compileAndRunPrelude(program)).isEqualTo("""
 				(CHARACTER T T "ab")
 				"abc"
 				CHARACTER
@@ -2560,7 +2560,9 @@ class WasmLispCompilerIntegrationTest {
 		// do-stepped local as operands; the required parameters of an apply'd
 		// function walked off its list, exact and with a rest tail; and a non-list
 		// trapping on the cast through the shared reader exactly as it did inline. The
-		// walk of an nthcdr by a computed count is a loop at the site or one call.
+		// walk of an nthcdr by a computed count is a loop at the site or one call, which
+		// the size level makes of a larger literal count's steps too, one count under
+		// the other where they nest.
 		String program = """
 				(defvar *l* (list 1 (list 2 3) nil))
 				(defun second-of (x) (car (cdr x)))
@@ -2581,6 +2583,7 @@ class WasmLispCompilerIntegrationTest {
 				(let ((f (car (list #'second-of)))) (print (funcall f (list 'a 'b))))
 				(print (mapcar (lambda (n) (drop n *l*)) '(-1 0 2 3 40)))
 				(print (nthcdr 10 *l*))
+				(print (nthcdr 8 (nth 9 '(0 1 2 3 4 5 6 7 (a b c d e f g h i j k) (0 1 2 3 4 5 6 7 8 9)))))
 				""";
 		String expected = """
 				NIL
@@ -2595,7 +2598,8 @@ class WasmLispCompilerIntegrationTest {
 				(1 (2 3 4))
 				B
 				((1 (2 3) NIL) (1 (2 3) NIL) (NIL) NIL NIL)
-				NIL""";
+				NIL
+				(8 9)""";
 		for (OptimizeLevel level : List.of(OptimizeLevel.NONE, OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
 			byte[] module = WasmLispCompiler.builder()
 				.optimize(level)
@@ -2649,6 +2653,7 @@ class WasmLispCompilerIntegrationTest {
 				(print (te (lambda () (drop 2 (cons 1 2)))))
 				(print (te (lambda () (drop "n" *l*))))
 				(print (te (lambda () (nthcdr 10 (cons 1 2)))))
+				(print (te (lambda () (tenth (cons 1 2)))))
 				""";
 		String expected = """
 				NIL
@@ -2665,6 +2670,7 @@ class WasmLispCompilerIntegrationTest {
 				((1 (2 3) NIL) (1 (2 3) NIL) (NIL) NIL NIL)
 				("NTHCDR: The value 2 is not of type LIST" 2)
 				("NTHCDR: The value \\"n\\" is not of type INTEGER" "n")
+				("NTHCDR: The value 2 is not of type LIST" 2)
 				("NTHCDR: The value 2 is not of type LIST" 2)""";
 		// type-error-datum is prelude Lisp.
 		List<LispVal> forms = am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(program));
@@ -10828,11 +10834,11 @@ class WasmLispCompilerIntegrationTest {
 		assertThat(compileAndRun("(print (mask-field (byte 4 4) 255))" + " (print (mask-field (byte 8 0) 300))"
 				+ " (print (scale-float 1.5 3))" + " (print (scale-float 1.0 -100000))"
 				+ " (defun fd-doubler (x) (* x 2)) (print (funcall (fdefinition 'fd-doubler) 21))"
-				+ " (print (file-position t)) (print (file-length t)) (print (pathnamep \"/tmp/x\"))"
-				+ " (print (pathnamep #P\"/tmp/x\"))" + " (print (stream-element-type t))"
-				+ " (print (input-stream-p t))" + " (print (output-stream-p (make-string-output-stream)))"
+				+ " (print (file-position t)) (print (pathnamep \"/tmp/x\"))" + " (print (pathnamep #P\"/tmp/x\"))"
+				+ " (print (stream-element-type t))" + " (print (input-stream-p t))"
+				+ " (print (output-stream-p (make-string-output-stream)))"
 				+ " (print (handler-case (input-stream-p \"s\") (type-error () :type-error)))"))
-			.isEqualTo("240\n44\n12.0\n0.0\n42\nNIL\nNIL\nNIL\nT\nCHARACTER\nT\nT\n:TYPE-ERROR");
+			.isEqualTo("240\n44\n12.0\n0.0\n42\nNIL\nNIL\nT\nCHARACTER\nT\nT\n:TYPE-ERROR");
 	}
 
 	@Test
@@ -12733,9 +12739,9 @@ class WasmLispCompilerIntegrationTest {
 	/**
 	 * The program both {@code file-length} tests run: a file of a KNOWN size, its length
 	 * read back through the output stream that wrote it and through a fresh input stream,
-	 * then every designator that genuinely has no length. The last line is the shape that
-	 * used to TRAP one call later -- {@code (min 4096 nil)} is a cast failure on this
-	 * backend, not an error -- which is what made the nil answer worse than a wrong
+	 * then every stream that has no length or is no file's. The last line is the shape
+	 * that used to TRAP one call later -- {@code (min 4096 nil)} is a cast failure on
+	 * this backend, not an error -- which is what made the nil answer worse than a wrong
 	 * number would have been.
 	 */
 	private static final String FILE_LENGTH_PROGRAM = """
@@ -12745,15 +12751,16 @@ class WasmLispCompilerIntegrationTest {
 			  (print (file-length out)))
 			(with-open-file (in "len.bin" :element-type '(unsigned-byte 8))
 			  (print (file-length in)))
-			(with-input-from-string (s "abcdef") (print (file-length s)))
+			(with-input-from-string (s "abcdef")
+			  (print (handler-case (file-length s) (type-error () :type-error))))
 			(print (file-length *standard-output*))
-			(print (file-length t))
+			(print (handler-case (file-length t) (type-error () :type-error)))
 			(let ((h (open "len.bin"))) (close h) (print (file-length h)))
 			(with-open-file (in "len.bin" :element-type '(unsigned-byte 8))
 			  (print (min 4096 (file-length in))))
 			""";
 
-	private static final String FILE_LENGTH_EXPECTED = "300\n300\nNIL\nNIL\nNIL\nNIL\n300";
+	private static final String FILE_LENGTH_EXPECTED = "300\n300\n:TYPE-ERROR\nNIL\n:TYPE-ERROR\nNIL\n300";
 
 	@Test
 	void fileLengthAnswersTheSizeOfARealFile() throws Exception {
@@ -13244,6 +13251,11 @@ class WasmLispCompilerIntegrationTest {
 		assertThat(compileAndRunFrontEndWithDir(SequenceBoundsFixture.NIL_START_PROGRAM, false))
 			.isEqualTo(SequenceBoundsFixture.NIL_START_EXPECTED);
 		assertThat(compileAndRunFrontEndWithDir(SequenceBoundsFixture.NIL_START_PROGRAM, true))
+			.isEqualTo(SequenceBoundsFixture.NIL_START_EXPECTED);
+		// An async body that reads standard input, called or not, puts a component's
+		// read-sequence and write-sequence behind the stdin dispatch.
+		assertThat(compileAndRunFrontEndWithDir(
+				SequenceBoundsFixture.NIL_START_PROGRAM + "(rontolisp:async-defun sbn-later () (read-line))", true))
 			.isEqualTo(SequenceBoundsFixture.NIL_START_EXPECTED);
 	}
 
@@ -18339,8 +18351,30 @@ class WasmLispCompilerIntegrationTest {
 		// futures). Unrewritten they compile to the native stream built-ins, whose
 		// fd_read/fd_write on a socket fd (>= 200) walks off the preview1 adapter's
 		// 64-slot fd table ("unknown handle index"). The :eof value pins the
-		// eof-tolerant read-byte after peer close.
+		// eof-tolerant read-byte after peer close. The bounds are the call's on both of
+		// the dispatch's arms: the leftmost of a repeated one, every form in its order,
+		// a nil :start refused.
 		String program = """
+				(defvar *ran* nil)
+				(defun ran (n x) (push n *ran*) x)
+				(defun probe (thunk)
+				  (setq *ran* nil)
+				  (let ((answer (handler-case (funcall thunk)
+				                  (type-error (c) (list :type-error (type-error-datum c))))))
+				    (print (list answer (reverse *ran*)))))
+				(defun bounds (out in)
+				  (let ((buf (make-array 4 :initial-element 0)))
+				    (probe (lambda ()
+				             (write-sequence (vector 1 2 3 4) out :end (ran 1 3) :start (ran 2 1) :start (ran 3 0))))
+				    (probe (lambda () (read-sequence buf in :end (ran 1 3) :start (ran 2 1) :end (ran 3 9))))
+				    (probe (lambda () (write-sequence buf out :start (ran 1 nil))))
+				    (probe (lambda () (read-sequence buf in :start (ran 1 nil))))
+				    (probe (lambda ()
+				             (with-output-to-string (s)
+				               (write-sequence "abcd" s :end (ran 1 3) :start (ran 2 1) :start (ran 3 0)))))
+				    (probe (lambda () (with-output-to-string (s) (write-sequence "abcd" s :start (ran 1 nil)))))
+				    (probe (lambda ()
+				             (with-input-from-string (s "abcd") (read-sequence buf s :start (ran 1 nil)))))))
 				(defun run-sync ()
 				  (let* ((listener (rontolisp:tcp-listen 0 "127.0.0.1"))
 				         (port (rontolisp:tcp-local-port listener))
@@ -18350,6 +18384,7 @@ class WasmLispCompilerIntegrationTest {
 				    (write-sequence (vector 1 2 250 4) client)
 				    (read-sequence buf server)
 				    (print (list (aref buf 0) (aref buf 1) (aref buf 2) (aref buf 3)))
+				    (bounds client server)
 				    (write-byte 65 client)
 				    (print (read-byte server nil :eof))
 				    (close client)
@@ -18374,7 +18409,19 @@ class WasmLispCompilerIntegrationTest {
 		ExecResult result = wasmtime.execInContainer("wasmtime", "run", "-S", "tcp=y", "-S", "inherit-network=y",
 				path("tcp-seq.component.wasm"));
 		assertThat(result.getExitCode()).as("stderr: %s", result.getStderr()).isZero();
-		assertThat(result.getStdout().trim()).isEqualTo("(1 2 250 4)\n65\n:EOF\n(7 200)\n:EOF");
+		assertThat(result.getStdout().trim()).isEqualTo("""
+				(1 2 250 4)
+				(#(1 2 3 4) (1 2 3))
+				(3 (1 2 3))
+				((:TYPE-ERROR NIL) (1))
+				((:TYPE-ERROR NIL) (1))
+				("bc" (1 2 3))
+				((:TYPE-ERROR NIL) (1))
+				((:TYPE-ERROR NIL) (1))
+				65
+				:EOF
+				(7 200)
+				:EOF""");
 		// Reads of several octets take the chunk's bytes a range at a time:
 		// %tcp-read-some, and read-sequence of an octet vector across chunks.
 		assertThat(
@@ -22054,7 +22101,7 @@ class WasmLispCompilerIntegrationTest {
 
 	@Test
 	void compileAndRunSlotShadowingChangeClassWithAccessorsAndPrintObject() throws Exception {
-		assertThat(compileAndRun("""
+		assertThat(compileAndRunPrelude("""
 				(defclass wc-base () ((open-p :initform t :reader wc-open-p) (conn :initarg :conn :reader wc-conn)))
 				(defclass wc-sub (wc-base) ((open-p :initform :maybe :accessor wc-sub-open-p)
 				                            (extra :initarg :extra :initform :none :accessor wc-extra)))

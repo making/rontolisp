@@ -4137,15 +4137,15 @@ public final class WasmLispCompiler implements LispCompiler {
 		// What the run-time reader asks of the current package, where it can be another
 		// than the pristine cl-user (LispMacroExpander.injectReadHome).
 		program = LispMacroExpander.injectReadHome(program, packageResolver);
+		am.ik.rontolisp.macro.BakedSymbolAccess symbolAccess = am.ik.rontolisp.macro.BakedSymbolAccess
+			.of(packageResolver);
 		// The read/compile-time package table for the runtime package API (see
 		// .kb/packages.md): injected after package resolution, from the resolver's
 		// final registry, only when the program can need it at run time.
-		program = LispMacroExpander.injectBakedPackageTable(program, packageResolver);
+		program = LispMacroExpander.injectBakedPackageTable(program, symbolAccess);
 		// The rows a find-symbol / intern the lowerings cannot fold reads what a package
 		// reaches through an import, a re-export or a use from (injectBakedAccess).
 		// Before the find-package helper: the rows' status helper calls find-package.
-		am.ik.rontolisp.macro.BakedSymbolAccess symbolAccess = am.ik.rontolisp.macro.BakedSymbolAccess
-			.of(packageResolver);
 		program = LispMacroExpander.injectBakedAccess(program, symbolAccess);
 		program = LispMacroExpander.injectPrintStandardNames(program, symbolPrintTable);
 		// The computed find-package lookup, once per program: its sites call it instead
@@ -4173,28 +4173,25 @@ public final class WasmLispCompiler implements LispCompiler {
 				() -> ConcatenateForms.needsSeqIntVector(postProgram, closRegistry),
 				() -> ConcatenateForms.needsSeqFloatVector(postProgram, closRegistry),
 				() -> WasmSocketsRewrite.builtinDispatchAliases(postProgram));
-		// Whether the packed (unsigned-byte 8|16|32) vector builder is reachable: a
-		// concatenate whose result type spells a packed element type lowers to a call to
-		// it, and so does the #'concatenate wrapper's own vector arm (its designator is a
-		// runtime value, so it re-does the width dispatch there). No array gate to force
-		// here -- the packed array types and _iv_set are unconditional on wasm-GC. The
-		// wrapper's CHARACTER arm calls %seq-string the same way, so a #'concatenate
-		// reference forces usesSeqString on too -- otherwise the wrapper body would call
-		// a helper the exclusion list just dropped.
-		boolean referencesConcatenateValue = (Boolean) post[2];
-		boolean usesSeqString = (Boolean) post[0] || referencesConcatenateValue;
+		// The #'concatenate wrapper's string arm calls %seq-string too: without this its
+		// body would call a helper the exclusion list just dropped.
+		boolean usesSeqString = (Boolean) post[0] || (Boolean) post[2];
 		// Whether the flipped string producers wrap their results into mutable
 		// character vectors -- the same scan the JVM backend wraps (and joins its array
 		// gate) under, so the backends agree on which results carry identity.
 		boolean mutableStringProducers = (Boolean) post[1];
-		boolean usesSeqIntVector = (Boolean) post[3] || referencesConcatenateValue;
+		// Whether the packed (unsigned-byte 8|16|32) vector builder is reachable: a
+		// concatenate whose result type spells a packed element type lowers to a call to
+		// it. No array gate to force here -- the packed array types and _iv_set are
+		// unconditional on wasm-GC.
+		boolean usesSeqIntVector = (Boolean) post[3];
 		// The same for the packed FLOAT builder, on its own gate so a program that asks
 		// only for packed integer vectors carries none of the float allocations. No array
 		// gate to force here either: the packed float array types are unconditional on
 		// wasm-GC -- and the helper's bfloat16 arm compiles to the call-time signal
 		// WasmArrayCompiler emits for the width, provably dead in a program that never
 		// names it (.kb/bfloat16.md).
-		boolean usesSeqFloatVector = (Boolean) post[4] || referencesConcatenateValue;
+		boolean usesSeqFloatVector = (Boolean) post[4];
 		// A generic function whose name is a compiler-lowered built-in (fast-io's close
 		// methods): rename its dispatcher, keep the built-in as the default method, and
 		// route the program's call sites through it. No-op without such a generic.
@@ -5045,8 +5042,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		generated = BuiltinFunctionWrappers.withOpenAdmission(generated, openAdmission);
 		java.util.function.Predicate<String> wrapperReached = name -> anyWrapperReached
 				|| designatedNames.contains(name);
-		List<LispVal> wrappers = ConcatenateForms.wrappersReadingAliases(
-				BuiltinFunctionWrappers.withKeywordTailChecks(generated, wrapperReached), closRegistry);
+		List<LispVal> wrappers = BuiltinFunctionWrappers.withKeywordTailChecks(generated, wrapperReached);
 		if (checksArguments) {
 			// A built-in's function value checks what its call checks: the wrapper of a
 			// name the program spells, or of any name where one can be resolved at run
@@ -5592,8 +5588,10 @@ public final class WasmLispCompiler implements LispCompiler {
 			// progv's list checks, which land SYMBOL, and the string designator
 			// coercions, which land a compound type -- one row each the program spells,
 			// STRING's for a bare %string too.
+			// file-length's is its check's, which a library's own call does not make.
 			for (String site : am.ik.rontolisp.compiler.OperandTypes.siteOperators()) {
-				boolean spelled = programUsesSymbol(program, site)
+				boolean spelled = programUsesSymbol(program,
+						LispNames.FILE_LENGTH.equals(site) ? LispNames.CHECK_FILE_STREAM_INTERNAL : site)
 						|| LispNames.STRING.equals(site) && programUsesSymbol(program, LispNames.STRING_RAW);
 				if (spelled && !argumentChecked.containsKey(site)) {
 					argumentChecked.put(site, am.ik.rontolisp.compiler.OperandTypes.siteKind(site));
@@ -11170,7 +11168,7 @@ public final class WasmLispCompiler implements LispCompiler {
 						this.optimize.prefersSizeOverSpeed(), keyedConstantsBase, staticEnd,
 						globalIndices.getOrDefault(LispNames.MV_SPILL, -1), runtimeFunctions(functions),
 						valueDispatchers(tablesValues ? ladders : List.of(), hostImports.size(), valueNumbers),
-						arrayKindsAsked, searches);
+						arrayKindsAsked, searches, operandOpGlobalIndex >= 0 ? FUNC_NTHCDR_STEP : FUNC_CDR);
 			}
 			else if (funcSizeNames != null) {
 				dumpFuncSizes(coreModule, funcSizeNames, hostImports.size(),
@@ -11265,7 +11263,7 @@ public final class WasmLispCompiler implements LispCompiler {
 					this.optimize.prefersSizeOverSpeed(), keyedConstantsBase, staticEnd,
 					globalIndices.getOrDefault(LispNames.MV_SPILL, -1), runtimeFunctions(functions),
 					valueDispatchers(tablesValues ? ladders : List.of(), hostImports.size(), valueNumbers),
-					arrayKindsAsked, searches);
+					arrayKindsAsked, searches, operandOpGlobalIndex >= 0 ? FUNC_NTHCDR_STEP : FUNC_CDR);
 			// The glue was built before the shake decided the hooks: it may call only the
 			// ones that survived.
 			HostGlueEmitter.Surface surface = this.hostGlue;
@@ -11809,7 +11807,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			int importShift, java.util.function.IntPredicate literalGlobals, boolean packData, boolean prefersSize,
 			int keyedConstantsBase, int keyedConstantsEnd, int mvSpillGlobal, java.util.function.IntPredicate runtime,
 			ValueDispatchers dispatchers, WasmArrayKind.Asked arrayKinds,
-			Map<Integer, am.ik.wasm.WasmRefTypeFolder.Search> searches) {
+			Map<Integer, am.ik.wasm.WasmRefTypeFolder.Search> searches, int nthcdrStep) {
 		// The functions the module has as the passes below receive it: one past them is a
 		// function a pass made.
 		int emitted = am.ik.wasm.WasmSections.functionCount(coreModule);
@@ -11856,6 +11854,18 @@ public final class WasmLispCompiler implements LispCompiler {
 			catch (java.io.IOException ex) {
 				throw new java.io.UncheckedIOException(ex);
 			}
+		}
+		// First the quoted data and the function values made of constants alone, each its
+		// global's initializer instead of what the first site stores
+		// (.kb/optimize-dead-code-elimination.md, "An object an initializer makes"): the
+		// fold reads more off such a global.
+		coreModule = am.ik.wasm.WasmConstantGlobals.initialize(coreModule, prefersSize);
+		// At the size level the steps of an nthcdr by a literal count are a call of the
+		// walk in a module that has it anyway (.kb/cons-access-runtime.md): in front of
+		// the fold, which fits a body to what its callers hand it.
+		if (prefersSize) {
+			coreModule = am.ik.wasm.WasmRepeatedCalls.count(coreModule, nthcdrStep + importShift,
+					FUNC_NTHCDR + importShift);
 		}
 		// A literal's global is assigned by the start function, _lit_init, before any
 		// body reads it: the fold takes the string it holds for what a read answers. And

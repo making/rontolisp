@@ -1,6 +1,6 @@
 # pathname-device
 
-`(pathname-device pathname)`
+`(pathname-device pathname &key case)`
 
 The device component of a pathname -- always `nil` here, for the reason
 [`pathname-host`](pathname-host.md) is: a flat namestring carries no device.

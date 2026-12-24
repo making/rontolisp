@@ -769,13 +769,24 @@ the first method is defined or the program only CALLS the name (`synthesizeCalle
   not-yet-assigned body and the hoisted system default renders the raw text, as the interpreter and
   CL answer. no-applicable-method was rejected because the repro must PRINT; the NPE / wasm cast
   trap it replaced is a condition no program can act on.
-- `print-unreadable-object`'s `:type t` strips the tag prefix INLINE (`typeNameOf`), not via the
-  prelude's `type-of`: this expansion runs after the prelude pre-pass. The separating space is
-  written only when a body follows (SBCL writes `#<D >`, against CLHS); `:identity` prints NO
-  address. **That designator follows `*print-escape*`** (CLHS 22.1.3.3): `prin1` gives
-  `#<QURI:URI ...>`, `princ` `#<URI ...>`. Under printer control it goes through `%pc-type-name`
-  (`.kb/pretty-printer.md`). The reference is late, so `injectMvSpillGlobal` counts an un-expanded
-  `print-unreadable-object` as declaring `*print-escape*`.
+- **`print-unreadable-object` expands in Pass 2, after the prelude's selection**: the name `:type` writes
+  is the prelude's `%printed-type-name`, selected by the surface form
+  (`LispPreludeLibrary.referencedBySurfaceForm`: a `:type` that is no literal nil, or the generic-function
+  protocol, whose `print-object` methods write one) and rooted by `LibraryDefunPruner.SYNTHESIZED_ENTRIES`.
+  - `:type`, then `:identity`, are evaluated once, whichever is written first, behind the object and the
+    stream and before the stream is refused or anything is written (SBCL 2.2.9); of two, the first counts. A
+    literal option is read at expansion.
+  - The separating space is written only when the form has a body (SBCL writes `#<D >`, against CLHS);
+    `:identity` prints NO address. **The name follows `*print-escape*`** (CLHS 22.1.3.3): `prin1` gives
+    `#<QURI:URI ...>`, `princ` `#<URI ...>`. Under printer control it goes through `%pc-type-name`
+    (`.kb/pretty-printer.md`).
+  - **One defun, not the name's code at each site** (2026-12-25, raw / gzip -9): one typed site 28,486 /
+    10,874 -> 23,393 / 9,091 (`--no-wasi --optimize=size`: 17,918 / 7,913 -> 14,222 / 6,367), three 32,144 /
+    11,426 -> 25,070 / 9,606, the httpbin-ningle Worker 1,022,018 / 429,177 -> 1,021,398 / 428,845. A program evaluating
+    forms it reads: 903,478 / 250,282 -> 903,172 / 250,005, but 412,006 / 187,514 -> 412,055 / 187,454 at
+    `--no-wasi --optimize=size` (`_str_code`, 98 B, which nothing else there calls).
+  - **Trap: a `char` in spliced Lisp** makes a program evaluating quoted forms carry the wasm array wrappers
+    (+17,494 B, +7,592 at `--optimize=size`); `%string-code`, `%substring` and `string=` do not.
 
 ## Short-form `:method-combination`
 NAME in `ClosRegistry.SHORT_FORM_COMBINATIONS`, or one `define-method-combination` defined; any

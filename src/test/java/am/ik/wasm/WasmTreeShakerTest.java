@@ -137,6 +137,17 @@ class WasmTreeShakerTest {
 				dataSectionText(WasmTreeShaker.shake(module(bodyNumbering(100), reader, false), List.of(), observed)))
 			.as("observation: a number the compiler gives last pins nothing")
 			.doesNotContain("ABCD");
+		// A global initialized with it does while a surviving body reads the global.
+		java.util.function.Consumer<GlobalDef> initialized = globals -> globals.addGlobal(Type.I32, Mutability.CONST,
+				w -> w.write(Instruction.I32_CONST).writeSignedLeb128(100));
+		assertThat(dataSectionText(
+				WasmTreeShaker.shake(module(bodyReading(0), reader, false, initialized), List.of(), observed)))
+			.as("observation: the initializer of a live global pins the blob")
+			.contains("ABCDEFGHIJKL");
+		assertThat(dataSectionText(
+				WasmTreeShaker.shake(module(bodyBoxing(100), reader, false, initialized), List.of(), observed)))
+			.as("observation: the initializer of a dead global pins nothing")
+			.doesNotContain("ABCD");
 		assertThat(dataSectionText(WasmTreeShaker.shake(deadReader, List.of(), readBy)))
 			.as("the reader died, so the blob goes whatever else holds its address")
 			.doesNotContain("ABCD");
@@ -156,6 +167,12 @@ class WasmTreeShakerTest {
 		w.writeSignedLeb128(address);
 		w.write(Instruction.DROP);
 		w.write(Instruction.END);
+		return body.toByteArray();
+	}
+
+	private static byte[] bodyReading(int global) {
+		ByteArrayOutputStream body = new ByteArrayOutputStream();
+		new WasmWriter(body).write(0, Instruction.GET_GLOBAL, global, Instruction.DROP, Instruction.END);
 		return body.toByteArray();
 	}
 
@@ -184,6 +201,11 @@ class WasmTreeShakerTest {
 	// Two functions over a 12-byte blob at address 100: f is exported; g is exported
 	// only when asked, so it is otherwise unreachable.
 	private static byte[] module(byte[] f, byte[] g, boolean exportG) {
+		return module(f, g, exportG, globals -> {
+		});
+	}
+
+	private static byte[] module(byte[] f, byte[] g, boolean exportG, java.util.function.Consumer<GlobalDef> globals) {
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		new WasmWriter(out).write("\0asm")
 			.writeLittleEndian4(1)
@@ -193,6 +215,7 @@ class WasmTreeShakerTest {
 				functions.addFunction(0);
 			})
 			.writeMemory(memories -> memories.addMemory(1))
+			.writeGlobal(globals)
 			.writeExport(exports -> {
 				exports.addExport("f", ExternalKind.FUNCTION, 0);
 				if (exportG) {
@@ -667,6 +690,14 @@ class WasmTreeShakerTest {
 		Module.parse(computed).assertWellFormed();
 		assertThat(Module.parse(literal).definedFunctionCount())
 			.isLessThan(Module.parse(computed).definedFunctionCount());
+		// As a value it is one object, which its global holds from the start
+		// (WasmConstantGlobals): a site more is a read of the global and the store, not
+		// the test, the making and the store of the object again.
+		String value = defs + "(defvar *f* #'dbl) (print (funcall *f* 1)) (print (funcall *f* 2))";
+		byte[] more = compile(value + "(setq *f* #'dbl) (print (funcall *f* 3))", false, OptimizeLevel.DEFAULT);
+		Module.parse(more).assertWellFormed();
+		assertThat(more.length - compile(value + "(print (funcall *f* 3))", false, OptimizeLevel.DEFAULT).length)
+			.isLessThan(8);
 	}
 
 	@Test

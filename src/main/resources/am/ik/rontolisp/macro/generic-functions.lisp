@@ -18,7 +18,8 @@
 ;;
 ;; Injected only into programs naming the protocol (LispMacroExpander gate); the
 ;; interpreter evaluates the forms at the first use. Canonical shape, like
-;; mop-protocol.lisp; no prelude defun is used (the prelude splice ran before the
+;; mop-protocol.lisp; the one prelude defun used is print-unreadable-object's type
+;; name, which the protocol's gate selects (the prelude splice ran before the
 ;; prepend).
 
 ;; Generic function key -> metaobject. The key is the symbol naming the

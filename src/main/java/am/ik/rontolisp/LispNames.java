@@ -2175,6 +2175,14 @@ public final class LispNames {
 	 */
 	public static final String MAKE_ARRAY_ET_ALIAS_INTERNAL = "%MAKE-ARRAY-ET-ALIAS";
 
+	/**
+	 * The {@code %sized-sequence} prelude helper: {@code (%sized-sequence type sequence)}
+	 * answers the sequence, or signals the type-error of one whose length is not the one
+	 * a type known only at run time spells. {@code sequenceTypeLength} is the reading of
+	 * a literal type.
+	 */
+	public static final String SIZED_SEQUENCE_INTERNAL = "%SIZED-SEQUENCE";
+
 	/** The {@code aref} built-in function (array element access). */
 	public static final String AREF = "AREF";
 
@@ -2258,6 +2266,33 @@ public final class LispNames {
 	 * is only the signal.
 	 */
 	public static final String OPERAND_TYPE_ERROR_INTERNAL = "%OPERAND-TYPE-ERROR";
+
+	/**
+	 * The one-symbol name of the type of a pathname designator, as a
+	 * {@link #OPERAND_TYPE_ERROR_INTERNAL} form names it
+	 * ({@code LispMacroExpander.namedOperandType}).
+	 */
+	public static final String PATHNAME_DESIGNATOR_TYPE = "%PATHNAME-DESIGNATOR";
+
+	/**
+	 * The one-symbol name of the type of what {@link #FILE_LENGTH} takes, as
+	 * {@link #PATHNAME_DESIGNATOR_TYPE} is of a pathname designator.
+	 */
+	public static final String FILE_LENGTH_STREAM_TYPE = "%FILE-LENGTH-STREAM";
+
+	/**
+	 * The {@code %check-file-stream} internal helper: {@code (%check-file-stream s)}
+	 * answers {@code s} when {@link #FILE_LENGTH} takes it and otherwise signals its
+	 * {@code type-error}. The check of that one operator, in place of
+	 * {@link #CHECK_STREAM_INTERNAL} ({@code compiler.StreamOperandChecks}).
+	 */
+	public static final String CHECK_FILE_STREAM_INTERNAL = "%CHECK-FILE-STREAM";
+
+	/**
+	 * The {@code %pathname-case} internal helper: a pathname component as the
+	 * {@code :case} argument of its reader or of {@code make-pathname} asks for it.
+	 */
+	public static final String PATHNAME_CASE_INTERNAL = "%PATHNAME-CASE";
 
 	/**
 	 * The {@code %check-sequence} internal: {@code (%check-sequence x 'op)} answers
@@ -5721,8 +5756,9 @@ public final class LispNames {
 
 	/**
 	 * The {@code print-unreadable-object} macro: a lite expansion writing
-	 * {@code #<[class ]...>} around the body ({@code :type} prints the {@code class-of}
-	 * designator, {@code :identity} is ignored), returning nil.
+	 * {@code #<[type ]...>} around the body (a true {@code :type} writes
+	 * {@link #PRINTED_TYPE_NAME_INTERNAL}, {@code :identity} writes nothing), returning
+	 * nil.
 	 */
 	public static final String PRINT_UNREADABLE_OBJECT = "PRINT-UNREADABLE-OBJECT";
 
@@ -6037,15 +6073,6 @@ public final class LispNames {
 	 * namestring has no host to parse against).
 	 */
 	public static final String PARSE_NAMESTRING = "PARSE-NAMESTRING";
-
-	/**
-	 * The {@code %path-ns} internal helper: a pathname value's namestring, anything else
-	 * unchanged. The LENIENT unwrap the prelude path functions coerce their arguments
-	 * through before doing string work -- unlike {@link #NAMESTRING_CL} it never signals,
-	 * so the existing "a non-string coerces to the empty namestring" tolerance of the
-	 * directory family is preserved.
-	 */
-	public static final String PATH_NS = "%PATH-NS";
 
 	/**
 	 * The {@code %list-directory} internal primitive: the one directory-LISTING call each
@@ -12355,11 +12382,18 @@ public final class LispNames {
 	public static final String PRINT_CASED_FOLD_LEAF_INTERNAL = "%PC-FOLD";
 
 	/**
-	 * The internal {@code (%pc-type-name text)} leaf of {@code print-unreadable-object}'s
-	 * {@code :type}: the type name as {@code write} spells that symbol under the printer
-	 * controls in effect, and the text itself where a program can have none.
+	 * The internal {@code (%pc-type-name text)} leaf of
+	 * {@link #PRINTED_TYPE_NAME_INTERNAL}: the type name as {@code write} spells that
+	 * symbol under the printer controls in effect, and the text itself where a program
+	 * can have none.
 	 */
 	public static final String PRINT_CASED_TYPE_NAME_INTERNAL = "%PC-TYPE-NAME";
+
+	/**
+	 * The internal {@code (%printed-type-name object)} helper (prelude): the name of the
+	 * object's type as {@code print-unreadable-object} writes it under {@code :type}.
+	 */
+	public static final String PRINTED_TYPE_NAME_INTERNAL = "%PRINTED-TYPE-NAME";
 
 	/**
 	 * The internal {@code (%pc-radixed n)} leaf of {@link #PRINT_CASED_WALK_INTERNAL}:
@@ -12728,6 +12762,13 @@ public final class LispNames {
 
 	/** {@code *terminal-io*} -- the t designator (see {@link #DEBUG_IO_VAR}). */
 	public static final String TERMINAL_IO_VAR = "*TERMINAL-IO*";
+
+	/**
+	 * The internal {@code rontolisp::%terminal-designator} defun: the value of
+	 * {@link #TERMINAL_IO_VAR} for {@code t}, any other stream designator as it is, in a
+	 * program that rebinds the variable ({@code compiler.TerminalDesignators}).
+	 */
+	public static final String TERMINAL_DESIGNATOR_INTERNAL = "%TERMINAL-DESIGNATOR";
 
 	/**
 	 * {@code *print-pprint-dispatch*} -- the current pretty-print dispatch table, a
@@ -14849,6 +14890,33 @@ public final class LispNames {
 			default -> false;
 		};
 		return carriesElementType ? rest.car() : null;
+	}
+
+	/**
+	 * The length a SEQUENCE type spells, or -1 when it spells none: {@code (string 2)},
+	 * {@code (simple-vector 2)} and the bit vectors lead with it, {@code (vector T 2)}
+	 * has it after the element type, and {@code (array T (2))} as its one dimension -- an
+	 * integer there is a rank.
+	 * @param designator the type, already unquoted
+	 * @return the length, or -1
+	 */
+	public static int sequenceTypeLength(@org.jspecify.annotations.Nullable LispVal designator) {
+		if (!(designator instanceof LispCons spec) || !(spec.car() instanceof LispSymbol head)
+				|| !(spec.cdr() instanceof LispCons rest)) {
+			return -1;
+		}
+		PackageRegistry.QualifiedName qn = head.qualifiedName();
+		LispVal length = switch (qn == null ? head.name() : qn.member()) {
+			case "STRING", "SIMPLE-STRING", "BASE-STRING", "SIMPLE-BASE-STRING", "SIMPLE-VECTOR", "BIT-VECTOR",
+					"SIMPLE-BIT-VECTOR" ->
+				rest.car();
+			case "VECTOR" -> rest.cdr() instanceof LispCons size ? size.car() : null;
+			case "ARRAY", "SIMPLE-ARRAY" -> rest.cdr() instanceof LispCons dimensions
+					&& dimensions.car() instanceof LispCons only && only.cdr() instanceof LispNil ? only.car() : null;
+			default -> null;
+		};
+		return length instanceof LispInteger n && n.value() >= 0 && n.value() <= Integer.MAX_VALUE ? (int) n.value()
+				: -1;
 	}
 
 	private LispNames() {
