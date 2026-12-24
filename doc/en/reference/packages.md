@@ -235,9 +235,10 @@ package is recorded from the form that read it on, and a definition made under
 the package counts too (a `defun` is an interning). On the interpreter every
 package's table is live; on the compiled backends the packages the program
 creates with `make-package` keep a live table while the read/compile-time ones
-are frozen (the mutators answer `t` there without a change) and leave out the
-symbols that were only read -- a macro body, which runs as the program
-compiles, still sees them.
+are frozen: the mutators answer `t` there without a change, and the
+enumerations leave out what an `intern` adds as the program runs.
+[`find-symbol`](functions/find-symbol.md) still answers that symbol in a
+package the program defines, and `nil` for a name the package does not have.
 
 Packages are resolved at read/compile time (in source order), so `in-package` is a top-level directive: which package a symbol in the source belongs to is decided by the `in-package` above it, not by a runtime `setq` of `*package*` (in compiled output the whole file is resolved before it runs; the interpreter resolves each top-level form as it reaches it, so a runtime assignment does affect the forms after it there). An `in-package` that is not a top-level form, in a function body for example, is such an assignment and takes effect when it runs. In compiled output a runtime-loaded file's package directives are not processed; the `rontolisp` package's functions (`version`, ...) are not available as first-class values (they cannot be passed to `mapcar`/`funcall`); and a `cl` symbol name must not be shadowed as a local variable inside a package that does not use `cl`.
 

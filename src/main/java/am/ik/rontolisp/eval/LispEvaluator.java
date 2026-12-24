@@ -9918,12 +9918,12 @@ public final class LispEvaluator {
 	}
 
 	/**
-	 * What this evaluator's reader recorded, for the compilers' resolution pass
-	 * ({@link PackageResolver#readSymbolsMarker}).
-	 * @return the marker, or null when nothing was recorded
+	 * Everything this evaluator's reader recorded, for the compilers' resolution pass
+	 * ({@link PackageResolver#wholeReadSymbolsMarker}).
+	 * @return the marker
 	 */
-	public @Nullable LispVal readSymbolsMarker() {
-		return this.packageResolver.readSymbolsMarker();
+	public LispVal wholeReadSymbolsMarker() {
+		return this.packageResolver.wholeReadSymbolsMarker();
 	}
 
 	/**
