@@ -16,6 +16,9 @@ there either). CLHS 6.1.1.7 names `fixnum` and `float` only, and until 2026-11-0
 parsers took: petalisp's test suite (`for u short-float = ...`, a macro's expansion) stopped every
 compile path at `loop: incomplete for clause`, while the interpreter, expanding it only when called,
 loaded it. Pins: ci-spec `loop-macro-type-spec` and `eval-runs-the-keyword-clauses-of-loop`.
+**The type-spec is discarded, a numeric `for`'s too**: as the variable's declaration it is false
+in code other implementations run (`.kb/wasm-counted-loops.md`, "A counter stepped beside the
+counted one": ironclad's `copy-to-buffer`), and a false declaration is a trap on wasm.
 
 **Invariant: an assignment nobody is supposed to observe must not happen.** Element variables
 (`for x in`, destructuring `in`/`on ... by`, `for x across`) are assigned in the head AFTER their

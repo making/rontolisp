@@ -1911,6 +1911,45 @@ class WasmLispCompilerIntegrationTest {
 				  (dotimes (r 1000) (xor-into 1000 a 0 b 0 out 0))
 				  (print (aref out 999)))
 				""", 100_000_000L)).isEqualTo("90");
+		// A counter a loop steps beside the one its test bounds has the range the trips
+		// leave it, and one that starts from a declared variable the range from there to
+		// its limit (.kb/wasm-counted-loops.md, "A counter stepped beside the counted
+		// one"): ironclad's block fill and buffer copy keep all four in exact locals,
+		// where they were dual ones behind a sentinel test, a snapshot barrier and a
+		// fallback of calls at every read. The type-specs are ironclad's and prove
+		// nothing: its (integer 0 64) is false of a 128-octet buffer, SHA-512's, and
+		// still answers. 20,000 fills and copies measured 99.9 M fuel, 229.8 M before
+		// (2026-12-24, wasmtime 51; the start-up 16.8 M).
+		assertThat(compileAndRunWithFuel("""
+				(defun u16x (vector offset) (dpb (aref vector offset) (byte 8 8) (aref vector (1+ offset))))
+				(defun u32x (vector offset) (dpb (u16x vector offset) (byte 16 16) (u16x vector (+ offset 2))))
+				(defun fill-words (block octets offset)
+				  (declare (type (simple-array (unsigned-byte 32) (*)) block)
+				           (type (simple-array (unsigned-byte 8) (*)) octets)
+				           (type (integer 0 1000000) offset))
+				  (loop for i of-type (integer 0 16) from 0
+				        for j of-type (integer 0 1000064) from offset to (+ offset 63) by 4
+				        do (setf (aref block i) (u32x octets j)))
+				  block)
+				(defun copy-part (from from-offset count buffer buffer-offset)
+				  (declare (type (integer 0 1000000) from-offset)
+				           (type (integer 0 127) count buffer-offset)
+				           (type (simple-array (unsigned-byte 8) (*)) from buffer))
+				  (loop for buffer-index of-type (integer 0 64) from buffer-offset
+				        for from-index of-type fixnum from from-offset
+				        below (+ from-offset count)
+				        do (setf (aref buffer buffer-index) (aref from from-index))))
+				(let ((octets (make-array 128 :element-type '(unsigned-byte 8)))
+				      (block (make-array 16 :element-type '(unsigned-byte 32)))
+				      (buffer (make-array 128 :element-type '(unsigned-byte 8)))
+				      (s 0))
+				  (dotimes (i 128) (setf (aref octets i) (logand (* 29 (1+ i)) 255)))
+				  (dotimes (r 20000)
+				    (fill-words block octets (logand r 63))
+				    (copy-part octets (logand r 31) 64 buffer (logand r 64))
+				    (setq s (logand (+ s (aref block (logand r 15)) (aref buffer (logand r 127))) 1073741823)))
+				  (print s))
+				""", 150_000_000L)).isEqualTo("51875952");
 		// A false declaration is a trap where the trusted value meets it, never a wrong
 		// value: an int32 the call answers past its range, read in a fused site, an
 		// octet assigned 256, stored into its raw slot, and one an incf steps to it.
