@@ -364,6 +364,25 @@ wrapper's body reaches the prelude (placed after the pruner, `#'format` called a
   standard function the prelude defines (`LispPreludeLibrary.standardFunctions`) but those of
   `NOT_REFERENCED_FOR_READ_FORMS`; an ASDF system's forms do not count for this, so a library's feature probe does not
   grow every program using it. Pinned standalone by `eval-reaches-every-standard-name-from-a-form-read-at-run-time`.
+- **Text the program holds is its data, not such a form** (`Scan.held`, 2026-12-24). A `(read-from-string "literal")`
+  in code position with no keyword argument names the tokens of the literal, and an `intern`, `find-symbol` or
+  `make-symbol` of a literal that name (`RuntimeNameProducers.anySymbolBuilderOfUnseenName`); where every reader and
+  builder of the program's own forms is one of those, the names count as spelled data: rows, gated operators, the
+  macros of the program (by member name, any package), and a quoted list at the head of what no other gate would
+  see (library functions, standard variables, condition classes), `NOT_REFERENCED_FOR_READ_FORMS` included when
+  spelled. A token is cut at whitespace, parentheses, quotes, comma and semicolon, upper-cased (every readtable
+  case folds a standard name to it), and counted whole, without its package, and after a `#` and its character.
+  **What keeps the program a reader of anything**: `read`, `load`, the operator as a value or in quoted data, a
+  computed string, a keyword argument (`:start` cuts a token), a backslash outside `#\` or a `|` in the text, a
+  `~/` (a control string names a function), a held name that reads, builds or walks a package
+  (`TAKES_UNSEEN_TEXT`, a `loop` beside a symbols word), and any mention of a function that changes how text is
+  cut (`CHANGES_SYNTAX`). Trap: a constant text holding `read-from-string` (a nested read) is one of them, so the
+  pin of this path names none. Pinned by `EvalReferencesTest#aFormReadFromTextTheProgramHoldsNamesWhatTheTextSpells`
+  and standalone `eval-names-what-the-text-the-program-holds-spells`.
+- **`compile` and `find-class` have no wrapper a gate holds**: the reference is what injects their runtime, so data
+  spelling one references it where an `eval` can run the form (`INJECTED_BY_REFERENCE`); before,
+  `(eval '(find-class 'integer))` was an undefined function. The situations of a quoted `eval-when` are no call
+  (`(compile load eval)` referenced `#'compile`, and `#'load` keeps every library definition).
 - **An argument tail needs a reference too** (`BuiltinFunctionWrappers.WIDENED_BY_REFERENCE`: `make-array`,
   `write-to-string`, `read-from-string`, `read-line`): the value of each takes what follows its first argument only
   beside a helper `(function op)` selects, so a quoted call passing more references it (`Scan.widened`), and read forms
@@ -391,6 +410,24 @@ wrapper's body reaches the prelude (placed after the pruner, `#'format` called a
   +158 KB, calendar time +70, whole bit arrays +70, readtables +51, streams of streams +44, pathnames +39, changing a
   package +32, files +21, logical pathnames +20, pretty printer +10. A program that evaluates only its own data is
   byte-identical.
+- **What a reader of anything carries, re-measured 2026-12-24** (wasm raw; `a-run-time-read-interns-in-the-current-package`,
+  1,081,009 B, each lever off alone): the library functions -93,594, the argument tails -15,008, the condition
+  classes -12,809, `compile` and `find-class` -3,915, the four together -128,493; the gated operators and the
+  standard variables too -300,081 (780,928 left: `_eval`, every row, the reader, the printer). The library
+  functions on `eval-and-symbol-value-read-the-binding` (code 848,766 -> 944,495): 242 function bodies 87,788 B and
+  10,555 B in bodies that were there, of it the dispatch rows about 48 B a name (`_dispatch_spread` +6,122,
+  `_dispatch_0`..`_4` +4,749). Largest bodies: `merge` 4,664, `boole` 3,763, `mismatch` 3,498, `read` 3,354 and
+  `read-preserving-whitespace` 3,296 (one body twice), `rationalize` 3,416, `%parse-integer-runtime` 2,754,
+  `%describe-object-default` 2,416, `type-of` 2,352, `integer-decode-float` 2,115, `float-sign` 1,886, the ten
+  string comparisons 5,768 (579 each, each its own keyword parse), `nunion`/`nintersection`/`nset-difference` 2,303.
+  No smaller table was made: the rows are a tenth of it, and no body shares enough to pay a prelude change.
+- **Held text, measured 2026-12-24** (wasm raw / gzip -9, 57 ci-spec and example programs that carry `_eval`): four of
+  the six readers of anything hold all their text and are 60 to 78% smaller, `eval-and-symbol-value-read-the-binding`
+  1,058,881 / 283,979 -> 241,274 / 60,509 (JVM 1,347,082 -> 406,734 and three `Part` classes gone),
+  `upcase-reader-mode-folds-runtime-read` 1,069,050 / 282,619 -> 236,735 / 61,562,
+  `eval-signals-an-unbound-variable-and-an-undefined-function` 1,067,105 -> 427,336,
+  `a-defun-the-program-replaces-by-name-answers-the-new-definition` 1,064,203 -> 405,089; the two that read a
+  computed string or load a file carry what they did. Same output on the four backends.
 - Cost, measured 2026-11-05 on `(print (eval '(+ 1 2)))` (422,425 B JVM / 276,481 B P1) with one more name:
   `typep` +34 KB / +42 KB, `coerce` +42 / +49, `subtypep` +133 / +95, `aref` +131 / +113, `format` +105 / +81.
   A program that names none of them is unchanged.

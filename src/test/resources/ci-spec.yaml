@@ -41904,6 +41904,8 @@ standalone:
                    (type-of (eval '(make-array 2 :element-type '(unsigned-byte 8))))))
       (print (eval '(write-to-string 5 :base 2)))
       (print (handler-case (eval (list 'read-line (make-string-input-stream "") t)) (end-of-file () :eof)))
+      ;; and the runtimes only a reference brings
+      (print (list (eval '(class-name (find-class 'integer))) (eval '(funcall (compile nil '(lambda (x) (+ x 1))) 1))))
     stdout: |
       T
       NIL
@@ -41922,6 +41924,65 @@ standalone:
       (#*00 "aa" (SIMPLE-ARRAY DOUBLE-FLOAT (2)) (SIMPLE-ARRAY (UNSIGNED-BYTE 8) (2)))
       "101"
       :EOF
+      (INTEGER 2)
+  - name: eval-names-what-the-text-the-program-holds-spells
+    source: |
+      ;; Standalone: every text and name is the program's own, so it names what they spell.
+      (defun hn-report (thunk) (handler-case (funcall thunk) (error (c) (princ-to-string c))))
+      (print (eval (read-from-string "(list (typep 1 'integer) (coerce 1 'float) (subtypep 'integer 'number))")))
+      (print (eval (read-from-string "(list (aref (vector 1 2) 0) (format nil \"~a\" 1) (sqrt 4))")))
+      (print (eval (read-from-string "(let* ((a 1) (b a)) (incf a b) (list a b (dolist (x '(1 2)) (return x))))")))
+      (print (list (eval (read-from-string "pi")) (eval (read-from-string "*print-base*" nil))
+                   (eval (read-from-string "*read-eval*" nil :eof))))
+      (print (handler-case (eval (read-from-string "hn-no-such-var")) (unbound-variable (c) (cell-error-name c))))
+      (print (handler-case (eval (read-from-string "(hn-no-such-fn)")) (undefined-function (c) (cell-error-name c))))
+      (print (eval (read-from-string "(list (loop for x in '(1 2) collect x) (macrolet ((m () 1)) (m)))")))
+      (print (eval (read-from-string "(restart-case (invoke-restart 'r 1) (r (v) v))")))
+      (print (eval (read-from-string "(list (hash-table-test (make-hash-table)) (hash-table-test (make-hash-table :test 'equalp)))")))
+      (print (eval (read-from-string "(list (make-array 2 :element-type 'bit) (write-to-string 5 :base 2))")))
+      (print (eval (read-from-string "(let ((*print-base* 2)) (princ-to-string 5))")))
+      (print (hn-report (lambda () (eval (read-from-string "(error 'simple-error :format-control \"x ~a\" :format-arguments '(1))")))))
+      (print (hn-report (lambda () (eval (read-from-string "(error 'type-error :datum 1 :expected-type 'string)")))))
+      (print (hn-report (lambda () (eval (read-from-string "(read-line (make-string-input-stream \"\") t)")))))
+      (print (eval (read-from-string "(cell-error-name (make-condition 'unbound-variable :name 'x))")))
+      (print (eval (read-from-string "(handler-case (signal 'file-error :pathname \"p\") (file-error (c) (file-error-pathname c)))")))
+      (print (hn-report (lambda () (eval (read-from-string "(error 'hn-no-such-condition)")))))
+      (print (eval (read-from-string "(list (string< \"a\" \"b\") (char-lessp #\\a #\\B) (digit-char 7) (subst 1 2 '(1 2 3)))")))
+      (print (eval (read-from-string "(list (type-of 1) (logcount 7) (boole boole-and 6 3) (class-name (find-class 'integer)))")))
+      (print (eval (read-from-string "(list (sort (list \"b\" \"a\") #'string<) (funcall (compile nil '(lambda (x) (+ x 1))) 1))")))
+      ;; A symbol built from a string the program holds.
+      (print (list (eval (list (intern "MISMATCH") ''(1 2) ''(1 3))) (funcall (find-symbol "FLOAT-SIGN") -1.0)
+                   (symbol-value (intern "*PRINT-RADIX*")) (symbol-name (make-symbol "hn"))))
+      ;; The macros of the program a text names, in its package or another.
+      (defmacro hn-twice (x) `(* 2 ,x))
+      (defpackage :hn-p (:use :cl))
+      (in-package :hn-p)
+      (defmacro thrice (x) `(* 3 ,x))
+      (in-package :cl-user)
+      (print (list (eval (read-from-string "(hn-twice 4)")) (eval (read-from-string "(hn-p::thrice 4)"))))
+    stdout: |
+      (T 1.0 T)
+      (1 "1" 2.0)
+      (2 1 1)
+      (3.141592653589793 10 T)
+      HN-NO-SUCH-VAR
+      HN-NO-SUCH-FN
+      ((1 2) 1)
+      1
+      (EQL EQUALP)
+      (#*00 "101")
+      "101"
+      "x 1"
+      "The value 1 is not of type STRING"
+      "end of file"
+      X
+      "p"
+      "The value HN-NO-SUCH-CONDITION is not of type CONDITION"
+      (0 T #\7 (1 1 3))
+      (INTEGER 3 2 INTEGER)
+      (("a" "b") 2)
+      (1 -1.0 NIL "hn")
+      (8 12)
   - name: eval-reaches-a-macro-its-forms-spell
     source: |
       ;; Standalone: the corpus reads forms at run time, which brings the whole table.
