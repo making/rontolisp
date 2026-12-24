@@ -124,6 +124,7 @@ class WasmUntargetedBlocksTest {
 			case "return_call" -> Instruction.RETURN_CALL;
 			case "call_indirect" -> Instruction.CALL_INDIRECT;
 			case "return_call_indirect" -> Instruction.RETURN_CALL_INDIRECT;
+			case "return_call_ref" -> Instruction.RETURN_CALL_REF;
 			case "global.get" -> Instruction.GET_GLOBAL;
 			case "local.get" -> Instruction.GET_LOCAL;
 			case "local.set" -> Instruction.SET_LOCAL;
@@ -141,7 +142,7 @@ class WasmUntargetedBlocksTest {
 			default -> throw new IllegalArgumentException(words[0]);
 		};
 		w.write(opcode);
-		if (opcode == Instruction.REF_NULL) {
+		if (opcode == Instruction.REF_NULL && words.length == 1) {
 			w.writeHeapType(Type.EQ.code());
 		}
 		else if (opcode == Instruction.GC_PREFIX) {
@@ -220,6 +221,7 @@ class WasmUntargetedBlocksTest {
 			case Instruction.RETURN_CALL -> "return_call " + in.a;
 			case Instruction.CALL_INDIRECT -> "call_indirect " + in.a;
 			case Instruction.RETURN_CALL_INDIRECT -> "return_call_indirect " + in.a;
+			case Instruction.RETURN_CALL_REF -> "return_call_ref " + in.a;
 			case Instruction.GET_GLOBAL -> "global.get " + in.a;
 			case Instruction.GET_LOCAL -> "local.get " + in.a;
 			case Instruction.SET_LOCAL -> "local.set " + in.a;
@@ -229,7 +231,7 @@ class WasmUntargetedBlocksTest {
 			case Instruction.I32_EQZ -> "i32.eqz";
 			case Instruction.I32_AND -> "i32.and";
 			case Instruction.DROP -> "drop";
-			case Instruction.REF_NULL -> "ref.null";
+			case Instruction.REF_NULL -> in.a < 0 ? "ref.null" : "ref.null " + in.a;
 			case Instruction.REF_IS_NULL -> "ref.is_null";
 			case Instruction.BR_ON_NULL -> "br_on_null " + in.a;
 			case Instruction.BR_ON_NON_NULL -> "br_on_non_null " + in.a;

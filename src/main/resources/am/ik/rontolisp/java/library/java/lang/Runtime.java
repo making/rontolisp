@@ -4,8 +4,10 @@
 package java.lang;
 
 // What a program can ask of every target: one processor is answered, since the threads
-// of a .wasm take turns on one stack, and nothing is collected at a program's ask. The
-// hooks are run at the end by rontolisp.internal.Shutdown, which halt passes by.
+// of a .wasm take turns on one stack, and nothing is collected at a program's ask. No
+// .wasm can ask how much memory its objects take, so a heap of a fixed size is answered,
+// all of it free, and no limit. The hooks are run at the end by
+// rontolisp.internal.Shutdown, which halt passes by.
 public class Runtime {
 
     private static final Runtime CURRENT = new Runtime();
@@ -22,6 +24,18 @@ public class Runtime {
     }
 
     public void gc() {
+    }
+
+    public long totalMemory() {
+        return 268435456L;
+    }
+
+    public long freeMemory() {
+        return 268435456L;
+    }
+
+    public long maxMemory() {
+        return Long.MAX_VALUE;
     }
 
     public void exit(int status) {

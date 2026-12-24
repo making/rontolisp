@@ -45,6 +45,27 @@ public class GregorianCalendar extends Calendar {
         setTimeInMillis(System.currentTimeMillis());
     }
 
+    public GregorianCalendar(int year, int month, int dayOfMonth) {
+        this(year, month, dayOfMonth, 0, 0, 0);
+    }
+
+    public GregorianCalendar(int year, int month, int dayOfMonth, int hourOfDay, int minute) {
+        this(year, month, dayOfMonth, hourOfDay, minute, 0);
+    }
+
+    // The fields as sets of them leave them, the half of the day and its hour with the hour of
+    // the day: an hour past the afternoon's is one of the morning's.
+    public GregorianCalendar(int year, int month, int dayOfMonth, int hourOfDay, int minute, int second) {
+        super(TimeZone.getDefault());
+        boolean afternoon = hourOfDay >= 12 && hourOfDay <= 23;
+        set(year, month, dayOfMonth);
+        set(AM_PM, afternoon ? PM : AM);
+        set(HOUR, afternoon ? hourOfDay - 12 : hourOfDay);
+        set(HOUR_OF_DAY, hourOfDay);
+        set(MINUTE, minute);
+        set(SECOND, second);
+    }
+
     // ---- the fields of the instant
 
     protected void computeFields() {
@@ -483,27 +504,120 @@ public class GregorianCalendar extends Calendar {
                 "GregorianCalendar.roll of " + what + " is not supported by the experimental Java subset yet");
     }
 
-    // ---- the members of no rule here
+    // ---- the limits of the fields
+
+    // Each field's least value, the greatest least, the least greatest and the greatest: what
+    // a JDK answers for the calendar whose years are the Julian's before 1582-10-15.
+    private static final class Limits {
+
+        static final int[] LEAST = {0, 1, 0, 1, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, -46800000, 0};
+
+        static final int[] LEAST_GREATEST = {1, 292269054, 11, 51, 3, 28, 355, 7, 3, 1, 11, 23, 59, 59, 999, 50400000, 1200000};
+
+        static final int[] GREATEST = {1, 292278994, 11, 53, 6, 31, 366, 7, 6, 1, 11, 23, 59, 59, 999, 50400000, 7200000};
+    }
 
     public int getMinimum(int field) {
-        throw limits("getMinimum");
+        return Limits.LEAST[field];
     }
 
     public int getMaximum(int field) {
-        throw limits("getMaximum");
+        return Limits.GREATEST[field];
     }
 
     public int getGreatestMinimum(int field) {
-        throw limits("getGreatestMinimum");
+        return Limits.LEAST[field];
     }
 
     public int getLeastMaximum(int field) {
-        throw limits("getLeastMaximum");
+        // the week pair decides two: the weeks of 1582, of 355 days, and the week October 28 is
+        // in there (a JDK's answers for the 49 pairs)
+        if (field == WEEK_OF_YEAR) {
+            return weeks(1582);
+        }
+        if (field == WEEK_OF_MONTH) {
+            return week(CalendarDays.first(1582, 9) + 17, CalendarDays.first(1582, 9), getFirstDayOfWeek(),
+                    getMinimalDaysInFirstWeek());
+        }
+        return Limits.LEAST_GREATEST[field];
     }
 
-    private static UnsupportedOperationException limits(String name) {
+    /** The weeks a year numbers. */
+    private int weeks(long year) {
+        int weekStart = getFirstDayOfWeek();
+        int least = getMinimalDaysInFirstWeek();
+        return (int) (CalendarDays.weekOne(CalendarDays.first(year + 1, 0), weekStart, least)
+                - CalendarDays.weekOne(CalendarDays.first(year, 0), weekStart, least)) / 7;
+    }
+
+    public int getActualMinimum(int field) {
+        return Limits.LEAST[field];
+    }
+
+    /** The greatest value of a field the date can have with the others kept: the fields set are left pending. */
+    public int getActualMaximum(int field) {
+        if (field < 0 || field >= FIELD_COUNT) {
+            throw new ArrayIndexOutOfBoundsException(field);
+        }
+        if (field == YEAR) {
+            throw limit("YEAR");
+        }
+        if (field != WEEK_OF_YEAR && field != WEEK_OF_MONTH && field != DAY_OF_MONTH && field != DAY_OF_YEAR
+                && field != DAY_OF_WEEK_IN_MONTH) {
+            return Limits.GREATEST[field];
+        }
+        GregorianCalendar now = this;
+        if (!isTimeSet || !areFieldsSet) {
+            now = (GregorianCalendar) clone();
+            now.complete();
+        }
+        long year = now.fields[ERA] == AD ? now.fields[YEAR] : 1L - now.fields[YEAR];
+        int weekStart = getFirstDayOfWeek();
+        int least = getMinimalDaysInFirstWeek();
+        if (field == DAY_OF_YEAR) {
+            return (int) (CalendarDays.first(year + 1, 0) - CalendarDays.first(year, 0));
+        }
+        if ((field == WEEK_OF_YEAR || field == WEEK_OF_MONTH) && (year < 1 || year == 1582 && field == WEEK_OF_MONTH)) {
+            throw limit("a week field before the year 1, or of a month of 1582");
+        }
+        if (field == WEEK_OF_YEAR) {
+            return weeks(year);
+        }
+        long monthFirst = CalendarDays.first(year, now.fields[MONTH]);
+        long last = CalendarDays.first(year, now.fields[MONTH] + 1) - 1;
+        if (field == DAY_OF_MONTH) {
+            long[] date = new long[3];
+            CalendarDays.date(last, date);
+            return (int) date[2];
+        }
+        if (field == DAY_OF_WEEK_IN_MONTH) {
+            // the days of the month of the day of the week
+            return (int) ((last - monthFirst - Math.floorMod(now.fields[DAY_OF_WEEK] - CalendarDays.dayOfWeek(monthFirst), 7)) / 7 + 1);
+        }
+        return week(last, monthFirst, weekStart, least);
+    }
+
+    /** The week of its month a day is in, 0 before the first. */
+    private static int week(long day, long monthFirst, int weekStart, int least) {
+        long one = CalendarDays.weekOne(monthFirst, weekStart, least);
+        return day < one ? 0 : (int) ((day - one) / 7 + 1);
+    }
+
+    private static UnsupportedOperationException limit(String what) {
         return new UnsupportedOperationException(
-                "GregorianCalendar." + name + "(int) is not supported by the experimental Java subset yet");
+                "GregorianCalendar.getActualMaximum of " + what + " is not supported by the experimental Java subset yet");
+    }
+
+    public boolean isLeapYear(int year) {
+        return CalendarDays.leap(year, year <= 1582);
+    }
+
+    public String getCalendarType() {
+        return "gregory";
+    }
+
+    public java.time.ZonedDateTime toZonedDateTime() {
+        return java.time.ZonedDateTime.ofInstant(toInstant(), getTimeZone().toZoneId());
     }
 
     public boolean equals(Object obj) {

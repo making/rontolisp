@@ -88,7 +88,7 @@ public final class Scanner implements Iterator<String>, Closeable {
     // the delimiter's matcher over buf, until buf or the delimiter changes
     private Matcher delimiting;
 
-    private Locale locale = Locale.getDefault();
+    private Locale locale = rontolisp.internal.Locales.format();
 
     private int radix = 10;
 
@@ -1368,7 +1368,7 @@ public final class Scanner implements Iterator<String>, Closeable {
         delimiter = null;
         spaces = true;
         delimiting = null;
-        locale = Locale.getDefault();
+        locale = rontolisp.internal.Locales.format();
         radix = 10;
         forget();
         return this;

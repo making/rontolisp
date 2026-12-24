@@ -93,8 +93,38 @@ public abstract class TimeZone implements Serializable, Cloneable {
     }
 
     public static TimeZone getDefault() {
+        if (rontolisp.internal.Dates.chosen()) {
+            TimeZone zone = Chosen.zone;
+            if (zone != null) {
+                return (TimeZone) zone.clone();
+            }
+        }
         return (TimeZone) host().clone();
     }
+
+    /** The zone from now on, for java.time and the texts of a Date too; null is the host's again. */
+    public static void setDefault(TimeZone zone) {
+        Chosen.zone = zone == null ? null : (TimeZone) zone.clone();
+    }
+
+    /** The zone the program set, or null: asked only where it sets one (Dates.chosen()). */
+    static TimeZone chosen() {
+        return Chosen.zone;
+    }
+
+    private static final class Chosen {
+
+        static TimeZone zone;
+    }
+
+    /** The zone java.time knows by the id, a three-letter one's by the region it stands for. */
+    public ZoneId toZoneId() {
+        String name = getID();
+        String region = name.length() == 3 ? shortId(name) : null;
+        return zone0(region != null ? region : name);
+    }
+
+    private static native ZoneId zone0(String name);
 
     public boolean hasSameRules(TimeZone other) {
         return other != null && getRawOffset() == other.getRawOffset() && useDaylightTime() == other.useDaylightTime();

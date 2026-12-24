@@ -25,7 +25,7 @@ class WasmFrameEndsTest {
 	private static final UnaryOperator<byte[]> STORES = WasmLocalSink::sink;
 
 	@ParameterizedTest(name = "{0}")
-	@MethodSource({ "ends", "nulls", "order", "stores" })
+	@MethodSource({ "ends", "held", "nulls", "order", "stores" })
 	void spellsAFramesEndInFewerBytes(String what, UnaryOperator<byte[]> pass, String body, String left) {
 		byte[] module = WasmUntargetedBlocksTest.module(body);
 		assertThat(WasmUntargetedBlocksTest.code(module)).isEqualTo(body);
@@ -119,6 +119,62 @@ class WasmFrameEndsTest {
 						"local.get 0, call 0, drop, local.get 0, end"));
 	}
 
+	static Stream<Arguments> held() {
+		String made = "local.get 0, call 0, ";
+		String stored = made + "local.set 1, ";
+		String run = "local.get 0, call 0, drop, ";
+		String handled = "block, try_table catch_all 0, " + stored + run + "local.get 1, call 0, return, end, end, ";
+		String either = stored + "local.get 0, if, i32.const 2, call 0, local.set 1, end, local.get 1, call 0, drop, "
+				+ "i32.const 1, end";
+		String read = stored + "local.get 0, if, i32.const 2, call 0, local.set 0, end, local.get 0, local.get 1, "
+				+ "i32.add, end";
+		String framed = stored + "block i32, i32.const 7, local.get 0, br_if 0, drop, i32.const 3, call 0, end, "
+				+ "local.get 1, i32.add, end";
+		String sum = "i32.add, ";
+		return Stream.of(Arguments.of("a value stored and loaded once, a call between", ENDS,
+				stored + run + "local.get 1, i32.const 1, i32.add, end", made + run + "i32.const 1, i32.add, end"),
+				Arguments.of("over frames a branch, a throw and tail calls leave", ENDS,
+						stored + "loop, local.get 0, if, local.get 0, throw 1, end, block, ref.null, br_on_null 0, "
+								+ "local.get 0, ref.null 0, return_call_ref 0, end, block eqref, ref.null, "
+								+ "br_on_non_null 0, local.get 0, i32.const 0, return_call_indirect 0, end, drop, "
+								+ "local.get 0, br_if 0, end, local.get 1, i32.const 1, i32.add, end",
+						made + "loop, local.get 0, if, local.get 0, throw 1, end, block, ref.null, br_on_null 0, "
+								+ "local.get 0, ref.null 0, return_call_ref 0, end, block eqref, ref.null, "
+								+ "br_on_non_null 0, local.get 0, i32.const 0, return_call_indirect 0, end, drop, "
+								+ "local.get 0, br_if 0, end, i32.const 1, i32.add, end"),
+				Arguments.of("stored on the way where another path reads it", ENDS,
+						stored + "local.get 0, if, local.get 1, return, end, local.get 1, i32.const 1, i32.add, end",
+						made + "local.tee 1, local.get 0, if, local.get 1, return, end, i32.const 1, i32.add, end"),
+				Arguments.of("and where the handler of a call does", ENDS, handled + "local.get 1, end",
+						"block, try_table catch_all 0, " + made + "local.tee 1, " + run
+								+ "call 0, return, end, end, local.get 1, end"),
+				Arguments.of("not where it does not", ENDS, handled + "i32.const 1, end",
+						"block, try_table catch_all 0, " + made + run + "call 0, return, end, end, i32.const 1, end"),
+				Arguments.of("not one that may be another by then", ENDS, either, either),
+				Arguments.of("a local that is never null, read elsewhere too", ENDS,
+						"i32.const 1, ref.i31, local.set 4, local.get 0, if, local.get 4, ref.is_null, return_call 0, "
+								+ "end, local.get 4, ref.is_null, end",
+						"i32.const 1, ref.i31, local.tee 1, local.get 0, if, local.get 1, ref.is_null, return_call 0, "
+								+ "end, ref.is_null, end"),
+				Arguments.of("the operands in front of the load, ahead of it", ENDS,
+						stored + run + "local.get 0, i32.eqz, local.get 1, i32.add, end",
+						"local.get 0, i32.eqz, " + made + run + "i32.add, end"),
+				Arguments.of("not where what runs changes them", ENDS, read, read),
+				Arguments.of("nor where one of them calls, in a frame", ENDS, framed, framed),
+				Arguments.of("the operands it takes from under the value, behind it", ENDS,
+						"local.get 0, i32.const 4, call 0, local.set 1, call 0, drop, local.get 1, end",
+						"i32.const 4, call 0, local.get 0, call 0, drop, end"),
+				Arguments.of("one of two that stand in each other's way", ENDS,
+						stored + "i32.const 3, call 0, local.set 0, local.get 1, call 0, drop, local.get 0, end",
+						made + "i32.const 3, call 0, local.set 0, call 0, drop, local.get 0, end"),
+				Arguments.of("over fourteen values", ENDS,
+						made.repeat(14) + stored + run + "local.get 1, " + sum.repeat(14) + "end",
+						made.repeat(15) + run + sum.repeat(14) + "end"),
+				Arguments.of("not over fifteen", ENDS,
+						made.repeat(15) + stored + run + "local.get 1, " + sum.repeat(15) + "end",
+						made.repeat(15) + stored + run + "local.get 1, " + sum.repeat(15) + "end"));
+	}
+
 	static Stream<Arguments> order() {
 		return Stream.of(
 				Arguments.of("an operand computed ahead of the ones in front of it", ORDER,
@@ -152,6 +208,8 @@ class WasmFrameEndsTest {
 		String twice = "local.get 1, local.get 1, i32.add, end";
 		String handled = "block i32, try_table catch 1 0, i32.const 5, local.set 1, local.get 0, %s, end, local.get 1, "
 				+ "return, end, local.get 1, i32.add, end";
+		String run = "local.get 0, call 0, drop, ";
+		String either = "local.get 0, if, i32.const 2, local.set 1, else, i32.const 3, local.set 1, end, " + twice;
 		String neverNull = "i32.const 1, ref.i31, local.set 4, local.get 0, if, i32.const 2, ref.i31, local.set 4, else, "
 				+ "i32.const 3, ref.i31, local.set 4, end, local.get 4, ref.is_null, local.get 4, ref.is_null, i32.add, "
 				+ "end";
@@ -163,8 +221,8 @@ class WasmFrameEndsTest {
 				kept("one path of two reads",
 						"local.get 0, call 0, local.set 1, local.get 0, if, i32.const 2, local.set 1, end, " + twice),
 				kept("a loop's next round reads",
-						"loop, local.get 1, call 0, drop, local.get 0, call 0, local.set 1, local.get 0, br_if 0, end, "
-								+ "i32.const 1, end"),
+						"i32.const 7, local.set 1, loop, local.get 1, call 0, drop, local.get 0, call 0, local.set 1, "
+								+ "local.get 0, br_if 0, end, i32.const 1, end"),
 				kept("the handler of a call reads", handled.formatted("call 0, local.set 1")),
 				kept("the handler of a call through the table reads",
 						handled.formatted("local.get 0, call_indirect 0, local.set 1")),
@@ -192,7 +250,19 @@ class WasmFrameEndsTest {
 						"local.get 1, local.get 0, call 0, local.tee 0, i32.add, local.tee 1, end",
 						"local.get 1, local.get 0, call 0, i32.add, end"),
 				Arguments.of("not a store validation asks for, the local never null", STORES, neverNull,
-						neverNull.replace(" 4", " 1")));
+						neverNull.replace(" 4", " 1")),
+				Arguments.of("one of a local's values, read once: made there", STORES,
+						"i32.const 7, local.set 1, " + run + "local.get 1, call 0, drop, i32.const 8, local.tee 1, "
+								+ "call 0, drop, " + run + "local.get 1, call 0, drop, " + either,
+						run + "i32.const 7, call 0, drop, i32.const 8, call 0, drop, " + run
+								+ "i32.const 8, call 0, drop, " + either),
+				kept("a branch over its one read near by leads to another of",
+						"block, i32.const 7, local.set 1, local.get 0, br_if 0, local.get 1, call 0, drop, i32.const 6, "
+								+ "local.set 1, end, " + twice),
+				kept("read once, its operand stored again on the way",
+						"local.get 1, i32.const 3, i32.add, local.set 0, i32.const 4, call 0, local.set 1, "
+								+ "local.get 0, call 0, drop, local.get 1, call 0, local.set 0, i32.const 5, call 0, "
+								+ "drop, " + either));
 	}
 
 	private static Arguments kept(String what, String body) {
