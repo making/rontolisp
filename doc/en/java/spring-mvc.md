@@ -367,10 +367,10 @@ its Worker's `wrangler.jsonc`: `mvn package`, then `npx wrangler dev`. Measured 
 
 | | Size | gzip -9 | Start |
 | --- | --- | --- | --- |
-| the component, under `wasmtime serve` | 3,454,330 B | 1,961,662 | an instance's first request in 0.09-0.14 s |
-| the component with its start-up left to it | 3,803,033 B | 1,980,417 | 1.1-1.3 s, as the instance starts |
-| the component at `<optimize>size</optimize>` | 13,474,112 B | 3,991,477 | 2.5-2.6 s |
-| the component at the default level | 23,989,124 B | 4,892,719 | 1.7-1.8 s |
+| the component, under `wasmtime serve` | 3,446,213 B | 1,958,717 | an instance's first request in 0.09-0.14 s |
+| the component with its start-up left to it | 3,792,621 B | 1,976,621 | 1.1-1.3 s, as the instance starts |
+| the component at `<optimize>size</optimize>` | 13,461,429 B | 3,988,275 | 2.5-2.6 s |
+| the component at the default level | 23,977,579 B | 4,890,680 | 1.7-1.8 s |
 | the Worker, `startupImage` `all` | 3,333,983 B | 1,920,794 | its first request under node 24 in 220-346 ms with its memory packed as LZ4; in Huffman codes as it is, the instance is made in some 6 ms more |
 | the Worker with its start-up left to the module | 3,662,117 B | 1,934,293 | 1.2-1.3 s |
 
@@ -407,7 +407,7 @@ and an instance's first request shorter: the component's execution asks for `con
 the start time Spring's context keeps (`StaticWebApplicationContext.startupDate`) is written
 again where an instance starts
 ([The Start-Up Run Where the Program Is Compiled](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)).
-The component is compiled at `closed` too: 1.61 MB, 0.88 MB with gzip, against 10.6 MB and 2.3 MB
+The component is compiled at `closed` too: 1.60 MB, 0.88 MB with gzip, against 10.5 MB and 2.3 MB
 at the default level.
 
 [`examples/java/spring-proxies/`](https://github.com/making/rontolisp/tree/develop/examples/java/spring-proxies)

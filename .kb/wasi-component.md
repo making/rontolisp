@@ -134,19 +134,20 @@ names. `--optimize=off` keeps the written names, and the tests about the wiring 
   `$sched` takes them from there.
 
 Measured 2026-12-24 (raw / `gzip -9 -n`), the names, the dead exports and the served
-component's narrowing together; nothing grew in either:
+component's narrowing together:
 
 | component | before | after |
 | --- | ---: | ---: |
-| the 111 component legs of `examples.yaml` | 55,110,812 / 13,295,371 | 54,791,581 / 13,193,572 |
-| `(print "Hello World!")` (size-report) | 1,503 / 908 | 1,151 / 784 |
-| pi_approx (size-report) | 4,571 / 2,961 | 4,219 / 2,832 |
-| `examples/net/http-handler.lisp` | 128,731 / 41,963 | 121,752 / 39,369 |
-| `examples/java/hello-servlet` | 525,963 / 142,960 | 518,685 / 140,493 |
-| `examples/java/rest-controller` (`closed`) | 1,685,901 / 900,617 | 1,677,072 / 898,132 |
-| `examples/java/spring-boot-webmvc` (`closed`) | 3,640,150 / 2,000,313 | 3,631,455 / 1,997,253 |
-| `examples/java/spring-boot-rest-client` (`closed`) | 3,699,100 / 2,028,502 | 3,689,430 / 2,026,536 |
+| `(print "Hello World!")` (size-report) | 1,502 / 911 | 1,150 / 788 |
+| pi_approx (size-report) | 4,494 / 2,947 | 4,142 / 2,815 |
+| `examples/net/http-handler.lisp` | 125,222 / 41,604 | 118,244 / 38,954 |
+| `examples/java/hello-servlet` | 507,157 / 140,702 | 499,881 / 138,237 |
+| `examples/java/rest-controller` (`closed`) | 1,607,303 / 885,024 | 1,598,496 / 882,765 |
+| `examples/java/spring-boot-webmvc` (`closed`) | 3,454,340 / 1,961,064 | 3,446,213 / 1,958,717 |
+| `examples/java/spring-boot-rest-client` (`closed`) | 3,512,218 / 1,992,635 | 3,503,495 / 1,989,917 |
 
+The 111 component legs of `examples.yaml` (measured before the bodies' shorter ends were merged)
+went from 55,110,812 / 13,295,371 to 54,791,581 / 13,193,572, none larger in raw or gzip.
 The names alone were 3,180 octets of http-handler and are 99.
 
 ## Gotchas

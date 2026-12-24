@@ -505,7 +505,7 @@ A served component of any language grows the engine's heap by the size of its co
 instance starts, at every level (1 to 64 MiB; a small program stays at 1 MiB), and packs its
 data at `closed` as every other module does.
 [A Spring Boot application](../java/spring-mvc.md#a-spring-boot-application) under
-`wasmtime serve` is 3,803,033 B (gzip -9 1,980,417) against 13,474,112 B (3,991,477) at
+`wasmtime serve` is 3,792,621 B (gzip -9 1,976,621) against 13,461,429 B (3,988,275) at
 `size`, and answers its first request in 1.1-1.3 s against 2.5-2.6.
 
 Where the host has events of its own to hand among the threads -- `--native`,
@@ -651,8 +651,8 @@ than through readings written again.
 against 1,916,630 B (1,009,810) with its start-up left to the module, and answers its first
 request under node 24 in 279-345 ms where that one takes 602-668. [A Spring Boot application](../java/spring-mvc.md#a-spring-boot-application)'s
 Worker is 3,333,983 B (1,920,794) against 3,662,117 B (1,934,293), and spends 623 ms of
-CPU time on its first request against 5,289; its component is 3,454,330 B (1,961,662) against
-3,803,033 B (1,980,417), and answers its first request under `wasmtime serve` in 0.09-0.14 s
+CPU time on its first request against 5,289; its component is 3,446,213 B (1,958,717) against
+3,792,621 B (1,976,621), and answers its first request under `wasmtime serve` in 0.09-0.14 s
 against 1.1-1.3. The Maven plugin's `wasm` goal takes any level for one execution, as its
 [`startupImage`](maven-plugin.md#wasm) parameter.
 
