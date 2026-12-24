@@ -54,12 +54,15 @@ Clack のレスポンスリスト `(status headers body)` を返します — Cl
   pathname のボディが「このファイルを serve せよ」を意味するため）。関数の
   レスポンスは Clack の delayed 形です —
   `(lambda (responder) ... (funcall responder (list 200 nil (list "later"))))`。
+  この関数は、`rontolisp:async-lambda` のように future を返してもかまいません。その場合、
+  どのバックエンドでも、future が確定した時点でレスポンスが終わります。
   responder にヘッダーまでの `(list status headers)` だけを渡すと、Clack の
   streaming writer が返ります。writer は `(funcall writer chunk &key start end close)`
   の形で呼びます。インタープリタ、JVM、`wasmtime serve` のコンポーネントは、
   チャンクを書き込むたびに送信します。ネイティブ実行ファイル、war、リアクターは、
-  関数が戻ってからボディ全体を送信します。ヘッダーを渡したあとで関数がコンディションを
-  通知すると、チャンクを書き込むたびに送信するトランスポートではボディが途中で切れます。
+  レスポンスが終わってからボディ全体を送信します。ヘッダーを渡したあとで関数がコンディションを
+  通知すると、チャンクを書き込むたびに送信するトランスポートではボディが途中で切れ、
+  クライアントはこれを転送の失敗として読みます。
   それ以外のトランスポートではまだ何も送っておらず、500 になります。
   レスポンスをまだ何も送っていないハンドラーがコンディションを通知すると、どの
   バックエンドでも `text/plain` の `Internal Server Error` を持つ 500 になります。

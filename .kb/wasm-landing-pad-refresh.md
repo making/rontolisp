@@ -143,11 +143,17 @@ the operand stack under the cleanups, as the region's value does on the normal e
 sends the exception on: one landing whatever the tags, no local. A collection in a cleanup moves
 what the stack holds with everything else (the fifth `"fresh"` of the two pins).
 
+- **The cleanups stand once** (2026-12-24): the normal exit reaches the landing's label too, with
+  the region's value and a `ref.null exn`, and the `br_on_null` behind the cleanups leaves with the
+  value where there is no exception to send on. For a pass that is one landing with two ways through
+  it ([multiple-values.md](multiple-values.md), "A store no consumer reads"). The trampolines of a
+  `return` or a `return-from` keep copies of their own.
 - Not `catch_all_ref`, 4 B a region less: a JavaScript host makes `proc_exit` of an exception, and
   the cleanups of a program that exits do not run.
 - Under `--report-locations` the pad notes a condition before its cleanups move the position locals
   ([error-handling.md](error-handling.md), "Location lines on wasm-GC"): there the payload goes
-  through a local, each tag has its landing, and the payload is thrown again on its tag.
+  through a local, each tag has its landing, and the payload is thrown again on its tag, the
+  normal exit with a copy of the cleanups to itself.
 - `handler-case`, `%hb-guard` and `catch` read the payload, so theirs is in a local, and one they do
   not take is thrown again on its tag. A `catch` of the other tag whose landing does nothing but
   that goes with the last pass (`WasmUntargetedBlocks`): the `$block-exit` clause of each
@@ -169,3 +175,10 @@ in each of 1,354 pads, -19,130 B; one landing and the `exnref` on the stack, -14
 
 Of the 92 programs 69 shrink and none grows raw (40,898,680 / 14,830,313 -> 40,644,317 / 14,793,044
 in all; eleven gain gzipped, at most 512 B).
+
+The cleanups once, on the tree of 2026-12-24: `spring-boot-webmvc`'s Worker 3,685,399 / 1,974,602 ->
+3,679,681 / 1,971,622, rest-controller's 1,673,991 / 867,899 -> 1,671,617 / 866,581, hello-servlet's
+193,949 / 87,322 -> 193,442 / 87,242, the ci-spec corpus 12,234,658 / 2,013,774 -> 12,194,706 /
+2,007,951 and at size 4,017,484 / 1,316,508 -> 3,993,097 / 1,313,749. Of the 92 programs 68 shrink;
+`logging` at size is 17 B larger, which the ends of the frames
+([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md)) take back.

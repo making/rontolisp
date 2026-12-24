@@ -157,18 +157,29 @@ class WasmUnusedParamsTest {
 		byte[] keptByComputed = module(new int[] { 0, 2 }, List.of(second, computed), Map.of("g", 1));
 		assertThat(WasmUnusedParams.drop(keptByComputed)).isEqualTo(keptByComputed);
 		// The first argument also what a branch out of the block carries.
-		byte[] carried = body(0, w -> {
-			w.write(Instruction.BLOCK);
-			w.write(Type.I32);
-			constant(w, 1);
+		Consumer<WasmWriter> onTrue = w -> {
 			constant(w, 0);
 			op(w, Instruction.BR_IF, 0);
-			constant(w, 3);
-			op(w, Instruction.CALL, 0);
-			w.write(Instruction.END);
-		});
-		byte[] keptByBranch = module(new int[] { 0, 2 }, List.of(second, carried), Map.of("g", 1));
-		assertThat(WasmUnusedParams.drop(keptByBranch)).isEqualTo(keptByBranch);
+		};
+		Consumer<WasmWriter> onNull = w -> {
+			w.write(Instruction.REF_NULL);
+			w.writeHeapType(Type.EQ.code());
+			op(w, Instruction.BR_ON_NULL, 0);
+			w.write(Instruction.DROP);
+		};
+		for (Consumer<WasmWriter> branch : List.of(onTrue, onNull)) {
+			byte[] carried = body(0, w -> {
+				w.write(Instruction.BLOCK);
+				w.write(Type.I32);
+				constant(w, 1);
+				branch.accept(w);
+				constant(w, 3);
+				op(w, Instruction.CALL, 0);
+				w.write(Instruction.END);
+			});
+			byte[] keptByBranch = module(new int[] { 0, 2 }, List.of(second, carried), Map.of("g", 1));
+			assertThat(WasmUnusedParams.drop(keptByBranch)).isEqualTo(keptByBranch);
+		}
 		// An exported function is called with the signature it has.
 		byte[] byConstant = body(0, w -> {
 			constant(w, 5);

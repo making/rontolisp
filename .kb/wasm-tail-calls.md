@@ -110,15 +110,16 @@ case is gone). A program without a tail call still moves by the dispatcher's byt
   2026-10-03 rule (2) applied there too, so a lambda whose one call site is a dispatcher
   arm and whose body tail-calls back through the dispatcher (a continuation chain,
   `(lambda (v) (funcall k v))`) kept one `_invoke_1` frame per link and trapped at 100,000
-  links. (3) A TRAILING one (the body's last instruction at depth 0 -- every forwarder) needs
-  no block and no branch: it becomes `call X` falling off the end. Without (3) the wrapper
+  links. (3) A TRAILING one (the body's last instruction at depth 0 over nothing but its
+  operands -- every forwarder) needs no block and no branch: it becomes `call X` falling off
+  the end. Without (3) the wrapper
   block cost what the move saved and `bench_fib` kept a one-line wrapper (+8 B); without
   (1) `bench_clos`'s once-called lambdas stayed out of the dispatcher.
   `WasmInlinerTest#aTailCallSiteTakesTheMovedBodyFollowedByAReturn`,
   `#aTailCallInsideABodyMovedToATailCallSiteStaysATailCall`,
-  `#aTrailingTailCallMovedToATailCallSiteNeedsNoReturnAfterIt`,
+  `#aTrailingTailCallMovedToATailCallSiteNeedsAReturnOnlyBehindABranchOut`,
   `#aTailCallInsideAMovedBodyBecomesACallAndABranchOutOfTheWrappingBlock`,
-  `#aTrailingTailCallInAMovedBodyNeedsNoBlock`.
+  `#aTrailingTailCallInAMovedBodyNeedsABlockOnlyOverAnotherValue`.
 
 ## Measurements (2026-09-19, x86-64 Linux, Xeon E5-2697A v4, wasmtime 47.0.3, node 24.19, Java 25)
 

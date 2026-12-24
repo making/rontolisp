@@ -364,7 +364,7 @@ final class WasmDispatchArms {
 			if (i == operand) {
 				key.append('o').append((char) without.length()).append(without);
 			}
-			else if (in.op == Instruction.BR || in.op == Instruction.BR_IF) {
+			else if (in.isBranch() && !in.isCastBranch()) {
 				int target = WasmCodeModel.target(this.parents, i, (int) in.a);
 				key.append('b').append((char) in.op).append((char) (target >>> 16)).append((char) target);
 			}

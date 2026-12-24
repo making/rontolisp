@@ -130,6 +130,8 @@ class WasmRefTypeFolderTest {
 				case 0x20 -> "local.get " + in.a;
 				case 0x23 -> "global.get " + in.a;
 				case 0xD3 -> "ref.eq";
+				case 0xD5 -> "br_on_null " + in.a;
+				case 0xD6 -> "br_on_non_null " + in.a;
 				case 0x41 -> "i32.const " + in.a;
 				case 0x72 -> "i32.or";
 				case 0xFB -> switch (in.sub) {
@@ -694,6 +696,57 @@ class WasmRefTypeFolderTest {
 		assertThat(mnemonics(code(folded, 0))).containsExactly("block", "local.get 0", "br_on_cast_fail 0", "0x1A",
 				"i32.const 1", "0x0F", "end", "0x1A", "i32.const -1", "end");
 		assertThat(validateAndInvoke(folded, "g")).isEqualTo("0");
+	}
+
+	@Test
+	void aNullBranchGoesTheWayTheSetsDecideAndRefinesTheLocalItAsksAbout() throws Exception {
+		// block { local.get 0; br_on_null 0; drop; `is local 0 null`; return } -1, and
+		// the
+		// same with a br_on_non_null, whose operand rides out to a drop.
+		byte[] onNull = body(w -> {
+			w.write(Instruction.BLOCK, 0x40);
+			local(w, 0);
+			w.write(Instruction.BR_ON_NULL, 0, Instruction.DROP);
+			local(w, 0);
+			w.write(Instruction.REF_IS_NULL, Instruction.RETURN, Instruction.END);
+			i32(w, -1);
+		});
+		byte[] onNonNull = body(w -> {
+			w.write(Instruction.BLOCK, Type.EQ.code());
+			local(w, 0);
+			w.write(Instruction.BR_ON_NON_NULL, 0);
+			local(w, 0);
+			w.write(Instruction.REF_IS_NULL, Instruction.RETURN, Instruction.END, Instruction.DROP);
+			i32(w, -1);
+		});
+		Consumer<WasmWriter> aNull = w -> {
+			w.write(Instruction.REF_NULL);
+			w.writeHeapType(Type.EQ.code());
+			call(w, 0);
+		};
+		Consumer<WasmWriter> aStruct = w -> {
+			struct(w, 7);
+			call(w, 0);
+		};
+		Consumer<WasmWriter> both = aNull.andThen(aStruct).andThen(w -> w.write(Instruction.I32_ADD));
+		record Case(byte[] f, Consumer<WasmWriter> g, String answer, String left) {
+		}
+		for (Case c : List.of(
+				new Case(onNull, both, "-1",
+						"block, local.get 0, br_on_null 0, 0x1A, i32.const 0, 0x0F, end, i32.const -1, end"),
+				new Case(onNull, aNull, "-1", "block, br 0, end, i32.const -1, end"),
+				new Case(onNull, aStruct, "0",
+						"block, local.get 0, br_on_null 0, 0x1A, i32.const 0, 0x0F, end, i32.const -1, end"),
+				new Case(onNonNull, both, "0",
+						"block, local.get 0, br_on_non_null 0, i32.const 1, 0x0F, end, 0x1A, i32.const -1, end"),
+				new Case(onNonNull, aNull, "1", "block, i32.const 1, 0x0F, end, unreachable, end"),
+				new Case(onNonNull, aStruct, "-1",
+						"block, local.get 0, br_on_non_null 0, unreachable, end, 0x1A, i32.const -1, end"))) {
+			byte[] folded = WasmRefTypeFolder
+				.fold(module(new int[] { 1, 2 }, List.of(c.f(), body(c.g())), Map.of("g", 1)));
+			assertThat(String.join(", ", mnemonics(code(folded, 0)))).isEqualTo(c.left());
+			assertThat(validateAndInvoke(folded, "g")).isEqualTo(c.answer());
+		}
 	}
 
 	@Test

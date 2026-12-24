@@ -61,7 +61,8 @@ class WarE2eTest {
 	}
 
 	/**
-	 * The spike's handler: an echo, a signalling arm, a slow awaited arm, an octet arm.
+	 * The spike's handler: an echo, a signalling arm, a slow awaited arm, an octet arm, a
+	 * delayed function that waits between two chunks and may signal after them.
 	 */
 	private static final String HANDLER = """
 			(rontolisp:async-defun handler (env)
@@ -85,6 +86,13 @@ class WarE2eTest {
 			         (setf (aref octets 1) #xfe)
 			         (setf (aref octets 2) #x41)
 			         (list 200 (list :content-type "application/octet-stream") octets)))
+			      ((string= path "/delayed")
+			       (rontolisp:async-lambda (responder)
+			         (let ((writer (funcall responder (list 201 nil))))
+			           (funcall writer "wri")
+			           (rontolisp:await (rontolisp:wait-for 20))
+			           (funcall writer "tten")
+			           (if (equal query "fail") (error "after the chunks")))))
 			      (t
 			       (list 200
 			             (list :content-type "text/plain" :x-demo "one" :x-demo "two")
@@ -227,6 +235,16 @@ class WarE2eTest {
 		HttpResponse<String> failed = client.send(HttpRequest.newBuilder(uri(port, "/error")).build(),
 				HttpResponse.BodyHandlers.ofString());
 		assertThat(failed.statusCode()).isEqualTo(500);
+
+		// A delayed response is sent whole, so it waits for the future its function
+		// answers, whose failure is the 500 of any other.
+		HttpResponse<String> delayed = client.send(HttpRequest.newBuilder(uri(port, "/delayed")).build(),
+				HttpResponse.BodyHandlers.ofString());
+		assertThat(delayed.statusCode()).isEqualTo(201);
+		assertThat(delayed.body()).isEqualTo("written");
+		HttpResponse<String> cut = client.send(HttpRequest.newBuilder(uri(port, "/delayed?fail")).build(),
+				HttpResponse.BodyHandlers.ofString());
+		assertThat(cut.statusCode()).isEqualTo(500);
 	}
 
 	/**

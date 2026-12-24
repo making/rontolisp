@@ -1336,7 +1336,8 @@ too. An exception `main` leaves uncaught after `start()` ends the program.
 a JDK does: the connection closes with no last chunk, and under `wasmtime serve` with
 nothing sent at all where the head had not left yet. A `--native` executable and a Worker
 have sent nothing by then and answer the 500 of a failed application, `Internal Server
-Error`, and print the exception on the standard error (a Worker: its log).
+Error`. Those two and `wasmtime serve` print the exception on the standard error (a
+Worker: its log), where a JDK prints nothing.
 
 **`stop` waits its delay as a JDK's does**, until the requests in hand are answered or the
 delay has passed, and for all of it when a handler calls it before answering its own; then

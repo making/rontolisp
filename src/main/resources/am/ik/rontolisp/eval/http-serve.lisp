@@ -300,10 +300,11 @@
                                     (rontolisp::%http-reactor-request-tuple req
                                      source buffered)))))))
                           (if (functionp answer)
-                              (let* ((state
-                                      (rontolisp::%http-delayed-begin answer
-                                                                      nil))
-                                     (pending (cdr (cdr state))))
+                              (let* ((state (rontolisp::%http-delayed-state))
+                                     (pending
+                                      (funcall answer
+                                       (rontolisp::%http-delayed-responder state
+                                        nil))))
                                 (if (and (rontolisp:futurep pending)
                                          (not
                                           (rontolisp::%future-settled-p
@@ -320,8 +321,7 @@
                                        (rontolisp::%http-delayed-end state)
                                        sink))))
                               (rontolisp::%http-reactor-head
-                               (rontolisp::%http-normalize-response answer)
-                               sink)))
+                               (rontolisp::%http-normalize-whole answer) sink)))
             (error (e) (rontolisp::%http-serve-failure e)))))
     (if head (rontolisp::%http-serve-respond exchange head))))
 

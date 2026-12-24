@@ -131,6 +131,21 @@ class WasmLocalCopiesTest {
 		}));
 		assertThat(WasmLocalCopies.eliminate(before)).isSameAs(before);
 
+		// B := A in a block a null test may leave before it, with a read of B behind.
+		byte[] nullTest = module(body(w -> {
+			w.write(Instruction.BLOCK);
+			w.write(0x40);
+			w.write(Instruction.REF_NULL);
+			w.writeHeapType(Type.EQ.code());
+			op(w, Instruction.BR_ON_NULL, 0);
+			w.write(Instruction.DROP);
+			op(w, Instruction.GET_LOCAL, 0);
+			op(w, Instruction.SET_LOCAL, 1);
+			w.write(Instruction.END);
+			op(w, Instruction.GET_LOCAL, 1);
+		}));
+		assertThat(WasmLocalCopies.eliminate(nullTest)).isSameAs(nullTest);
+
 		// B := A in the else arm, with a read of B in the then arm too.
 		byte[] arms = module(body(w -> {
 			op(w, Instruction.GET_LOCAL, 0);
