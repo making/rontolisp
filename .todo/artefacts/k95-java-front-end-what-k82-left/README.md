@@ -249,3 +249,48 @@ backends.
 
 `null/refused.py JavaIntrinsics.java java.lisp` patches the two files so that every such member but
 `StringBuilder.replace` refuses a null: measured, not applied.
+
+## The third round (2026-12-24, JDK 25.0.5.1)
+
+Programs written here, each line run under a JDK and on the four backends.
+
+| Probe | What it asks | Lines that differ, before -> after |
+|---|---|---|
+| `sort/held.py` | Seven programs whose comparator is made of a counting function held in a variable, a field, a parameter, what a method answers, a method reference, and over a `TreeMap`; two whose functions do not tell | 7 of 7 programs -> none; the two the bytes they were |
+| `coll/OwnColl.java` | In which order a collector asks one of the program's own for its members | 44 of 130 -> 2 (the order a `HashSet` of marks prints in, which a JDK changes by the run) |
+| `coll/Coll2.java` | The same with one member answering null: what a JDK asked for before it refused, the half `partitioningBy` makes and finishes first, `teeing`'s words | -> 0 of 150 but a JDK's words of which expression was null and a collector's `toString` |
+| `coll/Coll3.java`, `coll/Coll4.java` | A null in each function's place of each member of `Collectors`: made, used on no element, used on two | 45 of 69 -> 4 (`joining` refuses where it is called; its three messages) |
+| `coll/Nulls.java` | A null for one member of a collector of the program's own | 14 of 201 -> 2 (`mapping` of a collector whose marks are null) |
+| `null/Nul.java`, `null/Order.java`, `null/Rep.java` | A null text at each member, beside a bad index, in `StringBuilder.replace` | 14 of 47 -> 0; -> 0 of 108; -> 0 of 21 but a JDK's words |
+| `members/Cmp.java` | `CharSequence.compare`: its numbers, what it asks a sequence of the program's own, a null | 1 of 12: a text of a character outside the first plane counts code points |
+| `members/Mem2.java` | The boxes' constructors, the checks of long indices, `Map.Entry.copyOf`, `Vector.setSize` and `copyInto`, a UUID's fields of time, `TimeUnit` and a `Duration` | 2 of 85: a vector's capacity in a refusal's words, an array store unchecked (`deviations.md`) |
+| `members/Mem3.java`, `members/Mem4.java` | A reader's lines, the parses of a part of a sequence and their refusals, `compress` and `expand`, `asLifoQueue` | 0 of 53, 0 of 20 |
+| `members/Cp.java` | A builder's `codePointAt`, `codePointBefore`, `codePointCount`, `offsetByCodePoints` | the first two as a JDK's; the other two are not in the library |
+
+rest-controller's Worker (`--optimize=closed`), raw / `gzip -9`, B, on the tree before the round's two
+merges (`73356ac3b`): 1,461,053 / 822,831; with the comparators, the collectors and the first thirty
+members 1,461,153 / 822,870 (elements +21, data +78: the members' tables); with the null texts
+1,461,090 / 822,793. The forms of the null texts measured on the way, against 1,461,153: every text
+asked inside its function 1,461,304; `contains` and `indexOf(String)` searched in line where the text
+cannot be null 1,461,660; the one kept (those two as functions that ask, every other text tested at
+the call where it can be null) 1,461,090. hello-mvcfn-spring's 635,716 / 390,622 -> 635,693 / 390,623,
+spring-boot-webmvc's 3,170,520 / 1,844,475 -> 3,170,260 / 1,844,701.
+
+The whole round on the merged tree (`b2b6fc862` against it with the round), with the parses of a part
+of a sequence, which Spring's `DataSize`, `HttpRange` and `WhatWgUrlParser` call: rest-controller's
+Worker 1,457,843 / 821,499 -> 1,460,280 / 822,833 (160 -> 156 statements of its libraries throw where
+they run), hello-mvcfn-spring's 634,329 / 390,237 -> 635,351 / 390,921 (138 -> 134),
+spring-boot-webmvc's 3,165,536 / 1,842,861 -> 3,167,267 / 1,843,783 (353 -> 347). With a builder's
+`codePointAt` rest-controller's is the same bytes (156 -> 135). Preview 1, default / `size`:
+`examples/java/hello-java` 1,377 / 1,178 and `examples/java/shop` 187,897 / 106,920 the same bytes,
+`examples/java/http/Server.java` 267,991 / 135,960 -> 268,011 / 135,963, `examples/java/httpbin`
+322,650 / 157,881 -> 322,670 / 157,883.
+
+`sizes/texts.py` writes a program of each member at one site and at four (Preview 1, default / `size`,
+B, before -> after the null texts): `SzContains1` 21,788 / 18,326 the same, `SzContains4` 21,875 /
+18,354 -> 21,870 / 18,364, `SzContainsLit1` 21,795 / 18,333 -> 21,801 / 18,339, `SzContainsLit4`
+21,891 / 18,353 -> 21,892 / 18,369, `SzIndexOf1` 22,209 / 18,543 -> 22,211 / 18,543, `SzIndexOf4`
+22,700 / 18,571 -> 22,682 / 18,581, `SzIndexOfLit1` 22,222 / 18,556 -> 22,233 / 18,556,
+`SzIndexOfLit4` 22,722 / 18,576 -> 22,704 / 18,586, `SzReplace1` and `SzReplace4` -6 / -6,
+`SzLastIndexOf1` 0 / -2, the others (`new StringBuilder`, `startsWith`, `String.join`, `new String`,
+none) the same bytes: their texts are of two constants, which the compiler sees are no null.

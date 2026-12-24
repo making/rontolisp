@@ -259,8 +259,12 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
   are places of one list, `(nth k %eval-loop)`: `make-symbol` collapses same-named symbols on the JVM (`_envLookup` compares
   strings), and a fixed name per clause has no bound. `across` reads with `elt`, so a loop does not open the `aref` gate. A
   package walk stays out of every other loop: `%eval-soft-loop-symbols` names its helpers as data, and `EvalReferences.loopWords`
-  spells the row for a word (`EvalMacroRows.loopWordRow`) among a quoted loop's clauses or quoted alone, as `(list 'loop ...)`
-  spells it.
+  spells the walk for a word (`EvalMacroRows.loopWordWalk`) among a quoted loop's clauses or quoted alone, as `(list 'loop ...)`
+  spells it. **Trap: the default `*package*` stands in the walks, not in what the parser builds**: a mention, quoted
+  or not, makes every loop-evaluating program's printer ask the current package (`printsUnderAPackage`). **Trap: a name the
+  table binds counts as spelled**, so one the prelude is selected by brings its definition into every program with the row: a
+  parameter named `read` carried the reader (`(eval '(loop ... being the hash-keys ...))`, 478,584 -> 311,920 raw wasm bytes
+  without it, 2026-12-24).
 - **Macros a form binds** (2026-11-05, ci-spec `eval-binds-macros-in-its-environment`, agrees with SBCL 2.2.9). Three arms on
   each of `_eval` and `_store`, present only with their row (`EvalHooks`, `carries`), none costing a program without one:
   - `macrolet` binds the alist `%eval-macros` beside `%eval-functions`; the operator path asks it first, applies the expander to

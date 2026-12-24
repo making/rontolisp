@@ -2415,6 +2415,26 @@ public final class LispPreludeLibrary {
 				        (rplaca (nthcdr 3 %rmi-e) (cons (list %rmi-name %rmi-sym :internal) (cadddr %rmi-e)))
 				        %rmi-sym)))
 				""");
+		// The printer's question of a runtime package. cl's externals (979 names, 2 ms on
+		// WASM through %runtime-external-find) are the caller's to answer, and t is asked
+		// in the place of nil, which that lookup answers for a name it does not find.
+		SOURCES.put(LispNames.RUNTIME_PACKAGE_READS_P_INTERNAL, """
+				(defun %runtime-package-reads-p (%rpr-pkg %rpr-x %rpr-standard)
+				  (let ((%rpr-e (%runtime-package-find %rpr-pkg)))
+				    (if %rpr-e
+				        (let* ((%rpr-s (if (stringp %rpr-x) (intern %rpr-x) %rpr-x))
+				               (%rpr-n (%symbol-name %rpr-s))
+				               (%rpr-hit (assoc %rpr-n (cadddr %rpr-e) :test #'string=)))
+				          (if %rpr-hit
+				              (eq (cadr %rpr-hit) %rpr-s)
+				              (find-if (lambda (%rpr-u)
+				                         (if (eq %rpr-u :cl)
+				                             %rpr-standard
+				                             (eq (%runtime-external-find %rpr-u (if %rpr-s %rpr-n "T"))
+				                                 (or %rpr-s t))))
+				                       (cadr %rpr-e))))
+				        nil)))
+				""");
 		// The member-table mutations behind export / unexport / import /
 		// shadowing-import / shadow / unintern / use-package / unuse-package on a
 		// runtime package (the lowerings and the prelude defuns above route here). A
@@ -7714,6 +7734,11 @@ public final class LispPreludeLibrary {
 				|| LispNames.RUNTIME_MEMBER_STATUS_INTERNAL.equals(entry)
 				|| LispNames.RUNTIME_MEMBER_INTERN_INTERNAL.equals(entry)) {
 			return mutatesPackages(spelled);
+		}
+		// The printer's question of such a package, from the %symbol-print-prefix /
+		// %symbol-print-bare-p lowerings.
+		if (LispNames.RUNTIME_PACKAGE_READS_P_INTERNAL.equals(entry)) {
+			return mutatesPackages(spelled) && referencedBySurfaceForm(LispNames.PRINT_CASED_INTERNAL, spelled);
 		}
 		// string<: the list-all-packages / package-used-by-list lowerings sort the
 		// runtime tier's names into the baked ones with #'string< whenever the program

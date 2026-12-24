@@ -4637,6 +4637,11 @@ class LispEvaluatorTest {
 			.isEqualTo("(1 2 3 5 8)");
 		assertThat(eval("(loop with (x y) = '(10 20) repeat 1 collect (+ x y))").print()).isEqualTo("(30)");
 		assertThat(eval("(loop for (x) on '(1 2 3) collect x)").print()).isEqualTo("(1 2 3)");
+		assertThat(eval("(loop for (a (b)) across #((1 (2)) (3 (4))) collect (list a b))").print())
+			.isEqualTo("((1 2) (3 4))");
+		assertThatThrownBy(() -> eval("(loop for (a) being the symbols of :cl-user return a)"))
+			.isInstanceOf(LispEvalException.class)
+			.hasMessageContaining("does not support destructuring");
 	}
 
 	@Test
@@ -9271,6 +9276,12 @@ class LispEvaluatorTest {
 	void evalDestructuringBindBindsWholeAndRejectsEnvironment() {
 		// &whole binds the whole source list (first element of the pattern, per CL).
 		assertThat(eval("(destructuring-bind (&whole w a b) '(1 2) (list w a b))").print()).isEqualTo("((1 2) 1 2)");
+		// A pattern stands there too, and in a macro lambda list, where a default form
+		// reads the parameter.
+		assertThat(eval("(destructuring-bind (&whole (a . b) c . d) '(1 . 2) (list a b c d))").print())
+			.isEqualTo("(1 2 1 2)");
+		assertThat(eval("(macrolet ((m (&whole (n a) b &optional (c a)) `'(,n ,a ,b ,c))) (m 1))").print())
+			.isEqualTo("(M 1 1 1)");
 		// &environment stays unsupported: there is no environment object to bind.
 		assertThatThrownBy(() -> eval("(destructuring-bind (a &environment e) '(1) a)"))
 			.hasMessageContaining("Unsupported lambda-list keyword");
@@ -14354,6 +14365,11 @@ class LispEvaluatorTest {
 
 	@Test
 	void withSimpleRestartReturnsNilAndT() {
+		// A restart named nil is an anonymous one.
+		assertThat(
+				eval("(multiple-value-list (with-simple-restart (nil \"\") (invoke-restart (car (compute-restarts)))))")
+					.print())
+			.isEqualTo("(NIL T)");
 		assertThat(eval("""
 				(let ((k 0))
 				  (handler-bind ((error (lambda (c) (invoke-restart 'skip))))
@@ -16991,7 +17007,7 @@ class LispEvaluatorTest {
 				(my-whole-mac 7)
 				""").print()).isEqualTo("((MY-WHOLE-MAC 7) 7)");
 		assertThatThrownBy(() -> evalMulti("(defmacro my-mac (&whole) 1)")).isInstanceOf(LispEvalException.class)
-			.hasMessageContaining("&WHOLE must be followed by exactly one parameter symbol");
+			.hasMessageContaining("&WHOLE must be followed by a parameter symbol or a pattern");
 		// &environment is accepted (lite): the parameter binds to nil, so threading it
 		// into constantp/get-setf-expansion works.
 		assertThat(evalMulti("""
@@ -25954,6 +25970,11 @@ class LispEvaluatorTest {
 				(handler-case (boom)
 				  (rontolisp:wit-error (e) (rontolisp:wit-error-payload e)))
 				""").print()).isEqualTo("(:OTHER \"no store\")");
+		// Named by the signal alone, a cerror's here: no clause loads the class first.
+		assertThat(evalMulti("""
+				(defun boom () (cerror "Go on." 'rontolisp:wit-error :payload :none))
+				(handler-case (boom) (error (e) (type-of e)))
+				""").print()).isEqualTo("RONTOLISP:WIT-ERROR");
 	}
 
 	// --- the reader's upcase premise ---

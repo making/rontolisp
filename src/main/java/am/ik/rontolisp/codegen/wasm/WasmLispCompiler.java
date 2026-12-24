@@ -3688,8 +3688,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		// The printer's accessibility table (.kb/pretty-printer.md), as on the JVM
 		// backend: baked only for a program that can print under a package other than
 		// cl-user.
-		am.ik.rontolisp.SymbolPrintTable symbolPrintTable = LispMacroExpander.printsUnderAPackage(program)
-				&& LispMacroExpander.usesPrintControls(program) ? packageResolver.symbolPrintTable(program) : null;
+		am.ik.rontolisp.SymbolPrintTable symbolPrintTable = am.ik.rontolisp.compiler.CurrentPackageScan
+			.symbolPrintTable(program, packageResolver);
 		// Whether the program ITSELF names a printer-control variable, decided here --
 		// before expandTopLevelDefinitions injects the renderer's defvars, which mention
 		// every one of them.
@@ -12073,12 +12073,14 @@ public final class WasmLispCompiler implements LispCompiler {
 				shaken = am.ik.wasm.WasmLocalOrder.reorder(am.ik.wasm.WasmLocalCoalesce.coalesce(moved));
 			}
 		}
-		// Every level's last step: the code behind a transfer and the blocks no branch
-		// names, which the folds above leave, and what the blocks gone from between them
-		// make adjacent (.kb/optimize-dead-code-elimination.md, "Code no path reaches,
-		// and blocks no branch names"). A run executes no more for it, so not only at
-		// the size level; in place, renumbering nothing.
-		shaken = am.ik.wasm.WasmUntargetedBlocks.unwrap(shaken);
+		// Every level's last step: the code behind a call that does not come back
+		// (.kb/optimize-dead-code-elimination.md, "A call that does not come back") or a
+		// transfer and the blocks no branch names, which the folds above leave, and what
+		// the blocks gone from between them make adjacent
+		// (.kb/optimize-dead-code-elimination.md, "Code no path reaches, and blocks no
+		// branch names"). A run executes no more for it, so not only at the size level;
+		// in place, renumbering nothing.
+		shaken = am.ik.wasm.WasmUntargetedBlocks.unwrap(am.ik.wasm.WasmDeadEnds.mark(shaken));
 		if (prefersSize) {
 			// At the size level, behind all of those: the dispatchers over function
 			// values call a callee of their own count through a table its funcId indexes
@@ -12104,9 +12106,15 @@ public final class WasmLispCompiler implements LispCompiler {
 		}
 		// Then the locals those left written and read once or stored where no path reads
 		// them, and what stands at the end of a body's frames, in fewer bytes
-		// (.kb/optimize-dead-code-elimination.md, "The end of a frame"): the last to
-		// change a body, since the tables read an arm by the `return` it ends in.
+		// (.kb/optimize-dead-code-elimination.md, "The end of a frame"): behind the
+		// tables, which read an arm by the `return` it ends in.
 		shaken = am.ik.wasm.WasmFrameEnds.shorten(am.ik.wasm.WasmLocalSink.sink(shaken));
+		// Then what every call of a function does -- the same argument, the same
+		// instructions around it --, done by the function, and its parameters in the
+		// order its calls compute them in (.kb/optimize-dead-code-elimination.md, "What
+		// every call of a function does"): it runs no more for it, so not only at the
+		// size level.
+		shaken = am.ik.wasm.WasmCallSites.absorb(shaken);
 		if (prefersSize) {
 			// Then the operands' merge again, over bodies no pass changes any more.
 			am.ik.wasm.WasmOperandParams.Merged merged = am.ik.wasm.WasmOperandParams.merge(shaken,

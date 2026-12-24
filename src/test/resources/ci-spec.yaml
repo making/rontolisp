@@ -4638,6 +4638,24 @@ cases:
       (print (list 'car 'csq-none::car 'csq-home-symbol))
       (print (list (eq (read-from-string "cl:car") 'car) (eq (read-from-string "common-lisp-user::csq-home-symbol") 'csq-home-symbol)
                    (read-from-string "common-lisp:nil") (read-from-string "cl-user::t")))
+      ;; Under KEYWORD, which reads nothing but keywords, every other symbol is qualified.
+      (let ((*package* (find-package :keyword)))
+        (print '(car csq-home-symbol :kw nil t quote &optional csq-none::car #(cdr csq-home-symbol))))
+      (defun csq-under (package x) (let ((*package* package)) (print x)))
+      (defclass csq-home-class () ())
+      (defmethod print-object ((o csq-home-class) s) (print-unreadable-object (o s :type t) (prin1 (type-of o) s)))
+      (csq-under (find-package :keyword) (list (type-of 'car) (make-csq-home-struct :a 'car) (make-instance 'csq-home-class)))
+      ;; What no form spells is told cl's or cl-user's all the same.
+      (dolist (package (list (find-package :keyword) (find-package :csq-plain)))
+        (csq-under package (list (read-from-string "cddr") (intern "CSQ-UNSPELLED"))))
+      ;; A package made at run time reads what it uses and holds.
+      (csq-under (make-package "CSQ-MADE-NONE" :use nil) '(car csq-home-symbol :kw nil t csq-none::car))
+      (let ((made (make-package "CSQ-MADE" :use '(:cl))))
+        (csq-under made '(car cdr csq-home-symbol nil csq-none::car))
+        (shadow "CDR" made)
+        (import 'csq-home-symbol made)
+        (shadowing-import 'csq-none::car made)
+        (csq-under made '(cdr csq-home-symbol csq-none::car)))
       ;; A bit vector prints #*bits in a package of its own, as in cl-user.
       (in-package :csq-plain)
       (print (list #*101 (bit-and #*1100 #*1010)))
@@ -4666,6 +4684,13 @@ cases:
       (C:CAR CAR COMMON-LISP-USER::CSQ-HOME-SYMBOL)
       (CAR CSQ-NONE::CAR CSQ-HOME-SYMBOL)
       (T T NIL T)
+      (COMMON-LISP:CAR COMMON-LISP-USER::CSQ-HOME-SYMBOL :KW COMMON-LISP:NIL COMMON-LISP:T COMMON-LISP:QUOTE COMMON-LISP:&OPTIONAL CSQ-NONE::CAR #(COMMON-LISP:CDR COMMON-LISP-USER::CSQ-HOME-SYMBOL))
+      (COMMON-LISP:SYMBOL #S(COMMON-LISP-USER::CSQ-HOME-STRUCT :A COMMON-LISP:CAR) #<COMMON-LISP-USER::CSQ-HOME-CLASS COMMON-LISP-USER::CSQ-HOME-CLASS>)
+      (COMMON-LISP:CDDR COMMON-LISP-USER::CSQ-UNSPELLED)
+      (CDDR COMMON-LISP-USER::CSQ-UNSPELLED)
+      (COMMON-LISP:CAR COMMON-LISP-USER::CSQ-HOME-SYMBOL :KW COMMON-LISP:NIL COMMON-LISP:T CSQ-NONE::CAR)
+      (CAR CDR COMMON-LISP-USER::CSQ-HOME-SYMBOL NIL CSQ-NONE::CAR)
+      (COMMON-LISP:CDR CSQ-HOME-SYMBOL CAR)
       (#*101 #*1000)
   - name: expansion-time-read-homes-in-the-macro-package
     source: |
@@ -5276,6 +5301,8 @@ cases:
       (print (do-symbols (s :cl-user "ci-ds") (when (string= (symbol-name s) "CAR") (return :ci-found))))
       (print (do-external-symbols (s :cl "ci-de") (when (string= (symbol-name s) "CAR") (return :ci-found))))
       (print (do-all-symbols (s "ci-da")))
+      (print (list (multiple-value-list (do-symbols (s :keyword (floor 7 2)))) (multiple-value-list (do-all-symbols (s 5)))
+                   (multiple-value-list (do-external-symbols (s :cl) (return (values 1 2))))))
       (print (apropos "CAR" :cl))
     expected: |
       :CI-RPKG
@@ -5311,6 +5338,7 @@ cases:
       :CI-FOUND
       :CI-FOUND
       "ci-da"
+      ((3 1) (5) (1 2))
       CAR
       MAPCAR
       NIL
@@ -16654,7 +16682,7 @@ cases:
       (A (1 B) :OTHER)
       (T (LIST :M 2 1 2) (LIST :M 3 1 3))
   - name: macrolet-compiler-macro-restart-case
-    sbcl: 'implementation-dependent: whether a compiler macro is applied (CLHS 3.2.2.1.3)'
+    sbcl: 'implementation-dependent: whether a compiler macro is applied (CLHS 3.2.2.1.3); SBCL takes no pattern after a macro''s &whole'
     source: |
       ;; macrolet: local macros expanded away (compile path via UserMacroExpander,
       ;; interpreter natively); the body's calls to the locals are expanded.
@@ -16668,6 +16696,9 @@ cases:
         (macrolet ((ci-mklist (&rest xs) `(list ,@xs)))
           (ci-mklist n (* n n))))
       (print (ci-in-body 4))
+      ;; a pattern in &whole's place (CLHS 3.4.4.1), which SBCL refuses here.
+      (print (list (macrolet ((m (&whole (n a) b) `'(,n ,a ,b))) (m 1))
+                   (eval '(macrolet ((m (&whole (n (a b)) &rest (c)) `(list ',n ,a ,b ',c))) (m (1 2))))))
       ;; define-compiler-macro: rewrites the call sites of the function it names.
       (defun ci-myinc (x) (+ x 1))
       (define-compiler-macro ci-myinc (x) `(+ ,x 100))
@@ -16718,6 +16749,7 @@ cases:
       35
       10
       (4 16)
+      ((M 1 1) (M 1 2 (1 2)))
       110
       9
       T
@@ -17355,6 +17387,16 @@ cases:
       (defmacro ci-db-fixup (a (() &body normal) &optional ((() &body circular) '(())))
         `(list ,a ,@normal ,@circular))
       (print (list (ci-db-fixup 1 (() 2)) (ci-db-fixup 1 (() 2) (() 3 4))))
+      ;; A pattern in &whole's place, and a dotted macro lambda list; a default form
+      ;; reads the &whole parameter.
+      (print (list (destructuring-bind (&whole (a . b) c . d) '(1 . 2) (list a b c d))
+                   (destructuring-bind (a (&whole (b &optional (c 9)) d)) '(1 (2)) (list a b c d))
+                   (destructuring-bind (&whole () &rest r) '() r)
+                   (handler-case (destructuring-bind (&whole (a b) &rest r) '(1) (list a b r)) (error () :e))))
+      (defmacro ci-db-dotted (&whole w a &environment e . b) (declare (ignore e)) `'(,a ,(car w) ,b))
+      (print (list (ci-db-dotted 1 2 3)
+                   (macrolet ((m (a . b) `'(,a ,b))) (m 1 2 3))
+                   (macrolet ((m (&whole w &optional (x (car w))) `'(,w ,x))) (m))))
     expected: |
       10
       (1 10 NIL)
@@ -17377,6 +17419,8 @@ cases:
       (1 2 1)
       (1 7)
       ((1 2) (1 2 3 4))
+      ((1 2 1 2) (1 2 9 2) NIL :E)
+      ((1 CI-DB-DOTTED (2 3)) (1 (2 3)) ((M) M))
   # An element past a destructuring pattern is the surplus-argument program-error
   # (LispMacroExpander.destructuringBindings, LambdaLists.destructuringSurplusCheck).
   - name: destructuring-bind-surplus-elements-signal-program-error
@@ -34520,13 +34564,23 @@ cases:
       (1 2)
       (1 2 3)
       (99 T)
-  - name: restart-case-normal-completion-returns-primary-values
+  - name: restart-case-returns-the-values-of-its-form-or-clause
     source: |
       (print (restart-case (+ 1 2) (retry () :retried)))
       (print (multiple-value-list (restart-case (values 1 2) (retry () nil))))
+      (defun rcv-clause () (restart-case (invoke-restart 'foo) (foo () :report "Foo" (floor 7 2))))
+      (defun rcv-one () (restart-case (invoke-restart 'foo (values 1 2)) (foo (x) x)))
+      (defun rcv-none () (restart-case (progn (values 1 2) (invoke-restart 'foo)) (foo ())))
+      (defun rcv-bind () (restart-bind ((foo (lambda () 1))) (floor 7 2)))
+      (print (list (multiple-value-list (rcv-clause)) (multiple-value-list (rcv-one)) (multiple-value-list (rcv-none))
+                   (multiple-value-list (rcv-bind))
+                   (multiple-value-list (restart-case (invoke-restart 'foo) (foo () (floor 7 2))))
+                   (multiple-value-list (restart-bind ((foo (lambda () (values 1 2)))) (invoke-restart 'foo)))
+                   (multiple-value-list (with-simple-restart (foo "Foo") (list 1)))))
     expected: |
       3
       (1 2)
+      ((3 1) (1) (NIL) (3 1) (3 1) (1 2) ((1)))
   - name: handler-bind-invokes-keyword-restart-across-functions
     source: |
       (defun rs-f ()
@@ -34705,8 +34759,16 @@ cases:
     source: |
       (print (handler-bind ((error (lambda (c) (invoke-restart 'skip))))
                (multiple-value-list (with-simple-restart (skip "Skip it") (error "x")))))
+      ;; A restart named nil is an anonymous one, reached through compute-restarts.
+      (print (list (multiple-value-list (with-simple-restart (nil "") (invoke-restart (first (compute-restarts)))))
+                   (restart-case (loop for nil from 1 to 3 for r in (compute-restarts) collect (restart-name r))
+                     (foo () 1) (nil () :report "Anonymous" 2) (t () 3))
+                   (restart-case (invoke-restart 't 7) (t (x) (list :got x)))
+                   (restart-bind ((nil (lambda (x) (list :bound x)) :report-function (lambda (s) (princ "Anon" s))))
+                     (invoke-restart (first (compute-restarts)) 4))))
     expected: |
       (NIL T)
+      ((NIL T) (FOO NIL T) (:GOT 7) (:BOUND 4))
   - name: signal-runs-handler-bind-handlers-and-returns-nil
     source: |
       (print (let ((log nil))
@@ -35113,6 +35175,15 @@ cases:
   # :internal/:external in it -- the compiled walk once answered cl's NIL as present.
   - name: loop-being-symbols
     source: |
+      (defpackage :ci-lbs (:use) (:export #:a #:b))
+      ;; a walk that names no package takes the current one (CLHS 6.1.2.1.7).
+      (let ((*package* (find-package :ci-lbs)))
+        (print (list (loop for s being the symbols count s)
+                     (loop for s being each external-symbol count s)
+                     (loop for s being each present-symbol count s)
+                     (eval '(list (loop for s being the symbols count s)
+                                  (loop for s being each external-symbol count s)
+                                  (loop for s being each present-symbol count s))))))
       (let ((ext (loop for s being the external-symbols of :cl collect s))
             (present (loop for s being each present-symbols in :cl-user collect s)))
         (print (list (and (member 'car ext) t) (and (member 'loop ext) t)
@@ -35121,6 +35192,7 @@ cases:
                       present))
         (print (= (loop for s being each present-symbols in :cl-user count s) (length present))))
     expected: |
+      (2 2 2 (2 2 2))
       (T T T)
       T
       T
@@ -35245,6 +35317,16 @@ cases:
       (print (loop for (a b) in '((1 2) (3 4) (5 6)) collect (+ a b)))
       (print (loop for (a b) = '(1 2) then (list b (+ a b)) repeat 5 collect a))
       (print (loop with (x y) = '(10 20) repeat 1 collect (+ x y)))
+      (print (list (loop for (a (b nil . c)) across #((1 (2 0 . 3)) (4 (5 0 . 6))) collect (list a b c))
+                   (loop for (a b) across (vector) finally (return (list a b)))
+                   (loop for i from 0 and (a) across #((1) (2)) collect (list i a))))
+      ;; A walk's plain variable ends at nil, a pattern's variables at the last entry.
+      (print (let ((h (make-hash-table :test 'equal)))
+               (setf (gethash '(k1 . k2) h) '(v1 . v2))
+               (list (loop for (a . b) being the hash-keys of h using (hash-value (c . d)) collect (list a b c d))
+                     (loop for (nil . b) being each hash-value of h collect b)
+                     (loop for k being the hash-keys of h using (hash-value (nil . d)) finally (return (list k d)))
+                     (mapcar #'funcall (loop for (a) being the hash-keys of h collect (lambda () a))))))
       ;; A pattern's head naming a macro or a local function is still a variable
       ;; (parenscript's `var`).
       (defmacro lpd-var (name &optional value) `(defparameter ,name ,value))
@@ -35259,6 +35341,8 @@ cases:
       (3 7 11)
       (1 2 3 5 8)
       (30)
+      (((1 2 3) (4 5 6)) (NIL NIL) ((0 1) (1 2)))
+      (((K1 K2 V1 V2)) (V2) (NIL V2) (K1))
       ((A 1) (B B))
       ((1 2 20) (3 4 40))
   - name: substitute-as-function-value
@@ -39973,6 +40057,11 @@ cases:
       (print (eval '(loop :for x :in '(1 2) :collect x)))
       (print (eval '(let ((h (make-hash-table))) (setf (gethash 1 h) 2) (loop for k being the hash-keys of h using (hash-value v) collect (list k v)))))
       (print (eval '(let ((h (make-hash-table))) (setf (gethash 1 h) 2) (loop for v being each hash-value in h collect v))))
+      (print (eval '(let ((h (make-hash-table))) (setf (gethash 1 h) '(2 . 3))
+                      (loop for k being the hash-keys of h using (hash-value (a . b)) finally (return (list k a b))))))
+      (print (eval '(let ((h (make-hash-table))) (setf (gethash 1 h) '(2 . 3))
+                      (loop for (nil . b) being the hash-values of h collect b))))
+      (print (eval '(loop for (a (b)) across (vector '(1 (2)) '(3 (4))) collect (list a b))))
       (print (eval '(loop for s being the external-symbols of "COMMON-LISP" thereis (eq s 'car))))
       (print (eval '(loop for s being the symbols of "COMMON-LISP" thereis (eq s 'car))))
       (print (eval '(let ((fs nil)) (loop for x in '(1 2) do (push (lambda () x) fs)) (mapcar #'funcall fs))))
@@ -40043,6 +40132,9 @@ cases:
       (1 2)
       ((1 2))
       (2)
+      (NIL 2 3)
+      (3)
+      ((1 2) (3 4))
       T
       T
       (2 2)
@@ -40076,6 +40168,8 @@ cases:
       (print (eval '(macrolet ((m (&optional (x 5) &rest r) `(list ,x ',r))) (list (m) (m 1 2 3)))))
       (print (eval '(macrolet ((m (a (b c) &key d) `(list ,a ,b ,c ,d))) (m 1 (2 3) :d 4))))
       (print (eval '(macrolet ((m (&whole w x) `(list ',w ,x))) (m 1))))
+      (print (eval '(macrolet ((m (a . b) `(list ,a ',b))) (m 1 2 3))))
+      (print (eval '(destructuring-bind (&whole (a &optional (b 9)) c &optional ((d e) '(3 4) p)) '(1) (list a b c d e p))))
       (print (eval '(macrolet ((m (x) (return-from m (list '+ x 1)))) (m 2))))
       (print (eval '(macrolet ((m (x) (declare (ignore x)) "doc" 1)) (m 2))))
       (print (eval '(macrolet ((outer () '(inner)) (inner () 1)) (macrolet ((inner () 2)) (outer)))))
@@ -40141,6 +40235,8 @@ cases:
       ((5 NIL) (1 (2 3)))
       (1 2 3 4)
       ((M 1) 1)
+      (1 (2 3))
+      (1 9 1 3 4 NIL)
       3
       1
       2

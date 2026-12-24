@@ -178,7 +178,7 @@ public final class LispMacroExpander {
 			case LispNames.PROG2 -> expandProg2(cons);
 			case LispNames.PSETQ -> expandPsetq(cons);
 			case LispNames.ERROR -> expandError(cons);
-			case LispNames.CERROR -> expandCerror(cons, EMPTY_CLOS_REGISTRY);
+			case LispNames.CERROR -> expandCerror(cons, false);
 			case LispNames.SIGNAL -> expandSignalMacro(cons);
 			case LispNames.TIME -> expandTime(cons);
 			case LispNames.LOOP -> expandLoop(cons);
@@ -1588,7 +1588,9 @@ public final class LispMacroExpander {
 	 * <li>general stepping: {@code for v = INIT [then STEP]} ({@code v} may be a
 	 * destructuring pattern),</li>
 	 * <li>sequence stepping: {@code for v across SEQ} (a string's characters or a
-	 * vector's elements),</li>
+	 * vector's elements; {@code v} may be a destructuring pattern),</li>
+	 * <li>walks over a snapshot: {@code for v being {the|each} KIND {of|in} SOURCE} over
+	 * a hash table's entries or a package's symbols,</li>
 	 * <li>parallel {@code for} groups: {@code for a ... and b ...} binds and steps the
 	 * group in parallel (each init/step sees the previous iteration's values),</li>
 	 * <li>local variables: {@code with v [= INIT]} ({@code v} may be a destructuring
@@ -1610,18 +1612,10 @@ public final class LispMacroExpander {
 	 * </ul>
 	 *
 	 * <p>
-	 * The {@code for v being {the|each} {symbols|present-symbols|external-symbols}
-	 * {of|in} PACKAGE} clause is accepted but <em>lite</em>: rontolisp has no runtime
-	 * intern table, so it iterates the empty sequence (the loop body never runs and
-	 * accumulation yields nil). It exists so cl-who's hyperdoc table loads.
-	 *
-	 * <p>
-	 * Limitations: {@code being} hash-table iteration ({@code hash-key}/
-	 * {@code hash-value}), {@code named}/ {@code return-from}, and lambda-list keywords
-	 * inside destructuring patterns. Accumulation clauses without {@code into} must all
-	 * be of the same kind (collecting clauses build the list in order; the result list is
-	 * produced with {@code nreverse}) and cannot be combined with
-	 * {@code thereis}/{@code always}/ {@code never}.
+	 * Limitations: lambda-list keywords inside destructuring patterns. Accumulation
+	 * clauses without {@code into} must all be of the same kind (collecting clauses build
+	 * the list in order; the result list is produced with {@code nreverse}) and cannot be
+	 * combined with {@code thereis}/{@code always}/ {@code never}.
 	 * @param cons the loop expression
 	 * @return the expanded expression
 	 */
@@ -2087,8 +2081,8 @@ public final class LispMacroExpander {
 				case "=" -> parseForEquals(piece, var);
 				case "from", "upfrom", "downfrom", "to", "upto", "below", "downto", "above", "by" ->
 					parseForNumeric(piece, requireSymbol(var, "numeric stepping"));
-				case "across" -> parseForAcross(piece, requireSymbol(var, "across"));
-				case "being" -> parseForBeing(piece, requireSymbol(var, "being"));
+				case "across" -> parseForAcross(piece, var);
+				case "being" -> parseForBeing(piece, var);
 				default -> throw new UnsupportedOperationException("loop: unsupported for clause: " + sub);
 			}
 			return piece;
@@ -2384,7 +2378,7 @@ public final class LispMacroExpander {
 			}
 		}
 
-		private void parseForAcross(ForPiece piece, LispSymbol var) {
+		private void parseForAcross(ForPiece piece, LispVal pattern) {
 			pos++; // consume across
 			LispVal seqForm = nextForm();
 			// `across` walks a random-access sequence (a string's characters or a
@@ -2395,12 +2389,17 @@ public final class LispMacroExpander {
 			// per-iteration sync runs only once the end test has passed).
 			LispSymbol seq = gensym("seq");
 			LispSymbol idx = gensym("idx");
+			// A pattern reads its positions off a hidden variable holding the element.
+			LispSymbol var = pattern instanceof LispSymbol s ? s : gensym("elt");
 			piece.binds.add(new ForBinding(seq, seqForm, false));
 			piece.binds.add(new ForBinding(idx, new LispInteger(0), false));
-			piece.binds.add(new ForBinding(var, guardedElt(seq, idx), true));
+			piece.binds.add(new ForBinding(var, guardedElt(seq, idx), var == pattern));
 			piece.endTests.add(call(LispNames.GE, idx, call(LispNames.LENGTH, seq)));
 			piece.steps.add(new LispVal[] { idx, call(LispNames.ADD, idx, new LispInteger(1)) });
 			piece.headSyncs.add(setq(var, guardedElt(seq, idx)));
+			if (var != pattern) {
+				destructureInto(piece, pattern, var);
+			}
 		}
 
 		/**
@@ -2422,12 +2421,9 @@ public final class LispMacroExpander {
 		 * into a {@code (key . value)} alist (via {@code maphash}), then walked like a
 		 * list. {@code VAR} takes the key (for {@code hash-keys}) or value (for
 		 * {@code hash-values}); an optional {@code using (hash-value V)} /
-		 * {@code (hash-key K)} binds the companion variable. Iteration order is
-		 * unspecified (it follows the backend's hash-table order). Unlike the
-		 * element-holding clauses ({@code in}/{@code across}), the variable is synced at
-		 * the END of every iteration and so is left nil once the table is exhausted --
-		 * which is what CL leaves there too (a closure over a {@code hash-key} variable
-		 * answers nil after the loop on SBCL).</li>
+		 * {@code (hash-key K)} binds the companion variable. Either may be a
+		 * destructuring pattern. Iteration order is unspecified (it follows the backend's
+		 * hash-table order).</li>
 		 * <li>{@code symbols}/{@code present-symbols}/{@code external-symbols} of a
 		 * package walk what {@code do-symbols} (the accessible symbols),
 		 * {@code with-package-iterator}'s {@code :internal :external} (the present ones)
@@ -2436,7 +2432,7 @@ public final class LispMacroExpander {
 		 * the clause iterated nothing.</li>
 		 * </ul>
 		 */
-		private void parseForBeing(ForPiece piece, LispSymbol var) {
+		private void parseForBeing(ForPiece piece, LispVal pattern) {
 			pos++; // consume being
 			// Optional `the`/`each` filler (plain symbols, not loop keywords).
 			String filler = plainName(peekToken());
@@ -2447,7 +2443,7 @@ public final class LispMacroExpander {
 			boolean hashKeys = "hash-keys".equals(kind) || "hash-key".equals(kind);
 			boolean hashValues = "hash-values".equals(kind) || "hash-value".equals(kind);
 			if (hashKeys || hashValues) {
-				parseForBeingHash(piece, var, hashKeys);
+				parseForBeingHash(piece, pattern, hashKeys);
 				return;
 			}
 			// The singular spellings (each symbol / each external-symbol) are the same
@@ -2459,13 +2455,13 @@ public final class LispMacroExpander {
 						"loop: unsupported being clause (only hash-keys/hash-values/{external-,present-,}symbols): "
 								+ kind);
 			}
-			// `of` | `in` (`in` is a loop keyword, `of` is not -- consume either
-			// literally).
-			String of = plainName(nextForm());
-			if (!"of".equals(of) && !"in".equals(of)) {
-				throw new IllegalArgumentException("loop: being clause expects of/in, got: " + of);
+			// A symbol has no parts to bind.
+			LispSymbol var = requireSymbol(pattern, "being the symbols of a package");
+			LispVal pkg = beingSource();
+			if (pkg == null) {
+				// No package supplied: the current one (CLHS 6.1.2.1.7).
+				pkg = new LispSymbol(LispNames.PACKAGE_VAR);
 			}
-			LispVal pkg = nextForm();
 			LispVal universe;
 			if ("present-symbols".equals(kind) || "present-symbol".equals(kind)) {
 				// (mapcar #'car (%package-iterator-entries pkg '(:internal :external)))
@@ -2482,11 +2478,8 @@ public final class LispMacroExpander {
 						new LispString(LispNames.LOOP)));
 			}
 			LispSymbol cursor = gensym("scur");
-			piece.binds.add(new ForBinding(cursor, universe, false));
-			piece.endTests.add(makeNot(call(LispNames.CONSP, cursor)));
-			piece.binds.add(new ForBinding(var, call(LispNames.CAR, cursor), true));
-			piece.steps.add(new LispVal[] { cursor, call(LispNames.CDR, cursor) });
-			piece.postSteps.add(setq(var, call(LispNames.CAR, cursor)));
+			walk(piece, cursor, universe);
+			walkInto(piece, var, call(LispNames.CAR, cursor));
 		}
 
 		/**
@@ -2495,19 +2488,18 @@ public final class LispMacroExpander {
 		 * {@code using (hash-value V)} / {@code (hash-key K)} binds the companion
 		 * variable to the other component.
 		 */
-		private void parseForBeingHash(ForPiece piece, LispSymbol var, boolean iterKeys) {
-			String of = plainName(nextForm());
-			if (!"of".equals(of) && !"in".equals(of)) {
-				throw new IllegalArgumentException("loop: being hash clause expects of/in, got: " + of);
+		private void parseForBeingHash(ForPiece piece, LispVal pattern, boolean iterKeys) {
+			LispVal hashForm = beingSource();
+			if (hashForm == null) {
+				throw new IllegalArgumentException(
+						"loop: being hash clause expects of/in, got: " + plainName(peekToken()));
 			}
-			LispVal hashForm = nextForm();
-			LispSymbol usingVar = null;
+			LispVal companion = LispNil.INSTANCE;
 			boolean usingKey = false;
 			if ("using".equals(plainName(peekToken()))) {
 				pos++; // consume using
 				LispVal spec = nextForm();
-				if (!(spec instanceof LispCons specCons) || !(specCons.cdr() instanceof LispCons specTail)
-						|| (!(specTail.car() instanceof LispSymbol) && !(specTail.car() instanceof LispNil))) {
+				if (!(spec instanceof LispCons specCons) || !(specCons.cdr() instanceof LispCons specTail)) {
 					throw new IllegalArgumentException(
 							"loop: being hash clause expects using (hash-value V) / (hash-key K)");
 				}
@@ -2518,21 +2510,53 @@ public final class LispMacroExpander {
 					throw new IllegalArgumentException(
 							"loop: being hash `using` expects hash-key/hash-value, got: " + specKind);
 				}
-				// A NIL companion means "don't bind it".
-				usingVar = specTail.car() instanceof LispSymbol s ? s : null;
+				companion = specTail.car();
 			}
 			// Snapshot the table into a (key . value) alist once, then walk it like a
 			// list.
 			LispSymbol cursor = gensym("hcur");
-			piece.binds.add(new ForBinding(cursor, hashPairsForm(hashForm), false));
-			piece.endTests.add(makeNot(call(LispNames.CONSP, cursor)));
-			piece.binds.add(new ForBinding(var, hashComponent(cursor, iterKeys), true));
-			piece.steps.add(new LispVal[] { cursor, call(LispNames.CDR, cursor) });
-			piece.postSteps.add(setq(var, hashComponent(cursor, iterKeys)));
-			if (usingVar != null) {
-				piece.binds.add(new ForBinding(usingVar, hashComponent(cursor, usingKey), true));
-				piece.postSteps.add(setq(usingVar, hashComponent(cursor, usingKey)));
+			walk(piece, cursor, hashPairsForm(hashForm));
+			walkInto(piece, pattern, hashComponent(cursor, iterKeys));
+			// A NIL companion means "don't bind it".
+			if (!(companion instanceof LispNil)) {
+				walkInto(piece, companion, hashComponent(cursor, usingKey));
 			}
+		}
+
+		/**
+		 * The source a {@code being} clause names after {@code of} or {@code in}
+		 * ({@code in} is a loop keyword, {@code of} is not), or null when it names none.
+		 */
+		private @Nullable LispVal beingSource() {
+			String of = plainName(peekToken());
+			if (!"of".equals(of) && !"in".equals(of)) {
+				return null;
+			}
+			pos++;
+			return nextForm();
+		}
+
+		/** Walks a snapshot's list by a cursor. */
+		private static void walk(ForPiece piece, LispSymbol cursor, LispVal snapshot) {
+			piece.binds.add(new ForBinding(cursor, snapshot, false));
+			piece.endTests.add(makeNot(call(LispNames.CONSP, cursor)));
+			piece.steps.add(new LispVal[] { cursor, call(LispNames.CDR, cursor) });
+		}
+
+		/**
+		 * Binds what a snapshot's walk reads. Unlike the element-holding clauses
+		 * ({@code in}/{@code across}), a plain variable is synced at the END of every
+		 * iteration and so is left nil once the walk is over, as on SBCL (a closure over
+		 * a {@code hash-key} variable answers nil after the loop); a pattern's variables
+		 * keep the last entry's parts, on SBCL too.
+		 */
+		private void walkInto(ForPiece piece, LispVal pattern, LispVal source) {
+			if (!(pattern instanceof LispSymbol var)) {
+				destructureInto(piece, pattern, source);
+				return;
+			}
+			piece.binds.add(new ForBinding(var, source, true));
+			piece.postSteps.add(setq(var, source));
 		}
 
 		/**
@@ -19619,18 +19643,20 @@ public final class LispMacroExpander {
 	 * whose answer the structural rule gets wrong), then the rule -- bare when the
 	 * qualifier IS the current package, or when the current package uses it and the
 	 * symbol is external (the colon count the caller parsed). {@code pkg} is the
-	 * qualifier's spelling as the symbol carries it (the registry's canonical name:
-	 * lower-case for a built-in package, upper-case for a user one), and the row is keyed
-	 * by the upcased name {@code (string *package*)} answers. Without a table -- a
+	 * qualifier's spelling as the symbol carries it (the registry's canonical name), and
+	 * the row is keyed by the upcased name {@code (string *package*)} answers. A package
+	 * made at run time has its rule in the run-time package table. Without a table -- a
 	 * program that never leaves {@code cl-user} -- the answer is a constant {@code nil}:
 	 * the raw spelling is already exact there, and the call is only reached through
 	 * {@code %print-cased}'s walk.
 	 * @param cons the call
 	 * @param table the baked table, or null when the program never leaves cl-user
+	 * @param definedFunction whether the program defines the named function
 	 * @return the equivalent expression
 	 */
 	public static LispVal expandSymbolPrintBareP(LispCons cons,
-			am.ik.rontolisp.@org.jspecify.annotations.Nullable SymbolPrintTable table) {
+			am.ik.rontolisp.@org.jspecify.annotations.Nullable SymbolPrintTable table,
+			java.util.function.Predicate<String> definedFunction) {
 		List<LispVal> parts = cons.toList();
 		if (table == null || parts.size() != 4) {
 			return LispNil.INSTANCE;
@@ -19641,48 +19667,57 @@ public final class LispMacroExpander {
 		LispSymbol curVar = new LispSymbol("%SP-C");
 		LispSymbol rowVar = new LispSymbol("%SP-R");
 		LispVal stringEq = listToCons(List.of(new LispSymbol(LispNames.FUNCTION), new LispSymbol(LispNames.STRING_EQ)));
-		// (if (member %sp-p (cdr %sp-r) :test #'string=) t nil)
-		LispVal viaUse = makeIf(
-				listToCons(List.of(new LispSymbol(LispNames.MEMBER), pkgVar,
-						listToCons(List.of(new LispSymbol(LispNames.CDR), rowVar)), new LispSymbol(":TEST"), stringEq)),
-				LispTrue.INSTANCE, LispNil.INSTANCE);
-		// (if (string= %sp-p (car %sp-r)) t (if %sp-e VIA-USE nil))
-		LispVal byRule = makeIf(
-				listToCons(List.of(new LispSymbol(LispNames.STRING_EQ), pkgVar,
-						listToCons(List.of(new LispSymbol(LispNames.CAR), rowVar)))),
-				LispTrue.INSTANCE, makeIf(extVar, viaUse, LispNil.INSTANCE));
-		// (if (null %sp-r) (string= %sp-p %sp-c) BY-RULE): a current package the program
-		// never names (one made at run time) has no row, so the rule alone applies
-		LispVal body = makeIf(listToCons(List.of(new LispSymbol(LispNames.NULL), rowVar)),
-				listToCons(List.of(new LispSymbol(LispNames.STRING_EQ), pkgVar, curVar)), byRule);
+		// (string= %sp-p %sp-c): the rule of a package that uses cl alone or nothing
+		LispVal ownSymbol = callOf(LispNames.STRING_EQ, pkgVar, curVar);
+		LispVal body = ownSymbol;
+		if (table.runtimePackages() && definedFunction.test(LispNames.RUNTIME_PACKAGE_READS_P_INTERNAL)) {
+			body = makeIf(listToCons(List.of(new LispSymbol(LispNames.RUNTIME_PACKAGE_READS_P_INTERNAL), curVar, symVar,
+					LispNil.INSTANCE)), LispTrue.INSTANCE, ownSymbol);
+		}
+		List<LispVal> bindings = new java.util.ArrayList<>(
+				List.of(listToCons(List.of(symVar, parts.get(1))), listToCons(List.of(pkgVar, parts.get(2))),
+						listToCons(List.of(extVar, parts.get(3))), listToCons(List.of(curVar, currentPackageName()))));
+		if (!table.rows().isEmpty()) {
+			// (if (member %sp-p (cdr %sp-r) :test #'string=) t nil)
+			LispVal viaUse = makeIf(listToCons(List.of(new LispSymbol(LispNames.MEMBER), pkgVar,
+					listToCons(List.of(new LispSymbol(LispNames.CDR), rowVar)), new LispSymbol(":TEST"), stringEq)),
+					LispTrue.INSTANCE, LispNil.INSTANCE);
+			// (if (string= %sp-p (car %sp-r)) t (if %sp-e VIA-USE nil))
+			LispVal byRule = makeIf(
+					callOf(LispNames.STRING_EQ, pkgVar, listToCons(List.of(new LispSymbol(LispNames.CAR), rowVar))),
+					LispTrue.INSTANCE, makeIf(extVar, viaUse, LispNil.INSTANCE));
+			body = makeIf(listToCons(List.of(new LispSymbol(LispNames.NULL), rowVar)), body, byRule);
+			List<LispVal> rows = new java.util.ArrayList<>(table.rows().size());
+			table.rows().forEach((pkg, row) -> {
+				List<LispVal> cells = new java.util.ArrayList<>(row.size() + 1);
+				cells.add(new LispString(pkg));
+				for (String name : row) {
+					cells.add(new LispString(name));
+				}
+				rows.add(listToCons(cells));
+			});
+			bindings.add(listToCons(List.of(rowVar,
+					listToCons(List.of(new LispSymbol(LispNames.CDR),
+							listToCons(List.of(new LispSymbol(LispNames.ASSOC), curVar,
+									listToCons(List.of(new LispSymbol(LispNames.QUOTE), listToCons(rows))),
+									new LispSymbol(":TEST"), stringEq)))))));
+		}
 		if (!table.excluded().isEmpty()) {
 			body = makeIf(symbolListLookup(symVar, curVar, table.excluded(), stringEq), LispNil.INSTANCE, body);
 		}
 		if (!table.extra().isEmpty()) {
 			body = makeIf(symbolListLookup(symVar, curVar, table.extra(), stringEq), LispTrue.INSTANCE, body);
 		}
-		List<LispVal> rows = new java.util.ArrayList<>(table.rows().size());
-		table.rows().forEach((pkg, row) -> {
-			List<LispVal> cells = new java.util.ArrayList<>(row.size() + 1);
-			cells.add(new LispString(pkg));
-			for (String name : row) {
-				cells.add(new LispString(name));
-			}
-			rows.add(listToCons(cells));
-		});
-		LispVal rowLookup = listToCons(List.of(new LispSymbol(LispNames.CDR),
-				listToCons(List.of(new LispSymbol(LispNames.ASSOC), curVar,
-						listToCons(List.of(new LispSymbol(LispNames.QUOTE), listToCons(rows))), new LispSymbol(":TEST"),
-						stringEq))));
-		// The raw princ conversion of the package value (":CL-USER" -> "CL-USER"): a
-		// *print-case* in effect must not fold the name the row is keyed by.
-		LispVal current = listToCons(
-				List.of(new LispSymbol(LispNames.PRINC_TO_STRING_RAW), new LispSymbol(LispNames.PACKAGE_VAR)));
-		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR),
-				listToCons(List.of(listToCons(List.of(symVar, parts.get(1))), listToCons(List.of(pkgVar, parts.get(2))),
-						listToCons(List.of(extVar, parts.get(3))), listToCons(List.of(curVar, current)),
-						listToCons(List.of(rowVar, rowLookup)))),
-				body));
+		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), listToCons(bindings), body));
+	}
+
+	/**
+	 * The current package's name for the printer's tables: the raw princ conversion of
+	 * the package value ({@code ":CL-USER" -> "CL-USER"}), as a {@code *print-case*} in
+	 * effect must not fold the name a row is keyed by.
+	 */
+	private static LispVal currentPackageName() {
+		return callOf(LispNames.PRINC_TO_STRING_RAW, new LispSymbol(LispNames.PACKAGE_VAR));
 	}
 
 	/**
@@ -19690,9 +19725,11 @@ public final class LispMacroExpander {
 	 * symbol spelled bare prints in front of its name in the current {@code *package*} --
 	 * onto the {@link am.ik.rontolisp.SymbolPrintTable}: the corrections, then the rule
 	 * its class comment states. The argument may be a string, the type name an instance's
-	 * rendering leads with. Without a table the raw spelling is already exact. The
-	 * standard-name half of the rule is there only where
-	 * {@link #injectPrintStandardNames} put its table in.
+	 * rendering leads with. Without a table the raw spelling is already exact.
+	 *
+	 * <p>
+	 * A name the program does not spell is {@code cl}'s or {@code cl-user}'s
+	 * ({@link #standardPrefix}).
 	 * @param cons the call
 	 * @param table the baked table, or null when the program never leaves cl-user
 	 * @param definedFunction whether the program defines the named function
@@ -19710,27 +19747,29 @@ public final class LispMacroExpander {
 		LispSymbol curVar = new LispSymbol("%SQ-C");
 		LispSymbol userVar = new LispSymbol("%SQ-U");
 		LispVal stringEq = listToCons(List.of(new LispSymbol(LispNames.FUNCTION), new LispSymbol(LispNames.STRING_EQ)));
-		LispVal prefix = makeIf(userVar, new LispString(am.ik.rontolisp.SymbolPrintTable.CL_USER_PREFIX),
-				new LispString(am.ik.rontolisp.SymbolPrintTable.CL_PREFIX));
-		LispVal readsCl = LispNil.INSTANCE;
-		if (definedFunction.test(LispNames.STANDARD_NAME_P_INTERNAL)) {
-			// (if (%standard-name-p n) (if (member n '(QUOTE &OPTIONAL ...)) nil PREFIX)
-			// nil)
-			List<String> everywhere = new java.util.ArrayList<>(am.ik.rontolisp.ClConstants.LAMBDA_LIST_KEYWORD_NAMES);
-			everywhere.add(LispNames.QUOTE);
-			readsCl = makeIf(callOf(LispNames.STANDARD_NAME_P_INTERNAL, nameVar),
-					makeIf(stringMember(nameVar, quotedStrings(everywhere), stringEq), LispNil.INSTANCE, prefix),
-					LispNil.INSTANCE);
+		LispVal clUserPrefix = new LispString(am.ik.rontolisp.SymbolPrintTable.CL_USER_PREFIX);
+		boolean userSymbols = !table.clUserSymbols().isEmpty();
+		LispVal prefix = userSymbols
+				? makeIf(userVar, clUserPrefix, new LispString(am.ik.rontolisp.SymbolPrintTable.CL_PREFIX))
+				: new LispString(am.ik.rontolisp.SymbolPrintTable.CL_PREFIX);
+		boolean asksRuntimePackages = table.runtimePackages()
+				&& definedFunction.test(LispNames.RUNTIME_PACKAGE_READS_P_INTERNAL);
+		LispVal body = LispNil.INSTANCE;
+		if (table.readsNoCl()) {
+			body = standardPrefix(table, nameVar, curVar, stringEq,
+					definedFunction.test(LispNames.STANDARD_NAME_P_INTERNAL), asksRuntimePackages);
 		}
-		// (if (member c 'NO-CL) READS-CL nil)
-		LispVal byCl = table.noClPackages().isEmpty() ? LispNil.INSTANCE : makeIf(
-				stringMember(curVar, quotedStrings(table.noClPackages()), stringEq), readsCl, LispNil.INSTANCE);
-		// (if u (if (string= c "CL-USER") nil PREFIX) BY-CL)
-		LispVal body = makeIf(userVar,
-				makeIf(listToCons(
-						List.of(new LispSymbol(LispNames.STRING_EQ), curVar, new LispString(LispNames.CL_USER_PKG))),
-						LispNil.INSTANCE, prefix),
-				byCl);
+		if (userSymbols) {
+			body = makeIf(userVar, clUserPrefix, body);
+		}
+		if (asksRuntimePackages) {
+			body = makeIf(listToCons(List.of(new LispSymbol(LispNames.RUNTIME_PACKAGE_READS_P_INTERNAL), curVar, argVar,
+					userSymbols ? callOf(LispNames.NOT, userVar) : LispTrue.INSTANCE)), LispNil.INSTANCE, body);
+		}
+		if (body != LispNil.INSTANCE) {
+			body = makeIf(callOf(LispNames.STRING_EQ, curVar, new LispString(LispNames.CL_USER_PKG)), LispNil.INSTANCE,
+					body);
+		}
 		if (!table.bareExcluded().isEmpty()) {
 			body = makeIf(bareListLookup(nameVar, curVar, table.bareExcluded(), stringEq), prefix, body);
 		}
@@ -19739,53 +19778,83 @@ public final class LispMacroExpander {
 		}
 		LispVal name = makeIf(listToCons(List.of(new LispSymbol(LispNames.STRINGP), argVar)), argVar,
 				listToCons(List.of(new LispSymbol(LispNames.SYMBOL_NAME_RAW), argVar)));
-		LispVal current = listToCons(
-				List.of(new LispSymbol(LispNames.PRINC_TO_STRING_RAW), new LispSymbol(LispNames.PACKAGE_VAR)));
-		LispVal user = table.clUserSymbols().isEmpty() ? LispNil.INSTANCE
-				: stringMember(nameVar, quotedStrings(table.clUserSymbols()), stringEq);
-		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR),
-				listToCons(List.of(listToCons(List.of(argVar, parts.get(1))), listToCons(List.of(nameVar, name)),
-						listToCons(List.of(curVar, current)), listToCons(List.of(userVar, user)))),
-				body));
+		List<LispVal> bindings = new java.util.ArrayList<>(List.of(listToCons(List.of(argVar, parts.get(1))),
+				listToCons(List.of(nameVar, name)), listToCons(List.of(curVar, currentPackageName()))));
+		if (userSymbols) {
+			bindings.add(listToCons(
+					List.of(userVar, stringMember(nameVar, quotedStrings(table.clUserSymbols()), stringEq))));
+		}
+		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), listToCons(bindings), body));
+	}
+
+	/**
+	 * What a name in none of the program's {@code cl-user} symbols prints in front where
+	 * a package using no {@code cl} can be current. {@code quote} and the lambda-list
+	 * keywords are {@code cl}'s in every package a read can make current, which
+	 * {@code KEYWORD} is not. A name the program does not spell is told a standard one by
+	 * the table of them, else by {@code cl}'s externals where the run-time packages
+	 * brought them: a walk, which a package that uses {@code cl} is spared. With neither
+	 * it prints bare.
+	 */
+	private static LispVal standardPrefix(am.ik.rontolisp.SymbolPrintTable table, LispSymbol nameVar, LispSymbol curVar,
+			LispVal stringEq, boolean namesTable, boolean externals) {
+		LispVal clPrefix = new LispString(am.ik.rontolisp.SymbolPrintTable.CL_PREFIX);
+		boolean keyword = table.noClPackages().contains(am.ik.rontolisp.CurrentPackages.KEYWORD);
+		boolean others = table.runtimePackages() || table.noClPackages().size() > (keyword ? 1 : 0);
+		boolean everyName = namesTable || externals;
+		List<String> everywhere = new java.util.ArrayList<>(am.ik.rontolisp.ClConstants.LAMBDA_LIST_KEYWORD_NAMES);
+		everywhere.add(LispNames.QUOTE);
+		List<String> spelled = new java.util.ArrayList<>(table.standardSymbols());
+		if (!everyName) {
+			everywhere.retainAll(spelled);
+			if (!keyword) {
+				spelled.removeAll(everywhere);
+				everywhere.clear();
+			}
+		}
+		if (others && !everywhere.isEmpty()) {
+			LispVal bare = makeIf(stringMember(nameVar, quotedStrings(everywhere), stringEq), LispNil.INSTANCE,
+					clPrefix);
+			clPrefix = keyword ? makeIf(
+					callOf(LispNames.STRING_EQ, curVar, new LispString(am.ik.rontolisp.CurrentPackages.KEYWORD)),
+					clPrefix, bare) : bare;
+		}
+		LispVal standard = namesTable ? callOf(LispNames.STANDARD_NAME_P_INTERNAL, nameVar)
+				: stringMember(nameVar, quotedStrings(spelled), stringEq);
+		if (!namesTable && externals) {
+			standard = makeIf(standard, LispTrue.INSTANCE,
+					callOf(LispNames.RUNTIME_EXTERNAL_FIND_INTERNAL, new LispSymbol(":" + LispNames.CL_PKG), nameVar));
+		}
+		LispVal clUserPrefix = everyName ? new LispString(am.ik.rontolisp.SymbolPrintTable.CL_USER_PREFIX)
+				: LispNil.INSTANCE;
+		if (table.clPackages().isEmpty()) {
+			return makeIf(standard, clPrefix, clUserPrefix);
+		}
+		LispVal usesCl = stringMember(curVar, quotedStrings(table.clPackages()), stringEq);
+		return namesTable ? makeIf(standard, makeIf(usesCl, LispNil.INSTANCE, clPrefix), clUserPrefix)
+				: makeIf(usesCl, LispNil.INSTANCE, makeIf(standard, clPrefix, clUserPrefix));
 	}
 
 	/**
 	 * Prepends the {@code %standard-name-p} table for the printer of a program that can
-	 * print under a package that does not read the standard names as {@code cl}'s: a
-	 * package it defines, or a built-in one it enters. A name no form spells is told from
-	 * that package's own there ({@link #expandSymbolPrintPrefix}). Every other program
-	 * carries nothing.
+	 * print a name no form spells under a package that does not read the standard names
+	 * as {@code cl}'s ({@code SymbolPrintTable.standardNames}): only the table tells a
+	 * standard one ({@link #expandSymbolPrintPrefix}). Every other program carries
+	 * nothing.
 	 * @param program the resolved top-level forms
 	 * @param table the baked table, or null when the program never leaves cl-user
 	 * @return the program, with the table when it needs one
 	 */
 	public static List<LispVal> injectPrintStandardNames(List<LispVal> program,
 			am.ik.rontolisp.@org.jspecify.annotations.Nullable SymbolPrintTable table) {
-		if (table == null || !definesName(program, LispNames.PRINT_CASED_UNQUALIFIED_INTERNAL)
+		if (table == null || !table.standardNames() || !definesName(program, LispNames.PRINT_CASED_UNQUALIFIED_INTERNAL)
 				|| definesName(program, LispNames.STANDARD_NAME_P_INTERNAL)) {
-			return program;
-		}
-		boolean reachesNoCl = table.noClPackages()
-			.stream()
-			.anyMatch(pkg -> !PackageRegistry.isBuiltinPackageName(pkg) || assignedAtTopLevel(program, pkg));
-		if (!reachesNoCl) {
 			return program;
 		}
 		List<LispVal> out = new java.util.ArrayList<>(
 				LispReader.readAllFromString(standardNameDefinition(), Features.INTERPRETER));
 		out.addAll(program);
 		return out;
-	}
-
-	/** Whether a top-level form of the program makes the package current. */
-	private static boolean assignedAtTopLevel(List<LispVal> program, String pkg) {
-		for (LispVal form : program) {
-			if (isTopLevelPackageAssignment(form) && ((LispCons) form).toList().get(2) instanceof LispSymbol value
-					&& (":" + pkg).equalsIgnoreCase(value.name())) {
-				return true;
-			}
-		}
-		return false;
 	}
 
 	/** {@code (member NAME 'STRINGS :test #'string=)}. */
@@ -25507,8 +25576,12 @@ public final class LispMacroExpander {
 			// value, like every other setf expansion.
 			return mvCall(LispNames.SLOT_VALUE_SET_RUNTIME, placeParts.get(1), placeParts.get(2), value);
 		}
-		if (litSlot != null && resolveSlotBaseName(slotBaseSpelling(litSlot), closRegistry) == null) {
+		if (litSlot != null) {
+			// The slot's place is its class's: of a slot no class declares, and of one
+			// a built-in class happens to declare (a metaobject's name) alike.
 			requireTheProgramsClasses(closRegistry);
+		}
+		if (litSlot != null && resolveSlotBaseName(slotBaseSpelling(litSlot), closRegistry) == null) {
 			// No registered class declares the slot: a run-time error like
 			// the READ's, never a compile-time one (see missingSlotStub).
 			return missingSlotAccess(litSlot, closRegistry, placeParts.get(1), value);
@@ -28219,7 +28292,8 @@ public final class LispMacroExpander {
 								|| LispNames.ARRAY_ROW_MAJOR_INDEX.equals(fn.name()));
 			case LispNames.ERROR, LispNames.WARN, LispNames.CERROR: {
 				List<LispVal> parts = form.toList();
-				// (cerror continue-control datum args...) drops its first argument.
+				// (cerror continue-control datum args...) carries its datum one place
+				// later.
 				int datumIndex = LispNames.CERROR.equals(head) ? 2 : 1;
 				if (parts.size() <= datumIndex) {
 					return false;
@@ -38942,53 +39016,40 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Expands {@code (cerror continue-format-control datum args...)} to the equivalent
-	 * {@code (error datum args...)}: there is no restart machinery, so the error is not
-	 * continuable and the continue format control is dropped (lite semantics).
-	 * @param cons the cerror expression
-	 * @param closRegistry the class registry
-	 * @return the expanded expression
-	 */
-	public static LispVal expandCerror(LispCons cons, ClosRegistry closRegistry) {
-		List<LispVal> parts = cons.toList();
-		if (parts.size() < 3) {
-			throw new IllegalArgumentException(
-					LispNames.CERROR + " expects a continue format control and a datum: " + cons.print());
-		}
-		List<LispVal> errorParts = new java.util.ArrayList<>();
-		errorParts.add(new LispSymbol(LispNames.ERROR));
-		errorParts.addAll(parts.subList(2, parts.size()));
-		return expandError((LispCons) listToCons(errorParts), closRegistry);
-	}
-
-	/**
-	 * Expands {@code (cerror ...)} like {@link #expandCerror(LispCons, ClosRegistry)},
-	 * but in restart mode the error becomes REAL {@code cerror}: the equivalent
+	 * Expands {@code (cerror continue-format-control datum args...)} to the
+	 * {@code (error datum args...)} it signals through, left for the caller's own
+	 * {@code error} lowering: what a datum designates is decided there alone. In restart
+	 * mode that call becomes REAL {@code cerror}:
 	 * {@code (restart-case (error datum args...) (continue () :report cfc nil))}, so a
 	 * handler (or the {@code continue} function) can resume past it with nil. With format
 	 * arguments, or a control that is not a literal string, the report is
 	 * {@code (lambda (s) (format s cfc args...))} over temporaries the error call assigns
 	 * as it evaluates each non-constant argument, so the error and the report see the
-	 * same values. Outside restart mode nothing can invoke the restart, so the lite
-	 * lowering is behavior-identical and keeps the program byte-identical.
+	 * same values. Outside restart mode nothing can invoke the restart or print its
+	 * report, so the call stands alone, behind a control that is more than a constant:
+	 * {@code cerror} is a function, and evaluates it.
 	 * @param cons the cerror expression
-	 * @param closRegistry the class registry
 	 * @param restartMode whether the program uses the restart system
 	 * @return the expanded expression
 	 */
-	public static LispVal expandCerror(LispCons cons, ClosRegistry closRegistry, boolean restartMode) {
-		if (!restartMode) {
-			return expandCerror(cons, closRegistry);
-		}
+	public static LispVal expandCerror(LispCons cons, boolean restartMode) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() < 3) {
 			throw new IllegalArgumentException(
 					LispNames.CERROR + " expects a continue format control and a datum: " + cons.print());
 		}
+		LispVal control = parts.get(1);
 		List<LispVal> args = parts.subList(3, parts.size());
+		List<LispVal> errorParts = new ArrayList<>();
+		errorParts.add(new LispSymbol(LispNames.ERROR));
+		errorParts.add(parts.get(2));
+		if (!restartMode) {
+			errorParts.addAll(args);
+			LispVal signal = listToCons(errorParts);
+			return isOrderFreeConstant(control) ? signal : makeProgn(List.of(control, signal));
+		}
 		List<LispVal> bindings = new ArrayList<>();
 		java.util.function.Supplier<LispSymbol> temps = freshTemps(CERROR_ARG_VAR, cons);
-		LispVal control = parts.get(1);
 		// A control that is not a literal string goes through format too: as a report it
 		// would name a function.
 		boolean formatted = !args.isEmpty() || !(control instanceof LispString);
@@ -38998,9 +39059,6 @@ public final class LispMacroExpander {
 		// Each non-constant argument is assigned to its temporary where the error call
 		// evaluates it: the order is the call's, and the datum stays as written for the
 		// signal lowering's static dispatch.
-		List<LispVal> errorParts = new ArrayList<>();
-		errorParts.add(new LispSymbol(LispNames.ERROR));
-		errorParts.add(parts.get(2));
 		List<LispVal> reportArgs = new ArrayList<>(args.size());
 		for (LispVal arg : args) {
 			if (isOrderFreeConstant(arg)) {
@@ -44191,9 +44249,12 @@ public final class LispMacroExpander {
 				return;
 			}
 			// A literal-string datum is pre-rendered by expandObjectSignal whatever its
-			// arguments are; only walk the arguments for nested sites.
-			for (int i = datumAt + 1; i < args.size(); i++) {
-				walk(args.get(i), false);
+			// arguments are; only walk the arguments, cerror's control among them, for
+			// nested sites.
+			for (int i = 0; i < args.size(); i++) {
+				if (i != datumAt) {
+					walk(args.get(i), false);
+				}
 			}
 		}
 
@@ -44810,7 +44871,9 @@ public final class LispMacroExpander {
 	 * round-trips as {@code "|%struct-PT|"}) -- inlined here, not delegated to the
 	 * prelude's {@code %unescaped-symbol-text} twin, for the same reason the strip itself
 	 * is inlined (this expansion runs inside the compilers, after the prelude splice
-	 * pre-pass already ran).
+	 * pre-pass already ran). The conversion is the raw one: the printer controls apply to
+	 * the peeled name ({@link #expandPrintedTypeName}), and a qualifier in front of the
+	 * tag would hide it.
 	 */
 	private static LispVal typeNameOf(LispVal obj) {
 		String prefix = "__ptn" + MV_COUNTER.getAndIncrement();
@@ -44819,7 +44882,7 @@ public final class LispMacroExpander {
 		LispSymbol text = new LispSymbol(prefix + "_s");
 		LispSymbol size = new LispSymbol(prefix + "_n");
 		LispVal spelled = makeIf(new LispSymbol(LispNames.PRINT_ESCAPE_VAR),
-				fmtCall(LispNames.PRIN1_PIECE_INTERNAL, designator),
+				fmtCall(LispNames.PRIN1_TO_STRING_RAW, designator),
 				fmtCall(LispNames.PRINC_PIECE_INTERNAL, designator));
 		LispVal unpiped = makeIf(
 				listToCons(List.of(new LispSymbol(LispNames.AND),
@@ -47227,8 +47290,8 @@ public final class LispMacroExpander {
 	}
 
 	/** One parsed {@code restart-case} clause; see {@link #parseRestartClause}. */
-	private record RestartClause(LispSymbol name, List<LispVal> params, LispVal report, LispVal interactive,
-			LispVal test, List<LispVal> body) {
+	private record RestartClause(LispVal name, List<LispVal> params, LispVal report, LispVal interactive, LispVal test,
+			List<LispVal> body) {
 
 		/**
 		 * Builds the clause body with the parameters bound from the invocation-argument
@@ -47254,7 +47317,7 @@ public final class LispMacroExpander {
 	 * Parses {@code (name (params...) [:report r] [:interactive i] [:test t] body...)}.
 	 */
 	private static RestartClause parseRestartClause(LispVal form, LispCons restartCase) {
-		if (!(form instanceof LispCons clause) || !(clause.car() instanceof LispSymbol nameSym)) {
+		if (!(form instanceof LispCons clause) || !isRestartName(clause.car())) {
 			throw new IllegalArgumentException(
 					LispNames.RESTART_CASE + " expects (name (params...) body...) clauses: " + restartCase.print());
 		}
@@ -47267,8 +47330,8 @@ public final class LispMacroExpander {
 		LispVal report = LispNil.INSTANCE;
 		LispVal interactive = LispNil.INSTANCE;
 		LispVal test = LispNil.INSTANCE;
-		int body = restartClauseBody(cp);
-		for (int i = 2; i < body; i += 2) {
+		int bodyStart = restartClauseBody(cp);
+		for (int i = 2; i < bodyStart; i += 2) {
 			LispVal value = restartOptionValue(cp.get(i + 1));
 			switch (((LispSymbol) cp.get(i)).name()) {
 				case ":REPORT" -> report = value;
@@ -47276,11 +47339,12 @@ public final class LispMacroExpander {
 				default -> test = value;
 			}
 		}
-		return new RestartClause(nameSym, params, report, interactive, test, cp.subList(body, cp.size()));
+		return new RestartClause(clause.car(), params, report, interactive, test, cp.subList(bodyStart, cp.size()));
 	}
 
 	/**
-	 * The index of a {@code restart-case} clause's first body form, behind its options.
+	 * The index of the first body form of a {@code restart-case} clause, behind its name,
+	 * lambda list and options.
 	 */
 	private static int restartClauseBody(List<LispVal> clause) {
 		int i = 2;
@@ -47289,6 +47353,14 @@ public final class LispMacroExpander {
 			i += 2;
 		}
 		return i;
+	}
+
+	/**
+	 * Whether a form names a restart: a symbol, {@code t} and {@code nil} (an anonymous
+	 * restart) included.
+	 */
+	private static boolean isRestartName(LispVal name) {
+		return name instanceof LispSymbol || name instanceof LispNil || name instanceof LispTrue;
 	}
 
 	/**
@@ -47556,7 +47628,7 @@ public final class LispMacroExpander {
 		clusterParts.add(new LispSymbol(LispNames.LIST));
 		if (parts.get(1) instanceof LispCons bindingList) {
 			for (LispVal binding : bindingList.toList()) {
-				if (!(binding instanceof LispCons bindingCons) || !(bindingCons.car() instanceof LispSymbol nameSym)
+				if (!(binding instanceof LispCons bindingCons) || !isRestartName(bindingCons.car())
 						|| !(bindingCons.cdr() instanceof LispCons fnCons)) {
 					throw new IllegalArgumentException(
 							LispNames.RESTART_BIND + " expects (name function ...) bindings: " + cons.print());
@@ -47573,7 +47645,7 @@ public final class LispMacroExpander {
 								arityDispatchedCall(fnVar, argsVar))));
 				clusterParts
 					.add(listToCons(List.of(new LispSymbol(LispNames.LIST), quoteOf(LispNames.RESTART_RECORD_TAG),
-							listToCons(List.of(new LispSymbol(LispNames.QUOTE), nameSym)), invoker, report,
+							listToCons(List.of(new LispSymbol(LispNames.QUOTE), bindingCons.car())), invoker, report,
 							LispNil.INSTANCE, LispNil.INSTANCE)));
 			}
 		}
@@ -47598,8 +47670,7 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal expandWithSimpleRestart(LispCons cons) {
 		List<LispVal> parts = cons.toList();
-		if (parts.size() < 2 || !(parts.get(1) instanceof LispCons spec)
-				|| !(spec.car() instanceof LispSymbol nameSym)) {
+		if (parts.size() < 2 || !(parts.get(1) instanceof LispCons spec) || !isRestartName(spec.car())) {
 			throw new IllegalArgumentException(
 					LispNames.WITH_SIMPLE_RESTART + " expects (name format-control args...): " + cons.print());
 		}
@@ -47608,7 +47679,8 @@ public final class LispMacroExpander {
 				? formatReport(cons, specParts.get(1), specParts.subList(2, specParts.size()))
 				: specParts.size() > 1 ? specParts.get(1) : LispNil.INSTANCE;
 		LispVal valuesForm = listToCons(List.of(new LispSymbol(LispNames.VALUES), LispNil.INSTANCE, LispTrue.INSTANCE));
-		LispVal clause = listToCons(List.of(nameSym, LispNil.INSTANCE, new LispSymbol(":REPORT"), report, valuesForm));
+		LispVal clause = listToCons(
+				List.of(spec.car(), LispNil.INSTANCE, new LispSymbol(":REPORT"), report, valuesForm));
 		return listToCons(
 				List.of(new LispSymbol(LispNames.RESTART_CASE), prognOrNil(parts.subList(2, parts.size())), clause));
 	}
@@ -52478,6 +52550,17 @@ public final class LispMacroExpander {
 			case LispNames.LOOP ->
 				mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandLoop(cons)), mode, restartMode)
 						: new SettledTail(form, false);
+			case LispNames.DO_SYMBOLS,
+					LispNames.DO_EXTERNAL_SYMBOLS ->
+				mode.clears()
+						? settleTail(
+								SourceProvenance.inherit(cons,
+										expandDoSymbols(cons, LispNames.DO_EXTERNAL_SYMBOLS.equals(name))),
+								mode, restartMode)
+						: new SettledTail(form, false);
+			case LispNames.DO_ALL_SYMBOLS ->
+				mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandDoAllSymbols(cons)), mode, restartMode)
+						: new SettledTail(form, false);
 			case LispNames.PROG1 ->
 				mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandProg1(cons)), mode, restartMode)
 						: new SettledTail(form, false);
@@ -52496,15 +52579,6 @@ public final class LispMacroExpander {
 			case LispNames.TIME -> mode.clears()
 					? settleTail(SourceProvenance.inherit(cons, expandTimeAnsweringEveryValue(cons)), mode, restartMode)
 					: new SettledTail(form, false);
-			case LispNames.DO_SYMBOLS -> mode.clears()
-					? settleTail(SourceProvenance.inherit(cons, expandDoSymbols(cons, false)), mode, restartMode)
-					: new SettledTail(form, false);
-			case LispNames.DO_EXTERNAL_SYMBOLS -> mode.clears()
-					? settleTail(SourceProvenance.inherit(cons, expandDoSymbols(cons, true)), mode, restartMode)
-					: new SettledTail(form, false);
-			case LispNames.DO_ALL_SYMBOLS ->
-				mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandDoAllSymbols(cons)), mode, restartMode)
-						: new SettledTail(form, false);
 			default -> {
 				// (funcall #'name ...) / (apply #'name ...) over a LITERAL designator
 				// answers what a direct call of the name does -- and the compile paths
@@ -56839,10 +56913,12 @@ public final class LispMacroExpander {
 					rest = args.cdr();
 				}
 				else if (CONDITION_SIGNAL_FAMILY.contains(member)) {
-					boolean cerror = LispNames.CERROR.equals(member);
-					LispVal datum = cerror && args.cdr() instanceof LispCons next ? next.car() : args.car();
-					if (quotedSymbol(datum) != null) {
-						rest = cerror && args.cdr() instanceof LispCons next ? next.cdr() : args.cdr();
+					if (LispNames.CERROR.equals(member)) {
+						collectDesignatableNames(args.car(), false, names);
+						rest = args.cdr();
+					}
+					if (rest instanceof LispCons datum && quotedSymbol(datum.car()) != null) {
+						rest = datum.cdr();
 					}
 				}
 			}
@@ -59341,13 +59417,13 @@ public final class LispMacroExpander {
 	/**
 	 * Expands (destructuring-bind pattern form body...) into a {@code let*} binding each
 	 * pattern variable to its car/cdr chain over the evaluated form. The pattern is a
-	 * macro-style lambda list: nested patterns in required positions and
-	 * {@code &optional}/{@code &rest}/{@code &body}/{@code &key}/{@code &aux} (also
-	 * inside nested patterns) are supported; {@code &whole}/{@code &environment} are not.
-	 * An element past the pattern (at any level with neither a dotted tail, {@code &rest}
-	 * nor {@code &key}) signals the surplus-argument {@code program-error}, and so does
-	 * an undeclared keyword under {@code &key}; a REQUIRED element the list runs out
-	 * before signals the same class through the missing-element check.
+	 * macro-style lambda list: nested patterns wherever a parameter's name stands and
+	 * {@code &whole}/{@code &optional}/{@code &rest}/{@code &body}/{@code &key}/
+	 * {@code &aux} (also inside nested patterns). An element past the pattern (at any
+	 * level with neither a dotted tail, {@code &rest} nor {@code &key}) signals the
+	 * surplus-argument {@code program-error}, and so does an undeclared keyword under
+	 * {@code &key}; a REQUIRED element the list runs out before signals the same class
+	 * through the missing-element check.
 	 *
 	 * <pre>
 	 * (destructuring-bind (a (b) &amp;optional (c 9)) '(1 (2)) (list a b c))
@@ -59429,14 +59505,21 @@ public final class LispMacroExpander {
 			throw new IllegalArgumentException("invalid destructuring pattern: " + pattern.print());
 		}
 		List<LispVal> elements = patternCons.toList();
-		// &whole var (first element, per CL): bind var to the whole source list, then
-		// destructure the remaining pattern over the same source. The source accessor
-		// chain is side-effect-free, so evaluating it twice is safe.
+		// &whole var (first element, per CL): bind var -- or the pattern in its place --
+		// to the whole source list, then destructure the remaining pattern over the same
+		// source. The source accessor chain is side-effect-free, so evaluating it twice
+		// is safe.
 		if (elements.size() >= 2 && elements.get(0) instanceof LispSymbol wholeKw
-				&& LispNames.LAMBDA_WHOLE.equals(wholeKw.name()) && elements.get(1) instanceof LispSymbol wholeVar
-				&& !wholeVar.isLambdaListKeyword()) {
-			out.add(listToCons(List.of(wholeVar, source)));
-			elements = elements.subList(2, elements.size());
+				&& LispNames.LAMBDA_WHOLE.equals(wholeKw.name())) {
+			LispVal whole = elements.get(1);
+			if (isDestructuringPattern(whole)) {
+				destructuringBindings(whole, source, prefix, counter, out);
+				elements = elements.subList(2, elements.size());
+			}
+			else if (whole instanceof LispSymbol wholeVar && !wholeVar.isLambdaListKeyword()) {
+				out.add(listToCons(List.of(wholeVar, source)));
+				elements = elements.subList(2, elements.size());
+			}
 		}
 		int firstKeyword = 0;
 		while (firstKeyword < elements.size()

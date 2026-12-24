@@ -1367,6 +1367,27 @@ Caused by: " (%substring line 27 (length line)))
   (rontolisp::%java-sb-index builder index)
   (char-code (aref builder index)))
 
+;; StringBuilder.codePointAt and codePointBefore. A builder's element is a character, or
+;; half of a surrogate pair appended alone: two halves standing side by side are the
+;; character they spell.
+(defun rontolisp::%java-sb-pair (builder index)
+  (let ((high (char-code (aref builder index)))
+        (low (char-code (aref builder (+ index 1)))))
+    (if (and (>= high 55296) (< high 56320) (>= low 56320) (< low 57344))
+        (+ 65536 (* (- high 55296) 1024) (- low 56320))
+        nil)))
+
+(defun rontolisp::%java-sb-code-point (builder index)
+  (let ((code (rontolisp::%java-sb-char builder index)))
+    (or (if (< (+ index 1) (length builder))
+            (rontolisp::%java-sb-pair builder index)
+            nil) code)))
+
+(defun rontolisp::%java-sb-code-point-before (builder index)
+  (let ((code (rontolisp::%java-sb-char builder (- index 1))))
+    (or (if (> index 1) (rontolisp::%java-sb-pair builder (- index 2)) nil)
+        code)))
+
 ;; --- numbers: bits, parsing, text ------------------------------------------------------
 
 (defun rontolisp::%java-number-p (x)

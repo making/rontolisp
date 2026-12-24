@@ -26,20 +26,23 @@ import java.util.SequencedMap;
  * A bare spelling carries no home: it is a {@code cl} symbol or a {@code cl-user} one.
  * The {@code cl-user} ones a program can print are {@link #clUserSymbols}; such a symbol
  * prints {@link #CL_USER_PREFIX qualified} outside {@code cl-user}. Any other bare symbol
- * prints bare, except a standard name under one of the {@link #noClPackages}, which
- * prints {@link #CL_PREFIX qualified} unless the resolver reads the name as {@code cl}'s
- * in every package ({@link PackageRegistry#readsClInEveryPackage}). {@link #bareExtra}
+ * prints bare under {@code cl-user} and the {@link #clPackages}, and a standard name
+ * {@link #CL_PREFIX qualified} under every other package, unless the resolver reads the
+ * name as {@code cl}'s in every package ({@link PackageRegistry#readsClInEveryPackage}),
+ * {@code KEYWORD} excepted: nothing but a keyword is accessible there. {@link #bareExtra}
  * and {@link #bareExcluded} correct that rule for the bare symbols the program spells and
  * the standard names a package imports, shadows or inherits from another.
  *
  * <p>
- * Every map is insertion-ordered ({@code SequencedMap}) because the tables are emitted
- * ({@code .kb/emitted-output-determinism.md}).
+ * The table answers for the packages the program can make current
+ * ({@link CurrentPackages}). Every map is insertion-ordered ({@code SequencedMap})
+ * because the tables are emitted ({@code .kb/emitted-output-determinism.md}).
  *
- * @param rows the upcased canonical name of every registered package (the
- * {@code (string *package*)} of its package value) mapped to the qualifier spelling of
- * the package itself followed by the qualifier spellings of the packages it uses
- * ({@code cl} omitted: a {@code cl} symbol is never spelled qualified)
+ * @param rows the upcased canonical name of a package (the {@code (string *package*)} of
+ * its package value) mapped to the qualifier spelling of the package itself followed by
+ * the qualifier spellings of the packages it uses ({@code cl} omitted: a {@code cl}
+ * symbol is never spelled qualified). A package whose row would be its own name alone has
+ * none
  * @param extra per upcased package name, the symbols (canonical spellings) that print
  * bare there although the structural rule says otherwise
  * @param excluded per upcased package name, the symbols that print qualified there
@@ -47,8 +50,18 @@ import java.util.SequencedMap;
  * @param clUserPristine whether {@code cl-user} still uses only {@code cl} and imports
  * nothing, so that under it no qualified symbol can print bare and the raw conversion is
  * exact
+ * @param clPackages the upcased names of the packages other than {@code cl-user} that
+ * read the standard names as {@code cl}'s; empty where {@link #readsNoCl} is false, as
+ * nothing asks then
  * @param noClPackages the upcased names of the packages that do not read the standard
- * names as {@code cl}'s
+ * names as {@code cl}'s and that the program names or defines, {@code KEYWORD} among them
+ * @param runtimePackages whether a package made at run time can be current: its use list
+ * is in the run-time package table
+ * @param standardNames whether the printer can meet a name no form spells under one of
+ * the {@link #noClPackages}: the table of the standard names tells a standard one
+ * @param standardSymbols the standard names the program spells in quoted data and those
+ * the printer meets in any program ({@code nil}, {@code t}); empty where
+ * {@link #standardNames} is true
  * @param clUserSymbols the names of the {@code cl-user} symbols the program can print:
  * spelled in quoted data, or naming a structure, class or condition
  * @param bareExtra per upcased package name, the bare symbols that print bare there
@@ -57,7 +70,8 @@ import java.util.SequencedMap;
  * there although the rule says otherwise
  */
 public record SymbolPrintTable(SequencedMap<String, List<String>> rows, SequencedMap<String, List<String>> extra,
-		SequencedMap<String, List<String>> excluded, boolean clUserPristine, List<String> noClPackages,
+		SequencedMap<String, List<String>> excluded, boolean clUserPristine, List<String> clPackages,
+		List<String> noClPackages, boolean runtimePackages, boolean standardNames, List<String> standardSymbols,
 		List<String> clUserSymbols, SequencedMap<String, List<String>> bareExtra,
 		SequencedMap<String, List<String>> bareExcluded) {
 
@@ -71,5 +85,14 @@ public record SymbolPrintTable(SequencedMap<String, List<String>> rows, Sequence
 	 * qualifier.
 	 */
 	public static final String CL_USER_PREFIX = "COMMON-LISP-USER::";
+
+	/**
+	 * Whether a package that does not read the standard names as {@code cl}'s can be
+	 * current.
+	 * @return whether a standard name can need its qualifier
+	 */
+	public boolean readsNoCl() {
+		return this.runtimePackages || !this.noClPackages.isEmpty();
+	}
 
 }

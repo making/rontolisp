@@ -813,10 +813,18 @@ Quicklisp cache is verified MANUALLY on all four (a ci-spec case cannot carry a 
     serve mode's small heap ([wasm-gc-heap-pregrow.md](wasm-gc-heap-pregrow.md), "Why serve is
     different"). Shiori 170-323 ms: clack's `eval` cells every defun
     ([wasm-int-fusion.md](wasm-int-fusion.md), "A name with a cell", "Ranges, and sites with nothing to
-    bail on", "A leaf compiled twice"). A derivation (`pbkdf2-hash-password` x4096) 153-158 ms. Where the
-    round goes (component): `sha256-expand-block` 16%, `update-sha256-block` 14%, `xor-block` 11% (boxed
-    index parameters, every store's `_idx_chk` a call), `fill-block-ub8-be` 7%, keyword scans of
-    `update-digest`/`produce-digest` ~4%, `replace`/`check-sequence`/`seq-len` ~5%.
+    bail on", "A leaf compiled twice"). A derivation (`pbkdf2-hash-password` x4096) was 153-158 ms
+    (2026-11, wasmtime 49). 2026-12-24 (wasmtime 51, nine other workers on the machine, CPU time of
+    alternating runs of a precompiled component): 255 -> 103 ms at load 30-57, 469 -> 135 at 68-74, a
+    block's 64 rounds having run eight times ([wasm-int-fusion.md](wasm-int-fusion.md), "A value first
+    used in two arms"; the rest in [packed-integer-vectors.md](packed-integer-vectors.md),
+    [wasm-unboxed-locals.md](wasm-unboxed-locals.md), "The exact flavour", and
+    [declarations-type-checks.md](declarations-type-checks.md), "Declaration-driven array emission").
+    Where the round goes now (component, samples of the machine code): `update-sha256-block` 18%,
+    `sha256-expand-block` 9%, `fill-block-ub8-be` 7%, `xor-block` 6%, `copy-to-buffer` 6%, the
+    `produce-digest` method's closure 4%, hmac's `shared-initialize :after` 4%, `(setf ub16ref/be)` 3%,
+    `replace` 3%, `seq-len` 3%; the dispatchers, the keyword scans and `reinitialize-instance` under 2%
+    each.
 - **alexandria 1.0.1** — `AlexandriaE2eTest` (all four), vendored UNMODIFIED. **The exercise IS
   `examples/asdf/alexandria-demo.lisp` verbatim — keep the two in sync.** ci-spec `last-with-a-count` /
   `every-some-over-many-sequences` / `coerce-to-a-computed-result-type` /

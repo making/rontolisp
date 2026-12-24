@@ -14981,6 +14981,17 @@ cases:
               } catch (NullPointerException ex) {
                   System.out.println("no sequence");
               }
+              // a builder's code points: two halves standing side by side are the character they spell
+              StringBuilder pointed = new StringBuilder("a\u00e9").append((char) 0xD83D).append((char) 0xDE00).append('b').append((char) 0xD83D);
+              System.out.println(pointed.codePointAt(1) + " " + pointed.codePointAt(2) + " " + pointed.codePointAt(3) + " " + pointed.codePointAt(5) + " " + pointed.codePointBefore(4) + " "
+                      + pointed.codePointBefore(3) + " " + pointed.codePointBefore(1) + " " + new StringBuffer("xy").codePointAt(1));
+              for (Supplier<Object> each : List.<Supplier<Object>>of(() -> pointed.codePointAt(6), () -> pointed.codePointBefore(0))) {
+                  try {
+                      each.get();
+                  } catch (IndexOutOfBoundsException ex) {
+                      System.out.println(ex);
+                  }
+              }
               String s = "hello, world; hello";
               System.out.println(s.codePointAt(4) + " " + s.codePointBefore(4) + " " + s.lastIndexOf('o', 17) + " " + s.lastIndexOf("hello", 13) + " " + s.lastIndexOf("", 100) + " " + s.lastIndexOf('o', -1) + " " + s.regionMatches(7, "a World", 2, 5) + " " + s.regionMatches(true, 7, "a World", 2, 5) + " " + s.regionMatches(0, "hello", 0, -1) + " " + s.regionMatches(15, "hello", 0, 5) + " " + s.contentEquals(new StringBuilder(s)) + " " + s.contentEquals("hello") + " " + String.copyValueOf(new char[] {'a', 'b', 'c'}, 1, 2) + String.copyValueOf(new char[] {'x'}) + String.valueOf(new char[] {'a', 'b', 'c'}, 0, 2));
               char[] into = {'.', '.', '.', '.', '.', '.', '.', '.'};
@@ -15124,6 +15135,9 @@ cases:
       Je cJ42eJe x1nullnull fub
       -1 1 -2 31 0 111 -1 1 -1
       no sequence
+      233 128512 56832 55357 128512 55357 97 121
+      java.lang.StringIndexOutOfBoundsException: Index 6 out of bounds for length 6
+      java.lang.StringIndexOutOfBoundsException: Index -1 out of bounds for length 6
       111 108 8 0 19 -1 false true true false true false bcxab
       ..world.|    a/      b/  Tc/  /  d/|a/ b/c/||
       Range [0, 0 + 9) out of bounds for length 8
