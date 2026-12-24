@@ -15357,6 +15357,20 @@ cases:
       (print (mapcar (lambda (s) (not (null (fboundp s))))
                      '(ci-dsh-main::ap-p ci-dsh-core::ap-p ci-dsh-main::copy-ap ci-dsh-core::copy-ap
                        ci-dsh-main::cp-subs ci-dsh-core::cp-subs)))
+      ;; A keyword or an uninterned symbol names a structure or a slot by its name alone.
+      ;; A nil :conc-name makes the accessor the slot's own symbol, an empty string a name
+      ;; interned here.
+      (defstruct :dsk #:a ci-dsh-core::b)
+      (defstruct #:dsg x)
+      (defstruct (dsn (:conc-name nil)) ci-dsh-core::dsn-x (dsn-y 4))
+      (defstruct (dse (:conc-name "")) ci-dsh-core::dse-x)
+      (let ((k (make-dsk :a 1 :b 2))
+            (n (make-dsn :dsn-x 3)))
+        (setf (ci-dsh-core::dsn-x n) 5)
+        (print (list (dsk-a k) (dsk-b (copy-dsk k)) (dsk-p k) (typep k :dsk) (dsg-x (make-dsg :x 6))
+                     (ci-dsh-core::dsn-x n) (dsn-y n) (dse-x (make-dse :dse-x 7)))))
+      (print (mapcar (lambda (s) (not (null (fboundp s))))
+                     '(cl-user::make-dsk ci-dsh-main::dsn-x ci-dsh-core::dsn-y ci-dsh-core::dse-x)))
       (in-package :cl-user)
     expected: |
       (T NIL T NIL)
@@ -15367,6 +15381,8 @@ cases:
       (T 3 T T NIL)
       (4 5 5 7)
       (T NIL T NIL T NIL)
+      (1 2 T T 6 5 4 7)
+      (NIL NIL NIL NIL)
   - name: defstruct-print-object-and-print-function
     # The two printer options ride the print-object seam: (:print-object fn) takes
     # (object stream), the CLtL1 (:print-function fn) an extra depth (0 -- nothing
