@@ -25049,8 +25049,11 @@ public final class LispMacroExpander {
 		LispSymbol instance = new LispSymbol("__instance");
 		LispSymbol name = new LispSymbol("__name");
 		LispVal isUnbound = objIs(value, List.of(ClosRegistry.UNBOUND_TAG));
-		LispVal signal = routed ? listToCons(
-				List.of(new LispSymbol(LispNames.SLOT_UNBOUND), callOf(LispNames.CLASS_OF, instance), instance, name))
+		// The primary value of what the method answers is the read's (CLHS slot-unbound).
+		LispVal signal = routed
+				? callOf(LispNames.VALUES,
+						listToCons(List.of(new LispSymbol(LispNames.SLOT_UNBOUND),
+								callOf(LispNames.CLASS_OF, instance), instance, name)))
 				: unboundSlotSignal(instance, name);
 		LispVal read = listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.SLOT_READ_INTERNAL),
 				listToCons(List.of(value, instance, name)), makeIf(isUnbound, signal, value)));

@@ -44182,7 +44182,9 @@ standalone:
       (in-package :susm)
       (defclass png () ((data :reader data :writer (setf %data)) (other :accessor other)))
       (defmethod slot-unbound (class (p png) (slot (eql 'data)))
-        (setf (%data p) (list :lazy)))
+        (values (setf (%data p) (list :lazy)) :not-the-readers))
+      (print (append (multiple-value-list (data (make-instance 'png)))
+                     (multiple-value-list (slot-value (make-instance 'png) 'data))))
       (print (list (data (make-instance 'png)) (slot-value (make-instance 'png) 'data)
                    (with-slots (data) (make-instance 'png) data)
                    (let ((name 'data)) (slot-value (make-instance 'png) name))))
@@ -44199,6 +44201,7 @@ standalone:
                    (setf (slot-value (make-instance 'png) 'only-jpg) 4)
                    (slot-value (make-instance 'jpg) 'only-jpg)))
     stdout: |
+      ((:LAZY) (:LAZY))
       ((:LAZY) (:LAZY) (:LAZY) (:LAZY))
       (:UNBOUND OTHER)
       ((:MISSING NOPE SLOT-VALUE NIL) 3)
