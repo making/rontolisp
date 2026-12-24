@@ -13,8 +13,9 @@ unbound な root が残ります。オラクルの `try` がフレームを pop 
 `recur` はオラクルの `try` 境界同様拒否され、セルへの `set!` は
 `Cannot assign to non-mutable` の拒否になります。body で作られた
 [`bound-fn`](bound-fn.md) はセルを取り込みます。セルは `#'ns/name` と
-印字されます（オラクルのセルは無名です）。セルへの `alter-var-root` は
-拒否されます。値としては実行時の一回展開の委譲を答えます（[bound-fn](bound-fn.md) を
+印字されます（オラクルのセルは無名です）。セルへの
+[`alter-var-root`](alter-var-root.md) は root を置き換え、範囲から逃げたセルは
+その root を deref します。値としては実行時の一回展開の委譲を答えます（[bound-fn](bound-fn.md) を
 見てください）。オラクルはむき出しのマクロ名を値位置でコンパイル時に
 拒否します。
 

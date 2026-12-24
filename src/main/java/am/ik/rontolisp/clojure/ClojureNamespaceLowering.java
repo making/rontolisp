@@ -1000,10 +1000,10 @@ final class ClojureNamespaceLowering {
 			// every core var the subset implements (an unimplemented one
 			// resolves to nil, like resolve of it, and stays out)
 			for (String var : new java.util.TreeSet<>(ClojureCoreNames.NAMES)) {
-				LispVal value = ClojureVarLowering.resolved(ctx, ClojureCoreNames.PREFIX + var);
+				LispVal value = mappedCoreVar(ctx, var);
 				if (value != ClojureLowering.NIL_CONST) {
 					pairs.add(quotedSymbol(ctx, var));
-					pairs.add(mappedCoreVar(ctx, value));
+					pairs.add(value);
 				}
 			}
 			return;
@@ -1045,32 +1045,38 @@ final class ClojureNamespaceLowering {
 			if (!coreAllowed(ctx, var)) {
 				continue;
 			}
-			LispVal value = ClojureVarLowering.resolved(ctx, ClojureCoreNames.PREFIX + var);
+			LispVal value = mappedCoreVar(ctx, var);
 			if (value != ClojureLowering.NIL_CONST) {
 				pairs.add(quotedSymbol(ctx, var));
-				pairs.add(mappedCoreVar(ctx, value));
+				pairs.add(value);
 			}
 		}
 		ClojureNsState state = ctx.namespaces.get(target);
 		if (state != null) {
 			for (Map.Entry<String, String> rename : new java.util.TreeMap<>(state.coreRenames).entrySet()) {
-				LispVal value = ClojureVarLowering.resolved(ctx, ClojureCoreNames.PREFIX + rename.getValue());
+				LispVal value = mappedCoreVar(ctx, rename.getValue());
 				if (value != ClojureLowering.NIL_CONST) {
 					pairs.add(quotedSymbol(ctx, rename.getKey()));
-					pairs.add(mappedCoreVar(ctx, value));
+					pairs.add(value);
 				}
 			}
 		}
 	}
 
 	/**
-	 * A core var a mapping lists, noted as such: its root is the lowering's own value, so
-	 * the verb's among them -- {@code eval}, {@code require}, {@code ns-map} ... -- is no
-	 * name the program spells, and reading a mapping makes no program lower at run time
-	 * ({@link ClojureRunTime#reachesAny}).
+	 * The var of a core name as a mapping lists it, noted as such, or nil for a name the
+	 * subset does not implement. Its root is the lowering's own value, so a verb's among
+	 * them is no name the program spells: reading a mapping makes no program lower at run
+	 * time ({@link ClojureRunTime#reachesAny}; {@code eval}, {@code require},
+	 * {@code ns-map} ...), and turns on none of what a verb the program names asks of the
+	 * whole program ({@link ClojureLowering#unasked}; {@code alter-var-root},
+	 * {@code with-bindings*}, {@code bound-fn*} ...).
 	 */
-	private static LispVal mappedCoreVar(ClojureLowering ctx, LispVal var) {
-		ctx.mappedCoreVars.add(var);
+	private static LispVal mappedCoreVar(ClojureLowering ctx, String name) {
+		LispVal var = ctx.unasked(() -> ClojureVarLowering.resolved(ctx, ClojureCoreNames.PREFIX + name));
+		if (var != ClojureLowering.NIL_CONST) {
+			ctx.mappedCoreVars.add(var);
+		}
 		return var;
 	}
 
