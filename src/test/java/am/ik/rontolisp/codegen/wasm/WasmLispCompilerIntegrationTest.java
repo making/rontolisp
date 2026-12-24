@@ -1798,16 +1798,24 @@ class WasmLispCompilerIntegrationTest {
 		// the one adding big, whose bignum and float bail and come back through the
 		// generic path, unboxed into the slot or signalling. peek reads a defconstant's
 		// packed table directly, and before the definition ran reports what the generic
-		// read does. u32x/u16x substitute into words through their array parameter,
+		// read does; mix3 and maybe, which read it more than once, hold it in a typed
+		// local from their entry on, report the same way and start without a word
+		// where they read nothing. u32x/u16x substitute into words through their array
+		// parameter,
 		// dpb and all, and an index past the octets reports as the call did. The
 		// interpreter's output, on P1 and as a component.
 		String exact = """
 				(defun mod32x (a b) (ldb (byte 32 0) (+ a b)))
 				(defun peek (i) (logand (+ (aref +tbl+ i) 1) 255))
+				(defun mix3 (x)
+				  (declare (type (unsigned-byte 32) x))
+				  (logand (+ (logxor x (aref +tbl+ 0)) (aref +tbl+ 1) (aref +tbl+ 2) (aref +tbl+ 3)) 4294967295))
+				(defun maybe (flag) (if flag (logand (+ (aref +tbl+ 0) (aref +tbl+ 3)) 65535) :skipped))
 				(print (handler-case (peek 0) (error () :unbound)))
+				(print (list (handler-case (mix3 5) (error () :unbound)) (maybe nil)))
 				(defconstant +tbl+ (make-array 4 :element-type '(unsigned-byte 8)
 				                                 :initial-contents '(10 20 30 255)))
-				(print (list (peek 0) (peek 3) (handler-case (peek 4) (error () :out))))
+				(print (list (peek 0) (peek 3) (handler-case (peek 4) (error () :out)) (mix3 5) (maybe t)))
 				(defun u16x (vector offset) (dpb (aref vector offset) (byte 8 8) (aref vector (1+ offset))))
 				(defun u32x (vector offset) (dpb (u16x vector offset) (byte 16 16) (u16x vector (+ offset 2))))
 				(defun words (block octets start)
@@ -1840,7 +1848,8 @@ class WasmLispCompilerIntegrationTest {
 				""";
 		String exactExpected = """
 				:UNBOUND
-				(11 0 :OUT)
+				(:UNBOUND :SKIPPED)
+				(11 0 :OUT 320 265)
 				#(490362740 2444151784)
 				:OUT
 				#(1467257262 2444151784)

@@ -17088,6 +17088,14 @@ public final class WasmLispCompiler implements LispCompiler {
 		Map<Integer, int[]> packedViews = Map.of();
 
 		/**
+		 * The constants whose packed vector the function read once where it starts
+		 * ({@link WasmPackedViews}): the constant's name to the local holding what its
+		 * global held then, which {@link #packedViews} gives a typed local, null where
+		 * the definition had not run. A function's own, never a nested one's.
+		 */
+		Map<String, Integer> constantViews = Map.of();
+
+		/**
 		 * How many {@code (ref null T)} locals {@link #packedViews} names of each packed
 		 * vector type, {@code TYPE_I8ARR} first: a run a type behind the unpacked arrays'
 		 * data, its references placeholders in {@link #i64LocalRefs} at

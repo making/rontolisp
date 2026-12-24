@@ -3761,10 +3761,19 @@ final class WasmIntFusionCompiler {
 		boolean inBounds = leaf.length >= 0 && indexRange.lo() >= 0 && indexRange.hi() < leaf.length;
 		boolean bounded = !inBounds && WasmArrayCompiler.reportsBounds(ctx);
 		if (tested) {
-			ctx.writer.write(Instruction.GET_LOCAL);
-			ctx.writer.writeUnsignedLeb128(leaf.arrSlot);
-			ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-			ctx.writer.writeHeapType(type);
+			if (leaf.constant && WasmPackedViews.holds(ctx, leaf.arrSlot, type)) {
+				// held as the vector since the function's entry, or as nothing: a null
+				// test where the type's would be
+				WasmPackedViews.push(ctx, leaf.arrSlot, type);
+				ctx.writer.write(Instruction.REF_IS_NULL);
+				ctx.writer.write(Instruction.I32_EQZ);
+			}
+			else {
+				ctx.writer.write(Instruction.GET_LOCAL);
+				ctx.writer.writeUnsignedLeb128(leaf.arrSlot);
+				ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+				ctx.writer.writeHeapType(type);
+			}
 			if (bounded) {
 				// the vector's bound only where it is the vector: one report for both
 				ctx.writer.write(Instruction.IF);
