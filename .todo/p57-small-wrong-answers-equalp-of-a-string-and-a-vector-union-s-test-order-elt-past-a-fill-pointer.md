@@ -35,6 +35,5 @@ An argument that is not checked: an erroneous program goes on with a value.
 | `(isqrt 1.5)`, `(last l -1)` | **interpreter signals, wasm answers `1`, `NIL`** | signals | `isqrt.error.5`, `last.error.3`/`.4` |
 
 These cost bytes at every call or in a shared body; take the ones a shared body serves. A length in a
-result type (`(map '(vector * 2) ...)`, about 20 rows of `sequences`) is `.todo/p54`'s, a repeated keyword
-argument (`replace.keywords.7`, `fill.order.4`, `make-list.order.2`, `make-string.order.2`/`.3`)
-`.todo/p46`'s.
+result type (`(map '(vector * 2) ...)`, about 20 rows of `sequences`) is `.todo/p54`'s, the form of an
+argument the operator ignores (`make-string.order.2`/`.3`) `.todo/p67`'s.
