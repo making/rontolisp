@@ -16,6 +16,9 @@ Measured 2026-12-25 in the finished modules (`size-report`'s Worker builds, raw)
 | hello-ningle | 1,007,019 | 977 | 64,646 |
 | httpbin | 111,614 | 79 | 4,334 |
 
+Step 1 as a prototype, hello-clack alone, raw / `gzip -9`: 459,193 / 197,106 -> 424,868 / 192,528. Its answers were
+not compared.
+
 Plan:
 
 1. A clause of one name is `(eq n 'NAME)`: `n` is the symbol `slotNameNormalizedDispatchDefuns` interned, and `eql` of
