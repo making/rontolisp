@@ -445,10 +445,9 @@ second payload reader, so both gates go broad; outside EH mode nothing is observ
   exception: 9.6 KB of 42.7 KB of wasm, 2026-12-05). With no stream the
   report renders over a raw handle ([read-load-streams.md](read-load-streams.md), "A
   `with-output-to-string` the gate never saw").
-- **The remaining floor is a floor**: zlib still carries the value printers because the entry edge is
-  `%SEQ-TO-STRING` (via `%FILL-RUNTIME`/`%REPLACE-RUNTIME`), whose element conversion IS princ
-  semantics. **Trigger: a program family carrying the printers ONLY through
-  `%seq-to-string`/`%schar-set-runtime` and where those bytes matter.**
+- **The remaining floor is a floor**: zlib still carries the value printers because its reports print
+  a value (`_type_err`, `_type_err_of`, `_dispatch_miss`, `%SIGNAL-TEXT`). The conversions to a string
+  print none ([map-family.md](map-family.md)).
 
 ## An uncaught condition reports ONE line, the same one, on all four backends
 **Invariant: a signaled condition escaping the top level writes `Unhandled condition: <report>` to
@@ -1379,8 +1378,10 @@ type T` with the type the operator requires, as a catchable `type-error` answeri
   `_type_err(x, STRING)` (`WasmOperandTypes.emitLanding`; no stub), `emitStringpI32`, `emitIndexCheck`;
   `STRING_CHECKED` gates the text.
 - **String stores and `row-major-aref`**: `%schar-set` checks string, subscript, VALUE (`CHARACTER`),
-  then bounds (`(%check-character c 'op)`; wasm `WasmOperandTypes.CHARACTER_CHECKED`, the one function
-  every string store calls; interpreter `storeStringChar`). `row-major-aref` / `%row-major-aset` check
+  then bounds (`(%check-character c 'op)`; interpreter `storeStringChar`). wasm places the
+  `CHARACTER` text by `WasmOperandTypes.characterChecked`: the program holds `%schar-set-runtime`,
+  which every string store calls, or an operator that converts to a string, whose unnamed check is
+  the same ([seq-conversion-runtime.md](seq-conversion-runtime.md)). `row-major-aref` / `%row-major-aset` check
   their subscript as `aref` does (`compileSubscript`).
 - **Interpreter**: built-ins throw `OperandTypeException` with the kind; the seam names them.
   `#'first`/`#'rest` of nil and `#'second` past the end answer nil, as the calls do.

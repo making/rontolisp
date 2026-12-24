@@ -451,39 +451,81 @@ final class WasmSymbolApiCompiler {
 	 * is stored under. The prefix and the place's spelling are assembled in the heap
 	 * scratch and canonicalized through {@code _intern}, so the symbol's offset is the
 	 * one the namespace and registry lookups compare -- the {@code _intern_sym} rail,
-	 * which is why the program counts as interning ({@code usesIntern}).
+	 * which is why the program counts as interning ({@code usesIntern}). A place that may
+	 * hold one colon for an internal function's two goes through {@code _intern_sym}
+	 * itself, whose string has a byte on either side of the name.
 	 */
 	static void compileSetfFunctionSymbol(LispCons cons, WasmLispCompiler.Ctx ctx) {
 		List<LispVal> parts = requireArgs(cons, LispNames.SETF_FUNCTION_SYMBOL_INTERNAL);
 		byte[] prefix = ClosRegistry.SETF_FUNCTION_PREFIX.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+		int frame = ctx.buildsInternalPlaces ? 1 : 0;
 		// The place's bytes after the prefix (_str_to_mem grows the memory to hold
 		// them, the prefix's room included); len = prefix + place.
 		WasmExprCompiler.compileExpr(parts.get(1), ctx);
-		emitHeapPtr(ctx);
-		emitI32(ctx, prefix.length);
-		ctx.writer.write(Instruction.I32_ADD);
-		WasmEmitHelper.emitStrToMemCall(ctx.writer);
-		emitI32(ctx, prefix.length);
+		if (frame != 0) {
+			// a copy one byte up first: the room of the byte after the name
+			int placeSlot = ctx.allocTemp();
+			ctx.writer.write(Instruction.TEE_LOCAL);
+			ctx.writer.writeUnsignedLeb128(placeSlot);
+			emitStrToHeap(ctx, prefix.length + 2 * frame);
+			ctx.writer.write(Instruction.DROP);
+			ctx.writer.write(Instruction.GET_LOCAL);
+			ctx.writer.writeUnsignedLeb128(placeSlot);
+		}
+		emitStrToHeap(ctx, prefix.length + frame);
+		emitI32(ctx, prefix.length + 2 * frame);
 		ctx.writer.write(Instruction.I32_ADD);
 		int savedI64Locals = ctx.nextI64Local;
 		int lenSlot = ctx.allocI64Temp();
 		ctx.writer.write(Instruction.I64_EXTEND_U_I32);
 		ctx.writer.write(Instruction.SET_LOCAL);
 		ctx.writeI64LocalIndex(lenSlot);
-		for (int i = 0; i < prefix.length; i++) {
-			emitHeapPtr(ctx);
-			emitI32(ctx, prefix[i]);
-			ctx.writer.write(Instruction.I32_STORE8, 0x00);
-			ctx.writer.writeUnsignedLeb128(i);
-		}
-		// _str_build(_intern(heap, len), len)
+		emitStoreBytes(ctx, prefix, frame);
 		emitHeapPtr(ctx);
 		emitLen(ctx, lenSlot);
-		ctx.writer.write(Instruction.CALL);
-		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_INTERN);
-		emitLen(ctx, lenSlot);
-		WasmEmitHelper.emitStrBuildCall(ctx.writer);
+		if (frame != 0) {
+			// _intern_sym(_str_build(heap, len))
+			WasmEmitHelper.emitStrBuildCall(ctx.writer);
+			ctx.writer.write(Instruction.CALL);
+			ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_INTERN_SYM);
+		}
+		else {
+			// _str_build(_intern(heap, len), len)
+			ctx.writer.write(Instruction.CALL);
+			ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_INTERN);
+			emitLen(ctx, lenSlot);
+			WasmEmitHelper.emitStrBuildCall(ctx.writer);
+		}
 		ctx.nextI64Local = savedI64Locals;
+	}
+
+	/**
+	 * {@code _str_to_mem(string, HEAP_PTR + offset)} over the string on the stack: its
+	 * byte count.
+	 */
+	private static void emitStrToHeap(WasmLispCompiler.Ctx ctx, int offset) {
+		emitHeapPtr(ctx);
+		emitI32(ctx, offset);
+		ctx.writer.write(Instruction.I32_ADD);
+		WasmEmitHelper.emitStrToMemCall(ctx.writer);
+	}
+
+	/** Stores constant bytes at {@code HEAP_PTR + offset}, four or two at a time. */
+	private static void emitStoreBytes(WasmLispCompiler.Ctx ctx, byte[] bytes, int offset) {
+		for (int i = 0; i < bytes.length;) {
+			int size = Integer.highestOneBit(Math.min(bytes.length - i, 4));
+			int value = 0;
+			for (int k = size - 1; k >= 0; k--) {
+				value = value << 8 | bytes[i + k] & 0xff;
+			}
+			emitHeapPtr(ctx);
+			emitI32(ctx, value);
+			ctx.writer.write(
+					size == 4 ? Instruction.I32_STORE : size == 2 ? Instruction.I32_STORE16 : Instruction.I32_STORE8,
+					0x00);
+			ctx.writer.writeUnsignedLeb128(offset + i);
+			i += size;
+		}
 	}
 
 	/**

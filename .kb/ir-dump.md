@@ -60,11 +60,57 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
   `dumpIrShowsTheExpandedCoreFormsAndRoundTrips` a body 300 deep, a lone surrogate in a
   string and a character, and `string<`'s `%string-compare`; `dumpIrDumpsTheLoweredSchemeForms`
   the pretty printer's `%pp-start` read back by the interpreter and a compile's front end).
-- **Round-trip boundary** (measured 2026-12-07): a dump of plain core forms re-runs identically
-  on the interpreter. A dump carrying runtime splices (`rename-package` after `make-package`
-  dumps `%BAKED-PACKAGE-FIND`, `%RUNTIME-EXTERNAL-FIND`, `MAKE-PACKAGE`, ...) re-runs the same
-  on JVM, wasm and the component, but the interpreter fails `The variable %BAKED-PACKAGES% is
-  unbound` (the compile path injects the table; a99). Plain `find-package`/`package-name`
-  dumps happen to re-run equal. `rename-package` of a READ-time package is refused on the
-  compile backends, so a probe must create the package at run time. Pinned (divergence
-  asserted) in `dumpIrShowsTheExpandedCoreFormsAndRoundTrips`.
+- **A spliced definition the interpreter answers itself prints behind
+  `#-rontolisp-interpreter`** (`LispPreludeLibrary.compiledBackendsOwn`, asked by `printIr`): the
+  prelude entries a fresh interpreter binds to a Java function (`INTERPRETER_NATIVE`, 22: the
+  package operators and walks over its registry, `equalp`, `char-name`, the octet decoders,
+  `%dump-image`, `make-instances-obsolete`, the float-spelling helpers), and a
+  `(%PRELUDE-DEFUN 'name)` marker with the definition it names. Unguarded, the dump's defun
+  replaced the native: `make-package` then read `%BAKED-PACKAGES%`, which only a compile
+  injects, and a methoded `class-name` stopped at its marker. Provenance is exact, not by name:
+  the front end reports what the splice defined (`CompileFrontend.Result.preludeFunctions`), the
+  splice defines nothing the program defines and stands ahead of it, so only the FIRST
+  top-level defun of a reported name is guarded; the program's own `make-package` never is.
+  The IR is untouched (compiled outputs byte-identical, 2026-12-24: `Prog.class` 605,750 B,
+  wasm 445,496 B, component 447,071 B, the Workers `hello-java` 2,761 / 1,606 gzip -9 and
+  `httpbin` 125,613 / 55,598). Rejected: a marker in the IR for every such entry (a quoted
+  name roots the defun in `LibraryDefunPruner`, and `StartupImage`, which runs the module's own
+  definitions on purpose, would stop at it); keeping the native by name in the interpreter (a
+  program's own `(defun make-package ...)` replaces it on every path, and must).
+  **Not guarded: the macro reflection** (`macro-function`, `compiler-macro-function` and its
+  writer, `macroexpand`, `macroexpand-1`, `%macroexpand-all`), native on the interpreter too:
+  their spliced copies answer from the baked rows of the program's macros, which a dump holds
+  nowhere else. Pinned by `LispPreludeLibraryTest#theEntriesTheInterpreterBindsNativelyAreTheOnesAReadBackProgramKeepsFromIt`
+  (the 28 natives are the 22 plus those 6) and `dumpIrShowsTheExpandedCoreFormsAndRoundTrips`.
+- **A write of a `slot-value` place is left to the consumer** (`LispMacroExpander.CONTEXT_FREE`,
+  set by `BuiltinMacroLowering.lower`): the registry-less `setf` knows no class, so `setf`,
+  `incf`, `push`, `pop`, a `with-slots` body and a symbol macro over one dumped as
+  `(PROGN obj value (ERROR "The slot A is missing"))` and signalled on every backend. The
+  refusal propagates out of the enclosing expander, so a `with-slots` holding a write stays
+  whole, its body walked (`(setf a v)` becomes `(setq a v)`, which every backend takes as the
+  slot write). Pinned by `dumpIrLeavesShadowedAndUnlowerableFormsAlone`.
+- **Round trip, measured 2026-12-24** on the ci-spec corpus (1,430 cases as one program, a
+  marker line between cases; `.class` dump, 17,132 forms; the interpreter run form by form,
+  going on after a failing one, read in the standard syntax with `t`/`nil` as `cl`'s):
+  failing forms 261 -> 197 (the guard) -> 151 (the slot writes), cases whose output differs
+  90 -> 78 -> 56. Read as the CLI reads it, 4,774 forms fail: one readtable case leaves
+  `*readtable*` inverted and every later form misreads. The dump does not compile on a
+  compiled backend at that scale either (`#<circular literal>`). Each of the 90 cases alone
+  (source -> dump -> interpreter and JVM, before the two changes): 22 differ on the interpreter
+  alone, 57 on both alike, 1 on the JVM alone (`package-local-nicknames-read-in-the-package-that-has-them`),
+  9 only inside the corpus, 1 does not run alone. What is left, by cause (a99):
+  - on both: `#<...>` printed for a circular or shared literal, a method combination's
+    function, a class object as specializer; a packed `#8@(...)` literal printed `#(...)`
+    (`array-element-type` T, no wrap); a rewrite's `NIL` and bare spellings read in a package
+    not using `cl`; `%READTABLE` / `%class-...` instance types spelled in the current package;
+    a mutated string literal; `ccase`/`check-type` restarts; a package defining an
+    implementation-internal name (`%string-compare` of the library and the package's read as
+    one).
+  - interpreter alone: the macro reflection (5 cases); the pushback helpers
+    (`rontolisp::%unread-*` run as Lisp over natives that already park the character:
+    no closed-stream check at a helper call, `file-position` counts the parked character
+    twice; 3 cases); `runtime-reads-honor-the-current-readtable`; a package the compile image
+    made (`make-package` of it answers once on a compile, signals here);
+    `reader-per-backend-features` by design (the dump is one target's).
+  Other splices' definitions of names the interpreter binds natively are not guarded, none
+  seen to differ: `uiop:symbol-call`, `rontolisp:json-*`, `geom:mesh`/`wireframe`/`read-obj`.

@@ -290,6 +290,45 @@ class LispPreludeLibraryTest {
 	}
 
 	@Test
+	void theEntriesTheInterpreterBindsNativelyAreTheOnesAReadBackProgramKeepsFromIt() {
+		// What a fresh interpreter binds to a Java function of its own among the names
+		// the entries define: the ones whose spliced definition a --dump-ir prints behind
+		// #-rontolisp-interpreter, plus the macro reflection, whose spliced definition
+		// holds the program's macros and runs there too. An entry that gains or loses a
+		// native is put on one side or the other here.
+		Environment global = new LispEvaluator(new java.io.PrintStream(new java.io.ByteArrayOutputStream()))
+			.globalEnvironment();
+		java.util.Set<String> natives = new java.util.TreeSet<>();
+		for (String key : LispPreludeLibrary.names()) {
+			String defined = LispPreludeLibrary.definedName(key);
+			if (global.lookupFunctionOrNull(defined) instanceof am.ik.rontolisp.LispFunction) {
+				natives.add(defined);
+			}
+		}
+		java.util.Set<String> macroReflection = java.util.Set.of("MACRO-FUNCTION", "COMPILER-MACRO-FUNCTION",
+				"%SET-COMPILER-MACRO-FUNCTION", "MACROEXPAND", "MACROEXPAND-1", "RONTOLISP::%MACROEXPAND-ALL");
+		assertThat(LispPreludeLibrary.INTERPRETER_NATIVE).doesNotContainAnyElementsOf(macroReflection);
+		java.util.Set<String> known = new java.util.TreeSet<>(LispPreludeLibrary.INTERPRETER_NATIVE);
+		known.addAll(macroReflection);
+		assertThat(natives).isEqualTo(known);
+		// The first top-level definition of a spliced name is the splice's, its marker
+		// with it; a later one, and a name nothing spliced, are the program's.
+		List<LispVal> program = LispReader.readAllFromString("""
+				(%prelude-defun 'class-name)
+				(defun class-name (c) c)
+				(defun make-package (n) n)
+				(defun package-name (p) p)
+				(defun equalp (a b) (eq a b))
+				(defun make-package (n) (list n))
+				(defun class-name (c) (list c))
+				""");
+		java.util.function.Predicate<LispVal> compiledBackendsOwn = LispPreludeLibrary
+			.compiledBackendsOwn(java.util.Set.of("MAKE-PACKAGE", "PACKAGE-NAME"));
+		assertThat(program.stream().map(compiledBackendsOwn::test)).containsExactly(true, true, true, false, false,
+				false, false);
+	}
+
+	@Test
 	void thePreludeOctetsToStringAgreesWithTheInterpretersNativeMirror() {
 		// %octets-to-string is the lenient UTF-8 decoder read-all decodes an octet-chunk
 		// body with: Lisp in the prelude for the compile paths, Java in Environment for

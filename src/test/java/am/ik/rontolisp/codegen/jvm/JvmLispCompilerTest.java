@@ -18187,6 +18187,22 @@ class JvmLispCompilerTest {
 		assertThat(invokedMethodNames(fast, "SWAP")).filteredOn("_fxHeader"::equals).hasSize(4);
 		assertThat(runClass(fast)).isEqualTo(expected);
 		assertThat(runClass(small)).isEqualTo(expected);
+		// Mix's stores through the accessors of a struct that is a packed vector, a pair
+		// and two pairs to a setf, are the stores of the elements they name: the same
+		// class as spelled with aref, no string arm in either.
+		String elementSource = source.replace(DeclaredIntegerProgram.ACCESSOR_STORES,
+				DeclaredIntegerProgram.ELEMENT_STORES);
+		assertThat(elementSource).isNotEqualTo(source);
+		List<LispVal> elementStores = am.ik.rontolisp.eval.LispPreludeLibrary
+			.process(LispReader.readAllFromString(elementSource));
+		assertThat(JvmLispCompiler.builder()
+			.className("Test")
+			.optimize(OptimizeLevel.DEFAULT)
+			.build()
+			.compile(elementStores)).isEqualTo(fast);
+		assertThat(
+				JvmLispCompiler.builder().className("Test").optimize(OptimizeLevel.SIZE).build().compile(elementStores))
+			.isEqualTo(small);
 	}
 
 	/** A fused method: the names it calls and how many handlers it holds. */

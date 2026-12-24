@@ -1103,20 +1103,31 @@ final class JvmEvalRuntimeBuilder {
 	 * @param dispatchable the funcIds the dispatchers kept a case for, or null for all
 	 * @param runTimeDispatchers the names answering a dispatcher instead of a function of
 	 * their own ({@code ShadowedBuiltins.runTimeNames})
-	 * @param aliasReachable whether the single-colon alias SPELLING can reach the run
-	 * time at all (see the alias loop below)
-	 * @param spelledLiterals the literal spellings Pass 2 emitted as runtime values
-	 * (JvmLispCompiler.Ctx.spelledLiterals) -- the alias probe reads it
 	 * @param foreignLookup what a class linked to others asks on a miss
 	 * ({@code JvmLinkage.FOREIGN_LOOKUP}), or null for every other class
 	 * @return the segment bodies
 	 */
 	static List<MethodCode> buildLookupSegments(EvalConstants k, ClassEntry thisClass,
 			java.util.@org.jspecify.annotations.Nullable Set<Integer> dispatchable,
-			Map<String, JvmLispCompiler.FunctionInfo> runTimeDispatchers, boolean aliasReachable,
-			Set<String> spelledLiterals, @org.jspecify.annotations.Nullable MethodRefEntry foreignLookup) {
-		return new JvmEvalRuntimeBuilder(k).lookupSegments(thisClass, dispatchable, runTimeDispatchers, aliasReachable,
-				spelledLiterals, foreignLookup);
+			Map<String, JvmLispCompiler.FunctionInfo> runTimeDispatchers,
+			@org.jspecify.annotations.Nullable MethodRefEntry foreignLookup) {
+		return new JvmEvalRuntimeBuilder(k).lookupSegments(thisClass, dispatchable, runTimeDispatchers, foreignLookup);
+	}
+
+	/**
+	 * The method a symbol's spelling goes through where the registry answers an internal
+	 * function's name ({@code compiler.DesignatorSpellings.internalName}):
+	 * {@code PKG:NAME} is {@code PKG::NAME} where {@code _lookup} finds a function of
+	 * that name, and any other spelling is itself.
+	 */
+	static final String OWN_SPELLING_NAME = "_ownSpelling";
+
+	/** {@link #OWN_SPELLING_NAME}'s descriptor. */
+	static final String OWN_SPELLING_DESC = "(Ljava/lang/String;)Ljava/lang/String;";
+
+	/** Builds the {@link #OWN_SPELLING_NAME} method body. */
+	static MethodCode buildOwnSpelling(EvalConstants k) {
+		return new JvmEvalRuntimeBuilder(k).ownSpellingBody();
 	}
 
 	/** Builds the {@code _envLookup} method body. */
@@ -1186,8 +1197,8 @@ final class JvmEvalRuntimeBuilder {
 
 	private List<MethodCode> lookupSegments(ClassEntry thisClass,
 			java.util.@org.jspecify.annotations.Nullable Set<Integer> dispatchable,
-			Map<String, JvmLispCompiler.FunctionInfo> runTimeDispatchers, boolean aliasReachable,
-			Set<String> spelledLiterals, @org.jspecify.annotations.Nullable MethodRefEntry foreignLookup) {
+			Map<String, JvmLispCompiler.FunctionInfo> runTimeDispatchers,
+			@org.jspecify.annotations.Nullable MethodRefEntry foreignLookup) {
 		// Only the names a runtime designator can carry (registryFuncIds), each of
 		// which the dispatchers keep a case for -- a name whose funcId had no case
 		// would resolve here and then fall through the dispatcher's search tree, so
@@ -1207,26 +1218,6 @@ final class JvmEvalRuntimeBuilder {
 		for (Map.Entry<String, JvmLispCompiler.FunctionInfo> row : runTimeDispatchers.entrySet()) {
 			if (dispatchable == null || dispatchable.contains(row.getValue().funcId())) {
 				entries.add(row);
-			}
-		}
-		// Alias rows for INTERNAL names: a runtime-interned symbol carries
-		// the single-colon external spelling (the 2-arg intern/find-symbol lowerings
-		// build it -- exportedness is registry knowledge the run time does not have),
-		// so an unexported PKG::NAME defun also answers to PKG:NAME. Collision-free:
-		// one package cannot house two distinct symbols with one member name.
-		// Appended after the base rows so a genuine key always wins.
-		//
-		// The alias SPELLING has to reach the run time for the row to be worth a name
-		// compare and a pool string: a symbol BUILDER assembles it, the reader can read
-		// it, or this compile already spells it. With none of those it is a row nothing
-		// can match -- the WASM twin's gate, same reasoning.
-		for (Map.Entry<String, JvmLispCompiler.FunctionInfo> e : List.copyOf(entries)) {
-			int q = e.getKey().indexOf("::");
-			if (q > 0) {
-				String alias = e.getKey().substring(0, q) + e.getKey().substring(q + 1);
-				if (!this.k.functions().containsKey(alias) && (aliasReachable || spelledLiterals.contains(alias))) {
-					entries.add(Map.entry(alias, e.getValue()));
-				}
 			}
 		}
 		List<MethodCode> segments = new ArrayList<>();
@@ -1287,6 +1278,48 @@ final class JvmEvalRuntimeBuilder {
 			segments.add(a);
 			return segments;
 		}
+	}
+
+	// === _ownSpelling(String name) -> String ===
+
+	private MethodCode ownSpellingBody() {
+		MethodCode a = new MethodCode();
+		final int NAME = 0, COLON = 1, INTERNAL = 2;
+		ConstantPool cp = this.k.cp();
+		ClassEntry string = this.k.stringClass();
+		MethodCode.Label keep = a.newLabel();
+		a.aload(NAME);
+		a.loadConstant((int) ':');
+		a.invokevirtual(cp.methodRef(string, "indexOf", "(I)I"));
+		a.istore(COLON);
+		// a bare name, a keyword, or two colons already
+		a.iload(COLON);
+		a.ifle(keep);
+		a.aload(NAME);
+		ldcStr(a, "::");
+		a.iload(COLON);
+		a.invokevirtual(cp.methodRef(string, "startsWith", "(Ljava/lang/String;I)Z"));
+		a.ifne(keep);
+		a.aload(NAME);
+		a.loadConstant(0);
+		a.iload(COLON);
+		a.loadConstant(1);
+		a.iadd();
+		a.invokevirtual(cp.methodRef(string, "substring", "(II)Ljava/lang/String;"));
+		a.aload(NAME);
+		a.iload(COLON);
+		a.invokevirtual(cp.methodRef(string, "substring", "(I)Ljava/lang/String;"));
+		a.invokevirtual(cp.methodRef(string, "concat", "(Ljava/lang/String;)Ljava/lang/String;"));
+		a.astore(INTERNAL);
+		a.aload(INTERNAL);
+		a.invokestatic(this.k.lookupRef());
+		a.ifnull(keep);
+		a.aload(INTERNAL);
+		a.areturn();
+		a.labelBinding(keep);
+		a.aload(NAME);
+		a.areturn();
+		return a;
 	}
 
 	// === _envLookup(String name, Object env) -> binding cons or null ===
