@@ -40,8 +40,11 @@ No ANSI test:
 
 | shape | where |
 |---|---|
-| `adjust-array` of a packed vector: CL answers a fresh array of the same element type (SBCL: new slots zero); the interpreter and the JVM refuse it (`not applicable to a packed ... array`), wasm traps (`WasmLispCompilerIntegrationTest#compileAdjustArrayTrapsOnAPackedFloatArray`). `expandAdjustArray` writes the whole copy at each site; a prelude function over `%array-alike` behind one representation test per site would do. Before writing it, see whether the Lisp Workers have such a site: they may not grow | all four |
-| an eval'd `push`/`pop` evaluates the subforms of its place twice: `(eval '(let ((v (vector nil nil nil)) (i 0)) (push 1 (aref v (setq i (+ i 1)))) (list v i)))` is `(#(NIL NIL (1)) 2)`, the interpreter's and SBCL's `(#(NIL (1) NIL) 1)`. Both are arms of `_eval`: drop them as `symbol-function`'s was and give the two rows over `%eval-with-places` (`UPDATING_OPERATORS` too), which `incf`, `remf` and `shiftf` have. An eval'd `pushnew` evaluates its place's subforms before its item: bind the item first | both |
+| `adjust-array` of a packed vector: CL answers a fresh array of the same element type (SBCL: new slots zero); the interpreter and the JVM refuse it (`not applicable to a packed ... array`), wasm traps (`WasmLispCompilerIntegrationTest#compileAdjustArrayTrapsOnAPackedFloatArray`). `expandAdjustArray` writes the whole copy at each site; a prelude function over `%array-alike` behind one representation test per site would do. The Workers' own sources (`examples/cloudflare-workers`) spell no `adjust-array` (2026-12-24); the systems they splice were not searched, so build the two clack Workers before and after | all four |
+| a symbol under `quote` or `function` inside quoted data spells no operator (`EvalReferences.Scan.datum` reads a list's head and a symbol standing alone): `(eval '(funcall 'typep 1 'integer))` is an undefined function where nothing else references `typep`. Reading the two shapes also counts a quoted type name that is a gated function (`complex` on the JVM, `error`): measure the 57 programs of `.kb/eval-runtime.md` first | both |
+| `(push 1)`, `(pop)` and `(push 1 2 3)` handed to `eval`: `(1)`, nil and `(1 . 2)` on the compile paths; the interpreter an `error` of `Index 2 out of bounds for length 2` and, for the last, `setf expects a symbol or accessor form as place` past every handler (exit 1). SBCL signals a `program-error` | all four |
+| readers the rule of `EvalReferences` does not count: `read-preserving-whitespace` and `read-delimited-list` in code, and any reader inside quoted data (`(eval '(eval (read-from-string s)))`). Such a program names only what its data spells | both |
+| `(compile nil (read-from-string "(lambda () (dolist (x l) x))"))` with no `eval`: the names the text spells count only beside an `eval` (`compile` and `coerce` say nothing of what a form names), so the row of `dolist` is missing | both |
 | `macroexpand-1` of a form read at run time whose macro only the compile knew signals; `eval` expands it | both |
 | a form read at run time cannot name 102 functions (`EvalReferences.NOT_REFERENCED_FOR_READ_FORMS`, listed in `doc/en/guides/eval-limitations.md`). What a group adds to a 1,075,378 B module, KB raw: CLOS protocol 158, calendar time 70, bit arrays 70, readtables 51, streams of streams 44, pathnames 39, package changers 32, files 21, logical pathnames 20, `pprint` 10 | both |
 | `*load-truename*` of a file loaded at run time is the path as given, the interpreter's is absolute (documented) | both |
@@ -50,6 +53,25 @@ No ANSI test:
 
 Before the next round, measure the other chapters on wasm and the JVM: they were last measured
 2026-12-07.
+
+## Size of a program that reads forms (measured 2026-12-24, wasm raw)
+
+A reader of text the compile does not see carries about 1.08 MB (`.kb/eval-runtime.md`, "What a
+form can reach", has the breakdown and the per-function sizes). Levers sized there and not made,
+each for such a program only:
+
+| lever | raw |
+|---|---:|
+| `read-preserving-whitespace` as `read`'s body with a flag | -3.3 KB |
+| the ten string comparisons over one keyword parse | about -4 KB |
+| `nunion`, `nintersection`, `nset-difference` over the non-destructive ones | -2.3 KB |
+| a function that reads only literals (`(defun rd (s) (read-from-string s))` whose every call hands a literal): the names of the call sites, which takes a walk across definitions | up to -640 KB a program |
+
+Closed 2026-12-24, second round (`.kb/eval-runtime.md`): an eval'd `push`, `pop` and `pushnew`
+evaluate the item, then the place's subforms, once ("Argument counts"); `(eval '(find-class ...))`
+and `(eval '(compile ...))` of quoted data; a program whose every read and built symbol comes from a
+string literal names what the literals spell, 60 to 78% smaller than a reader of anything ("What a
+form can reach").
 
 Closed 2026-12-24 (each `.kb` file names its pins): an eval'd `defmacro`,
 `(setf macro-function)` and `define-compiler-macro`, a run-time-named macro (33 tests), the
