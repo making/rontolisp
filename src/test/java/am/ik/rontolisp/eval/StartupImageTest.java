@@ -1,5 +1,8 @@
 package am.ik.rontolisp.eval;
 
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -10,6 +13,7 @@ import java.util.Objects;
 
 import am.ik.rontolisp.LispArray;
 import am.ik.rontolisp.LispCons;
+import am.ik.rontolisp.LispFunction;
 import am.ik.rontolisp.LispHashTable;
 import am.ik.rontolisp.LispInstance;
 import am.ik.rontolisp.LispIntVector;
@@ -1797,12 +1801,32 @@ class StartupImageTest {
 				answered -> assertThat(answered.value()).isEqualTo(112));
 		assertThat(ended.written()).doesNotContain("ended");
 		// the printer's fast path asks the package a symbol is read under, and writes
-		// the raw text: both read the heap alone, as the module's lowering of them does
+		// the raw text: both read the heap alone, as the module's lowering of them does;
+		// so does what makes the string of a mapped sequence, called by no form of the
+		// program: the run expands a macro where it meets one
 		List<LispVal> printing = new ArrayList<>(ending.forms());
-		printing.addAll(0, LispReader
-			.readAllFromString("(defvar *printed* (if (%print-package-raw-p) (%pc-raw \"text\") \"none\"))"));
+		printing.addAll(0,
+				LispReader
+					.readAllFromString("(defvar *printed* (list (if (%print-package-raw-p) (%pc-raw \"text\") \"none\")"
+							+ " (map 'string #'char-upcase \"text\")))"));
 		assertThat(StartupImage.apply(printing, ending.features(), StartupImage.Level.CONFIG, null).declined())
 			.isNull();
+		// an internal built-in, which any macro's expansion may call, is on the run's
+		// list or on this one: barred unseen, it costs each program whose start-up
+		// calls it the image
+		Environment interpreter = new LispEvaluator(new PrintStream(OutputStream.nullOutputStream()),
+				InputStream.nullInputStream())
+			.globalEnvironment();
+		assertThat(interpreter.functionNames()
+			.stream()
+			.filter(name -> name.startsWith("%") || name.contains(":%"))
+			.filter(name -> interpreter.lookupFunctionOrNull(name) instanceof LispFunction)
+			.filter(name -> !StartupBuiltins.same(name))).as("internal built-ins not in StartupBuiltins.SAME")
+			.containsExactlyInAnyOrderElementsOf(
+					Files.readAllLines(Path.of("src/test/resources/startup-barred-builtins.txt"))
+						.stream()
+						.filter(line -> !line.startsWith("#"))
+						.toList());
 		CompileFrontendAccess.Program entropy = closedReactor(dir, "Entropy",
 				HEAP.replace("class Heap", "class Entropy")
 					.replace("identity = System.identityHashCode(KEYS[0]);",
@@ -2011,7 +2035,7 @@ class StartupImageTest {
 		// to, the smaller one; the first program's is the one of its start-up run here
 		String filled = HEAP.replace("class Heap", "class Table")
 			.replace("identity = System.identityHashCode(KEYS[0]);",
-					"int[] filled = new int[60000]; for (int i = 0; i < filled.length; i++) { "
+					"int[] filled = new int[90000]; for (int i = 0; i < filled.length; i++) { "
 							+ "filled[i] = i * 31 + 7; } KEYS[1] = filled;");
 		CompileFrontendAccess.Program table = closedReactor(dir, "Table", filled);
 		assertThat(StartupImage.apply(table.forms(), table.features(), StartupImage.Level.CONFIG, null).declined())
