@@ -5027,7 +5027,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// still, and its check's strings would move every module's data.
 		boolean anyWrapperReached = this.dynamic || usesEval || anyNameResolvable(program, usesRead, usesLoad);
 		List<LispVal> generated = am.ik.rontolisp.compiler.FunctionValueWrappers.generate(userDefinedNames,
-				wrapperExcludes, dataCalledNames);
+				wrapperExcludes, dataCalledNames, StreamDesignators.standardOutputBound(program, specialVars));
 		if (!anyWrapperReached && !settled.stringFunctionTaken.get()) {
 			generated = BuiltinFunctionWrappers.withFreshStringWrapper(generated);
 		}
@@ -5078,7 +5078,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				() -> LispMacroExpander.programUsesSet(sharedProgram),
 				() -> LispMacroExpander.programUsesComputedSymbolValue(sharedProgram),
 				() -> LispMacroExpander.programCallsProgv(sharedProgram),
-				() -> getfCallers(defuns, finalWrappers, wrapperReached));
+				() -> getfCallers(defuns, finalWrappers, wrapperReached),
+				() -> usesStreamValues && LispMacroExpander.sharesCloseRuntime(sharedProgram));
 		boolean hasSort = (Boolean) shared[0];
 		boolean sharesPosition = (Boolean) shared[1];
 		boolean sharesParseInteger = (Boolean) shared[2];
@@ -5098,6 +5099,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		boolean programProgv = (Boolean) shared[13];
 		@SuppressWarnings("unchecked")
 		Set<String> getfCallers = (Set<String>) shared[14];
+		boolean sharesClose = (Boolean) shared[15];
 		// Their forms too, for the dynamically-bound collection under --reentrant: the
 		// injected runtime is compiled like the program, so a parameter of it named like
 		// a special binds it.
@@ -5270,6 +5272,16 @@ public final class WasmLispCompiler implements LispCompiler {
 		// A name read that nothing defines, after every other global for the same reason.
 		undefinedGlobals.removeAll(globals);
 		globals.addAll(undefinedGlobals);
+		// The shared close, once per program spelling two sites
+		// (.kb/read-load-streams.md, "A stream is a VALUE, not a handle"): here because
+		// its check reads which standard streams are globals. The wrappers are not
+		// counted, as for the shared position scan.
+		if (!userDefinedNames.contains(LispNames.CLOSE_RUNTIME) && sharesClose) {
+			inject(LispMacroExpander.closeRuntimeWrapper(
+					globals.contains(LispNames.STANDARD_OUTPUT_VAR) || globals.contains(LispNames.STANDARD_INPUT_VAR)),
+					defuns, injectedRuntimeDefuns, injectedForms, specialVars);
+			callOnlyRuntimes.add(defuns.getLast().name);
+		}
 		// The one dispatch every access of a global by name goes through -- a computed
 		// symbol-value, a set, the eval runtime's variable lookup and assignment -- here
 		// because its arms are the FINAL global set. A program that only reads gets the
@@ -12128,17 +12140,18 @@ public final class WasmLispCompiler implements LispCompiler {
 			finalRemap = composed(finalRemap, merged.funcRemap());
 		}
 		else {
-			// At the speed levels, over bodies no pass changes any more: a field no
-			// instruction stores, read again of a local the body never assigns, is
-			// read once (.kb/optimize-dead-code-elimination.md, "A field read again,
-			// read once") -- an instance's slots through a declared `this`, which the
-			// size levels read in a reader's call.
-			shaken = am.ik.wasm.WasmFieldsOnce.rewrite(shaken);
-			// Then a null test and a failed cast a call that does not come back
-			// answers leave for one landing a body, where the sites pay for it
+			// At the speed levels, over bodies no pass changes any more: a null test
+			// and a failed cast a call that does not come back answers leave for one
+			// landing a body, where the sites pay for it
 			// (.kb/optimize-dead-code-elimination.md, "The misses of a body, one
 			// landing"). The size levels' sites are calls already.
 			shaken = am.ik.wasm.WasmMissLandings.rewrite(shaken);
+			// Then a field no instruction stores, read again of a local the body
+			// never assigns, is read once (.kb/optimize-dead-code-elimination.md, "A
+			// field read again, read once") -- an instance's slots, which the size
+			// levels read in a reader's call -- and the blocks whose branches all
+			// went with the reads go.
+			shaken = am.ik.wasm.WasmUntargetedBlocks.unwrap(am.ik.wasm.WasmFieldsOnce.rewrite(shaken));
 		}
 		// Last, the indices themselves: what the code names most takes the indices a
 		// one-byte LEB128 holds, and a type nothing names goes

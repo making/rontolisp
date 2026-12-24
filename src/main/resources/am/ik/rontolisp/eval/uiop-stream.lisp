@@ -62,10 +62,6 @@
 ;;;; - `slurp-stream-forms` reads with `read`, not `read-preserving-whitespace`:
 ;;;;   preserving the whitespace only matters to a caller that keeps positions, and
 ;;;;   a slurp keeps forms.
-;;;; - `safe-read-from-string` reads through `with-input-from-string` + `read`,
-;;;;   not `read-from-string`: the compile paths compile `read-from-string` with
-;;;;   one argument only, while prelude `read` honors `eof-error-p`/`eof-value`
-;;;;   on all four. It answers the object only (no secondary position).
 ;;;; - `call-with-output` over a string signals: `with-output-to-string` is
 ;;;;   fresh-string only (no fill-pointer append surface), so there is nothing
 ;;;;   honest to append to.
@@ -147,19 +143,13 @@
                                           ((:end %srfs-end) nil)
                                           ((:preserve-whitespace
                                             %srfs-preserve-whitespace) nil))
-  (declare (ignore %srfs-preserve-whitespace))
   (uiop/stream:call-with-safe-io-syntax (lambda ()
-                                          (let ((%srfs-text
-                                                 (if (or (/= %srfs-start 0)
-                                                         %srfs-end)
-                                                     (subseq %srfs-string
-                                                             %srfs-start
-                                                             %srfs-end)
-                                                     %srfs-string)))
-                                            (with-input-from-string (%srfs-s
-                                                                     %srfs-text)
-                                              (read %srfs-s %srfs-eof-error-p
-                                                    %srfs-eof-value))))
+                                          (read-from-string %srfs-string
+                                           %srfs-eof-error-p %srfs-eof-value
+                                           :start %srfs-start
+                                           :end %srfs-end
+                                           :preserve-whitespace
+                                           %srfs-preserve-whitespace))
                                         :package %srfs-package))
 
 ;;;; Whole-stream copying. The input stream is NOT closed here (nor in the
@@ -520,13 +510,15 @@
                                                %cw-tf-external-format) :utf-8))
   (check-type %cw-tf-direction (member :input :output))
   (assert (or %cw-tf-want-stream %cw-tf-want-pathname))
-  (let* ((%cw-tf-d
-          (namestring
-           (uiop/pathname:ensure-directory-pathname
-            (or %cw-tf-directory (uiop/stream:default-temporary-directory)))))
-         (%cw-tf-pn
-          (%temp-file-name %cw-tf-d %cw-tf-prefix %cw-tf-suffix %cw-tf-type))
-         (%cw-tf-result nil))
+  (let ((%cw-tf-pn
+         (%temp-file-name (namestring
+                           (uiop/pathname:ensure-directory-pathname
+                            (or %cw-tf-directory
+                                (uiop/stream:default-temporary-directory))))
+                          %cw-tf-prefix %cw-tf-suffix %cw-tf-type)))
+    ;; Every value of the thunk is the call's. One that takes the stream leaves
+    ;; from inside the open file, one that takes the pathname alone runs once the
+    ;; file is closed.
     (unwind-protect (progn
                       (with-open-file (%cw-tf-s %cw-tf-pn
                                        :direction %cw-tf-direction
@@ -534,15 +526,14 @@
                                        :external-format %cw-tf-external-format
                                        :if-does-not-exist :create)
                         (when %cw-tf-want-stream
-                          (setq %cw-tf-result
-                                (if %cw-tf-want-pathname
-                                    (funcall %cw-tf-thunk %cw-tf-s %cw-tf-pn)
-                                    (funcall %cw-tf-thunk %cw-tf-s)))))
-                      (when (and %cw-tf-want-pathname (not %cw-tf-want-stream))
-                        (setq %cw-tf-result (funcall %cw-tf-thunk %cw-tf-pn))))
+                          (return-from uiop/stream:call-with-temporary-file
+                                       (if %cw-tf-want-pathname
+                                           (funcall %cw-tf-thunk %cw-tf-s
+                                                    %cw-tf-pn)
+                                           (funcall %cw-tf-thunk %cw-tf-s)))))
+                      (funcall %cw-tf-thunk %cw-tf-pn))
       (unless (uiop/utility:call-function %cw-tf-keep)
-        (uiop/filesystem:delete-file-if-exists %cw-tf-pn)))
-    %cw-tf-result))
+        (uiop/filesystem:delete-file-if-exists %cw-tf-pn)))))
 
 (defun uiop/stream:tmpize-pathname (%tp-x)
   (let* ((%tp-px (uiop/pathname:ensure-pathname %tp-x :ensure-physical t))

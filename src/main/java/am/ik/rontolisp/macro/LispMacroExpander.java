@@ -13712,11 +13712,21 @@ public final class LispMacroExpander {
 			cons = stripped;
 		}
 		List<LispVal> parts = cons.toList();
-		if (parts.size() != 2 || (parts.get(1) instanceof LispSymbol arg && CLOSE_CHECKED_VAR.equals(arg.name()))) {
+		if (parts.size() != 2 || isCheckedClose(cons)) {
 			return null;
 		}
+		return makeLet(CLOSE_CHECKED_VAR, parts.get(1), checkedCloseBody(parts.get(0), standardStreamValues));
+	}
+
+	/** Whether a close call is the one over the checked temporary. */
+	private static boolean isCheckedClose(LispCons call) {
+		return call.cdr() instanceof LispCons args && args.car() instanceof LispSymbol arg
+				&& CLOSE_CHECKED_VAR.equals(arg.name());
+	}
+
+	private static LispVal checkedCloseBody(LispVal operator, boolean standardStreamValues) {
 		LispSymbol stream = new LispSymbol(CLOSE_CHECKED_VAR);
-		LispVal close = listToCons(List.of(parts.get(0), stream));
+		LispVal close = listToCons(List.of(operator, stream));
 		LispVal checked = makeIf(callOf(LispNames.STREAMP, stream), close,
 				listToCons(List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL), stream,
 						quoteOf(LispNames.CLOSE), quoteOf("STREAM"))));
@@ -13725,7 +13735,50 @@ public final class LispMacroExpander {
 			standard = makeIf(objIs(stream, List.of(LispLayout.STREAM_TAG)),
 					callOf(LispNames.EQ_GENERAL, objRef(stream, 0), LispTrue.INSTANCE), standard);
 		}
-		return makeLet(CLOSE_CHECKED_VAR, parts.get(1), makeIf(standard, LispTrue.INSTANCE, checked));
+		return makeIf(standard, LispTrue.INSTANCE, checked);
+	}
+
+	/**
+	 * Builds the shared {@code %close-runtime} defun the {@code close} sites of a program
+	 * call: the whole of a {@code close} -- the check of its argument
+	 * ({@link #checkedClose}), then everything the backend's close of a stream value does
+	 * -- once per program instead of once per site ({@code .kb/read-load-streams.md}, "A
+	 * stream is a VALUE, not a handle").
+	 * @param standardStreamValues {@link #checkedClose}'s
+	 * @return the helper's definition, wrapper-shaped
+	 */
+	public static LispVal closeRuntimeWrapper(boolean standardStreamValues) {
+		return listToCons(List.of(new LispSymbol(LispNames.SETQ), new LispSymbol(LispNames.CLOSE_RUNTIME),
+				listToCons(List.of(new LispSymbol(LispNames.LAMBDA),
+						listToCons(List.of(new LispSymbol(CLOSE_CHECKED_VAR))),
+						checkedCloseBody(new LispSymbol(LispNames.CLOSE), standardStreamValues)))));
+	}
+
+	/**
+	 * The call of {@link #closeRuntimeWrapper(boolean)} a {@code close} site is.
+	 * @param cons the close call ({@code :abort} allowed)
+	 * @return the call, or null for the helper's own close and for a malformed call
+	 */
+	public static @Nullable LispVal sharedClose(LispCons cons) {
+		LispCons call = stripCloseAbort(cons) instanceof LispCons stripped ? stripped : cons;
+		return isCheckedClose(call) || !(call.cdr() instanceof LispCons args) || !(args.cdr() instanceof LispNil) ? null
+				: callOf(LispNames.CLOSE_RUNTIME, args.car());
+	}
+
+	/** The operators that are a {@code close} site: the call and the macros over one. */
+	private static final java.util.Set<String> CLOSE_SITES = java.util.Set.of(LispNames.CLOSE, LispNames.WITH_OPEN_FILE,
+			LispNames.WITH_OPEN_STREAM, LispNames.WITH_INPUT_FROM_STRING, LispNames.WITH_OUTPUT_TO_STRING);
+
+	/**
+	 * Whether the program spells at least two {@code close} sites, the gate of
+	 * {@link #closeRuntimeWrapper(boolean)} for the reason
+	 * {@link #sharesPositionRuntime(List)} gives.
+	 * @param program the program's top-level forms
+	 * @return true when the helper would serve two sites or more
+	 */
+	public static boolean sharesCloseRuntime(List<LispVal> program) {
+		return countSites(program, cons -> cons.car() instanceof LispSymbol head && CLOSE_SITES.contains(head.name())
+				&& cons.cdr() instanceof LispCons && cons.isProperList()) >= 2;
 	}
 
 	/**
@@ -53107,7 +53160,7 @@ public final class LispMacroExpander {
 				if (isSingleValuedOperator(name)) {
 					yield singleCall(form, mode);
 				}
-				LispVal expansion = mode.clears() ? uiopMacroExpansion(cons) : null;
+				LispVal expansion = mode.clears() ? expandUiopMacro(cons, true) : null;
 				// A user or local function, a generic function, a library's defun:
 				// whatever it answers travels as is. A uiop macro is its expansion, whose
 				// lambda over the body no walk of the program has seen.
@@ -53120,16 +53173,6 @@ public final class LispMacroExpander {
 	/** The one value a call answers, cleared before it or behind it. */
 	private static SettledTail singleCall(LispVal form, TailMode mode) {
 		return new SettledTail(!mode.clears() ? form : quiet(form) ? clearBefore(form) : clearAfter(form), true);
-	}
-
-	/**
-	 * What a {@code uiop} macro call expands to, null for any other form.
-	 * {@code with-temporary-file} is left out: the function it calls answers one value
-	 * whatever its body answers, so a body made to publish would only cost bytes.
-	 */
-	private static @Nullable LispVal uiopMacroExpansion(LispCons cons) {
-		PackageRegistry.QualifiedName name = ((LispSymbol) cons.car()).qualifiedName();
-		return name == null || LispNames.WITH_TEMPORARY_FILE.equals(name.member()) ? null : expandUiopMacro(cons, true);
 	}
 
 	/**
