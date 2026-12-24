@@ -1157,14 +1157,20 @@ class ClojureLibraryTest {
 		assertThat(defun(host, "RONTOLISP::%CLOJURE-CATCHES")).contains("(RONTOLISP::%CLOJURE-HOST-FAILURE-P C)");
 		assertThat(host.stream().map(LispVal::print)).anyMatch(text -> text.contains("(RONTOLISP::%CLOJURE-CAUGHT "))
 			.anyMatch(text -> text.startsWith("(DEFUN C%E-HOST-OF "))
+			.anyMatch(text -> text.startsWith("(DEFUN C%E-KEEP (|e| |twin|) (SETF (C%E-EXCEPTION-HOST |e|)"
+					+ " (RONTOLISP::%CLOJURE-TWIN-KEEP |e| |twin| "))
 			.anyMatch(text -> text.startsWith("(DEFINE-CONDITION C%E-EXCEPTION (JAVA:JAVA-EXCEPTION)"));
+		// the host exception such a call built reads as the exception again
+		assertThat(defun(host, "RONTOLISP::%CLOJURE-CAUGHT")).contains("(RONTOLISP::%CLOJURE-TWIN-P X)");
 		List<LispVal> wasm = ClojureLibrary.process(Clojure.read(source, null, null, ClojureFiles.NONE, false), false);
 		assertThat(defun(wasm, "RONTOLISP::%CLOJURE-THROW")).doesNotContain("HOST");
 		assertThat(defun(wasm, "RONTOLISP::%CLOJURE-CATCHES")).doesNotContain("HOST");
 		assertThat(defun(wasm, "RONTOLISP::%CLOJURE-LISP-VALUE-P")).doesNotContain("INSTANCE");
-		assertThat(defun(wasm, "RONTOLISP::%CLOJURE-CAUGHT")).doesNotContain("HOST");
+		assertThat(defun(wasm, "RONTOLISP::%CLOJURE-CAUGHT")).doesNotContain("HOST").doesNotContain("TWIN");
+		assertThat(defun(wasm, "RONTOLISP::%CLOJURE-EX-DATA")).doesNotContain("TWIN");
 		assertThat(wasm.stream().map(LispVal::print)).noneMatch(text -> text.contains("(RONTOLISP::%CLOJURE-CAUGHT "))
 			.noneMatch(text -> text.contains("C%E-HOST"))
+			.noneMatch(text -> text.contains("C%E-KEEP"))
 			.anyMatch(text -> text.startsWith("(DEFINE-CONDITION C%E-EXCEPTION (ERROR)"));
 	}
 

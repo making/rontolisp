@@ -2325,6 +2325,69 @@
 (defun rontolisp::%clojure-host-throwable-p (x)
   (rontolisp::%clojure-host-instance-p x "java.lang.Throwable"))
 
+;; The host exception an exception of the program crosses into Java as (the
+;; exception runtime's C%E-HOST) is its TWIN, and Java handing the twin back
+;; answers the exception: where the oracle has one object, the program holds
+;; the exception and Java the twin. The exception keeps its twin, so what Java
+;; hangs on the twin (a suppressed exception, a cause) stays; the twin keeps what
+;; builds the exception again, and finds the exception itself only while the
+;; program still holds it -- a java.util.WeakHashMap whose one key is a handle of
+;; the exception, which the exception keeps: a weak reference made of a class
+;; the binary's image answers the members of. So neither holds the other for
+;; ever, and an exception only Java held comes back a new one of the same class,
+;; message, data and cause, which no verb tells from the first.
+
+(defvar rontolisp::%clojure-twins
+  nil
+  "The twins: a java.util.WeakHashMap from each host exception built for an
+   exception of the program to a handle of (W . AGAIN) -- W the weak reference
+   to the exception's handle, AGAIN the function building the exception again
+   for the twin --, read and written under %clojure-meta-guard; NIL until one
+   is built.")
+
+(defun rontolisp::%clojure-twin-keep (e twin again)
+  "Records TWIN, the host exception just built for the exception E, with
+   AGAIN, a function of TWIN building E again; answers what E keeps: TWIN and
+   the handle TWIN finds E by."
+  (let ((k (java:handle e nil nil nil "java.lang.Object"))
+        (w (java:new "java.util.WeakHashMap")))
+    (java:call (the (java:object "java.util.WeakHashMap") w) "put" k t)
+    (rontolisp:with-mutex (rontolisp::%clojure-meta-guard)
+      (if (null rontolisp::%clojure-twins)
+          (setq rontolisp::%clojure-twins (java:new "java.util.WeakHashMap")))
+      (java:call
+       (the (java:object "java.util.WeakHashMap") rontolisp::%clojure-twins)
+       "put" twin (java:handle (cons w again) nil nil nil "java.lang.Object")))
+    (cons twin k)))
+
+(defun rontolisp::%clojure-twin-of (x)
+  "The exception of the program the host Throwable X is the twin of -- the
+   one the program still holds, else one built again --, NIL for any other
+   value."
+  (if rontolisp::%clojure-twins
+      (if (rontolisp::%clojure-host-instance-p x "java.lang.Throwable")
+          (rontolisp:with-mutex (rontolisp::%clojure-meta-guard)
+            (let ((kept
+                   (java:call (the (java:object "java.util.WeakHashMap")
+                                   rontolisp::%clojure-twins) "get" x)))
+              (if kept
+                  (let ((held
+                         (java:new "java.util.ArrayList"
+                                   (java:call (the (java:object
+                                                    "java.util.WeakHashMap")
+                                                   (car kept)) "keySet"))))
+                    (if (java:call
+                         (the (java:object "java.util.ArrayList") held)
+                         "isEmpty")
+                        (funcall (cdr kept) x)
+                        (java:call
+                         (the (java:object "java.util.ArrayList") held) "get"
+                         0)))))))))
+
+;; Whether X is a twin: an arm test of the host-exception family.
+(defun rontolisp::%clojure-twin-p (x)
+  (if (rontolisp::%clojure-twin-of x) t nil))
+
 ;; Whether the condition C stands for a host exception alone: a
 ;; java:java-exception carrying the host's own exception (a java: member that
 ;; threw, a host Throwable thrown) -- an exception of the program's runtime
@@ -2350,11 +2413,15 @@
 
 ;; What a catch binds for the condition C it took: the host exception a
 ;; java:java-exception stands for -- the oracle's catch binds the host's own
-;; object -- and C itself otherwise. Only a program naming a java: operator,
+;; object --, the exception that one is the twin of when Java threw a twin, and
+;; C itself otherwise. Only a program naming a java: operator,
 ;; for a target where the host is, binds through it (clojure/ClojureLowering,
 ;; recordCatch).
 (defun rontolisp::%clojure-caught (c)
-  (if (rontolisp::%clojure-host-failure-p c) (%obj-ref c 2) c))
+  (if (rontolisp::%clojure-host-failure-p c)
+      (let ((x (%obj-ref c 2)))
+        (if (rontolisp::%clojure-twin-p x) (rontolisp::%clojure-twin-of x) x))
+      c))
 
 (defun rontolisp::%clojure-host-class-rows (name)
   "The class rows (name base ...) of the host Throwable class NAME and of each
@@ -2391,17 +2458,20 @@
 ;; is that exception's: the arm goes from a program that can make no host
 ;; exception.
 (defun rontolisp::%clojure-exception-of (x)
-  "X as an exception: a condition itself, a host Throwable a new exception
-   carrying its class, message and cause, anything else NIL."
+  "X as an exception: a condition itself, a twin the exception it stands for
+   (%clojure-twin-of), any other host Throwable a new exception carrying
+   its class, message and cause, anything else NIL."
   (if (rontolisp::%clojure-host-failure-p x)
       (rontolisp::%clojure-exception-of (%obj-ref x 2))
-      (if (typep x 'condition)
-          x
-          (let ((parts (rontolisp::%clojure-host-throwable x)))
-            (if parts
-                (c%e-new (car parts) (car (cdr parts)) nil
-                         (rontolisp::%clojure-exception-of
-                          (car (cdr (cdr parts))))))))))
+      (if (rontolisp::%clojure-twin-p x)
+          (rontolisp::%clojure-twin-of x)
+          (if (typep x 'condition)
+              x
+              (let ((parts (rontolisp::%clojure-host-throwable x)))
+                (if parts
+                    (c%e-new (car parts) (car (cdr parts)) nil
+                             (rontolisp::%clojure-exception-of
+                              (car (cdr (cdr parts)))))))))))
 
 ;; A host Throwable signals as the java:java-exception carrying it, reporting its
 ;; toString, so a catch binds the very object thrown (%clojure-caught); the arm
@@ -2412,10 +2482,12 @@
    ClassCastException (nil its NullPointerException), whose message here is
    the value's Clojure rendering, so a thrown string keeps its text."
   (if (rontolisp::%clojure-host-throwable-p x)
-      (let ((text (java:call x "toString")))
-        (error 'java:java-exception
-               :format-control (%text-control text)
-               :%java-exception-cause x))
+      (if (rontolisp::%clojure-twin-p x)
+          (error (rontolisp::%clojure-twin-of x))
+          (let ((text (java:call x "toString")))
+            (error 'java:java-exception
+                   :format-control (%text-control text)
+                   :%java-exception-cause x)))
       (let ((e (rontolisp::%clojure-exception-of x)))
         (error
          (or e
@@ -2440,8 +2512,11 @@
                 (t (format nil "~a" e)))))))
 
 (defun rontolisp::%clojure-ex-data (x)
-  "ex-data: an exception's data (ex-info's map), NIL for anything else."
-  (car (cdr (cdr (c%e-parts x)))))
+  "ex-data: an exception's data (ex-info's map), a twin's exception's, NIL for
+   anything else."
+  (if (rontolisp::%clojure-twin-p x)
+      (rontolisp::%clojure-ex-data (rontolisp::%clojure-twin-of x))
+      (car (cdr (cdr (c%e-parts x))))))
 
 ;; A host Throwable's cause is the host's own (the arm goes from a program that
 ;; can make no host exception).
@@ -3775,12 +3850,17 @@
 ;; this (clojure/ClojureInteropLowering.hostCall). A fn is itself -- the call makes
 ;; it the interface a parameter expects, or where an Object is expected the object
 ;; it is (a Runnable, a Callable and a Comparator Java hands back as the fn), and
-;; Java calls it through %clojure-host-call -- a condition too, which java: hands
-;; over as the host exception it stands for; anything else is what
-;; %clojure-host-member makes of it.
+;; Java calls it through %clojure-host-call -- an exception too, which java: hands
+;; over as the host exception it stands for (Java hands that one back as the
+;; exception, %clojure-twin-of), while a condition standing for none (a
+;; runtime error) is the object %clojure-host-member makes of it; anything else
+;; is what %clojure-host-member makes of it.
 (defun rontolisp::%clojure-host-value (x)
   (cond ((functionp x) x)
-        ((rontolisp::%clojure-lisp-instance-p x) x)
+        ((rontolisp::%clojure-lisp-instance-p x)
+         (if (typep x 'java:java-exception)
+             x
+             (rontolisp::%clojure-host-object x)))
         (t (rontolisp::%clojure-host-member x))))
 
 ;; How Java calls the Clojure fn F a host call converted to an interface (or to
@@ -27207,8 +27287,8 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
 
 ;; What a host call ending in :octets answers X as: a byte[] -- an (unsigned-byte 8)
 ;; vector -- a byte array over it, and so is one an array the call answers holds (a
-;; list, at any depth); anything else, a Clojure value Java handed back included,
-;; itself.
+;; list, at any depth); a twin the exception it stands for (%clojure-twin-of);
+;; anything else, a Clojure value Java handed back included, itself.
 (defun rontolisp::%clojure-host-answer (x)
   (cond ((consp x)
          (if (rontolisp::%clojure-host-holds-octets x)
@@ -27225,11 +27305,13 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
                  (setf (aref out i)
                        (rontolisp::%clojure-host-answer (aref x i)))))
              x))
+        ((rontolisp::%clojure-twin-p x) (rontolisp::%clojure-twin-of x))
         (t x)))
 
-;; Whether the list X -- an array a host call answered -- holds an (unsigned-byte 8)
-;; vector, in it or in a list it holds. A list headed by a keyword is a Clojure
-;; value's wrapper, which holds none.
+;; Whether the list X -- an array a host call answered, or the arguments Java
+;; calls a fn with -- holds an (unsigned-byte 8) vector or a twin
+;; (%clojure-twin-p), in it or in a list it holds. A list headed by a keyword
+;; is a Clojure value's wrapper, which holds none.
 (defun rontolisp::%clojure-host-holds-octets (x)
   (cond ((consp x)
          (if (keywordp (car x))
@@ -27238,6 +27320,7 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
                  ((not (consp rest)) nil)
                (let ((e (car rest)))
                  (if (or (rontolisp::%clojure-octets-p e)
+                         (rontolisp::%clojure-twin-p e)
                          (and (or (consp e) (and (vectorp e) (not (stringp e))))
                               (rontolisp::%clojure-host-holds-octets e)))
                      (return t))))))
@@ -27246,6 +27329,7 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
              ((>= i (length x)) nil)
            (let ((e (aref x i)))
              (if (or (rontolisp::%clojure-octets-p e)
+                     (rontolisp::%clojure-twin-p e)
                      (and (or (consp e) (and (vectorp e) (not (stringp e))))
                           (rontolisp::%clojure-host-holds-octets e)))
                  (return t)))))

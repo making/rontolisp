@@ -477,10 +477,44 @@ throws".
   `java:java-exception` whose builder, called by the boundary, makes the host twin once: a
   generated `C%E-HOST-OF`, one literal `java:new` per class the program builds, so nothing
   reflects (a reflective builder in `clojure.lisp` would cost every program much more class,
-  and a native image may not answer). The twin is a copy, not `identical?` (user doc
-  deviation); a runtime error or refusal has none. A CL file of the same program catches one as
-  `java:java-exception`. `%clojure-lisp-value-p` counts an instance, else the host arms' own
-  `isInstance` calls would hand a condition over as its twin.
+  and a native image may not answer). A runtime error or refusal has none. A CL file of the
+  same program catches one as `java:java-exception`. `%clojure-lisp-value-p` counts an
+  instance, else the host arms' own `isInstance` calls would hand a condition over as its
+  twin.
+- **Java handing a twin back answers the exception** (`%clojure-twin-of`, the `clojure.lisp`
+  comment at `%clojure-twins`): out of a member whose answer goes through
+  `%clojure-host-answer` (a declared `Object`: a collection's `get`, an
+  `AtomicReferenceArray`), among the arguments Java calls a fn with, bound by a catch
+  (`%clojure-caught`), thrown (`%clojure-throw`) and read (`%clojure-exception-of`,
+  `ex-data`). core.async's state machine parks a caught exception in its
+  `AtomicReferenceArray` and picks its catch from what comes back.
+  - The pair must not hold each other through a root, and Java has no ephemeron: a
+    `WeakHashMap` from twin to exception whose exception holds the twin never lets go (every
+    exception passed to a logger would stay). So the exception keeps its twin (what Java
+    hangs on the twin -- a suppressed exception, a cause -- stays), and the twin keeps only
+    what builds the exception again (`C%E-KEEP`'s closure over `C%E-PARTS`, never over the
+    twin) beside a weak reference to the exception's handle. An exception only Java still
+    held comes back a new one of the same class chain, message, data and cause: nothing
+    tells it from the first, which nobody holds.
+  - The weak reference is a `java.util.WeakHashMap` of one key, read through `new
+    ArrayList(keySet())`: `java.lang.ref.WeakReference` and the members of the `Map`/`Set`
+    interfaces are not in the native image's reflection metadata, and a
+    `Collections.synchronizedMap` is called through `Map`, so the table is guarded by
+    `%clojure-meta-guard` instead.
+  - Not at the `java:` boundary's three unmarshals (`.kb/java-interop.md`): the twin is a
+    real `Throwable`, no `RontoJavaValue`, so the rule would be a weak table in each copy;
+    here it is the Clojure boundary's, where every other value already comes back as itself.
+  - Left: a member DECLARED to answer a `Throwable` (`.getCause`, `.getSuppressed`) is not
+    wrapped in `%clojure-host-answer` (the wrap would cost the next site of a chain its
+    static receiver), so its answer is the twin: `identical?` tells it from the exception
+    while the readers and a rethrow read it as the exception (user page).
+  - A condition standing for no host exception (a runtime error) crosses as
+    `%clojure-host-object`'s identity handle (`%clojure-host-value`), where it was `class
+    LispInstance cannot be cast to class java.lang.Object`; a member taking a `Throwable`
+    still finds no match for it.
+  - Cost (2026-12-24): wasm unchanged (the arms fold where the host is not; the
+    `examples/clojure` modules byte-identical); a JVM program crossing an exception carries
+    the twin runtime, 289,393 -> 297,063 B for a five-line one.
 - The arms are `ClojureArms.Family.HOST_EXCEPTION`, folded unless the program names a `java:`
   operator and the target has a host (`ClojureArms.needsHost`): `examples/`, `size-report/`,
   `bench-report/` and the `clojure-spec.yaml` program are byte-identical on wasm P1,
@@ -489,7 +523,9 @@ throws".
   ex-info loop in an interpreted `java:` file.
 - Pins: `ClojureInteropTest#aFailedHostCallIsCaughtAsTheExceptionTheHostThrew`,
   `#aCaughtHostExceptionRethrowsAndWrapsAsItself`,
-  `#anExceptionPassedToAHostMemberIsAHostThrowableOfItsClass`;
+  `#anExceptionPassedToAHostMemberIsAHostThrowableOfItsClass` (the round trips: an
+  `AtomicReference`, an `ArrayList`, a fn Java calls, a rethrown cause, a runtime error, an
+  exception only Java held across `System/gc`);
   `ClojureLibraryTest#aHostExceptionIsMadeOnlyByAJavaOperatorWhereTheHostIs`,
   `ClojureProjectNamespacesTest#aClojureExceptionCaughtInCommonLispCarriesItsHostException`.
 
@@ -1091,7 +1127,7 @@ for line. The first probes' gaps are pinned by clojure-spec cases named after ea
 | datascript 1.8.1 | = | = | = | = | its indexes are persistent-sorted-set's port, `datascript.storage` its storage-less `.cljs` ("ClojureScript ports"); wasm warns `JAVA:CALL`/`JAVA:NEW`/`JAVA:STATIC` off the path |
 | specter 1.1.6 | = | = | = | = | riddley is the built-in one ("riddley (j27)"); without a host, `MutableCell` and `Util` are read from their class files ("Portable reading of a dependency's Java class"); wasm warns `JAVA:NEW`/`JAVA:FIELD` off the path. A path closing over a local compiles through `eval` at its first call, refused on wasm ("Lowering at run time"); `setval` of `NONE` over a lazy seq answers it reversed on every backend (`(empty (range 3))` is nil here, so its `list?` arm misses) |
 | malli 0.20.3 | = | = | = | = | needs every site-independent core value shared program-wide (`%clojure-shared-value`); `type` of a pattern is the host class, the designator where no host is. Print probe lines with `pr-str`: bare `println` shows an undecoded `"1"` as `1` |
-| core.async 1.6.681 | 3 of 12 | 3 of 12 | - | - | "core.async and tools.analyzer.jvm (g87)": `go` expands through tools.analyzer.jvm 1.2.3 at macro time; a map key's lost symbol metadata and a condition handed to a host member stop a block that parks with a value alive; wasm not attempted |
+| core.async 1.6.681 | = | = | - | - | "core.async and tools.analyzer.jvm (g87)": a 12-line probe (`go-loop`, `alts!`, `timeout`, a `try` around a park, binding conveyance, `thread`, `pipe`, a transducer channel, `mult`, nested `go`, a hinted local across a park), 2026-12-24; `go` expands through tools.analyzer.jvm 1.2.3 at macro time, minutes per program; wasm not attempted |
 
 ### core.async and tools.analyzer.jvm (g87)
 
@@ -1113,29 +1149,24 @@ every body, the namespace's own some forty while `clojure.core.async` loads.
 - **Trap: a `go` block that expands is no evidence the analyzer ran.** With the image's
   `isa?` blind to classes, `-analyze-form` took `:default` for every seq form, the body came
   back a constant and ran as written (`>! used not in (go ...) block`).
-- **What still stops a real go block** (a 12-line probe: `go-loop`, `alts!`, `timeout`, a
-  `try` around a park, binding conveyance, `thread`, `pipe`, a transducer channel, `mult`,
-  nested `go`, a hinted local across a park; 2026-12-24, the interpreter and a JVM class
-  alike: 3 lines the oracle's, `(go (+ 1 2))` and `thread` beside the todo's, then a `<!!`
-  that never returns; the class took 5 min 38 s wall and 8 min 19 s CPU to compile):
-  1. **A map key loses a symbol's metadata** (`%clojure-store-key` keeps the bare symbol). The
-     state machine indexes its values by symbols tagged `{::instruction true}` and counts the
-     ones living across blocks with `(filter instruction? (keys index))`: zero here, so the
-     state array has no slot for them (`Index 6 out of bounds for length 6`) in every block
-     that parks with a value alive. The oracle keeps the first key object: `(meta (first (keys
-     (assoc {} (with-meta 'a {:m 1}) 1))))` is `{:m 1}`, and a later `assoc` of the bare
-     symbol keeps it. A vector key keeps its metadata here already (the identity table).
-  2. **A condition handed to a host member comes back as its host twin, or does not cross.**
-     The machine stores a caught exception in its `AtomicReferenceArray` and reads it back to
-     dispatch its catches: an `ex-info` comes back a plain host exception (no `ex-data`, no
-     `ExceptionInfo` class), and a condition with no twin (a runtime error's) is `class
-     LispInstance cannot be cast to class java.lang.Object`. `%clojure-host-member` already
-     gives a collection's member a handle that comes back as itself; an argument does not
-     ("Host exceptions").
-- **Cost** (a shared machine, 2026-12-24; the oracle: 11.5 s wall, 48 s CPU): the todo's probe
-  2 min 34 s wall and 3 min 52 s CPU on the interpreter -- two lowering passes of 69 s and
-  78 s, a run of 3.4 s; `-o P.class` 4 min 16 s wall and 6 min 58 s CPU, 46 class files of
-  17.0 MB, then 4.1 s to run. Requiring `impl.ioc-macros` alone (the analyzer and the go
+- **A go block that parks with a value alive took two more rules** (the 12-line probe of
+  "Library probes": 3 lines the oracle's before them, 12 after, the interpreter and a JVM
+  class alike, 2026-12-24):
+  1. A symbol carrying metadata keys a map as itself ("Structural keys"). The state machine
+     indexes its values by symbols tagged `{::instruction true}` and counts the ones living
+     across blocks with `(filter instruction? (keys index))`: zero while the key was the bare
+     symbol, so the state array had no slot for them (`Index 6 out of bounds for length 6`).
+     Alone it made 11 of the 12 lines.
+  2. An exception a host member hands back is the exception ("Host exceptions"). The machine
+     parks a caught exception in its `AtomicReferenceArray` and picks its catch from what
+     comes back: an `ex-info` came back a plain host exception (no `ex-data`, no
+     `ExceptionInfo` class), and a runtime error did not cross.
+- **Cost** (a shared machine, 2026-12-24; the oracle: 11.5 s wall, 48 s CPU): the one-line
+  probe 2 min 34 s wall and 3 min 52 s CPU on the interpreter -- two lowering passes of 69 s
+  and 78 s, a run of 3.4 s; `-o P.class` 4 min 16 s wall and 6 min 58 s CPU, 46 class files of
+  17.0 MB, then 4.1 s to run. The 12-line probe: 3 min 40 s wall and 5 min 8 s CPU on the
+  interpreter; `-o P.class` 6 min 34 s wall and 8 min 34 s CPU, 43 class files of 17.3 MB,
+  then 5.5 s to run. Requiring `impl.ioc-macros` alone (the analyzer and the go
   macros, no go block) is three passes of 5.6 s, 3.5 s and 3.2 s: nine tenths of a pass is
   `clojure.core.async`'s own go blocks analyzed in the image, paid once per pass by every
   program requiring it. Per namespace state the image keeps one mapping ("Macros"), without
@@ -3802,7 +3833,7 @@ byte-identical (wasm P1, `--optimize=size`, component, JVM class with its runtim
   `.kb/java-interop.md` "Java's false and hash tables"). Pin:
   `ClojureInteropTest#aHostFalseComesBackAsFalse`.
 - Clojure values as the oracle's own objects: `hostArgument` wraps a host call's argument in
-  `%clojure-host-value`; a fn and a condition stay themselves (the call makes the fn an
+  `%clojure-host-value`; a fn and an exception stay themselves (the call makes the fn an
   interface; `java:` hands the host exception), anything else is `%clojure-host-member`, which
   also converts a host-map lookup's key and every collection's members. Java hands each back as
   the value (`identical?`).
@@ -3817,7 +3848,8 @@ byte-identical (wasm P1, `--optimize=size`, component, JVM class with its runtim
   | byte array | a `:bytes` view: the `byte[]` wherever one fits (`Object` too), whose stores come back (`.kb/java-interop.md`, "Handles and views") |
   | fn | the object it is ("A fn or a `proxy` body Java calls") |
   | deftype or reify naming a Java interface or overriding an `Object` method; record naming a Java interface | its face ("Java faces"; a record's a `Map`) |
-  | anything else (atom, pattern, var, other deftype or reify, a condition in a collection) | an identity handle (`%clojure-host-object`): text `Object`'s spelling (`clojure.lang.Atom@hex`) for an atom, a reduced or a type overriding no `toString`, else `str` |
+  | an exception of the program | its twin, the host exception of its class ("Host exceptions"), which Java hands back as the exception |
+  | anything else (atom, pattern, var, other deftype or reify, a runtime error) | an identity handle (`%clojure-host-object`): text `Object`'s spelling (`clojure.lang.Atom@hex`) for an atom, a reduced or a type overriding no `toString`, else `str` |
 
   Traps: a String construction's arguments go through `%clojure-bytes-host-value`, so a byte
   array reaches `%clojure-string-new` as itself; `%clojure-to-string-p` stays a bare `cond`

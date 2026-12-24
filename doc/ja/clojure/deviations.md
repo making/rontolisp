@@ -189,10 +189,16 @@
   マップに `:at` はありません）。`.getClass` は `class` と同じ値を返します。インタプリタと JVM では、
   それ以外のメソッドは、例外のクラスのホストの例外に対して呼び出され、Java のメンバに渡した
   例外もそのホストの例外として渡ります。ホストの例外はメッセージと cause から一度だけ作り、
-  `ex-info` のものは `RuntimeException` です。そのため `(.getCause (UncheckedIOException. "u" e))`
-  が返すのはそのホストの例外で、`e` 自体ではありません（オラクルでは `e` と `identical?` です）。
-  実行時エラーとランタイムの拒否にはそのようなホストの例外がないため、`Throwable` を受け取る
-  Java のメンバはそれに一致しません。例外でない値の `throw` は、値のレンダリングをメッセージとする
+  `ex-info` のものは `RuntimeException` です。Java がそのホストの例外を返すと、元の例外に
+  戻ります。`Object` を返すメンバ（コレクションの `get`、アトミック参照）の戻り値、Java が呼ぶ
+  関数の引数、スローされた場合のいずれもです。Java だけが保持していた例外は、同じクラス、
+  メッセージ、データ、cause の例外として戻ります。`Throwable` を返すと宣言されたメンバは
+  ホストの例外そのものを返します。`(.getCause (UncheckedIOException. "u" e))` は `e` と
+  `identical?` ではありません（オラクルでは `identical?` です）が、`ex-data`、`ex-message`、
+  `ex-cause`、`throw` はそれを `e` として読みます。実行時エラーとランタイムの拒否には
+  そのようなホストの例外がありません。これらはオブジェクトとして渡り、`Object` を返すメンバから
+  そのまま戻りますが、`Throwable` を受け取る Java のメンバには一致しません。例外でない値の
+  `throw` は、値のレンダリングをメッセージとする
   `ClassCastException` になります（オラクルのメッセージは 2 つのクラス名を挙げます）。
 - 非推奨または内部用の 6 つの `clojure.core` 名は、オラクル通りにではなく名前ごとに解決します。
   `EMPTY-NODE` は空のベクターです（[EMPTY-NODE](reference/empty-node.md)）：`(= EMPTY-NODE [])` と

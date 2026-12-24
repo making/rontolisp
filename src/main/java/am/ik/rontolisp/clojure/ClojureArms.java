@@ -80,6 +80,13 @@ public final class ClojureArms {
 	static final String LISP_INSTANCE_P = "RONTOLISP::%CLOJURE-LISP-INSTANCE-P";
 
 	/**
+	 * The host-exception family's test of a twin: the host exception built for an
+	 * exception of the program where it crossed into Java, which Java hands back, throws
+	 * or answers as that exception.
+	 */
+	static final String HOST_TWIN_P = "RONTOLISP::%CLOJURE-TWIN-P";
+
+	/**
 	 * The fetch family's timed {@code deref} of a rontolisp future
 	 * ({@code clojure.lisp}), which polls the future between sleeps.
 	 */
@@ -1302,10 +1309,11 @@ public final class ClojureArms {
 		 * operator ({@code eval/ClojureLibrary}), so it compiles to the bytes it did
 		 * before host exceptions crossed the boundary. {@link #LISP_INSTANCE_P} keeps a
 		 * condition off the host arms' {@code java:} calls, which would hand it over as
-		 * the host exception it stands for.
+		 * the host exception it stands for; {@link #HOST_TWIN_P} is the host exception
+		 * such a call built, which reads as the program's exception again.
 		 */
-		HOST_EXCEPTION("host-exception", Set.of(HOST_THROWABLE_P, HOST_FAILURE_P, LISP_INSTANCE_P), Set.of(), Map.of(),
-				Set.copyOf(LispNames.JAVA_OPERATORS_QUALIFIED), Set.of());
+		HOST_EXCEPTION("host-exception", Set.of(HOST_THROWABLE_P, HOST_FAILURE_P, LISP_INSTANCE_P, HOST_TWIN_P),
+				Set.of(), Map.of(), Set.copyOf(LispNames.JAVA_OPERATORS_QUALIFIED), Set.of());
 
 		private final String label;
 
