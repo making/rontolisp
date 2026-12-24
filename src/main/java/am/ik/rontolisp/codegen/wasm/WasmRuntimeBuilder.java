@@ -2385,7 +2385,7 @@ final class WasmRuntimeBuilder {
 	}
 
 	// (offset, length) -> _write_str: writes an interned string to the current sink.
-	private static void emitWriteString(WasmWriter w, WasmLispCompiler.StringTable.StringEntry entry) {
+	static void emitWriteString(WasmWriter w, WasmLispCompiler.StringTable.StringEntry entry) {
 		w.write(Instruction.I32_CONST);
 		w.writeSignedLeb128(entry.offset());
 		w.write(Instruction.I32_CONST);
@@ -5014,18 +5014,12 @@ final class WasmRuntimeBuilder {
 	}
 
 	/**
-	 * Reads the funcId out of a resolved lookup record and replaces the SYMBOL in local 0
-	 * with a synthesized {@code {funcId, null-env}} closure -- exactly the value
+	 * Replaces the SYMBOL in local 0 with a synthesized {@code {number, null-env}}
+	 * closure of the function {@code _lookup} answered -- exactly the value
 	 * {@code #'name} would have produced, since every case body casts the funcval to the
 	 * closure struct for its env (the uniform calling convention).
 	 */
 	private static void emitSymbolClosure(WasmWriter w, int funcIdLocal, boolean identityHash) {
-		// funcId = record.funcId (record: {nameOffset, funcId, arity})
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(funcIdLocal);
-		w.write(Instruction.I32_LOAD, 0x02, 0x04);
-		w.write(Instruction.SET_LOCAL);
-		w.writeUnsignedLeb128(funcIdLocal);
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(funcIdLocal);
 		w.write(Instruction.REF_NULL);
@@ -6740,168 +6734,6 @@ final class WasmRuntimeBuilder {
 		w.write(Instruction.I32_SUB);
 		WasmEmitHelper.emitStrFreshCall(w);
 
-		w.write(Instruction.END);
-		return body.toByteArray();
-	}
-
-	/**
-	 * The bytes of one {@code {number, nameOff, nameLen}} row {@code _fun_name} reads.
-	 */
-	static final int FUN_NAME_ROW_BYTES = 12;
-
-	/**
-	 * Builds the {@code _fun_name} body of a module whose named values have the first
-	 * numbers ({@link WasmValueNumbers}): as {@link #buildFunNameBody}, but each one's
-	 * row stands at its number. The rows keep the number all the same: {@code _lookup}'s
-	 * hold it beside the name too, and the pack of the size levels copies the one from
-	 * the other ({@code .kb/optimize-dead-code-elimination.md}, "The numbers of the
-	 * function values").
-	 * @param st the string table holding the tag pieces
-	 * @param tableBase absolute linear address of the table, meaningless when count is 0
-	 * @param count the number of rows
-	 * @return the function body
-	 */
-	static byte[] buildIndexedFunNameBody(WasmLispCompiler.StringTable st, int tableBase, int count) {
-		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
-		WasmWriter w = new WasmWriter(body);
-		// Local 0: the number, then its row's offset in the table.
-		w.write(0);
-		if (count > 0) {
-			w.write(Instruction.GET_LOCAL, 0, Instruction.I32_CONST);
-			w.writeSignedLeb128(count);
-			w.write(Instruction.I32_LT_U, Instruction.IF, 0x40);
-			emitWriteString(w, st.funcPrefix);
-			w.write(Instruction.GET_LOCAL, 0, Instruction.I32_CONST, FUN_NAME_ROW_BYTES, Instruction.I32_MUL);
-			w.write(Instruction.TEE_LOCAL, 0, Instruction.I32_LOAD, 0x02);
-			w.writeUnsignedLeb128(tableBase + 4);
-			w.write(Instruction.GET_LOCAL, 0, Instruction.I32_LOAD, 0x02);
-			w.writeUnsignedLeb128(tableBase + 8);
-			w.write(Instruction.CALL);
-			w.writeUnsignedLeb128(WasmLispCompiler.FUNC_WRITE_STR);
-			emitWriteString(w, st.hashTableEnd);
-			w.write(Instruction.RETURN, Instruction.END);
-		}
-		emitWriteString(w, st.lambdaStr);
-		w.write(Instruction.END);
-		return body.toByteArray();
-	}
-
-	/**
-	 * Builds the {@code _fun_name} body: the closure-value printer both escape modes
-	 * call. It binary-searches the compiler-appended {@code {number, nameOff, nameLen}}
-	 * table (sorted by number, one 12-byte row per NAMED defun the gate kept) and writes
-	 * the interpreter's tag: {@code "#<function " + NAME + ">"} for an id with a row,
-	 * {@code "#<lambda>"} for one without (anonymous lambdas, and the interpreted
-	 * sentinel -1). The whole tag lives here rather than in the two printer arms so prin1
-	 * and princ answer a function value identically and the printers need no scratch
-	 * local for the entry address.
-	 * @param st the string table holding the tag pieces
-	 * @param tableBase absolute linear address of the table, meaningless when count is 0
-	 * @param count the number of rows (0 degenerates the body to the lambda constant)
-	 * @return the function body
-	 */
-	static byte[] buildFunNameBody(WasmLispCompiler.StringTable st, int tableBase, int count) {
-		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
-		WasmWriter w = new WasmWriter(body);
-		// Locals: slot 0 = funcId (parameter), slots 1-2 = the scan bounds, slot 3 =
-		// the midpoint, slot 4 = the address of the row under test.
-		w.write(1);
-		w.write(4);
-		w.write(Type.I32);
-		if (count > 0) {
-			w.write(Instruction.I32_CONST);
-			w.writeSignedLeb128(0);
-			w.write(Instruction.SET_LOCAL);
-			w.writeUnsignedLeb128(1);
-			w.write(Instruction.I32_CONST);
-			w.writeSignedLeb128(count - 1);
-			w.write(Instruction.SET_LOCAL);
-			w.writeUnsignedLeb128(2);
-			w.write(Instruction.BLOCK);
-			w.write(0x40);
-			w.write(Instruction.LOOP);
-			w.write(0x40);
-			// lo > hi -> miss
-			w.write(Instruction.GET_LOCAL);
-			w.writeUnsignedLeb128(1);
-			w.write(Instruction.GET_LOCAL);
-			w.writeUnsignedLeb128(2);
-			w.write(Instruction.I32_GT_S);
-			w.write(Instruction.BR_IF);
-			w.writeUnsignedLeb128(1);
-			// mid = (lo + hi) >>> 1; entry = tableBase + mid * 12
-			w.write(Instruction.GET_LOCAL);
-			w.writeUnsignedLeb128(1);
-			w.write(Instruction.GET_LOCAL);
-			w.writeUnsignedLeb128(2);
-			w.write(Instruction.I32_ADD);
-			w.write(Instruction.I32_CONST);
-			w.writeSignedLeb128(1);
-			w.write(Instruction.I32_SHR_U);
-			w.write(Instruction.SET_LOCAL);
-			w.writeUnsignedLeb128(3);
-			w.write(Instruction.I32_CONST);
-			w.writeSignedLeb128(tableBase);
-			w.write(Instruction.GET_LOCAL);
-			w.writeUnsignedLeb128(3);
-			w.write(Instruction.I32_CONST);
-			w.writeSignedLeb128(12);
-			w.write(Instruction.I32_MUL);
-			w.write(Instruction.I32_ADD);
-			w.write(Instruction.SET_LOCAL);
-			w.writeUnsignedLeb128(4);
-			// id < entry.funcId -> hi = mid - 1, continue
-			w.write(Instruction.GET_LOCAL);
-			w.writeUnsignedLeb128(0);
-			w.write(Instruction.GET_LOCAL);
-			w.writeUnsignedLeb128(4);
-			w.write(Instruction.I32_LOAD, 0x02, 0);
-			w.write(Instruction.I32_LT_S);
-			w.write(Instruction.IF, 0x40);
-			w.write(Instruction.GET_LOCAL);
-			w.writeUnsignedLeb128(3);
-			w.write(Instruction.I32_CONST);
-			w.writeSignedLeb128(1);
-			w.write(Instruction.I32_SUB);
-			w.write(Instruction.SET_LOCAL);
-			w.writeUnsignedLeb128(2);
-			w.write(Instruction.ELSE);
-			// id > entry.funcId -> lo = mid + 1; otherwise the hit: write the named tag
-			w.write(Instruction.GET_LOCAL);
-			w.writeUnsignedLeb128(0);
-			w.write(Instruction.GET_LOCAL);
-			w.writeUnsignedLeb128(4);
-			w.write(Instruction.I32_LOAD, 0x02, 0);
-			w.write(Instruction.I32_GT_S);
-			w.write(Instruction.IF, 0x40);
-			w.write(Instruction.GET_LOCAL);
-			w.writeUnsignedLeb128(3);
-			w.write(Instruction.I32_CONST);
-			w.writeSignedLeb128(1);
-			w.write(Instruction.I32_ADD);
-			w.write(Instruction.SET_LOCAL);
-			w.writeUnsignedLeb128(1);
-			w.write(Instruction.ELSE);
-			emitWriteString(w, st.funcPrefix);
-			w.write(Instruction.GET_LOCAL);
-			w.writeUnsignedLeb128(4);
-			w.write(Instruction.I32_LOAD, 0x02, 4);
-			w.write(Instruction.GET_LOCAL);
-			w.writeUnsignedLeb128(4);
-			w.write(Instruction.I32_LOAD, 0x02, 8);
-			w.write(Instruction.CALL);
-			w.writeUnsignedLeb128(WasmLispCompiler.FUNC_WRITE_STR);
-			emitWriteString(w, st.hashTableEnd);
-			w.write(Instruction.RETURN);
-			w.write(Instruction.END);
-			w.write(Instruction.END);
-			w.write(Instruction.BR);
-			w.writeUnsignedLeb128(0);
-			w.write(Instruction.END); // loop
-			w.write(Instruction.END); // block
-		}
-		// Miss -- or no table at all: the value is anonymous.
-		emitWriteString(w, st.lambdaStr);
 		w.write(Instruction.END);
 		return body.toByteArray();
 	}

@@ -5121,6 +5121,20 @@ class WasmLispCompilerIntegrationTest {
 				"(defun h (x) x (* x 10)) (defun g (x) x (* x 100)) (defun nobody () #'g)"
 						+ " (print (funcall (car (list 'h)) 3)) (print (apply (car (list 'h)) '(4)))"
 						+ " (print (funcall (intern (string-upcase \"g\")) 5))",
+				// A name read at run time reaches every standard function, and the names
+				// are
+				// one list for what a name reaches and what a value prints as
+				// (WasmFunctionNames): of a function defined twice, an internal one by
+				// one
+				// colon, one no name reaches and a name no function has.
+				"(defpackage :tab (:use :cl) (:export #:shown)) (in-package :tab) (defun shown (x) (* x 10))"
+						+ " (defun hidden (x) (* x 100)) (defun twice (x) x) (defun twice (x) (* 2 x))"
+						+ " (dolist (s (list (read-from-string \"reverse\") (intern \"SHOWN\" :tab) (intern \"HIDDEN\" :tab)"
+						+ " (intern \"TWICE\" :tab) (intern \"NOBODY\" :tab)))"
+						+ " (print (list s (and (fboundp s) (symbol-function s)))))"
+						+ " (print (list (funcall (read-from-string \"reverse\") '(1 2)) (funcall (intern \"HIDDEN\" :tab) 2)"
+						+ " (funcall (intern \"TWICE\" :tab) 2) #'shown (lambda (x) x)))"
+						+ " (print (handler-case (funcall (intern \"SHOWN\" :tab)) (error (e) (format nil \"~a\" e))))",
 				// The type-test fold (am.ik.wasm.WasmRefTypeFolder) decides the generic
 				// arithmetic's float/ratio/bignum arms from what the program can
 				// construct; a wrongly-folded arm answers WRONG, not with a trap. Every

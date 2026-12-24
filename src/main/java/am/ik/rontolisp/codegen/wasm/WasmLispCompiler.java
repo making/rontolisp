@@ -2265,9 +2265,9 @@ public final class WasmLispCompiler implements LispCompiler {
 	static final int FUNC_F64_FDIV = FUNC_ARR_UNDISPLACE + 1;
 
 	// _fun_name (i32 funcId) -> (): the closure-value name printer both escape modes
-	// call -- binary-search the funcId -> name table and write "#<function NAME>", or
-	// "#<lambda>" when the id has no row (see
-	// WasmRuntimeBuilder.buildFunNameBody). Reuses the historical TYPE_PRINT_I32
+	// call -- find the number's name and write "#<function NAME>", or "#<lambda>" when
+	// it has none (see WasmFunctionNames.funNameBody). Reuses the historical
+	// TYPE_PRINT_I32
 	// ((i32) -> ()), so no new type entry; appended after the last fixed helper so no
 	// index above shifts.
 	static final int FUNC_FUN_NAME = FUNC_F64_FDIV + 1;
@@ -7754,10 +7754,9 @@ public final class WasmLispCompiler implements LispCompiler {
 				MarkerColonNames.mayHold(program));
 
 		// Build the eval runtime (interpreter + function-name registry). The registry
-		// maps a symbol-name string offset to (funcId, arity). Because the string table
+		// maps a symbol-name string offset to the funcId. Because the string table
 		// deduplicates, a quoted symbol such as 'car compiles to the same offset as the
 		// registry entry for "car", so lookup is a plain i32 offset comparison.
-		final byte[] lookupBody;
 		final byte[] envLookupBody;
 		final byte[] evalBody;
 		final byte[] applyBody;
@@ -7773,8 +7772,6 @@ public final class WasmLispCompiler implements LispCompiler {
 		int registryStart = -1;
 		int registryBase = -1;
 		if (registryLive) {
-			ByteArrayOutputStream registry = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
-			int registryCount = 0;
 			// A row compares offsets, and reads no name's bytes. Only the runtime intern
 			// table reads them for a row: it hands out a name no body cites. Elsewhere
 			// the bytes stand or fall with the bodies citing them.
@@ -7798,26 +7795,15 @@ public final class WasmLispCompiler implements LispCompiler {
 				if (Objects.requireNonNull(functions.get(defun.name)).funcId() != i) {
 					continue;
 				}
-				int nameOffset = rowName.apply(defun.name).offset();
-				writeLittleEndian32(registry, nameOffset);
-				writeLittleEndian32(registry, i); // funcId == defun index
-				// arity; a variadic function is encoded as -physicalParamCount so the
-				// eval call path evaluates every argument instead of exactly arity
-				writeLittleEndian32(registry, defun.variadic ? -defun.paramNames.size() : defun.paramNames.size());
-				registryRows.add(new RegistryRow(defun.name, i));
-				registryCount++;
+				// funcId == defun index
+				registryRows.add(new RegistryRow(defun.name, i, rowName.apply(defun.name)));
 			}
 			// A built-in's name a program defines a method on answers the dispatcher
 			// (ShadowedBuiltins.runTimeNames).
 			for (Map.Entry<String, WasmFunctionInfo> row : runTimeDispatchers.entrySet()) {
 				int dispatcher = row.getValue().funcId();
 				if (registryFuncIds.contains(dispatcher)) {
-					DefunDecl defun = defuns.get(dispatcher);
-					writeLittleEndian32(registry, rowName.apply(row.getKey()).offset());
-					writeLittleEndian32(registry, dispatcher);
-					writeLittleEndian32(registry, defun.variadic ? -defun.paramNames.size() : defun.paramNames.size());
-					registryRows.add(new RegistryRow(row.getKey(), dispatcher));
-					registryCount++;
+					registryRows.add(new RegistryRow(row.getKey(), dispatcher, rowName.apply(row.getKey())));
 				}
 			}
 			// Alias rows for INTERNAL names : a runtime-interned symbol
@@ -7848,21 +7834,19 @@ public final class WasmLispCompiler implements LispCompiler {
 				if (q > 0) {
 					String alias = defun.name.substring(0, q) + defun.name.substring(q + 1);
 					if (!defunNames.contains(alias) && (aliasReachable || spelledLiterals.contains(alias))) {
-						writeLittleEndian32(registry, rowName.apply(alias).offset());
-						writeLittleEndian32(registry, i);
-						writeLittleEndian32(registry,
-								defun.variadic ? -defun.paramNames.size() : defun.paramNames.size());
-						registryRows.add(new RegistryRow(alias, i));
-						registryCount++;
+						registryRows.add(new RegistryRow(alias, i, rowName.apply(alias)));
 					}
 				}
 			}
+			ByteArrayOutputStream registry = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
+			for (RegistryRow row : registryRows) {
+				DefunDecl defun = defuns.get(row.funcId());
+				writeLittleEndian32(registry, row.entry().offset());
+				writeLittleEndian32(registry, row.funcId());
+				writeLittleEndian32(registry, defun.variadic ? -defun.paramNames.size() : defun.paramNames.size());
+			}
 			registryStart = stringTable.nextOffset;
 			registryBase = stringTable.appendBlob(registry.toByteArray());
-			lookupBody = WasmEvalRuntimeBuilder.buildLookupBody(registryBase, registryCount);
-		}
-		else {
-			lookupBody = WasmEvalRuntimeBuilder.buildLookupStub();
 		}
 		// The function cells' block: each spelling a run-time name can carry, its alias
 		// row's as _lookup's has it, reaches the cell (WasmFunctionCells).
@@ -7882,25 +7866,23 @@ public final class WasmLispCompiler implements LispCompiler {
 		this.functionCells.forEachBody(functionCellRows,
 				name -> Objects.requireNonNull(functions.get(name)).funcIndex(), rawSentinelGlobalIndex,
 				this.usesIdentityHashTables, functionCellBodies::add);
-		// The table _fun_name binary-searches to print a closure value
-		// as #<function NAME> (interpreter parity). One 12-byte {number, nameOff,
+		// The table _fun_name searches to print a closure value as
+		// #<function NAME> (interpreter parity). One 12-byte {number, nameOff,
 		// nameLen} row per defun whose funcId MATERIALIZES as a callable value
 		// (valueFuncIds) -- printing names VALUES, never call targets -- EXCEPT that
 		// a runtime-resolved designator boxes a funcId no compile-time gate can
 		// predict: when the program boxes (usesRuntimeFunctionBox) the
 		// table covers every DISPATCHABLE defun instead, so the boxed value prints
-		// its registered name. Rows come out in ascending order of the number, which is
-		// what the search relies on: the funcId here (a defun's index), the number the
-		// value is given in narrowLadders, which writes the rows and the row count
-		// again. The blob is reader-owned -- its one reader is _fun_name --
-		// and each name the table alone reads invisibly joins the droppable ranges
-		// DECIDED BY THAT SAME READER (see addFunName and
-		// shakeableRanges): the search reaches the names only through words inside the
-		// blob, a citation the constant scan cannot follow, so blob and names live and
-		// fall together with _fun_name (.kb/optimize-dead-code-elimination.md). A
+		// its registered name. The number is the funcId here (a defun's index);
+		// narrowLadders tells the names of the values left again, over the numbers
+		// those are given (WasmFunctionNames). _fun_name alone reads the table, and each
+		// name nothing else reads joins the droppable ranges DECIDED BY IT (see
+		// addFunName and shakeableRanges): it reaches the names only through words inside
+		// the table, a citation the constant scan cannot follow, so table and names live
+		// and fall together with _fun_name (.kb/optimize-dead-code-elimination.md). A
 		// hello-shaped program whose internal #'identity/#'eql values are
 		// dead-code-eliminated keeps NEITHER. The placement
-		// is unaligned (appendReaderOwnedBlobUnaligned): an alignment pad here
+		// is unaligned (appendUnaligned): an alignment pad here
 		// would charge a quoted u16/u8 vector's next element for the pad it shifts,
 		// breaking the per-element cost pin
 		// (WasmLispCompilerTest#anElementOfALiteralTableOrAVectorCallCostsItsOwnBytes).
@@ -7914,8 +7896,11 @@ public final class WasmLispCompiler implements LispCompiler {
 		}
 		// No rows: no bytes appended, so a program with no nameable function value is
 		// byte-identical to the one from before this table existed.
-		final int funNameBase = funNames.isEmpty() ? -1
-				: stringTable.appendReaderOwnedBlobUnaligned(funNameRows(funNames));
+		final WasmFunctionNames.Emitted emittedRows = new WasmFunctionNames.Emitted(registryStart, registryBase,
+				registryRows.stream().map(RegistryRow::functionName).toList(), stringTable.nextOffset,
+				functionNames(funNames));
+		final WasmFunctionNames emittedNames = WasmFunctionNames.emitted(emittedRows);
+		stringTable.appendUnaligned(emittedRows.printedRows());
 		// _funcref: the canonical function-value box of a funcId, shared by every
 		// static (function name) site and every computed resolution of one
 		// definition, so all three paths -- static, computed, eval -- answer the SAME
@@ -10373,7 +10358,7 @@ public final class WasmLispCompiler implements LispCompiler {
 					.addFunction(appendBody)
 					.addFunction(readLineBody)
 					.addFunction(princValBody)
-					.addFunction(lookupBody)
+					.addFunction(emittedNames.lookupBody())
 					.addFunction(envLookupBody)
 					.addFunction(evalBody)
 					.addFunction(applyBody)
@@ -10685,9 +10670,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				code.addFunction(WasmFloatFdivRuntimeBuilder.buildBody(divZeroLanding));
 				// closure-value name tag body (FUNC_FUN_NAME); a constant when the
 				// funcId -> name table has no rows
-				code.addFunction(WasmRuntimeBuilder.buildFunNameBody(stringTable,
-						funNameBase < 0 ? funNameBase : stringTable.readBlob(funNameBase, FUNC_FUN_NAME),
-						funNames.size()));
+				code.addFunction(emittedNames.funNameBody(stringTable));
 				// complex-number runtime bodies (FUNC_C_COMPLEX .. FUNC_C_NEG)
 				code.addFunction(WasmComplexRuntimeBuilder.buildComplexBody());
 				code.addFunction(WasmComplexRuntimeBuilder.buildAddBody());
@@ -11089,7 +11072,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				data.addActiveData(0, digitOffset, digitBytes);
 			});
 		byte[] coreModule = out.toByteArray();
-		List<Integer> deadRegistryRows = List.of();
+		WasmFunctionNames functionNames = emittedNames;
 		List<StringTable.StringEntry> printedNames = List.of();
 		java.util.BitSet valueNumbers = new java.util.BitSet();
 		boolean tablesValues = false;
@@ -11105,13 +11088,13 @@ public final class WasmLispCompiler implements LispCompiler {
 					defuns, lambdaDecls, stringTable,
 					new ValueTables(nextFuncId[0], defuns.size(), reported.keySet(),
 							this.emitsArityMessage && arityReport != null ? arityReport : null, uncaughtLocations,
-							funNames, funNameBase, registryBase,
+							funNames, emittedRows,
 							this.emitsFuncref ? size -> WasmEvalRuntimeBuilder.buildFuncrefBody(size,
 									quoteGlobals.funcBoxTableIndex(), this.usesIdentityHashTables) : null,
 							dataBase));
 			coreModule = narrowed.module();
-			deadRegistryRows = narrowed.deadRows();
-			printedNames = narrowed.names();
+			functionNames = narrowed.names();
+			printedNames = narrowed.printed();
 			valueNumbers = narrowed.values();
 			tablesValues = narrowed.tabled();
 		}
@@ -11154,15 +11137,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		// construction (T is interned BEFORE the snapshot for exactly that reason).
 		int stringDataSegIndex = upperFoldSegIndex - 1;
 		List<am.ik.wasm.WasmTreeShaker.DroppableDataRange> stringRanges = stringData.length == 0 ? List.of()
-				: new ArrayList<>(stringTable.shakeableRanges(stringDataSegIndex, dataBase, internBase, funNameBase,
-						printedNames, hostImports.size()));
-		// A registry row nothing can hit goes, its padding with the first (_lookup reads
-		// the hole as a name no symbol has).
-		for (int row : deadRegistryRows) {
-			int rowStart = registryBase - dataBase + row * REGISTRY_ROW_BYTES;
-			stringRanges.add(am.ik.wasm.WasmTreeShaker.DroppableDataRange.readBy(stringDataSegIndex,
-					row == 0 ? registryStart - dataBase : rowStart, rowStart + REGISTRY_ROW_BYTES, new int[0], false));
-		}
+				: stringTable.shakeableRanges(stringDataSegIndex, dataBase, internBase,
+						functionNames.droppable(packsData() ? LONGEST_HOLE : Integer.MAX_VALUE), printedNames,
+						hostImports.size());
 		// The two --no-wasi host setters, offered to the shaker as cell hooks: each is an
 		// export (hence a root, hence immortal) whose only effect is a store to one cell,
 		// so a module in which no OTHER surviving body names that cell can drop the hook
@@ -11366,16 +11343,34 @@ public final class WasmLispCompiler implements LispCompiler {
 	/** The string data's segment, where the module has any, behind the two seed cells. */
 	private static final int STRING_DATA_SEGMENT = 2;
 
-	/** The bytes of one row of the {@code _lookup} registry. */
-	private static final int REGISTRY_ROW_BYTES = 12;
+	/**
+	 * The bytes the shake may drop at one place of string data the pack takes: a hole of
+	 * {@code DataPackSegments.CLUSTER_GAP} would part it, the pack takes one part, and
+	 * two such places can be neighbours.
+	 */
+	private static final int LONGEST_HOLE = 1 << 14;
 
 	/**
 	 * One row of the {@code _lookup} registry.
 	 *
 	 * @param name the name it answers, as the program spells it
 	 * @param funcId the function it answers
+	 * @param entry the name in the string data
 	 */
-	private record RegistryRow(String name, int funcId) {
+	private record RegistryRow(String name, int funcId, StringTable.StringEntry entry) {
+
+		WasmFunctionNames.Name functionName() {
+			return new WasmFunctionNames.Name(this.entry.offset(), this.entry.length(), this.funcId);
+		}
+
+	}
+
+	// The names function values print as.
+	private static List<WasmFunctionNames.Name> functionNames(SortedMap<Integer, StringTable.StringEntry> byFuncId) {
+		return byFuncId.entrySet()
+			.stream()
+			.map(e -> new WasmFunctionNames.Name(e.getValue().offset(), e.getValue().length(), e.getKey()))
+			.toList();
 	}
 
 	/**
@@ -11412,26 +11407,14 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * @param report that report, whose text {@code _arity_message} opens, or {@code null}
 	 * @param frames the functions {@code _uc_frame_p} answers for, or {@code null}
 	 * @param funNames the names {@code _fun_name}'s table holds, by funcId
-	 * @param funNameBase the table's address
-	 * @param registryBase the address of {@code _lookup}'s rows
+	 * @param nameRows the rows of that table and of {@code _lookup}'s
 	 * @param funcref {@code _funcref}'s body for a table of a size, or {@code null}
 	 * @param dataBase the address of the string data
 	 */
 	private record ValueTables(int funcIds, int defuns, Set<Integer> reported,
 			WasmRuntimeBuilder.@Nullable ArityReport report, WasmUncaughtLocations.@Nullable Module frames,
-			SortedMap<Integer, StringTable.StringEntry> funNames, int funNameBase, int registryBase,
+			SortedMap<Integer, StringTable.StringEntry> funNames, WasmFunctionNames.Emitted nameRows,
 			java.util.function.@Nullable IntFunction<byte[]> funcref, int dataBase) {
-	}
-
-	// The rows of the _fun_name table.
-	private static byte[] funNameRows(Map<Integer, StringTable.StringEntry> names) {
-		ByteArrayOutputStream bytes = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
-		names.forEach((number, name) -> {
-			writeLittleEndian32(bytes, number);
-			writeLittleEndian32(bytes, name.offset());
-			writeLittleEndian32(bytes, name.length());
-		});
-		return bytes.toByteArray();
 	}
 
 	/**
@@ -11439,12 +11422,12 @@ public final class WasmLispCompiler implements LispCompiler {
 	 *
 	 * @param module the module, its ladders over the values a kept function makes and the
 	 * values numbered from 0
-	 * @param deadRows the indices of the {@code _lookup} rows no symbol can hit
-	 * @param names the names of {@code _fun_name}'s rows, each at its value's number
+	 * @param names the names of the functions {@code _lookup} and {@code _fun_name} read
+	 * @param printed the ones {@code _fun_name} does
 	 * @param values the numbers of the values the ladders are over
 	 * @param tabled whether a table their number indexes can hold them
 	 */
-	private record NarrowedLadders(byte[] module, List<Integer> deadRows, List<StringTable.StringEntry> names,
+	private record NarrowedLadders(byte[] module, WasmFunctionNames names, List<StringTable.StringEntry> printed,
 			java.util.BitSet values, boolean tabled) {
 	}
 
@@ -11471,15 +11454,15 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * A rebuilt ladder takes the page slots it was given, which are as many as its
 	 * numbers can need; a slot it leaves over gets an {@code unreachable} body, which the
 	 * shake drops. Every other index, type and section is untouched.
-	 * @return the module, the dead rows and the numbers
+	 * @return the module, its functions' names and the numbers
 	 */
 	private NarrowedLadders narrowLadders(byte[] coreModule, List<Ladder> ladders, LadderBuilder ladderBuilder,
 			Set<Integer> dispatchable, Set<Integer> valueFuncIds, WasmValueMakers valueMakers,
 			Set<Integer> registryFuncIds, List<RegistryRow> registryRows, RowSpellings rowSpellings,
 			List<DefunDecl> defuns, List<LambdaInfo> lambdaDecls, StringTable stringTable, ValueTables tables) {
 		if (ladders.isEmpty() && registryRows.isEmpty()) {
-			return numberValues(coreModule, dispatchable, new HashMap<>(), List.of(), registryRows, stringTable, tables,
-					false);
+			return numberValues(coreModule, dispatchable, new HashMap<>(),
+					names(dispatchable, new java.util.BitSet(), true, tables), stringTable, tables, false);
 		}
 		Set<Integer> dispatchers = new HashSet<>();
 		for (Ladder ladder : ladders) {
@@ -11540,15 +11523,13 @@ public final class WasmLispCompiler implements LispCompiler {
 		}
 		am.ik.wasm.WasmTreeShaker.ValueReach reach = am.ik.wasm.WasmTreeShaker.valueReach(coreModule,
 				new am.ik.wasm.WasmTreeShaker.ValueCalls(dispatchers, targetValues, makers, alwaysMade));
-		List<Integer> deadRows = new ArrayList<>();
+		java.util.BitSet deadRows = new java.util.BitSet();
 		for (int row = 0; row < registryRows.size(); row++) {
 			boolean hit = reach.reached().contains(FUNC_LOOKUP) && (rowSpellings.anyNameArrives()
 					|| rowSpellings.spellers(registryRows.get(row).name(), valueMakers)
 						.stream()
 						.anyMatch(unit -> unit == WasmValueMakers.UNATTRIBUTED || reach.reached().contains(unit)));
-			if (!hit) {
-				deadRows.add(row);
-			}
+			deadRows.set(row, !hit);
 		}
 		Set<Integer> live = new HashSet<>(dispatchable);
 		live.retainAll(reach.made());
@@ -11568,7 +11549,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				routes.add(ladder.arity());
 			}
 		}
-		WasmValueNumbers numbers = valueNumbers(live, tables);
+		WasmFunctionNames names = names(live, deadRows, reach.reached().contains(FUNC_FUN_NAME), tables);
+		WasmValueNumbers numbers = names.numbers();
 		// The numbers left are what the size levels' table is indexed by.
 		boolean tabled = this.optimize.prefersSizeOverSpeed() && am.ik.wasm.WasmKeyedCallees.fits(live.size());
 		// An apply the module runs keeps the spread dispatcher and every callee it can
@@ -11594,19 +11576,30 @@ public final class WasmLispCompiler implements LispCompiler {
 			// The data section is written: a string new here would have no bytes.
 			throw new IllegalStateException("a narrowed dispatch ladder interned a string the full one did not");
 		}
-		if (!registryRows.isEmpty() && deadRows.size() == registryRows.size()) {
-			rebuilt.put(FUNC_LOOKUP, WasmEvalRuntimeBuilder.buildLookupStub());
-		}
-		return numberValues(coreModule, live, rebuilt, deadRows, registryRows, stringTable, tables, tabled);
+		return numberValues(coreModule, live, rebuilt, names, stringTable, tables, tabled);
 	}
 
-	// The numbers of the values left: the defuns _fun_name has a name of first, whose
-	// rows then stand at their numbers, then every other by its funcId.
-	private static WasmValueNumbers valueNumbers(Set<Integer> live, ValueTables tables) {
-		Set<Integer> order = new LinkedHashSet<>(tables.funNames().keySet());
-		order.retainAll(live);
-		order.addAll(new java.util.TreeSet<>(live));
-		return WasmValueNumbers.of(tables.funcIds(), order, tables.reported());
+	// The names of the functions left, and with them the numbers of the values left: the
+	// functions with a name first, in the order the names ask for, then every other by
+	// its funcId.
+	private WasmFunctionNames names(Set<Integer> live, java.util.BitSet deadRows, boolean prints, ValueTables tables) {
+		WasmFunctionNames.Packing packing = !packsData() ? WasmFunctionNames.Packing.NONE
+				: this.optimize.prefersSizeOverSpeed() ? WasmFunctionNames.Packing.BY_BLOCKS
+						: WasmFunctionNames.Packing.BY_BYTES;
+		return WasmFunctionNames.least(tables.nameRows(), deadRows, functionNames(printed(live, tables)), prints,
+				packing, tables.reported(), first -> {
+					Set<Integer> order = new LinkedHashSet<>(first);
+					order.retainAll(live);
+					order.addAll(new java.util.TreeSet<>(live));
+					return WasmValueNumbers.of(tables.funcIds(), order, tables.reported());
+				});
+	}
+
+	// The names the values left print as.
+	private static SortedMap<Integer, StringTable.StringEntry> printed(Set<Integer> live, ValueTables tables) {
+		SortedMap<Integer, StringTable.StringEntry> printed = new TreeMap<>(tables.funNames());
+		printed.keySet().retainAll(live);
+		return printed;
 	}
 
 	/**
@@ -11614,15 +11607,13 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * @param coreModule the module
 	 * @param live the values some kept function makes
 	 * @param bodies the ladders' bodies over those numbers, by function
-	 * @param deadRows the indices of the {@code _lookup} rows no symbol can hit
-	 * @param registryRows {@code _lookup}'s rows
+	 * @param names the names of the functions, and the numbers
 	 * @param tables what else holds a number
 	 * @param tabled whether a table indexed by them can hold the values
 	 */
 	private NarrowedLadders numberValues(byte[] coreModule, Set<Integer> live, Map<Integer, byte[]> bodies,
-			List<Integer> deadRows, List<RegistryRow> registryRows, StringTable stringTable, ValueTables tables,
-			boolean tabled) {
-		WasmValueNumbers numbers = valueNumbers(live, tables);
+			WasmFunctionNames names, StringTable stringTable, ValueTables tables, boolean tabled) {
+		WasmValueNumbers numbers = names.numbers();
 		if (tables.report() != null) {
 			bodies.put(arityMessageFuncIndex(),
 					WasmRuntimeBuilder.buildArityMessageBody(tables.report().numbered(numbers)));
@@ -11639,32 +11630,15 @@ public final class WasmLispCompiler implements LispCompiler {
 			}
 			bodies.put(symfuncrefFuncIndex(), tables.funcref().apply(boxes));
 		}
+		bodies.put(FUNC_LOOKUP, names.lookupBody());
+		bodies.put(FUNC_FUN_NAME, names.funNameBody(stringTable));
 		Map<Integer, byte[]> data = new HashMap<>();
-		SortedMap<Integer, StringTable.StringEntry> names = new TreeMap<>();
-		if (tables.funNameBase() >= 0) {
-			tables.funNames().forEach((funcId, name) -> {
-				if (live.contains(funcId)) {
-					names.put(numbers.of(funcId), name);
-				}
-			});
-			// A row stands at its number, unless what a report names had to be numbered
-			// first.
-			boolean indexed = names.isEmpty() || names.lastKey() == names.size() - 1;
-			bodies.put(FUNC_FUN_NAME,
-					indexed ? WasmRuntimeBuilder.buildIndexedFunNameBody(stringTable, tables.funNameBase(),
-							names.size())
-							: WasmRuntimeBuilder.buildFunNameBody(stringTable, tables.funNameBase(), names.size()));
-			data.put(tables.funNameBase() - tables.dataBase(), funNameRows(names));
-		}
-		for (int row = 0; row < registryRows.size(); row++) {
-			data.put(tables.registryBase() - tables.dataBase() + row * REGISTRY_ROW_BYTES + 4,
-					littleEndian32(numbers.of(registryRows.get(row).funcId())));
-		}
+		names.data().forEach((address, bytes) -> data.put(address - tables.dataBase(), bytes));
 		java.util.BitSet values = new java.util.BitSet();
 		live.forEach(funcId -> values.set(numbers.of(funcId)));
 		byte[] module = am.ik.wasm.WasmLateConstants.resolve(coreModule, bodies, numbers);
-		return new NarrowedLadders(am.ik.wasm.WasmSections.overwriteData(module, STRING_DATA_SEGMENT, data), deadRows,
-				List.copyOf(names.values()), values, tabled);
+		return new NarrowedLadders(am.ik.wasm.WasmSections.overwriteData(module, STRING_DATA_SEGMENT, data), names,
+				List.copyOf(printed(live, tables).values()), values, tabled);
 	}
 
 	/**
@@ -17453,7 +17427,7 @@ public final class WasmLispCompiler implements LispCompiler {
 
 		final StringEntry newline;
 
-		// Closure-value printing (see WasmRuntimeBuilder.buildFunNameBody): the helper
+		// Closure-value printing (see WasmFunctionNames.funNameBody): the helper
 		// writes lambdaStr for a funcId with no name row, and funcPrefix + the row's
 		// name + hashTableEnd (">") for one with a row.
 		final StringEntry lambdaStr;
@@ -17734,21 +17708,20 @@ public final class WasmLispCompiler implements LispCompiler {
 		 * @param dataBase the linear-memory address the segment starts at
 		 * @param internBase the runtime intern table's absolute base address, or -1 when
 		 * the program does not intern
-		 * @param funNameBase the funcId -> name blob's absolute base address, or -1 when
-		 * the program has no nameable function value -- each name the blob alone reads
-		 * invisibly ({@link #addFunName}) is offered as a range decided by THE BLOB'S
-		 * READERS, since _fun_name reaches it through words inside the blob, a citation
-		 * the constant scan cannot follow, and kept as well while a body still cites the
-		 * name itself (a deduplicated symbol): name, blob and _fun_name fall together,
-		 * never a name something else still reads
-		 * @param printed the names of the rows the blob is left with, in their order:
-		 * what is behind them and the names no row cites, _fun_name does not read
+		 * @param nameSpans what the functions' names leave to drop
+		 * ({@link WasmFunctionNames#droppable})
+		 * @param printed the names the values left print as -- each name
+		 * {@code _fun_name} alone reads ({@link #addFunName}) is offered as a range
+		 * decided by IT, since it reaches the name through words inside its table, a
+		 * citation the constant scan cannot follow, and kept as well while a body still
+		 * cites the name itself (a deduplicated symbol): name, table and _fun_name fall
+		 * together, never a name something else still reads
 		 * @param importShift the host-import count added to every reader's function index
 		 * @return the candidate ranges (the shaker orders cuts itself; this order is
 		 * fixed so the module is deterministic)
 		 */
 		List<am.ik.wasm.WasmTreeShaker.DroppableDataRange> shakeableRanges(int segmentIndex, int dataBase,
-				int internBase, int funNameBase, List<StringEntry> printed, int importShift) {
+				int internBase, List<WasmFunctionNames.Span> nameSpans, List<StringEntry> printed, int importShift) {
 			List<StringEntry> entries = new ArrayList<>(this.shakeable.size());
 			for (String s : this.shakeable) {
 				entries.add(this.cache.get(s));
@@ -17770,24 +17743,20 @@ public final class WasmLispCompiler implements LispCompiler {
 						: am.ik.wasm.WasmTreeShaker.DroppableDataRange.readBy(segmentIndex, start,
 								start + blob.length(), readerIndices(readers, importShift), false));
 			}
-			if (funNameBase >= 0) {
-				ShakeableBlob funNames = java.util.Objects.requireNonNull(this.readerOwnedBlobs.get(funNameBase));
-				int[] readers = readerIndices(java.util.Objects.requireNonNull(funNames.readers()), importShift);
-				int rows = funNames.start() - dataBase;
-				ranges.add(am.ik.wasm.WasmTreeShaker.DroppableDataRange.readBy(segmentIndex,
-						rows + printed.size() * WasmRuntimeBuilder.FUN_NAME_ROW_BYTES, rows + funNames.length(),
-						new int[0], false));
-				Set<StringEntry> cited = Set.copyOf(printed);
-				List<StringEntry> names = new ArrayList<>(this.funNameClaimable);
-				names.sort(java.util.Comparator.comparingInt(StringEntry::offset));
-				for (StringEntry e : names) {
-					int start = e.offset() - dataBase;
-					am.ik.wasm.WasmTreeShaker.DroppableDataRange range = am.ik.wasm.WasmTreeShaker.DroppableDataRange
-						.readBy(segmentIndex, start, start + e.length(), cited.contains(e) ? readers : new int[0],
-								true);
-					ranges.add(range);
-					addInternByte(ranges, range, e, internBase - dataBase);
-				}
+			int[] printer = { FUNC_FUN_NAME + importShift };
+			for (WasmFunctionNames.Span span : nameSpans) {
+				ranges.add(am.ik.wasm.WasmTreeShaker.DroppableDataRange.readBy(segmentIndex, span.start() - dataBase,
+						span.end() - dataBase, span.printed() ? printer : new int[0], false));
+			}
+			Set<StringEntry> cited = Set.copyOf(printed);
+			List<StringEntry> names = new ArrayList<>(this.funNameClaimable);
+			names.sort(java.util.Comparator.comparingInt(StringEntry::offset));
+			for (StringEntry e : names) {
+				int start = e.offset() - dataBase;
+				am.ik.wasm.WasmTreeShaker.DroppableDataRange range = am.ik.wasm.WasmTreeShaker.DroppableDataRange
+					.readBy(segmentIndex, start, start + e.length(), cited.contains(e) ? printer : new int[0], true);
+				ranges.add(range);
+				addInternByte(ranges, range, e, internBase - dataBase);
 			}
 			return ranges;
 		}
@@ -17954,22 +17923,17 @@ public final class WasmLispCompiler implements LispCompiler {
 		}
 
 		/**
-		 * {@link #appendReaderOwnedBlob} WITHOUT the 4-byte alignment. The funcId -> name
-		 * table is its user: its only reader loads rows with plain {@code i32.load}s, and
-		 * wasm linear memory defines an access at ANY address, so the alignment bought
-		 * nothing while making the blob's leading padding depend on the phase of the
-		 * packed literals placed before it -- one more u16 element in a quoted vector
-		 * then cost 4 module bytes instead of its own 2. With no padding there is no
-		 * leading pad to join the cut range either: the range is the blob exactly.
-		 * @param blob the bytes to place
-		 * @return the absolute offset where the blob was placed
+		 * {@link #appendBlob} WITHOUT the 4-byte alignment. The table of the names
+		 * function values print as is its user: its readers load it with plain
+		 * {@code i32.load}s, and wasm linear memory defines an access at ANY address, so
+		 * the alignment bought nothing while making the padding depend on the phase of
+		 * the packed literals placed before it -- one more u16 element in a quoted vector
+		 * then cost 4 module bytes instead of its own 2.
+		 * @param blob the bytes to place at the next offset
 		 */
-		int appendReaderOwnedBlobUnaligned(byte[] blob) {
-			int offset = this.nextOffset;
+		void appendUnaligned(byte[] blob) {
 			this.data.write(blob, 0, blob.length);
 			this.nextOffset += blob.length;
-			addReaderOwned(offset, new ShakeableBlob(offset, blob.length, new ArrayList<>()));
-			return offset;
 		}
 
 		private void addReaderOwned(int base, ShakeableBlob blob) {
