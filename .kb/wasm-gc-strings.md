@@ -241,9 +241,14 @@ Two disciplines share the linear scratch at `HEAP_PTR_ADDR`:
 - **Every write above `HEAP_PTR` grows the memory first** (`WasmEmitHelper.emitGrowHeapTo`), a
   one-byte one too: an advance grows to its own top and no further, so `HEAP_PTR` can stand at the
   very end of the memory. Where the length is the input's, the guard is in the loop, in front of the
-  host's read: `_load` a block at a time, `_read_line` a character at a time (the quotes of an empty
-  line trapped there). Test:
-  `WasmLispCompilerIntegrationTest#heapGrowsForStringsLargerThanInitialMemory`.
+  host's read: `_load` and `_read_line` a block at a time (the quotes of an empty line trapped
+  there). Test: `WasmLispCompilerIntegrationTest#heapGrowsForStringsLargerThanInitialMemory`.
+- **The guard is a call of `_grow`** (`WasmBulkRuntimeBuilder.GROW`), not its test in line: 28 bytes
+  and the address twice, at 4 to 42 sites a module. 2026-12-25, raw / gzip -9: hello-java 2,725 /
+  1,586 -> 2,603 / 1,582, httpbin 119,255 / 54,248 -> 118,670 / 54,099, hello-clack 514,843 /
+  228,633 -> 513,816 / 228,383; 20 programs of `examples/`, none larger. User time the same within
+  3% (`princ-to-string`, `string-upcase`, `intern`, `write-string`, wasmtime 51.0.0), but for a call
+  a character in `_read_line`: +15%, so that one is made only where size is preferred.
 - **The counter counts DOWN from 0** (zero-initialized, no data segment): runtime ids run from
   `0xFFFFFFFF`, intern offsets (the pool included) are linear addresses growing up from
   `heapBase`, so the two meet only past 4 GiB minus the memory in ids. A counter counting up from
