@@ -59,7 +59,7 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
   refusal; the Java reactor and its refusal) and the other `dumpIr*` tests (the round trip;
   `dumpIrShowsTheExpandedCoreFormsAndRoundTrips` a body 300 deep, a lone surrogate in a
   string and a character, and `string<`'s `%string-compare`; `dumpIrDumpsTheLoweredSchemeForms`
-  the pretty printer's `%pp-start` read back by the interpreter and a compile's front end).
+  the same definition under `string<?`, read back by the interpreter and a compile's front end).
 - **A spliced definition the interpreter answers itself prints behind
   `#-rontolisp-interpreter`** (`LispPreludeLibrary.compiledBackendsOwn`, asked by `printIr`): the
   prelude entries a fresh interpreter binds to a Java function (`INTERPRETER_NATIVE`, 28: the
