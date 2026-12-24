@@ -896,8 +896,8 @@ the seven calls is a change of both.**
   optimizing tier arrives after it.
 - **What a body is**: a number an `i32` or an `i64` in a local; the bytes read where they
   lie in the data ("The bytes in place"); `objects`, `kinds` and the hot indices by their
-  cells' storage field (`CELL_STORAGE_FIELD`, which `_vec_sync` set where `make-array` made
-  them -- the atoms, a quoted vector, through `_arr_get`); a cons by `struct.set`, an
+  cells' storage field (`CELL_STORAGE_FIELD`, which `make-array` makes them with -- the atoms, a
+  quoted vector, through `_arr_get`); a cons by `struct.set`, an
   instance's cells and a simple vector's elements by `array.set`, a packed vector's by its
   width, a table's entries by `_ht_put` over its header. Whatever else -- every kind but a
   cons made (`%startup-make`), the vectors filled apart (`%startup-fill`), the streams

@@ -14,7 +14,7 @@ Precedent: [[subseq-runtime]] (its mechanics first; this file is the deltas),
   `remove`/`substitute`/`remove-duplicates` families, the `sort`/`stable-sort` string wrap) and
   `seqAsListForm` (`position`/`find`, `count`, `every`/`some`/`notany`/`notevery`, `reduce`'s
   keyword forms). Inlined, a conversion is KB-scale wasm-GC PER SITE.
-- `LispMacroExpander.seqConversionWrappers(buildsMutable)` answers the definitions. A sequence
+- `LispMacroExpander.seqConversionWrappers(wasm)` answers the definitions. A sequence
   is READ by one loop, `%seq-to-list`'s backwards `aref` scan (a string is one more vector to it),
   and a string BUILT by one, `stringOfList` over `%reversed-chars-to-string`
   ([map-family.md](map-family.md)). **Trap: none may contain a literal `coerce` form** -- that
@@ -29,7 +29,8 @@ Precedent: [[subseq-runtime]] (its mechanics first; this file is the deltas),
   certain (`answersList`: the dispatch's collected result, a `(map 'list ...)`, so every
   `(map 'vector ...)`). Without it such a program carries the reading of the other sequences:
   `(map 'vector #'char-code x)` 6,902 B before the loops were shared, 7,827 routed through
-  `%seq-to-vector`, 6,703 now.
+  `%seq-to-vector`, 6,703 now. A defun on the JVM; on wasm the runtime's `_list_to_vec` ("The
+  vector's fill on wasm" below).
 - **Trap: an ordering comparison of a loop variable costs a small program its bignum arms**
   (`_big_cmp`, `_limb_cmp`, `_rat_cmp_bits`). The scan ends on `(eql i 0)`, not
   `(< i 0)`: 356-378 B less of the small programs at the default level, 7-9 of a Worker.
@@ -52,6 +53,44 @@ Precedent: [[subseq-runtime]] (its mechanics first; this file is the deltas),
   `expandCoerce`; its own half is [[seq-coerce-runtime]] (Java, for SPEED).
 - A site keeps its own scan loop with `:test`/`:key` inlined at a small marginal cost;
   whole modules shrink by a double-digit percentage.
+
+## The vector's fill on wasm (2026-12-24)
+`_list_to_vec` (`WasmBulkRuntimeBuilder.LIST_TO_VECTOR`): `_seq_len`, which refuses a dotted list and
+names `length` in the report, `array.new_default`, one loop over the cells, `_vec_of`. As a defun it
+stored through the generic `%aset` and stepped by the generic `+`, so a program with no array of its own
+had both. No gate finds an array by the injected definitions: every scan for `make-array` / `%aset`
+reads the source program.
+
+- **Trap: a second caller of a helper that had one is a loss there.** Alone it held the body, and
+  `WasmCallSites` gives a function what every caller does around it. What pays is that every maker of
+  such a vector calls `_vec_of`, not that fewer do: the JSON parser's arrays, `make-array` of a
+  dimension proven an integer, a literal, and over characters its twin `_charvec_of`
+  (`_rev_chars_to_string`, `_subseq_str` of a character vector). A string in string form holds no such
+  vector and is a cell of its own, its fields null (`WasmArrayRuntimeBuilder.emitNewStringFormCell`).
+- **And that nothing reads the fields back off a header**: with that function (145 B) left for the
+  other arrays, 4 to 16 of the 71 small programs were larger than without the makers. `_arr_of` makes
+  those with their fields ([adjustable-arrays.md](adjustable-arrays.md), "What an element access
+  costs").
+
+Raw / `gzip -9`, `f28f06512` without and with the makers and the copies by `tee`
+([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "A copy the forward
+propagation takes"):
+
+| | before | after |
+| --- | ---: | ---: |
+| `(coerce l 'vector)` | 5,225 / 2,351 | 3,995 / 1,738 |
+| `(reverse s)` | 7,064 / 3,126 | 6,407 / 2,892 |
+| `(reverse v)` | 6,562 / 2,930 | 5,553 / 2,540 |
+| `(reverse s)` under a `handler-case` | 22,094 / 8,570 | 21,125 / 8,203 |
+| zlib, `--optimize` | 111,310 / 35,167 | 111,129 / 34,983 |
+| zlib, `--optimize=size` | 59,351 / 27,333 | 59,129 / 27,191 |
+| httpbin's Worker | 120,326 / 54,414 | 120,077 / 54,326 |
+| `examples/java/http/Server.java`'s | 156,951 / 76,027 | 156,597 / 75,916 |
+| hello-clack's | 581,388 / 251,678 | 580,684 / 251,014 |
+| hello-ningle's | 1,138,373 / 467,314 | 1,136,297 / 466,473 |
+
+The 71 small programs: 622,850 -> 602,697 raw at the default level, 567,859 -> 552,098 at
+`--optimize=size`, none larger at either; their JVM classes are the same bytes.
 
 ## The computed-coerce fall-through is a `typep`, coupling two gates
 A computed result type's leftover arm is `(if (typep x spec) x (error ...))`, a call to the

@@ -277,7 +277,7 @@ never written; the character vector is paid by the first store.
   `adjust-array` of a producer's result answered a general vector of characters. `stringp` first
   (`%array-default-element`, `array-element-type`) needs nothing.
 - **The cell's typed fields are never set for a producer's result**, written or not: `_arr_set`
-  has the header, not the cell, so `_vec_sync` is not called. A written one takes the size-level
+  has the header, not the cell, so it cannot store them. A written one takes the size-level
   access for good.
 - **An index into a multi-byte string in string form costs its distance from the cursor**, as
   into any immutable string (`.kb/string-index-cost.md`, "Costs and what is still not constant");
@@ -319,8 +319,8 @@ byte-identical; at `--optimize=off` +328 B (the two functions, unshaken); `zlib`
   (`make-array` + a fill loop) and compares each with its pool by `string=`: 206 renders a parse
   above, ~18% of its time. The fix this representation allows: `_charvec_to_str`, having rendered
   a SIMPLE vector whose rendered character count is `dims[0]`, leaves it in string form (data
-  slot the rendered string, `(flag . offset)` `(nil . 0)`, the cell's fields nulled by
-  `_vec_sync`); the store path above brings the vector back. It costs a writer that alternates
+  slot the rendered string, `(flag . offset)` `(nil . 0)`, the cell's fields
+  null); the store path above brings the vector back. It costs a writer that alternates
   one store with one whole-string read an O(n) conversion per store, where it pays O(n) per read
   today.
 - **The JVM**, every producer's result included.

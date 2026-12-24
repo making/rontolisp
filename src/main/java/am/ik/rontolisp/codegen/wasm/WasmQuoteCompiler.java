@@ -1042,39 +1042,36 @@ final class WasmQuoteCompiler {
 		}
 	}
 
-	// The TYPE_CELL over the data array in dataSlot, left on the stack.
+	// The array over the data array in dataSlot, left on the stack: a vector's by the
+	// shared maker, whose storage says its length. The marker is 0 (nothing remembered),
+	// except a bit-vector literal (#*1011), which is stamped with the remembered element
+	// type bit like the frontend's lowering.
 	private static void emitArrayCell(LispArray array, int dataSlot, WasmLispCompiler.Ctx ctx) {
 		int[] dims = array.dimensions();
-		// dims array: array.new TYPE_HASH_BUCKETS (null, dims.length), then fill with
-		// i31s.
-		refNull(ctx);
-		i32Const(ctx, dims.length);
-		arrayNew(ctx);
-		int dimsSlot = ctx.allocTemp();
-		setLocal(ctx, dimsSlot);
-		for (int d = 0; d < dims.length; d++) {
-			getBuckets(ctx, dimsSlot);
-			i32Const(ctx, d);
-			i32Const(ctx, dims[d]);
-			ctx.writer.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
-			arraySet(ctx);
+		boolean bits = array.elementTypeCode() == am.ik.rontolisp.ArrayElementTypes.BIT;
+		if (dims.length == 1 && !bits) {
+			getLocal(ctx, dataSlot);
+			callBulk(ctx, WasmBulkRuntimeBuilder.VEC_OF);
+			return;
 		}
-		// header = cons(dims, cons(cons(null, cons(null, marker)), data));
-		// cell = struct.new TYPE_CELL(header). The marker is 0 (nothing remembered),
-		// except a bit-vector literal (#*1011), which is stamped with the remembered
-		// element type bit like the frontend's lowering.
-		getBuckets(ctx, dimsSlot);
+		for (int dim : dims) {
+			i32Const(ctx, dim);
+			ctx.writer.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
+		}
+		ctx.writer.write(Instruction.GC_PREFIX, Instruction.ARRAY_NEW_FIXED);
+		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
+		ctx.writer.writeUnsignedLeb128(dims.length);
+		getLocal(ctx, dataSlot);
 		refNull(ctx);
 		refNull(ctx);
-		i32Const(ctx, array.elementTypeCode() == am.ik.rontolisp.ArrayElementTypes.BIT
-				? WasmArrayCompiler.elementTypeMarker(am.ik.rontolisp.ArrayElementTypes.BIT) : 0);
+		i32Const(ctx, bits ? WasmArrayCompiler.elementTypeMarker(am.ik.rontolisp.ArrayElementTypes.BIT) : 0);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
-		WasmEmitHelper.emitNewCons(ctx);
-		WasmEmitHelper.emitNewCons(ctx);
-		getBuckets(ctx, dataSlot);
-		WasmEmitHelper.emitNewCons(ctx);
-		WasmEmitHelper.emitNewCons(ctx);
-		WasmEmitHelper.emitNewArrayCell(ctx);
+		callBulk(ctx, WasmBulkRuntimeBuilder.ARRAY_OF);
+	}
+
+	private static void callBulk(WasmLispCompiler.Ctx ctx, int function) {
+		ctx.writer.write(Instruction.CALL);
+		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_BULK_BASE + function);
 	}
 
 	/**
