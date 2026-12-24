@@ -423,7 +423,8 @@ class LispMacroExpanderTest {
 		// every pair; subtypep resolves both names per call. Every kind of name the
 		// universe holds is here: a class reached only by an AMBIGUOUS member (two
 		// packages), a unique member, an alias, an :include chain, deftypes (one
-		// circular) and the built-in lattice.
+		// circular), the built-in lattice and a funcallable class, which is below
+		// function.
 		String source = """
 				(defclass pa::widget () ())
 				(defclass pb::widget () ())
@@ -435,6 +436,7 @@ class LispMacroExpanderTest {
 				(deftype pa::either () '(or pa::base pa::gadget))
 				(deftype pa::small () '(integer 0 9))
 				(deftype pa::circle () 'pa::circle)
+				(defclass pa::callable (closer-mop:funcallable-standard-object) ())
 				(defun st (a b) (subtypep a b))
 				(print (st 'pa::gadget 'pa::widget))
 				""";
@@ -462,6 +464,8 @@ class LispMacroExpanderTest {
 		assertThat(rows.get("GADGET")).contains("PA::WIDGET").doesNotContain("WIDGET", "PB::WIDGET");
 		assertThat(rows.get("PA::DERIVED")).contains("PA::BASE", "PA::EITHER", "STRUCTURE-OBJECT");
 		assertThat(rows.get("PA::CIRCLE")).containsExactly("PA::CIRCLE");
+		assertThat(rows.get("PA::CALLABLE")).contains("FUNCTION", "COMPILED-FUNCTION", "STANDARD-OBJECT");
+		assertThat(rows.get("PA::SOLO")).contains("STANDARD-OBJECT").doesNotContain("FUNCTION");
 	}
 
 	/**

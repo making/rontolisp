@@ -56274,9 +56274,15 @@ public final class LispMacroExpander {
 			if (sup.classInfo() != null) {
 				return subClass.ancestors().contains(sup.classKey());
 			}
-			// A Gray stream class is a stream: typep says so of its instances.
-			return "STANDARD-OBJECT".equals(sup.canonical) || ("STREAM".equals(sup.canonical)
-					&& subClass.ancestors().contains(ClosRegistry.normalize(GRAY_FUNDAMENTAL_STREAM_CLASS)));
+			// The built-in types typep says an instance is of: a Gray stream class is a
+			// stream, a funcallable one a function.
+			return switch (sup.canonical) {
+				case "STANDARD-OBJECT" -> true;
+				case "STREAM" -> subClass.ancestors().contains(ClosRegistry.normalize(GRAY_FUNDAMENTAL_STREAM_CLASS));
+				case "FUNCTION", "COMPILED-FUNCTION" -> subClass.ancestors()
+					.contains(ClosRegistry.normalize(ClosRegistry.FUNCALLABLE_STANDARD_OBJECT_NAME));
+				default -> false;
+			};
 		}
 		// A defstruct type: :include ancestry via the spelling-tolerant tag APIs;
 		// structure-object is every struct's supertype. A struct sub whose super is
@@ -58252,6 +58258,13 @@ public final class LispMacroExpander {
 		}
 		namesByTags.computeIfAbsent(allClassTags, k -> new java.util.LinkedHashSet<>()).add("STANDARD-OBJECT");
 		namesByTags.computeIfAbsent(allStructTags, k -> new java.util.LinkedHashSet<>()).add("STRUCTURE-OBJECT");
+		// A funcallable instance is a function, as functionp answers a literal of either
+		// name; the instance branch asks this table alone.
+		List<String> funcallableTags = closRegistry.funcallableTags();
+		if (!funcallableTags.isEmpty()) {
+			namesByTags.computeIfAbsent(funcallableTags, k -> new java.util.LinkedHashSet<>())
+				.addAll(List.of("FUNCTION", "COMPILED-FUNCTION"));
+		}
 		// A pathname value is an instance too (the layout-only %PATHNAME tag), so a
 		// runtime (typep p 'pathname) answers through the same table; the non-instance
 		// branch needs no PATHNAME case because no other value is one.

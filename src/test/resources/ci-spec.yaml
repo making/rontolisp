@@ -44722,6 +44722,16 @@ standalone:
         (print (list (funcall f 3) (apply f '(4)) (mapcar f '(1 2)) (fin-count f)))
         (print (list (functionp f) (typep f 'function) (typep f 'closer-mop:funcallable-standard-object)
                      (typep f 'standard-object) (typep g 'fin-counter) (functionp (find-class 'fin-counter))))
+        ;; a type held in a variable is the one the literal names, and the class is below
+        ;; function
+        (print (list (mapcar (lambda (type) (typep f type))
+                             (list 'function 'compiled-function (find-class 'function) '(or null function)
+                                   '(not function) 'symbol))
+                     (let ((type 'function)) (typep (find-class 'fin-counter) type))
+                     (let ((type 'compiled-function)) (eq (coerce f type) f))
+                     (multiple-value-list (subtypep 'fin-sub 'function))
+                     (multiple-value-list (subtypep (class-of f) 'function))
+                     (multiple-value-list (subtypep 'function (class-of f)))))
         (print (list (funcall g 5) (fin-extra g) (fin-count g) (fin-count f)))
         (print (list (fin-kind f) (fin-kind g) (fin-kind #'car) (fin-kind 1)
                      (eq (class-of f) (find-class 'fin-counter))
@@ -44750,6 +44760,7 @@ standalone:
     stdout: |
       ((:A 6) (:A 8) ((:A 2) (:A 4)) 4)
       (T T T T T NIL)
+      ((T T T T NIL NIL) NIL T (T T) (T T) (NIL T))
       ((:B 10) :E 1 4)
       (:FIN :FIN :FUNCTION :OTHER T T T T)
       ((:A 12) :E 5)

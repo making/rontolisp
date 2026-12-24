@@ -811,8 +811,7 @@ four backends, `eq` to each other.
   plain function (trivia's `(etypecase fn (generic-function ...) (function ...))` takes the function
   arm), and `make-instance` of a seeded one is a run-time error, so a library carrying the call
   compiles. `funcallableTags()` is empty while every funcallable layout is seeded and the protocol is
-  off. Residual: `(subtypep 'standard-generic-function 'function)` is `nil t` (SBCL `t t`). ci-spec:
-  `clos-slot-options-and-metaobject-types`.
+  off. ci-spec: `clos-slot-options-and-metaobject-types`.
 - **Two traps from LAZY seeding**: (a) an EMPTY `descendantTags(STANDARD-CLASS)` means "no metaobject
   can exist" on the compile paths but NOT in the interpreter, where the test's own `(find-class 'c)`
   seeds AFTER the expansion — hence `liveRegistry`; (b) a type SPECIFIER naming a MOP base class is
@@ -977,8 +976,9 @@ definition the program's own definitions compile is therefore compiled ahead:
 
 ### Funcallable instances (`closer-mop:funcallable-standard-class`, djula's templates)
 An instance of a `closer-mop:funcallable-standard-object` descendant IS a function (`functionp`,
-`function` specializer; a class specializer still ranks first). Against SBCL 2.2.9 identical but for
-the printed instance and the condition an unset instance signals.
+`typep` of `function` and `compiled-function`, `function` specializer; a class specializer still ranks
+first), and its class a `subtypep` of both, `generic-function` included. Against SBCL 2.2.9 identical
+but for the printed instance and the condition an unset instance signals.
 - **Seeding is lazier than the MOP base's** (`ensureFuncallableClassesSeeded`,
   `FUNCALLABLE_CLASS_SPELLINGS`, `seedMopClassesNamedBy`), under the names closer-mop exports. (The
   slot-definition classes are seeded under bare ones:
@@ -995,8 +995,8 @@ the printed instance and the condition an unset instance signals.
   not-a-function path, so a function value pays nothing); WASM `WasmFuncallableInstances` (prologue
   arm after the closure test; `_apply` needs none). Every arm is gated on
   `ClosRegistry.funcallableTags()`, so a program with no funcallable class is byte-identical.
-- Residuals: `(subtypep 'a-funcallable-class 'function)` is nil (SBCL t); an unset instance signals
-  the not-a-function type-error (SBCL `unset-funcallable-instance-function`).
+- Residual: an unset instance signals the not-a-function type-error (SBCL
+  `unset-funcallable-instance-function`).
 - Pinned by ci-spec standalone `funcallable-instances-call-their-installed-function` (standalone: the
   arm joins every dispatcher of its program).
 
