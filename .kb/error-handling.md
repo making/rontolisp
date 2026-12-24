@@ -917,7 +917,7 @@ ci-spec `warn-of-what-is-no-warning-is-a-type-error`.
   compiled `eval`.
 - **It is the backend's own `error` lowering**, after the scans, so three read the site:
   `conditionNarrowing` (else a caught one prints `#<TYPE-ERROR ...>`), `usedLayoutTags`
-  (`signalCanSignalTypeError`; else `no layout was baked` fails the compile), `constructsInstance`.
+  (`signalCanSignalTypeError`; else the module compiles twice, `.kb/instance-syntax.md`), `constructsInstance`.
 - **Deviations kept.** SBCL: `simple-type-error` `X does not designate a WARNING class`; here a plain
   `type-error` (a control with directives pulls the renderer in). A non-condition expects `warning`
   here, SBCL's internal `condition-class` there.
@@ -948,8 +948,8 @@ message at the catching end** -- except for the failures the backends report as 
   interpreter's late binding. In a program that can bind a name at run time the call reads the
   function namespace first (`.kb/symbol-runtime-api.md`, "A name only the run time binds is looked up
   when it is used"). **The stub constructs no instance itself**: it is produced during BODY
-  compilation, after `mayCreateInstances` and `usedLayoutTags` decided (`%OBJ-NEW reached the compiler
-  with no instance representation`). JVM throws the text raw
+  compilation, after `mayCreateInstances` and `usedLayoutTags` decided, so every program with such a call
+  would compile twice and carry the representation (`.kb/instance-syntax.md`). JVM throws the text raw
   (`JvmFunctionFormCompiler.emitUndefinedFunctionThrow`); wasm calls `_undefined_function` wherever the
   module baked the class (`emitsUndefinedFunction`); only a wasm module without it keeps the
   `(error "...")` stub (`LispMacroExpander.undefinedFunctionCallStub`) -- the one divergence left: a
@@ -1910,8 +1910,8 @@ bounds.**
   `OperandTypeException.outOfRange`; JVM `_eltCell` (`JvmEltCellRuntimeBuilder`, a method for the
   `_nthcdr` OSR reason); wasm `WasmEltCellCompiler` -> `_idx_in`. `ELT` is a named operator
   (`%ELT-CELL` rewritten to it); a vector's `elt` reports `AREF`, a string's `CHAR`.
-  - **Why not a Lisp-level expansion**: an `expandElt` signalling `(error 'type-error ...)` made even
-    `(print 42)` fail on wasm (`%OBJ-NEW reached the compiler with no instance type emitted`): `elt` is
+  - **Why not a Lisp-level expansion**: an `expandElt` signalling `(error 'type-error ...)` would open the
+    instance gate in every module, `(print 42)`'s included (`.kb/instance-syntax.md`): `elt` is
     read by bodies the compiler injects unconditionally (`BuiltinFunctionWrappers`' `findFamily`
     wrapper), which `mayCreateInstances`/`conditionNarrowing`/`WasmLispCompiler.usedLayoutTags` cannot
     see. A raw host failure classified lazily needs no layout at the site.
@@ -2300,8 +2300,7 @@ VALUE compiled. Pinned by ci-spec `wrong-arity-funcall-signals-program-error` an
     evaluation order).
   - A shape wider than the operator's lambda list is narrowed at its wrapper: `#'find-symbol` is `(n
     &optional (p nil pp))`, `#'list*` is `(a &rest r)` (CL's `object+`).
-  - `read-char-no-hang` is in `END_OF_FILE_SITES` and the `#'` list of `constructsInstance` (missing, it
-    failed the wasm compile with `no layout was baked for instance type %class-END-OF-FILE`). A computed
+  - `read-char-no-hang` is in `END_OF_FILE_SITES` and the `#'` list of `constructsInstance`. A computed
     eof-value is evaluated by every read.
 - **Inside a compiled `eval`** the same reports hold: the runtime evaluates every argument of a
   registered function and the spread case judges the count, `apply` is a catalog wrapper, an eval-built
