@@ -1813,9 +1813,11 @@ source does not say:
   user s. From `5c6862fb9`, in front of the ends, the null tests, the operands' order, the tables by
   the key and the dead stores, to `102682547`: 447, 420, 435 -> 472, 447, 448, the module 272 KB
   smaller; a JVM's profile has all of `am.ik.wasm` at 17.4 -> 19.3 %, the ends 0.9 of it,
-  `WasmLocalFlow` 0.5. From there to a tree with the values held, that day's other changes in it too:
-  314, 312, 411 -> 313, 337, 397, wall 171, 181, 226 -> 164, 178, 223. A round measures a body again
-  only behind a rule that changed it: the last step alone, warm on a JVM, 3.0 -> 2.1 s.
+  `WasmLocalFlow` 0.5. From there to a tree with the values held and that day's other changes: 314,
+  312, 411, 333, 332 -> 313, 337, 397, 357, 372, wall 171, 181, 226, 194, 193 -> 164, 178, 223, 190,
+  195. What grew is the Huffman pack's encoder (above, "Its time": 28 s); `shakeCore` on one dump, two
+  JVMs started together, has 9,202 -> 8,580 samples. A round measures a body again only behind a rule
+  that changed it: the last step alone, warm on a JVM, 3.0 -> 2.1 s.
 
 What each rule is worth, bytes the module grows by without it (2026-12-24, the rules alone going
 round):
@@ -1889,7 +1891,10 @@ they move over changes.
   hello-mvcfn-spring's Worker is 2.6 to 3.4 KB larger.
 - Left on spring-boot-webmvc's Worker, which had 1,282 such pairs and has 2: 2,520 stores of one
   load whose Q takes more from under the value than pushes put there (10 KB), 2,656 with a call or
-  the like in X (10.6), 2,131 loaded in another frame (8.5).
+  the like in X (10.6), 2,131 loaded in another frame (8.5). At most: 5 KB where most calls of a
+  function want its parameters in another order (1,266 sites, 200 of them one runtime function's),
+  3.5 for a value a `block` or an `if` takes as a parameter; under 50 sites end in an operator whose
+  operands may change places.
 
 It runs in front of the single-call-site move, whose budgets a shorter body meets, and over what the
 move leaves: in every round of the ends (above), and at the default level behind `WasmLocalCopies`
