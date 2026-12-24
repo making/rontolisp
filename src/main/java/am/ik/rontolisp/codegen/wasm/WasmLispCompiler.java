@@ -11849,8 +11849,14 @@ public final class WasmLispCompiler implements LispCompiler {
 		// that keeps it on the stack (.kb/optimize-dead-code-elimination.md, "A null test
 		// as the branch"): in front of the merge, which gives such a local other values.
 		copied = am.ik.wasm.WasmNullBranches.rewrite(copied);
-		byte[] shaken = am.ik.wasm.WasmLocalOrder.reorder(am.ik.wasm.WasmLocalCoalesce
-			.coalesce(prefersSize ? am.ik.wasm.WasmBracketedCalls.outline(copied) : copied));
+		if (prefersSize) {
+			copied = am.ik.wasm.WasmBracketedCalls.outline(copied);
+		}
+		// Then the stores no path reads (.kb/optimize-dead-code-elimination.md, "A store
+		// no path reads"), each of which would keep its local's slot from the locals live
+		// there.
+		byte[] shaken = am.ik.wasm.WasmLocalOrder
+			.reorder(am.ik.wasm.WasmLocalCoalesce.coalesce(am.ik.wasm.WasmLocalSink.sink(copied)));
 		// At the size level, the arms of a dispatch that are the same but for a constant
 		// are one reading it from the static data by the key
 		// (.kb/optimize-dead-code-elimination.md, "The constants of a dispatch's arms, a
@@ -11963,10 +11969,10 @@ public final class WasmLispCompiler implements LispCompiler {
 			// comparison more a part, so not at the speed level.
 			shaken = am.ik.wasm.WasmTableParts.cut(shaken);
 		}
-		// Then the locals those left written and read once, and what stands at the end of
-		// a body's frames, in fewer bytes (.kb/optimize-dead-code-elimination.md, "The
-		// end of a frame"): the last to change a body, since the tables read an arm by
-		// the `return` it ends in.
+		// Then the locals those left written and read once or stored where no path reads
+		// them, and what stands at the end of a body's frames, in fewer bytes
+		// (.kb/optimize-dead-code-elimination.md, "The end of a frame"): the last to
+		// change a body, since the tables read an arm by the `return` it ends in.
 		shaken = am.ik.wasm.WasmFrameEnds.shorten(am.ik.wasm.WasmLocalSink.sink(shaken));
 		if (prefersSize) {
 			// Then the operands' merge again, over bodies no pass changes any more.
