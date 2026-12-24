@@ -123,7 +123,7 @@ Quicklisp systems.
   resolved form is the implementation's, and its definition there can only be a library's), or the
   dump read back is refused. Kept on purpose: `::` reaches past the package's exports by design.
   What it reaches, a direct call of an internal operator, is judged by a call shape like a
-  native built-in's: `compiler/InternalCallShapes` (217 rows, 2026-12-06), read by
+  native built-in's: `macro/InternalCallShapes` (217 rows, 2026-12-06), read by
   `BuiltinCallArity`, so a wrong count evaluates the arguments and signals the interpreter's
   `program-error` text on all four backends (`%REMF-TAIL expects 2 arguments, got 3`); the
   interpreter's direct call is judged by the same row before its body runs. Measured before

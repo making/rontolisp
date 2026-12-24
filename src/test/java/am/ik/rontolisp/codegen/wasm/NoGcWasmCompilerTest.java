@@ -527,6 +527,12 @@ class NoGcWasmCompilerTest {
 				""")).isInstanceOf(UnsupportedOperationException.class)
 			.hasMessageContaining("CAR")
 			.hasMessageContaining("f");
+		assertThatThrownBy(() -> compile("""
+				(defun two (n) (values n 1))
+				(defun f (n) (multiple-value-bind (a b) (two n) (+ a b)))
+				(rontolisp:wasm-export 'f :params '(:int) :returns :int)
+				""")).isInstanceOf(UnsupportedOperationException.class)
+			.hasMessageContaining("a function answers one value here");
 	}
 
 	@Test

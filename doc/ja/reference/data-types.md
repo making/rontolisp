@@ -450,9 +450,7 @@ f64 -> f32)。bfloat16 のスカラも存在しないため、`#bf16` の要素�
         (hash-table-test h)))               ; => (1 1 EQUALP)
 ```
 
-これらは3つのバックエンドすべてで第一級の関数値としても使用できます(`#'gethash`、`#'remhash`、`#'clrhash`、`#'hash-table-count`、`#'hash-table-p`、`#'maphash`、`#'make-hash-table`) --
-固定アリティのラッパー経由で渡されるため、`gethash` の省略可能なデフォルトは関数値経由では利用できません。`#'make-hash-table`
-は呼び出し位置と同じキーワードを受け取ります。`:test` がテストを選び、残りの 3 つは無視されます。典型的な使い方 -- placeに対する `incf`
+これらは3つのバックエンドすべてで第一級の関数値としても使用でき(`#'gethash`、`#'remhash`、`#'clrhash`、`#'hash-table-count`、`#'hash-table-p`、`#'maphash`、`#'make-hash-table`)、呼び出し位置と同じ引数を取ります。典型的な使い方 -- placeに対する `incf`
 でのカウント:
 
 ```lisp

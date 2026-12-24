@@ -2450,7 +2450,9 @@ on `f9bb138b0` (raw / `gzip -9 -n`):
 
 Five of the 33 are larger: 89-90 bytes where the body is new, since the program takes a name as given
 (`(intern s)`, `#'intern`, `#'find-symbol`) and holds a variable or a datum the name can mean, and 18
-where it was there for a function. The JVM's classes of the 33 are 3,085 bytes less.
+where it was there for a function. The JVM's classes of the 33 are 3,085 bytes less. On `15ad6052a`,
+whose passes came in between, hello-ningle's Worker is 1,157,231 / 471,473 -> 1,137,411 / 467,025 and
+hello-clack's 588,368 / 252,968 -> 581,329 / 251,079.
 
 ### The callees of function values, a table by funcId (`--optimize=size`)
 `am.ik.wasm.WasmKeyedCallees.table`, in `shakeCore` at the size levels, in front of

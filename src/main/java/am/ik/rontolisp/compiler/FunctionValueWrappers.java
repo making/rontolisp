@@ -9,6 +9,7 @@ import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.macro.NativeCallShapes;
 import am.ik.rontolisp.macro.SymbolCensus;
 
 /**
