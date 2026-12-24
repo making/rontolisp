@@ -6151,6 +6151,24 @@ public final class LispPreludeLibrary {
 				        (setq %rfs-index (- (+ %rfs-start (file-position %rfs-s)) %rfs-kept))))
 				    (values %rfs-value %rfs-index)))
 				""");
+		// What a load changes in *package* and *readtable* ends with it, and the file it
+		// loads is in *load-pathname*: a stream's is the one it was opened on, if any
+		// (the 4 is LispLayout.STREAM_PATH_CELL). The name of the second parameter makes
+		// its load the raw call (LispMacroExpander.isRawLoadCall).
+		SOURCES.put(LispNames.LOAD_SOURCE_INTERNAL, """
+				(defun %load-source (source |__load_ns|)
+				  (let* ((stream (streamp source))
+				         (*package* *package*)
+				         (*readtable* *readtable*)
+				         (*load-pathname* (cond ((not stream) |__load_ns|)
+				                                ((%obj-is source '%STREAM) (%obj-ref source 4))))
+				         (*load-truename* *load-pathname*))
+				    (if stream
+				        (do ((form (read source nil source) (read source nil source)))
+				            ((eq form source) t)
+				          (eval form))
+				        (load |__load_ns|))))
+				""");
 		SOURCES.put(LispNames.READ_LINE_FULL_INTERNAL, """
 				(defun %read-line-full (stream eof-error-p eof-value)
 				  (read-line stream eof-error-p eof-value))
@@ -7605,6 +7623,12 @@ public final class LispPreludeLibrary {
 				return false;
 			}, LispNames.READ_LINE);
 		}
+		// %load-source: the load lowering calls it (LispMacroExpander
+		// .expandLoadFileErrorSignal), inside the expression compilers.
+		if (LispNames.LOAD_SOURCE_INTERNAL.equals(entry)) {
+			return spelled.walkedAny("load",
+					forms -> forms.stream().anyMatch(form -> callsOrTakesLoad(form, canonical)), LispNames.LOAD);
+		}
 		// The readtable reader's entries the one-argument read-from-string lowering
 		// calls from inside the expression compilers
 		// (LispMacroExpander.expandReadFromStringFailure, expandReadFromStringEnd): in a
@@ -8365,6 +8389,23 @@ public final class LispPreludeLibrary {
 			}
 			rest = cell.cdr();
 			index++;
+		}
+		return false;
+	}
+
+	/** Whether the form calls {@code load} anywhere, or takes it as a value. */
+	private static boolean callsOrTakesLoad(LispVal form, boolean canonical) {
+		if (form instanceof LispCons cons
+				&& (cons.car() instanceof LispSymbol head && matches(head.name(), LispNames.LOAD, canonical)
+						&& cons.cdr() instanceof LispCons || isDesignatorOf(cons, LispNames.LOAD, canonical))) {
+			return true;
+		}
+		LispVal rest = form;
+		while (rest instanceof LispCons cell) {
+			if (callsOrTakesLoad(cell.car(), canonical)) {
+				return true;
+			}
+			rest = cell.cdr();
 		}
 		return false;
 	}

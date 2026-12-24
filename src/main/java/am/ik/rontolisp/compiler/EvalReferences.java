@@ -195,7 +195,7 @@ public final class EvalReferences {
 		rowOperators.addAll(user.spelled);
 		EvalMacroRows.Selection rows = EvalMacroRows.select(rowOperators,
 				readForms || user.bindsSpecial(library) || library.bindsSpecial(user), writesMacroFunctions(program),
-				macroRowNames);
+				LispMacroExpander.usesRestartSystem(program), macroRowNames);
 		Set<String> operators = new TreeSet<>(readForms ? GATED_OPERATORS : spelled);
 		operators.addAll(rows.quoted());
 		operators.retainAll(GATED_OPERATORS);

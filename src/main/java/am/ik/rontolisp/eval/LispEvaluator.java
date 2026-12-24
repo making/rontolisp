@@ -5296,9 +5296,14 @@ public final class LispEvaluator {
 		}, true);
 		this.globalEnv.defineFunction(LispNames.APPLY, this.applyBuiltin);
 		this.globalEnv.defineFunction(LispNames.LOAD, new LispFunction(LispNames.LOAD, args -> {
-			if (args.isEmpty() || args.size() % 2 == 0) {
-				throw new LispEvalException(LispNames.LOAD + " expects a pathname and :option value pairs, got "
-						+ args.size() + " arguments");
+			if (args.isEmpty()) {
+				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
+						LispNames.LOAD + " expects at least 1 argument, got 0");
+			}
+			Environment.requireBuiltinKeywords(LispNames.LOAD, args, 1);
+			if (isTruthy(apply(resolveFunction(LispNames.STREAMP), List.of(args.get(0)), this.globalEnv))) {
+				return apply(resolveFunction(LispNames.LOAD_SOURCE_INTERNAL), List.of(args.get(0), LispNil.INSTANCE),
+						this.globalEnv);
 			}
 			String path = PathnameOps.designatorNamestring(args.get(0));
 			if (path == null) {
@@ -5311,14 +5316,9 @@ public final class LispEvaluator {
 			// four in LispMacroExpander.lowerLoadOptions -- keep the two in step.
 			boolean errorIfMissing = true;
 			for (int i = 1; i < args.size(); i += 2) {
-				if (!(args.get(i) instanceof LispSymbol key) || !key.name().startsWith(":")) {
-					throw new LispEvalException(LispNames.LOAD + " expects :option value pairs");
-				}
-				switch (key.name()) {
-					case ":VERBOSE", ":PRINT", ":EXTERNAL-FORMAT" -> {
-					}
-					case ":IF-DOES-NOT-EXIST" -> errorIfMissing = isTruthy(args.get(i + 1));
-					default -> throw new LispEvalException(LispNames.LOAD + ": unsupported option " + key.name());
+				if (args.get(i) instanceof LispSymbol key && ":IF-DOES-NOT-EXIST".equals(key.name())) {
+					errorIfMissing = isTruthy(args.get(i + 1));
+					break;
 				}
 			}
 			if (!errorIfMissing && !sourceReadable(path)) {
@@ -18512,14 +18512,22 @@ public final class LispEvaluator {
 	private void ensurePreludeSetfPlacesLoaded(LispCons cons) {
 		List<LispVal> parts = cons.toList();
 		for (int i = 1; i + 1 < parts.size(); i += 2) {
-			if (parts.get(i) instanceof LispCons placeCons
-					&& LispMacroExpander.setfPlaceFunction(placeCons) instanceof LispSymbol head
-					&& LispPreludeLibrary.isPreludeFunction(head.name())
-					&& this.globalEnv.lookupFunctionOrNull(head.name()) == null
-					&& this.loadedPreludeNames.add(head.name())) {
-				loadPreludeDefinition(head.name());
-			}
+			ensurePreludeSetfPlaceLoaded(parts.get(i));
 		}
+	}
+
+	private void ensurePreludeSetfPlaceLoaded(LispVal place) {
+		if (!(place instanceof LispCons placeCons)) {
+			return;
+		}
+		if (LispMacroExpander.setfPlaceFunction(placeCons) instanceof LispSymbol head
+				&& LispPreludeLibrary.isPreludeFunction(head.name())
+				&& this.globalEnv.lookupFunctionOrNull(head.name()) == null
+				&& this.loadedPreludeNames.add(head.name())) {
+			loadPreludeDefinition(head.name());
+		}
+		// (setf (getf (symbol-plist s) k) v) stores into (symbol-plist s) too.
+		LispMacroExpander.subplaces(placeCons).forEach(this::ensurePreludeSetfPlaceLoaded);
 	}
 
 	/**

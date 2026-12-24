@@ -541,24 +541,19 @@ final class WasmIntFusionCompiler {
 			return false;
 		}
 		Node top = classified.roots().get(0);
-		if (!((top instanceof CelledCall celled ? celled.body : top) instanceof OpNode root)
-				|| (tail && top instanceof CelledCall)) {
-			return false;
-		}
 		List<Node> leaves = classified.site().leaves;
-		int ops = countOps(root);
-		if (ops > MAX_OPS || leaves.size() > MAX_EXPR_LEAVES) {
-			return false;
+		if (call && top instanceof ArefLeaf && speedTradesEnabled(ctx)) {
+			// A call that is one element read, an accessor's: the read where the call
+			// stands when nothing in it can bail -- a vector a declaration pins, a
+			// subscript of a range -- and the call for anything else. The callee's own
+			// read is the generic one: a call, the dispatch over every representation
+			// and its bound's helper.
+			markDirectReads(classified.site());
+			if (leaves.size() > MAX_EXPR_LEAVES || canBail(classified.site(), List.of(top))) {
+				return false;
+			}
 		}
-		if (speedTradesEnabled(ctx) && ops < 2 && !hasRawRead(leaves) && !hasConstOperand(root)
-				&& !(LispNames.MASK_SIGNED_FIELD.equals(root.op()) && !canBail(classified.site(), List.of(top)))) {
-			// A masked signed field over a leaf it cannot bail on is fused all the same:
-			// what it declines to is the lowering, inline, not a call.
-			return false;
-		}
-		if (!speedTradesEnabled(ctx) && !WasmSizeChoice.fusedIsSmaller(WasmSizeChoice.Kind.VALUE, cons,
-				leafForms(leaves), ctx, () -> tryCompile(cons, ctx, call, tail),
-				() -> WasmExprCompiler.compileDispatched(cons, ctx, tail))) {
+		else if (!acceptsTree(cons, classified, top, call, tail, ctx)) {
 			return false;
 		}
 
@@ -609,6 +604,31 @@ final class WasmIntFusionCompiler {
 		}
 		ctx.nextI64Local = savedI64;
 		return true;
+	}
+
+	// Whether a classified tree whose root is an operation is worth its fused emission:
+	// within the caps, more than a lone operation over plain leaves at the speed levels,
+	// the smaller of the two emissions at the size level.
+	private static boolean acceptsTree(LispCons cons, Classified classified, Node top, boolean call, boolean tail,
+			WasmLispCompiler.Ctx ctx) {
+		if (!((top instanceof CelledCall celled ? celled.body : top) instanceof OpNode root)
+				|| (tail && top instanceof CelledCall)) {
+			return false;
+		}
+		List<Node> leaves = classified.site().leaves;
+		int ops = countOps(root);
+		if (ops > MAX_OPS || leaves.size() > MAX_EXPR_LEAVES) {
+			return false;
+		}
+		if (speedTradesEnabled(ctx) && ops < 2 && !hasRawRead(leaves) && !hasConstOperand(root)
+				&& !(LispNames.MASK_SIGNED_FIELD.equals(root.op()) && !canBail(classified.site(), List.of(top)))) {
+			// A masked signed field over a leaf it cannot bail on is fused all the same:
+			// what it declines to is the lowering, inline, not a call.
+			return false;
+		}
+		return speedTradesEnabled(ctx) || WasmSizeChoice.fusedIsSmaller(WasmSizeChoice.Kind.VALUE, cons,
+				leafForms(leaves), ctx, () -> tryCompile(cons, ctx, call, tail),
+				() -> WasmExprCompiler.compileDispatched(cons, ctx, tail));
 	}
 
 	/** Clears the multiple-value channel, in a module that has one. */
@@ -3741,10 +3761,19 @@ final class WasmIntFusionCompiler {
 		boolean inBounds = leaf.length >= 0 && indexRange.lo() >= 0 && indexRange.hi() < leaf.length;
 		boolean bounded = !inBounds && WasmArrayCompiler.reportsBounds(ctx);
 		if (tested) {
-			ctx.writer.write(Instruction.GET_LOCAL);
-			ctx.writer.writeUnsignedLeb128(leaf.arrSlot);
-			ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-			ctx.writer.writeHeapType(type);
+			if (leaf.constant && WasmPackedViews.holds(ctx, leaf.arrSlot, type)) {
+				// held as the vector since the function's entry, or as nothing: a null
+				// test where the type's would be
+				WasmPackedViews.push(ctx, leaf.arrSlot, type);
+				ctx.writer.write(Instruction.REF_IS_NULL);
+				ctx.writer.write(Instruction.I32_EQZ);
+			}
+			else {
+				ctx.writer.write(Instruction.GET_LOCAL);
+				ctx.writer.writeUnsignedLeb128(leaf.arrSlot);
+				ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+				ctx.writer.writeHeapType(type);
+			}
 			if (bounded) {
 				// the vector's bound only where it is the vector: one report for both
 				ctx.writer.write(Instruction.IF);

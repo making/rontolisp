@@ -11090,6 +11090,14 @@ public final class LispNames {
 	public static final String READ_LINE_FULL_INTERNAL = "%READ-LINE-FULL";
 
 	/**
+	 * {@code (%load-source source namestring)}: the load itself of a {@code load} (CLHS),
+	 * under the bindings it makes: a stream's forms are read and evaluated one by one,
+	 * the file of any other source is the runtime's to load. Answers t, or nil for a file
+	 * that cannot be opened.
+	 */
+	public static final String LOAD_SOURCE_INTERNAL = "%LOAD-SOURCE";
+
+	/**
 	 * {@code (%equalp-hash-tables a b)}: {@code equalp} of two hash tables, the prelude's
 	 * (CLHS: the same count and test, every key of one in the other with an
 	 * {@code equalp} value).

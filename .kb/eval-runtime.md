@@ -278,7 +278,7 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
 - **Values** (`.kb/multiple-values.md`). The channel is what a consumer reads of an eval'd form, so `_eval` empties it on
   entry, after a call's arguments, and on every arm that answers one value after evaluating something else (`if` with
   no else, `when`/`unless` of an empty body, `cond`, an `and`/`or` stopping before its last form, `while`,
-  `setq`/`setf`/`push`/`pop`, `symbol-function`, `+`, a `c[ad]+r`), and `_apply` before a closure's body:
+  `setq`/`setf`/`push`/`pop`, `+`, a `c[ad]+r`), and `_apply` before a closure's body:
   `(multiple-value-list (eval '(progn (values 1 2) 3)))` answered `(3 2)`. A call or a tail form publishes for itself.
   Only where the program runs forms through eval. Residue: an eval'd `with-output-to-string` onto a given string answers
   one value.
@@ -330,6 +330,9 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
 - **Restarts** (2026-11-05, ci-spec `eval-establishes-restarts`, agrees with SBCL 2.2.9 but for printing a restart object:
   on every backend it prints the record, SBCL its report). `%eval-restart-case` pushes the records the compile-time
   expansion writes, names computed, through an empty `restart-bind`: its save and restore, and what opens restart mode.
+  Where the program or a row uses the restart system, `EvalMacroRows.select` takes `%eval-correctable-NAME` for the row
+  of `ccase`, `ctypecase`, `check-type` and `assert` (2026-12-24: 378,269 -> 381,104 B wasm, gzip 98,596 -> 99,391, for
+  an eval'd `ccase` under `handler-bind`).
 - **Left out:** `pprint-logical-block` and the definers; the doc page lists them.
 - **The interpreter's `eval` answers what `_eval` does** (2026-11-05, `LispEvaluator.evalDatum`; SBCL 2.2.9's answers). The
   form's tail is a tail (`spillEscapingMvProducers`): `(multiple-value-list (eval '(gethash 1 h)))` was `(5)`. And an `eval-when`
@@ -478,6 +481,10 @@ with its text, on both backends** (2026-09-26). Pinned by ci-spec
   `SELF_COUNTED_OPERATORS` is now just `eval`, which no wrapper backs. The change shrinks an
   eval-using program slightly on the JVM and wasm; a program without `eval` is
   unchanged.
+- **`symbol-function` has no arm of its own** (2026-12-24): a form spelling it brings the reference-gated
+  wrapper. The arm answered `(symbol-function 'car nil)` and nil for `(symbol-function 5)`, and
+  `(symbol-function)` was a null dereference on the JVM and a trap on wasm. Each of 29 programs with
+  `_eval` is 15 to 117 B of wasm smaller without it.
 - **`apply` is a catalog wrapper** (`BuiltinFunctionWrappers.applyWrapper`, `(f a &rest r)`), so
   `eval` reaches it through the registry like any name and the report says `APPLY expects at least
   2 arguments`; it also made `#'apply` compile. It refuses a last argument that is no proper list
