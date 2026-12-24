@@ -84,6 +84,49 @@ class LispMacroExpanderTest {
 				"%G--m1", "%G--m2", "%G--m3");
 	}
 
+	@Test
+	void aBareNextMethodCallReadsACopyOfOnlyAParameterTheMethodMayChange() {
+		assertThat(methodDefun("(defmethod g (a s &rest r) (push a s) (call-next-method))"))
+			.isEqualTo("(DEFUN |%G--m0| (|%next-method| A S &REST R &AUX (|%next-arg-0| S)) (BLOCK G (PUSH A S) "
+					+ "(IF |%next-method| (APPLY |%next-method| A |%next-arg-0| R) "
+					+ "(ERROR \"call-next-method: no next method\"))))");
+		for (String form : List.of("s", "(f s)", "(declare (ignorable s))", "'(setq s 1)", "#'s", "(the s s)",
+				"(setf (car s) s)", "(setf (slot-value s 's) s)", "(push s (cdr s))", "(let ((a s)) (f a s))",
+				"(do ((a s (cdr a))) ((null a) s) (f s))", "(dolist (a s s) (f a s))",
+				"(loop for a in s do (f a s) collect s into b)", "(cond (s s))", "(case s (s s) (t s))",
+				"(block s (return-from s s))", "(handler-case (f s) (error (e) (f e s)))",
+				"(handler-bind ((error (lambda (e) (f e s)))) (f s))", "(multiple-value-bind (a) (f s) (f a s))",
+				"(destructuring-bind (a) s a)", "(with-slots ((a s) b) s (f a b))", "(with-accessors ((a s)) s (f a))",
+				"(with-output-to-string (a) (f a s))", "(print-unreadable-object (s a) (f s))",
+				"(flet ((s (a) (f a s))) (s s))", "(format nil \"~a\" s)", "(make-instance 's :s s)", "(error 's :s s)",
+				"(if (next-method-p) (call-next-method s))", "(funcall #'call-next-method s)")) {
+			assertThat(methodDefun("(defmethod g (s) " + form + " (call-next-method))")).as(form)
+				.doesNotContain("%next-arg");
+		}
+		for (String form : List.of("(setf (values a s) (f))", "(incf (the fixnum s))", "(pop s)", "(remf s :a)",
+				"(cond (a) ((setq s 1)))", "(case (setq s 1))", "(case a (s (setq s 1)))", "(ccase s (1 2))",
+				"(ctypecase s (list 2))", "(check-type s list)", "(assert (f s) (a s))", "(block a (setq s 1))",
+				"(do* ((a 1) (s 2)) (a) a)", "(do ((a 1 (setq s 1))) (a) a)", "(do ((a 1)) (a (setq s 1)))",
+				"(do-symbols (s) (f s))", "(with-open-file (s \"f\") (f s))", "(with-open-stream (s (f)) (f s))",
+				"(restart-case (f) (use-value (s) s))", "(restart-bind ((a (lambda (s) s))) (f))",
+				"(handler-bind ((error (lambda (e) (setq s e)))) (f))", "#'(lambda (&key ((:a s) 1)) s)",
+				"(flet ((f (a &aux (s a)) s)) (f 1))", "(destructuring-bind (a . s) (f) (f a s))",
+				"(loop for a being the hash-keys of (f) using (hash-value s) do (f a s))",
+				"(loop for a in (f) and s of-type fixnum = 1 do (f a s))", "(locally (declare (special s)) (f s))",
+				"(print-unreadable-object ((setq s 1) a))", "(prog* (a (s a)) (f s))",
+				"(symbol-macrolet ((a (values b s))) (setf a 1))", "(with-standard-io-syntax (setq s 1))")) {
+			assertThat(methodDefun("(defmethod g (s) " + form + " (call-next-method))")).as(form)
+				.contains("&AUX (|%next-arg-0| S)")
+				.contains("(FUNCALL |%next-method| |%next-arg-0|)");
+		}
+	}
+
+	private static String methodDefun(String source) {
+		return LispMacroExpander
+			.expandDefmethod((LispCons) LispReader.readAllFromString(source).get(0), new ClosRegistry())
+			.print();
+	}
+
 	private static List<LispVal> expanded(String source) {
 		return LispMacroExpander.expandTopLevelDefinitions(LispReader.readAllFromString(source), new HashMap<>(),
 				new ClosRegistry());
@@ -1960,7 +2003,8 @@ class LispMacroExpanderTest {
 				LispNames.STANDARD_NAME_P_INTERNAL)) {
 			lookups.addAll(am.ik.rontolisp.eval.LispPreludeLibrary.formsFor(entry));
 		}
-		List<LispVal> byRow = LispMacroExpander.injectBakedPackageTable(lookups, new am.ik.rontolisp.PackageResolver());
+		List<LispVal> byRow = LispMacroExpander.injectBakedPackageTable(lookups,
+				BakedSymbolAccess.of(new am.ik.rontolisp.PackageResolver()));
 		// The row holds the one column the program's functions read, and the names' own
 		// table is gone.
 		assertThat(byRow.get(0).print()).startsWith("(DEFVAR %BAKED-PACKAGES% ")
@@ -1982,6 +2026,62 @@ class LispMacroExpanderTest {
 			}
 			assertThat(hits).isEqualTo(probes.stream().filter(standard::contains).toList());
 		}
+	}
+
+	@Test
+	void theBakedPackageTableCarriesTheColumnsItsReadersRead() {
+		// A walk unpacks one column of one row: one that names its package leaves the
+		// other rows out, one the run hands a package reads them all.
+		String every = "every";
+		for (Map.Entry<String, String> walk : List.of(Map.entry("(do-symbols (s :bpt) (print s))", "BPT accessible"),
+				Map.entry("(do-external-symbols (s \"BPT-NICK\") (print s))", "BPT externals"),
+				Map.entry("(print (loop for s being the external-symbols of 'bpt collect s))", "BPT externals"),
+				Map.entry("(print (loop :for s :being :each :symbol :in :bpt :collect s))", "BPT accessible"),
+				Map.entry("(defun f () (%do-symbols-list :bpt-used t \"F\")) (do-symbols (s :bpt) (print s))",
+						"BPT accessible, BPT-USED externals"),
+				Map.entry("(do-symbols (s :no-such-package) (print s))", ""),
+				Map.entry("(defun f (p) (do-external-symbols (s p) (print s)))", every),
+				Map.entry("(do-symbols (s) (print s))", every),
+				Map.entry("(print (loop for s being the symbols collect s))", every),
+				Map.entry("(print (mapcar #'%do-symbols-list '(:bpt) '(t) '(\"F\")))", every),
+				// The package the name means is made, or named, when the program runs.
+				Map.entry("(make-package :late) (do-symbols (s :bpt) (print s))", every),
+				Map.entry("(defpackage :bpt-own (:local-nicknames (:bpt :cl))) (do-symbols (s :bpt) (print s))",
+						every))) {
+			am.ik.rontolisp.PackageResolver resolver = new am.ik.rontolisp.PackageResolver();
+			List<LispVal> program = new ArrayList<>(resolver.resolveProgram(LispReader.readAllFromString("""
+					(defpackage :bpt-used (:use) (:export #:lent))
+					(defpackage :bpt (:use :bpt-used) (:nicknames :bpt-nick) (:export #:own))
+					""" + walk.getKey())));
+			program.addAll(am.ik.rontolisp.eval.LispPreludeLibrary.formsFor(LispNames.DO_SYMBOLS_LIST_INTERNAL));
+			LispVal table = LispMacroExpander.injectBakedPackageTable(program, BakedSymbolAccess.of(resolver)).get(0);
+			List<String> columns = new ArrayList<>();
+			List<List<LispVal>> rows = rows(table);
+			for (List<LispVal> row : rows) {
+				for (int column : List.of(3, 4)) {
+					if (row.get(column) instanceof LispString) {
+						columns.add(((LispString) row.get(0)).value() + (column == 3 ? " accessible" : " externals"));
+					}
+				}
+			}
+			if (every.equals(walk.getValue())) {
+				assertThat(rows).as(walk.getKey()).hasSameSizeAs(resolver.runtimeBakedPackages());
+				assertThat(columns).as(walk.getKey()).contains("CL externals", "BPT externals", "BPT-USED externals");
+			}
+			else {
+				assertThat(String.join(", ", columns)).as(walk.getKey()).isEqualTo(walk.getValue());
+				assertThat(rows).as(walk.getKey()).hasSameSizeAs(columns);
+			}
+		}
+	}
+
+	/** The rows of an injected {@code (defvar %baked-packages% '(ROW...))}. */
+	private static List<List<LispVal>> rows(LispVal defvar) {
+		List<LispVal> parts = ((LispCons) defvar).toList();
+		assertThat(parts.get(1).print()).isEqualTo("%BAKED-PACKAGES%");
+		LispVal rows = ((LispCons) parts.get(2)).toList().get(1);
+		return rows instanceof LispCons some ? some.toList().stream().map(row -> ((LispCons) row).toList()).toList()
+				: List.of();
 	}
 
 	@Test

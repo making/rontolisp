@@ -1166,26 +1166,25 @@
 ;; Gray-streams fall-through arm emits). Only the SOCKET arm resolves a nil
 ;; :end to (length seq); the native arm takes nil as "the whole buffer", which
 ;; is what lets a rank-2 packed float array be read in bulk.
-(defun rontolisp::%read-sequence-future (seq s &optional start end)
-  (let ((a (if start start 0)))
-    (let ((e (rontolisp::%sock-entry s)))
-      (if e
-          (rontolisp::%sock-read-seq-f e seq a (if end end (length seq)))
-          (rontolisp::%read-sequence-raw seq s :start a :end end)))))
+(defun rontolisp::%read-sequence-future (seq s start end)
+  (let ((e (rontolisp::%sock-entry s)))
+    (if e
+        (rontolisp::%sock-read-seq-f e seq start (if end end (length seq)))
+        (rontolisp::%read-sequence-raw seq s :start start :end end))))
 
-(defun rontolisp::%io-read-sequence (seq s &optional start end)
+(defun rontolisp::%io-read-sequence (seq s start end)
   (rontolisp::%read-sequence-future seq s start end))
 
-(defun rontolisp::%io-write-sequence (seq s &optional start end)
-  (let ((a (if start start 0)))
-    (let ((e (rontolisp::%sock-entry s)))
-      (if e
-          (let ((octets
-                 (rontolisp::%sock-seq-octets seq a (if end end (length seq)))))
-            (rontolisp::%sock-write-octets e octets "write-sequence")
-            (if (stringp seq) (rontolisp::%sock-track-line e octets))
-            seq)
-          (rontolisp::%write-sequence-raw seq s :start a :end end)))))
+(defun rontolisp::%io-write-sequence (seq s start end)
+  (let ((e (rontolisp::%sock-entry s)))
+    (if e
+        (let ((octets
+               (rontolisp::%sock-seq-octets seq start
+                                            (if end end (length seq)))))
+          (rontolisp::%sock-write-octets e octets "write-sequence")
+          (if (stringp seq) (rontolisp::%sock-track-line e octets))
+          seq)
+        (rontolisp::%write-sequence-raw seq s :start start :end end))))
 
 (defun rontolisp::%io-write-line (s &optional stream)
   (let ((e (rontolisp::%sock-entry stream)))

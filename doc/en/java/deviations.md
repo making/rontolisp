@@ -1599,11 +1599,11 @@ the default zone is not looked at.
 
 **A `SimpleDateFormat`'s numbers are its own.** They are written and read as the format's
 number format does as it is made (an integer format of no grouping, digits of any script
-read), but that a number read is a minus and digits alone: a JDK's also reads `NaN`, `∞`
-and an exponent there (`1E3` as 1000). `setNumberFormat` is refused by name, and changes to
-the format `getNumberFormat` answers are not followed. The protected `numberFormat` is set once the program calls
-`getNumberFormat` somewhere. The words are the symbols': a calendar of the program's own
-is not asked for its `getDisplayName`.
+read), except that a number read is a minus sign and digits alone: a JDK's also reads
+`NaN`, `∞` and an exponent there (`1E3` as 1000). `setNumberFormat` is refused by name, and
+changes to the format `getNumberFormat` answers are not followed. The protected
+`numberFormat` is set once the program calls `getNumberFormat` somewhere. The words are the
+symbols': a calendar of the program's own is not asked for its `getDisplayName`.
 
 **Not there in a date format**, refused by name: a week year read (the letter `Y`; it is
 written, from the year 1 on), `DateFormatSymbols.getZoneStrings` and `setZoneStrings`;

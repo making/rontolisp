@@ -90,6 +90,20 @@ class LispPreludeLibraryTest {
 			String source = LispPreludeLibrary.formsFor(lookup).stream().map(LispVal::print).reduce("", String::concat);
 			assertThat(source).as(lookup).contains("(GETHASH ").doesNotContain("%SPLIT-PACKED", "(DOLIST ");
 		}
+		// A walk of one package does not bring the walk of all of them, which reads every
+		// row of the table.
+		for (String one : List.of("(do-external-symbols (s :p) (print s))",
+				"(print (loop :for s :being :the :symbols :of :p :collect s))")) {
+			assertThat(splicedNames(one)).as(one)
+				.contains(am.ik.rontolisp.LispNames.DO_SYMBOLS_LIST_INTERNAL)
+				.doesNotContain(am.ik.rontolisp.LispNames.PACKAGE_SYMBOLS_WHERE_INTERNAL);
+		}
+		for (String all : List.of("(do-all-symbols (s) (print s))", "(print (apropos-list \"X\"))",
+				"(print (find-all-symbols 'x))")) {
+			assertThat(splicedNames(all)).as(all)
+				.contains(am.ik.rontolisp.LispNames.DO_SYMBOLS_LIST_INTERNAL,
+						am.ik.rontolisp.LispNames.PACKAGE_SYMBOLS_WHERE_INTERNAL);
+		}
 	}
 
 	// %read-from-string-full is read-from-string's whole lambda list: a call passing
@@ -800,7 +814,7 @@ class LispPreludeLibraryTest {
 				(defun l (x) (let ((*print-readably* t)) (print x)))
 				(defun m (x) (format x :fill-pointer t "~a" 1))
 				(defun n (x) (list #'write-to-string))
-				(defun o (s o) (print-unreadable-object (s o) (princ 1 s)))
+				(defun o (s o) (print-unreadable-object (s o :type s) (princ 1 s)))
 				(print '(setf z))
 				""";
 		List<String> entries = List.of(am.ik.rontolisp.LispNames.OPERATOR_FUNCTION_INTERNAL,
@@ -823,7 +837,8 @@ class LispPreludeLibraryTest {
 				am.ik.rontolisp.LispNames.PACKAGE_ITERATOR_ENTRIES_INTERNAL,
 				am.ik.rontolisp.LispNames.DO_SYMBOLS_LIST_INTERNAL,
 				am.ik.rontolisp.LispNames.MAKE_BROADCAST_STREAM_INTERNAL,
-				am.ik.rontolisp.LispNames.DESCRIBE_OBJECT_DEFAULT_INTERNAL);
+				am.ik.rontolisp.LispNames.DESCRIBE_OBJECT_DEFAULT_INTERNAL,
+				am.ik.rontolisp.LispNames.PRINTED_TYPE_NAME_INTERNAL);
 		for (boolean canonical : List.of(true, false)) {
 			List<LispVal> before = forms(first, canonical);
 			List<LispVal> after = forms(second, canonical);
