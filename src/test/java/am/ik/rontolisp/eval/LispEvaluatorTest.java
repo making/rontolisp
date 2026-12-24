@@ -5353,7 +5353,7 @@ class LispEvaluatorTest {
 		// A present indicator whose value is nil beats the default.
 		assertThat(eval("(getf '(:a nil) :a :fallback)")).isSameAs(LispNil.INSTANCE);
 		// getf is a FUNCTION, so the default is evaluated either way -- hit or miss.
-		// (The compile paths must agree: the expansion binds it in the do init list.)
+		// (The compile paths must agree: the expansion binds it in front of the scan.)
 		assertThat(eval("(let ((n 0)) (getf '(:a 1) :a (setq n 1)) n)").print()).isEqualTo("1");
 		assertThat(eval("(let ((n 0)) (getf '(:a 1) :b (setq n 1)) n)").print()).isEqualTo("1");
 		assertThat(eval("(funcall #'getf '(:x 10) :y :none)").print()).isEqualTo(":NONE");
@@ -14217,12 +14217,12 @@ class LispEvaluatorTest {
 			.isEqualTo(am.ik.rontolisp.HandlersRunOnceFixture.EXPECTED);
 	}
 
-	// The twins: JvmLispCompilerTest#remfPastTheFirstKeyComparesWithEq and
-	// WasmLispCompilerIntegrationTest#remfPastTheFirstKeyComparesWithEq.
+	// The twins: JvmLispCompilerTest#propertyListOperatorsAnswerAlike and
+	// WasmLispCompilerIntegrationTest#propertyListOperatorsAnswerAlike.
 	@Test
-	void remfPastTheFirstKeyComparesWithEq() {
-		assertThat(printedLines(am.ik.rontolisp.RemfIndicatorFixture.SOURCE))
-			.isEqualTo(am.ik.rontolisp.RemfIndicatorFixture.EXPECTED);
+	void propertyListOperatorsAnswerAlike() {
+		assertThat(printedLines(am.ik.rontolisp.PropertyListFixture.SOURCE))
+			.isEqualTo(am.ik.rontolisp.PropertyListFixture.EXPECTED);
 	}
 
 	@Test

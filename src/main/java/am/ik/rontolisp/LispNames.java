@@ -4674,6 +4674,12 @@ public final class LispNames {
 	public static final String COPY_LIST_RUNTIME = "%COPY-LIST-RUNTIME";
 
 	/**
+	 * The {@code %getf-runtime} internal helper: the scan of a {@code getf} as one defun,
+	 * which the sites of the wasm-GC backend that do not write the loop themselves call.
+	 */
+	public static final String GETF_RUNTIME = "%GETF-RUNTIME";
+
+	/**
 	 * The {@code %position-runtime} internal helper: the shared scan a {@code position}
 	 * or {@code find} site with no {@code :test}, {@code :test-not} or {@code :key} calls
 	 * on a compile path,

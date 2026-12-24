@@ -33447,10 +33447,20 @@ cases:
   - name: getf
     source: |
       (print (getf '(:a 1 :b 2) :b)) (print (getf '(:a 1) :x)) (print (funcall #'getf '(:x 10 :y 20) :y))
+      ;; The first key that is the indicator, never a value.
+      (print (list (getf '(nil 7) nil 'd) (getf '(:a :b :b 2) :b 'd) (getf '(:a 1 :a 2) :a 'd)
+                   (getf (list "a" 1) (copy-seq "a") 'd)))
+      ;; The list is read as far as the key it finds; a tail that is no list is a type-error.
+      (defun ci-getf-read (plist key)
+        (list (handler-case (getf plist key 'd) (type-error (e) (list 'type-error (type-error-datum e))))
+              (handler-case (funcall #'getf plist key 'd) (type-error () 'type-error))))
+      (print (append (ci-getf-read '(:a 1 . :b) :a) (ci-getf-read '(:a 1 . :b) :b) (ci-getf-read 5 :a)))
     expected: |
       2
       NIL
       20
+      (7 2 1 D)
+      (1 1 (TYPE-ERROR :B) TYPE-ERROR (TYPE-ERROR 5) TYPE-ERROR)
   - name: remove-duplicates
     source: |
       (print (remove-duplicates '(1 2 1 3))) (print (remove-duplicates '(1 2 3))) (print (funcall #'remove-duplicates '(a b a a c)))
@@ -35820,6 +35830,14 @@ cases:
       (terpri)
       (let ((n 0)) (getf '(:a 1) :b (setq n 1)) (princ n))
       (terpri)
+      ;; A (return) in an argument leaves the program's block.
+      (princ (block nil (list (getf '(:a 1) :b (return :left)))))
+      (terpri)
+      ;; As a place: its subforms once and in order, the default too, then the value.
+      (let ((i 0) (v (vector nil (list :a 1))))
+        (setf (getf (aref v (incf i)) :b (incf i)) (incf i 10))
+        (princ (list i v)))
+      (terpri)
       (princ (rassoc-if #'consp '((1 . 2) (3 4 . 5))))
       (terpri)
       (princ (funcall #'rassoc-if #'consp '((1 . 2) (3 4 . 5))))
@@ -35831,6 +35849,8 @@ cases:
       NONE
       1
       1
+      LEFT
+      (12 #(NIL (B 12 A 1)))
       (3 4 . 5)
       (3 4 . 5)
   - name: string-trim-list-character-bag
