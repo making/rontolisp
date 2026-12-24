@@ -436,7 +436,9 @@ class JvmLispCompilerTest {
 	@Test
 	void compileTypeOfAndTypepAnswerTheCompoundArraySpecifier() throws Exception {
 		// The JVM half of the array type lattice: type-of builds the compound specifier
-		// and the compound specifier is testable. Same program, same answers, as
+		// and the compound specifier is testable. The program names no hash operation,
+		// so the class carries no hash-table runtime for type-of's class test to call.
+		// Same program, same answers, as
 		// LispEvaluatorTest#evalTypeOfAndTypepAnswerTheCompoundArraySpecifier and
 		// WasmLispCompilerIntegrationTest#typeOfAndTypepAnswerTheCompoundArraySpecifier.
 		assertThat(compileAndRun("""
@@ -448,7 +450,10 @@ class JvmLispCompilerTest {
 				             (type-of (make-array 4 :element-type '(unsigned-byte 8)))
 				             (type-of (make-array 4 :fill-pointer 0))
 				             (type-of (make-array 4 :adjustable t))
-				             (type-of "abc")))
+				             (type-of "abc")
+				             (type-of (list 1 2))
+				             (type-of #'car)
+				             (type-of (lambda (x) x))))
 				(print (list (typep (make-array '(2 2) :element-type 'single-float) '(simple-array single-float (2 2)))
 				             (typep (make-array '(2 2) :element-type 'single-float) '(simple-array single-float (2 3)))
 				             (typep (make-array 4) '(simple-vector 4))
@@ -463,7 +468,7 @@ class JvmLispCompilerTest {
 				(print (eq (array-element-type (make-array 4)) t))
 				""")).isEqualTo("((SIMPLE-VECTOR 4) (SIMPLE-ARRAY T (2 3)) (SIMPLE-ARRAY T NIL)"
 				+ " (SIMPLE-ARRAY SINGLE-FLOAT (4)) (SIMPLE-ARRAY DOUBLE-FLOAT (2 2))"
-				+ " (SIMPLE-ARRAY (UNSIGNED-BYTE 8) (4)) (VECTOR T 4) (VECTOR T 4) STRING)"
+				+ " (SIMPLE-ARRAY (UNSIGNED-BYTE 8) (4)) (VECTOR T 4) (VECTOR T 4) STRING CONS FUNCTION FUNCTION)"
 				+ "\n(T NIL T NIL T NIL T T NIL T NIL)\nT");
 	}
 
@@ -3944,6 +3949,12 @@ class JvmLispCompilerTest {
 				""")).isEqualTo("#<function CAR>\n" + "T\n" + "#<function RRD-ADD>\n" + "5\n" + "T\n"
 				+ "#<function RRD-MUL>\n" + "6\n" + "T\n" + "#<function RRD-SUB>\n" + "2\n" + "T\n"
 				+ "#<function RRD-DIV>\n" + "2\n" + "\"#<function CAR>\"\n" + "7\n" + "81\n" + "81");
+		// No form of this one says an instance can exist, and the compile runtime it
+		// brings builds one: the compile runs again with the instance gate open.
+		assertThat(compileAndRun("""
+				(defun rrd-run (code) (funcall (coerce `(lambda () ,@code) 'function)))
+				(print (rrd-run '((+ 1 1))))
+				""")).isEqualTo("2");
 	}
 
 	@Test

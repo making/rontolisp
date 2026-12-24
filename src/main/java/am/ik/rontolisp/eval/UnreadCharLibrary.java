@@ -5,7 +5,9 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import am.ik.rontolisp.LispCons;
@@ -97,6 +99,75 @@ public final class UnreadCharLibrary {
 	 */
 	private static final String HOST_PUSHBACK = PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG,
 			"%UNREAD-CHAR-TAKE");
+
+	/**
+	 * The pushback defuns a rewritten call site names, each to the operator it stands for
+	 * and the number of arguments the rewrite hands it.
+	 */
+	private static final Map<String, Map.Entry<String, Integer>> HELPER_OPERATORS = helperOperators();
+
+	private static Map<String, Map.Entry<String, Integer>> helperOperators() {
+		Map<String, Map.Entry<String, Integer>> table = new LinkedHashMap<>();
+		table.put(READ_CHAR, Map.entry(LispNames.READ_CHAR, 3));
+		table.put(PEEK_CHAR, Map.entry(LispNames.PEEK_CHAR, 4));
+		table.put(READ_LINE, Map.entry(LispNames.READ_LINE, 3));
+		table.put(PUSH, Map.entry(LispNames.UNREAD_CHAR, 2));
+		table.put(LISTEN, Map.entry(LispNames.LISTEN, 1));
+		table.put(FILE_POSITION, Map.entry(LispNames.FILE_POSITION, 1));
+		table.put(FILE_POSITION_SET, Map.entry(LispNames.FILE_POSITION, 2));
+		Map<String, Map.Entry<String, Integer>> qualified = new LinkedHashMap<>();
+		table.forEach((helper, operator) -> qualified
+			.put(PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG, helper), operator));
+		return qualified;
+	}
+
+	/**
+	 * Whether the name is a pushback defun a rewritten call site names.
+	 * @param name a resolved function name
+	 * @return whether it is one
+	 */
+	public static boolean isHelper(String name) {
+		return HELPER_OPERATORS.containsKey(name);
+	}
+
+	/**
+	 * Whether the top-level form is this library's definition of such a defun: the
+	 * compiled backends' alone, as the interpreter's is {@link #interpreterForms}. Only a
+	 * program read back ({@code --dump-ir}) shows the interpreter one, and keeps it from
+	 * it ({@link LispPreludeLibrary#compiledBackendsOwn}). By name: the names are the
+	 * implementation's, which no program defines.
+	 * @param form a top-level form
+	 * @return whether it is one
+	 */
+	public static boolean definesHelper(LispVal form) {
+		return form instanceof LispCons defun && defun.car() instanceof LispSymbol op
+				&& LispNames.DEFUN.equals(op.name()) && defun.cdr() instanceof LispCons rest
+				&& rest.car() instanceof LispSymbol name && isHelper(name.name());
+	}
+
+	/**
+	 * The pushback defuns as the interpreter defines them: each is the operator it stands
+	 * for, called with what it was handed. The interpreter's built-ins park the character
+	 * themselves and check their stream where they are called, so the library's own
+	 * bodies, run there, counted a parked character twice in {@code file-position} and
+	 * parked one on a closed stream. The interpreter meets these names only in a program
+	 * a compile's front end rewrote, read back.
+	 * @return the definitions
+	 */
+	static List<LispVal> interpreterForms() {
+		List<LispVal> definitions = new ArrayList<>();
+		HELPER_OPERATORS.forEach((helper, operator) -> {
+			List<LispVal> parameters = new ArrayList<>();
+			for (int i = 0; i < operator.getValue(); i++) {
+				parameters.add(new LispSymbol("%UNREAD-ARGUMENT-" + i));
+			}
+			List<LispVal> call = new ArrayList<>(List.of(new LispSymbol(operator.getKey())));
+			call.addAll(parameters);
+			definitions.add(listOf(new LispSymbol(LispNames.DEFUN), new LispSymbol(helper),
+					listOf(parameters.toArray(LispVal[]::new)), listOf(call.toArray(LispVal[]::new))));
+		});
+		return definitions;
+	}
 
 	/**
 	 * Returns the parsed pushback definitions. Parsed once and cached.

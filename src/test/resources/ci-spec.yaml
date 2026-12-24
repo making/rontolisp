@@ -21190,17 +21190,6 @@ cases:
       "x=5 y=7"
       to-stdout ok
       "\"q\""
-  - name: coerce-a-computed-lambda-expression-to-function
-    source: |
-      ;; (coerce <lambda expression> 'function) is compile nil's result when the
-      ;; expression is built at run time (lisp-unit's run-code), not only for a literal.
-      (defun run-code (code) (funcall (coerce `(lambda () ,@code) 'function)))
-      (print (run-code '((+ 1 1))))
-      (defun make-adder (n) (coerce (list 'lambda '(x) (list '+ 'x n)) 'function))
-      (print (funcall (make-adder 5) 10))
-    expected: |
-      2
-      15
   - name: runtime-resolved-designators-are-function-values
     sbcl: 'implementation-dependent: #<...> printing of a function'
     source: |
@@ -23464,7 +23453,9 @@ cases:
                    (eq (class-of (make-fcm-node :value 1)) (find-class 'fcm-node))
                    (eq (class-of 42) (find-class 'integer))
                    (class-name (class-of (make-fcm-node)))
-                   (class-name (find-class 'string))))
+                   (class-name (find-class 'string))
+                   (mapcar (lambda (f) (eq (class-of f) (find-class 'function)))
+                           (list #'car (lambda (x) x)))))
       (print (class-of 42))
       ;; The built-in class lattice: find-class answers for its INTERIOR too
       ;; (array/vector/bit-vector, number/real/rational, sequence/list,
@@ -23551,7 +23542,7 @@ cases:
       NIL
       :SIGNALED
       (TYPE-ERROR ERROR)
-      (T T T FCM-NODE STRING)
+      (T T T FCM-NODE STRING (T T))
       #<BUILT-IN-CLASS :NAME INTEGER :DIRECT-SUPERCLASSES NIL :DIRECT-SLOTS NIL :EFFECTIVE-SLOTS NIL :FINALIZED-P T>
       ((ARRAY VECTOR BIT-VECTOR NUMBER REAL RATIONAL SEQUENCE LIST STRUCTURE-OBJECT BUILT-IN-CLASS) T NIL T T)
       (VECTOR ARRAY STRING STRING T (SIMPLE-VECTOR 3))
@@ -41341,6 +41332,19 @@ standalone:
       3
       OUTER
       ERR
+  - name: coerce-a-computed-lambda-expression-to-function
+    source: |
+      ;; (coerce <lambda expression> 'function) is compile nil's result when the
+      ;; expression is built at run time (lisp-unit's run-code), not only for a literal.
+      ;; Standalone: no form here says the program can hold an instance, which the
+      ;; compile runtime it brings builds.
+      (defun run-code (code) (funcall (coerce `(lambda () ,@code) 'function)))
+      (print (run-code '((+ 1 1))))
+      (defun make-adder (n) (coerce (list 'lambda '(x) (list '+ 'x n)) 'function))
+      (print (funcall (make-adder 5) 10))
+    stdout: |
+      2
+      15
   - name: eval-reaches-a-gated-operator-its-forms-spell
     source: |
       ;; Standalone: the corpus reads forms at run time, which references them all.
@@ -42394,7 +42398,10 @@ standalone:
                    (type-of (make-array 4 :element-type '(unsigned-byte 8)))
                    (type-of (make-array 4 :fill-pointer 0))
                    (type-of (make-array 4 :adjustable t))
-                   (type-of "abc")))
+                   (type-of "abc")
+                   (type-of (list 1 2))
+                   (type-of #'car)
+                   (type-of (lambda (x) x))))
       (print (list (typep (make-array '(2 2) :element-type 'single-float) '(simple-array single-float (2 2)))
                    (typep (make-array '(2 2) :element-type 'single-float) '(simple-array single-float (2 3)))
                    (typep (make-array 4) '(simple-vector 4))
@@ -42408,7 +42415,7 @@ standalone:
                    (typep (make-array 4) '(vector (unsigned-byte 8)))))
       (print (eq (array-element-type (make-array 4)) t))
     stdout: |
-      ((SIMPLE-VECTOR 4) (SIMPLE-ARRAY T (2 3)) (SIMPLE-ARRAY T NIL) (SIMPLE-ARRAY SINGLE-FLOAT (4)) (SIMPLE-ARRAY DOUBLE-FLOAT (2 2)) (SIMPLE-ARRAY (UNSIGNED-BYTE 8) (4)) (VECTOR T 4) (VECTOR T 4) STRING)
+      ((SIMPLE-VECTOR 4) (SIMPLE-ARRAY T (2 3)) (SIMPLE-ARRAY T NIL) (SIMPLE-ARRAY SINGLE-FLOAT (4)) (SIMPLE-ARRAY DOUBLE-FLOAT (2 2)) (SIMPLE-ARRAY (UNSIGNED-BYTE 8) (4)) (VECTOR T 4) (VECTOR T 4) STRING CONS FUNCTION FUNCTION)
       (T NIL T NIL T NIL T T NIL T NIL)
       T
   - name: computed-compound-type-specifier

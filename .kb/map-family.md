@@ -104,7 +104,9 @@ mutable string has already. Those 21 and a Spring Worker, raw / `gzip -9`:
 | hello-servlet | 212,779 / 101,231 | 212,020 / 101,383 |
 | hello-mvcfn-spring's Worker | 652,898 / 394,758 | 651,906 / 394,665 |
 
-The other fourteen are 476-2,115 B smaller raw; hello-servlet's is the one `gzip` that grew.
+The other fourteen are 476-2,115 B smaller raw; hello-servlet's is the one `gzip` that grew. Of the
+report's other 18, httpbin-ningle's Worker is 2,854 B smaller, the four `--optimize=off` modules
+4,118-4,513, and the rest are the same raw size.
 
 Small programs lose more: `(concatenate 'string "Hello, " x)` alone 8,120 -> 6,079, `(reverse s)`
 9,455 -> 7,138, `(coerce l 'string)` 7,728 -> 4,725. Of 54 of them two grew: `(map 'string f l)` under

@@ -60,6 +60,7 @@ import am.ik.rontolisp.compiler.DesignatorSpellings;
 import am.ik.rontolisp.compiler.FreeVarAnalyzer;
 import am.ik.rontolisp.compiler.FunctionNameUses;
 import am.ik.rontolisp.compiler.GlobalVarCollector;
+import am.ik.rontolisp.compiler.InstanceGateRefusal;
 import am.ik.rontolisp.compiler.LispCompiler;
 import am.ik.rontolisp.compiler.NestedDefunNamespace;
 import am.ik.rontolisp.compiler.NestedDefunRedefinition;
@@ -568,6 +569,12 @@ public final class JvmLispCompiler implements LispCompiler {
 	 * against, whose stream a fragment's {@code fresh-line} may ask.
 	 */
 	private static final String GROUP_LINE_STARTS = "line-starts";
+
+	/**
+	 * The instance representation: forced on when the attempt reached a construction the
+	 * source scan did not predict ({@link InstanceGateRefusal}).
+	 */
+	private static final String GROUP_INSTANCES = "instances";
 
 	/**
 	 * The operators whose lowering calls the embedded reader ({@code _readFromString}):
@@ -1333,6 +1340,14 @@ public final class JvmLispCompiler implements LispCompiler {
 				}
 			}
 			catch (RuntimeException ex) {
+				String unforeseen = InstanceGateRefusal.tagOf(ex);
+				if (unforeseen != null && forced.add(GROUP_INSTANCES)) {
+					CompileWarnings.discardAttempt();
+					if (Boolean.getBoolean("rontolisp.debug.gate")) {
+						System.err.println("[gate] underpredicted=[" + GROUP_INSTANCES + "] unresolved=" + unforeseen);
+					}
+					continue;
+				}
 				if (!this.readsUndefined && !this.dynamic && UndefinedVariableRefusal.isCause(ex)) {
 					// A read of a name nothing defines: again, with each such name a
 					// global that signals unbound-variable when read.
@@ -1563,7 +1578,7 @@ public final class JvmLispCompiler implements LispCompiler {
 		// instances. Restart mode forces it on: the signal hook synthesizes simple-*
 		// instances for plain string signals.
 		boolean mayUseInstances = LispMacroExpander.mayCreateInstances(program, closRegistry) || restartMode
-				|| linksMode(JvmLinkage.Mode.INSTANCES);
+				|| linksMode(JvmLinkage.Mode.INSTANCES) || forcedGroups.contains(GROUP_INSTANCES);
 		// Whether a handler landing pad exists -- the gate for a %program-error signal
 		// carrying its program-error INSTANCE (LispMacroExpander.lowerProgramError).
 		// Decided on the same snapshot as the instance gate, which a pad forces on.
