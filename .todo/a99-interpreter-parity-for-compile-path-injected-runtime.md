@@ -10,8 +10,11 @@ where a spliced definition replaces an interpreter native, where the dump does n
 the program held, or where the dump's own lowering expands without the program around it.
 
 Corpus run (the acceptance run; method in `.kb/ir-dump.md`, "Round trip, measured
-2026-12-24"): ci-spec's 1,430 cases as one program, `.class` dump, 17,132 forms, read with
-`t`/`nil` as each package reads them: **290 -> 87 failing forms, 91 -> 19 cases differing**.
+2026-12-24", harness and commands in
+`.todo/artefacts/a99-interpreter-parity-for-compile-path-injected-runtime/`): ci-spec's 1,430
+cases as one program, `.class` dump, 17,132 forms, read with `t`/`nil` as each package reads
+them: **290 -> 87 failing forms, 91 -> 19 cases differing** (the same 87 and 19 over the
+1,429 cases and 17,144 forms of the spec merged since).
 Step by step (read with `t`/`nil` as `cl`'s everywhere):
 
 | | failing forms | cases differing |
@@ -81,8 +84,11 @@ Step by step (read with `t`/`nil` as `cl`'s everywhere):
   as a `defmethod` specializer: 33 forms do not read. The corpus dump compiles on no backend.
 - A readtable changed at the top level: the dump is standard syntax, the switching forms stay.
 - `make-load-form` (a `%class-MLF-PKG::SPOT` tag as data in a package section), a symbol the
-  program only read (`an-enumeration-sees-...`), the empty name printed `||` for
-  `COMMON-LISP-USER::||`, `a-run-time-read-interns-in-the-current-package` (one value).
+  program only read (`an-enumeration-sees-...`), a symbol printed `||` or `|a:b|` for
+  `COMMON-LISP-USER::||` and `COMMON-LISP-USER::|a:b|` (two cases),
+  `a-run-time-read-interns-in-the-current-package` (one value),
+  `setf-macro-function-at-run-time` (`setf MACRO-FUNCTION expects a function, got NIL`; the
+  JVM `The function CW-FIRST is undefined`).
 
 ## Tests
 

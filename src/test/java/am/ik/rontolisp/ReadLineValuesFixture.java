@@ -36,6 +36,8 @@ public final class ReadLineValuesFixture {
 				(print (with-input-from-string (s "w") (multiple-value-list (funcall #'read-line s))))
 				(print (with-input-from-string (s "u") (multiple-value-list (funcall #'read-line s nil :x))))
 				(print (with-input-from-string (s "") (multiple-value-list (funcall #'read-line s nil :x))))
+				(print (with-input-from-string (s "")
+				         (handler-case (funcall #'read-line s t) (end-of-file () :value-signalled))))
 				(print (handler-case (multiple-value-list (read-line (make-string-input-stream "") t))
 				         (end-of-file () :signalled)))
 				(let ((e nil))
@@ -59,8 +61,8 @@ public final class ReadLineValuesFixture {
 	/** What {@link #program} prints (SBCL's answers). */
 	public static final String EXPECTED = String.join("\n", "(\"ab\" NIL)", "(\"cd\" T)", "(:EOF T)", "(NIL T)",
 			"(\"x\" NIL)", "(\"y\" T)", "(:E T)", "(\"\" NIL)", "T", "(\"w\" T)", "(\"v\" NIL)", "(\"w\" T)",
-			"(\"u\" T)", "(:X T)", ":SIGNALLED", "(:C T)", "(\"l1\" NIL)", "(\"l2\" NIL)", "(\"l3\" T)", "(\"y\" T)",
-			"\"k\"", "(\"f1\" NIL)", "(\"f2\" T)", "(:EOF T)");
+			"(\"u\" T)", "(:X T)", ":VALUE-SIGNALLED", ":SIGNALLED", "(:C T)", "(\"l1\" NIL)", "(\"l2\" NIL)",
+			"(\"l3\" T)", "(\"y\" T)", "\"k\"", "(\"f1\" NIL)", "(\"f2\" T)", "(:EOF T)");
 
 	/**
 	 * The positioned and the bidirectional file stream kinds a program that asks

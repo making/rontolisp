@@ -8,6 +8,7 @@ import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.compiler.AssignedVariables;
 import am.ik.rontolisp.compiler.DeclaredArrayTypes;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.wasm.Instruction;
@@ -27,8 +28,8 @@ import am.ik.wasm.Instruction;
  * the first access -- but for {@code nil}, which the cast lets through, so that an access
  * answers it as it did (a trap, or the rank check's report). A view is kept by the
  * parameter's own slot, so a binding that shadows the name has none, and only while the
- * body never assigns the variable itself ({@link WasmCountedLoopCompiler#rebindsName}): a
- * store through {@code aref} or a struct accessor writes the vector, never the variable a
+ * body never assigns the variable itself ({@link AssignedVariables#assigns}): a store
+ * through {@code aref} or a struct accessor writes the vector, never the variable a
  * declaration pins to it.
  *
  * <p>
@@ -70,7 +71,7 @@ final class WasmPackedViews {
 			if (pin == null || slot == null || pin.orNull() || !pin.provesRepresentation()
 					|| pin.kind().packedIntWidth() == 0 || ctx.boxedVars.contains(name)
 					|| ctx.specialVars.contains(name) || accesses(body, name, ctx) < MIN_ACCESSES
-					|| WasmCountedLoopCompiler.rebindsName(body, name)) {
+					|| AssignedVariables.assigns(body, name)) {
 				continue;
 			}
 			int type = WasmArrayCompiler.intArrType(pin.kind().packedIntWidth());

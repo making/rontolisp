@@ -654,6 +654,17 @@ ns per iteration, wasmtime / V8:
 ## cerror, signal-operator function values, runtime type dispatch
 - `cerror` has TWO lowerings on the restart-mode gate: outside it `(error datum args...)` (nothing
   could invoke `continue`); in restart mode the REAL `(restart-case (error ...) (continue () ...))`.
+  **`expandCerror` answers that `error` call unexpanded, for the backend's own `error` arm**: expanded
+  anywhere else it loses what the interpreter's arm adds (the run-time dispatch, the WIT load), and a
+  computed name, `nil` or `5` is signalled raw, past every clause but `t`. The corpus is one restart-mode
+  program and cannot show it: `ComputedConditionTypeReportFixture`,
+  `LispEvaluatorTest#witErrorIsUsableAsAConditionClassWithoutAnyWitImport`.
+- **`cerror` is a function: its control is evaluated first, in both modes, and every scan reads it as
+  an argument.** Outside restart mode only a constant one is dropped, else `(progn control (error
+  ...))`: a call there costs 36 B on wasm-GC and 112 B on the class, a variable 0 and 2. A scan that
+  skips it breaks the compiled three alone: `conditionNarrowing` loses the report of a class only the
+  control makes (`#<DIVISION-BY-ZERO ...>`), `collectDesignatableNames` a computed name only the
+  control spells (a `type-error`). Rows in `LispMacroExpanderTest`.
 - **A report over format arguments is a function**: `with-simple-restart`'s `:report (lambda (s)
   (format s control args...))`, arguments evaluated when it prints (CLHS, SBCL); `cerror`'s over
   temporaries the `error` call assigns, so error and report see one evaluation and the datum stays as
@@ -679,7 +690,9 @@ ns per iteration, wasmtime / V8:
 - **The dispatch is narrowed to the classes a datum can name (`runtimeDesignatedClasses`)**. A program
   calling `intern`, `find-symbol`, `read`, `read-from-string`, `type-of` or `class-name` reaches all its
   own classes; a seeded one it builds from a string and never spells is a `type-error` (the deviation
-  that buys this: a seeded class is 66 KB of helpers). `--dynamic` keeps every class.
+  that buys this: a seeded class is 66 KB of helpers). `--dynamic` keeps every class, and a program
+  whose `eval` runs forms it reads constructs every one ([eval-runtime.md](eval-runtime.md), "What a
+  form can reach").
 - **`(format nil ...)` and `(concatenate 'string ...)` take no dispatch** (`isKnownStringDatum`). A
   wasm-GC `error` outside EH mode with no class to name stays inline (`ObjectDatum.UNCHECKED`).
 - **Where the check sits**: the fallback's `%obj-is` over `condition`'s tags, once per operator
@@ -799,8 +812,7 @@ products -- that is why the gate is a separate surface scan.**
   interpreter re-expands per evaluation so later signals pick the hook up.
 - `FreeVarAnalyzer` expands all four macros; `expandHandlerBindForAnalysis` substitutes `t` for clause
   type tests.
-- Lite deviations (on the doc pages): `&optional` clause parameters take nil rather than their
-  default, no condition-restart association, restart records print as plain lists,
+- Lite deviations (on the doc pages): no condition-restart association, restart records print as plain lists,
   `:report`/`:interactive` rendered/run only by `rontolisp --swank`'s debugger ([swank.md](swank.md)).
 
 ### The correctable operators in restart mode

@@ -14,7 +14,6 @@ import java.util.Set;
 import java.util.function.IntPredicate;
 
 import am.ik.wasm.WasmCodeModel.BlockType;
-import am.ik.wasm.WasmCodeModel.FieldType;
 import am.ik.wasm.WasmCodeModel.FuncType;
 import am.ik.wasm.WasmCodeModel.Instr;
 import am.ik.wasm.WasmCodeModel.TypeDef;
@@ -610,7 +609,7 @@ public final class WasmOutliner {
 			int op = in.op;
 			if (op >= 0x45 && op <= 0xC4) {
 				pop(WasmCodeModel.numericPops(op));
-				push(numericResult(op));
+				push(WasmStackTypes.numericResult(op));
 				return true;
 			}
 			switch (op) {
@@ -732,7 +731,7 @@ public final class WasmOutliner {
 						return false;
 					}
 					pop(1);
-					push(unpacked(st.fields().get((int) in.b)));
+					push(WasmStackTypes.unpacked(st.fields().get((int) in.b)));
 				}
 				case 0x05 -> pop(2); // struct.set
 				case 0x06 -> { // array.new
@@ -752,7 +751,7 @@ public final class WasmOutliner {
 						return false;
 					}
 					pop(2);
-					push(unpacked(at.elem()));
+					push(WasmStackTypes.unpacked(at.elem()));
 				}
 				case 0x0E -> pop(3); // array.set
 				case 0x0F -> { // array.len
@@ -804,33 +803,6 @@ public final class WasmOutliner {
 				throw new IllegalStateException("a branch taking a reference to a label that takes nothing");
 			}
 			carry(values.subList(0, values.size() - 1));
-		}
-
-		private static ValType unpacked(FieldType field) {
-			int code = field.storage().code();
-			return code == 0x77 || code == 0x78 ? ValType.I32 : field.storage();
-		}
-
-		private static ValType numericResult(int op) {
-			if (op <= 0x78) {
-				return ValType.I32; // the tests and comparisons of every type, i32's
-									// arithmetic
-			}
-			if (op <= 0x8A) {
-				return ValType.I64;
-			}
-			if (op <= 0x98) {
-				return ValType.F32;
-			}
-			if (op <= 0xA6) {
-				return ValType.F64;
-			}
-			return switch (op) {
-				case 0xA7, 0xA8, 0xA9, 0xAA, 0xAB, 0xBC, 0xC0, 0xC1 -> ValType.I32;
-				case 0xAC, 0xAD, 0xAE, 0xAF, 0xB0, 0xB1, 0xBD, 0xC2, 0xC3, 0xC4 -> ValType.I64;
-				case 0xB2, 0xB3, 0xB4, 0xB5, 0xB6, 0xBE -> ValType.F32;
-				default -> ValType.F64; // 0xB7-0xBB, 0xBF
-			};
 		}
 
 	}
@@ -1333,7 +1305,7 @@ public final class WasmOutliner {
 	 * itself has its own. Tarjan's algorithm, its recursion kept in arrays.
 	 * @param callees the functions each function names
 	 */
-	private static int[] components(int[][] callees) {
+	static int[] components(int[][] callees) {
 		int total = callees.length;
 		int[] index = new int[total];
 		int[] low = new int[total];
