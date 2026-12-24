@@ -48,7 +48,29 @@ $ rontolisp greeting.lisp --dump-ir
 フォームは、読み戻されるパッケージに合わせて出力されます。`cl`を use しないパッケージ、または
 `cl`の名前をシャドウするパッケージの`in-package`の下では、下げた結果の`if`がそのパッケージ自身の
 シンボルとして読まれます。そこではフォームを下げず、ソースが綴っていないもの——`nil`・`t`・
-バッククォートの`list`——を`cl:`修飾で出力します。
+バッククォートの`list`——を`cl:`修飾で出力します。`cl`の名前をそのまま読むパッケージでは、
+`cl:`修飾の名前は修飾なしの名前と同じシンボルなので、修飾を外してからフォームを下げます。
+`(cl:if a b c)`は`(IF A B C)`とダンプされます。
+
+引数が一つの`intern`と`find-symbol`は現在のパッケージを読みます。パッケージを切り替える
+プログラムでは、コンパイルが最初にその呼び出しを書き下します。IR の中の呼び出しはこの処理を
+通過したものです。プログラム自身の呼び出しのほか、ライブラリの呼び出しもあり、後者は現在の
+パッケージによらず決まったシンボルを指します。ダンプを読むコンパイルは、どちらもまだ書き下して
+いない呼び出しとして扱ってしまいます。そこで、こうした呼び出しを含むフォームは二度出力
+されます。`#-rontolisp-interpreter`の行は呼び出しの引数を`%home-spelling`で包んだもので、
+コンパイルはこれを IR にあった呼び出しとして読みます。`#+rontolisp-interpreter`の行は
+そのままの形で、インタプリタが読みます。
+
+```console
+$ cat names.lisp
+(defpackage :app (:use :cl))
+(in-package :app)
+(print (intern "X"))
+$ rontolisp names.lisp --dump-ir
+...
+#-rontolisp-interpreter (PRINT (IF (EQ *PACKAGE* :CL-USER) (INTERN (CL::%HOME-SPELLING "X")) (INTERN "X" *PACKAGE*)))
+#+rontolisp-interpreter (PRINT (IF (EQ *PACKAGE* :CL-USER) (INTERN "X") (INTERN "X" *PACKAGE*)))
+```
 
 接合された定義のうち、インタプリタが自前で実装している関数——自身のレジストリを操作する
 `make-package`などのパッケージ操作、`equalp`、プログラムがメソッドを定義した関数、

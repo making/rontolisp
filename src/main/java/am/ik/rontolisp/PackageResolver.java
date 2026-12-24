@@ -475,6 +475,35 @@ public final class PackageResolver {
 	}
 
 	/**
+	 * A form as its consumer's lowering reads it in a package that reads {@code cl}'s
+	 * names as {@code cl-user} does ({@link #readsClNamesAsClUserDoes}): a name
+	 * {@code cl} exports that the form spells with the package ({@code cl:if}, which a
+	 * pass writes so and a program may) is the bare one there, and {@code cl:nil} and
+	 * {@code cl:t} the constants. A lowering that runs ahead of resolution tells an
+	 * operator by its bare name: left qualified, a {@code cl:if} was a call to it of a
+	 * function it did not know, whose branches it did not read. A name of {@code cl}'s
+	 * that yields to a package's own ({@code while}) keeps its package: bare, it may be
+	 * the package's.
+	 * @param form the form
+	 * @return the form, rebuilt where a spelling changes
+	 */
+	public static LispVal bareClNames(LispVal form) {
+		return LispTrees.rewriteDatumSymbols(form, symbol -> {
+			PackageRegistry.QualifiedName name = symbol.qualifiedName();
+			if (name == null || !(LispNames.CL_PKG.equals(name.pkg()) || "COMMON-LISP".equals(name.pkg()))
+					|| !PackageRegistry.isStandardName(name.member())
+					|| PackageRegistry.isClExtensionName(name.member())) {
+				return symbol;
+			}
+			return switch (name.member()) {
+				case "NIL" -> LispNil.INSTANCE;
+				case "T" -> LispTrue.INSTANCE;
+				default -> new LispSymbol(name.member());
+			};
+		});
+	}
+
+	/**
 	 * A lowered form as it prints to be read back in a package of the program's own: an
 	 * implementation-internal name the lowering wrote into quoted data ({@code '%stream},
 	 * {@code '%readtable}) is spelled {@code cl::}, or the reader there reads the

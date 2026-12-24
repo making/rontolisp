@@ -49,7 +49,28 @@ one.
 A form is printed for the package it is read back in. Under an `in-package` of a package
 that does not use `cl`, or shadows one of its names, a lowering's `if` would be the package's
 own symbol: the form is not lowered there, and what the source did not spell -- `nil`, `t`,
-the `list` of a backquote -- prints `cl:`-qualified.
+the `list` of a backquote -- prints `cl:`-qualified. A package that reads `cl`'s names takes
+a `cl:`-qualified name for the bare one, and a form is lowered there with the name bare:
+`(cl:if a b c)` dumps as `(IF A B C)`.
+
+A one-argument `intern` or `find-symbol` reads the current package, and in a program that
+switches packages a compile spells that out ahead of everything else. The calls in its IR
+have been through that step: the program's own, and a library's, which names its symbol
+whatever package is current. A compile reading the dump would take each for a call not yet
+spelled out, so a form holding one prints twice -- behind `#-rontolisp-interpreter` with the
+call over `%home-spelling`, which a compile reads as the call the IR held, and behind
+`#+rontolisp-interpreter` as it stands, for the interpreter:
+
+```console
+$ cat names.lisp
+(defpackage :app (:use :cl))
+(in-package :app)
+(print (intern "X"))
+$ rontolisp names.lisp --dump-ir
+...
+#-rontolisp-interpreter (PRINT (IF (EQ *PACKAGE* :CL-USER) (INTERN (CL::%HOME-SPELLING "X")) (INTERN "X" *PACKAGE*)))
+#+rontolisp-interpreter (PRINT (IF (EQ *PACKAGE* :CL-USER) (INTERN "X") (INTERN "X" *PACKAGE*)))
+```
 
 A spliced definition of a function the interpreter implements itself -- `make-package` and
 the other package operators over its own registry, `equalp`, a function the program defines a

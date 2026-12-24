@@ -101,8 +101,9 @@ identity.
   `:external`, and a literal `(find-symbol "car")` would stop folding to NIL (ci-spec
   `mv-producer-function-return` / `symbol-runtime-api`). Why only the user program: the
   implementation's own Lisp uses 1-arg `intern` on CANONICAL spellings (`"PKG::MEMBER"`); a call
-  over `(%home-spelling text)` is that verbatim one wherever it stands and is left, which is
-  how a library definition read back from a dump keeps it (`.kb/ir-dump.md`). Still
+  over `(%home-spelling text)` is that verbatim one wherever it stands -- left, or the bare
+  call again over a literal -- which is how a call read back from a dump stays the one it was
+  (`.kb/ir-dump.md`). Still
   package-blind: a designator the pass cannot see (`(symbol-function 'intern)`, a symbol in a
   variable) and `eval`'d code. Pinned by ci-spec
   `intern-of-an-internal-name-is-the-read-symbol` (SBCL-checked). The runtime READ homes tokens the

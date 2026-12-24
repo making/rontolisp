@@ -25,14 +25,17 @@ import java.util.function.Predicate;
 import am.ik.maven.MavenResolver;
 import am.ik.maven.RemoteRepository;
 import am.ik.rontolisp.LispCons;
+import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.PackageResolver;
 import am.ik.rontolisp.RenderCycleGuard;
 import am.ik.rontolisp.Version;
 import am.ik.rontolisp.codegen.wasm.WasmReportLocations;
 import am.ik.rontolisp.compiler.CompileWarnings;
+import am.ik.rontolisp.compiler.CurrentPackageIntern;
 import am.ik.rontolisp.compiler.HostBoundary;
 import am.ik.rontolisp.compiler.HostGlueEmitter;
 import am.ik.rontolisp.compiler.OptimizeLevel;
@@ -1123,6 +1126,11 @@ public final class RontoLispCli {
 		List<LispVal> forms = SplicedComponentGroups.lower(LispMacroExpander.lowerLoadContextMarkers(ir.program()),
 				null);
 		List<Boolean> definesItsOwnClInternal = new PackageResolver().definesItsOwnClInternal(forms);
+		// A compile reading the dump reads a one-argument intern or find-symbol for the
+		// current package where the program switches packages (CurrentPackageIntern).
+		// The calls the dump holds are the ones that pass left or wrote, each naming its
+		// symbol whatever package is current, and say so to such a compile.
+		boolean verbatimCalls = CurrentPackageIntern.appliesTo(forms);
 		// The package each form is read back in, followed as a reader of the dump
 		// follows it: what the dump writes into a form -- its lowering's operators and
 		// names, a rewrite's nil -- is spelled for that package.
@@ -1163,9 +1171,11 @@ public final class RontoLispCli {
 				lowered = sections.spellingClNames(written);
 			}
 			else {
-				lowered = BuiltinMacroLowering.lower(written);
+				// Lowered as a consumer lowers it, after resolution: cl's names bare.
+				LispVal resolved = PackageResolver.bareClNames(written);
+				lowered = BuiltinMacroLowering.lower(resolved);
 				if (!sections.inClUser()) {
-					lowered = PackageResolver.qualifyingWrittenInternals(written, lowered);
+					lowered = PackageResolver.qualifyingWrittenInternals(resolved, lowered);
 				}
 			}
 			followPackage(sections, form);
@@ -1179,10 +1189,32 @@ public final class RontoLispCli {
 			}
 			boolean guarded = compiledBackendsOwn.test(form) || UnreadCharLibrary.definesHelper(form) || macroTable;
 			LispVal printed = ownPackage ? spellingFramedClUserNames(lowered) : lowered;
-			this.out.println((guarded ? NOT_THE_INTERPRETERS : "") + RenderCycleGuard.readBack(printed::print));
+			LispVal compiled = verbatimCalls ? CurrentPackageIntern.spellingVerbatimCalls(printed,
+					ownPackage ? HOME_SPELLING : BARE_HOME_SPELLING) : printed;
+			if (compiled == printed) {
+				this.out.println((guarded ? NOT_THE_INTERPRETERS : "") + RenderCycleGuard.readBack(printed::print));
+				continue;
+			}
+			// The form holds such a call: a compile reads it spelled verbatim, and the
+			// interpreter, whose own call reads the current package as the source's
+			// did, the form as it stands.
+			this.out.println(NOT_THE_INTERPRETERS + RenderCycleGuard.readBack(compiled::print));
+			if (!guarded) {
+				this.out.println(THE_INTERPRETERS + RenderCycleGuard.readBack(printed::print));
+			}
 		}
 		this.out.flush();
 	}
+
+	/**
+	 * The operator a {@code --dump-ir} spells a verbatim one-argument {@code intern} over
+	 * ({@link CurrentPackageIntern#spellingVerbatimCalls}), as {@code cl-user} reads it
+	 * and as any package does.
+	 */
+	private static final LispSymbol BARE_HOME_SPELLING = new LispSymbol(LispNames.HOME_SPELLING_INTERNAL);
+
+	private static final LispSymbol HOME_SPELLING = new LispSymbol(
+			PackageRegistry.qualifyInternal(LispNames.CL_PKG, LispNames.HOME_SPELLING_INTERNAL));
 
 	// A cl-user symbol whose name has no bare spelling -- the empty name, a name holding
 	// a

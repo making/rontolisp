@@ -31,8 +31,16 @@ import org.jspecify.annotations.Nullable;
  * macros) before any library is spliced: the implementation's own Lisp sources use the
  * one-argument form to intern a canonical spelling verbatim, and the lowerings synthesize
  * that form later still. A call over {@code (%home-spelling text)} is that verbatim one
- * wherever it stands, and is left as it is. A program that never leaves {@code cl-user}
- * is returned unchanged -- there the bare build is the answer.
+ * wherever it stands: over a literal it becomes the bare call again, which the lowerings
+ * fold as they fold the one they were handed, and over anything else it is left as it is.
+ * A program that never leaves {@code cl-user} is returned unchanged -- there the bare
+ * build is the answer.
+ *
+ * <p>
+ * So a program printed to be read back ({@code --dump-ir}) says which of its calls the
+ * pass has been over already: {@link #spellingVerbatimCalls} spells every one-argument
+ * call of a program the pass {@link #appliesTo applies to} over {@code %home-spelling},
+ * and a compile reading the print is handed the calls the first one was.
  */
 public final class CurrentPackageIntern {
 
@@ -53,7 +61,7 @@ public final class CurrentPackageIntern {
 	 * @return the rewritten forms, or {@code program} itself when nothing changes
 	 */
 	public static List<LispVal> rewrite(List<LispVal> program) {
-		if (!SymbolCensus.of(program).listsMember(LispNames.IN_PACKAGE) || !switchesPackage(program)) {
+		if (!appliesTo(program)) {
 			return program;
 		}
 		List<LispVal> out = new ArrayList<>(program.size());
@@ -64,6 +72,56 @@ public final class CurrentPackageIntern {
 			out.add(rewritten);
 		}
 		return changed ? out : program;
+	}
+
+	/**
+	 * Whether {@link #rewrite} reads a program's one-argument calls for the current
+	 * package: the program switches to a package other than {@code cl-user}.
+	 * @param program the top-level forms
+	 * @return whether the pass rewrites the program
+	 */
+	public static boolean appliesTo(List<LispVal> program) {
+		return SymbolCensus.of(program).listsMember(LispNames.IN_PACKAGE) && switchesPackage(program);
+	}
+
+	/**
+	 * A form of a program the pass has been over, as it prints to be read back by a
+	 * compile: every one-argument {@code intern} / {@code find-symbol} call it holds is
+	 * the verbatim one -- a library's, a lowering's, or the {@code cl-user} arm the pass
+	 * wrote -- and is spelled over {@code (%home-spelling name)}, which {@link #rewrite}
+	 * takes for that call. A call already so spelled, quoted data and a function object
+	 * of either operator stay as they are.
+	 * @param form the form
+	 * @param homeSpelling the operator's symbol, as the package the form is read back in
+	 * reads it
+	 * @return the form, rebuilt where a call is spelled
+	 */
+	public static LispVal spellingVerbatimCalls(LispVal form, LispSymbol homeSpelling) {
+		if (!(form instanceof LispCons cons)) {
+			return form;
+		}
+		if (cons.car() instanceof LispSymbol head && isClOperator(head, LispNames.QUOTE)) {
+			return form;
+		}
+		boolean verbatim = cons.car() instanceof LispSymbol head && isInternOperator(head)
+				&& cons.cdr() instanceof LispCons arg && arg.cdr() instanceof LispNil && !isHomeSpelling(arg.car());
+		List<LispVal> elements = new ArrayList<>();
+		boolean changed = verbatim;
+		LispVal node = cons;
+		while (node instanceof LispCons cell) {
+			LispVal element = spellingVerbatimCalls(cell.car(), homeSpelling);
+			changed |= element != cell.car();
+			elements.add(verbatim && elements.size() == 1 ? list(homeSpelling, element) : element);
+			node = cell.cdr();
+		}
+		if (!changed) {
+			return form;
+		}
+		LispVal result = node;
+		for (int i = elements.size() - 1; i >= 0; i--) {
+			result = new LispCons(elements.get(i), result);
+		}
+		return result;
 	}
 
 	private static boolean switchesPackage(List<LispVal> program) {
@@ -117,9 +175,17 @@ public final class CurrentPackageIntern {
 			if (isClOperator(head, LispNames.QUOTE)) {
 				return form;
 			}
-			if (isInternOperator(head) && cons.cdr() instanceof LispCons arg && arg.cdr() instanceof LispNil
-					&& !isHomeSpelling(arg.car())) {
-				return SourceProvenance.inherit(cons, currentPackageCall(head, rewriteForm(arg.car())));
+			if (isInternOperator(head) && cons.cdr() instanceof LispCons arg && arg.cdr() instanceof LispNil) {
+				if (!isHomeSpelling(arg.car())) {
+					return SourceProvenance.inherit(cons, currentPackageCall(head, rewriteForm(arg.car())));
+				}
+				// The verbatim call of a literal is the bare one, which a lowering folds;
+				// of a computed name it compiles to the same code either way, and keeps
+				// saying what it is.
+				if (((LispCons) arg.car()).cdr() instanceof LispCons text && text.car() instanceof LispString
+						&& text.cdr() instanceof LispNil) {
+					return SourceProvenance.inherit(cons, list(head, text.car()));
+				}
 			}
 			if (isClOperator(head, LispNames.FUNCTION) && cons.cdr() instanceof LispCons arg
 					&& arg.car() instanceof LispSymbol name && isInternOperator(name)) {
@@ -177,7 +243,7 @@ public final class CurrentPackageIntern {
 
 	// (%home-spelling text): the name of the symbol whose canonical spelling is the text,
 	// whatever package is current -- how the implementation's own Lisp spells the
-	// one-argument call it means verbatim. A program holds one where it is such a source
+	// one-argument call it means verbatim. A program holds one where it is a program
 	// printed to be read back (--dump-ir), and the call stays the one it was.
 	private static boolean isHomeSpelling(LispVal name) {
 		return name instanceof LispCons call && call.car() instanceof LispSymbol op

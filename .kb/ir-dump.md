@@ -143,14 +143,41 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
   interpreter too** (`PackageRegistry.takeImagePackage`, asked by `createRuntimePackage`): the
   `%image-packages` marker a dump holds makes the package where it is read, and the program's
   own call then signalled `package already exists`.
-- **A one-argument `intern` over `(%home-spelling text)` is left by `CurrentPackageIntern`**:
-  it names its symbol whatever package is current, the library's spelling of the verbatim call.
-  A dumped library definition is the reading compile's PROGRAM, whose one-argument `intern` the
-  pass makes read `*package*`: `type-of` then answered `|PKG::NAME|`, a symbol of the current
-  package (ci-spec `a-package-defining-an-implementation-internal-name-...`, the JVM alone).
-  Not covered: the library's other one-argument calls, which spell no `%home-spelling`
-  (`%symbol-in-package`, the baked-table and reader helpers); they differ only when a dump is
-  compiled and they run under a package other than `cl-user`.
+- **A one-argument `intern` / `find-symbol` of the IR is the verbatim one, and the dump of a
+  program that switches packages says so to a compile** (`CurrentPackageIntern.appliesTo`,
+  `spellingVerbatimCalls`). The pass has been over the program a dump prints: what it holds
+  is a library's call of a spelling it baked, a lowering's, or the `cl-user` arm the pass
+  wrote. A compile reading the dump is handed them all as its PROGRAM and made each read
+  `*package*`: `%baked-symbols` interned the baked names into the current package and a
+  run-time read under a package of the program's own found no symbol (`Unhandled condition:
+  NIL`; a program that calls `eval`), `type-of` answered `|PKG::NAME|`. So a form holding
+  such a call prints twice: `#-rontolisp-interpreter` with the call over `(%home-spelling
+  name)`, `#+rontolisp-interpreter` as it stands. The pass leaves a call so spelled, and makes
+  it the bare call again where the name is a literal: a lowering folds a literal
+  `find-symbol`, over a computed name the two compile alike, and `type-of`'s own spelling
+  survives a dump of a dump.
+  - **Why two lines**: the interpreter's `%home-spelling` qualifies a bare name with
+    `cl-user`, and there its one-argument `find-symbol` finds nothing and `intern`'s second
+    value is nil (probe 2026-12-25: `(find-symbol (%home-spelling ""))` answers `(NIL NIL)`
+    for `(|| :INTERNAL)`). Its own call reads the current package as the source's did, the
+    same symbol under the pass's `cl-user` arm. Rejected: one spelling for both readers
+    (that probe); an identity operator of its own (a name every compile path has to know);
+    recognising the pass's `(if (eq *package* :cl-user) ...)` (the dump's lowering reshapes
+    it under a `multiple-value-list`).
+  - Not spelled: a library's function object (`#'intern`), none in the corpus; a carried
+    definition, which only the interpreter reads.
+  - **Trap, measured 2026-12-25: `gentemp` under a package other than `cl-user`** interns
+    into `cl-user` compiled and into the current package interpreted (`(symbol-package
+    (gentemp))` under `GP`: `COMMON-LISP-USER` on the JVM, `GP` on the interpreter): its
+    library call is the verbatim one. The dump keeps each reader's answer.
+- **A form is lowered with `cl`'s names bare** (`PackageResolver.bareClNames`, in a package
+  that reads them as `cl-user` does). The dump's lowering runs ahead of resolution and tells
+  an operator by its bare name, so `(multiple-value-list (cl:if c (floor 7 2) 1))` -- what
+  `CurrentPackageIntern` writes around a call -- lost its consumer to the lowering and kept
+  the producers in its branches unsettled: a compile of the dump answered one value (`(3)`
+  for `(3 1)`, `(||)` for `(|| :INTERNAL)`), the interpreter, where every call publishes,
+  both. `cl:while` keeps its package (`isClExtensionName`: bare, it may be the package's own;
+  ci-spec `a-package-own-definition-of-while-wins-over-cl`).
 - **The pushback defuns are guarded by name** (`UnreadCharLibrary.definesHelper`: the seven
   `rontolisp::%unread-*` a rewritten read names, the implementation's, which no program
   defines), and the interpreter defines them itself on first use as the operators they stand
@@ -242,10 +269,9 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
     `make-load-form` (a `%class-PKG::NAME` tag as data); a symbol the program only read; a
     readtable changed at the top level.
   - interpreter alone: `reader-per-backend-features`, by design (the dump is one target's).
-  - the JVM alone (each case run by itself; wasm not measured): two dumps the interpreter now
-    re-runs right. `a-run-time-read-interns-in-the-current-package` stops at its first form
-    reading at run time (`Unhandled condition: NIL`), and
-    `the-empty-name-is-a-symbol-like-any-other` answers `(||)` for `(|| :INTERNAL)`: the second
-    value of a one-argument `find-symbol` inside the dump's lowered `multiple-value-list`.
+  - the JVM alone (each case run by itself): none since 2026-12-25 (the verbatim calls and
+    the bare `cl` names above; `a-run-time-read-interns-in-the-current-package` and
+    `the-empty-name-is-a-symbol-like-any-other` compile from their dumps to what they compile
+    to from their sources).
   Other splices' definitions of names the interpreter binds natively are not guarded, none
   seen to differ: `uiop:symbol-call`, `rontolisp:json-*`, `geom:mesh`/`wireframe`/`read-obj`.

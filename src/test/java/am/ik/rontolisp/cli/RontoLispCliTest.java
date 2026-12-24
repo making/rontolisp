@@ -6,6 +6,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.PrintStream;
+import java.lang.reflect.Method;
 import java.net.ServerSocket;
 import java.net.URI;
 import java.net.URL;
@@ -34,7 +35,9 @@ import java.util.zip.ZipInputStream;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.compiler.HostGlueEmitter;
 import am.ik.rontolisp.testsupport.CliStack;
+import am.ik.rontolisp.testsupport.CompiledClasses;
 import am.ik.rontolisp.testsupport.SplitPrograms;
+import am.ik.rontolisp.testsupport.ThreadStdio;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Execution;
@@ -2299,8 +2302,20 @@ class RontoLispCliTest {
 			.isInstanceOf(IllegalArgumentException.class);
 	}
 
+	// What the program a compile of the source makes prints when it runs on the JVM.
+	private static String runOnTheJvm(String source) throws Exception {
+		JvmSourceCompiler.Result compiled = new JvmSourceCompiler("DumpIr").compile(source, null);
+		ClassLoader loader = new CompiledClasses(compiled, RontoLispCliTest.class.getClassLoader());
+		Method main = loader.loadClass(compiled.className()).getMethod("main", String[].class);
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		try (ThreadStdio.Scope _ = ThreadStdio.out(out)) {
+			CliStack.call("dump-ir", () -> main.invoke(null, (Object) new String[0]));
+		}
+		return out.toString(StandardCharsets.UTF_8);
+	}
+
 	@Test
-	void dumpIrShowsTheExpandedCoreFormsAndRoundTrips() {
+	void dumpIrShowsTheExpandedCoreFormsAndRoundTrips() throws Exception {
 		// A user macro is expanded by the front end: the dump must show the expansion's
 		// output, not the call site -- and feeding the dump back in must run the same
 		// program to the same output, a form nested past the depth a printed value is
@@ -2557,6 +2572,43 @@ class RontoLispCliTest {
 		assertThat(imageDump).contains("\n(%IMAGE-PACKAGES (\"A99IMAGE\" ");
 		assertThat(runCli("", "-e", imageDump)).isEqualTo(runCli("", "-e", image))
 			.isEqualTo("(A99IMAGE::HELLO :EXISTS)\n");
+		// A compile reads a dump as its program, and of a program that switches packages
+		// it reads a one-argument intern or find-symbol for the current package. The
+		// calls a dump holds are the ones the compile it dumps was handed -- a library's
+		// interning a spelling it baked, the program's own under cl-user -- so a form
+		// holding one prints twice: for a compile over %home-spelling, which it takes for
+		// that call, and for the interpreter as it stands, whose own call reads the
+		// current package as the source's did. Read for the current package, a run-time
+		// read under a package of the program's own interned the baked names there and
+		// found no symbol. And a form is lowered as its consumer lowers it, cl's names
+		// bare: behind a cl:if, the dump's multiple-value-list read no second value.
+		// Compiled from the dump the program answers what it answers compiled from the
+		// source.
+		String verbatim = """
+				(defpackage :a99lib (:use :cl) (:export #:lib-out))
+				(defpackage :a99v (:use :cl :a99lib))
+				(defvar || 7)
+				(print (multiple-value-list (find-symbol "")))
+				(print (multiple-value-list (cl:if t (floor 7 2) 1)))
+				(in-package :a99v)
+				(print (let ((s (read-from-string "foo"))) (list s (package-name (symbol-package s)) (eq s 'foo))))
+				(print (eval (read-from-string "'lib-out")))
+				(print (multiple-value-list (find-symbol "CAR")))
+				""";
+		String verbatimRan = runCli("", "-e", verbatim);
+		assertThat(verbatimRan.lines().map(String::strip).filter((line) -> !line.isEmpty()))
+			.containsExactly("(|| :INTERNAL)", "(3 1)", "(FOO \"A99V\" T)", "LIB-OUT", "(CAR :INHERITED)");
+		String verbatimDump = runCli("", "-e", verbatim, "--dump-ir");
+		assertThat(verbatimDump).contains("(INTERN (%HOME-SPELLING %BSY-P))")
+			.contains("\n#-rontolisp-interpreter (DEFUN CL::%BAKED-SYMBOLS ")
+			.contains("\n#+rontolisp-interpreter (DEFUN CL::%BAKED-SYMBOLS ")
+			.contains("(VALUES (FIND-SYMBOL (%HOME-SPELLING \"\")) (%FIND-SYMBOL-STATUS \"\"))")
+			.doesNotContain("CL:IF");
+		assertThat(runCli("", "-e", verbatimDump)).isEqualTo(verbatimRan);
+		assertThat(runOnTheJvm(verbatimDump)).isEqualTo(runOnTheJvm(verbatim));
+		assertThat(runOnTheJvm(verbatim).lines().map(String::strip).filter((line) -> !line.isEmpty()))
+			.containsExactlyElementsOf(
+					verbatimRan.lines().map(String::strip).filter((line) -> !line.isEmpty()).toList());
 	}
 
 	@Test
