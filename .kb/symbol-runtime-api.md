@@ -723,8 +723,9 @@ never per backend.
 interpreter's value is the REAL expander (`macroCallForm` re-heads the form), or what a
 `(setf macro-function)` stored. Compiled, it answers `#'%macro-expander-stub`: non-nil, signals when
 CALLED. `UserMacroExpander.emitMacroFunctionTable` APPENDS a `macro-function` defun over the
-program's macro names when the program names `macro-function`, suppressing the prelude entry; with
-a `(setf macro-function)` it reads the writes first (`.kb/defmacro-backquote.md`).
+program's macro names when the program names `macro-function`, suppressing the prelude entry; its
+`%macro-fn` reads what a program wrote at run time first (`.kb/eval-runtime.md`, "A macro defined when
+the program runs").
 
 **The VALUE is a function of EXACTLY two arguments** (CLHS 3.2.1: form and environment); 0, 1 or
 more than 2 signal `program-error` (SBCL agrees; ANSI `def-macro-test`). The interpreter checks
@@ -768,9 +769,8 @@ class). typo keys a hash table by it (`ensure-fdefinition`).
   Cost: `net/hello-clack` +0.4%; a 2-line computed-`fboundp` program +70 KB class / +40 KB module
   (the `macro-function` table). **Re-evaluate when** a program with no data evaluator is measured to
   care -- then narrow, keeping `macro-function` the one table.
-- Residuals: a literal `(fboundp 'name)` of a name only a run-time `(setf macro-function)` defines is
-  NIL compiled (the fold), a computed one T. A `defun` after a `defmacro` of the same name leaves the
-  macro on all four (SBCL replaces it).
+- Residual: a `defun` after a `defmacro` of the same name leaves the macro on all four (SBCL replaces
+  it).
 - Pinned by ci-spec `macro-function-and-special-operator-p` (SBCL agrees).
 
 Tests: `LispEvaluatorTest#macroFunctionAndSpecialOperatorPPartitionTheOperators` (incl. `while`) /

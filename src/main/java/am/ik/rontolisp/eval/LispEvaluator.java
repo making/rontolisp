@@ -15523,7 +15523,11 @@ public final class LispEvaluator {
 		if (alias != null && target != null) {
 			return aliasMacroFunction(alias, target);
 		}
-		LispVal name = eval(((LispCons) parts.get(1)).toList().get(1), env);
+		List<LispVal> place = ((LispCons) parts.get(1)).toList();
+		LispVal name = eval(place.get(1), env);
+		if (place.size() > 2) {
+			eval(place.get(2), env);
+		}
 		LispVal expander = eval(parts.get(2), env);
 		if (!(name instanceof LispSymbol sym)) {
 			throw LispEvalException.ofClass(ClosRegistry.TYPE_ERROR_CLASS_NAME,

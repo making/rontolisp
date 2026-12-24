@@ -39,7 +39,8 @@ no-op.
 - `compiler-macro-function`: the interpreter answers the real expander off `compilerMacros`;
   the compile path answers `macro-function`'s `%macro-expander-stub` for a registered name
   (`UserMacroExpander.emitCompilerMacroFunctionTable` appends the defun when the program names
-  the function and has a compiler macro), nil otherwise (prelude defun). documentation-utils'
+  the function and has a compiler macro), nil otherwise (prelude defun). An eval'd
+  `define-compiler-macro` (a row) writes `%compiler-macro-function-writes%` as the setf below does. documentation-utils'
   `#'compiler-macro-function` documentation test is the consumer.
 - `LispMacroExpander.expandDefineCompilerMacro` survives as the `--no-gc` nil lowering and for
   `macroexpand-1` of a DEFINITION form.
@@ -59,9 +60,9 @@ An ordinary call on every consumer, unlike `(setf macro-function)`: `expandSetf`
   interpreter's `compiler-macro-function` with the compile paths' nil-answering defun. It now skips
   a name the global environment defines.
 - Compile paths: the prelude entry (selected by `usesRuntimeSetfCompilerMacroFunction`, a pruner
-  root) writes `%compiler-macro-function-writes%`; in such a program
-  `emitCompilerMacroFunctionTable` emits a `compiler-macro-function` reading the alist first (the
-  setf also activates the pass). Compiled call sites do not change, as under `compile-file`,
+  root) writes `%compiler-macro-function-writes%`; in such a program the `compiler-macro-function` of
+  `emitCompilerMacroFunctionTable` or of the prelude reads the alist first (the setf also activates
+  the pass). Compiled call sites do not change, as under `compile-file`,
   EXCEPT the static case: a top-level `(setf (compiler-macro-function 'f) <lambda | #'g | nil>)`
   (`isStaticCompilerMacroWrite`) also evaluates into the macro-time evaluator, installing it for
   the call sites after it, and stays in the program. A spliced library's write runs there anyway
