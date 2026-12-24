@@ -1434,6 +1434,21 @@ class WasmLispCompilerTest {
 	}
 
 	@Test
+	void aStartUpImagesInstanceMakerIsATableThoughItsTailsAreSettled() {
+		// WasmStartupDecoder reads the tags off the halves the image's writer makes, and
+		// in a program with a multiple-value consumer -- every Java program -- each tail
+		// clears the channel around its instance. A shape it does not read is compiled as
+		// it stands, without a word: some 30 B a tag, 56 KB of Spring Boot's Worker.
+		String program = """
+				(defstruct sta a)
+				(defstruct stb a b)
+				(defun rontolisp::%startup-new (k) (if (< k 1) (%obj-new '|%struct-STA|) (%obj-new '|%struct-STB|)))
+				(print (multiple-value-list (rontolisp::%startup-new 1)))
+				""";
+		assertThat(compile(program).length).isLessThan(compile(program.replace("%startup-new", "%startup-nex")).length);
+	}
+
+	@Test
 	void aConsAccessSiteIsOneCallAtTheSizeLevelAndReadsAPlainLocalInPlaceOtherwise() {
 		// The three spellings of a (car x) site (.kb/cons-access-runtime.md), pinned as
 		// byte budgets on one site in statement position (its value dropped): under

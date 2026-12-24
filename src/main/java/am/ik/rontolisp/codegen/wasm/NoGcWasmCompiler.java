@@ -9,6 +9,7 @@ import java.util.Deque;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -10742,6 +10743,13 @@ public final class NoGcWasmCompiler implements LispCompiler {
 						"--no-gc: setq target must be a symbol in '" + fnName + "': " + target.print());
 			}
 			if (!bound.contains(s.name())) {
+				if (LispNames.MV_SPILL.equals(s.name())) {
+					// the channel a multiple-value consumer clears in front of a form
+					// whose values no expansion spells
+					throw new UnsupportedOperationException("--no-gc: function '" + fnName
+							+ "' takes the values of a form other than (values ...) or a call of floor, truncate,"
+							+ " ceiling or round, and a function answers one value here");
+				}
 				if (!this.topLevel.globals().contains(s.name())) {
 					throw new UnsupportedOperationException("--no-gc: setq target '" + s.name() + "' in function '"
 							+ fnName + "' is not a parameter, a let binding or a global variable");
@@ -10889,11 +10897,24 @@ public final class NoGcWasmCompiler implements LispCompiler {
 
 	// --- Macro / name helpers ----------------------------------------------------------
 
+	// The expansion of each macro call met so far, null for a form that is no macro's
+	// call. Every walk of a function reads the same one: an expansion naming its
+	// temporaries from a counter (multiple-value-bind's, rotatef's) would bind new ones
+	// each time, and the type inference, which ends when no local is new, never would.
+	private final IdentityHashMap<LispCons, @Nullable LispVal> expansions = new IdentityHashMap<>();
+
+	private @Nullable LispVal expandMacro(String name, LispCons cons, int argc) {
+		if (!this.expansions.containsKey(cons)) {
+			this.expansions.put(cons, expansionOf(name, cons, argc));
+		}
+		return this.expansions.get(cons);
+	}
+
 	// Expands the macros that reduce to the supported core (if/let/progn/while/%block +
 	// primitives), or returns null when name is not such a macro. Mirrors the dispatch
 	// the
 	// other backends perform via LispMacroExpander.
-	private static @Nullable LispVal expandMacro(String name, LispCons cons, int argc) {
+	private static @Nullable LispVal expansionOf(String name, LispCons cons, int argc) {
 		return switch (name) {
 			case LispNames.COND -> LispMacroExpander.expandCondPerTest(cons);
 			case LispNames.AND -> LispMacroExpander.expandAnd(cons);

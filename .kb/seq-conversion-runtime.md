@@ -65,7 +65,8 @@ reads the source program.
   header and a `_vec_sync` call, hello-clack's Worker grew by 20 B: its one call had held the body.
   What pays is that every maker of such a vector calls it, not that fewer do: the JSON parser's
   arrays, `make-array` of a dimension proven an integer, and over characters its twin `_charvec_of`
-  (`_rev_chars_to_string`, `_str_to_cv`, `_subseq_str`, a string view's promotion).
+  (`_rev_chars_to_string`, `_subseq_str` of a character vector). A string in string form holds no such
+  vector and is a cell of its own (`WasmArrayRuntimeBuilder.emitNewStringFormCell`).
 - Both make the cell with its storage and meta fields, so a module whose vectors all come from them
   has no `_vec_sync` (145 B). Each is under `WasmInliner`'s 64 B, so that a lone call still takes it.
 

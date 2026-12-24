@@ -180,6 +180,9 @@ public final class WasmRefTypeFolder {
 
 	private static final int FOLD_ELSE = 2;
 
+	/** The most instructions between a copy and the guard that reads it. */
+	private static final int COPY_REACH = 256;
+
 	/**
 	 * A symbolic i32: the value is a known constant, the truth of a type test, or what a
 	 * classifier answers.
@@ -1421,6 +1424,17 @@ public final class WasmRefTypeFolder {
 
 		// The values a label receives, as fresh stack entries built from its carried
 		// sets.
+		// Whether a result of the type is a reference no return delivers.
+		private static boolean answersNothing(FuncType type, @Nullable BitSet[] returned) {
+			for (int k = 0; k < type.results().size(); k++) {
+				@Nullable BitSet set = returned[k];
+				if (type.results().get(k).isRef() && set != null && set.isEmpty()) {
+					return true;
+				}
+			}
+			return false;
+		}
+
 		private List<Val> valuesOf(List<ValType> types, @Nullable BitSet[] carried, int spanStart) {
 			List<Val> vals = new ArrayList<>(types.size());
 			for (int k = 0; k < types.size(); k++) {
@@ -1540,6 +1554,63 @@ public final class WasmRefTypeFolder {
 			if (end > from + 1) {
 				this.refinements.add(new Refinement(local, member, inSet, from, end));
 			}
+			// What the guard read was another local's value, copied: the guard says the
+			// same of that local as it was read for the copy.
+			int copied = copiedFrom(local, getPos, from);
+			if (copied >= 0) {
+				addRefinement((int) this.code.get(copied).a, copied, member, inSet, from, to);
+			}
+		}
+
+		// The `local.get A` whose value `local` held when the guard read it at getPos, or
+		// -1: `local.get A; local.set local` (or tee) is the local's last assignment in
+		// front of the read, the frame's arm it stands in is still open at `from`, and no
+		// loop opened behind it holds the read. Every path to `from` then runs through
+		// the copy and assigns the local nothing else after it; what A was assigned
+		// since is heldUntil's to ask.
+		private int copiedFrom(int local, int getPos, int from) {
+			if (local >= this.assignPositions.length || getPos < 1 || getPos >= this.code.size()) {
+				return -1;
+			}
+			Instr read = this.code.get(getPos);
+			int store = getPos;
+			if (read.op != 0x22 || read.a != local) {
+				int[] positions = this.assignPositions[local];
+				int at = Arrays.binarySearch(positions, getPos);
+				int before = (at >= 0 ? at : -at - 1) - 1;
+				if (before < 0) {
+					return -1;
+				}
+				store = positions[before];
+			}
+			if (store < 1 || from - store > COPY_REACH) {
+				return -1;
+			}
+			Instr stored = this.code.get(store);
+			Instr source = this.code.get(store - 1);
+			if (stored.op != 0x21 && stored.op != 0x22 || stored.a != local || source.op != 0x20 || source.a == local
+					|| !this.localTypes[(int) source.a].isRef()) {
+				return -1;
+			}
+			int depth = 0;
+			for (int k = store + 1; k < from && k < this.code.size(); k++) {
+				Instr in = this.code.get(k);
+				if (in.isOpener()) {
+					if (in.op == 0x03 && k < getPos && in.match > getPos) {
+						return -1;
+					}
+					depth++;
+				}
+				else if (in.op == 0x0B) {
+					if (--depth < 0) {
+						return -1;
+					}
+				}
+				else if (in.op == 0x05 && depth == 0) {
+					return -1;
+				}
+			}
+			return store - 1;
 		}
 
 		// Where, in [from, to), the local stops holding what it held when read at getPos:
@@ -1828,6 +1899,23 @@ public final class WasmRefTypeFolder {
 						pushAll(valuesOf(ft.results(), this.m.returnSets[callee], spanStart));
 					}
 					emit(in);
+					// Where the frame's arm ends: its else, or its end.
+					int ends = fr.kind == KIND_IF && !fr.inElse && fr.elseIndex >= 0 ? fr.elseIndex : fr.endIndex;
+					if (answer == null && callee >= this.m.numImports && !(fr.elided && ends == i + 1)
+							&& answersNothing(ft, this.m.returnSets[callee])) {
+						// A reference no return of the callee delivers: the callee
+						// returns from nowhere, and nothing behind the call runs. The
+						// call's own results type what is left of the frame's arm, so a
+						// call that ends an arm needs no trap behind it; one with code
+						// behind it gets the trap what is dropped there relies on. A
+						// call ending a spliced-in arm, which has no end of its own,
+						// would need a trap for nothing dropped: it stays a call.
+						unreachable(fr);
+						if (this.out != null && ends != i + 1) {
+							this.out.write(0x00);
+						}
+						return ends;
+					}
 					return i + 1;
 				}
 				case 0x12 -> { // return_call: a call whose results are this function's

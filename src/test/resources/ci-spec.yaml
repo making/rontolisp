@@ -5848,10 +5848,14 @@ cases:
       (print (list (equal (funcall #'rontolisp:version) (rontolisp:version))
                    (stringp (getf (apply #'rontolisp:version nil) :version))))
       (print (mapcar #'rontolisp:json-stringify (mapcar #'rontolisp:json-parse (list "[1,2]" "\"a\""))))
+      ;; A call answers one value, whatever a form in front of it published.
+      (print (list (length (multiple-value-list (progn (values 8 9) (rontolisp:version))))
+                   (length (multiple-value-list (progn (values 8 9) (rontolisp:make-mutex))))))
     expected: |
       (:OK :OK :OK)
       (T T)
       ("[1,2]" "\"a\"")
+      (1 1)
   - name: future-combinators-signal-a-type-error-over-a-non-future
     sbcl: 'extension: the rontolisp package'
     # rontolisp:then, then*, catch and finally of a first argument that is no future are
@@ -10593,7 +10597,7 @@ cases:
         (let ((cube (linalg:reshape (linalg:arange 8) '(2 2 2))))
           (print (linalg:add cube 10))
           (print (linalg:sum cube))
-          (print (linalg:amax cube))
+          (print (multiple-value-list (progn (values 8 9) (linalg:amax cube))))
           (print (linalg:array-equal (linalg:flatten cube) (linalg:arange 8)))))
       (ci-linalg-rank-n)
     expected: |
@@ -10628,7 +10632,7 @@ cases:
       5.0
       #d(((10.0 11.0) (12.0 13.0)) ((14.0 15.0) (16.0 17.0)))
       28.0
-      7.0
+      (7.0)
       T
   # linalg numpy-style broadcasting: two arrays of different shapes align their
   # trailing axes, and an axis of extent 1 (or a missing leading axis) stretches
@@ -10958,7 +10962,9 @@ cases:
           (print (vec:mul a b))
           (print (vec:scale a 2))
           (print (vec:dot a b))
-          (print (vec:sum a)))
+          (print (vec:sum a))
+          ;; A kernel answers one value, whatever a form in front of it published.
+          (print (multiple-value-list (progn (values 8 9) (vec:dot a b)))))
         (print (vec:aref (vec:add #d(10.0 20.0) #d(1.0 2.0)) 1))
         (print (vec:length (vec:arange 5)))
         (print (vec:to-list (vec:arange 4)))
@@ -10979,6 +10985,7 @@ cases:
       #d(2.0 4.0 6.0)
       32.0
       6.0
+      (32.0)
       22.0
       5
       (0.0 1.0 2.0 3.0)
@@ -11558,7 +11565,7 @@ cases:
           (print (geom:centroid b))
           (print (geom:bounds-extent (geom:bounds b)))
           (print (geom:mesh-triangle-count b))
-          (print (length (geom:wireframe b)))
+          (print (mapcar #'length (multiple-value-list (progn (values 8 9) (geom:wireframe b)))))
           (print (eq (geom:mesh b) (geom:mesh b)))
           (print (array-element-type (geom:mesh b)))
           (print (array-element-type (geom:vertices-of b))))
@@ -11588,7 +11595,7 @@ cases:
       #f(0.0 0.0 0.0)
       #f(100.0 200.0 300.0)
       12
-      72
+      (72)
       T
       SINGLE-FLOAT
       SINGLE-FLOAT
@@ -16924,6 +16931,40 @@ cases:
       (print (multiple-value-list (block b (return-from b (values 1 2)))))
       (print (multiple-value-list (catch 'c (throw 'c (values 1 2)))))
       (print (multiple-value-list (dolist (x '(1 2)) (when (= x 2) (return (values x 9))))))
+      ; An operator that answers one value hands on nothing a form before it
+      ; published, as a consumer's producer or as a tail: prints those that do.
+      (defmacro ci-svc-extra (&rest forms)
+        `(print (append ,@(mapcar (lambda (form)
+                                    `(let ((p (multiple-value-list (progn (values 8 9) ,form)))
+                                           (f (multiple-value-list (funcall (lambda () (values 8 9) ,form)))))
+                                       (if (or (cdr p) (cdr f)) (list ',(if (consp form) (car form) form)) nil)))
+                                  forms))))
+      (define-symbol-macro ci-svc-gs (values 1 2))
+      (ci-svc-extra (cadr '(1 2)) (cddr '(1 2)) (caddr '(1 2 3)) (cdddr '(1 2 3)) (caar '((1)))
+                    (complement #'car) (documentation 'car 'function) (format nil "abc")
+                    (make-condition 'error) (make-sequence 'list 1) (slot-exists-p 1 'a) (typep 1 'integer)
+                    (concatenate 'string "ab" "cd") (string-upcase "abc") (subseq "abc" 1)
+                    (dotimes (i 1) (values 8 9) (return)) (block b (values 8 9) (return-from b))
+                    (restart-bind ((r (lambda () 1))) (values 8 9) 3)
+                    (with-output-to-string (s (make-array 0 :element-type 'character :fill-pointer t :adjustable t))
+                      (values 8 9) 3)
+                    (list ci-svc-gs) (symbol-macrolet ((s (values 1 2))) (list s))
+                    (with-accessors ((s ci-svc-two1)) 1 (list s)) (eval '(when (values t 2))))
+      ; A symbol macro's expansion, a restart's clause, setf of a values place, a
+      ; symbol loop and time answer every value.
+      (ci-svc-p ci-svc-gs (funcall (lambda () ci-svc-gs)) (symbol-macrolet ((s (values 1 2))) s)
+                (with-accessors ((s ci-svc-two1)) 1 s)
+                (restart-case (invoke-restart 'r 1) (r (x) (values x 2)))
+                (with-simple-restart (r "r") (invoke-restart 'r))
+                (let (a b) (setf (values a b) (floor 7 2))) (setf (values) (floor 7 2))
+                (do-external-symbols (s :cl-user (values 1 2))) (do-all-symbols (s) (return (values 2 (symbolp s))))
+                (with-output-to-string (*standard-output* (make-array 0 :element-type 'character :fill-pointer t :adjustable t))
+                  (let ((*trace-output* *standard-output*)) (time (floor 7 2)))))
+      ; A key or a variable named as an exit is none.
+      (print (list (case 'throw ((return throw) 1) (t 2)) (let ((return 5)) (list return))
+                   (funcall (lambda (throw a) (list throw a)) 3 4)
+                   (multiple-value-bind (return z) (values 5 6) (list return z))
+                   (prog (return) (setq return 3) (return return))))
     expected: |
       ((1 T) (3 1) (1 T) (1 T) (1 T) (1 T) (1 T) (1 T) (3 1) (1 T) (1 T) (1 T) (3 1) (1 T) (1 T) (1 T))
       (6)
@@ -16965,6 +17006,9 @@ cases:
       (1 2)
       (1 2)
       (2 9)
+      NIL
+      ((1 2) (1 2) (1 2) (1 6) (1 2) (NIL T) (3 1) NIL (1 2) (2 T) (3 1))
+      (1 (5) (3 4) (5 6) 3)
   - name: a-cleanup-a-return-from-runs-is-outside-every-handler-it-left
     source: |
       ; A return-from leaving an unwind-protect runs the cleanup once, outside the
@@ -22109,6 +22153,40 @@ cases:
       (defstruct %sid-pt x)
       (defmethod print-object ((p %sid-pt) s) (format s "<pt ~a>" (%sid-pt-x p)))
       (print (let* ((s (princ-to-string (make-%sid-pt :x 7))) (a s)) (setf (char s 0) #\[) (list s a)))
+      ;; What a producer answered is read whole, written and read whole again: the
+      ;; second reading is of what the write left. The compiled wasm backends hold it
+      ;; as the string it was made of until that write
+      ;; (.kb/string-write-runtime.md, "String form").
+      (defun %sid-rw (s)
+        (let ((before (list (string= s "abcdef") (equal s "abcdef") (length s))))
+          (setf (char s 5) #\!)
+          (list before (string= s "abcde!") (search "e!" s)
+                (progn (setf (aref s 0) #\?) (princ-to-string s)) s)))
+      (print (list (%sid-rw (subseq "xabcdefx" 1 7)) (%sid-rw (concatenate 'string "abc" "def"))))
+      (print (list (%sid-rw (string-downcase "ABCDEF")) (%sid-rw (format nil "~a~a" "abc" "def"))))
+      ;; It is a simple string, displaced to nothing, before a write and after.
+      (defun %sid-shape (s)
+        (list (simple-string-p s) (adjustable-array-p s) (array-has-fill-pointer-p s)
+              (multiple-value-list (array-displacement s)) (array-dimensions s)))
+      (print (let ((s (string-upcase "abc")))
+               (list (%sid-shape s) (progn (setf (char s 1) #\-) (%sid-shape s)) s)))
+      ;; A view of it is displaced to IT, and each writes through to the other.
+      (print (let* ((s (concatenate 'string "hello" " world"))
+                    (v (make-array 5 :element-type 'character :displaced-to s
+                                     :displaced-index-offset 6)))
+               (list (eq (array-displacement v) s)
+                     (progn (setf (char v 0) #\W) (copy-seq s))
+                     (progn (setf (char s 10) #\D) (copy-seq v))
+                     (eq (array-displacement v) s) (simple-string-p s))))
+      ;; adjust-array answers a copy of it, of its element type, and leaves it.
+      (print (let* ((s (string-upcase "abc")) (a (adjust-array s 5 :initial-element #\z)))
+               (list s a (eq s a) (array-element-type a))))
+      ;; A write of a character of another width in its encoding.
+      (print (let* ((s (concatenate 'string "日本語" "text")) (c (copy-seq s)))
+               (setf (char c 1) #\x)
+               (setf (char c 4) #\語)
+               (list c s (length c) (string= c s) (char-code (char c 2))
+                     (position #\t c :from-end t))))
     expected: |
       ("Xbcdef" "Xbcdef")
       ("Zello" "Zello")
@@ -22139,6 +22217,12 @@ cases:
       "zzz"
       "QAR"
       ("[pt 7>" "[pt 7>")
+      (((T T 6) T 4 "?bcde!" "?bcde!") ((T T 6) T 4 "?bcde!" "?bcde!"))
+      (((T T 6) T 4 "?bcde!" "?bcde!") ((T T 6) T 4 "?bcde!" "?bcde!"))
+      ((T NIL NIL (NIL 0) (3)) (T NIL NIL (NIL 0) (3)) "A-C")
+      (T "hello World" "WorlD" T T)
+      ("ABC" "ABCzz" NIL CHARACTER)
+      ("日x語t語xt" "日本語text" 7 NIL 35486 6)
   - name: string-case-ops-full-unicode
     source: |
       ;; string-upcase / string-downcase / string-capitalize are defined by CLHS

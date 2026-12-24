@@ -347,6 +347,26 @@ scratch locals), and the winner is written for real.
   `--optimize=size` 3,173,811 -> 3,107,859 B (gzip 1,173,982 -> 1,163,608), the Spring Worker
   13,683,558 -> 13,645,166 (2,892,188 -> 2,887,106), size-report's Java Worker rows -2.3 to
   -7.4 KB. The default level keeps its inline i31 test.
+- **The speed levels' trusted read keeps its i31 arm and calls one function a struct and width
+  for the boxed one** (`am.ik.wasm.WasmBoxedReads`, at the default level over the shaken module,
+  where the size level runs `WasmBracketedCalls`, 2026-12-24): `local.get S` (or the `local.tee S`
+  the peepholes made of the emitter's store and read)`; ref.test (ref i31); if (result i64) .. else
+  local.get S; ref.cast (ref $bignum); struct.get; the field's trap end` is, behind that first
+  instruction, `block (eqref -> i64) block (eqref -> eqref) br_on_cast_fail 0 eqref (ref i31);
+  i31.get_s; i64.extend_i32_s; br 1 end call W end`: 20 B where 36 stood, the local's two other
+  reads gone. The trap's temporary is written behind the site only where something outside a site
+  reads it. **In front of the shake the sites of functions it drops made a function pay that the
+  module's own did not** (a program of two 64-bit sites grew 3 B): the count is the shaken module's.
+  **The trade is the boxed arm's alone**: a value past the i31 range, which `_int_new` made in a
+  call and an allocation, pays one more call where it is read. Measured (`wasmtime` 51
+  `run --allow-precompiled`, user + sys, the runs taken in turn, load 50-65 of 64): a loop reading
+  only values within the i31 range 5 % less CPU (the least and the median of 9), one reading only
+  values past it +9 % (the least of 21; median +12 %), a program over `HashMap`, `TreeMap`, a sort
+  and `StringBuilder` the same within its noise. On spring-di (raw / gzip -9, a tree of
+  2026-12-24): default 2,933,685 / 939,142 -> 2,853,106 / 926,302 alone, -> 2,823,773 / 921,524
+  with the fold's two rules ([wasm-ref-type-fold.md](wasm-ref-type-fold.md)); none of its 4,032
+  32-bit and 560 64-bit sites is left. The programs:
+  `.todo/artefacts/o03-spring-di-the-wasm-as-small-as-it-goes/`. Pin: `WasmBoxedReadsTest`.
 - Pinned by `WasmLispCompilerTest.theSizeLevelShrinksTheModuleAndTheDefaultLevelIsTheBareFlag`
   (masked 32-bit fields over trusted leaves: no larger at `size` than at `default`; 3,299 against
   1,044 before) and

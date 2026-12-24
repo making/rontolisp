@@ -9,7 +9,7 @@ level", was measured with, 2026-12-24 at `5405e370a` (wasmtime 51.0.0, wasm-tool
 | `tools/census.py DUMP` | the speed paths' idioms counted in `wasm-tools dump MODULE` (reads `tools/dumpfn.py`): sites, bytes, bytes a site |
 | `tools/bcompile.sh`, `tools/btime.py` | the programs of `bench/` compiled and precompiled under a tag, then their CPU (user + sys) over N rounds with the tags taken in turn: the least and the median |
 | `bench/FieldBench.java` | slot reads through `this` and through another reference |
-| `bench/IntBench.java` | trusted 32-bit reads, small and past the i31 range, and their boxes |
+| `bench/IntBench.java`, `bench/IntSmall.java`, `bench/IntBig.java` | trusted 32-bit reads, small and past the i31 range, and their boxes; each kind's loop alone |
 | `bench/NullBench.java`, `bench/NullBench2.java` | dereferences no test proved: a method on a ring's node, a string's length and character; `cold` holds the sites that make a shared test pay |
 | `bench/ArithBench.java` | `double` and `long` loops (a Java program's register sites are fallbacks: this loop reaches none) |
 | `bench/Macro.java` | `HashMap`, `ArrayList`, a sort, `TreeMap`, `StringBuilder` |
@@ -26,4 +26,7 @@ Every timed program prints the JDK's line on wasm at each setting (`bench/Wrong.
 (the baseline 1.000): `FieldBench` readers as calls 1.199, the declared read 0.830;
 `IntBench` the read as a call 1.520, the box 1.088; `NullBench` 0.983, `NullBench2` 1.024
 (median 1.084); `ArithBench` the register's call 1.020; `Macro` each alone 0.91-0.99, all five
-1.154, `--optimize=size` 1.923.
+1.154, `--optimize=size` 1.923. The boxed arm of a trusted read as a call
+(`am.ik.wasm.WasmBoxedReads`, with the fold's two rules): `IntSmall` 0.947, `IntBig` 1.093 (median
+1.116, of 21), `IntBench` 1.047, `Macro` 0.920 (median 1.025), `NullBench` 1.014 (median 1.049, of
+15), `NullBench2` 0.949, `FieldBench` 0.963.
