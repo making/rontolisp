@@ -510,6 +510,13 @@ lookups take it, on the interpreter too: `typeDesignators` (`typep`, `subtypep`,
 `change-class` and an element type take the name alone. `designatorTest` spells the test, `(eq x 'NAME)`:
 the least of the forms for one name.
 
+**A SEEDED class registers under the symbol a program reads too** (`seedClass`), with one colon where its
+package exports it: `CLOSER-MOP:FUNCALLABLE-STANDARD-CLASS`, `JAVA:JAVA-EXCEPTION`, but
+`RONTOLISP::CLOSED-STREAM-ERROR`. Under the normalized key, a compiled `find-class`, `subtypep` and
+computed `typep` miss an exported one, and its `class-name` is `eq` to no symbol of the program on any
+backend. What asks the registry's keys (`classes`, `ancestors`, `isSeededClass`) goes through `normalize`.
+ci-spec `funcallable-instances-call-their-installed-function`; `JavaInteropPrograms.HOST_EXCEPTION_PROGRAM`.
+
 ## `change-class` — in place, on all four backends
 Object identity and every slot whose NAME both classes have survive (CLHS 7.2, also between
 unrelated classes); added slots get initforms unless an initarg supplies them
@@ -796,11 +803,10 @@ four backends, `eq` to each other.
 - **The method metaobject classes** (`ClosRegistry.METHOD_METAOBJECT_FAMILIES`): single-parent
   roots (AMOP's `metaobject`/`specializer` left out); `generic-function` descends from closer-mop's
   `funcallable-standard-object`. CL names are registered bare (`CL_TYPES`), closer-mop externals
-  under `CLOSER-MOP:NAME` so `class-name` is `eq` to the read symbol (`seedClass`). The funcallable
-  pair and `java:java-exception` are registered `CLOSER-MOP::`/`JAVA::`, and their `class-name` is
-  NOT `eq` to the read symbol. Each FAMILY seeds whole where a program names a member
-  (`ensureMopClassesSeededFor`; compile paths: `seedMethodMetaobjectClassesNamedIn`, where a bare
-  `method` counts only QUOTED -- a common variable name). `EMPTY_CLOS_REGISTRY` is never seeded.
+  under `CLOSER-MOP:NAME` ("A RUNTIME class designator"). Each FAMILY seeds whole where a program
+  names a member (`ensureMopClassesSeededFor`; compile paths: `seedMethodMetaobjectClassesNamedIn`,
+  where a bare `method` counts only QUOTED -- a common variable name). `EMPTY_CLOS_REGISTRY` is never
+  seeded.
   **Instances exist only under the generic-function protocol**: elsewhere a generic's value stays a
   plain function (trivia's `(etypecase fn (generic-function ...) (function ...))` takes the function
   arm), and `make-instance` of a seeded one is a run-time error, so a library carrying the call
@@ -974,8 +980,8 @@ An instance of a `closer-mop:funcallable-standard-object` descendant IS a functi
 `function` specializer; a class specializer still ranks first). Against SBCL 2.2.9 identical but for
 the printed instance and the condition an unset instance signals.
 - **Seeding is lazier than the MOP base's** (`ensureFuncallableClassesSeeded`,
-  `FUNCALLABLE_CLASS_SPELLINGS`, `seedMopClassesNamedBy`), under `CLOSER-MOP::` names so a compiled
-  `find-class` of the spelled symbol matches. (The plainly-seeded slot-definition classes do NOT:
+  `FUNCALLABLE_CLASS_SPELLINGS`, `seedMopClassesNamedBy`), under the names closer-mop exports. (The
+  slot-definition classes are seeded under bare ones:
   `(find-class 'closer-mop:standard-direct-slot-definition)` answers on the interpreter and signals on
   the compile paths.)
 - A metaclass descending from FSC APPENDS FSO to the superclasses (AMOP's default), after the

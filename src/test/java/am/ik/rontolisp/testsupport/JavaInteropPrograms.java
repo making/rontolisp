@@ -1012,7 +1012,8 @@ public final class JavaInteropPrograms {
 	 * what the member threw; a caught one passed to a member is that throwable again, at
 	 * a site resolved before it runs and at one left to run time alike, a method called
 	 * on one is the throwable's, and a condition of no Java exception is still no
-	 * argument. Prints {@link #HOST_EXCEPTION_OUTPUT}.
+	 * argument. The class goes by the symbol the program reads, held in a variable too.
+	 * Prints {@link #HOST_EXCEPTION_OUTPUT}.
 	 */
 	public static final String HOST_EXCEPTION_PROGRAM = """
 			(defun parse (s) (java:static "java.lang.Integer" "parseInt" s))
@@ -1039,6 +1040,11 @@ public final class JavaInteropPrograms {
 			                               (make-condition 'simple-error :format-control "s"))
 			         (error (e) (format nil "~a" e))))
 			(print (handler-case (java:java-exception-cause 5) (type-error () :type-error)))
+			(print (handler-case (parse "x")
+			         (java:java-exception (e)
+			           (let ((name 'java:java-exception))
+			             (list (eq (class-name (class-of e)) name) (typep e name)
+			                   (eq (find-class name) (class-of e)))))))
 			""";
 
 	/** What {@link #HOST_EXCEPTION_PROGRAM} prints. */
@@ -1049,7 +1055,8 @@ public final class JavaInteropPrograms {
 			"For input string: \\"y\\""
 			"For input string: \\"z\\""
 			"error constructing java.lang.RuntimeException: java.lang.ClassCastException: class am.ik.rontolisp.LispInstance cannot be cast to class java.lang.Throwable"
-			:TYPE-ERROR""";
+			:TYPE-ERROR
+			(T T T)""";
 
 	private JavaInteropPrograms() {
 	}
