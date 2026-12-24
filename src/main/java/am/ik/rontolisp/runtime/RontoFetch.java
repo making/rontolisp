@@ -69,6 +69,35 @@ public final class RontoFetch {
 	 */
 	public static final String BODY_REFUSAL = "fetch: :body expects a string or an (unsigned-byte 8) vector";
 
+	/** What {@code fetch} signals at the call for a URL that is not a string. */
+	public static final String URL_REFUSAL = "fetch: url expects a string";
+
+	/**
+	 * What {@code fetch} signals at the call for options that are not a property list.
+	 */
+	public static final String OPTIONS_REFUSAL = "fetch: options expects a property list";
+
+	/**
+	 * What {@code fetch} signals at the call for a {@code :method} that is not a string.
+	 */
+	public static final String METHOD_REFUSAL = "fetch: :method expects a string";
+
+	/**
+	 * What {@code fetch} signals at the call for {@code :headers} that are not an alist
+	 * of {@code (name . value)} string pairs.
+	 */
+	public static final String HEADERS_REFUSAL = "fetch: :headers expects an alist of (name . value) string pairs";
+
+	/**
+	 * The refusal of a method outside the supported set, in the words of every transport.
+	 * @param method the method as the caller spelled it
+	 * @return the exception the JVM backend's {@code _fetch} throws at the call
+	 */
+	public static RuntimeException unsupportedMethod(String method) {
+		return new RuntimeException(
+				"fetch: unsupported method: " + method + " (supported: GET, HEAD, POST, PUT, DELETE, OPTIONS, PATCH)");
+	}
+
 	private RontoFetch() {
 	}
 

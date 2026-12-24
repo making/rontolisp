@@ -906,8 +906,9 @@ wasmtime's in-memory keyvalue provider recognizes **only the empty store identif
   not**.
 - **`WasmComponentBuilder.appendUserImports`**: every downstream hardcoded index shifts by the
   user-import counts. **Zero imports = zero shift = byte-identical.**
-- **`WasmServeComponentBuilder`**: the preview1 bridge is instantiated BEFORE the rontolisp core;
-  `ServeIo` cursors + `coreInstanceOf` make every downstream index relative. **State a served
+- **`WasmServeComponentBuilder`**: the preview1 bridge is instantiated BEFORE the rontolisp core
+  (`WasmComponentBuilder.wireFixed`); the `Wired` / `FixedIo` cursors make every downstream index
+  relative. **State a served
   handler cannot otherwise have**: a `wasi:http` host recreates the instance per request, but a
   store behind a WIT import survives -- whether it SURVIVES is the host's.
 
@@ -920,9 +921,9 @@ wasmtime's in-memory keyvalue provider recognizes **only the empty store identif
   export"). **Rejected precedent**:
   lowering rich P1 types through `:s-expr` was REVERTED -- a rontolisp-specific pseudo-protocol is
   not a WIT boundary and it broke P1 byte identity.
-- **Member pruning replaces the tree shaker on this path** (`--component` skips `WasmTreeShaker`):
-  the member filter is the names the program textually references, disabled by `--no-prune` /
-  `--dynamic`.
+- **Members are cut twice**: by the names the program textually references (`--no-prune` /
+  `--dynamic` disable it), then by what the shaken core module still imports
+  (`WasmComponentBuilder.importedBy`), which `--optimize=off` alone leaves whole.
 - **Resource drops -- `<resource>-drop`.** Not a nicety: `wasi:http` makes `outgoing-body.finish`
   TRAP unless the child `output-stream` is dropped first. **Reference-gated on every backend, and
   that is what buys byte identity.** Preview 1 gets a **no-op defun and NO `wasm-import`**;

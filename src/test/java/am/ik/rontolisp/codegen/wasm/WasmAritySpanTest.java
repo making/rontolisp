@@ -123,17 +123,27 @@ class WasmAritySpanTest {
 	/**
 	 * The eval runtime's unbacked {@code EVAL} id stops at the naming ceiling with
 	 * everything else: one past the largest named funcId while that id still fits the
-	 * sixteen bits a shape carries, and none past it -- the fourth gate of g51's ceiling,
-	 * documented as intended.
+	 * sixteen bits a shape carries, and none past it. Where the function values are
+	 * numbered last it is an id no function has, and the numbers of what a report names
+	 * stay under the ceiling: the values a kept function makes are numbered first, or
+	 * behind the named ones where both would not fit.
 	 */
 	@Test
 	void theUnbackedEvalIdIsNotIssuedPastTheNamedCeiling() {
 		int max = WasmRuntimeBuilder.ARITY_MAX_NAMED_FUNC_ID;
-		assertThat(WasmLispCompiler.unbackedArityOperatorId(true, 42)).isEqualTo(43);
-		assertThat(WasmLispCompiler.unbackedArityOperatorId(true, max - 2)).isEqualTo(max - 1);
-		assertThat(WasmLispCompiler.unbackedArityOperatorId(true, max - 1)).isEqualTo(-1);
-		assertThat(WasmLispCompiler.unbackedArityOperatorId(true, -1)).isEqualTo(-1);
-		assertThat(WasmLispCompiler.unbackedArityOperatorId(false, 42)).isEqualTo(-1);
+		assertThat(WasmLispCompiler.unbackedArityOperatorId(true, 42, -1)).isEqualTo(43);
+		assertThat(WasmLispCompiler.unbackedArityOperatorId(true, max - 2, -1)).isEqualTo(max - 1);
+		assertThat(WasmLispCompiler.unbackedArityOperatorId(true, max - 1, -1)).isEqualTo(-1);
+		assertThat(WasmLispCompiler.unbackedArityOperatorId(true, -1, 90_000)).isEqualTo(-1);
+		assertThat(WasmLispCompiler.unbackedArityOperatorId(false, 42, 90_000)).isEqualTo(-1);
+		assertThat(WasmLispCompiler.unbackedArityOperatorId(true, 42, 90_000)).isEqualTo(90_000);
+		WasmValueNumbers few = WasmValueNumbers.of(90_001, List.of(7, 80_000, 80_002), List.of(5, 7, 90_000));
+		assertThat(List.of(few.of(7), few.of(80_000), few.of(80_002), few.of(5), few.of(90_000), few.of(0), few.of(-1)))
+			.containsExactly(0, 1, 2, 3, 4, 5, -1);
+		List<Integer> live = java.util.stream.IntStream.range(10, 10 + max).boxed().toList();
+		WasmValueNumbers many = WasmValueNumbers.of(90_001, live, List.of(5, 12, 90_000));
+		assertThat(List.of(many.of(5), many.of(12), many.of(90_000), many.of(10), many.of(11), many.of(13)))
+			.containsExactly(0, 1, 2, 3, 4, 5);
 	}
 
 	private static byte[] dispatcherBytes(int defunCount, boolean withReport) {

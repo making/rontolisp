@@ -125,8 +125,7 @@ public final class HttpLibrary {
 		}
 		// A program naming neither timeout keyword states no timeout: its fetch is made
 		// with no request-options, by the forms it had before fetch took the two options,
-		// so no request-options member is bound (and a component that serves keeps the
-		// import block without them, WasmServeComponentBuilder.blockFor).
+		// so no request-options member is bound.
 		List<LispVal> httpForms = namesTimeout(program) ? forms() : untimed(forms());
 		// The library's defuns by name, in source order.
 		Map<String, LispVal> defunOf = new LinkedHashMap<>();

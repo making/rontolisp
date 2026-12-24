@@ -2139,7 +2139,9 @@ VALUE compiled. Pinned by ci-spec `wrong-arity-funcall-signals-program-error` an
     registration throws. **Trap**: `_arityMsg` and `_arityChk` must mask the operator bits off before
     reading the required count -- unmasked, `_arityChk` rejected every RIGHT-count `apply` of a built-in
     (`(apply #'cons '(1 2))`), which wrong-count tests alone cannot see.
-  - **wasm-GC**: the shape carries `funcId + 1` from bit 16 up (`WasmRuntimeBuilder.arityShape`); one
+  - **wasm-GC**: the shape carries the callee's number + 1 from bit 16 up
+    (`WasmRuntimeBuilder.arityShape`; [optimize-dead-code-elimination.md](optimize-dead-code-elimination.md),
+    "The numbers of the function values"); one
     shared `_arity_message(shape, got) -> string` (`WasmLispCompiler.emitsArityMessage`) selects the
     operator with `emitCaseSelector`. The named set is only catalog defuns that are DISPATCHABLE or a
     guarded `apply`'s callee (`Ctx.arityNamedCallees`, forwarded by `WasmAsyncEmit.freshCtx` with
@@ -2163,7 +2165,7 @@ VALUE compiled. Pinned by ci-spec `wrong-arity-funcall-signals-program-error` an
   - wasm-GC: `ArityReport.declaredFuncIds`. No span cliff: miss arms are one per distinct callee SHAPE,
     and bodies past `DISPATCH_PAGE_BUDGET_BYTES` page into 256-case leaves (`WasmAritySpanTest`,
     `anArityMissPastThirtyThousandFuncIdsStillReportsInWords`). **The one ceiling is NAMING**: a shape
-    carries `funcId + 1` in sixteen bits (`ARITY_MAX_NAMED_FUNC_ID` = 65,535); past it the callee reports
+    carries the number + 1 in sixteen bits (`ARITY_MAX_NAMED_FUNC_ID` = 65,535); past it the callee reports
     as `Function`, still the same catalogued `program-error` and counts. Kept deliberately: twice the
     clojure-spec corpus (~30,500 dispatchable funcIds), and widening the shape would rework every report
     site for no program in reach. All four gates pinned by `WasmAritySpanTest`. Past
@@ -2304,9 +2306,10 @@ VALUE compiled. Pinned by ci-spec `wrong-arity-funcall-signals-program-error` an
   registered function and the spread case judges the count, `apply` is a catalog wrapper, an eval-built
   closure without a `&` marker is checked, and `_eval`'s inline operators report too
   ([eval-runtime.md](eval-runtime.md), "Argument counts"). `eval` itself has no wrapper: the JVM
-  registers it by name (`JvmArityOperators.namedShape`), wasm gives it an id one past the largest named
-  funcId that only `_arity_message` reads (`ArityReport.unbackedOperators`; `names(id)` stays false, so
-  no dispatcher can name a real callee by that id).
+  registers it by name (`JvmArityOperators.namedShape`), wasm gives it an id only `_arity_message` reads
+  (`ArityReport.unbackedOperators`; `names(id)` stays false): a funcId no function has, which is numbered
+  with the others -- the id of a real callee would name it after `eval` where the spread dispatcher
+  computes a shape from the number --, or, at the off level, one past the largest named funcId.
 - **Sizes**: a program with no indirect call is byte-identical on both backends. The JVM pays on any
   handler-case (the sixth classification arm) and any dispatcher (`_arityMsg` + `_arityErr` + table);
   wasm pays nothing without a landing pad. The `apply` guard costs bytes per site, an order of magnitude

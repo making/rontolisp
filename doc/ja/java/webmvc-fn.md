@@ -171,7 +171,7 @@ Jackson）に対しても、変更なしでコンパイルできます。返す�
 （[`examples/cloudflare-workers/hello-mvcfn-spring/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-mvcfn-spring)）。
 この Worker は `hello-mvcfn` の `mvn -Pspring package` が `target/worker/` に書き出します。
 
-代わりにサイズが大きくなります。hello world の Worker モジュールは 0.67 MB、gzip で 0.40 MB です。
+代わりにサイズが大きくなります。hello world の Worker モジュールは 0.66 MB、gzip で 0.40 MB です。
 `webmvc-fn-lite` では 0.21 MB です。このモジュールは
 [`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed) でコンパイルします。
 `--optimize=size` では 4.3 MB、gzip で 1.5 MB です。`size` では、スレッドが中断されうる関数が
@@ -196,7 +196,7 @@ bean のない種類のストラテジーごとに、`DispatcherServlet.properti
 
 | プログラム | Worker モジュール | gzip -9 |
 | --- | --- | --- |
-| [`hello-mvcfn`](https://github.com/making/rontolisp/tree/develop/examples/java/hello-mvcfn)、MVC.fn | 0.67 MB | 0.40 MB |
+| [`hello-mvcfn`](https://github.com/making/rontolisp/tree/develop/examples/java/hello-mvcfn)、MVC.fn | 0.66 MB | 0.40 MB |
 | [`mvcfn`](https://github.com/making/rontolisp/tree/develop/examples/java/mvcfn)、MVC.fn | 1.36 MB | 0.75 MB |
 | [`rest-controller`](https://github.com/making/rontolisp/tree/develop/examples/java/rest-controller)、`@RestController`（[アノテーションのコントローラー](spring-mvc.md)） | 1.53 MB | 0.85 MB |
 

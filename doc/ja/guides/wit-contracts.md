@@ -50,7 +50,7 @@ rontolisp greet.lisp --component -o greet.wasm --emit-wit   # writes greet.wit
 export greet: func(who: string) -> string;
 ```
 
-ただしこの行は不動点であって、判定ではありません: world *から*導出されたものである以上、world と矛盾しえないのです。それでも出力する理由はファイルの残りにあります — world が何も語らない `wasi:*` インポートと `wasi:cli/run` エクスポート、すなわちホストが供給しなければならないものです。`greet.wit` は、あの 1 つのエクスポートのまわりに 149 行あります。入力との意図的な違いが 2 つあります: `///` ドキュメントコメントは失われます。コンポーネントの型がそれを保持しないためです(`wasm-tools` も復元できません)。そして出力される world は常に `package root:component; world root` です。それがコンポーネントの型*そのもの*だからです。
+ただしこの行は不動点であって、判定ではありません: world *から*導出されたものである以上、world と矛盾しえないのです。それでも出力する理由はファイルの残りにあります — world が何も語らない `wasi:*` インポートと `wasi:cli/run` エクスポート、すなわちホストが供給しなければならないものです。`greet.wit` は、あの 1 つのエクスポートのまわりに 26 行あります。入力との意図的な違いが 2 つあります: `///` ドキュメントコメントは失われます。コンポーネントの型がそれを保持しないためです(`wasm-tools` も復元できません)。そして出力される world は常に `package root:component; world root` です。それがコンポーネントの型*そのもの*だからです。
 
 ### インターフェースをエクスポートする
 
@@ -232,7 +232,7 @@ world のインポートはビルドのバリアントに従います(プレー�
 
 **world を持たないプログラム** — `rontolisp:wasm-export` で手書きしたエクスポート、あるいは WIT の綴り自体が存在しない `:s-expr` エクスポート — には `.wit` がどこにもありません。上のとおり、`--emit-wit` がそれを得る唯一の手段です。
 
-**world を持つプログラム**([`wit-export`](#implementing-a-wit-world-wit-export))は、エクスポートについてはすでに書き下しています。書き下していないのはコンポーネントの**インポート**であり、そしてそちらの方が大きな半分です: `wit-export` が読むのは world の `export` 項目だけです。コンポーネントの WASI 表面は world からではなく、ビルドから来るからです。[前節](#implementing-a-wit-world-wit-export)の 6 行の `wit/greeter.wit` は、実際の型が **26 行**あるコンポーネントにコンパイルされます — 宣言したただ 1 つの `greet` のまわりに、2 つの `wasi:cli` インポートと `export wasi:cli/run@0.3.0` が付きます。これは[ツリーシェイキング](../compiling/wasm.md#optimize-tree-shaking)が到達できる限界まで狭めた結果です。(同じソースを `--optimize=off` でビルドすると、代わりにビルドバリアントの固定表面すべて — **174 行**、11 個の `wasi:*` インポート — が得られます。world を仮定するのではなく、生成されたものを読むべき理由がもう 1 つ増えるわけです。)その `greet` から `rontolisp:fetch` を呼べば、ビルドはさらに 4 つのインポート(`wasi:http/types` と `wasi:http/client`、加えて HTTP 経路が到達しうる `wasi:filesystem/types` と `wasi:cli/stderr`)を黙って追加し、**168 行**になります。`rontolisp:tcp-*` も同様に `wasi:sockets` を引き込みます。`wasm-tools` を入れてバイナリを内省するのでない限り、自分が実際に何をビルドしたのかを見る手段は `--emit-wit` だけです — そしてそれこそが、ホストや `jco` がそれらのインポートを*供給する*ために必要とするものです。
+**world を持つプログラム**([`wit-export`](#implementing-a-wit-world-wit-export))は、エクスポートについてはすでに書き下しています。書き下していないのはコンポーネントの**インポート**であり、そしてそちらの方が大きな半分です: `wit-export` が読むのは world の `export` 項目だけです。コンポーネントの WASI 表面は world からではなく、ビルドから来るからです。[前節](#implementing-a-wit-world-wit-export)の 6 行の `wit/greeter.wit` は、実際の型が **26 行**あるコンポーネントにコンパイルされます — 宣言したただ 1 つの `greet` のまわりに、2 つの `wasi:cli` インポートと `export wasi:cli/run@0.3.0` が付きます。これは[ツリーシェイキング](../compiling/wasm.md#optimize-tree-shaking)が到達できる限界まで狭めた結果です。(同じソースを `--optimize=off` でビルドすると、代わりにビルドバリアントの固定表面すべて — **268 行**、16 個の `wasi:*` インポート — が得られます。world を仮定するのではなく、生成されたものを読むべき理由がもう 1 つ増えるわけです。)その `greet` から `rontolisp:fetch` を呼べば、ビルドはさらに 4 つのインポート(`wasi:http/types` と `wasi:http/client`、加えて HTTP 経路が到達しうる `wasi:filesystem/types` と `wasi:cli/stderr`)を黙って追加し、**168 行**になります。`rontolisp:tcp-*` も同様に `wasi:sockets` を引き込みます。`wasm-tools` を入れてバイナリを内省するのでない限り、自分が実際に何をビルドしたのかを見る手段は `--emit-wit` だけです — そしてそれこそが、ホストや `jco` がそれらのインポートを*供給する*ために必要とするものです。
 
 一方、world を持つプログラムにとって `--emit-wit` が**そうではない**もの、それはそのプログラムの乖離チェックです。エクスポート行は構成上の不動点です: world が `rontolisp:wasm-export` ディレクティブを生み、それがコンポーネントの関数型を生み、それがそのまま印字されて戻ってくる — 双方向に 1 対 1 で対応する境界型の集合(固定幅整数すべてと `f64`、`bool`、`string`)の上での話です。渡した world と食い違って出てくることはありえません。したがって `.wit` を再出力して CI で差分を取るのは、*rontolisp 側の*型マッピングに対するリグレッションテストであって(安価であり、続ける価値もあります)、あなたのソースに対するチェックではありません。乖離したプログラムを捕まえるのは `wit-export` 自身であり、それはすでにすべてのバックエンド(素のインタプリタ実行を含む)で走っています。これは過渡的な状態です: world がプログラムの束縛するインポートも宣言できるようになれば、出力される WIT は真に双方向の契約になります。
 
@@ -346,7 +346,7 @@ wasmtime run -S keyvalue=y counter.wasm
 
 rontolisp が受け付ける `.wit` ファイルは、他のすべてのツールも受け付けるものでなければなりません: 1 つの名前を 2 回定義するインターフェース — 型と関数が同じ名前を共有する場合、2 つの関数、2 つの型、`use` した名前とローカル定義の衝突 — は WIT の行を示すコンパイルエラーになります。これは `wasm-tools component wit` が `name \`quote\` is defined more than once` として拒否するのと同じです。インターフェースの外側も同じです: 同じ名前を 2 回インポートする world (`import \`quote\` conflicts with prior func of same name`、素の `import a;` の繰り返しなら `interface cannot be imported more than once`)、同じ名前を共有する 1 つのパッケージ内の 2 つのトップレベル項目 (`duplicate item named \`i\``)、同じ名前を共有する 2 つの resource メソッド (`duplicate function name \`m\``)、仮引数を重複させる関数 (`param \`x\` is defined more than once`) はいずれも、そのツールの文面による WIT の行を示すコンパイルエラーになります。そのツールが受け付けるものはリーダーも受け付けます: 重複した `record` フィールドや `enum`/`flags`/`variant` の case、1 つのパッケージの 2 つのインターフェースにおける同名、1 つの名前をインポートしかつエクスポートする world です。
 
-コンポーネントが**インポートするのはプログラムが実際に呼ぶ関数だけ**です (この経路にはコアのツリーシェイカーがないため、使われないインターフェースメンバーはインポート自体から落とされます。`--no-prune` ですべて残せます)。[`--emit-wit`](#emitting-the-wit-world---emit-wit) はその刈り込まれたインターフェースをコンポーネントの world に書き出します。これは `wasm-tools component wit` が印字するのと同じ型であり、インターフェースが型を `type` エイリアスや `use` 句で綴っていなければバイト単位でも一致します(生成される world はそれらを残し、ツールは展開またはインライン化します)。何もインポートしないコンポーネントは、この機能が存在しなかった頃のビルドとバイト単位で同一です。
+コンポーネントが**インポートするのはコンパイル後のプログラムがまだ呼ぶ関数だけ**です (`--optimize=off --no-prune` ならインターフェースのメンバーをすべて残します)。[`--emit-wit`](#emitting-the-wit-world---emit-wit) はその刈り込まれたインターフェースをコンポーネントの world に書き出します。これは `wasm-tools component wit` が印字するのと同じ型であり、インターフェースが型を `type` エイリアスや `use` 句で綴っていなければバイト単位でも一致します(生成される world はそれらを残し、ツールは展開またはインライン化します)。何もインポートしないコンポーネントは、この機能が存在しなかった頃のビルドとバイト単位で同一です。
 
 コンポーネントの**合成**もこの仕組みです: `wasi:keyvalue/store` をインポートするコンポーネントは、それをエクスポートする任意の言語のコンポーネントへ [`wac`](https://github.com/bytecodealliance/wac) で差し込めます。ホストがランタイム組み込みである必要はありません。
 
@@ -360,7 +360,7 @@ wasmtime serve -S keyvalue=y server.wasm
 curl http://127.0.0.1:8080/index
 ```
 
-そのカウントが実際に*残る*かどうかはコンポーネントではなくホストの都合です: wasmtime 組み込みのキーバリュープロバイダはインスタンスごとに作り直されるインメモリストアなので (`wasmtime serve` の下ではリクエストごと)、カウントは残りません。プロセス外のプロバイダをリンクするホストなら残ります — wasmCloud (`wash dev`) では同じコンポーネントが 1、2、3 と数えます。serve されるコンポーネントが束縛**できない**インターフェースは、自身の表面がすでにインポートしているものです: `wasi:http/types`、`wasi:http/client`、`wasi:cli/types`、`wasi:cli/stdout`、`wasi:cli/stderr`、`wasi:clocks/*`、`wasi:random/random`。
+そのカウントが実際に*残る*かどうかはコンポーネントではなくホストの都合です: wasmtime 組み込みのキーバリュープロバイダはインスタンスごとに作り直されるインメモリストアなので (`wasmtime serve` の下ではリクエストごと)、カウントは残りません。プロセス外のプロバイダをリンクするホストなら残ります — wasmCloud (`wash dev`) では同じコンポーネントが 1、2、3 と数えます。serve されるコンポーネントが束縛**できない**インターフェースは、自身の表面がインポートしうるものです: `wasi:http/types`、`wasi:http/client`、`wasi:cli/types`、`wasi:cli/stdout`、`wasi:cli/stderr`、`wasi:clocks/*`、`wasi:random/random`。
 
 完全な例は [`examples/wit/keyvalue`](https://github.com/making/rontolisp/tree/develop/examples/wit/keyvalue) にあります。
 

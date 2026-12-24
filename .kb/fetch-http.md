@@ -195,15 +195,12 @@ HEAD is due, counted from the call; the body is not timed.
   the first byte (a blackholed address gives up at the first-byte timeout, the head may take it once
   more). Errors: `:CONNECTION-TIMEOUT` / `:CONNECTION-READ-TIMEOUT`. wasmtime 51 answers as 49.
   A component that SERVES makes them alike: `import-block-http-server.bin` declares the three
-  `request-options` members, and `WasmServeComponentBuilder.blockFor` prunes them (with `duration`
-  and `request-options-error`, and the top-level `duration` projection -- every component type from
-  `wasi:http/types` on moves down one) for a program naming no timeout. That prune is `wasm-tools`'
-  block for the stub without them byte for byte (`ComponentImportBlockTest`, oracle
-  `import-block-http-server-untimed.bin`), so every untimed served component is unchanged (9 served
-  examples compared, 2026-12-22). A timed one: block 3,378 -> 3,652 B; a minimal timed Lisp handler
-  257,060 -> 258,696 B raw, 74,108 -> 74,625 gzip -9 (against the build that refused at the call).
+  `request-options` members, and a program naming no timeout imports none of them, as nothing else
+  of the block its core module does not reach. Pruning the three is `wasm-tools`' block for the stub
+  without them byte for byte (`ComponentImportBlockTest`, oracle
+  `import-block-http-server-untimed.bin`).
   `--emit-wit` cuts the http-server template to the block's members (`wasiMembers`); its fixture
-  `http-server.wit` is a timed program's (`regen-wit.sh`).
+  `http-server.wit` is the whole block, an `--optimize=off` build's (`regen-wit.sh`).
 - **`--native`**: the request JSON carries `connect-timeout` / `first-byte-timeout`
   (`%host-fetch-timeout` validates); `wire.rs` uses `TcpStream::connect_timeout` against the earlier
   instant and a `Deadline` arming read timeouts through TLS handshake and head. A first-byte deadline
@@ -328,6 +325,40 @@ header/trailer messages, concatenated members, a zlib preset dictionary read as 
   same obligation. Pinned by `ClojureHttpClientHostFetchE2eTest` and the regenerated
   `examples/cloudflare-workers/*/src/worker.js` (`HostGlueEmitterTest`).
 
+## Arguments refused at the call
+
+**A `url` that is not a string, options that are not a property list, a `:method` that is
+not a string, `:headers` that are not a proper list of `(name . value)` string pairs and a
+`:body` of another kind each signal at the `fetch` call on every backend, in ONE text per
+argument** (checked 2026-12-24 on the interpreter, JVM, component and `--native` by
+`fetch-spec.yaml` `an-unsupported-method-or-body-signals-at-the-call`):
+`fetch: url expects a string`; `fetch: options expects a property list` (nil or a proper
+list of even length; a non-list or an odd list is refused, a non-symbol key is skipped as
+`getf` skips it); `fetch: :method expects a string`; `fetch: :headers expects an alist of
+(name . value) string pairs`; `fetch: :body expects a string or an (unsigned-byte 8)
+vector`; timeouts keep `fetch: :<option> expects a positive integer of milliseconds`. An
+unsupported method is `fetch: unsupported method: <method> (supported: GET, HEAD, POST,
+PUT, DELETE, OPTIONS, PATCH)` with the method as the caller wrote it (a literal one on
+WASM is still a compile error, same text). The interpreter is the reference
+(`Environment`); the JVM validates in `_fetch` (one `_fetchString` helper for every string
+argument, `RontoFetch.unsupportedMethod` for the method), the component in
+`http.lisp` (`%fetch-arguments-variant`, called by `rontolisp:fetch` before `%fetch-run`
+so a bad header pair never reaches `wasi:http` as a cast-failure trap), and `--host-fetch`
+/ `--native` in generated `%host-fetch-check`. On the JVM `_fetchString` runs
+`_strv` first, so a mutable character vector renders to a quote-framed string as before.
+
+Size (raw / `gzip -9 -n`, same tree before -> after, 2026-12-24): btc-ticker Worker
+679,936/281,952 -> 680,783/282,198 (+847/+246); dog-fetcher Worker 713,326/295,461 ->
+714,110/295,911 (+784/+450); dog-relay Worker 713,399/295,696 -> 714,156/295,876
+(+757/+180); net/dog-fetcher component 184,029/70,725 -> 184,255/70,821 (+226/+96);
+wasmcloud http-client 154,626/61,877 -> 154,897/61,977 (+271/+100). Spring at 6ddcbdc
+(same scratch plugin, `--optimize=closed`, startup image `all`): spring-boot-rest-client
+Worker 3,593,271/1,996,713 -> 3,593,446/1,996,631 (+175/-82), its served component
+3,699,522/2,028,568 -> 3,699,085/2,028,123 (-437/-445; the shared checks fold under the
+closed optimizer). Non-fetch modules are byte-identical: hello Worker 1,676/1,063;
+httpbin served component 176,938/67,983; spring-boot-webmvc Worker 3,520,554/1,959,385
+and component 3,640,570/2,001,368.
+
 ## The request body
 
 **`:body` is a string (sent as UTF-8) or an `(unsigned-byte 8)` vector of any shape (its octets up to
@@ -440,7 +471,7 @@ WAT http adapter. `WasmFetchCompiler` only validates (arity, literal `:method`) 
   via `canon task.return` before the body streams (the stream built-ins are RENDEZVOUS, so returning
   would complete the task before the host reads). Serve and serve+fetch are ONE component shape over
   ONE import block (`import-block-http-server.bin`); `WasmServeComponentBuilder.build` lowers
-  http.lisp's wasi:http surface FROM the block (`lowerServeIoFromBlock`), user `wit-import`s via
+  http.lisp's wasi:http surface FROM the block (`lowerFixedFromBlock`), user `wit-import`s via
   `appendUserImports`. Run `wasmtime serve`.
 - **Bodies (shared, symmetric)**: `%http-body-value` serves both directions: runs `consume-body`
   eagerly and wraps it into a stream via `rontolisp::%stream-new`. A read that finds the end or is in

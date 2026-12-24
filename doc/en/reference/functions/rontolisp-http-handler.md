@@ -136,8 +136,8 @@ they are bridged to `wasi:random` / `wasi:clocks` / `wasi:cli`, which every
 component's own `wasi:cli/environment@0.3.0` import (`wasmtime serve
 --env NAME=value` or `-S inherit-env=y`), and file streams are
 unavailable. [`rontolisp:fetch`](rontolisp-fetch.md) also works inside a
-served handler — serve and serve+fetch are one component shape, whose
-`wasi:http/client@0.3.0` import `wasmtime serve` provides by default — so
+served handler — its component then imports `wasi:http/client@0.3.0`, which
+`wasmtime serve` provides by default — so
 proxy-style handlers run on every backend with the same serve command. A
 handler that awaits (fetch inside serve, say) is an asynchronous function and
 must be defined with

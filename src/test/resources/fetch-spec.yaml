@@ -307,9 +307,28 @@ cases:
       ("a=1" "b=2")
   - name: an-unsupported-method-or-body-signals-at-the-call
     source: |
-      (print (handler-case (progn (rontolisp:fetch (url "/hello") (list :method (string-upcase "bogus")))
-                                  :no-signal)
-               (error () :signalled-at-fetch)))
+      ;; Every argument of another kind than its own is refused at the call, in the
+      ;; same words on every transport (.kb/fetch-http.md, "Arguments refused at the
+      ;; call"): the interpreter's rule, strings only.
+      (dolist (options (list (list :method (string-upcase "bogus"))
+                             (list :method :post)
+                             (list :method 'post)
+                             (list :method 42)
+                             (list :headers '(("x-a" "1")))
+                             (list :headers (list (cons "x-a" 1)))
+                             (list :headers '(("x-a")))
+                             (list :headers (list (cons :x-a "1")))
+                             (list :headers '("x-a"))
+                             (list :headers 42)
+                             (list :headers "x")))
+        (print (handler-case (progn (rontolisp:fetch (url "/hello") options) :no-signal)
+                 (error (c) (princ-to-string c)))))
+      (dolist (u (list 42 nil))
+        (print (handler-case (progn (rontolisp:fetch u) :no-signal)
+                 (error (c) (princ-to-string c)))))
+      (dolist (options (list 42 (list :method)))
+        (print (handler-case (progn (rontolisp:fetch (url "/hello") options) :no-signal)
+                 (error (c) (princ-to-string c)))))
       (dolist (body (list 42 #\a 'abc :abc t (list 1 2 3) (vector 1 2 3)
                           (make-array 3 :element-type '(unsigned-byte 16))
                           (make-array '(2 2) :element-type '(unsigned-byte 8))))
@@ -317,7 +336,21 @@ cases:
                                     :no-signal)
                  (error (c) (princ-to-string c)))))
     expected: |
-      :SIGNALLED-AT-FETCH
+      "fetch: unsupported method: BOGUS (supported: GET, HEAD, POST, PUT, DELETE, OPTIONS, PATCH)"
+      "fetch: :method expects a string"
+      "fetch: :method expects a string"
+      "fetch: :method expects a string"
+      "fetch: :headers expects an alist of (name . value) string pairs"
+      "fetch: :headers expects an alist of (name . value) string pairs"
+      "fetch: :headers expects an alist of (name . value) string pairs"
+      "fetch: :headers expects an alist of (name . value) string pairs"
+      "fetch: :headers expects an alist of (name . value) string pairs"
+      "fetch: :headers expects an alist of (name . value) string pairs"
+      "fetch: :headers expects an alist of (name . value) string pairs"
+      "fetch: url expects a string"
+      "fetch: url expects a string"
+      "fetch: options expects a property list"
+      "fetch: options expects a property list"
       "fetch: :body expects a string or an (unsigned-byte 8) vector"
       "fetch: :body expects a string or an (unsigned-byte 8) vector"
       "fetch: :body expects a string or an (unsigned-byte 8) vector"

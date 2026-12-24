@@ -165,16 +165,52 @@
 
 (defun %fetch-method-variant (method)
   ;; The options plist carries the method as a string ("GET", "post"); wasi:http wants
-  ;; the `method` variant. Case-insensitive, defaulting to GET, matching the
-  ;; interpreter/JVM -- and like theirs, any other method (or a :method that is not a
-  ;; string) signals at the fetch CALL, which validates its options before anything
-  ;; starts.
+  ;; the `method` variant. Case-insensitive, defaulting to GET; an unsupported one
+  ;; signals at the fetch CALL in the words of every transport.
   (cond ((null method) :get)
-        ((not (stringp method))
-         (error "fetch: :method must be a string, got ~s" method))
         ((find method '(:get :head :post :put :delete :options :patch)
                :test (function string-equal)))
-        (t (error "fetch: unsupported method: ~a" method))))
+        (t (error "fetch: unsupported method: ~a (supported: GET, HEAD, POST, PUT, DELETE, OPTIONS, PATCH)"
+                  method))))
+
+(defun %fetch-options-p (options)
+  ;; A property list: nil or a proper list of even length.
+  (cond ((null options) t)
+        ((not (consp options)) nil)
+        ((not (consp (cdr options))) nil)
+        (t (%fetch-options-p (cddr options)))))
+
+(defun %fetch-headers-p (headers)
+  ;; nil or a proper list of (name . value) string pairs.
+  (cond ((null headers) t)
+        ((not (consp headers)) nil)
+        ((or (not (consp (car headers))) (not (stringp (car (car headers))))
+             (not (stringp (cdr (car headers)))))
+         nil)
+        (t (%fetch-headers-p (cdr headers)))))
+
+(defun %fetch-arguments-variant (url options)
+  ;; The arguments of another kind than their own are refused at the CALL, in the
+  ;; same words on every transport: a string URL, a property list of options, a string
+  ;; method (one of the supported ones), an alist of (name . value) string pairs for
+  ;; :headers, and a string or (unsigned-byte 8) vector for :body. Answers the
+  ;; wasi:http method variant.
+  (unless (stringp url) (error "fetch: url expects a string"))
+  (unless (%fetch-options-p options)
+    (error "fetch: options expects a property list"))
+  (let ((method (getf options :method))
+        (headers (getf options :headers))
+        (body (getf options :body)))
+    (unless (or (null method) (stringp method))
+      (error "fetch: :method expects a string"))
+    (let ((variant (%fetch-method-variant method)))
+      (unless (%fetch-headers-p headers)
+        (error
+         "fetch: :headers expects an alist of (name . value) string pairs"))
+      (unless (or (null body) (stringp body)
+                  (typep body '(vector (unsigned-byte 8))))
+        (error "fetch: :body expects a string or an (unsigned-byte 8) vector"))
+      variant)))
 
 ;; Whether the caller's alist already names a field. HTTP field names are
 ;; case-insensitive, so ("user-agent" . "x") is the caller setting User-Agent just as
@@ -395,17 +431,14 @@
 
 (defun rontolisp:fetch (url &optional opts)
   ;; Returns a future at once, the request already in flight; await it for the
-  ;; (:status :headers :body) plist. The options are validated HERE, so an
-  ;; unsupported method (a literal one is a compile error) or a body of another kind
-  ;; signals at the call; everything after that fails the future and signals at the
-  ;; await, as on every other backend. The lambda list is the built-in's own (1 or 2
-  ;; arguments), so a direct call with a wrong count reports as FETCH does everywhere.
-  (let ((body (getf opts :BODY)))
-    (unless (or (null body) (stringp body)
-                (typep body '(vector (unsigned-byte 8))))
-      (error "fetch: :body expects a string or an (unsigned-byte 8) vector")))
-  (%fetch-run url (%fetch-timed opts)
-              (%fetch-method-variant (getf opts :METHOD))))
+  ;; (:status :headers :body) plist. The arguments are validated HERE, so an
+  ;; unsupported method (a literal one is a compile error) or a URL, option, header or
+  ;; body of another kind signals at the call; everything after that fails the future
+  ;; and signals at the await, as on every other backend. The lambda list is the
+  ;; built-in's own (1 or 2 arguments), so a direct call with a wrong count reports as
+  ;; FETCH does everywhere.
+  (let ((variant (%fetch-arguments-variant url opts)))
+    (%fetch-run url (%fetch-timed opts) variant)))
 
 ;;; --- serve (incoming): read the request, dispatch, deliver, stream the body ---
 

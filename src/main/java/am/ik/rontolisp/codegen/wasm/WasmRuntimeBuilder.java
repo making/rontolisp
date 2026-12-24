@@ -2478,10 +2478,11 @@ final class WasmRuntimeBuilder {
 	static final int DISPATCH_VARIADIC_MAX_ARITY = 2;
 
 	/**
-	 * One callable a dispatcher can reach: which {@code br_table} slot selects it, which
-	 * module function it is, and how its parameters are filled -- {@code required}
-	 * arguments, then {@code optionals} physical optionals (an argument or the UNSUPPLIED
-	 * marker, {@link WasmPhysicalArgs}), then for a variadic callee the rest list.
+	 * One callable a dispatcher can reach: which {@code br_table} slot selects it -- its
+	 * number as a value ({@link WasmValueNumbers}) --, which module function it is, and
+	 * how its parameters are filled -- {@code required} arguments, then {@code optionals}
+	 * physical optionals (an argument or the UNSUPPLIED marker,
+	 * {@link WasmPhysicalArgs}), then for a variadic callee the rest list.
 	 */
 	private record DispatchTarget(int funcId, int funcIndex, int required, int optionals, boolean variadic,
 			boolean defun) {
@@ -2615,10 +2616,10 @@ final class WasmRuntimeBuilder {
 	 * As the dispatcher builder above, for a module whose finished ladders call the
 	 * callees of a fixed count through a table their funcId indexes
 	 * ({@code am.ik.wasm.WasmKeyedCallees}, the size levels, where
-	 * {@link #calleesFitTable} says the table can be made): where few callees are left
-	 * for a per-arity dispatcher to select ({@link #DISPATCH_TABLED_MAX_SELECTED}), its
-	 * case bound counts those alone, since the others are no case of the finished body,
-	 * and a ladder in pages is one the table is not made for.
+	 * {@code WasmKeyedCallees.fits} says the table can be made): where few callees are
+	 * left for a per-arity dispatcher to select ({@link #DISPATCH_TABLED_MAX_SELECTED}),
+	 * its case bound counts those alone, since the others are no case of the finished
+	 * body, and a ladder in pages is one the table is not made for.
 	 * @param tabled whether the finished module tables the callees of a fixed count
 	 * @return the dispatcher body and its pages
 	 */
@@ -2631,7 +2632,7 @@ final class WasmRuntimeBuilder {
 			int maxPages, boolean tabled) {
 		return buildDispatch(arity, defuns, lambdaDecls, numDefuns, st, usesEval, probesNamespace, userFuncBase, spread,
 				dispatchable, pageFuncBase, report, arityChkIndex, sharedConsReaders, notFunction, identityHash,
-				unsuppliedGlobal, funcallable, routes, maxPages, tabled, false);
+				unsuppliedGlobal, funcallable, routes, maxPages, tabled, false, WasmValueNumbers.FUNC_IDS);
 	}
 
 	/**
@@ -2650,6 +2651,8 @@ final class WasmRuntimeBuilder {
 	 * the per-arity dispatcher of it ({@code routes}), whose table holds it, so no call
 	 * comes back.
 	 * @param central whether the spread dispatcher answers for the per-arity ones
+	 * @param numbers the number each function has as a value, which the dispatcher
+	 * selects by and {@code report} names one by; {@code dispatchable} holds funcIds
 	 * @return the dispatcher body and its pages
 	 */
 	static DispatchFunctions buildDispatch(int arity, List<WasmLispCompiler.DefunDecl> defuns,
@@ -2658,9 +2661,10 @@ final class WasmRuntimeBuilder {
 			@Nullable Set<Integer> dispatchable, int pageFuncBase, @Nullable ArityReport report, int arityChkIndex,
 			boolean sharedConsReaders, @Nullable NotFunctionReport notFunction, boolean identityHash,
 			int unsuppliedGlobal, @Nullable WasmFuncallableInstances funcallable, @Nullable SortedSet<Integer> routes,
-			int maxPages, boolean tabled, boolean central) {
+			int maxPages, boolean tabled, boolean central, WasmValueNumbers numbers) {
 		int dispatchArgs = spread ? 1 : arity;
-		List<DispatchTarget> targets = dispatchTargets(arity, defuns, lambdaDecls, spread, dispatchable, userFuncBase);
+		List<DispatchTarget> targets = dispatchTargets(arity, defuns, lambdaDecls, spread, dispatchable, userFuncBase,
+				numbers);
 		if (central && !spread) {
 			if (arity == 0 || arity > DISPATCH_VARIADIC_MAX_ARITY) {
 				targets.removeIf(DispatchTarget::variadic);
@@ -2691,7 +2695,7 @@ final class WasmRuntimeBuilder {
 		// reports it (ArityReport). The spread dispatcher serves every callable, so it
 		// has no such ids -- it checks the LIST LENGTH inside each case instead.
 		SortedMap<Integer, Integer> missShapes = report == null || spread ? new TreeMap<>()
-				: missShapes(arity, defuns, lambdaDecls, dispatchable);
+				: missShapes(arity, defuns, lambdaDecls, dispatchable, numbers);
 		DispatchFunctions whole = dispatchOver(arity, dispatchArgs, targets, missShapes, null, usesEval,
 				probesNamespace, spread, pageFuncBase, report, arityChkIndex, sharedConsReaders, notFunction,
 				identityHash, unsuppliedGlobal, funcallable, tabled, null);
@@ -2879,33 +2883,6 @@ final class WasmRuntimeBuilder {
 		w.write(Instruction.I32_CONST);
 		w.writeSignedLeb128((funcIdBias << ARITY_FUNC_ID_SHIFT) + shape);
 		w.write(Instruction.I32_ADD);
-	}
-
-	/**
-	 * Whether the callables taken as values fit the table a finished module calls the
-	 * ones of a fixed count through by funcId ({@code am.ik.wasm.WasmKeyedCallees}): what
-	 * the compiler plans that table on, for the ladders built as one body ({@code tabled}
-	 * of {@link #buildDispatch}) and the callees that keep their environment parameter. A
-	 * finished module's function values are some of these, and fit where these do.
-	 * @param dispatchable the funcIds reachable as a function value, or {@code null} for
-	 * every one
-	 * @return whether the table can be made
-	 */
-	static boolean calleesFitTable(List<WasmLispCompiler.DefunDecl> defuns,
-			List<WasmLispCompiler.LambdaInfo> lambdaDecls, @Nullable Set<Integer> dispatchable) {
-		java.util.TreeSet<Integer> ids = new java.util.TreeSet<>();
-		for (int i = 0; i < defuns.size(); i++) {
-			if (dispatchable == null || dispatchable.contains(i)) {
-				ids.add(i);
-			}
-		}
-		for (WasmLispCompiler.LambdaInfo lambda : lambdaDecls) {
-			if (dispatchable == null || dispatchable.contains(lambda.funcId())) {
-				ids.add(lambda.funcId());
-			}
-		}
-		return am.ik.wasm.WasmKeyedCallees.fits(ids.stream().mapToInt(Integer::intValue).toArray(),
-				defuns.size() + lambdaDecls.size());
 	}
 
 	// A dispatcher's bytes: its body and its pages, each a function of its own.
@@ -3168,6 +3145,25 @@ final class WasmRuntimeBuilder {
 	}
 
 	/**
+	 * Pushes a callee shape ({@link #arityShape}).
+	 * @param w the writer
+	 * @param required the callee's required parameter count
+	 * @param variadic whether it takes a {@code &rest} tail
+	 * @param namedId the id its report names an operator by, else -1
+	 * @param late whether the module numbers its function values last
+	 * ({@code Ctx.lateFuncIds}): the id is then given then, whatever it is here
+	 */
+	static void emitArityShape(WasmWriter w, int required, boolean variadic, int namedId, boolean late) {
+		int shape = arityShape(required, variadic, -1);
+		if (late && namedId >= 0 && shape < 1 << (ARITY_FUNC_ID_SHIFT - 1)) {
+			WasmValueNumbers.writePacked(w, namedId, ARITY_FUNC_ID_SHIFT, (1 << ARITY_FUNC_ID_SHIFT) + shape, true);
+			return;
+		}
+		w.write(Instruction.I32_CONST);
+		w.writeSignedLeb128(arityShape(required, variadic, namedId));
+	}
+
+	/**
 	 * What a per-arity dispatcher needs to report a wrong argument COUNT: the message
 	 * pieces it assembles at run time and the {@code program-error} instance it hands the
 	 * throw.
@@ -3288,6 +3284,26 @@ final class WasmRuntimeBuilder {
 			this.namedFuncIds = operators;
 			this.unbackedOperators = messageIndex >= 0 ? unbackedOperators : new TreeMap<>();
 			this.messageIndex = messageIndex;
+		}
+
+		/**
+		 * This report in a module whose function values have other numbers.
+		 * @param numbers the numbers
+		 * @return the report, naming a callee by its number
+		 */
+		ArityReport numbered(WasmValueNumbers numbers) {
+			ArityReport report = new ArityReport(this.stringTable, this.layoutAddress, this.instanceTypeIndex,
+					this.slotCapacity, this.formatControlSlot, this.identityHash, numbered(this.namedFuncIds, numbers),
+					numbered(this.declaredFuncIds, numbers), numbered(this.unbackedOperators, numbers),
+					this.messageIndex, this.unread);
+			report.sharedAt(this.sharedIndex);
+			return report;
+		}
+
+		private static <T> SortedMap<Integer, T> numbered(SortedMap<Integer, T> byId, WasmValueNumbers numbers) {
+			SortedMap<Integer, T> byNumber = new TreeMap<>();
+			byId.forEach((id, named) -> byNumber.put(numbers.of(id), named));
+			return byNumber;
 		}
 
 		/**
@@ -3684,12 +3700,13 @@ final class WasmRuntimeBuilder {
 	}
 
 	/**
-	 * The dispatchable callables this arity CANNOT serve, as {@code funcId -> shape}
-	 * (required count doubled, plus one for a {@code &rest} tail). Their funcId reaching
+	 * The dispatchable callables this arity CANNOT serve, as {@code number -> shape}
+	 * (required count doubled, plus one for a {@code &rest} tail). Their number reaching
 	 * the dispatcher is a call with the wrong number of arguments.
 	 */
 	private static SortedMap<Integer, Integer> missShapes(int arity, List<WasmLispCompiler.DefunDecl> defuns,
-			List<WasmLispCompiler.LambdaInfo> lambdaDecls, @Nullable Set<Integer> dispatchable) {
+			List<WasmLispCompiler.LambdaInfo> lambdaDecls, @Nullable Set<Integer> dispatchable,
+			WasmValueNumbers numbers) {
 		SortedMap<Integer, Integer> misses = new TreeMap<>();
 		for (int i = 0; i < defuns.size(); i++) {
 			WasmLispCompiler.DefunDecl defun = defuns.get(i);
@@ -3698,7 +3715,7 @@ final class WasmRuntimeBuilder {
 			}
 			int required = defun.required();
 			if (!(defun.variadic() ? arity >= required : required == arity)) {
-				misses.put(i, required * 2 + (defun.variadic() ? 1 : 0));
+				misses.put(numbers.of(i), required * 2 + (defun.variadic() ? 1 : 0));
 			}
 		}
 		for (WasmLispCompiler.LambdaInfo lambda : lambdaDecls) {
@@ -3707,7 +3724,7 @@ final class WasmRuntimeBuilder {
 			}
 			int required = lambda.required();
 			if (!(lambda.variadic() ? arity >= required : required == arity)) {
-				misses.put(lambda.funcId(), required * 2 + (lambda.variadic() ? 1 : 0));
+				misses.put(numbers.of(lambda.funcId()), required * 2 + (lambda.variadic() ? 1 : 0));
 			}
 		}
 		return misses;
@@ -3936,7 +3953,7 @@ final class WasmRuntimeBuilder {
 	 */
 	static boolean reportsCount(int arity, List<WasmLispCompiler.DefunDecl> defuns,
 			List<WasmLispCompiler.LambdaInfo> lambdaDecls, @Nullable Set<Integer> dispatchable) {
-		return !missShapes(arity, defuns, lambdaDecls, dispatchable).isEmpty();
+		return !missShapes(arity, defuns, lambdaDecls, dispatchable, WasmValueNumbers.FUNC_IDS).isEmpty();
 	}
 
 	/**
@@ -4524,9 +4541,25 @@ final class WasmRuntimeBuilder {
 		return Math.max(1, (bits + DISPATCH_PAGE_BITS - 1) / DISPATCH_PAGE_BITS);
 	}
 
+	/**
+	 * The most pages a dispatcher over function values numbered from 0 takes: a leaf for
+	 * every 256 of the numbers, and the nodes above them.
+	 * @param values how many numbers there are
+	 * @return the pages
+	 */
+	static int maxDispatchPages(int values) {
+		int pages = 0;
+		int nodes = values + DISPATCH_PAGE_SIZE - 1 >>> DISPATCH_PAGE_BITS;
+		for (int level = dispatchLevels(Math.max(0, values - 1)); level > 1; level--) {
+			pages += nodes;
+			nodes = nodes + DISPATCH_PAGE_SIZE - 1 >>> DISPATCH_PAGE_BITS;
+		}
+		return pages;
+	}
+
 	private static List<DispatchTarget> dispatchTargets(int arity, List<WasmLispCompiler.DefunDecl> defuns,
 			List<WasmLispCompiler.LambdaInfo> lambdaDecls, boolean spread, @Nullable Set<Integer> dispatchable,
-			int userFuncBase) {
+			int userFuncBase, WasmValueNumbers numbers) {
 		// A variadic function (physical params = required + physical optionals + rest
 		// list) matches every dispatch arity >= required; its case passes the
 		// UNSUPPLIED marker for each optional the arity does not reach and links the
@@ -4540,8 +4573,8 @@ final class WasmRuntimeBuilder {
 			}
 			int required = defun.required();
 			if (spread || (defun.variadic() ? arity >= required : required == arity)) {
-				targets
-					.add(new DispatchTarget(i, userFuncBase + i, required, defun.optionals(), defun.variadic(), true));
+				targets.add(new DispatchTarget(numbers.of(i), userFuncBase + i, required, defun.optionals(),
+						defun.variadic(), true));
 			}
 		}
 		for (int i = 0; i < lambdaDecls.size(); i++) {
@@ -4551,8 +4584,8 @@ final class WasmRuntimeBuilder {
 			}
 			int required = lambda.required();
 			if (spread || (lambda.variadic() ? arity >= required : required == arity)) {
-				targets.add(new DispatchTarget(lambda.funcId(), lambda.funcIndex(), required, lambda.optionals(),
-						lambda.variadic(), false));
+				targets.add(new DispatchTarget(numbers.of(lambda.funcId()), lambda.funcIndex(), required,
+						lambda.optionals(), lambda.variadic(), false));
 			}
 		}
 		// One counter hands out every funcId -- the defuns first (index == funcId), then
@@ -6712,9 +6745,51 @@ final class WasmRuntimeBuilder {
 	}
 
 	/**
+	 * The bytes of one {@code {number, nameOff, nameLen}} row {@code _fun_name} reads.
+	 */
+	static final int FUN_NAME_ROW_BYTES = 12;
+
+	/**
+	 * Builds the {@code _fun_name} body of a module whose named values have the first
+	 * numbers ({@link WasmValueNumbers}): as {@link #buildFunNameBody}, but each one's
+	 * row stands at its number. The rows keep the number all the same: {@code _lookup}'s
+	 * hold it beside the name too, and the pack of the size levels copies the one from
+	 * the other ({@code .kb/optimize-dead-code-elimination.md}, "The numbers of the
+	 * function values").
+	 * @param st the string table holding the tag pieces
+	 * @param tableBase absolute linear address of the table, meaningless when count is 0
+	 * @param count the number of rows
+	 * @return the function body
+	 */
+	static byte[] buildIndexedFunNameBody(WasmLispCompiler.StringTable st, int tableBase, int count) {
+		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
+		WasmWriter w = new WasmWriter(body);
+		// Local 0: the number, then its row's offset in the table.
+		w.write(0);
+		if (count > 0) {
+			w.write(Instruction.GET_LOCAL, 0, Instruction.I32_CONST);
+			w.writeSignedLeb128(count);
+			w.write(Instruction.I32_LT_U, Instruction.IF, 0x40);
+			emitWriteString(w, st.funcPrefix);
+			w.write(Instruction.GET_LOCAL, 0, Instruction.I32_CONST, FUN_NAME_ROW_BYTES, Instruction.I32_MUL);
+			w.write(Instruction.TEE_LOCAL, 0, Instruction.I32_LOAD, 0x02);
+			w.writeUnsignedLeb128(tableBase + 4);
+			w.write(Instruction.GET_LOCAL, 0, Instruction.I32_LOAD, 0x02);
+			w.writeUnsignedLeb128(tableBase + 8);
+			w.write(Instruction.CALL);
+			w.writeUnsignedLeb128(WasmLispCompiler.FUNC_WRITE_STR);
+			emitWriteString(w, st.hashTableEnd);
+			w.write(Instruction.RETURN, Instruction.END);
+		}
+		emitWriteString(w, st.lambdaStr);
+		w.write(Instruction.END);
+		return body.toByteArray();
+	}
+
+	/**
 	 * Builds the {@code _fun_name} body: the closure-value printer both escape modes
-	 * call. It binary-searches the compiler-appended {@code {funcId, nameOff, nameLen}}
-	 * table (sorted by funcId, one 12-byte row per NAMED defun the gate kept) and writes
+	 * call. It binary-searches the compiler-appended {@code {number, nameOff, nameLen}}
+	 * table (sorted by number, one 12-byte row per NAMED defun the gate kept) and writes
 	 * the interpreter's tag: {@code "#<function " + NAME + ">"} for an id with a row,
 	 * {@code "#<lambda>"} for one without (anonymous lambdas, and the interpreted
 	 * sentinel -1). The whole tag lives here rather than in the two printer arms so prin1

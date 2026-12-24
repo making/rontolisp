@@ -615,8 +615,7 @@ final class WasmArityBundler {
 				named = ctx.enclosingLambdaFuncId;
 				ctx.arityNamedCallees.add(named);
 			}
-			ctx.writer.write(Instruction.I32_CONST);
-			ctx.writer.writeSignedLeb128(WasmRuntimeBuilder.arityShape(arity, false, named));
+			WasmRuntimeBuilder.emitArityShape(ctx.writer, arity, false, named, ctx.lateFuncIds);
 			ctx.writer.write(Instruction.CALL);
 			ctx.writer.writeUnsignedLeb128(ctx.arityChkFuncIndex);
 			ctx.writer.write(Instruction.DROP);

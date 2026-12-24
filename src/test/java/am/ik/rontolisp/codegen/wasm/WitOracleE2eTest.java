@@ -1198,21 +1198,26 @@ class WitOracleE2eTest {
 				""");
 		String restored = "  interface handler {\n    use types.{request, response, error-code};\n\n";
 		String wit = Files.readString(this.tempDir.resolve("prog.wit"));
-		assertThat(wit).contains(restored).contains("    resource request-options;\n");
-		// Strip ONLY the restored handler clause -- the client interface's own use
-		// clause is genuine and the oracle prints it too.
+		// Of the service world the component imports what its core module reaches.
+		assertThat(wit).contains(restored)
+			.doesNotContain("wasi:http/client", "request-options", "wasi:clocks", "wasi:random");
 		assertThat(wit.replace(restored, "  interface handler {\n")).isEqualTo(oracle(component));
-		// A handler fetching with a timeout imports the members of request-options a
-		// handler naming none has not.
-		byte[] timed = compileViaCli("""
-				(rontolisp:async-defun h (env)
-				  (rontolisp:await (rontolisp:fetch "http://127.0.0.1:1/" (list :first-byte-timeout 100)))
-				  (list 200 nil (list "x")))
-				(rontolisp:http-handler 'h)
-				""");
-		String timedWit = Files.readString(this.tempDir.resolve("prog.wit"));
-		assertThat(timedWit).contains("      set-first-byte-timeout: func(");
-		assertThat(timedWit.replace(restored, "  interface handler {\n")).isEqualTo(oracle(timed));
+		// A handler that fetches imports the client, and one naming a timeout the members
+		// of request-options too.
+		for (String options : List.of("", " (list :first-byte-timeout 100)")) {
+			byte[] fetching = compileViaCli("""
+					(rontolisp:async-defun h (env)
+					  (rontolisp:await (rontolisp:fetch "http://127.0.0.1:1/"%s))
+					  (list 200 nil (list "x")))
+					(rontolisp:http-handler 'h)
+					""".formatted(options));
+			String fetchingWit = Files.readString(this.tempDir.resolve("prog.wit"));
+			assertThat(fetchingWit).contains("  import wasi:http/client@0.3.0;", "    resource request-options");
+			assertThat(fetchingWit.contains("      set-first-byte-timeout: func(")).isEqualTo(!options.isEmpty());
+			// Strip ONLY the restored handler clause -- the client interface's own use
+			// clause is genuine and the oracle prints it too.
+			assertThat(fetchingWit.replace(restored, "  interface handler {\n")).isEqualTo(oracle(fetching));
+		}
 	}
 
 	@Test

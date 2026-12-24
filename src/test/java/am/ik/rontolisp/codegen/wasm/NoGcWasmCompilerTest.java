@@ -2846,6 +2846,14 @@ class NoGcWasmCompilerTest {
 		// The fixed machinery adds O(hundreds of bytes) to the scalar baseline: the
 		// whole printing component of a tiny program stays around 2 KB.
 		assertThat(component.length).as("printing component size").isLessThan(2560);
+		// The names the four wire each other by are the component's own, so every other
+		// level shortens them.
+		assertThat(text).contains("wasi_snapshot_preview1", "fd_write", "$imports");
+		assertThat(new String(
+				NoGcWasmCompiler.builder().component(true).build().compile(LispReader.readAllFromString(program)),
+				StandardCharsets.ISO_8859_1))
+			.contains("wasi:cli/stdout@0.3.0")
+			.doesNotContain("wasi_snapshot_preview1", "fd_write", "$imports");
 	}
 
 	@Test

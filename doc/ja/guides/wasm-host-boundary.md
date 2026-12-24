@@ -249,7 +249,7 @@ export default worker(module);
 
 ### フラットな型の集合に収まらない WIT インターフェース
 
-[`rontolisp:wit-import`](wit-contracts.md#importing-a-wit-interface-wit-import) が束縛する関数の引数と結果がすべてフラットな型の集合(32 ビットまでの整数、浮動小数点数、`bool`、`string`、`list<u8>`、ハンドル)に収まるなら、上の `rontolisp:wasm-import` に下ろされます。`--no-wasi` のモジュールでは、この集合に収まらない関数(`result`、`option`、record、variant、list を使うもの)を 1 つでも束縛すると、そのインターフェースはコンポーネントのコアモジュールと同じ形でインポートされます。インポートモジュールはインターフェースの正規 ID、フィールドは関数の canonical ABI 上の名前、シグネチャはそのフラット化です。
+[`rontolisp:wit-import`](wit-contracts.md#importing-a-wit-interface-wit-import) が束縛する関数の引数と結果がすべてフラットな型の集合(32 ビットまでの整数、浮動小数点数、`bool`、`string`、`list<u8>`、ハンドル)に収まるなら、上の `rontolisp:wasm-import` に下ろされます。`--no-wasi` のモジュールでは、この集合に収まらない関数(`result`、`option`、record、variant、list を使うもの)を 1 つでも束縛すると、そのインターフェースは canonical ABI でインポートされます。インポートモジュールはインターフェースの正規 ID、フィールドは関数の canonical ABI 上の名前、シグネチャはそのフラット化です。
 
 ```console
 $ wasm-tools print worker.wasm | grep import
