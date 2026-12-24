@@ -21,6 +21,9 @@ one landing"):
 | `--component` | 3,073,628 / 959,298 | 2,793,298 / 925,552 | 2,738,790 / 930,267 | 4,347,537 / 1,458,234 |
 | `--component --optimize=size` | 1,244,597 / 661,963 | 1,198,551 / 649,312 | the same bytes | 3,114,157 / 1,163,445 |
 
+With what other items merged by then (the tree of `4fb7f853c`): default 2,709,139 / 922,912,
+`--optimize=size` 1,189,080 / 644,787.
+
 hello-mvcfn-spring's Worker (`--no-wasi --host-output`, `SOURCE_DATE_EPOCH=1767225600`), the
 tree of `746901511`: the default level 7,419,374 / 1,891,273, 7,321,927 / 1,901,395 with the
 landings; `--optimize=size` 3,959,069 / 1,448,546; `--optimize=closed` 632,708 / 389,779 on the
