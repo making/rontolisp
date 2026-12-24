@@ -178,8 +178,6 @@
                     'uiop/run-program:run-program %rp-s))
                  %rp-s))
              (%rp-file-p (%rp-x) (or (stringp %rp-x) (pathnamep %rp-x)))
-             ;; The directory named here, as call-with-temporary-file names it, so
-             ;; a compile path's selection carries what %temp-file-name calls.
              (%rp-temporary (%rp-index)
                (setf (nth %rp-index %rp-active) t)
                (setf (nth %rp-index %rp-paths)

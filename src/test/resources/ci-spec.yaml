@@ -15175,7 +15175,13 @@ cases:
       (print (uiop:with-input (s "ab") (read-char s)))
       (uiop:copy-file "ucont.txt" "ucont-copy.txt")
       (uiop:with-input-file (in "ucont-copy.txt") (print (uiop:slurp-stream-string in)))
-      (print (uiop:safe-read-from-string "(+ 1 2)"))
+      ;; Every value of read-from-string, over all of its arguments.
+      (print (list (multiple-value-list (uiop:safe-read-from-string "(+ 1 2) x"))
+                   (multiple-value-list (uiop:safe-read-from-string "xx(+ 1 2)" :start 2))
+                   (multiple-value-list (uiop:safe-read-from-string "(+ 1 2)xx" :end 7))
+                   (multiple-value-list (uiop:safe-read-from-string "1 b" :preserve-whitespace t))
+                   (multiple-value-list (uiop:safe-read-from-string "" :eof-error-p nil :eof-value :eof))
+                   (handler-case (uiop:safe-read-from-string 42) (type-error () :type-error))))
       (print (uiop:eval-input "(+ 1 2) (* 3 4)"))
       (print (uiop:eval-thunk "(+ 1 2)"))
       (print (uiop:standard-eval-thunk "(+ 1 2)"))
@@ -15189,6 +15195,17 @@ cases:
       (uiop:with-input-file (in "ucont-out.txt")
         (print (uiop:file-stream-p in))
         (print (uiop:file-or-synonym-stream-p in)))
+      ;; An exit out of a macro's body, which its expansion makes a function, leaves the
+      ;; block or the tagbody around the macro.
+      (defun ucont-exit (xs)
+        (dolist (x xs :none)
+          (uiop:with-input (s "abc") (when (eql x 2) (return (read-char s))))))
+      (print (list (ucont-exit '(1 2)) (ucont-exit '(1))))
+      (print (multiple-value-list
+              (block b (uiop:with-safe-io-syntax () (return-from b (floor 7 2))) :after)))
+      (print (let ((n 0))
+               (tagbody again (incf n) (uiop:with-null-input (s) (when (< n 3) (go again))))
+               n))
       (uiop:finish-outputs)
     expected: |
       ("hello" "world")
@@ -15203,7 +15220,7 @@ cases:
       "hello
       world
       "
-      (+ 1 2)
+      (((+ 1 2) 8) ((+ 1 2) 9) ((+ 1 2) 7) (1 1) (:EOF 0) :TYPE-ERROR)
       12
       3
       3
@@ -15211,6 +15228,9 @@ cases:
       "q"
       T
       T
+      (#\a :NONE)
+      (3 1)
+      3
   - name: uiop-temporary-files-staging-and-null-streams
     sbcl: 'harness: SBCL''s *default-pathname-defaults* is #P"" under the driver, so uiop temp files fail'
     # The temporary-file / staging / null-stream half of uiop/stream --
@@ -15223,9 +15243,21 @@ cases:
       (print (let ((p (uiop:with-temporary-file (:stream s :pathname p :directory "" :keep t)
                           (write-string "kept" s) p)))
               (and (probe-file p) t)))
-      (print (let ((p (uiop:with-temporary-file (:stream s :pathname p :directory "" :direction ':output)
-                          (write-string "gone" s) p)))
-              (and (probe-file p) t)))
+      ;; Every value of the body is the call's, and so is an exit's.
+      (print (multiple-value-bind (p n)
+                 (uiop:with-temporary-file (:stream s :pathname p :directory "" :direction ':output)
+                   (write-string "gone" s)
+                   (values p 2))
+               (list n (and (probe-file p) t))))
+      (print (multiple-value-bind (p there)
+                 (uiop:call-with-temporary-file (lambda (p) (values p (and (probe-file p) t)))
+                                                :want-stream-p nil :directory "")
+               (list there (and (probe-file p) t))))
+      (print (multiple-value-list
+              (block b
+                (uiop:with-temporary-file (:pathname p :directory "")
+                  (when p (return-from b (floor 7 2))))
+                :after)))
       (let* ((p "u360staged.txt")
              (tp (uiop:tmpize-pathname p)))
         (print (subseq (pathname-name tp) 0 10))
@@ -15240,7 +15272,9 @@ cases:
       (print (uiop:null-device-pathname))
     expected: |
       T
-      NIL
+      (2 NIL)
+      (T NIL)
+      (3 1)
       "u360staged"
       "txt"
       "hello"

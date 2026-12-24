@@ -1466,13 +1466,13 @@ class WasmLispCompilerTest {
 		assertThat(marginalConsSiteBytes(OptimizeLevel.SIZE, "x")).isLessThanOrEqualTo(6);
 		assertThat(marginalConsSiteBytes(OptimizeLevel.DEFAULT, "x")).isLessThanOrEqualTo(18);
 		assertThat(marginalConsSiteBytes(OptimizeLevel.DEFAULT, "(cdr x)")).isGreaterThan(18);
-		// The shared body ships once, and only when a site calls it: this program has no
-		// integer arithmetic, so the one function the size level adds over the default
-		// one is _car (its _cdr twin is unreferenced and shaken like every other level's
-		// pair). Counted rather than searched for by its bytes: the type-test fold sees
-		// every caller here passing a cons and re-spells the body without its nil arm.
+		// The shared body ships once, and only when a site calls it: the one function
+		// five sites add to the program is _car (its _cdr twin is unreferenced and shaken
+		// like every other level's pair). Counted rather than searched for by its bytes:
+		// the type-test fold sees every caller here passing a cons and re-spells the body
+		// without its nil arm.
 		assertThat(functionCount(compileConsSites(OptimizeLevel.SIZE, "x", 5)))
-			.isEqualTo(functionCount(compileConsSites(OptimizeLevel.DEFAULT, "x", 5)) + 1);
+			.isEqualTo(functionCount(compileConsSites(OptimizeLevel.SIZE, "x", 0)) + 1);
 	}
 
 	private static int marginalConsSiteBytes(OptimizeLevel level, String operand) {
@@ -1622,6 +1622,12 @@ class WasmLispCompilerTest {
 		// the zlib module before the sharing (the JVM backend's _length was always out
 		// of line). Measured 4.
 		assertThat(marginalBytesPerSite("(length *v*)")).isLessThan(60);
+		// A close in a program of two or more is one call too (.kb/read-load-streams.md,
+		// "A stream is a VALUE, not a handle"): measured 2, and 179 with the check of the
+		// argument, the closed mark and the descriptor's close at every site.
+		assertThat(marginalBytesPerSite("(defvar *s* (make-string-input-stream \"a\"))\n", "(close *s*)",
+				OptimizeLevel.DEFAULT))
+			.isLessThan(60);
 	}
 
 	@Test
