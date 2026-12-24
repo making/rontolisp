@@ -25,13 +25,12 @@ final class JvmNthcdrCompiler {
 
 	static void compile(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
 		List<LispVal> args = cons.toList();
-		// Evaluate n -> Long, unbox to long, convert to int. Evaluated before the list,
-		// as the inline walk this replaced did.
+		// The count is checked once the list is evaluated, as a function's argument is.
 		JvmExprCompiler.compileExpr(args.get(1), ctx, className);
+		JvmExprCompiler.compileExpr(args.get(2), ctx, className);
+		ctx.body.swap();
 		ctx.body.invokestatic(ctx.numOp(JvmOperandTypeRuntime.CK_IDX));
 		JvmEmitHelper.unboxLong(ctx);
-		ctx.body.l2i();
-		JvmExprCompiler.compileExpr(args.get(2), ctx, className);
 		MethodRefEntry ref = ctx.cp.methodRef(ctx.cp.classEntry(className), JvmNthcdrRuntimeBuilder.METHOD,
 				JvmNthcdrRuntimeBuilder.DESC);
 		ctx.body.invokestatic(ref);
