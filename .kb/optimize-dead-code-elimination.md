@@ -2711,7 +2711,9 @@ The WASM twin of the JVM section below. Every site that makes a function value g
 defun (2a), `_start` (2b, its top-level chunks included), a lambda (2c). A body compiled while a
 unit is open is reached only through code that unit emitted, so crediting the unit is never later
 than the truth; a value noted outside every unit (import/export wrappers) is `UNATTRIBUTED` =
-always made.
+always made. **Trap: a quoted datum's builder is a unit of its own** (`WasmValueMakers.enter`), since
+the first function to ask compiles it for all: credited to that one, a list two functions share lost
+the arms of its names with the first of them dead, and the call trapped `unreachable`.
 
 `WasmLispCompiler.narrowLadders` runs BEFORE `WasmImportInjector.inject` (a ladder rebuilt after it
 would miss the renumbering), at every `eliminatesDeadCode()` level, over

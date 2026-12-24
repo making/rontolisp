@@ -24,7 +24,9 @@ import java.util.Set;
  * {@code _start} (Pass 2b, its top-level chunks included -- each is called from
  * {@code _start} directly), a lambda (Pass 2c). A body compiled while one of those is
  * open -- an async lambda's resume halves, a top-level chunk -- is reached only through
- * code that unit emitted, so crediting the unit is never later than the truth. A value
+ * code that unit emitted, so crediting the unit is never later than the truth. A function
+ * several sites call and the first to ask compiles (a quoted datum's builder) is a unit
+ * of its own ({@link #enter}): the first to ask may be the one nothing reaches. A value
  * made while no unit is open is {@link #UNATTRIBUTED}: made unconditionally.
  */
 final class WasmValueMakers {
@@ -45,6 +47,17 @@ final class WasmValueMakers {
 	 */
 	void open(int funcIndex) {
 		this.unit = funcIndex;
+	}
+
+	/**
+	 * Opens a unit within the open one, for a body compiled while that one is.
+	 * @param funcIndex the module index of the function being compiled
+	 * @return the unit open so far, which {@link #open} takes back
+	 */
+	int enter(int funcIndex) {
+		int outer = this.unit;
+		this.unit = funcIndex;
+		return outer;
 	}
 
 	/** Closes the open unit: a value noted now is {@link #UNATTRIBUTED}. */
