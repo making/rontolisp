@@ -1584,6 +1584,10 @@ class WasmLispCompilerTest {
 		// table spells: no scan of the tables calls a function a symbol could name
 		// (181,019 bytes with one that did, 57,951 without).
 		assertThat(findPackageBytes(2, true)).isLessThan(100_000);
+		// Nor does a program asking fboundp of a computed name hold what the special
+		// operators and the macros it knows by name need (46,863 bytes with their lists
+		// of symbols, 6,627 as text).
+		assertThat(preludeProgramBytes("(defvar *p* 'when)\n(print (if (fboundp *p*) 1 2))\n")).isLessThan(20_000);
 	}
 
 	private static int findPackageBytes(int sites, boolean runtimePackages) {
@@ -1594,11 +1598,14 @@ class WasmLispCompilerTest {
 		for (int k = 0; k < sites; k++) {
 			source.append("(print (find-package *p*))\n");
 		}
+		return preludeProgramBytes(source.toString());
+	}
+
+	private static int preludeProgramBytes(String source) {
 		return WasmLispCompiler.builder()
 			.optimize(OptimizeLevel.DEFAULT)
 			.build()
-			.compile(am.ik.rontolisp.eval.LispPreludeLibrary
-				.process(LispReader.readAllFromString(source.toString()))).length;
+			.compile(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(source))).length;
 	}
 
 	@Test
