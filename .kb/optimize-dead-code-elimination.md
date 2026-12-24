@@ -2758,7 +2758,10 @@ would arm rows for slot names and layout tables.
   and `intern`s at run time (`do-symbols`, `apropos-list`, ...), so a program defining that decoder
   holds every packed spelling and its member name; otherwise a walk symbol naming a defun nothing
   else spelled is undefined on the compiled backends only. `mayReachTrig` reads the same set. Pin:
-  `PackageWalkDesignatorFixture` (interpreter, JVM, P1, component).
+  `PackageWalkDesignatorFixture` (interpreter, JVM, P1, component). What it costs wasm: a program with the
+  decoder and one call a symbol may arrive at holds every function of `cl`, 125 KB raw. A predicate a
+  sequence expansion binds to a variable (`find-if`, `remove-if`) is such a call, a literal `lambda`
+  included.
 - **A gensym's prefix is no spelling**: neither backend emits the `"#:G"` prefix through
   `compileStringLiteral` (with a builder present the `#:member` probe would arm any defun named `G`).
 - **The five widened spellings apply only while the program contains a symbol BUILDER at all** --
