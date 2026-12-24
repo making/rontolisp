@@ -469,6 +469,7 @@ public final class CompiledAheadForms {
 		catch (RuntimeException ex) {
 			return null;
 		}
+		UserMacroExpander.consumed(definition, macroEval);
 		return SourceProvenance.inherit(definition, list(new LispSymbol(LispNames.QUOTE), name));
 	}
 

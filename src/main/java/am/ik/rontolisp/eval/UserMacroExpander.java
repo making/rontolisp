@@ -111,6 +111,24 @@ public final class UserMacroExpander {
 	 */
 	public static List<LispVal> expand(List<LispVal> program, @Nullable LispVal programHead, Features features,
 			java.util.function.Consumer<UserMacroRows> rows) {
+		return expand(program, programHead, features, rows, false);
+	}
+
+	/**
+	 * Expands user macros like
+	 * {@link #expand(List, LispVal, Features, java.util.function.Consumer)}, carrying
+	 * each definition of the program's own that the pass consumed where it stood
+	 * ({@link ConsumedDefinitions}), ahead of the next form it emits.
+	 * @param program the top-level forms
+	 * @param programHead the program's own first form before any splice, or null
+	 * @param features the feature set the program was read with
+	 * @param rows receives the macros the pass consumed, unless it defined none
+	 * @param carrying whether the answer carries the consumed definitions: no backend
+	 * compiles a program that does
+	 * @return the program with macro definitions consumed and macro calls expanded
+	 */
+	public static List<LispVal> expand(List<LispVal> program, @Nullable LispVal programHead, Features features,
+			java.util.function.Consumer<UserMacroRows> rows, boolean carrying) {
 		// Splice top-level (progn ...)/(eval-when ...) first so a defmacro nested in
 		// the (eval-when (:compile-toplevel ...) (defmacro ...)) idiom is seen (and
 		// nested defuns become top-level for the compilers' Pass 1). The members an
@@ -155,6 +173,9 @@ public final class UserMacroExpander {
 			return program;
 		}
 		Session session = new Session(false, features);
+		if (carrying) {
+			session.macroEval.setConsumedDefinitions(new ArrayList<>());
+		}
 		// The walk resolves a flattened form at a time: one program to the labels in it.
 		session.macroEval.holdResolverDatumCopies();
 		// The forms in front of the program's own first form are the libraries the
@@ -419,8 +440,29 @@ public final class UserMacroExpander {
 		 */
 		private void emit(LispVal form) {
 			emitPackages();
+			emitConsumed();
 			emitCompiledAhead();
 			this.result.add(form);
+		}
+
+		/**
+		 * Adds the carriers of the definitions consumed since the last form
+		 * ({@link UserMacroExpander#consumed}), ahead of the form that follows them:
+		 * behind the packages code made, which one may be spelled in. The definitions of
+		 * the libraries the compile path spliced in front of the program are the
+		 * implementation's, which every consumer has, and are carried nowhere.
+		 */
+		private void emitConsumed() {
+			List<LispVal> noted = this.macroEval.consumedDefinitions();
+			if (noted == null || noted.isEmpty()) {
+				return;
+			}
+			if (!this.implementationPrefix) {
+				for (LispVal definition : noted) {
+					this.result.add(ConsumedDefinitions.carrier(definition));
+				}
+			}
+			noted.clear();
 		}
 
 		/**
@@ -520,6 +562,7 @@ public final class UserMacroExpander {
 			// directive naming a package that does not exist).
 			SourceProvenance.enterTopLevelForm(rawForm);
 			if (rawForm == this.programHead) {
+				emitConsumed();
 				this.implementationPrefix = false;
 			}
 			if (isProvenanceMarker(rawForm, LispNames.BEGIN_SYSTEM)) {
@@ -610,6 +653,7 @@ public final class UserMacroExpander {
 			if (isOperator(resolved, LispNames.DEFMACRO)) {
 				macroEval.evalResolved(resolved);
 				recordMacroDefinition(resolved);
+				consumedAsRead(form, macroEval);
 				LispVal ownSymbol = ownSymbolMarker(form, resolved);
 				if (ownSymbol != null) {
 					emit(ownSymbol);
@@ -622,6 +666,7 @@ public final class UserMacroExpander {
 				// at runtime. Registration cannot fail the compile -- an unsupported
 				// definition is simply not registered.
 				macroEval.evalResolved(resolved);
+				consumedAsRead(form, macroEval);
 				return;
 			}
 			if (isOperator(resolved, LispNames.DEFINE_MODIFY_MACRO)) {
@@ -630,6 +675,7 @@ public final class UserMacroExpander {
 				// form: the generated macro is expanded at its call sites like any other
 				// user macro (the compilers never see define-modify-macro).
 				macroEval.evalResolved(LispMacroExpander.expandDefineModifyMacro((LispCons) resolved));
+				consumedAsRead(form, macroEval);
 				return;
 			}
 			if (isOperator(resolved, LispNames.DEFTYPE) && resolved instanceof LispCons deftype) {
@@ -644,6 +690,9 @@ public final class UserMacroExpander {
 					emit(requalifyShadowedClNames(properList(List.of(new LispSymbol(LispNames.DEFTYPE), typeName,
 							LispNil.INSTANCE, properList(List.of(new LispSymbol(LispNames.QUOTE), folded)))),
 							macroEval));
+					// Behind what it was folded to: read in order, the definition as
+					// written is the one that stands.
+					consumedAsRead(form, macroEval);
 					return;
 				}
 				emit(form);
@@ -655,6 +704,7 @@ public final class UserMacroExpander {
 				// (the compilers cannot run the expander, and treat the definition as a
 				// no-op anyway).
 				macroEval.evalResolved(resolved);
+				consumedAsRead(form, macroEval);
 				return;
 			}
 			// A defsetf / define-setf-expander inside an expression (a value form, an
@@ -916,10 +966,17 @@ public final class UserMacroExpander {
 				this.aheadForms.drain();
 			}
 			emitPackages();
+			emitConsumed();
 			emitMacroGeneratedDeftypes(macroEval, result);
 			emitDeftypeInstances(macroEval, this.canonicalForms, result);
+			int tables = result.size();
 			emitMacroFunctionTable(macroEval, result);
 			emitCompilerMacroFunctionTable(macroEval, result);
+			if (macroEval.consumedDefinitions() != null && result.size() > tables) {
+				// What a compiled program asks in the place of the definitions carried
+				// above: a reader that holds those answers itself.
+				result.add(tables, ConsumedDefinitions.announcing(List.copyOf(result.subList(tables, result.size()))));
+			}
 			return result;
 		}
 
@@ -1006,6 +1063,7 @@ public final class UserMacroExpander {
 				}
 				if (isOperator(member, LispNames.DEFMACRO)) {
 					macroEval.evalResolved(member);
+					consumed(member, macroEval);
 					continue;
 				}
 				// A directive kept at top level makes its package for the compilers'
@@ -2352,6 +2410,34 @@ public final class UserMacroExpander {
 	}
 
 	/**
+	 * Notes a definition the pass consumed as the source wrote it, where the run carries
+	 * those ({@link ConsumedDefinitions}): read back where it stood, the spelling it was
+	 * read in is the one that names the same symbols.
+	 * @param definition the definition as read
+	 * @param macroEval the macro-time evaluator
+	 */
+	private static void consumedAsRead(LispVal definition, LispEvaluator macroEval) {
+		List<LispVal> noted = macroEval.consumedDefinitions();
+		if (noted != null) {
+			noted.add(definition);
+		}
+	}
+
+	/**
+	 * Notes a definition the pass consumed that it resolved or a macro built, where the
+	 * run carries those ({@link ConsumedDefinitions}): spelled as an emitted expansion
+	 * is, for the package current where it stood ({@link #requalifyShadowedClNames}).
+	 * @param definition the resolved definition
+	 * @param macroEval the macro-time evaluator
+	 */
+	static void consumed(LispVal definition, LispEvaluator macroEval) {
+		List<LispVal> noted = macroEval.consumedDefinitions();
+		if (noted != null) {
+			noted.add(requalifyShadowedClNames(definition, macroEval));
+		}
+	}
+
+	/**
 	 * Consumes every macro definition of a top-level form -- a {@code defmacro} a macro
 	 * EXPANSION produced or a {@code (setf (macro-function ...) ...)}, bare or nested in
 	 * the {@code progn}/{@code eval-when} a macro wrapped around it -- into the
@@ -2379,13 +2465,17 @@ public final class UserMacroExpander {
 		String name = head.unqualifiedName();
 		if (LispNames.DEFINE_METHOD_COMBINATION.equals(name)) {
 			// It runs here, where dispatchers run its function; the backend's registry
-			// takes the function from what is left of the form.
+			// takes the function from what is left of the form. That holds a function of
+			// this image, which nothing printed can spell: a run that carries the
+			// consumed definitions is printed, so there the form stays the definition,
+			// and every reader of the program defines the combination from it.
 			macroEval.evalResolved(cons);
-			return macroEval.methodCombinationMarker(cons);
+			return macroEval.consumedDefinitions() != null ? cons : macroEval.methodCombinationMarker(cons);
 		}
 		if (LispNames.DEFMACRO.equals(name) || isExpansionTimeDefinition(cons)) {
 			macroEval.evalResolved(isOperator(cons, LispNames.DEFINE_MODIFY_MACRO)
 					? LispMacroExpander.expandDefineModifyMacro(cons) : cons);
+			consumed(cons, macroEval);
 			return null;
 		}
 		if (LispMacroExpander.isSetfMacroFunctionForm(cons)) {
@@ -2393,6 +2483,7 @@ public final class UserMacroExpander {
 				return stripDefmacroDefinitions(LispMacroExpander.splitSetfPairs(cons), macroEval);
 			}
 			replayMacroDefinitions(cons, macroEval);
+			consumed(cons, macroEval);
 			return null;
 		}
 		// A top-level (let/let* (...) (defmacro ...)) defines a macro CLOSED OVER the
@@ -2411,6 +2502,7 @@ public final class UserMacroExpander {
 				return form;
 			}
 			replayMacroDefinitions(cons, macroEval);
+			consumed(cons, macroEval);
 			return null;
 		}
 		if (!LispNames.PROGN.equals(name) && !LispNames.EVAL_WHEN.equals(name)) {
@@ -2560,6 +2652,7 @@ public final class UserMacroExpander {
 			LispSymbol defined = LispMacroExpander.defineSymbolMacroName(cons);
 			into.put(defined.name(), cons.toList().get(2));
 			macroEval.evalResolved(cons);
+			consumed(cons, macroEval);
 			return null;
 		}
 		if (!LispNames.PROGN.equals(name) && !LispNames.EVAL_WHEN.equals(name)) {
@@ -2728,6 +2821,7 @@ public final class UserMacroExpander {
 						// binds around it -- a top-level let closing over it -- replays
 						// it again with that binding.
 						macroEval.evalResolved(replay);
+						consumed(replay, macroEval);
 					}
 					catch (RuntimeException ex) {
 						// Left to the compilers, as before.
@@ -2735,6 +2829,7 @@ public final class UserMacroExpander {
 				}
 				else {
 					macroEval.evalResolved(replay);
+					consumed(replay, macroEval);
 					rewritten = properList(List.of(new LispSymbol(LispNames.QUOTE), nameCell.car()));
 				}
 			}

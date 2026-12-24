@@ -291,9 +291,11 @@ class LispPreludeLibraryTest {
 	void theEntriesTheInterpreterBindsNativelyAreTheOnesAReadBackProgramKeepsFromIt() {
 		// What a fresh interpreter binds to a Java function of its own among the names
 		// the entries define: the ones whose spliced definition a --dump-ir prints behind
-		// #-rontolisp-interpreter, plus the macro reflection, whose spliced definition
-		// holds the program's macros and runs there too. An entry that gains or loses a
-		// native is put on one side or the other here.
+		// #-rontolisp-interpreter. Among them the macro reflection and the run-time
+		// write of a macro function, which answer there from the macros the interpreter
+		// holds -- the dump defines the program's for it -- and %operator-function, the
+		// function symbol-function answers there. An entry that gains or loses a native
+		// shows here.
 		Environment global = new LispEvaluator(new java.io.PrintStream(new java.io.ByteArrayOutputStream()))
 			.globalEnvironment();
 		java.util.Set<String> natives = new java.util.TreeSet<>();
@@ -303,12 +305,10 @@ class LispPreludeLibraryTest {
 				natives.add(defined);
 			}
 		}
-		java.util.Set<String> macroReflection = java.util.Set.of("MACRO-FUNCTION", "COMPILER-MACRO-FUNCTION",
-				"%SET-COMPILER-MACRO-FUNCTION", "MACROEXPAND", "MACROEXPAND-1", "RONTOLISP::%MACROEXPAND-ALL");
-		assertThat(LispPreludeLibrary.INTERPRETER_NATIVE).doesNotContainAnyElementsOf(macroReflection);
-		java.util.Set<String> known = new java.util.TreeSet<>(LispPreludeLibrary.INTERPRETER_NATIVE);
-		known.addAll(macroReflection);
-		assertThat(natives).isEqualTo(known);
+		assertThat(natives).isEqualTo(new java.util.TreeSet<>(LispPreludeLibrary.INTERPRETER_NATIVE))
+			.contains("MACRO-FUNCTION", "COMPILER-MACRO-FUNCTION", "%SET-COMPILER-MACRO-FUNCTION", "MACROEXPAND",
+					"MACROEXPAND-1", "RONTOLISP::%MACROEXPAND-ALL", "%SET-MACRO-FUNCTION", "%OPERATOR-FUNCTION")
+			.hasSize(30);
 		// The first top-level definition of a spliced name is the splice's, its marker
 		// with it; a later one, and a name nothing spliced, are the program's.
 		List<LispVal> program = LispReader.readAllFromString("""

@@ -6950,19 +6950,26 @@ public final class LispPreludeLibrary {
 	 * live registry, and what it has no reason to run as Lisp. An entry's spliced
 	 * definition of one is the compiled backends' alone ({@link #compiledBackendsOwn}).
 	 * <p>
-	 * Not among them, though the interpreter binds them natively too: the macro
-	 * reflection ({@code macro-function}, {@code compiler-macro-function} and its writer,
-	 * {@code macroexpand}, {@code macroexpand-1}, {@code %macroexpand-all}), whose
-	 * spliced definitions answer from the rows the splice bakes of the program's macros.
-	 * A program printed to be read back holds its macros nowhere else, so the interpreter
-	 * runs those definitions as it reads them.
+	 * Among them the macro reflection ({@code macro-function},
+	 * {@code compiler-macro-function} and its writer, {@code macroexpand},
+	 * {@code macroexpand-1}, {@code %macroexpand-all}): the spliced definitions answer
+	 * from the names and rows a compile bakes of the program's macros, the interpreter's
+	 * from the macros it holds, which a program printed to be read back defines for it
+	 * where they stood ({@link ConsumedDefinitions}); so does the write of a
+	 * {@code (setf macro-function)} the program runs, which defines a macro there and
+	 * fills a list the spliced {@code macro-function} reads. And
+	 * {@code %operator-function}, which a compile asks where the interpreter asks
+	 * {@code symbol-function}: the spliced one keeps a function per operator of its own,
+	 * not the one {@code symbol-function} answers there.
 	 */
 	static final java.util.Set<String> INTERPRETER_NATIVE = java.util.Set.of(LispNames.EQUALP, LispNames.CHAR_NAME,
-			LispNames.SYMBOL_PACKAGE, LispNames.PACKAGE_SHADOWING_SYMBOLS, LispNames.SHADOW, LispNames.SHADOWING_IMPORT,
-			LispNames.UNINTERN, LispNames.MAKE_PACKAGE, LispNames.DELETE_PACKAGE, LispNames.RENAME_PACKAGE,
-			LispNames.PACKAGE_NICKNAMES, LispNames.PACKAGE_ITERATOR_ENTRIES_INTERNAL,
-			LispNames.PACKAGE_SPELLING_NORMALIZE_INTERNAL, LispNames.DO_SYMBOLS_LIST_INTERNAL,
-			LispNames.DUMP_IMAGE_PRIMITIVE, LispNames.MAKE_INSTANCES_OBSOLETE,
+			LispNames.MACRO_FUNCTION, LispNames.COMPILER_MACRO_FUNCTION, LispNames.SET_COMPILER_MACRO_FUNCTION,
+			LispNames.MACROEXPAND, LispNames.MACROEXPAND_1, LispNames.MACROEXPAND_ALL_INTERNAL_QUALIFIED,
+			LispNames.SET_MACRO_FUNCTION, LispNames.OPERATOR_FUNCTION_INTERNAL, LispNames.SYMBOL_PACKAGE,
+			LispNames.PACKAGE_SHADOWING_SYMBOLS, LispNames.SHADOW, LispNames.SHADOWING_IMPORT, LispNames.UNINTERN,
+			LispNames.MAKE_PACKAGE, LispNames.DELETE_PACKAGE, LispNames.RENAME_PACKAGE, LispNames.PACKAGE_NICKNAMES,
+			LispNames.PACKAGE_ITERATOR_ENTRIES_INTERNAL, LispNames.PACKAGE_SPELLING_NORMALIZE_INTERNAL,
+			LispNames.DO_SYMBOLS_LIST_INTERNAL, LispNames.DUMP_IMAGE_PRIMITIVE, LispNames.MAKE_INSTANCES_OBSOLETE,
 			LispNames.DOUBLE_SPELLED_INTERNAL_QUALIFIED, LispNames.DOUBLE_SPELLED_P_INTERNAL_QUALIFIED,
 			LispNames.RONTOLISP_PKG + "::" + LispNames.FUNCTION_LAMBDA_LIST_INTERNAL,
 			LispNames.RONTOLISP_PKG + "::" + LispNames.PRIN1_KEEPING_FLOAT_SPELLING_INTERNAL,
@@ -7937,7 +7944,7 @@ public final class LispPreludeLibrary {
 		});
 	}
 
-	@Nullable private static String defunName(LispVal form) {
+	@Nullable static String defunName(LispVal form) {
 		if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op
 				&& (LispNames.DEFUN.equals(op.unqualifiedName()) || LispNames.ASYNC_DEFUN.equals(op.unqualifiedName()))
 				&& cons.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol defName) {

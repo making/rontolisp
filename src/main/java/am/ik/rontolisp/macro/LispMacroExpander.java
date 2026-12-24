@@ -5082,6 +5082,12 @@ public final class LispMacroExpander {
 	 * @return the expansion
 	 */
 	private static LispVal setfSymbolFunction(LispCons cons, String accessor, LispVal name, LispVal value) {
+		// A consumer reads which names a program gives a function this way off the
+		// form as written: expanded ahead of it, a store through a temporary names
+		// none, and a call of the name compiles as one of an undefined function.
+		if (isQuotedSymbol(name) && CONTEXT_FREE.get()) {
+			throw new LeftToTheConsumer();
+		}
 		if (isFunctionValueForm(value)) {
 			return listToCons(List.of(new LispSymbol(LispNames.SET_SYMBOL_FUNCTION_INTERNAL), name, value));
 		}
@@ -23242,8 +23248,9 @@ public final class LispMacroExpander {
 	 * Whether this thread expands forms with no program around them, to print what a
 	 * consumer will expand again ({@link BuiltinMacroLowering}). An expansion that takes
 	 * from the consumer what it has not there -- the program's classes off the registry,
-	 * whether a place's variable may hold a string -- is refused
-	 * ({@link LeftToTheConsumer}), and the form stays as it is written.
+	 * whether a place's variable may hold a string -- or hides from it what it reads off
+	 * the form -- the name a {@code (setf (fdefinition 'name) ...)} gives a function --
+	 * is refused ({@link LeftToTheConsumer}), and the form stays as it is written.
 	 */
 	static final ThreadLocal<Boolean> CONTEXT_FREE = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
