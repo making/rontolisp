@@ -648,6 +648,15 @@ public final class LispNames {
 	public static final String UPDATE_INSTANCE_FOR_REDEFINED_CLASS = "UPDATE-INSTANCE-FOR-REDEFINED-CLASS";
 
 	/**
+	 * {@code update-instance-for-different-class}: the generic {@code change-class} calls
+	 * with a copy of the instance as it was, the changed instance and the initargs, in a
+	 * program that has it. Its system method calls {@code shared-initialize} with the
+	 * added slots; {@code change-class} does that work inline where the program has no
+	 * such generic.
+	 */
+	public static final String UPDATE_INSTANCE_FOR_DIFFERENT_CLASS = "UPDATE-INSTANCE-FOR-DIFFERENT-CLASS";
+
+	/**
 	 * The {@code compile-file} prelude function: exists and signals. There is no file
 	 * compiler -- a whole PROGRAM is compiled in one pass and a loaded file is spliced
 	 * into it -- which is the same reason {@link #COMPILE_FILE_PATHNAME_VAR} is
@@ -5615,6 +5624,30 @@ public final class LispNames {
 	 * interpreter resolves the designator natively and re-enters the static expansion.
 	 */
 	public static final String CHANGE_CLASS_RUNTIME = "%CHANGE-CLASS-RUNTIME";
+
+	/**
+	 * {@code (%change-class-source-tag instance)}: the layout tag of what
+	 * {@code change-class} changes, an error for an object that is no instance of a
+	 * {@code defclass}'s class (a number, a structure, a condition). Generated on the
+	 * compile paths of a program with a {@code change-class}, a built-in of the
+	 * interpreter.
+	 */
+	public static final String CHANGE_CLASS_SOURCE_TAG = "%CHANGE-CLASS-SOURCE-TAG";
+
+	/**
+	 * {@code (%change-class-added-slots previous current)}: the names of the local slots
+	 * of {@code current} that {@code previous} has no slot of the name of (CLHS 7.2.2),
+	 * for the system method of {@link #UPDATE_INSTANCE_FOR_DIFFERENT_CLASS}. Generated on
+	 * the compile paths beside {@link #CHANGE_CLASS_SLOTS_TABLE}, registry-backed on the
+	 * interpreter.
+	 */
+	public static final String CHANGE_CLASS_ADDED_SLOTS = "%CHANGE-CLASS-ADDED-SLOTS";
+
+	/**
+	 * The quoted table {@link #CHANGE_CLASS_ADDED_SLOTS} reads: a row per class, its
+	 * instance tag, the list of its local slots' names, then its shared slots' names.
+	 */
+	public static final String CHANGE_CLASS_SLOTS_TABLE = "%CHANGE-CLASS-SLOTS-TABLE";
 
 	/**
 	 * The function value of {@code make-condition}:
