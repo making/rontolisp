@@ -1972,8 +1972,9 @@ Pins: `WasmFrameEndsTest`, and a branch on null in the tests of the passes that 
 
 ### The misses of a body, one landing (the speed levels)
 `am.ik.wasm.WasmMissLandings.rewrite`, in `shakeCore` at the speed levels, behind every pass but
-the fields read once (below) and the indices' order: a null test whose null a call that does not come back answers (`block
-(result T) X; br_on_non_null 0; call F; end`, the Java subset's dereference) and a cast whose
+the fields read once (below), the frames' ends and the locals run once more behind those, and the
+indices' order: a null test whose null a call that does not come back answers (`block (result
+T) X; br_on_non_null 0; call F; end`, the Java subset's dereference) and a cast whose
 failure such a call takes (`block X; br_on_cast_fail 0; Y end call F`, Y leaving the block: an
 inline slot read or a checked store, most often with one more block around the two) leave for one
 block around the body, the call once behind it. A test is `X; br_on_null L`, 2 B where 7 stood; a
