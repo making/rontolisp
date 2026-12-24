@@ -26,16 +26,15 @@ shader helpers) lives in the shared `gl` package,
 
 ## How the boundary works
 
-`galaxy.lisp` declares 7 host functions of its own — the staging pair, the
-canvas metrics, and two `math` entries that no longer reach the module (see the
-notes):
+`galaxy.lisp` declares 5 host functions of its own — the staging pair and the
+canvas metrics:
 
 ```lisp
 (rontolisp:wasm-import 'set-vertex :from "gl" :as "setVertex"
                        :params '(:int :float :float :float :float) :returns :void)
 (rontolisp:wasm-import 'canvas-width :from "canvas" :as "width"
                        :params '() :returns :float)
-;; ... bufferSubData, canvas height, devicePixelRatio, sin, cos
+;; ... bufferSubData, canvas height, devicePixelRatio
 ```
 
 The literal WebGL2 entries are not declared here at all: they come from the
@@ -117,12 +116,9 @@ Firefox 120+, Safari 18.2+, Edge 119+).
 - The module is compiled with `--no-wasi`, so its *only* imports are host
   functions — the import object is the whole embedding API. The shipped
   `galaxy.wasm` imports 32 of them: 26 of the shared `gl` package's 29 WebGL2
-  entries, its `ui.fail`, and 5 of the 7 `galaxy.lisp` declares. (`math.sin` and
-  `math.cos` are not among them — the WASM backend compiles `sin`/`cos`
-  natively, so those two declarations are unreferenced and `--optimize` drops
-  them.)
-- `--optimize` tree-shakes the runtime down to a few KB, of which the GLSL
-  sources are about a third.
+  entries, its `ui.fail`, and the 5 `galaxy.lisp` declares. There is no `math`
+  module: `sin` and `cos` are rontolisp built-ins, compiled into the module.
+- `--optimize` tree-shakes the runtime down to what the program reaches.
 - On the interpreter and JVM backends the `rontolisp:wasm-import` directives
   define stubs that signal an error when called, and the shared `gl` package's
   WIT-imported entries dispatch through a provider nothing binds (signaling

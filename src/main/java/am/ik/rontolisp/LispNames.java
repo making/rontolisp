@@ -3598,6 +3598,14 @@ public final class LispNames {
 	public static final String PACKAGE_ERROR_INTERNAL = "%PACKAGE-ERROR";
 
 	/**
+	 * The {@code (%no-such-package operator designator)} signal of the package walks, the
+	 * package queries and {@code package-name} for a designator that names no package: a
+	 * {@code package-error} whose {@code package} slot holds the designator as given. A
+	 * prelude defun on the compiled backends, a native on the interpreter.
+	 */
+	public static final String NO_SUCH_PACKAGE_INTERNAL = "%NO-SUCH-PACKAGE";
+
+	/**
 	 * The {@code (%symbol-in-package name package)} prelude helper a compiled
 	 * {@code find-symbol} / {@code intern} with a COMPUTED package designator calls: the
 	 * qualified spelling built behind a {@code find-package} guard, signalling a

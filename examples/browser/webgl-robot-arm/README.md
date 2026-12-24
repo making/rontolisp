@@ -136,7 +136,7 @@ Needs a browser with WebAssembly GC (Chrome 119+, Firefox 120+, Safari 18.2+).
 - `--no-wasi` means the module's *only* imports are the host functions declared
   in the program and the shared `gl` package — the import object is the whole
   embedding API. `--optimize` tree-shakes the runtime down to what is reached;
-  the shipped module imports 38 functions, the most of any of these demos.
+  the shipped module imports 41 functions, the most of any of these demos.
 - Input is delivered through exported functions (`pointer`, `orbit`, `zoom`),
   not imports: the page classifies the gesture and pushes it in, and the camera
   itself lives in Lisp. Exports in, imports out — the module never polls the
