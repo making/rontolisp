@@ -3,46 +3,40 @@
 Difficulty: High
 
 `{:deps {org.clojure/core.async {:mvn/version "1.6.681"}}}` runs real go blocks from the jars
-as they are since 2026-12-24: the 12-line probe below prints the oracle's 12 lines on the
-interpreter and as a JVM class (`.kb/clojure-frontend.md`, "core.async and
-tools.analyzer.jvm (g87)" and its "Library probes" row). Neither cljw (blocked on
-`Long/getLong`) nor babashka (which maps `go` to `thread`) runs tools.analyzer.jvm. Scope:
-interpreter and JVM; on WASM, `go` blocks over a single-threaded scheduler is a separate
-decision. Every blocker is infrastructure, never special-cased.
+as they are: the 12-line probe below prints the oracle's 12 lines on the interpreter and as a
+JVM class (`.kb/clojure-frontend.md`, "core.async and tools.analyzer.jvm (g87)" and its
+"Library probes" row). A program requiring it lowers once since 2026-12-25: a closed pass
+stopped after some 5 s where tools.reader opens the program, then one open pass (the same
+section, "Cost" and "What it lowered twice for"). Neither cljw (blocked on `Long/getLong`)
+nor babashka (which maps `go` to `thread`) runs tools.analyzer.jvm. Scope: interpreter and
+JVM; on WASM, `go` blocks over a single-threaded scheduler is a separate decision. Every
+blocker is infrastructure, never special-cased.
 
-What is left is the cost, and what was found on the way. In order:
+What is left, in order:
 
-1. **Cost.** Measured 2026-12-24 (a shared machine, load 70-110; the oracle 11.5 s wall, 48 s
-   CPU): the one-line probe `(let [c (a/chan)] (a/go (a/>! c 1)) (println (a/<!! c)))` is
-   2 min 43 s wall and 3 min 53 s CPU on the interpreter, two lowering passes of some 65 s and
-   90 s; the 12-line probe 3 min 40 s wall and 5 min 8 s CPU, and `-o P.class` 6 min 34 s
-   wall and 8 min 34 s CPU for 43 class files of 17.3 MB (5.5 s to run). Requiring
-   `clojure.core.async.impl.ioc-macros` alone is three passes of 5.6 s, 3.5 s and 3.2 s, so
-   nine tenths of a pass is the some forty go blocks of `clojure.core.async` itself, each
-   analyzed in the macro-time image, paid once per pass by every program requiring it.
-   - **The second pass is `redefMisses` alone** (the whole-program loop printing its misses,
-     2026-12-24): 922 function vars made redefinable, no other flag. `rootSetters` is on from
-     the pre-scan of tools.reader's `reader_types.clj` (`(doto (make-var) (alter-var-root
-     (constantly ...)))`, a `with-local-vars` var), and under it every var site of a function
-     called directly is a miss (`ClojureVarLowering.varOfKey`): the mappings the image asks
-     for, though nothing of one joins the program, and tools.analyzer.jvm's `#'pass` sets.
-     The second pass also runs all 922 through value cells.
-   - Candidates, none measured: (a) a mapping lowered for the image alone records no miss
-     (its vars never reach the program's run; a macro body altering a mapped function's root
-     would be refused by name) -- not enough alone, the `#'pass` sites still miss; (b) the
-     alter of a var the expression itself just made (a `with-local-vars` cell, a function
-     answering one) needs no site setter, so it turns no `rootSetters` on -- the pre-scan
-     sees `doto`'s form without its subject; (c) a pre-scan over the require graph ahead of
-     the first `defn`, collecting the `#'name` sites where a computed root setter is in
-     reach; (d) the second pass reuses the first's expansions of the same forms (the go
-     blocks): an expansion's evaluation also loads the namespaces a macro body's mapping
-     reaches and sets the pass's flags (`loadMapped`, the mapping's var sites), which a
-     reuse would have to replay, and a file's datums are read again each pass
-     (`ClojureLowering`, the load of a required file), so a form has no identity across
-     passes.
-   - Then profile one go block's analysis in the image (JFR keeps the top 64 frames, which
-     an interpreter stack outgrows, so time the analyzer's passes from Clojure); a lowering
-     kept between runs is the last resort.
+1. **The one pass is a minute.** Measured 2026-12-25 (a shared machine, load 50-80; the
+   oracle 11.5 s wall, 48 s CPU): the one-line probe
+   `(let [c (a/chan)] (a/go (a/>! c 1)) (println (a/<!! c)))` is 1 min 10 s wall and 2 min
+   29 s CPU on the interpreter, its open pass 59.6 s of the lowering thread's CPU; the
+   12-line probe 2 min 9 s wall and 3 min 35 s CPU; `-o P.class` 2 min 36 s wall and 5 min
+   21 s CPU for the one-line probe, 3 min 42 s and 6 min 1 s for the 12-line one (42 class
+   files of 15.7 MB, 2.3 s to run). Requiring `clojure.core.async.impl.ioc-macros` alone is
+   13.5 s wall, an open pass of 3.4 s, so nine tenths of the pass is the some forty go
+   blocks of `clojure.core.async` itself, each analyzed in the macro-time image, paid by
+   every program requiring it; a JVM class pays a minute and a half more for its 15.7 MB.
+   - Profile one go block's analysis in the image (JFR keeps the top 64 frames, which an
+     interpreter stack outgrows: raise its stack depth, or time the analyzer's passes from
+     Clojure); a lowering kept between runs is the last resort.
+   - A capture standing where it is called still lowers the program again: a `^:dynamic`
+     var declared below a `bound-fn*` or a `future` (`ClojureLowering.capturedDynamics`).
+     Reading every capture through the frame function (`c%thread-bindings%frame`, defined
+     when the pass ends) would take that pass and shrink a program with several capture
+     sites; one with a single site grows by a call and a function header -- measure both
+     as wasm before choosing.
+   - An `(alter-var-root (f) g)` over a program function answering a var a site names is
+     found by the lowering, not the pre-scan (`ClojureLowering.mayBeFreshVar`): one pass
+     more for such a program, none in the corpus. A pre-scan reading the required
+     namespaces' makers first would take it.
 2. **A member declared to answer a `Throwable` answers the twin** (`.getCause`,
    `.getSuppressed`): `(identical? e (.getCause (ExecutionException. "x" e)))` is false, the
    oracle's true, while `ex-data`, `ex-message`, `ex-cause` and a rethrow read it as `e`
@@ -57,9 +51,9 @@ What is left is the cost, and what was found on the way. In order:
    answers only registered reflection (`RT/baseLoader`'s `Thread.getContextClassLoader` among
    the calls).
 
-Done when a program requiring `clojure.core.async` lowers in one pass, or its second costs
-what the first did not already pay, with the numbers in `.kb/clojure-frontend.md`; items 2 to
-4 closed or moved to items of their own.
+Done when the minute of item 1 is measured down to where it goes (the analyzer's passes per
+go block) and cut or shown to be the image's speed, with the numbers in
+`.kb/clojure-frontend.md`; items 2 to 4 closed or moved to items of their own.
 
 The probe (oracle: `1`, `3`, `[1 2 3]`, `[nil false]`, `[boom {:k 1}]`, `:bound`, `42`,
 `[1 2 3]`, `[2 3 4]`, `:x :x`, `7`, `ABC2`):

@@ -1165,11 +1165,15 @@ every body, the namespace's own some forty while `clojure.core.async` loads.
   pass; the oracle: 11.5 s wall, 48 s CPU): the one-line probe 1 min 10 s wall and 2 min
   29 s CPU on the interpreter -- a closed pass stopped after 4.9 s, 43 of its 62 namespaces
   loaded, and one open pass of 59.6 s; the 12-line probe 2 min 9 s wall and 3 min 35 s CPU
-  (5.4 s and one pass of 109 s, the machine busier). Requiring `impl.ioc-macros` alone (the
-  analyzer and the go macros, no go block) is 13.5 s wall, 5.0 s and one open pass of 3.4 s:
-  nine tenths of a pass is `clojure.core.async`'s own some forty go blocks analyzed in the
-  image, paid once by every program requiring it. Per namespace state the image keeps one
-  mapping ("Macros"), without which `build-ns-map` was 7-10 s a call.
+  (5.4 s and one pass of 109 s, the machine busier). `-o P.class`: 2 min 36 s wall and 5 min
+  21 s CPU for the one-line probe, 42 class files of 15.6 MB, 2.6 s to run; 3 min 42 s and
+  6 min 1 s for the 12-line one, 42 files of 15.7 MB, 2.3 s to run (2026-12-24, under the
+  root setters: 4 min 16 s and 46 files of 17.0 MB; 6 min 34 s and 43 files of 17.3 MB).
+  Requiring `impl.ioc-macros` alone (the analyzer and the go macros, no go block) is 13.5 s
+  wall, 5.0 s and one open pass of 3.4 s: nine tenths of a pass is `clojure.core.async`'s
+  own some forty go blocks analyzed in the image, paid once by every program requiring it.
+  Per namespace state the image keeps one mapping ("Macros"), without which `build-ns-map`
+  was 7-10 s a call.
 - **What it lowered twice for** (the whole-program loop printing its misses, the same day,
   before: the one-line probe 2 min 52 s wall and 4 min 27 s CPU, a closed pass of 81.7 s and
   an open one of 70.1 s; `impl.ioc-macros` alone 20.4 s in three passes; the 12-line probe
