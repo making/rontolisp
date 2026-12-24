@@ -31,6 +31,8 @@ public final class WasmSections {
 	// The section ids this class needs by name (the walkers take ids from callers).
 	private static final int SEC_IMPORT = 2;
 
+	private static final int SEC_FUNCTION = 3;
+
 	private static final int SEC_CODE = 10;
 
 	// Import / export descriptor kinds.
@@ -372,6 +374,30 @@ public final class WasmSections {
 			types[i] = readU(payload, p);
 		}
 		return types;
+	}
+
+	/**
+	 * The type index of every function of the index space, the imported ones first.
+	 * @param sections the module's sections
+	 * @return the type indices, by function index
+	 */
+	static int[] functionTypes(List<Section> sections) {
+		List<Integer> types = new ArrayList<>();
+		@Nullable Section importSec = find(sections, SEC_IMPORT);
+		if (importSec != null) {
+			for (ImportEntry e : parseImports(importSec.payload())) {
+				if (e.kind() == KIND_FUNC) {
+					types.add(e.refs().get(0).index());
+				}
+			}
+		}
+		@Nullable Section functionSec = find(sections, SEC_FUNCTION);
+		if (functionSec != null) {
+			for (int type : parseFunctionSection(functionSec.payload())) {
+				types.add(type);
+			}
+		}
+		return types.stream().mapToInt(Integer::intValue).toArray();
 	}
 
 	/**
@@ -846,7 +872,7 @@ public final class WasmSections {
 				}
 			}
 			// One label/index immediate.
-			case 0x0C, 0x0D, 0x20, 0x21, 0x22, 0x25, 0x26, 0x42 -> skipLeb(buf, p);
+			case 0x0C, 0x0D, 0x20, 0x21, 0x22, 0x25, 0x26, 0x42, 0xD5, 0xD6 -> skipLeb(buf, p);
 			// global.get / global.set: the one index immediate this pass renumbers
 			// besides functions and types.
 			case 0x23, 0x24 -> recordGlobalRef(buf, p, refs);

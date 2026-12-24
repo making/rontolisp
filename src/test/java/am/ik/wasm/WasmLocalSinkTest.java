@@ -282,14 +282,16 @@ class WasmLocalSinkTest {
 	@Test
 	void aGlobalReadIsNotSunkAcrossACallButSinksAcrossAnythingElse() {
 		// Function 1 may write the global: `global.get 0; local.set 1; call 1; drop;
-		// local.get 1` stays. With a `local.get 0; drop` in place of the call it goes.
+		// local.get 1` stays, and so it does where the call is through a reference or a
+		// table. With a `local.get 0; drop` in place of the call it goes.
 		byte[] callee = body(0, w -> constant(w, 1));
-		byte[] acrossCall = body(1, w -> {
-			op(w, Instruction.GET_GLOBAL, 0);
-			op(w, Instruction.SET_LOCAL, 1);
-			op(w, Instruction.CALL, 1);
-			w.write(Instruction.DROP);
-			op(w, Instruction.GET_LOCAL, 1);
+		List<Consumer<WasmWriter>> calls = List.of(w -> op(w, Instruction.CALL, 1), w -> {
+			op(w, Instruction.REF_FUNC, 1);
+			op(w, Instruction.CALL_REF, 2);
+		}, w -> {
+			constant(w, 0);
+			op(w, Instruction.CALL_INDIRECT, 2);
+			w.write(0);
 		});
 		byte[] acrossRead = body(1, w -> {
 			op(w, Instruction.GET_GLOBAL, 0);
@@ -298,10 +300,18 @@ class WasmLocalSinkTest {
 			w.write(Instruction.DROP);
 			op(w, Instruction.GET_LOCAL, 1);
 		});
-		byte[] kept = module(new int[] { 1, 2 }, List.of(acrossCall, callee));
 		byte[] sunk = sinkAndValidate(module(new int[] { 1, 2 }, List.of(acrossRead, callee)));
 
-		assertThat(WasmLocalSink.sink(kept)).isSameAs(kept);
+		assertThat(calls).allSatisfy(call -> {
+			byte[] kept = module(new int[] { 1, 2 }, List.of(body(1, w -> {
+				op(w, Instruction.GET_GLOBAL, 0);
+				op(w, Instruction.SET_LOCAL, 1);
+				call.accept(w);
+				w.write(Instruction.DROP);
+				op(w, Instruction.GET_LOCAL, 1);
+			}), callee));
+			assertThat(WasmLocalSink.sink(kept)).isSameAs(kept);
+		});
 		assertThat(code(sunk, 0)).containsExactly("20:0", "1A", "23:0", "0B");
 	}
 

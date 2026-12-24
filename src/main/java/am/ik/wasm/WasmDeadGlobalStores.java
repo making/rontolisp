@@ -7,13 +7,16 @@ import java.util.Arrays;
 import java.util.BitSet;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 import am.ik.wasm.WasmCodeModel.Catch;
 import am.ik.wasm.WasmCodeModel.Instr;
+import am.ik.wasm.WasmCodeModel.TypeSection;
 import am.ik.wasm.WasmSections.Section;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Deletes the stores to one global that nothing reads: a {@code global.set} after which
@@ -31,6 +34,11 @@ import am.ik.wasm.WasmSections.Section;
  * the least fixed point over the call graph. What is live after a function returns, or
  * throws, is what is live after any call of it.
  * <p>
+ * A region's cleanups may stand once behind both its ways out, over what the normal exit
+ * reaches them with and a {@code ref.null exn}, or a payload and its exception, the
+ * {@code br_on_null} behind them telling the two apart ({@link #landings}). Each way is a
+ * path of its own then: what an exception goes on to is not what the normal exit does.
+ * <p>
  * A local a function only writes with the global's value and only reads to write it back
  * ({@code global.get G; local.set S} ... {@code local.get S; global.set G}, as a cleanup
  * that must not change the global saves and restores it) carries the global's value
@@ -45,6 +53,8 @@ import am.ik.wasm.WasmSections.Section;
  * {@link WasmCodeModel}'s subset is left as it is.
  */
 public final class WasmDeadGlobalStores {
+
+	private static final int SEC_TYPE = 1;
 
 	private static final int SEC_IMPORT = 2;
 
@@ -65,6 +75,14 @@ public final class WasmDeadGlobalStores {
 	/** No exceptional successor. */
 	private static final int NONE = -3;
 
+	/** The first try node, and the next ones below it, until the nodes are counted. */
+	private static final int TRY = -4;
+
+	/**
+	 * How many times its instructions a body's nodes may be, its landings' ways apart.
+	 */
+	private static final int WAYS = 4;
+
 	private static final byte OTHER = 0;
 
 	private static final byte USE = 1;
@@ -82,6 +100,8 @@ public final class WasmDeadGlobalStores {
 	private static final byte THROW = 7;
 
 	private static final byte STOP = 8;
+
+	private static final byte REGION = 9;
 
 	private WasmDeadGlobalStores() {
 	}
@@ -138,8 +158,17 @@ public final class WasmDeadGlobalStores {
 		if (startSec != null) {
 			roots.add(WasmSections.readU(startSec.payload(), new int[] { 0 }));
 		}
+		Section typeSec = WasmSections.find(sections, SEC_TYPE);
+		if (typeSec == null) {
+			return module;
+		}
+		TypeSection types = WasmCodeModel.parseTypeSection(typeSec.payload());
+		int[] functionTypes = WasmSections.functionTypes(sections);
 		List<byte[]> entries = WasmSections.parseCodeEntries(codeSec.payload());
 		int total = importedFuncs + entries.size();
+		if (functionTypes.length != total) {
+			return module;
+		}
 		// A body no entry reaches never runs: it reads nothing, and stays as it is.
 		boolean[] reachable = WasmTreeShaker.reachableBodies(sections, entries);
 		int bodies = entries.size();
@@ -152,7 +181,7 @@ public final class WasmDeadGlobalStores {
 				return;
 			}
 			try {
-				decoded[d] = WasmCodeModel.decodeStructure(entries.get(d)).code();
+				decoded[d] = WasmCodeModel.decode(entries.get(d), types).code();
 			}
 			catch (RuntimeException ex) {
 				undecodable[d] = true;
@@ -168,11 +197,7 @@ public final class WasmDeadGlobalStores {
 		Map<Long, Integer> heapSlots = heapSaveSlots(codes, global);
 		Fn[] fns = new Fn[bodies];
 		WasmParallel.forEach(bodies, WasmParallel.threads(),
-				d -> fns[d] = new Fn(codes.get(d), global, importedCount, heapSlots));
-		int[] defTypes = WasmSections.parseFunctionSection(functionSec.payload());
-		if (defTypes.length != entries.size()) {
-			return module;
-		}
+				d -> fns[d] = new Fn(codes.get(d), global, heapSlots, landings(codes.get(d), types, functionTypes)));
 		for (Fn fn : fns) {
 			for (int callee : fn.callees()) {
 				if (callee < 0 || callee >= total) {
@@ -206,6 +231,99 @@ public final class WasmDeadGlobalStores {
 			rebuilt.add(s.id() == SEC_CODE ? new Section(SEC_CODE, code.toByteArray()) : s);
 		}
 		return WasmSections.assemble(rebuilt);
+	}
+
+	/**
+	 * What stands behind both ways out of a region: from the {@code end} its catches
+	 * reach with an exception on top, and its normal exit with a null one, to the
+	 * {@code br_on_null} that asks which it was.
+	 *
+	 * @param end the index of the {@code end}
+	 * @param branch the index of the {@code br_on_null}
+	 */
+	private record Landing(int end, int branch) {
+	}
+
+	private static List<Landing> landings(List<Instr> code, TypeSection types, int[] functionTypes) {
+		List<Landing> found = new ArrayList<>();
+		@Nullable WasmStackHeights heights = null;
+		for (int b = 1; b + 1 < code.size(); b++) {
+			if (code.get(b).op != Instruction.BR_ON_NULL || code.get(b + 1).op != Instruction.THROW_REF) {
+				continue;
+			}
+			int end = landing(code, b);
+			if (end < 0) {
+				continue;
+			}
+			if (heights == null) {
+				heights = WasmStackHeights.of(code, types, functionTypes);
+				if (heights == null) {
+					return List.of();
+				}
+			}
+			// The exception asked about is the landing's own: nothing between took it.
+			int height = heights.before(end + 1);
+			if (heights.before(b) == height && heights.keeps(end + 1, b, height)) {
+				found.add(new Landing(end, b));
+			}
+		}
+		return found;
+	}
+
+	// The end of the block whose landing the br_on_null at b ends, the instructions
+	// between them whole frames; -1 where it is none.
+	private static int landing(List<Instr> code, int b) {
+		int i = b - 1;
+		while (i > 0) {
+			Instr in = code.get(i);
+			if (in.op != Instruction.END) {
+				if (in.isOpener() || in.op == Instruction.ELSE) {
+					return -1;
+				}
+				i--;
+				continue;
+			}
+			Instr last = code.get(i - 1);
+			if (last.op == Instruction.REF_NULL && last.a == WasmCodeModel.HEAP_EXN) {
+				return code.get(in.match).op == Instruction.BLOCK && !named(code, in.match, i) ? i : -1;
+			}
+			i = in.match - 1;
+		}
+		return -1;
+	}
+
+	// Whether anything but its normal exit and a catch handing on the exception itself
+	// reaches the block's end.
+	private static boolean named(List<Instr> code, int opener, int end) {
+		int depth = 0;
+		for (int i = opener + 1; i < end; i++) {
+			Instr in = code.get(i);
+			if (in.isBranch() && in.a == depth) {
+				return true;
+			}
+			if (in.op == Instruction.TRY_TABLE) {
+				for (Catch c : java.util.Objects.requireNonNull(in.catches)) {
+					if (c.label() == depth && c.kind() != Instruction.CATCH_REF
+							&& c.kind() != Instruction.CATCH_ALL_REF) {
+						return true;
+					}
+				}
+			}
+			if (in.op == Instruction.BR_TABLE) {
+				for (int label : java.util.Objects.requireNonNull(in.labels)) {
+					if (label == depth) {
+						return true;
+					}
+				}
+			}
+			if (in.isOpener()) {
+				depth++;
+			}
+			else if (in.op == Instruction.END) {
+				depth--;
+			}
+		}
+		return false;
 	}
 
 	@SuppressWarnings("unchecked")
@@ -463,21 +581,33 @@ public final class WasmDeadGlobalStores {
 
 		private final int[] end;
 
+		private final int instructions;
+
+		/**
+		 * The nodes that are instructions: the body's, then those of its landings again,
+		 * as an exception passes them.
+		 */
 		private final int n;
 
-		/** Per instruction, what it does to the global. */
-		private final byte[] kind;
+		/** Per node, the next one standing for the same instruction, or -1. */
+		private int[] again;
 
-		/** Per instruction: the callee of a call, the local of a save or a restore. */
-		private final int[] arg;
+		/** Per node, what it does to the global. */
+		private byte[] kind;
+
+		/**
+		 * Per node: the callee of a call, the slot of a save or a restore, the try node
+		 * of a {@code try_table}.
+		 */
+		private int[] arg;
 
 		/** The normal successors, as instruction indices or {@link #EXIT}. */
 		private final int[] succStart;
 
 		private final int[] succ;
 
-		/** Per instruction: its exceptional successor, a try node, THROWN or NONE. */
-		private final int[] thrown;
+		/** Per node: its exceptional successor, a try node, THROWN or NONE. */
+		private int[] thrown;
 
 		/**
 		 * Per try node: the catch targets, and the next try node out or THROWN or NONE.
@@ -510,10 +640,12 @@ public final class WasmDeadGlobalStores {
 		/** The module's heap save slots: (type, field) to its id. */
 		private final Map<Long, Integer> heapSlots;
 
-		Fn(List<Instr> code, int global, int imported, Map<Long, Integer> heapSlots) {
+		Fn(List<Instr> code, int global, Map<Long, Integer> heapSlots, List<Landing> landings) {
 			this.heapSlots = heapSlots;
 			int n = code.size();
-			this.n = n;
+			this.instructions = n;
+			this.again = new int[n];
+			Arrays.fill(this.again, -1);
 			this.op = new int[n];
 			this.start = new int[n];
 			this.end = new int[n];
@@ -532,9 +664,14 @@ public final class WasmDeadGlobalStores {
 			// only by `local.get S; global.set G`.
 			BitSet written = new BitSet();
 			BitSet foul = new BitSet();
+			int locals = 0;
 			for (int i = 0; i < n; i++) {
 				Instr in = code.get(i);
 				int local = (int) in.a;
+				if (in.op == Instruction.SET_LOCAL || in.op == Instruction.TEE_LOCAL
+						|| in.op == Instruction.GET_LOCAL) {
+					locals = Math.max(locals, local + 1);
+				}
 				switch (in.op) {
 					case Instruction.SET_LOCAL -> {
 						written.set(local);
@@ -566,7 +703,7 @@ public final class WasmDeadGlobalStores {
 			this.slots.or(written);
 			// Successors, with the control stack: a branch to a loop continues at the
 			// loop, to anything else at its end, past the outermost at the body's end.
-			int[] starts = new int[n + 1];
+			Ints starts = new Ints();
 			Ints targets = new Ints();
 			int[] openers = new int[16];
 			int depth = 0;
@@ -578,8 +715,8 @@ public final class WasmDeadGlobalStores {
 			Ints outers = new Ints();
 			for (int i = 0; i < n; i++) {
 				Instr in = code.get(i);
-				starts[i] = targets.size();
-				int innermostTry = tryDepth == 0 ? THROWN : n + tryOf[tryDepth - 1];
+				starts.add(targets.size());
+				int innermostTry = tryDepth == 0 ? THROWN : TRY - tryOf[tryDepth - 1];
 				switch (in.op) {
 					case Instruction.BLOCK, Instruction.LOOP, Instruction.IF, Instruction.TRY_TABLE -> {
 						targets.add(i + 1);
@@ -595,7 +732,9 @@ public final class WasmDeadGlobalStores {
 								catchTargets.add(target(code, openers, depth, c.label()));
 								all |= c.kind() == 0x02 || c.kind() == 0x03;
 							}
-							outers.add(all ? NONE : innermostTry < 0 ? THROWN : innermostTry);
+							outers.add(all ? NONE : innermostTry);
+							this.kind[i] = REGION;
+							this.arg[i] = tryCount;
 							if (tryDepth == tryOf.length) {
 								tryOf = Arrays.copyOf(tryOf, tryDepth * 2);
 							}
@@ -617,7 +756,7 @@ public final class WasmDeadGlobalStores {
 						targets.add(i + 1 < n ? i + 1 : EXIT);
 					}
 					case Instruction.BR -> targets.add(target(code, openers, depth, (int) in.a));
-					case Instruction.BR_IF -> {
+					case Instruction.BR_IF, Instruction.BR_ON_NULL, Instruction.BR_ON_NON_NULL -> {
 						targets.add(i + 1);
 						targets.add(target(code, openers, depth, (int) in.a));
 					}
@@ -697,16 +836,117 @@ public final class WasmDeadGlobalStores {
 					}
 				}
 			}
-			starts[n] = targets.size();
-			this.succStart = starts;
-			this.succ = targets.toArray();
+			starts.add(targets.size());
 			catchStarts.add(catchTargets.size());
+			int slot = locals;
+			for (Landing landing : landings) {
+				slot = split(landing, slot, starts, targets, catchStarts, catchTargets, outers);
+			}
+			int nodes = this.kind.length;
+			this.n = nodes;
+			this.succStart = starts.toArray();
+			this.succ = targets.toArray();
 			this.catchStart = catchStarts.toArray();
 			this.catchTarget = catchTargets.toArray();
 			this.outer = outers.toArray();
-			this.tries = tryCount;
-			this.live = new boolean[n + tryCount];
+			this.tries = this.outer.length;
+			for (int[] to : new int[][] { this.thrown, this.outer }) {
+				for (int v = 0; v < to.length; v++) {
+					to[v] = to[v] <= TRY ? nodes + TRY - to[v] : to[v];
+				}
+			}
+			this.live = new boolean[nodes + this.tries];
 			predecessors();
+		}
+
+		// Gives an exception its own way through a landing: every node of it again, going
+		// on where those do but for the question behind them, which sends the one way to
+		// its label and the other to the throw_ref. The landings in it have both their
+		// ways already, each part of either way here. Answers the next free slot: a slot
+		// whose saves and restores are all here holds two values that do not meet.
+		private int split(Landing landing, int slot, Ints starts, Ints targets, Ints catchStarts, Ints catchTargets,
+				Ints outers) {
+			int first = this.kind.length;
+			int tries = outers.size();
+			List<Integer> here = new ArrayList<>();
+			Map<Integer, Integer> copies = new HashMap<>();
+			Map<Integer, Integer> regions = new LinkedHashMap<>();
+			Map<Integer, Integer> slots = new HashMap<>();
+			for (int i = landing.end(); i <= landing.branch(); i++) {
+				for (int v = i; v >= 0; v = this.again[v]) {
+					copies.put(v, first + here.size());
+					here.add(v);
+					if (this.kind[v] == REGION) {
+						regions.put(this.arg[v], tries + regions.size());
+					}
+					else if (saves(v)) {
+						slots.put(this.arg[v], NONE);
+					}
+				}
+			}
+			int nodes = first + here.size();
+			if (nodes > WAYS * this.instructions) {
+				return slot;
+			}
+			for (int v = 0; v < first; v++) {
+				if (saves(v) && !copies.containsKey(v)) {
+					slots.remove(this.arg[v]);
+				}
+			}
+			for (Map.Entry<Integer, Integer> own : slots.entrySet()) {
+				own.setValue(slot++);
+			}
+			this.kind = Arrays.copyOf(this.kind, nodes);
+			this.arg = Arrays.copyOf(this.arg, nodes);
+			this.thrown = Arrays.copyOf(this.thrown, nodes);
+			this.again = Arrays.copyOf(this.again, nodes);
+			int instruction = landing.end();
+			for (int v : here) {
+				int copy = copies.getOrDefault(v, v);
+				instruction = v < this.instructions ? v : instruction;
+				this.kind[copy] = this.kind[v];
+				this.arg[copy] = this.kind[v] == REGION ? regions.getOrDefault(this.arg[v], 0)
+						: saves(v) ? slots.getOrDefault(this.arg[v], this.arg[v]) : this.arg[v];
+				this.thrown[copy] = way(this.thrown[v], regions);
+				for (int s = starts.get(v); s < starts.get(v + 1); s++) {
+					targets.add(copies.getOrDefault(targets.get(s), targets.get(s)));
+				}
+				starts.add(targets.size());
+				if (this.again[v] >= 0) {
+					this.again[copy] = copies.getOrDefault(this.again[v], NONE);
+				}
+				else {
+					this.again[v] = copies.getOrDefault(instruction, NONE);
+					this.again[copy] = NONE;
+				}
+			}
+			for (int question : new int[] { landing.branch(), copies.getOrDefault(landing.branch(), 0) }) {
+				int next = starts.get(question);
+				boolean normal = question == landing.branch();
+				targets.set(normal ? next : next + 1, targets.get(normal ? next + 1 : next));
+			}
+			for (int region : regions.keySet()) {
+				for (int c = catchStarts.get(region); c < catchStarts.get(region + 1); c++) {
+					catchTargets.add(copies.getOrDefault(catchTargets.get(c), catchTargets.get(c)));
+				}
+				catchStarts.add(catchTargets.size());
+				outers.add(way(outers.get(region), regions));
+			}
+			for (int c = 0; c < catchTargets.size(); c++) {
+				if (catchTargets.get(c) == landing.end()) {
+					catchTargets.set(c, first);
+				}
+			}
+			return slot;
+		}
+
+		// Whether the node is a save or a restore of a local's.
+		private boolean saves(int v) {
+			return (this.kind[v] == SAVE || this.kind[v] == RESTORE) && this.arg[v] >= 0;
+		}
+
+		private static int way(int to, Map<Integer, Integer> regions) {
+			return to <= TRY ? TRY - regions.getOrDefault(TRY - to, TRY - to) : to;
 		}
 
 		private static boolean isGlobal(Instr in, int op, int global) {
@@ -981,13 +1221,14 @@ public final class WasmDeadGlobalStores {
 		 * off the liveness the program's solution left.
 		 */
 		byte[] rewrite(byte[] entry, boolean out, Program p) {
-			boolean[] gone = new boolean[this.n];
-			boolean[] dropped = new boolean[this.n];
-			boolean[] teeToSet = new boolean[this.n];
+			int n = this.instructions;
+			boolean[] gone = new boolean[n];
+			boolean[] dropped = new boolean[n];
+			boolean[] teeToSet = new boolean[n];
 			boolean any = false;
-			for (int i = 0; i < this.n; i++) {
+			for (int i = 0; i < this.instructions; i++) {
 				byte k = this.kind[i];
-				if (k != DEF && k != RESTORE || normalAfter(i, out)) {
+				if (k != DEF && k != RESTORE || liveBehind(i, out)) {
 					continue;
 				}
 				if (k == RESTORE) {
@@ -1018,7 +1259,7 @@ public final class WasmDeadGlobalStores {
 					any = true;
 				}
 			}
-			for (int i = 0; i < this.n; i++) {
+			for (int i = 0; i < n; i++) {
 				if (this.same[i]) {
 					// The store goes, with the read right before it; behind a save's tee,
 					// the tee becomes the save's set (which goes too where nothing reads
@@ -1033,8 +1274,8 @@ public final class WasmDeadGlobalStores {
 					any = true;
 				}
 			}
-			for (int i = 0; i < this.n; i++) {
-				if (this.kind[i] == SAVE && !slotLive(p, this.arg[i])) {
+			for (int i = 0; i < n; i++) {
+				if (this.kind[i] == SAVE && !holdsLive(i, p)) {
 					gone[i] = true;
 					if (this.arg[i] >= 0) {
 						gone[i + 1] = true;
@@ -1052,7 +1293,7 @@ public final class WasmDeadGlobalStores {
 			}
 			ByteArrayOutputStream bytes = new UnsynchronizedByteArrayOutputStream();
 			int copied = 0;
-			for (int i = 0; i < this.n; i++) {
+			for (int i = 0; i < n; i++) {
 				if (gone[i] || dropped[i]) {
 					bytes.write(entry, copied, this.start[i] - copied);
 					if (dropped[i]) {
@@ -1068,6 +1309,26 @@ public final class WasmDeadGlobalStores {
 			}
 			bytes.write(entry, copied, entry.length - copied);
 			return bytes.toByteArray();
+		}
+
+		// Whether the global is live behind the instruction, on one of its ways.
+		private boolean liveBehind(int i, boolean out) {
+			for (int v = i; v >= 0; v = this.again[v]) {
+				if (normalAfter(v, out)) {
+					return true;
+				}
+			}
+			return false;
+		}
+
+		// Whether something reads what the save at i holds, on one of its ways.
+		private boolean holdsLive(int i, Program p) {
+			for (int v = i; v >= 0; v = this.again[v]) {
+				if (slotLive(p, this.arg[v])) {
+					return true;
+				}
+			}
+			return false;
 		}
 
 		// One instruction pushing a value and reading nothing a store changes.
@@ -1090,6 +1351,14 @@ public final class WasmDeadGlobalStores {
 				this.values = Arrays.copyOf(this.values, this.size * 2);
 			}
 			this.values[this.size++] = value;
+		}
+
+		int get(int index) {
+			return this.values[index];
+		}
+
+		void set(int index, int value) {
+			this.values[index] = value;
 		}
 
 		int size() {

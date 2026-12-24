@@ -31,9 +31,8 @@ Start-up (median of 7, load 6-19, from `ce2e5a5e9`): Preview 1 0.224 -> 0.220 s 
 Left, each sized on today's modules:
 
 1. **The default level's speed paths**, each a trade the size level declines: the inline slot
-   read (10,073 sites, ~290 KB), a dereference's null test (~9,400 sites of ~12 B; a
-   `br_on_non_null` shape is 2-3 B shorter, but the opcode is outside `WasmSections` and
-   `WasmCodeModel` and every pass that follows branches would need it), the operator register
+   read (10,073 sites, ~290 KB), a dereference's null test (~9,400 sites of ~12 B before
+   `WasmNullBranches` made the test a `br_on_non_null`, 2-3 B less), the operator register
    around a generic helper (5,375 sites, 44 KB; as a function, +7 % on a generic float loop),
    the trusted 32-bit unbox's inline i31 test.
 2. **The Worker's channel** (done 2026-12-17, `.kb/multiple-values.md`): the premise of

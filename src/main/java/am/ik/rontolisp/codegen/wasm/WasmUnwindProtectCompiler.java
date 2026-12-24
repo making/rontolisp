@@ -23,22 +23,24 @@ import org.jspecify.annotations.Nullable;
  * {@code return} could escape); {@code block $u (result (ref null eq) (ref null exn))} is
  * the landing pad of a {@code try_table (catch_ref $lisp-cond $u)} over the protected
  * form, joined -- in a program that lowers cross-lambda exits -- by a {@code catch_ref}
- * of the block-exit tag on the same label. On normal completion the cleanups run over the
- * value on the operand stack and a {@code br $done} skips the landing pad. On an
- * exception the payload and the exception it came with stay on the stack while the
- * cleanups run, and {@code throw_ref} sends the same exception on (a cleanup that itself
+ * of the block-exit tag on the same label. Normal completion reaches the same label with
+ * the value and a null exception, so the cleanups are written once: they run over the two
+ * on the operand stack, {@code br_on_null $done} leaves with the value where there was no
+ * exception, and {@code throw_ref} sends the one there was on (a cleanup that itself
  * throws replaces the pending unwind -- the CL "newer exit wins"). The cleanups read the
  * function's locals as the throw left them, an assignment the protected form made
- * included. Any other exception, a JavaScript host's, passes the region by, as an exit a
- * host makes of one has to. On an escaped {@code return} the trampoline landing receives
- * the return value, runs the cleanups and branches onward to the next escaped scope's
- * trampoline (or the target {@code %block}), innermost first -- the CL unwinding order.
- * Because the trampoline is lexically outside the try_table, a throw from an inlined
- * cleanup cannot re-enter this scope's own handler: the structural equivalent of the JVM
- * {@code holes} mechanism. A protected form holding a named {@code return-from} gets a
- * second one, {@code block $ntramp}, inside {@code $tramp}: the exit stores its target
- * block in a selector local and branches there, and the landing runs the cleanups and
- * goes on toward each target the exits named ({@link WasmReturnFromCompiler#exit}).
+ * included. A {@code --report-locations} frame notes the payload in front of the cleanups
+ * and keeps the two ways out apart ({@link #openNotedLanding}). Any other exception, a
+ * JavaScript host's, passes the region by, as an exit a host makes of one has to. On an
+ * escaped {@code return} the trampoline landing receives the return value, runs the
+ * cleanups and branches onward to the next escaped scope's trampoline (or the target
+ * {@code %block}), innermost first -- the CL unwinding order. Because the trampoline is
+ * lexically outside the try_table, a throw from an inlined cleanup cannot re-enter this
+ * scope's own handler: the structural equivalent of the JVM {@code holes} mechanism. A
+ * protected form holding a named {@code return-from} gets a second one,
+ * {@code block $ntramp}, inside {@code $tramp}: the exit stores its target block in a
+ * selector local and branches there, and the landing runs the cleanups and goes on toward
+ * each target the exits named ({@link WasmReturnFromCompiler#exit}).
  *
  * <p>
  * The region is also how a special {@code let} restores its dynamic bindings on every
@@ -59,6 +61,10 @@ final class WasmUnwindProtectCompiler {
 		}
 		LispVal protectedForm = parts.get(1);
 		List<LispVal> cleanups = parts.subList(2, parts.size());
+		if (cleanups.isEmpty()) {
+			WasmAsyncEmit.spine(protectedForm, ctx);
+			return;
+		}
 		if (ctx.asyncResume != null) {
 			for (LispVal cleanup : cleanups) {
 				if (WasmAwaitAnalysis.countAwaits(cleanup) > 0) {
@@ -73,7 +79,7 @@ final class WasmUnwindProtectCompiler {
 		// it returns straight out (skipping the cleanups) and the resume re-enters this
 		// try_table from the top, re-arming them.
 		compileRegion(() -> WasmAsyncEmit.spine(protectedForm, ctx), cleanups, ctx, true,
-				ctx.asyncResume == null && !cleanups.isEmpty() && WasmReturnFromCompiler.holdsNamedExit(protectedForm));
+				ctx.asyncResume == null && WasmReturnFromCompiler.holdsNamedExit(protectedForm));
 	}
 
 	/**
@@ -168,21 +174,29 @@ final class WasmUnwindProtectCompiler {
 			ctx.wasmCtrlDepth--;
 			ctx.writer.write(Instruction.END); // try_table
 		}
-		// Normal exit: the cleanups over the value, then past the landing pad.
-		compileCleanups(cleanups, ctx);
-		ctx.writer.write(Instruction.BR);
-		ctx.writer.writeUnsignedLeb128(ctx.wasmCtrlDepth - doneDepth);
-		if (noted != null) {
-			closeNotedLanding(noted, cleanups, ctx);
-		}
-		else if (catching) {
+		if (catching && noted == null) {
+			// One copy of the cleanups for both ways out: the normal exit reaches the
+			// landing pad with the value and no exception, a throw with the payload and
+			// the exception, and both stay under the cleanups. A throw from a cleanup
+			// propagates outward instead (it cannot re-enter this scope's try_table,
+			// which is already exited).
+			ctx.writer.write(Instruction.REF_NULL);
+			ctx.writer.writeHeapType(Type.EXNREF.code());
 			ctx.wasmCtrlDepth--;
 			ctx.writer.write(Instruction.END); // block $u
-			// The payload and the exception are on the stack, and stay under the
-			// cleanups. A throw from a cleanup propagates outward instead (it cannot
-			// re-enter this scope's try_table, which is already exited).
 			compileCleanups(cleanups, ctx);
+			ctx.writer.write(Instruction.BR_ON_NULL);
+			ctx.writer.writeUnsignedLeb128(ctx.wasmCtrlDepth - doneDepth);
 			ctx.writer.write(Instruction.THROW_REF);
+		}
+		else {
+			// Normal exit: the cleanups over the value, then past the landing pad.
+			compileCleanups(cleanups, ctx);
+			ctx.writer.write(Instruction.BR);
+			ctx.writer.writeUnsignedLeb128(ctx.wasmCtrlDepth - doneDepth);
+			if (noted != null) {
+				closeNotedLanding(noted, cleanups, ctx);
+			}
 		}
 		if (named) {
 			ctx.wasmCtrlDepth--;

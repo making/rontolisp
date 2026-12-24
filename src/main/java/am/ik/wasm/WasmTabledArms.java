@@ -71,10 +71,10 @@ import org.jspecify.annotations.Nullable;
  * leaves. A test in front of the index that goes to the default's arm (a key that is no
  * fixnum) answers the default's slot. Behind this pass run only the ones that read a
  * module with a table: {@link WasmKeyedFunctions}, {@link WasmTableParts},
- * {@link WasmOperandParams} and {@link WasmIndexOrder}. The table
- * {@link WasmKeyedCallees} makes in front of this pass is the one the arms go on in,
- * behind its slots: a module has one table, of at most {@link #MAX_SLOTS} slots, and a
- * dispatch that would pass them stays as it is.
+ * {@link WasmLocalSink}, {@link WasmFrameEnds}, {@link WasmOperandParams} and
+ * {@link WasmIndexOrder}. The table {@link WasmKeyedCallees} makes in front of this pass
+ * is the one the arms go on in, behind its slots: a module has one table, of at most
+ * {@link #MAX_SLOTS} slots, and a dispatch that would pass them stays as it is.
  */
 public final class WasmTabledArms {
 

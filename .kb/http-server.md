@@ -275,7 +275,7 @@ the war and the reactor keep the chunks and send the response whole.**
   [optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "The initial memory, packed").
 - **The call of the delayed function sits in the `unwind-protect` of its await**, so one protects
   both, and none is where nothing can be cut (a reactor, `--native`, a war). Against one around
-  the call and one around the await, same corpus (2026-12-24): components -222 to -324 raw / -21 to
+  the call and one around the await, same corpus (2026-12-24): components -205 to -324 raw / -15 to
   -144 gzip, the directive's served class 62,963 -> 63,023 B. A Worker goes into the pack 162 B
   smaller and comes out -3 to -618; the pack's search left eight larger, the code of each smaller:
   `httpbin-ningle` +918 / +902 at `closed` and +234 at `size`, `httpbin-tiny-routes` +67, with the

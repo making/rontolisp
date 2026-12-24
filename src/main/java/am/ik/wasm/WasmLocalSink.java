@@ -4,11 +4,10 @@ import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 
 import am.ik.wasm.WasmCodeModel.Body;
 import am.ik.wasm.WasmCodeModel.Instr;
-import am.ik.wasm.WasmCodeModel.StructType;
-import am.ik.wasm.WasmCodeModel.TypeDef;
 import am.ik.wasm.WasmCodeModel.TypeSection;
 import am.ik.wasm.WasmCodeModel.ValType;
 import am.ik.wasm.WasmSections.Section;
@@ -36,8 +35,8 @@ import org.jspecify.annotations.Nullable;
  * closure built once would be rebuilt, cell and all, every time.</li>
  * <li><strong>Its inputs are unchanged between where it was and where it goes</strong>:
  * no {@code local.set}/{@code local.tee} of a local it reads, and -- when it reads a
- * global -- no {@code global.set} and no {@code call} (which may set any global). The
- * scanned range runs from the expression to the read, extended to the {@code end} of the
+ * global -- no {@code global.set} and no call (which may set any global). The scanned
+ * range runs from the expression to the read, extended to the {@code end} of the
  * outermost {@code loop} opened after the write that is still open at the read, because a
  * later iteration of that loop reaches the read again without passing the write.</li>
  * <li><strong>The write dominates the read</strong>: under structured control flow, no
@@ -63,8 +62,9 @@ import org.jspecify.annotations.Nullable;
  * what a round leaves: a copy or a dead write that read a moved local.
  * <p>
  * The pass renumbers a function's OWN locals only -- nothing that another section or an
- * out-of-band claim addresses -- so it runs anywhere after the peepholes and the inliner
- * and before {@link WasmLocalOrder}, which then sees the frame it has left.
+ * out-of-band claim addresses -- so it runs anywhere: after the peepholes and the inliner
+ * and before {@link WasmLocalOrder}, which then sees the frame it has left, and again
+ * where a move or the merge of the locals has left a local written and read once.
  */
 public final class WasmLocalSink {
 
@@ -79,9 +79,6 @@ public final class WasmLocalSink {
 
 	/** How far back from a write the expression walk looks, in instructions. */
 	private static final int MAX_WALK = 32;
-
-	/** The stack effect of an instruction this pass cannot see through. */
-	private static final int[] UNKNOWN = new int[0];
 
 	/**
 	 * Sinks every single-use local of every code entry of a core module.
@@ -275,7 +272,7 @@ public final class WasmLocalSink {
 			for (int k = n - 1; k >= 0; k--) {
 				int op = code.get(k).op;
 				boolean clobbers = op == Instruction.SET_GLOBAL || op == Instruction.CALL
-						|| op == Instruction.RETURN_CALL;
+						|| op == Instruction.CALL_INDIRECT || op == Instruction.CALL_REF;
 				this.nextClobber[k] = clobbers ? k : this.nextClobber[k + 1];
 			}
 			this.writeStart = new int[writes.length + 1];
@@ -525,8 +522,8 @@ public final class WasmLocalSink {
 		while (k > 0 && def - k < MAX_WALK) {
 			k--;
 			Instr in = code.get(k);
-			int[] effect = stackEffect(in, types);
-			if (effect == UNKNOWN || in.isOpener() || in.op == Instruction.END || in.op == Instruction.ELSE) {
+			int @Nullable [] effect = WasmCodeModel.stackEffect(in, types);
+			if (effect == null || in.isOpener() || in.op == Instruction.END || in.op == Instruction.ELSE) {
 				return null;
 			}
 			net += effect[1] - effect[0];
@@ -555,7 +552,7 @@ public final class WasmLocalSink {
 			if (!isPure(in, k > from ? code.get(k - 1) : null)) {
 				return false;
 			}
-			int[] effect = stackEffect(in, types);
+			int[] effect = Objects.requireNonNull(WasmCodeModel.stackEffect(in, types));
 			if (depth < effect[0]) {
 				return false;
 			}
@@ -567,7 +564,7 @@ public final class WasmLocalSink {
 	private static boolean isNeutralGap(List<Instr> code, int from, int to, TypeSection types) {
 		int depth = 0;
 		for (int k = from; k < to; k++) {
-			int[] effect = stackEffect(code.get(k), types);
+			int[] effect = Objects.requireNonNull(WasmCodeModel.stackEffect(code.get(k), types));
 			if (depth < effect[0]) {
 				return false;
 			}
@@ -611,60 +608,6 @@ public final class WasmLocalSink {
 			// the saturating truncations
 			case 0xFC -> in.sub <= 0x07;
 			default -> false;
-		};
-	}
-
-	private static int[] stackEffect(Instr in, TypeSection types) {
-		if (in.op >= 0x45 && in.op <= 0xC4) {
-			return new int[] { WasmCodeModel.numericPops(in.op), 1 };
-		}
-		return switch (in.op) {
-			case Instruction.NOP -> new int[] { 0, 0 };
-			case Instruction.DROP, Instruction.SET_LOCAL, Instruction.SET_GLOBAL -> new int[] { 1, 0 };
-			case Instruction.SELECT -> new int[] { 3, 1 };
-			case Instruction.GET_LOCAL, Instruction.GET_GLOBAL, Instruction.I32_CONST, Instruction.I64_CONST,
-					Instruction.F32_CONST, Instruction.F64_CONST, Instruction.REF_NULL, Instruction.CURRENT_MEMORY ->
-				new int[] { 0, 1 };
-			case Instruction.TEE_LOCAL, Instruction.REF_IS_NULL, Instruction.GROW_MEMORY -> new int[] { 1, 1 };
-			case Instruction.REF_EQ -> new int[] { 2, 1 };
-			case 0xFB -> gcEffect(in, types);
-			case 0xFC -> switch (in.sub) {
-				case 0x0A, 0x0B -> new int[] { 3, 0 }; // memory.copy / memory.fill
-				default -> in.sub <= 0x07 ? new int[] { 1, 1 } : UNKNOWN;
-			};
-			case 0xFD -> WasmCodeModel.simdArity(in.sub);
-			default -> {
-				if (in.op >= 0x28 && in.op <= 0x35) {
-					yield new int[] { 1, 1 }; // loads
-				}
-				if (in.op >= 0x36 && in.op <= 0x3E) {
-					yield new int[] { 2, 0 }; // stores
-				}
-				yield UNKNOWN;
-			}
-		};
-	}
-
-	private static int[] gcEffect(Instr in, TypeSection types) {
-		return switch (in.sub) {
-			case 0x00 -> { // struct.new
-				TypeDef t = types.types().get((int) in.a);
-				yield t instanceof StructType s ? new int[] { s.fields().size(), 1 } : UNKNOWN;
-			}
-			case 0x01 -> new int[] { 0, 1 }; // struct.new_default
-			case 0x02, 0x03, 0x04 -> new int[] { 1, 1 }; // struct.get*
-			case 0x05 -> new int[] { 2, 0 }; // struct.set
-			case 0x06 -> new int[] { 2, 1 }; // array.new
-			case 0x07 -> new int[] { 1, 1 }; // array.new_default
-			case 0x08 -> new int[] { (int) in.b, 1 }; // array.new_fixed
-			case 0x0B, 0x0C, 0x0D -> new int[] { 2, 1 }; // array.get*
-			case 0x0E -> new int[] { 3, 0 }; // array.set
-			case 0x0F -> new int[] { 1, 1 }; // array.len
-			case 0x10 -> new int[] { 4, 0 }; // array.fill
-			case 0x11 -> new int[] { 5, 0 }; // array.copy
-			case 0x14, 0x15, 0x16, 0x17 -> new int[] { 1, 1 }; // ref.test / ref.cast
-			case 0x1C, 0x1D, 0x1E -> new int[] { 1, 1 }; // ref.i31 / i31.get_*
-			default -> UNKNOWN;
 		};
 	}
 

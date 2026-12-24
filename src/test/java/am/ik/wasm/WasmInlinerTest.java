@@ -15,6 +15,8 @@ import java.util.function.IntPredicate;
 import am.ik.wasm.WasmCodeModel.Body;
 import am.ik.wasm.WasmCodeModel.Instr;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -267,11 +269,13 @@ class WasmInlinerTest {
 		assertThat(code.stream().filter(in -> in.op == Instruction.BR).findFirst().orElseThrow().a).isEqualTo(1L);
 	}
 
-	@Test
-	void aCastBranchToTheCalleesOwnLabelLeavesAWrappingBlock() {
-		// `local.get 0; ref.i31; br_on_cast_fail 0 eqref (ref i31); drop; ref.null eq`:
-		// the branch names the callee's function body -- moved, it names the block that
-		// wraps the body, not the caller's.
+	@ParameterizedTest
+	@ValueSource(ints = { Instruction.BR_ON_CAST_FAIL, Instruction.BR_ON_NON_NULL })
+	void aReferenceBranchToTheCalleesOwnLabelLeavesAWrappingBlock(int opcode) {
+		// `local.get 0; ref.i31; br_on_cast_fail 0 eqref (ref i31); drop; ref.null eq`,
+		// or `br_on_non_null 0; ref.null eq` behind the i31: the branch names the
+		// callee's function body -- moved, it names the block that wraps the body, not
+		// the caller's.
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		new WasmWriter(out).write("\0asm")
 			.writeLittleEndian4(1)
@@ -282,12 +286,17 @@ class WasmInlinerTest {
 			.writeCode(code -> code.addFunction(body(0, w -> {
 				op(w, Instruction.GET_LOCAL, 0);
 				w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
-				w.write(Instruction.GC_PREFIX, Instruction.BR_ON_CAST_FAIL);
-				w.write(0x01);
-				w.writeUnsignedLeb128(0);
-				w.writeHeapType(Type.EQ.code());
-				w.writeHeapType(Type.I31.code());
-				w.write(Instruction.DROP);
+				if (opcode == Instruction.BR_ON_NON_NULL) {
+					op(w, opcode, 0);
+				}
+				else {
+					w.write(Instruction.GC_PREFIX, opcode);
+					w.write(0x01);
+					w.writeUnsignedLeb128(0);
+					w.writeHeapType(Type.EQ.code());
+					w.writeHeapType(Type.I31.code());
+					w.write(Instruction.DROP);
+				}
 				w.write(Instruction.REF_NULL);
 				w.writeHeapType(Type.EQ.code());
 			})).addFunction(body(0, w -> {
@@ -302,7 +311,7 @@ class WasmInlinerTest {
 		List<Instr> code = decode(inlined, 1).code();
 		assertThat(code.stream().map(in -> in.op)).doesNotContain(Instruction.CALL);
 		assertThat(code.get(1).op).isEqualTo(Instruction.BLOCK);
-		Instr branch = code.stream().filter(Instr::isCastBranch).findFirst().orElseThrow();
+		Instr branch = code.stream().filter(Instr::isBranch).findFirst().orElseThrow();
 		assertThat(branch.a).isZero();
 		assertThat(code.indexOf(branch)).isGreaterThan(1);
 	}
@@ -780,36 +789,62 @@ class WasmInlinerTest {
 		assertThat(definedFunctions(WasmTreeShaker.shake(inlined))).isEqualTo(2);
 	}
 
-	@Test
-	void aTrailingTailCallMovedToATailCallSiteNeedsNoReturnAfterIt() {
+	@ParameterizedTest
+	@ValueSource(booleans = { false, true })
+	void aTrailingTailCallMovedToATailCallSiteNeedsAReturnOnlyBehindABranchOut(boolean branch) {
 		// A forwarder moved to a `return_call` site is the tail call itself: nothing
 		// falls off its end, so the `return` a tail site's body is followed by would be
-		// dead.
+		// dead. A branch to the callee's own label leaves the wrapping block instead, and
+		// the caller's code behind the site is not for it.
 		byte[] forwarder = body(0, w -> {
+			if (branch) {
+				op(w, Instruction.GET_LOCAL, 0);
+				op(w, Instruction.GET_LOCAL, 0);
+				op(w, Instruction.BR_IF, 0);
+				w.write(Instruction.DROP);
+			}
 			op(w, Instruction.GET_LOCAL, 0);
 			op(w, Instruction.RETURN_CALL, 2);
 		});
 		byte[] caller = body(0, w -> {
+			constant(w, 1);
+			w.write(Instruction.IF);
+			w.write(0x40); // (void)
 			constant(w, 4);
 			op(w, Instruction.RETURN_CALL, 0);
+			w.write(Instruction.END);
+			constant(w, 7);
 		});
 		byte[] module = module(new int[] { 1, 2, 1 }, List.of(forwarder, caller, SQUARE), Map.of("g", 1, "sq", 2));
 
 		byte[] inlined = inlineAndValidate(module);
 
-		List<Instr> code = decode(inlined, 1).code();
-		assertThat(code.stream().map(in -> in.op)).containsExactly(Instruction.I32_CONST, Instruction.RETURN_CALL,
-				Instruction.END);
-		assertThat(code.get(1).a).isEqualTo(2L);
+		List<Integer> moved = branch ? List.of(Instruction.BLOCK, Instruction.I32_CONST, Instruction.I32_CONST,
+				Instruction.BR_IF, Instruction.DROP, Instruction.I32_CONST, Instruction.RETURN_CALL, Instruction.END,
+				Instruction.RETURN) : List.of(Instruction.I32_CONST, Instruction.RETURN_CALL);
+		List<Integer> expected = new ArrayList<>(List.of(Instruction.I32_CONST, Instruction.IF));
+		expected.addAll(moved);
+		expected.addAll(List.of(Instruction.END, Instruction.I32_CONST, Instruction.END));
+		assertThat(opcodes(inlined, 1)).isEqualTo(expected);
+		assertThat(decode(inlined, 1).code()
+			.stream()
+			.filter(in -> in.op == Instruction.RETURN_CALL)
+			.findFirst()
+			.orElseThrow().a).isEqualTo(2L);
 	}
 
-	@Test
-	void aTrailingTailCallInAMovedBodyNeedsNoBlock() {
+	@ParameterizedTest
+	@ValueSource(booleans = { false, true })
+	void aTrailingTailCallInAMovedBodyNeedsABlockOnlyOverAnotherValue(boolean over) {
 		// A forwarder, as the emitter spells one: `local.get 0; return_call 2; end`. The
 		// tail call is the body's last instruction, so as a plain call it falls off the
 		// end exactly as the tail call left -- no wrapping block, no branch, and the
-		// move is what it was when the forwarder said `call`.
+		// move is what it was when the forwarder said `call`. A value under its operands
+		// leaves with the callee's frame, and takes the branch out here.
 		byte[] forwarder = body(0, w -> {
+			if (over) {
+				constant(w, 9);
+			}
 			op(w, Instruction.GET_LOCAL, 0);
 			op(w, Instruction.RETURN_CALL, 2);
 		});
@@ -821,10 +856,16 @@ class WasmInlinerTest {
 
 		byte[] inlined = inlineAndValidate(module);
 
-		List<Instr> code = decode(inlined, 1).code();
-		assertThat(code.stream().map(in -> in.op)).containsExactly(Instruction.I32_CONST, Instruction.CALL,
-				Instruction.END);
-		assertThat(code.get(1).a).isEqualTo(2L);
+		if (over) {
+			assertThat(opcodes(inlined, 1)).containsExactly(Instruction.BLOCK, Instruction.I32_CONST,
+					Instruction.I32_CONST, Instruction.CALL, Instruction.BR, Instruction.END, Instruction.END);
+		}
+		else {
+			assertThat(opcodes(inlined, 1)).containsExactly(Instruction.I32_CONST, Instruction.CALL, Instruction.END);
+		}
+		assertThat(
+				decode(inlined, 1).code().stream().filter(in -> in.op == Instruction.CALL).findFirst().orElseThrow().a)
+			.isEqualTo(2L);
 		assertThat(definedFunctions(WasmTreeShaker.shake(inlined))).isEqualTo(2);
 	}
 
