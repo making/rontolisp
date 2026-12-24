@@ -1121,7 +1121,8 @@ cases:
       ((:OK (("hello" 0 3) (:CHAR #\Newline))) (:OK (("hello" 0 3))) (:OK (("hello" 0 5) (:CHAR #\Newline))) (:OK (("hello" 0 5))))
       ((:OK (("hello" 0 5) (:CHAR #\Newline))) (:OK (("hello" 0 0))) (:OK (("" 0 0) (:CHAR #\Newline))) (:OK (("hello" 5 5))))
   # A write spelling no bound reaches stream-write-string with integer start and end,
-  # and write-sequence of a string reaches it once with the range (SBCL's answers).
+  # and write-sequence of a string reaches it once with the range, of a list or a vector
+  # of characters stream-write-char with each (SBCL's answers).
   - name: gray-stream-unbounded-write-passes-integer-bounds
     sbcl: 'extension: the rontolisp package'
     source: |
@@ -1143,10 +1144,13 @@ cases:
       (gwu-row (princ "hello" gwu-o) (princ 'gwu-sym gwu-o) (prin1 'gwu-sym gwu-o))
       (gwu-row (write-sequence "hello" gwu-o) (write-sequence "hello" gwu-o :start 1)
                (write-sequence "hello" gwu-o :end 2))
+      (gwu-row (write-sequence (list #\a #\b #\c) gwu-o :start 1) (write-sequence (vector #\a #\b) gwu-o)
+               (write-sequence nil gwu-o))
     expected: |
       ((("hello" 0 5)) (("hello" 0 5) (:CHAR #\Newline)) (("hello" 0 5)))
       ((("hello" 0 5)) (("GWU-SYM" 0 7)) (("GWU-SYM" 0 7)))
       ((("hello" 0 5)) (("hello" 1 5)) (("hello" 0 2)))
+      (((:CHAR #\b) (:CHAR #\c)) ((:CHAR #\a) (:CHAR #\b)) NIL)
   # The stream operators as function values reach a Gray instance's methods as their
   # calls do, and a stream handle still reaches the built-in (SBCL's answers).
   - name: gray-stream-operators-as-function-values
@@ -1203,6 +1207,8 @@ cases:
                    (gfv-in #'read-line :i) (gfv-in #'listen :i)))
       (print (list (gfv-in (lambda (s) (read-line s) (funcall #'read-line s) (funcall #'read-char s nil :eof)) :i)
                    (gfv-in (lambda (s) (let ((b (make-string 3 :initial-element #\-))) (list (funcall #'read-sequence b s :start 1) b))) :i)
+                   (gfv-in (lambda (s) (let ((b (list 0 0 0))) (list (funcall #'read-sequence b s :start 1) b))) :i)
+                   (gfv-in (lambda (s) (let ((b (vector 0 0 0))) (list (read-sequence b s :end 2) b))) :i)
                    (gfv-in (lambda (s) (read-char s) (funcall #'file-position s)) :i)))
       (print (let ((b (make-instance 'gfv-bytes)))
                (list (funcall #'read-byte b) (funcall #'read-byte b) (funcall #'read-byte b nil :done))))
@@ -1225,7 +1231,7 @@ cases:
       (("
       ") (NIL (:FORCED)) (NIL (:FINISHED)) (NIL (:CLEARED)))
       ((#\a "b") (#\a "b") (#\a "ab") ("ab" "cd") (T "ab"))
-      ((:EOF :END) ((3 "-ab") "") (1 "b"))
+      ((:EOF :END) ((3 "-ab") "") ((3 (0 #\a #\b)) "") ((2 #(#\a #\b 0)) "") (1 "b"))
       (1 2 :DONE)
       ((NIL T) (T NIL) (CHARACTER CHARACTER))
       ("plain1" #\x)
@@ -14843,7 +14849,7 @@ cases:
     # caller of the function whose tail makes the call. A truename is absolute where the
     # backend has a working directory, so it is printed below the run directory's own.
     # The directories go at the end: the backends of one run share that directory, and
-    # each has to make them.
+    # each has to make them. delete-file would leave them there under SBCL.
     source: |
       (defun w257-rel (p) (and p (pathname (enough-namestring p (truename "")))))
       (defun w257-make (p) (ensure-directories-exist p))
@@ -14863,7 +14869,7 @@ cases:
       (print (delete-file "w257/sub/dir/y.txt"))
       (print (probe-file "w257/sub/dir/y.txt"))
       (print (ignore-errors (delete-file "w257/sub/dir/y.txt")))
-      (dolist (d '("w257/sub/dir/" "w257/sub/" "w257/v/" "w257/")) (ignore-errors (delete-file d)))
+      (uiop:delete-directory-tree #P"w257/" :validate t)
     expected: |
       ("w257/sub/dir/x.txt" T)
       ("w257/sub/dir/x.txt" NIL)
@@ -14995,7 +15001,7 @@ cases:
     # component, writing reaches the output one, a concatenated stream skips each
     # component at its end of file, and the accessors recover the components. The
     # :append reopen rides the file stream so the write half composes with the read
-    # half.
+    # half. A list or a general vector read into takes what the input component reads.
     source: |
       (let ((o (make-string-output-stream)))
         (let ((tw (make-two-way-stream (make-string-input-stream "AB") o)))
@@ -15017,12 +15023,26 @@ cases:
       (with-open-file (out "csprint.dat" :direction :output :if-exists :append)
         (write-string "b" out))
       (with-open-file (in "csprint.dat") (print (read-line in)))
+      (dolist (type '(character (unsigned-byte 8)))
+        (dolist (make (list (lambda (in) (make-two-way-stream in (make-broadcast-stream)))
+                            (lambda (in) (make-echo-stream in (make-broadcast-stream)))
+                            (lambda (in) (make-concatenated-stream (make-concatenated-stream in)))))
+          (with-open-file (in "csprint.dat" :element-type type)
+            (let ((s (funcall make in)) (l (list 0 0)) (v (vector 0 0)))
+              (print (list (read-sequence l s :end 1) l (read-sequence v s :start 1) v
+                           (values (subtypep (stream-element-type s) 'integer))))))))
     expected: |
       "hi!"
       (#\a #\b "ab")
       (#\A #\B #\C #\D :EOF)
       (T T)
       "ab"
+      (1 (#\a 0) 2 #(0 #\b) NIL)
+      (1 (#\a 0) 2 #(0 #\b) NIL)
+      (1 (#\a 0) 2 #(0 #\b) NIL)
+      (1 (97 0) 2 #(0 98) T)
+      (1 (97 0) 2 #(0 98) T)
+      (1 (97 0) 2 #(0 98) T)
 
   - name: open-if-exists-if-does-not-exist-and-probe
     # The whole :if-exists / :if-does-not-exist table plus :direction
@@ -20877,6 +20897,11 @@ cases:
         (finish-output gow-s)
         (clear-output gow-s)
         (print (slot-value gow-s 'gow-acc)))
+      ; The default stream-write-string takes a nil end, and no nil start (SBCL).
+      (let ((gow-s (make-instance 'gow-col)))
+        (print (list (handler-case (rontolisp:stream-write-string gow-s "hello" nil) (type-error () :refused))
+                     (rontolisp:stream-write-string gow-s "hello" 1 nil)
+                     (slot-value gow-s 'gow-acc))))
       ; So do the writes no source spells: the text around the body of
       ; print-unreadable-object, a formatter's, the one print-object's system
       ; method makes, warn's report as a function value, and time's.
@@ -20911,6 +20936,7 @@ cases:
       l
       7
       f1"
+      (:REFUSED "hello" "ello")
       #<>
       "#<GOW-THING b>#<c>#<GOW-THING> A \"x\" (LEFT)
       ABCWARNING: w1
@@ -20955,6 +20981,29 @@ cases:
         (print (read-byte gbt-in nil :gbt-done))
         (print (read-byte gbt-in nil :gbt-done))
         (print (read-byte gbt-in nil :gbt-done)))
+      ; The elements of a list or a vector go out one at a time, a character to
+      ; stream-write-char and an octet to stream-write-byte. In, a string takes characters
+      ; and an octet vector octets; a list or a general vector takes what the class
+      ; reads, characters where it reads both.
+      (defclass gbt-both-out (rontolisp:fundamental-character-output-stream gbt-sink) ())
+      (defmethod rontolisp:stream-write-char ((gbt-s gbt-both-out) gbt-c)
+        (push gbt-c (slot-value gbt-s 'gbt-bytes))
+        gbt-c)
+      (defclass gbt-both-in (rontolisp:fundamental-character-input-stream gbt-source) ())
+      (defmethod rontolisp:stream-read-char ((gbt-s gbt-both-in))
+        (let ((gbt-b (rontolisp:stream-read-byte gbt-s))) (if (eq gbt-b :eof) :eof (code-char gbt-b))))
+      (let ((gbt-out (make-instance 'gbt-both-out)) (gbt-l (list 1 #\a 2 #\b)))
+        (print (eq (write-sequence gbt-l gbt-out) gbt-l))
+        (write-sequence (coerce gbt-l 'vector) gbt-out :start 1 :end 3)
+        (write-sequence (coerce '(3 4) '(vector (unsigned-byte 8))) gbt-out)
+        (print (reverse (slot-value gbt-out 'gbt-bytes))))
+      (dolist (gbt-class '(gbt-source gbt-both-in))
+        (print (mapcar (lambda (gbt-b)
+                         (list (read-sequence gbt-b (make-instance gbt-class :gbt-items (list 97 98 99)) :start 1) gbt-b))
+                       (list (list 0 0 0) (vector 0 0 0 0 0) (make-array 3 :fill-pointer 3 :initial-element 0)
+                             (make-array 3 :element-type '(unsigned-byte 8) :initial-element 0)))))
+      (let ((gbt-b (make-string 3 :initial-element #\-)))
+        (print (list (read-sequence gbt-b (make-instance 'gbt-both-in :gbt-items (list 97 98 99)) :end 2) gbt-b)))
     expected: |
       (7 250)
       10
@@ -20963,6 +21012,11 @@ cases:
       20
       30
       :GBT-DONE
+      T
+      (1 #\a 2 #\b #\a 2 3 4)
+      ((3 (0 97 98)) (4 #(0 97 98 99 0)) (3 #(0 97 98)) (3 #(0 97 98)))
+      ((3 (0 #\a #\b)) (4 #(0 #\a #\b #\c 0)) (3 #(0 #\a #\b)) (3 #(0 97 98)))
+      (2 "ab-")
   - name: gray-stream-input-protocol-widening
     sbcl: 'extension: the rontolisp package'
     source: |
@@ -24739,7 +24793,8 @@ cases:
       ;; and an eol style selects the wrapper's codec, setf switches it mid
       ;; stream (drakma's headers in Latin-1, a body in its charset), :crlf maps
       ;; a Newline both ways, and a code point the format cannot carry signals
-      ;; unless *substitution-char* names one.
+      ;; unless *substitution-char* names one. The element type chooses what
+      ;; read-sequence fills a list or a general vector with.
       (asdf:load-system "flexi-streams")
       (let* ((fxef-latin (flex:make-external-format :latin1 :eol-style :crlf))
              (fxef-sink (flex:make-in-memory-output-stream))
@@ -24771,6 +24826,13 @@ cases:
                    (let ((flex:*substitution-char* #\?))
                      (flex:octets-to-string #(200) :external-format :ascii))
                    (handler-case (flex:make-external-format :utf-16) (error () :unsupported))))
+      (dolist (fxef-type '(character flex:octet))
+        (print (mapcar (lambda (fxef-b)
+                         (list (read-sequence fxef-b (flex:make-flexi-stream
+                                                      (flex:make-in-memory-input-stream #(97 98 99))
+                                                      :element-type fxef-type))
+                               fxef-b))
+                       (list (vector 0 0 0 0) (list 0 0 0 0) (make-string 4 :initial-element #\-)))))
     expected: |
       (:ISO-8859-1 :CRLF :LF)
       (:UTF-8 (104 233 13 10 195 169))
@@ -24779,6 +24841,8 @@ cases:
       (111 107 :EOF)
       (233 "a
       b" :UNENCODABLE "?" :UNSUPPORTED)
+      ((3 #(#\a #\b #\c 0)) (3 (#\a #\b #\c 0)) (3 "abc-"))
+      ((3 #(97 98 99 0)) (3 (97 98 99 0)) (3 "abc-"))
   - name: trivia-enablement-language-group
     sbcl: 'deviation: a defgeneric is no generic-function instance (.kb/clos.md); no structure-class (class-of.md)'
     source: |

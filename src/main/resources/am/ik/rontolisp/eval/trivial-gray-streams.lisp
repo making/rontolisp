@@ -113,7 +113,7 @@
 
 (defmethod rontolisp:stream-write-string ((stream
                                            trivial-gray-streams:fundamental-output-stream)
-                                          string &optional start end)
+                                          string &optional (start 0) end)
   (trivial-gray-streams:stream-write-string stream string start end))
 
 (defmethod rontolisp:stream-write-byte
@@ -207,7 +207,8 @@
 
 (defmethod trivial-gray-streams:stream-write-string ((stream
                                                       trivial-gray-streams:fundamental-character-output-stream)
-                                                     string &optional start end)
+                                                     string &optional (start 0)
+                                                     end)
   (rontolisp::%gray-default-write-string stream string start end))
 
 (defmethod trivial-gray-streams:stream-write-char ((stream
