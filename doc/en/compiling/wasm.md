@@ -257,15 +257,26 @@ That is what lets a Worker whose handler discovery is `(find-symbol "RUN" pkg)`
 still shake out everything it calls only directly.
 
 The listing is all-or-nothing, and what switches it off is a program that can
-name a function out of data this compile never sees: any use of `eval`, `read`,
-`read-from-string` or a runtime `load` — including one inside a library you
-loaded. When the build does not shrink as much as you expected, ask the compiler
-which operator it was:
+name a function out of data this compile never sees: any use of `eval` or a
+runtime `load`, and a `read` or `read-from-string` in a program with a call that a
+symbol can come to, such as `(funcall (read) 1)`, or one that makes a function of a
+name it computes, such as `(symbol-function name)` or `(coerce name 'function)` —
+including one inside a library you loaded. A program that reads data and calls only functions it writes out,
+like `(mapcar (lambda (x) ...) (read))` or `(sort rows #'< :key #'second)`, keeps
+the listing. The compiler follows a function through local variables and through
+the parameters and keyword arguments of the functions you define; what comes out
+of a global variable, a list, a structure, a hash table or the value of a call may
+be a symbol. When the build does not shrink as much as you expected, ask the
+compiler which operator it was, and which calls a symbol may come to:
 
 ```bash
 rontolisp -Drontolisp.debug.dispatchgate=true app.lisp -o app.wasm
-# => [dispatch-gate] every function stays dispatchable because of: EVAL
+# => [dispatch-gate] every function stays dispatchable because of: READ
+# => [dispatch-gate] a symbol may arrive at  (GETHASH NAME *HANDLERS*)  in  DISPATCH  ...
 ```
+
+It prints `no name keeps a function: no symbol arrives at a call` where there is no
+such call.
 
 A `~/name/` directive in a format control string counts as well, because it
 names its function at run time — but only a control string the compiler can see

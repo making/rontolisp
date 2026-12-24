@@ -1151,6 +1151,20 @@ final class WasmEvalRuntimeBuilder {
 		}
 		emitFunctionLookupReturn(w, ACC, IDX, TMP, ADDR, identityHash, funcrefFuncIndex);
 		w.write(Instruction.END);
+		if (hooks.localFunctions()) {
+			// #'nil of a local function named nil.
+			getLocal(w, ACC);
+			w.write(Instruction.REF_IS_NULL);
+			w.write(Instruction.IF, 0x40);
+			i32(w, off.of(LispNames.EVAL_LOCAL_NIL));
+			setLocal(w, IDX);
+			emitOpenLocalFunction(w, IDX, ENV, TMP, off.of(LispNames.EVAL_LOCAL_FUNCTIONS));
+			emitCdrOf(w, TMP);
+			w.write(Instruction.RETURN);
+			w.write(Instruction.END);
+			w.write(Instruction.END);
+			w.write(Instruction.END);
+		}
 		// non-symbol designator (a lambda form): evaluate it
 		getLocal(w, ACC);
 		getLocal(w, ENV);
@@ -1366,64 +1380,6 @@ final class WasmEvalRuntimeBuilder {
 		w.write(Instruction.BR, 0);
 		w.write(Instruction.END);
 		w.write(Instruction.END);
-		emitClearValues(w, CHANNEL);
-		getLocal(w, ACC);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
-
-		// ---- push: (push item place) -> store cons(item, place) into place ----
-		openSpecial(w, OFF, off.of(LispNames.PUSH));
-		emitEvalCar(w, REST, ENV); // item
-		setLocal(w, ACC);
-		emitCdrOf(w, REST);
-		setLocal(w, REST); // (place)
-		emitCarOf(w, REST);
-		setLocal(w, BODY); // place form
-		// newval = cons(item, eval(place))
-		getLocal(w, ACC);
-		emitEvalCar(w, REST, ENV);
-		WasmEmitHelper.emitNewCons(w, identityHash);
-		setLocal(w, ACC);
-		// _store(place, newval, env)
-		emitGlobalVariableStore(w, globalAccessIndex, BODY, ACC, ENV);
-		getLocal(w, BODY);
-		getLocal(w, ACC);
-		getLocal(w, ENV);
-		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_STORE);
-		emitClearValues(w, CHANNEL);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
-
-		// ---- pop: (pop place) -> result=car(place); store cdr(place); return result
-		// ----
-		openSpecial(w, OFF, off.of(LispNames.POP));
-		emitCarOf(w, REST);
-		setLocal(w, BODY); // place form
-		emitEvalCar(w, REST, ENV);
-		setLocal(w, ELEM); // current list value
-		// result = (car list) if a cons, else nil
-		getLocal(w, ELEM);
-		refTest(w, WasmLispCompiler.TYPE_CONS);
-		w.write(Instruction.IF, 0x40);
-		emitCarOf(w, ELEM);
-		setLocal(w, ACC);
-		emitCdrOf(w, ELEM);
-		setLocal(w, TMP); // new value = cdr(list)
-		w.write(Instruction.ELSE);
-		emitNull(w);
-		setLocal(w, ACC);
-		emitNull(w);
-		setLocal(w, TMP);
-		w.write(Instruction.END);
-		// _store(place, cdr, env), discard; return saved car
-		emitGlobalVariableStore(w, globalAccessIndex, BODY, TMP, ENV);
-		getLocal(w, BODY);
-		getLocal(w, TMP);
-		getLocal(w, ENV);
-		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_STORE);
-		w.write(Instruction.DROP);
 		emitClearValues(w, CHANNEL);
 		getLocal(w, ACC);
 		w.write(Instruction.RETURN);
@@ -1687,6 +1643,47 @@ final class WasmEvalRuntimeBuilder {
 		emitUndefinedOperatorReturn(w, OP);
 
 		w.write(Instruction.ELSE);
+		if (hooks.localMacros() || hooks.localFunctions()) {
+			// (nil ...) calls what a form around it named nil, under the key its alist
+			// holds it by.
+			getLocal(w, OP);
+			w.write(Instruction.REF_IS_NULL);
+			w.write(Instruction.IF, 0x40);
+			i32(w, off.of(LispNames.EVAL_LOCAL_NIL));
+			setLocal(w, OFF);
+			if (hooks.localMacros()) {
+				emitOpenLocalFunction(w, OFF, ENV, TMP, off.of(LispNames.EVAL_LOCAL_MACROS));
+				emitCdrOf(w, TMP);
+				setLocal(w, FN);
+				getLocal(w, FN);
+				getLocal(w, VAL);
+				emitNull(w);
+				WasmEmitHelper.emitNewCons(w, identityHash);
+				w.write(Instruction.CALL);
+				w.writeUnsignedLeb128(WasmLispCompiler.FUNC_APPLY);
+				getLocal(w, ENV);
+				w.write(Instruction.CALL);
+				w.writeUnsignedLeb128(WasmLispCompiler.FUNC_EVAL);
+				w.write(Instruction.RETURN);
+				w.write(Instruction.END);
+				w.write(Instruction.END);
+			}
+			if (hooks.localFunctions()) {
+				emitOpenLocalFunction(w, OFF, ENV, TMP, off.of(LispNames.EVAL_LOCAL_FUNCTIONS));
+				emitCdrOf(w, TMP);
+				setLocal(w, FN);
+				emitBuildArgList(w, REST, ENV, ARGHEAD, ARGTAIL, NEWCELL, TMP, identityHash);
+				emitClearValues(w, CHANNEL);
+				getLocal(w, FN);
+				getLocal(w, ARGHEAD);
+				w.write(Instruction.CALL);
+				w.writeUnsignedLeb128(WasmLispCompiler.FUNC_APPLY);
+				w.write(Instruction.RETURN);
+				w.write(Instruction.END);
+				w.write(Instruction.END);
+			}
+			w.write(Instruction.END);
+		}
 		// operator is not a symbol (e.g. an inline lambda): evaluate it to a function
 		getLocal(w, OP);
 		getLocal(w, ENV);
@@ -2226,8 +2223,7 @@ final class WasmEvalRuntimeBuilder {
 	/**
 	 * Builds {@code _store}:
 	 * {@code ((ref null eq) place, (ref null eq) value, (ref null eq)
-	 * env) -> (ref null eq)}, the assignment primitive shared by {@code setq},
-	 * {@code setf}, {@code push} and {@code pop}.
+	 * env) -> (ref null eq)}, the assignment primitive of {@code setq} and {@code setf}.
 	 *
 	 * <p>
 	 * For a symbol place it mutates the lexical or global binding (creating a global

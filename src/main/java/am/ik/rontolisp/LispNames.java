@@ -192,6 +192,12 @@ public final class LispNames {
 	public static final String EVAL_LOCAL_MACROS = "%EVAL-MACROS";
 
 	/**
+	 * The key a local function or macro named {@code nil} has in those alists: the lookup
+	 * of a compiled {@code eval} compares symbols, and {@code nil} is none to it.
+	 */
+	public static final String EVAL_LOCAL_NIL = "%EVAL-NIL";
+
+	/**
 	 * The table row of {@code macrolet}: its presence switches the local-macro lookup on.
 	 */
 	public static final String EVAL_ROW_MACROLET = "%EVAL-ROW-MACROLET";
@@ -3020,6 +3026,22 @@ public final class LispNames {
 	public static final String THE = "THE";
 
 	/**
+	 * The type the runtime's own Lisp gives a value it calls,
+	 * {@code (the rontolisp::%function form)}: a function, and a symbol naming one only
+	 * where {@link #FUNCTION_DESIGNATOR_TYPE_INTERNAL} marked what was stored. The wasm
+	 * backend keeps no name of the program for such a call
+	 * ({@code codegen/wasm/WasmDesignatorFlow}). {@code the} checks nothing, so a
+	 * program's own {@code (the function form)} promises no such thing.
+	 */
+	public static final String FUNCTION_TYPE_INTERNAL = "%FUNCTION";
+
+	/**
+	 * The type the runtime's own Lisp gives a value of the program it keeps and calls
+	 * later as a {@link #FUNCTION_TYPE_INTERNAL}.
+	 */
+	public static final String FUNCTION_DESIGNATOR_TYPE_INTERNAL = "%FUNCTION-DESIGNATOR";
+
+	/**
 	 * The {@code deftype} macro. Parsed no-op like {@link #DECLAIM}: the type name is NOT
 	 * registered, so it is only useful where the defined type is never used in a runtime
 	 * type test (e.g. inside {@code declaim ftype} declarations, themselves no-ops); a
@@ -3592,6 +3614,14 @@ public final class LispNames {
 	public static final String PACKAGE_ERROR_INTERNAL = "%PACKAGE-ERROR";
 
 	/**
+	 * The {@code (%no-such-package operator designator)} signal of the package walks, the
+	 * package queries and {@code package-name} for a designator that names no package: a
+	 * {@code package-error} whose {@code package} slot holds the designator as given. A
+	 * prelude defun on the compiled backends, a native on the interpreter.
+	 */
+	public static final String NO_SUCH_PACKAGE_INTERNAL = "%NO-SUCH-PACKAGE";
+
+	/**
 	 * The {@code (%symbol-in-package name package)} prelude helper a compiled
 	 * {@code find-symbol} / {@code intern} with a COMPUTED package designator calls: the
 	 * qualified spelling built behind a {@code find-package} guard, signalling a
@@ -3663,6 +3693,20 @@ public final class LispNames {
 
 	/** The row loader behind {@link #BAKED_ACCESS_INTERNAL}. */
 	public static final String BAKED_ACCESS_FILL_INTERNAL = "%BAKED-ACCESS-FILL";
+
+	/**
+	 * The loader behind {@link #BAKED_ACCESS_INTERNAL} that reads what a package known
+	 * whole has from its {@code %baked-packages%} row, where the program carries the
+	 * accessible symbols there.
+	 */
+	public static final String BAKED_ACCESS_COLUMN_INTERNAL = "%BAKED-ACCESS-COLUMN";
+
+	/**
+	 * The {@code (%baked-note table name symbol)} helper: adds the symbol an
+	 * {@code intern} built to the table of a row that is the whole of its package, so
+	 * that a later {@code find-symbol} answers it.
+	 */
+	public static final String BAKED_NOTE_INTERNAL = "%BAKED-NOTE";
 
 	/**
 	 * The {@code (%baked-access-status package name)} helper: the status half of a
@@ -6216,13 +6260,21 @@ public final class LispNames {
 
 	/**
 	 * The {@code %pathname-split} internal helper: a namestring to
-	 * {@code (directory name . type)}, where {@code name} and {@code type} are nil when
+	 * {@code (directory name type)}, where {@code name} and {@code type} are nil when
 	 * absent. The ONE place the "last dot separates the type, position 0 does not" rule
-	 * lives, shared by {@link #PATHNAME_NAME}, {@link #PATHNAME_TYPE} and the runtime
-	 * {@link #MAKE_PATHNAME}; pinned against the Java {@code PathnameOps.components} by
-	 * {@code LispPreludeLibraryTest}.
+	 * lives, shared by {@link #PATHNAME_NAME}, {@link #PATHNAME_TYPE},
+	 * {@link #MERGE_PATHNAMES} and the runtime {@link #MAKE_PATHNAME}; pinned against the
+	 * Java {@code PathnameOps.components} by {@code LispPreludeLibraryTest}.
 	 */
 	public static final String PATHNAME_SPLIT = "%PATHNAME-SPLIT";
+
+	/**
+	 * The {@code %pathname-join} internal helper, the inverse of {@link #PATHNAME_SPLIT}:
+	 * a directory prefix, a name and a type -- the latter two nil when absent -- to the
+	 * pathname they make. The ONE place an absent name in front of a type is spelled; its
+	 * Java twin is {@code PathnameOps.Components.namestring}.
+	 */
+	public static final String PATHNAME_JOIN = "%PATHNAME-JOIN";
 
 	/**
 	 * The {@code %pathname-directory-string} internal helper: {@link #MAKE_PATHNAME}'s
@@ -6237,8 +6289,8 @@ public final class LispNames {
 	/**
 	 * The {@code %pathname-component-string} internal helper: {@link #MAKE_PATHNAME}'s
 	 * {@code :name} / {@code :type} argument as a string -- a string passes through, nil
-	 * is the empty component, {@code :wild} is the {@code *} it names, and any other
-	 * symbol or keyword contributes its name.
+	 * and {@code :unspecific} are nil, no component, {@code :wild} is the {@code *} it
+	 * names, and any other symbol or keyword contributes its name.
 	 */
 	public static final String PATHNAME_COMPONENT_STRING = "%PATHNAME-COMPONENT-STRING";
 

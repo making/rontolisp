@@ -143,8 +143,10 @@ final class WasmVecSimdCompiler {
 	 * tree-shaker dropped because nothing calls it) leaves its helper trapping as before
 	 * -- no call site can reach a helper whose defun the program lacks, since the call
 	 * site IS what keeps the defun reachable.
+	 * @param functions the compiled defuns, by name
+	 * @param flow told of each defun a helper calls
 	 */
-	static int[] scalarFallbacks(Map<String, WasmLispCompiler.WasmFunctionInfo> functions) {
+	static int[] scalarFallbacks(Map<String, WasmLispCompiler.WasmFunctionInfo> functions, WasmDesignatorFlow flow) {
 		int[] fallbacks = new int[WasmVecSimdRuntimeBuilder.FUNC_COUNT];
 		Arrays.fill(fallbacks, -1);
 		for (Map.Entry<String, Integer> kernel : KERNELS.entrySet()) {
@@ -158,6 +160,7 @@ final class WasmVecSimdCompiler {
 			// operator spelling only fills one its sibling left empty.
 			if (!OPERATOR_SPELLINGS.contains(member) || fallbacks[offset] < 0) {
 				fallbacks[offset] = defun.funcIndex();
+				flow.isCalledWithAnything(defun);
 			}
 		}
 		return fallbacks;

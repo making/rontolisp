@@ -5,7 +5,8 @@
 The file-name component of a namestring, without its type: everything after the
 last `/` and before the LAST dot. A dot at position 0 is part of the name rather
 than a type separator, and a namestring that names no file -- one ending in `/`
--- answers `nil`.
+-- answers `nil`, as does a pathname [`make-pathname`](make-pathname.md) made with
+a type and no name.
 
 Takes a pathname or a namestring; the split is pure string work on the
 namestring -- nothing is

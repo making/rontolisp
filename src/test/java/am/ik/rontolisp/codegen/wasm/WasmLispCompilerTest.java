@@ -1470,13 +1470,16 @@ class WasmLispCompilerTest {
 		assertThat(marginalConsSiteBytes(OptimizeLevel.DEFAULT, "x")).isLessThanOrEqualTo(18);
 		assertThat(marginalConsSiteBytes(OptimizeLevel.DEFAULT, "(cdr x)")).isLessThanOrEqualTo(18);
 		assertThat(marginalConsSiteBytes(OptimizeLevel.DEFAULT, "(cdr (cdr x))")).isGreaterThan(18);
-		// The shared body ships once, and only when a site calls it: this program has no
-		// integer arithmetic, so the one function the size level adds over the default
-		// one is _car (its _cdr twin is unreferenced and shaken like every other level's
-		// pair). Counted rather than searched for by its bytes: the type-test fold sees
-		// every caller here passing a cons and re-spells the body without its nil arm.
+		// (second x) is (car (nthcdr 1 x)), and a small literal count is that many cdrs:
+		// two calls, where the loop of a computed count takes over 40 bytes.
+		assertThat(marginalConsSiteBytes(OptimizeLevel.SIZE, "(nthcdr 1 x)")).isLessThanOrEqualTo(9);
+		// The shared body ships once, and only when a site calls it: the one function
+		// five sites add to the program is _car (its _cdr twin is unreferenced and shaken
+		// like every other level's pair). Counted rather than searched for by its bytes:
+		// the type-test fold sees every caller here passing a cons and re-spells the body
+		// without its nil arm.
 		assertThat(functionCount(compileConsSites(OptimizeLevel.SIZE, "x", 5)))
-			.isEqualTo(functionCount(compileConsSites(OptimizeLevel.DEFAULT, "x", 5)) + 1);
+			.isEqualTo(functionCount(compileConsSites(OptimizeLevel.SIZE, "x", 0)) + 1);
 	}
 
 	private static int marginalConsSiteBytes(OptimizeLevel level, String operand) {
@@ -1500,20 +1503,21 @@ class WasmLispCompilerTest {
 		// In EH mode a (car x) site checks its operand (.kb/cons-access-runtime.md) with
 		// ONE br_on_cast_fail over the operand on the stack: no ref.test in front of a
 		// ref.cast, and no temp for a computed operand, which the old two-read shape
-		// needed. nthcdr's walk steps with the same read. Counted per site as the
-		// difference between five sites and four, at the level that leaves the emitted
-		// bytes alone (so $cons is still type 3).
+		// needed. An nthcdr by a small literal count is that many cdrs, and the loop of
+		// any other steps with the same read. Counted per site as the difference between
+		// five sites and four, at the level that leaves the emitted bytes alone (so
+		// $cons is still type 3).
 		byte[] brOnCastFailCons = { (byte) 0xFB, 0x19, 0x01, 0x00, 0x6D, WasmLispCompiler.TYPE_CONS };
 		byte[] refTestCons = { (byte) 0xFB, 0x14, WasmLispCompiler.TYPE_CONS };
 		byte[] refCastCons = { (byte) 0xFB, 0x16, WasmLispCompiler.TYPE_CONS };
-		for (String site : List.of("(car x)", "(car (cdr x))", "(nthcdr 2 x)")) {
+		for (String site : List.of("(car x)", "(car (cdr x))", "(nthcdr 2 x)", "(nthcdr (car x) x)")) {
 			byte[] four = compileCheckedConsSites(site, 4);
 			byte[] five = compileCheckedConsSites(site, 5);
-			int checks = site.equals("(car (cdr x))") ? 2 : 1;
+			int checks = site.equals("(car x)") ? 1 : 2;
 			assertThat(count(five, brOnCastFailCons) - count(four, brOnCastFailCons)).as(site).isEqualTo(checks);
 			assertThat(count(five, refTestCons) - count(four, refTestCons)).as(site).isZero();
 			assertThat(count(five, refCastCons) - count(four, refCastCons)).as(site).isZero();
-			if (!site.startsWith("(nthcdr")) {
+			if (!site.startsWith("(nthcdr (")) {
 				assertThat(declaredLocals(five)).as(site).isEqualTo(declaredLocals(four));
 			}
 		}

@@ -67,7 +67,7 @@ final class WasmGetenvRuntimeBuilder {
 		}
 
 		WasmHostStrings.emitFetch(w, WasmLispCompiler.FUNC_ENVIRON_SIZES_GET, WasmLispCompiler.FUNC_ENVIRON_GET, PTRS,
-				END, AT);
+				END);
 		if (listing) {
 			getLocal(w, NAME);
 			w.write(Instruction.REF_IS_NULL);

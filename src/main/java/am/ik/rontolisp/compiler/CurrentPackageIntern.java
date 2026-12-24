@@ -37,8 +37,16 @@ import org.jspecify.annotations.Nullable;
  * one-argument form to intern a canonical spelling verbatim, and the lowerings synthesize
  * that form later still. A call over {@code (%home-spelling text)} is that verbatim one
  * wherever it stands, as is each in the definition of an {@link ImplementationNames
- * implementation name}, and is left as it is. A program that never leaves {@code cl-user}
- * ({@link #leavesClUser}) does without -- there the bare build is the answer.
+ * implementation name}, and is left as it is -- but over a literal, where it becomes the
+ * bare call again, which the lowerings fold as they fold the one they were handed. A
+ * program that never leaves {@code cl-user} ({@link #leavesClUser}) does without -- there
+ * the bare build is the answer.
+ *
+ * <p>
+ * So a program printed to be read back ({@code --dump-ir}) says which of its calls the
+ * pass has been over already: {@link #spellingVerbatimCalls} spells them over
+ * {@code %home-spelling}, and a compile reading the print is handed the calls the first
+ * one was.
  */
 public final class CurrentPackageIntern {
 
@@ -117,6 +125,38 @@ public final class CurrentPackageIntern {
 	 */
 	public static LispVal rewrite(LispVal form) {
 		return CallSiteWalk.walk(form, new Defaults(name -> false));
+	}
+
+	/**
+	 * A form of a program the pass has been over, as it prints to be read back by a
+	 * compile: every one-argument {@code intern} / {@code find-symbol} call it holds is
+	 * the verbatim one -- a library's, a lowering's, or the {@code cl-user} arm the pass
+	 * wrote -- and is spelled over {@code (%home-spelling name)}, which {@link #rewrite}
+	 * takes for that call. A call already so spelled, quoted data and a function object
+	 * of either operator stay as they are, and so does the definition of an
+	 * implementation name, which the pass leaves whole.
+	 * @param form the form
+	 * @param homeSpelling the operator's symbol, as the package the form is read back in
+	 * reads it
+	 * @return the form, rebuilt where a call is spelled
+	 */
+	public static LispVal spellingVerbatimCalls(LispVal form, LispSymbol homeSpelling) {
+		return definesImplementationName(form) ? form : CallSiteWalk.walk(form, new Verbatim(homeSpelling));
+	}
+
+	/** The spelling of the calls of one printed form. */
+	private record Verbatim(LispSymbol homeSpelling) implements CallSiteWalk.Rewriter {
+
+		@Override
+		public @Nullable LispVal call(LispCons form, LispSymbol head) {
+			if ((isClOperator(head, LispNames.INTERN) || isClOperator(head, LispNames.FIND_SYMBOL))
+					&& form.cdr() instanceof LispCons argument && argument.cdr() instanceof LispNil
+					&& !isHomeSpelling(argument.car())) {
+				return list(head, list(this.homeSpelling, CallSiteWalk.walk(argument.car(), this)));
+			}
+			return null;
+		}
+
 	}
 
 	// (defun cl::%name ...): a definition of the implementation's own Lisp, which a
@@ -233,8 +273,17 @@ public final class CurrentPackageIntern {
 		public @Nullable LispVal call(LispCons form, LispSymbol head) {
 			List<LispVal> parts = form.toList();
 			LispVal argument = parts.size() == 2 ? parts.get(1) : null;
-			if (argument != null && isInternOperator(head) && !isHomeSpelling(argument)) {
-				return SourceProvenance.inherit(form, currentPackageCall(head, walked(argument)));
+			if (argument != null && isInternOperator(head)) {
+				if (!isHomeSpelling(argument)) {
+					return SourceProvenance.inherit(form, currentPackageCall(head, walked(argument)));
+				}
+				// The verbatim call of a literal is the bare one, which a lowering folds;
+				// of a computed name it compiles to the same code either way, and keeps
+				// saying what it is.
+				if (((LispCons) argument).cdr() instanceof LispCons text && text.car() instanceof LispString
+						&& text.cdr() instanceof LispNil) {
+					return SourceProvenance.inherit(form, list(head, text.car()));
+				}
 			}
 			if (parts.size() < 3 && isStandard(head, LispNames.GENTEMP)) {
 				// The prelude's function interns through the one-argument form as well.

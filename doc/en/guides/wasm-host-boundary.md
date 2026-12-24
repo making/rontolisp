@@ -145,18 +145,22 @@ $ wasmtime run --preload host=host.wasm --invoke add10 main.wasm 32
 
 In a browser (or Node) the import object *is* the module table — one key per
 `:from` name, one property per `:as` name. This is also the escape hatch for
-anything the WASM backend does not provide; for example it has no
-trigonometric built-ins, so borrow JavaScript's:
+anything the module has no source of its own for; for example the `random` of a
+`--no-wasi` module draws the same sequence in every instance, so borrow
+JavaScript's:
 
 ```lisp
-(rontolisp:wasm-import 'sin :from "math" :params '(:float) :returns :float)
-(rontolisp:wasm-import 'cos :from "math" :params '(:float) :returns :float)
+(rontolisp:wasm-import 'host-random :from "math" :as "random"
+                       :params '() :returns :float)
 ```
 
 ```js
-const imports = { math: { sin: Math.sin, cos: Math.cos } };
+const imports = { math: { random: Math.random } };
 const { instance } = await WebAssembly.instantiate(bytes, imports);
 ```
+
+Give the import a name of its own: with `sin` declared as an import, the call
+`(sin x)` still compiles to the built-in, with a warning.
 
 The [WebGL triangle example](https://github.com/making/rontolisp/tree/develop/examples/browser/webgl-triangle)
 is the hello world of this pattern: ten imported functions, no exports, and a

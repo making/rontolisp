@@ -33,7 +33,19 @@ number taken on a different machine.
 loads `rt-shim.lisp` and then the chapter's files in the order the suite's own `load.lsp`
 loads them, preceded by the aux files `gclload1.lsp` loads. A nested loader
 (`printer/format/load.lsp`) is replaced by the files it loads, which are relative to the
-chapter directory, as the suite's own `*default-pathname-defaults*` makes them.
+chapter directory, as the suite's own `*default-pathname-defaults*` makes them. A file a
+test file loads itself (`(compile-and-load "roman-numerals.lsp")`) runs ahead of it, once.
+
+The run must be the suite's own, or a row says nothing about rontolisp. Three things around
+the tests decide hundreds of results:
+
+- **The package.** `rt-shim.lisp` defines the suite's `REGRESSION-TEST` and `CL-TEST` and
+  leaves `CL-TEST` current, where each chapter's `(in-package :cl-test)` keeps it. A test names
+  its package (`CL-TEST::X`, `(find-package "CL-TEST")`), so in any other one it compares
+  symbols of two packages.
+- **The properties.** `(deftest name :notes (...) form value...)`: the form comes after them.
+- **The files.** The suite runs in its `sandbox/`, whose data files the tests open, so each
+  chapter's scratch directory starts as a copy of it.
 
 Two properties of the driver decide what the numbers mean:
 
@@ -149,14 +161,6 @@ differ in ways that have nothing to do with conformance:
 - macro-generated tests, per the paragraph above -- a chapter that unrolls its `deftest`
   macro more aggressively reports a denominator many times another driver's, independent of
   how much of the chapter passes.
-
-## `in-package`
-
-The driver skips every top-level `(in-package ...)` form: the shim's names must stay
-reachable, so every form runs in `COMMON-LISP-USER`. A test that needs another current
-package reports the error it gets. At the pinned revision that is one `No such package`
-error in the whole suite (`packages` 443 / 499, 2026-12-06), so the `packages` rate is a
-capability measurement.
 
 ## What the numbers are not
 

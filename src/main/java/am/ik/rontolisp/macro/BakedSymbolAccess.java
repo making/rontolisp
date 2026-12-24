@@ -30,6 +30,15 @@ public final class BakedSymbolAccess {
 	/** Whether {@link LispMacroExpander#injectBakedAccess} put the standard names in. */
 	private boolean standardNames;
 
+	/** The rows {@link LispMacroExpander#injectBakedAccess} put in, or null before it. */
+	private @Nullable Map<String, PackageResolver.AccessRow> servedRows;
+
+	/** The served rows of the packages known whole. */
+	private Set<String> whole = Set.of();
+
+	/** Whether the compile is one of several linked at run time ({@link #linked}). */
+	private boolean linked;
+
 	private BakedSymbolAccess(@Nullable PackageResolver resolver) {
 		this.resolver = resolver;
 	}
@@ -41,6 +50,17 @@ public final class BakedSymbolAccess {
 	 */
 	public static BakedSymbolAccess of(PackageResolver resolver) {
 		return new BakedSymbolAccess(resolver);
+	}
+
+	/**
+	 * Says the program is one class of several linked at run time (a JVM host or a
+	 * fragment of it): no package is known whole there, since each class read a part of
+	 * what the packages hold, and the lookups the classes share keep one shape.
+	 * @return this view
+	 */
+	public BakedSymbolAccess linked() {
+		this.linked = true;
+		return this;
 	}
 
 	/**
@@ -88,8 +108,9 @@ public final class BakedSymbolAccess {
 	 */
 	@Nullable String internalBuild(String pkg) {
 		String row = programPackage(pkg);
-		return row == null || this.served.contains(row) || !answersItself(rows(this.standardNames).get(row)) ? row
-				: null;
+		Map<String, PackageResolver.AccessRow> all = this.servedRows != null ? this.servedRows
+				: rows(this.standardNames);
+		return row == null || this.served.contains(row) || !answersItself(all.get(row)) ? row : null;
 	}
 
 	/** Whether a row answers any name itself (not only a used package's exports). */
@@ -116,6 +137,63 @@ public final class BakedSymbolAccess {
 		PackageResolver registry = this.resolver;
 		return this.rows.computeIfAbsent(standardNames,
 				standard -> registry == null ? Map.of() : registry.bakedAccessRows(standard));
+	}
+
+	/**
+	 * Every package's row where the packages known whole have one that holds everything
+	 * they have
+	 * ({@link PackageResolver#bakedAccessRows(boolean, PackageResolver.WholeRows, Set)}).
+	 * @param standardNames whether the runtime answers the standard names through a use
+	 * of {@code cl}
+	 * @param wholeRows what the row of a package known whole holds
+	 * @param ownSpellings canonical spellings of symbols the program makes without
+	 * reading them
+	 * @return the rows by upcased package name
+	 */
+	synchronized Map<String, PackageResolver.AccessRow> rows(boolean standardNames, PackageResolver.WholeRows wholeRows,
+			Set<String> ownSpellings) {
+		return this.resolver == null ? Map.of() : this.resolver.bakedAccessRows(standardNames, wholeRows, ownSpellings);
+	}
+
+	/**
+	 * Whether the names the program read reached the resolver, so that some package may
+	 * be known whole.
+	 * @return whether a row may hold everything its package has
+	 */
+	boolean knowsWhatWasRead() {
+		return !this.linked && this.resolver != null && this.resolver.knowsWhatWasRead();
+	}
+
+	/**
+	 * Whether a literal package designator names a package known whole
+	 * ({@link PackageResolver#knowsEveryMember}).
+	 * @param pkg the literal package designator
+	 * @return whether a name the registry does not answer is one the package lacks
+	 */
+	boolean knowsEveryMember(String pkg) {
+		PackageResolver registry = this.resolver;
+		String canonical = registry == null ? null : registry.findGlobalPackageName(pkg);
+		return !this.linked && registry != null && canonical != null && registry.knowsEveryMember(canonical);
+	}
+
+	/**
+	 * Whether the program carries the row of a package known whole: a lookup in it
+	 * answers nil for a name the row does not hold, and an intern adds the name to it.
+	 * @param rowName the upcased package name
+	 * @return whether the row was injected as the whole of its package
+	 */
+	boolean whole(String rowName) {
+		return this.whole.contains(rowName);
+	}
+
+	/**
+	 * Whether the program's {@code %baked-access} answers a miss in a row known whole
+	 * with the row's table: every reader tells a hit by {@code consp}, and
+	 * {@code %symbol-in-package} takes a third argument, true for a {@code find-symbol}.
+	 * @return whether some served row is the whole of its package
+	 */
+	boolean answersTables() {
+		return !this.whole.isEmpty();
 	}
 
 	/**
@@ -148,9 +226,18 @@ public final class BakedSymbolAccess {
 		return this.standardNames;
 	}
 
-	void served(Set<String> rowNames, boolean standardNames) {
+	void served(Set<String> rowNames, boolean standardNames, Map<String, PackageResolver.AccessRow> rows) {
 		this.served = Set.copyOf(rowNames);
 		this.standardNames = standardNames;
+		this.servedRows = rows;
+		Set<String> known = new java.util.TreeSet<>();
+		for (String name : rowNames) {
+			PackageResolver.AccessRow row = rows.get(name);
+			if (row != null && row.whole()) {
+				known.add(name);
+			}
+		}
+		this.whole = known;
 	}
 
 }

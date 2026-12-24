@@ -126,6 +126,7 @@ final class WasmStructAccess {
 		String missed = failureOver(parts, defun.paramNames().get(0), ctx);
 		String called = missed != null ? missed : name;
 		WasmLispCompiler.WasmFunctionInfo function = java.util.Objects.requireNonNull(ctx.functions.get(called));
+		ctx.designatorFlow.callsWithAnything(function, ctx);
 		WasmInstanceCompiler.emitReadOr(ctx, objSlot, (int) ((LispInteger) parts.get(2)).value(), () -> {
 			ctx.writer.write(Instruction.REF_NULL);
 			ctx.writer.writeHeapType(Type.EQ.code());

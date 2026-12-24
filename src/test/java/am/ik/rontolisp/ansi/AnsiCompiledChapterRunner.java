@@ -226,8 +226,7 @@ public final class AnsiCompiledChapterRunner {
 			String source = Files.readString(this.suite.resolve(rel), StandardCharsets.UTF_8);
 			for (String text : TopLevelSplitter.split(source)) {
 				int idx = index++;
-				if (text.regionMatches(true, 0, "(in-package", 0, 11)) {
-					// one package for every form, as on the interpreter
+				if (AnsiChapterRunner.SuiteLayout.isLoad(text)) {
 					continue;
 				}
 				LispVal form;

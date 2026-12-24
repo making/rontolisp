@@ -137,7 +137,13 @@ final class WasmBulkRuntimeBuilder {
 	 */
 	static final int ARRAY_OF = LIST_TO_VECTOR + 1;
 
-	static final int FUNC_COUNT = ARRAY_OF + 1;
+	/**
+	 * {@code _grow (top) -> ()}: linear memory made to cover the bytes in front of an
+	 * address ({@link WasmEmitHelper#emitGrowHeapTo}).
+	 */
+	static final int GROW = ARRAY_OF + 1;
+
+	static final int FUNC_COUNT = GROW + 1;
 
 	/**
 	 * Which of {@code _lit_init}'s parts the block's function at an offset is.
@@ -212,6 +218,7 @@ final class WasmBulkRuntimeBuilder {
 			case SORT, CAT, COUNT -> WasmLispCompiler.TYPE_CALLABLE_BASE + 3;
 			case ARRAY_OF -> WasmLispCompiler.TYPE_CALLABLE_BASE + 4;
 			case ARRAY_KIND, SIMPLE_ARRAY_KIND -> WasmLispCompiler.TYPE_RAT_GET;
+			case GROW -> WasmLispCompiler.TYPE_PRINT_I32;
 			default -> throw new IllegalArgumentException("no bulk runtime function " + i);
 		};
 	}
@@ -273,8 +280,21 @@ final class WasmBulkRuntimeBuilder {
 			case CHARVEC_OF -> buildVecOf(1, flags);
 			case LIST_TO_VECTOR -> buildListToVector();
 			case ARRAY_OF -> buildArrayOf(flags);
+			case GROW -> buildGrow();
 			default -> throw new IllegalArgumentException("no bulk runtime function " + i);
 		};
+	}
+
+	// _grow (top): memory.grow by the pages missing under top, if any is. A refusal goes
+	// unsaid: the write the caller makes next traps.
+	private static byte[] buildGrow() {
+		Asm a = new Asm(1);
+		a.get(0).i32(0xffff).op(Instruction.I32_ADD).i32(16).op(Instruction.I32_SHR_U);
+		a.memorySize().op(Instruction.I32_SUB).tee(0).i32(0).op(Instruction.I32_GT_S).ifVoid();
+		a.get(0);
+		a.w.write(Instruction.GROW_MEMORY, 0x00);
+		a.op(Instruction.DROP).end();
+		return a.finish();
 	}
 
 	// _disp_target (array): the data slot of a header that is no storage of the array's

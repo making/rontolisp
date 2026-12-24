@@ -319,7 +319,7 @@ class LispPreludeLibraryTest {
 		assertThat(natives).isEqualTo(new java.util.TreeSet<>(LispPreludeLibrary.INTERPRETER_NATIVE))
 			.contains("MACRO-FUNCTION", "COMPILER-MACRO-FUNCTION", "%SET-COMPILER-MACRO-FUNCTION", "MACROEXPAND",
 					"MACROEXPAND-1", "RONTOLISP::%MACROEXPAND-ALL")
-			.hasSize(28);
+			.hasSize(29);
 		// Two more it binds to nothing and defines the first time a program read back
 		// names them, as the operations a compile wrote them for: guarded all the same,
 		// and no built-in to anything a compile reads.
@@ -542,7 +542,8 @@ class LispPreludeLibraryTest {
 		LispEvaluator evaluator = new LispEvaluator(new java.io.PrintStream(new java.io.ByteArrayOutputStream()));
 		String[][] cases = { { "zoneinfo/", "/opt/local-time/" }, { "b.txt", "/opt/a.txt" }, { "/abs/x", "/opt/dir/" },
 				{ "x.txt", "" }, { "", "/opt/a.txt" }, { "sub/dir/f", "rel/base/" }, { "f", "nodir" }, { "d/", "" },
-				{ "", "" } };
+				{ "", "" }, { "z", "d/y.txt" }, { "z.", "d/y.txt" }, { "z", "d/y." }, { ".x", "d/y.txt" },
+				{ "\0.x", "d/y.txt" }, { "e/", "d/\0.x" }, { "z", "d/\0.x" } };
 		for (String[] c : cases) {
 			LispVal actual = evaluator
 				.eval(LispReader.readFromString("(merge-pathnames \"" + c[0] + "\" \"" + c[1] + "\")"));
@@ -573,7 +574,9 @@ class LispPreludeLibraryTest {
 				"(make-pathname :name nil :type nil :defaults \"d/a.sql\")",
 				"(make-pathname :directory (list :relative \"m\") :name \"b\" :defaults \"d/a.sql\")",
 				"(make-pathname :name \"b\" :defaults \"d/a\")", "(make-pathname :defaults \"d/a.sql\")",
-				"(make-pathname :name \"b\" :type \"c\")",
+				"(make-pathname :name \"b\" :type \"c\")", "(make-pathname :name \"b\" :type \"\")",
+				"(make-pathname :type \"c\")", "(make-pathname :name nil :defaults \"d/a.sql\")",
+				"(make-pathname :name \"b\" :type :unspecific :defaults \"d/a.sql\")",
 				"(make-pathname :directory (list :absolute \"u\" \"s\") :name \"b\" :type \"c\")",
 				"(make-pathname :directory (list :relative \"m\") :defaults \"d/a.sql\")");
 		for (String form : forms) {
@@ -597,14 +600,16 @@ class LispPreludeLibraryTest {
 		// one CL rule (the LAST dot separates the type, a dot at position 0 does not) --
 		// the expectations are SBCL 2.2.9's answers.
 		LispEvaluator evaluator = new LispEvaluator(new java.io.PrintStream(new java.io.ByteArrayOutputStream()));
-		for (String path : List.of("d/a.sql", "d/a", "d/.a", "d/a.b.c", "a.sql", ".sql", "d/")) {
+		for (String path : List.of("d/a.sql", "d/a", "d/.a", "d/a.b.c", "a.sql", ".sql", "d/", "a.", "d.e/a",
+				"d/\0.sql")) {
 			PathnameOps.Components expected = PathnameOps.components(path);
+			assertThat(expected.namestring()).isEqualTo(path);
 			assertThat(evaluator.eval(LispReader.readFromString("(pathname-name \"" + path + "\")")).print())
 				.as("(pathname-name %s)", path)
-				.isEqualTo(expected.name().isEmpty() ? "NIL" : "\"" + expected.name() + "\"");
+				.isEqualTo(expected.name() == null ? "NIL" : "\"" + expected.name() + "\"");
 			assertThat(evaluator.eval(LispReader.readFromString("(pathname-type \"" + path + "\")")).print())
 				.as("(pathname-type %s)", path)
-				.isEqualTo(expected.type().isEmpty() ? "NIL" : "\"" + expected.type() + "\"");
+				.isEqualTo(expected.type() == null ? "NIL" : "\"" + expected.type() + "\"");
 		}
 	}
 

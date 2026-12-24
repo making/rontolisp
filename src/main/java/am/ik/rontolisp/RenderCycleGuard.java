@@ -48,6 +48,9 @@ public final class RenderCycleGuard {
 		/** Whether {@link RenderCycleGuard#readBack(Supplier)} is rendering. */
 		private boolean readBack;
 
+		/** The labels of the form {@link RenderCycleGuard#readBack} renders, if any. */
+		private @Nullable ReadBackLabels labels;
+
 	}
 
 	private RenderCycleGuard() {
@@ -95,18 +98,45 @@ public final class RenderCycleGuard {
 	 * @return what it answered
 	 */
 	public static <T> T readBack(Supplier<T> render) {
+		return readBack(render, null);
+	}
+
+	/**
+	 * {@link #readBack(Supplier)} of one form with the labels of its shared nodes: a node
+	 * the form's literal data reaches more than once prints {@code #n=} the first time
+	 * and {@code #n#} from then on, so the reader gives back one object and a circle
+	 * closes ({@link ReadBackLabels}).
+	 * @param <T> what the rendering answers
+	 * @param render the rendering
+	 * @param labels the form's labels, or {@code null} to print every node where it is
+	 * reached
+	 * @return what it answered
+	 */
+	public static <T> T readBack(Supplier<T> render, @Nullable ReadBackLabels labels) {
 		RenderPath rp = RENDER_PATH.get();
 		int cap = rp.cap;
 		boolean readBack = rp.readBack;
+		ReadBackLabels outer = rp.labels;
 		rp.cap = Integer.MAX_VALUE;
 		rp.readBack = true;
+		rp.labels = labels;
 		try {
 			return render.get();
 		}
 		finally {
 			rp.cap = cap;
 			rp.readBack = readBack;
+			rp.labels = outer;
 		}
+	}
+
+	/**
+	 * The labels of the form the current thread renders to be read back.
+	 * @return the labels, or {@code null} outside
+	 * {@link #readBack(Supplier, ReadBackLabels)}
+	 */
+	static @Nullable ReadBackLabels labels() {
+		return RENDER_PATH.get().labels;
 	}
 
 	/**

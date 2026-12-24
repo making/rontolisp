@@ -223,14 +223,19 @@ implementation moves into its category. The declaration identifiers (`CL_OPTIMIZ
 (serapeum's `policy-quality`, parse-declarations' EQL methods on `ftype`).
 
 **Exported is not the same question as owned.** `CL_EXPORTED_ONLY` joins `externals`/`symbols` but
-NOT `CL_SYMBOLS`, which `isClSymbol` -- every RESOLUTION decision -- reads. So a bare `find-method`
-still interns in the current package, `(defun find-method ...)` skips the redefinition guard
+NOT `CL_SYMBOLS`, which `isClSymbol` -- every RESOLUTION decision -- reads. So a bare `function-keywords`
+still interns in the current package, `(defun function-keywords ...)` skips the redefinition guard
 (`.kb/lisp2-namespaces.md`), `LibraryDefunPruner` does not see it (`.kb/library-defun-pruning.md`),
-and `(find-method x)` signals `undefined-function`. "Does `cl` ANSWER for this name?" is
+and `(function-keywords x)` signals `undefined-function`. "Does `cl` ANSWER for this name?" is
 `isClMemberName`, asked only by the symbol API: `PackageResolver.memberSpelling`/`memberStatus` and
 the compile paths' literal `find-symbol` fold (`expandFindSymbolInPackage`/`clPackageStatus`) --
 these must move together or interpreter and compilers disagree. `fboundp`/`macro-function`/
-`special-operator-p` answer nil. `cl:find-method` resolves (the symbol exists).
+`special-operator-p` answer nil. `cl:function-keywords` resolves (the symbol exists).
+
+**A type or class name is owned (`CL_TYPES`), implemented as a type or not**: read as the program's own,
+it is no `eq` of what `type-of` and `class-name` answer and names no class to `find-class`
+(`(eq (type-of 'x) 'symbol)` was nil in every package but `cl-user`). ci-spec
+`type-of-foreign-package-class-name`.
 
 `boole-and` .. `boole-orc2` are the standard spellings (CLHS 12.1.4); `boole` dispatches by `eql`
 against the constants by NAME, so the value assignment is free. ci-spec `boole`.
@@ -687,6 +692,21 @@ drivers; the continuation line is blanked to the same width. Pinned by
   `unintern`, reaching it through `%runtime-package-op` -> ... -> `%baked-package-find`). An unknown
   designator is `package-error` `OP: no such package: X` on every backend. Pinned by
   `LonePackageOperationFixture` (interpreter / JVM / WASM) and ci-spec `lone-*` cases.
+- **The walks, the queries (`package-use-list`, `package-used-by-list`), `package-name` and
+  `package-shadowing-symbols` signal it through `%no-such-package`**, whose `package` slot holds the
+  designator as given, as SBCL's does; the other operators' holds the upcased name as a keyword.
+  - The keyword costs a module `string-upcase`'s tables: 4.6 KB raw. The text is two nested
+    `%string-concat` over `%string`: `concatenate` cost 3.5 KB, and `%princ-piece` 2.3 KB in a module that
+    prints strings alone, whose printer then takes any value. `%string-concat` takes two arguments; three
+    compile to a call-time `program-error`, which measures small.
+  - P1 raw, 2026-12-25, against a plain `error`: no handler -233 to +36 B; behind a handler a walk
+    -336 to -97, `package-name` or a computed query +410, a folded query +125 (the class).
+  - The queries lower after the scans, and their always-injected wrappers spell them, so neither name may
+    be one of `PACKAGE_ERROR_SITES`: the class went into every program with a handler (+76 B). The
+    lowering calls `%no-such-package` where a query's surface spelling spliced it, else a plain `error`
+    (a query reached only through a computed name).
+  - `%package-error` / `%file-error` hand their text to `%error` unbound where no handler can see the
+    condition: outside EH mode `%error` traps without evaluating it.
 - The enumeration universe (`do-symbols` lowering, `find-all-symbols`, `apropos-list`,
   `do-all-symbols`, `with-package-iterator` via `%package-iterator-entries`) is one walk:
   `%package-symbols-where` over `%do-symbols-list` rows. Keywords are never listed (no keyword table).
@@ -697,10 +717,10 @@ drivers; the continuation line is blanked to the same width. Pinned by
   (scans made a walk quadratic in the corpus): pinned by source shape,
   `LispPreludeLibraryTest#thePackageWalksDeduplicateThroughATableRatherThanAScan`. What a walk costs
   now: splitting/interning rows (linear) and a table lookup per distinct row in `%baked-import-redirect`.
-- Residual divergences (documented on the reference pages): compiled `find-symbol`/`intern` over a
-  computed designator naming a read/compile-time package BUILD a spelling for a name the registry
-  cannot place (`PKG::NAME` program package, `PKG:NAME` pre-seeded, an internal symbol's its own:
-  `.kb/symbol-runtime-api.md`, "A symbol has one name"); `symbol-package` compiled reads
+- Residual divergences (documented on the reference pages): compiled `find-symbol`/`intern` BUILD a
+  spelling for a name the registry cannot place in `cl-user`, in a pre-seeded package (`PKG:NAME`,
+  an internal symbol's its own: `.kb/symbol-runtime-api.md`, "A symbol has one name") and in a
+  package not known whole ("A package known whole"); `symbol-package` compiled reads
   the home off the spelling (`%symbol-home` plus the standard-name table), so an uninterned symbol
   keeps its old home (not after an `unintern` from a runtime package: "Run-time packages on the compile paths"); `unintern`'s
   name-conflict check is interpreter-only; `--no-gc` refuses the tier.
@@ -787,6 +807,66 @@ program with rows, pays an extra probe. Pinned by `InheritedFindSymbolFixture` (
 `find-symbol-of-an-inherited-name`,
 `LispMacroExpanderTest#{injectBakedAccessLeavesAProgramNoRowServesUnchanged,injectBakedAccessServesAComputedLookupInAPackageThatUsesAnother,thePackageWalkNormalizerAloneCarriesNoRows}`.
 
+### A package known whole
+
+**A compiled `find-symbol` answers nil for a name a package of the program's own does not have, and
+an `intern` adds the name to what it has.** Consumer: sxql's `find-make-op` falls back to a function
+operator only on nil (every `(:count ...)`, `mito:count-dao`).
+
+- **Known whole = the macro-time reader read everything in it.** A program that asks carries the
+  WHOLE marker `(%read-symbols t ROW...)` (`PackageResolver.wholeReadSymbolsMarker`). The compilers'
+  resolver reads it before it resolves; a name it then mints in a package that the marker does not
+  list makes the package NOT known (`unlistedReads`, `knowsEveryMember`): source the reader did not
+  record read into it. A `%` name is a pass's temporary and does not count (`CurrentPackageIntern`'s
+  flagged trivia.level2.impl). Never known: a seeded package (`isBuiltinPackageName`, `cl-user`
+  too: the implementation's own source reads into them) and any package of a JVM host or fragment
+  (`BakedSymbolAccess.linked`: each class read a part, and they share one `%symbol-in-package`).
+  `-Drontolisp.debug.unlisted-reads=true` prints the first unlisted name of each package.
+- **Its row holds everything it has** (`AccessRow.whole`, a fifth element `T`), and `%baked-access`
+  answers a miss in it with the row's TABLE: every reader tells a hit by `consp`
+  (`BakedSymbolAccess.answersTables`), a `find-symbol` answers nil, value and status, and an
+  `intern` adds the symbol it builds (`%baked-note`), so the next lookup finds it and its own status
+  is nil. `%symbol-in-package` takes a third argument, true for a `find-symbol`. Gate: a served whole
+  row AND a site that asks (`AccessSites.asks`: a `find-symbol` with a package, `#'find-symbol`, an
+  `intern` whose status is read); any other program keeps its bytes.
+- **Two sources** (`PackageResolver.WholeRows`). `ROWS`: every present name in the row's PRESENT
+  string. `COLUMNS`, where `%baked-packages%` already carries the accessible symbols
+  (`readsAccessibleColumns`): `%baked-access-column` reads the package's row there into the table --
+  each spelling holding a colon, external where the external column holds the name, internal where
+  the spelling starts with the package's name, else inherited -- and the `%baked-access%` row keeps
+  only what that answers otherwise (an import, a bare spelling), no uses. **`columnAnswers` says in
+  Java what `%baked-access-column` does in Lisp: change both.**
+- **A symbol no reader read** joins the row (`ownSpellings`): the name of every top-level `defun`
+  after `expandTopLevelDefinitions` (a `defstruct`'s constructor, copier, predicate and accessors;
+  not a `%setf-` writer, not a method body) and a literal name a site interns. The interpreter's twin
+  is `definedInImage`.
+- **A literal name the registry does not answer** reads the row when the program runs (an `intern`
+  may have added it); one it answers still folds.
+- **Run-time interns reach the table through the lowering alone.** Measured on the four backends and
+  SBCL (2026-12-25): `eval` of an `intern`, a read of `p::x` and one under a bound `*package*`
+  (`%read-home`, always there where a program that defines a package reads), `#'intern`,
+  `apply 'intern`, `gentemp`, a `(setf symbol-function)` under an interned name.
+- **Limits**: `cl-user` and the seeded packages keep the build (ANSI `find-symbol.5`: 1-argument
+  `intern` records nothing, and `cl-user` holds every spliced library's names); the enumerations do
+  not list a run-time intern; a one-argument `(intern "P::X")` adds nothing to `P`'s table; a use or
+  an import made when the program runs changes nothing.
+- **Sizes** (2026-12-25, raw / `gzip -9`). `COLUMNS`, `--no-wasi --optimize=size`, on the merged
+  tree: hello-clack 510,625 / 228,053 -> 508,070 / 225,198, hello-tiny-routes 531,259 / 238,766
+  -> 527,462 / 234,373, hello-ningle 1,047,209 / 437,808 -> 1,041,815 / 432,766 (the rows of
+  the program's packages are gone). `ROWS`: a program of two sxql statements, Preview 1
+  1,450,995 / 342,927 -> 1,462,733 / 352,341, the component 1,455,979 / 345,182 -> 1,467,724 /
+  354,451, the JVM classes 3,466,632 -> 3,501,361 B (`%baked-access%` 24.9 -> 55 KB of text).
+  The same bytes with and without it: hello-java, spring-di at the size level, a `cl-user`
+  program of `find-symbol`s. Not made: the PRESENT strings front-coded (an estimated third of
+  the `ROWS` growth).
+- ANSI `packages` on the JVM: the same 443 of 499 pass (2026-12-25). `find-symbol.11` answers
+  `(NIL NIL)` where it built `CL-TEST::FIND-SYMBOL.11`, a fail either way: the driver reads the
+  tests in `cl-user`, so `CL-TEST` never had the name (the interpreter's answer too).
+- Pinned by ci-spec `intern-of-an-internal-name-is-the-read-symbol` (SBCL agrees),
+  `LispMacroExpanderTest#aPackageKnownWholeHasARowOfEverythingItHas`,
+  `UserMacroExpanderTest#aProgramAskingWhatAPackageHoldsCarriesWhatItRead`, `MitoE2eTest`'s DAO
+  round trip (`count-dao`).
+
 ### The standard names at run time
 
 A standard name reached through `cl` under a computed name or designator must answer `cl`'s symbol
@@ -830,8 +910,8 @@ Cost: a toy without hash tables/`concatenate` pays their runtime with its first 
 A name a compiled program only read (quoted symbol, variable, macro-body name) answers every
 enumeration (`find-all-symbols`, `do-symbols`, `do-all-symbols`, `apropos-list`,
 `with-package-iterator`, loop's `being the symbols`, a literal `(find-symbol "NAME")`), as on the
-interpreter and SBCL. `find-symbol` with a package argument builds the spelling and answers any name
-(`.kb/symbol-runtime-api.md`).
+interpreter and SBCL. `find-symbol` with a package argument answers it too, and nil for a name the
+package lacks, where the package is known whole ("A package known whole").
 
 **Who knows the names: the macro-time evaluator's reader, not the compilers' resolver.** It records
 reads ("The member table"), reads `defmacro` bodies the backends never see, and reads spliced libraries
@@ -843,8 +923,8 @@ bodies); a separate resolver over the raw program (stopped by macro-defined pack
 
 **Only in a program that can ask** (`LispPreludeLibrary.asksWhatWasRead`): it spells `do-symbols`,
 `do-all-symbols`, `find-all-symbols`, `apropos`, `apropos-list`, `with-package-iterator`,
-`package-definition-form`, a loop `being` clause, or holds `(find-symbol "NAME")`; such a program runs
-the macro pass even without macros. `do-external-symbols` does not count (a read name is no external).
+`package-definition-form`, a loop `being` clause, `find-symbol` or uiop's `find-symbol*`, or reads the
+status of an `intern` with a package; such a program runs the macro pass even without macros. `do-external-symbols` does not count (a read name is no external).
 A walk the scan cannot see answers as before. Cost: hello-clack + one `find-all-symbols` +1.7-1.9 %;
 a toy pays 13.7 KB for its first name (`cl-user`'s row stops sharing a data-pool string).
 
@@ -882,9 +962,9 @@ The table IS `LispPackage.symbols` (own present names, a mutable concurrent set,
   check, so a name read before the use stays the target's own where CL signals.
   **The backends' whole-program resolvers record nothing**: their registry becomes the baked tables, so
   recording would grow every walking/computed-lookup program by every name read, and macro-time reads
-  would still be missing. A compiled run-time lookup of a read-only name keeps the build answer
-  (`PKG::NAME :internal`, which is the read member's answer; only its existence differs); macro-time
-  records arrive in a program that asks ("What a program read"). Pinned by ci-spec
+  would still be missing. Macro-time records arrive in a program that asks ("What a program read"),
+  where a run-time lookup tells a read-only name from one the package lacks ("A package known whole").
+  Pinned by ci-spec
   `macro-time-find-symbol-sees-a-symbol-only-read` (all four backends),
   `LispEvaluatorTest#findSymbolSeesSymbolsReadOrDefinedInsideAUserPackage`.
 - `export` (`exportSymbols`): a symbol homed elsewhere must be accessible (an inherited one becomes an
@@ -928,9 +1008,8 @@ table plus a symbol builder in one WASM program needs the fdlibm tables placed
 
 ANSI packages chapter (interpreter, suite `ca06bd9`), failures left that the member table cannot fix:
 package IDENTITY (a deleted or renamed package object -- unmodellable while a package IS its
-keyword); `import.5`; `import` rows needing the driver's skipped `in-package`; restarts
-(`import.error.4`, `make-package.error`); `find-symbol.4` (no keyword table);
-`find-all-symbols.error.2` (documented extension); driver artefacts.
+keyword); `import.5`; restarts (`import.error.4`, `make-package.error`); `find-symbol.4` (no keyword
+table); `find-all-symbols.error.2` (documented extension).
 
 ## The compile image's packages
 **Decision: what code the compile paths' macro-time evaluator ran did to its packages joins the

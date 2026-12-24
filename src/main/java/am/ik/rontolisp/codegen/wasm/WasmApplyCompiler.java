@@ -50,6 +50,7 @@ final class WasmApplyCompiler {
 				// expressions and the rest parameter takes the tail verbatim (or the
 				// excess consed onto it), in source order.
 				int positional = fi.positional();
+				ctx.designatorFlow.callsWithRest(fi, args.subList(2, 2 + positional), ctx);
 				ctx.writer.write(Instruction.REF_NULL);
 				ctx.writer.writeHeapType(Type.EQ.code());
 				for (int i = 0; i < positional; i++) {
@@ -81,6 +82,7 @@ final class WasmApplyCompiler {
 			// definition's count guard would refuse: its apply goes through _apply over
 			// what the name holds (WasmFunctionCells).
 			if (fi != null && fi.entryIndex() < 0) {
+				ctx.designatorFlow.callsWithAnything(fi, ctx);
 				WasmExprCompiler.compileExpr(am.ik.rontolisp.macro.LispMacroExpander.applyArgumentListExpr(cons), ctx);
 				int argsSlot = ctx.allocTemp();
 				ctx.writer.write(Instruction.SET_LOCAL);
@@ -125,6 +127,7 @@ final class WasmApplyCompiler {
 		}
 
 		// Compile the function designator.
+		ctx.designatorFlow.dispatches(args.get(1), ctx);
 		WasmExprCompiler.compileExpr(WasmFunctionFormCompiler.designator(args.get(1), ctx), ctx);
 		int funcSlot = ctx.allocTemp();
 		ctx.writer.write(Instruction.SET_LOCAL);
