@@ -108,7 +108,10 @@ runs, and the gap grows with the list length.
 A list of NUMBERS (no calls) never cared: every car first compiles as fast as runs. Runs of 64
 compile slower than 16 on hand-written modules; 16 costs a few bytes per run,
 and a list of 16 or fewer is
-unchanged.
+unchanged. A vector of lambdas (`WasmArrayCompiler.compileVector`) is built in runs of 16 too, of 256
+at the size levels, where a run whose numbers count by one is a call
+([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "The numbers of the function
+values").
 
 **What is left is not the stack.** Wasmtime's compile time grows with the square of the GC
 allocations in ONE function, whatever the stack does: the same cells

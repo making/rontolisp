@@ -21142,13 +21142,11 @@ class WasmLispCompilerIntegrationTest {
 	@Test
 	void aSparseArityLadderDispatchesTheSame() throws Exception {
 		// 2,000 defuns nobody takes as a value, then function values whose funcIds sit
-		// far
-		// apart: under --optimize the ladders carry only the values, so the arity-0 one
-		// has 43 live ids in five pages of 256 (0, 1, 3, 4 and 7: a table over each page
-		// the digit selects), the arity-1 one a single lambda at 2,000, and the spread
-		// dispatcher one defun at 150 -- a biased table each -- rather than a label per
-		// hole. The values flow through a list so the compiler cannot read the designator
-		// and call directly.
+		// far apart: under --optimize the ladders carry only the values and select them
+		// by the numbers the finished module gives those from 0 -- the arity-0 one 43,
+		// the arity-1 one a single lambda, the spread dispatcher one defun -- rather than
+		// by a label per hole. The values flow through a list so the compiler cannot read
+		// the designator and call directly.
 		StringBuilder src = new StringBuilder();
 		for (int i = 0; i < 2000; i++) {
 			src.append("(defun d").append(i).append(" () ").append(i).append(")\n");
@@ -21172,7 +21170,20 @@ class WasmLispCompilerIntegrationTest {
 		src.append(" (t :none)))\n");
 		src.append("(print (mapcar #'kds (list -700000 -700001 -659991 -659990 -539964 -539963 -539962 1820567");
 		src.append(" 1820568 1073741823 -1073741824 1.5 nil \"x\")))\n");
-		String expected = "(7 299)\n42779\n42\n150\n(0 :NONE 1 :NONE 4 4 :NONE 63 :NONE :NONE :NONE :NONE :NONE :NONE)";
+		// Vectors of function values, whose numbers follow one another: at the size level
+		// each run of them is one call that counts, and one that closes over a variable
+		// keeps the others apart.
+		src.append("(let ((k 100)) (print (map 'list #'funcall (vector");
+		for (int i = 0; i < 20; i++) {
+			src.append(i == 12 ? " (lambda () k)" : " (lambda () (+ (car (list " + i + ")) 1))");
+		}
+		src.append("))))\n(print (loop for f across (vector");
+		for (int i = 0; i < 20; i++) {
+			src.append(" (lambda () (- (car (list " + i + ")) 1))");
+		}
+		src.append(") sum (funcall f)))\n");
+		String expected = "(7 299)\n42779\n42\n150\n(0 :NONE 1 :NONE 4 4 :NONE 63 :NONE :NONE :NONE :NONE :NONE :NONE)"
+				+ "\n(1 2 3 4 5 6 7 8 9 10 11 12 100 14 15 16 17 18 19 20)\n170";
 		byte[] small = WasmLispCompiler.builder()
 			.optimize(OptimizeLevel.SIZE)
 			.build()

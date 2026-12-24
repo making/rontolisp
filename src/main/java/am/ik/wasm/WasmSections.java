@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 import org.jspecify.annotations.Nullable;
@@ -31,7 +32,7 @@ public final class WasmSections {
 	// The section ids this class needs by name (the walkers take ids from callers).
 	private static final int SEC_IMPORT = 2;
 
-	private static final int SEC_CODE = 10;
+	private static final int SEC_DATA = 11;
 
 	// Import / export descriptor kinds.
 	static final int KIND_FUNC = 0x00;
@@ -509,36 +510,45 @@ public final class WasmSections {
 	}
 
 	/**
-	 * Replaces the code entries of some defined functions, leaving every index, type and
-	 * other section as it was: the new body must keep its function's type.
+	 * Writes over bytes of an active data segment, its length as it was.
 	 * @param module a core WASM module
-	 * @param bodies module function index (imports counted) to its new code entry --
-	 * locals and expression, without the size prefix
-	 * @return the module with those bodies swapped in
+	 * @param segment the segment's index
+	 * @param bytes the bytes by their offset in the segment
+	 * @return the module with them written
 	 */
-	public static byte[] replaceBodies(byte[] module, Map<Integer, byte[]> bodies) {
-		if (bodies.isEmpty()) {
+	public static byte[] overwriteData(byte[] module, int segment, Map<Integer, byte[]> bytes) {
+		if (bytes.isEmpty()) {
 			return module;
 		}
-		List<Section> sections = parseSections(module);
-		int numImportedFuncs = importedFunctionCount(module);
-		List<Section> rebuilt = new ArrayList<>(sections.size());
-		for (Section s : sections) {
-			if (s.id() != SEC_CODE) {
+		List<Section> rebuilt = new ArrayList<>();
+		for (Section s : parseSections(module)) {
+			if (s.id() != SEC_DATA) {
 				rebuilt.add(s);
 				continue;
 			}
-			List<byte[]> entries = parseCodeEntries(s.payload());
-			for (Map.Entry<Integer, byte[]> replaced : bodies.entrySet()) {
-				entries.set(replaced.getKey() - numImportedFuncs, replaced.getValue());
+			byte[] payload = s.payload().clone();
+			int[] p = { 0 };
+			readU(payload, p);
+			for (int i = 0;; i++) {
+				int flags = readU(payload, p);
+				if (flags == 2) {
+					readU(payload, p);
+				}
+				if (flags != 1) {
+					scanConstExpr(payload, p, new ArrayList<>(), null);
+				}
+				int length = readU(payload, p);
+				if (i == segment) {
+					for (Map.Entry<Integer, byte[]> written : bytes.entrySet()) {
+						Objects.checkFromIndexSize(written.getKey(), written.getValue().length, length);
+						System.arraycopy(written.getValue(), 0, payload, p[0] + written.getKey(),
+								written.getValue().length);
+					}
+					break;
+				}
+				p[0] += length;
 			}
-			ByteArrayOutputStream payload = new UnsynchronizedByteArrayOutputStream();
-			writeU(payload, entries.size());
-			for (byte[] entry : entries) {
-				writeU(payload, entry.length);
-				writeRaw(payload, entry);
-			}
-			rebuilt.add(new Section(s.id(), payload.toByteArray()));
+			rebuilt.add(new Section(s.id(), payload));
 		}
 		return assemble(rebuilt);
 	}
@@ -851,12 +861,15 @@ public final class WasmSections {
 			// besides functions and types.
 			case 0x23, 0x24 -> recordGlobalRef(buf, p, refs);
 			case 0x41 -> { // i32.const: also a candidate linear-memory address
+				int start = p[0];
 				int value = readS(buf, p);
 				// but not one boxed at once (ref.i31): a value, a fixnum or an id; no
 				// emitter boxes an address it reads through, and counted, one only
-				// pinned a dead range it happened to land in
+				// pinned a dead range it happened to land in; nor a number of something
+				// the module holds, in a LEB longer than it needs (WasmLateConstants)
 				boolean boxed = p[0] + 1 < buf.length && (buf[p[0]] & 0xff) == 0xFB && buf[p[0] + 1] == 0x1C;
-				if (i32Constants != null && !boxed) {
+				boolean late = p[0] - start > sizeS(value);
+				if (i32Constants != null && !boxed && !late) {
 					i32Constants.add(value);
 				}
 			}

@@ -1880,6 +1880,96 @@ Pins: `WasmKeyedConstantsTest`, `WasmKeyedFunctionsTest`, `WasmTablePartsTest`,
 `WasmLispCompilerIntegrationTest#aSparseArityLadderDispatchesTheSame` (the numbers a dispatcher's
 arms push in the data), `WasmTreeShakerCorpusTest`.
 
+### The numbers of the function values (every level that drops dead code)
+A function value's number -- field 0 of its closure, what a dispatcher selects by -- is its
+funcId while the bodies are emitted (one counter over every defun, then every lambda the
+compiler saw: 80,243 for Boot's Worker, some 3,800 of them left) and is given last, in
+`WasmLispCompiler.narrowLadders`, which knows the values a kept function makes:
+`WasmValueNumbers.of`, a permutation of the funcIds. Those values are 0, 1, .. (the defuns
+`_fun_name` has a name of, then the others by funcId), the functions a report names a callee by
+follow, then the rest, which nothing the module runs carries. The JVM and the interpreter number on
+their own, and no program sees a number (`#<function NAME>`).
+
+- **In front of the host imports' injection, the shake and `WasmKeyedCallees`**: the ladders are
+  built again there as it is, and every pass behind reads final numbers.
+- **Every place that holds a number**; a new one has to join, or a call reaches another function:
+  - a constant of a body, written by `WasmValueNumbers.write` / `writePacked`: a closure
+    (`WasmLambdaCompiler.emitClosureValue`), a shared `#'f` box
+    (`WasmQuoteCompiler.compileSharedFunctionBox`), an async body's resume function
+    (`WasmAsyncEmit`, packed with its state in one of two places), the shape in front of
+    `_arity_chk` (`WasmApplyCompiler`, `WasmArityBundler`, `eval`'s `CountChecks`);
+  - a body `numberValues` builds again: the ladders and their pages, `_arity_message`,
+    `_uc_frame_p`, `_funcref` (its array's length), `_fun_name`;
+  - data `numberValues` writes again: the word at 4 of a `_lookup` row, which is all a value
+    made by name at run time reads (`eval`, `symbol-function`), and `_fun_name`'s rows;
+  - the set `shakeCore`'s `valueDispatchers` hands `WasmKeyedCallees`.
+
+  The start-up image holds its functions as forms, by their place among the makers.
+- **A late constant** (`am.ik.wasm.WasmLateConstants`): an `i32.const` in a LEB a byte longer than
+  it needs, which every pass reads as the value it says and no emitter writes otherwise.
+  **Trap: a number counted from 0 is the address of a cell or of a string**, which the shake keeps
+  for any body that could address it: numbers resolved to their short form in front of it kept the
+  Workers' `__ronto_seed_random`. So `resolve` leaves them long, the shake's scan takes a long one
+  for no address (`WasmSections.scanInstr`), and `shorten` follows the shake.
+- **A report's shape has sixteen bits for the number** (`ARITY_MAX_NAMED_FUNC_ID`): where the
+  values and the functions a report names are more, the latter come first, and `_fun_name` searches
+  its rows, as it does at the off level.
+- **`_fun_name`'s rows stand at their numbers** (`buildIndexedFunNameBody`: -68 to -87 B a module
+  that prints a value), and the rows and names of values nothing makes are cut. A row without its
+  number is 4 B less and no better: a program of 985 names 3,433 B smaller at the default level and
+  1,031 larger at `size`, whose pack copies a row from the `_lookup` row 12 KB before it; 58
+  programs of the examples -242 B together.
+- **A vector of function values counts** (`am.ik.wasm.WasmCountedArrays`, the size levels, right
+  behind `shorten`): an `array.new_fixed` over elements the same but for an integer one more each
+  time is `i32.const FIRST; i32.const N; call F`, a function an element's shape, where that pays.
+  The start-up image's makers are such vectors (`StartupImage.MAKER_CHUNK`; 1,022 closures in
+  Boot's start function): of the Workers' gain below 5.4 KB on Boot, 1.6-1.8 KB on the smaller
+  Spring ones. For it a vector of lambdas is built in runs of 256 at the size levels
+  (`WasmArrayCompiler.FUNCTION_RUN`), of 16 elsewhere as any other: 1,000 lambdas in one
+  `array.new_fixed` are 738 B less at the default level and 0.47 -> 0.74 s of `wasmtime compile`
+  (at `size`, counted, 24,450 -> 15,906 B and 0.27 -> 0.04 s).
+- **Measured and left out**: numbering first the values `WasmKeyedCallees` tables (their slots are
+  one segment without a hole on Boot and rest-controller as they are), and the 64 most used values
+  first, for constants of one byte (some 170 B on Boot).
+
+Measured 2026-12-24 on `50d9f224a` (raw / `gzip -9 -n`; each the CLI's build of its pom's execution
+or of its `build.sh`):
+
+| module | before | numbered |
+| --- | --- | --- |
+| spring-boot-webmvc's Worker | 3,520,401 / 1,959,835 | 3,508,052 / 1,954,458 |
+| its component | 3,640,598 / 2,001,781 | 3,627,514 / 1,997,449 |
+| its component at `size` | 13,851,928 / 4,037,125 | 13,784,660 / 4,019,247 |
+| its component at the default level | 24,703,919 / 4,950,101 | 24,683,549 / 4,939,686 |
+| spring-boot-rest-client's Worker | 3,592,523 / 1,995,420 | 3,578,964 / 1,990,596 |
+| rest-controller's Worker | 1,611,501 / 867,183 | 1,607,834 / 864,733 |
+| its component | 1,685,162 / 899,707 | 1,681,395 / 898,644 |
+| mvcfn `-Pspring`'s Worker | 1,432,624 / 765,413 | 1,429,262 / 764,178 |
+| hello-mvcfn `-Pspring`'s Worker | 694,769 / 409,664 | 692,288 / 408,673 |
+| its component | 721,835 / 421,277 | 719,546 / 420,228 |
+| hello-servlet's Worker | 187,383 / 87,136 | 187,117 / 86,955 |
+| hello-clack's Worker | 672,711 / 278,184 | 672,540 / 277,920 |
+| hello-ningle's | 1,351,412 / 528,697 | 1,350,382 / 527,931 |
+| hello-tiny-routes' | 703,285 / 291,280 | 703,116 / 291,183 |
+
+Boot's Worker: code -15.4 KB (a number's constant three bytes less two or one), element section +3.0:
+the keys' slots without holes leave room for more arms (12,645 functions in 19,756 slots -> 14,548 in
+17,339). Its first `GET /` under node 24 compiles 3,183 functions, 405,737 B of body and 3,686,840 B
+of machine code -> 3,185, 398,630 and 3,632,860, in the same CPU time (40 rounds in turn: -1.1 ms,
+where a copy of the module before is +0.1). Each Worker and component answers its requests as
+before. Of 95 modules (the Java examples at the default level and at `size`, size-report's
+programs and Workers, the closed Workers and components) 71 are smaller, 24 the same bytes, none
+larger: raw 40,752,722 -> 40,685,411, gzip 15,665,079 -> 15,642,607 (larger on four, whose raw module is
+smaller: hello-mvcfn's closed Worker on `webmvc-fn-lite` +605 B, guestbook at `size` +217, yavi-member +195, mvcfn at
+`size` +136). The ci-spec corpus as one program: 12,230,874 -> 12,223,222, at `size` 3,918,897 ->
+3,914,125, its components 12,300,821 -> 12,290,385 and 4,175,007 -> 4,171,455, the same 10,496 lines.
+Pins: `WasmTreeShakerTest#aClosureWhoseEveryCreatorIsShakenTakesItsLadderArmAlong` (a program with
+and without functions nothing reaches: the same bytes),
+`#aFunctionValueWhoseNameNothingSpellsHasNoRegistryRow` (the names),
+`#whatAnUnrelatedConstantEqualToABlobsBaseKeeps`, `WasmWriterEncodingTest#aLateConstantIsAByteLongerUntilItIsShortened`,
+`WasmAritySpanTest#theUnbackedEvalIdIsNotIssuedPastTheNamedCeiling` (the order),
+`WasmCountedArraysTest`, `WasmLispCompilerIntegrationTest#aSparseArityLadderDispatchesTheSame`.
+
 ### The callees of function values, a table by funcId (`--optimize=size`)
 `am.ik.wasm.WasmKeyedCallees.table`, in `shakeCore` at the size levels, in front of
 `WasmTabledArms`. A per-arity dispatcher reads the closure's funcId, and
@@ -1918,9 +2008,9 @@ and 2,990 arms, 29 functions of 94,627 B), all compiled at the dispatcher's firs
   such a function (`takesNoMore`): made one, it takes a value off an empty stack, an
   invalid module -- four of the Java examples at size, and no Worker, component or
   ci-spec program, so a change here is checked by `wasm-tools validate` over them all.
-- **The keys a dispatcher is handed are the funcIds of the values a kept function makes**
-  (`NarrowedLadders.live`): of those the slot is a choice of two places where they stand
-  in two runs, any other key reads another's slot.
+- **The keys a dispatcher is handed are the numbers of the values a kept function makes**
+  (`NarrowedLadders.values`, from 0: "The numbers of the function values"): a key is its
+  slot, and any other key would read an arm's.
 - **What is left of a ladder** is selected again over the keys left -- a test a key, a
   table, or the two in two digits, the fewest bytes -- and an arm six keys or more of
   another dispatcher's type come to, a wrong count's report, is chosen by `ref.test` of
@@ -1932,14 +2022,10 @@ and 2,990 arms, 29 functions of 94,627 B), all compiled at the dispatcher's firs
   pooling-allocator=y` on a module of one table: 20,000 passes; wasmtime 51, probed
   2026-12-22). So the arms of `WasmTabledArms` go on in this table behind the keys' slots
   (`i32.const BASE; i32.add` a dispatch), and a dispatch past the limit is declined there.
-- **The slots**: the funcId itself up to 12,000 funcIds (`KEYED_SLOTS`); past them the
-  keys that hold a function stand in at most six runs, cut at the widest gaps (Boot's
-  Worker: the defuns taken as values below 303, the lambdas from 70,313 up, 10,234 slots
-  for 80,243 funcIds, the arms' 4,663 behind them), the slot read once into a local, a
-  key of no run the slot behind them all, which holds nothing. Small gaps in a run hold a
-  function no dispatcher calls.
-- **The compiler plans the table** (`WasmRuntimeBuilder.calleesFitTable` over the funcIds
-  taken as values, which a finished module's are some of): where it fits, a ladder
+- **The slots**: the values' numbers, 12,000 at the most (`KEYED_SLOTS`), and the arms'
+  behind them. A gap of a few slots holds a function no dispatcher calls.
+- **The compiler plans the table** (`WasmKeyedCallees.fits` over the values a kept
+  function makes): where it fits, a ladder
   past `DISPATCH_FLAT_MAX_CASES` is built as one body while at most 64 callees are left
   for it to select (`DISPATCH_TABLED_MAX_SELECTED`) -- the pass leaves a ladder in pages
   as it is. Where it does not fit, nothing differs from a module without the pass: Boot's
@@ -2001,8 +2087,8 @@ hello-ningle, spring-di at `size`, hello-mvcfn, rest-controller) is -111,330 B a
 -112,151 at 2, -113,555 at 1, -117,977 at 0, and -118,328 with no such rule.
 Pins: `WasmKeyedCalleesTest` (a callee's slot, a null for a parameter never read -- behind
 values the blocks hand in, which the arm leaves where they are --, the functions appended,
-an arm kept for a local the dispatcher wrote, the report chosen by type, the runs of keys
-and a reader, two dispatchers' arms the same but for their callee one by a type and an arm
+an arm kept for a local the dispatcher wrote, the report chosen by type,
+two dispatchers' arms the same but for their callee one by a type and an arm
 taking what the blocks hand in left out), `WasmTabledArmsTest` (the arms behind a table's
 slots, the 20,000), `WasmDispatchPagingTest#aLadderIsFlatUpToItsCaseBound` (one body beside 64 callees left
 to select, the fit), `WasmLispCompilerIntegrationTest#aSparseArityLadderDispatchesTheSame`
@@ -2266,8 +2352,9 @@ a reached function makes that value. A registry row's funcId is made by each fun
 name (next section), and by `FUNC_LOOKUP` where a run can produce any name; a dispatchable defun with
 neither (`--dynamic` / `anyNameResolvable` without the registry) is always made. The ladders are
 rebuilt over the made set (a slot left over gets an `unreachable` body the shake drops). The rebuild
-may intern no string (the data section is already written; checked). `_fun_name` keeps the full
-set, as on the JVM.
+may intern no string (the data section is already written; checked). The values left are numbered
+from 0 there and `_fun_name` keeps the names of those alone ("The numbers of the function
+values"); the JVM's keeps the full set.
 
 Pins: `WasmTreeShakerTest#aClosureWhoseEveryCreatorIsShakenTakesItsLadderArmAlong` (P1, component,
 a host import), `#aValueCallIsFollowedOnlyOnceAReachedFunctionMakesTheValue`, the four ladder

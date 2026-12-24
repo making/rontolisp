@@ -291,6 +291,9 @@ final class WasmUncaughtLocations {
 		/** Its position among the lambda declarations, whose body Pass 2c leaves open. */
 		private int framePDecl = -1;
 
+		/** The funcIds it answers for, once every frame is known. */
+		private Set<Integer> frames = Set.of();
+
 		Module(WasmReportLocations granularity, List<LispVal> program, boolean hopsPossible, boolean reawaits) {
 			this.granularity = granularity;
 			this.hopsPossible = hopsPossible;
@@ -1154,7 +1157,29 @@ final class WasmUncaughtLocations {
 				frames.add(info.funcId());
 			}
 		}
+		module.frames = frames;
 		lambdaBodies.set(module.framePDecl, framePredicateBody(frames));
+	}
+
+	/**
+	 * {@code _uc_frame_p} in the finished module, over the numbers its function values
+	 * have.
+	 * @param module the module state
+	 * @param live the funcIds of the values the module makes
+	 * @param numbers the numbers
+	 * @param bodies the bodies that change, by function index, which gets it
+	 */
+	static void numberFrames(Module module, Set<Integer> live, WasmValueNumbers numbers, Map<Integer, byte[]> bodies) {
+		if (module.framePFuncIndex < 0) {
+			return;
+		}
+		Set<Integer> frames = new HashSet<>();
+		for (int funcId : module.frames) {
+			if (live.contains(funcId)) {
+				frames.add(numbers.of(funcId));
+			}
+		}
+		bodies.put(module.framePFuncIndex, framePredicateBody(frames));
 	}
 
 	/**

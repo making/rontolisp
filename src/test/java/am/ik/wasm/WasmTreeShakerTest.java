@@ -115,7 +115,8 @@ class WasmTreeShakerTest {
 		// reader-decided form keys the range on the reader's reachability instead. A
 		// constant boxed at once (ref.i31) is a value, no address: it pins nothing even
 		// under observation -- a dispatch's fixnum held the 808 dead bytes of a packed
-		// literal of `mvcfn`'s Worker the day its strings moved 32 bytes.
+		// literal of `mvcfn`'s Worker the day its strings moved 32 bytes. Nor does a
+		// number of something the module holds, a late constant until shorten.
 		byte[] unrelated = bodyCiting(100); // live, and equal to the blob's base by
 											// chance
 		byte[] reader = bodyCiting(100);
@@ -131,6 +132,10 @@ class WasmTreeShakerTest {
 			.contains("ABCDEFGHIJKL");
 		assertThat(dataSectionText(WasmTreeShaker.shake(module(bodyBoxing(100), reader, false), List.of(), observed)))
 			.as("observation: the same constant boxed as a fixnum pins nothing")
+			.doesNotContain("ABCD");
+		assertThat(
+				dataSectionText(WasmTreeShaker.shake(module(bodyNumbering(100), reader, false), List.of(), observed)))
+			.as("observation: a number the compiler gives last pins nothing")
 			.doesNotContain("ABCD");
 		assertThat(dataSectionText(WasmTreeShaker.shake(deadReader, List.of(), readBy)))
 			.as("the reader died, so the blob goes whatever else holds its address")
@@ -149,6 +154,16 @@ class WasmTreeShakerTest {
 		w.write(0); // no locals
 		w.write(Instruction.I32_CONST);
 		w.writeSignedLeb128(address);
+		w.write(Instruction.DROP);
+		w.write(Instruction.END);
+		return body.toByteArray();
+	}
+
+	private static byte[] bodyNumbering(int number) {
+		ByteArrayOutputStream body = new ByteArrayOutputStream();
+		WasmWriter w = new WasmWriter(body);
+		w.write(0); // no locals
+		WasmLateConstants.write(w, number);
 		w.write(Instruction.DROP);
 		w.write(Instruction.END);
 		return body.toByteArray();
@@ -626,8 +641,10 @@ class WasmTreeShakerTest {
 		// MAKER makes a closure and nothing calls MAKER, so no closure of it can exist:
 		// the arity-1 ladder a live computed funcall keeps carries no arm for it, and
 		// ONLY-CLOSURE, which only the closure calls, shakes with it -- the module has
-		// the functions of the program without either defun. Call MAKER and both come
-		// back. ONLY-CLOSURE's body is not a single integer tree, which would be fused.
+		// the functions of the program without either defun, and its bytes: the values
+		// left are numbered from 0, whatever the compiler saw besides. Call MAKER and
+		// both come back. ONLY-CLOSURE's body is not a single integer tree, which would
+		// be fused.
 		String live = "(defun f (x) (+ x 1)) (print (funcall (car (list #'f)) 1)) ";
 		String defs = "(defun only-closure (x) x (* x 3)) (defun maker () (lambda (y) (only-closure y))) ";
 		Module without = Module.parse(compile(live, false, OptimizeLevel.DEFAULT));
@@ -637,10 +654,10 @@ class WasmTreeShakerTest {
 		made.assertWellFormed();
 		assertThat(shaken.definedFunctionCount()).isEqualTo(without.definedFunctionCount());
 		assertThat(made.definedFunctionCount()).isGreaterThan(shaken.definedFunctionCount());
-		// The component's core is shaken by the same pass: it differs from the one
-		// without the two defuns only where a funcId is encoded.
-		assertThat(compileComponent(defs + live, OptimizeLevel.DEFAULT).length)
-			.isCloseTo(compileComponent(live, OptimizeLevel.DEFAULT).length, org.assertj.core.data.Offset.offset(8));
+		for (OptimizeLevel level : List.of(OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
+			assertThat(compile(defs + live, false, level)).isEqualTo(compile(live, false, level));
+			assertThat(compileComponent(defs + live, level)).isEqualTo(compileComponent(live, level));
+		}
 		// A host import shifts every function index after the module is assembled; the
 		// rebuilt ladder is in the module before that, so it is renumbered with the rest.
 		String imported = "(rontolisp:wasm-import 'pull :from \"env\" :as \"pull\" :params '() :returns :int) "
@@ -668,7 +685,14 @@ class WasmTreeShakerTest {
 		assertThat(shaken.definedFunctionCount()).isEqualTo(without.definedFunctionCount());
 		assertThat(made.definedFunctionCount()).isGreaterThan(shaken.definedFunctionCount());
 		assertThat(compileComponent(defs + live, OptimizeLevel.DEFAULT).length)
-			.isCloseTo(compileComponent(live, OptimizeLevel.DEFAULT).length, org.assertj.core.data.Offset.offset(8));
+			.isEqualTo(compileComponent(live, OptimizeLevel.DEFAULT).length);
+		// Where a function value is printed, the table of their names has none of a value
+		// nothing makes.
+		String printed = "(defun h (x) x (* x 10)) (print (list #'h)) (defun only-named (x) x (* x 100)) "
+				+ "(defun nobody () #'only-named) ";
+		assertThat(contains(compile(printed, false, OptimizeLevel.DEFAULT), "ONLY-NAMED")).isFalse();
+		assertThat(contains(compile(printed + "(print (nobody))", false, OptimizeLevel.DEFAULT), "ONLY-NAMED"))
+			.isTrue();
 	}
 
 	@Test
@@ -676,11 +700,7 @@ class WasmTreeShakerTest {
 		// NOBODY holds the only 'GIVEN, and nothing calls it: no symbol of that name can
 		// reach the ladder, so GIVEN shakes out with the row and the bytes of its name.
 		// Call NOBODY and all three come back. The same in a reactor whose program spells
-		// nothing live: every row goes, and with them _lookup's loop. Its size is
-		// compared
-		// as a component, whose data sits above every funcId: on Preview 1 the lambda's
-		// funcId, which the two defuns shift, is an i32.const inside the string blob and
-		// keeps whichever string it lands in.
+		// nothing live: every row goes, and with them _lookup's loop.
 		String live = "(defun h (x) x (* x 10)) (print (funcall (car (list 'h)) 3)) ";
 		String defs = "(defun given (x) x (* x 100)) (defun nobody () 'given) ";
 		byte[] unspelled = compile(live, false, OptimizeLevel.DEFAULT);
@@ -696,7 +716,8 @@ class WasmTreeShakerTest {
 		assertThat(contains(made, "GIVEN")).isTrue();
 		String reactor = "(defvar *f* (lambda (x) (+ x 1))) (defun e (x) (funcall *f* x)) "
 				+ "(rontolisp:wasm-export 'e :as \"e\" :params '(:s32) :returns :s32)";
-		Module.parse(compile(defs + reactor, true, OptimizeLevel.SIZE)).assertWellFormed();
+		assertThat(compile(defs + reactor, true, OptimizeLevel.SIZE).length)
+			.isEqualTo(compile(reactor, true, OptimizeLevel.SIZE).length);
 		assertThat(compileComponent(defs + reactor, OptimizeLevel.SIZE).length)
 			.isEqualTo(compileComponent(reactor, OptimizeLevel.SIZE).length);
 	}
