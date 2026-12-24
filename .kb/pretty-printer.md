@@ -265,7 +265,9 @@ spells a qualifier only when the symbol is NOT accessible in the current `*packa
     in `noClPackages` or enters a built-in one at top level. Without it the arm answers bare, as before.
 - **What a compile path still prints bare:** a `cl-user` symbol interned under a computed name that no
   form spells, under any package. Its name is all there is, and no intern table says it was `cl-user`'s.
-  The interpreter's answer is exact. `'nil` read under a package using no `cl` is `cl`'s `nil` on every
+  The interpreter's answer is exact. And a standard symbol under a package the compile's registry does not
+  hold, `KEYWORD` or a `make-package` one using no `cl` (`.todo/p27`, SBCL and the interpreter:
+  `COMMON-LISP:CAR`). `'nil` read under a package using no `cl` is `cl`'s `nil` on every
   backend (the reader folds it ahead of the resolver), so it prints `COMMON-LISP:NIL` where SBCL prints
   the package's own `NIL`.
 - **`print-unreadable-object :type t` follows the package** (2026-11-05, all four backends):
