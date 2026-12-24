@@ -68,6 +68,54 @@ class WasmWriterEncodingTest {
 	}
 
 	@Test
+	void aLateConstantIsAByteLongerUntilItIsShortened() {
+		// 5 fits a byte and 70,000 three; the byte more says that the value is to come.
+		assertThat(enc(w -> WasmLateConstants.write(w, 5))).containsExactly(0x41, 0x85, 0x00);
+		assertThat(enc(w -> WasmLateConstants.write(w, 70_000))).containsExactly(0x41, 0xF0, 0xA2, 0x84, 0x00);
+		// 70,000 becomes 3 and 5 becomes 200, and what shifts the number, adds to it or
+		// sets bits beside it is computed with it. A constant that is not one stays, as
+		// does the arithmetic that is not on one, and a body without one is the bytes it
+		// was.
+		byte[] none = enc(w -> w.write(0, Instruction.I32_CONST, 5, Instruction.I32_CONST, 1, Instruction.I32_ADD,
+				Instruction.DROP, Instruction.END));
+		byte[] some = enc(w -> {
+			w.write(0);
+			WasmLateConstants.write(w, 70_000);
+			w.write(Instruction.DROP);
+			WasmLateConstants.write(w, 5);
+			w.write(Instruction.I32_CONST, 5, Instruction.I32_SUB, Instruction.DROP);
+			WasmLateConstants.write(w, 70_000);
+			w.write(Instruction.I32_CONST, 16, Instruction.I32_SHL, Instruction.I32_CONST, 0x85, 0x80, 0x04,
+					Instruction.I32_ADD, Instruction.DROP);
+			WasmLateConstants.write(w, 70_000);
+			w.write(Instruction.I32_CONST, 0x80, 0x80, 0x20, Instruction.I32_OR, Instruction.END);
+		});
+		byte[] module = enc(w -> w.write("\0asm")
+			.writeLittleEndian4(1)
+			.writeTypeSection(types -> types.addFunc(new Type[0], new Type[] { Type.I32 }))
+			.writeImportSection(imports -> imports.addImport("env", "f", ExternalKind.FUNCTION, 0))
+			.writeFunction(functions -> functions.addFunction(0).addFunction(0).addFunction(0))
+			.writeCode(code -> code.addFunction(none).addFunction(some).addFunction(none)));
+		byte[] resolved = WasmLateConstants.resolve(module, java.util.Map.of(3, some), value -> value == 5 ? 200 : 3);
+		byte[] given = { 0, Instruction.I32_CONST, (byte) 0x83, 0, Instruction.DROP, Instruction.I32_CONST, (byte) 0xC8,
+				(byte) 0x81, 0, Instruction.I32_CONST, 5, Instruction.I32_SUB, Instruction.DROP, Instruction.I32_CONST,
+				(byte) 0x85, (byte) 0x80, (byte) 0x90, 0, Instruction.DROP, Instruction.I32_CONST, (byte) 0x83,
+				(byte) 0x80, (byte) 0xA0, 0, Instruction.END };
+		assertThat(bodies(resolved)).containsExactly(none, given, given);
+		byte[] shortened = { 0, Instruction.I32_CONST, 3, Instruction.DROP, Instruction.I32_CONST, (byte) 0xC8, 0x01,
+				Instruction.I32_CONST, 5, Instruction.I32_SUB, Instruction.DROP, Instruction.I32_CONST, (byte) 0x85,
+				(byte) 0x80, 0x10, Instruction.DROP, Instruction.I32_CONST, (byte) 0x83, (byte) 0x80, 0x20,
+				Instruction.END };
+		assertThat(bodies(WasmLateConstants.shorten(resolved))).containsExactly(none, shortened, shortened);
+	}
+
+	private static java.util.List<byte[]> bodies(byte[] module) {
+		return WasmSections.parseCodeEntries(java.util.Objects
+			.requireNonNull(WasmSections.find(WasmSections.parseSections(module), Section.CODE.code()))
+			.payload());
+	}
+
+	@Test
 	void aSectionCarriesAMinimalSizePrefixAndAnEmptyOneIsNotWrittenAtAll() {
 		// A code section whose single body is 96 bytes long: the section size and the
 		// body size are both u32, so neither may pad. The three-byte prologue is the

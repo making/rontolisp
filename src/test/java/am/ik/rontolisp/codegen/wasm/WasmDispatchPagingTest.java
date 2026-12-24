@@ -103,24 +103,15 @@ class WasmDispatchPagingTest {
 		assertThat(ladder(1025, false).pages()).as("past it, paged").hasSize(5);
 		assertThat(ladder(512, true).pages()).as("the spread one at half the bound, flat").isEmpty();
 		assertThat(ladder(513, true).pages()).as("past it, paged").hasSize(3);
+		// The slots kept for a ladder over the finished module's numbers are as many.
+		assertThat(List.of(256, 257, 1025, 65_536, 65_537).stream().map(WasmRuntimeBuilder::maxDispatchPages))
+			.containsExactly(0, 2, 5, 256, 259);
 		// Where the finished module calls the callees of a fixed count through a table
 		// their funcId indexes (the size levels), they are no case of the finished body:
 		// 1,025 callees of one parameter stay one body beside 64 variadic ones, which
 		// the dispatcher still selects, and are paged beside 65.
 		assertThat(tabled(1025, 64).pages()).as("tabled, flat").isEmpty();
 		assertThat(tabled(1025, 65).pages()).as("too many left to select, paged").hasSize(5);
-		// The table is planned where the funcIds taken as values fit its 20,000 slots:
-		// a key a slot up to 12,000 funcIds, past them the values in a few runs, which
-		// 12,500 values every other funcId of 25,000 are not.
-		java.util.Set<Integer> even = new java.util.HashSet<>();
-		for (int id = 0; id < 25_000; id += 2) {
-			even.add(id);
-		}
-		List<WasmLispCompiler.LambdaInfo> many = lambdas(25_000, java.util.Set.of());
-		assertThat(WasmRuntimeBuilder.calleesFitTable(List.of(), many.subList(0, 12_000), even)).isTrue();
-		assertThat(WasmRuntimeBuilder.calleesFitTable(List.of(), many, even)).isFalse();
-		assertThat(WasmRuntimeBuilder.calleesFitTable(List.of(), many, java.util.Set.of(3, 4, 24_000, 24_999)))
-			.isTrue();
 		// Where a wrong count is reported, the spread one hands a list of one to the
 		// arity-1 dispatcher (return_call _dispatch_1) and keeps no case of a callable
 		// that dispatcher serves: the 513 are misses _arity_chk reports, one arm, flat.
@@ -176,7 +167,7 @@ class WasmDispatchPagingTest {
 			WasmRuntimeBuilder.ArityReport report) {
 		return WasmRuntimeBuilder.buildDispatch(arity, List.of(), lambdas, 0, st, usesEval, false, 0, spread, ids,
 				1_000_000, report, 77, false, null, false, -1, null,
-				new java.util.TreeSet<>(java.util.Set.of(0, 1, 2, 3)), -1, true, true);
+				new java.util.TreeSet<>(java.util.Set.of(0, 1, 2, 3)), -1, true, true, WasmValueNumbers.FUNC_IDS);
 	}
 
 	private static byte[] returnCall(int function) {

@@ -700,25 +700,62 @@ public final class HostFetchLibrary {
 				      (setq i (+ i 1)))
 				    (nreverse out)))
 				(defun rontolisp::%host-fetch-method (options)
-				  (let ((method (string-upcase (or (getf options :method) "GET"))))
-				""");
-		src.append("    (unless (or");
+				  ;; The :method option as the canonical (upper-case) method; nil is GET.
+				  ;; Anything but a string, and any other method, signals at the fetch call
+				  ;; in the words every transport uses.
+				  (let ((method (getf options :method)))
+				    (cond ((null method) "GET")
+				          ((not (stringp method))
+				           (error "fetch: :method expects a string"))
+				          (t
+				           (let ((upper (string-upcase method)))
+				             (unless (or""");
 		for (String method : SUPPORTED_METHODS) {
-			src.append(" (string= method \"").append(method).append("\")");
+			src.append(" (string= upper \"").append(method).append("\")");
 		}
 		src.append(")\n");
-		src.append("      (error \"fetch: unsupported method: ~a\" method))\n    method))\n");
-		src.append("""
-				(defun rontolisp::%host-fetch-octets (body)
-				  ;; The :body as the :octets argument beside the request, which takes a string
-				  ;; (its UTF-8) or a packed vector and traps on anything else. The copy packs
-				  ;; a vector with a fill pointer, or a displaced one; asking first whether it
-				  ;; is packed already would be 0.35 KB more of every module that fetches.
-				  (cond ((null body) "")
-				        ((stringp body) body)
-				        ((typep body '(vector (unsigned-byte 8))) (subseq body 0))
-				        (t (error "fetch: :body expects a string or an (unsigned-byte 8) vector"))))
-				""");
+		src.append(
+				"""
+						               (error "fetch: unsupported method: ~a (supported: GET, HEAD, POST, PUT, DELETE, OPTIONS, PATCH)"
+						                      method))
+						             upper)))))
+						(defun rontolisp::%host-fetch-options-p (options)
+						  ;; A property list: nil or a proper list of even length.
+						  (cond ((null options) t)
+						        ((not (consp options)) nil)
+						        ((not (consp (cdr options))) nil)
+						        (t (rontolisp::%host-fetch-options-p (cddr options)))))
+						(defun rontolisp::%host-fetch-headers-p (headers)
+						  ;; nil or a proper list of (name . value) string pairs.
+						  (cond ((null headers) t)
+						        ((not (consp headers)) nil)
+						        ((or (not (consp (car headers)))
+						             (not (stringp (car (car headers))))
+						             (not (stringp (cdr (car headers)))))
+						         nil)
+						        (t (rontolisp::%host-fetch-headers-p (cdr headers)))))
+						(defun rontolisp::%host-fetch-check (url options)
+						  ;; The URL, options, method and :headers of another kind than their own
+						  ;; are refused at the fetch call, in the words every transport uses;
+						  ;; answers the canonical (upper-case) method.
+						  (unless (stringp url)
+						    (error "fetch: url expects a string"))
+						  (unless (rontolisp::%host-fetch-options-p options)
+						    (error "fetch: options expects a property list"))
+						  (let ((method (rontolisp::%host-fetch-method options)))
+						    (unless (rontolisp::%host-fetch-headers-p (getf options :headers))
+						      (error "fetch: :headers expects an alist of (name . value) string pairs"))
+						    method))
+						(defun rontolisp::%host-fetch-octets (body)
+						  ;; The :body as the :octets argument beside the request, which takes a string
+						  ;; (its UTF-8) or a packed vector and traps on anything else. The copy packs
+						  ;; a vector with a fill pointer, or a displaced one; asking first whether it
+						  ;; is packed already would be 0.35 KB more of every module that fetches.
+						  (cond ((null body) "")
+						        ((stringp body) body)
+						        ((typep body '(vector (unsigned-byte 8))) (subseq body 0))
+						        (t (error "fetch: :body expects a string or an (unsigned-byte 8) vector"))))
+						""");
 	}
 
 	// (defun rontolisp::%host-fetch-request (url options) ...) -> the request JSON, its
@@ -745,12 +782,12 @@ public final class HostFetchLibrary {
 					""");
 		}
 		src.append("(defun rontolisp::%host-fetch-request (url options)\n");
+		src.append("  (let ((method (rontolisp::%host-fetch-check url options)))\n");
 		if (timed && !agent) {
 			src.append("""
 					  (rontolisp::%host-fetch-timeout options :connect-timeout ":connect-timeout")
 					""");
 		}
-		src.append("  (let ((method (rontolisp::%host-fetch-method options)))\n");
 		// a transport's head, as the response's is: no instance is in it, and
 		// json-stringify's arm for one is a dispatch over every class of the program
 		src.append("    (rontolisp::%json-stringify-head\n     (rontolisp:plist-hash-table\n      (append (list");

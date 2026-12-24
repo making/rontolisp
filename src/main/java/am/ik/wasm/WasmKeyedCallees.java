@@ -70,14 +70,12 @@ import org.jspecify.annotations.Nullable;
  * function something other than a call names (an export, the start, a declared segment, a
  * global) and one that stands in a slot already keep their type.
  * <p>
- * <b>The slots.</b> A key is its own slot while every key fits the keys' part of a table
- * ({@link #KEYED_SLOTS}); past it the keys that hold a function stand in a few runs, one
- * behind the other, the slot read once into a local -- the key's place in its run, or the
- * slot behind them all, which holds nothing. A module has one table of at most
- * {@link WasmTabledArms#MAX_SLOTS} slots, the rest of which is the arms' of
- * {@link WasmTabledArms}: more, or a second table, and the pooling allocator
- * {@code wasmtime serve} runs on refuses the instance. Keys that fit no such table leave
- * the module as it is.
+ * <b>The slots.</b> A key is its own slot: whoever numbers the functions numbers the ones
+ * a ladder is handed from 0. A module has one table of at most
+ * {@link WasmTabledArms#MAX_SLOTS} slots, {@link #KEYED_SLOTS} of them the keys' and the
+ * rest the arms' of {@link WasmTabledArms}: more, or a second table, and the pooling
+ * allocator {@code wasmtime serve} runs on refuses the instance. Keys that do not fit
+ * leave the module as it is.
  * <p>
  * A ladder held a label for every key in every dispatcher and an arm a callee, and an
  * engine that compiles a function at its first call compiled every arm for the one a call
@@ -165,9 +163,6 @@ public final class WasmKeyedCallees {
 	 */
 	private static final int KEYED_SLOTS = 12_000;
 
-	/** The most runs of keys a table past {@link #KEYED_SLOTS} keys is cut into. */
-	private static final int MAX_RUNS = 6;
-
 	/** A value a selector cannot compute on: one the blocks handed in. */
 	private static final long OPAQUE = Long.MIN_VALUE;
 
@@ -175,22 +170,13 @@ public final class WasmKeyedCallees {
 	}
 
 	/**
-	 * Whether keys that hold a function fit the table this pass makes: what a ladder is
-	 * built for it on, since the keys left once a module is finished are some of these
-	 * and stand in no more slots.
-	 * @param held the keys, ascending
-	 * @param keys one past the largest key any function has
+	 * Whether functions numbered from 0 fit the table this pass makes: what a ladder is
+	 * built for it on.
+	 * @param keys how many functions there are
 	 * @return whether a table holds them
 	 */
-	public static boolean fits(int[] held, int keys) {
-		if (held.length == 0) {
-			return false;
-		}
-		List<Integer> list = new ArrayList<>(held.length);
-		for (int key : held) {
-			list.add(key);
-		}
-		return Slots.of(list, keys) != null;
+	public static boolean fits(int keys) {
+		return keys > 0 && keys <= KEYED_SLOTS;
 	}
 
 	/**
@@ -207,7 +193,7 @@ public final class WasmKeyedCallees {
 	 */
 	public static byte[] table(byte[] module, int[] callers, int[] readers, BitSet handed) {
 		int keys = handed.length();
-		if (callers.length == 0 || keys == 0) {
+		if (callers.length == 0 || !fits(keys)) {
 			return module;
 		}
 		List<Section> sections = WasmSections.parseSections(module);
@@ -423,14 +409,10 @@ public final class WasmKeyedCallees {
 		if (tabled == 0) {
 			return module;
 		}
-		@Nullable Slots slots = Slots.of(slot);
-		if (slots == null) {
-			return module;
-		}
 		Map<Integer, byte[]> rewritten = new HashMap<>();
 		for (int l = 0; l < ladders.size(); l++) {
 			Ladder ladder = ladders.get(l);
-			byte @Nullable [] out = ladder.rewrite(l, owner, ladders, groups, slot, slots, handed);
+			byte @Nullable [] out = ladder.rewrite(l, owner, ladders, groups, slot);
 			if (out != null) {
 				rewritten.put(ladder.function - numImports, out);
 			}
@@ -439,8 +421,8 @@ public final class WasmKeyedCallees {
 			return module;
 		}
 
-		// A function no ladder calls stands in the slots between two near runs of keys:
-		// its type is none a ladder casts to or tests.
+		// A function no ladder calls stands in the slots no key has a function for, where
+		// they are few: its type is none a ladder casts to or tests.
 		int filler = -1;
 		for (int f = 0; f < funcType.length && filler < 0; f++) {
 			boolean called = retyped[f] >= types.count();
@@ -451,24 +433,17 @@ public final class WasmKeyedCallees {
 				filler = f;
 			}
 		}
-		int[] held = new int[slots.size()];
-		Arrays.fill(held, -1);
-		for (int key = 0; key < keys; key++) {
-			if (slot[key] >= 0) {
-				held[slots.of(key)] = slot[key];
-			}
-		}
 		ByteArrayOutputStream segments = new UnsynchronizedByteArrayOutputStream();
 		int segmentCount = 0;
-		for (int at = 0; at < held.length;) {
-			if (held[at] < 0) {
+		for (int at = 0; at < keys;) {
+			if (slot[at] < 0) {
 				at++;
 				continue;
 			}
 			// the run from this slot: its functions, and the gaps a filler bridges
 			int end = at + 1;
-			for (int probe = end; probe < held.length && probe - end <= gapBound(filler); probe++) {
-				if (held[probe] >= 0) {
+			for (int probe = end; probe < keys && probe - end <= gapBound(filler); probe++) {
+				if (slot[probe] >= 0) {
 					end = probe + 1;
 				}
 			}
@@ -478,7 +453,7 @@ public final class WasmKeyedCallees {
 			segments.write(Instruction.END);
 			WasmSections.writeU(segments, end - at);
 			for (int k = at; k < end; k++) {
-				WasmSections.writeU(segments, held[k] >= 0 ? held[k] : filler);
+				WasmSections.writeU(segments, slot[k] >= 0 ? slot[k] : filler);
 			}
 			segmentCount++;
 			at = end;
@@ -507,8 +482,8 @@ public final class WasmKeyedCallees {
 		WasmSections.writeU(table, 1);
 		table.write(0x70); // funcref
 		table.write(0x01); // a minimum and a maximum
-		WasmSections.writeU(table, slots.size());
-		WasmSections.writeU(table, slots.size());
+		WasmSections.writeU(table, keys);
+		WasmSections.writeU(table, keys);
 		ByteArrayOutputStream element = new UnsynchronizedByteArrayOutputStream();
 		int[] p = { 0 };
 		int before = elementSec == null ? 0 : WasmSections.readU(elementSec.payload(), p);
@@ -568,169 +543,6 @@ public final class WasmKeyedCallees {
 	// five or six bytes.
 	private static int gapBound(int filler) {
 		return filler < 0 ? 0 : filler < 0x80 ? BRIDGED : filler < 0x4000 ? BRIDGED / 2 : 1;
-	}
-
-	/**
-	 * Where a key's slot stands in the table. The key itself where every key is a slot
-	 * (no run); else its place in one of a few runs of keys, the runs one behind the
-	 * other, and a key of no run the slot behind them all, which holds no function: the
-	 * functions taken as values are a few thousand of the ids of every function of a
-	 * program, in a few stretches of them.
-	 *
-	 * @param starts each run's first key, ascending
-	 * @param lengths each run's keys
-	 * @param offsets each run's first slot
-	 * @param size the table's slots
-	 */
-	private record Slots(int[] starts, int[] lengths, int[] offsets, int size) {
-
-		// The slots of the keys that hold a function, or null where they fit no table.
-		static @Nullable Slots of(int[] slot) {
-			List<Integer> held = new ArrayList<>();
-			for (int key = 0; key < slot.length; key++) {
-				if (slot[key] >= 0) {
-					held.add(key);
-				}
-			}
-			return of(held, slot.length);
-		}
-
-		// The slots of the keys `held`, ascending, of `keys` keys in all, or null where
-		// they fit no table.
-		static @Nullable Slots of(List<Integer> held, int keys) {
-			if (keys <= KEYED_SLOTS) {
-				return new Slots(new int[0], new int[0], new int[0], keys);
-			}
-			// One run from the first key to the last, cut at its widest gaps while it
-			// is more slots than the keys' part of a table.
-			List<int[]> runs = new ArrayList<>();
-			runs.add(new int[] { held.get(0) < 0x80 ? 0 : held.get(0), held.get(held.size() - 1) + 1 });
-			int span = runs.get(0)[1] - runs.get(0)[0];
-			while (span > KEYED_SLOTS && runs.size() < MAX_RUNS) {
-				int widest = 0;
-				int at = -1;
-				for (int i = 1; i < held.size(); i++) {
-					int gap = held.get(i) - held.get(i - 1) - 1;
-					boolean cut = false;
-					for (int[] run : runs) {
-						cut |= run[0] == held.get(i);
-					}
-					if (!cut && gap > widest) {
-						widest = gap;
-						at = i;
-					}
-				}
-				if (at < 0) {
-					break;
-				}
-				for (int r = 0; r < runs.size(); r++) {
-					int[] run = runs.get(r);
-					if (run[0] <= held.get(at - 1) && held.get(at) < run[1]) {
-						runs.set(r, new int[] { run[0], held.get(at - 1) + 1 });
-						runs.add(r + 1, new int[] { held.get(at), run[1] });
-						break;
-					}
-				}
-				span -= widest;
-			}
-			if (span + 1 > WasmTabledArms.MAX_SLOTS) {
-				return null;
-			}
-			int[] starts = new int[runs.size()];
-			int[] lengths = new int[runs.size()];
-			int[] offsets = new int[runs.size()];
-			int offset = 0;
-			for (int r = 0; r < starts.length; r++) {
-				starts[r] = runs.get(r)[0];
-				lengths[r] = runs.get(r)[1] - runs.get(r)[0];
-				offsets[r] = offset;
-				offset += lengths[r];
-			}
-			return new Slots(starts, lengths, offsets, offset + 1);
-		}
-
-		boolean direct() {
-			return this.starts.length == 0;
-		}
-
-		// The slot of a key that holds a function.
-		int of(int key) {
-			if (direct()) {
-				return key;
-			}
-			for (int r = this.starts.length - 1; r >= 0; r--) {
-				if (key >= this.starts[r]) {
-					return this.offsets[r] + key - this.starts[r];
-				}
-			}
-			throw new IllegalStateException("a key in front of every run: " + key);
-		}
-
-		// Whether a key stands in a run.
-		private boolean holds(int key) {
-			for (int r = 0; r < this.starts.length; r++) {
-				if (key >= this.starts[r] && key < this.starts[r] + this.lengths[r]) {
-					return true;
-				}
-			}
-			return false;
-		}
-
-		// The slot of the key in `keyLocal` into `slotLocal`: its place in the run it
-		// stands in, else the slot behind every run. Two runs, the first from key 0,
-		// that hold every key handed are one choice of two places.
-		void read(ByteArrayOutputStream out, int keyLocal, int slotLocal, BitSet handed) {
-			if (this.starts.length == 2 && this.starts[0] == 0 && handed.stream().allMatch(this::holds)) {
-				out.write(Instruction.GET_LOCAL);
-				WasmSections.writeU(out, keyLocal);
-				out.write(Instruction.GET_LOCAL);
-				WasmSections.writeU(out, keyLocal);
-				out.write(Instruction.I32_CONST);
-				WasmSections.writeS(out, this.starts[1] - this.offsets[1]);
-				out.write(Instruction.I32_SUB);
-				out.write(Instruction.GET_LOCAL);
-				WasmSections.writeU(out, keyLocal);
-				out.write(Instruction.I32_CONST);
-				WasmSections.writeS(out, this.lengths[0]);
-				out.write(Instruction.I32_LT_U);
-				out.write(Instruction.SELECT);
-				out.write(Instruction.SET_LOCAL);
-				WasmSections.writeU(out, slotLocal);
-				return;
-			}
-			for (int r = this.starts.length - 1; r >= 0; r--) {
-				out.write(Instruction.GET_LOCAL);
-				WasmSections.writeU(out, keyLocal);
-				if (this.starts[r] != 0) {
-					out.write(Instruction.I32_CONST);
-					WasmSections.writeS(out, this.starts[r]);
-					out.write(Instruction.I32_SUB);
-				}
-				out.write(Instruction.TEE_LOCAL);
-				WasmSections.writeU(out, slotLocal);
-				out.write(Instruction.I32_CONST);
-				WasmSections.writeS(out, this.lengths[r]);
-				out.write(Instruction.I32_LT_U);
-				out.write(Instruction.IF);
-				out.write(0x7F);
-				out.write(Instruction.GET_LOCAL);
-				WasmSections.writeU(out, slotLocal);
-				if (this.offsets[r] != 0) {
-					out.write(Instruction.I32_CONST);
-					WasmSections.writeS(out, this.offsets[r]);
-					out.write(Instruction.I32_ADD);
-				}
-				out.write(Instruction.ELSE);
-			}
-			out.write(Instruction.I32_CONST);
-			WasmSections.writeS(out, this.size - 1);
-			for (int r = 0; r < this.starts.length; r++) {
-				out.write(Instruction.END);
-			}
-			out.write(Instruction.SET_LOCAL);
-			WasmSections.writeU(out, slotLocal);
-		}
-
 	}
 
 	/**
@@ -1639,8 +1451,7 @@ public final class WasmKeyedCallees {
 
 		// The entry with the callees of this ladder's own keys called through the table
 		// and the selector over the keys left, or null where nothing of it changes.
-		byte @Nullable [] rewrite(int self, int[] owner, List<Ladder> ladders, List<Group> groups, int[] slot,
-				Slots slots, BitSet handed) {
+		byte @Nullable [] rewrite(int self, int[] owner, List<Ladder> ladders, List<Group> groups, int[] slot) {
 			int keys = this.landing.length;
 			boolean calling = false;
 			// The arms the others' types choose: of the keys another ladder or a group
@@ -1774,16 +1585,9 @@ public final class WasmKeyedCallees {
 
 			ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();
 			Instr producer = this.code.get(this.handedFrom);
-			// The slot the table is read at: the key, or its place among the runs of
-			// keys, read once into a local of its own; and the function it holds, in one
-			// too where tests enough read it.
-			int slotLocal = this.keyLocal;
+			// The function the key's slot holds, in a local where tests enough read it.
 			int heldLocal = -1;
 			List<ValType> locals = new ArrayList<>(this.body.locals());
-			if (!slots.direct()) {
-				slotLocal = this.params + locals.size();
-				locals.add(ValType.I32);
-			}
 			if (typed.size() >= HELD_TESTS) {
 				heldLocal = this.params + locals.size();
 				locals.add(ValType.abstractRef(0x70));
@@ -1795,9 +1599,6 @@ public final class WasmKeyedCallees {
 				WasmCodeModel.writeLocals(out, locals);
 				int start = this.code.get(0).start;
 				out.write(this.entry, start, producer.start - start);
-			}
-			if (!slots.direct()) {
-				slots.read(out, this.keyLocal, slotLocal, handed);
 			}
 			if (calling) {
 				// The call through the table: what the arms handed on first, the
@@ -1820,7 +1621,7 @@ public final class WasmKeyedCallees {
 					WasmSections.writeU(out, i);
 				}
 				out.write(Instruction.GET_LOCAL);
-				WasmSections.writeU(out, slotLocal);
+				WasmSections.writeU(out, this.keyLocal);
 				out.write(TABLE_GET);
 				out.write(0x00);
 				out.write(Instruction.GC_PREFIX);
@@ -1857,7 +1658,7 @@ public final class WasmKeyedCallees {
 					out.write(Instruction.END);
 					if (heldLocal >= 0) {
 						out.write(Instruction.GET_LOCAL);
-						WasmSections.writeU(out, slotLocal);
+						WasmSections.writeU(out, this.keyLocal);
 						out.write(TABLE_GET);
 						out.write(0x00);
 						out.write(Instruction.SET_LOCAL);
@@ -1876,7 +1677,7 @@ public final class WasmKeyedCallees {
 							WasmSections.writeU(out, heldLocal);
 						}
 						else {
-							WasmSections.writeU(out, slotLocal);
+							WasmSections.writeU(out, this.keyLocal);
 							out.write(TABLE_GET);
 							out.write(0x00);
 						}
@@ -1898,7 +1699,7 @@ public final class WasmKeyedCallees {
 				int index = 0;
 				for (int s = kept.nextSetBit(0); s >= 0; s = kept.nextSetBit(s + 1)) {
 					out.write(Instruction.END);
-					segment(out, s, index++, count, position, grouped.get(s), slotLocal);
+					segment(out, s, index++, count, position, grouped.get(s));
 				}
 				out.write(Instruction.END);
 			}
@@ -1940,7 +1741,7 @@ public final class WasmKeyedCallees {
 		// run by the blocks the run has now. A group's arm ends in the call of the
 		// function its key's slot holds.
 		private void segment(ByteArrayOutputStream out, int s, int index, int count, int[] position,
-				@Nullable Group group, int slotLocal) {
+				@Nullable Group group) {
 			int from = from(s);
 			int to = to(s);
 			int nested = 0;
@@ -1954,7 +1755,7 @@ public final class WasmKeyedCallees {
 				}
 				if (group != null && i == to - 1) {
 					out.write(Instruction.GET_LOCAL);
-					WasmSections.writeU(out, slotLocal);
+					WasmSections.writeU(out, this.keyLocal);
 					out.write(Instruction.RETURN_CALL_INDIRECT);
 					WasmSections.writeU(out, group.type);
 					out.write(0x00);

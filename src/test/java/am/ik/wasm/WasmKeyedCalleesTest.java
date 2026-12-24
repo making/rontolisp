@@ -354,60 +354,33 @@ class WasmKeyedCalleesTest {
 	}
 
 	@Test
-	void keysPastATablesSlotsStandInRunsAndAReaderChoosesByType() throws Exception {
-		// The same module with 20,000 ids in front of every key but 0..39: the table is
-		// the two runs of keys one behind the other and a slot that holds nothing, the
-		// slot read once in front of the call. The dispatcher of two arguments as a
-		// reader calls nothing through the table and still chooses its report by type.
-		int far = 20_000;
-		byte[] module = far(module(), far);
-		validate(module);
+	void aReaderChoosesByTypeAndKeysPastATableLeaveTheModule() throws Exception {
+		// The dispatcher of two arguments as a reader calls nothing through the table,
+		// whose slots are the other's keys alone, and still chooses its report by type.
+		byte[] module = module();
 
-		byte[] tabled = WasmKeyedCallees.table(module, new int[] { 3 }, new int[] { 4 }, upTo(far + KEYS));
+		byte[] tabled = WasmKeyedCallees.table(module, new int[] { 3 }, new int[] { 4 }, upTo(KEYS));
 
 		assertThat(tabled.length).isLessThan(module.length);
 		validate(tabled);
 		List<WasmSections.Section> sections = WasmSections.parseSections(tabled);
-		// keys 0..39, then 20,040 and 20,041, then the slot of every other key
-		assertThat(Objects.requireNonNull(WasmSections.find(sections, 4)).payload()).containsExactly(1, 0x70, 1,
-				RUN + 3, RUN + 3);
+		assertThat(Objects.requireNonNull(WasmSections.find(sections, 4)).payload()).containsExactly(1, 0x70, 1, KEYS,
+				KEYS);
 		byte[] element = Objects.requireNonNull(WasmSections.find(sections, 9)).payload();
 		assertThat(java.util.Arrays.copyOf(element, 6)).containsExactly(1, 0, Instruction.I32_CONST, 0, Instruction.END,
 				RUN + 2);
 		assertThat(java.util.Arrays.copyOfRange(element, 6, 6 + RUN)).containsOnly(0);
 		assertThat(java.util.Arrays.copyOfRange(element, 6 + RUN, element.length)).containsExactly(7, 8);
-		// Where no key outside the two runs is handed, the slot is one choice of two
-		// places: the slot of any other key is another key's.
-		BitSet held = upTo(RUN);
-		held.set(far + RUN, far + RUN + 2);
-		byte[] chosen = WasmKeyedCallees.table(module, new int[] { 3 }, new int[] { 4 }, held);
-		validate(chosen);
-		assertThat(selects(tabled)).isZero();
-		assertThat(selects(chosen)).isEqualTo(2);
 		for (String export : List.of("one", "two")) {
-			for (int key : new int[] { 0, RUN - 1, far + RUN, far + RUN + 1, far + RUN + 2, far + RUN + 3,
-					far + KEYS - 2 }) {
+			for (int key : new int[] { 0, RUN - 1, RUN, RUN + 1, RUN + 2, RUN + 3, KEYS - 2 }) {
 				@Nullable String answer = invoke(module, export, key, 5);
 				if (answer != null) {
 					assertThat(invoke(tabled, export, key, 5)).as("%s of key %d", export, key).isEqualTo(answer);
-					if (held.get(key)) {
-						assertThat(invoke(chosen, export, key, 5)).as("%s of key %d", export, key).isEqualTo(answer);
-					}
 				}
 			}
 		}
-	}
-
-	// The choices of a slot by one comparison.
-	private static int selects(byte[] module) {
-		int selects = 0;
-		for (int i = 0; i + 2 < module.length; i++) {
-			if (module[i] == Instruction.I32_LT_U && module[i + 1] == Instruction.SELECT
-					&& module[i + 2] == Instruction.SET_LOCAL) {
-				selects++;
-			}
-		}
-		return selects;
+		// The keys take 12,000 of a table's slots at the most.
+		assertThat(WasmKeyedCallees.table(module, new int[] { 3 }, new int[] { 4 }, upTo(12_001))).isSameAs(module);
 	}
 
 	@Test
@@ -608,55 +581,6 @@ class WasmKeyedCalleesTest {
 			labels[shapes + 1] = arms.size();
 		}
 		return dispatcher(arguments + 1, arms, labels, -1, handing);
-	}
-
-	// The module with the keys from 40 on moved up by `far`: each dispatcher's table
-	// over the key becomes a table over the first forty keys in a block of its own,
-	// which any other key leaves for a table over the others.
-	private static byte[] far(byte[] module, int far) {
-		List<WasmSections.Section> sections = WasmSections.parseSections(module);
-		List<byte[]> entries = new ArrayList<>(
-				WasmSections.parseCodeEntries(Objects.requireNonNull(WasmSections.find(sections, 10)).payload()));
-		for (int dispatcher : new int[] { 3, 4 }) {
-			byte[] entry = entries.get(dispatcher);
-			ByteArrayOutputStream out = new ByteArrayOutputStream();
-			WasmWriter w = new WasmWriter(out);
-			int table = 0;
-			while (entry[table] != Instruction.BR_TABLE) {
-				table++;
-			}
-			int keyLocal = entry[table - 1];
-			int labels = table + 2;
-			// block local.get $key br_table <the first keys' arm, one deeper> x 40 0
-			// end local.get $key i32.const far + 40 i32.sub br_table <the others>
-			out.write(entry, 0, table - 2);
-			w.write(Instruction.BLOCK, 0x40);
-			local(w, keyLocal);
-			w.write(Instruction.BR_TABLE, RUN);
-			for (int key = 0; key < RUN; key++) {
-				w.write(entry[labels + key] + 1);
-			}
-			w.write(0);
-			w.write(Instruction.END);
-			local(w, keyLocal);
-			w.write(Instruction.I32_CONST);
-			w.writeSignedLeb128(far + RUN);
-			w.write(Instruction.I32_SUB);
-			w.write(Instruction.BR_TABLE, KEYS - 1 - RUN);
-			out.write(entry, labels + RUN, entry.length - (labels + RUN));
-			entries.set(dispatcher, out.toByteArray());
-		}
-		ByteArrayOutputStream code = new ByteArrayOutputStream();
-		WasmSections.writeU(code, entries.size());
-		for (byte[] entry : entries) {
-			WasmSections.writeU(code, entry.length);
-			WasmSections.writeRaw(code, entry);
-		}
-		List<WasmSections.Section> rebuilt = new ArrayList<>();
-		for (WasmSections.Section s : sections) {
-			rebuilt.add(s.id() == 10 ? new WasmSections.Section(10, code.toByteArray()) : s);
-		}
-		return WasmSections.assemble(rebuilt);
 	}
 
 	private void validate(byte[] module) throws IOException, InterruptedException {
