@@ -908,16 +908,19 @@ public final class ClojureArms {
 		 * symbol, which no metadata can sit on -- which {@code meta}, {@code with-meta},
 		 * {@code symbol?} and the ident predicates, {@code name}, {@code namespace},
 		 * {@code symbol}, {@code keyword}, the printer, {@code str}, {@code =},
-		 * {@code compare}, the hashes, the structural keys (a map key or set member is
-		 * the bare symbol), a call, {@code ifn?}, {@code class}, {@code instance?}, a
-		 * protocol's dispatch and a {@code java:} member's argument read as its bare
-		 * symbol; the view is {@code case}'s dispatch value. Only a quote, a syntax-quote
-		 * template or a macro argument of {@code ^m sym}
-		 * ({@link ClojureCoreLowering#SYMBOL_WITH_META}), {@code with-meta} and
-		 * {@code vary-meta} of a symbol, and a read of {@code ^m sym} make one.
+		 * {@code compare}, the hashes, a call, {@code ifn?}, {@code class},
+		 * {@code instance?}, a protocol's dispatch and a {@code java:} member's argument
+		 * read as its bare symbol. It keys a map or a set as itself, which a lookup or a
+		 * store by its bare symbol or by another such symbol finds: a bare symbol key's
+		 * view, a literal one's too ({@link ClojureCollectionLowering#SYMBOL_KEY}),
+		 * answers the key its table holds for it. The other view is {@code case}'s
+		 * dispatch value. Only a quote, a syntax-quote template or a macro argument of
+		 * {@code ^m sym} ({@link ClojureCoreLowering#SYMBOL_WITH_META}),
+		 * {@code with-meta} and {@code vary-meta} of a symbol, and a read of
+		 * {@code ^m sym} make one.
 		 */
-		SYMBOL_META("symbol-meta", Set.of(ClojureCoreLowering.META_SYMBOL_P), Set.of(ClojureCoreLowering.SYMBOL_BARE),
-				Map.of(),
+		SYMBOL_META("symbol-meta", Set.of(ClojureCoreLowering.META_SYMBOL_P),
+				Set.of(ClojureCoreLowering.SYMBOL_BARE, ClojureCollectionLowering.SYMBOL_KEY), Map.of(),
 				Reads.with(ClojureCoreLowering.SYMBOL_WITH_META, "RONTOLISP::%CLOJURE-WITH-META",
 						"RONTOLISP::%CLOJURE-WITH-META-V", "RONTOLISP::%CLOJURE-VARY-META",
 						"RONTOLISP::%CLOJURE-VARY-META-V"),

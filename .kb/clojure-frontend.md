@@ -279,8 +279,8 @@ page lacks.
   (the interfaces the stub declares, "Record and deftype class values"). A core class's chain
   is the oracle's ("Class chains").
 - Metadata: `assoc` keeps it like the oracle (integrant's `build` relies on that for
-  `::origin`); a symbol takes none; the side table keeps every object for the program's
-  lifetime.
+  `::origin`); a symbol's is its wrapper, which keys a map or a set as itself ("Structural
+  keys"); the side table keeps every object for the program's lifetime.
 - Kept though the oracle refuses them: an unquoted vector libspec in a bare `require`; an odd
   trailing `cond` arm.
 - The page alone lists the rest, work items unless a section gives the reason: "Decimals"
@@ -595,6 +595,35 @@ are the `clojure.lisp` comment ("Structural keys").
   class to one bucket for the run (instaparse's message cache slowed run over run). Only
   functions: any other identity-compared value may be `equal` to another wrapper of it (a var's
   list).
+- **A symbol carrying metadata keys a table as itself** (`%clojure-symbol-keys`, the
+  `clojure.lisp` comment ahead of `%clojure-table-key`): a map or a set keeps the key it was
+  first handed, the oracle's rule, which a read, a store or a removal by the bare symbol or by
+  another wrapper finds. Not a representative: the first wrapper the program stored would hand
+  every later table its metadata -- a type hint of another function's local, or no
+  `::instruction` mark (core.async's state machine counts its slots by one). A bare symbol
+  finds the wrapper its table holds through the record of the wrappers some table took as a new
+  key, asked once one exists and only where the symbol itself misses. A literal symbol key is
+  the family's view (`ClojureCollectionLowering.KeyKind.SYMBOL`, `SYMBOL_KEY`), the symbol
+  itself in a program making no wrapper (`ClojureArms.Family.SYMBOL_META`), which so keeps its
+  bytes; a set literal of literals alone places them directly; `memoize` keys a wrapper as its
+  bare symbol; `compare` orders one (`%clojure-comparable-p`), so a sorted map takes it.
+  - Trap: the record keeps every wrapper stored as a new key, and a miss on its symbol probes
+    the table once per wrapper. A reader handing each occurrence fresh metadata (tools.reader's
+    positions) makes that a walk per lookup. Reading the table's own keys when they are fewer
+    bounds it at some 900 B of wasm in every program whose family is live (measured
+    2026-12-24: 1,654 B against 753 B over a symbol-keyed benchmark), so it is not made.
+  - Cost (2026-12-24, wasm P1 raw / gzip -9 / JVM class; the family is live through any
+    `with-meta`): `examples/clojure`'s `collections.clj` 486,914 -> 487,823 B (+909 / +256 /
+    +1,290), `macros.clj` 559,737 -> 560,728 (+991 / +259 / +3,840),
+    `bundled-namespaces.clj` 1,548,939 -> 1,549,845 (+906 / +300 / +1,416); `demo.clj`,
+    `state.clj`, `text.clj` and `java-interop.clj` byte-identical as wasm and as a class. In a
+    program holding such a key a symbol lookup pays the record's probe: 15 M symbol and
+    keyword lookups 4.2 s -> 7.2 s on wasm, 5.8 s -> 7.5 s on the JVM (user + sys; the same
+    program before any such key is stored: the bytes of before). Answering the value from one
+    call (an alias of `gethash`) would spare a hit the probe; not made.
+  - Pins: clojure-spec `a-symbol-carrying-metadata-reads-as-its-bare-symbol` (the oracle's
+    lines, four backends), `ClojureLoweringTest#aLiteralScalarKeySkipsTheStructuralKeyRuntime`,
+    `ClojureArmsTest#thePrintMetaFamilyAndTheSymbolMetaFamilyFoldTheirArmsInAProgramMakingNone`.
 - Untouched on purpose: hierarchy and protocol tables, `prefer-method`'s keys, record field
   reads.
 - Pins: clojure-spec `structural-keys-find-equal-collections`,
@@ -1188,9 +1217,12 @@ from outside (a `proxy` of `Compiler$ObjMethod`, `Compiler/LOCAL_ENV` & co., and
 - The files are riddley 0.2.2's documented behaviour (riddley is MIT; nothing copied).
   `riddley.compiler`'s locals are the lowering's locals in reach (`%clojure-local-env`,
   "Macros"), through the kernel namespace `rontolisp.internal.locals`. Deviations: the user
-  page; of them, a key's lost metadata ("Vars and metadata") is what manifold's `let-flow`
-  reads, and `walk-exprs`' `(eval x)` of a picked `(var x)` makes the program a JVM host
-  ("Lowering at run time"), refused on wasm.
+  page; of them, `walk-exprs`' `(eval x)` of a picked `(var x)` makes the program a JVM host
+  ("Lowering at run time"), refused on wasm. A local a walk registers keeps its symbol's
+  metadata as the key (what manifold's `let-flow` reads; measured 2026-12-24 against riddley
+  0.2.0: `{:marker true}`); a local of the surrounding code keys `&env` and `locals` bare,
+  where the oracle's key carries the binding symbol's `:tag` (`envValue` writes the name; the
+  hint is the local binding's class).
 - **The `&env` contract**: `&env`, `macroexpand-1`'s environment and
   `riddley.compiler/locals` are one value, `%clojure-local-env`, keyed by each local's symbol
   and valued by its local binding `(:C%LOCAL-BINDING sym class)`, written by
@@ -4699,7 +4731,8 @@ User-facing deviations of this section and the next: `doc/en/clojure/deviations.
   on it: a symbol carrying metadata is a wrapper `(:C%SYMBOL sym meta)`, which every verb taking a
   symbol reads as its bare symbol through an arm of `ClojureArms.Family.SYMBOL_META` (`=`'s before
   `equal` but past every kind that tells a wrapper apart, the printer's after the `print-meta`
-  clause). Any `with-meta`/`vary-meta` makes the family live; `:arglists` drops its parameters'
+  clause), and which keys a map or a set as itself ("Structural keys"). Any
+  `with-meta`/`vary-meta` makes the family live; `:arglists` drops its parameters'
   hints, so a hinted `defn` behind a `#'` makes no wrapper. Pins: clojure-spec
   `a-symbol-carrying-metadata-reads-as-its-bare-symbol`,
   `ClojureArmsTest#thePrintMetaFamilyAndTheSymbolMetaFamily...`.

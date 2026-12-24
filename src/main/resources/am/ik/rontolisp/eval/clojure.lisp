@@ -4641,31 +4641,97 @@
         other
         k)))
 
+;; A symbol carrying metadata keys a table as itself, like the oracle's, whose map
+;; or set keeps the key object it was first handed: a bare symbol and every
+;; wrapper of it are = and each a key no equal table finds by another, so a table
+;; holds at most one of them and a lookup or a store by any of them reads the one
+;; it holds. %clojure-symbol-keys records, per bare symbol, the wrappers some
+;; table took as a new key (newest first; a wrapper itself keys the table too, so
+;; one is recorded once): what a table may hold where its bare symbol misses.
+;; Arms and a view of the symbol-meta family (clojure/ClojureArms): a program
+;; making no such symbol stores and reads a symbol key as before.
+
+(defvar rontolisp::%clojure-symbol-keys
+  (make-hash-table :test 'equal)
+  "The symbols carrying metadata that key a table: an equal table from a bare
+   symbol to the list of the wrappers of it some table took as a new key, and
+   from each such wrapper to T; read and written under %clojure-key-guard.")
+
+(defvar rontolisp::%clojure-symbol-keyed
+  nil
+  "T once a table took a symbol carrying metadata as a key.")
+
+(defun rontolisp::%clojure-symbol-table-key (sym k table)
+  "The key TABLE holds for the bare symbol SYM: SYM itself, else the recorded
+   symbol carrying metadata over SYM that TABLE holds, else K, which then
+   misses."
+  (if (eq (gethash sym table rontolisp::%clojure-symbol-keys)
+          rontolisp::%clojure-symbol-keys)
+      (let ((recorded
+             (rontolisp:with-mutex (rontolisp::%clojure-key-guard)
+               (gethash sym rontolisp::%clojure-symbol-keys))))
+        (or (rontolisp::%clojure-held-key recorded table) k))
+      sym))
+
+(defun rontolisp::%clojure-symbol-store-key (w table)
+  "The key to store the symbol carrying metadata W under in TABLE: the symbol
+   = to it that TABLE already holds (its value is replaced, its key kept, like
+   the oracle), else W itself, recorded as a key of its bare symbol (once: W
+   keys the record too)."
+  (let* ((sym (car (cdr w)))
+         (key (rontolisp::%clojure-symbol-table-key sym w table)))
+    (if (eq key w)
+        (rontolisp:with-mutex (rontolisp::%clojure-key-guard)
+          (setq rontolisp::%clojure-symbol-keyed t)
+          (if (not (gethash w rontolisp::%clojure-symbol-keys))
+              (progn
+                (setf (gethash w rontolisp::%clojure-symbol-keys) t)
+                (setf (gethash sym rontolisp::%clojure-symbol-keys)
+                 (cons w (gethash sym rontolisp::%clojure-symbol-keys)))))))
+    key))
+
+;; The key TABLE holds for K when K is a bare symbol some table took a symbol
+;; carrying metadata as a key for, else K: what a key of no other kind is read
+;; and stored under, and a literal symbol key's view
+;; (clojure/ClojureCollectionLowering), where a lowered site places any other
+;; literal scalar directly. A view of the symbol-meta family, K in a program
+;; making no symbol carrying metadata.
+(defun rontolisp::%clojure-symbol-key (k table)
+  (if (and rontolisp::%clojure-symbol-keyed (symbolp k)
+           (rontolisp:with-mutex (rontolisp::%clojure-key-guard)
+             (gethash k rontolisp::%clojure-symbol-keys)))
+      (rontolisp::%clojure-symbol-table-key k k table)
+      k))
+
 (defun rontolisp::%clojure-table-key (k table)
   "The key TABLE holds K under: when K is structural, the representative = to
-   it that TABLE holds; the float zero TABLE holds when K is the other one; a
-   symbol carrying metadata its bare symbol; otherwise (or when TABLE holds
-   none) K itself, which then misses like any absent key."
-  (cond ((rontolisp::%clojure-meta-symbol-p k) (car (cdr k)))
+   it that TABLE holds; the float zero TABLE holds when K is the other one; for
+   a symbol carrying metadata, or a bare symbol some table holds under one, the
+   symbol = to it that TABLE holds (%clojure-symbol-table-key,
+   %clojure-symbol-key); otherwise (or when TABLE holds none) K itself, which
+   then misses like any absent key."
+  (cond ((rontolisp::%clojure-meta-symbol-p k)
+         (rontolisp::%clojure-symbol-table-key (car (cdr k)) k table))
         ((rontolisp::%clojure-structural-key-p k)
          (or (rontolisp::%clojure-held-key (rontolisp::%clojure-key-class k nil)
                                            table) k))
         ((and (floatp k) (= k 0.0)) (rontolisp::%clojure-zero-key k table))
-        (t k)))
+        (t (rontolisp::%clojure-symbol-key k table))))
 
 (defun rontolisp::%clojure-store-key (k table)
   "The key to store K under in TABLE: when K is structural, the representative
    = to it that TABLE already holds (its value is replaced, its key kept, like
    the oracle), else the representative of K's own kind, else K, which becomes
-   that representative; a float zero is the one TABLE holds (the other zero), a
-   symbol carrying metadata its bare symbol (its metadata stays behind), any
-   other K is itself."
+   that representative; a float zero is the one TABLE holds (the other zero); a
+   symbol carrying metadata, or a bare symbol some table holds under one, is
+   the symbol = to it that TABLE already holds, else itself
+   (%clojure-symbol-store-key, %clojure-symbol-key); any other K is itself."
   (if (rontolisp::%clojure-meta-symbol-p k)
-      (car (cdr k))
+      (rontolisp::%clojure-symbol-store-key k table)
       (if (not (rontolisp::%clojure-structural-key-p k))
           (if (and (floatp k) (= k 0.0))
               (rontolisp::%clojure-zero-key k table)
-              k)
+              (rontolisp::%clojure-symbol-key k table))
           (let* ((class (rontolisp::%clojure-key-class k t))
                  (held (rontolisp::%clojure-held-key class table)))
             (if held
@@ -4821,17 +4887,21 @@
 
 (defun rontolisp::%clojure-memo-key (args)
   "The argument list ARGS as a memoize table key: ARGS itself unless an
-   argument is structural, else a fresh list with each structural argument
-   replaced by its class's first representative, so = argument lists are equal
+   argument is structural or a symbol carrying metadata, else a fresh list
+   with each structural argument replaced by its class's first representative
+   and each such symbol by its bare symbol, so = argument lists are equal
    lists."
   (let ((structural nil))
     (dolist (x args)
-      (if (rontolisp::%clojure-structural-key-p x) (setq structural t)))
+      (if (or (rontolisp::%clojure-structural-key-p x)
+              (rontolisp::%clojure-meta-symbol-p x))
+          (setq structural t)))
     (if structural
         (mapcar (lambda (x)
-                  (if (rontolisp::%clojure-structural-key-p x)
-                      (car (rontolisp::%clojure-key-class x t))
-                      x)) args)
+                  (cond ((rontolisp::%clojure-meta-symbol-p x) (car (cdr x)))
+                        ((rontolisp::%clojure-structural-key-p x)
+                         (car (rontolisp::%clojure-key-class x t)))
+                        (t x))) args)
         args)))
 
 (defun rontolisp::%clojure-call (f args)
@@ -4908,12 +4978,18 @@
 
 (defun rontolisp::%clojure-call-keyword (k coll dflt)
   "The keyword or symbol K read through COLL: sets answer the member, maps the
-   value, records their entry table, anything else the default (neither indexes
-   a vector or a string)."
-  (cond ((rontolisp::%clojure-set-p coll) (gethash k (car (cdr coll)) dflt))
+   value, records their entry table -- each under the key it holds for a symbol
+   (%clojure-symbol-key) --, anything else the default (neither indexes a
+   vector or a string)."
+  (cond ((rontolisp::%clojure-set-p coll)
+         (gethash (rontolisp::%clojure-symbol-key k (car (cdr coll)))
+                  (car (cdr coll)) dflt))
         ((rontolisp::%clojure-record-p coll)
-         (gethash k (car (cdr (cdr (cdr coll)))) dflt))
-        ((hash-table-p coll) (gethash k coll dflt))
+         (gethash
+          (rontolisp::%clojure-symbol-key k (car (cdr (cdr (cdr coll)))))
+          (car (cdr (cdr (cdr coll)))) dflt))
+        ((hash-table-p coll)
+         (gethash (rontolisp::%clojure-symbol-key k coll) coll dflt))
         ((rontolisp::%clojure-sorted-p coll)
          (rontolisp::%clojure-sorted-get coll k dflt))
         ((rontolisp::%clojure-reader-value-p coll)
@@ -10145,12 +10221,13 @@
 
 (defun rontolisp::%clojure-comparable-p (x)
   "Whether X is a value compare orders: nil, a number, a string, a character, a
-   boolean, a keyword, a symbol or a vector -- the oracle's nil, Number or
-   Comparable."
+   boolean, a keyword, a symbol (one carrying metadata too) or a vector -- the
+   oracle's nil, Number or Comparable."
   (or (symbolp x) (numberp x) (stringp x) (characterp x)
       (rontolisp::%clojure-keyword-p x) (and (vectorp x) (not (stringp x)))
       (rontolisp::%clojure-bd-p x) (rontolisp::%clojure-instant-p x)
       (rontolisp::%clojure-uuid-p x) (rontolisp::%clojure-icomparable-p x)
+      (rontolisp::%clojure-meta-symbol-p x)
       (rontolisp::%clojure-host-object-p x "java.lang.Comparable")))
 
 (defun rontolisp::%clojure-comparator-p (x)
@@ -13677,15 +13754,16 @@
 ;; of ^m sym, and a macro argument or template carrying reader metadata. Every
 ;; verb taking a symbol reads a wrapper as its bare symbol (= and the hashes
 ;; too, so it is = to the bare symbol and to every other wrapper of it, while
-;; identical? tells them apart, like the oracle's), and a map key or set member
-;; is stored as the bare symbol. Each such reading is an arm of the symbol-meta
+;; identical? tells them apart, like the oracle's), and a map or a set keeps the
+;; wrapper it was first handed as a key or a member ("Structural keys",
+;; %clojure-symbol-keys). Each such reading is an arm of the symbol-meta
 ;; family (clojure/ClojureArms), whose producers are what makes a wrapper, so a
 ;; program making none compiles as before it existed.
 ;;
 ;; Deliberate non-goals, each a documented deviation (.kb/clojure-frontend.md): a
 ;; derived value (conj, dissoc, ...) starts without metadata where the oracle
-;; carries it over; a symbol keys a map or set without its metadata; the table
-;; keeps every object it was handed for the program's lifetime.
+;; carries it over; the table keeps every object it was handed for the
+;; program's lifetime.
 
 (defvar rontolisp::%clojure-meta-guard (rontolisp:make-mutex))
 

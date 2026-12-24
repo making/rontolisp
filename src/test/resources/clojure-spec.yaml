@@ -5978,9 +5978,12 @@ cases:
     # with-meta of a symbol answers a fresh symbol carrying the metadata, the bare
     # symbol keeping none: = and the hashes ignore it while identical? tells them
     # apart, and the symbol verbs, a map or set lookup, case, a call, compare and
-    # the printer read it as its symbol, *print-meta* writing it ahead. Oracle-
-    # identical (clj 1.12.6, 2026-10-29). Not pinned: a symbol keying a map or set
-    # keeps no metadata there.
+    # the printer read it as its symbol, *print-meta* writing it ahead. It keys a
+    # map or a set as itself: the table keeps the key it was first handed, which
+    # a read, a store or a removal by the bare symbol (a literal one too) or by
+    # another such symbol finds, and memoize takes them as one argument. The y
+    # line keys three tables by three such symbols of one name. Oracle-identical
+    # (clj 1.12.6, 2026-12-24).
     source: |
       (def smb (with-meta 'x {:a 1}))
       (prn (meta smb) (meta 'x) (identical? 'x smb) (= 'x smb) (= smb (with-meta 'x {:b 2})) (= (hash 'x) (hash smb)))
@@ -5989,6 +5992,12 @@ cases:
       (prn (case smb x :matched :no) (compare (with-meta 'b {:a 1}) 'a) (sort [(with-meta 'c {}) 'a (with-meta 'b {:z 1})]) (instance? clojure.lang.Symbol smb))
       (prn (meta (vary-meta smb assoc :b 2)) (meta (with-meta smb nil)) (meta (with-meta (with-meta 'q {:a 1}) {:b 2})))
       (binding [*print-meta* true] (prn smb '[^:k z] (str smb)))
+      (def smk (with-meta 'x {:b 2}))
+      (prn (meta (first (keys (assoc {} smb 1)))) (meta (first (keys (assoc {smb 1} 'x 2)))) (meta (first (keys (assoc {'x 1} smb 2)))) (meta (first (conj #{} smb))) (meta (first (conj #{'x} smb))) (map meta (distinct [smb 'x])))
+      (prn (get {smb 1} 'x) ('x {smb 2}) (smk {smb 3}) (contains? #{smb} smk) (meta (key (find {smb 1} smk))) (dissoc {smb 1} 'x) (disj #{smb} smk) (let [{:syms [x]} {smb 4}] x))
+      (prn (meta (first (keys (merge {smb 1} {'x 2})))) (meta (first (keys (select-keys {smb 1} ['x])))) (meta (first (keys (update {smb 1} 'x inc)))) (= {smb 1} {'x 1}) (= (hash #{smb}) (hash #{'x})) (meta (first (keys (sorted-map smb 1)))))
+      (def smt (mapv (fn [i] {(with-meta 'y {:i i}) i}) (range 3)))
+      (prn (map (fn [t] (get t 'y)) smt) (map (fn [t] (meta (key (find t 'y)))) smt) (get {:only 1} 'y) (let [mf (memoize (fn [s] (meta s)))] [(mf smb) (mf 'x)]))
     expected: |
       {:a 1} nil false true true true
       true true true "x" "a" "x" "x" :x true
@@ -5996,6 +6005,10 @@ cases:
       :matched 1 (a b c) true
       {:a 1, :b 2} nil {:b 2}
       ^{:a 1} x [^{:k true} z] "x"
+      {:a 1} {:a 1} nil {:a 1} nil ({:a 1})
+      1 2 3 true {:a 1} {} #{} 4
+      {:a 1} {:a 1} {:a 1} true true {:a 1}
+      (0 1 2) ({:i 0} {:i 1} {:i 2}) nil [{:a 1} {:a 1}]
   - name: defstruct-struct-and-struct-map
     # A defstruct holds its key vector; struct pairs keys with values (missing
     # values are nil, too many signal), struct-map seeds the same keys. Only
