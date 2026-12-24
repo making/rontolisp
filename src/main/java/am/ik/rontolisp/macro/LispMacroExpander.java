@@ -36151,13 +36151,7 @@ public final class LispMacroExpander {
 		int priorRequired = prior == null ? -1 : prior.paramNames().size();
 		String generic = registerDefgeneric(defgeneric, closRegistry, methodDefuns, nested);
 		if (prior != null && prior.paramNames().size() != priorRequired) {
-			// The interpreter redefines the generic in place (CLHS defgeneric); a
-			// compiled program has ONE dispatcher per generic, whose lambda list
-			// cannot be both.
-			throw new UnsupportedOperationException(
-					LispNames.DEFGENERIC + " " + ClosRegistry.functionNameForReport(generic)
-							+ ": redefining a generic function with a different number of required parameters"
-							+ " is supported by the interpreter only");
+			closRegistry.arityChanged(prior, defgeneric);
 		}
 		return generic;
 	}

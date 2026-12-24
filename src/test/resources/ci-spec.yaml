@@ -13892,6 +13892,15 @@ cases:
       (print (handler-case (pord-i 1) (error () :none)))
       (defmethod pord-i ((x integer)) :plain)
       (print (pord-i 1))
+      ;; one giving another number of required parameters, the first having had no call
+      (defgeneric pord-w (x) (:method (x) (list :one x)))
+      (defgeneric pord-w (x y) (:method (x y) (list x y)))
+      (print (pord-w 1 2))
+      (defmethod pord-w ((x integer) y) (list :int (call-next-method)))
+      (print (pord-w 1 2))
+      (print (progn (defgeneric pord-x (x y) (:method (x y) (list x y)))
+                    (defgeneric pord-x (x) (:method (x) (list :one x)))
+                    (pord-x 1)))
       (print :pord-under-a-let)
       (defmethod pord-t ((x integer)) :top)
       (print (pord-t 1))
@@ -13989,6 +13998,9 @@ cases:
       :INLINE
       :NONE
       :PLAIN
+      (1 2)
+      (:INT (1 2))
+      (:ONE 1)
       :PORD-UNDER-A-LET
       :TOP
       :NESTED
