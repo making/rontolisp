@@ -191,6 +191,27 @@ public final class LispInstance implements LispVal {
 		return render(false);
 	}
 
+	// Whether this is a class of one of the standard metaclasses, holding its name: what
+	// find-class answers for the name. A class of a program's own metaclass is not told
+	// here, where no registry says what its class descends from.
+	private boolean isNamedClass() {
+		String metaclass = this.layout.printName();
+		return this.layout.kind() == LispLayout.Kind.CLASS && this.slots.length > 0
+				&& (this.slots[0] instanceof LispSymbol || this.slots[0] instanceof LispTrue)
+				&& (ClosRegistry.STANDARD_CLASS_NAME.equals(metaclass)
+						|| ClosRegistry.BUILT_IN_CLASS_NAME.equals(metaclass) || "STRUCTURE-CLASS".equals(metaclass));
+	}
+
+	// A class name spelled to read as itself whatever package is current: a bare name is
+	// cl's or cl-user's, and cl-user reads both.
+	private static String nameReadAnywhere(LispVal name) {
+		if (!(name instanceof LispSymbol symbol)) {
+			return LispNames.CL_PKG + ":T";
+		}
+		return symbol.qualifiedName() == null && !symbol.isKeyword() && !symbol.name().startsWith("#:")
+				? LispNames.CL_USER_PKG + "::" + symbol.print() : symbol.print();
+	}
+
 	/**
 	 * Renders the instance in {@code #S(NAME :SLOT value ...)} or
 	 * {@code #<NAME :SLOT value ...>} syntax. The {@code #S}/{@code #<} frame and the
@@ -214,6 +235,12 @@ public final class LispInstance implements LispVal {
 		// both compiled backends.
 		if (this.layout.kind() == LispLayout.Kind.OPAQUE) {
 			return "#<" + this.layout.printName() + ">";
+		}
+		// A class object in a program printed to be read back (RenderCycleGuard.readBack)
+		// is the read-time evaluation that answers it: a specializer written
+		// #.(class-of 1) holds the class, and its #<BUILT-IN-CLASS ...> reads on no path.
+		if (escape && RenderCycleGuard.readingBack() && isNamedClass()) {
+			return "#.(CL:FIND-CLASS '" + nameReadAnywhere(this.slots[0]) + ")";
 		}
 		// The cycle guard (RenderCycleGuard, shared with the cons and array renderers):
 		// an instance whose slots reach back to an instance still being rendered would

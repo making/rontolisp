@@ -403,7 +403,7 @@ hash is deliberately absent (`.kb/emitted-output-determinism.md`).
 ## `with-hash-table-iterator`
 A MACRO, like `with-package-iterator`: the name is bound by `flet` to a local FUNCTION, not CL's
 `macrolet`, so the iterator can be passed as a value. It lowers to a `let` over a SNAPSHOT alist plus
-an `flet` answering `(values t key value)` / `(values nil nil nil)` -- the snapshot avoids a
+an `flet` answering `(values t key value)`, then the one value nil -- the snapshot avoids a
 per-backend cursor. An entry added or removed DURING the walk is not seen. The walk is NEWEST first,
 unlike `maphash`'s insertion order, so the page keeps "the order is unspecified" and no case pins it.
 Internal variables are named after the ITERATOR (`__whti_<name>`), not gensyms, so nesting shadows as

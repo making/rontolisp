@@ -614,7 +614,6 @@ final class WasmJsonRuntimeBuilder {
 			}
 			else {
 				this.a.i32(0).arrayNewDefault(ARR).set(this.elements);
-				this.a.i32(0).set(this.n);
 				newVector();
 			}
 			this.a.br("after");
@@ -648,16 +647,9 @@ final class WasmJsonRuntimeBuilder {
 			inc(this.p, word.length());
 		}
 
-		// A cell over the general array header of a simple vector of n elements.
+		// x = a simple vector of the elements.
 		private void newVector() {
-			this.a.get(this.n).i31().arrayNewFixed(ARR, 1);
-			this.a.refNull().refNull().i32(0).i31();
-			WasmEmitHelper.emitNewCons(this.a.w, this.flags.identityHash());
-			WasmEmitHelper.emitNewCons(this.a.w, this.flags.identityHash());
-			this.a.get(this.elements);
-			WasmEmitHelper.emitNewCons(this.a.w, this.flags.identityHash());
-			WasmEmitHelper.emitNewCons(this.a.w, this.flags.identityHash());
-			WasmEmitHelper.emitNewArrayCell(this.a.w, this.flags.identityHash());
+			this.a.get(this.elements).call(WasmLispCompiler.FUNC_BULK_BASE + WasmBulkRuntimeBuilder.VEC_OF);
 			this.a.set(this.x);
 		}
 

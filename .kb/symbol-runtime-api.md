@@ -100,7 +100,9 @@ identity.
   cl-user arm keeps the 1-arg lowering: a computed designator naming cl-user answers a fresh name
   `:external`, and a literal `(find-symbol "car")` would stop folding to NIL (ci-spec
   `mv-producer-function-return` / `symbol-runtime-api`). Why only the user program: the
-  implementation's own Lisp uses 1-arg `intern` on CANONICAL spellings (`"PKG::MEMBER"`). Still
+  implementation's own Lisp uses 1-arg `intern` on CANONICAL spellings (`"PKG::MEMBER"`); a call
+  over `(%home-spelling text)` is that verbatim one wherever it stands and is left, which is
+  how a library definition read back from a dump keeps it (`.kb/ir-dump.md`). Still
   package-blind: a designator the pass cannot see (`(symbol-function 'intern)`, a symbol in a
   variable) and `eval`'d code. Pinned by ci-spec
   `intern-of-an-internal-name-is-the-read-symbol` (SBCL-checked). The runtime READ homes tokens the
@@ -537,9 +539,9 @@ shared with `intern`). Every shipped-library probe of an optional package alread
 The optional-system probe is `(and (find-package p) (find-symbol n p))`.
 - **A computed-designator site is one call to the `%symbol-in-package` prelude defun** (its body IS
   `computedGuardedSpelling`, so they cannot drift); a site the selection cannot see keeps the inline
-  form. Why: inline, the guard's baked table is a quoted constant built at EACH site, and
-  `JvmLispCompilerTest#compileAndRunRuntimePackageMemberTable`'s many-site method crossed the 64 KB
-  method limit. The guard's `find-package` is one call to `%find-package` (`.kb/packages.md`).
+  form. Why: inline, the guard's baked table is a quoted constant built at EACH site, and a many-site
+  method (`LonePackageOperationFixture`'s member table) crossed the 64 KB method limit. The guard's
+  `find-package` is one call to `%find-package` (`.kb/packages.md`).
 
 Tests: the *Fmakunbound* / *FindPackage* / *FindSymbol* groups in the three backend tests
 (`findSymbolInAMissingPackage*` for the signal), ci-spec `runtime-package-symbol-ops`,

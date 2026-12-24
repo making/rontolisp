@@ -18,8 +18,14 @@ javac -cp CLASSES -d WORK/driver TolerantRun.java DriverAccess.java
 cp WORK/dump.lisp WORK/rerun/
 (cd WORK/rerun && java -Xmx6g -cp ../driver:CLASSES am.ik.rontolisp.cli.TolerantRun --std dump.lisp alpha beta > ../rerun.out 2> ../rerun.err)
 python3 cmp.py WORK/direct.out WORK/rerun.out list                         # the cases whose output differs
+python3 casediff.py WORK/direct.out WORK/rerun.out INDEX...                # what differs in them
 grep -c '@@ERR' WORK/rerun.err                                             # the failing forms
 ```
+
+The dump with its `#+rontolisp-interpreter` lines dropped and its `#-rontolisp-interpreter`
+guards taken off is the compile's IR: compared with an earlier build's, it shows what a change
+did to the forms a compile reads (`grep -v '^#+rontolisp-interpreter ' dump.lisp | sed
+'s/^#-rontolisp-interpreter //'`).
 
 `TolerantRun` goes on after a failing form, which the CLI does not: the first one ends a
 real run. It evaluates a form at a time, so a definition later in the file is not read

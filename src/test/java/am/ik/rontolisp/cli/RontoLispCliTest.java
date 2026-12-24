@@ -2330,10 +2330,13 @@ class RontoLispCliTest {
 		// splice put ahead of them.
 		List<String> lines = dump.lines().toList();
 		assertThat(lines.get(0)).startsWith("(DEFUN CL::%STRING-COMPARE ");
-		assertThat(lines.get(lines.size() - 9)).startsWith("(DEFUN STRING< ");
+		assertThat(lines.get(lines.size() - 10)).startsWith("(DEFUN STRING< ");
+		// The macro's definition is the interpreter's alone, where it stood: a compile
+		// consumed it.
+		assertThat(lines.get(lines.size() - 9)).isEqualTo("#+rontolisp-interpreter (DEFMACRO INC (V) (LIST '+ V 1))");
 		assertThat(lines.get(lines.size() - 8)).startsWith("(DEFUN CLASSIFY ");
 		// The macro call site is gone, expanded to the core-form call.
-		assertThat(dump).contains("(PRINT (+ 41 1))").doesNotContain("INC");
+		assertThat(dump).contains("(PRINT (+ 41 1))").doesNotContain("(INC ");
 		assertThat(dump.lines().filter((line) -> line.contains("DEEP"))).hasSize(2)
 			.noneMatch((line) -> line.contains("#"));
 		assertThat(dump).contains("#.(CL:CONCATENATE 'CL:STRING \"a\\\\\" (CL:STRING #\\U+D800) \"b\")")
@@ -2412,13 +2415,21 @@ class RontoLispCliTest {
 				(defpackage :a99own (:use :cl))
 				(in-package :a99own)
 				(defun %string-compare (a b c d e f g) (declare (ignore b c d e f g)) (list :mine a))
-				(print (list (%string-compare 1 2 3 4 5 6 7) (string< "abc" "abd")))
+				(define-condition a99oc (error) ())
+				(print (list (%string-compare 1 2 3 4 5 6 7) (string< "abc" "abd") (type-of (make-condition 'a99oc))))
 				(in-package :cl-user)
 				(print (string< "a" "b"))
 				""";
 		String internalDump = runCli("", "-e", internal, "--dump-ir");
 		assertThat(internalDump).contains("(DEFUN CL::%STRING-COMPARE (SA ").contains("\n(DEFUN %STRING-COMPARE (A B ");
-		assertThat(runCli("", "-e", internalDump)).isEqualTo(runCli("", "-e", internal)).contains("((:MINE 1) 2)");
+		assertThat(runCli("", "-e", internalDump)).isEqualTo(runCli("", "-e", internal))
+			.contains("((:MINE 1) 2 A99OC)");
+		// The library's type-of interns the spelling it computes verbatim, whatever
+		// package is current (%home-spelling). A compile reading the dump leaves that
+		// call as it is, where a one-argument intern of its program reads *package*:
+		// read so, the type came back a symbol of the current package named
+		// |A99OWN::A99OC|.
+		assertThat(runCli("", "-e", internalDump, "--dump-ir")).contains("(INTERN (%HOME-SPELLING (SUBSEQ S 7)))");
 		// What the dump writes into a form is spelled for the package the form is read
 		// back in. In one that does not use cl, or shadows a name of it, a lowering's
 		// IF and a nil the source spelled cl:nil would be the package's own symbols:
@@ -2427,7 +2438,9 @@ class RontoLispCliTest {
 		// package, or it prints as the reader's abbreviation. In a package that reads
 		// cl's names the lowering stands, and an internal name it quotes ('%readtable
 		// under with-standard-io-syntax) prints cl:: qualified, the instance type and
-		// not the package's symbol.
+		// not the package's symbol. A cl-user symbol whose name has no bare spelling
+		// (the empty name, a name holding a colon) prints as a bare one does, and is
+		// spelled with its package there: bare, it read back as the package's own.
 		String sections = """
 				(defpackage :a99nocl (:use))
 				(in-package :a99nocl)
@@ -2438,6 +2451,7 @@ class RontoLispCliTest {
 				(defpackage :a99io (:use :cl))
 				(in-package :a99io)
 				(print (with-standard-io-syntax (prin1-to-string (when t 'cl:car))))
+				(print (list 'cl-user::|| 'cl-user::|a:b|))
 				(in-package :cl-user)
 				(defpackage :a99sh (:use :cl) (:shadow #:if))
 				(in-package :a99sh)
@@ -2447,14 +2461,102 @@ class RontoLispCliTest {
 				(print (when 6 7))
 				""";
 		String sectionsRan = runCli("", "-e", sections);
-		assertThat(sectionsRan).contains("(1 COMMON-LISP:NIL (A 1) :Y)").contains("((:MINE 1) 3 5)");
+		assertThat(sectionsRan).contains("(1 COMMON-LISP:NIL (A 1) :Y)")
+			.contains("((:MINE 1) 3 5)")
+			.contains("(COMMON-LISP-USER::|| COMMON-LISP-USER::|a:b|)");
 		String sectionsDump = runCli("", "-e", sections, "--dump-ir");
 		assertThat(sectionsDump).contains("(CL:LIST X CL:NIL (CL:LIST 'A X) (CL:IF (CL:AND X CL:T) :Y :N))")
 			.contains("(CL:LET ((A99NOCL::QUOTE 6)) QUOTE)")
 			.contains("(%OBJ-NEW 'CL::%READTABLE ")
+			.contains("(PRINT (LIST 'COMMON-LISP-USER::|| 'COMMON-LISP-USER::|a:b|))")
 			.contains("(PRINT (LIST (IF 1) (WHEN 2 3) (CL:IF CL:NIL 4 5)))")
 			.contains("(PRINT (IF 6 7 NIL))");
 		assertThat(runCli("", "-e", sectionsDump)).isEqualTo(sectionsRan);
+		// What the macro pass consumes -- a defmacro, at the top level or below it, a
+		// compiler macro, a (setf macro-function), a parameterized deftype, folded for
+		// the compilers -- prints where it stood behind #+rontolisp-interpreter: a
+		// compiled program asks tables the pass appends, the interpreter the macros it
+		// holds as it runs, so the tables and the spliced reflection over them are the
+		// compiled backends' alone, a run-time write of a macro function with them. The
+		// dump then answers there what the source answers: macro-function, a macro's own
+		// function, compile of a macro's name, a compound type, and the one function per
+		// operator fdefinition and symbol-function share. A method combination, which
+		// the pass runs and a backend takes a function of, stays its definition: no
+		// print spells the function. A class object a read-time evaluation put in a
+		// form prints as the evaluation that answers it.
+		String macros = """
+				(defpackage :a99mp (:use :cl))
+				(defmacro a99m (x) `(list :m ,x))
+				(define-compiler-macro a99sq (&whole form x) (if (numberp x) (* x x) form))
+				(defun a99sq (x) (* x x))
+				(deftype a99range (n) `(integer 0 ,n))
+				(setf (macro-function 'a99alias) (macro-function 'a99m))
+				(in-package :a99mp)
+				(defmacro twice (x) `(progn ,x ,x))
+				(in-package :cl-user)
+				(defun a99nested () (list (defmacro a99inner (x) `(list ,x)) (and (macro-function 'a99inner) t)))
+				(defun a99install (name value) (setf (macro-function name) value))
+				(a99install 'a99written (lambda (form env) (declare (ignore env)) (cons 'list (cdr form))))
+				(define-method-combination a99comb () ((methods *))
+				  `(list ,@(mapcar (lambda (m) `(call-method ,m)) methods)))
+				(defgeneric a99g (x) (:method-combination a99comb))
+				(defmethod a99g ((x integer)) :int)
+				(defmethod a99g ((x number)) :num)
+				(defgeneric a99meta (x))
+				(defmethod a99meta ((n #.(class-of 1))) (list :integer n))
+				(defmethod a99meta (x) :other)
+				(print (list (a99m 1) (a99alias 2) (and (macro-function 'a99m) t) (a99sq 3)
+				             (and (compiler-macro-function 'a99sq) t) (and (macro-function 'a99mp::twice) t)))
+				(print (list (funcall (macro-function 'a99alias) '(a99alias 4) nil) (multiple-value-list (compile 'a99m))
+				             (macroexpand-1 (list 'a99mp::twice 5)) (macroexpand-1 (list 'a99written 6))))
+				(print (list (typep 3 '(a99range 5)) (typep 9 '(a99range 5)) (a99nested)
+				             (eq (fdefinition 'unless) (symbol-function (intern "UNLESS"))) (a99g 1)
+				             (a99meta 7) (a99meta "s")))
+				""";
+		String macrosRan = runCli("", "-e", macros);
+		assertThat(macrosRan).isEqualTo("""
+				((:M 1) (:M 2) T 9 T T)
+				((LIST :M 4) (A99M NIL NIL) (PROGN 5 5) (LIST 6))
+				(T NIL (A99INNER T) T (:INT :NUM) (:INTEGER 7) :OTHER)
+				""");
+		String macrosDump = runCli("", "-e", macros, "--dump-ir");
+		assertThat(macrosDump).contains("\n#+rontolisp-interpreter (DEFMACRO A99M (X) (LIST 'LIST ':M X))\n")
+			.contains("\n#+rontolisp-interpreter (DEFINE-COMPILER-MACRO A99SQ (&WHOLE FORM X) ")
+			// the folded definition for the compilers, then the one that stands where
+			// the forms are read in order
+			.contains("\n(DEFTYPE A99RANGE NIL '(INTEGER 0 *))\n"
+					+ "#+rontolisp-interpreter (DEFTYPE A99RANGE (N) (LIST 'INTEGER 0 N))\n")
+			.contains("\n#+rontolisp-interpreter (SETF (MACRO-FUNCTION 'A99ALIAS) (MACRO-FUNCTION 'A99M))\n")
+			.contains("\n(IN-PACKAGE :A99MP)\n#+rontolisp-interpreter (DEFMACRO TWICE (X) (LIST 'PROGN X X))\n")
+			.contains("\n#+rontolisp-interpreter (DEFMACRO A99INNER (X) (LIST 'LIST X))\n(DEFUN A99NESTED ")
+			.contains("\n#-rontolisp-interpreter (DEFUN MACRO-FUNCTION (SYMBOL &OPTIONAL ENVIRONMENT) ")
+			.contains("\n#-rontolisp-interpreter (DEFUN MACROEXPAND-1 (FORM &OPTIONAL ENVIRONMENT) ")
+			.contains("\n#-rontolisp-interpreter (DEFUN COMPILER-MACRO-FUNCTION (NAME &OPTIONAL ENVIRONMENT) ")
+			.contains("\n#-rontolisp-interpreter (DEFUN CL::%SET-MACRO-FUNCTION ")
+			.contains("\n#-rontolisp-interpreter (DEFUN CL::%OPERATOR-FUNCTION ")
+			.contains("\n(DEFINE-METHOD-COMBINATION A99COMB NIL ((METHODS *)) ")
+			.doesNotContain("%DEFINE-METHOD-COMBINATION")
+			.contains("\n(DEFMETHOD A99META ((N #.(CL:FIND-CLASS 'CL-USER::INTEGER))) (LIST :INTEGER N))\n");
+		assertThat(runCli("", "-e", macrosDump)).isEqualTo(macrosRan);
+		// A compile reads none of the definitions and every table: its dump of the dump
+		// holds the tables, the program's own there, and no macro to carry.
+		assertThat(runCli("", "-e", macrosDump, "--dump-ir")).contains("\n(DEFUN MACRO-FUNCTION (SYMBOL &OPTIONAL ")
+			.contains("(DEFTYPE A99RANGE NIL '(INTEGER 0 *))")
+			.doesNotContain("(DEFMACRO ")
+			.doesNotContain("rontolisp-interpreter (DEFUN MACRO");
+		// A package the compile's image made by running code rides the dump as its
+		// marker, and the program's own make-package of it answers it the first time
+		// there, as a compiled one does.
+		String image = """
+				(eval-when (:compile-toplevel :load-toplevel :execute)
+				  (defvar *a99image* (make-package :a99image :use '(:cl))))
+				(defmacro a99mint (name) `',(intern (symbol-name name) *a99image*))
+				(print (list (a99mint hello) (handler-case (make-package :a99image) (package-error () :exists))))
+				""";
+		String imageDump = runCli("", "-e", image, "--dump-ir");
+		assertThat(imageDump).contains("\n(%IMAGE-PACKAGES (\"A99IMAGE\" ");
+		assertThat(runCli("", "-e", imageDump)).isEqualTo(runCli("", "-e", image))
+			.isEqualTo("(A99IMAGE::HELLO :EXISTS)\n");
 	}
 
 	@Test
@@ -2576,11 +2678,16 @@ class RontoLispCliTest {
 				         (let ((k "x") (n "5") (a 1) (y "s"))
 				           (list (ccase k (7 :seven) (1 :one)) (progn (check-type n integer) n)
 				                 (progn (assert (= a 7) (a)) a) (ctypecase y (integer :int))))))
+				(setf (fdefinition 'a99car) (fdefinition 'car))
+				(defun a99twice (x) (* x 2))
+				(define-compiler-macro a99twice (x) `(locally (declare (notinline a99twice)) (a99twice (+ ,x 1))))
+				(print (list (a99car '(1 2)) (a99twice 1)))
 				""";
 		String ran = runCli("", "-e", program);
 		String dump = runCli("", "-e", program, "--dump-ir");
 		assertThat(runCli("", "-e", dump)).isEqualTo(ran)
-			.endsWith("7\n7\n(1 2)\n(16 (8 7) 8 \"rex\")\n(:E :S :SO :I)\n(\"zyc\" #(9 7 7))\n(:SEVEN 7 7 :INT)\n");
+			.endsWith(
+					"7\n7\n(1 2)\n(16 (8 7) 8 \"rex\")\n(:E :S :SO :I)\n(\"zyc\" #(9 7 7))\n(:SEVEN 7 7 :INT)\n(1 4)\n");
 		assertThat(dump).contains("(PROGN (PRINT 7) (PRINT 7))").contains("STABLE-SORT");
 		// (A slot a built-in class declares too, a metaobject's name, is no place of
 		// that class: lowered, the write went to its index there.)
@@ -2603,6 +2710,13 @@ class RontoLispCliTest {
 			.contains("(CHECK-TYPE N INTEGER)")
 			.contains("(ASSERT (= A 7) (A))")
 			.contains("(CTYPECASE Y (INTEGER :INT))");
+		// So do what a consumer reads off the form as written: the name a setf of
+		// fdefinition gives a function -- stored through a temporary, a compile of the
+		// dump took a call of the name for one of an undefined function -- and the
+		// notinline a compiler macro declares around the call it expands into, which a
+		// consumer holding the compiler macro expands no further.
+		assertThat(dump).contains("(SETF (FDEFINITION 'A99CAR) (FDEFINITION 'CAR))")
+			.contains("(LOCALLY (DECLARE (NOTINLINE A99TWICE)) (A99TWICE (+ 1 1)))");
 		// An argument is an ELEMENT, never a form: the parameter named after the time
 		// macro stays the variable, not a time call in the head position of the argument
 		// list.
