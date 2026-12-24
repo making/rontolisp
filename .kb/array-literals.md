@@ -209,7 +209,8 @@ type and zero fill.**
   element is the arm's OWN zero.
 - Selection: `LispMacroExpander.lowerRuntimeElementTypeMakeArray` runs inside the expression
   compilers, long after the prelude pass, so `LispPreludeLibrary.referencedBySurfaceForm` and
-  `LibraryDefunPruner` key on the SURFACE fact. **Trap: a call site injected after the pass
+  `LibraryDefunPruner` key on the SURFACE fact -- such a `make-array`, or a sequence made of a
+  computed type ([seq-conversion-runtime.md](seq-conversion-runtime.md)). **Trap: a call site injected after the pass
   ran would find no defun**, so the lowering asks `ctx.functions` and falls back to the
   inline seven arms; `:initial-contents`/`:displaced-to` expand inline too.
 - **A `deftype` ALIAS held in a VARIABLE resolves through a SECOND generated defun**

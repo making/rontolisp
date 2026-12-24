@@ -54,7 +54,7 @@
   Preview 1: **`_getenv` called with a nil name**, an extra arm built only for a program naming
   the primitive (`WasmGetenvRuntimeBuilder.build(listing, ...)`), so no new function slot
   and every other module keeps its bytes; `--component`: the `environment.lisp` defun over
-  `get-environment`, spliced per NAME. `--no-wasi`: the stub environ answers empty.
+  `get-environment`, spliced per NAME. `--no-wasi`: `_getenv` is nil, for a name and the listing.
 - `%host-argv` rides the same seam: `uiop/image`'s command-line family is one
   `uiop-image.lisp` definition over `LispNames.HOST_ARGV`. Preview 1 uses an `_argv` helper
   over `args_sizes_get`/`args_get` as APPENDED user imports (no preview1 slot moves).

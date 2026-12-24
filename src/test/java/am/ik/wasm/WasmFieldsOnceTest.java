@@ -18,9 +18,9 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * A field read again of one local, on a hand-assembled module: a read that stands in
- * front of another in a frame keeps its value for it, one in an arm of its own does not,
- * nor one of a local the body assigns or of a field the module stores, and every function
- * answers what it answered.
+ * front of another in a frame keeps its value for it, one whose cast branches too, one in
+ * an arm of its own does not, nor one of a local the body assigns or of a field the
+ * module stores, and every function answers what it answered.
  */
 class WasmFieldsOnceTest {
 
@@ -28,13 +28,15 @@ class WasmFieldsOnceTest {
 	Path tempDir;
 
 	/** The functions with reads, in the order of {@link #module}. */
-	private static final List<String> READERS = List.of("twice", "arms", "assigned", "nested", "alone");
+	private static final List<String> READERS = List.of("twice", "arms", "assigned", "nested", "alone", "branching",
+			"behind");
 
 	// Types: 0 an array of eqref, 1 struct { i32, slots } whose slots are read, 2 struct
 	// { eqref, slots } whose slots a function stores; 3 (eqref) -> i32, 4 (i32) -> i32.
 	// Function 0 stores a field: of type 2, or of type 1 where `stores`. Then the
 	// readers, and behind them one each that makes an object of type 1 holding its
-	// argument and twice that, and hands it to the reader ("run-" and the name).
+	// argument and twice that, and hands it to the reader ("run-" and the name); the
+	// last hands "branching" what is no object ("miss").
 	private static byte[] module(boolean stores) {
 		List<byte[]> readers = List.of(
 				// two reads, one behind the other
@@ -80,7 +82,31 @@ class WasmFieldsOnceTest {
 					w.write(Instruction.I32_ADD);
 				}),
 				// one read pays for no local
-				body(w -> element(w, 0)));
+				body(w -> element(w, 0)),
+				// a read whose cast branches where it fails, then one behind it
+				body(w -> {
+					w.write(Instruction.BLOCK, Type.EQ.code());
+					branching(w, 0);
+					element(w, 1);
+					w.write(Instruction.I32_ADD);
+					w.write(Instruction.RETURN);
+					w.write(Instruction.END);
+					w.write(Instruction.DROP);
+					w.write(Instruction.I32_CONST);
+					w.writeSignedLeb128(-1);
+				}),
+				// a read, then one whose cast branches behind it
+				body(w -> {
+					element(w, 0);
+					w.write(Instruction.DROP);
+					w.write(Instruction.BLOCK, Type.EQ.code());
+					branching(w, 1);
+					w.write(Instruction.RETURN);
+					w.write(Instruction.END);
+					w.write(Instruction.DROP);
+					w.write(Instruction.I32_CONST);
+					w.writeSignedLeb128(-1);
+				}));
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		new WasmWriter(out).write("\0asm")
 			.writeLittleEndian4(1)
@@ -102,7 +128,7 @@ class WasmFieldsOnceTest {
 				for (int i = 0; i < 1 + READERS.size(); i++) {
 					functions.addFunction(3);
 				}
-				for (int i = 0; i < READERS.size(); i++) {
+				for (int i = 0; i <= READERS.size(); i++) {
 					functions.addFunction(4);
 				}
 			})
@@ -110,6 +136,7 @@ class WasmFieldsOnceTest {
 				for (int i = 0; i < READERS.size(); i++) {
 					exports.addExport("run-" + READERS.get(i), ExternalKind.FUNCTION, 1 + READERS.size() + i);
 				}
+				exports.addExport("miss", ExternalKind.FUNCTION, 1 + 2 * READERS.size());
 			})
 			.writeCode(code -> {
 				int stored = stores ? 1 : 2;
@@ -146,6 +173,11 @@ class WasmFieldsOnceTest {
 						op(w, Instruction.CALL, reader);
 					}));
 				}
+				code.addFunction(body(w -> {
+					op(w, Instruction.GET_LOCAL, 0);
+					w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
+					op(w, Instruction.CALL, 1 + READERS.indexOf("branching"));
+				}));
 			});
 		return out.toByteArray();
 	}
@@ -182,8 +214,29 @@ class WasmFieldsOnceTest {
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 	}
 
+	// The integer in a slot of the object in local 0, the cast of the object leaving
+	// the block around for anything else.
+	private static void branching(WasmWriter w, int index) {
+		op(w, Instruction.GET_LOCAL, 0);
+		w.write(Instruction.GC_PREFIX, Instruction.BR_ON_CAST_FAIL);
+		w.write(0x01);
+		w.writeUnsignedLeb128(0);
+		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(1);
+		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
+		w.writeUnsignedLeb128(1);
+		w.writeUnsignedLeb128(1);
+		w.write(Instruction.I32_CONST);
+		w.writeSignedLeb128(index);
+		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET);
+		w.writeUnsignedLeb128(0);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+		w.writeHeapType(Type.I31.code());
+		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
+	}
+
 	// A reader's instructions but the elements' own: what reads the slots and what
-	// holds them.
+	// holds them, and the blocks.
 	private static List<String> code(byte[] module, String name) {
 		List<WasmSections.Section> sections = WasmSections.parseSections(module);
 		WasmCodeModel.TypeSection types = WasmCodeModel
@@ -196,11 +249,13 @@ class WasmFieldsOnceTest {
 				case Instruction.GET_LOCAL, Instruction.SET_LOCAL, Instruction.TEE_LOCAL ->
 					out.add(String.format("%02x %d", in.op, in.a));
 				case Instruction.GC_PREFIX -> {
-					if (in.sub == Instruction.STRUCT_GET || in.sub == Instruction.REF_CAST && in.a == 1) {
+					if (in.sub == Instruction.STRUCT_GET || in.sub == Instruction.REF_CAST && in.a == 1
+							|| in.isCastBranch()) {
 						out.add(String.format("fb %02x", in.sub));
 					}
 				}
-				case Instruction.IF, Instruction.ELSE, Instruction.END -> out.add(String.format("%02x", in.op));
+				case Instruction.BLOCK, Instruction.IF, Instruction.ELSE, Instruction.END ->
+					out.add(String.format("%02x", in.op));
 				default -> {
 				}
 			}
@@ -265,6 +320,15 @@ class WasmFieldsOnceTest {
 		assertThat(code(once, "nested")).containsExactly("20 0", "fb 16", "fb 02", "22 1", "04", "20 1", "05", "0b",
 				"0b");
 		assertThat(code(once, "alone")).isEqualTo(code(module, "alone"));
+		// A read whose cast branches keeps the slots for the read behind it as any
+		// other.
+		assertThat(code(once, "branching")).containsExactly("02", "20 0", "fb 19", "fb 02", "22 1", "20 1", "0b", "0b");
+		// Behind a read it is a read of the local, its cast gone; the block the cast
+		// left for goes with the blocks no branch names.
+		assertThat(code(once, "behind")).containsExactly("20 0", "fb 16", "fb 02", "22 1", "02", "20 1", "0b", "0b");
+		byte[] unwrapped = WasmUntargetedBlocks.unwrap(once);
+		validate(unwrapped);
+		assertThat(code(unwrapped, "behind")).containsExactly("20 0", "fb 16", "fb 02", "22 1", "20 1", "0b");
 		assertThat(WasmFieldsOnce.rewrite(once)).isEqualTo(once);
 		// A field the module stores may hold another value at the second read.
 		byte[] storing = module(true);
@@ -272,7 +336,11 @@ class WasmFieldsOnceTest {
 		assumeTrue(onPath("wasmtime"), "wasmtime not on PATH; skipping execution");
 		for (String name : READERS) {
 			assertThat(invoke(once, "run-" + name, 5)).as(name).isEqualTo(invoke(module, "run-" + name, 5));
+			assertThat(invoke(unwrapped, "run-" + name, 5)).as(name).isEqualTo(invoke(module, "run-" + name, 5));
 		}
+		assertThat(invoke(once, "run-behind", 5)).isEqualTo("10");
+		// What is no object leaves the block where the cast fails, as it did.
+		assertThat(invoke(once, "miss", 5)).isEqualTo(invoke(module, "miss", 5)).isEqualTo("-1");
 		assertThat(invoke(once, "run-twice", 5)).isEqualTo("15");
 		assertThat(invoke(once, "run-arms", 5)).isEqualTo("20");
 		assertThat(invoke(once, "run-nested", 5)).isEqualTo("15");
