@@ -24,6 +24,9 @@ final class StandardOutput extends PrintStream {
     }
 
     static PrintStream out() {
+        if (replaced()) {
+            return Replaced.out;
+        }
         if (out == null) {
             out = new StandardOutput(false);
         }
@@ -31,10 +34,52 @@ final class StandardOutput extends PrintStream {
     }
 
     static PrintStream err() {
+        if (replaced()) {
+            return Replaced.err;
+        }
         if (err == null) {
             err = new StandardOutput(true);
         }
         return err;
+    }
+
+    // Whether the program replaces System.out or System.err: every print of it is then the
+    // object's, IO's too.
+    private static native boolean replaced();
+
+    /** The streams of a program that replaces one: the host's until it does. */
+    private static final class Replaced {
+
+        static PrintStream out = new StandardOutput(false);
+
+        static PrintStream err = new StandardOutput(true);
+    }
+
+    /** What System.setOut and setErr do; null is taken, as by a JDK. */
+    static void replace(boolean error, PrintStream stream) {
+        if (error) {
+            Replaced.err = stream;
+        }
+        else {
+            Replaced.out = stream;
+        }
+    }
+
+    /** What IO.print and IO.println do: the member taking an object, a flush after a print. */
+    static void say(Object text, boolean line) {
+        PrintStream out = Replaced.out;
+        if (line) {
+            out.println(text);
+        }
+        else {
+            out.print(text);
+            out.flush();
+        }
+    }
+
+    /** What IO.println() does. */
+    static void say() {
+        Replaced.out.println();
     }
 
     private static native void write0(boolean error, String text);

@@ -1,0 +1,161 @@
+== start: Europe/London 0 true
+system: Europe/London Europe/London
+date: Sun Sep 13 13:26:40 2020
+format: 2020-09-13 13:26:40 +0100
+format date: 2020-09-13 13:26:40 +0100
+timestamp: 2020-09-13 13:26:40.0 1577934245000 2020-09-13T13:26:40
+calendar: 1593601200000 Europe/London
+clock: Europe/London
+atZone: 2020-09-13T13:26:40
+now: true
+== UTC: UTC 0 false
+system: UTC UTC
+date: Sun Sep 13 12:26:40 2020
+format: 2020-09-13 12:26:40 +0000
+format date: 2020-09-13 12:26:40 +0000
+timestamp: 2020-09-13 12:26:40.0 1577934245000 2020-09-13T12:26:40
+calendar: 1593604800000 UTC
+clock: UTC
+atZone: 2020-09-13T12:26:40
+now: true
+== Asia/Tokyo: Asia/Tokyo 32400000 false
+system: Asia/Tokyo Asia/Tokyo
+date: Sun Sep 13 21:26:40 2020
+format: 2020-09-13 21:26:40 +0900
+format date: 2020-09-13 21:26:40 +0900
+timestamp: 2020-09-13 21:26:40.0 1577901845000 2020-09-13T21:26:40
+calendar: 1593572400000 Asia/Tokyo
+clock: Asia/Tokyo
+atZone: 2020-09-13T21:26:40
+now: true
+== America/New_York: America/New_York -18000000 true
+system: America/New_York America/New_York
+date: Sun Sep 13 08:26:40 2020
+format: 2020-09-13 08:26:40 -0400
+format date: 2020-09-13 08:26:40 -0400
+timestamp: 2020-09-13 08:26:40.0 1577952245000 2020-09-13T08:26:40
+calendar: 1593619200000 America/New_York
+clock: America/New_York
+atZone: 2020-09-13T08:26:40
+now: true
+== GMT: GMT 0 false
+system: GMT GMT
+date: Sun Sep 13 12:26:40 2020
+format: 2020-09-13 12:26:40 +0000
+format date: 2020-09-13 12:26:40 +0000
+timestamp: 2020-09-13 12:26:40.0 1577934245000 2020-09-13T12:26:40
+calendar: 1593604800000 GMT
+clock: GMT
+atZone: 2020-09-13T12:26:40
+now: true
+== GMT+5:30: GMT+05:30 19800000 false
+system: GMT+05:30 GMT+05:30
+date: Sun Sep 13 17:56:40 2020
+format: 2020-09-13 17:56:40 +0530
+format date: 2020-09-13 17:56:40 +0530
+timestamp: 2020-09-13 17:56:40.0 1577914445000 2020-09-13T17:56:40
+calendar: 1593585000000 GMT+05:30
+clock: GMT+05:30
+atZone: 2020-09-13T17:56:40
+now: true
+== JST: JST 32400000 false
+system: Asia/Tokyo Asia/Tokyo
+date: Sun Sep 13 21:26:40 2020
+format: 2020-09-13 21:26:40 +0900
+format date: 2020-09-13 21:26:40 +0900
+timestamp: 2020-09-13 21:26:40.0 1577901845000 2020-09-13T21:26:40
+calendar: 1593572400000 JST
+clock: Asia/Tokyo
+atZone: 2020-09-13T21:26:40
+now: true
+== Nowhere: GMT 0 false
+system: GMT GMT
+date: Sun Sep 13 12:26:40 2020
+format: 2020-09-13 12:26:40 +0000
+format date: 2020-09-13 12:26:40 +0000
+timestamp: 2020-09-13 12:26:40.0 1577934245000 2020-09-13T12:26:40
+calendar: 1593604800000 GMT
+clock: GMT
+atZone: 2020-09-13T12:26:40
+now: true
+== Etc/GMT+3: Etc/GMT+3 -10800000 false
+system: Etc/GMT+3 Etc/GMT+3
+date: Sun Sep 13 09:26:40 2020
+format: 2020-09-13 09:26:40 -0300
+format date: 2020-09-13 09:26:40 -0300
+timestamp: 2020-09-13 09:26:40.0 1577945045000 2020-09-13T09:26:40
+calendar: 1593615600000 Etc/GMT+3
+clock: Etc/GMT+3
+atZone: 2020-09-13T09:26:40
+now: true
+== EST: EST -18000000 false
+system: America/Panama America/Panama
+date: Sun Sep 13 07:26:40 2020
+format: 2020-09-13 07:26:40 -0500
+format date: 2020-09-13 07:26:40 -0500
+timestamp: 2020-09-13 07:26:40.0 1577952245000 2020-09-13T07:26:40
+calendar: 1593622800000 EST
+clock: America/Panama
+atZone: 2020-09-13T07:26:40
+now: true
+== Z: GMT 0 false
+system: GMT GMT
+date: Sun Sep 13 12:26:40 2020
+format: 2020-09-13 12:26:40 +0000
+format date: 2020-09-13 12:26:40 +0000
+timestamp: 2020-09-13 12:26:40.0 1577934245000 2020-09-13T12:26:40
+calendar: 1593604800000 GMT
+clock: GMT
+atZone: 2020-09-13T12:26:40
+now: true
+== own: Own 5400000 false
+system: java.time.zone.ZoneRulesException: Unknown time-zone ID: Own
+date: Sun Sep 13 13:56:40 2020
+format: 2020-09-13 13:56:40 +0130
+format date: 2020-09-13 13:56:40 +0130
+timestamp: 2020-09-13 13:56:40.0 1577928845000 2020-09-13T13:56:40
+calendar: 1593599400000 Own
+clock: java.time.zone.ZoneRulesException: Unknown time-zone ID: Own
+atZone: java.time.zone.ZoneRulesException: Unknown time-zone ID: Own
+now: java.time.zone.ZoneRulesException: Unknown time-zone ID: Own
+== own changed: Own 5400000 false
+system: java.time.zone.ZoneRulesException: Unknown time-zone ID: Own
+date: Sun Sep 13 13:56:40 2020
+format: 2020-09-13 13:56:40 +0130
+format date: 2020-09-13 13:56:40 +0130
+timestamp: 2020-09-13 13:56:40.0 1577928845000 2020-09-13T13:56:40
+calendar: 1593599400000 Own
+clock: java.time.zone.ZoneRulesException: Unknown time-zone ID: Own
+atZone: java.time.zone.ZoneRulesException: Unknown time-zone ID: Own
+now: java.time.zone.ZoneRulesException: Unknown time-zone ID: Own
+false
+== paris: Europe/Paris 3600000 true
+system: Europe/Paris Europe/Paris
+date: Sun Sep 13 14:26:40 2020
+format: 2020-09-13 14:26:40 +0200
+format date: 2020-09-13 14:26:40 +0200
+timestamp: 2020-09-13 14:26:40.0 1577930645000 2020-09-13T14:26:40
+calendar: 1593597600000 Europe/Paris
+clock: Europe/Paris
+atZone: 2020-09-13T14:26:40
+now: true
+== offset: GMT+09:00 32400000 false
+system: GMT+09:00 GMT+09:00
+date: Sun Sep 13 21:26:40 2020
+format: 2020-09-13 21:26:40 +0900
+format date: 2020-09-13 21:26:40 +0900
+timestamp: 2020-09-13 21:26:40.0 1577901845000 2020-09-13T21:26:40
+calendar: 1593572400000 GMT+09:00
+clock: GMT+09:00
+atZone: 2020-09-13T21:26:40
+now: true
+== null: Europe/London 0 true
+system: Europe/London Europe/London
+date: Sun Sep 13 13:26:40 2020
+format: 2020-09-13 13:26:40 +0100
+format date: 2020-09-13 13:26:40 +0100
+timestamp: 2020-09-13 13:26:40.0 1577934245000 2020-09-13T13:26:40
+calendar: 1593601200000 Europe/London
+clock: Europe/London
+atZone: 2020-09-13T13:26:40
+now: true

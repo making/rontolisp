@@ -367,8 +367,8 @@ length 2` で拒みます。JDK は `IndexOutOfBoundsException: Index: 2 Size: 2
 引数より前のテキストを書いています。`Formatter` は JDK と同じくそのテキストを追記しています。幅は
 テキストのコードポイントを数えます。JDK は UTF-16 の単位を数えます。変換した引数はパディングを含めて
 1 つのテキストとして追記します。JDK はパディングを 1 文字ずつ追記します。`long` と `Date` の `%tZ` と `%tc` は、
-`Date.toString()` と同じ方法でゾーンを書きます。デフォルトのロケールは `Locale.US` で、ロケールなしの
-`String.format` に渡した `Formattable` が自分自身を書き込む `Formatter` のロケールもこれです
+`Date.toString()` と同じ方法でゾーンを書きます。デフォルトのロケールは、プログラムが設定する
+まで `Locale.US` です。ロケールなしの `String.format` に渡した `Formattable` が自分自身を書き込む `Formatter` のロケールもこれです
 （[それ以外のロケール](#a-locale-of-any-language)）。
 
 **`MessageFormat` の書式型は `number` と `choice` だけです。** ほかの型（`{0,date}`、
@@ -450,7 +450,7 @@ rontolisp でコンパイルし直すとプログラムに反映されます。`
 `US`、`UK`、`CANADA` について JDK が書くものです（[それ以外のロケール](#a-locale-of-any-language)）。
 週は、`UK` では月曜日に始まり最初の週が年の 4 日を含み、それ以外では日曜日に始まり 1 日を含みます
 （`WeekFields.of`。[週はその地域のもの](#a-locale-of-any-language)です）。ロケールを指定しない `ofPattern`、地域化された形式、`ofLocalizedPattern`、
-ISO の形式は、デフォルトのロケールである `US` を使います。`localizedBy` はそのロケールと ISO 暦を使います。
+ISO の形式は、デフォルトのロケールを使います。`localizedBy` はそのロケールと ISO 暦を使います。
 これらのロケールはどれも、ほかの暦、ゾーン、数字を指定しないからです。ゾーンの語による名前は、
 ゾーンの ID と同じく、プログラムが持つゾーン（上記）の中から読みます。JDK がプログラムの持たない
 地域として読む名前は、プログラムが持つ地域のうちその名前を書くものとして読むか、読みません。
@@ -506,10 +506,16 @@ UTF-8 のバイト列として読みます。そのため、テキストでな�
 読めません。`System.out` と `System.err` に書いたバイトは UTF-8 のバイトとして扱い、文字は
 その最後のバイトが書かれたときに出力します。`System.in` から複数のバイトを読むと、最初の
 1 バイトを待ち、その時点で読めるバイトまでを返します。`.wasm` は読めるバイトの有無をホストに
-問い合わせられないため、行末まで読みます。`System.out` と `System.err` は差し替えられず
-（`System.setOut`）、`close()` の後も出力できます。閉じた `System.in` は入力の終わりに
+問い合わせられないため、行末まで読みます。`System.out` と `System.err` には `close()` の後も
+出力できます。`main` が捕まえなかった例外は、`System.setErr` に何を渡していても、ホストの標準
+エラー出力に書きます。閉じた `System.in` は入力の終わりに
 あるので、その上に作り直した `Scanner` にはトークンがありません。JDK でも同じ結果ですが、JDK
 では読み込みが `IOException` を投げます。
+
+**`PrintStream` のメンバーは、ほかのメンバーを呼ばずに書きます。** `PrintStream` を継承して
+`print(String)` をオーバーライドしたクラスでは、そのメソッドは `print(String)` の呼び出しでだけ
+動きます。JDK では `println`、`append`、`printf` も `print(String)` を呼びます。スタックトレースは、
+JDK では 1 行ごとに `println` を呼びますが、ここでは全体を 1 回の `println` で書きます。
 
 **文字セットは 6 つです。** デフォルトの `UTF-8` と、`ISO-8859-1`、`US-ASCII`、`UTF-16`、
 `UTF-16BE`、`UTF-16LE` です。それ以外の名前は `UnsupportedEncodingException` または
@@ -870,6 +876,8 @@ JDK では、どちらも受け取った要素をそのまま渡します。ス�
 ものは、イテレーターから作ります。
 
 **ホストへの問い合わせには決まった値を返します。** `Runtime.availableProcessors()` は 1 です。
+`.wasm` はオブジェクトが使うメモリの量を知ることができないため、`totalMemory()` と `freeMemory()` は
+268435456、`maxMemory()` は `Long.MAX_VALUE` です。
 `System.getProperty` は `line.separator`、`file.separator`、`path.separator` と、エンコーディング
 （`file.encoding`、`native.encoding`、`stdin.encoding`、`stdout.encoding`、`stderr.encoding`。
 どれも `UTF-8`）、`java.version` と `java.specification.version`（サブセットの API が従うリリースの
@@ -918,6 +926,9 @@ Spring のネイティブイメージ対応がイメージのビルド時に計�
 書式のうちデータを必要とする変換は `%d`、`%e`、`%f`、`%g`、`%t` と、トルコ語、
 アゼルバイジャン語、リトアニア語での大文字の変換です。`Locale.getAvailableLocales()` は、
 ライブラリが文字列を書く 5 つ、`ROOT`、`ENGLISH`、`US`、`UK`、`CANADA` を返します。
+デフォルトのロケールは、ホストの設定によらず `US` です。`Locale.setDefault` のあとは、ロケールを
+取らないメンバーは、設定したロケールを取るメンバーと同じ動作になり、そのロケールを拒否する位置では
+同じように拒否します。
 
 **週はその地域のものです**（`WeekFields.of`、フォーマッターの週の文字）。国、または `-u-rg-`
 キーワードが示す地域の週で、最初の曜日は `-u-fw-` キーワードが示すものです。国のないロケールは、
@@ -1571,6 +1582,8 @@ tz データベースのすべての地域を持ちます。`.wasm` では一つ
 ゾーンは `GMT` です。プロパティ `user.timezone` は読みません（プログラムはシステムプロパティを
 設定しません）。異なる点: ファイルのパスである `TZ` と `posix/` で始まる `TZ` は `GMT` です
 （JDK はそのファイルの現在のオフセット、あるいは接頭辞のあとの地域を読みます）。
+`TimeZone.setDefault` で設定したゾーンは、それ以降、既定のゾーンを使うすべての処理で使います。
+`java.time` と `Date` のテキストも含みます。
 
 **JDK の答えに規則が見つからなかったところは拒否します。** `UnsupportedOperationException`
 を投げるのは次のものです。オフセットが変わる地域に `setRawOffset` で別の標準のオフセットを
@@ -1582,9 +1595,11 @@ tz データベースのすべての地域を持ちます。`.wasm` では一つ
 番号を付ける週の日の `WEEK_OF_YEAR`、1582 年に始まる週にある 1583 年の日の `DAY_OF_WEEK`、時刻のフィールドを時計が飛ばす時刻へその変更のあとから動かすもの。
 -306783378 より小さい `DAY_OF_WEEK_IN_MONTH`。1 から 7 の外にある週の最初の曜日と最初の週の
 最小日数。`getTimeZone` と `SimpleTimeZone` が作るゾーンの、紀元と日付と時刻を取る
-`TimeZone.getOffset`。`GregorianCalendar` の `getMinimum`、`getMaximum`、`getGreatestMinimum`、
-`getLeastMaximum`。時点のフィールドを拒否するときは、それを必要とする `get` か `set` が例外を
-投げます。時点だけを読む暦はそのまま動きます。
+`TimeZone.getOffset`。`GregorianCalendar.getActualMaximum` のうち、`YEAR`、西暦 1 年より前の週の
+フィールド、1582 年の `WEEK_OF_MONTH`。JDK が別の暦を返すロケール（`th-TH`、`gregory` 以外の
+`-u-ca-` キーワードを持つもの）の `Calendar.getInstance`。
+時点のフィールドを拒否するときは、それを必要とする `get` か `set` が例外を投げます。時点だけを
+読む暦はそのまま動きます。
 
 **`SimpleTimeZone` は初めて問われたゾーンとして答えます。** JDK の答えは、同じゾーン、あるいは
 複製の元のゾーンが前に何を問われたかで変わることがあります（夏時間の始まりと終わりの順が年に
@@ -1593,10 +1608,14 @@ tz データベースのすべての地域を持ちます。`.wasm` では一つ
 **暦とゾーンの `toString` は `Object` のものです。** ハッシュコードは独自の数値で、等しい
 オブジェクトどうしで等しくなります。
 
+**`getTime()` はすべてのフィールドを計算します。** そのあとの `isSet` はどのフィールドでも `true` で、
+`clear(int)` はほかのフィールドを計算した値のまま残します。JDK では、`getTime()` は時点だけを計算し、
+設定されているのはプログラムが設定したフィールドだけです。
+
 **次のものはありません。** 名前を示して拒否します。寛容でない暦（`setLenient(false)`）、
-`getActualMaximum` などの限界値、`getDisplayName` と `getDisplayNames`、週の年、
-`setGregorianChange`、`isSet`、`clear(int)`、ほかの `getInstance`、`toInstant`、
-`toZonedDateTime`。`TimeZone.getAvailableIDs`、`setDefault`、`toZoneId`、`getDisplayName`。
+`getDisplayName` と `getDisplayNames`、週の年、`setGregorianChange`、`GregorianCalendar.from`。
+`TimeZone.getAvailableIDs`、`getDisplayName`。`Date` の `parse`、`toLocaleString`、`toGMTString` と、
+文字列を取るコンストラクター。
 
 ## JDBC
 

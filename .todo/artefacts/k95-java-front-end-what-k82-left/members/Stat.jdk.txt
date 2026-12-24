@@ -1,0 +1,21 @@
+DoubleSummaryStatistics{count=2, sum=1234568.500000, min=1.500000, average=617284.250000, max=1234567.000000}
+IntSummaryStatistics{count=2, sum=1234568, min=1, average=617284.000000, max=1234567}
+LongSummaryStatistics{count=2, sum=1234568, min=1, average=617284.000000, max=1234567}
+1.50 7 1.50 1.50 1.50
+1.50
+1.50
+1.50
+DoubleSummaryStatistics{count=2, sum=1234568,500000, min=1,500000, average=617284,250000, max=1234567,000000}
+IntSummaryStatistics{count=2, sum=1234568, min=1, average=617284,000000, max=1234567}
+LongSummaryStatistics{count=2, sum=1234568, min=1, average=617284,000000, max=1234567}
+1,50 7 1,50 1.50 1.50
+1,50
+1,50
+1,50
+DoubleSummaryStatistics{count=٢, sum=١٢٣٤٥٦٨٫٥٠٠٠٠٠, min=١٫٥٠٠٠٠٠, average=٦١٧٢٨٤٫٢٥٠٠٠٠, max=١٢٣٤٥٦٧٫٠٠٠٠٠٠}
+IntSummaryStatistics{count=٢, sum=١٢٣٤٥٦٨, min=١, average=٦١٧٢٨٤٫٠٠٠٠٠٠, max=١٢٣٤٥٦٧}
+LongSummaryStatistics{count=٢, sum=١٢٣٤٥٦٨, min=١, average=٦١٧٢٨٤٫٠٠٠٠٠٠, max=١٢٣٤٥٦٧}
+١٫٥٠ ٧ ١٫٥٠ 1.50 1.50
+١٫٥٠
+١٫٥٠
+١٫٥٠
