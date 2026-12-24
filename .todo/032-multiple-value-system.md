@@ -14,8 +14,6 @@ with SBCL 2.2.9 (`.kb/multiple-values.md`). A `values` in a non-tail position le
   message saying that a function answers one value there. The scalar backend has no reference globals
   to carry a list of extra values; typed scalar globals, or a multi-value wasm result, would.
   `nth-value` and `multiple-value-list` build a list and are refused too.
-- The operators that still answer their primary value only:
-  `[[214-cl-builtins-with-secondary-values-that-we-return-single-valued]]`.
 
 ### Related
 

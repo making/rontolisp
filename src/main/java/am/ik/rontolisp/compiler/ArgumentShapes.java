@@ -454,11 +454,13 @@ public final class ArgumentShapes {
 	 *
 	 * <p>
 	 * A name is in the answer only when the whole program pins it: defined ONCE, with an
-	 * initializer of a known shape, and never assigned as a bare symbol anywhere
-	 * ({@code setq}/{@code setf}/{@code push}/{@code incf}/...). Mutating a PLACE the
-	 * variable holds -- ningle's {@code (setf (ningle:route *app* "/") ...)} -- leaves
-	 * the variable itself alone and so leaves its shape standing, which is the
-	 * distinction that makes this worth having.
+	 * initializer of a known shape, and never assigned anywhere: not as a bare symbol
+	 * ({@code setq}, {@code setf}, {@code push}, {@code incf}, ...) and not through a
+	 * place that stores back into it, as {@code (values a b)} does
+	 * ({@link AssignedVariables#collectPlace}). Mutating a PLACE the variable holds --
+	 * ningle's {@code (setf (ningle:route *app* "/") ...)} -- leaves the variable itself
+	 * alone and so leaves its shape standing, which is the distinction that makes this
+	 * worth having.
 	 * @param program the resolved, flattened top-level forms
 	 * @param returns the function return shapes, from {@link #returnShapes}
 	 * @return variable name to shape, for the names that have one
@@ -487,7 +489,7 @@ public final class ArgumentShapes {
 		return Map.copyOf(defined);
 	}
 
-	/** Every name assigned as a bare symbol anywhere in a form. */
+	/** Every variable a place of a modify form anywhere in a form stores into. */
 	private static void collectAssigned(LispVal form, java.util.Set<String> out) {
 		if (!(form instanceof LispCons cons)) {
 			return;
@@ -499,32 +501,32 @@ public final class ArgumentShapes {
 					return;
 				case LispNames.SETQ, LispNames.SETF, LispNames.PSETQ, LispNames.PSETF: {
 					for (int i = 1; i < parts.size(); i += 2) {
-						addSymbol(parts.get(i), out);
+						AssignedVariables.collectPlace(parts.get(i), out);
 					}
 					break;
 				}
-				case LispNames.INCF, LispNames.DECF, LispNames.POP: {
+				case LispNames.INCF, LispNames.DECF, LispNames.POP, LispNames.REMF: {
 					if (parts.size() > 1) {
-						addSymbol(parts.get(1), out);
+						AssignedVariables.collectPlace(parts.get(1), out);
 					}
 					break;
 				}
 				case LispNames.PUSH, LispNames.PUSHNEW: {
 					if (parts.size() > 2) {
-						addSymbol(parts.get(2), out);
+						AssignedVariables.collectPlace(parts.get(2), out);
 					}
 					break;
 				}
 				case LispNames.ROTATEF, LispNames.SHIFTF: {
 					for (int i = 1; i < parts.size(); i++) {
-						addSymbol(parts.get(i), out);
+						AssignedVariables.collectPlace(parts.get(i), out);
 					}
 					break;
 				}
 				case LispNames.MULTIPLE_VALUE_SETQ: {
 					LispVal targets = parts.size() > 1 ? parts.get(1) : LispNil.INSTANCE;
 					while (targets instanceof LispCons cell) {
-						addSymbol(cell.car(), out);
+						AssignedVariables.collectPlace(cell.car(), out);
 						targets = cell.cdr();
 					}
 					break;
@@ -537,12 +539,6 @@ public final class ArgumentShapes {
 		while (rest instanceof LispCons cell) {
 			collectAssigned(cell.car(), out);
 			rest = cell.cdr();
-		}
-	}
-
-	private static void addSymbol(LispVal place, java.util.Set<String> out) {
-		if (place instanceof LispSymbol sym) {
-			out.add(sym.name());
 		}
 	}
 

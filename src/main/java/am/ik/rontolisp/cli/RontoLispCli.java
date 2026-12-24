@@ -25,6 +25,8 @@ import java.util.function.Predicate;
 import am.ik.maven.MavenResolver;
 import am.ik.maven.RemoteRepository;
 import am.ik.rontolisp.LispCons;
+import am.ik.rontolisp.LispSymbol;
+import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageResolver;
 import am.ik.rontolisp.RenderCycleGuard;
@@ -1127,6 +1129,8 @@ public final class RontoLispCli {
 		PackageResolver sections = new PackageResolver();
 		for (int i = 0; i < forms.size(); i++) {
 			LispVal form = forms.get(i);
+			// (asked before the form is followed: an in-package is read where it stands)
+			boolean ownPackage = !sections.inClUser();
 			// A definition the macro pass consumed -- a defmacro, a compiler macro, a
 			// parameterized deftype -- is the interpreter's alone, and says so to the
 			// reader: a compile holds it in the tables it reads instead, the interpreter
@@ -1136,7 +1140,8 @@ public final class RontoLispCli {
 			LispVal consumed = ConsumedDefinitions.carried(form);
 			if (consumed != null) {
 				LispVal spelled = sections.readsClNamesAsClUserDoes() ? consumed : sections.spellingClNames(consumed);
-				this.out.println(THE_INTERPRETERS + RenderCycleGuard.readBack(spelled::print));
+				LispVal definition = ownPackage ? spellingFramedClUserNames(spelled) : spelled;
+				this.out.println(THE_INTERPRETERS + RenderCycleGuard.readBack(definition::print));
 				continue;
 			}
 			boolean macroTable = macroTables.test(form);
@@ -1173,9 +1178,22 @@ public final class RontoLispCli {
 				lowered = PackageResolver.qualifyClInternalDefinitions(lowered);
 			}
 			boolean guarded = compiledBackendsOwn.test(form) || UnreadCharLibrary.definesHelper(form) || macroTable;
-			this.out.println((guarded ? NOT_THE_INTERPRETERS : "") + RenderCycleGuard.readBack(lowered::print));
+			LispVal printed = ownPackage ? spellingFramedClUserNames(lowered) : lowered;
+			this.out.println((guarded ? NOT_THE_INTERPRETERS : "") + RenderCycleGuard.readBack(printed::print));
 		}
 		this.out.flush();
+	}
+
+	// A cl-user symbol whose name has no bare spelling -- the empty name, a name holding
+	// a
+	// colon or starting with a double quote -- prints as a bare one does (||, |a:b|).
+	// Read back in a package of the program's own that is the package's symbol, so a form
+	// printed for one spells such a symbol with its package.
+	private static LispVal spellingFramedClUserNames(LispVal form) {
+		return LispTrees.rewriteDatumSymbols(form, symbol -> {
+			String member = LispSymbol.framedClUserMember(symbol.name());
+			return member == null ? symbol : new LispSymbol("COMMON-LISP-USER::" + member);
+		});
 	}
 
 	// Takes the resolver past a form as a read of it does: an in-package changes the

@@ -2438,7 +2438,9 @@ class RontoLispCliTest {
 		// package, or it prints as the reader's abbreviation. In a package that reads
 		// cl's names the lowering stands, and an internal name it quotes ('%readtable
 		// under with-standard-io-syntax) prints cl:: qualified, the instance type and
-		// not the package's symbol.
+		// not the package's symbol. A cl-user symbol whose name has no bare spelling
+		// (the empty name, a name holding a colon) prints as a bare one does, and is
+		// spelled with its package there: bare, it read back as the package's own.
 		String sections = """
 				(defpackage :a99nocl (:use))
 				(in-package :a99nocl)
@@ -2449,6 +2451,7 @@ class RontoLispCliTest {
 				(defpackage :a99io (:use :cl))
 				(in-package :a99io)
 				(print (with-standard-io-syntax (prin1-to-string (when t 'cl:car))))
+				(print (list 'cl-user::|| 'cl-user::|a:b|))
 				(in-package :cl-user)
 				(defpackage :a99sh (:use :cl) (:shadow #:if))
 				(in-package :a99sh)
@@ -2458,7 +2461,17 @@ class RontoLispCliTest {
 				(print (when 6 7))
 				""";
 		String sectionsRan = runCli("", "-e", sections);
-		assertThat(sectionsRan).contains("(1 COMMON-LISP:NIL (A 1) :Y)").contains("((:MINE 1) 3 5)");
+		assertThat(sectionsRan).contains("(1 COMMON-LISP:NIL (A 1) :Y)")
+			.contains("((:MINE 1) 3 5)")
+			.contains("(COMMON-LISP-USER::|| COMMON-LISP-USER::|a:b|)");
+		String sectionsDump = runCli("", "-e", sections, "--dump-ir");
+		assertThat(sectionsDump).contains("(CL:LIST X CL:NIL (CL:LIST 'A X) (CL:IF (CL:AND X CL:T) :Y :N))")
+			.contains("(CL:LET ((A99NOCL::QUOTE 6)) QUOTE)")
+			.contains("(%OBJ-NEW 'CL::%READTABLE ")
+			.contains("(PRINT (LIST 'COMMON-LISP-USER::|| 'COMMON-LISP-USER::|a:b|))")
+			.contains("(PRINT (LIST (IF 1) (WHEN 2 3) (CL:IF CL:NIL 4 5)))")
+			.contains("(PRINT (IF 6 7 NIL))");
+		assertThat(runCli("", "-e", sectionsDump)).isEqualTo(sectionsRan);
 		// What the macro pass consumes -- a defmacro, at the top level or below it, a
 		// compiler macro, a (setf macro-function), a parameterized deftype, folded for
 		// the compilers -- prints where it stood behind #+rontolisp-interpreter: a
