@@ -414,7 +414,11 @@ interpreter's bindings always were this).
 - **The writers** (`writesComputedNames`, plus `eval` / run-time `load`) are read on the expanded
   program, so the compile runtime and the generic-function protocol count.
 - **The names** (`celledDefuns`): `NestedDefunNamespace`'s rule. A `%` name only where spelled,
-  `%setf-` writers excepted (nothing says data defines one, and they are most of a library). Never a
+  `%setf-` writers excepted (nothing says data defines one, and they are most of a library); an
+  implementation name (`ImplementationNames`) only where the program's own values spell it, not where
+  a package walk's table does, which lists every one as an internal of `cl`. A cell costs the module a
+  restore at the definition, a publish row, an entry and a global: 188 of them were 10,439 raw / 3,262
+  `gzip -9` of hello-clack (515,138 / 228,744 -> 504,699 / 225,482, 2026-12-25). Never a
   method body or a forwarder. A name assembled from computed pieces is the `RuntimeNameProducers`
   carve-out. A generic
   on a lowered built-in is reached through its dispatcher's cell, a literal write too
