@@ -1,4 +1,4 @@
-# a99: a `--dump-ir` dump re-run on the interpreter: what still differs
+# a99: a `--dump-ir` dump re-run: what still differs
 
 Difficulty: High
 
@@ -11,11 +11,10 @@ the program held, or where the dump's own lowering expands without the program a
 
 Corpus run (the acceptance run; method in `.kb/ir-dump.md`, "Round trip, measured
 2026-12-24", harness and commands in
-`.todo/artefacts/a99-interpreter-parity-for-compile-path-injected-runtime/`): ci-spec's 1,430
-cases as one program, `.class` dump, 17,132 forms, read with `t`/`nil` as each package reads
-them: **290 -> 87 failing forms, 91 -> 19 cases differing** (the same 87 and 19 over the
-1,429 cases and 17,144 forms of the spec merged since).
-Step by step (read with `t`/`nil` as `cl`'s everywhere):
+`.todo/artefacts/a99-interpreter-parity-for-compile-path-injected-runtime/`): ci-spec's 1,429
+cases as one program, `.class` dump, 17,332 forms and 217 carried definitions, read with
+`t`/`nil` as each package reads them: **290 -> 36 failing forms, 91 -> 11 cases differing**.
+Step by step (the first six rows read with `t`/`nil` as `cl`'s everywhere):
 
 | | failing forms | cases differing |
 |---|---|---|
@@ -25,74 +24,68 @@ Step by step (read with `t`/`nil` as `cl`'s everywhere):
 | pushback defuns, packed vectors, a package's own internal names | 111 | 34 |
 | class-listing type tests, string stores | 107 | 27 |
 | correctable operators, forms printed for their package | 91 | 21 |
+| (read as each package reads them) | 87 | 19 |
+| consumed definitions carried, macro reflection guarded, `%operator-function` | 69 | 14 |
+| `notinline` kept, the image's package answered once | 68 | 13 |
+| method combinations, run-time macro writes, `setf` of `fdefinition` | 36 | 11 |
 
-## Closed here
+## Closed
 
-- The original hole 1 (`%baked-packages%` / `%runtime-packages%`): the dump's package defuns
-  no longer reach the interpreter. The two-tier table was not needed: the interpreter's natives
-  were being replaced, and keep answering now.
-- `(%PRELUDE-DEFUN 'name)` (a hole newer than the item): guarded with its defun.
-- The original hole 2 (`%error-runtime`): no dump carries it (`HEADS_LEFT_AS_IS`).
-- The original hole 3 (typed arrays): a printer loss, not a shadowing -- `#8@(...)` printed
-  `#(...)`. Printed with its width now.
-- The pushback helpers (`rontolisp::%unread-*`): guarded, and the interpreter's are the
-  operators they stand for.
-- The dump's context-free lowering of what needs the program: `slot-value` writes, type tests
-  listing classes, stores into a string-capable element, the correctable operators.
-- A package's own definition of an implementation-internal name printed `CL::`.
-- A section read in a package of the program's own: not lowered where the package does not
-  read `cl`'s names, `nil` and the reader's symbols `cl:`-qualified, a quoted internal name
-  `cl::`.
+The item's own scope, the interpreter alone, is closed but for what is by design
+(`reader-per-backend-features`: the dump is one target's), and so is the JVM alone. What each
+fix is and why: `.kb/ir-dump.md`.
 
-## Left, interpreter alone (the item's own scope)
-
-1. **What the front end consumes and a compiled program gets back in another shape, appended
-   after the program** (6 cases: `defmacro-user-macros`,
-   `macro-function-and-special-operator-p`, `character-and-compile-of-a-name`,
-   `makunbound-and-compiler-macro-function`, `eval-and-compile-run-the-macros-of-the-program`,
-   `check-type-tests-what-typep-tests`). `defmacro`, `define-compiler-macro`,
-   `define-modify-macro`, `(setf macro-function)` and a parameterized `deftype` are dropped or
-   folded; the compiled program gets `macro-function` over the names, `%eval-expansion` and
-   its `%eval-user-row-n`, `(declaim (%deftype-instance ...))`, all AFTER the program, where
-   the packages their names are spelled in exist (`UserMacroExpander.emitMacroFunctionTable`).
-   A compile reads declarations and defines every top-level function before the first form
-   runs; the interpreter runs in order, knows no `%deftype-instance`, and its natives know no
-   macro of the dump (`(CI-NESTED-M NIL ...)` for T, `The function UEM-M is undefined` under
-   `eval`, `(check-type 9 (ci-ct-range 5))` passing). Keeping the natives was measured no
-   better; hoisting the `declaim` behind its `deftype` changed nothing. Shape: the dump prints
-   the consumed definitions for the interpreter (`#+rontolisp-interpreter`), where they stood
-   and as they were read -- the front end has to report them with their place, and a later
-   pass may copy the form a place is anchored to; nested `defmacro`s and
-   `(setf macro-function)` are consumed elsewhere.
-2. `a-package-the-compile-image-made-or-changed` alone: `MAKE-PACKAGE: package already exists:
-   CI-IMAGE-MADE` (a compile answers the image's package once).
-3. Other splices' definitions over interpreter natives, unguarded, none seen to differ:
-   `uiop:symbol-call`, `rontolisp:json-parse`/`-stringify`/`-span`/`-value`,
-   `geom:mesh`/`wireframe`/`read-obj`.
-4. `reader-per-backend-features`: by design, the dump is one target's.
-
-## Left, the JVM alone
-
-- `a-package-defining-an-implementation-internal-name-keeps-its-own-function`: the dump
-  compiled answers `(|CI-OWN-INTERNAL::CI-OI-CONDITION| "ahead")` for `(CI-OI-CONDITION
-  "ahead")` (the interpreter re-runs it right). Not isolated.
+- The spliced natives, the pushback helpers, the context-free lowerings, the package sections
+  (first round).
+- What the front end consumes (`defmacro`, `define-compiler-macro`, `define-modify-macro`,
+  `(setf macro-function)`, a parameterized `deftype`, below the top level too): carried behind
+  `#+rontolisp-interpreter` where it stood, the appended tables and the spliced reflection
+  behind `#-rontolisp-interpreter` (six cases).
+- A package the compile image made: the interpreter's `make-package` answers it once.
+- The JVM alone: a dumped `type-of` interned its spelling in the current package
+  (`CurrentPackageIntern` now leaves a call over `%home-spelling`).
+- `setf-macro-function-at-run-time`: `%set-macro-function` is the interpreter's too, and a
+  `setf` of `(fdefinition 'name)` stays as written.
+- `define-method-combination`: the dump holds the definition, not the marker's function.
 
 ## Left, every backend (the dump's own fidelity)
 
-- `#<circular literal>` and shared `#n=` structure (`eq` between two quote sites, two builds
-  of one quoted constant), a `%define-method-combination` marker's function, a class object
-  as a `defmethod` specializer: 33 forms do not read. The corpus dump compiles on no backend.
-- A readtable changed at the top level: the dump is standard syntax, the switching forms stay.
-- `make-load-form` (a `%class-MLF-PKG::SPOT` tag as data in a package section), a symbol the
-  program only read (`an-enumeration-sees-...`), a symbol printed `||` or `|a:b|` for
-  `COMMON-LISP-USER::||` and `COMMON-LISP-USER::|a:b|` (two cases),
-  `a-run-time-read-interns-in-the-current-package` (one value),
-  `setf-macro-function-at-run-time` (`setf MACRO-FUNCTION expects a function, got NIL`; the
-  JVM `The function CW-FIRST is undefined`).
+Each is a form the printer does not spell as the program held it; the corpus dump compiles on
+no backend for the first.
+
+1. **Circular and shared literals** (27 forms, 7 more needing what those define; three cases:
+   `quoted-builds-larger-than-one-function-body`,
+   `reader-label-sharing-and-circles-in-a-constant`, `reader-label-shared-between-quote-sites`).
+   A `LispCircularLiteral` prints `#<circular literal>`; structure two quote sites share prints
+   twice. `#n=` labels can spell a circle and sharing inside ONE top-level form; the cases also
+   share across forms (a `progn` of two `defun`s the front end flattens, an object a macro
+   splices into two forms), which a form a line cannot spell.
+2. A class object as a `defmethod` specializer (`clos-slot-options-and-metaobject-types`, 1
+   form: `#<BUILT-IN-CLASS ...>`).
+3. `make-load-form-literal-object`: a `%class-MLF-PKG::SPOT` tag as data in a package section
+   (`%OBJ-NEW: unknown instance type MLF-PKG::%class-MLF-PKG::SPOT`).
+4. A symbol the program only read (`an-enumeration-sees-a-symbol-the-program-only-read`:
+   `(%PSW-PAT)` for `NIL`), a symbol printed `||` or `|a:b|` for `COMMON-LISP-USER::||` and
+   `COMMON-LISP-USER::|a:b|` (two cases), one value of
+   `a-run-time-read-interns-in-the-current-package`.
+5. A readtable changed at the top level: the dump is standard syntax, the switching forms stay.
+
+## Left, no case of the corpus differs
+
+- The library's one-argument `intern` / `find-symbol` calls that spell no `%home-spelling`
+  (`%symbol-in-package`, the baked-table and reader helpers): a compile reading a dump makes
+  them read `*package*`. Seen only through `type-of`, fixed.
+- Other splices' definitions over interpreter natives, unguarded: `uiop:symbol-call`,
+  `rontolisp:json-parse`/`-stringify`/`-span`/`-value`, `geom:mesh`/`wireframe`/`read-obj`.
+- A `locally` declaring `notinline` that a TOP-LEVEL form's compiler macro expands into is
+  flattened by the macro pass, so the interpreter applies the carried compiler macro once more
+  there. A method combination whose body calls a macro of the program does not compile from the
+  dump.
 
 ## Tests
 
 - `RontoLispCliTest#dumpIrShowsTheExpandedCoreFormsAndRoundTrips` and
   `#dumpIrLeavesShadowedAndUnlowerableFormsAlone` take each new re-run pin;
   `LispPreludeLibraryTest#theEntriesTheInterpreterBindsNativelyAreTheOnesAReadBackProgramKeepsFromIt`
-  the native set. The corpus run is the acceptance run; four backends for every fix.
+  the native set. The corpus run is the acceptance run; four backends for every fix that
+  changes what a compile reads.

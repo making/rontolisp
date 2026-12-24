@@ -7064,14 +7064,16 @@ public final class LispPreludeLibrary {
 	 * live registry, and what it has no reason to run as Lisp. An entry's spliced
 	 * definition of one is the compiled backends' alone ({@link #compiledBackendsOwn}).
 	 * <p>
-	 * Not among them, though the interpreter binds them natively too: the macro
-	 * reflection ({@code macro-function}, {@code compiler-macro-function} and its writer,
-	 * {@code macroexpand}, {@code macroexpand-1}, {@code %macroexpand-all}), whose
-	 * spliced definitions answer from the rows the splice bakes of the program's macros.
-	 * A program printed to be read back holds its macros nowhere else, so the interpreter
-	 * runs those definitions as it reads them.
+	 * Among them the macro reflection ({@code macro-function},
+	 * {@code compiler-macro-function} and its writer, {@code macroexpand},
+	 * {@code macroexpand-1}, {@code %macroexpand-all}): the spliced definitions answer
+	 * from the names and rows a compile bakes of the program's macros, the interpreter's
+	 * from the macros it holds, which a program printed to be read back defines for it
+	 * where they stood ({@link ConsumedDefinitions}).
 	 */
 	static final java.util.Set<String> INTERPRETER_NATIVE = java.util.Set.of(LispNames.EQUALP, LispNames.CHAR_NAME,
+			LispNames.MACRO_FUNCTION, LispNames.COMPILER_MACRO_FUNCTION, LispNames.SET_COMPILER_MACRO_FUNCTION,
+			LispNames.MACROEXPAND, LispNames.MACROEXPAND_1, LispNames.MACROEXPAND_ALL_INTERNAL_QUALIFIED,
 			LispNames.SYMBOL_PACKAGE, LispNames.PACKAGE_SHADOWING_SYMBOLS, LispNames.SHADOW, LispNames.SHADOWING_IMPORT,
 			LispNames.UNINTERN, LispNames.MAKE_PACKAGE, LispNames.DELETE_PACKAGE, LispNames.RENAME_PACKAGE,
 			LispNames.PACKAGE_NICKNAMES, LispNames.PACKAGE_ITERATOR_ENTRIES_INTERNAL,
@@ -7084,9 +7086,52 @@ public final class LispPreludeLibrary {
 			LispNames.OCTETS_TO_STRING_REPLACING_INTERNAL_QUALIFIED);
 
 	/**
+	 * The two entries a compile's front end writes calls of where the source had an
+	 * operation the interpreter carries out itself: {@code %set-macro-function} for a
+	 * {@code (setf macro-function)} the program runs, {@code %operator-function} for the
+	 * {@code symbol-function} of an operator. The spliced definitions keep a list of
+	 * written macros and a function per operator of their own, which the interpreter's
+	 * {@code macro-function} and {@code symbol-function} do not read. So the interpreter
+	 * defines each, the first time a program read back names it, as the operation it
+	 * stands for -- no Java function is bound, and nothing a compile reads knows the
+	 * names as built-ins -- and the spliced definition is the compiled backends' alone
+	 * ({@link #compiledBackendsOwn}).
+	 */
+	private static final String INTERPRETERS_OWN = """
+			(defun %set-macro-function (symbol function)
+			  (setf (macro-function symbol) function))
+			(defun %operator-function (symbol)
+			  (if (or (special-operator-p symbol) (macro-function symbol))
+			      (symbol-function symbol)
+			      nil))
+			""";
+
+	private static final java.util.Set<String> INTERPRETERS_OWN_NAMES = java.util.Set.of(LispNames.SET_MACRO_FUNCTION,
+			LispNames.OPERATOR_FUNCTION_INTERNAL);
+
+	/**
+	 * Whether the interpreter defines the function itself the first time a program names
+	 * it ({@link #interpreterForms}).
+	 * @param name a function's canonical name
+	 * @return whether it is one of the two
+	 */
+	static boolean isInterpretersOwn(String name) {
+		return INTERPRETERS_OWN_NAMES.contains(name);
+	}
+
+	/**
+	 * The definitions of {@link #isInterpretersOwn} as the interpreter makes them.
+	 * @return the definitions
+	 */
+	static List<LispVal> interpreterForms() {
+		return LispReader.readAllFromString(INTERPRETERS_OWN, Features.INTERPRETER);
+	}
+
+	/**
 	 * Says, of each top-level form of a spliced program in turn, whether it is the
 	 * compiled backends' alone: this library's definition of a function the interpreter
-	 * answers itself -- one of {@link #INTERPRETER_NATIVE}, or the function a
+	 * answers itself -- one of {@link #INTERPRETER_NATIVE}, one it defines on first use
+	 * ({@link #isInterpretersOwn}), or the function a
 	 * {@link LispMacroExpander#PRELUDE_DEFUN_MARKER} names, which the interpreter loads
 	 * from this library where a method is defined on it -- or that marker, which only a
 	 * compile reads. A program printed to be read back ({@code --dump-ir}) prints such a
@@ -7103,7 +7148,7 @@ public final class LispPreludeLibrary {
 	 */
 	public static java.util.function.Predicate<LispVal> compiledBackendsOwn(java.util.Set<String> spliced) {
 		java.util.Set<String> pending = new java.util.HashSet<>(spliced);
-		pending.retainAll(INTERPRETER_NATIVE);
+		pending.removeIf(name -> !INTERPRETER_NATIVE.contains(name) && !isInterpretersOwn(name));
 		return form -> {
 			if (!(form instanceof LispCons cons && cons.car() instanceof LispSymbol op)) {
 				return false;
@@ -8126,7 +8171,7 @@ public final class LispPreludeLibrary {
 		});
 	}
 
-	@Nullable private static String defunName(LispVal form) {
+	@Nullable static String defunName(LispVal form) {
 		if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op
 				&& (LispNames.DEFUN.equals(op.unqualifiedName()) || LispNames.ASYNC_DEFUN.equals(op.unqualifiedName()))
 				&& cons.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol defName) {
