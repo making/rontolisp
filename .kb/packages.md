@@ -853,7 +853,9 @@ registry reaches (inherited, imported, re-exported), not a build homed in the as
   rows (`PackageResolver.bakedAccessRows`) with `%baked-access`/`%baked-access-status`, and rewrites
   `%symbol-in-package` to read them first. A row: present entries differing from the build, non-`cl`
   uses, and exports of used packages at their true home; decoded into an `equal` hash table on first
-  lookup. A literal-designator site ships its package's row; a computed designator (or
+  lookup. The entries of a row (status letter, where the name starts, spelling) are sorted and
+  front-coded by `PackedSpellings`, so one status and one home are written once; the lookup's loops over
+  nicknames and over uses are emitted where the table has some. A literal-designator site ships its package's row; a computed designator (or
   `uiop:symbol-call`) ships every PROGRAM package's, NOT a pre-seeded shim's (uiop alone re-exports
   hundreds) -- computed lookups in shims keep the shim spelling. The package-walk normalizer is
   exempt. The status half takes a keyword designator as is.
@@ -926,8 +928,15 @@ operator only on nil (every `(:count ...)`, `mito:count-dao`).
   1,450,995 / 342,927 -> 1,462,733 / 352,341, the component 1,455,979 / 345,182 -> 1,467,724 /
   354,451, the JVM classes 3,466,632 -> 3,501,361 B (`%baked-access%` 24.9 -> 55 KB of text).
   The same bytes with and without it: hello-java, spring-di at the size level, a `cl-user`
-  program of `find-symbol`s. Not made: the PRESENT strings front-coded (an estimated third of
-  the `ROWS` growth).
+  program of `find-symbol`s.
+- **The rows front-coded** (2026-12-25, raw / `gzip -9`, `--no-wasi --optimize=size`), against a length
+  character, the name, an index into a list of qualifiers and the status per entry: hello-clack 461,844 /
+  199,250 -> 459,346 / 197,152, hello-tiny-routes 480,460 / 207,642 -> 477,268 / 205,081, httpbin-clack
+  468,396 / 202,433 -> 465,873 / 200,106, hello-ningle 974,818 / 400,570 -> 967,391 / 394,280. Of 41 ci-spec
+  cases that look a name up in a package of theirs, 19 are the same bytes and 22 smaller, by 94 B and more
+  at the size level. A length counted from the space wrote `#CAR` for a name of three characters, which a
+  program that reads took for a `#C` literal: two cases lost the complex runtime with it (-10,964 and
+  -4,275 B).
 - ANSI `packages` on the JVM: the same 443 of 499 pass (2026-12-25). `find-symbol.11` answers
   `(NIL NIL)` where it built `CL-TEST::FIND-SYMBOL.11`, a fail either way: the driver reads the
   tests in `cl-user`, so `CL-TEST` never had the name (the interpreter's answer too).

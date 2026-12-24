@@ -759,11 +759,14 @@ implementation's own never spells an operator as a symbol.**
   hello-tiny-routes 510,357 / 230,425 -> 482,869 / 208,712, httpbin-clack 498,259 / 224,126 ->
   471,246 / 203,372, hello-ningle 1,012,949 / 424,745 -> 1,010,655 / 423,741; a program of one
   computed `fboundp` at the default level 307,921 / 106,016 -> 45,988 / 34,269 (JVM classes 603,123 ->
-  545,309). The 33 ci-spec cases carrying a list at the size level: 5-67 KB smaller each.
+  545,309). The 33 ci-spec cases carrying a list at the size level: 5-67 KB smaller each. A Scheme
+  program that `display`s an integer lost the pretty printer: 2,802 / 1,639 -> 1,228 / 815, at the size
+  level 2,376 / 1,427 -> 988 / 663.
 - A vector of the symbols is 1.8 KB more on hello-clack. A `SymbolCensus` blind to
   `%unspelled-quote` data was rejected: some fifty lowerings spell a name that way for a gate to see.
 - Pinned by `WasmLispCompilerTest#aComputedFindPackageSiteDoesNotCarryItsOwnCopyOfThePackageTable`,
-  `LibraryDefunPrunerTest#aSynthesizedCallEntryIsRootedByTheLiveFormsOnly`.
+  `LibraryDefunPrunerTest#aSynthesizedCallEntryIsRootedByTheLiveFormsOnly`,
+  `RontoLispCliTest#dumpIrDumpsTheLoweredSchemeForms`.
 
 **The interpreter answers `macro-function` natively; the compile paths answer a name test.** The
 interpreter's value is the REAL expander (`macroCallForm` re-heads the form), or what a

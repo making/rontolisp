@@ -18869,16 +18869,15 @@ public final class LispMacroExpander {
 	 * build, because the lowerings ask the function table and the served rows.
 	 *
 	 * <p>
-	 * The table is {@code (PREFIXES ALIASES . ROWS)}. Rows are packed strings, like the
+	 * The table is {@code (ALIASES . ROWS)}. Rows are packed strings, like the
 	 * {@code %baked-packages%} universes (a quoted string per name costs twice the
 	 * bytes): per row {@code (KEYWORD PRESENT USES EXPORTS)} -- the package's keyword and
 	 * its used packages' keywords, so a lookup compares with {@code eq} -- PRESENT and
-	 * EXPORTS one string of entries, each the name preceded by
-	 * {@code (code-char (+ 32 length))} and followed by {@code (code-char (+ 32 index))},
-	 * the index of the spelling's prefix in PREFIXES -- every spelling is a prefix (a
-	 * home package qualifier, {@code ":"}, or nothing) followed by the name -- and, in
-	 * PRESENT, a status letter ({@code E} / {@code I} / {@code H}). The decoder needs no
-	 * number parsing and no intermediate list. ALIASES maps every other designator of a
+	 * EXPORTS one {@link PackedSpellings} string of entries, each the status letter
+	 * ({@code E} / {@code I} / {@code H}), {@code (code-char (+ 48 index))} for where in
+	 * the entry the name starts, and the spelling, which is a prefix (a home package
+	 * qualifier, {@code ":"}, or nothing) and the name. Sorted, the entries of one status
+	 * and one home share all but the name. ALIASES maps every other designator of a
 	 * served package, as a keyword, to its row's keyword: the status half of a computed
 	 * lookup ({@code %baked-access-status}) takes a keyword designator as it comes rather
 	 * than paying a second {@code find-package}, which a program that consumes multiple
@@ -18950,9 +18949,10 @@ public final class LispMacroExpander {
 			out.add(programPackageDefun(programPackages));
 		}
 		if (!served.isEmpty()) {
-			out.add(bakedAccessTable(rows, served, exporters, access));
-			out.addAll(LispReader.readAllFromString(
-					bakedAccessSource(programBuild, whole, wholeRows == PackageResolver.WholeRows.COLUMNS),
+			List<LispVal> aliases = bakedAccessAliases(served, access);
+			out.add(bakedAccessTable(rows, served, exporters, aliases));
+			out.addAll(LispReader.readAllFromString(bakedAccessSource(programBuild, whole,
+					wholeRows == PackageResolver.WholeRows.COLUMNS, !aliases.isEmpty(), !exporters.isEmpty()),
 					Features.INTERPRETER));
 		}
 		boolean computedStandard = standardNames && sites.computedDesignator;
@@ -19013,9 +19013,8 @@ public final class LispMacroExpander {
 	 * {@link #injectBakedAccess}.
 	 */
 	private static LispVal bakedAccessTable(java.util.Map<String, PackageResolver.AccessRow> rows,
-			java.util.Set<String> served, java.util.Set<String> exporters, BakedSymbolAccess access) {
-		java.util.Map<String, Integer> prefixes = new java.util.LinkedHashMap<>();
-		List<LispVal> entries = new java.util.ArrayList<>();
+			java.util.Set<String> served, java.util.Set<String> exporters, List<LispVal> aliases) {
+		List<LispVal> table = new java.util.ArrayList<>(List.of(consList(aliases)));
 		java.util.Set<String> emitted = new java.util.TreeSet<>(served);
 		emitted.addAll(exporters);
 		for (String name : emitted) {
@@ -19024,41 +19023,43 @@ public final class LispMacroExpander {
 				continue;
 			}
 			boolean serves = served.contains(name);
-			StringBuilder present = new StringBuilder();
+			List<String> present = new java.util.ArrayList<>();
 			List<LispVal> uses = new java.util.ArrayList<>();
 			if (serves) {
 				for (List<String> triple : row.present()) {
-					packAccessEntry(present, triple.get(0), triple.get(1), triple.get(2), prefixes);
+					addAccessEntry(present, triple.get(0), triple.get(1), triple.get(2));
 				}
 				row.uses().forEach(used -> uses.add(new LispSymbol(":" + used)));
 			}
-			StringBuilder exports = new StringBuilder();
+			List<String> exports = new java.util.ArrayList<>();
 			if (exporters.contains(name)) {
 				for (List<String> pair : row.exports()) {
-					packAccessEntry(exports, pair.get(0), pair.get(1), null, prefixes);
+					addAccessEntry(exports, pair.get(0), pair.get(1), LispNames.STATUS_INHERITED);
 				}
 			}
 			List<LispVal> entry = new java.util.ArrayList<>(List.of(new LispSymbol(":" + name),
-					new LispString(present.toString()), consList(uses), new LispString(exports.toString())));
+					new LispString(PackedSpellings.packStrings(present.stream().sorted().toList())), consList(uses),
+					new LispString(PackedSpellings.packStrings(exports.stream().sorted().toList()))));
 			if (serves && row.whole()) {
 				// The row is the whole of its package: a miss in it answers its table.
 				entry.add(LispTrue.INSTANCE);
 			}
-			entries.add(listToCons(entry));
+			table.add(listToCons(entry));
 		}
+		return listToCons(
+				List.of(new LispSymbol(LispNames.DEFVAR), new LispSymbol(LispNames.BAKED_ACCESS_TABLE_INTERNAL),
+						listToCons(List.of(new LispSymbol(LispNames.QUOTE), listToCons(table)))));
+	}
+
+	/** The {@code ALIASES} of {@link #bakedAccessTable}. */
+	private static List<LispVal> bakedAccessAliases(java.util.Set<String> served, BakedSymbolAccess access) {
 		List<LispVal> aliases = new java.util.ArrayList<>();
 		access.designators().forEach((designator, canonical) -> {
 			if (served.contains(canonical) && !designator.equals(canonical)) {
 				aliases.add(new LispCons(new LispSymbol(":" + designator), new LispSymbol(":" + canonical)));
 			}
 		});
-		List<LispVal> table = new java.util.ArrayList<>();
-		table.add(consList(prefixes.keySet().stream().map(prefix -> (LispVal) new LispString(prefix)).toList()));
-		table.add(consList(aliases));
-		table.addAll(entries);
-		return listToCons(
-				List.of(new LispSymbol(LispNames.DEFVAR), new LispSymbol(LispNames.BAKED_ACCESS_TABLE_INTERNAL),
-						listToCons(List.of(new LispSymbol(LispNames.QUOTE), listToCons(table)))));
+		return aliases;
 	}
 
 	/**
@@ -19101,27 +19102,19 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Appends one entry of a {@code %baked-access%} row (see {@link #injectBakedAccess}):
-	 * the length character, the name, the prefix-index character, and -- for a present
-	 * entry -- the status letter.
-	 * @param status the status, or null for an export entry (always inherited)
+	 * Adds one entry of a {@code %baked-access%} row (see {@link #injectBakedAccess}).
 	 */
-	private static void packAccessEntry(StringBuilder packed, String name, String spelling, @Nullable String status,
-			java.util.Map<String, Integer> prefixes) {
-		String prefix = spelling.endsWith(name) ? spelling.substring(0, spelling.length() - name.length()) : null;
-		if (prefix == null || name.length() + 32 >= Character.MIN_SURROGATE
-				|| !prefixes.containsKey(prefix) && prefixes.size() + 32 >= Character.MIN_SURROGATE) {
+	private static void addAccessEntry(List<String> entries, String name, String spelling, String status) {
+		if (!spelling.endsWith(name) || spelling.length() + 50 >= Character.MIN_SURROGATE) {
 			// Not a prefix-and-name spelling (none is built otherwise), or a length no
 			// character can carry: the name is left to the spelling build rather than
 			// answered as a different symbol.
 			return;
 		}
-		int index = prefixes.computeIfAbsent(prefix, key -> prefixes.size());
-		packed.append((char) (name.length() + 32)).append(name).append((char) (index + 32));
-		if (status != null) {
-			packed.append(LispNames.STATUS_EXTERNAL.equals(status) ? 'E'
-					: LispNames.STATUS_INTERNAL.equals(status) ? 'I' : 'H');
-		}
+		String letter = LispNames.STATUS_EXTERNAL.equals(status) ? "E"
+				: LispNames.STATUS_INTERNAL.equals(status) ? "I" : "H";
+		int start = 2 + spelling.codePointCount(0, spelling.length() - name.length());
+		entries.add(letter + (char) (start + 48) + spelling);
 	}
 
 	/**
@@ -19357,7 +19350,9 @@ public final class LispMacroExpander {
 	 * decoded into an {@code equal} hash table on its first lookup (its present entries,
 	 * then each used package's exports, the first answer for a name kept) and kept in the
 	 * cell; the table's entry for the name after that -- {@code (symbol . status)}, or
-	 * nil. A package with no row costs one {@code eq} scan of the index, no hashing.
+	 * nil. A package with no row costs one {@code eq} scan of the index, no hashing. The
+	 * loops over the {@code aliases} and over the packages a row {@code uses} stand where
+	 * the table has some.
 	 *
 	 * <p>
 	 * With {@code whole} some served row is the whole of its package (its fifth element):
@@ -19367,10 +19362,17 @@ public final class LispMacroExpander {
 	 * table also takes what the package's {@code %baked-packages%} row holds
 	 * ({@code %baked-access-column}).
 	 */
-	private static String bakedAccessSource(boolean programBuild, boolean whole, boolean columns) {
+	private static String bakedAccessSource(boolean programBuild, boolean whole, boolean columns, boolean aliases,
+			boolean uses) {
 		String built = programBuild ? "(if (or (eq %bas-k :cl-user) (%program-package-p %bas-k)) :internal :external)"
 				: "(if (eq %bas-k :cl-user) :internal :external)";
 		return (whole && columns ? BAKED_ACCESS_COLUMN_SOURCE : "") + BAKED_ACCESS_SOURCE
+			.replace("ALIASES", aliases ? """
+					(dolist (%ba-a (car %baked-access%))
+					  (push (cons (car %ba-a) (cdr (assoc (cdr %ba-a) %ba-i))) %ba-i))""" : "")
+			.replace("USES", uses ? """
+					(dolist (%ba-u (caddr %ba-r))
+					  (%baked-access-fill %ba-h (cadddr (assoc %ba-u (cdr %baked-access%)))))""" : "")
 			.replace("COLUMN", whole && columns ? "(if (cddddr %ba-r) (%baked-access-column %ba-h (car %ba-r)))" : "")
 			.replace("ANSWER",
 					whole ? "(or (gethash %ba-n (cdr %ba-c)) (if (cddddr (car %ba-c)) (cdr %ba-c) nil))"
@@ -19382,30 +19384,28 @@ public final class LispMacroExpander {
 
 	private static final String BAKED_ACCESS_SOURCE = """
 			(defvar %baked-access-index% nil)
-			(defun %baked-access-fill (%baf-h %baf-s %baf-prefixes %baf-present)
-			  (let ((%baf-i 0) (%baf-n (length %baf-s)))
+			(defun %baked-access-fill (%baf-h %baf-s)
+			  (let ((%baf-i 0) (%baf-n (length %baf-s)) (%baf-p ""))
 			    (while (< %baf-i %baf-n)
-			      (let* ((%baf-e (+ %baf-i 1 (- (char-code (char %baf-s %baf-i)) 32)))
-			             (%baf-name (subseq %baf-s (+ %baf-i 1) %baf-e)))
-			        (unless (gethash %baf-name %baf-h)
-			          (setf (gethash %baf-name %baf-h)
-			                (cons (intern (concatenate 'string
-			                                           (nth (- (char-code (char %baf-s %baf-e)) 32) %baf-prefixes)
-			                                           %baf-name))
-			                      (if %baf-present
-			                          (let ((%baf-c (char %baf-s (+ %baf-e 1))))
-			                            (cond ((char= %baf-c #\\E) :external)
-			                                  ((char= %baf-c #\\I) :internal)
-			                                  (t :inherited)))
-			                          :inherited))))
-			        (setq %baf-i (+ %baf-e (if %baf-present 2 1)))))))
+			      (let* ((%baf-j (+ %baf-i 2))
+			             (%baf-e (+ %baf-j (- (char-code (char %baf-s (+ %baf-i 1))) 48))))
+			        (setq %baf-p (concatenate 'string
+			                                  (subseq %baf-p 0 (- (char-code (char %baf-s %baf-i)) 48))
+			                                  (subseq %baf-s %baf-j %baf-e)))
+			        (let ((%baf-c (char %baf-p 0)) (%baf-name (subseq %baf-p (- (char-code (char %baf-p 1)) 48))))
+			          (unless (gethash %baf-name %baf-h)
+			            (setf (gethash %baf-name %baf-h)
+			                  (cons (intern (subseq %baf-p 2))
+			                        (cond ((char= %baf-c #\\E) :external)
+			                              ((char= %baf-c #\\I) :internal)
+			                              (t :inherited))))))
+			        (setq %baf-i %baf-e)))))
 			(defun %baked-access (%ba-p %ba-n)
 			  (let ((%ba-i %baked-access-index%) (%ba-c nil))
 			    (when (null %ba-i)
-			      (dolist (%ba-r (cddr %baked-access%))
+			      (dolist (%ba-r (cdr %baked-access%))
 			        (push (cons (car %ba-r) (cons %ba-r nil)) %ba-i))
-			      (dolist (%ba-a (cadr %baked-access%))
-			        (push (cons (car %ba-a) (cdr (assoc (cdr %ba-a) %ba-i))) %ba-i))
+			      ALIASES
 			      (setq %baked-access-index% %ba-i))
 			    (while (and %ba-i (null %ba-c))
 			      (if (eq (car (car %ba-i)) %ba-p) (setq %ba-c (cdr (car %ba-i))))
@@ -19413,9 +19413,8 @@ public final class LispMacroExpander {
 			    (when %ba-c
 			      (unless (cdr %ba-c)
 			        (let ((%ba-h (make-hash-table :test 'equal)) (%ba-r (car %ba-c)))
-			          (%baked-access-fill %ba-h (cadr %ba-r) (car %baked-access%) t)
-			          (dolist (%ba-u (caddr %ba-r))
-			            (%baked-access-fill %ba-h (cadddr (assoc %ba-u (cddr %baked-access%))) (car %baked-access%) nil))
+			          (%baked-access-fill %ba-h (cadr %ba-r))
+			          USES
 			          COLUMN
 			          (rplacd %ba-c %ba-h)))
 			      ANSWER)))
