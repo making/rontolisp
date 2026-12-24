@@ -1,0 +1,48 @@
+hour 0: 24 24 0 00 12 12 0 00 AM
+hour 1: 1 01 1 01 1 01 1 01 AM
+hour 2: 2 02 2 02 2 02 2 02 AM
+hour 3: 3 03 3 03 3 03 3 03 AM
+hour 4: 4 04 4 04 4 04 4 04 AM
+hour 5: 5 05 5 05 5 05 5 05 AM
+hour 6: 6 06 6 06 6 06 6 06 AM
+hour 7: 7 07 7 07 7 07 7 07 AM
+hour 8: 8 08 8 08 8 08 8 08 AM
+hour 9: 9 09 9 09 9 09 9 09 AM
+hour 10: 10 10 10 10 10 10 10 10 AM
+hour 11: 11 11 11 11 11 11 11 11 AM
+hour 12: 12 12 0 00 12 12 12 12 PM
+hour 13: 13 13 1 01 1 01 13 13 PM
+hour 14: 14 14 2 02 2 02 14 14 PM
+hour 15: 15 15 3 03 3 03 15 15 PM
+hour 16: 16 16 4 04 4 04 16 16 PM
+hour 17: 17 17 5 05 5 05 17 17 PM
+hour 18: 18 18 6 06 6 06 18 18 PM
+hour 19: 19 19 7 07 7 07 19 19 PM
+hour 20: 20 20 8 08 8 08 20 20 PM
+hour 21: 21 21 9 09 9 09 21 21 PM
+hour 22: 22 22 10 10 10 10 22 22 PM
+hour 23: 23 23 11 11 11 11 23 23 PM
+applyLocalizedPattern yyyy: yyyy | yyyy
+applyLocalizedPattern YYYY: java.lang.IllegalArgumentException: Illegal pattern  character 'Y'
+applyLocalizedPattern u: java.lang.IllegalArgumentException: Illegal pattern  character 'u'
+applyLocalizedPattern XXX: java.lang.IllegalArgumentException: Illegal pattern  character 'X'
+applyLocalizedPattern LLL: java.lang.IllegalArgumentException: Illegal pattern  character 'L'
+applyLocalizedPattern GyMdkHmsSEDFwWahKzZ: GyMdkHmsSEDFwWahKzZ | GyMdkHmsSEDFwWahKzZ
+applyLocalizedPattern b: java.lang.IllegalArgumentException: Illegal pattern  character 'b'
+applyLocalizedPattern 'x: java.lang.IllegalArgumentException: Unfinished quote in pattern
+applyLocalizedPattern XXXX: java.lang.IllegalArgumentException: Illegal pattern  character 'X'
+applyLocalizedPattern A: java.lang.IllegalArgumentException: Illegal pattern  character 'A'
+toLocalizedPattern yyyy-MM-dd: yyyy-MM-dd
+toLocalizedPattern YYYY u XXX LLL: YYYY u XXX LLL
+toLocalizedPattern 'q' '': 'q' ''
+other pattern chars: BBBB-CC-DD FF:GG R | yyyy MM
+short pattern chars: A BBBB MM
+setLocalPatternChars(null): java.lang.NullPointerException: Cannot invoke "String.toString()" because "newLocalPatternChars" is null
+setAmPmStrings(null): java.lang.NullPointerException: Cannot read the array length because "newAmpms" is null
+an era past the symbols: []
+symbols of a null element: []
+getDateFormatSymbols after a set array: true
+hash codes of equal symbols: true
+symbols equal after the same set: false
+symbols equal with other pattern chars: false
+a copy of symbols: false AM java.text.DateFormatSymbols

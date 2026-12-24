@@ -130,7 +130,8 @@ public final class PathnameOps {
 		@Nullable LispVal nameArg = null;
 		@Nullable LispVal typeArg = null;
 		@Nullable LispVal defaultsArg = null;
-		for (int i = 0; i < args.size(); i += 2) {
+		// Walked from the last pair, so the first of a repeated keyword is the one kept.
+		for (int i = args.size() - 2; i >= 0; i -= 2) {
 			if (!(args.get(i) instanceof LispSymbol key) || !key.isKeyword()) {
 				throw new LispEvalException(LispNames.MAKE_PATHNAME + " expects :option value pairs");
 			}

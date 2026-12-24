@@ -264,10 +264,12 @@ name it computes, such as `(symbol-function name)` or `(coerce name 'function)` 
 including one inside a library you loaded. A program that reads data and calls only functions it writes out,
 like `(mapcar (lambda (x) ...) (read))` or `(sort rows #'< :key #'second)`, keeps
 the listing. The compiler follows a function through local variables and through
-the parameters and keyword arguments of the functions you define; what comes out
-of a global variable, a list, a structure, a hash table or the value of a call may
-be a symbol. When the build does not shrink as much as you expected, ask the
-compiler which operator it was, and which calls a symbol may come to:
+the parameters and keyword arguments of the functions you define, and of a local
+function (`labels`, `flet`, a `lambda` in a variable) the program does nothing with
+but call; what comes out of a global variable, a list, a structure, a hash table or
+the value of a call may be a symbol. When the build does not shrink as much as you
+expected, ask the compiler which operator it was, and which calls a symbol may come
+to:
 
 ```bash
 rontolisp -Drontolisp.debug.dispatchgate=true app.lisp -o app.wasm
@@ -376,6 +378,9 @@ are on at `--optimize=off` and `--optimize=default` alike:
 - a call of a `defstruct` predicate or slot reader is the type test or the slot
   read its definition is, 25 to 35 bytes a site more than the call (a reader
   handed anything but an instance still calls the definition, which reports);
+  a test or a read of a variable the function has tested or read on every path
+  there, and not assigned since, takes what that one found, about 3 bytes more
+  than the call;
 - a comparison of two values neither of which is a literal compares two
   fixnums inline, about 40 bytes a site, ahead of the generic comparison;
 - a `dotimes` in a function whose count is not a literal counts in a bare

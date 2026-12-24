@@ -111,7 +111,7 @@ public final class CompileTimeBoundp {
 		// program defines may answer nil once it ran.
 		if (dynamic
 				|| SymbolCensus.of(program)
-					.listsMember(LispNames.EVAL, LispNames.LOAD, LispNames.PROGV, LispNames.SET, LispNames.MAKUNBOUND)
+					.holdsMember(LispNames.EVAL, LispNames.LOAD, LispNames.PROGV, LispNames.SET, LispNames.MAKUNBOUND)
 				|| am.ik.rontolisp.macro.LispMacroExpander.programUnbindsSpecials(program)
 				|| am.ik.rontolisp.macro.LispMacroExpander.usesSymbolValueWrite(program)) {
 			return program;

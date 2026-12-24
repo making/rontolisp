@@ -3603,7 +3603,7 @@ public final class LispNames {
 
 	/**
 	 * Internal two-argument primitive {@code (%package-error package message)} that
-	 * signals a {@code package-error} carrying the package designator (a keyword) and
+	 * signals a {@code package-error} carrying the package designator as given and
 	 * reporting the message: what the compile-path {@code intern} / {@code find-symbol}
 	 * lowerings emit for a package that does not exist
 	 * ({@code LispMacroExpander.expandInternInPackage} /
@@ -3614,10 +3614,10 @@ public final class LispNames {
 	public static final String PACKAGE_ERROR_INTERNAL = "%PACKAGE-ERROR";
 
 	/**
-	 * The {@code (%no-such-package operator designator)} signal of the package walks, the
-	 * package queries and {@code package-name} for a designator that names no package: a
-	 * {@code package-error} whose {@code package} slot holds the designator as given. A
-	 * prelude defun on the compiled backends, a native on the interpreter.
+	 * The {@code (%no-such-package operator designator)} signal of an operator handed a
+	 * designator that names no package: a {@code package-error} whose {@code package}
+	 * slot holds the designator as given. A prelude defun on the compiled backends, a
+	 * native on the interpreter.
 	 */
 	public static final String NO_SUCH_PACKAGE_INTERNAL = "%NO-SUCH-PACKAGE";
 
@@ -3979,6 +3979,14 @@ public final class LispNames {
 	 * the public Lisp API.
 	 */
 	public static final String FN_BLOCK_INTERNAL = "%FN-BLOCK";
+
+	/**
+	 * The name of the block an expansion's own scan exits through. Lower case, so no
+	 * program names it, and not the nil block, which a {@code (return)} of the program's
+	 * forms inside the expansion would leave instead of the program's. The
+	 * {@code return-from} of it stands in the block, in the same function.
+	 */
+	public static final String SCAN_BLOCK = "__scan";
 
 	/**
 	 * The internal {@code (%nlx-tag)} primitive: mints a fresh, unique identity object
@@ -5379,6 +5387,15 @@ public final class LispNames {
 	 * macro names ({@code UserMacroExpander} passes them in).
 	 */
 	public static final String MACRO_FN_INTERNAL = "%MACRO-FN";
+
+	/**
+	 * The {@code %operator-named-p} internal: {@code (%operator-named-p symbol names)},
+	 * whether a text of operator names ({@code LispPreludeLibrary.nameTable}) lists the
+	 * symbol. The names of {@link #SPECIAL_OPERATOR_P} and {@link #MACRO_FN_INTERNAL} are
+	 * text because a quoted symbol is a mention of the operator to every scan of the
+	 * program.
+	 */
+	public static final String OPERATOR_NAMED_P_INTERNAL = "%OPERATOR-NAMED-P";
 
 	/**
 	 * The {@code %macro-expander-stub} internal: what {@link #MACRO_FUNCTION} answers on
@@ -7059,14 +7076,24 @@ public final class LispNames {
 
 	/**
 	 * The {@code %runtime-package-op} helper of the compiled backends:
-	 * {@code (%runtime-package-op operator symbols package)} runs one of the member-table
-	 * mutations ({@code export} / {@code unexport} / {@code import} /
+	 * {@code (%runtime-package-op operator symbols [package])} runs one of the
+	 * member-table mutations ({@code export} / {@code unexport} / {@code import} /
 	 * {@code shadowing-import} / {@code shadow} / {@code unintern} / {@code use-package}
 	 * / {@code unuse-package}) against a {@code %runtime-packages%} entry, answering
 	 * {@code t} unchanged for a read/compile-time package (whose registry is frozen) and
 	 * signalling a {@code package-error} for a designator naming nothing.
 	 */
 	public static final String RUNTIME_PACKAGE_OP_INTERNAL = "%RUNTIME-PACKAGE-OP";
+
+	/**
+	 * The {@code %require-packages} helper of the compiled backends:
+	 * {@code (%require-packages operator designators)} answers {@code t} when every
+	 * designator names a package and signals {@link #NO_SUCH_PACKAGE_INTERNAL} for the
+	 * first that names none. What an operation on a package checks before it changes
+	 * anything, and all that {@code export} / {@code unexport} / {@code import} /
+	 * {@code use-package} / {@code unuse-package} do where the registry is frozen.
+	 */
+	public static final String REQUIRE_PACKAGES_INTERNAL = "%REQUIRE-PACKAGES";
 
 	/**
 	 * Internal marker {@code (%own-symbol "NAME")} the compile path's macro expander
@@ -7825,6 +7852,17 @@ public final class LispNames {
 	 * {@code open-stream-p} to be.
 	 */
 	public static final String OPEN_STREAM_P_RAW_QUALIFIED = "RONTOLISP::" + OPEN_STREAM_P_RAW_INTERNAL;
+
+	/**
+	 * The internal {@code rontolisp::%stream-handle-p} question about what
+	 * {@code %stream-target} answers: whether it is a stream's native handle -- a WASI
+	 * descriptor's integer or a string stream's record -- and not the designator of a
+	 * standard stream (nil or {@code t}). WASM only, whose handles are not all integers.
+	 */
+	public static final String STREAM_HANDLE_P_INTERNAL = "%STREAM-HANDLE-P";
+
+	/** The canonical internal-qualified spelling of {@link #STREAM_HANDLE_P_INTERNAL}. */
+	public static final String STREAM_HANDLE_P_QUALIFIED = "RONTOLISP::" + STREAM_HANDLE_P_INTERNAL;
 
 	/**
 	 * The compile paths' per-file-stream element-type registry: a prelude defun that

@@ -1,0 +1,101 @@
+pattern [b']: java.lang.IllegalArgumentException: Illegal pattern character 'b'
+pattern ['b]: java.lang.IllegalArgumentException: Unterminated quote
+pattern [XXXX']: java.lang.IllegalArgumentException: invalid ISO 8601 format: length=4
+pattern [XXXXb]: java.lang.IllegalArgumentException: Illegal pattern character 'b'
+pattern [bXXXX]: java.lang.IllegalArgumentException: Illegal pattern character 'b'
+pattern [''b]: java.lang.IllegalArgumentException: Illegal pattern character 'b'
+pattern [yyyy']: java.lang.IllegalArgumentException: Unterminated quote
+pattern [b c]: java.lang.IllegalArgumentException: Illegal pattern character 'b'
+pattern [XXXX XXXXX]: java.lang.IllegalArgumentException: invalid ISO 8601 format: length=4
+pattern ['XXXX']: ['XXXX']
+pattern [XXX'XXXX]: java.lang.IllegalArgumentException: Unterminated quote
+pattern [é]: [é]
+pattern [yé]: [yé]
+applyPattern: Illegal pattern character 'b', kept [yyyy]
+applyLocalizedPattern: Illegal pattern  character 'b', kept [yyyy]
+[z] [ GMT] = 0 @4/-1
+[z] [	GMT+09:00] = 0 @4/-1
+[z] [ UTC] = 0 @4/-1
+[Z] [ +0900] = -32400000 @6/-1
+[X] [ +09] = -32400000 @4/-1
+[X] [ Z] = 0 @2/-1
+[HH z] [12  GMT] = 43200000 @7/-1
+[HH Z] [12  +0900] = 10800000 @9/-1
+[HH X] [12  +09] = 10800000 @7/-1
+[HH z] [12  UTC] = 43200000 @7/-1
+[a] [ PM] = null @0/1
+[G] [ AD] = null @0/1
+[E] [ Sun] = null @0/1
+[z] [GMT] = 0 @3/-1
+[z] [GMTx] = 0 @3/-1
+[z] [GMT+] = null @0/4
+[z] [GMT-] = null @0/4
+[z] [GMT+x] = null @0/4
+[z] [+] = null @0/1
+[z] [-] = null @0/1
+[Z] [+] = null @0/1
+[X] [+] = null @0/1
+[X] [-] = null @0/1
+[XX] [+0] = null @0/2
+[XXX] [+09:] = null @0/4
+[XXX] [+09:3] = null @0/5
+[XXX] [+09:60] = null @0/5
+[XXX] [+24:00] = null @0/2
+[XX] [+2400] = null @0/2
+[XX] [+2360] = null @0/4
+[X] [+24] = null @0/2
+[X] [+23] = -82800000 @3/-1
+[X] [+٠٩] = null @0/1
+[Z] [+٠٩٠٠] = null @0/1
+[z] [GMT+٠٩:٠٠] = null @0/4
+[z] [UTCx] = 0 @3/-1
+[z] [UT] = null @0/0
+[z] [U] = null @0/0
+[z] [] = null @0/0
+[yyyyMMddz] [20240714GMT] = 1720915200000 @11/-1
+[yyyyMMddZ] [20240714+0900] = 1720882800000 @13/-1
+[HHmmX] [1230+09] = 12600000 @7/-1
+[HHmmX] [1230Z] = 45000000 @5/-1
+[dMMM] [14Jul] = 16761600000 @5/-1
+[dMMMy] [14Jul2024] = 1720915200000 @9/-1
+[MMMd] [Jul14] = 16761600000 @5/-1
+[yyyyMMM] [2024Jul] = 1719792000000 @7/-1
+[yyyyMMMdd] [2024Jul14] = 1720915200000 @9/-1
+[MMdd] [0714] = 16761600000 @4/-1
+[MMMMdd] [July14] = 16761600000 @6/-1
+[Hmmss] [93045] = 34245000 @5/-1
+[hmma] [930PM] = 77400000 @5/-1
+[hhmma] [0930PM] = 77400000 @6/-1
+[yyyyG] [2024AD] = 1704067200000 @6/-1
+[yyyyE] [2024Sun] = 1704585600000 @7/-1
+[ddE] [14Sun] = 1123200000 @5/-1
+[HHa] [09PM] = 32400000 @4/-1
+[yyyyu] [20247] = 1704585600000 @5/-1
+[yyyyDDD] [2024196] = 1720915200000 @7/-1
+[yyyyww] [202429] = 1720915200000 @6/-1
+[SSSss] [67845] = 45678 @5/-1
+[ssSSS] [45678] = 45678 @5/-1
+[sS] [45678] = 9678 @5/-1
+week year [YYYY] [2024] = 1703980800000 @4/-1
+  strict = 1703980800000 @4/-1
+week year [YY] [24] = 1703980800000 @2/-1
+  strict = 1703980800000 @2/-1
+week year [YYYY ww] [2024 29] = 1720915200000 @7/-1
+  strict = 1720915200000 @7/-1
+week year [YYYY ww u] [2024 29 7] = 1720915200000 @9/-1
+  strict = 1720915200000 @9/-1
+week year [YYYY-MM-dd] [2024-07-14] = 1703980800000 @10/-1
+  strict = 1703980800000 @10/-1
+week year [yyyy YYYY] [2023 2024] = 1703980800000 @9/-1
+  strict = 1703980800000 @9/-1
+week year [YYYY yyyy] [2024 2023] = 1672531200000 @9/-1
+  strict = 1672531200000 @9/-1
+week year [YYYY ww] [2024 54] = 1736035200000 @7/-1
+  strict = null @0/7
+week year [YYYY ww] [2024 0] = 1703376000000 @6/-1
+  strict = null @0/6
+week year [YYYY] [-5] = -62325590400000 @2/-1
+  strict = -62325590400000 @2/-1
+week year [YY] [5] = -62009884800000 @1/-1
+  strict = -62009884800000 @1/-1
+week years of the years 1 to 9999 checked 40172649, differ 0

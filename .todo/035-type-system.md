@@ -1,60 +1,58 @@
-> **Update 2026-07-05:** `deftype` is accepted as a parsed no-op (name NOT
-> registered); `makeTypeTest` grew `unsigned-byte`, `function` (via the new
-> `functionp` builtin), `vector`/`array`/`sequence` (via internal `%arrayp`)
-> and package-stripped name matching. See `.kb/declarations-type-checks.md`.
+# Type system: what `subtypep`, `coerce`, `deftype` and `typep` still answer wrongly
 
-# Type system (`typep`, `type-error-datum`, `type-error-type`, `ctypecase`, `ignore`, `ignorable`, `inline`, `notinline`, `optimize`)
+Difficulty: Medium
 
-**Status:** partially implemented. Medium-Low priority — the full CL type system
-is large; implement the useful subset.
+`typep`, `subtypep`, `deftype`, `check-type`, the `typecase` family and the declarations are there
+on all four backends (`.kb/declarations-type-checks.md`). What is left, from a 2026-12-25 run of the
+ANSI suite (`ca06bd9`; 139 rows of `types-and-classes` fail on wasm, the same on the interpreter but
+for a handful) and probes against SBCL 2.2.9 that answer alike on the interpreter, the JVM and wasm.
 
-## What's missing
+## Wrong answers first
 
-RontoLisp has type predicates (`numberp`, `integerp`, `floatp`, `stringp`, `symbolp`, `listp`, `consp`, `keywordp`, `rationalp`, `characterp`, `hash-table-p`, `arrayp` via `make-array`), the `typecase`/`ecase`/`etypecase`/`ccase` macros, `coerce`, and `check-type`. The declaration system is present as parsed no-ops. What remains absent is the dynamic type check (`typep`) and any declaration having a real effect.
+- **`coerce` to a literal type it has no conversion for answers an object of another type instead of
+  signalling**: `(coerce "x" 'integer)` is `#(#\x)`, `(coerce '(1 2) 'symbol)` `#(1 2)`,
+  `(coerce 'a 'integer)` `A`, `(coerce 97 'character)` `97`, `(coerce 1.5 'integer)` `1.5`,
+  `(coerce '(a b c) '(vector * 2))` `#(A B C)` (the length is `.todo/p54`'s), and `(coerce "A" 'character)` `#(#\A)` where CL has
+  the character. A type read at run time signals, a `simple-error` where CL has a `type-error`.
+  `coerce.10`, `coerce.error.2`-`.4`/`.9`. An object already of the type stays itself; a program whose
+  `coerce` is right must not grow.
+- `(coerce v 'bit-vector)` and `(coerce #*10 'simple-vector)` answer a vector of the other kind
+  (`coerce.12`/`.15`).
+- **`(subtypep x 'atom)` is `nil t`, "certainly not", for every type but `atom`.** Of the names it is
+  wrong for all but `cons`, `list`, `sequence` and `t`. `types.3`/`.6`, `keyword-`, `ratio-` and
+  `extended-char-is-subtype-of-atom`. The same `nil t` for `integer` under `signed-byte`,
+  `generic-function` under `function`, `structure-class` under `class` (`types.3`).
+- A specifier `typep` cannot take is nil where CL signals: `(typep 3 'no-such-type)`,
+  `(typep nil 'values)`, `(typep nil '(function () t))`. `typep.error.4`-`.7`.
 
-### Missing type operators
+## `nil nil`, "cannot tell", where the answer is known
 
-| Operator | Kind | Purpose |
-|----------|------|---------|
-| `typep` | Function | Dynamic type check: `(typep x 'integer)` |
-| `ctypecase` | Macro | Type dispatch using type specifiers (`ccase` IS implemented) |
-| `type-error-datum` | Function | Accessor |
-| `type-error-type` | Function | Accessor |
+| what | rows | where |
+|---|---:|---|
+| intervals of `real`, `rational`, `float` and the four float types: `(subtypep '(float 0.0 10.0) '(real 0 10))`, `(subtypep '(integer 0 10) '(rational 0 10))`, bounds that meet at a zero | 73 (`subtypep.float.*` 17, `*.zero.3`-`.10` 40, `.integer.real`/`.integer.rational`/`.rational`/`.real` 16) | `IntegerTypeRange` and its Lisp twin `RUNTIME_SUBTYPEP_INTERVAL_SOURCE` read integer bounds only; the gate is `INTERVAL_HEADS` |
+| `(cons a b)` under a wider or an empty `(cons c d)`: `(subtypep '(cons integer t) '(cons number t))` | 5 (`subtypep.cons.1`/`.2`/`.35`-`.37`) | the compound half |
+| `(array t dims)` against other dimension lists | 4 (`subtypep.array.3`-`.5`/`.10`) | |
+| `(complex part)` | 4 (`subtypep-complex.4`/`.5`/`.7`/`.8`) | |
 
-The `type-error` condition class itself exists (seeded in `ClosRegistry.java:46`
-with `datum` / `expected-type` slots), so the data is already reachable via
-`slot-value` — only the CL-named accessor functions are missing.
+The float intervals are the largest single cause left in the suite, and what they cost is known in
+advance: the Lisp twin travels with every program that calls `subtypep` on a computed type. Measure
+such a program before and after; one without must stay byte-identical.
 
-### Declaration system
+## `deftype` as a value and at run time
 
-`declare` / `declaim` / `proclaim` / `the` / `deftype` all shipped as parsed
-no-ops (see `.kb/declarations-type-checks.md`) — EXCEPT the `special`
-declaration, which is real: a top-level `(declaim (special ...))` /
-`(proclaim '(special ...))` genuinely proclaims the name special (see
-`.kb/dynamic-special-variables.md` and `[[084-dynamic-special-variable-binding]]`).
-Still missing is any *effect* for `ignore`, `ignorable`, `inline`, `notinline`
-and `optimize` — they parse and are discarded.
+`deftype.7`-`.13`/`.15`-`.19` (12): `(deftype ...)` answers nil where CL has the name (documented);
+`(eval '(deftype name (args) ...))` is no definition the compiled `eval` runs (`The function DEFTYPE
+is undefined`); `subtypep` of a computed `(name arg)` does not expand the definition, `typep` does.
 
-### Type specifiers supported by `typecase`
+## The rest
 
-The current `typecase` implementation uses predicate names (`integer`, `float`, `string`, `symbol`, `list`, `null`, `number`, `character`, `hash-table`, `array`, `consp`, `t`). `ctypecase` would use type specifiers (`integer`, `float`, `string`, `symbol`, `list`, `null`, `number`, `character`, `array`, `cons`, `t`, `(array t (5))`, `(vector t)`, `(cons integer string)`, etc.).
-
-### Implementation approach
-
-For a minimal useful subset:
-
-1. **`typep`**: Map type specifiers to checks. Start with the atomic types (`integer`, `float`, `string`, `symbol`, `list`, `null`, `number`, `character`, `array`, `cons`, `t`, `atom`, `sequence`, `real`, `rational`). Compound types like `(cons t t)` and `(array t (5))` can be deferred. `makeTypeTest` (already used by `check-type` / `etypecase`) is the natural basis.
-2. **`ctypecase`**: Macro expanding to `cond` with `typep` checks, mirroring the existing `ccase`.
-3. **`type-error-datum` / `type-error-type`**: thin accessors over the seeded `type-error` slots.
-4. **Declaration system**: giving `optimize` / `inline` a real effect is a compiler feature, not a front-end one.
-
-### Complexity
-
-- `typep` is the core — `ctypecase` builds on it.
-- The declarations that remain no-ops (`ignore`, `optimize`, `inline`) have no effect without compiler type checking and inlining.
-- Full type specifiers (including structured types like `(vector t 10)`) are a large undertaking.
-
-### Related
-
-- `[[032-multiple-value-system]]`
-- `[[033-sequence-and-set-extensions]]`
+- A class object where a type goes: `(coerce x (find-class 'vector))` (`coerce.11`).
+- `*-cpl` of `reader-error`, `simple-error`, `simple-type-error`, `simple-warning` (4): their class
+  precedence lists differ from CL's.
+- An anonymous class, `(setf (class-name c) nil)` (`type-of.8`-`.10`).
+- Decided, not to do: a `(find-class 'some-structure)` is no `structure-class` (`.kb/clos.md`; also
+  `all-standard-classes-are-subtypes-of-standard-object`), a vector of element type `nil` is no
+  string (`string-is-not-vector-of-character.*`), `fixnum` is 63 bits (`subtypep.fixnum.integer`),
+  generic functions are no instances of `standard-generic-function`, a package's value is a keyword
+  (`type-of.1`, `universe-elements-in-at-most-one-disjoint-type`; `.kb/packages.md`).
+- `ignore`, `inline`, `notinline` and `optimize` have no effect: a compiler feature, not this item.

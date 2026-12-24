@@ -238,6 +238,10 @@ Two disciplines share the linear scratch at `HEAP_PTR_ADDR`:
   strings and uninterned symbols `eq`-distinct.
 - **Permanent (advance, never pop)** -- the interned-symbol pool: `_intern`
   (`WasmReadRuntimeBuilder.buildInternBody`) COPIES a first-seen token to stable storage.
+- **Reserved for a parse** -- `_read_str` (`FUNC_READ_STR`, `read-from-string`) advances past the text
+  it stages, so what the parse interns stacks above the bytes still unread, and pops the staging after
+  it UNLESS a name was interned above. The stop index counts the popped bytes, so nothing may allocate
+  before `WasmReadFromStringCompiler.compileEnd` has. `_load` does not pop its text.
 - **Every write above `HEAP_PTR` grows the memory first** (`WasmEmitHelper.emitGrowHeapTo`), a
   one-byte one too: an advance grows to its own top and no further, so `HEAP_PTR` can stand at the
   very end of the memory. Where the length is the input's, the guard is in the loop, in front of the
@@ -271,11 +275,10 @@ Two disciplines share the linear scratch at `HEAP_PTR_ADDR`:
   (`FUNC_IV_UTF8_STR`; one GC-to-GC `array.copy` for valid UTF-8, a two-pass lenient transcode
   otherwise), each stamping the counter id itself.
 - `_str_to_mem(str,ptr)->len` (`FUNC_STR_TO_MEM`) -- the array->linear bridge for `open`/`load`,
-  the reader input scratch (RESERVED so parse-time interns stack above the unparsed input),
-  `intern`, the host `:string` boundary (`WasmExportCompiler.emitStringResult`; a staged import
-  PARAMETER goes through `WasmImportCompiler.emitStagedMemoryParam`, which ADVANCES `HEAP_PTR`
-  past its region so several coexist -- [[wasm-import]]), the fetch wire,
-  `tcp` host, and a string INPUT stream's source copy.
+  the reader input scratch, `intern`, the host `:string` boundary
+  (`WasmExportCompiler.emitStringResult`; a staged import PARAMETER goes through
+  `WasmImportCompiler.emitStagedMemoryParam`, which ADVANCES `HEAP_PTR` past its region so several
+  coexist -- [[wasm-import]]), the fetch wire and `tcp` host.
 - `_lit_stage(src,len,delta)->ptr` -- the ONE staging that touches neither helper: a host
   import argument that is a LITERAL is `memory.copy`d from the data segment into a block
   reserved above the static data, at the call site, so the bytes never become a GC array
@@ -290,22 +293,33 @@ Two disciplines share the linear scratch at `HEAP_PTR_ADDR`:
   table: [core-representation.md](core-representation.md).
 
 ## String streams
-OUTPUT: record `[kind=1][slot][len]` (12 bytes, the only linear part) naming a per-stream
-`$str_bytes` through a `TYPE_HASH_BUCKETS` module global, appended with `array.copy` and DOUBLED
-when full (`_ostream_room`); `_close` returns the slot to a free list threaded through the table's
-own entries. INPUT: still one linear copy of the source at open (`[kind=0][cursor][end]`), per
-STREAM not per read, which is what keeps `_read_line`'s linear scan working ([[read-load-streams]]).
+The handle IS the stream's GC record (`WasmStringStreamRuntimeBuilder`): **nothing of a string stream
+is in linear memory**, which a host's reset hands out again, and a dropped one is collected, closed or
+not. One struct type a direction, so the arms of a direction the module never opens fold away
+(`WasmRefTypeFolder`).
+- OUTPUT, `TYPE_STR_OSTREAM` `{buffer, length}`: a `$str_bytes` appended with `array.copy` and DOUBLED
+  when full (`_ostream_room`); `_close` lets go of it.
+- INPUT, `TYPE_STR_ISTREAM` `{bytes, cursor}`: the source's own `$str_bytes`, no copy, since nothing
+  writes a string's bytes in place. The cursor is a byte index, the end the closing quote's.
+- A function that takes a stream designator asks for the record FIRST (`emitRecordArm`, one
+  `br_on_cast_fail`), then for an i31 descriptor; anything else is the standard stream. `ref.test` plus
+  `ref.cast` there, and the lead-byte arithmetic on an ASCII byte, made `read-char` 5% and `peek-char`
+  20% slower than reading linear memory; as they are, both are 9 to 10% faster.
+- 2026-12-25, against a record and a source copy in linear memory, wasmtime 51.0.0, Preview 1. RSS of
+  400,000 rounds over 1,000 characters: `with-input-from-string` 447 -> 51 MB, `read-from-string` 436
+  -> 51 MB. CPU, the least of 9 to 21 alternating runs: `read-line` -39%, `write-string` and
+  `write-char` -21%, opening and closing one -11% (output) and -23% (input). Raw / gzip -9: hello-clack
+  510,883 / 227,939 -> 509,896 / 227,622, httpbin
+  117,706 / 53,824 -> 117,090 / 53,579, hello-mvcfn 614,142 / 385,332 -> 613,742 / 385,178,
+  rest-controller 1,418,026 / 811,990 -> 1,417,100 / 811,687; hello-java and a `print` identical. Larger:
+  a program of ONE `read-from-string` site, +15 B (30,067), the pop.
 
 ## The host arena API pops to the intern high-water
 `__ronto_alloc_mark` / `__ronto_alloc_reset` reclaim a resident host's input buffer, but the reset
 is `HEAP_PTR = max(mark, RT_INTERN_HEAP_ADDR)` (cell 172), NOT a bare `HEAP_PTR = mark`: popping
 below it dangles every symbol interned during the call, so a call that interns a NEW symbol keeps
-the host's buffer. A string stream's linear part (the record of either kind, an INPUT stream's copy)
-is permanent and NOT guarded, which is why the output free list lives in the TABLE
-([[wasm-export-no-wasi]]). Measured 2026-12-25: a stream kept across two calls of the generated glue
-is broken by the reset between them -- an input stream reads the next call's argument, an output
-stream traps -- and where no host resets, 400,000 `with-input-from-string` (or `read-from-string`)
-over 1,000 characters hold 446 MB.
+the host's buffer. Only the pool is guarded: **nothing else that outlives a call may stand in linear
+memory** ([[wasm-export-no-wasi]]). Pinned for the string streams by `WasmStringStreamArenaE2eTest`.
 A component's `_intern` writes no high-water; there cell 172 is the floor of the answers the
 host lowered while a wrapper waited ([[wasi-component]], "Shared-memory map").
 

@@ -26,6 +26,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -1837,7 +1838,9 @@ public final class Environment implements Scope {
 			LispVal displacedToArg = null;
 			LispVal displacedOffsetArg = null;
 			LispVal elementTypeArg = null;
-			for (int i = 1; i + 1 < args.size(); i += 2) {
+			// Walked from the last pair, so the first of a repeated keyword is the one
+			// kept.
+			for (int i = args.size() - 2; i >= 1; i -= 2) {
 				if (args.get(i) instanceof LispSymbol kw) {
 					switch (kw.name()) {
 						case LispNames.INITIAL_ELEMENT_KEYWORD -> {
@@ -2334,7 +2337,8 @@ public final class Environment implements Scope {
 			LispVal displacedToArg = null;
 			LispVal displacedOffsetArg = null;
 			requireBuiltinKeywords(LispNames.ADJUST_ARRAY, args, 2);
-			for (int i = 2; i + 1 < args.size(); i += 2) {
+			// From the last pair, as make-array.
+			for (int i = args.size() - 2; i >= 2; i -= 2) {
 				if (!(args.get(i) instanceof LispSymbol kw)) {
 					// A key a true :allow-other-keys admitted.
 					continue;
@@ -7325,10 +7329,15 @@ public final class Environment implements Scope {
 			if (keywordForm) {
 				LispVal direction = new LispSymbol(LispNames.INPUT_KEYWORD);
 				LispVal elementType = null;
+				Set<String> seen = new HashSet<>();
 				for (int i = 1; i < args.size(); i += 2) {
 					if (i + 1 >= args.size() || !(args.get(i) instanceof LispSymbol key)
 							|| !key.name().startsWith(":")) {
 						throw new LispEvalException(LispNames.OPEN + " expects :option value pairs");
+					}
+					if (!seen.add(key.name())) {
+						// The first of a repeated option counts.
+						continue;
 					}
 					LispVal value = args.get(i + 1);
 					switch (key.name()) {
@@ -9641,7 +9650,8 @@ public final class Environment implements Scope {
 			// written: a nil end is the sequence's length, a nil start no bound.
 			requireBuiltinKeywords(LispNames.REPLACE, args, 2);
 			LispVal[] bounds = { new LispInteger(0), LispNil.INSTANCE, new LispInteger(0), LispNil.INSTANCE };
-			for (int i = 2; i + 1 < args.size(); i += 2) {
+			// From the last pair, as make-array.
+			for (int i = args.size() - 2; i >= 2; i -= 2) {
 				if (args.get(i) instanceof LispSymbol key) {
 					LispVal value = args.get(i + 1);
 					switch (key.name()) {
@@ -9750,7 +9760,8 @@ public final class Environment implements Scope {
 			LispVal startValue = new LispInteger(0);
 			LispVal endValue = LispNil.INSTANCE;
 			requireBuiltinKeywords(LispNames.FILL, args, 2);
-			for (int i = 2; i + 1 < args.size(); i += 2) {
+			// From the last pair, as make-array.
+			for (int i = args.size() - 2; i >= 2; i -= 2) {
 				if (args.get(i) instanceof LispSymbol key) {
 					LispVal value = args.get(i + 1);
 					switch (key.name()) {

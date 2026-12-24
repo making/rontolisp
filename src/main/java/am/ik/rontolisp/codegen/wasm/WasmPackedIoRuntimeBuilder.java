@@ -27,11 +27,10 @@ import am.ik.wasm.Type;
  *
  * <p>
  * Both answer {@code null} -- "declined" -- for a buffer that is not packed or a stream
- * that is not a WASI fd (a negative i31 is a string stream), which sends the expansion
- * down its element loop exactly as before. The standard-stream designator (nil / t) is fd
- * 0 for a read and fd 1 for a write, as {@code _read_byte} / {@code _write_byte} take it.
- * {@code start} / {@code end} are i31s or nil (0 / the total size); a range outside the
- * buffer traps.
+ * that is not a WASI fd (a string stream), which sends the expansion down its element
+ * loop exactly as before. The standard-stream designator (nil / t) is fd 0 for a read and
+ * fd 1 for a write, as {@code _read_byte} / {@code _write_byte} take it. {@code start} /
+ * {@code end} are i31s or nil (0 / the total size); a range outside the buffer traps.
  */
 final class WasmPackedIoRuntimeBuilder {
 
@@ -148,27 +147,11 @@ final class WasmPackedIoRuntimeBuilder {
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END); // $shaped
 
-		// --- the stream: an i31 fd (a negative one is a string stream: declined), or the
-		// standard-stream designator (fd 0 in, fd 1 out) ------------------------------
-		getLocal(w, STREAM);
-		refTest(w, Type.I31.code());
-		w.write(Instruction.IF, 0x40);
-		getLocal(w, STREAM);
-		refCast(w, Type.I31.code());
-		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
+		// --- the stream: an i31 fd, or the standard-stream designator (fd 0 in, fd 1
+		// out); a string stream declines -----------------------------------------------
+		WasmStringStreamRuntimeBuilder.emitDeclineStringStream(w, STREAM);
+		WasmStringStreamRuntimeBuilder.emitDescriptor(w, STREAM, read ? 0 : 1);
 		setLocal(w, FD);
-		getLocal(w, FD);
-		i32(w, 0);
-		w.write(Instruction.I32_LT_S);
-		w.write(Instruction.IF, 0x40);
-		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
-		w.write(Instruction.ELSE);
-		i32(w, read ? 0 : 1);
-		setLocal(w, FD);
-		w.write(Instruction.END);
 
 		// --- the bounds: s = start ? i31 : 0 ; e = end ? i31 : size ; a range outside
 		// the buffer traps -----------------------------------------------------------

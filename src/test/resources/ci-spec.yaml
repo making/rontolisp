@@ -5331,7 +5331,8 @@ cases:
       (print (do-external-symbols (s :cl "ci-de") (when (string= (symbol-name s) "CAR") (return :ci-found))))
       (print (do-all-symbols (s "ci-da")))
       (print (list (multiple-value-list (do-symbols (s :keyword (floor 7 2)))) (multiple-value-list (do-all-symbols (s 5)))
-                   (multiple-value-list (do-external-symbols (s :cl) (return (values 1 2))))))
+                   (multiple-value-list (do-external-symbols (s :cl) (return (values 1 2))))
+                   (do-symbols (s (return 3))) (do-external-symbols (s :cl (return 4)))))
       (print (multiple-value-list (apropos "CAR" :cl)))
     expected: |
       :CI-RPKG
@@ -5367,7 +5368,7 @@ cases:
       :CI-FOUND
       :CI-FOUND
       "ci-da"
-      ((3 1) (5) (1 2))
+      ((3 1) (5) (1 2) 3 4)
       CAR
       MAPCAR
       NIL
@@ -21754,6 +21755,47 @@ cases:
       (print (list (block nbrf-arg (+ (return-from nbrf-arg 1) (ignore-errors 2)))
                    (block nbrf-arg (logior (return-from nbrf-arg 3) (restart-case (ignore-errors 4))))
                    (block nbrf-arg (list (return-from nbrf-arg 5) (catch :nbrf 6)))))
+      ;; A (return) in an argument of an operator that loops leaves the program's block, not
+      ;; the operator's loop, and so does one in the body of a function it calls: how many
+      ;; did, each argument of the calls in turn being one, behind the calls that answered.
+      (defvar *nbrf-left* 0)
+      (defvar *nbrf-l* (list 1 2 3))
+      (defvar *nbrf-a* (list (cons 1 10) (cons 2 20)))
+      (defmacro nbrf-leaves (&rest calls)
+        (let ((rows nil))
+          (dolist (call calls (cons 'progn (reverse rows)))
+            (dotimes (i (length call))
+              (let ((argument (nth i call)))
+                (dolist (exit (cond ((or (= i 0) (keywordp argument)) nil)
+                                    ((and (consp argument) (eq (car argument) 'function))
+                                     '((return 7) (lambda (&rest args) args (return 7))))
+                                    (t '((return 7)))))
+                  (let ((form (append (subseq call 0 i) (cons exit (nthcdr (+ i 1) call)))))
+                    (push `(if (eql 7 (funcall (lambda () (block nil (list ,form)))))
+                               (incf *nbrf-left*)
+                               (print ',form))
+                          rows))))))))
+      (nbrf-leaves
+       (member 2 *nbrf-l* :test #'eql :key #'identity) (member-if #'evenp *nbrf-l*)
+       (assoc 2 *nbrf-a* :test #'eql :key #'identity) (assoc-if #'evenp *nbrf-a*)
+       (rassoc 20 *nbrf-a* :test #'eql :key #'identity) (rassoc-if #'evenp *nbrf-a*)
+       (getf *nbrf-l* 3 0) (every #'< *nbrf-l* *nbrf-l*) (some #'< *nbrf-l* *nbrf-l*)
+       (find 2 *nbrf-l* :test #'eql :key #'identity) (position-if #'evenp *nbrf-l* :end 3)
+       (count 2 *nbrf-l* :test #'eql :key #'identity) (count-if #'evenp *nbrf-l*)
+       (remove 2 *nbrf-l* :test #'eql :key #'identity)
+       (substitute 0 2 *nbrf-l* :test #'eql :key #'identity)
+       (nsubstitute-if 0 #'zerop *nbrf-l* :key #'identity :end 3)
+       (remove-duplicates *nbrf-l* :test #'eql :key #'identity)
+       (union '(1 2) *nbrf-l* :test #'eql :key #'identity)
+       (intersection *nbrf-l* *nbrf-l* :test #'eql :key #'identity)
+       (set-difference *nbrf-l* *nbrf-l* :test #'eql :key #'identity)
+       (subsetp *nbrf-l* *nbrf-l* :test #'eql :key #'identity)
+       (map 'list #'+ *nbrf-l* *nbrf-l*) (map nil #'identity *nbrf-l*)
+       (pairlis *nbrf-l* *nbrf-l* *nbrf-a*) (copy-alist *nbrf-a*) (butlast *nbrf-l*)
+       (make-list 2) (make-sequence 'list 2) (array-total-size *nbrf-l*))
+      (print *nbrf-left*)
+      (print (list (block nil (list (setf (row-major-aref (vector 1 2) (return 7)) 0)))
+                   (block nil (list (setf (row-major-aref (vector 1 2) 0) (return 7))))))
     expected: |
       400
       (6 :NONE)
@@ -21761,6 +21803,8 @@ cases:
       7
       (:LEXICAL (:CROSSED 2))
       (1 3 5)
+      124
+      (7 7)
   - name: cross-lambda-return-from
     source: |
       ;; A return-from inside a lambda (a separately compiled method/function) exits the
@@ -23933,6 +23977,59 @@ cases:
       (print (ci-order-three (funcall *ci-order-note* 1) (funcall *ci-order-note* 2)
                              (funcall *ci-order-note* 3)))
       (print (ci-order-seen))
+      ;; The bounds of a stream call too, whichever stands first.
+      (ci-order-reset)
+      (print (list (write-string "abc" (make-broadcast-stream) :end (funcall *ci-order-note* 2)
+                                 :start (funcall *ci-order-note* 1))
+                   (read-sequence (list 0 0 0) (make-string-input-stream "abc") :end 3 :start (funcall *ci-order-note* 0))))
+      (print (ci-order-seen))
+      ;; Of a keyword spelled twice the leftmost value counts (CLHS 3.4.1.4) and both are
+      ;; evaluated: the call, the applied function, and the reversed trace of the call.
+      (defmacro ci-order-twice (op args key first second)
+        `(let ((trace nil))
+           (flet ((v (n x) (push n trace) x))
+             (list (,op ,@args ,key (v 1 ,first) ,key (v 2 ,second))
+                   (apply #',op ,@args (list ,key ,first ,key ,second))
+                   trace))))
+      (print (list (ci-order-twice position (2 '(1 2 2)) :start 2 0)
+                   (ci-order-twice find (2 '(1 2 2)) :start 3 0)
+                   (ci-order-twice position-if (#'evenp '(1 2 3)) :key #'1+ #'identity)
+                   (ci-order-twice find-if-not (#'evenp '(1 2 3)) :from-end t nil)))
+      (print (list (ci-order-twice reduce (#'+ '(1 2 3)) :initial-value 10 20)
+                   (ci-order-twice fill ((list 1 2 3) 0) :start 1 0)
+                   (ci-order-twice fill ((vector 1 2 3) 0) :end 1 3)
+                   (ci-order-twice replace ((list 1 2 3) '(7 8 9)) :start1 1 0)
+                   (ci-order-twice replace ((vector 1 2 3) '(7 8 9)) :end2 1 3)))
+      (print (list (ci-order-twice make-array (2) :initial-element 1 2)
+                   (ci-order-twice make-array (2) :initial-contents '(1 2) '(3 4))
+                   (ci-order-twice make-sequence ('vector 2) :initial-element 1 2)
+                   (length (car (ci-order-twice make-array (3) :fill-pointer 1 2)))
+                   (ci-order-twice adjust-array ((vector 1 2) 3) :initial-element 3 4)
+                   (ci-order-twice adjust-array ((vector 1 2) 2) :initial-contents '(3 4) '(5 6))))
+      (print (list (ci-order-twice sort ((list 3 1 2) #'<) :key #'- #'+)
+                   (ci-order-twice make-list (2) :initial-element 1 2)
+                   (ci-order-twice make-string (2) :initial-element #\a #\b)
+                   (ci-order-twice write-string ("abc" (make-broadcast-stream)) :start 1 0)
+                   (ci-order-twice read-sequence ((list 0 0 0) (make-string-input-stream "abc")) :end 1 3)
+                   (mapcar #'hash-table-test (butlast (ci-order-twice make-hash-table () :test 'equal 'eq)))))
+      (print (let ((u8 (make-array 2 :element-type '(unsigned-byte 8) :element-type t :initial-element 7)))
+               (list (array-element-type u8) (aref u8 1))))
+      (print (list (ci-order-twice write-to-string (10) :base 2 16)
+                   (mapcar #'pathname-name (butlast (ci-order-twice make-pathname () :name "a" "b")))
+                   (pathname-type (make-pathname :name "n" :type "a" :type "b"))
+                   (ci-order-twice open ("no-such-file-here.txt") :if-does-not-exist nil :error)
+                   (with-open-file (s "no-such-file-here.txt" :direction :probe :direction :input) s)
+                   (let ((trace nil))
+                     (with-open-file (s "no-such-file-here.txt" :if-does-not-exist (progn (push 1 trace) nil)
+                                        :if-does-not-exist (progn (push 2 trace) :error))
+                       (list s trace)))))
+      ;; The later value of a macro's spec is not evaluated: the macro drops the form.
+      (print (list (with-input-from-string (s "abc" :start 1 :end 2 :start (error "evaluated") :end 3)
+                     (read-line s))
+                   (with-output-to-string (s nil :element-type 'character :element-type 'base-char)
+                     (write-char #\a s))
+                   (let ((p (make-package "CI-ORDER-TWICE" :use nil :nicknames '("CI-OT-1") :nicknames '("CI-OT-2"))))
+                     (prog1 (package-nicknames p) (delete-package p)))))
     expected: |
       (1 2 3)
       (1 2 3)
@@ -23944,6 +24041,15 @@ cases:
       (1 2 3)
       (1 2 3)
       (1 2 3)
+      ("abc" 3)
+      (2 1 0)
+      ((2 2 (2 1)) (NIL NIL (2 1)) (0 0 (2 1)) (3 3 (2 1)))
+      ((16 16 (2 1)) ((1 0 0) (1 0 0) (2 1)) (#(0 2 3) #(0 2 3) (2 1)) ((1 7 8) (1 7 8) (2 1)) (#(7 2 3) #(7 2 3) (2 1)))
+      ((#(1 1) #(1 1) (2 1)) (#(1 2) #(1 2) (2 1)) (#(1 1) #(1 1) (2 1)) 1 (#(1 2 3) #(1 2 3) (2 1)) (#(3 4) #(3 4) (2 1)))
+      (((3 2 1) (3 2 1) (2 1)) ((1 1) (1 1) (2 1)) ("aa" "aa" (2 1)) ("abc" "abc" (2 1)) (1 1 (2 1)) (EQUAL EQUAL))
+      ((UNSIGNED-BYTE 8) 7)
+      (("1010" "1010" (2 1)) ("a" "a") "a" (NIL NIL (2 1)) NIL (NIL (2 1)))
+      ("b" "a" ("CI-OT-1"))
 
   - name: local-time-enablement-language-group
     sbcl: 'deviation: *load-pathname*/*load-truename* hold strings (functions/load.md)'
@@ -36136,9 +36242,6 @@ cases:
       (terpri)
       (let ((n 0)) (getf '(:a 1) :b (setq n 1)) (princ n))
       (terpri)
-      ;; A (return) in an argument leaves the program's block.
-      (princ (block nil (list (getf '(:a 1) :b (return :left)))))
-      (terpri)
       ;; As a place: its subforms once and in order, the default too, then the value.
       (let ((i 0) (v (vector nil (list :a 1))))
         (setf (getf (aref v (incf i)) :b (incf i)) (incf i 10))
@@ -36155,7 +36258,6 @@ cases:
       NONE
       1
       1
-      LEFT
       (12 #(NIL (B 12 A 1)))
       (3 4 . 5)
       (3 4 . 5)
@@ -42122,6 +42224,42 @@ standalone:
       EQL
       #(5 5)
       EQ
+  - name: a-built-in-only-quoted-data-names-answers-a-call
+    source: |
+      ;; Standalone: but for gethash's place, no built-in a table names is written in a call or
+      ;; behind #', and nothing reads or builds a name: a call can reach only what the data spells.
+      (defstruct dn-op name function)
+      (defvar *dn-list* '((all every) (both . mapcar) (call funcall) (wave . cos) (second cadr) (kind . typep)))
+      (defvar *dn-vector* #(some (table . make-hash-table) make-array write-to-string gethash format))
+      (defvar *dn-op* '#S(dn-op :name :root :function sqrt))
+      (defun dn-listed (key)
+        (let ((entry (cdr (assoc key *dn-list*)))) (if (consp entry) (car entry) entry)))
+      (defun dn-held (index)
+        (let ((entry (aref *dn-vector* index))) (if (consp entry) (cdr entry) entry)))
+      (print (list (funcall (dn-listed 'both) 'list '(1 2) '(3 4)) (funcall (dn-listed 'all) '< '(1 2) '(3 1))
+                   (funcall (dn-held 0) '> '(1 5) '(3 4)) (funcall (dn-listed 'wave) 0.0)
+                   (funcall (dn-op-function *dn-op*) 16.0)))
+      ;; Taken by an operator other than funcall, a :key and a :test among them.
+      (print (list (mapcar (dn-listed 'both) '(1+ 1-) '((1 2) (3 4)))
+                   (reduce (dn-listed 'call) '(1- 1+ 5) :from-end t)
+                   (sort (list '(5 3) '(6 1) '(4 2)) '< :key (dn-listed 'second))
+                   (find 7 '(string integer list) :test (dn-listed 'kind))
+                   (merge 'list (list 1 4) (list 2 3) (car '(<)))))
+      ;; The arguments behind the first, and a second value.
+      (let ((table (funcall (dn-held 1) :test 'equalp))
+            (out (funcall (dn-held 2) 4 :element-type 'character :fill-pointer 0)))
+        (setf (gethash "Key" table) 1)
+        (funcall (dn-held 5) out "~a-~a" 1 2)
+        (print (list (hash-table-test table) (hash-table-test (funcall (dn-held 1))) out
+                     (multiple-value-list (funcall (dn-held 4) "KEY" table))
+                     (multiple-value-list (funcall (dn-held 4) 2 table :none)))))
+      (print (list (funcall (dn-held 2) 3 :element-type '(unsigned-byte 8) :initial-contents '(1 2 3))
+                   (funcall (dn-held 3) 10 :base 2 :radix t)))
+    stdout: |
+      (((1 3) (2 4)) NIL T 1.0 4.0)
+      (((2 3) (2 3)) 5 ((6 1) (4 2) (5 3)) INTEGER (1 2 3 4))
+      (EQUALP EQL "1-2" (1 T) (:NONE NIL))
+      (#(1 2 3) "#b1010")
   - name: intern-reads-a-package-the-program-only-binds
     source: |
       ;; Standalone: the corpus switches packages, which alone makes a one-argument intern
@@ -44372,10 +44510,17 @@ standalone:
                    (aref (rtet-mk 'fixnum) 0)))
       (print (list (aref (rtet-mki '(unsigned-byte 8) 7) 0) (aref (rtet-mki 'character #\z) 0)
                    (aref (rtet-mki t 'a) 0)))
+      ;; Read through a variable the array is bound to: its size is literal, its kind is not.
+      (defun rtet-bound (et x)
+        (let ((v (make-array 2 :element-type et :initial-element x)))
+          (setf (aref v 0) x)
+          (list (aref v 0) (aref v 1))))
+      (print (list (rtet-bound '(unsigned-byte 8) 7) (rtet-bound 'character #\z) (rtet-bound t 'a)))
     stdout: |
       ((UNSIGNED-BYTE 8) (SIMPLE-ARRAY (UNSIGNED-BYTE 8) (4)) 0 T CHARACTER T DOUBLE-FLOAT (VECTOR DOUBLE-FLOAT 4))
       (T (SIMPLE-BIT-VECTOR 4) NIL)
       (7 #\z A)
+      ((7 7) (#\z #\z) (A A))
   # A deftype alias that arrives as a VALUE, not as the literal at the call site:
   # the compile paths route the designator through the injected
   # %make-array-et-alias resolver before the dispatch, so it picks the same
@@ -44620,20 +44765,36 @@ standalone:
       "The value 2 is not of type CHARACTER"
       "AB"
   # intern into a package that does not exist signals a catchable package-error
-  # for a literal and a computed designator alike, and creates nothing.
+  # for a literal and a computed designator alike, and creates nothing. So do
+  # export, unexport, import, use-package and unuse-package.
   - name: intern-into-a-missing-package
     source: |
       (defun ci-ipe-in (p) (intern "X" p))
+      (defmacro ci-ipe-err (form)
+        `(print (handler-case ,form
+                  (package-error (e) (list (package-error-package e) (princ-to-string e))))))
       (print (handler-case (intern "X" "CI-IPE-NOPKG") (error () :caught)))
-      (print (handler-case (ci-ipe-in "CI-IPE-NOPKG")
-               (package-error (e) (list (package-error-package e) (princ-to-string e)))))
+      (ci-ipe-err (ci-ipe-in "CI-IPE-NOPKG"))
       (print (handler-case (ci-ipe-in nil) (package-error () :caught)))
       (print (find-package "CI-IPE-NOPKG"))
+      (defvar *ci-ipe-no* "CI-IPE-NOPKG")
+      (ci-ipe-err (export 'ci-ipe-a "CI-IPE-NOPKG"))
+      (ci-ipe-err (unexport nil *ci-ipe-no*))
+      (ci-ipe-err (import '(ci-ipe-a) :ci-ipe-nopkg))
+      (ci-ipe-err (use-package (list :cl *ci-ipe-no*)))
+      (ci-ipe-err (unuse-package "CI-IPE-NOPKG" nil))
+      (ci-ipe-err (funcall #'use-package *ci-ipe-no*))
     stdout: |
       :CAUGHT
-      (:CI-IPE-NOPKG "No such package: CI-IPE-NOPKG")
+      ("CI-IPE-NOPKG" "No such package: CI-IPE-NOPKG")
       :CAUGHT
       NIL
+      ("CI-IPE-NOPKG" "EXPORT: no such package: CI-IPE-NOPKG")
+      ("CI-IPE-NOPKG" "UNEXPORT: no such package: CI-IPE-NOPKG")
+      (:CI-IPE-NOPKG "IMPORT: no such package: CI-IPE-NOPKG")
+      ("CI-IPE-NOPKG" "USE-PACKAGE: no such package: CI-IPE-NOPKG")
+      (NIL "UNUSE-PACKAGE: no such package: NIL")
+      ("CI-IPE-NOPKG" "USE-PACKAGE: no such package: CI-IPE-NOPKG")
   # find-symbol into a package that does not exist signals a catchable
   # package-error too, for either value arity, and creates nothing.
   - name: find-symbol-in-a-missing-package
@@ -44649,7 +44810,7 @@ standalone:
       (print (find-package "CI-FSE-NOPKG"))
     stdout: |
       :CAUGHT
-      (:CI-FSE-NOPKG "No such package: CI-FSE-NOPKG")
+      ("CI-FSE-NOPKG" "No such package: CI-FSE-NOPKG")
       :CAUGHT
       :CAUGHT
       NIL
@@ -44665,7 +44826,7 @@ standalone:
                (package-error (c) (list (package-error-package c) (princ-to-string c)))))
       (print (if (member :cl (list-all-packages)) t nil))
     stdout: |
-      (:CI-LONE-NOPE "DELETE-PACKAGE: no such package: CI-LONE-NOPE")
+      ("CI-LONE-NOPE" "DELETE-PACKAGE: no such package: CI-LONE-NOPE")
       T
   - name: lone-shadow
     source: |
@@ -44674,7 +44835,7 @@ standalone:
                (package-error (c) (list (package-error-package c) (princ-to-string c)))))
     stdout: |
       T
-      (:CI-LONE-NOPE "SHADOW: no such package: CI-LONE-NOPE")
+      ("CI-LONE-NOPE" "SHADOW: no such package: CI-LONE-NOPE")
   - name: a-comma-in-a-backquoted-vector
     source: |
       ;; CLHS 2.4.6.1: `#(a ,b) is (apply #'vector `(a ,b)), at any depth, splicing too. A
@@ -44718,7 +44879,7 @@ standalone:
                (package-error (c) (list (package-error-package c) (princ-to-string c)))))
     stdout: |
       T
-      (:CI-LONE-NOPE "SHADOWING-IMPORT: no such package: CI-LONE-NOPE")
+      ("CI-LONE-NOPE" "SHADOWING-IMPORT: no such package: CI-LONE-NOPE")
   - name: lone-unintern
     source: |
       (print (unintern 'car))
@@ -44726,7 +44887,7 @@ standalone:
                (package-error (c) (list (package-error-package c) (princ-to-string c)))))
     stdout: |
       NIL
-      (:CI-LONE-NOPE "UNINTERN: no such package: CI-LONE-NOPE")
+      ("CI-LONE-NOPE" "UNINTERN: no such package: CI-LONE-NOPE")
   - name: runtime-package-export-unexport-unintern-checks
     source: |
       (defun perr (thunk) (handler-case (funcall thunk) (package-error () :perr)))
@@ -44751,6 +44912,19 @@ standalone:
       (print (perr (lambda () (export 'ci-chk-b::bar "CI-CHK-A"))))
       (print (perr (lambda () (export 'ci-chk-a::foo "CI-CHK-B"))))
       (print (perr (lambda () (unexport 'ci-chk-b::bar "CI-CHK-B"))))
+      (print (perr (lambda () (import 'ci-chk-a "CI-CHK-NOPE"))))
+      (print (perr (lambda () (use-package '("CI-CHK-T2" "CI-CHK-NOPE") "CI-CHK-T1"))))
+      (print (perr (lambda () (use-package "CI-CHK-NOPE" "CI-CHK-B"))))
+      (print (perr (lambda () (unuse-package "CI-CHK-NOPE" "CI-CHK-T2"))))
+      (print (list (use-package "COMMON-LISP" "CI-CHK-T2") (package-use-list "CI-CHK-T1") (package-use-list "CI-CHK-T2")))
+      (print (list (unuse-package "COMMON-LISP" "CI-CHK-T2") (package-use-list "CI-CHK-T2")))
+      (print (list (export 'ci-chk-a) (use-package "CI-CHK-T1")))
+      (dolist (thunk (list (lambda () (make-package "CI-CHK-Z" :use '("CI-CHK-T1" "CI-CHK-NOPE")))
+                           (lambda () (rename-package "CI-CHK-NOPE" "CI-CHK-Z"))
+                           (lambda () (package-nicknames :ci-chk-nope))))
+        (print (handler-case (funcall thunk)
+                 (package-error (c) (list (package-error-package c) (princ-to-string c))))))
+      (print (find-package "CI-CHK-Z"))
     stdout: |
       :PERR
       :PERR
@@ -44762,6 +44936,17 @@ standalone:
       :PERR
       T
       T
+      :PERR
+      :PERR
+      :PERR
+      :PERR
+      (T NIL (:CI-CHK-T1 :CL))
+      (T (:CI-CHK-T1))
+      (T T)
+      ("CI-CHK-NOPE" "MAKE-PACKAGE: no such package: CI-CHK-NOPE")
+      ("CI-CHK-NOPE" "RENAME-PACKAGE: no such package: CI-CHK-NOPE")
+      (:CI-CHK-NOPE "PACKAGE-NICKNAMES: no such package: CI-CHK-NOPE")
+      NIL
   - name: with-package-iterator-agrees-with-find-symbol-and-refuses-bad-types
     source: |
       (defvar *bad* nil)
@@ -45004,6 +45189,16 @@ standalone:
         (print (list (funcall f 3) (apply f '(4)) (mapcar f '(1 2)) (fin-count f)))
         (print (list (functionp f) (typep f 'function) (typep f 'closer-mop:funcallable-standard-object)
                      (typep f 'standard-object) (typep g 'fin-counter) (functionp (find-class 'fin-counter))))
+        ;; a type held in a variable is the one the literal names, and the class is below
+        ;; function
+        (print (list (mapcar (lambda (type) (typep f type))
+                             (list 'function 'compiled-function (find-class 'function) '(or null function)
+                                   '(not function) 'symbol))
+                     (let ((type 'function)) (typep (find-class 'fin-counter) type))
+                     (let ((type 'compiled-function)) (eq (coerce f type) f))
+                     (multiple-value-list (subtypep 'fin-sub 'function))
+                     (multiple-value-list (subtypep (class-of f) 'function))
+                     (multiple-value-list (subtypep 'function (class-of f)))))
         (print (list (funcall g 5) (fin-extra g) (fin-count g) (fin-count f)))
         (print (list (fin-kind f) (fin-kind g) (fin-kind #'car) (fin-kind 1)
                      (eq (class-of f) (find-class 'fin-counter))
@@ -45032,6 +45227,7 @@ standalone:
     stdout: |
       ((:A 6) (:A 8) ((:A 2) (:A 4)) 4)
       (T T T T T NIL)
+      ((T T T T NIL NIL) NIL T (T T) (T T) (NIL T))
       ((:B 10) :E 1 4)
       (:FIN :FIN :FUNCTION :OTHER T T T T)
       ((:A 12) :E 5)

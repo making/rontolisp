@@ -107,10 +107,10 @@ public final class OpenModes {
 	 * is what lets a portable wrapper pass {@code :element-type} / {@code :direction}
 	 * down as an argument; a computed option KEY builds the option plist at run time
 	 * ({@code LispMacroExpander.lowerComputedOpenKeys}), and so does a literal key
-	 * {@code open} does not take, refused when it runs. Returns null when every option
-	 * key and value is literal -- then {@link #normalizeKeywordForm} plus
-	 * {@link #staticMode} pick the mode at compile time exactly as before, and the
-	 * emitted code is unchanged.
+	 * {@code open} does not take, refused when it runs. An option given twice answers the
+	 * call with the leftmost pair of each. Returns null when every option key and value
+	 * is literal -- then {@link #normalizeKeywordForm} plus {@link #staticMode} pick the
+	 * mode at compile time exactly as before, and the emitted code is unchanged.
 	 * @param cons the open form as written
 	 * @param admission the computed option values the program can pass
 	 * @return the lowered expression, or null when the form folds statically
@@ -124,6 +124,10 @@ public final class OpenModes {
 		}
 		if (!isKeywordForm(parts)) {
 			return null;
+		}
+		LispVal leftmost = LispMacroExpander.leftmostKeywords(cons, 2);
+		if (leftmost != null) {
+			return leftmost;
 		}
 		List<LispVal> options = parts.subList(2, parts.size());
 		if (!LispMacroExpander.hasRuntimeOpenOption(options) && !LispMacroExpander.needsOpenExistenceGuard(options)) {

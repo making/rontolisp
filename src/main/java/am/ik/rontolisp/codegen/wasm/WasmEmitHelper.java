@@ -262,36 +262,6 @@ final class WasmEmitHelper {
 	}
 
 	/**
-	 * Consumes a stream DESIGNATOR on the stack and leaves the {@code i32} the fd-taking
-	 * read runtimes ({@code _read_line}, {@code _read}) want: an i31 handle is unboxed (a
-	 * WASI fd, or the negative handle of a string input stream), and anything else -- nil
-	 * and the {@code t} designator {@code *standard-input*} holds by default -- is
-	 * standard input, fd 0. Replaces a bare {@link #castI31GetS} at the read call sites,
-	 * where a designator would otherwise TRAP the cast (that trap was the pre-existing
-	 * cross-backend divergence of {@code (read-line nil)}). Self-contained
-	 * {@code if}/{@code else}/{@code end}, so it needs no {@code wasmCtrlDepth}
-	 * bookkeeping.
-	 * @param ctx the compilation context
-	 */
-	static void streamFdOrStdin(WasmLispCompiler.Ctx ctx) {
-		int slot = ctx.allocTemp();
-		ctx.writer.write(Instruction.SET_LOCAL);
-		ctx.writer.writeUnsignedLeb128(slot);
-		ctx.writer.write(Instruction.GET_LOCAL);
-		ctx.writer.writeUnsignedLeb128(slot);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(Type.I31.code());
-		ctx.writer.write(Instruction.IF, 0x7F); // (result i32)
-		ctx.writer.write(Instruction.GET_LOCAL);
-		ctx.writer.writeUnsignedLeb128(slot);
-		castI31GetS(ctx);
-		ctx.writer.write(Instruction.ELSE);
-		ctx.writer.write(Instruction.I32_CONST);
-		ctx.writer.writeSignedLeb128(0);
-		ctx.writer.write(Instruction.END);
-	}
-
-	/**
 	 * Like {@link #castI31GetS} but zero-extends the 31 payload bits. Used for a
 	 * linear-memory pointer stored in an i31ref (the {@code --simd} packed float-array
 	 * block, see {@link WasmVecSimdRuntimeBuilder}): any address below 2 GiB then

@@ -384,8 +384,8 @@ the program's own files refused where written.** Asked for YAVI
     message (`JavaLowering.deferred`): a statement of `sequence` (the condition of a block's
     last `if` whose branch exits too, which lowers the rest inside it: missed, the whole
     method threw), a local's initializer, a field's (`initialValue`), a lambda's expression
-    body (a library's `ThreadLocal.withInitial(() -> new SimpleDateFormat(..))` is no throw at
-    class initialization), a method whose lowering refused outside its statements
+    body (a library's `ThreadLocal.withInitial(..)` making a class the subset lacks is no
+    throw at class initialization), a method whose lowering refused outside its statements
     (`throwing`; a constructor's refusal stands). A class literal of such a class asks it,
     as a JVM's `ldc` loads it. Any other refusal is a gap of the front end and stands;
   - the throw is a visible effect: a static initialization that may throw one is LAZY
@@ -408,9 +408,9 @@ the program's own files refused where written.** Asked for YAVI
     `NoClassDefFoundError` where the program asks for it, as a JDK's `getDeclaredMethods`
     does over a class whose member names one its class path lacks, and warns at the member.
     Trap: it was the `Absent` out of `generatedFunctions`, reported at whatever unit was last
-    lowered (`library/java/io/StringWriter.java:1:1: the class java.text.SimpleDateFormat ..`):
-    Commons Logging's `SimpleLog.getSimpleDateFormat()`, described because the repository's
-    metadata names `SimpleLog`.
+    lowered (`library/java/io/StringWriter.java:1:1: the class .. is not supported`): a
+    member of Commons Logging's `SimpleLog`, described because the repository's metadata
+    names the class.
   - **also deferred** (2026-12-01, n47; a hard error before, each met in Spring): a method
     of a JDK class ABOVE a library's class the library lacks (`resolveClass(c)` in a class
     loader: `jdkDeclaring` asks `jdk-members.txt` which JDK class above declares the name
@@ -4653,8 +4653,8 @@ JDK in the front end's semantics, the library and the host.
     (Byte Buddy's class file version of the running VM: `Java version property is not set`,
     `System.getProperty` answering `null`; 2026-12-01), and Byte Buddy could not make a class
     where the program runs anyway (it was refused at compile time until the inference read a
-    bound on the type called on, 2026-11-29); a `Date` written reaches
-    `java.text.SimpleDateFormat` (`.todo/k87`). `JavaTests`' code for the soft extension and
+    bound on the type called on, 2026-11-29). A `Date` is written and compared as on a JDK
+    (AssertJ's `DateUtil` through `SimpleDateFormat`, 2026-12-25). `JavaTests`' code for the soft extension and
     `JavaLowering.softCheck` are written for the library's part (the extension with the
     program's own AssertJ: not measured).
 - **Where the API is.** JUnit Jupiter (l93; the user's decision on the licences:
@@ -7081,14 +7081,106 @@ prose.
 - **A JDK as the harness of the library**: the item compiled the library's `java.text` files
   as a patch of `java.base` (`javac --patch-module`), the natives stubbed, so that every probe
   ran against them in seconds; the four backends were checked after.
-- Not there (the item's rest, `.todo/k87`): `DateFormat`, `SimpleDateFormat`,
-  `DateFormatSymbols` and MessageFormat's date and time types, `MessageFormat.parse`,
-  `CompactNumberFormat`, strict reading, `BreakIterator`, `Collator`, the character
-  iterators, `AttributedString`, `formatToCharacterIterator`.
+- Not there (the item's rest, `.todo/k87`): MessageFormat's date and time types,
+  `MessageFormat.parse`, `CompactNumberFormat`, strict reading, `BreakIterator`, `Collator`,
+  the character iterators, `AttributedString`, `formatToCharacterIterator`. The date formats:
+  the next section.
 - Pins: java-spec `standalone:` `numbers-are-written-read-and-chosen-by-the-formats-of-java-text`;
   `JavaLoweringTest#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (the three
   questions); `RontoLispCliStreamsTest#aJavaFileRunsCompilesAndIsRefusedWhereItCannot` (a date
   type refused by name).
+
+## java.text: SimpleDateFormat, DateFormatSymbols, DateFormat's factories (2026-12-25, k87)
+
+**Invariant: a `SimpleDateFormat` writes and reads a date as JDK 25 does in the five
+locales, on the four backends, through the format's `Calendar`; a program naming none of it
+is byte-identical, and one naming it holds no `DecimalFormat` unless it asks for the number
+format, and no check of a calendar that is not lenient unless it reaches
+`Calendar.setLenient`.** Provenance: the letters, their presentations, the quoting and the
+year of two digits are the class's documentation; every other rule is a JDK 25's answer to a
+probe of `.todo/artefacts/k87-java-library-java-text-beyond-messageformat/dates/` (its
+`README.md` maps each probe to what it settled).
+
+- **The calendar is told what a JDK's is told** (`CalTrace.java`, a `GregorianCalendar`
+  noting each call): writing, `setTime` and a `get` per letter; reading, nothing until the
+  whole text is read, then `clear`, a `set` per field in the order the fields were LAST read,
+  `getTime`. A zone's name read gives the calendar that zone at once, and it stays where the
+  reading fails after it. A year of two digits that is the century's first is set as it is,
+  and where the date is before the century's first instant every field is set again a
+  hundred years on; each year of two digits sets that mark anew, a year read literally
+  leaves it.
+- **Where a field starts**: spaces and tabs are skipped, a number read after them, a word
+  where the field starts (so a word after a space fails, at the index after the space). A
+  number another follows at once is the letters' count of characters from the field's start,
+  spaces and a minus included, and fails where fewer are left; nothing is tried again. `GMT`
+  and an offset are read only where the field starts with `GMT`: after a space `GMT` is a
+  name.
+- **A zone's names are UTC's and GMT's alone** (`Zones`): a region's name written is refused,
+  read it fails. java.text's `z` is java.time's for 632 ids, five locales, two styles and
+  four instants but the three-letter ids' root `zzzz` (`ZoneWords.java`), so
+  `java.time.format.ZoneNames`' tables would answer it through a native bridge. Not taken
+  yet: every `SimpleDateFormat` made asks the default zone, so its program holds every
+  region, and all their names would come with any pattern that may name `z` (Jackson's RFC
+  1123 pattern does); reading needs more, the region a JDK reads a name as. A JDK looks for
+  a name among its default zone's first (`UTC` is read as `Etc/UTC` under that default,
+  `Greenwich Mean Time` as London under `Europe/London`): the spec case sets the default
+  zone before it reads names.
+- **The numbers are the format's own** (`SimpleDateFormat.numbers()`, REACHES
+  `DateFormat.getNumberFormat`): a JDK's writing follows neither grouping nor a digit count
+  set on the number format (`Edges5.java`), and its reading is an integer format's (a minus,
+  digits of any script, past a long the greatest int). So the number format is made only in
+  a program that asks for it, `DecimalFormat` staying out of every other (some 160 KB of a
+  `.wasm`), `setNumberFormat` is refused, and the locale stands for it in `equals` (no two
+  of seven locales' are equal). `SimpleDateFormat` compares and copies itself: through
+  `DateFormat`'s members a null number format would cost every `DateFormat` of a program's
+  own a check (+56 B).
+- **A calendar that is not lenient** (`Calendar.strict()`, REACHES `Calendar.setLenient`;
+  `StrictCalendar.java`): `GregorianCalendar.computeTime` refuses a field the program set
+  (`order > 1`) outside `getMinimum` .. `getMaximum` by its name, a day October 1582 lacks,
+  then the first field set that the instant's own is not (`MONTH: 1 -> 2`), the instant's
+  fields computed on a copy so that a refused calendar is as it was; `equals`, `hashCode`
+  and `compareTo` read the instant leniently, since a JDK's do not refuse. The flag is one
+  more element of `order`, there only in such a program. **Trap: every use of it stands
+  inside `if (Calendar.strict())`** (never `&&`, never a local set outside), which is what
+  keeps a program that never calls `setLenient` byte-identical.
+- **The week year** (`GregorianCalendar.getWeekYear`) is the year, one more where the first
+  week holds days of December, one less where January's days are of a week above the sixth:
+  every day of the years 1 to 9999 in eleven week pairs (`Edges3.java`, 40,172,649 days). A
+  JDK's of an earlier year follows no rule found (refused); `setWeekDate`, and so `Y` read,
+  is refused.
+- **Sizes** (2026-12-25, raw / gzip -9 B). Byte-identical: `Hello` (Preview 1, component,
+  class), `examples/java/shop` (the three), `examples/java/http/Server.java` (component,
+  `--no-wasi`), spring-di at `--optimize=size` (1,185,849 / 643,945), a calendar that sets no
+  leniency, a `DateFormat` of the program's own, a `DateTimeFormatter` beside a
+  `DecimalFormat` and a `MessageFormat`. A format writing and reading one date 149,531 /
+  67,089 (component 153,191, class 352,720) beside `Calendar.getInstance()` alone 115,579 /
+  55,391. The Spring Workers grow, each by
+  the statements that threw `NoClassDefFoundError` where they ran and now run
+  (`ServletWebRequest.parseDateValue`'s `SimpleDateFormat` in all three; in Boot 30 more of
+  Spring's `DateFormatter`, Jackson, logback and log4j): hello-mvcfn-spring 614,141 /
+  385,331 -> 629,960 / 394,108, rest-controller 1,418,025 / 811,990 -> 1,435,496 / 821,208,
+  spring-boot-webmvc 3,096,678 / 1,826,974 -> 3,120,542 / 1,840,302. Of hello-mvcfn-spring's
+  bodies before the closing passes the format is 9.8 KB and the calendar it is the first to
+  bring (`GregorianCalendar`, `Calendar`, `TimeZone`, `RegionZone`, `CalendarDays`) 15 KB;
+  rest-controller's reflection also lists the two classes' members.
+- **What a small program does not pay** (the same format, 257,901 B before): the locale's
+  week as two numbers (`Calendar.weekOf`) where `WeekFields.of(locale)` made java.time's
+  fields and the dispatcher of `toString`, through it `Date.toString()` and the host zone's
+  file (`new GregorianCalendar(zone, Locale.US)` beside a `Date`: 211,408 / 86,306 ->
+  116,288 / 55,731; `Calendar.getInstance(Locale.US)` 214,621 -> 189,489); the calendar made
+  by `new GregorianCalendar(zone, locale)`, since `Calendar.getInstance(locale)` asks the
+  locale for another calendar's name and writes the locale in its refusal; the space
+  separators as seventeen code points and a digit by `Character.digit(c, 10)`
+  (`Spaces.java`: the JDK's sets), where `getType` and `isDigit` bring the general
+  categories (14.5 KB); the century's year set, not added (`add`: 0.5 KB of the
+  hello-mvcfn-spring Worker).
+- **A JDK as the harness**: the four files compile as a patch of `java.base` and every probe
+  runs against them in seconds (the artefacts' `README.md`, with two traps of the harness).
+- Refused or not there: `.todo/k87`. Pins: java-spec `standalone:`
+  `a-calendar-reads-sets-and-moves-the-fields-of-an-instant-in-a-zone` (`strict`, `formats`,
+  `reading`, `members`, `names`; `image:` holds what is refused or not read);
+  `JavaLoweringTest#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (the two
+  questions), `#theLibrarysSourceIsJavaAJdkCompiles`; `JavaJdkMembersTest`.
 
 ## java.beans and what Spring's binding reaches
 
@@ -7934,8 +8026,8 @@ rule to the member answering it.
 - **A locale's calendar** (2026-12-14, o34: Jackson's `StdDateFormat` makes one): `new
   GregorianCalendar(Locale)` / `(TimeZone, Locale)` and `Calendar(TimeZone, Locale)` take
   `WeekFields.of(locale)`'s week, in fourteen locales a JDK's; a null locale is refused
-  before the zone, a plain `NullPointerException`. `setLenient(false)` is refused (no rule).
-  `java.text.DateFormat` is the abstract class alone (`SimpleDateFormat` is `.todo/k87`'s).
+  before the zone, a plain `NullPointerException`. A calendar that is not lenient and the
+  week year: "java.text: SimpleDateFormat, DateFormatSymbols, DateFormat's factories" above.
 - **The limits, the constructors of fields, `isSet`, `clear(int)`** (2026-12-24, k95's
   `calendar/`): a constructor's hour past the afternoon's is an hour of the morning; the least
   greatest week of a year is 1582's, of a month the one October 28, 1582 is in;

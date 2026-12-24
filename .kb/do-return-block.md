@@ -3,8 +3,36 @@
 `do` is a macro (`LispMacroExpander.expandDo`) expanding to a `let`/`while` loop.
 `do`/`dolist`/`dotimes` wrap their expansion in the internal `%block`
 (`LispNames.BLOCK_INTERNAL`, `CL_INTERNALS`); `return` (`LispNames.RETURN`) exits to the
-**nearest** enclosing `%block`. `member`/`assoc` expand through `do`/`return`. The runtime
-`_eval` interpreters know none of these forms.
+**nearest** enclosing `%block`. The runtime `_eval` interpreters know none of these forms.
+
+## The loop an expansion runs for itself has no nil block
+
+A form of the program inside one -- an argument in a binding, a literal `:test` or `:key`
+lambda in the body -- may hold a `(return)`, which is the program's (SBCL). So an expansion
+writes `LispMacroExpander.scanLoop`; one that answers from inside writes `exitingScanLoop`,
+left by `exitScan`: a block named `LispNames.SCAN_BLOCK`, in lower case, which no program
+spells. Never `expandDo`, `dolist`, `dotimes` or `makeReturn` around a form of the program;
+where only the expansion's own variables stand inside (`LambdaLists.runtimeDefun`, the
+runtime text templates) they may stay.
+
+- A nil block took the exit silently: the call answered the value, `(list :in (member (return
+  7) l))` was `(:in 7)`. A literal lambda was wrong on the interpreter alone, which expands
+  first: `CrossLambdaExitLowering` had tied the exit to the program's block before that.
+- `LambdaLists.containsReturnFrom` does not count a scan's exit: the wrapper lambdas holding a
+  pre-expanded scan would each take an `%fn-block`.
+- **wasm: a construct that compiles a form of the program inside a raw `if` or `block` counts
+  it in `Ctx.wasmCtrlDepth`.** `compileRowMajorAset` did not, and the `br` of a `(return)` in
+  its subscript or value left one label too few: no validation error, the value where the
+  store's was.
+- The interpreter's `do-symbols` family installs the nil block around its package form and
+  its result form too, as the expansion does.
+- Sizes against the nil block (2026-12-25, raw): at `--optimize=size` hello-clack -62,
+  hello-ningle -152, spring-di -14, and of 128 ci-spec programs 27 smaller and none larger;
+  at the default level +4 B where a dispatch on the sequence's kind stands around the scan
+  (hello-clack +92 of 1,128,230): its cursor takes the list's own local then, which leaves
+  `WasmFrameParams` no store to hand the arms.
+- Pinned by ci-spec `named-block-return-from`: `nbrf-leaves` puts a `(return)` for each
+  argument of 29 calls in turn. An operator whose expansion loops is one call more there.
 
 ## Plain `return`
 Interpreter: `BlockReturnSignal` (stack-trace-free) at the scope `evalBlock` established.
