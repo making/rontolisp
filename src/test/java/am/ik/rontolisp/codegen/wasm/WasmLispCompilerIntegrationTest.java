@@ -2559,13 +2559,15 @@ class WasmLispCompilerIntegrationTest {
 		// nil out; a cons's field; a special (spilled), a parameter (in place) and a
 		// do-stepped local as operands; the required parameters of an apply'd
 		// function walked off its list, exact and with a rest tail; and a non-list
-		// trapping on the cast through the shared reader exactly as it did inline.
+		// trapping on the cast through the shared reader exactly as it did inline. The
+		// walk of an nthcdr by a computed count is a loop at the site or one call.
 		String program = """
 				(defvar *l* (list 1 (list 2 3) nil))
 				(defun second-of (x) (car (cdr x)))
 				(defun walk (l) (let ((n 0)) (do ((c l (cdr c))) ((null c) n) (when (car c) (setq n (+ n 1))))))
 				(defun three (a b c) (list a b c))
 				(defun rest-of (a &rest r) (list a r))
+				(defun drop (n l) (nthcdr n l))
 				(print (car nil))
 				(print (cdr nil))
 				(print (car *l*))
@@ -2577,6 +2579,8 @@ class WasmLispCompilerIntegrationTest {
 				(print (apply (car (list #'three)) 1 '(2 3)))
 				(print (apply (car (list #'rest-of)) '(1 2 3 4)))
 				(let ((f (car (list #'second-of)))) (print (funcall f (list 'a 'b))))
+				(print (mapcar (lambda (n) (drop n *l*)) '(-1 0 2 3 40)))
+				(print (nthcdr 10 *l*))
 				""";
 		String expected = """
 				NIL
@@ -2589,7 +2593,9 @@ class WasmLispCompilerIntegrationTest {
 				(1 2 3)
 				(1 2 3)
 				(1 (2 3 4))
-				B""";
+				B
+				((1 (2 3) NIL) (1 (2 3) NIL) (NIL) NIL NIL)
+				NIL""";
 		for (OptimizeLevel level : List.of(OptimizeLevel.NONE, OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
 			byte[] module = WasmLispCompiler.builder()
 				.optimize(level)
@@ -2617,12 +2623,14 @@ class WasmLispCompilerIntegrationTest {
 		// Nil and a cons answer as before at every level, whatever the operand (a
 		// parameter, a special, a nested read, a do-stepped local, apply's walk), and a
 		// non-list is CAR's / CDR's catchable type-error, wherever a site took it: an
-		// inline site, a nested one, a walk that ran off a dotted tail.
+		// inline site, a nested one, a walk that ran off a dotted tail. An nthcdr's walk
+		// reports under its own name, the count as the list.
 		String program = """
 				(defvar *l* (list 1 (list 2 3) nil))
 				(defun second-of (x) (car (cdr x)))
 				(defun walk (l) (let ((n 0)) (do ((c l (cdr c))) ((null c) n) (when (car c) (setq n (+ n 1))))))
 				(defun three (a b c) (list a b c))
+				(defun drop (n l) (nthcdr n l))
 				(defun te (thunk)
 				  (handler-case (funcall thunk)
 				    (type-error (e) (list (princ-to-string e) (type-error-datum e)))))
@@ -2637,6 +2645,10 @@ class WasmLispCompilerIntegrationTest {
 				(print (te (lambda () (second-of (cons 1 "s")))))
 				(print (te (lambda () (walk (cons 1 2)))))
 				(print (te (lambda () (car (car *l*)))))
+				(print (mapcar (lambda (n) (drop n *l*)) '(-1 0 2 3 40)))
+				(print (te (lambda () (drop 2 (cons 1 2)))))
+				(print (te (lambda () (drop "n" *l*))))
+				(print (te (lambda () (nthcdr 10 (cons 1 2)))))
 				""";
 		String expected = """
 				NIL
@@ -2649,7 +2661,11 @@ class WasmLispCompilerIntegrationTest {
 				("CAR: The value 5 is not of type LIST" 5)
 				("CAR: The value \\"s\\" is not of type LIST" "s")
 				("CAR: The value 2 is not of type LIST" 2)
-				("CAR: The value 1 is not of type LIST" 1)""";
+				("CAR: The value 1 is not of type LIST" 1)
+				((1 (2 3) NIL) (1 (2 3) NIL) (NIL) NIL NIL)
+				("NTHCDR: The value 2 is not of type LIST" 2)
+				("NTHCDR: The value \\"n\\" is not of type INTEGER" "n")
+				("NTHCDR: The value 2 is not of type LIST" 2)""";
 		// type-error-datum is prelude Lisp.
 		List<LispVal> forms = am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(program));
 		for (OptimizeLevel level : List.of(OptimizeLevel.NONE, OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {

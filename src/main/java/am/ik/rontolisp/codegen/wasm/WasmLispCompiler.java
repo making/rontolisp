@@ -2645,6 +2645,12 @@ public final class WasmLispCompiler implements LispCompiler {
 	// helper so no index above shifts, and shaken when no site steps.
 	static final int FUNC_NTHCDR_STEP = FUNC_BULK_BASE + WasmBulkRuntimeBuilder.FUNC_COUNT;
 
+	// _nthcdr ((ref null eq) count, (ref null eq) list) -> (ref null eq): the walk of an
+	// nthcdr by any other count (WasmNthcdrCompiler), its check included. Reuses the
+	// binary callable signature; appended after the last fixed helper so no index above
+	// shifts, and shaken when no site calls it.
+	static final int FUNC_NTHCDR = FUNC_NTHCDR_STEP + 1;
+
 	/**
 	 * The fixed function index of an fdlibm function.
 	 * @param fn the function
@@ -2675,7 +2681,7 @@ public final class WasmLispCompiler implements LispCompiler {
 	// above keeps its value; the user defuns below shift by
 	// WasmVecSimdRuntimeBuilder.FUNC_COUNT when the block is present. Read the base
 	// through userFuncBase(), never FUNC_USER_BASE.
-	static final int FUNC_VEC_BASE = FUNC_NTHCDR_STEP + 1;
+	static final int FUNC_VEC_BASE = FUNC_NTHCDR + 1;
 
 	// User defuns start after the dispatch functions, the plist helper, the two
 	// hash-table runtime helpers, the two mod/rem helpers, the gensym helper, the
@@ -2701,12 +2707,12 @@ public final class WasmLispCompiler implements LispCompiler {
 	// hash-table runtime (_ht_*), the working directory (_host_getcwd), the terminal
 	// probe (_terminal_p), the wait (_sleep_ms), a path's stat and its times' writer
 	// (_file_stat, _file_set_times), the bulk primitives (_str_split, _str_join,
-	// _sort_keys, _str_cat) and the step of a counted cdr (_nthcdr_step)
+	// _sort_keys, _str_cat) and nthcdr's step and walk (_nthcdr_step, _nthcdr)
 	// -- plus,
 	// under --simd, the vec: SIMD block, and the conditional helpers (the _arity_* /
 	// _undefined_function / _unbound_variable / _lit_stage / _funcref chain and the
 	// complex block). Use userFuncBase(), which adds those offsets.
-	static final int FUNC_USER_BASE = FUNC_NTHCDR_STEP + 1;
+	static final int FUNC_USER_BASE = FUNC_NTHCDR + 1;
 
 	// Type indices
 	static final int TYPE_FD_WRITE = 0;
@@ -9626,6 +9632,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				}
 				fnDef.addFunction(TYPE_CALLABLE_BASE + 0); // _nthcdr_step (list) -> value
 															// (FUNC_NTHCDR_STEP)
+				fnDef.addFunction(TYPE_CALLABLE_BASE + 1); // _nthcdr (count, list) ->
+															// value (FUNC_NTHCDR)
 				// vec: SIMD block (--simd only): the three element helpers + twelve
 				// kernels
 				if (this.simd) {
@@ -10869,6 +10877,10 @@ public final class WasmLispCompiler implements LispCompiler {
 				// the step of an nthcdr by a literal count (FUNC_NTHCDR_STEP):
 				// _cdr's body under NTHCDR's name, shaken with its sites.
 				code.addFunction(WasmConsRuntimeBuilder.buildFieldBody(1, operandOpGlobalIndex,
+						operandOperators.ids().getOrDefault(LispNames.NTHCDR, 0)));
+				// the walk of an nthcdr by any other count (FUNC_NTHCDR), shaken with its
+				// sites.
+				code.addFunction(WasmConsRuntimeBuilder.buildNthcdrBody(operandOpGlobalIndex,
 						operandOperators.ids().getOrDefault(LispNames.NTHCDR, 0)));
 				// vec: SIMD block bodies (--simd only), in FUNC_VEC_BASE index order.
 				if (this.simd) {

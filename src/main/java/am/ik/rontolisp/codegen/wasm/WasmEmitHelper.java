@@ -372,14 +372,18 @@ final class WasmEmitHelper {
 	 * @param ctx the compile context
 	 */
 	static void emitIndexCheck(WasmLispCompiler.Ctx ctx) {
-		if (!checksConsFields(ctx)) {
-			return;
+		if (checksConsFields(ctx)) {
+			emitIndexCheck(ctx.writer, WasmOperandTypes.operatorId(ctx));
 		}
-		ctx.writer.write(Instruction.I32_CONST);
-		ctx.writer.writeSignedLeb128(WasmOperandTypes.operatorId(ctx));
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
-		ctx.writer.write(Instruction.CALL);
-		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_IDX_CHK);
+	}
+
+	/** The same check against a raw writer, for a RUNTIME function body. */
+	static void emitIndexCheck(WasmWriter w, int operatorId) {
+		w.write(Instruction.I32_CONST);
+		w.writeSignedLeb128(operatorId);
+		w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_IDX_CHK);
 	}
 
 	/**
@@ -426,11 +430,15 @@ final class WasmEmitHelper {
 	 * @param ctx the compile context
 	 */
 	static void emitListTypeError(WasmLispCompiler.Ctx ctx) {
-		WasmWriter w = ctx.writer;
+		emitListTypeError(ctx.writer, ctx.operandOpGlobalIndex, WasmOperandTypes.operatorId(ctx));
+	}
+
+	/** The same signal against a raw writer, for a RUNTIME function body. */
+	static void emitListTypeError(WasmWriter w, int operatorGlobal, int operatorId) {
 		w.write(Instruction.I32_CONST);
-		w.writeSignedLeb128(WasmOperandTypes.operatorId(ctx));
+		w.writeSignedLeb128(operatorId);
 		w.write(Instruction.SET_GLOBAL);
-		w.writeUnsignedLeb128(ctx.operandOpGlobalIndex);
+		w.writeUnsignedLeb128(operatorGlobal);
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_TYPE_ERR_LIST);
 		w.write(Instruction.UNREACHABLE);
