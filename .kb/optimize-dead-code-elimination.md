@@ -2062,13 +2062,13 @@ with and without them (raw / gzip -9): spring-di at the default level 2,670,268 
 83,291 -> 252,905 / 83,216, yavi's `Member` 450,648 / 147,560 -> 449,694 / 147,539 and `Booking`
 584,707 / 188,360 -> 583,334 / 188,256, the four at the size level the same bytes; of
 `size-report`'s 18 program rows `zlib` at the default level alone, by a byte. gzip does not pay
-here: a cast that branches spelled a label of its own. Of spring-di's code (2,256,688 B) 6,076 plain reads and 3,141 that branch
-stand, a body's first or in an arm of their own, 3,526 of them of a local the body assigns. CPU
+here: a cast that branches spelled a label of its own. Of spring-di's code (2,256,688 B) 6,076
+plain reads and 3,141 that branch stand, a body's first or in an arm of their own, 3,526 of them
+of a local the body assigns. CPU
 (7 rounds in turn; the least / the median against the module with the landings alone): field
 reads 0.871 / 0.900, `int` fields 0.747 / 0.862, the program over the collections 1.071 / 0.964.
 
-The plain casts alone, in front of the landings, the tree of `5c62951da` with and without (raw /
-gzip -9): spring-di at
+The plain casts alone, the tree of `5c62951da` with and without (raw / gzip -9): spring-di at
 the default level 2,706,125 / 922,114 -> 2,670,371 / 927,724, its component 2,715,980 / 927,012
 -> 2,680,226 / 932,388, the size module the same bytes (1,188,483); hello-mvcfn-spring's Worker
 at the default level 7,270,245 / 1,892,821 -> 7,256,402 / 1,896,298; `java/shop` 178,651 /
