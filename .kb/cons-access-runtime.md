@@ -21,14 +21,12 @@ level alone, never by the program:
   end` (20-21 B + the operand). The blocks take the operand as their parameter, so no operand is
   ever spilled or read twice -- `plainLocalSlot` plays no part here -- and the miss (nil or a
   non-list) is the checked body with the operand still on the stack, so the two answer alike. The
-  body itself is `local.get 0` and the same shape, its miss arm the nil test and the landing;
-  `nthcdr`'s walk steps with it too (nil has left the loop by then, so its miss is `NTHCDR`'s
-  landing, `WasmEmitHelper.emitListTypeError`). A size-level site is unchanged.
+  body itself is `local.get 0` and the same shape, its miss arm the nil test and the landing.
+  A size-level site is unchanged.
 - **An `nthcdr` by a small literal count is that many `cdr`s** (`WasmNthcdrCompiler`), and `nth`,
   `second` .. `tenth` with it: up to nine calls of a step at the size levels, up to two steps at the
   site at the others. In EH mode the call is `_nthcdr_step`, `_cdr`'s body under `NTHCDR`'s name, which
-  the report of a non-list needs. Any other count is the loop: two temporaries, the count's check,
-  boxing and test, 40 to 50 B a site.
+  the report of a non-list needs. Any other count is the walk (next bullet).
   - Sizes (2026-12-25, raw / gzip -9), at the size level: the hello-clack Worker 500,767 / 224,869 ->
     493,639 / 223,780, the hello-tiny-routes one 521,572 / 235,554 -> 514,443 / 234,115, the httpbin one
     116,681 / 53,284 -> 111,952 / 52,533, `spring-di` 1,185,849 / 643,945 -> 1,183,635 / 642,563,
@@ -39,6 +37,45 @@ level alone, never by the program:
     level, `third` 479 / 502 -> 263 / 306 and 1,823 / 1,850 -> 1,089 / 1,389. Further down the list the
     calls lose to the loop (20 million `tenth`s at the size level 885 -> 2,158 ms), so the default level,
     where they lost as well (796 -> 970), keeps the loop there.
+- **An `nthcdr` by any other count is one walk** (`WasmConsRuntimeBuilder.emitNthcdrWalk`): a call of
+  `_nthcdr (count, list)` at the size levels, the count's check in its body, and a loop at the site at the
+  others. The count is a raw local (`i32` in the body, an `i64` scratch at a site); a literal one starts it
+  unchecked. The list is evaluated before the count is checked, on every backend
+  (`WrongTypeArgumentFixture`'s trace rows). A computed count outside the `i31` range traps on its cast, in
+  EH mode too; the interpreter and the JVM walk to the list's end.
+  - **The shape is what a program of one site pays**, whose walk the last single-call-site move puts back at
+    the site: the list in its local at the end (a call of `_car` behind it then takes a `local.get`), nil
+    tested by a `br_on_null` in front of a cast of the non-null value, the counter stepped and tested in one
+    expression, the landing its own. A step by a call of `_nthcdr_step` is 18 B shorter where something else
+    holds the step, 12 B longer where nothing does, and a call a step.
+  - Sizes (2026-12-25, raw / gzip -9), at the size level: hello-clack's Worker 490,741 / 220,729 ->
+    489,295 / 220,167, hello-tiny-routes' 510,198 / 230,233 -> 508,820 / 229,701, httpbin's 112,988 /
+    53,074 -> 112,357 / 52,836, hello-servlet's 160,074 / 80,935 -> 159,318 / 80,672, hello-mvcfn
+    `-Pspring`'s 608,825 / 383,840 -> 607,985 / 383,720, `spring-di` 1,183,635 / 642,563 -> 1,182,660 /
+    642,043, `collections.clj` 186,030 / 82,590 -> 185,312 / 82,364 (default level 475,933 / 117,564 ->
+    474,236 / 117,421), zlib 46,801 / 21,297 -> 46,590 / 21,228 (86,613 / 27,899 -> 86,583 / 27,911).
+    Of 65 ci-spec programs that walk, raw 2,689,569 -> 2,677,995 at the size level and 4,627,456 ->
+    4,615,303 at the default one; larger: four by 3 to 19 B and two by 12, a walk whose count or list the
+    type fold decides, or that shared its step with others.
+  - CPU (least / median of 5 to 7 rounds, ms, wasmtime 51.0.0, EH mode, a loaded machine): 120 million
+    `(nth i l)` at `i` = 1, 80 at 3, 40 at 9 and 12 at 30 take 2,324 / 2,835 -> 1,477 / 1,810, 2,820 /
+    2,986 -> 1,210 / 1,256, 3,294 / 4,295 -> 1,149 / 1,321 and 3,640 / 4,024 -> 1,055 / 1,191 at the size
+    level (the loop's steps and its boxed counter had been outlined there), and 985 / 1,058 -> 831 / 1,033,
+    978 / 1,158 -> 787 / 1,038, 1,096 / 1,284 -> 807 / 914 and 958 / 1,069 -> 786 / 860 at the default
+    level; 40 million `tenth`s there 1,378 / 1,496 -> 1,078 / 1,168.
+  - **The default level keeps the loop**: a call of the walk is 52 B a site less than it, but 12 to 25%
+    slower at counts of 0 to 30.
+  - **Three steps or more of a literal count are a call of the walk too at the size level**, in a module
+    that calls it from two places anyway (`am.ik.wasm.WasmRepeatedCalls`; which module that is shows once it
+    is whole, and in front of the type fold, which fits the walk to its callers). Sizes (2026-12-25, raw /
+    gzip -9): hello-clack's Worker 461,869 / 199,264 -> 461,807 / 199,218, hello-tiny-routes' 480,537 /
+    207,704 -> 480,459 / 207,617, httpbin's 110,659 / 51,945 -> 110,658 / 51,944, hello-servlet's 158,941 /
+    80,455 -> 158,933 / 80,475, hello-mvcfn `-Pspring`'s 623,420 / 392,392 -> 623,397 / 392,321, `spring-di`
+    1,181,737 / 641,720 -> 1,181,725 / 641,690; of the 65 ci-spec programs, raw 2,652,900 -> 2,652,530, four
+    larger by 2 to 6 B. CPU at the size level (as above): 100 million `fourth`s 2,947 / 3,103 -> 2,358 /
+    2,626 ms, 60 million `sixth`s 2,275 / 2,823 -> 1,856 / 1,952, 40 million `tenth`s 2,859 / 3,171 -> 1,641
+    / 1,759. A program without a walk keeps the steps, `tenth`'s nine calls included: the walk is up to 40 B
+    more than they are.
 - **Why `br_on_cast_fail`.** The first checked site (`local.get x; ref.test $cons; if (result
   eqref) local.get x; ref.cast $cons; struct.get else local.get x; call _car end`) tested the type
   twice on the cons path. Benchmarked 2026-09-26 on wasmtime 49 over list-walking loops in an

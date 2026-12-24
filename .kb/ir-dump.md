@@ -59,7 +59,7 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
   refusal; the Java reactor and its refusal) and the other `dumpIr*` tests (the round trip;
   `dumpIrShowsTheExpandedCoreFormsAndRoundTrips` a body 300 deep, a lone surrogate in a
   string and a character, and `string<`'s `%string-compare`; `dumpIrDumpsTheLoweredSchemeForms`
-  the pretty printer's `%pp-start` read back by the interpreter and a compile's front end).
+  the same definition under `string<?`, read back by the interpreter and a compile's front end).
 - **A spliced definition the interpreter answers itself prints behind
   `#-rontolisp-interpreter`** (`LispPreludeLibrary.compiledBackendsOwn`, asked by `printIr`): the
   prelude entries a fresh interpreter binds to a Java function (`INTERPRETER_NATIVE`, 28: the
@@ -234,9 +234,10 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
     prints bare.
 - **An instance tag of a type of another package prints `|%class-|PKG::NAME`** in a text read
   back (`LispSymbol.print`): the prefix barred, the package marker a marker, the token
-  `PackageResolver.resolveSymbolName` tells a tag by. Barred whole (`|%class-PKG::NAME|`, what
-  a program prints) it read as a `cl-user` symbol whose name holds a colon (`%OBJ-NEW: unknown
-  instance type`: a `make-load-form-saving-slots` creation form quotes the tag). Probe
+  `PackageResolver.resolveSymbolName` tells a tag by. Barred whole (`|%class-PKG::NAME|`)
+  it read as a `cl-user` symbol whose name holds a colon (`%OBJ-NEW: unknown
+  instance type`: a `make-load-form-saving-slots` creation form quotes the tag), and as a program
+  prints it (`%class-PKG::NAME`) as a symbol of another package. Probe
   2026-12-25: `(eq (%obj-tag o) '|%class-|P::SPOT)` and `%obj-new` of it answer on the
   interpreter, the JVM and wasm-GC, under `P` and under `cl-user`.
 - **A form whose expansion takes from its consumer what the dump's lowering has not is left

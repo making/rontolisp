@@ -34,6 +34,18 @@ as a number, the calendar's `getDisplayName`, the default zone's names looked at
 `Edges2`'s first loop also covers 800 days before the year 1 (38 of them differ, by no rule
 found): `getWeekYear` of such a date is refused.
 
+## The library beside a JDK, by generated cases
+
+Two programs with a generator of their own print a line a case, the same under a JDK and
+under the library (2026-12-25: the four backends, no line differing).
+Their outputs are not kept; the digests are of the JDK's (`java -Duser.language=en
+-Duser.country=US X.java | sha256sum`).
+
+| Program | Cases | sha256 of the output |
+|---|---|---|
+| `StrictFuzz` | 6,000 calendars that are not lenient, one to five fields set in three zones and two week pairs, after `clear` or an instant: the instant, or the refusal's words (2,538 refused) | `79b209b02b4ad9b932cd7f377336881b196274bf076d0a68161020b3c0a29fe9` |
+| `FormatFuzz` | 4,000 patterns of one to six letters' parts in five locales and five fixed zones: an instant written, the text read back leniently and not, then cut, changed or lower-cased and read again | `b882277e7e31bd50533a8a49508d5eb49ec8bc10ad1c2316310301bd6c97ea22` |
+
 ## Spring's and Jackson's dates over the library
 
 `SpringDates.java` is no probe of a JDK's class: it runs Spring Framework 7.1.0's

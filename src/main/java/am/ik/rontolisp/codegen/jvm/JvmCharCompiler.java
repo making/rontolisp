@@ -216,10 +216,16 @@ final class JvmCharCompiler {
 		}
 		JvmExprCompiler.compileExpr(cons.toList().get(1), ctx, className);
 		LispCons compoundType = form.compoundType();
-		if (compoundType != null) {
+		LispVal typeForm = form.typeForm();
+		if (compoundType != null || typeForm != null) {
 			// A compound type is the report's own, printed and carried as it is: _teOf,
 			// whose report the rename below keeps verbatim.
-			emitTypeValue(compoundType, ctx);
+			if (typeForm != null) {
+				JvmExprCompiler.compileExpr(typeForm, ctx, className);
+			}
+			else {
+				emitTypeValue(java.util.Objects.requireNonNull(compoundType), ctx);
+			}
 			ctx.body.invokestatic(JvmEmitHelper.selfMethod(ctx, className, JvmOperandTypeRuntime.TE_OF,
 					JvmOperandTypeRuntime.TE_OF_DESC));
 		}
@@ -282,7 +288,7 @@ final class JvmCharCompiler {
 	}
 
 	// Pushes a compound type as the Lisp value it spells: a symbol its name (unspelled,
-	// as the kinds are), an integer a Long, a list a chain of Object[2] conses.
+	// as the kinds are), an integer a Long, a list a chain of Object[2] conses, nil null.
 	private static void emitTypeValue(LispVal type, JvmLispCompiler.Ctx ctx) {
 		if (type instanceof LispCons list) {
 			List<LispVal> elements = list.toList();
@@ -301,6 +307,9 @@ final class JvmCharCompiler {
 		}
 		else if (type instanceof LispInteger n) {
 			JvmEmitHelper.compileLong(n.value(), ctx);
+		}
+		else if (type instanceof LispNil) {
+			ctx.body.aconst_null();
 		}
 		else {
 			throw new IllegalArgumentException("not a type: " + type.print());

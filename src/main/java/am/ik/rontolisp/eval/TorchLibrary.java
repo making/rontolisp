@@ -8,7 +8,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 import am.ik.rontolisp.LispNames;
-import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.reader.Features;
@@ -85,17 +84,6 @@ public final class TorchLibrary {
 	 */
 	public static boolean isTorchQualified(String symbolName) {
 		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(symbolName);
-		return qn != null && LispNames.TORCH_PKG.equals(qn.pkg());
-	}
-
-	/**
-	 * As {@link #isTorchQualified(String)}, of a symbol: read off its
-	 * {@link LispSymbol#qualifiedName()}.
-	 * @param symbol the symbol
-	 * @return whether it is one
-	 */
-	public static boolean isTorchQualified(LispSymbol symbol) {
-		PackageRegistry.QualifiedName qn = symbol.qualifiedName();
 		return qn != null && LispNames.TORCH_PKG.equals(qn.pkg());
 	}
 

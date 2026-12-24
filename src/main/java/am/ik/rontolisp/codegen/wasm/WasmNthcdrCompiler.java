@@ -6,20 +6,21 @@ import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispVal;
 import am.ik.wasm.Instruction;
-import am.ik.wasm.Type;
 
 /**
  * Compiles the {@code nthcdr} built-in function, which {@code nth} and {@code second} to
  * {@code tenth} are calls of. A small literal count is that many {@code cdr}s; any other
- * generates a block/loop that applies {@code cdr} n times to the list argument. In EH
- * mode a non-list met before the count runs out is {@code NTHCDR}'s type-error either
- * way. The loop's counter is kept as an i31ref since all locals are typed
- * {@code (ref null eq)}.
+ * is a walk that takes {@code cdr} of the list until the count runs out: a call of
+ * {@code _nthcdr} where size is asked for, a loop at the site where speed is
+ * ({@link WasmConsRuntimeBuilder#emitNthcdrWalk} is either). In EH mode a count that is
+ * no integer and a non-list met before the count runs out are {@code NTHCDR}'s type-error
+ * in every spelling.
  */
 final class WasmNthcdrCompiler {
 
 	// The largest literal count written as calls of a step, where size is asked for:
-	// tenth's, still shorter than the loop.
+	// tenth's, still shorter than the walk in a program of one site. Where the program
+	// has the walk anyway, WasmRepeatedCalls makes one call of it of three steps or more.
 	private static final int MAX_CALLED_STEPS = 9;
 
 	// The largest written as steps at the site, where speed is: two are the loop's
@@ -32,7 +33,7 @@ final class WasmNthcdrCompiler {
 	static void compile(LispCons cons, WasmLispCompiler.Ctx ctx) {
 		List<LispVal> args = cons.toList();
 		boolean called = ctx.optimize.prefersSizeOverSpeed();
-		if (args.get(1) instanceof LispInteger count && count.value() >= 0
+		if (args.get(1) instanceof LispInteger count
 				&& count.value() <= (called ? MAX_CALLED_STEPS : MAX_INLINE_STEPS)) {
 			WasmExprCompiler.compileExpr(args.get(2), ctx);
 			for (int i = 0; i < count.value(); i++) {
@@ -40,68 +41,36 @@ final class WasmNthcdrCompiler {
 			}
 			return;
 		}
-		// Evaluate n (checked: in EH mode a non-integer is NTHCDR's type-error)
-		WasmExprCompiler.compileExpr(args.get(1), ctx);
-		WasmEmitHelper.emitIndexCheck(ctx);
-		int nSlot = ctx.allocTemp();
-		ctx.writer.write(Instruction.SET_LOCAL);
-		ctx.writer.writeUnsignedLeb128(nSlot);
-		// Evaluate list
+		// The count is checked once the list is evaluated, as a function's argument is.
+		boolean literal = args.get(1) instanceof LispInteger && !called;
+		if (!literal) {
+			WasmExprCompiler.compileExpr(args.get(1), ctx);
+		}
 		WasmExprCompiler.compileExpr(args.get(2), ctx);
-		int listSlot = ctx.allocTemp();
+		if (called) {
+			ctx.writer.write(Instruction.CALL);
+			ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_NTHCDR);
+			return;
+		}
+		int list = ctx.allocTemp();
 		ctx.writer.write(Instruction.SET_LOCAL);
-		ctx.writer.writeUnsignedLeb128(listSlot);
-		// (block $exit (loop $cont
-		ctx.writer.write(Instruction.BLOCK, 0x40);
-		ctx.writer.write(Instruction.LOOP, 0x40);
-		// if n <= 0, break to $exit (br_if 1)
-		ctx.writer.write(Instruction.GET_LOCAL);
-		ctx.writer.writeUnsignedLeb128(nSlot);
-		WasmEmitHelper.castI31GetS(ctx);
-		ctx.writer.write(Instruction.I32_CONST);
-		ctx.writer.writeSignedLeb128(0);
-		ctx.writer.write(Instruction.I32_LE_S);
-		ctx.writer.write(Instruction.BR_IF, 1);
-		// nil short-circuits: (nthcdr n lst) past the end is nil, like CL.
-		ctx.writer.write(Instruction.GET_LOCAL);
-		ctx.writer.writeUnsignedLeb128(listSlot);
-		ctx.writer.write(Instruction.REF_IS_NULL);
-		ctx.writer.write(Instruction.BR_IF, 1);
-		// list = cdr(list). In EH mode a non-list is NTHCDR's catchable type-error, in
-		// the
-		// one type test the step makes anyway (nil left above); outside it the cast
-		// traps.
-		ctx.writer.write(Instruction.GET_LOCAL);
-		ctx.writer.writeUnsignedLeb128(listSlot);
-		if (WasmEmitHelper.checksConsFields(ctx)) {
-			WasmEmitHelper.emitCheckedConsField(ctx.writer, 1, () -> WasmEmitHelper.emitListTypeError(ctx));
+		ctx.writer.writeUnsignedLeb128(list);
+		// The counter is raw: boxing it a step is what the loop would mostly take its
+		// time for.
+		if (literal) {
+			ctx.writer.write(Instruction.I64_CONST);
+			ctx.writer.writeSignedLeb128(((LispInteger) args.get(1)).value());
 		}
 		else {
-			ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-			ctx.writer.writeHeapType(WasmLispCompiler.TYPE_CONS);
-			ctx.writer.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
-			ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
-			ctx.writer.writeUnsignedLeb128(1); // cdr
+			WasmEmitHelper.emitIndexCheck(ctx);
+			WasmEmitHelper.castI31GetS(ctx);
+			ctx.writer.write(Instruction.I64_EXTEND_S_I32);
 		}
+		int left = ctx.allocI64Temp();
 		ctx.writer.write(Instruction.SET_LOCAL);
-		ctx.writer.writeUnsignedLeb128(listSlot);
-		// n = n - 1 (unbox, sub, rebox)
-		ctx.writer.write(Instruction.GET_LOCAL);
-		ctx.writer.writeUnsignedLeb128(nSlot);
-		WasmEmitHelper.castI31GetS(ctx);
-		ctx.writer.write(Instruction.I32_CONST);
-		ctx.writer.writeSignedLeb128(1);
-		ctx.writer.write(Instruction.I32_SUB);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
-		ctx.writer.write(Instruction.SET_LOCAL);
-		ctx.writer.writeUnsignedLeb128(nSlot);
-		// br 0 (continue loop)
-		ctx.writer.write(Instruction.BR, 0);
-		ctx.writer.write(Instruction.END); // end loop
-		ctx.writer.write(Instruction.END); // end block
-		// result: load list
-		ctx.writer.write(Instruction.GET_LOCAL);
-		ctx.writer.writeUnsignedLeb128(listSlot);
+		ctx.writeI64LocalIndex(left);
+		WasmConsRuntimeBuilder.emitNthcdrWalk(ctx.writer, list, true, () -> ctx.writeI64LocalIndex(left),
+				ctx.operandOpGlobalIndex, WasmOperandTypes.operatorId(ctx));
 	}
 
 	// One cdr of the list on the stack. In EH mode its type-error is NTHCDR's, which

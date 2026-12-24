@@ -1,6 +1,6 @@
 # pathname-type
 
-`(pathname-type pathname)`
+`(pathname-type pathname &key case)`
 
 パス名の型 (拡張子) 部分を、ドットを除いて返します。ファイル名部分の**最後の**ドットより
 後ろの部分で、型がなければ `nil` です。位置 0 のドットは型を区切らないので、ドット
@@ -17,6 +17,13 @@
 `(pathname-type "d/a")` は `NIL`、`(pathname-type "d/.a")` は `NIL`、
 `(pathname-type "d/a.b.c")` は `"c"` です。型がちょうど `*` の場合は `:WILD` を
 返します。[`make-pathname`](make-pathname.md) がそれを組み立てるときのキーワードです。
+
+`:case :common` は、英字がすべて大文字かすべて小文字の構成要素を大文字と小文字を入れ替えて返し、
+混在するものはそのまま返します (既定の `:local` は綴りどおりに返します)。
+
+```lisp
+(pathname-type "src/main.lisp" :case :common)   ; => "LISP"
+```
 
 ## バックエンドサポート
 

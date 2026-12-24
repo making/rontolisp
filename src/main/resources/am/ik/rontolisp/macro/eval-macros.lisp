@@ -2240,17 +2240,14 @@
   (let ((options (cddr (car args))))
     `(%eval-print-unreadable ,(car (car args)) ,(cadr (car args))
                              ,(getf options :type) ,(getf options :identity)
-                             (lambda () ,@(cdr args)))))
+                             ,(if (cdr args) `(lambda () ,@(cdr args)) nil))))
 
 (defun %eval-print-unreadable (object stream type identity thunk)
-  (if type
-      (if identity
-          (print-unreadable-object (object stream :type t :identity t)
-            (funcall thunk))
-          (print-unreadable-object (object stream :type t) (funcall thunk)))
-      (if identity
-          (print-unreadable-object (object stream :identity t) (funcall thunk))
-          (print-unreadable-object (object stream) (funcall thunk)))))
+  (print-unreadable-object (object stream)
+    (when type
+      (write-string (%printed-type-name object) stream)
+      (when thunk (write-string " " stream)))
+    (when thunk (funcall thunk))))
 
 ;; ---- places _store has no arm for ----
 

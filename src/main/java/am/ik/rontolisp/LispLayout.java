@@ -238,8 +238,7 @@ public record LispLayout(String tag, String printName, Kind kind, List<String> s
 	 * ({@code .kb/pathnames.md}, "A file stream is a pathname designator"). The
 	 * interpreter's {@code open} always fills it; the compile paths fill it only where
 	 * the program can read it ({@code LispMacroExpander.recordingStreamPath}). Read by
-	 * the prelude's {@code pathname} / {@code namestring} / {@code %path-ns}, which write
-	 * the index as a literal.
+	 * the prelude's {@code namestring}, which writes the index as a literal.
 	 */
 	public static final int STREAM_PATH_CELL = 4;
 
@@ -284,6 +283,7 @@ public record LispLayout(String tag, String printName, Kind kind, List<String> s
 				case Kinds.STRING_OUTPUT -> OUTPUT | CHARACTER;
 				case Kinds.STANDARD, Kinds.STANDARD_OUTPUT -> OUTPUT | CHARACTER | BINARY;
 				case Kinds.STANDARD_INPUT -> INPUT | CHARACTER | BINARY;
+				case Kinds.TERMINAL -> INPUT | OUTPUT | CHARACTER | BINARY;
 				default -> 0;
 			};
 		}
@@ -367,6 +367,13 @@ public record LispLayout(String tag, String printName, Kind kind, List<String> s
 		 * ({@link #STANDARD_OUTPUT}'s input twin).
 		 */
 		public static final String STANDARD_INPUT = ":STANDARD-INPUT";
+
+		/**
+		 * The process standard input and output together as a value over the {@code t}
+		 * designator: {@code *terminal-io*}'s first value in a program that gives it
+		 * another ({@code compiler.TerminalDesignators}).
+		 */
+		public static final String TERMINAL = ":TERMINAL";
 
 	}
 

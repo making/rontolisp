@@ -7120,8 +7120,10 @@ probe of `.todo/artefacts/k87-java-library-java-text-beyond-messageformat/dates/
   four instants but the three-letter ids' root `zzzz` (`ZoneWords.java`), so
   `java.time.format.ZoneNames`' tables would answer it through a native bridge. Not taken
   yet: every `SimpleDateFormat` made asks the default zone, so its program holds every
-  region, and all their names would come with any pattern that may name `z` (Jackson's RFC
-  1123 pattern does); reading needs more, the region a JDK reads a name as. A JDK looks for
+  region, and all their names would come with any pattern that may name `z` -- 11,943 /
+  3,693 B of a Preview 1 module by a `DateTimeFormatter` writing `z` beside one writing
+  none, and `ServletWebRequest`'s and Jackson's RFC 1123 patterns name it in every Spring
+  Worker; reading needs more, the region a JDK reads a name as. A JDK looks for
   a name among its default zone's first (`UTC` is read as `Etc/UTC` under that default,
   `Greenwich Mean Time` as London under `Europe/London`): the spec case sets the default
   zone before it reads names.
@@ -7176,6 +7178,10 @@ probe of `.todo/artefacts/k87-java-library-java-text-beyond-messageformat/dates/
   hello-mvcfn-spring Worker).
 - **A JDK as the harness**: the four files compile as a patch of `java.base` and every probe
   runs against them in seconds (the artefacts' `README.md`, with two traps of the harness).
+- **Beside a JDK by generated cases** (the artefacts' `StrictFuzz.java`, `FormatFuzz.java`):
+  6,000 calendars that are not lenient and 4,000 patterns written and read back print a
+  JDK's lines on the four backends, none differing. Run them again after a change to
+  `GregorianCalendar.computeTime` or the format's reading.
 - Refused or not there: `.todo/k87`. Pins: java-spec `standalone:`
   `a-calendar-reads-sets-and-moves-the-fields-of-an-instant-in-a-zone` (`strict`, `formats`,
   `reading`, `members`, `names`; `image:` holds what is refused or not read);

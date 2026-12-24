@@ -21,7 +21,7 @@ this predicate and that matcher cannot disagree. A `**` directory component
       (wild-pathname-p "*/a.txt" :directory))   ; => (T NIL T NIL T)
 ```
 
-An unknown field key signals.
+An unknown field key is a `type-error`.
 
 ## Backend support
 

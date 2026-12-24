@@ -1326,7 +1326,8 @@ class JvmLispCompilerTest {
 		// walk (and so nth and second..tenth), endp and so dolist -- which checks its
 		// list's end once after the loop, CL's endp -- and char/schar.
 		// The walks used to report the landing pad's generic text or answer NIL, an index
-		// nil a NullPointerException.
+		// nil a NullPointerException. nthcdr's count is a long: one past an int answered
+		// the list itself.
 		assertThat(compileAndRun("""
 				(defun te (thunk)
 				  (handler-case (funcall thunk)
@@ -1356,6 +1357,7 @@ class JvmLispCompilerTest {
 				(print (te (lambda () (schar "ab" *te-n*))))
 				(print (te (lambda () (char "ab" 1.5))))
 				(print (te (lambda () (funcall #'char "ab" *te-n*))))
+				(print (list (nthcdr (expt 2 40) '(1 2)) (nth (- (expt 2 40)) '(1 2))))
 				""")).isEqualTo("""
 				("NTHCDR: The value 5 is not of type LIST" 5 LIST)
 				("NTHCDR: The value 5 is not of type LIST" 5 LIST)
@@ -1377,7 +1379,8 @@ class JvmLispCompilerTest {
 				("CHAR: The value NIL is not of type INTEGER" NIL INTEGER)
 				("SCHAR: The value NIL is not of type INTEGER" NIL INTEGER)
 				("CHAR: The value 1.5 is not of type INTEGER" 1.5 INTEGER)
-				("CHAR: The value NIL is not of type INTEGER" NIL INTEGER)""");
+				("CHAR: The value NIL is not of type INTEGER" NIL INTEGER)
+				(NIL 1)""");
 	}
 
 	@Test
@@ -5514,8 +5517,8 @@ class JvmLispCompilerTest {
 		// The cross-backend shape (.kb/read-load-streams.md): a real file answers its
 		// byte count -- from the OUTPUT stream that wrote it as well, so the answer
 		// counts what was written rather than what happened to reach the disk -- and
-		// everything with no file behind it answers nil. The trailing (min 4096 ...) is
-		// the caller shape the WASM backends used to trap on.
+		// a standard stream answers nil while a stream that is no file's is refused. The
+		// trailing (min 4096 ...) is the caller shape the WASM backends used to trap on.
 		String file = tempDir.resolve("len.bin").toString().replace("\\", "\\\\");
 		assertThat(compileAndRun("""
 				(with-open-file (out "%s" :direction :output :if-exists :supersede
@@ -5524,12 +5527,13 @@ class JvmLispCompilerTest {
 				  (print (file-length out)))
 				(with-open-file (in "%s" :element-type '(unsigned-byte 8))
 				  (print (file-length in)))
-				(with-input-from-string (s "abcdef") (print (file-length s)))
+				(with-input-from-string (s "abcdef")
+				  (print (handler-case (file-length s) (type-error () :type-error))))
 				(print (file-length *standard-output*))
-				(print (file-length t))
+				(print (handler-case (file-length t) (type-error () :type-error)))
 				(with-open-file (in "%s" :element-type '(unsigned-byte 8))
 				  (print (min 4096 (file-length in))))
-				""".formatted(file, file, file))).isEqualTo("300\n300\nNIL\nNIL\nNIL\n300");
+				""".formatted(file, file, file))).isEqualTo("300\n300\n:TYPE-ERROR\nNIL\n:TYPE-ERROR\n300");
 	}
 
 	@Test
@@ -9821,9 +9825,9 @@ class JvmLispCompilerTest {
 	void compileAndRunLiteStreamBuiltins() throws Exception {
 		// pathnamep answers T only for a pathname VALUE -- a string is NOT
 		// one -- and it agrees with (typep x 'pathname) as CL requires.
-		assertThat(compileAndRun("(print (file-position t)) (print (file-length t)) (print (pathnamep \"/tmp/x\"))"
+		assertThat(compileAndRun("(print (file-position t)) (print (pathnamep \"/tmp/x\"))"
 				+ " (print (pathnamep #P\"/tmp/x\")) (print (stream-element-type t))"))
-			.isEqualTo("NIL\nNIL\nNIL\nT\nCHARACTER");
+			.isEqualTo("NIL\nNIL\nT\nCHARACTER");
 		assertThat(compileAndRun("(print (input-stream-p t)) (print (output-stream-p (make-string-output-stream)))"
 				+ " (print (handler-case (input-stream-p \"s\") (type-error () :type-error)))"))
 			.isEqualTo("T\nT\n:TYPE-ERROR");

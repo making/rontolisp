@@ -3338,9 +3338,9 @@ public final class UserMacroExpander {
 					newParts.add(parts.get(0));
 					for (int i = 1; i < parts.size(); i++) {
 						LispVal part = parts.get(i);
-						boolean pattern = part instanceof LispCons pc
-								&& (!pc.isProperList() || !(pc.car() instanceof LispSymbol)
-										|| LispMacroExpander.isLoopDataKeyword(parts.get(i - 1)));
+						boolean pattern = part instanceof LispCons pc && (!pc.isProperList()
+								|| !(pc.car() instanceof LispSymbol)
+								|| parts.get(i - 1) instanceof LispSymbol keyword && keyword.isLoopDataKeyword());
 						newParts.add(pattern ? part : expandAll(part, macroEval));
 					}
 					return properList(newParts);

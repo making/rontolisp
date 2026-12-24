@@ -455,6 +455,17 @@ Three congruence rules:
   `&rest`, injecting `%method-args`). **`&optional` needs more than the rest variable**: `&rest`
   binds what is left AFTER the optionals, so each optional is normalized to `(var init supplied-p)`
   and only SUPPLIED ones are passed on (CL's rule). Pinned against SBCL over six tail shapes.
+- **It passes what a parameter was called with, not what its variable holds** (`OriginalArguments`):
+  a parameter the body or the `&aux` section may assign or bind again is read from a copy the
+  lambda list binds first, `&AUX (%next-arg-N v)`; any other is read where it is, so a method that
+  changes none is the defun it was. `ChangedVariables` decides, one scan on every path. It expands
+  nothing (a temporary an analysis numbers renames the output) and misses nothing: an operator it
+  does not list that is no function changes every name in its form. It reads the program's macros
+  expanded, so the interpreter expands the body first (`withNextMethodMacrosExpanded`, inline
+  `(:method ...)` clauses and global symbol macros included). Deviation: SBCL 2.2.9 passes a SPECIAL
+  parameter's current value; here the method's own assignment or binding does not reach the call,
+  a callee's does. Pins: ci-spec `clos-call-next-method-optional-and-meet-branch` (SBCL agrees),
+  `LispMacroExpanderTest.aBareNextMethodCallReadsACopyOfOnlyAParameterTheMethodMayChange`.
 
 **`describe-object`** is a callable system generic of the same kind (system method
 `%describe-object-default`, SBCL 2.2.9's first two lines); `describe` answers no values
@@ -727,13 +738,24 @@ the first method is defined or the program only CALLS the name (`synthesizeCalle
   not-yet-assigned body and the hoisted system default renders the raw text, as the interpreter and
   CL answer. no-applicable-method was rejected because the repro must PRINT; the NPE / wasm cast
   trap it replaced is a condition no program can act on.
-- `print-unreadable-object`'s `:type t` strips the tag prefix INLINE (`typeNameOf`), not via the
-  prelude's `type-of`: this expansion runs after the prelude pre-pass. The separating space is
-  written only when a body follows (SBCL writes `#<D >`, against CLHS); `:identity` prints NO
-  address. **That designator follows `*print-escape*`** (CLHS 22.1.3.3): `prin1` gives
-  `#<QURI:URI ...>`, `princ` `#<URI ...>`. Under printer control it goes through `%pc-type-name`
-  (`.kb/pretty-printer.md`). The reference is late, so `injectMvSpillGlobal` counts an un-expanded
-  `print-unreadable-object` as declaring `*print-escape*`.
+- **`print-unreadable-object` expands in Pass 2, after the prelude's selection**: the name `:type` writes
+  is the prelude's `%printed-type-name`, selected by the surface form
+  (`LispPreludeLibrary.referencedBySurfaceForm`: a `:type` that is no literal nil, or the generic-function
+  protocol, whose `print-object` methods write one) and rooted by `LibraryDefunPruner.SYNTHESIZED_ENTRIES`.
+  - `:type`, then `:identity`, are evaluated once, whichever is written first, behind the object and the
+    stream and before the stream is refused or anything is written (SBCL 2.2.9); of two, the first counts. A
+    literal option is read at expansion.
+  - The separating space is written only when the form has a body (SBCL writes `#<D >`, against CLHS);
+    `:identity` prints NO address. **The name follows `*print-escape*`** (CLHS 22.1.3.3): `prin1` gives
+    `#<QURI:URI ...>`, `princ` `#<URI ...>`. Under printer control it goes through `%pc-type-name`
+    (`.kb/pretty-printer.md`).
+  - **One defun, not the name's code at each site** (2026-12-25, raw / gzip -9): one typed site 28,486 /
+    10,874 -> 23,393 / 9,091 (`--no-wasi --optimize=size`: 17,918 / 7,913 -> 14,222 / 6,367), three 32,144 /
+    11,426 -> 25,070 / 9,606, the httpbin-ningle Worker 1,022,018 / 429,177 -> 1,021,398 / 428,845. A program evaluating
+    forms it reads: 903,478 / 250,282 -> 903,172 / 250,005, but 412,006 / 187,514 -> 412,055 / 187,454 at
+    `--no-wasi --optimize=size` (`_str_code`, 98 B, which nothing else there calls).
+  - **Trap: a `char` in spliced Lisp** makes a program evaluating quoted forms carry the wasm array wrappers
+    (+17,494 B, +7,592 at `--optimize=size`); `%string-code`, `%substring` and `string=` do not.
 
 ## Short-form `:method-combination`
 NAME in `ClosRegistry.SHORT_FORM_COMBINATIONS`, or one `define-method-combination` defined; any
@@ -1157,7 +1179,8 @@ On all four backends: layered accessors, partial classes, special slots a later 
 - **MI refinement over an exported class name**: `miBranchRep` keys normalized names.
 - **`call-next-method` a macro builds**: the interpreter expands the body's user macros first when
   it names `call-next-method`/`next-method-p` (`withNextMethodMacrosExpanded`). `#'call-next-method`
-  as a VALUE is a closure.
+  as a VALUE is a closure; it, `funcall` and `apply` of it pass the original arguments when given
+  none, as in SBCL.
 - Residuals: a layered class defined inside a function or an `eval` (no static side on the compile
   paths); `fe`'s full run time (above).
 - Pinned by `ContextlE2eTest` (demo3's classes, a special slot added to an existing instance,

@@ -34,7 +34,9 @@ later clause's head see. Do NOT make it a fresh binding per iteration — `dolis
   `do-symbols` / `do-external-symbols` (`%do-symbols-list`) or `with-package-iterator`'s
   `:internal :external` (`%package-iterator-entries`) enumerate, of `*package*` with no `of`/`in`
   (CLHS 6.1.2.1.7); it iterated nothing before.
-  The compile paths splice those prelude helpers on `loopIteratesPackageSymbols`. On the compile
+  The compile paths splice those prelude helpers on `loopIteratesPackageSymbols`, whose
+  `loopPackageWalks` reads the clause's words as the expansion does -- `:being :each :symbol` is the
+  same clause, in an evaluated `loop` too (`EvalReferences.loopWords`). On the compile
   paths a package's INTERNAL symbols are not in the baked universe, so `present-symbols` (and
   `symbols`) miss them there, as `do-symbols` does. ci-spec
   `package-walks-list-the-car-cdr-compositions`, `loop-being-symbols` (properties only: what
