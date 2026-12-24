@@ -84,8 +84,11 @@ Step by step (read with `t`/`nil` as `cl`'s everywhere):
   as a `defmethod` specializer: 33 forms do not read. The corpus dump compiles on no backend.
 - A readtable changed at the top level: the dump is standard syntax, the switching forms stay.
 - `make-load-form` (a `%class-MLF-PKG::SPOT` tag as data in a package section), a symbol the
-  program only read (`an-enumeration-sees-...`), the empty name printed `||` for
-  `COMMON-LISP-USER::||`, `a-run-time-read-interns-in-the-current-package` (one value).
+  program only read (`an-enumeration-sees-...`), a symbol printed `||` or `|a:b|` for
+  `COMMON-LISP-USER::||` and `COMMON-LISP-USER::|a:b|` (two cases),
+  `a-run-time-read-interns-in-the-current-package` (one value),
+  `setf-macro-function-at-run-time` (`setf MACRO-FUNCTION expects a function, got NIL`; the
+  JVM `The function CW-FIRST is undefined`).
 
 ## Tests
 
