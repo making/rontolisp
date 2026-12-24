@@ -627,7 +627,10 @@ cached Quicklisp systems. No run-time part: what the body computes becomes the d
   form is CLHS's long-form equivalent. The body gets a `standard-method` holding only the qualifiers
   (`methodObject`), and the answer's macros are expanded (arnesi's `closure-with-nextmethod`).
 - **The compile paths** run the form in the macro-time evaluator and leave
-  `(%define-method-combination 'name '#<function>)` (`UserMacroExpander.stripDefmacroDefinitions`).
+  `(%define-method-combination 'name '#<function>)` (`UserMacroExpander.stripDefmacroDefinitions`),
+  for one below the top level too: found in the expanded form (its text may stand in a macro call's
+  argument that is data), it is replaced with its quoted name (`registerNestedDefinitions`), which
+  replays it inside the constant bindings of the `let`s around it.
 - **The effective method** (`definedCombinationEffectiveMethod`, `MethodCombinations.lowered`): the
   arguments are rebound to `%MC-ARG-n`, as the answer may bind a variable named like a parameter
   around a `call-method` (values-max-min's `max`). A signal of the function (an empty required

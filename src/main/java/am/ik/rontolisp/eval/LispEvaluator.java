@@ -13435,7 +13435,7 @@ public final class LispEvaluator {
 			case LispNames.DEFINE_COMPILER_MACRO:
 				return singleValue(evalDefineCompilerMacro(cons, env));
 			case LispNames.DEFINE_METHOD_COMBINATION:
-				return singleValue(evalDefineMethodCombination(cons));
+				return singleValue(evalDefineMethodCombination(cons, env));
 			case LispNames.MACROLET:
 				return evalMacrolet(cons, env, cons == this.topLevelForm.get());
 			case LispNames.SYMBOL_MACROLET:
@@ -15325,11 +15325,11 @@ public final class LispEvaluator {
 	 * method-body defuns, and with the answer's macros expanded here, as a compile path
 	 * generates its dispatchers past its macro-time pass.
 	 */
-	private LispVal evalDefineMethodCombination(LispCons cons) {
+	private LispVal evalDefineMethodCombination(LispCons cons, Environment env) {
 		if (!(cons.cdr() instanceof LispCons rest) || !(rest.car() instanceof LispSymbol name)) {
 			throw new LispEvalException(LispNames.DEFINE_METHOD_COMBINATION + " expects a name: " + cons.print());
 		}
-		LispVal function = eval(MethodCombinations.expanderLambda(cons), this.globalEnv);
+		LispVal function = eval(MethodCombinations.expanderLambda(cons), env);
 		this.closRegistry.registerMethodCombination(name.name(),
 				new LispFunction(name.name(), args -> effectiveMethodForm(function, args)));
 		return name;

@@ -23771,6 +23771,29 @@ cases:
       (defmethod dmc-o ((x dmc-a)) (list :a (call-next-method)))
       (defmethod dmc-o ((x dmc-st)) (list :st (call-next-method)))
       (print (list (dmc-o (make-instance 'dmc-a)) (dmc-o (make-dmc-st))))
+      ;; Below the top level: a generic function of the same form selects it, and its
+      ;; forms see what the binding around the definition holds.
+      (defmacro dmc-guarded (&body body)
+        `(eval-when (:load-toplevel :compile-toplevel :execute)
+           (handler-case (progn ,@body) (error (c) (princ c) nil))))
+      (dmc-guarded
+        (defvar *dmc-times* (define-method-combination dmc-times :operator *))
+        (defgeneric dmc-m (x) (:method-combination dmc-times))
+        (defmethod dmc-m dmc-times ((x integer)) 2)
+        (defmethod dmc-m dmc-times ((x number)) 3))
+      (dmc-guarded
+        (defparameter *dmc-last*
+          (let ((order :most-specific-last))
+            (define-method-combination dmc-last (&optional (tag :none)) ((methods * :order order))
+              `(list ,tag ,@(mapcar (lambda (m) `(call-method ,m)) methods)))))
+        (defgeneric dmc-u (x) (:method-combination dmc-last)))
+      (let ((name "closed"))
+        (define-method-combination dmc-named () ((methods *)) `(list ,name (call-method ,(first methods)))))
+      (defgeneric dmc-v (x) (:method-combination dmc-named))
+      (defmethod dmc-u ((x integer)) :integer)
+      (defmethod dmc-u ((x number)) :number)
+      (defmethod dmc-v (x) x)
+      (print (list *dmc-times* (dmc-m 1) (dmc-m 1.5) *dmc-last* (dmc-u 1) (dmc-v 1)))
     expected: |
       ((22 9) (:AROUND-A :A :AFTER-A))
       ((230 105) (:AROUND-C :AROUND-A :BEFORE-B :A :B :AFTER-A :AFTER-B))
@@ -23789,6 +23812,7 @@ cases:
       ((:NULL :SYMBOL) :SYMBOL)
       (:INTEGER :BEFORE-NUMBER)
       ((:A :STANDARD-OBJECT) (:ST :STRUCTURE-OBJECT))
+      (DMC-TIMES 6 3 DMC-LAST (:NONE :NUMBER :INTEGER) ("closed" 1))
   - name: built-in-class-is-a-metaclass
     sbcl: 'extension: bundled library (closer-mop)'
     source: |

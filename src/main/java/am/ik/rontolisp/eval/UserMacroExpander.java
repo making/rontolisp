@@ -5,6 +5,8 @@ import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 import am.ik.rontolisp.ClosRegistry;
 import am.ik.rontolisp.LispCons;
@@ -110,7 +112,7 @@ public final class UserMacroExpander {
 	 * @return the program with macro definitions consumed and macro calls expanded
 	 */
 	public static List<LispVal> expand(List<LispVal> program, @Nullable LispVal programHead, Features features,
-			java.util.function.Consumer<UserMacroRows> rows) {
+			Consumer<UserMacroRows> rows) {
 		// Splice top-level (progn ...)/(eval-when ...) first so a defmacro nested in
 		// the (eval-when (:compile-toplevel ...) (defmacro ...)) idiom is seen (and
 		// nested defuns become top-level for the compilers' Pass 1). The members an
@@ -141,6 +143,7 @@ public final class UserMacroExpander {
 				() -> flat.stream().anyMatch(form -> isOperator(form, LispNames.DEFINE_SETF_EXPANDER)),
 				() -> flat.stream().anyMatch(form -> isOperator(form, LispNames.DEFSETF)),
 				() -> flat.stream().anyMatch(UserMacroExpander::usesNestedSetfDefinition),
+				() -> flat.stream().anyMatch(UserMacroExpander::usesNestedMethodCombination),
 				() -> flat.stream().anyMatch(UserMacroExpander::writesMacroFunction),
 				() -> LispMacroExpander.usesRuntimeSetfCompilerMacroFunction(flat),
 				() -> flat.stream().anyMatch(UserMacroExpander::usesMacroexpand),
@@ -702,6 +705,13 @@ public final class UserMacroExpander {
 			expanded = stripDefmacroDefinitions(expanded, macroEval);
 			if (expanded == null) {
 				return;
+			}
+			// A define-method-combination left is below the top level: it runs here as a
+			// top-level one does, for the generic functions of this form too.
+			if (usesNestedMethodCombination(expanded)) {
+				expanded = registerNestedDefinitions(expanded, macroEval, List.of(),
+						UserMacroExpander::isMethodCombinationDefinition,
+						definition -> emit(macroEval.methodCombinationMarker(definition)));
 			}
 			if (!this.shallow) {
 				this.canonicalForms.add(expanded);
@@ -2407,11 +2417,18 @@ public final class UserMacroExpander {
 		// (flet () (defmacro ...) ... 'name).
 		if (LispNames.LET.equals(name) || LispNames.LET_STAR.equals(name) || LispNames.FLET.equals(name)
 				|| LispNames.LABELS.equals(name)) {
-			if (!bodyOnlyDefinesMacros(cons.toList())) {
+			List<LispVal> parts = cons.toList();
+			if (!bodyOnlyDefinesMacros(parts)) {
 				return form;
 			}
 			replayMacroDefinitions(cons, macroEval);
-			return null;
+			List<LispVal> combinations = new ArrayList<>(List.of(new LispSymbol(LispNames.PROGN)));
+			for (LispVal definition : parts.subList(2, parts.size())) {
+				if (isMethodCombinationDefinition(definition)) {
+					combinations.add(macroEval.methodCombinationMarker((LispCons) definition));
+				}
+			}
+			return combinations.size() == 1 ? null : properList(combinations);
 		}
 		if (!LispNames.PROGN.equals(name) && !LispNames.EVAL_WHEN.equals(name)) {
 			return form;
@@ -2659,14 +2676,26 @@ public final class UserMacroExpander {
 				|| isOperator(form, LispNames.DEFMACRO);
 	}
 
-	// Whether such a definition stands below the top level of the form.
+	private static boolean isMethodCombinationDefinition(LispVal form) {
+		return isOperator(form, LispNames.DEFINE_METHOD_COMBINATION);
+	}
+
 	private static boolean usesNestedSetfDefinition(LispVal form) {
+		return holdsBelowTopLevel(form, UserMacroExpander::isNestedDefinition);
+	}
+
+	private static boolean usesNestedMethodCombination(LispVal form) {
+		return holdsBelowTopLevel(form, UserMacroExpander::isMethodCombinationDefinition);
+	}
+
+	// Whether such a definition stands below the top level of the form.
+	private static boolean holdsBelowTopLevel(LispVal form, Predicate<LispVal> definition) {
 		if (!(form instanceof LispCons top)) {
 			return false;
 		}
 		for (LispVal node = top.cdr(); node instanceof LispCons cell; node = cell.cdr()) {
 			if (cell.car() instanceof LispCons inner
-					&& (isNestedDefinition(inner) || usesNestedSetfDefinition(inner))) {
+					&& (definition.test(inner) || holdsBelowTopLevel(inner, definition))) {
 				return true;
 			}
 		}
@@ -2676,12 +2705,14 @@ public final class UserMacroExpander {
 	// Registers each nested definition at macro time and replaces it with the quoted
 	// name the definition answers.
 	private static LispVal registerNestedSetfDefinitions(LispVal form, LispEvaluator macroEval) {
-		return registerNestedDefinitions(form, macroEval, List.of());
+		return registerNestedDefinitions(form, macroEval, List.of(), UserMacroExpander::isNestedDefinition,
+				definition -> {
+				});
 	}
 
 	/**
 	 * Registers each definition below the top level of {@code form} at macro time, as a
-	 * top-level one is; a setf definition is replaced with the quoted name it answers. A
+	 * top-level one is, and replaces it with the quoted name it answers. Only a
 	 * {@code defmacro} stays, for the walk to answer its name where it stands as code
 	 * ({@link #expandAll}): a macro of the program may expand around it into a top-level
 	 * {@code let} that closes over it, whose replay registers it again with the binding.
@@ -2693,9 +2724,12 @@ public final class UserMacroExpander {
 	 * @param macroEval the macro-time evaluator
 	 * @param lets the constant bindings of the {@code let}s around {@code form},
 	 * outermost first
+	 * @param isDefinition the definitions to register
+	 * @param replaced takes each definition replaced with its name
 	 * @return the rewritten form, or {@code form} itself
 	 */
-	private static LispVal registerNestedDefinitions(LispVal form, LispEvaluator macroEval, List<LispVal> lets) {
+	private static LispVal registerNestedDefinitions(LispVal form, LispEvaluator macroEval, List<LispVal> lets,
+			Predicate<LispVal> isDefinition, Consumer<LispCons> replaced) {
 		if (!(form instanceof LispCons cons) || !cons.isProperList()) {
 			return form;
 		}
@@ -2715,7 +2749,7 @@ public final class UserMacroExpander {
 		for (int i = 0; i < parts.size(); i++) {
 			LispVal part = parts.get(i);
 			LispVal rewritten = part;
-			if (i > 0 && isNestedDefinition(part) && part instanceof LispCons definition
+			if (i > 0 && isDefinition.test(part) && part instanceof LispCons definition
 					&& definition.cdr() instanceof LispCons nameCell) {
 				LispVal replay = definition;
 				for (int k = inner.size() - 1; k >= 0; k--) {
@@ -2735,11 +2769,12 @@ public final class UserMacroExpander {
 				}
 				else {
 					macroEval.evalResolved(replay);
+					replaced.accept(definition);
 					rewritten = properList(List.of(new LispSymbol(LispNames.QUOTE), nameCell.car()));
 				}
 			}
 			else if (i > 0) {
-				rewritten = registerNestedDefinitions(part, macroEval, inner);
+				rewritten = registerNestedDefinitions(part, macroEval, inner, isDefinition, replaced);
 			}
 			changed |= rewritten != part;
 			out.add(rewritten);
