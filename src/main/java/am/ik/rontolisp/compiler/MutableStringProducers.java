@@ -7,6 +7,7 @@ import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.macro.LispMacroExpander;
 
 /**
  * The one home of "which string PRODUCERS answer a MUTABLE character vector on the
@@ -31,8 +32,9 @@ import am.ik.rontolisp.LispVal;
  *
  * <p>
  * The third round added the {@code string-trim} family, a PROGRAM-WRITTEN
- * {@code (map 'string ...)} / {@code (coerce seq 'string)} (matched by shape, so the
- * sequence operators' own result conversion -- which carries
+ * {@code (map 'string ...)} -- a {@code map} or {@code merge} to a type known only at run
+ * time too, which may name a string -- / {@code (coerce seq 'string)} (matched by shape,
+ * so the sequence operators' own result conversion -- which carries
  * {@link am.ik.rontolisp.LispNames#SEQ_STRING_RESULT} -- stays out) and the host
  * environment read behind {@code uiop:getenv}.
  *
@@ -128,7 +130,8 @@ public final class MutableStringProducers {
 				if (LispNames.FORMAT.equals(name) && isFormatToString(cons)) {
 					return true;
 				}
-				if (isMapToString(cons) || isCoerceToString(cons)) {
+				if (isMapToString(cons) || LispMacroExpander.buildsSequenceOfComputedType(cons)
+						|| isCoerceToString(cons)) {
 					return true;
 				}
 			}
@@ -154,14 +157,15 @@ public final class MutableStringProducers {
 
 	/**
 	 * Whether this form is a {@code map} whose result type is a LITERAL string designator
-	 * -- the one {@code map} shape that BUILDS a string, and the shape a program-written
-	 * {@code (coerce x 'string)} would build with if the expansion did not give its own
-	 * conversion the internal designator. {@code coerce} carries its wrap in the
-	 * EXPANSION instead ({@code LispMacroExpander.coerceToStringBody}), because only its
-	 * build arm allocates: a string input must come back BY IDENTITY (CLHS, and SBCL
-	 * answers the argument itself), and wrapping the whole {@code coerce} would convert
-	 * every argument the {@code %seq-string} normalizer passes through -- i.e. every
-	 * argument of every {@code concatenate}.
+	 * -- the {@code map} shape known to BUILD a string (a computed type builds its own
+	 * string, {@link LispMacroExpander#expandListAsSequence}), and the shape a
+	 * program-written {@code (coerce x 'string)} would build with if the expansion did
+	 * not give its own conversion the internal designator. {@code coerce} carries its
+	 * wrap in the EXPANSION instead ({@code LispMacroExpander.coerceToStringBody}),
+	 * because only its build arm allocates: a string input must come back BY IDENTITY
+	 * (CLHS, and SBCL answers the argument itself), and wrapping the whole {@code coerce}
+	 * would convert every argument the {@code %seq-string} normalizer passes through --
+	 * i.e. every argument of every {@code concatenate}.
 	 * @param form any form
 	 * @return {@code true} for {@code (map 'string ...)} and its designator spellings
 	 */

@@ -2,66 +2,67 @@
 
 Difficulty: High
 
-`{:deps {org.clojure/core.async {:mvn/version "1.6.681"}}}` with
-`(let [c (a/chan)] (a/go (a/>! c 1)) (println (a/<!! c)))` (oracle `1`) prints `1` on the
-interpreter and as a JVM class since 2026-12-24, from the jars as they are: neither cljw
-(blocked on `Long/getLong`) nor babashka (which maps `go` to `thread`) runs tools.analyzer.jvm.
-Scope: interpreter and JVM; on WASM, `go` blocks over a single-threaded scheduler is a separate
+`{:deps {org.clojure/core.async {:mvn/version "1.6.681"}}}` runs real go blocks from the jars
+as they are since 2026-12-24: the 12-line probe below prints the oracle's 12 lines on the
+interpreter and as a JVM class (`.kb/clojure-frontend.md`, "core.async and
+tools.analyzer.jvm (g87)" and its "Library probes" row). Neither cljw (blocked on
+`Long/getLong`) nor babashka (which maps `go` to `thread`) runs tools.analyzer.jvm. Scope:
+interpreter and JVM; on WASM, `go` blocks over a single-threaded scheduler is a separate
 decision. Every blocker is infrastructure, never special-cased.
 
-What the chain took is in `.kb/clojure-frontend.md`, "core.async and tools.analyzer.jvm
-(g87)". What is left was measured there with a 12-line probe (`go-loop`, `alts!`, `timeout`, a
-`try` around a park, binding conveyance, `thread`, `pipe`, a transducer channel, `mult`, nested
-`go`, a hinted local across a park): 3 lines are the oracle's, on the interpreter and as a JVM
-class alike. Plan, in order:
+What is left is the cost, and what was found on the way. In order:
 
-1. **A map and a set keep the key object first stored, a symbol's metadata with it.** The state
-   machine counts the values living across blocks with
-   `(filter instruction? (keys index))` over symbols tagged `{::instruction true}`: zero here,
-   so every block that parks with a value alive writes past its state array (`Index 6 out of
-   bounds for length 6`). Oracle: `(meta (first (keys (assoc {} (with-meta 'a {:m 1}) 1))))`
-   is `{:m 1}`; `(assoc m 'a 2)` over it keeps the tagged key, `(assoc {'a 1} k 2)` the bare
-   one; a set and `distinct` likewise. Here `%clojure-store-key` stores the bare symbol. Two
-   routes, neither measured: (a) a symbol carrying metadata is a structural key, its class the
-   bare symbol and every wrapper of it, so a bare-symbol lookup asks the class once any
-   wrapper is a key (a global count keeps the common path a `gethash`), and a literal symbol
-   key leaves the scalar fast path (`isScalarKeyForm`); (b) the table keeps bare keys and a
-   side table carries the key objects, which every copying verb must carry over. Measure the
-   keyword-only and symbol-keyed lookup cost on wasm first (`.kb/clojure-frontend.md`,
-   "Structural keys"), and manifold's `let-flow` reads the same metadata ("riddley (j27)").
-2. **A condition handed to a host member comes back as itself.** The machine stores a caught
-   exception in its `AtomicReferenceArray` and reads it back to pick its catch: an `ex-info`
-   comes back its host twin (a plain exception: no `ex-data`, not an `ExceptionInfo`), and a
-   condition with no twin (a runtime error's) is `class LispInstance cannot be cast to class
-   java.lang.Object`. The twin must stay what Java sees (`Throwable` parameters); what comes
-   back to the program is the condition it was made of. That is a reverse map at the three
-   copies of the boundary (`eval/JavaInterop`, `JvmJavaDirectSites`, `JavaBridgeTemplate`;
-   `.kb/java-interop.md`), and a handle for a condition with no twin, as a collection's member
-   already gets (`%clojure-host-member`).
-3. Run the 12-line probe again on the interpreter and as a JVM class, fix what it shows next
-   (binding conveyance across a park, `alts!`, nested `go` were never reached), and replace the
-   "Library probes" row, which today says 3 of 12 on both. Compiling with the
-   native binary was not tried: its image holds class designators and answers only registered
-   reflection (`RT/baseLoader`'s `Thread.getContextClassLoader` among the calls).
-4. `class` of a var answers `clojure.lang.PersistentList` (the tag has no var arm): a var object
-   inside a form would take tools.analyzer's `ISeq` row.
-5. Cost. Measured 2026-12-24 (a shared machine; the oracle 11.5 s wall, 48 s CPU): the
-   one-line probe is 2 min 34 s wall and 3 min 52 s CPU on the interpreter, `-o P.class`
-   4 min 16 s wall and 6 min 58 s CPU for 46 class files of 17.0 MB. The interpreter's time is
-   two lowering passes of 69 s and 78 s and a run of 3.4 s. Requiring
-   `clojure.core.async.impl.ioc-macros` alone (the analyzer, tools.reader and the go macros,
-   no go block) is three passes of 5.6 s, 3.5 s and 3.2 s, so nine tenths of a pass is the
-   some forty go blocks of `clojure.core.async` itself, each analyzed in the macro-time image,
-   and every program requiring the namespace pays it once per pass. In order: find what
-   makes the second pass (candidates: the frame capture seeding the dynamic vars,
-   `with-bindings` asking for the binders) and whether the pre-scan can decide it; then
-   profile one go block's analysis
-   in the image (JFR keeps the top 64 frames, which an interpreter stack outgrows, so time
-   the analyzer's passes from Clojure); a lowering kept between runs is the last resort.
+1. **Cost.** Measured 2026-12-24 (a shared machine, load 70-110; the oracle 11.5 s wall, 48 s
+   CPU): the one-line probe `(let [c (a/chan)] (a/go (a/>! c 1)) (println (a/<!! c)))` is
+   2 min 43 s wall and 3 min 53 s CPU on the interpreter, two lowering passes of some 65 s and
+   90 s; the 12-line probe 3 min 40 s wall and 5 min 8 s CPU, and `-o P.class` 6 min 34 s
+   wall and 8 min 34 s CPU for 43 class files of 17.3 MB (5.5 s to run). Requiring
+   `clojure.core.async.impl.ioc-macros` alone is three passes of 5.6 s, 3.5 s and 3.2 s, so
+   nine tenths of a pass is the some forty go blocks of `clojure.core.async` itself, each
+   analyzed in the macro-time image, paid once per pass by every program requiring it.
+   - **The second pass is `redefMisses` alone** (the whole-program loop printing its misses,
+     2026-12-24): 922 function vars made redefinable, no other flag. `rootSetters` is on from
+     the pre-scan of tools.reader's `reader_types.clj` (`(doto (make-var) (alter-var-root
+     (constantly ...)))`, a `with-local-vars` var), and under it every var site of a function
+     called directly is a miss (`ClojureVarLowering.varOfKey`): the mappings the image asks
+     for, though nothing of one joins the program, and tools.analyzer.jvm's `#'pass` sets.
+     The second pass also runs all 922 through value cells.
+   - Candidates, none measured: (a) a mapping lowered for the image alone records no miss
+     (its vars never reach the program's run; a macro body altering a mapped function's root
+     would be refused by name) -- not enough alone, the `#'pass` sites still miss; (b) the
+     alter of a var the expression itself just made (a `with-local-vars` cell, a function
+     answering one) needs no site setter, so it turns no `rootSetters` on -- the pre-scan
+     sees `doto`'s form without its subject; (c) a pre-scan over the require graph ahead of
+     the first `defn`, collecting the `#'name` sites where a computed root setter is in
+     reach; (d) the second pass reuses the first's expansions of the same forms (the go
+     blocks): an expansion's evaluation also loads the namespaces a macro body's mapping
+     reaches and sets the pass's flags (`loadMapped`, the mapping's var sites), which a
+     reuse would have to replay, and a file's datums are read again each pass
+     (`ClojureLowering`, the load of a required file), so a form has no identity across
+     passes.
+   - Then profile one go block's analysis in the image (JFR keeps the top 64 frames, which
+     an interpreter stack outgrows, so time the analyzer's passes from Clojure); a lowering
+     kept between runs is the last resort.
+2. **A member declared to answer a `Throwable` answers the twin** (`.getCause`,
+   `.getSuppressed`): `(identical? e (.getCause (ExecutionException. "x" e)))` is false, the
+   oracle's true, while `ex-data`, `ex-message`, `ex-cause` and a rethrow read it as `e`
+   (`.kb/clojure-frontend.md`, "Host exceptions"). Wrapping such an answer in
+   `%clojure-host-answer` costs the next site of a chain its static receiver
+   (`(.getMessage (.getCause e))`); measure that before choosing.
+3. **`(isa? clojure.lang.Var clojure.lang.IDeref)` is false** (the class has no kind and is no
+   chained class, `ClojureClassBases.isChained`), so a class dispatch finds a row of
+   `clojure.lang.Var` itself and none of its supers. `class` of a var is `clojure.lang.Var`
+   since 2026-12-24.
+4. Compiling with the native binary was not tried: its image holds class designators and
+   answers only registered reflection (`RT/baseLoader`'s `Thread.getContextClassLoader` among
+   the calls).
 
-Done when the 12-line probe prints the oracle's lines on the interpreter and the JVM, with a
-"Library probes" row. The probe (oracle: `1`, `3`, `[1 2 3]`, `[nil false]`, `[boom {:k 1}]`,
-`:bound`, `42`, `[1 2 3]`, `[2 3 4]`, `:x :x`, `7`, `ABC2`):
+Done when a program requiring `clojure.core.async` lowers in one pass, or its second costs
+what the first did not already pay, with the numbers in `.kb/clojure-frontend.md`; items 2 to
+4 closed or moved to items of their own.
+
+The probe (oracle: `1`, `3`, `[1 2 3]`, `[nil false]`, `[boom {:k 1}]`, `:bound`, `42`,
+`[1 2 3]`, `[2 3 4]`, `:x :x`, `7`, `ABC2`):
 
 ```clojure
 (require '[clojure.core.async :as a :refer [go go-loop <! >! <!! >!! chan timeout alts! close!]])

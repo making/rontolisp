@@ -107,12 +107,24 @@ CLHS 11.1.2.1.2.1 lets a program lexically bind any `cl` symbol that is not a va
 `(let ((close s)) close)` and `(dolist (read-line l) ...)` are legal and must not meet the
 function. The front-end passes that rename CALL sites (`ShadowedBuiltins`, `GrayStreamsLibrary`,
 `WasmSocketsRewrite`) all walk through `compiler.CallSiteWalk`, which offers a rewriter only the
-lists in code positions and keeps a binding's variable, a lambda list, a `case` key, a
+lists in code positions and keeps a binding's variable, a lambda list's names, a `case` key, a
 `handler-case` clause head, a `cond` clause (every element a form), a `loop` destructuring
 pattern after `for`/`as`/`with`, a slot spec's name and options, `declare`, `the`'s type, a
 setf place's head, quoted data and `defmacro`. The walk sees the built-in macros unexpanded,
 so their shapes are in it too; a new rewrite of call heads walks through it rather than its
 own copy.
+
+**A default form is code wherever its lambda list stands** (`LambdaLists.mapDefaults`): a
+function's, a `destructuring-bind` pattern's at any depth, a `restart-case` clause's, a
+`defstruct` constructor's -- as are an `:include`'s initforms and a printer's lambda expression
+(`LispMacroExpander.mapStructureOptionForms`; the macro expander shares both helpers,
+[defmacro-backquote.md](defmacro-backquote.md)). Left unwalked (measured 2026-12-24), a `close`
+with a user method signalled `TYPE-ERROR` there, a `write-char` to a Gray stream wrote to standard
+output (so did a printer a `print-object` call hands one) and a component's `read-line` lost a
+line. A structure's options are walked under `Rewriter.body("DEFSTRUCT")`, which
+`StreamOperandChecks` declines: a printer writes to the stream its print call checked, and checking
+it again cost a program with one 448 B of P1 (22,792 -> 23,240). Pinned by ci-spec
+`clos-methods-take-effect-where-their-forms-run` and `CurrentPackageScanTest`.
 
 Until 2026-10-24 each pass had its own walk, and they had drifted: the socket rewrite knew no
 binding form at all, so a `--component` program splicing socket I/O (any program reading stdin

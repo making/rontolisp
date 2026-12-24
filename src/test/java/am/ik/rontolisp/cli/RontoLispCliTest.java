@@ -2572,15 +2572,17 @@ class RontoLispCliTest {
 		assertThat(imageDump).contains("\n(%IMAGE-PACKAGES (\"A99IMAGE\" ");
 		assertThat(runCli("", "-e", imageDump)).isEqualTo(runCli("", "-e", image))
 			.isEqualTo("(A99IMAGE::HELLO :EXISTS)\n");
-		// A compile reads a dump as its program, and of a program that switches packages
-		// it reads a one-argument intern or find-symbol for the current package. The
-		// calls a dump holds are the ones the compile it dumps was handed -- a library's
-		// interning a spelling it baked, the program's own under cl-user -- so a form
-		// holding one prints twice: for a compile over %home-spelling, which it takes for
-		// that call, and for the interpreter as it stands, whose own call reads the
-		// current package as the source's did. Read for the current package, a run-time
-		// read under a package of the program's own interned the baked names there and
-		// found no symbol. And a form is lowered as its consumer lowers it, cl's names
+		// A compile reads a dump as its program, and of a program that leaves cl-user it
+		// reads a one-argument intern or find-symbol for the current package. The calls
+		// a dump holds are the ones the compile it dumps was handed -- a library's
+		// interning a spelling it baked, the program's own under cl-user. A compile
+		// leaves a library's definition of an implementation name whole, and any other
+		// form holding such a call prints twice: for a compile over %home-spelling,
+		// which it takes for that call, and for the interpreter as it stands, whose own
+		// call reads the current package as the source's did. Read for the current
+		// package, a run-time read under a package of the program's own interned the
+		// baked names there and found no symbol. And a form is lowered as its consumer
+		// lowers it, cl's names
 		// bare: behind a cl:if, the dump's multiple-value-list read no second value.
 		// Compiled from the dump the program answers what it answers compiled from the
 		// source.
@@ -2599,10 +2601,11 @@ class RontoLispCliTest {
 		assertThat(verbatimRan.lines().map(String::strip).filter((line) -> !line.isEmpty()))
 			.containsExactly("(|| :INTERNAL)", "(3 1)", "(FOO \"A99V\" T)", "LIB-OUT", "(CAR :INHERITED)");
 		String verbatimDump = runCli("", "-e", verbatim, "--dump-ir");
-		assertThat(verbatimDump).contains("(INTERN (%HOME-SPELLING %BSY-P))")
-			.contains("\n#-rontolisp-interpreter (DEFUN CL::%BAKED-SYMBOLS ")
-			.contains("\n#+rontolisp-interpreter (DEFUN CL::%BAKED-SYMBOLS ")
+		assertThat(verbatimDump).contains("\n(DEFUN CL::%BAKED-SYMBOLS ")
+			.contains("\n#-rontolisp-interpreter (PRINT (LET (")
+			.contains("\n#+rontolisp-interpreter (PRINT (LET (")
 			.contains("(VALUES (FIND-SYMBOL (%HOME-SPELLING \"\")) (%FIND-SYMBOL-STATUS \"\"))")
+			.contains("(VALUES (FIND-SYMBOL \"\") (%FIND-SYMBOL-STATUS \"\"))")
 			.doesNotContain("CL:IF");
 		assertThat(runCli("", "-e", verbatimDump)).isEqualTo(verbatimRan);
 		assertThat(runOnTheJvm(verbatimDump)).isEqualTo(runOnTheJvm(verbatim));

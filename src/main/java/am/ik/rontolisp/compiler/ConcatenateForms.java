@@ -508,6 +508,7 @@ public final class ConcatenateForms {
 			if (cons.car() instanceof LispSymbol op && cons.cdr() instanceof LispCons args) {
 				boolean computed = switch (op.name()) {
 					case LispNames.MAP -> isComputedDesignator(args.car());
+					case LispNames.LIST_AS_SEQUENCE_INTERNAL -> true;
 					case LispNames.COERCE -> args.cdr() instanceof LispCons type && isComputedDesignator(type.car());
 					case LispNames.FUNCTION -> args.car() instanceof LispSymbol name
 							&& (LispNames.MAP.equals(name.name()) || LispNames.COERCE.equals(name.name()));
@@ -643,6 +644,30 @@ public final class ConcatenateForms {
 		}
 		PackageRegistry.QualifiedName qn = sym.qualifiedName();
 		return "NULL".equals(qn == null ? sym.name() : qn.member());
+	}
+
+	/**
+	 * {@link #isNullResultType(LispVal)} of the type a designator finally names, read as
+	 * {@link #resultSpec} reads one: by its head, through {@code deftype} aliases.
+	 * @param designator the designator's value
+	 * @param closRegistry the registry holding the aliases, or null for none
+	 * @return true for {@code null}
+	 */
+	public static boolean isNullResultType(LispVal designator, @Nullable ClosRegistry closRegistry) {
+		LispVal current = designator;
+		for (int depth = 0; depth < 8; depth++) {
+			LispVal head = (current instanceof LispCons spec) ? spec.car() : current;
+			if (isNullResultType(head)) {
+				return true;
+			}
+			LispVal expansion = (closRegistry != null && head instanceof LispSymbol sym)
+					? closRegistry.findDeftype(sym.name()) : null;
+			if (expansion == null) {
+				return false;
+			}
+			current = expansion;
+		}
+		return false;
 	}
 
 	private static @Nullable LispVal unquoted(LispVal form) {

@@ -47,7 +47,8 @@ public final class GrayStreamCallFixture {
 	 * {@code apply}) handed a Gray stream instance reach its methods as a call does, and
 	 * a stream handle still reaches the built-in. A class over the element-kind
 	 * intermediates ({@code fundamental-binary-stream}, lisp-binary's {@code bit-stream})
-	 * answers like a binary leaf.
+	 * answers like a binary leaf. So does the text no call spells: a {@code formatter}'s,
+	 * {@code print-object}'s system method's, {@code print-unreadable-object}'s own.
 	 */
 	public static final String FUNCTION_VALUE_PROGRAM = """
 			(defclass gfv-out (rontolisp:fundamental-character-output-stream)
@@ -113,6 +114,9 @@ public final class GrayStreamCallFixture {
 			             (subtypep 'rontolisp:fundamental-binary-stream 'rontolisp:fundamental-input-stream)))
 			(print (list (with-output-to-string (s) (funcall #'write-string "plain" s) (funcall #'princ 1 s))
 			             (with-input-from-string (s "x") (funcall #'read-char s))))
+			(print (list (gfv-out #'close :o) (gfv-out 'close :o :abort t) (gfv-out (formatter "~a") :o 5)
+			             (second (gfv-out #'print-object 'abc :o))
+			             (second (gfv-out (lambda (s) (print-unreadable-object (5 s) (princ "b" s))) :o))))
 			""";
 
 	/** What {@link #FUNCTION_VALUE_PROGRAM} prints (SBCL's answers). */
@@ -122,7 +126,8 @@ public final class GrayStreamCallFixture {
 			"\") (NIL (:FORCED)) (NIL (:FINISHED)) (NIL (:CLEARED)))",
 			"((#\\a \"b\") (#\\a \"b\") (#\\a \"ab\") (\"ab\" \"cd\") (T \"ab\"))",
 			"((:EOF :END) ((3 \"-ab\") \"\") (1 \"b\"))", "(1 2 :DONE)",
-			"((NIL T T) (T NIL NIL) (CHARACTER CHARACTER (UNSIGNED-BYTE 8)))", "(T T NIL)", "(\"plain1\" #\\x)");
+			"((NIL T T) (T NIL NIL) (CHARACTER CHARACTER (UNSIGNED-BYTE 8)))", "(T T NIL)", "(\"plain1\" #\\x)",
+			"((T NIL) (T NIL) (NIL (\"5\")) (\"ABC\") (\"#<\" \"b\" \">\"))");
 
 	/**
 	 * The default {@code stream-unread-char} parks the character on ITS instance: two
@@ -254,8 +259,9 @@ public final class GrayStreamCallFixture {
 	/**
 	 * A Gray instance bound to {@code *standard-input*} / {@code *standard-output*}
 	 * receives the stream-LESS read and print families, an explicit {@code nil} stream, a
-	 * stream argument that is nil at run time, {@code format t} and the operators taken
-	 * as function values -- the stream each designates is the current value of the
+	 * stream argument that is nil at run time, {@code format t}, a {@code format}
+	 * destination that is t at run time and the operators taken as function values or
+	 * named by quoted data -- the stream each designates is the current value of the
 	 * variable.
 	 */
 	public static final String STANDARD_STREAM_PROGRAM = """
@@ -274,6 +280,7 @@ public final class GrayStreamCallFixture {
 			  gsd-c)
 			(defun gsd-read-from (&optional gsd-s) (read-char gsd-s))
 			(defun gsd-write-to (gsd-x &optional gsd-s) (princ gsd-x gsd-s))
+			(defun gsd-format-to (gsd-s) (format gsd-s "~&~a" 4))
 			(let ((*standard-input* (make-instance 'gsd-src :text (format nil "ab-cd~%line2~%  x~%rest"))))
 			  (print (list (read-char) (peek-char) (read-char nil) (progn (unread-char #\\b) (read-char))
 			               (read-char-no-hang) (read-line) (read-line nil)))
@@ -286,6 +293,9 @@ public final class GrayStreamCallFixture {
 			  (print (let ((*standard-output* gsd-out))
 			           (list (terpri) (progn (fresh-line) :fresh) (format t "~a!" 2) (format nil "~a" 3)
 			                 (force-output) (finish-output) (clear-output) (gsd-write-to "h") (funcall #'princ "i"))))
+			  (print (let ((*standard-output* gsd-out))
+			           (list (gsd-format-to t) (funcall #'format t "~a" 5) (funcall (cadr '(1 prin1)) "j")
+			                 (print-unreadable-object (6 nil) (princ "k")))))
 			  (print (coerce (reverse (slot-value gsd-out 'gsd-acc)) 'string)))
 			""";
 
@@ -293,7 +303,7 @@ public final class GrayStreamCallFixture {
 	public static final String STANDARD_STREAM_EXPECTED = String.join("\n",
 			"(#\\a #\\b #\\b #\\b #\\- \"cd\" \"line2\")", "(#\\x #\\x \"\" \"rest\" :EOF)",
 			"(\"ab\" \"q\" #\\c #\\d \"ef\" \"xyz\" \"g\")", "(NIL :FRESH NIL \"3\" NIL NIL NIL \"h\" \"i\")",
-			"\"ab\\\"q\\\"cdefyzg", "", "", "2!hi\"");
+			"(NIL NIL \"j\" NIL)", "\"ab\\\"q\\\"cdefyzg", "", "", "2!hi", "45\\\"j\\\"#<k>\"");
 
 	/**
 	 * A {@code (format t ...)} in a package other than {@code cl-user}, run with a Gray

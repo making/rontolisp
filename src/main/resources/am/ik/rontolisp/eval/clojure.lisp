@@ -2325,6 +2325,69 @@
 (defun rontolisp::%clojure-host-throwable-p (x)
   (rontolisp::%clojure-host-instance-p x "java.lang.Throwable"))
 
+;; The host exception an exception of the program crosses into Java as (the
+;; exception runtime's C%E-HOST) is its TWIN, and Java handing the twin back
+;; answers the exception: where the oracle has one object, the program holds
+;; the exception and Java the twin. The exception keeps its twin, so what Java
+;; hangs on the twin (a suppressed exception, a cause) stays; the twin keeps what
+;; builds the exception again, and finds the exception itself only while the
+;; program still holds it -- a java.util.WeakHashMap whose one key is a handle of
+;; the exception, which the exception keeps: a weak reference made of a class
+;; the binary's image answers the members of. So neither holds the other for
+;; ever, and an exception only Java held comes back a new one of the same class,
+;; message, data and cause, which no verb tells from the first.
+
+(defvar rontolisp::%clojure-twins
+  nil
+  "The twins: a java.util.WeakHashMap from each host exception built for an
+   exception of the program to a handle of (W . AGAIN) -- W the weak reference
+   to the exception's handle, AGAIN the function building the exception again
+   for the twin --, read and written under %clojure-meta-guard; NIL until one
+   is built.")
+
+(defun rontolisp::%clojure-twin-keep (e twin again)
+  "Records TWIN, the host exception just built for the exception E, with
+   AGAIN, a function of TWIN building E again; answers what E keeps: TWIN and
+   the handle TWIN finds E by."
+  (let ((k (java:handle e nil nil nil "java.lang.Object"))
+        (w (java:new "java.util.WeakHashMap")))
+    (java:call (the (java:object "java.util.WeakHashMap") w) "put" k t)
+    (rontolisp:with-mutex (rontolisp::%clojure-meta-guard)
+      (if (null rontolisp::%clojure-twins)
+          (setq rontolisp::%clojure-twins (java:new "java.util.WeakHashMap")))
+      (java:call
+       (the (java:object "java.util.WeakHashMap") rontolisp::%clojure-twins)
+       "put" twin (java:handle (cons w again) nil nil nil "java.lang.Object")))
+    (cons twin k)))
+
+(defun rontolisp::%clojure-twin-of (x)
+  "The exception of the program the host Throwable X is the twin of -- the
+   one the program still holds, else one built again --, NIL for any other
+   value."
+  (if rontolisp::%clojure-twins
+      (if (rontolisp::%clojure-host-instance-p x "java.lang.Throwable")
+          (rontolisp:with-mutex (rontolisp::%clojure-meta-guard)
+            (let ((kept
+                   (java:call (the (java:object "java.util.WeakHashMap")
+                                   rontolisp::%clojure-twins) "get" x)))
+              (if kept
+                  (let ((held
+                         (java:new "java.util.ArrayList"
+                                   (java:call (the (java:object
+                                                    "java.util.WeakHashMap")
+                                                   (car kept)) "keySet"))))
+                    (if (java:call
+                         (the (java:object "java.util.ArrayList") held)
+                         "isEmpty")
+                        (funcall (cdr kept) x)
+                        (java:call
+                         (the (java:object "java.util.ArrayList") held) "get"
+                         0)))))))))
+
+;; Whether X is a twin: an arm test of the host-exception family.
+(defun rontolisp::%clojure-twin-p (x)
+  (if (rontolisp::%clojure-twin-of x) t nil))
+
 ;; Whether the condition C stands for a host exception alone: a
 ;; java:java-exception carrying the host's own exception (a java: member that
 ;; threw, a host Throwable thrown) -- an exception of the program's runtime
@@ -2350,11 +2413,15 @@
 
 ;; What a catch binds for the condition C it took: the host exception a
 ;; java:java-exception stands for -- the oracle's catch binds the host's own
-;; object -- and C itself otherwise. Only a program naming a java: operator,
+;; object --, the exception that one is the twin of when Java threw a twin, and
+;; C itself otherwise. Only a program naming a java: operator,
 ;; for a target where the host is, binds through it (clojure/ClojureLowering,
 ;; recordCatch).
 (defun rontolisp::%clojure-caught (c)
-  (if (rontolisp::%clojure-host-failure-p c) (%obj-ref c 2) c))
+  (if (rontolisp::%clojure-host-failure-p c)
+      (let ((x (%obj-ref c 2)))
+        (if (rontolisp::%clojure-twin-p x) (rontolisp::%clojure-twin-of x) x))
+      c))
 
 (defun rontolisp::%clojure-host-class-rows (name)
   "The class rows (name base ...) of the host Throwable class NAME and of each
@@ -2391,17 +2458,20 @@
 ;; is that exception's: the arm goes from a program that can make no host
 ;; exception.
 (defun rontolisp::%clojure-exception-of (x)
-  "X as an exception: a condition itself, a host Throwable a new exception
-   carrying its class, message and cause, anything else NIL."
+  "X as an exception: a condition itself, a twin the exception it stands for
+   (%clojure-twin-of), any other host Throwable a new exception carrying
+   its class, message and cause, anything else NIL."
   (if (rontolisp::%clojure-host-failure-p x)
       (rontolisp::%clojure-exception-of (%obj-ref x 2))
-      (if (typep x 'condition)
-          x
-          (let ((parts (rontolisp::%clojure-host-throwable x)))
-            (if parts
-                (c%e-new (car parts) (car (cdr parts)) nil
-                         (rontolisp::%clojure-exception-of
-                          (car (cdr (cdr parts))))))))))
+      (if (rontolisp::%clojure-twin-p x)
+          (rontolisp::%clojure-twin-of x)
+          (if (typep x 'condition)
+              x
+              (let ((parts (rontolisp::%clojure-host-throwable x)))
+                (if parts
+                    (c%e-new (car parts) (car (cdr parts)) nil
+                             (rontolisp::%clojure-exception-of
+                              (car (cdr (cdr parts)))))))))))
 
 ;; A host Throwable signals as the java:java-exception carrying it, reporting its
 ;; toString, so a catch binds the very object thrown (%clojure-caught); the arm
@@ -2412,10 +2482,12 @@
    ClassCastException (nil its NullPointerException), whose message here is
    the value's Clojure rendering, so a thrown string keeps its text."
   (if (rontolisp::%clojure-host-throwable-p x)
-      (let ((text (java:call x "toString")))
-        (error 'java:java-exception
-               :format-control (%text-control text)
-               :%java-exception-cause x))
+      (if (rontolisp::%clojure-twin-p x)
+          (error (rontolisp::%clojure-twin-of x))
+          (let ((text (java:call x "toString")))
+            (error 'java:java-exception
+                   :format-control (%text-control text)
+                   :%java-exception-cause x)))
       (let ((e (rontolisp::%clojure-exception-of x)))
         (error
          (or e
@@ -2440,8 +2512,11 @@
                 (t (format nil "~a" e)))))))
 
 (defun rontolisp::%clojure-ex-data (x)
-  "ex-data: an exception's data (ex-info's map), NIL for anything else."
-  (car (cdr (cdr (c%e-parts x)))))
+  "ex-data: an exception's data (ex-info's map), a twin's exception's, NIL for
+   anything else."
+  (if (rontolisp::%clojure-twin-p x)
+      (rontolisp::%clojure-ex-data (rontolisp::%clojure-twin-of x))
+      (car (cdr (cdr (c%e-parts x))))))
 
 ;; A host Throwable's cause is the host's own (the arm goes from a program that
 ;; can make no host exception).
@@ -3775,12 +3850,17 @@
 ;; this (clojure/ClojureInteropLowering.hostCall). A fn is itself -- the call makes
 ;; it the interface a parameter expects, or where an Object is expected the object
 ;; it is (a Runnable, a Callable and a Comparator Java hands back as the fn), and
-;; Java calls it through %clojure-host-call -- a condition too, which java: hands
-;; over as the host exception it stands for; anything else is what
-;; %clojure-host-member makes of it.
+;; Java calls it through %clojure-host-call -- an exception too, which java: hands
+;; over as the host exception it stands for (Java hands that one back as the
+;; exception, %clojure-twin-of), while a condition standing for none (a
+;; runtime error) is the object %clojure-host-member makes of it; anything else
+;; is what %clojure-host-member makes of it.
 (defun rontolisp::%clojure-host-value (x)
   (cond ((functionp x) x)
-        ((rontolisp::%clojure-lisp-instance-p x) x)
+        ((rontolisp::%clojure-lisp-instance-p x)
+         (if (typep x 'java:java-exception)
+             x
+             (rontolisp::%clojure-host-object x)))
         (t (rontolisp::%clojure-host-member x))))
 
 ;; How Java calls the Clojure fn F a host call converted to an interface (or to
@@ -4641,31 +4721,97 @@
         other
         k)))
 
+;; A symbol carrying metadata keys a table as itself, like the oracle's, whose map
+;; or set keeps the key object it was first handed: a bare symbol and every
+;; wrapper of it are = and each a key no equal table finds by another, so a table
+;; holds at most one of them and a lookup or a store by any of them reads the one
+;; it holds. %clojure-symbol-keys records, per bare symbol, the wrappers some
+;; table took as a new key (newest first; a wrapper itself keys the table too, so
+;; one is recorded once): what a table may hold where its bare symbol misses.
+;; Arms and a view of the symbol-meta family (clojure/ClojureArms): a program
+;; making no such symbol stores and reads a symbol key as before.
+
+(defvar rontolisp::%clojure-symbol-keys
+  (make-hash-table :test 'equal)
+  "The symbols carrying metadata that key a table: an equal table from a bare
+   symbol to the list of the wrappers of it some table took as a new key, and
+   from each such wrapper to T; read and written under %clojure-key-guard.")
+
+(defvar rontolisp::%clojure-symbol-keyed
+  nil
+  "T once a table took a symbol carrying metadata as a key.")
+
+(defun rontolisp::%clojure-symbol-table-key (sym k table)
+  "The key TABLE holds for the bare symbol SYM: SYM itself, else the recorded
+   symbol carrying metadata over SYM that TABLE holds, else K, which then
+   misses."
+  (if (eq (gethash sym table rontolisp::%clojure-symbol-keys)
+          rontolisp::%clojure-symbol-keys)
+      (let ((recorded
+             (rontolisp:with-mutex (rontolisp::%clojure-key-guard)
+               (gethash sym rontolisp::%clojure-symbol-keys))))
+        (or (rontolisp::%clojure-held-key recorded table) k))
+      sym))
+
+(defun rontolisp::%clojure-symbol-store-key (w table)
+  "The key to store the symbol carrying metadata W under in TABLE: the symbol
+   = to it that TABLE already holds (its value is replaced, its key kept, like
+   the oracle), else W itself, recorded as a key of its bare symbol (once: W
+   keys the record too)."
+  (let* ((sym (car (cdr w)))
+         (key (rontolisp::%clojure-symbol-table-key sym w table)))
+    (if (eq key w)
+        (rontolisp:with-mutex (rontolisp::%clojure-key-guard)
+          (setq rontolisp::%clojure-symbol-keyed t)
+          (if (not (gethash w rontolisp::%clojure-symbol-keys))
+              (progn
+                (setf (gethash w rontolisp::%clojure-symbol-keys) t)
+                (setf (gethash sym rontolisp::%clojure-symbol-keys)
+                 (cons w (gethash sym rontolisp::%clojure-symbol-keys)))))))
+    key))
+
+;; The key TABLE holds for K when K is a bare symbol some table took a symbol
+;; carrying metadata as a key for, else K: what a key of no other kind is read
+;; and stored under, and a literal symbol key's view
+;; (clojure/ClojureCollectionLowering), where a lowered site places any other
+;; literal scalar directly. A view of the symbol-meta family, K in a program
+;; making no symbol carrying metadata.
+(defun rontolisp::%clojure-symbol-key (k table)
+  (if (and rontolisp::%clojure-symbol-keyed (symbolp k)
+           (rontolisp:with-mutex (rontolisp::%clojure-key-guard)
+             (gethash k rontolisp::%clojure-symbol-keys)))
+      (rontolisp::%clojure-symbol-table-key k k table)
+      k))
+
 (defun rontolisp::%clojure-table-key (k table)
   "The key TABLE holds K under: when K is structural, the representative = to
-   it that TABLE holds; the float zero TABLE holds when K is the other one; a
-   symbol carrying metadata its bare symbol; otherwise (or when TABLE holds
-   none) K itself, which then misses like any absent key."
-  (cond ((rontolisp::%clojure-meta-symbol-p k) (car (cdr k)))
+   it that TABLE holds; the float zero TABLE holds when K is the other one; for
+   a symbol carrying metadata, or a bare symbol some table holds under one, the
+   symbol = to it that TABLE holds (%clojure-symbol-table-key,
+   %clojure-symbol-key); otherwise (or when TABLE holds none) K itself, which
+   then misses like any absent key."
+  (cond ((rontolisp::%clojure-meta-symbol-p k)
+         (rontolisp::%clojure-symbol-table-key (car (cdr k)) k table))
         ((rontolisp::%clojure-structural-key-p k)
          (or (rontolisp::%clojure-held-key (rontolisp::%clojure-key-class k nil)
                                            table) k))
         ((and (floatp k) (= k 0.0)) (rontolisp::%clojure-zero-key k table))
-        (t k)))
+        (t (rontolisp::%clojure-symbol-key k table))))
 
 (defun rontolisp::%clojure-store-key (k table)
   "The key to store K under in TABLE: when K is structural, the representative
    = to it that TABLE already holds (its value is replaced, its key kept, like
    the oracle), else the representative of K's own kind, else K, which becomes
-   that representative; a float zero is the one TABLE holds (the other zero), a
-   symbol carrying metadata its bare symbol (its metadata stays behind), any
-   other K is itself."
+   that representative; a float zero is the one TABLE holds (the other zero); a
+   symbol carrying metadata, or a bare symbol some table holds under one, is
+   the symbol = to it that TABLE already holds, else itself
+   (%clojure-symbol-store-key, %clojure-symbol-key); any other K is itself."
   (if (rontolisp::%clojure-meta-symbol-p k)
-      (car (cdr k))
+      (rontolisp::%clojure-symbol-store-key k table)
       (if (not (rontolisp::%clojure-structural-key-p k))
           (if (and (floatp k) (= k 0.0))
               (rontolisp::%clojure-zero-key k table)
-              k)
+              (rontolisp::%clojure-symbol-key k table))
           (let* ((class (rontolisp::%clojure-key-class k t))
                  (held (rontolisp::%clojure-held-key class table)))
             (if held
@@ -4821,17 +4967,21 @@
 
 (defun rontolisp::%clojure-memo-key (args)
   "The argument list ARGS as a memoize table key: ARGS itself unless an
-   argument is structural, else a fresh list with each structural argument
-   replaced by its class's first representative, so = argument lists are equal
+   argument is structural or a symbol carrying metadata, else a fresh list
+   with each structural argument replaced by its class's first representative
+   and each such symbol by its bare symbol, so = argument lists are equal
    lists."
   (let ((structural nil))
     (dolist (x args)
-      (if (rontolisp::%clojure-structural-key-p x) (setq structural t)))
+      (if (or (rontolisp::%clojure-structural-key-p x)
+              (rontolisp::%clojure-meta-symbol-p x))
+          (setq structural t)))
     (if structural
         (mapcar (lambda (x)
-                  (if (rontolisp::%clojure-structural-key-p x)
-                      (car (rontolisp::%clojure-key-class x t))
-                      x)) args)
+                  (cond ((rontolisp::%clojure-meta-symbol-p x) (car (cdr x)))
+                        ((rontolisp::%clojure-structural-key-p x)
+                         (car (rontolisp::%clojure-key-class x t)))
+                        (t x))) args)
         args)))
 
 (defun rontolisp::%clojure-call (f args)
@@ -4908,12 +5058,18 @@
 
 (defun rontolisp::%clojure-call-keyword (k coll dflt)
   "The keyword or symbol K read through COLL: sets answer the member, maps the
-   value, records their entry table, anything else the default (neither indexes
-   a vector or a string)."
-  (cond ((rontolisp::%clojure-set-p coll) (gethash k (car (cdr coll)) dflt))
+   value, records their entry table -- each under the key it holds for a symbol
+   (%clojure-symbol-key) --, anything else the default (neither indexes a
+   vector or a string)."
+  (cond ((rontolisp::%clojure-set-p coll)
+         (gethash (rontolisp::%clojure-symbol-key k (car (cdr coll)))
+                  (car (cdr coll)) dflt))
         ((rontolisp::%clojure-record-p coll)
-         (gethash k (car (cdr (cdr (cdr coll)))) dflt))
-        ((hash-table-p coll) (gethash k coll dflt))
+         (gethash
+          (rontolisp::%clojure-symbol-key k (car (cdr (cdr (cdr coll)))))
+          (car (cdr (cdr (cdr coll)))) dflt))
+        ((hash-table-p coll)
+         (gethash (rontolisp::%clojure-symbol-key k coll) coll dflt))
         ((rontolisp::%clojure-sorted-p coll)
          (rontolisp::%clojure-sorted-get coll k dflt))
         ((rontolisp::%clojure-reader-value-p coll)
@@ -10145,12 +10301,13 @@
 
 (defun rontolisp::%clojure-comparable-p (x)
   "Whether X is a value compare orders: nil, a number, a string, a character, a
-   boolean, a keyword, a symbol or a vector -- the oracle's nil, Number or
-   Comparable."
+   boolean, a keyword, a symbol (one carrying metadata too) or a vector -- the
+   oracle's nil, Number or Comparable."
   (or (symbolp x) (numberp x) (stringp x) (characterp x)
       (rontolisp::%clojure-keyword-p x) (and (vectorp x) (not (stringp x)))
       (rontolisp::%clojure-bd-p x) (rontolisp::%clojure-instant-p x)
       (rontolisp::%clojure-uuid-p x) (rontolisp::%clojure-icomparable-p x)
+      (rontolisp::%clojure-meta-symbol-p x)
       (rontolisp::%clojure-host-object-p x "java.lang.Comparable")))
 
 (defun rontolisp::%clojure-comparator-p (x)
@@ -13677,15 +13834,16 @@
 ;; of ^m sym, and a macro argument or template carrying reader metadata. Every
 ;; verb taking a symbol reads a wrapper as its bare symbol (= and the hashes
 ;; too, so it is = to the bare symbol and to every other wrapper of it, while
-;; identical? tells them apart, like the oracle's), and a map key or set member
-;; is stored as the bare symbol. Each such reading is an arm of the symbol-meta
+;; identical? tells them apart, like the oracle's), and a map or a set keeps the
+;; wrapper it was first handed as a key or a member ("Structural keys",
+;; %clojure-symbol-keys). Each such reading is an arm of the symbol-meta
 ;; family (clojure/ClojureArms), whose producers are what makes a wrapper, so a
 ;; program making none compiles as before it existed.
 ;;
 ;; Deliberate non-goals, each a documented deviation (.kb/clojure-frontend.md): a
 ;; derived value (conj, dissoc, ...) starts without metadata where the oracle
-;; carries it over; a symbol keys a map or set without its metadata; the table
-;; keeps every object it was handed for the program's lifetime.
+;; carries it over; the table keeps every object it was handed for the
+;; program's lifetime.
 
 (defvar rontolisp::%clojure-meta-guard (rontolisp:make-mutex))
 
@@ -16204,6 +16362,15 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
 (defun rontolisp::%clojure-var-p (x)
   "Whether X is the (:C%VAR name cell) var #'x lowers to."
   (and (consp x) (eq (car x) :C%VAR)))
+
+;; Whether X is a var, where class answers its class for it: the arm test of the
+;; var family (clojure/ClojureArms), which a program making no var sheds.
+(defun rontolisp::%clojure-var-value-p (x) (rontolisp::%clojure-var-p x))
+
+;; What the arm answers: the class value of clojure.lang.Var, which a defmethod of
+;; the class stores its row under.
+(defun rontolisp::%clojure-var-class ()
+  (rontolisp::%clojure-class-value "clojure.lang.Var"))
 
 (defvar rontolisp::%clojure-var-generations
   (make-hash-table :test 'equal)
@@ -27129,8 +27296,8 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
 
 ;; What a host call ending in :octets answers X as: a byte[] -- an (unsigned-byte 8)
 ;; vector -- a byte array over it, and so is one an array the call answers holds (a
-;; list, at any depth); anything else, a Clojure value Java handed back included,
-;; itself.
+;; list, at any depth); a twin the exception it stands for (%clojure-twin-of);
+;; anything else, a Clojure value Java handed back included, itself.
 (defun rontolisp::%clojure-host-answer (x)
   (cond ((consp x)
          (if (rontolisp::%clojure-host-holds-octets x)
@@ -27147,11 +27314,13 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
                  (setf (aref out i)
                        (rontolisp::%clojure-host-answer (aref x i)))))
              x))
+        ((rontolisp::%clojure-twin-p x) (rontolisp::%clojure-twin-of x))
         (t x)))
 
-;; Whether the list X -- an array a host call answered -- holds an (unsigned-byte 8)
-;; vector, in it or in a list it holds. A list headed by a keyword is a Clojure
-;; value's wrapper, which holds none.
+;; Whether the list X -- an array a host call answered, or the arguments Java
+;; calls a fn with -- holds an (unsigned-byte 8) vector or a twin
+;; (%clojure-twin-p), in it or in a list it holds. A list headed by a keyword
+;; is a Clojure value's wrapper, which holds none.
 (defun rontolisp::%clojure-host-holds-octets (x)
   (cond ((consp x)
          (if (keywordp (car x))
@@ -27160,6 +27329,7 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
                  ((not (consp rest)) nil)
                (let ((e (car rest)))
                  (if (or (rontolisp::%clojure-octets-p e)
+                         (rontolisp::%clojure-twin-p e)
                          (and (or (consp e) (and (vectorp e) (not (stringp e))))
                               (rontolisp::%clojure-host-holds-octets e)))
                      (return t))))))
@@ -27168,6 +27338,7 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
              ((>= i (length x)) nil)
            (let ((e (aref x i)))
              (if (or (rontolisp::%clojure-octets-p e)
+                     (rontolisp::%clojure-twin-p e)
                      (and (or (consp e) (and (vectorp e) (not (stringp e))))
                           (rontolisp::%clojure-host-holds-octets e)))
                  (return t)))))

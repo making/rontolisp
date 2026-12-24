@@ -78,12 +78,14 @@ a `cl:`-qualified name for the bare one, and a form is lowered there with the na
 `(cl:if a b c)` dumps as `(IF A B C)`.
 
 A one-argument `intern` or `find-symbol` reads the current package, and in a program that
-switches packages a compile spells that out ahead of everything else. The calls in its IR
-have been through that step: the program's own, and a library's, which names its symbol
-whatever package is current. A compile reading the dump would take each for a call not yet
-spelled out, so a form holding one prints twice -- behind `#-rontolisp-interpreter` with the
-call over `%home-spelling`, which a compile reads as the call the IR held, and behind
-`#+rontolisp-interpreter` as it stands, for the interpreter:
+can run under a package other than `cl-user` a compile spells that out ahead of everything
+else. The calls in its IR have been through that step: the program's own, and a library's,
+which names its symbol whatever package is current. A compile reading the dump would take
+each for a call not yet spelled out, so a form holding one prints twice -- behind
+`#-rontolisp-interpreter` with the call over `%home-spelling`, which a compile reads as the
+call the IR held, and behind `#+rontolisp-interpreter` as it stands, for the interpreter (a
+library's definition of a `%` name the implementation calls itself prints once: a compile
+leaves it whole):
 
 ```console
 $ cat names.lisp

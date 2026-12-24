@@ -531,6 +531,12 @@ public final class StreamOperandChecks {
 			return LispCons.rebuiltList(form, out);
 		}
 
+		// A structure's printer writes to the stream its print call checked.
+		@Override
+		public CallSiteWalk.Rewriter body(String definer) {
+			return LispNames.DEFSTRUCT.equals(definer) ? (form, head) -> null : this;
+		}
+
 		// What the form's stream position spells where it writes to or reads from the
 		// variable: nil, a keyword of a stream-less keyword call, format's t.
 		private static boolean readsStandardStream(LispVal stream, Site site) {

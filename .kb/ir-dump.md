@@ -143,19 +143,27 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
   interpreter too** (`PackageRegistry.takeImagePackage`, asked by `createRuntimePackage`): the
   `%image-packages` marker a dump holds makes the package where it is read, and the program's
   own call then signalled `package already exists`.
-- **A one-argument `intern` / `find-symbol` of the IR is the verbatim one, and the dump of a
-  program that switches packages says so to a compile** (`CurrentPackageIntern.appliesTo`,
-  `spellingVerbatimCalls`). The pass has been over the program a dump prints: what it holds
-  is a library's call of a spelling it baked, a lowering's, or the `cl-user` arm the pass
-  wrote. A compile reading the dump is handed them all as its PROGRAM and made each read
-  `*package*`: `%baked-symbols` interned the baked names into the current package and a
-  run-time read under a package of the program's own found no symbol (`Unhandled condition:
-  NIL`; a program that calls `eval`), `type-of` answered `|PKG::NAME|`. So a form holding
-  such a call prints twice: `#-rontolisp-interpreter` with the call over `(%home-spelling
-  name)`, `#+rontolisp-interpreter` as it stands. The pass leaves a call so spelled, and makes
-  it the bare call again where the name is a literal: a lowering folds a literal
-  `find-symbol`, over a computed name the two compile alike, and `type-of`'s own spelling
-  survives a dump of a dump.
+- **A one-argument `intern` / `find-symbol` of the IR is the verbatim one, and a compile
+  reading a dump has to take it for one** where the program can leave `cl-user`
+  (`CurrentPackageIntern.leavesClUser`). The pass has been over the program a dump prints:
+  what it holds is a library's call of a spelling it baked, a lowering's, or the `cl-user` arm
+  the pass wrote. Read as the reading compile's PROGRAM each was made to read `*package*`:
+  `type-of` answered `|PKG::NAME|` (ci-spec
+  `a-package-defining-an-implementation-internal-name-...`, the JVM alone), and
+  `%baked-symbols`, which fills its table by such calls, looked in the table being filled --
+  the compiled dump of a program that leaves `cl-user` overflowed the stack, never ended, or
+  stopped at its first run-time read with `Unhandled condition: NIL` (2026-12-25). Two halves:
+  - **The pass leaves a whole definition of an implementation name**, `(defun cl::%name ...)`,
+    which only a dumped library spells (`ImplementationNames`; `isClInternal` holds fewer, not
+    `%baked-symbols`), and a call over `(%home-spelling text)`, the library's spelling of the
+    verbatim call. Pinned by
+    `CurrentPackageScanTest#internReadsThePackageOnlyWhereTheProgramCanLeaveClUser`.
+  - **Any other form holding such a call prints twice** (`spellingVerbatimCalls`, over the
+    pass's own walk): `#-rontolisp-interpreter` with the call over `(%home-spelling name)`,
+    `#+rontolisp-interpreter` as it stands. That is a library function of another name and
+    the pass's `cl-user` arm. The pass makes a call so spelled the bare call again where the
+    name is a literal: a lowering folds a literal `find-symbol`, and over a computed name the
+    two compile alike.
   - **Why two lines**: the interpreter's `%home-spelling` qualifies a bare name with
     `cl-user`, and there its one-argument `find-symbol` finds nothing and `intern`'s second
     value is nil (probe 2026-12-25: `(find-symbol (%home-spelling ""))` answers `(NIL NIL)`
@@ -166,10 +174,6 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
     it under a `multiple-value-list`).
   - Not spelled: a library's function object (`#'intern`), none in the corpus; a carried
     definition, which only the interpreter reads.
-  - **Trap, measured 2026-12-25: `gentemp` under a package other than `cl-user`** interns
-    into `cl-user` compiled and into the current package interpreted (`(symbol-package
-    (gentemp))` under `GP`: `COMMON-LISP-USER` on the JVM, `GP` on the interpreter): its
-    library call is the verbatim one. The dump keeps each reader's answer.
 - **A form is lowered with `cl`'s names bare** (`PackageResolver.bareClNames`, in a package
   that reads them as `cl-user` does). The dump's lowering runs ahead of resolution and tells
   an operator by its bare name, so `(multiple-value-list (cl:if c (floor 7 2) 1))` -- what

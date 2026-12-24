@@ -1133,10 +1133,10 @@ public final class RontoLispCli {
 		List<LispVal> forms = sharing.forms();
 		List<Boolean> definesItsOwnClInternal = new PackageResolver().definesItsOwnClInternal(forms);
 		// A compile reading the dump reads a one-argument intern or find-symbol for the
-		// current package where the program switches packages (CurrentPackageIntern).
+		// current package where the program can leave cl-user (CurrentPackageIntern).
 		// The calls the dump holds are the ones that pass left or wrote, each naming its
 		// symbol whatever package is current, and say so to such a compile.
-		boolean verbatimCalls = CurrentPackageIntern.appliesTo(forms);
+		boolean verbatimCalls = CurrentPackageIntern.leavesClUser(forms);
 		// The package each form is read back in, followed as a reader of the dump
 		// follows it: what the dump writes into a form -- its lowering's operators and
 		// names, a rewrite's nil -- is spelled for that package.

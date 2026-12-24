@@ -1438,14 +1438,21 @@ class WasmLispCompilerTest {
 		// WasmStartupDecoder reads the tags off the halves the image's writer makes, and
 		// in a program with a multiple-value consumer -- every Java program -- each tail
 		// clears the channel around its instance. A shape it does not read is compiled as
-		// it stands, without a word: some 30 B a tag, 56 KB of Spring Boot's Worker.
+		// it stands, without a word: some 30 B a tag, 56 KB of Spring Boot's Worker. Two
+		// tags hardly pay for the table itself, so four.
 		String program = """
 				(defstruct sta a)
 				(defstruct stb a b)
-				(defun rontolisp::%startup-new (k) (if (< k 1) (%obj-new '|%struct-STA|) (%obj-new '|%struct-STB|)))
+				(defstruct stc a b c)
+				(defstruct std a b c d)
+				(defun rontolisp::%startup-new (k)
+				  (if (< k 2)
+				      (if (< k 1) (%obj-new '|%struct-STA|) (%obj-new '|%struct-STB|))
+				      (if (< k 3) (%obj-new '|%struct-STC|) (%obj-new '|%struct-STD|))))
 				(print (multiple-value-list (rontolisp::%startup-new 1)))
 				""";
-		assertThat(compile(program).length).isLessThan(compile(program.replace("%startup-new", "%startup-nex")).length);
+		assertThat(compile(program).length)
+			.isLessThan(compile(program.replace("%startup-new", "%startup-nex")).length - 40);
 	}
 
 	@Test
@@ -1653,6 +1660,16 @@ class WasmLispCompilerTest {
 		// elements: measured 27 for a literal of rank 2, and 123 with the header, the
 		// cell and the stores of the dimensions at the site.
 		assertThat(marginalBytesPerSite("'#2A((1 2) (3 4))")).isLessThan(60);
+		// A getf is its own loop at the default level, the faster there; at the size
+		// levels a program's sites call one scan, and so do those of a wrapper of a
+		// built-in, whose keyword parsing is ten of them, at every level
+		// (.kb/getf-runtime.md): measured 2 and 1,544, against 49 and 2,749.
+		assertThat(marginalBytesPerSite("(defvar *v* (list :a 1 :b 2))", "(getf *v* :b)", OptimizeLevel.SIZE))
+			.isLessThan(25);
+		String wrappers = "(print (funcall (car (list #'remove%s)) 1 (list 1 2) :start 1 :count 1))";
+		assertThat(compiled(OptimizeLevel.DEFAULT, wrappers.formatted(" #'delete")).length
+				- compiled(OptimizeLevel.DEFAULT, wrappers.formatted("")).length)
+			.isLessThan(2_100);
 	}
 
 	@Test
