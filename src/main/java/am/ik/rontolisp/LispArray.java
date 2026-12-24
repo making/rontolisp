@@ -1,5 +1,8 @@
 package am.ik.rontolisp;
 
+import java.lang.invoke.VarHandle;
+import java.util.Objects;
+
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -46,12 +49,12 @@ public final class LispArray implements LispVal {
 	// grows -- vector-push-extend un-displaces rather than growing someone else's
 	// storage, exactly as SBCL does.
 	//
-	// The target is a LispArray, a LispIntVector or a LispFloatArray: the PACKED
-	// representations are displacement targets on the same terms as a general array
-	// (a view over a simple specialized vector is the construction CLHS's
-	// :displaced-to element-type rule is written for), and the walk below ends on one
-	// instead of hopping. (A view over a STRING is a LispString view, not a LispArray
-	// -- the target decides the shape.)
+	// The target is a LispArray, a LispIntVector, a LispFloatArray or a LispString: the
+	// PACKED representations and a string are displacement targets on the same terms as
+	// a general array (a view over a simple specialized vector is the construction
+	// CLHS's :displaced-to element-type rule is written for), and the walk below ends on
+	// one instead of hopping. A view of characters is a LispArray when its rank is not
+	// 1; a rank-1 one is a string, so a LispString.
 	@Nullable private LispVal displacedTo;
 
 	private int displacedOffset;
@@ -162,6 +165,7 @@ public final class LispArray implements LispVal {
 	private static int targetElementTypeCode(LispVal target) {
 		return switch (target) {
 			case LispArray array -> array.elementTypeCode;
+			case LispString unused -> ArrayElementTypes.CHARACTER;
 			case LispIntVector iv -> switch (iv.width()) {
 				case 8 -> ArrayElementTypes.UNSIGNED_BYTE_8;
 				case 16 -> ArrayElementTypes.UNSIGNED_BYTE_16;
@@ -247,7 +251,8 @@ public final class LispArray implements LispVal {
 	/**
 	 * Returns the displacement target, or {@code null} when the array owns its storage.
 	 * @return the {@code :displaced-to} array (a {@link LispArray}, a
-	 * {@link LispIntVector} or a {@link LispFloatArray}), or {@code null}
+	 * {@link LispIntVector}, a {@link LispFloatArray} or a {@link LispString}), or
+	 * {@code null}
 	 */
 	@Nullable public LispVal displacedTo() {
 		return this.displacedTo;
@@ -284,11 +289,14 @@ public final class LispArray implements LispVal {
 		while (a.displacedTo != null) {
 			flat += a.displacedOffset;
 			if (!(a.displacedTo instanceof LispArray next)) {
-				// The chain ends on a PACKED target: its storage is the elements, read
-				// with that representation's own widening (unsigned for an integer
-				// vector, f32 -> f64 for a single-float array).
-				return a.displacedTo instanceof LispIntVector iv ? new LispInteger(iv.elementAt(flat))
-						: ((LispFloatArray) a.displacedTo).readFlat(flat);
+				// The chain ends on a PACKED target or a string: its storage is the
+				// elements, read with that representation's own widening (unsigned for
+				// an integer vector, f32 -> f64 for a single-float array).
+				return switch (a.displacedTo) {
+					case LispIntVector iv -> new LispInteger(iv.elementAt(flat));
+					case LispString string -> new LispChar(string.charAt(flat));
+					default -> ((LispFloatArray) a.displacedTo).readFlat(flat);
+				};
 			}
 			a = next;
 		}
@@ -305,20 +313,37 @@ public final class LispArray implements LispVal {
 		while (a.displacedTo != null) {
 			flat += a.displacedOffset;
 			if (!(a.displacedTo instanceof LispArray next)) {
-				// A store through a view into a PACKED target is the target's own store:
-				// masked to the element width for an integer vector, narrowed to the
-				// backing width for a float array.
-				if (a.displacedTo instanceof LispIntVector iv) {
-					iv.setElement(flat, exactPackedInt(value));
-				}
-				else {
-					((LispFloatArray) a.displacedTo).setElement(flat, packedDouble(value));
+				// A store through a view into a PACKED target or a string is the
+				// target's own store: masked to the element width for an integer vector,
+				// narrowed to the backing width for a float array.
+				switch (a.displacedTo) {
+					case LispIntVector iv -> iv.setElement(flat, exactPackedInt(value));
+					case LispString string -> a.writableString(string).setCharAt(flat, ((LispChar) value).codePoint());
+					default -> ((LispFloatArray) a.displacedTo).setElement(flat, packedDouble(value));
 				}
 				return;
 			}
 			a = next;
 		}
 		a.data[flat] = value;
+	}
+
+	// The string a store through this view of one lands in. A SOURCE LITERAL is never
+	// written: the view is repointed at a copy of it first, as a string's own last view
+	// is (LispString.writableStorage).
+	private LispString writableString(LispString target) {
+		if (!target.sourceLiteral()) {
+			return target;
+		}
+		synchronized (this) {
+			LispString current = (LispString) Objects.requireNonNull(this.displacedTo);
+			if (current == target) {
+				current = target.subsequence(0, target.length());
+				VarHandle.releaseFence();
+				this.displacedTo = current;
+			}
+			return current;
+		}
 	}
 
 	// The long a store into a packed integer vector contributes (its low bits; the

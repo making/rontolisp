@@ -282,19 +282,16 @@ final class JvmArrayCompiler {
 	}
 
 	static void compileArrayBecomeDisplaced(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
-		// (%array-become-displaced a dims target offset fp): turn a (an adjustable
-		// array, guaranteed non-packed by the expansion's adjustable-array-p guard) in
-		// place into a displaced view over target and return a.
+		// (%array-become-displaced a view): turn a (an adjustable array, guaranteed
+		// non-packed by the expansion's adjustable-array-p guard) in place into the
+		// displaced view and return a.
 		List<LispVal> args = cons.toList();
-		if (args.size() != 6) {
+		if (args.size() != 3) {
 			throw new UnsupportedOperationException(
-					"%array-become-displaced expects 5 arguments, got " + (args.size() - 1) + " argument(s)");
+					"%array-become-displaced expects 2 arguments, got " + (args.size() - 1) + " argument(s)");
 		}
 		JvmExprCompiler.compileExpr(args.get(1), ctx, className);
 		JvmExprCompiler.compileExpr(args.get(2), ctx, className);
-		JvmExprCompiler.compileExpr(args.get(3), ctx, className);
-		JvmExprCompiler.compileExpr(args.get(4), ctx, className);
-		JvmExprCompiler.compileExpr(args.get(5), ctx, className);
 		invokeHelper(ctx, className, JvmArrayRuntimeBuilder.ARRAY_BECOME_DISPLACED,
 				JvmArrayRuntimeBuilder.ARRAY_BECOME_DISPLACED_DESC);
 	}

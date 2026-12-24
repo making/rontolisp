@@ -1871,37 +1871,13 @@ public final class Environment implements Scope {
 				}
 				int offset = displacedOffsetArg == null ? 0 : (int) asLong(displacedOffsetArg);
 				int viewFillPointer = parseFillPointer(fillPointerArg, dims, total);
-				// The TARGET decides the shape, not :element-type: displacing onto a
-				// string answers a string view (a string is its own value type here, so
-				// a LispArray view could not alias its buffer), and the portable
-				// substring idiom -- cl-ppcre's nsubseq -- passes the target's own
-				// (array-element-type sequence) rather than a literal.
-				if (displacedToArg instanceof LispString targetString) {
-					if (dims.length != 1) {
-						throw new LispEvalException(
-								LispNames.MAKE_ARRAY + ": a string :displaced-to target needs a rank-1 view");
-					}
-					if (offset < 0 || total + offset > targetString.capacity()) {
-						throw new LispEvalException(
-								LispNames.MAKE_ARRAY + ": :displaced-to string is too small for the requested view");
-					}
-					return new LispString(targetString, offset, total, viewFillPointer, adjustable);
-				}
-				// A PACKED vector or float array is a target on the same terms as a
-				// general array -- it is the shape CLHS's :displaced-to element-type
-				// rule is written for -- so the view is an ordinary LispArray view whose
-				// element access ends on that storage and whose element type is the
-				// target's representation.
-				int targetTotal = switch (displacedToArg) {
-					case LispIntVector iv -> iv.length();
-					case LispFloatArray fa -> fa.totalSize();
-					default -> requireArray(LispNames.MAKE_ARRAY, displacedToArg).totalSize();
-				};
-				if (offset < 0 || total + offset > targetTotal) {
+				if (offset < 0 || total + offset > totalSize(LispNames.MAKE_ARRAY, displacedToArg)) {
 					throw new LispEvalException(
 							LispNames.MAKE_ARRAY + ": :displaced-to array is too small for the requested view");
 				}
-				return new LispArray(dims, displacedToArg, offset, viewFillPointer, adjustable);
+				return isStringView(dims, displacedToArg)
+						? new LispString(displacedToArg, offset, total, viewFillPointer, adjustable)
+						: new LispArray(dims, displacedToArg, offset, viewFillPointer, adjustable);
 			}
 			if (displacedOffsetArg != null && !(displacedOffsetArg instanceof LispNil)) {
 				throw new LispEvalException(LispNames.MAKE_ARRAY + ": :displaced-index-offset requires :displaced-to");
@@ -2052,6 +2028,24 @@ public final class Environment implements Scope {
 		});
 	}
 
+	// Whether a view of these dimensions over `target` is a string: one dimension of
+	// characters is, whatever the array they are in. The TARGET says what the elements
+	// are, not :element-type -- the portable substring idiom, cl-ppcre's nsubseq, passes
+	// the target's own (array-element-type sequence) rather than a literal.
+	private static boolean isStringView(int[] dims, LispVal target) {
+		return dims.length == 1 && arrayElementTypeCode(target) == ArrayElementTypes.CHARACTER;
+	}
+
+	// The element count of a displacement target of any representation.
+	private static int totalSize(String fn, LispVal target) {
+		return switch (target) {
+			case LispString string -> string.capacity();
+			case LispIntVector iv -> iv.length();
+			case LispFloatArray fa -> fa.totalSize();
+			default -> requireArray(fn, target).totalSize();
+		};
+	}
+
 	// The shared make-array :fill-pointer rule: nil / absent is no fill pointer (-1),
 	// t is the vector's own size and an integer is that value, range-checked. Only
 	// rank-1 arrays may carry one. A DISPLACED view parses it the same way -- its size
@@ -2149,6 +2143,7 @@ public final class Environment implements Scope {
 				return storeStringChar(LispNames.ASET, str, args.get(1), values[0], value);
 			}
 			LispArray array = (LispArray) target;
+			requireViewElement(array, value);
 			array.aset(value, boundedSubscripts(args, 1, values, array.dimensions()));
 			return value;
 		}));
@@ -2197,6 +2192,7 @@ public final class Environment implements Scope {
 				return storeStringChar(LispNames.ROW_MAJOR_ASET, str, args.get(1), index, value);
 			}
 			LispArray array = requireArray(LispNames.ROW_MAJOR_ASET, args.get(0));
+			requireViewElement(array, value);
 			array.writeFlat(inBounds(args.get(1), index, array.totalSize()), value);
 			return value;
 		}));
@@ -2369,6 +2365,10 @@ public final class Environment implements Scope {
 			// A dimension it refuses is MAKE-ARRAY's, as the compiled adjust-array -- a
 			// make-array of the new shape -- reports it.
 			int[] dims = parseDimensions(args.get(1));
+			if (dims.length != rankOf(LispNames.ADJUST_ARRAY, args.get(0))) {
+				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
+						LispNames.ADJUST_ARRAY + ": rank mismatch");
+			}
 			if (displacedToArg != null && !(displacedToArg instanceof LispNil)) {
 				// CLHS forbids :initial-element / :initial-contents beside :displaced-to:
 				// the view has no storage of its own to initialize.
@@ -2564,10 +2564,6 @@ public final class Environment implements Scope {
 			array.undisplace();
 		}
 		int[] oldDims = array.dimensions();
-		if (newDims.length != oldDims.length) {
-			throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
-					LispNames.ADJUST_ARRAY + ": rank mismatch");
-		}
 		int total = 1;
 		for (int d : newDims) {
 			total *= d;
@@ -2647,44 +2643,30 @@ public final class Environment implements Scope {
 	}
 
 	// The :displaced-to half of adjust-array: build the displaced VIEW of `target`, or
-	// turn the source (when :adjustable) into one in place. The target decides the shape
-	// -- a string target is a string view -- exactly as make-array does.
+	// turn the source (when :adjustable) into one in place -- a string or an array as
+	// make-array's is.
 	private static LispVal adjustArrayDisplaced(LispVal arrayVal, int[] dims, int offset, int fillPointer,
 			LispVal target) {
 		int total = 1;
 		for (int d : dims) {
 			total *= d;
 		}
-		if (target instanceof LispString targetString) {
-			if (dims.length != 1) {
-				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
-						LispNames.ADJUST_ARRAY + ": a string :displaced-to target needs a rank-1 view");
-			}
-			if (offset < 0 || total + offset > targetString.capacity()) {
-				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
-						LispNames.ADJUST_ARRAY + ": :displaced-to string is too small for the requested view");
-			}
-			if (arrayVal instanceof LispString str && str.adjustable()) {
-				str.becomeDisplaced(targetString, offset, total, fillPointer);
-				return str;
-			}
-			return new LispString(targetString, offset, total, fillPointer,
-					arrayVal instanceof LispString s && s.adjustable());
-		}
-		int targetTotal = switch (target) {
-			case LispIntVector iv -> iv.length();
-			case LispFloatArray fa -> fa.totalSize();
-			default -> requireArray(LispNames.ADJUST_ARRAY, target).totalSize();
-		};
-		if (offset < 0 || total + offset > targetTotal) {
+		if (offset < 0 || total + offset > totalSize(LispNames.ADJUST_ARRAY, target)) {
 			throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
 					LispNames.ADJUST_ARRAY + ": :displaced-to array is too small for the requested view");
+		}
+		if (isStringView(dims, target)) {
+			if (arrayVal instanceof LispString str && str.adjustable()) {
+				str.becomeDisplaced(target, offset, total, fillPointer);
+				return str;
+			}
+			return new LispString(target, offset, total, fillPointer, false);
 		}
 		if (arrayVal instanceof LispArray array && array.adjustable()) {
 			array.becomeDisplaced(dims, target, offset, fillPointer);
 			return array;
 		}
-		return new LispArray(dims, target, offset, fillPointer, arrayVal instanceof LispArray a && a.adjustable());
+		return new LispArray(dims, target, offset, fillPointer, false);
 	}
 
 	// The string half of adjust-array: build (or, for an adjustable string, resize in
@@ -2858,23 +2840,25 @@ public final class Environment implements Scope {
 	 * @return the operand: a string, a packed or quantized array or a {@link LispArray}
 	 */
 	private static LispVal rankedArray(String fn, LispVal val, int subscripts) {
-		int rank;
-		if (val instanceof LispString || val instanceof LispIntVector) {
-			rank = 1;
-		}
-		else if (val instanceof LispFloatArray fa) {
-			rank = fa.dims().length;
-		}
-		else if (val instanceof LispQuantizedMatrix qm) {
-			rank = qm.dims().length;
-		}
-		else {
-			rank = requireArray(fn, val).dimensions().length;
-		}
-		if (rank != subscripts) {
+		if (rankOf(fn, val) != subscripts) {
 			throw OperandTypeException.notOfType(val, OperandTypes.rankType(subscripts));
 		}
 		return val;
+	}
+
+	// The rank of an array of any representation; a value that is no array is `fn`'s
+	// ARRAY type-error.
+	private static int rankOf(String fn, LispVal val) {
+		if (val instanceof LispString || val instanceof LispIntVector) {
+			return 1;
+		}
+		if (val instanceof LispFloatArray fa) {
+			return fa.dims().length;
+		}
+		if (val instanceof LispQuantizedMatrix qm) {
+			return qm.dims().length;
+		}
+		return requireArray(fn, val).dimensions().length;
 	}
 
 	private static LispArray requireArray(String fn, LispVal val) {
@@ -9116,6 +9100,15 @@ public final class Environment implements Scope {
 	// Space, tab, newline, return and page: what the call's expansion skips.
 	private static boolean isParseIntegerWhitespace(int codePoint) {
 		return codePoint == ' ' || codePoint == '\t' || codePoint == '\n' || codePoint == '\r' || codePoint == '\f';
+	}
+
+	// A store through a view of characters may land in a string, whose buffer holds
+	// nothing else: a non-character is the store's type-error, as it is a string's.
+	private static void requireViewElement(LispArray array, LispVal value) {
+		if (array.displacedTo() != null && array.elementTypeCode() == ArrayElementTypes.CHARACTER
+				&& !(value instanceof LispChar)) {
+			throw OperandTypeException.of(value, OperandTypes.Kind.CHARACTER);
+		}
 	}
 
 	/**
