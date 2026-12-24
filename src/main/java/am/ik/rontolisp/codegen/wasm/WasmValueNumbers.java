@@ -13,11 +13,11 @@ import am.ik.wasm.WasmWriter;
 
 /**
  * The number each function has as a value in the finished module: what field 0 of a
- * closure holds, a dispatcher selects by, the registry's and the printed names' rows and
- * a wrong count's shape carry. A funcId is a function's place among all the compiler saw,
- * and the values a module is left with are a few thousand of them, most of them lambdas
- * behind every defun: numbered again, from 0, they are constants of a byte or two and the
- * slots of a table.
+ * closure holds, a dispatcher selects by, {@link WasmFunctionNames} answers for a name
+ * and a wrong count's shape carries. A funcId is a function's place among all the
+ * compiler saw, and the values a module is left with are a few thousand of them, most of
+ * them lambdas behind every defun: numbered again, from 0, they are constants of a byte
+ * or two and the slots of a table.
  *
  * <p>
  * A permutation of the funcIds: the values a kept function makes first, the functions a

@@ -9,16 +9,20 @@ at `e59586aca`, the coders against `6be824aa8`.
 Nothing here was read off another coder's source; `xz`, `zstd` and `gzip` were run as
 programs, for their sizes and times alone.
 
-| Part of `WasmHuffmanDataPack` | Basis |
+| Part of `HuffmanPackFormat`, `HuffmanPackEncoder` and `WasmHuffmanDataPack` | Basis |
 | --- | --- |
 | a code's assignment from its lengths | RFC 1951 section 3.2.2 |
 | the lengths written as symbols of a first code, with runs of zeros and of the length before | RFC 1951 section 3.2.7 (its symbols 16, 17 and 18, their counts and plain bits) |
 | lengths of the least total under a limit | the package-merge construction (Larmore and Hirschberg, "A fast algorithm for optimal length-limited Huffman codes", 1990) |
 | a value as a slot and plain bits | RFC 1951 section 3.2.5's bases and extra bits, here by a rule (four slots an octave) |
-| matches found by chains of a hash, a literal where the next byte matches longer | RFC 1951 section 4 |
+| the first parse: the longest match, a literal where the next byte matches longer | RFC 1951 section 4 |
+| the matches found in a tree of the places with the same first two bytes | a treap (Seidel and Aragon, "Randomized search trees", 1996) with the places as priorities; that the walk down meets the nearest place of every longer match follows from the order and the priorities, `Matches`' comments |
 | a match naming a distance used before | RFC 8878, "Repeat Offsets"; how many, their order and a block starting with none are this pack's, by `lab/Lab6.java` |
-| the blocks' boundaries, the parse by prices (the cheapest path over the positions), the limits of 11, 9 and 7 bits | this pack's, each by a measurement (`lab/Lab6.java`, the pack itself on the image) |
-| the decoder's reading (56 to 63 bits behind one load of eight bytes) and the rule that lets it decode where the image stands | derived in `WasmHuffmanDataPack.compress`'s comments: the bits read are eight times the bytes passed less the bits held |
+| the parse by prices, the blocks' cuts: the cheapest path over the places, over the cuts | a shortest path over an ordered set of places, as any textbook has it; the ways kept to a place, how they are told apart, a block parsed by its own symbols, the starts and the rounds are this pack's, each by a measurement on the images (`.kb/optimize-dead-code-elimination.md`, "The encoder") |
+| a symbol's price from its share, a block's weight from its symbols' | the entropy (Shannon, "A Mathematical Theory of Communication", 1948); the header's part a linear fit over the images' blocks |
+| the code lengths chosen with their header | the cheapest path over the symbols with a price on the codes' space, turned until Kraft's sum fits: a constraint's Lagrange multiplier found by halving |
+| the limits of 11, 9 and 7 bits, every other constant | this pack's, by measurements (`lab/Lab6.java`, the encoder itself on the images) |
+| the decoder's reading (56 to 63 bits behind one load of eight bytes) and the rule that lets it decode where the image stands | derived in `HuffmanPackEncoder`'s `written`: the bits read are eight times the bytes passed less the bits held |
 
 The range coder that stood in its place for a day was range coding as G. N. N. Martin
 described it (1979) under a model of its own; `lab/Lab.java`, `Lab2`, `Lab4`, `Lab5`,
@@ -76,6 +80,11 @@ for each Spring Worker from its status file (checked again for `hello-mvcfn` `-P
   `lab/Stats.java IMAGE`: the parse's matches by length and distance.
 - `tools/SpanProbe.java IMAGE [NAME FROM LENGTH]...`: the Huffman stream of an image, and
   what each named span costs it (the stream with the span zeroed, less).
+- `tools/EncoderDrive.java IMAGE...` (package `am.ik.wasm`): the encoder alone, its wall and
+  CPU, blocks and tokens, the stream decoded in place by the format's documentation.
+  `tools/Perturb.java IMAGE AT`: how far the stream moves with 50 octets near AT.
+  `tools/PackAll.java OLD NEW OUT|- MODULE...`: modules as the pack receives them, packed by two
+  trees' classes: what grew, raw and gzip.
 - `tools/time.mjs IMAGE BASE MODULE...`: each module instantiated in turn in one node
   process, its memory checked, the medians and the least (`--liftoff-only`, `--no-liftoff`
   for a tier alone). `tools/fresh.sh ROUNDS IMAGE BASE MODULE...`: the same, a process each.
@@ -89,7 +98,9 @@ for each Spring Worker from its status file (checked again for `hello-mvcfn` `-P
   module packed, a span now and then ending at the memory's last byte; `tools/check.mjs
   OUTDIR` instantiates each and compares its memory, in and around the span. 1,500 modules,
   1,127 of them packed, were equal under node 24 as it runs, `--liftoff-only` and
-  `--no-liftoff`.
+  `--no-liftoff`; 240 and 178 with the encoder of 2026-12-24. `tools/EncoderFuzz.java IMAGE...`:
+  the encoder's streams alone, on such images, rising numbers and pieces of the given ones,
+  decoded back, with other numbers of threads, against another tree's: 841, none wrong.
 
 ## The levers left, weighed (`tools/`, 2026-12-22 at `b635db6f3` and `9ddbba9b1`)
 

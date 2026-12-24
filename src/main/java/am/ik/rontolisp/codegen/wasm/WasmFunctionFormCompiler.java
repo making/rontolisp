@@ -182,7 +182,6 @@ final class WasmFunctionFormCompiler {
 		emitStringOffset(ctx, symTemp);
 		ctx.writer.write(Instruction.CALL);
 		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_LOOKUP);
-		ctx.writer.write(Instruction.I32_LOAD, 0x02, 0x04);
 		if (ctx.symfuncrefFuncIndex >= 0) {
 			ctx.writer.write(Instruction.CALL);
 			ctx.writer.writeUnsignedLeb128(ctx.symfuncrefFuncIndex);

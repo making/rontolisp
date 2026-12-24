@@ -12,7 +12,7 @@ public final class ZeroProbe {
 
 	public static void main(String[] args) throws Exception {
 		byte[] image = Files.readAllBytes(Path.of(args[0]));
-		int whole = WasmHuffmanDataPack.compress(image).stream().length;
+		int whole = HuffmanPackEncoder.compress(image).stream().length;
 		System.out.println("whole " + whole);
 		List<Thread> threads = new java.util.ArrayList<>();
 		String[] answers = new String[args.length];
@@ -32,7 +32,7 @@ public final class ZeroProbe {
 						java.util.Arrays.fill(without, from, from + length, (byte) 0);
 						bytes += length;
 					}
-					int rest = WasmHuffmanDataPack.compress(without).stream().length;
+					int rest = HuffmanPackEncoder.compress(without).stream().length;
 					answers[at] = Path.of(args[at]).getFileName() + ": " + bytes + " B in memory, " + (whole - rest)
 							+ " B of the stream";
 				}
