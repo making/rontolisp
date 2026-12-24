@@ -37851,15 +37851,20 @@ public final class LispMacroExpander {
 					params.add(new LispInteger(args.remaining('#')));
 					this.pos++;
 				}
-				else if (p == '-' || Character.isDigit(p)) {
+				else if (p == '-' || p == '+' || Character.isDigit(p)) {
 					int start = this.pos;
-					if (p == '-') {
+					if (p == '-' || p == '+') {
 						this.pos++;
 					}
 					while (this.pos < n && Character.isDigit(this.src.charAt(this.pos))) {
 						this.pos++;
 					}
-					params.add(new LispInteger(Long.parseLong(this.src.substring(start, this.pos))));
+					try {
+						params.add(new LispInteger(Long.parseLong(this.src.substring(start, this.pos))));
+					}
+					catch (NumberFormatException ex) {
+						throw new UnsupportedOperationException("format: a prefix parameter past 64 bits");
+					}
 				}
 				else {
 					params.add(LispNil.INSTANCE); // omitted parameter slot
@@ -37926,8 +37931,12 @@ public final class LispMacroExpander {
 					if (colon) {
 						base = makeIf(arg, base, new LispString("()"));
 					}
+					if (fmtHasParam(params, 1) || fmtHasParam(params, 2)) {
+						throw new UnsupportedOperationException(
+								"format: a column increment and a minimum padding are rendered at run time");
+					}
 					if (fmtHasParam(params, 0)) {
-						base = padExpr(base, fmtParam(params, 0), fmtPadChar(params, 3, ' '), at);
+						base = padExpr(base, fmtMincol(params, 0), fmtPadChar(params, 3, ' '), at);
 					}
 					ops.add(new FmtString(base));
 				}
@@ -37938,7 +37947,7 @@ public final class LispMacroExpander {
 							? decimalExpr(arg, colon, fmtCommaChar(params, 2), fmtInterval(params, 3), at)
 							: fmtCall(LispNames.DECIMAL_PIECE_INTERNAL, arg);
 					if (fmtHasParam(params, 0)) {
-						base = integerPadExpr(base, arg, fmtParam(params, 0), fmtPadChar(params, 1, ' '));
+						base = integerPadExpr(base, arg, fmtMincol(params, 0), fmtPadChar(params, 1, ' '));
 					}
 					ops.add(new FmtString(base));
 				}
@@ -37953,7 +37962,7 @@ public final class LispMacroExpander {
 					LispVal digits = radixIntegerExpr(arg, new LispInteger(base), colon, fmtCommaChar(params, 2),
 							fmtInterval(params, 3), at);
 					if (fmtHasParam(params, 0)) {
-						digits = integerPadExpr(digits, arg, fmtParam(params, 0), fmtPadChar(params, 1, ' '));
+						digits = integerPadExpr(digits, arg, fmtMincol(params, 0), fmtPadChar(params, 1, ' '));
 					}
 					ops.add(new FmtString(digits));
 				}
@@ -37968,7 +37977,7 @@ public final class LispMacroExpander {
 					LispVal digits = radixIntegerExpr(arg, fmtParam(params, 0), colon, fmtCommaChar(params, 3),
 							fmtInterval(params, 4), at);
 					if (fmtHasParam(params, 1)) {
-						digits = integerPadExpr(digits, arg, fmtParam(params, 1), fmtPadChar(params, 2, ' '));
+						digits = integerPadExpr(digits, arg, fmtMincol(params, 1), fmtPadChar(params, 2, ' '));
 					}
 					ops.add(new FmtString(digits));
 				}
@@ -38018,7 +38027,7 @@ public final class LispMacroExpander {
 					LispVal nbefore = fmtHasParam(params, 1) ? fmtParam(params, 1) : new LispInteger(1);
 					LispVal base = decimalFloatExpr(arg, places, nbefore, at);
 					if (fmtHasParam(params, 2)) {
-						base = padExpr(base, fmtParam(params, 2), fmtPadChar(params, 3, ' '), true);
+						base = padExpr(base, fmtMincol(params, 2), fmtPadChar(params, 3, ' '), true);
 					}
 					ops.add(new FmtString(base));
 				}
@@ -38302,6 +38311,9 @@ public final class LispMacroExpander {
 		}
 
 		private void parseIteration(List<LispVal> params, boolean colon, boolean at, FmtArgs args, List<FmtOp> ops) {
+			if (this.src.startsWith("~}", this.pos) || this.src.startsWith("~:}", this.pos)) {
+				throw new UnsupportedOperationException("format: an empty ~{ body takes its control from an argument");
+			}
 			int id = this.gensym++;
 			LispVal maxParam = (params.isEmpty()) ? LispNil.INSTANCE : params.get(0);
 			if (at) {
@@ -38398,7 +38410,7 @@ public final class LispMacroExpander {
 	}
 
 	private static boolean isParamStart(char c) {
-		return c == '\'' || c == 'v' || c == 'V' || c == '#' || c == '-' || Character.isDigit(c);
+		return c == '\'' || c == 'v' || c == 'V' || c == '#' || c == '-' || c == '+' || Character.isDigit(c);
 	}
 
 	private static LispVal fmtCall(String op, LispVal... args) {
@@ -38519,7 +38531,7 @@ public final class LispMacroExpander {
 		LispVal value = (scale == 0) ? arg : fmtCall(LispNames.MUL, arg, new LispDouble(StrictMath.pow(10, scale)));
 		LispVal base = decimalFloatExpr(value, fmtParam(params, 1), null, at);
 		if (fmtHasParam(params, 0)) {
-			base = padExpr(base, fmtParam(params, 0), fmtPadChar(params, 4, ' '), true);
+			base = padExpr(base, fmtMincol(params, 0), fmtPadChar(params, 4, ' '), true);
 		}
 		return maybeOverflow(base, params, 0, 3, directive);
 	}
@@ -38567,7 +38579,7 @@ public final class LispMacroExpander {
 		int scale = fmtHasParam(params, 3) ? fmtIntParam(params, 3, directive) : 1;
 		LispVal base = decimalExpExpr(arg, places, at, expDigits, fmtCharParam(params, 6, 'e'), scale);
 		if (fmtHasParam(params, 0)) {
-			base = padExpr(base, fmtParam(params, 0), fmtPadChar(params, 5, ' '), true);
+			base = padExpr(base, fmtMincol(params, 0), fmtPadChar(params, 5, ' '), true);
 		}
 		return maybeOverflow(base, params, 0, 4, directive);
 	}
@@ -38739,18 +38751,19 @@ public final class LispMacroExpander {
 
 	/** The literal comma character for ~:d (default {@code ,}). */
 	private static String fmtCommaChar(List<LispVal> params, int idx) {
-		if (idx < params.size() && params.get(idx) instanceof LispInteger code) {
-			return String.valueOf((char) code.value());
-		}
-		return ",";
+		return fmtHasParam(params, idx) ? String.valueOf((char) fmtIntParam(params, idx, 'd')) : ",";
 	}
 
 	/** The comma interval for ~:d (default 3). */
 	private static int fmtInterval(List<LispVal> params, int idx) {
-		if (idx < params.size() && params.get(idx) instanceof LispInteger iv) {
-			return (int) iv.value();
-		}
-		return 3;
+		return fmtHasParam(params, idx) ? fmtIntParam(params, idx, 'd') : 3;
+	}
+
+	/** A field width: a run-time (v) one may be nil, which is one not given. */
+	private static LispVal fmtMincol(List<LispVal> params, int idx) {
+		LispVal mincol = fmtParam(params, idx);
+		return mincol instanceof LispInteger ? mincol
+				: listToCons(List.of(new LispSymbol(LispNames.OR), mincol, new LispInteger(0)));
 	}
 
 	/**
