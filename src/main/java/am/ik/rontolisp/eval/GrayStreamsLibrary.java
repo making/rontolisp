@@ -169,15 +169,15 @@ public final class GrayStreamsLibrary {
 			WRITE_SEQUENCE_DISPATCH, FILE_POSITION_DISPATCH, FILE_POSITION_SET_DISPATCH, BROADCAST_FILE_LENGTH_DISPATCH,
 			TERPRI_DISPATCH, FRESH_LINE_DISPATCH, WRITE_LINE_DISPATCH, FORCE_OUTPUT_DISPATCH, FINISH_OUTPUT_DISPATCH,
 			CLEAR_OUTPUT_DISPATCH, PRINC_DISPATCH, PRIN1_DISPATCH, PRINT_DISPATCH, CLOSE_DISPATCH,
-			LispNames.CLEAR_INPUT, "%GRAY-DEFAULT-READ-LINE", "%GRAY-DEFAULT-READ-SEQUENCE",
+			LispNames.CLEAR_INPUT, "%GRAY-END-OF-FILE", "%GRAY-DEFAULT-READ-LINE", "%GRAY-DEFAULT-READ-SEQUENCE",
 			"%GRAY-DEFAULT-WRITE-SEQUENCE", "%GRAY-DEFAULT-WRITE-STRING", "%GRAY-DEFAULT-WRITE-CHAR",
 			"%GRAY-DEFAULT-TERPRI", "%GRAY-DEFAULT-START-LINE-P", "%GRAY-DEFAULT-FRESH-LINE",
 			"%GRAY-DEFAULT-ADVANCE-TO-COLUMN", "%GRAY-DEFAULT-UNREAD-CHAR", "%GRAY-DEFAULT-PEEK-CHAR",
 			"%GRAY-READ-CHAR-1", "%GRAY-WHITESPACE-CHAR-P");
 
 	/**
-	 * The dispatch defuns spliced only when a rewrite references them (see
-	 * {@link #process}) -- exactly the {@link #DISPATCH_DEFUNS} minus the
+	 * The dispatch defuns spliced only when a rewrite, or another of them, references
+	 * them (see {@link #process}) -- exactly the {@link #DISPATCH_DEFUNS} minus the
 	 * {@code %gray-default-*} element loops, which the protocol's own default methods
 	 * (and the shim's) call and which therefore always travel with the protocol.
 	 */
@@ -189,7 +189,7 @@ public final class GrayStreamsLibrary {
 			WRITE_SEQUENCE_DISPATCH, FILE_POSITION_DISPATCH, FILE_POSITION_SET_DISPATCH, BROADCAST_FILE_LENGTH_DISPATCH,
 			TERPRI_DISPATCH, FRESH_LINE_DISPATCH, WRITE_LINE_DISPATCH, FORCE_OUTPUT_DISPATCH, FINISH_OUTPUT_DISPATCH,
 			CLEAR_OUTPUT_DISPATCH, PRINC_DISPATCH, PRIN1_DISPATCH, PRINT_DISPATCH, CLOSE_DISPATCH,
-			LispNames.CLEAR_INPUT);
+			LispNames.CLEAR_INPUT, "%GRAY-END-OF-FILE", "%GRAY-WHITESPACE-CHAR-P");
 
 	/**
 	 * The compile-path pre-pass (the usocket {@code process()} pattern): when the program
@@ -254,6 +254,9 @@ public final class GrayStreamsLibrary {
 		}
 		markFunctionValueHelpers(program, ctx);
 		java.util.Set<String> usedHelpers = ctx.used();
+		for (String helper : List.copyOf(usedHelpers)) {
+			addOnUseDefuns(dispatchDefun(helper), usedHelpers);
+		}
 		java.util.List<LispVal> out = new java.util.ArrayList<>();
 		java.util.List<LispVal> body = rewritten;
 		boolean definesProtocol = program.stream().anyMatch(GrayStreamsLibrary::definesProtocol);
@@ -587,6 +590,17 @@ public final class GrayStreamsLibrary {
 		throw new IllegalStateException("gray.lisp does not define " + helperName);
 	}
 
+	/** Adds the {@link #SPLICE_ON_USE} names a form spells to {@code used}. */
+	private static void addOnUseDefuns(LispVal form, java.util.Set<String> used) {
+		while (form instanceof am.ik.rontolisp.LispCons cons) {
+			if (cons.car() instanceof am.ik.rontolisp.LispSymbol sym && SPLICE_ON_USE.contains(sym.unqualifiedName())) {
+				used.add(sym.unqualifiedName());
+			}
+			addOnUseDefuns(cons.car(), used);
+			form = cons.cdr();
+		}
+	}
+
 	/** The on-use dispatch helper this form defines, or {@code null}. */
 	private static @Nullable String dispatchDefunName(LispVal form) {
 		if (form instanceof am.ik.rontolisp.LispCons cons && cons.car() instanceof am.ik.rontolisp.LispSymbol op
@@ -764,11 +778,7 @@ public final class GrayStreamsLibrary {
 			(defmethod output-stream-p ((stream rontolisp:fundamental-stream))
 			  (if (typep stream 'rontolisp:fundamental-output-stream) t nil))
 			(defmethod stream-element-type ((stream rontolisp:fundamental-stream))
-			  (if (typep stream 'rontolisp:fundamental-character-stream)
-			      'character
-			      (if (typep stream 'rontolisp:fundamental-binary-stream)
-			          '(unsigned-byte 8)
-			          'character)))
+			  (rontolisp::%gray-element-type stream))
 			""";
 
 	private static volatile java.util.@Nullable Map<String, LispVal> ownableDefaults;
@@ -996,19 +1006,23 @@ public final class GrayStreamsLibrary {
 			// (write-line|write-string value stream [:start s] [:end e]) -- like the
 			// read/write-sequence precedent below, only the two bounding keywords
 			// ride the dispatch; anything else is left for the lowering (whose
-			// call-site program-error keeps :allow-other-keys working). The FIRST
-			// spelling of a keyword counts (CLHS 3.4.1.4); an unspelled :start is 0
-			// and an unspelled :end nil, which the helper resolves to the length.
+			// call-site program-error keeps :allow-other-keys working). An unspelled
+			// :start is 0 and an unspelled :end nil, which the helper resolves to the
+			// length; the two are its arguments in that order.
+			LispVal ordered = am.ik.rontolisp.macro.LispMacroExpander.boundsInCallOrder(cons, 3);
+			if (ordered != null) {
+				return rewrite(ordered, ctx);
+			}
 			LispVal start = null;
 			LispVal end = null;
 			boolean literalKeywords = (parts.size() - 3) % 2 == 0;
 			if (literalKeywords) {
 				for (int k = 3; k + 1 < parts.size(); k += 2) {
 					if (parts.get(k) instanceof am.ik.rontolisp.LispSymbol kw && ":START".equals(kw.name())) {
-						start = start == null ? rewrite(parts.get(k + 1), ctx) : start;
+						start = rewrite(parts.get(k + 1), ctx);
 					}
 					else if (parts.get(k) instanceof am.ik.rontolisp.LispSymbol kw && ":END".equals(kw.name())) {
-						end = end == null ? rewrite(parts.get(k + 1), ctx) : end;
+						end = rewrite(parts.get(k + 1), ctx);
 					}
 					else {
 						literalKeywords = false;
@@ -1043,17 +1057,20 @@ public final class GrayStreamsLibrary {
 			// macro expansion, the keywords must be literal; anything else is left
 			// for the expansion to reject. A missing :end stays nil and the
 			// dispatch helper normalizes it to (length seq) at run time.
-			// The first occurrence of a repeated keyword counts (CLHS 3.4.1.4).
+			LispVal ordered = am.ik.rontolisp.macro.LispMacroExpander.boundsInCallOrder(cons, 3);
+			if (ordered != null) {
+				return rewrite(ordered, ctx);
+			}
 			LispVal start = null;
 			LispVal end = null;
 			boolean literalKeywords = (parts.size() - 3) % 2 == 0;
 			if (literalKeywords) {
 				for (int i = 3; i + 1 < parts.size(); i += 2) {
 					if (parts.get(i) instanceof am.ik.rontolisp.LispSymbol kw && ":START".equals(kw.name())) {
-						start = start == null ? rewrite(parts.get(i + 1), ctx) : start;
+						start = rewrite(parts.get(i + 1), ctx);
 					}
 					else if (parts.get(i) instanceof am.ik.rontolisp.LispSymbol kw && ":END".equals(kw.name())) {
-						end = end == null ? rewrite(parts.get(i + 1), ctx) : end;
+						end = rewrite(parts.get(i + 1), ctx);
 					}
 					else {
 						literalKeywords = false;

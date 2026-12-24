@@ -11,7 +11,8 @@ Lisp in `src/main/resources/am/ik/rontolisp/eval/gray.lisp`, served by
   suites.
 - `stream-write-string (stream string &optional start end)` is ALWAYS called with integer
   start/end (see "Bounds on `write-line` / `write-string`"); `stream-read-sequence`/
-  `-write-sequence` get an integer end by method time.
+  `-write-sequence` get an integer end by method time. A direct call of the default
+  `stream-write-string` may pass a nil `end`; a nil `start` is a `type-error` (SBCL).
 - **ONE of `stream-write-char`/`stream-write-string` required** (wider than full Gray); the
   `%gray-default-*` methods express each via the other. TRAP: defining NEITHER is mutual
   recursion, not "no applicable method".
@@ -44,9 +45,9 @@ generic, else -> built-in" plus the `:eof` translation, shared by both seams.
   program -- else `(make-two-way-stream *standard-input* *standard-output*)` alone compiles
   `%STREAM-TARGET is undefined`. Pinned by `CompositeStreampFixture.STANDARD_STREAMS_PROGRAM` on
   all four backends.
-- `%gray-close-dispatch` does NOT resolve a synonym (CLHS 21.1.3) and tests `%STREAM` by tag ahead
-  of `%obj-p`; predicate dispatchers pass the ORIGINAL designator to the built-in. An instance that
-  is no stream is `close`'s and `open-stream-p`'s `type-error`. ci-spec
+- `%gray-close-dispatch` does NOT resolve a synonym (CLHS 21.1.3) and sends an OPEN stream, told by
+  its `%STREAM` tag, to the built-in; predicate dispatchers pass the ORIGINAL designator to the
+  built-in. An instance that is no stream is `close`'s and `open-stream-p`'s `type-error`. ci-spec
   `close-of-an-instance-that-is-no-stream`.
 - `with-open-stream` closes with a call no source spelled, so the Gray rewrite gives its spec a third element, the close form (`(var stream (%gray-close-dispatch var))`); `expandWithOpenStream` uses it in place of `(close var)`. Pin: the composite-stream tests (`compileAndRunCompositeStreamTypeNames`, `compositeStreamClassesAreTypeNames`: `(with-open-stream (s (make-broadcast-stream)) ..)` was a cast failure).
 - `%gray-fresh-line-dispatch` answers what `stream-fresh-line` answers (SBCL): t when it wrote.
@@ -98,7 +99,7 @@ A nil (or omitted) stream designates the CURRENT standard stream, which may hold
 - OWNABLE: `close`, `open-stream-p`, `stream-element-type` (`GrayStreamsLibrary.OWNABLE_OPERATORS`);
   both seams stand down when the program defines one, so there is deliberately **no
   `rontolisp:stream-close` generic**. With none, `close`/`open-stream-p` = `t` and
-  `stream-element-type` by `typep` on the base classes.
+  `stream-element-type` = `%gray-element-type`.
 - **An OWNED operator keeps the Gray default as a method on `rontolisp:fundamental-stream`**
   (SBCL's shape; `GrayStreamsLibrary.OWNABLE_DEFAULT_METHODS`) -- else owning `close` for ONE class
   sends every other Gray instance to the built-in (chunga's `close` broke drakma's
@@ -112,8 +113,13 @@ A nil (or omitted) stream designates the CURRENT standard stream, which may hold
   A Gray base class carries no width, so the binary answer stays the octet even though a built-in
   FILE stream answers its real type (`read-load-streams.md`, "Element types wider and narrower than
   one octet").
+- **`%gray-element-type` is the one answer to what a stream reads**: `stream-element-type`'s, and what
+  `read-sequence` fills a list or a general vector with. A generic of its own, since the CL name is a
+  program's to own; its default is specialized on `t`, so a program adding no method pays no dispatch.
+  Two-way, echo and concatenated streams answer for the input component (SBCL; nested ones too), a
+  flexi-stream its element type.
 - **A BIVALENT class answers `character`** (the `typep` order on the ELEMENT classes). The answer is
-  the buffer to allocate; `read-sequence`/`write-sequence` pick bytes vs. chars off the SEQUENCE.
+  the buffer to allocate.
   The binary answer signals on SBCL (`.kb/http-server.md`, `:raw-body`).
 
 ## Interpreter dispatch
@@ -160,8 +166,15 @@ stream and passes `(stream string start end)` with `end` never nil.
   `:start`/`:end` counts on every backend (the Gray rewrite and the shared expansion; ci-spec
   `gray-stream-instance-dispatch`). A program spelling `broadcast-stream-streams` carries the Gray
   layer, so the rewrite reaches every `read-sequence` of it (ANSI `read-sequence.string.12`).
-- `write-sequence` of a string: the default `stream-write-sequence` hands the range to
-  `stream-write-string` in ONE call (SBCL: `("hello" 1 5)`).
+- The default `stream-write-sequence` hands a string's range to `stream-write-string` in ONE call
+  (SBCL: `("hello" 1 5)`) and goes through any other sequence by element: a character to
+  `stream-write-char`, else `stream-write-byte`.
+- The default `stream-read-sequence` fills a string with characters, a packed vector with octets, a
+  list or a general vector with what `%gray-element-type` answers: the CLASS, whatever a
+  `stream-element-type` method answers (SBCL 2.2.9), and a flexi-stream's element type (flexi-streams
+  20241012 on SBCL). Pins: ci-spec `gray-stream-binary-round-trip-and-file-position`,
+  `composite-stream-constructors`, `flexi-streams-external-formats`, `GrayStreamCallFixture`'s two
+  first programs.
 - **The arity break is accepted**: a method spelled `(stream string)` fails at its first write.
   SBCL refuses it at `defmethod` time, so no portable program has it; rontolisp refuses it there
   too (lambda-list congruence, `.kb/clos.md`). A definition on a `rontolisp:` protocol generic
@@ -221,7 +234,8 @@ Runs after `UserMacroExpander`; triggered by any protocol name (`splitQualified`
 2. Rewrite every stream-taking call with an explicit non-literal stream onto the helpers;
    stream-less / literal-nil spellings only under the standard-stream gate above, so a program
    naming no stream and binding none stays byte-identical.
-3. **Splice ONLY the dispatch defuns the rewrites referenced** (`SPLICE_ON_USE`). Load-bearing:
+3. **Splice ONLY the dispatch defuns the rewrites referenced** (`SPLICE_ON_USE`), and the ones those
+   bodies name (`%gray-end-of-file`, `%gray-whitespace-char-p`). Load-bearing:
    `LibraryDefunPruner` covers neither this splice nor the shim systems. Same reason
    `ShimLibraries.forms` uses `protocolForms()`.
 

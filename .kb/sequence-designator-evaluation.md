@@ -45,6 +45,30 @@ that used to tell it so -- ANSI passes a computed nil for `:key` (`subsetp.order
 - The injected `#'identity` / `#'eql` need no `#'identity` in the SOURCE: the wrapper
   reference gate runs over the EXPANDED tree, so `BuiltinFunctionWrappers` emits them.
 
+## A keyword spelled twice
+
+**Invariant: the leftmost value counts (CLHS 3.4.1.4) and every value form still runs, in the
+call's order.** Pinned by ci-spec `argument-evaluation-order-left-to-right` (four backends, SBCL).
+
+- **`keywordTailError`, which every keyword expansion asks before it reads its tail, answers the
+  reduced call** (`leftmostKeywords`), so no expansion meets a repeated keyword; a walk that lets a
+  later pair overwrite an earlier one is right only behind it. The other askers:
+  `BuiltinCallArity.wrongCountSignal` (`make-array`, `make-hash-table`, `load`, whose tails the
+  compilers read), `OpenModes`, the Gray rewrite's bounds, and the expansions with a check of their
+  own (`adjust-array`, `write-to-string`, `with-open-file`). `pushnew` must not ask: its place is no
+  value to bind.
+- **A macro's spec drops the later form unevaluated** (`leftmostOptions`: `with-input-from-string`,
+  `with-output-to-string`, `uiop:with-temporary-file`, `uiop:with-enough-pathname`), as SBCL's do;
+  `with-open-file`'s options are `open`'s arguments and run.
+- **The interpreter's functions** walk the tail from the last pair, or remember the keys seen where the
+  order of the reports matters (`open`, `make-package`).
+- **A pass that reads a call's keywords takes the leftmost too.** `madeKind` read the last
+  `:element-type` where the allocation took the first, and `(let ((v (make-array 2 :element-type t
+  :element-type '(unsigned-byte 8)))) (aref v 1))` trapped on wasm.
+- Measured 2026-12-25 over 1,382 rows, each keyword of each operator twice, called and applied: the
+  interpreter took the last in 180, the compiled backends in 52, all of them direct calls; `reduce`'s
+  `:initial-value` was refused. In 20 of 362 traced calls the later form never ran.
+
 ## Who is covered
 
 The scans that carry the `:test`/`:test-not`/`:key` set: `expandMember`, `expandAssoc`,

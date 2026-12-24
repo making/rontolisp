@@ -461,7 +461,7 @@
 | `pathnamep` | `(pathnamep #P"/tmp/x")` | `t` — 値がパス名 (`#P"..."` が表す値) かどうか。文字列はパス名では**なく**、`(typep x 'pathname)` と一致します |
 | `input-stream-p` | `(input-stream-p s)` | ストリームから読み込めるときに `t` |
 | `output-stream-p` | `(output-stream-p s)` | ストリームへ書き込めるときに `t` |
-| `stream-element-type` | `(stream-element-type s)` | 常に `character` -- すべてのストリームは文字ストリーム |
+| `stream-element-type` | `(stream-element-type s)` | バイナリファイルストリームは開いたときの整数型、テキストストリームは `character` |
 | `class-of` | `(class-of 42)` | 値のクラスメタオブジェクト。`(find-class 'integer)` と `eq`。組み込み値・CLOS・構造体インスタンスのいずれも |
 | `type-of` | `(type-of 42)` | `integer` -- 型「名」のシンボル。構造体/CLOS インスタンスには構造体/クラスの名前を返し、`(class-name (class-of x))` と一致します |
 | `simple-condition-format-control` | `(simple-condition-format-control c)` | コンディションの `:format-control` スロット、なければ `nil` |

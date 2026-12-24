@@ -461,7 +461,7 @@ page.
 | `pathnamep` | `(pathnamep #P"/tmp/x")` | `t` — whether the value is a pathname (the value `#P"..."` denotes); a string is NOT one, and it agrees with `(typep x 'pathname)` |
 | `input-stream-p` | `(input-stream-p s)` | `t` when the stream can be read from |
 | `output-stream-p` | `(output-stream-p s)` | `t` when the stream can be written to |
-| `stream-element-type` | `(stream-element-type s)` | always `character` -- every stream is a character stream |
+| `stream-element-type` | `(stream-element-type s)` | the integer type a binary file stream was opened with, `character` for a text stream |
 | `class-of` | `(class-of 42)` | The value's class metaobject, `eq` to `(find-class 'integer)`; built-ins, CLOS and struct instances alike |
 | `type-of` | `(type-of 42)` | `integer` -- the type NAME symbol: a struct/CLOS instance answers its structure/class name, agreeing with `(class-name (class-of x))` |
 | `simple-condition-format-control` | `(simple-condition-format-control c)` | the condition's `:format-control` slot, or `nil` |
