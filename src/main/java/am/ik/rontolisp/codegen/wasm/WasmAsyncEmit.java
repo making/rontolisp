@@ -911,8 +911,8 @@ final class WasmAsyncEmit {
 			w.writeUnsignedLeb128(0);
 			w.write(Instruction.GET_LOCAL);
 			w.writeUnsignedLeb128(futSlot);
-			w.write(Instruction.I32_CONST);
-			w.writeSignedLeb128(k << WasmFutureRuntimeBuilder.SUSPEND_RESUME_BITS | ar.resumeFuncId);
+			WasmValueNumbers.writePacked(w, ar.resumeFuncId, 0, k << WasmFutureRuntimeBuilder.SUSPEND_RESUME_BITS,
+					ctx.lateFuncIds);
 			w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
 			w.write(Instruction.CALL);
 			w.writeUnsignedLeb128(ctx.asyncFuncBase + WasmFutureRuntimeBuilder.OFF_SUSPEND);
@@ -920,8 +920,7 @@ final class WasmAsyncEmit {
 		else {
 			w.write(Instruction.GET_LOCAL);
 			w.writeUnsignedLeb128(futSlot);
-			w.write(Instruction.I32_CONST);
-			w.writeSignedLeb128(ar.resumeFuncId);
+			WasmValueNumbers.write(w, ar.resumeFuncId, ctx.lateFuncIds);
 			w.write(Instruction.GET_LOCAL);
 			w.writeUnsignedLeb128(0);
 			WasmEmitHelper.emitNewClosure(ctx);

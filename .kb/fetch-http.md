@@ -328,6 +328,35 @@ header/trailer messages, concatenated members, a zlib preset dictionary read as 
   same obligation. Pinned by `ClojureHttpClientHostFetchE2eTest` and the regenerated
   `examples/cloudflare-workers/*/src/worker.js` (`HostGlueEmitterTest`).
 
+## Arguments refused at the call
+
+**A `url` that is not a string, options that are not a property list, a `:method` that is
+not a string, `:headers` that are not a proper list of `(name . value)` string pairs and a
+`:body` of another kind each signal at the `fetch` call on every backend, in ONE text per
+argument** (checked 2026-12-24 on the interpreter, JVM, component and `--native` by
+`fetch-spec.yaml` `an-unsupported-method-or-body-signals-at-the-call`):
+`fetch: url expects a string`; `fetch: options expects a property list` (nil or a proper
+list of even length; a non-list or an odd list is refused, a non-symbol key is skipped as
+`getf` skips it); `fetch: :method expects a string`; `fetch: :headers expects an alist of
+(name . value) string pairs`; `fetch: :body expects a string or an (unsigned-byte 8)
+vector`; timeouts keep `fetch: :<option> expects a positive integer of milliseconds`. An
+unsupported method is `fetch: unsupported method: <method> (supported: GET, HEAD, POST,
+PUT, DELETE, OPTIONS, PATCH)` with the method as the caller wrote it (a literal one on
+WASM is still a compile error, same text). The interpreter is the reference
+(`Environment`); the JVM validates in `_fetch` (one `_fetchString` helper for every string
+argument, `RontoFetch.unsupportedMethod` for the method), the component in
+`http.lisp` (`%fetch-arguments-variant`, called by `rontolisp:fetch` before `%fetch-run`
+so a bad header pair never reaches `wasi:http` as a cast-failure trap), and `--host-fetch`
+/ `--native` in generated `%host-fetch-check`. On the JVM `_fetchString` runs
+`_strv` first, so a mutable character vector renders to a quote-framed string as before.
+
+Size (raw / `gzip -9 -n`, same tree before -> after, 2026-12-24): btc-ticker Worker
+679,936/281,952 -> 680,783/282,198 (+847/+246); dog-fetcher Worker 713,326/295,461 ->
+714,110/295,911 (+784/+450); dog-relay Worker 713,399/295,696 -> 714,156/295,876
+(+757/+180); net/dog-fetcher component 184,029/70,725 -> 184,255/70,821 (+226/+96);
+wasmcloud http-client 154,626/61,877 -> 154,897/61,977 (+271/+100). Non-fetch modules
+are byte-identical (hello Worker 1,676/1,063; httpbin served component 176,938/67,983).
+
 ## The request body
 
 **`:body` is a string (sent as UTF-8) or an `(unsigned-byte 8)` vector of any shape (its octets up to

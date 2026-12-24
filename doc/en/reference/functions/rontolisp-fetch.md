@@ -62,7 +62,11 @@ browser playground and a `--host-fetch` reactor leave the field to the host, whi
 owns it there.
 
 The options are validated when `fetch` is called (like the JavaScript `fetch`,
-which throws synchronously on invalid arguments).
+which throws synchronously on invalid arguments), in the same words on every
+backend: a URL that is not a string, options that are not a property list, a
+`:method` that is not a string, `:headers` that are not an alist of
+`(name . value)` string pairs and a `:body` that is neither a string nor an
+`(unsigned-byte 8)` vector are each refused at the call.
 
 ```console
 ;; GET with request headers (an alist of (name . value) string pairs)

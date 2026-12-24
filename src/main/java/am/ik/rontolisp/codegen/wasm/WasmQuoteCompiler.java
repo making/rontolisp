@@ -457,15 +457,13 @@ final class WasmQuoteCompiler {
 	 */
 	static void compileSharedFunctionBox(int funcId, WasmLispCompiler.Ctx ctx) {
 		if (ctx.symfuncrefFuncIndex >= 0) {
-			ctx.writer.write(Instruction.I32_CONST);
-			ctx.writer.writeSignedLeb128(funcId);
+			WasmValueNumbers.write(ctx.writer, funcId, ctx.lateFuncIds);
 			ctx.writer.write(Instruction.CALL);
 			ctx.writer.writeUnsignedLeb128(ctx.symfuncrefFuncIndex);
 			return;
 		}
 		emitSharedConstant(ctx.quoteGlobals.funcBoxTokenFor(funcId), ctx, c -> {
-			c.writer.write(Instruction.I32_CONST);
-			c.writer.writeSignedLeb128(funcId);
+			WasmValueNumbers.write(c.writer, funcId, c.lateFuncIds);
 			c.writer.write(Instruction.REF_NULL);
 			c.writer.writeHeapType(Type.EQ.code());
 			WasmEmitHelper.emitNewClosure(c);

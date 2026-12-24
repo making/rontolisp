@@ -95,7 +95,6 @@ final class WasmApplyCompiler {
 				if (ctx.arityChkFuncIndex >= 0) {
 					ctx.writer.write(Instruction.GET_LOCAL);
 					ctx.writer.writeUnsignedLeb128(argsSlot);
-					ctx.writer.write(Instruction.I32_CONST);
 					// A built-in callee's shape carries its funcId, so the report names
 					// the operator, and so does the shape of a callee declaring its own
 					// report (WasmRuntimeBuilder.ArityReport).
@@ -106,8 +105,8 @@ final class WasmApplyCompiler {
 					if (named) {
 						ctx.arityNamedCallees.add(fi.funcId());
 					}
-					ctx.writer.writeSignedLeb128(
-							WasmRuntimeBuilder.arityShape(required, fi.variadic(), named ? fi.funcId() : -1));
+					WasmRuntimeBuilder.emitArityShape(ctx.writer, required, fi.variadic(), named ? fi.funcId() : -1,
+							ctx.lateFuncIds);
 					ctx.writer.write(Instruction.CALL);
 					ctx.writer.writeUnsignedLeb128(ctx.arityChkFuncIndex);
 					ctx.writer.write(Instruction.DROP);

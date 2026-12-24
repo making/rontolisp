@@ -61,7 +61,10 @@ future を await するとエラーがシグナルされます。
 `--host-fetch` リアクタでは、このフィールドはそれを所有するホストに任せます。
 
 オプションは `fetch` の呼び出し時に検証されます (不正な引数に対して同期的に
-例外を投げる JavaScript の `fetch` と同じです)。
+例外を投げる JavaScript の `fetch` と同じです)。エラーの文言はどのバックエンドでも
+同じで、文字列でない URL、プロパティリストでないオプション、文字列でない
+`:method`、`(name . value)` の文字列ペアの alist でない `:headers`、文字列でも
+`(unsigned-byte 8)` のベクターでもない `:body` は、それぞれ呼び出し時に拒否されます。
 
 ```console
 ;; GET with request headers (an alist of (name . value) string pairs)

@@ -1761,20 +1761,24 @@ final class WasmEvalRuntimeBuilder {
 	/**
 	 * What the arms that check their own argument count report a wrong one through: the
 	 * {@code _arity_chk} index ({@code -1} where the module carries none, and the call
-	 * traps in place) and each operator's shape ({@code WasmRuntimeBuilder.arityShape},
-	 * carrying the id its report is named by).
+	 * traps in place) and the id each operator's report is named by, which its shape
+	 * carries ({@code WasmRuntimeBuilder.emitArityShape}).
 	 *
 	 * @param arityChkIndex the {@code _arity_chk} function index, or -1
-	 * @param shapes the shape per {@link #SELF_COUNTED_OPERATORS} name
+	 * @param named the id per {@link #SELF_COUNTED_OPERATORS} name, or -1 for a report
+	 * that names none
+	 * @param lateFuncIds {@code Ctx.lateFuncIds}
 	 */
-	record CountChecks(int arityChkIndex, Map<String, Integer> shapes) {
+	record CountChecks(int arityChkIndex, Map<String, Integer> named, boolean lateFuncIds) {
 
 		CountChecks {
-			shapes = Map.copyOf(shapes);
+			named = Map.copyOf(named);
 		}
 
-		int shape(String operator) {
-			return java.util.Objects.requireNonNull(this.shapes.get(operator), operator);
+		/** Pushes the operator's shape: one argument, or more where it takes them. */
+		void emitShape(WasmWriter w, String operator) {
+			WasmRuntimeBuilder.emitArityShape(w, 1, !LispNames.EVAL.equals(operator),
+					java.util.Objects.requireNonNull(this.named.get(operator), operator), this.lateFuncIds);
 		}
 
 	}
@@ -1788,7 +1792,7 @@ final class WasmEvalRuntimeBuilder {
 	private static void emitCountReport(WasmWriter w, CountChecks counts, String operator, int restSlot) {
 		if (counts.arityChkIndex() >= 0) {
 			getLocal(w, restSlot);
-			i32(w, counts.shape(operator));
+			counts.emitShape(w, operator);
 			w.write(Instruction.CALL);
 			w.writeUnsignedLeb128(counts.arityChkIndex());
 			w.write(Instruction.DROP);

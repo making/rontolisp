@@ -315,8 +315,10 @@ reference for the SHAPE only.
   against the interpreter's `T` (pre-existing, not this item's contract, which pins
   `functionp`/printed-text/`funcall`).
 - **WASM**: `_fun_name(funcId)` reuses `TYPE_PRINT_I32` and WRITES the whole tag itself via
-  `emitWriteString` (so prin1/princ cannot drift and no scratch local is needed), binary-searching
-  a sorted 12-byte-row blob `[funcId][nameOff][nameLen]` placed with
+  `emitWriteString` (so prin1/princ cannot drift and no scratch local is needed), from a
+  12-byte-row blob `[number][nameOff][nameLen]`: a row stands at its number where the values are
+  numbered last (`.kb/optimize-dead-code-elimination.md`, "The numbers of the function values"), and is
+  searched for by funcId at the off level. Placed with
   `appendReaderOwnedBlobUnaligned` -- UNALIGNED on purpose (the reader loads rows with
   plain `i32.load`s, and an alignment pad here would charge a quoted u16/u8 vector's next element
   for the pad it shifts, breaking the per-element cost pin in
@@ -329,7 +331,8 @@ reference for the SHAPE only.
   (byte-neutral), and the miss branch falls straight to `#<lambda>`. The rows cover
   `valueFuncIds`, or `dispatchableFuncIds` when the program boxes a run-time
   resolution (`usesRuntimeFunctionBox`, above) -- the one case a funcId the gate did
-  not see materialized still reaches the printer.
+  not see materialized still reaches the printer; of them a numbered module keeps the values a kept
+  function makes.
   Trap, once bitten: the search's `id < key` branch moves HI down and `id > key` moves LO up --
   inverted, CAR hit its row by coincidence at the first mid and everything else silently printed
   `#<lambda>`.
