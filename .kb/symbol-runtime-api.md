@@ -116,7 +116,8 @@ identity.
     (`PackageResolver.followReadPackageDirective` + `currentPackageRereadsClName`): a package may
     shadow `intern` (coalton-impl/util shadows `find-symbol`), and a rewritten call passes its own
     function one argument too many. The walk is `CallSiteWalk`'s, so a variable or a `case` key named
-    `intern` is no call; `Rewriter.rebuilt` keeps the source positions of the forms around one.
+    `intern` is no call and a call in a default form is one; `Rewriter.rebuilt` keeps the source
+    positions of the forms around one.
   - Still package-blind: a designator the pass cannot see (`(symbol-function 'intern)`, a symbol in
     a variable, `#'gentemp`) and an `eval`'d `intern`.
   - Pinned by ci-spec `intern-of-an-internal-name-is-the-read-symbol`, the standalone

@@ -97,6 +97,20 @@ class CurrentPackageScanTest {
 				"(DEFPACKAGE :OWN (:USE :CL) (:SHADOW #:INTERN))", "(IN-PACKAGE :OWN)", """
 						(LIST (INTERN "C") #'INTERN \
 						(CL:IF (CL:EQ CL:*PACKAGE* :CL-USER) (CL:INTERN "D") (CL:INTERN "D" CL:*PACKAGE*)))""");
+		// The default forms of a lambda list are code wherever it stands, and its names
+		// are not; so with what a structure's options hold.
+		for (String source : List.of("""
+				(DESTRUCTURING-BIND ((INTERN X) &OPTIONAL (INTERN (INTERN "A")) \
+				&KEY ((:K (FIND-SYMBOL (Y &OPTIONAL (Z (INTERN "A"))))) (LIST (INTERN "A"))) . INTERN) L X)""", """
+				(RESTART-CASE (F) (INTERN (INTERN &OPTIONAL (X (INTERN "A") INTERN)) :REPORT "r" (INTERN "A")))""", """
+				(HANDLER-CASE (F) (ERROR (INTERN) (INTERN "A")) (:NO-ERROR (INTERN &KEY (X (INTERN "A"))) X))""", """
+				(DEFSTRUCT (S (:INCLUDE INTERN (INTERN (INTERN "A") :TYPE SYMBOL)) (:PREDICATE INTERN) \
+				(:CONSTRUCTOR INTERN (INTERN &OPTIONAL (X (INTERN "A")) &AUX (Y (INTERN "A")))) \
+				(:PRINT-FUNCTION (LAMBDA (INTERN S D) (INTERN "A")))) (U (INTERN "A")))""")) {
+			assertThat(CurrentPackageIntern.rewrite(LispReader.readAllFromString(source)).get(0).print())
+				.isEqualTo(source.replace("(INTERN \"A\")",
+						"(CL:IF (CL:EQ CL:*PACKAGE* :CL-USER) (INTERN \"A\") (INTERN \"A\" CL:*PACKAGE*))"));
+		}
 	}
 
 	private static boolean leavesClUser(String program) {

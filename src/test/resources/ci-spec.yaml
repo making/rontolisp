@@ -13907,6 +13907,9 @@ cases:
       (print (handler-case (close 1) (error () :not-a-stream)))
       (defmethod close ((x pord-closable) &key abort) (declare (ignore abort)) :closed)
       (print (close *pord-closable*))
+      ;; The default form of any lambda list is a call too.
+      (print (destructuring-bind (&optional (c (close *pord-closable*))) nil c))
+      (print (restart-case (invoke-restart 'pord-r) (pord-r (&optional (c (close *pord-closable*))) c)))
     expected: |
       :PORD-INIT
       :PORD-SUBCLASS
@@ -13973,6 +13976,8 @@ cases:
       :THREE
       :PORD-BUILTIN
       :NOT-A-STREAM
+      :CLOSED
+      :CLOSED
       :CLOSED
   - name: clos-defmethod-bit-vector-specializer
     source: |
@@ -41395,19 +41400,21 @@ standalone:
       ;; read the current one.
       (defpackage :ipb (:use :cl) (:export #:out))
       (defmacro ipb-quote (name) (list 'quote (intern name)))
+      (defstruct (ipb-node (:constructor ipb-node (&optional (name (intern "SLOT"))))) name)
       (defun ipb-homes (make)
         (mapcar (lambda (symbol) (package-name (symbol-package symbol)))
                 (list (funcall make "NEW") (intern "CAR") (car (mapcar #'intern '("MAPPED"))) (gentemp) (gentemp "IPB-")
-                      (eval (list 'ipb-quote "EVALUATED")))))
+                      (eval (list 'ipb-quote "EVALUATED")) (ipb-node-name (ipb-node))
+                      (destructuring-bind (&optional (name (intern "DEFAULTED"))) nil name))))
       (let ((*package* (find-package :ipb)))
         (print (ipb-homes (lambda (name) (intern name))))
         (print (eq (find-symbol "OUT") 'ipb:out)))
       (print (ipb-homes (lambda (name) (intern name))))
       (print (find-symbol "OUT"))
     stdout: |
-      ("IPB" "COMMON-LISP" "IPB" "IPB" "IPB" "IPB")
+      ("IPB" "COMMON-LISP" "IPB" "IPB" "IPB" "IPB" "IPB" "IPB")
       T
-      ("COMMON-LISP-USER" "COMMON-LISP" "COMMON-LISP-USER" "COMMON-LISP-USER" "COMMON-LISP-USER" "COMMON-LISP-USER")
+      ("COMMON-LISP-USER" "COMMON-LISP" "COMMON-LISP-USER" "COMMON-LISP-USER" "COMMON-LISP-USER" "COMMON-LISP-USER" "COMMON-LISP-USER" "COMMON-LISP-USER")
       NIL
   - name: a-defun-written-through-a-name-held-as-a-value
     source: |

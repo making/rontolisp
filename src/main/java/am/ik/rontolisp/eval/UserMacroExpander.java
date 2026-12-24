@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Set;
 
 import am.ik.rontolisp.ClosRegistry;
+import am.ik.rontolisp.LambdaLists;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.compiler.EvalReferences;
@@ -3766,9 +3767,8 @@ public final class UserMacroExpander {
 	}
 
 	/**
-	 * Expands the default forms of a lambda list -- an {@code &optional}/{@code &key}/
-	 * {@code &aux} entry's second element -- keeping every name, a specializer and a
-	 * supplied-p variable. The same object when nothing expanded.
+	 * Expands the default forms of a lambda list ({@link LambdaLists#mapDefaults}). The
+	 * same object when nothing expanded.
 	 * @param lambdaList the lambda list
 	 * @param destructuring whether a list in a required position is a nested pattern
 	 * (walked the same way) rather than a defmethod's {@code (var specializer)}
@@ -3776,47 +3776,7 @@ public final class UserMacroExpander {
 	 * @return the lambda list with its defaults expanded
 	 */
 	private static LispVal expandLambdaList(LispVal lambdaList, boolean destructuring, LispEvaluator macroEval) {
-		if (!(lambdaList instanceof LispCons listCons)) {
-			return lambdaList;
-		}
-		List<LispVal> out = new ArrayList<>();
-		boolean defaults = false;
-		boolean changed = false;
-		LispVal cell = listCons;
-		for (; cell instanceof LispCons c; cell = c.cdr()) {
-			LispVal element = c.car();
-			LispVal next = element;
-			if (element instanceof LispSymbol sym && sym.isLambdaListKeyword()) {
-				defaults = LispNames.LAMBDA_OPTIONAL.equals(sym.name()) || LispNames.LAMBDA_KEY.equals(sym.name())
-						|| LispNames.LAMBDA_AUX.equals(sym.name());
-			}
-			else if (element instanceof LispCons entry && entry.isProperList()) {
-				if (defaults) {
-					List<LispVal> newEntry = entry.toList();
-					if (destructuring) {
-						newEntry.set(0, expandLambdaList(newEntry.get(0), true, macroEval));
-					}
-					if (newEntry.size() >= 2) {
-						newEntry.set(1, expandAll(newEntry.get(1), macroEval));
-					}
-					next = LispCons.rebuiltList(entry, newEntry);
-				}
-				else if (destructuring) {
-					next = expandLambdaList(entry, true, macroEval);
-				}
-			}
-			changed |= next != element;
-			out.add(next);
-		}
-		if (!changed) {
-			return lambdaList;
-		}
-		// A dotted tail (destructuring's (a . rest)) is a name and stays.
-		LispVal result = cell;
-		for (int i = out.size() - 1; i >= 0; i--) {
-			result = new LispCons(out.get(i), result);
-		}
-		return result;
+		return LambdaLists.mapDefaults(lambdaList, destructuring, form -> expandAll(form, macroEval));
 	}
 
 	// Whether a symbol-macrolet binding's expansion is a form whose operator has a user
