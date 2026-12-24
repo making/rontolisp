@@ -12148,6 +12148,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		// every call of a function does"): it runs no more for it, so not only at the
 		// size level.
 		shaken = am.ik.wasm.WasmCallSites.absorb(shaken);
+		// Then a value stored in front of a frame that loads it first, the frame's
+		// parameter (.kb/optimize-dead-code-elimination.md, "A value a frame takes").
+		shaken = am.ik.wasm.WasmFrameParams.enter(shaken);
 		if (prefersSize) {
 			// Then the operands' merge again, over bodies no pass changes any more.
 			am.ik.wasm.WasmOperandParams.Merged merged = am.ik.wasm.WasmOperandParams.merge(shaken,

@@ -23914,6 +23914,29 @@ cases:
       (defmethod dmc-o ((x dmc-a)) (list :a (call-next-method)))
       (defmethod dmc-o ((x dmc-st)) (list :st (call-next-method)))
       (print (list (dmc-o (make-instance 'dmc-a)) (dmc-o (make-dmc-st))))
+      ;; Below the top level: a generic function of the same form selects it, and its
+      ;; forms see what the binding around the definition holds.
+      (defmacro dmc-guarded (&body body)
+        `(eval-when (:load-toplevel :compile-toplevel :execute)
+           (handler-case (progn ,@body) (error (c) (princ c) nil))))
+      (dmc-guarded
+        (defvar *dmc-times* (define-method-combination dmc-times :operator *))
+        (defgeneric dmc-m (x) (:method-combination dmc-times))
+        (defmethod dmc-m dmc-times ((x integer)) 2)
+        (defmethod dmc-m dmc-times ((x number)) 3))
+      (dmc-guarded
+        (defparameter *dmc-last*
+          (let ((order :most-specific-last))
+            (define-method-combination dmc-last (&optional (tag :none)) ((methods * :order order))
+              `(list ,tag ,@(mapcar (lambda (m) `(call-method ,m)) methods)))))
+        (defgeneric dmc-u (x) (:method-combination dmc-last)))
+      (let ((name "closed"))
+        (define-method-combination dmc-named () ((methods *)) `(list ,name (call-method ,(first methods)))))
+      (defgeneric dmc-v (x) (:method-combination dmc-named))
+      (defmethod dmc-u ((x integer)) :integer)
+      (defmethod dmc-u ((x number)) :number)
+      (defmethod dmc-v (x) x)
+      (print (list *dmc-times* (dmc-m 1) (dmc-m 1.5) *dmc-last* (dmc-u 1) (dmc-v 1)))
     expected: |
       ((22 9) (:AROUND-A :A :AFTER-A))
       ((230 105) (:AROUND-C :AROUND-A :BEFORE-B :A :B :AFTER-A :AFTER-B))
@@ -23932,6 +23955,7 @@ cases:
       ((:NULL :SYMBOL) :SYMBOL)
       (:INTEGER :BEFORE-NUMBER)
       ((:A :STANDARD-OBJECT) (:ST :STRUCTURE-OBJECT))
+      (DMC-TIMES 6 3 DMC-LAST (:NONE :NUMBER :INTEGER) ("closed" 1))
   - name: built-in-class-is-a-metaclass
     sbcl: 'extension: bundled library (closer-mop)'
     source: |
@@ -37426,11 +37450,44 @@ cases:
       (ncd-install)
       (when *ncd-on* (defclass ncd-later () ()))
       (print (list (ncd-show "s") (class-name (find-class 'ncd-later))))
+      ;; What a definition evaluates later -- an initform, a default initarg, a
+      ;; report, a constructor's default -- sees the variables and functions bound
+      ;; around it, and what a later run of the definition binds.
+      (defvar *ncd-set* nil)
+      (defvar *ncd-shared* 0)
+      (let ((x 7) (n 0))
+        (flet ((next () (incf n)) (say (c s) (format s "~A of ~A" (ncd-n c) x)))
+          (setq *ncd-set* (lambda (v) (setq x v)))
+          (defclass ncd-reads (ncd-base)
+            ((x :initform x) (n :initform (next) :reader ncd-n) (next :initform #'next :reader ncd-next)
+             (d :initarg :d :reader ncd-d))
+            (:default-initargs :d (list x (next))))
+          (define-condition ncd-reports (error) ((n :initform (next) :reader ncd-n)) (:report say))))
+      (print (let ((o (make-instance 'ncd-reads)) (raw (allocate-instance (find-class 'ncd-reads))))
+               (funcall *ncd-set* 8)
+               (shared-initialize raw '(x n))
+               (list (ncd-x o) (ncd-n o) (ncd-d o) (funcall (ncd-next o)) (ncd-x raw) (ncd-n raw)
+                     (handler-case (error 'ncd-reports) (ncd-reports (c) (princ-to-string c))))))
+      (defun ncd-define (n)
+        (defclass ncd-counts ()
+          ((all :allocation :class :initform (progn (incf *ncd-shared*) n) :reader ncd-all)
+           (own :initform (* n n) :reader ncd-own)))
+        (let ((o (make-instance 'ncd-counts))) (list (ncd-all o) (ncd-own o))))
+      (print (list (ncd-define 3) (ncd-define 4) *ncd-shared*))
+      (let ((k 5))
+        (flet ((tag (o s) (format s "<~A ~A>" k (ncd-s-b o))))
+          (defstruct (ncd-s (:constructor ncd-boa (a &optional (b (list a k) given) &aux (d (list b given))))
+                            (:constructor make-ncd-s) (:print-object tag))
+            a (b (incf k)) d (e k))))
+      (print (list (ncd-boa 1) (ncd-s-d (ncd-boa 1)) (make-ncd-s) (ncd-s-e (make-ncd-s :b 0)) (make-ncd-s :b 1)))
     expected: |
       (NIL NIL)
       ((0) 10 (1 20) NIL NCD-VALUED)
       (:BECAUSE (:BASE 10) (:EQL :NCD-TAG) :NO-METHOD :NOT-YET)
       ((:STRING "s") NCD-LATER)
+      (7 2 (7 1) 4 8 3 "5 of 8")
+      ((3 9) (3 16) 1)
+      (<6 (1 5)> ((1 5) NIL) <6 6> 6 <6 1>)
   - name: literal-forms-handed-to-eval-or-compile-are-compiled-ahead
     source: |
       ;; A literal form handed to eval that the compiled eval cannot run, and a literal

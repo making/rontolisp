@@ -1113,6 +1113,12 @@ public final class ClojureLowering {
 	boolean usedClassChains;
 
 	/**
+	 * Whether this lowering defined the function answering the thread's bindings as a
+	 * frame ({@code ClojureStateLowering.threadBindingFrame}).
+	 */
+	boolean frameCaptureDefined;
+
+	/**
 	 * Whether {@code Object} is spelled, or a hierarchy reader can meet a class keyword:
 	 * every class {@code class} may answer gets its row ({@link #pendingClassRows}), the
 	 * core kinds and the program's types too.
@@ -3487,12 +3493,19 @@ public final class ClojureLowering {
 	 * @param spelling the class as written
 	 */
 	void loadLangClass(String spelling) {
-		if (this.topLevelDepth == 0
-				|| !ClojureLangClasses.isLangClass(ClojureNamespaceLowering.resolveClass(this, spelling))) {
-			return;
+		if (ClojureLangClasses.isLangClass(ClojureNamespaceLowering.resolveClass(this, spelling))) {
+			loadLangNamespace();
 		}
+	}
+
+	/**
+	 * Loads the shipped namespace of the {@code clojure.lang} classes and statics this
+	 * front end defines as Clojure source ({@link ClojureLangClasses}) where a top-level
+	 * datum first reaches one. Nothing once it is loaded or loading.
+	 */
+	void loadLangNamespace() {
 		String ns = ClojureLangClasses.NAMESPACE;
-		if (!this.loadedNamespaces.contains(ns) && !this.loadingNamespaces.contains(ns)) {
+		if (this.topLevelDepth > 0 && !this.loadedNamespaces.contains(ns) && !this.loadingNamespaces.contains(ns)) {
 			ClojureNamespaceLowering.preload(this, ns);
 		}
 	}
@@ -4027,9 +4040,19 @@ public final class ClojureLowering {
 	 * @return its lowered form
 	 */
 	LispVal lowerDetached(LispVal datum) {
+		return detached(() -> lower(datum));
+	}
+
+	/**
+	 * What a lowering builds from a clean cursor, in the current namespace: no local,
+	 * recur target or {@code try} of the form being lowered reaches it.
+	 * @param build the lowering
+	 * @return what it built
+	 */
+	LispVal detached(Supplier<LispVal> build) {
 		Cursor outer = cleanCursor();
 		try {
-			return lower(datum);
+			return build.get();
 		}
 		finally {
 			restoreCursor(outer);
@@ -6398,7 +6421,7 @@ public final class ClojureLowering {
 			case "not" -> sharedValue("not", ClojureFnLowering.notValue(this));
 			case "EMPTY-NODE" -> ClojureSeqLowering.emptyNodeValue();
 			case "eval" -> ClojureMacroLowering.evalValue();
-			case "gensym" -> ClojureMacroLowering.gensymValue();
+			case "gensym" -> ClojureMacroLowering.gensymValue(this);
 			case "resolve" -> ClojureVarLowering.resolveValue();
 			case "ns-resolve" -> ClojureVarLowering.nsResolveValue();
 			case "macroexpand-1" -> ClojureMacroLowering.macroexpandValue(this, ClojureMacroLowering.MACROEXPAND_1);
@@ -6619,7 +6642,8 @@ public final class ClojureLowering {
 	}
 
 	LispVal bodyOf(List<LispVal> body) {
-		List<LispVal> forms = ClojureStateLowering.pairThreadBindings(this, body);
+		List<LispVal> forms = ClojureStateLowering.frameThreadBindings(this,
+				ClojureStateLowering.pairThreadBindings(this, body));
 		if (forms.isEmpty()) {
 			return NIL_CONST;
 		}
@@ -7151,6 +7175,13 @@ public final class ClojureLowering {
 	 */
 	public static List<LispVal> macroTimeRuntimeForms() {
 		ClojureLowering ctx = new ClojureLowering();
+		// a helper's multimethod dispatches on what class answers and its isa? asks
+		// of a class (tools.analyzer's -analyze-form keys a seq by ISeq): every row
+		// class may answer, walked as the host walks a class object
+		ctx.usedClassChains = true;
+		ctx.allClassRows = true;
+		ctx.classObjects = true;
+		ctx.hostClassWalk = true;
 		List<LispVal> forms = new ArrayList<>(ClojureStateLowering.stmRuntime());
 		forms.addAll(ClojureStateLowering.exInfoRuntime(ctx));
 		forms.addAll(ClojureFnLowering.sharedValueRuntime());

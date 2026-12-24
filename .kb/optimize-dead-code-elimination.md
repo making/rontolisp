@@ -1947,10 +1947,8 @@ they move over changes.
 - Left on spring-boot-webmvc's Worker, which had 1,282 such pairs and has 2: 2,520 stores of one
   load whose Q takes more from under the value than pushes put there (10 KB), 2,656 with a call or
   the like in X (10.6: where most calls of a function want its parameters in another order, below,
-  "What every call of a function does"), 2,131 loaded in another frame (8.5). Not made: a value the
-  `block`, `if` or `try_table` behind it takes as its parameter: behind that pass 1,062 B at most, 744
-  of rest-controller's, less a type for each of 12 kinds and the second byte of an index over 63.
-  Under 50 sites end in an operator whose operands may change places.
+  "What every call of a function does"), 2,131 loaded in another frame (8.5; below, "A value a frame
+  takes"). Under 50 sites end in an operator whose operands may change places.
 
 It runs in front of the single-call-site move, whose budgets a shorter body meets, and over what the
 move leaves: in every round of the ends (above), and at the default level behind `WasmLocalCopies`
@@ -2030,7 +2028,9 @@ type the module does not have; rounds until none is. What the source does not sa
   Worker is 714 B larger, hello-servlet's 22 smaller. In both places 214 and 0 smaller: not made.
 - **Its CPU** on spring-boot-webmvc's Worker, warm on a JVM: 9 s of the build's 990 (the ends 0.7).
   A round looks only at the functions a body or a call of which changed, and the last at all: 16 s
-  looking at all in each.
+  looking at all in each. The orders of a round are weighed one by one and made together, one the
+  bodies refused not again at the same cost: 30 s of CPU for 77 on the ci-spec corpus at `size`, whose
+  bodies are long, 121 B larger there; nothing on the Worker's.
 
 What each is worth, bytes the Worker grows by without it (2026-12-24):
 
@@ -2058,6 +2058,25 @@ and the Workers answer as before):
 | its component | 10,899,792 / 1,846,374 | 10,773,795 / 1,838,935 |
 
 Pins: `WasmCallSitesTest`, `WasmTreeShakerCorpusTest`.
+
+### A value a frame takes (every level)
+`am.ik.wasm.WasmFrameParams.enter`, in `shakeCore` behind what every call of a function does: a
+`local.set` in front of a `block`, `if` or `try_table`, nothing between naming the local, going on
+elsewhere or throwing to a handler, stands in the frame's arms instead, the value the frame's
+parameter. `WasmLocalSink` and `WasmFrameEnds` leave it on the operand stack then where an arm loads it
+first, and drop it where one never does. Made where the body is shorter by it; a type the module does
+not have where its frames save more than its 4 to 6 bytes.
+
+- 2026-12-24, raw / gzip -9: hello-servlet's Worker -166 / -7 B (0.10 % raw, 58 frames), hello-mvcfn
+  `-Pspring`'s -387 / +68 (0.06, 132), rest-controller's -935 / +21 (0.07, 315), its component -951 /
+  -7, spring-boot-webmvc's -1,526 / +167 (0.05, 556), its component -1,524 / +474, the ci-spec corpus
+  -6,838 / -678, at `size` -2,406 / -146, its component -6,732 / +1,246; the corpus and the Workers
+  answer as before. Two to four types a module, 65 to 70 % of the frames `eqref -> eqref`.
+- An `if` with no `else` takes one that drops the value: 2 of the 4 bytes.
+- Not made: a loop's (a branch to it would have to bring one), a second one, one under values the
+  code between pushes (135 B of spring-boot-webmvc's), one a condition loads too.
+
+Pins: `WasmFrameEndsTest#params`, `WasmTreeShakerCorpusTest`.
 
 ### The arms of a dispatch, a table of functions (`--optimize=size`)
 `am.ik.wasm.WasmTabledArms.table`, in `shakeCore` at the size levels, behind

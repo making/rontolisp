@@ -138,7 +138,7 @@ final class WasmBodyTree {
 		/** The opcode that opens it, 0 for the function's. */
 		final int op;
 
-		final List<ValType> params;
+		List<ValType> params;
 
 		List<ValType> results;
 
@@ -182,6 +182,18 @@ final class WasmBodyTree {
 			Frame frame = new Frame(op, List.of(), results);
 			frame.body.addAll(body);
 			return new Node(new Instr(op, -1, 0), null, frame, NOWHERE);
+		}
+
+		/**
+		 * Has it take values, of the operand stack where it begins.
+		 * @param types the values' types
+		 * @param type the index of the type of its parameters and results
+		 */
+		void takes(List<ValType> types, int type) {
+			ByteArrayOutputStream index = new UnsynchronizedByteArrayOutputStream();
+			WasmSections.writeS(index, type);
+			this.params = types;
+			this.type = index.toByteArray();
 		}
 
 		/** Gives it other results, and no parameters. */

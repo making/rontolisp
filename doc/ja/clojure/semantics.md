@@ -244,9 +244,12 @@ expander 適用へ渡り、答えは datum に decode されて他のフォー�
 そのため、すべてのバックエンドも、マクロ呼び出しに対するインタプリタ自身の `eval`
 も、展開後のコードを実行します。パラメータには未評価フォームが束縛され（`&` rest、
 destructuring、複数アリティは `defn` と同様。docstring と attr map は読み飛ばし）。
-本体の `&form` は呼び出しそのもの、`&env` は呼び出し位置のローカルを各シンボルからそれ自身へ
-写すマップです（ローカルがなければ oracle と同じく nil。oracle の値はコンパイラの
-`LocalBinding`）。実行時の `macroexpand` は `&form` を束縛し、`&env` は nil のままです。
+本体の `&form` は呼び出しそのもの、`&env` は呼び出し位置のローカルを各シンボルからその
+ローカル束縛へ写すマップです（ローカルがなければ oracle と同じく nil）。ローカル束縛は、
+コンパイラの `LocalBinding` と同じく `.sym`、`.tag`、`.hasJavaClass`、`.getJavaClass` に
+答えます。クラスは、ヒントが名指すクラスか、`let` が束縛したコンストラクタ呼び出しのクラス
+です。oracle のコンパイラは、リテラルとタグ付きの呼び出しからもクラスを推論します。
+実行時の `macroexpand` は `&form` を束縛し、`&env` は nil のままです。
 本体が呼ぶ `macroexpand-1`、`macroexpand`、`clojure.walk/macroexpand-all` は、oracle と同じく
 これらのローカルを、展開するマクロの `&env` として渡し、先頭がそのどれかを指す呼び出しは
 書かれたまま残します。本体が見えるのは核の built-in、`clojure.lisp`
