@@ -252,7 +252,7 @@ final class ClojureSeqLowering {
 							ClojureLowerUtil.list(key, keyForm))),
 				ClojureLowerUtil.list(ClojureLowerUtil.sym("gethash"),
 						ClojureCollectionLowering.lookupKey(key, ClojureCollectionLowering.setInner(set),
-								ClojureCollectionLowering.isScalarKeyForm(keyForm)),
+								ClojureCollectionLowering.KeyKind.of(keyForm)),
 						ClojureCollectionLowering.setInner(set), dflt));
 	}
 

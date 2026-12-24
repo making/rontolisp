@@ -113,6 +113,17 @@ class ClojureArmsTest {
 				ClojureArms.Family.UNBOUND))
 			.isInstanceOf(IllegalStateException.class)
 			.hasMessageContaining("unbound-root test where it cannot fold");
+		// a var's own class arm goes from a program making no var: #'x, a dynamic var's
+		// site, a with-local-vars cell and intern make one
+		List<LispVal> vars = read(
+				"(cond ((rontolisp::%clojure-var-value-p x) (rontolisp::%clojure-var-class)) ((consp x) :list))");
+		assertThat(ClojureArms.strip(vars, ClojureArms.Family.VAR).stream().map(LispVal::print))
+			.containsExactly("(COND ((CONSP X) :LIST))");
+		for (String producer : List.of("(rontolisp::%clojure-var \"user/x\" (lambda () x) nil)",
+				"(rontolisp::%clojure-var-dynamic n g m d)", "(rontolisp::%clojure-local-var \"user/x\" box)",
+				"(rontolisp::%clojure-intern ns 'x)", "#'rontolisp::%clojure-intern-v")) {
+			assertThat(ClojureArms.scan(read(producer), ClojureArms.Family.VAR).builds()).as(producer).isTrue();
+		}
 	}
 
 	@Test
@@ -642,16 +653,18 @@ class ClojureArmsTest {
 		List<LispVal> flagged = read("(let* ((rontolisp::%clojure-print-meta t)) (f))");
 		assertThat(ClojureArms.scan(flagged, ClojureArms.Family.PRINT_META).builds()).isTrue();
 		assertThat(ClojureArms.scan(flagged, ClojureArms.Family.PRINT_FLAGS).builds()).isFalse();
-		// a symbol carrying metadata: symbol?'s disjunct, class's clause and case's view
-		// go from a program making none; a quote, template or macro argument of ^m sym,
-		// with-meta, vary-meta and a read make one
+		// a symbol carrying metadata: symbol?'s disjunct, class's clause, case's view and
+		// a symbol key's view of the key its table holds go from a program making none; a
+		// quote, template or macro argument of ^m sym, with-meta, vary-meta and a read
+		// make one
 		List<LispVal> symbols = read("(or (and (symbolp v) (not (null v))) (rontolisp::%clojure-meta-symbol-p v))"
 				+ " (cond ((symbolp c) :s) ((rontolisp::%clojure-meta-symbol-p c) :s) (t c))"
-				+ " (let ((k (rontolisp::%clojure-symbol-bare (f)))) (if (eq k 'x) 1 2))");
+				+ " (let ((k (rontolisp::%clojure-symbol-bare (f)))) (if (eq k 'x) 1 2))"
+				+ " (gethash (rontolisp::%clojure-symbol-key 'a (cadr s)) (cadr s))");
 		assertThat(ClojureArms.scan(symbols, ClojureArms.Family.SYMBOL_META).strips()).isTrue();
 		assertThat(ClojureArms.strip(symbols, ClojureArms.Family.SYMBOL_META).stream().map(LispVal::print))
 			.containsExactly("(AND (SYMBOLP V) (NOT (NULL V)))", "(COND ((SYMBOLP C) :S) (T C))",
-					"(LET ((K (F))) (IF (EQ K 'X) 1 2))");
+					"(LET ((K (F))) (IF (EQ K 'X) 1 2))", "(GETHASH 'A (CADR S))");
 		for (String producer : List.of("(rontolisp::%clojure-symbol-with-meta 'x m)",
 				"(rontolisp::%clojure-with-meta x m)", "(function rontolisp::%clojure-vary-meta-v)",
 				"(rontolisp::%clojure-read-string s ctx)")) {

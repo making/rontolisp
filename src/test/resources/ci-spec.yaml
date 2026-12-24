@@ -15146,7 +15146,13 @@ cases:
       (print (uiop:with-input (s "ab") (read-char s)))
       (uiop:copy-file "ucont.txt" "ucont-copy.txt")
       (uiop:with-input-file (in "ucont-copy.txt") (print (uiop:slurp-stream-string in)))
-      (print (uiop:safe-read-from-string "(+ 1 2)"))
+      ;; Every value of read-from-string, over all of its arguments.
+      (print (list (multiple-value-list (uiop:safe-read-from-string "(+ 1 2) x"))
+                   (multiple-value-list (uiop:safe-read-from-string "xx(+ 1 2)" :start 2))
+                   (multiple-value-list (uiop:safe-read-from-string "(+ 1 2)xx" :end 7))
+                   (multiple-value-list (uiop:safe-read-from-string "1 b" :preserve-whitespace t))
+                   (multiple-value-list (uiop:safe-read-from-string "" :eof-error-p nil :eof-value :eof))
+                   (handler-case (uiop:safe-read-from-string 42) (type-error () :type-error))))
       (print (uiop:eval-input "(+ 1 2) (* 3 4)"))
       (print (uiop:eval-thunk "(+ 1 2)"))
       (print (uiop:standard-eval-thunk "(+ 1 2)"))
@@ -15160,6 +15166,17 @@ cases:
       (uiop:with-input-file (in "ucont-out.txt")
         (print (uiop:file-stream-p in))
         (print (uiop:file-or-synonym-stream-p in)))
+      ;; An exit out of a macro's body, which its expansion makes a function, leaves the
+      ;; block or the tagbody around the macro.
+      (defun ucont-exit (xs)
+        (dolist (x xs :none)
+          (uiop:with-input (s "abc") (when (eql x 2) (return (read-char s))))))
+      (print (list (ucont-exit '(1 2)) (ucont-exit '(1))))
+      (print (multiple-value-list
+              (block b (uiop:with-safe-io-syntax () (return-from b (floor 7 2))) :after)))
+      (print (let ((n 0))
+               (tagbody again (incf n) (uiop:with-null-input (s) (when (< n 3) (go again))))
+               n))
       (uiop:finish-outputs)
     expected: |
       ("hello" "world")
@@ -15174,7 +15191,7 @@ cases:
       "hello
       world
       "
-      (+ 1 2)
+      (((+ 1 2) 8) ((+ 1 2) 9) ((+ 1 2) 7) (1 1) (:EOF 0) :TYPE-ERROR)
       12
       3
       3
@@ -15182,6 +15199,9 @@ cases:
       "q"
       T
       T
+      (#\a :NONE)
+      (3 1)
+      3
   - name: uiop-temporary-files-staging-and-null-streams
     sbcl: 'harness: SBCL''s *default-pathname-defaults* is #P"" under the driver, so uiop temp files fail'
     # The temporary-file / staging / null-stream half of uiop/stream --
@@ -15194,9 +15214,21 @@ cases:
       (print (let ((p (uiop:with-temporary-file (:stream s :pathname p :directory "" :keep t)
                           (write-string "kept" s) p)))
               (and (probe-file p) t)))
-      (print (let ((p (uiop:with-temporary-file (:stream s :pathname p :directory "" :direction ':output)
-                          (write-string "gone" s) p)))
-              (and (probe-file p) t)))
+      ;; Every value of the body is the call's, and so is an exit's.
+      (print (multiple-value-bind (p n)
+                 (uiop:with-temporary-file (:stream s :pathname p :directory "" :direction ':output)
+                   (write-string "gone" s)
+                   (values p 2))
+               (list n (and (probe-file p) t))))
+      (print (multiple-value-bind (p there)
+                 (uiop:call-with-temporary-file (lambda (p) (values p (and (probe-file p) t)))
+                                                :want-stream-p nil :directory "")
+               (list there (and (probe-file p) t))))
+      (print (multiple-value-list
+              (block b
+                (uiop:with-temporary-file (:pathname p :directory "")
+                  (when p (return-from b (floor 7 2))))
+                :after)))
       (let* ((p "u360staged.txt")
              (tp (uiop:tmpize-pathname p)))
         (print (subseq (pathname-name tp) 0 10))
@@ -15211,7 +15243,9 @@ cases:
       (print (uiop:null-device-pathname))
     expected: |
       T
-      NIL
+      (2 NIL)
+      (T NIL)
+      (3 1)
       "u360staged"
       "txt"
       "hello"
@@ -20757,6 +20791,24 @@ cases:
         (finish-output gow-s)
         (clear-output gow-s)
         (print (slot-value gow-s 'gow-acc)))
+      ; So do the writes no source spells: the text around the body of
+      ; print-unreadable-object, a formatter's, the one print-object's system
+      ; method makes, warn's report as a function value, and time's.
+      (defclass gow-thing () ())
+      (let ((gow-s (make-instance 'gow-col)))
+        (print-unreadable-object ((make-instance 'gow-thing) gow-s :type t) (princ "b" gow-s))
+        (print-unreadable-object (12 gow-s) (princ "c" gow-s))
+        (let ((*standard-output* gow-s))
+          (print-unreadable-object ((make-instance 'gow-thing) nil :type t))
+          (print-unreadable-object (12 t))
+          (terpri t))
+        (print (funcall (formatter " ~a ~s ") gow-s 'a "x" 'left) gow-s)
+        (print-object 'abc gow-s)
+        (let ((*error-output* gow-s)) (funcall #'warn "w~a" 1))
+        (print (slot-value gow-s 'gow-acc)))
+      (let ((gow-s (make-instance 'gow-col)))
+        (print (list (let ((*standard-output* gow-s)) (time (+ 1 2)))
+                     (search "Elapsed" (slot-value gow-s 'gow-acc)))))
       ; A broadcast stream is prelude Lisp over the same protocol, so it gained
       ; the line operators for free, and fresh-line on one asks its component.
       (print (with-output-to-string (gow-o)
@@ -20773,6 +20825,11 @@ cases:
       l
       7
       f1"
+      #<>
+      "#<GOW-THING b>#<c>#<GOW-THING> A \"x\" (LEFT)
+      ABCWARNING: w1
+      "
+      (3 2)
       "a
       b
       :C
@@ -22308,6 +22365,51 @@ cases:
                (setf (char c 4) #\語)
                (list c s (length c) (string= c s) (char-code (char c 2))
                      (position #\t c :from-end t))))
+      ;; A vector with storage of its own -- make-string here, as make-array of
+      ;; characters and a building coerce make it -- is read whole, written by each
+      ;; store and read whole again: a later reading answers what the stores left.
+      ;; The compiled wasm backends leave it a string in string form behind the
+      ;; first whole reading and make the vector again at the store.
+      (defmacro %sid-after (&body body)
+        `(let* ((s (replace (make-string 6) "abcdef")) (a s) (whole (string= s "abcdef")))
+           (list whole (progn ,@body) s (eq s a) (equal s a) (simple-string-p s))))
+      (print (list (%sid-after (setf (char s 0) #\X)) (%sid-after (setf (aref s 2) #\X))
+                   (%sid-after (setf (elt s 3) #\X)) (%sid-after (setf (row-major-aref s 4) #\X))))
+      (print (list (%sid-after (replace s "12" :start1 3)) (%sid-after (fill s #\- :start 4))
+                   (%sid-after (nstring-upcase s)) (%sid-after (sort s #'char>))))
+      (print (list (%sid-after (nreverse s)) (%sid-after (map-into s #'char-upcase s))
+                   (%sid-after (setf (subseq s 0 2) "ZZ"))
+                   (%sid-after (char-code (setf (char s 2) #\日)))))
+      (print (%sid-after (with-input-from-string (in "123456789")
+                           (read-sequence s in :start 1 :end 4))))
+      ;; A store between two whole readings, each time: an element read sees it too.
+      (print (let ((buf (make-string 8 :initial-element #\a)) (hits 0))
+               (dotimes (i 8)
+                 (setf (char buf i) #\b)
+                 (when (string= buf "bbbbaaaa") (setq hits (+ hits 1)))
+                 (when (char= (aref buf i) #\b) (setq hits (+ hits 100))))
+               (list buf hits (length buf))))
+      ;; Its shape is a simple string's before the reading, behind it and behind a store.
+      (print (let ((s (replace (make-string 3) "abc")))
+               (list (%sid-shape s) (string= s "abc") (%sid-shape s)
+                     (progn (setf (char s 1) #\-) (%sid-shape s)) s)))
+      ;; A view of it writes through to it and reads its stores, read whole or not.
+      (print (let* ((s (replace (make-string 6) "abcdef"))
+                    (v (make-array 3 :element-type 'character :displaced-to s
+                                     :displaced-index-offset 2)))
+               (list (string= s "abcdef") (eq (array-displacement v) s)
+                     (progn (setf (char v 0) #\C) (copy-seq s))
+                     (progn (setf (char s 3) #\D) (copy-seq v))
+                     (string= v "CDe") (eq (array-displacement v) s))))
+      ;; A fill pointer or the adjustable flag keeps the vector as it is: the slots
+      ;; past the fill pointer are read, and the flag answered, after a whole reading.
+      (print (let ((fp (make-array 6 :element-type 'character :fill-pointer 3
+                                     :initial-contents "abcdef"))
+                   (adj (make-array 3 :element-type 'character :adjustable t
+                                      :initial-contents "abc")))
+               (list (string= fp "abc") (progn (vector-push #\X fp) (copy-seq fp)) (aref fp 4)
+                     (string= adj "abc") (adjustable-array-p adj)
+                     (let ((a2 (adjust-array adj 5 :initial-element #\z))) (list a2 (eq a2 adj))))))
     expected: |
       ("Xbcdef" "Xbcdef")
       ("Zello" "Zello")
@@ -22344,6 +22446,14 @@ cases:
       (T "hello World" "WorlD" T T)
       ("ABC" "ABCzz" NIL CHARACTER)
       ("日x語t語xt" "日本語text" 7 NIL 35486 6)
+      ((T #\X "Xbcdef" T T T) (T #\X "abXdef" T T T) (T #\X "abcXef" T T T) (T #\X "abcdXf" T T T))
+      ((T "abc12f" "abc12f" T T T) (T "abcd--" "abcd--" T T T) (T "ABCDEF" "ABCDEF" T T T) (T "fedcba" "fedcba" T T T))
+      ((T "fedcba" "fedcba" T T T) (T "ABCDEF" "ABCDEF" T T T) (T "ZZ" "ZZcdef" T T T) (T 26085 "ab日def" T T T))
+      (T 4 "a123ef" T T T)
+      ("bbbbbbbb" 801 8)
+      ((T NIL NIL (NIL 0) (3)) T (T NIL NIL (NIL 0) (3)) (T NIL NIL (NIL 0) (3)) "a-c")
+      (T T "abCdef" "CDe" T T)
+      (T "abcX" #\e T T ("abczz" T))
   - name: string-case-ops-full-unicode
     source: |
       ;; string-upcase / string-downcase / string-capitalize are defined by CLHS
@@ -33424,10 +33534,20 @@ cases:
   - name: getf
     source: |
       (print (getf '(:a 1 :b 2) :b)) (print (getf '(:a 1) :x)) (print (funcall #'getf '(:x 10 :y 20) :y))
+      ;; The first key that is the indicator, never a value.
+      (print (list (getf '(nil 7) nil 'd) (getf '(:a :b :b 2) :b 'd) (getf '(:a 1 :a 2) :a 'd)
+                   (getf (list "a" 1) (copy-seq "a") 'd)))
+      ;; The list is read as far as the key it finds; a tail that is no list is a type-error.
+      (defun ci-getf-read (plist key)
+        (list (handler-case (getf plist key 'd) (type-error (e) (list 'type-error (type-error-datum e))))
+              (handler-case (funcall #'getf plist key 'd) (type-error () 'type-error))))
+      (print (append (ci-getf-read '(:a 1 . :b) :a) (ci-getf-read '(:a 1 . :b) :b) (ci-getf-read 5 :a)))
     expected: |
       2
       NIL
       20
+      (7 2 1 D)
+      (1 1 (TYPE-ERROR :B) TYPE-ERROR (TYPE-ERROR 5) TYPE-ERROR)
   - name: remove-duplicates
     source: |
       (print (remove-duplicates '(1 2 1 3))) (print (remove-duplicates '(1 2 3))) (print (funcall #'remove-duplicates '(a b a a c)))
@@ -35797,6 +35917,14 @@ cases:
       (terpri)
       (let ((n 0)) (getf '(:a 1) :b (setq n 1)) (princ n))
       (terpri)
+      ;; A (return) in an argument leaves the program's block.
+      (princ (block nil (list (getf '(:a 1) :b (return :left)))))
+      (terpri)
+      ;; As a place: its subforms once and in order, the default too, then the value.
+      (let ((i 0) (v (vector nil (list :a 1))))
+        (setf (getf (aref v (incf i)) :b (incf i)) (incf i 10))
+        (princ (list i v)))
+      (terpri)
       (princ (rassoc-if #'consp '((1 . 2) (3 4 . 5))))
       (terpri)
       (princ (funcall #'rassoc-if #'consp '((1 . 2) (3 4 . 5))))
@@ -35808,6 +35936,8 @@ cases:
       NONE
       1
       1
+      LEFT
+      (12 #(NIL (B 12 A 1)))
       (3 4 . 5)
       (3 4 . 5)
   - name: string-trim-list-character-bag
@@ -42177,6 +42307,67 @@ standalone:
       ((K 1) INTEGER)
       ("a" "b")
       2
+  - name: eval-of-a-stream-operator-reaches-a-gray-stream
+    source: |
+      ;; Standalone: the corpus names every operator as a value, which routes them all, and
+      ;; defines a close method.
+      (defclass egs-out (rontolisp:fundamental-character-output-stream) ((egs-log :initform "")))
+      (defmethod rontolisp:stream-write-string ((s egs-out) text &optional start end)
+        (setf (slot-value s 'egs-log)
+              (concatenate 'string (slot-value s 'egs-log) (subseq text start end)))
+        text)
+      (defclass egs-in (rontolisp:fundamental-character-input-stream)
+        ((egs-chars :initform (coerce (format nil "ab cd~%efg") 'list))))
+      (defmethod rontolisp:stream-read-char ((s egs-in))
+        (or (pop (slot-value s 'egs-chars)) :eof))
+      (defvar *egs* nil)
+      (dolist (form '((print-unreadable-object (1 *egs*) (princ "b" *egs*))
+                      (print-unreadable-object ((make-instance 'egs-in) *egs* :type t) (princ 5 *egs*))
+                      (princ "a" *egs*) (prin1 "a" *egs*) (print 5 *egs*) (write 5 :stream *egs*)
+                      (write-char #\a *egs*) (write-string "abc" *egs*)
+                      (write-string "abc" *egs* :start 1) (write-line "abc" *egs* :end 1)
+                      (write-sequence "abc" *egs* :start 2) (terpri *egs*)
+                      (format *egs* "~a" 5) (funcall (formatter "~a") *egs* 5) (print-object 5 *egs*)
+                      (let ((*standard-output* *egs*))
+                        (prin1 5) (format t "~a" 6) (print-unreadable-object (1 nil)) (write-line "x"))
+                      (let ((*error-output* *egs*)) (warn "w~a" 1))
+                      (with-open-stream (s *egs*) (prin1 5 s))
+                      (close *egs*)))
+        (setq *egs* (make-instance 'egs-out))
+        (print (list (car form) (eval form) (slot-value *egs* 'egs-log))))
+      (setq *egs* (make-instance 'egs-in))
+      (print (eval '(list (read-char *egs*) (peek-char nil *egs*) (read-char-no-hang *egs*)
+                          (unread-char #\b *egs*) (read-char *egs*) (peek-char t *egs*) (read-line *egs*)
+                          (let ((b (make-string 2))) (list (read-sequence b *egs*) b))
+                          (read-char *egs* nil :eof) (read-char *egs* nil :eof))))
+      (print (eval '(let ((*standard-input* (make-instance 'egs-in))) (list (read-char) (read-line)))))
+    stdout: |
+      (PRINT-UNREADABLE-OBJECT NIL "#<b>")
+      (PRINT-UNREADABLE-OBJECT NIL "#<EGS-IN 5>")
+      (PRINC "a" "a")
+      (PRIN1 "a" "\"a\"")
+      (PRINT 5 "5
+      ")
+      (WRITE 5 "5")
+      (WRITE-CHAR #\a "a")
+      (WRITE-STRING "abc" "abc")
+      (WRITE-STRING "abc" "bc")
+      (WRITE-LINE "abc" "a
+      ")
+      (WRITE-SEQUENCE "abc" "c")
+      (TERPRI NIL "
+      ")
+      (FORMAT NIL "5")
+      (FUNCALL NIL "5")
+      (PRINT-OBJECT 5 "5")
+      (LET "x" "56#<>x
+      ")
+      (LET NIL "WARNING: w1
+      ")
+      (WITH-OPEN-STREAM 5 "5")
+      (CLOSE T "")
+      (#\a #\b #\b NIL #\b #\c "cd" (2 "ef") #\g :EOF)
+      (#\a "b cd")
   - name: a-standard-condition-a-program-signals-reports-with-no-control
     source: |
       ;; Standalone: the corpus's computed datums turn off the narrowing that decides,
@@ -42226,6 +42417,10 @@ standalone:
       (print (handler-case (open-stream-p (make-cin-t)) (type-error () :type-error)))
       (print (close (make-synonym-stream '*standard-output*)))
       (print (close (make-string-output-stream)))
+      ;; As a function value too.
+      (print (list (funcall #'close (make-instance 'cin-s)) (mapcar 'close (list (make-instance 'cin-s)))
+                   (funcall #'close (make-instance 'cin-s) :abort t)
+                   (handler-case (funcall #'close (make-instance 'cin-o)) (type-error () :type-error))))
     stdout: |
       (T T)
       :TYPE-ERROR
@@ -42233,6 +42428,7 @@ standalone:
       :TYPE-ERROR
       T
       T
+      (T (T) T :TYPE-ERROR)
   - name: stream-operators-refuse-a-non-stream-in-a-program-with-no-stream
     source: |
       ;; Standalone: no stream can be built here, so no stream value, no Gray dispatch and no
@@ -44373,12 +44569,21 @@ standalone:
         (write-char #\z e)
         (print (fresh-line e))
         (force-output e))
+      ;; Standard output, as a function value's t names it, is the variable's value.
+      (print (with-output-to-string (*standard-output*)
+               (princ "flo-1")
+               (funcall #'format t "~&~a" "flo-2")
+               (apply 'format (list t "~a" 3))
+               (eval '(format t "~&flo-~a" 4))))
     stdout: |
       NIL
       T
       NIL
       NIL
       T
+      "flo-1
+      flo-23
+      flo-4"
     stderr: |
       fle-1
       fle-2

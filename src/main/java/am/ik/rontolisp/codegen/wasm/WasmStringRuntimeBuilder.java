@@ -1370,6 +1370,20 @@ final class WasmStringRuntimeBuilder {
 	 * plus the two surrounding quotes); the actual byte length is passed to
 	 * {@code _str_fresh}. Where pairs are joined, a low surrogate after a high one is the
 	 * character the pair spells ({@link #emitPairJoin}).
+	 *
+	 * <p>
+	 * <b>A simple vector is rendered once.</b> One with storage of its own, no fill
+	 * pointer and no adjustable flag is left a string in STRING FORM around what was
+	 * rendered: its data slot the string, its offset word 0, its cell's storage and meta
+	 * fields null. Every later whole-string reader then answers that string, and the
+	 * first store makes the character vector again, in place and with the cell's fields
+	 * ({@link WasmArrayRuntimeBuilder#buildArrSetBody}). Its elements are exactly the
+	 * string's characters, so nothing reads differently: a vector with a fill pointer has
+	 * slots past it that the string would not hold, the flag slot of a string in string
+	 * form says something else ({@code _view_target}), and where pairs are joined the
+	 * string may hold fewer characters than the vector has elements -- those three keep
+	 * rendering. Nothing holds the storage across a call that can reach here: an access
+	 * reads the cell's field, or the header, where it uses it.
 	 * @param pairsJoined whether the halves of a pair are joined
 	 * @return the function body (signature {@code ((ref null eq))->(ref null eq)},
 	 * TYPE_CALLABLE_BASE + 0)
@@ -1377,14 +1391,19 @@ final class WasmStringRuntimeBuilder {
 	static byte[] buildCharvecToStrBody(boolean pairsJoined) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
-		// params: v = 0. locals: header = 1, meta = 2, data = 3 (ref null eq);
-		// n = 4, start = 5, i = 6, cur = 7, code = 8 (i32).
-		w.write(2);
+		int cons = WasmLispCompiler.TYPE_CONS;
+		// params: v = 0. locals: header = 1, rest = 2 -- its (meta . data) --, meta = 3
+		// (ref null cons); data = 4, fp = 5, str = 6 (ref null eq); n = 7, start = 8,
+		// i = 9, cur = 10, code = 11 (i32).
+		w.write(3);
+		w.write(3);
+		w.writeRefType(true, cons);
 		w.write(3);
 		w.writeRefType(true, Type.EQ.code());
 		w.write(5);
 		w.write(Type.I32);
-		int v = 0, header = 1, meta = 2, data = 3, n = 4, start = 5, i = 6, cur = 7, code = 8;
+		int v = 0, header = 1, rest = 2, meta = 3, data = 4, fp = 5, str = 6, n = 7, start = 8, i = 9, cur = 10,
+				code = 11;
 		// What every string consumer's entry runs, on a string nearly always: no
 		// character vector is anything but a cell.
 		get(w, v);
@@ -1406,51 +1425,48 @@ final class WasmStringRuntimeBuilder {
 		get(w, v);
 		w.write(Instruction.BR, 1);
 		w.write(Instruction.END);
-		// header = cell.field0, data = header.cdr.cdr, meta = header.cdr.car: every cast
-		// below is a fact _charvec_p just established.
+		// header = cell.field0, rest = header.cdr, data = rest.cdr: every cast below is
+		// a fact _charvec_p just established.
 		get(w, v);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
 		w.writeHeapType(WasmLispCompiler.TYPE_CELL);
 		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CELL);
 		w.writeUnsignedLeb128(0);
-		set(w, header);
-		emitConsField(w, header, 1);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(WasmLispCompiler.TYPE_CONS);
-		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
-		w.writeUnsignedLeb128(1);
-		set(w, data);
-		emitConsField(w, header, 1);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(WasmLispCompiler.TYPE_CONS);
-		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
-		w.writeUnsignedLeb128(0);
-		set(w, meta);
-		// A string in string form answers the string it holds: what a producer made and
-		// nothing has written since, read by every comparison, hash and print of it. No
-		// other header holds a string there (emitNewStringFormCell).
-		get(w, data);
+		castConsInto(w, header);
+		consField(w, 1);
+		castConsInto(w, rest);
+		consField(w, 1);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(data);
+		// A string in string form answers the string it holds: what a producer made, or
+		// what this function rendered, and nothing has written since, read by every
+		// comparison, hash and print of it. No other header holds a string there
+		// (emitNewStringFormCell).
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		w.writeHeapType(WasmLispCompiler.TYPE_STRING);
 		w.write(Instruction.IF, 0x40);
 		get(w, data);
 		w.write(Instruction.BR, 1);
 		w.write(Instruction.END);
-		// n = fill pointer (meta.car) when present, else dims[0]
-		emitConsField(w, meta, 0);
+		// meta = rest.car; n = its fill pointer (meta.car) when present, else dims[0]
+		get(w, rest);
+		consField(w, 0);
+		castConsInto(w, meta);
+		consField(w, 0);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(fp);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		w.writeHeapType(Type.I31.code());
 		w.write(Instruction.IF);
 		w.write(Type.I32);
-		emitConsField(w, meta, 0);
+		get(w, fp);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
 		w.writeHeapType(Type.I31.code());
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		w.write(Instruction.ELSE);
-		emitConsField(w, header, 0);
+		get(w, header);
+		consField(w, 0);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
 		w.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
 		i32(w, 0);
@@ -1461,22 +1477,18 @@ final class WasmStringRuntimeBuilder {
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		w.write(Instruction.END);
 		set(w, n);
-		// start = CAPTURE_FLAG ? CAPTURE_CUR : HEAP_PTR -- the transient assembly
+		// start = mem[CAPTURE_FLAG ? CAPTURE_CUR : HEAP_PTR] -- the transient assembly
 		// scratch. In capture mode the capture buffer's base IS HEAP_PTR, so the
 		// scratch sits at the capture cursor instead (still above every captured
 		// byte); _str_fresh copies the assembled bytes out before anything appends
 		// there, and neither pointer is advanced.
+		i32(w, WasmLispCompiler.CAPTURE_CUR_ADDR);
+		i32(w, WasmLispCompiler.HEAP_PTR_ADDR);
 		i32(w, WasmLispCompiler.CAPTURE_FLAG_ADDR);
 		w.write(Instruction.I32_LOAD, 0x02, 0x00);
-		w.write(Instruction.IF, 0x40);
-		i32(w, WasmLispCompiler.CAPTURE_CUR_ADDR);
+		w.write(Instruction.SELECT);
 		w.write(Instruction.I32_LOAD, 0x02, 0x00);
 		set(w, start);
-		w.write(Instruction.ELSE);
-		i32(w, WasmLispCompiler.HEAP_PTR_ADDR);
-		w.write(Instruction.I32_LOAD, 0x02, 0x00);
-		set(w, start);
-		w.write(Instruction.END);
 		// Ensure the whole output [start, start + n*4 + 2) fits before writing
 		// (worst case: every character encodes to 4 UTF-8 bytes).
 		WasmEmitHelper.emitGrowHeapTo(w, () -> {
@@ -1514,29 +1526,24 @@ final class WasmStringRuntimeBuilder {
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		w.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
 		w.write(Instruction.IF);
-		w.write(Type.I32);
+		w.writeRefType(true, Type.EQ.code());
 		get(w, data);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
 		w.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
 		get(w, i);
 		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET);
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(WasmLispCompiler.TYPE_CHAR);
-		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CHAR);
-		w.writeUnsignedLeb128(0);
 		w.write(Instruction.ELSE);
 		get(w, header);
 		get(w, i);
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_ARR_GET);
+		w.write(Instruction.END);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
 		w.writeHeapType(WasmLispCompiler.TYPE_CHAR);
 		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CHAR);
 		w.writeUnsignedLeb128(0);
-		w.write(Instruction.END);
 		set(w, code);
 		if (pairsJoined) {
 			emitPairJoin(w, code, cur, start);
@@ -1561,9 +1568,72 @@ final class WasmStringRuntimeBuilder {
 		get(w, start);
 		w.write(Instruction.I32_SUB);
 		WasmEmitHelper.emitStrFreshCall(w);
+		if (!pairsJoined) {
+			set(w, str);
+			// The vector is that string now, when it is simple: storage of its own,
+			// no fill pointer, no flag. The test of the storage is the outer one: a
+			// module that makes no array holds no buckets in a cons, and the type
+			// fold takes the whole arm.
+			get(w, data);
+			w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+			w.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
+			w.write(Instruction.IF, 0x40);
+			get(w, fp);
+			w.write(Instruction.REF_IS_NULL);
+			get(w, meta);
+			consField(w, 1);
+			castConsInto(w, header);
+			consField(w, 0);
+			w.write(Instruction.REF_IS_NULL);
+			w.write(Instruction.I32_AND);
+			w.write(Instruction.IF, 0x40);
+			// data slot = the string; the offset word 0 where the marker was
+			get(w, rest);
+			get(w, str);
+			w.write(Instruction.GC_PREFIX, Instruction.STRUCT_SET);
+			w.writeUnsignedLeb128(cons);
+			w.writeUnsignedLeb128(1);
+			get(w, header);
+			i32(w, 0);
+			w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
+			w.write(Instruction.GC_PREFIX, Instruction.STRUCT_SET);
+			w.writeUnsignedLeb128(cons);
+			w.writeUnsignedLeb128(1);
+			// the cell names no storage any more: null fields are always sound
+			for (int field : new int[] { WasmLispCompiler.CELL_STORAGE_FIELD, WasmLispCompiler.CELL_META_FIELD }) {
+				get(w, v);
+				w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+				w.writeHeapType(WasmLispCompiler.TYPE_CELL);
+				w.write(Instruction.REF_NULL);
+				w.writeHeapType(
+						field == WasmLispCompiler.CELL_STORAGE_FIELD ? WasmLispCompiler.TYPE_HASH_BUCKETS : cons);
+				w.write(Instruction.GC_PREFIX, Instruction.STRUCT_SET);
+				w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CELL);
+				w.writeUnsignedLeb128(field);
+			}
+			w.write(Instruction.END);
+			w.write(Instruction.END);
+			get(w, str);
+		}
 		w.write(Instruction.END); // result block
 		w.write(Instruction.END); // function
 		return body.toByteArray();
+	}
+
+	// The (ref null eq) on the stack cast to a cons, into a (ref null cons) local, and
+	// left on the stack.
+	private static void castConsInto(WasmWriter w, int local) {
+		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+		w.writeHeapType(WasmLispCompiler.TYPE_CONS);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(local);
+	}
+
+	// The field (0 = car, 1 = cdr) of the cons reference on the stack.
+	private static void consField(WasmWriter w, int field) {
+		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
+		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
+		w.writeUnsignedLeb128(field);
 	}
 
 	/**

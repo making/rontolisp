@@ -331,17 +331,16 @@ to each pair's car/cdr before the comparison), like `member`:
 
 Property lists (plists) -- flat lists of alternating indicator/value pairs
 like `(:a 1 :b 2)` -- are the keyword-based cousin of alists. `getf` reads the
-value for an indicator (two arguments only: no `&optional default`), the
-`remf` macro removes an indicator/value pair from a plist held in a variable
-or other `setf` place, and `&key` parameters in lambda lists are parsed from
-the same shape. `(setf (getf ...))` is not a supported place and there are no
-symbol plists (`get`/`symbol-plist`); to add or update an entry, rebuild the
-list, e.g. by prepending with `list*`:
+value for an indicator, with an optional default; `(setf (getf place indicator) value)`
+replaces it or adds the pair, and the `remf` macro removes one, the plist held in
+a variable or other `setf` place. `&key` parameters in lambda lists are parsed
+from the same shape, and a symbol has a plist of its own (`get`, `symbol-plist`):
 
 ```lisp
 (let ((p (list :a 1 :b 2)))
   (remf p :a)
-  (getf (list* :c 3 p) :c)) ; => 3
+  (setf (getf p :c) 3)
+  (list (getf p :c) (getf p :a 'none))) ; => (3 NONE)
 ```
 
 ## Arrays

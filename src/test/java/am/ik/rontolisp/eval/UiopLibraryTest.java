@@ -82,7 +82,7 @@ class UiopLibraryTest {
 	@Test
 	void withTemporaryFileSelectsWhatItsExpansionCalls() {
 		// The expansion runs inside the expression compilers, long after this pass, and
-		// reaches the prelude's %temp-file-name -- which calls these two. Neither name
+		// calls call-with-temporary-file, whose body names these three. No name of them
 		// occurs in the program, so only the surface-form rule can select them.
 		assertThat(splicedNames("(uiop:with-temporary-file (:pathname p) (print p))")).contains(
 				"UIOP/PATHNAME:ENSURE-DIRECTORY-PATHNAME", "UIOP/STREAM:DEFAULT-TEMPORARY-DIRECTORY",

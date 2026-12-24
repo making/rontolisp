@@ -2288,6 +2288,12 @@ public final class LispNames {
 	public static final String CHECK_STREAM_RUNTIME = "%CHECK-STREAM-RUNTIME";
 
 	/**
+	 * The shared {@code close} a wasm program of two sites or more calls,
+	 * {@code (%close-runtime stream)} ({@code LispMacroExpander.closeRuntimeWrapper}).
+	 */
+	public static final String CLOSE_RUNTIME = "%CLOSE-RUNTIME";
+
+	/**
 	 * {@code (%closed-stream-error stream)}: what {@link #CHECK_STREAM_RUNTIME} signals
 	 * on a closed stream, lowered like {@code %file-error}
 	 * ({@code LispMacroExpander.lowerClosedStreamError}). Only the helper spells it.
@@ -3436,6 +3442,15 @@ public final class LispNames {
 	 * {@code *error-output*} bound to a Gray instance.
 	 */
 	public static final String GRAY_WRITE_LINE_DISPATCH = "RONTOLISP::%GRAY-WRITE-LINE-DISPATCH";
+
+	/**
+	 * The Gray write-string dispatch helper ({@code gray.lisp}), as the compile paths
+	 * register it: what a form made after the Gray rewrite writes its text with when the
+	 * program carries it -- the expansion of {@code print-unreadable-object}, a
+	 * {@code formatter}'s function, {@code print-object}'s system method -- since no pass
+	 * is left to rewrite a {@code write-string} it would spell.
+	 */
+	public static final String GRAY_WRITE_STRING_DISPATCH = "RONTOLISP::%GRAY-WRITE-STRING-DISPATCH";
 
 	/**
 	 * The name prefix of every {@code gray.lisp} helper defun in the {@code rontolisp}
@@ -4665,6 +4680,12 @@ public final class LispNames {
 	public static final String COPY_LIST_RUNTIME = "%COPY-LIST-RUNTIME";
 
 	/**
+	 * The {@code %getf-runtime} internal helper: the scan of a {@code getf} as one defun,
+	 * which the sites of the wasm-GC backend that do not write the loop themselves call.
+	 */
+	public static final String GETF_RUNTIME = "%GETF-RUNTIME";
+
+	/**
 	 * The {@code %position-runtime} internal helper: the shared scan a {@code position}
 	 * or {@code find} site with no {@code :test}, {@code :test-not} or {@code :key} calls
 	 * on a compile path,
@@ -5546,9 +5567,10 @@ public final class LispNames {
 
 	/**
 	 * The word {@code EvalReferences} leaves among a program's data where a form it reads
-	 * when it runs can name any condition class: {@link #MAKE_CONDITION_RUNTIME} then
-	 * holds every one, and the dispatches of the signal operators construct through it
-	 * what they have no arm for.
+	 * when it runs can name anything: {@link #MAKE_CONDITION_RUNTIME} then holds every
+	 * condition class, and the dispatches of the signal operators construct through it
+	 * what they have no arm for. Beside a Gray stream class it gives the value of every
+	 * stream operator its dispatch.
 	 */
 	public static final String READ_CONDITION_NAMES = "%READ-CONDITION-NAMES";
 

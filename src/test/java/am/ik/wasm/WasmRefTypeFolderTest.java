@@ -35,13 +35,19 @@ class WasmRefTypeFolderTest {
 	Path tempDir;
 
 	// Type 0: struct {i32} (its own rec group, as the backend declares every type);
-	// type 1: (eqref) -> i32; type 2: () -> i32; type 3: struct {f64}.
+	// type 1: (eqref) -> i32; type 2: () -> i32; type 3: struct {f64}; type 4: (eqref) ->
+	// eqref; type 5: a cell, struct {eqref, eqref}; type 6: (eqref, eqref, eqref) ->
+	// eqref.
 	private static final Consumer<am.ik.wasm.TypeDef> TYPES = types -> types
 		.addRecGroup(rec -> rec.addSubFinalStruct(fields -> fields.addField(false, w -> w.write(Type.I32))))
 		.addFunc(new Type[] { Type.EQ }, new Type[] { Type.I32 })
 		.addFunc(new Type[] {}, new Type[] { Type.I32 })
 		.addRecGroup(rec -> rec.addSubFinalStruct(fields -> fields.addField(false, w -> w.write(Type.F64))))
-		.addFunc(new Type[] { Type.EQ }, new Type[] { Type.EQ });
+		.addFunc(new Type[] { Type.EQ }, new Type[] { Type.EQ })
+		.addRecGroup(
+				rec -> rec.addSubFinalStruct(fields -> fields.addField(false, w -> w.writeRefType(true, Type.EQ.code()))
+					.addField(false, w -> w.writeRefType(true, Type.EQ.code()))))
+		.addFunc(new Type[] { Type.EQ, Type.EQ, Type.EQ }, new Type[] { Type.EQ });
 
 	private static byte[] module(int[] funcTypes, List<byte[]> bodies, Map<String, Integer> exports) {
 		return module(funcTypes, null, bodies, exports);
@@ -440,6 +446,102 @@ class WasmRefTypeFolderTest {
 	}
 
 	@Test
+	void aSearchCallAnswersAsItsLoopWouldWhereTheCallStands() throws Exception {
+		// s answers the second cell's car when the list's first car is the key, else its
+		// last argument, and the caller says so. Of a null list it is its last argument,
+		// call or tail call; a key of a type no car has finds nothing, so the answer is
+		// that argument though the call stays; any other answers what a car holds too.
+		Consumer<WasmWriter> cell = w -> {
+			w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+			w.writeHeapType(5);
+			w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
+			w.writeUnsignedLeb128(5);
+		};
+		byte[] s = body(w -> {
+			local(w, 0);
+			w.write(Instruction.REF_IS_NULL, Instruction.IF);
+			w.writeRefType(true, Type.EQ.code());
+			local(w, 2);
+			w.write(Instruction.ELSE);
+			local(w, 0);
+			cell.accept(w);
+			w.writeUnsignedLeb128(0);
+			local(w, 1);
+			w.write(Instruction.REF_EQ, Instruction.IF);
+			w.writeRefType(true, Type.EQ.code());
+			local(w, 0);
+			cell.accept(w);
+			w.writeUnsignedLeb128(1);
+			cell.accept(w);
+			w.writeUnsignedLeb128(0);
+			w.write(Instruction.ELSE);
+			local(w, 2);
+			w.write(Instruction.END, Instruction.END);
+		});
+		// (1 2)
+		Consumer<WasmWriter> list = w -> {
+			i31(w, 1);
+			i31(w, 2);
+			nil(w);
+			for (int i = 0; i < 2; i++) {
+				w.write(Instruction.GC_PREFIX, Instruction.STRUCT_NEW);
+				w.writeUnsignedLeb128(5);
+			}
+		};
+		byte[] ofNull = body(w -> {
+			nil(w);
+			i31(w, 1);
+			struct(w, 7);
+			call(w, 0);
+			refTest(w, 0);
+		});
+		byte[] tail = body(w -> {
+			nil(w);
+			i31(w, 1);
+			local(w, 0);
+			w.write(Instruction.RETURN_CALL);
+			w.writeUnsignedLeb128(0);
+		});
+		byte[] foreignKey = body(w -> {
+			list.accept(w);
+			struct(w, 1);
+			struct(w, 7);
+			call(w, 0);
+			refTest(w, 0);
+		});
+		byte[] found = body(w -> {
+			list.accept(w);
+			i31(w, 1);
+			struct(w, 7);
+			call(w, 0);
+			refTest(w, 0);
+		});
+		byte[] g = body(w -> {
+			call(w, 1);
+			i31(w, 5);
+			call(w, 2);
+			refTest(w, Type.I31.code());
+			w.write(Instruction.I32_ADD);
+			call(w, 3);
+			w.write(Instruction.I32_ADD);
+			i32(w, 10);
+			w.write(Instruction.I32_MUL);
+			call(w, 4);
+			w.write(Instruction.I32_ADD);
+		});
+		byte[] folded = WasmRefTypeFolder.fold(
+				module(new int[] { 6, 2, 4, 2, 2, 2 }, List.of(s, ofNull, tail, foreignKey, found, g), Map.of("g", 5)),
+				global -> false, Map.of(), Map.of(0, new WasmRefTypeFolder.Search(0, 1, 5, 0)));
+
+		assertThat(mnemonics(code(folded, 1))).containsExactly("i32.const 7", "struct.new 0", "0x1A", "i32.const 1",
+				"end");
+		assertThat(mnemonics(code(folded, 2))).containsExactly("local.get 0", "0x0F", "end");
+		assertThat(mnemonics(code(folded, 3))).contains("call 0").endsWith("0x1A", "i32.const 1", "end");
+		assertThat(mnemonics(code(folded, 4))).endsWith("call 0", "ref.test 0", "end");
+		assertThat(validateAndInvoke(folded, "g")).isEqualTo("30");
+	}
+
+	@Test
 	void decidesAnIdentityTestAgainstASingletonGlobal() throws Exception {
 		// f asks whether its argument IS the global's object. Handed only a struct of the
 		// same type made elsewhere, the answer is no -- a type test could not say that,
@@ -808,6 +910,11 @@ class WasmRefTypeFolderTest {
 		w.writeUnsignedLeb128(0);
 		w.writeUnsignedLeb128(0);
 		w.write(Instruction.RETURN);
+	}
+
+	private static void nil(WasmWriter w) {
+		w.write(Instruction.REF_NULL);
+		w.writeHeapType(Type.EQ.code());
 	}
 
 	private static void struct(WasmWriter w, int value) {

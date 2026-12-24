@@ -18,7 +18,7 @@ Gray ストリーム拡張を同梱しています: ユーザークラスが `ro
 | 組み込み | ディスパッチ先 |
 | --- | --- |
 | `write-char` | `rontolisp:stream-write-char` |
-| `write-string`, `format` (ストリーム宛先) | `rontolisp:stream-write-string` |
+| `write-string`, `format` (ストリーム宛先), `formatter` の関数, `print-unreadable-object` が書くテキスト | `rontolisp:stream-write-string` |
 | `princ`, `prin1`, `print` | 描画したテキストの `rontolisp:stream-write-string` (`print` はその後 `stream-terpri`) |
 | `terpri` | `rontolisp:stream-terpri` (デフォルトメソッドは `stream-write-char` で改行を書く) |
 | `fresh-line` | `rontolisp:stream-fresh-line` (デフォルトメソッド: `stream-start-line-p` でなければ `stream-terpri`) |
@@ -248,12 +248,10 @@ Gray ストリームを閉じると `t` を返し、他には何もしません 
   文字を保管したまま閉じたり捨てたりしたストリームは他のストリームに影響しません。
   保管した文字が残っているストリームへの 2 回目の `unread-char` は通知します。
   `read-byte` / `read-sequence` / `read` はこれを参照しません。
-- Gray インスタンスへの `listen` はインタープリタと JVM で動作します。Preview 1 WASM
-  バックエンドはあらゆる `listen` 呼び出しをコンパイル時に拒否します
-  (Gray とは無関係の既存プラットフォーム制限)。
 - `:start` / `:end` 付きの `write-string` と `write-line` は、SBCL と同じくメソッドを呼ぶ前に境界を検査します。
   `nil`・負数・整数でない `:start`、文字列の長さを超える境界、`:end` より後の `:start` は
   `type-error` になり、何も書き込まれません。メソッドには整数の `start` と `end` が渡されます
   (`:end` が `nil` または省略なら文字列の長さ)。
 - 上の演算子は関数値として呼んでもディスパッチします (`(funcall #'read-byte instance)`、
-  `(apply #'write-line args)`、`(funcall #'write-char #\x instance)`)。
+  `(apply #'write-line args)`、`(funcall #'write-char #\x instance)`)。コンパイルした
+  プログラムが評価するフォームでも同じです (`(eval '(prin1 5 instance))`)。

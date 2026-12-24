@@ -4841,19 +4841,22 @@ public final class LispMacroExpander {
 					// rplaca'd, so an alias of the same list sees the update -- or the
 					// pair
 					// is consed onto the front and stored back through `place`. The
-					// optional default is read by getf only and is dropped here (the
-					// gethash place does the same).
+					// optional default is never stored, but one with an effect runs in
+					// front of the value (the gethash place does the same).
 					//
 					// Lowered inline rather than onto a runtime helper: the expansion
 					// happens during expression compilation, long after the pass that
 					// splices prelude defuns, so a synthesized call to one would never be
-					// resolved. `place` is evaluated twice (the search and the
-					// push-back);
-					// for the variable place every caller uses that is free.
+					// resolved. `place` is read twice (the search and the push-back) and
+					// written once, its subforms evaluated once in front
+					// (PlaceTemps); the variable place every caller uses has none.
 					if (placeParts.size() < 3) {
 						throw new IllegalArgumentException("setf getf expects (getf place indicator): " + cons.print());
 					}
-					LispVal plistPlace = placeParts.get(1);
+					PlaceTemps temps = new PlaceTemps(cons);
+					LispVal plistPlace = temps.once(placeParts.get(1));
+					LispVal stored = placeParts.size() > 3 && !isEffectFreeRead(placeParts.get(3))
+							? makeProgn(List.of(placeParts.get(3), value)) : value;
 					LispSymbol indVar = new LispSymbol("__setf_getf_ind");
 					LispSymbol valVar = new LispSymbol("__setf_getf_val");
 					LispSymbol cellVar = new LispSymbol("__setf_getf_cell");
@@ -4880,8 +4883,8 @@ public final class LispMacroExpander {
 					LispVal store = makeProgn(List.of(expandSetf(
 							(LispCons) listToCons(List.of(new LispSymbol(LispNames.SETF), plistPlace, pushed)),
 							structAccessors, closRegistry, stringsExist, setfFunctions, false), valVar));
-					yield makeLet(indVar.name(), placeParts.get(2), makeLet(valVar.name(), value,
-							makeLet(cellVar.name(), walk, makeIf(cellVar, update, store))));
+					yield temps.wrap(makeLet(indVar.name(), placeParts.get(2), makeLet(valVar.name(), stored,
+							makeLet(cellVar.name(), walk, makeIf(cellVar, update, store)))));
 				}
 				case LispNames.ROW_MAJOR_AREF -> {
 					// (setf (row-major-aref array k) val) -> (%row-major-aset array k
@@ -9716,51 +9719,108 @@ public final class LispMacroExpander {
 	 * returning the value following the first key {@code eql} to the indicator. When the
 	 * indicator is absent the optional DEFAULT is returned (nil when it is omitted).
 	 * {@code getf} is a FUNCTION in CL, so the default is evaluated whether or not the
-	 * indicator is found: it is bound in the {@code do} INIT list (evaluated once, before
-	 * the loop) rather than left in the result position, where a hit would skip it and
-	 * the compile paths would diverge from the interpreter's eager argument evaluation.
-	 * The cursor advances two cells at a time ({@code cddr}). The partner of
-	 * {@code remf}.
+	 * indicator is found: it is bound in front of the loop (evaluated once) rather than
+	 * left in the result position, where a hit would skip it and the compile paths would
+	 * diverge from the interpreter's eager argument evaluation. The bindings are a
+	 * {@code let} around the {@code do} and not its own: a {@code (return)} written in an
+	 * argument leaves the program's block. A literal symbol is compared where it stands,
+	 * needing no variable. The partner of {@code remf}.
 	 * @param cons the getf expression
 	 * @return the expanded expression
 	 */
 	public static LispVal expandGetf(LispCons cons) {
+		List<LispVal> parts = getfParts(cons);
+		// (getf plist key default): plist is parts.get(1), the indicator is parts.get(2).
+		LispSymbol cur = new LispSymbol("__getf_cur");
+		List<LispVal> bindings = new java.util.ArrayList<>();
+		bindings.add(listToCons(List.of(cur, parts.get(1))));
+		LispVal key = parts.get(2);
+		if (literalSymbolName(key) == null) {
+			// The plist is the first argument, so its binding comes first where two calls
+			// make the order observable; any other getf keeps the bytes it had.
+			boolean observed = parts.get(1) instanceof LispCons first && !isQuietForm(first)
+					&& key instanceof LispCons second && !isQuietForm(second);
+			LispSymbol keyVar = new LispSymbol("__getf_key");
+			bindings.add(observed ? 1 : 0, listToCons(List.of(keyVar, key)));
+			key = keyVar;
+		}
+		// An omitted default stays the nil literal, which needs no variable.
+		LispVal dflt = LispNil.INSTANCE;
+		if (parts.size() == 4) {
+			dflt = new LispSymbol("__getf_dflt");
+			bindings.add(listToCons(List.of(dflt, parts.get(3))));
+		}
+		return listToCons(List.of(new LispSymbol(LispNames.LET), listToCons(bindings), getfScan(cur, key, dflt)));
+	}
+
+	private static List<LispVal> getfParts(LispCons cons) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() < 3 || parts.size() > 4) {
 			throw new IllegalArgumentException(
-					LispNames.GETF + " expects a property list, an indicator and an" + " optional default");
+					LispNames.GETF + " expects a property list, an indicator and an optional default");
 		}
-		LispSymbol key = new LispSymbol("__getf_key");
-		LispSymbol cur = new LispSymbol("__getf_cur");
-		// (getf plist key default): plist is parts.get(1), the indicator is parts.get(2).
-		// (do ((__getf_key key) (__getf_cur plist (cddr __getf_cur)) (__getf_dflt
-		// default))
-		// ((atom __getf_cur) __getf_dflt)
-		// (if (eql __getf_key (car __getf_cur)) (return (cadr __getf_cur)) nil))
-		LispVal cddrStep = listToCons(List.of(new LispSymbol("CDDR"), cur));
-		// The plist is the first argument, so its init comes first (the do evaluates its
-		// inits in order).
-		LispVal curBinding = listToCons(List.of(cur, parts.get(1), cddrStep));
-		LispVal keyBinding = listToCons(List.of(key, parts.get(2)));
-		// Two calls make the order observable; any other getf keeps the bytes it had.
-		boolean observed = parts.get(1) instanceof LispCons first && !isQuietForm(first)
-				&& parts.get(2) instanceof LispCons second && !isQuietForm(second);
-		List<LispVal> bindingList = new java.util.ArrayList<>(
-				observed ? List.of(curBinding, keyBinding) : List.of(keyBinding, curBinding));
-		// An omitted default stays the nil literal, so a 2-argument getf expands exactly
-		// as before and existing programs keep their bytes.
-		LispVal dflt = LispNil.INSTANCE;
-		if (parts.size() == 4) {
-			LispSymbol dfltVar = new LispSymbol("__getf_dflt");
-			bindingList.add(listToCons(List.of(dfltVar, parts.get(3))));
-			dflt = dfltVar;
-		}
-		LispVal bindings = listToCons(bindingList);
-		LispVal endClause = listToCons(List.of(callOf(LispNames.ATOM, cur), dflt));
-		LispVal match = listToCons(List.of(new LispSymbol(LispNames.EQL), key, callOf(LispNames.CAR, cur)));
-		LispVal value = listToCons(List.of(new LispSymbol("CADR"), cur));
-		LispVal body = makeIf(match, makeReturn(value), LispNil.INSTANCE);
-		return expandDo((LispCons) listToCons(List.of(new LispSymbol(LispNames.DO), bindings, endClause, body)));
+		return parts;
+	}
+
+	/**
+	 * The scan of a {@code getf}, stepping {@code cur} a pair at a time until it is nil.
+	 * The list is read by {@code car} and {@code cdr} alone, so a value missing at its
+	 * end is nil, and a tail that is no list is their type-error.
+	 *
+	 * <pre>
+	 * (do () ((null cur) dflt)
+	 *   (let ((__getf_rest (cdr cur)))
+	 *     (if (eql (car cur) key)
+	 *         (return (car __getf_rest))
+	 *         (setq cur (cdr __getf_rest)))))
+	 * </pre>
+	 */
+	private static LispVal getfScan(LispSymbol cur, LispVal key, LispVal dflt) {
+		LispSymbol rest = new LispSymbol("__getf_rest");
+		LispVal pair = makeLet(rest.name(), callOf(LispNames.CDR, cur),
+				makeIf(callOf(LispNames.EQL, callOf(LispNames.CAR, cur), key), makeReturn(callOf(LispNames.CAR, rest)),
+						listToCons(List.of(new LispSymbol(LispNames.SETQ), cur, callOf(LispNames.CDR, rest)))));
+		return expandDo((LispCons) listToCons(List.of(new LispSymbol(LispNames.DO), LispNil.INSTANCE,
+				listToCons(List.of(callOf(LispNames.NULL, cur), dflt)), pair)));
+	}
+
+	/**
+	 * Expands (getf plist key [default]) into the call of the shared scan
+	 * ({@link #getfRuntimeWrapper()}).
+	 * @param cons the getf expression
+	 * @return the call
+	 */
+	public static LispVal expandSharedGetf(LispCons cons) {
+		List<LispVal> parts = getfParts(cons);
+		return listToCons(List.of(new LispSymbol(LispNames.GETF_RUNTIME), parts.get(1), parts.get(2),
+				parts.size() == 4 ? parts.get(3) : LispNil.INSTANCE));
+	}
+
+	/**
+	 * Builds the shared {@code %getf-runtime} defun: the scan {@link #expandGetf} writes
+	 * at a site, over its parameters. In the {@code (setq name (lambda ...))} shape of
+	 * {@link #sortRuntimeWrapper()}, for a backend to inject beside it.
+	 * @return the helper's definition, wrapper-shaped
+	 */
+	public static LispVal getfRuntimeWrapper() {
+		LispSymbol plist = new LispSymbol("%gtf_plist");
+		LispSymbol key = new LispSymbol("%gtf_key");
+		LispSymbol dflt = new LispSymbol("%gtf_default");
+		LispVal lambda = listToCons(List.of(new LispSymbol(LispNames.LAMBDA), listToCons(List.of(plist, key, dflt)),
+				getfScan(plist, key, dflt)));
+		return listToCons(List.of(new LispSymbol(LispNames.SETQ), new LispSymbol(LispNames.GETF_RUNTIME), lambda));
+	}
+
+	/**
+	 * How many {@code getf} calls the forms spell, counting no further than two: one is
+	 * smaller in line than as a call of {@link #getfRuntimeWrapper()} and what it
+	 * carries.
+	 * @param forms the forms
+	 * @return 0, 1 or 2 for more than one
+	 */
+	public static int countGetfs(List<LispVal> forms) {
+		return countSites(forms, cons -> cons.car() instanceof LispSymbol head && LispNames.GETF.equals(head.name())
+				&& cons.cdr() instanceof LispCons && cons.isProperList());
 	}
 
 	/**
@@ -13653,11 +13713,21 @@ public final class LispMacroExpander {
 			cons = stripped;
 		}
 		List<LispVal> parts = cons.toList();
-		if (parts.size() != 2 || (parts.get(1) instanceof LispSymbol arg && CLOSE_CHECKED_VAR.equals(arg.name()))) {
+		if (parts.size() != 2 || isCheckedClose(cons)) {
 			return null;
 		}
+		return makeLet(CLOSE_CHECKED_VAR, parts.get(1), checkedCloseBody(parts.get(0), standardStreamValues));
+	}
+
+	/** Whether a close call is the one over the checked temporary. */
+	private static boolean isCheckedClose(LispCons call) {
+		return call.cdr() instanceof LispCons args && args.car() instanceof LispSymbol arg
+				&& CLOSE_CHECKED_VAR.equals(arg.name());
+	}
+
+	private static LispVal checkedCloseBody(LispVal operator, boolean standardStreamValues) {
 		LispSymbol stream = new LispSymbol(CLOSE_CHECKED_VAR);
-		LispVal close = listToCons(List.of(parts.get(0), stream));
+		LispVal close = listToCons(List.of(operator, stream));
 		LispVal checked = makeIf(callOf(LispNames.STREAMP, stream), close,
 				listToCons(List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL), stream,
 						quoteOf(LispNames.CLOSE), quoteOf("STREAM"))));
@@ -13666,7 +13736,50 @@ public final class LispMacroExpander {
 			standard = makeIf(objIs(stream, List.of(LispLayout.STREAM_TAG)),
 					callOf(LispNames.EQ_GENERAL, objRef(stream, 0), LispTrue.INSTANCE), standard);
 		}
-		return makeLet(CLOSE_CHECKED_VAR, parts.get(1), makeIf(standard, LispTrue.INSTANCE, checked));
+		return makeIf(standard, LispTrue.INSTANCE, checked);
+	}
+
+	/**
+	 * Builds the shared {@code %close-runtime} defun the {@code close} sites of a program
+	 * call: the whole of a {@code close} -- the check of its argument
+	 * ({@link #checkedClose}), then everything the backend's close of a stream value does
+	 * -- once per program instead of once per site ({@code .kb/read-load-streams.md}, "A
+	 * stream is a VALUE, not a handle").
+	 * @param standardStreamValues {@link #checkedClose}'s
+	 * @return the helper's definition, wrapper-shaped
+	 */
+	public static LispVal closeRuntimeWrapper(boolean standardStreamValues) {
+		return listToCons(List.of(new LispSymbol(LispNames.SETQ), new LispSymbol(LispNames.CLOSE_RUNTIME),
+				listToCons(List.of(new LispSymbol(LispNames.LAMBDA),
+						listToCons(List.of(new LispSymbol(CLOSE_CHECKED_VAR))),
+						checkedCloseBody(new LispSymbol(LispNames.CLOSE), standardStreamValues)))));
+	}
+
+	/**
+	 * The call of {@link #closeRuntimeWrapper(boolean)} a {@code close} site is.
+	 * @param cons the close call ({@code :abort} allowed)
+	 * @return the call, or null for the helper's own close and for a malformed call
+	 */
+	public static @Nullable LispVal sharedClose(LispCons cons) {
+		LispCons call = stripCloseAbort(cons) instanceof LispCons stripped ? stripped : cons;
+		return isCheckedClose(call) || !(call.cdr() instanceof LispCons args) || !(args.cdr() instanceof LispNil) ? null
+				: callOf(LispNames.CLOSE_RUNTIME, args.car());
+	}
+
+	/** The operators that are a {@code close} site: the call and the macros over one. */
+	private static final java.util.Set<String> CLOSE_SITES = java.util.Set.of(LispNames.CLOSE, LispNames.WITH_OPEN_FILE,
+			LispNames.WITH_OPEN_STREAM, LispNames.WITH_INPUT_FROM_STRING, LispNames.WITH_OUTPUT_TO_STRING);
+
+	/**
+	 * Whether the program spells at least two {@code close} sites, the gate of
+	 * {@link #closeRuntimeWrapper(boolean)} for the reason
+	 * {@link #sharesPositionRuntime(List)} gives.
+	 * @param program the program's top-level forms
+	 * @return true when the helper would serve two sites or more
+	 */
+	public static boolean sharesCloseRuntime(List<LispVal> program) {
+		return countSites(program, cons -> cons.car() instanceof LispSymbol head && CLOSE_SITES.contains(head.name())
+				&& cons.cdr() instanceof LispCons && cons.isProperList()) >= 2;
 	}
 
 	/**
@@ -30682,7 +30795,7 @@ public final class LispMacroExpander {
 		// creates is also what a DIRECT (print-object x s) call resolves to.
 		if (LispNames.PRINT_OBJECT.equals(plainName(generic.name())) && !hasDefaultPrimary(generic)) {
 			List<LispVal> synthesized = new java.util.ArrayList<>();
-			synthesizePrintObjectDefault(generic, synthesized);
+			synthesizePrintObjectDefault(generic, closRegistry, synthesized);
 			synthesized.add(methodDefun);
 			return withEqlCellAssignments(eqlCellAssignments, makeProgn(synthesized));
 		}
@@ -31259,7 +31372,7 @@ public final class LispMacroExpander {
 			ClosRegistry.GenericInfo generic = new ClosRegistry.GenericInfo(name,
 					List.of(PRINT_OBJECT_VALUE_VAR, PRINT_OBJECT_STREAM_VAR));
 			closRegistry.registerGeneric(generic);
-			synthesizePrintObjectDefault(generic, out);
+			synthesizePrintObjectDefault(generic, closRegistry, out);
 			return out;
 		}
 		if (LispNames.MAKE_LOAD_FORM.equals(name)) {
@@ -31318,9 +31431,11 @@ public final class LispMacroExpander {
 	 * cycle through it still ends in {@code #}. A program with nothing to route has no
 	 * walk, and takes the raw conversions ({@link #expandPrintObjectDefault}).
 	 * @param generic the print-object generic
+	 * @param closRegistry the registry, naming the operator the text is written with
 	 * @param out the forms to append the default method's defun to
 	 */
-	private static void synthesizePrintObjectDefault(ClosRegistry.GenericInfo generic, List<LispVal> out) {
+	private static void synthesizePrintObjectDefault(ClosRegistry.GenericInfo generic, ClosRegistry closRegistry,
+			List<LispVal> out) {
 		List<ClosRegistry.Specializer> defaults = new java.util.ArrayList<>();
 		for (int i = 0; i < generic.paramNames().size(); i++) {
 			defaults.add(ClosRegistry.Specializer.DEFAULT);
@@ -31335,7 +31450,7 @@ public final class LispMacroExpander {
 				: LispTrue.INSTANCE;
 		LispVal rendered = callOf(LispNames.PRINT_OBJECT_DEFAULT_INTERNAL, value);
 		LispVal body = makeProgn(
-				List.of(listToCons(List.of(new LispSymbol(LispNames.WRITE_STRING), rendered, stream)), value));
+				List.of(listToCons(List.of(new LispSymbol(closRegistry.textWriter()), rendered, stream)), value));
 		out.add(listToCons(
 				List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(defaultName), listToCons(params), body)));
 	}
@@ -34300,6 +34415,10 @@ public final class LispMacroExpander {
 		// scan
 		// of it below finds.
 		SymbolCensus census = modified ? SymbolCensus.of(program) : scans.census;
+		if (census.holds(LispNames.GRAY_WRITE_STRING_DISPATCH)
+				&& definesName(program, LispNames.GRAY_WRITE_STRING_DISPATCH)) {
+			closRegistry.writeTextThroughGrayDispatch();
+		}
 		// Every change-class target, recorded BEFORE the walk so the capacity reservation
 		// below can widen its ancestors the moment the whole registry is known.
 		if (census.lists(LispNames.CHANGE_CLASS)) {
@@ -35309,8 +35428,10 @@ public final class LispMacroExpander {
 				withRenderer.addAll(dynamic || FormatRenderer.namesFunctionDesignator(scanned)
 						? FormatRenderer.functionDesignatorDefuns() : FormatRenderer.functionDesignatorStubDefuns());
 				withRenderer.addAll(FormatRenderer.floatDefuns());
-				withRenderer.addAll(FormatRenderer.definesPrettyLayout(forms) ? FormatRenderer.prettyDefuns()
-						: FormatRenderer.prettyStubDefuns());
+				for (LispVal defun : FormatRenderer.definesPrettyLayout(forms) ? FormatRenderer.prettyDefuns()
+						: FormatRenderer.prettyStubDefuns()) {
+					withRenderer.add(FormatRenderer.writingWith(closRegistry.textWriter(), defun));
+				}
 				withRenderer.addAll(dynamic || FormatRenderer.spellsJustification(scanned)
 						? FormatRenderer.justifyDefuns() : FormatRenderer.justifyStubDefuns());
 				return withRenderer;
@@ -45505,6 +45626,18 @@ public final class LispMacroExpander {
 	 * @return the expanded expression
 	 */
 	public static LispVal expandPrintUnreadableObject(LispCons cons, boolean readable) {
+		return expandPrintUnreadableObject(cons, readable, LispNames.WRITE_STRING);
+	}
+
+	/**
+	 * As {@link #expandPrintUnreadableObject(LispCons, boolean)}, writing its text with
+	 * the operator a compile path's registry names.
+	 * @param cons the print-unreadable-object expression
+	 * @param readable whether the program carries the readable half of the renderer
+	 * @param writer {@link ClosRegistry#textWriter()}
+	 * @return the expanded expression
+	 */
+	public static LispVal expandPrintUnreadableObject(LispCons cons, boolean readable, String writer) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() < 2 || !(parts.get(1) instanceof LispCons specCons)) {
 			throw new IllegalArgumentException(
@@ -45529,22 +45662,22 @@ public final class LispMacroExpander {
 		if (readable) {
 			body.add(callOf(LispNames.PRINT_NOT_READABLE_INTERNAL, obj));
 		}
-		body.add(listToCons(List.of(new LispSymbol(LispNames.WRITE_STRING), new LispString("#<"), stream)));
+		body.add(listToCons(List.of(new LispSymbol(writer), new LispString("#<"), stream)));
 		if (!(typeArg instanceof LispNil)) {
 			// The printed designator is the TYPE NAME (PARSER), not the internal instance
 			// tag %class-designator yields (%struct-PARSER). The strip is INLINED rather
 			// than
 			// delegated to the prelude's type-of, because this expansion runs inside the
 			// compilers -- long after the prelude pre-pass that would have spliced it.
-			body.add(listToCons(List.of(new LispSymbol(LispNames.WRITE_STRING), typeNameOf(obj), stream)));
+			body.add(listToCons(List.of(new LispSymbol(writer), typeNameOf(obj), stream)));
 			if (parts.size() > 2) {
 				// CL separates the type from the body with a space; with no body (and no
 				// printable identity) there is nothing to separate, so none is written.
-				body.add(listToCons(List.of(new LispSymbol(LispNames.WRITE_STRING), new LispString(" "), stream)));
+				body.add(listToCons(List.of(new LispSymbol(writer), new LispString(" "), stream)));
 			}
 		}
 		body.addAll(parts.subList(2, parts.size()));
-		body.add(listToCons(List.of(new LispSymbol(LispNames.WRITE_STRING), new LispString(">"), stream)));
+		body.add(listToCons(List.of(new LispSymbol(writer), new LispString(">"), stream)));
 		body.add(LispNil.INSTANCE);
 		return listToCons(body);
 	}
@@ -53179,7 +53312,7 @@ public final class LispMacroExpander {
 				if (isSingleValuedOperator(name)) {
 					yield singleCall(form, mode);
 				}
-				LispVal expansion = mode.clears() ? uiopMacroExpansion(cons) : null;
+				LispVal expansion = mode.clears() ? expandUiopMacro(cons, true) : null;
 				// A user or local function, a generic function, a library's defun:
 				// whatever it answers travels as is. A uiop macro is its expansion, whose
 				// lambda over the body no walk of the program has seen.
@@ -53192,16 +53325,6 @@ public final class LispMacroExpander {
 	/** The one value a call answers, cleared before it or behind it. */
 	private static SettledTail singleCall(LispVal form, TailMode mode) {
 		return new SettledTail(!mode.clears() ? form : quiet(form) ? clearBefore(form) : clearAfter(form), true);
-	}
-
-	/**
-	 * What a {@code uiop} macro call expands to, null for any other form.
-	 * {@code with-temporary-file} is left out: the function it calls answers one value
-	 * whatever its body answers, so a body made to publish would only cost bytes.
-	 */
-	private static @Nullable LispVal uiopMacroExpansion(LispCons cons) {
-		PackageRegistry.QualifiedName name = ((LispSymbol) cons.car()).qualifiedName();
-		return name == null || LispNames.WITH_TEMPORARY_FILE.equals(name.member()) ? null : expandUiopMacro(cons, true);
 	}
 
 	/**
