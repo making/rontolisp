@@ -4181,8 +4181,13 @@ cases:
       (terpri)
       (princ "hello")
       (terpri)
-      (princ '(1 "hello" 3))
+      ;; princ and ~a write a keyword as its name alone, at any depth of a list too;
+      ;; prin1 and ~s keep the colon.
+      (princ '(1 "hello" :three (:four . #(:five))))
       (terpri)
+      (prin1 '(1 "hello" :three (:four . #(:five))))
+      (terpri)
+      (format t "~a ~s~%" (list :one "s") (list :one "s"))
       (prin1 1)
       (princ 2)
       (terpri)
@@ -4191,7 +4196,9 @@ cases:
       "hello"
       42
       hello
-      (1 hello 3)
+      (1 hello THREE (FOUR . #(FIVE)))
+      (1 "hello" :THREE (:FOUR . #(:FIVE)))
+      (ONE s) (:ONE "s")
       12
   - name: prin1-escapes-quotes-and-backslashes
     source: |
@@ -17823,6 +17830,23 @@ cases:
       (print (symbol-plist 'sym-api-no-plist))
       (setf (get 'sym-api-plist 'a) 1)
       (print (symbol-plist 'sym-api-plist))
+      ;; An internal function's name spelled with one colon is its symbol, whatever
+      ;; spells it: intern of the qualified name, intern into a package the program
+      ;; computes (one of its own, one of the implementation's), a run-time read, and
+      ;; the place of a (setf place) list.
+      (defun sym-api-other::fn-of (x) (list :fn-of x))
+      (defun (setf sym-api-other::place-of) (v x) (list :place-of v x))
+      (defun rontolisp::%sym-api-own (x) (list :own x))
+      (defun sym-api-into (name package) (intern name package))
+      (print (mapcar (lambda (s) (list s (fboundp s) (funcall s 1)))
+                     (list (intern "SYM-API-OTHER:FN-OF") (sym-api-into "FN-OF" :sym-api-other)
+                           (intern "RONTOLISP:%SYM-API-OWN") (sym-api-into "%SYM-API-OWN" :rontolisp)
+                           (read-from-string "rontolisp:%sym-api-own"))))
+      (print (list (eq (intern "SYM-API-OTHER:FN-OF") 'sym-api-other::fn-of)
+                   (eq (sym-api-into "%SYM-API-OWN" :rontolisp) 'rontolisp::%sym-api-own)))
+      (print (funcall (fdefinition (list 'setf (intern "SYM-API-OTHER:PLACE-OF"))) 1 2))
+      (setf (symbol-function (intern "SYM-API-OTHER:FN-OF")) (lambda (x) (list :fn-of-new x)))
+      (print (list (sym-api-other::fn-of 3) (funcall 'sym-api-other::fn-of 4)))
     expected: |
       "FOO"
       "BAR"
@@ -17866,6 +17890,10 @@ cases:
       (T T T T (NIL :INHERITED))
       NIL
       (A 1)
+      ((SYM-API-OTHER::FN-OF T (:FN-OF 1)) (SYM-API-OTHER::FN-OF T (:FN-OF 1)) (RONTOLISP::%SYM-API-OWN T (:OWN 1)) (RONTOLISP::%SYM-API-OWN T (:OWN 1)) (RONTOLISP::%SYM-API-OWN T (:OWN 1)))
+      (T T)
+      (:PLACE-OF 1 2)
+      ((:FN-OF-NEW 3) (:FN-OF-NEW 4))
   - name: macroexpand-of-iteration-answers-standard-operators
     source: |
       ;; A code walker (arnesi's) knows block and tagbody and has to meet the block a
@@ -23452,10 +23480,12 @@ cases:
                    (typep 1 (find-class 'number))
                    (subtypep (find-class 'vector) 'array)))
       ;; class-of NARROWS what the lite %class-designator answers t for: a rank-1
-      ;; array is a vector, anything else an array, and a string keeps string.
+      ;; array is a vector, anything else an array, and a string keeps string,
+      ;; a character vector with a fill pointer too.
       (print (list (class-name (class-of (make-array 3)))
                    (class-name (class-of #2a((1 2) (3 4))))
                    (class-name (class-of "ab"))
+                   (class-name (class-of (make-array 2 :element-type 'character :fill-pointer 1)))
                    (eq (class-of (make-array 3)) (find-class 'vector))
                    (type-of (make-array 3))))
       ;; allocate-instance: an all-slots-unbound instance from a metaobject or a
@@ -23524,7 +23554,7 @@ cases:
       (T T T FCM-NODE STRING)
       #<BUILT-IN-CLASS :NAME INTEGER :DIRECT-SUPERCLASSES NIL :DIRECT-SLOTS NIL :EFFECTIVE-SLOTS NIL :FINALIZED-P T>
       ((ARRAY VECTOR BIT-VECTOR NUMBER REAL RATIONAL SEQUENCE LIST STRUCTURE-OBJECT BUILT-IN-CLASS) T NIL T T)
-      (VECTOR ARRAY STRING T (SIMPLE-VECTOR 3))
+      (VECTOR ARRAY STRING STRING T (SIMPLE-VECTOR 3))
       (T NIL "rex" NIL :SIGNALED)
       (T FCM-DOG T T 42)
       (T NIL T T T NIL T T T T)
@@ -41024,6 +41054,7 @@ standalone:
       (princ (show 'probe-a:ext)) (terpri)
       (princ (show :kw)) (terpri)
       (princ (show '(plain probe-a::int :kw "s" 1 2.5))) (terpri)
+      (princ (list :kw (vector :kw) (cons :kw 'probe-a::int))) (terpri)
       (princ (show "string")) (terpri)
       (princ (show (make-thing :a 'probe-a::int))) (terpri)
       (princ (show nil)) (terpri)
@@ -41035,6 +41066,7 @@ standalone:
       [EXT]
       [KW]
       [(PLAIN INT KW s 1 2.5)]
+      (KW #(KW) (KW . INT))
       [string]
       [#S(THING :A INT)]
       [NIL]
@@ -42754,9 +42786,61 @@ standalone:
                    (typecase #2A((1 2)) (vector 'vec) (array 'arr) (t 'other))
                    (let ((vrk-s 'vector)) (typep #2A((1 2)) vrk-s))
                    (let ((vrk-s 'vector)) (typep (vector 1) vrk-s))))
+      ;; What a specifier that states no size asks: the element type (a displaced
+      ;; array's is its target's), whether the rank is 1, whether the array is simple.
+      (defun vrk-ask (a computed)
+        (mapcar (lambda (yes) (if yes 1 0))
+                (list (typep a '(vector (unsigned-byte 8)))
+                      (typep a computed)
+                      (typep a '(array (unsigned-byte 8)))
+                      (typep a '(simple-array (unsigned-byte 8) (*)))
+                      (typep a '(vector (unsigned-byte 16)))
+                      (typep a '(vector t))
+                      (typep a '(vector character))
+                      (typep a '(simple-array * (*))))))
+      (let* ((vrk-u8 (make-array 4 :element-type '(unsigned-byte 8)))
+             (vrk-fill (make-array 4 :element-type '(unsigned-byte 8) :fill-pointer 2))
+             (vrk-view (make-array 2 :element-type '(unsigned-byte 8) :displaced-to vrk-u8
+                                     :displaced-index-offset 1)))
+        (dolist (a (list vrk-u8 vrk-fill
+                         (make-array 4 :element-type '(unsigned-byte 8) :adjustable t)
+                         vrk-view
+                         (make-array 1 :element-type '(unsigned-byte 8) :displaced-to vrk-view)
+                         (make-array 2 :element-type '(unsigned-byte 8) :displaced-to vrk-fill)
+                         (make-array '(2 1) :element-type '(unsigned-byte 8) :displaced-to vrk-u8)
+                         (make-array '(2 2) :element-type '(unsigned-byte 8))
+                         (make-array nil :element-type '(unsigned-byte 8))
+                         (make-array 4 :element-type '(unsigned-byte 16))
+                         (make-array 2 :element-type '(unsigned-byte 16) :fill-pointer 2)
+                         (make-array 2 :element-type 'single-float)
+                         (vector 1 2) (make-array 2 :displaced-to (vector 1 2))
+                         (make-array 2 :fill-pointer 0)
+                         "ab" (make-array 2 :element-type 'character :fill-pointer 1) #*01))
+          (print (vrk-ask a '(vector (unsigned-byte 8)))))
+        (print (mapcar (lambda (a) (reduce #'+ (vrk-ask a '(vector (unsigned-byte 8)))))
+                       (list (make-hash-table) '(1 2) 'a 7 nil))))
     stdout: |
       (NIL NIL NIL T T T T T NIL)
       (NIL NIL T NIL T ARR NIL T)
+      (1 1 1 1 0 0 0 1)
+      (1 1 1 0 0 0 0 0)
+      (1 1 1 0 0 0 0 0)
+      (1 1 1 0 0 0 0 0)
+      (1 1 1 0 0 0 0 0)
+      (1 1 1 0 0 0 0 0)
+      (0 0 1 0 0 0 0 0)
+      (0 0 1 0 0 0 0 0)
+      (0 0 1 0 0 0 0 0)
+      (0 0 0 0 1 0 0 1)
+      (0 0 0 0 1 0 0 0)
+      (0 0 0 0 0 0 0 1)
+      (0 0 0 0 0 1 0 1)
+      (0 0 0 0 0 1 0 0)
+      (0 0 0 0 0 1 0 0)
+      (0 0 0 0 0 0 1 1)
+      (0 0 0 0 0 0 1 0)
+      (0 0 0 0 0 0 0 1)
+      (0 0 0 0 0)
   - name: character-element-type-above-rank-one
     source: |
       (let ((cer-b (make-array '(2 2) :element-type 'character :initial-element #\a)))

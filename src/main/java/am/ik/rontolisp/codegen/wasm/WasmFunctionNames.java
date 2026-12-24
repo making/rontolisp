@@ -538,7 +538,7 @@ abstract class WasmFunctionNames {
 	 *
 	 * <p>
 	 * A name's place in the list is its function's number, but for the further names of a
-	 * function ({@code PKG:NAME} of {@code PKG::NAME}) and those of one that prints as
+	 * function (the built-in's a dispatcher answers) and those of one that prints as
 	 * none: they are the last, and two bytes each in front of the list hold how much more
 	 * the function's number is than the one before. The first names are those no symbol
 	 * reaches their functions by, where {@code _lookup} starts behind: of a function

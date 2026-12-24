@@ -16,6 +16,48 @@ public class Time extends java.util.Date {
     }
 
     /** {@code hh:mm:ss}; each field is any int, carried into the one above. */
+    /** A time of the day 1970-01-01. */
+    @Deprecated
+    public Time(int hour, int minute, int second) {
+        super(70, 0, 1, hour, minute, second);
+    }
+
+    // a time of SQL has no date
+    @Deprecated
+    public int getYear() {
+        throw new IllegalArgumentException();
+    }
+
+    @Deprecated
+    public void setYear(int value) {
+        throw new IllegalArgumentException();
+    }
+
+    @Deprecated
+    public int getMonth() {
+        throw new IllegalArgumentException();
+    }
+
+    @Deprecated
+    public void setMonth(int value) {
+        throw new IllegalArgumentException();
+    }
+
+    @Deprecated
+    public int getDay() {
+        throw new IllegalArgumentException();
+    }
+
+    @Deprecated
+    public int getDate() {
+        throw new IllegalArgumentException();
+    }
+
+    @Deprecated
+    public void setDate(int value) {
+        throw new IllegalArgumentException();
+    }
+
     public static Time valueOf(String s) {
         if (s == null) {
             throw new IllegalArgumentException();

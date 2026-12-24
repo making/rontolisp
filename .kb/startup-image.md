@@ -61,7 +61,7 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   another program's run here, their output replayed. Spring Boot registers one in every
   application. Test: `StartupImageTest`, the clock's test.
 - **The built-ins are an allowlist, fail-closed (`StartupBuiltins.SAME`)**: of the interpreter's
-  720 built-in functions the run may call 323 (and the `%CHECK-KEYWORDS-` checks); every other is
+  721 built-in functions the run may call 324 (and the `%CHECK-KEYWORDS-` checks); every other is
   replaced before the run by one that ends it. A built-in is on the list when it reads its
   arguments and the heap and nothing of its host (clock, entropy, file, socket, environment,
   thread), answers on the interpreter what a `--no-wasi` module answers, and leaves only heap or

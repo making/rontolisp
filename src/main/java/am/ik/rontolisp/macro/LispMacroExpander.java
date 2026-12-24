@@ -4002,10 +4002,8 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Expands {@code (arrayp x)} to {@code (or (stringp x) (%arrayp x))} over a let-bound
-	 * temporary, so the argument is evaluated once. A string is an array in CL but is not
-	 * one of the array representations {@link am.ik.rontolisp.LispNames#ARRAYP_INTERNAL}
-	 * knows, hence the two-part test.
+	 * Expands {@code (arrayp x)} to the {@code array} type specifier's test over a
+	 * let-bound temporary, so the argument is evaluated once.
 	 * @param cons the arrayp expression
 	 * @return the expanded expression
 	 */
@@ -4015,9 +4013,7 @@ public final class LispMacroExpander {
 			throw new IllegalArgumentException(LispNames.ARRAYP + " expects 1 argument: " + cons.print());
 		}
 		LispSymbol v = new LispSymbol("__arrp");
-		LispVal test = listToCons(List.of(new LispSymbol(LispNames.OR), callOf(LispNames.STRINGP, v),
-				callOf(LispNames.ARRAYP_INTERNAL, v)));
-		return makeLet(v.name(), parts.get(1), test);
+		return makeLet(v.name(), parts.get(1), arrayTypeP(v, 0));
 	}
 
 	/**
@@ -4559,6 +4555,27 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * A {@code setf} of several pairs as the {@code progn} of one {@code setf} a pair,
+	 * which is what {@link #expandSetf} makes of it with each pair expanded; null for one
+	 * pair or none, and for an odd number of arguments, which the expansion refuses. A
+	 * backend splits before it expands so that each pair meets what it does for a pair
+	 * written alone.
+	 * @param cons the setf expression
+	 * @return the pairs in order, or null
+	 */
+	public static @Nullable LispVal setfPairs(LispCons cons) {
+		List<LispVal> parts = cons.toList();
+		if (parts.size() <= 3 || parts.size() % 2 == 0) {
+			return null;
+		}
+		List<LispVal> forms = new java.util.ArrayList<>();
+		for (int i = 1; i < parts.size(); i += 2) {
+			forms.add(listToCons(List.of(new LispSymbol(LispNames.SETF), parts.get(i), parts.get(i + 1))));
+		}
+		return makeProgn(forms);
+	}
+
+	/**
 	 * The shared implementation. {@code stringsExist} tells whether the target has string
 	 * values at all (false only for the {@code --no-gc} backend), which decides whether
 	 * an {@code (setf (aref var i) v)} place gets its string dispatch;
@@ -4996,15 +5013,14 @@ public final class LispMacroExpander {
 				{
 					Integer structSlot = structAccessors.get(accessor);
 					if (structSlot != null && structSlot != READ_ONLY_SLOT_MARKER) {
-						if (structSlot <= TYPED_VECTOR_SLOT_BASE && placeParts.size() == 2) {
+						LispCons arefPlace = typedVectorSlotPlace(placeCons, structAccessors);
+						if (arefPlace != null) {
 							// A :type vector struct accessor with a known slot index:
 							// inline the store as the aref place the %setf- writer defun
 							// would perform, so the value never has to box across the
 							// writer's call boundary (ironclad's digest-register updates
 							// are a per-block hot path). Same subform evaluation order
 							// and the same value answered.
-							LispVal arefPlace = listToCons(List.of(new LispSymbol(LispNames.AREF), placeParts.get(1),
-									new LispInteger(TYPED_VECTOR_SLOT_BASE - structSlot)));
 							yield expandSetf(listToCons(List.of(new LispSymbol(LispNames.SETF), arefPlace, value)),
 									structAccessors, closRegistry);
 						}
@@ -5269,6 +5285,29 @@ public final class LispMacroExpander {
 	 * {@code %setf-} writer still serves for first-class uses).
 	 */
 	public static final int TYPED_VECTOR_SLOT_BASE = -2;
+
+	/**
+	 * The {@code (aref obj index)} place a {@code (:type (vector ...))} struct accessor's
+	 * place {@code (accessor obj)} stores into, which {@code expandSetf} writes in its
+	 * stead; null for every other place. A backend asks ahead of the expansion to store
+	 * through a variable a declaration pins without the expansion's string arm.
+	 * @param place the place form
+	 * @param structAccessors accessor name to slot position
+	 * @return the element's place, or null
+	 */
+	public static @Nullable LispCons typedVectorSlotPlace(LispCons place,
+			java.util.Map<String, Integer> structAccessors) {
+		if (!(place.car() instanceof LispSymbol accessor)) {
+			return null;
+		}
+		Integer structSlot = structAccessors.get(accessor.name());
+		List<LispVal> placeParts = place.toList();
+		if (structSlot == null || structSlot > TYPED_VECTOR_SLOT_BASE || placeParts.size() != 2) {
+			return null;
+		}
+		return (LispCons) listToCons(List.of(new LispSymbol(LispNames.AREF), placeParts.get(1),
+				new LispInteger(TYPED_VECTOR_SLOT_BASE - structSlot)));
+	}
 
 	/**
 	 * Internal function-namespace name for a {@code (setf NAME)} writer function.
@@ -6882,6 +6921,28 @@ public final class LispMacroExpander {
 					&& (LispNames.QUOTE.equals(head.name()) || LispNames.FUNCTION.equals(head.name())));
 		}
 
+	}
+
+	/**
+	 * The value an {@code (incf name [delta])} or {@code (decf name [delta])} of a bare
+	 * variable assigns it -- {@code (+ name delta)}, {@code (- name delta)}, the value
+	 * form of the {@code setf} it expands to -- or null for any other form: a scan that
+	 * reads a variable's assignments reads these among them.
+	 * @param form the form
+	 * @return the assigned value form, or null
+	 */
+	public static @Nullable LispVal modifiedVariableValue(LispCons form) {
+		if (!(form.car() instanceof LispSymbol head) || !form.isProperList()) {
+			return null;
+		}
+		boolean incf = LispNames.INCF.equals(head.name());
+		List<LispVal> parts = form.toList();
+		if (!incf && !LispNames.DECF.equals(head.name()) || parts.size() < 2 || parts.size() > 3
+				|| !(parts.get(1) instanceof LispSymbol)) {
+			return null;
+		}
+		return listToCons(List.of(new LispSymbol(incf ? LispNames.ADD : LispNames.SUB), parts.get(1),
+				parts.size() > 2 ? parts.get(2) : new LispInteger(1)));
 	}
 
 	private static LispVal expandIncfDecf(LispCons cons, String op) {
@@ -20007,8 +20068,9 @@ public final class LispMacroExpander {
 	 * spelled {@code :NAME}, {@code cl}/{@code cl-user} members bare, anything else
 	 * {@code PKG:NAME} -- or, given the {@code found} package and when
 	 * {@code %program-package-p} says the program defines it, {@code PKG::NAME} under its
-	 * own name, whatever designator named it (its exports answer from its row). Internal
-	 * names of a pre-seeded package resolve through the function registry's alias rows.
+	 * own name, whatever designator named it (its exports answer from its row).
+	 * {@code intern} reads the {@code PKG:NAME} of a pre-seeded package's internal
+	 * function as its {@code PKG::NAME}.
 	 */
 	private static LispVal computedQualifiedSpelling(LispSymbol pkgVar, LispSymbol nameVar,
 			@Nullable LispSymbol found) {
@@ -20737,11 +20799,8 @@ public final class LispMacroExpander {
 		// is SUBSEQ's SEQUENCE type-error (the core walked it as an empty list).
 		LispVal listDispatch = makeIf(callOf(LispNames.LISTP, seqVar), coreCall,
 				sequenceTypeErrorOf(seqVar, LispNames.SUBSEQ));
-		// A rank-1 array only: the outer stringp already answered strings, so this
-		// avoids vectorp's own string arm and its heavier test.
-		LispVal rank1Array = listToCons(List
-			.of(new LispSymbol(LispNames.AND), callOf(LispNames.ARRAYP_INTERNAL, seqVar), listToCons(
-					List.of(new LispSymbol(LispNames.EQ), callOf(LispNames.ARRAY_RANK, seqVar), new LispInteger(1)))));
+		// A rank-1 array only; the outer stringp already answered strings.
+		LispVal rank1Array = arrayTypeP(seqVar, ArrayElementTypes.KIND_VECTOR | ArrayElementTypes.KIND_NO_STRING);
 		LispVal arrayDispatch = makeIf(rank1Array, vectorBody, listDispatch);
 		return makeIf(callOf(LispNames.STRINGP, seqVar), coreCall, arrayDispatch);
 	}
@@ -23174,6 +23233,28 @@ public final class LispMacroExpander {
 	private static final ClosRegistry EMPTY_CLOS_REGISTRY = new ClosRegistry();
 
 	/**
+	 * Whether this thread expands forms with no program around them, to print what a
+	 * consumer will expand again ({@link BuiltinMacroLowering}). A write of a
+	 * {@code slot-value} place has no class to be placed in there, and is refused
+	 * ({@link ContextFreeSlotWrite}) instead of becoming the write of a slot no class
+	 * declares.
+	 */
+	static final ThreadLocal<Boolean> CONTEXT_FREE = ThreadLocal.withInitial(() -> Boolean.FALSE);
+
+	/**
+	 * A {@code slot-value} place written where no class is known ({@link #CONTEXT_FREE}).
+	 */
+	static final class ContextFreeSlotWrite extends RuntimeException {
+
+		private static final long serialVersionUID = 1L;
+
+		ContextFreeSlotWrite() {
+			super("a slot-value place is written where no class is known", null, false, false);
+		}
+
+	}
+
+	/**
 	 * Expands {@code (defclass name (superclass?) ((slot options...)...) options...)}
 	 * into the defuns it generates -- an internal keyword constructor plus one defun per
 	 * {@code :reader}/{@code :accessor} -- and records the class (slot layout, ancestor
@@ -25342,6 +25423,9 @@ public final class LispMacroExpander {
 			return mvCall(LispNames.SLOT_VALUE_SET_RUNTIME, placeParts.get(1), placeParts.get(2), value);
 		}
 		if (litSlot != null && resolveSlotBaseName(slotBaseSpelling(litSlot), closRegistry) == null) {
+			if (closRegistry == EMPTY_CLOS_REGISTRY && CONTEXT_FREE.get()) {
+				throw new ContextFreeSlotWrite();
+			}
 			// No registered class declares the slot: a run-time error like
 			// the READ's, never a compile-time one (see missingSlotStub).
 			return missingSlotAccess(litSlot, closRegistry, placeParts.get(1), value);
@@ -26154,12 +26238,12 @@ public final class LispMacroExpander {
 	 *
 	 * <p>
 	 * TWO narrowings sit between the two views. The lite designator answers {@code t} for
-	 * every ARRAY, while {@code class-of} answers the {@code vector} / {@code array}
-	 * built-in classes. The test is {@code %arrayp} -- the array representations WITHOUT
-	 * strings -- so a string keeps the narrower {@code string} the designator already
-	 * gives. And it answers an instance tag for a value of a fixed layout, while
-	 * {@code class-of} answers {@code ClosRegistry.VALUE_LAYOUT_CLASS_NAMES}'s built-in
-	 * class. The interpreter's {@code classOfTypeName} is the same dispatch, and
+	 * every ARRAY that is no string, while {@code class-of} answers the
+	 * {@code bit-vector} / {@code vector} / {@code array} built-in classes; a string is a
+	 * {@code string} whatever holds its characters. And it answers an instance tag for a
+	 * value of a fixed layout, while {@code class-of} answers
+	 * {@code ClosRegistry.VALUE_LAYOUT_CLASS_NAMES}'s built-in class. The interpreter's
+	 * {@code classOfTypeName} is the same dispatch, and
 	 * {@code ClosRegistry.BUILTIN_CLASS_NAMES} is the result set of both.
 	 * @param cons the class-of expression
 	 * @param hashTablesExist see
@@ -26178,16 +26262,14 @@ public final class LispMacroExpander {
 		LispSymbol v = new LispSymbol("__cof" + MV_COUNTER.getAndIncrement() + "_v");
 		LispVal designator = expandClassDesignator((LispCons) fmtCall(LispNames.CLASS_DESIGNATOR_INTERNAL, v),
 				hashTablesExist, synonymStreams, streamValues, closRegistry);
-		LispVal rankOne = listToCons(
-				List.of(new LispSymbol(LispNames.EQ), callOf(LispNames.ARRAY_RANK, v), new LispInteger(1)));
-		// A bit vector IS the general boxed array stamped bit: rank-1 bit-stamped
-		// arrays answer the bit-vector class, every other array the vector/array
-		// narrowing. The stamp read is array-element-type, the same fact
+		// A bit vector IS the general boxed array stamped bit, the same fact
 		// bit-vector-p/typep answer from.
-		LispVal isBit = mvCall(LispNames.EQUAL, mvCall(LispNames.ARRAY_ELEMENT_TYPE, v), unspelledQuoteOf("BIT"));
-		LispVal vectorOrBit = makeIf(isBit, unspelledQuoteOf("BIT-VECTOR"), unspelledQuoteOf("VECTOR"));
-		LispVal narrowed = makeIf(callOf(LispNames.ARRAYP_INTERNAL, v),
-				makeIf(rankOne, vectorOrBit, unspelledQuoteOf("ARRAY")), designator);
+		LispVal vector = makeIf(arrayTypeP(v, ArrayElementTypes.kindOf(ArrayElementTypes.BIT, true, false)),
+				unspelledQuoteOf("BIT-VECTOR"), makeIf(arrayTypeP(v, ArrayElementTypes.KIND_VECTOR),
+						unspelledQuoteOf("VECTOR"), unspelledQuoteOf("ARRAY")));
+		LispVal isString = arrayTypeP(v, ArrayElementTypes.kindOf(ArrayElementTypes.CHARACTER, true, false));
+		LispVal narrowed = makeIf(arrayTypeP(v, ArrayElementTypes.KIND_NO_STRING),
+				makeIf(isString, unspelledQuoteOf("STRING"), vector), designator);
 		for (java.util.Map.Entry<String, String> value : ClosRegistry.VALUE_LAYOUT_CLASS_NAMES.entrySet()) {
 			narrowed = makeIf(objIs(v, List.of(value.getKey())), unspelledQuoteOf(value.getValue()), narrowed);
 		}
@@ -35179,6 +35261,7 @@ public final class LispMacroExpander {
 							LispNames.ARRAY_DISP_OFFSET, LispNames.ARRAY_ALIKE, LispNames.ARRAY_DEFAULT_ELEMENT,
 							LispNames.ARRAY_ADOPT_ELEMENT_TYPE, LispNames.ARRAY_JAVA_COMPONENT,
 							LispNames.ARRAY_BECOME_DISPLACED, LispNames.ARRAY_UNDISPLACE, LispNames.COERCE,
+							LispNames.ARRAY_TYPE_P_INTERNAL,
 							// fill/read-sequence/write-sequence join the list for the
 							// same
 							// reason as make-string: each has an array-typed arm the JVM
@@ -43098,16 +43181,15 @@ public final class LispMacroExpander {
 		// %pos-* names, and every one of them is an invalid format specifier.
 		StringBuilder exclusions = new StringBuilder();
 		for (LispFloatArray proto : LispFloatArray.widths()) {
-			exclusions.append("\n			      (not (equal (array-element-type %pos-x) '")
+			exclusions.append("\n			      (not (typep %pos-x '(array ")
 				.append(proto.elementType())
-				.append("))");
+				.append(")))");
 		}
 		// Closes the (and ... whose head the first text block opens; one paren for
 		// however many conjuncts the table emitted, including none.
 		exclusions.append(")\n");
 		return """
-				((and (vectorp %pos-x) (not (stringp %pos-x)) (eql (array-rank %pos-x) 1)
-				      (equal (array-element-type %pos-x) 'bit)
+				((and (typep %pos-x 'bit-vector)
 				      (let ((%pos-i 0) (%pos-ok t))
 				        (declare (type (integer 0 1000000000) %pos-i))
 				        (while (and %pos-ok (< %pos-i (length %pos-x)))
@@ -43122,7 +43204,7 @@ public final class LispMacroExpander {
 				   (while (< %pos-j (length %pos-x))
 				     (%pos-put (if (eql (aref %pos-x %pos-j) 1) "1" "0") %pos-s)
 				     (setq %pos-j (+ %pos-j 1)))))
-				((and (vectorp %pos-x) (not (stringp %pos-x)) (eql (array-rank %pos-x) 1)""" + exclusions + """
+				((and (vectorp %pos-x) (not (stringp %pos-x))""" + exclusions + """
 				 (if (or (%pos-on-path %pos-x %pos-path) (>= %pos-depth 256)
 				         (and *print-level* (>= %pos-lvl *print-level*)))
 				     (%pos-put "#" %pos-s)
@@ -45311,10 +45393,7 @@ public final class LispMacroExpander {
 				// atomic `array` specifier from `vector` above. The SIMPLE- spelling
 				// narrows the same set to the arrays with no fill pointer, not
 				// adjustable and not displaced.
-				LispVal anyArray = listToCons(List.of(new LispSymbol(LispNames.OR), callOf(LispNames.STRINGP, value),
-						callOf(LispNames.ARRAYP_INTERNAL, value)));
-				return "SIMPLE-ARRAY".equals(name) ? listToCons(List.of(new LispSymbol(LispNames.AND),
-						callOf(LispNames.SIMPLE_ARRAY_P_INTERNAL, value), anyArray)) : anyArray;
+				return arrayTypeP(value, "SIMPLE-ARRAY".equals(name) ? ArrayElementTypes.KIND_SIMPLE : 0);
 			case "SIMPLE-STRING", "SIMPLE-BASE-STRING":
 				// A string with no fill pointer, not adjustable and not displaced. The
 				// two base- spellings stay collapsed onto their general counterparts
@@ -45631,6 +45710,10 @@ public final class LispMacroExpander {
 	 * FILL POINTER instead. The array arm reads {@code array-element-type} and the
 	 * dimensions, all behind the {@code %arrayp} guard so neither is called on a value
 	 * that has none.
+	 *
+	 * <p>
+	 * A specifier that states no size is one {@code %array-type-p} instead, which is
+	 * those predicates in one ({@link #expandArrayTypeP}).
 	 * @param value the (temp-bound) value form
 	 * @param elementSpec the declared element type, or null when the specifier omits it
 	 * @param dimensionSpec the declared dimensions, or null when the specifier omits them
@@ -45639,15 +45722,51 @@ public final class LispMacroExpander {
 	 */
 	private static LispVal makeArrayTypeTest(LispVal value, @Nullable LispVal elementSpec,
 			@Nullable LispVal dimensionSpec, ClosRegistry closRegistry, boolean simple) {
-		boolean anyElement = elementSpec == null || isWildcardTypeArgument(elementSpec);
-		LispVal expectedElement = anyElement ? LispTrue.INSTANCE : upgradedArrayElementType(
-				java.util.Objects.requireNonNullElse(resolveElementTypeAlias(elementSpec, closRegistry), elementSpec));
-		boolean characterElement = !anyElement && expectedElement instanceof LispSymbol sym
-				&& LispNames.CHARACTER_TYPE.equals(sym.name());
+		LispVal expectedElement = elementSpec == null || isWildcardTypeArgument(elementSpec) ? null
+				: upgradedArrayElementType(java.util.Objects
+					.requireNonNullElse(resolveElementTypeAlias(elementSpec, closRegistry), elementSpec));
 		ArrayDimensionSpec dims = arrayDimensionSpec(dimensionSpec);
+		if (dims.dimensions().stream().allMatch(java.util.Objects::isNull) && (dims.rank() < 0 || dims.rank() == 1)) {
+			// No size stated: the array's kind says it all.
+			return arrayTypeP(value,
+					(expectedElement == null ? 0 : ArrayElementTypes.codeOf(expectedElement) + 1)
+							| (dims.rank() == 1 ? ArrayElementTypes.KIND_VECTOR : 0)
+							| (simple ? ArrayElementTypes.KIND_SIMPLE : 0));
+		}
+		return arrayTypePredicates(value, expectedElement, dims, simple, false);
+	}
+
+	private static LispVal arrayTypeP(LispVal value, int pattern) {
+		return listToCons(List.of(new LispSymbol(LispNames.ARRAY_TYPE_P_INTERNAL), value, new LispInteger(pattern)));
+	}
+
+	/**
+	 * Expands {@code (%array-type-p value pattern)} into the predicates it stands for:
+	 * the JVM backend's compilation of it.
+	 * @param cons the %array-type-p expression
+	 * @return a truthy test form
+	 */
+	public static LispVal expandArrayTypeP(LispCons cons) {
+		List<LispVal> parts = cons.toList();
+		int pattern = (int) ((LispInteger) parts.get(2)).value();
+		int element = pattern & ArrayElementTypes.KIND_ELEMENT;
+		return arrayTypePredicates(parts.get(1), element == 0 ? null : ArrayElementTypes.valueOf(element - 1),
+				(pattern & ArrayElementTypes.KIND_VECTOR) != 0 ? new ArrayDimensionSpec(1, List.of())
+						: ArrayDimensionSpec.ANY,
+				(pattern & ArrayElementTypes.KIND_SIMPLE) != 0, (pattern & ArrayElementTypes.KIND_NO_STRING) != 0);
+	}
+
+	// The test of an array type specifier as makeArrayTypeTest describes it, over the
+	// element type it upgrades to -- null when it states none -- and without the arm of
+	// the strings where another test answers of those.
+	private static LispVal arrayTypePredicates(LispVal value, @Nullable LispVal expectedElement,
+			ArrayDimensionSpec dims, boolean simple, boolean noString) {
+		boolean anyElement = expectedElement == null;
+		boolean characterElement = expectedElement instanceof LispSymbol sym
+				&& LispNames.CHARACTER_TYPE.equals(sym.name());
 
 		LispVal stringArm = null;
-		if (anyElement || characterElement) {
+		if (!noString && (anyElement || characterElement)) {
 			if (dims.rank() < 0) {
 				stringArm = callOf(LispNames.STRINGP, value);
 			}
@@ -45663,7 +45782,7 @@ public final class LispMacroExpander {
 		List<LispVal> arrayTests = new java.util.ArrayList<>();
 		arrayTests.add(new LispSymbol(LispNames.AND));
 		arrayTests.add(callOf(LispNames.ARRAYP_INTERNAL, value));
-		if (!anyElement) {
+		if (expectedElement != null) {
 			// The general element type is the BOOLEAN t on every backend, so it is an
 			// eq test; a packed element type is a symbol or an (unsigned-byte N) list.
 			arrayTests.add(expectedElement instanceof LispTrue
@@ -58848,9 +58967,9 @@ public final class LispMacroExpander {
 	 * {@code PKG:MEMBER} one a symbol BUILT at run time carries. The compile paths have
 	 * no package registry at run time, so {@code (intern "SPEC-REP" pkg)} always
 	 * assembles the EXTERNAL spelling (exportedness is compile-time knowledge -- the
-	 * documented deviation of {@code .kb/symbol-runtime-api.md}, the same reason the
-	 * function registry ships single-colon alias rows); without this spelling every
-	 * generated designator dispatch -- {@code %find-class}, {@code %mop-make-instance},
+	 * documented deviation of {@code .kb/symbol-runtime-api.md}, which {@code intern}
+	 * rights for a function's name alone); without this spelling every generated
+	 * designator dispatch -- {@code %find-class}, {@code %mop-make-instance},
 	 * {@code %allocate-instance}, the runtime {@code typep}/{@code subtypep} tables, the
 	 * condition-class dispatch of {@code error}/{@code signal} -- misses a class whose
 	 * name the program interned rather than spelled, while the interpreter (whose

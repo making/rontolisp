@@ -236,7 +236,7 @@ class PackedFloatReachabilityTest {
 			assertThat(walker).as("pos-walk excludes the '" + proto.elementType() + "' width from the general walk")
 				// The printed AST is upcased (the reader upcases, print shows the
 				// canonical name), so the conjunct is matched as it prints.
-				.contains("(NOT (EQUAL (ARRAY-ELEMENT-TYPE %POS-X) '" + proto.elementType() + "))");
+				.contains("(NOT (TYPEP %POS-X '(ARRAY " + proto.elementType() + ")))");
 		}
 	}
 

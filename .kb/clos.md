@@ -353,7 +353,9 @@ byte-identical.
   `%<name>--builtin`, the fallback: the splice skips a name the program defines, so no other
   top-level `defun` of it is there. ANSI `objects`: a method on `class-name` an `eval` site defines
   no longer shadows it for every class. Pinned by `MethodedBuiltinFixture` on three backends and
-  ci-spec `literal-forms-handed-to-eval-or-compile-are-compiled-ahead`.
+  ci-spec `literal-forms-handed-to-eval-or-compile-are-compiled-ahead`. No interpreter reads the
+  marker: `--dump-ir` prints it and its defun behind `#-rontolisp-interpreter`
+  ([ir-dump.md](ir-dump.md)).
 - **The forwarder takes the whole tail**: one direct lowered call per count the built-in's
   `BuiltinCallArity` accepts, `apply` of the wrapper past the positional counts, a run-time
   `%program-error` otherwise (so no static warning fires for a count no call site passes). A count
@@ -725,10 +727,11 @@ four backends, `eq` to each other.
 - **The built-in class set is TWO lists and ONE narrowing.** `BUILTIN_CLASS_NAMES` is what
   `class-of` can answer (incl. the standard stream classes, `.kb/gray-streams.md`, and
   `VALUE_LAYOUT_CLASS_NAMES`); `FIND_CLASS_ONLY_CLASS_NAMES` is the rest of the CL lattice, reachable
-  by NAME only because every value has a narrower answer (`class-of` of a bit vector answers the
-  representation name, though it is stamped `bit` since `.todo/043`). The narrowing is ARRAYS:
-  `%class-designator` answers `T`, `class-of` `vector` at rank 1 and `array` otherwise. Two emission
-  sites, one dispatch: `LispMacroExpander.expandClassOf` and the interpreter's `classOfTypeName`.
+  by NAME only because every value has a narrower answer. The narrowing is ARRAYS:
+  `%class-designator` answers `T`, `class-of` `string` for a character vector however it is held
+  (fill pointer, adjustable, displaced), `bit-vector`, `vector` at rank 1 and `array` otherwise. Two
+  emission sites, one dispatch: `LispMacroExpander.expandClassOf` and the interpreter's
+  `classOfTypeName`; pinned by ci-spec `find-class-metaobject-substrate`.
   `type-of` is NOT this dispatch (still answers `(simple-vector 3)`).
 - **`logical-pathname`, `restart`, `structure-class` are find-class-only classes no value is a direct
   instance of** (a logical pathname is the flat pathname, a restart a `(%restart ...)` record whose

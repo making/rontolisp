@@ -9,6 +9,7 @@ import java.util.Set;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispDouble;
+import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.java.JavaEmitter.Context;
@@ -648,6 +649,37 @@ final class JavaIntrinsics {
 	 */
 	private static final String LOCALES_FOREIGN = "rontolisp.internal.Locales.foreign()";
 
+	/**
+	 * Whether the program sets a default locale: whether it reaches the member keeping
+	 * one, which a call giving {@code Locale.US}, the default where none is set, does
+	 * not.
+	 */
+	private static final String LOCALE_CHOSEN = "rontolisp.internal.Locales.chosen()";
+
+	/** The member keeping the default locale a program sets. */
+	private static final String LOCALE_CHOOSE = "java.util.Locale.choose";
+
+	private static final String STANDARD_OUTPUT = "java.io.StandardOutput";
+
+	private static final String STANDARD_INPUT = "java.io.StandardInput";
+
+	/** Whether the program gives {@code System.setOut} or {@code setErr} a stream. */
+	private static final String OUT_REPLACED = STANDARD_OUTPUT + ".replaced()";
+
+	/** Whether the program gives {@code System.setIn} a stream. */
+	private static final String IN_REPLACED = STANDARD_INPUT + ".replaced()";
+
+	/**
+	 * The member keeping the stream {@code System.setOut} and {@code setErr} are given.
+	 */
+	static final String OUT_REPLACE = STANDARD_OUTPUT + ".replace";
+
+	/** The member keeping the stream {@code System.setIn} is given. */
+	private static final String IN_REPLACE = STANDARD_INPUT + ".replace";
+
+	/** Whether the program sets a default zone. */
+	private static final String ZONE_CHOSEN = "rontolisp.internal.Dates.chosen()";
+
 	/** The member making every locale but the five. */
 	private static final String LOCALE_MADE = "java.util.Locale.made";
 
@@ -757,13 +789,18 @@ final class JavaIntrinsics {
 	 * ask for one, the properties of a logging configuration where it can give the log
 	 * manager one to read.
 	 */
-	private static final Map<String, String> REACHES = Map.of("java.time.format.DateTimeFormatter.decimals()",
-			FORMATTER + ".withDecimalStyle", "java.time.format.Parsed.filtered()", FORMATTER + ".withResolverFields",
-			"java.time.format.Parsed.lenients()", FORMATTER + ".anyStyle", "java.time.format.DateTimeFormatter.zones()",
-			FORMATTER + ".withZone", "java.lang.reflect.Method.full0()", "java.lang.reflect.Method.found",
-			"java.lang.Thread.contextSet()", "java.lang.Thread.setContextClassLoader",
-			"java.text.DecimalFormat.bigDecimals()", "java.text.DecimalFormat.setParseBigDecimal",
-			"java.util.logging.LogManager.reads()", "java.util.logging.Configuration.read", MARKED, SPLIT_ASKED);
+	private static final Map<String, String> REACHES = Map.ofEntries(
+			Map.entry("java.time.format.DateTimeFormatter.decimals()", FORMATTER + ".withDecimalStyle"),
+			Map.entry("java.time.format.Parsed.filtered()", FORMATTER + ".withResolverFields"),
+			Map.entry("java.time.format.Parsed.lenients()", FORMATTER + ".anyStyle"),
+			Map.entry("java.time.format.DateTimeFormatter.zones()", FORMATTER + ".withZone"),
+			Map.entry("java.lang.reflect.Method.full0()", "java.lang.reflect.Method.found"),
+			Map.entry("java.lang.Thread.contextSet()", "java.lang.Thread.setContextClassLoader"),
+			Map.entry("java.text.DecimalFormat.bigDecimals()", "java.text.DecimalFormat.setParseBigDecimal"),
+			Map.entry("java.util.logging.LogManager.reads()", "java.util.logging.Configuration.read"),
+			Map.entry(MARKED, SPLIT_ASKED), Map.entry(LOCALE_CHOSEN, LOCALE_CHOOSE),
+			Map.entry(ZONE_CHOSEN, TIME_ZONE + ".setDefault"), Map.entry(OUT_REPLACED, OUT_REPLACE),
+			Map.entry(IN_REPLACED, IN_REPLACE));
 
 	/** The class a program that registers something for its end ends through. */
 	static final String SHUTDOWN = "rontolisp.internal.Shutdown";
@@ -1725,10 +1762,20 @@ final class JavaIntrinsics {
 				Builder system = new Builder(name, false, classes);
 				ClassType stream = classes.libraryType("java.io.PrintStream");
 				ClassType direct = classes.libraryType(STANDARD_STREAM);
-				system.standard("out", stream, "java.io.StandardOutput", new Typed(OUT, direct))
-					.standard("err", stream, "java.io.StandardOutput", new Typed(cl("*error-output*"), direct))
-					.standard("in", classes.libraryType("java.io.InputStream"), "java.io.StandardInput", null);
+				ClassType input = classes.libraryType("java.io.InputStream");
+				system.standard("out", stream, STANDARD_OUTPUT, new Typed(OUT, direct))
+					.standard("err", stream, STANDARD_OUTPUT, new Typed(cl("*error-output*"), direct))
+					.standard("in", input, STANDARD_INPUT, null);
 				return system
+					.statik("setOut", Primitive.VOID,
+							(lowering, call) -> lowering.library(STANDARD_OUTPUT, "replace",
+									List.of(JavaForms.NIL, call.argument(0))),
+							stream)
+					.statik("setErr", Primitive.VOID,
+							(lowering, call) -> lowering.library(STANDARD_OUTPUT, "replace",
+									List.of(JavaForms.T, call.argument(0))),
+							stream)
+					.statik("setIn", Primitive.VOID, library(STANDARD_INPUT, "replace"), input)
 					.statik("currentTimeMillis", Primitive.LONG,
 							(lowering, call) -> call("values",
 									call("floor", call("%unix-nano-time"), integer(1000000))))
@@ -1841,20 +1888,39 @@ final class JavaIntrinsics {
 				ClassType object = classes.libraryType(OBJECT);
 				ClassType string = classes.libraryType(STRING);
 				return new Builder(name, false, classes)
-					.any("println", true, Primitive.VOID, object, (lowering, call) -> print(lowering, call, true, OUT))
-					.statik("println", Primitive.VOID, (lowering, call) -> newline(lowering, OUT))
-					.any("print", true, Primitive.VOID, object, (lowering, call) -> print(lowering, call, false, OUT))
-					.statik("readln", string, runtime("readln"))
+					.any("println", true, Primitive.VOID, object,
+							(lowering, call) -> say(lowering, text(lowering, call, 0), true))
+					.statik("println", Primitive.VOID,
+							(lowering, call) -> lowering.reaches(OUT_REPLACE)
+									? lowering.library(STANDARD_OUTPUT, "say", List.of()) : newline(lowering, OUT))
+					.any("print", true, Primitive.VOID, object,
+							(lowering, call) -> say(lowering, text(lowering, call, 0), false))
+					.statik("readln", string, (lowering, call) -> readln(lowering))
 					.nullable()
 					.statik("readln", string,
-							(lowering, call) -> call("progn", write(lowering, call.argument(0), false, OUT),
-									call("finish-output"), runtimeCall("readln")),
+							(lowering, call) -> call("progn", say(lowering, call.argument(0), false),
+									call("finish-output"), readln(lowering)),
 							string)
 					.nullable().made;
 			}
 			default:
 				return null;
 		}
+	}
+
+	/**
+	 * A text {@code IO} prints, to the stream the program gives {@code System.setOut}
+	 * where it gives one.
+	 */
+	private static LispVal say(Context lowering, LispVal text, boolean line) {
+		return lowering.reaches(OUT_REPLACE)
+				? lowering.library(STANDARD_OUTPUT, "say", List.of(text, line ? JavaForms.T : JavaForms.NIL))
+				: write(lowering, text, line, OUT);
+	}
+
+	private static LispVal readln(Context lowering) {
+		return lowering.reaches(IN_REPLACE) ? lowering.library(STANDARD_INPUT, "readln", List.of())
+				: runtimeCall("readln");
 	}
 
 	private static LispVal newline(Context lowering, LispVal stream) {
@@ -1904,7 +1970,8 @@ final class JavaIntrinsics {
 		if (locale != null && !foreignLocales(lowering) && !localized(lowering, locale)) {
 			return after(locale.form(), printf(lowering, call, null));
 		}
-		LispVal text = formatted(lowering, call.arguments().get(0), call.arguments().get(1), locale);
+		LispVal text = locale == null ? formatted(lowering, call.arguments().get(0), call.arguments().get(1))
+				: formatted(lowering, call.arguments().get(0), call.arguments().get(1), locale);
 		return write(lowering, text, false, call.self());
 	}
 
@@ -1915,7 +1982,48 @@ final class JavaIntrinsics {
 	 * one, or that makes a class one reads.
 	 */
 	private static LispVal formatted(Context lowering, Typed control, Typed arguments) {
-		return formatted(lowering, control, arguments, null);
+		return formatted(lowering, control, arguments, defaultFormats(lowering, control));
+	}
+
+	/**
+	 * The locale a format of none is written by where the program sets a default the
+	 * format can show, {@code null} where it writes what the United States' does.
+	 */
+	private static @Nullable Typed defaultFormats(Context lowering, Typed control) {
+		if (!lowering.reaches(LOCALE_CHOOSE)) {
+			return null;
+		}
+		lowering.names(control, FORMAT_NAMING);
+		Typed locale = new Typed(lowering.library(LOCALE, "formats", List.of()), JavaType.Null.NULL);
+		return foreignLocales(lowering) || localized(lowering, locale) ? locale : null;
+	}
+
+	/** The locale the library's own members of none format by. */
+	private static LispVal defaultLocale(Context lowering) {
+		return lowering.library(LOCALE, lowering.reaches(LOCALE_CHOOSE) ? "formats" : "getDefault", List.of());
+	}
+
+	/**
+	 * A default locale set: nothing where every call of the program gives the United
+	 * States'.
+	 */
+	private static LispVal setDefault(Context lowering, Invocation call) {
+		int last = call.arguments().size() - 1;
+		if (!lowering.reaches(LOCALE_CHOOSE) && reads(call.argument(last), LOCALE + ".US")) {
+			return last == 0 ? JavaForms.NIL : after(call.argument(0), JavaForms.NIL);
+		}
+		return lowering.library(LOCALE, "choose", operands(call));
+	}
+
+	/**
+	 * A text's letters in the case of the default locale, which only a program that sets
+	 * one and can make another than the five has.
+	 */
+	private static JavaEmitter cased(String member, String piece) {
+		return (lowering, call) -> !lowering.inLibrary() && lowering.reaches(LOCALE_CHOOSE) && foreignLocales(lowering)
+				? lowering.library(LOCALES, member,
+						List.of(call.self(), lowering.library(LOCALE, "getDefault", List.of())))
+				: call(piece, call.self());
 	}
 
 	/**
@@ -1968,6 +2076,11 @@ final class JavaIntrinsics {
 			return runtimeCall("chars-string", argument.form(), integer(0), JavaForms.NIL);
 		}
 		return lowering.stringOf(argument, call.pos());
+	}
+
+	/** An argument the API refuses where it is {@code null}: a literal is itself. */
+	private static LispVal present(LispVal argument) {
+		return argument instanceof LispString ? argument : call("or", argument, runtimeCall("npe"));
 	}
 
 	private static JavaClass string(Builder builder, JavaClasses classes) {
@@ -2051,8 +2164,8 @@ final class JavaIntrinsics {
 					(lowering, call) -> runtimeCall("starts-with", call.self(), call.argument(0), integer(0)), string)
 			.method("startsWith", b, runtime("starts-with"), string, i)
 			.method("endsWith", b, runtime("ends-with"), string)
-			.method("toUpperCase", string, host("%string-upcase-piece"))
-			.method("toLowerCase", string, host("%string-downcase-piece"))
+			.method("toUpperCase", string, cased("upper", "%string-upcase-piece"))
+			.method("toLowerCase", string, cased("lower", "%string-downcase-piece"))
 			.method("trim", string, runtime("trim"))
 			.method("strip", string, (lowering, call) -> runtimeCall("strip", call.self(), JavaForms.T, JavaForms.T))
 			.method("stripLeading", string,
@@ -2065,7 +2178,9 @@ final class JavaIntrinsics {
 					(lowering, call) -> runtimeCall("replace-text", call.self(), text(lowering, call, 0),
 							text(lowering, call, 1)),
 					object, object)
-			.method("concat", string, (lowering, call) -> call("%string-concat", call.self(), call.argument(0)), string)
+			// a null is no text of the run time's: wasm ends the program at one
+			.method("concat", string,
+					(lowering, call) -> call("%string-concat", call.self(), present(call.argument(0))), string)
 			.method("toCharArray", characters, units(runtime("to-chars")))
 			.method("split", new ArrayType(string), (lowering, call) -> split(lowering, call, integer(0)), string)
 			.method("split", new ArrayType(string), (lowering, call) -> split(lowering, call, call.argument(1)), string,
@@ -2155,6 +2270,11 @@ final class JavaIntrinsics {
 		ClassType string = classes.libraryType(STRING);
 		ClassType object = classes.libraryType(OBJECT);
 		Primitive i = Primitive.INT;
+		// new String(builder): the text's class has it where the builder's class is read,
+		// since reading a builder's with every text's reorders every program's structures
+		string.declaration().methods
+			.add(new JavaClass.Method(string.declaration(), "<init>", List.of(self), Primitive.VOID, false, false, null,
+					(lowering, call) -> runtimeCall("sb-string", present(call.argument(0))), false));
 		return builder.constructor((lowering, call) -> characters())
 			.constructor((lowering, call) -> characters(), i)
 			.constructor((lowering, call) -> runtimeCall("sb-append", characters(), call.argument(0)), string)
@@ -2263,6 +2383,7 @@ final class JavaIntrinsics {
 			.statik("valueOf", self,
 					(lowering, call) -> lowering.library(SUPPORT, "parseInt", List.of(call.argument(0), integer(10))),
 					string)
+			.statik("valueOf", self, support("parseInt"), string, i)
 			.statik("parseUnsignedInt", i,
 					(lowering, call) -> lowering.library(SUPPORT, "parseUnsignedInt",
 							List.of(call.argument(0), integer(10))),
@@ -2316,6 +2437,11 @@ final class JavaIntrinsics {
 		bits(builder, l, 64);
 		return builder.field("MAX_VALUE", l, integer(Long.MAX_VALUE))
 			.field("MIN_VALUE", l, integer(Long.MIN_VALUE))
+			.statik("valueOf", self,
+					(lowering, call) -> call("cons",
+							lowering.library(SUPPORT, "parseLong", List.of(call.argument(0), call.argument(1))),
+							JavaForms.BOXED_LONG),
+					string, i)
 			.statik("parseUnsignedLong", l,
 					(lowering, call) -> lowering.library(SUPPORT, "parseUnsignedLong",
 							List.of(call.argument(0), integer(10))),
@@ -2424,6 +2550,14 @@ final class JavaIntrinsics {
 	 * {@code Byte} and {@code Short}: the number in a cons with its tag, {@code :byte} or
 	 * {@code :short}.
 	 */
+	private static JavaEmitter unsigned(boolean isByte) {
+		return (lowering, call) -> unsigned(isByte, call.argument(0));
+	}
+
+	private static LispVal unsigned(boolean isByte, LispVal value) {
+		return call("logand", value, integer(isByte ? 0xFF : 0xFFFF));
+	}
+
 	private static JavaClass smallClass(Builder builder, JavaClasses classes, Primitive held) {
 		ClassType string = classes.libraryType(STRING);
 		ClassType self = new ClassType(builder.made, List.of());
@@ -2450,8 +2584,20 @@ final class JavaIntrinsics {
 			.statik("toString", string, host("%decimal-piece"), held)
 			.statik("compare", i, host("-"), held, held)
 			.statik("hashCode", i, (lowering, call) -> call.argument(0), held)
-			.statik("toUnsignedInt", i,
-					(lowering, call) -> call("logand", call.argument(0), integer(isByte ? 0xFF : 0xFFFF)), held)
+			.statik("toUnsignedInt", i, unsigned(isByte), held)
+			.statik("toUnsignedLong", Primitive.LONG, unsigned(isByte), held)
+			.statik("compareUnsigned", i,
+					(lowering, call) -> call("-", unsigned(isByte, call.argument(0)),
+							unsigned(isByte, call.argument(1))),
+					held, held)
+			.statik("valueOf", self,
+					(lowering, call) -> call("cons",
+							lowering.library(SUPPORT, parse, List.of(call.argument(0), call.argument(1))), tag),
+					string, i)
+			.statik("decode", self,
+					(lowering, call) -> call("cons",
+							lowering.library(SUPPORT, isByte ? "decodeByte" : "decodeShort", operands(call)), tag),
+					string)
 			.method("compareTo", i,
 					(lowering, call) -> call("-", call("car", call.self()), call("car", call.argument(0))), self)
 			.method(isByte ? "byteValue" : "shortValue", held, value)
@@ -3572,6 +3718,16 @@ final class JavaIntrinsics {
 		natives.put(ZONE_ID + ".wanted()", (lowering, call) -> lowering.wantedField() ? JavaForms.T : JavaForms.NIL);
 		natives.put(LOCALE_WANTED, (lowering, call) -> lowering.wantedField() ? JavaForms.T : JavaForms.NIL);
 		natives.put(LOCALES_FOREIGN, (lowering, call) -> foreignLocales(lowering) ? JavaForms.T : JavaForms.NIL);
+		natives.put(LOCALE_CHOSEN, (lowering, call) -> lowering.reaches(LOCALE_CHOOSE) ? JavaForms.T : JavaForms.NIL);
+		natives.put(OUT_REPLACED, (lowering, call) -> lowering.reaches(OUT_REPLACE) ? JavaForms.T : JavaForms.NIL);
+		natives.put(IN_REPLACED, (lowering, call) -> lowering.reaches(IN_REPLACE) ? JavaForms.T : JavaForms.NIL);
+		natives.put(LOCALES + ".format()", (lowering, call) -> defaultLocale(lowering));
+		natives.put(LOCALE + ".setDefault(" + LOCALE + ")", JavaIntrinsics::setDefault);
+		natives.put(LOCALE + ".setDefault(" + LOCALE + ".Category," + LOCALE + ")", JavaIntrinsics::setDefault);
+		natives.put(ZONE_CHOSEN,
+				(lowering, call) -> lowering.reaches(TIME_ZONE + ".setDefault") ? JavaForms.T : JavaForms.NIL);
+		natives.put("rontolisp.internal.Dates.zone()", library(TIME_ZONE, "chosen"));
+		natives.put(TIME_ZONE + ".zone0(String)", library(ZONE_ID, "ofId"));
 		natives.put(ZONE_ID + ".short0()", (lowering, call) -> JavaForms.string(JavaZones.shipped().shortIdsText()));
 		natives.put(ZONE_ID + ".link0(String)", host("%read-link"));
 		natives.put(ZONE_RULES_PROVIDER + ".getAvailableZoneIds()", (lowering, call) -> {

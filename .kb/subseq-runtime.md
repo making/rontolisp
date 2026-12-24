@@ -28,10 +28,10 @@ The STRING lane answers a MUTABLE CHARACTER VECTOR (`_subseqCv` JVM, `_subseq_st
 - `LispMacroExpander.programUsesGeneralArrayOp` is the ONE list of "this program can hold an
   array"; `JvmLispCompiler.programUsesAnyArrayOp` is that list plus its `concatenate` term.
 - **A rank-2+ array is no sequence** (2026-12-24): `subseqDispatch`'s array arm tests
-  `(and (%arrayp x) (eq (array-rank x) 1))`, so a rank-2 general or packed array reaches
-  `sequenceTypeErrorOf(x, SUBSEQ)` (the interpreter already refused it). Do not spell `vectorp`
-  here: its redundant string arm costs ~1.7 KB a program; that spelling measured +2.4 KB on a
-  string `subseq` program, the `%arrayp` + rank form byte-identical.
+  `%array-type-p` for a vector with `KIND_NO_STRING`, so a rank-2 general or packed array reaches
+  `sequenceTypeErrorOf(x, SUBSEQ)` (the interpreter already refused it). The bit is not optional: a
+  test that a string passes too keeps the copy arm in a program of strings alone (`vectorp` +2.4 KB
+  on a string `subseq` program; the shared kind without the bit +4.4 KB on `fractal.lisp`).
 - `%schar-set-runtime` stays spelled `%subseq-core`, not `%subseq-runtime`.
 
 ## `%array-alike` -- the copy is the SAME KIND as the source

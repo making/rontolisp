@@ -200,6 +200,12 @@ expression that was `null` by names that depend on how the class was compiled. A
 `ClassCastException`'s message names the two classes and leaves out what a JDK adds of
 their modules and class loaders. A stack overflow is no `StackOverflowError` a program can catch.
 
+**A `null` given for a text is not always refused.** Where a JDK throws a
+`NullPointerException`, `contains`, `replace`, the delimiter of `String.join` and
+`new StringBuilder(CharSequence)` take it as the text `null`, `startsWith` and `endsWith`
+answer `false`, and `indexOf`, `lastIndexOf`, `new String(String)`,
+`new StringBuilder(String)` and `StringBuilder.replace` take it as an empty text.
+
 **An uncaught exception is reported without a stack trace.** Standard error gets what a JDK
 writes but the frames: `Exception in thread "main"` and the exception's `toString()`, then
 the exceptions it suppressed and its causes, and the program exits with the status 1. One
@@ -372,9 +378,10 @@ or a `PrintWriter`) refused at an argument has written nothing, where a JDK has 
 text before that argument; a `Formatter` has appended it, as a JDK's has. A width counts the
 code points of the text, where a JDK counts UTF-16 units. A converted argument is appended as
 one text with its padding, where a JDK appends each character of the padding by itself. `%tZ` and `%tc` of a `long` or a `Date`
-name the zone as `Date.toString()` does. The default locale is `Locale.US`, and it is the
-locale of the `Formatter` a `Formattable` given to `String.format` without a locale writes
-itself into ([any other locale](#a-locale-of-any-language)).
+name the zone as `Date.toString()` does. The default locale is `Locale.US` until the program
+sets another, and it is the locale of the `Formatter` a `Formattable` given to
+`String.format` without a locale writes itself into
+([any other locale](#a-locale-of-any-language)).
 
 **A `MessageFormat` has the format types `number` and `choice` alone.** A pattern naming
 another (`{0,date}`, `{0,time}`, `{0,list}`, `{0,dtf_date}` and the `java.time` forms) or
@@ -460,7 +467,7 @@ and its kind) and the names of zones in words are those a JDK writes for the roo
 starts on Monday and its first holds four days of the year in `UK`, on Sunday and one day in
 the others (`WeekFields.of`; [a week is its region's](#a-locale-of-any-language));
 `ofPattern` without a locale, the localized forms, `ofLocalizedPattern` and the ISO forms
-take `US`, the default locale, and `localizedBy` takes its locale and the ISO calendar, as none of these locales
+take the default locale, and `localizedBy` takes its locale and the ISO calendar, as none of these locales
 names another calendar, a zone or other digits. A zone's name in words, like its id, is
 read among the zones the program has (above): a name a JDK reads as a region the program
 does not hold is read as the region it holds that writes the name, or not at all. A JDK
@@ -518,9 +525,15 @@ come through as its bytes; a byte written to `System.out` or `System.err` is a b
 UTF-8, and its character is written once its last byte is. A read of several bytes from
 `System.in` waits for the first and takes what is at hand after it; a `.wasm` cannot ask
 its host what is at hand and reads to the end of the line. `System.out` and `System.err`
-cannot be replaced (`System.setOut`) and stay open after `close()`. A closed `System.in`
+stay open after `close()`, and what `main` leaves uncaught is written to the host's standard
+error whatever `System.setErr` was given. A closed `System.in`
 is at its end, so a `Scanner` made over it again has no token, as under a JDK, whose read
 throws `IOException` there.
+
+**A `PrintStream` writes without calling its own other members.** A class of the program that extends
+it and overrides `print(String)` sees the calls of `print(String)`, where a JDK's `println`,
+`append` and `printf` call it as well. A stack trace is one `println` of its whole text, where
+a JDK calls it for every line.
 
 **Six charsets.** `UTF-8`, which is the default, `ISO-8859-1`, `US-ASCII`, `UTF-16`,
 `UTF-16BE` and `UTF-16LE`; any other name is an `UnsupportedEncodingException` or an
@@ -870,9 +883,11 @@ iterator, though the collection has a `spliterator()` of its own; a collection o
 own source is asked for it.
 
 **What a program asks of its host has fixed answers.** `Runtime.availableProcessors()` is
-1. `System.getProperty` answers `line.separator`, `file.separator`, `path.separator` and
-the encodings (`file.encoding`, `native.encoding`, `stdin.encoding`, `stdout.encoding`,
-`stderr.encoding`, each `UTF-8`), `java.version` and `java.specification.version` (`25`, the
+1; `totalMemory()` and `freeMemory()` are 268435456 and `maxMemory()` is `Long.MAX_VALUE`,
+since a `.wasm` is not told the memory its objects take. `System.getProperty` answers
+`line.separator`, `file.separator`, `path.separator` and the encodings (`file.encoding`,
+`native.encoding`, `stdin.encoding`, `stdout.encoding`, `stderr.encoding`, each `UTF-8`),
+`java.version` and `java.specification.version` (`25`, the
 release the subset's API follows); `user.dir` named by a constant is the working directory
 ([Files](#files)); `org.graalvm.nativeimage.imagecode` named by a constant is `runtime`, as in
 an image GraalVM's `native-image` built, where a JDK has none: a program is compiled ahead of
@@ -919,7 +934,9 @@ Locale.FRANCE)` write, `String.format(Locale.FRANCE, "%,d", n)` and
 `ofPattern("MMMM", Locale.FRANCE)` are refused. The conversions of a format that need it
 are `%d`, `%e`, `%f`, `%g` and `%t`, and in Turkish, Azerbaijani and Lithuanian the
 upper-case ones. `Locale.getAvailableLocales()` answers the five whose texts the library
-writes, `ROOT`, `ENGLISH`, `US`, `UK` and `CANADA`.
+writes, `ROOT`, `ENGLISH`, `US`, `UK` and `CANADA`. The default locale is `US` whatever the
+host's is; after `Locale.setDefault` every member taking none is the member taking the one
+set, and is refused where that one is.
 
 **A week is its region's** (`WeekFields.of`, a formatter's week letters): the country's,
 or the one a `-u-rg-` keyword names, its first day the one a `-u-fw-` keyword names; a
@@ -1534,7 +1551,8 @@ the tz database, some 60 KB of a `.wasm` more than one region. A `.wasm` reads `
 host passes it and the link where `/etc` is granted; else its zone is `GMT`. The
 `user.timezone` property is not read (a program sets no system property). Differs: a `TZ` that
 is a file's path, or that starts with `posix/`, is `GMT` (a JDK reads the file's offset now, or
-the region after the prefix).
+the region after the prefix). `TimeZone.setDefault` sets the zone everything that takes the
+default one reads from then on, `java.time` and the text of a `Date` too.
 
 **Refused where no rule of a JDK's answers was found**, with `UnsupportedOperationException`:
 the offsets of a region whose offset changes once `setRawOffset` gave it another raw offset (a
@@ -1546,8 +1564,10 @@ year, and with a time mode other than `WALL_TIME`, `STANDARD_TIME` and `UTC_TIME
 a day in a week another year numbers, of `DAY_OF_WEEK` of a day of 1583 in a week begun in
 1582, and of a time field to a time the clock skips, from after that change; a `DAY_OF_WEEK_IN_MONTH` below -306783378; a first day of
 the week or a least count of days outside 1 to 7; `TimeZone.getOffset` of an era, a date and a
-time of the zones `getTimeZone` and `SimpleTimeZone` make; `GregorianCalendar`'s
-`getMinimum`, `getMaximum`, `getGreatestMinimum` and `getLeastMaximum`. Where the fields of an
+time of the zones `getTimeZone` and `SimpleTimeZone` make; `GregorianCalendar.getActualMaximum`
+of `YEAR`, of a week field before the year 1 and of `WEEK_OF_MONTH` in 1582;
+`Calendar.getInstance` of a locale a JDK gives another calendar (`th-TH`, one with a `-u-ca-`
+keyword but `gregory`). Where the fields of an
 instant are refused, the `get` or `set` that needs them throws; a calendar whose instant alone
 is read goes on.
 
@@ -1558,10 +1578,14 @@ and end come in another order from one year to the next).
 **A calendar's and a zone's `toString` is `Object`'s**, and their hash codes are numbers of
 their own, equal for equal objects.
 
+**`getTime()` computes every field.** After it `isSet` is `true` of each and `clear(int)`
+leaves the others computed, where a JDK has computed the instant alone and still counts the
+fields the program set as the ones set.
+
 **Not there**, refused by name: the calendar that is not lenient (`setLenient(false)`),
-`getActualMaximum` and the other limits, `getDisplayName` and `getDisplayNames`, week years,
-`setGregorianChange`, `isSet`, `clear(int)`, the other `getInstance`s, `toInstant`,
-`toZonedDateTime`; `TimeZone.getAvailableIDs`, `setDefault`, `toZoneId`, `getDisplayName`.
+`getDisplayName` and `getDisplayNames`, week years, `setGregorianChange`,
+`GregorianCalendar.from`; `TimeZone.getAvailableIDs`, `getDisplayName`; `Date`'s `parse`,
+`toLocaleString`, `toGMTString` and the constructor of a text.
 
 ## JDBC
 

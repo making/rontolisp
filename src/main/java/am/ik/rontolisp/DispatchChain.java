@@ -132,7 +132,7 @@ public final class DispatchChain extends LispCons {
 
 	private static void collectKeys(LispVal test, Set<String> params, Set<LispSymbol> keys) {
 		if (test instanceof LispCons form && form.car() instanceof LispSymbol head && form.isProperList()) {
-			if (isShapeTest(form, params)) {
+			if (isShapeTest(form, params) || isArrayTypeTest(form, params)) {
 				keys.add((LispSymbol) ((LispCons) form.cdr()).car());
 			}
 			else if (isComposite(head.name())) {
@@ -164,6 +164,16 @@ public final class DispatchChain extends LispCons {
 			rest = cell.cdr();
 		}
 		return rest instanceof LispNil;
+	}
+
+	/**
+	 * {@code (%array-type-p parameter pattern)}: the shape decides it of a value that is
+	 * no array, and of an array where the pattern asks nothing more.
+	 */
+	private static boolean isArrayTypeTest(LispCons form, Set<String> params) {
+		return form.car() instanceof LispSymbol head && LispNames.ARRAY_TYPE_P_INTERNAL.equals(head.name())
+				&& form.cdr() instanceof LispCons args && args.car() instanceof LispSymbol arg
+				&& params.contains(arg.name());
 	}
 
 	/**
@@ -245,6 +255,15 @@ public final class DispatchChain extends LispCons {
 			return holds.test(form) ? LispTrue.INSTANCE : LispNil.INSTANCE;
 		}
 		List<LispVal> terms = form.toList().subList(1, form.properLength());
+		if (isArrayTypeTest(form, params)) {
+			LispCons arrayp = new LispCons(new LispSymbol(LispNames.ARRAYP),
+					new LispCons(terms.get(0), LispNil.INSTANCE));
+			if (!holds.test(arrayp)) {
+				return LispNil.INSTANCE;
+			}
+			return ArrayElementTypes.kindMask((int) ((LispInteger) terms.get(1)).value()) == 0 ? LispTrue.INSTANCE
+					: test;
+		}
 		switch (head.name()) {
 			case LispNames.AND:
 				return conjunction(head, terms, params, holds, true);

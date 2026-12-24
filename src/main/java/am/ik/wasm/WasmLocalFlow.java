@@ -242,10 +242,11 @@ final class WasmLocalFlow {
 	 * Hands every store of the locals asked for to a pass, with what is live behind it:
 	 * block by block, each from its end to its start.
 	 * @param numbers a local's number by its index, -1 for one not asked for
+	 * @param told the indices of the loads not to count, the pass knowing their stores
 	 * @param store what the pass does there
 	 */
-	void stores(int[] numbers, Store store) {
-		BitSet[] live = liveOut(numbers);
+	void stores(int[] numbers, BitSet told, Store store) {
+		BitSet[] live = liveOut(numbers, told);
 		for (int b = 0; b < this.blocks; b++) {
 			for (int i = this.blockStart[b + 1] - 1; i >= this.blockStart[b]; i--) {
 				Instr in = this.code.get(i);
@@ -257,7 +258,9 @@ final class WasmLocalFlow {
 					continue;
 				}
 				if (in.op == Instruction.GET_LOCAL) {
-					live[b].set(local);
+					if (!told.get(i)) {
+						live[b].set(local);
+					}
 					continue;
 				}
 				store.at(i, local, live[b]);
@@ -270,7 +273,7 @@ final class WasmLocalFlow {
 	 * What is live on exit from every node: live-in = reads + (live-out - writes), grown
 	 * backward along the predecessors.
 	 */
-	private BitSet[] liveOut(int[] numbers) {
+	private BitSet[] liveOut(int[] numbers, BitSet told) {
 		BitSet[] reads = new BitSet[this.nodes];
 		BitSet[] writes = new BitSet[this.nodes];
 		for (int b = 0; b < this.nodes; b++) {
@@ -290,7 +293,7 @@ final class WasmLocalFlow {
 				if (in.op != Instruction.GET_LOCAL) {
 					writes[b].set(local);
 				}
-				else if (!writes[b].get(local)) {
+				else if (!writes[b].get(local) && !told.get(i)) {
 					reads[b].set(local);
 				}
 			}
