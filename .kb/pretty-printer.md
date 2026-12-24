@@ -190,8 +190,10 @@ escapes. Abbreviation applies under BOTH
   `(prin1-to-string designator)` by substring match; an unqualified tag round-trips as
   `"|%struct-PT|"` and breaks it. Fixed by prelude `%unescaped-symbol-text`
   (`LispNames.UNESCAPED_SYMBOL_TEXT_INTERNAL`), peeling exactly one leading/trailing `|`;
-  `print-unreadable-object :type t` (`LispMacroExpander.typeNameOf`) INLINES the identical peel.
-  **Re-evaluate the trio together** if the escaping rule changes shape. `%symbol-home` answers `cl-user`
+  `print-unreadable-object :type` (`%printed-type-name`) tells the barred tag by its second character.
+  **Re-evaluate the trio together** if the escaping rule changes shape. A qualified tag's raw text is
+  `%class-P::NAME`, the name in bars where it needs them, on all four (`LispSymbol.print`; the text a front
+  end reads back differs, `.kb/ir-dump.md`). `%symbol-home` answers `cl-user`
   for a text a bar opens before peeling: the peel made `|a:b|` the qualified `a:b`.
 - `LispVal.print()` is reused by ~100 tests as an AST-dump convenience.
 
