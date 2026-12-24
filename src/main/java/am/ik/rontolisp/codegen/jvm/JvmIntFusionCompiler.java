@@ -993,23 +993,7 @@ final class JvmIntFusionCompiler {
 		}
 
 		private static void collectAssignedNames(LispVal form, Set<String> out) {
-			if (!(form instanceof LispCons cons)) {
-				return;
-			}
-			if (cons.car() instanceof LispSymbol head && cons.isProperList()
-					&& (LispNames.SETQ.equals(head.name()) || LispNames.SETF.equals(head.name()))) {
-				List<LispVal> parts = cons.toList();
-				for (int i = 1; i + 1 < parts.size(); i += 2) {
-					if (parts.get(i) instanceof LispSymbol target) {
-						out.add(target.name());
-					}
-				}
-			}
-			LispVal cur = cons;
-			while (cur instanceof LispCons cell) {
-				collectAssignedNames(cell.car(), out);
-				cur = cell.cdr();
-			}
+			am.ik.rontolisp.compiler.AssignedVariables.collect(form, out);
 		}
 
 	}

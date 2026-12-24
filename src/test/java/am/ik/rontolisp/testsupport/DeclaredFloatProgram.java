@@ -26,7 +26,7 @@ public final class DeclaredFloatProgram {
 	 * ratio, the product of two matrices, a free declaration over a parameter, ranks 1
 	 * and 3, a setf's value, subscripts out of range reported as the type-errors the
 	 * generic access signals, a name shadowed inside the scope, a captured and an
-	 * assigned parameter.
+	 * assigned parameter, and two arrays a rotatef and a shiftf exchange.
 	 */
 	public static final String PROGRAM = """
 			(defun df-acc (a b)
@@ -275,6 +275,16 @@ public final class DeclaredFloatProgram {
 			    (setq m (da-make 2 2 3))
 			    (list s (aref m 0 0))))
 			(print (da-assigned (da-make 2 2 9)))
+			(defun da-swap (n)
+			  (let ((a (make-array 2 :element-type 'double-float :initial-element 1.0d0))
+			        (b (make-array 2 :element-type 'double-float :initial-element 10.0d0))
+			        (s 0.0d0))
+			    (declare (type (simple-array double-float (2)) a b) (type double-float s))
+			    (dotimes (i n)
+			      (setq s (+ s (aref a 0)))
+			      (rotatef a b))
+			    (list s (aref a 1) (let ((c a)) (shiftf a b c) (aref a 0)))))
+			(print (da-swap 3))
 			""";
 
 	/** The interpreter's answers. */
@@ -326,6 +336,7 @@ public final class DeclaredFloatProgram {
 			(123.5 12.5 100.5 123.5)
 			(8.25 "AREF: The value 2 is not of type (INTEGER 0 (2))" "AREF: The value 3 is not of type (INTEGER 0 (3))" "AREF: The value -1 is not of type (INTEGER 0 (2))" 4.0 "(SETF AREF): The value 3 is not of type (INTEGER 0 (3))" "(SETF AREF): The value -1 is not of type (INTEGER 0 (3))")
 			(84.0 3 50.0 2 86.0)
-			(84.0 100.0)""";
+			(84.0 100.0)
+			(12.0 10.0 1.0)""";
 
 }

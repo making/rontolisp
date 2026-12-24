@@ -230,7 +230,9 @@ declaration of those and the general shape (the existing packed pins trap on it,
 - **Unpacked once** where the declaration starts to hold -- a function's entry for its parameters
   (`functionBodyDoubleArrays`), a `let`'s body for a bound or free declaration (so `let*`'s free
   one of an outer binding too) -- when the name is an ordinary local (not special, not in a cell:
-  a capture puts it in one), nothing in the scope assigns it (`collectAssignedNames`) and the scope
+  a capture puts it in one), nothing in the scope assigns it (`collectAssignedNames`: any modify
+  form, a `rotatef` too, or two arrays exchanged answer the first one's elements --
+  `DeclaredFloatProgram`'s `da-swap`) and the scope
   holds an access of that rank: the cast to `TYPE_FARRAY`, the rank against the dims' length
   (`unreachable`), each dimension into an i64 local, the storage into a `(ref null TYPE_F64ARR)`
   local -- a run behind the f64 one (`Ctx.writeF64ArrLocalIndex`). A false declaration traps
