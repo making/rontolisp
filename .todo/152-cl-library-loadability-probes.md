@@ -64,8 +64,9 @@ verification against the actual Quicklisp dist at probe time)
     stays divergent, `.todo/218`.
   - Those four missing primitives (`coerce` to a computed result type,
     `(last list n)`, multi-sequence `every`, `read-sequence` into a character
-    buffer) are CLOSED -- `.todo/219`, 2026-07-30. Only `type=` is still dark
-    (`subtypep`'s secondary value, `.todo/214`).
+    buffer) are CLOSED -- `.todo/219`, 2026-07-30. `type=` answers on all four
+    backends (2026-12-25), unknown where `subtypep` is of a compound specifier
+    (`.todo/035`).
 - **`cl-ppcre`, `ironclad` — DONE** (see `.kb/asdf.md`); both are on the guide's
   loadable list.
 - **`chipz` — DONE (2026-08-10).** The real 0.8 sources load and inflate gzip /
