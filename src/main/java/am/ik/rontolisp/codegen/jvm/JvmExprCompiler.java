@@ -2381,6 +2381,8 @@ final class JvmExprCompiler {
 			case LispNames.FUNCTIONP -> JvmFunctionpCompiler.compile(cons, ctx, className);
 			case LispNames.ARRAYP_INTERNAL -> JvmArraypCompiler.compile(cons, ctx, className);
 			case LispNames.SIMPLE_ARRAY_P_INTERNAL -> JvmSimpleArrayPCompiler.compile(cons, ctx, className);
+			case LispNames.ARRAY_TYPE_P_INTERNAL ->
+				JvmExprCompiler.compileExpr(LispMacroExpander.expandArrayTypeP(cons), ctx, className);
 			case LispNames.STRING_DIMENSION_INTERNAL -> JvmStringDimensionCompiler.compile(cons, ctx, className);
 			case LispNames.KEYWORDP -> JvmKeywordpCompiler.compile(cons, ctx, className);
 			case LispNames.FLOAT ->

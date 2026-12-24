@@ -452,7 +452,9 @@ backends** (`LispMacroExpander.SUBTYPEP_PARENTS`). So `simple-vector` <= `sequen
 ## `typep` checks SIMPLICITY, through `%simple-array-p`
 **`(typep x 'simple-vector)` and its two siblings answer `NIL` for a value that is not simple -- a
 fill pointer, `:adjustable t` or a displacement -- on all four backends, and the one predicate that
-decides it is `%simple-array-p`**, which is TOTAL (`nil` for every non-array value), so a call site
+decides it is `%simple-array-p`** -- or `%array-type-p` with `KIND_SIMPLE` in its pattern, where the
+specifier states an element type or a rank as well ([packed-integer-vectors.md](packed-integer-vectors.md),
+"An array type test is one call") --, which is TOTAL (`nil` for every non-array value), so a call site
 needs no guard.
 
 Why not the public probes: `%array-disp-target` throws on a plain string and a packed vector, and

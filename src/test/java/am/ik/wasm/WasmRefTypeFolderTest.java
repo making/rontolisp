@@ -290,6 +290,77 @@ class WasmRefTypeFolderTest {
 	}
 
 	@Test
+	void aClassifierCallDecidesAndRefinesAsTheTypeTestsInItsBodyWould() throws Exception {
+		// k answers 3 for a struct{i32}, 5 for a struct{f64} and 0 for anything else, and
+		// the caller says so. In `decided` nothing it is handed answers a 2 bit: the test
+		// is a constant and the call goes with it. In `refined` a struct{i32} and an i31
+		// arrive: the call stays, and behind it only the struct{i32} does.
+		byte[] k = body(w -> {
+			local(w, 0);
+			refTest(w, 0);
+			w.write(Instruction.IF, Type.I32.code());
+			i32(w, 3);
+			w.write(Instruction.ELSE);
+			local(w, 0);
+			refTest(w, 3);
+			i32(w, 5);
+			w.write(Instruction.I32_MUL);
+			w.write(Instruction.END);
+		});
+		Consumer<WasmWriter> test = w -> {
+			local(w, 0);
+			call(w, 0);
+			i32(w, 2);
+			w.write(Instruction.I32_AND);
+			i32(w, 2);
+			w.write(Instruction.I32_EQ);
+		};
+		byte[] decided = body(w -> {
+			test.accept(w);
+			w.write(Instruction.IF, Type.I32.code());
+			i32(w, 1);
+			w.write(Instruction.ELSE);
+			i32(w, 4);
+			w.write(Instruction.END);
+		});
+		byte[] refined = body(w -> {
+			test.accept(w);
+			w.write(Instruction.IF, Type.I32.code());
+			local(w, 0);
+			refTest(w, 0);
+			w.write(Instruction.ELSE);
+			i32(w, 0);
+			w.write(Instruction.END);
+		});
+		byte[] g = body(w -> {
+			w.write(Instruction.F64_CONST);
+			w.writeF64(1.5);
+			w.write(Instruction.GC_PREFIX, Instruction.STRUCT_NEW);
+			w.writeUnsignedLeb128(3);
+			call(w, 1);
+			i31(w, 5);
+			call(w, 1);
+			w.write(Instruction.I32_MUL);
+			i32(w, 7);
+			w.write(Instruction.GC_PREFIX, Instruction.STRUCT_NEW);
+			w.writeUnsignedLeb128(0);
+			call(w, 2);
+			w.write(Instruction.I32_ADD);
+			i31(w, 5);
+			call(w, 2);
+			w.write(Instruction.I32_ADD);
+		});
+		byte[] folded = WasmRefTypeFolder.fold(
+				module(new int[] { 1, 1, 1, 2 }, List.of(k, decided, refined, g), Map.of("g", 3)), global -> false,
+				Map.of(0, new WasmRefTypeFolder.Classifier(Map.of(0, new int[] { 3 }, 3, new int[] { 5 }), 0)));
+
+		assertThat(mnemonics(code(folded, 1))).containsExactly("i32.const 4", "end");
+		assertThat(mnemonics(code(folded, 2))).containsExactly("local.get 0", "call 0", "i32.const 2", "0x71",
+				"i32.const 2", "0x46", "if", "i32.const 1", "else", "i32.const 0", "end", "end");
+		assertThat(validateAndInvoke(folded, "g")).isEqualTo("17");
+	}
+
+	@Test
 	void decidesAnIdentityTestAgainstASingletonGlobal() throws Exception {
 		// f asks whether its argument IS the global's object. Handed only a struct of the
 		// same type made elsewhere, the answer is no -- a type test could not say that,
@@ -420,7 +491,9 @@ class WasmRefTypeFolderTest {
 	void anIfBehindASplicedInArmReadsTheArmsConstant() throws Exception {
 		// Each outer if is decided, so its arm is spliced in bare, and its constant is
 		// then what the inner if reads: the then arm's in the first function, the else
-		// arm's in the second. A merge is no such value: the last if stays.
+		// arm's in the second. A merge is no such value, and the if behind it stays --
+		// unless both arms of an undecided if leave the same constant, as (and a b)
+		// does where b can not hold.
 		byte[] thenArm = body(w -> {
 			i31(w, 5);
 			refTest(w, Type.I31.code());
@@ -464,9 +537,33 @@ class WasmRefTypeFolderTest {
 			i32(w, 9);
 			w.write(Instruction.END);
 		});
-		byte[] folded = WasmRefTypeFolder
-			.fold(module(new int[] { 2, 2, 2 }, List.of(thenArm, elseArm, merge), Map.of("t", 0, "e", 1, "m", 2)));
+		byte[] either = body(w -> {
+			local(w, 0);
+			refTest(w, 0);
+			w.write(Instruction.IF, Type.I32.code());
+			local(w, 0);
+			refTest(w, 3);
+			w.write(Instruction.ELSE);
+			i32(w, 0);
+			w.write(Instruction.END);
+			w.write(Instruction.IF, Type.I32.code());
+			i32(w, 9);
+			w.write(Instruction.ELSE);
+			i32(w, 7);
+			w.write(Instruction.END);
+		});
+		byte[] callsEither = body(w -> {
+			struct(w, 5);
+			call(w, 3);
+			i31(w, 5);
+			call(w, 3);
+			w.write(Instruction.I32_ADD);
+		});
+		byte[] folded = WasmRefTypeFolder.fold(module(new int[] { 2, 2, 2, 1, 2 },
+				List.of(thenArm, elseArm, merge, either, callsEither), Map.of("t", 0, "e", 1, "m", 2, "b", 4)));
 
+		assertThat(mnemonics(code(folded, 3))).doesNotContain("if").endsWith("i32.const 7", "end");
+		assertThat(validateAndInvoke(folded, "b")).isEqualTo("14");
 		assertThat(mnemonics(code(folded, 0))).doesNotContain("if").endsWith("i32.const 7", "end");
 		assertThat(mnemonics(code(folded, 1))).doesNotContain("if").endsWith("i32.const 7", "end");
 		assertThat(mnemonics(code(folded, 2))).contains("if", "else");

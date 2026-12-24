@@ -10,6 +10,7 @@ import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.SourceProvenance;
+import am.ik.rontolisp.macro.LispMacroExpander;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -82,6 +83,11 @@ final class JvmIfCompiler {
 	// otherwise.
 	private static void branch(LispVal test, boolean jumpWhen, MethodCode.Label target, JvmLispCompiler.Ctx ctx,
 			String className) {
+		if (test instanceof LispCons typeTest && typeTest.car() instanceof LispSymbol head
+				&& LispNames.ARRAY_TYPE_P_INTERNAL.equals(head.name())) {
+			branch(LispMacroExpander.expandArrayTypeP(typeTest), jumpWhen, target, ctx, className);
+			return;
+		}
 		String logical = logicalHead(test, ctx);
 		if (logical == null) {
 			branchOnValue(test, jumpWhen, target, ctx, className);
