@@ -61,13 +61,18 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   another program's run here, their output replayed. Spring Boot registers one in every
   application. Test: `StartupImageTest`, the clock's test.
 - **The built-ins are an allowlist, fail-closed (`StartupBuiltins.SAME`)**: of the interpreter's
-  718 built-in functions the run may call 320 (and the `%CHECK-KEYWORDS-` checks); every other is
+  721 built-in functions the run may call 324 (and the `%CHECK-KEYWORDS-` checks); every other is
   replaced before the run by one that ends it. A built-in is on the list when it reads its
   arguments and the heap and nothing of its host (clock, entropy, file, socket, environment,
   thread), answers on the interpreter what a `--no-wasi` module answers, and leaves only heap or
   text on a standard stream. **A built-in added to the interpreter is barred from a start-up
   until someone lists it** -- the safe default: a denylist had let a new host reader through
-  unseen. The run ends too at a function an import directive names (`Run.hosted`, the names
+  unseen. **Barred unseen it is a size regression nothing else reports**: `(map 'string ..)`
+  expanding into an unlisted `%reversed-chars-to-string` had every Spring start-up run by its
+  module, hello-mvcfn-spring's Worker 652,670 -> 1,506,426 B (2026-12-24); the program's forms do
+  not name it, the run expands a macro where it meets one. So `StartupImageTest` fails at an
+  internal one (`%..`) in neither `SAME` nor its `startup-barred-builtins.txt`.
+  The run ends too at a function an import directive names (`Run.hosted`, the names
   `ReadBeforeStore.hostFunctions` reads: `hello-config`'s `Config$Wit.get%raw`) and at an
   undefined function. Ended, a run is a `Barrier` (an `Error`) and a sticky `Run.barrier`, so a
   program's `handler-case` or `catch (Throwable)` cannot swallow it and go on to an image.

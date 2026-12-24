@@ -1,0 +1,103 @@
+== start: en_US en_US en_US
+format: 1,234,567 1.50 September Sep pm
+formatted: 12,345.7 Sep
+Sep pm printf: 
+formatter: en_US Sep
+pattern: 6 Sep 2020 PM
+pattern locale: en_US
+localized: Sep 6, 2020
+iso locale: en_US
+builder: en_US
+calendar: 1 1
+scanner: en_US
+message: en_US
+number: 1,234.5 $1,234.50
+decimal: 1,234.50 en_US
+lower: title i TITLE I
+== UK: en_GB en_GB en_GB
+format: 1,234,567 1.50 September Sept pm
+formatted: 12,345.7 Sept
+Sept pm printf: 
+formatter: en_GB Sept
+pattern: 6 Sept 2020 pm
+pattern locale: en_GB
+localized: 6 Sept 2020
+iso locale: en_US
+builder: en_GB
+calendar: 2 4
+scanner: en_GB
+message: en_GB
+number: 1,234.5 £1,234.50
+decimal: 1,234.50 en_GB
+lower: title i TITLE I
+true
+== format CANADA: en_GB en_GB en_CA
+format: 1,234,567 1.50 September Sep p.m.
+formatted: 12,345.7 Sep
+Sep p.m. printf: 
+formatter: en_CA Sep
+pattern: 6 Sep 2020 p.m.
+pattern locale: en_CA
+localized: Sep 6, 2020
+iso locale: en_US
+builder: en_CA
+calendar: 1 1
+scanner: en_CA
+message: en_CA
+number: 1,234.5 $1,234.50
+decimal: 1,234.50 en_CA
+lower: title i TITLE I
+== display ENGLISH: en_GB en en_CA
+format: 1,234,567 1.50 September Sep p.m.
+formatted: 12,345.7 Sep
+Sep p.m. printf: 
+formatter: en_CA Sep
+pattern: 6 Sep 2020 p.m.
+pattern locale: en_CA
+localized: Sep 6, 2020
+iso locale: en_US
+builder: en_CA
+calendar: 1 1
+scanner: en_CA
+message: en_CA
+number: 1,234.5 $1,234.50
+decimal: 1,234.50 en_CA
+lower: title i TITLE I
+== ROOT:   
+format: 1,234,567 1.50 Sep Sep pm
+formatted: 12,345.7 Sep
+Sep pm printf: 
+formatter:  Sep
+pattern: 6 Sep 2020 PM
+pattern locale: 
+localized: 2020 Sep 6
+iso locale: en_US
+builder: 
+calendar: 1 1
+scanner: 
+message: 
+number: 1,234.5 ¤ 1,234.50
+decimal: 1,234.50 
+lower: title i TITLE I
+null: java.lang.NullPointerException: Can't set default locale to NULL
+null category: java.lang.NullPointerException: Category cannot be NULL
+null of category: java.lang.NullPointerException: Can't set default locale to NULL
+after:  
+tr: tıtle ı TİTLE İ true
+tr display: tıtle ı TİTLE İ I 5
+== US: en_US en_US en_US
+format: 1,234,567 1.50 September Sep pm
+formatted: 12,345.7 Sep
+Sep pm printf: 
+formatter: en_US Sep
+pattern: 6 Sep 2020 PM
+pattern locale: en_US
+localized: Sep 6, 2020
+iso locale: en_US
+builder: en_US
+calendar: 1 1
+scanner: en_US
+message: en_US
+number: 1,234.5 $1,234.50
+decimal: 1,234.50 en_US
+lower: title i TITLE I

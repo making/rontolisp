@@ -1242,8 +1242,8 @@ type T` with the type the operator requires, as a catchable `type-error` answeri
   backends (wasm-GC: EH mode; outside it they trap, byte-identical). Wasm `_seq_len`'s general-array
   and `TYPE_FARRAY` rank arms `emitNotSequence`; JVM `_length` jumps to `notSequence`, `_fvLength`
   refuses packed rank-n with the packed value as datum, `_qmLength` calls `_teRaw`/`_opTypeErr`;
-  the interpreter's rank checks throw `OperandTypeException`. `subseqDispatch` tests `(and (%arrayp x)
-  (eq (array-rank x) 1))` -- not `vectorp`, whose string arm cost ~1.7 KB a program. `write-sequence`
+  the interpreter's rank checks throw `OperandTypeException`. `subseqDispatch`'s array arm takes
+  a vector that is no string (`.kb/subseq-runtime.md`). `write-sequence`
   checks `%check-sequence` under `WRITE-SEQUENCE` in its array arm (after `%write-sequence-packed`
   declines, so a packed rank-2 buffer still moves raw bytes) and in `%gray-write-sequence-dispatch`
   (after the bounds check; `WRITE-SEQUENCE` is a named sequence operator for wasm's table). Pinned by

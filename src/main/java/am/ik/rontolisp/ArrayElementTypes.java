@@ -151,6 +151,54 @@ public final class ArrayElementTypes {
 	}
 
 	/**
+	 * The bits of an array's KIND that hold the code of its element type plus one. A kind
+	 * is what the array type specifiers that state no size ask of a value, as one number:
+	 * 0 where it is no array, else these bits with {@link #KIND_VECTOR} and
+	 * {@link #KIND_SIMPLE}. A string is a simple vector of characters.
+	 */
+	public static final int KIND_ELEMENT = 15;
+
+	/** The bit of an array's kind that says its rank is 1. */
+	public static final int KIND_VECTOR = 16;
+
+	/**
+	 * The bit of an array's kind that says it is simple: no fill pointer, not adjustable,
+	 * not displaced.
+	 */
+	public static final int KIND_SIMPLE = 32;
+
+	/**
+	 * A bit of a pattern only ({@link #kindMask}), in the compiled backends' own
+	 * expansions: an immutable string is no array to it, for another test answers of
+	 * those. The value is a variable.
+	 */
+	public static final int KIND_NO_STRING = 64;
+
+	/**
+	 * The kind of an array.
+	 * @param code the code of its element type
+	 * @param vector whether its rank is 1
+	 * @param simple whether it is simple
+	 * @return its kind
+	 */
+	public static int kindOf(int code, boolean vector, boolean simple) {
+		return code + 1 | (vector ? KIND_VECTOR : 0) | (simple ? KIND_SIMPLE : 0);
+	}
+
+	/**
+	 * The bits of a kind a specifier's pattern decides on: a pattern is a kind too, which
+	 * says nothing of the element type where its {@link #KIND_ELEMENT} bits are 0, of the
+	 * rank without {@link #KIND_VECTOR} and of simplicity without {@link #KIND_SIMPLE}. A
+	 * value is of the type where these bits of its kind are the pattern's -- and, for a
+	 * pattern with none of them, where its kind is not 0.
+	 * @param pattern the specifier's pattern
+	 * @return the mask
+	 */
+	public static int kindMask(int pattern) {
+		return pattern & (KIND_VECTOR | KIND_SIMPLE) | ((pattern & KIND_ELEMENT) != 0 ? KIND_ELEMENT : 0);
+	}
+
+	/**
 	 * The value {@code array-element-type} answers for a code: the boolean {@code t}, a
 	 * type-name symbol, or the list {@code (unsigned-byte n)}.
 	 * @param code one of the codes in this class

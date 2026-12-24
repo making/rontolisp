@@ -23473,10 +23473,12 @@ cases:
                    (typep 1 (find-class 'number))
                    (subtypep (find-class 'vector) 'array)))
       ;; class-of NARROWS what the lite %class-designator answers t for: a rank-1
-      ;; array is a vector, anything else an array, and a string keeps string.
+      ;; array is a vector, anything else an array, and a string keeps string,
+      ;; a character vector with a fill pointer too.
       (print (list (class-name (class-of (make-array 3)))
                    (class-name (class-of #2a((1 2) (3 4))))
                    (class-name (class-of "ab"))
+                   (class-name (class-of (make-array 2 :element-type 'character :fill-pointer 1)))
                    (eq (class-of (make-array 3)) (find-class 'vector))
                    (type-of (make-array 3))))
       ;; allocate-instance: an all-slots-unbound instance from a metaobject or a
@@ -23545,7 +23547,7 @@ cases:
       (T T T FCM-NODE STRING)
       #<BUILT-IN-CLASS :NAME INTEGER :DIRECT-SUPERCLASSES NIL :DIRECT-SLOTS NIL :EFFECTIVE-SLOTS NIL :FINALIZED-P T>
       ((ARRAY VECTOR BIT-VECTOR NUMBER REAL RATIONAL SEQUENCE LIST STRUCTURE-OBJECT BUILT-IN-CLASS) T NIL T T)
-      (VECTOR ARRAY STRING T (SIMPLE-VECTOR 3))
+      (VECTOR ARRAY STRING STRING T (SIMPLE-VECTOR 3))
       (T NIL "rex" NIL :SIGNALED)
       (T FCM-DOG T T 42)
       (T NIL T T T NIL T T T T)
@@ -42765,9 +42767,61 @@ standalone:
                    (typecase #2A((1 2)) (vector 'vec) (array 'arr) (t 'other))
                    (let ((vrk-s 'vector)) (typep #2A((1 2)) vrk-s))
                    (let ((vrk-s 'vector)) (typep (vector 1) vrk-s))))
+      ;; What a specifier that states no size asks: the element type (a displaced
+      ;; array's is its target's), whether the rank is 1, whether the array is simple.
+      (defun vrk-ask (a computed)
+        (mapcar (lambda (yes) (if yes 1 0))
+                (list (typep a '(vector (unsigned-byte 8)))
+                      (typep a computed)
+                      (typep a '(array (unsigned-byte 8)))
+                      (typep a '(simple-array (unsigned-byte 8) (*)))
+                      (typep a '(vector (unsigned-byte 16)))
+                      (typep a '(vector t))
+                      (typep a '(vector character))
+                      (typep a '(simple-array * (*))))))
+      (let* ((vrk-u8 (make-array 4 :element-type '(unsigned-byte 8)))
+             (vrk-fill (make-array 4 :element-type '(unsigned-byte 8) :fill-pointer 2))
+             (vrk-view (make-array 2 :element-type '(unsigned-byte 8) :displaced-to vrk-u8
+                                     :displaced-index-offset 1)))
+        (dolist (a (list vrk-u8 vrk-fill
+                         (make-array 4 :element-type '(unsigned-byte 8) :adjustable t)
+                         vrk-view
+                         (make-array 1 :element-type '(unsigned-byte 8) :displaced-to vrk-view)
+                         (make-array 2 :element-type '(unsigned-byte 8) :displaced-to vrk-fill)
+                         (make-array '(2 1) :element-type '(unsigned-byte 8) :displaced-to vrk-u8)
+                         (make-array '(2 2) :element-type '(unsigned-byte 8))
+                         (make-array nil :element-type '(unsigned-byte 8))
+                         (make-array 4 :element-type '(unsigned-byte 16))
+                         (make-array 2 :element-type '(unsigned-byte 16) :fill-pointer 2)
+                         (make-array 2 :element-type 'single-float)
+                         (vector 1 2) (make-array 2 :displaced-to (vector 1 2))
+                         (make-array 2 :fill-pointer 0)
+                         "ab" (make-array 2 :element-type 'character :fill-pointer 1) #*01))
+          (print (vrk-ask a '(vector (unsigned-byte 8)))))
+        (print (mapcar (lambda (a) (reduce #'+ (vrk-ask a '(vector (unsigned-byte 8)))))
+                       (list (make-hash-table) '(1 2) 'a 7 nil))))
     stdout: |
       (NIL NIL NIL T T T T T NIL)
       (NIL NIL T NIL T ARR NIL T)
+      (1 1 1 1 0 0 0 1)
+      (1 1 1 0 0 0 0 0)
+      (1 1 1 0 0 0 0 0)
+      (1 1 1 0 0 0 0 0)
+      (1 1 1 0 0 0 0 0)
+      (1 1 1 0 0 0 0 0)
+      (0 0 1 0 0 0 0 0)
+      (0 0 1 0 0 0 0 0)
+      (0 0 1 0 0 0 0 0)
+      (0 0 0 0 1 0 0 1)
+      (0 0 0 0 1 0 0 0)
+      (0 0 0 0 0 0 0 1)
+      (0 0 0 0 0 1 0 1)
+      (0 0 0 0 0 1 0 0)
+      (0 0 0 0 0 1 0 0)
+      (0 0 0 0 0 0 1 1)
+      (0 0 0 0 0 0 1 0)
+      (0 0 0 0 0 0 0 1)
+      (0 0 0 0 0)
   - name: character-element-type-above-rank-one
     source: |
       (let ((cer-b (make-array '(2 2) :element-type 'character :initial-element #\a)))

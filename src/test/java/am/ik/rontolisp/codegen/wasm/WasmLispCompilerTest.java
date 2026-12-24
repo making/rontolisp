@@ -1582,6 +1582,11 @@ class WasmLispCompilerTest {
 		// -- a %array-alike plus a copy loop built out of exactly those two accessors --
 		// was 2,316 bytes per site. Measured 11.
 		assertThat(marginalBytesPerSite("(subseq *v* i)")).isLessThan(60);
+		// An array type test is a call and a compare, and a shape reader a call
+		// (.kb/packed-integer-vectors.md).
+		assertThat(marginalBytesPerSite("(when (typep *v* '(vector (unsigned-byte 8))) (setq i 2))")).isLessThan(60);
+		assertThat(marginalBytesPerSite("(when (typep *v* '(simple-array t (*))) (setq i 2))")).isLessThan(60);
+		assertThat(marginalBytesPerSite("(array-rank *v*)")).isLessThan(60);
 	}
 
 	@Test

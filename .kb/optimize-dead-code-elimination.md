@@ -922,15 +922,17 @@ re-encoding locals across the whole function afterwards).
 `am.ik.wasm.WasmLocalSink.sink` runs behind `WasmInliner.inline` and in front of the shake on BOTH
 wasm backends, at every `eliminatesDeadCode()` level; on the GC backend again behind the last
 single-call-site move and in front of the ends of the frames (below), over the locals those left. A
-local written ONCE, by a pure expression, and read ONCE, at a point the write dominates, is removed:
-the expression moves to the read, and every local above it moves down an index. One decode pays for
-three things:
+pure expression written to a local and read from there ONCE, at a point the write dominates, moves
+to the read, and a local nothing names any more goes, those above it moving down an index. It also
+deletes dead writes (below) and writes an adjacent `set N; get N` as `tee N`; the real programs'
+frames shed a third or more of their locals BEFORE `WasmLocalOrder` sees them. It renumbers only a
+function's own locals, so every index-addressed claim the shake reads holds.
 
-It also deletes dead writes (below) and untouched locals, and writes an adjacent `set N; get N` as
-`tee N`; the real programs' frames shed a third or more of their locals BEFORE `WasmLocalOrder` sees
-them.
-It renumbers only a function's own locals, so every index-addressed claim the shake reads holds.
-
+- **The reads counted are the WRITE's, not its local's**: the merge of the locals gives one slot to
+  several values. A read's own write is the last in front of it where that dominates it and no other
+  comes round a loop to it; which writes another path reads, one solution of `WasmLocalFlow` with
+  those reads left out tells. Over the values held (below) worth 8,520 B of spring-boot-webmvc's
+  Worker, 17,996 of the ci-spec corpus, 11,941 of it at size (2026-12-24).
 - **An allocation sinks only while it is still evaluated ONCE**: never as a copy, and never into a
   loop the write is outside of, where a closure built once would be rebuilt, cell and all, every
   iteration. The inputs' unchanged-range extends to the end of the outermost `loop` opened after the
@@ -948,13 +950,13 @@ all the pass's time. The peepholes and the move cannot skip dead bodies: the mov
 and looks for byte-identical twins in EVERY body.
 
 Pins: `WasmLocalSinkTest` (the unreachable body left alone, the sink, the gap, the renumbering, the
-loop-carried input, the undominated read, the global across a call, direct or not, the tee copy,
-the allocation that is never copied nor sunk into a loop, the dead writes, the chained round, the
-adjacent pair, a 2,000-link hand-over chain collected in ONE round), `WideListStackTest`'s backquote
-leg on `.wasm` (50,000 links), `WasmTreeShakerCorpusTest` (the whole `ci-spec` corpus at every level
-validates and round-trips) and `WasmLispCompilerIntegrationTest.mapcanMapconLongInput` /
-`sequenceBoundingKeywords` (a closure's cell mutated across iterations -- the two that caught the
-allocation rule).
+loop-carried input, the undominated read, the global across a call, direct or not, the tee copy, the
+allocation that is never copied nor sunk into a loop, the dead writes, the chained round, the
+adjacent pair, a 2,000-link hand-over chain collected in ONE round), `WasmFrameEndsTest#stores` (one
+of a slot's several values), `WideListStackTest`'s backquote leg on `.wasm` (50,000 links),
+`WasmTreeShakerCorpusTest` (the whole `ci-spec` corpus at every level validates and round-trips) and
+`WasmLispCompilerIntegrationTest.mapcanMapconLongInput` / `sequenceBoundingKeywords` (a closure's
+cell mutated across iterations -- the two that caught the allocation rule).
 
 ### A store no path reads (every level)
 `WasmLocalSink` too: a store whose local is stored again first, or not read behind it, is not made
@@ -975,28 +977,30 @@ at once, which the order of the operands and the null tests' branches leave.
   measured has a dead one.
 - A store's `drop` stays where a call made the value: no call goes.
 
-Measured 2026-12-24 against `ab8465c9d`, raw / gzip -9:
+Measured 2026-12-24 against `ab8465c9d`, raw / gzip -9; the last column is what a write's one read
+taken from it (above, "The single-use local") and the values held on the operand stack (below, "The
+order of the operands") take off after that, of a component its core module's:
 
-| | before | after |
-| --- | ---: | ---: |
-| hello-servlet's Worker | 179,334 / 86,511 | 178,349 / 86,131 |
-| hello-mvcfn `-Pspring`'s | 662,853 / 402,040 | 657,804 / 399,848 |
-| the same, `--optimize=size` | 4,291,903 / 1,502,272 | 4,098,407 / 1,490,840 |
-| mvcfn `-Pspring`'s | 1,358,463 / 749,708 | 1,345,561 / 744,815 |
-| the same, `--optimize=size` | 4,444,634 / 1,547,489 | 4,244,206 / 1,538,743 |
-| rest-controller's | 1,528,658 / 849,088 | 1,515,007 / 843,931 |
-| under `@EnableWebMvc` | 1,704,934 / 961,103 | 1,688,727 / 953,911 |
-| spring-boot-webmvc's | 3,322,637 / 1,916,855 | 3,284,015 / 1,904,197 |
-| its start-up left to the module | 3,652,795 / 1,933,313 | 3,612,010 / 1,920,451 |
-| spring-boot-rest-client's | 3,393,614 / 1,954,082 | 3,354,442 / 1,940,933 |
-| rest-controller's component | 1,594,794 / 881,866 | 1,581,842 / 876,182 |
-| spring-boot-webmvc's | 3,433,187 / 1,956,371 | 3,394,953 / 1,942,786 |
-| at `--optimize=size` | 13,402,946 / 3,970,026 | 12,860,009 / 3,953,624 |
-| at the default level | 23,957,261 / 4,880,228 | 23,633,191 / 4,867,582 |
-| spring-boot-rest-client's | 3,488,912 / 1,984,280 | 3,450,282 / 1,970,632 |
-| ci-spec corpus in one program, Preview 1 | 11,375,471 / 1,978,133 | 11,341,932 / 1,971,288 |
-| the same, `--optimize=size` | 3,719,260 / 1,301,396 | 3,697,835 / 1,295,067 |
-| the same, a component | 11,435,602 / 2,001,001 | 11,398,336 / 1,993,563 |
+| | before | after | values held |
+| --- | ---: | ---: | ---: |
+| hello-servlet's Worker | 179,334 / 86,511 | 178,349 / 86,131 | -1,751 / -560 |
+| hello-mvcfn `-Pspring`'s | 662,853 / 402,040 | 657,804 / 399,848 | -5,134 / -1,726 |
+| the same, `--optimize=size` | 4,291,903 / 1,502,272 | 4,098,407 / 1,490,840 | -28,242 / -4,940 |
+| mvcfn `-Pspring`'s | 1,358,463 / 749,708 | 1,345,561 / 744,815 | -11,712 / -4,060 |
+| the same, `--optimize=size` | 4,444,634 / 1,547,489 | 4,244,206 / 1,538,743 | -29,103 / -5,312 |
+| rest-controller's | 1,528,658 / 849,088 | 1,515,007 / 843,931 | -12,797 / -3,545 |
+| under `@EnableWebMvc` | 1,704,934 / 961,103 | 1,688,727 / 953,911 | -13,953 / -4,315 |
+| spring-boot-webmvc's | 3,322,637 / 1,916,855 | 3,284,015 / 1,904,197 | -30,175 / -10,384 |
+| its start-up left to the module | 3,652,795 / 1,933,313 | 3,612,010 / 1,920,451 | -36,368 / -14,864 |
+| spring-boot-rest-client's | 3,393,614 / 1,954,082 | 3,354,442 / 1,940,933 | -35,011 / -10,568 |
+| rest-controller's component | 1,594,794 / 881,866 | 1,581,842 / 876,182 | -20,389 / -5,506 |
+| spring-boot-webmvc's | 3,433,187 / 1,956,371 | 3,394,953 / 1,942,786 | -45,962 / -12,977 |
+| at `--optimize=size` | 13,402,946 / 3,970,026 | 12,860,009 / 3,953,624 | -75,466 / -12,982 |
+| at the default level | 23,957,261 / 4,880,228 | 23,633,191 / 4,867,582 | -102,766 / -26,188 |
+| spring-boot-rest-client's | 3,488,912 / 1,984,280 | 3,450,282 / 1,970,632 | -46,248 / -13,718 |
+| ci-spec corpus in one program, Preview 1 | 11,375,471 / 1,978,133 | 11,341,932 / 1,971,288 | -126,076 / -29,877 |
+| the same, `--optimize=size` | 3,719,260 / 1,301,396 | 3,697,835 / 1,295,067 | -100,170 / -23,773 |
+| the same, a component | 11,435,602 / 2,001,001 | 11,398,336 / 1,993,563 | -125,987 / -31,718 |
 
 At size without `closed` Spring's modules lose 4 % and not 1: half of mvcfn's 200,428 B are the
 stores in front of the merge, half the runs made functions (below), a run ending at a store: 563 more
@@ -1008,9 +1012,12 @@ CPU, medians: spring-boot-webmvc's 324.7 -> 323.4 ms over 30 processes each in t
 is 2.5 % of the CPU `shakeCore` takes on spring-boot-webmvc's, half of what it was with the locals
 asked for too whose one store dominates the last load.
 
-Not made: `P; local.set A; Q; local.get A`, Q leaving the stack as it is and the load the only one
-the store reaches, as `P; Q`. On the modules above: 324 B of hello-servlet's Worker, 5,112 of
-spring-boot-webmvc's, 38,580 of the ci-spec corpus at size.
+The values held: of 116 modules (the size report, the Java examples, the Workers, the components)
+113 shrink and 3 are identical; httpbin at size gains 19 B by `gzip -9` alone. The first request,
+thread CPU, the median of the rounds' differences and its 95 % interval, a copy of the module before
+beside it: spring-boot-webmvc's -6.2 ms [-14.2, +4.2] of 327 over 24 rounds, the copy -6.8 [-8.3,
+-2.7]; rest-controller's -1.7 [-4.5, +1.5] of 215 over 40, the copy +1.5 [-2.8, +4.4]; mvcfn's +2.2
+[-1.9, +7.8] of 217 over 40, the copy +0.5 [-3.2, +3.0].
 
 Pins: `WasmFrameEndsTest#stores` (one path of two, a loop's next round, a handler alone, of a call,
 one through the table and a throw, the branches on null, a table of labels, a tail call, a parameter,
@@ -1802,6 +1809,15 @@ source does not say:
   (`KEPT`), those an earlier round left counted, or every round leaves eight more: 4, 16 and 64
   give +670, -306 and -436 B on rest-controller's Worker.
 - The order of the rules is worth 0.04 % at most (twelve tried).
+- **CPU**, spring-boot-webmvc's Worker by the native binary, pairs started together (2026-12-24),
+  user s. From `5c6862fb9`, in front of the ends, the null tests, the operands' order, the tables by
+  the key and the dead stores, to `102682547`: 447, 420, 435 -> 472, 447, 448, the module 272 KB
+  smaller; a JVM's profile has all of `am.ik.wasm` at 17.4 -> 19.3 %, the ends 0.9 of it,
+  `WasmLocalFlow` 0.5. From there to a tree with the values held and that day's other changes: 314,
+  312, 411, 333, 332 -> 313, 337, 397, 357, 372, wall 171, 181, 226, 194, 193 -> 164, 178, 223, 190,
+  195. What grew is the Huffman pack's encoder (above, "Its time": 28 s); `shakeCore` on one dump, two
+  JVMs started together, has 9,202 -> 8,580 samples. A round measures a body again only behind a rule
+  that changed it: the last step alone, warm on a JVM, 3.0 -> 2.1 s.
 
 What each rule is worth, bytes the module grows by without it (2026-12-24, the rules alone going
 round):
@@ -1854,10 +1870,31 @@ reference does. L goes where nothing else reads it.
 Pins: `WasmFrameEndsTest`, and a branch on null in the tests of the passes that follow one.
 
 ### The order of the operands (every level)
-`am.ik.wasm.WasmOperandOrder.order`: `P; local.set A; Q; local.get A`, where Q only pushes what P
+`am.ik.wasm.WasmOperandOrder.order`: `P; local.set A; X; local.get A`, where X only pushes what P
 does not change (locals, constants, globals no call is in P for, a comparison, an allocation), is
-`Q; P`, with a `local.tee A` where something else reads A. P may call and throw; Q does neither, so
+`X; P`, with a `local.tee A` where something else reads A. P may call and throw; X does neither, so
 nothing sees which came first. `WasmLocalSink` moves the other kind, a P that does nothing else.
+
+In the rounds of the ends (above) a value is held on the operand stack too, while something else
+runs: `U; P; local.set A; Q; X; local.get A` is `X; P; local.tee A; U; Q`, where Q is any code of
+the frame that stores no A, takes what U pushes and leaves nothing, and U and X are pushes nothing
+they move over changes.
+
+- **No liveness is asked.** The load stands behind the store in the store's own frame, so control
+  comes to it past the store alone: a branch, a return or a throw out of Q discards the value, and a
+  loop's next round begins in front of the store. The `tee` is for every other load, in a frame of
+  Q's or on another path; the sink of the stores drops it where there is none.
+- **X is pushes alone, from the height Q leaves on.** A frame that starts at that height and leaves
+  a value (a `block i32` with a call in it) is Q's: moved with X, its call would run in front of
+  P's.
+- In the ends' rounds alone: held at the two places in front of them as well (below),
+  hello-mvcfn-spring's Worker is 2.6 to 3.4 KB larger.
+- Left on spring-boot-webmvc's Worker, which had 1,282 such pairs and has 2: 2,520 stores of one
+  load whose Q takes more from under the value than pushes put there (10 KB), 2,656 with a call or
+  the like in X (10.6), 2,131 loaded in another frame (8.5). At most: 5 KB where most calls of a
+  function want its parameters in another order (1,266 sites, 200 of them one runtime function's),
+  3.5 for a value a `block` or an `if` takes as a parameter; under 50 sites end in an operator whose
+  operands may change places.
 
 It runs in front of the single-call-site move, whose budgets a shorter body meets, and over what the
 move leaves: in every round of the ends (above), and at the default level behind `WasmLocalCopies`
@@ -1867,10 +1904,11 @@ time in front of it the ci-spec corpus at size is 6,477 B larger than without th
 4,712 B smaller. rest-controller's Worker (2026-12-24): 1,632,647 B without the pass, 1,602,539 in
 front of the move alone, 1,601,441 with `WasmLocalCopies`' place, 1,598,226 once behind the tables.
 
-- **P is computed over at most 16 values of the operand stack** (`MAX_HELD`). The local between two
-  runs of a quoted list is there to keep the stack shallow ([quoted-data.md](quoted-data.md), "A
-  long list is built in runs"); without the bound the pass undid it, 1,000 symbols under one
-  another's calls. 24 and no bound give -283 and -319 B on rest-controller's Worker.
+- **P is computed over at most 16 values of the operand stack** (`MAX_HELD`), and a value is held
+  over Q under the same bound. The local between two runs of a quoted list is there to keep the
+  stack shallow ([quoted-data.md](quoted-data.md), "A long list is built in runs"); without the
+  bound the pass undid it, 1,000 symbols under one another's calls. 24 and no bound give -283 and
+  -319 B on rest-controller's Worker, 32 over a held value 59 B less on hello-mvcfn-spring's.
 - At the size levels the merge of the locals has given A's slot to other values, and a `tee` is left
   that no path reads (above, "A store no path reads").
 

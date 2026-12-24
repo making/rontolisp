@@ -237,7 +237,7 @@ public final class WasmLocalCoalesce {
 			for (int c = 0; c < count; c++) {
 				this.neighbours[c] = new BitSet();
 			}
-			flow.stores(candidate, (at, c, live) -> {
+			flow.stores(candidate, new BitSet(), (at, c, live) -> {
 				int copied = -1;
 				if (at > 0 && code.get(at - 1).op == Instruction.GET_LOCAL) {
 					copied = candidate[(int) code.get(at - 1).a];

@@ -1,0 +1,20 @@
+same true
+one|c1.5|3-x| 2.00after|static import|ab|ABCdefghio|p1|2|
+kept goes to the first
+inner|
+LOUD
+5
+6IMPORTED
+object
+こんにちは 😀 é
+charset
+[to err, xjava.lang.IllegalStateException: boom, Exception in thread "worker" java.lang.IllegalArgumentException: in thread]
+first line
+42 43/last/null
+15nine
+prompt> line for io/second/null
+true
+before the flush
+buffered
+null out
+err is out

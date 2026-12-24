@@ -38,11 +38,11 @@ public final class Formatter implements Closeable, Flushable {
     private boolean closed;
 
     public Formatter() {
-        this(new StringBuilder(), Locale.getDefault());
+        this(new StringBuilder(), rontolisp.internal.Locales.format());
     }
 
     public Formatter(Appendable a) {
-        this(a, Locale.getDefault());
+        this(a, rontolisp.internal.Locales.format());
     }
 
     public Formatter(Locale l) {
@@ -56,15 +56,15 @@ public final class Formatter implements Closeable, Flushable {
     }
 
     public Formatter(PrintStream ps) {
-        this((Appendable) Objects.requireNonNull(ps), Locale.getDefault());
+        this((Appendable) Objects.requireNonNull(ps), rontolisp.internal.Locales.format());
     }
 
     public Formatter(OutputStream os) {
-        this(new BufferedWriter(new OutputStreamWriter(os)), Locale.getDefault());
+        this(new BufferedWriter(new OutputStreamWriter(os)), rontolisp.internal.Locales.format());
     }
 
     public Formatter(OutputStream os, String csn) throws UnsupportedEncodingException {
-        this(os, csn, Locale.getDefault());
+        this(os, csn, rontolisp.internal.Locales.format());
     }
 
     public Formatter(OutputStream os, String csn, Locale l) throws UnsupportedEncodingException {
@@ -82,7 +82,7 @@ public final class Formatter implements Closeable, Flushable {
     }
 
     public Formatter(String fileName, String csn) throws FileNotFoundException, UnsupportedEncodingException {
-        this(fileName, csn, Locale.getDefault());
+        this(fileName, csn, rontolisp.internal.Locales.format());
     }
 
     public Formatter(String fileName, String csn, Locale l) throws FileNotFoundException, UnsupportedEncodingException {
@@ -98,7 +98,7 @@ public final class Formatter implements Closeable, Flushable {
     }
 
     public Formatter(File file, String csn) throws FileNotFoundException, UnsupportedEncodingException {
-        this(file, csn, Locale.getDefault());
+        this(file, csn, rontolisp.internal.Locales.format());
     }
 
     public Formatter(File file, String csn, Locale l) throws FileNotFoundException, UnsupportedEncodingException {

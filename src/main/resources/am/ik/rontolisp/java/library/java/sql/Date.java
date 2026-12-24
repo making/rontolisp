@@ -15,6 +15,43 @@ public class Date extends java.util.Date {
     }
 
     /** {@code yyyy-[m]m-[d]d}; a day past the month's last is carried into the next. */
+    /** The year counted from 1900, the month from 0. */
+    @Deprecated
+    public Date(int year, int month, int day) {
+        super(year, month, day);
+    }
+
+    // a date of SQL has no time of day
+    @Deprecated
+    public int getHours() {
+        throw new IllegalArgumentException();
+    }
+
+    @Deprecated
+    public void setHours(int value) {
+        throw new IllegalArgumentException();
+    }
+
+    @Deprecated
+    public int getMinutes() {
+        throw new IllegalArgumentException();
+    }
+
+    @Deprecated
+    public void setMinutes(int value) {
+        throw new IllegalArgumentException();
+    }
+
+    @Deprecated
+    public int getSeconds() {
+        throw new IllegalArgumentException();
+    }
+
+    @Deprecated
+    public void setSeconds(int value) {
+        throw new IllegalArgumentException();
+    }
+
     public static Date valueOf(String s) {
         if (s == null) {
             throw new IllegalArgumentException();

@@ -19,6 +19,13 @@ public class Timestamp extends java.util.Date {
         this.nanos = (int) Math.floorMod(time, 1000L) * 1000000;
     }
 
+    /** The year counted from 1900, the month from 0. */
+    @Deprecated
+    public Timestamp(int year, int month, int date, int hour, int minute, int second, int nano) {
+        super(year, month, date, hour, minute, second);
+        setNanos(nano);
+    }
+
     private static IllegalArgumentException format() {
         return new IllegalArgumentException("Timestamp format must be yyyy-mm-dd hh:mm:ss[.fffffffff]");
     }

@@ -1,0 +1,47 @@
+String(String) java.lang.NullPointerException
+StringBuilder(String) java.lang.NullPointerException
+StringBuilder(CharSequence) java.lang.NullPointerException
+StringBuffer(String) java.lang.NullPointerException
+StringBuffer(CharSequence) java.lang.NullPointerException
+String(char[]) java.lang.NullPointerException
+String(char[],int,int) java.lang.NullPointerException
+String(byte[]) java.lang.NullPointerException
+String(byte[],int,int) java.lang.NullPointerException
+valueOf(char[]) java.lang.NullPointerException
+valueOf(Object) [null] 4
+append(String) [anull] 5
+append(char[]) java.lang.NullPointerException
+append(CharSequence) [anull] 5
+insert(String) [nulla] 5
+replace java.lang.NullPointerException
+concat java.lang.NullPointerException
+contains java.lang.NullPointerException
+startsWith java.lang.NullPointerException
+compareTo java.lang.NullPointerException
+indexOf java.lang.NullPointerException
+equals [false] 5
+equalsIgnoreCase [false] 5
+contentEquals java.lang.NullPointerException
+join [null,b] 6
+join null delimiter java.lang.NullPointerException
+replace null java.lang.NullPointerException
+split java.lang.NullPointerException
+format java.lang.NullPointerException
+indexOf(StringBuilder) java.lang.NullPointerException
+compareToIgnoreCase java.lang.NullPointerException
+endsWith java.lang.NullPointerException
+matches java.lang.NullPointerException
+regionMatches java.lang.NullPointerException
+lastIndexOf java.lang.NullPointerException
+replaceAll java.lang.NullPointerException
+StringBuilder.compareTo java.lang.NullPointerException
+getBytes [nullnullc] 9
+copyValueOf java.lang.NullPointerException
+Integer.parseInt java.lang.NumberFormatException
+Integer.valueOf java.lang.NumberFormatException
+Long.parseLong java.lang.NumberFormatException
+Double.parseDouble java.lang.NullPointerException
+Boolean.parseBoolean [false] 5
+Integer.decode java.lang.NullPointerException
+StringJoiner java.lang.NullPointerException
+StringJoiner.add [null,b] 6

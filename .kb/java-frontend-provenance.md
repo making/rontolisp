@@ -502,7 +502,13 @@ own" is a number of our own, not a JDK's.
   sort `Arrays.sort`'s documentation names (Tim Peters, `listsort.txt`, a text of CPython's
   source, read as text), what it leaves open settled by the pairs a JDK's comparator is asked
   about (`SortSeq*.java`). **What a stream's spliterator reports** (`Flow.Marked`): a model of
-  the stages fitted to JDK 25's answers (`marks/Marks.java`).
+  the stages fitted to JDK 25's answers (`marks/Marks.java`). **The defaults and the streams a
+  program sets, `ThreadLocalRandom`, the rest of `Arrays`, the calendar's limits, `Date`'s
+  fields**: the members and the values they answer are their API pages'; the refusals' words,
+  the fields a constructor sets, the limits by the week pair, which member of a `PrintStream`
+  `IO` calls and when `IO.readln` makes its reader are JDK 25's answers (`defaults/`,
+  `members/`, `calendar/`). `ThreadLocalRandom`'s numbers are `Random`'s of a seed of our own;
+  `nextExponential` is the logarithm of an even draw, the distribution its page names.
 - **k85 `Formatter`, `Formattable`, `%g` `%a` `%t`**.
 - **k72 `StringJoiner`, `StringTokenizer`, `BitSet`, `Scanner`, `Readable`, `Buffer`,
   `CharBuffer`, hexadecimal floats**:
