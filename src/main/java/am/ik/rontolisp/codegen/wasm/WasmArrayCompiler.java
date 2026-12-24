@@ -1129,8 +1129,7 @@ final class WasmArrayCompiler {
 		int subscriptCount = args.size() - 2;
 		// Evaluate the array once; a packed farray reads its unboxed f64 store directly,
 		// a general array resolves the displacement chain into its buckets.
-		WasmExprCompiler.compileExpr(args.get(1), ctx);
-		int arrSlot = setTemp(ctx);
+		int arrSlot = evalArray(args.get(1), ctx);
 		if (subscriptCount <= 1) {
 			// Rank 0 or 1: evaluate the index once (the constant 0 for a bare (aref a):
 			// a rank-0 array holds its one element at row-major index 0), then dispatch
@@ -1282,6 +1281,15 @@ final class WasmArrayCompiler {
 			int given) {
 		if (given != 1 || kind.packedIntWidth() == 0) {
 			emitArefCheckRank(ctx, arrSlot, given);
+			return;
+		}
+		if (WasmPackedViews.holds(ctx, arrSlot, intArrType(kind.packedIntWidth()))) {
+			// held as the vector since the entry's cast, which lets only nil through
+			WasmPackedViews.push(ctx, arrSlot, intArrType(kind.packedIntWidth()));
+			ctx.writer.write(Instruction.REF_IS_NULL);
+			ctx.writer.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
+			emitArefCheckRank(ctx, arrSlot, given);
+			ctx.writer.write(Instruction.END);
 			return;
 		}
 		getLocal(ctx, arrSlot);
@@ -1892,6 +1900,21 @@ final class WasmArrayCompiler {
 		return null;
 	}
 
+	/**
+	 * Evaluates the form at an access's array position and answers the slot the access
+	 * reads it from: a temp, or -- for a parameter held as its packed vector, which
+	 * nothing assigns ({@link WasmPackedViews}) -- the parameter's own, with nothing
+	 * emitted.
+	 */
+	static int evalArray(LispVal arrayExpr, WasmLispCompiler.Ctx ctx) {
+		int viewed = WasmPackedViews.slotOf(arrayExpr, ctx);
+		if (viewed >= 0) {
+			return viewed;
+		}
+		WasmExprCompiler.compileExpr(arrayExpr, ctx);
+		return setTemp(ctx);
+	}
+
 	// The declared-kind single-arm rank-1 read: the one representation's accessor with a
 	// trapping ref.cast where the generic chain runs the 4-way dispatch. arrSlot holds
 	// the array (as eq), idxSlot the boxed index; leaves the boxed element.
@@ -1903,9 +1926,7 @@ final class WasmArrayCompiler {
 		switch (kind) {
 			case U8, U16, U32 -> {
 				int type = intArrType(kind.packedIntWidth());
-				getLocal(ctx, arrSlot);
-				ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-				ctx.writer.writeHeapType(type);
+				WasmPackedViews.push(ctx, arrSlot, type);
 				getLocal(ctx, idxSlot);
 				WasmEmitHelper.castI31GetS(ctx);
 				if (kind == DeclaredArrayTypes.Kind.U32) {
@@ -2242,8 +2263,7 @@ final class WasmArrayCompiler {
 		boolean checksFirst = reportsBounds(ctx) || pin.orNull();
 		LispVal valueExpr = args.get(args.size() - 1);
 		boolean wait = given == 1 && subscriptChecksWait(List.of(idxExpr), valueExpr, ctx);
-		WasmExprCompiler.compileExpr(args.get(1), ctx);
-		int arrSlot = setTemp(ctx);
+		int arrSlot = evalArray(args.get(1), ctx);
 		switch (kind) {
 			case U8, U16, U32 -> {
 				int type = intArrType(kind.packedIntWidth());
@@ -2260,23 +2280,17 @@ final class WasmArrayCompiler {
 					checkWaitingSubscript(ctx, idxExpr, idxSlot, wait);
 					emitKindedCheckRank(ctx, kind, arrSlot, given);
 					emitFlatCheck(ctx, arrSlot, idxSlot, false, () -> {
-						getLocal(ctx, arrSlot);
-						ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-						ctx.writer.writeHeapType(type);
+						WasmPackedViews.push(ctx, arrSlot, type);
 						ctx.writer.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
 					});
-					getLocal(ctx, arrSlot);
-					ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-					ctx.writer.writeHeapType(type);
+					WasmPackedViews.push(ctx, arrSlot, type);
 					getLocal(ctx, idxSlot);
 					WasmEmitHelper.castI31GetS(ctx);
 					raw.run();
 					ctx.nextI64Local = savedI64;
 				}
 				else {
-					getLocal(ctx, arrSlot);
-					ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-					ctx.writer.writeHeapType(type);
+					WasmPackedViews.push(ctx, arrSlot, type);
 					getLocal(ctx, idxSlot);
 					WasmEmitHelper.castI31GetS(ctx);
 					compileRawStoreValue(valueExpr, ctx);
@@ -2423,12 +2437,13 @@ final class WasmArrayCompiler {
 		};
 		Runnable value = compileIntStoreValue(valueExpr, ctx);
 		int type = intArrType(pin.kind().packedIntWidth());
-		if (reportsBounds(ctx)) {
+		// A subscript its range proves below the declared dimension is in bounds: a
+		// shorter array is a false declaration, and the engine's own check its trap.
+		boolean inBounds = !pin.orNull() && pin.length() >= 0 && range.lo() >= 0 && range.hi() < pin.length();
+		if (reportsBounds(ctx) && !inBounds) {
 			Runnable pastBound = () -> {
 				pushIndex.run();
-				getLocal(ctx, arrSlot);
-				ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-				ctx.writer.writeHeapType(type);
+				WasmPackedViews.push(ctx, arrSlot, type);
 				ctx.writer.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
 				ctx.writer.write(Instruction.I64_EXTEND_U_I32);
 				ctx.writer.write(Instruction.I64_GE_U);
@@ -2480,9 +2495,7 @@ final class WasmArrayCompiler {
 				ctx.writer.write(Instruction.END);
 			}
 		}
-		getLocal(ctx, arrSlot);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		ctx.writer.writeHeapType(type);
+		WasmPackedViews.push(ctx, arrSlot, type);
 		pushIndex.run();
 		ctx.writer.write(Instruction.I32_WRAP_I64);
 		value.run();
@@ -2966,9 +2979,7 @@ final class WasmArrayCompiler {
 		}
 		return switch (kind) {
 			case U8, U16, U32 -> () -> {
-				getLocal(ctx, arrSlot);
-				ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-				ctx.writer.writeHeapType(intArrType(kind.packedIntWidth()));
+				WasmPackedViews.push(ctx, arrSlot, intArrType(kind.packedIntWidth()));
 				ctx.writer.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
 			};
 			case FLOAT -> farrayBound(ctx, arrSlot, 0);
@@ -5042,9 +5053,7 @@ final class WasmArrayCompiler {
 	// [ ] -> [i64]: data[idx] zero-extended (array.get_u for the sub-i32 widths, a plain
 	// array.get for i32 -- its element IS the raw 32 bits -- then i64.extend_i32_u).
 	static void emitIntArrGetU(WasmLispCompiler.Ctx ctx, int arrSlot, Runnable pushIndex, int type) {
-		getLocal(ctx, arrSlot);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		ctx.writer.writeHeapType(type);
+		WasmPackedViews.push(ctx, arrSlot, type);
 		pushIndex.run();
 		if (type == WasmLispCompiler.TYPE_I32ARR) {
 			ctx.writer.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET);

@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.LongSummaryStatistics;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -101,9 +102,6 @@ public final class Collectors {
     }
 
     public static <T, C extends Collection<T>> Collector<T, ?, C> toCollection(Supplier<C> collectionFactory) {
-        if (collectionFactory == null) {
-            throw new NullPointerException();
-        }
         return new Collected<T, C, C>(collectionFactory, (all, item) -> all.add(item), (left, right) -> {
             left.addAll(right);
             return left;
@@ -181,9 +179,6 @@ public final class Collectors {
 
     public static <T, U, A, R> Collector<T, ?, R> mapping(Function<? super T, ? extends U> mapper,
             Collector<? super U, A, R> downstream) {
-        if (mapper == null) {
-            throw new NullPointerException();
-        }
         BiConsumer<A, ? super U> accumulator = downstream.accumulator();
         return new Collected<T, A, R>(downstream.supplier(),
                 (container, item) -> accumulator.accept(container, mapper.apply(item)), downstream.combiner(),
@@ -192,9 +187,6 @@ public final class Collectors {
 
     public static <T, U, A, R> Collector<T, ?, R> flatMapping(
             Function<? super T, ? extends Stream<? extends U>> mapper, Collector<? super U, A, R> downstream) {
-        if (mapper == null) {
-            throw new NullPointerException();
-        }
         BiConsumer<A, ? super U> accumulator = downstream.accumulator();
         return new Collected<T, A, R>(downstream.supplier(), (container, item) -> {
             Stream<? extends U> mapped = mapper.apply(item);
@@ -207,9 +199,6 @@ public final class Collectors {
 
     public static <T, A, R> Collector<T, ?, R> filtering(Predicate<? super T> predicate,
             Collector<? super T, A, R> downstream) {
-        if (predicate == null) {
-            throw new NullPointerException();
-        }
         BiConsumer<A, ? super T> accumulator = downstream.accumulator();
         return new Collected<T, A, R>(downstream.supplier(), (container, item) -> {
             if (predicate.test(item)) {
@@ -220,12 +209,32 @@ public final class Collectors {
 
     public static <T, A, R, RR> Collector<T, A, RR> collectingAndThen(Collector<T, A, R> downstream,
             Function<R, RR> finisher) {
+        if (Collected.own()) {
+            return thenAsked(downstream, finisher);
+        }
         if (finisher == null) {
             throw new NullPointerException();
         }
         Function<A, R> first = downstream.finisher();
         return new Collected<T, A, RR>(downstream.supplier(), downstream.accumulator(), downstream.combiner(),
                 container -> finisher.apply(first.apply(container)), Collected.marks(downstream) & ~Collected.IDENTITY);
+    }
+
+    // A collector made of one that can be of a class of the program's own asks that one for
+    // its members in the order a JDK's does, and refuses a null it answers where a JDK's
+    // does: collectingAndThen here, the groups, the halves and teeing below.
+    private static <T, A, R, RR> Collector<T, A, RR> thenAsked(Collector<T, A, R> downstream,
+            Function<R, RR> finisher) {
+        int marks = Collected.marks(downstream) & ~Collected.IDENTITY;
+        Supplier<A> supplier = downstream.supplier();
+        BiConsumer<A, T> accumulator = downstream.accumulator();
+        BinaryOperator<A> combiner = downstream.combiner();
+        Function<A, R> first = downstream.finisher();
+        if (first == null || finisher == null) {
+            throw new NullPointerException();
+        }
+        return new Collected<T, A, RR>(supplier, accumulator, combiner,
+                container -> finisher.apply(first.apply(container)), marks);
     }
 
     public static <T> Collector<T, ?, Long> counting() {
@@ -250,9 +259,6 @@ public final class Collectors {
     }
 
     public static <T> Collector<T, ?, Integer> summingInt(ToIntFunction<? super T> mapper) {
-        if (mapper == null) {
-            throw new NullPointerException();
-        }
         return new Collected<T, int[], Integer>(() -> new int[1], (sum, item) -> sum[0] += mapper.applyAsInt(item),
                 (left, right) -> {
                     left[0] += right[0];
@@ -261,9 +267,6 @@ public final class Collectors {
     }
 
     public static <T> Collector<T, ?, Long> summingLong(ToLongFunction<? super T> mapper) {
-        if (mapper == null) {
-            throw new NullPointerException();
-        }
         return new Collected<T, long[], Long>(() -> new long[1], (sum, item) -> sum[0] += mapper.applyAsLong(item),
                 (left, right) -> {
                     left[0] += right[0];
@@ -282,18 +285,12 @@ public final class Collectors {
     }
 
     public static <T> Collector<T, ?, Double> summingDouble(ToDoubleFunction<? super T> mapper) {
-        if (mapper == null) {
-            throw new NullPointerException();
-        }
         return new Collected<T, double[], Double>(() -> new double[4],
                 (sum, item) -> Flow.add(sum, mapper.applyAsDouble(item)),
                 (left, right) -> sumsJoined(left, right), sum -> Flow.total(sum), 0);
     }
 
     public static <T> Collector<T, ?, Double> averagingInt(ToIntFunction<? super T> mapper) {
-        if (mapper == null) {
-            throw new NullPointerException();
-        }
         return new Collected<T, long[], Double>(() -> new long[2], (sum, item) -> {
             sum[0] += mapper.applyAsInt(item);
             sum[1]++;
@@ -305,9 +302,6 @@ public final class Collectors {
     }
 
     public static <T> Collector<T, ?, Double> averagingLong(ToLongFunction<? super T> mapper) {
-        if (mapper == null) {
-            throw new NullPointerException();
-        }
         return new Collected<T, long[], Double>(() -> new long[2], (sum, item) -> {
             sum[0] += mapper.applyAsLong(item);
             sum[1]++;
@@ -319,9 +313,6 @@ public final class Collectors {
     }
 
     public static <T> Collector<T, ?, Double> averagingDouble(ToDoubleFunction<? super T> mapper) {
-        if (mapper == null) {
-            throw new NullPointerException();
-        }
         return new Collected<T, double[], Double>(() -> new double[4], (sum, item) -> {
             Flow.add(sum, mapper.applyAsDouble(item));
             sum[3]++;
@@ -329,9 +320,6 @@ public final class Collectors {
     }
 
     public static <T> Collector<T, ?, T> reducing(T identity, BinaryOperator<T> op) {
-        if (op == null) {
-            throw new NullPointerException();
-        }
         return new Collected<T, Kept<T>, T>(() -> {
             Kept<T> kept = new Kept<>();
             kept.value = identity;
@@ -343,9 +331,6 @@ public final class Collectors {
     }
 
     public static <T> Collector<T, ?, Optional<T>> reducing(BinaryOperator<T> op) {
-        if (op == null) {
-            throw new NullPointerException();
-        }
         return new Collected<T, Kept<T>, Optional<T>>(() -> new Kept<T>(), (kept, item) -> {
             kept.value = kept.given ? op.apply(kept.value, item) : item;
             kept.given = true;
@@ -360,9 +345,6 @@ public final class Collectors {
 
     public static <T, U> Collector<T, ?, U> reducing(U identity, Function<? super T, ? extends U> mapper,
             BinaryOperator<U> op) {
-        if (mapper == null || op == null) {
-            throw new NullPointerException();
-        }
         return new Collected<T, Kept<U>, U>(() -> {
             Kept<U> kept = new Kept<>();
             kept.value = identity;
@@ -387,9 +369,6 @@ public final class Collectors {
     public static <T, K, D, A, M extends Map<K, D>> Collector<T, ?, M> groupingBy(
             Function<? super T, ? extends K> classifier, Supplier<M> mapFactory,
             Collector<? super T, A, D> downstream) {
-        if (classifier == null || mapFactory == null) {
-            throw new NullPointerException();
-        }
         return grouped(classifier, mapFactory, downstream, 0);
     }
 
@@ -416,8 +395,15 @@ public final class Collectors {
         Supplier<A> made = downstream.supplier();
         BiConsumer<A, ? super T> accumulator = downstream.accumulator();
         BinaryOperator<A> combiner = downstream.combiner();
-        Function<A, D> finisher = Collected.own() && (Collected.marks(downstream) & Collected.IDENTITY) != 0
-                ? container -> (D) container : downstream.finisher();
+        // the marks are asked for before the finisher, twice of a concurrent map's
+        int told = 0;
+        if (Collected.own()) {
+            told = Collected.marks(downstream) & Collected.IDENTITY;
+            if (marks != 0) {
+                Collected.marks(downstream);
+            }
+        }
+        Function<A, D> finisher = Collected.own() && told != 0 ? container -> (D) container : downstream.finisher();
         return new Collected<T, Map<K, Object>, M>(() -> (Map<K, Object>) mapFactory.get(), (groups, item) -> {
             K key = classifier.apply(item);
             if (key == null) {
@@ -433,7 +419,7 @@ public final class Collectors {
         }, groups -> {
             groups.replaceAll((key, group) -> finisher.apply((A) group));
             return (M) groups;
-        }, Collected.marks(downstream) & Collected.IDENTITY | marks);
+        }, (Collected.own() ? told : Collected.marks(downstream) & Collected.IDENTITY) | marks);
     }
 
     public static <T> Collector<T, ?, Map<Boolean, List<T>>> partitioningBy(Predicate<? super T> predicate) {
@@ -442,14 +428,13 @@ public final class Collectors {
 
     public static <T, D, A> Collector<T, ?, Map<Boolean, D>> partitioningBy(Predicate<? super T> predicate,
             Collector<? super T, A, D> downstream) {
-        if (predicate == null) {
-            throw new NullPointerException();
+        if (Collected.own()) {
+            return halvedAsked(predicate, downstream);
         }
         Supplier<A> made = downstream.supplier();
         BiConsumer<A, ? super T> accumulator = downstream.accumulator();
         BinaryOperator<A> combiner = downstream.combiner();
-        Function<A, D> finisher = Collected.own() && (Collected.marks(downstream) & Collected.IDENTITY) != 0
-                ? container -> (D) container : downstream.finisher();
+        Function<A, D> finisher = downstream.finisher();
         return new Collected<T, Halves<A>, Map<Boolean, D>>(() -> new Halves<A>(made.get(), made.get()),
                 (halves, item) -> accumulator.accept(predicate.test(item) ? halves.met : halves.unmet, item),
                 (left, right) -> {
@@ -460,6 +445,30 @@ public final class Collectors {
                 Collected.marks(downstream) & Collected.IDENTITY);
     }
 
+    // the supplier and the finisher are asked for at each half, the one of the elements
+    // that meet the predicate first
+    private static <T, D, A> Collector<T, ?, Map<Boolean, D>> halvedAsked(Predicate<? super T> predicate,
+            Collector<? super T, A, D> downstream) {
+        BiConsumer<A, ? super T> accumulator = downstream.accumulator();
+        BinaryOperator<A> combiner = downstream.combiner();
+        int told = Collected.marks(downstream) & Collected.IDENTITY;
+        return new Collected<T, Halves<A>, Map<Boolean, D>>(() -> {
+            A met = downstream.supplier().get();
+            return new Halves<A>(downstream.supplier().get(), met);
+        }, (halves, item) -> accumulator.accept(predicate.test(item) ? halves.met : halves.unmet, item),
+                (left, right) -> {
+                    left.unmet = combiner.apply(left.unmet, right.unmet);
+                    left.met = combiner.apply(left.met, right.met);
+                    return left;
+                }, halves -> {
+                    if (told != 0) {
+                        return new Halves<D>((D) halves.unmet, (D) halves.met);
+                    }
+                    D met = downstream.finisher().apply(halves.met);
+                    return new Halves<D>(downstream.finisher().apply(halves.unmet), met);
+                }, told);
+    }
+
     private static IllegalStateException twice(Object key, Object first, Object second) {
         return new IllegalStateException(
                 "Duplicate key " + key + " (attempted merging values " + first + " and " + second + ")");
@@ -467,9 +476,6 @@ public final class Collectors {
 
     public static <T, K, U> Collector<T, ?, Map<K, U>> toMap(Function<? super T, ? extends K> keyMapper,
             Function<? super T, ? extends U> valueMapper) {
-        if (keyMapper == null || valueMapper == null) {
-            throw new NullPointerException();
-        }
         return once(keyMapper, valueMapper, () -> new HashMap<K, U>(), 0);
     }
 
@@ -518,6 +524,9 @@ public final class Collectors {
 
     public static <T, K, U> Collector<T, ?, Map<K, U>> toUnmodifiableMap(Function<? super T, ? extends K> keyMapper,
             Function<? super T, ? extends U> valueMapper) {
+        if (keyMapper == null || valueMapper == null) {
+            throw new NullPointerException();
+        }
         Collector<T, ?, Map<K, U>> plain = toMap(keyMapper, valueMapper);
         return collectingAndThen(plain, map -> Map.copyOf(map));
     }
@@ -529,23 +538,25 @@ public final class Collectors {
 
     public static <T, K, U> Collector<T, ?, Map<K, U>> toUnmodifiableMap(Function<? super T, ? extends K> keyMapper,
             Function<? super T, ? extends U> valueMapper, BinaryOperator<U> mergeFunction) {
+        if (keyMapper == null || valueMapper == null || mergeFunction == null) {
+            throw new NullPointerException();
+        }
         Collector<T, ?, Map<K, U>> plain = toMap(keyMapper, valueMapper, mergeFunction);
         return collectingAndThen(plain, map -> Map.copyOf(map));
     }
 
     public static <T, K, U, M extends Map<K, U>> Collector<T, ?, M> toMap(Function<? super T, ? extends K> keyMapper,
             Function<? super T, ? extends U> valueMapper, BinaryOperator<U> mergeFunction, Supplier<M> mapFactory) {
-        if (keyMapper == null || valueMapper == null || mergeFunction == null || mapFactory == null) {
-            throw new NullPointerException();
-        }
         return merged(keyMapper, valueMapper, mergeFunction, mapFactory, 0);
     }
 
     private static <T, K, U, M extends Map<K, U>> Collector<T, ?, M> merged(Function<? super T, ? extends K> keyMapper,
             Function<? super T, ? extends U> valueMapper, BinaryOperator<U> mergeFunction, Supplier<M> mapFactory,
             int marks) {
+        // a null in the merge function's place is refused at the first element
         return new Collected<T, M, M>(mapFactory,
-                (map, item) -> map.merge(keyMapper.apply(item), valueMapper.apply(item), mergeFunction),
+                (map, item) -> map.merge(keyMapper.apply(item), valueMapper.apply(item),
+                        Objects.requireNonNull(mergeFunction)),
                 (left, right) -> {
                     for (Map.Entry<K, U> each : right.entrySet()) {
                         left.merge(each.getKey(), each.getValue(), mergeFunction);
@@ -555,9 +566,6 @@ public final class Collectors {
     }
 
     public static <T> Collector<T, ?, IntSummaryStatistics> summarizingInt(ToIntFunction<? super T> mapper) {
-        if (mapper == null) {
-            throw new NullPointerException();
-        }
         return new Collected<T, IntSummaryStatistics, IntSummaryStatistics>(() -> new IntSummaryStatistics(),
                 (all, item) -> all.accept(mapper.applyAsInt(item)), (left, right) -> {
                     left.combine(right);
@@ -566,9 +574,6 @@ public final class Collectors {
     }
 
     public static <T> Collector<T, ?, LongSummaryStatistics> summarizingLong(ToLongFunction<? super T> mapper) {
-        if (mapper == null) {
-            throw new NullPointerException();
-        }
         return new Collected<T, LongSummaryStatistics, LongSummaryStatistics>(() -> new LongSummaryStatistics(),
                 (all, item) -> all.accept(mapper.applyAsLong(item)), (left, right) -> {
                     left.combine(right);
@@ -578,9 +583,6 @@ public final class Collectors {
 
     public static <T> Collector<T, ?, DoubleSummaryStatistics> summarizingDouble(
             ToDoubleFunction<? super T> mapper) {
-        if (mapper == null) {
-            throw new NullPointerException();
-        }
         return new Collected<T, DoubleSummaryStatistics, DoubleSummaryStatistics>(
                 () -> new DoubleSummaryStatistics(), (all, item) -> all.accept(mapper.applyAsDouble(item)),
                 (left, right) -> {
@@ -596,17 +598,41 @@ public final class Collectors {
 
     private static <T, A1, A2, R1, R2, R> Collector<T, ?, R> both(Collector<? super T, A1, R1> first,
             Collector<? super T, A2, R2> second, BiFunction<? super R1, ? super R2, R> merger) {
-        if (merger == null) {
-            throw new NullPointerException();
-        }
+        Objects.requireNonNull(first, "downstream1");
+        Objects.requireNonNull(second, "downstream2");
+        Objects.requireNonNull(merger, "merger");
         Supplier<A1> made1 = first.supplier();
+        if (Collected.own()) {
+            Objects.requireNonNull(made1, "downstream1 supplier");
+        }
         Supplier<A2> made2 = second.supplier();
+        if (Collected.own()) {
+            Objects.requireNonNull(made2, "downstream2 supplier");
+        }
         BiConsumer<A1, ? super T> accumulator1 = first.accumulator();
+        if (Collected.own()) {
+            Objects.requireNonNull(accumulator1, "downstream1 accumulator");
+        }
         BiConsumer<A2, ? super T> accumulator2 = second.accumulator();
+        if (Collected.own()) {
+            Objects.requireNonNull(accumulator2, "downstream2 accumulator");
+        }
         BinaryOperator<A1> combiner1 = first.combiner();
+        if (Collected.own()) {
+            Objects.requireNonNull(combiner1, "downstream1 combiner");
+        }
         BinaryOperator<A2> combiner2 = second.combiner();
+        if (Collected.own()) {
+            Objects.requireNonNull(combiner2, "downstream2 combiner");
+        }
         Function<A1, R1> finisher1 = first.finisher();
+        if (Collected.own()) {
+            Objects.requireNonNull(finisher1, "downstream1 finisher");
+        }
         Function<A2, R2> finisher2 = second.finisher();
+        if (Collected.own()) {
+            Objects.requireNonNull(finisher2, "downstream2 finisher");
+        }
         return new Collected<T, Object[], R>(() -> new Object[] { made1.get(), made2.get() }, (pair, item) -> {
             accumulator1.accept((A1) pair[0], item);
             accumulator2.accept((A2) pair[1], item);

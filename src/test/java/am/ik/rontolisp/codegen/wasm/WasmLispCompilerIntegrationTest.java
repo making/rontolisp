@@ -2827,7 +2827,10 @@ class WasmLispCompilerIntegrationTest {
 		// storage. A lambda's parameter is no declared variable of the same name around
 		// it: shadowed's inner v is a string (it trapped on the u8 cast until
 		// 2026-11-20), and neither is a handler-case variable or a dotimes counter, nor
-		// a lambda's w the array the outer w holds (each trapped until 2026-11-20). Both
+		// a lambda's w the array the outer w holds (each trapped until 2026-11-20). A
+		// parameter declared a packed vector may still be nil where nothing reads it,
+		// and a binding a make-array pinned is no longer that array once a rotatef or
+		// a shiftf assigns it (swap-made trapped on the cast until 2026-12-24). Both
 		// optimize levels must agree with each other and with the
 		// interpreter/JVM text.
 		String program = """
@@ -2861,6 +2864,18 @@ class WasmLispCompilerIntegrationTest {
 				(defun count-general (v)
 				  (declare (type (vector t) v))
 				  (+ (aref v 0) (length v)))
+				(defun first-or-none (v)
+				  (declare (type (simple-array (unsigned-byte 8) (*)) v))
+				  (if v (+ (aref v 0) (length v)) :none))
+				(defun swap-made ()
+				  (let ((v (make-array 2 :element-type '(unsigned-byte 8) :initial-element 7))
+				        (w (make-array 2 :initial-element 'x)))
+				    (rotatef v w)
+				    (let ((u (make-array 2 :element-type '(unsigned-byte 8) :initial-element 9))
+				          (z (make-array 2 :element-type '(unsigned-byte 8) :initial-element 5)))
+				      (shiftf u v nil)
+				      (setf (values z v) (values u 3))
+				      (list (aref u 0) (aref w 0) v (aref z 1)))))
 				(defun shadowed (v)
 				  (declare (type (simple-array (unsigned-byte 8) (*)) v))
 				  (let ((w (make-array (length v) :element-type '(unsigned-byte 8))))
@@ -2907,7 +2922,10 @@ class WasmLispCompilerIntegrationTest {
 				    (declare (type (simple-array t *) maybe))
 				    (setf (aref maybe 0 0) 5)
 				    (print (aref maybe 0 0)))
-				  (print (shadowed (make-array 2 :element-type '(unsigned-byte 8) :initial-element 7))))
+				  (print (shadowed (make-array 2 :element-type '(unsigned-byte 8) :initial-element 7)))
+				  (print (list (first-or-none (make-array 2 :element-type '(unsigned-byte 8) :initial-element 7))
+				               (first-or-none nil)))
+				  (print (swap-made)))
 				""";
 		List<LispVal> parsed = LispReader.readAllFromString(program);
 		byte[] fast = WasmLispCompiler.builder().optimize(OptimizeLevel.DEFAULT).build().compile(parsed);
@@ -2929,7 +2947,50 @@ class WasmLispCompilerIntegrationTest {
 				T
 				900
 				5
-				(12 3 :ERR (0 0) 2)""");
+				(12 3 :ERR (0 0) 2)
+				(9 :NONE)
+				(X 7 3 X)""");
+		// A parameter declared a packed vector is cast once, where the function starts
+		// (WasmPackedViews), so a false declaration traps there: head-sum never reads
+		// the general vector it is handed. Not at the size level, which casts at each
+		// access, and not nil, which first-or-none above tests before it reads.
+		String unread = """
+				(defun head-sum (v n)
+				  (declare (type (simple-array (unsigned-byte 8) (*)) v))
+				  (if (> n 0) (+ (aref v 0) (aref v 1)) 0))
+				(print (head-sum (vector 1 2) 0))
+				""";
+		assertThat(compileAndRunExpectTrap(unread)).contains("wasm trap");
+		assertThat(runModule(WasmLispCompiler.builder()
+			.optimize(OptimizeLevel.SIZE)
+			.build()
+			.compile(LispReader.readAllFromString(unread)), "decl-unread-size.wasm")).isEqualTo("0");
+		// A dimension a declaration spells bounds a subscript whose range is below it
+		// (DeclaredArrayTypes.Pin#length): in a module that reports bounds such a site
+		// keeps the engine's own check alone. 20,000 schedules of 48 words measured
+		// 69.8 M fuel, 98.9 M with each read compared with the vector's length first
+		// (2026-12-24, wasmtime 51; the start-up 16.8 M).
+		assertThat(compileAndRunWithFuel("""
+				(defun expand (block)
+				  (declare (type (simple-array (unsigned-byte 32) (64)) block))
+				  (loop for i from 16 below 64
+				        do (setf (aref block i)
+				                 (logand (+ (aref block (- i 2)) (aref block (- i 7)) (aref block (- i 15))
+				                            (aref block (- i 16)))
+				                         4294967295)))
+				  (logxor (aref block 63) (aref block 0)))
+				(let ((block (make-array 64 :element-type '(unsigned-byte 32) :initial-element 1)) (s 0))
+				  (dotimes (r 20000) (setq s (logand (+ s (expand block)) 4294967295)))
+				  (print (handler-case s (error () :err))))
+				""", 84_000_000L)).isEqualTo("974640000");
+		// So a vector shorter than its declared dimension, a false declaration, is the
+		// engine's trap at the read and no longer the bound's report.
+		assertThat(compileAndRunExpectTrap("""
+				(defun fourth-octet (v)
+				  (declare (type (simple-array (unsigned-byte 8) (4)) v))
+				  (+ (aref v 3) 1))
+				(print (handler-case (fourth-octet (make-array 2 :element-type '(unsigned-byte 8))) (error () :caught)))
+				""")).contains("wasm trap");
 	}
 
 	@Test

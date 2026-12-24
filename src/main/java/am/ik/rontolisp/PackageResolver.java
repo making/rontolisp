@@ -387,6 +387,153 @@ public final class PackageResolver {
 		return answers;
 	}
 
+	/**
+	 * Whether the current package reads a name as {@code cl}'s wherever {@code cl-user}
+	 * does: it is {@code cl-user}, or uses {@code cl} and shadows nothing. A form printed
+	 * to be read back there may spell {@code if} and {@code nil} bare; anywhere else a
+	 * bare spelling may be the package's own symbol ({@link #spellingClNames}).
+	 * @return whether it does
+	 */
+	public synchronized boolean readsClNamesAsClUserDoes() {
+		String pkg = current();
+		if (LispNames.CL_USER_PKG.equals(registeredPackageName(this.registry.canonicalName(pkg)))) {
+			return true;
+		}
+		String found = findPackageName(pkg);
+		return found != null && this.registry.contains(found)
+				&& this.registry.get(found).useList().contains(LispNames.CL_PKG)
+				&& this.registry.get(found).shadows().isEmpty();
+	}
+
+	/**
+	 * Whether the current package is {@code cl-user}.
+	 * @return whether it is
+	 */
+	public synchronized boolean inClUser() {
+		return LispNames.CL_USER_PKG.equals(registeredPackageName(this.registry.canonicalName(current())));
+	}
+
+	private static final LispSymbol CL_NIL_SPELLED = new LispSymbol(LispNames.CL_PKG + ":NIL");
+
+	private static final LispSymbol CL_T_SPELLED = new LispSymbol(LispNames.CL_PKG + ":T");
+
+	/**
+	 * A form as it prints to be read back in the current package where that does not read
+	 * {@code cl}'s names as {@code cl-user} does ({@link #readsClNamesAsClUserDoes}):
+	 * what the source did not spell is spelled {@code cl:}-qualified -- the constants
+	 * {@code nil} and {@code t}, which a token of that name would not be there, and the
+	 * symbols the reader or a rewrite wrote ({@link ReaderSymbols}: a backquote's
+	 * {@code list}, a rewrite's {@code let}), which the resolver knows by identity and a
+	 * reader of the printed form cannot. A quote or {@code #'} the reader wrote stays, to
+	 * be abbreviated: the reader writes its own again. The package's own {@code quote}
+	 * heading a list of two is spelled with its package, or it prints as that
+	 * abbreviation.
+	 * @param form the form
+	 * @return the form, rebuilt where a spelling changes
+	 */
+	public synchronized LispVal spellingClNames(LispVal form) {
+		return spellingClNames(form, current());
+	}
+
+	private static LispVal spellingClNames(LispVal form, String pkg) {
+		if (form instanceof LispNil) {
+			return CL_NIL_SPELLED;
+		}
+		if (form instanceof LispTrue) {
+			return CL_T_SPELLED;
+		}
+		if (form instanceof LispSymbol symbol) {
+			return ReaderSymbols.contains(symbol) ? new LispSymbol(LispNames.CL_PKG + ":" + symbol.name()) : symbol;
+		}
+		if (!(form instanceof LispCons cons)) {
+			return form;
+		}
+		boolean pair = cons.cdr() instanceof LispCons only && only.cdr() instanceof LispNil;
+		boolean abbreviated = pair && (cons.car() == ReaderSymbols.QUOTE || cons.car() == ReaderSymbols.FUNCTION);
+		boolean ownQuote = pair && !abbreviated && cons.car() instanceof LispSymbol head
+				&& (LispNames.QUOTE.equals(head.name()) || LispNames.FUNCTION.equals(head.name()));
+		List<LispVal> elements = new ArrayList<>();
+		LispVal tail = cons;
+		boolean changed = false;
+		for (boolean first = true; tail instanceof LispCons cell; tail = cell.cdr(), first = false) {
+			LispVal element = !first ? spellingClNames(cell.car(), pkg) : abbreviated ? cell.car()
+					: ownQuote ? new LispSymbol(PackageRegistry.qualifyInternal(pkg, ((LispSymbol) cell.car()).name()))
+							: spellingClNames(cell.car(), pkg);
+			changed |= element != cell.car();
+			elements.add(element);
+		}
+		// A dotted tail is an element too; the end of a proper list is structure.
+		LispVal end = tail instanceof LispNil ? tail : spellingClNames(tail, pkg);
+		if (!changed && end == tail) {
+			return form;
+		}
+		LispVal rebuilt = end;
+		for (int i = elements.size() - 1; i >= 0; i--) {
+			rebuilt = new LispCons(elements.get(i), rebuilt);
+		}
+		return rebuilt;
+	}
+
+	/**
+	 * A lowered form as it prints to be read back in a package of the program's own: an
+	 * implementation-internal name the lowering wrote into quoted data ({@code '%stream},
+	 * {@code '%readtable}) is spelled {@code cl::}, or the reader there reads the
+	 * package's own symbol, which names no instance type. In operator position the name
+	 * resolves to the implementation's anyway. What the lowering wrote is what was not in
+	 * the form before it, by identity.
+	 * @param before the form before its lowering
+	 * @param lowered the lowered form
+	 * @return the lowered form, rebuilt where a spelling changes
+	 */
+	public static LispVal qualifyingWrittenInternals(LispVal before, LispVal lowered) {
+		if (before == lowered) {
+			return lowered;
+		}
+		Set<LispVal> spelled = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+		collectSymbols(before, spelled);
+		return qualifyingWrittenInternals(lowered, spelled, false);
+	}
+
+	private static void collectSymbols(LispVal form, Set<LispVal> into) {
+		while (form instanceof LispCons cons) {
+			collectSymbols(cons.car(), into);
+			form = cons.cdr();
+		}
+		if (form instanceof LispSymbol) {
+			into.add(form);
+		}
+	}
+
+	private static LispVal qualifyingWrittenInternals(LispVal form, Set<LispVal> spelled, boolean quoted) {
+		if (form instanceof LispSymbol symbol) {
+			return quoted && !spelled.contains(symbol) && symbol.name().startsWith("%")
+					&& symbol.qualifiedName() == null ? clInternalSymbol(symbol) : symbol;
+		}
+		if (!(form instanceof LispCons cons)) {
+			return form;
+		}
+		boolean quote = !quoted && cons.car() instanceof LispSymbol head && LispNames.QUOTE.equals(head.name())
+				&& cons.cdr() instanceof LispCons only && only.cdr() instanceof LispNil;
+		List<LispVal> elements = new ArrayList<>();
+		LispVal tail = cons;
+		boolean changed = false;
+		for (boolean first = true; tail instanceof LispCons cell; tail = cell.cdr(), first = false) {
+			LispVal element = (first && quote) ? cell.car()
+					: qualifyingWrittenInternals(cell.car(), spelled, quoted || quote);
+			changed |= element != cell.car();
+			elements.add(element);
+		}
+		LispVal end = tail instanceof LispNil ? tail : qualifyingWrittenInternals(tail, spelled, quoted);
+		if (!changed && end == tail) {
+			return form;
+		}
+		LispVal rebuilt = end;
+		for (int i = elements.size() - 1; i >= 0; i--) {
+			rebuilt = new LispCons(elements.get(i), rebuilt);
+		}
+		return rebuilt;
+	}
+
 	private boolean definedInClUser(InternalDefinition definition) {
 		return LispNames.CL_USER_PKG.equals(registeredPackageName(this.registry.canonicalName(definition.pkg())));
 	}

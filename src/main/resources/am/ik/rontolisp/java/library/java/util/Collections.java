@@ -531,6 +531,104 @@ public final class Collections {
         return -1;
     }
 
+    // A deque as a queue whose head is the element added last.
+    public static <T> Queue<T> asLifoQueue(Deque<T> deque) {
+        if (deque == null) {
+            throw new NullPointerException();
+        }
+        return new AsLIFOQueue<>(deque);
+    }
+
+    static final class AsLIFOQueue<E> extends AbstractQueue<E> implements Serializable {
+
+        private final Deque<E> deque;
+
+        AsLIFOQueue(Deque<E> deque) {
+            this.deque = deque;
+        }
+
+        public boolean add(E e) {
+            deque.addFirst(e);
+            return true;
+        }
+
+        public boolean offer(E e) {
+            return deque.offerFirst(e);
+        }
+
+        public E poll() {
+            return deque.pollFirst();
+        }
+
+        public E remove() {
+            return deque.removeFirst();
+        }
+
+        public E peek() {
+            return deque.peekFirst();
+        }
+
+        public E element() {
+            return deque.getFirst();
+        }
+
+        public void clear() {
+            deque.clear();
+        }
+
+        public int size() {
+            return deque.size();
+        }
+
+        public boolean isEmpty() {
+            return deque.isEmpty();
+        }
+
+        public boolean contains(Object o) {
+            return deque.contains(o);
+        }
+
+        public boolean remove(Object o) {
+            return deque.remove(o);
+        }
+
+        public Iterator<E> iterator() {
+            return deque.iterator();
+        }
+
+        public Object[] toArray() {
+            return deque.toArray();
+        }
+
+        public <T> T[] toArray(T[] a) {
+            return deque.toArray(a);
+        }
+
+        public String toString() {
+            return deque.toString();
+        }
+
+        public boolean containsAll(Collection<?> c) {
+            return deque.containsAll(c);
+        }
+
+        public boolean removeAll(Collection<?> c) {
+            return deque.removeAll(c);
+        }
+
+        public boolean retainAll(Collection<?> c) {
+            return deque.retainAll(c);
+        }
+
+        public void forEach(Consumer<? super E> action) {
+            deque.forEach(action);
+        }
+
+        public boolean removeIf(Predicate<? super E> filter) {
+            return deque.removeIf(filter);
+        }
+    }
+
     public static <T> Comparator<T> reverseOrder() {
         return (Comparator<T> & Serializable) (T a, T b) -> ((Comparable) b).compareTo(a);
     }
