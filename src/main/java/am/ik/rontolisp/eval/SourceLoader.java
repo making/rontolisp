@@ -5,6 +5,8 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -591,12 +593,12 @@ public interface SourceLoader {
 		return new SourceLoader() {
 			@Override
 			public String load(String path) throws IOException {
-				return Files.readString(Path.of(path));
+				return Files.readString(hostPath(path));
 			}
 
 			@Override
 			public byte[] loadBytes(String path) throws IOException {
-				return Files.readAllBytes(Path.of(path));
+				return Files.readAllBytes(hostPath(path));
 			}
 
 			@Override
@@ -877,6 +879,19 @@ public interface SourceLoader {
 	}
 
 	/**
+	 * The host path to read a file at. An unrepresentable one (a NUL byte, say) is a file
+	 * that is not there, as {@link #exists} answers it.
+	 */
+	private static Path hostPath(String path) throws IOException {
+		try {
+			return Path.of(path);
+		}
+		catch (InvalidPathException ex) {
+			throw new NoSuchFileException(path, null, ex.getReason());
+		}
+	}
+
+	/**
 	 * Resolves a {@code load} path against the directory of the file doing the load, so a
 	 * relative path is read relative to the loading source rather than the process
 	 * working directory (like Common Lisp's {@code *load-pathname*}). An absolute path,
@@ -898,7 +913,14 @@ public interface SourceLoader {
 			// untouched.
 			return path;
 		}
-		Path p = Path.of(path);
+		Path p;
+		try {
+			p = Path.of(path);
+		}
+		catch (InvalidPathException ex) {
+			// No file of this host: load refuses it as a file it cannot read.
+			return path;
+		}
 		if (p.isAbsolute()) {
 			return path;
 		}

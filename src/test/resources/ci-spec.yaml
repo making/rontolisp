@@ -1121,7 +1121,8 @@ cases:
       ((:OK (("hello" 0 3) (:CHAR #\Newline))) (:OK (("hello" 0 3))) (:OK (("hello" 0 5) (:CHAR #\Newline))) (:OK (("hello" 0 5))))
       ((:OK (("hello" 0 5) (:CHAR #\Newline))) (:OK (("hello" 0 0))) (:OK (("" 0 0) (:CHAR #\Newline))) (:OK (("hello" 5 5))))
   # A write spelling no bound reaches stream-write-string with integer start and end,
-  # and write-sequence of a string reaches it once with the range (SBCL's answers).
+  # and write-sequence of a string reaches it once with the range, of a list or a vector
+  # of characters stream-write-char with each (SBCL's answers).
   - name: gray-stream-unbounded-write-passes-integer-bounds
     sbcl: 'extension: the rontolisp package'
     source: |
@@ -1143,10 +1144,13 @@ cases:
       (gwu-row (princ "hello" gwu-o) (princ 'gwu-sym gwu-o) (prin1 'gwu-sym gwu-o))
       (gwu-row (write-sequence "hello" gwu-o) (write-sequence "hello" gwu-o :start 1)
                (write-sequence "hello" gwu-o :end 2))
+      (gwu-row (write-sequence (list #\a #\b #\c) gwu-o :start 1) (write-sequence (vector #\a #\b) gwu-o)
+               (write-sequence nil gwu-o))
     expected: |
       ((("hello" 0 5)) (("hello" 0 5) (:CHAR #\Newline)) (("hello" 0 5)))
       ((("hello" 0 5)) (("GWU-SYM" 0 7)) (("GWU-SYM" 0 7)))
       ((("hello" 0 5)) (("hello" 1 5)) (("hello" 0 2)))
+      (((:CHAR #\b) (:CHAR #\c)) ((:CHAR #\a) (:CHAR #\b)) NIL)
   # The stream operators as function values reach a Gray instance's methods as their
   # calls do, and a stream handle still reaches the built-in (SBCL's answers).
   - name: gray-stream-operators-as-function-values
@@ -1203,6 +1207,8 @@ cases:
                    (gfv-in #'read-line :i) (gfv-in #'listen :i)))
       (print (list (gfv-in (lambda (s) (read-line s) (funcall #'read-line s) (funcall #'read-char s nil :eof)) :i)
                    (gfv-in (lambda (s) (let ((b (make-string 3 :initial-element #\-))) (list (funcall #'read-sequence b s :start 1) b))) :i)
+                   (gfv-in (lambda (s) (let ((b (list 0 0 0))) (list (funcall #'read-sequence b s :start 1) b))) :i)
+                   (gfv-in (lambda (s) (let ((b (vector 0 0 0))) (list (read-sequence b s :end 2) b))) :i)
                    (gfv-in (lambda (s) (read-char s) (funcall #'file-position s)) :i)))
       (print (let ((b (make-instance 'gfv-bytes)))
                (list (funcall #'read-byte b) (funcall #'read-byte b) (funcall #'read-byte b nil :done))))
@@ -1225,7 +1231,7 @@ cases:
       (("
       ") (NIL (:FORCED)) (NIL (:FINISHED)) (NIL (:CLEARED)))
       ((#\a "b") (#\a "b") (#\a "ab") ("ab" "cd") (T "ab"))
-      ((:EOF :END) ((3 "-ab") "") (1 "b"))
+      ((:EOF :END) ((3 "-ab") "") ((3 (0 #\a #\b)) "") ((2 #(#\a #\b 0)) "") (1 "b"))
       (1 2 :DONE)
       ((NIL T) (T NIL) (CHARACTER CHARACTER))
       ("plain1" #\x)
@@ -1902,8 +1908,10 @@ cases:
   # load of a missing file is a file-error carrying the designator; close and get-output-stream-string
   # of a non-stream a STREAM type-error, make-string-input-stream of a non-string a STRING one and its
   # bounds subseq's -- in call position and first class; a with-open-file whose open answers nil closes
-  # nothing. SBCL's answers but for get-output-stream-string's
-  # expected type (SBCL's internal STRING-OUTPUT-STREAM) and the standard stream a close leaves open
+  # nothing; a pathname with a type and no name is no file, and an open that cannot create its file a
+  # file-error. SBCL's answers but for get-output-stream-string's
+  # expected type (SBCL's internal STRING-OUTPUT-STREAM), the standard stream a close leaves open and
+  # the nameless pathname under :if-does-not-exist nil, which signals too
   # (StreamOperandErrorsFixture.PROGRAM).
   - name: nested-require-loads-nothing-when-it-runs
     sbcl: 'implementation-dependent: the values require returns are implementation-dependent'
@@ -1955,6 +1963,10 @@ cases:
       (soe-row (make-string-input-stream "abc" 2 1) (make-string-input-stream "abc" -1) (funcall #'make-string-input-stream "abc" 0 *soe-5*) (values (read-line (make-string-input-stream "abcdef" 1 3))))
       (soe-row (close (make-string-output-stream)) (let ((s (make-string-input-stream "x"))) (close s) (close s)) (apply #'close (list *soe-5*)) (close *standard-output*))
       (soe-row (with-open-file (s *soe-missing* :if-does-not-exist nil) s) (with-open-file (s *soe-missing* :direction :probe) s) (with-open-stream (s *soe-nil*) s) (with-open-file (s *soe-missing* :if-does-not-exist *soe-nil*) s))
+      (print (mapcar (lambda (op) (car (soe-probe (lambda () (funcall op (make-pathname :type "x"))))))
+                     (list #'load #'truename (lambda (p) (open p :direction :output))
+                           (lambda (p) (open p :if-does-not-exist :create)) (lambda (p) (open p :if-does-not-exist nil))
+                           (lambda (p) (open (merge-pathnames "soe-no-such-dir/f" p) :if-does-not-exist :create)))))
     expected: |
       ((:FILE-ERROR "soe-no-such-file.lisp") (:FILE-ERROR "soe-no-such-file.lisp") (:FILE-ERROR "soe-no-such-file.lisp") (NIL))
       ((:TYPE-ERROR 1 STREAM) (:TYPE-ERROR NIL STREAM) (:TYPE-ERROR A STREAM) (:TYPE-ERROR 1 STREAM))
@@ -1963,6 +1975,7 @@ cases:
       (:TYPE-ERROR :TYPE-ERROR :TYPE-ERROR ("bc"))
       ((T) (T) (:TYPE-ERROR 5 STREAM) (T))
       ((NIL) (NIL) (:TYPE-ERROR NIL STREAM) (NIL))
+      (:FILE-ERROR :FILE-ERROR :FILE-ERROR :FILE-ERROR NIL :FILE-ERROR)
   # get-output-stream-string of a stream that is no string output stream -- a string input stream, the
   # standard error, a synonym stream, a file, two-way, broadcast or Gray stream -- is a type-error over
   # the stream as given expecting (AND STRING-STREAM (SATISFIES OUTPUT-STREAM-P)), in call position and
@@ -5318,7 +5331,8 @@ cases:
       (print (do-external-symbols (s :cl "ci-de") (when (string= (symbol-name s) "CAR") (return :ci-found))))
       (print (do-all-symbols (s "ci-da")))
       (print (list (multiple-value-list (do-symbols (s :keyword (floor 7 2)))) (multiple-value-list (do-all-symbols (s 5)))
-                   (multiple-value-list (do-external-symbols (s :cl) (return (values 1 2))))))
+                   (multiple-value-list (do-external-symbols (s :cl) (return (values 1 2))))
+                   (do-symbols (s (return 3))) (do-external-symbols (s :cl (return 4)))))
       (print (multiple-value-list (apropos "CAR" :cl)))
     expected: |
       :CI-RPKG
@@ -5354,7 +5368,7 @@ cases:
       :CI-FOUND
       :CI-FOUND
       "ci-da"
-      ((3 1) (5) (1 2))
+      ((3 1) (5) (1 2) 3 4)
       CAR
       MAPCAR
       NIL
@@ -14265,6 +14279,32 @@ cases:
       (print (list (equal #P"a" #P"a") (equal #P"a" "a") (equalp #P"a" #P"a")))
       (print (multiple-value-list (parse-namestring "d/a.txt")))
       (print (merge-pathnames #P"b.txt" #P"d/a.sql"))
+      ;; The merge fills a missing name and a missing type one at a time: a bare
+      ;; name takes the defaults' type, a bare type their name. A type with no
+      ;; name is therefore a pathname of its own, not the dotfile of that
+      ;; spelling -- built at compile time, at run time and by a supplied nil.
+      (defun pn-onto (defaults paths)
+        (mapcar (lambda (path) (merge-pathnames path defaults)) paths))
+      (defun pn-typed (type) (make-pathname :type type))
+      (print (pn-onto "d/y.txt" (list "z" "z.q" "z." "a.b.c" ".x" "e/" "/e/z" "../z" "" "*"
+                                      (make-pathname :type "x") (pn-typed "x")
+                                      (make-pathname :directory '(:absolute "e") :type "x"))))
+      (print (mapcar (lambda (defaults) (merge-pathnames "z" defaults))
+                     (list "d/y" "d/y." "d/.y" "d/a.b.c" "d/" (pn-typed "x")
+                           (make-pathname :name nil :defaults "d/y.txt"))))
+      (print (mapcar (lambda (path)
+                       (list (pathname-directory path) (pathname-name path) (pathname-type path)))
+                     (list (make-pathname :type "x") (pn-typed "x") (merge-pathnames "e/" (pn-typed "x"))
+                           (make-pathname :name nil :defaults "d/y.txt") "z.")))
+      (print (list (equal (make-pathname :type "x") (pn-typed "x")) (equal (pn-typed "x") #P".x")
+                   (make-pathname :name "q" :defaults (pn-typed "x"))
+                   (make-pathname :name "q" :type "" :defaults "d/y.txt")
+                   (make-pathname :name "q" :type (car (list :unspecific)) :defaults "d/y.txt")
+                   (translate-pathname "d/a.lisp" "d/*.lisp" (pn-typed "fasl"))))
+      ;; enough-namestring inverts the merge.
+      (print (let ((*default-pathname-defaults* #P"/d/y.txt"))
+               (mapcar (lambda (path) (merge-pathnames (enough-namestring path)))
+                       (list "/d/z" "/d/z.q" "/d/e/" "/e/z"))))
       ;; lack's finalize-response body cond, verbatim: a STRING takes the wrap
       ;; branch, a pathname passes through.
       (defun body-shape (body)
@@ -14299,6 +14339,11 @@ cases:
       (T NIL T)
       (#P"d/a.txt" 7)
       #P"d/b.txt"
+      (#P"d/z.txt" #P"d/z.q" #P"d/z." #P"d/a.b.c" #P"d/.x.txt" #P"d/e/y.txt" #P"/e/z.txt" #P"d/../z.txt" #P"d/y.txt" #P"d/*.txt" #P"d/y.x" #P"d/y.x" #P"/e/y.x")
+      (#P"d/z" #P"d/z." #P"d/z" #P"d/z.c" #P"d/z" #P"z.x" #P"d/z.txt")
+      ((NIL NIL "x") (NIL NIL "x") ((:RELATIVE "e") NIL "x") ((:RELATIVE "d") NIL "txt") (NIL "z" ""))
+      (T NIL #P"q.x" #P"d/q." #P"d/q" #P"d/a.fasl")
+      (#P"/d/z.txt" #P"/d/z.q" #P"/d/e/y.txt" #P"/e/z.txt")
       ((("hello")) (#P"f.txt") (("x")))
       fan1
       out
@@ -14804,6 +14849,8 @@ cases:
     # created, and rename-file answers the truenames before and after; both reach a
     # caller of the function whose tail makes the call. A truename is absolute where the
     # backend has a working directory, so it is printed below the run directory's own.
+    # The directories go at the end: the backends of one run share that directory, and
+    # each has to make them. delete-file would leave them there under SBCL.
     source: |
       (defun w257-rel (p) (and p (pathname (enough-namestring p (truename "")))))
       (defun w257-make (p) (ensure-directories-exist p))
@@ -14823,6 +14870,7 @@ cases:
       (print (delete-file "w257/sub/dir/y.txt"))
       (print (probe-file "w257/sub/dir/y.txt"))
       (print (ignore-errors (delete-file "w257/sub/dir/y.txt")))
+      (uiop:delete-directory-tree #P"w257/" :validate t)
     expected: |
       ("w257/sub/dir/x.txt" T)
       ("w257/sub/dir/x.txt" NIL)
@@ -14954,7 +15002,7 @@ cases:
     # component, writing reaches the output one, a concatenated stream skips each
     # component at its end of file, and the accessors recover the components. The
     # :append reopen rides the file stream so the write half composes with the read
-    # half.
+    # half. A list or a general vector read into takes what the input component reads.
     source: |
       (let ((o (make-string-output-stream)))
         (let ((tw (make-two-way-stream (make-string-input-stream "AB") o)))
@@ -14976,12 +15024,26 @@ cases:
       (with-open-file (out "csprint.dat" :direction :output :if-exists :append)
         (write-string "b" out))
       (with-open-file (in "csprint.dat") (print (read-line in)))
+      (dolist (type '(character (unsigned-byte 8)))
+        (dolist (make (list (lambda (in) (make-two-way-stream in (make-broadcast-stream)))
+                            (lambda (in) (make-echo-stream in (make-broadcast-stream)))
+                            (lambda (in) (make-concatenated-stream (make-concatenated-stream in)))))
+          (with-open-file (in "csprint.dat" :element-type type)
+            (let ((s (funcall make in)) (l (list 0 0)) (v (vector 0 0)))
+              (print (list (read-sequence l s :end 1) l (read-sequence v s :start 1) v
+                           (values (subtypep (stream-element-type s) 'integer))))))))
     expected: |
       "hi!"
       (#\a #\b "ab")
       (#\A #\B #\C #\D :EOF)
       (T T)
       "ab"
+      (1 (#\a 0) 2 #(0 #\b) NIL)
+      (1 (#\a 0) 2 #(0 #\b) NIL)
+      (1 (#\a 0) 2 #(0 #\b) NIL)
+      (1 (97 0) 2 #(0 98) T)
+      (1 (97 0) 2 #(0 98) T)
+      (1 (97 0) 2 #(0 98) T)
 
   - name: open-if-exists-if-does-not-exist-and-probe
     # The whole :if-exists / :if-does-not-exist table plus :direction
@@ -20836,6 +20898,11 @@ cases:
         (finish-output gow-s)
         (clear-output gow-s)
         (print (slot-value gow-s 'gow-acc)))
+      ; The default stream-write-string takes a nil end, and no nil start (SBCL).
+      (let ((gow-s (make-instance 'gow-col)))
+        (print (list (handler-case (rontolisp:stream-write-string gow-s "hello" nil) (type-error () :refused))
+                     (rontolisp:stream-write-string gow-s "hello" 1 nil)
+                     (slot-value gow-s 'gow-acc))))
       ; So do the writes no source spells: the text around the body of
       ; print-unreadable-object, a formatter's, the one print-object's system
       ; method makes, warn's report as a function value, and time's.
@@ -20870,6 +20937,7 @@ cases:
       l
       7
       f1"
+      (:REFUSED "hello" "ello")
       #<>
       "#<GOW-THING b>#<c>#<GOW-THING> A \"x\" (LEFT)
       ABCWARNING: w1
@@ -20914,6 +20982,29 @@ cases:
         (print (read-byte gbt-in nil :gbt-done))
         (print (read-byte gbt-in nil :gbt-done))
         (print (read-byte gbt-in nil :gbt-done)))
+      ; The elements of a list or a vector go out one at a time, a character to
+      ; stream-write-char and an octet to stream-write-byte. In, a string takes characters
+      ; and an octet vector octets; a list or a general vector takes what the class
+      ; reads, characters where it reads both.
+      (defclass gbt-both-out (rontolisp:fundamental-character-output-stream gbt-sink) ())
+      (defmethod rontolisp:stream-write-char ((gbt-s gbt-both-out) gbt-c)
+        (push gbt-c (slot-value gbt-s 'gbt-bytes))
+        gbt-c)
+      (defclass gbt-both-in (rontolisp:fundamental-character-input-stream gbt-source) ())
+      (defmethod rontolisp:stream-read-char ((gbt-s gbt-both-in))
+        (let ((gbt-b (rontolisp:stream-read-byte gbt-s))) (if (eq gbt-b :eof) :eof (code-char gbt-b))))
+      (let ((gbt-out (make-instance 'gbt-both-out)) (gbt-l (list 1 #\a 2 #\b)))
+        (print (eq (write-sequence gbt-l gbt-out) gbt-l))
+        (write-sequence (coerce gbt-l 'vector) gbt-out :start 1 :end 3)
+        (write-sequence (coerce '(3 4) '(vector (unsigned-byte 8))) gbt-out)
+        (print (reverse (slot-value gbt-out 'gbt-bytes))))
+      (dolist (gbt-class '(gbt-source gbt-both-in))
+        (print (mapcar (lambda (gbt-b)
+                         (list (read-sequence gbt-b (make-instance gbt-class :gbt-items (list 97 98 99)) :start 1) gbt-b))
+                       (list (list 0 0 0) (vector 0 0 0 0 0) (make-array 3 :fill-pointer 3 :initial-element 0)
+                             (make-array 3 :element-type '(unsigned-byte 8) :initial-element 0)))))
+      (let ((gbt-b (make-string 3 :initial-element #\-)))
+        (print (list (read-sequence gbt-b (make-instance 'gbt-both-in :gbt-items (list 97 98 99)) :end 2) gbt-b)))
     expected: |
       (7 250)
       10
@@ -20922,6 +21013,11 @@ cases:
       20
       30
       :GBT-DONE
+      T
+      (1 #\a 2 #\b #\a 2 3 4)
+      ((3 (0 97 98)) (4 #(0 97 98 99 0)) (3 #(0 97 98)) (3 #(0 97 98)))
+      ((3 (0 #\a #\b)) (4 #(0 #\a #\b #\c 0)) (3 #(0 #\a #\b)) (3 #(0 97 98)))
+      (2 "ab-")
   - name: gray-stream-input-protocol-widening
     sbcl: 'extension: the rontolisp package'
     source: |
@@ -21648,6 +21744,47 @@ cases:
       (print (list (block nbrf-arg (+ (return-from nbrf-arg 1) (ignore-errors 2)))
                    (block nbrf-arg (logior (return-from nbrf-arg 3) (restart-case (ignore-errors 4))))
                    (block nbrf-arg (list (return-from nbrf-arg 5) (catch :nbrf 6)))))
+      ;; A (return) in an argument of an operator that loops leaves the program's block, not
+      ;; the operator's loop, and so does one in the body of a function it calls: how many
+      ;; did, each argument of the calls in turn being one, behind the calls that answered.
+      (defvar *nbrf-left* 0)
+      (defvar *nbrf-l* (list 1 2 3))
+      (defvar *nbrf-a* (list (cons 1 10) (cons 2 20)))
+      (defmacro nbrf-leaves (&rest calls)
+        (let ((rows nil))
+          (dolist (call calls (cons 'progn (reverse rows)))
+            (dotimes (i (length call))
+              (let ((argument (nth i call)))
+                (dolist (exit (cond ((or (= i 0) (keywordp argument)) nil)
+                                    ((and (consp argument) (eq (car argument) 'function))
+                                     '((return 7) (lambda (&rest args) args (return 7))))
+                                    (t '((return 7)))))
+                  (let ((form (append (subseq call 0 i) (cons exit (nthcdr (+ i 1) call)))))
+                    (push `(if (eql 7 (funcall (lambda () (block nil (list ,form)))))
+                               (incf *nbrf-left*)
+                               (print ',form))
+                          rows))))))))
+      (nbrf-leaves
+       (member 2 *nbrf-l* :test #'eql :key #'identity) (member-if #'evenp *nbrf-l*)
+       (assoc 2 *nbrf-a* :test #'eql :key #'identity) (assoc-if #'evenp *nbrf-a*)
+       (rassoc 20 *nbrf-a* :test #'eql :key #'identity) (rassoc-if #'evenp *nbrf-a*)
+       (getf *nbrf-l* 3 0) (every #'< *nbrf-l* *nbrf-l*) (some #'< *nbrf-l* *nbrf-l*)
+       (find 2 *nbrf-l* :test #'eql :key #'identity) (position-if #'evenp *nbrf-l* :end 3)
+       (count 2 *nbrf-l* :test #'eql :key #'identity) (count-if #'evenp *nbrf-l*)
+       (remove 2 *nbrf-l* :test #'eql :key #'identity)
+       (substitute 0 2 *nbrf-l* :test #'eql :key #'identity)
+       (nsubstitute-if 0 #'zerop *nbrf-l* :key #'identity :end 3)
+       (remove-duplicates *nbrf-l* :test #'eql :key #'identity)
+       (union '(1 2) *nbrf-l* :test #'eql :key #'identity)
+       (intersection *nbrf-l* *nbrf-l* :test #'eql :key #'identity)
+       (set-difference *nbrf-l* *nbrf-l* :test #'eql :key #'identity)
+       (subsetp *nbrf-l* *nbrf-l* :test #'eql :key #'identity)
+       (map 'list #'+ *nbrf-l* *nbrf-l*) (map nil #'identity *nbrf-l*)
+       (pairlis *nbrf-l* *nbrf-l* *nbrf-a*) (copy-alist *nbrf-a*) (butlast *nbrf-l*)
+       (make-list 2) (make-sequence 'list 2) (array-total-size *nbrf-l*))
+      (print *nbrf-left*)
+      (print (list (block nil (list (setf (row-major-aref (vector 1 2) (return 7)) 0)))
+                   (block nil (list (setf (row-major-aref (vector 1 2) 0) (return 7))))))
     expected: |
       400
       (6 :NONE)
@@ -21655,6 +21792,8 @@ cases:
       7
       (:LEXICAL (:CROSSED 2))
       (1 3 5)
+      124
+      (7 7)
   - name: cross-lambda-return-from
     source: |
       ;; A return-from inside a lambda (a separately compiled method/function) exits the
@@ -23827,6 +23966,59 @@ cases:
       (print (ci-order-three (funcall *ci-order-note* 1) (funcall *ci-order-note* 2)
                              (funcall *ci-order-note* 3)))
       (print (ci-order-seen))
+      ;; The bounds of a stream call too, whichever stands first.
+      (ci-order-reset)
+      (print (list (write-string "abc" (make-broadcast-stream) :end (funcall *ci-order-note* 2)
+                                 :start (funcall *ci-order-note* 1))
+                   (read-sequence (list 0 0 0) (make-string-input-stream "abc") :end 3 :start (funcall *ci-order-note* 0))))
+      (print (ci-order-seen))
+      ;; Of a keyword spelled twice the leftmost value counts (CLHS 3.4.1.4) and both are
+      ;; evaluated: the call, the applied function, and the reversed trace of the call.
+      (defmacro ci-order-twice (op args key first second)
+        `(let ((trace nil))
+           (flet ((v (n x) (push n trace) x))
+             (list (,op ,@args ,key (v 1 ,first) ,key (v 2 ,second))
+                   (apply #',op ,@args (list ,key ,first ,key ,second))
+                   trace))))
+      (print (list (ci-order-twice position (2 '(1 2 2)) :start 2 0)
+                   (ci-order-twice find (2 '(1 2 2)) :start 3 0)
+                   (ci-order-twice position-if (#'evenp '(1 2 3)) :key #'1+ #'identity)
+                   (ci-order-twice find-if-not (#'evenp '(1 2 3)) :from-end t nil)))
+      (print (list (ci-order-twice reduce (#'+ '(1 2 3)) :initial-value 10 20)
+                   (ci-order-twice fill ((list 1 2 3) 0) :start 1 0)
+                   (ci-order-twice fill ((vector 1 2 3) 0) :end 1 3)
+                   (ci-order-twice replace ((list 1 2 3) '(7 8 9)) :start1 1 0)
+                   (ci-order-twice replace ((vector 1 2 3) '(7 8 9)) :end2 1 3)))
+      (print (list (ci-order-twice make-array (2) :initial-element 1 2)
+                   (ci-order-twice make-array (2) :initial-contents '(1 2) '(3 4))
+                   (ci-order-twice make-sequence ('vector 2) :initial-element 1 2)
+                   (length (car (ci-order-twice make-array (3) :fill-pointer 1 2)))
+                   (ci-order-twice adjust-array ((vector 1 2) 3) :initial-element 3 4)
+                   (ci-order-twice adjust-array ((vector 1 2) 2) :initial-contents '(3 4) '(5 6))))
+      (print (list (ci-order-twice sort ((list 3 1 2) #'<) :key #'- #'+)
+                   (ci-order-twice make-list (2) :initial-element 1 2)
+                   (ci-order-twice make-string (2) :initial-element #\a #\b)
+                   (ci-order-twice write-string ("abc" (make-broadcast-stream)) :start 1 0)
+                   (ci-order-twice read-sequence ((list 0 0 0) (make-string-input-stream "abc")) :end 1 3)
+                   (mapcar #'hash-table-test (butlast (ci-order-twice make-hash-table () :test 'equal 'eq)))))
+      (print (let ((u8 (make-array 2 :element-type '(unsigned-byte 8) :element-type t :initial-element 7)))
+               (list (array-element-type u8) (aref u8 1))))
+      (print (list (ci-order-twice write-to-string (10) :base 2 16)
+                   (mapcar #'pathname-name (butlast (ci-order-twice make-pathname () :name "a" "b")))
+                   (pathname-type (make-pathname :name "n" :type "a" :type "b"))
+                   (ci-order-twice open ("no-such-file-here.txt") :if-does-not-exist nil :error)
+                   (with-open-file (s "no-such-file-here.txt" :direction :probe :direction :input) s)
+                   (let ((trace nil))
+                     (with-open-file (s "no-such-file-here.txt" :if-does-not-exist (progn (push 1 trace) nil)
+                                        :if-does-not-exist (progn (push 2 trace) :error))
+                       (list s trace)))))
+      ;; The later value of a macro's spec is not evaluated: the macro drops the form.
+      (print (list (with-input-from-string (s "abc" :start 1 :end 2 :start (error "evaluated") :end 3)
+                     (read-line s))
+                   (with-output-to-string (s nil :element-type 'character :element-type 'base-char)
+                     (write-char #\a s))
+                   (let ((p (make-package "CI-ORDER-TWICE" :use nil :nicknames '("CI-OT-1") :nicknames '("CI-OT-2"))))
+                     (prog1 (package-nicknames p) (delete-package p)))))
     expected: |
       (1 2 3)
       (1 2 3)
@@ -23838,6 +24030,15 @@ cases:
       (1 2 3)
       (1 2 3)
       (1 2 3)
+      ("abc" 3)
+      (2 1 0)
+      ((2 2 (2 1)) (NIL NIL (2 1)) (0 0 (2 1)) (3 3 (2 1)))
+      ((16 16 (2 1)) ((1 0 0) (1 0 0) (2 1)) (#(0 2 3) #(0 2 3) (2 1)) ((1 7 8) (1 7 8) (2 1)) (#(7 2 3) #(7 2 3) (2 1)))
+      ((#(1 1) #(1 1) (2 1)) (#(1 2) #(1 2) (2 1)) (#(1 1) #(1 1) (2 1)) 1 (#(1 2 3) #(1 2 3) (2 1)) (#(3 4) #(3 4) (2 1)))
+      (((3 2 1) (3 2 1) (2 1)) ((1 1) (1 1) (2 1)) ("aa" "aa" (2 1)) ("abc" "abc" (2 1)) (1 1 (2 1)) (EQUAL EQUAL))
+      ((UNSIGNED-BYTE 8) 7)
+      (("1010" "1010" (2 1)) ("a" "a") "a" (NIL NIL (2 1)) NIL (NIL (2 1)))
+      ("b" "a" ("CI-OT-1"))
 
   - name: local-time-enablement-language-group
     sbcl: 'deviation: *load-pathname*/*load-truename* hold strings (functions/load.md)'
@@ -24698,7 +24899,8 @@ cases:
       ;; and an eol style selects the wrapper's codec, setf switches it mid
       ;; stream (drakma's headers in Latin-1, a body in its charset), :crlf maps
       ;; a Newline both ways, and a code point the format cannot carry signals
-      ;; unless *substitution-char* names one.
+      ;; unless *substitution-char* names one. The element type chooses what
+      ;; read-sequence fills a list or a general vector with.
       (asdf:load-system "flexi-streams")
       (let* ((fxef-latin (flex:make-external-format :latin1 :eol-style :crlf))
              (fxef-sink (flex:make-in-memory-output-stream))
@@ -24730,6 +24932,13 @@ cases:
                    (let ((flex:*substitution-char* #\?))
                      (flex:octets-to-string #(200) :external-format :ascii))
                    (handler-case (flex:make-external-format :utf-16) (error () :unsupported))))
+      (dolist (fxef-type '(character flex:octet))
+        (print (mapcar (lambda (fxef-b)
+                         (list (read-sequence fxef-b (flex:make-flexi-stream
+                                                      (flex:make-in-memory-input-stream #(97 98 99))
+                                                      :element-type fxef-type))
+                               fxef-b))
+                       (list (vector 0 0 0 0) (list 0 0 0 0) (make-string 4 :initial-element #\-)))))
     expected: |
       (:ISO-8859-1 :CRLF :LF)
       (:UTF-8 (104 233 13 10 195 169))
@@ -24738,6 +24947,8 @@ cases:
       (111 107 :EOF)
       (233 "a
       b" :UNENCODABLE "?" :UNSUPPORTED)
+      ((3 #(#\a #\b #\c 0)) (3 (#\a #\b #\c 0)) (3 "abc-"))
+      ((3 #(97 98 99 0)) (3 (97 98 99 0)) (3 "abc-"))
   - name: trivia-enablement-language-group
     sbcl: 'deviation: a defgeneric is no generic-function instance (.kb/clos.md); no structure-class (class-of.md)'
     source: |
@@ -30661,6 +30872,52 @@ cases:
       (print (funcall (intern (string-upcase "data") :ci-iis) 1))
       (print (funcall (car (ci-iis::ci-iis-in "HELPER" "CI-IIS-NONE"))))
       (print (package-name (symbol-package (car (ci-iis::ci-iis-in "DATA" :ci-iis)))))
+      ;; A name a package of the program's own does not have is nil, whatever spells the
+      ;; name and the package; one it has is the symbol: read, derived by a defstruct,
+      ;; exported, inherited. sxql finds an operator's constructor so, and takes its
+      ;; function only where a symbol answered.
+      (defpackage :ci-iis-own (:use :cl) (:nicknames :ci-iis-ownn) (:export #:area))
+      (defpackage :ci-iis-user (:use :cl :ci-iis-own))
+      (defpackage :ci-iis-empty (:use))
+      (in-package :ci-iis-own)
+      (defstruct point x y)
+      (defstruct (pin (:constructor pin-of (tip))) tip)
+      (defun area (p) (* (point-x p) (point-y p)))
+      (defun helper (p) p)
+      (defvar *scale* 2)
+      (defmacro twice (x) `(* 2 ,x))
+      (in-package :cl-user)
+      (defun ci-iis-name (a b) (concatenate 'string a b))
+      (defun ci-iis-find (n p) (multiple-value-list (find-symbol n p)))
+      (print (list (multiple-value-list (find-symbol "NOPE" :ci-iis-own))
+                   (multiple-value-list (find-symbol (ci-iis-name "NO" "PE") :ci-iis-own))
+                   (multiple-value-list (find-symbol (ci-iis-name "NO" "PE") "CI-IIS-OWNN"))
+                   (ci-iis-find "NOPE" :ci-iis-own) (ci-iis-find "NOPE" (find-package :ci-iis-ownn))
+                   (ci-iis-find "NOPE" :ci-iis-user) (ci-iis-find "NOPE" :ci-iis-empty)
+                   (multiple-value-list (funcall #'find-symbol (ci-iis-name "NO" "PE") :ci-iis-own))))
+      (print (mapcar (lambda (n) (ci-iis-find n :ci-iis-own))
+                     '("HELPER" "P" "*SCALE*" "TWICE" "POINT" "MAKE-POINT" "COPY-POINT" "POINT-P" "POINT-X"
+                       "PIN-OF" "PIN-TIP" "AREA" "CAR")))
+      (print (list (ci-iis-find "AREA" :ci-iis-user) (ci-iis-find "HELPER" :ci-iis-user)
+                   (ci-iis-find "CAR" :ci-iis-user)
+                   (multiple-value-list (find-symbol (ci-iis-name "MAKE-" "POINT") :ci-iis-own))
+                   (multiple-value-list (find-symbol "MAKE-POINT" :ci-iis-own))))
+      (defun ci-iis-constructor (name)
+        (let ((symbol (find-symbol (ci-iis-name "MAKE-" name) :ci-iis-own)))
+          (if symbol (symbol-function symbol) (lambda (&rest args) (list :no-constructor name args)))))
+      (print (list (ci-iis-own::point-x (funcall (ci-iis-constructor "POINT") :x 1 :y 2))
+                   (funcall (ci-iis-constructor "COUNT") 3)))
+      ;; An intern makes the symbol the package's: nil before it, with a nil status
+      ;; where it made the symbol, internal after.
+      (print (list (ci-iis-find "FRESH" :ci-iis-own) (ci-iis::ci-iis-in "FRESH" :ci-iis-own)
+                   (ci-iis-find "FRESH" :ci-iis-own) (ci-iis::ci-iis-in "FRESH" "CI-IIS-OWNN")
+                   (ci-iis-find "FRESH" :ci-iis-user)
+                   (eq (car (ci-iis-find "FRESH" :ci-iis-own)) (car (ci-iis::ci-iis-in "FRESH" :ci-iis-own)))))
+      (print (list (multiple-value-list (intern (ci-iis-name "FRE" "SH2") :ci-iis-own))
+                   (multiple-value-list (find-symbol (ci-iis-name "FRE" "SH2") :ci-iis-own))
+                   (multiple-value-list (find-symbol "FRESH2" :ci-iis-own))))
+      (print (list (ci-iis::ci-iis-in "E1" :ci-iis-empty) (ci-iis-find "E1" :ci-iis-empty)
+                   (ci-iis-find "E2" :ci-iis-empty)))
     expected: |
       (CI-IIS::DATA CI-IIS::DATA CI-IIS:PUB CI-IIS:PUB)
       (CI-IIS::DATA CI-IIS:PUB CAR)
@@ -30676,6 +30933,13 @@ cases:
       (:DATA 1)
       :HELPER
       "CI-IIS"
+      ((NIL NIL) (NIL NIL) (NIL NIL) (NIL NIL) (NIL NIL) (NIL NIL) (NIL NIL) (NIL NIL))
+      ((CI-IIS-OWN::HELPER :INTERNAL) (CI-IIS-OWN::P :INTERNAL) (CI-IIS-OWN::*SCALE* :INTERNAL) (CI-IIS-OWN::TWICE :INTERNAL) (CI-IIS-OWN::POINT :INTERNAL) (CI-IIS-OWN::MAKE-POINT :INTERNAL) (CI-IIS-OWN::COPY-POINT :INTERNAL) (CI-IIS-OWN::POINT-P :INTERNAL) (CI-IIS-OWN::POINT-X :INTERNAL) (CI-IIS-OWN::PIN-OF :INTERNAL) (CI-IIS-OWN::PIN-TIP :INTERNAL) (CI-IIS-OWN:AREA :EXTERNAL) (CAR :INHERITED))
+      ((CI-IIS-OWN:AREA :INHERITED) (NIL NIL) (CAR :INHERITED) (CI-IIS-OWN::MAKE-POINT :INTERNAL) (CI-IIS-OWN::MAKE-POINT :INTERNAL))
+      (1 (:NO-CONSTRUCTOR "COUNT" (3)))
+      ((NIL NIL) (CI-IIS-OWN::FRESH NIL) (CI-IIS-OWN::FRESH :INTERNAL) (CI-IIS-OWN::FRESH :INTERNAL) (NIL NIL) T)
+      ((CI-IIS-OWN::FRESH2 NIL) (CI-IIS-OWN::FRESH2 :INTERNAL) (CI-IIS-OWN::FRESH2 :INTERNAL))
+      ((CI-IIS-EMPTY::E1 NIL) (CI-IIS-EMPTY::E1 :INTERNAL) (NIL NIL))
   # A token of a run-time read is a symbol of the current package, and a qualified one the
   # symbol its package reaches the name as, whatever spelling the text gives it. SBCL
   # 2.2.9 agrees, but that the reader folds t and nil ahead of a package using no cl
@@ -35967,9 +36231,6 @@ cases:
       (terpri)
       (let ((n 0)) (getf '(:a 1) :b (setq n 1)) (princ n))
       (terpri)
-      ;; A (return) in an argument leaves the program's block.
-      (princ (block nil (list (getf '(:a 1) :b (return :left)))))
-      (terpri)
       ;; As a place: its subforms once and in order, the default too, then the value.
       (let ((i 0) (v (vector nil (list :a 1))))
         (setf (getf (aref v (incf i)) :b (incf i)) (incf i 10))
@@ -35986,7 +36247,6 @@ cases:
       NONE
       1
       1
-      LEFT
       (12 #(NIL (B 12 A 1)))
       (3 4 . 5)
       (3 4 . 5)
@@ -37737,6 +37997,14 @@ cases:
       (defstruct (so-args (:conc-name) (:constructor) (:copier) (:predicate)) so-args-x)
       (let ((a (make-so-args :so-args-x 2)))
         (print (list (so-args-x a) (so-args-x (copy-so-args a)) (so-args-p a))))
+      ;; (:constructor) also asks for the default constructor beside others. A &key
+      ;; parameter under a keyword of its own feeds the slot its variable names.
+      (defstruct (so-two (:constructor)
+                         (:constructor so-two-boa (a &key ((:bee b)) ((:see c) 'x) &aux (d (list b c)))))
+        a (b 'y) c d)
+      (print (make-so-two :a 1 :d 4))
+      (print (so-two-boa 1))
+      (print (so-two-boa 1 :see 3 :bee 2))
       (defstruct (so-none (:constructor nil) (:copier nil) (:predicate nil)) x)
       (print (list (fboundp 'make-so-none) (fboundp 'copy-so-none) (fboundp 'so-none-p)))
       ;; :named changes nothing on an untyped struct (queues' node); on a :type list or
@@ -37758,6 +38026,10 @@ cases:
       (let ((k (make-so-ks :a 1)))
         (setf (so-ks-a k) (+ (so-ks-a k) 4))
         (print (list (so-ks-a k) (so-ks-b k) (so-ks-p k) k)))
+      (defstruct so-tn t (nil 5))
+      (let ((s (make-so-tn :t 1)))
+        (setf (so-tn-t s) (list (so-tn-t s) (so-tn-nil s)))
+        (print (list s (so-tn-t (copy-so-tn s)) (so-tn-nil (make-so-tn :nil 2)))))
       (defstruct :so-kn x)
       (defun so-kn-nested () (defstruct :so-kd y) (make-so-kd :y 3))
       (let ((d (so-kn-nested)))
@@ -37779,11 +38051,15 @@ cases:
       (1 99)
       (1 1 T)
       (2 2 T)
+      #S(SO-TWO :A 1 :B Y :C NIL :D 4)
+      #S(SO-TWO :A 1 :B Y :C X :D (Y X))
+      #S(SO-TWO :A 1 :B 2 :C 3 :D (2 3))
       (NIL NIL NIL)
       (T NIL T NIL)
       ((SO-NL 1 3) 1 T NIL NIL (SO-NL 1 3))
       (#(SO-NV 5) 5 T NIL NIL)
       (5 2 T #S(SO-KS :A 5 :B 2))
+      (#S(SO-TN :T (1 5) :NIL 5) (1 5) 2)
       (7 3 T)
       ((NIL NIL 1 2) (NIL NIL 4 9 NIL SO-IC 3) 4 9 3 T)
       (#(0 SO-IV 5) #(0 SO-IV 1 SO-IW 2) T T 1 2)
@@ -40418,6 +40694,18 @@ cases:
       (print (eval '(let ((c (list 1 2))) (rotatef (car c) (cadr c)) c)))
       (print (eval '(let ((l (list 2))) (pushnew 1 l) (pushnew 1 l) l)))
       (print (eval '(let ((l (list "a"))) (pushnew "a" l :test #'equal) l)))
+      ;; push, pop and pushnew evaluate the item, then the subforms of the place, once each
+      (print (eval '(let ((v (vector nil nil nil)) (i 0)) (push 1 (aref v (setq i (+ i 1)))) (list v i))))
+      (print (eval '(let ((v (vector (list 1 2) nil)) (i -1)) (list (pop (aref v (setq i (+ i 1)))) v i))))
+      (print (eval '(let ((c (list nil)) (o nil))
+                      (push (progn (push :item o) 1) (car (progn (push :place o) c)))
+                      (pushnew (progn (push :new o) 2) (car (progn (push :at o) c)))
+                      (list c (reverse o)))))
+      (print (eval '(let ((p (list :a 1)) (h (make-hash-table)))
+                      (push 2 (getf p :b)) (push 1 (gethash :k h)) (push 2 (gethash :k h))
+                      (list p (pop (getf p :b)) p (pop (gethash :k h)) (gethash :k h)))))
+      (print (list (em-values '(let ((l (list 1 2))) (pop l))) (em-values '(let ((l (list 1 2))) (push (values 3 4) l)))
+                   (em-report '(let ((x 5)) (pop x)))))
       (print (eval '(let ((p (list :a 1 :b 2))) (list (remf p :a) (copy-list p) (remf p :z) p))))
       (print (eval '(let ((acc nil)) (dolist (x '(1 2)) (push x acc)) acc)))
       (print (eval '(dolist (x '(1 2) 'done) (if (= x 2) (return x)))))
@@ -40479,12 +40767,21 @@ cases:
       (print (eval '(flet ((f () 1)) (flet ((f () 2) (g () (f))) (list (f) (g))))))
       (print (eval '(labels ((f (n) (if (= n 0) 0 (+ n (f (- n 1)))))) (f 3))))
       (print (eval '(labels ((ev (n) (if (= n 0) t (od (- n 1)))) (od (n) (if (= n 0) nil (ev (- n 1))))) (ev 4))))
+      ;; nil names a local function and a local macro as any symbol does
+      (print (eval '(list (flet ((nil (x) (list x))) (list (nil 1) (funcall #'nil 2)))
+                          (labels ((nil (n) (if (= n 0) :done (nil (- n 1))))) (nil 2))
+                          (macrolet ((nil (x) `(list ,x))) (nil 3)))))
+      (print (list (em-report '(nil 1)) (em-report '(flet ((f () 1)) (nil)))))
       (print (eval '(destructuring-bind (a (b (c)) d) '(1 (2 (3)) 4) (list a b c d))))
       (print (eval '(destructuring-bind (a &optional b (c 3) (d 4 d-p)) '(1 2) (list a b c d d-p))))
       (print (eval '(destructuring-bind (a &rest r) '(1 2 3) (list a r))))
       (print (eval '(destructuring-bind (a . r) '(1 2 3) (list a r))))
       (print (eval '(destructuring-bind (&key a (b 2) ((:cc c) 3)) '(:a 1 :cc 9) (list a b c))))
       (print (eval '(destructuring-bind (a &aux (b 2)) '(1) (list a b))))
+      ;; an element where the lambda list has an empty list, and one that is no list where it has a list
+      (print (list (handler-case (eval '(destructuring-bind (a nil b) (list 1 2 3) (list a b))) (program-error (c) (princ-to-string c)))
+                   (handler-case (eval '(destructuring-bind (a (b) c) (list 1 2 3) b)) (type-error (c) (princ-to-string c)))
+                   (eval '(destructuring-bind (a nil b) (list 1 nil 3) (list a b)))))
       (print (eval '(with-output-to-string (s) (princ 1 s) (princ 2 s))))
       (print (eval '(with-input-from-string (s "1 2") (list (read s) (read s)))))
       (print (eval '(with-input-from-string (s "1 2" :start 2) (read s))))
@@ -40523,6 +40820,11 @@ cases:
       (2 1)
       (1 2)
       ("a")
+      (#(NIL (1) NIL) 1)
+      (1 #((2) NIL) 0)
+      (((2 1)) (:ITEM :PLACE :NEW :AT))
+      ((:B NIL :A 1) 2 (:B NIL :A 1) 2 (1))
+      ((1) ((3 1 2)) (:ERROR "CAR: The value 5 is not of type LIST"))
       (T (:B 2) NIL (:B 2))
       (2 1)
       2
@@ -40584,12 +40886,15 @@ cases:
       (2 1)
       6
       T
+      (((1) (2)) :DONE (3))
+      ((:ERROR "The function NIL is undefined") (:ERROR "The function NIL is undefined"))
       (1 2 3 4)
       (1 2 3 4 NIL)
       (1 (2 3))
       (1 (2 3))
       (1 2 9)
       (1 2)
+      ("Function expects at most 0 arguments, got 0" "CAR: The value 2 is not of type LIST" (1 3))
       "12"
       (1 2)
       2
@@ -40909,6 +41214,7 @@ cases:
       (NIL)
       T
   - name: eval-establishes-restarts
+    sbcl: 'deviation: assert establishes store-value at the signal and the report wording is rontolisp''s (macros/ccase.md)'
     source: |
       (defun er-values (form) (multiple-value-list (eval form)))
       (defun er-report (form)
@@ -42189,6 +42495,8 @@ standalone:
                    (type-of (eval '(make-array 2 :element-type '(unsigned-byte 8))))))
       (print (eval '(write-to-string 5 :base 2)))
       (print (handler-case (eval (list 'read-line (make-string-input-stream "") t)) (end-of-file () :eof)))
+      ;; and the runtimes only a reference brings
+      (print (list (eval '(class-name (find-class 'integer))) (eval '(funcall (compile nil '(lambda (x) (+ x 1))) 1))))
     stdout: |
       T
       NIL
@@ -42207,6 +42515,65 @@ standalone:
       (#*00 "aa" (SIMPLE-ARRAY DOUBLE-FLOAT (2)) (SIMPLE-ARRAY (UNSIGNED-BYTE 8) (2)))
       "101"
       :EOF
+      (INTEGER 2)
+  - name: eval-names-what-the-text-the-program-holds-spells
+    source: |
+      ;; Standalone: every text and name is the program's own, so it names what they spell.
+      (defun hn-report (thunk) (handler-case (funcall thunk) (error (c) (princ-to-string c))))
+      (print (eval (read-from-string "(list (typep 1 'integer) (coerce 1 'float) (subtypep 'integer 'number))")))
+      (print (eval (read-from-string "(list (aref (vector 1 2) 0) (format nil \"~a\" 1) (sqrt 4))")))
+      (print (eval (read-from-string "(let* ((a 1) (b a)) (incf a b) (list a b (dolist (x '(1 2)) (return x))))")))
+      (print (list (eval (read-from-string "pi")) (eval (read-from-string "*print-base*" nil))
+                   (eval (read-from-string "*read-eval*" nil :eof))))
+      (print (handler-case (eval (read-from-string "hn-no-such-var")) (unbound-variable (c) (cell-error-name c))))
+      (print (handler-case (eval (read-from-string "(hn-no-such-fn)")) (undefined-function (c) (cell-error-name c))))
+      (print (eval (read-from-string "(list (loop for x in '(1 2) collect x) (macrolet ((m () 1)) (m)))")))
+      (print (eval (read-from-string "(restart-case (invoke-restart 'r 1) (r (v) v))")))
+      (print (eval (read-from-string "(list (hash-table-test (make-hash-table)) (hash-table-test (make-hash-table :test 'equalp)))")))
+      (print (eval (read-from-string "(list (make-array 2 :element-type 'bit) (write-to-string 5 :base 2))")))
+      (print (eval (read-from-string "(let ((*print-base* 2)) (princ-to-string 5))")))
+      (print (hn-report (lambda () (eval (read-from-string "(error 'simple-error :format-control \"x ~a\" :format-arguments '(1))")))))
+      (print (hn-report (lambda () (eval (read-from-string "(error 'type-error :datum 1 :expected-type 'string)")))))
+      (print (hn-report (lambda () (eval (read-from-string "(read-line (make-string-input-stream \"\") t)")))))
+      (print (eval (read-from-string "(cell-error-name (make-condition 'unbound-variable :name 'x))")))
+      (print (eval (read-from-string "(handler-case (signal 'file-error :pathname \"p\") (file-error (c) (file-error-pathname c)))")))
+      (print (hn-report (lambda () (eval (read-from-string "(error 'hn-no-such-condition)")))))
+      (print (eval (read-from-string "(list (string< \"a\" \"b\") (char-lessp #\\a #\\B) (digit-char 7) (subst 1 2 '(1 2 3)))")))
+      (print (eval (read-from-string "(list (type-of 1) (logcount 7) (boole boole-and 6 3) (class-name (find-class 'integer)))")))
+      (print (eval (read-from-string "(list (sort (list \"b\" \"a\") #'string<) (funcall (compile nil '(lambda (x) (+ x 1))) 1))")))
+      ;; A symbol built from a string the program holds.
+      (print (list (eval (list (intern "MISMATCH") ''(1 2) ''(1 3))) (funcall (find-symbol "FLOAT-SIGN") -1.0)
+                   (symbol-value (intern "*PRINT-RADIX*")) (symbol-name (make-symbol "hn"))))
+      ;; The macros of the program a text names, in its package or another.
+      (defmacro hn-twice (x) `(* 2 ,x))
+      (defpackage :hn-p (:use :cl))
+      (in-package :hn-p)
+      (defmacro thrice (x) `(* 3 ,x))
+      (in-package :cl-user)
+      (print (list (eval (read-from-string "(hn-twice 4)")) (eval (read-from-string "(hn-p::thrice 4)"))))
+    stdout: |
+      (T 1.0 T)
+      (1 "1" 2.0)
+      (2 1 1)
+      (3.141592653589793 10 T)
+      HN-NO-SUCH-VAR
+      HN-NO-SUCH-FN
+      ((1 2) 1)
+      1
+      (EQL EQUALP)
+      (#*00 "101")
+      "101"
+      "x 1"
+      "The value 1 is not of type STRING"
+      "end of file"
+      X
+      "p"
+      "The value HN-NO-SUCH-CONDITION is not of type CONDITION"
+      (0 T #\7 (1 1 3))
+      (INTEGER 3 2 INTEGER)
+      (("a" "b") 2)
+      (1 -1.0 NIL "hn")
+      (8 12)
   - name: eval-reaches-a-macro-its-forms-spell
     source: |
       ;; Standalone: the corpus reads forms at run time, which brings the whole table.
@@ -44090,10 +44457,17 @@ standalone:
                    (aref (rtet-mk 'fixnum) 0)))
       (print (list (aref (rtet-mki '(unsigned-byte 8) 7) 0) (aref (rtet-mki 'character #\z) 0)
                    (aref (rtet-mki t 'a) 0)))
+      ;; Read through a variable the array is bound to: its size is literal, its kind is not.
+      (defun rtet-bound (et x)
+        (let ((v (make-array 2 :element-type et :initial-element x)))
+          (setf (aref v 0) x)
+          (list (aref v 0) (aref v 1))))
+      (print (list (rtet-bound '(unsigned-byte 8) 7) (rtet-bound 'character #\z) (rtet-bound t 'a)))
     stdout: |
       ((UNSIGNED-BYTE 8) (SIMPLE-ARRAY (UNSIGNED-BYTE 8) (4)) 0 T CHARACTER T DOUBLE-FLOAT (VECTOR DOUBLE-FLOAT 4))
       (T (SIMPLE-BIT-VECTOR 4) NIL)
       (7 #\z A)
+      ((7 7) (#\z #\z) (A A))
   # A deftype alias that arrives as a VALUE, not as the literal at the call site:
   # the compile paths route the designator through the injected
   # %make-array-et-alias resolver before the dispatch, so it picks the same
@@ -44338,20 +44712,36 @@ standalone:
       "The value 2 is not of type CHARACTER"
       "AB"
   # intern into a package that does not exist signals a catchable package-error
-  # for a literal and a computed designator alike, and creates nothing.
+  # for a literal and a computed designator alike, and creates nothing. So do
+  # export, unexport, import, use-package and unuse-package.
   - name: intern-into-a-missing-package
     source: |
       (defun ci-ipe-in (p) (intern "X" p))
+      (defmacro ci-ipe-err (form)
+        `(print (handler-case ,form
+                  (package-error (e) (list (package-error-package e) (princ-to-string e))))))
       (print (handler-case (intern "X" "CI-IPE-NOPKG") (error () :caught)))
-      (print (handler-case (ci-ipe-in "CI-IPE-NOPKG")
-               (package-error (e) (list (package-error-package e) (princ-to-string e)))))
+      (ci-ipe-err (ci-ipe-in "CI-IPE-NOPKG"))
       (print (handler-case (ci-ipe-in nil) (package-error () :caught)))
       (print (find-package "CI-IPE-NOPKG"))
+      (defvar *ci-ipe-no* "CI-IPE-NOPKG")
+      (ci-ipe-err (export 'ci-ipe-a "CI-IPE-NOPKG"))
+      (ci-ipe-err (unexport nil *ci-ipe-no*))
+      (ci-ipe-err (import '(ci-ipe-a) :ci-ipe-nopkg))
+      (ci-ipe-err (use-package (list :cl *ci-ipe-no*)))
+      (ci-ipe-err (unuse-package "CI-IPE-NOPKG" nil))
+      (ci-ipe-err (funcall #'use-package *ci-ipe-no*))
     stdout: |
       :CAUGHT
-      (:CI-IPE-NOPKG "No such package: CI-IPE-NOPKG")
+      ("CI-IPE-NOPKG" "No such package: CI-IPE-NOPKG")
       :CAUGHT
       NIL
+      ("CI-IPE-NOPKG" "EXPORT: no such package: CI-IPE-NOPKG")
+      ("CI-IPE-NOPKG" "UNEXPORT: no such package: CI-IPE-NOPKG")
+      (:CI-IPE-NOPKG "IMPORT: no such package: CI-IPE-NOPKG")
+      ("CI-IPE-NOPKG" "USE-PACKAGE: no such package: CI-IPE-NOPKG")
+      (NIL "UNUSE-PACKAGE: no such package: NIL")
+      ("CI-IPE-NOPKG" "USE-PACKAGE: no such package: CI-IPE-NOPKG")
   # find-symbol into a package that does not exist signals a catchable
   # package-error too, for either value arity, and creates nothing.
   - name: find-symbol-in-a-missing-package
@@ -44367,7 +44757,7 @@ standalone:
       (print (find-package "CI-FSE-NOPKG"))
     stdout: |
       :CAUGHT
-      (:CI-FSE-NOPKG "No such package: CI-FSE-NOPKG")
+      ("CI-FSE-NOPKG" "No such package: CI-FSE-NOPKG")
       :CAUGHT
       :CAUGHT
       NIL
@@ -44383,7 +44773,7 @@ standalone:
                (package-error (c) (list (package-error-package c) (princ-to-string c)))))
       (print (if (member :cl (list-all-packages)) t nil))
     stdout: |
-      (:CI-LONE-NOPE "DELETE-PACKAGE: no such package: CI-LONE-NOPE")
+      ("CI-LONE-NOPE" "DELETE-PACKAGE: no such package: CI-LONE-NOPE")
       T
   - name: lone-shadow
     source: |
@@ -44392,7 +44782,7 @@ standalone:
                (package-error (c) (list (package-error-package c) (princ-to-string c)))))
     stdout: |
       T
-      (:CI-LONE-NOPE "SHADOW: no such package: CI-LONE-NOPE")
+      ("CI-LONE-NOPE" "SHADOW: no such package: CI-LONE-NOPE")
   - name: a-comma-in-a-backquoted-vector
     source: |
       ;; CLHS 2.4.6.1: `#(a ,b) is (apply #'vector `(a ,b)), at any depth, splicing too. A
@@ -44436,7 +44826,7 @@ standalone:
                (package-error (c) (list (package-error-package c) (princ-to-string c)))))
     stdout: |
       T
-      (:CI-LONE-NOPE "SHADOWING-IMPORT: no such package: CI-LONE-NOPE")
+      ("CI-LONE-NOPE" "SHADOWING-IMPORT: no such package: CI-LONE-NOPE")
   - name: lone-unintern
     source: |
       (print (unintern 'car))
@@ -44444,7 +44834,7 @@ standalone:
                (package-error (c) (list (package-error-package c) (princ-to-string c)))))
     stdout: |
       NIL
-      (:CI-LONE-NOPE "UNINTERN: no such package: CI-LONE-NOPE")
+      ("CI-LONE-NOPE" "UNINTERN: no such package: CI-LONE-NOPE")
   - name: runtime-package-export-unexport-unintern-checks
     source: |
       (defun perr (thunk) (handler-case (funcall thunk) (package-error () :perr)))
@@ -44469,6 +44859,19 @@ standalone:
       (print (perr (lambda () (export 'ci-chk-b::bar "CI-CHK-A"))))
       (print (perr (lambda () (export 'ci-chk-a::foo "CI-CHK-B"))))
       (print (perr (lambda () (unexport 'ci-chk-b::bar "CI-CHK-B"))))
+      (print (perr (lambda () (import 'ci-chk-a "CI-CHK-NOPE"))))
+      (print (perr (lambda () (use-package '("CI-CHK-T2" "CI-CHK-NOPE") "CI-CHK-T1"))))
+      (print (perr (lambda () (use-package "CI-CHK-NOPE" "CI-CHK-B"))))
+      (print (perr (lambda () (unuse-package "CI-CHK-NOPE" "CI-CHK-T2"))))
+      (print (list (use-package "COMMON-LISP" "CI-CHK-T2") (package-use-list "CI-CHK-T1") (package-use-list "CI-CHK-T2")))
+      (print (list (unuse-package "COMMON-LISP" "CI-CHK-T2") (package-use-list "CI-CHK-T2")))
+      (print (list (export 'ci-chk-a) (use-package "CI-CHK-T1")))
+      (dolist (thunk (list (lambda () (make-package "CI-CHK-Z" :use '("CI-CHK-T1" "CI-CHK-NOPE")))
+                           (lambda () (rename-package "CI-CHK-NOPE" "CI-CHK-Z"))
+                           (lambda () (package-nicknames :ci-chk-nope))))
+        (print (handler-case (funcall thunk)
+                 (package-error (c) (list (package-error-package c) (princ-to-string c))))))
+      (print (find-package "CI-CHK-Z"))
     stdout: |
       :PERR
       :PERR
@@ -44480,6 +44883,17 @@ standalone:
       :PERR
       T
       T
+      :PERR
+      :PERR
+      :PERR
+      :PERR
+      (T NIL (:CI-CHK-T1 :CL))
+      (T (:CI-CHK-T1))
+      (T T)
+      ("CI-CHK-NOPE" "MAKE-PACKAGE: no such package: CI-CHK-NOPE")
+      ("CI-CHK-NOPE" "RENAME-PACKAGE: no such package: CI-CHK-NOPE")
+      (:CI-CHK-NOPE "PACKAGE-NICKNAMES: no such package: CI-CHK-NOPE")
+      NIL
   - name: with-package-iterator-agrees-with-find-symbol-and-refuses-bad-types
     source: |
       (defvar *bad* nil)
@@ -44722,10 +45136,22 @@ standalone:
         (print (list (funcall f 3) (apply f '(4)) (mapcar f '(1 2)) (fin-count f)))
         (print (list (functionp f) (typep f 'function) (typep f 'closer-mop:funcallable-standard-object)
                      (typep f 'standard-object) (typep g 'fin-counter) (functionp (find-class 'fin-counter))))
+        ;; a type held in a variable is the one the literal names, and the class is below
+        ;; function
+        (print (list (mapcar (lambda (type) (typep f type))
+                             (list 'function 'compiled-function (find-class 'function) '(or null function)
+                                   '(not function) 'symbol))
+                     (let ((type 'function)) (typep (find-class 'fin-counter) type))
+                     (let ((type 'compiled-function)) (eq (coerce f type) f))
+                     (multiple-value-list (subtypep 'fin-sub 'function))
+                     (multiple-value-list (subtypep (class-of f) 'function))
+                     (multiple-value-list (subtypep 'function (class-of f)))))
         (print (list (funcall g 5) (fin-extra g) (fin-count g) (fin-count f)))
         (print (list (fin-kind f) (fin-kind g) (fin-kind #'car) (fin-kind 1)
                      (eq (class-of f) (find-class 'fin-counter))
-                     (eq (class-of (class-of f)) (find-class 'closer-mop:funcallable-standard-class))))
+                     (eq (class-of (class-of f)) (find-class 'closer-mop:funcallable-standard-class))
+                     (eq (class-name (class-of (class-of f))) 'closer-mop:funcallable-standard-class)
+                     (let ((name 'closer-mop:funcallable-standard-object)) (typep f name))))
         (change-class f 'fin-sub)
         (print (list (funcall f 6) (fin-extra f) (fin-count f)))
         (closer-mop:set-funcallable-instance-function f #'fin-wide)
@@ -44748,8 +45174,9 @@ standalone:
     stdout: |
       ((:A 6) (:A 8) ((:A 2) (:A 4)) 4)
       (T T T T T NIL)
+      ((T T T T NIL NIL) NIL T (T T) (T T) (NIL T))
       ((:B 10) :E 1 4)
-      (:FIN :FIN :FUNCTION :OTHER T T)
+      (:FIN :FIN :FUNCTION :OTHER T T T T)
       ((:A 12) :E 5)
       (14 2 (1 3))
       (:UNSET :NOT-A-FUNCTION :NOT-FUNCALLABLE)

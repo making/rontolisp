@@ -2986,10 +2986,10 @@ a number or a string is no symbol.
 
 - **Told or anything.** A quoted name (a keyword too: `(defun :k ..)` is legal), a list element, a
   slot, a special, a call's value and a variable nothing was told of may be a symbol. New emission
-  owes: a binder `Ctx.allocLocal(name, value)` or `bindLocal`; a direct call of a compiled function
-  `calls` / `callsWithRest` / `callsWithAnything`; a runtime body calling one by index
-  `isCalledWithAnything`; a site that calls a function value `dispatches`. A missing one traps
-  (`undefined-function` or `unreachable`), it does not grow.
+  owes: a binder `Ctx.allocLocal(name, value)` or `bindLocal`; a read of a lexical's value `reads`;
+  a direct call of a compiled function `calls` / `callsWithRest` / `callsWithAnything`; a runtime
+  body calling one by index `isCalledWithAnything`; a site that calls a function value `dispatches`.
+  A missing one traps (`undefined-function` or `unreachable`), it does not grow.
 - **Only what runs counts.** Sites and calls count in functions the top level, the host or a made
   value reaches; the injected wrapper catalog is told of like the program, so counting all of it
   kept every registry live through `REDUCE` and `SORT`.
@@ -3008,9 +3008,21 @@ a number or a string is no symbol.
   owes the same.
 - A SYMBOL format-control of a condition is no report on every backend (it was called;
   `%format-condition` tests `functionp`): CLHS allows a string or a function, and `format` prints one.
-- A function handed to a LOCAL function (`labels`, a `lambda` in a variable) is anything there: the
-  arguments of a call through a value are not followed. `examples/llm/llm.lisp` holds its names for
-  that alone (`(lambda (f) .. (funcall f ..))` in its loaders): 873,389 B, 604,658 without.
+- **A local function's parameter (`labels`, `flet`, a `lambda` a `let` binds) holds what its calls
+  pass while its variable is only called**, anything otherwise. Two counts say so, and each sees what
+  the other cannot. The binder's, over the `let`'s body (`LetBoundDesignators.onlyCalledLambdas`,
+  shape-blind, the body's own `declare` apart), sees the value of an assignment and a slot read in
+  place; the emission's, `reads` against the calls told of with what they pass, a binding written
+  like a call, `(let ((funcall f)) ..)`. Every binding of the name in the function has to be such a
+  one, and every value made of the `lambda` has to come to such a variable. An async function's
+  parameters, and those of a `lambda` handed on as an argument, stay anything.
+- **A name boxed as a function value keeps the registry live by itself**
+  (`LispMacroExpander.usesRuntimeFunctionBox`): a computed `symbol-function` or `fdefinition`, and a
+  `coerce` to `function` or to a COMPUTED type. A compound literal naming a collection, `(coerce x
+  '(vector (unsigned-byte 8)))`, is not one: beside a `read` it cost a program 167,774 / 57,663 B
+  for 34,261 / 15,170. Taking it for one gave a module whose names are held anyway `_funcref`, which
+  each `#'eql` of the held wrappers calls in 29 B less than the box written out: `llm.lisp` is
+  1,758 B larger without.
 
 Raw / `gzip -9`, Preview 1, 2026-12-25:
 
@@ -3025,7 +3037,24 @@ Raw / `gzip -9`, Preview 1, 2026-12-25:
 | the forms of a file, sorted by `:key #'second` | 189,174 / 63,086 | 66,444 / 25,999 |
 | `handler-bind` and `handler-case` around the read | 206,725 / 69,535 | 68,707 / 26,529 |
 | the report of a condition `(apply #'error fmt args)` makes of it | 368,763 / 96,286 | 144,248 / 49,007 |
+| `examples/browser/hiragana/infer.lisp` | 335,535 / 101,386 | 173,087 / 56,994 |
+| the same with `--no-wasi` | 288,668 / 88,536 | 36,258 / 15,466 |
 | a calculator taking its operators out of an alist: a symbol may arrive | 230,902 / 59,695 | the same bytes |
+
+What following a local function's parameters is worth, by itself:
+
+| program | anything | followed |
+| --- | --- | --- |
+| a `labels` walker handed a `lambda` over the read data | 149,063 / 51,720 | 30,270 / 13,613 |
+| `examples/llm/llm.lisp` (`(lambda (f) .. (funcall f ..))` in its three loaders) | 827,354 / 211,213 | 590,483 / 156,799 |
+| the same with `--simd` | 814,448 / 208,123 | 576,348 / 153,740 |
+| the same with `--component` | 845,633 / 220,628 | 613,005 / 168,082 |
+| the same with `--optimize=size` | 298,122 / 132,422 | 222,810 / 101,903 |
+
+Byte-identical with it: 192 of the ci-spec's cases (one in eight, and each that reads or evaluates
+data and has a local function), hello-clack, hello-ningle, both httpbins, hello-servlet, the Java
+`HttpServer` Worker, the size-report's zlib and spring-di `--optimize=size`. The binder's walk is 20
+ms of `llm.lisp`'s compile and 42 ms of spring-di's 74 s.
 
 512 of the ci-spec's cases, each compiled alone, 2026-12-25: no name keeps a function in 425, 93
 smaller, 32.87 -> 29.87 MB in all, the output of every module whose bytes moved the same. Four are
@@ -3033,9 +3062,9 @@ larger: three by 1 B, the data pack's over a pool of other names, and `alist-ope
 which reads and makes `#'rassoc` a value: its `:test` may be handed a symbol, which trapped.
 
 The three clack Workers, hello-mvcfn-spring and rest-controller keep a call a symbol can come to
-(`(funcall (intern "RUN" pkg))`, a functional interface's call) and moved by 0 to -1 B raw, 0 to
--10 `gzip -9`; the size-report's small programs are byte-identical. JVM class files are
-byte-identical but for `%format-condition` (+54 B).
+(`(funcall (intern "RUN" pkg))`, a functional interface's call) and moved by 0 to -1 B raw, -10 to
++6 `gzip -9`; spring-di `--optimize=size` and the size-report's small programs are byte-identical.
+JVM class files are byte-identical but for `%format-condition` (+54 B).
 Debug: `-Drontolisp.debug.dispatchgate=true` prints each call a symbol may arrive at with the
 variable it comes through. Pins: `PackageWalkDesignatorFixture.ARRIVALS` (a program per way, on the
 interpreter, the JVM and P1), `WasmTreeShakerTest#internDoesNotHoldTheFuncallDispatchGateOpen` (the

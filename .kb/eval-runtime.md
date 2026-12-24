@@ -200,7 +200,7 @@ Interpreter: a `LispFunction` registered in `LispEvaluator`'s constructor (avoid
 WASM (`WasmEvalRuntimeBuilder`/`WasmEvalCompiler`) and JVM (`JvmEvalRuntimeBuilder`/
 `JvmEvalCompiler`) mirror each other: `_lookup`/`_env_lookup`/`_eval`/`_apply`/`_store` + a
 persistent top-level env (`GLOBAL_ENV` wasm global / `_genv` JVM field), with
-`setq`/`setf`/`push`/`pop` delegating to `_store`. Emitted only when `programUsesEval`; WASM keeps
+`setq`/`setf` delegating to `_store`. Emitted only when `programUsesEval`; WASM keeps
 stubs to hold fixed function indices, JVM needs none.
 
 ## What a form that is no call answers, and what no binding answers
@@ -279,7 +279,7 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
 - **Values** (`.kb/multiple-values.md`). The channel is what a consumer reads of an eval'd form, so `_eval` empties it on
   entry, after a call's arguments, and on every arm that answers one value after evaluating something else (`if` with
   no else, `when`/`unless` of an empty body, `cond`, an `and`/`or` stopping before its last form, `while`,
-  `setq`/`setf`/`push`/`pop`, `+`, a `c[ad]+r`), and `_apply` before a closure's body:
+  `setq`/`setf`, `+`, a `c[ad]+r`), and `_apply` before a closure's body:
   `(multiple-value-list (eval '(progn (values 1 2) 3)))` answered `(3 2)`. A call or a tail form publishes for itself.
   Only where the program runs forms through eval. Residue: an eval'd `with-output-to-string` onto a given string answers
   one value.
@@ -314,6 +314,15 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
   - `with-slots`/`with-accessors` evaluate the instance into `%eval-instance` and expand a second row, `%eval-instance-macros`,
     which reads it from `env` and quotes the VALUE into each variable's form: a variable is expanded at its reference, where a
     nested form's `%eval-instance` would answer.
+- **A local function or macro named `nil`** (2026-12-24, ANSI `flet.49`/`.50`, `labels.24`/`.25`, `macrolet.16`; ci-spec
+  `eval-expands-the-built-in-macros`): `_envLookup` / `_env_lookup` compare symbols and pass over a nil key, so the rows
+  key it `%eval-nil` (`%eval-local-key`), and `_eval` reads `(nil ...)` and `#'nil` under that key where a row of `flet`,
+  `labels` or `macrolet` is carried (+394 to +461 B of wasm there; no other program moves). A miss is the undefined
+  function NIL it was. Left: `#'nil` naming no local function
+  is nil on the compile paths, the interpreter's `FUNCTION expects a function name or lambda expression, got NIL`.
+- **A destructured value that is no list** (`%eval-required`, `%eval-no-more`, same day): an atom where a parameter is due
+  is `car`'s type-error, and one where the lambda list has `nil` counts as no element, the interpreter's `program-error`
+  (ANSI `destructuring-bind.error.10`).
 - **`(setf name)` functions:** `%eval-setf-form` (`LispMacroExpander.evalSetfRuntime`) answers the call of the function
   `%eval-setf-function` finds over the final `%setf-` definitions, and `_store` asks it after the place rows, so
   `with-accessors` and any eval'd `(setf (accessor x) v)` of a `defclass` accessor or a `(defun (setf f) ...)` assign. A
@@ -365,6 +374,32 @@ wrapper's body reaches the prelude (placed after the pruner, `#'format` called a
   standard function the prelude defines (`LispPreludeLibrary.standardFunctions`) but those of
   `NOT_REFERENCED_FOR_READ_FORMS`; an ASDF system's forms do not count for this, so a library's feature probe does not
   grow every program using it. Pinned standalone by `eval-reaches-every-standard-name-from-a-form-read-at-run-time`.
+- **Text the program holds is its data, not such a form** (`Scan.held`, 2026-12-24). A `(read-from-string "literal")`
+  in code position with no keyword argument names the tokens of the literal, and an `intern`, `find-symbol` or
+  `make-symbol` of a literal that name (`RuntimeNameProducers.anySymbolBuilderOfUnseenName`); where every reader and
+  builder of the program's own forms is one of those, the names count as spelled data: rows, gated operators, the
+  macros of the program (by member name, any package), and a quoted list at the head of what no other gate would
+  see (library functions, standard variables, condition classes), `NOT_REFERENCED_FOR_READ_FORMS` included when
+  spelled. A token is cut at whitespace, parentheses, quotes, comma and semicolon, upper-cased (every readtable
+  case folds a standard name to it), and counted whole, without its package, and after a `#` and its character.
+  **What keeps the program a reader of anything**: `read`, `load`, the operator as a value or in quoted data, a
+  computed string, a keyword argument (`:start` cuts a token), a backslash outside `#\` or a `|` in the text, a
+  `~/` (a control string names a function), a held name that reads, builds or walks a package
+  (`TAKES_UNSEEN_TEXT`, a `loop` beside a symbols word), and any mention of a function that changes how text is
+  cut (`CHANGES_SYNTAX`). Trap: a constant text holding `read-from-string` (a nested read) is one of them, so the
+  pin of this path names none. Pinned by `EvalReferencesTest#aFormReadFromTextTheProgramHoldsNamesWhatTheTextSpells`
+  and standalone `eval-names-what-the-text-the-program-holds-spells`.
+- **`compile` and `find-class` have no wrapper a gate holds**: the reference is what injects their runtime, so the
+  program's own data spelling one references it beside its own `eval` (`INJECTED_BY_REFERENCE`; a spliced system's
+  data does not); before,
+  `(eval '(find-class 'integer))` was an undefined function. The situations of a quoted `eval-when` are no call
+  (`(compile load eval)` referenced `#'compile`, and `#'load` keeps every library definition).
+- **What `Scan` counts as evaluating, spelling and reading** (2026-12-24, `EvalReferencesTest`): a quoted `eval` standing
+  alone is the function a `funcall` or a `symbol-function` is handed, so it evaluates as a call does (before,
+  `(funcall 'eval '(incf x))` carried no row, and `push` and `pop` are rows); a symbol under a quote inside the data is a
+  spelling (`(eval '(funcall 'typep 1 'integer))`; `#'f` there was one already); `read-preserving-whitespace` and
+  `read-delimited-list` read as `read` does (`READERS`). Not counted: `eval` reached by a string
+  (`(funcall (intern "EVAL") (read))` names what the data spells), and a reader inside quoted data.
 - **An argument tail needs a reference too** (`BuiltinFunctionWrappers.WIDENED_BY_REFERENCE`: `make-array`,
   `write-to-string`, `read-from-string`, `read-line`): the value of each takes what follows its first argument only
   beside a helper `(function op)` selects, so a quoted call passing more references it (`Scan.widened`), and read forms
@@ -394,6 +429,24 @@ wrapper's body reaches the prelude (placed after the pruner, `#'format` called a
   +158 KB, calendar time +70, whole bit arrays +70, readtables +51, streams of streams +44, pathnames +39, changing a
   package +32, files +21, logical pathnames +20, pretty printer +10. A program that evaluates only its own data is
   byte-identical.
+- **What a reader of anything carries, re-measured 2026-12-24** (wasm raw, at `377296086`;
+  `a-run-time-read-interns-in-the-current-package`, 1,081,009 B, each lever off alone): the library functions -93,594, the argument tails -15,008, the condition
+  classes -12,809, `compile` and `find-class` -3,915, the four together -128,493; the gated operators and the
+  standard variables too -300,081 (780,928 left: `_eval`, every row, the reader, the printer). The library
+  functions on `eval-and-symbol-value-read-the-binding` (code 848,766 -> 944,495): 242 function bodies 87,788 B and
+  10,555 B in bodies that were there, of it the dispatch rows about 48 B a name (`_dispatch_spread` +6,122,
+  `_dispatch_0`..`_4` +4,749). Largest bodies: `merge` 4,664, `boole` 3,763, `mismatch` 3,498, `read` 3,354 and
+  `read-preserving-whitespace` 3,296 (one body twice), `rationalize` 3,416, `%parse-integer-runtime` 2,754,
+  `%describe-object-default` 2,416, `type-of` 2,352, `integer-decode-float` 2,115, `float-sign` 1,886, the ten
+  string comparisons 5,768 (579 each, each its own keyword parse), `nunion`/`nintersection`/`nset-difference` 2,303.
+  No smaller table was made: the rows are a tenth of it, and no body shares enough to pay a prelude change.
+- **Held text, measured 2026-12-24** (wasm raw / gzip -9, 57 ci-spec and example programs that carry `_eval`, the round's
+  changes against `500744fea`): four of the six readers of anything hold all their text and are 57 to 76% smaller,
+  `eval-and-symbol-value-read-the-binding` 985,993 / 258,578 -> 240,281 / 60,384 (JVM 1,484,286 -> 406,734 and three
+  `Part` classes gone), `upcase-reader-mode-folds-runtime-read` 996,164 / 257,494 -> 235,832 / 61,365,
+  `eval-signals-an-unbound-variable-and-an-undefined-function` 994,218 -> 426,111,
+  `a-defun-the-program-replaces-by-name-answers-the-new-definition` 991,305 -> 403,881; the two that read a computed
+  string or load a file carry what they did but for the rows below (+923 B). Same output on the four backends.
 - Cost, measured 2026-11-05 on `(print (eval '(+ 1 2)))` (422,425 B JVM / 276,481 B P1) with one more name:
   `typep` +34 KB / +42 KB, `coerce` +42 / +49, `subtypep` +133 / +95, `aref` +131 / +113, `format` +105 / +81.
   A program that names none of them is unchanged.
@@ -488,6 +541,15 @@ with its text, on both backends** (2026-09-26). Pinned by ci-spec
   wrapper. The arm answered `(symbol-function 'car nil)` and nil for `(symbol-function 5)`, and
   `(symbol-function)` was a null dereference on the JVM and a trap on wasm. Each of 29 programs with
   `_eval` is 15 to 117 B of wasm smaller without it.
+- **`push` and `pop` are rows over `%eval-with-places`** (2026-12-24, ci-spec `eval-expands-the-built-in-macros`),
+  and `UPDATING_OPERATORS` hands them a macro place expanded. The arms evaluated the place's subforms once to
+  read and again in `_store`: `(push 1 (aref v (setq i (+ i 1))))` stored one element further, and a `pop` of a
+  place holding no list was nil. **The item of `push` and `pushnew` is bound around the place's arguments** (CLHS
+  5.1.1.1: item first). Cost: a program with `_eval` that spells neither is 139 to 236 B of wasm smaller (21 of
+  57, and the two clack Workers: `hello-clack` 533,024 -> 532,795, gzip 229,937 -> 229,895), one spelling `push`
+  alone 209,213 -> 210,792 (gzip 51,980 -> 52,415; JVM 387,132 -> 390,257): the row, the place helpers and a
+  dispatch it had none of; a reader of anything +434 B (both rows). Left: `(push 1)`, `(pop)` and `(push 1 2 3)` answer a value
+  on the compile paths, and the interpreter an index error or, for the last, an error no handler sees.
 - **`apply` is a catalog wrapper** (`BuiltinFunctionWrappers.applyWrapper`, `(f a &rest r)`), so
   `eval` reaches it through the registry like any name and the report says `APPLY expects at least
   2 arguments`; it also made `#'apply` compile. It refuses a last argument that is no proper list
@@ -554,7 +616,7 @@ When `usesEval`, a `setq`/`defvar`/`defparameter`/`defconstant` of a name with a
 global backing store (`compiler/GlobalVarCollector`) also calls
 `_store(name, value, genv)` (`Jvm/WasmSetqCompiler.mirrorGlobal`). The other direction exists
 since 2026-10-04 (`.todo/c89`): in a program that runs forms through eval, the runtime's
-`setq`/`setf`/`push`/`pop` of a variable no eval'd binding holds also store through the shared
+`setq`/`setf` (a row's too: `push`, `pop`, `incf`) of a variable no eval'd binding holds also store through the shared
 accessor `%global-access` into the compiled global, and its variable lookup answers a SPECIAL
 from the variable before trying the mirror (`.kb/dynamic-special-variables.md`, "One home"), so
 the mirror is the value of the non-special globals and the `boundp` witness (but of a special

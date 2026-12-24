@@ -62,16 +62,17 @@ Upcased because the compile paths' spelling comes from reader-upcased literals.
   package answers from its `%runtime-packages%` member table (`runtimeMemberLookup`). What the
   registry knows a baked package reaches (import, re-export, `:use`-inherited, recorded own member)
   answers as interpreted (`.kb/packages.md`, "Compiled lookups answer through the registry"). Else
-  the build: `PKG::NAME :internal` in a program package, `PKG:NAME :external` in a pre-seeded one
-  (an internal symbol the program holds is its own there too, "A symbol has one name").
+  nil in a package known whole (`.kb/packages.md`, "A package known whole": a program package whose
+  every member the compile knows), and elsewhere the build: `PKG::NAME :internal` in a program
+  package, `PKG:NAME :external` in a pre-seeded one (an internal symbol the program holds is its own
+  there too, "A symbol has one name").
   **`gentemp` treats a name as taken only when `find-symbol` answers nil for a name nothing
   interned too** (`%gt-taken-p`): the compiled lookup of a computed name, 1- or 2-argument on
   `cl-user`, answers a built `NAME :internal`, so a bare `(gentemp)` looped forever on the JVM and
-  WASM (measured 2026-12-06; ci-spec `gensym-and-macroexpand`). Fixing `find-symbol` itself needs
-  symbol identity; not done.
-  **Deviation: an unknown name yields a symbol instead of nil.** Not harmless: sxql's `find-make-op`
-  probes with `:errorp nil` expecting nil, so every sxql SQL function operator dies on JVM and WASM.
-  The honest fix is symbol identity. Tripwire: `MitoE2eTest#countDaoIsUndefinedOnTheCompiledBackends`.
+  WASM (measured 2026-12-06; ci-spec `gensym-and-macroexpand`).
+  **Deviation left: an unknown name yields a symbol in `cl-user`, in a pre-seeded package and in a
+  package not known whole** (ANSI `find-symbol.5`). `cl-user` needs its own table: its 1-argument
+  `intern` records nothing, and every spliced library's names are its members.
 - **A bare non-keyword symbol in the package-argument position is a VARIABLE REFERENCE, never a
   designator literal** (reading its name built `IRONCLAD::IRONCLAD:SHA256`).
 - **A quoted LONE SYMBOL is package-resolved in ordinary code**, not only in a defmacro template.
@@ -257,7 +258,8 @@ is `eq`, `copy-symbol` too; an uninterned symbol `import`ed cannot gain that hom
 `import.5`); **`unintern` cannot produce a DISTINCT symbol** (member removal + a tombstone for
 `symbol-package`; interning again homes the OLD symbol). A real intern table was weighed and the
 model kept (`.kb/packages.md`, "The member table"): **re-evaluate only when a consumer needs symbol
-OBJECTS**, not for a conformance count. Needing MEMBERSHIP (plump) is answered by the member table.
+OBJECTS**, not for a conformance count. Needing MEMBERSHIP is answered by the member table: plump at
+macro time, sxql when the compiled program runs (`.kb/packages.md`, "A package known whole").
 
 ## The empty name
 **No symbol is the empty string.** A compiled symbol is a bare string told from a framed one by
@@ -298,12 +300,13 @@ byte 0, so `cl-user`'s `||` is spelled `CL-USER::` (`LispSymbol.CL_USER_EMPTY_NA
   arities, via `findSymbolAccessible`). It covers names a definition DERIVES (a `defstruct`'s
   accessors); a READ symbol is a recorded member, in the interpreter and the compile paths'
   macro-time evaluator. `nil` is a symbol to `fboundp`. Pinned by
-  `LispEvaluatorTest#findSymbolSeesSymbolsReadOrDefinedInsideAUserPackage`; the compiled 2-arg
-  lowering keeps its unknown-name-yields-a-symbol deviation.
+  `LispEvaluatorTest#findSymbolSeesSymbolsReadOrDefinedInsideAUserPackage`; the compiled twin is
+  the names of the program's `defun`s in a whole row (`.kb/packages.md`, "A package known whole").
 - **`#'find-symbol` is a reference-gated wrapper** (`findSymbolWrapper`), gated because its body
   lowers to `intern` and `usesIntern` counts a `find-symbol` reference.
-- **A runtime `(export ...)`/`(unexport ...)`** compiles to its arguments for effect plus `t`
-  (`expandRuntimeExport`) unless the program can mutate packages (`runtimePackagesMutable`); then it is
+- **A runtime `(export ...)`/`(unexport ...)`** compiles to its arguments for effect, a check that the
+  package exists (`.kb/packages.md`, "Runtime tier") and `t` (`expandRuntimeExport`) unless the program can
+  mutate packages (`runtimePackagesMutable`); then it is
   `%runtime-package-op`, which signals `package-error` for a symbol not accessible in the package, a
   user package's own different symbol of that name (`%runtime-export-check`), and, on a baked package,
   a symbol outside its accessible universe or own spelling (`%baked-export-check`; its users are not
@@ -415,7 +418,11 @@ interpreter's bindings always were this).
 - **The writers** (`writesComputedNames`, plus `eval` / run-time `load`) are read on the expanded
   program, so the compile runtime and the generic-function protocol count.
 - **The names** (`celledDefuns`): `NestedDefunNamespace`'s rule. A `%` name only where spelled,
-  `%setf-` writers excepted (nothing says data defines one, and they are most of a library). Never a
+  `%setf-` writers excepted (nothing says data defines one, and they are most of a library); an
+  implementation name (`ImplementationNames`) only where the program's own values spell it, not where
+  a package walk's table does, which lists every one as an internal of `cl`. A cell costs the module a
+  restore at the definition, a publish row, an entry and a global: 188 of them were 10,439 raw / 3,262
+  `gzip -9` of hello-clack (515,138 / 228,744 -> 504,699 / 225,482, 2026-12-25). Never a
   method body or a forwarder. A name assembled from computed pieces is the `RuntimeNameProducers`
   carve-out. A generic
   on a lowered built-in is reached through its dispatcher's cell, a literal write too
@@ -548,7 +555,8 @@ runtime test of the three packages whose members carry no qualifier (`computedQu
 package's own name, `%program-package-p`); prefixing `(string PKG)` unconditionally built `KEYWORD:X`.
 Before either build, a package the registry knows to reach the name answers it (`%baked-access`,
 `.kb/packages.md` "Compiled lookups answer through the registry"), and a standard name inherited from
-`cl` answers the `cl` symbol (`.kb/packages.md`, "The standard names at run time").
+`cl` answers the `cl` symbol (`.kb/packages.md`, "The standard names at run time"). A package known
+whole answers nil in the place of the build (`.kb/packages.md`, "A package known whole").
 
 **A designator naming no package signals a `package-error`, as `intern`'s does.** `nil` designates
 the package `"NIL"`, which no image has. Interpreter: `findSymbolAccessible`, shared with
@@ -682,16 +690,14 @@ exported is not bound (`.kb/packages.md`, "The `cl` external list is the STANDAR
 deliberately not widened.
 - **JVM + WASM**: one shared fold, `expandFindSymbolStatus` -- a constant, never a runtime call.
   What it cannot decide reports the status of the spelling the lowering builds: `PKG:` ->
-  `:external`, bare -> `:internal`.
+  `:external`, bare -> `:internal`; a package known whole answers its row's, nil for a name it lacks.
 - Traps it fixed on `(find-symbol "CAR" 'common-lisp)`: under a `quote` a bare symbol IS a designator
   literal (the unwrap carries a flag); a built-in package NICKNAME is canonicalized before the
   keyword/cl/cl-user arms (`canonicalDesignator` -> `PackageRegistry.canonicalBuiltinName`); a literal
   `cl` designator takes the computable answer, not the build.
 
 **A user package using `cl` answers a standard symbol it does not own as `:inherited`** (the
-inherited arm walks the use list, `cl` included). sxql's `find-make-op` probes `MAKE-COUNT-OP`, no cl
-symbol, so the compiled build path is unchanged; tripwire
-`MitoE2eTest#countDaoIsUndefinedOnTheCompiledBackends`.
+inherited arm walks the use list, `cl` included).
 
 `symbol-plist`/`remprop`: prelude entries over the `%symbol-plists` store `get` uses, each with its
 OWN `(defvar %symbol-plists nil)` (`defvar` assigns only when unbound, so one table).

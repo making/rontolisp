@@ -26,20 +26,22 @@ class UserMacroExpanderTest {
 	void programWithoutDefmacroIsReturnedUnchanged() {
 		List<LispVal> program = LispReader.readAllFromString("(print (+ 1 2))");
 		assertThat(UserMacroExpander.expand(program)).isSameAs(program);
-		// Nothing asks what a package holds beyond its externals, or by a name the fold
-		// would have to know.
-		for (String asksNothing : List.of("(do-external-symbols (s :cl) (print s))", "(print (find-symbol name))",
-				"(print (find-symbol \"A\" :p))", "(print 'do-external-symbols)")) {
+		// Nothing asks what a package holds beyond its externals: an intern answers a
+		// symbol whatever the package had.
+		for (String asksNothing : List.of("(do-external-symbols (s :cl) (print s))", "(print (intern name :p))",
+				"(print 'do-external-symbols)")) {
 			List<LispVal> forms = LispReader.readAllFromString(asksNothing);
 			assertThat(UserMacroExpander.expand(forms)).isSameAs(forms);
 		}
-		assertThat(expand("(defmacro m () 'only-read) (print (find-symbol name))")).doesNotContain("%READ-SYMBOLS");
+		assertThat(expand("(defmacro m () 'only-read) (print (intern name))")).doesNotContain("%READ-SYMBOLS");
 	}
 
 	@ParameterizedTest
 	@ValueSource(strings = { "(do-symbols (s :p) (print s))", "(do-all-symbols (s) (print s))",
 			"(print (find-all-symbols 'a))", "(print (apropos-list \"A\"))", "(apropos \"A\")",
 			"(with-package-iterator (next :p :internal) (print (next)))", "(print (find-symbol \"A\"))",
+			"(print (find-symbol name))", "(print (find-symbol \"A\" :p))", "(print (funcall #'find-symbol n :p))",
+			"(print (uiop:find-symbol* :a :p nil))", "(print (multiple-value-list (intern name :p)))",
 			"(print (loop for s being each symbol in :p collect s))",
 			"(print (loop for s being each present-symbol in :p collect s))",
 			"(print (uiop:package-definition-form :p))" })
@@ -54,8 +56,10 @@ class UserMacroExpanderTest {
 				""" + asks);
 		List<LispVal> forms = new java.util.ArrayList<>(spliced);
 		forms.addAll(program);
+		// The marker says it is the whole of what was read: the compilers then know what
+		// each package of the program's own holds.
 		LispVal marker = UserMacroExpander.expand(forms, program.get(0)).getLast();
-		assertThat(marker.print()).startsWith("(%READ-SYMBOLS ")
+		assertThat(marker.print()).startsWith("(%READ-SYMBOLS T ")
 			.contains("\"IN-A-MACRO-BODY\"")
 			.contains("(\"P\" ")
 			.contains("\"IN-P\"")

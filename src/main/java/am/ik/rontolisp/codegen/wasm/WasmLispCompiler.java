@@ -2639,6 +2639,12 @@ public final class WasmLispCompiler implements LispCompiler {
 	// with no site of them.
 	static final int FUNC_BULK_BASE = FUNC_FD_READ_BUFFERED + 1;
 
+	// _nthcdr_step ((ref null eq) list) -> (ref null eq): one step of an nthcdr whose
+	// count is a literal, in EH mode (WasmNthcdrCompiler): _cdr's body, its type-error
+	// NTHCDR's. Reuses the unary callable signature; appended after the last fixed
+	// helper so no index above shifts, and shaken when no site steps.
+	static final int FUNC_NTHCDR_STEP = FUNC_BULK_BASE + WasmBulkRuntimeBuilder.FUNC_COUNT;
+
 	/**
 	 * The fixed function index of an fdlibm function.
 	 * @param fn the function
@@ -2669,7 +2675,7 @@ public final class WasmLispCompiler implements LispCompiler {
 	// above keeps its value; the user defuns below shift by
 	// WasmVecSimdRuntimeBuilder.FUNC_COUNT when the block is present. Read the base
 	// through userFuncBase(), never FUNC_USER_BASE.
-	static final int FUNC_VEC_BASE = FUNC_BULK_BASE + WasmBulkRuntimeBuilder.FUNC_COUNT;
+	static final int FUNC_VEC_BASE = FUNC_NTHCDR_STEP + 1;
 
 	// User defuns start after the dispatch functions, the plist helper, the two
 	// hash-table runtime helpers, the two mod/rem helpers, the gensym helper, the
@@ -2694,13 +2700,13 @@ public final class WasmLispCompiler implements LispCompiler {
 	// (_rand_big), the path stat (_file_write_date), the link read (_read_link), the
 	// hash-table runtime (_ht_*), the working directory (_host_getcwd), the terminal
 	// probe (_terminal_p), the wait (_sleep_ms), a path's stat and its times' writer
-	// (_file_stat, _file_set_times) and the bulk primitives (_str_split, _str_join,
-	// _sort_keys, _str_cat)
+	// (_file_stat, _file_set_times), the bulk primitives (_str_split, _str_join,
+	// _sort_keys, _str_cat) and the step of a counted cdr (_nthcdr_step)
 	// -- plus,
 	// under --simd, the vec: SIMD block, and the conditional helpers (the _arity_* /
 	// _undefined_function / _unbound_variable / _lit_stage / _funcref chain and the
 	// complex block). Use userFuncBase(), which adds those offsets.
-	static final int FUNC_USER_BASE = FUNC_BULK_BASE + WasmBulkRuntimeBuilder.FUNC_COUNT;
+	static final int FUNC_USER_BASE = FUNC_NTHCDR_STEP + 1;
 
 	// Type indices
 	static final int TYPE_FD_WRITE = 0;
@@ -6477,8 +6483,9 @@ public final class WasmLispCompiler implements LispCompiler {
 			lambdaCtx.closureEnvSlot = 0;
 			// Lambda params start at slot 1
 			for (int i = 0; i < lambda.paramNames.size(); i++) {
-				lambdaCtx.bindLocal(lambda.paramNames.get(i), i + 1);
+				lambdaCtx.locals.put(lambda.paramNames.get(i), i + 1);
 			}
+			designatorFlow.bindsParameters(lambda.funcId(), lambda.paramNames, lambda.variadic, lambdaCtx);
 			lambdaCtx.nextLocal = lambda.paramNames.size() + 1;
 			// (declare (type ...)) at the body head (a local function's sits inside its
 			// (block name ...) wrap): array kinds for the parameters.
@@ -7960,8 +7967,6 @@ public final class WasmLispCompiler implements LispCompiler {
 				.add(stringTable, LispNames.TENTH)
 				.add(stringTable, LispNames.NTH)
 				.add(stringTable, LispNames.SETF)
-				.add(stringTable, LispNames.PUSH)
-				.add(stringTable, LispNames.POP)
 				.add(stringTable, LispNames.FUNCTION);
 			for (String directive : EvalReferences.UNPROCESSED_DIRECTIVES) {
 				offsetsBuilder.add(stringTable, directive);
@@ -7986,6 +7991,9 @@ public final class WasmLispCompiler implements LispCompiler {
 					runTimeDispatchers.keySet());
 			if (evalHooks.localMacros()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_LOCAL_MACROS);
+			}
+			if (evalHooks.localMacros() || evalHooks.localFunctions()) {
+				offsetsBuilder.add(stringTable, LispNames.EVAL_LOCAL_NIL);
 			}
 			if (evalHooks.symbolMacros()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_SYMBOL_MACRO);
@@ -9617,6 +9625,8 @@ public final class WasmLispCompiler implements LispCompiler {
 					fnDef.addFunction(WasmBulkRuntimeBuilder.litInitPart(i) >= 0 ? litInitType
 							: WasmBulkRuntimeBuilder.typeIndexOf(i));
 				}
+				fnDef.addFunction(TYPE_CALLABLE_BASE + 0); // _nthcdr_step (list) -> value
+															// (FUNC_NTHCDR_STEP)
 				// vec: SIMD block (--simd only): the three element helpers + twelve
 				// kernels
 				if (this.simd) {
@@ -10857,6 +10867,10 @@ public final class WasmLispCompiler implements LispCompiler {
 						code.addFunction(literalGlobals ? litInitBodies.get(part) : UNREACHABLE_BODY);
 					}
 				}
+				// the step of an nthcdr by a literal count (FUNC_NTHCDR_STEP):
+				// _cdr's body under NTHCDR's name, shaken with its sites.
+				code.addFunction(WasmConsRuntimeBuilder.buildFieldBody(1, operandOpGlobalIndex,
+						operandOperators.ids().getOrDefault(LispNames.NTHCDR, 0)));
 				// vec: SIMD block bodies (--simd only), in FUNC_VEC_BASE index order.
 				if (this.simd) {
 					for (int i = 0; i < WasmVecSimdRuntimeBuilder.FUNC_COUNT; i++) {
@@ -17061,7 +17075,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		 * @return the local the name was bound to, or {@code null}
 		 */
 		@Nullable Integer bindLocal(String name, int slot, @Nullable LispVal value) {
-			this.designatorFlow.gives(name, value, this);
+			this.designatorFlow.binds(name, value, this);
 			return this.locals.put(name, slot);
 		}
 

@@ -534,15 +534,20 @@ class WasmTreeShakerTest {
 		assertThat(mapped.length).isLessThan(read * 5 / 4);
 		assertThat(called.length).isGreaterThan(read * 3 / 2);
 		// A function the program writes out stays one through the parameters, keywords
-		// and
-		// variables it is handed on by, and what the runtime keeps to call later is one
-		// where the program gave it one: a handler, a restart, a synonym stream's reader.
+		// and variables it is handed on by, a local function's included, and what the
+		// runtime keeps to call later is one where the program gave it one: a handler, a
+		// restart, a synonym stream's reader.
 		String written = """
 				(defun by (l test &key (key #'identity)) (sort l test :key key))
 				(defun tree (f x) (if (consp x) (cons (tree f (car x)) (tree f (cdr x))) (and x (funcall f x))))
 				(defun scaled (scale) (labels ((times (x) (* x scale))) (tree #'times DATUM)))
 				(print (scaled 2))
-				(print (by (list '(2 a) '(1 b)) #'< :key #'car))
+				(print (by (coerce (list '(2 a) '(1 b)) '(vector t)) #'< :key #'car))
+				(labels ((any (f l) (and l (or (funcall f (car l)) (any f (cdr l))))))
+				  (print (any #'consp (list DATUM))))
+				(let ((twice (lambda (f x &key (key #'identity)) (funcall f (funcall f (funcall key x))))))
+				  (declare (function twice))
+				  (print (funcall twice (lambda (x) (* x 2)) 1 :key #'abs)))
 				(handler-bind ((error (lambda (c) (declare (ignore c)) (invoke-restart 'skip 0))))
 				  (print (restart-case (error "none") (skip (x) x))))
 				(loop for line = (read-line nil nil) while line do (print line))
