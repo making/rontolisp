@@ -660,12 +660,15 @@
 ;;; nil where it waited for the client, in a component the future of the client having
 ;;; taken what was written, which an application may await to write no faster than its
 ;;; client reads. Every other transport sends a response whole, so the chunks are kept
-;;; and joined; a reactor and a native executable carry nothing of RESPOND. The body
-;;; ends where the application closes the writer, or else where the delayed function
-;;; returns: no transport here goes on writing once its request was answered. An
-;;; application that unwinds with a body on its way ends it short, so its client does
-;;; not read a failure as a whole body; where the response is kept, the unwind reaches
-;;; the transport, which answers it.
+;;; and joined; a reactor and a native executable carry nothing of RESPOND.
+;;;
+;;; The delayed function has answered all it will where it returns, or, where it
+;;; answers a future, where that settles: every transport waits for it, the ones with a
+;;; thread a request on that thread. The body ends where the application closes the
+;;; writer, or else there: no transport goes on writing once its request was answered.
+;;; An application that unwinds with a body on its way ends it short, so its client
+;;; does not read a failure as a whole body; where the response is kept, the unwind
+;;; reaches the transport, which answers it.
 
 (defun rontolisp::%http-writer-refused ()
   (error "http-handler: a response delivered whole has no writer"))
@@ -695,18 +698,40 @@
      (octets (rontolisp::%http-octets-join parts total))
      (t parts))))
 
-(defun rontolisp::%http-normalize-response (res)
+(defun rontolisp::%http-normalize-whole (res)
   ;; (status headers) or (status headers body) -> (status header-alist
   ;; body-string). The two-element form is not exotic: it is what lack's
   ;; finalize-response answers for a bodyless response, so every ningle 404 has
   ;; that shape.
+  (unless (and (consp res) (integerp (car res)))
+    (error
+     "http-handler: a handler must return (status headers) or (status headers body)"))
+  (list (car res) (rontolisp::%http-response-headers-alist (car (cdr res)))
+        (rontolisp::%http-body-string (car (cdr (cdr res))))))
+
+(defun rontolisp::%http-normalize-response (res)
+  ;; What a handler answered -> (status header-alist body), on a transport that sends
+  ;; a response whole and whose caller may wait.
   ;;
   ;; A FUNCTION is Clack's DELAYED response: call it with a responder that
   ;; captures the real response. That is what lack's accesslog and session
   ;; middleware and ningle propagate whenever an inner application delayed. A
-  ;; responder handed the head alone answers the streaming WRITER; this entry is
-  ;; the one of a transport that sends a response whole.
-  (rontolisp::%http-normalize-streaming res nil))
+  ;; responder handed the head alone answers the streaming WRITER, whose chunks are
+  ;; kept. A component's %future-force takes a future alone.
+  (if (functionp res)
+      (let* ((state (rontolisp::%http-delayed-state))
+             (answer
+              (funcall res (rontolisp::%http-delayed-responder state nil))))
+        (if (rontolisp:futurep answer) (rontolisp::%future-force answer))
+        (rontolisp::%http-delayed-end state))
+      (rontolisp::%http-normalize-whole res)))
+
+(defun rontolisp::%http-delayed-state ()
+  ;; What the responder and the writer of one delayed response keep,
+  ;; ((live . sink) response . chunks): whether a written body has not ended, the
+  ;; transport's function of one chunk once the head went out through RESPOND, the
+  ;; response the responder was handed, the chunks a writer kept (the newest first).
+  (cons (cons nil nil) (cons nil nil)))
 
 (defun rontolisp::%http-delayed-shut (state failed)
   ;; A written body ends here, one on its way short where FAILED: where the
@@ -724,7 +749,7 @@
   (lambda (chunk &rest options)
     (let ((part (rontolisp::%http-writer-part chunk options))
           (body (car state))
-          (kept (car (cdr state)))
+          (kept (cdr state))
           (taken nil))
       (if (and (car body) part (> (length part) 0))
           #-(or rontolisp-reactor rontolisp-native)
@@ -740,7 +765,7 @@
 (defun rontolisp::%http-delayed-responder (state respond)
   ;; The responder a delayed response is called with.
   (lambda (r)
-    (let* ((kept (car (cdr state)))
+    (let* ((kept (cdr state))
            (streamed
             (and (null (car kept)) (consp r) (consp (cdr r))
                  (null (cdr (cdr r))))))
@@ -759,79 +784,54 @@
             (declare (ignore ignored))
             (rontolisp::%http-writer-refused))))))
 
-(defun rontolisp::%http-delayed-begin (res respond)
-  ;; Calls the delayed response RES with its responder and answers
-  ;; ((live . sink) (response . chunks) . answer): whether a written body has not
-  ;; ended, the transport's function of one chunk once the head went out through
-  ;; RESPOND, the response the responder was handed, the chunks a writer kept (the
-  ;; newest first), and what RES answered -- a future while the application goes on
-  ;; answering (%http-serve-responding). An application that leaves by an exit has
-  ;; ended its body short.
-  (let ((state (cons (cons nil nil) (cons (cons nil nil) nil))) (returned nil))
-    (unwind-protect (let ((answer
-                           (funcall res
-                                    (rontolisp::%http-delayed-responder state
-                                     respond))))
-                      (rplacd (cdr state) answer)
-                      (setq returned t))
-      (if (not returned) (rontolisp::%http-delayed-shut state t)))
-    state))
-
 (defun rontolisp::%http-delayed-end (state)
   ;; The response of a delayed function that has answered all it will. One its
-  ;; writer sent is answered with an empty body: nothing of it is left for the
-  ;; transport to write.
-  (rontolisp::%http-delayed-shut state nil)
-  (let* ((kept (car (cdr state))) (captured (car kept)))
+  ;; writer sent, its body ended, is answered with an empty body: nothing of it is
+  ;; left for the transport to write.
+  (let* ((kept (cdr state)) (captured (car kept)))
     (cond ((null captured)
            (error "http-handler: a delayed response delivered no response"))
           #-(or rontolisp-reactor rontolisp-native)
           ((cdr (car state)) (list (car captured) nil ""))
           ((cdr kept)
-           (rontolisp::%http-normalize-response
+           (rontolisp::%http-normalize-whole
             (list (car captured) (car (cdr captured))
                   (rontolisp::%http-written-body (cdr kept)))))
-          (t (rontolisp::%http-normalize-response captured)))))
-
-(defun rontolisp::%http-normalize-streaming (res respond)
-  ;; %http-normalize-response for a transport that may hand RESPOND (above).
-  (if (functionp res)
-      (rontolisp::%http-delayed-end
-       (rontolisp::%http-delayed-begin res respond))
-      (progn
-        (unless (and (consp res) (integerp (car res)))
-          (error
-           "http-handler: a handler must return (status headers) or (status headers body)"))
-        (list (car res)
-              (rontolisp::%http-response-headers-alist (car (cdr res)))
-              (rontolisp::%http-body-string (car (cdr (cdr res))))))))
+          (t (rontolisp::%http-normalize-whole captured)))))
 
 ;; The interpreter's and the JVM's own server (RontoHttpServer): a head handed alone
 ;; goes out at once through the reply of the exchange being dispatched -- taken by
 ;; that head, so the transport writes nothing of what the handler returns --, each
 ;; chunk as a write and a flush, the end as the last chunk; an unwind cuts the body
-;; (%http-server-finish's FAILED). Where no exchange is being dispatched (the
-;; Servlet war) the response is kept and sent whole.
+;; (%http-server-finish's FAILED), which only the thread dispatching the exchange can:
+;; it waits here for a function that answers a future. Where no exchange is being
+;; dispatched (the Servlet war) the response is kept and sent whole.
 #-rontolisp-wasm
 (defun rontolisp::%http-normalize-socket (res)
-  (rontolisp::%http-normalize-streaming res
-                                        (if (functionp res)
-                                            (rontolisp::%http-socket-respond
-                                             (rontolisp::%http-server-reply))
-                                            nil)))
+  (let ((reply (if (functionp res) (rontolisp::%http-server-reply) nil)))
+    (if reply
+        (let ((state (rontolisp::%http-delayed-state)))
+          (unwind-protect (progn
+                            (rontolisp::%future-force
+                             (funcall res
+                                      (rontolisp::%http-delayed-responder state
+                                       (rontolisp::%http-socket-respond
+                                        reply))))
+                            (rontolisp::%http-delayed-shut state nil))
+            (rontolisp::%http-delayed-shut state t))
+          (rontolisp::%http-delayed-end state))
+        (rontolisp::%http-normalize-response res))))
 
 #-rontolisp-wasm
 (defun rontolisp::%http-socket-respond (reply)
-  (if reply
-      (lambda (status fields)
-        (rontolisp::%http-server-head reply status fields t)
-        (lambda (chunk failed)
-          (if chunk
-              (rontolisp::%http-server-write reply
-               (if (stringp chunk) (%normalize-string chunk) chunk))
-              (rontolisp::%http-server-finish reply failed))
-          nil))
-      nil))
+  (lambda (status fields)
+    (rontolisp::%http-server-head reply status fields t)
+    (lambda (chunk failed)
+      (if chunk
+          (rontolisp::%http-server-write reply
+           (if (stringp chunk) (%normalize-string chunk) chunk))
+          (rontolisp::%http-server-finish reply failed))
+      nil)))
 
 (defun rontolisp::%http-serve-request (app raw)
   ;; The one server-side request path of a transport that sends a response
@@ -853,37 +853,35 @@
 (rontolisp:async-defun rontolisp::%http-serve-responding (app raw respond)
   ;; The one server-side request path -- and the ONE asynchronous frame on it.
   ;; RESPOND is the transport's way to send a head ahead of its body, nil where
-  ;; it sends a response whole (%http-normalize-streaming).
+  ;; it sends a response whole.
   ;; The application's result is awaited, so a plain defun and a
   ;; rontolisp:async-defun both work as handlers (await passes a non-future
   ;; straight through); the rest of the normalization is synchronous, and only
   ;; a STREAM response body (a proxied fetch) costs a second await.
-  ;; A DELAYED response's function may answer a future: the application then goes
-  ;; on answering after the function returned -- on a task of the host's that is
-  ;; suspended meanwhile -- and its response is whole, its written body ended,
-  ;; where that future settles.
+  ;; A DELAYED response's function that answers a future goes on answering on a task
+  ;; of the host's that is suspended meanwhile.
   ;; Every await is the direct init of a let binding: the --component backend
   ;; rejects an await in any other position.
   (let* ((env (rontolisp::%http-make-env raw))
          (result (rontolisp:await (funcall app env)))
-         (delayed
-          (if (functionp result)
-              (rontolisp::%http-delayed-begin result respond)
-              nil))
-         ;; a body still open ends whole where the future settles, short where its
-         ;; await unwinds
+         (state (rontolisp::%http-delayed-state))
+         ;; a body still open ends whole where the function has answered all it will,
+         ;; short where it unwinds
          (waited
           (unwind-protect (let* ((settled
                                   (rontolisp:await
-                                   (if delayed (cdr (cdr delayed)) nil))))
-                            (if delayed
-                                (rontolisp::%http-delayed-shut delayed nil))
+                                   (if (functionp result)
+                                       (funcall result
+                                        (rontolisp::%http-delayed-responder
+                                         state respond))
+                                       nil))))
+                            (rontolisp::%http-delayed-shut state nil)
                             settled)
-            (if delayed (rontolisp::%http-delayed-shut delayed t))))
+            (rontolisp::%http-delayed-shut state t)))
          (triple
-          (if delayed
-              (rontolisp::%http-delayed-end delayed)
-              (rontolisp::%http-normalize-streaming result respond)))
+          (if (functionp result)
+              (rontolisp::%http-delayed-end state)
+              (rontolisp::%http-normalize-whole result)))
          (body (car (cdr (cdr triple)))))
     (declare (ignorable waited))
     (if (rontolisp:streamp body)

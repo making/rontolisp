@@ -170,15 +170,17 @@ program BEFORE `HttpLibrary` rewrites the directive away. The reactor decides at
   component), which is why the mode is compile-time.
 
 ## Response contract
-`(status headers [body])`, normalized by ONE function `%http-normalize-response` (the
-interpreter mirrors it arm for arm).
+`(status headers [body])`, normalized by ONE function `%http-normalize-whole` (the
+interpreter mirrors it arm for arm; `%http-normalize-response` takes the delayed form too).
 - A non-integer status SIGNALS (no implicit 200). A ningle 404 is `(404 () (NIL))`.
 - `headers`: keyword plist, or a dotted alist so a fetch result's `:headers` passes through;
   `content-length`/`transfer-encoding` dropped (the transport frames).
 - `body`: a LIST of strings, nil, an `(unsigned-byte 8)` vector, or a stream (drained to one
   octet vector or one string; mixed is refused). A NIL element is `""`. **A BARE STRING
   SIGNALS.** A PATHNAME body (`lack/app/file`) is refused.
-- A FUNCTION response is Clack's DELAYED form (next section).
+- A FUNCTION response is Clack's DELAYED form (next section). A function handed to its
+  responder is refused, as Clack's handlers refuse it (they destructure a list): what it
+  answered was awaited nowhere on a component.
 - Migration hazard: the response side fails loudly, the request side SILENTLY —
   `(getf env :method)` just returns nil in a half-migrated handler.
 - Tests: ci-spec `http-response-normalizer`; round trips by `HttpHandlerTest`/
@@ -189,12 +191,29 @@ interpreter mirrors it arm for arm).
 **A responder handed `(status headers)` answers a writer `(chunk &key start end close)`; the
 component and the JDK transports (interpreter, JVM) send each chunk as it is written; `--native`,
 the war and the reactor keep the chunks and send the response whole.**
-- ONE implementation, `%http-normalize-streaming` (interpreter mirror `writeClackChunk`). The
-  body ends at `:close t`, else where the delayed function returns or unwinds: no transport
-  writes after its request was answered, so a writer kept for later (SSE from another thread)
-  is not served. A write after the close is dropped where chunks are kept too (it was kept,
-  `written!late`, on every leg running the Lisp normalizer without a sink; ci-spec
-  `http-response-normalizer`).
+- ONE responder and writer (`%http-delayed-responder`; interpreter mirror
+  `normalizeClackResponse`, `writeClackChunk`), called from one place for each way a transport
+  waits: `%http-normalize-response` (the response whole: a war, a reactor),
+  `%http-normalize-socket` (the JDK transports), `%http-serve-responding` (a component),
+  `%http-serve-exchange` (`--native`).
+- **The delayed function has answered all it will where it returns, or where the future it
+  answers settles, and every transport waits for that.** The body ends there or at `:close t`: no
+  transport writes after its request was answered, so a writer kept for later (SSE from another
+  thread) is served while that future is pending. A write after the close is dropped where chunks
+  are kept too (ci-spec `http-response-normalizer`).
+  - The JDK transports wait on the thread dispatching the exchange, the only one that can cut a
+    body; a component and `--native` (`%http-serve-later`) suspend; a reactor's futures are settled,
+    and forcing one is what re-signals its failure.
+  - **Trap**: `%future-force` of a value that is no future, a plain delayed function's, is a `cast
+    failure` in a component with a scheduler and passes everywhere else: ask `futurep` first. Only
+    the component leg of ci-spec `http-response-normalizer` shows it.
+  - What the wait is for, measured without it (2026-12-23, wasmtime 51.0.0, JDK 25.0.5.1; an
+    `async-lambda` writing `0;` `1;` `2;` with a `wait-for` after each): interpreter, JVM and war
+    `0;` as a whole body, a failure after the wait the same and logged nowhere, a responder called
+    after it a 500 `delivered no response`; a reactor's failed function 200 with the chunks before
+    the failure.
+  - `unwind-protect`, not a re-signalling `handler-case`: that made every served JVM program carry
+    `RontoSignal.class` (`JvmHttpHandlerTravellingRuntimeTest`).
 - **The JDK transports**: the JVM's `handle(Request)` calls `%http-normalize-socket`, whose
   RESPOND is the reply of the exchange being dispatched (`%http-server-reply`, not taken; nil
   under a war, which keeps the chunks): the head is `%http-server-head .. t`, which takes the
@@ -207,38 +226,44 @@ the war and the reactor keep the chunks and send the response whole.**
   served class 65,332 -> 66,700 B, a Ring `run-server` class 217,158 -> 218,101 B, no class
   added to the travelling set. Pins: `HttpHandlerTest#directiveSupportsTheDelayedResponse`,
   `HttpHandlerJvmTest#compiledDirectiveSupportsTheDelayedResponse` (`/stream`: the client
-  asks `/seen` once it read the first chunk; `/cut`: an `IOException`, never a whole body).
-- **A delayed function may answer a future** where the transport awaits (the component,
-  `--native` via `%http-serve-later`), so the application goes on answering after its function
-  returned (`.kb/java-frontend.md`, "The host's events give the turns under a component"). The
-  await sits in an `unwind-protect`: a re-signalling `handler-case` made every served JVM
-  program carry `RontoSignal.class` (`JvmHttpHandlerTravellingRuntimeTest`).
+  asks `/seen` once it read the first chunk; `/cut`: an `IOException`, never a whole body;
+  `/waiting`, `/waiting-cut`, `/waiting-boom`: the same of a function that waits).
 - **An unwind ends a body on its way short** (`%http-delayed-shut`): the component writes the
   trailers `(:error :internal-error)` and `wasmtime serve` 51.0.0 closes with no last chunk
   (`.kb/java-frontend.md`, "A handler that throws after a chunked head"), so a client never
-  reads a failure as a whole body. Where chunks are kept the unwind reaches the 500. Pins:
+  reads a failure as a whole body. Where chunks are kept the unwind reaches the 500. The report
+  is on standard error on every transport, the failure of a function whose body it had closed too
+  (that body stays whole). Pins:
   `WasmLispCompilerIntegrationTest#httpHandlerServesUnderWasmtimeServe` (`/cut`: curl 18 or 52,
-  never 0), `java-http-server-spec.yaml` `a-handler-that-throws-after-the-head`.
+  never 0; `/waiting-cut`; their reports), `HttpHandlerJvmTest`'s `--native` one, `WarE2eTest`
+  (`/delayed`), `java-http-server-spec.yaml` `a-handler-that-throws-after-the-head`.
 - A kept body mixing strings and octets is refused (the octet join needs no encoder, which a
   default-mode program does not carry).
 - **The component streams**: the head goes by `task.return` from INSIDE the handler, each
   chunk by `-write-behind` (`.kb/wasi-component.md`, "A wait in a wrapper holds the instance"),
   whatever task calls the writer: what the client has yet to take comes to the set of the
-  response's own task (`-write-place`, asked where the responder is called), which awaits the
+  response's own task (`-write-place`, asked where that starts), which awaits the
   body's end (`%http-write-body`). So another request of the instance may write and close, its
   own task over before the client has read. Measured (wasmtime 49 and 51.0.0): a handler that wrote
   a chunk and asked an origin whether the client had read it was told yes
   (`java-http-server-spec.yaml` `/stream`), as the Java subset's taken exchange and Clack's
   writer on the interpreter and the JVM are ("An exchange the application takes" below);
   `--native` answers no.
+- **A head is sent only on the response's own task**, which its place tells (`%serve-handle`): one
+  another request's handler hands to a held responder stays, and the response goes out whole.
+  `task.return` answers the CURRENT task: the held response went to the other request's client and
+  the instance trapped, `called more than once` (measured 2026-12-24, wasmtime 51.0.0; the JDK
+  transports answer each its own). +89 to +105 raw / -1 to +38 gzip of a component, Spring's at
+  `closed` -29 to +46 raw. Pin:
+  `WasmLispCompilerIntegrationTest#httpHandlerServesUnderWasmtimeServe` (`/held`, `/tell`).
 - **The writer answers what the transport's function does of the chunk**, a contract Clack does
   not have (decided 2026-12-23): in a component the future of the client having taken all that
   was written, so a function that answers a future (`async-lambda`) may await it and write no
   faster than its client reads, holding neither the instance nor memory; nil on the JDK legs,
   whose write blocks a thread of its own, and where chunks are kept, which `await` passes on.
   +5 raw / +26 gzip of a component.
-- **A delayed response's state is conses, `((live . sink) (response . chunks) . answer)`, not a
-  vector** (`%http-delayed-begin`): an `aref` of a value of no known type is some 100 bytes inline
+- **A delayed response's state is conses, `((live . sink) response . chunks)`, not a
+  vector** (`%http-delayed-state`): an `aref` of a value of no known type is some 100 bytes inline
   at the default level, a `car` 20, and a `reverse` of the kept chunks was 450 (the loop that
   counts them turns them). `examples/net/http-handler.lisp` as a component 133,135 / 42,291 ->
   128,512 / 41,436 raw / gzip -9 (2026-12-23). With the writer's queue over it, before -> after
@@ -248,6 +273,15 @@ the war and the reactor keep the chunks and send the response whole.**
   -1,476 / -204, `spring-boot-rest-client`'s -1,475 / -485; the two Boot components come out of the
   pack +4,675 / +4,862 and +723 / -261, the first having gone into it 5.7 KB smaller (its search:
   [optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "The initial memory, packed").
+- **The call of the delayed function sits in the `unwind-protect` of its await**, so one protects
+  both, and none is where nothing can be cut (a reactor, `--native`, a war). Against one around
+  the call and one around the await, same corpus (2026-12-24): components -222 to -324 raw / -21 to
+  -144 gzip, the directive's served class 62,963 -> 63,023 B. A Worker goes into the pack 162 B
+  smaller and comes out -3 to -618; the pack's search left eight larger, the code of each smaller:
+  `httpbin-ningle` +918 / +902 at `closed` and +234 at `size`, `httpbin-tiny-routes` +67, with the
+  full library +283, `hello-clack` +1 and at `size` +78, `httpbin-clack` +86 at `size`,
+  `spring-boot-rest-client` +1,318 / +867. `rest-controller` -399 / -181 and its Worker -147 / -55;
+  `spring-boot-webmvc` -4,376 / -4,613 and -2,627 / -3,218, the other one's component -725 / -670.
 - **A reactor and a native executable carry no sink** (`#-(or rontolisp-reactor
   rontolisp-native)` in the writer, the responder, the shut and the end). A Worker streaming
   through the writer 91,426 / 39,172 -> 91,194 / 39,081, one of Java's `HttpExchange` 166,693 /
