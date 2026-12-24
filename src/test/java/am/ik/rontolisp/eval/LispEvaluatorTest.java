@@ -4637,6 +4637,11 @@ class LispEvaluatorTest {
 			.isEqualTo("(1 2 3 5 8)");
 		assertThat(eval("(loop with (x y) = '(10 20) repeat 1 collect (+ x y))").print()).isEqualTo("(30)");
 		assertThat(eval("(loop for (x) on '(1 2 3) collect x)").print()).isEqualTo("(1 2 3)");
+		assertThat(eval("(loop for (a (b)) across #((1 (2)) (3 (4))) collect (list a b))").print())
+			.isEqualTo("((1 2) (3 4))");
+		assertThatThrownBy(() -> eval("(loop for (a) being the symbols of :cl-user return a)"))
+			.isInstanceOf(LispEvalException.class)
+			.hasMessageContaining("does not support destructuring");
 	}
 
 	@Test
@@ -7032,8 +7037,7 @@ class LispEvaluatorTest {
 		// '#:reporter) package) ...)): a class named by a runtime-interned symbol
 		// resolves whether or not its package exports it -- the interpreter registry
 		// folds the single-colon and double-colon spellings alike
-		// (ClosRegistry.normalize), which is what the compile paths' designator
-		// dispatches were widened to match
+		// (ClosRegistry.normalize), as a compiled intern does
 		// (JvmLispCompilerTest#compileRuntimeClassDesignatorResolvesAnInternedNonExportedName).
 		LispVal result = evalMulti("""
 				(defpackage :rcd-pkg (:use :cl))
@@ -9271,6 +9275,12 @@ class LispEvaluatorTest {
 	void evalDestructuringBindBindsWholeAndRejectsEnvironment() {
 		// &whole binds the whole source list (first element of the pattern, per CL).
 		assertThat(eval("(destructuring-bind (&whole w a b) '(1 2) (list w a b))").print()).isEqualTo("((1 2) 1 2)");
+		// A pattern stands there too, and in a macro lambda list, where a default form
+		// reads the parameter.
+		assertThat(eval("(destructuring-bind (&whole (a . b) c . d) '(1 . 2) (list a b c d))").print())
+			.isEqualTo("(1 2 1 2)");
+		assertThat(eval("(macrolet ((m (&whole (n a) b &optional (c a)) `'(,n ,a ,b ,c))) (m 1))").print())
+			.isEqualTo("(M 1 1 1)");
 		// &environment stays unsupported: there is no environment object to bind.
 		assertThatThrownBy(() -> eval("(destructuring-bind (a &environment e) '(1) a)"))
 			.hasMessageContaining("Unsupported lambda-list keyword");
@@ -14431,6 +14441,11 @@ class LispEvaluatorTest {
 
 	@Test
 	void withSimpleRestartReturnsNilAndT() {
+		// A restart named nil is an anonymous one.
+		assertThat(
+				eval("(multiple-value-list (with-simple-restart (nil \"\") (invoke-restart (car (compute-restarts)))))")
+					.print())
+			.isEqualTo("(NIL T)");
 		assertThat(eval("""
 				(let ((k 0))
 				  (handler-bind ((error (lambda (c) (invoke-restart 'skip))))
@@ -17068,7 +17083,7 @@ class LispEvaluatorTest {
 				(my-whole-mac 7)
 				""").print()).isEqualTo("((MY-WHOLE-MAC 7) 7)");
 		assertThatThrownBy(() -> evalMulti("(defmacro my-mac (&whole) 1)")).isInstanceOf(LispEvalException.class)
-			.hasMessageContaining("&WHOLE must be followed by exactly one parameter symbol");
+			.hasMessageContaining("&WHOLE must be followed by a parameter symbol or a pattern");
 		// &environment is accepted (lite): the parameter binds to nil, so threading it
 		// into constantp/get-setf-expansion works.
 		assertThat(evalMulti("""
@@ -23373,6 +23388,7 @@ class LispEvaluatorTest {
 		// adjust-array with :displaced-to on an :adjustable SOURCE turns the source
 		// into the displaced view IN PLACE (eq), like any other adjustable adjustment --
 		// matching the three compile paths, pinned by the ci-spec cross-backend twins.
+		// Another rank than the array's is refused.
 		assertThat(evalMulti("""
 				(setq a0 (make-array 7 :initial-contents (list 1 2 3 4 5 6 7)))
 				(setq a1 (make-array 5 :adjustable t :initial-contents (list 'a 'b 'c 'd 'e)))
@@ -23385,8 +23401,9 @@ class LispEvaluatorTest {
 				(setq tg (make-array 4 :element-type 'character :initial-contents "wxyz"))
 				(setq ss (adjust-array s 2 :displaced-to tg))
 				(list (eq s ss) ss (stringp ss) (array-dimensions s) (adjustable-array-p s)
-				      (multiple-value-list (array-displacement s)))
-				""").print()).isEqualTo("(T \"wx\" T (2) T (\"wxyz\" 0))");
+				      (multiple-value-list (array-displacement s))
+				      (handler-case (adjust-array s '(1 2) :displaced-to tg) (error () :refused)))
+				""").print()).isEqualTo("(T \"wx\" T (2) T (\"wxyz\" 0) :REFUSED)");
 	}
 
 	@Test
@@ -23758,9 +23775,8 @@ class LispEvaluatorTest {
 
 	@Test
 	void displacedStringViewAliasesTheTargetString() {
-		// The TARGET decides the shape: displacing onto a string answers a STRING view,
-		// not a bare array view, so it is stringp, prints as a string and writes through
-		// to the target's buffer.
+		// Displacing onto a string answers a STRING view, not a bare array view, so it is
+		// stringp, prints as a string and writes through to the target's buffer.
 		assertThat(evalMulti("""
 				(setq s (copy-seq "abcdef"))
 				(setq v (make-array 3 :element-type 'character :displaced-to s
@@ -23783,6 +23799,16 @@ class LispEvaluatorTest {
 				(multiple-value-bind (tgt off) (array-displacement w)
 				  (list w v s (eq tgt v) off))
 				""").print()).isEqualTo("(\"Ze\" \"bcZe\" \"abcZef\" T 2)");
+		// Of a rank other than 1 the view is the array it says it is, which stores
+		// characters only, and a rank-1 view of that one is a string again.
+		assertThat(evalMulti("""
+				(setq s (copy-seq "abcdef"))
+				(setq a (make-array '(2 2) :element-type 'character :displaced-to s :displaced-index-offset 1))
+				(setq r (make-array 2 :element-type 'character :displaced-to a :displaced-index-offset 1))
+				(setf (aref a 0 1) #\\- (char r 1) #\\+)
+				(list (stringp a) (vectorp a) a (stringp r) r s (eq (array-displacement r) a)
+				      (handler-case (setf (aref a 0 0) 1) (type-error (c) (type-error-datum c))))
+				""").print()).isEqualTo("(NIL NIL #2A((#\\b #\\-) (#\\+ #\\e)) T \"-+\" \"ab-+ef\" T 1)");
 	}
 
 	@Test
@@ -26020,6 +26046,11 @@ class LispEvaluatorTest {
 				(handler-case (boom)
 				  (rontolisp:wit-error (e) (rontolisp:wit-error-payload e)))
 				""").print()).isEqualTo("(:OTHER \"no store\")");
+		// Named by the signal alone, a cerror's here: no clause loads the class first.
+		assertThat(evalMulti("""
+				(defun boom () (cerror "Go on." 'rontolisp:wit-error :payload :none))
+				(handler-case (boom) (error (e) (type-of e)))
+				""").print()).isEqualTo("RONTOLISP:WIT-ERROR");
 	}
 
 	// --- the reader's upcase premise ---

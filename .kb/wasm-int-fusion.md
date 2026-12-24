@@ -61,6 +61,11 @@ count) is made opaque. This backend's own:
   registered: an invalid module (`expected i64, found eqref`) on wasm, "leaf not registered" on
   the JVM. Pinned by the `read-again` lines of both backends'
   `fusedIntegerExpressionTreesMatchTheGenericPath`.
+- **A raw local's reads share one snapshot only where nothing in the site assigns it**
+  (`Site.assignedNames`, both backends, through `compiler.AssignedVariables`: every modify form,
+  not `setq`/`setf` alone). `(+ i (incf i) i)` read the first `i` three times on wasm and the
+  JVM. Pinned by `testsupport/DeclaredIntegerProgram`'s `stepped` (an `incf`, a `rotatef` and a
+  `decf` between two reads; the JVM, P1 and the component).
 - **A settled defun tail is still a substitutable body.** Any multiple-value operator settles
   every defun tail (`LispMacroExpander.settleDefunTails`, [multiple-values.md](multiple-values.md)),
   wrapping it in a `%mv-spill` clear; `inlinableBody` reads through
@@ -170,7 +175,9 @@ guest profiler too; the function's machine code and the CPU time are not.
 - **Found 2026-12-24** (wasmtime 51, Xeon E5-2697A v4): ironclad's `update-sha256-block` stores
   its eight registers through `(setf (sha256-regs-a regs) ..)`, whose expansion asked `stringp`
   of the vector around the store. The 64 rounds stood 16 times in the function (the round's one
-  `shl $0x1a` 1,000 times in 361 KB of machine code), eight of them on the path taken.
+  `shl $0x1a` 1,000 times in 361 KB of machine code), eight of them on the path taken. Single-armed:
+  51 KB, 16,384 blocks 150 -> 55 ms of CPU, a PBKDF2 derivation of 4096 rounds 255 -> 130
+  (alternating runs, load about 30).
 - **The stores are single-armed where a declaration pins the vector**: `nonStringArefStore`
   (both backends) writes the `%aset` of `(setf (aref v i) x)`, of a `(:type (vector ..))`
   struct accessor's place (`LispMacroExpander.typedVectorSlotPlace`) and of each pair of a
@@ -471,8 +478,10 @@ least N that completes) the deterministic one. **A sampler
 that does not**: a
 `ptrace` PC + frame-pointer sampler named through `wasmtime run --profile=perfmap`; per-instruction
 samples go beside binutils' `objdump -d` of the `.cwasm` (`wasmtime objdump` stops at a
-function's first `br_table` jump table). No `perf` needed. Findings: `.kb/starlark-frontend.md`,
-"Where the time is".
+function's first `br_table` jump table). No `perf` needed. A precompiled `.cwasm` names its
+functions by its own symbols (`nm -n`: `wasm[2]::function[N]`, the core module's index, imports
+included), so a sampled `rip` in its mapping needs no perf map. Findings:
+`.kb/starlark-frontend.md`, "Where the time is"; "A value first used in two arms" above.
 
 ## Tests
 

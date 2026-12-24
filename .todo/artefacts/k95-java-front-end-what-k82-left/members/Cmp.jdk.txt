@@ -1,0 +1,12 @@
+0 -1 -1 -2 -3 -3 -1 -1 -2 -1 -1 1 0 -1 -1 -2 -2 31 -136 -55260 -65438 -25 1 1 0 1 1 1 32 -135 -55259 -65437 -24 2 1 -1 0 -1 -1 31 -136 -55260 -65438 -25 3 2 -1 1 0 -1 31 -136 -55260 -65438 -25 3 2 -1 1 1 0 31 -136 -55260 -65438 -25 1 -31 -32 -31 -31 -31 0 -167 -55291 -65469 -56 1 136 135 136 136 136 167 0 -55124 -65302 111 2 55260 55259 55260 55260 55260 55291 55124 0 -10178 55235 1 65438 65437 65438 65438 65438 65469 65302 10178 0 65413 1 25 24 25 25 25 56 -111 -55235 -65413 0 
+own own: compareTo = 42
+own same: = 0
+own shorter: compareTo = 42
+own string: length charAt0 charAt1 charAt2 = -1
+string own: length charAt0 charAt1 charAt2 = -1
+string string: = -1
+builder builder: = 1
+null first: = NullPointerException
+null second: = NullPointerException
+null both: = NullPointerException
+null own: = NullPointerException

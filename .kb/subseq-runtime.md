@@ -58,7 +58,7 @@ through to a general vector on the two compilers until 2026-09-06 (`.todo/719`),
   a buckets-backed end leaving its meta MARKER word -- then one dispatch: the key's type
   for the packed families (a farray's width is its data type, under `--simd` the vblock's
   kind word), the marker for the remembered widths (arms gated on `Ctx.typedArrayCodes`
-  like `emitRememberedElementType`'s), the general vector last.
+  like `emitStorageElementType`'s), the general vector last.
 - A character element type is the general vector on every backend: a rank-1 character
   array is a string and `subseq`'s `stringp` arm answers for it before `%array-alike`.
 - Pins: `JvmLispCompilerTest` / `WasmLispCompilerIntegrationTest`

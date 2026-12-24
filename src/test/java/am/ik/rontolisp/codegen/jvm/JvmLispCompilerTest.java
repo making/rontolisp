@@ -376,13 +376,10 @@ class JvmLispCompilerTest {
 	@Test
 	void compileRuntimeClassDesignatorResolvesAnInternedNonExportedName() throws Exception {
 		// rove's make-reporter is (make-instance (intern (format nil "~A-~A" style
-		// '#:reporter) package) ...): the compile paths have no package registry at run
-		// time, so intern always builds the single-colon EXTERNAL spelling
-		// (RCD-PKG:SPEC-REP) while the class is registered as RCD-PKG::SPEC-REP. Every
-		// generated designator dispatch matches both spellings, so the class need not be
+		// '#:reporter) package) ...): the interned name is the class's own symbol, which
+		// every generated designator dispatch compares with, so the class need not be
 		// exported for make-instance / find-class / typep / subtypep / the
-		// condition-class arm of error to resolve it -- the interpreter's registry folds
-		// the same two spellings (ClosRegistry.normalize).
+		// condition-class arm of error to resolve it.
 		assertThat(compileAndRun("""
 				(defpackage :rcd-pkg (:use :cl))
 				(in-package :rcd-pkg)
@@ -13853,7 +13850,7 @@ class JvmLispCompilerTest {
 		// adjust-array with :displaced-to on an :adjustable SOURCE turns the source
 		// into the displaced view IN PLACE (eq), like any other adjustable adjustment,
 		// matching the interpreter and SBCL -- a NON-adjustable source still answers a
-		// FRESH displaced array.
+		// FRESH displaced array. Another rank than the array's is refused.
 		assertThat(compileAndRun("""
 				(defparameter *a0* (make-array 7 :initial-contents (list 1 2 3 4 5 6 7)))
 				(defparameter *a1* (make-array 5 :adjustable t :initial-contents (list 'a 'b 'c 'd 'e)))
@@ -13867,9 +13864,11 @@ class JvmLispCompilerTest {
 				(print (list (eq *s* *ss*) *ss* (stringp *ss*) (array-dimensions *s*)
 				             (adjustable-array-p *s*)
 				             (multiple-value-list (array-displacement *s*))))
+				(print (handler-case (adjust-array *s* '(1 2) :displaced-to *tg*) (error () :refused)))
 				""")).isEqualTo("""
 				(T #(1 2 3 4) (4) T (#(1 2 3 4 5 6 7) 0))
-				(T "wx" T (2) T ("wxyz" 0))""");
+				(T "wx" T (2) T ("wxyz" 0))
+				:REFUSED""");
 	}
 
 	@Test
@@ -13954,7 +13953,8 @@ class JvmLispCompilerTest {
 	void compileDisplacedStringView() throws Exception {
 		// Displacing onto a STRING answers a string VIEW, not a bare array view: it is
 		// stringp, prints and measures as a string, and aliases the target's characters
-		// in both directions -- including a view of a view.
+		// in both directions -- including a view of a view. Of a rank other than 1 it is
+		// the array it says it is, and a rank-1 view of that one a string again.
 		assertThat(compileAndRun("""
 				(defparameter *s* (make-string 6 :initial-element #\\a))
 				(dotimes (i 6) (setf (char *s* i) (char "abcdef" i)))
@@ -13971,12 +13971,19 @@ class JvmLispCompilerTest {
 				                                :displaced-index-offset 1))
 				(setf (char *w* 1) #\\Q)
 				(print (list *w* *v* *s*))
+				(let* ((a (make-array '(2 2) :element-type 'character :displaced-to *s*
+				                             :displaced-index-offset 1))
+				       (r (make-array 2 :element-type 'character :displaced-to a
+				                        :displaced-index-offset 1)))
+				  (setf (aref a 0 1) #\\- (char r 1) #\\+)
+				  (print (list (stringp a) (vectorp a) a (stringp r) r *s*)))
 				""")).isEqualTo("""
 				(T 3 "bcd" #\\b "cd")
 				("Xcd" "aXcdef")
 				("XcY" "aXcYef" T)
 				(T 1)
-				("cQ" "XcQ" "aXcQef")""");
+				("cQ" "XcQ" "aXcQef")
+				(NIL NIL #2A((#\\X #\\-) (#\\+ #\\e)) T "-+" "aX-+ef")""");
 	}
 
 	@Test

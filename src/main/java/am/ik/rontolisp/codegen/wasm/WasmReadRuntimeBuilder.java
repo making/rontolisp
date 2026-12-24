@@ -120,7 +120,8 @@ final class WasmReadRuntimeBuilder {
 	 * token asks where the program can read under a package other than the pristine
 	 * {@code cl-user} ({@code LispMacroExpander.injectReadHome}), or -1
 	 * @param ownSpelling whether a symbol token is interned by {@code _intern_sym}, which
-	 * reads one colon as an internal function's two, as {@code %read-home} does itself
+	 * answers a name for its other number of colons too, as {@code %read-home} does
+	 * itself
 	 * @param featureGuards whether a {@code #+}/{@code #-} guard is recorded
 	 * ({@link ReadFailure#FEATURE_GUARD}) for the call site to hand to the prelude
 	 * scanner rather than refused: the program defines {@code %read-guarded}

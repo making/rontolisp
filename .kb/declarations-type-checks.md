@@ -105,7 +105,11 @@ Four sources (`WasmArrayCompiler.arrayKindOfExpr`):
    `make-array`, a `make-array` with NO `:element-type` (`GENERAL`, not with `:displaced-to`), a
    slot-typed accessor call, a kinded outer variable -- only while the body never reassigns the
    name. Without it `(setf (aref v i) x)` on a `make-array`-bound `v` asked `stringp` per store
-   (11% of a Starlark `list(range(n))`).
+   (11% of a Starlark `list(range(n))`). **Every modify form assigns**
+   (`compiler.AssignedVariables.collect`: `rotatef`, `shiftf`, `(setf (values ..))`, not
+   `setq`/`setf` alone), or the cast stays on a variable handed another array and a correct
+   program traps; pin `swap-made` in
+   `WasmLispCompilerIntegrationTest.declaredArrayTypesEmitSingleArmAccessorsWithoutChangingResults`.
 3. A `defstruct` slot `:type` read through its accessor (`ClosRegistry.registerStructSlotType`, a
    side table; `LispLayout` stays type-free). Trusted only while the accessor's generated body is
    the ONE definition the call can reach: off under `--dynamic` and for a name defined more than
@@ -148,6 +152,39 @@ Four sources (`WasmArrayCompiler.arrayKindOfExpr`):
   accessor.
 - Emission at EVERY optimize level, in the generic (array, index, value) order; a false declaration
   may observe index/value side effects before the cast traps -- inside UB.
+- **A parameter pinned to a packed kind is cast once** (`WasmPackedViews`, the speed levels): a
+  required parameter a declaration pins to a simple array of `(unsigned-byte 8|16|32)`, not nil's
+  stand-in, an ordinary local the body never assigns (`AssignedVariables.assigns`: a
+  store through `aref` or a struct accessor is no assignment of it) and accesses twice, an access
+  in a loop counted twice, is cast where the function starts into a `(ref null T)` local of a
+  run of its own (`Ctx.packedViews`, by the parameter's slot, so a binding that shadows the name
+  has none). `WasmPackedViews.push` writes that local at every site of the kind where it wrote
+  `local.get; ref.cast`, and `evalArray` hands a site the parameter's own slot. **Why**: the
+  engine tests an `eqref` local's type at each cast and merges none (twelve instructions, four
+  loads), and a site in a module that reports bounds casts twice. **A false declaration traps
+  at the entry** where it trapped at the first access; nil passes the cast (`ref.cast (ref null
+  T)`) and is answered where it is read, as before (a library's unread nil). Measured
+  2026-12-24 (wasmtime 51): ironclad PBKDF2, 40 derivations of 4096 rounds, 5.68 -> 4.12 s of
+  CPU at the median, 4.69 -> 3.29 at the best (alternating, load 43-57); `update-sha256-block`
+  20,630 -> 20,101 B (190 fewer casts), a module of `xor-into` alone +11 B (three vectors read
+  once each in a loop: three casts and a run of locals for six casts fewer). Left as they were:
+  a `let` binding, a struct slot's accessor (`(sha256-block state)`), a constant's table (a
+  `ref.test` and a cast a round of `update-sha256-block`), the size level. Pins:
+  `WasmLispCompilerIntegrationTest.declaredArrayTypesEmitSingleArmAccessorsWithoutChangingResults`
+  (an unread general vector traps at the entry and answers at size; nil unread answers; a
+  lambda's parameter of the name has no view).
+- **A declared dimension bounds a subscript its range proves below it** (`Pin.length`, the one
+  dimension `(simple-array element (n))` spells; not of nil's stand-in): a fused direct read
+  (`ArefLeaf.length`, a constant's own length as before) and a raw-subscript store of a packed
+  vector then make no comparison of their own, in a module that reports bounds too. A vector
+  shorter than its declaration says is a false declaration, trapped by the engine's check where
+  the report stood. Every level. Measured 2026-12-24 (wasmtime 51): the ironclad component
+  1,049,797 -> 1,042,309 B (gzip 239,426 -> 238,400), `update-sha256-block` 20,101 -> 17,677,
+  `sha256-expand-block` 376 -> 254 (its store keeps the comparison: a counted variable's range
+  holds the value it leaves the loop with); no function grew; 20,000 message schedules 98.9 ->
+  69.8 M fuel; a PBKDF2 derivation's CPU time within the noise of a machine at load 68-94. Pins:
+  `WasmLispCompilerIntegrationTest.declaredArrayTypesEmitSingleArmAccessorsWithoutChangingResults`
+  (the budget; a vector of two declared four traps).
 - **`(simple-array double-float dims)` with the rank spelled** is read beside the pins
   (`DeclaredArrayTypes.doubleArrayRank`, any rank): the variable is unpacked once where the
   declaration holds and its element accesses are raw f64 ([wasm-unboxed-locals.md](wasm-unboxed-locals.md),

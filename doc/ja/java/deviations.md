@@ -13,7 +13,8 @@
 文字列の連結、コード単位を追加した `StringBuilder` の `toString`）、上位サロゲートの直後の
 下位サロゲートは 2 つが表す 1 文字になり、元の文字列に戻ります。`StringBuilder` は 1 つずつ
 追加されたコード単位をそのまま保持するので、ペアの 2 つを 1 つずつ追加すると、`length` と
-`charAt` は 2 つと数えます。`toUpperCase` と `toLowerCase` は 1 文字を 1 文字に変えます。
+`charAt` は 2 つと数えます。`codePointAt` と `codePointBefore` は、隣り合う 2 つの片割れを
+1 文字として読みます。`toUpperCase` と `toLowerCase` は 1 文字を 1 文字に変えます。
 `"ß".toUpperCase()` は `ß` です（JDK は `SS` を返します）。相手のないサロゲートは UTF-8 でも
 標準出力でも `?` になり、続けて出力したペアの 2 つは 2 つが表す文字になります。ここまでは JDK と
 同じです。片割れが現れうるかどうかは、プログラムのソースから判断します。片割れが、計算した
@@ -198,12 +199,6 @@ java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 2 [in
 `ClassCastException` のメッセージは 2 つのクラスを示し、JDK が加えるモジュールとクラス
 ローダーの説明を含みません。スタックオーバーフローは、プログラムが捕捉できる `StackOverflowError` になりません。
 
-**テキストの引数に渡した `null` を拒否しないメンバーがあります。** JDK では、次のどれも
-`NullPointerException` になります。`contains`、`replace`、`String.join` の区切り、
-`new StringBuilder(CharSequence)` は `null` という文字列として扱います。`startsWith` と `endsWith` は
-`false` を返します。`indexOf`、`lastIndexOf`、`new String(String)`、`new StringBuilder(String)`、
-`StringBuilder.replace` は空の文字列として扱います。
-
 **捕捉されなかった例外は、スタックトレースなしで報告されます。** 標準エラー出力には、JDK が
 書く内容からフレームの行を除いたものを書きます。`Exception in thread "main"` と例外の
 `toString()`、続いてその例外が抑制した例外と原因です。そのあと終了ステータス 1 で終了します。
@@ -293,12 +288,13 @@ rontolisp が割り当てる識別番号と、`Name@` にその番号の 16 進�
 **ライブラリのコンパレータに渡る組は JDK と異なることがあります。** プログラム自身のソースに、表示や
 計数や代入をするコンパレータ、または順序にならない答えを返すコンパレータ（`a > b ? 1 : -1`、
 `(int) (a - b)`）があれば、すべてのソートと `TreeMap` と `TreeSet` が JDK と同じ組を同じ順に比べ、
-ソートは JDK が拒むものを拒みます（`Comparison method violates its general contract!`）。それ以外の
+ソートは JDK が拒むものを拒みます（`Comparison method violates its general contract!`）。プログラムが
+`Comparator.comparing` などに渡す関数も、その場に書いたものでも、先に変数に入れたものでも、この
+コンパレータに含まれます。それ以外の
 プログラムでは、32 要素以上のソートは rontolisp 独自のマージソートであり（wasm が 5〜13 KB
 小さくなります）、範囲のビュー（`subMap`、`headMap`、`tailMap`、`subSet` など）の `size()` は呼ぶたびに
 範囲の端を比べます。このとき順序は JDK と同じですが、比べる組は異なります。違いが見えるのは、数える
-コンパレータがライブラリのものである場合、数える関数を変数に入れてから `Comparator.comparing` に渡した
-場合、桁あふれする `a - b` が残す順序です。
+コンパレータがライブラリのものである場合と、桁あふれする `a - b` が残す順序です。
 
 **マップのビューは呼ぶたびに作られます。** `keySet()`、`values()`、`entrySet()`、`descendingMap()` は
 新しいビューを返します。JDK のマップは毎回同じオブジェクトを返します。そのため
@@ -852,9 +848,11 @@ JDK にあるドメインのコンストラクタと、パーミッションは�
 閉じられます。ここまでは JDK と同じです。後の段が例外を投げた場合は閉じられません。JDK は
 この場合も閉じます。`iterator()` と `Stream.concat` は、このストリームの要素を 1 つずつ
 取り出します。JDK は全部を取り出してから最初の要素を渡します。
-プログラム自身のクラスのコレクターから作ったコレクター（`groupingBy`、`partitioningBy`、
-`collectingAndThen`、`teeing`）は、元のコレクターのメンバーを JDK とは異なる順で呼びます。元の
-コレクターのメンバーが返す `null` は、コレクターを使うまで拒みません。このサブセットのクラスの
+`Collectors.joining` は、区切り、接頭辞、接尾辞の `null` を、呼び出した時点で拒みます。JDK は
+コレクターを使う時点で、メッセージを付けて拒みます。`toUnmodifiableMap` は関数の `null` を拒みますが、
+JDK のメッセージにある引数名は付きません。`characteristics()` が `null` を返す、プログラム自身の
+クラスのコレクターから `mapping`、`filtering`、`flatMapping` を作ると、その時点で拒みます。JDK は
+`null` をそのまま引き継ぎます。このサブセットのクラスの
 スプリッテレーターは分割しません。
 `trySplit` は `null` を返します。スプリッテレーターで読んでいる途中にコレクションを変更すると、
 次の要素を渡す前に `ConcurrentModificationException` が投げられます。JDK はその要素を

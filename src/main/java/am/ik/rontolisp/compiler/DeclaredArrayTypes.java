@@ -111,8 +111,23 @@ public final class DeclaredArrayTypes {
 	 * is in, or null where the element type proves none
 	 * @param simple whether the value is a simple array (or {@code nil} where
 	 * {@code orNull})
+	 * @param length the one dimension a {@code (simple-array element (n))} spells, or -1:
+	 * an array of the type has exactly that many elements, so a subscript below it is in
+	 * bounds
 	 */
-	public record Pin(Kind kind, boolean orNull, DeclaredIntegerTypes.@Nullable Interval elements, boolean simple) {
+	public record Pin(Kind kind, boolean orNull, DeclaredIntegerTypes.@Nullable Interval elements, boolean simple,
+			int length) {
+
+		/**
+		 * A pin that spells no dimension.
+		 * @param kind the representation
+		 * @param orNull whether the value may be {@code nil} instead
+		 * @param elements the interval of a general array's elements, or null
+		 * @param simple whether the value is a simple array
+		 */
+		public Pin(Kind kind, boolean orNull, DeclaredIntegerTypes.@Nullable Interval elements, boolean simple) {
+			this(kind, orNull, elements, simple, -1);
+		}
 
 		/**
 		 * The kind of a value that is surely an array, or null where it may be
@@ -146,7 +161,7 @@ public final class DeclaredArrayTypes {
 				return this;
 			}
 			return new Pin(this.kind, this.orNull && other.orNull, meet(this.elements, other.elements),
-					this.simple || other.simple);
+					this.simple || other.simple, this.length >= 0 ? this.length : other.length);
 		}
 
 	}
@@ -376,11 +391,15 @@ public final class DeclaredArrayTypes {
 			// (array elt (dim)) must spell ONE dimension for the packed kinds -- an
 			// unknown rank could be a rank-n general array of the same element type.
 			case "VECTOR" -> {
-				return parts.size() >= 2 ? arrayPin(parts.get(1), registry, true, false) : null;
+				return parts.size() >= 2 ? arrayPin(parts.get(1), registry, true, false, -1) : null;
 			}
 			case "ARRAY", "SIMPLE-ARRAY" -> {
-				return parts.size() >= 2 ? arrayPin(parts.get(1), registry,
-						parts.size() >= 3 && isRank1Dims(parts.get(2)), "SIMPLE-ARRAY".equals(head.unqualifiedName()))
+				boolean simple = "SIMPLE-ARRAY".equals(head.unqualifiedName());
+				boolean rank1 = parts.size() >= 3 && isRank1Dims(parts.get(2));
+				return parts.size() >= 2
+						? arrayPin(parts.get(1), registry, rank1, simple,
+								simple && rank1 && ((LispCons) parts.get(2)).car() instanceof LispInteger n
+										&& n.value() >= 0 && n.value() <= Integer.MAX_VALUE ? (int) n.value() : -1)
 						: null;
 			}
 			default -> {
@@ -391,13 +410,14 @@ public final class DeclaredArrayTypes {
 
 	// The pin of an array type of an element type: its kind, and for the general kind
 	// the interval its elements are in.
-	@Nullable private static Pin arrayPin(LispVal elementSpec, @Nullable ClosRegistry registry, boolean rank1, boolean simple) {
+	@Nullable private static Pin arrayPin(LispVal elementSpec, @Nullable ClosRegistry registry, boolean rank1, boolean simple,
+			int length) {
 		Kind kind = elementKind(elementSpec, registry, rank1);
 		if (kind == null) {
 			return null;
 		}
 		return new Pin(kind, false, kind == Kind.GENERAL ? DeclaredIntegerTypes.of(elementSpec, registry) : null,
-				simple);
+				simple, length);
 	}
 
 	private static DeclaredIntegerTypes.@Nullable Interval meet(DeclaredIntegerTypes.@Nullable Interval a,

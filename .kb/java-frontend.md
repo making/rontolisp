@@ -5753,9 +5753,10 @@ upper, else OPEN.
     s.collect(groupingBy(f, TreeMap::new, counting()))`).
   - No program's forms change but one's that was refused: 95 programs (the Java examples,
     Spring's too) byte-identical at default and `size`, +2 % of CPU time to compile them.
+  - A block lambda's `return` is wanted as an expression lambda's value is (`Returning`,
+    `found`; 2026-12-24): `toCollection(() -> { return new TreeSet<>(comparing(s -> ..)); })`.
   - Left: `List<Object> o = s.collect(filtering(p, toList()))` (`toList()` learns the `Object`
-    only through `filtering`'s `R`), and a block lambda's `return new
-    TreeSet<>(comparing(s -> ..))`.
+    only through `filtering`'s `R`).
 - **A parameter an argument gave a value for takes what a lambda beside it gives** (JLS
   18.5.2.2; `returning`): `pick(new Round(1), () -> new Flat(2))`. The body is lowered against
   the type found, then against none; the other way round where that type is a `Byte`, a `Short`
@@ -6326,10 +6327,16 @@ probes ([java-frontend-provenance.md](java-frontend-provenance.md)).
   the program's methods it calls -- that stores into a field or an element, calls a library's
   member that answers nothing or is named as changing what it is called on, answers constants of
   one or two signs, or cuts an arithmetic result to an `int` (`sort/told.py`: a program of each).
-  Every other program sorts by a merge of our own whose runs of fewer than 32 elements are the
-  published sort's insertion, and is what it was to the byte. Not told (`deviations.md`): a
-  library's comparator (its counting would put the 12.8 KB in every program of the library), a
-  counting function held in a variable, `a - b` overflowing.
+  **A member of `Comparator` given a value that is no function written in place** (a variable, a
+  field, a parameter, what a method answers: `JavaComparisons.held`) makes every function the
+  program writes for that parameter's interface, or one under it, a comparator's (`writtenFor`):
+  which of them the value holds is not followed, so such a program with an unrelated function of
+  that interface that stores pays the sort too (`sort/held.py`: seven programs, each a JDK's
+  line; pin: the standalone case of the enums' sets, `key`, 70 elements -- 40 sort alike either
+  way). Every other program sorts by a merge of our own whose runs of fewer than 32 elements are
+  the published sort's insertion, and is what it was to the byte. Not told (`deviations.md`): a
+  library's comparator (its counting would put the 12.8 KB in every program of the library),
+  `a - b` overflowing.
 - **Measured and not made** (wasm bytes): the array's words of `List.of` of one or two as a
   JDK's (+632 default, +264 `size` in every `List.of(..).get` program), `Map.of`'s keys and
   values as `AbstractMap`'s views (500 B), the cause of an `AbstractList` iterator past its end
@@ -7971,6 +7978,41 @@ what is set lives in a nested class only such a program holds.**
   +731 / +581, Boot's +2,465 / +626, `spring-di` +1,387 / +292 (default), +3,776 / +1,503
   (`size`, half of it an arms' table `WasmTabledArms` takes now); 51 of the other 55 the same
   bytes, 4 (`logging`, `reflection`) their functions in another order, -4 B.
+- **The members of the third round** (2026-12-24; `members/Mem2.java` .. `Mem4.java`,
+  `Cmp.java` of the k95 artefacts, every line a JDK's on the four backends but the four named):
+  the boxes' constructors (`JavaIntrinsics.constructed`: the emitters of `valueOf` of the
+  value and of its text, a box being its value; `new Float(double)` is not there);
+  `CharSequence.compare` (two of one class that orders itself by its `compareTo`, two of the
+  library's texts by `String.compareTo`, any other two by `length` and `charAt` -- a JDK's
+  numbers but where a text of a character outside the first plane counts code points);
+  `Objects`' checks of `long`s; `Map.Entry.copyOf` (an entry of `Map.entry`'s as it is);
+  `Vector.setSize` and `copyInto` (a negative size worded by the size, a JDK's by its
+  capacity; an array store unchecked); `UUID.timestamp`, `clockSequence`, `node`;
+  `TimeUnit.of`, `toChronoUnit`, `convert(Duration)` (cut toward zero: the seconds and what
+  is left of one are made of one sign first); `Integer.parseInt` and `Long.parseLong` of a
+  part of a sequence (`Support.parsePart`: the digits as a negative number, one more fitting
+  where the number is not below `(limit + digit) / radix`; what is refused names the index in
+  the part); `compress` and `expand`; `Collections.asLifoQueue` (`AsLIFOQueue`, the name a
+  JDK's `getClass()` answers); `Reader.readAllLines` and `readAllAsString`. `IO.println` and
+  `print` of a `char[]` write the object (`[C@..`), a `PrintStream`'s its characters.
+  **Trap**: a member of an intrinsic class typed by a class of the library's source is read
+  with every program: `parseInt` of a part takes an `Object`, as `String`'s members take a
+  sequence. Cost: the first 30 +100 B raw in rest-controller's Worker (elements +21, data +78).
+  **Spring calls the parses of a part**: `DataSize.parse` (`Long.parseLong(CharSequence, ..)`),
+  `HttpRange` (a `Range` header, at two places) and `WhatWgUrlParser` (a port:
+  `Integer.parseInt(StringBuilder, ..)`) threw `NoSuchMethodError` where they ran and answer
+  now -- the statements of the libraries that throw where they run are 160 -> 156 in
+  rest-controller's Worker, 138 -> 134 in hello-mvcfn-spring's --, and the Workers hold what
+  those statements reach (`HttpRange`'s classes, three states of the URL parser,
+  `Support.parsePart`). **A builder's `codePointAt` and `codePointBefore`**
+  (`%java-sb-code-point`: an element, or the character two halves side by side spell) are
+  called by that URL parser at 21 statements, none of which a closed Worker reaches:
+  rest-controller's is the same bytes with them (156 -> 135 statements).
+  The whole round on the merged tree (`b2b6fc862`), raw / `gzip -9`:
+  rest-controller's Worker 1,457,843 / 821,499 -> 1,460,280 / 822,833, hello-mvcfn-spring's
+  634,329 / 390,237 -> 635,351 / 390,921, Boot's 3,165,536 / 1,842,861 -> 3,167,267 / 1,843,783 (353 ->
+  347 statements); before the parses, on the tree
+  before the merges, the round was +37, -23 and -260 B raw there.
 - **Two traps of adding members** (both found by comparing the corpus's bytes): a form names
   a library method by its name and its NUMBER of arguments (`Context.library`, which refuses
   two such since a private helper of `Support.decode`'s count took the place of a `new
@@ -8684,6 +8726,28 @@ JDK 25's answers to probes ([java-frontend-provenance.md](java-frontend-provenan
   in a program with such a class, +18 and +15 B beside a `Collector.of` with a finisher, any other
   byte-identical. The set `characteristics()` answers is one class of an `int`: as an
   unmodifiable list under an `AbstractSet` it was +16.6 KB in such a program.
+- **A collector asks a collector of the program's own for its members in a JDK's order**
+  (2026-12-24, under `Collected.own()`; `coll/OwnColl.java`, `Coll2.java`): `groupingBy` the
+  supplier, the accumulator, the combiner, the marks (twice for a concurrent map), then the
+  finisher unless `IDENTITY_FINISH`; `partitioningBy` the accumulator, the combiner and the
+  marks where it is made, the supplier at each half and the finisher at each half where it is
+  used, the half of the elements that meet the predicate first (`halvedAsked`);
+  `collectingAndThen` the marks first, its refusal of a null finisher after the five
+  (`thenAsked`); `teeing` refuses a null member as each is read, by name (`downstream1
+  supplier`). Any other program is the bytes it was: the own forms are statements behind the
+  question.
+- **A null in a function's place is met where the collector is used** (`coll/Coll4.java`: 45
+  of 69 lines differed, none of those the corpus keeps): a JDK refuses at once only in `minBy`,
+  `maxBy`, `collectingAndThen`, `toUnmodifiableMap` and `teeing`, and a call through a null
+  function is the `NullPointerException` on every backend, so the twenty checks made where a
+  collector was made went (every program of those collectors is smaller). `toMap`'s null merge
+  function is refused at the first element (`Objects.requireNonNull` in the accumulator: the
+  library's `Map.merge` does not ask). **Kept, measured in rest-controller's Worker**: `joining`
+  refuses where it is called (in its supplier +10 B: the lambda is there twice) and
+  `toUnmodifiableMap` without a JDK's names (`keyMapper` ..: +160 B). Left: `mapping`,
+  `filtering` and `flatMapping` of a collector whose `characteristics()` is null refuse it
+  (a JDK hands the null on).
+  Pins: `asked()` and `nulls()` of `a-collector-gathers-a-stream-and-the-type-arguments-are-found`.
 - **A string's `chars` and `codePoints` are one stream, of code points.** `Matcher.results`
   starts where the matcher stands when the stream is READ and leaves it there (measured).
 - **Measured** (2026-11-19, ns an element, JVM class / wasm / JDK 25): `Arrays.stream(a).sum()`
@@ -10377,11 +10441,30 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
 - **A `NullPointerException` the run time raises has no message**: a JDK's names the null
   expression by its class file's names (`"<local4>"` under the source launcher, `"p"` under
   `javac -g`), no one text to match.
-- **A null text given to a member of `String` or `StringBuilder`** is refused where the run
-  time's function meets it (`compareTo`, `regionMatches`, a pattern) and at `concat`, whose
-  wasm form traps at one. The rest take it (`deviations.md`): refused, they are +583 B raw,
-  -98 `gzip -9` in rest-controller's Worker (2026-12-24; the patch: `null/refused.py` of the
-  k95 artefacts), some 50 of them in the run time's functions, the rest at the call sites.
+- **A null text given to a member of `String` or `StringBuilder` is refused as a JDK refuses
+  it** (2026-12-24; `null/Nul.java`, `Order.java`, `Rep.java` of the k95 artefacts: no line
+  differs but a JDK's words of which expression was null). Where the test stands was chosen by
+  what rest-controller's Worker weighs (`--optimize=closed`, raw B, against the tree before):
+  - `contains` and `indexOf(String)` are functions of the run time that ask (`%java-contains`,
+    `%java-index-of-text`), at every call: searched in line, null or no null, they are 356 B more
+    there;
+  - `replace` and `String.join` ask inside (`%java-replace-text`, `%java-join`): their texts were
+    `(or x "null")` at each call; `StringBuilder.replace` asks after its indices, which a JDK
+    refuses first;
+  - every other member's text (`startsWith`, `endsWith`, `lastIndexOf`, `indexOf` from an index,
+    `new String(String)`, `new StringBuilder(String)`, a builder's `indexOf` and `lastIndexOf`)
+    is tested at the call and only where it can be null (`JavaIntrinsics.asked`,
+    `Context.present`: the lowering's `dereferenced`, which knows a constant, a concatenation
+    and what the run time's members answer), after the other arguments have their values. Asked
+    inside those functions instead, the test was in every place the closed level writes them in
+    line: +214 B. `startsWith(null, -1)` is `false`, as a JDK's (`%java-starts-with-asked`).
+  - Measured: all of it -63 B raw, -77 `gzip -9` in that Worker (it was +583 / -98 with a test at
+    every call, `null/refused.py`); a program of `contains` or `indexOf(String)` at one or two
+    sites is 0 to 16 B larger at `size` (`sizes/` of the artefacts: `SzContains1` .. `SzSb4`),
+    one of neither the same bytes.
+  - Trap: an argument written `null` has the null type, whose text `stringOf` writes as `null`
+    whatever its form (`presentText`).
+  Pin: java-spec `the-run-time-raises-the-language-s-exceptions` (`texts`).
 - **Uncaught: the entry is `(%reporting-uncaught #'%java-uncaught-line (%host-exit 1) init.. start)`**
   ([error-handling.md](error-handling.md), "A program's own line"): `Exception in thread "main"
   <text>`, the location line (`  at File.java:4 in Uncaught.check(int,int)`: the interpreter

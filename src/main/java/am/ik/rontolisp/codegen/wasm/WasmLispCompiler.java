@@ -3688,8 +3688,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		// The printer's accessibility table (.kb/pretty-printer.md), as on the JVM
 		// backend: baked only for a program that can print under a package other than
 		// cl-user.
-		am.ik.rontolisp.SymbolPrintTable symbolPrintTable = LispMacroExpander.printsUnderAPackage(program)
-				&& LispMacroExpander.usesPrintControls(program) ? packageResolver.symbolPrintTable(program) : null;
+		am.ik.rontolisp.SymbolPrintTable symbolPrintTable = am.ik.rontolisp.compiler.CurrentPackageScan
+			.symbolPrintTable(program, packageResolver);
 		// Whether the program ITSELF names a printer-control variable, decided here --
 		// before expandTopLevelDefinitions injects the renderer's defvars, which mention
 		// every one of them.
@@ -6000,8 +6000,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			.fenvForwarders(Set.copyOf(fenvForwarders))
 			.functionCells(functionCellGlobals)
 			.functionCellRestore(this.functionCells.restoreIndex())
-			.buildsInternalPlaces((resolvesAnyName || symbolBuildersForTrig)
-					&& defuns.stream().anyMatch(defun -> DesignatorSpellings.internalPlaceName(defun.name)))
+			.placesTakeOther((resolvesAnyName || symbolBuildersForTrig) && defuns.stream()
+				.anyMatch(defun -> DesignatorSpellings.placeTakesOther(defun.name, settled.nameAsGiven.get())))
 			.bindsRuntimeFunctionNames(bindsRuntimeFunctionNames)
 			.usesRuntimePackages(packageResolver.runtimePackagesMutable())
 			// Every context carries the flag (not just _start): the progv lowering
@@ -6223,6 +6223,8 @@ public final class WasmLispCompiler implements LispCompiler {
 					funcCtx);
 			// and a parameter declared an array of doubles unpacked once
 			WasmDoubleArrayViews.enterFunction(defun.bodyExprs, funcCtx);
+			// and one declared a packed integer vector cast once
+			WasmPackedViews.enterFunction(defun.paramNames.subList(0, defun.required()), defun.bodyExprs, funcCtx);
 
 			// --report-locations: a function read from a file notes where a condition
 			// leaving it happened (an injected runtime body is library code, never).
@@ -6526,6 +6528,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			WasmIntFusionCompiler.unboxDeclaredParameters(lambdaRequired, lambda.bodyExprs, lambdaCtx);
 			WasmDeclaredDoubles.unboxDeclaredParameters(lambdaRequired, lambda.bodyExprs, lambdaCtx);
 			WasmDoubleArrayViews.enterFunction(lambda.bodyExprs, lambdaCtx);
+			WasmPackedViews.enterFunction(lambdaRequired, lambda.bodyExprs, lambdaCtx);
 
 			if (uncaughtLocations != null) {
 				lambdaCtx.ucWrittenIn = uncaughtLocations.lambdaWrittenIn.get(lambda.funcId());
@@ -7449,7 +7452,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// program holds without emitting them, which the probes read like its own.
 		spelledLiterals.addAll(walkSpellings);
 		userSpelledLiterals.addAll(walkSpellings);
-		walkSpellings.forEach(valueMakers::noteSpelling);
+		valueMakers.noteWalked(walkSpellings);
 		// Whether a runtime SYMBOL designator can reach a call site. The source scan
 		// above reads funcall/apply SPELLINGS only, so every other operator that calls
 		// its function argument -- mapcar, sort, reduce, maphash, and the whole
@@ -7794,6 +7797,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// differ in bytes (the wit-import byte-identity pins).
 		List<RegistryRow> registryRows = new ArrayList<>();
 		final RowSpellings rowSpellings = new RowSpellings(this.dynamic || nameResolvable, symbolBuilders,
+				(this.dynamic || nameResolvable || symbolBuilders) && settled.nameAsGiven.get(),
 				definesSetfNameMapper(defuns), spelledLiterals, runTimeDispatchers);
 		int registryStart = -1;
 		int registryBase = -1;
@@ -7974,8 +7978,10 @@ public final class WasmLispCompiler implements LispCompiler {
 			}
 			evalHooks = new WasmEvalRuntimeBuilder.EvalHooks(
 					evalRunsForms ? globalIndices.getOrDefault(LispNames.MV_SPILL, -1) : -1,
+					functions.containsKey(LispNames.EVAL_RUN_TIME_MACRO),
 					functions.containsKey(LispNames.EVAL_EXPANSION),
 					functions.containsKey(LispNames.EVAL_PLACE_EXPANSION),
+					functions.containsKey(LispNames.EVAL_MACRO_PLACE),
 					functions.containsKey(LispNames.EVAL_SPECIAL_LET),
 					functions.containsKey(LispNames.EVAL_ROW_FLET) || functions.containsKey(LispNames.EVAL_ROW_LABELS),
 					functions.containsKey(LispNames.EVAL_ROW_MACROLET),
@@ -7995,11 +8001,17 @@ public final class WasmLispCompiler implements LispCompiler {
 			if (evalHooks.setfForms()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_SETF_FORM);
 			}
+			if (evalHooks.runTimeMacros()) {
+				offsetsBuilder.add(stringTable, LispNames.EVAL_RUN_TIME_MACRO);
+			}
 			if (evalHooks.expansion()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_EXPANSION);
 			}
 			if (evalHooks.placeExpansion()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_PLACE_EXPANSION);
+			}
+			if (evalHooks.macroPlaces()) {
+				offsetsBuilder.add(stringTable, LispNames.EVAL_MACRO_PLACE);
 			}
 			if (evalHooks.specialLet()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_SPECIAL_LET);
@@ -8077,10 +8089,11 @@ public final class WasmLispCompiler implements LispCompiler {
 		// runtime spelling NIL to the null ref by it.
 		int internNilOffset = -1;
 		int internEmptyNameOffset = -1;
-		// Whether the registry answers an internal function's name a run-time intern may
-		// be handed with one colon. The rows a kept function can ask for decide it where
-		// the ladders are narrowed.
-		final boolean namesInternals = registryRows.stream().anyMatch(rowSpellings::internal);
+		// Whether the program holds a name a run-time intern may be handed with the other
+		// number of colons. The names a kept function holds decide it where the ladders
+		// are narrowed.
+		final boolean otherSpellings = usesIntern && (registryRows.stream().anyMatch(rowSpellings::takesOther)
+				|| rowSpellings.holdsTakingOther(valueMakers, unit -> true));
 		// The bytes reserved at the runtime intern base: the initial hash table of an
 		// interning module (sized to its compile-time rows), the historical gap
 		// otherwise -- so a module that never interns keeps every address it had.
@@ -8136,7 +8149,7 @@ public final class WasmLispCompiler implements LispCompiler {
 								dynSlots.getOrDefault(LispNames.READ_BASE_VAR, -1)),
 						functions.containsKey(LispNames.READ_HOME_INTERNAL)
 								? functions.get(LispNames.READ_HOME_INTERNAL).funcIndex() : -1,
-						namesInternals && !functions.containsKey(LispNames.READ_HOME_INTERNAL),
+						otherSpellings && !functions.containsKey(LispNames.READ_HOME_INTERNAL),
 						functions.containsKey(LispNames.READ_GUARDED_INTERNAL),
 						functions.containsKey(LispNames.RD_EVALUATE_INTERNAL), this.complexCapable);
 				readExprBody = WasmReadRuntimeBuilder.buildReadExprBody(readCtx);
@@ -8211,9 +8224,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		final byte[] makeSymbolBody = WasmSymbolApiRuntimeBuilder.buildMakeSymbol();
 		final int symNilOffset = internNilOffset;
 		final int symEmptyNameOffset = internEmptyNameOffset;
-		final java.util.function.Function<Boolean, byte[]> internSym = ownSpelling -> WasmSymbolApiRuntimeBuilder
-			.buildInternSym(symNilOffset, symEmptyNameOffset, ownSpelling);
-		final byte[] internSymBody = internSym.apply(namesInternals && !numbersValues);
+		final java.util.function.Function<Boolean, byte[]> internSym = otherSpelling -> WasmSymbolApiRuntimeBuilder
+			.buildInternSym(symNilOffset, symEmptyNameOffset, otherSpelling ? internBase : -1);
+		final byte[] internSymBody = internSym.apply(otherSpellings && !numbersValues);
 		final byte[] boundpBody = WasmSymbolApiRuntimeBuilder.buildBoundp(symbolTOffset);
 		final byte[] symbolValueBody = WasmSymbolApiRuntimeBuilder.buildSymbolValue(symbolTOffset, unboundReport);
 		final byte[] unboundVariableBody = this.emitsUnboundVariable
@@ -11366,19 +11379,28 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * spelled ({@code --dynamic}, a data evaluator): then {@code _lookup} is what makes
 	 * every row's value
 	 * @param symbolBuilders whether the program contains a symbol builder
+	 * @param nameAsGiven whether one takes a name as a string spells it
+	 * ({@code RuntimeNameProducers.anyNameAsGiven})
 	 * @param setfNamesBuilt whether it maps a {@code (setf place)} list built at run time
 	 * @param spelledLiterals the literal spellings Pass 2 emitted as runtime values
 	 * @param runTimeDispatchers {@code ShadowedBuiltins.runTimeNames}
 	 */
-	private record RowSpellings(boolean anyNameArrives, boolean symbolBuilders, boolean setfNamesBuilt,
-			Set<String> spelledLiterals, Map<String, WasmFunctionInfo> runTimeDispatchers) {
+	private record RowSpellings(boolean anyNameArrives, boolean symbolBuilders, boolean nameAsGiven,
+			boolean setfNamesBuilt, Set<String> spelledLiterals, Map<String, WasmFunctionInfo> runTimeDispatchers) {
+
+		/** Whether a run-time intern answers the row's name for its other spelling. */
+		boolean takesOther(RegistryRow row) {
+			return (this.anyNameArrives || this.symbolBuilders) && DesignatorSpellings.functionTakesOther(row.name(),
+					this.spelledLiterals, this.symbolBuilders, this.setfNamesBuilt, this.nameAsGiven);
+		}
 
 		/**
-		 * Whether a run-time intern answers the row's name for its one-colon spelling.
+		 * Whether one of the functions {@code kept} takes holds a symbol a run-time
+		 * intern answers for its other spelling.
 		 */
-		boolean internal(RegistryRow row) {
-			return (this.anyNameArrives || this.symbolBuilders) && DesignatorSpellings.internalName(row.name(),
-					this.spelledLiterals, this.symbolBuilders, this.setfNamesBuilt);
+		boolean holdsTakingOther(WasmValueMakers valueMakers, java.util.function.IntPredicate kept) {
+			return (this.anyNameArrives || this.symbolBuilders) && valueMakers.holdsSymbol(
+					name -> DesignatorSpellings.symbolTakesOther(name, this.spelledLiterals, this.nameAsGiven), kept);
 		}
 
 		/** The functions whose bodies hold a spelling of {@code name}. */
@@ -11404,15 +11426,15 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * @param funNames the names {@code _fun_name}'s table holds, by funcId
 	 * @param nameRows the rows of that table and of {@code _lookup}'s
 	 * @param funcref {@code _funcref}'s body for a table of a size, or {@code null}
-	 * @param ownSpellingIntern {@code _intern_sym}'s body where a name's one colon can be
-	 * an internal function's two
+	 * @param otherSpellingIntern {@code _intern_sym}'s body where a name may be handed to
+	 * it with the other number of colons
 	 * @param dataBase the address of the string data
 	 */
 	private record ValueTables(int funcIds, int defuns, Set<Integer> reported,
 			WasmRuntimeBuilder.@Nullable ArityReport report, WasmUncaughtLocations.@Nullable Module frames,
 			SortedMap<Integer, StringTable.StringEntry> funNames, WasmFunctionNames.Emitted nameRows,
 			java.util.function.@Nullable IntFunction<byte[]> funcref,
-			java.util.function.Supplier<byte[]> ownSpellingIntern, int dataBase) {
+			java.util.function.Supplier<byte[]> otherSpellingIntern, int dataBase) {
 	}
 
 	/**
@@ -11459,7 +11481,11 @@ public final class WasmLispCompiler implements LispCompiler {
 			Set<Integer> registryFuncIds, List<RegistryRow> registryRows, RowSpellings rowSpellings,
 			List<DefunDecl> defuns, List<LambdaInfo> lambdaDecls, StringTable stringTable, ValueTables tables) {
 		if (ladders.isEmpty() && registryRows.isEmpty()) {
-			return numberValues(coreModule, dispatchable, new HashMap<>(),
+			Map<Integer, byte[]> rebuilt = new HashMap<>();
+			if (rowSpellings.holdsTakingOther(valueMakers, unit -> true)) {
+				rebuilt.put(FUNC_INTERN_SYM, tables.otherSpellingIntern().get());
+			}
+			return numberValues(coreModule, dispatchable, rebuilt,
 					names(dispatchable, new java.util.BitSet(), true, tables), stringTable, tables, false);
 		}
 		Set<Integer> dispatchers = new HashSet<>();
@@ -11522,14 +11548,14 @@ public final class WasmLispCompiler implements LispCompiler {
 		am.ik.wasm.WasmTreeShaker.ValueReach reach = am.ik.wasm.WasmTreeShaker.valueReach(coreModule,
 				new am.ik.wasm.WasmTreeShaker.ValueCalls(dispatchers, targetValues, makers, alwaysMade));
 		java.util.BitSet deadRows = new java.util.BitSet();
-		boolean namesInternals = false;
+		boolean otherSpellings = rowSpellings.holdsTakingOther(valueMakers, reach.reached()::contains);
 		for (int row = 0; row < registryRows.size(); row++) {
 			boolean hit = reach.reached().contains(FUNC_LOOKUP) && (rowSpellings.anyNameArrives()
 					|| rowSpellings.spellers(registryRows.get(row).name(), valueMakers)
 						.stream()
 						.anyMatch(unit -> unit == WasmValueMakers.UNATTRIBUTED || reach.reached().contains(unit)));
 			deadRows.set(row, !hit);
-			namesInternals |= hit && rowSpellings.internal(registryRows.get(row));
+			otherSpellings |= hit && rowSpellings.takesOther(registryRows.get(row));
 		}
 		Set<Integer> live = new HashSet<>(dispatchable);
 		live.retainAll(reach.made());
@@ -11576,8 +11602,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			// The data section is written: a string new here would have no bytes.
 			throw new IllegalStateException("a narrowed dispatch ladder interned a string the full one did not");
 		}
-		if (namesInternals) {
-			rebuilt.put(FUNC_INTERN_SYM, tables.ownSpellingIntern().get());
+		if (otherSpellings) {
+			rebuilt.put(FUNC_INTERN_SYM, tables.otherSpellingIntern().get());
 		}
 		return numberValues(coreModule, live, rebuilt, names, stringTable, tables, tabled);
 	}
@@ -12078,12 +12104,14 @@ public final class WasmLispCompiler implements LispCompiler {
 				shaken = am.ik.wasm.WasmLocalOrder.reorder(am.ik.wasm.WasmLocalCoalesce.coalesce(moved));
 			}
 		}
-		// Every level's last step: the code behind a transfer and the blocks no branch
-		// names, which the folds above leave, and what the blocks gone from between them
-		// make adjacent (.kb/optimize-dead-code-elimination.md, "Code no path reaches,
-		// and blocks no branch names"). A run executes no more for it, so not only at
-		// the size level; in place, renumbering nothing.
-		shaken = am.ik.wasm.WasmUntargetedBlocks.unwrap(shaken);
+		// Every level's last step: the code behind a call that does not come back
+		// (.kb/optimize-dead-code-elimination.md, "A call that does not come back") or a
+		// transfer and the blocks no branch names, which the folds above leave, and what
+		// the blocks gone from between them make adjacent
+		// (.kb/optimize-dead-code-elimination.md, "Code no path reaches, and blocks no
+		// branch names"). A run executes no more for it, so not only at the size level;
+		// in place, renumbering nothing.
+		shaken = am.ik.wasm.WasmUntargetedBlocks.unwrap(am.ik.wasm.WasmDeadEnds.mark(shaken));
 		if (prefersSize) {
 			// At the size level, behind all of those: the dispatchers over function
 			// values call a callee of their own count through a table its funcId indexes
@@ -12109,9 +12137,15 @@ public final class WasmLispCompiler implements LispCompiler {
 		}
 		// Then the locals those left written and read once or stored where no path reads
 		// them, and what stands at the end of a body's frames, in fewer bytes
-		// (.kb/optimize-dead-code-elimination.md, "The end of a frame"): the last to
-		// change a body, since the tables read an arm by the `return` it ends in.
+		// (.kb/optimize-dead-code-elimination.md, "The end of a frame"): behind the
+		// tables, which read an arm by the `return` it ends in.
 		shaken = am.ik.wasm.WasmFrameEnds.shorten(am.ik.wasm.WasmLocalSink.sink(shaken));
+		// Then what every call of a function does -- the same argument, the same
+		// instructions around it --, done by the function, and its parameters in the
+		// order its calls compute them in (.kb/optimize-dead-code-elimination.md, "What
+		// every call of a function does"): it runs no more for it, so not only at the
+		// size level.
+		shaken = am.ik.wasm.WasmCallSites.absorb(shaken);
 		if (prefersSize) {
 			// Then the operands' merge again, over bodies no pass changes any more.
 			am.ik.wasm.WasmOperandParams.Merged merged = am.ik.wasm.WasmOperandParams.merge(shaken,
@@ -12716,8 +12750,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				if (callOnly.contains(name) || runTimeDispatchers.containsKey(name)) {
 					continue;
 				}
-				// Every spelling a runtime designator can carry for the name --
-				// canonical, its one-colon one, the bare member, and (only with a symbol
+				// Every spelling a runtime designator can carry for the name -- with
+				// either number of colons, the bare member, and (only with a symbol
 				// BUILDER present) the framed string literal and the two package-less
 				// symbol spellings. The list is shared with the JVM twin
 				// (compiler.DesignatorSpellings) so the two cannot drift.
@@ -12990,6 +13024,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		/** {@link RuntimeNameProducers#anySymbolBuilder}. */
 		final Asked<Boolean> symbolBuilder;
 
+		/** {@link RuntimeNameProducers#anyNameAsGiven}. */
+		final Asked<Boolean> nameAsGiven;
+
 		/** {@link LispMacroExpander#signalCanSignalTypeError}. */
 		final Asked<Boolean> typeErrorSignalled;
 
@@ -13070,6 +13107,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			this.nestedInDefuns = asked(() -> GlobalVarCollector.collectNestedInDefunBodies(program));
 			this.nestedDefuns = asked(() -> GlobalVarCollector.collectAllNestedDefunNames(program));
 			this.symbolBuilder = asked(() -> RuntimeNameProducers.anySymbolBuilder(program));
+			this.nameAsGiven = asked(() -> RuntimeNameProducers.anyNameAsGiven(program));
 			this.typeErrorSignalled = asked(() -> LispMacroExpander.signalCanSignalTypeError(program, closRegistry));
 			this.runtimeFunctionBox = asked(() -> LispMacroExpander.usesRuntimeFunctionBox(program));
 			this.arrayAccessorApplied = asked(() -> (uses(LispNames.AREF) || uses(LispNames.SVREF))
@@ -13987,10 +14025,14 @@ public final class WasmLispCompiler implements LispCompiler {
 		int numI64 = ctx.maxI64Locals;
 		int numF64 = ctx.maxF64Locals;
 		int numF64Arr = ctx.maxF64ArrLocals;
+		int packedRuns = 0;
+		for (int count : ctx.packedViewLocals) {
+			packedRuns += count > 0 ? 1 : 0;
+		}
 		ByteArrayOutputStream out = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter writer = new WasmWriter(out);
 		writer.writeUnsignedLeb128(leading.size() + leadingRefs.size() + (eqLocals > 0 ? 1 : 0) + (numI64 > 0 ? 1 : 0)
-				+ ctx.usedScratch.size() + (numF64 > 0 ? 1 : 0) + (numF64Arr > 0 ? 1 : 0));
+				+ ctx.usedScratch.size() + (numF64 > 0 ? 1 : 0) + (numF64Arr > 0 ? 1 : 0) + packedRuns);
 		for (Type type : leading) {
 			writer.writeUnsignedLeb128(1);
 			writer.write(type);
@@ -14027,6 +14069,17 @@ public final class WasmLispCompiler implements LispCompiler {
 			writer.writeUnsignedLeb128(numF64Arr);
 			writer.writeRefType(true, TYPE_F64ARR);
 		}
+		// The parameters held as their packed vector behind those, a run a width.
+		int[] packedAt = new int[ctx.packedViewLocals.length];
+		int nextPacked = f64ArrAt + numF64Arr;
+		for (int run = 0; run < packedAt.length; run++) {
+			packedAt[run] = nextPacked;
+			if (ctx.packedViewLocals[run] > 0) {
+				writer.writeUnsignedLeb128(ctx.packedViewLocals[run]);
+				writer.writeRefType(true, TYPE_I8ARR + run);
+				nextPacked += ctx.packedViewLocals[run];
+			}
+		}
 		writer.write((Object) prologue);
 		int cursor = 0;
 		for (int[] ref : ctx.i64LocalRefs) {
@@ -14035,9 +14088,13 @@ public final class WasmLispCompiler implements LispCompiler {
 						"i64 local placeholders out of order at " + ref[0] + " (cursor " + cursor + ")");
 			}
 			writer.write((Object) Arrays.copyOfRange(body, cursor, ref[0]));
-			writer.writeUnsignedLeb128(ref[1] < 0 ? scratchAt[-1 - ref[1]] : ref[1] >= Ctx.F64ARR_SLOT_BASE
-					? f64ArrAt + ref[1] - Ctx.F64ARR_SLOT_BASE
-					: ref[1] >= Ctx.F64_SLOT_BASE ? f64At + ref[1] - Ctx.F64_SLOT_BASE : ctx.nextLocal + ref[1]);
+			writer.writeUnsignedLeb128(ref[1] < 0 ? scratchAt[-1 - ref[1]]
+					: ref[1] >= Ctx.PACKED_VIEW_SLOT_BASE
+							? packedAt[(ref[1] - Ctx.PACKED_VIEW_SLOT_BASE) >> Ctx.PACKED_VIEW_RUN_SHIFT]
+									+ (ref[1] - Ctx.PACKED_VIEW_SLOT_BASE & (1 << Ctx.PACKED_VIEW_RUN_SHIFT) - 1)
+							: ref[1] >= Ctx.F64ARR_SLOT_BASE ? f64ArrAt + ref[1] - Ctx.F64ARR_SLOT_BASE
+									: ref[1] >= Ctx.F64_SLOT_BASE ? f64At + ref[1] - Ctx.F64_SLOT_BASE
+											: ctx.nextLocal + ref[1]);
 			cursor = ref[0] + Ctx.I64_LOCAL_PLACEHOLDER_WIDTH;
 		}
 		writer.write((Object) Arrays.copyOfRange(body, cursor, body.length));
@@ -15196,11 +15253,11 @@ public final class WasmLispCompiler implements LispCompiler {
 		int functionCellRestore = -1;
 
 		/**
-		 * Whether a run can build a {@code (setf place)} list whose place holds one colon
-		 * for the two of an internal {@code (setf place)} function's
-		 * ({@code DesignatorSpellings.internalPlaceName}).
+		 * Whether a run can build a {@code (setf place)} list whose place holds the other
+		 * number of colons than a {@code (setf place)} function's
+		 * ({@code DesignatorSpellings.placeTakesOther}).
 		 */
-		boolean buildsInternalPlaces = false;
+		boolean placesTakeOther = false;
 
 		/**
 		 * Whether the program can bind a function name the compile cannot see -- a
@@ -15801,7 +15858,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			this.fenvForwarders = builder.fenvForwarders;
 			this.functionCells = builder.functionCells;
 			this.functionCellRestore = builder.functionCellRestore;
-			this.buildsInternalPlaces = builder.buildsInternalPlaces;
+			this.placesTakeOther = builder.placesTakeOther;
 			this.bindsRuntimeFunctionNames = builder.bindsRuntimeFunctionNames;
 			this.usesRuntimePackages = builder.usesRuntimePackages;
 			this.usesEval = builder.usesEval;
@@ -16023,7 +16080,7 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			private int functionCellRestore = -1;
 
-			private boolean buildsInternalPlaces = false;
+			private boolean placesTakeOther = false;
 
 			private int symfuncrefFuncIndex = -1;
 
@@ -16210,7 +16267,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				this.undefinedFunctionFuncIndex = proto.undefinedFunctionFuncIndex;
 				this.functionCells = proto.functionCells;
 				this.functionCellRestore = proto.functionCellRestore;
-				this.buildsInternalPlaces = proto.buildsInternalPlaces;
+				this.placesTakeOther = proto.placesTakeOther;
 				this.symfuncrefFuncIndex = proto.symfuncrefFuncIndex;
 				this.jsonCodecFuncBase = proto.jsonCodecFuncBase;
 				this.jsonSpanFuncBase = proto.jsonSpanFuncBase;
@@ -16606,8 +16663,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				return this;
 			}
 
-			Builder buildsInternalPlaces(boolean buildsInternalPlaces) {
-				this.buildsInternalPlaces = buildsInternalPlaces;
+			Builder placesTakeOther(boolean placesTakeOther) {
+				this.placesTakeOther = placesTakeOther;
 				return this;
 			}
 
@@ -17062,6 +17119,48 @@ public final class WasmLispCompiler implements LispCompiler {
 		 */
 		void writeF64ArrLocalIndex(int slot) {
 			this.i64LocalRefs.add(new int[] { this.bodyStream.size(), F64ARR_SLOT_BASE + slot });
+			this.writer.write(0x80, 0x80, 0x00);
+		}
+
+		/**
+		 * The parameters held as their packed vector in a typed local
+		 * ({@link WasmPackedViews}): the parameter's own slot to the vector's type and
+		 * its slot in the body's run of that type. Kept by the slot, so a binding that
+		 * shadows the parameter's name has none.
+		 */
+		Map<Integer, int[]> packedViews = Map.of();
+
+		/**
+		 * How many {@code (ref null T)} locals {@link #packedViews} names of each packed
+		 * vector type, {@code TYPE_I8ARR} first: a run a type behind the unpacked arrays'
+		 * data, its references placeholders in {@link #i64LocalRefs} at
+		 * {@link #PACKED_VIEW_SLOT_BASE} and up.
+		 */
+		final int[] packedViewLocals = new int[3];
+
+		/**
+		 * What {@link #i64LocalRefs} records for slot 0 of the first of those runs; a
+		 * run's own base is its index shifted by {@link #PACKED_VIEW_RUN_SHIFT} past it.
+		 */
+		static final int PACKED_VIEW_SLOT_BASE = 3 << 24;
+
+		/** The bits of a packed-view reference that are the slot in its run. */
+		static final int PACKED_VIEW_RUN_SHIFT = 16;
+
+		int allocPackedViewLocal(int type) {
+			return this.packedViewLocals[type - TYPE_I8ARR]++;
+		}
+
+		/**
+		 * Writes a reference to the {@code slot}th {@code (ref null type)} local of
+		 * {@link #packedViews}, a placeholder resolved like
+		 * {@link #writeI64LocalIndex}'s.
+		 * @param type the packed vector type
+		 * @param slot the local's slot in the body's run of that type
+		 */
+		void writePackedViewIndex(int type, int slot) {
+			this.i64LocalRefs.add(new int[] { this.bodyStream.size(),
+					PACKED_VIEW_SLOT_BASE + (type - TYPE_I8ARR << PACKED_VIEW_RUN_SHIFT) + slot });
 			this.writer.write(0x80, 0x80, 0x00);
 		}
 
