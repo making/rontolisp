@@ -22075,25 +22075,28 @@ public final class LispMacroExpander {
 	 *   (if (if (streamp x) t (if (null x) designator-p RAW)) x
 	 *       (%operand-type-error x op 'stream)))
 	 * </pre>
-	 * @param rawHandle the test of {@code x} being the handle of a string stream, in a
+	 * @param handleP the predicate RAW asks: it tells the handle of a string stream, in a
 	 * program that keeps raw handles for the ones its reports open
-	 * ({@code .kb/read-load-streams.md}, "A stream is a VALUE, not a handle"), a function
-	 * of the variable
+	 * ({@code .kb/read-load-streams.md}, "A stream is a VALUE, not a handle"), from every
+	 * other integer, or from every other value that is none
+	 * @param integers whether that handle is an integer
 	 * @return the helper's definition, wrapper-shaped
 	 */
-	public static LispVal checkStreamRuntimeWrapper(java.util.function.UnaryOperator<LispVal> rawHandle) {
+	public static LispVal checkStreamRuntimeWrapper(String handleP, boolean integers) {
 		LispSymbol x = new LispSymbol(CHECK_STREAM_VALUE_VAR);
 		LispSymbol op = new LispSymbol(CHECK_STREAM_OPERATOR_VAR);
 		LispSymbol designator = new LispSymbol(CHECK_STREAM_DESIGNATOR_VAR);
-		LispVal raw = makeIf(callOf(LispNames.INTEGERP, x), rawHandle.apply(x), LispNil.INSTANCE);
+		LispVal handle = callOf(handleP, x);
+		LispVal raw = makeIf(callOf(LispNames.INTEGERP, x), integers ? handle : LispNil.INSTANCE,
+				integers ? LispNil.INSTANCE : handle);
 		return checkStreamDefinition(listToCons(List.of(x, op, designator)), notAStreamCheck(raw));
 	}
 
 	/**
-	 * {@link #checkStreamRuntimeWrapper(java.util.function.UnaryOperator)} in a program
-	 * whose streams are all values: a site also passes what its operator needs of the
-	 * stream ({@link LispLayout.Abilities}, nil asking nothing), and a stream value that
-	 * is closed or cannot do it is refused. Those arms cost this one body, and a program
+	 * {@link #checkStreamRuntimeWrapper(String, boolean)} in a program whose streams are
+	 * all values: a site also passes what its operator needs of the stream
+	 * ({@link LispLayout.Abilities}, nil asking nothing), and a stream value that is
+	 * closed or cannot do it is refused. Those arms cost this one body, and a program
 	 * that can build no stream value keeps the shape above
 	 * ({@code .kb/error-handling.md}, "A closed stream and a stream of the wrong
 	 * direction").

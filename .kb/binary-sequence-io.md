@@ -39,7 +39,7 @@ along: `.kb/character-sequence-io.md`.
   indices `FUNC_READ_PACKED`/`FUNC_WRITE_PACKED` appended after `FUNC_PATH_DIRFD` (no index
   shifts), signature `TYPE_CALLABLE_BASE + 3`, called by `WasmSequencePackedCompiler`. Buffer is a
   `TYPE_FARRAY` (under `--simd` a `TYPE_VBLOCK` through `_v_set`/`_v_get`) or a bare
-  `TYPE_I8ARR`/`TYPE_I16ARR`/`TYPE_I32ARR`; stream is a non-negative i31 fd. Elements stage through
+  `TYPE_I8ARR`/`TYPE_I16ARR`/`TYPE_I32ARR`; stream is an i31 fd. Elements stage through
   a 64 KiB `CHUNK_BYTES` reserved at `HEAP_PTR` and popped after (the `_open` discipline -- the
   component adapter may `cabi_realloc` there); short `fd_read`/`fd_write` are refilled/drained to
   completion. `--no-gc` has no streams.
