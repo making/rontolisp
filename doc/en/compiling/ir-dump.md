@@ -46,10 +46,57 @@ So does what a consumer reads off the form as written: `(setf (fdefinition 'name
 Quoted data is never entered. The lowered dump runs identically -- the CLI suite round-trips
 one.
 
+Quoted data prints so that it reads back as the objects the program held. A node the
+literals of one form reach more than once -- a `#n=` label of the source, a constant a macro
+spliced into two places -- prints under a label, and a circle closes on its label:
+
+```console
+$ rontolisp -e "(print (let ((a '(#1=(x) #1#))) (eq (car a) (cadr a))))" --dump-ir
+(PRINT (LET ((A '(#1=(X) #1#))) (EQ (CAR A) (CADR A))))
+```
+
+A label ends with its form. A node the literals of two forms reach is defined once, ahead
+of the first of them, by a form evaluated where it is read, and each form reads it with
+`#.`:
+
+```console
+$ cat shared.lisp
+(progn
+  (defun f () '(#1=(s) 1))
+  (defun g () '(2 #1#)))
+$ rontolisp shared.lisp --dump-ir
+(CL:EVAL-WHEN (:COMPILE-TOPLEVEL :EXECUTE) (CL:DEFPARAMETER RONTOLISP::%IR-SHARED-0 '((S))))
+(DEFUN F NIL '(#.(NTH 0 RONTOLISP::%IR-SHARED-0) 1))
+(DEFUN G NIL '(2 #.(NTH 0 RONTOLISP::%IR-SHARED-0)))
+```
+
 A form is printed for the package it is read back in. Under an `in-package` of a package
 that does not use `cl`, or shadows one of its names, a lowering's `if` would be the package's
 own symbol: the form is not lowered there, and what the source did not spell -- `nil`, `t`,
-the `list` of a backquote -- prints `cl:`-qualified.
+the `list` of a backquote -- prints `cl:`-qualified. A package that reads `cl`'s names takes
+a `cl:`-qualified name for the bare one, and a form is lowered there with the name bare:
+`(cl:if a b c)` dumps as `(IF A B C)`.
+
+A one-argument `intern` or `find-symbol` reads the current package, and in a program that
+can run under a package other than `cl-user` a compile spells that out ahead of everything
+else. The calls in its IR have been through that step: the program's own, and a library's,
+which names its symbol whatever package is current. A compile reading the dump would take
+each for a call not yet spelled out, so a form holding one prints twice -- behind
+`#-rontolisp-interpreter` with the call over `%home-spelling`, which a compile reads as the
+call the IR held, and behind `#+rontolisp-interpreter` as it stands, for the interpreter (a
+library's definition of a `%` name the implementation calls itself prints once: a compile
+leaves it whole):
+
+```console
+$ cat names.lisp
+(defpackage :app (:use :cl))
+(in-package :app)
+(print (intern "X"))
+$ rontolisp names.lisp --dump-ir
+...
+#-rontolisp-interpreter (PRINT (IF (EQ *PACKAGE* :CL-USER) (INTERN (CL::%HOME-SPELLING "X")) (INTERN "X" *PACKAGE*)))
+#+rontolisp-interpreter (PRINT (IF (EQ *PACKAGE* :CL-USER) (INTERN "X") (INTERN "X" *PACKAGE*)))
+```
 
 A spliced definition of a function the interpreter implements itself -- `make-package` and
 the other package operators over its own registry, `equalp`, a function the program defines a
@@ -103,11 +150,13 @@ where the program has:
 
 - a change of the readtable: the dump is written in the standard syntax, the forms that
   switch stay in it, and the text is then read with the changed readtable;
-- a constant the printer cannot spell: a circular `#n=` literal, or a function object a
-  read-time evaluation put inside a form (a class object prints as
-  `#.(CL:FIND-CLASS 'name)`);
+- a constant the printer cannot spell: a function object a read-time evaluation put inside
+  a form (a class object prints as `#.(CL:FIND-CLASS 'name)`);
 - a compiler macro that answers differently for a call it has expanded already: the
-  interpreter applies the definition the dump holds for it to the calls the compile left.
+  interpreter applies the definition the dump holds for it to the calls the compile left;
+- a literal form handed to `eval` that the compiler refuses: a compile leaves that form to
+  the compiled `eval` and goes on, where the dump holds it compiled ahead, and a compile of
+  the dump stops at it (the interpreter runs the dump).
 
 The library splices a program triggers ride the dump too, so a dump of a program using
 `scheme` or `vec:` carries their definitions ahead of the program's own forms. A library's
