@@ -106,7 +106,7 @@ Four sources (`WasmArrayCompiler.arrayKindOfExpr`):
    slot-typed accessor call, a kinded outer variable -- only while the body never reassigns the
    name. Without it `(setf (aref v i) x)` on a `make-array`-bound `v` asked `stringp` per store
    (11% of a Starlark `list(range(n))`). **Every modify form assigns**
-   (`compiler.AssignedVariables.collect`: `rotatef`, `shiftf`, `(setf (values ..))`, not
+   (`macro.AssignedVariables.collect`: `rotatef`, `shiftf`, `(setf (values ..))`, not
    `setq`/`setf` alone), or the cast stays on a variable handed another array and a correct
    program traps; pin `swap-made` in
    `WasmLispCompilerIntegrationTest.declaredArrayTypesEmitSingleArmAccessorsWithoutChangingResults`.

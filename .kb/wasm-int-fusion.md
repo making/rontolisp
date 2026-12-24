@@ -73,7 +73,7 @@ count) is made opaque. This backend's own:
   setf function 124.0 -> 94.8 M fuel, about 30 B a site (the component +923 B), nothing at
   `--optimize=size`. Pin: `WasmLispCompilerIntegrationTest.declaredArrayTypesEmitSingleArmAccessorsWithoutChangingResults`.
 - **A raw local's reads share one snapshot only where nothing in the site assigns it**
-  (`Site.assignedNames`, both backends, through `compiler.AssignedVariables`: every modify form,
+  (`Site.assignedNames`, both backends, through `macro.AssignedVariables`: every modify form,
   not `setq`/`setf` alone). `(+ i (incf i) i)` read the first `i` three times on wasm and the
   JVM. Pinned by `testsupport/DeclaredIntegerProgram`'s `stepped` (an `incf`, a `rotatef` and a
   `decf` between two reads; the JVM, P1 and the component).
