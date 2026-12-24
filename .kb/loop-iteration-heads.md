@@ -29,7 +29,8 @@ later clause's head see. Do NOT make it a fresh binding per iteration — `dolis
   `using` is head-synced instead and keeps the last entry's parts, as on SBCL), and
   `for s being the [external-|present-]symbols of P` -- since 2026-10-31 a snapshot of what
   `do-symbols` / `do-external-symbols` (`%do-symbols-list`) or `with-package-iterator`'s
-  `:internal :external` (`%package-iterator-entries`) enumerate; it iterated nothing before.
+  `:internal :external` (`%package-iterator-entries`) enumerate, of `*package*` with no `of`/`in`
+  (CLHS 6.1.2.1.7); it iterated nothing before.
   The compile paths splice those prelude helpers on `loopIteratesPackageSymbols`. On the compile
   paths a package's INTERNAL symbols are not in the baked universe, so `present-symbols` (and
   `symbols`) miss them there, as `do-symbols` does. ci-spec

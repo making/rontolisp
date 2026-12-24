@@ -141,7 +141,7 @@ A dotted pattern binds the rest of the list, so it walks an alist directly:
 
 The clause snapshots the table and walks the snapshot, so the iteration order is the table's, and mutating the table inside the body does not affect the walk in progress.
 
-The package form of `being` — `for VAR being {the|each} {symbols|present-symbols|external-symbols} {of|in} PACKAGE` — walks the symbols [`do-symbols`](do-symbols.md) (the accessible ones), `with-package-iterator`'s `:internal :external` (the present ones) and [`do-external-symbols`](do-external-symbols.md) enumerate, snapshotted once:
+The package form of `being` — `for VAR being {the|each} {symbols|present-symbols|external-symbols} [{of|in} PACKAGE]`, the current package by default — walks the symbols [`do-symbols`](do-symbols.md) (the accessible ones), `with-package-iterator`'s `:internal :external` (the present ones) and [`do-external-symbols`](do-external-symbols.md) enumerate, snapshotted once:
 
 ```lisp
 (defpackage :loop-demo (:use :cl) (:export #:alpha #:beta))

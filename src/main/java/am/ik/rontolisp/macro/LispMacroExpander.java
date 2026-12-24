@@ -2441,13 +2441,11 @@ public final class LispMacroExpander {
 			}
 			// A symbol has no parts to bind.
 			LispSymbol var = requireSymbol(pattern, "being the symbols of a package");
-			// `of` | `in` (`in` is a loop keyword, `of` is not -- consume either
-			// literally).
-			String of = plainName(nextForm());
-			if (!"of".equals(of) && !"in".equals(of)) {
-				throw new IllegalArgumentException("loop: being clause expects of/in, got: " + of);
+			LispVal pkg = beingSource();
+			if (pkg == null) {
+				// No package supplied: the current one (CLHS 6.1.2.1.7).
+				pkg = new LispSymbol(LispNames.PACKAGE_VAR);
 			}
-			LispVal pkg = nextForm();
 			LispVal universe;
 			if ("present-symbols".equals(kind) || "present-symbol".equals(kind)) {
 				// (mapcar #'car (%package-iterator-entries pkg '(:internal :external)))
@@ -2475,11 +2473,11 @@ public final class LispMacroExpander {
 		 * variable to the other component.
 		 */
 		private void parseForBeingHash(ForPiece piece, LispVal pattern, boolean iterKeys) {
-			String of = plainName(nextForm());
-			if (!"of".equals(of) && !"in".equals(of)) {
-				throw new IllegalArgumentException("loop: being hash clause expects of/in, got: " + of);
+			LispVal hashForm = beingSource();
+			if (hashForm == null) {
+				throw new IllegalArgumentException(
+						"loop: being hash clause expects of/in, got: " + plainName(peekToken()));
 			}
-			LispVal hashForm = nextForm();
 			LispVal companion = LispNil.INSTANCE;
 			boolean usingKey = false;
 			if ("using".equals(plainName(peekToken()))) {
@@ -2507,6 +2505,19 @@ public final class LispMacroExpander {
 			if (!(companion instanceof LispNil)) {
 				walkInto(piece, companion, hashComponent(cursor, usingKey));
 			}
+		}
+
+		/**
+		 * The source a {@code being} clause names after {@code of} or {@code in}
+		 * ({@code in} is a loop keyword, {@code of} is not), or null when it names none.
+		 */
+		private @Nullable LispVal beingSource() {
+			String of = plainName(peekToken());
+			if (!"of".equals(of) && !"in".equals(of)) {
+				return null;
+			}
+			pos++;
+			return nextForm();
 		}
 
 		/** Walks a snapshot's list by a cursor. */

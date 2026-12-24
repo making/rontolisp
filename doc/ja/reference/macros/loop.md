@@ -141,7 +141,7 @@ ANSI `loop` マクロの限定的なサブセットです。既存の反復コ�
 
 この節はテーブルのスナップショットを取ってそれを走査するため、反復順序はテーブルのものになり、本体でテーブルを変更しても進行中の走査には影響しません。
 
-`being` のパッケージ形式 — `for VAR being {the|each} {symbols|present-symbols|external-symbols} {of|in} PACKAGE` — は、[`do-symbols`](do-symbols.md)(アクセス可能なシンボル)、`with-package-iterator` の `:internal :external`(present なシンボル)、[`do-external-symbols`](do-external-symbols.md) が列挙するシンボルを、一度スナップショットを取ってから走査します:
+`being` のパッケージ形式 — `for VAR being {the|each} {symbols|present-symbols|external-symbols} [{of|in} PACKAGE]`、パッケージを省略すると現在のパッケージ — は、[`do-symbols`](do-symbols.md)(アクセス可能なシンボル)、`with-package-iterator` の `:internal :external`(present なシンボル)、[`do-external-symbols`](do-external-symbols.md) が列挙するシンボルを、一度スナップショットを取ってから走査します:
 
 ```lisp
 (defpackage :loop-demo (:use :cl) (:export #:alpha #:beta))

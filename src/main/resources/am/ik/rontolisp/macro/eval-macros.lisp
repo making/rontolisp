@@ -668,15 +668,18 @@
        (%eval-loop-plain-name (car (%eval-loop-get state :tokens)))
        '("THE" "EACH"))
       (%eval-loop-skip state))
-  (let ((kind (%eval-loop-plain-name (%eval-loop-next state))))
-    (if (not
-         (%eval-loop-word-in (%eval-loop-plain-name (%eval-loop-next state))
-                             '("OF" "IN")))
-        (error "loop: a being clause expects of or in"))
+  (let* ((kind (%eval-loop-plain-name (%eval-loop-next state)))
+         (source
+          (if (%eval-loop-word-in
+               (%eval-loop-plain-name (car (%eval-loop-get state :tokens)))
+               '("OF" "IN"))
+              (progn
+                (%eval-loop-skip state)
+                (%eval-loop-next state)))))
     (cond ((%eval-loop-word-in kind '("HASH-KEY" "HASH-KEYS"))
-           (%eval-loop-for-being-hash state piece pattern t))
+           (%eval-loop-for-being-hash state piece pattern t source))
           ((%eval-loop-word-in kind '("HASH-VALUE" "HASH-VALUES"))
-           (%eval-loop-for-being-hash state piece pattern nil))
+           (%eval-loop-for-being-hash state piece pattern nil source))
           ((%eval-loop-word-in kind
                                '("SYMBOL" "SYMBOLS" "EXTERNAL-SYMBOL"
                                  "EXTERNAL-SYMBOLS" "PRESENT-SYMBOL"
@@ -688,23 +691,23 @@
                                    (list 'car
                                          (%eval-loop-walk-cursor state piece
                                           (%eval-soft-loop-symbols kind
-                                           (%eval-loop-next state)))))))
+                                                                   source))))))
           (t (error "loop: unsupported being clause: ~A" kind)))))
 
-;; What a package walk snapshots. Its rows come along only for a program spelling the word
-;; (EvalMacroRows.loopWordRow), since they reach the whole package table.
+;; What a package walk snapshots, of the current package when it names none. The walks come
+;; along only for a program spelling the word (EvalMacroRows.loopWordWalk), since they reach
+;; the whole package table.
 (defun %eval-soft-loop-symbols (kind package)
-  (cond ((%eval-loop-word-in kind '("EXTERNAL-SYMBOL" "EXTERNAL-SYMBOLS"))
-         (list '%eval-external-symbols-of package))
-        ((%eval-loop-word-in kind '("PRESENT-SYMBOL" "PRESENT-SYMBOLS"))
-         (list 'mapcar '(function car)
-          (list '%eval-package-entries package '(quote (:internal :external)))))
-        (t (list '%eval-symbols-of package))))
+  (list (cond ((%eval-loop-word-in kind '("EXTERNAL-SYMBOL" "EXTERNAL-SYMBOLS"))
+               '%eval-external-symbols-of)
+              ((%eval-loop-word-in kind '("PRESENT-SYMBOL" "PRESENT-SYMBOLS"))
+               '%eval-present-symbols-of)
+              (t '%eval-symbols-of)) package))
 
-(defun %eval-loop-for-being-hash (state piece pattern keys)
+(defun %eval-loop-for-being-hash (state piece pattern keys table)
+  (if (null table) (error "loop: a being clause expects of or in"))
   (let ((cursor
-         (%eval-loop-walk-cursor state piece
-          (%eval-loop-hash-pairs (%eval-loop-next state)))))
+         (%eval-loop-walk-cursor state piece (%eval-loop-hash-pairs table))))
     (%eval-loop-walk-into piece pattern (%eval-loop-hash-part cursor keys))
     (if (%eval-loop-word-in
          (%eval-loop-plain-name (car (%eval-loop-get state :tokens)))
@@ -2012,6 +2015,10 @@
                               (caddr %eval-entry)))
                     (values nil nil nil nil))))
          ,@(cdr args)))))
+
+(defun %eval-present-symbols-of (package)
+  (mapcar (function car)
+   (%package-iterator-entries (or package *package*) '(:internal :external))))
 
 ;; (symbol status package) of what a package list holds of the symbol types.
 ;; A run-time check: its messages are built when it runs, so no compile path reads a literal

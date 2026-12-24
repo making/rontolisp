@@ -35069,6 +35069,15 @@ cases:
   # :internal/:external in it -- the compiled walk once answered cl's NIL as present.
   - name: loop-being-symbols
     source: |
+      (defpackage :ci-lbs (:use) (:export #:a #:b))
+      ;; a walk that names no package takes the current one (CLHS 6.1.2.1.7).
+      (let ((*package* (find-package :ci-lbs)))
+        (print (list (loop for s being the symbols count s)
+                     (loop for s being each external-symbol count s)
+                     (loop for s being each present-symbol count s)
+                     (eval '(list (loop for s being the symbols count s)
+                                  (loop for s being each external-symbol count s)
+                                  (loop for s being each present-symbol count s))))))
       (let ((ext (loop for s being the external-symbols of :cl collect s))
             (present (loop for s being each present-symbols in :cl-user collect s)))
         (print (list (and (member 'car ext) t) (and (member 'loop ext) t)
@@ -35077,6 +35086,7 @@ cases:
                       present))
         (print (= (loop for s being each present-symbols in :cl-user count s) (length present))))
     expected: |
+      (2 2 2 (2 2 2))
       (T T T)
       T
       T
