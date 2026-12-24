@@ -14,10 +14,12 @@ import org.jspecify.annotations.Nullable;
  * A copy {@code local.get A; local.set B} -- the two instructions adjacent at any block
  * depth -- is the reads of B: where nothing writes A anywhere in the function, nothing
  * else writes B, and the copy dominates every read of B, B holds A's value from there on
- * and no other value, so each read of B takes A and the copy goes. The dominance is over
- * the function's flow graph (a copy in a block, an arm or a loop only where every path to
- * a read passes it, and a copy in a {@code try_table} body only where no exception can
- * reach a read without passing it). In place, renumbering nothing
+ * and no other value, so each read of B takes A and the copy goes. Of a copy by
+ * {@code local.tee B}, whose value something takes, the {@code local.get A} stays: an
+ * argument the body of a moved callee reads first. The dominance is over the function's
+ * flow graph (a copy in a block, an arm or a loop only where every path to a read passes
+ * it, and a copy in a {@code try_table} body only where no exception can reach a read
+ * without passing it). In place, renumbering nothing
  * ({@code .kb/optimize-dead-code-elimination.md}, "A copy the forward propagation
  * takes").
  */
@@ -107,8 +109,8 @@ public final class WasmLocalCopies {
 				reads.get((int) in.a).add(i);
 			}
 		}
-		// The qualifying copies: local.get A; local.set B, B's every read dominated by
-		// the copy.
+		// The qualifying copies: local.get A; local.set B or local.tee B, B's every read
+		// dominated by the copy.
 		int[] sourceOf = new int[n];
 		Arrays.fill(sourceOf, NONE);
 		boolean[] deleted = new boolean[n];
@@ -116,7 +118,8 @@ public final class WasmLocalCopies {
 		for (int i = 0; i + 1 < n; i++) {
 			Instr get = code.get(i);
 			Instr set = code.get(i + 1);
-			if (get.op != Instruction.GET_LOCAL || set.op != Instruction.SET_LOCAL) {
+			if (get.op != Instruction.GET_LOCAL
+					|| (set.op != Instruction.SET_LOCAL && set.op != Instruction.TEE_LOCAL)) {
 				continue;
 			}
 			int a = (int) get.a;
@@ -140,7 +143,8 @@ public final class WasmLocalCopies {
 			if (!all) {
 				continue;
 			}
-			deleted[i] = true;
+			// what a tee left on the stack is still A's to give
+			deleted[i] = set.op == Instruction.SET_LOCAL;
 			deleted[i + 1] = true;
 			for (int r : reads.get(b)) {
 				sourceOf[r] = a;
@@ -149,7 +153,7 @@ public final class WasmLocalCopies {
 		List<Edit> edits = new ArrayList<>();
 		for (int i = 0; i < n; i++) {
 			if (deleted[i]) {
-				// A run of deleted instructions is one edit: the copy's two.
+				// A run of deleted instructions is one edit: a copy's two, a tee.
 				int j = i;
 				while (j + 1 < n && deleted[j + 1]) {
 					j++;

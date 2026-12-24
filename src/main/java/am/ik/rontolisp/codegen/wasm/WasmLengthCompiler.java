@@ -75,8 +75,8 @@ final class WasmLengthCompiler {
 	/**
 	 * The length of the value on the stack at a site that knows it for a general array,
 	 * at the speed levels: a cell naming its meta cons -- a rank-1 vector with storage of
-	 * its own ({@link WasmArrayRuntimeBuilder#buildVecSyncBody}) -- answers inline, the
-	 * fill pointer or the storage's own length behind the one cast; anything else is
+	 * its own ({@link WasmLispCompiler#CELL_STORAGE_FIELD}) -- answers inline, the fill
+	 * pointer or the storage's own length behind the one cast; anything else is
 	 * {@code _seq_len}'s, which is what checks and reports. Not every site: the arm is
 	 * some 60 B where the call is 3, and a length is mostly asked of a list or a string.
 	 */
@@ -189,7 +189,7 @@ final class WasmLengthCompiler {
 		w.write(Instruction.IF);
 		w.writeRefType(true, Type.EQ.code());
 		// A rank-1 vector with storage of its own names its meta cons in the cell
-		// (WasmArrayRuntimeBuilder.buildVecSyncBody): the fill pointer, else the
+		// (WasmLispCompiler.CELL_STORAGE_FIELD): the fill pointer, else the
 		// storage's own length, and no walk of the header.
 		get(w, valSlot);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);

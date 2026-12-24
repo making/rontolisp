@@ -1637,6 +1637,18 @@ class WasmLispCompilerTest {
 		assertThat(marginalBytesPerSite("(position i *v*)")).isLessThan(150);
 		assertThat(marginalBytesPerSite("(find i *v* :start 1)")).isLessThan(150);
 		assertThat(marginalBytesPerSite("(parse-integer *v* :start i)")).isLessThan(150);
+		// A list becomes a vector by one loop over its cells into the storage the shared
+		// maker of vectors is given, so a program that has no array operator has none of
+		// the generic element accesses either: over the same program calling vector,
+		// measured 188, and 1,248 with the loop a defun's over (setf aref).
+		String program = "(defun f (l) (%s (mapcar #'1+ l)%s))(print (length (f (list 1 2))))";
+		assertThat(compiled(OptimizeLevel.DEFAULT, program.formatted("coerce", " 'vector")).length
+				- compiled(OptimizeLevel.DEFAULT, program.formatted("vector", "")).length)
+			.isLessThan(300);
+		// An array of any shape is made by a shared maker, over its dimensions and its
+		// elements: measured 27 for a literal of rank 2, and 123 with the header, the
+		// cell and the stores of the dimensions at the site.
+		assertThat(marginalBytesPerSite("'#2A((1 2) (3 4))")).isLessThan(60);
 	}
 
 	@Test
@@ -1942,6 +1954,26 @@ class WasmLispCompilerTest {
 		// some 110 bytes. Measured 2.9.
 		assertThat((compileWithVectorCall(512).length - compileWithVectorCall(256).length) / 256.0)
 			.isLessThanOrEqualTo(3.0);
+		// A packed vector of a literal length is its allocation alone: no array of its
+		// dimensions is made and dropped behind it, and a literal :initial-element is
+		// the array.new's operand, not a loop of stores. Measured a site: 0.75 B at the
+		// size level, where a site is then shared whole (6.0 with the dropped array),
+		// and filled 10.25 B at the default (68.25 as a loop).
+		assertThat(marginalBytesPerPackedVector("", OptimizeLevel.SIZE)).isLessThanOrEqualTo(2.0);
+		assertThat(marginalBytesPerPackedVector(" :initial-element 7", OptimizeLevel.DEFAULT))
+			.isLessThanOrEqualTo(12.0);
+	}
+
+	// The bytes one more (make-array 16 :element-type '(unsigned-byte 8) ..) site adds to
+	// a function of 32.
+	private static double marginalBytesPerPackedVector(String fill, OptimizeLevel level) {
+		String site = " (make-array 16 :element-type '(unsigned-byte 8)" + fill + ")";
+		java.util.function.IntFunction<byte[]> compile = count -> WasmLispCompiler.builder()
+			.optimize(level)
+			.build()
+			.compile(LispReader
+				.readAllFromString("(defun f (n) (list" + site.repeat(count) + "))\n(print (length (f 3)))"));
+		return (compile.apply(64).length - compile.apply(32).length) / 32.0;
 	}
 
 	private static byte[] compileWithVectorCall(int count) {

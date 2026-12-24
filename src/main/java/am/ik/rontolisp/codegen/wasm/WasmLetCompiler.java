@@ -200,6 +200,19 @@ final class WasmLetCompiler {
 				WasmIntFusionCompiler.Range range = WasmIntFusionCompiler.valueRange(pairList.get(1), ctx,
 						free -> outerExactRange(free, ctx), true);
 				am.ik.rontolisp.compiler.DeclaredIntegerTypes.Interval declared = declaredIntervals.get(name);
+				if (declared == null && exactSpeed) {
+					// a counter a loop steps beside the one its test bounds, or from a
+					// start of known range: the range its trips leave it, kept as a
+					// declared one is
+					WasmIntFusionCompiler.Range start = range != null ? range
+							: WasmIntFusionCompiler.knownRange(pairList.get(1), ctx);
+					WasmIntFusionCompiler.Range stepped = start == null ? null
+							: WasmCountedLoopCompiler.steppedRange(name, start, bodyExprs, ctx);
+					if (stepped != null) {
+						declared = new am.ik.rontolisp.compiler.DeclaredIntegerTypes.Interval(stepped.lo(),
+								stepped.hi());
+					}
+				}
 				if (range == null && declared == null) {
 					continue;
 				}

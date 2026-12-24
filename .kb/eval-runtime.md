@@ -278,7 +278,7 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
 - **Values** (`.kb/multiple-values.md`). The channel is what a consumer reads of an eval'd form, so `_eval` empties it on
   entry, after a call's arguments, and on every arm that answers one value after evaluating something else (`if` with
   no else, `when`/`unless` of an empty body, `cond`, an `and`/`or` stopping before its last form, `while`,
-  `setq`/`setf`/`push`/`pop`, `symbol-function`, `+`, a `c[ad]+r`), and `_apply` before a closure's body:
+  `setq`/`setf`/`push`/`pop`, `+`, a `c[ad]+r`), and `_apply` before a closure's body:
   `(multiple-value-list (eval '(progn (values 1 2) 3)))` answered `(3 2)`. A call or a tail form publishes for itself.
   Only where the program runs forms through eval. Residue: an eval'd `with-output-to-string` onto a given string answers
   one value.
@@ -483,6 +483,10 @@ with its text, on both backends** (2026-09-26). Pinned by ci-spec
   `SELF_COUNTED_OPERATORS` is now just `eval`, which no wrapper backs. The change shrinks an
   eval-using program slightly on the JVM and wasm; a program without `eval` is
   unchanged.
+- **`symbol-function` has no arm of its own** (2026-12-24): a form spelling it brings the reference-gated
+  wrapper. The arm answered `(symbol-function 'car nil)` and nil for `(symbol-function 5)`, and
+  `(symbol-function)` was a null dereference on the JVM and a trap on wasm. Each of 29 programs with
+  `_eval` is 15 to 117 B of wasm smaller without it.
 - **`apply` is a catalog wrapper** (`BuiltinFunctionWrappers.applyWrapper`, `(f a &rest r)`), so
   `eval` reaches it through the registry like any name and the report says `APPLY expects at least
   2 arguments`; it also made `#'apply` compile. It refuses a last argument that is no proper list

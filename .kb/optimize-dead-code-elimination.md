@@ -1509,6 +1509,16 @@ without the try_table's own label): each read of B takes A and the two instructi
 before the copy, in another arm, before a loop's copy or reached by an exception thrown before it, a
 second write or a write of A leaves it.
 
+A copy by `local.tee B` goes on the same terms, its `local.get A` staying: the argument a moved body
+reads first, a tee by the time this pass sees it (the sink behind the move makes it one), and a
+parameter's slot is none the coalescing gives a local. Without it a defun that only hands its
+parameters on costs 2-4 B more than its callee wherever the callee fits the move's budget
+(`WasmLispCompilerTest#aFunctionThatOnlyHandsItsParametersOnIsNoneAtTheOptimizingLevels`). Measured
+2026-12-24, raw / `gzip -9`, none of 71 small programs and 12 modules larger: hello-ningle's Worker
+1,202,045 / 478,286 -> 1,199,499 / 477,654, hello-clack's 610,583 / 257,677 -> 609,522 / 256,744,
+httpbin's 123,363 / 54,961 -> 123,222 / 54,882; hello-clack at the default level 1,303,969 / 336,331
+-> 1,302,771 / 336,074.
+
 Measured 2026-12-18 (before fc6df91bd, raw / gzip -9): rest-controller Worker 2,930,516 /
 1,055,543 -> 2,927,042 / 1,052,799 (-3,474 / -2,744), hello-mvcfn-spring Worker 2,419,231 /
 876,838 -> 2,415,996 / 875,364 (-3,235 / -1,474), spring-proxies Worker 3,845,071 / 1,362,697
