@@ -22,7 +22,9 @@ VALUES (next-but-one section).
   `(lambda (a &optional s) (princ a s))`, no presence dispatch -- because the bound nil an
   omitted optional carries IS the standard-stream designator (the presence-dispatched
   `unaryOptionalSecond` shape would be wrong here). `#'listen` reaches the WASM compiler's
-  call-time unsupported stub.
+  call-time unsupported stub. **`#'format` cannot forward its `t`**: that is `*standard-output*`, the
+  `t` of the `write-string` it calls `*terminal-io*`, so its wrapper sets the destination to the
+  variable's value first, where the redirect is active (`StreamDesignators.standardOutputBound`).
 - **A Gray instance bound to the variable** is reached by the stream-less families through the
   Gray dispatch helpers, gated on this activation rule ([gray-streams.md](gray-streams.md),
   "Stream-less calls").
@@ -133,14 +135,13 @@ their own stream tables, so both **reserve handles 0/1/2** (`Environment.registe
   on handles 1/2. The CLI's top-level `Error: ...` line stays on standard output.
 
 ## Activation rule (do not regress it)
-These become special exactly when the program BINDS one --
-`SpecialVarCollector.collectForm` runs `collectDynamicallyBound` on every top-level form, so a
-`let`/`let*` or a built-in binding macro implicitly proclaims it. A program that never binds
-compiles BYTE-IDENTICALLY to before: a bare read compiles to the constant `t`.
-`*error-output*` is the exception: naming it is enough for a global ("One value, one home"). Gate: the variable is in `ctx.globals` (JVM) /
-`ctx.globalIndices` (WASM) only when the redirect is active. Second, independent gate: the
-eval runtime's global-environment mirror is seeded when the program merely NAMES the variable
--- naming is weaker than binding.
+The redirect is compiled in where the variable has a GLOBAL (`ctx.globals` on the JVM,
+`ctx.globalIndices` on wasm), which it has when the program BINDS it (`SpecialVarCollector.collectForm`
+runs `collectDynamicallyBound` on every top-level form, so a `let`/`let*` or a built-in binding macro
+implicitly proclaims it, and any `progv` does), when it NAMES it anywhere, a spliced library's defun and
+quoted data included ("One value, one home"), or, on the JVM, when it uses threads. In any other program
+a bare read is the constant `t` and the redirect costs no byte. What is built ahead of the globals asks
+`StreamDesignators.standardOutputBound`.
 
 The compile paths collect after macro expansion. The interpreter collects a top-level form as read,
 so a binding only a macro's expansion holds was lexical until some form spelled one, and captured
@@ -230,6 +231,8 @@ ci-spec: `s-sql-enablement-language-group`, `postmodern-language-incidentals`,
 stderr lines do NOT appear there), `error-output-identity-and-top-level-stream-direction`, the
 standalone `error-output-is-one-value-without-a-binding` (the shared corpus binds the variable,
 so only a standalone program reaches the unbound read), `quri-enablement-language-group`, `pm-input-designators`.
+`#'format` of `t`: the standalone `fresh-line-and-format-on-standard-error` (the shared corpus carries the
+Gray twin), `BuiltinFunctionWrapperCatalogTest.aStreamOperatorsWrapperCallsTheGrayDispatchOnlyBesideIt`.
 
 A stream's line start: ci-spec `fresh-line-asks-the-stream-it-is-given`, `format-opening-fresh-line-asks-the-destination`,
 `binary-standard-output`, the standalone `fresh-line-on-standard-output-with-no-binding-of-it` and

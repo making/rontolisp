@@ -281,7 +281,7 @@ public final class UiopLibrary {
 	 * own helpers, and the prelude selects on what the program contains at the time it
 	 * runs. That is why {@code LispPreludeLibrary.process} CALLS this rather than sitting
 	 * beside it in the pipeline: the two are mutually dependent (the prelude's
-	 * {@code %temp-file-name} calls uiop back), so they are one pass with a fixed order,
+	 * {@code %call-with-input} calls uiop back), so they are one pass with a fixed order,
 	 * and a pipeline that ran only the prelude would reintroduce exactly the
 	 * "{@code The function UIOP:X is undefined}" this library exists to abolish.
 	 * Re-running it is a no-op: a definition the program already carries is not spliced
@@ -409,16 +409,13 @@ public final class UiopLibrary {
 	 * {@code match-any-condition-p}, {@code match-condition-p} and {@code find-symbol*}
 	 * along). {@code with-temporary-file} (and {@code with-staging-pathname} through its
 	 * chain) reach the temporary-directory family and the delete through
-	 * {@code call-with-temporary-file}, whose own body names them -- the fixpoint pulls
-	 * them, including through the prelude's {@code %temp-file-name}.
+	 * {@code call-with-temporary-file}, whose own body names them.
 	 */
 	private static final Map<String, List<String>> MACRO_EXPANSION_CALLEES = Map.ofEntries(
 			// with-temporary-file is upstream's wrapper over
 			// call-with-temporary-file. The fixpoint pulls the rest (ensure-directory-
 			// pathname / default-temporary-directory, delete-file-if-exists,
-			// call-function)
-			// from that one definition -- including through %temp-file-name, whose
-			// directory arm is reached by call-with-temporary-file's own body.
+			// call-function) from that one definition.
 			Map.entry(LispNames.WITH_TEMPORARY_FILE, List.of(LispNames.CALL_WITH_TEMPORARY_FILE)),
 			Map.entry(LispNames.WITH_NULL_INPUT, List.of(LispNames.CALL_WITH_NULL_INPUT)),
 			Map.entry(LispNames.WITH_NULL_OUTPUT, List.of(LispNames.CALL_WITH_NULL_OUTPUT)),

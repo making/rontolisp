@@ -387,7 +387,8 @@ are on at `--optimize=off` and `--optimize=default` alike:
   its operator stored for the type error it would raise, set and cleared
   around the call, 10 bytes a site;
 - a Java member reached through a reference that may be `null` tests it
-  inline, ahead of the member, about 12 bytes a site.
+  inline, ahead of the member: about 9 bytes a site, or 4 where the tests of a
+  function share the code that reports the `null`.
 
 `--optimize=size` declines all eleven — the last two become one shared function
 a helper and operator, and one the `null` report — except where the first is

@@ -119,18 +119,46 @@ final class WasmStructAccess {
 			WasmInstanceCompiler.emitRead(ctx, objSlot, (int) ((LispInteger) parts.get(2)).value());
 			return true;
 		}
-		WasmLispCompiler.WasmFunctionInfo function = java.util.Objects.requireNonNull(ctx.functions.get(name));
+		// Anything but an instance: the definition's own check and report, or the
+		// function its failure is a call of over the object alone -- one for every
+		// reader of a structure whose misses name nothing, and a call that does not
+		// come back.
+		String missed = failureOver(parts, defun.paramNames().get(0), ctx);
+		String called = missed != null ? missed : name;
+		WasmLispCompiler.WasmFunctionInfo function = java.util.Objects.requireNonNull(ctx.functions.get(called));
 		ctx.designatorFlow.callsWithAnything(function, ctx);
 		WasmInstanceCompiler.emitReadOr(ctx, objSlot, (int) ((LispInteger) parts.get(2)).value(), () -> {
-			// Anything but an instance: the definition's own check and report.
 			ctx.writer.write(Instruction.REF_NULL);
 			ctx.writer.writeHeapType(Type.EQ.code());
 			ctx.writer.write(Instruction.GET_LOCAL);
 			ctx.writer.writeUnsignedLeb128(objSlot);
 			ctx.writer.write(Instruction.CALL);
-			ctx.writer.writeUnsignedLeb128(ctx.uncelled.contains(name) ? function.funcIndex() : function.callIndex());
+			ctx.writer.writeUnsignedLeb128(ctx.uncelled.contains(called) ? function.funcIndex() : function.callIndex());
 		});
 		return true;
+	}
+
+	// The function a checked read's failure calls over the object and nothing else,
+	// (%obj-ref p k (f p)), where a call of it by name is that function's and no other:
+	// one definition of one parameter that nothing replaces while the program runs. Null
+	// for any other failure.
+	private static @Nullable String failureOver(List<LispVal> parts, String param, WasmLispCompiler.Ctx ctx) {
+		if (parts.size() != 4 || !(parts.get(3) instanceof LispCons failure) || !failure.isProperList()) {
+			return null;
+		}
+		List<LispVal> call = failure.toList();
+		if (call.size() != 2 || !(call.get(0) instanceof LispSymbol head)
+				|| !(call.get(1) instanceof LispSymbol operand) || !operand.name().equals(param)) {
+			return null;
+		}
+		String name = head.name();
+		WasmLispCompiler.WasmFunctionInfo function = ctx.functions.get(name);
+		if (function == null || function.variadic() || function.optionals() != 0 || function.paramCount() != 1
+				|| ctx.duplicatedDefunNames.contains(name) || ctx.fenvForwarders.contains(name)
+				|| function.entryIndex() >= 0 && !ctx.uncelled.contains(name)) {
+			return null;
+		}
+		return name;
 	}
 
 	/**

@@ -5366,7 +5366,7 @@ class LispEvaluatorTest {
 		// A present indicator whose value is nil beats the default.
 		assertThat(eval("(getf '(:a nil) :a :fallback)")).isSameAs(LispNil.INSTANCE);
 		// getf is a FUNCTION, so the default is evaluated either way -- hit or miss.
-		// (The compile paths must agree: the expansion binds it in the do init list.)
+		// (The compile paths must agree: the expansion binds it in front of the scan.)
 		assertThat(eval("(let ((n 0)) (getf '(:a 1) :a (setq n 1)) n)").print()).isEqualTo("1");
 		assertThat(eval("(let ((n 0)) (getf '(:a 1) :b (setq n 1)) n)").print()).isEqualTo("1");
 		assertThat(eval("(funcall #'getf '(:x 10) :y :none)").print()).isEqualTo(":NONE");
@@ -14230,12 +14230,12 @@ class LispEvaluatorTest {
 			.isEqualTo(am.ik.rontolisp.HandlersRunOnceFixture.EXPECTED);
 	}
 
-	// The twins: JvmLispCompilerTest#remfPastTheFirstKeyComparesWithEq and
-	// WasmLispCompilerIntegrationTest#remfPastTheFirstKeyComparesWithEq.
+	// The twins: JvmLispCompilerTest#propertyListOperatorsAnswerAlike and
+	// WasmLispCompilerIntegrationTest#propertyListOperatorsAnswerAlike.
 	@Test
-	void remfPastTheFirstKeyComparesWithEq() {
-		assertThat(printedLines(am.ik.rontolisp.RemfIndicatorFixture.SOURCE))
-			.isEqualTo(am.ik.rontolisp.RemfIndicatorFixture.EXPECTED);
+	void propertyListOperatorsAnswerAlike() {
+		assertThat(printedLines(am.ik.rontolisp.PropertyListFixture.SOURCE))
+			.isEqualTo(am.ik.rontolisp.PropertyListFixture.EXPECTED);
 	}
 
 	@Test
@@ -26582,18 +26582,22 @@ class LispEvaluatorTest {
 		String dir = (tempDir.toString() + "/u360/").replace("\\", "\\\\");
 		// call-with-temporary-file is the real function; with-temporary-file is its
 		// wrapper. :keep t hands the pathname back, the default deletes; a
-		// want-stream-p nil thunk sees the pathname after the stream is closed.
+		// want-stream-p nil thunk sees the pathname after the stream is closed. Every
+		// value of the thunk is the call's.
 		assertThat(evalMulti("""
 				(list (let ((p (uiop:call-with-temporary-file
 				                (lambda (s pn) (write-string "x" s) pn)
 				                :directory "%1$s" :keep t)))
 				        (and (probe-file p) t))
-				      (let ((p (uiop:call-with-temporary-file
-				                (lambda (pn) pn)
-				                :want-stream-p nil :want-pathname-p t
-				                :directory "%1$s")))
-				        (and (probe-file p) t)))
-				""".formatted(dir)).print()).isEqualTo("(T NIL)");
+				      (multiple-value-bind (p there)
+				          (uiop:call-with-temporary-file
+				           (lambda (pn) (values pn (and (probe-file pn) t)))
+				           :want-stream-p nil :want-pathname-p t
+				           :directory "%1$s")
+				        (list there (and (probe-file p) t)))
+				      (multiple-value-list
+				       (uiop:with-temporary-file (:stream s :directory "%1$s") (when s (floor 7 2)))))
+				""".formatted(dir)).print()).isEqualTo("(T (T NIL) (3 1))");
 		// tmpize-pathname creates a uniquely-named sibling of the target.
 		assertThat(evalMulti("""
 				(let ((p "%1$s/staged.txt"))
@@ -27016,20 +27020,23 @@ class LispEvaluatorTest {
 				  (uiop:read-file-string c))
 				""".formatted(dir)).print()).isEqualTo("\"bodybody\"");
 		// Safe syntax binds *package* and pins *read-eval* to nil, which the
-		// runtime read honors; safe-read-from-string slices :start/:end itself
-		// and answers the eof-value past the end.
+		// runtime read honors; safe-read-from-string answers every value of
+		// read-from-string over all of its arguments.
 		assertThat(eval("(uiop:with-safe-io-syntax (:package :cl) *package*)").print()).isEqualTo(":CL");
 		assertThat(evalMulti("""
 				(handler-case (uiop:with-safe-io-syntax () (read-from-string "#.(+ 1 2)"))
 				  (error () :signalled))
 				""").print()).isEqualTo(":SIGNALLED");
 		assertThat(evalMulti("""
-				(list (uiop:safe-read-from-string "(+ 1 2)")
-				      (uiop:safe-read-from-string "xx(+ 1 2)" :start 2)
-				      (uiop:safe-read-from-string "(+ 1 2)xx" :end 7)
-				      (uiop:safe-read-from-string "" :eof-error-p nil :eof-value :eof)
+				(list (multiple-value-list (uiop:safe-read-from-string "(+ 1 2) x"))
+				      (multiple-value-list (uiop:safe-read-from-string "xx(+ 1 2)" :start 2))
+				      (multiple-value-list (uiop:safe-read-from-string "(+ 1 2)xx" :end 7))
+				      (multiple-value-list (uiop:safe-read-from-string "1 b" :preserve-whitespace t))
+				      (multiple-value-list
+				       (uiop:safe-read-from-string "" :eof-error-p nil :eof-value :eof))
+				      (handler-case (uiop:safe-read-from-string 42) (type-error () :type-error))
 				      (uiop:call-with-safe-io-syntax (lambda () 7)))
-				""").print()).isEqualTo("((+ 1 2) (+ 1 2) (+ 1 2) :EOF 7)");
+				""").print()).isEqualTo("(((+ 1 2) 8) ((+ 1 2) 9) ((+ 1 2) 7) (1 1) (:EOF 0) :TYPE-ERROR 7)");
 		// Evaluating input: the last form's values win; a thunk is a function, a
 		// literal, a form, or source text.
 		assertThat(evalMulti("""

@@ -43,8 +43,9 @@ answers `["outer"]`.
   so a call such as `(+ n 1)` stays a call, where riddley expands it to
   `(. clojure.lang.Numbers (add n 1))`.
 - Each local in `locals` maps to its local binding, as in `&env`; one a walk registers has
-  no class (`.hasJavaClass` is false). A symbol keys the map without its metadata
-  ([Deviations](../deviations.md)).
+  no class (`.hasJavaClass` is false) and keeps the metadata of the symbol it was registered
+  under. A local of the surrounding code keys both maps without metadata, where the oracle's
+  key carries the binding symbol's (its type hint above all).
 - `walk-exprs` evaluates a `(var x)` form its predicate picks, like riddley: on the JVM a program
   whose run reaches that carries the compiler ([eval](eval.md)), and WebAssembly refuses it when
   it runs.

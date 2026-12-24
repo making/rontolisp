@@ -2,7 +2,9 @@ package am.ik.rontolisp.compiler;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispInstance;
@@ -13,6 +15,7 @@ import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.macro.SymbolCensus;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -48,6 +51,19 @@ public final class StreamDesignators {
 	 */
 	public static LispVal standardOutput() {
 		return new LispSymbol(LispNames.STANDARD_OUTPUT_VAR);
+	}
+
+	/**
+	 * Whether a compiled program gives {@code *standard-output*} a global, which is when
+	 * its output operations read the variable: the program names it, or a {@code progv}
+	 * or a thread can bind it.
+	 * @param program the top-level forms
+	 * @param specials the program's special variables, each of which has a global
+	 * @return whether it does
+	 */
+	public static boolean standardOutputBound(List<LispVal> program, Set<String> specials) {
+		return specials.contains(LispNames.STANDARD_OUTPUT_VAR)
+				|| SymbolCensus.of(program).lists(LispNames.STANDARD_OUTPUT_VAR);
 	}
 
 	/**

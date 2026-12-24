@@ -1232,6 +1232,20 @@ class WasmLispCompilerIntegrationTest {
 				(print (length (double-it "0123456789" 16)))
 				""";
 		assertThat(compileAndRun(program)).isEqualTo("655360");
+		// The heap pointer comes to stand at the very end of the memory here -- a string
+		// input stream reserves its 15 bytes and no more, and one page is no multiple of
+		// that -- where even an empty line's quotes are outside it.
+		String lines = """
+				(let ((lines 0))
+				  (dotimes (i 70000)
+				    (make-string-input-stream "x")
+				    (when (read-line *standard-input* nil) (incf lines)))
+				  (print lines))
+				""";
+		for (boolean component : new boolean[] { false, true }) {
+			assertThat(runFrontendProgramWithStdin(lines, "\n".repeat(69_999), component)).as("component=%s", component)
+				.isEqualTo("69999");
+		}
 	}
 
 	@Test
@@ -6942,6 +6956,21 @@ class WasmLispCompilerIntegrationTest {
 			assertThat(compileAndRunWithArguments("(print (uiop:command-line-arguments))", component))
 				.as("no arguments, component: %s", component)
 				.isEqualTo("NIL");
+			// One long argument in front of thousands of short ones: the host's list
+			// has the size the host says, not one the compiler chose.
+			List<String> many = new java.util.ArrayList<>(List.of("a".repeat(100_000)));
+			for (int i = 0; i < 5000; i++) {
+				many.add("arg" + i);
+			}
+			assertThat(compileAndRunWithArguments("""
+					(let ((args (uiop:command-line-arguments)) (wrong 0) (i 0))
+					  (unless (string= (car args) (make-string 100000 :initial-element #\\a)) (incf wrong))
+					  (dolist (arg (cdr args))
+					    (unless (string= arg (format nil "arg~d" i)) (incf wrong))
+					    (incf i))
+					  (print (list i wrong)))
+					""", component, many.toArray(String[]::new))).as("many arguments, component: %s", component)
+				.isEqualTo("(5000 0)");
 		}
 	}
 
@@ -6965,6 +6994,16 @@ class WasmLispCompilerIntegrationTest {
 		// a NUL (0x00) instead of 0x0a. Assert the raw bytes keep real newlines.
 		assertThat(compileAndRunRawWithEnv("(uiop:getenv \"RLENV\") (format t \"X~%Y~%\")", "RLENV=hello"))
 			.isEqualTo("X\nY\n");
+		// A value longer than any window the compiler could have reserved comes back
+		// whole, from the lookup and in the listing, and a symbol interned at run time
+		// -- it lives between the static data and the heap -- is still itself.
+		assertThat(compileAndRunRawWithEnv("""
+				(defvar *name* (intern (concatenate 'string "RUN-" "TIME")))
+				(print (string= (uiop:getenv "RLENV") (make-string 100000 :initial-element #\\v)))
+				(print (mapcar #'length (%host-environ)))
+				(print (list (uiop:getenv "RLEN") (uiop:getenv "RLENV=") (uiop:getenv "")))
+				(print (eq *name* (intern (concatenate 'string "RUN-" "TIME"))))
+				""", "RLENV=" + "v".repeat(100_000))).isEqualTo("T\n(100006)\n(NIL NIL NIL)\nT\n");
 	}
 
 	@Test
@@ -6978,23 +7017,13 @@ class WasmLispCompilerIntegrationTest {
 
 	@Test
 	void preview1ArgvDoesNotCorruptStaticDataItGrewPast() throws Exception {
-		// The scratch block the host fills for args_get / environ_get used to sit at a
-		// FIXED page-3 address (0x38000 for argv, 0x30000 for the environment), which a
-		// program with more than ~192 KB of interned strings grows straight across: the
-		// pointer array and the string buffer then land INSIDE the program's own static
-		// data. Nothing traps -- some other constant quietly reads back wrong, and which
-		// one moves with the layout (on the ci-spec corpus it was the char-downcase fold
-		// table, so every format directive and every char-equal after it went wrong).
-		// Build past the old base, read the command line, then check the bytes that used
-		// to be overwritten. See .kb/wasm-linear-memory-layout.md.
-		// 2800 strings put the blob across all three old argv cells -- the count /
-		// buffer-size words (0x38000), the pointer array (0x38010) and the "arg\0"
-		// buffer (0x3C000). The variable rather than the accessor because the
-		// uiop/image defvar seeds it at LOAD time, before the blob's own strings are
-		// materialized out of linear memory; an accessor call after that reads copies
-		// the clobber can no longer reach, which is exactly why the corpus failure
-		// surfaced in the case-fold TABLE (read from linear memory on every call)
-		// rather than in a string.
+		// What the host writes for args_get / environ_get stays out of the program's own
+		// static data, however much of it there is (2800 strings are ~250 KB): inside it
+		// nothing traps, some other constant quietly reads back wrong, and which one
+		// moves with the layout. See .kb/wasm-linear-memory-layout.md. The variable
+		// rather than the accessor because the uiop/image defvar seeds it at LOAD time,
+		// before the blob's own strings are materialized out of linear memory; an
+		// accessor call after that reads copies the host can no longer reach.
 		StringBuilder source = new StringBuilder("(defvar *blob* (list");
 		for (int i = 0; i < 2800; i++) {
 			source.append("\n  \"").append("q".repeat(84)).append("%04d".formatted(i)).append('"');
@@ -12159,8 +12188,12 @@ class WasmLispCompilerIntegrationTest {
 	// load tests
 
 	private static String compileAndRunLoad(String lispCode, String libContent) throws Exception {
+		return compileAndRunLoad(lispCode, libContent, false);
+	}
+
+	private static String compileAndRunLoad(String lispCode, String libContent, boolean component) throws Exception {
 		List<LispVal> program = LispReader.readAllFromString(lispCode);
-		byte[] wasmBytes = new WasmLispCompiler().compile(program);
+		byte[] wasmBytes = WasmLispCompiler.builder().component(component).build().compile(program);
 		wasmtime.copyFileToContainer(Transferable.of(wasmBytes), path("test.wasm"));
 		wasmtime.copyFileToContainer(Transferable.of(libContent.getBytes(java.nio.charset.StandardCharsets.UTF_8)),
 				path("lib.lisp"));
@@ -13939,7 +13972,10 @@ class WasmLispCompilerIntegrationTest {
 				(print (uiop:with-input (s "ab") (read-char s)))
 				(uiop:copy-file "wconts.txt" "wcontc.txt")
 				(print (uiop:read-file-string "wcontc.txt"))
-				(print (uiop:safe-read-from-string "(+ 1 2)"))
+				(print (multiple-value-list (uiop:safe-read-from-string "xx(+ 1 2) x" :start 2)))
+				(print (handler-case (uiop:safe-read-from-string 42) (type-error () :type-error)))
+				(print (multiple-value-list
+				        (block b (uiop:with-safe-io-syntax () (return-from b (floor 7 2))) :after)))
 				(print (uiop:eval-input "(+ 1 2) (* 3 4)"))
 				(print (uiop:eval-thunk "(+ 1 2)"))
 				(print (uiop:standard-eval-thunk "(+ 1 2)"))
@@ -13963,7 +13999,9 @@ class WasmLispCompilerIntegrationTest {
 				"hello
 				world
 				"
-				(+ 1 2)
+				((+ 1 2) 10)
+				:TYPE-ERROR
+				(3 1)
 				12
 				3
 				3
@@ -13995,14 +14033,15 @@ class WasmLispCompilerIntegrationTest {
 				(print (let ((p (uiop:with-temporary-file (:stream s :pathname p :directory "" :keep t)
 				                    (write-string "kept" s) p)))
 				        (and (probe-file p) t)))
-				(print (let ((p (uiop:with-temporary-file (:stream s :pathname p :directory "")
-				                    (write-string "gone" s) p)))
-				        (and (probe-file p) t)))
-				(print (let ((p (uiop:call-with-temporary-file
-				                (lambda (pn) pn)
-				                :want-stream-p nil :want-pathname-p t
-				                :directory "")))
-				        (and (probe-file p) t)))
+				(print (multiple-value-bind (p n)
+				           (uiop:with-temporary-file (:stream s :pathname p :directory "")
+				             (write-string "gone" s) (values p 2))
+				         (list n (and (probe-file p) t))))
+				(print (multiple-value-bind (p there)
+				           (uiop:call-with-temporary-file
+				            (lambda (pn) (values pn (and (probe-file pn) t)))
+				            :want-stream-p nil :want-pathname-p t :directory "")
+				         (list there (and (probe-file p) t))))
 				(let* ((p "w360staged.txt")
 				       (tp (uiop:tmpize-pathname p)))
 				  (print (subseq (pathname-name tp) 0 10))
@@ -14018,8 +14057,8 @@ class WasmLispCompilerIntegrationTest {
 				""";
 		String expected = """
 				T
-				NIL
-				NIL
+				(2 NIL)
+				(T NIL)
 				"w360staged"
 				"txt"
 				"hello"
@@ -14448,8 +14487,10 @@ class WasmLispCompilerIntegrationTest {
 				(princ "|")
 				(princ (with-input-from-string (s "p") (funcall #'peek-char nil s)))
 				(princ "|")
-				(princ (with-output-to-string (*standard-output*) (funcall #'princ 'dyn)))
-				(princ "|done")""")).isEqualTo("FOO|(A B)|Z\n|\n|ab\n-c|hi\n|xyz|lon|one|c|p|DYN|done");
+				(princ (with-output-to-string (*standard-output*)
+				          (funcall #'princ 'dyn)
+				          (funcall #'format t "~&~a" 1)))
+				(princ "|done")""")).isEqualTo("FOO|(A B)|Z\n|\n|ab\n-c|hi\n|xyz|lon|one|c|p|DYN\n1|done");
 	}
 
 	@Test
@@ -15162,6 +15203,14 @@ class WasmLispCompilerIntegrationTest {
 		String lib = "(defun INC (x) (+ x 1))\n(defun DBL (x) (* x 2))\n";
 		String code = "(load \"lib.lisp\") (print (eval '(dbl (inc 4))))";
 		assertThat(compileAndRunLoad(code, lib)).isEqualTo("10");
+		// A file many times the memory the module starts with, and more loads than a
+		// component has slots for open files.
+		String large = (";" + "x".repeat(79) + "\n").repeat(65_536) + lib;
+		String again = "(dotimes (i 100) (load \"lib.lisp\")) (print (eval '(dbl (inc 4))))";
+		for (boolean component : new boolean[] { false, true }) {
+			assertThat(compileAndRunLoad(code, large, component)).as("large, component=%s", component).isEqualTo("10");
+			assertThat(compileAndRunLoad(again, lib, component)).as("again, component=%s", component).isEqualTo("10");
+		}
 	}
 
 	@Test
@@ -15177,6 +15226,10 @@ class WasmLispCompilerIntegrationTest {
 			.isEqualTo("1\n\"Nothing appears before '.' in list\"");
 		assertThat(compileAndRunLoad(code, "(print 1) (a . b c) (print 9)"))
 			.isEqualTo("1\n\"More than one object follows '.' in list\"");
+		// A directory opens, and the host refuses to read it: what the last write left
+		// behind is no count of bytes read.
+		assertThat(compileAndRunLoad("(print 1) (print (handler-case (load \".\") (error () :refused)))", ""))
+			.isEqualTo("1\n:REFUSED");
 	}
 
 	@Test
@@ -20539,6 +20592,39 @@ class WasmLispCompilerIntegrationTest {
 				  (setf (char s 0) #\\z)
 				  (print (list (char s 0) (char s 65536) (length s) (unlike s 3) (string= s s))))
 				""", 200_000_000L)).isEqualTo("20000\n(#\\z #\\b 65537 3 T)");
+		// A vector with storage of its own is rendered once: behind the first reading of
+		// the whole it is a string in string form too, until a store makes the vector
+		// again (.kb/string-write-runtime.md, "A simple vector is rendered once"). The
+		// same comparisons of a 65,536-character make-string buffer, the store and the
+		// readings: 34 M fuel measured 2026-12-24, a rendering per comparison 59,000 M.
+		assertThat(compileAndRunWithFuel("""
+				(defun unlike (s reps)
+				  (let ((n 0))
+				    (dotimes (i reps) (unless (string= s "x") (setq n (+ n 1))))
+				    n))
+				(let ((s (make-string 65536 :initial-element #\\a)))
+				  (setf (char s 65535) #\\b)
+				  (print (unlike s 20000))
+				  (setf (char s 0) #\\z)
+				  (print (list (char s 0) (char s 65535) (length s) (unlike s 3) (string= s s))))
+				""", 200_000_000L)).isEqualTo("20000\n(#\\z #\\b 65536 3 T)");
+		// That store gives the cell its storage and meta fields back -- a producer's
+		// result's as a rendered buffer's -- so an aref behind it reads the storage
+		// where it stands: 1,310,720 reads of each, 151 M measured 2026-12-24, and 210
+		// M with the result's cell left without them (its reads through the header).
+		assertThat(compileAndRunWithFuel("""
+				(defun touch (s reps)
+				  (let ((n 0))
+				    (dotimes (r reps)
+				      (dotimes (i 65536) (when (eq (aref s i) (aref s i)) (setq n (+ n 1)))))
+				    n))
+				(let ((s (concatenate 'string (make-string 65535 :initial-element #\\a) "c"))
+				      (m (make-string 65536 :initial-element #\\a)))
+				  (print (list (string= s "x") (string= m "x")))
+				  (setf (char s 0) #\\b)
+				  (setf (char m 0) #\\b)
+				  (print (list (touch s 10) (touch m 10) (length s) (length m))))
+				""", 180_000_000L)).isEqualTo("(NIL NIL)\n(655360 655360 65536 65536)");
 	}
 
 	@Test
@@ -25808,12 +25894,18 @@ class WasmLispCompilerIntegrationTest {
 			.isEqualTo(am.ik.rontolisp.HandlersRunOnceFixture.EXPECTED);
 	}
 
-	// The interpreter twin is LispEvaluatorTest#remfPastTheFirstKeyComparesWithEq.
+	// The interpreter twin is LispEvaluatorTest#propertyListOperatorsAnswerAlike. A getf
+	// is a loop of its own or a call of the shared scan by the level
+	// (.kb/getf-runtime.md).
 	@Test
-	void remfPastTheFirstKeyComparesWithEq() throws Exception {
-		assertThat(compileAndRunProgram(am.ik.rontolisp.cli.CompileFrontendAccess
-			.corpus(am.ik.rontolisp.RemfIndicatorFixture.SOURCE, am.ik.rontolisp.reader.Features.WASM, true, false)))
-			.isEqualTo(am.ik.rontolisp.RemfIndicatorFixture.EXPECTED);
+	void propertyListOperatorsAnswerAlike() throws Exception {
+		List<LispVal> program = am.ik.rontolisp.cli.CompileFrontendAccess
+			.corpus(am.ik.rontolisp.PropertyListFixture.SOURCE, am.ik.rontolisp.reader.Features.WASM, true, false);
+		for (OptimizeLevel level : List.of(OptimizeLevel.NONE, OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
+			byte[] module = WasmLispCompiler.builder().optimize(level).build().compile(program);
+			assertThat(runModule(module, "property-lists-" + level.name().toLowerCase() + ".wasm")).as(level.name())
+				.isEqualTo(am.ik.rontolisp.PropertyListFixture.EXPECTED);
+		}
 	}
 
 	@Test

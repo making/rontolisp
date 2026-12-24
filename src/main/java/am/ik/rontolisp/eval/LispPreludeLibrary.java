@@ -3323,23 +3323,21 @@ public final class LispPreludeLibrary {
 		// The uniqueness rule behind uiop:with-temporary-file: create the directory,
 		// then draw random names until one names nothing. Deliberately NOT seeded from
 		// the clock -- (random n) is the one entropy source every backend shares. The
-		// name is PREFIX, the draw, SUFFIX and .TYPE, inside DIR unless PREFIX is an
-		// absolute path itself (upstream's ensure-absolute-pathname of the prefix:
-		// cffi-toolchain names its temporary beside the file it stands for).
+		// name is PREFIX, the draw, SUFFIX and .TYPE, inside DIR (a directory's
+		// namestring) unless PREFIX is an absolute path itself (upstream's
+		// ensure-absolute-pathname of the prefix: cffi-toolchain names its temporary
+		// beside the file it stands for).
 		SOURCES.put(LispNames.TEMP_FILE_NAME, """
 				(defun %temp-file-name (%tfn-dir %tfn-prefix %tfn-suffix %tfn-type)
 				  (let* ((%tfn-p (or %tfn-prefix "tmp"))
-				         (%tfn-d (if (and (plusp (length %tfn-p)) (char= (char %tfn-p 0) #\\/))
-				                     ""
-				                     (namestring (uiop/pathname:ensure-directory-pathname
-				                                  (or %tfn-dir (uiop/stream:default-temporary-directory))))))
-				         (%tfn-t (if %tfn-type (concatenate 'string "." %tfn-type) ""))
+				         (%tfn-b (if (and (plusp (length %tfn-p)) (char= (char %tfn-p 0) #\\/))
+				                     %tfn-p
+				                     (concatenate 'string %tfn-dir %tfn-p)))
+				         (%tfn-e (concatenate 'string %tfn-suffix (if %tfn-type ".") %tfn-type))
 				         (%tfn-n nil))
-				    (ensure-directories-exist (concatenate 'string %tfn-d %tfn-p))
+				    (ensure-directories-exist %tfn-b)
 				    (do () (%tfn-n %tfn-n)
-				      (let ((%tfn-c (concatenate 'string %tfn-d %tfn-p
-				                                 (write-to-string (random 1000000000))
-				                                 (or %tfn-suffix "") %tfn-t)))
+				      (let ((%tfn-c (concatenate 'string %tfn-b (write-to-string (random 1000000000)) %tfn-e)))
 				        (unless (probe-file %tfn-c) (setq %tfn-n %tfn-c))))))
 				""");
 		// The uiop/stream designator tables (.kb/uiop.md): upstream defines
@@ -4616,9 +4614,9 @@ public final class LispPreludeLibrary {
 		// merge: the classic two-cursor walk, STABLE -- a tie takes from sequence-1,
 		// which is what "(funcall predicate <sequence-2 element> <sequence-1 element>)"
 		// decides: only a strictly-precedes answer moves the sequence-2 cursor. Both
-		// inputs are read as lists and the result is built to result-type through
-		// coerce, so a run-time type specifier works and the families are coerce's
-		// (list / vector / string). Non-destructive, which CL permits.
+		// inputs are read as lists and the result is built the way a map to a computed
+		// type builds its own: a type of no sequence is a type-error over it.
+		// Non-destructive, which CL permits.
 		SOURCES.put(LispNames.MERGE, """
 				(defun merge (result-type sequence-1 sequence-2 predicate &key key)
 				  (let ((a (coerce sequence-1 'list))
@@ -4631,7 +4629,7 @@ public final class LispPreludeLibrary {
 				          (progn (setq out (cons (car a) out)) (setq a (cdr a)))))
 				    (while a (setq out (cons (car a) out)) (setq a (cdr a)))
 				    (while b (setq out (cons (car b) out)) (setq b (cdr b)))
-				    (coerce (nreverse out) result-type)))
+				    (%list-as-sequence (nreverse out) result-type 'merge)))
 				""");
 		// The whole string comparison family walks ONE shared lexicographic loop:
 		// %string-compare returns (order . mismatch-index), where order is -1/0/1 for
@@ -7466,7 +7464,7 @@ public final class LispPreludeLibrary {
 	public static List<LispVal> process(List<LispVal> program, Features features,
 			java.util.@Nullable Set<String> definedNames) {
 		// uiop rides this pass. The two libraries are mutually dependent -- a uiop body
-		// calls namestring / pathname / directory here, and %temp-file-name below calls
+		// calls namestring / pathname / directory here, and %call-with-input below calls
 		// uiop back -- so they are ONE pass with a fixed order, and every pipeline that
 		// splices the prelude needs both. Splicing uiop first is what lets the selection
 		// below see the prelude names its bodies reach. The program's resolution is the
