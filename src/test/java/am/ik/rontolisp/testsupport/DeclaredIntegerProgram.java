@@ -23,9 +23,11 @@ public final class DeclaredIntegerProgram {
 	 * stores and reads Long.MIN_VALUE, nil's word in a packed array made of nil, as the
 	 * word of one made of integers. Walk's loop reads and stores an array a callee widens
 	 * under it, then one made of that integer; swap's exchanges its two arrays each
-	 * round, and twice's first subscript assigns the variable its second read names. The
-	 * values are the interpreter's, and a JDK's for the hash, the shifts, the masked
-	 * quotients, rho and sched.
+	 * round, and twice's first subscript assigns the variable its second read names.
+	 * Mix's registers are a struct that is a packed vector, stored through its accessors
+	 * a pair and two pairs at a time ({@link #ACCESSOR_STORES}). The values are the
+	 * interpreter's, and a JDK's for the hash, the shifts, the masked quotients, rho and
+	 * sched.
 	 */
 	public static final String PROGRAM = """
 			(deftype int32 () '(signed-byte 32))
@@ -129,6 +131,14 @@ public final class DeclaredIntegerProgram {
 			      (setq s (%mask-signed-field 64 (+ s (the (signed-byte 64) (aref w (progn (setq w v) 1)))
 			                                        (the (signed-byte 64) (aref w 0))))))
 			    s))
+			(defstruct (regs3 (:type (vector (unsigned-byte 32))) (:constructor initial-regs3 ()))
+			  (a 1) (b 2) (c 3))
+			(deftype regs3 () '(simple-array (unsigned-byte 32) (3)))
+			(defun mix (regs k)
+			  (declare (type regs3 regs) (type (unsigned-byte 32) k))
+			  (setf (regs3-a regs) (logand (+ (regs3-a regs) k) 4294967295))
+			  (setf (regs3-b regs) (logand (* (regs3-b regs) 3) 4294967295)
+			        (regs3-c regs) (logxor (regs3-c regs) (regs3-a regs))))
 			(print (hash32 "the quick brown fox jumps over the lazy dog"))
 			(print (lanes 9223372036854775807 3))
 			(print (lanes -9223372036854775808 63))
@@ -151,6 +161,25 @@ public final class DeclaredIntegerProgram {
 			(print (walk (make-array 4 :initial-element -9223372036854775808) 3))
 			(print (swap 5))
 			(print (twice (make-array 2 :initial-element 1) (make-array 2 :initial-element 10)))
+			(print (let ((r (initial-regs3))) (list (mix r 4000000000) (mix r 4000000000) r)))
+			""";
+
+	/** Mix's stores as {@link #PROGRAM} writes them: through the struct's accessors. */
+	public static final String ACCESSOR_STORES = """
+			  (setf (regs3-a regs) (logand (+ (regs3-a regs) k) 4294967295))
+			  (setf (regs3-b regs) (logand (* (regs3-b regs) 3) 4294967295)
+			        (regs3-c regs) (logxor (regs3-c regs) (regs3-a regs))))
+			""";
+
+	/**
+	 * The stores {@link #ACCESSOR_STORES} are: each an element of the declared vector, a
+	 * pair at a time. A backend compiles the two spellings to the same bytes, neither
+	 * asking whether the vector is a string.
+	 */
+	public static final String ELEMENT_STORES = """
+			  (setf (aref regs 0) (logand (+ (regs3-a regs) k) 4294967295))
+			  (setf (aref regs 1) (logand (* (regs3-b regs) 3) 4294967295))
+			  (setf (aref regs 2) (logxor (regs3-c regs) (regs3-a regs))))
 			""";
 
 	/** What {@link #PROGRAM} prints. */
@@ -173,6 +202,7 @@ public final class DeclaredIntegerProgram {
 			(47 #(2 41 2 6))
 			(40 #(-9223372036854775807 41 -9223372036854775807 5))
 			(35 #(11 45 22) #(24 12 1))
-			31""";
+			31
+			(4000000002 851277827 #(3705032705 18 851277827))""";
 
 }
