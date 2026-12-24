@@ -2664,7 +2664,8 @@ class WasmLispCompilerIntegrationTest {
 		// The evaluator twin is
 		// LispEvaluatorTest#aConditionCarryingRenderedTextReportsItOnce.
 		// The probes alone decline the format renderer (the report undoubles through
-		// _ctl_text); the explicit :format-control appended forces it back. The
+		// _ctl_text); the explicit :format-control appended forces it back, and one
+		// that is a function is called where one that names a function is not. The
 		// type-errors are the operand landing's and the dispatcher-free cons check's,
 		// built in the fixed runtime (_text_ctl), the others by the handler pad.
 		String probes = """
@@ -2684,11 +2685,23 @@ class WasmLispCompilerIntegrationTest {
 				"~/x/ 100~%"
 				"s~t\"""";
 		assertThat(compileAndRunEh(probes)).isEqualTo(expected);
-		assertThat(compileAndRunEh(
-				probes + """
-						(print (princ-to-string (make-condition 'simple-error :format-control "~a!" :format-arguments (list 1))))
-						"""))
-			.isEqualTo(expected + "\n\"1!\"");
+		assertThat(compileAndRunEh(probes + """
+				(defun fc (control &rest args)
+				  (princ-to-string (make-condition 'simple-error :format-control control :format-arguments args)))
+				(print (fc "~a!" 1))
+				(print (fc (lambda (s) (format s "none"))))
+				(print (fc (lambda (s x) (format s "one ~a" x)) 1))
+				(print (fc (lambda (s x y) (format s "two ~a ~a" x y)) 1 2))
+				(print (fc (lambda (s x y z) (format s "three ~a ~a ~a" x y z)) 1 2 3))
+				(print (fc 'te 1))
+				""")).isEqualTo(expected + """
+
+				"1!"
+				"none"
+				"one 1"
+				"two 1 2"
+				"three 1 2 3"
+				"#<SIMPLE-ERROR :FORMAT-CONTROL TE :FORMAT-ARGUMENTS (1)>\"""");
 	}
 
 	@Test
@@ -11230,6 +11243,26 @@ class WasmLispCompilerIntegrationTest {
 				(print (list (funcall #'make-sequence (intern "BIT-VECTOR") 2 :initial-element 1)
 				             (type-of (make-condition 'simple-error))))
 				""")).isEqualTo("(#*11 SIMPLE-ERROR)");
+		// Beside the run-time typep the size level tells a result type's family by its
+		// name's place in one quoted list: the first and the last name of each family.
+		byte[] small = WasmLispCompiler.builder()
+			.optimize(OptimizeLevel.SIZE)
+			.build()
+			.compile(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(
+					"""
+							(defun built (type)
+							  (handler-case
+							      (let ((v (funcall #'map type #'identity (if (member type '(string simple-base-string)) "ab" '(1 0)))))
+							        (if (arrayp v) (list v (array-element-type v)) v))
+							    (type-error () :type-error)))
+							(print (mapcar #'built '(vector simple-array bit-vector simple-bit-vector string simple-base-string)))
+							(print (mapcar #'built '(list cons null fixnum)))
+							(print (list (funcall #'map (car (list 'null)) #'1+ '()) (typep 1 (car (list 'fixnum)))))
+							""")));
+		assertThat(runModule(small, "sequence-type-names.wasm")).isEqualTo("""
+				((#(1 0) T) (#(1 0) T) (#*10 BIT) (#*10 BIT) ("ab" CHARACTER) ("ab" CHARACTER))
+				((1 0) (1 0) :TYPE-ERROR :TYPE-ERROR)
+				(NIL T)""");
 	}
 
 	@Test
@@ -13959,7 +13992,10 @@ class WasmLispCompilerIntegrationTest {
 				(print (uiop:with-input (s "ab") (read-char s)))
 				(uiop:copy-file "wconts.txt" "wcontc.txt")
 				(print (uiop:read-file-string "wcontc.txt"))
-				(print (uiop:safe-read-from-string "(+ 1 2)"))
+				(print (multiple-value-list (uiop:safe-read-from-string "xx(+ 1 2) x" :start 2)))
+				(print (handler-case (uiop:safe-read-from-string 42) (type-error () :type-error)))
+				(print (multiple-value-list
+				        (block b (uiop:with-safe-io-syntax () (return-from b (floor 7 2))) :after)))
 				(print (uiop:eval-input "(+ 1 2) (* 3 4)"))
 				(print (uiop:eval-thunk "(+ 1 2)"))
 				(print (uiop:standard-eval-thunk "(+ 1 2)"))
@@ -13983,7 +14019,9 @@ class WasmLispCompilerIntegrationTest {
 				"hello
 				world
 				"
-				(+ 1 2)
+				((+ 1 2) 10)
+				:TYPE-ERROR
+				(3 1)
 				12
 				3
 				3
@@ -14015,14 +14053,15 @@ class WasmLispCompilerIntegrationTest {
 				(print (let ((p (uiop:with-temporary-file (:stream s :pathname p :directory "" :keep t)
 				                    (write-string "kept" s) p)))
 				        (and (probe-file p) t)))
-				(print (let ((p (uiop:with-temporary-file (:stream s :pathname p :directory "")
-				                    (write-string "gone" s) p)))
-				        (and (probe-file p) t)))
-				(print (let ((p (uiop:call-with-temporary-file
-				                (lambda (pn) pn)
-				                :want-stream-p nil :want-pathname-p t
-				                :directory "")))
-				        (and (probe-file p) t)))
+				(print (multiple-value-bind (p n)
+				           (uiop:with-temporary-file (:stream s :pathname p :directory "")
+				             (write-string "gone" s) (values p 2))
+				         (list n (and (probe-file p) t))))
+				(print (multiple-value-bind (p there)
+				           (uiop:call-with-temporary-file
+				            (lambda (pn) (values pn (and (probe-file pn) t)))
+				            :want-stream-p nil :want-pathname-p t :directory "")
+				         (list there (and (probe-file p) t))))
 				(let* ((p "w360staged.txt")
 				       (tp (uiop:tmpize-pathname p)))
 				  (print (subseq (pathname-name tp) 0 10))
@@ -14038,8 +14077,8 @@ class WasmLispCompilerIntegrationTest {
 				""";
 		String expected = """
 				T
-				NIL
-				NIL
+				(2 NIL)
+				(T NIL)
 				"w360staged"
 				"txt"
 				"hello"
@@ -16707,13 +16746,22 @@ class WasmLispCompilerIntegrationTest {
 	void aSymbolAPackageWalkProducesCallsItsFunction() throws Exception {
 		// The
 		// JvmLispCompilerTest#compileAndRunASymbolAPackageWalkProducesCallsItsFunction
-		// twin, on Preview 1 and the component.
+		// twin, on Preview 1 and the component. A module holds the names of the functions
+		// while a symbol can come to one of its calls: each way one does is a module of
+		// its own.
 		List<LispVal> forms = am.ik.rontolisp.cli.CompileFrontendAccess.corpus(
 				am.ik.rontolisp.PackageWalkDesignatorFixture.PROGRAM, am.ik.rontolisp.reader.Features.WASM, true,
 				false);
 		assertThat(compileAndRunProgram(forms)).isEqualTo(am.ik.rontolisp.PackageWalkDesignatorFixture.EXPECTED);
 		assertThat(compileComponentAndRunProgram(forms))
 			.isEqualTo(am.ik.rontolisp.PackageWalkDesignatorFixture.EXPECTED);
+		for (java.util.Map.Entry<String, String> arrival : am.ik.rontolisp.PackageWalkDesignatorFixture.ARRIVALS
+			.entrySet()) {
+			assertThat(compileAndRunProgram(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(arrival.getKey(),
+					am.ik.rontolisp.reader.Features.WASM, true, false)))
+				.as(arrival.getKey())
+				.isEqualTo(arrival.getValue());
+		}
 	}
 
 	@Test

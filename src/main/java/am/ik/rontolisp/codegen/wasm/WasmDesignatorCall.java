@@ -1,5 +1,6 @@
 package am.ik.rontolisp.codegen.wasm;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntSupplier;
 
@@ -7,7 +8,6 @@ import org.jspecify.annotations.Nullable;
 
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.compiler.FunctionDesignators;
-import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.wasm.Instruction;
 import am.ik.wasm.Type;
 
@@ -71,13 +71,7 @@ final class WasmDesignatorCall {
 			return direct;
 		}
 		int index = dispatchFuncIndex.getAsInt();
-		// A designator the compiler cannot READ may deliver a SYMBOL at run time, which
-		// only the name registry resolves -- so the site tells the module it dispatched
-		// one (Ctx.runtimeDesignatorDispatch). A static designator is a closure the
-		// compiler built and needs nothing.
-		if (!ctx.injectedRuntimeBody && !LispMacroExpander.isStaticFunctionDesignator(fnForm)) {
-			ctx.runtimeDesignatorDispatch[0] = true;
-		}
+		ctx.designatorFlow.dispatches(fnForm, ctx);
 		WasmExprCompiler.compileExpr(WasmFunctionFormCompiler.designator(fnForm, ctx), ctx);
 		int slot = ctx.allocTemp();
 		ctx.writer.write(Instruction.SET_LOCAL);
@@ -120,23 +114,37 @@ final class WasmDesignatorCall {
 	}
 
 	/**
-	 * Emits the call. Each element of {@code args} pushes one argument and is run exactly
-	 * once, left to right.
+	 * Emits a call that passes values the operator took out of a sequence. Each element
+	 * of {@code args} pushes one argument and is run exactly once, left to right.
 	 * @param ctx the compilation context
 	 * @param args one emitter per argument
 	 */
 	void emitCall(WasmLispCompiler.Ctx ctx, List<Runnable> args) {
+		if (this.target != null) {
+			ctx.designatorFlow.callsWithAnything(this.target, ctx);
+		}
 		emitCall(ctx, args, false);
 	}
 
 	/**
-	 * As {@link #emitCall(WasmLispCompiler.Ctx, List)}; with {@code tail}, the call is a
-	 * {@code return_call} ({@code Ctx.tailPosition}).
+	 * Emits a call that passes the values of forms, evaluated left to right.
 	 * @param ctx the compilation context
-	 * @param args one emitter per argument
-	 * @param tail whether the call is in tail position of the function being built
+	 * @param args the argument forms
+	 * @param tail whether the call is in tail position of the function being built, a
+	 * {@code return_call} ({@code Ctx.tailPosition})
 	 */
-	void emitCall(WasmLispCompiler.Ctx ctx, List<Runnable> args, boolean tail) {
+	void emitFormsCall(WasmLispCompiler.Ctx ctx, List<LispVal> args, boolean tail) {
+		if (this.target != null) {
+			ctx.designatorFlow.calls(this.target, args, ctx);
+		}
+		List<Runnable> emitters = new ArrayList<>();
+		for (LispVal arg : args) {
+			emitters.add(() -> WasmExprCompiler.compileExpr(arg, ctx));
+		}
+		emitCall(ctx, emitters, tail);
+	}
+
+	private void emitCall(WasmLispCompiler.Ctx ctx, List<Runnable> args, boolean tail) {
 		if (this.target == null) {
 			ctx.writer.write(Instruction.GET_LOCAL);
 			ctx.writer.writeUnsignedLeb128(this.funcSlot);

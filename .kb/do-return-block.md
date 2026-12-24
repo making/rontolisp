@@ -80,6 +80,11 @@ establishing block to `(let ((id (%nlx-tag))) (%nlx-catch id BODY))` and the cro
 `misc.277`/`.311`/`.313`, a `go` out of such a default), and a bare `(return [v])` against the
 nearest NIL-BLOCK scope. The `id`
 is a **dynamic block-instance id** captured by `FreeVarAnalyzer`, minted fresh per activation.
+- **A `uiop` macro over a body is a lambda only its expansion spells**, and the backends expand it
+  behind this pass: the walk reads the call through `expandUiopMacro` and keeps the expansion where
+  it lowered something. Unread, `(block b (uiop:with-null-input (s) (return-from b 1)) 99)` answered
+  99, a `go` found no tag, and a `return` did not compile. ci-spec
+  `uiop-stream-file-contents-and-safe-io`, `uiop-temporary-files-staging-and-null-streams`.
 - Transport: JVM a `RuntimeException` + the `_nleTl` `{throwable,id,value,previous}` channel
   (`JvmNlxCompiler`); wasm a `$block-exit` tag carrying `(id . value)` (`WasmNlxCompiler`,
   tag 1, gated). Out of an async body it crosses the future ([async-await.md](async-await.md),

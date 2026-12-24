@@ -367,7 +367,9 @@ hello-ningle 1,078,111 / 438,815 -> 1,077,932 / 438,850; `size-report`'s zlib 11
 16,242 / 6,657 -> 16,048 / 6,686 and `string` 22,899 / 9,151 -> 22,811 / 9,149;
 `bench-report/heldout/words.lisp` 16,332 / 6,826 -> 16,209 / 6,877. The Java modules, a merge
 earlier: hello-mvcfn-one-source 192,369 / 96,446 -> 192,098 / 96,411, spring-di at
-`--optimize=size` 1,190,843 / 645,206 -> 1,190,560 / 645,229. **gzip grows where raw shrinks**:
+`--optimize=size` 1,190,843 / 645,206 -> 1,190,560 / 645,229. The ci-spec corpus as one module
+10,580,941 / 1,788,532 -> 10,580,306 / 1,788,852, at the size level 3,401,761 / 1,230,136 ->
+3,401,687 / 1,230,663. **gzip grows where raw shrinks**:
 the casts that went were a repetition deflate had for almost nothing, the arm that came is new
 text (`.kb/size-measurement.md`).
 

@@ -488,12 +488,14 @@ public final class ConcatenateForms {
 	}
 
 	/**
-	 * Whether a {@code coerce} or {@code map} result type can ask for a packed vector
-	 * only when the program runs: a computed type at a call, or the operator taken as a
-	 * value, in a program spelling a packed element type somewhere for that type to name
-	 * (or for {@code type-of} to answer of a vector it builds). Those conversions then
-	 * reach the {@code #'concatenate} wrapper, which dispatches over the value; any other
-	 * program keeps its general-vector arm and carries none of the packed builders.
+	 * Whether a {@code coerce} result type can ask for a packed vector only when the
+	 * program runs: a computed type at a call, or the operator taken as a value, in a
+	 * program spelling a packed element type somewhere for that type to name (or for
+	 * {@code type-of} to answer of a vector it builds). Those conversions then reach the
+	 * {@code #'concatenate} wrapper, which dispatches over the value; any other program
+	 * keeps its general-vector arm and carries none of the packed builders. A {@code map}
+	 * or {@code merge} of such a type asks {@code %make-array-et} instead
+	 * ({@link LispMacroExpander#buildsVectorOfComputedType}).
 	 * @param program the package-resolved top-level forms
 	 * @return whether the program needs the wrapper for its conversions
 	 */
@@ -507,11 +509,9 @@ public final class ConcatenateForms {
 		while (node instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol op && cons.cdr() instanceof LispCons args) {
 				boolean computed = switch (op.name()) {
-					case LispNames.MAP -> isComputedDesignator(args.car());
-					case LispNames.LIST_AS_SEQUENCE_INTERNAL -> true;
 					case LispNames.COERCE -> args.cdr() instanceof LispCons type && isComputedDesignator(type.car());
-					case LispNames.FUNCTION -> args.car() instanceof LispSymbol name
-							&& (LispNames.MAP.equals(name.name()) || LispNames.COERCE.equals(name.name()));
+					case LispNames.FUNCTION ->
+						args.car() instanceof LispSymbol name && LispNames.COERCE.equals(name.name());
 					default -> false;
 				};
 				if (computed) {
@@ -608,7 +608,9 @@ public final class ConcatenateForms {
 		List<LispVal> parts = cons.toList();
 		ResultSpec spec = (parts.size() >= 4) ? literalResultSpec(parts.get(1), closRegistry) : null;
 		if (spec == null) {
-			return cons;
+			LispVal type = (parts.size() >= 4) ? unquoted(parts.get(1)) : null;
+			return type != null && !isNullResultType(type) && isNullResultType(type, closRegistry)
+					? mapTo(parts, "NULL") : cons;
 		}
 		boolean packed = spec.family() == ResultFamily.VECTOR
 				&& (spec.intWidth() != 0 || spec.packedFloat() || spec.elementType() == ArrayElementTypes.CHARACTER);

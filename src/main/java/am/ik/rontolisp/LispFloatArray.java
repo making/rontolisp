@@ -276,6 +276,17 @@ public sealed interface LispFloatArray extends LispVal
 	// same frame on every backend: the JVM backend renders a packed array through the
 	// guarded _arrayToString, and the WASM printers' array arm is guarded as a whole.
 	private String renderGuarded() {
+		// In a form printed to be read back, an array its data reaches twice is one
+		// object under a label (ReadBackLabels).
+		ReadBackLabels labels = RenderCycleGuard.labels();
+		String label = (labels != null) ? labels.label(this) : null;
+		if (label == null) {
+			return renderUnlabelled();
+		}
+		return ReadBackLabels.isReference(label) ? label : label + renderUnlabelled();
+	}
+
+	private String renderUnlabelled() {
 		if (!RenderCycleGuard.enter(this)) {
 			return "#";
 		}

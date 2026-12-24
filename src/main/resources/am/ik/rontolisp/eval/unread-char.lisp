@@ -42,7 +42,8 @@
 (defun rontolisp::%unread-key (stream)
   (let ((s (if stream stream *standard-input*)))
     (if (%obj-is s '%SYNONYM-STREAM)
-        (rontolisp::%unread-key (funcall (%obj-ref s 1)))
+        (rontolisp::%unread-key
+         (funcall (the rontolisp::%function (%obj-ref s 1))))
         (if s s t))))
 
 ;; The character parked under KEY, left in place -- nil when none is.

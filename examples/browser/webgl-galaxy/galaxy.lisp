@@ -66,11 +66,6 @@
                        :params '()
                        :returns :float)
 
-;; The WASM backend has no transcendental built-ins, so borrow the host's:
-;; these two lines are literally Math.sin / Math.cos on the JavaScript side.
-(rontolisp:wasm-import 'sin :from "math" :params '(:float) :returns :float)
-(rontolisp:wasm-import 'cos :from "math" :params '(:float) :returns :float)
-
 ;; --- shaders ----------------------------------------------------------------
 ;; The GLSL lives here, in Lisp, and reaches the GPU through the imported
 ;; gl:shader-source (a :string parameter crossing the boundary as (ptr,len)

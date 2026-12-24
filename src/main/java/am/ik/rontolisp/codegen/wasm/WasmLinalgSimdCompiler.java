@@ -268,6 +268,7 @@ final class WasmLinalgSimdCompiler {
 				ctx.writer.writeUnsignedLeb128(slot);
 			});
 		}
+		ctx.designatorFlow.calls(defun, args.subList(1, args.size()), ctx);
 		WasmPhysicalArgs.emit(ctx, defun, locals);
 		ctx.writer.write(Instruction.CALL);
 		ctx.writer.writeUnsignedLeb128(defun.funcIndex());

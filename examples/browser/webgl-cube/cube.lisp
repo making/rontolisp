@@ -54,11 +54,6 @@
                        :params '()
                        :returns :float)
 
-;; The WASM backend has no transcendental built-ins, so borrow the host's:
-;; these two lines are literally Math.sin / Math.cos on the JavaScript side.
-(rontolisp:wasm-import 'sin :from "math" :params '(:float) :returns :float)
-(rontolisp:wasm-import 'cos :from "math" :params '(:float) :returns :float)
-
 ;; --- shaders ----------------------------------------------------------------
 
 (defconstant +vertex-shader-source+
@@ -102,8 +97,7 @@ void main() {
 
 (defun mat4-perspective (fovy aspect near far)
   (let* ((half (* 0.5 fovy))
-         ;; tan = sin/cos, with sin and cos borrowed from JavaScript's Math
-         (f (/ (cos half) (sin half)))
+         (f (/ (cos half) (sin half))) ; 1/tan
          (nf (/ 1.0 (- near far)))
          (m (mat4-zero)))
     (dotimes (i 16) (setf (aref m i) 0.0))

@@ -63,25 +63,10 @@ final class WasmArgvRuntimeBuilder {
 		w.writeUnsignedLeb128(1);
 		w.writeRefType(true, Type.EQ.code());
 
-		WasmHostStrings.emitFetch(w, argsSizesGetFunc, argsGetFunc, PTRS, END, AT);
+		WasmHostStrings.emitFetch(w, argsSizesGetFunc, argsGetFunc, PTRS, END);
 		WasmHostStrings.emitList(w, PTRS, END, AT, NUL, ACC, identityHash);
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(ACC);
-		w.write(Instruction.END);
-		return body.toByteArray();
-	}
-
-	/**
-	 * The body emitted when the program never reads its command line: the helper's index
-	 * is fixed, so it must exist, but it imports nothing and answers nil.
-	 * @return the encoded stub body
-	 */
-	static byte[] buildStub() {
-		final ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
-		final WasmWriter w = new WasmWriter(body);
-		w.write(0); // no locals
-		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
 		w.write(Instruction.END);
 		return body.toByteArray();
 	}

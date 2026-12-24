@@ -44,4 +44,6 @@ with and without them, `Misses.java` a JDK 25's lines.
 A field read again read once (`am.ik.wasm.WasmFieldsOnce`, applied to the modules above, 9
 rounds, the least / the median): `FieldBench` 0.962 / 0.910, `IntBench` 0.822 / 0.917,
 `NullBench` 0.934 / 0.973, `Macro` 0.957 / 0.918; the two probes print the same with and
-without it on every backend.
+without it on every backend. With the casts that branch read
+once too and the blocks' pass behind (7 rounds): `FieldBench` 0.871 / 0.900, `IntBench` 0.747 /
+0.862, `Macro` 1.071 / 0.964 against the modules with the landings alone.

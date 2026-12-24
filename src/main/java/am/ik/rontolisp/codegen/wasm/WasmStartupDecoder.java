@@ -993,7 +993,9 @@ final class WasmStartupDecoder {
 		 * A call of one of the decoder's functions, its environment and arguments pushed.
 		 */
 		void callDefun(String name) {
-			call(Objects.requireNonNull(this.ctx.functions.get(name)).callIndex());
+			WasmLispCompiler.WasmFunctionInfo function = Objects.requireNonNull(this.ctx.functions.get(name));
+			this.ctx.designatorFlow.callsWithAnything(function, this.ctx);
+			call(function.callIndex());
 		}
 
 		void table(int[] targets, int otherwise) {

@@ -226,10 +226,6 @@ backend — the interpreter re-expands macros on every evaluation.
 - **`:conc-name` accessors are not generated.** mito adds its readers and
   writers from a metaclass hook, and accessor methods here come from the
   original `defclass` form, which carried none. Use `slot-value`.
-- **SQL function operators are interpreter-only**: `(:count ...)`, `(:sum ...)`,
-  `(:max ...)` and anything else SxQL resolves as a function call — and
-  therefore `mito:count-dao` — signal on the JVM and WASM backends. Count with
-  `(length (mito:select-dao ...))` there.
 - **Writing migration files is interpreter + JVM.** `generate-migrations` and
   the file-deleting branch of `migrate` need directory creation and file
   removal, which the WASM backends do not import; they signal at the call. The

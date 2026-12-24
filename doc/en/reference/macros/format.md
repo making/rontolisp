@@ -55,14 +55,16 @@ With destination `nil` the result is returned as a string instead of printed:
 | `~~` | A literal `~` |
 | `~(str~)` | Case conversion of the processed `str`: downcase; `~:(` capitalizes every word, `~@(` capitalizes only the first word, `~:@(` upcases |
 | `~[str0~;str1~:;default~]` | Conditional: the argument (an integer) selects a clause; `~:;` introduces the default. `~N[` / `~#[` select by a literal / by the number of remaining arguments; `~:[false~;true~]` tests nil; `~@[str~]` processes `str` (re-using the tested argument) only when it is non-nil |
-| `~{str~}` | Iteration: applies `str` repeatedly to the elements of the list argument. `~N{` caps the passes at `N`; `~:{` iterates over a list of sublists; `~@{` iterates over the remaining arguments; `~:@{` treats each remaining argument as a sublist. A body that reads no argument never inspects the list argument, so `(format t "~v{ ~}" n 0)` prints `n` spaces |
+| `~{str~}` | Iteration: applies `str` repeatedly to the elements of the list argument. `~N{` caps the passes at `N`; `~:{` iterates over a list of sublists; `~@{` iterates over the remaining arguments; `~:@{` treats each remaining argument as a sublist. A body that reads no argument never inspects the list argument, so `(format t "~v{ ~}" n 0)` prints `n` spaces. An empty `str` takes the control, a string or a function, from the arguments ahead of the list |
+| `~^` | Escape: ends the enclosing `~{`, `~<` or the whole control when no argument is left, or `~N^` when `N` is zero, `~N,M^` when the two are equal, `~N,M,K^` when `N <= M <= K`. In a `~:{` or `~:@{` it ends the current sublist, and `~:^` the iteration (without a parameter, on the last sublist) |
 | `~?` | Recursive format: consumes a control string and a list of its arguments, rendered through the runtime renderer. `~@?` takes the inner control's arguments from the remaining arguments instead of a list |
 | `~*` | Argument jump: `~N*` skips `N` arguments (default 1), `~N:*` moves back `N`, `~N@*` jumps to argument `N` (default 0) |
 
 Directives accept prefix parameters (written after the `~`, comma-separated) and
 the `:`/`@` modifiers. A parameter is a decimal number, a character (`'c`), `v`
 (consume an argument and use its value), or `#` (the number of remaining
-arguments). Field directives (`~a`/`~s`/`~d`/`~x`/`~o`/`~b`/`~f`/`~e`/`~$`) take
+arguments); a number may have a sign, and a `v` whose argument is nil is a
+parameter not given. Field directives (`~a`/`~s`/`~d`/`~x`/`~o`/`~b`/`~f`/`~e`/`~$`) take
 a leading minimum-width parameter; text shorter than the width is padded (with
 the pad-character parameter -- a `'c` literal or a runtime `v` -- space by
 default). `~a`/`~s` pad on the right (left with `@`); numbers pad on the left. An argument of
@@ -110,10 +112,7 @@ one yes x=42
 Any other value is refused with `FORMAT: The value X is not of type STREAM`, a
 string without a fill pointer included. On the compile paths a string with a fill
 pointer is taken in a program that spells `:fill-pointer`: one that builds that
-keyword at run time is refused too. The loop escape `~^` is
-supported at the top level and inside `~{ ... ~}` / `~@{ ... ~}` bodies (the
-join idiom `"~{~a~^, ~}"`; inside `~:{ ... ~}` it ends the current sublist's
-body), but its `~:^`/`~@^` variants and prefix parameters are not. Further notes:
+keyword at run time is refused too. Further notes:
 
 - A `~wf` whose rounding carries into a new integer digit prints what `w` holds
   (`(format nil "~3f" 0.999)` is `"1.0"`, where SBCL prints `".999"`). Under a

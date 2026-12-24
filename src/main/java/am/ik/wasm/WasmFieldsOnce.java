@@ -24,12 +24,17 @@ import org.jspecify.annotations.Nullable;
  * stores, answers the same value every time it runs: where one such read stands in front
  * of another in a frame -- straight in the frame's own instructions, so that the other
  * runs only behind it -- the first keeps its value in a local ({@code local.tee}) and the
- * other is {@code local.get} of it, 2 B where 9 stood, with no cast and no load.
+ * other is {@code local.get} of it, 2 B where 9 stood, with no cast and no load. A read
+ * whose cast branches where it fails, {@code br_on_cast_fail}, is one too: behind a read
+ * of the same local its cast does not fail, and what stands behind it runs only where its
+ * own did not.
  *
  * <p>
- * rontolisp's speed levels read an instance's slots this way through a declared
- * {@code this} ({@code .kb/optimize-dead-code-elimination.md}, "A field read again, read
- * once"). In place: a body gains a local, and nothing is renumbered.
+ * rontolisp's speed levels read an instance's slots this way, through a declared
+ * {@code this} and, with the branch, through any other reference and where they store
+ * ({@code .kb/optimize-dead-code-elimination.md}, "A field read again, read once"). In
+ * place: a body gains a local, and nothing is renumbered. A block whose branches all went
+ * this way is left for {@link WasmUntargetedBlocks}.
  */
 public final class WasmFieldsOnce {
 
@@ -45,6 +50,9 @@ public final class WasmFieldsOnce {
 	private static final int STRUCT_SET = 0x05;
 
 	private static final int REF_CAST = 0x16;
+
+	/** The sub-opcode of {@code br_on_cast_fail}. */
+	private static final int CAST_FAIL = 0x19;
 
 	private WasmFieldsOnce() {
 	}
@@ -113,8 +121,18 @@ public final class WasmFieldsOnce {
 							&& (entry[starts[i - 1]] & 0xFF) == Instruction.GC_PREFIX) {
 						int type = WasmSections.readU(entry, p);
 						int[] q = { starts[i - 1] + 1 };
-						if (WasmSections.readU(entry, q) == REF_CAST && WasmSections.readS(entry, q) == type) {
+						int cast = WasmSections.readU(entry, q);
+						if (cast == REF_CAST && WasmSections.readS(entry, q) == type) {
 							reads++;
+						}
+						else if (cast == CAST_FAIL) {
+							// flags, the label, the operand's heap type, the cast's
+							int flags = entry[q[0]++] & 0xFF;
+							WasmSections.readU(entry, q);
+							WasmSections.readS(entry, q);
+							if ((flags & 0x02) == 0 && WasmSections.readS(entry, q) == type) {
+								reads++;
+							}
 						}
 					}
 				}
@@ -174,10 +192,17 @@ public final class WasmFieldsOnce {
 		return WasmSections.assemble(rebuilt);
 	}
 
-	// local.get; ref.cast (ref T); struct.get T f.
+	// local.get; ref.cast (ref T) or br_on_cast_fail to (ref T); struct.get T f.
 	private static boolean read(Instr local, Instr cast, Instr get) {
-		return local.op == Instruction.GET_LOCAL && cast.op == Instruction.GC_PREFIX && cast.sub == REF_CAST
-				&& cast.a >= 0 && get.op == Instruction.GC_PREFIX && get.sub == STRUCT_GET && get.a == cast.a;
+		if (local.op != Instruction.GET_LOCAL || cast.op != Instruction.GC_PREFIX || get.op != Instruction.GC_PREFIX
+				|| get.sub != STRUCT_GET) {
+			return false;
+		}
+		if (cast.sub == REF_CAST) {
+			return cast.a >= 0 && get.a == cast.a;
+		}
+		WasmCodeModel.CastBranch branch = cast.cast;
+		return cast.sub == CAST_FAIL && branch != null && !branch.toNullable() && branch.to() == get.a;
 	}
 
 	// Whether a struct.set of the module may store the field of an object of the type.
@@ -259,10 +284,15 @@ public final class WasmFieldsOnce {
 			List<ValType> locals = new ArrayList<>(this.tree.locals.subList(this.params, this.tree.locals.size()));
 			boolean any = false;
 			for (Map.Entry<List<Integer>, List<First>> of : this.firsts.entrySet()) {
-				// A read behind is 7 B less, its first 2 more, the local some 3.
+				// A read behind is its three instructions less a local.get, its first 2
+				// more, the local some 3.
 				int gain = -3;
 				for (First first : of.getValue()) {
-					gain += first.behind.isEmpty() ? 0 : 7 * first.behind.size() - 2;
+					gain -= first.behind.isEmpty() ? 0 : 2;
+					for (Site site : first.behind) {
+						int at = index(site);
+						gain += WasmBodyTree.size(site.nodes().subList(at, at + 3)) - 2;
+					}
 				}
 				if (gain <= 0) {
 					continue;
