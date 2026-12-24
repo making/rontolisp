@@ -645,6 +645,12 @@ drivers; the continuation line is blanked to the same width. Pinned by
     `do-external-symbols` 203,286 / 86,626 -> 56,708 / 37,439 (750,440 -> 465,228); the Workers hello-clack
     581,426 / 251,692 -> 534,098 / 230,664, hello-tiny-routes 605,957 / 263,335 -> 555,579 / 240,909,
     hello-ningle 1,138,374 / 467,314 -> 1,079,910 / 439,834.
+- **No scan of the tables calls a function through a variable** (a `find-if` or a `remove-if` does): the
+  dispatch gate takes that for a call a symbol may arrive at, and the table spells every function of `cl`
+  (`.kb/optimize-dead-code-elimination.md`, "A package walk's spellings count as spelled"). The one
+  `make-package` 181,023 / 70,801 -> 55,679 / 31,771, with a literal `find-symbol` and `intern` 181,876 /
+  70,930 -> 65,613 / 35,470. Pinned by
+  `WasmLispCompilerTest#aComputedFindPackageSiteDoesNotCarryItsOwnCopyOfThePackageTable`.
 - **A lookup asks a table, a walk unpacks the column.** `%baked-symbols` decodes a column on its first
   lookup into an `equal` table of `(name symbol)` cells, kept under the row's cons:
   `%runtime-external-find` (what `find-symbol`, `intern`, a read and the printer ask of a package a
@@ -930,7 +936,9 @@ cl-environments' computed re-export of every `cl` external (generic-cl's `:mix` 
   over, `spellsExternal` included.
 - **The program's `make-package` of it answers it once**: its `%baked-packages%` entry carries a
   trailing `t`; the prelude's `make-package` of that name drops the flag and answers it; a second call
-  signals. (In SBCL the fresh image's load runs the library's own `make-package` first.)
+  signals. (In SBCL the fresh image's load runs the library's own `make-package` first.) The
+  interpreter's does the same for a package a marker it read made (`PackageRegistry.takeImagePackage`):
+  only a dump read back shows it one (`.kb/ir-dump.md`).
 - **A directive the resolver cannot consume runs at compile time** where the position runs forms
   (`runUnconsumedDirective`: computed `export` in a compile-time `eval-when`, or a spliced system's
   top level). A compile-time `eval-when` opens the macro pass by itself (`expand`'s gate).

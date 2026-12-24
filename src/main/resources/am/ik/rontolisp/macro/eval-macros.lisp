@@ -2115,9 +2115,7 @@
 
 (defun %eval-row-time (args env)
   `(let ((%eval-start (get-internal-real-time)))
-     (let ((%eval-result ,(car args)))
-       (%eval-report-time %eval-start)
-       %eval-result)))
+     (multiple-value-prog1 ,(car args) (%eval-report-time %eval-start))))
 
 (defun %eval-report-time (start)
   (princ "; Elapsed real time: ")
@@ -2132,7 +2130,7 @@
                   (let ((%eval-entry (car %eval-entries)))
                     (setq %eval-entries (cdr %eval-entries))
                     (values t (car %eval-entry) (cdr %eval-entry)))
-                  (values nil nil nil))))
+                  nil)))
        ,@(cdr args))))
 
 (defun %eval-hash-entries (table)
@@ -2184,7 +2182,7 @@
                       (setq %eval-entries (cdr %eval-entries))
                       (values t (car %eval-entry) (cadr %eval-entry)
                               (caddr %eval-entry)))
-                    (values nil nil nil nil))))
+                    nil)))
          ,@(cdr args)))))
 
 (defun %eval-present-symbols-of (package)
