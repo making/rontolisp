@@ -453,6 +453,14 @@ own" is a number of our own, not a JDK's.
   the artefacts' `README.md`; the hash codes of `NumberFormat`, `DecimalFormat` and
   `ChoiceFormat` read off them, `DecimalFormatSymbols`' our own. The symbols, patterns,
   currencies and locale names CLDR's.
+- **k87 `SimpleDateFormat`, `DateFormatSymbols`, `DateFormat`'s factories, a calendar that
+  is not lenient, the week year**: the pattern letters, their presentations, the quoting and
+  the year of two digits from the class's documentation; what each letter and count writes,
+  what the calendar is asked and told (a `GregorianCalendar` noting each call), what a text
+  is read as and where a reading says it failed, the refusals' words, equality and the hash
+  code from JDK 25's answers (the `dates/` probes, each one's verdict in their `README.md`);
+  the week year a rule fitted to every day of the years 1 to 9999 in eleven week pairs. The
+  words and the styles' patterns CLDR's; `DateFormatSymbols.hashCode` our own.
 - **k43 the formatter of `java.time`**: `Parsed` has the
   name a JDK's refusals show; the words of months, days, eras and half days are CLDR's.
 - **k52 what the formatter left** (weeks, quarters, Julian days, `java.time.chrono`): the quarters' words and field names

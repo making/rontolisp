@@ -786,8 +786,9 @@ final class JavaIntrinsics {
 	 * zoned date-time of a calendar of its own written where it can give a formatter a
 	 * zone, a method's text where it makes a method in full, a thread's own context
 	 * loader where it can set one, a DecimalFormat's reading as a BigDecimal where it can
-	 * ask for one, the properties of a logging configuration where it can give the log
-	 * manager one to read.
+	 * ask for one, a SimpleDateFormat's number format where it can ask a date format for
+	 * one, a calendar's leniency where it can set one, the properties of a logging
+	 * configuration where it can give the log manager one to read.
 	 */
 	private static final Map<String, String> REACHES = Map.ofEntries(
 			Map.entry("java.time.format.DateTimeFormatter.decimals()", FORMATTER + ".withDecimalStyle"),
@@ -797,6 +798,8 @@ final class JavaIntrinsics {
 			Map.entry("java.lang.reflect.Method.full0()", "java.lang.reflect.Method.found"),
 			Map.entry("java.lang.Thread.contextSet()", "java.lang.Thread.setContextClassLoader"),
 			Map.entry("java.text.DecimalFormat.bigDecimals()", "java.text.DecimalFormat.setParseBigDecimal"),
+			Map.entry("java.text.SimpleDateFormat.numbers()", "java.text.DateFormat.getNumberFormat"),
+			Map.entry("java.util.Calendar.strict()", "java.util.Calendar.setLenient"),
 			Map.entry("java.util.logging.LogManager.reads()", "java.util.logging.Configuration.read"),
 			Map.entry(MARKED, SPLIT_ASKED), Map.entry(LOCALE_CHOSEN, LOCALE_CHOOSE),
 			Map.entry(ZONE_CHOSEN, TIME_ZONE + ".setDefault"), Map.entry(OUT_REPLACED, OUT_REPLACE),

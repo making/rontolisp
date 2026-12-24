@@ -1462,10 +1462,14 @@ class WasmLispCompilerTest {
 		// --optimize=size the operand plus one call of the shared _car body; at the
 		// default level the 17-byte inline shape, reading a plain local operand where
 		// it lives -- it used to spill into a fresh temp first, 4 bytes and a local per
-		// site that nothing else read; a computed operand still needs that temp.
+		// site that nothing else read; a computed operand still needs that temp. A
+		// (cdr x) the function has read is not computed again where no instruction of
+		// the module stores a cdr (.kb/optimize-dead-code-elimination.md, "A field read
+		// again, read once"); the cdr of that one is.
 		assertThat(marginalConsSiteBytes(OptimizeLevel.SIZE, "x")).isLessThanOrEqualTo(6);
 		assertThat(marginalConsSiteBytes(OptimizeLevel.DEFAULT, "x")).isLessThanOrEqualTo(18);
-		assertThat(marginalConsSiteBytes(OptimizeLevel.DEFAULT, "(cdr x)")).isGreaterThan(18);
+		assertThat(marginalConsSiteBytes(OptimizeLevel.DEFAULT, "(cdr x)")).isLessThanOrEqualTo(18);
+		assertThat(marginalConsSiteBytes(OptimizeLevel.DEFAULT, "(cdr (cdr x))")).isGreaterThan(18);
 		// (second x) is (car (nthcdr 1 x)), and a small literal count is that many cdrs:
 		// two calls, where the loop of a computed count takes over 40 bytes.
 		assertThat(marginalConsSiteBytes(OptimizeLevel.SIZE, "(nthcdr 1 x)")).isLessThanOrEqualTo(9);
