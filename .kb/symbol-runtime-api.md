@@ -556,9 +556,9 @@ shared with `intern`). Every shipped-library probe of an optional package alread
 The optional-system probe is `(and (find-package p) (find-symbol n p))`.
 - **A computed-designator site is one call to the `%symbol-in-package` prelude defun** (its body IS
   `computedGuardedSpelling`, so they cannot drift); a site the selection cannot see keeps the inline
-  form. Why: inline, the guard's baked table is a quoted constant built at EACH site, and
-  `JvmLispCompilerTest#compileAndRunRuntimePackageMemberTable`'s many-site method crossed the 64 KB
-  method limit. The guard's `find-package` is one call to `%find-package` (`.kb/packages.md`).
+  form. Why: inline, the guard's baked table is a quoted constant built at EACH site, and a many-site
+  method (`LonePackageOperationFixture`'s member table) crossed the 64 KB method limit. The guard's
+  `find-package` is one call to `%find-package` (`.kb/packages.md`).
 
 Tests: the *Fmakunbound* / *FindPackage* / *FindSymbol* groups in the three backend tests
 (`findSymbolInAMissingPackage*` for the signal), ci-spec `runtime-package-symbol-ops`,

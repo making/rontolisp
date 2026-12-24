@@ -641,10 +641,32 @@ drivers; the continuation line is blanked to the same width. Pinned by
   catchable, the offending designator in the `package` slot (`package-error-package`).
 - Interpreter: natives over the live registry (a lone `resolve()` never folds an unknown name; only
   `resolveProgram` folds, and only when the program cannot mutate). Compiled: prelude defuns over the
-  injected `%baked-packages%` (each symbol universe ONE length-prefixed string decoded by
-  `%split-packed`, so it costs data-segment bytes, not top-level body bytes --
-  `.kb/wasm-function-body-size.md`) plus the mutable `%runtime-packages%`. Same signals and reason
-  strings.
+  injected `%baked-packages%` plus the mutable `%runtime-packages%`. Same signals and reason strings.
+- **A row's symbol columns** (accessible, externals, imports, shadows) are ONE string each, front-coded by
+  `macro/PackedSpellings` and decoded by `%split-packed`: data-segment bytes, not top-level body bytes
+  (`.kb/wasm-function-body-size.md`). `injectBakedPackageTable` writes nil for a column no function of the
+  program reads: a new reader joins its condition.
+  - The marks start at `0`. At a space, a `#` came before a name starting with `C`, and a program that
+    reads took it for a `#C` literal: the complex runtime, +2.2 KB.
+  - An import is one spelling at its home. As quoted `(member . home)` pairs the 72 rows' cost a walking
+    program 52 KB raw: a constant is code, a global and data. `%do-symbols-list`'s error text cost it 85 KB
+    more while it was a computed control string, which brings the `format` renderer.
+  - Before (every column written, decimal length prefixes) and after, 2026-12-24, P1 raw / `gzip -9`: one
+    `make-package` 257,216 / 102,617 -> 181,023 / 70,801 (JVM classes 733,332 -> 493,140), one
+    `do-external-symbols` 203,286 / 86,626 -> 56,708 / 37,439 (750,440 -> 465,228); the Workers hello-clack
+    581,426 / 251,692 -> 534,098 / 230,664, hello-tiny-routes 605,957 / 263,335 -> 555,579 / 240,909,
+    hello-ningle 1,138,374 / 467,314 -> 1,079,910 / 439,834.
+- **A lookup asks a table, a walk unpacks the column.** `%baked-symbols` decodes a column on its first
+  lookup into an `equal` table of `(name symbol)` cells, kept under the row's cons:
+  `%runtime-external-find` (what `find-symbol`, `intern`, a read and the printer ask of a package a
+  runtime one uses), `%baked-import-redirect`, `%baked-export-check`, and `%standard-name-p` where the
+  externals travel. The answer is the cell, never the symbol: `cl` exports `NIL`. `%do-symbols-list` needs
+  the order. Pinned by `LonePackageOperationFixture` and, by source shape, the walks' test below.
+  - CPU s, 2026-12-24, alternating, start-up included, before -> after, P1 / component / JVM: 2,500
+    `find-symbol` of five names 7.8 / 7.0 / 9.0 -> 0.05 / 0.06 / 0.8, `intern` 5.5 / 5.6 / 7.5 ->
+    0.05 / 0.05 / 0.8, a read of five names 500 times 10.0 / 11.8 / 9.6 -> 0.06 / 0.06 / 0.9, 2,500
+    `export` 5.2 / 5.2 / 5.9 -> 0.05 / 0.06 / 0.9; 200 `do-external-symbols` of `cl` 0.74 / 0.62 / 4.0
+    -> 0.61 / 0.65 / 4.0.
 - **One gate predicate**: `runtimePackagesMutable()` (a `make-`/`delete-`/`rename-package` reference
   outside quoted data AND outside a `defpackage` -- an exported `make-package` is just a name), the
   `Ctx` flag follows it, and lowerings consult the runtime table only then; other programs stay
@@ -668,7 +690,7 @@ drivers; the continuation line is blanked to the same width. Pinned by
   `.kb/optimize-dead-code-elimination.md`). **Both dedups are `equal` hash tables, never a scan**
   (scans made a walk quadratic in the corpus): pinned by source shape,
   `LispPreludeLibraryTest#thePackageWalksDeduplicateThroughATableRatherThanAScan`. What a walk costs
-  now: splitting/interning rows (linear) and one `assoc` per distinct row in `%baked-import-redirect`.
+  now: splitting/interning rows (linear) and a table lookup per distinct row in `%baked-import-redirect`.
 - Residual divergences (documented on the reference pages): compiled `find-symbol`/`intern` over a
   computed designator naming a read/compile-time package BUILD a spelling for a name the registry
   cannot place (`PKG::NAME` program package, `PKG:NAME` pre-seeded, an internal symbol's its own:
@@ -768,7 +790,9 @@ A standard name reached through `cl` under a computed name or designator must an
   `injectBakedAccess`): `PackageRegistry.standardNames` (`CL_EXTERNALS`, `while` included), sorted and
   front-coded into one ASCII string (mark `(code-char (+ 96 K))` for K shared characters), decoded into
   an `equal` hash table on first call. The global holds the string: a literal in the body was a fresh
-  string per call on WASM (`.kb/string-index-cost.md`).
+  string per call on WASM (`.kb/string-index-cost.md`). Where the baked package table carries the
+  externals (`readsBakedExternals`) the defun reads `cl`'s row (`standardNameForms`): 4.1 K raw, 3.3 K
+  `gzip -9` less than both.
 - **A front-coded walk instead of a table was rejected**: allocation-free but reads many characters
   per lookup and was no smaller; only a toy without hash-table runtime would gain.
 - **Gate**: `injectBakedAccess`'s site scan (`AccessSites`) enables standard mode for a site whose name
@@ -952,9 +976,8 @@ the `*package*` runtime-variable cases, the runtime-tier create/delete/rename/ga
 `PackageResolverTest#{unusePackageDirectiveNarrowsTheUseList,unusePackageAcceptsADesignatorListATargetAndRejectsUnknownNames,unusePackageWithAComputedDesignatorOrABadArityStaysARuntimeCall,defpackageNestedIsLeftVerbatimForTheRuntimeTier,defpackageInternClauseOwnsTheNamesWithoutExportingThem,defpackageDesignatorsAcceptCharacters,interpreterDefpackageProductsJoinTheRuntimeTier,defpackageClauseViolationsAreHardErrorsAtTopLevel}`,
 `LispEvaluatorTest#{runtimeUnusePackageNarrowsTheUseList,nonTopLevelDefpackageRegistersARuntimePackage,defpackageClauseViolationsSignalProgramError,defpackageNicknameAndPackageErrorsArePackageErrors,defpackageImportOfAMissingSymbolOffersAContinueRestartThatInternsIt,defpackageInternOfAnInheritedNameFindsTheInheritedSymbol}`,
 the member table: `LispEvaluatorTest#{internRecordsAMemberOfARuntimePackage,usePackageInheritsARuntimePackagesExports,shadowMintsAPresentSymbolAheadOfTheInheritedOne,shadowingImportDisplacesThePresentSymbol,uninternRemovesAMemberAndUnhomesTheSymbol,exportAndImportCheckAccessibilityAndConflicts,withPackageIteratorWalksTheMemberTable,doSymbolsSpellsARedirectAtItsHomeAndAClNameBare,findSymbolAnswersTheStandardSymbolsThroughAUsePackage,defpackageAnswersThePackageKeyword}`,
-`JvmLispCompilerTest#compileAndRunRuntimePackageMemberTable`,
-`WasmLispCompilerIntegrationTest#runtimePackageMemberTable`, one package operation alone:
-`LispEvaluatorTest#lonePackageOperation`, `JvmLispCompilerTest#compileAndRunALonePackageOperation`,
+and `LonePackageOperationFixture`, one package operation alone too: `LispEvaluatorTest#lonePackageOperation`,
+`JvmLispCompilerTest#compileAndRunALonePackageOperation`,
 `WasmLispCompilerIntegrationTest#lonePackageOperation`, ci-spec
 `defpackage-use-export`, `packages-cl-user-default-uses-cl-and-the`, `runtime-package-api`,
 `a-package-directive-below-the-top-level-or-handed-to-eval`,

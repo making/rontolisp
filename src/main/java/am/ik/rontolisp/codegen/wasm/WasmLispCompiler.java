@@ -5681,10 +5681,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		boolean mayReachTrig = this.simd || resolvesAnyName;
 		// With a symbol BUILDER in the program, a STRING literal spelling one of these
 		// names makes its wrapper dispatchable too (DesignatorSpellings.of's framed
-		// spellings, applied by registryFuncIds after Pass 2) -- the baked package
-		// table's import-redirect cells spell every cl name that way -- so the tables
-		// must be placed for that shape as well, or the wrapper body compiles against
-		// an unplaced blob.
+		// spellings, applied by registryFuncIds after Pass 2), so the tables must be
+		// placed for that shape as well, or the wrapper body compiles against an
+		// unplaced blob.
 		boolean symbolBuildersForTrig = settled.symbolBuilder.get();
 		// A package walk arms every name the baked universes carry (registryFuncIds
 		// reads walkSpellings), the trig names among them.
@@ -17133,6 +17132,14 @@ public final class WasmLispCompiler implements LispCompiler {
 		Map<Integer, int[]> packedViews = Map.of();
 
 		/**
+		 * The constants whose packed vector the function read once where it starts
+		 * ({@link WasmPackedViews}): the constant's name to the local holding what its
+		 * global held then, which {@link #packedViews} gives a typed local, null where
+		 * the definition had not run. A function's own, never a nested one's.
+		 */
+		Map<String, Integer> constantViews = Map.of();
+
+		/**
 		 * How many {@code (ref null T)} locals {@link #packedViews} names of each packed
 		 * vector type, {@code TYPE_I8ARR} first: a run a type behind the unpacked arrays'
 		 * data, its references placeholders in {@link #i64LocalRefs} at
@@ -17152,6 +17159,15 @@ public final class WasmLispCompiler implements LispCompiler {
 		int allocPackedViewLocal(int type) {
 			return this.packedViewLocals[type - TYPE_I8ARR]++;
 		}
+
+		/**
+		 * Two locals of each packed vector type's run that an inline copy holds its two
+		 * vectors in between their type test and the copy
+		 * ({@code WasmArrayCompiler.tryCompilePackedReplace}), {@code TYPE_I8ARR} first;
+		 * null until a site of the body takes them. Never live across a call, so one pair
+		 * serves every site of a body.
+		 */
+		final int[] @org.jspecify.annotations.Nullable [] packedScratch = new int[3][];
 
 		/**
 		 * Writes a reference to the {@code slot}th {@code (ref null type)} local of

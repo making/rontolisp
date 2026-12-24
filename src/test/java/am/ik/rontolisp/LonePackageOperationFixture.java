@@ -4,9 +4,11 @@ import java.util.Map;
 
 /**
  * Programs whose ONLY package operation is one of {@code delete-package}, {@code shadow},
- * {@code shadowing-import} or {@code unintern} (and one program of the package-error
- * checks on a run-time package). The prelude defuns behind them reach helpers -- the
- * {@code %baked-packages%} table, the {@code string<} the runtime
+ * {@code shadowing-import} or {@code unintern}, and three over run-time packages: the
+ * package-error checks, the iterator, and the member table with what a package inherits
+ * from {@code cl}, a {@code defpackage} package and another run-time one ({@code NIL}
+ * among the names), looked up and printed. The prelude defuns behind them reach helpers
+ * -- the {@code %baked-packages%} table, the {@code string<} the runtime
  * {@code list-all-packages} lowering sorts with -- that used to arrive only with some
  * OTHER package operation, so each program is compiled on its own. A designator naming no
  * package signals the same {@code package-error} everywhere. Shared by the backend
@@ -91,6 +93,80 @@ public final class LonePackageOperationFixture {
 			"""
 					NIL
 					:PERR
-					:PERR""");
+					:PERR""",
+			"""
+					(defpackage :ci-mt-src (:use) (:export #:out) (:intern #:hidden))
+					(let ((p (make-package "CI-MT1" :use nil)))
+					  (print (multiple-value-list (find-symbol "FOO" p)))
+					  (print (multiple-value-list (intern "FOO" p)))
+					  (print (multiple-value-list (intern "FOO" p)))
+					  (print (eq (intern "FOO" p) (find-symbol "FOO" p)))
+					  (print (symbol-package (find-symbol "FOO" p)))
+					  (print (export (intern "FOO" p) p))
+					  (print (multiple-value-list (find-symbol "FOO" p)))
+					  (let ((c (make-package "CI-MT2" :use '(:cl :ci-mt-src "CI-MT1"))))
+					    (dolist (n '("CAR" "NIL" "OUT" "FOO" "HIDDEN"))
+					      (print (append (multiple-value-list (find-symbol n c)) (multiple-value-list (intern n c))
+					                     (multiple-value-list (find-symbol n c)))))
+					    (print (list (eq (intern "NIL" c) nil) (find-symbol "NIL" p)))
+					    (let ((*package* c))
+					      (print (list 'car nil 'ci-mt-src:out (find-symbol "FOO" p) (find-symbol "HIDDEN" c) 'ci-mt-spelled
+					                   (intern (string-upcase "ci-mt-computed") :cl-user) (intern (string-upcase "cdddr") :cl-user))))
+					    (shadow '("FOO" "CAR") c)
+					    (print (multiple-value-list (find-symbol "FOO" c)))
+					    (print (sort (package-shadowing-symbols c) #'string<))
+					    (let ((*package* c)) (print (list 'car (find-symbol "CAR" c) 'cdr)))
+					    (print (unintern (find-symbol "FOO" c) c))
+					    (print (multiple-value-list (find-symbol "FOO" c)))
+					    (print (delete-package c)))
+					  (let ((q (make-package "CI-MT3" :use nil)))
+					    (print (use-package p q))
+					    (print (find-symbol "FOO" q))
+					    (print (unuse-package p q))
+					    (print (find-symbol "FOO" q))
+					    (print (shadowing-import (intern "BAR" p) q))
+					    (print (multiple-value-list (find-symbol "BAR" q)))
+					    (let (acc) (do-symbols (s q) (push s acc)) (print acc))
+					    (intern "BAZ" q)
+					    (let (acc)
+					      (with-package-iterator (next q :internal :external :inherited)
+					        (loop (multiple-value-bind (more sym status pkg) (next)
+					                (unless more (return))
+					                (push (list sym status pkg) acc))))
+					      (print (sort acc #'string< :key (lambda (e) (symbol-name (car e))))))
+					    (print (delete-package q)))
+					  (print (delete-package p)))
+					""",
+			"""
+					(NIL NIL)
+					(CI-MT1::FOO NIL)
+					(CI-MT1::FOO :INTERNAL)
+					T
+					:CI-MT1
+					T
+					(CI-MT1::FOO :EXTERNAL)
+					(CAR :INHERITED CAR :INHERITED CAR :INHERITED)
+					(NIL :INHERITED NIL :INHERITED NIL :INHERITED)
+					(CI-MT-SRC:OUT :INHERITED CI-MT-SRC:OUT :INHERITED CI-MT-SRC:OUT :INHERITED)
+					(CI-MT1::FOO :INHERITED CI-MT1::FOO :INHERITED CI-MT1::FOO :INHERITED)
+					(NIL NIL CI-MT2::HIDDEN NIL CI-MT2::HIDDEN :INTERNAL)
+					(T NIL)
+					(CAR NIL OUT FOO HIDDEN COMMON-LISP-USER::CI-MT-SPELLED COMMON-LISP-USER::CI-MT-COMPUTED CDDDR)
+					(CI-MT2::FOO :INTERNAL)
+					(CI-MT2::CAR CI-MT2::FOO)
+					(COMMON-LISP:CAR CAR CDR)
+					T
+					(CI-MT1::FOO :INHERITED)
+					T
+					T
+					CI-MT1::FOO
+					T
+					NIL
+					T
+					(CI-MT1::BAR :INTERNAL)
+					(CI-MT1::BAR)
+					((CI-MT1::BAR :INTERNAL :CI-MT3) (CI-MT3::BAZ :INTERNAL :CI-MT3))
+					T
+					T""");
 
 }
