@@ -4444,21 +4444,20 @@ public final class LispEvaluator {
 			String name = packageDesignator(LispNames.MAKE_PACKAGE, args.get(0));
 			List<String> use = new ArrayList<>();
 			List<String> nicknames = new ArrayList<>();
+			Set<String> seen = new HashSet<>();
 			for (int i = 1; i < args.size(); i += 2) {
 				if (i + 1 >= args.size() || !(args.get(i) instanceof LispSymbol key) || !key.isKeyword()) {
 					throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
 							LispNames.MAKE_PACKAGE + " expects :use / :nicknames keyword arguments");
 				}
-				List<String> values = designatorList(LispNames.MAKE_PACKAGE, args.get(i + 1));
-				if (LispNames.USE_KEYWORD.equals(key.name())) {
-					use.addAll(values);
-				}
-				else if (LispNames.NICKNAMES_KEYWORD.equals(key.name())) {
-					nicknames.addAll(values);
-				}
-				else {
+				boolean uses = LispNames.USE_KEYWORD.equals(key.name());
+				if (!uses && !LispNames.NICKNAMES_KEYWORD.equals(key.name())) {
 					throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
 							LispNames.MAKE_PACKAGE + " does not accept " + key.name());
+				}
+				// The first of a repeated keyword counts.
+				if (seen.add(key.name())) {
+					(uses ? use : nicknames).addAll(designatorList(LispNames.MAKE_PACKAGE, args.get(i + 1)));
 				}
 			}
 			try {
@@ -20401,7 +20400,8 @@ public final class LispEvaluator {
 		LispVal startValue = new LispInteger(0);
 		LispVal endValue = LispNil.INSTANCE;
 		Environment.requireBuiltinKeywords(opName, args, 2);
-		for (int i = 2; i < args.size(); i += 2) {
+		// Walked from the last pair, so the first of a repeated keyword is the one kept.
+		for (int i = args.size() - 2; i >= 2; i -= 2) {
 			if (!(args.get(i) instanceof LispSymbol kw)) {
 				// Admitted by :allow-other-keys t.
 				continue;

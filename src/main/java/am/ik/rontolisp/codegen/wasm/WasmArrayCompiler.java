@@ -1726,15 +1726,16 @@ final class WasmArrayCompiler {
 				|| size.value() > Integer.MAX_VALUE) {
 			return null;
 		}
-		LispVal elementType = null;
+		LispVal elementType = findKeywordValue(args, LispNames.ELEMENT_TYPE_KEYWORD);
 		for (int i = 2; i + 1 < args.size(); i += 2) {
 			if (!(args.get(i) instanceof LispSymbol key)) {
 				return null;
 			}
 			switch (key.name()) {
-				case LispNames.ELEMENT_TYPE_KEYWORD -> elementType = args.get(i + 1);
-				case LispNames.INITIAL_ELEMENT_KEYWORD, LispNames.INITIAL_CONTENTS_KEYWORD -> {
-				}
+				case LispNames.ELEMENT_TYPE_KEYWORD, LispNames.INITIAL_ELEMENT_KEYWORD,
+						LispNames.INITIAL_CONTENTS_KEYWORD ->
+					{
+					}
 				default -> {
 					return null;
 				}
@@ -1825,20 +1826,17 @@ final class WasmArrayCompiler {
 		if (args.size() < 2 || args.size() % 2 != 0) {
 			return null;
 		}
-		LispVal elementType = null;
-		boolean elementTypeGiven = false;
+		LispVal elementType = findKeywordValue(args, LispNames.ELEMENT_TYPE_KEYWORD);
 		boolean adjustableShape = false;
 		for (int i = 2; i + 1 < args.size(); i += 2) {
 			if (!(args.get(i) instanceof LispSymbol key)) {
 				return null;
 			}
 			switch (key.name()) {
-				case LispNames.ELEMENT_TYPE_KEYWORD -> {
-					elementType = args.get(i + 1);
-					elementTypeGiven = true;
-				}
-				case LispNames.INITIAL_ELEMENT_KEYWORD, LispNames.INITIAL_CONTENTS_KEYWORD -> {
-					// Neither changes the representation.
+				case LispNames.ELEMENT_TYPE_KEYWORD, LispNames.INITIAL_ELEMENT_KEYWORD,
+						LispNames.INITIAL_CONTENTS_KEYWORD -> {
+					// The element type is read above; the others leave the
+					// representation.
 				}
 				case LispNames.FILL_POINTER_KEYWORD, LispNames.ADJUSTABLE_KEYWORD -> adjustableShape = true;
 				default -> {
@@ -1848,7 +1846,7 @@ final class WasmArrayCompiler {
 				}
 			}
 		}
-		if (!elementTypeGiven) {
+		if (elementType == null) {
 			// No element type is the general representation whatever the dimensions --
 			// a size, a list of them -- and with a fill pointer or adjustable: what an
 			// access of the GENERAL kind emits checks the rank itself.
@@ -1857,6 +1855,10 @@ final class WasmArrayCompiler {
 		if (!(args.get(1) instanceof LispInteger) || adjustableShape) {
 			// A packed representation is rank-1 with a literal size only, and has no
 			// fill pointer: a dims list or computed size keeps the generic path.
+			return null;
+		}
+		if (LispMacroExpander.isRuntimeElementType(elementType)) {
+			// Any representation the designator names when the program runs.
 			return null;
 		}
 		LispVal resolved = LispMacroExpander.resolveElementTypeAlias(elementType, ctx.closRegistry);

@@ -1102,8 +1102,9 @@ public final class PureBuiltinFolder {
 				return null;
 			}
 			switch (key.memberName()) {
-				case "ELEMENT-TYPE" -> elementType = args.get(i + 1);
-				case "INITIAL-CONTENTS" -> contents = args.get(i + 1);
+				// The leftmost of a repeated keyword counts.
+				case "ELEMENT-TYPE" -> elementType = elementType != null ? elementType : args.get(i + 1);
+				case "INITIAL-CONTENTS" -> contents = contents != null ? contents : args.get(i + 1);
 				default -> {
 					return null;
 				}

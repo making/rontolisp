@@ -5661,7 +5661,8 @@ public final class LispMacroExpander {
 				&& LispNames.QUOTE.equals(quoteOp.name())) {
 			return makeProgn(List.of(item, parts.get(2)));
 		}
-		LispVal keywordError = keywordTailError(cons, LispNames.PUSHNEW, parts, 3);
+		// A repeated keyword is left to the tail below: the place is no value to bind.
+		LispVal keywordError = programErrorOrNull(cons, BuiltinKeywords.problem(LispNames.PUSHNEW, parts, 3));
 		if (keywordError != null) {
 			return keywordError;
 		}
@@ -7214,6 +7215,62 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * A call that spells a keyword more than once as the call the pairs reduce to: the
+	 * LEFTMOST pair of each counts (CLHS 3.4.1.4). The form of a pair left out is an
+	 * argument all the same, so every form that is no literal is bound ahead of the call,
+	 * in its order. Asked before a tail is read ({@link #keywordTailError}): an expansion
+	 * drops the form it does not use, and one that walks the pairs would use the last.
+	 * @param cons the call
+	 * @param start the index its keyword tail begins at
+	 * @return the reduced call, or null when each keyword stands once
+	 */
+	public static @Nullable LispVal leftmostKeywords(LispCons cons, int start) {
+		KeywordTail tail = KeywordTail.leftmost(cons.toList(), start, "__kwl");
+		return tail == null ? null : tail.wrap(listToCons(tail.parts()));
+	}
+
+	/**
+	 * A {@code :start} / {@code :end} call as the call to lower in its place, where a
+	 * lowering that evaluates the two bounds in that order would not evaluate this one as
+	 * it is spelled: the leftmost pairs of a tail that repeats a keyword
+	 * ({@link #leftmostKeywords}), the forms bound ahead of the call where {@code :end}
+	 * stands first.
+	 * @param cons the call
+	 * @param start the index its keyword tail begins at
+	 * @return the call to lower instead, or null when the lowering's order is the call's
+	 */
+	public static @Nullable LispVal boundsInCallOrder(LispCons cons, int start) {
+		LispVal leftmost = leftmostKeywords(cons, start);
+		List<LispVal> parts = cons.toList();
+		if (leftmost != null || keywordsInOrder(parts, FILL_KEYWORDS, start) || callCount(parts) < 2) {
+			return leftmost;
+		}
+		KeywordTail tail = KeywordTail.of(parts, start, "__bio");
+		// A lambda stays in its place, and is counted as a call.
+		return callCount(tail.parts()) < 2 ? tail.wrap(listToCons(tail.parts())) : null;
+	}
+
+	/**
+	 * An option plist with the leftmost pair of each option. In a macro's spec that is
+	 * all there is to it: the macro drops the other forms, unevaluated.
+	 */
+	private static List<LispVal> leftmostOptions(List<LispVal> options) {
+		List<LispVal> kept = new ArrayList<>();
+		java.util.Set<String> seen = new java.util.HashSet<>();
+		for (int i = 0; i < options.size(); i += 2) {
+			if (i + 1 == options.size()) {
+				// A key without a value, for the operator to refuse.
+				kept.add(options.get(i));
+			}
+			else if (!(options.get(i) instanceof LispSymbol key) || seen.add(key.name())) {
+				kept.add(options.get(i));
+				kept.add(options.get(i + 1));
+			}
+		}
+		return kept;
+	}
+
+	/**
 	 * A call's keyword tail, read ONCE in the order the CALL spells it.
 	 *
 	 * <p>
@@ -7296,6 +7353,29 @@ public final class LispMacroExpander {
 				rewritten.set(i + 1, new LispSymbol(name));
 			}
 			return new KeywordTail(rewritten, names, inits);
+		}
+
+		/**
+		 * Reads the tail of a call that spells a keyword more than once, keeping the
+		 * leftmost pair of each; what the others hold is bound like the rest.
+		 * @param parts the call's elements
+		 * @param start the index its keyword tail begins at
+		 * @param prefix the expansion's variable prefix
+		 * @return the tail, or null when each keyword stands once (or the tail is no list
+		 * of pairs)
+		 */
+		static @Nullable KeywordTail leftmost(List<LispVal> parts, int start, String prefix) {
+			if (parts.size() < start + 4 || (parts.size() - start) % 2 != 0) {
+				return null;
+			}
+			List<LispVal> options = parts.subList(start, parts.size());
+			if (leftmostOptions(options).size() == options.size()) {
+				return null;
+			}
+			KeywordTail tail = of(parts, start, prefix);
+			List<LispVal> once = new ArrayList<>(tail.parts.subList(0, start));
+			once.addAll(leftmostOptions(tail.parts.subList(start, tail.parts.size())));
+			return new KeywordTail(once, tail.names, tail.inits);
 		}
 
 		/** The call, with every hoisted form replaced by the variable it bound to. */
@@ -8958,9 +9038,11 @@ public final class LispMacroExpander {
 	// an odd tail and a wrong count program-errors the CALL signals, so the interpreter's
 	// handler-case sees them and the compiled backends keep the program compilable,
 	// signaling at the call site (the undefined-function precedent). The form inherits
-	// the call's position so a compile-time warning can name it.
+	// the call's position so a compile-time warning can name it. A well-formed tail that
+	// repeats a keyword answers the call it reduces to, so no expansion reads one.
 	private static @Nullable LispVal keywordTailError(LispCons call, String name, List<LispVal> parts, int start) {
-		return programErrorOrNull(call, BuiltinKeywords.problem(name, parts, start));
+		LispVal error = programErrorOrNull(call, BuiltinKeywords.problem(name, parts, start));
+		return error != null ? error : leftmostKeywords(call, start);
 	}
 
 	private static @Nullable LispVal programErrorOrNull(LispCons call, @Nullable String problem) {
@@ -11461,6 +11543,14 @@ public final class LispMacroExpander {
 		LispVal var = specParts.get(0);
 		LispVal filename = specParts.get(1);
 		List<LispVal> options = specParts.subList(2, specParts.size());
+		// The options are open's arguments, so a repeated one is as in a call; a plist
+		// built at run time (a computed key) is read by getf, leftmost first.
+		KeywordTail leftmost = hasComputedOpenOptionKey(options) ? null : KeywordTail.leftmost(specParts, 2, "__kwl");
+		if (leftmost != null) {
+			List<LispVal> once = new ArrayList<>(parts);
+			once.set(1, listToCons(leftmost.parts()));
+			return leftmost.wrap(expandWithOpenFile((LispCons) listToCons(once), unwindProtect, admission));
+		}
 		if (admission.nativeOpen() && (hasComputedOpenOptionKey(options) || hasUnknownOpenOptionKey(options)
 				|| hasRuntimeOpenOption(options) || needsOpenExistenceGuard(options))) {
 			// The interpreter's open reads every option itself (CLHS: with-open-file
@@ -12729,13 +12819,14 @@ public final class LispMacroExpander {
 		List<LispVal> specParts = spec.toList();
 		LispVal stringForm = specParts.size() >= 2 ? specParts.get(1) : LispNil.INSTANCE;
 		LispVal elementType = null;
-		for (int i = 2; i < specParts.size(); i += 2) {
-			if (i + 1 >= specParts.size() || !(specParts.get(i) instanceof LispSymbol key)
-					|| !LispNames.ELEMENT_TYPE_KEYWORD.equals(key.name()) || elementType != null) {
+		List<LispVal> options = leftmostOptions(specParts.subList(Math.min(2, specParts.size()), specParts.size()));
+		for (int i = 0; i < options.size(); i += 2) {
+			if (i + 1 >= options.size() || !(options.get(i) instanceof LispSymbol key)
+					|| !LispNames.ELEMENT_TYPE_KEYWORD.equals(key.name())) {
 				return callTimeUnsupportedStub(LispNames.WITH_OUTPUT_TO_STRING
 						+ " expects a (var &optional string-form &key element-type) spec, got " + spec.print());
 			}
-			elementType = specParts.get(i + 1);
+			elementType = options.get(i + 1);
 		}
 		LispVal openCall = listToCons(List.of(new LispSymbol(LispNames.MAKE_STRING_OUTPUT_STREAM_INTERNAL)));
 		if (stringForm != LispNil.INSTANCE) {
@@ -13146,23 +13237,17 @@ public final class LispMacroExpander {
 		LispVal index = null;
 		LispVal start = null;
 		LispVal end = null;
-		for (int i = 2; i < specParts.size(); i += 2) {
-			String key = i + 1 < specParts.size() && specParts.get(i) instanceof LispSymbol sym ? sym.name() : "";
-			boolean rejected = switch (key) {
-				case ":INDEX" -> index != null;
-				case ":START" -> start != null;
-				case ":END" -> end != null;
-				default -> true;
-			};
-			if (rejected) {
-				return callTimeUnsupportedStub(LispNames.WITH_INPUT_FROM_STRING
-						+ " expects a (var string &key index start end) spec, got " + spec.print());
-			}
-			LispVal value = specParts.get(i + 1);
+		List<LispVal> options = leftmostOptions(specParts.subList(2, specParts.size()));
+		for (int i = 0; i < options.size(); i += 2) {
+			String key = i + 1 < options.size() && options.get(i) instanceof LispSymbol sym ? sym.name() : "";
 			switch (key) {
-				case ":INDEX" -> index = value;
-				case ":START" -> start = value;
-				default -> end = value;
+				case ":INDEX" -> index = options.get(i + 1);
+				case ":START" -> start = options.get(i + 1);
+				case ":END" -> end = options.get(i + 1);
+				default -> {
+					return callTimeUnsupportedStub(LispNames.WITH_INPUT_FROM_STRING
+							+ " expects a (var string &key index start end) spec, got " + spec.print());
+				}
 			}
 		}
 		LispVal bodyExpr = prognOrNil(parts.subList(2, parts.size()));
@@ -15710,8 +15795,8 @@ public final class LispMacroExpander {
 		if (parts.size() < 3 || parts.size() % 2 == 0) {
 			throw new IllegalArgumentException("fill expects (fill sequence item [:start s] [:end e])");
 		}
-		// The bindings below take :start before :end; a call spelling them otherwise, or
-		// one twice, evaluates its forms in its own order first.
+		// The bindings below take :start before :end; a call spelling them otherwise
+		// evaluates its forms in its own order first.
 		KeywordTail order = keywordsInOrder(parts, FILL_KEYWORDS, 3) || callCount(parts) < 2 ? null
 				: KeywordTail.of(parts, 3, "__fllo");
 		if (order != null) {
@@ -16524,7 +16609,7 @@ public final class LispMacroExpander {
 			throw new UnsupportedOperationException(
 					LispNames.UIOP_WITH_TEMPORARY_FILE_QUALIFIED + " expects an option plist as the first argument");
 		}
-		List<LispVal> options = parts.get(1) instanceof LispCons spec ? spec.toList() : List.of();
+		List<LispVal> options = parts.get(1) instanceof LispCons spec ? leftmostOptions(spec.toList()) : List.of();
 		LispVal streamVar = null;
 		LispVal pathVar = null;
 		LispVal directory = LispNil.INSTANCE;
@@ -17225,14 +17310,15 @@ public final class LispMacroExpander {
 		List<LispVal> specParts = spec.toList();
 		LispVal pathname = variable;
 		LispVal defaults = new LispSymbol(LispNames.DEFAULT_PATHNAME_DEFAULTS_VAR);
-		for (int i = 1; i + 1 < specParts.size(); i += 2) {
-			if (!(specParts.get(i) instanceof LispSymbol key)) {
+		List<LispVal> options = leftmostOptions(specParts.subList(1, specParts.size()));
+		for (int i = 0; i + 1 < options.size(); i += 2) {
+			if (!(options.get(i) instanceof LispSymbol key)) {
 				throw new UnsupportedOperationException(UiopExports.qualified(LispNames.WITH_ENOUGH_PATHNAME)
 						+ " expects keyword options: " + cons.print());
 			}
 			switch (key.name()) {
-				case ":PATHNAME" -> pathname = specParts.get(i + 1);
-				case ":DEFAULTS" -> defaults = specParts.get(i + 1);
+				case ":PATHNAME" -> pathname = options.get(i + 1);
+				case ":DEFAULTS" -> defaults = options.get(i + 1);
 				default -> throw new UnsupportedOperationException(UiopExports.qualified(LispNames.WITH_ENOUGH_PATHNAME)
 						+ " unknown option " + key.name() + ": " + cons.print());
 			}
@@ -21575,6 +21661,10 @@ public final class LispMacroExpander {
 		if (keywordError != null) {
 			return keywordError;
 		}
+		LispVal ordered = boundsInCallOrder(cons, i);
+		if (ordered != null) {
+			return ordered;
+		}
 		LispVal startExpr = null;
 		LispVal endExpr = null;
 		// CL: the FIRST occurrence of a keyword is the one that counts, and a true
@@ -21703,6 +21793,9 @@ public final class LispMacroExpander {
 		LispVal start = null;
 		LispVal end = null;
 		LispVal tailError = keywordTailError(cons, op, parts, 3);
+		if (tailError == null) {
+			tailError = boundsInCallOrder(cons, 3);
+		}
 		for (int i = 3; tailError == null && i + 1 < parts.size(); i += 2) {
 			if (!(parts.get(i) instanceof LispSymbol key)) {
 				tailError = callTimeUnsupportedStub(
@@ -29197,17 +29290,14 @@ public final class LispMacroExpander {
 				|| parts.size() % 2 != 0) {
 			return false;
 		}
-		boolean textControl = false;
 		for (int i = 2; i + 1 < parts.size(); i += 2) {
 			if (!(parts.get(i) instanceof LispSymbol key) || !key.isKeyword()
 					|| ":FORMAT-ARGUMENTS".equals(key.name())) {
 				return false;
 			}
-			if (":FORMAT-CONTROL".equals(key.name())) {
-				textControl = textControlOfVariable(parts.get(i + 1)) != null;
-			}
 		}
-		return textControl;
+		LispVal control = keywordValue(parts, 2, ":FORMAT-CONTROL");
+		return control != null && textControlOfVariable(control) != null;
 	}
 
 	/**
@@ -41326,6 +41416,10 @@ public final class LispMacroExpander {
 		if (keywordError != null) {
 			return keywordError;
 		}
+		LispVal leftmost = leftmostKeywords(cons, 3);
+		if (leftmost != null) {
+			return leftmost;
+		}
 		LispVal initExpr = null;
 		boolean initGiven = false;
 		LispVal icExpr = null;
@@ -45931,12 +46025,8 @@ public final class LispMacroExpander {
 			throw new IllegalArgumentException(
 					LispNames.PRINT_UNREADABLE_OBJECT + " expects (object stream &key type identity): " + cons.print());
 		}
-		LispVal typeArg = LispNil.INSTANCE;
-		for (int i = 2; i + 1 < spec.size(); i += 2) {
-			if (spec.get(i) instanceof LispSymbol kw && ":TYPE".equals(kw.name())) {
-				typeArg = spec.get(i + 1);
-			}
-		}
+		LispVal typeOption = keywordValue(spec, 2, ":TYPE");
+		LispVal typeArg = typeOption == null ? LispNil.INSTANCE : typeOption;
 		LispSymbol obj = new LispSymbol(PUO_OBJ_VAR);
 		LispSymbol stream = new LispSymbol(PUO_STREAM_VAR);
 		List<LispVal> body = new java.util.ArrayList<>();
@@ -49353,6 +49443,10 @@ public final class LispMacroExpander {
 		if (keywordError != null) {
 			return keywordError;
 		}
+		LispVal leftmost = leftmostKeywords(cons, 2);
+		if (leftmost != null) {
+			return leftmost;
+		}
 		LispSymbol objectVar = new LispSymbol("__wts" + MV_COUNTER.getAndIncrement());
 		List<LispVal> bindings = new java.util.ArrayList<>();
 		boolean picksConversion = false;
@@ -50768,7 +50862,7 @@ public final class LispMacroExpander {
 	 * @param elementType the {@code :element-type} value expression
 	 * @return true when the designator is only known at run time
 	 */
-	private static boolean isRuntimeElementType(LispVal elementType) {
+	public static boolean isRuntimeElementType(LispVal elementType) {
 		if (elementType instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol q && LispNames.QUOTE.equals(q.name())) {
 				return false;
@@ -50854,17 +50948,8 @@ public final class LispMacroExpander {
 		if (parts.size() < 2) {
 			return null;
 		}
-		LispVal elementType = null;
-		List<LispVal> others = new java.util.ArrayList<>();
-		for (int i = 2; i + 1 < parts.size(); i += 2) {
-			if (parts.get(i) instanceof LispSymbol kw && LispNames.ELEMENT_TYPE_KEYWORD.equals(kw.name())) {
-				elementType = parts.get(i + 1);
-			}
-			else {
-				others.add(parts.get(i));
-				others.add(parts.get(i + 1));
-			}
-		}
+		LispVal elementType = keywordValue(parts, 2, LispNames.ELEMENT_TYPE_KEYWORD);
+		List<LispVal> others = withoutKeyword(parts.subList(2, parts.size()), LispNames.ELEMENT_TYPE_KEYWORD);
 		if (elementType == null || !isRuntimeElementType(elementType)) {
 			return null;
 		}
@@ -51017,17 +51102,9 @@ public final class LispMacroExpander {
 			// never does.
 			if (cons.car() instanceof LispSymbol head && LispNames.MAKE_ARRAY.equals(head.unqualifiedName())) {
 				List<LispVal> parts = cons.toList();
-				LispVal elementType = null;
-				List<LispVal> others = new java.util.ArrayList<>();
-				for (int i = 2; i + 1 < parts.size(); i += 2) {
-					if (parts.get(i) instanceof LispSymbol kw && LispNames.ELEMENT_TYPE_KEYWORD.equals(kw.name())) {
-						elementType = parts.get(i + 1);
-					}
-					else {
-						others.add(parts.get(i));
-						others.add(parts.get(i + 1));
-					}
-				}
+				LispVal elementType = keywordValue(parts, 2, LispNames.ELEMENT_TYPE_KEYWORD);
+				List<LispVal> others = withoutKeyword(parts.subList(Math.min(2, parts.size()), parts.size()),
+						LispNames.ELEMENT_TYPE_KEYWORD);
 				if (elementType != null && isRuntimeElementType(elementType) && helperServesRuntimeElementType(others)
 						&& helperShapeIsFillPointer(others) == fillPointerShape) {
 					return true;
@@ -51114,17 +51191,8 @@ public final class LispMacroExpander {
 		if (parts.size() < 2) {
 			return false;
 		}
-		LispVal elementType = null;
-		List<LispVal> others = new java.util.ArrayList<>();
-		for (int i = 2; i + 1 < parts.size(); i += 2) {
-			if (parts.get(i) instanceof LispSymbol kw && LispNames.ELEMENT_TYPE_KEYWORD.equals(kw.name())) {
-				elementType = parts.get(i + 1);
-			}
-			else {
-				others.add(parts.get(i));
-				others.add(parts.get(i + 1));
-			}
-		}
+		LispVal elementType = keywordValue(parts, 2, LispNames.ELEMENT_TYPE_KEYWORD);
+		List<LispVal> others = withoutKeyword(parts.subList(2, parts.size()), LispNames.ELEMENT_TYPE_KEYWORD);
 		return elementType != null && isRuntimeElementType(elementType) && !helperShapeIsFillPointer(others)
 				&& !findKeywordPair(others, LispNames.DISPLACED_TO_KEYWORD);
 	}
