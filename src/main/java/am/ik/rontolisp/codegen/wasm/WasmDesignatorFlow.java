@@ -6,6 +6,7 @@ import java.util.Collection;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -44,6 +45,15 @@ import am.ik.rontolisp.macro.LispMacroExpander;
  * wrapper catalog.
  *
  * <p>
+ * <strong>So do a {@code lambda}'s</strong> where every value made of it comes to a
+ * variable that is only called, as a local function's is. Two counts say that it is, and
+ * each sees what the other cannot: the binder's, that the name stands nowhere in its
+ * scope but as the operator of a {@code funcall} ({@link #isOnlyCalled}), however the
+ * emission reads it; and one here, that there is a call told of with what it passes
+ * ({@link #dispatches(LispVal, List, WasmLispCompiler.Ctx)}) for each time the emission
+ * reads it ({@link #reads}), whatever an expansion made of the form.
+ *
+ * <p>
  * <strong>Told or anything.</strong> A variable is one place per name within a function
  * -- a captured one the place it is where it is bound -- so every binding and assignment
  * of the name there meets in it. A binder says what it binds
@@ -63,8 +73,23 @@ final class WasmDesignatorFlow {
 
 	}
 
+	/** A function whose parameters hold what its calls pass. */
+	private sealed interface Callee {
+
+		/**
+		 * What the calls that can run it pass for a parameter.
+		 * @param index the parameter, by its position
+		 * @param running the units that run
+		 * @param values the compiled functions a running unit makes a value of
+		 * @return a place for each, or {@code null} where a call nothing was told of may
+		 * run it
+		 */
+		@Nullable Collection<Place> passed(int index, Set<Unit> running, Set<Unit> values);
+
+	}
+
 	/** The top level, or a compiled function with the closures written in it. */
-	private static final class Unit {
+	private static final class Unit implements Callee {
 
 		private final String name;
 
@@ -90,14 +115,84 @@ final class WasmDesignatorFlow {
 			this.name = name;
 		}
 
+		@Override
+		public @Nullable Collection<Place> passed(int index, Set<Unit> running, Set<Unit> values) {
+			if (values.contains(this) || this.passedAnything.stream().anyMatch(running::contains)) {
+				return null;
+			}
+			List<Place> places = new ArrayList<>();
+			this.passed.forEach((caller, arguments) -> {
+				if (running.contains(caller) && index < arguments.size()) {
+					places.add(arguments.get(index));
+				}
+			});
+			return places;
+		}
+
+	}
+
+	/** A {@code lambda} the program writes. */
+	private static final class Lambda implements Callee {
+
+		/** How many values are made of it, and how many come to a place told of here. */
+		private int made;
+
+		private int followed;
+
+		/** Those places. */
+		private Set<Place> holders = Set.of();
+
+		/** How many parameters it has before the rest list. */
+		private int positional;
+
+		// A holder is a variable of the function the lambda is written in, which runs
+		// when
+		// a question gets here, and so may every call of it.
+		@Override
+		public @Nullable Collection<Place> passed(int index, Set<Unit> running, Set<Unit> values) {
+			if (this.made != this.followed || !this.holders.stream().allMatch(Place::isOnlyCalled)) {
+				return null;
+			}
+			List<Place> places = new ArrayList<>();
+			for (Place holder : this.holders) {
+				for (Call call : holder.calls) {
+					if (index < call.args().size()) {
+						places.add(index < this.positional ? call.passed().get(index) : call.rest(index));
+					}
+				}
+			}
+			return places;
+		}
+
 	}
 
 	/** A call through a function value: the form of the function and its value. */
 	private record Site(LispVal designator, Place called) {
 	}
 
+	/**
+	 * A call of what a variable holds.
+	 *
+	 * @param args the argument forms
+	 * @param passed what it passes, a place for each
+	 */
+	private record Call(List<LispVal> args, List<Place> passed) {
+
+		/** The callee's rest list, whose first element is an argument here. */
+		Place rest(int from) {
+			Place rest = new Place(this.passed.get(from).unit, "the rest list");
+			rest.told = true;
+			List<Place> keyed = keywordArguments(this.args.subList(from, this.args.size()), rest);
+			for (int i = 0; i < keyed.size(); i++) {
+				keyed.get(i).takes(this.passed.get(from + 2 * i + 1));
+			}
+			return rest;
+		}
+
+	}
+
 	/** A parameter of a function, by its position. */
-	private record Parameter(Unit function, int index) {
+	private record Parameter(Callee function, int index) {
 	}
 
 	/** A variable, an argument or a keyword argument: where values come to. */
@@ -129,6 +224,16 @@ final class WasmDesignatorFlow {
 		/** The places holding the cells whose values come to it. */
 		private Set<Place> cellsRead = Set.of();
 
+		/** How often it is bound, and how often to be only called. */
+		private int bindings;
+
+		private int onlyCalled;
+
+		/** How often it is read, and the calls told of that read it. */
+		private int reads;
+
+		private List<Call> calls = List.of();
+
 		Place(Unit unit, String name) {
 			this.unit = unit;
 			this.name = name;
@@ -147,6 +252,11 @@ final class WasmDesignatorFlow {
 			if (source != this) {
 				this.from = with(this.from, source);
 			}
+		}
+
+		/** Whether nothing but the calls told of has what it holds. */
+		boolean isOnlyCalled() {
+			return this.onlyCalled > 0 && this.onlyCalled == this.bindings && this.reads == this.calls.size();
 		}
 
 		private static <T> Set<T> with(Set<T> set, T element) {
@@ -197,6 +307,42 @@ final class WasmDesignatorFlow {
 
 	private final Map<Integer, Map<String, Place>> closures = new HashMap<>();
 
+	/** The lambdas by their form, and by the funcIds of the functions compiled of it. */
+	private final Map<LispCons, Lambda> lambdas = new IdentityHashMap<>();
+
+	private final Map<Integer, Lambda> compiledLambdas = new HashMap<>();
+
+	/**
+	 * A variable is bound to a form's value.
+	 * @param name the variable, lexical
+	 * @param form the form, as {@link #gives} takes it
+	 * @param ctx the compilation context
+	 */
+	void binds(String name, @Nullable LispVal form, WasmLispCompiler.Ctx ctx) {
+		variable(name, ctx).bindings++;
+		gives(name, form, ctx);
+	}
+
+	/**
+	 * A binding whose scope does nothing with the variable but call it and define the
+	 * function it holds ({@code LetBoundDesignators.onlyCalledLambdas}): told ahead of
+	 * the binding.
+	 * @param name the variable, lexical
+	 * @param ctx the compilation context
+	 */
+	void isOnlyCalled(String name, WasmLispCompiler.Ctx ctx) {
+		variable(name, ctx).onlyCalled++;
+	}
+
+	/**
+	 * A variable's value is read, for whatever it is.
+	 * @param name the variable, lexical
+	 * @param ctx the compilation context
+	 */
+	void reads(String name, WasmLispCompiler.Ctx ctx) {
+		variable(name, ctx).reads++;
+	}
+
 	/**
 	 * A variable is bound or assigned to a form's value.
 	 * @param name the variable, lexical
@@ -221,10 +367,34 @@ final class WasmDesignatorFlow {
 	 * @param ctx the context of its body
 	 */
 	void bindsParameters(String function, List<String> names, WasmLispCompiler.Ctx ctx) {
+		bindsParameters(function(function), names, ctx);
+	}
+
+	/**
+	 * As {@link #bindsParameters(String, List, WasmLispCompiler.Ctx)}, of a function
+	 * compiled of a {@code lambda}.
+	 * @param funcId the function's
+	 * @param names its physical parameters
+	 * @param variadic whether the last holds the rest list
+	 * @param ctx the context of its body
+	 */
+	void bindsParameters(int funcId, List<String> names, boolean variadic, WasmLispCompiler.Ctx ctx) {
+		Lambda lambda = this.compiledLambdas.get(funcId);
+		if (lambda == null) {
+			// of the compiler's own making
+			names.forEach(name -> binds(name, null, ctx));
+			return;
+		}
+		lambda.positional = variadic ? names.size() - 1 : names.size();
+		bindsParameters(lambda, names, ctx);
+	}
+
+	private void bindsParameters(Callee function, List<String> names, WasmLispCompiler.Ctx ctx) {
 		for (int i = 0; i < names.size(); i++) {
 			Place variable = variable(names.get(i), ctx);
 			variable.told = true;
-			variable.parameter = new Parameter(function(function), i);
+			variable.bindings++;
+			variable.parameter = new Parameter(function, i);
 		}
 	}
 
@@ -243,9 +413,12 @@ final class WasmDesignatorFlow {
 			Place variable = variable(name, ctx);
 			Place other = captured.putIfAbsent(name, variable);
 			if (other != null && other != variable) {
-				// made in two functions: one variable for both
+				// made in two functions: one variable for both, and no telling which of
+				// them the closure reads
 				variable.takes(other);
 				other.takes(variable);
+				variable.reads++;
+				other.reads++;
 			}
 		}
 	}
@@ -274,7 +447,11 @@ final class WasmDesignatorFlow {
 			flow(args.get(i), argument(caller, function, i), Set.of(), ctx);
 		}
 		if (callee.variadic() && args.size() > positional) {
-			passes(args.subList(positional, args.size()), argument(caller, function, positional), ctx);
+			List<LispVal> surplus = args.subList(positional, args.size());
+			List<Place> keyed = keywordArguments(surplus, argument(caller, function, positional));
+			for (int i = 0; i < keyed.size(); i++) {
+				flow(surplus.get(2 * i + 1), keyed.get(i), Set.of(), ctx);
+			}
 		}
 	}
 
@@ -314,12 +491,55 @@ final class WasmDesignatorFlow {
 	}
 
 	/**
-	 * A function is made a value, which any call through one may call with anything.
+	 * A function is made a value, which any call through one may call with anything,
+	 * unless it is a {@code lambda}'s that is only called.
 	 * @param funcId the function's
 	 * @param ctx the compilation context
 	 */
 	void makes(int funcId, WasmLispCompiler.Ctx ctx) {
 		unit(ctx).values.add(funcId);
+		Lambda lambda = this.compiledLambdas.get(funcId);
+		if (lambda != null) {
+			lambda.made++;
+		}
+	}
+
+	/**
+	 * A {@code lambda} form is compiled to a function.
+	 * @param form the form
+	 * @param funcId the function's
+	 */
+	void compiles(LispCons form, int funcId) {
+		this.compiledLambdas.put(funcId, this.lambdas.computeIfAbsent(form, f -> new Lambda()));
+	}
+
+	/**
+	 * A call through a function value that passes the values of forms.
+	 * @param designator the form of the function, whose names mean what they mean in
+	 * {@code ctx}
+	 * @param args the argument forms, likewise
+	 * @param ctx the compilation context
+	 */
+	void dispatches(LispVal designator, List<LispVal> args, WasmLispCompiler.Ctx ctx) {
+		dispatches(designator, ctx);
+		if (!(designator instanceof LispSymbol symbol) || !ctx.isLexical(symbol.name())) {
+			return;
+		}
+		Place variable = variable(symbol.name(), ctx);
+		if (variable.onlyCalled == 0) {
+			return;
+		}
+		List<Place> passed = new ArrayList<>();
+		for (LispVal arg : args) {
+			Place argument = new Place(unit(ctx), "argument " + passed.size() + " of " + symbol.name());
+			argument.told = true;
+			flow(arg, argument, Set.of(), ctx);
+			passed.add(argument);
+		}
+		if (variable.calls.isEmpty()) {
+			variable.calls = new ArrayList<>();
+		}
+		variable.calls.add(new Call(args, passed));
 	}
 
 	/**
@@ -482,15 +702,13 @@ final class WasmDesignatorFlow {
 				return place;
 			}
 			if (place.parameter != null) {
-				Unit function = place.parameter.function();
-				if (values.contains(function) || function.passedAnything.stream().anyMatch(running::contains)) {
+				Collection<Place> passed = place.parameter.function().passed(place.parameter.index(), running, values);
+				if (passed == null) {
 					return place;
 				}
-				function.passed.forEach((caller, arguments) -> {
-					if (running.contains(caller) && place.parameter.index() < arguments.size()) {
-						open.add(question.of(arguments.get(place.parameter.index())));
-					}
-				});
+				for (Place argument : passed) {
+					open.add(question.of(argument));
+				}
 			}
 			for (Place source : place.from) {
 				open.add(question.of(source));
@@ -528,31 +746,29 @@ final class WasmDesignatorFlow {
 		return null;
 	}
 
-	// The surplus of a call, which the callee's rest list holds: keyword arguments, or
-	// anything.
-	private void passes(List<LispVal> surplus, Place rest, WasmLispCompiler.Ctx ctx) {
-		if (rest.anything) {
-			return;
-		}
-		boolean keywords = surplus.size() % 2 == 0;
+	// The surplus of a call, which the callee's rest list holds: keyword arguments, a
+	// place for each, or anything, and none.
+	private static List<Place> keywordArguments(List<LispVal> surplus, Place rest) {
+		boolean keywords = !rest.anything && surplus.size() % 2 == 0;
 		for (int i = 0; keywords && i < surplus.size(); i += 2) {
 			keywords = surplus.get(i) instanceof LispSymbol key && key.isKeyword();
 		}
 		if (!keywords) {
 			rest.holdsAnything();
-			return;
+			return List.of();
 		}
 		if (rest.arguments.isEmpty()) {
 			rest.arguments = new HashMap<>();
 		}
+		List<Place> places = new ArrayList<>();
 		for (int i = 0; i < surplus.size(); i += 2) {
-			Place argument = rest.arguments.computeIfAbsent(((LispSymbol) surplus.get(i)).name(), key -> {
+			places.add(rest.arguments.computeIfAbsent(((LispSymbol) surplus.get(i)).name(), key -> {
 				Place made = new Place(rest.unit, key);
 				made.told = true;
 				return made;
-			});
-			flow(surplus.get(i + 1), argument, Set.of(), ctx);
+			}));
 		}
+		return places;
 	}
 
 	// Follows a form's value into a place. inner: the variables of the lets the form
@@ -581,8 +797,13 @@ final class WasmDesignatorFlow {
 		List<LispVal> parts = cons.toList();
 		LispVal last = parts.size() == 1 ? LispNil.INSTANCE : parts.get(parts.size() - 1);
 		switch (head.name()) {
-			case LispNames.FUNCTION, LispNames.LAMBDA -> {
+			case LispNames.FUNCTION -> {
+				if (last instanceof LispCons lambda && lambda.car() instanceof LispSymbol named
+						&& LispNames.LAMBDA.equals(named.name())) {
+					comesTo(lambda, to);
+				}
 			}
+			case LispNames.LAMBDA -> comesTo(cons, to);
 			case LispNames.QUOTE, LispNames.UNSPELLED_QUOTE -> {
 				if (last instanceof LispCons || last instanceof LispSymbol) {
 					to.holdsAnything();
@@ -651,6 +872,16 @@ final class WasmDesignatorFlow {
 				}
 			}
 			default -> to.holdsAnything();
+		}
+	}
+
+	// A lambda's value comes to a place, which can answer for its calls if it is only
+	// called.
+	private void comesTo(LispCons form, Place to) {
+		if (to.onlyCalled > 0) {
+			Lambda lambda = this.lambdas.computeIfAbsent(form, f -> new Lambda());
+			lambda.followed++;
+			lambda.holders = Place.with(lambda.holders, to);
 		}
 	}
 
