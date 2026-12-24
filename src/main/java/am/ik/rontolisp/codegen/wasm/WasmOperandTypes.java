@@ -2,6 +2,7 @@ package am.ik.rontolisp.codegen.wasm;
 
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.compiler.OperandTypes;
+import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.wasm.Instruction;
 import am.ik.wasm.Type;
 import am.ik.wasm.WasmWriter;
@@ -91,12 +92,14 @@ final class WasmOperandTypes {
 			OperandTypes.SETF_CHAR, OperandTypes.SETF_SCHAR, OperandTypes.MAKE_STRING_INPUT_STREAM);
 
 	/**
-	 * The function whose presence says a module has string stores, whose
-	 * {@code %check-character} lands {@code CHARACTER} directly ({@link #emitLanding}):
-	 * every such store calls it ({@code .kb/string-write-runtime.md}), and a module
-	 * without it selects no {@code CHARACTER} text.
+	 * Whether a module's {@code %check-character} sites land {@code CHARACTER} directly
+	 * ({@link #emitLanding}): it has string stores, every one a call of the function
+	 * asked for ({@code .kb/string-write-runtime.md}), or a conversion to a string. A
+	 * module without either selects no {@code CHARACTER} text.
 	 */
-	private static final String CHARACTER_CHECKED = LispNames.SCHAR_SET_RUNTIME;
+	private static boolean characterChecked(java.util.function.Predicate<String> spelled) {
+		return spelled.test(LispNames.SCHAR_SET_RUNTIME) || LispMacroExpander.convertsToString(spelled);
+	}
 
 	/**
 	 * The element accesses whose sites check a subscript against its bound in EH mode
@@ -159,7 +162,7 @@ final class WasmOperandTypes {
 	 * ({@link OperandTypes#sequenceOperators}), {@code ARRAY}'s and {@code HASH-TABLE}'s
 	 * when an array or a hash-table accessor's do and {@code CHARACTER}'s when a
 	 * character operator's do ({@link OperandTypes#characterOperators}) or the module
-	 * stores into strings ({@link #CHARACTER_CHECKED}), {@code FLOAT}'s when
+	 * stores into strings or builds one ({@link #characterChecked}), {@code FLOAT}'s when
 	 * {@code scale-float}'s do ({@link OperandTypes#floatOperators}) and {@code STREAM}'s
 	 * when a stream operator's do ({@link OperandTypes#streamOperators}): a landing
 	 * selects among only the types they can name, so a suffix no row can reach is never
@@ -189,6 +192,8 @@ final class WasmOperandTypes {
 		 * reports unnamed.
 		 * @param table the module's string table
 		 * @param spelled whether the program spells a name
+		 * @param resolvesAnyName whether the program can reach any built-in by a name it
+		 * makes at run time
 		 * @param streamChecked the operators the program's {@code %check-stream} sites
 		 * name, last in the table: spelling one with no such site names no row
 		 * @param argumentChecked the operators taking a string or a symbol the program's
@@ -198,7 +203,8 @@ final class WasmOperandTypes {
 		 * @return the table
 		 */
 		static Operators place(WasmLispCompiler.StringTable table, java.util.function.Predicate<String> spelled,
-				java.util.Set<String> streamChecked, java.util.Map<String, OperandTypes.Kind> argumentChecked) {
+				boolean resolvesAnyName, java.util.Set<String> streamChecked,
+				java.util.Map<String, OperandTypes.Kind> argumentChecked) {
 			java.util.Set<String> wanted = new java.util.LinkedHashSet<>(
 					java.util.List.of("+", "-", "*", "/", "=", "<", ">", "<=", ">="));
 			for (String op : OperandTypes.operators()) {
@@ -266,7 +272,7 @@ final class WasmOperandTypes {
 					rowCodes.add(code(checked));
 				}
 			}
-			if (spelled.test(CHARACTER_CHECKED)) {
+			if (resolvesAnyName || characterChecked(spelled)) {
 				rowCodes.add(code(OperandTypes.Kind.CHARACTER));
 			}
 			int base = table.appendReaderOwnedBlob(blob.toByteArray());
