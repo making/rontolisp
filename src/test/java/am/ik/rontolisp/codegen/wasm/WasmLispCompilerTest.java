@@ -1462,10 +1462,14 @@ class WasmLispCompilerTest {
 		// --optimize=size the operand plus one call of the shared _car body; at the
 		// default level the 17-byte inline shape, reading a plain local operand where
 		// it lives -- it used to spill into a fresh temp first, 4 bytes and a local per
-		// site that nothing else read; a computed operand still needs that temp.
+		// site that nothing else read; a computed operand still needs that temp. A
+		// (cdr x) the function has read is not computed again where no instruction of
+		// the module stores a cdr (.kb/optimize-dead-code-elimination.md, "A field read
+		// again, read once"); the cdr of that one is.
 		assertThat(marginalConsSiteBytes(OptimizeLevel.SIZE, "x")).isLessThanOrEqualTo(6);
 		assertThat(marginalConsSiteBytes(OptimizeLevel.DEFAULT, "x")).isLessThanOrEqualTo(18);
-		assertThat(marginalConsSiteBytes(OptimizeLevel.DEFAULT, "(cdr x)")).isGreaterThan(18);
+		assertThat(marginalConsSiteBytes(OptimizeLevel.DEFAULT, "(cdr x)")).isLessThanOrEqualTo(18);
+		assertThat(marginalConsSiteBytes(OptimizeLevel.DEFAULT, "(cdr (cdr x))")).isGreaterThan(18);
 		// (second x) is (car (nthcdr 1 x)), and a small literal count is that many cdrs:
 		// two calls. By any other count it is a call too, of the walk; at the default
 		// level a loop at the site, whose raw counter a literal count starts unchecked.
@@ -1587,6 +1591,10 @@ class WasmLispCompilerTest {
 		// table spells: no scan of the tables calls a function a symbol could name
 		// (181,019 bytes with one that did, 57,951 without).
 		assertThat(findPackageBytes(2, true)).isLessThan(100_000);
+		// Nor does a program asking fboundp of a computed name hold what the special
+		// operators and the macros it knows by name need (46,863 bytes with their lists
+		// of symbols, 6,627 as text).
+		assertThat(preludeProgramBytes("(defvar *p* 'when)\n(print (if (fboundp *p*) 1 2))\n")).isLessThan(20_000);
 	}
 
 	private static int findPackageBytes(int sites, boolean runtimePackages) {
@@ -1597,11 +1605,14 @@ class WasmLispCompilerTest {
 		for (int k = 0; k < sites; k++) {
 			source.append("(print (find-package *p*))\n");
 		}
+		return preludeProgramBytes(source.toString());
+	}
+
+	private static int preludeProgramBytes(String source) {
 		return WasmLispCompiler.builder()
 			.optimize(OptimizeLevel.DEFAULT)
 			.build()
-			.compile(am.ik.rontolisp.eval.LispPreludeLibrary
-				.process(LispReader.readAllFromString(source.toString()))).length;
+			.compile(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(source))).length;
 	}
 
 	@Test

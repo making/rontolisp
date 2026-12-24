@@ -12,8 +12,8 @@ import am.ik.wasm.Type;
  * Compiles the {@code apply} built-in function. The leading arguments are taken literally
  * and the final argument is a list whose elements are spread; the full argument list is
  * built as {@code (cons arg1 (cons ... lastList))} and passed to the runtime
- * {@code _apply} helper. Using {@code apply} forces the eval runtime to be emitted (see
- * {@code WasmLispCompiler}), which provides {@code _apply}.
+ * {@code _apply} helper, which a module carries where a body that can run calls it
+ * ({@link WasmDesignatorFlow#running}).
  */
 final class WasmApplyCompiler {
 
@@ -128,6 +128,7 @@ final class WasmApplyCompiler {
 
 		// Compile the function designator.
 		ctx.designatorFlow.dispatches(args.get(1), ctx);
+		ctx.designatorFlow.applies(ctx);
 		WasmExprCompiler.compileExpr(WasmFunctionFormCompiler.designator(args.get(1), ctx), ctx);
 		int funcSlot = ctx.allocTemp();
 		ctx.writer.write(Instruction.SET_LOCAL);

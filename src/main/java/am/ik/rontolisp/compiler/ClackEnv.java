@@ -155,7 +155,7 @@ public final class ClackEnv {
 	 * @return {@code true} when the buffered body was asked for
 	 */
 	public static boolean usesBufferedBody(List<LispVal> program) {
-		if (!SymbolCensus.of(program).listsMember(LispNames.HTTP_HANDLER, LispNames.HTTP_SERVER_START)) {
+		if (!SymbolCensus.of(program).holdsMember(LispNames.HTTP_HANDLER, LispNames.HTTP_SERVER_START)) {
 			return false;
 		}
 		for (LispVal form : program) {

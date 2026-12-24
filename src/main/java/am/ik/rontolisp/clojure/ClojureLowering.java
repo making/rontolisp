@@ -285,6 +285,52 @@ public final class ClojureLowering {
 	boolean open;
 
 	/**
+	 * What a closed pass of a program whose target lowers as the program runs asks of the
+	 * forms joining it ({@link #joined}): once they reach a lowering verb the program is
+	 * open, and the pass stops at the next namespace or top-level datum it finishes
+	 * ({@link #reopenWhereReached}). Null in any other lowering.
+	 */
+	ClojureRunTime.@Nullable Reach reach;
+
+	/**
+	 * A closed pass stopping where its program turned out open ({@link #reach}): what the
+	 * pass would lower from here on, the open pass lowers again. No stack: it is no
+	 * error.
+	 */
+	private static final class Reopening extends RuntimeException {
+
+		private static final long serialVersionUID = 1L;
+
+		Reopening() {
+			super(null, null, false, false);
+		}
+
+	}
+
+	/**
+	 * Forms joining the program where they stay: a loaded namespace's definitions and
+	 * init, a top-level datum's forms.
+	 * @param forms the forms
+	 */
+	void joined(List<LispVal> forms) {
+		if (this.reach != null) {
+			this.reach.join(forms);
+		}
+	}
+
+	/**
+	 * Stops a closed pass whose forms so far reach a lowering verb ({@link #reach}),
+	 * between two namespaces or top-level datums -- not under a macro body's evaluation,
+	 * which could catch the stop and would leave the macro-time image half way.
+	 */
+	void reopenWhereReached() {
+		if (this.reach != null && this.reach.reaches()
+				&& (this.macroEvaluator == null || !this.macroEvaluator.evaluating())) {
+			throw new Reopening();
+		}
+	}
+
+	/**
 	 * Whether an open program carries every runtime the run-time library reaches from the
 	 * start -- the ex-info, hierarchy, protocol and STM runtimes -- rather than the ones
 	 * its own forms use: a compiled class's library links what it calls when the class is
@@ -379,10 +425,20 @@ public final class ClojureLowering {
 
 	/**
 	 * Whether this pass met a {@code bound-fn} or {@code bound-fn*}: its capture
-	 * enumerates the program's dynamic vars, so a pass that declared more of them after a
-	 * capture site lowers again with the full set seeded ({@link #lower}).
+	 * enumerates the program's dynamic vars, so a pass that declared more of them after
+	 * one standing where it is called ({@link #capturedDynamics}) lowers again with the
+	 * full set seeded ({@link #lower}).
 	 */
 	boolean boundFnUsed;
+
+	/**
+	 * How many dynamic vars the pass had declared when its first capture standing where
+	 * it is called lowered ({@code ClojureStateLowering.captureHere}), or -1 before any.
+	 * The set only grows, so every such capture named every dynamic var exactly when the
+	 * pass ends with as many. A frame read through the program's one function
+	 * ({@link #frameCaptures}) needs no count.
+	 */
+	int capturedDynamics = -1;
 
 	/**
 	 * The names the lexically enclosing {@code with-local-vars} forms bind, innermost
@@ -391,6 +447,40 @@ public final class ClojureLowering {
 	 * (through a called function) is not captured, only a lexically enclosing one.
 	 */
 	final Deque<Set<String>> localVarScopes = new ArrayDeque<>();
+
+	/**
+	 * The scopes the enclosing {@code with-local-vars} forms bind their cells in, by
+	 * identity: a name whose innermost binding is one of them is the cell itself
+	 * ({@link #isOwnLocalVar}), which a local of the same name inside the form is not.
+	 */
+	final Set<Map<String, Kind>> localVarScopeMaps = Collections.newSetFromMap(new IdentityHashMap<>());
+
+	/**
+	 * The lowered {@code with-local-vars} forms answering one of their own cells, by
+	 * identity: a function whose body ends in one answers a var no site names
+	 * ({@link #freshVarMakers}).
+	 */
+	final Set<LispVal> freshVarAnswers = Collections.newSetFromMap(new IdentityHashMap<>());
+
+	/**
+	 * The functions whose current definition answers a {@code with-local-vars} cell of
+	 * its own, by var key (tools.reader's {@code make-var}): a whole program's call names
+	 * the definition current where it lowers, so an {@code alter-var-root} of the call's
+	 * answer reaches no var a site names ({@link ClojureVarLowering#isFreshVar}).
+	 */
+	final Set<String> freshVarMakers = new HashSet<>();
+
+	/**
+	 * The {@code doto} temporaries holding a var no site names
+	 * ({@link ClojureVarLowering#isFreshVar}), whose steps may alter its root.
+	 */
+	final Set<String> freshVarLocals = new HashSet<>();
+
+	/**
+	 * The cell names of the {@code with-local-vars} forms the pre-scan stands in,
+	 * innermost last ({@link #mayBeFreshVar}).
+	 */
+	private final Deque<Set<String>> scannedLocalVars = new ArrayDeque<>();
 
 	/**
 	 * Every namespace the lowering has seen, by name; {@link #currentNs} names the one
@@ -1113,10 +1203,12 @@ public final class ClojureLowering {
 	boolean usedClassChains;
 
 	/**
-	 * Whether this lowering defined the function answering the thread's bindings as a
-	 * frame ({@code ClojureStateLowering.threadBindingFrame}).
+	 * How many dynamic vars the function answering the thread's bindings as a frame
+	 * enumerates in the macro-time image
+	 * ({@code ClojureStateLowering.threadBindingFrame}), or -1 while the program calls
+	 * none: the program's own is defined when the pass ends, over all of them.
 	 */
-	boolean frameCaptureDefined;
+	int frameCaptures = -1;
 
 	/**
 	 * Whether {@code Object} is spelled, or a hierarchy reader can meet a class keyword:
@@ -2040,8 +2132,15 @@ public final class ClojureLowering {
 			lowering.walkingProtocols.addAll(walking);
 			lowering.dynamicVars.addAll(dynamicSeed);
 			guards.forEach((protocol, tests) -> lowering.interfaceGuards.put(protocol, new LinkedHashSet<>(tests)));
-			List<LispVal> forms = lowering.lowerProgram(datums, reader, macroEvaluator, files, hostTarget, boundary,
-					sourcePath);
+			lowering.reach = runTimeTarget && !open ? new ClojureRunTime.Reach(lowering.mappedCoreVars) : null;
+			List<LispVal> forms = null;
+			try {
+				forms = lowering.lowerProgram(datums, reader, macroEvaluator, files, hostTarget, boundary, sourcePath);
+			}
+			catch (Reopening reached) {
+				// the forms so far reach a lowering verb: the misses so far seed the
+				// open pass, which finds the rest
+			}
 			boolean redefs = redefinable.addAll(lowering.redefMisses);
 			boolean walks = walking.addAll(lowering.walkMisses);
 			boolean guarded = false;
@@ -2053,8 +2152,11 @@ public final class ClojureLowering {
 			rootSetters |= lowering.rootSetterMiss;
 			boolean binders = lowering.threadBinderMiss && !threadBinders;
 			threadBinders |= lowering.threadBinderMiss;
-			boolean dynamics = lowering.boundFnUsed && dynamicSeed.addAll(lowering.dynamicVars);
-			boolean opens = runTimeTarget && !open && ClojureRunTime.reachesAny(forms, lowering.mappedCoreVars);
+			boolean dynamics = lowering.capturedDynamics >= 0
+					&& lowering.dynamicVars.size() != lowering.capturedDynamics
+					&& dynamicSeed.addAll(lowering.dynamicVars);
+			boolean opens = forms == null
+					|| runTimeTarget && !open && ClojureRunTime.reachesAny(forms, lowering.mappedCoreVars);
 			open |= opens;
 			// an open program altering a computed root: a function it names as
 			// data may be the var a verb resolves as it runs
@@ -2064,7 +2166,8 @@ public final class ClojureLowering {
 					named |= lowering.globals.get(name) == Kind.FUNCTION && redefinable.add(name);
 				}
 			}
-			if (!redefs && !walks && !guarded && !setters && !binders && !dynamics && !opens && !named) {
+			if (forms != null && !redefs && !walks && !guarded && !setters && !binders && !dynamics && !opens
+					&& !named) {
 				return new Whole(forms, open ? lowering : null, open ? decisions : null);
 			}
 			sourcePath = lowering.sourcePath;
@@ -2096,10 +2199,21 @@ public final class ClojureLowering {
 		lowering.forms.add(lowering.falseBinding());
 		// pass two: lower
 		Datums pass = lowering.new Datums(reader, datums);
+		int joined = lowering.forms.size();
 		for (LispVal datum = pass.next(lowering.forms); datum != null; datum = pass.next(lowering.forms)) {
 			for (LispVal member : topLevelMembers(datum)) {
 				lowering.forms.addAll(lowering.topLevels(member));
+				lowering.joined(lowering.forms.subList(joined, lowering.forms.size()));
+				joined = lowering.forms.size();
+				lowering.reopenWhereReached();
 			}
+		}
+		LispVal frameCapture = ClojureStateLowering.frameCapture(lowering);
+		if (frameCapture != null) {
+			// defined ahead of every call of it, over every dynamic var of the program
+			lowering.forms.add(1, frameCapture);
+			lowering.forms.addAll(1, lowering.hoisted);
+			lowering.hoisted.clear();
 		}
 		if (lowering.takesMacroRoots && lowering.coreMacrosInBodies) {
 			// a program macro's root reaches the bodies that use the core macros'
@@ -2765,9 +2879,64 @@ public final class ClojureLowering {
 	}
 
 	/**
+	 * The cell names a {@code with-local-vars} form binds, or null for any other form.
+	 */
+	private static @Nullable Set<String> localVarNames(List<LispVal> items) {
+		if (items.size() < 3 || !(items.get(0) instanceof LispSymbol head) || !head.name().equals("with-local-vars")
+				&& !head.name().equals(ClojureCoreNames.PREFIX + "with-local-vars")) {
+			return null;
+		}
+		List<LispVal> bindings = ClojureLowerUtil.items(items.get(1));
+		if (bindings == null || bindings.isEmpty() || bindings.get(0) != ClojureReader.VECTOR) {
+			return null;
+		}
+		Set<String> names = new HashSet<>();
+		for (int i = 1; i < bindings.size(); i += 2) {
+			if (ClojureLowerUtil.stripMeta(bindings.get(i)) instanceof LispSymbol name) {
+				names.add(name.name());
+			}
+		}
+		return names;
+	}
+
+	/**
+	 * Whether a var expression may answer a var a {@code with-local-vars} form made,
+	 * which no site names, as the pre-scan reads it: a cell of a form it stands in, or
+	 * the call of a function of the program's -- one answering a cell of its own
+	 * (tools.reader's {@code make-var}) is defined in a namespace the file requires,
+	 * which no pre-scan has read yet. An {@code alter-var-root} of one is left for the
+	 * lowering to decide ({@link ClojureVarLowering#isFreshVar}), which turns
+	 * {@link #rootSetters} on where it is none; a {@code clojure.core} call
+	 * ({@code resolve}, {@code find-var} ...) answers a var some site may name.
+	 */
+	private boolean mayBeFreshVar(LispVal datum) {
+		LispVal bare = ClojureLowerUtil.stripMeta(datum);
+		if (bare instanceof LispSymbol symbol) {
+			for (Set<String> cells : this.scannedLocalVars) {
+				if (cells.contains(symbol.name())) {
+					return true;
+				}
+			}
+			return false;
+		}
+		List<LispVal> call = ClojureLowerUtil.items(bare);
+		if (call == null || call.isEmpty() || !(ClojureLowerUtil.stripMeta(call.get(0)) instanceof LispSymbol head)) {
+			return false;
+		}
+		String name = head.name();
+		if (name.startsWith(":") || name.startsWith(".") || name.endsWith(".")
+				|| ClojureMacroLowering.isReservedHead(name)) {
+			return false;
+		}
+		return qualifierSlash(name) < 0 ? !ClojureCoreNames.contains(name) : !name.startsWith(ClojureCoreNames.PREFIX);
+	}
+
+	/**
 	 * Records into {@link #redefNames} the simple name of every var a {@code with-redefs}
 	 * or an {@code alter-var-root} of a literal {@code #'x} the datum holds names, at any
-	 * depth, and turns {@link #rootSetters} on for any other {@code alter-var-root}.
+	 * depth, and turns {@link #rootSetters} on for any other {@code alter-var-root} but
+	 * one of a var a {@code with-local-vars} form made ({@link #mayBeFreshVar}), the
+	 * call's own argument or the subject {@code doto} threads into it.
 	 */
 	private void scanRedefinitions(LispVal datum) {
 		if (datum instanceof LispSymbol s && isAlterVarRootName(s.name())) {
@@ -2794,11 +2963,41 @@ public final class ClojureLowering {
 				int slash = qualifierSlash(target);
 				this.redefNames.add(slash < 0 ? target : target.substring(slash + 1));
 			}
-			else {
+			else if (items.size() < 2 || !mayBeFreshVar(items.get(1))) {
 				needRootSetters();
 			}
 			for (LispVal item : items.subList(1, items.size())) {
 				scanRedefinitions(item);
+			}
+			return;
+		}
+		if (items.size() >= 2 && ClojureLowerUtil.isSymbolNamed(items.get(0), "doto") && mayBeFreshVar(items.get(1))) {
+			scanRedefinitions(items.get(1));
+			for (LispVal step : items.subList(2, items.size())) {
+				List<LispVal> call = ClojureLowerUtil.items(step);
+				if (call != null && !call.isEmpty() && call.get(0) instanceof LispSymbol head
+						&& isAlterVarRootName(head.name())) {
+					// the subject is the var: only the step's own arguments are scanned
+					for (LispVal argument : call.subList(1, call.size())) {
+						scanRedefinitions(argument);
+					}
+				}
+				else {
+					scanRedefinitions(step);
+				}
+			}
+			return;
+		}
+		Set<String> cells = localVarNames(items);
+		if (cells != null) {
+			this.scannedLocalVars.addLast(cells);
+			try {
+				for (LispVal item : items) {
+					scanRedefinitions(item);
+				}
+			}
+			finally {
+				this.scannedLocalVars.removeLast();
 			}
 			return;
 		}
@@ -2842,6 +3041,40 @@ public final class ClojureLowering {
 		if (!this.rootSetters) {
 			this.rootSetters = true;
 			this.rootSetterMiss |= this.unsetVarSites;
+		}
+	}
+
+	/**
+	 * Lowers a core var a namespace mapping lists, leaving what a verb asks of the whole
+	 * program as it stood: the root setter of every var site ({@link #rootSetters};
+	 * {@code alter-var-root} and {@code with-redefs-fn} as values), the binder of every
+	 * dynamic var's ({@link #threadBinders}; {@code with-bindings*}, and the core macros'
+	 * namespace a macro's root loads, whose templates spell {@code push-thread-bindings})
+	 * and the capture of every dynamic var ({@link #boundFnUsed}; {@code bound-fn*}). The
+	 * program asks for one by naming the verb -- a call, a value, its var -- never by
+	 * reading a mapping: else one {@code (ns-map *ns*)} makes every function whose var
+	 * the program takes redefinable and lowers the program again. A verb taken out of a
+	 * mapping finds what the program's own forms turned on, and no more.
+	 * @param var lowers the var
+	 * @return the lowered var
+	 */
+	LispVal unasked(Supplier<LispVal> var) {
+		boolean setters = this.rootSetters;
+		boolean setterMiss = this.rootSetterMiss;
+		boolean binders = this.threadBinders;
+		boolean binderMiss = this.threadBinderMiss;
+		boolean boundFn = this.boundFnUsed;
+		int captured = this.capturedDynamics;
+		try {
+			return var.get();
+		}
+		finally {
+			this.rootSetters = setters;
+			this.rootSetterMiss = setterMiss;
+			this.threadBinders = binders;
+			this.threadBinderMiss = binderMiss;
+			this.boundFnUsed = boundFn;
+			this.capturedDynamics = captured;
 		}
 	}
 
@@ -3251,6 +3484,7 @@ public final class ClojureLowering {
 	String intern(String name, boolean isPrivate) {
 		String key = internName(name, isPrivate);
 		this.multimethods.remove(key);
+		this.freshVarMakers.remove(key);
 		return key;
 	}
 
@@ -3686,6 +3920,20 @@ public final class ClojureLowering {
 	}
 
 	/**
+	 * Whether the name reads a {@code with-local-vars} cell where the lowering stands:
+	 * its innermost binding is the form's own, not a local of the same name inside it.
+	 */
+	boolean isOwnLocalVar(String name) {
+		for (int i = this.scopes.size() - 1; i >= 0; i--) {
+			Map<String, Kind> scope = this.scopes.get(i);
+			if (scope.containsKey(name)) {
+				return this.localVarScopeMaps.contains(scope);
+			}
+		}
+		return false;
+	}
+
+	/**
 	 * The names of every local in reach where the lowering stands: what a macro call's
 	 * {@code &env} holds.
 	 * @return the names
@@ -3900,6 +4148,7 @@ public final class ClojureLowering {
 			this.clojureScript = outerScript;
 		}
 		this.hoisted.addAll(loaded);
+		joined(loaded);
 	}
 
 	/**
@@ -4301,6 +4550,12 @@ public final class ClojureLowering {
 	 * @param ns the namespace just loaded
 	 */
 	void emitNamespaceInit(String ns) {
+		emitInit(ns);
+		// the namespace is whole: a closed pass whose program it opens stops here
+		reopenWhereReached();
+	}
+
+	private void emitInit(String ns) {
 		if (!this.initEmitted.add(ns)) {
 			return;
 		}
@@ -4339,6 +4594,7 @@ public final class ClojureLowering {
 		}
 		defs.add(ClojureLowerUtil.list(ClojureLowerUtil.sym("setq"), initSym(ns), lambda0(calls)));
 		this.hoisted.addAll(defs);
+		joined(defs);
 	}
 
 	/**

@@ -26,11 +26,18 @@ slot-wise (deliberate CL deviation); `#S(...)` source reads back via `StructLite
   cells for a child; it is no type (a typed struct is not registered as one). `:include` across
   representations (list/vector, typed/untyped) and `:initial-offset` without `:type` are
   `IllegalArgumentException`s (program errors). ci-spec `defstruct-options`.
-- BOA `(:constructor name (lambda-list))`: a slot matching a parameter (`boaParameterSymbols`) reads
-  it, others evaluate their initform. An `&optional` or `&key` parameter written without a default takes
-  the initform of the slot it names (`boaLambdaListOverInitforms`, CLHS 3.4.6; fset's
-  `tuple-key` type was nil where `t` was meant, measured 2026-11-05); `&aux` does not. ci-spec
-  `esrap-enablement-language-group`.
+- BOA `(:constructor name (lambda-list))`: a slot matching a parameter (`boaParameterSymbols`; of
+  `((:keyword var) default)`, the variable) reads it, others evaluate their initform. An `&optional` or
+  `&key` parameter written without a default takes the initform of the slot it names
+  (`boaLambdaListOverInitforms`, CLHS 3.4.6; fset's `tuple-key` type was nil where `t` was meant,
+  measured 2026-11-05); `&aux` does not. ci-spec `esrap-enablement-language-group`, `defstruct-options`.
+- **`(:constructor)` asks for the default constructor, beside any other `:constructor` option.** Every
+  reader of the option has to agree: `expandDefstruct`, `defstructDefinedNames`, `defstructSlotFlow`,
+  `StartupFold`, `StartupImage`, `SwankSources`. A slot flow that misses `make-NAME` folds the `case`
+  arms only it stores a value for
+  (`LibraryDefunPrunerTest#aDefaultedSlotContributesItsInitformValue`).
+- `t` and `nil` name slots (`structSlotName`); the constructor's parameter is `%slot-T`
+  (`constructorVariables`), since no variable has the name.
 - A copier is `copy-structure` (2026-11-05): an `:include` child handed to the parent's copier keeps its
   type and slots (coalton's `(:copier %copy-node)`, `No applicable method ... on NODE`). ci-spec
   `esrap-enablement-language-group`.
@@ -141,7 +148,7 @@ instance, got 42` (a `simple-error`), the JVM a `ClassCastException` -- and, a c
 - **A reader handed anything but an instance calls the definition**, whose check and report it is: `br_on_cast_fail` to the instance, the slot read, and on the miss `call` of the defun -- so the report, the datum and the expected type are the definition's ("Accessors check their object"), and the site carries no report text. Where the definition's failure is a call of one function over the object alone (`(%struct-miss p)`, "Accessors check their object"), the miss calls that function (`WasmStructAccess.failureOver`): it does not come back, so the misses of a body share one landing ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "The misses of a body, one landing").
 - **The argument is evaluated once, then the multiple-value channel is cleared where the definition's settled tail clears it** (`clearOf`), as the call did; a test position clears nothing, no consumer reads the channel behind a test (`.kb/multiple-values.md`). A reader's and a predicate's settled tail is `clearBefore` (`%obj-ref`/`%obj-is` are one-value quiet operators, the checked read's `%struct-type-error` never returns), so in a program with a multiple-value consumer each site emits `ref.null eq; global.set` (2026-11-16: 20 structs x 5 slots, wasm 31066 -> 31470 B, JVM classes 51219 -> 51935 B; a 50M-read loop unchanged within noise on both).
 - **The slots field is of the slots array's own type** (`TYPE_INSTANCE` field 1, `(ref null $buckets)`, 2026-11-16): a slot read or store is the instance's cast and no second one, at every level and in `%obj-ref` / `%obj-set` alike. `WasmEmitHelper.emitNewInstance` casts what the site holds (one test per instance made); the field is never stored again. A predicate and a reader, 30M times: 0.39 -> 0.32 s; `listidx.star` 1.51 -> 1.35 s (five slot reads per element store).
-- **Not made, measured (2026-11-16): one instance test for several readers of one variable.** Each reader casts its argument again (five in a Starlark element store). On a hand-written index helper pair the repeated casts and their channel clears were 0.01 s of `listidx.star`'s 0.79.
+- **Several readers or tests of one variable read once** (`am.ik.wasm.WasmFieldsOnce`, a module pass, 2026-12-25): the emitter casts the argument again at every site, and the pass has the sites behind one that ran on every path read what that one kept, the slots or the layout's address ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "A field read again, read once").
 - The definition stays for `#'point-x` and the tree-shaker drops it when nothing reaches it. The size level keeps the call.
 - Cost: 34 B a site over the call for a reader, 23 B for a predicate in a test (one type test where the smaller shape makes two). Measured: `listidx.star` 3.15 -> 2.82 s on wasm with the array arm already in (four structure reads per element store, two per read).
 - **A variable is read where it lives** (`WasmExprCompiler.plainLocalSlot`, 2026-12-07): no temp holds an argument that is a plain local, 9,398 of spring-di's 10,082 sites -- Preview 1 4,472,403 -> 4,429,328 B (gzip 1,553,093 -> 1,512,578).

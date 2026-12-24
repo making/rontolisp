@@ -130,17 +130,26 @@ final class ClojureLoopLowering {
 		String temp = "doto-" + ctx.counter++;
 		scope.put(temp, ClojureLowering.Kind.VARIABLE);
 		LispSymbol ref = new LispSymbol(temp);
-		return ctx.inScope(scope, () -> {
-			List<LispVal> form = new ArrayList<>();
-			form.add(ClojureLowerUtil.sym("let"));
-			form.add(
-					ClojureLowerUtil.list(List.of(ClojureLowerUtil.list(ctx.localSym(temp), ctx.lower(items.get(1))))));
-			for (int i = 2; i < items.size(); i++) {
-				form.add(ctx.lower(threadInsert(items.get(i), ref, false)));
+		// a step may alter the root of a var no site names
+		boolean fresh = ClojureVarLowering.isFreshVar(ctx, items.get(1)) && ctx.freshVarLocals.add(temp);
+		try {
+			return ctx.inScope(scope, () -> {
+				List<LispVal> form = new ArrayList<>();
+				form.add(ClojureLowerUtil.sym("let"));
+				form.add(ClojureLowerUtil
+					.list(List.of(ClojureLowerUtil.list(ctx.localSym(temp), ctx.lower(items.get(1))))));
+				for (int i = 2; i < items.size(); i++) {
+					form.add(ctx.lower(threadInsert(items.get(i), ref, false)));
+				}
+				form.add(ctx.localSym(temp));
+				return ClojureLowerUtil.list(form);
+			});
+		}
+		finally {
+			if (fresh) {
+				ctx.freshVarLocals.remove(temp);
 			}
-			form.add(ctx.localSym(temp));
-			return ClojureLowerUtil.list(form);
-		});
+		}
 	}
 
 	/**

@@ -1220,6 +1220,30 @@ class ClojureLoweringTest {
 			.hasMessageContaining("with-local-vars requires an even number of forms in binding vector");
 		assertThatThrownBy(() -> Clojure.read("(with-local-vars \"x\" a)", null)).isInstanceOf(LispReadException.class)
 			.hasMessageContaining("with-local-vars takes its bindings in a vector");
+		// a cell carries its own root, so an alter-var-root of one asks no var site
+		// for its root setter: the cell where the form binds it, the answer of a
+		// function answering a cell of its own, the subject doto threads in. A
+		// local of the cell's name and a function answering a var a site names do
+		// (the lowering decides, so the program lowers again)
+		String site = "(def y 1) #'y ";
+		String maker = "(defn mk [] (with-local-vars [x nil] x)) ";
+		assertThat(lowered(site + "(with-local-vars [z 1] (alter-var-root z (constantly 5)))"))
+			.contains("(RONTOLISP::%CLOJURE-ALTER-VAR-ROOT ")
+			.doesNotContain("VAR-SETTER");
+		assertThat(lowered(site + maker + "(alter-var-root (mk) (constantly 2))")).doesNotContain("VAR-SETTER");
+		assertThat(lowered(site + maker + "(doto (mk) (alter-var-root (constantly 2)))")).doesNotContain("VAR-SETTER");
+		assertThat(lowered(site + "(with-local-vars [z 1] (let [z #'y] (alter-var-root z inc)))"))
+			.contains("VAR-SETTER");
+		assertThat(lowered(site + "(defn mk [] #'y) (doto (mk) (alter-var-root (constantly 2)))"))
+			.contains("VAR-SETTER");
+		assertThat(lowered(site + maker + "(defn mk [] #'y) (alter-var-root (mk) (constantly 2))"))
+			.contains("VAR-SETTER");
+		// a frame is read through the program's one function, defined over every
+		// dynamic var the program declares, one declared below the read too
+		assertThat(lowered("(defn f [] (clojure.lang.Var/getThreadBindingFrame)) (def ^:dynamic *late* 1)"))
+			.contains("(DEFUN |c%f| NIL")
+			.contains("(|c%thread-bindings%frame|))")
+			.containsSubsequence("(DEFUN |c%thread-bindings%frame| NIL", "\"user/*late*\"", "(DEFUN |c%f| NIL");
 		// pvalues is one future per expression, dereferenced in order: the
 		// values answer in order like the oracle's, a failure surfacing at the
 		// deref; on wasm each expression runs in order on the calling thread
@@ -3567,6 +3591,85 @@ class ClojureLoweringTest {
 		assertThat(runTimeOf("(prn (get (ns-map 'user) 'map) (ns-publics 'clojure.core))", true)).isNull();
 		assertThat(runTimeOf("(prn (= ns-map ns-map))", true)).isNotNull();
 		assertThat(runTimeOf("(prn ((resolve 'eval) '(+ 1 2)))", true)).isNotNull();
+		// nor does a mapping ask the whole program for what its verbs would need: no var
+		// site hands a root setter over (alter-var-root), the program's own site of a
+		// dynamic var no binder (with-bindings*), and the program lowers once
+		String mapped = "(def x 1) (def ^:dynamic *d* 2) (prn (get (ns-map 'user) 'map) (ns-publics 'clojure.core)) [#'x #'*d*]";
+		Passes mapping = new Passes();
+		assertThat(Clojure.read(mapped, null, mapping).stream().map(LispVal::print).collect(Collectors.joining("\n")))
+			.doesNotContain("VAR-SETTER")
+			.endsWith("(LAMBDA NIL |c%*d*%bound-depth|)))");
+		assertThat(mapping.started).isEqualTo(1);
+		assertThat(lowered("(def x 1) (def f alter-var-root) #'x")).contains("VAR-SETTER");
+	}
+
+	@Test
+	void aClosedPassStopsWhereItsProgramTurnsOutOpen() {
+		// the forms reach eval once the second datum lowered: the closed pass stops
+		// there, and what stands below lowers in the open pass alone
+		Passes passes = new Passes();
+		String source = "(defn ev [x] (eval x)) (prn (ev 1)) (defn late [] 2)";
+		Clojure.Program program = Clojure.program(source, null, () -> passes, ClojureFiles.NONE, true,
+				ClojureBoundary.NONE, true, false, null);
+		assertThat(program.runTime()).isNotNull();
+		assertThat(passes.started).isEqualTo(2);
+		assertThat(passes.definitions("(DEFUN |c%ev| ")).isEqualTo(2);
+		assertThat(passes.definitions("(DEFUN |c%late| ")).isEqualTo(1);
+		// a target lowering nothing as its program runs has no open pass to stop for
+		Passes closed = new Passes();
+		Clojure.read(source, null, closed);
+		assertThat(closed.started).isEqualTo(1);
+		assertThat(closed.definitions("(DEFUN |c%late| ")).isEqualTo(1);
+	}
+
+	/**
+	 * A macro evaluator counting the passes started through it and the definitions handed
+	 * to it.
+	 */
+	private static final class Passes implements ClojureMacroEvaluator {
+
+		private final ClojureMacroEvaluator evaluator = ClojureMacroTime.create();
+
+		private final List<String> defined = new java.util.ArrayList<>();
+
+		int started;
+
+		long definitions(String prefix) {
+			return this.defined.stream().filter(form -> form.startsWith(prefix)).count();
+		}
+
+		@Override
+		public LispVal evaluate(LispVal form) {
+			return this.evaluator.evaluate(form);
+		}
+
+		@Override
+		public boolean evaluating() {
+			return this.evaluator.evaluating();
+		}
+
+		@Override
+		public void define(LispVal form) {
+			this.defined.add(form.print());
+			this.evaluator.define(form);
+		}
+
+		@Override
+		public void defineLazy(am.ik.rontolisp.LispSymbol var, LispVal value, boolean special, boolean once) {
+			this.evaluator.defineLazy(var, value, special, once);
+		}
+
+		@Override
+		public void lowerThrough(Lowering lowering) {
+			this.started++;
+			this.evaluator.lowerThrough(lowering);
+		}
+
+		@Override
+		public @Nullable List<LispVal> metasOf(List<LispVal> values) {
+			return this.evaluator.metasOf(values);
+		}
+
 	}
 
 	private static @Nullable ClojureRunTime runTimeOf(String source, boolean runTimeTarget) {

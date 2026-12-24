@@ -4,11 +4,11 @@ import java.util.Map;
 
 /**
  * Programs whose ONLY package operation is one of {@code delete-package}, {@code shadow},
- * {@code shadowing-import} or {@code unintern}, one that walks and asks about a package
- * that does not exist, and three over run-time packages: the package-error checks, the
- * iterator, and the member table with what a package inherits from {@code cl}, a
- * {@code defpackage} package and another run-time one ({@code NIL} among the names),
- * looked up and printed. The prelude defuns behind them reach helpers -- the
+ * {@code shadowing-import} or {@code unintern}, one that walks, asks about and changes a
+ * package that does not exist, and three over run-time packages: the package-error
+ * checks, the iterator, and the member table with what a package inherits from
+ * {@code cl}, a {@code defpackage} package and another run-time one ({@code NIL} among
+ * the names), looked up and printed. The prelude defuns behind them reach helpers -- the
  * {@code %baked-packages%} table, the {@code string<} the runtime
  * {@code list-all-packages} lowering sorts with -- that used to arrive only with some
  * OTHER package operation, so each program is compiled on its own. A designator naming no
@@ -27,26 +27,26 @@ public final class LonePackageOperationFixture {
 			         (package-error (c) (list (package-error-package c) (princ-to-string c)))))
 			(print (if (member :cl (list-all-packages)) t nil))
 			""", """
-			(:CI-LONE-NOPE "DELETE-PACKAGE: no such package: CI-LONE-NOPE")
+			("CI-LONE-NOPE" "DELETE-PACKAGE: no such package: CI-LONE-NOPE")
 			T""", """
 			(print (shadow 'ci-lone-foo))
 			(print (handler-case (shadow 'ci-lone-foo "CI-LONE-NOPE")
 			         (package-error (c) (list (package-error-package c) (princ-to-string c)))))
 			""", """
 			T
-			(:CI-LONE-NOPE "SHADOW: no such package: CI-LONE-NOPE")""", """
+			("CI-LONE-NOPE" "SHADOW: no such package: CI-LONE-NOPE")""", """
 			(print (shadowing-import 'ci-lone-foo))
 			(print (handler-case (shadowing-import 'ci-lone-foo "CI-LONE-NOPE")
 			         (package-error (c) (list (package-error-package c) (princ-to-string c)))))
 			""", """
 			T
-			(:CI-LONE-NOPE "SHADOWING-IMPORT: no such package: CI-LONE-NOPE")""", """
+			("CI-LONE-NOPE" "SHADOWING-IMPORT: no such package: CI-LONE-NOPE")""", """
 			(print (unintern 'car))
 			(print (handler-case (unintern 'car "CI-LONE-NOPE")
 			         (package-error (c) (list (package-error-package c) (princ-to-string c)))))
 			""", """
 			NIL
-			(:CI-LONE-NOPE "UNINTERN: no such package: CI-LONE-NOPE")""", """
+			("CI-LONE-NOPE" "UNINTERN: no such package: CI-LONE-NOPE")""", """
 			(defvar *nope* "ci-lone-nope")
 			(defmacro ci-perr (form)
 			  `(print (handler-case ,form
@@ -61,6 +61,14 @@ public final class LonePackageOperationFixture {
 			(ci-perr (package-used-by-list *nope*))
 			(ci-perr (package-name *nope*))
 			(ci-perr (package-shadowing-symbols *nope*))
+			(ci-perr (export 'ci-lone-a "CI-LONE-NOPE"))
+			(ci-perr (unexport nil *nope*))
+			(ci-perr (import '(ci-lone-a) :ci-lone-nope))
+			(ci-perr (use-package (list :cl *nope*)))
+			(ci-perr (unuse-package "CI-LONE-NOPE" *nope*))
+			(ci-perr (funcall #'import 'ci-lone-a nil))
+			(ci-perr (eval '(use-package "CI-LONE-NOPE")))
+			(print (list (export 'ci-lone-a :cl-user) (use-package '(:cl) *package*)))
 			""", """
 			("CI-LONE-NOPE" "DO-SYMBOLS: no such package: CI-LONE-NOPE")
 			("ci-lone-nope" "DO-EXTERNAL-SYMBOLS: no such package: ci-lone-nope")
@@ -71,40 +79,74 @@ public final class LonePackageOperationFixture {
 			("CI-LONE-NOPE" "PACKAGE-USE-LIST: no such package: CI-LONE-NOPE")
 			("ci-lone-nope" "PACKAGE-USED-BY-LIST: no such package: ci-lone-nope")
 			("ci-lone-nope" "PACKAGE-NAME: no such package: ci-lone-nope")
-			("ci-lone-nope" "PACKAGE-SHADOWING-SYMBOLS: no such package: ci-lone-nope")""", """
-			(defun perr (thunk) (handler-case (funcall thunk) (package-error () :perr)))
-			(print (perr (lambda () (unexport 'ci-chk-a (make-package "CI-CHK-X" :use nil)))))
-			(print (perr (lambda () (export 'ci-chk-a (make-package "CI-CHK-Y" :use nil)))))
-			(make-package "CI-CHK-T1" :use nil)
-			(make-package "CI-CHK-T2" :use '("CI-CHK-T1"))
-			(export (intern "X" "CI-CHK-T2") "CI-CHK-T2")
-			(print (perr (lambda () (export (intern "X" "CI-CHK-T1") "CI-CHK-T1"))))
-			(print (perr (lambda () (export (intern "Y" "CI-CHK-T1") "CI-CHK-T1"))))
-			(print (perr (lambda () (unexport (intern "Y" "CI-CHK-T1") "CI-CHK-T1"))))
-			(let* ((g1 (make-package "CI-CHK-G1" :use nil))
-			       (g2 (make-package "CI-CHK-G2" :use nil))
-			       (h (make-package "CI-CHK-H" :use (list g1 g2))))
-			  (shadow "FOO" h)
-			  (export (intern "FOO" g1) g1)
-			  (export (intern "FOO" g2) g2)
-			  (print (perr (lambda () (unintern (find-symbol "FOO" h) h))))
-			  (print (perr (lambda () (unintern (intern "BAR" h) h)))))
-			(defpackage "CI-CHK-A" (:use) (:export "FOO"))
-			(defpackage "CI-CHK-B" (:use "CI-CHK-A") (:export "BAR"))
-			(print (perr (lambda () (export 'ci-chk-b::bar "CI-CHK-A"))))
-			(print (perr (lambda () (export 'ci-chk-a::foo "CI-CHK-B"))))
-			(print (perr (lambda () (unexport 'ci-chk-b::bar "CI-CHK-B"))))
-			""", """
-			:PERR
-			:PERR
-			:PERR
-			T
-			T
-			:PERR
-			T
-			:PERR
-			T
-			T""",
+			("ci-lone-nope" "PACKAGE-SHADOWING-SYMBOLS: no such package: ci-lone-nope")
+			("CI-LONE-NOPE" "EXPORT: no such package: CI-LONE-NOPE")
+			("ci-lone-nope" "UNEXPORT: no such package: ci-lone-nope")
+			(:CI-LONE-NOPE "IMPORT: no such package: CI-LONE-NOPE")
+			("ci-lone-nope" "USE-PACKAGE: no such package: ci-lone-nope")
+			("ci-lone-nope" "UNUSE-PACKAGE: no such package: ci-lone-nope")
+			(NIL "IMPORT: no such package: NIL")
+			("CI-LONE-NOPE" "USE-PACKAGE: no such package: CI-LONE-NOPE")
+			(T T)""",
+			"""
+					(defun perr (thunk) (handler-case (funcall thunk) (package-error () :perr)))
+					(print (perr (lambda () (unexport 'ci-chk-a (make-package "CI-CHK-X" :use nil)))))
+					(print (perr (lambda () (export 'ci-chk-a (make-package "CI-CHK-Y" :use nil)))))
+					(make-package "CI-CHK-T1" :use nil)
+					(make-package "CI-CHK-T2" :use '("CI-CHK-T1"))
+					(export (intern "X" "CI-CHK-T2") "CI-CHK-T2")
+					(print (perr (lambda () (export (intern "X" "CI-CHK-T1") "CI-CHK-T1"))))
+					(print (perr (lambda () (export (intern "Y" "CI-CHK-T1") "CI-CHK-T1"))))
+					(print (perr (lambda () (unexport (intern "Y" "CI-CHK-T1") "CI-CHK-T1"))))
+					(let* ((g1 (make-package "CI-CHK-G1" :use nil))
+					       (g2 (make-package "CI-CHK-G2" :use nil))
+					       (h (make-package "CI-CHK-H" :use (list g1 g2))))
+					  (shadow "FOO" h)
+					  (export (intern "FOO" g1) g1)
+					  (export (intern "FOO" g2) g2)
+					  (print (perr (lambda () (unintern (find-symbol "FOO" h) h))))
+					  (print (perr (lambda () (unintern (intern "BAR" h) h)))))
+					(defpackage "CI-CHK-A" (:use) (:export "FOO"))
+					(defpackage "CI-CHK-B" (:use "CI-CHK-A") (:export "BAR"))
+					(print (perr (lambda () (export 'ci-chk-b::bar "CI-CHK-A"))))
+					(print (perr (lambda () (export 'ci-chk-a::foo "CI-CHK-B"))))
+					(print (perr (lambda () (unexport 'ci-chk-b::bar "CI-CHK-B"))))
+					(print (perr (lambda () (import 'ci-chk-a "CI-CHK-NOPE"))))
+					(print (perr (lambda () (use-package '("CI-CHK-T2" "CI-CHK-NOPE") "CI-CHK-T1"))))
+					(print (perr (lambda () (use-package "CI-CHK-NOPE" "CI-CHK-B"))))
+					(print (perr (lambda () (unuse-package "CI-CHK-NOPE" "CI-CHK-T2"))))
+					(print (list (use-package "COMMON-LISP" "CI-CHK-T2") (package-use-list "CI-CHK-T1") (package-use-list "CI-CHK-T2")))
+					(print (list (unuse-package "COMMON-LISP" "CI-CHK-T2") (package-use-list "CI-CHK-T2")))
+					(print (list (export 'ci-chk-a) (use-package "CI-CHK-T1")))
+					(dolist (thunk (list (lambda () (make-package "CI-CHK-Z" :use '("CI-CHK-T1" "CI-CHK-NOPE")))
+					                     (lambda () (rename-package "CI-CHK-NOPE" "CI-CHK-Z"))
+					                     (lambda () (package-nicknames :ci-chk-nope))))
+					  (print (handler-case (funcall thunk)
+					           (package-error (c) (list (package-error-package c) (princ-to-string c))))))
+					(print (find-package "CI-CHK-Z"))
+					""",
+			"""
+					:PERR
+					:PERR
+					:PERR
+					T
+					T
+					:PERR
+					T
+					:PERR
+					T
+					T
+					:PERR
+					:PERR
+					:PERR
+					:PERR
+					(T NIL (:CI-CHK-T1 :CL))
+					(T (:CI-CHK-T1))
+					(T T)
+					("CI-CHK-NOPE" "MAKE-PACKAGE: no such package: CI-CHK-NOPE")
+					("CI-CHK-NOPE" "RENAME-PACKAGE: no such package: CI-CHK-NOPE")
+					(:CI-CHK-NOPE "PACKAGE-NICKNAMES: no such package: CI-CHK-NOPE")
+					NIL""",
 			"""
 					(defvar *bad* nil)
 					(with-package-iterator (next (list (find-package "COMMON-LISP-USER")) :internal :external :inherited)

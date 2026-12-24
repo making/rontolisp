@@ -120,12 +120,12 @@ a `handler-case` by 37-44 B, for the type-error (it was a `simple-error`), and `
 separate SEQUENCES family, N-ary via `LispMacroExpander.expandEverySomeFamily` +
 `BuiltinFunctionWrappers.everySomeWrapper`; no lowering shared.
 
-## The wrapper's `apply` and the WASM emission gate
-`mapFamilyWrapper` bodies call `apply`; WASM's `_apply` is gated on `usesEval`, which scans the
-SOURCE, and wrappers are injected AFTER that scan -- `#'mapcar` as a value in a program with no
-other `apply` got a nil-answering stub. `BuiltinFunctionWrappers.APPLY_USING_FUNCTIONS` lists such
-wrappers and `referencesApplyingWrapper` answers for them; `WasmLispCompiler.usesEval` consults
-it. **Any new wrapper whose body calls `apply` must join that set.**
+## The wrapper's `apply` and the emission gates
+`mapFamilyWrapper` bodies call `apply`, and the wrappers are injected after the scan of the SOURCE that
+opens the apply tier: against WASM's stub a call answers nil. `BuiltinFunctionWrappers.APPLY_USING_FUNCTIONS`
+lists such wrappers -- **any new wrapper whose body calls `apply` must join it** -- for that scan (`#'mapcar`)
+and for the JVM's injection; what a name in quoted data, a fold or `intern` reaches, WASM decides after Pass 2
+([eval-runtime.md](eval-runtime.md), "Gating").
 
 ## Tests
 ci-spec `mapcar-as-a-first-class-value-over-many-lists`,
