@@ -163,6 +163,55 @@ counted) the `while` sees.** Not at `--optimize=size` or under `-Drontolisp.debu
   values), the other bench and size-report programs byte-identical. Component +0.45%;
   `--optimize=size` byte-identical (all 194).
 
+## A counter stepped beside the counted one (`let` + `while`, speed levels)
+
+**Invariant: a binding whose one assignment is a literal step in a `while` has the range the
+loop's trips leave it, and the slot that keeps it checks its stores.**
+`WasmCountedLoopCompiler.steppedRange`, asked by `WasmLetCompiler` for a binding with no
+declaration whose init has a `knownRange` and which the counted analysis above did not take. The
+range is the binding's as a declared one's is (`RawLocal.declared`, under its read-mostly-raw
+rule, [wasm-unboxed-locals.md](wasm-unboxed-locals.md)): an exact local, each step one compare.
+
+- **The proof.** The `while` is reached from the binding's body through the bodies of `let`,
+  `let*`, `progn` and blocks alone, so it is entered at most once a binding. Either its test
+  bounds the variable -- against a literal, a raw local, or a limit that path binds and nothing
+  assigns, by its init's range -- and then no step leaves the bound by more than a step. Or it
+  bounds so another variable the path binds, whose one assignment is a step of the same body
+  list: a trip begins only within that bound, a trip that ends has stepped it once and one that
+  does not end leaves the loop for good, so the trips are at most `(extreme - start) / step + 1`,
+  and this variable is stepped at most once a trip. That is `loop`'s `for i from 0 for j from
+  offset to (+ offset 63) by 4` and `for buffer-index from buffer-offset for from-index from
+  from-offset below (+ from-offset count)`: all four were dual locals.
+- **What it refuses**, each a way the count is wrong: a loop around the `while` inside the
+  binding (the trips of every entry add up), a `handler-case`, `tagbody` or `lambda` on the way,
+  a limit the body assigns, a second writer, a name the path binds twice, a special variable, an
+  init that reads a name the path binds. The counter beside is taken only where the path binds it
+  (the outer of two `for` clauses is the one with no limit in every measured loop); one bound
+  outside the binding is the lead left.
+- **Why the stores are checked.** The inits' ranges are the declarations' (`knownRange`), which
+  nothing has checked where the range is computed: with a false one upstream the step traps, and
+  so would a mistake in the proof. Never a value outside the range.
+- **Not taken: `loop`'s type-spec as the variable's declaration** (`for i of-type (integer 0 16)
+  from 0`, written as a `let` of its own under `(declare (type ..))`). It measured the same
+  functions (2026-12-24: the PBKDF2 component 1,034,302 -> 1,028,873 B), and ironclad's own
+  `copy-to-buffer` is false under it: `buffer-index of-type (integer 0 64)`, which SHA-512 steps
+  to 128 over its 128-octet buffer -- `IroncladE2eTest` trapped there on both wasm legs. The
+  branch is `#-(or cmu sbcl)`: SBCL, which does check a type-spec (2.2.9 signals `10 is not a
+  (MOD 10)` for `(integer 0 9) from 0 below 10`; the probe is in the artefacts of todo 417),
+  never compiles it. A type-spec stays discarded ([loop-iteration-heads.md](loop-iteration-heads.md)),
+  and the ranges above need none: `from-index of-type fixnum` is exact by them too.
+- **Measured** 2026-12-24 (wasmtime 51): ironclad's `fill-block-ub8-be` 2,061 -> 480 B (no
+  fallback left in it), `copy-to-buffer` 938 -> 343; the PBKDF2 component 1,034,302 ->
+  1,028,445 B (gzip 237,245 -> 236,866), `examples/db/postgres-hello.lisp` as a component
+  2,572,494 -> 2,565,259, `examples/asdf/ironclad-demo.lisp` 1,161,016 -> 1,155,159; hello-clack,
+  zlib, the Java HTTP server and the ten bench programs the same bytes, and every module at
+  `--optimize=size`. 20,000 block fills and buffer copies 229.8 -> 99.9 M fuel (the start-up
+  16.8 M); 40 derivations 5.65 -> 5.14 s of CPU (medians of seven alternating runs, load 75-82).
+- Pins: `WasmLispCompilerIntegrationTest.fusedLocalFunctionsAndUnboxedLocalsMatchTheGenericPath`
+  (the fuel budget, ironclad's false type-spec answering); `testsupport/DeclaredIntegerProgram`'s
+  `words` and `beside` (the JVM, P1 and the component: a loop entered three times, a trip that
+  leaves before its counter is stepped, a limit the body moves, a pair counting down).
+
 ## Tests
 - `WasmLispCompilerIntegrationTest.countedDotimesLoopsMatchTheExpandedLowering` (a ratio, a
   float and a bignum count through the expansion copy) + ci-spec `counted-dotimes` (in

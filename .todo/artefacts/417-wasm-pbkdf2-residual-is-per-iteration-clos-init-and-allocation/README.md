@@ -24,3 +24,17 @@ X.cwasm </dev/null`), so that a run's CPU time is the program's and not the engi
   dozen instructions).
 - `probes/castonce.py IN.wat OUT.wat`: the hand edit that sized the cast of a declared vector
   before it was made (the function numbers are those of one build).
+- `probes/cpu.sh X.cwasm`, `probes/alt.sh ROUNDS A.cwasm B.cwasm ..`: the CPU seconds of one run,
+  and of alternating runs with their medians: the one timing that survives a machine at load 70
+  to 130, where two runs minutes apart differ by a third.
+- `probes/constonce.py IN.wat OUT.wat FUNC GLOBAL TYPE`: the hand edit that sized a constant's
+  table held in a typed local (`update-sha256-block`'s 64 `ref.test` and 64 `ref.cast` a block:
+  -377 B, eight of nine alternating runs faster, 0.19 s of 4.7 at the mean).
+- `probes/oftype-sbcl.lisp.txt`: what SBCL 2.2.9 makes of a `loop` variable declared narrower
+  than the value it leaves the loop with, its output at the end. A type-spec is not trusted here:
+  ironclad's `copy-to-buffer` declares `(integer 0 64)` in a branch SBCL never compiles, and
+  SHA-512 steps it to 128.
+- `probes/fill-and-copy.lisp.txt`, `probes/replace-copies.lisp.txt`,
+  `probes/accessor-reads.lisp.txt`: the three programs behind the fuel budgets of 2026-12-24's
+  second round (counters stepped beside the counted one, `replace` between packed vectors, a
+  call that is one element read), as `WasmLispCompilerIntegrationTest` runs them.
