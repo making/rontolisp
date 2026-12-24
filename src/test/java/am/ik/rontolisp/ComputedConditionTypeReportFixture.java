@@ -9,10 +9,11 @@ import java.util.Map;
  * the call's plist; the report must still name the initargs the call PASSED, and a
  * {@code :format-control} only when the call passed one -- the text the literal call, and
  * the interpreter, print, a nil one included. What designates no condition reports its
- * {@code type-error}. A {@code cerror} is that call, these programs establishing no
- * restart. Shared by the backend suites, so every backend is held to one expected line;
- * the {@code ci-spec.yaml} standalone {@code uncaught-computed-condition-type-report}
- * case pins the first program on the native binary.
+ * {@code type-error}. A {@code cerror} is that call behind its control, these programs
+ * establishing no restart. Shared by the backend suites, so every backend is held to one
+ * expected line; the {@code ci-spec.yaml} standalone
+ * {@code uncaught-computed-condition-type-report} case pins the first program on the
+ * native binary.
  */
 public final class ComputedConditionTypeReportFixture {
 
@@ -51,8 +52,10 @@ public final class ComputedConditionTypeReportFixture {
 			(defun uc-boom (ty) (error ty :code 42))
 			(uc-boom 5)
 			""", "Unhandled condition: The value 5 is not of type CONDITION", """
-			(defun uc-boom (ty) (cerror "Go on." ty :code 42))
+			(defvar *uc-evaluated* nil)
+			(defun uc-boom (ty)
+			  (cerror (progn (push :control *uc-evaluated*) "Go on.") ty :after *uc-evaluated*))
 			(uc-boom 'parse-error)
-			""", "Unhandled condition: Condition (PARSE-ERROR :CODE 42) was signalled.");
+			""", "Unhandled condition: Condition (PARSE-ERROR :AFTER (:CONTROL)) was signalled.");
 
 }

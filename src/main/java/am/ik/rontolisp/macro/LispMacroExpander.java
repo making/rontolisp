@@ -28164,7 +28164,8 @@ public final class LispMacroExpander {
 								|| LispNames.ARRAY_ROW_MAJOR_INDEX.equals(fn.name()));
 			case LispNames.ERROR, LispNames.WARN, LispNames.CERROR: {
 				List<LispVal> parts = form.toList();
-				// (cerror continue-control datum args...) drops its first argument.
+				// (cerror continue-control datum args...) carries its datum one place
+				// later.
 				int datumIndex = LispNames.CERROR.equals(head) ? 2 : 1;
 				if (parts.size() <= datumIndex) {
 					return false;
@@ -38897,7 +38898,8 @@ public final class LispMacroExpander {
 	 * {@code (lambda (s) (format s cfc args...))} over temporaries the error call assigns
 	 * as it evaluates each non-constant argument, so the error and the report see the
 	 * same values. Outside restart mode nothing can invoke the restart or print its
-	 * report, so the call stands alone.
+	 * report, so the call stands alone, behind a control that is more than a constant:
+	 * {@code cerror} is a function, and evaluates it.
 	 * @param cons the cerror expression
 	 * @param restartMode whether the program uses the restart system
 	 * @return the expanded expression
@@ -38915,7 +38917,8 @@ public final class LispMacroExpander {
 		errorParts.add(parts.get(2));
 		if (!restartMode) {
 			errorParts.addAll(args);
-			return listToCons(errorParts);
+			LispVal signal = listToCons(errorParts);
+			return isOrderFreeConstant(control) ? signal : makeProgn(List.of(control, signal));
 		}
 		List<LispVal> bindings = new ArrayList<>();
 		java.util.function.Supplier<LispSymbol> temps = freshTemps(CERROR_ARG_VAR, cons);
@@ -44118,9 +44121,12 @@ public final class LispMacroExpander {
 				return;
 			}
 			// A literal-string datum is pre-rendered by expandObjectSignal whatever its
-			// arguments are; only walk the arguments for nested sites.
-			for (int i = datumAt + 1; i < args.size(); i++) {
-				walk(args.get(i), false);
+			// arguments are; only walk the arguments, cerror's control among them, for
+			// nested sites.
+			for (int i = 0; i < args.size(); i++) {
+				if (i != datumAt) {
+					walk(args.get(i), false);
+				}
 			}
 		}
 
@@ -56600,10 +56606,12 @@ public final class LispMacroExpander {
 					rest = args.cdr();
 				}
 				else if (CONDITION_SIGNAL_FAMILY.contains(member)) {
-					boolean cerror = LispNames.CERROR.equals(member);
-					LispVal datum = cerror && args.cdr() instanceof LispCons next ? next.car() : args.car();
-					if (quotedSymbol(datum) != null) {
-						rest = cerror && args.cdr() instanceof LispCons next ? next.cdr() : args.cdr();
+					if (LispNames.CERROR.equals(member)) {
+						collectDesignatableNames(args.car(), false, names);
+						rest = args.cdr();
+					}
+					if (rest instanceof LispCons datum && quotedSymbol(datum.car()) != null) {
+						rest = datum.cdr();
 					}
 				}
 			}

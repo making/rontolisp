@@ -259,6 +259,7 @@ class LispMacroExpanderTest {
 		programs.put(defined + "(defun f (m) (error m))", List.of(1, 0));
 		programs.put(defined + "(defun f (m) (error m)) (error 'c)", List.of(1, 0));
 		programs.put(defined + "(defun f (m) (error m)) (f 'c)", List.of(1, 1));
+		programs.put(defined + "(defun f (m) (error m)) (cerror (setq m 'c) 'parse-error)", List.of(1, 1));
 		programs.put(defined + "(defun f (m) (error m)) (f (intern \"C\"))", List.of(1, 1));
 		for (java.util.Map.Entry<String, List<Integer>> program : programs.entrySet()) {
 			List<String> defuns = LispMacroExpander
@@ -1117,6 +1118,9 @@ class LispMacroExpanderTest {
 					"%class-SIMPLE-TYPE-ERROR")
 			.doesNotContain("%class-END-OF-FILE", "%class-UNBOUND-SLOT");
 		assertThat(narrowing.declineRenderer()).isTrue();
+		// cerror's control is an argument it evaluates.
+		assertThat(narrowingOf("(cerror (princ (make-condition 'end-of-file)) 'parse-error)").constructibleTags())
+			.contains("%class-END-OF-FILE", "%class-PARSE-ERROR");
 		// A check-type signals its rendered text, so it alone gives no report a reader.
 		assertThat(LispMacroExpander.mayCreateConditions(
 				LispReader.readAllFromString("(defun f (x) (check-type x float) x) (print (f 1.0))"),
