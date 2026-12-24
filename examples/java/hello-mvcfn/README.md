@@ -42,14 +42,14 @@ of which the lite build uses nothing: none of the classes and resources it names
 ([On Spring Framework itself](../../../doc/en/java/webmvc-fn.md#on-spring-framework-itself)):
 
 ```bash
-mvn -Pspring package      # target/hello-mvcfn.wasm on spring-webmvc, 0.69 MB, and target/worker/
+mvn -Pspring package      # target/hello-mvcfn.wasm on spring-webmvc, 0.68 MB, and target/worker/
 mvn -Pspring exec:exec    # the same source on spring-webmvc, on the JDK
 curl http://localhost:8080/
 ```
 
-`Hello World!` comes back from both. The component on `spring-webmvc` is 0.69 MB (gzip -9
-0.41 MB) against 8.9 MB (2.0 MB) at the default level, and `wasmtime serve` compiles it in 4.5 s
-of CPU time instead of 120 before it listens; on `webmvc-fn-lite`, 0.22 MB (0.11 MB) against
-0.61 MB (0.17 MB). The profile writes the Worker of
+`Hello World!` comes back from both. The component on `spring-webmvc` is 0.68 MB (gzip -9
+0.41 MB) against 8.8 MB (2.0 MB) at the default level, and `wasmtime serve` compiles it in 4.5 s
+of CPU time instead of 120 before it listens; on `webmvc-fn-lite`, 0.21 MB (0.11 MB) against
+0.60 MB (0.16 MB). The profile writes the Worker of
 [`cloudflare-workers/hello-mvcfn-spring`](../../cloudflare-workers/hello-mvcfn-spring) too, in
 `target/worker/`, from a second execution of the `wasm` goal.

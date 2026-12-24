@@ -974,37 +974,38 @@ at once, which the order of the operands and the null tests' branches leave.
   measured has a dead one.
 - A store's `drop` stays where a call made the value: no call goes.
 
-Measured 2026-12-24 on one tree, raw / gzip -9:
+Measured 2026-12-24 against `ab8465c9d`, raw / gzip -9:
 
 | | before | after |
 | --- | ---: | ---: |
-| hello-servlet's Worker | 179,543 / 86,603 | 178,558 / 86,204 |
-| hello-mvcfn `-Pspring`'s | 665,748 / 403,422 | 660,698 / 401,309 |
-| the same, `--optimize=size` | 4,295,605 / 1,503,044 | 4,102,394 / 1,492,063 |
-| mvcfn `-Pspring`'s | 1,361,762 / 750,906 | 1,348,869 / 746,144 |
-| the same, `--optimize=size` | 4,448,625 / 1,548,863 | 4,248,190 / 1,540,178 |
-| rest-controller's | 1,532,039 / 851,245 | 1,518,375 / 846,312 |
-| under `@EnableWebMvc` | 1,709,216 / 961,815 | 1,693,006 / 955,011 |
-| spring-boot-webmvc's | 3,334,141 / 1,920,936 | 3,295,526 / 1,908,139 |
-| its start-up left to the module | 3,664,212 / 1,936,345 | 3,623,424 / 1,921,979 |
-| spring-boot-rest-client's | 3,406,879 / 1,958,825 | 3,367,794 / 1,946,855 |
-| rest-controller's component | 1,607,303 / 885,024 | 1,594,398 / 879,894 |
-| spring-boot-webmvc's | 3,454,340 / 1,961,064 | 3,416,040 / 1,950,868 |
-| at `--optimize=size` | 13,474,070 / 3,993,253 | 12,929,228 / 3,973,693 |
-| at the default level | 23,989,289 / 4,892,380 | 23,665,133 / 4,882,392 |
-| spring-boot-rest-client's | 3,512,233 / 1,992,349 | 3,473,480 / 1,976,532 |
-| ci-spec corpus in one program, Preview 1 | 11,385,228 / 1,981,515 | 11,349,799 / 1,975,368 |
-| the same, `--optimize=size` | 3,723,377 / 1,304,031 | 3,701,952 / 1,299,179 |
-| the same, a component | 11,449,951 / 2,004,709 | 11,411,105 / 1,998,396 |
+| hello-servlet's Worker | 179,334 / 86,511 | 178,349 / 86,131 |
+| hello-mvcfn `-Pspring`'s | 662,853 / 402,040 | 657,804 / 399,848 |
+| the same, `--optimize=size` | 4,291,903 / 1,502,272 | 4,098,407 / 1,490,840 |
+| mvcfn `-Pspring`'s | 1,358,463 / 749,708 | 1,345,561 / 744,815 |
+| the same, `--optimize=size` | 4,444,634 / 1,547,489 | 4,244,206 / 1,538,743 |
+| rest-controller's | 1,528,658 / 849,088 | 1,515,007 / 843,931 |
+| under `@EnableWebMvc` | 1,704,934 / 961,103 | 1,688,727 / 953,911 |
+| spring-boot-webmvc's | 3,322,637 / 1,916,855 | 3,284,015 / 1,904,197 |
+| its start-up left to the module | 3,652,795 / 1,933,313 | 3,612,010 / 1,920,451 |
+| spring-boot-rest-client's | 3,393,614 / 1,954,082 | 3,354,442 / 1,940,933 |
+| rest-controller's component | 1,594,794 / 881,866 | 1,581,842 / 876,182 |
+| spring-boot-webmvc's | 3,433,187 / 1,956,371 | 3,394,953 / 1,942,786 |
+| at `--optimize=size` | 13,402,946 / 3,970,026 | 12,860,009 / 3,953,624 |
+| at the default level | 23,957,261 / 4,880,228 | 23,633,191 / 4,867,582 |
+| spring-boot-rest-client's | 3,488,912 / 1,984,280 | 3,450,282 / 1,970,632 |
+| ci-spec corpus in one program, Preview 1 | 11,375,471 / 1,978,133 | 11,341,932 / 1,971,288 |
+| the same, `--optimize=size` | 3,719,260 / 1,301,396 | 3,697,835 / 1,295,067 |
+| the same, a component | 11,435,602 / 2,001,001 | 11,398,336 / 1,993,563 |
 
-At size without `closed` Spring's modules lose 4 % and not 1: half of mvcfn's 200,435 B are the
+At size without `closed` Spring's modules lose 4 % and not 1: half of mvcfn's 200,428 B are the
 stores in front of the merge, half the runs made functions (below), a run ending at a store: 563 more
 of them. Of 92 programs of the size report, the Java examples and the Workers 72 shrink, 20 are
-identical and none grows; one gains 419 B by `gzip -9` alone (zlib and xz have it smaller). The first
-request under node 24, thread CPU, medians: spring-boot-webmvc's 324.7 -> 323.4 ms over 30 processes
-each in turn, mvcfn's 215.9 -> 212.3 over 16, rest-controller's 211.1 -> 211.8 and hello-mvcfn's 107.3
--> 108.1 over 12. The liveness is 2.5 % of the CPU `shakeCore` takes on spring-boot-webmvc's, half of
-what it was with the locals asked for too whose one store dominates the last load.
+identical and none grows; java-http-server's Worker gains 450 B and the size report's zlib at
+`--optimize` 62 by `gzip -9` alone (zlib has both smaller). The first request under node 24, thread
+CPU, medians: spring-boot-webmvc's 324.7 -> 323.4 ms over 30 processes each in turn, mvcfn's 215.9 ->
+212.3 over 16, rest-controller's 211.1 -> 211.8 and hello-mvcfn's 107.3 -> 108.1 over 12. The liveness
+is 2.5 % of the CPU `shakeCore` takes on spring-boot-webmvc's, half of what it was with the locals
+asked for too whose one store dominates the last load.
 
 Not made: `P; local.set A; Q; local.get A`, Q leaving the stack as it is and the load the only one
 the store reaches, as `P; Q`. On the modules above: 324 B of hello-servlet's Worker, 5,112 of
@@ -2162,8 +2163,8 @@ larger: raw 40,752,722 -> 40,685,411, gzip 15,665,079 -> 15,642,607 (larger on f
 smaller: hello-mvcfn's closed Worker on `webmvc-fn-lite` +605 B, guestbook at `size` +217, yavi-member +195, mvcfn at
 `size` +136). The ci-spec corpus as one program: 12,230,874 -> 12,223,222, at `size` 3,918,897 ->
 3,914,125, its components 12,300,821 -> 12,290,385 and 4,175,007 -> 4,171,455, the same 10,496 lines.
-With the ends, the null tests and the operands' order above in the same tree (`4e03fc0a3`), the figures
-of the user pages: Boot's Worker 3,322,637 / 1,916,855, its component 3,441,288 / 1,958,016,
+With the ends, the null tests and the operands' order above in the same tree (`4e03fc0a3`; since then
+above, "A store no path reads"): Boot's Worker 3,322,637 / 1,916,855, its component 3,441,288 / 1,958,016,
 rest-controller's Worker 1,528,658 / 849,088, mvcfn `-Pspring`'s 1,358,463 / 749,708, hello-mvcfn
 `-Pspring`'s 662,853 / 402,040; the 95 modules 39,136,673 / 15,459,501.
 Pins: `WasmTreeShakerTest#aClosureWhoseEveryCreatorIsShakenTakesItsLadderArmAlong` (a program with
