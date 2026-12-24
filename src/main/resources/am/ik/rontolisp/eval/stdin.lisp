@@ -139,12 +139,12 @@
 ;;; service world has no stdin. ---
 
 ;;; A non-handle designator (nil, or the t the unbound *standard-input* holds)
-;;; is the host stdin stream; a handle -- a WASI fd or a string input stream --
+;;; is the host stdin stream; a handle -- a WASI fd or a string stream's record --
 ;;; goes to the native built-in. A synonym stream resolves to what it names
 ;;; first (%stream-target), or it would read as a non-handle.
 (rontolisp:async-defun rontolisp::%stdin-read-line-or-raw-f (s)
   (let* ((designator (or s *standard-input*)) (in (%stream-target designator)))
-    (if (integerp in)
+    (if (rontolisp::%stream-handle-p in)
         (rontolisp::%read-line-raw designator)
         (rontolisp:await (rontolisp::%stdin-read-line-f)))))
 
@@ -156,7 +156,7 @@
   ;; catch it here exactly as it does on the interpreter and the JVM. The socket
   ;; arm of %read-char-future signals the same class for the same reason.
   (let* ((designator (or s *standard-input*)) (in (%stream-target designator)))
-    (if (integerp in)
+    (if (rontolisp::%stream-handle-p in)
         (rontolisp::%read-char-raw designator)
         (let ((c (rontolisp:await (rontolisp::%stdin-read-char-f))))
           (if c c (error 'end-of-file))))))
@@ -170,7 +170,7 @@
 (rontolisp:async-defun rontolisp::%stdin-read-line-eof-or-raw-f
     (s eof-error-p eof-value)
   (let* ((designator (or s *standard-input*)) (in (%stream-target designator)))
-    (if (integerp in)
+    (if (rontolisp::%stream-handle-p in)
         (rontolisp::%read-line-raw designator eof-error-p eof-value)
         (let* ((vals
                 (%quiet-multiple-value-list
@@ -184,7 +184,7 @@
 (rontolisp:async-defun rontolisp::%stdin-read-char-eof-or-raw-f
     (s eof-error-p eof-value)
   (let* ((designator (or s *standard-input*)) (in (%stream-target designator)))
-    (if (integerp in)
+    (if (rontolisp::%stream-handle-p in)
         (rontolisp::%read-char-raw designator eof-error-p eof-value)
         (let ((c (rontolisp:await (rontolisp::%stdin-read-char-f))))
           (if c c (if eof-error-p (error 'end-of-file) eof-value))))))
@@ -251,7 +251,7 @@
 ;; A future only when the peek must wait, forced here when FORCE (the sync
 ;; %io-peek-char); await passes a plain value through.
 (defun rontolisp::%stdin-peek-char-or-raw (s eof-error-p eof-value force)
-  (if (integerp (%stream-target (or s *standard-input*)))
+  (if (rontolisp::%stream-handle-p (%stream-target (or s *standard-input*)))
       (rontolisp::%peek-char-raw s eof-error-p eof-value)
       (let ((c (rontolisp::%stdin-peek-decode)))
         (if (eq c t)

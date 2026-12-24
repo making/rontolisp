@@ -2564,10 +2564,8 @@ public final class JvmLispCompiler implements LispCompiler {
 			inject(usesStreamValues
 					? LispMacroExpander
 						.checkStreamValueRuntimeWrapper(programUsesSymbol(program, LispNames.MAKE_SYNONYM_STREAM), true)
-					: LispMacroExpander
-						.checkStreamRuntimeWrapper(x -> new LispCons(new LispSymbol(LispNames.OPEN_STREAM_P),
-								new LispCons(x, LispNil.INSTANCE))),
-					defuns, injectedForms, specialVars);
+					: LispMacroExpander.checkStreamRuntimeWrapper(LispNames.OPEN_STREAM_P, true), defuns, injectedForms,
+					specialVars);
 		}
 
 		// Collect top-level global variables and give each a dedicated static field.

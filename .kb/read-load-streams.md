@@ -209,8 +209,7 @@ It consumes exactly ONE datum's characters and leaves the stream after them.
 - **Trap**: `read` needs BOTH compile-path passes — `LispPreludeLibrary.process` and
   `UnreadCharLibrary.process` — in `CompileFrontend`'s order; neither run = call-time "The function
   READ is undefined".
-- Dead: `JvmReadRuntimeBuilder`'s `_read`/`_readStream`. WASM's `FUNC_READ` keeps its slot with an
-  unused stub — removing a function shifts every later index and changes the component blobs.
+- Dead: `JvmReadRuntimeBuilder`'s `_read`/`_readStream`.
 
 Pinned by `LispEvaluatorTest#read*`, `JvmLispCompilerTest#compileAndRunRead*`,
 `WasmLispCompilerIntegrationTest#read*`, ci-spec `read-stream-datum-by-datum`.
@@ -364,7 +363,7 @@ Pinned by `ReadFromStringLambdaListFixture` (`.PROGRAM`, sbcl's answers, ci-spec
   `BufferedReader.readLine` (it ends a line at `\r`): interpreter `TerminatedLine`, JVM `_lfLine` /
   `_readLinePair`. Pinned by ci-spec `read-line-ends-a-line-at-line-feed-alone` and
   `ReadLineValuesFixture.carriageReturnProgram` / `carriageReturnFileKindsProgram` in the three suites.
-- `read-char`: WASM reads ONE BYTE per call (fd or a negative string-stream handle). **Trap**: the
+- `read-char`: WASM reads ONE BYTE per host call of an fd. **Trap**: the
   compilers evaluate multi-argument call forms right-to-left, so sequence consecutive `(read-char s)`
   calls through `let*`, not `(list ...)`.
 - `peek-char`: only "the next character, left in place" is a primitive (`%peek-char`,
@@ -621,11 +620,12 @@ large program's runtime interning overwrite static strings. Pinned by
 `%make-string-input-stream`, `%string-stream-contents` (`PackageRegistry.CL_INTERNALS`), in the
 with-open-file shape; same handle space as file streams.
 
-- WASM: a **negative i31 handle** (a WASI fd is never negative); output goes to a per-stream GC byte
-  buffer that DOUBLES, so a write costs linear memory NOTHING. Three traps if you move the layout: **the module-global table is the GC ROOT** a linear-memory record
-  cannot be; **`_close` recycles the SLOT, not the record** (an arena free list would alias the
-  reset); **a closed stream is closed** (kind 2, slot -1: a double close is a no-op, a write after one
-  traps). Pinned by `WasmStringStreamArenaE2eTest`.
+- WASM: the handle is a GC record, not an i31 ([wasm-gc-strings.md](wasm-gc-strings.md), "String
+  streams"). **A stream costs linear memory NOTHING and keeps nothing there**: a host's
+  `__ronto_alloc_reset` between two calls hands every byte above its mark out again, so a cursor or a
+  length kept there is the next call's argument, and where no host resets, a dropped stream would leak
+  it. A closed output stream has no buffer: a double close is a no-op, a write after one traps. Pinned
+  by `WasmStringStreamArenaE2eTest`.
 - **`%string-stream-contents` CLEARS the stream as it answers** (CL's contract). The interpreter
   registers `make-string-output-stream`/`get-output-stream-string` as real `LispFunction`s so `#'` and
   native-image mode work. A stream of another kind is a type-error (`.kb/error-handling.md`, "A
@@ -1091,7 +1091,7 @@ declared slots `HANDLE` and `KIND` — so `streamp` answers off the value, and `
 no `structure-object`/`standard-object` enumeration and no `%class-slot-defs` answer.
 
 - **The HANDLE is a declared slot**: `equal` is structural over DECLARED slots and CL's `equal` on
-  streams is `eq`, so with the kind alone any two file streams would compare `equal`. The number is
+  streams is `eq`, so with the kind alone any two file streams would compare `equal`. The handle is
   backend-local, so the layout is `OPAQUE` and a stream PRINTS as `#<STREAM>` everywhere
   (`.kb/emitted-output-determinism.md`, `.kb/instance-syntax.md`). A test that must tell two streams
   apart uses `equal` in-program (`StreamHandleConcurrencySupport`).
