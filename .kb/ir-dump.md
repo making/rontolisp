@@ -148,9 +148,13 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
   A dumped library definition is the reading compile's PROGRAM, whose one-argument `intern` the
   pass makes read `*package*`: `type-of` then answered `|PKG::NAME|`, a symbol of the current
   package (ci-spec `a-package-defining-an-implementation-internal-name-...`, the JVM alone).
-  Not covered: the library's other one-argument calls, which spell no `%home-spelling`
-  (`%symbol-in-package`, the baked-table and reader helpers); they differ only when a dump is
-  compiled and they run under a package other than `cl-user`.
+  So is a whole definition of an implementation name, `(defun cl::%name ...)`, which only a
+  dumped library spells (`ImplementationNames`; `isClInternal` holds fewer, not `%baked-symbols`).
+  That one fills its table by such calls, and one rewritten looked in the table being filled: the
+  compiled dump of a program that leaves `cl-user` overflowed the stack or never ended
+  (2026-12-25). Pinned by
+  `CurrentPackageScanTest#internReadsThePackageOnlyWhereTheProgramCanLeaveClUser`. Not covered: a
+  one-argument call a library function of another name makes without `%home-spelling`.
 - **The pushback defuns are guarded by name** (`UnreadCharLibrary.definesHelper`: the seven
   `rontolisp::%unread-*` a rewritten read names, the implementation's, which no program
   defines), and the interpreter defines them itself on first use as the operators they stand
