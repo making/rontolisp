@@ -181,7 +181,7 @@ public final class LispMacroExpander {
 			case LispNames.ERROR -> expandError(cons);
 			case LispNames.CERROR -> expandCerror(cons, false);
 			case LispNames.SIGNAL -> expandSignalMacro(cons);
-			case LispNames.TIME -> expandTime(cons);
+			case LispNames.TIME -> expandTimeAnsweringEveryValue(cons);
 			case LispNames.LOOP -> expandLoop(cons);
 			case LispNames.CHECK_TYPE -> expandCheckType(cons);
 			case LispNames.ASSERT -> expandAssert(cons);
@@ -17835,8 +17835,7 @@ public final class LispMacroExpander {
 	 */
 	private static LispVal runtimeMemberLookup(LispVal keyForm, String helper, LispVal nameForm, LispVal els) {
 		LispSymbol entry = new LispSymbol(RUNTIME_PACKAGE_ENTRY_VAR);
-		LispVal lookup = keyForm instanceof LispString ? runtimePackageEntry(keyForm)
-				: listToCons(List.of(new LispSymbol(LispNames.RUNTIME_PACKAGE_FIND_INTERNAL), keyForm));
+		LispVal lookup = runtimePackageEntry(keyForm);
 		return listToCons(
 				List.of(new LispSymbol(LispNames.LET), listToCons(List.of(listToCons(List.of(entry, lookup)))),
 						makeIf(entry, listToCons(List.of(new LispSymbol(helper), entry, nameForm)), els)));
@@ -19485,16 +19484,8 @@ public final class LispMacroExpander {
 		LispVal nameString = listToCons(List.of(new LispSymbol(LispNames.STRING_RAW), packageVar));
 		LispSymbol entry = new LispSymbol(RUNTIME_PACKAGE_ENTRY_VAR);
 		if (useList) {
-			// (car (cdr (find-if (lambda (e) (string= NAME (string (car e))))
-			// %runtime-packages%))) -- the entry's use list, nil when absent.
-			LispVal found = listToCons(List.of(new LispSymbol(LispNames.FIND_IF),
-					listToCons(List.of(new LispSymbol(LispNames.LAMBDA), listToCons(List.of(entry)),
-							listToCons(List.of(new LispSymbol(LispNames.STRING_EQ), nameString,
-									listToCons(List.of(new LispSymbol(LispNames.STRING_RAW),
-											listToCons(List.of(new LispSymbol(LispNames.CAR), entry)))))))),
-					new LispSymbol(LispNames.RUNTIME_PACKAGES_INTERNAL)));
-			return listToCons(
-					List.of(new LispSymbol(LispNames.CAR), listToCons(List.of(new LispSymbol(LispNames.CDR), found))));
+			// (car (cdr ENTRY)): the entry's use list, nil when absent.
+			return callOf(LispNames.CAR, callOf(LispNames.CDR, runtimePackageEntry(nameString)));
 		}
 		// (mapcar (lambda (e) (car e)) (remove-if-not (lambda (e) (member NAME (car
 		// (cdr e)) :test #'string=)) %runtime-packages%)) -- every runtime package
@@ -19695,28 +19686,14 @@ public final class LispMacroExpander {
 
 	/**
 	 * The runtime-table half of a package lookup: the {@code %runtime-packages%} entry
-	 * whose name or nickname is the designator string {@code keyVar} holds, or nil. Every
+	 * whose name or nickname is the designator string {@code key} answers, or nil. Every
 	 * comparison is string-based: a compiled program's symbols have no cross-construction
 	 * identity, so keyword {@code eq} cannot see a runtime-built package value.
-	 * @param keyVar the bound designator-string variable
+	 * @param key the designator-string expression
 	 * @return the entry-or-nil expression
 	 */
-	private static LispVal runtimePackageEntry(LispVal keyVar) {
-		LispSymbol entry = new LispSymbol(RUNTIME_PACKAGE_ENTRY_VAR);
-		LispVal nameTest = listToCons(List.of(new LispSymbol(LispNames.STRING_EQ), keyVar, listToCons(List
-			.of(new LispSymbol(LispNames.STRING_RAW), listToCons(List.of(new LispSymbol(LispNames.CAR), entry))))));
-		// (member key (car (cdr (cdr entry))) :test #'string=): the nickname list is
-		// the entry's third element (caddr spelled out -- compositions have no
-		// constant).
-		LispVal nicknames = listToCons(List.of(new LispSymbol(LispNames.CAR), listToCons(
-				List.of(new LispSymbol(LispNames.CDR), listToCons(List.of(new LispSymbol(LispNames.CDR), entry))))));
-		LispVal nickTest = listToCons(
-				List.of(new LispSymbol(LispNames.MEMBER), keyVar, nicknames, new LispSymbol(":TEST"),
-						listToCons(List.of(new LispSymbol(LispNames.FUNCTION), new LispSymbol(LispNames.STRING_EQ)))));
-		LispVal predicate = listToCons(List.of(new LispSymbol(LispNames.LAMBDA), listToCons(List.of(entry)),
-				listToCons(List.of(new LispSymbol(LispNames.OR), nameTest, nickTest))));
-		return listToCons(List.of(new LispSymbol(LispNames.FIND_IF), predicate,
-				new LispSymbol(LispNames.RUNTIME_PACKAGES_INTERNAL)));
+	private static LispVal runtimePackageEntry(LispVal key) {
+		return callOf(LispNames.RUNTIME_PACKAGE_FIND_INTERNAL, key);
 	}
 
 	/**
@@ -21935,6 +21912,55 @@ public final class LispMacroExpander {
 	public static List<LispVal> expandDefstruct(LispCons cons, java.util.Map<String, Integer> structAccessors,
 			@org.jspecify.annotations.Nullable ClosRegistry closRegistry) {
 		return expandDefstruct(cons, structAccessors, closRegistry, null);
+	}
+
+	/**
+	 * Replaces the forms a {@code defstruct}'s options hold: the initforms of the slots
+	 * an {@code :include} overrides, the defaults of a {@code :constructor}'s lambda list
+	 * and a printer's lambda expression.
+	 * @param nameAndOptions the structure's name, or the list of it and its options
+	 * @param form what a form becomes
+	 * @return the name and options, themselves when no form changed
+	 */
+	public static LispVal mapStructureOptionForms(LispVal nameAndOptions,
+			java.util.function.UnaryOperator<LispVal> form) {
+		if (!(nameAndOptions instanceof LispCons cons) || !cons.isProperList()) {
+			return nameAndOptions;
+		}
+		List<LispVal> options = cons.toList();
+		for (int i = 1; i < options.size(); i++) {
+			if (!(options.get(i) instanceof LispCons option) || !option.isProperList()
+					|| !(option.car() instanceof LispSymbol key)) {
+				continue;
+			}
+			List<LispVal> parts = option.toList();
+			switch (key.name()) {
+				case ":INCLUDE" -> {
+					for (int j = 2; j < parts.size(); j++) {
+						if (parts.get(j) instanceof LispCons slot && slot.isProperList()
+								&& slot.cdr() instanceof LispCons) {
+							List<LispVal> slotParts = slot.toList();
+							slotParts.set(1, form.apply(slotParts.get(1)));
+							parts.set(j, LispCons.rebuiltList(slot, slotParts));
+						}
+					}
+				}
+				case ":CONSTRUCTOR" -> {
+					if (parts.size() > 2) {
+						parts.set(2, LambdaLists.mapDefaults(parts.get(2), false, form));
+					}
+				}
+				case ":PRINT-FUNCTION", ":PRINT-OBJECT" -> {
+					if (parts.size() > 1 && parts.get(1) instanceof LispCons) {
+						parts.set(1, form.apply(parts.get(1)));
+					}
+				}
+				default -> {
+				}
+			}
+			options.set(i, LispCons.rebuiltList(option, parts));
+		}
+		return LispCons.rebuiltList(cons, options);
 	}
 
 	/**
@@ -25062,8 +25088,9 @@ public final class LispMacroExpander {
 		LispSymbol instance = new LispSymbol("__instance");
 		LispSymbol name = new LispSymbol("__name");
 		LispVal isUnbound = objIs(value, List.of(ClosRegistry.UNBOUND_TAG));
-		LispVal signal = routed ? listToCons(
-				List.of(new LispSymbol(LispNames.SLOT_UNBOUND), callOf(LispNames.CLASS_OF, instance), instance, name))
+		// The primary value of what the method answers is the read's (CLHS slot-unbound).
+		LispVal signal = routed ? callOf(LispNames.VALUES, listToCons(
+				List.of(new LispSymbol(LispNames.SLOT_UNBOUND), callOf(LispNames.CLASS_OF, instance), instance, name)))
 				: unboundSlotSignal(instance, name);
 		LispVal read = listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.SLOT_READ_INTERNAL),
 				listToCons(List.of(value, instance, name)), makeIf(isUnbound, signal, value)));
@@ -30654,7 +30681,7 @@ public final class LispMacroExpander {
 		// creates is also what a DIRECT (print-object x s) call resolves to.
 		if (LispNames.PRINT_OBJECT.equals(plainName(generic.name())) && !hasDefaultPrimary(generic)) {
 			List<LispVal> synthesized = new java.util.ArrayList<>();
-			synthesizePrintObjectDefault(generic, synthesized);
+			synthesizePrintObjectDefault(generic, closRegistry, synthesized);
 			synthesized.add(methodDefun);
 			return withEqlCellAssignments(eqlCellAssignments, makeProgn(synthesized));
 		}
@@ -31231,7 +31258,7 @@ public final class LispMacroExpander {
 			ClosRegistry.GenericInfo generic = new ClosRegistry.GenericInfo(name,
 					List.of(PRINT_OBJECT_VALUE_VAR, PRINT_OBJECT_STREAM_VAR));
 			closRegistry.registerGeneric(generic);
-			synthesizePrintObjectDefault(generic, out);
+			synthesizePrintObjectDefault(generic, closRegistry, out);
 			return out;
 		}
 		if (LispNames.MAKE_LOAD_FORM.equals(name)) {
@@ -31290,9 +31317,11 @@ public final class LispMacroExpander {
 	 * cycle through it still ends in {@code #}. A program with nothing to route has no
 	 * walk, and takes the raw conversions ({@link #expandPrintObjectDefault}).
 	 * @param generic the print-object generic
+	 * @param closRegistry the registry, naming the operator the text is written with
 	 * @param out the forms to append the default method's defun to
 	 */
-	private static void synthesizePrintObjectDefault(ClosRegistry.GenericInfo generic, List<LispVal> out) {
+	private static void synthesizePrintObjectDefault(ClosRegistry.GenericInfo generic, ClosRegistry closRegistry,
+			List<LispVal> out) {
 		List<ClosRegistry.Specializer> defaults = new java.util.ArrayList<>();
 		for (int i = 0; i < generic.paramNames().size(); i++) {
 			defaults.add(ClosRegistry.Specializer.DEFAULT);
@@ -31307,7 +31336,7 @@ public final class LispMacroExpander {
 				: LispTrue.INSTANCE;
 		LispVal rendered = callOf(LispNames.PRINT_OBJECT_DEFAULT_INTERNAL, value);
 		LispVal body = makeProgn(
-				List.of(listToCons(List.of(new LispSymbol(LispNames.WRITE_STRING), rendered, stream)), value));
+				List.of(listToCons(List.of(new LispSymbol(closRegistry.textWriter()), rendered, stream)), value));
 		out.add(listToCons(
 				List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(defaultName), listToCons(params), body)));
 	}
@@ -34272,6 +34301,10 @@ public final class LispMacroExpander {
 		// scan
 		// of it below finds.
 		SymbolCensus census = modified ? SymbolCensus.of(program) : scans.census;
+		if (census.holds(LispNames.GRAY_WRITE_STRING_DISPATCH)
+				&& definesName(program, LispNames.GRAY_WRITE_STRING_DISPATCH)) {
+			closRegistry.writeTextThroughGrayDispatch();
+		}
 		// Every change-class target, recorded BEFORE the walk so the capacity reservation
 		// below can widen its ancestors the moment the whole registry is known.
 		if (census.lists(LispNames.CHANGE_CLASS)) {
@@ -34858,6 +34891,16 @@ public final class LispMacroExpander {
 				out.addAll(0, deftypeAliasTableForms(deftypes));
 			}
 		}
+		else if ((census.lists(LispNames.MAP) || census.lists(LispNames.LIST_AS_SEQUENCE_INTERNAL))
+				&& countSites(program, LispMacroExpander::buildsSequenceOfComputedType) > 0) {
+			// The computed result type of a map is read through the resolver alone
+			// (expandListAsSequence), for the aliases of a sequence type.
+			RuntimeDeftypeTable deftypes = narrowedDeftypeAliases(closRegistry, spelledSymbolNames(out)).ofSequences();
+			if (!deftypes.aliases().isEmpty() || !deftypes.instances().isEmpty()) {
+				out.add(deftypeAliasDefun(!deftypes.instances().isEmpty()));
+				out.addAll(0, deftypeAliasTableForms(deftypes));
+			}
+		}
 		if (runtimeElementTypeAlias && !elementTypeAliasExpansions(closRegistry).isEmpty()) {
 			// The element-type alias resolver, injected once the walk above has
 			// registered every deftype. Position-independent like the dispatch defuns,
@@ -35272,8 +35315,10 @@ public final class LispMacroExpander {
 				withRenderer.addAll(dynamic || FormatRenderer.namesFunctionDesignator(scanned)
 						? FormatRenderer.functionDesignatorDefuns() : FormatRenderer.functionDesignatorStubDefuns());
 				withRenderer.addAll(FormatRenderer.floatDefuns());
-				withRenderer.addAll(FormatRenderer.definesPrettyLayout(forms) ? FormatRenderer.prettyDefuns()
-						: FormatRenderer.prettyStubDefuns());
+				for (LispVal defun : FormatRenderer.definesPrettyLayout(forms) ? FormatRenderer.prettyDefuns()
+						: FormatRenderer.prettyStubDefuns()) {
+					withRenderer.add(FormatRenderer.writingWith(closRegistry.textWriter(), defun));
+				}
 				withRenderer.addAll(dynamic || FormatRenderer.spellsJustification(scanned)
 						? FormatRenderer.justifyDefuns() : FormatRenderer.justifyStubDefuns());
 				return withRenderer;
@@ -36124,13 +36169,7 @@ public final class LispMacroExpander {
 		int priorRequired = prior == null ? -1 : prior.paramNames().size();
 		String generic = registerDefgeneric(defgeneric, closRegistry, methodDefuns, nested);
 		if (prior != null && prior.paramNames().size() != priorRequired) {
-			// The interpreter redefines the generic in place (CLHS defgeneric); a
-			// compiled program has ONE dispatcher per generic, whose lambda list
-			// cannot be both.
-			throw new UnsupportedOperationException(
-					LispNames.DEFGENERIC + " " + ClosRegistry.functionNameForReport(generic)
-							+ ": redefining a generic function with a different number of required parameters"
-							+ " is supported by the interpreter only");
+			closRegistry.arityChanged(prior, defgeneric);
 		}
 		return generic;
 	}
@@ -41339,6 +41378,10 @@ public final class LispMacroExpander {
 			LispSymbol cx = new LispSymbol("__coerce_x");
 			return makeLet(cx.name(), parts.get(1), makeIf(callOf(LispNames.REALP, cx), cx, coerceTypeError(cx)));
 		}
+		LispVal literal = type == null ? literalTypeSpecifier(parts.get(2)) : null;
+		if (literal != null) {
+			return coerceToLiteralType(parts.get(1), literal, compilePresent);
+		}
 		if (type == null && !(parts.get(2) instanceof LispString)) {
 			return expandComputedCoerce(parts.get(1), parts.get(2), arraysExist, helpersPresent, aliasResolverPresent,
 					closRegistry, compilePresent, concatenatePresent);
@@ -41400,6 +41443,35 @@ public final class LispMacroExpander {
 		}
 		LispVal bindings = listToCons(List.of(listToCons(List.of(x, parts.get(1)))));
 		return listToCons(List.of(new LispSymbol(LispNames.LET), bindings, body));
+	}
+
+	/**
+	 * The conversion to a literal type that is no name and no compound of a sequence
+	 * family -- {@code (integer 0 10)}, {@code (or integer string)},
+	 * {@code (double-float 0d0)}, {@code t} -- by the arms {@link #expandComputedCoerce}
+	 * dispatches over at run time. A type known here needs no dispatch, and the
+	 * {@code typep} of its last arm is a literal one, which no whole-program gate has to
+	 * see.
+	 * @param valueForm the value expression
+	 * @param spec the type as written, unquoted
+	 * @param compilePresent whether {@code compile} is callable (the function arm)
+	 * @return the expanded expression
+	 */
+	private static LispVal coerceToLiteralType(LispVal valueForm, LispVal spec, boolean compilePresent) {
+		LispSymbol x = new LispSymbol("__coerce_x");
+		if (spec instanceof LispTrue) {
+			return makeLet(x.name(), valueForm, x);
+		}
+		String head = spec instanceof LispCons compound && compound.car() instanceof LispSymbol sym ? plainTypeName(sym)
+				: "";
+		if (isFloatTypeName(head)) {
+			return floatConversion(valueForm, head);
+		}
+		if ("FUNCTION".equals(head)) {
+			return coerceToFunctionBody(valueForm, compilePresent);
+		}
+		boolean bits = "BIT-VECTOR".equals(head) || "SIMPLE-BIT-VECTOR".equals(head);
+		return makeLet(x.name(), valueForm, bits ? coerceToBitVectorBody(x) : coercePartStatic(x, spec));
 	}
 
 	/**
@@ -42996,19 +43068,11 @@ public final class LispMacroExpander {
 			return listToCons(List.of(new LispSymbol(LispNames.COERCE), listToCons(mapList),
 					listToCons(List.of(new LispSymbol(LispNames.QUOTE), new LispSymbol("BIT-VECTOR")))));
 		}
-		if (resultType == null && resultTypeForm instanceof LispCons quoteCons
-				&& quoteCons.car() instanceof LispSymbol quoteSym && LispNames.QUOTE.equals(quoteSym.name())
-				&& quoteCons.cdr() instanceof LispCons datumCons && datumCons.car() instanceof LispCons typeCons
-				&& typeCons.car() instanceof LispSymbol typeHead) {
-			// A compound vector designator with no packed representation -- (vector t),
-			// (simple-vector 3), ... -- collapses to the generic vector family. A packed
-			// one never gets here: each caller asks ConcatenateForms.resolvedMap first.
-			PackageRegistry.QualifiedName typeQn = typeHead.qualifiedName();
-			String typeMember = typeQn == null ? typeHead.name() : typeQn.member();
-			if ("SIMPLE-ARRAY".equals(typeMember) || "ARRAY".equals(typeMember) || "VECTOR".equals(typeMember)
-					|| "SIMPLE-VECTOR".equals(typeMember)) {
-				resultType = "VECTOR";
-			}
+		if (resultType == null) {
+			// A compound designator with no packed representation -- (vector t),
+			// (simple-vector 3), (string 5), ... -- collapses to its family. A packed one
+			// never gets here: each caller asks ConcatenateForms.resolvedMap first.
+			resultType = quotedCompoundTypeHead(resultTypeForm);
 		}
 		if ("VECTOR".equals(resultType) || "SIMPLE-VECTOR".equals(resultType) || "ARRAY".equals(resultType)) {
 			// (map 'vector fn seq...) -> (coerce (map 'list fn seq...) 'vector): the
@@ -43021,14 +43085,20 @@ public final class LispMacroExpander {
 					listToCons(List.of(new LispSymbol(LispNames.QUOTE), new LispSymbol("VECTOR")))));
 		}
 		if (resultType == null && !nilResult) {
-			// A COMPUTED result type -- mito's (map (type-of value) #'f value): walk
-			// as a list, then coerce through the same runtime family dispatch a
-			// computed coerce uses. The type binds first, per evaluation order.
+			// A COMPUTED result type -- mito's (map (type-of value) #'f value) -- or a
+			// literal one of no family: walk as a list, then build the sequence the type
+			// names, nil for a type that is nil. The type binds first, per evaluation
+			// order. Not a computed coerce, whose "already of that type" arm is a
+			// computed typep: map's result type names a sequence or is an error
+			// (.kb/seq-conversion-runtime.md).
 			LispSymbol typeVar = new LispSymbol("__map_t" + MV_COUNTER.getAndIncrement());
+			LispSymbol collected = new LispSymbol(SEQ_RES_VAR);
 			List<LispVal> mapList = new java.util.ArrayList<>(parts);
 			mapList.set(1, listToCons(List.of(new LispSymbol(LispNames.QUOTE), new LispSymbol("LIST"))));
+			LispVal sequence = listToCons(List.of(new LispSymbol(LispNames.LIST_AS_SEQUENCE_INTERNAL), collected,
+					typeVar, quoteOf(LispNames.MAP)));
 			return makeLet(typeVar.name(), resultTypeForm,
-					listToCons(List.of(new LispSymbol(LispNames.COERCE), listToCons(mapList), typeVar)));
+					makeLet(collected.name(), listToCons(mapList), makeIf(typeVar, sequence, LispNil.INSTANCE)));
 		}
 		if (!nilResult && !"LIST".equals(resultType) && !"STRING".equals(resultType)) {
 			throw new UnsupportedOperationException(
@@ -43137,6 +43207,96 @@ public final class LispMacroExpander {
 		LispVal endClause = listToCons(List.of(endTest, resultForm));
 		LispVal doStar = listToCons(List.of(new LispSymbol(LispNames.DO_STAR), listToCons(bindings), endClause));
 		return expandDoStar((LispCons) doStar);
+	}
+
+	/**
+	 * Whether a form builds a sequence of a type known only at run time: a {@code map} to
+	 * a computed result type, or the {@code %list-as-sequence} it lowers to, which the
+	 * prelude's {@code merge} spells.
+	 * @param cons any form
+	 * @return {@code true} for a form that reaches {@link #expandListAsSequence}
+	 */
+	public static boolean buildsSequenceOfComputedType(LispCons cons) {
+		if (!(cons.car() instanceof LispSymbol op)) {
+			return false;
+		}
+		if (LispNames.LIST_AS_SEQUENCE_INTERNAL.equals(op.name())) {
+			return true;
+		}
+		// The name before the length: a scan asks this of every tail of every list.
+		if (!LispNames.MAP.equals(op.name()) || !cons.isProperList()) {
+			return false;
+		}
+		List<LispVal> parts = cons.toList();
+		return parts.size() >= 4 && literalTypeSpecifier(parts.get(1)) == null;
+	}
+
+	/**
+	 * Expands {@code (%list-as-sequence list type 'operator)} on the compile paths: the
+	 * elements of the list as the sequence the type names at run time, by the family its
+	 * head names.
+	 *
+	 * <pre>
+	 * (let* ((__seq_res list)
+	 *        (__las_s (%deftype-alias type))
+	 *        (__las_h (if (consp __las_s) (car __las_s) __las_s)))
+	 *   (if (member __las_h '(list cons)) __seq_res
+	 *     (if (member __las_h '(string ...)) &lt;string&gt;
+	 *       (if (member __las_h '(vector ... bit-vector ...)) &lt;bit, packed or general vector&gt;
+	 *         (if (or __seq_res (not (eq __las_h 'null))) &lt;type-error over type&gt; nil)))))
+	 * </pre>
+	 * @param cons the form
+	 * @param aliasResolverPresent whether the program defines
+	 * {@link LispNames#DEFTYPE_ALIAS_RUNTIME}; without it the program spells no
+	 * {@code deftype} of a sequence type and the type is read as it is
+	 * @param concatenatePresent whether {@code #'concatenate} is callable, i.e. a
+	 * compound type can name a packed vector ({@link #expandCoerce})
+	 * @return the expanded expression
+	 */
+	public static LispVal expandListAsSequence(LispCons cons, boolean aliasResolverPresent,
+			boolean concatenatePresent) {
+		List<LispVal> parts = cons.toList();
+		LispVal type = parts.get(2);
+		LispSymbol list = new LispSymbol(SEQ_RES_VAR);
+		LispSymbol spec = new LispSymbol("__las_s");
+		LispSymbol head = new LispSymbol("__las_h");
+		List<LispVal> bindings = new java.util.ArrayList<>();
+		if (!(parts.get(1) instanceof LispSymbol held && SEQ_RES_VAR.equals(held.name()))) {
+			bindings.add(listToCons(List.of(list, parts.get(1))));
+		}
+		if (!(type instanceof LispSymbol)) {
+			LispSymbol held = new LispSymbol("__las_t");
+			bindings.add(listToCons(List.of(held, type)));
+			type = held;
+		}
+		bindings.add(
+				listToCons(List.of(spec, aliasResolverPresent ? callOf(LispNames.DEFTYPE_ALIAS_RUNTIME, type) : type)));
+		bindings
+			.add(listToCons(List.of(head, makeIf(callOf(LispNames.CONSP, spec), callOf(LispNames.CAR, spec), spec))));
+		LispVal vector = coerceTo(list, "VECTOR");
+		if (concatenatePresent) {
+			vector = makeIf(callOf(LispNames.CONSP, spec), listToCons(List.of(new LispSymbol(LispNames.FUNCALL),
+					callOf(LispNames.FUNCTION, new LispSymbol(LispNames.CONCATENATE)), spec, list)), vector);
+		}
+		LispVal bit = listToCons(
+				List.of(new LispSymbol(LispNames.OR), memberOfTypeNames(head, "BIT-VECTOR", "SIMPLE-BIT-VECTOR"),
+						listToCons(List.of(new LispSymbol(LispNames.AND), callOf(LispNames.CONSP, spec),
+								mvCall(LispNames.EQ_GENERAL, callOf(LispNames.CAR, callOf(LispNames.CDR, spec)),
+										quoteOf("BIT"))))));
+		LispVal vectorArm = makeIf(bit, coerceListToBitVector(list), vector);
+		LispVal nothing = makeIf(
+				listToCons(List.of(new LispSymbol(LispNames.OR), list,
+						callOf(LispNames.NOT, mvCall(LispNames.EQ_GENERAL, head, quoteOf("NULL"))))),
+				listToCons(List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL), type, parts.get(3),
+						quoteOf("SEQUENCE"))),
+				LispNil.INSTANCE);
+		LispVal notString = makeIf(memberOfTypeNames(head, "VECTOR", "SIMPLE-VECTOR", "ARRAY", "SIMPLE-ARRAY",
+				"BIT-VECTOR", "SIMPLE-BIT-VECTOR"), vectorArm, nothing);
+		LispVal notList = makeIf(
+				memberOfTypeNames(head, "STRING", "SIMPLE-STRING", "BASE-STRING", "SIMPLE-BASE-STRING"),
+				coerceTo(list, "STRING"), notString);
+		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), listToCons(bindings),
+				makeIf(memberOfTypeNames(head, "LIST", "CONS"), list, notList)));
 	}
 
 	/** Returns the symbol name inside a {@code (quote name)} form, or null otherwise. */
@@ -45208,6 +45368,18 @@ public final class LispMacroExpander {
 	 * @return the expanded expression
 	 */
 	public static LispVal expandPrintUnreadableObject(LispCons cons, boolean readable) {
+		return expandPrintUnreadableObject(cons, readable, LispNames.WRITE_STRING);
+	}
+
+	/**
+	 * As {@link #expandPrintUnreadableObject(LispCons, boolean)}, writing its text with
+	 * the operator a compile path's registry names.
+	 * @param cons the print-unreadable-object expression
+	 * @param readable whether the program carries the readable half of the renderer
+	 * @param writer {@link ClosRegistry#textWriter()}
+	 * @return the expanded expression
+	 */
+	public static LispVal expandPrintUnreadableObject(LispCons cons, boolean readable, String writer) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() < 2 || !(parts.get(1) instanceof LispCons specCons)) {
 			throw new IllegalArgumentException(
@@ -45232,22 +45404,22 @@ public final class LispMacroExpander {
 		if (readable) {
 			body.add(callOf(LispNames.PRINT_NOT_READABLE_INTERNAL, obj));
 		}
-		body.add(listToCons(List.of(new LispSymbol(LispNames.WRITE_STRING), new LispString("#<"), stream)));
+		body.add(listToCons(List.of(new LispSymbol(writer), new LispString("#<"), stream)));
 		if (!(typeArg instanceof LispNil)) {
 			// The printed designator is the TYPE NAME (PARSER), not the internal instance
 			// tag %class-designator yields (%struct-PARSER). The strip is INLINED rather
 			// than
 			// delegated to the prelude's type-of, because this expansion runs inside the
 			// compilers -- long after the prelude pre-pass that would have spliced it.
-			body.add(listToCons(List.of(new LispSymbol(LispNames.WRITE_STRING), typeNameOf(obj), stream)));
+			body.add(listToCons(List.of(new LispSymbol(writer), typeNameOf(obj), stream)));
 			if (parts.size() > 2) {
 				// CL separates the type from the body with a space; with no body (and no
 				// printable identity) there is nothing to separate, so none is written.
-				body.add(listToCons(List.of(new LispSymbol(LispNames.WRITE_STRING), new LispString(" "), stream)));
+				body.add(listToCons(List.of(new LispSymbol(writer), new LispString(" "), stream)));
 			}
 		}
 		body.addAll(parts.subList(2, parts.size()));
-		body.add(listToCons(List.of(new LispSymbol(LispNames.WRITE_STRING), new LispString(">"), stream)));
+		body.add(listToCons(List.of(new LispSymbol(writer), new LispString(">"), stream)));
 		body.add(LispNil.INSTANCE);
 		return listToCons(body);
 	}
@@ -45261,11 +45433,11 @@ public final class LispMacroExpander {
 	 * the compiled backends' prelude defun over the baked table plus the runtime member
 	 * table); {@code name} is bound to a LOCAL FUNCTION -- an {@code flet}, not CL's
 	 * {@code macrolet}, which no backend has -- that pops the next triple and answers
-	 * CL's four values, {@code (values nil nil nil nil)} once the list is exhausted. The
-	 * cursor lives in a cons cell the closure {@code rplaca}s, so no backend has to box a
-	 * captured variable for a {@code setq}. Symbol types are checked at expansion time:
-	 * none, or one outside {@code :internal} / {@code :external} / {@code :inherited}, is
-	 * a {@code program-error} where the form runs (CLHS).
+	 * CL's four values, the one value nil once the list is exhausted. The cursor lives in
+	 * a cons cell the closure {@code rplaca}s, so no backend has to box a captured
+	 * variable for a {@code setq}. Symbol types are checked at expansion time: none, or
+	 * one outside {@code :internal} / {@code :external} / {@code :inherited}, is a
+	 * {@code program-error} where the form runs (CLHS).
 	 * @param cons the with-package-iterator expression
 	 * @return the expanded expression
 	 */
@@ -45296,7 +45468,7 @@ public final class LispMacroExpander {
 		// (flet ((NAME () (if (car cursor) (let ((%wpi-e (car (car cursor)))) (rplaca
 		// cursor (cdr (car cursor))) (values t (car e) (car (cdr e)) (car (cdr (cdr
 		// e)))))
-		// (values nil nil nil nil)))) body...)
+		// nil))) body...)
 		LispSymbol entry = new LispSymbol(WITH_PACKAGE_ITERATOR_ENTRY_VAR);
 		LispVal head = callOf(LispNames.CAR, cursor);
 		LispVal advance = listToCons(List.of(new LispSymbol(LispNames.RPLACA), cursor,
@@ -45306,9 +45478,7 @@ public final class LispMacroExpander {
 				callOf(LispNames.CAR, callOf(LispNames.CDR, callOf(LispNames.CDR, entry)))));
 		LispVal step = listToCons(List.of(new LispSymbol(LispNames.LET),
 				listToCons(List.of(listToCons(List.of(entry, callOf(LispNames.CAR, head))))), advance, produce));
-		LispVal exhausted = listToCons(List.of(new LispSymbol(LispNames.VALUES), LispNil.INSTANCE, LispNil.INSTANCE,
-				LispNil.INSTANCE, LispNil.INSTANCE));
-		LispVal iterator = listToCons(List.of(name, LispNil.INSTANCE, makeIf(head, step, exhausted)));
+		LispVal iterator = listToCons(List.of(name, LispNil.INSTANCE, makeIf(head, step, LispNil.INSTANCE)));
 		List<LispVal> flet = new java.util.ArrayList<>();
 		flet.add(new LispSymbol(LispNames.FLET));
 		flet.add(listToCons(List.of(iterator)));
@@ -45375,7 +45545,7 @@ public final class LispMacroExpander {
 	 * Expands {@code (with-hash-table-iterator (name table) body...)} into a SNAPSHOT
 	 * alist plus an {@code flet} binding {@code name} to a local function -- not CL's
 	 * {@code macrolet} -- that pops one entry per call and answers
-	 * {@code (values t key value)}, or {@code (values nil nil nil)} once exhausted.
+	 * {@code (values t key value)}, or the one value nil once exhausted.
 	 *
 	 * <p>
 	 * The snapshot is the same {@code maphash}-into-an-alist walk {@code loop}'s
@@ -45438,10 +45608,7 @@ public final class LispMacroExpander {
 				listToCons(List.of(new LispSymbol(LispNames.VALUES), LispTrue.INSTANCE,
 						listToCons(List.of(new LispSymbol(LispNames.CAR), entry)),
 						listToCons(List.of(new LispSymbol(LispNames.CDR), entry))))));
-		LispVal exhausted = listToCons(
-				List.of(new LispSymbol(LispNames.VALUES), LispNil.INSTANCE, LispNil.INSTANCE, LispNil.INSTANCE));
-		LispVal iterator = listToCons(List.of(name, LispNil.INSTANCE,
-				listToCons(List.of(new LispSymbol(LispNames.IF), rest, step, exhausted))));
+		LispVal iterator = listToCons(List.of(name, LispNil.INSTANCE, makeIf(rest, step, LispNil.INSTANCE)));
 		List<LispVal> flet = new java.util.ArrayList<>();
 		flet.add(new LispSymbol(LispNames.FLET));
 		flet.add(listToCons(List.of(iterator)));
@@ -52853,8 +53020,12 @@ public final class LispMacroExpander {
 			case LispNames.IGNORE_ERRORS ->
 				mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandIgnoreErrors(cons)), mode, restartMode)
 						: new SettledTail(form, false);
-			case LispNames.TIME -> mode.clears()
-					? settleTail(SourceProvenance.inherit(cons, expandTimeAnsweringEveryValue(cons)), mode, restartMode)
+			// One value of the timed form needs no capture around the report.
+			case LispNames.TIME -> mode.clears() && parts.size() == 2
+					? settleTail(SourceProvenance.inherit(cons,
+							settleTail(parts.get(1), mode, restartMode).single() ? expandTime(cons)
+									: expandTimeAnsweringEveryValue(cons)),
+							mode, restartMode)
 					: new SettledTail(form, false);
 			default -> {
 				// (funcall #'name ...) / (apply #'name ...) over a LITERAL designator
@@ -52878,9 +53049,10 @@ public final class LispMacroExpander {
 				}
 				LispVal expansion = mode.clears() ? uiopMacroExpansion(cons) : null;
 				// A user or local function, a generic function, a library's defun:
-				// whatever it answers travels as is.
-				yield expansion == null ? new SettledTail(form, false)
-						: settleTail(SourceProvenance.inherit(cons, expansion), mode, restartMode);
+				// whatever it answers travels as is. A uiop macro is its expansion, whose
+				// lambda over the body no walk of the program has seen.
+				yield expansion == null ? new SettledTail(form, false) : settleTail(
+						SourceProvenance.inherit(cons, settleLambdaTails(expansion, restartMode)), mode, restartMode);
 			}
 		};
 	}
@@ -52891,9 +53063,9 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * What a {@code uiop} macro call every backend expands the same way expands to, null
-	 * for any other form. {@code with-temporary-file} is left out: its cleanup depends on
-	 * the backend.
+	 * What a {@code uiop} macro call expands to, null for any other form.
+	 * {@code with-temporary-file} is left out: the function it calls answers one value
+	 * whatever its body answers, so a body made to publish would only cost bytes.
 	 */
 	private static @Nullable LispVal uiopMacroExpansion(LispCons cons) {
 		PackageRegistry.QualifiedName name = ((LispSymbol) cons.car()).qualifiedName();
@@ -52920,9 +53092,12 @@ public final class LispMacroExpander {
 	 * Common Lisp function names whose call may answer other than exactly one value on
 	 * this implementation, so a tail call of one passes its values along untouched: the
 	 * spreaders and the publishers (Java built-ins that write the channel, prelude defuns
-	 * ending in a {@code values}), and the callers of arbitrary code; and the natives
-	 * outside {@code cl} that publish. {@code LispPreludeLibraryTest} pins it against the
-	 * prelude source and the interpreter's registry.
+	 * ending in a {@code values}), and the callers of arbitrary code; the natives outside
+	 * {@code cl} that publish; and the generic functions a program's methods answer for
+	 * ({@code make-load-form} answers two values by its definition) -- not the slot
+	 * protocol's, whose caller uses the primary value alone (CLHS {@code slot-unbound},
+	 * {@code slot-missing}). {@code LispPreludeLibraryTest} pins it against the prelude
+	 * source and the interpreter's registry.
 	 * @param name a canonical operator name
 	 * @return {@code true} when a call of it must not be cleared after
 	 */
@@ -52935,12 +53110,13 @@ public final class LispMacroExpander {
 					LispNames.FUNCTION_LAMBDA_EXPRESSION, LispNames.GET_PROPERTIES, LispNames.GET_SETF_EXPANSION,
 					LispNames.PARSE_NAMESTRING, LispNames.PPRINT_DISPATCH, LispNames.PPRINT,
 					LispNames.GET_MACRO_CHARACTER, LispNames.COMPILE, LispNames.DESCRIBE, LispNames.INVOKE_RESTART,
-					LispNames.MAKE_LOAD_FORM, LispNames.QUIET_VALUES_INTERNAL, LispNames.FUTURE_FORCE_QUALIFIED,
+					LispNames.RENAME_FILE, LispNames.ENSURE_DIRECTORIES_EXIST, LispNames.MAKE_LOAD_FORM_SAVING_SLOTS,
+					LispNames.APROPOS, LispNames.QUIET_VALUES_INTERNAL, LispNames.FUTURE_FORCE_QUALIFIED,
 					LispNames.FUTURE_SETTLED_QUALIFIED, LispNames.MACROEXPAND_ALL_INTERNAL_QUALIFIED,
 					LispNames.AWAIT_QUALIFIED, LispNames.RONTOLISP_PKG + ":" + LispNames.JSON_SPAN,
 					LispNames.RONTOLISP_PKG + ":" + LispNames.JSON_VALUE ->
 				true;
-			default -> false;
+			default -> isCallableSystemGenericName(name) && !isSlotProtocolGeneric(name);
 		};
 	}
 
@@ -56156,6 +56332,26 @@ public final class LispMacroExpander {
 	 */
 	private record RuntimeDeftypeTable(java.util.Map<String, LispVal> aliases,
 			List<ClosRegistry.DeftypeInstance> instances) {
+
+		/** The entries whose expansion names a sequence type. */
+		RuntimeDeftypeTable ofSequences() {
+			java.util.Map<String, LispVal> sequences = new java.util.LinkedHashMap<>(this.aliases);
+			sequences.values().removeIf(expansion -> !namesSequenceType(expansion));
+			return new RuntimeDeftypeTable(sequences,
+					this.instances.stream().filter(instance -> namesSequenceType(instance.expansion())).toList());
+		}
+
+	}
+
+	/** Whether a type's head names a list, string or vector type, or {@code null}. */
+	private static boolean namesSequenceType(LispVal type) {
+		LispVal head = type instanceof LispCons compound ? compound.car() : type;
+		return head instanceof LispSymbol sym && switch (plainTypeName(sym)) {
+			case "LIST", "CONS", "NULL", "STRING", "SIMPLE-STRING", "BASE-STRING", "SIMPLE-BASE-STRING", "VECTOR",
+					"SIMPLE-VECTOR", "ARRAY", "SIMPLE-ARRAY", "BIT-VECTOR", "SIMPLE-BIT-VECTOR" ->
+				true;
+			default -> false;
+		};
 	}
 
 	/**
@@ -57504,7 +57700,8 @@ public final class LispMacroExpander {
 	 * {@code typep} as a value would otherwise call a defun the gate never injected. So
 	 * does a {@code coerce} with a computed result type, whose fall-through arm is a
 	 * computed {@code typep} for the same reason, and {@code (function coerce)}, whose
-	 * injected wrapper IS such a coerce.
+	 * injected wrapper IS such a coerce. A {@code map} or {@code merge} with one does
+	 * not: its lowering asks no {@code typep} ({@link #expandListAsSequence}).
 	 * @param program the top-level forms
 	 * @return {@code true} when the shared dispatch defun is needed
 	 */
@@ -57527,7 +57724,8 @@ public final class LispMacroExpander {
 				String member = qn == null ? op.name() : qn.member();
 				if (LispNames.TYPEP.equals(member) && cons.isProperList()) {
 					List<LispVal> parts = cons.toList();
-					if (parts.size() == 3 && isComputedTypepSpec(parts.get(2))) {
+					// (typep value spec environment) lowers to the call without it.
+					if ((parts.size() == 3 || parts.size() == 4) && isComputedTypepSpec(parts.get(2))) {
 						return true;
 					}
 				}

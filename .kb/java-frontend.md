@@ -82,9 +82,10 @@ scalar values ("A reactor on `--no-gc`" below). A section's heading names the it
   `5405e370a`): spring-di default 3,063,743 / 953,645 -> 2,954,290 / 945,227, its component
   3,073,628 / 959,298 -> 2,964,120 / 949,873, both size modules and hello-mvcfn-spring's closed
   Worker (640,713 / 392,462) byte-identical, that Worker at the default level 7,929,119 /
-  1,951,556 -> 7,772,938 / 1,941,485; a loop of reads through `this` 17 % less CPU. Left
-  checked: 2,392 reads of another receiver and 978 stores (the census of
-  `.todo/artefacts/o03-spring-di-the-wasm-as-small-as-it-goes/`). Pin:
+  1,951,556 -> 7,772,938 / 1,941,485; a loop of reads through `this` 17 % less CPU. A read
+  of another receiver and a store keep their check, whose miss is the body's one landing
+  ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "The misses of a
+  body, one landing"). Pin:
   `JavaLoweringTest` (the forms of seven of its programs).
 - **Names** (`JavaNames`): verbatim when holding an ASCII lowercase letter, else `j%` + the name,
   so `T`, `NIL`, `LIST`, a class `A` never meet the pipeline's. A class's Lisp name is its

@@ -148,9 +148,13 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
   A dumped library definition is the reading compile's PROGRAM, whose one-argument `intern` the
   pass makes read `*package*`: `type-of` then answered `|PKG::NAME|`, a symbol of the current
   package (ci-spec `a-package-defining-an-implementation-internal-name-...`, the JVM alone).
-  Not covered: the library's other one-argument calls, which spell no `%home-spelling`
-  (`%symbol-in-package`, the baked-table and reader helpers); they differ only when a dump is
-  compiled and they run under a package other than `cl-user`.
+  So is a whole definition of an implementation name, `(defun cl::%name ...)`, which only a
+  dumped library spells (`ImplementationNames`; `isClInternal` holds fewer, not `%baked-symbols`).
+  That one fills its table by such calls, and one rewritten looked in the table being filled: the
+  compiled dump of a program that leaves `cl-user` overflowed the stack or never ended
+  (2026-12-25). Pinned by
+  `CurrentPackageScanTest#internReadsThePackageOnlyWhereTheProgramCanLeaveClUser`. Not covered: a
+  one-argument call a library function of another name makes without `%home-spelling`.
 - **The pushback defuns are guarded by name** (`UnreadCharLibrary.definesHelper`: the seven
   `rontolisp::%unread-*` a rewritten read names, the implementation's, which no program
   defines), and the interpreter defines them itself on first use as the operators they stand
@@ -211,13 +215,16 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
   `qualifyingWrittenInternals` spells an internal name it QUOTES `CL::` (`'%READTABLE` under
   `with-standard-io-syntax` read as the package's symbol: `unknown instance type
   CI-APP/TESTS::%READTABLE`; in operator position the name resolves to the implementation's
-  anyway). What the lowering wrote is what was not in the form before it, by identity. A
-  dump whose every form is read in `cl-user` is unchanged. Pinned by
-  `dumpIrShowsTheExpandedCoreFormsAndRoundTrips` (three packages).
+  anyway). What the lowering wrote is what was not in the form before it, by identity. Under
+  any package but `cl-user`, a `cl-user` symbol whose name has no bare spelling (the empty
+  name, a name holding a colon or starting with a double quote:
+  `LispSymbol.framedClUserMember`) is spelled `COMMON-LISP-USER::||`: it prints as a bare one
+  does, and read back as the package's own. A dump whose every form is read in `cl-user` is
+  unchanged. Pinned by `dumpIrShowsTheExpandedCoreFormsAndRoundTrips` (three packages).
 - **Round trip, measured 2026-12-24** on the ci-spec corpus (1,429 cases as one program, a
   marker line between cases; `.class` dump, 17,144 forms and 211 carried definitions; the
   interpreter run form by form, going on after a failing one, read in the standard syntax):
-  failing forms 290 -> 35, cases whose output differs 91 -> 10, of which
+  failing forms 290 -> 35, cases whose output differs 91 -> 7, of which
   `a-package-defining-an-implementation-internal-name-...` only by the form-at-a-time run (no
   read ahead of the file). With `t`/`nil` read as `cl`'s everywhere, the first steps: 261 / 90,
   the guard 197 / 78, the slot writes 151 / 56, the pushback defuns, the packed vectors and the
@@ -226,8 +233,8 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
   from 87 / 19: the carried definitions, the guarded reflection and `%operator-function`
   69 / 14 (six cases gone, one new: a compiler macro applied again), the `notinline` kept and
   the image's package 68 / 13, the method combinations, the run-time macro writes and the
-  `setf` of `fdefinition` 36 / 11, the class objects 35 / 10 (over the spec merged since:
-  17,361 forms, 217 carried).
+  `setf` of `fdefinition` 36 / 11, the class objects 35 / 10, the `cl-user` names with no bare
+  spelling 35 / 7 (over the spec merged since: 17,361 forms, 217 carried).
   Read as the CLI reads it, 4,774 forms failed before any of it: one readtable case leaves
   `*readtable*` inverted and every later form misreads. The dump does not compile on a
   compiled backend at that scale (`#<circular literal>`). Each of the 90 cases alone (source
@@ -236,10 +243,13 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
   is left, by cause (a99):
   - on both: `#<circular literal>`, and structure two quote sites share (27 forms, 7 more
     that need what those define; `eq` of two builds of one quoted constant: three cases);
-    `make-load-form` (a `%class-PKG::NAME` tag as data); a symbol the program only read; the
-    empty name printed `||` and `|a:b|`; one value of
-    `a-run-time-read-interns-in-the-current-package`; a readtable changed at the top level.
+    `make-load-form` (a `%class-PKG::NAME` tag as data); a symbol the program only read; a
+    readtable changed at the top level.
   - interpreter alone: `reader-per-backend-features`, by design (the dump is one target's).
-  - the JVM alone: none.
+  - the JVM alone (each case run by itself; wasm not measured): two dumps the interpreter now
+    re-runs right. `a-run-time-read-interns-in-the-current-package` stops at its first form
+    reading at run time (`Unhandled condition: NIL`), and
+    `the-empty-name-is-a-symbol-like-any-other` answers `(||)` for `(|| :INTERNAL)`: the second
+    value of a one-argument `find-symbol` inside the dump's lowered `multiple-value-list`.
   Other splices' definitions of names the interpreter binds natively are not guarded, none
   seen to differ: `uiop:symbol-call`, `rontolisp:json-*`, `geom:mesh`/`wireframe`/`read-obj`.

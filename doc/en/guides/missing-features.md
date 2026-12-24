@@ -27,11 +27,8 @@ the [Language Reference](../reference/special-forms.md).
 
 ## Multiple values
 
-[`values`](../reference/functions/values.md) and its consumers are available,
-including the values of user functions. What is missing: two operators that
-answer several values in Common Lisp answer the primary value only --
-[`rename-file`](../reference/functions/rename-file.md) and
-[`ensure-directories-exist`](../reference/functions/ensure-directories-exist.md).
+[`values`](../reference/functions/values.md) and its consumers are available, and a
+built-in answers every value Common Lisp gives it, called as a function object too.
 
 ## Non-local exit
 

@@ -19,7 +19,7 @@
 | `prog1` | `(prog1 first body...)` | すべてのフォームを順に評価し、`first` の値を返します |
 | `multiple-value-prog1` | `(multiple-value-prog1 (floor 17 5) (cleanup))` | `prog1` と同様だが最初のフォームの全多値を返す |
 | `prog2` | `(prog2 first second body...)` | すべてのフォームを順に評価し、`second` の値を返します |
-| `time` | `(time form)` | `form` を評価し、経過実時間を標準出力に印字し(`; Elapsed real time: N ms`)、formの値を返します。`N` はインタプリタ/JVMではミリ秒の整数、WASMではミリ秒の浮動小数点です |
+| `time` | `(time form)` | `form` を評価し、経過実時間を標準出力に印字し(`; Elapsed real time: N ms`)、formの値をすべて返します。`N` はインタプリタ/JVMではミリ秒の整数、WASMではミリ秒の浮動小数点です |
 | `psetq` | `(psetq v1 e1 v2 e2 ...)` | 並列代入。いずれかの変数に代入する前にすべての右辺が評価されます。nilを返します |
 | `psetf` | `(psetf place1 e1 place2 e2 ...)` | `psetq` を `setf` プレースへ一般化したもの。プレースの部分式と値はすべて代入前に評価されます。nilを返します |
 | `block` | `(block name body...)` | 名前付きブロック。最後のフォームの値、またはマッチする `(return-from name v)` の値を返します。マッチはすべてのバックエンドでレキシカルなので、クロージャ内の `return-from` はソース上でそれを囲むブロックを抜けます |
@@ -88,8 +88,8 @@
 | `pprint-logical-block` | `(pprint-logical-block (s obj :prefix "<" :suffix ">") body...)` | プレフィックス、本体の出力、サフィックスを論理ブロックとして書き、行を右マージンで分けます。`obj` がリストでなければ `write` で印字し本体は評価しません |
 | `pprint-pop` | `(pprint-pop)` | 囲むブロックのリストの次の要素を返します。`*print-length*` 個を出し切った、または残りがリストでないときは印字してブロックを抜けます |
 | `pprint-exit-if-list-exhausted` | `(pprint-exit-if-list-exhausted)` | 囲むブロックのリストが尽きていればブロックを抜けます |
-| `with-package-iterator` | `(with-package-iterator (next pkgs :external) body...)` | ライト版: イテレータ名を「もうシンボルはない」と常に返すローカル関数に束縛(intern テーブルなし) |
-| `with-hash-table-iterator` | `(with-hash-table-iterator (next table) body...)` | イテレータ名を、呼ぶたびに `(values t key value)`、尽きたら `(values nil nil nil)` を返すローカル関数に束縛。テーブルは開始時にスナップショット |
+| `with-package-iterator` | `(with-package-iterator (next pkgs :external) body...)` | イテレータ名を、呼ぶたびに `(values t symbol status package)`、尽きたら nil を返すローカル関数に束縛 |
+| `with-hash-table-iterator` | `(with-hash-table-iterator (next table) body...)` | イテレータ名を、呼ぶたびに `(values t key value)`、尽きたら nil を返すローカル関数に束縛。テーブルは開始時にスナップショット |
 | `do-external-symbols` | `(do-external-symbols (s :rontolisp) (print s))` | パッケージのエクスポート済みシンボルをソート順で反復(コンパイル済みバックエンドは compile 時に焼き込んだテーブルから答えます) |
 | `do-symbols` | `(do-symbols (s :cl-user) (print s))` | パッケージで**アクセス可能な**すべてのシンボルを反復 -- 自身のものと継承したもの(コンパイル済みバックエンドは同じ焼き込みテーブル) |
 | `do-all-symbols` | `(do-all-symbols (s) (print s))` | 全パッケージから到達可能な重複のない全シンボルを反復。コードが綴る形で |

@@ -323,8 +323,9 @@ the load path. Five approximations:
 syntactically: memoization keys on shapes as well as name and guard; a `flet`/`labels` body is walked
 at its CALL SITES with shapes bound, plus once with nothing known if taken as `#'name`; a name
 rebound outside the modelled scoping (`dolist` variable, `loop` `with`, `setq` target) drops to
-UNKNOWN for the whole body; a top-level variable's shape is retracted the moment anything assigns it
-as a bare symbol or binds the name anywhere.
+UNKNOWN for the whole body; a top-level variable's shape is retracted the moment anything assigns it,
+bare or through a place that stores back through it (`(values a b)`, `(getf a k)`:
+`AssignedVariables.collectPlace`), or binds the name anywhere.
 
 - **Known routine false positive, filed not fixed**: `lack:builder` hands `clackup` the value of a
   `reduce` (UNKNOWN), so the `WITH-OPEN-FILE` line via `CLACK:CLACKUP -> CLACK:EVAL-FILE ->

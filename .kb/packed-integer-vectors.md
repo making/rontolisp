@@ -228,8 +228,9 @@ Machinery: [wasm-int-fusion.md](wasm-int-fusion.md).
   156,909 B (gzip 76,027 -> 76,008), spring-di 1,190,081 -> 1,189,892 (645,081 -> 644,994), the
   hello-clack Worker byte-identical; a site costs 0.75 B there where it cost 6.0 (shared whole),
   and 10.25 B filled with a literal at the default where the loop was 68.25; the PBKDF2 component
-  with both 885,182 -> 884,861 B, 3.56 -> 3.40 s for 40 derivations (nine alternating runs, load
-  64-94), hmac's method 5.8% -> 0.6% of the samples. Pin:
+  with both 885,182 -> 884,861 B, 3.56 -> 3.40 s for 40 derivations (nine alternating runs of
+  the pair, load 64-94; 3.50 -> 3.01 among seven stages alternated, load 59-101), hmac's method
+  5.8% -> 0.6% of the samples. Pin:
   `WasmLispCompilerTest.anElementOfALiteralTableOrAVectorCallCostsItsOwnBytes`. **Left**: a
   computed `:initial-element` keeps its loop of stores through a boxed counter (44 B a site at
   the default).

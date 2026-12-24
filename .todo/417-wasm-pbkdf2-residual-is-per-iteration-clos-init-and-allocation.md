@@ -22,21 +22,20 @@ the plumbing around the compression. Each row's numbers are in the `.kb` section
 | single-armed register stores (`.kb/wasm-int-fusion.md`, "A value first used in two arms") | 214 | 1,056,069 / 241,370 |
 | literal packed vectors in one allocation (`.kb/packed-integer-vectors.md`); declared counts stepped by `incf` raw (`.kb/wasm-unboxed-locals.md`, "The exact flavour") | 184 | 1,051,923 / 239,436 |
 | a declared packed parameter cast once, a declared dimension bounding a subscript (`.kb/declarations-type-checks.md`, "Declaration-driven array emission") | 135 | 1,042,309 / 238,400 |
-| the second round's start (other workers' changes merged) | 140 | 1,034,302 / 237,245 |
-| counters stepped beside a counted one (`.kb/wasm-counted-loops.md`, "A counter stepped beside the counted one") | 128 | 1,028,445 / 236,866 |
-| `replace` between packed vectors (`.kb/sequence-op-runtimes.md`, "The bulk-copy arm") | 112 | 1,029,194 / 237,096 |
-| an accessor call that is one element read (`.kb/wasm-int-fusion.md`, "What else rides the fast path") | 102 | 1,030,117 / 237,115 |
-| a constant's table held from the entry (`.kb/wasm-int-fusion.md`, "Ranges, and sites with nothing to bail on") | 102 | 1,029,615 / 237,123 |
-| the same, merged with the other workers' passes over the finished module | 89 | 885,182 / 177,062 |
-| a literal fill as one `array.new`, no array of an integer dimension (`.kb/packed-integer-vectors.md`, "Unboxed fast paths") | 85 | 884,861 / 177,035 |
+| the second round's start (other workers' changes merged) | 128 | 1,034,302 / 237,245 |
+| counters stepped beside a counted one (`.kb/wasm-counted-loops.md`, "A counter stepped beside the counted one") | 120 | 1,028,445 / 236,866 |
+| `replace` between packed vectors (`.kb/sequence-op-runtimes.md`, "The bulk-copy arm") | 108 | 1,029,194 / 237,096 |
+| an accessor call that is one element read (`.kb/wasm-int-fusion.md`, "What else rides the fast path") | 94 | 1,030,117 / 237,115 |
+| a constant's table held from the entry (`.kb/wasm-int-fusion.md`, "Ranges, and sites with nothing to bail on") | 94 | 1,029,615 / 237,123 |
+| the same, merged with the other workers' passes over the finished module | 88 | 885,182 / 177,062 |
+| a literal fill as one `array.new`, no array of an integer dimension (`.kb/packed-integer-vectors.md`, "Unboxed fast paths") | 75 | 884,861 / 177,035 |
 
 wasmtime 51.0.0, Xeon E5-2697A v4, a dozen other workers on the machine. The first round's
-rows are medians of six alternating runs at load 68-74, the second's of seven at load
-75-116, each row alternated with its neighbours and the round's start (`probes/alt.sh`); the
-constant's row is its neighbour's within the noise (2.77 against 2.78 s at load 38-44, where
-the round's start is 92 ms a derivation and that row 69), and the last two rows were
-alternated with each other alone, nine runs at load 64-94. Two runs minutes apart differ by
-a third: only the alternation compares.
+rows are medians of six alternating runs at load 68-74; the second's seven are the medians of
+nine runs that alternate all seven components (`probes/alt.sh`, load 59-101), so they are on
+one scale, which is not the first round's. Two runs minutes apart differ by a third (the
+second round's start measured 92 ms at load 38-44 and 140 at 108-116): only the alternation
+compares, and each `.kb` section has its lever's own pair.
 
 **Not taken, measured**: `loop`'s type-spec as the variable's declaration. It gave the
 counters' functions the same code, and ironclad's own `copy-to-buffer` is false under it

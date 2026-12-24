@@ -497,9 +497,11 @@ exit.**
 - `*package*` has TWO faces: resolution-time (`PackageResolver`, `in-package`,
   `%push-package`/`%pop-package`) and run-time (kept in step by resolving `in-package` to
   `(setq *package* :P)`). On the compile paths the run-time face is an ordinary special; on the
-  interpreter the faces are ONE cell, so it is the one special NOT thread-scoped through
-  `DynamicBindings`; a SWANK request thread holds its own (`PackageResolver.bindThreadPackage`,
-  `.kb/swank.md`). `.kb/packages.md`.
+  interpreter the faces are ONE cell, so it is the one special NOT held in `DynamicBindings`: it is
+  in `specialVars` like the rest, and `LispEvaluator.pushBinding`/`unbindDynamic` -- every binder's
+  way in, walked and compiled bodies' -- push the package on the resolver's stack instead, the one
+  `load` uses. A SWANK request thread holds its own (`PackageResolver.bindThreadPackage`,
+  `.kb/swank.md`), and so does a `make-thread` body. `.kb/packages.md`.
 - Macro-time setf replay: `UserMacroExpander` replays a top-level `(setf (PLACE) ...)` under a
   deny-by-default purity judgment (`isPureConfigSetf`/`isPure`). `.kb/asdf.md`.
 - A macro-time global's VALUE is demand-driven, its SPECIAL proclamation is not:
