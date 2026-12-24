@@ -300,6 +300,12 @@ public final class PackageRegistry {
 			// superclass of standard-class, .kb/clos.md), so the bare spelling is also
 			// what makes (typep x 'class) find it.
 			"CLASS", "STRUCTURE", "TYPE",
+			// The types and classes type-of, class-name and a quoted specifier answer:
+			// one read as the program's package's own is no answer's equal
+			// ((eq (type-of 'x) 'symbol)) and names no class to find-class.
+			"SYMBOL", "KEYWORD", "HASH-TABLE", "RESTART", "STRUCTURE-OBJECT",
+			// What documentation and define-method-combination take as arguments.
+			"VARIABLE", "COMPILER-MACRO", "STANDARD",
 			// The package TYPE name (a package value is find-package's keyword answer,
 			// .kb/symbol-runtime-api.md): cl-package-locks' (etypecase p (package p)
 			// (symbol ...)) must not resolve it to cl-package-locks::package.
@@ -337,18 +343,18 @@ public final class PackageRegistry {
 			LispNames.HANDLER_CASE_INTERNAL, LispNames.DEFUN_INTERNAL, LispNames.DEFINITION_INTERNAL, LispNames.ASET,
 			LispNames.ELT_CELL, LispNames.CHECK_LIST_INTERNAL, LispNames.OPERAND_TYPE_ERROR_INTERNAL,
 			LispNames.UNSPELLED_QUOTE, LispNames.CHECK_SEQUENCE_INTERNAL, LispNames.CHECK_SEQUENCE_RUNTIME,
-			LispNames.CHECK_STREAM_INTERNAL, LispNames.CHECK_STREAM_RUNTIME, LispNames.FORMAT_DESTINATION_INTERNAL,
-			LispNames.FORMAT_WRITE_INTERNAL, LispNames.READ_SEQUENCE_PACKED, LispNames.WRITE_SEQUENCE_PACKED,
-			LispNames.READ_SEQUENCE_CHARS, LispNames.ROW_MAJOR_ASET, LispNames.MAKE_STRING_OUTPUT_STREAM_INTERNAL,
-			LispNames.MAKE_STRING_INPUT_STREAM_INTERNAL, LispNames.STRING_STREAM_CONTENTS_INTERNAL,
-			LispNames.PEEK_CHAR_INTERNAL, LispNames.ARRAYP_INTERNAL, LispNames.SIMPLE_ARRAY_P_INTERNAL,
-			LispNames.ARRAY_TYPE_P_INTERNAL, LispNames.STRING_DIMENSION_INTERNAL, LispNames.MV_SPILL,
-			LispNames.SET_FILL_POINTER, LispNames.ARRAY_BECOME, LispNames.ARRAY_BECOME_DISPLACED, LispNames.ARRAY_ALIKE,
-			LispNames.ARRAY_DISP_TARGET, LispNames.ARRAY_DEFAULT_ELEMENT, LispNames.ARRAY_ADOPT_ELEMENT_TYPE,
-			LispNames.ARRAY_JAVA_COMPONENT, LispNames.ARRAY_DISP_OFFSET, LispNames.ARRAY_UNDISPLACE,
-			LispNames.FIND_SYMBOL_STATUS, LispNames.SUBTYPEP_VALID, LispNames.READ_FROM_STRING_END,
-			LispNames.READ_FROM_STRING_FULL_INTERNAL, LispNames.EQUALP_HASH_TABLES_INTERNAL,
-			LispNames.READ_LINE_PAIR_INTERNAL, LispNames.QUIET_VALUES_INTERNAL,
+			LispNames.CHECK_STREAM_INTERNAL, LispNames.CHECK_STREAM_RUNTIME, LispNames.CLOSE_RUNTIME,
+			LispNames.FORMAT_DESTINATION_INTERNAL, LispNames.FORMAT_WRITE_INTERNAL, LispNames.READ_SEQUENCE_PACKED,
+			LispNames.WRITE_SEQUENCE_PACKED, LispNames.READ_SEQUENCE_CHARS, LispNames.ROW_MAJOR_ASET,
+			LispNames.MAKE_STRING_OUTPUT_STREAM_INTERNAL, LispNames.MAKE_STRING_INPUT_STREAM_INTERNAL,
+			LispNames.STRING_STREAM_CONTENTS_INTERNAL, LispNames.PEEK_CHAR_INTERNAL, LispNames.ARRAYP_INTERNAL,
+			LispNames.SIMPLE_ARRAY_P_INTERNAL, LispNames.ARRAY_TYPE_P_INTERNAL, LispNames.STRING_DIMENSION_INTERNAL,
+			LispNames.MV_SPILL, LispNames.SET_FILL_POINTER, LispNames.ARRAY_BECOME, LispNames.ARRAY_BECOME_DISPLACED,
+			LispNames.ARRAY_ALIKE, LispNames.ARRAY_DISP_TARGET, LispNames.ARRAY_DEFAULT_ELEMENT,
+			LispNames.ARRAY_ADOPT_ELEMENT_TYPE, LispNames.ARRAY_JAVA_COMPONENT, LispNames.ARRAY_DISP_OFFSET,
+			LispNames.ARRAY_UNDISPLACE, LispNames.FIND_SYMBOL_STATUS, LispNames.SUBTYPEP_VALID,
+			LispNames.READ_FROM_STRING_END, LispNames.READ_FROM_STRING_FULL_INTERNAL,
+			LispNames.EQUALP_HASH_TABLES_INTERNAL, LispNames.READ_LINE_PAIR_INTERNAL, LispNames.QUIET_VALUES_INTERNAL,
 			LispNames.QUIET_MULTIPLE_VALUE_LIST_INTERNAL, LispNames.READ_FROM_STRING_RAW_INTERNAL,
 			LispNames.READ_FROM_STRING_END_RAW_INTERNAL, LispNames.READ_SUPPRESSED_INTERNAL,
 			LispNames.READ_GUARDED_INTERNAL, LispNames.READ_FAILURE_INTERNAL, LispNames.WARN_INTERNAL,
@@ -518,11 +524,10 @@ public final class PackageRegistry {
 	 * standard's own list, so neither direction can drift.
 	 */
 	private static final Set<String> CL_EXPORTED_ONLY = Set.of("*BREAK-ON-SIGNALS*", "BREAK", "CALL-METHOD",
-			"CALL-NEXT-METHOD", "COMPILER-MACRO", "DISASSEMBLE", "DRIBBLE", "ED", "FILE-AUTHOR", "FUNCTION-KEYWORDS",
-			"HASH-TABLE", "INSPECT", "INVOKE-RESTART-INTERACTIVELY", "KEYWORD", "LOOP-FINISH", "MAKE-METHOD",
-			"NEXT-METHOD-P", "NIL", "NO-APPLICABLE-METHOD", "NO-NEXT-METHOD", "RESTART", "ROOM", "STANDARD", "STEP",
-			"STRUCTURE-OBJECT", "SYMBOL", "T", "TRACE", "UNTRACE", "UPDATE-INSTANCE-FOR-DIFFERENT-CLASS", "VARIABLE",
-			"WITH-CONDITION-RESTARTS", "YES-OR-NO-P");
+			"CALL-NEXT-METHOD", "DISASSEMBLE", "DRIBBLE", "ED", "FILE-AUTHOR", "FUNCTION-KEYWORDS", "INSPECT",
+			"INVOKE-RESTART-INTERACTIVELY", "LOOP-FINISH", "MAKE-METHOD", "NEXT-METHOD-P", "NIL",
+			"NO-APPLICABLE-METHOD", "NO-NEXT-METHOD", "ROOM", "STEP", "T", "TRACE", "UNTRACE",
+			"UPDATE-INSTANCE-FOR-DIFFERENT-CLASS", "WITH-CONDITION-RESTARTS", "YES-OR-NO-P");
 
 	/**
 	 * The 28 car/cdr compositions ({@code caar} .. {@code cddddr}). Resolution recognizes

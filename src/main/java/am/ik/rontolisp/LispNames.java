@@ -2294,6 +2294,12 @@ public final class LispNames {
 	public static final String CHECK_STREAM_RUNTIME = "%CHECK-STREAM-RUNTIME";
 
 	/**
+	 * The shared {@code close} a wasm program of two sites or more calls,
+	 * {@code (%close-runtime stream)} ({@code LispMacroExpander.closeRuntimeWrapper}).
+	 */
+	public static final String CLOSE_RUNTIME = "%CLOSE-RUNTIME";
+
+	/**
 	 * {@code (%closed-stream-error stream)}: what {@link #CHECK_STREAM_RUNTIME} signals
 	 * on a closed stream, lowered like {@code %file-error}
 	 * ({@code LispMacroExpander.lowerClosedStreamError}). Only the helper spells it.
@@ -4678,6 +4684,12 @@ public final class LispNames {
 	 * native and keeps the tail the same way).
 	 */
 	public static final String COPY_LIST_RUNTIME = "%COPY-LIST-RUNTIME";
+
+	/**
+	 * The {@code %getf-runtime} internal helper: the scan of a {@code getf} as one defun,
+	 * which the sites of the wasm-GC backend that do not write the loop themselves call.
+	 */
+	public static final String GETF_RUNTIME = "%GETF-RUNTIME";
 
 	/**
 	 * The {@code %position-runtime} internal helper: the shared scan a {@code position}

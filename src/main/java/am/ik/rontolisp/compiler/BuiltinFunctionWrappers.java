@@ -43,10 +43,10 @@ public final class BuiltinFunctionWrappers {
 	/**
 	 * Built-in operators the WASM backends have no lowering for: the {@code rontolisp:}
 	 * thread primitives, interpreter and JVM only. The WASM compiler passes these to
-	 * {@link #generate(Set, Set)} so that no wrapper defun is injected for them (its body
-	 * would call the wrapper itself), and compiles a {@code #'} of one as a name no
-	 * definition has: the undefined-function signalled where the reference runs, as a
-	 * call of one is.
+	 * {@link #generate(Set, Set, boolean)} so that no wrapper defun is injected for them
+	 * (its body would call the wrapper itself), and compiles a {@code #'} of one as a
+	 * name no definition has: the undefined-function signalled where the reference runs,
+	 * as a call of one is.
 	 */
 	public static final Set<String> WASM_UNSUPPORTED = Set.of(rontolisp(LispNames.MAKE_THREAD),
 			rontolisp(LispNames.JOIN_THREAD), rontolisp(LispNames.THREADP), rontolisp(LispNames.THREAD_ALIVE_P),
@@ -820,7 +820,7 @@ public final class BuiltinFunctionWrappers {
 	 * @return list of {@code (setq name (lambda ...))} expressions
 	 */
 	public static List<LispVal> generate(Set<String> userDefinedNames) {
-		return generate(userDefinedNames, Set.of());
+		return generate(userDefinedNames, Set.of(), true);
 	}
 
 	/**
@@ -845,9 +845,12 @@ public final class BuiltinFunctionWrappers {
 	 * @param userDefinedNames names the program defines (its own definition wins)
 	 * @param excludedNames names the caller's gates keep out (e.g. wrappers whose bodies
 	 * would force a runtime tier the program otherwise avoids)
+	 * @param standardOutputBound {@link StreamDesignators#standardOutputBound} of the
+	 * program
 	 * @return the wrapper forms
 	 */
-	public static List<LispVal> generate(Set<String> userDefinedNames, Set<String> excludedNames) {
+	public static List<LispVal> generate(Set<String> userDefinedNames, Set<String> excludedNames,
+			boolean standardOutputBound) {
 		List<LispVal> wrappers = new ArrayList<>();
 		for (WrapperDef def : WRAPPER_DEFS) {
 			if (!userDefinedNames.contains(def.name) && !excludedNames.contains(def.name)) {
@@ -867,6 +870,9 @@ public final class BuiltinFunctionWrappers {
 				// has already sent to its dispatch.
 				if (LispNames.FORMAT.equals(def.name) && userDefinedNames.contains(LispNames.FORMAT_WRITE_INTERNAL)) {
 					chosen = formatThroughDestinationWrapper();
+				}
+				if (chosen == def && LispNames.FORMAT.equals(def.name) && !standardOutputBound) {
+					chosen = formatWrapper(LispNames.WRITE_STRING, LispNames.FRESH_LINE, false);
 				}
 				if (LispNames.MAP.equals(def.name) && excludedNames.contains(LispNames.CONCATENATE)) {
 					chosen = mapWrapper(false);
@@ -1116,7 +1122,7 @@ public final class BuiltinFunctionWrappers {
 		String writeString = rontolispInternal("%GRAY-WRITE-STRING-DISPATCH");
 		String freshLine = rontolispInternal("%GRAY-FRESH-LINE-DISPATCH");
 		table.put(LispNames.FORMAT,
-				new DispatchWrapper(List.of(writeString, freshLine), grayFormatWrapper(writeString, freshLine)));
+				new DispatchWrapper(List.of(writeString, freshLine), formatWrapper(writeString, freshLine, true)));
 		return java.util.Collections.unmodifiableMap(table);
 	}
 
@@ -2769,37 +2775,32 @@ public final class BuiltinFunctionWrappers {
 
 	// #'format wrapper (gated by REFERENCE_GATED_FUNCTIONS): renders through the shared
 	// runtime control renderer, then dispatches on the destination -- nil returns the
-	// string, anything else (the t designator or a stream handle) gets one write-string
-	// call and nil.
-	private static WrapperDef formatWrapper() {
-		return formatWrapper(LispNames.WRITE_STRING, LispNames.FRESH_LINE, new LispSymbol("dest"));
-	}
-
-	// The Gray twin. The dispatch helpers read *standard-output*, which format's t is,
-	// where they are handed nil: their own t is *terminal-io*.
-	private static WrapperDef grayFormatWrapper(String writer, String freshLine) {
-		return formatWrapper(writer, freshLine,
-				callV(LispNames.IF, callV(LispNames.EQ_GENERAL, new LispSymbol("dest"), LispTrue.INSTANCE),
-						LispNil.INSTANCE, new LispSymbol("dest")));
-	}
-
-	// writer: the (writer string destination) call that writes the rendered text.
-	// freshLine: the (freshLine destination) call a ~& opening the control makes.
-	// stream: the destination the two are handed.
-	private static WrapperDef formatWrapper(String writer, String freshLine, LispVal stream) {
+	// string, a stream gets one write-string call and nil.
+	// writer: the (writer string stream) call that writes the rendered text.
+	// freshLine: the (freshLine stream) call a ~& opening the control makes.
+	// readsStandardOutput: whether a t destination is the value of *standard-output*, as
+	// it is of a call; the t of the two calls is *terminal-io*. Without it they are
+	// handed the t, the same stream in a program that gives the variable no global.
+	private static WrapperDef formatWrapper(String writer, String freshLine, boolean readsStandardOutput) {
+		LispSymbol dest = new LispSymbol("dest");
 		LispSymbol strVar = new LispSymbol("__fmt_str");
 		LispVal rendered = am.ik.rontolisp.macro.FormatRenderer.callTo(new LispSymbol("ctrl"), new LispSymbol("r"),
-				new LispSymbol("dest"));
+				dest);
 		LispVal bindings = listToCons(List.of((LispVal) listToCons(List.of(strVar, rendered))));
 		LispVal writeForm = listToCons(List.of(
 				new LispSymbol(LispNames.PROGN), listToCons(List.of(new LispSymbol(LispNames.IF),
-						call(LispNames.FMT_STARTS_FRESH, "ctrl"), callV(freshLine, stream), LispNil.INSTANCE)),
-				callV(writer, strVar, stream), LispNil.INSTANCE));
+						call(LispNames.FMT_STARTS_FRESH, "ctrl"), callV(freshLine, dest), LispNil.INSTANCE)),
+				callV(writer, strVar, dest), LispNil.INSTANCE));
 		LispVal ifForm = listToCons(
 				List.of(new LispSymbol(LispNames.IF), call(LispNames.NULL, "dest"), strVar, writeForm));
-		LispVal body = listToCons(List.of(new LispSymbol(LispNames.LET), bindings, ifForm));
-		return new WrapperDef(LispNames.FORMAT, List.of("dest", "ctrl", LispNames.LAMBDA_REST, "r"),
-				List.of(StreamOperandChecks.checkedFormatDestination(new LispSymbol("dest")), body));
+		List<LispVal> body = new ArrayList<>();
+		if (readsStandardOutput) {
+			body.add(callV(LispNames.IF, callV(LispNames.EQ_GENERAL, dest, LispTrue.INSTANCE),
+					callV(LispNames.SETQ, dest, StreamDesignators.standardOutput()), LispNil.INSTANCE));
+		}
+		body.add(StreamOperandChecks.checkedFormatDestination(dest));
+		body.add(listToCons(List.of(new LispSymbol(LispNames.LET), bindings, ifForm)));
+		return new WrapperDef(LispNames.FORMAT, List.of("dest", "ctrl", LispNames.LAMBDA_REST, "r"), body);
 	}
 
 	// #'format in a program that can hold a string with a fill pointer, where the prelude
@@ -3224,7 +3225,8 @@ public final class BuiltinFunctionWrappers {
 			// backend compilers)
 			signalDatum(LispNames.ERROR, LispNames.ERROR_RUNTIME),
 			signalDatum(LispNames.SIGNAL, LispNames.SIGNAL_RUNTIME),
-			signalDatum(LispNames.WARN, LispNames.WARN_RUNTIME), cerrorWrapper(), formatWrapper(), concatenateWrapper(),
+			signalDatum(LispNames.WARN, LispNames.WARN_RUNTIME), cerrorWrapper(),
+			formatWrapper(LispNames.WRITE_STRING, LispNames.FRESH_LINE, true), concatenateWrapper(),
 			// %seq-string: injected only when a concatenate 'string lowering needs it
 			// (gated on ConcatenateForms.needsSeqString, not on a #'name reference).
 			seqStringWrapper(),

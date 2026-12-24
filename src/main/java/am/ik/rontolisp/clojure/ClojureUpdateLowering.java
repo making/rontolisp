@@ -449,18 +449,17 @@ final class ClojureUpdateLowering {
 		// the walk no keys (an arm a program naming no java: operator sheds)
 		LispVal walked = ClojureLowerUtil.list(new LispSymbol(HOST_SELECT_KEYS), keys, whole, out);
 		// the entry keeps the map's own key, like the oracle's find
-		LispVal gather = ClojureLowerUtil
-			.list(ClojureLowerUtil.sym("dolist"), ClojureLowerUtil.list(List.of(one, walked)),
-					ClojureLowerUtil.list(ClojureLowerUtil.sym("let*"),
-							ClojureLowerUtil.list(List.of(
-									ClojureLowerUtil.list(held,
-											ClojureCollectionLowering.lookupKey(
-													ClojureCollectionLowering.storedKey(one, whole), src, false)),
-									ClojureLowerUtil.list(got,
-											ClojureLowerUtil.list(ClojureLowerUtil.sym("gethash"), held, src, miss)))),
-							ClojureLowerUtil.list(ClojureLowerUtil.sym("if"),
-									ClojureLowerUtil.list(ClojureLowerUtil.sym("eq"), got, miss),
-									ClojureLowering.NIL_CONST, keep)));
+		LispVal gather = ClojureLowerUtil.list(ClojureLowerUtil.sym("dolist"),
+				ClojureLowerUtil.list(List.of(one, walked)),
+				ClojureLowerUtil.list(ClojureLowerUtil.sym("let*"), ClojureLowerUtil.list(List.of(
+						ClojureLowerUtil.list(held,
+								ClojureCollectionLowering.lookupKey(ClojureCollectionLowering.storedKey(one, whole),
+										src, ClojureCollectionLowering.KeyKind.COMPUTED)),
+						ClojureLowerUtil.list(got,
+								ClojureLowerUtil.list(ClojureLowerUtil.sym("gethash"), held, src, miss)))),
+						ClojureLowerUtil.list(ClojureLowerUtil.sym("if"),
+								ClojureLowerUtil.list(ClojureLowerUtil.sym("eq"), got, miss), ClojureLowering.NIL_CONST,
+								keep)));
 		// a record reads through its entry table and a sorted map through a table of its
 		// entries (an arm a program building no sorted collection sheds), each answering
 		// a plain map, like the oracle; anything opaque signals, like the oracle

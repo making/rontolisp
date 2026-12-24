@@ -1226,6 +1226,7 @@ type T` with the type the operator requires, as a catchable `type-error` answeri
 | Form | Report |
 | --- | --- |
 | `(car 5)`, `(first 5)` / `(cdr "s")`, `(rest 5)` | `CAR: ... 5 ... LIST` / `CDR: ...` |
+| `(getf 5 :a)`, `(getf '(:a . 1) :b)` / `(getf '(:a . 1) :a)` | `CDR: ... LIST` / `CAR: ...` ([getf-runtime.md](getf-runtime.md)) |
 | `(nth nil l)`, `(nthcdr 1.5 l)` | `NTHCDR: ... INTEGER` |
 | `(aref v nil)`, `(svref v nil)` | `AREF: ... INTEGER` |
 | `(setf (aref v nil) x)`, `(setf (aref #d(1.0) 0) "x")` | `(SETF AREF): ... INTEGER` / `... REAL` |
@@ -2208,7 +2209,9 @@ VALUE compiled. Pinned by ci-spec `wrong-arity-funcall-signals-program-error` an
   - **NOT the front end (`CompileFrontend.expand`)**: built-in macros are still unexpanded there, so a
     walker would have to know that `(let ((nth 5)) ...)`'s binding or a `case` key list is no call (~240
     such conses in the repo's Lisp sources). The backends' own dispatch already knows.
-  - The SHAPE is the catalog wrapper's lambda list, the operator's standard one (keywords unbounded).
+  - The SHAPE is the catalog wrapper's lambda list, the operator's standard one (keywords unbounded). A
+    car/cdr composition has no wrapper: `buildShapes` gives each of the standard ones one argument, and
+    the message names `Function` (`Function expects 1 argument, got 2`), as its function value's does.
   - A name the program defines itself keeps its own call path (`ctx.userDefunNames`; a `LispLambda`
     global in the interpreter), except a NATIVE built-in's library defun (below).
 - **A DIRECT call of a program's own function**. **Invariant: `(f args...)` with `f` a compiled defun,

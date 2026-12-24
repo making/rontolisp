@@ -54,7 +54,6 @@ public final class AnsiChapterRunner {
 		PrintStream out = new PrintStream(System.out, true, StandardCharsets.UTF_8);
 		PrintStream report = out;
 		LispEvaluator evaluator = new LispEvaluator(out);
-		evaluator.setLoadBaseDir(suite.toAbsolutePath().toString());
 		for (LispVal form : LispReader.readAllFromString(Files.readString(shim), Features.INTERPRETER,
 				shim.toString())) {
 			evaluator.eval(form);
@@ -65,9 +64,7 @@ public final class AnsiChapterRunner {
 			report.println("%%%FILE " + rel);
 			for (String text : TopLevelSplitter.split(source)) {
 				int idx = index++;
-				if (skips.contains(idx) || text.regionMatches(true, 0, "(in-package", 0, 11)) {
-					// in-package would move the shim's own names out of reach: the driver
-					// keeps every form in one package instead.
+				if (skips.contains(idx) || SuiteLayout.isLoad(text)) {
 					continue;
 				}
 				report.println("%%%AT " + idx);
@@ -114,9 +111,7 @@ public final class AnsiChapterRunner {
 
 	/**
 	 * The test name of a top-level {@code (deftest name form expected...)} form, or
-	 * {@code null} when {@code form} is not a {@code deftest} call. Mirrors
-	 * {@code rt-shim.lisp}'s {@code %ansi-test-name}: a name may itself carry properties
-	 * as {@code (name :notes ...)}, in which case only the {@code car} is the name.
+	 * {@code null} when {@code form} is not a {@code deftest} call.
 	 */
 	static @Nullable String deftestName(LispVal form) {
 		if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol head)
@@ -127,9 +122,7 @@ public final class AnsiChapterRunner {
 		if (parts.size() < 2) {
 			return null;
 		}
-		LispVal nameArg = parts.get(1);
-		LispVal name = nameArg instanceof LispCons nameCons ? nameCons.car() : nameArg;
-		return name.display();
+		return parts.get(1).display();
 	}
 
 	private static String oneLine(Throwable t) {
@@ -162,11 +155,28 @@ public final class AnsiChapterRunner {
 			}
 			List<String> existing = new ArrayList<>();
 			for (String rel : files) {
-				if (Files.exists(suite.resolve(rel))) {
-					existing.add(rel);
+				Path file = suite.resolve(rel);
+				if (!Files.exists(file)) {
+					continue;
 				}
+				for (String name : matches(Files.readString(file, StandardCharsets.UTF_8), "(compile-and-load")) {
+					String own = rel.substring(0, rel.lastIndexOf('/') + 1) + name;
+					if (!existing.contains(own) && Files.exists(suite.resolve(own))) {
+						existing.add(own);
+					}
+				}
+				existing.add(rel);
 			}
 			return existing;
+		}
+
+		/**
+		 * Whether a top-level form is a file's own {@code compile-and-load} of the
+		 * auxiliary file it needs, a path relative to the file: {@link #chapterFiles}
+		 * lists that file ahead of it, once, so a driver skips the form.
+		 */
+		static boolean isLoad(String form) {
+			return form.contains("(compile-and-load");
 		}
 
 		/**

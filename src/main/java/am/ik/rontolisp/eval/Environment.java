@@ -5286,12 +5286,17 @@ public final class Environment implements Scope {
 			LispVal cur = args.get(0);
 			LispVal key = args.get(1);
 			// Walk the property list two cells at a time, returning the value after the
-			// first key eql to the indicator.
-			while (cur instanceof LispCons cell && cell.cdr() instanceof LispCons valueCell) {
+			// first key eql to the indicator. The list is read as the compiled loop reads
+			// it, by car and cdr alone (LispMacroExpander.expandGetf): a value missing at
+			// its end is nil, and a tail that is no list is their type-error.
+			while (requireListArgument(LispNames.CDR, cur) instanceof LispCons cell) {
+				LispVal rest = cell.cdr();
 				if (isEq(key, cell.car())) {
-					return valueCell.car();
+					return requireListArgument(LispNames.CAR, rest) instanceof LispCons value ? value.car()
+							: LispNil.INSTANCE;
 				}
-				cur = valueCell.cdr();
+				cur = requireListArgument(LispNames.CDR, rest) instanceof LispCons value ? value.cdr()
+						: LispNil.INSTANCE;
 			}
 			// Absent: the optional default, nil when it was not supplied.
 			return (args.size() == 3) ? args.get(2) : LispNil.INSTANCE;
@@ -10286,13 +10291,9 @@ public final class Environment implements Scope {
 				// eq, as remf's first key is compared: a fresh string or instance and a
 				// host object by identity.
 				if (isEqStrict(nextKeyCell.car(), indicator)) {
-					LispVal rest = nextKeyCell.cdr();
-					if (rest instanceof LispCons restCons) {
-						valueCell.setCdr(restCons.cdr());
-					}
-					else {
-						valueCell.setCdr(LispNil.INSTANCE);
-					}
+					// (cddr next-key-cell): nil where the value is missing
+					valueCell.setCdr(requireListArgument(LispNames.CDR, nextKeyCell.cdr()) instanceof LispCons value
+							? value.cdr() : LispNil.INSTANCE);
 					return LispTrue.INSTANCE;
 				}
 				current = nextKeyCell;

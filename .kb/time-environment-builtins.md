@@ -39,8 +39,8 @@
 - **Spelled `uiop:getenv` and ONLY that** — there is deliberately no `cl:getenv`.
   `LispNames.GETENV` / `LispNames.UIOP_GETENV` (`"UIOP/OS:GETENV"`); `PackageRegistry` exports
   from `uiop/os`, re-exports from `uiop`, keeps it OUT of `CL_FUNCTIONS`.
-- Preview 1: `_getenv` (`WasmGetenvRuntimeBuilder`) scans the WASI environ buffer behind a
-  FIXED 16 KiB window (`ENV_BUF_ADDR`) — a >16 KiB environment there is a live hazard.
+- Preview 1: `_getenv` (`WasmGetenvRuntimeBuilder`) fetches the whole environment above `HEAP_PTR`,
+  whatever its size, and scans it (`.kb/wasm-linear-memory-layout.md`).
 - `--component`: `environment.lisp` over wit-imported `wasi:cli/environment@0.3.0`
   (`eval/EnvironmentLibrary`). `WasmExprCompiler` does NOT dispatch the name in component
   mode, so a skipped splice is a COMPILE error, not a runtime undefined function. The WASI 0.3
@@ -52,10 +52,9 @@
   (with `%host-getenv`, over `setEnvironmentVariables`, default `System.getenv()`); JVM: an
   `_environ` helper over `System.getenv()` (`JvmEnvironRuntimeBuilder`, gated on the name);
   Preview 1: **`_getenv` called with a nil name**, an extra arm built only for a program naming
-  the primitive (`WasmGetenvRuntimeBuilder.build(..., listing, ...)`), so no new function slot
+  the primitive (`WasmGetenvRuntimeBuilder.build(listing, ...)`), so no new function slot
   and every other module keeps its bytes; `--component`: the `environment.lisp` defun over
-  `get-environment`, spliced per NAME. `--no-wasi`: the stub environ answers empty. The 16 KiB
-  window above applies to the listing too.
+  `get-environment`, spliced per NAME. `--no-wasi`: `_getenv` is nil, for a name and the listing.
 - `%host-argv` rides the same seam: `uiop/image`'s command-line family is one
   `uiop-image.lisp` definition over `LispNames.HOST_ARGV`. Preview 1 uses an `_argv` helper
   over `args_sizes_get`/`args_get` as APPENDED user imports (no preview1 slot moves).
