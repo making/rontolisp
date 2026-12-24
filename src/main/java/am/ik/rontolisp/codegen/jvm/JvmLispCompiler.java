@@ -537,8 +537,8 @@ public final class JvmLispCompiler implements LispCompiler {
 	 * {@code _lookup}.
 	 */
 	private static final Set<String> EVAL_METHOD_NAMES = Set.of("_eval", "_store", "_envLookup", "_lookup",
-			JvmFunctionNamespace.SET_NAME, JvmFunctionNamespace.RESTORE_NAME, JvmFunctionNamespace.VALUE_NAME,
-			JvmFunctionNamespace.PUBLISH_NAME);
+			JvmEvalRuntimeBuilder.OWN_SPELLING_NAME, JvmFunctionNamespace.SET_NAME, JvmFunctionNamespace.RESTORE_NAME,
+			JvmFunctionNamespace.VALUE_NAME, JvmFunctionNamespace.PUBLISH_NAME);
 
 	/**
 	 * The apply tier's gate: {@code _apply} and the spread dispatcher, without the
@@ -2515,18 +2515,18 @@ public final class JvmLispCompiler implements LispCompiler {
 						|| LispMacroExpander.programUsesSubseq(seqOpHelpers))) {
 			inject(LispMacroExpander.subseqRuntimeWrapper(), defuns, injectedForms, specialVars);
 		}
-		// The shared sequence-conversion trio, beside the subseq helper for the same
+		// The shared sequence conversions, beside the subseq helper for the same
 		// reason (most conversion sites live in the wrapper bodies just added). Gated on
-		// the array runtime the same way: the trio's vector arms name aref/%aset/
+		// the array runtime the same way: their vector arms name aref/%aset/
 		// make-array, so injecting it into an array-free program would pull the array
 		// runtime into a class with no use for it. When the gate is off the compilers'
 		// coerce case inlines the (vector-arm-free) dispatch as before, so nothing calls
-		// the missing trio (.kb/seq-conversion-runtime.md).
+		// a missing one (.kb/seq-conversion-runtime.md).
 		if (!userDefinedNames.contains(LispNames.SEQ_TO_LIST)
 				&& (programUsesAnyArrayOp(program) || forcedGroups.contains(GROUP_ARRAYS))
 				&& (LispMacroExpander.programUsesSeqConversion(program)
 						|| LispMacroExpander.programUsesSeqConversion(wrappers))) {
-			for (LispVal helper : LispMacroExpander.seqConversionWrappers()) {
+			for (LispVal helper : LispMacroExpander.seqConversionWrappers(false)) {
 				inject(helper, defuns, injectedForms, specialVars);
 			}
 		}
@@ -4152,6 +4152,8 @@ public final class JvmLispCompiler implements LispCompiler {
 		MethodCode envLookupCode = new MethodCode();
 		List<MethodCode> lookupSegments = List.of();
 		List<Utf8Entry> lookupSegmentNames = new ArrayList<>();
+		@Nullable MethodRefEntry ownSpellingRef = null;
+		@Nullable MethodCode ownSpellingCode = null;
 		// _lookup (the name-to-funcId registry) is needed by the eval runtime AND by
 		// the indirect-call dispatchers: a funcall whose designator is a SYMBOL at run
 		// time (cl-postgres passes 'list-row-reader through exec-query) resolves
@@ -4316,11 +4318,25 @@ public final class JvmLispCompiler implements LispCompiler {
 				applyEntryCode = JvmEvalRuntimeBuilder.buildApplyEntry(ec);
 			}
 			lookupSegments = JvmEvalRuntimeBuilder.buildLookupSegments(ec, thisClass, registryFuncIds,
-					runTimeDispatchers, this.dynamic || nameResolvable || symbolBuilders, spelledLiterals,
+					runTimeDispatchers,
 					linkedClass ? cp.methodRef(linked != null ? cp.classEntry(linked.host()) : thisClass,
 							JvmLinkage.FOREIGN_LOOKUP, JvmLinkage.FOREIGN_LOOKUP_DESC) : null);
 			for (int g = 1; g < lookupSegments.size(); g++) {
 				lookupSegmentNames.add(cp.utf8Entry("_lookup$" + g));
+			}
+			// An internal function's name a run-time intern may be handed with one colon:
+			// this class's registry answers one, or another class's may.
+			boolean setfNamesBuilt = functions.containsKey(LispNames.FUNCTION_NAME_INTERNAL);
+			boolean namesInternals = (this.dynamic || nameResolvable || symbolBuilders)
+					&& (linkedClass || functions.entrySet()
+						.stream()
+						.anyMatch(e -> registryFuncIds.contains(e.getValue().funcId()) && DesignatorSpellings
+							.internalName(e.getKey(), spelledLiterals, symbolBuilders, setfNamesBuilt)));
+			if (namesInternals || mainCtx.sharedHelpers.containsKey(JvmEvalRuntimeBuilder.OWN_SPELLING_NAME)) {
+				ownSpellingRef = cp.methodRef(thisClass, JvmEvalRuntimeBuilder.OWN_SPELLING_NAME,
+						JvmEvalRuntimeBuilder.OWN_SPELLING_DESC);
+				ownSpellingCode = JvmEvalRuntimeBuilder.buildOwnSpelling(ec);
+				JvmSymbolApiCompiler.internOwnSpellings(mainCtx, ownSpellingRef);
 			}
 		}
 
@@ -4460,6 +4476,7 @@ public final class JvmLispCompiler implements LispCompiler {
 										readBaseLocal == null ? null : Objects.requireNonNull(dynVarRuntime).dget()),
 						readHome == null ? null
 								: new JvmReadRuntimeBuilder.ReadHome(readHome.methodref(), readHome.bounceVisible()),
+						readHome == null ? ownSpellingRef : null,
 						functions.containsKey(LispNames.READ_GUARDED_INTERNAL),
 						functions.containsKey(LispNames.RD_EVALUATE_INTERNAL), usesComplex)
 				.methods();
@@ -5104,6 +5121,7 @@ public final class JvmLispCompiler implements LispCompiler {
 		final MethodCode storeBody = storeCode;
 		final MethodCode envLookupBody = envLookupCode;
 		final List<MethodCode> lookupBodies = lookupSegments;
+		final @Nullable MethodCode ownSpellingBody = ownSpellingCode;
 
 		// A program that names or binds a standard stream variable (the variable is in
 		// globals only then) seeds its global default from StreamDesignators' table -- a
@@ -6402,6 +6420,11 @@ public final class JvmLispCompiler implements LispCompiler {
 			definition.addMethod(AccessFlag.ACC_PRIVATE | AccessFlag.ACC_STATIC, segName, lookupDesc,
 					lookupBodies.get(g));
 		}
+		if (ownSpellingBody != null) {
+			definition.addMethod(AccessFlag.ACC_PRIVATE | AccessFlag.ACC_STATIC,
+					cp.utf8Entry(JvmEvalRuntimeBuilder.OWN_SPELLING_NAME),
+					cp.utf8Entry(JvmEvalRuntimeBuilder.OWN_SPELLING_DESC), ownSpellingBody);
+		}
 		if (usesApplyRuntime) {
 			definition.addMethod(AccessFlag.ACC_PRIVATE | AccessFlag.ACC_STATIC, applyName, evalDesc, applyEntryBody);
 			definition.addMethod(AccessFlag.ACC_PRIVATE | AccessFlag.ACC_STATIC, applyRawName, applyRawDesc, applyBody);
@@ -6420,16 +6443,7 @@ public final class JvmLispCompiler implements LispCompiler {
 			definition.addMethod(AccessFlag.ACC_PRIVATE | AccessFlag.ACC_STATIC,
 					cp.utf8Entry(JvmFunctionNamespace.VALUE_NAME), cp.utf8Entry(JvmFunctionNamespace.VALUE_DESC),
 					JvmFunctionNamespace.valueBody(cp, thisClass));
-			Map<String, FieldRefEntry> publishRows = new LinkedHashMap<>(namespaceCells);
-			namespaceCells.forEach((name, cell) -> {
-				// A symbol built at run time spells an internal name with one colon, as
-				// _lookup's alias row answers it.
-				int q = name.indexOf("::");
-				if (q > 0) {
-					publishRows.putIfAbsent(name.substring(0, q) + name.substring(q + 1), cell);
-				}
-			});
-			List<MethodCode> publishSegments = JvmFunctionNamespace.publishSegments(cp, thisClass, publishRows);
+			List<MethodCode> publishSegments = JvmFunctionNamespace.publishSegments(cp, thisClass, namespaceCells);
 			for (int s = 0; s < publishSegments.size(); s++) {
 				definition.addMethod(AccessFlag.ACC_PRIVATE | AccessFlag.ACC_STATIC,
 						cp.utf8Entry(JvmFunctionNamespace.publishSegmentName(s)),
@@ -7249,7 +7263,7 @@ public final class JvmLispCompiler implements LispCompiler {
 					continue;
 				}
 				// Every spelling a runtime designator can carry for the name --
-				// canonical, the alias row's, the bare member, and (only with a symbol
+				// canonical, its one-colon one, the bare member, and (only with a symbol
 				// BUILDER present) the framed string literal and the two package-less
 				// symbol spellings. The list is shared with the WASM twin
 				// (compiler.DesignatorSpellings) so the two cannot drift.

@@ -2340,22 +2340,47 @@ class RontoLispCliTest {
 			.contains("#\\U+DC00");
 		// The dump is Common Lisp the CLI reads back: same output as running the source.
 		assertThat(runCli("", "-e", dump)).isEqualTo(ran);
-		// The boundary of that promise: a program a runtime splice reached
-		// (rename-package
-		// pulls the package prelude in) dumps the splice's defuns, which read state only
-		// the compile backends inject (%BAKED-PACKAGES%), so the interpreter re-run of
-		// that dump fails. Documented in doc/en/compiling/ir-dump.md; a change that
-		// closes the gap updates the claim there.
+		// A spliced library's definition of a function the interpreter answers itself is
+		// the compiled backends' alone, and prints behind #-rontolisp-interpreter: the
+		// interpreter reading the dump keeps its own make-package and rename-package
+		// (natives over its package registry; the spliced ones read %BAKED-PACKAGES%,
+		// which only a compile injects), its %do-symbols-list under find-all-symbols,
+		// its equalp -- and its class-name, the function a method of the program is
+		// defined on, whose marker no interpreter reads. The dump runs there as the
+		// source does. Documented in doc/en/compiling/ir-dump.md.
 		String splicing = """
 				(make-package "A98Q" :use '("COMMON-LISP"))
 				(rename-package "A98Q" "A98R")
 				(print (package-name (find-package "A98R")))
+				(print (find-all-symbols "CADDR"))
+				(print (equalp "a" "A"))
+				(defclass a99c () ())
+				(defmethod class-name ((c a99c)) :mine)
+				(print (list (class-name (make-instance 'a99c)) (class-name (find-class 'a99c))))
 				""";
 		String splicingRan = runCli("", "-e", splicing);
-		assertThat(splicingRan).contains("\"A98R\"");
+		assertThat(splicingRan).contains("\"A98R\"").contains("(CADDR)").contains("(:MINE A99C)");
 		String splicingDump = runCli("", "-e", splicing, "--dump-ir");
-		assertThat(splicingDump).contains("(DEFUN CL::%BAKED-PACKAGE-FIND ");
-		assertThatThrownBy(() -> runCli("", "-e", splicingDump)).hasMessageContaining("%BAKED-PACKAGES% is unbound");
+		assertThat(splicingDump).contains("(DEFUN CL::%BAKED-PACKAGE-FIND ")
+			.contains("(DEFUN PACKAGE-NAME ")
+			.doesNotContain("#-rontolisp-interpreter (DEFUN CL::%BAKED-PACKAGE-FIND ")
+			.doesNotContain("#-rontolisp-interpreter (DEFUN PACKAGE-NAME ")
+			.contains("\n#-rontolisp-interpreter (DEFUN MAKE-PACKAGE ")
+			.contains("\n#-rontolisp-interpreter (DEFUN RENAME-PACKAGE ")
+			.contains("\n#-rontolisp-interpreter (DEFUN CL::%DO-SYMBOLS-LIST ")
+			.contains("#-rontolisp-interpreter (DEFUN EQUALP ")
+			.contains(
+					"\n#-rontolisp-interpreter (%PRELUDE-DEFUN 'CLASS-NAME)\n#-rontolisp-interpreter (DEFUN CLASS-NAME ");
+		assertThat(runCli("", "-e", splicingDump)).isEqualTo(splicingRan);
+		// A compile reads the guarded definitions: its dump holds them again.
+		assertThat(runCli("", "-e", splicingDump, "--dump-ir")).contains("(DEFUN MAKE-PACKAGE ")
+			.contains("(%PRELUDE-DEFUN 'CLASS-NAME)");
+		// The program's own definition of such a name is the program's on every path:
+		// nothing spliced one, so nothing is guarded.
+		String own = "(defun make-package (name) (list :mine name))\n(print (make-package 1))\n";
+		String ownDump = runCli("", "-e", own, "--dump-ir");
+		assertThat(ownDump).doesNotContain("#-");
+		assertThat(runCli("", "-e", ownDump)).isEqualTo(runCli("", "-e", own)).contains("(:MINE 1)");
 	}
 
 	@Test
@@ -2437,19 +2462,30 @@ class RontoLispCliTest {
 		// to be named after a built-in macro is not a call either. And a call the
 		// context-free pass does not lower -- stable-sort, expanded by the interpreter
 		// beyond LispMacroExpander's dispatch (the SpecialVarCollector try/catch stance:
-		// never throw, leave the form for the consumer) -- dumps as it stands. All
-		// round-trip.
+		// never throw, leave the form for the consumer) -- dumps as it stands. So does a
+		// write of a slot-value place, by setf, a modify macro, a with-slots body or a
+		// symbol macro: the pass knows no class, and lowered there the write was the
+		// one of a slot no class declares. All round-trip.
 		String program = """
 				(defun elapsed (time) (- time 1))
 				(print (elapsed 3))
 				(macrolet ((when (c b) `(progn ,b ,b)))
 				  (when t (print 7)))
 				(print (stable-sort (list 2 1) #'<))
+				(defclass a99s () ((a :initform 1) (l :initform nil)))
+				(let ((o (make-instance 'a99s)))
+				  (setf (slot-value o 'a) 2)
+				  (incf (slot-value o 'a) 3)
+				  (push 7 (slot-value o 'l))
+				  (with-slots (a l) o (setf a (+ a 1)) (push 8 l))
+				  (symbol-macrolet ((s (slot-value o 'a))) (setf s (+ s 10)))
+				  (print (list (slot-value o 'a) (slot-value o 'l) (pop (slot-value o 'l)))))
 				""";
 		String ran = runCli("", "-e", program);
 		String dump = runCli("", "-e", program, "--dump-ir");
-		assertThat(runCli("", "-e", dump)).isEqualTo(ran).endsWith("7\n7\n(1 2)\n");
+		assertThat(runCli("", "-e", dump)).isEqualTo(ran).endsWith("7\n7\n(1 2)\n(16 (8 7) 8)\n");
 		assertThat(dump).contains("(PROGN (PRINT 7) (PRINT 7))").contains("STABLE-SORT");
+		assertThat(dump).contains("(SETF (SLOT-VALUE O 'A) 2)").doesNotContain("is missing");
 		// An argument is an ELEMENT, never a form: the parameter named after the time
 		// macro stays the variable, not a time call in the head position of the argument
 		// list.

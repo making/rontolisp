@@ -113,6 +113,9 @@ final class WasmArrayCompiler {
 			WasmExprCompiler.compileExpr(charContentsLowering, ctx);
 			return;
 		}
+		if (compilePackedLiteralContents(args, ctx)) {
+			return;
+		}
 		LispVal contentsLowering = am.ik.rontolisp.macro.LispMacroExpander.lowerInitialContentsMakeArray(cons);
 		if (contentsLowering != null) {
 			// :initial-contents lowers to the allocation plus an element-wise fill.
@@ -348,6 +351,64 @@ final class WasmArrayCompiler {
 			}
 		}
 		callFixed(ctx, WasmLispCompiler.FUNC_BULK_BASE + WasmBulkRuntimeBuilder.VEC_OF);
+	}
+
+	/** The most elements {@link #compilePackedLiteralContents} writes in line. */
+	private static final int MAX_LITERAL_CONTENTS = 64;
+
+	/**
+	 * Compiles {@code (make-array n :element-type '(unsigned-byte w) :initial-contents
+	 * (list e...))} -- or a quoted list -- of a literal {@code n} whose {@code n}
+	 * contents are integer literals the width holds: the packed vector in one
+	 * {@code array.new_fixed} over its constants. The lowering it stands in for makes the
+	 * list, a box for each element past the fixnum range, and stores them one generic
+	 * access at a time; a {@code (:type (vector (unsigned-byte w)))} struct's constructor
+	 * over literal defaults is this form (ironclad's digest registers, made again for
+	 * every copy of a digest).
+	 * @param args the make-array form's parts
+	 * @param ctx the compile context
+	 * @return whether the form was compiled
+	 */
+	private static boolean compilePackedLiteralContents(List<LispVal> args, WasmLispCompiler.Ctx ctx) {
+		if (args.size() != 6 || !(args.get(1) instanceof LispInteger count) || count.value() < 0
+				|| count.value() > MAX_LITERAL_CONTENTS) {
+			return false;
+		}
+		LispVal contents = findKeywordValue(args, LispNames.INITIAL_CONTENTS_KEYWORD);
+		LispVal declared = findKeywordValue(args, LispNames.ELEMENT_TYPE_KEYWORD);
+		if (contents == null || declared == null || !(contents instanceof LispCons list) || !list.isProperList()
+				|| !(list.car() instanceof LispSymbol head)) {
+			return false;
+		}
+		int width = packedIntElementWidth(
+				am.ik.rontolisp.macro.LispMacroExpander.resolveElementTypeAlias(declared, ctx.closRegistry));
+		List<LispVal> elements;
+		if (LispNames.LIST.equals(head.name())) {
+			elements = list.toList().subList(1, list.toList().size());
+		}
+		else if (LispNames.isQuote(head.name()) && list.toList().size() == 2
+				&& list.toList().get(1) instanceof LispCons quoted && quoted.isProperList()) {
+			elements = quoted.toList();
+		}
+		else {
+			return false;
+		}
+		if (width == 0 || elements.size() != count.value()) {
+			return false;
+		}
+		for (LispVal element : elements) {
+			if (!(element instanceof LispInteger value) || value.value() < 0 || value.value() >> width != 0) {
+				return false;
+			}
+		}
+		for (LispVal element : elements) {
+			// the element's bits: a packed element is read back unsigned
+			i32Const(ctx, (int) ((LispInteger) element).value());
+		}
+		ctx.writer.write(Instruction.GC_PREFIX, Instruction.ARRAY_NEW_FIXED);
+		ctx.writer.writeUnsignedLeb128(intArrType(width));
+		ctx.writer.writeUnsignedLeb128(elements.size());
+		return true;
 	}
 
 	private static boolean isLambda(LispVal form) {
@@ -1517,20 +1578,30 @@ final class WasmArrayCompiler {
 	 * non-string array kind, rewritten to the {@code (%aset var idx value)} the setf
 	 * expansion would reach -- minus the {@code stringp}/{@code schar-set} branch the
 	 * expansion wraps around a variable place (a string is a rank-1 character array, but
-	 * a value of this kind cannot be one). Null for every other shape, which keeps the
-	 * ordinary expansion.
+	 * a value of this kind cannot be one). A {@code (:type (vector ...))} struct
+	 * accessor's place is the element it names
+	 * ({@link LispMacroExpander#typedVectorSlotPlace}). Null for every other shape, which
+	 * keeps the ordinary expansion.
+	 *
+	 * <p>
+	 * The branch costs more than its test where the value is a long raw chain: each arm
+	 * is the value's first use and neither dominates what follows, so the engine computes
+	 * the chain in both and again after them ({@code .kb/wasm-int-fusion.md}, "A value
+	 * first used in two arms").
 	 */
 	static @Nullable LispCons nonStringArefStore(LispCons setfCons, WasmLispCompiler.Ctx ctx) {
 		if (!setfCons.isProperList()) {
 			return null;
 		}
 		List<LispVal> parts = setfCons.toList();
-		if (parts.size() != 3 || !(parts.get(1) instanceof LispCons place) || !place.isProperList()
-				|| !(place.car() instanceof LispSymbol head)) {
+		if (parts.size() != 3 || !(parts.get(1) instanceof LispCons written) || !written.isProperList()
+				|| !(written.car() instanceof LispSymbol head)) {
 			return null;
 		}
 		String op = localName(head.name());
-		if (!LispNames.AREF.equals(op) && !LispNames.SVREF.equals(op)) {
+		LispCons place = LispNames.AREF.equals(op) || LispNames.SVREF.equals(op) ? written
+				: LispMacroExpander.typedVectorSlotPlace(written, ctx.structAccessors);
+		if (place == null) {
 			return null;
 		}
 		List<LispVal> placeParts = place.toList();
