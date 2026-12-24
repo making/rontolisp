@@ -79,6 +79,7 @@ import am.ik.rontolisp.compiler.ConcatenateForms;
 import am.ik.rontolisp.compiler.WitExportDirective;
 import am.ik.rontolisp.compiler.WitImportDirective;
 import am.ik.rontolisp.compiler.WitSource;
+import am.ik.rontolisp.compiler.OperandArgumentChecks;
 import am.ik.rontolisp.compiler.OperandTypes;
 import am.ik.rontolisp.clojure.Clojure;
 import am.ik.rontolisp.clojure.ClojureRunTime;
@@ -12384,7 +12385,11 @@ public final class LispEvaluator {
 									next = builtinMacroExpansion(cons, LispMacroExpander::expandWithOutputToString);
 									break dispatch;
 								case LispNames.WITH_INPUT_FROM_STRING:
-									next = builtinMacroExpansion(cons, LispMacroExpander::expandWithInputFromString);
+									next = builtinMacroExpansion(cons, form -> {
+										LispVal checked = OperandArgumentChecks.checkedInputString(form);
+										return checked != form ? checked
+												: LispMacroExpander.expandWithInputFromString(form);
+									});
 									break dispatch;
 								case LispNames.PUSHNEW:
 									next = modifyMacroExpansion(cons, LispMacroExpander::expandPushnew);
