@@ -152,6 +152,13 @@ final class WasmExprCompiler {
 		if (ctx.asyncResume == null && expr instanceof LispCons cons && cons.isProperList()
 				&& cons.car() instanceof LispSymbol sym) {
 			if (LispNames.SETF.equals(sym.name())) {
+				LispVal pairs = LispMacroExpander.setfPairs(cons);
+				if (pairs != null) {
+					// Each pair as a setf of its own, so the store below is asked of
+					// every one.
+					compileForEffect(pairs, ctx);
+					return;
+				}
 				LispCons knownArrayStore = WasmArrayCompiler.nonStringArefStore(cons, ctx);
 				if (knownArrayStore != null) {
 					// A variable place whose array kind is pinned down cannot be a
@@ -169,6 +176,14 @@ final class WasmExprCompiler {
 			}
 			if (LispNames.SETQ.equals(sym.name())) {
 				WasmSetqCompiler.compileForEffect(cons, ctx);
+				return;
+			}
+			if (LispNames.INCF.equals(sym.name()) || LispNames.DECF.equals(sym.name())) {
+				// The setf it expands to, as a statement too: a loop's (incf i) stores
+				// and stops, where the expansion compiled as a value boxed the sum to
+				// drop it.
+				compileForEffect(LispNames.INCF.equals(sym.name()) ? LispMacroExpander.expandIncf(cons)
+						: LispMacroExpander.expandDecf(cons), ctx);
 				return;
 			}
 			// Statement position propagates through the sequencing forms, so a
@@ -1471,8 +1486,9 @@ final class WasmExprCompiler {
 			// The printer's accessibility question (CLHS 22.1.3.3.1), answered from
 			// the
 			// table baked in at compile time (.kb/pretty-printer.md).
-			case LispNames.SYMBOL_PRINT_BARE_P_INTERNAL ->
-				compileExpansion(LispMacroExpander.expandSymbolPrintBareP(cons, ctx.symbolPrintTable), ctx, tail);
+			case LispNames.SYMBOL_PRINT_BARE_P_INTERNAL -> compileExpansion(
+					LispMacroExpander.expandSymbolPrintBareP(cons, ctx.symbolPrintTable, ctx.functions::containsKey),
+					ctx, tail);
 			case LispNames.HOME_SPELLING_INTERNAL -> compileExpansion(((LispCons) cons.cdr()).car(), ctx, tail);
 			case LispNames.SYMBOL_PRINT_PREFIX_INTERNAL -> compileExpansion(
 					LispMacroExpander.expandSymbolPrintPrefix(cons, ctx.symbolPrintTable, ctx.functions::containsKey),
@@ -2464,8 +2480,12 @@ final class WasmExprCompiler {
 			case LispNames.RPLACA -> WasmRplacaCompiler.compile(cons, ctx);
 			case LispNames.RPLACD -> WasmRplacdCompiler.compile(cons, ctx);
 			case LispNames.SETF -> {
-				LispCons knownArrayStore = WasmArrayCompiler.nonStringArefStore(cons, ctx);
-				if (knownArrayStore != null) {
+				LispVal pairs = LispMacroExpander.setfPairs(cons);
+				LispCons knownArrayStore = pairs != null ? null : WasmArrayCompiler.nonStringArefStore(cons, ctx);
+				if (pairs != null) {
+					compileExpansion(pairs, ctx, tail);
+				}
+				else if (knownArrayStore != null) {
 					// The variable place's pinned array kind makes the expansion's
 					// stringp/schar-set branch dead; the %aset answers the value as
 					// stored, which IS the setf value here.
@@ -2626,8 +2646,10 @@ final class WasmExprCompiler {
 			case LispNames.STRING_JOIN -> compileBulkCall(cons, 2, WasmBulkRuntimeBuilder.JOIN, ctx);
 			case LispNames.STRING_COUNT -> compileBulkCall(cons, 4, WasmBulkRuntimeBuilder.COUNT, ctx);
 			case LispNames.SORT_BY_KEYS -> compileBulkCall(cons, 4, WasmBulkRuntimeBuilder.SORT, ctx);
-			case LispNames.REVERSED_CHARS_TO_STRING_INTERNAL ->
+			case LispNames.REVERSED_CHARS_TO_STRING_INTERNAL -> {
+				WasmEmitHelper.requireCharvecPossible(ctx, "%reversed-chars-to-string");
 				compileBulkCall(cons, 1, WasmBulkRuntimeBuilder.REVERSED_CHARS_TO_STRING, ctx);
+			}
 			case LispNames.ARRAY_ROW_MAJOR_INDEX ->
 				compileExpansion(LispMacroExpander.expandArrayRowMajorIndex(cons), ctx, tail);
 			case LispNames.VECTOR -> WasmArrayCompiler.compileVector(cons, ctx);
@@ -2687,14 +2709,9 @@ final class WasmExprCompiler {
 					WasmExprCompiler.compileExpr(resolved, ctx);
 				}
 				else {
+					// (map 'string ...) answers what %reversed-chars-to-string built, a
+					// mutable string here: no wrap.
 					WasmExprCompiler.compileExpr(LispMacroExpander.expandMap(cons), ctx);
-					// (map 'string ...) builds a fresh string, so its result carries a
-					// writable identity. (coerce seq 'string) reaches this through the
-					// same form, and a STRING input passes through un-built and so
-					// un-wrapped -- which is exactly what identity wants.
-					if (MutableStringProducers.isMapToString(cons)) {
-						WasmEmitHelper.emitToMutStrCall(ctx);
-					}
 				}
 			}
 			case LispNames.MAPCAR -> WasmMapcarCompiler.compile(cons, ctx);
@@ -2830,7 +2847,7 @@ final class WasmExprCompiler {
 			case LispNames.ERROR -> compileSignalling(
 					LispMacroExpander.expandError(cons, ctx.closRegistry, false, ctx.restartMode), ctx, tail);
 			case LispNames.CERROR ->
-				compileSignalling(LispMacroExpander.expandCerror(cons, ctx.closRegistry, ctx.restartMode), ctx, tail);
+				compileSignalling(LispMacroExpander.expandCerror(cons, ctx.restartMode), ctx, tail);
 			case LispNames.ERROR_INTERNAL -> WasmErrorCompiler.compile(cons, ctx);
 			case LispNames.ERROR_COND_INTERNAL ->
 				// Outside EH mode the condition-carrying variant traps like %error (a

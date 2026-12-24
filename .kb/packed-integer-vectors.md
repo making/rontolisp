@@ -199,6 +199,17 @@ Machinery: [wasm-int-fusion.md](wasm-int-fusion.md).
   (`WasmIntFusionCompiler.tryCompileRaw`) and stores through `_iv_set`; in statement position
   (`WasmExprCompiler.compileForEffect`) the value is never materialized, so the hot-loop store
   allocates NOTHING.
+- **Literal contents are one allocation** (`WasmArrayCompiler.compilePackedLiteralContents`):
+  `(make-array n :element-type '(unsigned-byte w) :initial-contents (list e..))`, or a quoted
+  list, of a literal `n` up to 64 whose `n` contents are integer literals the width holds is
+  their `i32.const`s and one `array.new_fixed`. Anything else keeps the lowering: the list, a box
+  for each element past the fixnum range, a generic store an element. A `(:type (vector
+  (unsigned-byte w)))` struct's constructor over literal defaults is that form
+  ([defstruct.md](defstruct.md)): ironclad's `initial-sha256-regs`, called for every copy of a
+  digest, 742 -> 57 B and 4.7% of a PBKDF2 derivation (2026-12-24, wasmtime 51); 200,000
+  constructions 56.2 -> 27.4 M fuel, the start-up 16.8 M. Pinned by that budget in
+  `WasmLispCompilerIntegrationTest.fusedLocalFunctionsAndUnboxedLocalsMatchTheGenericPath` and
+  `testsupport/DeclaredIntegerProgram`'s `mix` (a literal past the fixnum range read back).
 - Fused-call defun inlining: a uniquely-defined fixed-arity defun whose single body expression
   is a closed integer-op tree over its parameters (whitelist
   `+ - * mod rem logand logior logxor lognot ash 1+ 1- ldb byte aref`;

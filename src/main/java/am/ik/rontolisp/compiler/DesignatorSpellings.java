@@ -7,6 +7,7 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 import am.ik.rontolisp.ClosRegistry;
+import am.ik.rontolisp.PackageRegistry;
 
 /**
  * The literal spellings a compiled program can hold that still RESOLVE a function name at
@@ -51,12 +52,13 @@ public final class DesignatorSpellings {
 	public static List<String> of(String name, boolean symbolBuilders) {
 		List<String> spellings = new ArrayList<>();
 		spellings.add(name);
-		// The registry's alias row spells an internal name with ONE colon, and a
-		// runtime-interned symbol carries that spelling, so an interned alias reaches
-		// the function just as its canonical name does.
+		// A run-time intern of an internal name spelled with ONE colon answers the
+		// function's own name (internalName), so that spelling reaches the function just
+		// as its canonical name does.
 		int q = name.indexOf("::");
-		if (q > 0) {
-			spellings.add(name.substring(0, q) + name.substring(q + 1));
+		String oneColon = q > 0 ? name.substring(0, q) + name.substring(q + 1) : null;
+		if (oneColon != null) {
+			spellings.add(oneColon);
 		}
 		// (intern "EX-FN" :pkg) spells only the MEMBER name at compile time; the run
 		// time assembles the qualified one.
@@ -68,6 +70,9 @@ public final class DesignatorSpellings {
 		if (symbolBuilders) {
 			// (intern "RUN" pkg) -- clack's handler discovery -- spells "RUN" framed.
 			spellings.add("\"" + name + "\"");
+			if (oneColon != null) {
+				spellings.add("\"" + oneColon + "\"");
+			}
 			spellings.add("\"" + member + "\"");
 			// (uiop:symbol-call :pkg :member) spells both halves as keywords; the
 			// uninterned #:member is the same designator in the spelling a .asd-style
@@ -93,6 +98,42 @@ public final class DesignatorSpellings {
 			spellings.addAll(of(place, symbolBuilders));
 		}
 		return spellings;
+	}
+
+	/**
+	 * Whether a run-time {@code intern} has to answer {@code name} for its one-colon
+	 * spelling: {@code name} is an internal function's, {@code PKG::NAME}, which a
+	 * builder that does not know what the package exports spells {@code PKG:NAME}. The
+	 * symbol API and the function registry then hold the one spelling. A {@code %} name
+	 * of a pre-seeded package is the implementation's own, which only a program spelling
+	 * it asks for.
+	 * @param name the canonical name of a function the registry answers
+	 * @param spelledLiterals the spellings Pass 2 emitted as runtime values
+	 * @param symbolBuilders whether the program contains a symbol builder
+	 * @param setfNamesBuilt whether the program maps a {@code (setf place)} list built at
+	 * run time onto its function
+	 * @return whether the module's {@code intern} looks past the one colon for it
+	 */
+	public static boolean internalName(String name, Set<String> spelledLiterals, boolean symbolBuilders,
+			boolean setfNamesBuilt) {
+		String place = ClosRegistry.setfPlaceOfFunctionName(name);
+		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(place != null ? place : name);
+		return qn != null && qn.internal()
+				&& (!qn.member().startsWith("%") || !PackageRegistry.isBuiltinPackageName(qn.pkg())
+						|| anySpelled(name, spelledLiterals, symbolBuilders, setfNamesBuilt));
+	}
+
+	/**
+	 * Whether {@code name} is the function of a {@code (setf place)} whose place is an
+	 * internal name: a list built at run time may hold that place with one colon.
+	 * @param name the canonical name of a function
+	 * @return whether the name the list maps to is asked for as {@link #internalName}'s
+	 * are
+	 */
+	public static boolean internalPlaceName(String name) {
+		String place = ClosRegistry.setfPlaceOfFunctionName(name);
+		PackageRegistry.QualifiedName qn = place == null ? null : PackageRegistry.splitQualified(place);
+		return qn != null && qn.internal();
 	}
 
 	/**

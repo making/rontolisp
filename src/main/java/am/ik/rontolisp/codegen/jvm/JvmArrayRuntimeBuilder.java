@@ -69,7 +69,8 @@ import am.ik.rontolisp.compiler.OperandTypes;
  * 1, which is why no reader of it checks the rank: a string is a rank-1 character array
  * and nothing else, so {@code _charVecMake} stamps it only when {@code dims} designates
  * rank 1 and lets a rank-n character request degrade to the plain general array
- * ({@code .kb/array-literals.md}).
+ * ({@code .kb/array-literals.md}). So does the length-7 header of a string VIEW, a
+ * displaced array of rank 1 whose elements are characters.
  *
  * <p>
  * A displaced array ({@code make-array :displaced-to}) instead carries a 5-element header
@@ -256,7 +257,7 @@ final class JvmArrayRuntimeBuilder {
 
 	static final String ARRAY_BECOME_DISPLACED = "_arrayBecomeDisplaced";
 
-	static final String ARRAY_BECOME_DISPLACED_DESC = "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;";
+	static final String ARRAY_BECOME_DISPLACED_DESC = "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;";
 
 	static final String DISP_TARGET = "_arrayDispTarget";
 
@@ -282,9 +283,10 @@ final class JvmArrayRuntimeBuilder {
 	static final String MAKE_TYPED_DESC = "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;I)Ljava/lang/Object;";
 
 	/**
-	 * {@code _arrayElementType(Object) -> Object}: the remembered element type of a
-	 * general array -- header slot 4 of a non-displaced header long enough to have one --
-	 * or the boolean {@code t} for everything else.
+	 * {@code _arrayElementType(Object) -> Object}: the element type of an array of any
+	 * representation -- {@code character} for a string, a packed vector's width, what a
+	 * general array remembers in header slot 4, and a displaced array's target's -- or
+	 * the boolean {@code t} for everything else.
 	 */
 	static final String ELEMENT_TYPE = "_arrayElementType";
 
@@ -466,7 +468,6 @@ final class JvmArrayRuntimeBuilder {
 		// access's type-error, named by its operator's wrapper.
 		MethodRefEntry ckBound = cp.methodRef(selfClass, JvmOperandTypeRuntime.CK_BOUND,
 				JvmOperandTypeRuntime.CK_BOUND_DESC);
-		MethodRefEntry makeDisplaced = cp.methodRef(selfClass, MAKE_DISPLACED, MAKE_DISPLACED_DESC);
 		MethodRefEntry widen = cp.methodRef(selfClass, WIDEN, WIDEN_DESC);
 		MethodRefEntry defaultElement = cp.methodRef(selfClass, DEFAULT_ELEMENT, DEFAULT_ELEMENT_DESC);
 		ClassEntry longArrayClass = cp.classEntry("[J");
@@ -1714,30 +1715,21 @@ final class JvmArrayRuntimeBuilder {
 		md.invokevirtual(longIntValue);
 		md.istore(mdOff);
 		md.labelBinding(offDone);
-		// targetTotal = the target's element count, and headerSize = 7 when the target
-		// is a STRING (an immutable runtime string, a mutable character vector, or
-		// another string view) so the result is a string VIEW rather than a bare array
-		// view: 7 is the header-length tag _strv and stringp read, exactly as 4 marks a
-		// character vector. The shape follows the TARGET, not :element-type -- the
-		// portable substring idiom passes the target's own (array-element-type seq).
+		// targetTotal = the target's element count
 		MethodCode.Label mdStr = md.newLabel();
 		MethodCode.Label mdHaveTotal = md.newLabel();
-		MethodCode.Label mdViewTag = md.newLabel();
 		MethodCode.Label mdIv = md.newLabel();
 		MethodCode.Label mdOctets = md.newLabel();
 		MethodCode.Label mdDv = md.newLabel();
 		MethodCode.Label mdFv = md.newLabel();
 		MethodCode.Label mdBv = md.newLabel();
-		md.loadConstant(5);
-		md.istore(mdHeaderSize);
 		md.aload(mdTarget);
 		md.instanceOf(strClass);
 		md.ifne(mdStr);
 		// A PACKED target's element count is its representation's own: an integer
 		// vector is the bare byte[] (length elements) or long[]{width, e0, ...} (length
 		// - 1) and a float array double[]/float[]{rank, dims..., e0, ...} (length - 1 -
-		// rank). The view over one is a plain length-5 array view -- only a STRING
-		// target makes a string view.
+		// rank).
 		md.aload(mdTarget);
 		md.instanceOf(byteArrayClass);
 		md.ifne(mdOctets);
@@ -1757,14 +1749,6 @@ final class JvmArrayRuntimeBuilder {
 		md.astore(mdTargetHeader);
 		emitDimsProduct(md, longClass, objectArrayClass, longIntValue, mdTargetHeader, mdProduct, mdM);
 		md.istore(mdProduct);
-		md.aload(mdTargetHeader);
-		md.arraylength();
-		md.loadConstant(4);
-		md.if_icmpeq(mdViewTag);
-		md.aload(mdTargetHeader);
-		md.arraylength();
-		md.loadConstant(7);
-		md.if_icmpeq(mdViewTag);
 		md.goto_(mdHaveTotal);
 		md.labelBinding(mdOctets);
 		md.aload(mdTarget);
@@ -1826,9 +1810,6 @@ final class JvmArrayRuntimeBuilder {
 		md.checkcast(strClass);
 		md.invokestatic(strCount);
 		md.istore(mdProduct);
-		md.labelBinding(mdViewTag);
-		md.loadConstant(7);
-		md.istore(mdHeaderSize);
 		md.labelBinding(mdHaveTotal);
 		// require 0 <= off and total + off <= targetTotal
 		MethodCode.Label mdBad = md.newLabel();
@@ -1849,6 +1830,29 @@ final class JvmArrayRuntimeBuilder {
 		// rule _arrayMake uses (null / range-checked Long / t -> the size).
 		emitResolveFillPointer(md, longClass, longIntValue, rtExClass, rtExInit, cp, mdFp, mdDimsArr, mdTotal, mdFpVal,
 				mdFpScratch);
+		// headerSize = 7, the length that tags a string VIEW as 4 tags a character
+		// vector (_strv and stringp read it), when the view is a string: its own rank
+		// is 1 and the elements it sees are characters, whatever the arrays between it
+		// and them. The element type is the TARGET's, not the :element-type written --
+		// the portable substring idiom passes (array-element-type seq).
+		MethodRefEntry selfElementType = cp.methodRef(selfClass, ELEMENT_TYPE, ELEMENT_TYPE_DESC);
+		MethodRefEntry stringEquals = cp.methodRef(strClass, "equals", "(Ljava/lang/Object;)Z");
+		StringEntry characterName = cp.stringEntry(am.ik.rontolisp.LispNames.CHARACTER_TYPE);
+		MethodCode.Label mdSized = md.newLabel();
+		md.loadConstant(5);
+		md.istore(mdHeaderSize);
+		md.aload(mdDimsArr);
+		md.arraylength();
+		md.loadConstant(1);
+		md.if_icmpne(mdSized);
+		md.ldc(characterName);
+		md.aload(mdTarget);
+		md.invokestatic(selfElementType);
+		md.invokevirtual(stringEquals);
+		md.ifeq(mdSized);
+		md.loadConstant(7);
+		md.istore(mdHeaderSize);
+		md.labelBinding(mdSized);
 		// list.add(new Object[headerSize]{dimsArr, fpVal, adj, target,
 		// Long.valueOf(off)})
 		md.aload(mdList);
@@ -1894,7 +1898,7 @@ final class JvmArrayRuntimeBuilder {
 		// extends storage of its own instead of running off the end of someone else's
 		// array, which is what SBCL 2.2.9 does.
 		// Locals: 0 = arr, 1 = header, 2 = total, 3 = elems, 4 = i, 5 = newHeader,
-		// 6 = product scratch, 7 = walk cursor, 8 = et, 9 = target scratch.
+		// 6 = product scratch, 7 = et.
 		MethodCode un = new MethodCode();
 		// An immutable string owns its characters and carries no header at all (a
 		// string VIEW is a length-7 header, not a String), so it is returned unchanged
@@ -1952,50 +1956,12 @@ final class JvmArrayRuntimeBuilder {
 		un.iinc(4, 1);
 		un.goto_(unRead);
 		un.labelBinding(unReadDone);
-		// et: the element type the CHAIN END remembers, read exactly as
-		// _arrayElementType reads it (it hops the same way and stops on the same facts).
-		// The view answered this while it was still a view, so the freed offset slot has
-		// to keep answering it -- an array's element type is fixed when it is made.
-		MethodCode.Label unWalk = un.newLabel();
-		MethodCode.Label unWalkDone = un.newLabel();
-		MethodCode.Label unWalkOwn = un.newLabel();
-		un.aconst_null();
-		un.astore(8);
-		un.aload(1);
+		// et: the element type the view answers, asked while it is one -- an array's
+		// element type is fixed when it is made, so the freed offset slot has to keep
+		// answering it.
+		un.aload(0);
+		un.invokestatic(selfElementType);
 		un.astore(7);
-		un.labelBinding(unWalk);
-		un.aload(7);
-		un.arraylength();
-		un.loadConstant(4);
-		un.if_icmple(unWalkDone);
-		un.aload(7);
-		un.loadConstant(3);
-		un.aaload();
-		un.astore(9);
-		un.aload(9);
-		un.ifnull(unWalkOwn);
-		// A PACKED chain end's element type IS its representation, so the freed offset
-		// slot records it exactly as it records a general array's remembered label: the
-		// view answered it while it was a view, and an array's element type is fixed
-		// when it is made.
-		MethodCode.Label unNotPacked = un.newLabel();
-		emitPackedElementTypeInto(un, cp, 9, 8, byteArrayClass, longArrayClass, doubleArrayClass, floatArrayClass,
-				shortArrayClass, longValueOf, objectClass, unNotPacked, unWalkDone);
-		un.labelBinding(unNotPacked);
-		// A String chain end remembers nothing here: character-ness is the length-7
-		// header's own answer (7 -> 4 below), not a remembered designator.
-		un.aload(9);
-		un.instanceOf(arrayListClass);
-		un.ifeq(unWalkDone);
-		emitLoadHeader(un, arrayListClass, objectArrayClass, alGet, 9);
-		un.astore(7);
-		un.goto_(unWalk);
-		un.labelBinding(unWalkOwn);
-		un.aload(7);
-		un.loadConstant(4);
-		un.aaload();
-		un.astore(8);
-		un.labelBinding(unWalkDone);
 		MethodCode.Label unString = un.newLabel();
 		MethodCode.Label unThree = un.newLabel();
 		MethodCode.Label unLenReady = un.newLabel();
@@ -2004,8 +1970,10 @@ final class JvmArrayRuntimeBuilder {
 		un.arraylength();
 		un.loadConstant(7);
 		un.if_icmpeq(unString);
-		un.aload(8);
-		un.ifnull(unThree);
+		un.ldc(cp.stringEntry("T"));
+		un.aload(7);
+		un.invokevirtual(stringEquals);
+		un.ifne(unThree);
 		un.loadConstant(5);
 		un.goto_(unLenReady);
 		un.labelBinding(unThree);
@@ -2023,7 +1991,7 @@ final class JvmArrayRuntimeBuilder {
 		un.if_icmpne(unNoEt);
 		un.aload(5);
 		un.loadConstant(4);
-		un.aload(8);
+		un.aload(7);
 		un.aastore();
 		un.labelBinding(unNoEt);
 		un.aload(0);
@@ -2150,31 +2118,13 @@ final class JvmArrayRuntimeBuilder {
 		bc.areturn();
 		methods.add(new ArrayMethod(cp.utf8Entry(ARRAY_BECOME), cp.utf8Entry(ARRAY_BECOME_DESC), bc));
 
-		// _arrayBecomeDisplaced(a, dims, target, offset, fp): turn a (an adjustable
-		// array) IN PLACE into a displaced view over target and return a -- the in-place
-		// half of adjust-array with :displaced-to on an adjustable array, which keeps
-		// its identity (any other adjustable adjustment is a %array-become). The
-		// displaced header is the SAME one _arrayMakeDisplaced builds (5 slots, or 7 for
-		// a string target), reused verbatim: the adjustable slot is read out of a's own
-		// header, so the raw :adjustable argument survives. a's data slots are dropped
-		// and slot 0 replaced by the moved header; the ArrayList object IS a's identity,
-		// so eq holds. Locals: 0 = a, 1 = dims, 2 = target, 3 = offset, 4 = fp,
-		// 5 = headerA, 6 = hdr.
+		// _arrayBecomeDisplaced(a, view): turn a (an adjustable array) IN PLACE into the
+		// displaced view and return a -- the in-place half of adjust-array with
+		// :displaced-to, which keeps a's identity (any other adjustable adjustment is a
+		// %array-become). a's data slots are dropped and slot 0 takes the view's own
+		// header; the ArrayList object IS a's identity, so eq holds. Locals: 0 = a,
+		// 1 = view.
 		MethodCode bd = new MethodCode();
-		emitLoadHeader(bd, arrayListClass, objectArrayClass, alGet, 0);
-		bd.astore(5);
-		bd.aload(1);
-		bd.aload(2);
-		bd.aload(3);
-		bd.aload(4);
-		bd.aload(5);
-		bd.loadConstant(2);
-		bd.aaload();
-		bd.invokestatic(makeDisplaced);
-		bd.checkcast(arrayListClass);
-		bd.loadConstant(0);
-		bd.invokevirtual(alGet);
-		bd.astore(6);
 		// while (a.size() > 1) a.remove(a.size() - 1)
 		MethodCode.Label bdShrink = bd.newLabel();
 		MethodCode.Label bdDone = bd.newLabel();
@@ -2195,11 +2145,14 @@ final class JvmArrayRuntimeBuilder {
 		bd.pop();
 		bd.goto_(bdShrink);
 		bd.labelBinding(bdDone);
-		// a.set(0, hdr)
+		// a.set(0, view.get(0))
 		bd.aload(0);
 		bd.checkcast(arrayListClass);
 		bd.loadConstant(0);
-		bd.aload(6);
+		bd.aload(1);
+		bd.checkcast(arrayListClass);
+		bd.loadConstant(0);
+		bd.invokevirtual(alGet);
 		bd.invokevirtual(alSet);
 		bd.pop();
 		bd.aload(0);
@@ -2398,10 +2351,11 @@ final class JvmArrayRuntimeBuilder {
 		// resolved through the whole chain. CL requires the two to be type-equivalent
 		// anyway (make-array, :displaced-to), so the chain end's remembered type IS the
 		// view's declared :element-type in every program a conforming implementation
-		// accepts. A chain that ends on a String never reaches here: the caller's
-		// stringp arm answers character for a string view first.
+		// accepts. A runtime string and the length-4 header, a character vector's, spend
+		// no slot 4 on what they are.
 		// Locals: 0 = o (re-assigned by the hop), 1 = header, 2 = scratch.
 		MethodCode aet = new MethodCode();
+		MethodCode.Label aetChar = aet.newLabel();
 		MethodCode.Label aetT = aet.newLabel();
 		MethodCode.Label aetTop = aet.newLabel();
 		MethodCode.Label aetOwn = aet.newLabel();
@@ -2418,6 +2372,9 @@ final class JvmArrayRuntimeBuilder {
 		aet.areturn();
 		aet.labelBinding(aetNotPacked);
 		aet.aload(0);
+		aet.instanceOf(strClass);
+		aet.ifne(aetChar);
+		aet.aload(0);
 		aet.instanceOf(arrayListClass);
 		aet.ifeq(aetT);
 		emitLoadHeader(aet, arrayListClass, objectArrayClass, alGet, 0);
@@ -2425,7 +2382,11 @@ final class JvmArrayRuntimeBuilder {
 		aet.aload(1);
 		aet.arraylength();
 		aet.loadConstant(4);
-		aet.if_icmple(aetT);
+		aet.if_icmpeq(aetChar);
+		aet.aload(1);
+		aet.arraylength();
+		aet.loadConstant(4);
+		aet.if_icmplt(aetT);
 		aet.aload(1);
 		aet.loadConstant(3);
 		aet.aaload();
@@ -2460,6 +2421,9 @@ final class JvmArrayRuntimeBuilder {
 		aet.labelBinding(aetT);
 		aet.ldc(cp.stringEntry("T"));
 		aet.areturn();
+		aet.labelBinding(aetChar);
+		aet.ldc(characterName);
+		aet.areturn();
 		methods.add(new ArrayMethod(cp.utf8Entry(ELEMENT_TYPE), cp.utf8Entry(ELEMENT_TYPE_DESC), aet));
 
 		// _arrayDefaultElement(o): the element an UNSUPPLIED slot of o takes -- the
@@ -2472,7 +2436,6 @@ final class JvmArrayRuntimeBuilder {
 		// otherwise. Mirrors am.ik.rontolisp.ArrayElementTypes.defaultElement.
 		// Locals: 0 = o, 1 = header, 2 = et.
 		ClassEntry stringClass = cp.classEntry("java/lang/String");
-		MethodRefEntry stringEquals = cp.methodRef(stringClass, "equals", "(Ljava/lang/Object;)Z");
 		ClassEntry doubleClass = cp.classEntry("java/lang/Double");
 		MethodRefEntry doubleValueOf = cp.methodRef(doubleClass, "valueOf", "(D)Ljava/lang/Double;");
 		MethodCode de = new MethodCode();
@@ -2566,45 +2529,16 @@ final class JvmArrayRuntimeBuilder {
 		// widen), and every other remembered type is header slot 4, which a length-3
 		// header grows to hold and a packed length-6 one already has. A dst that is
 		// already a character vector, or is displaced (slot 3 non-null, where slot 4 is
-		// the offset), keeps what it has. Locals: 0 = dst, 1 = src, 2 = et, 3 = header,
-		// 4 = src's header.
-		MethodRefEntry selfElementType = cp.methodRef(selfClass, ELEMENT_TYPE, ELEMENT_TYPE_DESC);
-		StringEntry characterName = cp.stringEntry(am.ik.rontolisp.LispNames.CHARACTER_TYPE);
+		// the offset), keeps what it has. Locals: 0 = dst, 1 = src, 2 = et, 3 = header.
 		MethodCode ad = new MethodCode();
 		MethodCode.Label adDone = ad.newLabel();
 		MethodCode.Label adChar = ad.newLabel();
 		MethodCode.Label adStamp = ad.newLabel();
 		MethodCode.Label adGrow = ad.newLabel();
 		MethodCode.Label adNotDisplaced = ad.newLabel();
-		MethodCode.Label adHaveEt = ad.newLabel();
-		MethodCode.Label adSrcChar = ad.newLabel();
-		MethodCode.Label adSrcGeneral = ad.newLabel();
-		// et: the element type SRC remembers, read from the same header facts
-		// _arrayDefaultElement reads and in the same order. A runtime string carries no
-		// header but IS a rank-1 character array, and a length-4 header is the character
-		// vector marker -- the one specialized type that spends no header slot 4, which
-		// is why _arrayElementType alone (slot 4 or t) cannot answer for it.
-		ad.aload(1);
-		ad.instanceOf(strClass);
-		ad.ifne(adSrcChar);
-		ad.aload(1);
-		ad.instanceOf(arrayListClass);
-		ad.ifeq(adSrcGeneral);
-		emitLoadHeader(ad, arrayListClass, objectArrayClass, alGet, 1);
-		ad.astore(4);
-		ad.aload(4);
-		ad.arraylength();
-		ad.loadConstant(4);
-		ad.if_icmpne(adSrcGeneral);
-		ad.labelBinding(adSrcChar);
-		ad.ldc(characterName);
-		ad.astore(2);
-		ad.goto_(adHaveEt);
-		ad.labelBinding(adSrcGeneral);
 		ad.aload(1);
 		ad.invokestatic(selfElementType);
 		ad.astore(2);
-		ad.labelBinding(adHaveEt);
 		// t is remembered as nothing at all, so there is nothing to carry over.
 		ad.ldc(cp.stringEntry("T"));
 		ad.aload(2);
@@ -2799,11 +2733,10 @@ final class JvmArrayRuntimeBuilder {
 		// arm answers for it first). The interpreter's %array-alike is keyed the same
 		// way (Environment.packedCopyForElementType). Locals: 0 = seq, 1 = n, 2 = et,
 		// 3 = ni, 4 = arr, 5 = k.
-		MethodRefEntry selfElementTypeForAlike = cp.methodRef(selfClass, ELEMENT_TYPE, ELEMENT_TYPE_DESC);
 		MethodCode al = new MethodCode();
 		MethodCode.Label alNotInt = al.newLabel();
 		al.aload(0);
-		al.invokestatic(selfElementTypeForAlike);
+		al.invokestatic(selfElementType);
 		al.astore(2);
 		al.aload(1);
 		al.checkcast(longClass);
@@ -2947,9 +2880,9 @@ final class JvmArrayRuntimeBuilder {
 		emitActiveLength(sv, longClass, objectArrayClass, longIntValue, 2, 3);
 		sv.goto_(svRender);
 		// A STRING VIEW (length-7 header) has no storage of its own: n is its
-		// dimension, and the walk hands back either the character vector it aliases
-		// (rendered element by element from the resolved base) or the immutable string
-		// it aliases (sliced by code point in one substring).
+		// dimension, and the walk hands back either the character array it aliases, of
+		// any rank (rendered element by element from the resolved base), or the
+		// immutable string it aliases (sliced by code point in one substring).
 		sv.labelBinding(svView);
 		// The view's OWN fill pointer bounds the rendering when it has one -- a
 		// :displaced-to view may carry one, and then it is the string's length. Read it
@@ -2961,10 +2894,6 @@ final class JvmArrayRuntimeBuilder {
 		emitResolveDisplacement(sv, arrayListClass, longClass, objectArrayClass, alGet, longIntValue, 1, 6, 2,
 				svTarget);
 		emitLandedOnString(sv, 2, svTarget, svStr);
-		sv.aload(2);
-		sv.arraylength();
-		sv.loadConstant(4);
-		sv.if_icmpne(svNotCv);
 		// sb = new StringBuilder("\""); for i in 0..n-1: sb.append(char at base + i)
 		sv.labelBinding(svRender);
 		sv.new_(sbClass);

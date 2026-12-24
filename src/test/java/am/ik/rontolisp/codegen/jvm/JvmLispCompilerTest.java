@@ -436,7 +436,9 @@ class JvmLispCompilerTest {
 	@Test
 	void compileTypeOfAndTypepAnswerTheCompoundArraySpecifier() throws Exception {
 		// The JVM half of the array type lattice: type-of builds the compound specifier
-		// and the compound specifier is testable. Same program, same answers, as
+		// and the compound specifier is testable. The program names no hash operation,
+		// so the class carries no hash-table runtime for type-of's class test to call.
+		// Same program, same answers, as
 		// LispEvaluatorTest#evalTypeOfAndTypepAnswerTheCompoundArraySpecifier and
 		// WasmLispCompilerIntegrationTest#typeOfAndTypepAnswerTheCompoundArraySpecifier.
 		assertThat(compileAndRun("""
@@ -448,7 +450,10 @@ class JvmLispCompilerTest {
 				             (type-of (make-array 4 :element-type '(unsigned-byte 8)))
 				             (type-of (make-array 4 :fill-pointer 0))
 				             (type-of (make-array 4 :adjustable t))
-				             (type-of "abc")))
+				             (type-of "abc")
+				             (type-of (list 1 2))
+				             (type-of #'car)
+				             (type-of (lambda (x) x))))
 				(print (list (typep (make-array '(2 2) :element-type 'single-float) '(simple-array single-float (2 2)))
 				             (typep (make-array '(2 2) :element-type 'single-float) '(simple-array single-float (2 3)))
 				             (typep (make-array 4) '(simple-vector 4))
@@ -463,7 +468,7 @@ class JvmLispCompilerTest {
 				(print (eq (array-element-type (make-array 4)) t))
 				""")).isEqualTo("((SIMPLE-VECTOR 4) (SIMPLE-ARRAY T (2 3)) (SIMPLE-ARRAY T NIL)"
 				+ " (SIMPLE-ARRAY SINGLE-FLOAT (4)) (SIMPLE-ARRAY DOUBLE-FLOAT (2 2))"
-				+ " (SIMPLE-ARRAY (UNSIGNED-BYTE 8) (4)) (VECTOR T 4) (VECTOR T 4) STRING)"
+				+ " (SIMPLE-ARRAY (UNSIGNED-BYTE 8) (4)) (VECTOR T 4) (VECTOR T 4) STRING CONS FUNCTION FUNCTION)"
 				+ "\n(T NIL T NIL T NIL T T NIL T NIL)\nT");
 	}
 
@@ -3944,6 +3949,12 @@ class JvmLispCompilerTest {
 				""")).isEqualTo("#<function CAR>\n" + "T\n" + "#<function RRD-ADD>\n" + "5\n" + "T\n"
 				+ "#<function RRD-MUL>\n" + "6\n" + "T\n" + "#<function RRD-SUB>\n" + "2\n" + "T\n"
 				+ "#<function RRD-DIV>\n" + "2\n" + "\"#<function CAR>\"\n" + "7\n" + "81\n" + "81");
+		// No form of this one says an instance can exist, and the compile runtime it
+		// brings builds one: the compile runs again with the instance gate open.
+		assertThat(compileAndRun("""
+				(defun rrd-run (code) (funcall (coerce `(lambda () ,@code) 'function)))
+				(print (rrd-run '((+ 1 1))))
+				""")).isEqualTo("2");
 	}
 
 	@Test
@@ -13842,7 +13853,7 @@ class JvmLispCompilerTest {
 		// adjust-array with :displaced-to on an :adjustable SOURCE turns the source
 		// into the displaced view IN PLACE (eq), like any other adjustable adjustment,
 		// matching the interpreter and SBCL -- a NON-adjustable source still answers a
-		// FRESH displaced array.
+		// FRESH displaced array. Another rank than the array's is refused.
 		assertThat(compileAndRun("""
 				(defparameter *a0* (make-array 7 :initial-contents (list 1 2 3 4 5 6 7)))
 				(defparameter *a1* (make-array 5 :adjustable t :initial-contents (list 'a 'b 'c 'd 'e)))
@@ -13856,9 +13867,11 @@ class JvmLispCompilerTest {
 				(print (list (eq *s* *ss*) *ss* (stringp *ss*) (array-dimensions *s*)
 				             (adjustable-array-p *s*)
 				             (multiple-value-list (array-displacement *s*))))
+				(print (handler-case (adjust-array *s* '(1 2) :displaced-to *tg*) (error () :refused)))
 				""")).isEqualTo("""
 				(T #(1 2 3 4) (4) T (#(1 2 3 4 5 6 7) 0))
-				(T "wx" T (2) T ("wxyz" 0))""");
+				(T "wx" T (2) T ("wxyz" 0))
+				:REFUSED""");
 	}
 
 	@Test
@@ -13943,7 +13956,8 @@ class JvmLispCompilerTest {
 	void compileDisplacedStringView() throws Exception {
 		// Displacing onto a STRING answers a string VIEW, not a bare array view: it is
 		// stringp, prints and measures as a string, and aliases the target's characters
-		// in both directions -- including a view of a view.
+		// in both directions -- including a view of a view. Of a rank other than 1 it is
+		// the array it says it is, and a rank-1 view of that one a string again.
 		assertThat(compileAndRun("""
 				(defparameter *s* (make-string 6 :initial-element #\\a))
 				(dotimes (i 6) (setf (char *s* i) (char "abcdef" i)))
@@ -13960,12 +13974,19 @@ class JvmLispCompilerTest {
 				                                :displaced-index-offset 1))
 				(setf (char *w* 1) #\\Q)
 				(print (list *w* *v* *s*))
+				(let* ((a (make-array '(2 2) :element-type 'character :displaced-to *s*
+				                             :displaced-index-offset 1))
+				       (r (make-array 2 :element-type 'character :displaced-to a
+				                        :displaced-index-offset 1)))
+				  (setf (aref a 0 1) #\\- (char r 1) #\\+)
+				  (print (list (stringp a) (vectorp a) a (stringp r) r *s*)))
 				""")).isEqualTo("""
 				(T 3 "bcd" #\\b "cd")
 				("Xcd" "aXcdef")
 				("XcY" "aXcYef" T)
 				(T 1)
-				("cQ" "XcQ" "aXcQef")""");
+				("cQ" "XcQ" "aXcQef")
+				(NIL NIL #2A((#\\X #\\-) (#\\+ #\\e)) T "-+" "aX-+ef")""");
 	}
 
 	@Test
@@ -18250,6 +18271,22 @@ class JvmLispCompilerTest {
 		assertThat(invokedMethodNames(fast, "SWAP")).filteredOn("_fxHeader"::equals).hasSize(4);
 		assertThat(runClass(fast)).isEqualTo(expected);
 		assertThat(runClass(small)).isEqualTo(expected);
+		// Mix's stores through the accessors of a struct that is a packed vector, a pair
+		// and two pairs to a setf, are the stores of the elements they name: the same
+		// class as spelled with aref, no string arm in either.
+		String elementSource = source.replace(DeclaredIntegerProgram.ACCESSOR_STORES,
+				DeclaredIntegerProgram.ELEMENT_STORES);
+		assertThat(elementSource).isNotEqualTo(source);
+		List<LispVal> elementStores = am.ik.rontolisp.eval.LispPreludeLibrary
+			.process(LispReader.readAllFromString(elementSource));
+		assertThat(JvmLispCompiler.builder()
+			.className("Test")
+			.optimize(OptimizeLevel.DEFAULT)
+			.build()
+			.compile(elementStores)).isEqualTo(fast);
+		assertThat(
+				JvmLispCompiler.builder().className("Test").optimize(OptimizeLevel.SIZE).build().compile(elementStores))
+			.isEqualTo(small);
 	}
 
 	/** A fused method: the names it calls and how many handlers it holds. */

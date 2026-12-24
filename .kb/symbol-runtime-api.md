@@ -2,9 +2,9 @@
 
 ## `symbol-name` drops the package qualifier
 **`symbol-name` and every string-designator coercion return the MEMBER name**:
-`(symbol-name 'foo::bar)` is `"BAR"` (`LispSymbol.memberName`); `princ`/`~A` keep the qualifier,
-`prin1` everything. Otherwise `(intern (concatenate 'string (symbol-name x) "-SUFFIX"))` under
-`(in-package p)` re-qualifies into `P::P:X-SUFFIX`. The case-folding designators are in the set
+`(symbol-name 'foo::bar)` is `"BAR"` (`LispSymbol.memberName`), what `princ`/`~A` write too; `prin1`
+writes the marker or qualifier. Otherwise `(intern (concatenate 'string (symbol-name x) "-SUFFIX"))`
+under `(in-package p)` re-qualifies into `P::P:X-SUFFIX`. The case-folding designators are in the set
 (dropping only a leading keyword colon made `(string-downcase 'foo::test)` answer `"foo::test"`
 compiled). Pinned by ci-spec `symbol-runtime-api` (four backends, SBCL-checked).
 
@@ -48,6 +48,12 @@ Upcased because the compile paths' spelling comes from reader-upcased literals.
   (else `APP::LIB:WIDGET`). Pinned by
   `LispEvaluatorTest#evalTypeOfAnswersAForeignPackageClassNameUnqualifiedByTheCurrentPackage`
   (+ twins), ci-spec `type-of-foreign-package-class-name`.
+- **A function is `FUNCTION` to `type-of` and `class-of`, named or not.** The interpreter holds two kinds
+  (`LispFunction`, `LispLambda`), so `LispEvaluator.builtinTypeName` has no `default`: a kind of value that
+  answers `T` says so there. 42 kinds of value answer alike on the four backends (2026-12-24); the opaque
+  handles do not: a mutex is `T` on the JVM and `INTEGER` elsewhere, a thread `T` on the interpreter and
+  `CONS` on the JVM. Pinned by ci-spec `find-class-metaobject-substrate`,
+  `array-type-of-and-compound-array-specifier` (+ twins).
 - **2-argument `find-symbol`**: interpreter registry-backed (`PackageResolver.accessible`: present
   member, inherited export, standard name, keyword -- `.kb/packages.md` "The member table"; the
   keyword package keeps no table so it answers every name, where SBCL answers `NIL NIL` for one never
@@ -56,7 +62,8 @@ Upcased because the compile paths' spelling comes from reader-upcased literals.
   package answers from its `%runtime-packages%` member table (`runtimeMemberLookup`). What the
   registry knows a baked package reaches (import, re-export, `:use`-inherited, recorded own member)
   answers as interpreted (`.kb/packages.md`, "Compiled lookups answer through the registry"). Else
-  the build: `PKG::NAME :internal` in a program package, `PKG:NAME :external` in a pre-seeded one.
+  the build: `PKG::NAME :internal` in a program package, `PKG:NAME :external` in a pre-seeded one
+  (an internal function's symbol is its own there too, "An internal function has one name").
   **`gentemp` treats a name as taken only when `find-symbol` answers nil for a name nothing
   interned too** (`%gt-taken-p`): the compiled lookup of a computed name, 1- or 2-argument on
   `cl-user`, answers a built `NAME :internal`, so a bare `(gentemp)` looped forever on the JVM and
@@ -392,9 +399,8 @@ interpreter's bindings always were this).
   (`namespaceCells`/`functionCells` hold both spellings; `.kb/clos.md`, "A user method on a BUILT-IN
   name").
 - **The cell** holds nil while `_fenv`/`GLOBAL_FENV` has no binding of the name, the binding once it
-  has: the alist stays what the program wrote, and only MAKING a binding publishes (once per name,
-  also under the one-colon alias `_lookup` answers). JVM `_fc$name` is volatile only where another
-  thread runs Lisp (`lispOnOtherThreads`).
+  has: the alist stays what the program wrote, and only MAKING a binding publishes (once per name).
+  JVM `_fc$name` is volatile only where another thread runs Lisp (`lispOnOtherThreads`).
 - **The read**: a call by name goes through the function's named entry: the function while the cell
   is nil, else `_apply` of the binding. A function value keeps its code, so a wrapper's `old` runs the
   old definition. A count this definition rules out goes through `#'n`, so the replacement's lambda
@@ -570,15 +576,29 @@ route (the interpreter resolves against the live environment):
   stub is built during body compilation, after the condition scans, so `PACKAGE_ERROR_SITES` stands
   in for the tag in `conditionNarrowing` and wasm's `usedLayoutTags`. Pinned by ci-spec `intern-into-a-missing-package`,
   `{LispEvaluatorTest,JvmLispCompilerTest,WasmLispCompilerIntegrationTest}#internIntoAMissingPackage*`.
-- **Alias rows for internal names in the `_lookup` registries** (`JvmEvalRuntimeBuilder.lookupSegments`,
-  `WasmLispCompiler`'s registry-blob loop): a runtime-built spelling in a pre-seeded package, or in a
-  program package whose row a missed site did not carry, is single-colon, so every `PKG::NAME` defun
-  also answers to `PKG:NAME`, appended after the base rows (genuine keys win). Emitted only with the
-  registry (`usesRuntimeFunctionDesignator` / `usesEval`) and only when the alias SPELLING can reach
-  the run time (a builder, the reader under `--dynamic`/`anyNameResolvable`, or this compile spells
-  it). Pinned by `WasmLispCompilerTest.theRegistrysSingleColonAliasShipsOnlyWhereItCanBeSpelled`.
-  **Variables get no alias**: an internal special resolves through `_genv` only where the build spells
-  it `PKG::NAME` (a program package).
+- **An internal function has one name, `PKG::NAME`: a run-time intern of `PKG:NAME` answers it**, so
+  the registry and the function cells hold no row for the other spelling and `eq`, `print` and the
+  namespace agree with the interpreter. A builder that cannot tell what a package exports spells
+  one colon: a computed designator of a pre-seeded package, `(intern "GEO:HELPER")`, the reader of a
+  program without `%read-home`, the place of a `(setf place)` list built at run time. `_intern_sym`
+  (`WasmSymbolApiRuntimeBuilder.buildInternSym`) and the JVM's `_ownSpelling` ask `_lookup` for the
+  two-colon name and keep the name as given on a miss.
+  - **Gate**: a row a name can hit is such a name (`DesignatorSpellings.internalName`; wasm asks again
+    among the rows `narrowLadders` leaves), a `%` name of a pre-seeded package only where the program
+    spells it. A class linked to others (`JvmLinkage`) asks always: another class may hold the row.
+  - **The place of a list** goes through the same body (`compileSetfFunctionSymbol`) where the program
+    has a `(setf place)` function of an internal place: `_intern_sym` reads a framed string, so the
+    bytes get the quotes first.
+  - **Limits**: a variable's or a datum's one-colon spelling stays a symbol of its own (an internal
+    special resolves through `_genv` only where the build spells it `PKG::NAME`), and so does a
+    function's in a wasm module that calls nothing by name: it holds no `_lookup`, and asking would
+    bring one. The JVM answers `GEO::HELPER` there.
+  - Rejected: asking the string table for `PKG::NAME` instead of `_lookup`. Shorter, and it would
+    cover variables and classes, but a class's designators hold both spellings (`.kb/clos.md`), so
+    the one-colon one would have to go first, and the JVM would need a table of the spellings.
+  - Sizes: `.kb/optimize-dead-code-elimination.md`, "The names of the functions, one list". Pinned by
+    ci-spec `symbol-runtime-api`, `DesignatorSpellingsTest#anInternalNameIsAskedForWithOneColon`,
+    `WasmLispCompilerTest#anInternalFunctionIsNamedOnceForItsTwoSpellings`.
 - **Class names get the same widening at the LOOKUP**: every generated class-designator dispatch
   matches BOTH colon spellings (`LispMacroExpander.addDesignatorSpellings`, ungated, `.kb/clos.md`).
 - **`_apply`'s symbol miss is LOUD** (`The function X is undefined` / trap), as the tree-shaker

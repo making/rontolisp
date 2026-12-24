@@ -2416,6 +2416,26 @@ public final class LispPreludeLibrary {
 				        (rplaca (nthcdr 3 %rmi-e) (cons (list %rmi-name %rmi-sym :internal) (cadddr %rmi-e)))
 				        %rmi-sym)))
 				""");
+		// The printer's question of a runtime package. cl's externals (979 names, 2 ms on
+		// WASM through %runtime-external-find) are the caller's to answer, and t is asked
+		// in the place of nil, which that lookup answers for a name it does not find.
+		SOURCES.put(LispNames.RUNTIME_PACKAGE_READS_P_INTERNAL, """
+				(defun %runtime-package-reads-p (%rpr-pkg %rpr-x %rpr-standard)
+				  (let ((%rpr-e (%runtime-package-find %rpr-pkg)))
+				    (if %rpr-e
+				        (let* ((%rpr-s (if (stringp %rpr-x) (intern %rpr-x) %rpr-x))
+				               (%rpr-n (%symbol-name %rpr-s))
+				               (%rpr-hit (assoc %rpr-n (cadddr %rpr-e) :test #'string=)))
+				          (if %rpr-hit
+				              (eq (cadr %rpr-hit) %rpr-s)
+				              (find-if (lambda (%rpr-u)
+				                         (if (eq %rpr-u :cl)
+				                             %rpr-standard
+				                             (eq (%runtime-external-find %rpr-u (if %rpr-s %rpr-n "T"))
+				                                 (or %rpr-s t))))
+				                       (cadr %rpr-e))))
+				        nil)))
+				""");
 		// The member-table mutations behind export / unexport / import /
 		// shadowing-import / shadow / unintern / use-package / unuse-package on a
 		// runtime package (the lowerings and the prelude defuns above route here). A
@@ -6945,6 +6965,68 @@ public final class LispPreludeLibrary {
 	}
 
 	/**
+	 * The functions of this library the interpreter answers itself, with a Java function
+	 * bound to the name before any program runs: the package operators and walks over its
+	 * live registry, and what it has no reason to run as Lisp. An entry's spliced
+	 * definition of one is the compiled backends' alone ({@link #compiledBackendsOwn}).
+	 * <p>
+	 * Not among them, though the interpreter binds them natively too: the macro
+	 * reflection ({@code macro-function}, {@code compiler-macro-function} and its writer,
+	 * {@code macroexpand}, {@code macroexpand-1}, {@code %macroexpand-all}), whose
+	 * spliced definitions answer from the rows the splice bakes of the program's macros.
+	 * A program printed to be read back holds its macros nowhere else, so the interpreter
+	 * runs those definitions as it reads them.
+	 */
+	static final java.util.Set<String> INTERPRETER_NATIVE = java.util.Set.of(LispNames.EQUALP, LispNames.CHAR_NAME,
+			LispNames.SYMBOL_PACKAGE, LispNames.PACKAGE_SHADOWING_SYMBOLS, LispNames.SHADOW, LispNames.SHADOWING_IMPORT,
+			LispNames.UNINTERN, LispNames.MAKE_PACKAGE, LispNames.DELETE_PACKAGE, LispNames.RENAME_PACKAGE,
+			LispNames.PACKAGE_NICKNAMES, LispNames.PACKAGE_ITERATOR_ENTRIES_INTERNAL,
+			LispNames.PACKAGE_SPELLING_NORMALIZE_INTERNAL, LispNames.DO_SYMBOLS_LIST_INTERNAL,
+			LispNames.DUMP_IMAGE_PRIMITIVE, LispNames.MAKE_INSTANCES_OBSOLETE,
+			LispNames.DOUBLE_SPELLED_INTERNAL_QUALIFIED, LispNames.DOUBLE_SPELLED_P_INTERNAL_QUALIFIED,
+			LispNames.RONTOLISP_PKG + "::" + LispNames.FUNCTION_LAMBDA_LIST_INTERNAL,
+			LispNames.RONTOLISP_PKG + "::" + LispNames.PRIN1_KEEPING_FLOAT_SPELLING_INTERNAL,
+			LispNames.RONTOLISP_PKG + "::" + LispNames.OCTETS_TO_STRING_INTERNAL,
+			LispNames.OCTETS_TO_STRING_REPLACING_INTERNAL_QUALIFIED);
+
+	/**
+	 * Says, of each top-level form of a spliced program in turn, whether it is the
+	 * compiled backends' alone: this library's definition of a function the interpreter
+	 * answers itself -- one of {@link #INTERPRETER_NATIVE}, or the function a
+	 * {@link LispMacroExpander#PRELUDE_DEFUN_MARKER} names, which the interpreter loads
+	 * from this library where a method is defined on it -- or that marker, which only a
+	 * compile reads. A program printed to be read back ({@code --dump-ir}) prints such a
+	 * form behind a {@code #-rontolisp-interpreter} guard: run by the interpreter, the
+	 * definition would replace its own, and the package operators' reads a table only a
+	 * compile injects.
+	 * <p>
+	 * The splice defines no function the program defines, and its definitions stand ahead
+	 * of the program's forms, so the first top-level definition of a spliced name is the
+	 * splice's: the program's own definition of {@code make-package} is never one.
+	 * @param spliced the names the splice defined
+	 * ({@link #process(List, Features, java.util.Set)})
+	 * @return the test, to be asked once of every top-level form, in program order
+	 */
+	public static java.util.function.Predicate<LispVal> compiledBackendsOwn(java.util.Set<String> spliced) {
+		java.util.Set<String> pending = new java.util.HashSet<>(spliced);
+		pending.retainAll(INTERPRETER_NATIVE);
+		return form -> {
+			if (!(form instanceof LispCons cons && cons.car() instanceof LispSymbol op)) {
+				return false;
+			}
+			if (LispMacroExpander.PRELUDE_DEFUN_MARKER.equals(op.name())) {
+				if (cons.cdr() instanceof LispCons rest && rest.car() instanceof LispCons quoted
+						&& quoted.cdr() instanceof LispCons datum && datum.car() instanceof LispSymbol name) {
+					pending.add(name.name());
+				}
+				return true;
+			}
+			String defined = defunName(form);
+			return defined != null && pending.remove(defined);
+		};
+	}
+
+	/**
 	 * Returns the parsed definition for a prelude function. Parsed once and cached.
 	 * @param name a prelude function name (bare)
 	 * @return the library forms (a single {@code defun})
@@ -7122,6 +7204,18 @@ public final class LispPreludeLibrary {
 	 * @return the program with the referenced prelude definitions spliced in
 	 */
 	public static List<LispVal> process(List<LispVal> program, Features features) {
+		return process(program, features, null);
+	}
+
+	/**
+	 * {@link #process(List, Features)}, saying which functions it defined.
+	 * @param program the top-level forms (after load inlining and user-macro expansion)
+	 * @param features the target backend's feature set
+	 * @param definedNames takes the name each spliced entry defines, or {@code null}
+	 * @return the program with the referenced prelude definitions spliced in
+	 */
+	public static List<LispVal> process(List<LispVal> program, Features features,
+			java.util.@Nullable Set<String> definedNames) {
 		// uiop rides this pass. The two libraries are mutually dependent -- a uiop body
 		// calls namestring / pathname / directory here, and %temp-file-name below calls
 		// uiop back -- so they are ONE pass with a fixed order, and every pipeline that
@@ -7218,6 +7312,9 @@ public final class LispPreludeLibrary {
 				if (methoded.contains(canonical ? defined : member(defined))) {
 					out.add(listOf(new LispSymbol(LispMacroExpander.PRELUDE_DEFUN_MARKER),
 							listOf(new LispSymbol(LispNames.QUOTE), new LispSymbol(defined))));
+				}
+				if (definedNames != null) {
+					definedNames.add(defined);
 				}
 				out.addAll(formsFor(name, readtables));
 			}
@@ -7638,6 +7735,11 @@ public final class LispPreludeLibrary {
 				|| LispNames.RUNTIME_MEMBER_STATUS_INTERNAL.equals(entry)
 				|| LispNames.RUNTIME_MEMBER_INTERN_INTERNAL.equals(entry)) {
 			return mutatesPackages(spelled);
+		}
+		// The printer's question of such a package, from the %symbol-print-prefix /
+		// %symbol-print-bare-p lowerings.
+		if (LispNames.RUNTIME_PACKAGE_READS_P_INTERNAL.equals(entry)) {
+			return mutatesPackages(spelled) && referencedBySurfaceForm(LispNames.PRINT_CASED_INTERNAL, spelled);
 		}
 		// string<: the list-all-packages / package-used-by-list lowerings sort the
 		// runtime tier's names into the baked ones with #'string< whenever the program

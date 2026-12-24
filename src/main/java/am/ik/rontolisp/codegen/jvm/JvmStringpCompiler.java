@@ -76,7 +76,7 @@ final class JvmStringpCompiler {
 			ctx.body.invokevirtual(alGet).checkcast(ctx.objectArrayClass);
 			ctx.body.arraylength();
 			// Header length 4 is a character vector; 7 is a displaced STRING VIEW (a
-			// view whose target is a string). Length 3 / 5 / 6 -- the ordinary, the
+			// view of rank 1 over characters). Length 3 / 5 / 6 -- the ordinary, the
 			// bare array view and the packed shapes -- are not strings.
 			ctx.body.dup();
 			JvmEmitHelper.emitIntConst(ctx, 7);

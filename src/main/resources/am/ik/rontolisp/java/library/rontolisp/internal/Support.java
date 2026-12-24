@@ -37,6 +37,81 @@ public final class Support {
         return parse(s, radix, Long.MIN_VALUE, Long.MAX_VALUE);
     }
 
+    // Integer.parseInt and Long.parseLong of a part of a sequence: what is refused names
+    // the index in the part, a sign alone the index after it.
+    public static int parseIntPart(Object s, int begin, int end, int radix) {
+        return (int) parsePart((CharSequence) s, begin, end, radix, Integer.MIN_VALUE, Integer.MAX_VALUE);
+    }
+
+    public static long parseLongPart(Object s, int begin, int end, int radix) {
+        return parsePart((CharSequence) s, begin, end, radix, Long.MIN_VALUE, Long.MAX_VALUE);
+    }
+
+    private static long parsePart(CharSequence s, int begin, int end, int radix, long least, long most) {
+        java.util.Objects.checkFromToIndex(begin, end, s.length());
+        if (radix < 2) {
+            throw new NumberFormatException("radix " + radix + " less than Character.MIN_RADIX");
+        }
+        if (radix > 36) {
+            throw new NumberFormatException("radix " + radix + " greater than Character.MAX_RADIX");
+        }
+        if (begin == end) {
+            throw malformed("", radix);
+        }
+        int i = begin;
+        char first = s.charAt(i);
+        boolean negative = first == '-';
+        if (negative || first == '+') {
+            i++;
+        }
+        long limit = negative ? least : -most;
+        long value = 0;
+        do {
+            // the digits make a negative number: one more fits where it is not below
+            // what the limit leaves for it
+            int digit = i < end ? Character.digit(s.charAt(i), radix) : -1;
+            if (digit < 0 || value < (limit + digit) / radix) {
+                throw new NumberFormatException(
+                        "Error at index " + (i - begin) + " in: \"" + s.subSequence(begin, end) + "\"");
+            }
+            value = value * radix - digit;
+        }
+        while (++i < end);
+        return negative ? value : -value;
+    }
+
+    // Integer.compress and expand, and Long's: the bits of a value a mask selects, moved
+    // down to stand side by side, and the low bits of a value put where a mask's bits are.
+    public static int compressInt(int i, int mask) {
+        return (int) compressLong(i & 0xFFFFFFFFL, mask & 0xFFFFFFFFL);
+    }
+
+    public static long compressLong(long i, long mask) {
+        long compressed = 0;
+        int to = 0;
+        for (int from = 0; from < 64; from++) {
+            if ((mask >>> from & 1) != 0) {
+                compressed |= (i >>> from & 1) << to++;
+            }
+        }
+        return compressed;
+    }
+
+    public static int expandInt(int i, int mask) {
+        return (int) expandLong(i & 0xFFFFFFFFL, mask & 0xFFFFFFFFL);
+    }
+
+    public static long expandLong(long i, long mask) {
+        long expanded = 0;
+        int from = 0;
+        for (int to = 0; to < 64; to++) {
+            if ((mask >>> to & 1) != 0) {
+                expanded |= (i >>> from++ & 1) << to;
+            }
+        }
+        return expanded;
+    }
+
     public static int parseInt(String s, int radix) {
         return (int) parse(s, radix, Integer.MIN_VALUE, Integer.MAX_VALUE);
     }

@@ -62,6 +62,30 @@ scalar values ("A reactor on `--no-gc`" below). A section's heading names the it
   raw because their data fell under `WasmDataPack.MIN_SAVING` and is no longer packed. The
   Worker's first request under node 24 (seven fresh processes, medians, a loaded machine): 462 ->
   448 ms wall, 1,106 -> 1,049 ms process CPU.
+- **A field read through this** (2026-12-24, `JavaLowering.instance`): the object of a field's,
+  a captured local's or the outer instance's read that is `this` is `(the Structure this)`, so
+  wasm at the speed levels reads the slot behind a trapping cast, with no miss calling the
+  accessor ([defstruct.md](defstruct.md), "A call of a predicate or a reader is the
+  primitive"). **Why it holds**: every call the lowering writes hands a body a receiver it
+  tested (`dereferenced`), dispatched on (a dispatcher's arms are structure tests) or made, and
+  reflection tests the class first (`fieldUse`, `MethodUse`). **Not in a file Common Lisp
+  loads** (`loaded`): a Lisp caller hands a body anything, and its `NullPointerException` stays.
+  A `setf` place keeps the bare `this` (`fieldPlace`): a declared object would be bound to a
+  temporary by the expansion and the size levels' shared store reads a symbol. **The
+  difference left**: a receiver that is no object and not null -- what an unchecked cast let
+  through, where a JDK's `checkcast` throws `ClassCastException` -- reaching a body called
+  directly traps at its first read through `this` on wasm at the speed levels, where the
+  interpreter, the JVM and the size levels throw the `RuntimeException: slot: ..` above (probe:
+  the artefacts' `Wrong.java`; the null of a method reference and reflection's null and wrong
+  class answer as a JDK on every backend). `JavaResumable.same` reads through the declaration
+  (a wait on a field's lock is a wait on the region's own). Measured (raw / gzip -9, at
+  `5405e370a`): spring-di default 3,063,743 / 953,645 -> 2,954,290 / 945,227, its component
+  3,073,628 / 959,298 -> 2,964,120 / 949,873, both size modules and hello-mvcfn-spring's closed
+  Worker (640,713 / 392,462) byte-identical, that Worker at the default level 7,929,119 /
+  1,951,556 -> 7,772,938 / 1,941,485; a loop of reads through `this` 17 % less CPU. Left
+  checked: 2,392 reads of another receiver and 978 stores (the census of
+  `.todo/artefacts/o03-spring-di-the-wasm-as-small-as-it-goes/`). Pin:
+  `JavaLoweringTest` (the forms of seven of its programs).
 - **Names** (`JavaNames`): verbatim when holding an ASCII lowercase letter, else `j%` + the name,
   so `T`, `NIL`, `LIST`, a class `A` never meet the pipeline's. A class's Lisp name is its
   qualified name, a `java.lang` class's its simple one; a program's class named as a `java.lang`
@@ -5729,9 +5753,10 @@ upper, else OPEN.
     s.collect(groupingBy(f, TreeMap::new, counting()))`).
   - No program's forms change but one's that was refused: 95 programs (the Java examples,
     Spring's too) byte-identical at default and `size`, +2 % of CPU time to compile them.
+  - A block lambda's `return` is wanted as an expression lambda's value is (`Returning`,
+    `found`; 2026-12-24): `toCollection(() -> { return new TreeSet<>(comparing(s -> ..)); })`.
   - Left: `List<Object> o = s.collect(filtering(p, toList()))` (`toList()` learns the `Object`
-    only through `filtering`'s `R`), and a block lambda's `return new
-    TreeSet<>(comparing(s -> ..))`.
+    only through `filtering`'s `R`).
 - **A parameter an argument gave a value for takes what a lambda beside it gives** (JLS
   18.5.2.2; `returning`): `pick(new Round(1), () -> new Flat(2))`. The body is lowered against
   the type found, then against none; the other way round where that type is a `Byte`, a `Short`
@@ -6302,10 +6327,16 @@ probes ([java-frontend-provenance.md](java-frontend-provenance.md)).
   the program's methods it calls -- that stores into a field or an element, calls a library's
   member that answers nothing or is named as changing what it is called on, answers constants of
   one or two signs, or cuts an arithmetic result to an `int` (`sort/told.py`: a program of each).
-  Every other program sorts by a merge of our own whose runs of fewer than 32 elements are the
-  published sort's insertion, and is what it was to the byte. Not told (`deviations.md`): a
-  library's comparator (its counting would put the 12.8 KB in every program of the library), a
-  counting function held in a variable, `a - b` overflowing.
+  **A member of `Comparator` given a value that is no function written in place** (a variable, a
+  field, a parameter, what a method answers: `JavaComparisons.held`) makes every function the
+  program writes for that parameter's interface, or one under it, a comparator's (`writtenFor`):
+  which of them the value holds is not followed, so such a program with an unrelated function of
+  that interface that stores pays the sort too (`sort/held.py`: seven programs, each a JDK's
+  line; pin: the standalone case of the enums' sets, `key`, 70 elements -- 40 sort alike either
+  way). Every other program sorts by a merge of our own whose runs of fewer than 32 elements are
+  the published sort's insertion, and is what it was to the byte. Not told (`deviations.md`): a
+  library's comparator (its counting would put the 12.8 KB in every program of the library),
+  `a - b` overflowing.
 - **Measured and not made** (wasm bytes): the array's words of `List.of` of one or two as a
   JDK's (+632 default, +264 `size` in every `List.of(..).get` program), `Map.of`'s keys and
   values as `AbstractMap`'s views (500 B), the cause of an `AbstractList` iterator past its end
@@ -8660,6 +8691,28 @@ JDK 25's answers to probes ([java-frontend-provenance.md](java-frontend-provenan
   in a program with such a class, +18 and +15 B beside a `Collector.of` with a finisher, any other
   byte-identical. The set `characteristics()` answers is one class of an `int`: as an
   unmodifiable list under an `AbstractSet` it was +16.6 KB in such a program.
+- **A collector asks a collector of the program's own for its members in a JDK's order**
+  (2026-12-24, under `Collected.own()`; `coll/OwnColl.java`, `Coll2.java`): `groupingBy` the
+  supplier, the accumulator, the combiner, the marks (twice for a concurrent map), then the
+  finisher unless `IDENTITY_FINISH`; `partitioningBy` the accumulator, the combiner and the
+  marks where it is made, the supplier at each half and the finisher at each half where it is
+  used, the half of the elements that meet the predicate first (`halvedAsked`);
+  `collectingAndThen` the marks first, its refusal of a null finisher after the five
+  (`thenAsked`); `teeing` refuses a null member as each is read, by name (`downstream1
+  supplier`). Any other program is the bytes it was: the own forms are statements behind the
+  question.
+- **A null in a function's place is met where the collector is used** (`coll/Coll4.java`: 45
+  of 69 lines differed, none of those the corpus keeps): a JDK refuses at once only in `minBy`,
+  `maxBy`, `collectingAndThen`, `toUnmodifiableMap` and `teeing`, and a call through a null
+  function is the `NullPointerException` on every backend, so the twenty checks made where a
+  collector was made went (every program of those collectors is smaller). `toMap`'s null merge
+  function is refused at the first element (`Objects.requireNonNull` in the accumulator: the
+  library's `Map.merge` does not ask). **Kept, measured in rest-controller's Worker**: `joining`
+  refuses where it is called (in its supplier +10 B: the lambda is there twice) and
+  `toUnmodifiableMap` without a JDK's names (`keyMapper` ..: +160 B). Left: `mapping`,
+  `filtering` and `flatMapping` of a collector whose `characteristics()` is null refuse it
+  (a JDK hands the null on).
+  Pins: `asked()` and `nulls()` of `a-collector-gathers-a-stream-and-the-type-arguments-are-found`.
 - **A string's `chars` and `codePoints` are one stream, of code points.** `Matcher.results`
   starts where the matcher stands when the stream is READ and leaves it there (measured).
 - **Measured** (2026-11-19, ns an element, JVM class / wasm / JDK 25): `Arrays.stream(a).sum()`

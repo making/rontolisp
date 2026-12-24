@@ -259,6 +259,7 @@ class LispMacroExpanderTest {
 		programs.put(defined + "(defun f (m) (error m))", List.of(1, 0));
 		programs.put(defined + "(defun f (m) (error m)) (error 'c)", List.of(1, 0));
 		programs.put(defined + "(defun f (m) (error m)) (f 'c)", List.of(1, 1));
+		programs.put(defined + "(defun f (m) (error m)) (cerror (setq m 'c) 'parse-error)", List.of(1, 1));
 		programs.put(defined + "(defun f (m) (error m)) (f (intern \"C\"))", List.of(1, 1));
 		for (java.util.Map.Entry<String, List<Integer>> program : programs.entrySet()) {
 			List<String> defuns = LispMacroExpander
@@ -786,28 +787,36 @@ class LispMacroExpanderTest {
 	void aCoerceSiteIsOneCallWhenTheProgramCarriesTheSharedConversions() {
 		// Every generic sequence lowering (reverse / remove / position / count / sort /
 		// ...) wraps its scan in the string/vector dispatch whose arms are literal
-		// coerce forms, and each conversion inlines a whole map loop (the string
-		// builder drags the value printer too) -- 8-10 KB of wasm PER SITE. If those
-		// shapes come back into the site, the cost comes back with it.
+		// coerce forms, and each conversion holds a whole loop -- 8-10 KB of wasm PER
+		// SITE. If those shapes come back into the site, the cost comes back with it.
 		LispCons toList = (LispCons) LispReader.readAllFromString("(coerce x 'list)").get(0);
 		assertThat(LispMacroExpander.expandCoerce(toList, true, true).print()).isEqualTo("(%SEQ-TO-LIST X)");
-		// The string site is the shared call plus the two forms that give a
-		// PROGRAM-written (coerce x 'string) its mutable identity: the argument passes
-		// through by identity when it already is a string (CLHS), and only the BUILT
-		// result carries the wrap. The map loop must still be gone.
+		// A PROGRAM-written (coerce x 'string) answers a string by identity (CLHS) and
+		// anything else a mutable one, a sequence operator's own conversion the immutable
+		// one: a helper each. Only a simple-string site has a test of its own, for the
+		// string that is not simple.
 		LispCons toString = (LispCons) LispReader.readAllFromString("(coerce x 'string)").get(0);
-		String stringSite = LispMacroExpander.expandCoerce(toString, true, true).print();
-		assertThat(stringSite).contains("(%SEQ-TO-STRING ").contains("(%STR-FRESH ").doesNotContain("(MAP ");
+		assertThat(LispMacroExpander.expandCoerce(toString, true, true).print()).isEqualTo("(%SEQ-TO-FRESH-STRING X)");
+		LispCons result = (LispCons) LispReader.readAllFromString("(coerce x '%seq-string-result)").get(0);
+		assertThat(LispMacroExpander.expandCoerce(result, true, true).print()).isEqualTo("(%SEQ-TO-STRING X)");
+		LispCons toSimple = (LispCons) LispReader.readAllFromString("(coerce x 'simple-string)").get(0);
+		assertThat(LispMacroExpander.expandCoerce(toSimple, true, true).print()).contains("(%SEQ-TO-FRESH-STRING ")
+			.contains("(COPY-SEQ ");
 		LispCons toVector = (LispCons) LispReader.readAllFromString("(coerce x 'vector)").get(0);
 		assertThat(LispMacroExpander.expandCoerce(toVector, true, true).print()).isEqualTo("(%SEQ-TO-VECTOR X)");
-		// Without the trio the site keeps the pre-existing inline lowering, so a gate
-		// that under-predicts costs sharing and never correctness.
+		// A value that is a list for certain skips the dispatch, and with it the reading
+		// of any other sequence.
+		LispCons mapped = (LispCons) LispReader.readAllFromString("(coerce (map 'list f x) 'vector)").get(0);
+		assertThat(LispMacroExpander.expandCoerce(mapped, true, true).print())
+			.isEqualTo("(%SEQ-LIST-TO-VECTOR (MAP 'LIST F X))");
+		// Without the helpers the site keeps the inline lowering, so a gate that
+		// under-predicts costs sharing and never correctness.
 		String inline = LispMacroExpander.expandCoerce(toList, true, false).print();
-		assertThat(inline).contains("(MAP ").doesNotContain("%SEQ-TO-LIST");
+		assertThat(inline).contains("(AREF ").doesNotContain("%SEQ-TO-LIST");
 		// A float result type is not a sequence conversion and never routes.
 		LispCons toFloat = (LispCons) LispReader.readAllFromString("(coerce x 'double-float)").get(0);
 		assertThat(LispMacroExpander.expandCoerce(toFloat, true, true).print()).doesNotContain("%SEQ-TO");
-		// A computed type dispatches at runtime over the same three helpers.
+		// A computed type dispatches at runtime over the same helpers.
 		LispCons computed = (LispCons) LispReader.readAllFromString("(coerce x ty)").get(0);
 		assertThat(LispMacroExpander.expandCoerce(computed, true, true).print()).contains("(%SEQ-TO-LIST ")
 			.contains("(%SEQ-TO-STRING ")
@@ -816,33 +825,48 @@ class LispMacroExpanderTest {
 
 	@Test
 	void theSharedConversionsAnswerTheSameThingAsTheInlinedOnes() {
-		// One body, two homes each: the trio defuns carry the same conversion the
+		// One body, two homes each: the shared defuns carry the same conversion the
 		// inline lowering spells, so routing a site to them cannot change what it
 		// answers. None may contain a literal coerce, or compiling the helper would
-		// re-enter the routing forever.
-		List<LispVal> trio = LispMacroExpander.seqConversionWrappers();
-		assertThat(trio).hasSize(3);
-		String toList = trio.get(0).print();
-		// The parameter names are spelled in lower case on purpose: the reader upcases,
-		// so a name in this shape cannot collide with anything the program can write.
-		assertThat(toList).startsWith("(SETQ %SEQ-TO-LIST (LAMBDA (|%stl_x|)");
-		assertThat(toList).contains("LISTP").contains("STRINGP").contains("(MAP ");
-		String toString = trio.get(1).print();
-		assertThat(toString).startsWith("(SETQ %SEQ-TO-STRING (LAMBDA (|%sts_x|)");
-		assertThat(toString).contains("STRINGP").contains("(MAP ");
-		String toVector = trio.get(2).print();
-		assertThat(toVector).startsWith("(SETQ %SEQ-TO-VECTOR (LAMBDA (|%stv_x|)");
-		assertThat(toVector).contains("MAKE-ARRAY").contains("%ASET");
-		for (LispVal helper : trio) {
-			assertThat(helper.print()).doesNotContain("(COERCE ");
+		// re-enter the routing forever, nor a map, whose string arms no value reaches:
+		// a sequence is read once, by %seq-to-list, and a string built once, by the
+		// helper whose backend's %reversed-chars-to-string answers its kind of string.
+		for (boolean buildsMutable : new boolean[] { true, false }) {
+			List<LispVal> helpers = LispMacroExpander.seqConversionWrappers(buildsMutable);
+			assertThat(helpers).hasSize(5);
+			String toList = helpers.get(0).print();
+			// The parameter names are spelled in lower case on purpose: the reader
+			// upcases, so a name in this shape cannot collide with anything the program
+			// can write.
+			assertThat(toList).startsWith("(SETQ %SEQ-TO-LIST (LAMBDA (|%stl_x|)");
+			assertThat(toList).contains("LISTP").contains("(AREF ");
+			String toString = helpers.get(1).print();
+			String toFreshString = helpers.get(2).print();
+			String built = "(%CHECK-CHARACTER |__coerce_c| NIL)";
+			String builder = buildsMutable ? toFreshString : toString;
+			assertThat(builder).contains("(%SEQ-TO-LIST ").contains(built).contains("(%REVERSED-CHARS-TO-STRING ");
+			assertThat(buildsMutable ? toString : toFreshString).isEqualTo(buildsMutable
+					? "(SETQ %SEQ-TO-STRING (LAMBDA (|%sts_x|) (IF (STRINGP |%sts_x|) |%sts_x| "
+							+ "(%NORMALIZE-STRING (%SEQ-TO-FRESH-STRING |%sts_x|)))))"
+					: "(SETQ %SEQ-TO-FRESH-STRING (LAMBDA (|%stf_x|) (IF (STRINGP |%stf_x|) |%stf_x| "
+							+ "(%STR-FRESH (%SEQ-TO-STRING |%stf_x|)))))");
+			String toVector = helpers.get(3).print();
+			assertThat(toVector).startsWith("(SETQ %SEQ-TO-VECTOR (LAMBDA (|%stv_x|)");
+			assertThat(toVector).contains("(%SEQ-LIST-TO-VECTOR (%SEQ-TO-LIST |%stv_x|))");
+			assertThat(helpers.get(4).print()).startsWith("(SETQ %SEQ-LIST-TO-VECTOR (LAMBDA (|%ltv_l|)")
+				.contains("MAKE-ARRAY")
+				.contains("%ASET");
+			for (LispVal helper : helpers) {
+				assertThat(helper.print()).doesNotContain("(COERCE ").doesNotContain("(MAP ");
+			}
 		}
 	}
 
 	@Test
 	void theSeqConversionGateNamesTheOperatorsThatCanReachAConversion() {
-		// The injection gate for the trio: a program (or a generated wrapper body)
-		// naming any generic sequence operator can hold a conversion site.
-		// Over-predicting costs three unreachable defuns, which --optimize drops;
+		// The injection gate for the shared conversions: a program (or a generated
+		// wrapper body) naming any generic sequence operator can hold a conversion site.
+		// Over-predicting costs unreachable defuns, which --optimize drops;
 		// under-predicting costs the module its sharing and never its correctness.
 		assertThat(usesSeqConversion("(defun f (x) (coerce x 'list))")).isTrue();
 		assertThat(usesSeqConversion("(defun f (x) (reverse x))")).isTrue();
@@ -1094,6 +1118,9 @@ class LispMacroExpanderTest {
 					"%class-SIMPLE-TYPE-ERROR")
 			.doesNotContain("%class-END-OF-FILE", "%class-UNBOUND-SLOT");
 		assertThat(narrowing.declineRenderer()).isTrue();
+		// cerror's control is an argument it evaluates.
+		assertThat(narrowingOf("(cerror (princ (make-condition 'end-of-file)) 'parse-error)").constructibleTags())
+			.contains("%class-END-OF-FILE", "%class-PARSE-ERROR");
 		// A check-type signals its rendered text, so it alone gives no report a reader.
 		assertThat(LispMacroExpander.mayCreateConditions(
 				LispReader.readAllFromString("(defun f (x) (check-type x float) x) (print (f 1.0))"),

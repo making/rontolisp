@@ -1996,6 +1996,17 @@ class WasmLispCompilerTest {
 		// reading its box: measured 15 and 15, against 53 and 30 with both at the site.
 		assertThat(marginalBytesPerSite(structure, "(print (setf (pt-a *p*) i))", OptimizeLevel.SIZE)).isLessThan(30);
 		assertThat(marginalBytesPerSite(structure, "(print (funcall i #'car))", OptimizeLevel.SIZE)).isLessThan(22);
+		// A reader of a value declared the structure is the read alone, with no miss
+		// calling the definition (WasmStructAccess): measured 23 bytes against 36. The
+		// parameter holds an instance at one call and a fixnum at another, so no fold
+		// decides the cast.
+		String either = structure + "(defun g () (f *p*))\n(g)\n";
+		int declared = marginalBytesPerSite(either, "(print (pt-b (the pt i)))", OptimizeLevel.DEFAULT);
+		int undeclared = marginalBytesPerSite(either, "(print (pt-b i))", OptimizeLevel.DEFAULT);
+		assertThat(declared).isLessThan(undeclared - 8);
+		// The size levels keep the reader's call either way.
+		assertThat(marginalBytesPerSite(either, "(print (pt-b (the pt i)))", OptimizeLevel.SIZE))
+			.isEqualTo(marginalBytesPerSite(either, "(print (pt-b i))", OptimizeLevel.SIZE));
 	}
 
 	// The bytes one more occurrence of `site` adds to a module that already has four of
@@ -2051,23 +2062,27 @@ class WasmLispCompilerTest {
 	}
 
 	@Test
-	void theRegistrysSingleColonAliasShipsOnlyWhereItCanBeSpelled() {
-		// _lookup matches interned OFFSETS, so an internal defun's PKG:NAME alias row is
-		// reachable only when the run time can produce that spelling: a symbol BUILDER
-		// assembles it (intern/find-symbol), a compile-time spelling is already interned
-		// (and then the row costs nothing). With neither, the alias string was bytes
-		// nothing could address -- one per accessor across a whole library.
+	void anInternalFunctionIsNamedOnceForItsTwoSpellings() {
+		// _lookup matches interned OFFSETS, and a run-time intern can be handed
+		// PKG:NAME for the internal PKG::NAME: _intern_sym answers the function's own
+		// name, so neither the registry nor the function cells hold the other. One per
+		// internal function of a library: 21 KB of hello-ningle's Worker.
 		String pkg = """
 				(defpackage :geo (:use :cl))
 				(in-package :geo)
 				(defun helper (x) (* x 2))
 				(in-package :cl-user)
 				""";
-		byte[] designatorOnly = compile(pkg + "(defvar *f* 'geo::helper) (print (funcall *f* 4))");
-		assertThat(occurrences(designatorOnly, "GEO::HELPER")).isEqualTo(1);
-		assertThat(occurrences(designatorOnly, "GEO:HELPER")).isZero();
-		byte[] withBuilder = compile(pkg + "(print (funcall (intern \"HELPER\" (find-package :geo)) 4))");
-		assertThat(occurrences(withBuilder, "GEO:HELPER")).isEqualTo(1);
+		for (String program : List.of("(defvar *f* 'geo::helper) (print (funcall *f* 4))",
+				"(defun f (p) (funcall (intern \"HELPER\" p) 4)) (print (f :geo))", """
+						(defun f (p) (intern "HELPER" p))
+						(setf (symbol-function (f :geo)) (lambda (x) x))
+						(print (geo::helper 4))
+						""")) {
+			byte[] module = compileUnshaken(pkg + program);
+			assertThat(occurrences(module, "GEO::HELPER")).as(program).isEqualTo(1);
+			assertThat(occurrences(module, "GEO:HELPER")).as(program).isZero();
+		}
 	}
 
 	@Test

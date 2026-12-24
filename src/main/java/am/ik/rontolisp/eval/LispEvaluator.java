@@ -30,6 +30,7 @@ import am.ik.rontolisp.LispEquality;
 import am.ik.rontolisp.LispFunction;
 import am.ik.rontolisp.LispArray;
 import am.ik.rontolisp.LispFloatArray;
+import am.ik.rontolisp.LispForeignPointer;
 import am.ik.rontolisp.LispHashTable;
 import am.ik.rontolisp.LispChar;
 import am.ik.rontolisp.LispInstance;
@@ -412,6 +413,8 @@ public final class LispEvaluator {
 	private boolean usocketLibraryLoaded = false;
 
 	private boolean witLibraryLoaded = false;
+
+	private boolean unreadHelpersLoaded = false;
 
 	/**
 	 * User macros defined with {@code defmacro}, keyed by name. A macro call is expanded
@@ -6488,7 +6491,8 @@ public final class LispEvaluator {
 
 	/**
 	 * The built-in type name of a runtime value (the {@code %class-designator} view; the
-	 * result set is {@code ClosRegistry.BUILTIN_CLASS_NAMES}).
+	 * result set is {@code ClosRegistry.BUILTIN_CLASS_NAMES}). It has no default: a kind
+	 * of value that answers {@code t} says so.
 	 */
 	private static String builtinTypeName(LispVal v) {
 		return switch (v) {
@@ -6506,7 +6510,11 @@ public final class LispEvaluator {
 			case LispHashTable ignored -> "hash-table";
 			case am.ik.rontolisp.LispQuantizedMatrix ignored -> "quantized-matrix";
 			case LispFunction ignored -> "function";
-			default -> "t";
+			case LispLambda ignored -> "function";
+			// classOfTypeName narrows the arrays
+			case LispArray _, LispFloatArray _, LispIntVector _ -> "t";
+			case LispStream _, LispFuture _, LispThread _, LispJavaObject _, LispForeignPointer _ -> "t";
+			case LispInstance _, LispStructLiteral _, LispCircularLiteral _ -> "t";
 		};
 	}
 
@@ -12054,9 +12062,9 @@ public final class LispEvaluator {
 									if ((next = wrongCountCall(cons, sym.name(), properLength)) != null) {
 										break dispatch;
 									}
-									ensureConditionReportRuntimeLoaded();
-									next = LispMacroExpander.expandCerror(cons, this.closRegistry,
-											this.restartRuntimeLoaded);
+									// The error call it signals through, for the arm
+									// above.
+									next = LispMacroExpander.expandCerror(cons, this.restartRuntimeLoaded);
 									break dispatch;
 								case LispNames.WARN:
 									if ((next = wrongCountCall(cons, sym.name(), properLength)) != null) {
@@ -18000,6 +18008,20 @@ public final class LispEvaluator {
 					return loaded;
 				}
 			}
+			// The pushback defuns a compile's front end rewrites the character reads of
+			// an unread-char program onto (unread-char.lisp) are, here, the operators
+			// they stand for: the built-ins park the character themselves. Only such a
+			// program read back names one (UnreadCharLibrary.interpreterForms).
+			if (!this.unreadHelpersLoaded && UnreadCharLibrary.isHelper(name)) {
+				this.unreadHelpersLoaded = true;
+				for (LispVal form : UnreadCharLibrary.interpreterForms()) {
+					eval(form, this.globalEnv);
+				}
+				LispVal loaded = this.globalEnv.lookupFunctionOrNull(name);
+				if (loaded != null) {
+					return loaded;
+				}
+			}
 			// The WIT runtime (wit.lisp: the provider registry, rontolisp:wit-provide and
 			// the
 			// rontolisp:wit-error condition) loads on the first resolution of one of its
@@ -20430,10 +20452,10 @@ public final class LispEvaluator {
 
 	// The native conversion, or null when this arm declines and the shared expansion has
 	// to run. Each arm answers exactly what the matching expandCoerce body answers:
-	// 'list is (if (listp x) x (if (stringp x) <chars> <aref scan>)), 'string is
-	// (if (stringp x) x (map 'string #'identity <as list>)), and 'vector is
-	// (if (or (listp x) (stringp x)) <fill> x) -- the identity tail included, which is
-	// why the vector arm never declines.
+	// 'list is (if (listp x) x <aref scan>), 'string is (if (stringp x) x <string of
+	// the list>), and 'vector is (if (or (listp x) (stringp x)) <fill> x). An element
+	// that is no character and the tail of a dotted list are the expansion's errors to
+	// raise.
 	private static @Nullable LispVal coerceSequenceFast(LispVal value, String requestedType) {
 		String type = requestedType;
 		if ("SIMPLE-STRING".equals(type)) {
@@ -20461,14 +20483,14 @@ public final class LispEvaluator {
 				return null;
 			}
 			StringBuilder sb = new StringBuilder();
-			for (LispVal cur = elements; cur instanceof LispCons cell; cur = cell.cdr()) {
+			LispVal cur = elements;
+			for (; cur instanceof LispCons cell; cur = cell.cdr()) {
 				if (!(cell.car() instanceof LispChar c)) {
-					// A non-character element is the expansion's error to raise.
 					return null;
 				}
 				sb.appendCodePoint(c.codePoint());
 			}
-			return new LispString(sb.toString());
+			return cur instanceof LispNil ? new LispString(sb.toString()) : null;
 		}
 		if (!(value instanceof LispCons) && !(value instanceof LispNil) && !(value instanceof LispString)) {
 			// (coerce x 'vector) over a vector is the identity, exactly as
@@ -20484,8 +20506,12 @@ public final class LispEvaluator {
 			return null;
 		}
 		List<LispVal> flat = new ArrayList<>();
-		for (LispVal cur = elements; cur instanceof LispCons cell; cur = cell.cdr()) {
+		LispVal cur = elements;
+		for (; cur instanceof LispCons cell; cur = cell.cdr()) {
 			flat.add(cell.car());
+		}
+		if (!(cur instanceof LispNil)) {
+			return null;
 		}
 		LispVal[] data = flat.toArray(new LispVal[0]);
 		return new LispArray(new int[] { data.length }, data);

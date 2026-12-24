@@ -4,6 +4,8 @@
 package java.io;
 
 import java.nio.CharBuffer;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 
 // A subclass gives read(char[], int, int) and close(); a char is a UTF-16 unit.
@@ -123,6 +125,51 @@ public abstract class Reader implements Readable, Closeable {
 
     public void reset() throws IOException {
         throw new IOException("reset() not supported");
+    }
+
+    public String readAllAsString() throws IOException {
+        StringBuilder text = new StringBuilder();
+        char[] chunk = new char[8192];
+        int n;
+        while ((n = read(chunk, 0, chunk.length)) >= 0) {
+            text.append(chunk, 0, n);
+        }
+        return text.toString();
+    }
+
+    // The lines left, in a list nothing changes: a line ends at a line feed, a carriage
+    // return or the two in a row, and the last one at the end of the text where
+    // characters stand after the last line's end.
+    public List<String> readAllLines() throws IOException {
+        List<String> lines = new ArrayList<>();
+        StringBuilder line = new StringBuilder();
+        boolean begun = false;
+        boolean afterReturn = false;
+        char[] chunk = new char[8192];
+        int n;
+        while ((n = read(chunk, 0, chunk.length)) >= 0) {
+            for (int i = 0; i < n; i++) {
+                char c = chunk[i];
+                if (c == '\n' && afterReturn) {
+                    afterReturn = false;
+                }
+                else if (c == '\n' || c == '\r') {
+                    afterReturn = c == '\r';
+                    lines.add(line.toString());
+                    line.setLength(0);
+                    begun = false;
+                }
+                else {
+                    afterReturn = false;
+                    line.append(c);
+                    begun = true;
+                }
+            }
+        }
+        if (begun) {
+            lines.add(line.toString());
+        }
+        return List.copyOf(lines);
     }
 
     public long transferTo(Writer out) throws IOException {

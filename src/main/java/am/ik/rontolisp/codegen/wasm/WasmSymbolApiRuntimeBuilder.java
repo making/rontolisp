@@ -142,37 +142,33 @@ final class WasmSymbolApiRuntimeBuilder {
 	 * the plain canonicalization)
 	 * @param emptyNameOffset the string-table offset of the empty name's spelling, under
 	 * the same condition
+	 * @param ownSpelling whether {@code PKG:NAME} answers the symbol {@code PKG::NAME}
+	 * where {@code _lookup} finds a function of that name
+	 * ({@code compiler.DesignatorSpellings.internalName})
 	 */
-	static byte[] buildInternSym(int nilOffset, int emptyNameOffset) {
+	static byte[] buildInternSym(int nilOffset, int emptyNameOffset, boolean ownSpelling) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
-		final int STR = 0, OFF = 1, LEN = 2;
+		final int STR = 0, OFF = 1, LEN = 2, K = 3;
 		w.write(1);
-		w.writeUnsignedLeb128(2);
+		w.writeUnsignedLeb128(ownSpelling ? 3 : 2);
 		w.write(Type.I32);
+		if (ownSpelling) {
+			w.write(Instruction.LOOP, 0x40); // the name with two colons, then as given
+		}
 		// Copy the string's bytes into linear scratch at HEAP_PTR (not advanced here).
 		// The
 		// bytes live on the GC heap, so _str_to_mem bridges them into the linear range
 		// _intern reads. off = HEAP_PTR ; len = _str_to_mem(str, off) - 2 (bare content).
+		get(w, STR);
 		i32(w, WasmLispCompiler.HEAP_PTR_ADDR);
 		w.write(Instruction.I32_LOAD, 0x02, 0x00);
-		set(w, OFF);
-		get(w, STR);
-		get(w, OFF);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(OFF);
 		WasmEmitHelper.emitStrToMemCall(w);
 		i32(w, 2);
 		w.write(Instruction.I32_SUB);
 		set(w, LEN);
-		if (emptyNameOffset >= 0) {
-			get(w, LEN);
-			w.write(Instruction.I32_EQZ);
-			w.write(Instruction.IF, 0x40);
-			i32(w, emptyNameOffset);
-			i32(w, LispSymbol.CL_USER_EMPTY_NAME.length());
-			WasmEmitHelper.emitStrBuildCall(w);
-			w.write(Instruction.RETURN);
-			w.write(Instruction.END);
-		}
 		// off = off + 1 (skip the opening quote -> the bare content start)
 		get(w, OFF);
 		i32(w, 1);
@@ -180,40 +176,34 @@ final class WasmSymbolApiRuntimeBuilder {
 		set(w, OFF);
 		if (emptyNameOffset >= 0) {
 			// A name starting with a double quote is framed by the empty name's spelling,
-			// as a bare one would be a string (LispSymbol.clUserSpelling): the content
-			// moves up past the qualifier, copied in front of it.
+			// as a bare one would be a string (LispSymbol.clUserSpelling), and the empty
+			// name, whose content starts with the closing quote, is that spelling: the
+			// content once more, a qualifier up, and the qualifier in front of it.
 			int prefix = LispSymbol.CL_USER_EMPTY_NAME.length();
 			get(w, OFF);
 			w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
 			i32(w, '"');
 			w.write(Instruction.I32_EQ);
 			w.write(Instruction.IF, 0x40);
-			WasmEmitHelper.emitGrowHeapTo(w, () -> {
-				get(w, OFF);
-				get(w, LEN);
-				w.write(Instruction.I32_ADD);
-				i32(w, prefix);
-				w.write(Instruction.I32_ADD);
-			});
+			get(w, STR);
 			get(w, OFF);
-			i32(w, prefix);
+			i32(w, prefix - 1);
 			w.write(Instruction.I32_ADD);
-			get(w, OFF);
-			get(w, LEN);
-			w.write(Instruction.MISC_PREFIX);
-			w.writeUnsignedLeb128(Instruction.MEMORY_COPY);
-			w.write(0x00, 0x00);
+			WasmEmitHelper.emitStrToMemCall(w);
+			i32(w, prefix - 2);
+			w.write(Instruction.I32_ADD);
+			set(w, LEN);
 			get(w, OFF);
 			i32(w, emptyNameOffset);
 			i32(w, prefix);
 			w.write(Instruction.MISC_PREFIX);
 			w.writeUnsignedLeb128(Instruction.MEMORY_COPY);
 			w.write(0x00, 0x00);
-			get(w, LEN);
-			i32(w, prefix);
-			w.write(Instruction.I32_ADD);
-			set(w, LEN);
 			w.write(Instruction.END);
+		}
+		if (ownSpelling) {
+			emitOwnSpelling(w, OFF, LEN, K);
+			w.write(Instruction.END); // loop
 		}
 		// struct.new string(_intern(off, len), len): _intern compacts the token down to
 		// the stable pool at HEAP_PTR on a miss (advancing HEAP_PTR permanently) or
@@ -225,10 +215,10 @@ final class WasmSymbolApiRuntimeBuilder {
 		get(w, LEN);
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_INTERN);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(OFF);
 		if (nilOffset >= 0) {
-			// off = _intern(...); off == NIL's offset -> the null ref
-			set(w, OFF);
-			get(w, OFF);
+			// off == NIL's offset -> the null ref
 			i32(w, nilOffset);
 			w.write(Instruction.I32_EQ);
 			w.write(Instruction.IF, 0x40);
@@ -237,12 +227,69 @@ final class WasmSymbolApiRuntimeBuilder {
 			w.write(Instruction.END);
 			get(w, OFF);
 		}
-		set(w, OFF);
-		get(w, OFF);
 		get(w, LEN);
 		WasmEmitHelper.emitStrBuildCall(w);
 		w.write(Instruction.END);
 		return body.toByteArray();
+	}
+
+	/**
+	 * Makes the name at (OFF, LEN) {@code PKG::NAME} where it is {@code PKG:NAME} and
+	 * {@code _lookup} finds a function of that other name, and branches back for the name
+	 * as given, which building the other one overwrote, where it finds none. K keeps the
+	 * place of the colon it tried, so the pass after goes past it, and a keyword's colon
+	 * is none.
+	 */
+	private static void emitOwnSpelling(WasmWriter w, int OFF, int LEN, int K) {
+		// k = the first colon past the k before; none within the name is the way out
+		w.write(Instruction.LOOP, 0x40);
+		get(w, K);
+		i32(w, 1);
+		w.write(Instruction.I32_ADD);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(K);
+		get(w, LEN);
+		w.write(Instruction.I32_LT_U);
+		w.write(Instruction.IF, 0x40);
+		get(w, OFF);
+		get(w, K);
+		w.write(Instruction.I32_ADD);
+		w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
+		i32(w, ':');
+		w.write(Instruction.I32_NE);
+		w.write(Instruction.BR_IF);
+		w.writeUnsignedLeb128(1);
+		// PKG and its colon move down over the opening quote: PKG::NAME from off - 1
+		get(w, OFF);
+		i32(w, 1);
+		w.write(Instruction.I32_SUB);
+		get(w, OFF);
+		get(w, K);
+		i32(w, 1);
+		w.write(Instruction.I32_ADD);
+		w.write(Instruction.MISC_PREFIX);
+		w.writeUnsignedLeb128(Instruction.MEMORY_COPY);
+		w.write(0x00, 0x00);
+		get(w, OFF);
+		i32(w, 1);
+		w.write(Instruction.I32_SUB);
+		get(w, LEN);
+		i32(w, 1);
+		w.write(Instruction.I32_ADD);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(LEN);
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_INTERN);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(OFF);
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_LOOKUP);
+		i32(w, 0);
+		w.write(Instruction.I32_LT_S);
+		w.write(Instruction.BR_IF);
+		w.writeUnsignedLeb128(2);
+		w.write(Instruction.END); // if
+		w.write(Instruction.END); // loop
 	}
 
 	/**

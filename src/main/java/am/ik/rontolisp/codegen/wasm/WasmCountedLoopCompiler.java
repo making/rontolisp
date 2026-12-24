@@ -13,6 +13,7 @@ import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.compiler.AssignedVariables;
 import am.ik.rontolisp.compiler.FreeVarAnalyzer;
 import am.ik.wasm.Instruction;
 import am.ik.wasm.Type;
@@ -57,14 +58,9 @@ final class WasmCountedLoopCompiler {
 	private static final long MAX_MAGNITUDE = (1L << 30) - 1;
 
 	/**
-	 * Operators that can write a variable place. The AST reaching a backend has every
-	 * user macro already expanded ({@code UserMacroExpander}), so this list is closed:
-	 * anything else that assigns does it by expanding into one of these.
+	 * {@link AssignedVariables#MODIFY_OPERATORS}: the operators that can write a place.
 	 */
-	static final Set<String> MODIFY_OPERATORS = Set.of(LispNames.SETQ, LispNames.PSETQ, LispNames.SETF, LispNames.PSETF,
-			LispNames.MULTIPLE_VALUE_SETQ, LispNames.INCF, LispNames.DECF, LispNames.PUSH, LispNames.PUSHNEW,
-			LispNames.POP, LispNames.ROTATEF, LispNames.SHIFTF, LispNames.REMF, LispNames.DEFVAR,
-			LispNames.DEFPARAMETER, LispNames.DEFCONSTANT);
+	static final Set<String> MODIFY_OPERATORS = AssignedVariables.MODIFY_OPERATORS;
 
 	/**
 	 * A binding proven to be a counted loop's induction variable, and every value it can
@@ -720,10 +716,11 @@ final class WasmCountedLoopCompiler {
 
 	/**
 	 * The value form of every assignment of {@code name} in the forms, when each writer
-	 * is a {@code setq}/{@code setf} assigning it as a bare symbol; null when any other
-	 * writer could assign it ({@link #MODIFY_OPERATORS}: an {@code incf}, a
-	 * {@code psetq}, a place through it). As blind to scope and quoting as the counted
-	 * scan, which can only find more writers.
+	 * is a {@code setq}/{@code setf} assigning it as a bare symbol or an
+	 * {@code incf}/{@code decf} of it, which is such a {@code setf}
+	 * ({@code LispMacroExpander.modifiedVariableValue}); null when any other writer could
+	 * assign it ({@link #MODIFY_OPERATORS}: a {@code psetq}, a place through it). As
+	 * blind to scope and quoting as the counted scan, which can only find more writers.
 	 * @param forms the forms the name is bound over
 	 * @param name the variable
 	 * @return the assigned value forms, or null
@@ -737,6 +734,12 @@ final class WasmCountedLoopCompiler {
 		for (LispCons writer : writers) {
 			List<LispVal> parts = writer.toList();
 			String op = ((LispSymbol) writer.car()).name();
+			LispVal stepped = am.ik.rontolisp.macro.LispMacroExpander.modifiedVariableValue(writer);
+			if (stepped != null) {
+				// an incf or decf of the variable: the setq of its sum or difference
+				values.add(stepped);
+				continue;
+			}
 			if (!LispNames.SETQ.equals(op) && !LispNames.SETF.equals(op) || parts.size() % 2 != 1) {
 				return null;
 			}
@@ -776,7 +779,7 @@ final class WasmCountedLoopCompiler {
 			return;
 		}
 		if (cons.car() instanceof LispSymbol head && cons.isProperList() && MODIFY_OPERATORS.contains(head.name())) {
-			for (LispVal place : places(head.name(), cons.toList())) {
+			for (LispVal place : AssignedVariables.places(head.name(), cons.toList())) {
 				if (writesName(place, name)) {
 					out.add(cons);
 					break;
@@ -788,47 +791,6 @@ final class WasmCountedLoopCompiler {
 			collectWriters(cell.car(), name, out);
 			cur = cell.cdr();
 		}
-	}
-
-	/** The place arguments of a modify form, by operator. */
-	private static List<LispVal> places(String op, List<LispVal> parts) {
-		List<LispVal> out = new ArrayList<>();
-		switch (op) {
-			// (setq place value ...) and its parallel/generalized siblings.
-			case LispNames.SETQ, LispNames.PSETQ, LispNames.SETF, LispNames.PSETF -> {
-				for (int i = 1; i + 1 < parts.size(); i += 2) {
-					out.add(parts.get(i));
-				}
-			}
-			// (multiple-value-setq (place...) form)
-			case LispNames.MULTIPLE_VALUE_SETQ -> {
-				if (parts.size() > 1 && parts.get(1) instanceof LispCons names) {
-					out.addAll(names.toList());
-				}
-			}
-			// (push item place) / (pushnew item place key...)
-			case LispNames.PUSH, LispNames.PUSHNEW -> {
-				if (parts.size() > 2) {
-					out.add(parts.get(2));
-				}
-			}
-			// (rotatef place...) -- every argument is a place.
-			case LispNames.ROTATEF -> out.addAll(parts.subList(1, parts.size()));
-			// (shiftf place... newvalue) -- all but the last.
-			case LispNames.SHIFTF -> {
-				if (parts.size() > 2) {
-					out.addAll(parts.subList(1, parts.size() - 1));
-				}
-			}
-			// (incf place [delta]) / (decf ...) / (pop place) / (remf place indicator)
-			// / (defvar name [value]) and its siblings: the first argument.
-			default -> {
-				if (parts.size() > 1) {
-					out.add(parts.get(1));
-				}
-			}
-		}
-		return out;
 	}
 
 	/**
