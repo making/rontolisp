@@ -198,6 +198,24 @@ public class Vector<E> extends ArrayList<E> {
         add(e);
     }
 
+    // the elements past the new size go, or nulls come up to it
+    public synchronized void setSize(int newSize) {
+        int size = size();
+        if (newSize < 0) {
+            throw new ArrayIndexOutOfBoundsException("Index " + newSize + " out of bounds for length " + size);
+        }
+        if (newSize < size) {
+            removeRange(newSize, size);
+        }
+        for (int i = size; i < newSize; i++) {
+            add(null);
+        }
+    }
+
+    public synchronized void copyInto(Object[] anArray) {
+        System.arraycopy(toArray(), 0, anArray, 0, size());
+    }
+
     public synchronized E elementAt(int index) {
         if (index < 0 || index >= size()) {
             throw compared(index);

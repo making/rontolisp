@@ -72,6 +72,7 @@ import am.ik.rontolisp.compiler.ReadBeforeStore;
 import am.ik.rontolisp.compiler.HostGlueEmitter;
 import am.ik.rontolisp.compiler.HostSockets;
 import am.ik.rontolisp.compiler.HostTimer;
+import am.ik.rontolisp.compiler.InstanceGateRefusal;
 import am.ik.rontolisp.compiler.LispCompiler;
 import am.ik.rontolisp.compiler.NoWasiFilesystemStubs;
 import am.ik.rontolisp.compiler.NoWasiLoadPathRefusals;
@@ -3614,11 +3615,14 @@ public final class WasmLispCompiler implements LispCompiler {
 		// The uncaught-report retry flips its flag once, so it adds at most one attempt.
 		Map<String, AstOutliner.Budget> outline = new LinkedHashMap<>();
 		boolean reportsUncaught = false;
+		// The instance tags an attempt built without the scans' having predicted them
+		// (InstanceGateRefusal): the set strictly grows too.
+		Set<String> unforeseenInstances = new LinkedHashSet<>();
 		this.readsUndefined = false;
 		while (true) {
 			CompileWarnings.startAttempt();
 			try {
-				byte[] bytes = compileProgram(program, outline, reportsUncaught);
+				byte[] bytes = compileProgram(program, outline, reportsUncaught, unforeseenInstances);
 				CompileWarnings.flushAttempt();
 				return bytes;
 			}
@@ -3631,6 +3635,14 @@ public final class WasmLispCompiler implements LispCompiler {
 				reportsUncaught = true;
 			}
 			catch (RuntimeException | Error ex) {
+				String unforeseen = InstanceGateRefusal.tagOf(ex);
+				if (unforeseen != null && unforeseenInstances.add(unforeseen)) {
+					CompileWarnings.discardAttempt();
+					if (Boolean.getBoolean("rontolisp.debug.gate")) {
+						System.err.println("[gate] underpredicted=[instances] unresolved=" + unforeseen);
+					}
+					continue;
+				}
 				if (!this.readsUndefined && !this.dynamic && UndefinedVariableRefusal.isCause(ex)) {
 					// A read of a name nothing defines: again, with each such name a
 					// global that signals unbound-variable when read.
@@ -3649,7 +3661,7 @@ public final class WasmLispCompiler implements LispCompiler {
 	}
 
 	private byte[] compileProgram(List<LispVal> program, Map<String, AstOutliner.Budget> outlineBudgets,
-			boolean reportsUncaughtUnforeseen) {
+			boolean reportsUncaughtUnforeseen, Set<String> unforeseenInstances) {
 		// The load-context brackets LoadInliner put around each spliced file become
 		// assignments of *load-pathname* / *load-truename* -- when the program reads
 		// either; otherwise they are dropped here and nothing downstream sees them.
@@ -4255,7 +4267,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				() -> LispMacroExpander.programMakesEqualpHashTable(gatesProgram),
 				() -> LispMacroExpander.programHashesByIdentity(gatesProgram),
 				() -> LispMacroExpander.mayCreateStreamValues(gatesProgram), () -> OpenAdmission.of(gatesProgram));
-		this.usesInstances = (Boolean) gates[0];
+		this.usesInstances = (Boolean) gates[0] || !unforeseenInstances.isEmpty();
 		// The complex gate, decided on the same snapshot and for the same reason: the
 		// complex block shifts userFuncBase(), which every body compiled from here on
 		// reads.
@@ -4597,9 +4609,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		this.emitsJsonSpan = programUsesSymbol(program, LispNames.JSON_SCAN_INTERNAL_QUALIFIED);
 		// The instance layouts this module bakes (null: every one), decided here because
 		// the gate below reads them, and baked in front of Pass 2a.
-		java.util.@Nullable Set<String> bakedLayoutTags = this.usesInstances
-				? usedLayoutTags(settled, closRegistry, usesEval || usesRead, readsUnboundGlobal, restartMode)
-				: java.util.Set.of();
+		java.util.@Nullable Set<String> bakedLayoutTags = this.usesInstances ? usedLayoutTags(settled, closRegistry,
+				usesEval || usesRead, readsUnboundGlobal, restartMode, unforeseenInstances) : java.util.Set.of();
 		// Whether this module carries _undefined_function: for a name fmakunbound
 		// retired,
 		// and for a direct call of a name no definition has (WasmFunctionCallCompiler's
@@ -5183,14 +5194,14 @@ public final class WasmLispCompiler implements LispCompiler {
 				&& (hasSubseq || LispMacroExpander.programUsesSubseq(seqOpHelpers))) {
 			inject(LispMacroExpander.subseqRuntimeWrapper(), defuns, injectedRuntimeDefuns, injectedForms, specialVars);
 		}
-		// The shared sequence-conversion trio, once per program whose lowerings can
+		// The shared sequence conversions, once per program whose lowerings can
 		// reach a literal coerce -- every generic sequence operator's dispatch does, and
 		// most sites live in the wrapper bodies just added, so this sits beside the
 		// subseq helper for the same reason. No array gate here either; the compilers'
-		// coerce case routes a site to the trio exactly when it is present
+		// coerce case routes a site to them exactly when they are present
 		// (.kb/seq-conversion-runtime.md).
 		if (!userDefinedNames.contains(LispNames.SEQ_TO_LIST) && hasSeqConversion) {
-			for (LispVal helper : LispMacroExpander.seqConversionWrappers()) {
+			for (LispVal helper : LispMacroExpander.seqConversionWrappers(true)) {
 				inject(helper, defuns, injectedRuntimeDefuns, injectedForms, specialVars);
 			}
 		}
@@ -5640,7 +5651,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				? stringTable.addBodyString(WasmSubseqCompiler.STRING_LENGTH) : null;
 		final List<LispVal> spelledProgram = program;
 		WasmOperandTypes.Operators operandOperators = ehMode ? WasmOperandTypes.Operators.place(stringTable,
-				name -> programUsesSymbol(spelledProgram, name), streamCheckOperators, argumentChecked)
+				name -> programUsesSymbol(spelledProgram, name), resolvesAnyName, streamCheckOperators, argumentChecked)
 				: WasmOperandTypes.Operators.NONE;
 		// The symbols of the type a rank mismatch in _arr_check_rank is not of, interned
 		// HERE for the same reason as operandTexts above: where the table names an
@@ -6212,6 +6223,8 @@ public final class WasmLispCompiler implements LispCompiler {
 					funcCtx);
 			// and a parameter declared an array of doubles unpacked once
 			WasmDoubleArrayViews.enterFunction(defun.bodyExprs, funcCtx);
+			// and one declared a packed integer vector cast once
+			WasmPackedViews.enterFunction(defun.paramNames.subList(0, defun.required()), defun.bodyExprs, funcCtx);
 
 			// --report-locations: a function read from a file notes where a condition
 			// leaving it happened (an injected runtime body is library code, never).
@@ -6515,6 +6528,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			WasmIntFusionCompiler.unboxDeclaredParameters(lambdaRequired, lambda.bodyExprs, lambdaCtx);
 			WasmDeclaredDoubles.unboxDeclaredParameters(lambdaRequired, lambda.bodyExprs, lambdaCtx);
 			WasmDoubleArrayViews.enterFunction(lambda.bodyExprs, lambdaCtx);
+			WasmPackedViews.enterFunction(lambdaRequired, lambda.bodyExprs, lambdaCtx);
 
 			if (uncaughtLocations != null) {
 				lambdaCtx.ucWrittenIn = uncaughtLocations.lambdaWrittenIn.get(lambda.funcId());
@@ -13968,10 +13982,14 @@ public final class WasmLispCompiler implements LispCompiler {
 		int numI64 = ctx.maxI64Locals;
 		int numF64 = ctx.maxF64Locals;
 		int numF64Arr = ctx.maxF64ArrLocals;
+		int packedRuns = 0;
+		for (int count : ctx.packedViewLocals) {
+			packedRuns += count > 0 ? 1 : 0;
+		}
 		ByteArrayOutputStream out = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter writer = new WasmWriter(out);
 		writer.writeUnsignedLeb128(leading.size() + leadingRefs.size() + (eqLocals > 0 ? 1 : 0) + (numI64 > 0 ? 1 : 0)
-				+ ctx.usedScratch.size() + (numF64 > 0 ? 1 : 0) + (numF64Arr > 0 ? 1 : 0));
+				+ ctx.usedScratch.size() + (numF64 > 0 ? 1 : 0) + (numF64Arr > 0 ? 1 : 0) + packedRuns);
 		for (Type type : leading) {
 			writer.writeUnsignedLeb128(1);
 			writer.write(type);
@@ -14008,6 +14026,17 @@ public final class WasmLispCompiler implements LispCompiler {
 			writer.writeUnsignedLeb128(numF64Arr);
 			writer.writeRefType(true, TYPE_F64ARR);
 		}
+		// The parameters held as their packed vector behind those, a run a width.
+		int[] packedAt = new int[ctx.packedViewLocals.length];
+		int nextPacked = f64ArrAt + numF64Arr;
+		for (int run = 0; run < packedAt.length; run++) {
+			packedAt[run] = nextPacked;
+			if (ctx.packedViewLocals[run] > 0) {
+				writer.writeUnsignedLeb128(ctx.packedViewLocals[run]);
+				writer.writeRefType(true, TYPE_I8ARR + run);
+				nextPacked += ctx.packedViewLocals[run];
+			}
+		}
 		writer.write((Object) prologue);
 		int cursor = 0;
 		for (int[] ref : ctx.i64LocalRefs) {
@@ -14016,9 +14045,13 @@ public final class WasmLispCompiler implements LispCompiler {
 						"i64 local placeholders out of order at " + ref[0] + " (cursor " + cursor + ")");
 			}
 			writer.write((Object) Arrays.copyOfRange(body, cursor, ref[0]));
-			writer.writeUnsignedLeb128(ref[1] < 0 ? scratchAt[-1 - ref[1]] : ref[1] >= Ctx.F64ARR_SLOT_BASE
-					? f64ArrAt + ref[1] - Ctx.F64ARR_SLOT_BASE
-					: ref[1] >= Ctx.F64_SLOT_BASE ? f64At + ref[1] - Ctx.F64_SLOT_BASE : ctx.nextLocal + ref[1]);
+			writer.writeUnsignedLeb128(ref[1] < 0 ? scratchAt[-1 - ref[1]]
+					: ref[1] >= Ctx.PACKED_VIEW_SLOT_BASE
+							? packedAt[(ref[1] - Ctx.PACKED_VIEW_SLOT_BASE) >> Ctx.PACKED_VIEW_RUN_SHIFT]
+									+ (ref[1] - Ctx.PACKED_VIEW_SLOT_BASE & (1 << Ctx.PACKED_VIEW_RUN_SHIFT) - 1)
+							: ref[1] >= Ctx.F64ARR_SLOT_BASE ? f64ArrAt + ref[1] - Ctx.F64ARR_SLOT_BASE
+									: ref[1] >= Ctx.F64_SLOT_BASE ? f64At + ref[1] - Ctx.F64_SLOT_BASE
+											: ctx.nextLocal + ref[1]);
 			cursor = ref[0] + Ctx.I64_LOCAL_PLACEHOLDER_WIDTH;
 		}
 		writer.write((Object) Arrays.copyOfRange(body, cursor, body.length));
@@ -17047,6 +17080,48 @@ public final class WasmLispCompiler implements LispCompiler {
 		}
 
 		/**
+		 * The parameters held as their packed vector in a typed local
+		 * ({@link WasmPackedViews}): the parameter's own slot to the vector's type and
+		 * its slot in the body's run of that type. Kept by the slot, so a binding that
+		 * shadows the parameter's name has none.
+		 */
+		Map<Integer, int[]> packedViews = Map.of();
+
+		/**
+		 * How many {@code (ref null T)} locals {@link #packedViews} names of each packed
+		 * vector type, {@code TYPE_I8ARR} first: a run a type behind the unpacked arrays'
+		 * data, its references placeholders in {@link #i64LocalRefs} at
+		 * {@link #PACKED_VIEW_SLOT_BASE} and up.
+		 */
+		final int[] packedViewLocals = new int[3];
+
+		/**
+		 * What {@link #i64LocalRefs} records for slot 0 of the first of those runs; a
+		 * run's own base is its index shifted by {@link #PACKED_VIEW_RUN_SHIFT} past it.
+		 */
+		static final int PACKED_VIEW_SLOT_BASE = 3 << 24;
+
+		/** The bits of a packed-view reference that are the slot in its run. */
+		static final int PACKED_VIEW_RUN_SHIFT = 16;
+
+		int allocPackedViewLocal(int type) {
+			return this.packedViewLocals[type - TYPE_I8ARR]++;
+		}
+
+		/**
+		 * Writes a reference to the {@code slot}th {@code (ref null type)} local of
+		 * {@link #packedViews}, a placeholder resolved like
+		 * {@link #writeI64LocalIndex}'s.
+		 * @param type the packed vector type
+		 * @param slot the local's slot in the body's run of that type
+		 */
+		void writePackedViewIndex(int type, int slot) {
+			this.i64LocalRefs.add(new int[] { this.bodyStream.size(),
+					PACKED_VIEW_SLOT_BASE + (type - TYPE_I8ARR << PACKED_VIEW_RUN_SHIFT) + slot });
+			this.writer.write(0x80, 0x80, 0x00);
+		}
+
+		/**
 		 * A typed scratch local of a body, declared behind the i64 run in this order and
 		 * only when the body names it. An inline arm holds a value in one between a test
 		 * and a read, since a {@code (ref null eq)} local would have it cast again -- a
@@ -17118,7 +17193,7 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * the pruner's class gates bail on.
 	 */
 	private java.util.@Nullable Set<String> usedLayoutTags(SettledProgram program, ClosRegistry closRegistry,
-			boolean open, boolean readsUnboundGlobal, boolean restartMode) {
+			boolean open, boolean readsUnboundGlobal, boolean restartMode, Set<String> unforeseenInstances) {
 		if (open || this.dynamic) {
 			return null;
 		}
@@ -17136,7 +17211,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				return null;
 			}
 		}
-		java.util.Set<String> used = new java.util.HashSet<>();
+		java.util.Set<String> used = new java.util.HashSet<>(unforeseenInstances);
 		used.add(LispLayout.CLASS_TAG_PREFIX + "SIMPLE-ERROR");
 		used.add(LispLayout.CLASS_TAG_PREFIX + "SIMPLE-CONDITION");
 		used.add(LispLayout.CLASS_TAG_PREFIX + "SIMPLE-WARNING");

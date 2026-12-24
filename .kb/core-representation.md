@@ -310,10 +310,7 @@ reference for the SHAPE only.
   search branch over a string the class carries anyway). A run-time name resolution boxes the resolved funcId as a function value
   (`JvmFunctionFormCompiler.compileSymbolFunction`: `_fenv`, then `_lookup`), so the
   boxed value always finds its row there; `functionp`/`type-of` and the print tag
-  follow automatically -- `type-of` answered `FUNCTION` for a boxed value before this
-  change ever ran, the same divergence its literal `#'name` twin already carries
-  against the interpreter's `T` (pre-existing, not this item's contract, which pins
-  `functionp`/printed-text/`funcall`).
+  follow automatically.
 - **WASM**: `_fun_name(number)` reuses `TYPE_PRINT_I32` and WRITES the whole tag itself via
   `emitWriteString` (so prin1/princ cannot drift), from the names `_lookup` searches as well
   (`WasmFunctionNames`; `.kb/optimize-dead-code-elimination.md`, "The names of the functions"). A

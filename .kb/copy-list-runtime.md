@@ -36,9 +36,8 @@ not a copy-list matter.
 
 ## `map 'string` element check
 
-`expandMap`'s string accumulator wraps each element in
-`(if (characterp e) e (error "The value ~s is not of type CHARACTER" e))` and collects it for
-`%reversed-chars-to-string`, which builds the string once (`.kb/map-family.md`).
-`coerceToStringBody` is a `(map '%seq-string-result #'identity ...)`, so the conversion trio,
-every inline `coerce` to string, `concatenate 'string`'s argument normalizer and the
-interpreter's declined fast arm all inherit it. Same string-datum class rule as above.
+An element that is no character is a `type-error` of expected type `CHARACTER`, "The value 1 is not
+of type CHARACTER", unnamed on all four backends: `expandMap`'s string accumulator and the
+conversions' `stringOfList` push `(%check-character e nil)`, and the interpreter's native
+`concatenate` and `%seq-string` signal `OperandTypeException.ofElement`
+([map-family.md](map-family.md), [seq-conversion-runtime.md](seq-conversion-runtime.md)).

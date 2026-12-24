@@ -1,0 +1,53 @@
+readAllLines a\nb\r\nc: [a, b, c]
+readAllAsString a\nb\r\nc: a\nb\r\nc
+readAllLines : []
+readAllAsString : 
+readAllLines \n: []
+readAllAsString \n: \n
+readAllLines a\n: [a]
+readAllAsString a\n: a\n
+readAllLines a\r: [a]
+readAllAsString a\r: a\r
+readAllLines a\r\n\r\nb: [a, , b]
+readAllAsString a\r\n\r\nb: a\r\n\r\nb
+readAllLines \r\n: []
+readAllAsString \r\n: \r\n
+readAllLines x\n\ny\n\n: [x, , y, ]
+readAllAsString x\n\ny\n\n: x\n\ny\n\n
+readAllLines one: [one]
+readAllAsString one: one
+readAllLines twice: [a, b] [] 0 -1
+readAllLines after a read: [b, cd] -1
+readAllLines closed: java.io.IOException Stream closed
+readAllAsString closed: java.io.IOException Stream closed
+readAllLines buffered: [b] null
+readAllLines mutable: java.lang.UnsupportedOperationException
+readAllLines class: java.util.ImmutableCollections$ListN java.util.ImmutableCollections$ListN
+readAllLines long: 2 20000
+parseInt: -12 127 42 -2147483648 -12 -9223372036854775808 5
+parseInt empty: java.lang.NumberFormatException For input string: ""
+parseInt sign: java.lang.NumberFormatException Error at index 1 in: "-"
+parseInt letter: java.lang.NumberFormatException Error at index 0 in: "x-12"
+parseInt letter later: java.lang.NumberFormatException Error at index 3 in: "-12y"
+parseInt overflow: java.lang.NumberFormatException Error at index 9 in: "99999999999"
+parseInt begin: java.lang.IndexOutOfBoundsException Range [-1, 4) out of bounds for length 9
+parseInt end: java.lang.IndexOutOfBoundsException Range [1, 40) out of bounds for length 9
+parseInt order: java.lang.IndexOutOfBoundsException Range [4, 1) out of bounds for length 9
+parseInt radix: java.lang.NumberFormatException radix 99 greater than Character.MAX_RADIX
+parseInt radix low: java.lang.NumberFormatException radix 1 less than Character.MIN_RADIX
+parseInt null: java.lang.NullPointerException
+parseInt radix and range: java.lang.IndexOutOfBoundsException Range [9, 4) out of bounds for length 9
+parseLong empty: java.lang.NumberFormatException For input string: ""
+parseLong letter: java.lang.NumberFormatException Error at index 0 in: "x-12"
+parseLong overflow: java.lang.NumberFormatException Error at index 18 in: "99999999999999999999"
+parseLong begin: java.lang.IndexOutOfBoundsException Range [-1, 4) out of bounds for length 9
+5 40 5 40 21 1048577; 255 65280 255 65280 1021 33554433; 9320 84281096 9320 84281096 18625 131073; 0 0 0 0 1 131073; 0 0 0 0 1 1; 2 0 17179869182 -2305843009213693952 524225 131073; 12345 12345 12345 12345 395041 424170970284033; 2147483643 2147483643 2147483643 2147483643 8589934433 281303178149889; 
+asLifoQueue: [4, 3, 1, 2] 4 4 4 3 2 [1, 2] truetruefalse [1] 1
+asLifoQueue equals: false true false java.util.Collections$AsLIFOQueue [1]
+asLifoQueue all: [8, 7, 1][7, 1][1]truetrue0
+asLifoQueue empty: null null
+asLifoQueue element: java.util.NoSuchElementException
+asLifoQueue remove: java.util.NoSuchElementException
+asLifoQueue null: java.lang.NullPointerException
+asLifoQueue add null: java.lang.NullPointerException
+asLifoQueue linked: [b, null, a] bnullanull

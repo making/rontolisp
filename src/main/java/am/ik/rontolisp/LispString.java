@@ -30,13 +30,14 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>
  * A string may also be a VIEW over another string ({@code make-array :element-type
- * 'character :displaced-to s :displaced-index-offset k}): it owns no buffer, and every
- * read and write resolves to the target's current buffer at {@code offset + index}, so a
- * write through the view is visible through the target and vice versa. Views chain (a
- * view of a view), and each hop is resolved at access time, so a view keeps aliasing a
- * target whose buffer was reallocated by {@code vector-push-extend}/{@code adjust-array}.
- * A view of a source LITERAL reads through it, but its first write repoints the chain's
- * last view at a copy, so the literal itself is never written.
+ * 'character :displaced-to s :displaced-index-offset k}), or over an array of characters
+ * of another rank ({@link LispArray}): it owns no buffer, and every read and write
+ * resolves to the target's current buffer at {@code offset + index}, so a write through
+ * the view is visible through the target and vice versa. Views chain (a view of a view),
+ * and each hop is resolved at access time, so a view keeps aliasing a target whose buffer
+ * was reallocated by {@code vector-push-extend}/{@code adjust-array}. A view of a source
+ * LITERAL reads through it, but its first write repoints the chain's last view at a copy,
+ * so the literal itself is never written.
  */
 public final class LispString implements LispVal {
 
@@ -55,15 +56,16 @@ public final class LispString implements LispVal {
 	// lowering rebinds the place instead (see LispEvaluator's %schar-set arm).
 	private boolean sourceLiteral;
 
-	// The displacement target (make-array :displaced-to), or null when the string owns
-	// its buffer. A view owns no buffer (chars is the shared empty array): every access
-	// walks the chain through storage()/base(). A view MAY carry a fill pointer and the
-	// :adjustable flag (CLHS forbids only :initial-element beside :displaced-to), so its
-	// CAPACITY is its dimension (viewLength) while its LENGTH is the fill pointer when
-	// one is present. The two fields below are cleared in place when a full
-	// fill-pointered view grows: vector-push-extend un-displaces rather than running off
-	// the end of someone else's buffer, exactly as SBCL does.
-	@Nullable private LispString displacedTo;
+	// The displacement target (make-array :displaced-to) -- a string, or a LispArray of
+	// characters -- or null when the string owns its buffer. A view owns no buffer (chars
+	// is the shared empty array): every access walks the chain through storage()/base().
+	// A view MAY carry a fill pointer and the :adjustable flag (CLHS forbids only
+	// :initial-element beside :displaced-to), so its CAPACITY is its dimension
+	// (viewLength) while its LENGTH is the fill pointer when one is present. The two
+	// fields below are cleared in place when a full fill-pointered view grows:
+	// vector-push-extend un-displaces rather than running off the end of someone else's
+	// buffer, exactly as SBCL does.
+	@Nullable private LispVal displacedTo;
 
 	private int displacedOffset;
 
@@ -104,11 +106,12 @@ public final class LispString implements LispVal {
 	 * the target's buffer from {@code offset} on. The view owns no storage, has no fill
 	 * pointer and is not adjustable; reads and writes go straight to the target's current
 	 * buffer, so mutation is visible in both directions.
-	 * @param target the string supplying the storage
+	 * @param target the string, or the {@link LispArray} of characters, supplying the
+	 * storage
 	 * @param offset the character index in {@code target} where the view starts
 	 * @param length the view's length in characters
 	 */
-	public LispString(LispString target, int offset, int length) {
+	public LispString(LispVal target, int offset, int length) {
 		this(target, offset, length, -1, false);
 	}
 
@@ -116,13 +119,14 @@ public final class LispString implements LispVal {
 	 * Creates a VIEW carrying a fill pointer and/or the {@code :adjustable} flag. The
 	 * view still owns no storage; {@code length} is its CAPACITY (its one dimension) and
 	 * {@code fillPointer} its active length.
-	 * @param target the string supplying the storage
+	 * @param target the string, or the {@link LispArray} of characters, supplying the
+	 * storage
 	 * @param offset the character index in {@code target} where the view starts
 	 * @param length the view's capacity in characters
 	 * @param fillPointer the active length (in code points), or -1 for no fill pointer
 	 * @param adjustable whether the view was created {@code :adjustable}
 	 */
-	public LispString(LispString target, int offset, int length, int fillPointer, boolean adjustable) {
+	public LispString(LispVal target, int offset, int length, int fillPointer, boolean adjustable) {
 		this.chars = NO_CHARS;
 		this.displacedTo = target;
 		this.displacedOffset = offset;
@@ -227,11 +231,7 @@ public final class LispString implements LispVal {
 		if (this.displacedTo == null) {
 			return fromCodePoints(java.util.Arrays.copyOfRange(this.chars, start, end));
 		}
-		int[] out = new int[end - start];
-		LispString owner = this.storage();
-		int base = this.base() + start;
-		System.arraycopy(owner.chars, base, out, 0, out.length);
-		return fromCodePoints(out);
+		return fromCodePoints(this.viewed(start, end - start));
 	}
 
 	// Wraps an ALREADY-OWNED code-point buffer, without the copy the (String)
@@ -313,9 +313,10 @@ public final class LispString implements LispVal {
 	/**
 	 * Returns the displacement target ({@code make-array :displaced-to}), or {@code null}
 	 * when the string owns its buffer.
-	 * @return the target string, or {@code null}
+	 * @return the target -- a string, or a {@link LispArray} of characters -- or
+	 * {@code null}
 	 */
-	@Nullable public LispString displacedTo() {
+	@Nullable public LispVal displacedTo() {
 		return this.displacedTo;
 	}
 
@@ -328,25 +329,42 @@ public final class LispString implements LispVal {
 		return this.displacedOffset;
 	}
 
-	// The string that actually owns the buffer: this one, or the end of the view chain.
+	// The end of this string's chain of strings: this one, or the last target that is a
+	// string -- the one that owns the buffer, unless it is itself a view of a LispArray.
 	private LispString storage() {
 		LispString s = this;
-		while (s.displacedTo != null) {
-			s = s.displacedTo;
+		while (s.displacedTo instanceof LispString next) {
+			s = next;
 		}
 		return s;
 	}
 
-	// The index in storage()'s buffer that this string's index 0 maps to. Each hop is
-	// read now rather than at creation, so a reallocated target buffer is followed.
+	// The index in storage() that this string's index 0 maps to. Each hop is read now
+	// rather than at creation, so a reallocated target buffer is followed.
 	private int base() {
 		int offset = 0;
 		LispString s = this;
-		while (s.displacedTo != null) {
+		while (s.displacedTo instanceof LispString next) {
 			offset += s.displacedOffset;
-			s = s.displacedTo;
+			s = next;
 		}
 		return offset;
+	}
+
+	// The count characters from start that this view shows, in a buffer of their own.
+	private int[] viewed(int start, int count) {
+		int[] out = new int[count];
+		LispString owner = this.storage();
+		int from = this.base() + start;
+		if (owner.displacedTo == null) {
+			System.arraycopy(owner.chars, from, out, 0, count);
+		}
+		else {
+			for (int i = 0; i < count; i++) {
+				out[i] = owner.charAt(from + i);
+			}
+		}
+		return out;
 	}
 
 	/**
@@ -357,11 +375,9 @@ public final class LispString implements LispVal {
 	 * @return the string content
 	 */
 	public String value() {
-		if (this.displacedTo != null) {
-			return new String(this.storage().chars, this.base(), this.length());
-		}
-		int end = this.fillPointer >= 0 ? this.fillPointer : this.chars.length;
-		return new String(this.chars, 0, end);
+		LispString owner = this.storage();
+		return owner.displacedTo == null ? new String(owner.chars, this.base(), this.length())
+				: new String(this.viewed(0, this.length()), 0, this.length());
 	}
 
 	/**
@@ -509,8 +525,7 @@ public final class LispString implements LispVal {
 		if (this.displacedTo == null) {
 			return;
 		}
-		int[] own = new int[this.viewLength];
-		System.arraycopy(this.storage().chars, this.base(), own, 0, this.viewLength);
+		int[] own = this.viewed(0, this.viewLength);
 		this.displacedTo = null;
 		this.displacedOffset = 0;
 		this.viewLength = 0;
@@ -535,12 +550,13 @@ public final class LispString implements LispVal {
 	 * Replaces this string with a VIEW over {@code target} (the
 	 * {@code adjust-array ... :displaced-to} on an {@code :adjustable} string, which
 	 * keeps its identity): the view's own capacity and fill pointer, owning no buffer.
-	 * @param target the string supplying the storage
+	 * @param target the string, or the {@link LispArray} of characters, supplying the
+	 * storage
 	 * @param offset the character index in {@code target} where the view starts
 	 * @param length the view's capacity in characters
 	 * @param fillPointer the view's active length, or {@code -1} for none
 	 */
-	public void becomeDisplaced(LispString target, int offset, int length, int fillPointer) {
+	public void becomeDisplaced(LispVal target, int offset, int length, int fillPointer) {
 		this.chars = NO_CHARS;
 		this.displacedTo = target;
 		this.displacedOffset = offset;
@@ -575,31 +591,35 @@ public final class LispString implements LispVal {
 	 * @param codePoint the replacement code point
 	 */
 	public void setCharAt(int index, int codePoint) {
-		if (this.displacedTo != null) {
-			this.writableStorage().chars[this.base() + index] = codePoint;
-			return;
+		if (this.displacedTo == null) {
+			this.chars[index] = codePoint;
 		}
-		this.chars[index] = codePoint;
+		else if (this.displacedTo instanceof LispArray array) {
+			array.writeFlat(this.displacedOffset + index, new LispChar(codePoint));
+		}
+		else {
+			this.writableStorage().setCharAt(this.base() + index, codePoint);
+		}
 	}
 
-	// The buffer a store through this view lands in. A chain that ends at a SOURCE
-	// LITERAL is first repointed: its last view takes a copy of the literal as its
-	// target, so the literal is never written and every view reaching the literal through
-	// that one shares the copy -- the promotion the compiled backends' element stores
-	// perform (.kb/adjustable-arrays.md, "Displacing a STRING"). Under the last view's
-	// monitor, so two threads storing at once promote once.
+	// The storage() a store through this view of a string lands in. A chain that ends at
+	// a SOURCE LITERAL is first repointed: its last view takes a copy of the literal as
+	// its target, so the literal is never written and every view reaching the literal
+	// through that one shares the copy -- the promotion the compiled backends' element
+	// stores perform (.kb/adjustable-arrays.md, "Displacing a STRING"). Under the last
+	// view's monitor, so two threads storing at once promote once.
 	private LispString writableStorage() {
 		LispString last = this;
-		LispString end = Objects.requireNonNull(last.displacedTo);
-		while (end.displacedTo != null) {
+		LispString end = (LispString) Objects.requireNonNull(last.displacedTo);
+		while (end.displacedTo instanceof LispString next) {
 			last = end;
-			end = end.displacedTo;
+			end = next;
 		}
 		if (!end.sourceLiteral) {
 			return end;
 		}
 		synchronized (last) {
-			LispString target = Objects.requireNonNull(last.displacedTo);
+			LispString target = (LispString) Objects.requireNonNull(last.displacedTo);
 			if (target == end) {
 				target = fromCodePoints(end.chars.clone());
 				VarHandle.releaseFence();
@@ -616,10 +636,13 @@ public final class LispString implements LispVal {
 	 * @return the code point
 	 */
 	public int charAt(int index) {
-		if (this.displacedTo != null) {
-			return this.storage().chars[this.base() + index];
+		if (this.displacedTo == null) {
+			return this.chars[index];
 		}
-		return this.chars[index];
+		if (this.displacedTo instanceof LispArray array) {
+			return ((LispChar) array.readFlat(this.displacedOffset + index)).codePoint();
+		}
+		return this.storage().charAt(this.base() + index);
 	}
 
 	/**
