@@ -100,7 +100,9 @@ identity.
   cl-user arm keeps the 1-arg lowering: a computed designator naming cl-user answers a fresh name
   `:external`, and a literal `(find-symbol "car")` would stop folding to NIL (ci-spec
   `mv-producer-function-return` / `symbol-runtime-api`). Why only the user program: the
-  implementation's own Lisp uses 1-arg `intern` on CANONICAL spellings (`"PKG::MEMBER"`). Still
+  implementation's own Lisp uses 1-arg `intern` on CANONICAL spellings (`"PKG::MEMBER"`); a call
+  over `(%home-spelling text)` is that verbatim one wherever it stands and is left, which is
+  how a library definition read back from a dump keeps it (`.kb/ir-dump.md`). Still
   package-blind: a designator the pass cannot see (`(symbol-function 'intern)`, a symbol in a
   variable) and `eval`'d code. Pinned by ci-spec
   `intern-of-an-internal-name-is-the-read-symbol` (SBCL-checked). The runtime READ homes tokens the
