@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Set;
 
 import am.ik.rontolisp.LispNames;
+import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.eval.LispEvaluator;
 import am.ik.rontolisp.reader.LispReader;
@@ -134,12 +135,28 @@ class BuiltinFunctionWrapperCatalogTest {
 			.isEqualTo("(SETQ WRITE-STRING (LAMBDA (|s| &OPTIONAL |st| &REST |kw|)"
 					+ " (RONTOLISP::%GRAY-WRITE-STRING-BOUNDS-DISPATCH |s| |st| (GETF |kw| :START 0) (GETF |kw| :END))))");
 		assertThat(BuiltinFunctionWrappers.grayDispatchHelpers(LispNames.CAR)).isEmpty();
+		// format's t is *standard-output*, which the helpers read for nil.
+		assertThat(injected(LispNames.FORMAT,
+				Set.of("RONTOLISP::%GRAY-WRITE-STRING-DISPATCH", "RONTOLISP::%GRAY-FRESH-LINE-DISPATCH")))
+			.contains("(RONTOLISP::%GRAY-WRITE-STRING-DISPATCH |__fmt_str| (IF (EQ |dest| T) NIL |dest|))");
+		// close's value is no catalog wrapper: its tail is checked beside the helper too.
+		assertThat(injected(LispNames.CLOSE, FunctionValueWrappers.generate(Set.of(), Set.of(), Set.of())))
+			.contains("(CLOSE |a0|)")
+			.doesNotContain("RONTOLISP::%GRAY-CLOSE-DISPATCH");
+		assertThat(injected(LispNames.CLOSE,
+				FunctionValueWrappers.generate(Set.of("RONTOLISP::%GRAY-CLOSE-DISPATCH"), Set.of(), Set.of())))
+			.contains("(RONTOLISP::%GRAY-CLOSE-DISPATCH |a0|)")
+			.contains(":ABORT")
+			.doesNotContain("(CLOSE |a0|)");
 	}
 
 	private static String injected(String name, Set<String> defined) {
-		return BuiltinFunctionWrappers.generate(defined)
-			.stream()
-			.map(am.ik.rontolisp.LispVal::print)
+		return injected(name, BuiltinFunctionWrappers.generate(defined));
+	}
+
+	private static String injected(String name, List<LispVal> wrappers) {
+		return wrappers.stream()
+			.map(LispVal::print)
 			.filter(form -> form.startsWith("(SETQ " + name + " "))
 			.findFirst()
 			.orElseThrow();

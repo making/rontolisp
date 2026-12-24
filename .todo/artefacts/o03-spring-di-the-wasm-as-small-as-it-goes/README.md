@@ -7,6 +7,7 @@ level", was measured with, 2026-12-24 at `5405e370a` (wasmtime 51.0.0, wasm-tool
 | --- | --- |
 | `tools/sdi.sh`, `tools/worker.sh` | spring-di and hello-mvcfn-spring's Worker by the CLI, their bytes and `gzip -9 -n` |
 | `tools/census.py DUMP` | the speed paths' idioms counted in `wasm-tools dump MODULE` (reads `tools/dumpfn.py`): sites, bytes, bytes a site |
+| `tools/landings.py DUMP` | the null tests, inline reads and checked stores of a module built without `am.ik.wasm.WasmMissLandings`, by function and `try_table`: the sites a group, and what one landing a group saves |
 | `tools/bcompile.sh`, `tools/btime.py` | the programs of `bench/` compiled and precompiled under a tag, then their CPU (user + sys) over N rounds with the tags taken in turn: the least and the median |
 | `bench/FieldBench.java` | slot reads through `this` and through another reference |
 | `bench/IntBench.java`, `bench/IntSmall.java`, `bench/IntBig.java` | trusted 32-bit reads, small and past the i31 range, and their boxes; each kind's loop alone |
@@ -14,6 +15,7 @@ level", was measured with, 2026-12-24 at `5405e370a` (wasmtime 51.0.0, wasm-tool
 | `bench/ArithBench.java` | `double` and `long` loops (a Java program's register sites are fallbacks: this loop reaches none) |
 | `bench/Macro.java` | `HashMap`, `ArrayList`, a sort, `TreeMap`, `StringBuilder` |
 | `bench/Wrong.java` | receivers a body is not written for: a method reference's null, an unchecked cast's string, reflection's null and wrong class (the JDK's lines: `6`, `npe of a method reference`, `cce of a cast`, `cce of a call`, `6`, `npe of invoke`, `iae of invoke`) |
+| `bench/Misses.java` | the misses a landing takes: a null read, stored and called through, alone and several in a body, under a `try` with a `finally`, in two `try`s of one body with a `synchronized` block, in a loop, and one nothing catches; a JDK 25's lines are the expectation on every backend |
 
 The five calls were switched on by system properties in a build of its own (a reader's call
 where `WasmStructAccess.accessDefun` answers, `_fx_val` and `_int_new` where
@@ -30,3 +32,16 @@ Every timed program prints the JDK's line on wasm at each setting (`bench/Wrong.
 (`am.ik.wasm.WasmBoxedReads`, with the fold's two rules): `IntSmall` 0.947, `IntBig` 1.093 (median
 1.116, of 21), `IntBench` 1.047, `Macro` 0.920 (median 1.025), `NullBench` 1.014 (median 1.049, of
 15), `NullBench2` 0.949, `FieldBench` 0.963.
+
+The landings of the misses (`am.ik.wasm.WasmMissLandings`, the tree of `746901511` with and
+without them, 7 rounds then 13, the least / the median): `NullBench` 1.017 / 0.993 and 0.925 /
+1.028, `NullBench2` 0.812 / 1.030 and 0.994 / 0.978, `FieldBench` 0.925 / 1.033 and 1.012 /
+1.011, `Macro` 0.845 / 1.055 and 1.064 / 1.003; `IntBench` and `ArithBench`, the same bytes
+with and without, 1.025 / 1.000 and 1.064 / 1.025. `Misses.java` and `Wrong.java` print the
+same on the interpreter, the JVM, wasm at the default and the size level and the component
+with and without them, `Misses.java` a JDK 25's lines.
+
+A field read again read once (`am.ik.wasm.WasmFieldsOnce`, applied to the modules above, 9
+rounds, the least / the median): `FieldBench` 0.962 / 0.910, `IntBench` 0.822 / 0.917,
+`NullBench` 0.934 / 0.973, `Macro` 0.957 / 0.918; the two probes print the same with and
+without it on every backend.

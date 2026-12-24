@@ -106,7 +106,7 @@ final class WasmRemfTailCompiler {
 		ctx.writer.writeUnsignedLeb128(valueCellSlot);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
 		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_CONS);
-		// cddr(nextKeyCell): cdr(cdr(nextKeyCell))
+		// cddr(nextKeyCell), nil where the value is missing
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(nextKeyCellSlot);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
@@ -114,11 +114,7 @@ final class WasmRemfTailCompiler {
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
 		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
 		ctx.writer.writeUnsignedLeb128(1); // cdr(nextKeyCell)
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_CONS);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
-		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
-		ctx.writer.writeUnsignedLeb128(1); // cddr(nextKeyCell)
+		WasmEmitHelper.emitConsField(ctx, 1); // cddr(nextKeyCell)
 		// struct.set valueCell.cdr
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.STRUCT_SET);
 		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);

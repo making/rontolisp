@@ -4616,9 +4616,9 @@ public final class LispPreludeLibrary {
 		// merge: the classic two-cursor walk, STABLE -- a tie takes from sequence-1,
 		// which is what "(funcall predicate <sequence-2 element> <sequence-1 element>)"
 		// decides: only a strictly-precedes answer moves the sequence-2 cursor. Both
-		// inputs are read as lists and the result is built to result-type through
-		// coerce, so a run-time type specifier works and the families are coerce's
-		// (list / vector / string). Non-destructive, which CL permits.
+		// inputs are read as lists and the result is built the way a map to a computed
+		// type builds its own: a type of no sequence is a type-error over it.
+		// Non-destructive, which CL permits.
 		SOURCES.put(LispNames.MERGE, """
 				(defun merge (result-type sequence-1 sequence-2 predicate &key key)
 				  (let ((a (coerce sequence-1 'list))
@@ -4631,7 +4631,7 @@ public final class LispPreludeLibrary {
 				          (progn (setq out (cons (car a) out)) (setq a (cdr a)))))
 				    (while a (setq out (cons (car a) out)) (setq a (cdr a)))
 				    (while b (setq out (cons (car b) out)) (setq b (cdr b)))
-				    (coerce (nreverse out) result-type)))
+				    (%list-as-sequence (nreverse out) result-type 'merge)))
 				""");
 		// The whole string comparison family walks ONE shared lexicographic loop:
 		// %string-compare returns (order . mismatch-index), where order is -1/0/1 for

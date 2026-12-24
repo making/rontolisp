@@ -88,6 +88,7 @@ invariants and test names is at its resting size.
 - [concatenate-result-families.md](concatenate-result-families.md) -- `concatenate`'s `string`/`list`/`vector` result families; `map`'s result type, a type `coerce` or `map` computes reaching the packed builders
 - [sort.md](sort.md) -- one merge sort shared by every backend and by `stable-sort`
 - [copy-list-runtime.md](copy-list-runtime.md) -- `copy-list` keeps a dotted tail; `map 'string` / `coerce` to string reject a non-character
+- [getf-runtime.md](getf-runtime.md) -- `getf` as a loop at the site or one scan the module shares, by level and by whose site it is (wasm-GC); what a malformed property list answers; the type fold through the call
 - [length-runtime.md](length-runtime.md) -- generic `length` dispatch as a shared callee
 - [subseq-runtime.md](subseq-runtime.md) -- `subseq` and general-array element access as shared callees; the bounds check every representation takes, one text
 - [seq-conversion-runtime.md](seq-conversion-runtime.md) -- the literal sequence conversions (`coerce` to `'list`/`'string`/`'vector`)

@@ -2525,6 +2525,9 @@ public final class LispEvaluator {
 		// registered expansion to the family -- the same resolution the compile paths
 		// get from ConcatenateForms.resultSpec(designator, closRegistry).
 		this.globalEnv.defineFunction(LispNames.CONCATENATE, Environment.concatenateBuiltin(this.closRegistry));
+		// and what map builds of a result type known only at run time.
+		this.globalEnv.defineFunction(LispNames.LIST_AS_SEQUENCE_INTERNAL,
+				Environment.listAsSequenceBuiltin(this.closRegistry));
 		// make-array for the same reason: an :element-type naming a user deftype
 		// (salza2's octet) must select the representation its expansion designates --
 		// a packed (unsigned-byte 8) vector, not a general array of nil.

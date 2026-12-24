@@ -12,6 +12,7 @@ import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
+import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.reader.LispReader;
@@ -205,6 +206,24 @@ public final class FormatRenderer {
 			}
 		}
 		return cached;
+	}
+
+	/**
+	 * A definition of {@link #prettyDefuns()} or {@link #prettyStubDefuns()} as a
+	 * compiled program carries it: {@code %fmt-apply}, the one that writes to a stream it
+	 * is handed, writes with the given operator.
+	 * @param writer {@code ClosRegistry.textWriter()}
+	 * @param defun the definition
+	 * @return the definition, itself where nothing changed
+	 */
+	static LispVal writingWith(String writer, LispVal defun) {
+		if (LispNames.WRITE_STRING.equals(writer) || !(defun instanceof LispCons cons)
+				|| !(cons.cdr() instanceof LispCons named) || !(named.car() instanceof LispSymbol name)
+				|| !LispNames.FMT_APPLY.equals(name.name())) {
+			return defun;
+		}
+		return LispTrees.rewriteDatumSymbols(defun,
+				symbol -> LispNames.WRITE_STRING.equals(symbol.name()) ? new LispSymbol(writer) : symbol);
 	}
 
 	/**

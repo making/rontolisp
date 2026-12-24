@@ -3,7 +3,6 @@ package am.ik.rontolisp.compiler;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
@@ -567,9 +566,7 @@ public final class EvalReferences {
 					this.reads = this.reads || LispNames.READ.equals(name) || LispNames.READ_FROM_STRING.equals(name);
 					if (LispNames.READ_FROM_STRING.equals(name) && cons.cdr() instanceof LispCons argument
 							&& argument.car() instanceof LispString text) {
-						for (String token : text.value().split("[\\s()'`,\"#;|]+")) {
-							nameIn(token.toUpperCase(Locale.ROOT));
-						}
+						FunctionDesignators.namesRead(text.value()).forEach(this::nameIn);
 					}
 					this.loads = this.loads || LispNames.LOAD.equals(name);
 				}
