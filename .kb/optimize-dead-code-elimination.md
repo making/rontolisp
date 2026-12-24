@@ -1485,6 +1485,15 @@ inline slot reads 276,536 B over 10,197 sites (27 B), trusted 32-bit reads 145,0
 5,129 (8), 64-bit reads 13,584 over 566 (24). The programs and the census:
 `.todo/artefacts/o03-spring-di-the-wasm-as-small-as-it-goes/`.
 
+The three together over the other programs, the tree of `746901511` with and without them (raw /
+gzip -9): hello-mvcfn-spring's Worker at the default level 7,636,640 / 1,908,805 -> 7,419,374 /
+1,891,273, at `--optimize=size` 3,963,711 / 1,449,054 -> 3,959,069 / 1,448,546; `java/shop`
+186,558 / 63,796 -> 181,514 / 63,250, `java/http/Server.java` 264,847 / 84,007 -> 258,833 /
+83,436, yavi's `Booking` 631,319 / 191,360 -> 599,676 / 187,999 and `Member` 476,088 / 149,083 ->
+459,953 / 147,729, each 53 to 520 B smaller at the size level, hello-java the same; `size-report`'s
+18 program rows the same bytes, of its 19 Worker rows 13 smaller (69 to 776 B), 5 the same and
+hello-ningle 18 B larger ([wasm-ref-type-fold.md](wasm-ref-type-fold.md), "The analysis").
+
 ### A boxed constant once (every level)
 `am.ik.wasm.WasmI31Constants.hoist`, in `WasmLispCompiler.shakeCore` over the shaken module
 at every optimizing level, before the local passes and `WasmIndexOrder`: an adjacent
@@ -1957,6 +1966,64 @@ reference does. L goes where nothing else reads it.
   takes the reference away with it: some 400 B of rest-controller's Worker.
 
 Pins: `WasmFrameEndsTest`, and a branch on null in the tests of the passes that follow one.
+
+### The misses of a body, one landing (the speed levels)
+`am.ik.wasm.WasmMissLandings.rewrite`, in `shakeCore` at the speed levels, the last pass in front
+of the indices' order: a null test whose null a call that does not come back answers (`block
+(result T) X; br_on_non_null 0; call F; end`, the Java subset's dereference) and a cast whose
+failure such a call takes (`block X; br_on_cast_fail 0; Y end call F`, Y leaving the block: an
+inline slot read or a checked store, most often with one more block around the two) leave for one
+block around the body, the call once behind it. A test is `X; br_on_null L`, 2 B where 7 stood; a
+read `X; br_on_cast_fail L; Y`, 17 B where 28; a store 14 B less. The functions that do not come
+back are `WasmDeadEnds.never`'s.
+
+- **A `try_table`'s body has a landing of its own**: behind the `try_table` the call would throw
+  past its catches. The branch runs nothing between the site and the call, so the call sees the
+  locals and the globals the site had, and the catches around it are the site's.
+- **A landing a miss**: the sites of a frame that run the same instructions (the miss's bytes, the
+  type a failed cast leaves) share it. A miss that reads again the local the cast's operand was
+  read from takes the operand, so a body's stores and reads share one.
+- **Where it pays, in bytes**: a landing is its block (3 B), the miss, a trap where the call's
+  results are not what the frame is to leave, and once a frame the branch out of the body in front
+  of the landings (`return`; `br`, 2 B, in a `try_table`; none where the body ends in a transfer).
+  Two null tests of a body pay, one does not (5 B against 6); one read or store does. A body that
+  comes out no smaller stays as it was.
+- **A reader's miss calls the failure's function** (`WasmStructAccess.failureOver`): where an
+  accessor's failure is a call of one function over the object alone -- `(%struct-miss object)`,
+  a structure whose header ends `(:%unnamed-miss)` -- the inline read's miss calls that function,
+  which does not come back, where it called the accessor, which does. A structure whose misses
+  name the accessor keeps the accessor's call and its blocks.
+- **gzip pays** (the number this is for is raw, [size-measurement.md](size-measurement.md)): a
+  test's 7 B were one string a module repeats thousands of times, and a label counted from the
+  site is none. spring-di's `br_on_null` labels: 0 2,047 times, 1 1,372, 2 1,028, 3 668, up to 11.
+- **Not at the size levels**: their test and their read are calls (`local.get; call`, the 4 B of a
+  site here with no landing to pay for).
+
+Measured 2026-12-24, the tree of `746901511` with and without it (raw / gzip -9): spring-di at
+the default level 2,783,391 / 920,352 -> 2,728,939 / 924,774, its component 2,793,298 / 925,552
+-> 2,738,790 / 930,267, both size modules the same bytes (1,190,081 and 1,198,551);
+hello-mvcfn-spring's Worker at the default level 7,419,374 / 1,891,273 -> 7,321,927 / 1,901,395;
+`java/shop` 181,514 / 63,250 -> 180,147 / 63,393, `java/http/Server.java` 258,833 / 83,436 ->
+257,775 / 83,543, yavi's `Member` 459,953 / 147,729 -> 456,743 / 147,647 and `Booking` 599,676 /
+187,999 -> 593,774 / 188,249, hello-java the same, the six at the size level the same bytes;
+`size-report`'s 18 program rows the same bytes at every level. Of spring-di's code (2,387,119 ->
+2,332,712 B): 5,885 of 7,531 null tests leave for a landing, and 1,596 of the 1,646 left stand
+alone in their frame; 20 of 2,379 inline reads and 41 of 982 checked stores keep their blocks,
+those of structures whose misses name the accessor. **The null tests are what gzip pays for**: alone -20,967 B raw and
++4,172 gzip, the stores alone -10,704 and +775 (the module before the readers' misses were the
+failure's call). The pass takes 1.2 s of spring-di's compile and 2.5 s of the Worker's.
+**CPU: no difference measured** (`wasmtime` 51 `run --allow-precompiled`, user + sys, the runs taken in
+turn, 7 rounds then 13, load 75-95 of 64; the least / the median against the tree without): a
+ring's method a turn 1.017 / 0.993 and 0.925 / 1.028, a string's length and character 0.812 /
+1.030 and 0.994 / 0.978, field reads 0.925 / 1.033 and 1.012 / 1.011, a program over `HashMap`,
+`TreeMap`, a sort and `StringBuilder` 0.845 / 1.055 and 1.064 / 1.003; two programs whose bytes
+are the same measured 1.025 / 1.000 and 1.064 / 1.025 apart in those runs. spring-di's Cranelift
+compile 25.9 -> 25.5 s of CPU (`wasmtime compile`, three in turn), its precompiled module
+20,963,656 -> 20,649,136 B, the start from it 0.1 s either way.
+
+Pins: `WasmMissLandingsTest` (the shapes, a `try_table`'s landing inside it, and what every
+function answers and throws under wasmtime), `WasmTreeShakerCorpusTest`; the artefacts'
+`bench/Misses.java` prints a JDK 25's lines on the four backends.
 
 ### The order of the operands (every level)
 `am.ik.wasm.WasmOperandOrder.order`: `P; local.set A; X; local.get A`, where X only pushes what P

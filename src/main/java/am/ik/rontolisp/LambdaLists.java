@@ -3,6 +3,7 @@ package am.ik.rontolisp;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 
 import org.jspecify.annotations.Nullable;
 
@@ -204,6 +205,59 @@ public final class LambdaLists {
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * Replaces the default forms of a lambda list, the second element of an
+	 * {@code &optional} / {@code &key} / {@code &aux} entry: the forms in it, every name,
+	 * specializer and supplied-p variable being none.
+	 * @param lambdaList the lambda list
+	 * @param destructuring whether it is {@code destructuring-bind}'s, where a list in a
+	 * variable's place is a pattern holding defaults of its own, not a
+	 * {@code defmethod}'s {@code (var specializer)}
+	 * @param form what a default form becomes
+	 * @return the lambda list, itself when no form changed
+	 */
+	public static LispVal mapDefaults(LispVal lambdaList, boolean destructuring, UnaryOperator<LispVal> form) {
+		List<LispVal> out = new ArrayList<>();
+		boolean defaults = false;
+		boolean changed = false;
+		LispVal cell = lambdaList;
+		for (; cell instanceof LispCons c; cell = c.cdr()) {
+			LispVal element = c.car();
+			LispVal next = element;
+			if (element instanceof LispSymbol sym && sym.isLambdaListKeyword()) {
+				defaults = switch (sym.name()) {
+					case LispNames.LAMBDA_OPTIONAL, LispNames.LAMBDA_KEY, LispNames.LAMBDA_AUX -> true;
+					default -> false;
+				};
+			}
+			else if (!defaults) {
+				next = destructuring ? mapDefaults(element, true, form) : element;
+			}
+			else if (element instanceof LispCons entry && entry.isProperList()) {
+				List<LispVal> parts = entry.toList();
+				if (destructuring) {
+					// A key's (:name pattern) is walked as a pattern is.
+					parts.set(0, mapDefaults(parts.get(0), true, form));
+				}
+				if (parts.size() > 1) {
+					parts.set(1, form.apply(parts.get(1)));
+				}
+				next = LispCons.rebuiltList(entry, parts);
+			}
+			changed |= next != element;
+			out.add(next);
+		}
+		if (!changed) {
+			return lambdaList;
+		}
+		// A dotted tail (destructuring's (a . rest)) is a name.
+		LispVal result = cell;
+		for (int i = out.size() - 1; i >= 0; i--) {
+			result = new LispCons(out.get(i), result);
+		}
+		return result;
 	}
 
 	/**

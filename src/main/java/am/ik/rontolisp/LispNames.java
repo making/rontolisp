@@ -4557,6 +4557,16 @@ public final class LispNames {
 	public static final String SEQ_LIST_TO_VECTOR = "%SEQ-LIST-TO-VECTOR";
 
 	/**
+	 * The {@code (%list-as-sequence list type 'op)} internal operator: the elements of a
+	 * list as the sequence a result type known only at run time names, which is what
+	 * {@code map} makes of what it collected. A type naming no sequence is {@code op}'s
+	 * type-error over the type. The interpreter binds it as a function reading its class
+	 * registry; the compile paths expand it in place
+	 * ({@code LispMacroExpander.expandListAsSequence}).
+	 */
+	public static final String LIST_AS_SEQUENCE_INTERNAL = "%LIST-AS-SEQUENCE";
+
+	/**
 	 * The {@code %replace-runtime} internal helper: the whole
 	 * {@link am.ik.rontolisp.macro.LispMacroExpander#expandReplace} dispatch -- the
 	 * destructive element-copy loop, the list source read and the immutable-string

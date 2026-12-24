@@ -70,11 +70,8 @@ public final class CurrentPackageScan {
 	 */
 	static CurrentPackages of(List<LispVal> program) {
 		SymbolCensus census = SymbolCensus.of(program);
-		Values values = new Values();
-		values.any = census.holdsMember(LispNames.EVAL, LispNames.LOAD, LispNames.COMPILE);
-		for (LispVal form : census.formsHolding(0, LispNames.PACKAGE_VAR)) {
-			values.scan(form);
-		}
+		Values values = new Values(census);
+		values.any |= census.holdsMember(LispNames.EVAL, LispNames.LOAD, LispNames.COMPILE);
 		boolean looksUp = census.holds(LispNames.FIND_PACKAGE);
 		if (values.any
 				&& census.formsHolding(0, KEYWORD_VALUE).stream().anyMatch(form -> holdsKeyword(form, looksUp))) {
@@ -82,6 +79,17 @@ public final class CurrentPackageScan {
 		}
 		return new CurrentPackages(values.named, values.any, RuntimeNameProducers.anyNameResolvable(census::holds)
 				|| RuntimeNameProducers.anySymbolBuilder(census) || census.holdsMember(ANSWERS_NAMES));
+	}
+
+	/**
+	 * Whether a program gives {@code *package*} a package other than {@code cl-user}
+	 * where it spells the variable.
+	 * @param program the resolved top-level forms
+	 * @return whether it does
+	 */
+	static boolean leavesClUser(List<LispVal> program) {
+		Values values = new Values(SymbolCensus.apart(program));
+		return values.any || values.named.stream().anyMatch(name -> !LispNames.CL_USER_PKG.equals(name));
 	}
 
 	// Whether a form holds the KEYWORD package, a folded (find-package :keyword), as a
@@ -127,6 +135,12 @@ public final class CurrentPackageScan {
 
 		/** The occurrences seen to be a value given, a reference or a declaration. */
 		private int known;
+
+		private Values(SymbolCensus census) {
+			for (LispVal form : census.formsHolding(0, LispNames.PACKAGE_VAR)) {
+				scan(form);
+			}
+		}
 
 		private void scan(LispVal form) {
 			this.known = 0;

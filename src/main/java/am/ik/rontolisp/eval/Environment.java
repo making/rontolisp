@@ -7166,6 +7166,7 @@ public final class Environment implements Scope {
 		// it with concatenateBuiltin(closRegistry) so 'simple-byte-vector-style alias
 		// designators resolve exactly as they do on the compile paths.
 		env.defineFunction(LispNames.CONCATENATE, concatenateBuiltin(null));
+		env.defineFunction(LispNames.LIST_AS_SEQUENCE_INTERNAL, listAsSequenceBuiltin(null));
 		// %string-concat: internal binary string concatenation used by
 		// format/concatenate.
 		env.defineFunction(LispNames.STRING_CONCAT, new LispFunction(LispNames.STRING_CONCAT, args -> {
@@ -9234,6 +9235,34 @@ public final class Environment implements Scope {
 				list = new LispCons(elements.get(i), list);
 			}
 			return list;
+		});
+	}
+
+	/**
+	 * The {@code (%list-as-sequence list type 'operator)} builtin: the list itself for a
+	 * list type, what {@link #concatenateBuiltin} builds of its elements for a string or
+	 * a vector one, nil for {@code null} and no element, and {@code operator}'s
+	 * type-error over the type for anything else. Registered twice like that builtin, for
+	 * the same aliases.
+	 * @param closRegistry the registry whose {@code deftype} expansions resolve alias
+	 * designators, or null for the built-in family members only
+	 * @return the builtin function
+	 */
+	public static LispFunction listAsSequenceBuiltin(@Nullable ClosRegistry closRegistry) {
+		LispFunction concatenate = concatenateBuiltin(closRegistry);
+		return new LispFunction(LispNames.LIST_AS_SEQUENCE_INTERNAL, args -> {
+			requireArgCount(LispNames.LIST_AS_SEQUENCE_INTERNAL, args, 3);
+			LispVal list = args.get(0);
+			LispVal type = args.get(1);
+			ConcatenateForms.ResultFamily family = ConcatenateForms.resultFamily(type, closRegistry);
+			if (family == ConcatenateForms.ResultFamily.LIST
+					|| list instanceof LispNil && ConcatenateForms.isNullResultType(type, closRegistry)) {
+				return list;
+			}
+			if (family == null) {
+				throw OperandTypeException.of(type, OperandTypes.Kind.SEQUENCE, ((LispSymbol) args.get(2)).name());
+			}
+			return concatenate.body().apply(List.of(type, list));
 		});
 	}
 
