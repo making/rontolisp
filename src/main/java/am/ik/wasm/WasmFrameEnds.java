@@ -151,7 +151,6 @@ public final class WasmFrameEnds {
 			return entry;
 		}
 		boolean changed = new Body(tree, context).shorten();
-		tree.measure();
 		if (WasmOperandOrder.order(tree, context.globals(), true) || changed) {
 			byte[] next = written(tree, type, context);
 			if (next.length < entry.length) {
@@ -165,7 +164,6 @@ public final class WasmFrameEnds {
 		if (!new Body(tree, context).leave()) {
 			return entry;
 		}
-		tree.measure();
 		WasmOperandOrder.order(tree, context.globals(), true);
 		byte[] next = written(tree, type, context);
 		return next.length < entry.length ? next : entry;
@@ -188,7 +186,11 @@ public final class WasmFrameEnds {
 
 		private final Context context;
 
+		/** Whether a rule changed the body since it was last measured. */
 		private boolean changed;
+
+		/** Whether any rule changed it. */
+		private boolean shortened;
 
 		Body(WasmBodyTree tree, Context context) {
 			this.tree = tree;
@@ -197,31 +199,41 @@ public final class WasmFrameEnds {
 
 		boolean shorten() {
 			Frame root = this.tree.root;
-			// Each rule reads heights and ends as the ones before it left them.
 			BitSet read = new BitSet();
 			reads(root.body, read);
 			unused(root.body, read);
 			conditions(root.body);
-			this.tree.measure();
+			measured();
 			ends(root, root.body, false);
-			this.tree.measure();
+			measured();
 			around(root.body);
-			this.tree.measure();
+			measured();
 			tails(root, root.body);
-			this.tree.measure();
+			measured();
 			drops(root.body);
-			this.tree.measure();
+			measured();
 			chains(root, root.body);
-			this.tree.measure();
+			measured();
 			exits(root, root.body);
-			return this.changed;
+			return measured();
+		}
+
+		// Measures the body where a rule has changed it: the next one reads heights and
+		// ends as the ones before it left them. Answers whether any has.
+		private boolean measured() {
+			if (this.changed) {
+				this.tree.measure();
+				this.changed = false;
+				this.shortened = true;
+			}
+			return this.shortened;
 		}
 
 		// --- values a transfer takes along ------------------------------------------
 
 		boolean leave() {
 			leave(this.tree.root, this.tree.root.body, false);
-			return this.changed;
+			return measured();
 		}
 
 		// A branch, a return and a throw leave whatever stands under what they take: a
@@ -570,9 +582,13 @@ public final class WasmFrameEnds {
 			this.changed = true;
 		}
 
-		// The outermost frame a branch to the frame's end can name for it.
+		// The outermost frame a branch to the frame's end can name for it, which has the
+		// branch among its uses then.
 		private static Frame retarget(Frame target) {
-			return target.op == Instruction.LOOP ? target : Objects.requireNonNull(target.end());
+			Frame end = target.op == Instruction.LOOP ? target : Objects.requireNonNull(target.end());
+			target.uses--;
+			end.uses++;
+			return end;
 		}
 
 		// --- blocks left by a condition -------------------------------------------
@@ -878,6 +894,7 @@ public final class WasmFrameEnds {
 					|| nodes.get(last).least != frame.base) {
 				return;
 			}
+			int uses = out.uses;
 			@Nullable Node constant = null;
 			List<Node> spread = new ArrayList<>();
 			List<Node> list = nodes;
@@ -908,12 +925,12 @@ public final class WasmFrameEnds {
 				spread.add(Node.of(Instruction.BR_IF, -1, out));
 				list = inOther ? test.body : test.other;
 			}
-			if (constant == null || saving <= WasmBodyTree.size(constant) + 1) {
-				return;
-			}
 			// In front of the first test's own instructions.
-			int from = WasmBodyTree.start(nodes, last);
+			int from = constant == null || saving <= WasmBodyTree.size(constant) + 1 ? -1
+					: WasmBodyTree.start(nodes, last);
 			if (from < 0) {
+				// The branches are not made after all.
+				out.uses = uses;
 				return;
 			}
 			spread.add(Node.of(Instruction.DROP, -1));

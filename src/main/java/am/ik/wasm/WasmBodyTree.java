@@ -164,7 +164,9 @@ final class WasmBodyTree {
 		 */
 		@Nullable Frame around;
 
-		/** The branches and catches that name it, and did since the last measure. */
+		/**
+		 * The branches and catches that name it, and those a rule took since the measure.
+		 */
 		int uses;
 
 		private int depth;
@@ -314,32 +316,8 @@ final class WasmBodyTree {
 	boolean measure() {
 		this.root.base = 0;
 		this.root.around = null;
-		clear(this.root.body);
-		return measure(this.root, this.root.body, 0) && name(this.root.body);
-	}
-
-	private void clear(List<Node> nodes) {
-		for (Node node : nodes) {
-			if (node.frame != null) {
-				node.frame.uses = 0;
-				node.frame.arms().forEach(this::clear);
-			}
-		}
-	}
-
-	private boolean name(List<Node> nodes) {
-		for (Node node : nodes) {
-			for (Frame target : node.targets) {
-				target.uses++;
-			}
-			if (node.frame != null) {
-				for (Frame landing : node.frame.landings) {
-					landing.uses++;
-				}
-				node.frame.arms().forEach(this::name);
-			}
-		}
-		return true;
+		this.root.uses = 0;
+		return measure(this.root, this.root.body, 0);
 	}
 
 	private boolean measure(Frame in, List<Node> nodes, int start) {
@@ -349,8 +327,16 @@ final class WasmBodyTree {
 			Node node = nodes.get(i);
 			node.before = height;
 			node.least = height;
+			// A branch names the frames around it, which the walk came through.
+			for (Frame target : node.targets) {
+				target.uses++;
+			}
 			Frame frame = node.frame;
 			if (frame != null) {
+				frame.uses = 0;
+				for (Frame landing : frame.landings) {
+					landing.uses++;
+				}
 				boolean reached = height != UNREACHABLE;
 				if (reached) {
 					node.least = height - frame.params.size() - (frame.op == Instruction.IF ? 1 : 0);
