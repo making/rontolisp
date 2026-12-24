@@ -54,5 +54,5 @@ Common Lisp からの相違点: コンパイル系バックエンドでは、読
 
 ```lisp
 (handler-case (intern "X" "NO-SUCH-PKG")
-  (package-error (e) (package-error-package e))) ; => :NO-SUCH-PKG
+  (package-error (e) (package-error-package e))) ; => "NO-SUCH-PKG"
 ```

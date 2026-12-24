@@ -44233,20 +44233,36 @@ standalone:
       "The value 2 is not of type CHARACTER"
       "AB"
   # intern into a package that does not exist signals a catchable package-error
-  # for a literal and a computed designator alike, and creates nothing.
+  # for a literal and a computed designator alike, and creates nothing. So do
+  # export, unexport, import, use-package and unuse-package.
   - name: intern-into-a-missing-package
     source: |
       (defun ci-ipe-in (p) (intern "X" p))
+      (defmacro ci-ipe-err (form)
+        `(print (handler-case ,form
+                  (package-error (e) (list (package-error-package e) (princ-to-string e))))))
       (print (handler-case (intern "X" "CI-IPE-NOPKG") (error () :caught)))
-      (print (handler-case (ci-ipe-in "CI-IPE-NOPKG")
-               (package-error (e) (list (package-error-package e) (princ-to-string e)))))
+      (ci-ipe-err (ci-ipe-in "CI-IPE-NOPKG"))
       (print (handler-case (ci-ipe-in nil) (package-error () :caught)))
       (print (find-package "CI-IPE-NOPKG"))
+      (defvar *ci-ipe-no* "CI-IPE-NOPKG")
+      (ci-ipe-err (export 'ci-ipe-a "CI-IPE-NOPKG"))
+      (ci-ipe-err (unexport nil *ci-ipe-no*))
+      (ci-ipe-err (import '(ci-ipe-a) :ci-ipe-nopkg))
+      (ci-ipe-err (use-package (list :cl *ci-ipe-no*)))
+      (ci-ipe-err (unuse-package "CI-IPE-NOPKG" nil))
+      (ci-ipe-err (funcall #'use-package *ci-ipe-no*))
     stdout: |
       :CAUGHT
-      (:CI-IPE-NOPKG "No such package: CI-IPE-NOPKG")
+      ("CI-IPE-NOPKG" "No such package: CI-IPE-NOPKG")
       :CAUGHT
       NIL
+      ("CI-IPE-NOPKG" "EXPORT: no such package: CI-IPE-NOPKG")
+      ("CI-IPE-NOPKG" "UNEXPORT: no such package: CI-IPE-NOPKG")
+      (:CI-IPE-NOPKG "IMPORT: no such package: CI-IPE-NOPKG")
+      ("CI-IPE-NOPKG" "USE-PACKAGE: no such package: CI-IPE-NOPKG")
+      (NIL "UNUSE-PACKAGE: no such package: NIL")
+      ("CI-IPE-NOPKG" "USE-PACKAGE: no such package: CI-IPE-NOPKG")
   # find-symbol into a package that does not exist signals a catchable
   # package-error too, for either value arity, and creates nothing.
   - name: find-symbol-in-a-missing-package
@@ -44262,7 +44278,7 @@ standalone:
       (print (find-package "CI-FSE-NOPKG"))
     stdout: |
       :CAUGHT
-      (:CI-FSE-NOPKG "No such package: CI-FSE-NOPKG")
+      ("CI-FSE-NOPKG" "No such package: CI-FSE-NOPKG")
       :CAUGHT
       :CAUGHT
       NIL
@@ -44278,7 +44294,7 @@ standalone:
                (package-error (c) (list (package-error-package c) (princ-to-string c)))))
       (print (if (member :cl (list-all-packages)) t nil))
     stdout: |
-      (:CI-LONE-NOPE "DELETE-PACKAGE: no such package: CI-LONE-NOPE")
+      ("CI-LONE-NOPE" "DELETE-PACKAGE: no such package: CI-LONE-NOPE")
       T
   - name: lone-shadow
     source: |
@@ -44287,7 +44303,7 @@ standalone:
                (package-error (c) (list (package-error-package c) (princ-to-string c)))))
     stdout: |
       T
-      (:CI-LONE-NOPE "SHADOW: no such package: CI-LONE-NOPE")
+      ("CI-LONE-NOPE" "SHADOW: no such package: CI-LONE-NOPE")
   - name: a-comma-in-a-backquoted-vector
     source: |
       ;; CLHS 2.4.6.1: `#(a ,b) is (apply #'vector `(a ,b)), at any depth, splicing too. A
@@ -44331,7 +44347,7 @@ standalone:
                (package-error (c) (list (package-error-package c) (princ-to-string c)))))
     stdout: |
       T
-      (:CI-LONE-NOPE "SHADOWING-IMPORT: no such package: CI-LONE-NOPE")
+      ("CI-LONE-NOPE" "SHADOWING-IMPORT: no such package: CI-LONE-NOPE")
   - name: lone-unintern
     source: |
       (print (unintern 'car))
@@ -44339,7 +44355,7 @@ standalone:
                (package-error (c) (list (package-error-package c) (princ-to-string c)))))
     stdout: |
       NIL
-      (:CI-LONE-NOPE "UNINTERN: no such package: CI-LONE-NOPE")
+      ("CI-LONE-NOPE" "UNINTERN: no such package: CI-LONE-NOPE")
   - name: runtime-package-export-unexport-unintern-checks
     source: |
       (defun perr (thunk) (handler-case (funcall thunk) (package-error () :perr)))
@@ -44364,6 +44380,19 @@ standalone:
       (print (perr (lambda () (export 'ci-chk-b::bar "CI-CHK-A"))))
       (print (perr (lambda () (export 'ci-chk-a::foo "CI-CHK-B"))))
       (print (perr (lambda () (unexport 'ci-chk-b::bar "CI-CHK-B"))))
+      (print (perr (lambda () (import 'ci-chk-a "CI-CHK-NOPE"))))
+      (print (perr (lambda () (use-package '("CI-CHK-T2" "CI-CHK-NOPE") "CI-CHK-T1"))))
+      (print (perr (lambda () (use-package "CI-CHK-NOPE" "CI-CHK-B"))))
+      (print (perr (lambda () (unuse-package "CI-CHK-NOPE" "CI-CHK-T2"))))
+      (print (list (use-package "COMMON-LISP" "CI-CHK-T2") (package-use-list "CI-CHK-T1") (package-use-list "CI-CHK-T2")))
+      (print (list (unuse-package "COMMON-LISP" "CI-CHK-T2") (package-use-list "CI-CHK-T2")))
+      (print (list (export 'ci-chk-a) (use-package "CI-CHK-T1")))
+      (dolist (thunk (list (lambda () (make-package "CI-CHK-Z" :use '("CI-CHK-T1" "CI-CHK-NOPE")))
+                           (lambda () (rename-package "CI-CHK-NOPE" "CI-CHK-Z"))
+                           (lambda () (package-nicknames :ci-chk-nope))))
+        (print (handler-case (funcall thunk)
+                 (package-error (c) (list (package-error-package c) (princ-to-string c))))))
+      (print (find-package "CI-CHK-Z"))
     stdout: |
       :PERR
       :PERR
@@ -44375,6 +44404,17 @@ standalone:
       :PERR
       T
       T
+      :PERR
+      :PERR
+      :PERR
+      :PERR
+      (T NIL (:CI-CHK-T1 :CL))
+      (T (:CI-CHK-T1))
+      (T T)
+      ("CI-CHK-NOPE" "MAKE-PACKAGE: no such package: CI-CHK-NOPE")
+      ("CI-CHK-NOPE" "RENAME-PACKAGE: no such package: CI-CHK-NOPE")
+      (:CI-CHK-NOPE "PACKAGE-NICKNAMES: no such package: CI-CHK-NOPE")
+      NIL
   - name: with-package-iterator-agrees-with-find-symbol-and-refuses-bad-types
     source: |
       (defvar *bad* nil)

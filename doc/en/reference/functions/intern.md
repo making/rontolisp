@@ -54,5 +54,5 @@ A value that is no string signals a `type-error` naming the operator (`INTERN: T
 
 ```lisp
 (handler-case (intern "X" "NO-SUCH-PKG")
-  (package-error (e) (package-error-package e))) ; => :NO-SUCH-PKG
+  (package-error (e) (package-error-package e))) ; => "NO-SUCH-PKG"
 ```

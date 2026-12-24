@@ -43,7 +43,7 @@ A second value reports the ANSI accessibility status of the name in that package
 
 ```lisp
 (handler-case (find-symbol "X" "NO-SUCH-PKG")
-  (package-error (e) (package-error-package e))) ; => :NO-SUCH-PKG
+  (package-error (e) (package-error-package e))) ; => "NO-SUCH-PKG"
 ```
 
 ```lisp

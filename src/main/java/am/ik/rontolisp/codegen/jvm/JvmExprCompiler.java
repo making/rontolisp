@@ -1169,13 +1169,14 @@ final class JvmExprCompiler {
 			case LispNames.FIND_SYMBOL_STATUS -> JvmSymbolApiCompiler.compileFindSymbolStatus(cons, ctx, className);
 			// A runtime export/unexport/import/use-package/unuse-package (inside a
 			// defun body): the compiled package registry is frozen, so evaluate the
-			// arguments and yield t. The use-list pair goes together -- a literal
-			// top-level use-package is consumed at compile time and has no runtime
-			// form here, so its inverse must not have one either.
+			// arguments, check the packages they name and yield t. The use-list pair
+			// goes together -- a literal top-level use-package is consumed at compile
+			// time and has no runtime form here, so its inverse must not have one
+			// either.
 			case LispNames.EXPORT, LispNames.UNEXPORT, LispNames.IMPORT, LispNames.USE_PACKAGE,
 					LispNames.UNUSE_PACKAGE ->
-				JvmExprCompiler.compileExpr(LispMacroExpander.expandRuntimeExport(cons, ctx.usesRuntimePackages), ctx,
-						className);
+				JvmExprCompiler.compileExpr(LispMacroExpander.expandRuntimeExport(cons, ctx.packageTable,
+						ctx.usesRuntimePackages, ctx.functions::containsKey), ctx, className);
 			// The package-registry queries: answered from the use table baked in at
 			// compile time (the compiled runtimes have no registry), plus the
 			// runtime table when the program can create packages (see
