@@ -169,6 +169,11 @@ escapes. Abbreviation applies under BOTH
 - The member princ and `symbol-name` answer is what follows the first colon and a second right behind it
   (`_lispToDisplayString`, `FUNC_PRINC_VAL`'s symbol arm, `LispSymbol.memberName`), so a member keeps its
   colons; both took what follows the LAST colon until 2026-11-06.
+- An element prints by the conversion of the whole, at any depth: `(princ (list :eof))` is `(EOF)`,
+  `(prin1 (list :eof))` is `(:EOF)`, in the raw renderers and in both walks. 861 keyword names (61 chosen,
+  800 random over the reader's special characters) in a list, a dotted tail and a vector are SBCL 2.2.9's
+  text on all four (2026-12-24). ci-spec `prin1-princ-terpri` (the walks, on the compile paths) and
+  `a-format-of-tilde-a-under-a-package-spells-no-qualifier` (the raw conversions).
 - `%print-case-fold` converts only what stands ahead of the first `|`: the escaped member is never
   recased (`|Foo|` under `:downcase`, `pkg::|1E5|`). Until 2026-11-05 it folded the whole text.
 - Non-constituent set (space, tab, newline, CR, form feed, `(`, `)`, `'`, `"`, `;`, `,`, `` ` ``,
