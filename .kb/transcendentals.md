@@ -76,9 +76,10 @@ saturated) and `:get-exponent` answers an integer.
     of that set real bodies and every other slot a trapping stub
     (`WasmFdlibmRuntimeBuilder.stub`). An INJECTED wrapper-catalog body (`#'exp`'s)
     records into a per-wrapper set instead, merged only when the wrapper is reachable
-    (materialized as a value, hittable through the name registry, or named as `#'op`
-    in the user's program) -- otherwise every program would carry every body, since
-    the catalog wraps every transcendental. The tables blob is placed before Pass 2
+    (hittable through the name registry, named as `#'op` in the user's program, or run
+    by a compiled call, `WasmDesignatorFlow.running`: `(funcall (car '(cos)) x)` folds
+    into a direct call behind the scans of the source) -- otherwise every program would
+    carry every body, since the catalog wraps every transcendental. The tables blob is placed before Pass 2
     when a name that can reach trig is spelled (`sin cos tan exp expt cis sinh cosh
     tanh`), under `--simd`, or when any name can resolve at run time; a trig body
     without the blob is refused as a compiler bug.

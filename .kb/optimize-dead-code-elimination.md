@@ -2988,8 +2988,9 @@ a number or a string is no symbol.
   slot, a special, a call's value and a variable nothing was told of may be a symbol. New emission
   owes: a binder `Ctx.allocLocal(name, value)` or `bindLocal`; a read of a lexical's value `reads`;
   a direct call of a compiled function `calls` / `callsWithRest` / `callsWithAnything`; a runtime
-  body calling one by index `isCalledWithAnything`; a site that calls a function value `dispatches`.
-  A missing one traps (`undefined-function` or `unreachable`), it does not grow.
+  body calling one by index `isCalledWithAnything`; a site that calls a function value `dispatches`,
+  one that calls `_apply` `applies` too. A missing one traps (`undefined-function` or `unreachable`)
+  -- the last answers nil, out of `_apply`'s stub -- it does not grow.
 - **Only what runs counts.** Sites and calls count in functions the top level, the host or a made
   value reaches; the injected wrapper catalog is told of like the program, so counting all of it
   kept every registry live through `REDUCE` and `SORT`.

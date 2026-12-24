@@ -129,7 +129,7 @@ public final class DeadTypeBranchPruner {
 	 */
 	public static List<LispVal> prune(List<LispVal> program, boolean restartMode) {
 		SymbolCensus census = SymbolCensus.of(program);
-		if (TYPECASE_HEADS.stream().noneMatch(census::lists) || RuntimeNameProducers.anyNameResolvable(census::holds)) {
+		if (TYPECASE_HEADS.stream().noneMatch(census::holds) || RuntimeNameProducers.anyNameResolvable(census::holds)) {
 			return program;
 		}
 		Map<String, Shape> returns = ArgumentShapes.returnShapes(program);

@@ -54,16 +54,49 @@ class FunctionDesignatorsTest {
 		// dataCalledNames instead, and a program that cannot call data, or names no
 		// gated built-in in it -- a type or slot name is no function -- comes back as
 		// itself.
-		String source = "(defvar *r* '((aref x) (cadr x) (car x))) (print (funcall (caar *r*) #(1) 0))";
-		List<LispVal> program = FunctionDesignators.normalizeBuiltinDesignators(LispReader.readAllFromString(source));
-		assertThat(program).hasSize(3);
-		assertThat(program.getLast().print()).isEqualTo("#'AREF");
-		assertThat(FunctionDesignators.dataCalledNames(program)).containsExactlyInAnyOrder("AREF", "CADR");
+		for (String source : List.of("(defvar *r* '((aref x) (cadr x) (car x))) (print (funcall (caar *r*) #(1) 0))",
+				"(defvar *r* '((x . aref) #(cadr car))) (print (find 1 *l* :key (cdar *r*)))",
+				"(defvar *r* #(aref (cadr))) (print (merge 'list *l* *m* (aref *r* 0)))",
+				"(defvar *r* '(aref cadr)) (print (funcall #'find 1 *l* :test (car *r*)))")) {
+			List<LispVal> program = FunctionDesignators
+				.normalizeBuiltinDesignators(LispReader.readAllFromString(source));
+			assertThat(program).as(source).hasSize(3);
+			assertThat(program.getLast().print()).as(source).isEqualTo("#'AREF");
+			assertThat(FunctionDesignators.dataCalledNames(program)).as(source)
+				.containsExactlyInAnyOrder("AREF", "CADR");
+		}
 		for (String unchanged : List.of("(defvar *r* '((aref x) (cadr x))) (print (aref #(1) 0))",
+				"(defvar *r* '((aref x))) (print (find 1 *l* :key 'car :test #'eql))",
 				"(defvar *r* '((car x))) (print (funcall (caar *r*) (slot-value *r* 'log) (typep 1 'complex)))")) {
 			List<LispVal> read = LispReader.readAllFromString(unchanged);
 			assertThat(FunctionDesignators.normalizeBuiltinDesignators(read)).isSameAs(read);
 		}
+	}
+
+	@Test
+	void aBuiltinOnlyDataNamesIsReferencedForTheHelpersItsValueNeeds() {
+		// make-hash-table's :test and format's string destination come with a helper a
+		// splice selects by the reference; a widened one needs it only for a call that
+		// can pass more than one argument.
+		assertThat(referenced("(defvar *r* '((:a . make-hash-table) (:b write-to-string)))",
+				"(funcall (cdar *r*) :test 'eq)"))
+			.containsExactly("#'MAKE-HASH-TABLE", "#'WRITE-TO-STRING");
+		assertThat(referenced("(defvar *r* #(format write-to-string))", "(mapcar (aref *r* 1) '(1 2))"))
+			.containsExactly("#'FORMAT");
+		assertThat(referenced("(defvar *r* '(make-array read-line))", "(apply (car *r*) '(1 :initial-element 2))"))
+			.containsExactly("#'MAKE-ARRAY", "#'READ-LINE");
+		// No call takes a designator from data; the names are a package's, not a table's.
+		assertThat(referenced("(defvar *r* '(make-hash-table format))", "(make-hash-table)", "(print #'make-array)"))
+			.isEmpty();
+		assertThat(referenced("(export '(make-hash-table format))", "(funcall *f* 1 2)",
+				"(defpackage :p (:export quote make-array read-line))"))
+			.isEmpty();
+	}
+
+	private static List<String> referenced(String... forms) {
+		List<LispVal> read = LispReader.readAllFromString(String.join(" ", forms));
+		List<LispVal> program = FunctionDesignators.referenceForSplices(read);
+		return program.subList(read.size(), program.size()).stream().map(LispVal::print).toList();
 	}
 
 	private static String normalized(String source) {
