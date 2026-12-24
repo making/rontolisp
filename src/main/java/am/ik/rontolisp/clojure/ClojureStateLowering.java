@@ -2613,7 +2613,8 @@ final class ClojureStateLowering {
 	 * which take a host {@code Throwable}: there the class is a
 	 * {@code java:java-exception} whose cause slot holds {@code C%E-HOST}, the function
 	 * building the host exception it stands for once ({@link #hostExceptionOf}, kept in a
-	 * fifth slot) -- what the {@code java:} boundary hands the member in its place.
+	 * fifth slot) -- what the {@code java:} boundary hands the member in its place, and
+	 * what Java hands back as the exception ({@link #HOST_TWIN_KEEP}).
 	 */
 	static List<LispVal> exInfoRuntime(ClojureLowering ctx) {
 		boolean host = hostExceptions(ctx);
@@ -2685,11 +2686,38 @@ final class ClojureStateLowering {
 			LispVal built = ClojureLowerUtil.list(new LispSymbol(HOST_OF), ClojureLowerUtil.list(readers.get(0), ex),
 					message,
 					ClojureLowerUtil.list(new LispSymbol(HOST_CAUSE), ClojureLowerUtil.list(readers.get(3), ex)));
+			// the slot keeps (twin . handle), what C%E-KEEP answers
+			LispSymbol keep = new LispSymbol("C%E-KEEP");
 			runtime.add(ClojureLowerUtil.list(ClojureLowerUtil.sym("defun"), hostBuilder,
 					ClojureLowerUtil.list(List.of(ex)),
-					ClojureLowerUtil.list(ClojureLowerUtil.sym("or"), ClojureLowerUtil.list(hostAccessor, ex),
+					ClojureLowerUtil.list(ClojureLowerUtil.sym("car"), ClojureLowerUtil.list(ClojureLowerUtil.sym("or"),
+							ClojureLowerUtil.list(hostAccessor, ex), ClojureLowerUtil.list(keep, ex, built)))));
+			// (defun C%E-KEEP (e twin) (setf (C%E-EXCEPTION-HOST e) (%clojure-twin-keep
+			// e twin (let ((parts (C%E-PARTS e))) (lambda (twin) (let ((again (apply
+			// #'C%E-NEW parts))) (C%E-KEEP again twin) again)))))): the exception keeps
+			// its twin, and the twin what builds the exception again once the program
+			// holds it no longer -- the function closes over the parts alone, never the
+			// twin it is kept under
+			LispSymbol twin = new LispSymbol("twin");
+			LispSymbol held = new LispSymbol("parts");
+			LispSymbol again = new LispSymbol("again");
+			LispVal rebuilt = ClojureLowerUtil.list(ClojureLowerUtil.sym("lambda"),
+					ClojureLowerUtil.list(List.of(twin)),
+					ClojureLowerUtil.list(ClojureLowerUtil.sym("let"),
+							ClojureLowerUtil.list(List.of(ClojureLowerUtil.list(again,
+									ClojureLowerUtil.list(ClojureLowerUtil.sym("apply"),
+											ClojureLowerUtil.list(ClojureLowerUtil.sym("function"),
+													new LispSymbol("C%E-NEW")),
+											held)))),
+							ClojureLowerUtil.list(keep, again, twin), again));
+			runtime.add(
+					ClojureLowerUtil.list(ClojureLowerUtil.sym("defun"), keep, ClojureLowerUtil.list(List.of(ex, twin)),
 							ClojureLowerUtil.list(ClojureLowerUtil.sym("setf"), ClojureLowerUtil.list(hostAccessor, ex),
-									built))));
+									ClojureLowerUtil.list(new LispSymbol(HOST_TWIN_KEEP), ex, twin,
+											ClojureLowerUtil.list(ClojureLowerUtil.sym("let"),
+													ClojureLowerUtil.list(List.of(ClojureLowerUtil.list(held,
+															ClojureLowerUtil.list(new LispSymbol("C%E-PARTS"), ex)))),
+													rebuilt)))));
 			runtime.add(hostExceptionOf(ctx));
 		}
 		return runtime;
@@ -2710,6 +2738,13 @@ final class ClojureStateLowering {
 
 	/** The library function a cause is a host exception through. */
 	static final String HOST_CAUSE = "RONTOLISP::%CLOJURE-HOST-CAUSE";
+
+	/**
+	 * The library function recording the host exception just built for an exception (its
+	 * twin) with the function building the exception again: Java handing the twin back
+	 * answers the exception ({@code clojure.lisp}, {@code %clojure-twin-of}).
+	 */
+	static final String HOST_TWIN_KEEP = "RONTOLISP::%CLOJURE-TWIN-KEEP";
 
 	/**
 	 * {@code (defun C%E-HOST-OF (chain message cause) ...)}: the host exception of the

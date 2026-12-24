@@ -102,7 +102,8 @@ public final class ReadLineValuesFixture {
 	 * A line ends at {@code \n} alone: a {@code \r} no {@code \n} follows is part of the
 	 * line, and one {@code \r} just before the {@code \n} or the end of input is dropped
 	 * -- the rule all four backends share (SBCL keeps that last {@code \r}). A plain file
-	 * and a string stream, through the plain call and the multiple-value one.
+	 * and a string stream, through the plain call and the multiple-value one; then a file
+	 * of a {@code \r} alone, whose line is empty and is one.
 	 * @param file the file's namestring, already escaped for a Lisp string literal
 	 * @return the source
 	 */
@@ -121,13 +122,19 @@ public final class ReadLineValuesFixture {
 						  (loop (multiple-value-bind (l m) (read-line s nil nil)
 						          (unless l (return))
 						          (print (list (rlv-codes l) m)))))
+						(with-open-file (o "%1$s" :direction :output :if-exists :supersede :element-type '(unsigned-byte 8))
+						  (write-byte 13 o))
+						(with-open-file (i "%1$s")
+						  (print (multiple-value-list (read-line i nil)))
+						  (print (multiple-value-list (read-line i nil))))
 						""")
 			.formatted(file);
 	}
 
 	/** What {@link #carriageReturnProgram} prints. */
 	public static final String CARRIAGE_RETURN_EXPECTED = String.join("\n", "((97 13 98) (99 13) (100))",
-			"((97 13 98) NIL)", "((99 13) NIL)", "((100) T)", "((97 13 98) (99))", "((97 13 98) NIL)", "((99) T)");
+			"((97 13 98) NIL)", "((99 13) NIL)", "((100) T)", "((97 13 98) (99))", "((97 13 98) NIL)", "((99) T)",
+			"(\"\" T)", "(NIL T)");
 
 	/**
 	 * {@link #carriageReturnProgram}'s file read through the bidirectional stream and the
