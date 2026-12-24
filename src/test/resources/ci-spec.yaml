@@ -17491,12 +17491,24 @@ cases:
       (let ((ci-sm-n 10))
         (symbol-macrolet ((ci-sm-big (* ci-sm-n ci-sm-n)))
           (print (funcall (lambda () ci-sm-big)))))
+      ;; A local macro's definition sees the symbol macros around the macrolet.
+      (symbol-macrolet ((ci-sm-table '(:a (1 2) :b (3 4))) (ci-sm-k 5))
+        (macrolet ((ci-sm-row (key) "Doc." (declare (ignorable key)) `',(getf ci-sm-table key))
+                   (ci-sm-opt (&optional (k ci-sm-k) &aux (j (list ci-sm-k k))) `(list ,k ',j))
+                   (ci-sm-own (ci-sm-k) `(list ,ci-sm-k)))
+          (print (list (ci-sm-row :a) (ci-sm-row :b) (ci-sm-opt) (ci-sm-opt 1) (ci-sm-own ci-sm-k)))))
+      (symbol-macrolet ((ci-sm-names '(ci-sm-one ci-sm-two)))
+        (macrolet ((ci-sm-define () `(progn ,@(mapcar (lambda (n) `(defun ,n () ',n)) ci-sm-names))))
+          (ci-sm-define)))
+      (print (list (ci-sm-one) (ci-sm-two)))
     expected: |
       (1 42)
       2
       (99 2)
       ON
       100
+      ((1 2) (3 4) (5 (5 5)) (1 (5 1)) (5))
+      (CI-SM-ONE CI-SM-TWO)
   # A macro with a user setf expander is that expander's place (CLHS 5.1.2.7: the
   # expander before the macro), also as what a symbol macro names -- anaphora's slet,
   # whose IT is an internal-symbol-macrolet place. incf, push and pop read such a place
