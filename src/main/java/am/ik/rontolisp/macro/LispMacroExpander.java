@@ -23023,8 +23023,7 @@ public final class LispMacroExpander {
 					: boaParameter(item);
 			int slot = !defaulted || bare == null ? -1 : slotBases.indexOf(plainSymbolName(bare));
 			if (slot >= 0 && !(slotDefaults.get(slot) instanceof LispNil)) {
-				out.add(listToCons(
-						List.of(item instanceof LispCons one ? one.car() : item, slotDefaults.get(slot))));
+				out.add(listToCons(List.of(item instanceof LispCons one ? one.car() : item, slotDefaults.get(slot))));
 				changed = true;
 			}
 			else {
