@@ -1598,11 +1598,17 @@
       (setq tail (cddr tail)))
     (if tail (cadr tail) (funcall default))))
 
+;; What is left where a parameter is due: nothing is a wrong count, and anything but a
+;; list is car's type-error, as the compiled destructuring signals it.
 (defun %eval-required (cursor min k)
-  (if (consp cursor) (car cursor) (%eval-wrong-count "least" min k)))
+  (if cursor (car cursor) (%eval-wrong-count "least" min k)))
 
+;; What is left past the last parameter counts by its conses: a value that is no list
+;; where the lambda list has an empty one is none.
 (defun %eval-no-more (cursor max k)
-  (if cursor (%eval-wrong-count "most" max (+ k (length cursor))) nil))
+  (if cursor
+      (%eval-wrong-count "most" max (+ k (if (listp cursor) (length cursor) 0)))
+      nil))
 
 (defun %eval-wrong-count (bound limit got)
   (%program-error

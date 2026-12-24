@@ -40273,6 +40273,10 @@ cases:
       (print (eval '(destructuring-bind (a . r) '(1 2 3) (list a r))))
       (print (eval '(destructuring-bind (&key a (b 2) ((:cc c) 3)) '(:a 1 :cc 9) (list a b c))))
       (print (eval '(destructuring-bind (a &aux (b 2)) '(1) (list a b))))
+      ;; an element where the lambda list has an empty list, and one that is no list where it has a list
+      (print (list (handler-case (eval '(destructuring-bind (a nil b) (list 1 2 3) (list a b))) (program-error (c) (princ-to-string c)))
+                   (handler-case (eval '(destructuring-bind (a (b) c) (list 1 2 3) b)) (type-error (c) (princ-to-string c)))
+                   (eval '(destructuring-bind (a nil b) (list 1 nil 3) (list a b)))))
       (print (eval '(with-output-to-string (s) (princ 1 s) (princ 2 s))))
       (print (eval '(with-input-from-string (s "1 2") (list (read s) (read s)))))
       (print (eval '(with-input-from-string (s "1 2" :start 2) (read s))))
@@ -40383,6 +40387,7 @@ cases:
       (1 (2 3))
       (1 2 9)
       (1 2)
+      ("Function expects at most 0 arguments, got 0" "CAR: The value 2 is not of type LIST" (1 3))
       "12"
       (1 2)
       2
