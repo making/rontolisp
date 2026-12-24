@@ -44,6 +44,8 @@ final class WasmJsonCompiler {
 		else if (!scan) {
 			// other and key-name are called through the one-argument dispatcher
 			ctx.indirectCallArities.add(1);
+			ctx.designatorFlow.dispatches(args.get(3), ctx);
+			ctx.designatorFlow.dispatches(args.get(4), ctx);
 		}
 		ctx.writer.write(Instruction.CALL);
 		ctx.writer.writeUnsignedLeb128(base + (scan ? WasmJsonSpanRuntimeBuilder.SCAN

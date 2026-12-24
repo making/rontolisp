@@ -2949,6 +2949,19 @@ class LispEvaluatorTest {
 				        (error (e) (princ-to-string e))))
 				""").print()).isEqualTo("(\"a~b\" \"CAR: The value \\\"~a\\\" is not of type LIST\""
 				+ " \"+: The value \\\"~a\\\" is not of type NUMBER\" \"a~~b\" \"~/x/ 100~%\" \"s~t\" \"u~v\")");
+		// A control that is a function is called, one that names a function is not.
+		assertThat(evalMulti("""
+				(defun te (thunk) (funcall thunk))
+				(defun fc (control &rest args)
+				  (let ((c (make-condition 'simple-error :format-control control :format-arguments args)))
+				    (princ-to-string c)))
+				(list (fc (lambda (s) (format s "none")))
+				      (fc (lambda (s x) (format s "one ~a" x)) 1)
+				      (fc (lambda (s x y) (format s "two ~a ~a" x y)) 1 2)
+				      (fc (lambda (s x y z) (format s "three ~a ~a ~a" x y z)) 1 2 3)
+				      (fc 'te 1))
+				""").print()).isEqualTo("(\"none\" \"one 1\" \"two 1 2\" \"three 1 2 3\""
+				+ " \"#<SIMPLE-ERROR :FORMAT-CONTROL TE :FORMAT-ARGUMENTS (1)>\")");
 	}
 
 	@Test
@@ -17398,13 +17411,16 @@ class LispEvaluatorTest {
 			.isEqualTo(am.ik.rontolisp.InheritedFindSymbolFixture.EXPECTED);
 	}
 
-	// A symbol a package walk produces calls the function it names. The twins are
+	// A symbol a package walk produces, or one that comes to a call any other way, calls
+	// the function it names. The twins are
 	// JvmLispCompilerTest#compileAndRunASymbolAPackageWalkProducesCallsItsFunction and
 	// WasmLispCompilerIntegrationTest#aSymbolAPackageWalkProducesCallsItsFunction.
 	@Test
 	void aSymbolAPackageWalkProducesCallsItsFunction() {
 		assertThat(printedLines(am.ik.rontolisp.PackageWalkDesignatorFixture.PROGRAM))
 			.isEqualTo(am.ik.rontolisp.PackageWalkDesignatorFixture.EXPECTED);
+		am.ik.rontolisp.PackageWalkDesignatorFixture.ARRIVALS
+			.forEach((program, expected) -> assertThat(printedLines(program)).as(program).isEqualTo(expected));
 	}
 
 	// find-symbol / intern / symbol-package of a standard name the compile paths cannot

@@ -56,16 +56,12 @@ final class WasmFunctionCallCompiler {
 	static void compileFuncall(LispCons cons, WasmLispCompiler.Ctx ctx, boolean tail) {
 		List<LispVal> parts = cons.toList();
 		int arity = parts.size() - 2; // (funcall f arg0 ...) -> arity = num_args
-		List<Runnable> args = new ArrayList<>();
-		for (int i = 2; i < parts.size(); i++) {
-			LispVal arg = parts.get(i);
-			args.add(() -> WasmExprCompiler.compileExpr(arg, ctx));
-		}
+		List<LispVal> args = parts.subList(2, parts.size());
 		// A literal designator is called directly, whatever the arity: the ceiling below
 		// is the DISPATCHERS' and no dispatcher is involved.
 		WasmDesignatorCall direct = WasmDesignatorCall.direct(parts.get(1), arity, ctx);
 		if (direct != null) {
-			direct.emitCall(ctx, args, tail);
+			direct.emitFormsCall(ctx, args, tail);
 			return;
 		}
 		if (arity > ctx.callArityCeiling) {
@@ -82,19 +78,17 @@ final class WasmFunctionCallCompiler {
 			return;
 		}
 		ctx.indirectCallArities.add(arity);
-		// See Ctx.runtimeDesignatorDispatch: a designator the compiler cannot read may
-		// be a SYMBOL at run time, which only the name registry resolves. This is the
-		// seam the sequence operators arrive at -- (every f l) and its family expand
-		// into a loop over (funcall #pred elem) during Pass 2.
-		if (!ctx.injectedRuntimeBody && !LispMacroExpander.isStaticFunctionDesignator(parts.get(1))) {
-			ctx.runtimeDesignatorDispatch[0] = true;
-		}
+		// The seam the sequence operators arrive at too -- (every f l) and its family
+		// expand into a loop over (funcall #pred elem) during Pass 2.
+		ctx.designatorFlow.dispatches(parts.get(1), ctx);
 		int dispatchFuncIdx = WasmLispCompiler.dispatchFuncIndex(arity, ctx.extraDispatchFuncBase);
 
 		// Push funcval
 		WasmExprCompiler.compileExpr(WasmFunctionFormCompiler.designator(parts.get(1), ctx), ctx);
 		// Push args
-		args.forEach(Runnable::run);
+		for (LispVal arg : args) {
+			WasmExprCompiler.compileExpr(arg, ctx);
+		}
 		// Call dispatch
 		WasmUncaughtLocations.emitValueCall(ctx, tail, arity + 1, dispatchFuncIdx);
 	}
@@ -184,6 +178,7 @@ final class WasmFunctionCallCompiler {
 				LispVal arg = args.get(i);
 				emitters.add(() -> WasmExprCompiler.compileExpr(arg, ctx));
 			}
+			ctx.designatorFlow.calls(fi, args.subList(1, args.size()), ctx);
 			WasmPhysicalArgs.emit(ctx, fi, emitters);
 			// Every compiled Lisp function answers one (ref null eq), so a tail call
 			// to any of them is a return_call from any of them. A name whose cell the

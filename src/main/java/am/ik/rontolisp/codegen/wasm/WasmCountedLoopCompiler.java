@@ -819,7 +819,7 @@ final class WasmCountedLoopCompiler {
 		// of a loop inside.
 		WasmShadowedNames outer = WasmShadowedNames.shadow(List.of(limit), ctx);
 		ctx.locals = new java.util.HashMap<>(savedLocals);
-		ctx.locals.put(limit, valueSlot);
+		ctx.bindLocal(limit, valueSlot);
 		boolean savedDeclines = ctx.declinesFixnumVersions;
 		ctx.declinesFixnumVersions = true;
 		WasmLetCompiler.compile(counted, ctx, forEffect, tail);
