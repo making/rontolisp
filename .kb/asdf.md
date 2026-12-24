@@ -826,13 +826,17 @@ Quicklisp cache is verified MANUALLY on all four (a ci-spec case cannot carry a 
     ([sequence-op-runtimes.md](sequence-op-runtimes.md), "The bulk-copy arm"), an accessor call that is
     one element read and a constant's table held from the entry
     ([wasm-int-fusion.md](wasm-int-fusion.md), "What else rides the fast path", "Ranges, and sites with
-    nothing to bail on"); the component 1,034,302 -> 1,029,615 B (gzip 237,245 -> 237,123).
-    Where the round goes now (component, 1,068 samples of the machine code): `update-sha256-block` 21%,
-    `sha256-expand-block` 15%, `xor-block` 10%, `fill-block-ub8-be` 6%, hmac's `shared-initialize
-    :after` 6%, `(setf ub16ref/be)` 4%, `copy-to-buffer` 3.5%, the `copy-digest` method 3%, the
-    `produce-digest` method's closure 3%, `(setf ub32ref/be)` 2%; `replace`, the register accessors,
+    nothing to bail on"); the component 1,034,302 -> 1,029,615 B (gzip 237,245 -> 237,123). Merged
+    with the passes over the finished module that landed beside them, 89 ms and 885,182 B (gzip
+    177,062), and 85 ms and 884,861 B with hmac's pads made by one `array.new` each
+    ([packed-integer-vectors.md](packed-integer-vectors.md), "Unboxed fast paths"; nine alternating
+    runs at load 64-94).
+    Where the round goes now (component, 976 samples of the machine code): `update-sha256-block` 18%,
+    `sha256-expand-block` 15%, `xor-block` 10%, `fill-block-ub8-be` 7%, `(setf ub16ref/be)` 5%,
+    `copy-to-buffer` 4%, the `produce-digest` method's closure 4%, the digest's constructor 2%, the
+    `copy-digest` method 2%; `replace`, the register accessors, hmac's `shared-initialize :after`,
     `_ub_read`, `_idx_ref` and `_arr_check_rank` are off the list, the dispatchers, the keyword scans
-    and `reinitialize-instance` under 1.5% each.
+    and `reinitialize-instance` 1.6% or less each.
 - **alexandria 1.0.1** — `AlexandriaE2eTest` (all four), vendored UNMODIFIED. **The exercise IS
   `examples/asdf/alexandria-demo.lisp` verbatim — keep the two in sync.** ci-spec `last-with-a-count` /
   `every-some-over-many-sequences` / `coerce-to-a-computed-result-type` /

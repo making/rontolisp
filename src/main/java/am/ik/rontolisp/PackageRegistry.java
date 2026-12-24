@@ -1933,6 +1933,18 @@ public final class PackageRegistry {
 	}
 
 	/**
+	 * Takes the package for the {@code make-package} call that made it in the compile
+	 * image: the first one of its name to run where the package was taken over from that
+	 * image ({@link #markImagePackage}) answers it, and the package is any other from
+	 * then on.
+	 * @param canonicalName the canonical package name
+	 * @return {@code true} once for a package the compile image made
+	 */
+	public boolean takeImagePackage(String canonicalName) {
+		return this.imagePackages.remove(canonicalName);
+	}
+
+	/**
 	 * Registers a nickname for a package, so the nickname resolves everywhere the
 	 * canonical name does.
 	 * @param nickname the nickname

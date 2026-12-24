@@ -500,6 +500,7 @@ public final class CompiledAheadForms {
 			catch (RuntimeException ex) {
 				return null;
 			}
+			UserMacroExpander.consumed(definition, macroEval);
 		}
 		else if (!macroEval.isUserMacro(name.name())) {
 			return null;

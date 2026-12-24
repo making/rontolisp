@@ -30,8 +30,9 @@ import org.jspecify.annotations.Nullable;
  * It runs on the user program (the read program, its inlined loads and its expanded user
  * macros) before any library is spliced: the implementation's own Lisp sources use the
  * one-argument form to intern a canonical spelling verbatim, and the lowerings synthesize
- * that form later still. A program that never leaves {@code cl-user} is returned
- * unchanged -- there the bare build is the answer.
+ * that form later still. A call over {@code (%home-spelling text)} is that verbatim one
+ * wherever it stands, and is left as it is. A program that never leaves {@code cl-user}
+ * is returned unchanged -- there the bare build is the answer.
  */
 public final class CurrentPackageIntern {
 
@@ -116,7 +117,8 @@ public final class CurrentPackageIntern {
 			if (isClOperator(head, LispNames.QUOTE)) {
 				return form;
 			}
-			if (isInternOperator(head) && cons.cdr() instanceof LispCons arg && arg.cdr() instanceof LispNil) {
+			if (isInternOperator(head) && cons.cdr() instanceof LispCons arg && arg.cdr() instanceof LispNil
+					&& !isHomeSpelling(arg.car())) {
 				return SourceProvenance.inherit(cons, currentPackageCall(head, rewriteForm(arg.car())));
 			}
 			if (isClOperator(head, LispNames.FUNCTION) && cons.cdr() instanceof LispCons arg
@@ -171,6 +173,15 @@ public final class CurrentPackageIntern {
 
 	private static boolean isInternOperator(LispSymbol symbol) {
 		return isClOperator(symbol, LispNames.INTERN) || isClOperator(symbol, LispNames.FIND_SYMBOL);
+	}
+
+	// (%home-spelling text): the name of the symbol whose canonical spelling is the text,
+	// whatever package is current -- how the implementation's own Lisp spells the
+	// one-argument call it means verbatim. A program holds one where it is such a source
+	// printed to be read back (--dump-ir), and the call stays the one it was.
+	private static boolean isHomeSpelling(LispVal name) {
+		return name instanceof LispCons call && call.car() instanceof LispSymbol op
+				&& isClOperator(op, LispNames.HOME_SPELLING_INTERNAL);
 	}
 
 	private static @Nullable LispSymbol quotedInternOperator(LispVal form) {

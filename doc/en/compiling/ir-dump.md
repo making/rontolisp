@@ -11,8 +11,12 @@ $ cat greeting.lisp
 (defmacro shout (s) `(concatenate 'string ,s "!"))
 (print (shout "hello"))
 $ rontolisp greeting.lisp --dump-ir
+#+rontolisp-interpreter (DEFMACRO SHOUT (S) (LIST 'CONCATENATE (LIST 'QUOTE 'STRING) S "!"))
 (PRINT (CONCATENATE 'STRING "hello" "!"))
 ```
+
+The call is expanded. The macro's definition, which the compile consumed, is behind
+`#+rontolisp-interpreter`: only the interpreter reads it ([below](#the-macros-of-the-program)).
 
 The dump is ordinary Common Lisp: feeding it back to `rontolisp` runs the same program.
 That makes the flag a diff tool for the front end -- what a macro expansion or the Scheme
@@ -36,6 +40,9 @@ expansion depends on the rest of the program -- a write of a `slot-value` place 
 `incf`, `push`, a `with-slots` body), a `typecase` clause of a class the program may extend
 (`error`, `standard-object`, `structure-object`, `stream`), a store into an element of what
 a variable holds (`(setf (aref s 0) c)`, which sets the variable where it holds a string).
+So does what a consumer reads off the form as written: `(setf (fdefinition 'name) ...)` and
+`(setf (symbol-function 'name) ...)`, which tell a compile that `name` is a function, and a
+`locally` declaring a function `notinline`, which stops its compiler macro.
 Quoted data is never entered. The lowered dump runs identically -- the CLI suite round-trips
 one.
 
@@ -60,16 +67,47 @@ $ rontolisp -e '(print (package-name (make-package "P")))' --dump-ir
 A compile reads the definition; the interpreter skips it and keeps its own, so the dump runs
 there as the source does. The program's own definition of such a name is never guarded.
 
+## The macros of the program
+
+A compile consumes the definitions that exist only while it expands: `defmacro`,
+`define-compiler-macro`, `define-modify-macro`, `defsetf`, `define-setf-expander`,
+`define-symbol-macro`, a `(setf (macro-function ...))` at the top level, and a `deftype` with
+parameters, which it folds. A compiled program asks tables the front end appends in their
+place. The interpreter holds its macros as it runs, so the dump prints each consumed
+definition where it stood behind `#+rontolisp-interpreter`, and the tables, like the spliced
+`macroexpand-1`, behind `#-rontolisp-interpreter`:
+
+```console
+$ cat ask.lisp
+(defmacro twice (x) `(* 2 ,x))
+(deftype below (n) `(integer 0 ,n))
+(print (list (twice 4) (and (macro-function 'twice) t) (typep 9 '(below 5))))
+$ rontolisp ask.lisp --dump-ir
+...
+#+rontolisp-interpreter (DEFMACRO TWICE (X) (LIST '* 2 X))
+(DEFTYPE BELOW NIL '(INTEGER 0 *))
+#+rontolisp-interpreter (DEFTYPE BELOW (N) (LIST 'INTEGER 0 N))
+(PRINT (LIST (* 2 4) (IF (MACRO-FUNCTION 'TWICE) T NIL) (TYPEP 9 '(BELOW 5))))
+(DECLAIM (%DEFTYPE-INSTANCE '(CL-USER::BELOW 5) '(CL-USER::INTEGER 0 5)))
+#-rontolisp-interpreter (DEFUN MACRO-FUNCTION (SYMBOL &OPTIONAL ENVIRONMENT) ...)
+```
+
+So `macro-function`, `macroexpand`, `compile` of a macro's name and an `eval` of a macro call
+answer from the dump what they answer from the source, on the interpreter as on a compile. A
+`deftype` with parameters prints twice: folded for the compilers, then as written, which is
+the one that stands where the forms are read in order. A definition below the top level (a
+`defmacro` in a function body) prints ahead of the form it stood in.
+
 The round trip does not hold for every program. A dump does not read back as its program
 where the program has:
 
 - a change of the readtable: the dump is written in the standard syntax, the forms that
   switch stay in it, and the text is then read with the changed readtable;
-- a constant the printer cannot spell: a circular `#n=` literal, a function or class object
-  inside a form (a long-form `define-method-combination`);
-- macros it asks for as it runs (`macro-function`, `macroexpand`, `compile` of a name): the
-  dump holds no macro definition, so the interpreter answers differently from the source. A
-  compile of the dump answers as a compile of the source does.
+- a constant the printer cannot spell: a circular `#n=` literal, or a function object a
+  read-time evaluation put inside a form (a class object prints as
+  `#.(CL:FIND-CLASS 'name)`);
+- a compiler macro that answers differently for a call it has expanded already: the
+  interpreter applies the definition the dump holds for it to the calls the compile left.
 
 The library splices a program triggers ride the dump too, so a dump of a program using
 `scheme` or `vec:` carries their definitions ahead of the program's own forms. A library's
