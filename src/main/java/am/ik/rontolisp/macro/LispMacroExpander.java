@@ -52900,7 +52900,7 @@ public final class LispMacroExpander {
 				if (isSingleValuedOperator(name)) {
 					yield singleCall(form, mode);
 				}
-				LispVal expansion = mode.clears() ? uiopMacroExpansion(cons) : null;
+				LispVal expansion = mode.clears() ? expandUiopMacro(cons, true) : null;
 				// A user or local function, a generic function, a library's defun:
 				// whatever it answers travels as is. A uiop macro is its expansion, whose
 				// lambda over the body no walk of the program has seen.
@@ -52913,16 +52913,6 @@ public final class LispMacroExpander {
 	/** The one value a call answers, cleared before it or behind it. */
 	private static SettledTail singleCall(LispVal form, TailMode mode) {
 		return new SettledTail(!mode.clears() ? form : quiet(form) ? clearBefore(form) : clearAfter(form), true);
-	}
-
-	/**
-	 * What a {@code uiop} macro call expands to, null for any other form.
-	 * {@code with-temporary-file} is left out: the function it calls answers one value
-	 * whatever its body answers, so a body made to publish would only cost bytes.
-	 */
-	private static @Nullable LispVal uiopMacroExpansion(LispCons cons) {
-		PackageRegistry.QualifiedName name = ((LispSymbol) cons.car()).qualifiedName();
-		return name == null || LispNames.WITH_TEMPORARY_FILE.equals(name.member()) ? null : expandUiopMacro(cons, true);
 	}
 
 	/**
