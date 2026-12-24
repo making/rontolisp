@@ -12,8 +12,8 @@ the program held, or where the dump's own lowering expands without the program a
 Corpus run (the acceptance run; method in `.kb/ir-dump.md`, "Round trip, measured
 2026-12-24", harness and commands in
 `.todo/artefacts/a99-interpreter-parity-for-compile-path-injected-runtime/`): ci-spec's 1,429
-cases as one program, `.class` dump, 17,332 forms and 217 carried definitions, read with
-`t`/`nil` as each package reads them: **290 -> 36 failing forms, 91 -> 11 cases differing**.
+cases as one program, `.class` dump, 17,361 forms and 217 carried definitions, read with
+`t`/`nil` as each package reads them: **290 -> 35 failing forms, 91 -> 10 cases differing**.
 Step by step (the first six rows read with `t`/`nil` as `cl`'s everywhere):
 
 | | failing forms | cases differing |
@@ -28,6 +28,7 @@ Step by step (the first six rows read with `t`/`nil` as `cl`'s everywhere):
 | consumed definitions carried, macro reflection guarded, `%operator-function` | 69 | 14 |
 | `notinline` kept, the image's package answered once | 68 | 13 |
 | method combinations, run-time macro writes, `setf` of `fdefinition` | 36 | 11 |
+| class objects as their read-time `find-class` | 35 | 10 |
 
 ## Closed
 
@@ -47,6 +48,8 @@ fix is and why: `.kb/ir-dump.md`.
 - `setf-macro-function-at-run-time`: `%set-macro-function` is the interpreter's too, and a
   `setf` of `(fdefinition 'name)` stays as written.
 - `define-method-combination`: the dump holds the definition, not the marker's function.
+- A class object in a form (a specializer written `#.(class-of 1)`): printed as the read-time
+  `find-class` that answers it.
 
 ## Left, every backend (the dump's own fidelity)
 
@@ -60,15 +63,15 @@ no backend for the first.
    twice. `#n=` labels can spell a circle and sharing inside ONE top-level form; the cases also
    share across forms (a `progn` of two `defun`s the front end flattens, an object a macro
    splices into two forms), which a form a line cannot spell.
-2. A class object as a `defmethod` specializer (`clos-slot-options-and-metaobject-types`, 1
-   form: `#<BUILT-IN-CLASS ...>`).
-3. `make-load-form-literal-object`: a `%class-MLF-PKG::SPOT` tag as data in a package section
+2. `make-load-form-literal-object`: a `%class-MLF-PKG::SPOT` tag as data in a package section
    (`%OBJ-NEW: unknown instance type MLF-PKG::%class-MLF-PKG::SPOT`).
-4. A symbol the program only read (`an-enumeration-sees-a-symbol-the-program-only-read`:
+3. A symbol the program only read (`an-enumeration-sees-a-symbol-the-program-only-read`:
    `(%PSW-PAT)` for `NIL`), a symbol printed `||` or `|a:b|` for `COMMON-LISP-USER::||` and
    `COMMON-LISP-USER::|a:b|` (two cases), one value of
    `a-run-time-read-interns-in-the-current-package`.
-5. A readtable changed at the top level: the dump is standard syntax, the switching forms stay.
+4. A readtable changed at the top level: the dump is standard syntax, the switching forms stay.
+5. A class object of a program's own metaclass, and a function object, in a form: `#<...>`.
+   No case of the corpus holds one.
 
 ## Left, no case of the corpus differs
 

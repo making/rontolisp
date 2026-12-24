@@ -2469,7 +2469,8 @@ class RontoLispCliTest {
 		// function, compile of a macro's name, a compound type, and the one function per
 		// operator fdefinition and symbol-function share. A method combination, which
 		// the pass runs and a backend takes a function of, stays its definition: no
-		// print spells the function.
+		// print spells the function. A class object a read-time evaluation put in a
+		// form prints as the evaluation that answers it.
 		String macros = """
 				(defpackage :a99mp (:use :cl))
 				(defmacro a99m (x) `(list :m ,x))
@@ -2488,18 +2489,22 @@ class RontoLispCliTest {
 				(defgeneric a99g (x) (:method-combination a99comb))
 				(defmethod a99g ((x integer)) :int)
 				(defmethod a99g ((x number)) :num)
+				(defgeneric a99meta (x))
+				(defmethod a99meta ((n #.(class-of 1))) (list :integer n))
+				(defmethod a99meta (x) :other)
 				(print (list (a99m 1) (a99alias 2) (and (macro-function 'a99m) t) (a99sq 3)
 				             (and (compiler-macro-function 'a99sq) t) (and (macro-function 'a99mp::twice) t)))
 				(print (list (funcall (macro-function 'a99alias) '(a99alias 4) nil) (multiple-value-list (compile 'a99m))
 				             (macroexpand-1 (list 'a99mp::twice 5)) (macroexpand-1 (list 'a99written 6))))
 				(print (list (typep 3 '(a99range 5)) (typep 9 '(a99range 5)) (a99nested)
-				             (eq (fdefinition 'unless) (symbol-function (intern "UNLESS"))) (a99g 1)))
+				             (eq (fdefinition 'unless) (symbol-function (intern "UNLESS"))) (a99g 1)
+				             (a99meta 7) (a99meta "s")))
 				""";
 		String macrosRan = runCli("", "-e", macros);
 		assertThat(macrosRan).isEqualTo("""
 				((:M 1) (:M 2) T 9 T T)
 				((LIST :M 4) (A99M NIL NIL) (PROGN 5 5) (LIST 6))
-				(T NIL (A99INNER T) T (:INT :NUM))
+				(T NIL (A99INNER T) T (:INT :NUM) (:INTEGER 7) :OTHER)
 				""");
 		String macrosDump = runCli("", "-e", macros, "--dump-ir");
 		assertThat(macrosDump).contains("\n#+rontolisp-interpreter (DEFMACRO A99M (X) (LIST 'LIST ':M X))\n")
@@ -2517,7 +2522,8 @@ class RontoLispCliTest {
 			.contains("\n#-rontolisp-interpreter (DEFUN CL::%SET-MACRO-FUNCTION ")
 			.contains("\n#-rontolisp-interpreter (DEFUN CL::%OPERATOR-FUNCTION ")
 			.contains("\n(DEFINE-METHOD-COMBINATION A99COMB NIL ((METHODS *)) ")
-			.doesNotContain("%DEFINE-METHOD-COMBINATION");
+			.doesNotContain("%DEFINE-METHOD-COMBINATION")
+			.contains("\n(DEFMETHOD A99META ((N #.(CL:FIND-CLASS 'CL-USER::INTEGER))) (LIST :INTEGER N))\n");
 		assertThat(runCli("", "-e", macrosDump)).isEqualTo(macrosRan);
 		// A compile reads none of the definitions and every table: its dump of the dump
 		// holds the tables, the program's own there, and no macro to carry.
