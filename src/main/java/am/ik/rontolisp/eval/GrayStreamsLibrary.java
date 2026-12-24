@@ -1006,19 +1006,23 @@ public final class GrayStreamsLibrary {
 			// (write-line|write-string value stream [:start s] [:end e]) -- like the
 			// read/write-sequence precedent below, only the two bounding keywords
 			// ride the dispatch; anything else is left for the lowering (whose
-			// call-site program-error keeps :allow-other-keys working). The FIRST
-			// spelling of a keyword counts (CLHS 3.4.1.4); an unspelled :start is 0
-			// and an unspelled :end nil, which the helper resolves to the length.
+			// call-site program-error keeps :allow-other-keys working). An unspelled
+			// :start is 0 and an unspelled :end nil, which the helper resolves to the
+			// length; the two are its arguments in that order.
+			LispVal ordered = am.ik.rontolisp.macro.LispMacroExpander.boundsInCallOrder(cons, 3);
+			if (ordered != null) {
+				return rewrite(ordered, ctx);
+			}
 			LispVal start = null;
 			LispVal end = null;
 			boolean literalKeywords = (parts.size() - 3) % 2 == 0;
 			if (literalKeywords) {
 				for (int k = 3; k + 1 < parts.size(); k += 2) {
 					if (parts.get(k) instanceof am.ik.rontolisp.LispSymbol kw && ":START".equals(kw.name())) {
-						start = start == null ? rewrite(parts.get(k + 1), ctx) : start;
+						start = rewrite(parts.get(k + 1), ctx);
 					}
 					else if (parts.get(k) instanceof am.ik.rontolisp.LispSymbol kw && ":END".equals(kw.name())) {
-						end = end == null ? rewrite(parts.get(k + 1), ctx) : end;
+						end = rewrite(parts.get(k + 1), ctx);
 					}
 					else {
 						literalKeywords = false;
@@ -1053,17 +1057,20 @@ public final class GrayStreamsLibrary {
 			// macro expansion, the keywords must be literal; anything else is left
 			// for the expansion to reject. A missing :end stays nil and the
 			// dispatch helper normalizes it to (length seq) at run time.
-			// The first occurrence of a repeated keyword counts (CLHS 3.4.1.4).
+			LispVal ordered = am.ik.rontolisp.macro.LispMacroExpander.boundsInCallOrder(cons, 3);
+			if (ordered != null) {
+				return rewrite(ordered, ctx);
+			}
 			LispVal start = null;
 			LispVal end = null;
 			boolean literalKeywords = (parts.size() - 3) % 2 == 0;
 			if (literalKeywords) {
 				for (int i = 3; i + 1 < parts.size(); i += 2) {
 					if (parts.get(i) instanceof am.ik.rontolisp.LispSymbol kw && ":START".equals(kw.name())) {
-						start = start == null ? rewrite(parts.get(i + 1), ctx) : start;
+						start = rewrite(parts.get(i + 1), ctx);
 					}
 					else if (parts.get(i) instanceof am.ik.rontolisp.LispSymbol kw && ":END".equals(kw.name())) {
-						end = end == null ? rewrite(parts.get(i + 1), ctx) : end;
+						end = rewrite(parts.get(i + 1), ctx);
 					}
 					else {
 						literalKeywords = false;

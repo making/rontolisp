@@ -13,6 +13,8 @@ import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.eval.ShimLibraries;
+import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
 import org.junit.jupiter.api.Test;
 
@@ -423,7 +425,8 @@ class LispMacroExpanderTest {
 		// every pair; subtypep resolves both names per call. Every kind of name the
 		// universe holds is here: a class reached only by an AMBIGUOUS member (two
 		// packages), a unique member, an alias, an :include chain, deftypes (one
-		// circular) and the built-in lattice.
+		// circular), the built-in lattice and a funcallable class, which is below
+		// function.
 		String source = """
 				(defclass pa::widget () ())
 				(defclass pb::widget () ())
@@ -435,6 +438,7 @@ class LispMacroExpanderTest {
 				(deftype pa::either () '(or pa::base pa::gadget))
 				(deftype pa::small () '(integer 0 9))
 				(deftype pa::circle () 'pa::circle)
+				(defclass pa::callable (closer-mop:funcallable-standard-object) ())
 				(defun st (a b) (subtypep a b))
 				(print (st 'pa::gadget 'pa::widget))
 				""";
@@ -462,6 +466,15 @@ class LispMacroExpanderTest {
 		assertThat(rows.get("GADGET")).contains("PA::WIDGET").doesNotContain("WIDGET", "PB::WIDGET");
 		assertThat(rows.get("PA::DERIVED")).contains("PA::BASE", "PA::EITHER", "STRUCTURE-OBJECT");
 		assertThat(rows.get("PA::CIRCLE")).containsExactly("PA::CIRCLE");
+		assertThat(rows.get("PA::CALLABLE")).contains("FUNCTION", "COMPILED-FUNCTION", "STANDARD-OBJECT");
+		assertThat(rows.get("PA::SOLO")).contains("STANDARD-OBJECT").doesNotContain("FUNCTION");
+		// The closer-mop library names the funcallable class in a condition: no row for a
+		// program that only loads it.
+		ClosRegistry loader = new ClosRegistry();
+		List<LispVal> loading = new ArrayList<>(ShimLibraries.forms("closer-mop", Features.INTERPRETER));
+		loading.addAll(LispReader.readAllFromString("(defun st (a b) (subtypep a b))"));
+		LispMacroExpander.expandTopLevelDefinitions(loading, new HashMap<>(), loader);
+		assertThat(loader.funcallableClassesSeeded()).isFalse();
 	}
 
 	/**
@@ -1364,11 +1377,12 @@ class LispMacroExpanderTest {
 		assertThat(reordered.indexOf("(S1)")).isLessThan(reordered.indexOf("(S2)"));
 		assertThat(reordered.indexOf("(S2)")).isLessThan(reordered.indexOf("(E1)"));
 		assertThat(reordered.indexOf("(E1)")).isLessThan(reordered.indexOf("(ST1)"));
-		// A repeated keyword runs both values and uses the first; so does a literal one.
+		// A repeated keyword runs both values and uses the first: the call without the
+		// other pair is what the lowering meets next.
 		String repeated = stringBoundsExpansionOf("(string= \"abc\" \"abc\" :start1 (f) :start1 (h))");
 		assertThat(repeated.indexOf("(F)")).isLessThan(repeated.indexOf("(H)"));
 		assertThat(stringBoundsExpansionOf("(string= \"abc\" \"abc\" :start1 1 :start1 0)"))
-			.isEqualTo("(STRING= (SUBSEQ \"abc\" 1) \"abc\")");
+			.isEqualTo("(STRING= \"abc\" \"abc\" :START1 1)");
 	}
 
 	private static String stringBoundsExpansionOf(String source) {

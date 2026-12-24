@@ -2219,9 +2219,11 @@ public final class StartupImage {
 			}
 			this.global.defineFunction("OPEN", new LispFunction("OPEN", args -> {
 				for (int i = 1; i + 1 < args.size(); i += 2) {
-					if (args.get(i) instanceof LispSymbol key && ":IF-DOES-NOT-EXIST".equals(key.name())
-							&& args.get(i + 1) instanceof LispNil) {
-						return LispNil.INSTANCE;
+					if (args.get(i) instanceof LispSymbol key && ":IF-DOES-NOT-EXIST".equals(key.name())) {
+						if (args.get(i + 1) instanceof LispNil) {
+							return LispNil.INSTANCE;
+						}
+						break;
 					}
 				}
 				return this.evaluator.applyGlobal(stopping, args);

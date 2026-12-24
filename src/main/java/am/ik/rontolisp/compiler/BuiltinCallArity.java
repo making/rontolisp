@@ -285,7 +285,9 @@ public final class BuiltinCallArity {
 	 * A {@code make-array}, {@code make-hash-table} or {@code load} whose keyword tail
 	 * its row rejects ({@link #CALL_CHECKED_KEYWORD_TAILS}) signals the same way, with
 	 * the text the interpreter's implementation reports; a computed indicator is
-	 * rejected, as every other row's call-form check rejects one.
+	 * rejected, as every other row's call-form check rejects one. A tail of theirs that
+	 * repeats a keyword is replaced by the call it reduces to
+	 * ({@link LispMacroExpander#leftmostKeywords}).
 	 * @param call the call, a proper list headed by a symbol
 	 * @return the replacement form, or {@code null} when the count and the tail fit
 	 */
@@ -311,8 +313,12 @@ public final class BuiltinCallArity {
 				return signalAfterArguments(call, args, ClosRegistry.arityMessage(LispNames.CLOSE, 1, false, 3));
 			}
 			Integer tailStart = CALL_CHECKED_KEYWORD_TAILS.get(head.name());
-			String problem = tailStart == null ? null : BuiltinKeywords.problem(head.name(), args, tailStart);
-			return problem == null ? null : signalAfterArguments(call, args, problem);
+			if (tailStart == null) {
+				return null;
+			}
+			String problem = BuiltinKeywords.problem(head.name(), args, tailStart);
+			return problem == null ? LispMacroExpander.leftmostKeywords(call, tailStart + 1)
+					: signalAfterArguments(call, args, problem);
 		}
 		return signalAfterArguments(call, args, shape.message(operator(head.name()), args.size()));
 	}
