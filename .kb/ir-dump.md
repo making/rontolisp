@@ -169,7 +169,11 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
   under an `in-package` of the program's own it is that package's function and keeps its
   spelling (`PackageResolver.definesItsOwnClInternal`, the walk `resolveProgram` notes
   `definedClInternals` with: qualified, the package's `%string-compare` replaced the
-  library's under `string<`, 35 forms of the corpus).
+  library's under `string<`, 35 forms of the corpus); a class object as the read-time
+  evaluation that answers it, `#.(CL:FIND-CLASS 'CL-USER::INTEGER)` (`LispInstance` under
+  `readingBack()`; a specializer written `#.(class-of 1)` printed `#<BUILT-IN-CLASS ...>`), for
+  a class of `standard-class`, `built-in-class` or `structure-class` -- a class of a program's
+  own metaclass is not told there, where no registry says what its class descends from.
 - **A form whose expansion takes from its consumer what the dump's lowering has not is left
   as written** (`LispMacroExpander.CONTEXT_FREE`, set by `BuiltinMacroLowering.lower`; the
   refusal `LeftToTheConsumer` leaves through the enclosing expander, so a `with-slots` holding
@@ -213,7 +217,7 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
 - **Round trip, measured 2026-12-24** on the ci-spec corpus (1,429 cases as one program, a
   marker line between cases; `.class` dump, 17,144 forms and 211 carried definitions; the
   interpreter run form by form, going on after a failing one, read in the standard syntax):
-  failing forms 290 -> 36, cases whose output differs 91 -> 11, of which
+  failing forms 290 -> 35, cases whose output differs 91 -> 10, of which
   `a-package-defining-an-implementation-internal-name-...` only by the form-at-a-time run (no
   read ahead of the file). With `t`/`nil` read as `cl`'s everywhere, the first steps: 261 / 90,
   the guard 197 / 78, the slot writes 151 / 56, the pushback defuns, the packed vectors and the
@@ -222,8 +226,8 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
   from 87 / 19: the carried definitions, the guarded reflection and `%operator-function`
   69 / 14 (six cases gone, one new: a compiler macro applied again), the `notinline` kept and
   the image's package 68 / 13, the method combinations, the run-time macro writes and the
-  `setf` of `fdefinition` 36 / 11 (the same over the spec merged since: 17,332 forms, 217
-  carried).
+  `setf` of `fdefinition` 36 / 11, the class objects 35 / 10 (over the spec merged since:
+  17,361 forms, 217 carried).
   Read as the CLI reads it, 4,774 forms failed before any of it: one readtable case leaves
   `*readtable*` inverted and every later form misreads. The dump does not compile on a
   compiled backend at that scale (`#<circular literal>`). Each of the 90 cases alone (source
@@ -231,11 +235,10 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
   57 on both alike, 1 on the JVM alone, 9 only inside the corpus, 1 does not run alone. What
   is left, by cause (a99):
   - on both: `#<circular literal>`, and structure two quote sites share (27 forms, 7 more
-    that need what those define; `eq` of two builds of one quoted constant: three cases); a
-    class object as a `defmethod` specializer (1 form); `make-load-form` (a `%class-PKG::NAME`
-    tag as data); a symbol the program only read; the empty name printed `||` and `|a:b|`; one
-    value of `a-run-time-read-interns-in-the-current-package`; a readtable changed at the top
-    level.
+    that need what those define; `eq` of two builds of one quoted constant: three cases);
+    `make-load-form` (a `%class-PKG::NAME` tag as data); a symbol the program only read; the
+    empty name printed `||` and `|a:b|`; one value of
+    `a-run-time-read-interns-in-the-current-package`; a readtable changed at the top level.
   - interpreter alone: `reader-per-backend-features`, by design (the dump is one target's).
   - the JVM alone: none.
   Other splices' definitions of names the interpreter binds natively are not guarded, none
