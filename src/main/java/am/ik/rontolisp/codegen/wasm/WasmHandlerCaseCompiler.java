@@ -206,7 +206,7 @@ final class WasmHandlerCaseCompiler {
 		// bodies compile as ordinary Lisp forms.
 		String condVarName = "__hc_cond$" + condSlot;
 		LispSymbol condVarSym = new LispSymbol(condVarName);
-		ctx.locals.put(condVarName, condSlot);
+		ctx.bindLocal(condVarName, condSlot);
 		try {
 			for (List<LispVal> clauseParts : errorClauses) {
 				LispVal test = LispMacroExpander.makeHandlerTypeTest(condVarSym, clauseParts.get(0), ctx.closRegistry);
@@ -344,7 +344,7 @@ final class WasmHandlerCaseCompiler {
 		// Run the cluster stack, as an ordinary Lisp form over the condition
 		// pseudo-local.
 		String condVarName = "__hc_cond$" + condSlot;
-		ctx.locals.put(condVarName, condSlot);
+		ctx.bindLocal(condVarName, condSlot);
 		try {
 			WasmExprCompiler.compileExpr(LispMacroExpander.hbGuardHandlerForm(new LispSymbol(condVarName)), ctx);
 		}
@@ -448,7 +448,7 @@ final class WasmHandlerCaseCompiler {
 		}
 		String spillVarName = "__hc_ne_spill$" + spillSlot;
 		java.util.Map<String, Integer> shadowedSlots = new java.util.HashMap<>();
-		ctx.locals.put(spillVarName, spillSlot);
+		ctx.bindLocal(spillVarName, spillSlot);
 		WasmShadowedNames outer = null;
 		try {
 			for (int i = 0; i < varVals.size(); i++) {
@@ -473,7 +473,7 @@ final class WasmHandlerCaseCompiler {
 					ctx.writer.write(Instruction.SET_LOCAL);
 					ctx.writer.writeUnsignedLeb128(slot);
 				}
-				shadowedSlots.put(varName, ctx.locals.put(varName, slot));
+				shadowedSlots.put(varName, ctx.bindLocal(varName, slot));
 			}
 			outer = WasmShadowedNames.shadow(shadowedSlots.keySet(), ctx);
 			if (clauseParts.size() <= 2) {
@@ -522,7 +522,7 @@ final class WasmHandlerCaseCompiler {
 		WasmShadowedNames outer = null;
 		if (clauseParts.get(1) instanceof LispCons varList && varList.car() instanceof LispSymbol var) {
 			varName = var.name();
-			shadowedSlot = ctx.locals.put(varName, valueSlot);
+			shadowedSlot = ctx.bindLocal(varName, valueSlot);
 			outer = WasmShadowedNames.shadow(List.of(varName), ctx);
 		}
 		try {
@@ -577,7 +577,7 @@ final class WasmHandlerCaseCompiler {
 	 */
 	private static void emitCondition(int payloadSlot, int condSlot, WasmLispCompiler.Ctx ctx) {
 		String payloadVarName = "__hc_payload$" + payloadSlot;
-		ctx.locals.put(payloadVarName, payloadSlot);
+		ctx.bindLocal(payloadVarName, payloadSlot);
 		try {
 			WasmExprCompiler.compileExpr(new LispCons(new LispSymbol(LispNames.PAYLOAD_CONDITION_INTERNAL),
 					new LispCons(new LispSymbol(payloadVarName), LispNil.INSTANCE)), ctx);

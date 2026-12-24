@@ -2007,7 +2007,7 @@ public final class LispPreludeLibrary {
 				                 ((equal %isp-k :standard-output) (%terminal-p 1))
 				                 ((equal %isp-k :standard-input) (%terminal-p 0)))))
 				        ((%obj-is %isp-s '%SYNONYM-STREAM)
-				         (interactive-stream-p (funcall (%obj-ref %isp-s 1))))
+				         (interactive-stream-p (funcall (the rontolisp::%function (%obj-ref %isp-s 1)))))
 				        ((streamp %isp-s) nil)
 				        (t (error 'type-error :datum %isp-s :expected-type 'stream))))
 				""");
@@ -2069,7 +2069,7 @@ public final class LispPreludeLibrary {
 		SOURCES.put(LispNames.STREAM_TARGET, """
 				(defun %stream-target (%st-s)
 				  (if (%obj-is %st-s '%SYNONYM-STREAM)
-				      (%stream-target (funcall (%obj-ref %st-s 1)))
+				      (%stream-target (funcall (the rontolisp::%function (%obj-ref %st-s 1))))
 				      (if (%obj-is %st-s '%STREAM)
 				          (%obj-ref %st-s 0)
 				          %st-s)))
@@ -7626,6 +7626,21 @@ public final class LispPreludeLibrary {
 			LispNames.PRINT_CASE_FOLD_INTERNAL, LispNames.PRINT_RADIXED_INTERNAL, LispNames.DECIMAL_TEXT_INTERNAL,
 			LispNames.MAKE_HASH_TABLE_BY_TEST_INTERNAL);
 
+	/** The names a packed element type is spelled with ({@link ArrayElementTypes}). */
+	private static final String[] PACKED_ELEMENT_TYPE_NAMES = packedElementTypeNames();
+
+	private static String[] packedElementTypeNames() {
+		java.util.Set<String> names = new java.util.TreeSet<>(ArrayElementTypes.CHARACTER_SPELLINGS);
+		for (int code : ArrayElementTypes.specializedCodes()) {
+			LispVal type = ArrayElementTypes.valueOf(code);
+			LispVal name = type instanceof LispCons compound ? compound.car() : type;
+			if (code != ArrayElementTypes.BIT && name instanceof LispSymbol sym) {
+				names.add(sym.name());
+			}
+		}
+		return names.toArray(String[]::new);
+	}
+
 	/**
 	 * Whether an entry the program never NAMES is nonetheless reached from it.
 	 *
@@ -7825,12 +7840,19 @@ public final class LispPreludeLibrary {
 		// cannot serve (a fill pointer, adjustability, :initial-contents) is not counted:
 		// that one keeps the inline expansion, and a program with only such sites must
 		// splice nothing.
+		// A sequence operator of a computed result type calls it too -- the
+		// #'make-sequence wrapper, %list-as-sequence -- where the program spells a packed
+		// element type for that type to name.
 		if (LispNames.MAKE_ARRAY_ET_INTERNAL.equals(entry)) {
 			return spelled.walkedAny("make-array-runtime-element-type",
 					forms -> am.ik.rontolisp.macro.LispMacroExpander.callsMakeArrayWithRuntimeElementType(forms, false),
 					LispNames.MAKE_ARRAY)
 					|| spelled.walkedAny("make-array-keywords", forms -> mayPassKeywordsToMakeArray(forms, canonical),
-							LispNames.MAKE_ARRAY);
+							LispNames.MAKE_ARRAY)
+					|| spelled.walkedAny("vector-of-computed-type",
+							am.ik.rontolisp.macro.LispMacroExpander::buildsVectorOfComputedType,
+							LispNames.MAKE_SEQUENCE, LispNames.MAP, LispNames.MERGE)
+							&& spelled.spellsMember(PACKED_ELEMENT_TYPE_NAMES);
 		}
 		// %make-hash-table-by-test: the same timing, for a make-hash-table whose :test is
 		// computed, or make-hash-table taken as a value (its wrapper passes the :test of

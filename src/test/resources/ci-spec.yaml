@@ -43111,6 +43111,111 @@ standalone:
       ("A" (2) :TYPE-ERROR)
       (5 5 5 T #*10)
       (:ERROR :ERROR)
+  - name: map-as-a-value-and-make-sequence-read-their-result-type
+    source: |
+      ;; Standalone: elsewhere the concatenated corpus computes a map's result type, whose
+      ;; alias resolver and element-type dispatch the function values share.
+      (deftype ms-octet () '(unsigned-byte 8))
+      (deftype ms-octets () '(vector (unsigned-byte 8)))
+      (deftype ms-bytes () '(simple-array ms-octet (*)))
+      (deftype ms-text () 'string)
+      (deftype ms-pair () 'list)
+      (deftype ms-empty () 'null)
+      (deftype ms-small () '(integer 0 10))
+      (defun ms-line (v) (format t "~S~%" (if (arrayp v) (list v (array-element-type v)) v)))
+      (defun ms-make (type size) (make-sequence type size))
+      ;; #'map
+      (dolist (type '(ms-octets ms-bytes ms-pair (cons integer list) vector (vector t 2) (simple-array (unsigned-byte 16) (*)) nil))
+        (ms-line (funcall #'map type #'1+ '(1 2))))
+      (dolist (type '(ms-text (vector character)))
+        (ms-line (apply #'map type (list #'char-upcase "ab"))))
+      (dolist (type '(bit-vector (bit-vector 2) (vector bit)))
+        (ms-line (funcall #'map type #'- '(1 0 1) #(0 0))))
+      (ms-line (mapcar (lambda (type) (funcall #'map type #'1+ '())) '(null ms-empty list vector)))
+      (dolist (type '(fixnum ms-small ms-unknown t (or list vector) (integer 0 5)))
+        (ms-line (handler-case (funcall #'map type #'1+ '(1)) (type-error (e) (type-error-datum e)))))
+      ;; the walk steps no list of the caller's
+      (let ((lists (list (list 1 2) (list 3 4 5))))
+        (ms-line (list (apply #'map 'list #'+ lists) lists)))
+      ;; make-sequence of a literal type
+      (ms-line (make-sequence 'ms-octets 3))
+      (ms-line (make-sequence 'ms-bytes 2 :initial-element 7))
+      (ms-line (make-sequence '(vector (unsigned-byte 32)) 3))
+      (ms-line (make-sequence '(vector character) 2 :initial-element #\x))
+      (ms-line (make-sequence 'ms-text 2 :initial-element #\x))
+      (ms-line (make-sequence '(vector bit) 3))
+      (ms-line (list (make-sequence 'ms-pair 2 :initial-element 7) (make-sequence 'ms-empty 0) (length (make-sequence '(vector t) 3))))
+      ;; of a computed one, and #'make-sequence
+      (dolist (type '(ms-octets ms-bytes (vector (unsigned-byte 8)) (simple-array (unsigned-byte 16) (*)) (vector bit) bit-vector ms-pair (cons integer list)))
+        (ms-line (ms-make type 2)))
+      (dolist (type '(ms-octets (vector (unsigned-byte 32)) (vector t) simple-vector bit-vector list))
+        (ms-line (funcall #'make-sequence type 2 :initial-element 1)))
+      (dolist (type '(ms-text (vector character)))
+        (ms-line (funcall #'make-sequence type 2 :initial-element #\x)))
+      (ms-line (list (ms-make 'null 0) (ms-make 'ms-empty 0) (length (ms-make 'vector 3)) (length (ms-make 'string 3))
+                     (funcall #'make-sequence 'string 1 :allow-other-keys t :initial-element #\a)))
+      (dolist (type '(fixnum ms-unknown t nil (or list vector)))
+        (ms-line (handler-case (ms-make type 1) (type-error (e) (type-error-datum e)))))
+      (ms-line (list (handler-case (ms-make 'cons 0) (type-error (e) (type-error-datum e)))
+                     (handler-case (ms-make 'null 3) (type-error (e) (type-error-datum e)))))
+      ;; a literal type of no sequence is refused where the form runs
+      (ms-line (list (handler-case (make-sequence 'ms-small 3) (type-error () :type-error))
+                     (handler-case (make-sequence 'ms-empty 3) (type-error () :type-error))
+                     (handler-case (map 'fixnum #'1+ '(1)) (type-error () :type-error))
+                     (map 'ms-empty #'1+ '())))
+    stdout: |
+      (#(2 3) (UNSIGNED-BYTE 8))
+      (#(2 3) (UNSIGNED-BYTE 8))
+      (2 3)
+      (2 3)
+      (#(2 3) T)
+      (#(2 3) T)
+      (#(2 3) (UNSIGNED-BYTE 16))
+      NIL
+      ("AB" CHARACTER)
+      ("AB" CHARACTER)
+      (#*10 BIT)
+      (#*10 BIT)
+      (#*10 BIT)
+      (NIL NIL NIL #())
+      FIXNUM
+      MS-SMALL
+      MS-UNKNOWN
+      T
+      (OR LIST VECTOR)
+      (INTEGER 0 5)
+      ((4 6) ((1 2) (3 4 5)))
+      (#(0 0 0) (UNSIGNED-BYTE 8))
+      (#(7 7) (UNSIGNED-BYTE 8))
+      (#(0 0 0) (UNSIGNED-BYTE 32))
+      ("xx" CHARACTER)
+      ("xx" CHARACTER)
+      (#*000 BIT)
+      ((7 7) NIL 3)
+      (#(0 0) (UNSIGNED-BYTE 8))
+      (#(0 0) (UNSIGNED-BYTE 8))
+      (#(0 0) (UNSIGNED-BYTE 8))
+      (#(0 0) (UNSIGNED-BYTE 16))
+      (#*00 BIT)
+      (#*00 BIT)
+      (NIL NIL)
+      (NIL NIL)
+      (#(1 1) (UNSIGNED-BYTE 8))
+      (#(1 1) (UNSIGNED-BYTE 32))
+      (#(1 1) T)
+      (#(1 1) T)
+      (#*11 BIT)
+      (1 1)
+      ("xx" CHARACTER)
+      ("xx" CHARACTER)
+      (NIL NIL 3 3 "a")
+      FIXNUM
+      MS-UNKNOWN
+      T
+      NIL
+      (OR LIST VECTOR)
+      (0 3)
+      (:TYPE-ERROR :TYPE-ERROR :TYPE-ERROR NIL)
   - name: uncaught-defmethod-lambda-list-refusal
     source: |
       ;; A handler-case anywhere puts the wasm module in EH mode, where an uncaught
