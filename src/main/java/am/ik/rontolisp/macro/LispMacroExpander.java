@@ -53914,11 +53914,8 @@ public final class LispMacroExpander {
 	 * interpreter and the GC backends run the prelude defun (which additionally
 	 * type-checks) instead. A wrong argument count signals here.
 	 * <p>
-	 * The temporaries are FIXED names, not {@code MV_COUNTER} gensyms: the
-	 * {@code --no-gc} type-inference fixpoint re-expands the call on every pass, so a
-	 * fresh name per expansion would register a new local per pass and the
-	 * {@code changed} flag would never settle (an infinite compile). The
-	 * {@code __logcount-} prefix keeps user code from meeting them.
+	 * The temporaries are fixed names, whose {@code __logcount-} prefix keeps user code
+	 * from meeting them.
 	 * @param cons the logcount expression
 	 * @return the expanded expression
 	 */

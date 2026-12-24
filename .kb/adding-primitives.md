@@ -79,10 +79,9 @@ no per-backend compiler, no wrapper entry.
   lowering + a `NoGcWasmCompiler.expandMacro` case instead (Slice A pattern); what it
   cannot (multiple values, ratios) is refused there by omission or by an explicit case
   beside `RATIONAL`, like `rational` itself.
-- A shared lowering must be DETERMINISTIC -- fixed temporary names, never an
-  `MV_COUNTER` gensym: `--no-gc`'s `inferTypes` fixpoint re-expands every reached call
-  on every pass, so a fresh name per expansion registers a new local per pass and the
-  `changed` flag never settles (an infinite compile). See `.kb/no-gc-scalar-wasm.md`.
+- On `--no-gc` a lowering goes through `NoGcWasmCompiler.expandMacro`, which expands a call
+  once for every walk; one called past it needs fixed temporary names
+  (`.kb/no-gc-scalar-wasm.md`).
 
 ## Adding a Macro
 

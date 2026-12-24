@@ -9,12 +9,11 @@ with SBCL 2.2.9 (`.kb/multiple-values.md`). A `values` in a non-tail position le
 
 ## Remaining
 
-- **`--no-gc`** — a consumer whose producer is a literal `(values ...)` or a floor-family call works;
-  one over a user function that answers several values is refused with an internal name
-  (`--no-gc: setq target '%MV-SPILL' in function 'F' is not a parameter, a let binding or a global
-  variable`). The scalar backend has no reference globals to carry a list of extra values; typed
-  scalar globals, or a multi-value wasm result, would. The least worth doing is a message that names
-  the operator.
+- **`--no-gc`** — a consumer over a written `(values ...)` or a floor-family call works (measured
+  against SBCL); one over any other form, a call of a user function above all, is refused, the
+  message saying that a function answers one value there. The scalar backend has no reference globals
+  to carry a list of extra values; typed scalar globals, or a multi-value wasm result, would.
+  `nth-value` and `multiple-value-list` build a list and are refused too.
 - The operators that still answer their primary value only:
   `[[214-cl-builtins-with-secondary-values-that-we-return-single-valued]]`.
 

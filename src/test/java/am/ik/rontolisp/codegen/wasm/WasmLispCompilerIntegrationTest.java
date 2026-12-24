@@ -4026,14 +4026,22 @@ class WasmLispCompilerIntegrationTest {
 				  (do ((i 1 (+ i 1)) (acc 1 (* acc i))) ((> i n) acc)))
 				(defun sumsq (n)
 				  (let ((acc 0)) (dotimes (i n) (setq acc (+ acc (* (float i) (float i))))) acc))
+				(defun digits-descending (n)
+				  (multiple-value-bind (tens ones) (floor n 10)
+				    (when (< tens ones) (rotatef tens ones))
+				    (+ (* 10 tens) ones)))
 				(rontolisp:wasm-export 'sum-upto :params '(:int) :returns :int)
 				(rontolisp:wasm-export 'ifact :params '(:int) :returns :int)
 				(rontolisp:wasm-export 'sumsq :params '(:int) :returns :float)
+				(rontolisp:wasm-export 'digits-descending :params '(:int) :returns :int)
 				""";
 		assertThat(compileNoGcAndInvoke(OptimizeLevel.NONE, program, "sum-upto", "100")).isEqualTo("4950");
 		assertThat(compileNoGcAndInvoke(OptimizeLevel.NONE, program, "ifact", "10")).isEqualTo("3628800");
 		// 0^2 + 1^2 + ... + 4^2 = 30; printed by wasmtime as an f64.
 		assertThat(compileNoGcAndInvoke(OptimizeLevel.NONE, program, "sumsq", "5")).isEqualTo("30");
+		// The two expansions name their temporaries from a counter: a walk that expanded
+		// them again met new locals each time, and the type inference never ended.
+		assertThat(compileNoGcAndInvoke(OptimizeLevel.NONE, program, "digits-descending", "27")).isEqualTo("72");
 	}
 
 	@Test
