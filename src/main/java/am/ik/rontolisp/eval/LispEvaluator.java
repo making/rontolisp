@@ -18485,14 +18485,22 @@ public final class LispEvaluator {
 	private void ensurePreludeSetfPlacesLoaded(LispCons cons) {
 		List<LispVal> parts = cons.toList();
 		for (int i = 1; i + 1 < parts.size(); i += 2) {
-			if (parts.get(i) instanceof LispCons placeCons
-					&& LispMacroExpander.setfPlaceFunction(placeCons) instanceof LispSymbol head
-					&& LispPreludeLibrary.isPreludeFunction(head.name())
-					&& this.globalEnv.lookupFunctionOrNull(head.name()) == null
-					&& this.loadedPreludeNames.add(head.name())) {
-				loadPreludeDefinition(head.name());
-			}
+			ensurePreludeSetfPlaceLoaded(parts.get(i));
 		}
+	}
+
+	private void ensurePreludeSetfPlaceLoaded(LispVal place) {
+		if (!(place instanceof LispCons placeCons)) {
+			return;
+		}
+		if (LispMacroExpander.setfPlaceFunction(placeCons) instanceof LispSymbol head
+				&& LispPreludeLibrary.isPreludeFunction(head.name())
+				&& this.globalEnv.lookupFunctionOrNull(head.name()) == null
+				&& this.loadedPreludeNames.add(head.name())) {
+			loadPreludeDefinition(head.name());
+		}
+		// (setf (getf (symbol-plist s) k) v) stores into (symbol-plist s) too.
+		LispMacroExpander.subplaces(placeCons).forEach(this::ensurePreludeSetfPlaceLoaded);
 	}
 
 	/**

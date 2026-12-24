@@ -18254,6 +18254,9 @@ class LispEvaluatorTest {
 	void symbolPlistReadsTheWholePropertyList() {
 		assertThat(evalMulti("(symbol-plist 'sp-none)")).isEqualTo(LispNil.INSTANCE);
 		assertThat(evalMulti("(setf (get 'sp-x 'a) 1) (symbol-plist 'sp-x)").print()).isEqualTo("(A 1)");
+		// The first use of the place, under another one that stores back through it.
+		assertThat(evalMulti("(incf (getf (symbol-plist 'sp-y) :k 0)) (symbol-plist 'sp-y)").print())
+			.isEqualTo("(:K 1)");
 	}
 
 	@Test
