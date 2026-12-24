@@ -426,19 +426,22 @@ public final class WasmSections {
 		return entries;
 	}
 
-	// globalsec := vec(globaltype expr); globaltype := valtype mut
-	static List<Ref> scanGlobalSection(byte[] payload) {
-		return scanGlobalSection(payload, null);
+	// Where a global's initializer starts: behind its value type and its mutability.
+	static int initializer(byte[] payload, GlobalEntry global) {
+		int[] p = { global.start() };
+		scanValType(payload, p, new ArrayList<>());
+		return p[0] + 1;
 	}
 
-	static List<Ref> scanGlobalSection(byte[] payload, @Nullable IntList i32Constants) {
+	// globalsec := vec(globaltype expr); globaltype := valtype mut
+	static List<Ref> scanGlobalSection(byte[] payload) {
 		List<Ref> refs = new ArrayList<>();
 		int[] p = { 0 };
 		int count = readU(payload, p);
 		for (int i = 0; i < count; i++) {
 			scanValType(payload, p, refs);
 			p[0]++; // mutability
-			scanConstExpr(payload, p, refs, i32Constants);
+			scanConstExpr(payload, p, refs, null);
 		}
 		return refs;
 	}
@@ -460,7 +463,7 @@ public final class WasmSections {
 	}
 
 	// A constant initializer expression: instructions up to its terminating `end`.
-	private static void scanConstExpr(byte[] buf, int[] p, List<Ref> refs, @Nullable IntList i32Constants) {
+	static void scanConstExpr(byte[] buf, int[] p, List<Ref> refs, @Nullable IntList i32Constants) {
 		while ((buf[p[0]] & 0xff) != 0x0B) {
 			scanInstr(buf, p, refs, i32Constants, false);
 		}

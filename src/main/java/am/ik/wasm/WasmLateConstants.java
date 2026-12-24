@@ -30,6 +30,8 @@ import am.ik.wasm.WasmSections.Section;
  */
 public final class WasmLateConstants {
 
+	private static final int SEC_GLOBAL = 6;
+
 	private static final int SEC_CODE = 10;
 
 	private static final int I32_CONST = 0x41;
@@ -100,6 +102,10 @@ public final class WasmLateConstants {
 		List<Section> rebuilt = new ArrayList<>();
 		int imported = WasmSections.importedFunctionCount(module);
 		for (Section section : WasmSections.parseSections(module)) {
+			if (section.id() == SEC_GLOBAL && !late) {
+				rebuilt.add(new Section(section.id(), shortened(section.payload())));
+				continue;
+			}
 			if (section.id() != SEC_CODE) {
 				rebuilt.add(section);
 				continue;
@@ -120,6 +126,19 @@ public final class WasmLateConstants {
 		return WasmSections.assemble(rebuilt);
 	}
 
+	// A global's initializer may have taken one from a body (WasmConstantGlobals).
+	private static byte[] shortened(byte[] payload) {
+		List<WasmSections.GlobalEntry> globals = WasmSections.scanGlobalEntries(payload);
+		ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream(payload.length);
+		WasmSections.writeU(out, globals.size());
+		for (WasmSections.GlobalEntry global : globals) {
+			byte[] entry = WasmSections.slice(payload, global.start(), global.end());
+			WasmSections.writeRaw(out, rewrite(entry, WasmSections.initializer(payload, global) - global.start(),
+					IntUnaryOperator.identity(), false));
+		}
+		return out.toByteArray();
+	}
+
 	// One code entry, or the entry itself where it has none.
 	private static byte[] rewrite(byte[] entry, IntUnaryOperator values, boolean late) {
 		if (!mayHoldOne(entry)) {
@@ -131,7 +150,12 @@ public final class WasmLateConstants {
 			WasmSections.readU(entry, p);
 			WasmSections.skipValType(entry, p);
 		}
-		int[] starts = WasmSections.instructionStarts(entry, p[0]);
+		return rewrite(entry, p[0], values, late);
+	}
+
+	// The instructions from an offset on, what is in front of them with them.
+	private static byte[] rewrite(byte[] entry, int from, IntUnaryOperator values, boolean late) {
+		int[] starts = WasmSections.instructionStarts(entry, from);
 		ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream(entry.length);
 		int copied = 0;
 		for (int i = 0; i + 1 < starts.length; i++) {
