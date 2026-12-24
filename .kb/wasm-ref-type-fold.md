@@ -161,7 +161,10 @@ off for that module** -- silently, by design; the loss is size, never an answer.
   hello-mvcfn-spring's closed Worker 634,505 / 390,316 -> 632,708 / 389,779; the copy alone -3,366
   B; 2,605 of spring-di's 10,090 null tests go. Other languages' programs (six Common Lisp ones
   of `examples/console` and `size-report/programs`, a Clojure, a Scheme and a Starlark example,
-  default and size): none larger, the output the same. Pin: `WasmRefTypeFolderTest#refinesTheLocalInsideTheArmTheGuardSelects`.
+  default and size): none larger, the output the same. **One size module is 18 B larger**
+  (`size-report`'s hello-ningle Worker, 1,137,920 -> 1,137,938; its default module 2,877,269 ->
+  2,875,595): `numerator` folds to a call where `denominator` does not, and the two are no longer
+  one body but for their operands (`WasmOperandParams`). Pin: `WasmRefTypeFolderTest#refinesTheLocalInsideTheArmTheGuardSelects`.
 - **An identity in a runtime body fills the set** (2026-11-05): `_charvec_to_str` answers what it does not
   convert, so `x = _charvec_to_str(x)` at the head of `_princ_val` gave `x` every value any caller of it
   passes. `WasmEmitHelper.emitCharvecToStrLocal` tests `TYPE_CELL` first: where no caller hands a cell, the

@@ -12156,6 +12156,14 @@ public final class WasmLispCompiler implements LispCompiler {
 			shaken = merged.module();
 			finalRemap = composed(finalRemap, merged.funcRemap());
 		}
+		else {
+			// At the speed levels, over bodies no pass changes any more: a null test
+			// and a failed cast a call that does not come back answers leave for one
+			// landing a body, where the sites pay for it
+			// (.kb/optimize-dead-code-elimination.md, "The misses of a body, one
+			// landing"). The size levels' sites are calls already.
+			shaken = am.ik.wasm.WasmMissLandings.rewrite(shaken);
+		}
 		// Last, the indices themselves: what the code names most takes the indices a
 		// one-byte LEB128 holds, and a type nothing names goes
 		// (.kb/optimize-dead-code-elimination.md, "The indices by use").
