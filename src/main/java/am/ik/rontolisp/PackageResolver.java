@@ -1420,11 +1420,21 @@ public final class PackageResolver {
 		if (parts.size() == 3) {
 			target = literalDesignator(parts.get(2));
 		}
-		if (used == null || target == null) {
+		if (used == null || target == null || leftToTheFunction(used) || leftToTheFunction(List.of(target))) {
 			return null;
 		}
 		usePackage(used, target);
 		return LispTrue.INSTANCE;
+	}
+
+	/**
+	 * Whether a package directive is a call for its function to answer: one the program
+	 * holds as data names a package that does not exist. The function signals the
+	 * {@code package-error} a handler of the {@code eval} catches; a directive of the
+	 * source ends the read.
+	 */
+	private boolean leftToTheFunction(List<String> packages) {
+		return this.resolvingDatum && packages.stream().anyMatch(name -> findPackageName(name) == null);
 	}
 
 	/**
@@ -1447,7 +1457,7 @@ public final class PackageResolver {
 		if (parts.size() == 3) {
 			target = literalDesignator(parts.get(2));
 		}
-		if (used == null || target == null) {
+		if (used == null || target == null || leftToTheFunction(used) || leftToTheFunction(List.of(target))) {
 			return null;
 		}
 		unusePackage(used, target);
@@ -1469,7 +1479,7 @@ public final class PackageResolver {
 		if (parts.size() == 3) {
 			target = literalDesignator(parts.get(2));
 		}
-		if (target == null) {
+		if (target == null || leftToTheFunction(List.of(target))) {
 			return null;
 		}
 		List<String> names = literalSymbolSpellings(parts.get(1), target);
@@ -1904,7 +1914,7 @@ public final class PackageResolver {
 		if (parts.size() == 3) {
 			target = literalDesignator(parts.get(2));
 		}
-		if (target == null) {
+		if (target == null || leftToTheFunction(List.of(target))) {
 			return null;
 		}
 		List<String> names = literalSymbolSpellings(parts.get(1), target);
@@ -3089,7 +3099,7 @@ public final class PackageResolver {
 		}
 		java.util.List<String> useList = new java.util.ArrayList<>();
 		for (String entry : use) {
-			String used = registeredPackageName(this.registry.canonicalName(entry));
+			String used = designatedPackage(entry);
 			if (!this.registry.contains(used)) {
 				throw new RuntimePackageException("MAKE-PACKAGE: no such package: " + entry, entry);
 			}
@@ -3562,7 +3572,7 @@ public final class PackageResolver {
 			// package>)).
 			String designator = designator(LispNames.IN_PACKAGE, "a package name", packageCell.car());
 			LispVal missing = new LispCons(new LispSymbol(LispNames.PACKAGE_ERROR_INTERNAL),
-					new LispCons(quotedSymbol(":" + designator.toUpperCase(java.util.Locale.ROOT)),
+					new LispCons(new LispString(designator),
 							new LispCons(new LispString("No such package: " + designator), LispNil.INSTANCE)));
 			LispVal found = new LispCons(new LispSymbol(LispNames.FIND_PACKAGE),
 					new LispCons(new LispString(designator), LispNil.INSTANCE));

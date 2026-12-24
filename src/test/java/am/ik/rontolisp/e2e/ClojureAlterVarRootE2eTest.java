@@ -33,9 +33,10 @@ import static org.junit.jupiter.api.Assumptions.abort;
  * on the interpreter, the JVM and both wasm backends: every var site of such a program
  * hands its root setter over, and a function whose var is taken is made redefinable -- so
  * is one whose qualified name a quote spells, where a lowering verb may resolve it as the
- * program runs (on the interpreter and the JVM; a wasm module refuses such a verb). The
- * spec corpus cannot pin this: one computed call turns the setters on for its whole
- * program. Answers are clj 1.12.6's, but for the refusals of a var with no value cell.
+ * program runs (on the interpreter and the JVM; a wasm module refuses such a verb) --
+ * while a {@code with-local-vars} cell takes the root it carries. The spec corpus cannot
+ * pin this: one computed call turns the setters on for its whole program. Answers are clj
+ * 1.12.6's, but for the refusals of a var with no value cell.
  */
 class ClojureAlterVarRootE2eTest {
 
@@ -115,6 +116,32 @@ class ClojureAlterVarRootE2eTest {
 								         (try (alter-var-root nil inc) (catch NullPointerException e :npe)))
 								""",
 						":refused :refused :refused :cce :npe\n"),
+				// a with-local-vars cell carries its own root, which no var site names:
+				// the cell itself, tools.reader's make-var through doto, and a binding
+				// over the altered root (the oracle's answers)
+				new Program("a-with-local-vars-cell-takes-a-root", """
+						(defn make-var [] (with-local-vars [x nil] x))
+						(let [v (doto (make-var) (alter-var-root (constantly {:a 1})))]
+						  (println @v (bound? v) (thread-bound? v))
+						  (println (with-bindings {v 2} @v) @v)
+						  (alter-var-root v assoc :b 2)
+						  (println @v (var-get v)))
+						(def y 10)
+						(println (with-local-vars [z 1] (alter-var-root z (constantly 5)) [@z (var-get z)]))
+						(let [w (with-local-vars [z 1] z)]
+						  (println (bound? w))
+						  (alter-var-root w (constantly 7))
+						  (println @w (bound? w)))
+						(println (alter-var-root #'y inc) y)
+						""", """
+						{:a 1} true false
+						2 {:a 1}
+						{:a 1, :b 2} {:a 1, :b 2}
+						[1 1]
+						false
+						7 true
+						11 11
+						"""),
 				// spec.test.alpha's instrument and unstrument: a registry of quoted
 				// names,
 				// the var a computed resolve answers for one as the program runs, its

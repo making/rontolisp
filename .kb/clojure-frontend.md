@@ -1125,9 +1125,9 @@ for line. The first probes' gaps are pinned by clojure-spec cases named after ea
 | schema 1.4.2 | = | = | = | = | an 8-line probe (`validate`, `check`, `s/defrecord`, `s/defn` with fn validation, `explain`), 2026-11-26; wasm warns `JAVA:STATIC` off the path |
 | persistent-sorted-set 0.3.1 | = | = | = | = | read from its `.cljs` port ("ClojureScript ports"); `seek` of `(seq set)` takes no `Iter` here (the seq view), so the probe seeks a `slice` |
 | datascript 1.8.1 | = | = | = | = | its indexes are persistent-sorted-set's port, `datascript.storage` its storage-less `.cljs` ("ClojureScript ports"); wasm warns `JAVA:CALL`/`JAVA:NEW`/`JAVA:STATIC` off the path |
-| specter 1.1.6 | = | = | = | = | riddley is the built-in one ("riddley (j27)"); without a host, `MutableCell` and `Util` are read from their class files ("Portable reading of a dependency's Java class"); wasm warns `JAVA:NEW`/`JAVA:FIELD` off the path. A path closing over a local compiles through `eval` at its first call, refused on wasm ("Lowering at run time"); `setval` of `NONE` over a lazy seq answers it reversed on every backend (`(empty (range 3))` is nil here, so its `list?` arm misses) |
+| specter 1.1.6 | = | = | = | = | riddley is the built-in one ("riddley (j27)"); without a host, `MutableCell` and `Util` are read from their class files ("Portable reading of a dependency's Java class"); wasm warns `JAVA:NEW`/`JAVA:FIELD` off the path. A path closing over a local compiles through `eval` at its first call, refused on wasm ("Lowering at run time"); `setval` of `NONE` over a lazy seq answers it reversed on every backend (`(empty (range 3))` is nil here, so its `list?` arm misses). An 8-line probe with a `MAP-VALS` and a `MAP-KEYS` transform, 2026-12-25: a map transform goes through `PersistentHashMap/EMPTY` ("Persistent queues"); the JVM class runs with specter's jar on its class path |
 | malli 0.20.3 | = | = | = | = | needs every site-independent core value shared program-wide (`%clojure-shared-value`); `type` of a pattern is the host class, the designator where no host is. Print probe lines with `pr-str`: bare `println` shows an undecoded `"1"` as `1` |
-| core.async 1.6.681 | = | = | - | - | "core.async and tools.analyzer.jvm (g87)": a 12-line probe (`go-loop`, `alts!`, `timeout`, a `try` around a park, binding conveyance, `thread`, `pipe`, a transducer channel, `mult`, nested `go`, a hinted local across a park), 2026-12-24; `go` expands through tools.analyzer.jvm 1.2.3 at macro time, minutes per program; wasm not attempted |
+| core.async 1.6.681 | = | = | - | - | "core.async and tools.analyzer.jvm (g87)": a 12-line probe (`go-loop`, `alts!`, `timeout`, a `try` around a park, binding conveyance, `thread`, `pipe`, a transducer channel, `mult`, nested `go`, a hinted local across a park), 2026-12-24; `go` expands through tools.analyzer.jvm 1.2.3 at macro time, a minute of lowering per program; wasm not attempted |
 
 ### core.async and tools.analyzer.jvm (g87)
 
@@ -1161,33 +1161,45 @@ every body, the namespace's own some forty while `clojure.core.async` loads.
      parks a caught exception in its `AtomicReferenceArray` and picks its catch from what
      comes back: an `ex-info` came back a plain host exception (no `ex-data`, no
      `ExceptionInfo` class), and a runtime error did not cross.
-- **Cost** (a shared machine, 2026-12-24; the oracle: 11.5 s wall, 48 s CPU): the one-line
-  probe 2 min 34 s wall and 3 min 52 s CPU on the interpreter -- two lowering passes of 69 s
-  and 78 s, a run of 3.4 s; `-o P.class` 4 min 16 s wall and 6 min 58 s CPU, 46 class files of
-  17.0 MB, then 4.1 s to run. The 12-line probe: 3 min 40 s wall and 5 min 8 s CPU on the
-  interpreter; `-o P.class` 6 min 34 s wall and 8 min 34 s CPU, 43 class files of 17.3 MB,
-  then 5.5 s to run. Requiring `impl.ioc-macros` alone (the analyzer and the go
-  macros, no go block) is three passes of 5.6 s, 3.5 s and 3.2 s: nine tenths of a pass is
-  `clojure.core.async`'s own go blocks analyzed in the image, paid once per pass by every
-  program requiring it. Per namespace state the image keeps one mapping ("Macros"), without
-  which `build-ns-map` was 7-10 s a call.
-- **What makes the second pass** (2026-12-24, the whole-program loop printing its misses over
-  the one-line probe): `redefMisses` alone, 922 function vars (ioc-macros 90, the core macros'
-  namespace 86, core.async 81, pprint 80, tools.reader 60, tools.analyzer 37, ...), no other
-  flag. `rootSetters` is on from the pre-scan of tools.reader's `reader_types.clj`, whose
-  `source-logging-push-back-reader` alters the root of a var it just made (`(doto (make-var)
-  (alter-var-root (constantly ...)))`, a `with-local-vars` var no site of the program names),
-  and under it every var site of a function called directly is a miss
-  (`ClojureVarLowering.varOfKey`): the mappings the image asks for, several hundred var sites
-  each though nothing of one joins the program ("Macros"), and tools.analyzer.jvm's `#'pass`
-  sets. The second pass then lowers all 922 through their value cells.
-- **Size of what uses none of it** (2026-12-24, against the tree before): `examples/clojure`'s
+- **Cost** (a shared machine under load 50-80, 2026-12-25, CPU of the lowering thread per
+  pass; the oracle: 11.5 s wall, 48 s CPU): the one-line probe 1 min 10 s wall and 2 min
+  29 s CPU on the interpreter -- a closed pass stopped after 4.9 s, 43 of its 62 namespaces
+  loaded, and one open pass of 59.6 s; the 12-line probe 2 min 9 s wall and 3 min 35 s CPU
+  (5.4 s and one pass of 109 s, the machine busier). `-o P.class`: 2 min 36 s wall and 5 min
+  21 s CPU for the one-line probe, 42 class files of 15.6 MB, 2.6 s to run; 3 min 42 s and
+  6 min 1 s for the 12-line one, 42 files of 15.7 MB, 2.3 s to run (2026-12-24, under the
+  root setters: 4 min 16 s and 46 files of 17.0 MB; 6 min 34 s and 43 files of 17.3 MB).
+  Requiring `impl.ioc-macros` alone (the analyzer and the go macros, no go block) is 13.5 s
+  wall, 5.0 s and one open pass of 3.4 s: nine tenths of a pass is `clojure.core.async`'s
+  own some forty go blocks analyzed in the image, paid once by every program requiring it.
+  Per namespace state the image keeps one mapping ("Macros"), without which `build-ns-map`
+  was 7-10 s a call.
+- **What it lowered twice for** (the whole-program loop printing its misses, the same day,
+  before: the one-line probe 2 min 52 s wall and 4 min 27 s CPU, a closed pass of 81.7 s and
+  an open one of 70.1 s; `impl.ioc-macros` alone 20.4 s in three passes; the 12-line probe
+  one pass more than the one-line one). The closed pass missed six ways -- open
+  (tools.reader's `read-eval` calls `eval`), seven walking protocols (`clojure.reflect`'s
+  two, reader-types' five), binders, setters, a capture's dynamic vars and 916 `redefMisses`
+  (809 from the mappings the image asks for, 107 program sites). Four rules, each in its
+  section, took them:
+  1. A closed pass stops where its program turns out open (`.kb/jvm-run-time-lowering.md`,
+     "What opens a program"); walks and binders are the open shape's.
+  2. A mapping's core vars ask nothing of the whole program ("Namespaces and project
+     files"): `(ns-map *ns*)` in tools.analyzer.jvm's `maybe-class-from-string` and
+     tools.reader's `resolve-symbol` turned the setters, the binders and a capture on, and
+     under the setters every function whose var a mapping or a `#'pass` set takes missed.
+  3. The alter of a `with-local-vars` cell is no computed one ("Vars and metadata"):
+     tools.reader's `(doto (make-var) (alter-var-root (constantly ...)))` turned the setters
+     on from its pre-scan, and was refused when it ran.
+  4. A frame is read through one function defined when the pass ends ("Vars and metadata",
+     `Var`'s frame statics): a `^:dynamic` var the program declares below its go blocks
+     lowered the open pass again.
+  Still a pass more: a dynamic var declared below a `bound-fn*` or a `future` (a capture
+  standing where it is called).
+- **Size of what uses none of it** (2026-12-25, against the tree before): `examples/clojure`'s
   `demo.clj`, `collections.clj`, `state.clj`, `text.clj`, `java-interop.clj` and `macros.clj`
-  byte-identical as wasm P1 (`macros.clj` 580,955 B), `ring-hello.clj` as a component
-  (937,298 B, 205,982 gzip -9). As a JVM class `demo.clj`, `state.clj` and `text.clj` are
-  byte-identical; `collections.clj` (696,562), `java-interop.clj` (415,863) and `macros.clj`
-  (1,555,892) are +403 B each, the members the stub rows of `RT`, `Compiler` and `Var` gained,
-  which a JVM program making a `clojure.lang` stub class carries ("Class values").
+  byte-identical as wasm P1 and as JVM classes (`macros.clj` 558,662 B and 1,916,665 B),
+  `ring-hello.clj` as a component (876,167 B, 203,060 gzip -9).
 - `class` of a var is `clojure.lang.Var` ("Vars and metadata"): its wrapper read as a list, so
   a var object in a form took `-analyze-form`'s `ISeq` row where the oracle takes `:default`.
 - Found beside it, not done: `(isa? clojure.lang.Var clojure.lang.IDeref)` is false (the class
@@ -2600,6 +2612,21 @@ real `Class` objects, so a class value of another shape would be unequal to them
   oracle-identical), `a-persistent-queue-prints-as-the-host-object-its-hash-left-out` (the
   deviation);
   `ClojureLanguageNamespacesTest#persistentQueueIsADeftypeOfTheClojureLangNamespaceLoadedWhereAProgramFirstNamesIt`.
+- **`EMPTY` of the other core collection classes** (`ClojureLangClasses.emptyOf`:
+  `PersistentArrayMap`, `PersistentHashMap`, `PersistentVector`, `PersistentHashSet`,
+  `PersistentList`, `PersistentTreeMap`, `PersistentTreeSet`) lowers in place to the value
+  the literal or the constructor answers, with no namespace: a fresh one per read where the
+  oracle's is one object, and `PersistentList/EMPTY` the nil the empty list is here. Each is
+  declared in its stub row with the oracle's field type ("Class values";
+  `PersistentList$EmptyList` has a row and a designator line of its own), read off clj
+  1.12.6 by reflection. Why: specter's map transform is extended to
+  `clojure.lang.PersistentHashMap` over `(transient clojure.lang.PersistentHashMap/EMPTY)`,
+  and a protocol extended to both map classes dispatches every map there. Size
+  (2026-12-25, `examples/clojure` against the tree before): every wasm byte-identical; as
+  JVM classes `collections.clj` and `java-interop.clj` +572 B and `macros.clj` +731 B, the
+  rows' six fields and the new row, which a JVM program making a `clojure.lang` stub class
+  carries. Pin: clojure-spec `the-core-collection-classes-hold-their-empty-values` (all
+  four, oracle-identical).
 
 ## clojure.java.io
 
@@ -3049,7 +3076,8 @@ in the hand-off to the compiler it carries.
   library's). Reach runs from the top-level forms through every function a reached form names
   (`ClojureRunTime.reachesAny`), so a verb named only by macro bodies or their helpers runs
   while the program lowers (`.kb/jvm-run-time-lowering.md`, "What opens a program"). The
-  program lowers again `open` for the interpreter and the JVM; the misses still re-lower the
+  program lowers again `open` for the interpreter and the JVM, the closed pass stopping where
+  the forms so far already reach one (the same section); the misses still re-lower the
   whole program. A run-time datum emits only the runtimes the open program did not carry (one
   emitted twice starts its state over). Such a program takes the whole library, unstripped.
 - **Where it runs**: the interpreter (command line, REPL, playground, nREPL: `.kb/nrepl.md`)
@@ -3065,7 +3093,8 @@ in the hand-off to the compiler it carries.
   cell each function's class keeps (`.kb/jvm-run-time-lowering.md`, "Redefinition").
 - Pins: clojure-spec `the-interpreter-lowers-at-run-time`, `intern-var-set-and-with-redefs-fn`
   (oracle-identical), `eval-and-resolve-of-a-computed-symbol-refuse-at-run-time` (wasm);
-  `ClojureLoweringTest#evalAndResolveRefuseWhatTheyCannotTake` (the open decision);
+  `ClojureLoweringTest#evalAndResolveRefuseWhatTheyCannotTake` (the open decision),
+  `#aClosedPassStopsWhereItsProgramTurnsOutOpen`;
   `ClojureSessionTest#evalLowersThroughTheSessionsOneLoweringInAMacroBodyAndAsAnInputRuns`,
   `#aDeclaredNameStaysOpenForALaterBuffer`.
 
@@ -4662,18 +4691,30 @@ User-facing deviations of this section and the next: `doc/en/clojure/deviations.
   replacing them; ends with the body; a call nothing follows binds nothing. The capture is one
   hoisted function per program (`c%thread-bindings%frame`; inline in a session and under
   `with-local-vars`): inline, three sites per `go` block took a state machine's lambda to
-  86,308 B of JVM code, past the method limit (2026-12-24). Pin: clojure-spec
-  `bound-fn-captures-the-creation-bindings`.
+  86,308 B of JVM code, past the method limit (2026-12-24). The program's is defined when the
+  pass ends (`ClojureStateLowering.frameCapture`, ahead of every form), over every dynamic
+  var the program declares, so one declared below a read lowers nothing again; the image
+  holds the one over the vars so far. Pins: clojure-spec
+  `bound-fn-captures-the-creation-bindings`,
+  `ClojureLoweringTest#boundFnWithLocalVarsAndPvaluesLower`.
 - **Bound functions**: `bound-fn*` pushes the creation-time bindings of every program dynamic var
   and core special thread-bound where the call stands, plus the lexically enclosing
   `with-local-vars` cells. A core special is
   captured by its `clojure.core/` var, so a program var shadowing its name (tools.reader's
-  `*suppress-read*`) is captured as itself. The capture enumerates `ClojureLowering.dynamicVars`,
-  so a pass declaring more after a capture site lowers again; depth counters start at zero before
+  `*suppress-read*`) is captured as itself. A capture standing where it is called (`bound-fn*`,
+  a future's conveyance; `captureHere`) enumerates the `ClojureLowering.dynamicVars` declared so
+  far, so a pass declaring more after the first one lowers again (`capturedDynamics`; a pass
+  declaring none after it does not); depth counters start at zero before
   anything runs, so a capture ahead of a `def` skips that var. Pin: clojure-spec
   `bound-fn-captures-the-creation-bindings`.
 - **Local vars**: `with-local-vars` runs the inits after every cell exists and lowers the body
-  behind the `try` barrier. Pin: clojure-spec `with-local-vars-binds-fresh-var-cells`.
+  behind the `try` barrier. A cell carries a root of its own, the fifth slot of its vector,
+  starting as the unbound root: deref reads the bound value under the extent and the root
+  outside it, and `alter-var-root` replaces the root, applied to the root and not to the
+  bound value (`%clojure-alter-local-root`; the oracle's answers, tools.reader's
+  `source-logging-push-back-reader`). Pins: clojure-spec
+  `with-local-vars-binds-fresh-var-cells`, `ClojureAlterVarRootE2eTest`
+  (`a-with-local-vars-cell-takes-a-root`).
 - **`find-var`** of a computed symbol refuses at run time but resolves at macro time
   (`ClojureMacroTime`), so hiccup's `compile-multi` binds its `*html-mode*` while `html` expands.
   Pins: clojure-spec `thread-bindings-bind-vars-through-var-objects`,
@@ -4763,6 +4804,20 @@ User-facing deviations of this section and the next: `doc/en/clojure/deviations.
   `alter-var-root`, or `alter-var-root` as a value; then every function whose var the program
   takes is redefinable): a program with neither lowers its var sites unchanged. Without a setter
   it is a run-time `UnsupportedOperationException`.
+  **The alter of a var a `with-local-vars` form made is no computed one**
+  (`ClojureVarLowering.isFreshVar`): the cell where the form binds it (`isOwnLocalVar`, not a
+  local of its name inside the form), the call of a function whose current definition
+  answers a cell of its own (`freshVarMakers`: its lowered body ends in such a form,
+  `freshVarAnswers`; a whole program's call names the definition current where it lowers),
+  and `doto`'s subject being either. The pre-scan reads a file before the namespaces it
+  requires load, so it cannot tell a maker: it leaves the alter of any program function's
+  answer to the lowering (`mayBeFreshVar`; a `clojure.core` call, `resolve` or `find-var`,
+  turns the setters on at once), which turns them on where the proof fails -- one more pass
+  for `(alter-var-root (my-fn) f)` over a function answering a var a site names. Not in an
+  incremental lowering, whose redefinition re-points earlier calls; in an open program a
+  maker redefined as the program runs leaves the earlier alter refused by name. Pins:
+  `ClojureLoweringTest#boundFnWithLocalVarsAndPvaluesLower`, `ClojureAlterVarRootE2eTest`
+  (`a-with-local-vars-cell-takes-a-root`).
 - **alter-meta! / reset-meta!** take the oracle's IReference kinds (`%clojure-reference-p`).
   Pins: clojure-spec `alter-var-root-replaces-the-root-of-a-literal-var`,
   `alter-meta-and-reset-meta-replace-a-reference-metadata`; `ClojureAlterVarRootE2eTest`
@@ -4830,12 +4885,25 @@ User-facing deviations of this section and the next: `doc/en/clojure/deviations.
   method outgrows the backends, each piece also handed to the macro-time evaluator, so a macro
   body reads the mapping while it expands (tools.reader's `resolve-symbol`). A `*ns*` in a
   function body designates the namespace the body lowers in (the oracle reads it when the call
-  runs). Pins (like the oracle): clojure-spec `all-ns-*`, `create-ns-*`, `ns-publics-*`,
+  runs). **A mapping's core vars ask nothing of the whole program**
+  (`ClojureLowering.unasked` around each, `ClojureNamespaceLowering.mappedCoreVar`):
+  `rootSetters`, `threadBinders` and the `bound-fn*` capture stay as the program's own forms
+  left them, as the verbs among them open no program (`.kb/jvm-run-time-lowering.md`, "What
+  opens a program"). A mapping lowers every core name's value -- `alter-var-root`,
+  `with-redefs-fn`, `with-bindings*` and `bound-fn*` among them -- and a macro's root loads
+  the core macros' namespace, whose `binding` template spells `push-thread-bindings`:
+  measured 2026-12-25 on `(require 'clojure.core.async.impl.ioc-macros)`, two
+  `(ns-map *ns*)` of its libraries made 107 functions redefinable and lowered the program
+  twice more. A verb reached only through a mapping finds what the program's own uses
+  prepared (`doc/en/clojure/deviations.md`). Trap: a quoted `'alter-var-root` or
+  `'with-bindings*` is a pre-scan hit all the same. Pins (like the oracle): clojure-spec
+  `all-ns-*`, `create-ns-*`, `ns-publics-*`,
   `ns-map-*` (`ns-map-answers-interns-refers-and-core-vars`), `alias-refer-*`, `intern-var-set-*`
   (`intern-var-set-and-with-redefs-fn`), `requiring-resolve-*`,
   `namespace-mapping-values-are-shared-across-references`;
   `ClojureLoweringTest#namespaceMappingsAnswerWhatTheLoweringKnows`,
-  `#hostOnlyVarsAreRefusedWhenCalled`.
+  `#hostOnlyVarsAreRefusedWhenCalled`, `#evalAndResolveRefuseWhatTheyCannotTake` (the
+  mapping asking nothing).
 - `assert` reads `*assert*` where it expands, like the oracle's macroexpansion: a top-level
   `(set! *assert* literal)`, of a required namespace too, sets `ClojureLowering.assertEnabled`.
   Pins: clojure-spec `assert-reads-the-assert-flag-where-it-expands`,

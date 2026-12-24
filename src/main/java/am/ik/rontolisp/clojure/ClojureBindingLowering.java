@@ -465,6 +465,7 @@ final class ClojureBindingLowering {
 		try {
 			if (items.get(at) instanceof LispCons && !isVectorDatum(items.get(at))) {
 				forms = multiDefun(ctx, key, items.subList(at, items.size()), callName);
+				ClojureVarLowering.noteFreshVarMaker(ctx, key, null);
 			}
 			else {
 				boolean variadic = isVariadicParams(items.get(at));
@@ -472,6 +473,7 @@ final class ClojureBindingLowering {
 				ClojureLowering.RecurTarget target = new ClojureLowering.RecurTarget(variadic ? worker : callName,
 						true);
 				ClojureLowering.Clause clause = clause(ctx, items.get(at), items.subList(at + 1, items.size()), target);
+				ClojureVarLowering.noteFreshVarMaker(ctx, key, dynamic || redef ? null : clause.body());
 				if (target.used() && clause.variadic()) {
 					// a used variadic target splits like the multi-defn helpers: a
 					// worker defun taking the rest as an ordinary parameter (the recur

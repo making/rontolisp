@@ -484,9 +484,10 @@ interpreter-only runtime function using the SAME resolver.
 
 All are CL FUNCTIONS. ci-spec `use-package`, `unuse-package`, `export-and-unexport`.
 
-**On the COMPILED backends the use-list pair has no runtime form**: a computed `use-package` has
-nothing left to do, and `unuse-package` must match. Both lower through
-`LispMacroExpander.expandRuntimeExport` with `export`/`unexport`/`import` (evaluate args, answer `t`).
+**On the COMPILED backends a computed `export`/`unexport`/`import`/`use-package`/`unuse-package` changes
+no read/compile-time package.** `LispMacroExpander.expandRuntimeExport` evaluates the arguments, looks up
+the packages they name and answers `t` ("Runtime tier"). A directive the program holds as DATA (`eval`)
+that names no package is left to its function (`PackageResolver.leftToTheFunction`), which signals.
 
 **A directive changes ACCESSIBILITY, never IDENTITY; the SPELLING is the DECLARED external set.** A
 symbol IS its spelling, so deciding the colon from the live set made `export` re-key symbols under
@@ -692,10 +693,13 @@ drivers; the continuation line is blanked to the same width. Pinned by
   `unintern`, reaching it through `%runtime-package-op` -> ... -> `%baked-package-find`). An unknown
   designator is `package-error` `OP: no such package: X` on every backend. Pinned by
   `LonePackageOperationFixture` (interpreter / JVM / WASM) and ci-spec `lone-*` cases.
-- **The walks, the queries (`package-use-list`, `package-used-by-list`), `package-name` and
-  `package-shadowing-symbols` signal it through `%no-such-package`**, whose `package` slot holds the
-  designator as given, as SBCL's does; the other operators' holds the upcased name as a keyword.
-  - The keyword costs a module `string-upcase`'s tables: 4.6 KB raw. The text is two nested
+- **They signal it through `%no-such-package`** (`find-symbol` and `intern` inline, `No such package: X`),
+  whose `package` slot holds the designator as given, as SBCL's does: a string for a name `defpackage`,
+  `in-package` or a local nickname spells, a keyword for the package an error is about that exists.
+  SBCL 2.2.9 folds a LITERAL keyword of `find-symbol`/`intern` to a string; ours is as given there too.
+  - A keyword of the upcased name cost a module `string-upcase`'s tables, 4.6 KB raw: a computed
+    `find-symbol` behind a handler, P1 raw / `gzip -9`, 39,932 / 19,936 -> 35,825 / 18,135, an evaluated
+    `defpackage` 400,451 / 126,209 -> 387,506 / 123,621 (2026-12-25). The text is two nested
     `%string-concat` over `%string`: `concatenate` cost 3.5 KB, and `%princ-piece` 2.3 KB in a module that
     prints strings alone, whose printer then takes any value. `%string-concat` takes two arguments; three
     compile to a call-time `program-error`, which measures small.
@@ -707,6 +711,22 @@ drivers; the continuation line is blanked to the same width. Pinned by
     (a query reached only through a computed name).
   - `%package-error` / `%file-error` hand their text to `%error` unbound where no handler can see the
     condition: outside EH mode `%error` traps without evaluating it.
+- **`export`, `unexport`, `import`, `use-package` and `unuse-package` look up every package they name
+  before they change anything** (`%require-packages`), in SBCL's order: the packages to use before the one
+  that is to use them, `unuse-package`'s after it. `make-package` looks `:use` up between the conflicts of
+  the name and of the nicknames.
+  - A program that can mutate packages always checks, in `%runtime-package-op`. Any other leaves the check
+    out where the package is not named, is `*package*`, or is a literal of its table (`packagesToLookUp`).
+    The prelude's selection asks the same before a table exists, over `cl` and `cl-user` alone
+    (`looksPackagesUp`), so a program whose calls name those keeps its bytes. One that only quotes an
+    operator's name keeps its size; its strings move.
+  - `%REQUIRE-PACKAGES` is an `ImplementationNames` entry, not a `cl` internal: only the expression
+    compilers emit it, and a reading module lists every `cl` internal (as one: hello-clack +9 B,
+    hello-tiny-routes +50 B raw).
+  - P1 raw / `gzip -9`, 2026-12-25: a program of one computed `export` 1,530 / 930 -> 7,826 / 3,365, behind
+    a handler 2,347 / 1,329 -> 11,549 / 5,976 (it answered `t` for any name). The Workers at the size level, on
+    the merged tree: hello-clack 490,716 / 220,775 -> 490,693 / 220,902, hello-tiny-routes 510,241 /
+    230,314 -> 510,170 / 230,248.
 - The enumeration universe (`do-symbols` lowering, `find-all-symbols`, `apropos-list`,
   `do-all-symbols`, `with-package-iterator` via `%package-iterator-entries`) is one walk:
   `%package-symbols-where` over `%do-symbols-list` rows. Keywords are never listed (no keyword table).
