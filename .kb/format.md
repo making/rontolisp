@@ -23,14 +23,16 @@ Six ways into `(%fmt-render control arguments)`: a computed control expression; 
 value (`BuiltinFunctionWrappers.formatWrapper`, or the interpreter's `format` `LispFunction`);
 `~?`/`~@?`; a literal control the static parser DECLINES (`UnsupportedOperationException` --
 justification `~<`, an argument-divergent `~[` nested in a composite (clauses ending at different
-positions; without `~:;` the no-clause outcome is one more, consuming nothing), `~t`, `~p`, or a
-read past the call's own arguments (below) -- so `expandFormat` falls back rather than failing the
-compile); a condition's `format-control` slot via `%format-condition`
+positions; without `~:;` the no-clause outcome is one more, consuming nothing), `~t`, `~p`, `~:^` or
+a `~^` with parameters, `~a`/`~s` with a colinc or minpad, an empty `~{` body, a comma character or
+interval read by `v`, a parameter past 64 bits, or a read past the call's own arguments (below) -- so
+`expandFormat` falls back rather than failing the compile); a condition's `format-control` slot via `%format-condition`
 ([error-handling.md](error-handling.md)); and
 `(error/warn/signal/cerror <computed datum> args...)` with a run-time STRING datum.
 
 A FUNCTION control (CLHS 22.2.1.3) is called with a string output stream and the arguments
-(`%fmt-render`'s arm), so `~?` and a computed control take one. `formatter` expands to
+(`%fmt-run`'s arm, which reads the cursor off the arguments the function answers), so `~?`, `~@?`, an
+empty `~{~}` body and a computed control take one. `formatter` expands to
 `#'(lambda (stream &rest args) (%fmt-apply stream "control" args))`: the renderer's `%fmt-run`, whose
 cursor gives the arguments left over, which the function answers. A program spelling `formatter`
 gets the renderer (`reachesFormatRenderer`; `FormatRenderer.isUsed` knows `%fmt-apply`). Consumer:
@@ -441,6 +443,13 @@ cursor cannot serve it -- `~*`, `~:*`, `~n@*` and `~?`/`~{` recursion make the a
   all four backends and ci-spec `format-r-without-a-radix-spells-the-number`; SBCL 2.2.9 answered all 1,312
   rows of a 0..10^100 sweep identically on the interpreter, JVM, P1 and component, literal and runtime
   control (2026-10-07).
+- **A `v` that reads nil is a parameter not given** (CLHS 22.3.1.2; SBCL 2.2.9), on both paths: the
+  static path reads a run-time width as `(or v 0)`, the renderer's `%fmt-nth` treats nil and absent
+  alike. A sign may be `+`.
+- **`~^` takes up to three parameters** (`~n^` zero, `~n,m^` equal, `~n,m,k^` non-decreasing). `~:^`
+  ends the `~:{`/`~:@{` around its pass (`%fmt-escape` answers `:all`), and without a parameter fires in
+  the last pass: `%fmt-sublist` hands a pass the count of the sublists after it behind `%fmt-args`' pair.
+  `~{` over a list and over the arguments share one loop, `%fmt-passes`.
 - `~x`/`~o`/`~b`/`~r` answer UPPERCASE digits on both paths (`ClWhoE2eTest`); `~&` measures the
   column from the text rendered so far, the literal path's `t` destination using the real one and
   an opening `~&` asking the destination ("What the LITERAL path lowers to").

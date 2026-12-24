@@ -106,6 +106,8 @@ class BuiltinCallArityTest {
 		assertThat(BuiltinCallArity.wrongCountMessage(LispNames.MAPCAR, 1))
 			.isEqualTo("MAPCAR expects at least 2 arguments, got 1");
 		assertThat(BuiltinCallArity.wrongCountMessage(LispNames.CAR, 1)).isNull();
+		assertThat(BuiltinCallArity.wrongCountMessage("CADR", 2)).isEqualTo("Function expects 1 argument, got 2");
+		assertThat(BuiltinCallArity.wrongCountMessage("CDDDDR", 0)).isEqualTo("Function expects 1 argument, got 0");
 	}
 
 	@Test

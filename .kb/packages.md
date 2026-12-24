@@ -223,14 +223,19 @@ implementation moves into its category. The declaration identifiers (`CL_OPTIMIZ
 (serapeum's `policy-quality`, parse-declarations' EQL methods on `ftype`).
 
 **Exported is not the same question as owned.** `CL_EXPORTED_ONLY` joins `externals`/`symbols` but
-NOT `CL_SYMBOLS`, which `isClSymbol` -- every RESOLUTION decision -- reads. So a bare `find-method`
-still interns in the current package, `(defun find-method ...)` skips the redefinition guard
+NOT `CL_SYMBOLS`, which `isClSymbol` -- every RESOLUTION decision -- reads. So a bare `function-keywords`
+still interns in the current package, `(defun function-keywords ...)` skips the redefinition guard
 (`.kb/lisp2-namespaces.md`), `LibraryDefunPruner` does not see it (`.kb/library-defun-pruning.md`),
-and `(find-method x)` signals `undefined-function`. "Does `cl` ANSWER for this name?" is
+and `(function-keywords x)` signals `undefined-function`. "Does `cl` ANSWER for this name?" is
 `isClMemberName`, asked only by the symbol API: `PackageResolver.memberSpelling`/`memberStatus` and
 the compile paths' literal `find-symbol` fold (`expandFindSymbolInPackage`/`clPackageStatus`) --
 these must move together or interpreter and compilers disagree. `fboundp`/`macro-function`/
-`special-operator-p` answer nil. `cl:find-method` resolves (the symbol exists).
+`special-operator-p` answer nil. `cl:function-keywords` resolves (the symbol exists).
+
+**A type or class name is owned (`CL_TYPES`), implemented as a type or not**: read as the program's own,
+it is no `eq` of what `type-of` and `class-name` answer and names no class to `find-class`
+(`(eq (type-of 'x) 'symbol)` was nil in every package but `cl-user`). ci-spec
+`type-of-foreign-package-class-name`.
 
 `boole-and` .. `boole-orc2` are the standard spellings (CLHS 12.1.4); `boole` dispatches by `eql`
 against the constants by NAME, so the value assignment is free. ci-spec `boole`.
@@ -928,9 +933,8 @@ table plus a symbol builder in one WASM program needs the fdlibm tables placed
 
 ANSI packages chapter (interpreter, suite `ca06bd9`), failures left that the member table cannot fix:
 package IDENTITY (a deleted or renamed package object -- unmodellable while a package IS its
-keyword); `import.5`; `import` rows needing the driver's skipped `in-package`; restarts
-(`import.error.4`, `make-package.error`); `find-symbol.4` (no keyword table);
-`find-all-symbols.error.2` (documented extension); driver artefacts.
+keyword); `import.5`; restarts (`import.error.4`, `make-package.error`); `find-symbol.4` (no keyword
+table); `find-all-symbols.error.2` (documented extension).
 
 ## The compile image's packages
 **Decision: what code the compile paths' macro-time evaluator ran did to its packages joins the

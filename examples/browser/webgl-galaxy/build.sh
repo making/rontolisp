@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Recompile galaxy.lisp to a browser-loadable WebAssembly reactor.
 # --no-wasi drops all WASI imports, so the module's only imports are the host
-# functions galaxy.lisp declares with rontolisp:wasm-import ("gl" and "math");
+# functions galaxy.lisp declares with rontolisp:wasm-import ("gl" and "canvas");
 # --optimize tree-shakes the runtime so only the reachable functions ship.
 set -euo pipefail
 

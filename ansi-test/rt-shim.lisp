@@ -6,10 +6,25 @@
 ;;; chapters actually need from it is DEFTEST plus the handful of specials the aux
 ;;; layer reads at macroexpansion time, and that is what this file defines. Each test
 ;;; runs where it is defined, and prints one result line the driver counts.
+;;;
+;;; The packages are the suite's: rt-package.lsp's REGRESSION-TEST exports what a test
+;;; file names, and cl-test-package.lsp's CL-TEST, which this file leaves current, uses
+;;; it and shadows the two macros ansi-aux-macros.lsp redefines. A test names CL-TEST
+;;; (`CL-TEST::X`, (find-package "CL-TEST")), so a chapter read in any other package
+;;; compares symbols of two packages. The *ANSI-...* names are the compile-path driver's.
 
-(defpackage "REGRESSION-TEST" (:use "COMMON-LISP") (:nicknames "RT" "RTEST"))
-(defpackage "CL-TEST" (:use "COMMON-LISP"))
-(defpackage "SANDBOX" (:use "COMMON-LISP"))
+(defpackage "REGRESSION-TEST"
+  (:use "COMMON-LISP")
+  (:nicknames "RTEST" "RT")
+  (:export "DEFTEST" "DEFNOTE" "DISABLE-NOTE" "MY-AREF" "*COMPILE-TESTS*"
+           "*DO-TESTS-WHEN-DEFINED*" "*TEST*" "*CATCH-ERRORS*" "*PASSED-TESTS*"
+           "*FAILED-TESTS*" "*EXPECTED-FAILURES*" "*ANSI-FORM*" "*ANSI-SKIP*"
+           "*ANSI-RESUME*"))
+(defpackage "CL-TEST"
+  (:use "COMMON-LISP" "REGRESSION-TEST")
+  (:shadow "HANDLER-CASE" "HANDLER-BIND")
+  (:export "RANDOM-FROM-SEQ" "RANDOM-CASE" "COIN" "RANDOM-PERMUTE" "*UNIVERSE*"
+           "*MINI-UNIVERSE*" "*CL-SYMBOLS*" "SIGNALS-ERROR" "TYPEF"))
 
 (in-package "REGRESSION-TEST")
 
@@ -28,9 +43,9 @@
 (defvar *print-circle-on-failure* nil)
 (defvar *optimization-settings* '((safety 3)))
 
-(in-package "COMMON-LISP-USER")
-
 (defun my-aref (a &rest args) (apply #'aref a args))
+
+(defun my-row-major-aref (a index) (row-major-aref a index))
 
 ;;; notes.lsp attaches notes to tests; a note only ever decides whether RT skips a
 ;;; test, which this driver does not do, so recording the name is enough.
@@ -43,10 +58,6 @@
 (defun %ansi-clip (x)
   (let ((s (format nil "~s" x)))
     (if (> (length s) 160) (concatenate 'string (subseq s 0 160) "...") s)))
-
-;;; The name of a DEFTEST may carry properties: (name :notes foo).
-(defun %ansi-test-name (name)
-  (if (consp name) (car name) name))
 
 ;;; RT compares the values a test returned with EQUALP-WITH-CASE, not EQUALP, and the
 ;;; difference decides results: EQUALP would call 1 and 1.0 equal, and "abc" and "ABC"
@@ -90,8 +101,13 @@
             ((%ansi-equal-with-case r expected) (format t "PASS ~a~%" name))
             (t (format t "FAIL ~a got ~a want ~a~%" name (%ansi-clip r) (%ansi-clip expected)))))))
 
-(defmacro deftest (name form &rest expected)
+;;; Properties (:NOTES, :DESCRIPTION) may stand between the name and the form.
+(defmacro deftest (name &rest body)
+  (loop while (keywordp (car body))
+        do (setq body (cddr body)))
   (list '%ansi-run-test
-        (list 'quote (%ansi-test-name name))
-        (list 'lambda '() (list 'multiple-value-list form))
-        (list 'quote expected)))
+        (list 'quote name)
+        (list 'lambda '() (list 'multiple-value-list (car body)))
+        (list 'quote (cdr body))))
+
+(in-package "CL-TEST")

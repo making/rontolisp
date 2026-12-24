@@ -28,7 +28,9 @@ class AnsiChapterRunnerTest {
 	 * costs exactly one test, not the rest of the chapter. It sits behind a nested
 	 * {@code load.lsp} (the suite's {@code printer/format/}), whose loads are relative to
 	 * the chapter, and its expected value is spelled {@code #.}, which the driver
-	 * resolves before it evaluates the form, as the CLI does.
+	 * resolves before it evaluates the form, as the CLI does. It carries an RT property
+	 * ({@code :notes}) between its name and its form, runs in the suite's own package and
+	 * reads a variable of the auxiliary file its file loads itself.
 	 */
 	@Test
 	void aRawExceptionEscapingADeftestIsCountedAsAnErrorNotALostForm(@TempDir Path tempDir) throws Exception {
@@ -41,14 +43,17 @@ class AnsiChapterRunnerTest {
 		assertThat(output).isEqualToNormalizingWhitespace("""
 				%%%FILE universe.lsp
 				%%%AT 0
-				%%%EVAL 0 CellErrorException: The function %NO-SUCH-FUNCTION-IN-UNIVERSE is undefined
+				%%%EVAL 0 CellErrorException: The function CL-TEST::%NO-SUCH-FUNCTION-IN-UNIVERSE is undefined
 				%%%FILE mychapter/test.lsp
 				%%%AT 1
 				ERROR MY-BROKEN-TEST UnsupportedOperationException: setf does not support place: LENGTH
-				%%%FILE mychapter/sub/ok.lsp
+				%%%FILE mychapter/sub/ok-aux.lsp
 				%%%AT 2
+				%%%FILE mychapter/sub/ok.lsp
+				%%%AT 3
+				%%%AT 5
 				PASS MY-OK-TEST
-				%%%END 3
+				%%%END 6
 				""");
 
 		AnsiCompliance.ChapterResult result = AnsiCompliance.ChapterResult.parse("mychapter", output);
@@ -106,7 +111,14 @@ class AnsiChapterRunnerTest {
 		Files.writeString(chapter.resolve("load.lsp"), "(load \"test.lsp\")\n(load \"sub/load.lsp\")\n");
 		Files.writeString(chapter.resolve("test.lsp"), "(deftest my-broken-test (setf (length x) 1) nil)\n");
 		Files.writeString(chapter.resolve("sub").resolve("load.lsp"), "(load \"sub/ok.lsp\")\n");
-		Files.writeString(chapter.resolve("sub").resolve("ok.lsp"), "(deftest my-ok-test (+ 1 2) #.(+ 1 2))\n");
+		Files.writeString(chapter.resolve("sub").resolve("ok-aux.lsp"), "(defparameter *three* 3)\n");
+		Files.writeString(chapter.resolve("sub").resolve("ok.lsp"), """
+				(in-package :cl-test)
+				(compile-and-load "ok-aux.lsp")
+				(deftest my-ok-test :notes (:a-note)
+				  (values *three* (eq 'x 'cl-test::x))
+				  #.(+ 1 2) t)
+				""");
 		return suite;
 	}
 
