@@ -3429,15 +3429,16 @@ public final class LispEvaluator {
 			}
 			return apply(baseWarn, args, this.globalEnv);
 		}));
-		// *print-case* as a FIRST-CLASS value: (mapcar #'princ-to-string names) under a
-		// :downcase binding never reaches the operator seam in evalConsRareOperator, so
-		// the case route has to sit in the function value too -- the compile paths get it
-		// for free (a #'-reference compiles to a wrapper defun whose body IS the operator
-		// form, which the seam rewrites). Wrapped AFTER the Gray wrappers, so the
-		// no-case path still reaches them and the rewritten write-string is Gray-aware.
+		// What a printing operator does is decided in its function, on the values it is
+		// called with: the arguments may make the program's first condition, define a
+		// print-object method or load a library that defines one, and a function value
+		// is called from no form of the operator's. The compile paths know the whole
+		// program and rewrite the call. Wrapped AFTER the Gray wrappers, so the
+		// unrouted path still reaches them and the rewritten write-string is Gray-aware.
 		for (String printer : List.of(LispNames.PRINC, LispNames.PRIN1, LispNames.PRINT, LispNames.PRINC_TO_STRING,
-				LispNames.PRIN1_TO_STRING, LispNames.WRITE_TO_STRING)) {
-			wrapPrintCaseOperator(printer);
+				LispNames.PRIN1_TO_STRING, LispNames.WRITE_TO_STRING, LispNames.PRINC_PIECE_INTERNAL,
+				LispNames.PRIN1_PIECE_INTERNAL)) {
+			wrapPrintingOperator(printer);
 		}
 		// close is the one operator a program can legitimately own: CL spells a stream's
 		// close as a method on CLOSE ITSELF, and a defmethod on a built-in name already
@@ -10691,59 +10692,6 @@ public final class LispEvaluator {
 		}
 	}
 
-	/**
-	 * Whether the form spells a {@code torch:}/{@code torch::} qualified symbol anywhere
-	 * -- the trigger for pre-loading the library in the printing-operator case, where the
-	 * routing decision precedes the argument evaluation that would otherwise load it.
-	 * @param form the form to scan
-	 * @return whether a torch-qualified symbol occurs in it
-	 */
-	private static boolean referencesTorch(LispVal form) {
-		while (true) {
-			switch (form) {
-				case LispSymbol sym -> {
-					return TorchLibrary.isTorchQualified(sym);
-				}
-				case LispCons cons -> {
-					if (referencesTorch(cons.car())) {
-						return true;
-					}
-					form = cons.cdr();
-				}
-				default -> {
-					return false;
-				}
-			}
-		}
-	}
-
-	/**
-	 * The {@code geom} twin of {@link #referencesTorch}: {@code geom.lisp} carries
-	 * {@code print-object} methods on {@code geom:node}/{@code geom:solid}, so the first
-	 * {@code (print (geom:box ...))} of a session must load the library BEFORE the
-	 * routing decision, not during the argument evaluation after it.
-	 * @param form the form to scan
-	 * @return whether a geom-qualified symbol occurs in it
-	 */
-	private static boolean referencesGeom(LispVal form) {
-		while (true) {
-			switch (form) {
-				case LispSymbol sym -> {
-					return GeomLibrary.isGeomQualified(sym);
-				}
-				case LispCons cons -> {
-					if (referencesGeom(cons.car())) {
-						return true;
-					}
-					form = cons.cdr();
-				}
-				default -> {
-					return false;
-				}
-			}
-		}
-	}
-
 	private void ensureUsocketLoaded() {
 		synchronized (this.libraryLoadLock) {
 			if (this.usocketLibraryLoaded) {
@@ -11051,16 +10999,17 @@ public final class LispEvaluator {
 	}
 
 	/**
-	 * Wraps a printing operator's FUNCTION VALUE so a {@code #'}-reference honors
-	 * {@code *print-case*} exactly as the operator form does: while the variable holds a
-	 * converting value the call is rebuilt as the source form it would have been (its
-	 * evaluated arguments quoted in place) and handed to the SAME expansion the operator
-	 * seam uses, so no second rendering rule can drift from it. With the variable at
-	 * {@code :upcase} -- the default, and every program that never binds it -- the
-	 * wrapped built-in runs unchanged.
+	 * Wraps a printing operator's function: while a printer control is off its default, a
+	 * condition can exist or a class has a {@code print-object} method, the call is
+	 * rebuilt as a source form (its evaluated arguments quoted in place) and handed to
+	 * the expansion the compile paths rewrite the operator with, so no second rendering
+	 * rule can drift from it. Otherwise the wrapped built-in runs unchanged. The control
+	 * gate is the variables' CURRENT VALUE rather than the compile paths' "the program
+	 * mentions the variable" scan -- the interpreter has no whole-program pass to run one
+	 * in -- and the two agree because {@code %print-cased} re-reads them itself.
 	 * @param name the operator name
 	 */
-	private void wrapPrintCaseOperator(String name) {
+	private void wrapPrintingOperator(String name) {
 		LispVal base = this.globalEnv.lookupFunction(name);
 		this.globalEnv.defineFunction(name, new LispFunction(name, args -> {
 			if (LispNames.WRITE_TO_STRING.equals(name) && args.size() > 1) {
@@ -11078,10 +11027,16 @@ public final class LispEvaluator {
 				return eval(new LispCons(new LispSymbol(LispNames.PRINC_TO_STRING), quotedArguments(args)),
 						this.globalEnv);
 			}
-			if (!args.isEmpty() && args.size() <= 2 && printControlsInEffect()) {
-				LispVal form = new LispCons(new LispSymbol(name), quotedArguments(args));
-				ensurePrintObjectRuntimeLoadedIfRouted(true);
-				LispVal hooked = LispMacroExpander.expandPrintObjectHook((LispCons) form, this.closRegistry, true);
+			if (!args.isEmpty() && args.size() <= 2) {
+				if (this.closRegistry.routesConditionReports()) {
+					// Only the freshness check: a condition class defined between two
+					// prints renders through its report too.
+					ensureConditionReportRuntimeLoaded();
+				}
+				boolean printControls = printControlsInEffect();
+				ensurePrintObjectRuntimeLoadedIfRouted(printControls);
+				LispVal hooked = LispMacroExpander.expandPrintObjectHook(
+						new LispCons(new LispSymbol(name), quotedArguments(args)), this.closRegistry, printControls);
 				if (hooked != null) {
 					return eval(hooked, this.globalEnv);
 				}
@@ -13061,16 +13016,7 @@ public final class LispEvaluator {
 			case LispNames.PRINT, LispNames.PRINC, LispNames.PRIN1, LispNames.PRINC_TO_STRING,
 					LispNames.PRIN1_TO_STRING, LispNames.WRITE_TO_STRING, LispNames.PRINC_PIECE_INTERNAL,
 					LispNames.PRIN1_PIECE_INTERNAL: {
-				// Routed through print-object only when the program defines a method on
-				// it, and through %print-cased only while a printer-control variable
-				// holds a non-default value; otherwise the ordinary Environment function
-				// runs, unchanged. The renderer is INLINED here rather than called as a
-				// generated defun: the interpreter re-expands per call, so it always sees
-				// the current method set (a defmethod may follow the first print). The
-				// control gate is the CURRENT VALUE rather than the compile paths'
-				// "the program mentions the variable" scan -- the interpreter has no
-				// whole-program pass to run one in -- and the two agree because
-				// %print-cased re-reads the variables itself.
+				// How the value prints is its function's decision (wrapPrintingOperator).
 				LispCons checkedCall = StreamOperandChecks.checkedCall(cons);
 				if (checkedCall != cons) {
 					return checkedCall;
@@ -13079,40 +13025,6 @@ public final class LispEvaluator {
 					// A keyword tail binds the printer variables around the one-argument
 					// primitive, the same lowering both compilers take.
 					return LispMacroExpander.expandWriteToStringKeywords(cons);
-				}
-				if (LispNames.WRITE_TO_STRING.equals(name) && princConversionInEffect()) {
-					return new LispCons(new LispSymbol(LispNames.PRINC_TO_STRING), cons.cdr());
-				}
-				if (this.closRegistry.routesConditionReports()) {
-					// Already routing: only the freshness check, so a condition class
-					// defined between two prints renders through its report too.
-					ensureConditionReportRuntimeLoaded();
-				}
-				// The routing decision is taken BEFORE the argument is evaluated, and the
-				// torch library -- whose records carry (:print-object ...) methods -- is
-				// loaded lazily by that very evaluation. Without this the FIRST
-				// (print (torch:tensor ...)) of a session decides against a registry the
-				// method has not reached yet and renders the raw #S(...) form, while
-				// every
-				// later print routes. The same ordering seam as the torch:no-grad case
-				// above (.kb/torch.md); torch and geom are the only lazily loaded
-				// libraries that define a print-object method (geom's are on
-				// geom:node/geom:solid, .kb/geom.md) besides objc.lisp.
-				if (!this.torchLibraryLoaded && referencesTorch(cons)) {
-					ensureTorchLoaded();
-				}
-				if (!this.geomLibraryLoaded && referencesGeom(cons)) {
-					ensureGeomLoaded();
-				}
-				// objc.lisp's pointer types print through print-object methods too.
-				if (!this.objcLibraryLoaded && ObjcLibrary.references(java.util.List.of(cons))) {
-					ensureObjcLoaded();
-				}
-				boolean printControls = printControlsInEffect();
-				ensurePrintObjectRuntimeLoadedIfRouted(printControls);
-				LispVal hooked = LispMacroExpander.expandPrintObjectHook(cons, this.closRegistry, printControls);
-				if (hooked != null) {
-					return hooked;
 				}
 				break;
 			}
@@ -13610,14 +13522,6 @@ public final class LispEvaluator {
 				break;
 			}
 			case LispNames.COERCE: {
-				// A packed (unsigned-byte 8|16|32) result type is the one designator
-				// expandCoerce cannot express (it collapses a compound spec to its head);
-				// the shared lowering answers the same %seq-int-vector call every backend
-				// uses (.kb/concatenate-result-families.md).
-				LispVal packed = ConcatenateForms.packedVectorCoerce(cons, this.closRegistry);
-				if (packed != null) {
-					return eval(packed, env);
-				}
 				return singleValue(evalSequenceCoerce(cons, env));
 			}
 			case LispNames.SEARCH:
@@ -20560,12 +20464,27 @@ public final class LispEvaluator {
 	 * @return the coerced value
 	 */
 	private LispVal evalSequenceCoerce(LispCons cons, Environment env) {
+		LispVal resolved = ConcatenateForms.resolvedCoerce(cons, this.closRegistry);
+		if (resolved != null) {
+			return eval(resolved, env);
+		}
 		List<LispVal> parts = cons.toList();
+		if (parts.size() == 3 && computesCoerceType(parts.get(2))) {
+			// The type is read where the call runs, through the deftypes registered by
+			// then: one of a sequence is what it means written literally, any other the
+			// computed dispatch's, whose last arm asks typep.
+			LispVal value = quoteValue(eval(parts.get(1), env));
+			LispVal named = LispMacroExpander.sequenceTypeNamed(eval(parts.get(2), env), this.closRegistry);
+			boolean sequence = ConcatenateForms.resultSpec(named, null) != null;
+			LispVal literal = sequence ? quoteValue(named) : new LispCons(new LispSymbol(LispNames.IDENTITY),
+					new LispCons(quoteValue(named), LispNil.INSTANCE));
+			LispCons call = new LispCons(cons.car(), new LispCons(value, new LispCons(literal, LispNil.INSTANCE)));
+			return sequence ? evalSequenceCoerce(call, this.globalEnv)
+					: eval(LispMacroExpander.expandCoerce(call, true, false, name -> false, true), this.globalEnv);
+		}
 		String type = parts.size() == 3 ? coerceSequenceTypeName(parts.get(2)) : null;
 		if (type == null) {
-			// A COMPUTED result type: the registry rides along so a designator naming a
-			// user deftype resolves before the family dispatch reads its head.
-			return eval(LispMacroExpander.expandCoerce(cons, true, false, false, this.closRegistry, true, true), env);
+			return eval(LispMacroExpander.expandCoerce(cons, true, false, name -> false, true), env);
 		}
 		LispVal value = eval(parts.get(1), env);
 		LispVal fast = coerceSequenceFast(value, type);
@@ -20577,9 +20496,12 @@ public final class LispEvaluator {
 		LispVal quoted = new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(value, LispNil.INSTANCE));
 		LispVal rebuilt = new LispCons(new LispSymbol(LispNames.COERCE),
 				new LispCons(quoted, new LispCons(parts.get(2), LispNil.INSTANCE)));
-		return eval(
-				LispMacroExpander.expandCoerce((LispCons) rebuilt, true, false, false, this.closRegistry, true, true),
-				env);
+		return eval(LispMacroExpander.expandCoerce((LispCons) rebuilt, true, false, name -> false, true), env);
+	}
+
+	private static boolean computesCoerceType(LispVal typeForm) {
+		return typeForm instanceof LispSymbol sym ? !sym.isKeyword() : typeForm instanceof LispCons form
+				&& !(form.car() instanceof LispSymbol quote && LispNames.QUOTE.equals(quote.name()));
 	}
 
 	// The literal sequence result type a (coerce x 'type) form names, normalized the way

@@ -12,10 +12,13 @@ for a handful) and probes against SBCL 2.2.9 that answer alike on the interprete
 - **`coerce` to a literal type it has no conversion for answers an object of another type instead of
   signalling**: `(coerce "x" 'integer)` is `#(#\x)`, `(coerce '(1 2) 'symbol)` `#(1 2)`,
   `(coerce 'a 'integer)` `A`, `(coerce 97 'character)` `97`, `(coerce 1.5 'integer)` `1.5`,
-  `(coerce '(a b c) '(vector * 2))` `#(A B C)` (the length is `.todo/p54`'s), and `(coerce "A" 'character)` `#(#\A)` where CL has
-  the character. A type read at run time signals, a `simple-error` where CL has a `type-error`.
+  `(coerce nil 'symbol)` `#()`, `(coerce '(1) 'sequence)` `#(1)`, and `(coerce "A" 'character)` `#(#\A)` where
+  CL has the character. A type read at run time signals, a `simple-error` where CL has a `type-error` or, for
+  `character`, the character; `(coerce 5 'list)` expects `sequence` where CL expects `list`.
   `coerce.10`, `coerce.error.2`-`.4`/`.9`. An object already of the type stays itself; a program whose
-  `coerce` is right must not grow.
+  `coerce` is right must not grow. The three sites read a `deftype` first (`ConcatenateForms.resolvedCoerce`),
+  so the arm to change in `LispMacroExpander.expandCoerce`, a vector for a name it has no arm for, meets names
+  no program defines alone; `LispEvaluatorTest` pins `(coerce '(1 2) 'no-such-type)` there as `#(1 2)`.
 - `(coerce v 'bit-vector)` and `(coerce #*10 'simple-vector)` answer a vector of the other kind
   (`coerce.12`/`.15`).
 - **`(subtypep x 'atom)` is `nil t`, "certainly not", for every type but `atom`.** Of the names it is

@@ -216,10 +216,16 @@ final class JvmCharCompiler {
 		}
 		JvmExprCompiler.compileExpr(cons.toList().get(1), ctx, className);
 		LispCons compoundType = form.compoundType();
-		if (compoundType != null) {
+		LispVal typeForm = form.typeForm();
+		if (compoundType != null || typeForm != null) {
 			// A compound type is the report's own, printed and carried as it is: _teOf,
 			// whose report the rename below keeps verbatim.
-			emitTypeValue(compoundType, ctx);
+			if (typeForm != null) {
+				JvmExprCompiler.compileExpr(typeForm, ctx, className);
+			}
+			else {
+				emitTypeValue(java.util.Objects.requireNonNull(compoundType), ctx);
+			}
 			ctx.body.invokestatic(JvmEmitHelper.selfMethod(ctx, className, JvmOperandTypeRuntime.TE_OF,
 					JvmOperandTypeRuntime.TE_OF_DESC));
 		}
