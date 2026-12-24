@@ -779,6 +779,8 @@ public final class EvalReferences {
 				if (!this.quiet) {
 					this.symbols.add(unqualified(symbol.name()));
 				}
+				// 'eval is the function a funcall or a symbol-function is handed.
+				this.evaluates = this.evaluates || LispNames.EVAL.equals(standardName(symbol));
 				spell(symbol);
 				loopWord(symbol);
 			}

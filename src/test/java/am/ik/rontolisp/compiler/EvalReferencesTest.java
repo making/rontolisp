@@ -148,6 +148,8 @@ class EvalReferencesTest {
 				"%EVAL-ROW-PROG1");
 		assertThat(definitions("(eval (list 'incf 'x))")).contains("%EVAL-ROW-INCF");
 		assertThat(definitions("(eval '(push (pop a) (car b)))")).contains("%EVAL-ROW-PUSH", "%EVAL-ROW-POP");
+		// eval named as a value evaluates as a call of it does.
+		assertThat(definitions("(funcall (symbol-function 'eval) '(push 1 x))")).contains("%EVAL-ROW-PUSH");
 		assertThat(definitions("(eval '(check-type x symbol))")).contains("%EVAL-ROW-CHECK-TYPE")
 			.doesNotContain("%EVAL-CORRECTABLE-CHECK-TYPE");
 		assertThat(definitions("(handler-bind () (eval '(check-type x symbol)))"))
