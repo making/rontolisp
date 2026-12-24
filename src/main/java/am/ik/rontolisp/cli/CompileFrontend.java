@@ -1143,15 +1143,21 @@ final class CompileFrontend {
 		// is named only by clojure.lisp's HTTP client, and a wasm target compiles the
 		// Lisp one (the interpreter and the JVM have runtime/RontoInflate); inside the
 		// prelude, which supplies what the decoder is written over.
-		// A one-argument intern / find-symbol of the user program reads *package*
-		// (CurrentPackageIntern): right after user-macro expansion, before any library
-		// splice, whose own one-argument interns take a canonical spelling verbatim.
 		// What the forms a compiled eval runs can reach, ahead of the splices: a
 		// wrapper's
 		// body reaches the prelude. Not on --no-gc, which has no eval runtime.
 		UserMacroRows[] macros = { UserMacroRows.NONE };
-		List<LispVal> expanded = CurrentPackageIntern.rewrite(UserMacroExpander.expand(ObjcLibrary.withMacros(loaded),
-				programHead, features, consumed -> macros[0] = new RewrittenRows(consumed)));
+		List<LispVal> expanded = UserMacroExpander.expand(ObjcLibrary.withMacros(loaded), programHead, features,
+				consumed -> macros[0] = consumed);
+		// A one-argument intern / find-symbol of the user program, its macros included,
+		// reads *package* (CurrentPackageIntern): right after user-macro expansion,
+		// before any library splice, whose own one-argument interns take a canonical
+		// spelling verbatim.
+		boolean leavesClUser = CurrentPackageIntern.leavesClUser(expanded);
+		if (leavesClUser) {
+			expanded = CurrentPackageIntern.rewrite(expanded);
+		}
+		UserMacroRows macroRows = new RewrittenRows(macros[0], leavesClUser);
 		// RegexLibrary right OUTSIDE the front ends' libraries too: the engine is named
 		// only by clojure.lisp and java.lisp. UriLibrary beside it: java.net.URI's rules
 		// are named only by clojure.lisp and a lowered Java program.
@@ -1170,7 +1176,7 @@ final class CompileFrontend {
 																		StarlarkLibrary.process(JavaLibrary.process(
 																				noGc ? expanded
 																						: EvalReferences.process(
-																								expanded, macros[0]),
+																								expanded, macroRows),
 																				features)),
 																		features, input.standards()),
 																!wasm, input.lowersAtRunTime(), input.linked())))),
@@ -1433,8 +1439,10 @@ final class CompileFrontend {
 		return component ? WitExportDirective.Backend.WASM_COMPONENT : WitExportDirective.Backend.WASM_GC;
 	}
 
-	/** The program's macros with the same rewrite its own forms had. */
-	private record RewrittenRows(UserMacroRows rows) implements UserMacroRows {
+	/**
+	 * The program's macros with the rewrite its own forms had, or one of their own needs.
+	 */
+	private record RewrittenRows(UserMacroRows rows, boolean leavesClUser) implements UserMacroRows {
 
 		@Override
 		public java.util.Set<String> names() {
@@ -1449,7 +1457,8 @@ final class CompileFrontend {
 		@Override
 		public @Nullable LispVal row(String name, String rowName) {
 			LispVal row = this.rows.row(name, rowName);
-			return row == null ? null : CurrentPackageIntern.rewrite(List.of(row)).get(0);
+			return row != null && (this.leavesClUser || CurrentPackageIntern.leavesClUser(List.of(row)))
+					? CurrentPackageIntern.rewrite(row) : row;
 		}
 
 		@Override
