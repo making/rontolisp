@@ -987,7 +987,9 @@ but for the printed instance and the condition an unset instance signals.
   `set-funcallable-instance-function`, which tests `%obj-p` and `functionp` because a type test of the
   class would seed it in the walk. The two classes' table rows cost a program that only loads the
   library 2,296-3,083 B raw / 471-528 B gzip of wasm (ci-spec `classes-made-at-run-time`,
-  `slot-access-protocol-methods`, 2026-12-25).
+  `slot-access-protocol-methods`, 2026-12-25). Residual: a name forged at run time
+  (`(find-class (intern "FUNCALLABLE-STANDARD-OBJECT" :closer-mop))`) finds the class on the
+  interpreter alone, as `standard-method`'s family does.
 - A metaclass descending from FSC APPENDS FSO to the superclasses (AMOP's default), after the
   declared ones so the layout prefix stays.
 - **Storage**: `LispLayout.asFuncallable()` adds two cells past the declared slots,
