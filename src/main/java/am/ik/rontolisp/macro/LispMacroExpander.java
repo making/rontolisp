@@ -23908,9 +23908,11 @@ public final class LispMacroExpander {
 				}
 				metaclassName = metaclassInfo.name();
 				closRegistry.markMetaclassed(className, metaclassInfo.name());
-				if (metaclassInfo.ancestors().contains(ClosRegistry.FUNCALLABLE_STANDARD_CLASS_NAME)
+				if (metaclassInfo.ancestors()
+					.contains(ClosRegistry.normalize(ClosRegistry.FUNCALLABLE_STANDARD_CLASS_NAME))
 						&& superInfos.stream()
-							.noneMatch(s -> s.ancestors().contains(ClosRegistry.FUNCALLABLE_STANDARD_OBJECT_NAME))) {
+							.noneMatch(s -> s.ancestors()
+								.contains(ClosRegistry.normalize(ClosRegistry.FUNCALLABLE_STANDARD_OBJECT_NAME)))) {
 					// AMOP: a funcallable-standard-class's instances are funcallable,
 					// and its default superclass is funcallable-standard-object.
 					// Appended, so a declared first superclass keeps the layout prefix;

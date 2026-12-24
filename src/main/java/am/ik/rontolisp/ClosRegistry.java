@@ -569,7 +569,7 @@ public final class ClosRegistry {
 	 * slot, so the layout is the root's.
 	 */
 	private void seedStandardSlotDefinitionClass(String name, String parent) {
-		this.seededClassNames.add(name);
+		this.seededClassKeys.add(normalize(name));
 		ClassInfo parentInfo = java.util.Objects.requireNonNull(this.classes.get(parent));
 		java.util.Set<String> ancestors = new java.util.LinkedHashSet<>(parentInfo.ancestors());
 		ancestors.add(STANDARD_SLOT_DEFINITION_NAME);
@@ -703,7 +703,7 @@ public final class ClosRegistry {
 			if (layout.funcallable()) {
 				tags.add(layout.tag());
 				String name = LispLayout.printNameOfTag(layout.tag());
-				instantiable = instantiable || name == null || !this.seededClassNames.contains(name);
+				instantiable = instantiable || name == null || !isSeededClass(name);
 			}
 		}
 		// Only SEEDED funcallable classes (the funcallable-standard-object a program
@@ -720,11 +720,11 @@ public final class ClosRegistry {
 	 * {@code defclass}/{@code define-condition}. Seeded classes have no generated keyword
 	 * constructor -- the only exception, the MOP base trio, gets its constructors emitted
 	 * separately by the metaclass-protocol runtime.
-	 * @param name the canonical class name
+	 * @param name the class name as spelled
 	 * @return {@code true} for a seeded class
 	 */
 	public boolean isSeededClass(String name) {
-		return this.seededClassNames.contains(name);
+		return this.seededClassKeys.contains(normalize(name));
 	}
 
 	/**
@@ -761,7 +761,7 @@ public final class ClosRegistry {
 	 * {@code java:} operator or the class.
 	 */
 	public void ensureJavaExceptionSeeded() {
-		if (this.classes.containsKey(JAVA_EXCEPTION_CLASS_NAME)) {
+		if (this.classes.containsKey(normalize(JAVA_EXCEPTION_CLASS_NAME))) {
 			return;
 		}
 		// %-fenced like the no-applicable-method slots: a plain CAUSE would turn a
@@ -815,11 +815,8 @@ public final class ClosRegistry {
 				new LispVal[] { stream });
 	}
 
-	/**
-	 * The condition class {@link #ensureJavaExceptionSeeded} registers, as the registry
-	 * spells {@code java:java-exception}.
-	 */
-	public static final String JAVA_EXCEPTION_CLASS_NAME = "JAVA::JAVA-EXCEPTION";
+	/** The condition class {@link #ensureJavaExceptionSeeded} registers. */
+	public static final String JAVA_EXCEPTION_CLASS_NAME = LispNames.JAVA_EXCEPTION_QUALIFIED;
 
 	/**
 	 * The slot of {@link #JAVA_EXCEPTION_CLASS_NAME} holding the throwable, after the
@@ -1110,7 +1107,8 @@ public final class ClosRegistry {
 	 */
 	public @Nullable LispVal newReportingCondition(String className, @Nullable LispVal message,
 			java.util.Map<String, LispVal> slotValues) {
-		LispLayout layout = findLayoutByTag(LispLayout.CLASS_TAG_PREFIX + normalize(className));
+		ClassInfo info = findClassExactly(className);
+		LispLayout layout = info == null ? null : findLayoutByTag(LispLayout.CLASS_TAG_PREFIX + info.name());
 		if (layout == null) {
 			return null;
 		}
@@ -1213,11 +1211,13 @@ public final class ClosRegistry {
 	 * The seeded root of the funcallable instances (AMOP's
 	 * {@code funcallable-standard-object}): slot-less, and every class descending from it
 	 * gets a funcallable layout ({@link LispLayout#funcallable()}). Registered under its
-	 * {@code closer-mop} name, like {@link #JAVA_EXCEPTION_CLASS_NAME} under its
-	 * package's, so a compiled {@code find-class} of the symbol a program spells matches
-	 * one of the class's spellings.
+	 * {@code closer-mop} name, which that package exports.
 	 */
-	public static final String FUNCALLABLE_STANDARD_OBJECT_NAME = LispNames.CLOSER_MOP_PKG + "::"
+	public static final String FUNCALLABLE_STANDARD_OBJECT_NAME = LispNames.CLOSER_MOP_PKG + ":"
+			+ FUNCALLABLE_STANDARD_OBJECT;
+
+	/** The registry key of {@link #FUNCALLABLE_STANDARD_OBJECT_NAME}. */
+	private static final String FUNCALLABLE_STANDARD_OBJECT_KEY = LispNames.CLOSER_MOP_PKG + "::"
 			+ FUNCALLABLE_STANDARD_OBJECT;
 
 	/**
@@ -1226,7 +1226,7 @@ public final class ClosRegistry {
 	 * descending from it) as its {@code :metaclass} gets
 	 * {@link #FUNCALLABLE_STANDARD_OBJECT_NAME} among its superclasses.
 	 */
-	public static final String FUNCALLABLE_STANDARD_CLASS_NAME = LispNames.CLOSER_MOP_PKG + "::"
+	public static final String FUNCALLABLE_STANDARD_CLASS_NAME = LispNames.CLOSER_MOP_PKG + ":"
 			+ FUNCALLABLE_STANDARD_CLASS;
 
 	/**
@@ -1248,12 +1248,7 @@ public final class ClosRegistry {
 	/** The {@code closer-mop} symbol naming {@link #EQL_SPECIALIZER_NAME}. */
 	public static final String EQL_SPECIALIZER = "EQL-SPECIALIZER";
 
-	/**
-	 * AMOP's {@code standard-accessor-method}, registered under its {@code closer-mop}
-	 * name in the EXTERNAL spelling the reader gives it, so {@code class-name} answers
-	 * the symbol a program reads ({@link #FUNCALLABLE_STANDARD_OBJECT_NAME}'s internal
-	 * spelling does not).
-	 */
+	/** AMOP's {@code standard-accessor-method}, under its {@code closer-mop} name. */
 	public static final String STANDARD_ACCESSOR_METHOD_NAME = LispNames.CLOSER_MOP_PKG + ":"
 			+ STANDARD_ACCESSOR_METHOD;
 
@@ -1556,10 +1551,13 @@ public final class ClosRegistry {
 	/**
 	 * Registers a built-in class (a condition of the seeded hierarchy, or one of the MOP
 	 * base classes) with nil-defaulted slots: parent slots first, then the given ones,
-	 * each accepting its {@code :slot-name} initarg.
+	 * each accepting its {@code :slot-name} initarg. The name is spelled as the reader
+	 * spells the class's symbol, one colon where its package exports it: like a
+	 * {@code defclass}'s it is what {@code class-name} answers and what the compile
+	 * paths' tables of class designators hold.
 	 */
 	private void seedClass(String name, @Nullable String parent, String... slotNames) {
-		this.seededClassNames.add(name);
+		this.seededClassKeys.add(normalize(name));
 		ClassInfo parentInfo = parent == null ? null : this.classes.get(normalize(parent));
 		java.util.List<SlotSpec> slots = new java.util.ArrayList<>(parentInfo == null ? List.of() : parentInfo.slots());
 		java.util.List<SlotSpec> directSlots = new java.util.ArrayList<>();
@@ -3075,8 +3073,8 @@ public final class ClosRegistry {
 		return registered != inst;
 	}
 
-	/** The names registered by {@code seedClass} (see {@link #isSeededClass}). */
-	private final Set<String> seededClassNames = new java.util.HashSet<>();
+	/** The registry keys of the seeded classes (see {@link #isSeededClass}). */
+	private final Set<String> seededClassKeys = new java.util.HashSet<>();
 
 	/**
 	 * Class name (normalized) to the extra parent types beyond the first -- the lite
@@ -4842,7 +4840,7 @@ public final class ClosRegistry {
 		// the instance shape can never disagree with the slot list it was built from.
 		LispLayout layout = LispLayout.ofClass(info.name(), info.slots().stream().map(SlotSpec::baseName).toList(),
 				info.slots().stream().map(SlotSpec::initform).toList());
-		if (info.ancestors().contains(FUNCALLABLE_STANDARD_OBJECT_NAME)) {
+		if (info.ancestors().contains(FUNCALLABLE_STANDARD_OBJECT_KEY)) {
 			// The function cell (LispLayout.FUNCALLABLE_CELL) and the tail cell, past
 			// the declared slots; a funcallable Gray input stream parks its pushback in
 			// the tail one.
@@ -4912,7 +4910,7 @@ public final class ClosRegistry {
 	 */
 	public boolean definesInstanceTypes() {
 		return this.layoutsByTag.keySet().stream().anyMatch(tag -> tag.startsWith(LispLayout.STRUCT_TAG_PREFIX))
-				|| !this.seededClassNames.containsAll(this.classes.keySet());
+				|| !this.seededClassKeys.containsAll(this.classes.keySet());
 	}
 
 	/**
