@@ -61,44 +61,36 @@ stored through the generic `%aset` and stepped by the generic `+`, so a program 
 had both. No gate finds an array by the injected definitions: every scan for `make-array` / `%aset`
 reads the source program.
 
-- **Trap: a second caller of a helper that had one is a loss there.** With `_vec_of` as it was, a
-  header and a `_vec_sync` call, hello-clack's Worker grew by 20 B: its one call had held the body.
-  What pays is that every maker of such a vector calls it, not that fewer do: the JSON parser's
-  arrays, `make-array` of a dimension proven an integer, and over characters its twin `_charvec_of`
+- **Trap: a second caller of a helper that had one is a loss there.** Alone it held the body, and
+  `WasmCallSites` gives a function what every caller does around it. What pays is that every maker of
+  such a vector calls `_vec_of`, not that fewer do: the JSON parser's arrays, `make-array` of a
+  dimension proven an integer, a literal, and over characters its twin `_charvec_of`
   (`_rev_chars_to_string`, `_subseq_str` of a character vector). A string in string form holds no such
-  vector and is a cell of its own (`WasmArrayRuntimeBuilder.emitNewStringFormCell`).
-- Both make the cell with its storage and meta fields, so a module whose vectors all come from them
-  has no `_vec_sync` (145 B). Each is under `WasmInliner`'s 64 B, so that a lone call still takes it.
+  vector and is a cell of its own, its fields null (`WasmArrayRuntimeBuilder.emitNewStringFormCell`).
+- **And that nothing reads the fields back off a header**: with that function (145 B) left for the
+  other arrays, 4 to 16 of the 71 small programs were larger than without the makers. `_arr_of` makes
+  those with their fields ([adjustable-arrays.md](adjustable-arrays.md), "What an element access
+  costs").
 
-Raw / `gzip -9`, `7e4267ad2` without and with it, no module larger raw (the default level's part of the
-small programs is [optimize-dead-code-elimination.md](optimize-dead-code-elimination.md)'s "Where it is
-the only move"):
+Raw / `gzip -9`, `f28f06512` without and with the makers and the copies by `tee`
+([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "A copy the forward
+propagation takes"):
 
 | | before | after |
 | --- | ---: | ---: |
-| `(coerce l 'vector)` | 5,268 / 2,371 | 3,989 / 1,719 |
-| `(reverse s)` | 7,084 / 3,126 | 6,395 / 2,874 |
-| `(reverse v)` | 6,646 / 2,943 | 5,555 / 2,543 |
-| `(reverse s)` under a `handler-case` | 23,428 / 8,898 | 21,182 / 8,081 |
-| zlib, `--optimize` | 114,390 / 35,245 | 114,226 / 35,169 |
-| zlib, `--optimize=size` | 61,138 / 27,594 | 61,023 / 27,615 |
-| httpbin's Worker | 123,673 / 55,015 | 123,363 / 54,961 |
-| `examples/java/http/Server.java`'s | 161,329 / 77,176 | 160,966 / 77,104 |
-| hello-clack's | 610,884 / 257,746 | 610,583 / 257,677 |
-| hello-ningle's | 1,202,508 / 478,941 | 1,202,045 / 478,286 |
-| hello-mvcfn-spring's (on `ddb895e1c`) | 634,505 / 390,316 | 634,039 / 390,197 |
+| `(coerce l 'vector)` | 5,225 / 2,351 | 3,995 / 1,738 |
+| `(reverse s)` | 7,064 / 3,126 | 6,407 / 2,892 |
+| `(reverse v)` | 6,562 / 2,930 | 5,553 / 2,540 |
+| `(reverse s)` under a `handler-case` | 22,094 / 8,570 | 21,125 / 8,203 |
+| zlib, `--optimize` | 111,310 / 35,167 | 111,129 / 34,983 |
+| zlib, `--optimize=size` | 59,351 / 27,333 | 59,129 / 27,191 |
+| httpbin's Worker | 120,326 / 54,414 | 120,077 / 54,326 |
+| `examples/java/http/Server.java`'s | 156,951 / 76,027 | 156,597 / 75,916 |
+| hello-clack's | 581,388 / 251,678 | 580,684 / 251,014 |
+| hello-ningle's | 1,138,373 / 467,314 | 1,136,297 / 466,473 |
 
-The 71 small programs: 636,547 -> 612,796 raw at the default level, 580,144 -> 563,198 at
+The 71 small programs: 622,850 -> 602,697 raw at the default level, 567,859 -> 552,098 at
 `--optimize=size`, none larger at either; their JVM classes are the same bytes.
-
-**Behind `am.ik.wasm.WasmCallSites` the makers earn less, and one program grows.** That pass gives
-`_vec_sync` the header where every caller builds one, a shared maker by itself. At `ff642a00b`, with
-the copies by `tee` ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "A copy the
-forward propagation takes"): the 71 programs 633,211 -> 610,711 and 576,274 -> 560,326; a `json-parse`
-under a `json-stringify`, 36,681 B, is 21 B larger, 15 at the size level (`gzip` 18 and 1 smaller): four
-makers, whose header `_vec_sync` took for 27 B where `_vec_of` and `_charvec_of` are 100. Workers:
-httpbin's 120,465 / 54,378 -> 120,213 / 54,330, hello-clack's 581,281 / 251,068 -> 580,622 / 250,862,
-hello-ningle's 1,137,410 / 467,022 -> 1,135,285 / 466,178.
 
 ## The computed-coerce fall-through is a `typep`, coupling two gates
 A computed result type's leftover arm is `(if (typep x spec) x (error ...))`, a call to the

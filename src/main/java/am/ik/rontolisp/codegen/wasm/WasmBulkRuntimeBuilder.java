@@ -129,7 +129,15 @@ final class WasmBulkRuntimeBuilder {
 	 */
 	static final int LIST_TO_VECTOR = CHARVEC_OF + 1;
 
-	static final int FUNC_COUNT = LIST_TO_VECTOR + 1;
+	/**
+	 * {@code _arr_of (dims, data, fill-pointer, adjustable, marker) -> array}: the
+	 * general array of any rank over its dimensions and the storage they count,
+	 * remembering the element type its marker stands for
+	 * ({@link WasmArrayCompiler#elementTypeMarker}).
+	 */
+	static final int ARRAY_OF = LIST_TO_VECTOR + 1;
+
+	static final int FUNC_COUNT = ARRAY_OF + 1;
 
 	/**
 	 * Which of {@code _lit_init}'s parts the block's function at an offset is.
@@ -202,6 +210,7 @@ final class WasmBulkRuntimeBuilder {
 				WasmLispCompiler.TYPE_CALLABLE_BASE;
 			case JOIN -> WasmLispCompiler.TYPE_CALLABLE_BASE + 1;
 			case SORT, CAT, COUNT -> WasmLispCompiler.TYPE_CALLABLE_BASE + 3;
+			case ARRAY_OF -> WasmLispCompiler.TYPE_CALLABLE_BASE + 4;
 			case ARRAY_KIND, SIMPLE_ARRAY_KIND -> WasmLispCompiler.TYPE_RAT_GET;
 			default -> throw new IllegalArgumentException("no bulk runtime function " + i);
 		};
@@ -263,6 +272,7 @@ final class WasmBulkRuntimeBuilder {
 			case VIEW_TARGET -> buildViewTarget(flags);
 			case CHARVEC_OF -> buildVecOf(1, flags);
 			case LIST_TO_VECTOR -> buildListToVector();
+			case ARRAY_OF -> buildArrayOf(flags);
 			default -> throw new IllegalArgumentException("no bulk runtime function " + i);
 		};
 	}
@@ -327,10 +337,9 @@ final class WasmBulkRuntimeBuilder {
 	}
 
 	// _vec_of (data) and _charvec_of (data): (dims . ((nil . (nil . marker)) . data)),
-	// the
-	// general vector of no fill pointer that (make-array n) builds, over the storage it
-	// is
-	// given. Its cell names that storage and the meta cons, as _vec_sync would have it.
+	// the general vector of no fill pointer that (make-array n) builds, over the storage
+	// it is given. Its cell names that storage and the meta cons
+	// (WasmLispCompiler.CELL_STORAGE_FIELD).
 	private static byte[] buildVecOf(int marker, Flags flags) {
 		Asm a = new Asm(1);
 		int meta = a.local(Kind.CONS);
@@ -342,11 +351,39 @@ final class WasmBulkRuntimeBuilder {
 		WasmEmitHelper.emitNewCons(a.w, flags.identityHash());
 		WasmEmitHelper.emitNewCons(a.w, flags.identityHash());
 		a.get(0).refCast(ARR).get(meta);
+		emitCellOverFields(a, flags);
+		return a.finish();
+	}
+
+	// _arr_of (dims, data, fill-pointer, adjustable, marker): (dims . ((fill-pointer .
+	// (adjustable . marker)) . data)). A vector's cell names the storage and the meta
+	// cons (WasmLispCompiler.CELL_STORAGE_FIELD); one of another rank names neither.
+	private static byte[] buildArrayOf(Flags flags) {
+		Asm a = new Asm(5);
+		int meta = a.local(Kind.CONS);
+		int header = a.local(Kind.CONS);
+		a.get(0).get(2).get(3).get(4);
+		WasmEmitHelper.emitNewCons(a.w, flags.identityHash());
+		WasmEmitHelper.emitNewCons(a.w, flags.identityHash());
+		a.tee(meta).get(1);
+		WasmEmitHelper.emitNewCons(a.w, flags.identityHash());
+		WasmEmitHelper.emitNewCons(a.w, flags.identityHash());
+		a.set(header);
+		a.get(0).refCast(ARR).arrayLen().i32(1).op(Instruction.I32_EQ).ifEq();
+		a.get(header).get(1).refCast(ARR).get(meta);
+		emitCellOverFields(a, flags);
+		a.elseArm().get(header);
+		WasmEmitHelper.emitNewCell(a.w, flags.identityHash());
+		a.end();
+		return a.finish();
+	}
+
+	// struct.new TYPE_CELL over the header, the storage and the meta cons on the stack.
+	private static void emitCellOverFields(Asm a, Flags flags) {
 		if (flags.identityHash()) {
 			a.i32(0);
 		}
 		a.structNew(CELL);
-		return a.finish();
 	}
 
 	// _list_to_vec (list): the elements stored in the list's own order, and _vec_of. A
@@ -391,7 +428,7 @@ final class WasmBulkRuntimeBuilder {
 
 	// The storage and the length of the general vector in a local -- a rank-1 array with
 	// storage of its own, whose cell names both
-	// (WasmArrayRuntimeBuilder.buildVecSyncBody)
+	// (WasmLispCompiler.CELL_STORAGE_FIELD)
 	// -- or a branch to fail. The length is the fill pointer, else the storage's own.
 	private static void vectorStorage(Asm a, int value, int storage, int n, int scratch, String fail) {
 		a.get(value).refTest(CELL).op(Instruction.I32_EQZ).brIf(fail);
@@ -460,17 +497,9 @@ final class WasmBulkRuntimeBuilder {
 			a.get(s.i).get(s.m).op(Instruction.I32_ADD).set(s.from);
 		});
 		piece(a, s, s.end, flags.speed());
-		// (dims . ((fill-pointer . (adjustable . 0)) . data)), as make-array builds it
-		a.get(s.n).i31().arrayNewFixed(ARR, 1);
-		a.get(s.n).i31();
-		a.call(WasmLispCompiler.FUNC_T_SYM);
-		a.i32(0).i31();
-		WasmEmitHelper.emitNewCons(a.w, flags.identityHash());
-		WasmEmitHelper.emitNewCons(a.w, flags.identityHash());
-		a.get(s.out);
-		WasmEmitHelper.emitNewCons(a.w, flags.identityHash());
-		WasmEmitHelper.emitNewCons(a.w, flags.identityHash());
-		WasmEmitHelper.emitNewArrayCell(a.w, flags.identityHash());
+		a.get(s.n).i31().arrayNewFixed(ARR, 1).get(s.out);
+		a.get(s.n).i31().call(WasmLispCompiler.FUNC_T_SYM).i32(0).i31();
+		a.call(WasmLispCompiler.FUNC_BULK_BASE + ARRAY_OF);
 		a.ret();
 		a.end();
 		a.refNull();

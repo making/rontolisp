@@ -266,10 +266,10 @@ final class WasmArrayCompiler {
 			adjValSlot = setTemp(ctx);
 		}
 
-		// header = cons(dimsArr, cons(cons(fp, cons(adj, marker)), data)); the marker
-		// says what the elements were asked to be (elementTypeMarker), 0 for anything.
-		// cell = struct.new TYPE_CELL(header)
+		// the array over them; the marker says what the elements were asked to be
+		// (elementTypeMarker), 0 for anything
 		getLocal(ctx, dimsArrSlot);
+		getLocal(ctx, dataArrSlot);
 		if (fpValSlot >= 0) {
 			getLocal(ctx, fpValSlot);
 		}
@@ -291,12 +291,7 @@ final class WasmArrayCompiler {
 		// them is a string is the rank's to say, a runtime fact _charvec_p asks.
 		i32Const(ctx, marker);
 		boxI31(ctx);
-		WasmEmitHelper.emitNewCons(ctx);
-		WasmEmitHelper.emitNewCons(ctx);
-		getLocal(ctx, dataArrSlot);
-		WasmEmitHelper.emitNewCons(ctx);
-		WasmEmitHelper.emitNewCons(ctx);
-		WasmEmitHelper.emitNewArrayCell(ctx);
+		callFixed(ctx, WasmLispCompiler.FUNC_BULK_BASE + WasmBulkRuntimeBuilder.ARRAY_OF);
 	}
 
 	/**
@@ -644,9 +639,10 @@ final class WasmArrayCompiler {
 			return;
 		}
 		ctx.writer.write(Instruction.ELSE);
-		// general: data = array.new buckets(init, total); header; cell. The header
-		// REMEMBERS the (unsigned-byte width) that selected no representation at this
-		// rank -- the one trace it leaves besides the 0 fill.
+		// general: data = array.new buckets(init, total); header; cell, whose fields a
+		// rank other than 1 leaves null. The header REMEMBERS the (unsigned-byte width)
+		// that selected no representation at this rank -- the one trace it leaves besides
+		// the 0 fill.
 		getLocal(ctx, initSlot);
 		getLocal(ctx, totalSlot);
 		WasmEmitHelper.castI31GetS(ctx);
@@ -662,7 +658,7 @@ final class WasmArrayCompiler {
 		getLocal(ctx, dataArrSlot);
 		WasmEmitHelper.emitNewCons(ctx);
 		WasmEmitHelper.emitNewCons(ctx);
-		WasmEmitHelper.emitNewArrayCell(ctx);
+		WasmEmitHelper.emitNewCell(ctx);
 		ctx.writer.write(Instruction.END);
 	}
 
@@ -778,15 +774,11 @@ final class WasmArrayCompiler {
 		getLocal(ctx, nSlot);
 		i32Const(ctx, 1);
 		arrayNew(ctx);
+		getLocal(ctx, dataArrSlot);
 		refNull(ctx);
 		refNull(ctx);
 		getLocal(ctx, markerSlot);
-		WasmEmitHelper.emitNewCons(ctx);
-		WasmEmitHelper.emitNewCons(ctx);
-		getLocal(ctx, dataArrSlot);
-		WasmEmitHelper.emitNewCons(ctx);
-		WasmEmitHelper.emitNewCons(ctx);
-		WasmEmitHelper.emitNewArrayCell(ctx);
+		callFixed(ctx, WasmLispCompiler.FUNC_BULK_BASE + WasmBulkRuntimeBuilder.ARRAY_OF);
 		for (int i = 0; i < arms; i++) {
 			ctx.writer.write(Instruction.END);
 		}
@@ -2673,9 +2665,9 @@ final class WasmArrayCompiler {
 	/**
 	 * A rank-1 access of a general vector with storage of its own, inline, at the speed
 	 * levels: the array in {@code arrSlot} a cell whose storage field is set -- which it
-	 * is for exactly that array ({@link WasmArrayRuntimeBuilder#buildVecSyncBody}) -- and
-	 * the boxed subscript in {@code idxSlot} a fixnum below the storage's length. Then
-	 * the element is read, or with a {@code valSlot} the value in it stored and answered.
+	 * is for exactly that array ({@link WasmLispCompiler#CELL_STORAGE_FIELD}) -- and the
+	 * boxed subscript in {@code idxSlot} a fixnum below the storage's length. Then the
+	 * element is read, or with a {@code valSlot} the value in it stored and answered.
 	 * Anything else -- another representation, a displaced view, another rank, a wide or
 	 * out-of-range subscript, a value that is no array -- runs {@code slow}, the access
 	 * as the size level makes it, which is what checks and reports. Two type tests, the
@@ -3589,66 +3581,56 @@ final class WasmArrayCompiler {
 	static void compileArrayBecome(LispCons cons, WasmLispCompiler.Ctx ctx) {
 		// (%array-become old new): replace old's dims, fill pointer and data with new's
 		// in place (the in-place half of adjust-array on an adjustable array); returns
-		// old. The adjustable flag and offset (meta.cdr) are kept.
+		// old. The adjustable flag and offset (meta.cdr) are kept: new's meta takes
+		// them, and old's cell takes new's header.
 		requireArgs(cons, 3, "%array-become expects 2 arguments");
 		List<LispVal> args = cons.toList();
 		WasmExprCompiler.compileExpr(args.get(1), ctx);
 		int oldCellSlot = setTemp(ctx);
 		WasmExprCompiler.compileExpr(args.get(2), ctx);
 		int newCellSlot = setTemp(ctx);
-		int oldHeaderSlot = ctx.allocTemp();
-		int newHeaderSlot = ctx.allocTemp();
-		getLocal(ctx, oldCellSlot);
-		castCellGet0(ctx);
-		setLocal(ctx, oldHeaderSlot);
 		getLocal(ctx, newCellSlot);
 		castCellGet0(ctx);
-		setLocal(ctx, newHeaderSlot);
-		// oldHeader.car = newHeader.car (the dims buckets)
-		getLocal(ctx, oldHeaderSlot);
-		castCons(ctx);
-		getLocal(ctx, newHeaderSlot);
-		castConsGet(ctx, 0);
-		structSetCons(ctx, 0);
-		// oldMeta.car = newMeta.car (the fill pointer)
-		getLocal(ctx, oldHeaderSlot);
 		getMeta(ctx);
 		castCons(ctx);
-		getLocal(ctx, newHeaderSlot);
+		getLocal(ctx, oldCellSlot);
+		castCellGet0(ctx);
 		getMeta(ctx);
-		castConsGet(ctx, 0);
-		structSetCons(ctx, 0);
-		// (cdr oldHeader).cdr = (cdr newHeader).cdr (the data buckets)
-		getLocal(ctx, oldHeaderSlot);
-		castConsGet(ctx, 1);
-		castCons(ctx);
-		getLocal(ctx, newHeaderSlot);
-		castConsGet(ctx, 1);
 		castConsGet(ctx, 1);
 		structSetCons(ctx, 1);
-		// the dims and the data slot are other arrays now: the cell's fields follow
+		emitCellTakes(ctx, oldCellSlot, newCellSlot);
 		getLocal(ctx, oldCellSlot);
-		callFixed(ctx, WasmLispCompiler.FUNC_VEC_SYNC);
+	}
+
+	// The cell in cellSlot takes the header and the two vector fields of the one in
+	// fromSlot; the cell ref is the array's identity, so eq holds.
+	private static void emitCellTakes(WasmLispCompiler.Ctx ctx, int cellSlot, int fromSlot) {
+		for (int field : new int[] { 0, WasmLispCompiler.CELL_STORAGE_FIELD, WasmLispCompiler.CELL_META_FIELD }) {
+			getLocal(ctx, cellSlot);
+			castCell(ctx);
+			getLocal(ctx, fromSlot);
+			castCell(ctx);
+			ctx.writer.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
+			ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TYPE_CELL);
+			ctx.writer.writeUnsignedLeb128(field);
+			structSetCell(ctx, field);
+		}
 	}
 
 	static void compileArrayBecomeDisplaced(LispCons cons, WasmLispCompiler.Ctx ctx) {
 		// (%array-become-displaced a view): turn a (an adjustable array) IN PLACE into
 		// the displaced view and return a -- the in-place half of adjust-array with
 		// :displaced-to, which keeps a's identity (any other adjustable adjustment is a
-		// %array-become). The header is the view's own, moved into a's CELL slot 0: the
-		// cell ref is a's identity, so eq holds.
+		// %array-become). The header is the view's own; a view has no storage of its own,
+		// so its cell's fields are null, and a's from here on.
 		requireArgs(cons, 3, "%array-become-displaced expects 2 arguments");
 		List<LispVal> args = cons.toList();
 		WasmExprCompiler.compileExpr(args.get(1), ctx);
 		int aSlot = setTemp(ctx);
-		getLocal(ctx, aSlot);
-		castCell(ctx);
 		WasmExprCompiler.compileExpr(args.get(2), ctx);
-		castCellGet0(ctx);
-		structSetCell(ctx, 0);
-		// a view has no storage of its own: the cell's fields are null from here on
+		int viewSlot = setTemp(ctx);
+		emitCellTakes(ctx, aSlot, viewSlot);
 		getLocal(ctx, aSlot);
-		callFixed(ctx, WasmLispCompiler.FUNC_VEC_SYNC);
 	}
 
 	static void compileArrayJavaComponent(LispCons cons, WasmLispCompiler.Ctx ctx) {
@@ -3833,9 +3815,9 @@ final class WasmArrayCompiler {
 		castCellGet0(ctx);
 		callFixed(ctx, WasmLispCompiler.FUNC_ARR_UNDISPLACE);
 		ctx.writer.write(Instruction.DROP);
-		// the data slot may hold storage of the array's own now
+		// a view's storage is its own now, and its cell's fields stay null, which is
+		// sound: what adjust-array makes of it comes with its own
 		getLocal(ctx, cellSlot);
-		callFixed(ctx, WasmLispCompiler.FUNC_VEC_SYNC);
 		ctx.writer.write(Instruction.END);
 	}
 
@@ -4128,10 +4110,17 @@ final class WasmArrayCompiler {
 		i32Const(ctx, 0);
 		getLocal(ctx, newCapSlot);
 		arraySet(ctx);
-		// the storage is another array now: the cell's fields follow
+		// the storage is another array now, and the vector's own: the cell's fields
+		// follow
 		getLocal(ctx, cellSlot);
-		callFixed(ctx, WasmLispCompiler.FUNC_VEC_SYNC);
-		ctx.writer.write(Instruction.DROP);
+		castCell(ctx);
+		getBuckets(ctx, newDataSlot);
+		structSetCell(ctx, WasmLispCompiler.CELL_STORAGE_FIELD);
+		getLocal(ctx, cellSlot);
+		castCell(ctx);
+		getLocal(ctx, metaSlot);
+		castCons(ctx);
+		structSetCell(ctx, WasmLispCompiler.CELL_META_FIELD);
 		ctx.writer.write(Instruction.END); // grow if
 		emitStoreAtFillPointerAndAdvance(ctx, headerSlot, metaSlot, valSlot);
 		if (inline) {
@@ -4143,9 +4132,9 @@ final class WasmArrayCompiler {
 	/**
 	 * A push onto a vector that has room, inline, at the speed levels: the array in
 	 * {@code cellSlot} a cell naming its storage and its meta cons -- a rank-1 general
-	 * vector with storage of its own ({@link WasmArrayRuntimeBuilder#buildVecSyncBody})
-	 * -- whose fill pointer is below the storage's length. The value in {@code valSlot}
-	 * is stored there, the fill pointer advanced and the old one answered, behind the one
+	 * vector with storage of its own ({@link WasmLispCompiler#CELL_STORAGE_FIELD}) --
+	 * whose fill pointer is below the storage's length. The value in {@code valSlot} is
+	 * stored there, the fill pointer advanced and the old one answered, behind the one
 	 * cast of the array. Opens the block the answer leaves through and falls into the
 	 * code after it for anything else -- a full vector, one without a fill pointer, a
 	 * view, a value that is no array: the caller emits the push that checks, grows and

@@ -2591,16 +2591,6 @@ public final class WasmLispCompiler implements LispCompiler {
 	// a Preview 1 sleep was compiled.
 	static final int FUNC_SLEEP_MS = FUNC_TERMINAL_P + 1;
 
-	// _vec_sync ((ref null eq) cell) -> (ref null eq): gives the cell of a general array
-	// its storage and meta fields -- the header's own when the array is rank 1 with
-	// storage of its own, else null -- and answers the cell
-	// (WasmArrayRuntimeBuilder.buildVecSyncBody). Called where an array is made, but by
-	// _vec_of and _charvec_of, whose cell is made with its fields, and wherever one's
-	// dimensions, storage or header are replaced. Reuses the unary callable signature;
-	// appended after the last fixed helper so no index above shifts, and shaken with its
-	// sites.
-	static final int FUNC_VEC_SYNC = FUNC_SLEEP_MS + 1;
-
 	// _file_stat ((ref null eq) path, follow) -> (ref null eq): what the host's stat or
 	// lstat says of a path, the list (type size modified accessed nil), or the fixnum of
 	// why it cannot (WasmIoRuntimeBuilder.buildFileStatBody, over the injected
@@ -2608,7 +2598,7 @@ public final class WasmLispCompiler implements LispCompiler {
 	// signature; appended after the last fixed helper so no index above shifts, and
 	// shaken from a program that never names %file-stat. The fixnum 1 (nothing there)
 	// on a --no-wasi module, which has no files.
-	static final int FUNC_FILE_STAT = FUNC_VEC_SYNC + 1;
+	static final int FUNC_FILE_STAT = FUNC_SLEEP_MS + 1;
 
 	// _file_set_times ((ref null eq) path, follow, accessed, modified) -> (ref null eq):
 	// gives a path its times of last access and of last writing, the fixnum 0 or why
@@ -2703,9 +2693,9 @@ public final class WasmLispCompiler implements LispCompiler {
 	// prefix steps (_rat_add_f64 .. _rat_div_f64), the limb-tier random draw
 	// (_rand_big), the path stat (_file_write_date), the link read (_read_link), the
 	// hash-table runtime (_ht_*), the working directory (_host_getcwd), the terminal
-	// probe (_terminal_p), the wait (_sleep_ms), the vector fields' writer
-	// (_vec_sync), a path's stat and its times' writer (_file_stat, _file_set_times) and
-	// the bulk primitives (_str_split, _str_join, _sort_keys, _str_cat)
+	// probe (_terminal_p), the wait (_sleep_ms), a path's stat and its times' writer
+	// (_file_stat, _file_set_times) and the bulk primitives (_str_split, _str_join,
+	// _sort_keys, _str_cat)
 	// -- plus,
 	// under --simd, the vec: SIMD block, and the conditional helpers (the _arity_* /
 	// _undefined_function / _unbound_variable / _lit_stage / _funcref chain and the
@@ -2733,19 +2723,33 @@ public final class WasmLispCompiler implements LispCompiler {
 	static final int STRING_HASH_FIELD = 6;
 
 	// in rec group - {(mut ref null eq) value, (mut (ref null TYPE_HASH_BUCKETS))
-	// storage, (mut (ref null TYPE_CONS)) meta}. The two fields behind the value are a
-	// general rank-1 array's with storage of its own -- its buckets array and its
-	// (fillPointer . (adjustable . offset)) cons, the ones its header holds -- and null
-	// in every other cell (written by WasmArrayRuntimeBuilder.buildVecSyncBody, or made
-	// with the cell by WasmBulkRuntimeBuilder.VEC_OF): an element access and a length
-	// read them behind one cast of the array (WasmArrayCompiler.emitSimpleVectorAccess,
-	// WasmLengthCompiler).
+	// storage, (mut (ref null TYPE_CONS)) meta}: the two vector fields
+	// (CELL_STORAGE_FIELD) behind the value.
 	static final int TYPE_CELL = 5;
 
-	/** {@code TYPE_CELL}'s field holding a vector's storage, or null. */
+	/**
+	 * {@code TYPE_CELL}'s field holding a vector's storage. It and
+	 * {@link #CELL_META_FIELD} hold what the header of a general array of rank 1 with
+	 * storage of its own holds -- the buckets array in its data slot, as long as its one
+	 * dimension says, and its {@code (fillPointer . (adjustable . offset))} cons -- and
+	 * null, both, in any other cell: a displaced view's, another rank's, a string's in
+	 * string form, a hash table's, a closure's box. An element access at the speed levels
+	 * reads the storage behind one cast of the array and takes the storage's own length
+	 * as the bound ({@link WasmArrayCompiler#emitSimpleVectorAccess}), and a length reads
+	 * the fill pointer off the meta cons ({@link WasmLengthCompiler}), so the fields must
+	 * never name what the header no longer does: a site that makes an array gives its
+	 * cell the fields ({@link WasmBulkRuntimeBuilder#VEC_OF},
+	 * {@link WasmBulkRuntimeBuilder#ARRAY_OF}), and one that replaces an array's
+	 * dimensions, its data slot or its header replaces them too. The meta cons itself is
+	 * never replaced in a header that stays (a fill pointer is stored into it). Null
+	 * fields are always sound: the access then runs as the size level emits it.
+	 */
 	static final int CELL_STORAGE_FIELD = 1;
 
-	/** {@code TYPE_CELL}'s field holding a vector's meta cons, or null. */
+	/**
+	 * {@code TYPE_CELL}'s field holding a vector's meta cons
+	 * ({@link #CELL_STORAGE_FIELD}).
+	 */
 	static final int CELL_META_FIELD = 2;
 
 	static final int TYPE_CLOSURE = 6; // in rec group - {i32 funcId, (ref null eq) env}
@@ -9614,8 +9618,6 @@ public final class WasmLispCompiler implements LispCompiler {
 															// (FUNC_TERMINAL_P)
 				fnDef.addFunction(TYPE_CALLABLE_BASE + 0); // _sleep_ms (ms) -> value
 															// (FUNC_SLEEP_MS)
-				fnDef.addFunction(TYPE_CALLABLE_BASE + 0); // _vec_sync (cell) -> cell
-															// (FUNC_VEC_SYNC)
 				fnDef.addFunction(TYPE_CALLABLE_BASE + 1); // _file_stat (path, follow)
 															// -> value (FUNC_FILE_STAT)
 				fnDef.addFunction(TYPE_CALLABLE_BASE + 3); // _file_set_times (path,
@@ -10824,8 +10826,6 @@ public final class WasmLispCompiler implements LispCompiler {
 				// where no Preview 1 sleep was compiled.
 				code.addFunction(pollOneoffOrdinal < 0 ? WasmEmitHelper.buildNilBody() : WasmIoRuntimeBuilder
 					.buildSleepMsBody(WasmImportCompiler.PLACEHOLDER_FUNC_BASE + pollOneoffOrdinal));
-				// the vector fields' writer (FUNC_VEC_SYNC): shaken with its sites.
-				code.addFunction(WasmArrayRuntimeBuilder.buildVecSyncBody());
 				// the path stat and its times' writer (FUNC_FILE_STAT,
 				// FUNC_FILE_SET_TIMES): over the injected path_filestat_get and
 				// path_filestat_set_times, or the fixnum 1 (nothing there) on a --no-wasi

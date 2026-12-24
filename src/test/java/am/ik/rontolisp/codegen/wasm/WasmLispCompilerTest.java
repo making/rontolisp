@@ -1645,6 +1645,10 @@ class WasmLispCompilerTest {
 		assertThat(compiled(OptimizeLevel.DEFAULT, program.formatted("coerce", " 'vector")).length
 				- compiled(OptimizeLevel.DEFAULT, program.formatted("vector", "")).length)
 			.isLessThan(300);
+		// An array of any shape is made by a shared maker, over its dimensions and its
+		// elements: measured 27 for a literal of rank 2, and 123 with the header, the
+		// cell and the stores of the dimensions at the site.
+		assertThat(marginalBytesPerSite("'#2A((1 2) (3 4))")).isLessThan(60);
 	}
 
 	@Test
