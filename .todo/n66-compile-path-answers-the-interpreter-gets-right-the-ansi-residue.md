@@ -46,6 +46,7 @@ No ANSI test:
 | a form read at run time cannot name 102 functions (`EvalReferences.NOT_REFERENCED_FOR_READ_FORMS`, listed in `doc/en/guides/eval-limitations.md`). What a group adds to a 1,075,378 B module, KB raw: CLOS protocol 158, calendar time 70, bit arrays 70, readtables 51, streams of streams 44, pathnames 39, package changers 32, files 21, logical pathnames 20, `pprint` 10 | both |
 | `*load-truename*` of a file loaded at run time is the path as given, the interpreter's is absolute (documented) | both |
 | `load`'s `:verbose` and `:print` write nothing (documented); `load.8`/`.13` read the output | all four |
+| `(load 5)`, `(open 5)`: a `simple-error` on the interpreter, a `type-error` on the JVM, a trap (`cast failure`) on wasm | both |
 
 Before the next round, measure the other chapters on wasm and the JVM: they were last measured
 2026-12-07.
@@ -71,8 +72,7 @@ as a file run by the interpreter does (`load-pathname.1`/`load-truename.1` assum
 run; the suite's own drivers remove them when `*load-pathname*` is set; `.kb/read-load-streams.md`,
 "Load-context variables"); `most-positive-fixnum` is `2^30-1` on wasm (`.kb/read-time-constants.md`;
 `incf.9`, `logandc2.3`, `function.17`, `case.5`, `ccase.8`, `ecase.8`, `dynamic-extent.8`,
-`subtypep.fixnum.integer`) and its `call-arguments-limit` 256 (`apply.4`); a wrong-type or
-erroneous call that traps on wasm, `(load 5)` among them, is `.todo/n40`; the `format`/`formatter`
+`subtypep.fixnum.integer`) and its `call-arguments-limit` 256 (`apply.4`); the `format`/`formatter`
 traps over every code below #x10000 are an interpreter failure too (`.kb/error-handling.md`, "What
 still traps in EH mode"); the interpreter's `ccase` before the first restart form a program runs is
 a `simple-error` (`.kb/error-handling.md`).
