@@ -12390,7 +12390,7 @@ class LispEvaluatorTest {
 		assertThatThrownBy(() -> eval("(load \"%s\")".formatted(missing))).isInstanceOf(LispEvalException.class)
 			.hasMessageContaining("LOAD: cannot open file " + missing);
 		assertThatThrownBy(() -> eval("(load \"%s\" :unknown t)".formatted(file))).isInstanceOf(LispEvalException.class)
-			.hasMessageContaining("unsupported option");
+			.hasMessageContaining("LOAD expects keyword arguments :VERBOSE/:PRINT/:IF-DOES-NOT-EXIST/:EXTERNAL-FORMAT");
 	}
 
 	@Test

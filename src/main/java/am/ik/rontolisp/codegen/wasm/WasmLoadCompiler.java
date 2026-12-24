@@ -3,6 +3,7 @@ package am.ik.rontolisp.codegen.wasm;
 import java.util.List;
 
 import am.ik.rontolisp.LispCons;
+import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.wasm.Instruction;
@@ -33,7 +34,8 @@ final class WasmLoadCompiler {
 		}
 		// A file the load cannot open signals a file-error naming the designator; the
 		// expansion unwraps a pathname itself and comes back here for the raw call.
-		LispVal checked = LispMacroExpander.expandLoadFileErrorSignal(cons, ctx.instanceTypeIndex >= 0);
+		LispVal checked = LispMacroExpander.expandLoadFileErrorSignal(cons, ctx.instanceTypeIndex >= 0,
+				ctx.functions.containsKey(LispNames.LOAD_SOURCE_INTERNAL));
 		if (checked != null) {
 			WasmExprCompiler.compileExpr(checked, ctx);
 			return;

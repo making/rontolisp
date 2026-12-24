@@ -17491,12 +17491,24 @@ cases:
       (let ((ci-sm-n 10))
         (symbol-macrolet ((ci-sm-big (* ci-sm-n ci-sm-n)))
           (print (funcall (lambda () ci-sm-big)))))
+      ;; A local macro's definition sees the symbol macros around the macrolet.
+      (symbol-macrolet ((ci-sm-table '(:a (1 2) :b (3 4))) (ci-sm-k 5))
+        (macrolet ((ci-sm-row (key) "Doc." (declare (ignorable key)) `',(getf ci-sm-table key))
+                   (ci-sm-opt (&optional (k ci-sm-k) &aux (j (list ci-sm-k k))) `(list ,k ',j))
+                   (ci-sm-own (ci-sm-k) `(list ,ci-sm-k)))
+          (print (list (ci-sm-row :a) (ci-sm-row :b) (ci-sm-opt) (ci-sm-opt 1) (ci-sm-own ci-sm-k)))))
+      (symbol-macrolet ((ci-sm-names '(ci-sm-one ci-sm-two)))
+        (macrolet ((ci-sm-define () `(progn ,@(mapcar (lambda (n) `(defun ,n () ',n)) ci-sm-names))))
+          (ci-sm-define)))
+      (print (list (ci-sm-one) (ci-sm-two)))
     expected: |
       (1 42)
       2
       (99 2)
       ON
       100
+      ((1 2) (3 4) (5 (5 5)) (1 (5 1)) (5))
+      (CI-SM-ONE CI-SM-TWO)
   # A macro with a user setf expander is that expander's place (CLHS 5.1.2.7: the
   # expander before the macro), also as what a symbol macro names -- anaphora's slet,
   # whose IT is an internal-symbol-macrolet place. incf, push and pop read such a place
@@ -26507,7 +26519,11 @@ cases:
     # RUNTIME load -- a top-level one is spliced by the compile-path inliner.
     # The success case rides along: a runtime load of a file the program just
     # wrote answers t and evaluates its forms -- three backends used to answer
-    # the integer 1 here.
+    # the integer 1 here -- with *load-pathname* the file's.
+    # A stream is a source too: its forms run one by one, so those before an error
+    # did, it stays open at its end, and what a form leaves in *package* ends with the
+    # load; *load-pathname* is what a file stream was opened with and nil otherwise.
+    # A keyword load does not take is a program-error unless :allow-other-keys is true.
     source: |
       (defun lopt-wr (path text dir ie)
         (with-open-file (out path :direction dir :if-exists ie) (write-string text out)))
@@ -26520,14 +26536,39 @@ cases:
       (print (lopt-rd "lopt.dat" 'character))
       (print (lopt-rd1 "lopt.dat" (list 'unsigned-byte 8)))
       (print (load "lopt-no-such.lisp" :if-does-not-exist nil))
-      (lopt-wr "lopt-ok.lisp" "(print 'lopt-loaded)" :output :supersede)
+      (defun lopt-file () (and *load-pathname* (file-namestring *load-pathname*)))
+      (lopt-wr "lopt-ok.lisp" "(print (list 'lopt-loaded (lopt-file)))" :output :supersede)
       (print (load "lopt-ok.lisp"))
+      (defun lopt-ld (text &rest options)
+        (with-input-from-string (s text) (apply #'load s :allow-other-keys t options)))
+      (print (lopt-ld "(defun lopt-f () (list 'good (lopt-file))) (print (lopt-f))" :bogus 1))
+      (lopt-ld "(print (car (lopt-f)))")
+      (defun lopt-ld-open (path)
+        (with-open-file (in path) (list (load in :if-does-not-exist nil) (read in nil :end))))
+      (print (lopt-ld-open "lopt-ok.lisp"))
+      (print (handler-case (lopt-ld "(print :ran) (car 1) (print :never)") (type-error () :type-error)))
+      (print (handler-case (lopt-ld "(print :ran) (print") ((or end-of-file reader-error) () :unreadable)))
+      (print (list (lopt-ld "(setq *package* (find-package :keyword))") (eq *package* (find-package :keyword))))
+      (print (handler-case (load "lopt-ok.lisp" :bogus 1) (program-error () :program-error)))
+      (print (handler-case (funcall #'load "lopt-ok.lisp" :bogus 1) (program-error () :program-error)))
     expected: |
       "onetwo"
       111
       NIL
-      LOPT-LOADED
+      (LOPT-LOADED "lopt-ok.lisp")
       T
+      (GOOD NIL)
+      T
+      GOOD
+      (LOPT-LOADED "lopt-ok.lisp")
+      (T :END)
+      :RAN
+      :TYPE-ERROR
+      :RAN
+      :UNREADABLE
+      (T NIL)
+      :PROGRAM-ERROR
+      :PROGRAM-ERROR
 
   - name: string-designators
     # CL coerces a string DESIGNATOR -- a string, a symbol (nil and t are
@@ -37513,6 +37554,12 @@ cases:
                             (:constructor make-ncd-s) (:print-object tag))
             a (b (incf k)) d (e k))))
       (print (list (ncd-boa 1) (ncd-s-d (ncd-boa 1)) (make-ncd-s) (ncd-s-e (make-ncd-s :b 0)) (make-ncd-s :b 1)))
+      ;; An initform that mentions another slot's name means the variable, not the slot.
+      (defvar ncd-size 10)
+      (defclass ncd-buffer () ((ncd-size :initarg :size :initform 1) (data :initform (list ncd-size) :reader ncd-data)))
+      (defstruct ncd-range (ncd-size 1) (end ncd-size))
+      (print (list (ncd-data (make-instance 'ncd-buffer)) (ncd-data (make-instance 'ncd-buffer :size 5))
+                   (make-ncd-range) (ncd-range-end (make-ncd-range :ncd-size 5))))
     expected: |
       (NIL NIL)
       ((0) 10 (1 20) NIL NCD-VALUED)
@@ -37521,6 +37568,7 @@ cases:
       (7 2 (7 1) 4 8 3 "5 of 8")
       ((3 9) (3 16) 1)
       (<6 (1 5)> ((1 5) NIL) <6 6> 6 <6 1>)
+      ((10) (10) #S(NCD-RANGE :NCD-SIZE 1 :END 10) 10)
   - name: literal-forms-handed-to-eval-or-compile-are-compiled-ahead
     source: |
       ;; A literal form handed to eval that the compiled eval cannot run, and a literal
@@ -40538,6 +40586,12 @@ cases:
       (defun er-report (form)
         (handler-case (eval form)
           (error () :error)))
+      (defun er-storing (value form)
+        (handler-bind ((error (lambda (c) (declare (ignore c)) (store-value value))))
+          (eval form)))
+      (defun er-type-error (form)
+        (handler-case (eval form)
+          (type-error (c) (list (type-error-datum c) (type-error-expected-type c)))))
       (print (eval '(restart-case (invoke-restart 'r) (r () 1))))
       (print (eval '(restart-case (+ 1 2))))
       (print (eval '(restart-case (+ 1 2) (r () 1))))
@@ -40566,6 +40620,18 @@ cases:
       (print (eval '(macrolet ((rr (x) `(restart-case (invoke-restart 'r ,x) (r (v) v)))) (rr 3))))
       (print (eval '(symbol-macrolet ((s 3)) (restart-case (invoke-restart 'r s) (r (v) (+ v s))))))
       (print (eval '(loop for i in '(1 2) collect (restart-case (invoke-restart 'r i) (r (v) (* v 2))))))
+      ;; what store-value supplies goes into the place, and the test runs again
+      (print (er-storing 'c '(let ((x 1)) (list (ccase x (a 1) ((b c) 2)) x))))
+      (print (er-storing "s" '(let ((x (list 1))) (list (ctypecase (car x) (symbol 1) (string 2)) x))))
+      (print (er-storing 'z '(let ((x 1)) (list (check-type x symbol) x))))
+      (print (er-storing 5 '(let ((x 1) (y (list 2))) (assert (= (+ x (car y)) 10) (x (car y))) (list x y))))
+      (print (er-values '(let ((x 1)) (ccase x (1 (values :a :b))))))
+      (print (er-type-error '(let ((x 1)) (ccase x (a 1) ((b c) 2) (nil 3)))))
+      (print (er-type-error '(let ((x 1)) (ctypecase x (symbol 1) (string 2)))))
+      (print (er-type-error '(let ((x 1)) (check-type x symbol))))
+      (print (er-type-error '(assert nil () 'type-error :datum 1 :expected-type 'symbol)))
+      ;; no setf stores in a literal: the error is the one a program without restarts signals
+      (print (handler-case (eval '(ccase "x" (7 :seven))) (error (c) (princ-to-string c))))
     expected: |
       1
       3
@@ -40595,6 +40661,16 @@ cases:
       3
       6
       (2 4)
+      (2 C)
+      (2 ("s"))
+      (NIL Z)
+      (5 (5))
+      (:A :B)
+      (1 (MEMBER A B C))
+      (1 (OR SYMBOL STRING))
+      (1 SYMBOL)
+      (1 SYMBOL)
+      "ECASE: no clause matches \"x\""
   - name: eval-binds-specials-by-name-and-answers-its-own-values
     source: |
       (defvar *em-s* 1)
