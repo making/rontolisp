@@ -17,8 +17,9 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The {@code (setq name (lambda ...))} forms a compile path injects so built-ins work as
- * function values: the catalog's ({@link BuiltinFunctionWrappers#generate(Set, Set)}) and
- * those of the native built-ins the compilers lower only in call position
+ * function values: the catalog's
+ * ({@link BuiltinFunctionWrappers#generate(Set, Set, boolean)}) and those of the native
+ * built-ins the compilers lower only in call position
  * ({@link BuiltinFunctionWrappers#NATIVE_VALUE_FUNCTIONS}), derived from each one's call
  * shape. The second half lives here, above the catalog, because a native body is built by
  * {@link BuiltinCallArity} and {@link ShadowedBuiltins}, which read the catalog.
@@ -63,11 +64,14 @@ public final class FunctionValueWrappers {
 	 * @param userDefinedNames names the program defines (its own definition wins)
 	 * @param excludedNames names the caller's gates keep out
 	 * @param dataCalledNames the program's {@link FunctionDesignators#dataCalledNames}
+	 * @param standardOutputBound {@link StreamDesignators#standardOutputBound} of the
+	 * program
 	 * @return the wrapper forms
 	 */
 	public static List<LispVal> generate(Set<String> userDefinedNames, Set<String> excludedNames,
-			Set<String> dataCalledNames) {
-		List<LispVal> wrappers = new ArrayList<>(BuiltinFunctionWrappers.generate(userDefinedNames, excludedNames));
+			Set<String> dataCalledNames, boolean standardOutputBound) {
+		List<LispVal> wrappers = new ArrayList<>(
+				BuiltinFunctionWrappers.generate(userDefinedNames, excludedNames, standardOutputBound));
 		for (Native wrapper : NATIVES) {
 			if (!userDefinedNames.contains(wrapper.name()) && !excludedNames.contains(wrapper.name())) {
 				wrappers.add(wrapper.formFor(userDefinedNames));
@@ -78,7 +82,12 @@ public final class FunctionValueWrappers {
 			.sorted()
 			.forEach(name -> wrappers.add(BuiltinFunctionWrappers.setqLambda(name, List.of("x"),
 					List.of(BuiltinFunctionWrappers.call(name, "x")))));
-		return StreamOperandChecks.process(wrappers, SymbolCensus.apart(wrappers));
+		SymbolCensus census = SymbolCensus.apart(wrappers);
+		List<LispVal> checked = new ArrayList<>(StreamOperandChecks.process(wrappers, census));
+		// One that checks its stream itself writes to what it checked: format's, once and
+		// ahead of the rendering, as a call does.
+		census.placesHolding(LispNames.CHECK_STREAM_INTERNAL).stream().forEach(i -> checked.set(i, wrappers.get(i)));
+		return checked;
 	}
 
 	/**

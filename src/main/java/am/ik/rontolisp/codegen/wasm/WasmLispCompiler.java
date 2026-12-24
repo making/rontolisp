@@ -5027,7 +5027,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// still, and its check's strings would move every module's data.
 		boolean anyWrapperReached = this.dynamic || usesEval || anyNameResolvable(program, usesRead, usesLoad);
 		List<LispVal> generated = am.ik.rontolisp.compiler.FunctionValueWrappers.generate(userDefinedNames,
-				wrapperExcludes, dataCalledNames);
+				wrapperExcludes, dataCalledNames, StreamDesignators.standardOutputBound(program, specialVars));
 		if (!anyWrapperReached && !settled.stringFunctionTaken.get()) {
 			generated = BuiltinFunctionWrappers.withFreshStringWrapper(generated);
 		}

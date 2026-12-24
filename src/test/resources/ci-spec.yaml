@@ -44480,12 +44480,21 @@ standalone:
         (write-char #\z e)
         (print (fresh-line e))
         (force-output e))
+      ;; Standard output, as a function value's t names it, is the variable's value.
+      (print (with-output-to-string (*standard-output*)
+               (princ "flo-1")
+               (funcall #'format t "~&~a" "flo-2")
+               (apply 'format (list t "~a" 3))
+               (eval '(format t "~&flo-~a" 4))))
     stdout: |
       NIL
       T
       NIL
       NIL
       T
+      "flo-1
+      flo-23
+      flo-4"
     stderr: |
       fle-1
       fle-2
