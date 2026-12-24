@@ -15148,14 +15148,7 @@ public final class LispEvaluator {
 				throw new LispEvalException(op + " " + name.name() + ": " + LispNames.LAMBDA_ENVIRONMENT
 						+ " must be followed by exactly one parameter symbol");
 			}
-			List<LispVal> stripped = new ArrayList<>(paramList);
-			stripped.remove(envIndex + 1);
-			stripped.remove(envIndex);
-			LispVal strippedForm = LispNil.INSTANCE;
-			for (int i = stripped.size() - 1; i >= 0; i--) {
-				strippedForm = new LispCons(stripped.get(i), strippedForm);
-			}
-			return makeUserMacro(op, name, strippedForm, body, env).withEnvironment(envVar);
+			return makeUserMacro(op, name, withoutParameter(paramForm, envIndex), body, env).withEnvironment(envVar);
 		}
 		// The body's implicit block, only for a body that leaves it: a block is a catch
 		// per expansion.
@@ -15171,70 +15164,36 @@ public final class LispEvaluator {
 			body = List.of(blockForm);
 		}
 		// &whole var (first element, per CL; after the &environment strip so the two
-		// compose): bind var to the whole macro call form, the form itself
-		// (MACRO_WHOLE_VAR, so a declining expander answers it eq), and destructure the
-		// REMAINING pattern over the argument list as usual.
+		// compose): bind var -- or the pattern in its place -- to the whole macro call
+		// form, the form itself (MACRO_WHOLE_VAR, so a declining expander answers it
+		// eq), and destructure the REMAINING pattern over the argument list as usual,
+		// inside that binding: a default form of it reads var.
 		if (!paramList.isEmpty() && paramList.get(0) instanceof LispSymbol wholeKw
 				&& LispNames.LAMBDA_WHOLE.equals(wholeKw.name())) {
-			if (paramList.size() < 2 || !(paramList.get(1) instanceof LispSymbol wholeVar)
-					|| wholeVar.isLambdaListKeyword()) {
+			LispVal whole = paramList.size() < 2 ? wholeKw : paramList.get(1);
+			boolean pattern = whole instanceof LispCons || whole instanceof LispNil;
+			if (!pattern && (!(whole instanceof LispSymbol wholeVar) || wholeVar.isLambdaListKeyword())) {
 				throw new LispEvalException(op + " " + name.name() + ": " + LispNames.LAMBDA_WHOLE
-						+ " must be followed by exactly one parameter symbol");
-			}
-			List<LispVal> stripped = paramList.subList(2, paramList.size());
-			LispVal strippedForm = LispNil.INSTANCE;
-			for (int i = stripped.size() - 1; i >= 0; i--) {
-				strippedForm = new LispCons(stripped.get(i), strippedForm);
+						+ " must be followed by a parameter symbol or a pattern");
 			}
 			LispSymbol argsVar = new LispSymbol(MACRO_ARGS_VAR);
-			LispVal wholeForm = new LispSymbol(MACRO_WHOLE_VAR);
-			List<LispVal> letParts = new ArrayList<>();
-			letParts.add(new LispSymbol(LispNames.LET));
-			letParts
-				.add(new LispCons(new LispCons(wholeVar, new LispCons(wholeForm, LispNil.INSTANCE)), LispNil.INSTANCE));
-			letParts.addAll(body);
-			LispVal letForm = LispNil.INSTANCE;
-			for (int i = letParts.size() - 1; i >= 0; i--) {
-				letForm = new LispCons(letParts.get(i), letForm);
+			LispSymbol wholeForm = new LispSymbol(MACRO_WHOLE_VAR);
+			LispCons wrapped = destructuringBind(op, name, withoutParameter(paramForm, 0), argsVar, body);
+			if (pattern) {
+				wrapped = destructuringBind(op, name, whole, wholeForm, List.of(wrapped));
 			}
-			List<LispVal> dbParts = new ArrayList<>();
-			dbParts.add(new LispSymbol(LispNames.DESTRUCTURING_BIND));
-			dbParts.add(strippedForm);
-			dbParts.add(argsVar);
-			dbParts.add(letForm);
-			LispVal wrapped = LispNil.INSTANCE;
-			for (int i = dbParts.size() - 1; i >= 0; i--) {
-				wrapped = new LispCons(dbParts.get(i), wrapped);
-			}
-			try {
-				LispMacroExpander.expandDestructuringBind((LispCons) wrapped);
-			}
-			catch (IllegalArgumentException ex) {
-				throw new LispEvalException(op + " " + name.name() + ": " + ex.getMessage());
+			else {
+				LispVal binding = consList(List.of(whole, wholeForm));
+				wrapped = (LispCons) consList(
+						List.of(new LispSymbol(LispNames.LET), consList(List.of(binding)), wrapped));
 			}
 			return new UserMacro(List.of(), argsVar, List.of(wrapped), env, this.packageResolver.currentPackageName());
 		}
-		if (!isSimpleMacroLambdaList(paramList)) {
+		boolean dotted = paramForm instanceof LispCons paramCons && !paramCons.isProperList();
+		if (dotted || !isSimpleMacroLambdaList(paramList)) {
 			LispSymbol argsVar = new LispSymbol(MACRO_ARGS_VAR);
-			List<LispVal> dbParts = new ArrayList<>();
-			dbParts.add(new LispSymbol(LispNames.DESTRUCTURING_BIND));
-			dbParts.add(paramForm);
-			dbParts.add(argsVar);
-			dbParts.addAll(body);
-			LispVal wrapped = LispNil.INSTANCE;
-			for (int i = dbParts.size() - 1; i >= 0; i--) {
-				wrapped = new LispCons(dbParts.get(i), wrapped);
-			}
-			try {
-				// Dry-run the expansion to validate the lambda list at definition time
-				// (&whole/&environment and malformed specs signal here, not at first
-				// use).
-				LispMacroExpander.expandDestructuringBind((LispCons) wrapped);
-			}
-			catch (IllegalArgumentException ex) {
-				throw new LispEvalException(op + " " + name.name() + ": " + ex.getMessage());
-			}
-			return new UserMacro(List.of(), argsVar, List.of(wrapped), env, this.packageResolver.currentPackageName());
+			return new UserMacro(List.of(), argsVar, List.of(destructuringBind(op, name, paramForm, argsVar, body)),
+					env, this.packageResolver.currentPackageName());
 		}
 		List<LispSymbol> required = new ArrayList<>();
 		LispSymbol rest = null;
@@ -15247,6 +15206,35 @@ public final class LispEvaluator {
 			required.add(param);
 		}
 		return new UserMacro(required, rest, body, env, this.packageResolver.currentPackageName());
+	}
+
+	/**
+	 * A macro lambda list without the keyword at {@code index} and the parameter behind
+	 * it, a dotted tail kept.
+	 */
+	private static LispVal withoutParameter(LispVal lambdaList, int index) {
+		LispCons cons = (LispCons) lambdaList;
+		return index == 0 ? ((LispCons) cons.cdr()).cdr()
+				: new LispCons(cons.car(), withoutParameter(cons.cdr(), index - 1));
+	}
+
+	/**
+	 * {@code (destructuring-bind pattern source body...)} for a macro's parameters, its
+	 * expansion run dry so that a malformed lambda list signals where the macro is
+	 * defined, not at its first use.
+	 */
+	private static LispCons destructuringBind(String op, LispSymbol name, LispVal pattern, LispSymbol source,
+			List<LispVal> body) {
+		List<LispVal> parts = new ArrayList<>(List.of(new LispSymbol(LispNames.DESTRUCTURING_BIND), pattern, source));
+		parts.addAll(body);
+		LispCons form = (LispCons) consList(parts);
+		try {
+			LispMacroExpander.expandDestructuringBind(form);
+		}
+		catch (IllegalArgumentException ex) {
+			throw new LispEvalException(op + " " + name.name() + ": " + ex.getMessage());
+		}
+		return form;
 	}
 
 	/**

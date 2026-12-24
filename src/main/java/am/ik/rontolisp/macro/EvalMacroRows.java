@@ -47,25 +47,26 @@ public final class EvalMacroRows {
 	private static final Set<String> PLACE_OPERATORS = operatorsOf(PLACE_PREFIX);
 
 	/**
-	 * The rows a word of a {@code loop} needs, which its clause parser does not bring: a
+	 * The walks a word of a {@code loop} needs, which its clause parser does not bring: a
 	 * package walk reaches the whole package table, so only a program spelling one
 	 * carries it.
 	 */
-	private static final Map<String, String> LOOP_WORD_ROWS = Map.of("SYMBOL", LispNames.DO_SYMBOLS, "SYMBOLS",
-			LispNames.DO_SYMBOLS, "EXTERNAL-SYMBOL", LispNames.DO_EXTERNAL_SYMBOLS, "EXTERNAL-SYMBOLS",
-			LispNames.DO_EXTERNAL_SYMBOLS, "PRESENT-SYMBOL", LispNames.WITH_PACKAGE_ITERATOR, "PRESENT-SYMBOLS",
-			LispNames.WITH_PACKAGE_ITERATOR);
+	private static final Map<String, String> LOOP_WORD_WALKS = Map.of("SYMBOL", "%EVAL-SYMBOLS-OF", "SYMBOLS",
+			"%EVAL-SYMBOLS-OF", "EXTERNAL-SYMBOL", "%EVAL-EXTERNAL-SYMBOLS-OF", "EXTERNAL-SYMBOLS",
+			"%EVAL-EXTERNAL-SYMBOLS-OF", "PRESENT-SYMBOL", "%EVAL-PRESENT-SYMBOLS-OF", "PRESENT-SYMBOLS",
+			"%EVAL-PRESENT-SYMBOLS-OF");
 
 	private EvalMacroRows() {
 	}
 
 	/**
-	 * The operator whose row a word among a {@code loop}'s clauses needs.
+	 * The walk a word among a {@code loop}'s clauses needs, which {@link #select} takes
+	 * among the operators.
 	 * @param word the word's name, without a package
-	 * @return the operator, or null for a word that needs none
+	 * @return the name of the walk's definition, or null for a word that needs none
 	 */
-	public static @Nullable String loopWordRow(String word) {
-		return LOOP_WORD_ROWS.get(word);
+	public static @Nullable String loopWordWalk(String word) {
+		return LOOP_WORD_WALKS.get(word);
 	}
 
 	/**
@@ -99,13 +100,14 @@ public final class EvalMacroRows {
 
 	/**
 	 * Every operator the table holds, for a program whose forms can name anything, but
-	 * the {@link #DIRECTIVES}.
+	 * the {@link #DIRECTIVES}, and every {@link #loopWordWalk walk}.
 	 * @return the operators
 	 */
 	public static Set<String> operators() {
 		Set<String> all = new TreeSet<>(ROW_OPERATORS);
 		all.addAll(PLACE_OPERATORS);
 		all.removeAll(DIRECTIVES);
+		all.addAll(LOOP_WORD_WALKS.values());
 		return all;
 	}
 
@@ -160,6 +162,9 @@ public final class EvalMacroRows {
 			}
 			if (PLACE_OPERATORS.contains(operator)) {
 				queue.add(PLACE_PREFIX + operator);
+			}
+			if (LOOP_WORD_WALKS.containsValue(operator)) {
+				queue.add(operator);
 			}
 		}
 		if (specialLet || operators.contains(LispNames.DEFVAR) || operators.contains(LispNames.DEFPARAMETER)

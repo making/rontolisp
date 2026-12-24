@@ -8,6 +8,7 @@ import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.macro.UserMacroRows;
 import am.ik.rontolisp.reader.LispReader;
 import org.junit.jupiter.api.Test;
@@ -70,6 +71,17 @@ class EvalReferencesTest {
 				"%EVAL-ROW-PROG1");
 		assertThat(definitions("(eval (list 'incf 'x))")).contains("%EVAL-ROW-INCF");
 		assertThat(definitions("(compile nil '(lambda () (let* ((a 1)) a)))")).contains("%EVAL-ROW-LET*");
+		// A loop's package walk reaches the package table, so only its word brings it.
+		// The
+		// clause parser binds no name the prelude is selected by: a parameter named read
+		// brought the reader.
+		String loop = "(eval '(loop for x in '(1) collect x))";
+		assertThat(definitions(loop)).contains("%EVAL-ROW-LOOP").doesNotContain("%EVAL-SYMBOLS-OF");
+		assertThat(SymbolCensus.of(EvalReferences.process(LispReader.readAllFromString(loop))).holds(LispNames.READ))
+			.isFalse();
+		assertThat(definitions("(eval '(loop for s being each present-symbol collect s))"))
+			.contains("%EVAL-PRESENT-SYMBOLS-OF")
+			.doesNotContain("%EVAL-SYMBOLS-OF", "%EVAL-ROW-WITH-PACKAGE-ITERATOR");
 	}
 
 	@Test
