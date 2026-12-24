@@ -150,6 +150,10 @@ public final class EvalReferences {
 			LispNames.SET_DISPATCH_MACRO_CHARACTER, LispNames.MAKE_DISPATCH_MACRO_CHARACTER,
 			LispNames.SET_SYNTAX_FROM_CHAR);
 
+	/** What makes a form of text. */
+	private static final Set<String> READERS = Set.of(LispNames.READ, LispNames.READ_FROM_STRING,
+			LispNames.READ_PRESERVING_WHITESPACE, LispNames.READ_DELIMITED_LIST);
+
 	/** The operators {@link Scan#dataBinding} reads the names a quoted form binds off. */
 	private static final Set<String> BINDING_OPERATORS = Set.of(LispNames.LET, LispNames.LET_STAR, LispNames.DO,
 			LispNames.DO_STAR, LispNames.PROG, LispNames.PROG_STAR, LispNames.MULTIPLE_VALUE_BIND,
@@ -652,7 +656,7 @@ public final class EvalReferences {
 					}
 					this.evaluates = this.evaluates || LispNames.EVAL.equals(name);
 					this.compiles = this.compiles || name != null && COMPILING_OPERATORS.contains(name);
-					this.reads = this.reads || LispNames.READ.equals(name) || LispNames.READ_FROM_STRING.equals(name);
+					this.reads = this.reads || name != null && READERS.contains(name);
 					if (LispNames.READ_FROM_STRING.equals(name) && cons.cdr() instanceof LispCons argument
 							&& argument.car() instanceof LispString unseen) {
 						for (String token : unseen.value().split("[\\s()'`,\"#;|]+")) {

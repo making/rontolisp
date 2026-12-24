@@ -266,6 +266,8 @@ class EvalReferencesTest {
 	void aFormReadAtRunTimeCanReachTheWholeTable() {
 		assertThat(definitions("(eval (read))")).contains(LispNames.EVAL_EXPANSION, LispNames.EVAL_PLACE_EXPANSION,
 				LispNames.EVAL_SPECIAL_LET, LispNames.EVAL_ROW_FLET, "%EVAL-ROW-HANDLER-CASE");
+		assertThat(definitions("(eval (read-preserving-whitespace s))")).contains("%EVAL-ROW-HANDLER-CASE");
+		assertThat(definitions("(eval (read-delimited-list c s))")).contains("%EVAL-ROW-HANDLER-CASE");
 		assertThat(definitions("(coerce (read) 'list)")).isEmpty();
 	}
 
