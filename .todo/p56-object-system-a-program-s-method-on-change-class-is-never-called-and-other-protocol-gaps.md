@@ -18,6 +18,7 @@ the JVM and wasm unless said.
 | `slot-missing` with the slot's name in a variable | not asked: `unknown slot NOPE`, wasm `unknown runtime slot name` | asked | `slot-missing.5`/`.6` |
 | a class defined again | **interpreter: `(eq old (find-class 'c))` is nil; JVM, wasm: `t`** | the same class | `class-redefinition.1`-`.3` |
 | `#'next-method-p` | undefined function | a function | `next-method-p.6`-`.9` |
+| a method that calls `call-next-method` only through a macro, `(defmacro hidden () '(call-next-method))` | **interpreter: `The function CALL-NEXT-METHOD is undefined`; JVM, wasm: calls the next method** | calls it | none |
 | a slot, a slot option or a default initarg given twice in a `defclass` | accepted | `program-error` | `defclass.error.1`-`.8` |
 | `(eval '(defmethod g ((x t)) ...))` that breaks the generic's short-form combination or has an unknown qualifier | interpreter: the program ends, no handler sees it | signals where the generic is called | `defgeneric-method-combination.*.10`-`.12` (27) |
 | `call-next-method` with arguments of other classes than the method's | accepted | signals | `call-next-method.error.1`/`.2` |

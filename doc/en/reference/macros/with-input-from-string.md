@@ -27,8 +27,9 @@ stream-argument-less read family for the extent of the body -- including inside
 called functions -- because `read-line`, `read-char`, `read` and `peek-char`
 read the current (dynamically bound) value of `*standard-input*` at call time.
 A `nil` stream argument is the same designator, so a reader forwarding its own
-optional argument follows the redirect too; only `t` always names the process
-standard input.
+optional argument follows the redirect too. `t` does not: it designates the value
+of `*terminal-io*`, which reads the process standard input unless the program
+binds it.
 
 ```lisp
 (progn

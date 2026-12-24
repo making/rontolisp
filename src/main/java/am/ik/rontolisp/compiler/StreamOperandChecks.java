@@ -219,6 +219,48 @@ public final class StreamOperandChecks {
 	}
 
 	/**
+	 * Where a call spells the stream for which {@code t} stands for {@code *terminal-io*}
+	 * ({@link TerminalDesignators}): that of every operator checked here, resolved or
+	 * not, but {@code format} and the queries, which take no designator, and of the
+	 * prelude's reading functions, whose bodies hand it on.
+	 * @param head the call's operator
+	 * @return the argument's index in the call form, or -1
+	 */
+	static int terminalArgument(LispSymbol head) {
+		Site site = SITES.get(head.name());
+		if (site == null) {
+			site = CHECKED_OPERATORS.get(head.unqualifiedName());
+		}
+		if (site != null) {
+			return site.designator() && !LispNames.FORMAT.equals(site.operator()) ? site.streamIndex() : -1;
+		}
+		return switch (head.unqualifiedName()) {
+			case LispNames.READ, LispNames.READ_PRESERVING_WHITESPACE, LispNames.CLEAR_INPUT -> 1;
+			case LispNames.READ_DELIMITED_LIST -> 2;
+			default -> -1;
+		};
+	}
+
+	/**
+	 * Adds the names of the operators taking a stream that a form of the program defines
+	 * itself.
+	 * @param form a top-level form, resolved or not
+	 * @param defined the operators' bare names
+	 */
+	static void collectDefinedOperators(LispVal form, Set<String> defined) {
+		if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head
+				&& DEFINERS.contains(head.unqualifiedName()) && cons.cdr() instanceof LispCons args
+				&& args.car() instanceof LispSymbol name && terminalArgument(name) >= 0) {
+			defined.add(name.unqualifiedName());
+		}
+		LispVal rest = form;
+		while (rest instanceof LispCons cons) {
+			collectDefinedOperators(cons.car(), defined);
+			rest = cons.cdr();
+		}
+	}
+
+	/**
 	 * Whether the symbol names a standard stream variable, whose binding is checked.
 	 * @param name the variable's symbol name
 	 * @return whether it does

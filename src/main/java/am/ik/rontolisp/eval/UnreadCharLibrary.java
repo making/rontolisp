@@ -19,6 +19,7 @@ import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.SourceProvenance;
+import am.ik.rontolisp.compiler.OperandArgumentChecks;
 import am.ik.rontolisp.macro.IgnoredArgument;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.macro.SymbolCensus;
@@ -271,7 +272,9 @@ public final class UnreadCharLibrary {
 			// expanded here and the query rewritten with the rest: a character parked
 			// on the stream then counts as unread.
 			if (LispMacroExpander.isIndexedWithInputFromString(cons)) {
-				return rewrite(SourceProvenance.inherit(cons, LispMacroExpander.expandWithInputFromString(cons, true)));
+				LispVal checked = OperandArgumentChecks.checkedInputString(cons);
+				return rewrite(checked != cons ? checked
+						: SourceProvenance.inherit(cons, LispMacroExpander.expandWithInputFromString(cons, true)));
 			}
 			// A read passing the recursive-p it ignores is rewritten without it first,
 			// so the shapes below never meet the extra argument.
