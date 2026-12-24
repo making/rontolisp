@@ -275,6 +275,9 @@ final class WasmExprCompiler {
 
 	static void compileSymbolRef(LispSymbol sym, WasmLispCompiler.Ctx ctx) {
 		String name = sym.name();
+		if (ctx.isLexical(name)) {
+			ctx.designatorFlow.reads(name, ctx);
+		}
 		if (LispNames.MV_SPILL.equals(name) && !ctx.globalIndices.containsKey(name)) {
 			// A module without the spill global publishes nothing, so an expansion's
 			// read of the channel answers nil (.kb/multiple-values.md).
@@ -1489,12 +1492,14 @@ final class WasmExprCompiler {
 			case LispNames.FIND_SYMBOL_STATUS -> WasmSymbolApiCompiler.compileFindSymbolStatus(cons, ctx);
 			// A runtime export/unexport/import/use-package/unuse-package (inside a
 			// defun body): the compiled package registry is frozen, so evaluate the
-			// arguments and yield t. The use-list pair goes together -- a literal
-			// top-level use-package is consumed at compile time and has no runtime
-			// form here, so its inverse must not have one either.
+			// arguments, check the packages they name and yield t. The use-list pair
+			// goes together -- a literal top-level use-package is consumed at compile
+			// time and has no runtime form here, so its inverse must not have one
+			// either.
 			case LispNames.EXPORT, LispNames.UNEXPORT, LispNames.IMPORT, LispNames.USE_PACKAGE,
 					LispNames.UNUSE_PACKAGE ->
-				compileExpansion(LispMacroExpander.expandRuntimeExport(cons, ctx.usesRuntimePackages), ctx, tail);
+				compileExpansion(LispMacroExpander.expandRuntimeExport(cons, ctx.packageTable, ctx.usesRuntimePackages,
+						ctx.functions::containsKey), ctx, tail);
 			// The package-registry queries: answered from the use table baked in at
 			// compile time (the compiled runtimes have no registry), plus the
 			// runtime table when the program can create packages.

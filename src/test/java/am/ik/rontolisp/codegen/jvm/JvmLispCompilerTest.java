@@ -3079,8 +3079,8 @@ class JvmLispCompilerTest {
 				         (package-error () :caught)))
 				(print (handler-case (multiple-value-list (fse-in "FSE-NOPKG")) (package-error () :caught)))
 				(print (find-package "FSE-NOPKG"))
-				"""))
-			.isEqualTo(":CAUGHT\n(:FSE-NOPKG \"No such package: FSE-NOPKG\")\n:CAUGHT\n:CAUGHT\n:CAUGHT\n:CAUGHT\nNIL");
+				""")).isEqualTo(
+				":CAUGHT\n(\"FSE-NOPKG\" \"No such package: FSE-NOPKG\")\n:CAUGHT\n:CAUGHT\n:CAUGHT\n:CAUGHT\nNIL");
 	}
 
 	@Test
@@ -3100,7 +3100,7 @@ class JvmLispCompilerTest {
 				(print (find-package "FSE-NOPKG"))
 				(print (fse-in (make-package "FSE-RT" :use nil)))
 				""")).isEqualTo(
-				":CAUGHT\n(:FSE-NOPKG \"No such package: FSE-NOPKG\")\n:CAUGHT\n:CAUGHT\n:CAUGHT\n:CAUGHT\nNIL\nNIL");
+				":CAUGHT\n(\"FSE-NOPKG\" \"No such package: FSE-NOPKG\")\n:CAUGHT\n:CAUGHT\n:CAUGHT\n:CAUGHT\nNIL\nNIL");
 	}
 
 	@Test
@@ -3117,8 +3117,8 @@ class JvmLispCompilerTest {
 				; a symbol interned at run time prints bare where its home is the current package
 				(let* ((p (make-package "IPE-PR")) (s (intern "ABC" p)))
 				  (print (list (prin1-to-string s) (let ((*package* p)) (prin1-to-string s)))))
-				"""))
-			.isEqualTo(":CAUGHT\n(:IPE-NOPKG \"No such package: IPE-NOPKG\")\n:CAUGHT\nNIL\n(\"IPE-PR::ABC\" \"ABC\")");
+				""")).isEqualTo(
+				":CAUGHT\n(\"IPE-NOPKG\" \"No such package: IPE-NOPKG\")\n:CAUGHT\nNIL\n(\"IPE-PR::ABC\" \"ABC\")");
 	}
 
 	@Test
@@ -3133,7 +3133,7 @@ class JvmLispCompilerTest {
 				(print (handler-case (ipe-in nil) (package-error () :caught)))
 				(print (find-package "IPE-NOPKG"))
 				(print (ipe-in (make-package "IPE-RT" :use nil)))
-				""")).isEqualTo(":CAUGHT\n(:IPE-NOPKG \"No such package: IPE-NOPKG\")\n:CAUGHT\nNIL\nIPE-RT::X");
+				""")).isEqualTo(":CAUGHT\n(\"IPE-NOPKG\" \"No such package: IPE-NOPKG\")\n:CAUGHT\nNIL\nIPE-RT::X");
 	}
 
 	@Test

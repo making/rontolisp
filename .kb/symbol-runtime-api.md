@@ -304,8 +304,9 @@ byte 0, so `cl-user`'s `||` is spelled `CL-USER::` (`LispSymbol.CL_USER_EMPTY_NA
   the names of the program's `defun`s in a whole row (`.kb/packages.md`, "A package known whole").
 - **`#'find-symbol` is a reference-gated wrapper** (`findSymbolWrapper`), gated because its body
   lowers to `intern` and `usesIntern` counts a `find-symbol` reference.
-- **A runtime `(export ...)`/`(unexport ...)`** compiles to its arguments for effect plus `t`
-  (`expandRuntimeExport`) unless the program can mutate packages (`runtimePackagesMutable`); then it is
+- **A runtime `(export ...)`/`(unexport ...)`** compiles to its arguments for effect, a check that the
+  package exists (`.kb/packages.md`, "Runtime tier") and `t` (`expandRuntimeExport`) unless the program can
+  mutate packages (`runtimePackagesMutable`); then it is
   `%runtime-package-op`, which signals `package-error` for a symbol not accessible in the package, a
   user package's own different symbol of that name (`%runtime-export-check`), and, on a baked package,
   a symbol outside its accessible universe or own spelling (`%baked-export-check`; its users are not

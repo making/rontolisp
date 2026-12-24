@@ -43,7 +43,7 @@ Common Lisp との差異: コンパイルバックエンド(JVM/WASM)でも、�
 
 ```lisp
 (handler-case (find-symbol "X" "NO-SUCH-PKG")
-  (package-error (e) (package-error-package e))) ; => :NO-SUCH-PKG
+  (package-error (e) (package-error-package e))) ; => "NO-SUCH-PKG"
 ```
 
 ```lisp
