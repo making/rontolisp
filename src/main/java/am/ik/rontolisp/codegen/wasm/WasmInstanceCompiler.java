@@ -13,6 +13,7 @@ import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.compiler.InstanceGateRefusal;
 import am.ik.wasm.Instruction;
 import am.ik.wasm.Type;
 import org.jspecify.annotations.Nullable;
@@ -42,9 +43,9 @@ final class WasmInstanceCompiler {
 
 	/** {@code (%obj-new '<tag> v1 ... vn)}. */
 	static void compileNew(LispCons cons, WasmLispCompiler.Ctx ctx) {
-		requireGate(ctx, LispNames.OBJ_NEW);
 		List<LispVal> args = cons.toList();
 		String tag = quotedTag(args.get(1), LispNames.OBJ_NEW);
+		requireGate(ctx, LispNames.OBJ_NEW, tag);
 		LispLayout layout = ctx.closRegistry.findLayoutByTag(tag);
 		if (layout == null) {
 			throw new UnsupportedOperationException(LispNames.OBJ_NEW + ": unknown instance type " + tag);
@@ -142,7 +143,7 @@ final class WasmInstanceCompiler {
 	 * @param kind one of {@code LispLayout.Kinds}
 	 */
 	static void emitWrapStream(WasmLispCompiler.Ctx ctx, String kind) {
-		requireGate(ctx, LispNames.OBJ_NEW);
+		requireGate(ctx, LispNames.OBJ_NEW, LispLayout.STREAM_TAG);
 		int address = layoutAddress(ctx, LispLayout.STREAM_TAG);
 		int handleSlot = ctx.allocTemp();
 		setLocal(ctx, handleSlot);
@@ -438,9 +439,10 @@ final class WasmInstanceCompiler {
 	 * why field 0 is mutable (see {@code WasmLispCompiler.INSTANCE_TYPE_COUNT}).
 	 */
 	static void compileBecome(LispCons cons, WasmLispCompiler.Ctx ctx) {
-		requireGate(ctx, LispNames.OBJ_BECOME);
 		List<LispVal> args = cons.toList();
-		int address = layoutAddress(ctx, quotedTag(args.get(2), LispNames.OBJ_BECOME));
+		String tag = quotedTag(args.get(2), LispNames.OBJ_BECOME);
+		requireGate(ctx, LispNames.OBJ_BECOME, tag);
+		int address = layoutAddress(ctx, tag);
 		WasmExprCompiler.compileExpr(args.get(1), ctx);
 		int objSlot = ctx.allocTemp();
 		setLocal(ctx, objSlot);
@@ -475,7 +477,10 @@ final class WasmInstanceCompiler {
 			ctx.writer.write(Instruction.UNREACHABLE);
 			return;
 		}
-		requireGate(ctx, LispNames.OBJ_SET);
+		if (gateOff(ctx)) {
+			throw new UnsupportedOperationException(
+					LispNames.OBJ_SET + " reached the compiler with no instance type emitted");
+		}
 		LispVal failure = checkedFailure(args, 4, ctx);
 		if (failure != null && compileSharedSet(args, failure, ctx)) {
 			return;
@@ -1281,10 +1286,11 @@ final class WasmInstanceCompiler {
 	// exactly right (there is nothing to read) and keeps an instance-free module
 	// byte-identical to a build that never knew about instances. A %obj-new that gets
 	// here with the gate off is a gate/expansion disagreement -- it would emit a
-	// negative heap type, which validates as garbage rather than failing loudly.
-	private static void requireGate(WasmLispCompiler.Ctx ctx, String name) {
-		if (ctx.instanceTypeIndex < 0) {
-			throw new UnsupportedOperationException(name + " reached the compiler with no instance type emitted");
+	// negative heap type, which validates as garbage rather than failing loudly -- so
+	// the attempt ends here and the next one has the gate on (WasmLispCompiler.compile).
+	private static void requireGate(WasmLispCompiler.Ctx ctx, String name, String tag) {
+		if (gateOff(ctx)) {
+			throw InstanceGateRefusal.of(tag, name + " reached the compiler with no instance type emitted: " + tag);
 		}
 	}
 
@@ -1302,7 +1308,7 @@ final class WasmInstanceCompiler {
 	private static int layoutAddress(WasmLispCompiler.Ctx ctx, String tag) {
 		Integer address = ctx.layoutAddresses.get(tag);
 		if (address == null) {
-			throw new UnsupportedOperationException("no layout was baked for instance type " + tag);
+			throw InstanceGateRefusal.of(tag, "no layout was baked for instance type " + tag);
 		}
 		return address;
 	}

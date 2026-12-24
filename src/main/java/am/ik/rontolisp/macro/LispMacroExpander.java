@@ -46867,10 +46867,10 @@ public final class LispMacroExpander {
 	 * It signals the TEXT, not a typed {@code undefined-function} instance: this stub is
 	 * produced during BODY compilation, long after {@code mayCreateInstances} fixed
 	 * whether the artifact has an instance representation at all and after the wasm
-	 * layout scan chose which layouts to bake, so a construction here would be a
-	 * gate/expansion disagreement (it was tried: `%OBJ-NEW reached the compiler with no
-	 * instance representation`). Neither backend constructs here for that reason: the JVM
-	 * throws the same text raw
+	 * layout scan chose which layouts to bake, so a construction here would have every
+	 * program with such a call compiled twice and carry the representation
+	 * ({@code InstanceGateRefusal}). Neither backend constructs here for that reason: the
+	 * JVM throws the same text raw
 	 * ({@code JvmFunctionFormCompiler.emitUndefinedFunctionThrow}) and recovers the class
 	 * and the name at its landing pad, and the wasm backends call the dispatchers' typed
 	 * throw ({@code _undefined_function}) wherever the module baked the class. This form

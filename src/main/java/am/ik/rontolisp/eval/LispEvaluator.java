@@ -30,6 +30,7 @@ import am.ik.rontolisp.LispEquality;
 import am.ik.rontolisp.LispFunction;
 import am.ik.rontolisp.LispArray;
 import am.ik.rontolisp.LispFloatArray;
+import am.ik.rontolisp.LispForeignPointer;
 import am.ik.rontolisp.LispHashTable;
 import am.ik.rontolisp.LispChar;
 import am.ik.rontolisp.LispInstance;
@@ -6488,7 +6489,8 @@ public final class LispEvaluator {
 
 	/**
 	 * The built-in type name of a runtime value (the {@code %class-designator} view; the
-	 * result set is {@code ClosRegistry.BUILTIN_CLASS_NAMES}).
+	 * result set is {@code ClosRegistry.BUILTIN_CLASS_NAMES}). It has no default: a kind
+	 * of value that answers {@code t} says so.
 	 */
 	private static String builtinTypeName(LispVal v) {
 		return switch (v) {
@@ -6506,7 +6508,11 @@ public final class LispEvaluator {
 			case LispHashTable ignored -> "hash-table";
 			case am.ik.rontolisp.LispQuantizedMatrix ignored -> "quantized-matrix";
 			case LispFunction ignored -> "function";
-			default -> "t";
+			case LispLambda ignored -> "function";
+			// classOfTypeName narrows the arrays
+			case LispArray _, LispFloatArray _, LispIntVector _ -> "t";
+			case LispStream _, LispFuture _, LispThread _, LispJavaObject _, LispForeignPointer _ -> "t";
+			case LispInstance _, LispStructLiteral _, LispCircularLiteral _ -> "t";
 		};
 	}
 

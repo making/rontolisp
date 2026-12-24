@@ -48,6 +48,12 @@ Upcased because the compile paths' spelling comes from reader-upcased literals.
   (else `APP::LIB:WIDGET`). Pinned by
   `LispEvaluatorTest#evalTypeOfAnswersAForeignPackageClassNameUnqualifiedByTheCurrentPackage`
   (+ twins), ci-spec `type-of-foreign-package-class-name`.
+- **A function is `FUNCTION` to `type-of` and `class-of`, named or not.** The interpreter holds two kinds
+  (`LispFunction`, `LispLambda`), so `LispEvaluator.builtinTypeName` has no `default`: a kind of value that
+  answers `T` says so there. 42 kinds of value answer alike on the four backends (2026-12-24); the opaque
+  handles do not: a mutex is `T` on the JVM and `INTEGER` elsewhere, a thread `T` on the interpreter and
+  `CONS` on the JVM. Pinned by ci-spec `find-class-metaobject-substrate`,
+  `array-type-of-and-compound-array-specifier` (+ twins).
 - **2-argument `find-symbol`**: interpreter registry-backed (`PackageResolver.accessible`: present
   member, inherited export, standard name, keyword -- `.kb/packages.md` "The member table"; the
   keyword package keeps no table so it answers every name, where SBCL answers `NIL NIL` for one never
