@@ -2192,10 +2192,11 @@ for it.
 - **`Rows`, as emitted**: fewer names under the size levels' pack, the off level, a name of more than
   255 bytes, and the numbers of a module whose reports name more than their shape holds.
   **Trap: the Huffman stream is no measure of so few bytes** (the size moves with a few octets,
-  "Huffman codes by block"): two random bytes of `HttpServer`'s image move it by -30 to +38 B, where a
-  row costs some 5. Words in the place of the rows moved a module by -86 to +43 B, a list by -143 to
-  +47. So their data stays as it is, and the gain is the bodies', some 15 B a module: `_lookup`
-  answers the number, not its row's address, and `_fun_name` has no binary search.
+  "Huffman codes by block"): two random bytes of the image of `examples/java/http/Server.java`'s Worker
+  move it by -30 to +38 B, where a row costs some 5. Words in the place of the rows moved a module by
+  -86 to +43 B, a list by -143 to +47. So their data stays as it is, and the gain is the bodies', some
+  15 B a module: `_lookup` answers the number, not its row's address, and `_fun_name` has no binary
+  search.
 - **Trap: what the table leaves of its room is cut in parts of 16 KiB** (`LONGEST_HOLE`) where the data
   is packed: the rooms are 24 B a function, and a hole of `DataPackSegments.CLUSTER_GAP` (64 KiB)
   parts the packed run (hello-ningle's Worker +17 KB).
@@ -2225,10 +2226,11 @@ Measured 2026-12-24 on `102682547` (raw / `gzip -9 -n`), the rows of the two aga
 
 Of the 95 modules 75 are smaller, 20 the same bytes, none larger (gzip larger on 16, by 1-6 B): the 13
 Lisp Workers by 8.0-20.0 KB, the others by 15-133 B. The ci-spec corpus prints its 10,496 lines at both
-levels and as components, and the Workers answer their requests, as before. The user page's row of
-hello-clack's Worker is of this tree: 1,378,738 B at the default level. Pins: `WasmFunctionNamesTest`
-and the program with a name `HIDDEN` in
-`WasmLispCompilerIntegrationTest#optimizedModulesPrintExactlyWhatTheUnoptimizedOnesDo`.
+levels and as components, and the Workers answer their requests, as before. Merged with `9753e3ba7`,
+which builds a string once (`.kb/map-family.md`, "Size"), hello-clack's Worker is 641,254 -> 641,435 (gzip
+267,909; 1,378,753 at the default level, the user page's row), `examples/java/http/Server.java`'s 165,993 ->
+166,177, hello-servlet's 213,603 -> 213,789. Pins: `WasmFunctionNamesTest` and the program with a name
+`HIDDEN` in `WasmLispCompilerIntegrationTest#optimizedModulesPrintExactlyWhatTheUnoptimizedOnesDo`.
 
 ### The callees of function values, a table by funcId (`--optimize=size`)
 `am.ik.wasm.WasmKeyedCallees.table`, in `shakeCore` at the size levels, in front of

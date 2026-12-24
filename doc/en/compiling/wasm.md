@@ -419,7 +419,7 @@ a list-traversal loop):
 | a `vec:`-kernel neural-net training loop | 46,883 B | 23,076 B (-50.8%) | 0.62 s -> 0.82 s (+33%) |
 | a float MLP training loop (no `vec:`) | 32,074 B | 19,778 B (-38.3%) | 3.3 s -> 5.8 s (+78%) |
 | `cl-postgres` hello world (`--component`) | 3,002,282 B | 1,239,255 B (-58.7%) | — |
-| the `hello-clack` Cloudflare Worker (`--no-wasi`) | 1,378,738 B | 641,254 B (-53.5%) | — |
+| the `hello-clack` Cloudflare Worker (`--no-wasi`) | 1,378,753 B | 641,435 B (-53.5%) | — |
 
 (wasmtime 51, best of five runs.) The run-time price follows what the hot loop
 is made of: a crypto round is integer arithmetic throughout and pays on every
