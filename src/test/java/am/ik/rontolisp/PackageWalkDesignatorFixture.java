@@ -6,7 +6,9 @@ package am.ik.rontolisp;
  * an exported defun only ever called directly, one taken as a value, and one taken as a
  * value only inside a function nothing calls. The compile paths' name registry answers
  * the names the baked package universes carry, not only the literals the program emits.
- * Shared by the backend suites, so every backend is held to one expected text.
+ * The walk also answers names past the lengths a packed universe spells in one byte, and
+ * past ASCII. Shared by the backend suites, so every backend is held to one expected
+ * text.
  */
 public final class PackageWalkDesignatorFixture {
 
@@ -16,6 +18,7 @@ public final class PackageWalkDesignatorFixture {
 	/** The program. */
 	public static final String PROGRAM = """
 			(defpackage :pwd (:use :cl) (:export #:pwd-call-only #:pwd-valued #:pwd-dead-valued))
+			(defpackage :pwd-names (:use) (:export #:LONG-a #:LONG-b #:|é-🎉| #:|é-🎊|))
 			(in-package :pwd)
 			(defun pwd-call-only (x) (list :call-only x))
 			(defun pwd-valued (x) (list :valued x))
@@ -29,7 +32,10 @@ public final class PackageWalkDesignatorFixture {
 			    (print (funcall s 1))))
 			(print (mapcar (lambda (s) (funcall s 2)) (apropos-list "CALL-ONLY" :pwd)))
 			(print (mapcar (lambda (s) (funcall s 3)) (apropos-list "DEAD" :pwd)))
-			""";
+			(let ((names nil))
+			  (do-external-symbols (s :pwd-names) (push (symbol-name s) names))
+			  (print (sort names #'string<)))
+			""".replace("LONG", "x".repeat(90));
 
 	/** What {@link #PROGRAM} prints on every backend. */
 	public static final String EXPECTED = """
@@ -38,6 +44,7 @@ public final class PackageWalkDesignatorFixture {
 			(:DEAD-VALUED 1)
 			(:VALUED 1)
 			((:CALL-ONLY 2))
-			((:DEAD-VALUED 3))""";
+			((:DEAD-VALUED 3))
+			("LONG-A" "LONG-B" "é-🎉" "é-🎊")""".replace("LONG", "X".repeat(90));
 
 }
