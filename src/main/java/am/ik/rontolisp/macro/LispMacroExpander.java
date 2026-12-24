@@ -40557,8 +40557,8 @@ public final class LispMacroExpander {
 				List.of(new LispSymbol(LispNames.LET_STAR), listToCons(bindings), rankCheck, copyLoop, result));
 	}
 
-	// An adjustment keeps the array's rank: as many new dimensions as old ones (two
-	// small integers, which eq tells apart without the numeric runtime = needs).
+	// An adjustment keeps the array's rank: as many new dimensions as old ones. The two
+	// lengths are asked with eq, whose wasm needs no runtime for them where = has one.
 	private static LispVal adjustedRankCheck(LispVal newDimensions, LispVal oldDimensions) {
 		return makeIf(
 				mvCall(LispNames.EQ_GENERAL, callOf(LispNames.LENGTH, newDimensions),
