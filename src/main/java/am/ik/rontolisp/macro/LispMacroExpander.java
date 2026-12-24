@@ -2434,11 +2434,8 @@ public final class LispMacroExpander {
 				parseForBeingHash(piece, pattern, hashKeys);
 				return;
 			}
-			// The singular spellings (each symbol / each external-symbol) are the same
-			// clause in CL.
-			if (!"symbols".equals(kind) && !"symbol".equals(kind) && !"present-symbols".equals(kind)
-					&& !"present-symbol".equals(kind) && !"external-symbols".equals(kind)
-					&& !"external-symbol".equals(kind)) {
+			LoopPackageSymbols symbols = LoopPackageSymbols.named(kind);
+			if (symbols == null) {
 				throw new UnsupportedOperationException(
 						"loop: unsupported being clause (only hash-keys/hash-values/{external-,present-,}symbols): "
 								+ kind);
@@ -2451,7 +2448,7 @@ public final class LispMacroExpander {
 				pkg = new LispSymbol(LispNames.PACKAGE_VAR);
 			}
 			LispVal universe;
-			if ("present-symbols".equals(kind) || "present-symbol".equals(kind)) {
+			if (symbols == LoopPackageSymbols.PRESENT) {
 				// (mapcar #'car (%package-iterator-entries pkg '(:internal :external)))
 				universe = call(LispNames.MAPCAR,
 						listToCons(List.of(new LispSymbol(LispNames.FUNCTION), new LispSymbol(LispNames.CAR))),
@@ -2461,8 +2458,7 @@ public final class LispMacroExpander {
 			}
 			else {
 				universe = listToCons(List.of(new LispSymbol(LispNames.DO_SYMBOLS_LIST_INTERNAL), pkg,
-						"external-symbols".equals(kind) || "external-symbol".equals(kind) ? LispTrue.INSTANCE
-								: LispNil.INSTANCE,
+						symbols == LoopPackageSymbols.EXTERNAL ? LispTrue.INSTANCE : LispNil.INSTANCE,
 						new LispString(LispNames.LOOP)));
 			}
 			LispSymbol cursor = gensym("scur");
@@ -2516,12 +2512,16 @@ public final class LispMacroExpander {
 		 * ({@code in} is a loop keyword, {@code of} is not), or null when it names none.
 		 */
 		private @Nullable LispVal beingSource() {
-			String of = plainName(peekToken());
-			if (!"of".equals(of) && !"in".equals(of)) {
+			if (!isSourcePreposition(peekToken())) {
 				return null;
 			}
 			pos++;
 			return nextForm();
+		}
+
+		private static boolean isSourcePreposition(@Nullable LispVal token) {
+			String of = plainName(token);
+			return "of".equals(of) || "in".equals(of);
 		}
 
 		/** Walks a snapshot's list by a cursor. */
@@ -18875,7 +18875,8 @@ public final class LispMacroExpander {
 		// a package has a symbol, the row of a package known whole holds everything it
 		// has: from the accessible symbols the program already carries, else spelled out.
 		PackageResolver.WholeRows wholeRows = !sites.asks || !access.knowsWhatWasRead() ? PackageResolver.WholeRows.NONE
-				: readsAccessibleColumns(program) ? PackageResolver.WholeRows.COLUMNS : PackageResolver.WholeRows.ROWS;
+				: carriesSymbolColumns(program, access) ? PackageResolver.WholeRows.COLUMNS
+						: PackageResolver.WholeRows.ROWS;
 		java.util.Map<String, PackageResolver.AccessRow> rows = wholeRows == PackageResolver.WholeRows.NONE
 				? access.rows(standardNames) : access.rows(standardNames, wholeRows, ownSpellings(program, sites));
 		String clUser = LispNames.CL_USER_PKG.toUpperCase(java.util.Locale.ROOT);
@@ -18921,7 +18922,7 @@ public final class LispMacroExpander {
 		if (standardNames) {
 			if (program.stream().noneMatch(form -> isDefunOf(form, LispNames.STANDARD_NAME_P_INTERNAL))) {
 				// symbol-package's prelude splice may already carry it.
-				out.addAll(standardNameForms(program));
+				out.addAll(standardNameForms(program, carriesClExternals(program)));
 			}
 			if (computedStandard) {
 				out.add(clUsersTable(access, rows));
@@ -18938,24 +18939,14 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Whether the {@code %baked-packages%} table of the program carries the accessible
-	 * symbols of every package ({@link #injectBakedPackageTable}'s condition for that
-	 * column).
+	 * Whether the lookups can read a package's symbols from the {@code %baked-packages%}
+	 * table: every row there carries the accessible and the external ones, and the
+	 * program the two definitions that read a column.
 	 */
-	private static boolean carriesAccessibleColumn(List<LispVal> program) {
-		return definesName(program, LispNames.DO_SYMBOLS_LIST_INTERNAL)
-				|| definesName(program, LispNames.RUNTIME_PACKAGE_OP_INTERNAL);
-	}
-
-	/**
-	 * Whether a lookup can read what a package known whole has from the
-	 * {@code %baked-packages%} table: the program carries the accessible and the external
-	 * symbols there, and the two definitions that read a column.
-	 */
-	private static boolean readsAccessibleColumns(List<LispVal> program) {
-		return needsBakedPackageTable(program) && carriesAccessibleColumn(program) && readsBakedExternals(program)
-				&& definesName(program, LispNames.BAKED_SYMBOLS_INTERNAL)
-				&& definesName(program, LispNames.SPLIT_PACKED_INTERNAL);
+	private static boolean carriesSymbolColumns(List<LispVal> program, BakedSymbolAccess access) {
+		return needsBakedPackageTable(program) && definesName(program, LispNames.BAKED_SYMBOLS_INTERNAL)
+				&& definesName(program, LispNames.SPLIT_PACKED_INTERNAL)
+				&& bakedPackageColumns(program, access).every();
 	}
 
 	/**
@@ -19575,23 +19566,40 @@ public final class LispMacroExpander {
 
 	/**
 	 * The definition of {@code %standard-name-p} a program is given: over {@code cl}'s
-	 * row where the baked package table carries the externals, else over the names' own
+	 * row where the baked package table carries its externals, else over the names' own
 	 * table.
 	 */
-	private static List<LispVal> standardNameForms(List<LispVal> program) {
+	private static List<LispVal> standardNameForms(List<LispVal> program, boolean clExternals) {
 		String source = STANDARD_NAME_SOURCE;
-		if (readsBakedExternals(program)) {
+		if (clExternals) {
 			source = definesName(program, LispNames.BAKED_SYMBOLS_INTERNAL) ? STANDARD_NAME_ROW_SOURCE
 					: BAKED_SYMBOLS_SOURCE + STANDARD_NAME_ROW_SOURCE;
 		}
 		return LispReader.readAllFromString(source, Features.INTERPRETER);
 	}
 
-	/** Whether the baked package table of the program carries the externals. */
-	private static boolean readsBakedExternals(List<LispVal> program) {
-		return definesName(program, LispNames.RUNTIME_EXTERNAL_FIND_INTERNAL)
-				|| definesName(program, LispNames.DO_SYMBOLS_LIST_INTERNAL);
+	/** Whether the program's baked package table carries {@code cl}'s externals. */
+	private static boolean carriesClExternals(List<LispVal> program) {
+		for (LispVal form : program) {
+			if (element(form, 0) instanceof LispSymbol op && LispNames.DEFVAR.equals(op.name())
+					&& element(form, 1) instanceof LispSymbol name
+					&& LispNames.BAKED_PACKAGES_INTERNAL.equals(name.name())) {
+				// (defvar %baked-packages% '(ROW...))
+				for (LispVal rows = element(element(form, 2), 1); rows instanceof LispCons cell; rows = cell.cdr()) {
+					if (element(cell.car(), 0) instanceof LispString pkg && STANDARD_PACKAGE_ROW.equals(pkg.value())) {
+						return element(cell.car(), BAKED_EXTERNALS) instanceof LispString;
+					}
+				}
+			}
+		}
+		return false;
 	}
+
+	/** The name of {@code cl}'s row in the baked package table. */
+	private static final String STANDARD_PACKAGE_ROW = LispNames.CL_PKG.toUpperCase(java.util.Locale.ROOT);
+
+	/** The element of a baked package row holding the external symbols. */
+	private static final int BAKED_EXTERNALS = 4;
 
 	/** Whether a form is one of {@link #standardNameDefinition}'s. */
 	private static boolean isStandardNameForm(LispVal form) {
@@ -19942,7 +19950,8 @@ public final class LispMacroExpander {
 				return false;
 			}
 			if (cons.car() instanceof LispSymbol op && LispNames.LOOP.equals(op.unqualifiedName())
-					&& loopClausesIteratePackageSymbols(cons.cdr(), presentOnly)) {
+					&& loopPackageWalks(cons.cdr()).stream()
+						.anyMatch(walk -> !presentOnly || walk.symbols() == LoopPackageSymbols.PRESENT)) {
 				return true;
 			}
 			if (loopIteratesPackageSymbols(cons.car(), presentOnly)) {
@@ -19953,26 +19962,52 @@ public final class LispMacroExpander {
 		return false;
 	}
 
+	/** The symbols of a package a {@code being} clause of a loop walks. */
+	private enum LoopPackageSymbols {
+
+		ACCESSIBLE, PRESENT, EXTERNAL;
+
+		/** The ones a clause's word names, singular or plural, or null. */
+		private static @Nullable LoopPackageSymbols named(@Nullable String word) {
+			return switch (word) {
+				case "symbols", "symbol" -> ACCESSIBLE;
+				case "present-symbols", "present-symbol" -> PRESENT;
+				case "external-symbols", "external-symbol" -> EXTERNAL;
+				case null, default -> null;
+			};
+		}
+
+	}
+
 	/**
-	 * Whether a loop's clause list holds {@code being [the|each] <package-symbols kind>}.
+	 * A clause {@code being [the|each] SYMBOLS [of|in PACKAGE]} of a loop.
+	 *
+	 * @param symbols the symbols it walks
+	 * @param designator the package form, or null where it names none
 	 */
-	private static boolean loopClausesIteratePackageSymbols(LispVal clauses, boolean presentOnly) {
+	private record LoopPackageWalk(LoopPackageSymbols symbols, @Nullable LispVal designator) {
+	}
+
+	/**
+	 * The package walks of a loop's clauses, the words read as its expansion reads them.
+	 */
+	private static List<LoopPackageWalk> loopPackageWalks(LispVal clauses) {
+		List<LoopPackageWalk> walks = new java.util.ArrayList<>();
 		boolean afterBeing = false;
 		for (LispVal cursor = clauses; cursor instanceof LispCons cell; cursor = cell.cdr()) {
-			String word = cell.car() instanceof LispSymbol sym ? sym.unqualifiedName() : "";
-			if (afterBeing && ("THE".equals(word) || "EACH".equals(word))) {
+			String word = LoopExpander.plainName(cell.car());
+			if (afterBeing && ("the".equals(word) || "each".equals(word))) {
 				continue;
 			}
-			if (afterBeing) {
-				boolean present = "PRESENT-SYMBOLS".equals(word) || "PRESENT-SYMBOL".equals(word);
-				if (present || (!presentOnly && ("SYMBOLS".equals(word) || "SYMBOL".equals(word)
-						|| "EXTERNAL-SYMBOLS".equals(word) || "EXTERNAL-SYMBOL".equals(word)))) {
-					return true;
-				}
+			LoopPackageSymbols symbols = afterBeing ? LoopPackageSymbols.named(word) : null;
+			if (symbols != null) {
+				LispVal designator = cell.cdr() instanceof LispCons of && of.cdr() instanceof LispCons source
+						&& LoopExpander.isSourcePreposition(of.car()) ? source.car() : null;
+				walks.add(new LoopPackageWalk(symbols, designator));
 			}
-			afterBeing = "BEING".equals(word);
+			afterBeing = "being".equals(word);
 		}
-		return false;
+		return walks;
 	}
 
 	/**
@@ -20012,20 +20047,30 @@ public final class LispMacroExpander {
 	 * (`.kb/wasm-function-body-size.md`), while data segments cost nothing. The readers
 	 * decode with {@code string} (a no-op over strings) and materialize symbols through
 	 * {@code intern} only where values are answered.
+	 * <p>
+	 * The accessible and the external symbols stand in the rows the program reads them of
+	 * ({@link BakedPackageColumns}); where only a walk of named packages reads the table,
+	 * theirs are its rows.
 	 * @param program the resolved top-level forms
-	 * @param packageResolver the resolver holding the final registry
+	 * @param access the view of the final registry
 	 * @return the program with the table initializer prepended, or unchanged
 	 */
-	public static List<LispVal> injectBakedPackageTable(List<LispVal> program, PackageResolver packageResolver) {
+	public static List<LispVal> injectBakedPackageTable(List<LispVal> program, BakedSymbolAccess access) {
 		if (!needsBakedPackageTable(program)) {
 			return program;
 		}
-		boolean accessible = carriesAccessibleColumn(program);
-		boolean externals = readsBakedExternals(program);
+		BakedPackageColumns columns = bakedPackageColumns(program, access);
 		boolean imports = definesName(program, LispNames.BAKED_IMPORT_REDIRECT_INTERNAL);
 		boolean shadows = definesName(program, LispNames.PACKAGE_SHADOWING_SYMBOLS);
+		boolean everyRow = needsBakedPackageTable(
+				program.stream().filter(form -> !isDefunOf(form, LispNames.DO_SYMBOLS_LIST_INTERNAL)).toList());
 		List<LispVal> entries = new java.util.ArrayList<>();
-		for (PackageResolver.BakedPackage pkg : packageResolver.runtimeBakedPackages()) {
+		for (PackageResolver.BakedPackage pkg : access.packages()) {
+			boolean accessible = columns.accessible(pkg.name());
+			boolean externals = columns.externals(pkg.name());
+			if (!everyRow && !accessible && !externals) {
+				continue;
+			}
 			List<LispVal> entry = new java.util.ArrayList<>();
 			entry.add(new LispString(pkg.name()));
 			entry.add(consList(pkg.use().stream().map(use -> (LispVal) new LispString(use)).toList()));
@@ -20042,7 +20087,7 @@ public final class LispMacroExpander {
 			}
 			entries.add(listToCons(entry));
 		}
-		LispVal table = listToCons(List.of(new LispSymbol(LispNames.QUOTE), listToCons(entries)));
+		LispVal table = listToCons(List.of(new LispSymbol(LispNames.QUOTE), consList(entries)));
 		LispVal defvar = listToCons(
 				List.of(new LispSymbol(LispNames.DEFVAR), new LispSymbol(LispNames.BAKED_PACKAGES_INTERNAL), table));
 		List<LispVal> out = new java.util.ArrayList<>(program.size() + 2);
@@ -20050,7 +20095,7 @@ public final class LispMacroExpander {
 		if (deletesPackages(program)) {
 			// The packages its delete-package may delete: the program's own.
 			List<LispVal> names = new java.util.ArrayList<>();
-			for (String name : packageResolver.programPackageNames()) {
+			for (String name : access.programPackageNames()) {
 				names.add(new LispString(name));
 			}
 			out.add(listToCons(
@@ -20058,9 +20103,10 @@ public final class LispMacroExpander {
 							listToCons(List.of(new LispSymbol(LispNames.QUOTE), consList(names))))));
 		}
 		// symbol-package's splice of the standard names gives way to cl's row.
-		boolean row = externals && definesName(program, LispNames.STANDARD_NAME_P_INTERNAL);
+		boolean row = columns.externals(STANDARD_PACKAGE_ROW)
+				&& definesName(program, LispNames.STANDARD_NAME_P_INTERNAL);
 		if (row) {
-			out.addAll(standardNameForms(program));
+			out.addAll(standardNameForms(program, true));
 		}
 		for (LispVal form : program) {
 			if (!row || !isStandardNameForm(form)) {
@@ -20068,6 +20114,73 @@ public final class LispMacroExpander {
 			}
 		}
 		return out;
+	}
+
+	/** The accessible and external symbols a program reads of the baked package table. */
+	private static BakedPackageColumns bakedPackageColumns(List<LispVal> program, BakedSymbolAccess access) {
+		BakedPackageColumns columns = new BakedPackageColumns(access,
+				definesName(program, LispNames.RUNTIME_PACKAGE_OP_INTERNAL),
+				definesName(program, LispNames.RUNTIME_EXTERNAL_FIND_INTERNAL));
+		if (definesName(program, LispNames.DO_SYMBOLS_LIST_INTERNAL)) {
+			for (LispVal form : program) {
+				if (!isDefunOf(form, LispNames.DO_SYMBOLS_LIST_INTERNAL)) {
+					notePackageWalks(form, columns);
+				}
+			}
+		}
+		return columns;
+	}
+
+	/**
+	 * Notes the package walks of a form: the calls of {@code %do-symbols-list}, and the
+	 * operators that lower to one. Quoted data counts, since a form there may be
+	 * evaluated.
+	 */
+	private static void notePackageWalks(LispVal form, BakedPackageColumns columns) {
+		if (!(form instanceof LispCons cons)) {
+			return;
+		}
+		if (cons.car() instanceof LispSymbol op) {
+			switch (op.unqualifiedName()) {
+				case LispNames.DO_SYMBOLS -> notePackageWalk(element(element(cons, 1), 1), false, columns);
+				case LispNames.DO_EXTERNAL_SYMBOLS -> notePackageWalk(element(element(cons, 1), 1), true, columns);
+				case LispNames.DO_SYMBOLS_LIST_INTERNAL ->
+					notePackageWalk(element(cons, 1), element(cons, 2) instanceof LispTrue, columns);
+				case LispNames.LOOP -> {
+					for (LoopPackageWalk walk : loopPackageWalks(cons.cdr())) {
+						// The present symbols' walk is a definition's, of any package.
+						if (walk.symbols() != LoopPackageSymbols.PRESENT) {
+							notePackageWalk(walk.designator(), walk.symbols() == LoopPackageSymbols.EXTERNAL, columns);
+						}
+					}
+				}
+				default -> {
+				}
+			}
+		}
+		else {
+			notePackageWalks(cons.car(), columns);
+		}
+		for (LispVal rest = cons.cdr(); rest instanceof LispCons cell; rest = cell.cdr()) {
+			if (cell.car() instanceof LispSymbol value && LispNames.DO_SYMBOLS_LIST_INTERNAL.equals(value.name())) {
+				notePackageWalk(null, false, columns);
+			}
+			notePackageWalks(cell.car(), columns);
+		}
+	}
+
+	private static void notePackageWalk(@Nullable LispVal designator, boolean externalsOnly,
+			BakedPackageColumns columns) {
+		columns.walk(designator == null ? null : literalPackageDesignator(designator), externalsOnly);
+	}
+
+	/** The element of a list at an index, or null where there is none. */
+	private static @Nullable LispVal element(@Nullable LispVal list, int index) {
+		LispVal rest = list;
+		for (int i = 0; i < index && rest instanceof LispCons cell; i++) {
+			rest = cell.cdr();
+		}
+		return rest instanceof LispCons cell ? cell.car() : null;
 	}
 
 	/** The symbol of an import redirect {@code (member home)}, spelled at its home. */
@@ -20367,7 +20480,7 @@ public final class LispMacroExpander {
 				|| definesName(program, LispNames.STANDARD_NAME_P_INTERNAL)) {
 			return program;
 		}
-		List<LispVal> out = new java.util.ArrayList<>(standardNameForms(program));
+		List<LispVal> out = new java.util.ArrayList<>(standardNameForms(program, carriesClExternals(program)));
 		out.addAll(program);
 		return out;
 	}

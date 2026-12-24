@@ -8083,13 +8083,18 @@ public final class LispPreludeLibrary {
 					forms -> am.ik.rontolisp.macro.LispMacroExpander.loopIteratesPackageSymbols(forms, true),
 					LispNames.LOOP);
 		}
+		// %package-symbols-where: the do-all-symbols lowering calls it, from the
+		// expression compilers, after this pass. The entries that call it from their
+		// bodies pull it by the reference.
+		if (LispNames.PACKAGE_SYMBOLS_WHERE_INTERNAL.equals(entry)) {
+			return spelled.spells(LispNames.DO_ALL_SYMBOLS);
+		}
 		// The %do-symbols-list universe helper: the do-symbols lowerings call it, from
 		// the expression compilers, after this pass -- and so do the find-all-symbols
 		// / apropos-list entries below, whose selection runs here but whose bodies
 		// the compilers have not expanded yet. Keyed on every surface name that can
 		// reach it.
-		if (LispNames.DO_SYMBOLS_LIST_INTERNAL.equals(entry)
-				|| LispNames.PACKAGE_SYMBOLS_WHERE_INTERNAL.equals(entry)) {
+		if (LispNames.DO_SYMBOLS_LIST_INTERNAL.equals(entry)) {
 			return spelled.spells(LispNames.DO_SYMBOLS) || spelled.spells(LispNames.DO_EXTERNAL_SYMBOLS)
 					|| spelled.spells(LispNames.DO_ALL_SYMBOLS) || spelled.spells(LispNames.FIND_ALL_SYMBOLS)
 					|| spelled.spells(LispNames.APROPOS) || spelled.spells(LispNames.APROPOS_LIST)

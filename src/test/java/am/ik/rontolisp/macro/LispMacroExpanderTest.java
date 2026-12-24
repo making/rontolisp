@@ -1960,7 +1960,8 @@ class LispMacroExpanderTest {
 				LispNames.STANDARD_NAME_P_INTERNAL)) {
 			lookups.addAll(am.ik.rontolisp.eval.LispPreludeLibrary.formsFor(entry));
 		}
-		List<LispVal> byRow = LispMacroExpander.injectBakedPackageTable(lookups, new am.ik.rontolisp.PackageResolver());
+		List<LispVal> byRow = LispMacroExpander.injectBakedPackageTable(lookups,
+				BakedSymbolAccess.of(new am.ik.rontolisp.PackageResolver()));
 		// The row holds the one column the program's functions read, and the names' own
 		// table is gone.
 		assertThat(byRow.get(0).print()).startsWith("(DEFVAR %BAKED-PACKAGES% ")
@@ -1982,6 +1983,62 @@ class LispMacroExpanderTest {
 			}
 			assertThat(hits).isEqualTo(probes.stream().filter(standard::contains).toList());
 		}
+	}
+
+	@Test
+	void theBakedPackageTableCarriesTheColumnsItsReadersRead() {
+		// A walk unpacks one column of one row: one that names its package leaves the
+		// other rows out, one the run hands a package reads them all.
+		String every = "every";
+		for (Map.Entry<String, String> walk : List.of(Map.entry("(do-symbols (s :bpt) (print s))", "BPT accessible"),
+				Map.entry("(do-external-symbols (s \"BPT-NICK\") (print s))", "BPT externals"),
+				Map.entry("(print (loop for s being the external-symbols of 'bpt collect s))", "BPT externals"),
+				Map.entry("(print (loop :for s :being :each :symbol :in :bpt :collect s))", "BPT accessible"),
+				Map.entry("(defun f () (%do-symbols-list :bpt-used t \"F\")) (do-symbols (s :bpt) (print s))",
+						"BPT accessible, BPT-USED externals"),
+				Map.entry("(do-symbols (s :no-such-package) (print s))", ""),
+				Map.entry("(defun f (p) (do-external-symbols (s p) (print s)))", every),
+				Map.entry("(do-symbols (s) (print s))", every),
+				Map.entry("(print (loop for s being the symbols collect s))", every),
+				Map.entry("(print (mapcar #'%do-symbols-list '(:bpt) '(t) '(\"F\")))", every),
+				// The package the name means is made, or named, when the program runs.
+				Map.entry("(make-package :late) (do-symbols (s :bpt) (print s))", every),
+				Map.entry("(defpackage :bpt-own (:local-nicknames (:bpt :cl))) (do-symbols (s :bpt) (print s))",
+						every))) {
+			am.ik.rontolisp.PackageResolver resolver = new am.ik.rontolisp.PackageResolver();
+			List<LispVal> program = new ArrayList<>(resolver.resolveProgram(LispReader.readAllFromString("""
+					(defpackage :bpt-used (:use) (:export #:lent))
+					(defpackage :bpt (:use :bpt-used) (:nicknames :bpt-nick) (:export #:own))
+					""" + walk.getKey())));
+			program.addAll(am.ik.rontolisp.eval.LispPreludeLibrary.formsFor(LispNames.DO_SYMBOLS_LIST_INTERNAL));
+			LispVal table = LispMacroExpander.injectBakedPackageTable(program, BakedSymbolAccess.of(resolver)).get(0);
+			List<String> columns = new ArrayList<>();
+			List<List<LispVal>> rows = rows(table);
+			for (List<LispVal> row : rows) {
+				for (int column : List.of(3, 4)) {
+					if (row.get(column) instanceof LispString) {
+						columns.add(((LispString) row.get(0)).value() + (column == 3 ? " accessible" : " externals"));
+					}
+				}
+			}
+			if (every.equals(walk.getValue())) {
+				assertThat(rows).as(walk.getKey()).hasSameSizeAs(resolver.runtimeBakedPackages());
+				assertThat(columns).as(walk.getKey()).contains("CL externals", "BPT externals", "BPT-USED externals");
+			}
+			else {
+				assertThat(String.join(", ", columns)).as(walk.getKey()).isEqualTo(walk.getValue());
+				assertThat(rows).as(walk.getKey()).hasSameSizeAs(columns);
+			}
+		}
+	}
+
+	/** The rows of an injected {@code (defvar %baked-packages% '(ROW...))}. */
+	private static List<List<LispVal>> rows(LispVal defvar) {
+		List<LispVal> parts = ((LispCons) defvar).toList();
+		assertThat(parts.get(1).print()).isEqualTo("%BAKED-PACKAGES%");
+		LispVal rows = ((LispCons) parts.get(2)).toList().get(1);
+		return rows instanceof LispCons some ? some.toList().stream().map(row -> ((LispCons) row).toList()).toList()
+				: List.of();
 	}
 
 	@Test

@@ -4129,15 +4129,15 @@ public final class WasmLispCompiler implements LispCompiler {
 		// What the run-time reader asks of the current package, where it can be another
 		// than the pristine cl-user (LispMacroExpander.injectReadHome).
 		program = LispMacroExpander.injectReadHome(program, packageResolver);
+		am.ik.rontolisp.macro.BakedSymbolAccess symbolAccess = am.ik.rontolisp.macro.BakedSymbolAccess
+			.of(packageResolver);
 		// The read/compile-time package table for the runtime package API (see
 		// .kb/packages.md): injected after package resolution, from the resolver's
 		// final registry, only when the program can need it at run time.
-		program = LispMacroExpander.injectBakedPackageTable(program, packageResolver);
+		program = LispMacroExpander.injectBakedPackageTable(program, symbolAccess);
 		// The rows a find-symbol / intern the lowerings cannot fold reads what a package
 		// reaches through an import, a re-export or a use from (injectBakedAccess).
 		// Before the find-package helper: the rows' status helper calls find-package.
-		am.ik.rontolisp.macro.BakedSymbolAccess symbolAccess = am.ik.rontolisp.macro.BakedSymbolAccess
-			.of(packageResolver);
 		program = LispMacroExpander.injectBakedAccess(program, symbolAccess);
 		program = LispMacroExpander.injectPrintStandardNames(program, symbolPrintTable);
 		// The computed find-package lookup, once per program: its sites call it instead
