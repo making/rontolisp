@@ -92,7 +92,9 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
   park the character and check their stream where they are called: the library's bodies, run
   there, answered `file-position` one parked character short (-1 for 0) and parked a character
   on a closed stream, where a compile wraps the helper's stream in `%check-stream`. No native
-  and no `InternalCallShapes` row: nothing a compile reads changed.
+  and no `InternalCallShapes` row: nothing a compile reads changed. A program that names a
+  helper itself and no `unread-char` runs on the interpreter and is an undefined function
+  compiled, where nothing splices the library for it.
 - **What the printer spells so it reads back as it was**: a packed integer vector with its
   width (`#8@(1 2 44)`; `LispIntVector.print` under `RenderCycleGuard.readingBack()`: as
   `#(...)` its `array-element-type` was T and a store did not wrap); a definition of an
