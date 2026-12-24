@@ -21642,7 +21642,7 @@ public final class LispEvaluator {
 			catch (LispPackageException | am.ik.rontolisp.RuntimePackageException e) {
 				// What the resolver refuses while the program runs is a condition: no
 				// built-in lets it end the program past the handlers.
-				throw signalPoint(packageError(e), env, builtIn, args);
+				throw signalPoint(wrongCountOr(builtIn, args, packageError(e)), env, builtIn, args);
 			}
 			catch (IndexOutOfBoundsException | NegativeArraySizeException | ArithmeticException
 					| ClassCastException raw) {

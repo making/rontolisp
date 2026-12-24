@@ -754,20 +754,21 @@ drivers; the continuation line is blanked to the same width. Pinned by
     the merged tree: hello-clack 490,716 / 220,775 -> 490,693 / 220,902, hello-tiny-routes 510,241 /
     230,314 -> 510,170 / 230,248.
   - `use-package` with a target that may be missing or `KEYWORD` calls `%use-package`, which checks both; a
-    program of one computed target 7,206 / 3,076 -> 7,238 / 3,091 (P1, 2026-12-25).
+    program of one computed target 7,188 / 3,075 -> 7,220 / 3,090 (P1, 2026-12-25).
 - **The operators of a program that can make packages are three helpers, by what each reads of the table**:
   `%runtime-package-op` (`import`, `shadow`, `shadowing-import`, `use-package`, `unuse-package`: no symbol
   column), `unintern` (the externals: its conflict check) and `%runtime-export-op` (the accessible symbols of
   every package: `%baked-export-check`). `%defpackage-run` exports through `%runtime-export`.
-  `injectBakedPackageTable` asks which of them the program defines.
+  `bakedPackageColumns` asks which of them the program defines.
   - Their texts spell a symbol through the raw `%prin1-to-string`, canonically whatever `*package*` reads, as
     the interpreter's do. The surface `prin1-to-string` beside a `*package*` default brought `%print-cased`,
     5 KB, into a program that prints nothing.
-  - P1 raw / `gzip -9`, 2026-12-25: `(shadow "X" "NOPE")` alone 64,900 / 36,653 -> 7,429 / 4,090; one
-    `make-package` with a `shadow` 84,307 / 42,408 -> 63,185 / 33,771, with an `import` or a `use-package` the
-    same, with a computed `export` 85,548 / 42,721 -> 76,091 / 40,269; an evaluated `defpackage` 404,664 /
-    120,915 -> 396,869 / 117,338. `unintern` in a program that makes no package 64,900 / 36,666 -> 31,842 /
-    22,666: 24 KB of it is the externals, which nothing asks there.
+  - P1 raw / `gzip -9`, 2026-12-25: `(shadow "X" "NOPE")` alone 63,920 / 36,353 -> 7,411 / 4,085; one
+    `make-package` with a `shadow` 83,001 / 42,078 -> 62,698 / 33,724, with an `import` or a `use-package` the
+    same, with a computed `export` 84,239 / 42,394 -> 75,686 / 40,267; an evaluated `defpackage` 399,326 /
+    120,262 -> 391,721 / 116,574. `unintern` in a program that makes no package 63,920 / 36,356 -> 31,824 /
+    22,663: 24 KB of it is the externals, which nothing asks there. A program without these operators and the
+    Lisp Workers keep their bytes.
 - **The interpreter's natives signal through one seam**: `LispEvaluator.apply` turns a `LispPackageException`
   or a `RuntimePackageException` a built-in throws into a `package-error` (`packageError`). A native that
   reaches the resolver catches neither; one that escapes ends the program past every handler.
@@ -789,8 +790,8 @@ drivers; the continuation line is blanked to the same width. Pinned by
   an internal symbol's its own: `.kb/symbol-runtime-api.md`, "A symbol has one name") and in a
   package not known whole ("A package known whole"); `symbol-package` compiled reads
   the home off the spelling (`%symbol-home` plus the standard-name table), so an uninterned symbol
-  keeps its old home (not after an `unintern` from a runtime package: "Run-time packages on the compile paths"); `unintern`'s
-  name-conflict check is interpreter-only; `--no-gc` refuses the tier.
+  keeps its old home (not after an `unintern` from a runtime package: "Run-time packages on the compile paths");
+  `--no-gc` refuses the tier.
 
 ### Run-time packages on the compile paths
 
