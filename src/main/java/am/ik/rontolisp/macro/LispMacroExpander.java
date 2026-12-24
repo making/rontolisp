@@ -20800,30 +20800,36 @@ public final class LispMacroExpander {
 	 * two: {@code %seq-to-fresh-string} and {@code %seq-to-string}. One holds the loop
 	 * and the other converts what it answers -- which is which is the backend's, by the
 	 * kind of string its {@code %reversed-chars-to-string} answers.
-	 * @param buildsMutable whether {@code %reversed-chars-to-string} answers a mutable
-	 * string (wasm-GC) rather than an immutable one (the JVM)
+	 * @param wasm whether the definitions are wasm-GC's, whose
+	 * {@code %reversed-chars-to-string} answers a mutable string where the JVM's answers
+	 * an immutable one and whose {@code %seq-list-to-vector} is a runtime function,
+	 * defined here for the JVM alone
 	 * @return the helper definitions, wrapper-shaped
 	 */
-	public static List<LispVal> seqConversionWrappers(boolean buildsMutable) {
+	public static List<LispVal> seqConversionWrappers(boolean wasm) {
 		LispSymbol xl = new LispSymbol("%stl_x");
 		LispSymbol xs = new LispSymbol("%sts_x");
 		LispSymbol xf = new LispSymbol("%stf_x");
 		LispSymbol xv = new LispSymbol("%stv_x");
 		LispSymbol lv = new LispSymbol("%ltv_l");
-		LispVal string = buildsMutable
+		LispVal string = wasm
 				? stringOr(xs, callOf(LispNames.NORMALIZE_STRING, callOf(LispNames.SEQ_TO_FRESH_STRING, xs)))
 				: stringOr(xs, stringOfList(callOf(LispNames.SEQ_TO_LIST, xs)));
-		LispVal fresh = stringOr(xf, buildsMutable ? stringOfList(callOf(LispNames.SEQ_TO_LIST, xf))
+		LispVal fresh = stringOr(xf, wasm ? stringOfList(callOf(LispNames.SEQ_TO_LIST, xf))
 				: callOf(LispNames.STR_FRESH, callOf(LispNames.SEQ_TO_STRING, xf)));
 		LispVal vector = makeIf(callOf(LispNames.LISTP, xv), callOf(LispNames.SEQ_LIST_TO_VECTOR, xv),
 				makeIf(callOf(LispNames.STRINGP, xv),
 						callOf(LispNames.SEQ_LIST_TO_VECTOR, callOf(LispNames.SEQ_TO_LIST, xv)),
 						checkedSequenceOf(xv, LispNames.COERCE)));
-		return List.of(conversionWrapper(LispNames.SEQ_TO_LIST, xl, coerceToListBody(xl, true)),
-				conversionWrapper(LispNames.SEQ_TO_STRING, xs, string),
-				conversionWrapper(LispNames.SEQ_TO_FRESH_STRING, xf, fresh),
-				conversionWrapper(LispNames.SEQ_TO_VECTOR, xv, vector),
-				conversionWrapper(LispNames.SEQ_LIST_TO_VECTOR, lv, coerceListToVector(lv)));
+		List<LispVal> wrappers = new java.util.ArrayList<>(
+				List.of(conversionWrapper(LispNames.SEQ_TO_LIST, xl, coerceToListBody(xl, true)),
+						conversionWrapper(LispNames.SEQ_TO_STRING, xs, string),
+						conversionWrapper(LispNames.SEQ_TO_FRESH_STRING, xf, fresh),
+						conversionWrapper(LispNames.SEQ_TO_VECTOR, xv, vector)));
+		if (!wasm) {
+			wrappers.add(conversionWrapper(LispNames.SEQ_LIST_TO_VECTOR, lv, coerceListToVector(lv)));
+		}
+		return wrappers;
 	}
 
 	// (if (stringp x) x built): a string conversion's answer for a string is that string.
@@ -25050,10 +25056,8 @@ public final class LispMacroExpander {
 		LispSymbol name = new LispSymbol("__name");
 		LispVal isUnbound = objIs(value, List.of(ClosRegistry.UNBOUND_TAG));
 		// The primary value of what the method answers is the read's (CLHS slot-unbound).
-		LispVal signal = routed
-				? callOf(LispNames.VALUES,
-						listToCons(List.of(new LispSymbol(LispNames.SLOT_UNBOUND),
-								callOf(LispNames.CLASS_OF, instance), instance, name)))
+		LispVal signal = routed ? callOf(LispNames.VALUES, listToCons(
+				List.of(new LispSymbol(LispNames.SLOT_UNBOUND), callOf(LispNames.CLASS_OF, instance), instance, name)))
 				: unboundSlotSignal(instance, name);
 		LispVal read = listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.SLOT_READ_INTERNAL),
 				listToCons(List.of(value, instance, name)), makeIf(isUnbound, signal, value)));
