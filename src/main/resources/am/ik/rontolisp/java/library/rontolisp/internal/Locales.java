@@ -24,6 +24,12 @@ public final class Locales {
     /** Whether the program can make a locale other than the five. */
     public static native boolean foreign();
 
+    /** Whether the program sets a default locale other than the United States'. */
+    public static native boolean chosen();
+
+    /** The locale a format of none is written by: the default of the category FORMAT. */
+    public static native Locale format();
+
     /**
      * The languages a JDK 25 writes a word, a pattern, a number or a letter's case of
      * otherwise than the root, or lists as available: by a space.

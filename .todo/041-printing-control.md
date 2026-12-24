@@ -34,6 +34,9 @@ interpreter: 1,683 -> 1,911 of 2,437 passing (2026-12-05).
   list `write` prints inside one), **`*print-circle*` t** (`#1=` labels, also in `~<...~:>`),
   **`*print-array*` nil**; `~:W` and `~@W` bind nothing (binding the two in the expansion would
   route every such program through `%print-cased`).
+- **`*print-level*` restarts in a `print-object` method**: what the method prints counts from 0,
+  where SBCL continues the depth of the instance (2026-12-24, all four alike). Under level 1, a list
+  holding an instance whose method prints `(:a)` by `~a` is `(:C <K (A)>)` here, `(:C <K #>)` there.
 - **A printer-control variable inside a container whose rendering is a runtime form** -- a
   symbol nested in a structure, a CLOS instance, a hash table or an array of rank != 1 keeps
   its stored spelling, and such a container's elements are never truncated or re-based.

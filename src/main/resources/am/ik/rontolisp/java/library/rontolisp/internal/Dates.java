@@ -25,7 +25,20 @@ public final class Dates {
     /** The host's offset at an instant: the seconds east of UTC, doubled, one more in summer time. */
     private static native long local0(long epochSecond);
 
+    /** Whether the program sets a default zone, which is read then in the host's place. */
+    public static native boolean chosen();
+
+    /** The zone the program set, or null while the host's is the default. */
+    public static native java.util.TimeZone zone();
+
     private static long zone(long epochSecond) {
+        if (chosen()) {
+            java.util.TimeZone zone = zone();
+            if (zone != null) {
+                long millis = epochSecond * 1000L;
+                return zone.getOffset(millis) / 1000 * 2L + (zone.inDaylightTime(new java.util.Date(millis)) ? 1 : 0);
+            }
+        }
         return local0(Math.max(-ASKED, Math.min(ASKED, epochSecond)));
     }
 
@@ -137,6 +150,13 @@ public final class Dates {
         boolean julian = year < 1582 || year == 1582 && (month < 10 || month == 10 && carried < 15);
         long wall = (monthStart(year, month, julian) + carried - 1) * 86400L + Math.floorMod(seconds, 86400L);
         return instant(wall) * 1000L;
+    }
+
+    /** The instant, in milliseconds, of a wall time in UTC: the fields as {@link #millis}'s. */
+    public static long utc(long year, int month, long day, long seconds) {
+        long carried = day + Math.floorDiv(seconds, 86400L);
+        boolean julian = year < 1582 || year == 1582 && (month < 10 || month == 10 && carried < 15);
+        return ((monthStart(year, month, julian) + carried - 1) * 86400L + Math.floorMod(seconds, 86400L)) * 1000L;
     }
 
     /**

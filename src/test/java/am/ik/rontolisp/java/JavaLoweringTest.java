@@ -2310,7 +2310,8 @@ class JavaLoweringTest {
 					census -> found.put(name, census));
 		}
 		assertThat(found.keySet()).containsExactly("Dies", "Groups", "Handing", "Hooks", "IdleWorkers", "Initialized",
-				"Launch", "Made", "MainDies", "Monitors", "Reflected", "Sharing", "Timed", "Turns", "Waits");
+				"Launch", "Made", "MainDies", "Monitors", "Reflected", "Settings", "Sharing", "Timed", "Turns",
+				"Waits");
 		found.forEach((name, census) -> {
 			assertThat(census.resumable().size() * 4).as(name).isLessThan(census.functions());
 			// the walks of the functions whose readings changed found the fixed point a
@@ -2944,7 +2945,6 @@ class JavaLoweringTest {
 						"1:60: StandardCharsets.UTF_32" },
 				{ "void main() { var s = new StringBuilder(); s.codePointAt(0); }",
 						"1:46: StringBuilder.codePointAt(int)" },
-				{ "void main() { IO.println(Runtime.getRuntime().totalMemory()); }", "1:47: Runtime.totalMemory()" },
 				// a constructor a subclass calls is named as a `new` of it, not as a use
 				// of
 				// this before the supertype's constructor

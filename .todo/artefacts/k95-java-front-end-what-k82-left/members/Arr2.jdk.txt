@@ -1,0 +1,166 @@
+m: 2
+m same: -1
+m copy: -1
+m prefix: 2
+m prefix 2: 0
+m empty: -1
+m null: NullPointerException
+m null 2: NullPointerException
+m null null: NullPointerException
+m range: 2
+m range 2: -1
+m range 3: 2
+m range bad: java.lang.IllegalArgumentException: fromIndex(3) > toIndex(1)
+m range low: java.lang.ArrayIndexOutOfBoundsException: Array index out of range: -1
+m range high: java.lang.ArrayIndexOutOfBoundsException: Array index out of range: 5
+m range b bad: java.lang.IllegalArgumentException: fromIndex(3) > toIndex(1)
+m range b low: java.lang.ArrayIndexOutOfBoundsException: Array index out of range: -2
+m range b high: java.lang.ArrayIndexOutOfBoundsException: Array index out of range: 9
+m range both: java.lang.ArrayIndexOutOfBoundsException: Array index out of range: 9
+m range null: NullPointerException
+m range null b: java.lang.IllegalArgumentException: fromIndex(5) > toIndex(1)
+c: -1
+c back: 1
+c same: 0
+c longer: 4
+c shorter: -2
+c far: -1
+c null: -1
+c null 2: 1
+c null null: 0
+c range: -1
+c range bad: java.lang.ArrayIndexOutOfBoundsException: Array index out of range: 9
+e range: true
+e range 2: false
+e range bad: java.lang.ArrayIndexOutOfBoundsException: Array index out of range: 9
+e range null: NullPointerException
+cu: 1
+cu 2: -1
+cu len: 2
+cu null: 1
+cu range: 1
+bytes: 2
+bytes c: -6
+bytes c neg: -255
+bytes cu: 1
+bytes cu range: 251
+bytes e: true
+shorts: 2
+shorts c: -600
+shorts cu: 64936
+shorts cu range: 64936
+shorts e: true
+chars: 2
+chars c: -23
+chars c range: -1
+chars e: true
+longs: 1
+longs c: 1
+longs cu: 1
+longs cu range: 1
+longs e: false
+booleans: 1
+booleans c: -1
+booleans e: true
+doubles: 0
+doubles nan: -1
+doubles c: 1
+doubles c nan: 1
+doubles e: true
+doubles e zero: false
+floats: 0
+floats c: 1
+floats e: true
+sort bytes: [-128, -1, 0, 5, 5, 127]
+sort bytes range: [5, -128, 0, 127, -1, 5]
+sort bytes bad: java.lang.ArrayIndexOutOfBoundsException: Array index out of range: 4
+sort shorts: [-32768, -1, 0, 5, 5, 32767]
+sort shorts range: [5, -128, -1, 0, 5, 127]
+sort floats: [-Infinity, -1.0, -0.0, 0.0, 1.1, 5.0, NaN]
+sort floats range: [-0.0, 0.0, 5.0, NaN, -1.0]
+psort ints: [1, 3, 5]
+psort ints range: [3, 5, 1]
+psort strings: String[][a, b, c]
+psort strings by: String[][c, b, a]
+psort null cmp: String[][a, b, c]
+copy shorts: [1, 2, 0]
+copy shorts range: [2, 3, 0, 0]
+copy floats: [1.0]
+copy floats range: [2.0]
+copy bad: java.lang.NegativeArraySizeException: -1
+copy range bad: java.lang.IllegalArgumentException: 2 > 1
+copy range low: java.lang.ArrayIndexOutOfBoundsException: arraycopy: source index -1 out of bounds for short[2]
+copy range high: java.lang.ArrayIndexOutOfBoundsException: arraycopy: length -1 is negative
+fill shorts: [7, 7, 7, 7]
+fill shorts range: [0, 7, 7, 0]
+fill floats: [0.0, 7.0, 7.0, 0.0]
+fill floats all: [7.0, 7.0]
+search bytes: -3
+search bytes range: 2
+search shorts: 1
+search shorts range: -2
+search floats: 1
+search floats range: 2
+prefix: [2, 3, 3, 6]
+prefix order: String[][a, (ab), ((ab)c), (((ab)c)d)]
+prefix range: [2, 1, 2, 3]
+prefix doubles: [2.0, 2.0, 1.0, 3.5]
+prefix one: [2.0]
+prefix none: []
+prefix null: NullPointerException
+prefix null array: NullPointerException
+prefix bad: java.lang.IllegalArgumentException: fromIndex(1) > toIndex(0)
+prefix high: java.lang.ArrayIndexOutOfBoundsException: Array index out of range: 2
+prefix null range: NullPointerException
+prefix objects range: String[][a, b, bc, bcd]
+setAll: [0, 1, 4, 9]
+setAll longs: [1, 2, 4, 8]
+setAll doubles: [0.0, 0.5, 1.0, 1.5]
+setAll objects: String[][s0, s1, s2]
+setAll null: NullPointerException
+[b = b2][c = a]o m: 2
+o m same: -1
+o m same 2: -1
+[a = null]o m null el: 1
+[b = b2]o m range: 1
+o e range: false
+[b = b2]o e range 2: true
+o e range bad: java.lang.ArrayIndexOutOfBoundsException: Array index out of range: 9
+[b to b2][c to a]o c: 2
+o c same: 0
+o c clone: 0
+o c null: 1
+o c null 2: -1
+o c null el: -1
+o c null el 2: 1
+[b to c]o c null els: -1
+[b to b2]o c range: 1
+[b to a]o c range 2: 1
+{b b2}{c a}by m: 2
+by m same: -1
+by m same el: -1
+{a null}by m null el: 1
+by m null cmp: NullPointerException
+by m null arr: NullPointerException
+by m null arr 2: NullPointerException
+{b b2}by m range: 1
+by m range null cmp: NullPointerException
+{a a}{b b2}{c a}by e: false
+by e same: true
+{a a}{b b}{c c}by e clone: true
+by e null: false
+by e null null: true
+by e null cmp: NullPointerException
+by e length: false
+{a a}{b b2}by e range: true
+by e range length: false
+by e range bad: java.lang.ArrayIndexOutOfBoundsException: Array index out of range: 9
+{b b2}{c a}by c: 2
+by c same: 0
+by c clone: 0
+by c null: 1
+by c null cmp: NullPointerException
+{null b}by c null el: -3
+by c length: 2
+{b b2}by c range: 1
+{b a}by c range 2: 1
