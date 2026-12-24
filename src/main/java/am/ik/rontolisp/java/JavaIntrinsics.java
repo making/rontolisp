@@ -2377,6 +2377,9 @@ final class JavaIntrinsics {
 					(lowering, call) -> runtimeCall("string-compare", runtimeCall("sb-string", call.self()),
 							runtimeCall("sb-string", call.argument(0))),
 					self)
+			// a builder's element is a character or half a pair appended alone
+			.method("codePointAt", i, runtime("sb-code-point"), i)
+			.method("codePointBefore", i, runtime("sb-code-point-before"), i)
 			.method("appendCodePoint", self,
 					(lowering, call) -> runtimeCall("sb-append-char", call.self(),
 							runtimeCall("code-point", call.argument(0))),

@@ -418,6 +418,20 @@ final class WasmBodyTree {
 	byte[] write() {
 		ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();
 		out.write(this.entry, 0, this.code);
+		return write(out);
+	}
+
+	/**
+	 * Writes the body behind other locals.
+	 * @param declared the types of the locals, the parameters excluded
+	 */
+	byte[] write(List<ValType> declared) {
+		ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();
+		WasmCodeModel.writeLocals(out, declared);
+		return write(out);
+	}
+
+	private byte[] write(ByteArrayOutputStream out) {
 		this.root.depth = 0;
 		write(out, this.root.body, 0);
 		out.write(Instruction.END);

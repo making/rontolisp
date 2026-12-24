@@ -144,7 +144,9 @@ final class WasmQuoteCompiler {
 			builder.quotedGraph = ctx.quotedGraph;
 			builder.quotedNames = 1;
 		}
+		int asking = ctx.valueMakers.enter(funcIndex);
 		emit.accept(builder);
+		ctx.valueMakers.open(asking);
 		writer.write(Instruction.END);
 		ctx.lambdaDecls.set(lambdaIdx, builderInfo(funcId, funcIndex, params,
 				WasmLispCompiler.buildLocalsAndPatch(builder, 1 + params, body)));
