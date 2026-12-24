@@ -5121,7 +5121,8 @@ public final class WasmLispCompiler implements LispCompiler {
 						|| LispMacroExpander.programUsesSubseq(finalWrappers),
 				() -> LispMacroExpander.programUsesSet(sharedProgram),
 				() -> LispMacroExpander.programUsesComputedSymbolValue(sharedProgram),
-				() -> LispMacroExpander.programCallsProgv(sharedProgram));
+				() -> LispMacroExpander.programCallsProgv(sharedProgram),
+				() -> usesStreamValues && LispMacroExpander.sharesCloseRuntime(sharedProgram));
 		boolean hasSort = (Boolean) shared[0];
 		boolean sharesPosition = (Boolean) shared[1];
 		boolean sharesParseInteger = (Boolean) shared[2];
@@ -5139,6 +5140,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		boolean programSets = (Boolean) shared[11];
 		boolean programComputedSymbolValue = (Boolean) shared[12];
 		boolean programProgv = (Boolean) shared[13];
+		boolean sharesClose = (Boolean) shared[14];
 		// Their forms too, for the dynamically-bound collection under --reentrant: the
 		// injected runtime is compiled like the program, so a parameter of it named like
 		// a special binds it.
@@ -5303,6 +5305,16 @@ public final class WasmLispCompiler implements LispCompiler {
 		// A name read that nothing defines, after every other global for the same reason.
 		undefinedGlobals.removeAll(globals);
 		globals.addAll(undefinedGlobals);
+		// The shared close, once per program spelling two sites
+		// (.kb/read-load-streams.md, "A stream is a VALUE, not a handle"): here because
+		// its check reads which standard streams are globals. The wrappers are not
+		// counted, as for the shared position scan.
+		if (!userDefinedNames.contains(LispNames.CLOSE_RUNTIME) && sharesClose) {
+			inject(LispMacroExpander.closeRuntimeWrapper(
+					globals.contains(LispNames.STANDARD_OUTPUT_VAR) || globals.contains(LispNames.STANDARD_INPUT_VAR)),
+					defuns, injectedRuntimeDefuns, injectedForms, specialVars);
+			callOnlyRuntimes.add(defuns.getLast().name);
+		}
 		// The one dispatch every access of a global by name goes through -- a computed
 		// symbol-value, a set, the eval runtime's variable lookup and assignment -- here
 		// because its arms are the FINAL global set. A program that only reads gets the

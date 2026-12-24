@@ -3323,6 +3323,13 @@ final class WasmExprCompiler {
 	 * descriptor may already belong to a newer stream.
 	 */
 	private static void compileClose(LispCons cons, WasmLispCompiler.Ctx ctx) {
+		if (ctx.functions.containsKey(LispNames.CLOSE_RUNTIME)) {
+			LispVal shared = LispMacroExpander.sharedClose(cons);
+			if (shared != null) {
+				WasmExprCompiler.compileExpr(shared, ctx);
+				return;
+			}
+		}
 		// t answers t and a non-stream is close's type-error before anything is closed
 		// (LispMacroExpander.checkedClose); the inner call, over the checked temporary,
 		// comes back here.
