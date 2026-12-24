@@ -183,7 +183,7 @@ public final class DeclaredIntegerTypes {
 	public static boolean readMostlyRaw(String name, List<LispVal> body) {
 		int[] uses = new int[2];
 		for (LispVal form : body) {
-			countUses(name, form, false, false, uses);
+			countUses(name, form, false, false, true, uses);
 		}
 		return uses[0] > uses[1];
 	}
@@ -201,7 +201,7 @@ public final class DeclaredIntegerTypes {
 	public static boolean readNoLessRaw(String name, List<LispVal> body) {
 		int[] uses = new int[2];
 		for (LispVal form : body) {
-			countUses(name, form, false, true, uses);
+			countUses(name, form, false, true, true, uses);
 		}
 		return uses[0] > 0 && uses[0] >= uses[1];
 	}
@@ -292,7 +292,7 @@ public final class DeclaredIntegerTypes {
 	public static boolean usedRaw(String name, List<LispVal> body) {
 		int[] uses = new int[2];
 		for (LispVal form : body) {
-			countUses(name, form, false, false, uses);
+			countUses(name, form, false, false, false, uses);
 		}
 		return uses[0] > 0;
 	}
@@ -300,9 +300,12 @@ public final class DeclaredIntegerTypes {
 	/**
 	 * Counts {@code name}'s raw uses into {@code uses[0]}, its boxed ones into [1]; with
 	 * {@code subscripts} the one subscript of {@code (aref a i)} and of
-	 * {@code (%aset a i v)} is a raw use.
+	 * {@code (%aset a i v)} is a raw use, and with {@code steps} an {@code incf} or
+	 * {@code decf} of a variable counts as the {@code setq} of its sum or difference it
+	 * expands to, where it is otherwise a boxed read.
 	 */
-	private static void countUses(String name, LispVal form, boolean rawOperand, boolean subscripts, int[] uses) {
+	private static void countUses(String name, LispVal form, boolean rawOperand, boolean subscripts, boolean steps,
+			int[] uses) {
 		if (form instanceof LispSymbol sym) {
 			if (sym.name().equals(name)) {
 				uses[rawOperand ? 0 : 1]++;
@@ -318,7 +321,7 @@ public final class DeclaredIntegerTypes {
 			}
 			case LispNames.THE -> {
 				if (parts.size() == 3) {
-					countUses(name, parts.get(2), rawOperand, subscripts, uses);
+					countUses(name, parts.get(2), rawOperand, subscripts, steps, uses);
 				}
 			}
 			case LispNames.LET, LispNames.LET_STAR -> {
@@ -327,12 +330,12 @@ public final class DeclaredIntegerTypes {
 				if (parts.size() > 1 && parts.get(1) instanceof LispCons bindings && bindings.isProperList()) {
 					for (LispVal binding : bindings.toList()) {
 						if (binding instanceof LispCons pair && pair.cdr() instanceof LispCons init) {
-							countUses(name, init.car(), false, subscripts, uses);
+							countUses(name, init.car(), false, subscripts, steps, uses);
 						}
 					}
 				}
 				for (int i = 2; i < parts.size(); i++) {
-					countUses(name, parts.get(i), false, subscripts, uses);
+					countUses(name, parts.get(i), false, subscripts, steps, uses);
 				}
 			}
 			case LispNames.SETQ, LispNames.SETF -> {
@@ -344,9 +347,24 @@ public final class DeclaredIntegerTypes {
 						}
 					}
 					else {
-						countUses(name, parts.get(i), false, subscripts, uses);
+						countUses(name, parts.get(i), false, subscripts, steps, uses);
 					}
-					countUses(name, parts.get(i + 1), false, subscripts, uses);
+					countUses(name, parts.get(i + 1), false, subscripts, steps, uses);
+				}
+			}
+			case LispNames.INCF, LispNames.DECF -> {
+				LispVal stepped = steps ? am.ik.rontolisp.macro.LispMacroExpander.modifiedVariableValue(cons) : null;
+				if (stepped != null) {
+					countUses(name,
+							new LispCons(new LispSymbol(LispNames.SETQ),
+									new LispCons(parts.get(1),
+											new LispCons(stepped, am.ik.rontolisp.LispNil.INSTANCE))),
+							rawOperand, subscripts, steps, uses);
+				}
+				else {
+					for (int i = 1; i < parts.size(); i++) {
+						countUses(name, parts.get(i), false, subscripts, steps, uses);
+					}
 				}
 			}
 			default -> {
@@ -354,7 +372,7 @@ public final class DeclaredIntegerTypes {
 				boolean access = subscripts && (LispNames.AREF.equals(head.name()) && parts.size() == 3
 						|| LispNames.ASET.equals(head.name()) && parts.size() == 4);
 				for (int i = 1; i < parts.size(); i++) {
-					countUses(name, parts.get(i), operands || access && i == 2, subscripts, uses);
+					countUses(name, parts.get(i), operands || access && i == 2, subscripts, steps, uses);
 				}
 			}
 		}

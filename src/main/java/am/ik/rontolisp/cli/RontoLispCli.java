@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.IntConsumer;
+import java.util.function.Predicate;
 
 import am.ik.maven.MavenResolver;
 import am.ik.maven.RemoteRepository;
@@ -47,9 +48,11 @@ import am.ik.rontolisp.eval.LinalgGpu;
 import am.ik.rontolisp.eval.LispEvalException;
 import am.ik.rontolisp.eval.LispExitSignal;
 import am.ik.rontolisp.eval.LispEvaluator;
+import am.ik.rontolisp.eval.LispPreludeLibrary;
 import am.ik.rontolisp.eval.ObjcInterop;
 import am.ik.rontolisp.eval.SourceLanguage;
 import am.ik.rontolisp.eval.SourceStandards;
+import am.ik.rontolisp.eval.UnreadCharLibrary;
 import am.ik.rontolisp.eval.SourceSession;
 import am.ik.rontolisp.eval.VecSimd;
 import am.ik.rontolisp.eval.DistClient;
@@ -763,13 +766,13 @@ public final class RontoLispCli {
 	 * What a compile made, before anything is written: the program the IR dump prints, or
 	 * the module, or the class and the runtime classes beside it.
 	 *
-	 * @param irProgram the front end's program, for {@code --dump-ir}
+	 * @param ir what the front end made, for {@code --dump-ir}
 	 * @param wasm the module of a wasm output
 	 * @param classBytes the class of a JVM output
 	 * @param runtimeClasses the runtime classes a JVM output carries
 	 * @param className the internal name of a JVM output's class
 	 */
-	private record CompiledOutput(@Nullable List<LispVal> irProgram, WasmSourceCompiler.@Nullable Result wasm,
+	private record CompiledOutput(CompileFrontend.@Nullable Result ir, WasmSourceCompiler.@Nullable Result wasm,
 			byte @Nullable [] classBytes, Map<String, byte[]> runtimeClasses, @Nullable String className) {
 	}
 
@@ -1098,28 +1101,51 @@ public final class RontoLispCli {
 	// rontolisp prog.lisp --dump-ir > ir.lisp; rontolisp ir.lisp runs the same program),
 	// with no depth cap and a lone surrogate spelled so it reads back
 	// (RenderCycleGuard.readBack).
-	private void printIr(List<LispVal> program) {
+	private void printIr(CompileFrontend.Result ir) {
+		// A spliced library's definition of a function the interpreter answers itself
+		// is the compiled backends' alone, and says so to the reader: read back by the
+		// interpreter it would replace the interpreter's own, and the package
+		// operators' reads a table only a compile injects. So is a pushback defun, whose
+		// operator's built-in parks the character there.
+		Predicate<LispVal> compiledBackendsOwn = LispPreludeLibrary.compiledBackendsOwn(ir.preludeFunctions());
 		// The load-context brackets are lowered as every backend lowers them first:
 		// to the assignments a program reading the variables needs, and to nothing
 		// otherwise -- a marker is no Common Lisp to read back.
 		// So are the spliced components' brackets: to the asdf:perform calls and
 		// top-level groups a program defining a perform method compiles, and to
 		// nothing otherwise.
-		for (LispVal form : SplicedComponentGroups.lower(LispMacroExpander.lowerLoadContextMarkers(program), null)) {
+		List<LispVal> forms = SplicedComponentGroups.lower(LispMacroExpander.lowerLoadContextMarkers(ir.program()),
+				null);
+		List<Boolean> definesItsOwnClInternal = new PackageResolver().definesItsOwnClInternal(forms);
+		for (int i = 0; i < forms.size(); i++) {
+			LispVal form = forms.get(i);
 			// A (%struct-definition (defstruct ...)) marker is compile-path bookkeeping
 			// the BACKENDS consume (LispMacroExpander.expandTopLevelDefinitions); the
 			// interpreter knows only the defstruct itself, whose generated defuns
 			// already ride the stream. The dump carries the payload, so the output runs
 			// as it stands.
+			LispVal lowered = BuiltinMacroLowering
+				.lower(LispMacroExpander.structDefinitionPayload(form) instanceof LispCons payload ? payload : form);
 			// A spliced library's definition of an implementation-internal name prints
 			// CL:: qualified, the implementation's symbol, or it reads back as a
-			// cl-user definition of that name, which every path refuses.
-			LispVal lowered = PackageResolver.qualifyClInternalDefinitions(BuiltinMacroLowering
-				.lower(LispMacroExpander.structDefinitionPayload(form) instanceof LispCons payload ? payload : form));
-			this.out.println(RenderCycleGuard.readBack(lowered::print));
+			// cl-user definition of that name, which every path refuses. A package of
+			// the program's own defining the name defines its own function, read back
+			// in that package as it stands: qualified, it replaced the implementation's.
+			if (!definesItsOwnClInternal.get(i)) {
+				lowered = PackageResolver.qualifyClInternalDefinitions(lowered);
+			}
+			boolean guarded = compiledBackendsOwn.test(form) || UnreadCharLibrary.definesHelper(form);
+			this.out.println((guarded ? NOT_THE_INTERPRETERS : "") + RenderCycleGuard.readBack(lowered::print));
 		}
 		this.out.flush();
 	}
+
+	/**
+	 * The reader guard a {@code --dump-ir} prints ahead of a form that is the compiled
+	 * backends' alone ({@link LispPreludeLibrary#compiledBackendsOwn}): every compile
+	 * reads the form, the interpreter does not.
+	 */
+	private static final String NOT_THE_INTERPRETERS = "#-rontolisp-interpreter ";
 
 	/**
 	 * The output a {@code --dump-ir} with no {@code -o} dumps the compile of: a native
@@ -1449,7 +1475,7 @@ public final class RontoLispCli {
 					.build())
 				.build());
 			if (dumpIr) {
-				return new CompiledOutput(frontend.program(), null, null, Map.of(), null);
+				return new CompiledOutput(frontend, null, null, Map.of(), null);
 			}
 			if (wasmOutput) {
 				return new CompiledOutput(null, wasm.compileProgram(frontend), null, Map.of(), null);
@@ -1485,7 +1511,7 @@ public final class RontoLispCli {
 			// Nothing is written, so a failed dump prints nothing, as a failed compile
 			// writes nothing.
 			CompileDiagnostics.failOnWarnings(warningsAsErrors);
-			printIr(Objects.requireNonNull(output.irProgram()));
+			printIr(Objects.requireNonNull(output.ir()));
 			return;
 		}
 		WasmSourceCompiler.Result wasmCompiled = output.wasm();

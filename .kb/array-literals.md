@@ -79,9 +79,10 @@ packed FLOAT families, which are packed at every rank. Above rank 1 a `character
 `stringp` and `vectorp` are `NIL` — and the only traces the element type leaves are the fill
 for unsupplied elements and the type the array REMEMBERS.**
 
-Degrade rather than mark, because **the marker implies rank 1** and is enforced at the ONE
-constructor, so no reader checks the rank. The rank is a RUNTIME fact at every site, so all
-three compile-time recognizers stayed and the rank test moved into the allocation:
+The rank is a RUNTIME fact at every site, so all three compile-time recognizers stayed. On the
+interpreter and the JVM the rank test is in the allocation, so the string's representation
+implies rank 1 and no reader asks; on wasm the array is marked at every rank and the marker's
+one reader asks (`.kb/adjustable-arrays.md`, "Strings as arrays"):
 - Interpreter `Environment.makeArrayBuiltin`: the character arm already required
   `dims.length == 1`.
 - JVM `JvmArrayRuntimeBuilder._charVecMake`: opens with `_ivMake`'s exact rank-1 test; rank n
@@ -89,8 +90,7 @@ three compile-time recognizers stayed and the rank test moved into the allocatio
   `JvmArrayCompiler.compileMake` defaulted the fill pointer by RE-COMPILING the dimensions
   expression; the default is now the unspelled `t` designator, so the dims expression is
   **evaluated exactly once**.
-- wasm `WasmArrayCompiler.compileMake`: the meta-offset marker is `array.len(dims) == 1`
-  instead of a compile-time `1`, emitted only under the compile-time character branch.
+- wasm `WasmArrayCompiler.compileMake`: the marker is a compile-time constant.
 - `LispMacroExpander.lowerCharacterInitialContentsMakeArray` declines a LITERAL rank >= 2
   dims list, falling to `lowerInitialContentsMakeArray`.
 - **The fill for an unsupplied element is one OF THE DECLARED TYPE, not `nil`** (`#\Space`,
@@ -126,9 +126,8 @@ slot it already had, so no array grew:
   vector, 6 packed, 7 the string view, `header[3] != null` still displaced.
   `_arrayMakeTyped` stamps, `_arrayElementType` reads back, `_arrayWiden` carries slot 4
   over, `_ivMake`/`_charVecMake` stamp their rank-n fallbacks.
-- **wasm**: the meta MARKER word `meta.cdr.cdr`. The remembered type is `code + 1`, i.e.
-  2..7, leaving 1 to the string shape — so `_charvec_p` is untouched and
-  `%array-disp-offset`'s "non-displaced arrays report 0" guard already covers it.
+- **wasm**: the meta MARKER word `meta.cdr.cdr`: 1 for `character`, `code + 1` for the rest
+  (`elementTypeMarker`). `%array-disp-offset`'s "non-displaced arrays report 0" guard covers it.
 - **The general arm of `array-element-type` is GATED, per WIDTH.**
   `LispMacroExpander.makeArrayElementTypeCodes(program, registry)` answers a bit MASK; a
   program with no qualifying `make-array` compiles byte-identically. **Trap: on wasm the mask
@@ -152,7 +151,7 @@ slot it already had, so no array grew:
   instead of refusing it.
 - Size cost ~+0.2-0.4% inside the gate. **A DISPLACED view answers its chain end's type on
   all four** (its own meta slot carries the offset, so every reader hops: `LispArray`'s
-  constructor, `_arrayElementType`, wasm's `emitRememberedElementType`); this file said `t`
+  constructor, `_arrayElementType`, wasm's `emitStorageElementType`); this file said `t`
   until 2026-11-08, when the four answered `bit` for a view of a bit vector.
   `adjust-array` COPIES the remembered type (`.kb/adjustable-arrays.md`).
 
@@ -282,12 +281,11 @@ dimension"); outside EH mode the site is unchanged.
 **A dimension proven an integer is the shorthand alone** (2026-11-21, k76;
 `WasmArrayCompiler.integerDimension`): a literal, a form whose shape or declaration bounds
 it (`WasmIntFusionCompiler.knownRange`, a `the` included) or integer arithmetic over such
-(`answersInteger`). No list arm; a packed integer width no rank test and no general arm; a
-character array its rank-1 marker. A range within `[0, array-dimension-limit)` is checked by
-nothing; otherwise in EH mode an i31 test and the compare hand anything else to `_arr_dims`,
-which reports it, then `unreachable`. Java's `new T[n]` asserts its size, `new T[n][m]`
-declares its sizes (a `let` variable bound to a `the` proves nothing at the dimension; a
-declaration of it does)
+(`answersInteger`). No list arm; a packed integer width no rank test and no general arm. A
+range within `[0, array-dimension-limit)` is checked by nothing; otherwise in EH mode an i31
+test and the compare hand anything else to `_arr_dims`, which reports it, then
+`unreachable`. Java's `new T[n]` asserts its size, `new T[n][m]` declares its sizes (a `let`
+variable bound to a `the` proves nothing at the dimension; a declaration of it does)
 ([java-frontend.md](java-frontend.md), "Numbers"). Sizes: a method making a `long[]` 174 ->
 150 B, an `int[]` 153 -> 61, an `Object[]` 127 -> 103; Lisp examples the same or smaller
 (`llm.lisp` 1,117,390 -> 1,116,044).

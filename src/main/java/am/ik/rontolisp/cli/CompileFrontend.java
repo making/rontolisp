@@ -1,8 +1,10 @@
 package am.ik.rontolisp.cli;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispInteger;
@@ -115,13 +117,17 @@ final class CompileFrontend {
 	 * @param startupLeft where {@code program} begins from the heap its start-up left
 	 * ({@link StartupImage}) and only the smaller module of the two is wanted, the same
 	 * program with its start-up left to the module; {@code null} everywhere else
+	 * @param preludeFunctions the functions the prelude splice defined, by name: what
+	 * {@code --dump-ir} needs to tell the library's definition of one from the program's
+	 * ({@link LispPreludeLibrary#compiledBackendsOwn})
 	 */
 	record Result(List<LispVal> program, boolean serve, boolean witWorld, boolean reactor, Features features,
-			@Nullable String runTimeImage, boolean lowered, @Nullable List<LispVal> startupLeft) {
+			@Nullable String runTimeImage, boolean lowered, @Nullable List<LispVal> startupLeft,
+			Set<String> preludeFunctions) {
 
 		Result(List<LispVal> program, boolean serve, boolean witWorld, boolean reactor, Features features,
-				boolean lowered, @Nullable List<LispVal> startupLeft) {
-			this(program, serve, witWorld, reactor, features, null, lowered, startupLeft);
+				boolean lowered, @Nullable List<LispVal> startupLeft, Set<String> preludeFunctions) {
+			this(program, serve, witWorld, reactor, features, null, lowered, startupLeft, preludeFunctions);
 		}
 
 		/**
@@ -131,7 +137,7 @@ final class CompileFrontend {
 		 */
 		Result lowersAtRunTime(String image) {
 			return new Result(this.program, this.serve, this.witWorld, this.reactor, this.features, image, this.lowered,
-					this.startupLeft);
+					this.startupLeft, this.preludeFunctions);
 		}
 
 		/**
@@ -140,7 +146,7 @@ final class CompileFrontend {
 		 */
 		Result ofLoweredSource() {
 			return new Result(this.program, this.serve, this.witWorld, this.reactor, this.features, this.runTimeImage,
-					true, this.startupLeft);
+					true, this.startupLeft, this.preludeFunctions);
 		}
 
 	}
@@ -1184,9 +1190,10 @@ final class CompileFrontend {
 				spliceBackend, noWasi, options.runnerFetchAndZone());
 		// PrettyPrinterLibrary right OUTSIDE the prelude, whose pprint-newline family
 		// names it, and inside the Gray rewrite, which must reach its writes.
-		List<LispVal> program = UnreadCharLibrary.process(
-				WitLibrary.process(UsocketLibrary.process(GrayStreamsLibrary.process(
-						PrettyPrinterLibrary.process(LispPreludeLibrary.process(zoned, features)), input.linked()))),
+		Set<String> preludeFunctions = new HashSet<>();
+		List<LispVal> program = UnreadCharLibrary.process(WitLibrary.process(UsocketLibrary.process(GrayStreamsLibrary
+			.process(PrettyPrinterLibrary.process(LispPreludeLibrary.process(zoned, features, preludeFunctions)),
+					input.linked()))),
 				input.linked());
 		// uiop:getenv on the --component path is environment.lisp over a wit-imported
 		// wasi:cli/environment@0.3.0 -- bound FROM the fixed import block on the base /
@@ -1307,7 +1314,8 @@ final class CompileFrontend {
 		SymbolCensus.forget();
 		// A program holding a lowered Java program's run time is one, whatever its entry
 		// language; the scalar backend alone asks.
-		return new Result(program, serve, witWorld, reactor, features, noGc && JavaLibrary.runs(program), startupLeft);
+		return new Result(program, serve, witWorld, reactor, features, noGc && JavaLibrary.runs(program), startupLeft,
+				preludeFunctions);
 	}
 
 	/**

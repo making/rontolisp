@@ -414,7 +414,7 @@ final class WasmRuntimeBuilder {
 	 * {@code headerSlot} to its header. The value must be a {@code TYPE_CELL}. A bit
 	 * vector is the rank-1 general array whose element-type marker, read at the end of
 	 * its displacement chain as {@code WasmArrayCompiler}'s
-	 * {@code emitRememberedElementType} reads it, is {@code bit}'s.
+	 * {@code emitStorageElementType} reads it, is {@code bit}'s.
 	 */
 	private static void emitBitVectorLength(WasmWriter w, int valueSlot, int headerSlot, int cursorSlot, int lenSlot) {
 		w.write(Instruction.I32_CONST);

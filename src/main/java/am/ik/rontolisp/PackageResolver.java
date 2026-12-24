@@ -366,6 +366,27 @@ public final class PackageResolver {
 		}
 	}
 
+	/**
+	 * Says of each top-level form of a program not yet resolved whether it defines an
+	 * implementation-internal name ({@link ImplementationNames}) in a package of the
+	 * program's own: under an {@code in-package} of one, the name is that package's
+	 * function, as {@link #resolveProgram} reads it, and no library's definition of the
+	 * implementation's ({@link #qualifyClInternalDefinitions}).
+	 * @param program the top-level forms, starting in the current package
+	 * @return one answer a form, in order
+	 */
+	public synchronized List<Boolean> definesItsOwnClInternal(List<LispVal> program) {
+		Deque<String> packages = new ArrayDeque<>(List.of(current()));
+		List<Boolean> answers = new ArrayList<>(program.size());
+		for (LispVal form : program) {
+			boolean[] own = new boolean[1];
+			collectDefinedClInternals(form, packages, ImplementationNames::contains,
+					definition -> own[0] |= !definedInClUser(definition));
+			answers.add(own[0]);
+		}
+		return answers;
+	}
+
 	private boolean definedInClUser(InternalDefinition definition) {
 		return LispNames.CL_USER_PKG.equals(registeredPackageName(this.registry.canonicalName(definition.pkg())));
 	}

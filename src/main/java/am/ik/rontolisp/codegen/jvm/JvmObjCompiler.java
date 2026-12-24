@@ -11,6 +11,7 @@ import am.ik.rontolisp.LispLayout;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.compiler.InstanceGateRefusal;
 
 /**
  * Compiles the instance primitives -- {@code %obj-new}, {@code %obj-ref},
@@ -59,10 +60,12 @@ final class JvmObjCompiler {
 	// it on; the four reading primitives answer nil without it (there is nothing to
 	// read), which is also what keeps an instance-free class free of their code. A
 	// %obj-new here with the gate off is a gate/expansion disagreement -- and a silent
-	// one, because consp/listp would then NOT exclude the instance it builds.
-	private static void requireGate(JvmLispCompiler.Ctx ctx, String name) {
-		if (!ctx.mayUseInstances) {
-			throw new UnsupportedOperationException(name + " reached the compiler with no instance representation");
+	// one, because consp/listp would then NOT exclude the instance it builds -- so the
+	// attempt ends here and the next one has the gate on
+	// (JvmLispCompiler.compileAttempts).
+	private static void requireGate(JvmLispCompiler.Ctx ctx, String name, String tag) {
+		if (gateOff(ctx)) {
+			throw InstanceGateRefusal.of(tag, name + " reached the compiler with no instance representation: " + tag);
 		}
 	}
 
@@ -86,9 +89,10 @@ final class JvmObjCompiler {
 
 	/** {@code (%obj-new '<tag> v1 ... vn)}. */
 	static void compileNew(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
-		requireGate(ctx, LispNames.OBJ_NEW);
 		List<LispVal> args = cons.toList();
-		LispLayout layout = requireLayout(ctx, literalTag(args.get(1)));
+		String tag = literalTag(args.get(1));
+		requireGate(ctx, LispNames.OBJ_NEW, tag);
+		LispLayout layout = requireLayout(ctx, tag);
 		FieldRefEntry lf = ctx.layoutPool.intern(ctx.cp, className, layout);
 		int slots = layout.capacity();
 		// capacity, not slotCount, in BOTH places: an instance IS its Object[] here, so a
@@ -131,7 +135,7 @@ final class JvmObjCompiler {
 	 * @param kind one of {@link LispLayout.Kinds}
 	 */
 	static void emitWrapStream(JvmLispCompiler.Ctx ctx, String className, String kind) {
-		requireGate(ctx, LispNames.OBJ_NEW);
+		requireGate(ctx, LispNames.OBJ_NEW, LispLayout.STREAM_TAG);
 		FieldRefEntry lf = ctx.layoutPool.intern(ctx.cp, className, LispLayout.STREAM);
 		int handleSlot = ctx.allocTemp();
 		ctx.body.astore(handleSlot);
@@ -297,9 +301,10 @@ final class JvmObjCompiler {
 	 * {@link am.ik.rontolisp.LispLayout#capacity()} cells for exactly this.
 	 */
 	static void compileBecome(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
-		requireGate(ctx, LispNames.OBJ_BECOME);
 		List<LispVal> args = cons.toList();
-		LispLayout layout = requireLayout(ctx, literalTag(args.get(2)));
+		String tag = literalTag(args.get(2));
+		requireGate(ctx, LispNames.OBJ_BECOME, tag);
+		LispLayout layout = requireLayout(ctx, tag);
 		FieldRefEntry lf = ctx.layoutPool.intern(ctx.cp, className, layout);
 		JvmExprCompiler.compileExpr(args.get(1), ctx, className);
 		ctx.body.checkcast(ctx.objectArrayClass).dup().iconst_0().getstatic(lf);
@@ -320,7 +325,10 @@ final class JvmObjCompiler {
 	static void compileSet(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
 		List<LispVal> args = cons.toList();
 		if (args.size() > 4) {
-			requireGate(ctx, LispNames.OBJ_SET);
+			if (gateOff(ctx)) {
+				throw new UnsupportedOperationException(
+						LispNames.OBJ_SET + " reached the compiler with no instance representation");
+			}
 			JvmExprCompiler.compileExpr(args.get(1), ctx, className);
 			int objSlot = ctx.allocTemp();
 			ctx.body.astore(objSlot);

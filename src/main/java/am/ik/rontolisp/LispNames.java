@@ -2385,11 +2385,11 @@ public final class LispNames {
 
 	/**
 	 * The {@code %array-become-displaced} internal built-in function:
-	 * {@code (%array-become-displaced array dims target offset fill-pointer)} turns
-	 * {@code array} (an {@code :adjustable} array) into a DISPLACED view over
-	 * {@code target} in place and returns it (the in-place half of {@code adjust-array}
-	 * with {@code :displaced-to} on an adjustable array, which keeps its identity like
-	 * any other adjustable adjustment).
+	 * {@code (%array-become-displaced array view)} turns {@code array} (an
+	 * {@code :adjustable} array) into {@code view} (a displaced array nothing else refers
+	 * to) in place and returns it: the in-place half of {@code adjust-array} with
+	 * {@code :displaced-to} on an adjustable array, which keeps its identity like any
+	 * other adjustable adjustment.
 	 */
 	public static final String ARRAY_BECOME_DISPLACED = "%ARRAY-BECOME-DISPLACED";
 
@@ -4249,21 +4249,21 @@ public final class LispNames {
 	 * {@code (%reversed-chars-to-string
 	 * list)} answers the characters of the proper LIST -- held in REVERSE order, the way
 	 * a {@code map} accumulator holds them -- as one fresh string in forward order, built
-	 * in ONE pass sized before the first write -- what {@code (map 'string ...)} and with
-	 * it a literal {@code (coerce x 'string)} call once after their loop instead of
-	 * joining per-element string pieces ({@code .kb/map-family.md}). The elements are the
-	 * caller's to check: each must be a character, and the list fresh and proper. Never
-	 * read from source.
+	 * in ONE pass sized before the first write -- what {@code (map 'string ...)} and a
+	 * literal {@code (coerce x 'string)} call once after their loop
+	 * ({@code .kb/map-family.md}). The string is a mutable character vector on wasm-GC
+	 * and an immutable string on the JVM, whichever that backend's is built of. The
+	 * elements are the caller's to check: each must be a character, and the list proper.
+	 * Never read from source.
 	 */
 	public static final String REVERSED_CHARS_TO_STRING_INTERNAL = "%REVERSED-CHARS-TO-STRING";
 
 	/**
 	 * The {@code %seq-string-result} internal TYPE DESIGNATOR: "a string, built by a
 	 * sequence operator's own result conversion rather than by a program-written
-	 * {@code coerce} / {@code map}". It reads as {@code string} everywhere the two
-	 * expansions look at a result type, and differs in exactly one place -- the
-	 * mutable-result wrap the compile backends put on a {@code (map 'string ...)} site is
-	 * NOT emitted for it, so {@code reverse} / {@code remove} / {@code substitute} /
+	 * {@code coerce}". It reads as {@code string} everywhere the expansion looks at a
+	 * result type, and differs in exactly one place -- the answer is the immutable string
+	 * and not the mutable one, so {@code reverse} / {@code remove} / {@code substitute} /
 	 * {@code sort} over a string keep the immutable result they have always had while the
 	 * program-written spellings answer a mutable one. Flipping THOSE would cost the JVM
 	 * array runtime in every program that only reverses a LIST, which is measured in
@@ -4498,21 +4498,40 @@ public final class LispNames {
 
 	/**
 	 * The {@code %seq-to-list} internal helper: the literal {@code (coerce x 'list)}
-	 * conversion body as ONE defun. Injected once per program by each compiler backend as
-	 * a trio with {@link #SEQ_TO_STRING} and {@link #SEQ_TO_VECTOR}, beside the builtin
+	 * conversion body as ONE defun. Injected once per program by each compiler backend
+	 * together with {@link #SEQ_TO_STRING}, {@link #SEQ_TO_FRESH_STRING},
+	 * {@link #SEQ_TO_VECTOR} and {@link #SEQ_LIST_TO_VECTOR}, beside the builtin
 	 * wrappers, so every generic sequence lowering's representation dispatch
 	 * ({@code seqResultDispatchForm} / {@code seqAsListForm} and every literal
-	 * {@code coerce} site) is a call rather than an inlined {@code map} loop; see
+	 * {@code coerce} site) is a call rather than an inlined loop; see
 	 * {@code .kb/seq-conversion-runtime.md}. The interpreter never sees it (its
 	 * {@code coerce} expands the inline form).
 	 */
 	public static final String SEQ_TO_LIST = "%SEQ-TO-LIST";
 
-	/** The {@code %seq-to-string} internal helper; see {@link #SEQ_TO_LIST}. */
+	/**
+	 * The {@code %seq-to-string} internal helper: a sequence operator's own string
+	 * conversion, whose answer is the immutable string ({@link #SEQ_STRING_RESULT}); see
+	 * {@link #SEQ_TO_LIST}.
+	 */
 	public static final String SEQ_TO_STRING = "%SEQ-TO-STRING";
+
+	/**
+	 * The {@code %seq-to-fresh-string} internal helper: a program-written
+	 * {@code (coerce x 'string)}, a string itself and any other sequence a fresh mutable
+	 * one; see {@link #SEQ_TO_LIST}.
+	 */
+	public static final String SEQ_TO_FRESH_STRING = "%SEQ-TO-FRESH-STRING";
 
 	/** The {@code %seq-to-vector} internal helper; see {@link #SEQ_TO_LIST}. */
 	public static final String SEQ_TO_VECTOR = "%SEQ-TO-VECTOR";
+
+	/**
+	 * The {@code %seq-list-to-vector} internal helper: {@link #SEQ_TO_VECTOR} of a value
+	 * known to be a list, which keeps the reading of any other sequence out of the
+	 * program; see {@link #SEQ_TO_LIST}.
+	 */
+	public static final String SEQ_LIST_TO_VECTOR = "%SEQ-LIST-TO-VECTOR";
 
 	/**
 	 * The {@code %replace-runtime} internal helper: the whole

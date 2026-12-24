@@ -15,6 +15,7 @@ import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
+import am.ik.rontolisp.compiler.DesignatorSpellings;
 import am.ik.rontolisp.compiler.OperandTypes;
 import am.ik.rontolisp.compiler.OperatorFunctions;
 import am.ik.rontolisp.compiler.RuntimeFunctionNames;
@@ -299,11 +300,36 @@ final class JvmSymbolApiCompiler {
 		// A mutable character vector is a string here ((intern (make-string n)) after
 		// the buffer is filled), so normalize before the quote strip casts to String.
 		JvmArrayCompiler.emitStrvNormalize(ctx, className);
-		JvmEmitHelper.emitSharedCall(ctx, className, "_internName", 1, helper -> {
-			helper.body.aload(0);
-			emitStripQuotes(helper);
-			emitEmptyNameSpelling(helper);
-			emitNilSpellingToNil(helper);
+		JvmEmitHelper.emitSharedCall(ctx, className, INTERN_NAME, 1, helper -> emitInternName(helper, null));
+	}
+
+	/** The helper holding what {@code intern} makes of a string's name. */
+	private static final String INTERN_NAME = "_internName";
+
+	private static void emitInternName(JvmLispCompiler.Ctx helper, @Nullable MethodRefEntry ownSpelling) {
+		helper.body.aload(0);
+		emitStripQuotes(helper);
+		emitEmptyNameSpelling(helper);
+		if (ownSpelling != null) {
+			helper.body.invokestatic(ownSpelling);
+		}
+		emitNilSpellingToNil(helper);
+	}
+
+	/**
+	 * Has the class's {@code intern} pass every name through {@code ownSpelling}
+	 * ({@link JvmEvalRuntimeBuilder#OWN_SPELLING_NAME}). Which names the registry answers
+	 * is known once every body has been emitted, the helper among them.
+	 * @param ctx a context of the class
+	 * @param ownSpelling the method
+	 */
+	static void internOwnSpellings(JvmLispCompiler.Ctx ctx, MethodRefEntry ownSpelling) {
+		ctx.outlinedBodies.replaceAll(outlined -> {
+			if (!INTERN_NAME.equals(outlined.name())) {
+				return outlined;
+			}
+			JvmLispCompiler.Ctx helper = JvmEmitHelper.sharedBody(ctx, 1, body -> emitInternName(body, ownSpelling));
+			return new JvmBodyOutliner.OutlinedBody(outlined.name(), outlined.nameUtf8(), outlined.descUtf8(), helper);
 		});
 	}
 
@@ -794,6 +820,12 @@ final class JvmSymbolApiCompiler {
 		JvmExprCompiler.compileExpr(parts.get(1), ctx, className);
 		ctx.body.checkcast(ctx.stringClass);
 		ctx.body.invokevirtual(JvmEmitHelper.stringMethod(ctx, "concat", "(Ljava/lang/String;)Ljava/lang/String;"));
+		// A place built at run time may hold one colon for an internal function's two.
+		if (ctx.linked || ctx.functions.keySet().stream().anyMatch(DesignatorSpellings::internalPlaceName)) {
+			ctx.body
+				.invokestatic(ctx.sharedHelpers.computeIfAbsent(JvmEvalRuntimeBuilder.OWN_SPELLING_NAME, name -> ctx.cp
+					.methodRef(ctx.cp.classEntry(className), name, JvmEvalRuntimeBuilder.OWN_SPELLING_DESC)));
+		}
 	}
 
 	/**

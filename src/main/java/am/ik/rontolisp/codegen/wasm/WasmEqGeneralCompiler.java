@@ -23,7 +23,7 @@ final class WasmEqGeneralCompiler {
 	 */
 	static void compile(LispCons cons, WasmLispCompiler.Ctx ctx) {
 		List<LispVal> args = cons.toList();
-		if (!WasmEmitHelper.tryEmitLiteralComparison(args, ctx, false)) {
+		if (!WasmEmitHelper.tryEmitDirectComparison(args, ctx, false)) {
 			WasmExprCompiler.compileExpr(args.get(1), ctx);
 			WasmExprCompiler.compileExpr(args.get(2), ctx);
 			WasmEmitHelper.emitEqlComparison(ctx);
