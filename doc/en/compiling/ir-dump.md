@@ -46,6 +46,30 @@ So does what a consumer reads off the form as written: `(setf (fdefinition 'name
 Quoted data is never entered. The lowered dump runs identically -- the CLI suite round-trips
 one.
 
+Quoted data prints so that it reads back as the objects the program held. A node the
+literals of one form reach more than once -- a `#n=` label of the source, a constant a macro
+spliced into two places -- prints under a label, and a circle closes on its label:
+
+```console
+$ rontolisp -e "(print (let ((a '(#1=(x) #1#))) (eq (car a) (cadr a))))" --dump-ir
+(PRINT (LET ((A '(#1=(X) #1#))) (EQ (CAR A) (CADR A))))
+```
+
+A label ends with its form. A node the literals of two forms reach is defined once, ahead
+of the first of them, by a form evaluated where it is read, and each form reads it with
+`#.`:
+
+```console
+$ cat shared.lisp
+(progn
+  (defun f () '(#1=(s) 1))
+  (defun g () '(2 #1#)))
+$ rontolisp shared.lisp --dump-ir
+(CL:EVAL-WHEN (:COMPILE-TOPLEVEL :EXECUTE) (CL:DEFPARAMETER RONTOLISP::%IR-SHARED-0 '((S))))
+(DEFUN F NIL '(#.(NTH 0 RONTOLISP::%IR-SHARED-0) 1))
+(DEFUN G NIL '(2 #.(NTH 0 RONTOLISP::%IR-SHARED-0)))
+```
+
 A form is printed for the package it is read back in. Under an `in-package` of a package
 that does not use `cl`, or shadows one of its names, a lowering's `if` would be the package's
 own symbol: the form is not lowered there, and what the source did not spell -- `nil`, `t`,
@@ -124,9 +148,8 @@ where the program has:
 
 - a change of the readtable: the dump is written in the standard syntax, the forms that
   switch stay in it, and the text is then read with the changed readtable;
-- a constant the printer cannot spell: a circular `#n=` literal, or a function object a
-  read-time evaluation put inside a form (a class object prints as
-  `#.(CL:FIND-CLASS 'name)`);
+- a constant the printer cannot spell: a function object a read-time evaluation put inside
+  a form (a class object prints as `#.(CL:FIND-CLASS 'name)`);
 - a compiler macro that answers differently for a call it has expanded already: the
   interpreter applies the definition the dump holds for it to the calls the compile left.
 

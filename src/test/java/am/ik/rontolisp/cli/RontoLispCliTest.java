@@ -2609,6 +2609,77 @@ class RontoLispCliTest {
 		assertThat(runOnTheJvm(verbatim).lines().map(String::strip).filter((line) -> !line.isEmpty()))
 			.containsExactlyElementsOf(
 					verbatimRan.lines().map(String::strip).filter((line) -> !line.isEmpty()).toList());
+		// A node the literal data of a form reaches twice -- a #n= label of the source,
+		// a macro splicing one constant into two places -- is one object, and prints
+		// under a label the reader reads back as one: a list, an array, an instance, a
+		// tail. A circle closes on its label; printed as a tree it was no Lisp at all.
+		// A node two FORMS reach -- a top-level progn of two definitions sharing a
+		// label, which the front end splits -- is read from a table a form ahead of
+		// them defines where it is read, a circle between the two included.
+		String labelled = """
+				(defstruct a99pt x)
+				(defmacro a99both (x) `(list ',x ',x))
+				(defun a99tail () '#1=(p q . #1#))
+				(print (let ((a '(#2=(x) #2# . #2#))) (list (eq (car a) (cadr a)) (eq (car a) (cddr a)))))
+				(print (let ((a '#3=(x #3#))) (eq a (cadr a))))
+				(print (let ((a '(#4=#(1 2) #4# #5=#S(a99pt :x 1) #5#)))
+				         (list (eq (car a) (cadr a)) (eq (caddr a) (cadddr a)))))
+				(print (let ((v (a99both (m)))) (eq (car v) (cadr v))))
+				(print (list (eq (a99tail) (cddr (a99tail))) (nth 5 (a99tail))))
+				(print (let ((a '#6=#(x #6#))) (eq a (aref a 1))))
+				(progn
+				  (defun a99f () '(#7=(s) 1))
+				  (defun a99g () '(2 . #7#)))
+				(print (list (eq (car (a99f)) (cdr (a99g))) (progn (setf (car (car (a99f))) 'w) (cdr (a99g)))))
+				(progn
+				  (defun a99k () '#8=(a #9=(b #8#)))
+				  (defun a99l () '#9#))
+				(print (list (eq (cadr (a99l)) (a99k)) (eq (cadr (a99k)) (a99l))))
+				""";
+		String labelledRan = runCli("", "-e", labelled);
+		assertThat(labelledRan.lines().map(String::strip).filter((line) -> !line.isEmpty())).containsExactly("(T T)",
+				"T", "(T T)", "T", "(T Q)", "T", "(T (W))", "(T T)");
+		String labelledDump = runCli("", "-e", labelled, "--dump-ir");
+		assertThat(labelledDump).contains("(DEFUN A99TAIL NIL '#1=(P Q . #1#))")
+			.contains("(LET ((A '(#1=(X) #1# . #1#)))")
+			.contains("(LET ((A '#1=(X #1#)))")
+			.contains("'(#1=#(1 2) #1# #2=#S(A99PT :X 1) #2#)")
+			.contains("(LIST '#1=(M) '#1#)")
+			.contains("'#1=#(X #1#)")
+			.contains("\n(CL:EVAL-WHEN (:COMPILE-TOPLEVEL :EXECUTE) (CL:DEFPARAMETER RONTOLISP::%IR-SHARED-0 '((S))))\n"
+					+ "(DEFUN A99F NIL '(#.(NTH 0 RONTOLISP::%IR-SHARED-0) 1))\n"
+					+ "(DEFUN A99G NIL '(2 . #.(NTH 0 RONTOLISP::%IR-SHARED-0)))\n")
+			.contains("(CL:DEFPARAMETER RONTOLISP::%IR-SHARED-1 '(#1=(A #2=(B #1#)) #2#))")
+			.contains("(DEFUN A99L NIL '#.(NTH 1 RONTOLISP::%IR-SHARED-1))")
+			.doesNotContain("circular literal");
+		assertThat(runCli("", "-e", labelledDump)).isEqualTo(labelledRan);
+		assertThat(runOnTheJvm(labelledDump)).isEqualTo(runOnTheJvm(labelled));
+		// An object a macro splices is dumped by its make-load-form method. The creation
+		// form quotes the tag of the object's class, which prints so a front end tells it
+		// for a tag again -- barred whole, the tag of a class of another package read as
+		// a cl-user symbol holding a colon, which names no type -- and the
+		// load-time-value two places hold is one evaluation, under a label.
+		String loadForms = """
+				(defclass a99box () ((name :initarg :name :reader a99box-name) (cache :initarg :cache)))
+				(defmethod make-load-form ((b a99box) &optional env)
+				  (declare (ignore env))
+				  (list 'make-instance ''a99box :name (a99box-name b)))
+				(defparameter *a99box* (make-instance 'a99box :name "dumped" :cache (make-hash-table)))
+				(defpackage :a99mlf (:use :cl) (:shadow #:cons))
+				(in-package :a99mlf)
+				(defclass spot () ((x :initarg :x :reader spot-x) (box :initarg :box :reader spot-box)))
+				(defmethod make-load-form ((s spot) &optional env)
+				  (make-load-form-saving-slots s :environment env))
+				(defmacro splice-spot () (make-instance 'spot :x 42 :box cl-user::*a99box*))
+				(print (list (spot-x (splice-spot)) (cl-user::a99box-name (spot-box (splice-spot)))
+				             (eq (spot-box (splice-spot)) (spot-box (splice-spot)))))
+				""";
+		String loadFormsRan = runCli("", "-e", loadForms);
+		assertThat(loadFormsRan.strip()).isEqualTo("(42 \"dumped\" T)");
+		String loadFormsDump = runCli("", "-e", loadForms, "--dump-ir");
+		assertThat(loadFormsDump).contains("|%class-|A99MLF::SPOT").contains("#1=(CL:LOAD-TIME-VALUE ").contains("#1#");
+		assertThat(runCli("", "-e", loadFormsDump)).isEqualTo(loadFormsRan);
+		assertThat(runOnTheJvm(loadFormsDump)).isEqualTo(runOnTheJvm(loadForms));
 	}
 
 	@Test

@@ -201,6 +201,40 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
   `readingBack()`; a specializer written `#.(class-of 1)` printed `#<BUILT-IN-CLASS ...>`), for
   a class of `standard-class`, `built-in-class` or `structure-class` -- a class of a program's
   own metaclass is not told there, where no registry says what its class descends from.
+- **A node the literal data of a form reaches twice prints under a `#n=` label**
+  (`ReadBackLabels`, asked by each aggregate renderer under `RenderCycleGuard.readBack`: cons,
+  array, instance, `#S` literal, packed vector; a labelled tail ends its list ` . #n#`). A
+  `LispCircularLiteral` prints its datum there, the circle closing on a label: it printed
+  `#<circular literal>`, which reads on no path, and sharing printed as two copies (`eq` of
+  two builds of one constant NIL). Only DATA is counted -- what a `quote` holds, an instance,
+  an array or a wrapper in code position -- with code walked as the printer walks it, a
+  shared cell again each time: labels on code a lowering duplicated would be most of a dump's.
+  The one form counted is a `load-time-value`, one evaluation where two places hold one cell
+  (the box two `make-load-form` objects share; `spellingClNames` rebuilds a shared cell once
+  for it).
+- **A node the literals of two FORMS reach is read from a table** (`ReadBackSharing`): a
+  label ends with its form, and the front end splits a top-level `progn` whose members share
+  one, a macro splices one constant of its image into two forms. The shared nodes are closed
+  downward and a connected set is a unit (`QuotedSharing`'s), defined ahead of the first form
+  that reaches it by `(cl:eval-when (:compile-toplevel :execute) (cl:defparameter
+  rontolisp::%ir-shared-N '(entry...)))`; a form holds `#.(cl:nth K rontolisp::%ir-shared-N)`
+  where it held an entry. That is the reader's own `(%read-eval form)` marker in the form,
+  which the printer of a text to read back prints `#.form` (a tail ` . #.form`). Every reader
+  evaluates both where it reads, the interpreter and a compile's macro pass alike, and no
+  compiled program holds the table. Rejected: one `progn` around the forms sharing a node
+  (read whole before any of it runs: an `in-package`, a `defstruct` or a `#.(find-class ...)`
+  inside reads too early).
+  - Limits: a unit is defined where its FIRST form stands, so an entry of a type defined
+    after that reads too early; a `load-time-value` cell two forms share is two; under a
+    package that does not read `cl`'s names, a `nil` inside a table or a wrapped circle
+    prints bare.
+- **An instance tag of a type of another package prints `|%class-|PKG::NAME`** in a text read
+  back (`LispSymbol.print`): the prefix barred, the package marker a marker, the token
+  `PackageResolver.resolveSymbolName` tells a tag by. Barred whole (`|%class-PKG::NAME|`, what
+  a program prints) it read as a `cl-user` symbol whose name holds a colon (`%OBJ-NEW: unknown
+  instance type`: a `make-load-form-saving-slots` creation form quotes the tag). Probe
+  2026-12-25: `(eq (%obj-tag o) '|%class-|P::SPOT)` and `%obj-new` of it answer on the
+  interpreter, the JVM and wasm-GC, under `P` and under `cl-user`.
 - **A form whose expansion takes from its consumer what the dump's lowering has not is left
   as written** (`LispMacroExpander.CONTEXT_FREE`, set by `BuiltinMacroLowering.lower`; the
   refusal `LeftToTheConsumer` leaves through the enclosing expander, so a `with-slots` holding
@@ -257,21 +291,23 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
   69 / 14 (six cases gone, one new: a compiler macro applied again), the `notinline` kept and
   the image's package 68 / 13, the method combinations, the run-time macro writes and the
   `setf` of `fdefinition` 36 / 11, the class objects 35 / 10, the `cl-user` names with no bare
-  spelling 35 / 7 (over the spec merged since: 17,361 forms, 217 carried).
-  Read as the CLI reads it, 4,774 forms failed before any of it: one readtable case leaves
-  `*readtable*` inverted and every later form misreads. The dump does not compile on a
-  compiled backend at that scale (`#<circular literal>`). Each of the 90 cases alone (source
-  -> dump -> interpreter and JVM, before the changes): 22 differed on the interpreter alone,
-  57 on both alike, 1 on the JVM alone, 9 only inside the corpus, 1 does not run alone. What
-  is left, by cause (a99):
-  - on both: `#<circular literal>`, and structure two quote sites share (27 forms, 7 more
-    that need what those define; `eq` of two builds of one quoted constant: three cases);
-    `make-load-form` (a `%class-PKG::NAME` tag as data); a symbol the program only read; a
-    readtable changed at the top level.
-  - interpreter alone: `reader-per-backend-features`, by design (the dump is one target's).
-  - the JVM alone (each case run by itself): none since 2026-12-25 (the verbatim calls and
-    the bare `cl` names above; `a-run-time-read-interns-in-the-current-package` and
-    `the-empty-name-is-a-symbol-like-any-other` compile from their dumps to what they compile
-    to from their sources).
+  spelling 35 / 7 (over the spec merged since: 17,361 forms, 217 carried). **2026-12-25:
+  0 / 3** (17,733 forms, 11 shared tables; the dump 23 s and 1.7 GB): the labels, the
+  shared tables, the instance tags and the labelled `load-time-value`.
+  Read as the CLI reads it, 4,774 forms failed before any of it (2026-12-24): one readtable
+  case leaves `*readtable*` inverted and every later form misreads. Each of the 90 cases
+  alone (source -> dump -> interpreter and JVM, before the changes): 22 differed on the
+  interpreter alone, 57 on both alike, 1 on the JVM alone, 9 only inside the corpus, 1 does
+  not run alone. What is left, by cause (a99):
+  - on both: `an-enumeration-sees-a-symbol-the-program-only-read` (a spliced definition's
+    parameter, `%PSW-PAT`, is a `cl-user` symbol once a dump is read: `apropos-list` finds
+    it); a readtable changed at the top level.
+  - interpreter alone: `reader-per-backend-features`, by design (the dump is one target's);
+    `a-package-defining-an-implementation-internal-name-...` in the corpus run only (form at
+    a time, no read ahead of the file).
+  - the JVM alone (each case run by itself): none since 2026-12-25. The ten cases that
+    differed last (the seven, the two the JVM alone had, `a-package-own-definition-of-while-
+    wins-over-cl`) but for the two above compile from their dumps to what they compile to
+    from their sources.
   Other splices' definitions of names the interpreter binds natively are not guarded, none
   seen to differ: `uiop:symbol-call`, `rontolisp:json-*`, `geom:mesh`/`wireframe`/`read-obj`.

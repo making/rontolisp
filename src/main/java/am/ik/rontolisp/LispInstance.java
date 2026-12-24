@@ -224,6 +224,28 @@ public final class LispInstance implements LispVal {
 	 * @return the printed text
 	 */
 	private String render(boolean escape) {
+		// In a form printed to be read back, an instance its data reaches twice is one
+		// object under a label (ReadBackLabels).
+		ReadBackLabels labels = RenderCycleGuard.labels();
+		String label = (labels != null) ? labels.label(this) : null;
+		if (label == null) {
+			return renderUnlabelled(escape);
+		}
+		return ReadBackLabels.isReference(label) ? label : label + renderUnlabelled(escape);
+	}
+
+	/**
+	 * Whether the rendering of this instance renders its slots: not a pathname's, whose
+	 * slot is its namestring, an opaque value's or, where a text is printed to be read
+	 * back, a class object's, which prints as the evaluation that answers it.
+	 * @return whether a slot's value is rendered inside this instance's rendering
+	 */
+	boolean rendersItsSlots() {
+		return this.layout.kind() != LispLayout.Kind.PATHNAME && this.layout.kind() != LispLayout.Kind.OPAQUE
+				&& !isNamedClass();
+	}
+
+	private String renderUnlabelled(boolean escape) {
 		if (this.layout.kind() == LispLayout.Kind.PATHNAME) {
 			return escape ? "#P" + this.slots[0].print() : this.slots[0].display();
 		}

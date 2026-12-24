@@ -292,6 +292,17 @@ public final class LispIntVector implements LispVal {
 
 	@Override
 	public String print() {
+		// In a form printed to be read back, a vector its data reaches twice is one
+		// object under a label (ReadBackLabels).
+		ReadBackLabels labels = RenderCycleGuard.labels();
+		String label = (labels != null) ? labels.label(this) : null;
+		if (label == null) {
+			return printUnlabelled();
+		}
+		return ReadBackLabels.isReference(label) ? label : label + printUnlabelled();
+	}
+
+	private String printUnlabelled() {
 		// A packed integer vector cannot close a cycle, but it still opens one render
 		// frame (RenderCycleGuard) so the depth cap truncates at the same frame on
 		// every backend -- see LispFloatArray's twin note.

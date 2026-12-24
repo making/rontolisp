@@ -432,10 +432,12 @@ public final class PackageResolver {
 	 * @return the form, rebuilt where a spelling changes
 	 */
 	public synchronized LispVal spellingClNames(LispVal form) {
-		return spellingClNames(form, current());
+		return spellingClNames(form, current(), new IdentityHashMap<>());
 	}
 
-	private static LispVal spellingClNames(LispVal form, String pkg) {
+	// (A cell two places of the form share is rebuilt once: a load-time-value form in two
+	// places is one evaluation, and stays one cell.)
+	private static LispVal spellingClNames(LispVal form, String pkg, Map<LispCons, LispVal> rebuilds) {
 		if (form instanceof LispNil) {
 			return CL_NIL_SPELLED;
 		}
@@ -448,6 +450,10 @@ public final class PackageResolver {
 		if (!(form instanceof LispCons cons)) {
 			return form;
 		}
+		LispVal known = rebuilds.get(cons);
+		if (known != null) {
+			return known;
+		}
 		boolean pair = cons.cdr() instanceof LispCons only && only.cdr() instanceof LispNil;
 		boolean abbreviated = pair && (cons.car() == ReaderSymbols.QUOTE || cons.car() == ReaderSymbols.FUNCTION);
 		boolean ownQuote = pair && !abbreviated && cons.car() instanceof LispSymbol head
@@ -456,21 +462,22 @@ public final class PackageResolver {
 		LispVal tail = cons;
 		boolean changed = false;
 		for (boolean first = true; tail instanceof LispCons cell; tail = cell.cdr(), first = false) {
-			LispVal element = !first ? spellingClNames(cell.car(), pkg) : abbreviated ? cell.car()
+			LispVal element = !first ? spellingClNames(cell.car(), pkg, rebuilds) : abbreviated ? cell.car()
 					: ownQuote ? new LispSymbol(PackageRegistry.qualifyInternal(pkg, ((LispSymbol) cell.car()).name()))
-							: spellingClNames(cell.car(), pkg);
+							: spellingClNames(cell.car(), pkg, rebuilds);
 			changed |= element != cell.car();
 			elements.add(element);
 		}
 		// A dotted tail is an element too; the end of a proper list is structure.
-		LispVal end = tail instanceof LispNil ? tail : spellingClNames(tail, pkg);
-		if (!changed && end == tail) {
-			return form;
+		LispVal end = tail instanceof LispNil ? tail : spellingClNames(tail, pkg, rebuilds);
+		LispVal rebuilt = form;
+		if (changed || end != tail) {
+			rebuilt = end;
+			for (int i = elements.size() - 1; i >= 0; i--) {
+				rebuilt = new LispCons(elements.get(i), rebuilt);
+			}
 		}
-		LispVal rebuilt = end;
-		for (int i = elements.size() - 1; i >= 0; i--) {
-			rebuilt = new LispCons(elements.get(i), rebuilt);
-		}
+		rebuilds.put(cons, rebuilt);
 		return rebuilt;
 	}
 

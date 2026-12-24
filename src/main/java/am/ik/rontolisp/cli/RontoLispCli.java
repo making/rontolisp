@@ -31,6 +31,8 @@ import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.PackageResolver;
+import am.ik.rontolisp.ReadBackLabels;
+import am.ik.rontolisp.ReadBackSharing;
 import am.ik.rontolisp.RenderCycleGuard;
 import am.ik.rontolisp.Version;
 import am.ik.rontolisp.codegen.wasm.WasmReportLocations;
@@ -1123,8 +1125,12 @@ public final class RontoLispCli {
 		// So are the spliced components' brackets: to the asdf:perform calls and
 		// top-level groups a program defining a perform method compiles, and to
 		// nothing otherwise.
-		List<LispVal> forms = SplicedComponentGroups.lower(LispMacroExpander.lowerLoadContextMarkers(ir.program()),
-				null);
+		// A node the literals of two forms reach is one object, which no label spells
+		// across two lines: it is read from a table a form ahead of them defines where it
+		// is read.
+		ReadBackSharing sharing = ReadBackSharing
+			.of(SplicedComponentGroups.lower(LispMacroExpander.lowerLoadContextMarkers(ir.program()), null));
+		List<LispVal> forms = sharing.forms();
 		List<Boolean> definesItsOwnClInternal = new PackageResolver().definesItsOwnClInternal(forms);
 		// A compile reading the dump reads a one-argument intern or find-symbol for the
 		// current package where the program switches packages (CurrentPackageIntern).
@@ -1149,11 +1155,17 @@ public final class RontoLispCli {
 			if (consumed != null) {
 				LispVal spelled = sections.readsClNamesAsClUserDoes() ? consumed : sections.spellingClNames(consumed);
 				LispVal definition = ownPackage ? spellingFramedClUserNames(spelled) : spelled;
-				this.out.println(THE_INTERPRETERS + RenderCycleGuard.readBack(definition::print));
+				this.out.println(THE_INTERPRETERS + readBack(definition));
 				continue;
 			}
 			boolean macroTable = macroTables.test(form);
 			if (ConsumedDefinitions.stands(form)) {
+				continue;
+			}
+			if (sharing.defines(form)) {
+				// no form of the program: read where it stands, by every reader
+				LispVal table = sections.readsClNamesAsClUserDoes() ? form : sections.spellingClNames(form);
+				this.out.println(readBack(ownPackage ? spellingFramedClUserNames(table) : table));
 				continue;
 			}
 			// A (%struct-definition (defstruct ...)) marker is compile-path bookkeeping
@@ -1192,15 +1204,15 @@ public final class RontoLispCli {
 			LispVal compiled = verbatimCalls ? CurrentPackageIntern.spellingVerbatimCalls(printed,
 					ownPackage ? HOME_SPELLING : BARE_HOME_SPELLING) : printed;
 			if (compiled == printed) {
-				this.out.println((guarded ? NOT_THE_INTERPRETERS : "") + RenderCycleGuard.readBack(printed::print));
+				this.out.println((guarded ? NOT_THE_INTERPRETERS : "") + readBack(printed));
 				continue;
 			}
 			// The form holds such a call: a compile reads it spelled verbatim, and the
 			// interpreter, whose own call reads the current package as the source's
 			// did, the form as it stands.
-			this.out.println(NOT_THE_INTERPRETERS + RenderCycleGuard.readBack(compiled::print));
+			this.out.println(NOT_THE_INTERPRETERS + readBack(compiled));
 			if (!guarded) {
-				this.out.println(THE_INTERPRETERS + RenderCycleGuard.readBack(printed::print));
+				this.out.println(THE_INTERPRETERS + readBack(printed));
 			}
 		}
 		this.out.flush();
@@ -1215,6 +1227,13 @@ public final class RontoLispCli {
 
 	private static final LispSymbol HOME_SPELLING = new LispSymbol(
 			PackageRegistry.qualifyInternal(LispNames.CL_PKG, LispNames.HOME_SPELLING_INTERNAL));
+
+	// A form as the reader reads it back: no depth cap, a lone surrogate spelled, and a
+	// node its literal data reaches twice under a #n= label, so shared structure reads
+	// back shared and a circle closes.
+	private static String readBack(LispVal form) {
+		return RenderCycleGuard.readBack(form::print, ReadBackLabels.of(form));
+	}
 
 	// A cl-user symbol whose name has no bare spelling -- the empty name, a name holding
 	// a
