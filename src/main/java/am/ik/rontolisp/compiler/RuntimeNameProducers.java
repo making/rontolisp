@@ -5,8 +5,6 @@ import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
-import org.jspecify.annotations.Nullable;
-
 import am.ik.rontolisp.ImplementationNames;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
@@ -17,6 +15,7 @@ import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.UiopExports;
 import am.ik.rontolisp.macro.FormatRenderer;
+import am.ik.rontolisp.macro.PackedSpellings;
 import am.ik.rontolisp.macro.SymbolCensus;
 
 /**
@@ -327,9 +326,8 @@ public final class RuntimeNameProducers {
 	 * {@code apropos-list}, {@code with-package-iterator}, ...) interns each spelling at
 	 * run time, so {@code (do-external-symbols (s :pkg) (funcall s))} calls functions
 	 * whose names nothing spells. The {@code registryFuncIds} probes read these beside
-	 * the spelled literals: every packed spelling, its member name (the walk recombines a
-	 * member with its home package -- {@code %baked-import-redirect},
-	 * {@code %package-spelling-normalize}), and the import cells' strings.
+	 * the spelled literals: every packed spelling and its member name (the walk
+	 * recombines a member with its home package, {@code %package-spelling-normalize}).
 	 * <p>
 	 * Only while the program defines the decoder: without it no universe is ever decoded,
 	 * and the table's names stay data.
@@ -366,13 +364,13 @@ public final class RuntimeNameProducers {
 	}
 
 	/**
-	 * Every string in the quoted table, decoded where it is packed. A string that does
-	 * not parse as a packed run (a package name, a nickname, an import cell) is added as
-	 * it stands: over-approximating only arms a row.
+	 * Every string in the quoted table, decoded where it is packed. A string that is no
+	 * packed one (a package name, a nickname) is added as it stands: over-approximating
+	 * only arms a row.
 	 */
 	private static void walkTableStrings(LispVal val, Set<String> spellings) {
 		if (val instanceof LispString str) {
-			List<String> unpacked = unpack(str.value());
+			List<String> unpacked = PackedSpellings.unpack(str.value());
 			for (String spelling : unpacked == null ? List.of(str.value()) : unpacked) {
 				spellings.add(spelling);
 				spellings.add(spelling.substring(spelling.lastIndexOf(':') + 1));
@@ -387,32 +385,6 @@ public final class RuntimeNameProducers {
 		if (cur instanceof LispString) {
 			walkTableStrings(cur, spellings);
 		}
-	}
-
-	/** The spellings a packed {@code "3:CAR6:MAPCAR"} holds, or null for any other. */
-	private static @Nullable List<String> unpack(String packed) {
-		List<String> out = new java.util.ArrayList<>();
-		int i = 0;
-		while (i < packed.length()) {
-			int colon = packed.indexOf(':', i);
-			if (colon <= i) {
-				return null;
-			}
-			int length;
-			try {
-				length = Integer.parseInt(packed.substring(i, colon));
-			}
-			catch (NumberFormatException ex) {
-				return null;
-			}
-			if (length < 0 || length > packed.codePointCount(colon + 1, packed.length())) {
-				return null;
-			}
-			int end = packed.offsetByCodePoints(colon + 1, length);
-			out.add(packed.substring(colon + 1, end));
-			i = end;
-		}
-		return out.isEmpty() ? null : out;
 	}
 
 	/**

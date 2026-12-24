@@ -154,10 +154,14 @@ ONE dispatcher defun per generic: a nested-if chain, most specific first. An ord
 - `simpleDispatchBody` when the generic has NO qualifier and NO `call-next-method`; otherwise
   `combinedDispatchBody`, one branch per distinct specializer, filtered by `appliesToBranch`.
   A built-in type method applies to a branch below it in `SUBTYPEP_PARENTS` (`REAL` ranks ahead of
-  `NUMBER` for `call-next-method` from `integer`).
+  `NUMBER` for `call-next-method` from `integer`) and to an `eql` branch whose literal is of the type
+  (`eqlLiteralHasType`, which must answer as the type's own dispatch test does). ci-spec
+  `clos-defgeneric-defmethod-eql-dispatch`.
 - **Plus one branch per position-wise MEET of two INCOMPARABLE specializer vectors**
   (`addMeetBranches`/`specializerMeet`): one branch per method suffices only while the vectors form
-  a chain, because `appliesToBranch` is a SUBSET test. Quadratic over compatible AND incomparable
+  a chain, because `appliesToBranch` is a SUBSET test. Two built-in types meet too: `symbol` and
+  `list`/`sequence` in `null`, `array` and `sequence` in `vector`, the standard's only classes with
+  two superclasses. Quadratic over compatible AND incomparable
   pairs only, so a generic with none is byte-identical. **Trigger**: the JVM 64 KB method ceiling
   (`.kb/jvm-method-size-limits.md`) if a library ever has many incomparable methods.
 - The primary chain's values are kept by a `multiple-value-prog1` (a `let` dropped secondary values
@@ -1066,8 +1070,8 @@ On all four backends (`macro/generic-functions.lisp`, `GenericFunctions`): `ensu
   each `defmethod` is followed by `%gf-static-method-added` (`LispMacroExpander.staticMethodAdded`);
   its `%STATIC-KEY` keeps it out of the run-time table. contextl's layer GC clears its caches there.
 - **An eql-selected argument takes the run-time combination** whenever the arm exists and the
-  generic combines: the static eql branch admits only same-specialized methods, so contextl's
-  `(eql (find-layer-class 'bar))` `:before` lost the class primary.
+  generic combines: the static branch of a COMPUTED eql value admits only same-specialized methods,
+  so contextl's `(eql (find-layer-class 'bar))` `:before` lost the class primary.
 - **`make-instance` with a user method**: on the compile paths its dispatcher defaults to
   `%mop-make-instance`; `make-instance` is `NOT_SHADOWABLE`, so nothing else gave it a default.
 - **A method function from a lambda expression** (`%gf-method-function`): its variables are gensyms
@@ -1169,8 +1173,9 @@ the 64 KB method cap). Outlined into shared defuns, CHAINED-CHUNKED by cons-node
 offending form (`JvmLispCompiler` chunk-loop wrapper).
 
 ## Out of scope / known gaps
-- An eql-specialized qualified method combines only with same-specializer primaries + the default
-  method.
+- A method on a COMPUTED `(eql form)` (a variable, a call, a complex or a string literal) combines
+  only with the methods of that same specializer + the default method: the value's class is unknown
+  where the dispatcher is generated.
 - Still OUT of the MOP (classes are compile-time-static; `--optimize` DCE and the dispatch tables
   depend on it): runtime class construction beyond `make-instance` of a metaclass ("Classes made at
   run time": `ensure-class` from computed data, a run-time class with slots), a method on

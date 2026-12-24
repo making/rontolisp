@@ -977,7 +977,7 @@ final class WasmStartupDecoder {
 
 		/**
 		 * The elements of a simple vector the decoder made with {@code make-array}: its
-		 * cell's storage field, which {@code _vec_sync} set where it was made.
+		 * cell's storage field ({@link WasmLispCompiler#CELL_STORAGE_FIELD}).
 		 */
 		void storage() {
 			cast(WasmLispCompiler.TYPE_CELL);
