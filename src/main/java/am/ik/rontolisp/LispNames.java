@@ -7554,10 +7554,11 @@ public final class LispNames {
 	 * ({@code _p1_future_await}), and an asyncMode {@code --component} build blocks on
 	 * the module scheduler ({@code _sched_loop}) -- which is what lets a synchronous
 	 * built-in surface (the tcp-* wrappers in sockets.lisp) sit on an asynchronous WIT
-	 * import there, while async bodies get the await-shaped promotion instead. The other
-	 * synchronous consumer is the host-driven reactor transport
-	 * ({@code http-reactor.lisp}), which resolves a future-valued application answer at
-	 * its boundary.
+	 * import there, while async bodies get the await-shaped promotion instead. That last
+	 * one casts its argument, so a value that may be no future is asked {@code futurep}
+	 * first; the others pass it on. The other synchronous consumer is the host-driven
+	 * reactor transport ({@code http-reactor.lisp}), which resolves a future-valued
+	 * application answer at its boundary.
 	 */
 	public static final String FUTURE_FORCE_INTERNAL = "%FUTURE-FORCE";
 

@@ -469,7 +469,9 @@
   ;; that writing, so it lives until the body is out, suspended wherever the client is
   ;; slow. A handler that writes its body through Clack's streaming writer has its head
   ;; delivered and each chunk written while it runs, by whichever task calls the writer:
-  ;; what the client has yet to take comes to this one (body-stream-write-place).
+  ;; what the client has yet to take comes to this one (body-stream-write-place). A head
+  ;; answers the request of the task that delivers it, so one the handler of another
+  ;; request hands over stays, and this task sends the response whole.
   ;;
   ;; The request body is the one thing decided at compile time: by default it stays
   ;; a LAZY stream (nothing is buffered; the handler awaits it), and under
@@ -495,23 +497,25 @@
            (raw
             (list method target headers body "HTTP/1.1" "http" nil 80 nil nil
                   ""))
-           (sent nil)
-           ;; an application that fails with its head already out has ended its
-           ;; body there, short: the task has nothing else to answer; one that
-           ;; fails before answers the other transports' 500
+           ;; this task's place, then, once its head is out, what %serve-respond answers
+           (sent (%http:body-stream-write-place))
+           ;; an application that fails answers the other transports' 500; with its
+           ;; head already out its body has ended there, short, and the task has
+           ;; nothing else to answer
            (res
             (handler-case (rontolisp:await
                            (rontolisp::%http-serve-responding
                             (function %serve-dispatch) raw
                             (lambda (status fields)
-                              (let ((out
-                                     (%serve-respond stream status fields
-                                      (rontolisp::%future-new)
-                                      (%http:body-stream-write-place))))
-                                (setq sent (cdr out))
-                                (car out)))))
-              (error (c) (if sent nil (rontolisp::%http-failed c))))))
-      (or sent
-          (cdr
+                              (if (eq sent (%http:body-stream-write-place))
+                                  (car
+                                   (setq sent
+                                         (%serve-respond stream status fields
+                                          (rontolisp::%future-new) sent)))
+                                  nil))))
+              (error (c) (rontolisp::%http-failed c)))))
+      (cdr
+       (if (consp sent)
+           sent
            (%serve-respond stream (car res) (car (cdr res))
                            (car (cdr (cdr res))) nil))))))

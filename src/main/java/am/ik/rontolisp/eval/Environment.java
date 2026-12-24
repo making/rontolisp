@@ -1746,11 +1746,7 @@ public final class Environment implements Scope {
 		}));
 		env.defineFunction(LispNames.FUNCTIONP, new LispFunction(LispNames.FUNCTIONP, args -> {
 			requireArgCount(LispNames.FUNCTIONP, args, 1);
-			// A funcallable instance is a function too (AMOP), its function installed or
-			// not.
-			return (args.get(0) instanceof LispFunction || args.get(0) instanceof LispLambda
-					|| (args.get(0) instanceof LispInstance instance && instance.layout().funcallable()))
-							? LispTrue.INSTANCE : LispNil.INSTANCE;
+			return isFunction(args.get(0)) ? LispTrue.INSTANCE : LispNil.INSTANCE;
 		}));
 		env.defineFunction(LispNames.ARRAYP_INTERNAL, new LispFunction(LispNames.ARRAYP_INTERNAL, args -> {
 			requireArgCount(LispNames.ARRAYP_INTERNAL, args, 1);
@@ -12076,6 +12072,15 @@ public final class Environment implements Scope {
 			}
 		}
 		return at;
+	}
+
+	/**
+	 * What {@code functionp} answers: a funcallable instance is a function too (AMOP),
+	 * its function installed or not.
+	 */
+	static boolean isFunction(LispVal value) {
+		return value instanceof LispFunction || value instanceof LispLambda
+				|| (value instanceof LispInstance instance && instance.layout().funcallable());
 	}
 
 	private static void requireArgCount(String name, List<LispVal> args, int expected) {

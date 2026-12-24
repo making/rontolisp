@@ -573,7 +573,8 @@ class HttpHandlerTest {
 	// ask
 	// /seen, which it can only once it has read that chunk; /cut signals once its head
 	// and
-	// a chunk are out.
+	// a chunk are out. The /waiting ones answer a future that settles later: the response
+	// is what the function has answered by then, its failure what it signalled.
 	static final String DELAYED_PROGRAM = """
 			(defvar *seen* nil)
 			(defun handle (env)
@@ -586,6 +587,23 @@ class HttpHandlerTest {
 			               (rontolisp:await (funcall writer "-tten-" :start 1 :end 5))
 			               (funcall writer "!" :close t)
 			               (funcall writer "late"))))
+			          ((equal path "/waiting")
+			           (rontolisp:async-lambda (responder)
+			             (rontolisp:await (rontolisp:wait-for 20))
+			             (let ((writer (funcall responder (list 202 nil))))
+			               (dotimes (i 3)
+			                 (rontolisp:await (funcall writer (format nil "~a;" i)))
+			                 (rontolisp:await (rontolisp:wait-for 20)))
+			               (funcall writer "end"))))
+			          ((equal path "/waiting-cut")
+			           (rontolisp:async-lambda (responder)
+			             (funcall (funcall responder (list 200 nil)) "sent")
+			             (rontolisp:await (rontolisp:wait-for 20))
+			             (error "after the head and a wait")))
+			          ((equal path "/waiting-boom")
+			           (rontolisp:async-lambda (responder)
+			             (rontolisp:await (rontolisp:wait-for 20))
+			             (error "before the head")))
 			          (t (lambda (responder)
 			               (cond ((equal path "/stream")
 			                      (let ((writer (funcall responder (list 200 nil))))
@@ -601,7 +619,7 @@ class HttpHandlerTest {
 	// What DELAYED_PROGRAM answers on a transport that sends a chunk as it is written:
 	// a response handed whole goes out framed by its length, a written one in chunks,
 	// each on its way when the writer returns, and one whose function signals after
-	// its head is cut short, never read as a whole body.
+	// its head is cut short, never read as a whole body, and reported.
 	static void assertTheDelayedResponses(int port) throws Exception {
 		HttpResponse<String> whole = get(port, "/");
 		assertThat(whole.body()).isEqualTo("delayed");
@@ -619,7 +637,27 @@ class HttpHandlerTest {
 			assertThat(get(port, "/seen").body()).isEqualTo("noted");
 			assertThat(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)).isEqualTo("seen");
 		}
-		assertThatThrownBy(() -> get(port, "/cut")).isInstanceOf(IOException.class);
+		HttpResponse<String> waiting = get(port, "/waiting");
+		assertThat(waiting.statusCode()).isEqualTo(202);
+		assertThat(waiting.body()).isEqualTo("0;1;2;end");
+		ByteArrayOutputStream err = new ByteArrayOutputStream();
+		PrintStream previous = System.err;
+		System.setErr(new PrintStream(err, true, StandardCharsets.UTF_8));
+		try {
+			for (String cut : List.of("/cut", "/waiting-cut")) {
+				assertThatThrownBy(() -> get(port, cut)).as(cut).isInstanceOf(IOException.class);
+			}
+			assertThat(get(port, "/waiting-boom").statusCode()).isEqualTo(500);
+		}
+		finally {
+			System.setErr(previous);
+		}
+		assertThat(err.toString(StandardCharsets.UTF_8)
+			.lines()
+			.filter(line -> line.startsWith("HTTP-HANDLER: handler failed: ")))
+			.satisfiesExactly(line -> assertThat(line).endsWith("after the head"),
+					line -> assertThat(line).endsWith("after the head and a wait"),
+					line -> assertThat(line).endsWith("before the head"));
 	}
 
 	@Test

@@ -8904,7 +8904,8 @@ No class of a package of our own was needed (`deviations.md`, "The HTTP server")
   A component unwinds the delayed function, which ends a body on its way short
   (`.kb/http-server.md`, "Clack's streaming writer"): `wasmtime serve` 51.0.0 closes with no
   last chunk -- nothing at all where the handler threw at once, the head and `4\r\nsent\r\n`
-  where it waited 500 ms first -- and logs `error: hyper::Error(User(Body), InternalError(None))`.
+  where it waited 500 ms first -- and logs the report and `error: hyper::Error(User(Body),
+  InternalError(None))`.
   The interpreter and the JVM send a body in chunks as it is written and close the
   connection as a JDK does ("The socket legs' cut" below). `--native` and a reactor keep the
   body, so the throwable is an application's failure there: a 500 `Internal Server Error`,
@@ -11384,8 +11385,7 @@ for among the threads on --native").
 - **Sizes** (component B): a server of one context 435,274 -> 454,127 (+4.3%: holders, pump and
   timers 5 KB, three more resume bodies 4 KB, the delayed response's two steps 3 KB,
   `%java-http-send` 2 KB). **Trap**: a `lambda` written in the value of a `(setf (aref ..) ..)`
-  was compiled four times (2,178 B each, measured); `%http-delayed-begin` binds what it stores
-  first.
+  was compiled four times (2,178 B each, measured): bind it first.
 - **Pinned by** `java-http-server-spec.yaml` `a-request-that-waits-is-ended-by-another` (`/held`
   writes a chunk and awaits a latch; `/release` is asked once the chunk is read where it is sent
   as written, a JDK and the component, beside it elsewhere: `meanwhile:`),

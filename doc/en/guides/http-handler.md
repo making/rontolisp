@@ -76,17 +76,19 @@ The handler returns Clack's positional response list `(status headers body)`:
   unsupported until the transport can serve it. A function response is Clack's
   delayed form —
   `(lambda (responder) ... (funcall responder (list 200 nil (list "later"))))`.
+  The function may answer a future, as a `rontolisp:async-lambda` does: the
+  response then ends when the future settles, on every backend.
   A responder handed the head alone, `(list status headers)`, answers Clack's
   streaming writer, `(funcall writer chunk &key start end close)`: the
   interpreter, the JVM and a `wasmtime serve` component send each chunk as it
   is written; a native executable, a war and a reactor send the whole body once
-  the function has returned. A function that signals once its head was handed
-  over ends the body short where chunks are sent as written; elsewhere nothing
-  was sent yet, and the failure is a 500. A handler that
-  signals before any of its response went out is a 500 `text/plain`
-  `Internal Server Error` on every backend; the condition's report goes to
-  standard error, never to the client (on the interpreter and the JVM the
-  exception's stack trace follows it).
+  the response has ended. A function that signals once its head was handed
+  over ends the body short where chunks are sent as written, which its client
+  reads as a broken transfer; elsewhere nothing was sent yet, and the failure is
+  a 500. A handler that signals before any of its response went out is a 500
+  `text/plain` `Internal Server Error` on every backend. The condition's report
+  goes to standard error, never to the client (on the interpreter and the JVM
+  the exception's stack trace follows it).
 
 One migration hazard is worth spelling out for handlers written against the
 pre-Clack contract: the response side fails loudly (the errors above), but
@@ -242,6 +244,9 @@ faster than its client reads:
 
 In one that does not await, a call that finds more than 16 MiB waiting waits itself, and
 the instance answers no other request until the client has read on.
+
+The handler of one request may call the responder of another. A head handed over that way
+does not leave at once: the component sends that response whole, once it has ended.
 
 The example above needs no host flags. The one gated surface is `wasi:sockets`:
 a program that reaches the TCP socket layer — `rontolisp:tcp-*`, `usocket`, or
