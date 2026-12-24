@@ -79,9 +79,13 @@ declaration.
    (`.kb/packed-integer-vectors.md`); none is on this path.
 5. **Views of what is no parameter**: a `let` binding, a struct slot's accessor
    (`(sha256-block state)` in `mdx-updater`, the `%produce-digest` closure and
-   `%copy-digest`: 7% of self time together, the casts' share of it not measured).
-   `WasmPackedViews` keeps a view by the slot; a `let` binding's slot is reused after its
-   scope.
+   `%copy-digest`: 8% of self time together). The closure's two zero-fill loops cast
+   `buffer` twice a trip, two of the trip's four or five type-test-sized steps; the other
+   two functions cast once a call. `WasmPackedViews` keeps a view by the slot, and a `let`
+   binding's slot is reused after its scope: the view has to leave with it. Cast where the
+   binding is made, a false declaration would trap there and no longer at an access -- a
+   test and a cast into a local that stays null traps nowhere new, for about 19 B a
+   binding against a parameter's 8.
 6. **A counter beside a counted one bound outside it** (`for i from 0 below n for k from 10
    by 2`: the limited clause first). `steppedRange` takes the counter beside only where the
    path binds it; an outer one needs its `while` known to be entered once in its lifetime.
