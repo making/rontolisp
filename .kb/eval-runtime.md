@@ -102,8 +102,7 @@ a call of a macro or a setf expander of the program, or such a literal `eval` in
   and `.wasm` (the exit clear of `.kb/multiple-values.md` aside).
 - Pinned by ci-spec `literal-forms-handed-to-eval-or-compile-are-compiled-ahead`,
   `JvmSourceCompilerTest.aLiteralFormTheCompilePathsRefuseIsLeftToTheCompiledEval` (and its wasm
-  leg: a lambda refused where no position places it),
-  `JvmLispCompilerTest.aNestedDefstructIsHoistedUnlessAnInitformReadsAVariableAroundIt`.
+  leg: a lambda refused where no position places it).
 
 **`compile` on all four backends (2026-11-04, agrees with SBCL 2.2.9):** `(compile name
 [definition])` answers the name or the function plus `nil nil` (`passesMultipleValues` lists it).

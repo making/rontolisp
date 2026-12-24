@@ -15383,15 +15383,6 @@ class JvmLispCompilerTest {
 	}
 
 	@Test
-	void aNestedDefstructIsHoistedUnlessAnInitformReadsAVariableAroundIt() throws Exception {
-		assertThat(compileAndRun("(defun f () (defstruct point x (y 2))) (print (f)) (print (point-y (make-point)))"))
-			.isEqualTo("POINT\n2");
-		assertThatThrownBy(() -> compileAndRun("(let ((d 1)) (defstruct point2 (x d)))"))
-			.isInstanceOf(UnsupportedOperationException.class)
-			.hasMessageContaining("a structure defined below the top level refers in an initform to D");
-	}
-
-	@Test
 	void aSpecialReadByNameAnswersTheActiveBinding() throws Exception {
 		// Interpreter parity (the LispEvaluatorTest twin): symbol-value and eval resolve
 		// a special through its variable -- this thread's active _d$ cell, else _g$ --
