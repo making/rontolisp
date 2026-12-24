@@ -26369,7 +26369,11 @@ cases:
     # RUNTIME load -- a top-level one is spliced by the compile-path inliner.
     # The success case rides along: a runtime load of a file the program just
     # wrote answers t and evaluates its forms -- three backends used to answer
-    # the integer 1 here.
+    # the integer 1 here -- with *load-pathname* the file's.
+    # A stream is a source too: its forms run one by one, so those before an error
+    # did, it stays open at its end, and what a form leaves in *package* ends with the
+    # load; *load-pathname* is what a file stream was opened with and nil otherwise.
+    # A keyword load does not take is a program-error unless :allow-other-keys is true.
     source: |
       (defun lopt-wr (path text dir ie)
         (with-open-file (out path :direction dir :if-exists ie) (write-string text out)))
@@ -26382,14 +26386,39 @@ cases:
       (print (lopt-rd "lopt.dat" 'character))
       (print (lopt-rd1 "lopt.dat" (list 'unsigned-byte 8)))
       (print (load "lopt-no-such.lisp" :if-does-not-exist nil))
-      (lopt-wr "lopt-ok.lisp" "(print 'lopt-loaded)" :output :supersede)
+      (defun lopt-file () (and *load-pathname* (file-namestring *load-pathname*)))
+      (lopt-wr "lopt-ok.lisp" "(print (list 'lopt-loaded (lopt-file)))" :output :supersede)
       (print (load "lopt-ok.lisp"))
+      (defun lopt-ld (text &rest options)
+        (with-input-from-string (s text) (apply #'load s :allow-other-keys t options)))
+      (print (lopt-ld "(defun lopt-f () (list 'good (lopt-file))) (print (lopt-f))" :bogus 1))
+      (print (car (funcall 'lopt-f)))
+      (defun lopt-ld-open (path)
+        (with-open-file (in path) (list (load in :if-does-not-exist nil) (read in nil :end))))
+      (print (lopt-ld-open "lopt-ok.lisp"))
+      (print (handler-case (lopt-ld "(print :ran) (car 1) (print :never)") (type-error () :type-error)))
+      (print (handler-case (lopt-ld "(print :ran) (print") ((or end-of-file reader-error) () :unreadable)))
+      (print (list (lopt-ld "(setq *package* (find-package :keyword))") (eq *package* (find-package :keyword))))
+      (print (handler-case (load "lopt-ok.lisp" :bogus 1) (program-error () :program-error)))
+      (print (handler-case (funcall #'load "lopt-ok.lisp" :bogus 1) (program-error () :program-error)))
     expected: |
       "onetwo"
       111
       NIL
-      LOPT-LOADED
+      (LOPT-LOADED "lopt-ok.lisp")
       T
+      (GOOD NIL)
+      T
+      GOOD
+      (LOPT-LOADED "lopt-ok.lisp")
+      (T :END)
+      :RAN
+      :TYPE-ERROR
+      :RAN
+      :UNREADABLE
+      (T NIL)
+      :PROGRAM-ERROR
+      :PROGRAM-ERROR
 
   - name: string-designators
     # CL coerces a string DESIGNATOR -- a string, a symbol (nil and t are
