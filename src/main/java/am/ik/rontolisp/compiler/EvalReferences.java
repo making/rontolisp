@@ -622,13 +622,13 @@ public final class EvalReferences {
 
 		/**
 		 * A word among a quoted {@code loop}'s clauses, or quoted alone as a program
-		 * building one with {@code list} spells it, names the row it needs.
+		 * building one with {@code list} spells it, names the walk it needs.
 		 */
 		private void loopWord(LispSymbol word) {
 			PackageRegistry.QualifiedName qualified = word.qualifiedName();
-			String row = EvalMacroRows.loopWordRow(qualified != null ? qualified.member() : word.name());
-			if (row != null) {
-				this.spelled.add(row);
+			String walk = EvalMacroRows.loopWordWalk(qualified != null ? qualified.member() : word.name());
+			if (walk != null) {
+				this.spelled.add(walk);
 			}
 		}
 

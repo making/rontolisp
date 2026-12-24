@@ -199,8 +199,9 @@ in a non-tail position never reaches a consumer.** `LispMacroExpander.settleTail
 - **Tails of their own, settled each**: bodies of the binding/block forms -- a `block` or `catch` is
   never single for sure, its value may come through an exit fired anywhere inside (ironclad's
   `loop ... finally (return (values a b c))`) --, `if` (a missing else is a cleared nil), the
-  protected form, exit values, `handler-case` parts, `typecase` clauses. `cond`/`case`/`and`/`or`/
-  `when`/`dolist`/`loop`/`prog1`/... are EXPANDED first -- only the expansion shows a `cond`'s
+  protected form, exit values, `handler-case` and `restart-case` parts, `typecase` clauses.
+  `with-simple-restart` is a block too: its restart answers `(values nil t)`. `cond`/`case`/`and`/`or`/
+  `when`/`dolist`/`do-symbols`/`loop`/`prog1`/... are EXPANDED first -- only the expansion shows a `cond`'s
   fall-through nil or a `prog1`'s temporary -- while `dotimes` keeps its form (the wasm counted loop
   and the JVM typed loop read it).
 - Where it runs: every top-level `defun` (`settleDefunTails`, gated on `usesMv` -- a consumer-free

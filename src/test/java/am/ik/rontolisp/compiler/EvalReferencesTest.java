@@ -8,6 +8,7 @@ import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.macro.UserMacroRows;
 import am.ik.rontolisp.reader.LispReader;
 import org.junit.jupiter.api.Test;
@@ -90,6 +91,16 @@ class EvalReferencesTest {
 			.containsExactlyInAnyOrder(LispNames.EVAL_RUN_TIME_MACRO, "W");
 		assertThat(definitions("(eval '(incf (aref v 0)))")).doesNotContain(LispNames.EVAL_RUN_TIME_MACRO,
 				LispNames.EVAL_MACRO_PLACE);
+		// A loop's package walk reaches the package table, so only its word brings it.
+		// The clause parser binds no name the prelude is selected by: a parameter named
+		// read brought the reader.
+		String loop = "(eval '(loop for x in '(1) collect x))";
+		assertThat(definitions(loop)).contains("%EVAL-ROW-LOOP").doesNotContain("%EVAL-SYMBOLS-OF");
+		assertThat(SymbolCensus.of(EvalReferences.process(LispReader.readAllFromString(loop))).holds(LispNames.READ))
+			.isFalse();
+		assertThat(definitions("(eval '(loop for s being each present-symbol collect s))"))
+			.contains("%EVAL-PRESENT-SYMBOLS-OF")
+			.doesNotContain("%EVAL-SYMBOLS-OF", "%EVAL-ROW-WITH-PACKAGE-ITERATOR");
 	}
 
 	@Test
