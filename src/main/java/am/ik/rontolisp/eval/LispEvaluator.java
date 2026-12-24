@@ -1425,7 +1425,7 @@ public final class LispEvaluator {
 	 * {@code emitMacroGeneratedDeftypes}).
 	 * @return the registered deftype names
 	 */
-	public java.util.Set<String> deftypeNames() {
+	public List<String> deftypeNames() {
 		return this.closRegistry.deftypeNames();
 	}
 

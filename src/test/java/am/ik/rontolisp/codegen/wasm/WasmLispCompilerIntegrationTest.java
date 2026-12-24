@@ -10644,8 +10644,8 @@ class WasmLispCompilerIntegrationTest {
 	void runtimeClassDesignatorResolvesAnInternedNonExportedName() throws Exception {
 		// The WASM twin of
 		// JvmLispCompilerTest#compileRuntimeClassDesignatorResolvesAnInternedNonExportedName:
-		// a runtime-interned class name carries the single-colon external spelling on
-		// both compile paths, and every designator dispatch answers to it.
+		// a runtime-interned class name is the class's own symbol on both compile paths,
+		// and every designator dispatch answers to it.
 		assertThat(compileAndRun("""
 				(defpackage :rcd-pkg (:use :cl))
 				(in-package :rcd-pkg)

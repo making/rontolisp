@@ -452,13 +452,13 @@ final class WasmSymbolApiCompiler {
 	 * scratch and canonicalized through {@code _intern}, so the symbol's offset is the
 	 * one the namespace and registry lookups compare -- the {@code _intern_sym} rail,
 	 * which is why the program counts as interning ({@code usesIntern}). A place that may
-	 * hold one colon for an internal function's two goes through {@code _intern_sym}
-	 * itself, whose string has a byte on either side of the name.
+	 * hold the other number of colons goes through {@code _intern_sym} itself, whose
+	 * string has a byte on either side of the name.
 	 */
 	static void compileSetfFunctionSymbol(LispCons cons, WasmLispCompiler.Ctx ctx) {
 		List<LispVal> parts = requireArgs(cons, LispNames.SETF_FUNCTION_SYMBOL_INTERNAL);
 		byte[] prefix = ClosRegistry.SETF_FUNCTION_PREFIX.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-		int frame = ctx.buildsInternalPlaces ? 1 : 0;
+		int frame = ctx.placesTakeOther ? 1 : 0;
 		// The place's bytes after the prefix (_str_to_mem grows the memory to hold
 		// them, the prefix's room included); len = prefix + place.
 		WasmExprCompiler.compileExpr(parts.get(1), ctx);
@@ -740,8 +740,9 @@ final class WasmSymbolApiCompiler {
 	static void emitSymbolIsTest(LispCons cons, WasmLispCompiler.Ctx ctx, boolean negated) {
 		List<LispVal> parts = cons.toList();
 		LispCons quoted = (LispCons) parts.get(2);
-		int offset = ctx.stringTable.addString(((LispSymbol) ((LispCons) quoted.cdr()).car()).name()).offset();
-		emitStringIdTest(parts.get(1), offset, ctx, negated);
+		String name = ((LispSymbol) ((LispCons) quoted.cdr()).car()).name();
+		ctx.valueMakers.noteTested(name);
+		emitStringIdTest(parts.get(1), ctx.stringTable.addString(name).offset(), ctx, negated);
 	}
 
 	/**

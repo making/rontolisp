@@ -4416,12 +4416,10 @@ cases:
     sbcl: 'deviation: slot lookup matches the base slot name across packages (macros/slot-value.md)'
     source: |
       ;; rove's make-reporter names its class by INTERNING it: (make-instance
-      ;; (intern (format nil "~A-~A" style '#:reporter) package) ...). The compile
-      ;; paths carry no package registry at run time, so intern always builds the
-      ;; single-colon EXTERNAL spelling (CI-RCD:SPEC-REP) while the class is
-      ;; registered as CI-RCD::SPEC-REP -- every generated designator dispatch
-      ;; (make-instance, find-class, typep, subtypep, the condition-class arm of
-      ;; error) answers to both, so the class need not be exported.
+      ;; (intern (format nil "~A-~A" style '#:reporter) package) ...). The interned
+      ;; name is the class's own symbol, exported or not, which every generated
+      ;; designator dispatch (make-instance, find-class, typep, subtypep, the
+      ;; condition-class arm of error) compares with.
       (defpackage :ci-rcd (:use :cl))
       (in-package :ci-rcd)
       (defclass spec-rep () ((s :initarg :s)))
@@ -17795,7 +17793,7 @@ cases:
       ;; string / symbol-name do -- the compiled backends used to drop only a
       ;; LEADING keyword colon, so (string-downcase 'pkg::test) kept "pkg::".
       ;; sxql renders a column name with that call (mito's migration DDL).
-      (defpackage :sym-api-other (:use :cl))
+      (defpackage :sym-api-other (:use :cl) (:export #:grade #:octet #:*rate* #:twice #:put))
       (print (list (string-downcase 'sym-api-other::test)
                    (string-upcase 'sym-api-other::test)
                    (string-capitalize 'sym-api-other::test)
@@ -17847,6 +17845,34 @@ cases:
       (print (funcall (fdefinition (list 'setf (intern "SYM-API-OTHER:PLACE-OF"))) 1 2))
       (setf (symbol-function (intern "SYM-API-OTHER:FN-OF")) (lambda (x) (list :fn-of-new x)))
       (print (list (sym-api-other::fn-of 3) (funcall 'sym-api-other::fn-of 4)))
+      ;; So is a variable's, a datum's and a class's, which every class designator takes,
+      ;; and an exported symbol, with its two colons, is the one of one colon.
+      (defvar sym-api-other::*unit* 7)
+      (defvar sym-api-other:*rate* 3)
+      (defun sym-api-other:twice (x) (* 2 x))
+      (defun (setf sym-api-other:put) (value x) (list :put value x))
+      (defclass sym-api-other::shape () ((side :initarg :side)))
+      (defstruct (sym-api-other::pin (:constructor sym-api-pin)) tip)
+      (define-condition sym-api-other::trouble (error) ((why :initarg :why :reader sym-api-why)))
+      (deftype sym-api-other::small () '(integer 0 9))
+      (deftype sym-api-other:grade () '(integer 0 9))
+      (deftype sym-api-other:octet () '(unsigned-byte 8))
+      (destructuring-bind (unit datum shape pin trouble small grade octet rate twice put)
+          (mapcar (lambda (name) (intern (concatenate 'string "SYM-API-OTHER:" name)))
+                  '("*UNIT*" "DATUM" "SHAPE" "PIN" "TROUBLE" "SMALL" "GRADE" ":OCTET" ":*RATE*" ":TWICE"
+                    ":PUT"))
+        (print (list unit datum shape pin trouble small grade octet rate twice))
+        (print (list (boundp unit) (symbol-value unit) (progn (set unit 8) sym-api-other::*unit*)
+                     (progv (list unit) '(9) (symbol-value 'sym-api-other::*unit*))
+                     (assoc datum '((sym-api-other::datum . 1))) (eq shape 'sym-api-other::shape)))
+        (print (list (type-of (make-instance shape)) (class-name (find-class shape))
+                     (typep (make-instance 'sym-api-other::shape) shape) (typep (sym-api-pin) pin)
+                     (handler-case (error trouble :why 5) (sym-api-other::trouble (c) (sym-api-why c)))
+                     (type-of (make-condition trouble)) (subtypep trouble 'error)
+                     (typep 4 small) (typep 4 grade)
+                     (array-element-type (make-array 1 :element-type octet))))
+        (print (list (symbol-value rate) (funcall twice 4)
+                     (funcall (fdefinition (list 'setf put)) 1 2))))
     expected: |
       "FOO"
       "BAR"
@@ -17894,6 +17920,10 @@ cases:
       (T T)
       (:PLACE-OF 1 2)
       ((:FN-OF-NEW 3) (:FN-OF-NEW 4))
+      (SYM-API-OTHER::*UNIT* SYM-API-OTHER::DATUM SYM-API-OTHER::SHAPE SYM-API-OTHER::PIN SYM-API-OTHER::TROUBLE SYM-API-OTHER::SMALL SYM-API-OTHER:GRADE SYM-API-OTHER:OCTET SYM-API-OTHER:*RATE* SYM-API-OTHER:TWICE)
+      (T 7 8 9 (SYM-API-OTHER::DATUM . 1) T)
+      (SYM-API-OTHER::SHAPE SYM-API-OTHER::SHAPE T T 5 SYM-API-OTHER::TROUBLE T T T (UNSIGNED-BYTE 8))
+      (3 8 (:PUT 1 2))
   - name: macroexpand-of-iteration-answers-standard-operators
     source: |
       ;; A code walker (arnesi's) knows block and tagbody and has to meet the block a

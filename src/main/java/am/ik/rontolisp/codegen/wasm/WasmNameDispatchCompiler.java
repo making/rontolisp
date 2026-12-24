@@ -81,6 +81,7 @@ final class WasmNameDispatchCompiler {
 		int[] offsets = new int[n];
 		for (int i = 0; i < n; i++) {
 			order[i] = i;
+			ctx.valueMakers.noteTested(d.names().get(i));
 			offsets[i] = ctx.stringTable.addString(d.names().get(i)).offset();
 		}
 		Arrays.sort(order, Comparator.comparingInt(i -> offsets[i]));
