@@ -1,0 +1,474 @@
+read [yyyy] [\u00202024] UTC = 1704067200000 @5/-1 zone UTC: set(YEAR,2024)
+read [yyyy\u0020MM] [2024\u002007] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+strict [yyyy\u0020MM] [2024\u002007] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+read [yyyy\u0020MM] [2024\u002007] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+strict [yyyy\u0020MM] [2024\u002007] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+strict [yyyy\u0020MM] [2024\u002007] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+read [h:mm\u0020a] [7:30\u0020PM] UTC = 70200000 @7/-1 zone UTC: set(HOUR,7) set(MINUTE,30) set(AM_PM,1)
+read [h:mm\u0020a] [7:30\u0020PM] UTC = 70200000 @7/-1 zone UTC: set(HOUR,7) set(MINUTE,30) set(AM_PM,1)
+read [MMM] [\u0020Jul] UTC = null @0/1 zone UTC:
+read [yyyy] [\u00092024] UTC = 1704067200000 @5/-1 zone UTC: set(YEAR,2024)
+read [yyyy\u0020MM] [2024\u000907] UTC = null @0/4 zone UTC:
+strict [yyyy\u0020MM] [2024\u000907] UTC = null @0/4 zone UTC:
+read [yyyy\u0009MM] [2024\u002007] UTC = null @0/4 zone UTC:
+strict [yyyy\u0009MM] [2024\u002007] UTC = null @0/4 zone UTC:
+strict [yyyy\u0009MM] [2024\u000907] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+read [h:mm\u0009a] [7:30\u0020PM] UTC = null @0/4 zone UTC:
+read [h:mm\u0020a] [7:30\u0009PM] UTC = null @0/4 zone UTC:
+read [MMM] [\u0009Jul] UTC = null @0/1 zone UTC:
+read [yyyy] [\u000a2024] UTC = null @0/0 zone UTC:
+read [yyyy\u0020MM] [2024\u000a07] UTC = null @0/4 zone UTC:
+strict [yyyy\u0020MM] [2024\u000a07] UTC = null @0/4 zone UTC:
+read [yyyy\u000aMM] [2024\u002007] UTC = null @0/4 zone UTC:
+strict [yyyy\u000aMM] [2024\u002007] UTC = null @0/4 zone UTC:
+strict [yyyy\u000aMM] [2024\u000a07] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+read [h:mm\u000aa] [7:30\u0020PM] UTC = null @0/4 zone UTC:
+read [h:mm\u0020a] [7:30\u000aPM] UTC = null @0/4 zone UTC:
+read [MMM] [\u000aJul] UTC = null @0/0 zone UTC:
+read [yyyy] [\u000b2024] UTC = null @0/0 zone UTC:
+read [yyyy\u0020MM] [2024\u000b07] UTC = null @0/4 zone UTC:
+strict [yyyy\u0020MM] [2024\u000b07] UTC = null @0/4 zone UTC:
+read [yyyy\u000bMM] [2024\u002007] UTC = null @0/4 zone UTC:
+strict [yyyy\u000bMM] [2024\u002007] UTC = null @0/4 zone UTC:
+strict [yyyy\u000bMM] [2024\u000b07] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+read [h:mm\u000ba] [7:30\u0020PM] UTC = null @0/4 zone UTC:
+read [h:mm\u0020a] [7:30\u000bPM] UTC = null @0/4 zone UTC:
+read [MMM] [\u000bJul] UTC = null @0/0 zone UTC:
+read [yyyy] [\u000c2024] UTC = null @0/0 zone UTC:
+read [yyyy\u0020MM] [2024\u000c07] UTC = null @0/4 zone UTC:
+strict [yyyy\u0020MM] [2024\u000c07] UTC = null @0/4 zone UTC:
+read [yyyy\u000cMM] [2024\u002007] UTC = null @0/4 zone UTC:
+strict [yyyy\u000cMM] [2024\u002007] UTC = null @0/4 zone UTC:
+strict [yyyy\u000cMM] [2024\u000c07] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+read [h:mm\u000ca] [7:30\u0020PM] UTC = null @0/4 zone UTC:
+read [h:mm\u0020a] [7:30\u000cPM] UTC = null @0/4 zone UTC:
+read [MMM] [\u000cJul] UTC = null @0/0 zone UTC:
+read [yyyy] [\u000d2024] UTC = null @0/0 zone UTC:
+read [yyyy\u0020MM] [2024\u000d07] UTC = null @0/4 zone UTC:
+strict [yyyy\u0020MM] [2024\u000d07] UTC = null @0/4 zone UTC:
+read [yyyy\u000dMM] [2024\u002007] UTC = null @0/4 zone UTC:
+strict [yyyy\u000dMM] [2024\u002007] UTC = null @0/4 zone UTC:
+strict [yyyy\u000dMM] [2024\u000d07] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+read [h:mm\u000da] [7:30\u0020PM] UTC = null @0/4 zone UTC:
+read [h:mm\u0020a] [7:30\u000dPM] UTC = null @0/4 zone UTC:
+read [MMM] [\u000dJul] UTC = null @0/0 zone UTC:
+read [yyyy] [\u001c2024] UTC = null @0/0 zone UTC:
+read [yyyy\u0020MM] [2024\u001c07] UTC = null @0/4 zone UTC:
+strict [yyyy\u0020MM] [2024\u001c07] UTC = null @0/4 zone UTC:
+read [yyyy\u001cMM] [2024\u002007] UTC = null @0/4 zone UTC:
+strict [yyyy\u001cMM] [2024\u002007] UTC = null @0/4 zone UTC:
+strict [yyyy\u001cMM] [2024\u001c07] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+read [h:mm\u001ca] [7:30\u0020PM] UTC = null @0/4 zone UTC:
+read [h:mm\u0020a] [7:30\u001cPM] UTC = null @0/4 zone UTC:
+read [MMM] [\u001cJul] UTC = null @0/0 zone UTC:
+read [yyyy] [\u00852024] UTC = null @0/0 zone UTC:
+read [yyyy\u0020MM] [2024\u008507] UTC = null @0/4 zone UTC:
+strict [yyyy\u0020MM] [2024\u008507] UTC = null @0/4 zone UTC:
+read [yyyy\u0085MM] [2024\u002007] UTC = null @0/4 zone UTC:
+strict [yyyy\u0085MM] [2024\u002007] UTC = null @0/4 zone UTC:
+strict [yyyy\u0085MM] [2024\u008507] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+read [h:mm\u0085a] [7:30\u0020PM] UTC = null @0/4 zone UTC:
+read [h:mm\u0020a] [7:30\u0085PM] UTC = null @0/4 zone UTC:
+read [MMM] [\u0085Jul] UTC = null @0/0 zone UTC:
+read [yyyy] [\u00a02024] UTC = null @0/0 zone UTC:
+read [yyyy\u0020MM] [2024\u00a007] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+strict [yyyy\u0020MM] [2024\u00a007] UTC = null @0/4 zone UTC:
+read [yyyy\u00a0MM] [2024\u002007] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+strict [yyyy\u00a0MM] [2024\u002007] UTC = null @0/4 zone UTC:
+strict [yyyy\u00a0MM] [2024\u00a007] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+read [h:mm\u00a0a] [7:30\u0020PM] UTC = 70200000 @7/-1 zone UTC: set(HOUR,7) set(MINUTE,30) set(AM_PM,1)
+read [h:mm\u0020a] [7:30\u00a0PM] UTC = 70200000 @7/-1 zone UTC: set(HOUR,7) set(MINUTE,30) set(AM_PM,1)
+read [MMM] [\u00a0Jul] UTC = null @0/0 zone UTC:
+read [yyyy] [\u16802024] UTC = null @0/0 zone UTC:
+read [yyyy\u0020MM] [2024\u168007] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+strict [yyyy\u0020MM] [2024\u168007] UTC = null @0/4 zone UTC:
+read [yyyy\u1680MM] [2024\u002007] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+strict [yyyy\u1680MM] [2024\u002007] UTC = null @0/4 zone UTC:
+strict [yyyy\u1680MM] [2024\u168007] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+read [h:mm\u1680a] [7:30\u0020PM] UTC = 70200000 @7/-1 zone UTC: set(HOUR,7) set(MINUTE,30) set(AM_PM,1)
+read [h:mm\u0020a] [7:30\u1680PM] UTC = 70200000 @7/-1 zone UTC: set(HOUR,7) set(MINUTE,30) set(AM_PM,1)
+read [MMM] [\u1680Jul] UTC = null @0/0 zone UTC:
+read [yyyy] [\u20002024] UTC = null @0/0 zone UTC:
+read [yyyy\u0020MM] [2024\u200007] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+strict [yyyy\u0020MM] [2024\u200007] UTC = null @0/4 zone UTC:
+read [yyyy\u2000MM] [2024\u002007] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+strict [yyyy\u2000MM] [2024\u002007] UTC = null @0/4 zone UTC:
+strict [yyyy\u2000MM] [2024\u200007] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+read [h:mm\u2000a] [7:30\u0020PM] UTC = 70200000 @7/-1 zone UTC: set(HOUR,7) set(MINUTE,30) set(AM_PM,1)
+read [h:mm\u0020a] [7:30\u2000PM] UTC = 70200000 @7/-1 zone UTC: set(HOUR,7) set(MINUTE,30) set(AM_PM,1)
+read [MMM] [\u2000Jul] UTC = null @0/0 zone UTC:
+read [yyyy] [\u20072024] UTC = null @0/0 zone UTC:
+read [yyyy\u0020MM] [2024\u200707] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+strict [yyyy\u0020MM] [2024\u200707] UTC = null @0/4 zone UTC:
+read [yyyy\u2007MM] [2024\u002007] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+strict [yyyy\u2007MM] [2024\u002007] UTC = null @0/4 zone UTC:
+strict [yyyy\u2007MM] [2024\u200707] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+read [h:mm\u2007a] [7:30\u0020PM] UTC = 70200000 @7/-1 zone UTC: set(HOUR,7) set(MINUTE,30) set(AM_PM,1)
+read [h:mm\u0020a] [7:30\u2007PM] UTC = 70200000 @7/-1 zone UTC: set(HOUR,7) set(MINUTE,30) set(AM_PM,1)
+read [MMM] [\u2007Jul] UTC = null @0/0 zone UTC:
+read [yyyy] [\u20092024] UTC = null @0/0 zone UTC:
+read [yyyy\u0020MM] [2024\u200907] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+strict [yyyy\u0020MM] [2024\u200907] UTC = null @0/4 zone UTC:
+read [yyyy\u2009MM] [2024\u002007] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+strict [yyyy\u2009MM] [2024\u002007] UTC = null @0/4 zone UTC:
+strict [yyyy\u2009MM] [2024\u200907] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+read [h:mm\u2009a] [7:30\u0020PM] UTC = 70200000 @7/-1 zone UTC: set(HOUR,7) set(MINUTE,30) set(AM_PM,1)
+read [h:mm\u0020a] [7:30\u2009PM] UTC = 70200000 @7/-1 zone UTC: set(HOUR,7) set(MINUTE,30) set(AM_PM,1)
+read [MMM] [\u2009Jul] UTC = null @0/0 zone UTC:
+read [yyyy] [\u200b2024] UTC = null @0/0 zone UTC:
+read [yyyy\u0020MM] [2024\u200b07] UTC = null @0/4 zone UTC:
+strict [yyyy\u0020MM] [2024\u200b07] UTC = null @0/4 zone UTC:
+read [yyyy\u200bMM] [2024\u002007] UTC = null @0/4 zone UTC:
+strict [yyyy\u200bMM] [2024\u002007] UTC = null @0/4 zone UTC:
+strict [yyyy\u200bMM] [2024\u200b07] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+read [h:mm\u200ba] [7:30\u0020PM] UTC = null @0/4 zone UTC:
+read [h:mm\u0020a] [7:30\u200bPM] UTC = null @0/4 zone UTC:
+read [MMM] [\u200bJul] UTC = null @0/0 zone UTC:
+read [yyyy] [\u20282024] UTC = null @0/0 zone UTC:
+read [yyyy\u0020MM] [2024\u202807] UTC = null @0/4 zone UTC:
+strict [yyyy\u0020MM] [2024\u202807] UTC = null @0/4 zone UTC:
+read [yyyy\u2028MM] [2024\u002007] UTC = null @0/4 zone UTC:
+strict [yyyy\u2028MM] [2024\u002007] UTC = null @0/4 zone UTC:
+strict [yyyy\u2028MM] [2024\u202807] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+read [h:mm\u2028a] [7:30\u0020PM] UTC = null @0/4 zone UTC:
+read [h:mm\u0020a] [7:30\u2028PM] UTC = null @0/4 zone UTC:
+read [MMM] [\u2028Jul] UTC = null @0/0 zone UTC:
+read [yyyy] [\u20292024] UTC = null @0/0 zone UTC:
+read [yyyy\u0020MM] [2024\u202907] UTC = null @0/4 zone UTC:
+strict [yyyy\u0020MM] [2024\u202907] UTC = null @0/4 zone UTC:
+read [yyyy\u2029MM] [2024\u002007] UTC = null @0/4 zone UTC:
+strict [yyyy\u2029MM] [2024\u002007] UTC = null @0/4 zone UTC:
+strict [yyyy\u2029MM] [2024\u202907] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+read [h:mm\u2029a] [7:30\u0020PM] UTC = null @0/4 zone UTC:
+read [h:mm\u0020a] [7:30\u2029PM] UTC = null @0/4 zone UTC:
+read [MMM] [\u2029Jul] UTC = null @0/0 zone UTC:
+read [yyyy] [\u202f2024] UTC = null @0/0 zone UTC:
+read [yyyy\u0020MM] [2024\u202f07] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+strict [yyyy\u0020MM] [2024\u202f07] UTC = null @0/4 zone UTC:
+read [yyyy\u202fMM] [2024\u002007] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+strict [yyyy\u202fMM] [2024\u002007] UTC = null @0/4 zone UTC:
+strict [yyyy\u202fMM] [2024\u202f07] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+read [h:mm\u202fa] [7:30\u0020PM] UTC = 70200000 @7/-1 zone UTC: set(HOUR,7) set(MINUTE,30) set(AM_PM,1)
+read [h:mm\u0020a] [7:30\u202fPM] UTC = 70200000 @7/-1 zone UTC: set(HOUR,7) set(MINUTE,30) set(AM_PM,1)
+read [MMM] [\u202fJul] UTC = null @0/0 zone UTC:
+read [yyyy] [\u205f2024] UTC = null @0/0 zone UTC:
+read [yyyy\u0020MM] [2024\u205f07] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+strict [yyyy\u0020MM] [2024\u205f07] UTC = null @0/4 zone UTC:
+read [yyyy\u205fMM] [2024\u002007] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+strict [yyyy\u205fMM] [2024\u002007] UTC = null @0/4 zone UTC:
+strict [yyyy\u205fMM] [2024\u205f07] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+read [h:mm\u205fa] [7:30\u0020PM] UTC = 70200000 @7/-1 zone UTC: set(HOUR,7) set(MINUTE,30) set(AM_PM,1)
+read [h:mm\u0020a] [7:30\u205fPM] UTC = 70200000 @7/-1 zone UTC: set(HOUR,7) set(MINUTE,30) set(AM_PM,1)
+read [MMM] [\u205fJul] UTC = null @0/0 zone UTC:
+read [yyyy] [\u30002024] UTC = null @0/0 zone UTC:
+read [yyyy\u0020MM] [2024\u300007] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+strict [yyyy\u0020MM] [2024\u300007] UTC = null @0/4 zone UTC:
+read [yyyy\u3000MM] [2024\u002007] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+strict [yyyy\u3000MM] [2024\u002007] UTC = null @0/4 zone UTC:
+strict [yyyy\u3000MM] [2024\u300007] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+read [h:mm\u3000a] [7:30\u0020PM] UTC = 70200000 @7/-1 zone UTC: set(HOUR,7) set(MINUTE,30) set(AM_PM,1)
+read [h:mm\u0020a] [7:30\u3000PM] UTC = 70200000 @7/-1 zone UTC: set(HOUR,7) set(MINUTE,30) set(AM_PM,1)
+read [MMM] [\u3000Jul] UTC = null @0/0 zone UTC:
+read [yyyy] [\ufeff2024] UTC = null @0/0 zone UTC:
+read [yyyy\u0020MM] [2024\ufeff07] UTC = null @0/4 zone UTC:
+strict [yyyy\u0020MM] [2024\ufeff07] UTC = null @0/4 zone UTC:
+read [yyyy\ufeffMM] [2024\u002007] UTC = null @0/4 zone UTC:
+strict [yyyy\ufeffMM] [2024\u002007] UTC = null @0/4 zone UTC:
+strict [yyyy\ufeffMM] [2024\ufeff07] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+read [h:mm\ufeffa] [7:30\u0020PM] UTC = null @0/4 zone UTC:
+read [h:mm\u0020a] [7:30\ufeffPM] UTC = null @0/4 zone UTC:
+read [MMM] [\ufeffJul] UTC = null @0/0 zone UTC:
+read [yyyy\u0020MM] [2024\u00a0\u00a007] UTC = null @0/5 zone UTC:
+read [yyyy\u0020MM] [2024\u0020\u00a007] UTC = null @0/5 zone UTC:
+read [yyyy\u00a0\u00a0MM] [2024\u0020\u002007] UTC = 1719792000000 @8/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+read [yyyy\u0020'x'MM] [2024\u00a0x07] UTC = 1719792000000 @8/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+read [yyyy'\u0020'MM] [2024\u00a007] UTC = 1719792000000 @7/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+read [yyyy'\u0020x'MM] [2024\u00a0x07] UTC = 1719792000000 @8/-1 zone UTC: set(YEAR,2024) set(MONTH,6)
+read [h:mm\u202fa] [7:30PM] UTC = null @0/4 zone UTC:
+read [h:mm\u202fa] [7:30\u0020\u0020PM] UTC = null @0/6 zone UTC:
+read [h:mm\u0020a] [7:30PM] UTC = null @0/4 zone UTC:
+read [u] [-1] UTC = 86400000 @2/-1 zone UTC: set(DAY_OF_WEEK,-1)
+strict [u] [-1] UTC = null @0/2 zone UTC: set(DAY_OF_WEEK,-1)
+read [u] [0] UTC = 172800000 @1/-1 zone UTC: set(DAY_OF_WEEK,0)
+strict [u] [0] UTC = null @0/1 zone UTC: set(DAY_OF_WEEK,0)
+read [u] [1] UTC = 345600000 @1/-1 zone UTC: set(DAY_OF_WEEK,2)
+strict [u] [1] UTC = 345600000 @1/-1 zone UTC: set(DAY_OF_WEEK,2)
+read [u] [6] UTC = 172800000 @1/-1 zone UTC: set(DAY_OF_WEEK,7)
+strict [u] [6] UTC = 172800000 @1/-1 zone UTC: set(DAY_OF_WEEK,7)
+read [u] [7] UTC = 259200000 @1/-1 zone UTC: set(DAY_OF_WEEK,1)
+strict [u] [7] UTC = 259200000 @1/-1 zone UTC: set(DAY_OF_WEEK,1)
+read [u] [8] UTC = 259200000 @1/-1 zone UTC: set(DAY_OF_WEEK,8)
+strict [u] [8] UTC = null @0/1 zone UTC: set(DAY_OF_WEEK,8)
+read [u] [14] UTC = 172800000 @2/-1 zone UTC: set(DAY_OF_WEEK,14)
+strict [u] [14] UTC = null @0/2 zone UTC: set(DAY_OF_WEEK,14)
+read [u] [15] UTC = 259200000 @2/-1 zone UTC: set(DAY_OF_WEEK,15)
+strict [u] [15] UTC = null @0/2 zone UTC: set(DAY_OF_WEEK,15)
+read [H] [-1] UTC = -3600000 @2/-1 zone UTC: set(HOUR_OF_DAY,-1)
+strict [H] [-1] UTC = null @0/2 zone UTC: set(HOUR_OF_DAY,-1)
+read [H] [0] UTC = 0 @1/-1 zone UTC: set(HOUR_OF_DAY,0)
+strict [H] [0] UTC = 0 @1/-1 zone UTC: set(HOUR_OF_DAY,0)
+read [H] [1] UTC = 3600000 @1/-1 zone UTC: set(HOUR_OF_DAY,1)
+strict [H] [1] UTC = 3600000 @1/-1 zone UTC: set(HOUR_OF_DAY,1)
+read [H] [11] UTC = 39600000 @2/-1 zone UTC: set(HOUR_OF_DAY,11)
+strict [H] [11] UTC = 39600000 @2/-1 zone UTC: set(HOUR_OF_DAY,11)
+read [H] [12] UTC = 43200000 @2/-1 zone UTC: set(HOUR_OF_DAY,12)
+strict [H] [12] UTC = 43200000 @2/-1 zone UTC: set(HOUR_OF_DAY,12)
+read [H] [13] UTC = 46800000 @2/-1 zone UTC: set(HOUR_OF_DAY,13)
+strict [H] [13] UTC = 46800000 @2/-1 zone UTC: set(HOUR_OF_DAY,13)
+read [H] [23] UTC = 82800000 @2/-1 zone UTC: set(HOUR_OF_DAY,23)
+strict [H] [23] UTC = 82800000 @2/-1 zone UTC: set(HOUR_OF_DAY,23)
+read [H] [24] UTC = 86400000 @2/-1 zone UTC: set(HOUR_OF_DAY,24)
+strict [H] [24] UTC = null @0/2 zone UTC: set(HOUR_OF_DAY,24)
+read [H] [25] UTC = 90000000 @2/-1 zone UTC: set(HOUR_OF_DAY,25)
+strict [H] [25] UTC = null @0/2 zone UTC: set(HOUR_OF_DAY,25)
+read [H] [48] UTC = 172800000 @2/-1 zone UTC: set(HOUR_OF_DAY,48)
+strict [H] [48] UTC = null @0/2 zone UTC: set(HOUR_OF_DAY,48)
+read [k] [-1] UTC = -3600000 @2/-1 zone UTC: set(HOUR_OF_DAY,-1)
+strict [k] [-1] UTC = null @0/2 zone UTC:
+read [k] [0] UTC = 0 @1/-1 zone UTC: set(HOUR_OF_DAY,0)
+strict [k] [0] UTC = null @0/1 zone UTC:
+read [k] [1] UTC = 3600000 @1/-1 zone UTC: set(HOUR_OF_DAY,1)
+strict [k] [1] UTC = 3600000 @1/-1 zone UTC: set(HOUR_OF_DAY,1)
+read [k] [11] UTC = 39600000 @2/-1 zone UTC: set(HOUR_OF_DAY,11)
+strict [k] [11] UTC = 39600000 @2/-1 zone UTC: set(HOUR_OF_DAY,11)
+read [k] [12] UTC = 43200000 @2/-1 zone UTC: set(HOUR_OF_DAY,12)
+strict [k] [12] UTC = 43200000 @2/-1 zone UTC: set(HOUR_OF_DAY,12)
+read [k] [13] UTC = 46800000 @2/-1 zone UTC: set(HOUR_OF_DAY,13)
+strict [k] [13] UTC = 46800000 @2/-1 zone UTC: set(HOUR_OF_DAY,13)
+read [k] [23] UTC = 82800000 @2/-1 zone UTC: set(HOUR_OF_DAY,23)
+strict [k] [23] UTC = 82800000 @2/-1 zone UTC: set(HOUR_OF_DAY,23)
+read [k] [24] UTC = 0 @2/-1 zone UTC: set(HOUR_OF_DAY,0)
+strict [k] [24] UTC = 0 @2/-1 zone UTC: set(HOUR_OF_DAY,0)
+read [k] [25] UTC = 90000000 @2/-1 zone UTC: set(HOUR_OF_DAY,25)
+strict [k] [25] UTC = null @0/2 zone UTC:
+read [k] [48] UTC = 172800000 @2/-1 zone UTC: set(HOUR_OF_DAY,48)
+strict [k] [48] UTC = null @0/2 zone UTC:
+read [K] [-1] UTC = -3600000 @2/-1 zone UTC: set(HOUR,-1)
+strict [K] [-1] UTC = null @0/2 zone UTC: set(HOUR,-1)
+read [K] [0] UTC = 0 @1/-1 zone UTC: set(HOUR,0)
+strict [K] [0] UTC = 0 @1/-1 zone UTC: set(HOUR,0)
+read [K] [1] UTC = 3600000 @1/-1 zone UTC: set(HOUR,1)
+strict [K] [1] UTC = 3600000 @1/-1 zone UTC: set(HOUR,1)
+read [K] [11] UTC = 39600000 @2/-1 zone UTC: set(HOUR,11)
+strict [K] [11] UTC = 39600000 @2/-1 zone UTC: set(HOUR,11)
+read [K] [12] UTC = 43200000 @2/-1 zone UTC: set(HOUR,12)
+strict [K] [12] UTC = null @0/2 zone UTC: set(HOUR,12)
+read [K] [13] UTC = 46800000 @2/-1 zone UTC: set(HOUR,13)
+strict [K] [13] UTC = null @0/2 zone UTC: set(HOUR,13)
+read [K] [23] UTC = 82800000 @2/-1 zone UTC: set(HOUR,23)
+strict [K] [23] UTC = null @0/2 zone UTC: set(HOUR,23)
+read [K] [24] UTC = 86400000 @2/-1 zone UTC: set(HOUR,24)
+strict [K] [24] UTC = null @0/2 zone UTC: set(HOUR,24)
+read [K] [25] UTC = 90000000 @2/-1 zone UTC: set(HOUR,25)
+strict [K] [25] UTC = null @0/2 zone UTC: set(HOUR,25)
+read [K] [48] UTC = 172800000 @2/-1 zone UTC: set(HOUR,48)
+strict [K] [48] UTC = null @0/2 zone UTC: set(HOUR,48)
+read [h] [-1] UTC = -3600000 @2/-1 zone UTC: set(HOUR,-1)
+strict [h] [-1] UTC = null @0/2 zone UTC:
+read [h] [0] UTC = 0 @1/-1 zone UTC: set(HOUR,0)
+strict [h] [0] UTC = null @0/1 zone UTC:
+read [h] [1] UTC = 3600000 @1/-1 zone UTC: set(HOUR,1)
+strict [h] [1] UTC = 3600000 @1/-1 zone UTC: set(HOUR,1)
+read [h] [11] UTC = 39600000 @2/-1 zone UTC: set(HOUR,11)
+strict [h] [11] UTC = 39600000 @2/-1 zone UTC: set(HOUR,11)
+read [h] [12] UTC = 0 @2/-1 zone UTC: set(HOUR,0)
+strict [h] [12] UTC = 0 @2/-1 zone UTC: set(HOUR,0)
+read [h] [13] UTC = 46800000 @2/-1 zone UTC: set(HOUR,13)
+strict [h] [13] UTC = null @0/2 zone UTC:
+read [h] [23] UTC = 82800000 @2/-1 zone UTC: set(HOUR,23)
+strict [h] [23] UTC = null @0/2 zone UTC:
+read [h] [24] UTC = 86400000 @2/-1 zone UTC: set(HOUR,24)
+strict [h] [24] UTC = null @0/2 zone UTC:
+read [h] [25] UTC = 90000000 @2/-1 zone UTC: set(HOUR,25)
+strict [h] [25] UTC = null @0/2 zone UTC:
+read [h] [48] UTC = 172800000 @2/-1 zone UTC: set(HOUR,48)
+strict [h] [48] UTC = null @0/2 zone UTC:
+read [yy-MM-dd\u0020HH:mm:ss] [50-01-01\u002000:00:00] UTC = 2524608000000 @17/-1 zone UTC: set(YEAR,1950) set(MONTH,0) set(DAY_OF_MONTH,1) set(HOUR_OF_DAY,0) set(MINUTE,0) set(SECOND,0) set(YEAR,2050) set(MONTH,0) set(DAY_OF_MONTH,1) set(HOUR_OF_DAY,0) set(MINUTE,0) set(SECOND,0)
+strict [yy-MM-dd\u0020HH:mm:ss] [50-01-01\u002000:00:00] UTC = 2524608000000 @17/-1 zone UTC: set(YEAR,1950) set(MONTH,0) set(DAY_OF_MONTH,1) set(HOUR_OF_DAY,0) set(MINUTE,0) set(SECOND,0) set(YEAR,2050) set(MONTH,0) set(DAY_OF_MONTH,1) set(HOUR_OF_DAY,0) set(MINUTE,0) set(SECOND,0)
+read [yy-MM-dd\u0020HH:mm:ss] [50-06-30\u002023:59:59] UTC = 2540246399000 @17/-1 zone UTC: set(YEAR,1950) set(MONTH,5) set(DAY_OF_MONTH,30) set(HOUR_OF_DAY,23) set(MINUTE,59) set(SECOND,59) set(YEAR,2050) set(MONTH,5) set(DAY_OF_MONTH,30) set(HOUR_OF_DAY,23) set(MINUTE,59) set(SECOND,59)
+strict [yy-MM-dd\u0020HH:mm:ss] [50-06-30\u002023:59:59] UTC = 2540246399000 @17/-1 zone UTC: set(YEAR,1950) set(MONTH,5) set(DAY_OF_MONTH,30) set(HOUR_OF_DAY,23) set(MINUTE,59) set(SECOND,59) set(YEAR,2050) set(MONTH,5) set(DAY_OF_MONTH,30) set(HOUR_OF_DAY,23) set(MINUTE,59) set(SECOND,59)
+read [yy-MM-dd\u0020HH:mm:ss] [50-07-01\u002000:00:00] UTC = 2540246400000 @17/-1 zone UTC: set(YEAR,1950) set(MONTH,6) set(DAY_OF_MONTH,1) set(HOUR_OF_DAY,0) set(MINUTE,0) set(SECOND,0) set(YEAR,2050) set(MONTH,6) set(DAY_OF_MONTH,1) set(HOUR_OF_DAY,0) set(MINUTE,0) set(SECOND,0)
+strict [yy-MM-dd\u0020HH:mm:ss] [50-07-01\u002000:00:00] UTC = 2540246400000 @17/-1 zone UTC: set(YEAR,1950) set(MONTH,6) set(DAY_OF_MONTH,1) set(HOUR_OF_DAY,0) set(MINUTE,0) set(SECOND,0) set(YEAR,2050) set(MONTH,6) set(DAY_OF_MONTH,1) set(HOUR_OF_DAY,0) set(MINUTE,0) set(SECOND,0)
+read [yy-MM-dd\u0020HH:mm:ss] [50-07-01\u002001:02:02] UTC = 2540250122000 @17/-1 zone UTC: set(YEAR,1950) set(MONTH,6) set(DAY_OF_MONTH,1) set(HOUR_OF_DAY,1) set(MINUTE,2) set(SECOND,2) set(YEAR,2050) set(MONTH,6) set(DAY_OF_MONTH,1) set(HOUR_OF_DAY,1) set(MINUTE,2) set(SECOND,2)
+strict [yy-MM-dd\u0020HH:mm:ss] [50-07-01\u002001:02:02] UTC = 2540250122000 @17/-1 zone UTC: set(YEAR,1950) set(MONTH,6) set(DAY_OF_MONTH,1) set(HOUR_OF_DAY,1) set(MINUTE,2) set(SECOND,2) set(YEAR,2050) set(MONTH,6) set(DAY_OF_MONTH,1) set(HOUR_OF_DAY,1) set(MINUTE,2) set(SECOND,2)
+read [yy-MM-dd\u0020HH:mm:ss] [50-07-01\u002001:02:03] UTC = 2540250123000 @17/-1 zone UTC: set(YEAR,1950) set(MONTH,6) set(DAY_OF_MONTH,1) set(HOUR_OF_DAY,1) set(MINUTE,2) set(SECOND,3) set(YEAR,2050) set(MONTH,6) set(DAY_OF_MONTH,1) set(HOUR_OF_DAY,1) set(MINUTE,2) set(SECOND,3)
+strict [yy-MM-dd\u0020HH:mm:ss] [50-07-01\u002001:02:03] UTC = 2540250123000 @17/-1 zone UTC: set(YEAR,1950) set(MONTH,6) set(DAY_OF_MONTH,1) set(HOUR_OF_DAY,1) set(MINUTE,2) set(SECOND,3) set(YEAR,2050) set(MONTH,6) set(DAY_OF_MONTH,1) set(HOUR_OF_DAY,1) set(MINUTE,2) set(SECOND,3)
+read [yy-MM-dd\u0020HH:mm:ss] [50-07-01\u002001:02:04] UTC = -615509876000 @17/-1 zone UTC: set(YEAR,1950) set(MONTH,6) set(DAY_OF_MONTH,1) set(HOUR_OF_DAY,1) set(MINUTE,2) set(SECOND,4)
+strict [yy-MM-dd\u0020HH:mm:ss] [50-07-01\u002001:02:04] UTC = -615509876000 @17/-1 zone UTC: set(YEAR,1950) set(MONTH,6) set(DAY_OF_MONTH,1) set(HOUR_OF_DAY,1) set(MINUTE,2) set(SECOND,4)
+read [yy-MM-dd\u0020HH:mm:ss] [50-12-31\u002000:00:00] UTC = -599702400000 @17/-1 zone UTC: set(YEAR,1950) set(MONTH,11) set(DAY_OF_MONTH,31) set(HOUR_OF_DAY,0) set(MINUTE,0) set(SECOND,0)
+strict [yy-MM-dd\u0020HH:mm:ss] [50-12-31\u002000:00:00] UTC = -599702400000 @17/-1 zone UTC: set(YEAR,1950) set(MONTH,11) set(DAY_OF_MONTH,31) set(HOUR_OF_DAY,0) set(MINUTE,0) set(SECOND,0)
+read [yy-MM-dd\u0020HH:mm:ss] [49-12-31\u002000:00:00] UTC = 2524521600000 @17/-1 zone UTC: set(YEAR,2049) set(MONTH,11) set(DAY_OF_MONTH,31) set(HOUR_OF_DAY,0) set(MINUTE,0) set(SECOND,0)
+strict [yy-MM-dd\u0020HH:mm:ss] [49-12-31\u002000:00:00] UTC = 2524521600000 @17/-1 zone UTC: set(YEAR,2049) set(MONTH,11) set(DAY_OF_MONTH,31) set(HOUR_OF_DAY,0) set(MINUTE,0) set(SECOND,0)
+read [yy-MM-dd\u0020HH:mm:ss] [51-01-01\u002000:00:00] UTC = -599616000000 @17/-1 zone UTC: set(YEAR,1951) set(MONTH,0) set(DAY_OF_MONTH,1) set(HOUR_OF_DAY,0) set(MINUTE,0) set(SECOND,0)
+strict [yy-MM-dd\u0020HH:mm:ss] [51-01-01\u002000:00:00] UTC = -599616000000 @17/-1 zone UTC: set(YEAR,1951) set(MONTH,0) set(DAY_OF_MONTH,1) set(HOUR_OF_DAY,0) set(MINUTE,0) set(SECOND,0)
+read [yy-MM-dd\u0020HH:mm:ss] [50-02-30\u002000:00:00] UTC = 2529792000000 @17/-1 zone UTC: set(YEAR,1950) set(MONTH,1) set(DAY_OF_MONTH,30) set(HOUR_OF_DAY,0) set(MINUTE,0) set(SECOND,0) set(YEAR,2050) set(MONTH,1) set(DAY_OF_MONTH,30) set(HOUR_OF_DAY,0) set(MINUTE,0) set(SECOND,0)
+strict [yy-MM-dd\u0020HH:mm:ss] [50-02-30\u002000:00:00] UTC = null @0/17 zone UTC: set(YEAR,1950) set(MONTH,1) set(DAY_OF_MONTH,30) set(HOUR_OF_DAY,0) set(MINUTE,0) set(SECOND,0)
+read [yy] [50] UTC = 2524608000000 @2/-1 zone UTC: set(YEAR,1950) set(YEAR,2050)
+read [MM\u0020yy] [08\u002050] UTC = -612835200000 @5/-1 zone UTC: set(MONTH,7) set(YEAR,1950)
+read [yy] [50] Asia/Tokyo = 2524575600000 @2/-1 zone Asia/Tokyo: set(YEAR,1950) set(YEAR,2050)
+read [yy] [49] UTC = 2493072000000 @2/-1 zone UTC: set(YEAR,2049)
+read [MM\u0020yy] [08\u002049] UTC = 2511388800000 @5/-1 zone UTC: set(MONTH,7) set(YEAR,2049)
+read [yy] [49] Asia/Tokyo = 2493039600000 @2/-1 zone Asia/Tokyo: set(YEAR,2049)
+read [yy] [51] UTC = -599616000000 @2/-1 zone UTC: set(YEAR,1951)
+read [MM\u0020yy] [08\u002051] UTC = -581299200000 @5/-1 zone UTC: set(MONTH,7) set(YEAR,1951)
+read [yy] [51] Asia/Tokyo = -599648400000 @2/-1 zone Asia/Tokyo: set(YEAR,1951)
+read [yy] [00] UTC = 946684800000 @2/-1 zone UTC: set(YEAR,2000)
+read [MM\u0020yy] [08\u002000] UTC = 965088000000 @5/-1 zone UTC: set(MONTH,7) set(YEAR,2000)
+read [yy] [00] Asia/Tokyo = 946652400000 @2/-1 zone Asia/Tokyo: set(YEAR,2000)
+read [yy] [99] UTC = 915148800000 @2/-1 zone UTC: set(YEAR,1999)
+read [MM\u0020yy] [08\u002099] UTC = 933465600000 @5/-1 zone UTC: set(MONTH,7) set(YEAR,1999)
+read [yy] [99] Asia/Tokyo = 915116400000 @2/-1 zone Asia/Tokyo: set(YEAR,1999)
+read [yy\u0020G] [50\u0020BC] UTC = -126828892800000 @5/-1 zone UTC: set(YEAR,1950) set(ERA,0) set(YEAR,2050) set(ERA,0)
+read [G\u0020yy] [BC\u002050] UTC = -126828892800000 @5/-1 zone UTC: set(ERA,0) set(YEAR,1950) set(ERA,0) set(YEAR,2050)
+read [yy\u0020yy] [50\u002051] UTC = -599616000000 @5/-1 zone UTC: set(YEAR,1951)
+read [yy\u0020yyyy] [50\u00200051] UTC = -57402172800000 @7/-1 zone UTC: set(YEAR,51) set(YEAR,151)
+century start got: -615509876996, apart true
+read [z] [UTC] UTC = 0 @3/-1 zone UTC:
+read [z] [GMT] UTC = 0 @3/-1 zone UTC: set(ZONE_OFFSET,0) set(DST_OFFSET,0)
+read [z] [Coordinated\u0020Universal\u0020Time] UTC = 0 @26/-1 zone UTC:
+read [z] [Greenwich\u0020Mean\u0020Time] UTC = 0 @19/-1 zone GMT: setTimeZone(GMT)
+read [z] [GMT+09:00] UTC = -32400000 @9/-1 zone UTC: set(ZONE_OFFSET,32400000) set(DST_OFFSET,0)
+read [z] [utc] UTC = 0 @3/-1 zone UTC:
+read [z] [coordinated\u0020universal\u0020time] UTC = 0 @26/-1 zone UTC:
+read [z] [PST] UTC = 28800000 @3/-1 zone America/Los_Angeles: setTimeZone(America/Los_Angeles) set(DST_OFFSET,0)
+read [z] [PDT] UTC = 25200000 @3/-1 zone America/Los_Angeles: setTimeZone(America/Los_Angeles) set(DST_OFFSET,3600000)
+read [z] [Pacific\u0020Standard\u0020Time] UTC = 28800000 @21/-1 zone America/Los_Angeles: setTimeZone(America/Los_Angeles) set(DST_OFFSET,0)
+read [z] [Pacific\u0020Time] UTC = null @0/0 zone UTC:
+read [z] [PT] UTC = null @0/0 zone UTC:
+read [z] [UT] UTC = null @0/0 zone UTC:
+read [z] [Z] UTC = null @0/0 zone UTC:
+read [z] [GMT-07:00] UTC = 25200000 @9/-1 zone UTC: set(ZONE_OFFSET,-25200000) set(DST_OFFSET,0)
+read [z] [-0700] UTC = 25200000 @5/-1 zone UTC: set(ZONE_OFFSET,-25200000) set(DST_OFFSET,0)
+read [z] [UTC] GMT = 0 @3/-1 zone UTC: setTimeZone(UTC)
+read [z] [GMT] GMT = 0 @3/-1 zone GMT: set(ZONE_OFFSET,0) set(DST_OFFSET,0)
+read [z] [Coordinated\u0020Universal\u0020Time] GMT = 0 @26/-1 zone UTC: setTimeZone(UTC)
+read [z] [Greenwich\u0020Mean\u0020Time] GMT = 0 @19/-1 zone GMT:
+read [z] [GMT+09:00] GMT = -32400000 @9/-1 zone GMT: set(ZONE_OFFSET,32400000) set(DST_OFFSET,0)
+read [z] [utc] GMT = 0 @3/-1 zone UTC: setTimeZone(UTC)
+read [z] [coordinated\u0020universal\u0020time] GMT = 0 @26/-1 zone UTC: setTimeZone(UTC)
+read [z] [PST] GMT = 28800000 @3/-1 zone America/Los_Angeles: setTimeZone(America/Los_Angeles) set(DST_OFFSET,0)
+read [z] [PDT] GMT = 25200000 @3/-1 zone America/Los_Angeles: setTimeZone(America/Los_Angeles) set(DST_OFFSET,3600000)
+read [z] [Pacific\u0020Standard\u0020Time] GMT = 28800000 @21/-1 zone America/Los_Angeles: setTimeZone(America/Los_Angeles) set(DST_OFFSET,0)
+read [z] [Pacific\u0020Time] GMT = null @0/0 zone GMT:
+read [z] [PT] GMT = null @0/0 zone GMT:
+read [z] [UT] GMT = null @0/0 zone GMT:
+read [z] [Z] GMT = null @0/0 zone GMT:
+read [z] [GMT-07:00] GMT = 25200000 @9/-1 zone GMT: set(ZONE_OFFSET,-25200000) set(DST_OFFSET,0)
+read [z] [-0700] GMT = 25200000 @5/-1 zone GMT: set(ZONE_OFFSET,-25200000) set(DST_OFFSET,0)
+read [z] [UTC] GMT+09:00 = 0 @3/-1 zone UTC: setTimeZone(UTC)
+read [z] [GMT] GMT+09:00 = 0 @3/-1 zone GMT+09:00: set(ZONE_OFFSET,0) set(DST_OFFSET,0)
+read [z] [Coordinated\u0020Universal\u0020Time] GMT+09:00 = 0 @26/-1 zone UTC: setTimeZone(UTC)
+read [z] [Greenwich\u0020Mean\u0020Time] GMT+09:00 = 0 @19/-1 zone GMT: setTimeZone(GMT)
+read [z] [GMT+09:00] GMT+09:00 = -32400000 @9/-1 zone GMT+09:00: set(ZONE_OFFSET,32400000) set(DST_OFFSET,0)
+read [z] [utc] GMT+09:00 = 0 @3/-1 zone UTC: setTimeZone(UTC)
+read [z] [coordinated\u0020universal\u0020time] GMT+09:00 = 0 @26/-1 zone UTC: setTimeZone(UTC)
+read [z] [PST] GMT+09:00 = 28800000 @3/-1 zone America/Los_Angeles: setTimeZone(America/Los_Angeles) set(DST_OFFSET,0)
+read [z] [PDT] GMT+09:00 = 25200000 @3/-1 zone America/Los_Angeles: setTimeZone(America/Los_Angeles) set(DST_OFFSET,3600000)
+read [z] [Pacific\u0020Standard\u0020Time] GMT+09:00 = 28800000 @21/-1 zone America/Los_Angeles: setTimeZone(America/Los_Angeles) set(DST_OFFSET,0)
+read [z] [Pacific\u0020Time] GMT+09:00 = null @0/0 zone GMT+09:00:
+read [z] [PT] GMT+09:00 = null @0/0 zone GMT+09:00:
+read [z] [UT] GMT+09:00 = null @0/0 zone GMT+09:00:
+read [z] [Z] GMT+09:00 = null @0/0 zone GMT+09:00:
+read [z] [GMT-07:00] GMT+09:00 = 25200000 @9/-1 zone GMT+09:00: set(ZONE_OFFSET,-25200000) set(DST_OFFSET,0)
+read [z] [-0700] GMT+09:00 = 25200000 @5/-1 zone GMT+09:00: set(ZONE_OFFSET,-25200000) set(DST_OFFSET,0)
+read [z] [UTC] America/Los_Angeles = 0 @3/-1 zone UTC: setTimeZone(UTC)
+read [z] [GMT] America/Los_Angeles = 0 @3/-1 zone America/Los_Angeles: set(ZONE_OFFSET,0) set(DST_OFFSET,0)
+read [z] [Coordinated\u0020Universal\u0020Time] America/Los_Angeles = 0 @26/-1 zone UTC: setTimeZone(UTC)
+read [z] [Greenwich\u0020Mean\u0020Time] America/Los_Angeles = 0 @19/-1 zone GMT: setTimeZone(GMT)
+read [z] [GMT+09:00] America/Los_Angeles = -32400000 @9/-1 zone America/Los_Angeles: set(ZONE_OFFSET,32400000) set(DST_OFFSET,0)
+read [z] [utc] America/Los_Angeles = 0 @3/-1 zone UTC: setTimeZone(UTC)
+read [z] [coordinated\u0020universal\u0020time] America/Los_Angeles = 0 @26/-1 zone UTC: setTimeZone(UTC)
+read [z] [PST] America/Los_Angeles = 28800000 @3/-1 zone America/Los_Angeles: set(DST_OFFSET,0)
+read [z] [PDT] America/Los_Angeles = 25200000 @3/-1 zone America/Los_Angeles: set(DST_OFFSET,3600000)
+read [z] [Pacific\u0020Standard\u0020Time] America/Los_Angeles = 28800000 @21/-1 zone America/Los_Angeles: set(DST_OFFSET,0)
+read [z] [Pacific\u0020Time] America/Los_Angeles = null @0/0 zone America/Los_Angeles:
+read [z] [PT] America/Los_Angeles = null @0/0 zone America/Los_Angeles:
+read [z] [UT] America/Los_Angeles = null @0/0 zone America/Los_Angeles:
+read [z] [Z] America/Los_Angeles = null @0/0 zone America/Los_Angeles:
+read [z] [GMT-07:00] America/Los_Angeles = 25200000 @9/-1 zone America/Los_Angeles: set(ZONE_OFFSET,-25200000) set(DST_OFFSET,0)
+read [z] [-0700] America/Los_Angeles = 25200000 @5/-1 zone America/Los_Angeles: set(ZONE_OFFSET,-25200000) set(DST_OFFSET,0)
+toString: SimpleDateFormat [locale: "", pattern: "yyyy-MM-dd 'q' ""]
+
+toString: SimpleDateFormat [locale: "English", pattern: "yyyy-MM-dd 'q' ""]
+
+toString: SimpleDateFormat [locale: "English (United States)", pattern: "yyyy-MM-dd 'q' ""]
+
+toString: SimpleDateFormat [locale: "English (United Kingdom)", pattern: "yyyy-MM-dd 'q' ""]
+
+toString: SimpleDateFormat [locale: "English (Canada)", pattern: "yyyy-MM-dd 'q' ""]
+
+toString of a factory's: SimpleDateFormat [locale: "English (United States)", pattern: "MMMM d, y"]
+
+toString of symbols is Object's: true
+week year differs at day -1092452 pair 1/1: -1022 not -1021 (year -1022 month 11 week 1)
+week year differs at day -1089899 pair 1/1: -1014 not -1015 (year -1015 month 11 week 52)
+week year differs at day -1078207 pair 1/1: -983 not -982 (year -983 month 11 week 1)
+week year differs at day -1075654 pair 1/1: -975 not -976 (year -976 month 11 week 52)
+week year differs at day -1063962 pair 1/1: -944 not -943 (year -944 month 11 week 1)
+week year differs at day -1007352 pair 1/1: -789 not -788 (year -789 month 11 week 1)
+week year differs at day -998583 pair 1/1: -764 not -765 (year -765 month 11 week 52)
+week year differs at day -993107 pair 1/1: -750 not -749 (year -750 month 11 week 1)
+week year differs at day -984338 pair 1/1: -725 not -726 (year -726 month 11 week 52)
+week year differs at day -978862 pair 1/1: -711 not -710 (year -711 month 11 week 1)
+week year differs at day -970093 pair 1/1: -686 not -687 (year -687 month 11 week 52)
+week year differs at day -964617 pair 1/1: -672 not -671 (year -672 month 11 week 1)
+week year differs at day -956218 pair 1/1: -649 not -648 (year -649 month 11 week 1)
+week year differs at day -955848 pair 1/1: -647 not -648 (year -648 month 11 week 53)
+week year differs at day -941973 pair 1/1: -610 not -609 (year -610 month 11 week 1)
+week year differs at day -941603 pair 1/1: -608 not -609 (year -609 month 11 week 53)
+week year differs at day -927728 pair 1/1: -571 not -570 (year -571 month 11 week 1)
+week year differs at day -927358 pair 1/1: -569 not -570 (year -570 month 11 week 53)
+week year differs at day -913483 pair 1/1: -532 not -531 (year -532 month 11 week 1)
+week year differs at day -913113 pair 1/1: -530 not -531 (year -531 month 11 week 53)
+week years checked 208668, differ 169
+1582 YEAR=1582 MONTH=9 DAY_OF_MONTH=5 -> java.lang.IllegalArgumentException: the specified date doesn't exist | lenient -12219292800000
+1582 YEAR=1582 MONTH=9 DAY_OF_MONTH=10 DAY_OF_WEEK=1 -> java.lang.IllegalArgumentException: the specified date doesn't exist | lenient -12218860800000
+1582 DAY_OF_WEEK=1 YEAR=1582 MONTH=9 DAY_OF_MONTH=10 -> java.lang.IllegalArgumentException: the specified date doesn't exist | lenient -12218860800000
+1582 YEAR=1582 MONTH=9 DAY_OF_MONTH=10 DAY_OF_YEAR=100 -> java.lang.IllegalArgumentException: MONTH: 9 -> 3 | lenient -12234672000000
+1582 DAY_OF_YEAR=100 YEAR=1582 MONTH=9 DAY_OF_MONTH=10 -> java.lang.IllegalArgumentException: the specified date doesn't exist | lenient -12218860800000
+1582 YEAR=1582 MONTH=9 DAY_OF_MONTH=10 HOUR_OF_DAY=5 -> java.lang.IllegalArgumentException: the specified date doesn't exist | lenient -12218842800000
+1582 YEAR=1582 MONTH=9 DAY_OF_MONTH=4 HOUR_OF_DAY=23 -> -12219296400000 | lenient -12219296400000
+1582 YEAR=1582 MONTH=9 DAY_OF_MONTH=15 HOUR_OF_DAY=0 -> -12219292800000 | lenient -12219292800000
+1582 YEAR=1582 MONTH=9 WEEK_OF_MONTH=2 DAY_OF_WEEK=3 -> java.lang.IllegalArgumentException: the specified date doesn't exist | lenient -12218947200000
+1582 YEAR=1582 MONTH=9 WEEK_OF_MONTH=3 DAY_OF_WEEK=3 -> java.lang.IllegalArgumentException: the specified date doesn't exist | lenient -12218342400000
+1582 YEAR=1582 MONTH=9 DAY_OF_WEEK_IN_MONTH=2 DAY_OF_WEEK=3 -> java.lang.IllegalArgumentException: the specified date doesn't exist | lenient -12218947200000
+1582 YEAR=1582 DAY_OF_YEAR=278 -> -12219292800000 | lenient -12219292800000
+1582 YEAR=1582 DAY_OF_YEAR=288 -> -12218428800000 | lenient -12218428800000
+1582 YEAR=1582 WEEK_OF_YEAR=41 DAY_OF_WEEK=3 -> -12218947200000 | lenient -12218947200000
+1582 YEAR=1582 WEEK_OF_YEAR=42 DAY_OF_WEEK=3 -> -12218342400000 | lenient -12218342400000
+1582 YEAR=1582 MONTH=9 DAY_OF_MONTH=20 -> -12218860800000 | lenient -12218860800000
+1582 YEAR=1582 MONTH=9 DAY_OF_MONTH=31 -> -12217910400000 | lenient -12217910400000
+1582 YEAR=1582 MONTH=9 -> -12219638400000 | lenient -12219638400000
+1582 YEAR=1582 MONTH=9 DAY_OF_MONTH=1 -> -12219638400000 | lenient -12219638400000
+1582 YEAR=1582 MONTH=8 DAY_OF_MONTH=30 -> -12219724800000 | lenient -12219724800000
+1582 YEAR=1582 MONTH=10 DAY_OF_MONTH=1 -> -12217824000000 | lenient -12217824000000
+1582 YEAR=1581 MONTH=9 DAY_OF_MONTH=10 -> -12250396800000 | lenient -12250396800000
+1582 YEAR=1583 MONTH=9 DAY_OF_MONTH=10 -> -12188188800000 | lenient -12188188800000
+1582 YEAR=1582 MONTH=9 DAY_OF_MONTH=14 ERA=1 -> java.lang.IllegalArgumentException: the specified date doesn't exist | lenient -12218515200000
+1582 YEAR=1582 MONTH=9 DAY_OF_MONTH=10 ERA=0 -> -112035571200000 | lenient -112035571200000
+letter G: 0@1..3
+letter y: 1@1..5
+letter Y: 1@1..5
+letter M: 2@1..2
+letter L: 2@1..2
+letter w: 12@1..3
+letter W: 13@1..2
+letter D: 10@1..4
+letter d: 3@1..3
+letter F: 11@1..2
+letter E: 9@1..4
+letter u: 9@1..2
+letter a: 14@1..3
+letter H: 5@1..3
+letter k: 4@1..3
+letter K: 16@1..2
+letter h: 15@1..3
+letter m: 6@1..3
+letter s: 7@1..3
+letter S: 8@1..4
+letter z: 17@1..4
+letter Z: 17@1..6
+letter X: 17@1..2
+field -1: 0..0
+field 18: 0..0
+field 100: 0..0

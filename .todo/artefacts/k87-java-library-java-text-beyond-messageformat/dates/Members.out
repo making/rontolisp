@@ -1,0 +1,282 @@
+root eras [BCE, CE]
+root months [Jan, Feb, Mar, Apr, May, Jun, Jul, Aug, Sep, Oct, Nov, Dec, ]
+root shortMonths [Jan, Feb, Mar, Apr, May, Jun, Jul, Aug, Sep, Oct, Nov, Dec, ]
+root weekdays [, Sun, Mon, Tue, Wed, Thu, Fri, Sat]
+root shortWeekdays [, Sun, Mon, Tue, Wed, Thu, Fri, Sat]
+root amPm [AM, PM]
+root patternChars GyMdkHmsSEDFwWahKzZ
+root zoneStrings 613 rows of 7, first [UTC, GMT, UTC, GMT, UTC, GMT, UTC]
+root same as new true, hash same true, instances apart true
+root date 0 [y MMMM d, EEEE] [2024 Jul 14, Sun]
+root time 0 [HH:mm:ss zzzz] [12:30:45 GMT]
+root both 0 0 [y MMMM d, EEEE HH:mm:ss zzzz] [2024 Jul 14, Sun 12:30:45 GMT]
+root both 0 1 [y MMMM d, EEEE HH:mm:ss z] [2024 Jul 14, Sun 12:30:45 UTC]
+root both 0 2 [y MMMM d, EEEE HH:mm:ss] [2024 Jul 14, Sun 12:30:45]
+root both 0 3 [y MMMM d, EEEE HH:mm] [2024 Jul 14, Sun 12:30]
+root date 1 [y MMMM d] [2024 Jul 14]
+root time 1 [HH:mm:ss z] [12:30:45 UTC]
+root both 1 0 [y MMMM d HH:mm:ss zzzz] [2024 Jul 14 12:30:45 GMT]
+root both 1 1 [y MMMM d HH:mm:ss z] [2024 Jul 14 12:30:45 UTC]
+root both 1 2 [y MMMM d HH:mm:ss] [2024 Jul 14 12:30:45]
+root both 1 3 [y MMMM d HH:mm] [2024 Jul 14 12:30]
+root date 2 [y MMM d] [2024 Jul 14]
+root time 2 [HH:mm:ss] [12:30:45]
+root both 2 0 [y MMM d HH:mm:ss zzzz] [2024 Jul 14 12:30:45 GMT]
+root both 2 1 [y MMM d HH:mm:ss z] [2024 Jul 14 12:30:45 UTC]
+root both 2 2 [y MMM d HH:mm:ss] [2024 Jul 14 12:30:45]
+root both 2 3 [y MMM d HH:mm] [2024 Jul 14 12:30]
+root date 3 [y-MM-dd] [2024-07-14]
+root time 3 [HH:mm] [12:30]
+root both 3 0 [y-MM-dd HH:mm:ss zzzz] [2024-07-14 12:30:45 GMT]
+root both 3 1 [y-MM-dd HH:mm:ss z] [2024-07-14 12:30:45 UTC]
+root both 3 2 [y-MM-dd HH:mm:ss] [2024-07-14 12:30:45]
+root both 3 3 [y-MM-dd HH:mm] [2024-07-14 12:30]
+en eras [BC, AD]
+en months [January, February, March, April, May, June, July, August, September, October, November, December, ]
+en shortMonths [Jan, Feb, Mar, Apr, May, Jun, Jul, Aug, Sep, Oct, Nov, Dec, ]
+en weekdays [, Sunday, Monday, Tuesday, Wednesday, Thursday, Friday, Saturday]
+en shortWeekdays [, Sun, Mon, Tue, Wed, Thu, Fri, Sat]
+en amPm [AM, PM]
+en patternChars GyMdkHmsSEDFwWahKzZ
+en zoneStrings 632 rows of 7, first [America/Los_Angeles, Pacific Standard Time, PST, Pacific Daylight Time, PDT, Pacific Time, PT]
+en same as new true, hash same true, instances apart true
+en date 0 [EEEE, MMMM d, y] [Sunday, July 14, 2024]
+en time 0 [h:mm:ss a zzzz] [12:30:45 PM Coordinated Universal Time]
+en both 0 0 [EEEE, MMMM d, y, h:mm:ss a zzzz] [Sunday, July 14, 2024, 12:30:45 PM Coordinated Universal Time]
+en both 0 1 [EEEE, MMMM d, y, h:mm:ss a z] [Sunday, July 14, 2024, 12:30:45 PM UTC]
+en both 0 2 [EEEE, MMMM d, y, h:mm:ss a] [Sunday, July 14, 2024, 12:30:45 PM]
+en both 0 3 [EEEE, MMMM d, y, h:mm a] [Sunday, July 14, 2024, 12:30 PM]
+en date 1 [MMMM d, y] [July 14, 2024]
+en time 1 [h:mm:ss a z] [12:30:45 PM UTC]
+en both 1 0 [MMMM d, y, h:mm:ss a zzzz] [July 14, 2024, 12:30:45 PM Coordinated Universal Time]
+en both 1 1 [MMMM d, y, h:mm:ss a z] [July 14, 2024, 12:30:45 PM UTC]
+en both 1 2 [MMMM d, y, h:mm:ss a] [July 14, 2024, 12:30:45 PM]
+en both 1 3 [MMMM d, y, h:mm a] [July 14, 2024, 12:30 PM]
+en date 2 [MMM d, y] [Jul 14, 2024]
+en time 2 [h:mm:ss a] [12:30:45 PM]
+en both 2 0 [MMM d, y, h:mm:ss a zzzz] [Jul 14, 2024, 12:30:45 PM Coordinated Universal Time]
+en both 2 1 [MMM d, y, h:mm:ss a z] [Jul 14, 2024, 12:30:45 PM UTC]
+en both 2 2 [MMM d, y, h:mm:ss a] [Jul 14, 2024, 12:30:45 PM]
+en both 2 3 [MMM d, y, h:mm a] [Jul 14, 2024, 12:30 PM]
+en date 3 [M/d/yy] [7/14/24]
+en time 3 [h:mm a] [12:30 PM]
+en both 3 0 [M/d/yy, h:mm:ss a zzzz] [7/14/24, 12:30:45 PM Coordinated Universal Time]
+en both 3 1 [M/d/yy, h:mm:ss a z] [7/14/24, 12:30:45 PM UTC]
+en both 3 2 [M/d/yy, h:mm:ss a] [7/14/24, 12:30:45 PM]
+en both 3 3 [M/d/yy, h:mm a] [7/14/24, 12:30 PM]
+en_US eras [BC, AD]
+en_US months [January, February, March, April, May, June, July, August, September, October, November, December, ]
+en_US shortMonths [Jan, Feb, Mar, Apr, May, Jun, Jul, Aug, Sep, Oct, Nov, Dec, ]
+en_US weekdays [, Sunday, Monday, Tuesday, Wednesday, Thursday, Friday, Saturday]
+en_US shortWeekdays [, Sun, Mon, Tue, Wed, Thu, Fri, Sat]
+en_US amPm [AM, PM]
+en_US patternChars GyMdkHmsSEDFwWahKzZ
+en_US zoneStrings 632 rows of 7, first [America/Los_Angeles, Pacific Standard Time, PST, Pacific Daylight Time, PDT, Pacific Time, PT]
+en_US same as new true, hash same true, instances apart true
+en_US date 0 [EEEE, MMMM d, y] [Sunday, July 14, 2024]
+en_US time 0 [h:mm:ss a zzzz] [12:30:45 PM Coordinated Universal Time]
+en_US both 0 0 [EEEE, MMMM d, y, h:mm:ss a zzzz] [Sunday, July 14, 2024, 12:30:45 PM Coordinated Universal Time]
+en_US both 0 1 [EEEE, MMMM d, y, h:mm:ss a z] [Sunday, July 14, 2024, 12:30:45 PM UTC]
+en_US both 0 2 [EEEE, MMMM d, y, h:mm:ss a] [Sunday, July 14, 2024, 12:30:45 PM]
+en_US both 0 3 [EEEE, MMMM d, y, h:mm a] [Sunday, July 14, 2024, 12:30 PM]
+en_US date 1 [MMMM d, y] [July 14, 2024]
+en_US time 1 [h:mm:ss a z] [12:30:45 PM UTC]
+en_US both 1 0 [MMMM d, y, h:mm:ss a zzzz] [July 14, 2024, 12:30:45 PM Coordinated Universal Time]
+en_US both 1 1 [MMMM d, y, h:mm:ss a z] [July 14, 2024, 12:30:45 PM UTC]
+en_US both 1 2 [MMMM d, y, h:mm:ss a] [July 14, 2024, 12:30:45 PM]
+en_US both 1 3 [MMMM d, y, h:mm a] [July 14, 2024, 12:30 PM]
+en_US date 2 [MMM d, y] [Jul 14, 2024]
+en_US time 2 [h:mm:ss a] [12:30:45 PM]
+en_US both 2 0 [MMM d, y, h:mm:ss a zzzz] [Jul 14, 2024, 12:30:45 PM Coordinated Universal Time]
+en_US both 2 1 [MMM d, y, h:mm:ss a z] [Jul 14, 2024, 12:30:45 PM UTC]
+en_US both 2 2 [MMM d, y, h:mm:ss a] [Jul 14, 2024, 12:30:45 PM]
+en_US both 2 3 [MMM d, y, h:mm a] [Jul 14, 2024, 12:30 PM]
+en_US date 3 [M/d/yy] [7/14/24]
+en_US time 3 [h:mm a] [12:30 PM]
+en_US both 3 0 [M/d/yy, h:mm:ss a zzzz] [7/14/24, 12:30:45 PM Coordinated Universal Time]
+en_US both 3 1 [M/d/yy, h:mm:ss a z] [7/14/24, 12:30:45 PM UTC]
+en_US both 3 2 [M/d/yy, h:mm:ss a] [7/14/24, 12:30:45 PM]
+en_US both 3 3 [M/d/yy, h:mm a] [7/14/24, 12:30 PM]
+en_GB eras [BC, AD]
+en_GB months [January, February, March, April, May, June, July, August, September, October, November, December, ]
+en_GB shortMonths [Jan, Feb, Mar, Apr, May, Jun, Jul, Aug, Sept, Oct, Nov, Dec, ]
+en_GB weekdays [, Sunday, Monday, Tuesday, Wednesday, Thursday, Friday, Saturday]
+en_GB shortWeekdays [, Sun, Mon, Tue, Wed, Thu, Fri, Sat]
+en_GB amPm [am, pm]
+en_GB patternChars GyMdkHmsSEDFwWahKzZ
+en_GB zoneStrings 632 rows of 7, first [Europe/Paris, Central European Standard Time, CET, Central European Summer Time, CEST, Central European Time, CET]
+en_GB same as new true, hash same true, instances apart true
+en_GB date 0 [EEEE, d MMMM y] [Sunday, 14 July 2024]
+en_GB time 0 [HH:mm:ss zzzz] [12:30:45 Coordinated Universal Time]
+en_GB both 0 0 [EEEE, d MMMM y, HH:mm:ss zzzz] [Sunday, 14 July 2024, 12:30:45 Coordinated Universal Time]
+en_GB both 0 1 [EEEE, d MMMM y, HH:mm:ss z] [Sunday, 14 July 2024, 12:30:45 UTC]
+en_GB both 0 2 [EEEE, d MMMM y, HH:mm:ss] [Sunday, 14 July 2024, 12:30:45]
+en_GB both 0 3 [EEEE, d MMMM y, HH:mm] [Sunday, 14 July 2024, 12:30]
+en_GB date 1 [d MMMM y] [14 July 2024]
+en_GB time 1 [HH:mm:ss z] [12:30:45 UTC]
+en_GB both 1 0 [d MMMM y, HH:mm:ss zzzz] [14 July 2024, 12:30:45 Coordinated Universal Time]
+en_GB both 1 1 [d MMMM y, HH:mm:ss z] [14 July 2024, 12:30:45 UTC]
+en_GB both 1 2 [d MMMM y, HH:mm:ss] [14 July 2024, 12:30:45]
+en_GB both 1 3 [d MMMM y, HH:mm] [14 July 2024, 12:30]
+en_GB date 2 [d MMM y] [14 Jul 2024]
+en_GB time 2 [HH:mm:ss] [12:30:45]
+en_GB both 2 0 [d MMM y, HH:mm:ss zzzz] [14 Jul 2024, 12:30:45 Coordinated Universal Time]
+en_GB both 2 1 [d MMM y, HH:mm:ss z] [14 Jul 2024, 12:30:45 UTC]
+en_GB both 2 2 [d MMM y, HH:mm:ss] [14 Jul 2024, 12:30:45]
+en_GB both 2 3 [d MMM y, HH:mm] [14 Jul 2024, 12:30]
+en_GB date 3 [dd/MM/y] [14/07/2024]
+en_GB time 3 [HH:mm] [12:30]
+en_GB both 3 0 [dd/MM/y, HH:mm:ss zzzz] [14/07/2024, 12:30:45 Coordinated Universal Time]
+en_GB both 3 1 [dd/MM/y, HH:mm:ss z] [14/07/2024, 12:30:45 UTC]
+en_GB both 3 2 [dd/MM/y, HH:mm:ss] [14/07/2024, 12:30:45]
+en_GB both 3 3 [dd/MM/y, HH:mm] [14/07/2024, 12:30]
+en_CA eras [BC, AD]
+en_CA months [January, February, March, April, May, June, July, August, September, October, November, December, ]
+en_CA shortMonths [Jan, Feb, Mar, Apr, May, Jun, Jul, Aug, Sep, Oct, Nov, Dec, ]
+en_CA weekdays [, Sunday, Monday, Tuesday, Wednesday, Thursday, Friday, Saturday]
+en_CA shortWeekdays [, Sun, Mon, Tue, Wed, Thu, Fri, Sat]
+en_CA amPm [a.m., p.m.]
+en_CA patternChars GyMdkHmsSEDFwWahKzZ
+en_CA zoneStrings 632 rows of 7, first [America/Chicago, Central Standard Time, CST, Central Daylight Saving Time, CDT, Central Time, CT]
+en_CA same as new true, hash same true, instances apart true
+en_CA date 0 [EEEE, MMMM d, y] [Sunday, July 14, 2024]
+en_CA time 0 [h:mm:ss a zzzz] [12:30:45 p.m. Coordinated Universal Time]
+en_CA both 0 0 [EEEE, MMMM d, y, h:mm:ss a zzzz] [Sunday, July 14, 2024, 12:30:45 p.m. Coordinated Universal Time]
+en_CA both 0 1 [EEEE, MMMM d, y, h:mm:ss a z] [Sunday, July 14, 2024, 12:30:45 p.m. UTC]
+en_CA both 0 2 [EEEE, MMMM d, y, h:mm:ss a] [Sunday, July 14, 2024, 12:30:45 p.m.]
+en_CA both 0 3 [EEEE, MMMM d, y, h:mm a] [Sunday, July 14, 2024, 12:30 p.m.]
+en_CA date 1 [MMMM d, y] [July 14, 2024]
+en_CA time 1 [h:mm:ss a z] [12:30:45 p.m. UTC]
+en_CA both 1 0 [MMMM d, y, h:mm:ss a zzzz] [July 14, 2024, 12:30:45 p.m. Coordinated Universal Time]
+en_CA both 1 1 [MMMM d, y, h:mm:ss a z] [July 14, 2024, 12:30:45 p.m. UTC]
+en_CA both 1 2 [MMMM d, y, h:mm:ss a] [July 14, 2024, 12:30:45 p.m.]
+en_CA both 1 3 [MMMM d, y, h:mm a] [July 14, 2024, 12:30 p.m.]
+en_CA date 2 [MMM d, y] [Jul 14, 2024]
+en_CA time 2 [h:mm:ss a] [12:30:45 p.m.]
+en_CA both 2 0 [MMM d, y, h:mm:ss a zzzz] [Jul 14, 2024, 12:30:45 p.m. Coordinated Universal Time]
+en_CA both 2 1 [MMM d, y, h:mm:ss a z] [Jul 14, 2024, 12:30:45 p.m. UTC]
+en_CA both 2 2 [MMM d, y, h:mm:ss a] [Jul 14, 2024, 12:30:45 p.m.]
+en_CA both 2 3 [MMM d, y, h:mm a] [Jul 14, 2024, 12:30 p.m.]
+en_CA date 3 [y-MM-dd] [2024-07-14]
+en_CA time 3 [h:mm a] [12:30 p.m.]
+en_CA both 3 0 [y-MM-dd, h:mm:ss a zzzz] [2024-07-14, 12:30:45 p.m. Coordinated Universal Time]
+en_CA both 3 1 [y-MM-dd, h:mm:ss a z] [2024-07-14, 12:30:45 p.m. UTC]
+en_CA both 3 2 [y-MM-dd, h:mm:ss a] [2024-07-14, 12:30:45 p.m.]
+en_CA both 3 3 [y-MM-dd, h:mm a] [2024-07-14, 12:30 p.m.]
+getInstance: M/d/yy, h:mm a
+getDateInstance(): MMM d, y
+getTimeInstance(): h:mm:ss a
+getDateTimeInstance(): MMM d, y, h:mm:ss a
+getDateInstance(2): MMM d, y
+getTimeInstance(3): h:mm a
+getDateTimeInstance(0, 3): EEEE, MMMM d, y, h:mm a
+new SimpleDateFormat(): M/d/yy, h:mm a
+class: java.text.SimpleDateFormat
+getDateInstance(-1): java.lang.IllegalArgumentException: Illegal date style -1
+getTimeInstance(-1): java.lang.IllegalArgumentException: Illegal time style -1
+getDateTimeInstance(-1, 0): java.lang.IllegalArgumentException: Illegal date style -1
+getDateTimeInstance(0, -1): java.lang.IllegalArgumentException: Illegal time style -1
+getDateInstance(4): java.lang.IllegalArgumentException: Illegal date style 4
+getTimeInstance(4): java.lang.IllegalArgumentException: Illegal time style 4
+getDateTimeInstance(4, 0): java.lang.IllegalArgumentException: Illegal date style 4
+getDateTimeInstance(0, 4): java.lang.IllegalArgumentException: Illegal time style 4
+getDateInstance(5): java.lang.IllegalArgumentException: Illegal date style 5
+getTimeInstance(5): java.lang.IllegalArgumentException: Illegal time style 5
+getDateTimeInstance(5, 0): java.lang.IllegalArgumentException: Illegal date style 5
+getDateTimeInstance(0, 5): java.lang.IllegalArgumentException: Illegal time style 5
+getDateInstance(100): java.lang.IllegalArgumentException: Illegal date style 100
+getTimeInstance(100): java.lang.IllegalArgumentException: Illegal time style 100
+getDateTimeInstance(100, 0): java.lang.IllegalArgumentException: Illegal date style 100
+getDateTimeInstance(0, 100): java.lang.IllegalArgumentException: Illegal time style 100
+getDateInstance(0, null): java.lang.NullPointerException: Cannot invoke "Object.hashCode()" because "key" is null
+available locales: true
+available symbols: true
+calendar: java.util.GregorianCalendar lenient true week 1/1
+calendar of UK: 2/4
+number format: java.text.DecimalFormat [###0] grouping false integer true digits 1..2147483647 fraction 0..0
+number format the same each time: true
+lenient: true
+zone is the default's: true
+symbols: true apart true
+century start within a day of 80 years ago: true
+toString is Object's: false
+hash is the pattern's: true
+hash of a DateFormat factory's: true
+equal to one made the same: true
+equal to its copy: true true java.text.SimpleDateFormat
+another pattern: false
+of ENGLISH: false
+of UK: false
+of CANADA: false
+of ROOT: false
+ENGLISH and ROOT: false
+symbols of US and ENGLISH: true
+symbols of US and CANADA: false
+symbols of US and UK: false
+symbols of ROOT and ENGLISH: false
+number formats of US and ENGLISH: false
+number formats of US and UK: false
+number formats of US and ROOT: false
+another zone: false
+not lenient: false
+another century: true true 0
+after writing a date: true
+other symbols: false 12 am
+equal to null and a text: false false
+a DateFormat factory's equal: true
+a copy's calendar and symbols apart: true true
+months got are a copy: January
+halves set are a copy: x
+a format's symbols are a copy: 12 y July
+the symbols got are a copy: 12 y July
+symbols set: after 2024 m7 s7 w1 d1 PM July Jul
+symbols set read: null @0/23
+short arrays: java.lang.ArrayIndexOutOfBoundsException: Index 6 out of bounds for length 1
+no halves: java.lang.ArrayIndexOutOfBoundsException: Index 1 out of bounds for length 0
+no eras: []
+setLocalPatternChars: abc
+localized pattern: yyyy/MM/dd yyyy/MM/dd
+new SimpleDateFormat(null): java.lang.NullPointerException: null
+new SimpleDateFormat(p, (Locale) null): java.lang.NullPointerException: null
+new SimpleDateFormat(p, (DateFormatSymbols) null): java.lang.NullPointerException: null
+applyPattern(null): java.lang.NullPointerException: Cannot invoke "String.length()" because "pattern" is null
+setDateFormatSymbols(null): java.lang.NullPointerException: Cannot invoke "java.text.DateFormatSymbols.clone()" because "newFormatSymbols" is null
+set2DigitYearStart(null): java.lang.NullPointerException: Cannot invoke "java.util.Date.getTime()" because "startDate" is null
+format((Date) null): java.lang.NullPointerException: date must not be null
+format((Object) null): java.lang.IllegalArgumentException: Cannot format given Object as a Date
+format(text): java.lang.IllegalArgumentException: Cannot format given Object as a Date
+format(Long): 2024-07-14 12:30:45.678 2017-07-14 02:40:00.000 2024-07-14 12:30:45.678
+getDateFormatSymbols of symbols(null): java.lang.NullPointerException: Cannot invoke "Object.hashCode()" because "key" is null
+getInstance(null): java.lang.NullPointerException: Cannot invoke "Object.hashCode()" because "key" is null
+setEras(null): java.lang.NullPointerException: Cannot read the array length because "newEras" is null
+setMonths(null): java.lang.NullPointerException: Cannot read the array length because "newMonths" is null
+text [AD 2024-07-14 Sun 12:30:45.678 PM 12 12 00 196 2 29 3 UTC +0000]
+field 0: 0..2
+field 1: 3..7
+field 2: 8..10
+field 3: 11..13
+field 4: 37..39
+field 5: 18..20
+field 6: 21..23
+field 7: 24..26
+field 8: 27..30
+field 9: 14..17
+field 10: 43..46
+field 11: 47..48
+field 12: 49..51
+field 13: 52..53
+field 14: 31..33
+field 15: 34..36
+field 16: 40..42
+field 17: 54..57
+twice 1: [ab2024 24 07 Jul] 2..6
+twice 2: [ab2024 24 07 Jul] 10..12
+twice 0: [ab2024 24 07 Jul] 0..0
+attribute java.text.DateFormat$Field(year) (1): 3..7
+attribute java.text.DateFormat$Field(month) (2): 8..10
+attribute java.text.DateFormat$Field(time zone) (-1): 54..57
+attribute java.text.DateFormat$Field(hour) (10): 40..42
+attribute java.text.DateFormat$Field(hour of day) (11): 18..20
+attribute java.text.DateFormat$Field(am pm) (9): 31..33
+format(date, null, pos): java.lang.NullPointerException: Cannot invoke "java.lang.StringBuffer.length()" because "this.sb" is null
+format(date, buffer, null): java.lang.NullPointerException: Cannot assign field "endIndex" because "pos" is null
