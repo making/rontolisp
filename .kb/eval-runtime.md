@@ -143,7 +143,8 @@ signalling). ci-spec `eval-and-compile-run-the-macros-of-the-program`.
   package to exist where the quoted name is resolved, and `requalifyShadowedClNames` spells the generated names for the
   package the program ends in. Everything else of the table stays at the head.
 - **Selection** (`EvalReferences.macroRows`): a macro whose name the program's own quoted data spells (alone or at a list's
-  head: ``(eval (list 'm 1))``, ``(eval `(m ,x))``, `(mapcar #'eval '((m 1)))`), every macro defined outside a spliced system when
+  head: ``(eval (list 'm 1))``, ``(eval `(m ,x))``, `(mapcar #'eval '((m 1)))`; read in the package its form stands in, so a
+  bare `m` under `(in-package :app)` is `APP::M`, `quotedNames`), every macro defined outside a spliced system when
   the forms are read at run time (`readForms`), and, to a fixpoint, those the selected rows spell; what a row quotes
   selects built-in rows as any quoted data does. A spliced library's quoted names select nothing: a library macro its own
   `eval` builds is not carried. **Trap: the `macro-function` table the macro pass appends quotes every macro's name**

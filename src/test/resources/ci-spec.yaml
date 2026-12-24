@@ -41471,6 +41471,11 @@ standalone:
       (print (eval '(multiple-value-list (values 1 2))))
       (print (eval '(case 1 (1 'one))))
       (print (eval '(prog1 1 2)))
+      ;; A macro of the program, spelled bare in the package it is of.
+      (defpackage :em-pkg (:use :cl))
+      (in-package :em-pkg)
+      (defmacro em-m (x) `(list :m ,x))
+      (print (eval (list 'em-m 1)))
     stdout: |
       1
       2
@@ -41483,6 +41488,7 @@ standalone:
       (1 2)
       ONE
       1
+      (:M 1)
   - name: eval-reaches-what-a-macro-expands-to
     source: |
       ;; Standalone: what the rows here reach beyond themselves comes along by name.
