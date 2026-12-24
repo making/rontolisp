@@ -25,13 +25,13 @@
 ;;; stream included. See the same comment in sockets.lisp.
 (defun rontolisp::%io-read-line (&optional s)
   (let* ((designator (or s *standard-input*)) (in (%stream-target designator)))
-    (if (integerp in)
+    (if (rontolisp::%stream-handle-p in)
         (rontolisp::%read-line-raw designator)
         (rontolisp::%future-force (rontolisp::%read-line-future in)))))
 
 (defun rontolisp::%io-read-char (&optional s)
   (let* ((designator (or s *standard-input*)) (in (%stream-target designator)))
-    (if (integerp in)
+    (if (rontolisp::%stream-handle-p in)
         (rontolisp::%read-char-raw designator)
         (rontolisp::%future-force (rontolisp::%read-char-future in)))))
 
@@ -92,7 +92,7 @@
 
 (defun rontolisp::%io-read-char-eof (s eof-error-p &optional eof-value)
   (let* ((designator (or s *standard-input*)) (in (%stream-target designator)))
-    (if (integerp in)
+    (if (rontolisp::%stream-handle-p in)
         (rontolisp::%read-char-raw designator eof-error-p eof-value)
         (rontolisp::%future-force
          (rontolisp::%read-char-eof-future in eof-error-p eof-value)))))
@@ -104,7 +104,7 @@
 
 (defun rontolisp::%io-read-line-eof (s eof-error-p &optional eof-value)
   (let* ((designator (or s *standard-input*)) (in (%stream-target designator)))
-    (if (integerp in)
+    (if (rontolisp::%stream-handle-p in)
         (rontolisp::%read-line-raw designator eof-error-p eof-value)
         (rontolisp::%future-force
          (rontolisp::%read-line-eof-future in eof-error-p eof-value)))))
@@ -160,11 +160,11 @@
 
 ;; :end stays nil for the native built-in: it takes nil as "the whole buffer",
 ;; and a rank-2 packed float array has no length (.kb/binary-sequence-io.md).
-(defun rontolisp::%io-read-sequence (seq s &optional start end)
-  (rontolisp::%read-sequence-raw seq s :start (if start start 0) :end end))
+(defun rontolisp::%io-read-sequence (seq s start end)
+  (rontolisp::%read-sequence-raw seq s :start start :end end))
 
-(defun rontolisp::%read-sequence-future (seq s &optional start end)
-  (rontolisp::%read-sequence-raw seq s :start (if start start 0) :end end))
+(defun rontolisp::%read-sequence-future (seq s start end)
+  (rontolisp::%read-sequence-raw seq s :start start :end end))
 
-(defun rontolisp::%io-write-sequence (seq s &optional start end)
-  (rontolisp::%write-sequence-raw seq s :start (if start start 0) :end end))
+(defun rontolisp::%io-write-sequence (seq s start end)
+  (rontolisp::%write-sequence-raw seq s :start start :end end))

@@ -748,6 +748,23 @@ GENERATED from `PackageRegistry`). A literal
 **Re-evaluate when** a program is measured to care: fold the LITERAL case in `LispMacroExpander`,
 never per backend.
 
+**The two name lists are TEXT, not symbols** (`LispPreludeLibrary.nameTable`, asked by
+`%operator-named-p`): a quoted symbol is a mention of the operator to every scan of the program
+(`SymbolCensus`), so a list of symbols armed what its 120 operators need wherever a computed name is
+asked about -- the package walks with every package's symbols, the pretty printer, `catch`'s tags and
+landing pads, `with-package-iterator`. A symbol is its spelling, so the test is a search of its printed
+name between two spaces (a name holding a space prints between bars). **Rule: data of the
+implementation's own never spells an operator as a symbol.**
+- 2026-12-25, raw / `gzip -9`: the Workers hello-clack 490,814 / 221,021 -> 464,221 / 200,140,
+  hello-tiny-routes 510,357 / 230,425 -> 482,869 / 208,712, httpbin-clack 498,259 / 224,126 ->
+  471,246 / 203,372, hello-ningle 1,012,949 / 424,745 -> 1,010,655 / 423,741; a program of one
+  computed `fboundp` at the default level 307,921 / 106,016 -> 45,988 / 34,269 (JVM classes 603,123 ->
+  545,309). The 33 ci-spec cases carrying a list at the size level: 5-67 KB smaller each.
+- A vector of the symbols is 1.8 KB more on hello-clack. A `SymbolCensus` blind to
+  `%unspelled-quote` data was rejected: some fifty lowerings spell a name that way for a gate to see.
+- Pinned by `WasmLispCompilerTest#aComputedFindPackageSiteDoesNotCarryItsOwnCopyOfThePackageTable`,
+  `LibraryDefunPrunerTest#aSynthesizedCallEntryIsRootedByTheLiveFormsOnly`.
+
 **The interpreter answers `macro-function` natively; the compile paths answer a name test.** The
 interpreter's value is the REAL expander (`macroCallForm` re-heads the form), or what a
 `(setf macro-function)` stored. Compiled, it answers `#'%macro-expander-stub`: non-nil, signals when
@@ -795,9 +812,8 @@ class). typo keys a hash table by it (`ensure-fdefinition`).
 - **Gate** (`OperatorFunctions.reached`: a computed operand of `fboundp`/`symbol-function`/
   `fdefinition`, one of them or `compile` as a value, a helper call). Every example program that
   gains it evaluates data, so narrowing the table to names data spells would still leave it whole.
-  Cost: `net/hello-clack` +0.4%; a 2-line computed-`fboundp` program +70 KB class / +40 KB module
-  (the `macro-function` table). **Re-evaluate when** a program with no data evaluator is measured to
-  care -- then narrow, keeping `macro-function` the one table.
+  **Re-evaluate when** a program with no data evaluator is measured to care -- then narrow, keeping
+  `macro-function` the one table.
 - Residual: a `defun` after a `defmacro` of the same name leaves the macro on all four (SBCL replaces
   it).
 - Pinned by ci-spec `macro-function-and-special-operator-p` (SBCL agrees).

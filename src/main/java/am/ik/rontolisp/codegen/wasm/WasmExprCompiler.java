@@ -275,6 +275,9 @@ final class WasmExprCompiler {
 
 	static void compileSymbolRef(LispSymbol sym, WasmLispCompiler.Ctx ctx) {
 		String name = sym.name();
+		if (ctx.isLexical(name)) {
+			ctx.designatorFlow.reads(name, ctx);
+		}
 		if (LispNames.MV_SPILL.equals(name) && !ctx.globalIndices.containsKey(name)) {
 			// A module without the spill global publishes nothing, so an expansion's
 			// read of the channel answers nil (.kb/multiple-values.md).
@@ -837,6 +840,11 @@ final class WasmExprCompiler {
 						case LispNames.OPEN_STREAM_P_RAW_INTERNAL -> compileOpenStreamP(cons, ctx);
 						default -> compileClose(cons, ctx);
 					}
+					return;
+				}
+				if (LispNames.STREAM_HANDLE_P_INTERNAL.equals(qn.member())) {
+					WasmConditionCompiler.compile(cons, ctx, false);
+					WasmEmitHelper.emitBoolFromI32(ctx);
 					return;
 				}
 				if (LispNames.STR_BYTE_LENGTH_INTERNAL.equals(qn.member())

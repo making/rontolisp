@@ -302,6 +302,11 @@ final class WasmLetCompiler {
 		}
 		Map<String, WasmIntFusionCompiler.RawLocal> rawRegistrations = new HashMap<>();
 		Map<String, Integer> f64Registrations = new HashMap<>();
+		for (String name : LetBoundDesignators.onlyCalledLambdas(bindings, bodyExprs)) {
+			if (letVarNames.contains(name)) {
+				ctx.designatorFlow.isOnlyCalled(name, ctx);
+			}
+		}
 
 		// Each dynamic (special) binding established here: {globalIndex, saveSlot}.
 		// Restored
@@ -397,7 +402,7 @@ final class WasmLetCompiler {
 					WasmIntFusionCompiler.RawLocal raw = WasmIntFusionCompiler.RawLocal.dual(ctx.allocI64Temp(),
 							ctx.allocTemp());
 					WasmIntFusionCompiler.compileRawStore(pairList.get(1), ctx, raw);
-					ctx.designatorFlow.gives(name, pairList.get(1), ctx);
+					ctx.designatorFlow.binds(name, pairList.get(1), ctx);
 					rawRegistrations.put(name, raw);
 					continue;
 				}
@@ -826,13 +831,13 @@ final class WasmLetCompiler {
 
 	/**
 	 * Collects every name a form of the tree assigns as a variable
-	 * ({@link am.ik.rontolisp.compiler.AssignedVariables#collect}) -- conservatively
+	 * ({@link am.ik.rontolisp.macro.AssignedVariables#collect}) -- conservatively
 	 * including quoted data. Used to refuse what holds of a name only while the body
 	 * never reassigns it: a local function's registration, a binding's initializer pin,
 	 * an unpacked array.
 	 */
 	static void collectAssignedNames(LispVal form, Set<String> out) {
-		am.ik.rontolisp.compiler.AssignedVariables.collect(form, out);
+		am.ik.rontolisp.macro.AssignedVariables.collect(form, out);
 	}
 
 	/**

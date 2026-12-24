@@ -1,0 +1,6 @@
+a text's character for a pattern's space: a0 1680 2000 2001 2002 2003 2004 2005 2006 2007 2008 2009 200a 202f 205f 3000
+a pattern's character for a text's space: a0 1680 2000 2001 2002 2003 2004 2005 2006 2007 2008 2009 200a 202f 205f 3000
+skipped before a number: 9 20 221e
+read as a digit: 371 characters, the first 30 31 32 33 34 35 36 37 38 39 660 661 662 663 664 665 666 667 668 669 6f0 6f1 6f2 6f3 6f4 6f5 6f6 6f7 6f8 6f9
+as Character.digit(c, 10) >= 0 and Character.isDigit say: 63487 of 63488
+the space separators: 20 a0 1680 2000 2001 2002 2003 2004 2005 2006 2007 2008 2009 200a 202f 205f 3000

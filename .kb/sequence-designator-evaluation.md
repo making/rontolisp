@@ -54,9 +54,14 @@ call's order.** Pinned by ci-spec `argument-evaluation-order-left-to-right` (fou
   reduced call** (`leftmostKeywords`), so no expansion meets a repeated keyword; a walk that lets a
   later pair overwrite an earlier one is right only behind it. The other askers:
   `BuiltinCallArity.wrongCountSignal` (`make-array`, `make-hash-table`, `load`, whose tails the
-  compilers read), `OpenModes`, the Gray rewrite's bounds, and the expansions with a check of their
-  own (`adjust-array`, `write-to-string`, `with-open-file`). `pushnew` must not ask: its place is no
-  value to bind.
+  compilers read), `OpenModes`, the bounds of the Gray and the socket rewrite (below), and the expansions
+  with a check of their own (`adjust-array`, `write-to-string`, `with-open-file`). `pushnew` must not ask:
+  its place is no value to bind.
+- **A rewrite that hands the bounds on by position** (`GrayStreamsLibrary.rewriteCall`,
+  `WasmSocketsRewrite` on the component) **asks `boundsInCallOrder` first and passes 0 for an unspelled
+  `:start`**: nil there is the program's, a type-error, which `%io-read-sequence` took for 0. A program
+  naming a socket and no Gray stream reaches the second alone; the corpus names both, so
+  `WasmLispCompilerIntegrationTest#componentTcpSequenceOpsReachTheSocketDispatch` pins it.
 - **A macro's spec drops the later form unevaluated** (`leftmostOptions`: `with-input-from-string`,
   `with-output-to-string`, `uiop:with-temporary-file`, `uiop:with-enough-pathname`), as SBCL's do;
   `with-open-file`'s options are `open`'s arguments and run.

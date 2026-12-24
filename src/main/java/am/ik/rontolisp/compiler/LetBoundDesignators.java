@@ -17,6 +17,7 @@ import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.SourceProvenance;
+import am.ik.rontolisp.SpecialDeclarations;
 
 /**
  * The backend-shared rewrite that keeps a designator BOUND to a temp from becoming a
@@ -46,6 +47,10 @@ import am.ik.rontolisp.SourceProvenance;
  * inner binding, a {@code setq}, a use as a plain value, a {@code (funcall f ...)} shaped
  * LIST that is a datum rather than a call -- shows up as an occurrence with no
  * certification and keeps the binding exactly as it was.
+ *
+ * <p>
+ * The same count says which bindings hold a {@code lambda} that is only called
+ * ({@link #onlyCalledLambdas}).
  */
 public final class LetBoundDesignators {
 
@@ -140,6 +145,70 @@ public final class LetBoundDesignators {
 	}
 
 	/**
+	 * The variables of a {@code let} that hold a {@code lambda} its body does nothing
+	 * with but call: bound to one, or assigned one by a statement of the body, how
+	 * {@code labels} defines its functions. The count is {@link #propagate}'s, with the
+	 * operator of a {@code funcall} and the target of such a statement certified.
+	 * @param bindings the binding list
+	 * @param body the body forms
+	 * @return the variables' names
+	 */
+	public static Set<String> onlyCalledLambdas(LispVal bindings, List<LispVal> body) {
+		if (!(bindings instanceof LispCons cons)) {
+			return Set.of();
+		}
+		Set<String> found = new LinkedHashSet<>();
+		for (LispVal binding : cons.toList()) {
+			String name = bindingName(binding);
+			if (name == null) {
+				continue;
+			}
+			int others = -lambdaAssignments(body, name);
+			if (others == 0 && !(binding instanceof LispCons pair && pair.cdr() instanceof LispCons init
+					&& isLambda(init.car()))) {
+				continue;
+			}
+			for (LispVal form : body) {
+				// a declaration of the variable reads nothing
+				if (!SpecialDeclarations.isDeclaration(form)) {
+					others += occurrences(form, name) - designatorUses(form, name, true);
+				}
+			}
+			if (others == 0) {
+				found.add(name);
+			}
+		}
+		return found;
+	}
+
+	/**
+	 * How many statements of a body assign a variable a {@code lambda}. The last form is
+	 * none: its value is the body's.
+	 */
+	private static int lambdaAssignments(List<LispVal> body, String name) {
+		int found = 0;
+		for (int i = 0; i < body.size() - 1; i++) {
+			if (body.get(i) instanceof LispCons cons && cons.car() instanceof LispSymbol head
+					&& LispNames.SETQ.equals(head.name()) && cons.isProperList()) {
+				List<LispVal> parts = cons.toList();
+				if (parts.size() == 3 && parts.get(1) instanceof LispSymbol target && name.equals(target.name())
+						&& isLambda(parts.get(2))) {
+					found++;
+				}
+			}
+		}
+		return found;
+	}
+
+	private static boolean isLambda(LispVal form) {
+		if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol head)) {
+			return false;
+		}
+		return LispNames.LAMBDA.equals(head.name()) || LispNames.FUNCTION.equals(head.name())
+				&& cons.cdr() instanceof LispCons rest && rest.car() instanceof LispCons && isLambda(rest.car());
+	}
+
+	/**
 	 * Whether every occurrence of {@code name} in {@code body} is a certified
 	 * function-designator position, and there is at least one.
 	 */
@@ -148,7 +217,7 @@ public final class LetBoundDesignators {
 		int certified = 0;
 		for (LispVal form : body) {
 			occurrences += occurrences(form, name);
-			certified += designatorUses(form, name);
+			certified += designatorUses(form, name, false);
 		}
 		return certified > 0 && certified == occurrences;
 	}
@@ -170,18 +239,19 @@ public final class LetBoundDesignators {
 
 	/**
 	 * The occurrences of {@code name} this pass certifies as an evaluated
-	 * function-designator argument. Descending into a position that turns out not to be
-	 * evaluated is harmless -- the occurrence is simply not certified and the count check
-	 * refuses the binding -- so only the heads that carry DATA need to be opaque.
+	 * function-designator argument, a {@code funcall}'s alone with {@code called}.
+	 * Descending into a position that turns out not to be evaluated is harmless -- the
+	 * occurrence is simply not certified and the count check refuses the binding -- so
+	 * only the heads that carry DATA need to be opaque.
 	 */
-	private static int designatorUses(LispVal form, String name) {
+	private static int designatorUses(LispVal form, String name, boolean called) {
 		if (!(form instanceof LispCons cons) || !cons.isProperList()) {
 			return 0;
 		}
 		List<LispVal> parts = cons.toList();
 		if (!(parts.get(0) instanceof LispSymbol head)) {
 			// ((lambda (x) ...) 1): the head is a form, evaluated like every element.
-			return sumUses(parts, 0, name);
+			return sumUses(parts, 0, name, called);
 		}
 		return switch (head.name()) {
 			// Data lives under these: a (funcall f ...) shaped list inside one is a
@@ -191,36 +261,37 @@ public final class LetBoundDesignators {
 				0;
 			// The parameter list is not read, and a parameter of this name SHADOWS the
 			// binding -- which the occurrence count then refuses.
-			case LispNames.LAMBDA -> sumUses(parts, 2, name);
-			case LispNames.DEFUN -> sumUses(parts, 3, name);
+			case LispNames.LAMBDA -> sumUses(parts, 2, name, called);
+			case LispNames.DEFUN -> sumUses(parts, 3, name, called);
 			case LispNames.CASE, LispNames.ECASE, LispNames.CCASE, LispNames.TYPECASE, LispNames.ETYPECASE,
 					LispNames.CTYPECASE ->
-				caseUses(parts, name);
+				caseUses(parts, name, called);
 			default -> {
-				int slot = designatorSlot(head.name(), parts.size());
+				int slot = called && !LispNames.FUNCALL.equals(head.name()) ? -1
+						: designatorSlot(head.name(), parts.size());
 				boolean designator = slot > 0 && parts.get(slot) instanceof LispSymbol arg && name.equals(arg.name());
 				// From 1: a symbol in head position is a Lisp-2 FUNCTION name, never a
 				// read of the variable.
-				yield (designator ? 1 : 0) + sumUses(parts, 1, name);
+				yield (designator ? 1 : 0) + sumUses(parts, 1, name, called);
 			}
 		};
 	}
 
 	/** {@code (case keyform (keys body...) ...)}: the keys of each clause are data. */
-	private static int caseUses(List<LispVal> parts, String name) {
-		int uses = parts.size() > 1 ? designatorUses(parts.get(1), name) : 0;
+	private static int caseUses(List<LispVal> parts, String name, boolean called) {
+		int uses = parts.size() > 1 ? designatorUses(parts.get(1), name, called) : 0;
 		for (int i = 2; i < parts.size(); i++) {
 			if (parts.get(i) instanceof LispCons clause && clause.isProperList()) {
-				uses += sumUses(clause.toList(), 1, name);
+				uses += sumUses(clause.toList(), 1, name, called);
 			}
 		}
 		return uses;
 	}
 
-	private static int sumUses(List<LispVal> parts, int from, String name) {
+	private static int sumUses(List<LispVal> parts, int from, String name, boolean called) {
 		int uses = 0;
 		for (int i = from; i < parts.size(); i++) {
-			uses += designatorUses(parts.get(i), name);
+			uses += designatorUses(parts.get(i), name, called);
 		}
 		return uses;
 	}

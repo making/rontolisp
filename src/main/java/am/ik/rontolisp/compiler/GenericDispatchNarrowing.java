@@ -141,7 +141,7 @@ public final class GenericDispatchNarrowing implements DispatchNarrower {
 		// The async operators are those whose lowering this AST-level analysis cannot
 		// follow.
 		if (RuntimeNameProducers.anyNameResolvable(census::holds)
-				|| census.listsMember(LispNames.ASYNC_DEFUN, LispNames.ASYNC_LAMBDA, LispNames.AWAIT)) {
+				|| census.holdsMember(LispNames.ASYNC_DEFUN, LispNames.ASYNC_LAMBDA, LispNames.AWAIT)) {
 			return;
 		}
 		this.narrowed = new Analysis(program, registry, structAccessors).run();

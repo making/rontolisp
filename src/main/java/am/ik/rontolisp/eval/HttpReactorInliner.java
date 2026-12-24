@@ -164,7 +164,7 @@ public final class HttpReactorInliner {
 	 * @return the program with every directive lowered; unchanged when none is present
 	 */
 	public static List<LispVal> lowerHttpHandler(List<LispVal> program) {
-		if (!SymbolCensus.of(program).listsMember(LispNames.HTTP_HANDLER)) {
+		if (!SymbolCensus.of(program).holdsMember(LispNames.HTTP_HANDLER)) {
 			return program;
 		}
 		boolean[] found = new boolean[1];
@@ -218,7 +218,7 @@ public final class HttpReactorInliner {
 	 * @return the program with every directive lowered; unchanged when none is present
 	 */
 	public static List<LispVal> lowerHttpHandlerForRunner(List<LispVal> program) {
-		if (!SymbolCensus.of(program).listsMember(LispNames.HTTP_HANDLER)) {
+		if (!SymbolCensus.of(program).holdsMember(LispNames.HTTP_HANDLER)) {
 			return program;
 		}
 		boolean[] found = new boolean[1];
@@ -337,7 +337,7 @@ public final class HttpReactorInliner {
 	public static List<LispVal> process(List<LispVal> program, WitExportDirective.Backend backend, boolean reactor,
 			HostBoundary boundary, boolean reentrant) {
 		if (backend == WitExportDirective.Backend.OTHER
-				|| !SymbolCensus.of(program).listsMember(LispNames.HTTP_REACTOR)) {
+				|| !SymbolCensus.of(program).holdsMember(LispNames.HTTP_REACTOR)) {
 			return program;
 		}
 		String[] marker = new String[2];

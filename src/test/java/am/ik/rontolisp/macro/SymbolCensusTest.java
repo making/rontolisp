@@ -16,7 +16,7 @@ class SymbolCensusTest {
 	private final List<LispVal> program = LispReader.readAllFromString("""
 			(defun f (x) (cl:open x '(a (quoted) . tail)))
 			alone
-			#(inside)
+			#(inside #(deeper) #S(thing :name (slot)))
 			""");
 
 	@AfterEach
@@ -26,23 +26,21 @@ class SymbolCensusTest {
 
 	@Test
 	void aNameIsFoundWhereAWalkForItFindsIt() {
-		// The question of each guard is what the walk behind it would match: an operator
-		// is some cons's car, quoted or not, under its package or by its bare name; a
-		// walk through a dotted list's end, or over the forms themselves, sees more than
-		// cars.
+		// Quoted or not, under its package or by its bare name: a list's element, a
+		// dotted list's end, a form of its own, a vector's element, a structure's slot
+		// and the type a structure literal names.
 		SymbolCensus census = SymbolCensus.of(this.program);
-		assertThat(List.of("DEFUN", "X", "CL:OPEN", "QUOTED")).allMatch(census::lists).allMatch(census::holds);
-		assertThat(List.of("TAIL", "ALONE")).noneMatch(census::lists).allMatch(census::holds);
-		assertThat(List.of("OPEN", "INSIDE", "ABSENT")).noneMatch(census::holds);
-		assertThat(census.listsMember("ABSENT", "OPEN")).isTrue();
-		assertThat(census.listsMember("TAIL", "ALONE")).isFalse();
-		assertThat(census.holdsMember("ABSENT", "TAIL")).isTrue();
+		assertThat(List.of("DEFUN", "X", "CL:OPEN", "QUOTED", "TAIL", "ALONE", "INSIDE", "DEEPER", "THING", "SLOT"))
+			.allMatch(census::holds);
+		assertThat(List.of("OPEN", "ABSENT")).noneMatch(census::holds);
+		assertThat(census.holdsMember("ABSENT", "OPEN")).isTrue();
+		assertThat(census.holdsMember("ABSENT", "INSIDE")).isTrue();
+		assertThat(census.holdsMember("ABSENT")).isFalse();
 		assertThat(census.holdsPackage("CL")).isTrue();
 		assertThat(census.holdsPackage("OPEN")).isFalse();
-		assertThat(census.holdsAny(name -> name.startsWith("AL"))).isTrue();
-		assertThat(census.holdsAny(name -> name.startsWith("IN"))).isFalse();
-		assertThat(census.names()).contains("CL:OPEN", "TAIL", "ALONE").doesNotContain("OPEN", "INSIDE");
-		assertThat(census.literals()).containsExactly(this.program.get(2));
+		assertThat(census.holdsAny(name -> name.startsWith("IN"))).isTrue();
+		assertThat(census.holdsAny(name -> name.startsWith("AB"))).isFalse();
+		assertThat(census.names()).contains("CL:OPEN", "TAIL", "ALONE", "DEEPER").doesNotContain("OPEN");
 		// what a walk for an operator has to read, from a form on
 		assertThat(census.formsHolding(0, "OPEN", "ALONE")).containsExactly(this.program.get(0), this.program.get(1));
 		assertThat(census.formsHolding(1, "OPEN", "ALONE")).containsExactly(this.program.get(1));
@@ -67,9 +65,8 @@ class SymbolCensusTest {
 			own.add(passed);
 			assertThat(after.forms()).isEqualTo(passed);
 			assertThat(after.names()).isEqualTo(own.names());
-			assertThat(after.literals()).containsExactlyInAnyOrderElementsOf(own.literals());
-			for (String name : List.of("DEFUN", "OPEN", "TAIL", "ALONE", "X", "ADDED", "DEFVAR")) {
-				assertThat(after.lists(name)).as(name).isEqualTo(own.lists(name));
+			for (String name : List.of("DEFUN", "OPEN", "TAIL", "ALONE", "X", "ADDED", "DEFVAR", "SLOT")) {
+				assertThat(after.holds(name)).as(name).isEqualTo(own.holds(name));
 				assertThat(after.holdsMember(name)).as(name).isEqualTo(own.holdsMember(name));
 				assertThat(after.formsHolding(0, name)).as(name).isEqualTo(own.formsHolding(0, name));
 			}

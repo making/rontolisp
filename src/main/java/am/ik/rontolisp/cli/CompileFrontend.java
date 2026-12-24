@@ -15,8 +15,10 @@ import am.ik.rontolisp.compiler.CompileTimeBoundp;
 import am.ik.rontolisp.compiler.CompileWarnings;
 import am.ik.rontolisp.compiler.CurrentPackageIntern;
 import am.ik.rontolisp.compiler.EvalReferences;
+import am.ik.rontolisp.compiler.FunctionDesignators;
 import am.ik.rontolisp.compiler.HostBoundary;
 import am.ik.rontolisp.compiler.JavaClassLookup;
+import am.ik.rontolisp.compiler.TerminalDesignators;
 import am.ik.rontolisp.compiler.WitExportDirective;
 import am.ik.rontolisp.eval.AppKitLibrary;
 import am.ik.rontolisp.eval.DistClient;
@@ -1162,9 +1164,9 @@ final class CompileFrontend {
 		// is named only by clojure.lisp's HTTP client, and a wasm target compiles the
 		// Lisp one (the interpreter and the JVM have runtime/RontoInflate); inside the
 		// prelude, which supplies what the decoder is written over.
-		// What the forms a compiled eval runs can reach, ahead of the splices: a
-		// wrapper's
-		// body reaches the prelude. Not on --no-gc, which has no eval runtime.
+		// What the forms a compiled eval runs, and the names a computed call takes out of
+		// quoted data, can reach, ahead of the splices: a wrapper's body reaches the
+		// prelude. Not on --no-gc, which has no eval runtime.
 		UserMacroRows[] macros = { UserMacroRows.NONE };
 		List<LispVal> expanded = UserMacroExpander.expand(ObjcLibrary.withMacros(loaded), programHead, features,
 				consumed -> macros[0] = consumed, options.carriesConsumedDefinitions());
@@ -1186,18 +1188,18 @@ final class CompileFrontend {
 			.process(
 					UnicodeNormalizationLibrary
 						.process(
-								UriLibrary.process(
-										RegexLibrary.process(
-												ClojureLibrary.process(
-														SchemeLibrary
-															.process(StarlarkLibrary.process(JavaLibrary.process(
-																	noGc ? expanded
-																			: EvalReferences.process(expanded,
-																					macroRows,
-																					LispPreludeLibrary
-																						.standardFunctions()),
-																	features)), features, input.standards()),
-														!wasm, input.lowersAtRunTime(), input.linked())))),
+								UriLibrary
+									.process(
+											RegexLibrary.process(ClojureLibrary.process(
+													SchemeLibrary.process(StarlarkLibrary.process(JavaLibrary.process(
+															noGc ? expanded
+																	: EvalReferences.process(
+																			FunctionDesignators.referenceForSplices(
+																					expanded),
+																			macroRows,
+																			LispPreludeLibrary.standardFunctions()),
+															features)), features, input.standards()),
+													!wasm, input.lowersAtRunTime(), input.linked())))),
 					witBackend);
 		List<LispVal> macos = ObjcLibrary.process(AppKitLibrary.process(JsonLibrary.process(
 				LinalgLibrary.process(GeomLibrary
@@ -1214,10 +1216,14 @@ final class CompileFrontend {
 				spliceBackend, noWasi, options.runnerFetchAndZone());
 		// PrettyPrinterLibrary right OUTSIDE the prelude, whose pprint-newline family
 		// names it, and inside the Gray rewrite, which must reach its writes.
+		// TerminalDesignators on both sides of the two: its streams are ahead of the
+		// prelude's selection, its rewrite reaches the prelude's reads and writes.
 		Set<String> preludeFunctions = new HashSet<>();
-		List<LispVal> program = UnreadCharLibrary.process(WitLibrary.process(UsocketLibrary.process(GrayStreamsLibrary
-			.process(PrettyPrinterLibrary.process(LispPreludeLibrary.process(zoned, features, preludeFunctions)),
-					input.linked()))),
+		TerminalDesignators terminal = TerminalDesignators.of(zoned);
+		List<LispVal> spliced = terminal.resolve(PrettyPrinterLibrary
+			.process(LispPreludeLibrary.process(terminal.seed(zoned), features, preludeFunctions)));
+		List<LispVal> program = UnreadCharLibrary.process(
+				WitLibrary.process(UsocketLibrary.process(GrayStreamsLibrary.process(spliced, input.linked()))),
 				input.linked());
 		// uiop:getenv on the --component path is environment.lisp over a wit-imported
 		// wasi:cli/environment@0.3.0 -- bound FROM the fixed import block on the base /

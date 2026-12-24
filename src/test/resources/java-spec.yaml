@@ -33650,9 +33650,15 @@ standalone:
   # their range carry, add and roll, the regions as a TimeZone reads them (before 1900, to
   # 2100, after; a local time skipped or shown twice; the offset fields set), the ids and the
   # three-letter one's warning, a schedule, the objects, a locale's week, a zone, a calendar
-  # and a date format of the program's own. A file of its own: the default zone makes it
-  # hold every region. Its lines are a JDK's in any zone: nothing printed depends on the
-  # host's.
+  # and a date format of the program's own; a calendar that is not lenient; DateFormatSymbols,
+  # the factories of DateFormat and SimpleDateFormat: a date written by every letter in the
+  # five locales, a text read leniently and not (numbers, words, a year's century, what
+  # stands between the fields, zones), what a format answers of itself. A file of its own:
+  # the default zone makes it hold every region. Its lines are a JDK's in any zone: nothing
+  # printed depends on the host's (the names of UTC and GMT are read last, the default zone
+  # set, since a JDK looks for a name among its default zone's first). `image` holds what
+  # the library refuses or does not read: a region's name in words, a week year read, an
+  # exponent and NaN as a number.
   - name: a-calendar-reads-sets-and-moves-the-fields-of-an-instant-in-a-zone
     file: Calendars.java
     source: |
@@ -34189,6 +34195,372 @@ standalone:
                       + attempt(() -> us.getActualMaximum(-1)));
           }
 
+          // a calendar that is not lenient: the fields set within their limits and as the instant has them
+          static void strict() {
+              int[][] sets = { { Calendar.YEAR, 2024, Calendar.MONTH, 1, Calendar.DAY_OF_MONTH, 29 }, { Calendar.YEAR, 2024, Calendar.MONTH, 1, Calendar.DAY_OF_MONTH, 30 },
+                      { Calendar.YEAR, 2024, Calendar.MONTH, 12 }, { Calendar.MONTH, -1 }, { Calendar.YEAR, 0 }, { Calendar.ERA, 2 }, { Calendar.DAY_OF_MONTH, 32 },
+                      { Calendar.HOUR, 12 }, { Calendar.HOUR_OF_DAY, 24 }, { Calendar.MINUTE, 60 }, { Calendar.MILLISECOND, -1 }, { Calendar.ZONE_OFFSET, 50400001 },
+                      { Calendar.DST_OFFSET, 7200000 }, { Calendar.WEEK_OF_YEAR, 53 }, { Calendar.DAY_OF_YEAR, 366 }, { Calendar.DAY_OF_WEEK_IN_MONTH, 6 },
+                      { Calendar.YEAR, 2024, Calendar.MONTH, 6, Calendar.DAY_OF_MONTH, 14, Calendar.DAY_OF_WEEK, 1 },
+                      { Calendar.YEAR, 2024, Calendar.MONTH, 6, Calendar.DAY_OF_MONTH, 14, Calendar.DAY_OF_WEEK, 2 },
+                      { Calendar.YEAR, 2024, Calendar.MONTH, 6, Calendar.DAY_OF_MONTH, 14, Calendar.DAY_OF_YEAR, 5 },
+                      { Calendar.DAY_OF_YEAR, 5, Calendar.YEAR, 2024, Calendar.MONTH, 6, Calendar.DAY_OF_MONTH, 14 }, { Calendar.HOUR_OF_DAY, 13, Calendar.AM_PM, 0 },
+                      { Calendar.HOUR, 11, Calendar.AM_PM, 1, Calendar.HOUR_OF_DAY, 22 }, { Calendar.YEAR, 1582, Calendar.MONTH, 9, Calendar.DAY_OF_MONTH, 4 },
+                      { Calendar.YEAR, 1582, Calendar.MONTH, 9, Calendar.DAY_OF_MONTH, 5 }, { Calendar.YEAR, 1582, Calendar.MONTH, 9, Calendar.DAY_OF_MONTH, 15 },
+                      { Calendar.YEAR, 1582, Calendar.MONTH, 9, Calendar.DAY_OF_MONTH, 10, Calendar.DAY_OF_YEAR, 100 },
+                      { Calendar.YEAR, 2024, Calendar.MONTH, 6, Calendar.DAY_OF_MONTH, 14, Calendar.ZONE_OFFSET, 32400000, Calendar.DST_OFFSET, 3600000 } };
+              for (int[] pairs : sets) {
+                  GregorianCalendar c = new GregorianCalendar(UTC, Locale.US);
+                  c.clear();
+                  c.setLenient(false);
+                  StringBuilder line = new StringBuilder("strict");
+                  for (int i = 0; i < pairs.length; i += 2) {
+                      c.set(pairs[i], pairs[i + 1]);
+                      line.append(' ').append(pairs[i]).append('=').append(pairs[i + 1]);
+                  }
+                  String first = attempt(c::getTimeInMillis);
+                  c.setLenient(true);
+                  System.out.println(line + ": " + first + " | lenient " + attempt(c::getTimeInMillis));
+              }
+              // an instant set, then a field: the fields the program set are the ones compared
+              for (int[] pair : new int[][] { { Calendar.DAY_OF_MONTH, 31 }, { Calendar.DAY_OF_MONTH, 32 }, { Calendar.DAY_OF_WEEK, 3 }, { Calendar.MONTH, 1 },
+                      { Calendar.MINUTE, 61 }, { Calendar.AM_PM, 0 } }) {
+                  GregorianCalendar c = at(UTC, 1714567890123L);
+                  c.setLenient(false);
+                  c.set(pair[0], pair[1]);
+                  System.out.println("after an instant " + pair[0] + "=" + pair[1] + ": " + attempt(c::getTimeInMillis) + " " + attempt(() -> c.get(pair[0])));
+              }
+              GregorianCalendar wrong = new GregorianCalendar(UTC, Locale.US);
+              wrong.clear();
+              wrong.setLenient(false);
+              wrong.set(2024, 12, 1);
+              GregorianCalendar plain = at(UTC, 0);
+              Calendar copy = (Calendar) wrong.clone();
+              System.out.println("refused: " + attempt(wrong::getTime) + " " + attempt(() -> wrong.get(Calendar.YEAR)) + " " + attempt(() -> {
+                  wrong.add(Calendar.DAY_OF_MONTH, 1);
+                  return "added";
+              }) + " " + attempt(wrong::toInstant) + " | not refused: " + wrong.getActualMaximum(Calendar.DAY_OF_MONTH) + " " + wrong.compareTo(plain) + " "
+                      + wrong.after(plain) + " " + wrong.equals(plain) + " " + wrong.equals(copy) + " " + copy.isLenient() + " " + wrong.isSet(Calendar.MONTH) + " "
+                      + wrong.isLenient() + " " + plain.isLenient());
+              wrong.set(Calendar.MONTH, 11);
+              GregorianCalendar lenient = at(UTC, 0), not = at(UTC, 0);
+              not.setLenient(false);
+              System.out.println("set right: " + wrong.getTimeInMillis() + ", equal to a lenient one: " + lenient.equals(not) + " " + not.equals(not.clone()) + " "
+                      + not.getTimeInMillis() + ", the week's year: " + at(UTC, 1735516800000L).getWeekYear() + " " + at(UTC, 1609459200000L).getWeekYear() + " "
+                      + plain.isWeekDateSupported());
+              GregorianCalendar la = new GregorianCalendar(TimeZone.getTimeZone("America/Los_Angeles"), Locale.US);
+              la.clear();
+              la.setLenient(false);
+              la.set(2024, Calendar.MARCH, 10, 2, 30);
+              System.out.println("an hour the clock skips: " + attempt(la::getTimeInMillis));
+          }
+
+          static String name(Locale locale) {
+              return locale == Locale.ROOT ? "root" : locale.toString();
+          }
+
+          static SimpleDateFormat format(String pattern, Locale locale, String zone) {
+              SimpleDateFormat f = new SimpleDateFormat(pattern, locale);
+              f.setTimeZone(TimeZone.getTimeZone(zone));
+              f.set2DigitYearStart(new Date(-631152000000L));
+              return f;
+          }
+
+          static String read(String pattern, String text, Locale locale, boolean lenient) {
+              return attempt(() -> {
+                  SimpleDateFormat f = format(pattern, locale, "UTC");
+                  f.setLenient(lenient);
+                  ParsePosition pos = new ParsePosition(0);
+                  Date date = f.parse(text, pos);
+                  return (date == null ? "null" : date.getTime()) + "@" + pos.getIndex() + "/" + pos.getErrorIndex() + (zone(f).equals("UTC") ? "" : " in " + zone(f));
+              });
+          }
+
+          // the zone a format is in: UTC's by either of its ids (a JDK reads the name UTC as the first of them its default zone puts first)
+          static String zone(DateFormat f) {
+              String id = f.getTimeZone().getID();
+              return id.equals("Etc/UTC") ? "UTC" : id;
+          }
+
+          // a text with what is no printing ASCII character written by its number
+          static String plain(String text) {
+              StringBuilder plain = new StringBuilder();
+              for (char c : text.toCharArray()) {
+                  plain.append(c >= ' ' && c < 127 ? String.valueOf(c) : "<" + Integer.toHexString(c) + ">");
+              }
+              return plain.toString();
+          }
+
+          static void reads(String label, Locale locale, String[][] pairs) {
+              StringBuilder line = new StringBuilder(label + ":");
+              for (int i = 0; i < pairs.length; i++) {
+                  String lenient = read(pairs[i][0], pairs[i][1], locale, true);
+                  String strict = read(pairs[i][0], pairs[i][1], locale, false);
+                  line.append(" [").append(plain(pairs[i][0])).append("|").append(plain(pairs[i][1])).append("]=").append(lenient).append(strict.equals(lenient) ? "" : "!" + strict);
+                  if (i % 6 == 5 || i == pairs.length - 1) {
+                      System.out.println(line);
+                      line = new StringBuilder(label + ":");
+                  }
+              }
+          }
+
+          // the words and the patterns of the locales, a date written by each letter
+          static void formats() {
+              Locale[] locales = { Locale.ROOT, Locale.ENGLISH, Locale.US, Locale.UK, Locale.CANADA };
+              Date date = new Date(1720960245678L), early = new Date(-63549940677000L), morning = new Date(1704413229003L);
+              for (Locale locale : locales) {
+                  DateFormatSymbols s = DateFormatSymbols.getInstance(locale);
+                  System.out.println(name(locale) + " " + Arrays.toString(s.getEras()) + " " + Arrays.toString(s.getMonths()) + " " + Arrays.toString(s.getShortMonths())
+                          + " " + Arrays.toString(s.getWeekdays()) + " " + Arrays.toString(s.getShortWeekdays()) + " " + Arrays.toString(s.getAmPmStrings()) + " "
+                          + s.getLocalPatternChars() + " " + s.equals(new DateFormatSymbols(locale)) + " " + s.equals(DateFormatSymbols.getInstance(Locale.US)) + " "
+                          + (s.hashCode() == new DateFormatSymbols(locale).hashCode()));
+                  StringBuilder styles = new StringBuilder(name(locale));
+                  for (int style = DateFormat.FULL; style <= DateFormat.SHORT; style++) {
+                      SimpleDateFormat d = (SimpleDateFormat) DateFormat.getDateInstance(style, locale);
+                      SimpleDateFormat t = (SimpleDateFormat) DateFormat.getTimeInstance(style, locale);
+                      SimpleDateFormat both = (SimpleDateFormat) DateFormat.getDateTimeInstance(style, 3 - style, locale);
+                      d.setTimeZone(UTC);
+                      t.setTimeZone(UTC);
+                      both.setTimeZone(UTC);
+                      styles.append(" [").append(d.toPattern()).append("] [").append(t.toPattern()).append("] [").append(both.toPattern()).append("] ")
+                          .append(d.format(date)).append(" | ").append(t.format(date)).append(" | ").append(both.format(early)).append(';');
+                  }
+                  System.out.println(plain(styles.toString()));
+                  SimpleDateFormat f = format("G GGGG y yy yyy yyyyy Y YY M MM MMM MMMM MMMMM L LL LLL LLLL w ww W D DDDD d dd F E EEEE u a H HH k K h hh m mm s ss S SSS SSSSS z zzzz Z X XX XXX",
+                          locale, "UTC");
+                  System.out.println(name(locale) + " " + f.format(date) + " ; " + f.format(morning));
+                  System.out.println(name(locale) + " " + f.format(new Date(253402300799999L)) + " ; " + f.format(new Date(-62135769600000L)));
+                  System.out.println(name(locale) + " " + format("G y yy yyyy M MMMM d E a h:mm:ss.SSS", locale, "UTC").format(early) + " " + text(new SimpleDateFormat("y", locale)));
+              }
+              for (String zone : new String[] { "UTC", "GMT", "Etc/UTC", "Zulu", "Greenwich", "Etc/GMT+5", "Etc/GMT-14", "GMT+05:30", "GMT-08:00", "GMT+00:00" }) {
+                  System.out.println(zone + ": " + format("z|zzzz|Z|X|XX|XXX", Locale.ROOT, zone).format(date) + " " + format("z|zzzz|Z|X|XX|XXX", Locale.US, zone).format(date) + " "
+                          + format("zzzz", Locale.UK, zone).format(date));
+              }
+              for (int raw : new int[] { 0, 1000, -1000, 34200000, -34200000, 86400000 }) {
+                  System.out.println("an offset of " + raw + ": " + attempt(() -> {
+                      SimpleDateFormat f = new SimpleDateFormat("Z|X|XX|XXX", Locale.US);
+                      f.setTimeZone(new SimpleTimeZone(raw, "GMT+01:00"));
+                      return f.format(date);
+                  }));
+              }
+              System.out.println("a region's name: " + attempt(() -> format("z", Locale.US, "America/Los_Angeles").format(date)));
+              System.out.println("a region's offset: " + format("Z XXX", Locale.US, "America/Los_Angeles").format(date) + " "
+                      + format("Z XXX", Locale.US, "America/Los_Angeles").format(morning));
+              // the patterns: quotes, what is no letter, the letters and counts refused
+              for (String pattern : new String[] { "", "''", "'", "'a", "''''", "'''", "yyyy'y'MM", "h 'o''clock' a", "yyyy\u00e9MM 12;", "b'", "XXXXb", "XXXX'", "XXXX", "A",
+                      "yyyy-MM-dd'T'HH:mm:ss.SSSXXX", "EEE, dd MMM yyyy HH:mm:ss zzz", "y-M-d H:m:s.S" }) {
+                  System.out.println("pattern [" + plain(pattern) + "]: " + plain(attempt(() -> "[" + format(pattern, Locale.US, "UTC").format(date) + "]")));
+              }
+          }
+
+          static String text(SimpleDateFormat f) {
+              return f.toString().replace("\n", "$");
+          }
+
+          // a text read: numbers, words, a year's century, what stands between, zones
+          static void reading() {
+              reads("number", Locale.US, new String[][] { { "M", "7" }, { "M", "007" }, { "M", "  7" }, { "M", "\t7" }, { "M", "\n7" }, { "M", "+7" }, { "M", "-7" },
+                      { "M", "- 7" }, { "M", "7x" }, { "M", "13" }, { "d", "0" }, { "H", "99" }, { "y", "1234567890" }, { "y", "12345678901" },
+                      { "y", "99999999999999999999" }, { "d", "1,2" }, { "d", "1.5" }, { "d", "\u0661\uff12" }, { "yy", "\u0662\u0664" }, { "M", "" }, { "M", " " }, { "yyyyMMdd", "20240714" }, { "yyyyMMdd", "2024714" },
+                      { "yyyyMMdd", "24714" }, { "yyyyMMdd", " 20240714" }, { "yyyyMMdd", "-20240714" }, { "yyMMdd", "240714" }, { "yyMMdd", "123" }, { "yMd", "123" },
+                      { "yMd", "1" }, { "Hmm", "12" }, { "HHmm", "12" }, { "HHmm", "123" }, { "yyyyMMddHHmmss", "2024071412304" }, { "sS", "45678" }, { "dMMMy", "14Jul2024" },
+                      { "hmma", "930PM" }, { "yyyyu", "20247" }, { "HH:mm:ss.SSS", "12:30:45.5" }, { "HH:mm:ss.SSS", "12:30:45.1234" }, { "S", "1234" }, { "u", "0" },
+                      { "u", "1" }, { "u", "7" }, { "u", "8" }, { "H", "24" }, { "k", "24" }, { "k", "0" }, { "k", "25" }, { "K", "12" }, { "h", "12" }, { "h", "0" },
+                      { "h", "13" }, { "h:mm a", "12:30 AM" }, { "h:mm a", "12:30 PM" }, { "H:mm a", "13:30 AM" }, { "a h:mm", "PM 1:30" } });
+              reads("year", Locale.US, new String[][] { { "yy", "49" }, { "yy", "50" }, { "yy", "00" }, { "yy", "5" }, { "yy", "005" }, { "yy", "123" }, { "yy", "-1" },
+                      { "yy", " 49" }, { "y", "49" }, { "yyy", "49" }, { "yyyy", "49" }, { "yyyy", "00" }, { "MM/dd/yy", "01/11/12" }, { "MM/dd/yyyy", "01/11/12" },
+                      { "MM/dd/yy", "01/02/3" }, { "MM/dd/yy", "01/02/-3" }, { "G yy", "BC 24" }, { "y G", "44 Before Christ" }, { "yyyy-MM-dd", "0000-01-01" },
+                      { "yyyy-MM-dd", "1582-10-04" }, { "yyyy-MM-dd", "1582-10-05" }, { "yyyy-MM-dd", "1582-10-15" }, { "yyyy-MM-dd", "2024-02-29" },
+                      { "yyyy-MM-dd", "2023-02-29" }, { "yyyy-MM-dd", "2024-13-01" }, { "yyyy-DDD", "2023-366" }, { "yyyy-MM-dd HH:mm:ss", "2024-07-14 24:00:00" },
+                      { "yyyy-MM-dd E", "2024-07-14 Mon" }, { "E yyyy-MM-dd", "Mon 2024-07-14" }, { "yyyy MM dd DDD", "2024 07 14 005" }, { "DDD yyyy MM dd", "005 2024 07 14" },
+                      { "dd DDD dd", "14 005 20" }, { "yyyy MM yyyy", "2024 07 2025" }, { "yyyy w E", "2024 29 Sun" }, { "yyyy MM F E", "2024 07 5 Sun" }, { "yyyy w", "2024 54" } });
+              // the first year of the century, about its first instant
+              for (String text : new String[] { "50-06-30 23:59:59", "50-07-01 01:02:03", "50-07-01 01:02:04", "49-12-31 00:00:00", "51-01-01 00:00:00", "50-02-30 00:00:00" }) {
+                  SimpleDateFormat f = format("yy-MM-dd HH:mm:ss", Locale.US, "UTC");
+                  f.set2DigitYearStart(new Date(-615509876996L));
+                  ParsePosition pos = new ParsePosition(0);
+                  Date read = f.parse(text, pos);
+                  f.setLenient(false);
+                  Date strict = f.parse(text, new ParsePosition(0));
+                  System.out.println("century [" + text + "] " + read.getTime() + " " + (strict == null ? "null" : strict.getTime()) + " " + f.get2DigitYearStart().getTime());
+              }
+              SimpleDateFormat century = format("yy yy yyyy", Locale.US, "UTC");
+              century.set2DigitYearStart(new Date(-615509876996L));
+              System.out.println("century " + attempt(() -> century.parse("50 51 0049", new ParsePosition(0)).getTime()) + " "
+                      + attempt(() -> format("yy y", Locale.US, "UTC").parse("50 0049", new ParsePosition(0)).getTime()) + " "
+                      + (Math.abs(new SimpleDateFormat("yy", Locale.US).get2DigitYearStart().getTime() - (System.currentTimeMillis() - 2524608000000L)) < 2000000000L));
+              for (Locale locale : new Locale[] { Locale.US, Locale.ROOT, Locale.UK, Locale.CANADA }) {
+                  reads("word " + name(locale), locale, new String[][] { { "MMM", "Jul" }, { "MMM", "JULY" }, { "MMMM", "jul" }, { "MMM", "Julyx" }, { "MMM", "Sept" },
+                          { "MMM", "Septem" }, { "LLLL", "September" }, { "MMM", "Ma" }, { "MMM", "Marc" }, { "MMM", " Jul" }, { "M", "Jul" }, { "E", "Sunday" }, { "EEEE", "sun" },
+                          { "E", "Su" }, { "E", "Tues" }, { "a", "PM" }, { "a", "pm" }, { "a", "p.m." }, { "a", "P" }, { "h a", "1 pm" }, { "h a", "1PM" }, { "G", "AD" },
+                          { "G", "bc" }, { "G", "CE" }, { "G", "BCE" }, { "G", "Anno Domini" }, { "y G", "44 before christ" } });
+              }
+              reads("between", Locale.US, new String[][] { { "yyyy-MM-dd", "2024/07/14" }, { "yyyy-MM-dd", "2024-07-14 rest" }, { "yyyy-MM-dd", "2024-07" },
+                      { "yyyy-MM-dd", "2024-07-" }, { "yyyy-MM-dd", "2024--07-14" }, { "yyyy-MM-dd", "2024 -07-14" }, { "yyyy-MM-dd", "2024- 07-14" },
+                      { "yyyy MM dd", "2024  07   14" }, { "yyyy MM dd", "2024\t07\t14" }, { "yyyy MM dd", "2024\u00a007\u300014" }, { "yyyy\u202fMM", "2024 07" },
+                      { "yyyy MM", "2024\u202807" }, { "yyyy  MM", "2024 07" }, { "yyyy 'a' MM", "2024 A 07" }, { "yyyy'T'MM", "2024T07" }, { "yyyy''MM", "2024'07" },
+                      { "'on' yyyy", "o 2024" }, { "yyyy 'end'", "2024 en" }, { "yyyy ", "2024" }, { " yyyy", "  2024" }, { "", "x" }, { "'x'", "y" }, { "h:mm\u202fa", "7:30 PM" },
+                      { "h:mm\u202fa", "7:30  PM" }, { "HH:mm", "9:5" }, { "HH:mm", "-1:00" } });
+              reads("zone", Locale.US, new String[][] { { "z", "GMT" }, { "z", "gmt" }, { "z", "GMTx" }, { "z", "UTC" }, { "z", "utc" }, { "z", "UT" }, { "z", "Z" },
+                      { "z", "GMT+9:00" }, { "z", "GMT+09:00" }, { "z", "GMT-08:00" }, { "z", "GMT+9" }, { "z", "GMT+09" }, { "z", "GMT+0900" }, { "z", "GMT+24:00" },
+                      { "z", "GMT+23:59" }, { "z", "GMT+09:60" }, { "z", "GMT+9:5" }, { "z", "GMT +09:00" }, { "z", "GMT+ 09:00" }, { "z", "GMT+" }, { "z", "+0900" },
+                      { "z", "-0800" }, { "z", "+09:00" }, { "z", "+09" }, { "z", "+9" }, { "z", "+900" }, { "z", "+2400" }, { "z", "+0960" }, { "z", "+" }, { "z", "0900" },
+                      { "z", "+\u0660\u0669\u0660\u0660" }, { "z", "Coordinated Universal Time" },
+                      { "z", " UTC" }, { "Z", "GMT+09:00" }, { "Z", "+0900" }, { "Z", " +0900" }, { "Z", "UTC" }, { "X", "Z" }, { "X", "+09" }, { "X", "+0930" }, { "X", "+9" },
+                      { "X", "+24" }, { "X", "GMT" }, { "X", " +09" }, { "XX", "+0930" }, { "XX", "+09" }, { "XX", "+0960" }, { "XX", "Z" }, { "XXX", "+09:30" },
+                      { "XXX", "+0930" }, { "XXX", "+09:" }, { "XXX", "+09:60" }, { "XXX", "-08:00" }, { "yyyy-MM-dd HH:mm z", "2024-07-14 12:30 GMT+09:00" },
+                      { "yyyy-MM-dd'T'HH:mm:ss.SSSXXX", "2024-07-14T12:30:45.678+09:00" }, { "yyyy-MM-dd'T'HH:mm:ss.SSSZ", "2024-07-14T12:30:45.678-0800" },
+                      { "EEE, dd MMM yyyy HH:mm:ss zzz", "Sun, 14 Jul 2024 12:30:45 GMT" }, { "EEE, dd MMM yyyy HH:mm:ss zzz", "Mon, 14 Jul 2024 12:30:45 GMT" },
+                      { "EEE, dd-MMM-yy HH:mm:ss zzz", "Sunday, 14-Jul-24 12:30:45 GMT" }, { "EEE MMM dd HH:mm:ss yyyy", "Sun Jul 14 12:30:45 2024" }, { "z HH z", "GMT+01:00 12 GMT+02:00" },
+                      { "z", "America/Los_Angeles" } });
+              // a zone the tz database names by its hours reads its own name after a space
+              System.out.println("its own name: " + attempt(() -> {
+                  SimpleDateFormat own = format("z", Locale.ROOT, "Etc/GMT+5");
+                  ParsePosition pos = new ParsePosition(0);
+                  return own.parse(" GMT-05:00", pos).getTime() + "@" + pos.getIndex() + " " + own.getTimeZone().getID();
+              }));
+              System.out.println("a week year read: " + read("YYYY", "2024", Locale.US, true));
+              System.out.println("an exponent read: " + read("d", "1E3", Locale.US, true) + " " + read("yyyy", "NaN", Locale.US, true));
+              SimpleDateFormat f = format("yyyy-MM-dd", Locale.US, "UTC");
+              for (String text : new String[] { "2024-07-14", "2024-07", "x", "", "2024-07-14 rest" }) {
+                  String parsed, object;
+                  try {
+                      parsed = String.valueOf(f.parse(text).getTime());
+                  }
+                  catch (ParseException e) {
+                      parsed = e.getMessage() + " at " + e.getErrorOffset();
+                  }
+                  try {
+                      object = String.valueOf(((Date) f.parseObject(text)).getTime());
+                  }
+                  catch (ParseException e) {
+                      object = e.getMessage() + " at " + e.getErrorOffset();
+                  }
+                  System.out.println("parse [" + text + "]: " + parsed + " | " + object);
+              }
+              for (int from : new int[] { 0, 2, 3, 10, 11, -1 }) {
+                  ParsePosition pos = new ParsePosition(from);
+                  System.out.println("from " + from + ": " + attempt(() -> {
+                      Date read = f.parse("at2024-07-14", pos);
+                      return read == null ? null : read.getTime();
+                  }) + "@" + pos.getIndex() + "/" + pos.getErrorIndex());
+              }
+              System.out.println("no text: " + attempt(() -> f.parse(null, new ParsePosition(0))).startsWith("NullPointerException") + " "
+                      + attempt(() -> f.parse("2024", null)).startsWith("NullPointerException") + " " + attempt(() -> f.format((Date) null)));
+          }
+
+          // what a format answers of itself: its pattern, its symbols, its century, equality, a copy, where a field stands
+          static void members() {
+              Date date = new Date(1720960245678L);
+              SimpleDateFormat f = format("yyyy-MM-dd", Locale.US, "UTC");
+              System.out.println(f.toPattern() + " " + f.toLocalizedPattern() + " " + (f.hashCode() == "yyyy-MM-dd".hashCode()) + " " + text(f) + " "
+                      + f.getCalendar().getClass().getName() + " " + f.isLenient() + " " + new SimpleDateFormat("y", Locale.UK).getCalendar().getFirstDayOfWeek() + "/"
+                      + new SimpleDateFormat("y", Locale.UK).getCalendar().getMinimalDaysInFirstWeek() + " "
+                      + new SimpleDateFormat("y", Locale.US).getTimeZone().equals(TimeZone.getDefault()) + " "
+                      + f.getDateFormatSymbols().equals(DateFormatSymbols.getInstance(Locale.US)) + " " + (f.getDateFormatSymbols() != f.getDateFormatSymbols()) + " "
+                      + text((SimpleDateFormat) DateFormat.getDateInstance(DateFormat.LONG, Locale.UK)));
+              SimpleDateFormat same = format("yyyy-MM-dd", Locale.US, "UTC"), copy = (SimpleDateFormat) f.clone(), zoned = format("yyyy-MM-dd", Locale.US, "GMT+01:00"),
+                      strict = format("yyyy-MM-dd", Locale.US, "UTC"), later = format("yyyy-MM-dd", Locale.US, "UTC");
+              strict.setLenient(false);
+              later.set2DigitYearStart(new Date(0));
+              later.format(new Date(0));
+              System.out.println("equal: " + f.equals(same) + " " + f.equals(copy) + " " + (copy != f) + " " + (copy.getCalendar() != f.getCalendar()) + " "
+                      + f.equals(format("yyyy-MM-d", Locale.US, "UTC")) + " " + f.equals(format("yyyy-MM-dd", Locale.ENGLISH, "UTC")) + " "
+                      + f.equals(format("yyyy-MM-dd", Locale.UK, "UTC")) + " " + f.equals(zoned) + " " + f.equals(strict) + " " + f.equals(later) + " " + f.equals(null) + " "
+                      + f.equals("yyyy-MM-dd") + " " + DateFormat.getDateInstance(1, Locale.US).equals(DateFormat.getDateInstance(1, Locale.US)) + " "
+                      + (DateFormat.getDateInstance(1, Locale.US).hashCode() == "MMMM d, y".hashCode()));
+              // the symbols: a copy each way, the words set written and read, the eras in full the locale's own
+              DateFormatSymbols symbols = DateFormatSymbols.getInstance(Locale.US);
+              String[] months = symbols.getMonths();
+              months[0] = "Changed";
+              String[] halves = { "x", "y" };
+              symbols.setAmPmStrings(halves);
+              halves[0] = "z";
+              SimpleDateFormat held = new SimpleDateFormat("h a MMMM", symbols);
+              held.setTimeZone(UTC);
+              symbols.setAmPmStrings(new String[] { "later", "later" });
+              held.getDateFormatSymbols().setAmPmStrings(new String[] { "got", "got" });
+              DateFormatSymbols set = DateFormatSymbols.getInstance(Locale.US);
+              set.setMonths(new String[] { "m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9", "m10", "m11", "m12", "" });
+              set.setShortMonths(new String[] { "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10", "s11", "s12", "" });
+              set.setWeekdays(new String[] { "", "w1", "w2", "w3", "w4", "w5", "w6", "w7" });
+              set.setShortWeekdays(new String[] { "", "d1", "d2", "d3", "d4", "d5", "d6", "d7" });
+              set.setEras(new String[] { "before", "after" });
+              System.out.print("symbols: " + symbols.getMonths()[0] + " " + symbols.getAmPmStrings()[0] + " " + held.format(date));
+              held.setDateFormatSymbols(set);
+              held.applyPattern("G yyyy MMMM MMM EEEE EEE a LLLL LLL");
+              ParsePosition pos = new ParsePosition(0);
+              Date read = held.parse("AFTER 2024 m7 s7 w1 d1 pm july jul", pos);
+              DateFormatSymbols british = DateFormatSymbols.getInstance(Locale.UK), other = DateFormatSymbols.getInstance(Locale.US);
+              british.setAmPmStrings(other.getAmPmStrings());
+              british.setShortMonths(other.getShortMonths());
+              other.setLocalPatternChars("ABCDEFGHIJKLMNOPQRS");
+              System.out.println(" | " + held.format(date) + " | " + read.getTime() + "@" + pos.getIndex() + " " + f.equals(new SimpleDateFormat("yyyy-MM-dd", set)) + " "
+                      + british.equals(DateFormatSymbols.getInstance(Locale.US)) + " " + other.equals(DateFormatSymbols.getInstance(Locale.US)) + " "
+                      + attempt(() -> new SimpleDateFormat("G", DateFormatSymbols.getInstance(Locale.US)).parse("Anno Domini", new ParsePosition(0))) + " "
+                      + attempt(() -> {
+                          DateFormatSymbols few = DateFormatSymbols.getInstance(Locale.US);
+                          few.setEras(new String[] { "only" });
+                          few.setAmPmStrings(new String[] {});
+                          return "[" + new SimpleDateFormat("G", few).format(date) + "] " + attempt(() -> new SimpleDateFormat("a", few).format(date)).startsWith("ArrayIndex");
+                      }));
+              // a localized pattern's letters are the symbols'
+              SimpleDateFormat localized = new SimpleDateFormat("yyyy-MM-dd HH:mm z YYYY u", other);
+              String written = localized.toLocalizedPattern();
+              localized.applyLocalizedPattern("BBBB CC 'B'");
+              System.out.println("localized: " + written + " | " + localized.toPattern() + " | " + attempt(() -> {
+                  f.applyLocalizedPattern("YYYY");
+                  return f.toPattern();
+              }) + " | " + attempt(() -> {
+                  f.applyLocalizedPattern("'x");
+                  return f.toPattern();
+              }) + " | " + attempt(() -> {
+                  f.applyPattern("b");
+                  return f.toPattern();
+              }) + " | " + f.toPattern());
+              // where a FieldPosition says a field is: the first of its letters
+              SimpleDateFormat whole = format("G yyyy-MM-dd EEE HH:mm:ss.SSS a hh kk KK D F w W z Z YY LL uu X", Locale.US, "UTC");
+              StringBuilder fields = new StringBuilder("[" + whole.format(date) + "]");
+              for (int field = -1; field <= 18; field++) {
+                  FieldPosition where = new FieldPosition(field);
+                  whole.format(date, new StringBuffer("ab"), where);
+                  fields.append(' ').append(where.getBeginIndex()).append("..").append(where.getEndIndex());
+              }
+              System.out.println(fields + " " + whole.format((Object) 1720960245678L) + " " + whole.format(1.5e12).substring(0, 13) + " " + attempt(() -> whole.format("text")));
+              // the factories: no locale and no style, a style that is none
+              System.out.println(plain(((SimpleDateFormat) DateFormat.getInstance()).toPattern() + " | " + ((SimpleDateFormat) DateFormat.getDateInstance()).toPattern() + " | "
+                      + ((SimpleDateFormat) DateFormat.getTimeInstance()).toPattern() + " | "
+                      + ((SimpleDateFormat) DateFormat.getDateTimeInstance()).toPattern() + " | " + new SimpleDateFormat().toPattern() + " | "
+                      + attempt(() -> DateFormat.getDateInstance(4, Locale.US)) + " | " + attempt(() -> DateFormat.getTimeInstance(-1, Locale.US)) + " | "
+                      + attempt(() -> DateFormat.getDateTimeInstance(7, 8, Locale.US)) + " | " + attempt(() -> DateFormat.getDateTimeInstance(7, 0, null)) + " | "
+                      + attempt(() -> DateFormat.getDateInstance(0, null)).startsWith("NullPointerException") + " " + attempt(() -> new SimpleDateFormat(null, Locale.US)) + " "
+                      + attempt(() -> new SimpleDateFormat("y", (Locale) null)) + " " + (DateFormat.getAvailableLocales().length >= 5) + " "
+                      + (DateFormatSymbols.getAvailableLocales().length >= 5)));
+          }
+
+          // the names of UTC and GMT read, which a JDK looks for among its default zone's first: the zone set
+          static void names() {
+              TimeZone.setDefault(UTC);
+              reads("name", Locale.US, new String[][] { { "z", "Greenwich Mean Time" }, { "z", " GMT" }, { "z", " GMT+09:00" }, { "HH:mmZ", "12:30 GMT" },
+                      { "z", "greenwich mean time" } });
+              reads("name root", Locale.ROOT, new String[][] { { "z", "UTC" }, { "z", "Coordinated Universal Time" }, { "z", "Greenwich Mean Time" }, { "z", " GMT" } });
+              reads("name en_GB", Locale.UK, new String[][] { { "z", "Coordinated Universal Time" }, { "z", " UTC" } });
+              for (String zone : new String[] { "GMT", "Etc/UTC", "Greenwich", "Etc/GMT+5", "GMT+09:00" }) {
+                  StringBuilder line = new StringBuilder("in " + zone + ":");
+                  for (String text : new String[] { "UTC", "GMT", " GMT", "Greenwich Mean Time", "Coordinated Universal Time", "+0100" }) {
+                      for (Locale locale : new Locale[] { Locale.US, Locale.ROOT }) {
+                          SimpleDateFormat f = format("z", locale, zone);
+                          ParsePosition pos = new ParsePosition(0);
+                          Date read = f.parse(text, pos);
+                          line.append(' ').append(read == null ? "null" : read.getTime() + "@" + pos.getIndex() + (zone(f).equals(zone.equals("Etc/UTC") ? "UTC" : zone) ? "" : ">" + zone(f)));
+                      }
+                  }
+                  System.out.println(line);
+              }
+              System.out.println("a region's name read: " + read("z", "PST", Locale.US, true));
+              System.out.println("London's name read: " + read("z", "Greenwich Mean Time", Locale.UK, true));
+          }
+
           public static void main(String[] args) {
               instants();
               sets();
@@ -34199,6 +34571,11 @@ standalone:
               limits();
               objects();
               own();
+              strict();
+              formats();
+              reading();
+              members();
+              names();
           }
       }
     stdout: |
@@ -34485,8 +34862,200 @@ standalone:
       @5 <@7 1 Unparseable date: "x" at 0 IllegalArgumentException: Cannot format given Object as a Date 9
       true false true true false false
       Asia/Tokyo Asia/Tokyo true true 0 17 2 3
+      strict 1=2024 2=1 5=29: 1709164800000 | lenient 1709164800000
+      strict 1=2024 2=1 5=30: IllegalArgumentException: MONTH: 1 -> 2 | lenient 1709251200000
+      strict 1=2024 2=12: IllegalArgumentException: MONTH | lenient 1735689600000
+      strict 2=-1: IllegalArgumentException: MONTH | lenient -2678400000
+      strict 1=0: IllegalArgumentException: YEAR | lenient -62167392000000
+      strict 0=2: IllegalArgumentException: ERA | lenient IllegalArgumentException: Invalid era
+      strict 5=32: IllegalArgumentException: DAY_OF_MONTH | lenient 2678400000
+      strict 10=12: IllegalArgumentException: HOUR | lenient 43200000
+      strict 11=24: IllegalArgumentException: HOUR_OF_DAY | lenient 86400000
+      strict 12=60: IllegalArgumentException: MINUTE | lenient 3600000
+      strict 14=-1: IllegalArgumentException: MILLISECOND | lenient -1
+      strict 15=50400001: IllegalArgumentException: ZONE_OFFSET | lenient -50400001
+      strict 16=7200000: -7200000 | lenient -7200000
+      strict 3=53: IllegalArgumentException: WEEK_OF_YEAR: 53 -> 1 | lenient 31104000000
+      strict 6=366: IllegalArgumentException: DAY_OF_YEAR: 366 -> 1 | lenient 31536000000
+      strict 8=6: IllegalArgumentException: DAY_OF_WEEK_IN_MONTH: 6 -> 2 | lenient 3283200000
+      strict 1=2024 2=6 5=14 7=1: 1720915200000 | lenient 1720915200000
+      strict 1=2024 2=6 5=14 7=2: IllegalArgumentException: DAY_OF_WEEK: 2 -> 1 | lenient 1720915200000
+      strict 1=2024 2=6 5=14 6=5: IllegalArgumentException: MONTH: 6 -> 0 | lenient 1704412800000
+      strict 6=5 1=2024 2=6 5=14: IllegalArgumentException: DAY_OF_YEAR: 5 -> 196 | lenient 1720915200000
+      strict 11=13 9=0: IllegalArgumentException: AM_PM: 0 -> 1 | lenient 46800000
+      strict 10=11 9=1 11=22: IllegalArgumentException: HOUR: 11 -> 10 | lenient 79200000
+      strict 1=1582 2=9 5=4: -12219379200000 | lenient -12219379200000
+      strict 1=1582 2=9 5=5: IllegalArgumentException: the specified date doesn't exist | lenient -12219292800000
+      strict 1=1582 2=9 5=15: -12219292800000 | lenient -12219292800000
+      strict 1=1582 2=9 5=10 6=100: IllegalArgumentException: MONTH: 9 -> 3 | lenient -12234672000000
+      strict 1=2024 2=6 5=14 15=32400000 16=3600000: 1720879200000 | lenient 1720879200000
+      after an instant 5=31: 1717159890123 31
+      after an instant 5=32: IllegalArgumentException: DAY_OF_MONTH IllegalArgumentException: DAY_OF_MONTH
+      after an instant 7=3: 1714481490123 3
+      after an instant 2=1: 1706791890123 1
+      after an instant 12=61: IllegalArgumentException: MINUTE IllegalArgumentException: MINUTE
+      after an instant 9=0: 1714524690123 0
+      refused: IllegalArgumentException: MONTH IllegalArgumentException: MONTH IllegalArgumentException: MONTH IllegalArgumentException: MONTH | not refused: 31 1 true false true false true false true
+      set right: 1733011200000, equal to a lenient one: false true 0, the week's year: 2025 2021 true
+      an hour the clock skips: IllegalArgumentException: HOUR_OF_DAY: 2 -> 3
+      root [BCE, CE] [Jan, Feb, Mar, Apr, May, Jun, Jul, Aug, Sep, Oct, Nov, Dec, ] [Jan, Feb, Mar, Apr, May, Jun, Jul, Aug, Sep, Oct, Nov, Dec, ] [, Sun, Mon, Tue, Wed, Thu, Fri, Sat] [, Sun, Mon, Tue, Wed, Thu, Fri, Sat] [AM, PM] GyMdkHmsSEDFwWahKzZ true false true
+      root [y MMMM d, EEEE] [HH:mm:ss zzzz] [y MMMM d, EEEE HH:mm] 2024 Jul 14, Sun | 12:30:45 GMT | 45 Mar 10, Thu 06:42; [y MMMM d] [HH:mm:ss z] [y MMMM d HH:mm:ss] 2024 Jul 14 | 12:30:45 UTC | 45 Mar 10 06:42:03; [y MMM d] [HH:mm:ss] [y MMM d HH:mm:ss z] 2024 Jul 14 | 12:30:45 | 45 Mar 10 06:42:03 UTC; [y-MM-dd] [HH:mm] [y-MM-dd HH:mm:ss zzzz] 2024-07-14 | 12:30 | 45-03-10 06:42:03 GMT;
+      root CE CE 2024 24 2024 02024 2024 24 7 07 Jul Jul Jul 7 07 Jul Jul 29 29 3 196 0196 14 14 2 Sun Sun 7 PM 12 12 12 0 12 12 30 30 45 45 678 678 00678 UTC GMT +0000 Z Z Z ; CE CE 2024 24 2024 02024 2024 24 1 01 Jan Jan Jan 1 01 Jan Jan 1 01 1 5 0005 5 05 1 Fri Fri 5 AM 0 00 24 0 12 12 7 07 9 09 3 003 00003 UTC GMT +0000 Z Z Z
+      root CE CE 9999 99 9999 09999 10000 00 12 12 Dec Dec Dec 12 12 Dec Dec 1 01 5 365 0365 31 31 5 Fri Fri 5 PM 23 23 23 11 11 11 59 59 59 59 999 999 00999 UTC GMT +0000 Z Z Z ; CE CE 1 01 001 00001 1 01 1 01 Jan Jan Jan 1 01 Jan Jan 1 01 1 1 0001 1 01 1 Sat Sat 6 AM 0 00 24 0 12 12 0 00 0 00 0 000 00000 UTC GMT +0000 Z Z Z
+      root BCE 45 45 0045 3 Mar 10 Thu AM 6:42:03.000 SimpleDateFormat [locale: "", pattern: "y"]$
+      en [BC, AD] [January, February, March, April, May, June, July, August, September, October, November, December, ] [Jan, Feb, Mar, Apr, May, Jun, Jul, Aug, Sep, Oct, Nov, Dec, ] [, Sunday, Monday, Tuesday, Wednesday, Thursday, Friday, Saturday] [, Sun, Mon, Tue, Wed, Thu, Fri, Sat] [AM, PM] GyMdkHmsSEDFwWahKzZ true true true
+      en [EEEE, MMMM d, y] [h:mm:ss<202f>a zzzz] [EEEE, MMMM d, y, h:mm<202f>a] Sunday, July 14, 2024 | 12:30:45<202f>PM Coordinated Universal Time | Thursday, March 10, 45, 6:42<202f>AM; [MMMM d, y] [h:mm:ss<202f>a z] [MMMM d, y, h:mm:ss<202f>a] July 14, 2024 | 12:30:45<202f>PM UTC | March 10, 45, 6:42:03<202f>AM; [MMM d, y] [h:mm:ss<202f>a] [MMM d, y, h:mm:ss<202f>a z] Jul 14, 2024 | 12:30:45<202f>PM | Mar 10, 45, 6:42:03<202f>AM UTC; [M/d/yy] [h:mm<202f>a] [M/d/yy, h:mm:ss<202f>a zzzz] 7/14/24 | 12:30<202f>PM | 3/10/45, 6:42:03<202f>AM Coordinated Universal Time;
+      en AD AD 2024 24 2024 02024 2024 24 7 07 Jul July July 7 07 Jul July 29 29 3 196 0196 14 14 2 Sun Sunday 7 PM 12 12 12 0 12 12 30 30 45 45 678 678 00678 UTC Coordinated Universal Time +0000 Z Z Z ; AD AD 2024 24 2024 02024 2024 24 1 01 Jan January January 1 01 Jan January 1 01 1 5 0005 5 05 1 Fri Friday 5 AM 0 00 24 0 12 12 7 07 9 09 3 003 00003 UTC Coordinated Universal Time +0000 Z Z Z
+      en AD AD 9999 99 9999 09999 10000 00 12 12 Dec December December 12 12 Dec December 1 01 5 365 0365 31 31 5 Fri Friday 5 PM 23 23 23 11 11 11 59 59 59 59 999 999 00999 UTC Coordinated Universal Time +0000 Z Z Z ; AD AD 1 01 001 00001 1 01 1 01 Jan January January 1 01 Jan January 1 01 1 1 0001 1 01 1 Sat Saturday 6 AM 0 00 24 0 12 12 0 00 0 00 0 000 00000 UTC Coordinated Universal Time +0000 Z Z Z
+      en BC 45 45 0045 3 March 10 Thu AM 6:42:03.000 SimpleDateFormat [locale: "English", pattern: "y"]$
+      en_US [BC, AD] [January, February, March, April, May, June, July, August, September, October, November, December, ] [Jan, Feb, Mar, Apr, May, Jun, Jul, Aug, Sep, Oct, Nov, Dec, ] [, Sunday, Monday, Tuesday, Wednesday, Thursday, Friday, Saturday] [, Sun, Mon, Tue, Wed, Thu, Fri, Sat] [AM, PM] GyMdkHmsSEDFwWahKzZ true true true
+      en_US [EEEE, MMMM d, y] [h:mm:ss<202f>a zzzz] [EEEE, MMMM d, y, h:mm<202f>a] Sunday, July 14, 2024 | 12:30:45<202f>PM Coordinated Universal Time | Thursday, March 10, 45, 6:42<202f>AM; [MMMM d, y] [h:mm:ss<202f>a z] [MMMM d, y, h:mm:ss<202f>a] July 14, 2024 | 12:30:45<202f>PM UTC | March 10, 45, 6:42:03<202f>AM; [MMM d, y] [h:mm:ss<202f>a] [MMM d, y, h:mm:ss<202f>a z] Jul 14, 2024 | 12:30:45<202f>PM | Mar 10, 45, 6:42:03<202f>AM UTC; [M/d/yy] [h:mm<202f>a] [M/d/yy, h:mm:ss<202f>a zzzz] 7/14/24 | 12:30<202f>PM | 3/10/45, 6:42:03<202f>AM Coordinated Universal Time;
+      en_US AD AD 2024 24 2024 02024 2024 24 7 07 Jul July July 7 07 Jul July 29 29 3 196 0196 14 14 2 Sun Sunday 7 PM 12 12 12 0 12 12 30 30 45 45 678 678 00678 UTC Coordinated Universal Time +0000 Z Z Z ; AD AD 2024 24 2024 02024 2024 24 1 01 Jan January January 1 01 Jan January 1 01 1 5 0005 5 05 1 Fri Friday 5 AM 0 00 24 0 12 12 7 07 9 09 3 003 00003 UTC Coordinated Universal Time +0000 Z Z Z
+      en_US AD AD 9999 99 9999 09999 10000 00 12 12 Dec December December 12 12 Dec December 1 01 5 365 0365 31 31 5 Fri Friday 5 PM 23 23 23 11 11 11 59 59 59 59 999 999 00999 UTC Coordinated Universal Time +0000 Z Z Z ; AD AD 1 01 001 00001 1 01 1 01 Jan January January 1 01 Jan January 1 01 1 1 0001 1 01 1 Sat Saturday 6 AM 0 00 24 0 12 12 0 00 0 00 0 000 00000 UTC Coordinated Universal Time +0000 Z Z Z
+      en_US BC 45 45 0045 3 March 10 Thu AM 6:42:03.000 SimpleDateFormat [locale: "English (United States)", pattern: "y"]$
+      en_GB [BC, AD] [January, February, March, April, May, June, July, August, September, October, November, December, ] [Jan, Feb, Mar, Apr, May, Jun, Jul, Aug, Sept, Oct, Nov, Dec, ] [, Sunday, Monday, Tuesday, Wednesday, Thursday, Friday, Saturday] [, Sun, Mon, Tue, Wed, Thu, Fri, Sat] [am, pm] GyMdkHmsSEDFwWahKzZ true false true
+      en_GB [EEEE, d MMMM y] [HH:mm:ss zzzz] [EEEE, d MMMM y, HH:mm] Sunday, 14 July 2024 | 12:30:45 Coordinated Universal Time | Thursday, 10 March 45, 06:42; [d MMMM y] [HH:mm:ss z] [d MMMM y, HH:mm:ss] 14 July 2024 | 12:30:45 UTC | 10 March 45, 06:42:03; [d MMM y] [HH:mm:ss] [d MMM y, HH:mm:ss z] 14 Jul 2024 | 12:30:45 | 10 Mar 45, 06:42:03 UTC; [dd/MM/y] [HH:mm] [dd/MM/y, HH:mm:ss zzzz] 14/07/2024 | 12:30 | 10/03/45, 06:42:03 Coordinated Universal Time;
+      en_GB AD AD 2024 24 2024 02024 2024 24 7 07 Jul July July 7 07 Jul July 28 28 2 196 0196 14 14 2 Sun Sunday 7 pm 12 12 12 0 12 12 30 30 45 45 678 678 00678 UTC Coordinated Universal Time +0000 Z Z Z ; AD AD 2024 24 2024 02024 2024 24 1 01 Jan January January 1 01 Jan January 1 01 1 5 0005 5 05 1 Fri Friday 5 am 0 00 24 0 12 12 7 07 9 09 3 003 00003 UTC Coordinated Universal Time +0000 Z Z Z
+      en_GB AD AD 9999 99 9999 09999 9999 99 12 12 Dec December December 12 12 Dec December 52 52 5 365 0365 31 31 5 Fri Friday 5 pm 23 23 23 11 11 11 59 59 59 59 999 999 00999 UTC Coordinated Universal Time +0000 Z Z Z ; AD AD 1 01 001 00001 0 00 1 01 Jan January January 1 01 Jan January 53 53 0 1 0001 1 01 1 Sat Saturday 6 am 0 00 24 0 12 12 0 00 0 00 0 000 00000 UTC Coordinated Universal Time +0000 Z Z Z
+      en_GB BC 45 45 0045 3 March 10 Thu am 6:42:03.000 SimpleDateFormat [locale: "English (United Kingdom)", pattern: "y"]$
+      en_CA [BC, AD] [January, February, March, April, May, June, July, August, September, October, November, December, ] [Jan, Feb, Mar, Apr, May, Jun, Jul, Aug, Sep, Oct, Nov, Dec, ] [, Sunday, Monday, Tuesday, Wednesday, Thursday, Friday, Saturday] [, Sun, Mon, Tue, Wed, Thu, Fri, Sat] [a.m., p.m.] GyMdkHmsSEDFwWahKzZ true false true
+      en_CA [EEEE, MMMM d, y] [h:mm:ss<202f>a zzzz] [EEEE, MMMM d, y, h:mm<202f>a] Sunday, July 14, 2024 | 12:30:45<202f>p.m. Coordinated Universal Time | Thursday, March 10, 45, 6:42<202f>a.m.; [MMMM d, y] [h:mm:ss<202f>a z] [MMMM d, y, h:mm:ss<202f>a] July 14, 2024 | 12:30:45<202f>p.m. UTC | March 10, 45, 6:42:03<202f>a.m.; [MMM d, y] [h:mm:ss<202f>a] [MMM d, y, h:mm:ss<202f>a z] Jul 14, 2024 | 12:30:45<202f>p.m. | Mar 10, 45, 6:42:03<202f>a.m. UTC; [y-MM-dd] [h:mm<202f>a] [y-MM-dd, h:mm:ss<202f>a zzzz] 2024-07-14 | 12:30<202f>p.m. | 45-03-10, 6:42:03<202f>a.m. Coordinated Universal Time;
+      en_CA AD AD 2024 24 2024 02024 2024 24 7 07 Jul July July 7 07 Jul July 29 29 3 196 0196 14 14 2 Sun Sunday 7 p.m. 12 12 12 0 12 12 30 30 45 45 678 678 00678 UTC Coordinated Universal Time +0000 Z Z Z ; AD AD 2024 24 2024 02024 2024 24 1 01 Jan January January 1 01 Jan January 1 01 1 5 0005 5 05 1 Fri Friday 5 a.m. 0 00 24 0 12 12 7 07 9 09 3 003 00003 UTC Coordinated Universal Time +0000 Z Z Z
+      en_CA AD AD 9999 99 9999 09999 10000 00 12 12 Dec December December 12 12 Dec December 1 01 5 365 0365 31 31 5 Fri Friday 5 p.m. 23 23 23 11 11 11 59 59 59 59 999 999 00999 UTC Coordinated Universal Time +0000 Z Z Z ; AD AD 1 01 001 00001 1 01 1 01 Jan January January 1 01 Jan January 1 01 1 1 0001 1 01 1 Sat Saturday 6 a.m. 0 00 24 0 12 12 0 00 0 00 0 000 00000 UTC Coordinated Universal Time +0000 Z Z Z
+      en_CA BC 45 45 0045 3 March 10 Thu a.m. 6:42:03.000 SimpleDateFormat [locale: "English (Canada)", pattern: "y"]$
+      UTC: UTC|GMT|+0000|Z|Z|Z UTC|Coordinated Universal Time|+0000|Z|Z|Z Coordinated Universal Time
+      GMT: GMT|GMT|+0000|Z|Z|Z GMT|Greenwich Mean Time|+0000|Z|Z|Z Greenwich Mean Time
+      Etc/UTC: UTC|GMT|+0000|Z|Z|Z UTC|Coordinated Universal Time|+0000|Z|Z|Z Coordinated Universal Time
+      Zulu: UTC|GMT|+0000|Z|Z|Z UTC|Coordinated Universal Time|+0000|Z|Z|Z Coordinated Universal Time
+      Greenwich: GMT|GMT|+0000|Z|Z|Z GMT|Greenwich Mean Time|+0000|Z|Z|Z Greenwich Mean Time
+      Etc/GMT+5: GMT-05:00|GMT-05:00|-0500|-05|-0500|-05:00 GMT-05:00|GMT-05:00|-0500|-05|-0500|-05:00 GMT-05:00
+      Etc/GMT-14: GMT+14:00|GMT+14:00|+1400|+14|+1400|+14:00 GMT+14:00|GMT+14:00|+1400|+14|+1400|+14:00 GMT+14:00
+      GMT+05:30: GMT+05:30|GMT+05:30|+0530|+05|+0530|+05:30 GMT+05:30|GMT+05:30|+0530|+05|+0530|+05:30 GMT+05:30
+      GMT-08:00: GMT-08:00|GMT-08:00|-0800|-08|-0800|-08:00 GMT-08:00|GMT-08:00|-0800|-08|-0800|-08:00 GMT-08:00
+      GMT+00:00: GMT+00:00|GMT+00:00|+0000|Z|Z|Z GMT+00:00|GMT+00:00|+0000|Z|Z|Z GMT+00:00
+      an offset of 0: +0000|Z|Z|Z
+      an offset of 1000: +0000|+00|+0000|+00:00
+      an offset of -1000: +0000|+00|+0000|+00:00
+      an offset of 34200000: +0930|+09|+0930|+09:30
+      an offset of -34200000: -0930|-09|-0930|-09:30
+      an offset of 86400000: +2400|+24|+2400|+24:00
+      a region's name: PDT
+      a region's offset: -0700 -07:00 -0800 -08:00
+      pattern []: []
+      pattern ['']: [']
+      pattern [']: IllegalArgumentException: Unterminated quote
+      pattern ['a]: IllegalArgumentException: Unterminated quote
+      pattern ['''']: ['']
+      pattern [''']: IllegalArgumentException: Unterminated quote
+      pattern [yyyy'y'MM]: [2024y07]
+      pattern [h 'o''clock' a]: [12 o'clock PM]
+      pattern [yyyy<e9>MM 12;]: [2024<e9>07 12;]
+      pattern [b']: IllegalArgumentException: Illegal pattern character 'b'
+      pattern [XXXXb]: IllegalArgumentException: Illegal pattern character 'b'
+      pattern [XXXX']: IllegalArgumentException: invalid ISO 8601 format: length=4
+      pattern [XXXX]: IllegalArgumentException: invalid ISO 8601 format: length=4
+      pattern [A]: IllegalArgumentException: Illegal pattern character 'A'
+      pattern [yyyy-MM-dd'T'HH:mm:ss.SSSXXX]: [2024-07-14T12:30:45.678Z]
+      pattern [EEE, dd MMM yyyy HH:mm:ss zzz]: [Sun, 14 Jul 2024 12:30:45 UTC]
+      pattern [y-M-d H:m:s.S]: [2024-7-14 12:30:45.678]
+      number: [M|7]=15638400000@1/-1 [M|007]=15638400000@3/-1 [M|  7]=15638400000@3/-1 [M|<9>7]=15638400000@2/-1 [M|<a>7]=null@0/0 [M|+7]=null@0/0
+      number: [M|-7]=-21168000000@2/-1!null@0/2 [M|- 7]=null@0/0 [M|7x]=15638400000@1/-1 [M|13]=31536000000@2/-1!null@0/2 [d|0]=-86400000@1/-1!null@0/1 [H|99]=356400000@2/-1!null@0/2
+      number: [y|1234567890]=2065649330891296768@10/-1!null@0/10 [y|12345678901]=1430098571831151616@11/-1!null@0/11 [y|99999999999999999999]=-6019000092841406464@20/-1!null@0/20 [d|1,2]=0@1/-1 [d|1.5]=0@1/-1 [d|<661><ff12>]=950400000@2/-1
+      number: [yy|<662><664>]=1704067200000@2/-1 [M|]=null@0/0 [M| ]=null@0/0 [yyyyMMdd|20240714]=1720915200000@8/-1 [yyyyMMdd|2024714]=1888444800000@7/-1!null@0/7 [yyyyMMdd|24714]=null@0/4
+      number: [yyyyMMdd| 20240714]=-55628640000000@9/-1!null@0/9 [yyyyMMdd|-20240714]=-68377910400000@9/-1!null@0/9 [yyMMdd|240714]=1720915200000@6/-1 [yyMMdd|123]=null@0/2 [yMd|123]=-62132918400000@3/-1 [yMd|1]=null@0/1
+      number: [Hmm|12]=3720000@2/-1 [HHmm|12]=null@0/2 [HHmm|123]=43380000@3/-1 [yyyyMMddHHmmss|2024071412304]=1720960204000@13/-1 [sS|45678]=9678@5/-1!null@0/5 [dMMMy|14Jul2024]=1720915200000@9/-1
+      number: [hmma|930PM]=77400000@5/-1 [yyyyu|20247]=1704585600000@5/-1 [HH:mm:ss.SSS|12:30:45.5]=45045005@10/-1 [HH:mm:ss.SSS|12:30:45.1234]=45046234@13/-1!null@0/13 [S|1234]=1234@4/-1!null@0/4 [u|0]=172800000@1/-1!null@0/1
+      number: [u|1]=345600000@1/-1 [u|7]=259200000@1/-1 [u|8]=259200000@1/-1!null@0/1 [H|24]=86400000@2/-1!null@0/2 [k|24]=0@2/-1 [k|0]=0@1/-1!null@0/1
+      number: [k|25]=90000000@2/-1!null@0/2 [K|12]=43200000@2/-1!null@0/2 [h|12]=0@2/-1 [h|0]=0@1/-1!null@0/1 [h|13]=46800000@2/-1!null@0/2 [h:mm a|12:30 AM]=1800000@8/-1
+      number: [h:mm a|12:30 PM]=45000000@8/-1 [H:mm a|13:30 AM]=48600000@8/-1!null@0/8 [a h:mm|PM 1:30]=48600000@7/-1
+      year: [yy|49]=2493072000000@2/-1 [yy|50]=-631152000000@2/-1 [yy|00]=946684800000@2/-1 [yy|5]=-62009539200000@1/-1 [yy|005]=-62009539200000@3/-1 [yy|123]=-58285785600000@3/-1
+      year: [yy|-1]=-62198928000000@2/-1!null@0/2 [yy| 49]=2493072000000@3/-1 [y|49]=2493072000000@2/-1 [yyy|49]=-60621004800000@2/-1 [yyyy|49]=-60621004800000@2/-1 [yyyy|00]=-62167392000000@2/-1!null@0/2
+      year: [MM/dd/yy|01/11/12]=1326240000000@8/-1 [MM/dd/yyyy|01/11/12]=-61787836800000@8/-1 [MM/dd/yy|01/02/3]=-62072611200000@7/-1 [MM/dd/yy|01/02/-3]=-62261913600000@8/-1!null@0/8 [G yy|BC 24]=-126008352000000@5/-1 [y G|44 Before Christ]=-126639504000000@16/-1
+      year: [yyyy-MM-dd|0000-01-01]=-62167392000000@10/-1!null@0/10 [yyyy-MM-dd|1582-10-04]=-12219379200000@10/-1 [yyyy-MM-dd|1582-10-05]=-12219292800000@10/-1!null@0/10 [yyyy-MM-dd|1582-10-15]=-12219292800000@10/-1 [yyyy-MM-dd|2024-02-29]=1709164800000@10/-1 [yyyy-MM-dd|2023-02-29]=1677628800000@10/-1!null@0/10
+      year: [yyyy-MM-dd|2024-13-01]=1735689600000@10/-1!null@0/10 [yyyy-DDD|2023-366]=1704067200000@8/-1!null@0/8 [yyyy-MM-dd HH:mm:ss|2024-07-14 24:00:00]=1721001600000@19/-1!null@0/19 [yyyy-MM-dd E|2024-07-14 Mon]=1720915200000@14/-1!null@0/14 [E yyyy-MM-dd|Mon 2024-07-14]=1720915200000@14/-1!null@0/14 [yyyy MM dd DDD|2024 07 14 005]=1704412800000@14/-1!null@0/14
+      year: [DDD yyyy MM dd|005 2024 07 14]=1720915200000@14/-1!null@0/14 [dd DDD dd|14 005 20]=1641600000@9/-1!null@0/9 [yyyy MM yyyy|2024 07 2025]=1751328000000@12/-1 [yyyy w E|2024 29 Sun]=1720915200000@11/-1 [yyyy MM F E|2024 07 5 Sun]=1722729600000@13/-1!null@0/13 [yyyy w|2024 54]=1736035200000@7/-1!null@0/7
+      century [50-06-30 23:59:59] 2540246399000 2540246399000 -615509876996
+      century [50-07-01 01:02:03] 2540250123000 2540250123000 -615509876996
+      century [50-07-01 01:02:04] -615509876000 -615509876000 -615509876996
+      century [49-12-31 00:00:00] 2524521600000 2524521600000 -615509876996
+      century [51-01-01 00:00:00] -599616000000 -599616000000 -615509876996
+      century [50-02-30 00:00:00] 2529792000000 null -615509876996
+      century -60621004800000 -57465244800000 true
+      word en_US: [MMM|Jul]=15638400000@3/-1 [MMM|JULY]=15638400000@4/-1 [MMMM|jul]=15638400000@3/-1 [MMM|Julyx]=15638400000@4/-1 [MMM|Sept]=20995200000@3/-1 [MMM|Septem]=20995200000@3/-1
+      word en_US: [LLLL|September]=20995200000@9/-1 [MMM|Ma]=null@0/0 [MMM|Marc]=5097600000@3/-1 [MMM| Jul]=null@0/1 [M|Jul]=null@0/0 [E|Sunday]=259200000@6/-1
+      word en_US: [EEEE|sun]=259200000@3/-1 [E|Su]=null@0/0 [E|Tues]=432000000@3/-1 [a|PM]=43200000@2/-1 [a|pm]=43200000@2/-1 [a|p.m.]=null@0/0
+      word en_US: [a|P]=null@0/0 [h a|1 pm]=46800000@4/-1 [h a|1PM]=null@0/1 [G|AD]=0@2/-1 [G|bc]=-124304284800000@2/-1 [G|CE]=null@0/0
+      word en_US: [G|BCE]=-124304284800000@2/-1 [G|Anno Domini]=0@11/-1 [y G|44 before christ]=-126639504000000@16/-1
+      word root: [MMM|Jul]=15638400000@3/-1 [MMM|JULY]=15638400000@3/-1 [MMMM|jul]=15638400000@3/-1 [MMM|Julyx]=15638400000@3/-1 [MMM|Sept]=20995200000@3/-1 [MMM|Septem]=20995200000@3/-1
+      word root: [LLLL|September]=20995200000@3/-1 [MMM|Ma]=null@0/0 [MMM|Marc]=5097600000@3/-1 [MMM| Jul]=null@0/1 [M|Jul]=null@0/0 [E|Sunday]=259200000@3/-1
+      word root: [EEEE|sun]=259200000@3/-1 [E|Su]=null@0/0 [E|Tues]=432000000@3/-1 [a|PM]=43200000@2/-1 [a|pm]=43200000@2/-1 [a|p.m.]=null@0/0
+      word root: [a|P]=null@0/0 [h a|1 pm]=46800000@4/-1 [h a|1PM]=null@0/1 [G|AD]=null@0/0 [G|bc]=null@0/0 [G|CE]=0@2/-1
+      word root: [G|BCE]=-124304284800000@3/-1 [G|Anno Domini]=null@0/0 [y G|44 before christ]=null@0/3
+      word en_GB: [MMM|Jul]=15638400000@3/-1 [MMM|JULY]=15638400000@4/-1 [MMMM|jul]=15638400000@3/-1 [MMM|Julyx]=15638400000@4/-1 [MMM|Sept]=20995200000@4/-1 [MMM|Septem]=20995200000@4/-1
+      word en_GB: [LLLL|September]=20995200000@9/-1 [MMM|Ma]=null@0/0 [MMM|Marc]=5097600000@3/-1 [MMM| Jul]=null@0/1 [M|Jul]=null@0/0 [E|Sunday]=259200000@6/-1
+      word en_GB: [EEEE|sun]=259200000@3/-1 [E|Su]=null@0/0 [E|Tues]=432000000@3/-1 [a|PM]=43200000@2/-1 [a|pm]=43200000@2/-1 [a|p.m.]=null@0/0
+      word en_GB: [a|P]=null@0/0 [h a|1 pm]=46800000@4/-1 [h a|1PM]=null@0/1 [G|AD]=0@2/-1 [G|bc]=-124304284800000@2/-1 [G|CE]=null@0/0
+      word en_GB: [G|BCE]=-124304284800000@2/-1 [G|Anno Domini]=0@11/-1 [y G|44 before christ]=-126639504000000@16/-1
+      word en_CA: [MMM|Jul]=15638400000@3/-1 [MMM|JULY]=15638400000@4/-1 [MMMM|jul]=15638400000@3/-1 [MMM|Julyx]=15638400000@4/-1 [MMM|Sept]=20995200000@3/-1 [MMM|Septem]=20995200000@3/-1
+      word en_CA: [LLLL|September]=20995200000@9/-1 [MMM|Ma]=null@0/0 [MMM|Marc]=5097600000@3/-1 [MMM| Jul]=null@0/1 [M|Jul]=null@0/0 [E|Sunday]=259200000@6/-1
+      word en_CA: [EEEE|sun]=259200000@3/-1 [E|Su]=null@0/0 [E|Tues]=432000000@3/-1 [a|PM]=null@0/0 [a|pm]=null@0/0 [a|p.m.]=43200000@4/-1
+      word en_CA: [a|P]=null@0/0 [h a|1 pm]=null@0/2 [h a|1PM]=null@0/1 [G|AD]=0@2/-1 [G|bc]=-124304284800000@2/-1 [G|CE]=null@0/0
+      word en_CA: [G|BCE]=-124304284800000@2/-1 [G|Anno Domini]=0@11/-1 [y G|44 before christ]=-126639504000000@16/-1
+      between: [yyyy-MM-dd|2024/07/14]=null@0/4 [yyyy-MM-dd|2024-07-14 rest]=1720915200000@10/-1 [yyyy-MM-dd|2024-07]=null@0/7 [yyyy-MM-dd|2024-07-]=null@0/8 [yyyy-MM-dd|2024--07-14]=1684022400000@11/-1!null@0/11 [yyyy-MM-dd|2024 -07-14]=null@0/4
+      between: [yyyy-MM-dd|2024- 07-14]=1720915200000@11/-1 [yyyy MM dd|2024  07   14]=1720915200000@13/-1 [yyyy MM dd|2024<9>07<9>14]=null@0/4 [yyyy MM dd|2024<a0>07<3000>14]=1720915200000@10/-1!null@0/4 [yyyy<202f>MM|2024 07]=1719792000000@7/-1!null@0/4 [yyyy MM|2024<2028>07]=null@0/4
+      between: [yyyy  MM|2024 07]=null@0/5 [yyyy 'a' MM|2024 A 07]=null@0/5 [yyyy'T'MM|2024T07]=1719792000000@7/-1 [yyyy''MM|2024'07]=1719792000000@7/-1 ['on' yyyy|o 2024]=null@0/1 [yyyy 'end'|2024 en]=null@0/7
+      between: [yyyy |2024]=null@0/4 [ yyyy|  2024]=1704067200000@6/-1 [|x]=0@0/-1 ['x'|y]=null@0/0 [h:mm<202f>a|7:30 PM]=70200000@7/-1!null@0/4 [h:mm<202f>a|7:30  PM]=null@0/6!null@0/4
+      between: [HH:mm|9:5]=32700000@3/-1 [HH:mm|-1:00]=-3600000@5/-1!null@0/5
+      zone: [z|GMT]=0@3/-1 [z|gmt]=0@3/-1 [z|GMTx]=0@3/-1 [z|UTC]=0@3/-1 [z|utc]=0@3/-1 [z|UT]=null@0/0
+      zone: [z|Z]=null@0/0 [z|GMT+9:00]=-32400000@8/-1 [z|GMT+09:00]=-32400000@9/-1 [z|GMT-08:00]=28800000@9/-1 [z|GMT+9]=null@0/5 [z|GMT+09]=null@0/6
+      zone: [z|GMT+0900]=null@0/6 [z|GMT+24:00]=null@0/5 [z|GMT+23:59]=-86340000@9/-1!null@0/9 [z|GMT+09:60]=null@0/8 [z|GMT+9:5]=null@0/7 [z|GMT +09:00]=0@3/-1
+      zone: [z|GMT+ 09:00]=null@0/4 [z|GMT+]=null@0/4 [z|+0900]=-32400000@5/-1 [z|-0800]=28800000@5/-1 [z|+09:00]=null@0/3 [z|+09]=null@0/3
+      zone: [z|+9]=null@0/2 [z|+900]=null@0/2 [z|+2400]=null@0/2 [z|+0960]=null@0/4 [z|+]=null@0/1 [z|0900]=null@0/0
+      zone: [z|+<660><669><660><660>]=null@0/1 [z|Coordinated Universal Time]=0@26/-1 [z| UTC]=0@4/-1 [Z|GMT+09:00]=-32400000@9/-1 [Z|+0900]=-32400000@5/-1 [Z| +0900]=-32400000@6/-1
+      zone: [Z|UTC]=0@3/-1 [X|Z]=0@1/-1 [X|+09]=-32400000@3/-1 [X|+0930]=-32400000@3/-1 [X|+9]=null@0/2 [X|+24]=null@0/2
+      zone: [X|GMT]=null@0/1 [X| +09]=-32400000@4/-1 [XX|+0930]=-34200000@5/-1 [XX|+09]=null@0/3 [XX|+0960]=null@0/4 [XX|Z]=0@1/-1
+      zone: [XXX|+09:30]=-34200000@6/-1 [XXX|+0930]=null@0/3 [XXX|+09:]=null@0/4 [XXX|+09:60]=null@0/5 [XXX|-08:00]=28800000@6/-1 [yyyy-MM-dd HH:mm z|2024-07-14 12:30 GMT+09:00]=1720927800000@26/-1
+      zone: [yyyy-MM-dd'T'HH:mm:ss.SSSXXX|2024-07-14T12:30:45.678+09:00]=1720927845678@29/-1 [yyyy-MM-dd'T'HH:mm:ss.SSSZ|2024-07-14T12:30:45.678-0800]=1720989045678@28/-1 [EEE, dd MMM yyyy HH:mm:ss zzz|Sun, 14 Jul 2024 12:30:45 GMT]=1720960245000@29/-1 [EEE, dd MMM yyyy HH:mm:ss zzz|Mon, 14 Jul 2024 12:30:45 GMT]=1720960245000@29/-1!null@0/29 [EEE, dd-MMM-yy HH:mm:ss zzz|Sunday, 14-Jul-24 12:30:45 GMT]=1720960245000@30/-1 [EEE MMM dd HH:mm:ss yyyy|Sun Jul 14 12:30:45 2024]=1720960245000@24/-1
+      zone: [z HH z|GMT+01:00 12 GMT+02:00]=36000000@22/-1 [z|America/Los_Angeles]=null@0/0
+      its own name: 18000000@10 Etc/GMT+5
+      a week year read: 1703980800000@4/-1
+      an exponent read: 86313600000@3/-1 -62167392000000@3/-1
+      parse [2024-07-14]: 1720915200000 | 1720915200000
+      parse [2024-07]: Unparseable date: "2024-07" at 7 | Format.parseObject(String) failed at 7
+      parse [x]: Unparseable date: "x" at 0 | Format.parseObject(String) failed at 0
+      parse []: Unparseable date: "" at 0 | Format.parseObject(String) failed at 0
+      parse [2024-07-14 rest]: 1720915200000 | 1720915200000
+      from 0: null@0/0
+      from 2: 1720915200000@12/-1
+      from 3: -61393161600000@12/-1
+      from 10: null@10/12
+      from 11: null@11/12
+      from -1: StringIndexOutOfBoundsException: Index -1 out of bounds for length 12@-1/-1
+      no text: true true NullPointerException: date must not be null
+      yyyy-MM-dd yyyy-MM-dd true SimpleDateFormat [locale: "English (United States)", pattern: "yyyy-MM-dd"]$ java.util.GregorianCalendar true 2/4 true true true SimpleDateFormat [locale: "English (United Kingdom)", pattern: "d MMMM y"]$
+      equal: true true true true false false false false false true false false true true
+      symbols: January later 12 y July | after 2024 m7 s7 w1 d1 PM July Jul | 1720353600000@34 false false false null [] true
+      localized: BBBB-CC-DD FF:GG R YYYY u | yyyy MM 'B' | IllegalArgumentException: Illegal pattern  character 'Y' | IllegalArgumentException: Unfinished quote in pattern | IllegalArgumentException: Illegal pattern character 'b' | yyyy-MM-dd
+      [AD 2024-07-14 Sun 12:30:45.678 PM 12 12 00 196 2 29 3 UTC +0000 24 07 07 Z] 0..0 2..4 5..9 10..12 13..15 39..41 20..22 23..25 26..28 29..32 16..19 45..48 49..50 51..53 54..55 33..35 36..38 42..44 56..59 0..0 AD 2024-07-14 Sun 12:30:45.678 PM 12 12 00 196 2 29 3 UTC +0000 24 07 07 Z AD 2017-07-14 IllegalArgumentException: Cannot format given Object as a Date
+      M/d/yy, h:mm<202f>a | MMM d, y | h:mm:ss<202f>a | MMM d, y, h:mm:ss<202f>a | M/d/yy, h:mm<202f>a | IllegalArgumentException: Illegal date style 4 | IllegalArgumentException: Illegal time style -1 | IllegalArgumentException: Illegal time style 8 | IllegalArgumentException: Illegal date style 7 | true NullPointerException: null NullPointerException: null true true
+      name: [z|Greenwich Mean Time]=0@19/-1 in GMT [z| GMT]=0@4/-1 in GMT [z| GMT+09:00]=0@4/-1 in GMT [HH:mmZ|12:30 GMT]=45000000@9/-1 in GMT [z|greenwich mean time]=0@19/-1 in GMT
+      name root: [z|UTC]=0@3/-1 [z|Coordinated Universal Time]=null@0/0 [z|Greenwich Mean Time]=null@0/0 [z| GMT]=0@4/-1
+      name en_GB: [z|Coordinated Universal Time]=0@26/-1 [z| UTC]=0@4/-1
+      in GMT: 0@3>UTC 0@3>UTC 0@3 0@3 0@4 0@4>UTC 0@19 null 0@26>UTC null -3600000@5 -3600000@5
+      in Etc/UTC: 0@3 0@3 0@3 0@3 0@4>GMT 0@4 0@19>GMT null 0@26 null -3600000@5 -3600000@5
+      in Greenwich: 0@3>UTC 0@3>UTC 0@3 0@3 0@4 0@4 0@19 null 0@26>UTC null -3600000@5 -3600000@5
+      in Etc/GMT+5: 0@3>UTC 0@3>UTC 0@3 0@3 0@4>GMT 0@4>UTC 0@19>GMT null 0@26>UTC null -3600000@5 -3600000@5
+      in GMT+09:00: 0@3>UTC 0@3>UTC 0@3 0@3 0@4>GMT 0@4>UTC 0@19>GMT null 0@26>UTC null -3600000@5 -3600000@5
+      a region's name read: 28800000@3/-1 in America/Los_Angeles
+      London's name read: -3600000@19/-1 in GB
     stderr: |
       WARNING: Use of the three-letter time zone ID "PST" is deprecated and it will be removed in a future release
+    image:
+      a region's name: "UnsupportedOperationException: the name in words of the time zone America/Los_Angeles (the pattern letter z) is not supported by the experimental Java subset yet"
+      a week year read: "UnsupportedOperationException: reading a week year (the pattern letter Y) is not supported by the experimental Java subset yet"
+      an exponent read: "0@1/-1 null@0/0"
+      a region's name read: "null@0/0"
+      London's name read: "null@0/0"
   # The default locale and zone and the standard streams a program sets, and what reads
   # them from then on: nothing here is the shared program's, which sets none of them.
   - name: a-program-sets-the-default-locale-the-zone-and-the-standard-streams
