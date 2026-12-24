@@ -542,9 +542,17 @@ public final class LispPreludeLibrary {
 				(defun macro-function (symbol &optional environment)
 				  (%macro-fn symbol nil))
 				""");
-		// The write of a (setf macro-function) the program runs: an alist macro-function
-		// reads first (UserMacroExpander.emitMacroFunctionTable). Same refusals, in the
-		// same order and words, as LispEvaluator.writeMacroFunction.
+		// The write of a macro function the program runs -- a (setf macro-function), a
+		// defmacro below the top level or an eval'd one: an alist macro-function reads
+		// first (MACRO_WRITES_SOURCES), and the compiled eval ahead of its functions.
+		// Same refusals, in the same order and words, as
+		// LispEvaluator.writeMacroFunction. %written-macro is the macro function a form's
+		// operator names when macroexpand[-1] runs: a macro the eval'd macrolet around
+		// the
+		// form binds, by the environment _eval hands a macro function (its alist,
+		// .kb/eval-runtime.md), else a written one. %unbind-macro is what fmakunbound and
+		// (setf symbol-function) do to a name's macro: gone, one the compile consumed
+		// included, so its entry stays with no function.
 		SOURCES.put(LispNames.SET_MACRO_FUNCTION, """
 				(defvar %macro-function-writes% nil)
 				(defun %set-macro-function (symbol function)
@@ -567,6 +575,25 @@ public final class LispPreludeLibrary {
 				        (setq %macro-function-writes%
 				              (cons (cons symbol function) %macro-function-writes%))))
 				  function)
+				(defun %written-macro (name environment)
+				  (let ((local (if (consp environment)
+				                   (assoc name (cdr (assoc '%eval-macros environment)))
+				                   nil)))
+				    (if local
+				        (let ((expander (cdr local)))
+				          (lambda (form environment)
+				            (declare (ignore environment))
+				            (funcall expander form)))
+				        (cdr (assoc name %macro-function-writes%)))))
+				(defun %unbind-macro (name)
+				  (if (symbolp name)
+				      (let ((written (assoc name %macro-function-writes%)))
+				        (if written
+				            (rplacd written nil)
+				            (setq %macro-function-writes%
+				                  (cons (cons name nil) %macro-function-writes%))))
+				      nil)
+				  name)
 				""");
 		// compiler-macro-function: nil for every name in a program without a compiler
 		// macro; UserMacroExpander overrides it with the program's own table, answering
@@ -6765,6 +6792,49 @@ public final class LispPreludeLibrary {
 	 */
 	private static final Map<String, String> READTABLE_SOURCES = new LinkedHashMap<>();
 
+	/**
+	 * The entries a program that writes a macro function when it runs
+	 * ({@link LispNames#SET_MACRO_FUNCTION}) gets in another form: what it wrote answers
+	 * first. The function of a macro only the compile knew cannot expand, but it can be
+	 * installed under another name: handed a form of that name, it answers the same form
+	 * of its own.
+	 */
+	private static final Map<String, String> MACRO_WRITES_SOURCES = Map.of(LispNames.MACRO_FN_INTERNAL, """
+			(defun %%macro-fn (symbol names)
+			  (let ((written (assoc symbol %%macro-function-writes%%)))
+			    (cond (written (cdr written))
+			          ((or (member symbol names) (member symbol '(%s)))
+			           (lambda (form environment)
+			             (if (and (consp form) (not (eq (car form) symbol)))
+			                 (cons symbol (cdr form))
+			                 (%%macro-expander-stub form environment))))
+			          (t nil))))
+			""".formatted(nameTable(PackageRegistry.runtimeMacroNames())), LispNames.MACROEXPAND, """
+			(defun macroexpand (form &optional environment)
+			  (let ((written (if (consp form) (%written-macro (car form) environment) nil)))
+			    (cond (written (values (macroexpand (funcall written form environment) environment) t))
+			          ((and (consp form) (macro-function (car form)))
+			           (error "macroexpand: a compiled program cannot expand a macro at run time"))
+			          (t (values form nil)))))
+			""", LispNames.MACROEXPAND_1, """
+			(defun macroexpand-1 (form &optional environment)
+			  (let ((written (if (consp form) (%written-macro (car form) environment) nil)))
+			    (cond (written (values (funcall written form environment) t))
+			          ((and (consp form) (macro-function (car form)))
+			           (error "macroexpand-1: a compiled program cannot expand a macro at run time"))
+			          (t (values form nil)))))
+			""");
+
+	/**
+	 * {@link #MACRO_WRITES_SOURCES} of a program that writes a compiler macro
+	 * ({@link LispNames#SET_COMPILER_MACRO_FUNCTION}).
+	 */
+	private static final Map<String, String> COMPILER_MACRO_WRITES_SOURCES = Map.of(LispNames.COMPILER_MACRO_FUNCTION,
+			"""
+					(defun compiler-macro-function (name &optional environment)
+					  (cdr (assoc name %compiler-macro-function-writes%)))
+					""");
+
 	static {
 		READTABLE_ARMS.put(LispNames.READ,
 				"(%rtr-read (or stream *standard-input*) eof-error-p eof-value recursive-p nil)");
@@ -7052,6 +7122,49 @@ public final class LispPreludeLibrary {
 	}
 
 	/**
+	 * The forms a program gets the entries in, by what it does when it runs.
+	 *
+	 * @param readtables whether it reads with a readtable it can change
+	 * ({@link #honorsReadtables})
+	 * @param writesMacros whether it writes a macro function
+	 * @param writesCompilerMacros whether it writes a compiler macro
+	 */
+	private record Variant(boolean readtables, boolean writesMacros, boolean writesCompilerMacros) {
+
+		private static final Map<String, List<LispVal>> FORMS = new ConcurrentHashMap<>();
+
+		private static final Map<String, java.util.Set<String>> MEMBER_NAMES = new ConcurrentHashMap<>();
+
+		static Variant of(Spellings spelled) {
+			return new Variant(honorsReadtables(spelled), selectedBy(LispNames.SET_MACRO_FUNCTION, spelled),
+					selectedBy(LispNames.SET_COMPILER_MACRO_FUNCTION, spelled));
+		}
+
+		private static boolean selectedBy(String entry, Spellings spelled) {
+			return spelled.spells(entry) || referencedBySurfaceForm(entry, spelled);
+		}
+
+		private @Nullable String writesSource(String key) {
+			String source = this.writesMacros ? MACRO_WRITES_SOURCES.get(key) : null;
+			return source == null && this.writesCompilerMacros ? COMPILER_MACRO_WRITES_SOURCES.get(key) : source;
+		}
+
+		List<LispVal> formsFor(String name) {
+			String key = member(name);
+			String source = writesSource(key);
+			return source == null ? LispPreludeLibrary.formsFor(name, this.readtables) : FORMS.computeIfAbsent(key,
+					n -> List.copyOf(LispReader.readAllFromString(source, Features.INTERPRETER)));
+		}
+
+		java.util.Set<String> memberNames(String name) {
+			String key = member(name);
+			return writesSource(key) == null ? entryMemberNames(name, this.readtables)
+					: MEMBER_NAMES.computeIfAbsent(key, n -> symbolNames(formsFor(n), false));
+		}
+
+	}
+
+	/**
 	 * {@code (defun name lambda-list form... last)} as {@code (defun name lambda-list
 	 * form... (if (%rt-plain-p) last arm))}, without the declarations: the arm names
 	 * parameters the standard body ignores.
@@ -7235,8 +7348,9 @@ public final class LispPreludeLibrary {
 		Map<String, Boolean> usedByProgram = new java.util.HashMap<>();
 		Spellings spelled = new Spellings(census, canonical);
 		// A program that can change a readtable and read gets its reads in the form
-		// that tests the readtable; every other one the forms it always had.
-		boolean readtables = honorsReadtables(spelled);
+		// that tests the readtable, and one that writes macro functions the readers of
+		// them that ask what it wrote; every other one the forms it always had.
+		Variant variant = Variant.of(spelled);
 		Map<String, Spellings> pulledSpellings = new java.util.HashMap<>();
 		java.util.Set<String> referenced = new java.util.LinkedHashSet<>();
 		boolean grew = true;
@@ -7265,10 +7379,10 @@ public final class LispPreludeLibrary {
 					// %stream-target and whose bounded write-string checks through
 					// %check-sequence-bounds: those edges are the protocol, not a
 					// spelling.
-					used = used || entryMemberNames(pulled, readtables).contains(member(name))
+					used = used || variant.memberNames(pulled).contains(member(name))
 							|| (PULLED_SURFACE_ENTRIES.contains(name) && referencedBySurfaceForm(name,
 									pulledSpellings.computeIfAbsent(pulled,
-											key -> new Spellings(formsFor(key, readtables), false))))
+											key -> new Spellings(variant.formsFor(key), false))))
 							|| ((LispNames.STREAM_TARGET.equals(name)
 									|| LispNames.CHECK_SEQUENCE_BOUNDS_INTERNAL.equals(name))
 									&& GrayStreamsLibrary.usesProtocol(formsFor(pulled)));
@@ -7296,7 +7410,7 @@ public final class LispPreludeLibrary {
 				if (definedNames != null) {
 					definedNames.add(defined);
 				}
-				out.addAll(formsFor(name, readtables));
+				out.addAll(variant.formsFor(name));
 			}
 		}
 		out.addAll(program);
@@ -7391,6 +7505,14 @@ public final class LispPreludeLibrary {
 		if (LispNames.SET_MACRO_FUNCTION.equals(entry)) {
 			return spelled.walkedAny("setf-macro-function",
 					am.ik.rontolisp.macro.LispMacroExpander::usesRuntimeSetfMacroFunction, LispNames.MACRO_FUNCTION);
+		}
+		// %unbind-macro: the backends hand it the name fmakunbound and
+		// %set-symbol-function are given, in a program that can write a macro function.
+		if (LispNames.UNBIND_MACRO_INTERNAL.equals(entry)) {
+			return spelled.spellsAny(LispNames.FMAKUNBOUND, LispNames.SYMBOL_FUNCTION, LispNames.FDEFINITION,
+					LispNames.SET_SYMBOL_FUNCTION_INTERNAL, LispNames.COMPILE)
+					&& (spelled.spells(LispNames.SET_MACRO_FUNCTION)
+							|| referencedBySurfaceForm(LispNames.SET_MACRO_FUNCTION, spelled));
 		}
 		if (LispNames.SET_COMPILER_MACRO_FUNCTION.equals(entry)) {
 			return spelled.walkedAny("setf-compiler-macro-function",
@@ -7926,13 +8048,13 @@ public final class LispPreludeLibrary {
 	 */
 	static String definedName(String key) {
 		return DEFINED_NAMES.computeIfAbsent(key, k -> {
-			for (LispVal form : formsFor(k)) {
+			for (LispVal form : SOURCES.containsKey(k) ? formsFor(k) : List.<LispVal>of()) {
 				String name = defunName(form);
 				if (name != null && k.equals(member(name))) {
 					return name;
 				}
 			}
-			// Defensive: an entry whose source does not define its own key.
+			// A definition another entry holds beside its own (%unbind-macro).
 			return k;
 		});
 	}

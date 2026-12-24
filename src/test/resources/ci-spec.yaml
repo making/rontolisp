@@ -17982,9 +17982,9 @@ cases:
       (("IF" T T T IF) ("OR" T T T OR) ("WHEN" T T T WHEN) ("MFP-MAC" T T T MFP-MAC))
       (T NIL)
   # A (setf (macro-function ...)) no top-level form leaves is a write the program runs.
-  # The compile paths have expanded every call by then, so this reads the write through
-  # macro-function and macroexpand, never by a call. SBCL 2.2.9 agrees but for the words
-  # of the refusals.
+  # The compile paths have expanded every call of its code by then, so this reads the
+  # write through macro-function, macroexpand and the calls eval runs. SBCL 2.2.9 agrees
+  # but for the words of the refusals and a (setf symbol-function), which leaves its macro.
   - name: setf-macro-function-at-run-time
     sbcl: 'implementation-dependent: report text; redefining a CL macro-function is undefined (SBCL package lock)'
     source: |
@@ -18061,6 +18061,27 @@ cases:
       (print (cw-refusal 'car #'cw-listing))
       (print (cw-refusal 'when #'cw-listing))
       (print (macro-function 'cw-bad))
+      ;; A form eval runs expands through the write, the function of a macro only the
+      ;; compile knew under its new name too; the environment subform evaluates in place
+      ;; order; a function stored under the name replaces the macro.
+      (defun cw-eval (form)
+        (handler-case (eval form) (undefined-function (c) (cell-error-name c))))
+      (print (cw-eval (list 'cw-walked)))
+      (cw-install 'cw-lengthy (macro-function 'cw-long))
+      (cw-install 'cw-when (macro-function 'when))
+      (print (list (cw-eval (list 'cw-lengthy 7)) (cw-eval (list 'cw-when 1 2 3))))
+      (print (cw-eval '(setf (macro-function 'cw-evaluated)
+                             (lambda (form env) (declare (ignore env)) (list 'quote form)))))
+      (print (cw-eval '(cw-evaluated 1)))
+      (let ((order nil))
+        (setf (macro-function (progn (push :name order) 'cw-ordered)
+                              (progn (push :environment order) nil))
+              (progn (push :function order) #'cw-listing))
+        (print (list (reverse order) (cw-eval (list 'cw-ordered 1 2)))))
+      (print (list (fboundp 'cw-ordered) (fmakunbound 'cw-ordered) (fboundp 'cw-ordered)
+                   (macro-function 'cw-ordered) (cw-eval (list 'cw-ordered 1 2))))
+      (print (cw-eval '(setf (symbol-function 'cw-evaluated) (lambda (x) (list :function x)))))
+      (print (list (macro-function 'cw-evaluated) (cw-eval (list 'cw-evaluated 1))))
     expected: |
       NIL
       (T T)
@@ -18085,6 +18106,14 @@ cases:
       (:ERROR "setf MACRO-FUNCTION cannot redefine the standard operator CAR")
       (:ERROR "setf MACRO-FUNCTION cannot redefine the standard operator WHEN")
       NIL
+      41
+      ((:LONG 7) 3)
+      #<lambda>
+      (CW-EVALUATED 1)
+      ((:NAME :ENVIRONMENT :FUNCTION) (1 2))
+      (T CW-ORDERED NIL NIL CW-ORDERED)
+      #<lambda>
+      (NIL (:FUNCTION 1))
   - name: setf-symbol-function-and-fdefinition
     sbcl: 'implementation-dependent: fboundp returns a generalized boolean'
     source: |
@@ -37300,6 +37329,40 @@ cases:
             do (eval `(uem-deftest ,name ,form ,value)))
       (print (list (mapcar #'funcall '(uem-t1 uem-t2 uem-t3)) (reverse *uem-results*)))
       (print (handler-case (eval (list 'uem-none 1)) (undefined-function (c) (cell-error-name c))))
+      ;; So does a macro defined when the program runs -- below the top level, closing over
+      ;; what is bound there, by an eval'd defmacro, over one of the program -- in the forms
+      ;; evaluated after it, until fmakunbound ends it.
+      (defun uem-try (form)
+        (handler-case (multiple-value-list (eval form))
+          (undefined-function (c) (list :undefined (cell-error-name c)))
+          (error () :error)))
+      (defun uem-define (count)
+        (let ((base (* count 10)))
+          (defmacro uem-nested (x &optional (y base)) "doc" `(list :nested ,x ,y))))
+      (print (uem-define 4))
+      (print (mapcar #'uem-try '((uem-nested 1) (uem-nested 1 2) (uem-nested) (uem-late 1))))
+      (print (uem-try '(defmacro uem-late ((a . b) &key (c a)) (list 'list a (cons 'list b) c))))
+      (print (mapcar #'uem-try '((uem-late (1 2 3)) (uem-late (1) :c 5) (macroexpand-1 '(uem-late (1 2))))))
+      (print (uem-try '(defmacro uem-m (x) (list 'list :again x))))
+      (print (list (eval (list 'uem-m 5)) (functionp (macro-function 'uem-late))))
+      (print (and (fboundp 'uem-late) t))
+      (print (list (fmakunbound 'uem-late) (fboundp 'uem-late) (uem-try (list 'uem-late 1))))
+      (print (uem-try '(define-modify-macro uem-appendf (&rest lists) append)))
+      (print (uem-try '(let ((c (list 1))) (uem-appendf c (list 2) (list 3)) c)))
+      (print (uem-try '(define-compiler-macro uem-helper (x) (list '* x 10))))
+      (print (uem-try '(funcall (compiler-macro-function 'uem-helper) '(uem-helper 3) nil)))
+      ;; A place that is a macro call is its expansion; one read and stored evaluates its
+      ;; subforms once.
+      (defmacro uem-second (x) `(cadr ,x))
+      (print (uem-try '(let ((c (list 1 2)) (n 0))
+                        (setf (uem-second c) 5)
+                        (incf (uem-second (progn (incf n) c)))
+                        (rotatef (car c) (uem-second c))
+                        (list c n))))
+      (print (uem-try '(macrolet ((third-of (x) `(nth 2 ,x)))
+                        (let ((c (list 1 2 3))) (setf (third-of c) :local) c))))
+      (print (uem-try '(progn (setf (symbol-value '*uem-results*) :stored) *uem-results*)))
+      (print *uem-results*)
     expected: |
       (:M 5)
       (:M 6)
@@ -37313,6 +37376,22 @@ cases:
       3
       (((3) ((1)) (2)) ((UEM-T1 T) (UEM-T2 T) (UEM-T3 NIL)))
       UEM-NONE
+      UEM-NESTED
+      (((:NESTED 1 40)) ((:NESTED 1 2)) :ERROR (:UNDEFINED UEM-LATE))
+      (UEM-LATE)
+      (((1 (2 3) 1)) ((1 NIL 5)) ((LIST 1 (LIST 2) 1) T))
+      (UEM-M)
+      ((:AGAIN 5) T)
+      T
+      (UEM-LATE NIL (:UNDEFINED UEM-LATE))
+      (UEM-APPENDF)
+      ((1 2 3))
+      (UEM-HELPER)
+      ((* 3 10))
+      (((6 1) 1))
+      ((1 2 :LOCAL))
+      (:STORED)
+      :STORED
   - name: defvar-below-the-top-level-binds-only-while-unbound
     source: |
       ;; A defvar binds only while its variable is unbound: below the top level (a

@@ -70,6 +70,42 @@ class EvalReferencesTest {
 				"%EVAL-ROW-PROG1");
 		assertThat(definitions("(eval (list 'incf 'x))")).contains("%EVAL-ROW-INCF");
 		assertThat(definitions("(compile nil '(lambda () (let* ((a 1)) a)))")).contains("%EVAL-ROW-LET*");
+		// The macro functions the program writes when it runs are asked for where it can.
+		assertThat(definitions("(eval (list 'defmacro 'm '(x) 'x))")).contains("%EVAL-ROW-DEFMACRO",
+				LispNames.EVAL_RUN_TIME_MACRO);
+		assertThat(definitions("(defun w (n f) (setf (macro-function n) f)) (eval '(+ 1 2))"))
+			.containsExactlyInAnyOrder(LispNames.EVAL_RUN_TIME_MACRO, "W");
+		assertThat(definitions("(eval '(incf (aref v 0)))")).doesNotContain(LispNames.EVAL_RUN_TIME_MACRO,
+				LispNames.EVAL_MACRO_PLACE);
+	}
+
+	@Test
+	void aPlaceIsAMacroCallOnlyWhereAFormCanStoreInOne() {
+		assertThat(definitions("(eval '(macrolet ((m (x) x)) (setf (m c) 1)))"))
+			.contains(LispNames.EVAL_MACRO_PLACE, LispNames.EVAL_GLOBAL_EXPANSION)
+			.doesNotContain("%EVAL-EXPAND-PLACES");
+		assertThat(definitions("(eval '(macrolet ((m (x) x)) (incf (m c))))")).contains("%EVAL-EXPAND-PLACES");
+		assertThat(definitions("(eval '(macrolet ((m (x) x)) (m c)))")).doesNotContain(LispNames.EVAL_MACRO_PLACE);
+		// A form names the function of a name more often than it stores one.
+		assertThat(definitions("(eval '(symbol-function 'f))")).isEmpty();
+		assertThat(definitions("(eval '(setf (symbol-function 'f) g))")).contains("%EVAL-PLACE-SYMBOL-FUNCTION");
+	}
+
+	@Test
+	void aMacroBelowTheTopLevelIsNamedByDataOrByAFormReadAtRunTime() {
+		assertThat(evaluated("(defun f () (m 1))").canName("M", false)).isFalse();
+		assertThat(evaluated("(defun f () '(m 1))").canName("M", false)).isFalse();
+		assertThat(evaluated("(eval '(progn (m 1)))").canName("P::M", false)).isTrue();
+		assertThat(evaluated("(eval '(n 1))").canName("M", false)).isFalse();
+		// The template of a macro says eval as data.
+		assertThat(evaluated("(defmacro run (x) (list 'eval (list 'list ''m x)))").canName("M", false)).isTrue();
+		// A form that is read names any macro but a system's.
+		assertThat(evaluated("(eval (read))").canName("M", false)).isTrue();
+		assertThat(evaluated("(eval (read))").canName("M", true)).isFalse();
+	}
+
+	private static EvalReferences.EvaluatedNames evaluated(String source) {
+		return new EvalReferences.EvaluatedNames(LispReader.readAllFromString(source));
 	}
 
 	@Test

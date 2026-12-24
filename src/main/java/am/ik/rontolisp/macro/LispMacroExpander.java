@@ -4998,7 +4998,8 @@ public final class LispMacroExpander {
 						throw new IllegalArgumentException(
 								"setf " + LispNames.MACRO_FUNCTION + " expects a name and a function: " + cons.print());
 					}
-					yield listToCons(List.of(new LispSymbol(LispNames.SET_MACRO_FUNCTION), placeParts.get(1), value));
+					yield listToCons(List.of(new LispSymbol(LispNames.SET_MACRO_FUNCTION),
+							macroFunctionNameForm(placeParts), value));
 				}
 				case LispNames.COMPILER_MACRO_FUNCTION -> {
 					// An ordinary call on every consumer: the interpreter's writer
@@ -5009,9 +5010,8 @@ public final class LispMacroExpander {
 						throw new IllegalArgumentException("setf " + LispNames.COMPILER_MACRO_FUNCTION
 								+ " expects a name and an optional environment: " + cons.print());
 					}
-					LispVal name = placeParts.size() == 2 ? placeParts.get(1) : listToCons(
-							List.of(new LispSymbol(LispNames.PROG1), placeParts.get(1), placeParts.get(2)));
-					yield listToCons(List.of(new LispSymbol(LispNames.SET_COMPILER_MACRO_FUNCTION), name, value));
+					yield listToCons(List.of(new LispSymbol(LispNames.SET_COMPILER_MACRO_FUNCTION),
+							macroFunctionNameForm(placeParts), value));
 				}
 				default ->
 
@@ -5066,6 +5066,16 @@ public final class LispMacroExpander {
 			};
 		}
 		throw new UnsupportedOperationException("setf expects a symbol or accessor form as place");
+	}
+
+	/**
+	 * The name form of a {@code (macro-function name [environment])} or
+	 * {@code compiler-macro-function} place: an environment subform evaluates after the
+	 * name, in place order, and is otherwise unused.
+	 */
+	private static LispVal macroFunctionNameForm(List<LispVal> placeParts) {
+		return placeParts.size() < 3 || placeParts.get(2) instanceof LispNil ? placeParts.get(1)
+				: listToCons(List.of(new LispSymbol(LispNames.PROG1), placeParts.get(1), placeParts.get(2)));
 	}
 
 	/**
@@ -36535,9 +36545,10 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Whether the program carries a {@code (setf (macro-function ...) ...)} outside
-	 * quoted data. Asked once user macros are expanded, where the pass consumed every
-	 * write that defines a macro: what is left runs when the program does
+	 * Whether the program carries a {@code (setf (macro-function ...) ...)}, or a
+	 * {@code psetf}, {@code rotatef} or {@code shiftf} of the place, outside quoted data.
+	 * Asked once user macros are expanded, where the pass consumed every write that
+	 * defines a macro: what is left runs when the program does
 	 * ({@link LispNames#SET_MACRO_FUNCTION}).
 	 * @param program the program
 	 * @return whether it can write macro-function at run time
@@ -36564,10 +36575,10 @@ public final class LispMacroExpander {
 				if (LispNames.isQuote(member)) {
 					return false;
 				}
-				if (LispNames.SETF.equals(member)) {
-					for (LispVal rest = cons
-						.cdr(); rest instanceof LispCons pair; rest = pair.cdr() instanceof LispCons valueCell
-								? valueCell.cdr() : LispNil.INSTANCE) {
+				boolean pairs = LispNames.SETF.equals(member) || LispNames.PSETF.equals(member);
+				if (pairs || LispNames.ROTATEF.equals(member) || LispNames.SHIFTF.equals(member)) {
+					for (LispVal rest = cons.cdr(); rest instanceof LispCons pair; rest = !pairs ? pair.cdr()
+							: pair.cdr() instanceof LispCons valueCell ? valueCell.cdr() : LispNil.INSTANCE) {
 						if (pair.car() instanceof LispCons place && place.car() instanceof LispSymbol accessor
 								&& accessorName.equals(plainTypeName(accessor))) {
 							return true;

@@ -233,6 +233,28 @@ public final class LispNames {
 	public static final String EVAL_SETF_FUNCTION = "%EVAL-SETF-FUNCTION";
 
 	/**
+	 * What a form expands to through a macro function written when the program ran
+	 * ({@link #MACRO_FUNCTION_WRITES}): {@code (op form env)} answers the expansion, the
+	 * form itself where {@code op} names none. Its presence makes {@code _eval} ask it
+	 * ahead of every global function.
+	 */
+	public static final String EVAL_RUN_TIME_MACRO = "%EVAL-RUN-TIME-MACRO";
+
+	/**
+	 * The assignment of a place that is a macro call: {@code (place value env)} answers
+	 * the form that stores the value in the place's expansion, nil where no macro heads
+	 * the place. {@code _store} asks it for a place no arm of its own and no place row
+	 * holds.
+	 */
+	public static final String EVAL_MACRO_PLACE = "%EVAL-MACRO-PLACE";
+
+	/**
+	 * The expansion of a form headed by a global macro, generated over the tables the
+	 * program carries: {@code (op form env)}, the form itself for no macro.
+	 */
+	public static final String EVAL_GLOBAL_EXPANSION = "%EVAL-GLOBAL-EXPANSION";
+
+	/**
 	 * Internal (compile-path only): the shared runtime a {@code progv} site binds its
 	 * runtime symbols through -- {@code (%progv-bind symbols values)} binds each name and
 	 * answers the save list {@link #PROGV_UNBIND_RUNTIME} restores. Its per-name dispatch
@@ -5314,6 +5336,12 @@ public final class LispNames {
 	 * consulted by {@link #MACRO_FUNCTION} first.
 	 */
 	public static final String MACRO_FUNCTION_WRITES = "%MACRO-FUNCTION-WRITES%";
+
+	/**
+	 * The {@code %unbind-macro} internal: forgets the macro function of a name whose
+	 * function binding is about to be written, and answers the name.
+	 */
+	public static final String UNBIND_MACRO_INTERNAL = "%UNBIND-MACRO";
 
 	/**
 	 * The {@code (setf compiler-macro-function)} writer:

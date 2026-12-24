@@ -171,19 +171,19 @@ places stay ordinary).
   path. `expandSetf`'s `MACRO-FUNCTION` case lowers it to `(%set-macro-function name value)`,
   a prelude entry selected by surface (`usesRuntimeSetfMacroFunction`, also a pruner root): the
   interpreter's type-errors and `cl`-name refusal in its words, then a `%macro-function-writes%`
-  alist. In such a program `emitMacroFunctionTable` emits a `macro-function` that reads the alist
-  first and, where named, a `macroexpand`/`macroexpand-1` that run what it holds, so read-back is
-  `eq` and a stored stub round-trips. Rejected: signalling at the call (breaks `abbr`'s kept
+  alist, which `macro-function`, `macroexpand[-1]` and the compiled `eval` read first
+  ([eval-runtime.md](eval-runtime.md), "A macro defined when the program runs"), so read-back is
+  `eq`. `containsSetfOf` counts a `psetf`, `rotatef` and `shiftf` place too (ANSI `psetf.36`). Rejected: signalling at the call (breaks `abbr`'s kept
   form); evaluating and dropping the value (`macro-function` silently answers the old value).
   The `find-class` twin is `usesRuntimeSetfFindClass`, `.kb/clos.md`. `--no-gc` refuses it at the
   `defvar`.
-- **A call does not see a run-time write on the compile paths**, as under SBCL's `compile-file`:
+- **A call in compiled code does not see a run-time write**, as under SBCL's `compile-file`:
   every call was expanded when compiled, so a name only such a write defines compiles to an
   undefined function, with the warning. A literal `(macroexpand-1 '(name))` folds at compile time
-  the same way. On the interpreter the call expands. Lite, compile paths: `fboundp` answers nil for
-  a name only a run-time write defines, and `fmakunbound` leaves `macro-function` answering for a
-  macro, written or defined (and `(fboundp 'macro)` is the compile-time `t` of `foldMacroFboundp`);
-  SBCL 2.2.9 answers `t` and `nil`.
+  the same way. On the interpreter the call expands. Lite, compile paths: in a program that writes
+  no macro function, `fmakunbound` leaves `macro-function` answering for a macro of the program, and
+  `(fboundp 'macro)` is the compile-time `t` of `foldMacroFboundp` in every program; SBCL 2.2.9
+  answers nil to both.
 - `(setf (macro-function 'a) (macro-function 'b))` answers the function, also through the alias path
   (it answered the name until 2026-11-04), as SBCL does.
 - **The function `macro-function` answers for a `defmacro` is the one it had when asked**: it
@@ -252,14 +252,14 @@ registry with plain top-level CALLS was invisible (trivia's `(set-vector-matcher
   assigns. Decided 2026-12-04 over lowering it to the run-time `(setf macro-function)` path:
   - The compiled `eval` runs a literal form compiled ahead with the compile-time macros
     ([eval-runtime.md](eval-runtime.md), "Literal forms compiled ahead"), and a literal
-    `macroexpand-1` folds at compile time; a run-time-only macro would reach neither. A form built at run
-    time reaches `_eval`, which expands only a top-level macro ([eval-runtime.md](eval-runtime.md), "A macro of the
-    program"), so lowering to the run-time `(setf macro-function)` path is not what this takes.
+    `macroexpand-1` folds at compile time; a run-time-only macro would reach neither. Where a form built at run
+    time can name the macro the definition runs as well ([eval-runtime.md](eval-runtime.md), "A macro defined
+    when the program runs").
   - It is how a nested `defsetf` already registers, and as `compile-file` makes a top-level one
     available. Cost, measured on the probe of the ci-spec lines: the macro exists from the start
     of the compile (a call written before the definition runs expands); an expander closing over a
     binding the program assigns or computes (`defmacro.3`) is replayed without it and fails when it
-    expands. A computed `eval` of a call of it is the top-level `defmacro`'s case only; a nested one is not carried.
+    expands; the macro function the definition writes when it runs has the binding.
     Each fails that one test at run time, not the build. A replay the evaluator refuses leaves the form to the compilers, as before.
   - Measured (2026-12-04, ANSI `eval-and-compile`): `defmacro.1`-`.21` no longer refused; `.4` and
     `.15` pass on wasm and the JVM, the rest end in `_eval`'s undefined function (backquoted or
