@@ -42,7 +42,7 @@ import am.ik.rontolisp.macro.SymbolCensus;
  * {@code uiop:symbol-call}) used to force the same full bail, and no longer do: a symbol
  * they produce is built FROM A STRING, and any string the program holds is a compile-time
  * constant the {@code registryFuncIds} probes already read -- the canonical name, its
- * alias spelling, the bare member, each in symbol, framed-string-literal and keyword
+ * one-colon spelling, the bare member, each in symbol, framed-string-literal and keyword
  * spelling. The framed-string and keyword spellings are probed only while a builder from
  * {@link #anySymbolBuilder} is present at all -- without one, no runtime path can turn a
  * string constant into a designator, so a gate-closed program stops paying rows for
@@ -93,7 +93,7 @@ public final class RuntimeNameProducers {
 	 * spellings of a defun's name reachable as designators, so {@code registryFuncIds}
 	 * widens its probes to those spellings exactly when one occurs -- without one, no
 	 * runtime path can turn a string constant into a designator, and the
-	 * symbol/alias/member probes suffice. The list matches the WASM backend's
+	 * symbol/one-colon/member probes suffice. The list matches the WASM backend's
 	 * {@code usesIntern} trigger ({@code intern}, {@code find-symbol},
 	 * {@code uiop:symbol-call} -- the operators that wire the {@code _intern} runtime a
 	 * string-built designator resolves through), plus {@code make-symbol}: its product

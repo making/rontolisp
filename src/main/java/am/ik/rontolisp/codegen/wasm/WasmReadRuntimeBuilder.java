@@ -75,8 +75,9 @@ final class WasmReadRuntimeBuilder {
 			Msg msgProper, Msg msgPackedNum, Msg msgReadEval, Msg msgFeature, Msg msgLabels, Msg msgStructType,
 			Msg msgStructClassHint, Msg msgStructName, Msg msgStructEmpty, Msg msgStructOdd, Msg msgStructNoSlot,
 			Msg msgStructInit, Msg msgDivZero, Msg msgPathname, Msg msgBits, Msg msgDots, Msg msgComma,
-			Msg msgBackquote, Msg msgUninternedMarker, ReadBaseVar readBase, int readHome, boolean featureGuards,
-			boolean readEval, boolean complexReads, Msg msgComplex, Msg msgSharp, Msg msgInvalidChar) {
+			Msg msgBackquote, Msg msgUninternedMarker, ReadBaseVar readBase, int readHome, boolean ownSpelling,
+			boolean featureGuards, boolean readEval, boolean complexReads, Msg msgComplex, Msg msgSharp,
+			Msg msgInvalidChar) {
 	}
 
 	/**
@@ -118,6 +119,8 @@ final class WasmReadRuntimeBuilder {
 	 * @param readHome the module function index of {@code %read-home}, which a symbol
 	 * token asks where the program can read under a package other than the pristine
 	 * {@code cl-user} ({@code LispMacroExpander.injectReadHome}), or -1
+	 * @param ownSpelling whether a symbol token is interned by {@code _intern_sym}, which
+	 * reads one colon as an internal function's two, as {@code %read-home} does itself
 	 * @param featureGuards whether a {@code #+}/{@code #-} guard is recorded
 	 * ({@link ReadFailure#FEATURE_GUARD}) for the call site to hand to the prelude
 	 * scanner rather than refused: the program defines {@code %read-guarded}
@@ -130,7 +133,8 @@ final class WasmReadRuntimeBuilder {
 	static ReadCtx buildReadCtx(WasmLispCompiler.StringTable st, int nilOffset, int emptyNameOffset, int quoteOffset,
 			int functionOffset, boolean ehMode, boolean simd, int instanceTypeIndex, boolean identityHash,
 			ClosRegistry registry, Map<String, Integer> layoutAddresses, WasmInstanceLayouts.Format layoutFormat,
-			ReadBaseVar readBase, int readHome, boolean featureGuards, boolean readEval, boolean complexReads) {
+			ReadBaseVar readBase, int readHome, boolean ownSpelling, boolean featureGuards, boolean readEval,
+			boolean complexReads) {
 		// character-name table: {nameOff, nameLen, code} triples
 		int[][] nameRefs = new int[CHAR_NAMES.length][3];
 		for (int i = 0; i < CHAR_NAMES.length; i++) {
@@ -242,8 +246,8 @@ final class WasmReadRuntimeBuilder {
 				msg(st, "#P pathname literals need the instance runtime, which this artifact was compiled without"),
 				msg(st, "Invalid bit-vector literal"), msg(st, "Dot context error"),
 				msg(st, "Comma not inside a backquote"), msg(st, ReadFailure.BACKQUOTE_MESSAGE),
-				msg(st, "Package marker in uninterned symbol"), readBase, readHome, featureGuards, readEval,
-				complexReads,
+				msg(st, "Package marker in uninterned symbol"), readBase, readHome, ownSpelling, featureGuards,
+				readEval, complexReads,
 				msg(st, complexReads ? ReadFailure.COMPLEX_PARTS_MESSAGE : ReadFailure.COMPLEX_RUNTIME_MESSAGE),
 				msg(st, "Invalid # syntax"), msg(st, "Invalid constituent character"));
 	}
@@ -1480,6 +1484,27 @@ final class WasmReadRuntimeBuilder {
 		w.write(Instruction.I32_ADD);
 		setLocal(w, LEN);
 		end(w);
+		if (ctx.ownSpelling()) {
+			// _intern_sym reads a name between two bytes, a string's quotes: the token's
+			// neighbours stand for them
+			WasmEmitHelper.emitGrowHeapTo(w, () -> {
+				getLocal(w, START);
+				getLocal(w, LEN);
+				w.write(Instruction.I32_ADD);
+				i32(w, 1);
+				w.write(Instruction.I32_ADD);
+			});
+			getLocal(w, START);
+			i32(w, 1);
+			w.write(Instruction.I32_SUB);
+			getLocal(w, LEN);
+			i32(w, 2);
+			w.write(Instruction.I32_ADD);
+			WasmEmitHelper.emitStrBuildCall(w);
+			call(w, WasmLispCompiler.FUNC_INTERN_SYM);
+			w.write(Instruction.END);
+			return body.toByteArray();
+		}
 		getLocal(w, START);
 		getLocal(w, LEN);
 		w.write(Instruction.CALL);

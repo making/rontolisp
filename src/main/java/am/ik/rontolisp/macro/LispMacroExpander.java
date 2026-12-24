@@ -20068,8 +20068,9 @@ public final class LispMacroExpander {
 	 * spelled {@code :NAME}, {@code cl}/{@code cl-user} members bare, anything else
 	 * {@code PKG:NAME} -- or, given the {@code found} package and when
 	 * {@code %program-package-p} says the program defines it, {@code PKG::NAME} under its
-	 * own name, whatever designator named it (its exports answer from its row). Internal
-	 * names of a pre-seeded package resolve through the function registry's alias rows.
+	 * own name, whatever designator named it (its exports answer from its row).
+	 * {@code intern} reads the {@code PKG:NAME} of a pre-seeded package's internal
+	 * function as its {@code PKG::NAME}.
 	 */
 	private static LispVal computedQualifiedSpelling(LispSymbol pkgVar, LispSymbol nameVar,
 			@Nullable LispSymbol found) {
@@ -23180,6 +23181,28 @@ public final class LispMacroExpander {
 	private static final ClosRegistry EMPTY_CLOS_REGISTRY = new ClosRegistry();
 
 	/**
+	 * Whether this thread expands forms with no program around them, to print what a
+	 * consumer will expand again ({@link BuiltinMacroLowering}). A write of a
+	 * {@code slot-value} place has no class to be placed in there, and is refused
+	 * ({@link ContextFreeSlotWrite}) instead of becoming the write of a slot no class
+	 * declares.
+	 */
+	static final ThreadLocal<Boolean> CONTEXT_FREE = ThreadLocal.withInitial(() -> Boolean.FALSE);
+
+	/**
+	 * A {@code slot-value} place written where no class is known ({@link #CONTEXT_FREE}).
+	 */
+	static final class ContextFreeSlotWrite extends RuntimeException {
+
+		private static final long serialVersionUID = 1L;
+
+		ContextFreeSlotWrite() {
+			super("a slot-value place is written where no class is known", null, false, false);
+		}
+
+	}
+
+	/**
 	 * Expands {@code (defclass name (superclass?) ((slot options...)...) options...)}
 	 * into the defuns it generates -- an internal keyword constructor plus one defun per
 	 * {@code :reader}/{@code :accessor} -- and records the class (slot layout, ancestor
@@ -25348,6 +25371,9 @@ public final class LispMacroExpander {
 			return mvCall(LispNames.SLOT_VALUE_SET_RUNTIME, placeParts.get(1), placeParts.get(2), value);
 		}
 		if (litSlot != null && resolveSlotBaseName(slotBaseSpelling(litSlot), closRegistry) == null) {
+			if (closRegistry == EMPTY_CLOS_REGISTRY && CONTEXT_FREE.get()) {
+				throw new ContextFreeSlotWrite();
+			}
 			// No registered class declares the slot: a run-time error like
 			// the READ's, never a compile-time one (see missingSlotStub).
 			return missingSlotAccess(litSlot, closRegistry, placeParts.get(1), value);
@@ -58883,9 +58909,9 @@ public final class LispMacroExpander {
 	 * {@code PKG:MEMBER} one a symbol BUILT at run time carries. The compile paths have
 	 * no package registry at run time, so {@code (intern "SPEC-REP" pkg)} always
 	 * assembles the EXTERNAL spelling (exportedness is compile-time knowledge -- the
-	 * documented deviation of {@code .kb/symbol-runtime-api.md}, the same reason the
-	 * function registry ships single-colon alias rows); without this spelling every
-	 * generated designator dispatch -- {@code %find-class}, {@code %mop-make-instance},
+	 * documented deviation of {@code .kb/symbol-runtime-api.md}, which {@code intern}
+	 * rights for a function's name alone); without this spelling every generated
+	 * designator dispatch -- {@code %find-class}, {@code %mop-make-instance},
 	 * {@code %allocate-instance}, the runtime {@code typep}/{@code subtypep} tables, the
 	 * condition-class dispatch of {@code error}/{@code signal} -- misses a class whose
 	 * name the program interned rather than spelled, while the interpreter (whose

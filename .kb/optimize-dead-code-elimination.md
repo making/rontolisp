@@ -2253,9 +2253,9 @@ for it.
 - **`Runs`, from 48 names on, the two's counted apart**: one list, a byte a name. The names lie one
   behind the other, so the byte is the length and a name starts where the one before ends; a 0 byte
   and three more skip. A name's place is its function's number, but for the further names of a
-  function (`PKG:NAME` of `PKG::NAME`): those are last, two bytes each in front of the list the step
-  from the number before. The names no symbol reaches their functions by (a redefined function's, a
-  built-in's a dispatcher shadows) are first, and `_lookup` starts behind them.
+  function (the built-in's a dispatcher answers): those are last, two bytes each in front of the list
+  the step from the number before. The names no symbol reaches their functions by (a redefined
+  function's, a built-in's a dispatcher shadows) are first, and `_lookup` starts behind them.
 - **What a report names comes first of the rest**: numbered by address alone, hello-clack's 300 lay
   scattered over 1,388 numbers and `_arity_message`'s table took 609 B more; first, 49 less than by
   funcId.
@@ -2275,8 +2275,7 @@ for it.
 - **Tried on hello-clack's Worker** (the image's Huffman stream / LZ4 / the table's own bytes): rows
   87,266 / 143,994 / 38,244, columns of 4 bytes a name 81,994 / 146,237, a list by address alone
   78,771 / 121,196 / 2,965 (what a report names first, 0.1 KB more), no table at all 78,104 /
-  120,449. The further names' steps inside the list are 0.2 KB more
-  there and 1.1 on hello-ningle's, their functions' numbers in place of the steps 0.2-0.4.
+  120,449.
 - **Time**: a look-up walks the list. Among 680 names one takes 0.3 -> 0.6 us (wasmtime 51), a name
   no function has 2.1 -> 2.8; a `fib` through `eval` the same.
 
@@ -2302,7 +2301,32 @@ levels and as components, and the Workers answer their requests, as before. Merg
 which builds a string once (`.kb/map-family.md`, "Size"), hello-clack's Worker is 641,254 -> 641,435,
 `examples/java/http/Server.java`'s 165,993 -> 166,177, hello-servlet's 213,603 -> 213,789; with the pack's
 encoder of `3d0f7b59a` hello-clack's is 639,070 / 265,467 (1,378,753 at the default level: the user page's
-row). Pins: `WasmFunctionNamesTest` and the program with a name
+row).
+
+**An internal function's name with one colon is in no row** (`.kb/symbol-runtime-api.md`, "An internal
+function has one name"): hello-ningle's Worker held 1,607 such names (247 of a `(setf place)`
+function), hello-clack's 411. `_intern_sym` is 62 bytes shorter for it in every module that has one (the
+empty name and a name that starts with a quote are one arm, over a second copy of the string), and 72
+longer where it answers the two-colon name. Measured 2026-12-24 on `255a0323f` (raw / `gzip -9 -n`):
+
+| module | two names | one |
+| --- | --- | --- |
+| hello-ningle's Worker | 1,265,932 / 499,031 | 1,244,387 / 489,614 |
+| hello-tiny-routes' | 667,833 / 278,593 | 664,443 / 276,616 |
+| hello-clack's | 639,059 / 265,487 | 635,928 / 263,416 |
+| httpbin's, without Clack | 126,690 / 55,987 | 126,628 / 55,963 |
+| hello-servlet's | 212,965 / 100,574 | 212,903 / 100,546 |
+| `examples/java/http/Server.java`'s | 165,532 / 78,537 | 165,470 / 78,514 |
+| its component | 359,573 / 101,871 | 359,510 / 101,852 |
+| hello-mvcfn's over the real Spring | 1,511,958 / 796,042 | 1,511,896 / 795,983 |
+| a hello world at the off level | 288,913 / 74,742 | 288,909 / 74,749 |
+| `examples/net/hello-clack.lisp`'s jar | 684,106 | 678,091 |
+| a Clojure host's (`.kb/jvm-run-time-lowering.md`), `(eval '(defn ...))` | 18,304,815 | 16,583,229 |
+
+A program with one internal function called by a built name is 1 byte less at the default level, 4 at
+`size`; six cases of the ci-spec corpus, each a module of its own, are 1 to 488 less. Over `122845687`,
+whose own changes are most of the difference to the table, hello-ningle's Worker is 1,229,591 / 490,639 ->
+1,207,955 / 481,024 and hello-clack's 618,122 / 261,441 -> 614,988 / 259,480. Pins: `WasmFunctionNamesTest` and the program with a name
 `HIDDEN` in `WasmLispCompilerIntegrationTest#optimizedModulesPrintExactlyWhatTheUnoptimizedOnesDo`.
 
 ### The callees of function values, a table by funcId (`--optimize=size`)
@@ -2562,10 +2586,11 @@ is **`Ctx.spelledLiterals`** -- every spelling Pass 2 emits as a runtime VALUE
 (`Wasm/JvmEmitHelper.compileStringLiteral`), not the whole string table / constant pool, which
 would arm rows for slot names and layout tables.
 
-- **Seven spellings** are tried: canonical; the `::`->`:` alias row's; the bare member name after
-  the last colon; the FRAMED string-literal spelling of the full name and of the member (`"NAME"`,
+- **Eight spellings** are tried: canonical; its `::`->`:` one-colon one, which a run-time intern
+  answers by the canonical name; the bare member name after
+  the last colon; the FRAMED string-literal spelling of each of the three (`"NAME"`,
   quotes included -- clack's handler discovery spells `"RUN"`, not `RUN`); and the two package-less
-  SYMBOL spellings whose name is the member, `:member` and `#:member`. **The seven live in
+  SYMBOL spellings whose name is the member, `:member` and `#:member`. **The eight live in
   `compiler.DesignatorSpellings`**, not once per backend -- a spelling added to one and not the
   other is precisely the "resolves on the JVM, not on WASM" divergence. `of(name, symbolBuilders)`
   is the probe order, `anySpelled` the decision, `matched` the report (`DesignatorSpellingsTest`).
@@ -2592,7 +2617,7 @@ would arm rows for slot names and layout tables.
   `PackageWalkDesignatorFixture` (interpreter, JVM, P1, component).
 - **A gensym's prefix is no spelling**: neither backend emits the `"#:G"` prefix through
   `compileStringLiteral` (with a builder present the `#:member` probe would arm any defun named `G`).
-- **The four widened spellings apply only while the program contains a symbol BUILDER at all** --
+- **The five widened spellings apply only while the program contains a symbol BUILDER at all** --
   `RuntimeNameProducers.anySymbolBuilder`: `intern`, `find-symbol`, `make-symbol`,
   `uiop:symbol-call`. `make-symbol` is the safe over-approximation (its product can never match a
   row on WASM, but the JVM registry compares string VALUES). Two of the compiler's own emissions

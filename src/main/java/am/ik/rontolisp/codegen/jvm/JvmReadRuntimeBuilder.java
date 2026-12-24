@@ -295,6 +295,12 @@ final class JvmReadRuntimeBuilder {
 	private final @Nullable MethodRefEntry rdHome;
 
 	/**
+	 * {@link JvmEvalRuntimeBuilder#OWN_SPELLING_NAME}, which a symbol token goes through
+	 * where the class has it and no {@code %read-home}, whose answer is through it.
+	 */
+	private final @Nullable MethodRefEntry ownSpelling;
+
+	/**
 	 * Whether a {@code #+}/{@code #-} guard or a {@code #n=}/{@code #n#} label is
 	 * recorded ({@link ReadFailure#FEATURE_GUARD}) for the call site to hand to the
 	 * prelude scanner, rather than refused: the program defines {@code %read-guarded}.
@@ -325,7 +331,7 @@ final class JvmReadRuntimeBuilder {
 			MethodRefEntry doubleValueOf, MethodRefEntry stringCharAt, MethodRefEntry stringLength,
 			MethodRefEntry stringSubstring, MethodRefEntry objectEquals, boolean emitLoad, boolean instances,
 			@Nullable FieldRefEntry pathnameLayout, @Nullable ReadBaseVar readBaseVar, @Nullable ReadHome readHome,
-			boolean featureGuards, boolean readEval, boolean complexReads) {
+			@Nullable MethodRefEntry ownSpelling, boolean featureGuards, boolean readEval, boolean complexReads) {
 		this.featureGuards = featureGuards;
 		this.readEval = readEval;
 		this.complex = complexReads ? cp.methodRef(thisClass, JvmComplexRuntimeBuilder.COMPLEX,
@@ -333,6 +339,7 @@ final class JvmReadRuntimeBuilder {
 		this.pathnameLayout = pathnameLayout;
 		this.readBaseVar = readBaseVar;
 		this.readHome = readHome;
+		this.ownSpelling = ownSpelling;
 		this.cp = cp;
 		this.thisClass = thisClass;
 		this.objectClass = objectClass;
@@ -461,10 +468,10 @@ final class JvmReadRuntimeBuilder {
 			MethodRefEntry doubleValueOf, MethodRefEntry stringCharAt, MethodRefEntry stringLength,
 			MethodRefEntry stringSubstring, MethodRefEntry objectEquals, boolean emitLoad, boolean instances,
 			@Nullable FieldRefEntry pathnameLayout, @Nullable ReadBaseVar readBaseVar, @Nullable ReadHome readHome,
-			boolean featureGuards, boolean readEval, boolean complexReads) {
+			@Nullable MethodRefEntry ownSpelling, boolean featureGuards, boolean readEval, boolean complexReads) {
 		return new JvmReadRuntimeBuilder(cp, thisClass, objectClass, objectArrayClass, stringClass, longValueOf,
 				doubleValueOf, stringCharAt, stringLength, stringSubstring, objectEquals, emitLoad, instances,
-				pathnameLayout, readBaseVar, readHome, featureGuards, readEval, complexReads);
+				pathnameLayout, readBaseVar, readHome, ownSpelling, featureGuards, readEval, complexReads);
 	}
 
 	private MethodRefEntry methodref(String name, String desc) {
@@ -1537,6 +1544,9 @@ final class JvmReadRuntimeBuilder {
 		a.areturn();
 		a.labelBinding(notEmpty);
 		a.aload(0);
+		if (this.ownSpelling != null) {
+			a.invokestatic(this.ownSpelling);
+		}
 		a.areturn();
 		return a;
 	}
