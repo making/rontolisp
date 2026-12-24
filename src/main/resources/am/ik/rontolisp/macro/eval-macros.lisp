@@ -1601,6 +1601,93 @@
         ((eq (car parameters) '&environment) (cddr parameters))
         (t (cons (car parameters) (%eval-macro-parameters (cdr parameters))))))
 
+;; ---- macros defined at run time ----
+
+;; What FORM expands to through a macro function written when the program ran, FORM itself
+;; where OP names none: _eval asks before it looks for a global function.
+(defun %eval-run-time-macro (op form env)
+  (let ((written (cdr (assoc op %macro-function-writes%))))
+    (if written (funcall written form env) form)))
+
+(defun %eval-row-defmacro (args env)
+  (if (and (consp args) (symbolp (car args)) (consp (cdr args)))
+      `(%eval-define-macro ',(car args)
+                           ,(%eval-global-macro-function (car args) (cdr args)))
+      (error "DEFMACRO expects (defmacro name (params...) body...)")))
+
+(defun %eval-define-macro (name function)
+  (if (eq (symbol-package name) (find-package "COMMON-LISP"))
+      (error "DEFMACRO cannot redefine the standard operator ~A" name))
+  (%set-macro-function name function)
+  name)
+
+;; A macrolet's expander under the two parameters of a macro function (CLHS 3.1.2.1.2.2),
+;; an &environment the second one.
+(defun %eval-global-macro-function (name definition)
+  (let* ((lambda-list (car definition))
+         (environment (%eval-macro-environment lambda-list)))
+    `(lambda (%eval-macro-form %eval-macro-env)
+       (let ,(if environment `((,(car (car environment)) %eval-macro-env)) nil)
+         ,(caddr
+           (%eval-macro-function
+            (cons name
+             (cons (%eval-macro-parameters lambda-list) (cdr definition)))))))))
+
+(defun %eval-row-define-modify-macro (args env)
+  `(defmacro ,(car args) (%eval-modified ,@(cadr args))
+     (list 'setf %eval-modified ,(%eval-modify-call (caddr args) (cadr args)))))
+
+;; The form building (FUNCTION place argument...): every parameter by position, the ones a
+;; &rest takes behind them.
+(defun %eval-modify-call (function lambda-list)
+  (let ((names nil) (rested nil))
+    (dolist (parameter lambda-list)
+      (cond ((or (eq parameter '&rest) (eq parameter '&body)) (setq rested t))
+            ((not (eq parameter '&optional))
+             (setq names
+              (cons (if (consp parameter) (car parameter) parameter) names)))))
+    (if rested
+        `(cons ',function
+               (cons %eval-modified
+                     (append (list ,@(reverse (cdr names))) ,(car names))))
+        `(list ',function %eval-modified ,@(reverse names)))))
+
+(defun %eval-row-define-compiler-macro (args env)
+  (let ((name (car args)))
+    `(%eval-define-compiler-macro ',name
+                                  ,(%eval-global-macro-function
+                                    (if (consp name) (cadr name) name)
+                                    (cdr args)))))
+
+(defun %eval-define-compiler-macro (name function)
+  (%set-compiler-macro-function name function)
+  name)
+
+;; ---- places that are macro calls ----
+
+;; The form storing VALUE in PLACE where a macro heads it, nil where none does: its
+;; expansion is the place (CLHS 5.1.2.7).
+(defun %eval-macro-place (place value env)
+  (let ((expansion (%eval-expand-once place env)))
+    (if (eq expansion place) nil `(setf ,expansion ',value))))
+
+;; What one macroexpansion makes of FORM where it stands, FORM itself for no macro: a
+;; macro the environment binds, a function it binds shadowing a global one.
+(defun %eval-expand-once (form env)
+  (if (and (consp form) (symbolp (car form)))
+      (let ((local (assoc (car form) (cdr (assoc '%eval-macros env)))))
+        (cond (local (funcall (cdr local) form))
+              ((assoc (car form) (%eval-functions-of env)) form)
+              (t (%eval-global-expansion (car form) form env))))
+      form))
+
+(defun %eval-expand-places (forms env)
+  (mapcar (lambda (form) (%eval-expand-place form env)) forms))
+
+(defun %eval-expand-place (form env)
+  (let ((expansion (%eval-expand-once form env)))
+    (if (eq expansion form) form (%eval-expand-place expansion env))))
+
 ;; A symbol macro is an ordinary binding whose value carries the mark: a let of its name
 ;; shadows it as any variable, and _eval and _store act on the expansion where they find
 ;; one.
@@ -2107,6 +2194,26 @@
   (setf (get symbol indicator) value))
 
 (defun %eval-place-rest (args value) `(setf (cdr ,(car args)) ',value))
+
+(defun %eval-place-symbol-value (args value)
+  `(%eval-store-symbol-value ,(car args) ',value))
+
+(defun %eval-store-symbol-value (symbol value) (set symbol value))
+
+(defun %eval-place-symbol-function (args value)
+  `(%eval-store-symbol-function ,(car args) ',value))
+
+(defun %eval-place-fdefinition (args value)
+  `(%eval-store-symbol-function ,(car args) ',value))
+
+(defun %eval-store-symbol-function (name value)
+  (setf (symbol-function name) value))
+
+(defun %eval-place-macro-function (args value)
+  `(%eval-store-macro-function ,(car args) ',value ,@(cdr args)))
+
+(defun %eval-store-macro-function (name value &optional environment)
+  (%set-macro-function name value))
 
 (defun %eval-place-slot-value (args value)
   `(%eval-store-slot-value ,(car args) ,(cadr args) ',value))

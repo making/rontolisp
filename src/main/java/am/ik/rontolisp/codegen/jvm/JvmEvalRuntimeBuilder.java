@@ -927,6 +927,29 @@ final class JvmEvalRuntimeBuilder {
 		a.invokestatic(this.k.applyRef());
 	}
 
+	/**
+	 * Returns the value of what the run-time expansion function {@code name} answers for
+	 * the form in {@code formSlot}, evaluated in its environment; falls through where the
+	 * program does not carry it or it answers the form itself.
+	 */
+	private void expansionReturn(MethodCode a, String name, int opSlot, int formSlot, int envSlot, int tmpSlot,
+			int expansionSlot) {
+		if (!carries(name)) {
+			return;
+		}
+		MethodCode.Label none = a.newLabel();
+		callRegistered(a, name, tmpSlot, opSlot, formSlot, envSlot);
+		a.astore(expansionSlot);
+		a.aload(expansionSlot);
+		a.aload(formSlot);
+		a.if_acmpeq(none);
+		a.aload(expansionSlot);
+		a.aload(envSlot);
+		a.invokestatic(this.k.evalRef());
+		a.areturn();
+		a.labelBinding(none);
+	}
+
 	private void listOfSlots(MethodCode a, int[] slots, int from) {
 		if (from == slots.length) {
 			a.aconst_null();
@@ -1763,25 +1786,11 @@ final class JvmEvalRuntimeBuilder {
 		a.labelBinding(skipCarCdr);
 
 		// A place with no arm above: the run-time expansion, when the program spelled one
-		// a form can reach, answers the form that stores it; then the place's (setf name)
-		// function, when the program defines one.
-		for (String placeForm : List.of(LispNames.EVAL_PLACE_EXPANSION, LispNames.EVAL_SETF_FORM)) {
-			if (carries(placeForm)) {
-				MethodCode.Label knownPlace = a.newLabel();
-				a.iload(FIELD);
-				a.loadConstant(-1);
-				a.if_icmpne(knownPlace);
-				callRegistered(a, placeForm, TMP, OP, ARGS, VALUE);
-				a.astore(TMP);
-				a.aload(TMP);
-				a.ifnull(knownPlace);
-				a.aload(TMP);
-				a.aload(ENV);
-				a.invokestatic(this.k.evalRef());
-				a.areturn();
-				a.labelBinding(knownPlace);
-			}
-		}
+		// a form can reach, answers the form that stores it; then the expansion of a
+		// macro call, and the place's (setf name) function, when the program defines one.
+		storeFormReturn(a, LispNames.EVAL_PLACE_EXPANSION, FIELD, ENV, TMP, OP, ARGS, VALUE);
+		storeFormReturn(a, LispNames.EVAL_MACRO_PLACE, FIELD, ENV, TMP, PLACE, VALUE, ENV);
+		storeFormReturn(a, LispNames.EVAL_SETF_FORM, FIELD, ENV, TMP, OP, ARGS, VALUE);
 
 		// store: if a target was resolved and is a cons, set car (FIELD 0) or cdr (FIELD
 		// 1)
@@ -1813,6 +1822,30 @@ final class JvmEvalRuntimeBuilder {
 		a.aload(VALUE);
 		a.areturn();
 		return a;
+	}
+
+	/**
+	 * Returns the value of the storing form the run-time function {@code name} answers
+	 * for a place {@code _store} resolved no target of; falls through where the program
+	 * does not carry it or it answers nil.
+	 */
+	private void storeFormReturn(MethodCode a, String name, int fieldSlot, int envSlot, int tmpSlot, int... argSlots) {
+		if (!carries(name)) {
+			return;
+		}
+		MethodCode.Label knownPlace = a.newLabel();
+		a.iload(fieldSlot);
+		a.loadConstant(-1);
+		a.if_icmpne(knownPlace);
+		callRegistered(a, name, tmpSlot, argSlots);
+		a.astore(tmpSlot);
+		a.aload(tmpSlot);
+		a.ifnull(knownPlace);
+		a.aload(tmpSlot);
+		a.aload(envSlot);
+		a.invokestatic(this.k.evalRef());
+		a.areturn();
+		a.labelBinding(knownPlace);
 	}
 
 	/**
@@ -2862,6 +2895,9 @@ final class JvmEvalRuntimeBuilder {
 			a.areturn();
 			a.labelBinding(noLocal);
 		}
+		// A macro written when the program ran, ahead of every global function: what the
+		// form expands to, or the form itself.
+		expansionReturn(a, LispNames.EVAL_RUN_TIME_MACRO, OP, VAL, ENV, TMP, ACC);
 		a.loadConstant(0);
 		a.istore(ARITY);
 		MethodCode.Label genericApply = a.newLabel();
@@ -2960,19 +2996,9 @@ final class JvmEvalRuntimeBuilder {
 		// (d) A built-in macro the run-time table holds: what it expands to, evaluated
 		// where the form stands. The table answers the form itself for any other name.
 		if (carries(LispNames.EVAL_EXPANSION)) {
-			MethodCode.Label noRow = a.newLabel();
 			car(a, VAL);
 			a.astore(OP);
-			callRegistered(a, LispNames.EVAL_EXPANSION, TMP, OP, VAL, ENV);
-			a.astore(ACC);
-			a.aload(ACC);
-			a.aload(VAL);
-			a.if_acmpeq(noRow);
-			a.aload(ACC);
-			a.aload(ENV);
-			a.invokestatic(this.k.evalRef());
-			a.areturn();
-			a.labelBinding(noRow);
+			expansionReturn(a, LispNames.EVAL_EXPANSION, OP, VAL, ENV, TMP, ACC);
 		}
 		// (e) An operator no namespace answers, or one the function namespace knows to be
 		// undefined: _apply's symbol probe reports it by name, before any argument is

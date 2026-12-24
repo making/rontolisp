@@ -7977,8 +7977,10 @@ public final class WasmLispCompiler implements LispCompiler {
 			}
 			evalHooks = new WasmEvalRuntimeBuilder.EvalHooks(
 					evalRunsForms ? globalIndices.getOrDefault(LispNames.MV_SPILL, -1) : -1,
+					functions.containsKey(LispNames.EVAL_RUN_TIME_MACRO),
 					functions.containsKey(LispNames.EVAL_EXPANSION),
 					functions.containsKey(LispNames.EVAL_PLACE_EXPANSION),
+					functions.containsKey(LispNames.EVAL_MACRO_PLACE),
 					functions.containsKey(LispNames.EVAL_SPECIAL_LET),
 					functions.containsKey(LispNames.EVAL_ROW_FLET) || functions.containsKey(LispNames.EVAL_ROW_LABELS),
 					functions.containsKey(LispNames.EVAL_ROW_MACROLET),
@@ -7998,11 +8000,17 @@ public final class WasmLispCompiler implements LispCompiler {
 			if (evalHooks.setfForms()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_SETF_FORM);
 			}
+			if (evalHooks.runTimeMacros()) {
+				offsetsBuilder.add(stringTable, LispNames.EVAL_RUN_TIME_MACRO);
+			}
 			if (evalHooks.expansion()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_EXPANSION);
 			}
 			if (evalHooks.placeExpansion()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_PLACE_EXPANSION);
+			}
+			if (evalHooks.macroPlaces()) {
+				offsetsBuilder.add(stringTable, LispNames.EVAL_MACRO_PLACE);
 			}
 			if (evalHooks.specialLet()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_SPECIAL_LET);

@@ -56,6 +56,27 @@ public final class EvalMacroRows {
 			"%EVAL-EXTERNAL-SYMBOLS-OF", "PRESENT-SYMBOL", "%EVAL-PRESENT-SYMBOLS-OF", "PRESENT-SYMBOLS",
 			"%EVAL-PRESENT-SYMBOLS-OF");
 
+	/** The operators that store in a place, which a call of a macro can be. */
+	private static final Set<String> STORING_OPERATORS = Set.of(LispNames.SETF, LispNames.PSETF, LispNames.PUSH,
+			LispNames.PUSHNEW, LispNames.POP, LispNames.INCF, LispNames.DECF, LispNames.REMF, LispNames.ROTATEF,
+			LispNames.SHIFTF);
+
+	/**
+	 * The rows that evaluate a place's argument forms once to read the place and store
+	 * it: where a macro call can be one, they are handed its expansion.
+	 */
+	private static final Set<String> UPDATING_OPERATORS = Set.of(LispNames.PUSHNEW, LispNames.INCF, LispNames.DECF,
+			LispNames.REMF, LispNames.ROTATEF, LispNames.SHIFTF);
+
+	/**
+	 * The places that hold what a name names: a form spelling one reads it more often
+	 * than it stores one, so the row comes only beside a storing operator.
+	 */
+	private static final Set<String> NAME_PLACES = Set.of(LispNames.SYMBOL_VALUE, LispNames.SYMBOL_FUNCTION,
+			LispNames.FDEFINITION, LispNames.MACRO_FUNCTION);
+
+	private static final String EXPAND_PLACES = "%EVAL-EXPAND-PLACES";
+
 	private EvalMacroRows() {
 	}
 
@@ -89,6 +110,16 @@ public final class EvalMacroRows {
 	 */
 	public static boolean holds(String name) {
 		return ROW_OPERATORS.contains(name) || PLACE_OPERATORS.contains(name);
+	}
+
+	/**
+	 * Whether a form headed by {@code name} stores in a place, by a row or by
+	 * {@code _eval} itself.
+	 * @param name a standard operator's name
+	 * @return true for an operator whose place can be a call of a macro
+	 */
+	public static boolean stores(String name) {
+		return STORING_OPERATORS.contains(name);
 	}
 
 	/**
@@ -128,7 +159,7 @@ public final class EvalMacroRows {
 	 */
 	public static boolean defines(String name) {
 		return DEFINITIONS.containsKey(name) || LispNames.EVAL_EXPANSION.equals(name)
-				|| LispNames.EVAL_PLACE_EXPANSION.equals(name);
+				|| LispNames.EVAL_PLACE_EXPANSION.equals(name) || LispNames.EVAL_GLOBAL_EXPANSION.equals(name);
 	}
 
 	/**
@@ -139,7 +170,7 @@ public final class EvalMacroRows {
 	 * @return the selection, empty when nothing is selected
 	 */
 	public static Selection select(Collection<String> operators, boolean specialLet) {
-		return select(operators, specialLet, Map.of());
+		return select(operators, specialLet, false, Map.of());
 	}
 
 	/**
@@ -148,19 +179,23 @@ public final class EvalMacroRows {
 	 * @param operators the operators a program's forms spell
 	 * @param specialLet whether an eval'd {@code let} has to ask whether it binds a
 	 * special, which a run-time {@code defvar} or {@code declaim} always makes so
+	 * @param writesMacros whether the program's code writes a macro function when it
+	 * runs, which {@code _eval} then asks for; an eval'd {@code defmacro} always does
 	 * @param userRows the macros whose rows the program carries, by name, with the name
 	 * of the definition holding each row ({@code (row args env)} answers the expansion)
 	 * @return the selection, empty when nothing is selected
 	 */
-	public static Selection select(Collection<String> operators, boolean specialLet, Map<String, String> userRows) {
+	public static Selection select(Collection<String> operators, boolean specialLet, boolean writesMacros,
+			Map<String, String> userRows) {
 		Set<String> selected = new LinkedHashSet<>();
 		Set<String> quoted = new TreeSet<>();
 		Deque<String> queue = new ArrayDeque<>();
+		boolean stores = operators.stream().anyMatch(STORING_OPERATORS::contains);
 		for (String operator : operators) {
 			if (ROW_OPERATORS.contains(operator)) {
 				queue.add(ROW_PREFIX + operator);
 			}
-			if (PLACE_OPERATORS.contains(operator)) {
+			if (PLACE_OPERATORS.contains(operator) && (stores || !NAME_PLACES.contains(operator))) {
 				queue.add(PLACE_PREFIX + operator);
 			}
 			if (LOOP_WORD_WALKS.containsValue(operator)) {
@@ -171,11 +206,19 @@ public final class EvalMacroRows {
 				|| operators.contains(LispNames.DECLAIM)) {
 			queue.add(LispNames.EVAL_SPECIAL_LET);
 		}
-		while (!queue.isEmpty()) {
-			String name = queue.poll();
-			if (selected.add(name)) {
-				walk(definition(name), false, name.startsWith(SOFT_PREFIX), queue, quoted);
+		if (writesMacros || operators.contains(LispNames.DEFMACRO) || operators.contains(LispNames.DEFINE_MODIFY_MACRO)
+				|| stores && operators.contains(LispNames.MACRO_FUNCTION)) {
+			queue.add(LispNames.EVAL_RUN_TIME_MACRO);
+		}
+		drain(queue, selected, quoted);
+		boolean macroPlaces = stores && (!userRows.isEmpty() || selected.contains(LispNames.EVAL_RUN_TIME_MACRO)
+				|| selected.contains(LispNames.EVAL_ROW_MACROLET));
+		if (macroPlaces) {
+			queue.add(LispNames.EVAL_MACRO_PLACE);
+			if (UPDATING_OPERATORS.stream().anyMatch(name -> selected.contains(ROW_PREFIX + name))) {
+				queue.add(EXPAND_PLACES);
 			}
+			drain(queue, selected, quoted);
 		}
 		List<LispVal> forms = new ArrayList<>();
 		for (String name : selected) {
@@ -191,16 +234,29 @@ public final class EvalMacroRows {
 		List<String> rows = selectedOperators(selected, ROW_PREFIX);
 		LispVal macroDispatch = null;
 		if (!userRows.isEmpty()) {
-			macroDispatch = expansion(rows, userRows);
+			macroDispatch = expansion(rows, userRows, macroPlaces);
 		}
 		else if (!rows.isEmpty()) {
-			forms.add(expansion(rows, userRows));
+			forms.add(expansion(rows, userRows, macroPlaces));
+		}
+		if (macroPlaces) {
+			forms.add(globalExpansion(selected.contains(LispNames.EVAL_RUN_TIME_MACRO),
+					!rows.isEmpty() || !userRows.isEmpty()));
 		}
 		List<String> places = selectedOperators(selected, PLACE_PREFIX);
 		if (!places.isEmpty()) {
 			forms.add(placeExpansion(places));
 		}
 		return new Selection(List.copyOf(forms), macroDispatch, Set.copyOf(quoted));
+	}
+
+	private static void drain(Deque<String> queue, Set<String> selected, Set<String> quoted) {
+		while (!queue.isEmpty()) {
+			String name = queue.poll();
+			if (selected.add(name)) {
+				walk(definition(name), false, name.startsWith(SOFT_PREFIX), queue, quoted);
+			}
+		}
 	}
 
 	/**
@@ -250,8 +306,10 @@ public final class EvalMacroRows {
 	/**
 	 * {@code (defun %eval-expansion (op form env) (if (%symbol-is op 'NAME) (row (cdr
 	 * form) env) ... form))}. A chain the compilers turn into a search.
+	 * @param macroPlaces whether a place can be a macro call, which the rows that read
+	 * and store one are handed expanded
 	 */
-	private static LispVal expansion(List<String> builtIns, Map<String, String> userRows) {
+	private static LispVal expansion(List<String> builtIns, Map<String, String> userRows, boolean macroPlaces) {
 		LispSymbol op = new LispSymbol("%EVAL-OP");
 		LispSymbol form = new LispSymbol("%EVAL-FORM");
 		LispSymbol env = new LispSymbol("%EVAL-ENV");
@@ -261,12 +319,33 @@ public final class EvalMacroRows {
 				operators.add(builtIn);
 			}
 		}
+		LispVal arguments = list(new LispSymbol(LispNames.CDR), form);
+		LispVal expanded = list(new LispSymbol(EXPAND_PLACES), arguments, env);
 		LispVal chain = LispMacroExpander.nameChain(op, operators,
 				(name) -> list(new LispSymbol(userRows.getOrDefault(name.name(), ROW_PREFIX + name.name())),
-						list(new LispSymbol(LispNames.CDR), form), env),
+						macroPlaces && UPDATING_OPERATORS.contains(name.name()) ? expanded : arguments, env),
 				form);
 		return list(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.EVAL_EXPANSION), list(op, form, env),
 				chain);
+	}
+
+	/**
+	 * {@link LispNames#EVAL_GLOBAL_EXPANSION}: a macro written when the program ran, then
+	 * the table's.
+	 */
+	private static LispVal globalExpansion(boolean runTimeMacros, boolean table) {
+		LispSymbol op = new LispSymbol("%EVAL-OP");
+		LispSymbol form = new LispSymbol("%EVAL-FORM");
+		LispSymbol env = new LispSymbol("%EVAL-ENV");
+		LispSymbol written = new LispSymbol("%EVAL-WRITTEN");
+		LispVal expansion = table ? list(new LispSymbol(LispNames.EVAL_EXPANSION), op, form, env) : form;
+		LispVal body = runTimeMacros ? list(new LispSymbol(LispNames.LET),
+				list(list(written, list(new LispSymbol(LispNames.EVAL_RUN_TIME_MACRO), op, form, env))),
+				list(new LispSymbol(LispNames.IF), list(new LispSymbol(LispNames.EQ_GENERAL), written, form), expansion,
+						written))
+				: expansion;
+		return list(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.EVAL_GLOBAL_EXPANSION),
+				list(op, form, env), body);
 	}
 
 	/**

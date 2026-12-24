@@ -5077,7 +5077,8 @@ public final class LispMacroExpander {
 						throw new IllegalArgumentException(
 								"setf " + LispNames.MACRO_FUNCTION + " expects a name and a function: " + cons.print());
 					}
-					yield listToCons(List.of(new LispSymbol(LispNames.SET_MACRO_FUNCTION), placeParts.get(1), value));
+					yield listToCons(List.of(new LispSymbol(LispNames.SET_MACRO_FUNCTION),
+							macroFunctionNameForm(placeParts), value));
 				}
 				case LispNames.COMPILER_MACRO_FUNCTION -> {
 					// An ordinary call on every consumer: the interpreter's writer
@@ -5088,9 +5089,8 @@ public final class LispMacroExpander {
 						throw new IllegalArgumentException("setf " + LispNames.COMPILER_MACRO_FUNCTION
 								+ " expects a name and an optional environment: " + cons.print());
 					}
-					LispVal name = placeParts.size() == 2 ? placeParts.get(1) : listToCons(
-							List.of(new LispSymbol(LispNames.PROG1), placeParts.get(1), placeParts.get(2)));
-					yield listToCons(List.of(new LispSymbol(LispNames.SET_COMPILER_MACRO_FUNCTION), name, value));
+					yield listToCons(List.of(new LispSymbol(LispNames.SET_COMPILER_MACRO_FUNCTION),
+							macroFunctionNameForm(placeParts), value));
 				}
 				default ->
 
@@ -5145,6 +5145,16 @@ public final class LispMacroExpander {
 			};
 		}
 		throw new UnsupportedOperationException("setf expects a symbol or accessor form as place");
+	}
+
+	/**
+	 * The name form of a {@code (macro-function name [environment])} or
+	 * {@code compiler-macro-function} place: an environment subform evaluates after the
+	 * name, in place order, and is otherwise unused.
+	 */
+	private static LispVal macroFunctionNameForm(List<LispVal> placeParts) {
+		return placeParts.size() < 3 || placeParts.get(2) instanceof LispNil ? placeParts.get(1)
+				: listToCons(List.of(new LispSymbol(LispNames.PROG1), placeParts.get(1), placeParts.get(2)));
 	}
 
 	/**
@@ -34438,8 +34448,14 @@ public final class LispMacroExpander {
 		// on.
 		List<ClosRegistry.ClassInfo> designatedClasses = runtimeSignals.isEmpty() && !makeConditionRuntime ? List.of()
 				: runtimeDesignatedClasses(program, closRegistry, dynamic);
+		// A form read at run time can name every condition class: one dispatch holds them
+		// all, a class costing it one construction, and those of error and signal ask it.
+		// warn has the three it takes among its own.
+		boolean readsNames = makeConditionRuntime && census.holds(LispNames.READ_CONDITION_NAMES);
+		List<ClosRegistry.ClassInfo> readableClasses = readsNames
+				? runtimeDesignatedClasses(program, closRegistry, true) : designatedClasses;
 		if (makeConditionRuntime) {
-			out.addAll(makeConditionRuntimeDefuns(designatedClasses, signalMessages != SignalMessages.LAZY));
+			out.addAll(makeConditionRuntimeDefuns(readableClasses, signalMessages != SignalMessages.LAZY));
 		}
 		if (lastTrackedRedefinition >= 0) {
 			out.addAll(instanceTrackingDefuns(closRegistry));
@@ -34613,8 +34629,9 @@ public final class LispMacroExpander {
 			out.add(elementTypeAliasDefun(closRegistry));
 		}
 		for (String operator : runtimeSignals) {
-			out.addAll(runtimeSignalDefuns(operator, designatedClasses, closRegistry,
-					signalSites.rendersArguments(operator), restartMode, signalClauseMatch,
+			boolean warn = LispNames.WARN.equals(operator);
+			out.addAll(runtimeSignalDefuns(operator, warn ? readableClasses : designatedClasses, readsNames && !warn,
+					closRegistry, signalSites.rendersArguments(operator), restartMode, signalClauseMatch,
 					signalMessages != SignalMessages.LAZY));
 		}
 		if (census.lists(LispNames.CERROR)
@@ -36664,9 +36681,10 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Whether the program carries a {@code (setf (macro-function ...) ...)} outside
-	 * quoted data. Asked once user macros are expanded, where the pass consumed every
-	 * write that defines a macro: what is left runs when the program does
+	 * Whether the program carries a {@code (setf (macro-function ...) ...)}, or a
+	 * {@code psetf}, {@code rotatef} or {@code shiftf} of the place, outside quoted data.
+	 * Asked once user macros are expanded, where the pass consumed every write that
+	 * defines a macro: what is left runs when the program does
 	 * ({@link LispNames#SET_MACRO_FUNCTION}).
 	 * @param program the program
 	 * @return whether it can write macro-function at run time
@@ -36693,10 +36711,10 @@ public final class LispMacroExpander {
 				if (LispNames.isQuote(member)) {
 					return false;
 				}
-				if (LispNames.SETF.equals(member)) {
-					for (LispVal rest = cons
-						.cdr(); rest instanceof LispCons pair; rest = pair.cdr() instanceof LispCons valueCell
-								? valueCell.cdr() : LispNil.INSTANCE) {
+				boolean pairs = LispNames.SETF.equals(member) || LispNames.PSETF.equals(member);
+				if (pairs || LispNames.ROTATEF.equals(member) || LispNames.SHIFTF.equals(member)) {
+					for (LispVal rest = cons.cdr(); rest instanceof LispCons pair; rest = !pairs ? pair.cdr()
+							: pair.cdr() instanceof LispCons valueCell ? valueCell.cdr() : LispNil.INSTANCE) {
 						if (pair.car() instanceof LispCons place && place.car() instanceof LispSymbol accessor
 								&& accessorName.equals(plainTypeName(accessor))) {
 							return true;
@@ -57136,6 +57154,8 @@ public final class LispMacroExpander {
 	 * hard method limit.
 	 * @param operator the operator
 	 * @param classes the classes a datum can name
+	 * @param constructs whether {@code %make-condition-runtime} holds the others, so a
+	 * name no helper has goes through it
 	 * @param rendersArguments whether a string datum can have format arguments
 	 * @param signalHook whether to run {@code handler-bind} handlers at the signal point
 	 * @param signalsHandlerCase whether a warn asks the established {@code handler-case}s
@@ -57143,8 +57163,8 @@ public final class LispMacroExpander {
 	 * @return the defuns
 	 */
 	private static List<LispVal> runtimeSignalDefuns(String operator, List<ClosRegistry.ClassInfo> classes,
-			ClosRegistry closRegistry, boolean rendersArguments, boolean signalHook, boolean signalsHandlerCase,
-			boolean rendered) {
+			boolean constructs, ClosRegistry closRegistry, boolean rendersArguments, boolean signalHook,
+			boolean signalsHandlerCase, boolean rendered) {
 		boolean warn = LispNames.WARN.equals(operator);
 		String internalName = warn ? LispNames.WARN_INTERNAL
 				: LispNames.SIGNAL.equals(operator) ? LispNames.SIGNAL_COND_INTERNAL : LispNames.ERROR_INTERNAL;
@@ -57199,8 +57219,11 @@ public final class LispMacroExpander {
 		// branch encoding (mito's tree is past the threshold). One shared
 		// shape on all four backends -- only the JVM has the hard limit, but a
 		// per-backend split here would be a divergence with no reason behind it.
-		LispVal fallback = expandObjectSignal(internalName, d, closRegistry, signalHook, rendersArguments ? a : null,
-				signalsHandlerCase, rendered ? ObjectDatum.CHECKED_RENDERED : ObjectDatum.CHECKED);
+		LispVal datum = constructs
+				? makeIf(callOf(LispNames.SYMBOLP, d), mvCall(LispNames.MAKE_CONDITION_RUNTIME, d, a), d) : d;
+		LispVal fallback = expandObjectSignal(internalName, datum, closRegistry, signalHook,
+				rendersArguments ? a : null, signalsHandlerCase,
+				rendered ? ObjectDatum.CHECKED_RENDERED : ObjectDatum.CHECKED);
 		defuns.addAll(chainedDispatchDefuns(runtimeSignalName(operator), prefix.substring(0, 2) + "R-", List.of(d, a),
 				clauses, fallback));
 		return defuns;

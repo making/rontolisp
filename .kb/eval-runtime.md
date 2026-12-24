@@ -159,8 +159,40 @@ signalling). ci-spec `eval-and-compile-run-the-macros-of-the-program`.
   one a source-spelled variable excuses is only the variable's. So a ci-spec case never calls directly a function
   only an `eval` defines (`(uem-t1)` warned): it calls it by name (`(mapcar #'funcall '(uem-t1 ...))`). The row's
   parameter names (`%EVAL-USER-ARGS`, `%EVAL-USER-ENV`) are implementation names (`ImplementationNames`).
-- **Not carried** (calling one signals `undefined-function`): a `defmacro` below the top level, one expanded from a macro
-  (`stripDefmacroDefinitions`), one a form defines at run time, a library's. `&environment` is nil.
+- **Not carried** (calling one signals `undefined-function`): one expanded from a macro (`stripDefmacroDefinitions`), a
+  library's, one in a top-level `let` of nothing but macro definitions. `&environment` is nil.
+
+## A macro defined when the program runs (`%eval-run-time-macro`, 2026-12-24)
+
+**Invariant: a macro function written at run time expands the calls in the forms evaluated after it, on all four
+backends, until `fmakunbound` or a `(setf symbol-function)` of the name.** One table, `%macro-function-writes%` (name to
+function, nil once unbound), for every writer: a run-time `(setf macro-function)`, an eval'd `defmacro` /
+`define-modify-macro` (rows), a `defmacro` below the top level. ci-spec `eval-and-compile-run-the-macros-of-the-program`,
+`setf-macro-function-at-run-time`; measured on the ANSI suite, JVM passing names: `eval-and-compile` 243 -> 276
+(interpreter 262), `data-and-control-flow` 1,313 -> 1,319.
+
+- **`_eval` asks it after the form's own macros and functions, before `_fenv` and the registry** (`%eval-run-time-macro
+  (op form env)`, `%eval-expansion`'s protocol: the form itself for no macro). The program's compile-time macros keep
+  their place on the miss path, so a macro written over one wins, and a function of the name loses to a macro written
+  over it. Kept as the interpreter has it: a `defun` evaluated after the macro leaves the macro (CL replaces it).
+- **A `defmacro` below the top level** (`CompiledAheadForms.defineNestedMacro`) is `(progn (%set-macro-function 'name
+  #'(lambda (form env) ...)) 'name)` where `EvalReferences.EvaluatedNames` says an evaluated form can name the macro (data
+  spells it, or the program reads forms), else its quoted name as before. The function closes over the bindings around it;
+  one the walk or a compile cannot make is left out as a site is.
+- **`macro-function`, `macroexpand` and `macroexpand-1` read the table in such a program only**: the prelude's
+  `MACRO_WRITES_SOURCES` variant (`Variant`) of `%macro-fn` and the two. There the function of a macro only the compile
+  knew is a forwarder, a fresh one per ask as the interpreter's: handed a form of another name (what an alias calls it
+  with) it answers the form under its own name, which `_eval` expands.
+- **`fmakunbound` / `%set-symbol-function` call `%unbind-macro`** where the program defines it (it lives in the
+  `%set-macro-function` entry: an entry of its own would grow every baked package table). A literal `fboundp` of a name
+  nothing defines asks the table; a computed one asks `%operator-function` behind a tombstone too.
+- **A place that is a macro call** (`%eval-macro-place (place value env)`, CLHS 5.1.2.7): `_store` asks for its expansion
+  between the place rows and the `(setf name)` functions, a local macro first; the rows that read and store a place
+  (`incf`, `rotatef` ...) are handed it expanded (`%eval-expand-places`), so its subforms evaluate once. Carried where data
+  spells a storing operator and the program has a macro a form can name. Before, `(eval '(setf (m x) 1))` assigned nothing.
+- **Cost**: a program that uses none of it is byte-identical (59 programs that evaluate forms, JVM and wasm). One whose
+  forms are read at run time carries the rows and the writers: 939,948 -> 948,358 B wasm (+0.9%; gzip -9 255,461 ->
+  257,774), JVM +1.2%.
 
 ## Shape
 
@@ -325,10 +357,18 @@ wrapper's body reaches the prelude (placed after the pruner, `#'format` called a
   the table a form's `:test` asks for (`eql` with none) only beside the helper its reference selects
   (`.kb/hash-tables.md`, "The four tests").
 - A program that can evaluate what it reads or builds at run time (`load`, or `eval` beside `read`,
-  `read-from-string` or a `RuntimeNameProducers` symbol builder) references all of them and every standard
-  variable (`PackageRegistry.standardVariableNames`); an ASDF system's forms do not count for this, so a
-  library's feature probe does not grow every program using it. Pinned standalone by
-  `eval-reaches-every-standard-name-from-a-form-read-at-run-time`.
+  `read-from-string` or a `RuntimeNameProducers` symbol builder) references all of them, `compile` and
+  `find-class`, and names in quoted data every standard variable (`PackageRegistry.standardVariableNames`) and every
+  standard function the prelude defines (`LispPreludeLibrary.standardFunctions`) but those of
+  `NOT_REFERENCED_FOR_READ_FORMS`; an ASDF system's forms do not count for this, so a library's feature probe does not
+  grow every program using it. Pinned standalone by `eval-reaches-every-standard-name-from-a-form-read-at-run-time`.
+- **An argument tail needs a reference too** (`BuiltinFunctionWrappers.WIDENED_BY_REFERENCE`: `make-array`,
+  `write-to-string`, `read-from-string`, `read-line`): the value of each takes what follows its first argument only
+  beside a helper `(function op)` selects, so a quoted call passing more references it (`Scan.widened`), and read forms
+  reference all four. Without it `(eval '(make-array 3 :element-type 'bit))` answers a general vector.
+- **Read forms name any condition class**: the marker `%read-condition-names` has `%make-condition-runtime` hold every
+  class, one construction each, and `%error-runtime` / `%signal-runtime` construct through it what they have no arm for
+  (`runtimeSignalDefuns`, `constructs`); `warn` has the three classes it takes among its own arms.
 - A program that can turn a string into a name (`RuntimeNameProducers`: a data evaluator or a symbol
   builder) references the GATED built-ins its strings spell (`EvalReferences.STRING_NAMED`: the operators
   above plus the hash-table and array groups): a string literal that is the name as `intern` takes it,
@@ -342,6 +382,13 @@ wrapper's body reaches the prelude (placed after the pruner, `#'format` called a
   `--component` it switches the whole module to async mode) and `load` (`LibraryDefunPruner` bails on a
   surviving one, keeping every library definition) unless the program names them; and `--no-gc`, which has
   no `_eval`.
+- **Cost of reading forms** (2026-12-24, ci-spec `eval-and-symbol-value-read-the-binding`, wasm raw / gzip -9): 924,571 /
+  255,184 -> 1,075,378 / 285,085, of it the argument tails +33.8 KB raw, the condition classes +15.1, the library
+  functions +97.9, `compile` and `find-class` +4.0. The classes as arms of all three signal operators would be +51.5.
+  Naming the rest of the library too would make 1,581,655 / 370,629; what is left out, each group alone: CLOS protocol
+  +158 KB, calendar time +70, whole bit arrays +70, readtables +51, streams of streams +44, pathnames +39, changing a
+  package +32, files +21, logical pathnames +20, pretty printer +10. A program that evaluates only its own data is
+  byte-identical.
 - Cost, measured 2026-11-05 on `(print (eval '(+ 1 2)))` (422,425 B JVM / 276,481 B P1) with one more name:
   `typep` +34 KB / +42 KB, `coerce` +42 / +49, `subtypep` +133 / +95, `aref` +131 / +113, `format` +105 / +81.
   A program that names none of them is unchanged.
@@ -541,7 +588,8 @@ A user global assigned in a loop still pays the walk.
 ## Tests
 
 - ci-spec `eval-and-compile-run-the-macros-of-the-program` (a `&whole`/`&key`/`&body` macro, a helper call, a loop of
-  `eval`'d `deftest`s, a package-qualified macro, `compile`, `read-from-string`).
+  `eval`'d `deftest`s, a package-qualified macro, `compile`, `read-from-string`; macros defined at run time, macro places),
+  `EvalReferencesTest`, `UserMacroExpanderTest#aDefmacroBelowTheTopLevelRunsOnlyWhereAnEvaluatedFormCanNameItsMacro`.
 - `JvmLispCompilerTest.aProgramThatNeverMentionsEvalCarriesNoEvalRuntime`,
   `namingOneOfTheApplyingWrappersBringsTheEvalRuntimeBack`
 - `WasmLispCompilerTest.onlyAnUnreadableDesignatorPullsInTheNameRegistry`,

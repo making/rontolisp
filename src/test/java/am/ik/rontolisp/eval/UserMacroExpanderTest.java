@@ -375,6 +375,20 @@ class UserMacroExpanderTest {
 	}
 
 	@Test
+	void aDefmacroBelowTheTopLevelRunsOnlyWhereAnEvaluatedFormCanNameItsMacro() {
+		// The walk has the macro wherever it stands: its calls are expanded and the form
+		// answers the name. What a compiled eval can name defines it when it runs, a
+		// function of the code around it.
+		String definition = "(defun define (n) (defmacro nested (x) (list '* n x))) (print (nested 5))";
+		assertThatThrownBy(() -> expand(definition)).hasMessageContaining("N is unbound");
+		String closed = "(defun define () (defmacro nested (x) (list '* 3 x))) (print (nested 5))";
+		assertThat(expand(closed)).isEqualTo("(DEFUN DEFINE NIL 'NESTED)\n(PRINT (* 3 5))");
+		assertThat(expand(closed + "(eval '(other 1))")).startsWith("(DEFUN DEFINE NIL 'NESTED)\n(PRINT (* 3 5))");
+		assertThat(expand(closed + "(eval (list 'nested 1))")).startsWith(
+				"(DEFUN DEFINE NIL (PROGN (%SET-MACRO-FUNCTION 'NESTED #'(LAMBDA (%EVAL-USER-FORM %EVAL-USER-ENV)");
+	}
+
+	@Test
 	void setfMacroFunctionIsAMacroDefinitionWhereverATopLevelFormLeavesIt() {
 		// Consumed like a defmacro: bare, among the members of a progn a macro built
 		// (log4cl's forward-macro, what is left of it stays), and closing over a let. A

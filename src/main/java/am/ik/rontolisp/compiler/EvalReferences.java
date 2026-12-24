@@ -17,6 +17,7 @@ import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.macro.EvalMacroRows;
+import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.macro.UserMacroRows;
 import org.jspecify.annotations.Nullable;
@@ -76,9 +77,31 @@ public final class EvalReferences {
 	 * {@code sleep}: under {@code --component} its wrapper puts the whole module in async
 	 * mode. {@code load}: a reference keeps every library definition from the pruner. The
 	 * package-qualified operators are out of {@link #GATED_OPERATORS} altogether: the
-	 * {@code rontolisp:} natives refuse the compile on the backends without them.
+	 * {@code rontolisp:} natives refuse the compile on the backends without them. The
+	 * others are the library functions that would bring the most code for a program that
+	 * rarely wants them: the operations on whole bit arrays, calendar time, the operators
+	 * that change a package, streams made of streams, pathnames and the file system,
+	 * readtables, the pretty printer, {@code compile-file}, and the CLOS protocol.
 	 */
-	private static final Set<String> NOT_REFERENCED_FOR_READ_FORMS = Set.of(LispNames.SLEEP, LispNames.LOAD);
+	private static final Set<String> NOT_REFERENCED_FOR_READ_FORMS = Set.of(LispNames.SLEEP, LispNames.LOAD, "BIT-AND",
+			"BIT-ANDC1", "BIT-ANDC2", "BIT-EQV", "BIT-IOR", "BIT-NAND", "BIT-NOR", "BIT-NOT", "BIT-ORC1", "BIT-ORC2",
+			"BIT-XOR", "DECODE-UNIVERSAL-TIME", "ENCODE-UNIVERSAL-TIME", "GET-DECODED-TIME", "DELETE-PACKAGE",
+			"FIND-ALL-SYMBOLS", "MAKE-PACKAGE", "RENAME-PACKAGE", "SHADOW", "SHADOWING-IMPORT", "UNINTERN",
+			"BROADCAST-STREAM-STREAMS", "CONCATENATED-STREAM-STREAMS", "ECHO-STREAM-INPUT-STREAM",
+			"ECHO-STREAM-OUTPUT-STREAM", "MAKE-CONCATENATED-STREAM", "MAKE-ECHO-STREAM", "MAKE-TWO-WAY-STREAM",
+			"SYNONYM-STREAM-SYMBOL", "TWO-WAY-STREAM-INPUT-STREAM", "TWO-WAY-STREAM-OUTPUT-STREAM", "DELETE-FILE",
+			"DIRECTORY", "DIRECTORY-NAMESTRING", "ENOUGH-NAMESTRING", "ENSURE-DIRECTORIES-EXIST", "FILE-NAMESTRING",
+			"HOST-NAMESTRING", "LOAD-LOGICAL-PATHNAME-TRANSLATIONS", "LOGICAL-PATHNAME",
+			"LOGICAL-PATHNAME-TRANSLATIONS", "MAKE-PATHNAME", "MERGE-PATHNAMES", "NAMESTRING", "PARSE-NAMESTRING",
+			"PATHNAME", "PATHNAME-DEVICE", "PATHNAME-DIRECTORY", "PATHNAME-HOST", "PATHNAME-MATCH-P", "PATHNAME-NAME",
+			"PATHNAME-TYPE", "PATHNAME-VERSION", "PROBE-FILE", "RENAME-FILE", "TRANSLATE-LOGICAL-PATHNAME",
+			"TRANSLATE-PATHNAME", "TRUENAME", "USER-HOMEDIR-PATHNAME", "WILD-PATHNAME-P", "COPY-READTABLE",
+			"GET-DISPATCH-MACRO-CHARACTER", "GET-MACRO-CHARACTER", "MAKE-DISPATCH-MACRO-CHARACTER", "READTABLE-CASE",
+			"READTABLEP", "SET-DISPATCH-MACRO-CHARACTER", "SET-MACRO-CHARACTER", "SET-SYNTAX-FROM-CHAR",
+			"COPY-PPRINT-DISPATCH", "PPRINT", "PPRINT-DISPATCH", "PPRINT-FILL", "PPRINT-INDENT", "PPRINT-LINEAR",
+			"PPRINT-NEWLINE", "PPRINT-TAB", "PPRINT-TABULAR", "SET-PPRINT-DISPATCH", "COMPILE-FILE",
+			"COMPILE-FILE-PATHNAME", "INVALID-METHOD-ERROR", "MAKE-INSTANCES-OBSOLETE", "MAKE-LOAD-FORM-SAVING-SLOTS",
+			"METHOD-COMBINATION-ERROR");
 
 	private static final Set<String> GATED_OPERATORS = gatedOperators();
 
@@ -128,7 +151,7 @@ public final class EvalReferences {
 	 * @return the program, itself when it evaluates no form or needs no reference
 	 */
 	public static List<LispVal> process(List<LispVal> program) {
-		return process(program, UserMacroRows.NONE);
+		return process(program, UserMacroRows.NONE, Set.of());
 	}
 
 	/**
@@ -137,29 +160,17 @@ public final class EvalReferences {
 	 * @param program the program after user-macro expansion, before any library splice,
 	 * which has to see the references: a wrapper's body reaches the prelude
 	 * @param macros the macros the expansion consumed
+	 * @param libraryFunctions the standard functions a library splice defines where the
+	 * program names them
 	 * @return the program, itself when it evaluates no form or needs no reference
 	 */
-	public static List<LispVal> process(List<LispVal> program, UserMacroRows macros) {
+	public static List<LispVal> process(List<LispVal> program, UserMacroRows macros, Set<String> libraryFunctions) {
 		Scan library = new Scan();
 		Scan user = new Scan();
 		List<LispVal> userForms = new ArrayList<>();
-		int systems = 0;
-		for (LispVal form : program) {
-			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head) {
-				systems += LispNames.BEGIN_SYSTEM.equals(head.name()) ? 1
-						: LispNames.END_SYSTEM.equals(head.name()) ? -1 : 0;
-			}
-			if (systems > 0) {
-				library.code(form);
-			}
-			else {
-				user.code(form);
-				userForms.add(form);
-			}
-		}
+		scan(program, user, library, userForms);
 		SymbolCensus spelledByUser = SymbolCensus.of(userForms);
-		boolean readForms = user.loads
-				|| user.evaluates && (user.reads || RuntimeNameProducers.anySymbolBuilder(spelledByUser));
+		boolean readForms = readForms(user, spelledByUser);
 		Set<String> stringNamed = !user.stringNamed.isEmpty()
 				&& (RuntimeNameProducers.anyNameResolvable(spelledByUser::holds)
 						|| RuntimeNameProducers.anySymbolBuilder(spelledByUser)) ? user.stringNamed : Set.of();
@@ -183,7 +194,8 @@ public final class EvalReferences {
 		rowOperators = new TreeSet<>(rowOperators);
 		rowOperators.addAll(user.spelled);
 		EvalMacroRows.Selection rows = EvalMacroRows.select(rowOperators,
-				readForms || user.bindsSpecial(library) || library.bindsSpecial(user), macroRowNames);
+				readForms || user.bindsSpecial(library) || library.bindsSpecial(user), writesMacroFunctions(program),
+				macroRowNames);
 		Set<String> operators = new TreeSet<>(readForms ? GATED_OPERATORS : spelled);
 		operators.addAll(rows.quoted());
 		operators.retainAll(GATED_OPERATORS);
@@ -191,6 +203,16 @@ public final class EvalReferences {
 			operators.removeAll(NOT_REFERENCED_FOR_READ_FORMS);
 		}
 		operators.addAll(stringNamed);
+		if (readForms) {
+			operators.addAll(BuiltinFunctionWrappers.WIDENED_BY_REFERENCE);
+			// The runtimes a reference injects (FunctionDesignators).
+			operators.add(LispNames.COMPILE);
+			operators.add(LispNames.FIND_CLASS);
+		}
+		else {
+			operators.addAll(user.widened);
+			operators.addAll(library.widened);
+		}
 		if (operators.isEmpty() && rows.forms().isEmpty() && rows.macroDispatch() == null && !readForms) {
 			return program;
 		}
@@ -199,9 +221,13 @@ public final class EvalReferences {
 			out.add(form(LispNames.FUNCTION, new LispSymbol(operator)));
 		}
 		if (readForms) {
+			Set<String> named = new TreeSet<>(libraryFunctions);
+			named.removeAll(NOT_REFERENCED_FOR_READ_FORMS);
+			named.addAll(PackageRegistry.standardVariableNames());
+			named.add(LispNames.READ_CONDITION_NAMES);
 			List<LispVal> names = new ArrayList<>();
-			for (String variable : new TreeSet<>(PackageRegistry.standardVariableNames())) {
-				names.add(new LispSymbol(variable));
+			for (String name : named) {
+				names.add(new LispSymbol(name));
 			}
 			out.add(form(LispNames.QUOTE, list(names)));
 		}
@@ -212,6 +238,113 @@ public final class EvalReferences {
 			out.add(macros.trailing(rows.macroDispatch()));
 		}
 		return out;
+	}
+
+	/**
+	 * Walks the program's own forms and those of the systems spliced into it, each into a
+	 * scan of its own.
+	 */
+	private static void scan(List<LispVal> program, Scan user, Scan library, List<LispVal> userForms) {
+		int systems = 0;
+		for (LispVal form : program) {
+			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head) {
+				systems += LispNames.BEGIN_SYSTEM.equals(head.name()) ? 1
+						: LispNames.END_SYSTEM.equals(head.name()) ? -1 : 0;
+			}
+			if (systems > 0) {
+				library.code(form);
+			}
+			else {
+				user.code(form);
+				userForms.add(form);
+			}
+		}
+	}
+
+	/**
+	 * Whether a program carries the run-time row of an operator ({@link #process}).
+	 * @param program the program after user-macro expansion
+	 * @param operator an operator {@link EvalMacroRows} holds
+	 * @return whether a form it evaluates can be headed by the operator
+	 */
+	public static boolean evaluates(List<LispVal> program, String operator) {
+		Scan library = new Scan();
+		Scan user = new Scan();
+		List<LispVal> userForms = new ArrayList<>();
+		scan(program, user, library, userForms);
+		return readForms(user, SymbolCensus.of(userForms))
+				|| (user.evaluates || library.evaluates || user.compiles || library.compiles)
+						&& (user.spelled.contains(operator) || library.spelled.contains(operator));
+	}
+
+	/** Whether the program can evaluate a form it reads or builds when it runs. */
+	private static boolean readForms(Scan user, SymbolCensus spelledByUser) {
+		return user.loads || user.evaluates && (user.reads || RuntimeNameProducers.anySymbolBuilder(spelledByUser));
+	}
+
+	/**
+	 * The names a form a program evaluates can spell, as the program says them BEFORE its
+	 * macros are expanded: what the walk expanding them asks of a macro it finds defined
+	 * below the top level. An operator that evaluates counts in a macro's template too.
+	 */
+	public static final class EvaluatedNames {
+
+		private final boolean evaluates;
+
+		private final boolean any;
+
+		private final Set<String> spelled = new TreeSet<>();
+
+		/**
+		 * Reads a program.
+		 * @param program the top-level forms as read
+		 */
+		public EvaluatedNames(List<LispVal> program) {
+			Scan library = new Scan(true);
+			Scan user = new Scan(true);
+			scan(program, user, library, new ArrayList<>());
+			this.spelled.addAll(user.symbols);
+			this.spelled.addAll(library.symbols);
+			boolean eval = user.evaluates || library.evaluates || this.spelled.contains(LispNames.EVAL);
+			boolean load = user.loads || user.symbols.contains(LispNames.LOAD);
+			this.evaluates = eval || load || user.compiles || library.compiles
+					|| COMPILING_OPERATORS.stream().anyMatch(this.spelled::contains);
+			this.any = load || eval && (user.reads || user.symbols.contains(LispNames.READ)
+					|| user.symbols.contains(LispNames.READ_FROM_STRING)
+					|| RuntimeNameProducers.anySymbolBuilder(program));
+		}
+
+		/**
+		 * Whether an evaluated form can name a macro: data spells it, or a form of the
+		 * program's own is read or built when it runs, which can name any macro but a
+		 * spliced system's.
+		 * @param macro the macro's name
+		 * @param ofSystem whether a spliced system defines it
+		 * @return whether one can
+		 */
+		public boolean canName(String macro, boolean ofSystem) {
+			if (!this.evaluates) {
+				return false;
+			}
+			PackageRegistry.QualifiedName qualified = PackageRegistry.splitQualified(macro);
+			String member = qualified == null ? macro : qualified.member();
+			return this.any && !ofSystem || this.spelled.stream().anyMatch(name -> {
+				PackageRegistry.QualifiedName spelling = PackageRegistry.splitQualified(name);
+				return member.equals(spelling == null ? name : spelling.member());
+			});
+		}
+
+	}
+
+	/**
+	 * Whether the program's code writes a macro function when it runs: a {@code defmacro}
+	 * below the top level the walk left a definition of, or a
+	 * {@code (setf macro-function)}.
+	 */
+	private static boolean writesMacroFunctions(List<LispVal> program) {
+		SymbolCensus spelled = SymbolCensus.of(program);
+		return spelled.holds(LispNames.SET_MACRO_FUNCTION)
+				|| spelled.holds(LispNames.MACRO_FUNCTION) && LispMacroExpander.usesRuntimeSetfMacroFunction(program);
 	}
 
 	/**
@@ -301,6 +434,13 @@ public final class EvalReferences {
 		/** Every symbol quoted data spells alone or at the head of a list. */
 		final Set<String> symbols = new TreeSet<>();
 
+		/**
+		 * The built-ins quoted data calls with more than one argument whose function
+		 * value takes them only beside a reference
+		 * ({@link BuiltinFunctionWrappers#WIDENED_BY_REFERENCE}).
+		 */
+		final Set<String> widened = new TreeSet<>();
+
 		/** The built-ins ({@link #STRING_NAMED}) a string spells. */
 		final Set<String> stringNamed = new TreeSet<>();
 
@@ -315,11 +455,25 @@ public final class EvalReferences {
 		/** Whether the symbols of the data walked are no spelling ({@link #code}). */
 		private boolean quiet;
 
+		/**
+		 * Whether a {@code quote} in the data is walked as one in code: the data of a
+		 * macro's template is code of its expansion.
+		 */
+		private final boolean templates;
+
 		boolean compiles;
 
 		boolean reads;
 
 		boolean loads;
+
+		Scan() {
+			this(false);
+		}
+
+		Scan(boolean templates) {
+			this.templates = templates;
+		}
 
 		/**
 		 * Whether a quoted {@code let} binds a name that may be special: one the code
@@ -425,13 +579,26 @@ public final class EvalReferences {
 			}
 			else if (datum instanceof LispCons list) {
 				if (list.car() instanceof LispSymbol head) {
+					if (this.templates && LispNames.QUOTE.equals(standardName(head))
+							&& list.cdr() instanceof LispCons quoted) {
+						datum(quoted.car());
+						return;
+					}
 					if (!this.quiet) {
 						this.symbols.add(unqualified(head.name()));
 					}
-					spell(head);
 					String name = standardName(head);
+					// (setf name) is a function's name, no assignment.
+					if (!(LispNames.SETF.equals(name) && list.cdr() instanceof LispCons place
+							&& place.cdr() instanceof LispNil)) {
+						spell(head);
+					}
 					if (list.cdr() instanceof LispCons rest && name != null) {
 						dataBinding(name, rest.car());
+						if (rest.cdr() instanceof LispCons
+								&& BuiltinFunctionWrappers.WIDENED_BY_REFERENCE.contains(name)) {
+							this.widened.add(name);
+						}
 					}
 					if (LispNames.LOOP.equals(name)) {
 						loopWords(list.cdr());
@@ -523,7 +690,8 @@ public final class EvalReferences {
 
 		private void spell(LispSymbol symbol) {
 			String name = standardName(symbol);
-			if (name != null && (GATED_OPERATORS.contains(name) || EvalMacroRows.holds(name))) {
+			if (name != null
+					&& (GATED_OPERATORS.contains(name) || EvalMacroRows.holds(name) || EvalMacroRows.stores(name))) {
 				this.spelled.add(name);
 			}
 		}

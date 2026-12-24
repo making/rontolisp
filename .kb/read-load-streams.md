@@ -350,10 +350,11 @@ Pinned by `ReadFromStringLambdaListFixture` (`.PROGRAM`, sbcl's answers, ci-spec
 ## `read-line`, `read-char`, `peek-char`
 - **`#'read-line`'s eof-error-p defaults to nil**, as the call site's does. The Gray and pushback
   wrappers (`BuiltinFunctionWrappers` dispatch tables, only beside their dispatch defuns) pass it
-  through; the plain `readLineWrapper` is not reference-gated, so it cannot construct the
-  `end-of-file` and maps a true one to the one-argument call: `(funcall f s t)` answers nil at the
-  end there, where the interpreter signals (`.todo/n66`). Pin: ci-spec
-  `gray-stream-operators-as-function-values`, `stream-operators-refuse-a-stream-of-the-wrong-direction`.
+  through; the plain wrapper is not reference-gated, so it signals the `end-of-file` through the prelude's
+  `%read-line-full`, spliced where the value can be handed a true one (`mayPassEofErrorP`: not for a
+  `(funcall #'read-line s nil ...)`), and elsewhere a true one reads as none given. Pin:
+  `ReadLineValuesFixture`, ci-spec `gray-stream-operators-as-function-values`,
+  `stream-operators-refuse-a-stream-of-the-wrong-direction`.
 - `read-line`'s second value, missing-newline-p, comes off a separate read that sees the
   terminator, used only where a consumer or a tail can observe it ([[multiple-values]],
   "read-line's missing-newline-p").

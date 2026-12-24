@@ -97,9 +97,11 @@ final class WasmEvalRuntimeBuilder {
 	 *
 	 * @param valueChannel the global of the {@code %mv-spill} channel, or -1 when the
 	 * program runs no form through eval or nothing can read it
+	 * @param runTimeMacros whether the program can write a macro function when it runs
 	 * @param expansion whether the module carries the run-time macro table's dispatch
 	 * @param placeExpansion whether it carries the dispatch over the places
 	 * {@code _store} has no arm for
+	 * @param macroPlaces whether an eval'd assignment can name a macro call as its place
 	 * @param specialLet whether an eval'd {@code let} asks if it binds a special
 	 * @param localFunctions whether {@code flet} or {@code labels} can bind a name
 	 * @param localMacros whether {@code macrolet} can bind a name
@@ -113,12 +115,13 @@ final class WasmEvalRuntimeBuilder {
 	 * ({@code ShadowedBuiltins.runTimeNames}): a call of one reaches the registry, past
 	 * any arm of its name
 	 */
-	record EvalHooks(int valueChannel, boolean expansion, boolean placeExpansion, boolean specialLet,
-			boolean localFunctions, boolean localMacros, boolean symbolMacros, boolean globalSymbolMacros,
-			boolean setfForms, java.util.Set<String> directiveRows, java.util.Set<String> dispatched) {
+	record EvalHooks(int valueChannel, boolean runTimeMacros, boolean expansion, boolean placeExpansion,
+			boolean macroPlaces, boolean specialLet, boolean localFunctions, boolean localMacros, boolean symbolMacros,
+			boolean globalSymbolMacros, boolean setfForms, java.util.Set<String> directiveRows,
+			java.util.Set<String> dispatched) {
 
-		static final EvalHooks NONE = new EvalHooks(-1, false, false, false, false, false, false, false, false,
-				java.util.Set.of(), java.util.Set.of());
+		static final EvalHooks NONE = new EvalHooks(-1, false, false, false, false, false, false, false, false, false,
+				false, java.util.Set.of(), java.util.Set.of());
 
 		/**
 		 * What the arm answering {@code op} without asking the registry compares the
@@ -183,6 +186,54 @@ final class WasmEvalRuntimeBuilder {
 		}
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_APPLY);
+	}
+
+	/**
+	 * Returns the value of the storing form the run-time function named by the
+	 * string-table offset answers for a place {@code _store} resolved no target of; falls
+	 * through where it answers nil.
+	 */
+	private static void emitStoreFormReturn(WasmWriter w, int nameOffset, boolean identityHash, int fieldSlot,
+			int envSlot, int formSlot, int... argSlots) {
+		getLocal(w, fieldSlot);
+		i32(w, -1);
+		w.write(Instruction.I32_EQ);
+		w.write(Instruction.IF, 0x40);
+		emitCallRegistered(w, nameOffset, identityHash, argSlots);
+		setLocal(w, formSlot);
+		getLocal(w, formSlot);
+		w.write(Instruction.REF_IS_NULL);
+		w.write(Instruction.I32_EQZ);
+		w.write(Instruction.IF, 0x40);
+		getLocal(w, formSlot);
+		getLocal(w, envSlot);
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_EVAL);
+		w.write(Instruction.RETURN);
+		w.write(Instruction.END);
+		w.write(Instruction.END);
+	}
+
+	/**
+	 * Returns the value of what the run-time expansion function named by the string-table
+	 * offset answers for the form in {@code formSlot}, evaluated in its environment;
+	 * falls through where it answers the form itself.
+	 */
+	private static void emitExpansionReturn(WasmWriter w, int nameOffset, boolean identityHash, int opSlot,
+			int formSlot, int envSlot, int expansionSlot) {
+		emitCallRegistered(w, nameOffset, identityHash, opSlot, formSlot, envSlot);
+		setLocal(w, expansionSlot);
+		getLocal(w, expansionSlot);
+		getLocal(w, formSlot);
+		w.write(Instruction.REF_EQ);
+		w.write(Instruction.I32_EQZ);
+		w.write(Instruction.IF, 0x40);
+		getLocal(w, expansionSlot);
+		getLocal(w, envSlot);
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_EVAL);
+		w.write(Instruction.RETURN);
+		w.write(Instruction.END);
 	}
 
 	/**
@@ -1574,6 +1625,11 @@ final class WasmEvalRuntimeBuilder {
 			w.write(Instruction.END);
 			w.write(Instruction.END);
 		}
+		// A macro written when the program ran, ahead of every global function: what the
+		// form expands to, or the form itself.
+		if (hooks.runTimeMacros()) {
+			emitExpansionReturn(w, off.of(LispNames.EVAL_RUN_TIME_MACRO), identityHash, OP, VAL, ENV, ACC);
+		}
 		// (a) operator defined at runtime via defun (the $fenv function namespace)
 		getLocal(w, OFF);
 		emitGetGlobalFenv(w);
@@ -1642,19 +1698,7 @@ final class WasmEvalRuntimeBuilder {
 		// (d) A built-in macro the run-time table holds: what it expands to, evaluated
 		// where the form stands. The table answers the form itself for any other name.
 		if (hooks.expansion()) {
-			emitCallRegistered(w, off.of(LispNames.EVAL_EXPANSION), identityHash, OP, VAL, ENV);
-			setLocal(w, ACC);
-			getLocal(w, ACC);
-			getLocal(w, VAL);
-			w.write(Instruction.REF_EQ);
-			w.write(Instruction.I32_EQZ);
-			w.write(Instruction.IF, 0x40);
-			getLocal(w, ACC);
-			getLocal(w, ENV);
-			w.write(Instruction.CALL);
-			w.writeUnsignedLeb128(WasmLispCompiler.FUNC_EVAL);
-			w.write(Instruction.RETURN);
-			w.write(Instruction.END);
+			emitExpansionReturn(w, off.of(LispNames.EVAL_EXPANSION), identityHash, OP, VAL, ENV, ACC);
 		}
 		// (e) An operator no namespace answers: _apply's symbol probe reports it by name,
 		// before any argument is evaluated.
@@ -2357,45 +2401,18 @@ final class WasmEvalRuntimeBuilder {
 		w.write(Instruction.END);
 
 		// A place with no arm above: the run-time expansion, when the program spelled one
-		// a form can reach, answers the form that stores it.
+		// a form can reach, answers the form that stores it; then the expansion of a
+		// macro call, and the place's (setf name) function, when the program defines one.
 		if (hooks.placeExpansion()) {
-			getLocal(w, FIELD);
-			i32(w, -1);
-			w.write(Instruction.I32_EQ);
-			w.write(Instruction.IF, 0x40);
-			emitCallRegistered(w, off.of(LispNames.EVAL_PLACE_EXPANSION), identityHash, OP, TMP, VALUE);
-			setLocal(w, TARGET);
-			getLocal(w, TARGET);
-			w.write(Instruction.REF_IS_NULL);
-			w.write(Instruction.I32_EQZ);
-			w.write(Instruction.IF, 0x40);
-			getLocal(w, TARGET);
-			getLocal(w, ENV);
-			w.write(Instruction.CALL);
-			w.writeUnsignedLeb128(WasmLispCompiler.FUNC_EVAL);
-			w.write(Instruction.RETURN);
-			w.write(Instruction.END);
-			w.write(Instruction.END);
+			emitStoreFormReturn(w, off.of(LispNames.EVAL_PLACE_EXPANSION), identityHash, FIELD, ENV, TARGET, OP, TMP,
+					VALUE);
 		}
-		// Nor a row: the place's (setf name) function, when the program defines one.
+		if (hooks.macroPlaces()) {
+			emitStoreFormReturn(w, off.of(LispNames.EVAL_MACRO_PLACE), identityHash, FIELD, ENV, TARGET, PLACE, VALUE,
+					ENV);
+		}
 		if (hooks.setfForms()) {
-			getLocal(w, FIELD);
-			i32(w, -1);
-			w.write(Instruction.I32_EQ);
-			w.write(Instruction.IF, 0x40);
-			emitCallRegistered(w, off.of(LispNames.EVAL_SETF_FORM), identityHash, OP, TMP, VALUE);
-			setLocal(w, TARGET);
-			getLocal(w, TARGET);
-			w.write(Instruction.REF_IS_NULL);
-			w.write(Instruction.I32_EQZ);
-			w.write(Instruction.IF, 0x40);
-			getLocal(w, TARGET);
-			getLocal(w, ENV);
-			w.write(Instruction.CALL);
-			w.writeUnsignedLeb128(WasmLispCompiler.FUNC_EVAL);
-			w.write(Instruction.RETURN);
-			w.write(Instruction.END);
-			w.write(Instruction.END);
+			emitStoreFormReturn(w, off.of(LispNames.EVAL_SETF_FORM), identityHash, FIELD, ENV, TARGET, OP, TMP, VALUE);
 		}
 
 		// store: if a target was resolved and is a cons, set car (FIELD 0) or cdr (FIELD
