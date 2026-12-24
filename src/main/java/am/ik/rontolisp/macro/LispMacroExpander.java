@@ -52748,9 +52748,11 @@ public final class LispMacroExpander {
 				}
 				LispVal expansion = mode.clears() ? uiopMacroExpansion(cons) : null;
 				// A user or local function, a generic function, a library's defun:
-				// whatever it answers travels as is.
+				// whatever it answers travels as is. A uiop macro is its expansion, whose
+				// lambda over the body no walk of the program has seen.
 				yield expansion == null ? new SettledTail(form, false)
-						: settleTail(SourceProvenance.inherit(cons, expansion), mode, restartMode);
+						: settleTail(SourceProvenance.inherit(cons, settleLambdaTails(expansion, restartMode)), mode,
+								restartMode);
 			}
 		};
 	}
@@ -52761,9 +52763,9 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * What a {@code uiop} macro call every backend expands the same way expands to, null
-	 * for any other form. {@code with-temporary-file} is left out: its cleanup depends on
-	 * the backend.
+	 * What a {@code uiop} macro call expands to, null for any other form.
+	 * {@code with-temporary-file} is left out: the function it calls answers one value
+	 * whatever its body answers, so a body made to publish would only cost bytes.
 	 */
 	private static @Nullable LispVal uiopMacroExpansion(LispCons cons) {
 		PackageRegistry.QualifiedName name = ((LispSymbol) cons.car()).qualifiedName();

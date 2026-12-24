@@ -232,6 +232,9 @@ in a non-tail position never reaches a consumer.** `LispMacroExpander.settleTail
   `with-accessors` too): to them a name is a variable, one value, and the name may stand for
   `(values 1 2)`. The interpreter wraps a consumer's producer that spells a global one in a
   `symbol-macrolet` of nothing (`readingSymbolMacros`).
+- **A `uiop` macro expands in the backends, behind the walk over the program's lambdas**, so the tail
+  walk settles the lambda over its body itself: `(multiple-value-list (uiop:with-safe-io-syntax ()
+  (floor 7 2)))` answered `(3)`. ci-spec `uiop-utility-helpers`.
 - `while`, `tagbody` and
   a result-less `dotimes` whose body names no nil-block exit get `clearAfterStatement` (an exit out
   skips the clear and keeps its own values). **A `dotimes` whose body may `return` gets a cleared nil
@@ -371,6 +374,8 @@ LAST. Remaining difference from SBCL 2.2.9: `print` omits CL's leading newline /
 ## Documented deviations
 - A program's own `defun` of a `cl` function name answering several values is one value on the
   compile paths ("A tail settles the channel", residue).
+- `uiop:call-with-temporary-file` (so `with-temporary-file`) and `uiop:safe-read-from-string` answer
+  the primary value only.
 
 ## Wiring points
 `FreeVarAnalyzer` both walks (expand before walking); `UserMacroExpander.expandAll` +
