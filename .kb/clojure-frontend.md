@@ -4896,7 +4896,8 @@ User-facing deviations of this section and the next: `doc/en/clojure/deviations.
   `(ns-map *ns*)` of its libraries made 107 functions redefinable and lowered the program
   twice more. A verb reached only through a mapping finds what the program's own uses
   prepared (`doc/en/clojure/deviations.md`). Trap: a quoted `'alter-var-root` or
-  `'with-bindings*` is a pre-scan hit all the same. Pins (like the oracle): clojure-spec `all-ns-*`, `create-ns-*`, `ns-publics-*`,
+  `'with-bindings*` is a pre-scan hit all the same. Pins (like the oracle): clojure-spec
+  `all-ns-*`, `create-ns-*`, `ns-publics-*`,
   `ns-map-*` (`ns-map-answers-interns-refers-and-core-vars`), `alias-refer-*`, `intern-var-set-*`
   (`intern-var-set-and-with-redefs-fn`), `requiring-resolve-*`,
   `namespace-mapping-values-are-shared-across-references`;

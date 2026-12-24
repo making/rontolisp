@@ -38,15 +38,35 @@ What is left, in order:
      more for such a program, none in the corpus. A pre-scan reading the required
      namespaces' makers first would take it.
 2. **A member declared to answer a `Throwable` answers the twin** (`.getCause`,
-   `.getSuppressed`): `(identical? e (.getCause (ExecutionException. "x" e)))` is false, the
-   oracle's true, while `ex-data`, `ex-message`, `ex-cause` and a rethrow read it as `e`
-   (`.kb/clojure-frontend.md`, "Host exceptions"). Wrapping such an answer in
+   `.getSuppressed`) where Java made the exception holding it (`.kb/clojure-frontend.md`,
+   "Host exceptions"). Measured 2026-12-25 on the interpreter (the oracle
+   `true true {:k 1} boom true`, here `false false {:k 1} boom false`):
+
+   ```clojure
+   (let [e (ex-info "boom" {:k 1}) f (java.util.concurrent.CompletableFuture.)]
+     (.completeExceptionally f e)
+     (try (.get f)
+          (catch java.util.concurrent.ExecutionException w
+            (println (identical? e (.getCause w)) (= e (.getCause w)) (ex-data (.getCause w))
+                     (.getMessage (.getCause w)) (identical? e (ex-cause w))))))
+   ```
+
+   A wrapper the program itself builds is no case: `(identical? e (.getCause
+   (ExecutionException. "x" e)))` is true on the interpreter and as a JVM class, and so is
+   one read back out of an `ArrayList`. Wrapping the member's answer in
    `%clojure-host-answer` costs the next site of a chain its static receiver
    (`(.getMessage (.getCause e))`); measure that before choosing.
 3. **`(isa? clojure.lang.Var clojure.lang.IDeref)` is false** (the class has no kind and is no
    chained class, `ClojureClassBases.isChained`), so a class dispatch finds a row of
    `clojure.lang.Var` itself and none of its supers. `class` of a var is `clojure.lang.Var`
-   since 2026-12-24.
+   since 2026-12-24. Measured 2026-12-25 on the interpreter: `isa?` of the class is false
+   against `IDeref`, `ARef` and even `Object` (the oracle's true), and
+   `(defmulti m class) (defmethod m clojure.lang.IDeref ...)` takes `:default` for a var
+   where an atom takes the `IDeref` row; `(supers clojure.lang.Var)` and `bases` already
+   answer the oracle's (the designator table, `%clojure-class-bases-text`, has its row),
+   `instance?` too, and `(isa? clojure.lang.Atom clojure.lang.IDeref)` is true. So what is
+   missing is `isa?` and the class dispatch reading the table's supers for a class value
+   of no kind and no chain.
 4. Compiling with the native binary was not tried: its image holds class designators and
    answers only registered reflection (`RT/baseLoader`'s `Thread.getContextClassLoader` among
    the calls).
