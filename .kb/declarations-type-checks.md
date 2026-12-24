@@ -3,7 +3,9 @@
 Declarations are NOT pure no-ops: on wasm-GC a `(declare (type ...))` (or a `defstruct` slot
 `:type`) drives single-arm array-access EMISSION, an integer range (or a `the` of one) a raw
 value with no fallback ("Declared integer ranges" below) and a float type an f64 local and raw
-float arithmetic ([wasm-unboxed-locals.md](wasm-unboxed-locals.md), "Declared floats"); on the JVM
+float arithmetic ([wasm-unboxed-locals.md](wasm-unboxed-locals.md), "Declared floats"), and a
+structure's name in a `(the structure form)` under one of its slot readers the read with no miss
+([defstruct.md](defstruct.md), "A call of a predicate or a reader is the primitive"); on the JVM
 a `(declare (type double-float ...))` routes arithmetic onto the unboxed IEEE path
 ([jvm-double-arithmetic.md](jvm-double-arithmetic.md)), an integer range makes a fused leaf a
 cast with no bail and an array type makes a fused read or store take its representation's arm
@@ -22,7 +24,8 @@ representation meets the contradicting value, never a silently coerced or wrong 
 
 - wasm-GC: an uncatchable `ref.cast` TRAP at the access (a checked signal would cost the dispatch
   bytes the feature removes); for an integer range the cast or an `unreachable` at an unbox or a
-  store, for a float the cast at a store, a parameter's entry or a routed read. JVM: a
+  store, for a float the cast at a store, a parameter's entry or a routed read, for a structure
+  the cast at the slot read (the speed levels; the size levels' call signals the `type-error`). JVM: a
   `checkcast java/lang/Double` (`java/lang/Long` for an integer range) failure, surfaced as a
   CATCHABLE Lisp error -- catchability is a side effect, not a promise. One softening on both:
   an integer LITERAL assigned to a declared float variable widens at compile time.
