@@ -162,13 +162,17 @@ final class ClojureBuiltinNamespaces {
 	 * jar reader ({@link ClojureArms.Family#JAR}); as a part, a program naming it only
 	 * with string literals, which the lowering finds itself
 	 * ({@link ClojureIoLowering#literalResource}), carries no lookup at all.
+	 * {@code clojure.lang}'s class loader statics name a dynamic var and the host's
+	 * thread; as a part, a program naming only the namespace's classes binds and captures
+	 * no var more.
 	 */
 	private static final Map<String, Part> PARTS = Map.of("ring.util.response",
 			new Part("ring/util/response_files.clj",
 					Set.of("file-response", "url-response", "resource-response", "resource-data")),
 			"clojure.walk", new Part("clojure/walk_macroexpand.clj", Set.of("macroexpand-all")), "ring.util.codec",
 			new Part("ring/util/codec_base64.clj", Set.of("base64-encode", "base64-decode")), "clojure.java.io",
-			new Part("clojure/java/io_resource.clj", Set.of("resource")));
+			new Part("clojure/java/io_resource.clj", Set.of("resource")), "clojure.lang",
+			new Part("clojure/lang_loader.clj", Set.of("Compiler-LOADER", "RT-baseLoader", "RT-makeClassLoader")));
 
 	/**
 	 * The part of a shipped namespace defining the var.

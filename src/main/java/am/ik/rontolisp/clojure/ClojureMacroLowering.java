@@ -849,22 +849,41 @@ final class ClojureMacroLowering {
 	static final String LOCAL_ENV = "RONTOLISP::%CLOJURE-LOCAL-ENV";
 
 	/**
+	 * The run-time library's local binding of a symbol and a class value, what
+	 * {@code &env} holds for a local: the oracle's {@code Compiler$LocalBinding}, whose
+	 * {@code sym}, {@code tag}, {@code hasJavaClass} and {@code getJavaClass} the
+	 * instance calls answer ({@link ClojureValueMethodLowering}).
+	 */
+	static final String LOCAL_BINDING = "RONTOLISP::%CLOJURE-LOCAL-BINDING";
+
+	/** Whether a value is a local binding. */
+	static final String LOCAL_BINDING_P = "RONTOLISP::%CLOJURE-LOCAL-BINDING-P";
+
+	/**
 	 * The value of {@code &env} at a call: nil where the call sees no local, like the
-	 * oracle's, else a map of each local's symbol to itself (the oracle's values are the
-	 * compiler's {@code LocalBinding}s), built from the datum the program would spell.
+	 * oracle's, else a map of each local's symbol to its local binding
+	 * ({@link #LOCAL_BINDING}), which holds the class the lowering knows of the local --
+	 * its hint ({@link ClojureLowering#localHint}), else the construction a {@code let}
+	 * binds it to ({@link ClojureInteropLowering#hostClassOf}). The oracle's compiler
+	 * infers one for a literal and a tagged call too.
 	 */
 	private static LispVal envValue(ClojureLowering ctx) {
 		java.util.TreeSet<String> locals = new java.util.TreeSet<>(ctx.visibleLocals());
 		if (locals.isEmpty()) {
 			return ClojureLowering.NIL_CONST;
 		}
-		List<LispVal> map = new ArrayList<>();
-		map.add(new LispSymbol("%hash-map"));
+		List<LispVal> pairs = new ArrayList<>();
 		for (String local : locals) {
-			map.add(new LispSymbol(local));
-			map.add(new LispSymbol(local));
+			LispVal key = ctx.quote(new LispSymbol(local));
+			String inferred = ctx.localHint(local);
+			if (inferred == null) {
+				inferred = ClojureInteropLowering.hostClassOf(ctx, ctx.localSym(local));
+			}
+			pairs.add(key);
+			pairs.add(ClojureLowerUtil.list(new LispSymbol(LOCAL_BINDING), key,
+					inferred == null ? ClojureLowering.NIL_CONST : ClojureInteropLowering.classValueForm(inferred)));
 		}
-		return ctx.quote(ClojureLowerUtil.list(map));
+		return ClojureCollectionLowering.mapBuild(pairs);
 	}
 
 	/**
@@ -1161,7 +1180,8 @@ final class ClojureMacroLowering {
 			List<LispVal> out = new ArrayList<>();
 			LispVal run = value;
 			while (run instanceof LispCons cell) {
-				out.add(decodeWithMetas(ctx, cell.car(), metas, active));
+				String named = out.size() == 1 && namesClassNext(out.get(0)) ? classValueName(cell.car()) : null;
+				out.add(named != null ? new LispSymbol(named) : decodeWithMetas(ctx, cell.car(), metas, active));
 				run = cell.cdr();
 			}
 			if (run instanceof LispNil) {
@@ -1205,6 +1225,35 @@ final class ClojureMacroLowering {
 			return embedded(ctx, value);
 		}
 		throw new LispReadException("an unreadable value: " + value.print());
+	}
+
+	/**
+	 * Whether a form's head is a special form reading a class name next: {@code new},
+	 * {@code .} and {@code catch}, whose operand the oracle's compiler takes as a class
+	 * object too (measured on clj 1.12.6: {@code (list 'new java.util.ArrayList 3)},
+	 * {@code (list '. Math 'abs -1)} and a {@code catch} of a class object in a macro's
+	 * answer compile like the spelled name) -- what tools.analyzer.jvm's ASTs hand
+	 * core.async's state machine.
+	 */
+	private static boolean namesClassNext(LispVal head) {
+		return head instanceof LispSymbol symbol
+				&& (symbol.name().equals("new") || symbol.name().equals(".") || symbol.name().equals("catch"));
+	}
+
+	/**
+	 * The binary name of the class a macro-time class value stands for -- a host class
+	 * object or a {@code (:C%CLASS name)} designator -- or null for any other value.
+	 */
+	private static @Nullable String classValueName(LispVal value) {
+		if (value instanceof am.ik.rontolisp.LispJavaObject host && host.ref() instanceof Class<?> type) {
+			return type.getName();
+		}
+		if (value instanceof LispCons cons && cons.car() instanceof LispSymbol tag && tag.name().equals(":C%CLASS")
+				&& cons.cdr() instanceof LispCons rest && rest.car() instanceof LispString name
+				&& rest.cdr() instanceof LispNil) {
+			return name.value();
+		}
+		return null;
 	}
 
 	/**
@@ -1663,6 +1712,18 @@ final class ClojureMacroLowering {
 			if (defaulted != null) {
 				return defaulted;
 			}
+			if (name.length() > 1 && name.indexOf('.') == name.length() - 1) {
+				// a constructor head of an imported class: the class fully
+				// qualified ahead of the dot (measured on the oracle: `(String. "a")
+				// reads (java.lang.String. "a"), a base naming no class as written),
+				// so the expansion constructs it in a namespace without the import
+				String base = name.substring(0, name.length() - 1);
+				String constructed = ctx.ns().classNames.get(base);
+				if (constructed == null) {
+					constructed = ClojureNamespaceLowering.DEFAULT_IMPORTS.get(base);
+				}
+				return constructed == null ? name : constructed + ".";
+			}
 			if (name.indexOf('.') >= 0) {
 				return name;
 			}
@@ -1874,9 +1935,10 @@ final class ClojureMacroLowering {
 	/**
 	 * {@code (gensym)} / {@code (gensym prefix)}: the ordinary uninterned symbol, a fresh
 	 * one per evaluation -- per expansion inside a macro, per call at run time -- the
-	 * prefix {@code G__} when none is given, like the oracle's. An integer suffix spells
-	 * itself ({@code (gensym 5)} is {@code #:G5}); anything else validates at run time,
-	 * like the oracle.
+	 * prefix {@code G__} when none is given, like the oracle's. The prefix is what
+	 * {@code str} spells of it, like the oracle's ({@code (gensym 'ex)} of core.async's
+	 * state machine, a keyword with its colon, nil the empty string): a string literal is
+	 * itself, so a program spelling one lowers as it did.
 	 */
 	static LispVal gensymOf(ClojureLowering ctx, List<LispVal> items) {
 		int n = items.size() - 1;
@@ -1884,16 +1946,27 @@ final class ClojureMacroLowering {
 		if (n == 0) {
 			return ClojureLowerUtil.list(ClojureLowerUtil.sym("gensym"), LispString.literal("G__"));
 		}
-		return ClojureLowerUtil.list(ClojureLowerUtil.sym("gensym"), ctx.lower(items.get(1)));
+		LispVal prefix = ctx.lower(items.get(1));
+		return ClojureLowerUtil.list(ClojureLowerUtil.sym("gensym"),
+				prefix instanceof LispString ? prefix : gensymPrefix(ctx, prefix));
+	}
+
+	/**
+	 * A computed {@code gensym} prefix as {@code str} spells it, nil the empty string.
+	 */
+	private static LispVal gensymPrefix(ClojureLowering ctx, LispVal prefix) {
+		return ClojureStringLowering.strOf(ctx, prefix, LispString.literal(""), ClojureLowering.NIL_CONST);
 	}
 
 	/** {@code gensym} as a value: the prefix {@code G__} when none is given. */
-	static LispVal gensymValue() {
+	static LispVal gensymValue(ClojureLowering ctx) {
 		LispSymbol args = new LispSymbol("args");
 		return ClojureLowerUtil.list(ClojureLowerUtil.sym("lambda"),
 				ClojureLowerUtil.list(ClojureLowering.AMPERSAND_REST, args),
-				ClojureLowerUtil.list(ClojureLowerUtil.sym("gensym"), ClojureLowerUtil.list(ClojureLowerUtil.sym("if"),
-						args, ClojureLowerUtil.list(ClojureLowerUtil.sym("car"), args), LispString.literal("G__"))));
+				ClojureLowerUtil.list(ClojureLowerUtil.sym("gensym"),
+						ClojureLowerUtil.list(ClojureLowerUtil.sym("if"), args,
+								gensymPrefix(ctx, ClojureLowerUtil.list(ClojureLowerUtil.sym("car"), args)),
+								LispString.literal("G__"))));
 	}
 
 	/**
@@ -1975,6 +2048,43 @@ final class ClojureMacroLowering {
 							"ns-resolve takes a namespace and a symbol: " + parts.get(0).print() + " " + datum.print());
 				}
 				return ClojureVarLowering.resolvedInNamespace(ctx, namespace, symbol.name());
+			}
+
+			@Override
+			public String nsMappingState(LispVal namespace) {
+				String name = mappedNamespace(namespace);
+				// the state is the loaded namespace's
+				ClojureNamespaceLowering.loadMapped(ctx, name);
+				return name + "\0" + ClojureNamespaceLowering.mappingsState(ctx, name);
+			}
+
+			@Override
+			public LispVal nsMappingForm(String verb, LispVal namespace) {
+				String name = mappedNamespace(namespace);
+				// a startup namespace the mapping reaches first loads as the program's,
+				// ahead of the mapping; a macro's var among the mappings reads its root
+				// in this image
+				ClojureNamespaceLowering.loadMapped(ctx, name);
+				ctx.macroBodyDepth++;
+				try {
+					return ctx.detached(() -> ClojureNamespaceLowering.mappingsOfNamed(ctx, verb, name, false));
+				}
+				finally {
+					ctx.macroBodyDepth--;
+				}
+			}
+
+			private String mappedNamespace(LispVal namespace) {
+				String name = namespaceName(ctx, namespace);
+				if (name == null) {
+					throw new LispReadException("a namespace mapping takes a namespace: " + namespace.print());
+				}
+				return name;
+			}
+
+			@Override
+			public List<String> namespaceNames() {
+				return List.copyOf(ctx.knownNamespaceNames());
 			}
 
 			@Override

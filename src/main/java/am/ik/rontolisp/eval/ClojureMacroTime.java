@@ -3,12 +3,15 @@ package am.ik.rontolisp.eval;
 import java.io.OutputStream;
 import java.io.PrintStream;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.BiFunction;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispFunction;
 import am.ik.rontolisp.LispNil;
+import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.clojure.ClojureLowering;
@@ -110,6 +113,23 @@ public final class ClojureMacroTime {
 	 */
 	private static final LispSymbol INTERN_BARE = new LispSymbol("RONTOLISP::%CLOJURE-INTERN-BARE");
 
+	/**
+	 * The run-time library's namespace mapping ({@code ns-map}, {@code ns-aliases} ...)
+	 * of a computed namespace, refused there: here the lowering's, as it knows the
+	 * namespace when the macro body asks.
+	 */
+	private static final LispSymbol NS_COMPUTED_HERE = new LispSymbol("RONTOLISP::%CLOJURE-NS-COMPUTED-HERE");
+
+	/**
+	 * The run-time library's {@code find-ns} over the names its call site knew, which
+	 * {@code the-ns} and {@code ns-name} reach too: here over the namespaces that exist
+	 * when the macro body asks.
+	 */
+	private static final LispSymbol FIND_NS = new LispSymbol("RONTOLISP::%CLOJURE-FIND-NS");
+
+	/** The run-time library's {@code all-ns}, like {@link #FIND_NS}. */
+	private static final LispSymbol ALL_NS = new LispSymbol("RONTOLISP::%CLOJURE-ALL-NS");
+
 	/** The run-time library's value as a form, every lazy seq in it realized. */
 	private static final LispSymbol FORM_OF = new LispSymbol("RONTOLISP::%CLOJURE-FORM-OF");
 
@@ -122,6 +142,10 @@ public final class ClojureMacroTime {
 	/** The list of values. */
 	private static final LispSymbol LIST = new LispSymbol("LIST");
 
+	/** One namespace mapping this image built, and the state it was built under. */
+	private record Mapping(String state, LispVal value) {
+	}
+
 	private static final class LazyEvaluator implements ClojureMacroEvaluator {
 
 		private final ClassLoader javaClasses;
@@ -129,6 +153,9 @@ public final class ClojureMacroTime {
 		private @Nullable LispEvaluator evaluator;
 
 		private final List<Pending> pending = new ArrayList<>();
+
+		/** The newest mapping built per verb and namespace. */
+		private final Map<String, Mapping> mappings = new HashMap<>();
 
 		private ClojureMacroEvaluator.@Nullable Lowering lowering;
 
@@ -159,6 +186,11 @@ public final class ClojureMacroTime {
 				macroEval.eval(callingBack(NS_RESOLVE_IN, ClojureMacroEvaluator.Lowering::nsResolveForm, false));
 				macroEval.eval(callingBack(MACRO_SCOPE, ClojureMacroEvaluator.Lowering::macroScopeForm, false));
 				macroEval.eval(tellingInterns(macroEval.eval(list(new LispSymbol("FUNCTION"), INTERN_BARE))));
+				macroEval.eval(mappingNamespaces());
+				macroEval
+					.eval(knowingNamespaces(FIND_NS, macroEval.eval(list(new LispSymbol("FUNCTION"), FIND_NS)), true));
+				macroEval
+					.eval(knowingNamespaces(ALL_NS, macroEval.eval(list(new LispSymbol("FUNCTION"), ALL_NS)), false));
 				this.evaluator = macroEval;
 			}
 			for (Pending definition : this.pending) {
@@ -227,6 +259,78 @@ public final class ClojureMacroTime {
 			return list(new LispSymbol("DEFUN"), INTERN_BARE, list(params),
 					list(new LispSymbol("FUNCALL"), list(QUOTE, tell), list(new LispSymbol("FUNCALL"),
 							list(QUOTE, original), params[0], params[1], params[2], params[3])));
+		}
+
+		/**
+		 * The definition replacing the run-time library's mapping of a computed
+		 * namespace, refused there, by the lowering's: the mapping the lowering knows
+		 * when the macro body asks, built once per state of the namespace
+		 * ({@link ClojureMacroEvaluator.Lowering#nsMappingState}) and kept until the
+		 * namespace changes -- an analyzer asks for every namespace's mapping after each
+		 * expansion, and one mapping is several hundred var sites.
+		 */
+		private LispVal mappingNamespaces() {
+			LispFunction mapping = new LispFunction(NS_COMPUTED_HERE.name(), args -> {
+				ClojureMacroEvaluator.Lowering current = this.lowering;
+				if (current == null || !(args.get(0) instanceof LispString verb)) {
+					throw new LispEvalException(
+							NS_COMPUTED_HERE.name() + ": no lowering drives this macro-time evaluator");
+				}
+				String state;
+				String key;
+				LispVal lowered;
+				try {
+					state = current.nsMappingState(args.get(1));
+					key = verb.value() + state.substring(0, state.indexOf('\0') + 1);
+					Mapping built = this.mappings.get(key);
+					if (built != null && built.state().equals(state)) {
+						return built.value();
+					}
+					lowered = current.nsMappingForm(verb.value(), args.get(1));
+				}
+				catch (LispReadException ex) {
+					throw new LispEvalException(ex.getMessage() == null ? ex.toString() : ex.getMessage());
+				}
+				LispVal value = evaluate(lowered);
+				this.mappings.put(key, new Mapping(state, value));
+				return value;
+			});
+			LispSymbol[] params = { new LispSymbol("WHAT"), new LispSymbol("X") };
+			return list(new LispSymbol("DEFUN"), NS_COMPUTED_HERE, list(params),
+					list(new LispSymbol("FUNCALL"), list(QUOTE, mapping), params[0], params[1]));
+		}
+
+		/**
+		 * The definition replacing the run-time library's {@code find-ns} or
+		 * {@code all-ns} by one over the namespaces the lowering knows when the macro
+		 * body asks, where the library's takes the names its call site knew: a helper of
+		 * a namespace loaded earlier finds the namespace of the call it expands.
+		 */
+		private LispVal knowingNamespaces(LispSymbol name, LispVal original, boolean finds) {
+			LispFunction known = new LispFunction(name.name(), args -> {
+				ClojureMacroEvaluator.Lowering current = this.lowering;
+				if (current == null) {
+					return args.get(0);
+				}
+				List<String> names = current.namespaceNames();
+				LispVal out = LispNil.INSTANCE;
+				for (int i = names.size() - 1; i >= 0; i--) {
+					out = new LispCons(LispString.literal(names.get(i)), out);
+				}
+				return out;
+			});
+			LispSymbol x = new LispSymbol("X");
+			LispSymbol site = new LispSymbol("KNOWN");
+			LispVal now = list(new LispSymbol("FUNCALL"), list(QUOTE, known), site);
+			LispVal call = list(new LispSymbol("FUNCALL"), list(QUOTE, original));
+			return finds ? list(new LispSymbol("DEFUN"), name, list(x, site), append(call, x, now))
+					: list(new LispSymbol("DEFUN"), name, list(site), append(call, now));
+		}
+
+		private static LispVal append(LispVal head, LispVal... items) {
+			List<LispVal> all = new ArrayList<>(((LispCons) head).toList());
+			all.addAll(List.of(items));
+			return list(all.toArray(LispVal[]::new));
 		}
 
 		private static LispVal list(LispVal... items) {
