@@ -37,7 +37,18 @@ that can tell alone, a question answered while the program is lowered: a sort of
 more and a range of a `TreeMap` ask a comparator about a JDK's pairs (`sort/told.py`); a stream's
 spliterator reports what a JDK's does, and `sorted()` and `distinct()` hand on what is so already
 (`marks/`); `Locale.setDefault`, `TimeZone.setDefault`, `System.setOut`, `setErr` and `setIn`
-(`defaults/`); the members listed as lacking (`members/`, `calendar/`).
+(`defaults/`); the members listed as lacking (`members/`, `calendar/`). 2026-12-24, the third
+round: a comparator made of a function held in a variable, a field or a parameter asks about a
+JDK's pairs (`sort/held.py`); a collector asks one of the program's own for its members in a JDK's
+order, and a null in a function's place is met where the collector is used (`coll/Coll2.java`,
+`Coll4.java`); a null text is refused by the members of `String` and `StringBuilder` that take one,
+at -63 B raw in rest-controller's Worker (`null/`); a block lambda's `return` is typed as an
+expression lambda's value; the boxes' constructors, `CharSequence.compare`, the checks of `long`
+indices, `Map.Entry.copyOf`, `Vector.setSize` and `copyInto`, a UUID's fields of time,
+`TimeUnit.of`, `toChronoUnit` and `convert(Duration)`, the parses of a part of a sequence,
+`compress` and `expand`, `asLifoQueue`, a reader's lines, a builder's `codePointAt` and
+`codePointBefore`; `IO.println` of a `char[]` (`members/Mem2.java` .. `Mem4.java`, `Cmp.java`,
+`Cp.java`).
 
 **How a member's answer is learned**: a Java program printing a transcript, run under a
 JDK and under the four backends and compared -- a grid where the cases can be listed, a
@@ -58,9 +69,10 @@ checked exception, and a line that differs from a JDK by decision can be in no c
   view in every `HashMap` is some 275 B each).
 - **A comparator that tells its pairs and is not seen to** (`JavaComparisons`,
   `deviations.md`): a library's (its counting would put the sort's 12.8 KB in every program of the
-  library), one whose counting function is held in a variable before `Comparator.comparing` takes
-  it, the order `a - b` leaves where it overflows. The second needs what a variable of a
-  functional interface was given.
+  library), the order `a - b` leaves where it overflows. A function held in a variable is told
+  by its interface since 2026-12-24, not by what the variable was given: a program handing
+  `Comparator.comparing` a variable pays the sort where ANY function it writes for that
+  interface stores (following the variable would spare it).
 - **A library's collection with a `spliterator()` of its own** is streamed by its iterator
   (`deviations.md`): asking it was +1.3 KB in the smallest Spring Worker, +7.7 in `spring-di`.
 - **A bridge's cast is made in a dispatcher's arms only**: a call going straight to its one
@@ -102,9 +114,14 @@ checked exception, and a line that differs from a JDK by decision can be in no c
   parallel `sorted().skip(n).count()` runs its stages where a sequential one does not, the
   one line of the count grid that differs. `trySplit` answers `null` everywhere (a JDK's
   `Random.ints()`, `AbstractIntSpliterator` and `PriorityQueue`'s split).
-- A collector made of one of the program's own class asks for that one's members in another
-  order (`coll/OwnColl.java`: 32 of 130 lines) and refuses a `null` for one when it is used
-  (`coll/Nulls.java`: 14 of 201).
+- What is left of the collectors (2026-12-24; `coll/Nulls.java`: 2 of 201 lines,
+  `coll/Coll4.java`: 4 of 69): `mapping`, `filtering` and `flatMapping` of a collector whose
+  `characteristics()` is null refuse it where a JDK's hand the null on (the marks are an `int`);
+  `joining` refuses a null where it is called and with no message (asked in its supplier: +10 B in
+  rest-controller's Worker, a JDK's three messages more); `toUnmodifiableMap` refuses without a
+  JDK's `keyMapper` .. (+160 B there). **`Map.merge` does not refuse a null function or a null
+  value** where the key is absent (a JDK: `NullPointerException`; met through `toMap`, which
+  asks itself now): a test in each `merge` of the library, not measured.
 - `unordered()` of a source in no order is a new stream here and the stream itself under a
   JDK; the spliterator of `String.lines()` and `Files.lines` estimates `Long.MAX_VALUE`, a JDK's
   the characters left plus one; `IMMUTABLE` is not reported of `chars()`, `codePoints()` and a
@@ -202,9 +219,9 @@ checked exception, and a line that differs from a JDK by decision can be in no c
   only appended to a builder, one a dependency makes is its three bytes in `getBytes`, and on
   wasm on the standard output. Asking every program is a scan of each write (+1,275 B default,
   +493 `size`). A string read back to front by `charAt` gives code points.
-- **Type arguments not found** (`infer/`, 4 of 205 lines): a `List<Object>` wanted of
-  `filtering`, `mapping` or `partitioningBy` over `toList()`; a block lambda's `return new
-  TreeSet<>(comparing(s -> ..))`.
+- **Type arguments not found** (`infer/`, 3 of 205 lines): a `List<Object>` wanted of
+  `filtering`, `mapping` or `partitioningBy` over `toList()` (`toList()` learns the `Object` only
+  through the outer collector's `R`).
 - **`getNumericValue` of a number that is no digit** (`'Ⅷ'`, `'²'`, `'½'`) is -1 where a JDK
   answers 8, 2 and -2: 1,159 code points in some 520 runs (`NumericValues.java` of the k71
   probes), 4 KB as text, which would be in every program calling `getNumericValue` -- and
@@ -214,8 +231,10 @@ checked exception, and a line that differs from a JDK by decision can be in no c
   one). Measured 2026-12-03 (`members/Cases.java`): a JDK 25 maps 102 code points to several
   characters in upper case and one (`İ`) in lower case, and a final sigma by the cased
   letters around it -- a table of some 0.8 KB and its scan in every program calling
-  `toUpperCase`, and for the sigma the cased and case-ignorable properties. What is left of
-  `java.time` is `.todo/k92` .. `k94`.
+  `toUpperCase`, and for the sigma the cased and case-ignorable properties. A form not
+  measured: only where the program's own source calls it (`cased` tells a library's call
+  already, `Context.inLibrary()`), so that no Spring Worker whose own source does not
+  upper-case pays. What is left of `java.time` is `.todo/k92` .. `k94`.
 - **`java.util.regex`**: `\N{name}` (no name table is shipped) and a class under
   `CANON_EQ`. Two differences from JDK 25 the random searches found, and where a text's
   `replaceAll` leaves a matcher (`.kb/regex-engine.md`, "Deviations").
@@ -232,20 +251,33 @@ checked exception, and a line that differs from a JDK by decision can be in no c
   `nextExponential`, whose numbers of a seed a JDK draws by an algorithm of its own (k47's
   `Rand.java`; `ThreadLocalRandom`, of no seed, has them). **What else the library's classes
   lack** (`idiom/missing.py` lists a class's from `jdk-members.txt`, 2026-12-24), the likeliest met
-  first: `Collections.checkedList` and its kin, `asLifoQueue`; `ExecutorCompletionService`,
-  `Executors.newWorkStealingPool`, `TimeUnit.of`, `convert(Duration)` and `toChronoUnit`,
-  `ConcurrentHashMap`'s bulk operations, the plain, opaque, acquire and release forms of the
-  atomics; `Reader.readAllLines` and its kin (JDK 25); `String.transform` and
-  `splitWithDelimiters`, `StringBuffer`'s code points, `Math.powExact`, `Integer.compress` and
-  `expand`, `Integer.parseInt(CharSequence, int, int, int)`, `new Integer(..)` and its kin,
-  `Character.getName`, `System.getLogger`; `Vector.setSize` and `copyInto`,
-  `Objects.checkIndex(long, long)`, `Map.Entry.copyOf`, `UUID.timestamp` and its kin,
-  `Date.parse`, `Locale.getDisplayName` and its kin, `Currency.getSymbol`;
-  `Class.getPermittedSubclasses`; `SplittableRandom` and `RandomGenerator`, `StreamTokenizer`,
-  `PipedInputStream`, `ScopedValue`, `ObjectOutputStream` (`java.text`'s: `.todo/k87`). A member
-  added costs a program that asks a class of its members where it runs: the 200 of 2026-12-24
-  +352 B (raw) in hello-mvcfn's Worker, +731 in rest-controller's, +3,776 in `spring-di` at
-  `size`, half of it an arms' table `WasmTabledArms` now takes.
+  first: `Collections.checkedList` and its kin; `ExecutorCompletionService`,
+  `Executors.newWorkStealingPool`, `ConcurrentHashMap`'s bulk operations, the plain, opaque,
+  acquire and release forms of the atomics; `String.transform` (a member of an intrinsic class
+  with a type parameter of its own: the builder of such classes has none) and
+  `splitWithDelimiters`, a builder's `codePointCount` and `offsetByCodePoints` (what the run
+  time raises as an `IndexOutOfBoundsException` no `catch` of that class takes: the classes it
+  converts are `JavaLowering.RAISED`), `Math.powExact`,
+  `Integer.parseUnsignedInt(CharSequence, int, int, int)` and `Long`'s, `new Float(double)`,
+  `Character.getName`, `System.getLogger`; `Date.parse`, `Locale.getDisplayName` and its kin,
+  `Currency.getSymbol`; `Class.getPermittedSubclasses`; `SplittableRandom` and
+  `RandomGenerator`, `StreamTokenizer`, `PipedInputStream`, `ScopedValue`, `ObjectOutputStream`
+  (`java.text`'s: `.todo/k87`). A member added costs a program that asks a class of its members
+  where it runs: the 200 of 2026-12-24 +352 B (raw) in hello-mvcfn's Worker, +731 in
+  rest-controller's, +3,776 in `spring-di` at `size`, half of it an arms' table `WasmTabledArms`
+  now takes; the 30 of the third round +100 B in rest-controller's (elements +21, data +78).
+  **A member a library calls costs what its statement reaches**: the parses of a part of a
+  sequence, which Spring's `DataSize`, `HttpRange` and `WhatWgUrlParser` call (they threw
+  `NoSuchMethodError` where they ran), are +2.4 KB raw in rest-controller's Worker and +1.0 in
+  hello-mvcfn-spring's (2026-12-24). What the libraries of a Worker still call and lack is the
+  list to add from: `--warnings-file` names each. rest-controller's 135 statements, the classes
+  nobody has aside (`JarFile`, `HttpURLConnection`, `TypeNotPresentException`, `IDN`,
+  `InitialContext`, `URLClassLoader`, SAX, `SimpleDateFormat` ..): `new URI` of three and of
+  five parts (three statements), `new URL(URL, String)` (two), `Charset.compareTo` and
+  `availableCharsets`, `URLConnection.setRequestProperty`, `new Thread(ThreadGroup, Runnable,
+  String)`, `Module.isExported`, `GregorianCalendar.from`, `FileSystems.newFileSystem`.
+  Trap: a member of an intrinsic class typed by a class of the library's source is read with
+  every program (`parseInt` of a part takes an `Object`, as `String`'s members take a sequence).
 - **The calendar** (`deviations.md`, `calendar/`): `isSet` and `clear(int)` after `getTime()`,
   which computes every field here and the instant alone under a JDK (50 of 720 lines; a mark of
   it is a slot of every calendar); `YEAR` or `MONTH` cleared with `DAY_OF_MONTH` (4 of 720);
@@ -254,16 +286,6 @@ checked exception, and a line that differs from a JDK by decision can be in no c
 - **The streams a program sets** (`deviations.md`, `defaults/`): what `main` leaves uncaught goes to
   the host's standard error whatever `System.setErr` was given; `println`, `printf` and `append` of
   a `PrintStream` do not call its overridable `print`, and a stack trace is one `println`.
-- **A null text not refused by the members of `String` and `StringBuilder` that take one**
-  (`deviations.md`; `null/Nul.java`: 14 of 47 lines, `null/Order.java` a null beside a bad
-  index). Refused at all but `StringBuilder.replace` (`null/refused.py`, a patch of
-  2026-12-24): +583 B raw, -98 `gzip -9` in rest-controller's Worker, some 50 of them in the run
-  time's functions and the rest at the call sites. Leads, neither measured: a call site asked
-  only where its form can be `null` (a concatenation, a `toString()` of the run time's cannot);
-  `contains` and `indexOf` of a computed text as one function of the run time that asks, not a
-  scan in line.
-- `CharSequence.compare` is lacking; `IO.println` of a `char[]` prints its characters where a JDK
-  prints `[C@..` (met 2026-12-24, in no page).
 - **`Class.toGenericString()` leaves out `sealed` and `non-sealed`** (`deviations.md`): written,
   they were +705 to +788 B in the Spring programs, whose libraries reach the member
   (2026-12-24); a form only the program's own call pays for is the lead.

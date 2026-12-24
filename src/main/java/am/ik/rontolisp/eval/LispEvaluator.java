@@ -68,6 +68,7 @@ import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.macro.SlotProtocol;
 import am.ik.rontolisp.macro.SpecialVarCollector;
+import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.compiler.BuiltinCallArity;
 import am.ik.rontolisp.compiler.BuiltinFunctionWrappers;
 import am.ik.rontolisp.compiler.ShadowedBuiltins;
@@ -1428,7 +1429,7 @@ public final class LispEvaluator {
 	 * {@code emitMacroGeneratedDeftypes}).
 	 * @return the registered deftype names
 	 */
-	public java.util.Set<String> deftypeNames() {
+	public List<String> deftypeNames() {
 		return this.closRegistry.deftypeNames();
 	}
 
@@ -10349,7 +10350,9 @@ public final class LispEvaluator {
 	 */
 	LispVal evalAtom(LispVal expr, Environment env) {
 		if (expr instanceof LispSymbol sym) {
-			return singleValue(evalSymbolRef(sym, env));
+			LispVal expansion = symbolMacroPlace(sym.name(), env);
+			// A global symbol macro answers every value of its expansion.
+			return expansion != null ? eval(expansion, env) : singleValue(evalSymbolRef(sym, env));
 		}
 		return switch (expr) {
 			case LispSymbol sym -> singleValue(evalSymbolRef(sym, env));
@@ -12062,9 +12065,9 @@ public final class LispEvaluator {
 									if ((next = wrongCountCall(cons, sym.name(), properLength)) != null) {
 										break dispatch;
 									}
-									ensureConditionReportRuntimeLoaded();
-									next = LispMacroExpander.expandCerror(cons, this.closRegistry,
-											this.restartRuntimeLoaded);
+									// The error call it signals through, for the arm
+									// above.
+									next = LispMacroExpander.expandCerror(cons, this.restartRuntimeLoaded);
 									break dispatch;
 								case LispNames.WARN:
 									if ((next = wrongCountCall(cons, sym.name(), properLength)) != null) {
@@ -12873,7 +12876,7 @@ public final class LispEvaluator {
 				ensureRestartRuntimeLoaded();
 				return builtinMacroExpansion(cons, LispMacroExpander::expandWithSimpleRestart, false);
 			case LispNames.TIME:
-				return builtinMacroExpansion(cons, LispMacroExpander::expandTime);
+				return builtinMacroExpansion(cons, LispMacroExpander::expandTimeAnsweringEveryValue);
 			case LispNames.FIFTH:
 				if (cons.properLength() != 2) {
 					break;
@@ -13211,17 +13214,6 @@ public final class LispEvaluator {
 				return builtinMacroExpansion(cons, LispMacroExpander::expandDpb);
 			case LispNames.DESTRUCTURING_BIND:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandDestructuringBind);
-			case LispNames.FFLOOR:
-			case LispNames.FCEILING:
-			case LispNames.FROUND:
-			case LispNames.FTRUNCATE:
-				// (ffloor a [b]) -> (float (floor a [b])): the same exact quotient
-				// floor/ceiling/round/truncate already compute (the case above), with
-				// only the primary value floated. The remainder, reached only
-				// through a multiple-value consumer, is handled by
-				// LispMacroExpander#lowerMvProducer before this dispatch is ever
-				// reached.
-				return builtinMacroExpansion(cons, LispMacroExpander::expandFFamily);
 			case LispNames.LIST_STAR:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandListStar);
 			case LispNames.ACONS:
@@ -14786,9 +14778,33 @@ public final class LispEvaluator {
 	private LispVal multipleValueConsumerExpansion(LispCons cons,
 			java.util.function.Function<LispCons, LispVal> expander) {
 		if (this.methodedProducerDispatch.isEmpty()) {
-			return builtinMacroExpansion(cons, expander, true, true);
+			return builtinMacroExpansion(cons, consumer -> expander.apply(readingSymbolMacros(consumer)), true, true);
 		}
-		return expander.apply((LispCons) dispatchingMethodedProducers(cons));
+		return expander.apply(readingSymbolMacros((LispCons) dispatchingMethodedProducers(cons)));
+	}
+
+	/**
+	 * A multiple-value consumer whose producer names a global symbol macro, the producer
+	 * inside a {@code symbol-macrolet} of nothing. The consumer's expansion takes a name
+	 * for a variable, one value it need not read the channel behind, except in the body
+	 * of a form that binds symbol macros.
+	 */
+	private LispCons readingSymbolMacros(LispCons consumer) {
+		if (this.globalSymbolMacros.isEmpty() || !consumer.isProperList()) {
+			return consumer;
+		}
+		String op = ((LispSymbol) consumer.car()).name();
+		List<LispVal> parts = consumer.toList();
+		int first = LispNames.MULTIPLE_VALUE_LIST.equals(op) || LispNames.QUIET_MULTIPLE_VALUE_LIST_INTERNAL.equals(op)
+				|| LispNames.MULTIPLE_VALUE_PROG1.equals(op) ? 1 : 2;
+		int end = LispNames.MULTIPLE_VALUE_CALL.equals(op) ? parts.size() : Math.min(first + 1, parts.size());
+		for (int i = first; i < end; i++) {
+			if (SymbolCensus.apart(List.of(parts.get(i))).holdsAny(this.globalSymbolMacros::containsKey)) {
+				parts.set(i,
+						consList(List.of(new LispSymbol(LispNames.SYMBOL_MACROLET), LispNil.INSTANCE, parts.get(i))));
+			}
+		}
+		return (LispCons) LispCons.rebuiltList(consumer, parts);
 	}
 
 	/**
@@ -15148,14 +15164,7 @@ public final class LispEvaluator {
 				throw new LispEvalException(op + " " + name.name() + ": " + LispNames.LAMBDA_ENVIRONMENT
 						+ " must be followed by exactly one parameter symbol");
 			}
-			List<LispVal> stripped = new ArrayList<>(paramList);
-			stripped.remove(envIndex + 1);
-			stripped.remove(envIndex);
-			LispVal strippedForm = LispNil.INSTANCE;
-			for (int i = stripped.size() - 1; i >= 0; i--) {
-				strippedForm = new LispCons(stripped.get(i), strippedForm);
-			}
-			return makeUserMacro(op, name, strippedForm, body, env).withEnvironment(envVar);
+			return makeUserMacro(op, name, withoutParameter(paramForm, envIndex), body, env).withEnvironment(envVar);
 		}
 		// The body's implicit block, only for a body that leaves it: a block is a catch
 		// per expansion.
@@ -15171,70 +15180,36 @@ public final class LispEvaluator {
 			body = List.of(blockForm);
 		}
 		// &whole var (first element, per CL; after the &environment strip so the two
-		// compose): bind var to the whole macro call form, the form itself
-		// (MACRO_WHOLE_VAR, so a declining expander answers it eq), and destructure the
-		// REMAINING pattern over the argument list as usual.
+		// compose): bind var -- or the pattern in its place -- to the whole macro call
+		// form, the form itself (MACRO_WHOLE_VAR, so a declining expander answers it
+		// eq), and destructure the REMAINING pattern over the argument list as usual,
+		// inside that binding: a default form of it reads var.
 		if (!paramList.isEmpty() && paramList.get(0) instanceof LispSymbol wholeKw
 				&& LispNames.LAMBDA_WHOLE.equals(wholeKw.name())) {
-			if (paramList.size() < 2 || !(paramList.get(1) instanceof LispSymbol wholeVar)
-					|| wholeVar.isLambdaListKeyword()) {
+			LispVal whole = paramList.size() < 2 ? wholeKw : paramList.get(1);
+			boolean pattern = whole instanceof LispCons || whole instanceof LispNil;
+			if (!pattern && (!(whole instanceof LispSymbol wholeVar) || wholeVar.isLambdaListKeyword())) {
 				throw new LispEvalException(op + " " + name.name() + ": " + LispNames.LAMBDA_WHOLE
-						+ " must be followed by exactly one parameter symbol");
-			}
-			List<LispVal> stripped = paramList.subList(2, paramList.size());
-			LispVal strippedForm = LispNil.INSTANCE;
-			for (int i = stripped.size() - 1; i >= 0; i--) {
-				strippedForm = new LispCons(stripped.get(i), strippedForm);
+						+ " must be followed by a parameter symbol or a pattern");
 			}
 			LispSymbol argsVar = new LispSymbol(MACRO_ARGS_VAR);
-			LispVal wholeForm = new LispSymbol(MACRO_WHOLE_VAR);
-			List<LispVal> letParts = new ArrayList<>();
-			letParts.add(new LispSymbol(LispNames.LET));
-			letParts
-				.add(new LispCons(new LispCons(wholeVar, new LispCons(wholeForm, LispNil.INSTANCE)), LispNil.INSTANCE));
-			letParts.addAll(body);
-			LispVal letForm = LispNil.INSTANCE;
-			for (int i = letParts.size() - 1; i >= 0; i--) {
-				letForm = new LispCons(letParts.get(i), letForm);
+			LispSymbol wholeForm = new LispSymbol(MACRO_WHOLE_VAR);
+			LispCons wrapped = destructuringBind(op, name, withoutParameter(paramForm, 0), argsVar, body);
+			if (pattern) {
+				wrapped = destructuringBind(op, name, whole, wholeForm, List.of(wrapped));
 			}
-			List<LispVal> dbParts = new ArrayList<>();
-			dbParts.add(new LispSymbol(LispNames.DESTRUCTURING_BIND));
-			dbParts.add(strippedForm);
-			dbParts.add(argsVar);
-			dbParts.add(letForm);
-			LispVal wrapped = LispNil.INSTANCE;
-			for (int i = dbParts.size() - 1; i >= 0; i--) {
-				wrapped = new LispCons(dbParts.get(i), wrapped);
-			}
-			try {
-				LispMacroExpander.expandDestructuringBind((LispCons) wrapped);
-			}
-			catch (IllegalArgumentException ex) {
-				throw new LispEvalException(op + " " + name.name() + ": " + ex.getMessage());
+			else {
+				LispVal binding = consList(List.of(whole, wholeForm));
+				wrapped = (LispCons) consList(
+						List.of(new LispSymbol(LispNames.LET), consList(List.of(binding)), wrapped));
 			}
 			return new UserMacro(List.of(), argsVar, List.of(wrapped), env, this.packageResolver.currentPackageName());
 		}
-		if (!isSimpleMacroLambdaList(paramList)) {
+		boolean dotted = paramForm instanceof LispCons paramCons && !paramCons.isProperList();
+		if (dotted || !isSimpleMacroLambdaList(paramList)) {
 			LispSymbol argsVar = new LispSymbol(MACRO_ARGS_VAR);
-			List<LispVal> dbParts = new ArrayList<>();
-			dbParts.add(new LispSymbol(LispNames.DESTRUCTURING_BIND));
-			dbParts.add(paramForm);
-			dbParts.add(argsVar);
-			dbParts.addAll(body);
-			LispVal wrapped = LispNil.INSTANCE;
-			for (int i = dbParts.size() - 1; i >= 0; i--) {
-				wrapped = new LispCons(dbParts.get(i), wrapped);
-			}
-			try {
-				// Dry-run the expansion to validate the lambda list at definition time
-				// (&whole/&environment and malformed specs signal here, not at first
-				// use).
-				LispMacroExpander.expandDestructuringBind((LispCons) wrapped);
-			}
-			catch (IllegalArgumentException ex) {
-				throw new LispEvalException(op + " " + name.name() + ": " + ex.getMessage());
-			}
-			return new UserMacro(List.of(), argsVar, List.of(wrapped), env, this.packageResolver.currentPackageName());
+			return new UserMacro(List.of(), argsVar, List.of(destructuringBind(op, name, paramForm, argsVar, body)),
+					env, this.packageResolver.currentPackageName());
 		}
 		List<LispSymbol> required = new ArrayList<>();
 		LispSymbol rest = null;
@@ -15247,6 +15222,35 @@ public final class LispEvaluator {
 			required.add(param);
 		}
 		return new UserMacro(required, rest, body, env, this.packageResolver.currentPackageName());
+	}
+
+	/**
+	 * A macro lambda list without the keyword at {@code index} and the parameter behind
+	 * it, a dotted tail kept.
+	 */
+	private static LispVal withoutParameter(LispVal lambdaList, int index) {
+		LispCons cons = (LispCons) lambdaList;
+		return index == 0 ? ((LispCons) cons.cdr()).cdr()
+				: new LispCons(cons.car(), withoutParameter(cons.cdr(), index - 1));
+	}
+
+	/**
+	 * {@code (destructuring-bind pattern source body...)} for a macro's parameters, its
+	 * expansion run dry so that a malformed lambda list signals where the macro is
+	 * defined, not at its first use.
+	 */
+	private static LispCons destructuringBind(String op, LispSymbol name, LispVal pattern, LispSymbol source,
+			List<LispVal> body) {
+		List<LispVal> parts = new ArrayList<>(List.of(new LispSymbol(LispNames.DESTRUCTURING_BIND), pattern, source));
+		parts.addAll(body);
+		LispCons form = (LispCons) consList(parts);
+		try {
+			LispMacroExpander.expandDestructuringBind(form);
+		}
+		catch (IllegalArgumentException ex) {
+			throw new LispEvalException(op + " " + name.name() + ": " + ex.getMessage());
+		}
+		return form;
 	}
 
 	/**
@@ -15535,7 +15539,11 @@ public final class LispEvaluator {
 		if (alias != null && target != null) {
 			return aliasMacroFunction(alias, target);
 		}
-		LispVal name = eval(((LispCons) parts.get(1)).toList().get(1), env);
+		List<LispVal> place = ((LispCons) parts.get(1)).toList();
+		LispVal name = eval(place.get(1), env);
+		if (place.size() > 2) {
+			eval(place.get(2), env);
+		}
 		LispVal expander = eval(parts.get(2), env);
 		if (!(name instanceof LispSymbol sym)) {
 			throw LispEvalException.ofClass(ClosRegistry.TYPE_ERROR_CLASS_NAME,
@@ -16001,7 +16009,7 @@ public final class LispEvaluator {
 		ensureUiopSetfPlaceLoaded(cons);
 		ensureUsocketSetfPlaceLoaded(cons);
 		if (this.setfExpanders.isEmpty()) {
-			return LispMacroExpander.expandSetf(cons, this.structAccessors, this.closRegistry);
+			return LispMacroExpander.expandSetfAnsweringEveryValue(cons, this.structAccessors, this.closRegistry);
 		}
 		List<LispVal> parts = cons.toList();
 		if (parts.size() > 3 && parts.size() % 2 == 1) {
@@ -16019,7 +16027,7 @@ public final class LispEvaluator {
 				&& lookupSetfExpander(accessor.name()) != null) {
 			return expandUserSetfPlace(place, parts.get(2));
 		}
-		return LispMacroExpander.expandSetf(cons, this.structAccessors, this.closRegistry);
+		return LispMacroExpander.expandSetfAnsweringEveryValue(cons, this.structAccessors, this.closRegistry);
 	}
 
 	/**

@@ -10,7 +10,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import am.ik.rontolisp.ClosRegistry;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispNames;
@@ -83,7 +82,7 @@ final class NestedClassDefinitions {
 	 * @param program the program, each nested definition hoisted ahead of its form
 	 * @param ids each hoisted definition (by identity) to the id its marker carries
 	 * @param marked the forms holding a marker, by identity
-	 * @param classNames the normalized names of the classes defined below the top level
+	 * @param classNames the names of the classes defined below the top level
 	 * @param containers each hoisted definition (by identity) to the form it stood in
 	 */
 	record Split(List<LispVal> program, Map<LispVal, Integer> ids, Set<LispVal> marked, Set<String> classNames,
@@ -497,7 +496,7 @@ final class NestedClassDefinitions {
 		int id = this.ids.size() + 1;
 		this.hoisted.add(definition);
 		this.ids.put(definition, id);
-		this.classNames.add(ClosRegistry.normalize(name.name()));
+		this.classNames.add(name.name());
 		LispVal marker = new LispCons(new LispSymbol(MARKER), new LispCons(new LispInteger(id), LispNil.INSTANCE));
 		if (!used) {
 			return marker;

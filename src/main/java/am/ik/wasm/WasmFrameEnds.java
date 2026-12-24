@@ -45,8 +45,8 @@ import org.jspecify.annotations.Nullable;
  * stack in between ({@link WasmOperandOrder}): the rules leave more of all three.</li>
  * </ul>
  * Where they find no more, the locals of a body they changed ({@link WasmLocalSink}): the
- * stores no path reads any more and the locals read once; then the rules again. The last
- * pass over a body: the ones that look for the shape of an arm run in front of it.
+ * stores no path reads any more and the locals read once; then the rules again. The
+ * passes that look for the shape of an arm run in front of it.
  */
 public final class WasmFrameEnds {
 
@@ -72,7 +72,7 @@ public final class WasmFrameEnds {
 	}
 
 	/** A body's module: what its instructions' indices mean. */
-	private record Context(TypeSection types, int[] functionTypes, int imported, List<GlobalType> globals) {
+	record Context(TypeSection types, int[] functionTypes, int imported, List<GlobalType> globals) {
 
 		FuncType function(int index) {
 			return this.types.func(this.functionTypes[index]);
@@ -128,7 +128,15 @@ public final class WasmFrameEnds {
 		return WasmSections.assemble(rebuilt);
 	}
 
-	private static byte[] shorten(byte[] entry, FuncType type, Context context) {
+	/**
+	 * Shortens one body.
+	 * @param entry the code entry
+	 * @param type the function's type
+	 * @param context the module's
+	 * @return the shorter entry; the input itself where the rules find nothing
+	 * @throws RuntimeException where the code model does not read the body
+	 */
+	static byte[] shorten(byte[] entry, FuncType type, Context context) {
 		byte[] out = entry;
 		for (int round = 0; round < ROUNDS; round++) {
 			byte[] next = round(out, type, context);

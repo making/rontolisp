@@ -13,6 +13,7 @@ import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.wasm.Instruction;
 import am.ik.wasm.Type;
 import am.ik.wasm.WasmWriter;
@@ -177,38 +178,12 @@ final class WasmStartupDecoder {
 	}
 
 	/**
-	 * The literal of octets a body is, or null: the literal itself, or as the front end
-	 * hands a function answering a literal on, {@code (progn (setq %mv-spill nil)
-	 * literal)}.
+	 * The literal of octets a body is, or null: the literal itself, or the one a settled
+	 * tail clears the channel in front of ({@link LispMacroExpander#clearedForm}).
 	 */
 	private static @Nullable LispIntVector octets(List<LispVal> body) {
-		if (body.size() != 1) {
-			return null;
-		}
-		LispVal form = body.get(0);
-		if (form instanceof LispCons progn && progn.isProperList()) {
-			List<LispVal> items = progn.toList();
-			if (items.size() != 3 || !(items.get(0) instanceof LispSymbol head) || !LispNames.PROGN.equals(head.name())
-					|| !spillReset(items.get(1))) {
-				return null;
-			}
-			form = items.get(2);
-		}
-		return form instanceof LispIntVector literal && literal.width() == 8 ? literal : null;
-	}
-
-	/**
-	 * Whether a form is the one in front of a literal a function answers,
-	 * {@code (setq %mv-spill nil)}: no value of an earlier call is left.
-	 */
-	private static boolean spillReset(LispVal form) {
-		if (!(form instanceof LispCons setq && setq.isProperList())) {
-			return false;
-		}
-		List<LispVal> items = setq.toList();
-		return items.size() == 3 && items.get(0) instanceof LispSymbol head && LispNames.SETQ.equals(head.name())
-				&& items.get(1) instanceof LispSymbol spill && LispNames.MV_SPILL.equals(spill.name())
-				&& items.get(2) instanceof LispNil;
+		return body.size() == 1 && LispMacroExpander.clearedForm(body.get(0)) instanceof LispIntVector literal
+				&& literal.width() == 8 ? literal : null;
 	}
 
 	/**
@@ -786,6 +761,10 @@ final class WasmStartupDecoder {
 		Body b = new Body(ctx);
 		int k = 1, word = 2;
 		b.locals(1, Type.I32);
+		if (ctx.globalIndices.containsKey(LispNames.MV_SPILL)) {
+			b.nil();
+			b.setGlobal(LispNames.MV_SPILL);
+		}
 		// the constant is the table's one reader, which keeps the bytes (a blob a body
 		// alone reads)
 		b.i32(ctx.stringTable.appendShakeableBlob(table.toByteArray()));
@@ -811,9 +790,11 @@ final class WasmStartupDecoder {
 	}
 
 	// The tags a maker's body tells apart, in the order of their numbers: (if (< k n) a
-	// b), (%obj-new 'tag), or the call of the function making a run of them.
-	private static boolean tags(LispVal form, Function<String, @Nullable List<LispVal>> bodies, List<String> tags,
+	// b), (%obj-new 'tag), or the call of the function making a run of them; a tail the
+	// channel is cleared around is read through (LispMacroExpander.clearedForm).
+	private static boolean tags(LispVal tail, Function<String, @Nullable List<LispVal>> bodies, List<String> tags,
 			int depth) {
+		LispVal form = LispMacroExpander.clearedForm(tail);
 		if (!(form instanceof LispCons cons && cons.car() instanceof LispSymbol head) || !cons.isProperList()
 				|| depth > 64) {
 			return false;

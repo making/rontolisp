@@ -117,6 +117,7 @@ final class JvmNameDispatchCompiler {
 				for (int p = leaf.from(); p < leaf.to(); p++) {
 					int arm = order[p];
 					MethodCode.Label next = ctx.body.newLabel();
+					ctx.testedNames.add(d.names().get(arm));
 					JvmEmitHelper.compileUnspelledLiteral(d.names().get(arm), ctx);
 					JvmExprCompiler.compileExpr(d.subject(), ctx, className);
 					ctx.body.invokevirtual(ctx.objectEquals);

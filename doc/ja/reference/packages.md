@@ -108,9 +108,11 @@ Lisp との相違が1点あります: 最初に名前が現れた後で export �
 `(in-package :mypkg)` の下では `HELPER`、`cl-user` からは `MYPKG::HELPER` と
 印字されます。標準シンボルは、その名前を別のシンボルとして読むパッケージからは
 `COMMON-LISP:name` と、`cl-user` のシンボルは `cl-user` の外からは
-`COMMON-LISP-USER::name` と印字されます。コンパイルパスには未対応が1点あります:
-計算された名前で intern した `cl-user` のシンボルのうちプログラムのどのフォームにも
-現れないものは、修飾子なしで印字されます。
+`COMMON-LISP-USER::name` と印字されます。`KEYWORD` からアクセスできるのはキーワード
+だけなので、`*package*` を `(find-package :keyword)` に束縛すると、それ以外のシンボルは
+すべて修飾子付きで印字されます。コンパイルパスには未対応が1点あります: 計算された
+名前で intern した `cl-user` のシンボルのうちプログラムのどのフォームにも現れないものは、
+`cl` を use するパッケージからは修飾子なしで印字されます。
 
 ## ユーザー定義パッケージ(defpackage)
 

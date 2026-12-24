@@ -571,6 +571,17 @@ final class JvmExprCompiler {
 		compileExpr(lowered, ctx, className);
 	}
 
+	/**
+	 * Clears the {@code %mv-spill} channel behind a kernel called in place of a library
+	 * function: the function's tail would have, and the tail walk leaves its call alone
+	 * ({@link LispMacroExpander#settleMvTail}).
+	 */
+	private static void settleKernelCall(JvmLispCompiler.Ctx ctx) {
+		if (ctx.mvChannel != null) {
+			ctx.mvChannel.emitClear(ctx);
+		}
+	}
+
 	private static void compileConsLocated(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
 		JvmBodyOutliner.@Nullable Tail tail = ctx.tailBody;
 		ctx.tailBody = null;
@@ -941,6 +952,7 @@ final class JvmExprCompiler {
 					&& (ctx.blasOps != null && JvmLinalgBlas.vecKernelKey(qn.member()) != null
 							|| ctx.gpuOps != null && LispNames.VEC_MATVEC.equals(qn.member()))) {
 				JvmSimdCompiler.compileMatvecChain(qn.member(), cons, ctx, className);
+				settleKernelCall(ctx);
 				return;
 			}
 			// --vec: route the six vectorizable vec: kernels to the embedded Vector API
@@ -950,6 +962,7 @@ final class JvmExprCompiler {
 			if (qn != null && LispNames.VEC_PKG.equals(qn.pkg()) && ctx.simdOps != null
 					&& JvmSimdCompiler.handles(qn.member())) {
 				JvmSimdCompiler.compile(qn.member(), cons, ctx, className);
+				settleKernelCall(ctx);
 				return;
 			}
 			// --simd / --blas: the accelerated linalg: kernels. Unlike vec:, each bridge
@@ -960,6 +973,7 @@ final class JvmExprCompiler {
 			if (qn != null && LispNames.LINALG_PKG.equals(qn.pkg())
 					&& JvmLinalgKernelCompiler.claims(qn.member(), ctx)) {
 				JvmLinalgKernelCompiler.compile(qn.member(), cons, ctx, className);
+				settleKernelCall(ctx);
 				return;
 			}
 			// The geom: kernels behind a model file's load: the same guarded chain, one
@@ -968,6 +982,7 @@ final class JvmExprCompiler {
 			if (qn != null && LispNames.GEOM_PKG.equals(qn.pkg())
 					&& JvmGeomKernelCompiler.claims(JvmGeomKernelCompiler.qualifiedName(qn.member()), ctx)) {
 				JvmGeomKernelCompiler.compile(JvmGeomKernelCompiler.qualifiedName(qn.member()), cons, ctx, className);
+				settleKernelCall(ctx);
 				return;
 			}
 			// A program that defines its own function on a cl name loses every call site
@@ -1171,8 +1186,9 @@ final class JvmExprCompiler {
 			// The printer's accessibility question (CLHS 22.1.3.3.1), answered from
 			// the
 			// table baked in at compile time (.kb/pretty-printer.md).
-			case LispNames.SYMBOL_PRINT_BARE_P_INTERNAL -> JvmExprCompiler
-				.compileExpr(LispMacroExpander.expandSymbolPrintBareP(cons, ctx.symbolPrintTable), ctx, className);
+			case LispNames.SYMBOL_PRINT_BARE_P_INTERNAL -> JvmExprCompiler.compileExpr(
+					LispMacroExpander.expandSymbolPrintBareP(cons, ctx.symbolPrintTable, ctx.functions::containsKey),
+					ctx, className);
 			case LispNames.HOME_SPELLING_INTERNAL ->
 				JvmExprCompiler.compileExpr(((LispCons) cons.cdr()).car(), ctx, className);
 			case LispNames.SYMBOL_PRINT_PREFIX_INTERNAL -> JvmExprCompiler.compileExpr(
@@ -2414,8 +2430,8 @@ final class JvmExprCompiler {
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandCcase(cons, ctx.restartMode), ctx, className);
 			case LispNames.ERROR -> JvmExprCompiler.compileExpr(
 					LispMacroExpander.expandError(cons, ctx.closRegistry, false, ctx.restartMode), ctx, className);
-			case LispNames.CERROR -> JvmExprCompiler
-				.compileExpr(LispMacroExpander.expandCerror(cons, ctx.closRegistry, ctx.restartMode), ctx, className);
+			case LispNames.CERROR ->
+				JvmExprCompiler.compileExpr(LispMacroExpander.expandCerror(cons, ctx.restartMode), ctx, className);
 			case LispNames.ERROR_INTERNAL -> JvmErrorCompiler.compile(cons, ctx, className);
 			case LispNames.ERROR_COND_INTERNAL -> JvmErrorCondCompiler.compile(cons, ctx, className);
 			case LispNames.WARN -> JvmExprCompiler.compileExpr(

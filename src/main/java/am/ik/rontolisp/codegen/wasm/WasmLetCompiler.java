@@ -811,44 +811,14 @@ final class WasmLetCompiler {
 	}
 
 	/**
-	 * Collects every name that appears in an assignment position of a setf-family form
-	 * ({@code setq}/{@code psetq}/{@code setf}/{@code psetf}/
-	 * {@code multiple-value-setq}) anywhere in the tree -- conservatively including
-	 * quoted data. Used to refuse local-function registration for a name that the body
-	 * could reassign.
+	 * Collects every name a form of the tree assigns as a variable
+	 * ({@link am.ik.rontolisp.compiler.AssignedVariables#collect}) -- conservatively
+	 * including quoted data. Used to refuse what holds of a name only while the body
+	 * never reassigns it: a local function's registration, a binding's initializer pin,
+	 * an unpacked array.
 	 */
 	static void collectAssignedNames(LispVal form, Set<String> out) {
-		if (!(form instanceof LispCons cons)) {
-			return;
-		}
-		if (cons.car() instanceof LispSymbol head && cons.isProperList()) {
-			List<LispVal> parts = cons.toList();
-			switch (head.name()) {
-				case LispNames.SETQ, LispNames.PSETQ, LispNames.SETF, LispNames.PSETF -> {
-					for (int i = 1; i < parts.size(); i += 2) {
-						if (parts.get(i) instanceof LispSymbol name) {
-							out.add(name.name());
-						}
-					}
-				}
-				case LispNames.MULTIPLE_VALUE_SETQ -> {
-					if (parts.size() > 1 && parts.get(1) instanceof LispCons names) {
-						for (LispVal name : names.toList()) {
-							if (name instanceof LispSymbol sym) {
-								out.add(sym.name());
-							}
-						}
-					}
-				}
-				default -> {
-				}
-			}
-		}
-		LispVal cur = cons;
-		while (cur instanceof LispCons cell) {
-			collectAssignedNames(cell.car(), out);
-			cur = cell.cdr();
-		}
+		am.ik.rontolisp.compiler.AssignedVariables.collect(form, out);
 	}
 
 	/**
