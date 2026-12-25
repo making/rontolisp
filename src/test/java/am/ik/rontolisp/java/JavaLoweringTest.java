@@ -806,11 +806,13 @@ class JavaLoweringTest {
 							+ "(SETQ |s| |o|) T))) -1 (LENGTH (OR |s| (RONTOLISP::%JAVA-NPE))))))",
 					"(DEFUN |L2.sum(int[])| (|xs|) (DECLARE (TYPE (OR NULL (SIMPLE-ARRAY (UNSIGNED-BYTE 32) (*))) "
 							+ "|xs|)) (LET ((|t| 0)) (DECLARE (TYPE (SIGNED-BYTE 32) |t|)) (BLOCK "
-							+ "|outer%break| (LET* ((|%t1| (THE (SIMPLE-ARRAY (UNSIGNED-BYTE 32) (*)) (OR |xs| "
-							+ "(RONTOLISP::%JAVA-NPE)))) (|%t3| (LENGTH |%t1|)) "
-							+ "(|%t2| 0)) (WHILE (< |%t2| |%t3|) (LET ((|x| (%MASK-SIGNED-FIELD 32 (AREF |%t1| |%t2|)))) "
-							+ "(DECLARE (TYPE (SIGNED-BYTE 32) |x|)) (IF (< |x| 0) (RETURN-FROM |outer%break| NIL)) (SETQ "
-							+ "|t| (%MASK-SIGNED-FIELD 32 (+ |t| |x|)))) (SETQ |%t2| (+ |%t2| 1))))) |t|))",
+							+ "|outer%break| (LET ((|%t1| (THE (SIMPLE-ARRAY (UNSIGNED-BYTE 32) (*)) (OR |xs| "
+							+ "(RONTOLISP::%JAVA-NPE))))) (DECLARE (TYPE (OR NULL (SIMPLE-ARRAY (UNSIGNED-BYTE 32) (*))) "
+							+ "|%t1|)) (LET ((|%t3| (LENGTH |%t1|))) (DECLARE (TYPE (SIGNED-BYTE 32) |%t3|)) (LET ((|%t2| "
+							+ "0)) (DECLARE (TYPE (SIGNED-BYTE 32) |%t2|)) (WHILE (< |%t2| |%t3|) (LET ((|x| "
+							+ "(%MASK-SIGNED-FIELD 32 (AREF |%t1| |%t2|)))) (DECLARE (TYPE (SIGNED-BYTE 32) |x|)) (IF (< "
+							+ "|x| 0) (RETURN-FROM |outer%break| NIL)) (SETQ |t| (%MASK-SIGNED-FIELD 32 (+ |t| |x|)))) "
+							+ "(SETQ |%t2| (%MASK-SIGNED-FIELD 32 (+ |%t2| 1)))))))) |t|))",
 					"(DEFUN |L2$1.run()| (|this|) (PROGN (|Log.line()|) (WRITE-LINE (%DECIMAL-PIECE "
 							+ "(|L2$1.val$step$0| (THE |j%L2$1| |this|))))))",
 					"(DEFUN |L2$1.new()| (|%c0|) (LET ((|this| (|%make-L2$1|))) (SETF (|L2$1.val$step$0| |this|) "
