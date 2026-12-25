@@ -28746,9 +28746,11 @@ public final class LispMacroExpander {
 		for (List<ClosRegistry.ClassGeneration> earlier : closRegistry.classGenerations().values()) {
 			ClosRegistry.ClassInfo named = java.util.Objects
 				.requireNonNull(closRegistry.generationOf(earlier.get(0).hidden()));
+			// The class's NAME, as for a stream: its tag is not the instance's own, which
+			// is how the readers of a designator tell a tag from a type name.
 			clauses.add(listToCons(List.of(
 					objIs(v, earlier.stream().map(each -> LispLayout.CLASS_TAG_PREFIX + each.hidden().name()).toList()),
-					quoteOf(LispLayout.CLASS_TAG_PREFIX + named.name()))));
+					unspelledQuoteOf(named.name()))));
 		}
 		if (clauses.isEmpty()) {
 			return objTag(v);

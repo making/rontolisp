@@ -47688,6 +47688,10 @@ standalone:
       (defvar *a* (make-instance 'ca))
       (defvar *b* (make-instance 'cb :b 30))
       (print (mapcar #'show (list *a* *b* (make-instance 'cb) (apply #'make-instance (list 'cb)))))
+      (defun named (x)
+        (list (class-name (class-of x)) (eq (class-of x) (find-class (type-of x))) (typep x (type-of x))
+              (with-output-to-string (s) (print-unreadable-object (x s :type t) (princ 1 s)))))
+      (print (mapcar #'named (list *a* *b*)))
       (setf (cb-d *b*) 40 (ca-a *b*) 10)
       (defclass ca () ((c :initform 3) (b :initform 5 :initarg :b :accessor ca-b)))
       (print (mapcar #'show (list *a* *b* (make-instance 'cb) (apply #'make-instance (list 'cb)))))
@@ -47781,6 +47785,7 @@ standalone:
       (print (list (signaled) (handler-case (error 'eb) (ea (c) (list (ea-e0 c) (ea-e1 c) (eb-e2 c))))))
     stdout: |
       ((CA 1 20 :ERROR 1 :ERROR 1 20 :ERROR) (CB 1 30 :ERROR 1 :ERROR 1 30 4) (CB 1 20 :ERROR 1 :ERROR 1 20 4) (CB 1 20 :ERROR 1 :ERROR 1 20 4))
+      ((CA T T "#<CA 1>") (CB T T "#<CB 1>"))
       ((CA :ERROR 20 3 :ERROR 3 :ERROR 20 :ERROR) (CB :ERROR 30 3 :ERROR 3 :ERROR 30 40) (CB :ERROR 5 3 :ERROR 3 :ERROR 5 4) (CB :ERROR 5 3 :ERROR 3 :ERROR 5 4))
       (:L1 :L0)
       ((:L1C :R1 :O :L0C :L2) (:L1B :SET :O :L0 :L2) (:L1 :R1 :O :L0 :L2))

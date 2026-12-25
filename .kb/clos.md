@@ -1379,7 +1379,9 @@ On all four backends: layered accessors, partial classes, special slots a later 
   definition that did not share it has a global of its own (`sharedCellVar`), so it starts anew.
 - The hidden class prints and answers `class-of` / `type-of` as the class, stays out of every table
   keyed by a class's NAME, and has an exact-tag dispatch branch where its precedence list selects other
-  methods (`miRefinement`). Dispatch narrowing is off in such a program.
+  methods (`miRefinement`). Dispatch narrowing is off in such a program. `%class-designator` answers the
+  class's NAME for its instances, as for a stream, never the class's tag: a reader takes a designator that
+  is not the instance's `%obj-tag` for a type name (`type-of`, `print-unreadable-object`).
 - **A definition below the top level**: no place in the program separates it from the earlier one, so
   the accessors find their slot by name (`accessorsServeBothDefinitions`), one only the earlier
   definition has stays and signals once the slot is gone, and a definition further on updates the
