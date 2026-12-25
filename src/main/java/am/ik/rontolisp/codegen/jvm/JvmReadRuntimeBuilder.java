@@ -4812,12 +4812,17 @@ final class JvmReadRuntimeBuilder {
 		a.invokestatic(paths);
 		a.invokestatic(files);
 		MethodCode.Label tryEnd = a.newBoundLabel();
-		a.putstatic(this.readSrc);
+		a.astore(1); // the text
 		a.loadConstant(0);
+		a.istore(4); // where its next form begins
+		a.labelBinding(loop);
+		// a form may have read or loaded itself, which left its own here
+		a.aload(1);
+		a.putstatic(this.readSrc);
+		a.iload(4);
 		a.putstatic(this.readPos);
 		a.loadConstant(0);
 		a.putstatic(this.readFail);
-		a.labelBinding(loop);
 		a.invokestatic(this.readSkipWs);
 		// a form the text ends inside of (an unterminated #| included) or a ')' that
 		// closes nothing is refused before anything of it is evaluated
@@ -4830,6 +4835,8 @@ final class JvmReadRuntimeBuilder {
 		a.astore(3);
 		a.getstatic(this.readFail);
 		a.ifne(bad);
+		pos(a);
+		a.istore(4);
 		a.aload(3);
 		a.aconst_null();
 		a.invokestatic(eval);

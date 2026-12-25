@@ -13,7 +13,9 @@ from CALLED functions. `t` means process standard output until the program rebin
   arrives in a VARIABLE, so the test cannot be hoisted: `compiler/StreamDesignators` (shared,
   backend-free AST rewrite) turns a non-literal stream expression into
   `(or <expr> *standard-output*)` — evaluated exactly once — and an omitted/literal-nil
-  argument into a bare `*standard-output*` read. Gates:
+  argument into a bare `*standard-output*` read. A `%check-stream` form is left as it is where the checks
+  resolve nil themselves ([error-handling.md](error-handling.md), "A closed stream and a stream of the
+  wrong direction"). Gates:
   `JvmStringStreamCompiler.streamArg` / `WasmEmitHelper.streamArg`, input side
   `StreamDesignators.resolveInput` behind `inputStreamArg`; interpreter `resolveOutputDest` /
   `Environment.defaultInput`.
@@ -211,8 +213,8 @@ stream of all four backends** (SBCL 2.2.9, 2026-11-05, row by row in ci-spec
 - `print` writes `x` then a newline here, so `(print 1 s) (fresh-line s)` adds none where SBCL's trailing space does.
 - A `print-object` method or a condition's report writes on the string its printer builds, so `(princ c s)` past column
   0 with a report opening `~&` adds no newline where SBCL's writes one: the text is built from column 0.
-- A closed stream and an input stream refuse on the interpreter and the JVM, as any write does (SBCL names both).
-  On wasm they answer nil: nothing marks them, and a write to one is no signal there either.
+- A closed stream and an input stream refuse, as any write does ([error-handling.md](error-handling.md), "A closed
+  stream and a stream of the wrong direction").
 - The interpreter and the JVM key by what stays put under concurrent requests: a concurrent set, not a flag per
   handle growing beside `_streams`, whose copy would lose a write that raced it.
 - `_write_line` to fd 1 stored nothing until 2026-11-05: `(princ "a") (write-line "b") (fresh-line)` wrote a blank
