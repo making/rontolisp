@@ -2971,7 +2971,8 @@ them it is given up for the walk without them, whose budget is what the 200,000,
 
   Given up too: the receivers of collections alone to a depth of 3, 4 and 6, and an instance told by
   the one whose constructor makes it (88,081 to 171,179 contexts at 10 M). The 112 requests below are
-  answered as before, each in an instance of its own and all in one. `rest-controller`'s fine walk
+  answered as before, each in an instance of its own and all in one (481,654 / 323,272 B with what
+  `3451f9a12` has of others' work, the regions still absent). `rest-controller`'s fine walk
   closes no better with 6: within 60 M joins 17,349 functions of 42.5 M joins, 17,356 of 39.5
   without.
 - **Trap: what the walk without the facts finds turns on the order of its steps**, a function being
