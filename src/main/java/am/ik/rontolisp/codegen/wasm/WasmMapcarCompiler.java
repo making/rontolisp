@@ -44,9 +44,9 @@ final class WasmMapcarCompiler {
 
 		// Create sentinel cons: struct.new TYPE_CONS (null, null)
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 		WasmEmitHelper.emitNewCons(ctx);
 		int headSlot = ctx.allocTemp();
 		ctx.writer.write(Instruction.SET_LOCAL);
@@ -82,7 +82,7 @@ final class WasmMapcarCompiler {
 
 		// Create new cons: struct.new TYPE_CONS (mapped, null)
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 		WasmEmitHelper.emitNewCons(ctx);
 		int newConsSlot = ctx.allocTemp();
 		ctx.writer.write(Instruction.SET_LOCAL);

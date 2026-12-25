@@ -20697,19 +20697,17 @@ public final class LispEvaluator {
 	}
 
 	// The literal sequence result type a (coerce x 'type) form names, normalized the way
-	// expandCoerce normalizes it (the "simple"/"base" aliases collapse, a package
-	// qualifier is dropped), or null for anything else -- a computed designator, a
-	// compound spec, a float type, an unresolvable deftype name. Only LIST, STRING and
-	// VECTOR are answered, because those are the three the native converter serves.
+	// expandCoerce normalizes it (the "simple"/"base" aliases collapse), or null for
+	// anything else -- a computed designator, a compound spec, a float type, a package's
+	// own type. Only LIST, STRING and VECTOR are answered, because those are the three
+	// the native converter serves.
 	private static @Nullable String coerceSequenceTypeName(LispVal typeForm) {
 		if (!(typeForm instanceof LispCons quote) || !(quote.car() instanceof LispSymbol head)
 				|| !LispNames.QUOTE.equals(head.name()) || !(quote.cdr() instanceof LispCons rest)
 				|| !(rest.cdr() instanceof LispNil) || !(rest.car() instanceof LispSymbol name)) {
 			return null;
 		}
-		PackageRegistry.QualifiedName qualified = name.qualifiedName();
-		String member = qualified == null ? name.name() : qualified.member();
-		return switch (member) {
+		return switch (name.standardTypeName()) {
 			case "LIST" -> "LIST";
 			case "STRING", "BASE-STRING" -> "STRING";
 			// The SIMPLE- spellings are their own arm: "already of the result type"

@@ -67,8 +67,8 @@ public final class WasmWriter {
 	 * <p>
 	 * The genuinely signed fields are the {@code i32.const} / {@code i64.const}
 	 * immediates, the {@code s33} of a heap type or blocktype (written by
-	 * {@link #writeHeapType}), and the component model's {@code valtype}, whose sign IS
-	 * the discriminator between a primitive and a type index.
+	 * {@link #writeHeapType(int)}), and the component model's {@code valtype}, whose sign
+	 * IS the discriminator between a primitive and a type index.
 	 * @param i the value to write
 	 * @return this instance for chaining
 	 */
@@ -125,66 +125,60 @@ public final class WasmWriter {
 	}
 
 	/**
-	 * Write a reference type with nullability and heap type, in the shortest legal
-	 * encoding.
+	 * Write a reference to an ABSTRACT heap type, in the shortest legal encoding.
 	 * <p>
-	 * A NULLABLE reference to an ABSTRACT heap type has a one-byte shorthand -- the heap
-	 * type's own code IS the value type ({@code 6D} is {@code eqref}, not just
-	 * {@code eq}) -- and this method takes it, so {@code (ref null eq)} costs one byte
-	 * rather than the two of {@code 63 6D}. The saving is per OCCURRENCE and reference
-	 * types are most of what this emitter writes (every local declaration, blocktype,
-	 * global, struct field and function signature), which is why the shorthand is worth a
-	 * method rather than a call-site choice: it is 2.4%-5.7% of every module the project
-	 * emits.
+	 * A NULLABLE one has a one-byte shorthand -- the heap type's own code IS the value
+	 * type ({@code 6D} is {@code eqref}, not just {@code eq}) -- and this method takes
+	 * it, so {@code (ref null eq)} costs one byte rather than the two of {@code 63 6D}.
+	 * The saving is per OCCURRENCE and reference types are most of what this emitter
+	 * writes (every local declaration, blocktype, global, struct field and function
+	 * signature), which is why the shorthand is worth a method rather than a call-site
+	 * choice: it is 2.4%-5.7% of every module the project emits.
 	 * <p>
 	 * The shorthand exists ONLY for that pairing. A non-nullable {@code (ref eq)} keeps
-	 * its {@code 64} constructor byte, and a concrete type index keeps its constructor
-	 * byte in either nullability -- an index is an s33 that would otherwise be
-	 * indistinguishable from an abstract code.
+	 * its {@code 64} constructor byte, and a type of the module keeps its constructor
+	 * byte in either nullability ({@link #writeRefType(boolean, int)}).
 	 * @param nullable whether the reference is nullable
-	 * @param heapType the heap type index or abstract code
+	 * @param heapType the abstract heap type
 	 * @return this instance for chaining
 	 */
-	public WasmWriter writeRefType(boolean nullable, int heapType) {
-		if (nullable && isAbstractHeapType(heapType)) {
-			return this.write(heapType);
+	public WasmWriter writeRefType(boolean nullable, Type heapType) {
+		if (!nullable) {
+			this.write(Type.REF);
 		}
-		this.write(nullable ? Type.REFNULL.code() : Type.REF.code());
 		return this.writeHeapType(heapType);
 	}
 
 	/**
-	 * Whether the code is an abstract heap type rather than a concrete type index. The
-	 * abstract codes occupy the contiguous range {@code 0x69-0x74}: {@code exn}=0x69,
-	 * {@code array}=0x6A, {@code struct}=0x6B, {@code i31}=0x6C, {@code eq}=0x6D,
-	 * {@code any}=0x6E, {@code extern}=0x6F, {@code func}=0x70, {@code none}=0x71,
-	 * {@code noextern}=0x72, {@code nofunc}=0x73, {@code noexn}=0x74.
-	 * @param heapType the heap type code or index
-	 * @return true when the code names an abstract heap type
+	 * Write a reference to a type of the module.
+	 * @param nullable whether the reference is nullable
+	 * @param typeIndex the index of the type
+	 * @return this instance for chaining
 	 */
-	private static boolean isAbstractHeapType(int heapType) {
-		return heapType >= Type.EXNREF.code() && heapType <= Type.NOEXN.code();
+	public WasmWriter writeRefType(boolean nullable, int typeIndex) {
+		this.write(nullable ? Type.REFNULL : Type.REF);
+		return this.writeHeapType(typeIndex);
 	}
 
 	/**
-	 * Write a heap type (abstract or concrete index). The two share one int parameter,
-	 * disambiguated by range: every abstract heap type code lives in {@code 0x60-0x7F}
-	 * ({@code exn}=0x69 through {@code noexn}=0x74), so values there encode as the
-	 * negative single-byte form and anything below is a concrete type index. A module
-	 * whose {@code ref.test}/{@code ref.cast}/{@code ref.null} targets ever reach type
-	 * index 0x60 (96) would collide with the abstract range -- the emitter keeps its
-	 * runtime types well below that.
-	 * @param heapType the heap type code or index
+	 * Write an abstract heap type, its one-byte code.
+	 * @param heapType the abstract heap type
 	 * @return this instance for chaining
 	 */
-	public WasmWriter writeHeapType(int heapType) {
-		if (heapType >= 0x60) {
-			// Abstract heap type (e.g. i31=0x6C, eq=0x6D, any=0x6E)
-			// Convert to signed value so LEB128 produces the correct single byte
-			return this.writeSignedLeb128(heapType - 0x80);
-		}
-		// Concrete type index
-		return this.writeSignedLeb128(heapType);
+	public WasmWriter writeHeapType(Type heapType) {
+		return this.write(heapType);
+	}
+
+	/**
+	 * Write a type of the module as a heap type: its index as an {@code s33}, whose
+	 * negative values are the abstract heap types. An {@code int} is an index whatever
+	 * its value -- 0x6D is type 109 here, not {@code eq} -- so an abstract heap type is
+	 * passed as the {@link Type}, never as its code.
+	 * @param typeIndex the index of the type
+	 * @return this instance for chaining
+	 */
+	public WasmWriter writeHeapType(int typeIndex) {
+		return this.writeSignedLeb128(typeIndex);
 	}
 
 	/**

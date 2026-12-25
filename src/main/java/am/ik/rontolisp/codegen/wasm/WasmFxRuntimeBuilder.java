@@ -36,11 +36,11 @@ final class WasmFxRuntimeBuilder {
 		w.write(0); // no extra locals
 
 		b.get(0);
-		b.refTestHeap(Type.I31.code());
+		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		w.writeHeapType(Type.I31);
 		b.ifVoid();
 		b.get(0);
-		b.refCastHeap(Type.I31.code());
-		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
+		WasmEmitHelper.castI31GetS(w);
 		w.write(Instruction.I64_EXTEND_S_I32);
 		b.i32c(1);
 		w.write(Instruction.RETURN);
@@ -380,7 +380,7 @@ final class WasmFxRuntimeBuilder {
 		w.writeUnsignedLeb128(rawSentinelGlobalIndex);
 		w.write(Instruction.REF_EQ);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		// (raw << 33) >> 33 == raw -- the i31 signed range test
 		b.get(1);
 		b.i64c(33);
@@ -390,7 +390,7 @@ final class WasmFxRuntimeBuilder {
 		b.get(1);
 		w.write(Instruction.I64_EQ);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		b.get(1);
 		w.write(Instruction.I32_WRAP_I64);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
@@ -444,14 +444,14 @@ final class WasmFxRuntimeBuilder {
 			this.w.write(Instruction.END);
 		}
 
-		void refTestHeap(int heapType) {
+		void refTestHeap(int typeIndex) {
 			this.w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-			this.w.writeHeapType(heapType);
+			this.w.writeHeapType(typeIndex);
 		}
 
-		void refCastHeap(int heapType) {
+		void refCastHeap(int typeIndex) {
 			this.w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-			this.w.writeHeapType(heapType);
+			this.w.writeHeapType(typeIndex);
 		}
 
 		byte[] toByteArray() {

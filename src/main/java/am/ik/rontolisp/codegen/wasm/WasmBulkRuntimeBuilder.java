@@ -195,7 +195,7 @@ final class WasmBulkRuntimeBuilder {
 
 	private static final int CELL = WasmLispCompiler.TYPE_CELL;
 
-	private static final int I31 = Type.I31.code();
+	private static final Type I31 = Type.I31;
 
 	private static final int QUOTE = '"';
 
@@ -260,8 +260,8 @@ final class WasmBulkRuntimeBuilder {
 		// length.
 		a.get(0).refTest(WasmLispCompiler.TYPE_STRING).ifVoid();
 		a.get(0).call(WasmLispCompiler.FUNC_STR_CHAR_COUNT).br("vector").end();
-		a.get(0).refTest(Type.ARRAY_HT.code()).op(Instruction.I32_EQZ).brIf("held");
-		a.get(0).refCast(Type.ARRAY_HT.code()).arrayLen();
+		a.get(0).refTest(Type.ARRAY_HT).op(Instruction.I32_EQZ).brIf("held");
+		a.get(0).refCast(Type.ARRAY_HT).arrayLen();
 		a.end();
 		a.i31().refNull();
 		WasmEmitHelper.emitNewCons(a.w, flags.identityHash());

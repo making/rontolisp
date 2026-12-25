@@ -1403,7 +1403,7 @@ final class WasmVecSimdRuntimeBuilder {
 		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET);
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		WasmVecLoops.set(w, outLocal);
 	}
@@ -1430,7 +1430,7 @@ final class WasmVecSimdRuntimeBuilder {
 	// it.
 	private static void declineToScalar(WasmWriter w, int params, int scalar) {
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		for (int i = 0; i < params; i++) {
 			WasmVecLoops.get(w, i);
 		}
@@ -1490,11 +1490,11 @@ final class WasmVecSimdRuntimeBuilder {
 		WasmVecLoops.set(w, tmpLocal);
 		WasmVecLoops.get(w, tmpLocal);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.IF, Type.F64.code());
 		WasmVecLoops.get(w, tmpLocal);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		w.write(Instruction.F64_CONVERT_S_I32);
 		w.write(Instruction.ELSE);
@@ -1542,7 +1542,7 @@ final class WasmVecSimdRuntimeBuilder {
 		}
 		if (eqCount > 0) {
 			w.writeUnsignedLeb128(eqCount);
-			w.writeRefType(true, Type.EQ.code());
+			w.writeRefType(true, Type.EQ);
 		}
 		if (groupsCount > 0) {
 			w.writeUnsignedLeb128(groupsCount);

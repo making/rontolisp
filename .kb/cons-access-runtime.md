@@ -41,8 +41,17 @@ level alone, never by the program:
   `_nthcdr (count, list)` at the size levels, the count's check in its body, and a loop at the site at the
   others. The count is a raw local (`i32` in the body, an `i64` scratch at a site); a literal one starts it
   unchecked. The list is evaluated before the count is checked, on every backend
-  (`WrongTypeArgumentFixture`'s trace rows). A computed count outside the `i31` range traps on its cast, in
-  EH mode too; the interpreter and the JVM walk to the list's end.
+  (`WrongTypeArgumentFixture`'s trace rows).
+  - **A computed count past the raw type walks to the list's end** (the fixture's rows, all backends):
+    checked to be an integer, it is read through the double it is, which saturates (`emitNthcdrCount`:
+    `_idx_chk`, `_as_f64`, the UNSIGNED `trunc_sat`, so a negative count is 0 and no counter can wrap; the
+    JVM's `Number.doubleValue` and `d2l`). Against the cast to an
+    `i31`, which trapped: 1 B less a module (2026-12-25: httpbin's Worker 101,294 -> 101,293, hello-clack's
+    400,039 -> 400,038, `ring-hello` 173,748 -> 173,747, word-frequency 34,395 -> 34,383); a module with
+    neither arithmetic nor a comparison of its own takes `_as_f64` in, 338 B. Outside EH mode `_int_val`
+    reads it (3 B less) and one past an `i64` still traps.
+  - A negative count is the list on every backend; SBCL's `type-error` in the body would be 37 B a Worker
+    (httpbin's, hello-clack's), the compound type and its landing.
   - **The shape is what a program of one site pays**, whose walk the last single-call-site move puts back at
     the site: the list in its local at the end (a call of `_car` behind it then takes a `local.get`), nil
     tested by a `br_on_null` in front of a cast of the non-null value, the counter stepped and tested in one

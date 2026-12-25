@@ -58,7 +58,7 @@ final class WasmRatioRuntimeBuilder {
 		// 6=b, 7=t (i32)
 		w.write(i31Head ? 2 : 1);
 		w.write(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		final int g = 2;
 		if (i31Head) {
 			w.write(5);
@@ -742,7 +742,7 @@ final class WasmRatioRuntimeBuilder {
 				de = 13, fa = 14, fb = 15;
 		w.write(6);
 		w.write(2);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(1);
 		w.write(Type.F64);
 		w.write(2);
@@ -750,7 +750,7 @@ final class WasmRatioRuntimeBuilder {
 		w.write(3);
 		w.write(Type.I32);
 		w.write(4);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(2);
 		w.write(Type.F64);
 
@@ -1199,7 +1199,7 @@ final class WasmRatioRuntimeBuilder {
 		// (i64); 8=neg, 9=e, 10=c (i32); 11=f (f64)
 		w.write(4);
 		w.write(5);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(2);
 		w.write(Type.I64);
 		w.write(3);
@@ -1493,13 +1493,13 @@ final class WasmRatioRuntimeBuilder {
 	private static void emitI31(WasmWriter w, int slot) {
 		getLocal(w, slot);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 	}
 
 	private static void refTestI31(WasmWriter w) {
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 	}
 
 	// Emits ref.test against a concrete struct type index (e.g. TYPE_FLOAT, TYPE_RATIO).
@@ -1561,7 +1561,7 @@ final class WasmRatioRuntimeBuilder {
 
 	private static void ifRefNullEq(WasmWriter w) {
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 	}
 
 }

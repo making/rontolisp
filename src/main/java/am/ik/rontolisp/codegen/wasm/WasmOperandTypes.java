@@ -586,7 +586,7 @@ final class WasmOperandTypes {
 					emitType(w, java.util.Objects.requireNonNull(element), identityHash);
 				}
 				w.write(Instruction.REF_NULL);
-				w.writeHeapType(Type.EQ.code());
+				w.writeHeapType(Type.EQ);
 				for (int i = 0; i < list.size(); i++) {
 					WasmEmitHelper.emitNewCons(w, identityHash);
 				}
@@ -675,7 +675,7 @@ final class WasmOperandTypes {
 		w.write(Type.I32);
 		if (typeError != null) {
 			w.writeUnsignedLeb128(2);
-			w.writeRefType(true, Type.EQ.code());
+			w.writeRefType(true, Type.EQ);
 		}
 		w.write(Instruction.GET_GLOBAL);
 		w.writeUnsignedLeb128(operatorGlobal);
@@ -693,13 +693,13 @@ final class WasmOperandTypes {
 		if (typeError == null) {
 			// payload car: the condition instance slot, nil for a message-only throw
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ.code());
+			w.writeHeapType(Type.EQ);
 		}
 		// the head: "The value ", after "OP: " when the register named one
 		getLocal(w, CODE_LOCAL);
 		w.write(Instruction.I32_EQZ);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		strBuild(w, texts.valuePrefix());
 		w.write(Instruction.ELSE);
 		loadRow(w, 0);
@@ -721,7 +721,7 @@ final class WasmOperandTypes {
 			i32Const(w, 0);
 			w.write(Instruction.I32_LT_S);
 			w.write(Instruction.IF);
-			w.writeRefType(true, Type.EQ.code());
+			w.writeRefType(true, Type.EQ);
 			strBuild(w, java.util.Objects.requireNonNull(operators.indexPrefix()));
 			pushBound(w);
 			call(w, WasmLispCompiler.FUNC_PRIN1_TO_STR);
@@ -800,16 +800,16 @@ final class WasmOperandTypes {
 					i32Const(w, 0);
 					w.write(Instruction.I32_LT_S);
 					w.write(Instruction.IF);
-					w.writeRefType(true, Type.EQ.code());
+					w.writeRefType(true, Type.EQ);
 					strBuild(w, interned(typeNames, code(OperandTypes.Kind.INTEGER)));
 					i32Const(w, 0);
 					w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
 					pushBound(w);
 					w.write(Instruction.REF_NULL);
-					w.writeHeapType(Type.EQ.code());
+					w.writeHeapType(Type.EQ);
 					WasmEmitHelper.emitNewCons(w, identityHash);
 					w.write(Instruction.REF_NULL);
-					w.writeHeapType(Type.EQ.code());
+					w.writeHeapType(Type.EQ);
 					WasmEmitHelper.emitNewCons(w, identityHash);
 					WasmEmitHelper.emitNewCons(w, identityHash);
 					WasmEmitHelper.emitNewCons(w, identityHash);
@@ -858,7 +858,7 @@ final class WasmOperandTypes {
 		w.write(Type.I32);
 		if (typeError != null) {
 			w.writeUnsignedLeb128(2);
-			w.writeRefType(true, Type.EQ.code());
+			w.writeRefType(true, Type.EQ);
 		}
 		w.write(Instruction.GET_GLOBAL);
 		w.writeUnsignedLeb128(operatorGlobal);
@@ -874,12 +874,12 @@ final class WasmOperandTypes {
 		w.writeUnsignedLeb128(ROW_LOCAL);
 		if (typeError == null) {
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ.code());
+			w.writeHeapType(Type.EQ);
 		}
 		getLocal(w, CODE_LOCAL);
 		w.write(Instruction.I32_EQZ);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		strBuild(w, texts.valuePrefix());
 		w.write(Instruction.ELSE);
 		loadRow(w, 0);
@@ -940,7 +940,7 @@ final class WasmOperandTypes {
 		// params: the value, the i31 id; extra local $header ((ref null eq))
 		w.writeUnsignedLeb128(1);
 		w.writeUnsignedLeb128(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		// The answer first: a cell whose header is (dims . ((fp . ...) . data)) -- a
 		// hash table shares the cell box, its header car an i31 count -- with an i31 fp.
 		getLocal(w, 0);
@@ -968,7 +968,7 @@ final class WasmOperandTypes {
 		consGet(w, 0);
 		consGet(w, 0);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.IF, 0x40);
 		getLocal(w, 2);
 		w.write(Instruction.RETURN);
@@ -1046,7 +1046,7 @@ final class WasmOperandTypes {
 
 	private static void i31Get(WasmWriter w) {
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 	}
 
@@ -1093,7 +1093,7 @@ final class WasmOperandTypes {
 			i32Const(w, ordered.get(i));
 			w.write(Instruction.I32_EQ);
 			w.write(Instruction.IF);
-			w.writeRefType(true, Type.EQ.code());
+			w.writeRefType(true, Type.EQ);
 			strBuild(w, interned(entries, ordered.get(i)));
 			w.write(Instruction.ELSE);
 		}

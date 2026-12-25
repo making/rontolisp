@@ -62,15 +62,15 @@ final class WasmComparisonCompiler {
 		w.write(am.ik.wasm.Instruction.BLOCK);
 		w.write(am.ik.wasm.Type.I32);
 		w.write(am.ik.wasm.Instruction.BLOCK);
-		w.writeRefType(true, am.ik.wasm.Type.EQ.code());
+		w.writeRefType(true, am.ik.wasm.Type.EQ);
 		for (int slot : new int[] { left, right }) {
 			w.write(am.ik.wasm.Instruction.GET_LOCAL);
 			w.writeUnsignedLeb128(slot);
 			w.write(am.ik.wasm.Instruction.GC_PREFIX, am.ik.wasm.Instruction.BR_ON_CAST_FAIL);
 			w.write(0x01); // the operand nullable, the cast not
 			w.writeUnsignedLeb128(0);
-			w.writeHeapType(am.ik.wasm.Type.EQ.code());
-			w.writeHeapType(am.ik.wasm.Type.I31.code());
+			w.writeHeapType(am.ik.wasm.Type.EQ);
+			w.writeHeapType(am.ik.wasm.Type.I31);
 			w.write(am.ik.wasm.Instruction.GC_PREFIX, am.ik.wasm.Instruction.I31_GET_S);
 		}
 		w.write(i32Opcode);

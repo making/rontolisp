@@ -52,7 +52,7 @@ final class WasmProgvCompiler {
 			ctx.writer.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
 			ctx.wasmCtrlDepth++;
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 			ctx.writer.write(Instruction.SET_LOCAL);
 			ctx.writer.writeUnsignedLeb128(tmp);
 			ctx.wasmCtrlDepth--;
@@ -103,7 +103,7 @@ final class WasmProgvCompiler {
 			ctx.writer.writeUnsignedLeb128(globalIndex);
 		}
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 	}
 
 	/**
@@ -113,7 +113,7 @@ final class WasmProgvCompiler {
 	static void compileUnbound(WasmLispCompiler.Ctx ctx) {
 		if (ctx.unboundGlobals.isEmpty()) {
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 		}
 		else {
 			ctx.writer.write(Instruction.GET_GLOBAL);
@@ -134,7 +134,7 @@ final class WasmProgvCompiler {
 		ctx.writer.write(Instruction.SET_GLOBAL);
 		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.GLOBAL_ENV);
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 	}
 
 }
