@@ -27,9 +27,7 @@ Consumers: trivia `match`, dbi `driver.lisp`, mito `core/type.lisp`.
   name.
 - `(setq name v)` whose substituted target is a cons becomes `setf`. `loop` and `prog`/`prog*` are
   expanded one step first (`expandLoop`/`expandProg`). Declarations directly in the body are
-  DROPPED, but for what a scope has to hold (`SpecialDeclarations.hoisted`), which heads a `let`
-  around the body; at top level (`expandTopLevelSymbolMacrolet`) it stays the `progn` the flattening
-  splices.
+  DROPPED.
 - **User macros must expand BEFORE substitution**, and the walk has no macro table: every path runs
   `UserMacroExpander.expandAll` first. The interpreter's arm (`LispEvaluator.expandSymbolMacrolet`,
   from `rareOperatorExpansion`, out of `evalCons`'s hot table, `LispEvaluatorHotMethodSizeTest`) does

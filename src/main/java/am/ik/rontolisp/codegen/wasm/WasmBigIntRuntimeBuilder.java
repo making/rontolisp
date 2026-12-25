@@ -2119,73 +2119,71 @@ final class WasmBigIntRuntimeBuilder {
 		return b.toByteArray();
 	}
 
-	// _big_logbitp(idx, n) -> i32 bit: the two's-complement bit at idx, which is the sign
-	// for an idx past n's width, as a bignum idx always is.
+	// _big_logbitp(idx, n) -> i32 bit: the two's-complement bit at idx, sign-extended
+	// past the top (matching the i64 tier's clamped arithmetic shift).
 	static byte[] buildBigLogbitpBody() {
 		BodyWriter b = new BodyWriter();
 		WasmWriter w = b.w;
-		// params 0=idx, 1=n. locals: 2=c, 3=i (i64), 4=arr (ref null eq)
+		// params 0=idx, 1=n. locals: 2=c, 3=v (i64), 4=arr (ref null eq)
 		w.write(2);
 		w.write(2);
 		w.write(Type.I64);
 		w.write(1);
 		w.writeRefType(true, Type.EQ.code());
-		final int c = 2, i = 3, arr = 4;
+		final int c = 2, v = 3, arr = 4;
 
-		// c = the first position that reads the sign word (arr: a bignum's limbs, null
-		// for an n an i64 holds)
+		b.get(0);
+		b.call(WasmLispCompiler.FUNC_INT_VAL);
+		b.set(c);
 		b.get(1);
 		b.refTest(WasmLispCompiler.TYPE_BIGINT);
-		w.write(Instruction.IF);
-		w.write(Type.I64);
+		w.write(Instruction.I32_EQZ);
+		b.ifVoid();
+		b.get(c);
+		b.i64c(63);
+		w.write(Instruction.I64_GT_S);
+		b.ifVoid();
+		b.i64c(63);
+		b.set(c);
+		b.end();
+		b.get(1);
+		b.call(WasmLispCompiler.FUNC_INT_VAL);
+		b.get(c);
+		w.write(Instruction.I64_SHR_S);
+		b.i64c(1);
+		w.write(Instruction.I64_AND);
+		w.write(Instruction.I32_WRAP_I64);
+		w.write(Instruction.RETURN);
+		b.end();
+
 		b.get(1);
 		b.call(WasmLispCompiler.FUNC_LIMB_OF);
-		b.tee(arr);
+		b.set(arr);
+		// clamp the limb index into the sign word for a huge idx
+		b.get(c);
+		b.get(arr);
 		b.refCast(WasmLispCompiler.TYPE_LIMBS);
 		b.arrayLen();
 		b.i32c(5);
 		w.write(Instruction.I32_SHL);
 		w.write(Instruction.I64_EXTEND_S_I32);
-		b.els();
-		b.i64c(63);
-		b.end();
-		b.set(c);
-		// or idx, where that is before it
-		b.get(0);
-		b.refTest(WasmLispCompiler.TYPE_BIGINT);
-		w.write(Instruction.I32_EQZ);
+		b.tee(v);
+		w.write(Instruction.I64_GE_S);
 		b.ifVoid();
-		b.get(0);
-		b.call(WasmLispCompiler.FUNC_INT_VAL);
-		b.tee(i);
-		b.get(c);
-		w.write(Instruction.I64_LT_S);
-		b.ifVoid();
-		b.get(i);
+		b.get(v);
 		b.set(c);
 		b.end();
-		b.end();
-		b.get(arr);
-		w.write(Instruction.REF_IS_NULL);
-		w.write(Instruction.IF);
-		w.write(Type.I32);
-		b.get(1);
-		b.call(WasmLispCompiler.FUNC_INT_VAL);
-		b.get(c);
-		w.write(Instruction.I64_SHR_S);
-		w.write(Instruction.I32_WRAP_I64);
-		b.els();
 		b.get(arr);
 		b.get(c);
 		b.i64c(5);
 		w.write(Instruction.I64_SHR_S);
 		w.write(Instruction.I32_WRAP_I64);
 		b.call(WasmLispCompiler.FUNC_LIMB_GET);
-		// an i32 shift counts modulo 32
 		b.get(c);
+		b.i64c(31);
+		w.write(Instruction.I64_AND);
 		w.write(Instruction.I32_WRAP_I64);
 		w.write(Instruction.I32_SHR_U);
-		b.end();
 		b.i32c(1);
 		w.write(Instruction.I32_AND);
 		b.end();

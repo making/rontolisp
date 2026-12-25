@@ -442,13 +442,9 @@ shadows the declaration.** Every backend answers SBCL's (`SpecialBindingScopeFix
   root cause.
 - Interpreter: `specialVars` = proclaimed only; `declaredSpecials` reads a form's head declarations.
   `LambdaLists.desugared` repeats a special declaration over a `let*` prologue, and
-  `do`/`do*`/`dotimes`/`dolist`/`prog`/`prog*`, the `do-symbols` family, the stream macros and
-  `with-accessors` hoist it onto their binding `let` (`SpecialDeclarations.hoisted`); a `locally`,
-  `macrolet`, `symbol-macrolet`, `restart-case` clause without parameters or `labels` body with one is
-  a binding-less `let`, and a `handler-case` clause a `let` (`HandlerCaseClauses`, whose variable a
-  function the body calls then finds bound).
-- At top level a `locally`, `macrolet` or `symbol-macrolet` drops it: no lexical binding is around it,
-  and its members have to stay top-level forms.
+  `do`/`do*`/`dotimes`/`dolist`/`prog`/`prog*`/`labels` and the `with-*` stream macros hoist it onto
+  their binding `let` (`SpecialDeclarations.hoisted`; `LispMacroExpander.streamLet`); `locally` with
+  one is a binding-less `let`.
 - Compile paths: `compiler/SpecialDeclarationScoping.scope`, right before
   `LambdaLists.desugarProgram`, renames apart every binding of a name only local declarations make
   special (`SpecialVarCollector.collectLocallyDeclaredOnly`) that no declaration covers (`NAME%N`; a

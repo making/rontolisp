@@ -3,20 +3,19 @@ package am.ik.rontolisp;
 /**
  * Programs that take {@code boundp} and {@code fboundp} as function values -- through
  * {@code mapcar}, {@code funcall} and {@code apply} -- over a global, a special declared
- * without a value (bound by a {@code let} around the call), an undefined name,
- * {@code declare}, which is no operator, the self-bound constants, and functions of every
- * kind -- standard functions a library defines (alphanumericp, equalp) included, and a
- * reference-gated one (aref) and a car/cdr composition (cadr) the program names only in
- * quoted data, which {@code funcall} and {@code symbol-function} reach too. The CL
- * functions the expander rewrites in call position are values too: {@code complement},
- * {@code make-condition} and {@code make-sequence} over a computed type,
- * {@code documentation}, {@code proclaim}, {@code change-class} with initargs and the
- * four {@code slot-} functions, named in quoted data and called through it; an unknown
- * condition type or sequence type signals. The expected texts are SBCL's, whose
- * {@code fboundp} answers the function object, so a generalized boolean is normalized
- * with {@code (and ... t)}. Shared by the backend suites; {@code ci-spec.yaml}'s
- * {@code boundp-and-fboundp-as-function-values} runs the same program on the native
- * binary.
+ * without a value (bound by a {@code let} around the call), an undefined name, the
+ * self-bound constants, and functions of every kind -- standard functions a library
+ * defines (alphanumericp, equalp) included, and a reference-gated one (aref) and a
+ * car/cdr composition (cadr) the program names only in quoted data, which {@code funcall}
+ * and {@code symbol-function} reach too. The CL functions the expander rewrites in call
+ * position are values too: {@code complement}, {@code make-condition} and
+ * {@code make-sequence} over a computed type, {@code documentation}, {@code proclaim},
+ * {@code change-class} with initargs and the four {@code slot-} functions, named in
+ * quoted data and called through it; an unknown condition type or sequence type signals.
+ * The expected texts are SBCL's, whose {@code fboundp} answers the function object, so a
+ * generalized boolean is normalized with {@code (and ... t)}. Shared by the backend
+ * suites; {@code ci-spec.yaml}'s {@code boundp-and-fboundp-as-function-values} runs the
+ * same program on the native binary.
  */
 public final class BoundpFunctionValueFixture {
 
@@ -32,7 +31,7 @@ public final class BoundpFunctionValueFixture {
 			(print (let ((*fv-nv* 1)) (mapcar #'boundp '(*fv-nv* *fv*))))
 			(print (list (funcall #'boundp '*fv*) (apply #'boundp '(*fv-nv*))))
 			(print (mapcar #'boundp '(t nil :fv-kw)))
-			(print (cons (fboundp 'declare) (mapcar #'fboundp '(fv-none declare))))
+			(print (mapcar #'fboundp '(fv-none)))
 			(print (and (funcall #'fboundp 'car) t))
 			(print (mapcar (lambda (s) (and (funcall #'fboundp s) t)) '(fv-fn car fv-none alphanumericp equalp string< aref cadr)))
 			(print (and (apply #'fboundp '(fv-fn)) t))
@@ -49,8 +48,8 @@ public final class BoundpFunctionValueFixture {
 			""";
 
 	/** What {@link #SOURCE} prints, one value per line. */
-	public static final String EXPECTED = String.join("\n", "(T NIL NIL)", "(T T)", "(T NIL)", "(T T T)",
-			"(NIL NIL NIL)", "T", "(T T NIL T T T T T)", "T", "(8 2)", "(T T T T T T T T T T)", "(5 4 T)", "\"x 1\"",
+	public static final String EXPECTED = String.join("\n", "(T NIL NIL)", "(T T)", "(T NIL)", "(T T T)", "(NIL)", "T",
+			"(T T NIL T T T T T)", "T", "(8 2)", "(T T T T T T T T T T)", "(5 4 T)", "\"x 1\"",
 			"(T (7 7) #(#\\a #\\a) NIL T)", "(1 NIL NIL T NIL T 9 3)", "(:ERR :ERR)");
 
 }

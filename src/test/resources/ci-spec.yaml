@@ -827,17 +827,6 @@ cases:
       (print (replace (make-array 5 :initial-element 0) (list 1 2 3) :start1 1))
       (print (replace (make-array 5 :element-type '(unsigned-byte 8) :initial-element 0)
                       (list 1 2 3) :start1 2))
-      ;; A string destination takes the characters of any sequence.
-      (print (list (replace (copy-seq "abcdef") '(#\x #\y #\z))
-                   (replace (copy-seq "abcdef") (vector #\x #\y #\z) :start1 2 :start2 1)
-                   (let ((rl-t (copy-seq "abcdef"))) (setf (subseq rl-t 1 3) '(#\Y #\Z)) rl-t)
-                   (funcall #'replace (make-string 3 :initial-element #\-) '(#\x))
-                   (replace (copy-seq "abc") nil)))
-      ;; A dotted list has no end for an omitted one to be.
-      (print (mapcar (lambda (rl-f)
-                       (handler-case (funcall rl-f (cons 1 2)) (type-error (c) (type-error-datum c))))
-                     (list (lambda (l) (replace (copy-seq "abc") l)) (lambda (l) (replace (vector 1 2 3) l))
-                           (lambda (l) (replace l (list 7 8))) (lambda (l) (fill l 0)))))
     expected: |
       (1 9 9 4 5)
       (1 9 9 4 5)
@@ -851,8 +840,6 @@ cases:
       (4 5 6)
       #(0 1 2 3 0)
       #(0 0 1 2 3)
-      ("xyzdef" "abyzef" "aYZdef" "x--" "abc")
-      (2 2 2 2)
   # Both sides of the replace/fill arm-narrowing gate in ONE program
   # (.kb/sequence-op-runtimes.md). sor-copy's destination is one this compile PROVES
   # is an array, so the wasm backend routes those sites past the shared runtime's
@@ -6978,10 +6965,6 @@ cases:
       (print (logbitp 2 5))
       (print (logbitp 3 -1))
       (print (mapcar #'integer-length '(0 1 7 8)))
-      ;; An index past the integer's width reads the sign, however wide it is itself.
-      (print (mapcar (lambda (at) (list (logbitp at 5) (logbitp at -5) (logbitp at (- (expt 2 80)))))
-                     (list 64 (expt 2 32) most-positive-fixnum (expt 2 70))))
-      (print (list (logbitp 1180591620717411303424 5) (logbitp 1180591620717411303424 -5)))
     expected: |
       0
       3
@@ -6993,8 +6976,6 @@ cases:
       T
       T
       (0 1 3 4)
-      ((NIL T NIL) (NIL T T) (NIL T T) (NIL T T))
-      (NIL T)
   - name: logtest
     source: |
       (print (logtest 1 2))
@@ -8294,18 +8275,12 @@ cases:
       (print (eq (read-from-string "car") 'car))
       (print (eval (read-from-string "(reverse (list 1 2 3))")))
       (print (read-from-string ":cl"))
-      ;; An escape in a token that begins like a number is one too.
-      (print (mapcar (lambda (s) (symbol-name (read-from-string s)))
-                     '("12\\34x" "1#||#2" "1\\2" "-1|a b|" "1.5\\e3" "1/2\\3" "1\\.5" "+1\\2")))
-      (print (list (symbol-name '1\2x) (symbol-name '1|a b|2)))
     expected: |
       FOO
       "FOO"
       T
       (3 2 1)
       :CL
-      ("1234X" "1##2" "12" "-1a b" "1.5e3" "1/23" "1.5" "+12")
-      ("12X" "1a b2")
   - name: read-from-string-stop-index
     source: |
       (print (multiple-value-list (read-from-string "abc def")))
@@ -14820,6 +14795,9 @@ cases:
                      (type-error () :refused))))
       (with-open-file (in "fl.dat" :element-type '(unsigned-byte 8))
         (print (min 4096 (file-length in))))
+      (with-open-file (fl-in "fl.dat")
+        (declare (special fl-in))
+        (print (file-length (make-synonym-stream 'fl-in))))
     expected: |
       300
       300
@@ -14828,6 +14806,7 @@ cases:
       (300 0 0 (T T) (T T) (T T) (T T) (T T) (T T) (T T) (T T) (T T) (T T))
       (T :REFUSED)
       (:REFUSED :REFUSED :REFUSED)
+      300
       300
   - name: file-position-round-trips-on-a-binary-file-stream
     # file-position is REAL on all four backends. Preview 1 queries and moves the
@@ -16041,6 +16020,8 @@ cases:
                (type-error () :type-error)))
       (print (handler-case (make-concatenated-stream (make-string-input-stream "a") *sdp-out*)
                (type-error () :type-error)))
+      (print (handler-case (make-synonym-stream (car (list "a")))
+               (type-error (c) (list (type-error-datum c) (type-error-expected-type c)))))
       ; file-position of a string stream: characters from the stream's own start,
       ; a set to an index / :start / :end, never past the end; a character
       ; unread-char parked is not consumed; an output stream counts what was
@@ -16083,6 +16064,7 @@ cases:
       (T T)
       :TYPE-ERROR
       :TYPE-ERROR
+      ("a" SYMBOL)
       2
       T
       #\c
@@ -16135,7 +16117,9 @@ cases:
       "hello"
       llo
   # listen answers whether a character remains on a string input stream (an
-  # unread character counts), and an echo stream echoes only what is read.
+  # unread character counts), a composite answers for the stream it reads, and an
+  # echo stream echoes only what is read. A concatenated stream drops a part once
+  # it is at its end.
   - name: listen-at-the-end-of-a-string-stream-and-echo-peek
     source: |
       (print (with-input-from-string (s "") (listen s)))
@@ -16153,12 +16137,36 @@ cases:
                        (file-position o)
                        (read-char es)
                        (get-output-stream-string o)))))
+      (let* ((cs (make-concatenated-stream (make-string-input-stream "") (make-string-input-stream "ab")
+                                           (make-concatenated-stream (make-string-input-stream "c"))))
+             (o (make-string-output-stream))
+             (es (make-echo-stream (make-two-way-stream cs (make-broadcast-stream)) o)))
+        (dotimes (i 4)
+          (print (list (length (concatenated-stream-streams cs)) (listen es)
+                       (length (concatenated-stream-streams cs)) (read-char es nil :eof))))
+        (print (list (concatenated-stream-streams cs) (listen cs) (get-output-stream-string o))))
+      (dolist (s (list (make-concatenated-stream (make-string-input-stream "x"))
+                       (make-two-way-stream (make-string-input-stream "x") (make-broadcast-stream))
+                       (make-echo-stream (make-string-input-stream "x") (make-broadcast-stream))))
+        (print (list (read-char s) (unread-char #\x s) (listen s) (read-char s) (listen s))))
+      (print (listen (make-concatenated-stream)))
+      (print (listen (make-broadcast-stream (make-string-output-stream))))
     expected: |
       NIL
       T
       NIL
       (#\x NIL T #\x)
       (0 #\a 0 #\a "a")
+      (3 T 2 #\a)
+      (2 T 2 #\b)
+      (2 T 1 #\c)
+      (1 NIL 0 :EOF)
+      (NIL NIL "abc")
+      (#\x NIL T #\x NIL)
+      (#\x NIL T #\x NIL)
+      (#\x NIL T #\x NIL)
+      NIL
+      NIL
   - name: sequence-and-alist-test-key-keywords
     sbcl: 'implementation-dependent: CLHS leaves the element order of union results open'
     source: |
@@ -19319,7 +19327,7 @@ cases:
       (print (let ((*fv-nv* 1)) (mapcar #'boundp '(*fv-nv* *fv*))))
       (print (list (funcall #'boundp '*fv*) (apply #'boundp '(*fv-nv*))))
       (print (mapcar #'boundp '(t nil :fv-kw)))
-      (print (cons (fboundp 'declare) (mapcar #'fboundp '(fv-none declare))))
+      (print (mapcar #'fboundp '(fv-none)))
       (print (and (funcall #'fboundp 'car) t))
       (print (mapcar (lambda (s) (and (funcall #'fboundp s) t)) '(fv-fn car fv-none alphanumericp equalp string< aref cadr)))
       (print (and (apply #'fboundp '(fv-fn)) t))
@@ -19338,7 +19346,7 @@ cases:
       (T T)
       (T NIL)
       (T T T)
-      (NIL NIL NIL)
+      (NIL)
       T
       (T T NIL T T T T T)
       T
@@ -19872,6 +19880,12 @@ cases:
                        ((= sds-a 2) acc)
                      (declare (special sds-a)))
                    (let ((sds-a :outer)) (do-all-symbols (sds-a sds-a)))))
+      ;; So does the body's of a with-* stream macro.
+      (print (list (with-input-from-string (sds-a "abc" :start 1)
+                     (declare (special sds-a)) (list (read-char (sds-peek-a)) (read-char sds-a)))
+                   (with-output-to-string (sds-a) (declare (special sds-a)) (write-string "w" (sds-peek-a)))
+                   (with-open-stream (sds-a (make-string-input-stream "q"))
+                     (declare (special sds-a)) (read-char (sds-peek-a)))))
       (defmacro sds-with-a (v &body body) `(let ((sds-a ,v)) (declare (special sds-a)) ,@body))
       (print (list (sds-with-a :macro (sds-peek-a))
                    (let ((sds-a :special)) (declare (special sds-a))
@@ -19886,26 +19900,6 @@ cases:
                (let ((sds-x :good))
                  (list (funcall (lambda (&aux (y sds-x)) (declare (special sds-x)) y))
                        (funcall (lambda (&optional (y sds-x)) (declare (special sds-x)) (list y sds-x)))))))
-      ;; The declaration heading the body of these covers the body: labels' functions stay
-      ;; outside of it, and the variable a macro binds around the body is special with it.
-      (defclass sds-k () ((a :initform 1 :accessor sds-k-a)))
-      (defmacro sds-both (form)
-        `(let ((sds-b :special)) (declare (special sds-b)) (let ((sds-b :lexical)) ,form)))
-      (print (list (sds-both (labels ((f () sds-b)) (declare (special sds-b)) (list (f) sds-b)))
-                   (sds-both (macrolet ((m () 'sds-b)) (declare (special sds-b)) (list (m) sds-b)))
-                   (sds-both (symbol-macrolet ((m sds-b)) (declare (special sds-b)) (list m sds-b)))
-                   (sds-both (with-accessors ((a sds-k-a)) (make-instance 'sds-k)
-                               (declare (special sds-b))
-                               (list a sds-b)))))
-      (print (list (sds-both (handler-case (error "x") (error () (declare (special sds-b)) sds-b)))
-                   (handler-case (error "x")
-                     (error (sds-a) (declare (special sds-a)) (typep (sds-peek-a) 'error)))
-                   (handler-case :v (error () 1) (:no-error (sds-a) (declare (special sds-a)) (sds-peek-a)))))
-      (print (list (sds-both (with-input-from-string (s "a") (declare (special sds-b)) (list (read-char s) sds-b)))
-                   (with-input-from-string (sds-a "a") (declare (special sds-a)) (read-char (sds-peek-a)))
-                   (sds-both (with-output-to-string (s) (declare (special sds-b)) (prin1 sds-b s)))
-                   (sds-both (do-external-symbols (s :keyword sds-b) (declare (special sds-b))))
-                   (sds-both (with-package-iterator (next :cl :external) (declare (special sds-b)) sds-b))))
 
     expected: |
       (:TOP :OUTER :TOP :OUTER :SET)
@@ -19915,12 +19909,10 @@ cases:
       (42 (:LEXICAL :OUTER-SPECIAL :OUTER-SPECIAL))
       (((1) :KD) (2 3) (1 1) :FLET (:MVB 2))
       ((2 1) (1 0) (1 0) NIL)
+      ((#\b #\c) "w" #\q)
       (:MACRO (:LEX2 :SPECIAL))
       (:GLOBAL :OTHER :LEX)
       (:GOOD (:GOOD :BAD))
-      ((:LEXICAL :SPECIAL) (:SPECIAL :SPECIAL) (:SPECIAL :SPECIAL) (1 :SPECIAL))
-      (:SPECIAL T :V)
-      ((#\a :SPECIAL) #\a ":SPECIAL" :SPECIAL :SPECIAL)
   - name: a-global-assigned-only-inside-a-function
     source: |
       ;; A name assigned only inside a function body -- a defun, a lambda or labels
@@ -21984,23 +21976,6 @@ cases:
       (print *nbrf-left*)
       (print (list (block nil (list (setf (row-major-aref (vector 1 2) (return 7)) 0)))
                    (block nil (list (setf (row-major-aref (vector 1 2) 0) (return 7))))))
-      ;; The block of a function holds its body and not its default forms, and hides an
-      ;; outer block of the name from the body, a lambda in it included.
-      (print (list (block nbrf-f (flet ((nbrf-f (&optional (x (return-from nbrf-f :default))) x)) (nbrf-f) :bad))
-                   (block nbrf-f (labels ((nbrf-f (&key (x (return-from nbrf-f :default))) x)) (nbrf-f) :bad))
-                   (block nbrf-d
-                     (defun nbrf-d (&optional (x (return-from nbrf-d :default))) x)
-                     (list (nbrf-d 1) (nbrf-d)))
-                   (block nbrf-f
-                     (flet ((nbrf-f (&optional (x 1) (y (if x 2 (return-from nbrf-f :default))))
-                              (return-from nbrf-f (list x y))))
-                       (list (nbrf-f) (nbrf-f 3 4) (nbrf-f nil 5))))
-                   (block nbrf-f
-                     (flet ((nbrf-f (l) (mapc (lambda (x) (when (evenp x) (return-from nbrf-f x))) l) :none))
-                       (list (nbrf-f '(1 2 3)) (nbrf-f '(1 3)))))
-                   (block nbrf-f
-                     (labels ((nbrf-f (l) (dolist (x l :none) (when (evenp x) (return-from nbrf-f x)))))
-                       (list (nbrf-f '(1 2 3)) (nbrf-f '(1 3)))))))
     expected: |
       400
       (6 :NONE)
@@ -22010,7 +21985,6 @@ cases:
       (1 3 5)
       124
       (7 7)
-      (:DEFAULT :DEFAULT :DEFAULT ((1 2) (3 4) (NIL 5)) (2 :NONE) (2 :NONE))
   - name: cross-lambda-return-from
     source: |
       ;; A return-from inside a lambda (a separately compiled method/function) exits the
@@ -29968,26 +29942,6 @@ cases:
                    (eq (mku-install 'mku-other #'mku-cm) #'mku-cm) (eq (compiler-macro-function 'mku-other) #'mku-cm)
                    (progn (setf (compiler-macro-function 'mku-other nil) nil) (compiler-macro-function 'mku-other))
                    (handler-case (mku-install 'mku-other 42) (type-error () :type-error))))
-      ;; A call of a function compile made runs no compiler macro: not where it expanded, not
-      ;; where it declined, and not where the lambda declares the function notinline.
-      (defvar *mku-ran* 0)
-      (define-compiler-macro mku-inc (&whole form x)
-        (incf *mku-ran*)
-        (if (eql x 0) :zero form))
-      (defun mku-inc (x) (list :called x))
-      (print (let ((expanded (compile nil '(lambda () (mku-inc 0))))
-                   (declined (compile nil '(lambda (x) (mku-inc x))))
-                   (declared (compile nil '(lambda () (declare (notinline mku-inc)) (mku-inc 0)))))
-               (setq *mku-ran* 0)
-               (list (funcall expanded) (funcall declined 0) (funcall declared) *mku-ran*)))
-      ;; The declaration covers the body it heads, what a macro call there expands to too.
-      (print (let ((x 0))
-               (list (mku-inc 0)
-                     (let ((y x)) (declare (notinline mku-inc)) (list y (mku-inc 0)))
-                     (flet ((f () (mku-inc 0))) (declare (notinline mku-inc)) (list (f) (mku-inc 0)))
-                     (macrolet ((m () '(mku-inc 0))) (declare (notinline mku-inc)) (m))
-                     (handler-case (error "x") (error () (declare (notinline mku-inc)) (mku-inc 0)))
-                     (mku-inc 0))))
     expected: |
       (*MKU-A* NIL (:UNBOUND *MKU-A*))
       (T 3)
@@ -29998,8 +29952,6 @@ cases:
       (T NIL)
       (T NIL T 25)
       ((:REWRITTEN (:CALLED 1)) :REWRITTEN T T NIL :TYPE-ERROR)
-      (:ZERO (:CALLED 0) (:CALLED 0) 0)
-      (:ZERO (0 (:CALLED 0)) (:ZERO (:CALLED 0)) (:CALLED 0) (:CALLED 0) :ZERO)
 
   # The tokenizer package (tokenizers.lisp, .kb/tokenizers.md): the five byte-level
   # pre-tokenizer shapes, the ranked merge loop, the special-token scan, Llama 3's

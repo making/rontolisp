@@ -722,9 +722,7 @@ only "may I `apply` this name". Verified against SBCL 2.2.9.
 clauses and a yes refused `(iter ... (while test))`. **Rule: a name CL does not have must not claim
 a macro function.** Nor does a CL FUNCTION in `CL_MACROS` only because the expander rewrites it
 inline (`typep`, `format`, `error`, ... -- `inlineExpandedClFunctions()`), nor `declare`: iterate
-skipped clauses inside every `typep`. SBCL answers nil for all. `declare` heads no form (CLHS 3.3), so
-`fboundp` answers nil for it too (`PackageRegistry.isFboundOperator`, all three folds and probes): of
-the 978 `cl` symbols it is the only one `fboundp` here and not in SBCL.
+skipped clauses inside every `typep`. SBCL answers nil for all.
 
 **`macroexpand-1` expands exactly what `macro-function` claims** (`macroexpand1` gates on
 `isMacroName`). A natively-run CL macro expands through `LispMacroExpander.expandNativeMacro`: the

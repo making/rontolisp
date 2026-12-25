@@ -8,9 +8,7 @@
 
 コンパイラマクロはヒントであり、Common Lisp は処理系が無視することを認めています。rontolisp は次の 3 つの場合にこれを利用し、いずれも黙って無視します: 本体がシグナルした場合 (呼び出しはそのまま)、`name` が標準の演算子である場合 (登録しません — 共通の展開器がコンパイラマクロより先に低位化するため)、ラムダリストがマクロ機構で束縛できない形の場合。
 
-本体の先頭でその関数を `notinline` と宣言した範囲の呼び出しは書き換えられません。また、[`compile`](../functions/compile.md) が作った関数は呼び出し時にコンパイラマクロを実行しません。中の呼び出しは `compile` が展開済みです。
-
-制限: `declaim` による `notinline` と、トップレベルの `locally` による宣言は書き換えを止めません。書き換えは 1 つの呼び出し箇所につき最大 1 回です。展開時に本体が出力した内容は抑止されるため、バックエンド間で出力は同一に保たれます。
+制限: `notinline` は未実装のため、`notinline` 宣言された呼び出しも書き換えられます。書き換えは 1 つの呼び出し箇所につき最大 1 回です。展開時に本体が出力した内容は抑止されるため、バックエンド間で出力は同一に保たれます。
 
 ```lisp
 (defun myinc (x) (+ x 1))
@@ -22,11 +20,4 @@
 (defun mydec (x) (- x 1))
 (define-compiler-macro mydec (&whole form x) (declare (ignore x)) form) ; 辞退する
 (mydec 10) ; => 9
-```
-
-```lisp
-(defun half (x) (/ x 2))
-(define-compiler-macro half (&whole form x) (if (eql x 0) :folded form))
-(list (half 0)
-      (let () (declare (notinline half)) (half 0))) ; => (:FOLDED 0)
 ```

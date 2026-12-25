@@ -164,7 +164,7 @@ final class BodyCompiler {
 	private @Nullable CompiledBody body(LispLambda lambda, @Nullable Layout enclosing, int rewriteEpoch) {
 		int specialEpoch = this.ev.specialEpoch();
 		List<LispVal> forms = lambda.body();
-		Set<String> declared = SpecialDeclarations.inScope(forms, true);
+		Set<String> declared = SpecialDeclarations.leading(forms, true);
 		List<LispSymbol> bound = new ArrayList<>(lambda.params());
 		if (lambda.rest() != null) {
 			bound.add(lambda.rest());
@@ -560,7 +560,7 @@ final class BodyCompiler {
 		if (!(bindings instanceof LispNil) && !(bindings instanceof LispCons)) {
 			return pending(cons, scope, here);
 		}
-		Set<String> declared = SpecialDeclarations.inScope(bindingsCell.cdr(), false);
+		Set<String> declared = SpecialDeclarations.leading(bindingsCell.cdr(), false);
 		List<LispSymbol> bound = new ArrayList<>();
 		List<LispVal> inits = new ArrayList<>();
 		for (LispVal entry = bindings; entry instanceof LispCons cell; entry = cell.cdr()) {
@@ -622,7 +622,7 @@ final class BodyCompiler {
 		if (!(bindings instanceof LispNil) && !(bindings instanceof LispCons)) {
 			return pending(cons, scope, here);
 		}
-		Set<String> declared = SpecialDeclarations.inScope(bindingsCell.cdr(), false);
+		Set<String> declared = SpecialDeclarations.leading(bindingsCell.cdr(), false);
 		List<String> names = new ArrayList<>();
 		List<LispVal> inits = new ArrayList<>();
 		for (LispVal entry = bindings; entry instanceof LispCons cell; entry = cell.cdr()) {

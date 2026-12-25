@@ -1504,8 +1504,10 @@ Here: `rontolisp::closed-stream-error` (a `stream-error`, `stream-error-stream` 
 - **Limits**. A sequence operator refuses only the direction, so a string buffer on a binary file moves
   characters on wasm where the JVM's writer and SBCL refuse it. On `:element-type :default` wasm moves
   bytes (as SBCL); the interpreter and the JVM refuse. A closed component under `make-two-way-stream` /
-  `make-broadcast-stream`: writes and reads refuse, `listen`, `unread-char`, `force-output` of the
-  composite answer; SBCL's constructors refuse first. `listen` of a file on wasm keeps its
+  `make-broadcast-stream`: writes, reads and `listen` refuse, `unread-char` and `force-output` of the
+  composite answer; SBCL's constructors refuse first. `close` of a two-way, echo, concatenated or
+  broadcast stream answers `t` and closes nothing: it stays open, where SBCL's refuses every operator
+  but the accessors and leaves the components open. `listen` of a file on wasm keeps its
   `simple-error` (`doc/en/reference/functions/listen.md`). `file-position`, `file-length`,
   `stream-element-type` of a closed stream answer (SBCL refuses; `.kb/read-load-streams.md`).
   `(listen string-output-stream)`, `read-char-no-hang`, `unread-char` of an output stream: SBCL's string

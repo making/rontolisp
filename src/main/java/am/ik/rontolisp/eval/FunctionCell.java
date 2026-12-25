@@ -89,7 +89,7 @@ final class FunctionCell {
 	 */
 	void set(@Nullable LispVal value) {
 		this.binding = value == null ? UNBOUND : new Binding(value, slotRead(value),
-				value instanceof LispLambda lambda ? SpecialDeclarations.inScope(lambda.body(), true) : Set.of());
+				value instanceof LispLambda lambda ? SpecialDeclarations.leading(lambda.body(), true) : Set.of());
 	}
 
 	/**
