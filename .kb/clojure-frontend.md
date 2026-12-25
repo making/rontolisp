@@ -2874,7 +2874,12 @@ real `Class` objects, so a class value of another shape would be unequal to them
   `ClojureMacroLowering.handOver` gives the macro evaluator each datum's lowered definitions
   once it lowered, a var's root as a LAZY root (`LispEvaluator.defineLazyGlobal`: its value
   runs only when an expansion reads the var), since an eager `(defonce server (run-server
-  ...))` above a macro call would start at every compile. A form that fails is dropped. The
+  ...))` above a macro call would start at every compile. A `defun` -- the program's, and every
+  one of the run-time library's -- runs when an expansion looks its function up
+  (`LispEvaluator.defineLazyFunction`, `Environment`'s pending functions; a redefinition unbinds
+  the name, so the newest counts): an expansion calls few of the thousands. Measured 2026-12-25
+  (medians of seven runs in turn): a three-line program with a macro 4.8 -> 4.2 s of the main
+  thread's CPU, 22.7 -> 20.6 s of the process's. A form that fails is dropped. The
   evaluator holds every per-program runtime from its start, since a helper may use one before
   the lowering met a use. Its protocol walk grows with each class a program extends a protocol
   to, so a body dispatching on a seq takes the `ISeq` row, not `Object`'s; a pass whose
@@ -3400,12 +3405,21 @@ function replacement.
   reflecting on every miss, uncached: only a dotted name of a `java:` program pays it.
   `descendants` of a class keyword is a `C%E-NEW` exception, so the walk carries the refusal and
   the exception runtime only where `descendants` is read (or in a session).
+  Size, measured 2026-12-25 (wasm P1, raw / `gzip -9`) against rows of class keywords scanned in
+  order, which held fewer classes: `(println (isa? :a :b))` 67,326 / 23,326 -> 61,580 / 21,047 B,
+  nine programs asking the class of a var, a delay, an exception ... -0.7 to -5.6 KB of 70-224 KB;
+  40 programs of clojure-spec -35,116 / -13,349 B in all (JVM classes -34,786), 11 smaller and six
+  larger by 17-309 B: a program naming one class with few rows, where filling the table costs more
+  than the scan did.
 - **Host classes**. `class` of a host non-throwable (interpreter, JVM) is its host class OBJECT.
   A program using a hierarchy and naming a `java:` operator (a session cumulatively) sets
   `hostClassWalk`, which swaps the walk's arms for `clojure.lisp`'s "Host classes". A class object
-  stands under three keys: itself, its name's keyword, and the kind keyword of its simple name
-  (`java.util.List` spells `:list`, so `ArrayList` reaches it -- and `IPersistentList`, also
-  `:list`: the documented deviation). A non-chained spelling (`java.util.AbstractList`) is a class
+  stands under three keys (`%clojure-host-class-keys`): itself, its name's keyword, and the kind
+  keyword its values answer (`java.util.regex.Pattern` is `:pattern`, which no row names among
+  its bases, so a method keyed by the object is reached from the tag through it), else the one of
+  its simple name (`java.util.List` spells `:list`, so `ArrayList` reaches it -- and
+  `IPersistentList`, also `:list`: the documented deviation; pin: `ClojureSpecE2eTest`'s
+  `type-of-a-pattern-is-the-pattern-class`). A non-chained spelling (`java.util.AbstractList`) is a class
   object, in a dispatch value too: the exact lookup hits it (`equal` is identity on two class
   objects), the miss search walks its supers, so `AbstractList` beats `java.util.List` for an
   `ArrayList`. Its `defmethod` makes the program a `java:` program (wasm: a call-time
