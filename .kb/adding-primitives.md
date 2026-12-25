@@ -52,7 +52,7 @@ fail silently at the call site.
    only when it reads its arguments and the heap and nothing of its host and answers on the
    interpreter what a `--no-wasi` module answers. Left out, a start-up that calls it is run by
    its module, not where it is compiled (`.kb/startup-image.md`, "The run") -- larger, never
-   wrong. An internal one (`%..`) that is not `SAME`'s goes into
+   wrong. An internal one (`%..`) or one `java.lisp` names that is not `SAME`'s goes into
    `src/test/resources/startup-barred-builtins.txt`: `StartupImageTest` asks for one of the two.
    What it answers goes into `StartupFold`'s `BOOLEAN_RESULTS` or `DATA_RESULTS`: an operator the
    fold does not know hands out its arguments.

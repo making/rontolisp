@@ -49,7 +49,7 @@ public final class LocalTime implements Temporal, TemporalAdjuster, Comparable<L
     }
 
     public static LocalTime now() {
-        return now(Clock.systemDefaultZone());
+        return now(Clock.now0());
     }
 
     public static LocalTime now(ZoneId zone) {

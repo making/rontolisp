@@ -448,9 +448,16 @@ another season is then read at today's offset. A `.wasm` learns the host's offse
 [`decode-universal-time`](../guides/clock-and-random.md) does, and answers UTC where it
 cannot.
 
+A module compiled `--no-wasi` has no host that could name a zone: it reads no environment
+and no file, and no glue hands it one. Its default zone is `GMT`, as a JDK's is where the
+host names none. `ZoneId.systemDefault()`, `TimeZone.getDefault()` and the zone a `Date`
+writes are all `GMT`, and the program holds no region for them. A program that wants another
+zone sets it in its source, which holds that region alone:
+`TimeZone.setDefault(TimeZone.getTimeZone("Asia/Tokyo"))`.
+
 **A `java.util.Date` names its zone by the offset.** `toString` writes `UTC` where the host
-is at UTC and `GMT+09:00` elsewhere, where a JDK writes the zone's abbreviation (`JST`,
-`EST`). Before a region's first rule the offset is the host's local mean time
+is at UTC (`GMT` in a `--no-wasi` module) and `GMT+09:00` elsewhere, where a JDK writes the
+zone's abbreviation (`JST`, `EST`). Before a region's first rule the offset is the host's local mean time
 (`GMT-04:56` in New York before 1883), where a JDK reads the region's first standard
 offset. The members deprecated since JDK 1.1 (`getYear`, `getHours`) are refused by
 name.
@@ -1546,7 +1553,9 @@ a JDK reads it on Linux: `TZ` less a leading colon, else the zone file the link
 POSIX string (`JST-9`, `EST5EDT,M3.2.0,M11.1.0`) the custom id of its offset, any other name
 `GMT`. The host names its zone where the program runs, so such a program holds every region of
 the tz database, some 60 KB of a `.wasm` more than one region. A `.wasm` reads `TZ` where its
-host passes it and the link where `/etc` is granted; else its zone is `GMT`. The
+host passes it and the link where `/etc` is granted; else its zone is `GMT`. A module
+compiled `--no-wasi` can read neither, so its zone is always `GMT` and it holds no region for
+it. The
 `user.timezone` property is not read (a program sets no system property). Differs: a `TZ` that
 is a file's path, or that starts with `posix/`, is `GMT` (a JDK reads the file's offset now, or
 the region after the prefix). `TimeZone.setDefault` sets the zone everything that takes the
