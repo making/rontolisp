@@ -84,7 +84,9 @@ outweigh the generic test and step there (the static shape cost `zlib` and the p
 examples 31-36 B).
 
 - **Known range** (`WasmIntFusionCompiler.knownRange`: an exact or counted local, a declared
-  range, a `the`, interval arithmetic over those): one body, the limit unboxed once
+  range, a `the`, interval arithmetic over those, a `length` -- `[0, 2^30 - 1]`, at the speed levels, 2026-12-25:
+  `(dotimes (i (length v)) ..)` and `loop`'s `below (length v)` were compiled twice, or left
+  dual past the cap; a function of one such loop 4,429 -> 3,691 B): one body, the limit unboxed once
   (`compileKnownRaw`, which traps on a false declaration as every trusted unbox does), the
   counter over `[0, max(0, hi)]` -- wider than i31 when the range is (its reads box by range,
   `RawLocal.counted` takes any range).

@@ -1005,7 +1005,8 @@ final class WasmIntFusionCompiler {
 	 * and the declared variables', met with what a declaration or a {@code the} says of
 	 * it ({@link #trustedRange}). A false declaration is the one way to answer outside
 	 * it, and what takes the range on trust then traps
-	 * ({@code .kb/declarations-type-checks.md}).
+	 * ({@code .kb/declarations-type-checks.md}). A {@code length} is in the range every
+	 * length has ({@link #answersLength}): a loop counted to one has its one body.
 	 * @param expr the form
 	 * @param ctx the compile context, whose locals and declarations are the ones in scope
 	 * @return the range, or null
@@ -1018,7 +1019,8 @@ final class WasmIntFusionCompiler {
 			}
 			return ctx.declaredIntegers.get(name);
 		}, true);
-		return meet(shape, trustedRange(expr, ctx));
+		Range known = meet(shape, trustedRange(expr, ctx));
+		return answersLength(expr, ctx) ? meet(known, LENGTHS) : known;
 	}
 
 	/**
@@ -1568,9 +1570,61 @@ final class WasmIntFusionCompiler {
 		}
 	}
 
-	/** An expression leaf over the form, taken in the range a declaration gives it. */
+	/**
+	 * An expression leaf over the form, taken in the range a declaration gives it, and a
+	 * {@code length} in the range every length has ({@link #answersLength}).
+	 */
 	private static ExprLeaf exprLeaf(LispVal expr, WasmLispCompiler.Ctx ctx) {
-		return new ExprLeaf(expr, trustedRange(expr, ctx));
+		Range trusted = trustedRange(expr, ctx);
+		return new ExprLeaf(expr, answersLength(expr, ctx) ? meet(trusted, LENGTHS) : trusted);
+	}
+
+	/** What a {@code length} answers: an i31 that is not negative. */
+	private static final Range LENGTHS = new Range(0, WasmBignumRuntimeBuilder.I31_MAX);
+
+	/**
+	 * Whether a form is a {@code length}, under any number of {@code the}: its value is
+	 * an i31 whatever it measures ({@link WasmEmitHelper#tryEmitDirectComparison}), so it
+	 * unboxes by the cast alone, with no arm for a boxed integer and nothing to bail on
+	 * ({@link #emitTrustedUnboxOf}). Never so at {@code --optimize=size}: there a length
+	 * is the operand of the calls every other integer is, whose runs the outliner shares.
+	 */
+	static boolean answersLength(LispVal expr, WasmLispCompiler.Ctx ctx) {
+		if (ctx.optimize.prefersSizeOverSpeed()) {
+			return false;
+		}
+		while (expr instanceof LispCons cons && cons.car() instanceof LispSymbol head && cons.isProperList()) {
+			List<LispVal> parts = cons.toList();
+			if (LispNames.LENGTH.equals(head.name())) {
+				// a program's own definition of the name answers what it likes
+				return parts.size() == 2 && !ctx.userDefunNames.contains(LispNames.LENGTH);
+			}
+			if (!LispNames.THE.equals(head.name()) || parts.size() != 3) {
+				return false;
+			}
+			expr = parts.get(2);
+		}
+		return false;
+	}
+
+	/**
+	 * Unboxes the value of {@code expr} held in {@code slot}, an integer of
+	 * {@code range}: by {@link #emitTrustedUnbox}, and where the form is a {@code length}
+	 * by the i31 cast alone, trapping only on a range that leaves a length out, a false
+	 * declaration.
+	 */
+	private static void emitTrustedUnboxOf(LispVal expr, int slot, Range range, WasmLispCompiler.Ctx ctx) {
+		if (!answersLength(expr, ctx)) {
+			emitTrustedUnbox(slot, range, ctx);
+			return;
+		}
+		ctx.writer.write(Instruction.GET_LOCAL);
+		ctx.writer.writeUnsignedLeb128(slot);
+		WasmEmitHelper.castI31GetS(ctx);
+		ctx.writer.write(Instruction.I64_EXTEND_S_I32);
+		if (!within(LENGTHS, range)) {
+			emitRangeTrap(range, ctx);
+		}
 	}
 
 	/**
@@ -1643,7 +1697,7 @@ final class WasmIntFusionCompiler {
 		int slot = ctx.allocTemp();
 		ctx.writer.write(Instruction.SET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(slot);
-		emitTrustedUnbox(slot, range, ctx);
+		emitTrustedUnboxOf(expr, slot, range, ctx);
 	}
 
 	/**
@@ -1858,6 +1912,16 @@ final class WasmIntFusionCompiler {
 			}
 		}
 		WasmExprCompiler.compileExpr(expr, ctx);
+		if (!target.shadowed() && answersLength(expr, ctx)) {
+			// A length into a slot: an i31, checked against a declared range that
+			// leaves a length out.
+			WasmEmitHelper.castI31GetS(ctx);
+			ctx.writer.write(Instruction.I64_EXTEND_S_I32);
+			emitStoreCheck(LENGTHS, target, ctx);
+			ctx.writer.write(Instruction.SET_LOCAL);
+			ctx.writeI64LocalIndex(target.i64Slot());
+			return;
+		}
 		emitShadowStore(target, ctx);
 	}
 
@@ -3511,7 +3575,7 @@ final class WasmIntFusionCompiler {
 			// more than the two type tests it performs.
 			if (node instanceof ExprLeaf leaf && leaf.trusted != null) {
 				// A declared leaf: no bail, a trap on what contradicts the declaration.
-				emitTrustedUnbox(leaf.slot, leaf.trusted, ctx);
+				emitTrustedUnboxOf(leaf.expr, leaf.slot, leaf.trusted, ctx);
 				leaf.i64Slot = ctx.allocI64Temp();
 				ctx.writer.write(Instruction.SET_LOCAL);
 				ctx.writeI64LocalIndex(leaf.i64Slot);
