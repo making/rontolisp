@@ -7044,6 +7044,11 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	@Override
+	public boolean hostNamesZone() {
+		return this.classes.wit.boundary.hostNamesZone();
+	}
+
+	@Override
 	public boolean hostLogs() {
 		return this.classes.wit.boundary.hostLogs();
 	}

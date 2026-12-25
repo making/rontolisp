@@ -36,7 +36,7 @@ public final class Year implements Temporal, TemporalAdjuster, Comparable<Year>,
     }
 
     public static Year now() {
-        return now(Clock.systemDefaultZone());
+        return now(Clock.now0());
     }
 
     public static Year now(ZoneId zone) {

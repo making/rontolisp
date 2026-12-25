@@ -1772,18 +1772,18 @@ class StartupImageTest {
 		assertThat(StartupImage.sized(StartupImage.Level.ALL)).isFalse();
 		// a start-up registering something for the program's end has another entry form,
 		// and what it registered does not run while the program serves; one asking
-		// whether a file is there, for the working directory, or for the host's zone (a
-		// link of its files, which the zone a program holding a region asks), is answered
-		// what its module answers -- nothing is there, no directory, no link: UTC --
-		// whatever the machine compiling it has (the pom.xml of the directory this test
-		// runs in)
+		// whether a file is there or for the working directory is answered what its
+		// module answers -- nothing is there, no directory --, and its default zone is
+		// GMT, whatever the machine compiling it has (the pom.xml of the directory this
+		// test runs in)
 		CompileFrontendAccess.Program ending = closedReactor(dir, "Ending", HEAP.replace("class Heap", "class Ending")
 			.replace("identity = System.identityHashCode(KEYS[0]);",
 					"Runtime.getRuntime().addShutdownHook(new Thread(() -> System.out.println(\"ended\")));"
 							+ " identity = (new java.io.File(\"pom.xml\").exists() ? 1 : 2)"
 							+ " + (System.getProperty(\"user.dir\") == null ? 10 : 20)"
 							+ " + (java.time.ZoneId.systemDefault().equals(java.time.ZoneId.of(\"Europe/Paris\")) ? 200"
-							+ " : java.time.ZoneId.systemDefault().getId().equals(\"Z\") ? 100 : 300);"));
+							+ " : (java.time.ZoneId.systemDefault() + \" \" + new java.util.Date(0))"
+							+ ".equals(\"GMT Thu Jan 01 00:00:00 GMT 1970\") ? 100 : 300);"));
 		// CONFIG answers the files and the zone as the build's, whatever the machine has
 		StartupImage.Outcome hooked = StartupImage.apply(ending.forms(), ending.features(), StartupImage.Level.CONFIG,
 				null);

@@ -39,7 +39,7 @@ public final class OffsetTime implements Temporal, TemporalAdjuster, Comparable<
     }
 
     public static OffsetTime now() {
-        return now(Clock.systemDefaultZone());
+        return now(Clock.now0());
     }
 
     public static OffsetTime now(ZoneId zone) {
