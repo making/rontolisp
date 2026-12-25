@@ -18,10 +18,9 @@
 
 これは [`directory`](directory.md) がサブツリー全体を辿るときの pathspec であり、
 [`translate-pathname`](translate-pathname.md) が変換元に取るワイルドカードでもあります。
-`:host`、
-`:device`、`:version` は受け付けて捨てられ、それ以外のキーワードも同様です。
-パス名文字列にはそうした構成要素がなく、また移植性レイヤからの呼び出しがそのまま
-動くようにするためです。
+`:host`、`:device`、`:version` は受け付けますが、パス名文字列にはそうした構成要素が
+ないので捨てます。それ以外のキーワードや値のないキーワードは、`:allow-other-keys t` を
+渡さない限り `program-error` を通知します。
 
 `:case :common` は、指定された構成要素 (`:defaults` のものは対象外) を、
 [`pathname-name`](pathname-name.md) が同じキーで返す綴りとして読みます。英字がすべて大文字か

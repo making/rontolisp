@@ -15184,17 +15184,12 @@ cases:
         (print (read-line in))
         (close in))
       (print (block done (with-open-file (s "app.dat" (return-from done :left) :input) :opened)))
-      ;; A key open does not take is an error at run time, as a computed key and #'open see it.
-      (print (handler-case (apply #'open "app.dat" (list :direction :input :external-form 1)) (error () :error)))
-      (print (handler-case (open "app.dat" (car '(:external-form)) 1) (error () :error)))
     expected: |
       "onetwo"
       "onetwo!"
       (:NAME :KEY :VALUE)
       "onetwo!3"
       :LEFT
-      :ERROR
-      :ERROR
   - name: composite-stream-constructors
     # The composite-stream constructors are prelude Lisp over the Gray
     # protocol, so ONE definition serves every backend. Reading comes from the input
@@ -29312,6 +29307,37 @@ cases:
       (print (list (length (make-array 2 :bad t :allow-other-keys t))
                    (hash-table-count (make-hash-table :test 'eql :size 4 :rehash-size 2.0 :rehash-threshold 0.5))
                    (length (apply #'make-array 3 '(:initial-element 0)))))
+      ;; open, with-open-file and close: a pair the operator ignores is evaluated.
+      (defvar *ci-fk-open* #'open)
+      (defvar *ci-fk-close* #'close)
+      (defvar *ci-fk-n* 0)
+      (defun ci-fk-file ()
+        (open "ci-fk.txt" :direction :output :if-exists :supersede))
+      (print (ci-fk-report (lambda () (close (ci-fk-file) :junk 1))))
+      (print (ci-fk-report (lambda () (apply *ci-fk-close* (ci-fk-file) '(:abort)))))
+      (print (list (close (ci-fk-file) :junk (incf *ci-fk-n*) :allow-other-keys t)
+                   (close (ci-fk-file) :abort nil :abort (incf *ci-fk-n*))
+                   (funcall *ci-fk-close* (ci-fk-file) :abort t :abort nil)
+                   (eval '(close (ci-fk-file) :allow-other-keys t :junk 1))
+                   *ci-fk-n*))
+      (print (ci-fk-report (lambda () (open "ci-fk.txt" :junk 1))))
+      (print (ci-fk-report (lambda () (open 42 1 2))))
+      (print (ci-fk-report (lambda () (let ((key :junk)) (open "ci-fk.txt" key 1)))))
+      (print (ci-fk-report (lambda () (funcall *ci-fk-open* "ci-fk.txt" :if-exists))))
+      (print (ci-fk-report (lambda () (with-open-file (s "ci-fk.txt" :direction :input :junk 1) s))))
+      (print (ci-fk-report (lambda () (with-open-file (s "ci-fk.txt" :direction) s))))
+      (print (list (close (open "ci-fk.txt" :junk (incf *ci-fk-n*) :allow-other-keys t))
+                   (close (let ((key :junk)) (open "ci-fk.txt" :allow-other-keys t key 1)))
+                   (close (apply *ci-fk-open* "ci-fk.txt" '(:allow-other-keys t :junk 1)))
+                   (with-open-file (s "ci-fk.txt" :allow-other-keys t :junk (incf *ci-fk-n*)) (streamp s))
+                   *ci-fk-n*))
+      ;; make-package and make-pathname report as any function with &key does.
+      (print (ci-fk-report (lambda () (make-package 42 :junk 1))))
+      (print (ci-fk-report (lambda () (apply #'make-package "CI-FK" '(:use)))))
+      (print (package-name (make-package "CI-FK" :junk 1 :allow-other-keys t)))
+      (print (ci-fk-report (lambda () (make-pathname :name "a" :junk 1))))
+      (print (ci-fk-report (lambda () (apply #'make-pathname '(:name)))))
+      (print (namestring (make-pathname :name "a" :junk 1 :allow-other-keys t)))
     expected: |
       "MEMBER expects keyword arguments :TEST/:TEST-NOT/:KEY, got: :BAD"
       "MEMBER expects keyword arguments :TEST/:TEST-NOT/:KEY, got: 1"
@@ -29329,6 +29355,22 @@ cases:
       "MAKE-HASH-TABLE expects keyword arguments :TEST/:SIZE/:REHASH-SIZE/:REHASH-THRESHOLD, got: :WEAKNESS"
       "MAKE-HASH-TABLE expects keyword arguments :TEST/:SIZE/:REHASH-SIZE/:REHASH-THRESHOLD, got: :SYNCHRONIZED"
       (2 0 3)
+      "CLOSE expects keyword arguments :ABORT, got: :JUNK"
+      "CLOSE expects a value after :ABORT"
+      (T T T T 2)
+      "OPEN expects keyword arguments :DIRECTION/:ELEMENT-TYPE/:IF-EXISTS/:IF-DOES-NOT-EXIST/:EXTERNAL-FORMAT, got: :JUNK"
+      "OPEN expects keyword arguments :DIRECTION/:ELEMENT-TYPE/:IF-EXISTS/:IF-DOES-NOT-EXIST/:EXTERNAL-FORMAT, got: 1"
+      "OPEN expects keyword arguments :DIRECTION/:ELEMENT-TYPE/:IF-EXISTS/:IF-DOES-NOT-EXIST/:EXTERNAL-FORMAT, got: :JUNK"
+      "OPEN expects a value after :IF-EXISTS"
+      "OPEN expects keyword arguments :DIRECTION/:ELEMENT-TYPE/:IF-EXISTS/:IF-DOES-NOT-EXIST/:EXTERNAL-FORMAT, got: :JUNK"
+      "OPEN expects a value after :DIRECTION"
+      (T T T T 4)
+      "Unknown keyword argument: :JUNK"
+      "Odd number of keyword arguments: :USE"
+      "CI-FK"
+      "Unknown keyword argument: :JUNK"
+      "Odd number of keyword arguments: :NAME"
+      "a"
 
   # A wrong argument COUNT through a function VALUE is a catchable program-error on every
   # backend, spelled by ClosRegistry.arityMessage (.kb/error-handling.md). The compiled

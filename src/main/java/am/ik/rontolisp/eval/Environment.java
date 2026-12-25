@@ -7420,6 +7420,10 @@ public final class Environment implements Scope {
 		}));
 		env.defineFunction(LispNames.OPEN, new LispFunction(LispNames.OPEN, args -> {
 			requireMinArgCount(LispNames.OPEN, args, 1);
+			boolean keywordForm = !OpenModes.isPositional(args);
+			if (keywordForm) {
+				requireBuiltinKeywords(LispNames.OPEN, args, 1);
+			}
 			String openPath = PathnameOps.designatorNamestring(args.get(0));
 			if (openPath == null) {
 				throw OperandTypeException.notAPathname(args.get(0));
@@ -7437,18 +7441,12 @@ public final class Environment implements Scope {
 			// The POSITIONAL shape is the internal one the expansions produce -- its
 			// :append pseudo-direction has already absorbed the option pair -- so the
 			// guard applies to the keyword shape only.
-			boolean keywordForm = args.size() > 2 && args.get(1) instanceof LispSymbol first
-					&& first.name().startsWith(":") && OpenModes.directionMode(first.name()) < 0;
 			if (keywordForm) {
 				LispVal direction = new LispSymbol(LispNames.INPUT_KEYWORD);
 				LispVal elementType = null;
 				Set<String> seen = new HashSet<>();
 				for (int i = 1; i < args.size(); i += 2) {
-					if (i + 1 >= args.size() || !(args.get(i) instanceof LispSymbol key)
-							|| !key.name().startsWith(":")) {
-						throw new LispEvalException(LispNames.OPEN + " expects :option value pairs");
-					}
-					if (!seen.add(key.name())) {
+					if (!(args.get(i) instanceof LispSymbol key) || !seen.add(key.name())) {
 						// The first of a repeated option counts.
 						continue;
 					}
@@ -7464,7 +7462,9 @@ public final class Environment implements Scope {
 										LispNames.OPEN + ": " + key.name() + " supports only the native default value");
 							}
 						}
-						default -> throw new LispEvalException(LispNames.OPEN + ": unsupported option " + key.name());
+						default -> {
+							// :allow-other-keys, or a keyword it admits.
+						}
 					}
 				}
 				if (direction instanceof LispSymbol dirSym && LispNames.PROBE_KEYWORD.equals(dirSym.name())) {
@@ -7712,17 +7712,9 @@ public final class Environment implements Scope {
 			return env.globals.files.renameFile(from.value(), to.value()) ? LispTrue.INSTANCE : LispNil.INSTANCE;
 		}));
 		env.defineFunction(LispNames.CLOSE, new LispFunction(LispNames.CLOSE, args -> {
-			// (close stream) or (close stream :abort expr) -- every rontolisp close is
-			// effectively aborting (no buffered data survives it), so :abort is
-			// accepted and ignored. A wrong count reports by the call shape, as a
-			// direct call does; a wrong keyword in the pair's place, as one argument.
-			if (!(args.size() == 1 || (args.size() == 3 && args.get(1) instanceof LispSymbol kw
-					&& LispNames.ABORT_KEYWORD.equals(kw.name())))) {
-				String message = am.ik.rontolisp.compiler.BuiltinCallArity.wrongCountMessage(LispNames.CLOSE,
-						args.size());
-				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
-						message != null ? message : ClosRegistry.arityMessage(LispNames.CLOSE, 1, false, args.size()));
-			}
+			// :abort is accepted and ignored: the file keeps what was written to it.
+			requireMinArgCount(LispNames.CLOSE, args, 1);
+			requireBuiltinKeywords(LispNames.CLOSE, args, 1);
 			if (isSynonymStream(args.get(0))) {
 				// Closing a synonym stream closes the SYNONYM, not the stream it
 				// forwards to -- which is nothing to do (CLHS 21.1.3).

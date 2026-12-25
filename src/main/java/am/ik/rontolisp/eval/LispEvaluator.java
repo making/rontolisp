@@ -3475,13 +3475,13 @@ public final class LispEvaluator {
 		// (CLHS 21.1.3), which the built-in already answers t for -- and the helper's
 		// instance arm answers the same. An OPEN stream is an instance too and is the one
 		// kind that must NOT take the Gray arm -- it is what close really has work to do
-		// for -- so it goes to the built-in by tag. The :abort tail is accepted and
+		// for -- so it goes to the built-in by tag. The keyword tail is judged and
 		// ignored, like the built-in's.
 		LispVal baseClose = this.globalEnv.lookupFunction(LispNames.CLOSE);
 		this.globalEnv.defineFunction(LispNames.CLOSE, new LispFunction(LispNames.CLOSE, args -> {
-			boolean closeable = args.size() == 1 || (args.size() == 3 && args.get(1) instanceof LispSymbol kw
-					&& LispNames.ABORT_KEYWORD.equals(kw.name()));
-			if (closeable && dispatchesToGray(args.get(0)) && this.closRegistry.findGeneric(LispNames.CLOSE) == null) {
+			if (!args.isEmpty() && dispatchesToGray(args.get(0))
+					&& this.closRegistry.findGeneric(LispNames.CLOSE) == null) {
+				Environment.requireBuiltinKeywords(LispNames.CLOSE, args, 1);
 				return applyGrayDispatch(GRAY_CLOSE_DISPATCH, List.of(args.get(0)));
 			}
 			return apply(baseClose, args, this.globalEnv);
@@ -4395,30 +4395,15 @@ public final class LispEvaluator {
 				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
 						LispNames.MAKE_PACKAGE + " expects a package name");
 			}
+			// The check of the prelude defun's &key prologue, which reports there.
+			apply(resolveFunction(LispNames.LL_CHECK_KEYS),
+					List.of(consListOf(args.subList(1, args.size())), consListOf(List
+						.of(new LispSymbol(LispNames.USE_KEYWORD), new LispSymbol(LispNames.NICKNAMES_KEYWORD)))),
+					this.globalEnv);
 			String name = newPackageName(args.get(0));
-			LispVal used = LispNil.INSTANCE;
-			List<String> nicknames = new ArrayList<>();
-			Set<String> seen = new HashSet<>();
-			for (int i = 1; i < args.size(); i += 2) {
-				if (i + 1 >= args.size() || !(args.get(i) instanceof LispSymbol key) || !key.isKeyword()) {
-					throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
-							LispNames.MAKE_PACKAGE + " expects :use / :nicknames keyword arguments");
-				}
-				boolean uses = LispNames.USE_KEYWORD.equals(key.name());
-				if (!uses && !LispNames.NICKNAMES_KEYWORD.equals(key.name())) {
-					throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
-							LispNames.MAKE_PACKAGE + " does not accept " + key.name());
-				}
-				// The first of a repeated keyword counts.
-				if (seen.add(key.name())) {
-					if (uses) {
-						used = args.get(i + 1);
-					}
-					else {
-						nicknames.addAll(newPackageNames(args.get(i + 1)));
-					}
-				}
-			}
+			LispVal used = keywordArg(args, 1, LispNames.USE_KEYWORD, LispNil.INSTANCE);
+			List<String> nicknames = newPackageNames(
+					keywordArg(args, 1, LispNames.NICKNAMES_KEYWORD, LispNil.INSTANCE));
 			// A package that has the name already is the failure reported first.
 			List<String> use = this.packageResolver.findGlobalPackageName(name) != null ? List.of()
 					: existingPackages(LispNames.MAKE_PACKAGE, used);

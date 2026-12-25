@@ -157,7 +157,8 @@ operands, `proclaim`'s declaration. `macro/IgnoredArgument` takes the form out o
   `boundsInCallOrder`. A keyword of its own an operator does not read is an `UNREAD_KEYWORDS` entry.
 - The form moves behind the nearest computed argument before it (`prog1`), else in front of the call
   (`progn`), so the literal a lowering folds -- a dimension, a type, `#'<` -- stays where it is. A call
-  whose ignored values are constants stays as written; a quiet variable (`isQuietVariable`) is left out.
+  whose ignored values are constants stays as written -- but for `open` and `close`, whose lowerings
+  take no such pair (`TAKES_READ_PAIRS_ONLY`); a quiet variable (`isQuietVariable`) is left out.
 - **Only a quoted `:element-type`, or `t`, is a type** (`isRuntimeElementType`): `(nth 1 types)`,
   `(unsigned-byte 8)` and a variable named `character` are forms, as on the interpreter and SBCL.
 - **`proclaim` is a function: a walk may skip a `declaim`, never `proclaim`'s argument** (a quoted one
