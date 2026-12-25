@@ -28655,6 +28655,8 @@ cases:
       (print (ci-wt (lambda () (funcall #'adjust-array *ci-wt-five* 3))))
       (print (ci-wt (lambda () (write-string *ci-wt-five*))))
       (print (ci-wt (lambda () (symbol-name "ci"))))
+      (defun %ci-wt-name (x) (symbol-name x))
+      (print (ci-wt (lambda () (%ci-wt-name *ci-wt-five*))))
       (print (ci-wt (lambda () (funcall #'intern *ci-wt-five*))))
       (print (ci-wt (lambda () (get *ci-wt-five* 'ci-wt-indicator))))
       (print (ci-wt (lambda () (symbol-function *ci-wt-five*))))
@@ -28693,6 +28695,7 @@ cases:
       ("ADJUST-ARRAY: The value 5 is not of type ARRAY" 5 ARRAY)
       ("WRITE-STRING: The value 5 is not of type STRING" 5 STRING)
       ("SYMBOL-NAME: The value \"ci\" is not of type SYMBOL" "ci" SYMBOL)
+      ("SYMBOL-NAME: The value 5 is not of type SYMBOL" 5 SYMBOL)
       ("INTERN: The value 5 is not of type STRING" 5 STRING)
       ("GET: The value 5 is not of type SYMBOL" 5 SYMBOL)
       ("SYMBOL-FUNCTION: The value 5 is not of type SYMBOL" 5 SYMBOL)
@@ -42584,6 +42587,7 @@ cases:
     sbcl: 'implementation-dependent: #<...> stream printing in the stream-error report. deviation: read-sequence/write-sequence take a nil stream (reference/functions/streamp.md)'
     source: |
       (defvar *csr-target* nil)
+      (defun %csr-princ (s) (princ 1 s))
       (defun csr-rows (s)
         (list (lambda () (write-string "x" s)) (lambda () (write-line "x" s)) (lambda () (write-char #\x s))
               (lambda () (write-sequence "x" s)) (lambda () (write-byte 1 s)) (lambda () (princ 1 s))
@@ -42593,7 +42597,16 @@ cases:
               (lambda () (read-line s)) (lambda () (read-byte s)) (lambda () (read-sequence (make-string 1) s))
               (lambda () (peek-char nil s)) (lambda () (unread-char #\a s)) (lambda () (listen s))
               (lambda () (read s)) (lambda () (clear-input s)) (lambda () (funcall #'write-string "x" s))
-              (lambda () (apply #'read-char (list s)))))
+              (lambda () (apply #'read-char (list s))) (lambda () (%csr-princ s))
+              (lambda () (funcall (compile nil '(lambda (s) (princ 1 s))) s))))
+      ;; The variable of a with-output-to-string, closed by its body or by what that calls.
+      (defvar *csr-string* nil)
+      (defun csr-close (s) (close s))
+      (defun csr-close-string () (close *csr-string*))
+      (defun csr-string-rows ()
+        (list (lambda () (with-output-to-string (s) (close s) (princ 1 s)))
+              (lambda () (with-output-to-string (s) (csr-close s) (format s "x")))
+              (lambda () (with-output-to-string (*csr-string*) (csr-close-string) (terpri *csr-string*)))))
       ;; A closed stream the variable holds: N is a nil and D a t only the run time knows.
       (defun csr-variable-rows (s n d)
         (append
@@ -42623,7 +42636,7 @@ cases:
                      (stream-error (c) (list :stream-error (typep c 'error) (streamp (stream-error-stream c))
                                              (format nil "~a" c)))
                      (error () :other)))
-                 (append (csr-rows s) (csr-variable-rows s nil t)))
+                 (append (csr-rows s) (csr-variable-rows s nil t) (csr-string-rows)))
          :test #'equal))
       (with-open-file (o "csr.txt" :direction :output :if-exists :supersede) (write-line "abc" o))
       (let ((kept nil))
@@ -42705,7 +42718,9 @@ cases:
         (print (wds-answers (list (lambda () (write-char #\a s)) (lambda () (write-string "a" s))
                                   (lambda () (format s "a"))))))
       (print (wds-answers (list (lambda () (write-byte 1 (make-string-output-stream)))
-                                (lambda () (read-byte (make-string-input-stream "abc"))))))
+                                (lambda () (read-byte (make-string-input-stream "abc")))
+                                (lambda () (with-output-to-string (s) (write-byte 1 s)))
+                                (lambda () (with-output-to-string (s) (read-char s))))))
       ;; What the report says, naming the operator as a stream that is no stream does.
       (with-open-file (s "wds.txt") (print (wds-report (lambda () (write-string "x" s)))))
       (print (wds-report (lambda () (read-char (make-string-output-stream)))))
@@ -43645,10 +43660,25 @@ standalone:
       ;; An open one takes and gives what they write and read.
       (print (with-output-to-string (*standard-output*) (mapc #'funcall (css-out nil))))
       (print (with-input-from-string (*standard-input* (format nil "abc~%de~%")) (mapcar #'funcall (css-in nil))))
+      ;; The variable of a with-output-to-string: closed by its body or by what that calls,
+      ;; bound to no stream, and open all along.
+      (defvar *css-string* nil)
+      (defun css-close-string () (close *css-string*))
+      (print (mapcar #'css-answer
+                     (list (lambda () (with-output-to-string (s) (close s) (princ 1 s)))
+                           (lambda () (with-output-to-string (s) (css-closed s) (format s "x")))
+                           (lambda () (with-output-to-string (*css-string*) (css-close-string) (terpri *css-string*)))
+                           (lambda () (with-output-to-string (s) (dolist (s (list 3)) (princ 1 s)))))))
+      (print (with-output-to-string (s)
+               (princ 1 s)
+               (dolist (x '(2 3)) (format s "~a" x) (write-char #\, s))
+               (princ (with-output-to-string (inner) (princ 4 s) (prin1 "5" inner)) s)))
     stdout: |
       ("#<STREAM> is closed")
       "1a#<>b2cde"
       (#\a "bc" T #\d "e" NIL)
+      ("#<STREAM> is closed" "#<STREAM> is closed" "#<STREAM> is closed" :OTHER)
+      "12,3,4\"5\""
   - name: format-to-a-string-with-a-fill-pointer
     source: |
       ;; Standalone: no Gray dispatch here, and the corpus has one.

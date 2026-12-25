@@ -24850,7 +24850,7 @@ final class JavaLowering implements JavaEmitter.Context {
 								call("setq", LAMBDAS_BY_TAG,
 										runtimeCall("places-by-tag", string(numbersText(places)), named, NIL)))),
 								List.of(call("if", call("integerp", PLACE),
-										call("setf", call("gethash", call("symbol-name", tag), LAMBDAS_BY_TAG),
+										runtimeCall("hold-class-of-tag", tag, LAMBDAS_BY_TAG,
 												list(LAMBDAS_OF, list(CLASS_OBJECT, PLACE), NIL)),
 										call("or", PLACE, armed))))));
 		}

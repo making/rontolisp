@@ -609,6 +609,10 @@ Caused by: " (%substring line 27 (length line)))
 (defun rontolisp::%java-class-of-tag (tag table)
   (if tag (values (gethash (symbol-name tag) table)) nil))
 
+;; CLASS, the answer for TAG among TABLE's from now on.
+(defun rontolisp::%java-hold-class-of-tag (tag table class)
+  (setf (gethash (symbol-name tag) table) class))
+
 ;; getClass() read as a value of what no class object stands for: a lambda.
 (defun rontolisp::%java-no-class (x)
   (if (null x)

@@ -22497,36 +22497,40 @@ public final class LispMacroExpander {
 		LispVal handle = callOf(handleP, x);
 		LispVal raw = makeIf(callOf(LispNames.INTEGERP, x), integers ? handle : LispNil.INSTANCE,
 				integers ? LispNil.INSTANCE : handle);
-		return checkStreamDefinition(listToCons(List.of(x, op, designator)), notAStreamCheck(raw));
+		LispVal passes = makeIf(callOf(LispNames.STREAMP, x), LispTrue.INSTANCE,
+				makeIf(callOf(LispNames.NULL, x), designator, raw));
+		return checkStreamDefinition(listToCons(List.of(x, op, designator)), makeIf(passes, x, notAStream()));
 	}
 
 	/**
 	 * {@link #checkStreamRuntimeWrapper(String, boolean)} in a program whose streams are
-	 * all values: a site also passes what its operator needs of the stream
-	 * ({@link LispLayout.Abilities}, nil asking nothing), and a stream value that is
-	 * closed or cannot do it is refused. Those arms cost this one body, and a program
-	 * that can build no stream value keeps the shape above
-	 * ({@code .kb/error-handling.md}, "A closed stream and a stream of the wrong
-	 * direction").
+	 * all values: a site passes what its operator needs of the stream
+	 * ({@link LispLayout.Abilities}), and a stream value that is closed or cannot do it
+	 * is refused. Those arms cost this one body, and a program that can build no stream
+	 * value keeps the shape above ({@code .kb/error-handling.md}, "A closed stream and a
+	 * stream of the wrong direction"). An operator that needs something is one nil
+	 * designates a stream to; a check that asks nothing calls
+	 * {@link #checkAnyStreamRuntimeWrapper} instead, so {@code needs} is a number at
+	 * every site.
 	 *
 	 * <pre>
-	 * (lambda (x op designator-p needs)
+	 * (lambda (x op needs)
 	 *   (let ((s x))
 	 *     (while (%obj-is s '%SYNONYM-STREAM) (setq s (funcall (%obj-ref s 1))))
-	 *     (if (if needs (%obj-is s '%STREAM) nil)
+	 *     (if (%obj-is s '%STREAM)
 	 *         (if (%open-stream-p-raw s)
 	 *             (if ABLE x (%operand-type-error s op '(satisfies DIRECTION-P)))
 	 *             (%closed-stream-error s))
-	 *         (if (if (streamp x) t (if (null x) designator-p nil)) x
+	 *         (if (if (streamp x) t (null x)) x
 	 *             (%operand-type-error x op 'stream)))))
 	 * </pre>
 	 *
 	 * Where the checks resolve the designator
-	 * ({@code StreamOperandChecks.Result.resolvesDesignators}) the third argument is the
-	 * stream nil stands for: a nil {@code x} is a call with that one, and the last arm
-	 * asks {@code (streamp x)} alone. {@code x} stays a parameter nothing assigns, so the
-	 * wasm shaker reads its tag once for the three tests; a binding of {@code (or x
-	 * designator-p)} cost 34 B more.
+	 * ({@code StreamOperandChecks.Result.resolvesDesignators}) a site also passes the
+	 * stream nil stands for, ahead of {@code needs}: a nil {@code x} is a call with that
+	 * one, and the last arm asks {@code (streamp x)} alone. {@code x} stays a parameter
+	 * nothing assigns, so the wasm shaker reads its tag once for the three tests; a
+	 * binding of {@code (or x designator)} cost 34 B more.
 	 * @param synonymStreams whether the program can build a synonym stream
 	 * @param catchable whether a refusal can be caught, so that its type is carried as a
 	 * value: a quoted list is what keeps a wasm module's list printer, and a module that
@@ -22548,9 +22552,9 @@ public final class LispMacroExpander {
 		LispVal stream = makeIf(openStreamPRaw(s),
 				makeIf(abilityTest(objRef(s, LispLayout.STREAM_ABILITY_CELL), needs), x, refusal),
 				callOf(LispNames.CLOSED_STREAM_ERROR_INTERNAL, s));
-		LispVal body = makeIf(makeIf(needs, objIs(s, List.of(LispLayout.STREAM_TAG)), LispNil.INSTANCE), stream,
-				resolvesDesignators ? makeIf(callOf(LispNames.STREAMP, x), x, notAStream())
-						: notAStreamCheck(LispNil.INSTANCE));
+		LispVal passes = resolvesDesignators ? callOf(LispNames.STREAMP, x)
+				: makeIf(callOf(LispNames.STREAMP, x), LispTrue.INSTANCE, callOf(LispNames.NULL, x));
+		LispVal body = makeIf(objIs(s, List.of(LispLayout.STREAM_TAG)), stream, makeIf(passes, x, notAStream()));
 		if (synonymStreams) {
 			body = listToCons(List.of(new LispSymbol(LispNames.LET), listToCons(List.of(listToCons(List.of(s, x)))),
 					throughSynonymStreams(s), body));
@@ -22561,7 +22565,26 @@ public final class LispMacroExpander {
 							List.of(new LispSymbol(LispNames.CHECK_STREAM_RUNTIME), designator, op, designator, needs)),
 					body);
 		}
-		return checkStreamDefinition(listToCons(List.of(x, op, designator, needs)), body);
+		return checkStreamDefinition(
+				listToCons(resolvesDesignators ? List.of(x, op, designator, needs) : List.of(x, op, needs)), body);
+	}
+
+	/**
+	 * Builds the check, beside {@link #checkStreamValueRuntimeWrapper}, that asks nothing
+	 * of an open or closed stream -- a query's, and that of a standard stream variable's
+	 * binding -- and to which nil designates none:
+	 * {@code (lambda (x op) (if (streamp x) x (%operand-type-error x op 'stream)))}. A
+	 * function of its own: passed as a nil among the numbers, "asks nothing" cost
+	 * hello-ningle's module a second copy of the other check, whose sites pass theirs
+	 * unboxed.
+	 * @return the helper's definition, wrapper-shaped
+	 */
+	public static LispVal checkAnyStreamRuntimeWrapper() {
+		LispSymbol x = new LispSymbol(CHECK_STREAM_VALUE_VAR);
+		return listToCons(List.of(new LispSymbol(LispNames.SETQ), new LispSymbol(LispNames.CHECK_ANY_STREAM_RUNTIME),
+				listToCons(List.of(new LispSymbol(LispNames.LAMBDA),
+						listToCons(List.of(x, new LispSymbol(CHECK_STREAM_OPERATOR_VAR))),
+						makeIf(callOf(LispNames.STREAMP, x), x, notAStream())))));
 	}
 
 	/**
@@ -22595,13 +22618,6 @@ public final class LispMacroExpander {
 	private static final String CHECK_STREAM_OPERATOR_VAR = "%cst_op";
 
 	private static final String CHECK_STREAM_DESIGNATOR_VAR = "%cst_d";
-
-	private static LispVal notAStreamCheck(LispVal raw) {
-		LispSymbol x = new LispSymbol(CHECK_STREAM_VALUE_VAR);
-		LispVal passes = makeIf(callOf(LispNames.STREAMP, x), LispTrue.INSTANCE,
-				makeIf(callOf(LispNames.NULL, x), new LispSymbol(CHECK_STREAM_DESIGNATOR_VAR), raw));
-		return makeIf(passes, x, notAStream());
-	}
 
 	private static LispVal notAStream() {
 		return listToCons(

@@ -5225,6 +5225,10 @@ public final class WasmLispCompiler implements LispCompiler {
 							resolvesStreamDesignators)
 					: LispMacroExpander.checkStreamRuntimeWrapper(LispNames.STREAM_HANDLE_P_QUALIFIED, false), defuns,
 					injectedRuntimeDefuns, injectedForms, specialVars);
+			if (usesStreamValues) {
+				inject(LispMacroExpander.checkAnyStreamRuntimeWrapper(), defuns, injectedRuntimeDefuns, injectedForms,
+						specialVars);
+			}
 			if (resolvesStreamDesignators) {
 				inject(LispMacroExpander.checkFormatDestinationRuntimeWrapper(
 						streamChecks.rebound().contains(LispNames.STANDARD_OUTPUT_VAR)), defuns, injectedRuntimeDefuns,

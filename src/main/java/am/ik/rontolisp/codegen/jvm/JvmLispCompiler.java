@@ -2561,6 +2561,9 @@ public final class JvmLispCompiler implements LispCompiler {
 							programUsesSymbol(program, LispNames.MAKE_SYNONYM_STREAM), true, resolvesStreamDesignators)
 					: LispMacroExpander.checkStreamRuntimeWrapper(LispNames.OPEN_STREAM_P, true), defuns, injectedForms,
 					specialVars);
+			if (usesStreamValues) {
+				inject(LispMacroExpander.checkAnyStreamRuntimeWrapper(), defuns, injectedForms, specialVars);
+			}
 			if (resolvesStreamDesignators) {
 				inject(LispMacroExpander.checkFormatDestinationRuntimeWrapper(
 						streamChecks.rebound().contains(LispNames.STANDARD_OUTPUT_VAR)), defuns, injectedForms,
