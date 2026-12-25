@@ -2406,9 +2406,18 @@ public final class LispNames {
 	/**
 	 * The shared defun a compiled {@code %check-stream} site calls:
 	 * {@code (%check-stream-runtime x token designator-p)}, the token as
-	 * {@link #CHECK_SEQUENCE_RUNTIME}'s.
+	 * {@link #CHECK_SEQUENCE_RUNTIME}'s, and where a stream can be a value
+	 * {@code (%check-stream-runtime x token needs)}
+	 * ({@code StreamOperandChecks.helperCall}).
 	 */
 	public static final String CHECK_STREAM_RUNTIME = "%CHECK-STREAM-RUNTIME";
+
+	/**
+	 * The shared defun a compiled check that asks nothing of an open or closed stream
+	 * calls where a stream can be a value, {@code (%check-any-stream-runtime x token)}
+	 * ({@code LispMacroExpander.checkAnyStreamRuntimeWrapper}).
+	 */
+	public static final String CHECK_ANY_STREAM_RUNTIME = "%CHECK-ANY-STREAM-RUNTIME";
 
 	/**
 	 * The shared defun a compiled check of a {@code format} destination calls where the

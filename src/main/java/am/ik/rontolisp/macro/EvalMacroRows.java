@@ -110,6 +110,8 @@ public final class EvalMacroRows {
 
 	private static final String ORDERED_PAIRS = "%EVAL-ORDERED-PAIRS";
 
+	private static final String WRITTEN_STORES = "%EVAL-WRITTEN-STORES";
+
 	private EvalMacroRows() {
 	}
 
@@ -308,7 +310,13 @@ public final class EvalMacroRows {
 		if (needs.malformed()) {
 			queue.add(LispNames.EVAL_MALFORMED);
 		}
-		if (needs.ordersStores()) {
+		boolean writesExpanders = operators.contains(LispNames.DEFSETF)
+				|| operators.contains(LispNames.DEFINE_SETF_EXPANDER);
+		if (writesExpanders) {
+			queue.add(WRITTEN_STORES);
+		}
+		boolean ordersStores = needs.ordersStores() || writesExpanders;
+		if (ordersStores) {
 			queue.add(ORDERED_PAIRS);
 		}
 		if (needs.writesMacros() || operators.contains(LispNames.DEFMACRO)
@@ -324,7 +332,7 @@ public final class EvalMacroRows {
 			if (UPDATING_OPERATORS.stream().anyMatch(name -> selected.contains(ROW_PREFIX + name))) {
 				queue.add(EXPAND_PLACES);
 			}
-			if (needs.ordersStores()) {
+			if (ordersStores) {
 				queue.add(EXPAND_PAIRS);
 			}
 			drain(queue, selected, quoted);
@@ -364,8 +372,8 @@ public final class EvalMacroRows {
 		else if (!rows.isEmpty()) {
 			forms.add(expansion(rows, userRows, macroPlaces, needs.malformed()));
 		}
-		if (needs.ordersStores()) {
-			forms.add(orderedStore(macroPlaces));
+		if (ordersStores) {
+			forms.add(orderedStore(macroPlaces, writesExpanders));
 		}
 		if (macroPlaces) {
 			forms.add(globalExpansion(selected.contains(LispNames.EVAL_RUN_TIME_MACRO),
@@ -460,18 +468,21 @@ public final class EvalMacroRows {
 
 	/**
 	 * {@link LispNames#EVAL_ORDERED_STORE}:
-	 * {@code (defun %eval-ordered-store (form env) (if (eq (car form) 'setf) (%eval-ordered-pairs (cdr form)) nil))}.
+	 * {@code (defun %eval-ordered-store (form env) (if (eq (car form) 'setf) (%eval-ordered-pairs (cdr form)) nil))},
+	 * {@code %eval-written-stores} asked first where a form can define a setf expander.
 	 */
-	private static LispVal orderedStore(boolean macroPlaces) {
+	private static LispVal orderedStore(boolean macroPlaces, boolean writesExpanders) {
 		LispSymbol form = new LispSymbol("%EVAL-FORM");
 		LispSymbol env = new LispSymbol("%EVAL-ENV");
 		LispVal pairs = list(new LispSymbol(LispNames.CDR), form);
 		LispVal store = list(new LispSymbol(LispNames.QUOTE), new LispSymbol(LispNames.SETF));
+		LispVal ordered = list(new LispSymbol(ORDERED_PAIRS),
+				macroPlaces ? list(new LispSymbol(EXPAND_PAIRS), pairs, env) : pairs);
 		return list(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.EVAL_ORDERED_STORE), list(form, env),
 				list(new LispSymbol(LispNames.IF),
 						list(new LispSymbol(LispNames.EQ_GENERAL), list(new LispSymbol(LispNames.CAR), form), store),
-						list(new LispSymbol(ORDERED_PAIRS),
-								macroPlaces ? list(new LispSymbol(EXPAND_PAIRS), pairs, env) : pairs),
+						writesExpanders ? list(new LispSymbol(LispNames.OR),
+								list(new LispSymbol(WRITTEN_STORES), pairs, env), ordered) : ordered,
 						LispNil.INSTANCE));
 	}
 
