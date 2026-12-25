@@ -948,8 +948,8 @@ a function operator only on nil (every `(:count ...)`, `mito:count-dao`).
 - **`cl` is a whole row of the standard names** (next section), empty under a computed designator in a
   program whose sites cannot ask for one.
 - **A seeded package answers nil for a literal name it lacks** (`seededLacks`, folded), and for a computed
-  one under a computed designator where the program carries `COLUMNS` (below): `%baked-access` makes the row
-  of a package without one, and only a package that is not known whole (and `KEYWORD`, whose every name is a
+  one under a computed designator where the program carries `COLUMNS` (below): `%baked-table` makes the row
+  of a package without one (it uses `cl` if the program defines the package, itself otherwise), and only a package that is not known whole (and `KEYWORD`, whose every name is a
   symbol) needs one. Its columns answer what the registry does, asked of every seeded package (2026-12-25).
 - **Two sources** (`PackageResolver.WholeRows`). `ROWS`: every present name in the row's PRESENT
   string. `COLUMNS`, where `%baked-packages%` already carries the accessible symbols of every package
@@ -1012,7 +1012,8 @@ a function operator only on nil (every `(:count ...)`, `mito:count-dao`).
   hello-tiny-routes 386,423 / 192,758 -> 383,131 / 190,790, hello-ningle 756,943 / 365,846 ->
   751,021 / 361,428; httpbin the same bytes. P1: `mv-producer-function-return` 32,895 / 17,477 -> 28,731 / 15,733,
   `multiple-value-builtins-function-object` 149,759 / 62,952 -> 145,868 / 60,986,
-  `uiop-package-lookup-half` 44,161 / 22,751 -> 36,948 / 19,441.
+  `uiop-package-lookup-half` 44,161 / 22,751 -> 36,948 / 19,441. Of 272 ci-spec programs with a package or
+  a symbol lookup in them 38 are smaller, none larger, -114,533 / -45,403 in all.
 - **The status half looks the package up again**, two gethashes: 200,000 `multiple-value-bind`s of a
   `find-symbol` with a keyword designator, user CPU, P1 1.0 -> 0.19 s, the JVM 1.3 -> 1.05 s with its
   start (2026-12-25, before and after the designators' row).
