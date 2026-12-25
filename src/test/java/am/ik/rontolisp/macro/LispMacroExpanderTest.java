@@ -1244,6 +1244,18 @@ class LispMacroExpanderTest {
 		// cerror's control is an argument it evaluates.
 		assertThat(narrowingOf("(cerror (princ (make-condition 'end-of-file)) 'parse-error)").constructibleTags())
 			.contains("%class-END-OF-FILE", "%class-PARSE-ERROR");
+		// A condition the run time holds is signalled again as the instance it is: no
+		// class, no string arm and no run-time dispatch come with the call.
+		String again = "(error (the rontolisp::%condition (first held)))";
+		LispMacroExpander.ConditionNarrowing signalledAgain = narrowingOf(
+				"(handler-case (error 'end-of-file) (error (e) (setq held (list e)))) " + again);
+		assertThat(signalledAgain.constructibleTags()).isNotNull()
+			.contains("%class-END-OF-FILE")
+			.doesNotContain("%class-UNBOUND-SLOT");
+		assertThat(signalledAgain.declineRenderer()).isTrue();
+		assertThat(LispMacroExpander
+			.expandError((LispCons) LispReader.readAllFromString(again).getFirst(), new ClosRegistry(), true)
+			.print()).startsWith("(LET ((|__signal_cond| (FIRST HELD))) (%ERROR-COND |__signal_cond| ");
 		// A check-type signals its rendered text, so it alone gives no report a reader.
 		assertThat(LispMacroExpander.mayCreateConditions(
 				LispReader.readAllFromString("(defun f (x) (check-type x float) x) (print (f 1.0))"),
