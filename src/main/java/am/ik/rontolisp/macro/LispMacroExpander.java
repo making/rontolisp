@@ -15840,7 +15840,10 @@ public final class LispMacroExpander {
 
 		/** Every arm, spelled out: what a site emits with no shared helper to call. */
 		ALL,
-		/** The list arm; anything else, a string literal's copy too, is a call to the array helper. */
+		/**
+		 * The list arm; anything else, a string literal's copy too, is a call to the
+		 * array helper.
+		 */
 		ALL_CALLING_ARRAY_ARM,
 		/** The destructive arm alone: the array helper's own body. */
 		ARRAY_ONLY

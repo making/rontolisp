@@ -110,7 +110,7 @@ only `start1 > start2` reads elements it has overwritten (`#(1 1 1 1 5)` for
 `sourceDetached` wraps both destructive arms (array, list) in
 `(let* ((src (if (and (eq r1 r2) (< s2 s1)) (subseq r2 s2 (+ s2 n)) r2)) (o (if (eq src r2) s2 0))) ...)`
 and they read through `src`/`o` -- a copy rather than a backward walk because a list source cannot
-be walked backward. The string rebuild arm reads with `subseq` and never needed it.
+be walked backward. An inline site's string rebuild reads with `subseq` and never needed it.
 The interpreter's native `replace` reads the region into an array first under the same condition
 (its string path, `LispString.replaceInPlace`, was already right). The `#'replace` / `#'fill`
 wrappers forward their bounding keywords (`BuiltinFunctionWrappers.boundingKeywords`); they took
@@ -139,8 +139,11 @@ element: a list source 183 -> 104, a string or a general one within 4%, a packed
 ## The arms
 - **`replace` into a LIST** used to fall through to the immutable-string rebuild (JVM
   `ClassCastException`, WASM printing `"(1)(9 9)(4 5)"`, and `(setf (subseq l ...))` a silent
-  no-op). Dispatch is now `%arrayp` -> element store, else `listp` -> a `nthcdr`/`rplaca` cursor
-  walk, else the string rebuild.
+  no-op). An inline site's dispatch is `%arrayp` -> element store, else `listp` -> a `nthcdr`/`rplaca`
+  cursor walk, else the string rebuild; the wide helper's is `listp`, else the array helper over the array
+  or a string literal's `copy-seq`. A program with a destination nothing proves, `--optimize=size`,
+  2026-12-25: 10,526 -> 6,370 B (`WasmLispCompilerTest`
+  `aProvenArrayDestinationLeavesTheSharedRuntimesNonArrayArmsWithoutACaller`).
 - **A LIST source is walked with a cursor, not indexed with `elt`** (every `elt` was an `nth` walk
   from the head: quadratic). A range the source lacks does not reach it: `(replace <array> '(1 2)
   :end2 4)` is refused up front on every backend. The `search`/`mismatch` prelude bodies take the same
