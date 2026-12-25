@@ -1474,7 +1474,8 @@ cases:
       ran 14
       ran 14
   # The operands of the place of op= and ++ are evaluated once: one that is more than a
-  # variable is bound first.
+  # variable is bound first. An array and its index are read before the value is
+  # evaluated, whatever the value assigns (JLS 15.26.1).
   - name: a-compound-assignment-evaluates-its-place-once
     main: Places
     source: |
@@ -1524,12 +1525,23 @@ cases:
               int y = (x = 4) + x;
               int z = k = x;
               System.out.println(total + " " + s + " " + x + " " + y + " " + z + k);
+              int[] cells = {0, 1, 2};
+              int at = 0;
+              cells[at] = at = 2;
+              cells[at] = cells[at = 1] = at;
+              int[] held = cells;
+              cells[0] += (cells = new int[] {9, 9}).length;
+              Object[] objects = {"a", "b"};
+              calls = 0;
+              objects[calls] = "n" + index() + calls;
+              System.out.println(Arrays.toString(held) + Arrays.toString(cells) + at + Arrays.toString(objects));
           }
       }
     expected: |
       30 21 29 1 3
       8 -400 18 16 18 11
       10 aab 4 8 44
+      [4, 1, 1][9, 9]1[n01, b]
   # throw signals one condition type holding the object; the catch clauses are one
   # handler-case clause testing its class, each with its own parameter, signalling again
   # when none takes it; finally is unwind-protect.
@@ -3065,14 +3077,22 @@ cases:
               class Doubling extends Counter {
                   int next() { return super.next() * 2 + base; }
               }
-              record Pair(int a, int b) { int sum() { return a + b; } }
-              enum Mode { ON, OFF }
+              record Pair(int a, int b) implements Comparable<Pair> {
+                  int sum() { return a + b; }
+
+                  public int compareTo(Pair other) { return sum() - other.sum(); }
+              }
+              enum Mode implements Supplier<Mode> {
+                  ON, OFF;
+
+                  public Mode get() { return this; }
+              }
               interface Scorer { int score(Pair pair); }
               Counter c = new Counter();
               c.next();
               Counter twice = new Doubling();
               Scorer scorer = pair -> pair.sum() + base;
-              System.out.println(c.next() + " " + c + " " + twice.next() + " " + twice + " " + new Pair(1, 2) + " " + scorer.score(new Pair(3, 4)) + " " + Mode.OFF + Mode.values().length);
+              System.out.println(c.next() + " " + c + " " + twice.next() + " " + twice + " " + new Pair(1, 2) + " " + scorer.score(new Pair(3, 4)) + " " + Mode.OFF + Mode.values().length + " " + new Pair(1, 2).compareTo(new Pair(3, 4)) + Mode.ON.get());
               LocalGreeter g = prefixed("p:");
               System.out.println(g.greet("a") + " " + g.greet("b") + " " + new Locals().fromField.greet("f") + " " + new Locals().walk(3));
               LocalBase b = new LocalBase("anon") {
@@ -3101,7 +3121,7 @@ cases:
           }
       }
     expected: |
-      102 L2 302 L1 Pair[a=1, b=2] 107 OFF2
+      102 L2 302 L1 Pair[a=1, b=2] 107 OFF2 -4ON
       p:a1 p:b2 f5 14
       anon=150 anon Locals$1Counter Locals$2 Locals$3 Locals$1Pair
       run 0L100 0 run 1L100 2 run 2L100 4 done Locals$6 Locals$7

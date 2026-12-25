@@ -168,7 +168,8 @@ final class WasmExprCompiler {
 					WasmArrayCompiler.compileAset(knownArrayStore, ctx, false);
 					return;
 				}
-				compileForEffect(LispMacroExpander.expandSetf(cons, ctx.structAccessors, ctx.closRegistry), ctx);
+				compileForEffect(LispMacroExpander.expandSetf(cons, ctx.structAccessors, ctx.closRegistry,
+						ctx::assignableByCall), ctx);
 				return;
 			}
 			if (LispNames.ASET.equals(sym.name())) {
@@ -1970,7 +1971,8 @@ final class WasmExprCompiler {
 			case LispNames.FILL ->
 				compileExpansion(LispMacroExpander.expandFill(cons, ctx.functions.containsKey(LispNames.FILL_RUNTIME),
 						routesToArrayArm(cons, LispNames.FILL_ARRAY_RUNTIME, ctx)), ctx, tail);
-			case LispNames.SCHAR_SET -> compileExpansion(LispMacroExpander.expandScharSetFunctional(cons), ctx, tail);
+			case LispNames.SCHAR_SET ->
+				compileExpansion(LispMacroExpander.expandScharSetFunctional(cons, ctx::assignableByCall), ctx, tail);
 			case LispNames.SCHAR_SET_RUNTIME -> {
 				LispCons rewritten = WasmCharCompiler.scharSetRuntimeCall(cons, ctx);
 				if (rewritten == null) {
@@ -2543,8 +2545,8 @@ final class WasmExprCompiler {
 					WasmArrayCompiler.compileAset(knownArrayStore, ctx, true);
 				}
 				else {
-					compileExpansion(LispMacroExpander.expandSetf(cons, ctx.structAccessors, ctx.closRegistry), ctx,
-							tail);
+					compileExpansion(LispMacroExpander.expandSetf(cons, ctx.structAccessors, ctx.closRegistry,
+							ctx::assignableByCall), ctx, tail);
 				}
 			}
 			case LispNames.PUSH -> compileExpansion(LispMacroExpander.expandPush(cons), ctx, tail);

@@ -4533,7 +4533,7 @@ public final class LispMacroExpander {
 		// The registry-less overload is macroexpand-1's (and expandScalarSetf's):
 		// stringsExist=false keeps (setf (aref v i) x) a bare %aset there, since the
 		// --no-gc backend has no string values and no `stringp` to dispatch on.
-		return expandSetf(cons, java.util.Map.of(), EMPTY_CLOS_REGISTRY, false, true, false);
+		return expandSetf(cons, java.util.Map.of(), EMPTY_CLOS_REGISTRY, false, true, false, ANY_VARIABLE);
 	}
 
 	/**
@@ -4610,7 +4610,7 @@ public final class LispMacroExpander {
 	 * @return the expanded expression
 	 */
 	public static LispVal expandScalarSetf(LispCons cons) {
-		return expandSetf(cons, java.util.Map.of(), EMPTY_CLOS_REGISTRY, false, false, false);
+		return expandSetf(cons, java.util.Map.of(), EMPTY_CLOS_REGISTRY, false, false, false, ANY_VARIABLE);
 	}
 
 	/**
@@ -4625,7 +4625,7 @@ public final class LispMacroExpander {
 	 * @return the expanded expression
 	 */
 	public static LispVal expandSetf(LispCons cons, java.util.Map<String, Integer> structAccessors) {
-		return expandSetf(cons, structAccessors, EMPTY_CLOS_REGISTRY, true, true, false);
+		return expandSetf(cons, structAccessors, EMPTY_CLOS_REGISTRY, true, true, false, ANY_VARIABLE);
 	}
 
 	/**
@@ -4640,8 +4640,28 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal expandSetf(LispCons cons, java.util.Map<String, Integer> structAccessors,
 			ClosRegistry closRegistry) {
-		return expandSetf(cons, structAccessors, closRegistry, true, true, false);
+		return expandSetf(cons, structAccessors, closRegistry, true, true, false, ANY_VARIABLE);
 	}
+
+	/**
+	 * {@link #expandSetf(LispCons, java.util.Map, ClosRegistry)} for a caller that knows
+	 * which variables code run by the value form can assign: a place's variable that is
+	 * none of them, and that the value form does not assign where it is written, is read
+	 * where it stands instead of from a temporary ahead of the value.
+	 * @param cons the setf expression
+	 * @param structAccessors accessor name to 1-based slot position
+	 * @param closRegistry the CLOS registry resolving slot-value places
+	 * @param reachable whether a function called may assign the variable of a name: a
+	 * global, a special, a local a closure captures
+	 * @return the expanded expression
+	 */
+	public static LispVal expandSetf(LispCons cons, java.util.Map<String, Integer> structAccessors,
+			ClosRegistry closRegistry, java.util.function.Predicate<String> reachable) {
+		return expandSetf(cons, structAccessors, closRegistry, true, true, false, reachable);
+	}
+
+	/** Of a caller that cannot tell: every variable may be assigned by a call. */
+	private static final java.util.function.Predicate<String> ANY_VARIABLE = name -> true;
 
 	/**
 	 * {@link #expandSetf(LispCons, java.util.Map, ClosRegistry)} for the interpreter,
@@ -4656,7 +4676,7 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal expandSetfAnsweringEveryValue(LispCons cons, java.util.Map<String, Integer> structAccessors,
 			ClosRegistry closRegistry) {
-		return expandSetf(cons, structAccessors, closRegistry, true, true, true);
+		return expandSetf(cons, structAccessors, closRegistry, true, true, true, ANY_VARIABLE);
 	}
 
 	/**
@@ -4687,10 +4707,12 @@ public final class LispMacroExpander {
 	 * {@code setfFunctions} whether a place no case knows becomes the call of its
 	 * {@code (setf name)} function (false only for the {@code --no-gc} backend, which has
 	 * no function values); {@code everyValue} whether a {@code values} place answers all
-	 * its values ({@link #setfValues}).
+	 * its values ({@link #setfValues}); {@code reachable} which variables a call may
+	 * assign ({@link #mayAssign}).
 	 */
 	private static LispVal expandSetf(LispCons cons, java.util.Map<String, Integer> structAccessors,
-			ClosRegistry closRegistry, boolean stringsExist, boolean setfFunctions, boolean everyValue) {
+			ClosRegistry closRegistry, boolean stringsExist, boolean setfFunctions, boolean everyValue,
+			java.util.function.Predicate<String> reachable) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() == 1) {
 			// (setf) stores nothing and answers nil (CLHS).
@@ -4704,7 +4726,7 @@ public final class LispMacroExpander {
 			for (int i = 1; i < parts.size(); i += 2) {
 				forms.add(expandSetf(
 						(LispCons) listToCons(List.of(new LispSymbol(LispNames.SETF), parts.get(i), parts.get(i + 1))),
-						structAccessors, closRegistry, true, setfFunctions, everyValue));
+						structAccessors, closRegistry, true, setfFunctions, everyValue, reachable));
 			}
 			return makeProgn(forms);
 		}
@@ -4730,7 +4752,7 @@ public final class LispMacroExpander {
 				return expandSetf(
 						(LispCons) listToCons(List.of(parts.get(0), listToCons(placeParts.subList(0, 3)),
 								afterDefault(placeParts, value))),
-						structAccessors, closRegistry, stringsExist, setfFunctions, everyValue);
+						structAccessors, closRegistry, stringsExist, setfFunctions, everyValue, reachable);
 			}
 			return switch (accessor) {
 				// (setf (documentation 'name 'doc-type) "...") -> the docstring value:
@@ -4802,17 +4824,32 @@ public final class LispMacroExpander {
 						// value that is no constant or variable is bound once ahead of
 						// the
 						// dispatch, after the subscript (CLHS 5.1.1.1): each arm would
-						// otherwise compile it again, though one runs.
+						// otherwise compile it again, though one runs. The array and a
+						// variable subscript are bound too where a form after them may
+						// assign them: the dispatch reads them once those forms ran.
 						LispVal index = placeParts.get(2);
 						LispVal stored = value;
 						if (!isEffectFreeRead(stored)) {
 							java.util.function.Supplier<LispSymbol> temps = freshTemps("__setf_aref_", cons);
 							LispSymbol valueVar = temps.get();
-							LispSymbol indexVar = isEffectFreeRead(index) ? null : temps.get();
+							LispSymbol indexVar = isEffectFreeRead(index) && !mayAssign(stored, index, reachable) ? null
+									: temps.get();
+							LispSymbol array = mayAssign(index, arrayVar, reachable)
+									|| mayAssign(stored, arrayVar, reachable) ? temps.get() : arrayVar;
 							LispVal subscript = indexVar != null ? indexVar : index;
-							LispVal bound = makeIf(callOf(LispNames.STRINGP, arrayVar),
-									scharSetOf(arrayVar, subscript, valueVar, LispNames.AREF),
-									asetOf(List.of(arrayVar, subscript), valueVar));
+							LispVal bound = makeIf(callOf(LispNames.STRINGP, array),
+									scharSetThrough(array, arrayVar, subscript, valueVar, LispNames.AREF),
+									asetOf(List.of(array, subscript), valueVar));
+							if (array != arrayVar) {
+								// One let: the interpreter pays for each.
+								List<LispVal> bindings = new ArrayList<>();
+								bind(array, arrayVar, bindings);
+								if (indexVar != null) {
+									bind(indexVar, index, bindings);
+								}
+								bind(valueVar, stored, bindings);
+								yield listToCons(List.of(new LispSymbol(LispNames.LET), listToCons(bindings), bound));
+							}
 							bound = makeLet(valueVar.name(), stored, bound);
 							yield indexVar != null ? makeLet(indexVar.name(), index, bound) : bound;
 						}
@@ -4863,9 +4900,11 @@ public final class LispMacroExpander {
 							valVar));
 					LispVal pushed = listToCons(List.of(new LispSymbol(LispNames.CONS), indVar,
 							listToCons(List.of(new LispSymbol(LispNames.CONS), valVar, plistPlace))));
-					LispVal store = makeProgn(List.of(expandSetf(
-							(LispCons) listToCons(List.of(new LispSymbol(LispNames.SETF), plistPlace, pushed)),
-							structAccessors, closRegistry, stringsExist, setfFunctions, false), valVar));
+					LispVal store = makeProgn(List.of(
+							expandSetf(
+									(LispCons) listToCons(List.of(new LispSymbol(LispNames.SETF), plistPlace, pushed)),
+									structAccessors, closRegistry, stringsExist, setfFunctions, false, reachable),
+							valVar));
 					yield temps.wrap(makeLet(indVar.name(), placeParts.get(2), makeLet(valVar.name(), stored,
 							makeLet(cellVar.name(), walk, makeIf(cellVar, update, store)))));
 				}
@@ -4914,19 +4953,26 @@ public final class LispMacroExpander {
 					LispSymbol idxVar = new LispSymbol("__setf_idx");
 					LispSymbol valVar = new LispSymbol(SETF_VAR);
 					boolean varPlace = stringsExist && placeParts.get(1) instanceof LispSymbol;
-					LispSymbol seqVar = varPlace ? (LispSymbol) placeParts.get(1) : new LispSymbol("__setf_seq");
+					// A variable the subscript or the value may assign is read ahead of
+					// them, as the array of an aref place is.
+					boolean ahead = varPlace && (mayAssign(placeParts.get(2), placeParts.get(1), reachable)
+							|| mayAssign(value, placeParts.get(1), reachable));
+					LispSymbol seqVar = varPlace && !ahead ? (LispSymbol) placeParts.get(1)
+							: new LispSymbol("__setf_seq");
 					LispVal listSet = listToCons(List.of(new LispSymbol(LispNames.RPLACA),
 							callOf(LispNames.ELT_CELL, seqVar, idxVar), valVar));
 					LispVal arraySet = listToCons(List.of(new LispSymbol(LispNames.ASET), seqVar, idxVar, valVar));
 					// The string arm's subscript reports as the array arm's store does.
-					LispVal nonList = varPlace ? makeIf(callOf(LispNames.STRINGP, seqVar),
-							scharSetOf(seqVar, idxVar, valVar, LispNames.AREF), arraySet) : arraySet;
+					LispVal nonList = varPlace
+							? makeIf(callOf(LispNames.STRINGP, seqVar), scharSetThrough(seqVar,
+									(LispSymbol) placeParts.get(1), idxVar, valVar, LispNames.AREF), arraySet)
+							: arraySet;
 					// The stores reach past a fill pointer, as the reads of expandElt do.
 					LispVal dispatch = makeIf(callOf(LispNames.CONSP, seqVar), listSet,
 							makeProgn(List.of(callOf(LispNames.ELT_INDEX, seqVar, idxVar), nonList)));
 					LispVal body = makeLet(idxVar.name(), placeParts.get(2),
 							makeLet(valVar.name(), value, makeProgn(List.of(dispatch, valVar))));
-					yield varPlace ? body : makeLet(seqVar.name(), placeParts.get(1), body);
+					yield varPlace && !ahead ? body : makeLet(seqVar.name(), placeParts.get(1), body);
 				}
 				case LispNames.FILL_POINTER ->
 					// (setf (fill-pointer vector) val) -> (%set-fill-pointer vector val).
@@ -5122,7 +5168,7 @@ public final class LispMacroExpander {
 							// are a per-block hot path). Same subform evaluation order
 							// and the same value answered.
 							yield expandSetf(listToCons(List.of(new LispSymbol(LispNames.SETF), arefPlace, value)),
-									structAccessors, closRegistry);
+									structAccessors, closRegistry, reachable);
 						}
 						if (structSlot <= SETF_FUNCTION_MARKER) {
 							// (setf (name args...) val) -> (funcall #'%setf-name val
@@ -7178,7 +7224,8 @@ public final class LispMacroExpander {
 			operands = type.cdr();
 		}
 		else if (LispNames.SETQ.equals(op.name()) || !QUIET_OPERATORS.contains(op.name())
-				&& !QUIET_HEADS.contains(op.name()) && !LispNames.isCarCdrComposition(op.name())) {
+				&& !QUIET_HEADS.contains(op.name()) && !LispNames.MASK_SIGNED_FIELD.equals(op.name())
+				&& !LispNames.isCarCdrComposition(op.name())) {
 			return false;
 		}
 		for (; operands instanceof LispCons cell; operands = cell.cdr()) {
@@ -7187,6 +7234,28 @@ public final class LispMacroExpander {
 			}
 		}
 		return true;
+	}
+
+	/**
+	 * Whether evaluating a place's subforms stores nothing ({@link #storesNothing}),
+	 * whatever the place's own accessor is.
+	 */
+	private static boolean readsQuietly(LispVal place) {
+		return !(place instanceof LispCons cons) || !cons.isProperList()
+				|| cons.toList().stream().skip(1).allMatch(LispMacroExpander::storesNothing);
+	}
+
+	/**
+	 * Whether evaluating {@code form} may assign the variable {@code read} names, so that
+	 * a read written ahead of the form must not run after it: the form assigns it where
+	 * it is written, or runs code it calls and the variable is one such code can reach.
+	 * @param form the form evaluated between
+	 * @param read the form read ahead of it; anything but a variable is assigned by none
+	 * @param reachable which variables a function called may assign
+	 */
+	private static boolean mayAssign(LispVal form, LispVal read, java.util.function.Predicate<String> reachable) {
+		return read instanceof LispSymbol variable && !isOrderFreeConstant(variable) && !storesNothing(form)
+				&& (reachable.test(variable.name()) || AssignedVariables.assigns(List.of(form), variable.name()));
 	}
 
 	/**
@@ -52656,10 +52725,15 @@ public final class LispMacroExpander {
 	 * {@code webgl-cube} spent 203 of its 218 KB on 25 such sites. Emitted once, the site
 	 * is two lets, a call and a {@code setq}. Same lesson as
 	 * {@code .kb/wasm-shared-coercion.md}; do not inline it back.
+	 *
+	 * <p>
+	 * A string variable the subscript or the character's form may assign is read ahead of
+	 * them, and assigned back only while it still holds what was read.
 	 * @param cons the %schar-set call
+	 * @param reachable whether a function called may assign the variable of a name
 	 * @return the expanded expression
 	 */
-	public static LispVal expandScharSetFunctional(LispCons cons) {
+	public static LispVal expandScharSetFunctional(LispCons cons, java.util.function.Predicate<String> reachable) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() != 4 && parts.size() != 5) {
 			throw new IllegalArgumentException(LispNames.SCHAR_SET + " expects a string, an index and a character");
@@ -52685,6 +52759,13 @@ public final class LispMacroExpander {
 					makeLet(idxVar.name(), parts.get(2), makeLet(chVar.name(), parts.get(3), stored)));
 		}
 		LispVal assign = listToCons(List.of(new LispSymbol(LispNames.SETQ), var, write));
+		if (mayAssign(parts.get(2), var, reachable) || mayAssign(parts.get(3), var, reachable)) {
+			LispSymbol read = new LispSymbol("__schar_s");
+			LispVal elsewhere = fmtCall(LispNames.SCHAR_SET_RUNTIME, read, idxVar, chVar, operatorArg);
+			assign = makeIf(callOf(LispNames.EQ_GENERAL, read, var), assign, elsewhere);
+			return makeLet(read.name(), var, makeLet(idxVar.name(), parts.get(2),
+					makeLet(chVar.name(), parts.get(3), makeProgn(List.of(assign, chVar)))));
+		}
 		return makeLet(idxVar.name(), parts.get(2),
 				makeLet(chVar.name(), parts.get(3), makeProgn(List.of(assign, chVar))));
 	}
@@ -52740,6 +52821,21 @@ public final class LispMacroExpander {
 			parts.add(callOf(LispNames.QUOTE, new LispSymbol(head)));
 		}
 		return listToCons(parts);
+	}
+
+	/**
+	 * {@link #scharSetOf} into the string {@code read} holds, which was
+	 * {@code variable}'s when it was read ahead of the place's other forms: while the
+	 * variable still holds it, the store is the variable's, where an immutable string's
+	 * update is kept.
+	 */
+	private static LispVal scharSetThrough(LispSymbol read, LispSymbol variable, LispVal index, LispVal value,
+			String head) {
+		if (read == variable) {
+			return scharSetOf(variable, index, value, head);
+		}
+		return makeIf(callOf(LispNames.EQ_GENERAL, read, variable), scharSetOf(variable, index, value, head),
+				scharSetOf(read, index, value, head));
 	}
 
 	/**
@@ -56635,7 +56731,7 @@ public final class LispMacroExpander {
 		if (places.size() < 2) {
 			return LispNil.INSTANCE;
 		}
-		PlaceTemps placeTemps = new PlaceTemps(cons);
+		PlaceTemps placeTemps = new PlaceTemps(cons, !places.stream().allMatch(LispMacroExpander::readsQuietly));
 		List<List<LispVal>> stored = places.stream().map(place -> valuePlaces(placeTemps.once(place))).toList();
 		List<LispVal> bindings = new java.util.ArrayList<>();
 		List<List<LispVal>> read = readPlaces("__rotatef" + ROTATEF_COUNTER.getAndIncrement() + "_", stored, bindings);
@@ -56694,8 +56790,9 @@ public final class LispMacroExpander {
 		if (parts.size() < 3) {
 			throw new IllegalArgumentException(LispNames.SHIFTF + " expects at least a place and a value");
 		}
-		PlaceTemps placeTemps = new PlaceTemps(cons);
 		List<LispVal> places = parts.subList(1, parts.size() - 1);
+		PlaceTemps placeTemps = new PlaceTemps(cons, !(places.stream().allMatch(LispMacroExpander::readsQuietly)
+				&& storesNothing(parts.get(parts.size() - 1))));
 		List<List<LispVal>> stored = places.stream().map(place -> valuePlaces(placeTemps.once(place))).toList();
 		LispVal newValue = parts.get(parts.size() - 1);
 		String prefix = "__shiftf" + ROTATEF_COUNTER.getAndIncrement() + "_";

@@ -17208,6 +17208,17 @@ public final class WasmLispCompiler implements LispCompiler {
 		}
 
 		/**
+		 * Whether a function the body calls may assign the variable of a name: a special,
+		 * a global, a local a closure captures. A local of the body alone is assigned
+		 * where the body says.
+		 * @param name the name
+		 * @return whether it may
+		 */
+		boolean assignableByCall(String name) {
+			return !isLexical(name) || this.boxedVars.contains(name) || this.captures.containsKey(name);
+		}
+
+		/**
 		 * Records that the body being compiled materializes {@code funcId} as a callable
 		 * VALUE: the funcId joins {@link #valueFuncIds}, so the dispatch ladders carry a
 		 * case for it, and {@link #valueMakers} credits the function the body belongs to,
