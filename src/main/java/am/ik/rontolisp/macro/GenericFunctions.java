@@ -43,6 +43,13 @@ public final class GenericFunctions {
 			"METHOD-LAMBDA-LIST", "METHOD-FUNCTION", "METHOD-GENERIC-FUNCTION", "INTERN-EQL-SPECIALIZER",
 			"EQL-SPECIALIZER-OBJECT");
 
+	/**
+	 * The unqualified names a form changes a generic function's methods with at run time,
+	 * and the one a {@code defmethod}'s value is made with.
+	 */
+	static final Set<String> METHOD_SET_CHANGERS = Set.of(LispNames.ADD_METHOD, LispNames.REMOVE_METHOD,
+			"ENSURE-METHOD", "%GF-STATIC-METHOD");
+
 	/** The {@code closer-mop} package. */
 	private static final String CLOSER_MOP = "CLOSER-MOP";
 

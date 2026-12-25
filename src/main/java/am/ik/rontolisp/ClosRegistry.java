@@ -1306,9 +1306,10 @@ public final class ClosRegistry {
 
 	/**
 	 * The slots of a {@code standard-method} metaobject, AMOP 5.4's initargs plus its
-	 * generic function and {@code %STATIC-KEY}, the registry key of a method a
-	 * {@code defmethod} defined (nil for one made at run time, which the dispatchers find
-	 * in the run-time method table instead).
+	 * generic function and {@code %STATIC-KEY}, the name of the generic whose compiled
+	 * dispatcher has the method (nil for one a {@code defmethod} did not define, or that
+	 * was removed since, which the dispatchers find in the run-time method table
+	 * instead).
 	 */
 	public static final List<String> METHOD_SLOTS = List.of("QUALIFIERS", "SPECIALIZERS", "LAMBDA-LIST", "FUNCTION",
 			"GENERIC-FUNCTION", "DOCUMENTATION", "%STATIC-KEY");
@@ -2836,6 +2837,23 @@ public final class ClosRegistry {
 		return this.gfProtocol;
 	}
 
+	private boolean methodSetChanges;
+
+	/**
+	 * Whether the program of a compile path can add a method to a generic function or
+	 * remove one at run time: a {@code defmethod} whose form can run after that undoes it
+	 * for its qualifiers and specializers ({@code %gf-method-defined}).
+	 * @return {@code true} once {@link #recordMethodSetChanges} ran
+	 */
+	public boolean methodSetChanges() {
+		return this.methodSetChanges;
+	}
+
+	/** Records that the program changes the methods of generic functions at run time. */
+	public void recordMethodSetChanges() {
+		this.methodSetChanges = true;
+	}
+
 	/**
 	 * Records that the generic-function protocol runtime is loaded (interpreter) or
 	 * prepended (compile paths), seeding the method metaobject classes it instantiates.
@@ -4236,6 +4254,17 @@ public final class ClosRegistry {
 	 */
 	public boolean isTypeName(String member) {
 		return UNREGISTERED_TYPE_NAMES.contains(member) || isRegisteredType(member);
+	}
+
+	/**
+	 * Whether a name, bare or {@code cl}-qualified, is one of {@code cl}'s built-in
+	 * classes ({@link #BUILTIN_CLASS_NAMES}, {@link #FIND_CLASS_ONLY_CLASS_NAMES}).
+	 * @param name the class name as spelled
+	 * @return whether it names a built-in class
+	 */
+	public static boolean namesBuiltinClass(String name) {
+		String member = new LispSymbol(name).standardTypeName();
+		return BUILTIN_CLASS_NAMES.contains(member) || FIND_CLASS_ONLY_CLASS_NAMES.contains(member);
 	}
 
 	@Nullable private ClassInfo lookupClass(String name) {
