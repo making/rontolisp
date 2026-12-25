@@ -773,6 +773,19 @@ class LispPreludeLibraryTest {
 				"(mapc #'ensure-directories-exist (list \"a/\"))")) {
 			assertThat(splicedForms(plain).toString()).as(plain).doesNotContain("VERBOSE");
 		}
+		// make-pathname judges its keywords where the calls do not show them all to be
+		// its own.
+		for (String shown : List.of("(print (make-pathname :name (f) :type nil))",
+				"(let ((x (make-pathname :defaults (make-pathname :directory d)))) x)")) {
+			assertThat(splicedForms(shown).toString()).as(shown).contains("&ALLOW-OTHER-KEYS");
+		}
+		for (String hidden : List.of("(make-pathname :junk 1)", "(make-pathname :name)", "(make-pathname key 1)",
+				"(make-pathname :name (make-pathname :junk 1 :allow-other-keys t))",
+				"(apply #'make-pathname :name \"a\" l)", "(funcall 'make-pathname)")) {
+			assertThat(splicedForms(hidden).toString()).as(hidden)
+				.contains("MAKE-PATHNAME")
+				.doesNotContain("&ALLOW-OTHER-KEYS");
+		}
 	}
 
 	private static boolean mentionsValuesOtherThanOne(LispVal form) {
