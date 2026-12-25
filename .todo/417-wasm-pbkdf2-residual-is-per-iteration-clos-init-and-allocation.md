@@ -8,7 +8,7 @@ The ironclad `pbkdf2-derive-key :sha256` x4096 derivation as a `--component`
 (`IroncladE2eTest`, cl-postgres' SCRAM login). Measurement kit:
 `.todo/artefacts/417-wasm-pbkdf2-residual-is-per-iteration-clos-init-and-allocation/`.
 
-## What was made (2026-12-24, two rounds)
+## What was made (2026-12-24 two rounds, 2026-12-25 a third)
 
 This item was opened as "the compression runs at its fused floor; the residual is CLOS
 re-initialization, keyword conses and allocation". Measured on the machine code (a ptrace
@@ -29,13 +29,17 @@ the plumbing around the compression. Each row's numbers are in the `.kb` section
 | a constant's table held from the entry (`.kb/wasm-int-fusion.md`, "Ranges, and sites with nothing to bail on") | 94 | 1,029,615 / 237,123 |
 | the same, merged with the other workers' passes over the finished module | 88 | 885,182 / 177,062 |
 | a literal fill as one `array.new`, no array of an integer dimension (`.kb/packed-integer-vectors.md`, "Unboxed fast paths") | 75 | 884,861 / 177,035 |
+| the third round's start (other workers' passes over the finished module merged) | 53 | 665,158 / 160,585 |
+| a rotation one `i32.rotl`, no mask whose bits nothing reads (`.kb/wasm-int-fusion.md`, "The low bits a consumer keeps") | 47 | 648,221 / 159,844 |
 
 wasmtime 51.0.0, Xeon E5-2697A v4, a dozen other workers on the machine. The first round's
 rows are medians of six alternating runs at load 68-74; the second's seven are the medians of
 nine runs that alternate all seven components (`probes/alt.sh`, load 59-101), so they are on
-one scale, which is not the first round's. Two runs minutes apart differ by a third (the
-second round's start measured 92 ms at load 38-44 and 140 at 108-116): only the alternation
-compares, and each `.kb` section has its lever's own pair.
+one scale, which is not the first round's. The third's two are a machine left alone (load 4, 45
+alternating rounds of ten derivations, `probes/altq.py`): ratio 0.879 [0.875, 0.890], the same
+0.878 at load 50-100. Two runs minutes apart differ by a third (the second round's start measured
+92 ms at load 38-44 and 140 at 108-116): only the alternation compares, and each `.kb` section
+has its lever's own pair.
 
 **Not taken, measured**: `loop`'s type-spec as the variable's declaration. It gave the
 counters' functions the same code, and ironclad's own `copy-to-buffer` is false under it
@@ -43,25 +47,37 @@ counters' functions the same code, and ironclad's own `copy-to-buffer` is false 
 compiles): `IroncladE2eTest` trapped on both wasm legs. The trip-count ranges need no
 declaration.
 
+**Not taken, measured by hand edits of the third round's module (2026-12-25)**: `xor-block`'s four
+range checks removed 0.969 [0.927, 1.022] of the time and 60 B, its three bound comparisons with
+them 0.969 [0.904, 1.004] and 106 B: not told from nothing (`probes/handedit.py`). This was the
+item's first lever; it is not worth a rule. The compression in i32 throughout (`probes/lane32.py`)
+is no faster than the masks and rotations above.
+
 ## Where a derivation goes now
 
-976 samples of 40 derivations (self time): `update-sha256-block` 18%,
-`sha256-expand-block` 15%, `xor-block` 10%, `fill-block-ub8-be` 7%, `(setf ub16ref/be)`
-5%, `copy-to-buffer` 4%, the `%produce-digest` method's closure 4%, `%make-sha256-digest`
-2%, the `%copy-digest` method 2%, `mdx-updater` 2%, the host (allocation, `memset`,
-`memcpy`) 3%, and 1.6% or less each: `%ll-key-cell`, `copy-digest`, `%update-digest`,
-`(setf ub32ref/be)`, the dispatchers, `sha256-regs-digest`, `_seq_len`,
-`reinitialize-instance`; hmac's `shared-initialize :after` is 0.6% where it was 6.
+Self time at the third round's start (the component, samples of the machine code):
+`update-sha256-block` 22%, `sha256-expand-block` 15%, `xor-block` 10%, `fill-block-ub8-be` 6%,
+`copy-to-buffer` 4%, `(setf ub16ref/be)` 4%, `(setf ub32ref/be)` 2% (`sha256-regs-digest` with what
+it calls 7%), then the `%produce-digest` method's closure, `%make-sha256-digest`, the
+`%copy-digest` method, `mdx-updater`, the host (allocation, `memset`, `memcpy`), `%ll-key-cell`,
+the dispatchers and `reinitialize-instance`, 4% or less each. Sample again before the next lever:
+the first of them has since lost half its code.
 
 ## What is left, by what it should buy
 
-1. **`xor-block`** (10%): a byte a trip, three bound comparisons and four range checks of
-   its declared `index` counts each (`incf` of a parameter declared `(mod
-   array-dimension-limit)` checks the store). The three starts are stepped beside
-   `block-length`, which the test bounds: the stepped ranges
-   (`WasmCountedLoopCompiler.steppedRange`) read `let` bindings only, and these are
-   parameters stepped by `incf` in a `loop until` -- a parameter's range from its trips
-   would drop the four checks.
+1. **`(setf ub32ref/be)` and `(setf ub16ref/be)`** (7% at most, `sha256-regs-digest` and all it
+   calls): a digest's eight words go out through two calls each with boxed arguments, a word past
+   the fixnum range allocated for the call. They are `(declaim (inline ..))` setf functions whose
+   bodies are stores of closed integer trees and the value: substituting such a body at its call
+   would keep the word raw from the register to the octets. Not begun. The call is
+   `(funcall #'%setf-NAME value args..)` (`LispMacroExpander.setfFunctionCall`, `expandSetf`'s
+   default branch), the value first; `WasmFunctionCallCompiler.compileFuncall` reaches it through
+   `WasmDesignatorCall.direct`, and `inlinableDefuns` (`WasmLispCompiler`, the fixpoint over
+   `isInlinableDefun`) holds bodies that are ONE closed tree. A declared `let` of the arguments
+   around the body, at a statement-position call, is the shape to try; the speed levels only, the
+   order of the arguments' effects and a celled name (`eval` in the program) to keep, and no
+   module larger. `offset` in `(setf ub16ref/be)` also stays boxed (one raw use, one subscript:
+   `readMostlyRaw` needs more raw than boxed).
 2. **`sha256-expand-block`** (15%) is five element accesses a trip, each the engine's own
    bound check; its store still compares `i` with the length though the body never runs at
    64 (a counted variable's range holds the value it leaves the loop with,
@@ -95,14 +111,26 @@ declaration.
    under-1.5% rows.
 9. **SHA-1, SHA-512, MD5**: their blocks keep fallbacks (2,990 calls in
    `update-sha1-block`'s 556 KB of machine code, 7.1 machine bytes a wasm byte against
-   SHA-256's 2.0): their sites can bail where SHA-256's cannot. Not on the SCRAM path.
+   SHA-256's 2.0): their sites can bail where SHA-256's cannot. Not on the SCRAM path. The third
+   round took their masks and rotations too (`md5-demo` 122,313 -> 117,244 B).
+10. **A constant table read at a literal index** (`+sha256-round-constants+`, 64 reads a block): the
+    element itself in place of the read; estimated at 3% and 1 kB, not measured. It needs the whole
+    program to store into no such table, and the first read's check of a definition that has not
+    run. Measured by hand edit: the null checks behind the first read alone are 819 B (gzip 481)
+    and no time.
+11. **Java's rotation**: `x << s | x >>> 32 - s` of an int is `(logior (%mask-signed-field 32 (ash x
+    s)) (logand (ash x (- s 32)) mask))`, whose right side `WasmIntFusionCompiler.rotation` does not
+    read (measured: no `i32.rotl` in a hash loop's module). The mask picks the bits, so it is one
+    for every int `x`, whatever its range.
 
 ## Acceptance
 
 - A measured share for whichever lands, in the `.kb` section it belongs to, and the
   derivation's number in `.kb/asdf.md` ("What a SCRAM login costs") kept current.
-- CPU time by alternating runs on a precompiled component (`probes/alt.sh`); the machine
-  code's size (`probes/ratio.py`) for anything the engine may repeat; byte-identical
-  modules at `--optimize=size` (the hello-clack and Java HTTP server Workers, spring-di).
+- CPU time by alternating runs on a precompiled component (`probes/altq.py`); the machine
+  code's size (`probes/ratio.py`) for anything the engine may repeat; at `--optimize=size` no
+  module larger (the hello-clack, httpbin and Java HTTP server Workers, `ironclad-demo`,
+  spring-di), byte-identical for a speed lever.
+- `probes/fuzz.sh` for anything that changes what a wrapped subtree computes.
 - `IroncladE2eTest` + `ClPostgresE2eTest` on all four backends: the first is what found
   ironclad's false type-spec, on SHA-512's path, which no PBKDF2 probe runs.
