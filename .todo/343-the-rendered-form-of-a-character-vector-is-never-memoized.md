@@ -9,6 +9,10 @@ the store that makes the vector again reads the string's bytes. The mechanism, i
 numbers and the pinning tests: `.kb/string-write-runtime.md`, "String form (wasm-GC)", "A simple
 vector is rendered once" and "In place", and `.kb/string-index-cost.md`, "In place".
 
+Not verified for the arms in place (2026-12-26): `CiSpecE2eTest` against the native image was cut off
+at 40 minutes, under the load of another full run, before it compared anything. Its eight shared legs
+had run to the end with 11,028 lines each; the standalone cases had not.
+
 What is left, in the order it pays; the wasm items first, JVM speed has the lower priority.
 
 ## 1. The `seqAsListForm` callers still coerce the whole sequence to a list per call
