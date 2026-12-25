@@ -5013,6 +5013,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (settled.sequenceTypeComputed.get()) {
 			takenAsValues.add(LispNames.MAKE_SEQUENCE);
 		}
+		if (openAdmission.computedKey()) {
+			takenAsValues.add(LispNames.OPEN);
+		}
 		for (String op : BuiltinFunctionWrappers.REFERENCE_GATED_FUNCTIONS) {
 			if (!takenAsValues.contains(op)) {
 				wrapperExcludes.add(op);
@@ -5036,6 +5039,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		Set<String> designatedNames = new HashSet<>(settled.designatedFunctions.get());
 		designatedNames
 			.addAll(BuiltinFunctionWrappers.functionDesignatorNames(closRegistry.conditionReports().values()));
+		if (openAdmission.computedKey()) {
+			designatedNames.add(LispNames.OPEN);
+		}
 		Set<String> designatedProducers = BuiltinFunctionWrappers.designatedValueProducers(settled.formsRun.get(),
 				designatedNames);
 		// A keyword-taking built-in's value judges its keyword tail as the call does,
@@ -5106,6 +5112,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		boolean hasCopyList = (Boolean) shared[3];
 		@SuppressWarnings("unchecked")
 		Set<String> keywordCheckers = (Set<String>) shared[4];
+		keywordCheckers.addAll(ShadowedBuiltins.keywordCheckers(closRegistry));
 		@SuppressWarnings("unchecked")
 		List<LispVal> seqOpHelpers = (List<LispVal>) shared[5];
 		boolean hasSeqConversion = (Boolean) shared[6];
@@ -5356,8 +5363,9 @@ public final class WasmLispCompiler implements LispCompiler {
 			}
 		}
 		if (userDefinedNames.contains(LispNames.EVAL_SPECIAL_LET)) {
-			inject(LispMacroExpander.compiledSpecialRuntime(specialVars), defuns, injectedRuntimeDefuns, injectedForms,
-					specialVars);
+			inject(LispMacroExpander
+				.compiledSpecialRuntime(SpecialVarCollector.withoutLocallyDeclared(specialVars, program)), defuns,
+					injectedRuntimeDefuns, injectedForms, specialVars);
 			callOnlyRuntimes.add(defuns.getLast().name);
 		}
 		if (evalRunsForms) {
@@ -8032,6 +8040,8 @@ public final class WasmLispCompiler implements LispCompiler {
 					functions.containsKey(LispNames.EVAL_PLACE_EXPANSION),
 					functions.containsKey(LispNames.EVAL_MACRO_PLACE),
 					functions.containsKey(LispNames.EVAL_SPECIAL_LET),
+					functions.containsKey(LispNames.EVAL_SPECIAL_LAMBDA),
+					functions.containsKey(LispNames.EVAL_DEFUN_LAMBDA),
 					functions.containsKey(LispNames.EVAL_ROW_FLET) || functions.containsKey(LispNames.EVAL_ROW_LABELS),
 					functions.containsKey(LispNames.EVAL_ROW_MACROLET),
 					functions.containsKey(LispNames.EVAL_ROW_SYMBOL_MACROLET),
@@ -8067,6 +8077,13 @@ public final class WasmLispCompiler implements LispCompiler {
 			}
 			if (evalHooks.specialLet()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_SPECIAL_LET);
+				offsetsBuilder.add(stringTable, LispNames.EVAL_SPECIAL_MARK);
+			}
+			if (evalHooks.specialLambda()) {
+				offsetsBuilder.add(stringTable, LispNames.EVAL_SPECIAL_LAMBDA);
+			}
+			if (evalHooks.defunLambda()) {
+				offsetsBuilder.add(stringTable, LispNames.EVAL_DEFUN_LAMBDA);
 			}
 			if (evalHooks.localFunctions()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_LOCAL_FUNCTIONS);
@@ -8091,7 +8108,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			}
 			WasmEvalRuntimeBuilder.CountChecks counts = new WasmEvalRuntimeBuilder.CountChecks(arityChkIndex,
 					countedIds, numbersValues);
-			envLookupBody = WasmEvalRuntimeBuilder.buildEnvLookupBody();
+			envLookupBody = WasmEvalRuntimeBuilder
+				.buildEnvLookupBody(evalHooks.specialLet() ? offsets.of(LispNames.EVAL_SPECIAL_MARK) : -1);
 			evalBody = WasmEvalRuntimeBuilder.buildEvalBody(offsets, counts,
 					evalRunsForms ? globalAccessIndex(functions) : -1, evalForwarders, this.usesIdentityHashTables,
 					symfuncrefFuncIndex(), unboundReport, evalHooks);
@@ -12287,11 +12305,12 @@ public final class WasmLispCompiler implements LispCompiler {
 		shaken = last.module();
 		finalRemap = composed(finalRemap, last.funcRemap());
 		if (!prefersSize) {
-			// At the speed levels, over the ordered module, the runs of its cold code,
-			// each a function that is called where one stood
+			// At the speed levels, over the ordered module, the runs of its cold code and
+			// of its misses, each a function that is called where one stood
 			// (.kb/optimize-dead-code-elimination.md, "A run of instructions, once"): a
-			// frame more on the way to a throw or in what runs once, none elsewhere.
-			am.ik.wasm.WasmOutliner.Outlined outlined = am.ik.wasm.WasmOutliner.outlineCold(shaken,
+			// frame more on the way to a throw, in what runs once and behind a type test
+			// that failed, none where one held.
+			am.ik.wasm.WasmOutliner.Outlined outlined = am.ik.wasm.WasmOutliner.outlineAside(shaken,
 					finished(runOnce, finalRemap)::get);
 			shaken = outlined.module();
 			finalRemap = composed(finalRemap, outlined.funcRemap());

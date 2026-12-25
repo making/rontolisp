@@ -53,11 +53,11 @@ public final class BuiltinCallArity {
 	 * The built-ins whose keyword tail is judged here, by their {@link BuiltinKeywords}
 	 * row, with the argument index the tail begins at: those no expansion every backend
 	 * goes through checks -- the compilers lower {@code make-array},
-	 * {@code make-hash-table} and {@code load} themselves, reading only the literal
-	 * keywords they know.
+	 * {@code make-hash-table}, {@code load}, {@code open} and {@code close} themselves,
+	 * reading only the literal keywords they know.
 	 */
 	private static final Map<String, Integer> CALL_CHECKED_KEYWORD_TAILS = Map.of(LispNames.MAKE_ARRAY, 1,
-			LispNames.MAKE_HASH_TABLE, 0, LispNames.LOAD, 1);
+			LispNames.MAKE_HASH_TABLE, 0, LispNames.LOAD, 1, LispNames.OPEN, 1, LispNames.CLOSE, 1);
 
 	private BuiltinCallArity() {
 	}
@@ -279,15 +279,12 @@ public final class BuiltinCallArity {
 	 * argument forms evaluated left to right, as the interpreter evaluates them before
 	 * the built-in rejects the count, then {@code (%program-error "message")} -- whose
 	 * literal message is what the compile paths' static warning reports
-	 * ({@link CompileWarnings#warnStaticProgramError}). A three-argument {@code close}
-	 * whose second argument is not the literal {@code :abort} is rejected as the
-	 * interpreter's implementation rejects it ({@code CLOSE expects 1 argument, got 3}).
-	 * A {@code make-array}, {@code make-hash-table} or {@code load} whose keyword tail
-	 * its row rejects ({@link #CALL_CHECKED_KEYWORD_TAILS}) signals the same way, with
-	 * the text the interpreter's implementation reports; a computed indicator is
-	 * rejected, as every other row's call-form check rejects one. A tail of theirs that
-	 * repeats a keyword is replaced by the call it reduces to
-	 * ({@link LispMacroExpander#leftmostKeywords}).
+	 * ({@link CompileWarnings#warnStaticProgramError}). A keyword tail judged here
+	 * ({@link #CALL_CHECKED_KEYWORD_TAILS}) that its row rejects signals the same way,
+	 * with the text the interpreter's implementation reports; a computed indicator is
+	 * rejected, as every other row's call-form check rejects one -- but in an
+	 * {@code open}, which reads it when it runs. A tail that repeats a keyword is
+	 * replaced by the call it reduces to ({@link LispMacroExpander#leftmostKeywords}).
 	 * @param call the call, a proper list headed by a symbol
 	 * @return the replacement form, or {@code null} when the count and the tail fit
 	 */
@@ -304,16 +301,9 @@ public final class BuiltinCallArity {
 			args.add(cell.car());
 		}
 		if (shape.accepts(args.size())) {
-			// close's pair is :abort v and nothing else: the lowerings strip a LITERAL
-			// :abort, and anything else in that position is the interpreter's
-			// implementation rejecting the count (a computed keyword included -- no
-			// lowering can take one).
-			if (LispNames.CLOSE.equals(head.name()) && args.size() == 3
-					&& !(args.get(1) instanceof LispSymbol keyword && LispNames.ABORT_KEYWORD.equals(keyword.name()))) {
-				return signalAfterArguments(call, args, ClosRegistry.arityMessage(LispNames.CLOSE, 1, false, 3));
-			}
 			Integer tailStart = CALL_CHECKED_KEYWORD_TAILS.get(head.name());
-			if (tailStart == null) {
+			if (tailStart == null || LispNames.OPEN.equals(head.name()) && (OpenModes.isPositional(args)
+					|| LispMacroExpander.hasComputedOpenOptionKey(args.subList(1, args.size())))) {
 				return null;
 			}
 			String problem = BuiltinKeywords.problem(head.name(), args, tailStart);
