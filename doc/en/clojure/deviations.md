@@ -252,7 +252,9 @@ Conformance is partial by design. Where behavior departs from the Clojure oracle
   so `(contains? (ancestors Long) Number)` is `true` and the set prints `java.lang.Number`;
   elsewhere it is the keyword (`:java.lang.Number`). A core kind (`:string`, `:map`, ...) adds the supers of the
   values it stands for: a function `isa?` `clojure.lang.IFn` and its `ancestors` hold it,
-  interfaces and `Object` included, like the oracle's inheritance. A `defmethod` on a
+  interfaces and `Object` included, like the oracle's inheritance. The class of any other
+  value here (`clojure.lang.Var`, `clojure.lang.Delay`, `java.util.Date`) follows the
+  oracle's supers too, so `(isa? clojure.lang.Var clojure.lang.IDeref)` is `true`. A `defmethod` on a
   `clojure.lang` class no value here has (`clojure.lang.PersistentVector$ChunkedSeq`) never
   matches.
   A record or a deftype stands for host classes that are no one value here: it `isa?`

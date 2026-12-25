@@ -755,14 +755,59 @@ public final class LispString implements LispVal {
 		return this.value();
 	}
 
+	/**
+	 * Whether the other object is a string of the same content, {@link #value()} equal to
+	 * its {@code value()}. Read off the two buffers: a lookup keyed by strings asks this
+	 * per candidate, and rendering both sides cost more than the comparison.
+	 */
 	@Override
 	public boolean equals(Object o) {
-		return o instanceof LispString other && this.value().equals(other.value());
+		if (this == o) {
+			return true;
+		}
+		if (!(o instanceof LispString other)) {
+			return false;
+		}
+		if (this.displacedTo != null || other.displacedTo != null) {
+			return this.value().equals(other.value());
+		}
+		int length = this.length();
+		int otherLength = other.length();
+		for (int i = 0; i < length && i < otherLength; i++) {
+			int mine = this.chars[i];
+			int theirs = other.chars[i];
+			if (mine != theirs) {
+				// the two halves of a surrogate pair in a slot each are the content of
+				// the character they spell
+				return Character.isSupplementaryCodePoint(mine) != Character.isSupplementaryCodePoint(theirs)
+						&& this.value().equals(other.value());
+			}
+		}
+		return length == otherLength;
 	}
 
+	/**
+	 * {@code value().hashCode()}, the sum {@link String#hashCode()} specifies over the
+	 * UTF-16 units, read off the buffer.
+	 */
 	@Override
 	public int hashCode() {
-		return this.value().hashCode();
+		if (this.displacedTo != null) {
+			return this.value().hashCode();
+		}
+		int hash = 0;
+		int length = this.length();
+		for (int i = 0; i < length; i++) {
+			int codePoint = this.chars[i];
+			if (Character.isSupplementaryCodePoint(codePoint)) {
+				hash = 31 * hash + Character.highSurrogate(codePoint);
+				hash = 31 * hash + Character.lowSurrogate(codePoint);
+			}
+			else {
+				hash = 31 * hash + codePoint;
+			}
+		}
+		return hash;
 	}
 
 	@Override

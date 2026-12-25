@@ -1216,11 +1216,8 @@ every body, the namespace's own 19 while `clojure.core.async` loads.
   `ring-hello.clj` as a component (876,167 B, 203,060 gzip -9).
 - `class` of a var is `clojure.lang.Var` ("Vars and metadata"): its wrapper read as a list, so
   a var object in a form took `-analyze-form`'s `ISeq` row where the oracle takes `:default`.
-- Found beside it, not done: `(isa? clojure.lang.Var clojure.lang.IDeref)` is false (the class
-  has no kind and is no chained class, `ClojureClassBases.isChained`), so a class dispatch
-  finds a row of `clojure.lang.Var` itself but none of its supers; `all-ns` in a function of
-  an earlier namespace still answers its call site's names where the program RUNS (pinned
-  snapshots, "Namespaces and project files").
+- Found beside it, not done: `all-ns` in a function of an earlier namespace still answers its
+  call site's names where the program RUNS (pinned snapshots, "Namespaces and project files").
 - No other Clojure runs tools.analyzer.jvm: cljw stops at `Long/getLong`, ClojureScript and
   ClojureCLR port the analyzer, babashka maps `go` to `thread`.
 
@@ -2474,7 +2471,7 @@ real `Class` objects, so a class value of another shape would be unequal to them
   the oracle's. A `definterface`'s name answers `(%clojure-type-class "ns.I" 1537 '())`, its
   member-less interface stub, so `class?`, `.isInterface` and `bases` answer the oracle's.
 - **Rows the new class value meets**: `isa?` of a record's class on a host class now walks the
-  stub's interfaces ("Class values"), and `%clojure-class-rows`/`%clojure-class-bases` read a
+  stub's interfaces ("Class values"), and `%clojure-class-value-bases` reads a
   host class object's name too, so a session whose library keeps the host arms
   (`LispEvaluator.loadClojureLibrary`) answers `parents` of a record's class rather than nil. A
   kind keyword's method row is taken by a program type's class only when its own kind answers
@@ -3162,7 +3159,7 @@ function replacement.
   class spelling by the keyword `class` answers, `nil` by the `(:C%NIL)` marker the dispatcher maps
   a true nil to (no table keys on nil; a literal `:nil` keeps its row). A class no keyword stands
   for (`clojure.lang.ISeq`) keys its row by its class value, which a kind's keyword reaches only
-  through the class rows: such a key sets `usedClassChains` and `allClassRows`
+  through the class table: such a key sets `usedClassChains` and `allClassRows`
   (`dispatchElementForm`), as `isa?` does. Before, the row was dead in a program naming no other
   class walk (measured 2026-12-24: a list answered `:default` beside an `ISeq` method).
 - The six introspection verbs (`methods`, `get-method`, `remove-method`, `prefer-method`,
@@ -3238,10 +3235,8 @@ function replacement.
   `ClojureInteropTest#aMultimethodDispatchesOnAHostClassOfNoKind`.
 - **The search past an exact miss (`C%H-FIND`) is one `isa?` per row, and the macro-time image
   keeps its answers** (`ClojureMacroTime.rememberingFinds`): a compiled program pays a row
-  some instructions, the image a walked call per form. With every class row in the image an
-  `isa?` of a keyword naming no class still scans the 67 rows (`%clojure-class-row`, a
-  self-call per row), and a kind keyword walks its supers' rows again for every row it is
-  not. An answer is kept per method table and dispatch value, under what the search read:
+  some instructions, the image a walked call per form, and a class keyword walks its supers
+  again for every row it is not. An answer is kept per method table and dispatch value, under what the search read:
   the method and preference tables as written so far (`LispHashTable.writes`, counted by
   every store, removal and clear), the hierarchy, default and `Object` method by identity,
   and the definitions the image holds (a count moved by every hand-over and every `eval` of
@@ -3249,13 +3244,12 @@ function replacement.
   content nothing writes (a keyword, the nil marker, a designator, a symbol, a number, a
   character, a host class), by the thread evaluating; an ambiguous search signals and keeps
   nothing. Measured 2026-12-25 on core.async's one-line probe, the image sampled by function
-  name: 15,794 searches were 53.6% of the samples, 16.06 M of the run's 33.4 M calls the row
-  scan; kept, 1,476 searches run (6-8%). Weighed and not made: the memo in the runtime (a
+  name, while an `isa?` still scanned the class rows by a call each: 15,794 searches were
+  53.6% of the samples; kept, 1,476 searches run (6-8%). Weighed and not made: the memo in the runtime (a
   `defmethod`, `remove-method` and `prefer-method` are inline stores, so every multimethod
   program would grow by the reset at each); a walk comparing a value that descends from
   nothing to each row (it took 109 k of 248 k `isa?` calls: tools.analyzer's
-  `-analyze-form` keys by class); `%clojure-class-row` as `assoc :test #'equal` (5-10 times
-  the scan on the interpreter, +41 B of wasm in a class-dispatch module). Trap: a top-level
+  `-analyze-form` keys by class). Trap: a top-level
   `remove-method` or `prefer-method` is no definition handed to the image, so a body
   dispatches as if it had not run (the oracle applies it; measured 2026-12-25, as before the
   memo). Pin: clojure-spec `a-macro-body-calls-the-programs-definitions` (a method and a
@@ -3375,24 +3369,32 @@ function replacement.
   (`classKey`) to the keyword `class` answers for its values: a core class its kind, a record its
   tag, a throwable, a stream class, an interface among their supers or `Object` its own name. Like
   the oracle's, `descendants` of a class refuses and the three readers answer nil for nothing
-  (`not-empty`). Here `C%H-SUPERS` holds class rows `(name base ...)` from `ClojureClassBases`
-  (tables pinned to reflection by `ClojureClassBasesTest`), read by `clojure.lisp`'s "Class
-  chains". Every class row `isa?` `Object`, an interface too (`isAssignableFrom`), while an
-  interface's supers stop short of it. A record, deftype or `reify` is a row `(name . t)`: its host
+  (`not-empty`). Here `C%H-SUPERS` is an `equal` table, class name -> the names of its bases,
+  filled from the direct bases `ClojureClassBases` resolves (tables pinned to reflection by
+  `ClojureClassBasesTest`) and read by `clojure.lisp`'s "Class chains". Every class there `isa?`
+  `Object`, an interface too (`isAssignableFrom`), while an interface's supers stop short of it.
+  A record, deftype or `reify` stands at `t`: its host
   classes are no one value here, so its supers are `Object` alone (the documented deviation; a
-  protocol interface its body implements answers ahead of the rows, "The interface as a class
-  value"). A core kind's row holds the supers of its values (`ClojureValueClasses.kindSupers`, read
-  off the oracle on JDK 25). Any class of the oracle's jar (`ClojureLangJar`: 715 `clojure.lang`
+  protocol interface its body implements answers ahead of the table, "The interface as a class
+  value"). A core kind stands at the bases of its values' classes
+  (`ClojureValueClasses.kindBases`, read off the oracle on JDK 25). Any class of the oracle's jar (`ClojureLangJar`: 715 `clojure.lang`
   classes, nested ones included) reads in value position as a keyword no value answers, so methods
   on it load and never match, while a typo stays `unknown name` (pin: clojure-spec
   `create-with-check-builds-checking-duplicate-keys`). Rows are recorded per class a program
   names plus the classes a value may have unnamed (`ClojureClassBases.implicitClasses`);
-  `Object` or a hierarchy reader records them all, since a class keyword can always reach the
-  readers. `usedClassChains` gates everything and the readers set it too, so a program spelling no
-  class still walks the rows. A session sets the rows ahead of the first buffer spelling one and
-  appends later buffers'
+  `Object`, an `isa?` or a hierarchy reader records them all, since a class keyword can always
+  reach them. The classes only some programs' values have (a var, a delay, a volatile, an
+  instant ...: `ClojureClassBases.valueClasses`) are a statement per arm family, shed with the
+  family's arms (`ClojureArms.NOTE_VALUE_CLASSES`). A whole program that is not open, walks no
+  host class object and reads no class graph (`parents`, `supers` ...) asks about the classes it
+  names alone, so each row keeps the nearest of those among the class's supers and a class
+  reaching none has no row (`ClojureLowering.noteAskedClasses`); left with none, it takes the
+  hierarchy runtime of a program without classes. `usedClassChains` gates everything and the
+  readers set it too, so a program spelling no
+  class still walks the table. A session makes the table ahead of the first buffer spelling one
+  and adds later buffers' rows
   (`ClojureSessionTest#aBufferSpelling*`, `#aSessionReadsAClassKeywordsSupersInALaterBuffer`). A
-  class keyword with no row asks the host arm `%clojure-host-class-rows`, so a host throwable no
+  class keyword with no row asks the host arm `%clojure-host-name-bases`, so a host throwable no
   construction names walks too on the interpreter and the JVM
   (`ClojureInteropTest#theClassOfAHostThrowableNoConstructionNamesTakesItsSupersFromTheHost`),
   reflecting on every miss, uncached: only a dotted name of a `java:` program pays it.
@@ -3413,23 +3415,18 @@ function replacement.
   `:java.util.AbstractList` and not `=` the class literal, where class objects match the oracle;
   registering the chain at run time where
   `class` reads a condition -- every program calling `class` on one would carry the table and the
-  write, while the rows are known at lowering time for every class but a host-returned
+  write, while the bases are known at lowering time for every class but a host-returned
   throwable's.
 - **Class values in the readers**. In a program that can hold a class value
   (`ClojureLowering.classObjects`: a class literal, a `class` call, a `Class/forName`),
-  `parents`/`ancestors`/`descendants` answer each class keyword of `C%H-CLASS-OBJECTS` -- the
-  emitted rows' classes, names and bases, but a record's -- as its class value
+  `parents`/`ancestors`/`descendants` answer each class keyword the class table holds -- but a
+  record's -- as its class value
   (`%clojure-class-value`, "Class values"). So `(contains? (ancestors Long) Number)` holds and
-  the set prints like the oracle's. The list asks the host nothing: a row's class is one of the
-  tables. Where the walk is not the host's, `isa?` and the readers read a class value of such a
-  class as its keyword first (`%clojure-class-designator-key`), so a member walks on. A program
-  holding none keeps the keywords. A kind's
-  row leaves out its values' own class when that class spells the kind (`kindSupers`: `String`
-  is `:string`), so `(parents String)` is the oracle's six, and when the kind is keyed by
-  the class's name (`clojure.lang.Namespace`). Trap: a row naming itself among its bases
-  never ends a walk that finds nothing -- `(isa? (class *ns*) clojure.lang.IReference)` was
-  a stack overflow on the interpreter until 2026-12-25 (clojure-spec
-  `class-dispatch-maps-host-spellings-to-kind-keywords`). Size, measured 2026-11-25 (wasm P1 /
+  the set prints like the oracle's. Where the walk is not the host's, `isa?` and the readers read a class value of such a
+  class as its keyword first (`%clojure-class-designator-key`), so a member walks on, and
+  `derive` keys a class value the same way. A program
+  holding none keeps the keywords. Trap: a row naming itself among its bases
+  never ends a walk that finds nothing. Size, measured 2026-11-25 (wasm P1 /
   `--optimize=size` / component / JVM class): `examples/clojure/demo.clj`, a program of class
   literals and no hierarchy, and a `class` multimethod byte-identical; a program with a
   hierarchy reader and no class literal -200 / -200 / -200 / -142 (the kinds' own classes);
