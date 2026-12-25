@@ -85,6 +85,7 @@ import am.ik.rontolisp.compiler.ShadowedBuiltins;
 import am.ik.rontolisp.compiler.SequenceIoNarrowing;
 import am.ik.rontolisp.compiler.SplicedComponentGroups;
 import am.ik.rontolisp.compiler.StreamDesignators;
+import am.ik.rontolisp.compiler.StreamOperandChecks;
 import am.ik.rontolisp.compiler.SuspendingImports;
 import am.ik.rontolisp.compiler.WasmImportDirective;
 import am.ik.wasm.ComponentCoreNames;
@@ -3665,7 +3666,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		PackageResolver packageResolver = new PackageResolver();
 		program = packageResolver.resolveProgram(program);
 		// A stream operator's argument is a stream (compiler/StreamOperandChecks).
-		program = am.ik.rontolisp.compiler.StreamOperandChecks.process(program);
+		StreamOperandChecks.Result streamChecks = StreamOperandChecks.process(program);
+		program = streamChecks.program();
 		// A quoted designator of a wrapped built-in becomes #'name before any wrapper
 		// gate scans the program for that spelling (compiler/FunctionDesignators).
 		program = am.ik.rontolisp.compiler.FunctionDesignators.normalizeBuiltinDesignators(program);
@@ -4274,6 +4276,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (usesStreamValues) {
 			closRegistry.ensureClosedStreamErrorSeeded();
 		}
+		final boolean resolvesStreamDesignators = usesStreamValues && streamChecks.resolvesDesignators();
 		// What a computed open option can be, beyond the six-leaf dispatch: decided on
 		// the program as written, before any open is lowered.
 		final OpenAdmission openAdmission = (OpenAdmission) gates[5];
@@ -5217,9 +5220,15 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (hasStreamCheck) {
 			inject(usesStreamValues
 					? LispMacroExpander.checkStreamValueRuntimeWrapper(
-							programUsesSymbol(program, LispNames.MAKE_SYNONYM_STREAM), ehMode && hasLandingPad)
+							programUsesSymbol(program, LispNames.MAKE_SYNONYM_STREAM), ehMode && hasLandingPad,
+							resolvesStreamDesignators)
 					: LispMacroExpander.checkStreamRuntimeWrapper(LispNames.STREAM_HANDLE_P_QUALIFIED, false), defuns,
 					injectedRuntimeDefuns, injectedForms, specialVars);
+			if (resolvesStreamDesignators) {
+				inject(LispMacroExpander.checkFormatDestinationRuntimeWrapper(
+						streamChecks.rebound().contains(LispNames.STANDARD_OUTPUT_VAR)), defuns, injectedRuntimeDefuns,
+						injectedForms, specialVars);
+			}
 		}
 		// The shared name dispatches injected below are called only from the sites the
 		// compiler lowers onto them, never through a designator: no dispatcher case
@@ -6061,6 +6070,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			.usesEqualpHashTables(this.usesEqualpHashTables)
 			.usesIdentityHashTables(this.usesIdentityHashTables)
 			.usesStreamValues(usesStreamValues)
+			.resolvesStreamDesignators(resolvesStreamDesignators)
 			.openAdmission(openAdmission)
 			.typedArrayCodes(typedArrayCodes)
 			.layoutAddresses(layoutAddresses)
@@ -15156,6 +15166,12 @@ public final class WasmLispCompiler implements LispCompiler {
 		boolean usesStreamValues = false;
 
 		/**
+		 * True when a stream check answers the stream nil stands for
+		 * ({@code StreamOperandChecks.Result.resolvesDesignators}).
+		 */
+		boolean resolvesStreamDesignators = false;
+
+		/**
 		 * The computed open option values the program can pass
 		 * ({@link OpenAdmission#of}).
 		 */
@@ -16006,6 +16022,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			this.usesEqualpHashTables = builder.usesEqualpHashTables;
 			this.usesIdentityHashTables = builder.usesIdentityHashTables;
 			this.usesStreamValues = builder.usesStreamValues;
+			this.resolvesStreamDesignators = builder.resolvesStreamDesignators;
 			this.openAdmission = builder.openAdmission;
 			this.typedArrayCodes = builder.typedArrayCodes;
 			this.usesSeqString = builder.usesSeqString;
@@ -16220,6 +16237,8 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			private boolean usesStreamValues = false;
 
+			private boolean resolvesStreamDesignators = false;
+
 			private OpenAdmission openAdmission = OpenAdmission.LITERAL_ONLY;
 
 			private int typedArrayCodes = 0;
@@ -16433,6 +16452,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				this.usesEqualpHashTables = proto.usesEqualpHashTables;
 				this.usesIdentityHashTables = proto.usesIdentityHashTables;
 				this.usesStreamValues = proto.usesStreamValues;
+				this.resolvesStreamDesignators = proto.resolvesStreamDesignators;
 				this.openAdmission = proto.openAdmission;
 				this.typedArrayCodes = proto.typedArrayCodes;
 				this.usesSeqString = proto.usesSeqString;
@@ -16770,6 +16790,11 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			Builder usesStreamValues(boolean usesStreamValues) {
 				this.usesStreamValues = usesStreamValues;
+				return this;
+			}
+
+			Builder resolvesStreamDesignators(boolean resolvesStreamDesignators) {
+				this.resolvesStreamDesignators = resolvesStreamDesignators;
 				return this;
 			}
 
@@ -17856,13 +17881,9 @@ public final class WasmLispCompiler implements LispCompiler {
 
 		final StringEntry sfPrefix;
 
-		// Bit-vector printing: the "#*" prefix and the two bit spellings. A rank-1
-		// bit-stamped array prints #* when every element is 0/1.
+		// Bit-vector printing: the "#*" prefix. A rank-1 bit-stamped array prints #*
+		// when every element is 0/1.
 		final StringEntry bitPrefix;
-
-		final StringEntry bitZero;
-
-		final StringEntry bitOne;
 
 		// Complex printing: the "#C(" prefix of the "#C(re im)" form the printer
 		// writes around the two recursively rendered parts (the space between them
@@ -17936,8 +17957,6 @@ public final class WasmLispCompiler implements LispCompiler {
 			this.fPrefix = addBodyString("#d(");
 			this.sfPrefix = addBodyString("#f(");
 			this.bitPrefix = addBodyString("#*");
-			this.bitZero = addBodyString("0");
-			this.bitOne = addBodyString("1");
 			this.complexPrefix = addBodyString("#C(");
 			this.minus = addBodyString("-");
 			this.period = addBodyString(".");

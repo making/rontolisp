@@ -2359,6 +2359,13 @@ public final class LispNames {
 	public static final String CHECK_STREAM_RUNTIME = "%CHECK-STREAM-RUNTIME";
 
 	/**
+	 * The shared defun a compiled check of a {@code format} destination calls where the
+	 * checks resolve the designator, {@code (%check-format-destination-runtime x)}
+	 * ({@code LispMacroExpander.checkFormatDestinationRuntimeWrapper}).
+	 */
+	public static final String CHECK_FORMAT_DESTINATION_RUNTIME = "%CHECK-FORMAT-DESTINATION-RUNTIME";
+
+	/**
 	 * The shared {@code close} a wasm program of two sites or more calls,
 	 * {@code (%close-runtime stream)} ({@code LispMacroExpander.closeRuntimeWrapper}).
 	 */

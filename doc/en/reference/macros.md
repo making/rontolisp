@@ -51,7 +51,7 @@ description and a runnable example you can evaluate in your browser.
 | `assert` | `(assert test-form [(place...) [datum args...]])` | Signal an error when `test-form` is false; return nil when it is true. In restart mode a `store-value` restart stores the new value into every place and re-tests |
 | `declare` | `(declare declaration...)` | Parsed no-op: evaluates to nil, arguments never evaluated or validated |
 | `declaim` | `(declaim declaration...)` | Parsed no-op like `declare`, for file-level declarations |
-| `proclaim` | `(proclaim declaration)` | Parsed no-op like `declaim` (deviates from CL: classified as a macro, the argument is not evaluated) |
+| `proclaim` | `(proclaim declaration)` | No-op like `declaim`, but the argument is evaluated |
 | `the` | `(the type form)` | Returns the value of `form` unchanged; the type is not checked |
 | `eval-when` | `(eval-when (situation...) body...)` | At top level any situation runs the body as a `progn`, spliced so nested `defun`/`defmacro` definitions are collected; anywhere else only `:execute` does, and the form answers `nil` otherwise |
 | `locally` | `(locally declaration... form...)` | Evaluates the body as a `progn`; the leading `declare` forms are dropped (declarations are parsed no-ops) |

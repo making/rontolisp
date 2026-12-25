@@ -4733,9 +4733,10 @@ public final class LispMacroExpander {
 						structAccessors, closRegistry, stringsExist, setfFunctions, everyValue);
 			}
 			return switch (accessor) {
-				// (setf (documentation 'name 'doc-type) "...") -> the docstring value:
-				// docstrings are not stored anywhere (lite, matching the nil reader).
-				case LispNames.DOCUMENTATION -> value;
+				// (setf (documentation 'name 'doc-type) "...") -> the docstring value,
+				// behind the place's computed subforms: docstrings are not stored
+				// anywhere (lite, matching the nil reader).
+				case LispNames.DOCUMENTATION -> afterOperands(placeCons, value);
 				// (setf (symbol-function 'f) fn) / (setf (fdefinition 'f) fn): install
 				// fn as f's global function binding in the runtime function namespace
 				// (the write-side twin of fmakunbound's tombstone); the primitive
@@ -7322,17 +7323,26 @@ public final class LispMacroExpander {
 
 	/**
 	 * A {@code :start} / {@code :end} call as the call to lower in its place, where a
-	 * lowering that evaluates the two bounds in that order would not evaluate this one as
-	 * it is spelled: the leftmost pairs of a tail that repeats a keyword
-	 * ({@link #leftmostKeywords}), the forms bound ahead of the call where {@code :end}
-	 * stands first.
+	 * lowering that reads the two bounds and nothing else, and evaluates them in that
+	 * order, would not evaluate this one as it is spelled: the call without what
+	 * {@code :allow-other-keys} admits ({@link IgnoredArgument}), the leftmost pairs of a
+	 * tail that repeats a keyword ({@link #leftmostKeywords}), the forms bound ahead of
+	 * the call where {@code :end} stands first.
 	 * @param cons the call
 	 * @param start the index its keyword tail begins at
 	 * @return the call to lower instead, or null when the lowering's order is the call's
+	 * or the tail is malformed
 	 */
 	public static @Nullable LispVal boundsInCallOrder(LispCons cons, int start) {
-		LispVal leftmost = leftmostKeywords(cons, start);
 		List<LispVal> parts = cons.toList();
+		if (BuiltinKeywords.problem(LispNames.FILL, parts, start) != null) {
+			return null;
+		}
+		LispVal bounded = IgnoredArgument.dropKeywords(cons, start, FILL_KEYWORDS::contains, true);
+		if (bounded != null) {
+			return bounded;
+		}
+		LispVal leftmost = leftmostKeywords(cons, start);
 		if (leftmost != null || keywordsInOrder(parts, FILL_KEYWORDS, start) || callCount(parts) < 2) {
 			return leftmost;
 		}
@@ -9123,21 +9133,27 @@ public final class LispMacroExpander {
 
 	}
 
-	// The (%program-error "...") form a call with a malformed keyword tail lowers to, or
-	// null when the tail is well-formed against the operator's BuiltinKeywords row. The
-	// expander RETURNS the signal instead of throwing: CLHS 3.5.1.4-6 make a bad keyword,
-	// an odd tail and a wrong count program-errors the CALL signals, so the interpreter's
-	// handler-case sees them and the compiled backends keep the program compilable,
-	// signaling at the call site (the undefined-function precedent). The form inherits
-	// the call's position so a compile-time warning can name it. A well-formed tail that
-	// repeats a keyword answers the call it reduces to, so no expansion reads one.
+	// The (%program-error "...") form a call with a malformed keyword tail lowers to,
+	// behind the call's arguments, or null when the tail is well-formed against the
+	// operator's BuiltinKeywords row. The expander RETURNS the signal instead of
+	// throwing: CLHS 3.5.1.4-6 make a bad keyword, an odd tail and a wrong count
+	// program-errors the CALL signals, so the interpreter's handler-case sees them and
+	// the compiled backends keep the program compilable, signaling at the call site (the
+	// undefined-function precedent). The form inherits the call's position so a
+	// compile-time warning can name it. A well-formed tail an expansion would lose a form
+	// of answers the call it reduces to: one that passes a value the operator does not
+	// read (IgnoredArgument), one that repeats a keyword.
 	private static @Nullable LispVal keywordTailError(LispCons call, String name, List<LispVal> parts, int start) {
 		LispVal error = programErrorOrNull(call, BuiltinKeywords.problem(name, parts, start));
-		return error != null ? error : leftmostKeywords(call, start);
+		if (error != null) {
+			return error;
+		}
+		LispVal reduced = IgnoredArgument.dropKeywords(call, name, start);
+		return reduced != null ? reduced : leftmostKeywords(call, start);
 	}
 
 	private static @Nullable LispVal programErrorOrNull(LispCons call, @Nullable String problem) {
-		return problem == null ? null : programErrorForm(call, problem);
+		return problem == null ? null : afterOperands(call, programErrorForm(call, problem));
 	}
 
 	/**
@@ -16011,6 +16027,11 @@ public final class LispMacroExpander {
 	private static final List<String> REPLACE_KEYWORDS = List.of(LispNames.START1_KEYWORD, LispNames.END1_KEYWORD,
 			LispNames.START2_KEYWORD, LispNames.END2_KEYWORD);
 
+	/** {@code adjust-array}'s keywords, in the order its expansion binds their values. */
+	private static final List<String> ADJUST_ARRAY_KEYWORDS = List.of(LispNames.FILL_POINTER_KEYWORD,
+			LispNames.INITIAL_ELEMENT_KEYWORD, LispNames.INITIAL_CONTENTS_KEYWORD, LispNames.DISPLACED_TO_KEYWORD,
+			LispNames.DISPLACED_INDEX_OFFSET_KEYWORD);
+
 	// How many argument forms of a call are calls: only two of them make an evaluation
 	// order observable, so a call with fewer keeps the expansion it always had.
 	private static int callCount(List<LispVal> parts) {
@@ -16021,6 +16042,23 @@ public final class LispMacroExpander {
 			}
 		}
 		return calls;
+	}
+
+	// Whether two computed values of a keyword tail stand in the other order than the
+	// expansion evaluates them in.
+	private static boolean computedOutOfOrder(List<LispVal> parts, List<String> order, int start) {
+		int previous = -1;
+		for (int i = start; i + 1 < parts.size(); i += 2) {
+			if (parts.get(i) instanceof LispSymbol keyword && parts.get(i + 1) instanceof LispCons value
+					&& !isQuietForm(value)) {
+				int rank = order.indexOf(keyword.name());
+				if (rank < previous) {
+					return true;
+				}
+				previous = rank;
+			}
+		}
+		return false;
 	}
 
 	private static LispVal inKeywordOrder(@Nullable KeywordTail order, LispVal body) {
@@ -22076,32 +22114,16 @@ public final class LispMacroExpander {
 		}
 		LispVal startExpr = null;
 		LispVal endExpr = null;
-		// CL: the FIRST occurrence of a keyword is the one that counts, and a true
-		// :allow-other-keys admits keywords this operator has no use for.
-		boolean allowOtherKeys = false;
-		for (int k = i; k + 1 < parts.size(); k += 2) {
-			if (parts.get(k) instanceof LispSymbol key && ":ALLOW-OTHER-KEYS".equals(key.name())
-					&& !(parts.get(k + 1) instanceof LispNil)) {
-				allowOtherKeys = true;
-				break;
-			}
-		}
 		for (; i + 1 < parts.size(); i += 2) {
 			if (!(parts.get(i) instanceof LispSymbol key)) {
 				throw new UnsupportedOperationException(
 						LispNames.WRITE_STRING + " supports only literal keyword arguments: " + cons.print());
 			}
-			switch (key.name()) {
-				case ":START" -> startExpr = startExpr == null ? parts.get(i + 1) : startExpr;
-				case ":END" -> endExpr = endExpr == null ? parts.get(i + 1) : endExpr;
-				case ":ALLOW-OTHER-KEYS" -> {
-				}
-				default -> {
-					if (!allowOtherKeys) {
-						throw new UnsupportedOperationException(
-								LispNames.WRITE_STRING + ": unsupported keyword " + key.name());
-					}
-				}
+			if (LispNames.START_KEYWORD.equals(key.name())) {
+				startExpr = parts.get(i + 1);
+			}
+			else if (LispNames.END_KEYWORD.equals(key.name())) {
+				endExpr = parts.get(i + 1);
 			}
 		}
 		String prefix = "__ws" + MV_COUNTER.getAndIncrement();
@@ -22185,14 +22207,11 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Reads the call's keyword tail the way a lambda list reads it (CLHS 3.4.1.4): the
-	 * FIRST occurrence of {@code :start} / {@code :end} counts, a true
-	 * {@code :allow-other-keys} admits any other indicator, and an unknown indicator
-	 * without it -- or an odd tail -- is a {@code program-error} the CALL signals
-	 * ({@link BuiltinKeywords#problem}). An indicator that is not a literal symbol cannot
-	 * be matched at expansion time, so the call signals that it is unsupported. Neither
-	 * is an expansion-time refusal, which would lose the whole enclosing top-level form.
-	 * {@code tailError} is the form the whole call then lowers to.
+	 * Reads the bounds off the call, or answers in {@code tailError} the form the whole
+	 * call lowers to instead ({@link #boundedSequenceCall}). An indicator that is not a
+	 * literal symbol cannot be matched at expansion time, so the call signals that it is
+	 * unsupported -- as a malformed tail signals its {@code program-error}, no
+	 * expansion-time refusal, which would lose the whole enclosing top-level form.
 	 */
 	private static SequenceArgs parseSequenceArgs(LispCons cons, String op) {
 		List<LispVal> parts = cons.toList();
@@ -22201,24 +22220,35 @@ public final class LispMacroExpander {
 		}
 		LispVal start = null;
 		LispVal end = null;
-		LispVal tailError = keywordTailError(cons, op, parts, 3);
-		if (tailError == null) {
-			tailError = boundsInCallOrder(cons, 3);
-		}
+		LispVal tailError = boundedSequenceCall(cons, op);
 		for (int i = 3; tailError == null && i + 1 < parts.size(); i += 2) {
 			if (!(parts.get(i) instanceof LispSymbol key)) {
 				tailError = callTimeUnsupportedStub(
 						op + " supports only literal keyword indicators, got: " + parts.get(i).print());
 			}
 			else if (LispNames.START_KEYWORD.equals(key.name())) {
-				start = start == null ? parts.get(i + 1) : start;
+				start = parts.get(i + 1);
 			}
 			else if (LispNames.END_KEYWORD.equals(key.name())) {
-				end = end == null ? parts.get(i + 1) : end;
+				end = parts.get(i + 1);
 			}
 		}
 		return new SequenceArgs(parts.get(1), parts.get(2), start == null ? new LispInteger(0) : start,
 				end == null ? LispNil.INSTANCE : end, tailError);
+	}
+
+	/**
+	 * What a {@code read-sequence} / {@code write-sequence} call evaluates in place of
+	 * itself before its bounds are read off it: the {@code program-error} of a malformed
+	 * tail, or the call with the two bounds alone, each once and in the order they are
+	 * evaluated ({@link #boundsInCallOrder}).
+	 * @param cons the call
+	 * @param op the operator
+	 * @return the form, or null when the bounds can be read as the call spells them
+	 */
+	public static @Nullable LispVal boundedSequenceCall(LispCons cons, String op) {
+		LispVal reduced = keywordTailError(cons, op, cons.toList(), 3);
+		return reduced != null ? reduced : boundsInCallOrder(cons, 3);
 	}
 
 	private static LispVal callOf(String op, LispVal arg) {
@@ -22419,13 +22449,22 @@ public final class LispMacroExpander {
 	 *         (if (if (streamp x) t (if (null x) designator-p nil)) x
 	 *             (%operand-type-error x op 'stream)))))
 	 * </pre>
+	 *
+	 * Where the checks resolve the designator
+	 * ({@code StreamOperandChecks.Result.resolvesDesignators}) the third argument is the
+	 * stream nil stands for: a nil {@code x} is a call with that one, and the last arm
+	 * asks {@code (streamp x)} alone. {@code x} stays a parameter nothing assigns, so the
+	 * wasm shaker reads its tag once for the three tests; a binding of {@code (or x
+	 * designator-p)} cost 34 B more.
 	 * @param synonymStreams whether the program can build a synonym stream
 	 * @param catchable whether a refusal can be caught, so that its type is carried as a
 	 * value: a quoted list is what keeps a wasm module's list printer, and a module that
 	 * only ends at a refusal says the same in a literal
+	 * @param resolvesDesignators whether a check answers the stream nil stands for
 	 * @return the helper's definition, wrapper-shaped
 	 */
-	public static LispVal checkStreamValueRuntimeWrapper(boolean synonymStreams, boolean catchable) {
+	public static LispVal checkStreamValueRuntimeWrapper(boolean synonymStreams, boolean catchable,
+			boolean resolvesDesignators) {
 		LispSymbol x = new LispSymbol(CHECK_STREAM_VALUE_VAR);
 		LispSymbol op = new LispSymbol(CHECK_STREAM_OPERATOR_VAR);
 		LispSymbol designator = new LispSymbol(CHECK_STREAM_DESIGNATOR_VAR);
@@ -22439,12 +22478,45 @@ public final class LispMacroExpander {
 				makeIf(abilityTest(objRef(s, LispLayout.STREAM_ABILITY_CELL), needs), x, refusal),
 				callOf(LispNames.CLOSED_STREAM_ERROR_INTERNAL, s));
 		LispVal body = makeIf(makeIf(needs, objIs(s, List.of(LispLayout.STREAM_TAG)), LispNil.INSTANCE), stream,
-				notAStreamCheck(LispNil.INSTANCE));
+				resolvesDesignators ? makeIf(callOf(LispNames.STREAMP, x), x, notAStream())
+						: notAStreamCheck(LispNil.INSTANCE));
 		if (synonymStreams) {
 			body = listToCons(List.of(new LispSymbol(LispNames.LET), listToCons(List.of(listToCons(List.of(s, x)))),
 					throughSynonymStreams(s), body));
 		}
+		if (resolvesDesignators) {
+			body = makeIf(makeIf(callOf(LispNames.NULL, x), designator, LispNil.INSTANCE),
+					listToCons(
+							List.of(new LispSymbol(LispNames.CHECK_STREAM_RUNTIME), designator, op, designator, needs)),
+					body);
+		}
 		return checkStreamDefinition(listToCons(List.of(x, op, designator, needs)), body);
+	}
+
+	/**
+	 * Builds the check of a {@code format} destination for a program whose checks resolve
+	 * the designator nil is to every other operator
+	 * ({@code StreamOperandChecks.Result.resolvesDesignators}): nil, which asks for the
+	 * string, is answered as it is, and {@code t} is {@code *standard-output*}, whose
+	 * value is checked and answered.
+	 *
+	 * <pre>
+	 * (lambda (x) (if x (%check-stream (if (eq x t) *standard-output* x) 'format nil) nil))
+	 * </pre>
+	 * @param standardOutputRebound whether the program gives {@code *standard-output*}
+	 * another value; without it {@code t} is left to the write
+	 * @return the helper's definition, wrapper-shaped
+	 */
+	public static LispVal checkFormatDestinationRuntimeWrapper(boolean standardOutputRebound) {
+		LispSymbol x = new LispSymbol(CHECK_STREAM_VALUE_VAR);
+		LispVal stream = standardOutputRebound ? makeIf(callOf(LispNames.EQ_GENERAL, x, LispTrue.INSTANCE),
+				new LispSymbol(LispNames.STANDARD_OUTPUT_VAR), x) : x;
+		LispVal check = listToCons(List.of(new LispSymbol(LispNames.CHECK_STREAM_INTERNAL), stream,
+				callOf(LispNames.UNSPELLED_QUOTE, new LispSymbol(LispNames.FORMAT)), LispNil.INSTANCE));
+		return listToCons(
+				List.of(new LispSymbol(LispNames.SETQ), new LispSymbol(LispNames.CHECK_FORMAT_DESTINATION_RUNTIME),
+						listToCons(List.of(new LispSymbol(LispNames.LAMBDA), listToCons(List.of(x)),
+								makeIf(x, check, LispNil.INSTANCE)))));
 	}
 
 	private static final String CHECK_STREAM_VALUE_VAR = "%cst_x";
@@ -22457,9 +22529,13 @@ public final class LispMacroExpander {
 		LispSymbol x = new LispSymbol(CHECK_STREAM_VALUE_VAR);
 		LispVal passes = makeIf(callOf(LispNames.STREAMP, x), LispTrue.INSTANCE,
 				makeIf(callOf(LispNames.NULL, x), new LispSymbol(CHECK_STREAM_DESIGNATOR_VAR), raw));
-		LispVal signal = listToCons(List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL), x,
-				new LispSymbol(CHECK_STREAM_OPERATOR_VAR), callOf(LispNames.QUOTE, new LispSymbol("STREAM"))));
-		return makeIf(passes, x, signal);
+		return makeIf(passes, x, notAStream());
+	}
+
+	private static LispVal notAStream() {
+		return listToCons(
+				List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL), new LispSymbol(CHECK_STREAM_VALUE_VAR),
+						new LispSymbol(CHECK_STREAM_OPERATOR_VAR), callOf(LispNames.QUOTE, new LispSymbol("STREAM"))));
 	}
 
 	private static LispVal directionRefusal(LispSymbol stream, LispSymbol operator, String predicate,
@@ -30550,10 +30626,10 @@ public final class LispMacroExpander {
 		}
 		List<LispVal> parts = cons.toList();
 		switch (head.name()) {
-			case LispNames.QUOTE, LispNames.UNSPELLED_QUOTE, LispNames.DECLARE, LispNames.DECLAIM, LispNames.PROCLAIM,
-					LispNames.GO, LispNames.DEFMACRO, LispNames.DEFINE_SYMBOL_MACRO, LispNames.DEFPACKAGE,
-					LispNames.IN_PACKAGE, LispNames.DEFGENERIC, LispNames.DEFTYPE, LispNames.DEFSETF,
-					LispNames.DEFINE_SETF_EXPANDER, LispNames.DEFINE_COMPILER_MACRO, LispNames.DEFINE_MODIFY_MACRO: {
+			case LispNames.QUOTE, LispNames.UNSPELLED_QUOTE, LispNames.DECLARE, LispNames.DECLAIM, LispNames.GO,
+					LispNames.DEFMACRO, LispNames.DEFINE_SYMBOL_MACRO, LispNames.DEFPACKAGE, LispNames.IN_PACKAGE,
+					LispNames.DEFGENERIC, LispNames.DEFTYPE, LispNames.DEFSETF, LispNames.DEFINE_SETF_EXPANDER,
+					LispNames.DEFINE_COMPILER_MACRO, LispNames.DEFINE_MODIFY_MACRO: {
 				// Data-only shapes, and definition bodies that do not see the lexical
 				// environment: kept verbatim.
 				return form;
@@ -36815,8 +36891,8 @@ public final class LispMacroExpander {
 	 * prelude helper that compares the value with the four test symbols and function
 	 * objects and makes the table through a literal {@code :test}. The compiled backends
 	 * choose a table's representation from that literal; the interpreter reads the value
-	 * itself and needs no lowering. Every other keyword stays unevaluated, as on a
-	 * literal site.
+	 * itself and needs no lowering. No other keyword is read here or on a literal site: a
+	 * form one passes has left the call already ({@link IgnoredArgument}).
 	 * @param cons the {@code make-hash-table} call
 	 * @param definedFunction whether a function is defined in the program being compiled;
 	 * the helper is spliced by {@link #mayMakeHashTableWithComputedTest}, and a site the
@@ -42210,6 +42286,10 @@ public final class LispMacroExpander {
 		LispVal leftmost = leftmostKeywords(cons, 3);
 		if (leftmost != null) {
 			return leftmost;
+		}
+		if (computedOutOfOrder(judged, ADJUST_ARRAY_KEYWORDS, 3)) {
+			KeywordTail tail = KeywordTail.of(parts, 3, "__adjk");
+			return tail.wrap(listToCons(tail.parts()));
 		}
 		LispVal initExpr = null;
 		boolean initGiven = false;
@@ -48438,14 +48518,30 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Expands {@code (proclaim ...)} to {@code nil}. Deviates from Common Lisp (where
-	 * {@code proclaim} is a function whose argument is evaluated): here it is a parsed
-	 * no-op like {@code declaim}, so the argument is not evaluated either.
+	 * Expands {@code (proclaim specifier)} to {@code nil}, a parsed no-op like
+	 * {@code declaim} -- but {@code proclaim} is a function, so its argument is
+	 * evaluated.
 	 * @param cons the proclaim expression
-	 * @return nil
+	 * @return nil, behind a computed argument
 	 */
 	public static LispVal expandProclaim(LispCons cons) {
-		return LispNil.INSTANCE;
+		return afterOperands(cons, LispNil.INSTANCE);
+	}
+
+	// The value of a call decided at expansion time, behind the call's computed operands:
+	// each is evaluated, whatever the operator does with it.
+	private static LispVal afterOperands(LispCons call, LispVal value) {
+		List<LispVal> forms = new ArrayList<>();
+		for (LispVal operand : call.cdr() instanceof LispCons operands ? operands.toList() : List.<LispVal>of()) {
+			if (!IgnoredArgument.isInert(operand)) {
+				forms.add(operand);
+			}
+		}
+		if (forms.isEmpty()) {
+			return value;
+		}
+		forms.add(value);
+		return makeProgn(forms);
 	}
 
 	/**
@@ -50305,9 +50401,12 @@ public final class LispMacroExpander {
 		if (keywordError != null) {
 			return keywordError;
 		}
-		LispVal leftmost = leftmostKeywords(cons, 2);
-		if (leftmost != null) {
-			return leftmost;
+		LispVal reduced = IgnoredArgument.dropKeywords(cons, 2, WRITE_KEYWORD_VARS::containsKey, false);
+		if (reduced == null) {
+			reduced = leftmostKeywords(cons, 2);
+		}
+		if (reduced != null) {
+			return reduced;
 		}
 		LispSymbol objectVar = new LispSymbol("__wts" + MV_COUNTER.getAndIncrement());
 		List<LispVal> bindings = new java.util.ArrayList<>();
@@ -51101,10 +51200,10 @@ public final class LispMacroExpander {
 	 * stored anywhere (a {@code (setf (documentation ...) "...")} discards its value the
 	 * same way, see {@link #expandSetf}).
 	 * @param cons the documentation expression
-	 * @return nil
+	 * @return nil, behind the computed arguments
 	 */
 	public static LispVal expandDocumentation(LispCons cons) {
-		return LispNil.INSTANCE;
+		return afterOperands(cons, LispNil.INSTANCE);
 	}
 
 	/**
@@ -51754,38 +51853,18 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * The bare (unquoted) symbols the compile backends' {@code make-array} recognizers
-	 * accept as literal {@code :element-type} designators. Any OTHER bare symbol in that
-	 * position is a VARIABLE holding a designator computed at run time -- the distinction
-	 * {@link #lowerRuntimeElementTypeMakeArray(LispCons)} needs.
-	 */
-	private static final java.util.Set<String> LITERAL_ELEMENT_TYPE_NAMES = java.util.Set.of("CHARACTER", "BASE-CHAR",
-			"STANDARD-CHAR", "FLOAT", "SINGLE-FLOAT", "DOUBLE-FLOAT", "SHORT-FLOAT", "LONG-FLOAT", "BIT", "FIXNUM",
-			"INTEGER", "NUMBER", "ATOM");
-
-	/**
 	 * Whether a {@code make-array :element-type} value is computed at RUN time rather
-	 * than being one of the literal designators every backend's expansion-time
-	 * recognizers accept: a {@code (quote ...)} form, the unquoted compound shape
-	 * ({@code (unsigned-byte 8)} -- a type name plus an integer), and the bare symbols in
-	 * {@link #LITERAL_ELEMENT_TYPE_NAMES} are all literal; anything else evaluable (a
-	 * variable, a call like {@code (stream-element-type s)}) is not.
+	 * than being a literal designator every backend's expansion-time recognizers read,
+	 * which is a {@code (quote ...)} form or {@code t}. Anything else is a form like any
+	 * other argument's: a symbol is a variable whatever it is named
+	 * ({@code (let ((character 'bit)) ...)}), a list is a call whatever it looks like
+	 * ({@code (nth 1 types)}, an unquoted {@code (unsigned-byte 8)}).
 	 * @param elementType the {@code :element-type} value expression
 	 * @return true when the designator is only known at run time
 	 */
 	public static boolean isRuntimeElementType(LispVal elementType) {
-		if (elementType instanceof LispCons cons) {
-			if (cons.car() instanceof LispSymbol q && LispNames.QUOTE.equals(q.name())) {
-				return false;
-			}
-			return !(cons.cdr() instanceof LispCons rest && rest.car() instanceof LispInteger);
-		}
-		if (elementType instanceof LispSymbol sym) {
-			String name = sym.name();
-			int colon = name.lastIndexOf(':');
-			return !LITERAL_ELEMENT_TYPE_NAMES.contains(colon >= 0 ? name.substring(colon + 1) : name);
-		}
-		return false;
+		return elementType instanceof LispSymbol || elementType instanceof LispCons cons
+				&& !(cons.car() instanceof LispSymbol q && LispNames.QUOTE.equals(q.name()));
 	}
 
 	/**
