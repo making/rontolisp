@@ -340,8 +340,8 @@ final class StartupFold {
 	}
 
 	/**
-	 * An instance of a structure made after the start-up: by the place that makes it and
-	 * the receivers behind that place.
+	 * An instance of a structure made after the start-up: by the place that makes it, the
+	 * receivers behind that place and, in the fine walk, the instance it is of.
 	 */
 	private static final class New extends El {
 
@@ -351,6 +351,9 @@ final class StartupFold {
 
 		final Ctx ctx;
 
+		/** The instance it is of ({@link StartupFold#ofWhat}), or null. */
+		final @Nullable El of;
+
 		final Cell[] cells;
 
 		/** Whether it was handed out: a value handed out may be it. */
@@ -359,12 +362,13 @@ final class StartupFold {
 		/** The instances of its structure its place makes, which it is one of. */
 		@Nullable Place place;
 
-		New(int id, Struct struct, LispCons site, Ctx ctx) {
+		New(int id, Struct struct, LispCons site, Ctx ctx, @Nullable El of) {
 			super(id, K_NEW);
 			this.struct = struct;
 			this.elStruct = struct;
 			this.site = site;
 			this.ctx = ctx;
+			this.of = of;
 			this.cells = new Cell[struct.slots.length];
 		}
 
@@ -985,7 +989,7 @@ final class StartupFold {
 
 	}
 
-	private record NewKey(Ctx ctx, Struct struct) {
+	private record NewKey(Ctx ctx, Struct struct, @Nullable El of) {
 	}
 
 	/** A structure the program defines, or one only the heap has an instance of. */
@@ -1268,8 +1272,10 @@ final class StartupFold {
 		/** Whether its name is one of the run-time's intrinsic functions. */
 		final boolean intrinsic;
 
-		/** Whether its name is one of the constant readers. */
-		final boolean constantReader;
+		/**
+		 * Whether a call of it with constants is evaluated: one of the readers of them.
+		 */
+		boolean constantReader;
 
 		/** Whether its name is one of the questions of a class's members. */
 		final boolean classQuestion;
@@ -3278,12 +3284,43 @@ final class StartupFold {
 		return ctx(atoms);
 	}
 
-	private New newAt(Struct struct, LispCons site, Ctx ctx) {
+	/**
+	 * What an instance a constructor makes is of, in the fine walk: the one instance the
+	 * constructor is given first -- the map of a view of it, the view of its iterator,
+	 * the iterator of the entry it gives. The receivers behind a place are
+	 * {@link #DEPTH}: past as many views of one another, those of two maps are one, which
+	 * gives out what either holds. One of an instance its own place made, itself or
+	 * behind others it is of, is told apart by the receivers alone: so the instances have
+	 * an end.
+	 * @param site the place that makes it
+	 * @param args what the constructor is given
+	 * @return the instance, or {@code null} for none
+	 */
+	private @Nullable El ofWhat(LispCons site, List<Value> args) {
+		if (!this.fine || args.isEmpty() || args.get(0).top) {
+			return null;
+		}
+		El[] first = args.get(0).els;
+		// nil beside it is what the slot it is read from holds before it is set
+		El of = first.length == 1 ? first[0] : first.length == 2 && first[0] == NIL_EL ? first[1] : null;
+		boolean one = of instanceof New made ? made.ctx != Ctx.PLACE : of instanceof Ref ref && ref.struct != null;
+		if (!one) {
+			return null;
+		}
+		for (El behind = of; behind instanceof New made; behind = made.of) {
+			if (made.site == site) {
+				return null;
+			}
+		}
+		return of;
+	}
+
+	private New newAt(Struct struct, LispCons site, Ctx ctx, @Nullable El of) {
 		HashMap<NewKey, New> at = this.news.computeIfAbsent(site, key -> new HashMap<>());
-		NewKey key = new NewKey(ctx, struct);
+		NewKey key = new NewKey(ctx, struct, of);
 		New known = at.get(key);
 		if (known == null) {
-			known = new New(this.nextId++, struct, site, ctx);
+			known = new New(this.nextId++, struct, site, ctx, of);
 			at.put(key, known);
 			struct.made++;
 			Place place = this.places.computeIfAbsent(site, key2 -> new HashMap<>())
@@ -3334,7 +3371,7 @@ final class StartupFold {
 		Place place = Objects.requireNonNull(made.place);
 		New standing = place.standing;
 		if (standing == null) {
-			standing = new New(this.nextId++, made.struct, made.site, Ctx.PLACE);
+			standing = new New(this.nextId++, made.struct, made.site, Ctx.PLACE, null);
 			standing.place = place;
 			place.standing = standing;
 		}
@@ -6727,7 +6764,7 @@ final class StartupFold {
 				for (int i = 1; i < args.size(); i++) {
 					held = join(held, args.get(i));
 				}
-				New made = newAt(struct, site, this.current.ctx);
+				New made = newAt(struct, site, this.current.ctx, null);
 				fresh(struct);
 				for (int i = 0; i < struct.slots.length; i++) {
 					writeOwn(cell(made, i), made.handed, struct, i, held);
@@ -8457,12 +8494,13 @@ final class StartupFold {
 	 * Has the walk keep apart more than a program of a wide reach can pay: every class of
 	 * exception a walk ends with, up to {@link #CLASS_OBJECTS} class objects of the heap
 	 * in a value, the walks of a method of no receiver by the class objects it is given,
-	 * a key the start-up left in a table from one that is not there, and what a question
-	 * about a class object answers, evaluated where the program is compiled. Where each
-	 * of a request's reflective lookups is so told, nothing is asked of any class; one
-	 * left wide floods the rest whatever the others tell, at several times the joins: so
-	 * past {@link #FINE_JOINS} the walk is given up ({@link #abandoned}), for one not
-	 * told this.
+	 * the instances of a place by the one each is of, a key the start-up left in a table
+	 * from one that is not there, and what a question about a class object answers, or
+	 * whether a constant text starts with another, evaluated where the program is
+	 * compiled. Where each of a request's reflective lookups is so told, nothing is asked
+	 * of any class; one left wide floods the rest whatever the others tell, at several
+	 * times the joins: so past {@link #FINE_JOINS} the walk is given up
+	 * ({@link #abandoned}), for one not told this.
 	 * @param partial the table of the heap the image may hold less of, any key of which a
 	 * run may find absent, or null
 	 * @param asks whether every class object is made: one a question made would be
@@ -8474,6 +8512,10 @@ final class StartupFold {
 		this.asks = asks;
 		this.budget = FINE_JOINS;
 		this.classStruct = this.structs.get("java.lang.Class");
+		Defun startsWith = this.defuns.get(STARTS_WITH);
+		if (startsWith != null) {
+			startsWith.constantReader = true;
+		}
 	}
 
 	/**
@@ -8652,6 +8694,13 @@ final class StartupFold {
 	private static final Set<String> CONSTANT_READERS = Set.of("RONTOLISP::%JAVA-TEXT-LINE",
 			"RONTOLISP::%JAVA-LINE-FIELD", "RONTOLISP::%JAVA-LINE-NUMBER", "RONTOLISP::%JAVA-TEXT-NUMBER",
 			"RONTOLISP::%JAVA-TEXT-PLACED", "RONTOLISP::%JAVA-TEXT-SPARSE", TEXT_NAMED);
+
+	/**
+	 * {@code String.startsWith}: one of the same kind in the fine walk alone. What a walk
+	 * past what it keeps apart finds turns on the order of its steps, so there one test
+	 * more decided is as soon a few functions more as a few less.
+	 */
+	private static final String STARTS_WITH = "RONTOLISP::%JAVA-STARTS-WITH";
 
 	/** The built-ins of the same kind, of what the walk knows as data. */
 	private static final Set<String> CONSTANT_BUILTINS = Set.of("CHAR", "SCHAR", "CHAR-CODE", "%STRING-CODE", "LENGTH");
@@ -8878,7 +8927,7 @@ final class StartupFold {
 			if (allocates.classed || allocates.made >= NEWS) {
 				return enter(classItem(defun, allocates), args, discarded);
 			}
-			return enter(itemFor(defun, newAt(allocates, site, this.current.ctx)), args, discarded);
+			return enter(itemFor(defun, newAt(allocates, site, this.current.ctx, ofWhat(site, args))), args, discarded);
 		}
 		if (args.isEmpty() || defun.params.required.isEmpty()) {
 			return enter(wild(defun), args, discarded);
@@ -9935,7 +9984,7 @@ final class StartupFold {
 			if (struct == null) {
 				continue;
 			}
-			New made = newAt(struct, site, this.current.ctx);
+			New made = newAt(struct, site, this.current.ctx, null);
 			fresh(struct);
 			for (int i = 0; i < struct.slots.length; i++) {
 				Value held = slotOf(el, struct, i);
@@ -9962,7 +10011,7 @@ final class StartupFold {
 			made = anyOf(struct);
 		}
 		else {
-			made = newAt(struct, site, this.current.ctx);
+			made = newAt(struct, site, this.current.ctx, null);
 		}
 		fresh(struct);
 		Value[] given = new Value[struct.slots.length];
