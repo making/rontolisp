@@ -2257,7 +2257,8 @@ final class JavaIntrinsics {
 			.method("split", new ArrayType(string), (lowering, call) -> split(lowering, call, call.argument(1)), string,
 					i)
 			.method("matches", b,
-					(lowering, call) -> call.arguments().get(0).constant() != null ? matching(lowering, call, call.self())
+					(lowering, call) -> call.arguments().get(0).constant() != null
+							? matching(lowering, call, call.self())
 							: once(lowering, call.self(), text -> matching(lowering, call, text)),
 					string)
 			.method("replaceAll", string,
@@ -2331,7 +2332,9 @@ final class JavaIntrinsics {
 				number -> call("not", call("or", runtimeCall("nan-p", number), runtimeCall("infinite-p", number))));
 	}
 
-	/** A form that reads a value more than once, or after others: evaluated once, first. */
+	/**
+	 * A form that reads a value more than once, or after others: evaluated once, first.
+	 */
 	private static LispVal once(Context lowering, LispVal value, UnaryOperator<LispVal> reading) {
 		List<LispVal> bindings = new ArrayList<>();
 		LispVal form = reading.apply(held(lowering, value, bindings));
@@ -3085,10 +3088,8 @@ final class JavaIntrinsics {
 		String arrays = "java.util.Arrays.";
 		// an array of references is an untyped vector whatever its element type
 		natives.put(arrays + "newArray(Object[],int)",
-				(lowering, call) -> lowering.arrayLike(
-						call("make-array", runtimeCall("array-length", call.argument(1)),
-								new LispSymbol(":INITIAL-ELEMENT"), JavaForms.NIL),
-						call.argument(0)));
+				(lowering, call) -> lowering.arrayLike(call("make-array", runtimeCall("array-length", call.argument(1)),
+						new LispSymbol(":INITIAL-ELEMENT"), JavaForms.NIL), call.argument(0)));
 		natives.put(arrays + "sortRange(int[],int,int)", runtime("sort-ints"));
 		natives.put("java.util.Objects.requireNonNull(Object)",
 				(lowering, call) -> call("or", call.argument(0), JavaForms.runtimeCall("npe")));
