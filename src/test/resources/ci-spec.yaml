@@ -41612,6 +41612,22 @@ cases:
       (print (eval '(flet ((em-f () em-dv)) (let ((em-dv :good)) (em-f)))))
       (print (eval '(with-input-from-string (*standard-input* "q") (read-char))))
       (print (em-report '(em-no-such-macro)))
+      ;; A setf expander a form defines when it runs, reached through a macro of the program too.
+      (defun em-second (x) (cadr x))
+      (defun em-set-second (x v) (setf (cadr x) v))
+      (defmacro em-through (x) `(em-second ,x))
+      (print (eval '(defsetf em-second em-set-second)))
+      (print (eval '(let ((l (list 1 2 3)) (o nil))
+                      (setf (em-second (progn (push :place o) l)) (progn (push :value o) 9))
+                      (incf (em-second l))
+                      (list l o))))
+      (print (eval '(let ((l (list 1 2 3))) (setf (em-through l) 6) l)))
+      (eval '(defsetf em-nowhere (x &key end) (a b) `(list ,x ,end ,a ,b)))
+      (print (eval '(setf (em-nowhere 1 :end 4) (values 2 3))))
+      (eval '(define-setf-expander em-last (x)
+               (let ((c (gensym)) (v (gensym)))
+                 (values (list c) (list `(last ,x)) (list v) `(setf (car ,c) ,v) `(car ,c)))))
+      (print (eval '(let ((l (list 1 2 3))) (list (setf (em-last l) 9 (em-second l) 8) l))))
     expected: |
       (1 1)
       (NIL NIL 1)
@@ -41726,6 +41742,11 @@ cases:
       :GOOD
       #\q
       (:ERROR "The function EM-NO-SUCH-MACRO is undefined")
+      EM-SECOND
+      ((1 10 3) (:VALUE :PLACE))
+      (1 6 3)
+      (1 4 2 3)
+      (8 (1 8 9))
   - name: eval-runs-the-keyword-clauses-of-loop
     sbcl: 'harness: short-float 1.5 is a double under the driver''s *read-default-float-format*'
     source: |
