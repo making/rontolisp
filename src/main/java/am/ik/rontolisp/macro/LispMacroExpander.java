@@ -13714,8 +13714,7 @@ public final class LispMacroExpander {
 			LispVal made = synonymStreamOf(symVar, callOf(LispNames.SYMBOL_VALUE, symVar));
 			LispVal refused = listToCons(List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL), symVar,
 					quoteOf(LispNames.MAKE_SYNONYM_STREAM), quoteOf("SYMBOL")));
-			return makeLet(SYNONYM_SYMBOL_VAR, parts.get(1),
-					makeIf(callOf(LispNames.SYMBOLP, symVar), made, refused));
+			return makeLet(SYNONYM_SYMBOL_VAR, parts.get(1), makeIf(callOf(LispNames.SYMBOLP, symVar), made, refused));
 		}
 		LispSymbol read = new LispSymbol(quoted.name());
 		return synonymStreamOf(quoteOf(quoted.name()), read);

@@ -15273,22 +15273,22 @@ class LispEvaluatorTest {
 	}
 
 	@Test
-	void loadSharpDotSymbolValueInCodePositionIsTheObject(@TempDir Path tempDir) throws Exception {
-		// A #. whose value is a SYMBOL spliced into an evaluated position must stand
-		// for the object itself, not become a variable reference: sxql's
-		// (intern name #.*package*) idiom (compile.lisp/statement.lisp/clause.lisp)
-		// splices the package value -- a plain symbol here -- as an argument.
+	void loadSharpDotValueIsTheSourceThatStandsThere(@TempDir Path tempDir) throws Exception {
+		// A symbol a #. yields in an evaluated position is a variable reference
+		// (local-time's look for its own directory), and a package value evaluates to
+		// itself (sxql's (intern name #.*package*) idiom).
 		Path lib = tempDir.resolve("rte.lisp");
 		java.nio.file.Files.writeString(lib, """
 				(defpackage #:rte-pkg (:use #:cl))
 				(in-package #:rte-pkg)
 				(defun rte-make (name) (intern name #.*package*))
+				(defvar *rte-path* (let ((path #.(or *compile-file-truename* '*load-truename*))) path))
 				""");
 		LispVal result = evalMulti("""
 				(load "%s")
-				(eq (rte-pkg::rte-make "ZZZ") 'rte-pkg::zzz)
+				(list (eq (rte-pkg::rte-make "ZZZ") 'rte-pkg::zzz) (pathname-name rte-pkg::*rte-path*))
 				""".formatted(lib.toString().replace("\\", "\\\\")));
-		assertThat(result.print()).isEqualTo("T");
+		assertThat(result.print()).isEqualTo("(T \"rte\")");
 	}
 
 	@Test
