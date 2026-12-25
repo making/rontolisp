@@ -19117,6 +19117,7 @@ standalone:
   # catch clause that every exception of its try it could take was taken before. A call
   # given a raw type where its method wants a parameterized one is of the erasure of the
   # type the method returns, whatever its value is wanted as (`Collections.max(raw)`).
+  # A value of another class called as a lambda is the language's ClassCastException.
   - name: the-unchecked-warnings-are-printed-before-the-program-runs
     file: Unchecked.java
     source: |
@@ -19173,6 +19174,14 @@ standalone:
                   }
               } catch (java.io.FileNotFoundException e) {
               } catch (java.io.IOException e) {
+              }
+              for (Object o : new Object[] {1, false}) {
+                  try {
+                      java.util.function.Supplier<String> made = args.length > 5 ? () -> "made" : quiet(o);
+                      System.out.println(made.get());
+                  } catch (RuntimeException e) {
+                      System.out.println("called " + e.getClass().getName());
+                  }
               }
           }
       }
@@ -19297,6 +19306,8 @@ standalone:
     stdout: |
       1 2 2 0 uq
       x [x, x]
+      called java.lang.ClassCastException
+      called java.lang.ClassCastException
   # An uncaught exception is the line a JDK writes on standard error -- the exception's
   # toString() -- and the status 1; where a JDK's stack trace follows, the interpreter and
   # the JVM name where it was raised (`at`).
@@ -22415,6 +22426,8 @@ standalone:
       (both (lambda () (cell-value (at (vector nil) 0))))
       (both (lambda () (|Point.x| (at (vector nil) 0))))
       (both (lambda () (|Point.x| (at (vector 5) 0))))
+      (both (lambda () (funcall (at (vector 5) 0))))
+      (both (lambda () (funcall (at (vector t) 0))))
       (format t "~a ~a ~a~%" (|Geometry.sum(Iterable)| (list 1 2 3))
               (|Geometry.sum(Iterable)| (vector 4 5)) (|Geometry.sum(Iterable)| nil))
       (let ((xs (list 1 2 3)))
@@ -22440,6 +22453,10 @@ standalone:
       Exception in thread "main" java.lang.NullPointerException
       java.lang.NullPointerException
       Exception in thread "main" java.lang.NullPointerException
+      java.lang.ClassCastException
+      Exception in thread "main" java.lang.ClassCastException
+      java.lang.ClassCastException
+      Exception in thread "main" java.lang.ClassCastException
       java.lang.ClassCastException
       Exception in thread "main" java.lang.ClassCastException
       6 9 0

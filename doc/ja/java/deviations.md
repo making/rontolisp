@@ -58,10 +58,11 @@ JDK は `false false true` を表示します。
 **型引数は実行時に検査しません。** 言語仕様では、型引数を通して読んだ値は、使う箇所で検査
 されます。rontolisp は型を信頼します。型引数と異なるクラスの値が入るのは、raw 型を通した
 場合か、コンパイラが unchecked と警告するキャストを通した場合だけです。その値は、言語仕様では
-`ClassCastException` になる箇所でも、そのまま使われます。`Integer` に対する `length()` のように、
-その値では行えない操作は `ClassCastException` を投げます。別のプリミティブとして読んだ値や、
-ラムダとして呼び出した値は、代わりに `NullPointerException` になることや、`.wasm` モジュールを
-トラップで止めることがあります。
+`ClassCastException` になる箇所でも、そのまま使われます。`Integer` に対する `length()` や、
+ラムダとしての呼び出しのように、その値では行えない操作は `ClassCastException` を投げます。ただし、
+クラスも実装しているインターフェースを通した呼び出しと、引数の数が異なるラムダの呼び出しは
+`RuntimeException`、`boolean` として読んだ値は `NullPointerException` になり、`.wasm` モジュールは
+トラップで止まることがあります。
 [起動処理をコンパイル時に実行したモジュール](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)では、
 そのような値を渡されたメソッドが、代わりにエラーで止まることがあります。型変数へのキャストはその境界を、
 型引数付きの型へのキャストはそのクラスを検査します。呼び出しが名指すメソッドより狭い型を取る

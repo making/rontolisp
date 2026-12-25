@@ -61,9 +61,10 @@ A JDK prints `false false true`.
 through a type argument where it is used; rontolisp trusts the type. A value of another
 class gets there only through a raw type or a cast a compiler warns of as unchecked, and it
 is then used as it is, where the language throws `ClassCastException`. An operation the value
-cannot serve, as `length()` of an `Integer`, does throw one; a value read as another primitive
-or called as a lambda may be a `NullPointerException` instead, and may stop a `.wasm` module
-with a trap. In a module
+cannot serve, as `length()` of an `Integer` or a call of it as a lambda, does throw one. A call
+through an interface that a class implements too, or of a lambda taking another number of
+arguments, is a `RuntimeException` instead, a value read as a `boolean` a
+`NullPointerException`, and a `.wasm` module may stop with a trap. In a module
 [whose start-up ran where the program was compiled](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)
 a method given such a value may stop with an error instead. A cast to a type variable tests
 its bound, a cast to a parameterized type its class. A method taking a narrower type than the

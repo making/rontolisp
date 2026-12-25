@@ -10693,15 +10693,19 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
   every program ~30 KB of wasm.
 - **ONE table from a condition to an exception** (`%java-exception-of`, `java.lisp`): a
   `division-by-zero` is `ArithmeticException: / by zero`, a `type-error` of `(integer 0 (n))`
-  `ArrayIndexOutOfBoundsException: Index i out of bounds for length n`, one of datum NIL
-  `NullPointerException`, any other a `ClassCastException` with no message (the value came
-  through an unchecked cast, or from Lisp); the run time's text is its class, any other
+  `ArrayIndexOutOfBoundsException: Index i out of bounds for length n`, one of datum NIL and
+  some type `NullPointerException`, any other a `ClassCastException` with no message (the value
+  came through an unchecked cast, or from Lisp; a call of what is no function names neither
+  datum nor type, a Boolean's is an `undefined-function` of `T` or `:FALSE`); the run time's text
+  is its class, any other
   `RuntimeException` of its text (`JavaLoweringTest` checks `JavaLowering.RAISED` against
   `java.lisp`). **The same host failures are read a second way, off the report TEXT**
   (`%java-host-report`), where no condition is held: `Division by zero`, `OP: The value NIL is
-  not of type T`, `OP: The value I is not of type (INTEGER 0 (N))`
+  not of type T`, `OP: The value I is not of type (INTEGER 0 (N))`, `Not a function: X`
   ([error-handling.md](error-handling.md), "An uncaught condition reports ONE line"); java-spec
-  `common-lisp-and-java-call-each-other` prints both readings on four backends.
+  `common-lisp-and-java-call-each-other` prints both readings on four backends, and
+  `the-unchecked-warnings-are-printed-before-the-program-runs` calls what is no function in a
+  module of Java alone.
 - **A wasm module whose program is Java alone reads neither** (2026-12-25): it defines
   `%raw-failure`, `%raw-index-failure` and `%raw-division-failure`
   ([error-handling.md](error-handling.md), "A program that signals its raw failures itself") as
@@ -10925,9 +10929,13 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
     | `Fib`, which cannot fail, closed | 2,133 / 1,283 | 2,126 / 1,277 |
     | hello-mvcfn-spring's Worker | 585,560 / 378,538 | 563,931 / 370,457 |
     | rest-controller's Worker | 1,360,819 / 803,914 | 1,319,263 / 795,407 |
+    | spring-boot-webmvc's Worker | 3,000,975 / 1,824,799 | 2,914,074 / 1,818,050 |
 
     What an unchecked cast let through answers as on the interpreter but where wasm casts it:
-    an unboxing and a call of an interface's method trap (`cast failure`), before and after.
+    an unboxing as `int` and a call of an interface's method trap (`cast failure`), before and
+    after. **A condition type `java.lisp` names is one the module can hold**: `%java-host-text`'s
+    `undefined-function` arm in the variant of Java alone was 243 B of hello-mvcfn-spring's
+    Worker, so it is not in it.
 - **The run time's errors are the library's classes at every place a program can see one**
   (probed against a JDK 25 on four backends): a JDK's lines but the two stated messages;
   java-spec `a-lisp-error-reaches-the-catch-of-the-exception-it-is`.
