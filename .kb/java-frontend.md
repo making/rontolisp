@@ -6342,10 +6342,19 @@ probes ([java-frontend-provenance.md](java-frontend-provenance.md)).
   JDK's (+632 default, +264 `size` in every `List.of(..).get` program), `Map.of`'s keys and
   values as `AbstractMap`'s views (500 B), the cause of an `AbstractList` iterator past its end
   (a `catch`: +7.1 KB default, +3.5 `size` in a program walking such a list).
+- **A null in a function's or a value's place** is refused by `merge`, `computeIfAbsent` and
+  `computeIfPresent` whether or not the member would read it, as each map's own (`merge/MapNulls.java`,
+  `Ht.java` of the k95 artefacts: 23 of 68 lines differed, the two left a JDK's words of which
+  expression was null): `Map`'s defaults and `HashMap` ask both, a `Hashtable` hands `merge` a null
+  value on and refuses one given to `putIfAbsent`, `replace` and `remove(key, value)`, the maps of no
+  mapping and of one refuse the change first. A program handing them functions written in place is
+  the bytes it was (the Spring Workers too); one whose function can be null +33 B (default), +13
+  (`size`).
 - **Left** (`deviations.md`, `.todo/k95`): `Map.of`'s views refuse a change that changes
   nothing; a map's views are new at each call.
 - Pins: `a-deque-an-optional-the-utilities-and-the-older-classes` (`immutables()`,
-  `priorities()`), `JavaLoweringTest#typeParametersLambdasAndBoxes` (the bridged arms).
+  `priorities()`), `a-hash-map-finds-a-key-by-equals-and-keeps-the-order-a-program-sees` (the
+  nulls), `JavaLoweringTest#typeParametersLambdasAndBoxes` (the bridged arms).
 
 ## A raw argument, `Stream.toList()`, the digits and the members met (2026-11-21, k71)
 

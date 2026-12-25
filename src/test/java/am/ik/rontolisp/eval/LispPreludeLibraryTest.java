@@ -806,7 +806,7 @@ class LispPreludeLibraryTest {
 				(defun c (x) (pprint-logical-block (s x) (princ 1 s)))
 				(defun d (p) (open p :element-type '(unsigned-byte 8)))
 				(defun e (p) (make-array 3 :element-type (element-type-of p)))
-				(defun f (p) (make-array 3 :element-type (unsigned-byte 8) :fill-pointer t))
+				(defun f (p) (make-array 3 :element-type '(unsigned-byte 8) :fill-pointer t))
 				(defun g (p) (find-symbol (symbol-name p) (package-of p)))
 				(defun h (n) (fdefinition n))
 				(defun i (n) (fmakunbound (list 'setf n)))

@@ -400,18 +400,14 @@ public final class ArgumentShapes {
 	 * {@code single-float}, plain {@code integer} -- or {@code t}.
 	 */
 	private static boolean safeVectorElementType(LispVal spec) {
-		LispVal datum = spec;
-		if (spec instanceof LispCons quoted && quoted.car() instanceof LispSymbol head
-				&& LispNames.QUOTE.equals(head.name()) && quoted.cdr() instanceof LispCons cell) {
-			datum = cell.car();
-		}
-		else if (spec instanceof LispTrue) {
+		if (spec instanceof LispTrue) {
 			return true;
 		}
-		else if (!(spec instanceof LispCons)) {
+		if (!(spec instanceof LispCons quoted && quoted.car() instanceof LispSymbol quote
+				&& LispNames.QUOTE.equals(quote.name()) && quoted.cdr() instanceof LispCons cell)) {
 			return false;
 		}
-		String name = switch (datum) {
+		String name = switch (cell.car()) {
 			case LispSymbol sym -> sym.standardTypeName();
 			case LispTrue ignored -> "T";
 			case LispCons compound when compound.car() instanceof LispSymbol head -> head.standardTypeName();

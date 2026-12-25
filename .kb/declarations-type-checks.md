@@ -38,8 +38,9 @@ representation meets the contradicting value, never a silently coerced or wrong 
 Seven `LispMacroExpander` expansions (no per-backend codegen), in `PackageRegistry.CL_MACROS` with
 `expandBuiltinMacro` cases so `macroexpand-1` works:
 
-- `declare`/`declaim`/`proclaim` -> `nil`, arguments never evaluated or validated (`proclaim`
-  deviates from CL); `the` -> its value form. A wasm classifier reading a form before expansion
+- `declare`/`declaim` -> `nil`, arguments never evaluated or validated; `proclaim` -> `nil` behind its
+  evaluated argument ([argument-evaluation-order.md](argument-evaluation-order.md));
+  `the` -> its value form. A wasm classifier reading a form before expansion
   must read through `the` (`WasmIntFusionCompiler.withoutThe`), or a declared integer loop loses
   the bare one's code (5x slower measured); the JVM's need not (same time either way).
   `eval-when` -> "An eval-when's position" below.

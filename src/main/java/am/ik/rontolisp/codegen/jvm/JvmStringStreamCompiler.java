@@ -51,7 +51,7 @@ final class JvmStringStreamCompiler {
 	 */
 	static @Nullable LispVal streamArg(JvmLispCompiler.Ctx ctx, @Nullable LispVal explicit) {
 		LispVal resolved = ctx.globals.contains(LispNames.STANDARD_OUTPUT_VAR)
-				? StreamDesignators.resolveOutput(explicit) : explicit;
+				? StreamDesignators.resolveOutput(explicit, ctx.resolvesStreamDesignators) : explicit;
 		return streamDesignator(ctx, resolved);
 	}
 
@@ -65,8 +65,8 @@ final class JvmStringStreamCompiler {
 	 * input
 	 */
 	static @Nullable LispVal inputStreamArg(JvmLispCompiler.Ctx ctx, @Nullable LispVal explicit) {
-		LispVal resolved = ctx.globals.contains(LispNames.STANDARD_INPUT_VAR) ? StreamDesignators.resolveInput(explicit)
-				: explicit;
+		LispVal resolved = ctx.globals.contains(LispNames.STANDARD_INPUT_VAR)
+				? StreamDesignators.resolveInput(explicit, ctx.resolvesStreamDesignators) : explicit;
 		return streamDesignator(ctx, resolved);
 	}
 

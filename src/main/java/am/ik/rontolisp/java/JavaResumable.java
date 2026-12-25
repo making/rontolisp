@@ -16,6 +16,7 @@ import java.util.function.Function;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispInteger;
+import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrue;
@@ -466,11 +467,6 @@ final class JavaResumable {
 			"EQL", "NOT", "NULL", "ZEROP", "PLUSP", "MINUSP", "ABS", "MIN", "MAX", "MOD", "REM", "TRUNCATE", "FLOOR",
 			"ASH", "LOGAND", "LOGIOR", "LOGXOR", "LOGNOT", "%MASK-SIGNED-FIELD", "CHAR-CODE", "CODE-CHAR", "LENGTH",
 			"%STRING-CODE", NPE, runtime("string-index").name());
-
-	/**
-	 * The end of the name of a class's initialization ({@code JavaNames.initializer}).
-	 */
-	private static final String INITIALIZER = ".<clinit>";
 
 	private static final LispSymbol SLICE = runtime("slice");
 
@@ -2776,7 +2772,7 @@ final class JavaResumable {
 	 * at the class's first use, so a loop around a call of it polls nothing through it.
 	 */
 	private static boolean initializes(Node callee) {
-		return callee.name != null && callee.name.endsWith(INITIALIZER);
+		return callee.name != null && callee.name.endsWith(LispNames.JAVA_CLASS_INITIALIZATION);
 	}
 
 	private void suspends(LispVal call) {
