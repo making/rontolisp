@@ -17,7 +17,8 @@ final class WasmComparisonCompiler {
 
 	static void compile(LispCons cons, WasmLispCompiler.Ctx ctx, int i32Opcode, int f64Opcode) {
 		List<LispVal> args = cons.toList();
-		if (tryCompileFloatI32(args, ctx, i32Opcode, f64Opcode)) {
+		if ((i32Opcode == am.ik.wasm.Instruction.I32_EQ && WasmEmitHelper.tryEmitLengthEquality(args, ctx, false))
+				|| tryCompileFloatI32(args, ctx, i32Opcode, f64Opcode)) {
 			WasmEmitHelper.emitBoolFromI32(ctx);
 			return;
 		}
@@ -258,6 +259,9 @@ final class WasmComparisonCompiler {
 		};
 		if (i32Opcode < 0) {
 			return false;
+		}
+		if (i32Opcode == am.ik.wasm.Instruction.I32_EQ && WasmEmitHelper.tryEmitLengthEquality(args, ctx, negated)) {
+			return true;
 		}
 		// The consumer handed the test over without compiling it as a form, so the
 		// test's operator is set here (WasmOperandTypes).
