@@ -10937,7 +10937,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				// the bulk primitives (FUNC_BULK_BASE ..): shaken with their sites.
 				WasmBulkRuntimeBuilder.Flags bulkFlags = new WasmBulkRuntimeBuilder.Flags(this.usesIdentityHashTables,
 						this.charvecPossible, !this.optimize.prefersSizeOverSpeed(), this.pairsJoined, internLive,
-						symbolNameCache, arrayKindsAsked, this.simd, this.usesInstances ? instanceTypeBase() : -1);
+						symbolNameCache, arrayKindsAsked, this.simd, this.usesInstances ? instanceTypeBase() : -1,
+						this.layoutFormat);
 				// _lit_init and its parts: a literal counted as it is built where speed
 				// is asked for; and where the top level is the start function, it runs
 				// behind them.
@@ -12315,11 +12316,12 @@ public final class WasmLispCompiler implements LispCompiler {
 		shaken = last.module();
 		finalRemap = composed(finalRemap, last.funcRemap());
 		if (!prefersSize) {
-			// At the speed levels, over the ordered module, the runs of its cold code,
-			// each a function that is called where one stood
+			// At the speed levels, over the ordered module, the runs of its cold code and
+			// of its misses, each a function that is called where one stood
 			// (.kb/optimize-dead-code-elimination.md, "A run of instructions, once"): a
-			// frame more on the way to a throw or in what runs once, none elsewhere.
-			am.ik.wasm.WasmOutliner.Outlined outlined = am.ik.wasm.WasmOutliner.outlineCold(shaken,
+			// frame more on the way to a throw, in what runs once and behind a type test
+			// that failed, none where one held.
+			am.ik.wasm.WasmOutliner.Outlined outlined = am.ik.wasm.WasmOutliner.outlineAside(shaken,
 					finished(runOnce, finalRemap)::get);
 			shaken = outlined.module();
 			finalRemap = composed(finalRemap, outlined.funcRemap());

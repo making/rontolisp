@@ -21026,7 +21026,7 @@ cases:
       "aXYZef"
       el
   - name: runtime-type-dispatch-residue
-    sbcl: 'extension: %class-slot-defs is a rontolisp internal'
+    sbcl: 'extension: %class-slot-defs is a rontolisp internal; slot-boundp of no slot answers nil'
     source: |
       (define-condition rtd-parse-error (simple-error)
         ((rtd-line :initarg :rtd-line))
@@ -21045,12 +21045,15 @@ cases:
           (dolist (rtd-pair rtd-defs)
             (print (list (car rtd-pair) (car (cdr rtd-pair))
                          (slot-value rtd-p (car rtd-pair))
-                         (slot-boundp rtd-p (car rtd-pair)))))))
+                         (slot-boundp rtd-p (car rtd-pair))
+                         (slot-boundp 42 (car rtd-pair))))))
+        (print (mapcar (lambda (rtd-name) (slot-boundp rtd-p rtd-name)) (list 'rtd-x 'rtd-line :rtd-x))))
     expected: |
       :RTD-CAUGHT
       (T NIL T)
-      (RTD-X INTEGER 5 T)
-      (RTD-Y LIST NIL T)
+      (RTD-X INTEGER 5 T NIL)
+      (RTD-Y LIST NIL T NIL)
+      (T NIL NIL)
   - name: read-time-eval-residue
     source: |
       (defvar +rte-six+ #.(* 2 3))
@@ -25510,7 +25513,7 @@ cases:
       ;; manual against PostgreSQL; the milestone E2E is automated separately.
       ;; slot-exists-p: an unbound slot EXISTS (slot-boundp is the boundness
       ;; test), an undeclared one does not, a non-instance answers nil, and a
-      ;; runtime name rides the shared dispatch (mito's col-type probe)
+      ;; runtime name asks the instance (mito's col-type probe)
       (defclass ci-mc-box () ((a :initarg :a) (b :initform 7)))
       (let ((o (make-instance 'ci-mc-box)))
         (print (list (slot-exists-p o 'a) (slot-exists-p o 'b)
@@ -31797,12 +31800,44 @@ cases:
         (incf (slot-value p nx))
         (push 9 (slot-value p ny))
         (print (list :mod (slot-value p 'x) (slot-value p 'y))))
+      ;; The instance's own class says which slots there are: one another class has, a
+      ;; name of another case, a keyword and an uninterned symbol name none.
+      (defclass rs-dog () ((name :initarg :name) (kennel :allocation :class :initform :north) (breed :initform 2)))
+      (defclass rs-puppy (rs-dog) ((toy :initarg :toy)))
+      (defclass rs-bill () ((total :initform 3) (kennel :initform 4) (name :initform 5) (|toy| :initform 6)
+                          (|rs-tilt| :initform 7)))
+      (defstruct rs-dot (x 6) (name 7))
+      (defun rs-read (o n)
+        (handler-case (slot-value o n) (unbound-slot () :unbound) (error () :none)))
+      (defun rs-look (o n)
+        (list (slot-exists-p o n) (and (slot-exists-p o n) (slot-boundp o n)) (rs-read o n)
+              (handler-case (setf (slot-value o n) n) (error () :none)) (rs-read o n)))
+      (let ((names (list 'name 'kennel 'toy 'x :name (make-symbol "NAME")))
+            (dog (make-instance 'rs-dog)))
+        (dolist (o (list dog (make-instance 'rs-puppy :name 1 :toy 8) (make-instance 'rs-bill)
+                         (make-rs-dot) "rs-dog"))
+          (print (mapcar (lambda (n) (rs-look o n)) names)))
+        (slot-makunbound dog (first names))
+        (print (mapcar (lambda (n) (rs-read dog n)) names)))
+      ;; A literal name is compared as a computed one is.
+      (let ((o (make-instance 'rs-bill)))
+        (print (list (slot-exists-p o 'rs-tilt) (slot-exists-p o '|rs-tilt|)
+                     (handler-case (slot-value o 'rs-tilt) (error () :none))
+                     (handler-case (setf (slot-value o 'rs-tilt) 1) (error () :none))
+                     (slot-value o '|rs-tilt|))))
     expected: |
       (42 42 42)
       (:PSETF 10 20)
       (:ROTATEF 20 10)
       (:SHIFTF 20 10 5)
       (:MOD 11 (9 . 5))
+      ((T NIL :UNBOUND NAME NAME) (T T :NORTH KENNEL KENNEL) (NIL NIL :NONE :NONE :NONE) (NIL NIL :NONE :NONE :NONE) (NIL NIL :NONE :NONE :NONE) (NIL NIL :NONE :NONE :NONE))
+      ((T T 1 NAME NAME) (T T KENNEL KENNEL KENNEL) (T T 8 TOY TOY) (NIL NIL :NONE :NONE :NONE) (NIL NIL :NONE :NONE :NONE) (NIL NIL :NONE :NONE :NONE))
+      ((T T 5 NAME NAME) (T T 4 KENNEL KENNEL) (NIL NIL :NONE :NONE :NONE) (NIL NIL :NONE :NONE :NONE) (NIL NIL :NONE :NONE :NONE) (NIL NIL :NONE :NONE :NONE))
+      ((T T 7 NAME NAME) (NIL NIL :NONE :NONE :NONE) (NIL NIL :NONE :NONE :NONE) (T T 6 X X) (NIL NIL :NONE :NONE :NONE) (NIL NIL :NONE :NONE :NONE))
+      ((NIL NIL :NONE :NONE :NONE) (NIL NIL :NONE :NONE :NONE) (NIL NIL :NONE :NONE :NONE) (NIL NIL :NONE :NONE :NONE) (NIL NIL :NONE :NONE :NONE) (NIL NIL :NONE :NONE :NONE))
+      (:UNBOUND KENNEL :NONE :NONE :NONE :NONE)
+      (NIL T :NONE :NONE 7)
   - name: slot-value-with-a-package-qualified-runtime-slot-name
     sbcl: 'extension: %obj-ref is a rontolisp internal'
     source: |
@@ -35790,15 +35825,6 @@ cases:
                    (handler-case (find-class 'fc-no-such) (error (e) :signaled))))
     expected: |
       (NIL :SIGNALED)
-  - name: slot-exists-p-answers-declared-slots-regardless-of-boundness
-    source: |
-      (defclass se-box () ((a :initarg :a) (b :initform 7)))
-      (let ((o (make-instance 'se-box)))
-        (print (list (slot-exists-p o 'a) (slot-exists-p o 'b)
-                     (slot-exists-p o 'zz) (slot-exists-p 42 'a)
-                     (slot-exists-p o (car (list 'a))))))
-    expected: |
-      (T T NIL NIL T)
   - name: handler-case-catches-typed-error-by-class
     source: |
       (define-condition hc-err (error) ((v :initarg :v :reader hc-err-v)))

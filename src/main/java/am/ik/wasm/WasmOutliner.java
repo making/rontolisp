@@ -64,8 +64,10 @@ import org.jspecify.annotations.Nullable;
  * is paid the most times.
  * <p>
  * None of that is asked of a window of cold code ({@link WasmColdCode}), whose frame is
- * paid once, or with a throw. It is the one kind of window a level that prefers speed has
- * ({@link #outlineCold}), and the functions that keep their bodies.
+ * paid once, or with a throw. A level that prefers speed ({@link #outlineAside}) has such
+ * windows, as the functions that keep their bodies do, and the longer ones of a miss,
+ * whose frame no value of the type its test expects pays. A miss that asks for another
+ * type in turn is a dispatch, each arm of which some value is expected at, and stays.
  * <p>
  * The runs are taken greedily, the one saving the most bytes first, each place once; the
  * pass repeats over its own output while it finds more, so a run of calls of made
@@ -111,6 +113,12 @@ public final class WasmOutliner {
 	/** The same for a window of cold code: one more than a call. */
 	private static final int MIN_COLD_BODY = 4;
 
+	/**
+	 * The same for a window of a miss, where a level that prefers speed takes it: enough
+	 * that the call is little beside it.
+	 */
+	private static final int MIN_MISS_BODY = 24;
+
 	/** The bytes a run must save, over what its function costs, to be made. */
 	private static final int MIN_RUN_SAVING = 4;
 
@@ -133,7 +141,12 @@ public final class WasmOutliner {
 	/** Which windows of a function the pass takes. */
 	private enum Windows {
 
-		ALL, COLD, NONE
+		ALL,
+
+		/** The ones of its cold code and of its misses. */
+		ASIDE,
+
+		COLD, NONE
 
 	}
 
@@ -200,16 +213,16 @@ public final class WasmOutliner {
 	}
 
 	/**
-	 * Makes a function of every run of a module's cold code that pays for one, and leaves
-	 * what runs again and again as it is.
+	 * Makes a function of every run of a module's cold code and of its misses that pays
+	 * for one, and leaves the rest as it is.
 	 * @param module a core WASM module (the 8-byte header followed by sections), its
 	 * indices ordered by use
 	 * @param single whether a function, by its index, runs once, whatever calls it
 	 * @return the module, as {@link #outline(byte[], IntPredicate, IntPredicate)} answers
 	 * it
 	 */
-	public static Outlined outlineCold(byte[] module, IntPredicate single) {
-		return outline(module, Scope.of(module, f -> Windows.COLD, Windows.COLD, single), WasmParallel.threads());
+	public static Outlined outlineAside(byte[] module, IntPredicate single) {
+		return outline(module, Scope.of(module, f -> Windows.ASIDE, Windows.ASIDE, single), WasmParallel.threads());
 	}
 
 	private static Outlined outline(byte[] module, Scope scope, int threads) {
@@ -312,8 +325,10 @@ public final class WasmOutliner {
 		/** A hash of each instruction's bytes. */
 		final long[] hash;
 
-		/** Whether only its cold windows are taken. */
-		final boolean coldOnly;
+		/**
+		 * How much a window that is not cold holds beside its parameters, at the least.
+		 */
+		final int least;
 
 		/**
 		 * The cold instructions; an {@code else} and an {@code end} count as such, what
@@ -321,13 +336,16 @@ public final class WasmOutliner {
 		 */
 		final BitSet cold = new BitSet();
 
+		/** The ones a window may hold. */
+		final BitSet taken = new BitSet();
+
 		/**
 		 * What of the locals is read later; null where no window writes one, telling so
 		 * taking more than {@link WasmLocalFlow#MAX_BITS}.
 		 */
 		final WasmLocalFlow.@Nullable Live live;
 
-		Fn(byte[] entry, List<Instr> code, ValType[] locals, boolean coldOnly, @Nullable BitSet cold) {
+		Fn(byte[] entry, List<Instr> code, ValType[] locals, Windows windows, BitSet cold, BitSet misses) {
 			this.entry = entry;
 			this.code = code;
 			this.locals = locals;
@@ -337,11 +355,12 @@ public final class WasmOutliner {
 			this.low = new int[n];
 			this.dead = new boolean[n];
 			this.hash = new long[n];
-			this.coldOnly = coldOnly;
+			this.least = windows == Windows.ALL ? MIN_BODY : MIN_MISS_BODY;
 			for (int i = 0; i < n; i++) {
 				Instr in = code.get(i);
-				this.cold.set(i,
-						in.op == Instruction.ELSE || in.op == Instruction.END || cold != null && cold.get(in.start));
+				this.cold.set(i, in.op == Instruction.ELSE || in.op == Instruction.END || cold.get(in.start));
+				this.taken.set(i, this.cold.get(i) || windows == Windows.ALL
+						|| windows == Windows.ASIDE && misses.get(in.start) && !asksType(in));
 			}
 			WasmLocalFlow flow = new WasmLocalFlow(code);
 			this.live = (long) locals.length * flow.nodes() > WasmLocalFlow.MAX_BITS ? null : flow.live(locals.length);
@@ -360,14 +379,22 @@ public final class WasmOutliner {
 	}
 
 	/**
+	 * Whether an instruction asks whether a value has a type and runs on either way.
+	 */
+	private static boolean asksType(Instr in) {
+		return in.op == Instruction.GC_PREFIX && in.sub == Instruction.REF_TEST;
+	}
+
+	/**
 	 * Walks one body as a validator does, recording the operand stack in front of every
 	 * instruction.
-	 * @param coldOnly whether only its cold windows are taken
+	 * @param windows which of its windows are taken
 	 * @param cold where its cold instructions begin
+	 * @param misses where the instructions of its misses do
 	 * @return the walked body, or null when it holds something the walk does not know
 	 */
-	private static @Nullable Fn analyze(byte[] entry, FuncType type, Context cx, boolean coldOnly,
-			@Nullable BitSet cold) {
+	private static @Nullable Fn analyze(byte[] entry, FuncType type, Context cx, Windows windows, BitSet cold,
+			BitSet misses) {
 		try {
 			WasmCodeModel.Body body = WasmCodeModel.decode(entry, cx.types());
 			List<Instr> code = body.code();
@@ -381,7 +408,7 @@ public final class WasmOutliner {
 			for (int i = 0; i < body.locals().size(); i++) {
 				locals[type.params().size() + i] = body.locals().get(i);
 			}
-			Fn fn = new Fn(entry, code, locals, coldOnly, cold);
+			Fn fn = new Fn(entry, code, locals, windows, cold, misses);
 			if (!new Walk(fn, type.results(), cx).run()) {
 				return null;
 			}
@@ -894,7 +921,7 @@ public final class WasmOutliner {
 		int n = code.size();
 		Names names = new Names();
 		for (int i = 0; i < n - 1; i++) {
-			if (fn.dead[i] || fn.coldOnly && !fn.cold.get(i)) {
+			if (fn.dead[i] || !fn.taken.get(i)) {
 				continue;
 			}
 			int depth = 0;
@@ -909,7 +936,7 @@ public final class WasmOutliner {
 				Instr in = code.get(j);
 				int op = in.op;
 				cold &= fn.cold.get(j);
-				if (!cold && (recurses || fn.coldOnly)) {
+				if (!cold && recurses || !fn.taken.get(j)) {
 					break;
 				}
 				long ih = fn.hash[j];
@@ -1002,7 +1029,7 @@ public final class WasmOutliner {
 					break;
 				}
 				int results = fn.height[j + 1] - minLow;
-				if (results > 1 || body < (cold ? MIN_COLD_BODY : MIN_BODY)) {
+				if (results > 1 || body < (cold ? MIN_COLD_BODY : fn.least)) {
 					continue;
 				}
 				int left = names.left(fn, j + 1);
@@ -1204,9 +1231,16 @@ public final class WasmOutliner {
 				byte[] entry = entries.get(d);
 				scanned[d] = WasmSections.scanFinishedBody(entry);
 				Windows windows = scope.windows(imported + d);
-				BitSet here = cold.of(d);
-				if (windows == Windows.ALL || windows == Windows.COLD && here != null && !here.isEmpty()) {
-					fns[d] = analyze(entry, cx.funcTypes()[imported + d], cx, windows == Windows.COLD, here);
+				BitSet once = Objects.requireNonNullElseGet(cold.of(d), BitSet::new);
+				BitSet misses = Objects.requireNonNullElseGet(cold.misses(d), BitSet::new);
+				boolean any = switch (windows) {
+					case ALL -> true;
+					case ASIDE -> !(once.isEmpty() && misses.isEmpty());
+					case COLD -> !once.isEmpty();
+					case NONE -> false;
+				};
+				if (any) {
+					fns[d] = analyze(entry, cx.funcTypes()[imported + d], cx, windows, once, misses);
 				}
 			});
 			int[][] callees = new int[total][];
