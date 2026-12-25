@@ -2006,6 +2006,17 @@ cases:
               } catch (IllegalStateException | NullPointerException e) {
                   System.out.println("multi-catch " + e.getClass().getSimpleName());
               }
+              // what a raw type let in, used as what the type argument says it is
+              List raw = new ArrayList();
+              raw.add(1);
+              List<String> polluted = raw;
+              try {
+                  System.out.println(polluted.get(0).length());
+              } catch (RuntimeException e) {
+                  System.out.println("polluted " + e.getClass().getName());
+              }
+              Runnable nothing = args.length > 5 ? () -> { } : null;
+              attempt("function", () -> nothing.run());
           }
       }
     expected: |
@@ -2053,6 +2064,8 @@ cases:
       indexes evaluated 3 22
       -9223372036854775807 -9223372036854775804 [-9223372036854775808, -9223372036854775807, -9223372036854775808] [-9223372036854775808, -9223372036854775807]
       multi-catch NullPointerException
+      polluted java.lang.ClassCastException
+      function: java.lang.NullPointerException true
   # try-with-resources is the statement the language specifies: the resources closed in
   # reverse, a null one skipped, an exception of close suppressed by the body's, a
   # return leaving through the closing; a finally may return, break and continue.
@@ -22172,7 +22185,7 @@ standalone:
   # boolean comes back T or NIL, a string the program's own. A failure of the host is one
   # exception whichever way the run time reads it: off the condition, as a catch does,
   # and off the condition's report, as the line of what nothing caught does; a field read
-  # of null is one, and of what is no object an error naming neither field nor class. A Lisp list,
+  # of null is one, and of what is no object a ClassCastException. A Lisp list,
   # vector or hash table handed where Java takes an Iterable, a List or a Map is a view of
   # it, NIL the empty list: a change of a list keeps its first cell, a vector's length is
   # fixed. A collection Java hands back is a list, a map an EQUAL hash table, a view the
@@ -22225,8 +22238,8 @@ standalone:
       Exception in thread "main" java.lang.NullPointerException
       java.lang.NullPointerException
       Exception in thread "main" java.lang.NullPointerException
-      java.lang.RuntimeException: slot: The value 5 is not of type STRUCTURE-OBJECT
-      Exception in thread "main" java.lang.RuntimeException: slot: The value 5 is not of type STRUCTURE-OBJECT
+      java.lang.ClassCastException
+      Exception in thread "main" java.lang.ClassCastException
       6 9 0
       T ("first" "zero" 2)
       java.lang.UnsupportedOperationException #("zero" 2)

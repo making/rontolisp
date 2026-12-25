@@ -60,7 +60,10 @@ A JDK prints `false false true`.
 **A type argument is not checked where the program runs.** The language checks a value read
 through a type argument where it is used; rontolisp trusts the type. A value of another
 class gets there only through a raw type or a cast a compiler warns of as unchecked, and it
-is then used as it is, where the language throws `ClassCastException`. In a module
+is then used as it is, where the language throws `ClassCastException`. An operation the value
+cannot serve, as `length()` of an `Integer`, does throw one; a value read as another primitive
+or called as a lambda may be a `NullPointerException` instead, and may stop a `.wasm` module
+with a trap. In a module
 [whose start-up ran where the program was compiled](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)
 a method given such a value may stop with an error instead. A cast to a type variable tests
 its bound, a cast to a parameterized type its class. A method taking a narrower type than the
@@ -199,7 +202,8 @@ a mismatched `String.format` an `IllegalFormatException`. The messages are a JDK
 two. A `NullPointerException` the run time raises has none, where a JDK's describes the
 expression that was `null` by names that depend on how the class was compiled. A
 `ClassCastException`'s message names the two classes and leaves out what a JDK adds of
-their modules and class loaders. A stack overflow is no `StackOverflowError` a program can catch.
+their modules and class loaders; that of a value an unchecked type argument let through
+(above) has none. A stack overflow is no `StackOverflowError` a program can catch.
 
 **An uncaught exception is reported without a stack trace.** Standard error gets what a JDK
 writes but the frames: `Exception in thread "main"` and the exception's `toString()`, then

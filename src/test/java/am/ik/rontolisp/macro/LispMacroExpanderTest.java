@@ -1295,6 +1295,30 @@ class LispMacroExpanderTest {
 				(defun boom () (error 'simple-error :format-control "x"))
 				(boom)
 				""").constructibleTags()).isNotNull().doesNotContain("%class-PROGRAM-ERROR");
+		// A program that signals the raw failures of its module itself has no landing
+		// that builds a condition for one: it renders no such class's report, answers a
+		// type test of one without an instance, and hands the generated failures over.
+		ClosRegistry registry = new ClosRegistry();
+		List<LispVal> signalled = LispMacroExpander.expandTopLevelDefinitions(LispReader.readAllFromString("""
+				(defun rontolisp::%raw-failure (datum) (%error "failed"))
+				(defstruct p x)
+				(defun f (o) (handler-case (p-x o) (error (e) (princ e) (typep e 'type-error))))
+				(f 5)
+				"""), new HashMap<>(), registry);
+		assertThat(LispMacroExpander.signalsRawFailures(signalled)).isTrue();
+		assertThat(signalled).filteredOn(form -> isDefunNamed(form, LispNames.STRUCT_TYPE_ERROR_INTERNAL))
+			.singleElement()
+			.extracting(LispVal::print)
+			.asString()
+			.endsWith(" (RONTOLISP::%RAW-FAILURE |__miss0|))");
+		assertThat(signalled).noneMatch(form -> isDefunNamed(form, "%POS-WALK"))
+			.filteredOn(form -> isDefunNamed(form, LispNames.CONDITION_REPORT_STR_INTERNAL))
+			.singleElement()
+			.extracting(LispVal::print)
+			.asString()
+			.contains("%class-SIMPLE-ERROR")
+			.doesNotContain("%class-TYPE-ERROR", "%class-DIVISION-BY-ZERO");
+		assertThat(registry.isUnconstructed("%class-TYPE-ERROR")).isTrue();
 	}
 
 	@Test
