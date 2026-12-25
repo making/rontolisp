@@ -4350,7 +4350,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		if (!main.parameters.isEmpty()) {
 			arguments.add(readsItsArguments(main)
-					? call("coerce", call("cdr", call("%host-argv")), list(cl("quote"), cl("simple-vector")))
+					? call("coerce", call("cdr", call("%host-argv")), list(cl("quote"), cl("vector")))
 					: call("vector"));
 		}
 		LispVal start = located(form(JavaNames.function(main), arguments),

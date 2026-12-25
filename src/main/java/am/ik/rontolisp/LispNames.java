@@ -4716,6 +4716,13 @@ public final class LispNames {
 	public static final String SEQ_TO_VECTOR = "%SEQ-TO-VECTOR";
 
 	/**
+	 * The {@code %seq-to-simple-vector} internal helper: {@link #SEQ_TO_VECTOR} for the
+	 * types a string and a packed vector are not of, whose elements it rebuilds as a
+	 * {@code simple-vector}. Injected only for a program holding such a site.
+	 */
+	public static final String SEQ_TO_SIMPLE_VECTOR = "%SEQ-TO-SIMPLE-VECTOR";
+
+	/**
 	 * The {@code %seq-list-to-vector} internal helper: {@link #SEQ_TO_VECTOR} of a value
 	 * known to be a list, which keeps the reading of any other sequence out of the
 	 * program; see {@link #SEQ_TO_LIST}. A defun on the JVM, a function of the runtime on

@@ -135,6 +135,20 @@ class LispPreludeLibraryTest {
 			.contains("%FUNCTION-NAME", "%FDEFINITION");
 	}
 
+	// A coerce to a type known only at run time calls character inside the expression
+	// compilers, after this pass, and a program can meet that type without spelling it.
+	@Test
+	void theCharacterConversionIsSplicedOnlyWhereAComputedCoerceCanMeetTheType() {
+		String computed = "(defun f (x type) (coerce x type))";
+		for (String meeting : List.of("(print (f \"a\" 'character))", "(print (f \"a\" (read)))",
+				"(print (f \"a\" (array-element-type \"b\")))")) {
+			assertThat(splicedNames(computed + meeting)).as(meeting).contains("CHARACTER");
+		}
+		for (String other : List.of(computed + "(print (f \"a\" 'list))", "(print (coerce (read) 'list))")) {
+			assertThat(splicedNames(other)).as(other).doesNotContain("CHARACTER");
+		}
+	}
+
 	@Test
 	void theFullReadFromStringIsSplicedOnlyWhereACallCanPassMoreThanTheString() {
 		String helper = "%READ-FROM-STRING-FULL";

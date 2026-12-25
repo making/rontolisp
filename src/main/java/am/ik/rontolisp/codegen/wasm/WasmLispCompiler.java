@@ -5196,6 +5196,22 @@ public final class WasmLispCompiler implements LispCompiler {
 				&& (hasSubseq || LispMacroExpander.programUsesSubseq(seqOpHelpers))) {
 			inject(LispMacroExpander.subseqRuntimeWrapper(), defuns, injectedRuntimeDefuns, injectedForms, specialVars);
 		}
+		// The shared sequence helpers and the shared name dispatches injected below are
+		// called only from the sites the compiler lowers onto them, never through a
+		// designator: no dispatcher case (registryFuncIds), so a program whose names
+		// resolve at run time does not keep one alive that no reachable site calls. A
+		// symbol-function forwarder is called only from direct call sites the same way: a
+		// designator of its name resolves through GLOBAL_FENV, and a registry row would
+		// answer the forwarder before the setf ran.
+		Set<String> callOnlyRuntimes = new HashSet<>(fenvForwarders);
+		callOnlyRuntimes.addAll(List.of(LispNames.SORT_RUNTIME, LispNames.POSITION_RUNTIME,
+				LispNames.PARSE_INTEGER_RUNTIME, LispNames.ELT_RUNTIME, LispNames.COPY_LIST_RUNTIME,
+				LispNames.REPLACE_RUNTIME, LispNames.REPLACE_ARRAY_RUNTIME, LispNames.FILL_RUNTIME,
+				LispNames.FILL_ARRAY_RUNTIME, LispNames.SUBSEQ_RUNTIME, LispNames.CHECK_SEQUENCE_RUNTIME,
+				LispNames.CHECK_STREAM_RUNTIME, LispNames.CHECK_FORMAT_DESTINATION_RUNTIME));
+		for (String checker : keywordCheckers) {
+			callOnlyRuntimes.add(checker);
+		}
 		// The shared sequence conversions, once per program whose lowerings can
 		// reach a literal coerce -- every generic sequence operator's dispatch does, and
 		// most sites live in the wrapper bodies just added, so this sits beside the
@@ -5203,8 +5219,13 @@ public final class WasmLispCompiler implements LispCompiler {
 		// coerce case routes a site to them exactly when they are present
 		// (.kb/seq-conversion-runtime.md).
 		if (!userDefinedNames.contains(LispNames.SEQ_TO_LIST) && hasSeqConversion) {
-			for (LispVal helper : LispMacroExpander.seqConversionWrappers(true)) {
+			List<LispVal> conversions = LispMacroExpander.seqConversionWrappers(true);
+			if (LispMacroExpander.programRebuildsVector(sharedProgram)) {
+				conversions.add(LispMacroExpander.simpleVectorConversionWrapper());
+			}
+			for (LispVal helper : conversions) {
 				inject(helper, defuns, injectedRuntimeDefuns, injectedForms, specialVars);
+				callOnlyRuntimes.add(defuns.getLast().name);
 			}
 		}
 		// The shared sequence check every %check-sequence site calls: one vectorp for the
@@ -5230,14 +5251,6 @@ public final class WasmLispCompiler implements LispCompiler {
 						injectedForms, specialVars);
 			}
 		}
-		// The shared name dispatches injected below are called only from the sites the
-		// compiler lowers onto them, never through a designator: no dispatcher case
-		// (registryFuncIds), so a program whose names resolve at run time does not
-		// keep one alive that no reachable site calls. A symbol-function forwarder is
-		// called only from direct call sites the same way: a designator of its name
-		// resolves through GLOBAL_FENV, and a registry row would answer the forwarder
-		// before the setf ran.
-		Set<String> callOnlyRuntimes = new HashSet<>(fenvForwarders);
 		callOnlyRuntimes.add(LispNames.GETF_RUNTIME);
 		// What every landing pad reads its condition with. A pad has the instance
 		// representation on, and a module without a pad drops the function again.

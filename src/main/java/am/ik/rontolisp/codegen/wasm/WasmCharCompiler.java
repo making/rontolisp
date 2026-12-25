@@ -109,8 +109,12 @@ final class WasmCharCompiler {
 		int slot = ctx.allocTemp();
 		ctx.writer.write(Instruction.SET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(slot);
-		LispCons compoundType = form.compoundType();
+		LispVal compoundType = form.compoundType();
 		LispVal typeForm = form.typeForm();
+		OperandTypes.Kind kind = form.kind() == null ? null : OperandTypes.landingKind(form.operator(), form.kind());
+		if (kind == null && form.kind() != null) {
+			compoundType = new LispSymbol(form.kind());
+		}
 		if (compoundType != null || typeForm != null) {
 			// A compound type is the report's own, printed and carried as it is: the
 			// compound landing under the operator's row.
@@ -146,7 +150,7 @@ final class WasmCharCompiler {
 			ctx.writer.write(Instruction.UNREACHABLE);
 			return;
 		}
-		OperandTypes.Kind kind = OperandTypes.Kind.named(java.util.Objects.requireNonNull(form.kind()));
+		OperandTypes.Kind landing = java.util.Objects.requireNonNull(kind);
 		if (operatorForm != null) {
 			WasmExprCompiler.compileExpr(operatorForm, ctx);
 			WasmEmitHelper.castI31GetS(ctx);
@@ -154,15 +158,15 @@ final class WasmCharCompiler {
 			ctx.writer.writeUnsignedLeb128(ctx.operandOpGlobalIndex);
 			ctx.writer.write(Instruction.GET_LOCAL);
 			ctx.writer.writeUnsignedLeb128(slot);
-			WasmOperandTypes.emitLanding(ctx.writer, kind);
+			WasmOperandTypes.emitLanding(ctx.writer, landing);
 			return;
 		}
 		if (OperandTypes.reportedOperator(form.operator()) == null
 				&& OperandTypes.siteOperators().contains(form.operator())) {
-			WasmOperandTypes.emitTypeError(ctx, slot, kind, WasmOperandTypes.siteOperatorId(ctx, form.operator()));
+			WasmOperandTypes.emitTypeError(ctx, slot, landing, WasmOperandTypes.siteOperatorId(ctx, form.operator()));
 			return;
 		}
-		WasmOperandTypes.withOperator(ctx, form.operator(), () -> WasmOperandTypes.emitTypeError(ctx, slot, kind));
+		WasmOperandTypes.withOperator(ctx, form.operator(), () -> WasmOperandTypes.emitTypeError(ctx, slot, landing));
 	}
 
 	/**

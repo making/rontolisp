@@ -20764,11 +20764,11 @@ public final class LispEvaluator {
 					new LispCons(quoteValue(named), LispNil.INSTANCE));
 			LispCons call = new LispCons(cons.car(), new LispCons(value, new LispCons(literal, LispNil.INSTANCE)));
 			return sequence ? evalSequenceCoerce(call, this.globalEnv)
-					: eval(LispMacroExpander.expandCoerce(call, true, false, name -> false, true), this.globalEnv);
+					: eval(LispMacroExpander.expandCoerce(call, true, false, LispNames.CHARACTER::equals, true), this.globalEnv);
 		}
 		String type = parts.size() == 3 ? coerceSequenceTypeName(parts.get(2)) : null;
 		if (type == null) {
-			return eval(LispMacroExpander.expandCoerce(cons, true, false, name -> false, true), env);
+			return eval(LispMacroExpander.expandCoerce(cons, true, false, LispNames.CHARACTER::equals, true), env);
 		}
 		LispVal value = eval(parts.get(1), env);
 		LispVal fast = coerceSequenceFast(value, type);
@@ -20780,7 +20780,7 @@ public final class LispEvaluator {
 		LispVal quoted = new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(value, LispNil.INSTANCE));
 		LispVal rebuilt = new LispCons(new LispSymbol(LispNames.COERCE),
 				new LispCons(quoted, new LispCons(parts.get(2), LispNil.INSTANCE)));
-		return eval(LispMacroExpander.expandCoerce((LispCons) rebuilt, true, false, name -> false, true), env);
+		return eval(LispMacroExpander.expandCoerce((LispCons) rebuilt, true, false, LispNames.CHARACTER::equals, true), env);
 	}
 
 	private static boolean computesCoerceType(LispVal typeForm) {
@@ -20791,8 +20791,8 @@ public final class LispEvaluator {
 	// The literal sequence result type a (coerce x 'type) form names, normalized the way
 	// expandCoerce normalizes it (the "simple"/"base" aliases collapse), or null for
 	// anything else -- a computed designator, a compound spec, a float type, a package's
-	// own type. Only LIST, STRING and VECTOR are answered, because those are the three
-	// the native converter serves.
+	// own type. Only LIST, STRING and the general vectors are answered, because those
+	// are what the native converter serves.
 	private static @Nullable String coerceSequenceTypeName(LispVal typeForm) {
 		if (!(typeForm instanceof LispCons quote) || !(quote.car() instanceof LispSymbol head)
 				|| !LispNames.QUOTE.equals(head.name()) || !(quote.cdr() instanceof LispCons rest)
@@ -20806,7 +20806,7 @@ public final class LispEvaluator {
 			// means a SIMPLE string there, so a fill-pointered character vector has to
 			// be rebuilt rather than answered (.kb/declarations-type-checks.md).
 			case "SIMPLE-STRING", "SIMPLE-BASE-STRING" -> "SIMPLE-STRING";
-			case "VECTOR", "SIMPLE-VECTOR" -> "VECTOR";
+			case "VECTOR", "SIMPLE-VECTOR" -> name.standardTypeName();
 			default -> null;
 		};
 	}
@@ -20814,9 +20814,9 @@ public final class LispEvaluator {
 	// The native conversion, or null when this arm declines and the shared expansion has
 	// to run. Each arm answers exactly what the matching expandCoerce body answers:
 	// 'list is (if (listp x) x <aref scan>), 'string is (if (stringp x) x <string of
-	// the list>), and 'vector is (if (or (listp x) (stringp x)) <fill> x). An element
-	// that is no character and the tail of a dotted list are the expansion's errors to
-	// raise.
+	// the list>), 'vector is (if (listp x) <fill> x) over a sequence and 'simple-vector
+	// (if (typep x 'simple-vector) x <fill of the elements>). An element that is no
+	// character and the tail of a dotted list are the expansion's errors to raise.
 	private static @Nullable LispVal coerceSequenceFast(LispVal value, String requestedType) {
 		String type = requestedType;
 		if ("SIMPLE-STRING".equals(type)) {
@@ -20853,18 +20853,24 @@ public final class LispEvaluator {
 			}
 			return cur instanceof LispNil ? new LispString(sb.toString()) : null;
 		}
-		if (!(value instanceof LispCons) && !(value instanceof LispNil) && !(value instanceof LispString)) {
-			// (coerce x 'vector) over a vector is the identity, exactly as
-			// coerceToVectorBody's vectorp arm is; anything else -- no sequence, or an
-			// array of rank 2 or more -- is the expansion's COERCE type-error to raise.
-			boolean vector = value instanceof LispIntVector
-					|| value instanceof LispArray arr && arr.dimensions().length == 1
-					|| value instanceof LispFloatArray packed && packed.rank() == 1;
-			return vector ? value : null;
-		}
-		LispVal elements = (value instanceof LispString) ? sequenceElementsAsList(value) : value;
-		if (elements == null) {
-			return null;
+		LispVal elements = value;
+		if (!(value instanceof LispCons) && !(value instanceof LispNil)) {
+			// A vector of the type is itself; anything else -- no sequence, or an array
+			// of rank 2 or more -- is the expansion's COERCE type-error to raise.
+			boolean itself = "VECTOR".equals(type)
+					? value instanceof LispString || value instanceof LispIntVector
+							|| value instanceof LispArray arr && arr.dimensions().length == 1
+							|| value instanceof LispFloatArray packed && packed.rank() == 1
+					: value instanceof LispArray arr && arr.dimensions().length == 1
+							&& arr.elementTypeCode() == am.ik.rontolisp.ArrayElementTypes.T && !arr.hasFillPointer()
+							&& !arr.adjustable() && arr.displacedTo() == null;
+			if (itself) {
+				return value;
+			}
+			elements = "VECTOR".equals(type) ? null : sequenceElementsAsList(value);
+			if (elements == null) {
+				return null;
+			}
 		}
 		List<LispVal> flat = new ArrayList<>();
 		LispVal cur = elements;

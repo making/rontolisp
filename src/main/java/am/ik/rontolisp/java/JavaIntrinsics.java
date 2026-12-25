@@ -3156,7 +3156,7 @@ final class JavaIntrinsics {
 		natives.put("rontolisp.internal.Support.utf8String(byte[],int,int)", runtime("utf8-string"));
 		// the host's environment, each NAME=value
 		natives.put("rontolisp.internal.Environment.environ0()",
-				(lowering, call) -> call("coerce", call("%host-environ"), list(cl("quote"), cl("simple-vector"))));
+				(lowering, call) -> call("coerce", call("%host-environ"), list(cl("quote"), cl("vector"))));
 		// the standard streams: the host's, which are streams of characters
 		natives.put("java.io.StandardOutput.write0(boolean,String)",
 				(lowering, call) -> call("write-string", call.argument(1), standard(call.argument(0))));
@@ -3473,7 +3473,7 @@ final class JavaIntrinsics {
 				(lowering, call) -> call("coerce",
 						call("mapcar", JavaForms.function(cl("car")),
 								JavaForms.form(engineFunction("group-names"), operands(call))),
-						list(cl("quote"), cl("simple-vector"))));
+						list(cl("quote"), cl("vector"))));
 		String matcher = "java.util.regex.Matcher.";
 		natives.put(matcher + "matcher0(Object,String)", engine("matcher"));
 		natives.put(matcher + "use0(Object,Object)", engine("matcher-use"));
@@ -3712,7 +3712,7 @@ final class JavaIntrinsics {
 		natives.put(uri + "reason0(Object)", host("car"));
 		natives.put(uri + "index0(Object)", host("cdr"));
 		natives.put(uri + "split0(String)", (lowering, call) -> call("coerce",
-				JavaForms.form(sharedFunction("split"), operands(call)), list(cl("quote"), cl("simple-vector"))));
+				JavaForms.form(sharedFunction("split"), operands(call)), list(cl("quote"), cl("vector"))));
 		natives.put(uri + "resolve0(String,String)", shared("resolve"));
 		// java.text.Normalizer over the forms the front ends share
 		// (eval/unicode-normalization.lisp)

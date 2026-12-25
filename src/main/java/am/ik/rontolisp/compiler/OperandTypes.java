@@ -136,6 +136,36 @@ public final class OperandTypes {
 			return valueOf(typeName.replace('-', '_'));
 		}
 
+		/**
+		 * {@link #named(String)}, answering null for a name no kind has.
+		 * @param typeName the type's symbol name
+		 * @return the kind, or null
+		 */
+		public static @Nullable Kind find(String typeName) {
+			for (Kind kind : values()) {
+				if (kind.typeName().equals(typeName)) {
+					return kind;
+				}
+			}
+			return null;
+		}
+
+	}
+
+	/**
+	 * The kind a {@code %operand-type-error} form's type name lands with, or null when
+	 * the report spells the name itself: a name no kind has, and for {@code coerce},
+	 * which names any type, every kind but the two its own checks land with -- a wasm
+	 * module holds a kind's text for the operators whose rows land with it only, and a
+	 * funnel-typed operator reports {@link Kind#NUMBER} as {@code REAL}.
+	 * @param operator the operator the form names, or null for none
+	 * @param typeName the type's symbol name
+	 * @return the kind, or null
+	 */
+	public static @Nullable Kind landingKind(@Nullable String operator, String typeName) {
+		Kind kind = Kind.find(typeName);
+		boolean spelled = LispNames.COERCE.equals(operator) && kind != Kind.SEQUENCE && kind != Kind.CHARACTER;
+		return spelled ? null : kind;
 	}
 
 	/** The report's text before the printed operand. */

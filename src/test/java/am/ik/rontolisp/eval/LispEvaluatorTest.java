@@ -18410,8 +18410,10 @@ class LispEvaluatorTest {
 		assertThat(eval("(coerce (vector 1 2 3) 'list)").print()).isEqualTo("(1 2 3)");
 		assertThat(eval("(coerce \"ab\" 'list)").print()).isEqualTo("(#\\a #\\b)");
 		assertThat(eval("(coerce '(#\\a #\\b) 'string)").print()).isEqualTo("\"ab\"");
-		assertThat(eval("(coerce \"ab\" 'vector)").print()).isEqualTo("#(#\\a #\\b)");
-		// A value already of the requested type is returned unchanged.
+		assertThat(eval("(coerce \"ab\" 'simple-vector)").print()).isEqualTo("#(#\\a #\\b)");
+		// A value already of the requested type is returned unchanged: a string is a
+		// vector.
+		assertThat(eval("(coerce \"ab\" 'vector)").print()).isEqualTo("\"ab\"");
 		assertThat(eval("(coerce '(1 2) 'list)").print()).isEqualTo("(1 2)");
 		assertThat(eval("(coerce \"hi\" 'string)").print()).isEqualTo("\"hi\"");
 	}
@@ -18449,7 +18451,12 @@ class LispEvaluatorTest {
 		assertThat(eval("(coerce '(#\\a #\\b) 'string)").print()).isEqualTo("\"ab\"");
 		assertThat(eval("(coerce #(#\\p #\\q) 'string)").print()).isEqualTo("\"pq\"");
 		assertThat(eval("(coerce nil 'string)").print()).isEqualTo("\"\"");
-		assertThat(eval("(coerce \"ab\" 'vector)").print()).isEqualTo("#(#\\a #\\b)");
+		assertThat(eval("(coerce \"ab\" 'vector)").print()).isEqualTo("\"ab\"");
+		// What is a vector and no simple general one is rebuilt for simple-vector.
+		assertThat(eval("(coerce \"ab\" 'simple-vector)").print()).isEqualTo("#(#\\a #\\b)");
+		assertThat(eval("(coerce #*10 'simple-vector)").print()).isEqualTo("#(1 0)");
+		assertThat(eval("(coerce (make-array 5 :fill-pointer 2 :initial-element 7) 'simple-vector)").print())
+			.isEqualTo("#(7 7)");
 		assertThat(eval("(coerce nil 'vector)").print()).isEqualTo("#()");
 		// The "simple"/"base" aliases collapse the same way the expansion collapses them.
 		assertThat(eval("(coerce '(#\\a) 'simple-string)").print()).isEqualTo("\"a\"");
@@ -18476,13 +18483,11 @@ class LispEvaluatorTest {
 		assertThat(evalMulti("""
 				(coerce (make-array 2 :element-type 'double-float :initial-contents '(1d0 2d0)) 'vector)
 				""").print()).isEqualTo("#d(1.0 2.0)");
-		// A result type outside the list/string/vector family never reaches the fast arm:
-		// a float designator, a packed compound spec and an unresolvable name each keep
-		// the lowering they had.
+		// A result type outside the list/string/vector family never reaches the fast arm.
 		assertThat(eval("(coerce 1 'float)").print()).isEqualTo("1.0");
 		assertThat(eval("(array-element-type (coerce '(1 2) '(vector (unsigned-byte 8))))").print())
 			.isEqualTo("(UNSIGNED-BYTE 8)");
-		assertThat(eval("(coerce '(1 2) 'no-such-type)").print()).isEqualTo("#(1 2)");
+		assertThatThrownBy(() -> eval("(coerce '(1 2) 'no-such-type)")).hasMessageContaining("NO-SUCH-TYPE");
 		// The value form is evaluated ONCE whichever arm answers.
 		assertThat(evalMulti("""
 				(let ((n 0))
@@ -18507,7 +18512,7 @@ class LispEvaluatorTest {
 		assertThat(evalMulti(cs + "(cs t '(1 2))").print()).isEqualTo("(1 2)");
 		assertThat(evalMulti(cs + "(cs 'double-float 3)").print()).isEqualTo("3.0");
 		assertThatThrownBy(() -> evalMulti(cs + "(cs 'hash-table '(1 2))"))
-			.hasMessageContaining("unsupported result type");
+			.hasMessage("COERCE: The value (1 2) is not of type HASH-TABLE");
 	}
 
 	@Test

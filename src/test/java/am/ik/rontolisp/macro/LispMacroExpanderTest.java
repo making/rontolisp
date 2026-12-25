@@ -895,6 +895,18 @@ class LispMacroExpanderTest {
 			.contains("(COPY-SEQ ");
 		LispCons toVector = (LispCons) LispReader.readAllFromString("(coerce x 'vector)").get(0);
 		assertThat(LispMacroExpander.expandCoerce(toVector, true, true).print()).isEqualTo("(%SEQ-TO-VECTOR X)");
+		// A string is a vector and no simple one: the rebuild is a helper of its own,
+		// there for a program holding such a site.
+		LispCons toSimpleVector = (LispCons) LispReader.readAllFromString("(coerce x 'simple-vector)").get(0);
+		assertThat(LispMacroExpander.expandCoerce(toSimpleVector, true, true, name -> true, false).print())
+			.isEqualTo("(%SEQ-TO-SIMPLE-VECTOR X)");
+		assertThat(LispMacroExpander.programRebuildsVector(List.of(toSimpleVector))).isTrue();
+		assertThat(LispMacroExpander.programRebuildsVector(List.of(toVector, toList))).isFalse();
+		// A type nothing converts to is typep and the type-error, no conversion.
+		LispCons toInteger = (LispCons) LispReader.readAllFromString("(coerce x 'integer)").get(0);
+		assertThat(LispMacroExpander.expandCoerce(toInteger, true, true).print())
+			.isEqualTo("(LET ((|__coerce_x| X)) (IF (TYPEP |__coerce_x| 'INTEGER) |__coerce_x| "
+					+ "(%OPERAND-TYPE-ERROR |__coerce_x| 'COERCE 'INTEGER)))");
 		// A value that is a list for certain skips the dispatch, and with it the reading
 		// of any other sequence.
 		LispCons mapped = (LispCons) LispReader.readAllFromString("(coerce (map 'list f x) 'vector)").get(0);
@@ -911,7 +923,10 @@ class LispMacroExpanderTest {
 		LispCons computed = (LispCons) LispReader.readAllFromString("(coerce x ty)").get(0);
 		assertThat(LispMacroExpander.expandCoerce(computed, true, true).print()).contains("(%SEQ-TO-LIST ")
 			.contains("(%SEQ-TO-STRING ")
-			.contains("(%SEQ-TO-VECTOR ");
+			.contains("(%SEQ-LIST-TO-VECTOR ")
+			.doesNotContain("(CHARACTER ");
+		assertThat(LispMacroExpander.expandCoerce(computed, true, true, LispNames.CHARACTER::equals, false).print())
+			.contains("(CHARACTER ");
 		// A map to one is no computed coerce, whose last arm is the run-time typep: its
 		// type names a sequence or is an error.
 		LispCons map = (LispCons) LispReader.readAllFromString("(map ty f x)").get(0);
@@ -972,8 +987,8 @@ class LispMacroExpanderTest {
 					: "(SETQ %SEQ-TO-FRESH-STRING (LAMBDA (|%stf_x|) (IF (STRINGP |%stf_x|) |%stf_x| "
 							+ "(%STR-FRESH (%SEQ-TO-STRING |%stf_x|)))))");
 			String toVector = helpers.get(3).print();
-			assertThat(toVector).startsWith("(SETQ %SEQ-TO-VECTOR (LAMBDA (|%stv_x|)");
-			assertThat(toVector).contains("(%SEQ-LIST-TO-VECTOR (%SEQ-TO-LIST |%stv_x|))");
+			assertThat(toVector).isEqualTo("(SETQ %SEQ-TO-VECTOR (LAMBDA (|%stv_x|) (IF (LISTP |%stv_x|) "
+					+ "(%SEQ-LIST-TO-VECTOR |%stv_x|) (%CHECK-SEQUENCE |%stv_x| 'COERCE))))");
 			if (!wasm) {
 				assertThat(helpers.get(4).print()).startsWith("(SETQ %SEQ-LIST-TO-VECTOR (LAMBDA (|%ltv_l|)")
 					.contains("MAKE-ARRAY")
@@ -982,6 +997,11 @@ class LispMacroExpanderTest {
 			for (LispVal helper : helpers) {
 				assertThat(helper.print()).doesNotContain("(COERCE ").doesNotContain("(MAP ");
 			}
+			assertThat(LispMacroExpander.simpleVectorConversionWrapper().print())
+				.startsWith("(SETQ %SEQ-TO-SIMPLE-VECTOR (LAMBDA (|%stg_x|)")
+				.contains("(%SEQ-LIST-TO-VECTOR ")
+				.contains("(%SEQ-TO-LIST |%stg_x|)")
+				.doesNotContain("(COERCE ");
 		}
 	}
 

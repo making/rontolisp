@@ -8063,6 +8063,15 @@ public final class LispPreludeLibrary {
 							LispNames.MAKE_ARRAY)
 					|| buildsVectorOfComputedType(spelled) && namesPackedVectorType(spelled);
 		}
+		// character: a coerce to a type known only at run time calls it, inside the
+		// expression compilers. A program that spells the type has it by that name; any
+		// other meets the type where a value, the reader or a symbol builder answers one.
+		if (LispNames.CHARACTER.equals(entry)) {
+			return spelled.walkedAny("computed-coerce",
+					am.ik.rontolisp.macro.LispMacroExpander::coercesToComputedType, LispNames.COERCE)
+					&& spelled.spellsAny(LispNames.TYPE_OF, LispNames.ARRAY_ELEMENT_TYPE, LispNames.STREAM_ELEMENT_TYPE,
+							LispNames.READ, LispNames.READ_FROM_STRING, LispNames.INTERN, LispNames.FIND_SYMBOL);
+		}
 		// %sized-sequence: the same operators call it, where the program's data can spell
 		// a length for that type to have.
 		if (LispNames.SIZED_SEQUENCE_INTERNAL.equals(entry)) {

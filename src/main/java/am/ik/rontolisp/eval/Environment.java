@@ -10391,15 +10391,18 @@ public final class Environment implements Scope {
 		env.defineFunction(LispNames.OPERAND_TYPE_ERROR_INTERNAL,
 				new LispFunction(LispNames.OPERAND_TYPE_ERROR_INTERNAL, args -> {
 					requireArgCount(LispNames.OPERAND_TYPE_ERROR_INTERNAL, args, 3);
-					LispCons compound = args.get(2) instanceof LispCons type ? type
-							: LispMacroExpander.namedOperandType(((LispSymbol) args.get(2)).name());
-					if (compound != null) {
-						throw OperandTypeException.notOfType(args.get(0), compound,
-								args.get(1) instanceof LispSymbol op ? op.name() : null);
+					LispVal type = args.get(2);
+					String operator = args.get(1) instanceof LispSymbol op ? op.name() : null;
+					if (type instanceof LispSymbol name) {
+						LispCons compound = LispMacroExpander.namedOperandType(name.name());
+						type = compound == null ? type : compound;
 					}
-					OperandTypes.Kind kind = OperandTypes.Kind.named(((LispSymbol) args.get(2)).name());
-					String reported = args.get(1) instanceof LispSymbol op ? OperandTypes.reportedOperator(op.name())
-							: null;
+					OperandTypes.Kind kind = type instanceof LispSymbol name
+							? OperandTypes.landingKind(operator, name.name()) : null;
+					if (kind == null) {
+						throw OperandTypeException.notOfType(args.get(0), type, operator);
+					}
+					String reported = operator == null ? null : OperandTypes.reportedOperator(operator);
 					throw reported == null ? OperandTypeException.of(args.get(0), kind)
 							: OperandTypeException.of(args.get(0), kind, reported);
 				}));

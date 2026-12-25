@@ -7058,12 +7058,17 @@ final class StartupFold {
 		// names no list and no vector answers
 		boolean string = !CONTAINER_TYPES.contains(type)
 				|| copied >= 0 && copied < args.size() && mayBeString(args.get(copied));
+		// a string is a vector, which a coerce to one answers as it is
+		boolean itself = string && "COERCE".equals(op) && "VECTOR".equals(type);
 		if (string && ("COERCE".equals(op) || "SUBSEQ".equals(op) || "COPY-SEQ".equals(op))) {
 			Value rest = withoutStrings(arg(args, 0));
+			if (rest.isBottom() && itself) {
+				return arg(args, 0);
+			}
 			if (rest.isBottom() && !"COERCE".equals(op)) {
 				return OTHER;
 			}
-			if (rest.isBottom() || rest.only() == NIL_EL) {
+			if (!itself && (rest.isBottom() || rest.only() == NIL_EL)) {
 				// nil for the list of a string without a character
 				return type.contains("STRING") ? OTHER : OTHER_OR_NIL;
 			}
@@ -7117,7 +7122,7 @@ final class StartupFold {
 		tail(made, tail);
 		Value result = join(Value.of(made), NIL);
 		if (string) {
-			result = join(result, OTHER);
+			result = join(result, itself ? strings(arg(args, 0)) : OTHER);
 		}
 		if ("SORT".equals(op) || "STABLE-SORT".equals(op) || "NREVERSE".equals(op) || "DELETE".equals(op)
 				|| "DELETE-IF".equals(op) || "NCONC".equals(op) || "APPEND".equals(op) || "ADJOIN".equals(op)) {
@@ -7189,6 +7194,20 @@ final class StartupFold {
 			}
 		}
 		return false;
+	}
+
+	/** Of a value, its strings: some string, where it is anything. */
+	private Value strings(Value value) {
+		if (value.top) {
+			return OTHER;
+		}
+		Value strings = Value.BOTTOM;
+		for (El el : value.els) {
+			if (el == OTHER_EL || el instanceof Imm imm && imm.isText()) {
+				strings = join(strings, Value.of(el));
+			}
+		}
+		return strings;
 	}
 
 	/** Of a value, what is no string: anything, where it is. */

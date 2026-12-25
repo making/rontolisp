@@ -2541,6 +2541,9 @@ public final class JvmLispCompiler implements LispCompiler {
 			for (LispVal helper : LispMacroExpander.seqConversionWrappers(false)) {
 				inject(helper, defuns, injectedForms, specialVars);
 			}
+			if (LispMacroExpander.programRebuildsVector(program)) {
+				inject(LispMacroExpander.simpleVectorConversionWrapper(), defuns, injectedForms, specialVars);
+			}
 		}
 		// The shared sequence check every %check-sequence site calls: one vectorp for the
 		// whole program instead of one per site. No array gate: its vectorp compiles to

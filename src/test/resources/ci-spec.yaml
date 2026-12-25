@@ -23889,6 +23889,26 @@ cases:
       (print (coerce-cs '(vector t) '(1 2)))
       (print (coerce-cs t '(1 2)))
       (print (coerce-cs 'double-float 3))
+      ;; Every other type, written literally and read at run time alike: an object of
+      ;; the type is itself, a vector of another kind is rebuilt as the one asked for,
+      ;; and what nothing converts is a type-error over the object and the type.
+      (defun coerce-id (x) x)
+      (defun coerce-te (thunk)
+        (handler-case (funcall thunk)
+          (type-error (e) (list :te (type-error-datum e) (type-error-expected-type e)))))
+      (defmacro coerce-rows (&rest rows)
+        `(progn ,@(loop for (value type) in rows
+                        collect `(print (list (coerce-te (lambda () (coerce (coerce-id ,value) ',type)))
+                                              (coerce-te (lambda () (coerce-cs ',type ,value))))))))
+      (coerce-rows ("x" integer) ('(1 2) symbol) ('a integer) (97 standard-char) (1.5 integer) (nil symbol)
+                   (:k number) (5 (integer 0 3)) (5 (or string symbol)) (3 (or string (integer 0 3)))
+                   ("x" hash-table) (1 pathname) ("A" character) ('(1) sequence)
+                   ('(1 0) bit-vector) ("" bit-vector) (#(1 0) (vector bit)) (#*10 simple-vector)
+                   ("ab" simple-vector) ("ab" (vector t)) ("ab" vector) (#*10 (vector *)) ("ab" array)
+                   (#2A((1 2) (3 4)) array))
+      (let ((v (vector 1 2)) (b (make-array 2 :element-type 'bit :initial-element 1)))
+        (print (list (eq v (coerce v 'simple-vector)) (eq v (coerce v '(vector t))) (eq b (coerce b 'bit-vector))
+                     (eq v (coerce-cs 'simple-vector v)) (eq b (coerce-cs '(vector bit) b)))))
     expected: |
       (1 2)
       (#\a #\b)
@@ -23898,6 +23918,31 @@ cases:
       #(1 2)
       (1 2)
       3.0
+      ((:TE "x" INTEGER) (:TE "x" INTEGER))
+      ((:TE (1 2) SYMBOL) (:TE (1 2) SYMBOL))
+      ((:TE A INTEGER) (:TE A INTEGER))
+      ((:TE 97 STANDARD-CHAR) (:TE 97 STANDARD-CHAR))
+      ((:TE 1.5 INTEGER) (:TE 1.5 INTEGER))
+      (NIL NIL)
+      ((:TE :K NUMBER) (:TE :K NUMBER))
+      ((:TE 5 (INTEGER 0 3)) (:TE 5 (INTEGER 0 3)))
+      ((:TE 5 (OR STRING SYMBOL)) (:TE 5 (OR STRING SYMBOL)))
+      (3 3)
+      ((:TE "x" HASH-TABLE) (:TE "x" HASH-TABLE))
+      ((:TE 1 PATHNAME) (:TE 1 PATHNAME))
+      (#\A #\A)
+      ((1) (1))
+      (#*10 #*10)
+      (#* #*)
+      (#*10 #*10)
+      (#(1 0) #(1 0))
+      (#(#\a #\b) #(#\a #\b))
+      (#(#\a #\b) #(#\a #\b))
+      ("ab" "ab")
+      (#*10 #*10)
+      ("ab" "ab")
+      (#2A((1 2) (3 4)) #2A((1 2) (3 4)))
+      (T T T T T)
 
   - name: read-sequence-and-write-sequence-over-packed-buffers-move-raw-little-endian-elements
     sbcl: 'extension: packed array literals'

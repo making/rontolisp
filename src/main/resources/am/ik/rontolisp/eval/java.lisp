@@ -327,7 +327,7 @@ Caused by: " (%substring line 27 (length line)))
     (maphash (lambda (key value)
                (declare (ignore value))
                (push key keys)) table)
-    (coerce (nreverse keys) 'simple-vector)))
+    (coerce (nreverse keys) 'vector)))
 
 ;; A session shows a string and a char as their literals.
 (defun rontolisp::%java-echo-string (s)
@@ -960,7 +960,7 @@ Caused by: " (%substring line 27 (length line)))
                                                                          start
                                                                          stop
                                                                          make)
-                                 groups)) 'simple-vector))
+                                 groups)) 'vector))
                 (rontolisp::%java-jdk-annotation-vector line start stop make))))
         nil)))
 
@@ -986,7 +986,7 @@ Caused by: " (%substring line 27 (length line)))
           (setq value (+ (* value 10) (- (char-code (char line at)) 48))))
       (setq at (+ at 1)))
     (if (< start stop) (setq made (cons (funcall make value) made)))
-    (coerce (nreverse made) 'simple-vector)))
+    (coerce (nreverse made) 'vector)))
 
 ;; The elements of a simple vector from the flat NAME MODIFIERS pairs of TEXT between
 ;; START and STOP, each name a string or #\- for none, added before MADE.
@@ -1046,7 +1046,7 @@ Caused by: " (%substring line 27 (length line)))
             (while (and (< at end) (/= (char-code (char text at)) 59))
               (setq at (+ at 1)))
             (setq at (+ at 1)))))
-    (if found (coerce (nreverse made) 'simple-vector) nil)))
+    (if found (coerce (nreverse made) 'vector) nil)))
 
 ;; A new array of LENGTH elements of the class CLASS, each its element type's default:
 ;; the vector of an element type that has one, recorded where it does not tell the class
@@ -5569,7 +5569,7 @@ Caused by: " (%substring line 27 (length line)))
   (let ((flat nil))
     (dolist (field (getf reply :headers))
       (setq flat (cons (cdr field) (cons (car field) flat))))
-    (vector (getf reply :status) (coerce (reverse flat) 'simple-vector)
+    (vector (getf reply :status) (coerce (reverse flat) 'vector)
             (if chunks
                 (rontolisp::%octets-join (reverse chunks) total)
                 (make-array 0 :element-type '(unsigned-byte 8))))))
@@ -6460,7 +6460,7 @@ Caused by: " (%substring line 27 (length line)))
     (while fields
       (setq flat (cons (cdr (car fields)) (cons (car (car fields)) flat)))
       (setq fields (cdr fields)))
-    (coerce (reverse flat) 'simple-vector)))
+    (coerce (reverse flat) 'vector)))
 
 ;; The request body's octets: the transport's buffered body read to its end, none
 ;; without a body.

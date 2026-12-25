@@ -216,8 +216,12 @@ final class JvmCharCompiler {
 			ctx.body.astore(tokenSlot);
 		}
 		JvmExprCompiler.compileExpr(cons.toList().get(1), ctx, className);
-		LispCons compoundType = form.compoundType();
+		LispVal compoundType = form.compoundType();
 		LispVal typeForm = form.typeForm();
+		OperandTypes.Kind kind = form.kind() == null ? null : OperandTypes.landingKind(form.operator(), form.kind());
+		if (kind == null && form.kind() != null) {
+			compoundType = new LispSymbol(form.kind());
+		}
 		if (compoundType != null || typeForm != null) {
 			// A compound type is the report's own, printed and carried as it is: _teOf,
 			// whose report the rename below keeps verbatim.
@@ -231,8 +235,7 @@ final class JvmCharCompiler {
 					JvmOperandTypeRuntime.TE_OF_DESC));
 		}
 		else {
-			JvmEmitHelper.compileUnspelledLiteral(
-					OperandTypes.Kind.named(java.util.Objects.requireNonNull(form.kind())).typeName(), ctx);
+			JvmEmitHelper.compileUnspelledLiteral(java.util.Objects.requireNonNull(kind).typeName(), ctx);
 			ctx.body.invokestatic(JvmEmitHelper.selfMethod(ctx, className, JvmOperandTypeRuntime.TE_RAW,
 					JvmOperandTypeRuntime.TE_RAW_DESC));
 		}
@@ -255,8 +258,17 @@ final class JvmCharCompiler {
 			// funnel-typed rename reads a NUMBER kind as REAL, so a NUMBER operator
 			// ((+ x)'s one-argument check) passes its type, and every other keeps the
 			// funnel-typed rename, whose kind is the type it names.
-			boolean numberTyped = OperandTypes.Kind.NUMBER.name().equals(OperandTypes.operatorType(operator));
-			emitOpTypeErr(ctx, className, numberTyped ? OperandTypes.Kind.NUMBER.name() : OperandTypes.FUNNEL_TYPE);
+			// So does a report of coerce's, whose type is any: read at run time when the
+			// type is.
+			String number = OperandTypes.Kind.NUMBER.name();
+			boolean numberTyped = number.equals(OperandTypes.operatorType(operator))
+					|| compoundType instanceof LispSymbol name && number.equals(name.name());
+			if (typeForm != null && LispNames.COERCE.equals(operator)) {
+				emitOpTypeErrOfComputedType(ctx, className);
+			}
+			else {
+				emitOpTypeErr(ctx, className, numberTyped ? number : OperandTypes.FUNNEL_TYPE);
+			}
 		}
 		ctx.body.athrow();
 	}
@@ -321,6 +333,34 @@ final class JvmCharCompiler {
 	// operator's type (FUNNEL_TYPE: the report's own kind).
 	private static void emitOpTypeErr(JvmLispCompiler.Ctx ctx, String className, String type) {
 		JvmEmitHelper.compileUnspelledLiteral(type, ctx);
+		ctx.body.invokestatic(JvmEmitHelper.selfMethod(ctx, className, JvmOperandTypeRuntime.OP_TYPE_ERR,
+				JvmOperandTypeRuntime.OP_TYPE_ERR_DESC));
+	}
+
+	// emitOpTypeErr of a type computed at run time: under NUMBER when the raw report ends
+	// in it, which the funnel-typed rename would read as REAL.
+	private static void emitOpTypeErrOfComputedType(JvmLispCompiler.Ctx ctx, String className) {
+		int operator = ctx.allocTemp();
+		ctx.body.astore(operator);
+		int raw = ctx.allocTemp();
+		ctx.body.astore(raw);
+		String number = OperandTypes.Kind.NUMBER.name();
+		JvmEmitHelper.compileUnspelledLiteral(OperandTypes.FUNNEL_TYPE, ctx);
+		int type = ctx.allocTemp();
+		ctx.body.astore(type);
+		ctx.body.aload(raw)
+			.checkcast(ctx.cp.classEntry("java/lang/Throwable"))
+			.invokevirtual(ctx.cp.methodRef("java/lang/Throwable", "getMessage", "()Ljava/lang/String;"));
+		JvmEmitHelper.compileUnspelledLiteral(" " + number, ctx);
+		ctx.body.invokevirtual(ctx.cp.methodRef("java/lang/String", "endsWith", "(Ljava/lang/String;)Z"));
+		MethodCode.Label named = ctx.body.newLabel();
+		ctx.body.ifeq(named);
+		JvmEmitHelper.compileUnspelledLiteral(number, ctx);
+		ctx.body.astore(type);
+		ctx.body.labelBinding(named);
+		ctx.body.aload(raw).checkcast(ctx.cp.classEntry("java/lang/RuntimeException"));
+		ctx.body.aload(operator).checkcast(ctx.stringClass);
+		ctx.body.aload(type).checkcast(ctx.stringClass);
 		ctx.body.invokestatic(JvmEmitHelper.selfMethod(ctx, className, JvmOperandTypeRuntime.OP_TYPE_ERR,
 				JvmOperandTypeRuntime.OP_TYPE_ERR_DESC));
 	}
