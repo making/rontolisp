@@ -3114,6 +3114,14 @@ public final class LispNames {
 	public static final String FUNCTION_DESIGNATOR_TYPE_INTERNAL = "%FUNCTION-DESIGNATOR";
 
 	/**
+	 * The type the runtime's own Lisp gives a condition it holds and signals again,
+	 * {@code (error (the rontolisp::%condition form))}: the datum names no class and is
+	 * no control, so the call needs no run-time dispatch and constructs nothing the
+	 * condition narrowing has to allow for ({@code LispMacroExpander}).
+	 */
+	public static final String CONDITION_TYPE_INTERNAL = "%CONDITION";
+
+	/**
 	 * The {@code deftype} macro. Parsed no-op like {@link #DECLAIM}: the type name is NOT
 	 * registered, so it is only useful where the defined type is never used in a runtime
 	 * type test (e.g. inside {@code declaim ftype} declarations, themselves no-ops); a

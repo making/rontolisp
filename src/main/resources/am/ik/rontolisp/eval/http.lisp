@@ -256,7 +256,7 @@
                                                (%decimal-piece length))))))
       (error (c)
         (%http:fields-drop fields)
-        (error c)))
+        (error (the rontolisp::%condition c))))
     fields))
 
 ;;; --- timeouts ---
@@ -426,7 +426,7 @@
           (handler-case (rontolisp:await (car sent))
             (error (c)
               (%http:transmit-future-drop-readable (cdr sent))
-              (error c)))))
+              (error (the rontolisp::%condition c))))))
     (%fetch-read-response response (cdr sent))))
 
 (defun rontolisp:fetch (url &optional opts)
