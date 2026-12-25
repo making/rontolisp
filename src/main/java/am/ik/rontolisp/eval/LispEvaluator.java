@@ -10903,7 +10903,12 @@ public final class LispEvaluator {
 			});
 	}
 
+	// Quoted data is left out: it binds nothing, and may be circular.
 	private static boolean mentionsTerminal(LispVal form) {
+		if (form instanceof LispCons quoted && quoted.car() instanceof LispSymbol head
+				&& LispNames.isQuote(head.unqualifiedName())) {
+			return false;
+		}
 		LispVal rest = form;
 		while (rest instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol symbol ? LispNames.TERMINAL_IO_VAR.equals(symbol.name())
@@ -13197,12 +13202,12 @@ public final class LispEvaluator {
 				return builtinMacroExpansion(cons, LispMacroExpander::expandListStar);
 			case LispNames.ACONS:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandAcons);
-			case LispNames.ELT:
-				return builtinMacroExpansion(cons, LispMacroExpander::expandElt);
 			case LispNames.VECTOR:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandVector);
 			case LispNames.SVREF:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandSvref);
+			case LispNames.BIT, LispNames.SBIT:
+				return LispMacroExpander.bitOfAnotherRank(cons);
 			case LispNames.ARRAY_RANK:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandArrayRank);
 			case LispNames.ARRAY_DIMENSION:
@@ -14628,7 +14633,8 @@ public final class LispEvaluator {
 	}
 
 	private static boolean isArrayValue(LispVal value) {
-		return value instanceof LispArray || value instanceof LispFloatArray || value instanceof LispIntVector;
+		return value instanceof LispString || value instanceof LispArray || value instanceof LispFloatArray
+				|| value instanceof LispIntVector;
 	}
 
 	private boolean arraysEqualp(LispVal a, LispVal b) {
@@ -16236,9 +16242,9 @@ public final class LispEvaluator {
 		switch (operator) {
 			case LispNames.INCF,
 					LispNames.DECF ->
-				newValue = consList(
-						List.of(new LispSymbol(LispNames.INCF.equals(operator) ? LispNames.ADD : LispNames.SUB), access,
-								parts.size() > 2 ? parts.get(2) : new LispInteger(1)));
+				newValue = LispMacroExpander.steppedValue(
+						LispNames.INCF.equals(operator) ? LispNames.ADD : LispNames.SUB, access,
+						parts.size() > 2 ? parts.get(2) : new LispInteger(1));
 			case LispNames.PUSH -> newValue = consList(List.of(new LispSymbol(LispNames.CONS), item, access));
 			case LispNames.PUSHNEW -> {
 				List<LispVal> adjoin = new ArrayList<>(List.of(new LispSymbol(LispNames.ADJOIN), item, access));
@@ -20345,11 +20351,6 @@ public final class LispEvaluator {
 	// are diffed against. With 'pieces' (mapcan/mapcon) every value must be a list, the
 	// operator's type-error as soon as one is not.
 	private List<LispVal> mapFamilyValues(String name, LispVal function, List<LispVal> lists, boolean tails) {
-		return mapFamilyValues(name, function, lists, tails, false);
-	}
-
-	private List<LispVal> mapFamilyValues(String name, LispVal function, List<LispVal> lists, boolean tails,
-			boolean pieces) {
 		List<LispVal> cursors = new ArrayList<>(lists);
 		List<LispVal> results = new ArrayList<>();
 		while (true) {
@@ -20370,11 +20371,7 @@ public final class LispEvaluator {
 			for (int i = 0; i < cursors.size(); i++) {
 				cursors.set(i, ((LispCons) cursors.get(i)).cdr());
 			}
-			LispVal value = apply(function, callArgs, this.globalEnv);
-			if (pieces) {
-				requireList(name, value);
-			}
-			results.add(value);
+			results.add(apply(function, callArgs, this.globalEnv));
 		}
 	}
 
@@ -20412,13 +20409,23 @@ public final class LispEvaluator {
 		return lists;
 	}
 
+	// What reading the element at a list's dotted tail signals: the walks that take a
+	// list
+	// for a sequence end at nil alone.
+	private static LispEvalException dottedTail(LispVal tail) {
+		return OperandTypeException.of(tail, OperandTypes.Kind.LIST, LispNames.CAR);
+	}
+
 	// The element tuple at the current position, or null once any cursor has run out.
 	// Advances every cursor past the returned tuple.
 	private static @Nullable List<LispVal> nextElementTuple(List<LispVal> cursors) {
 		List<LispVal> callArgs = new ArrayList<>(cursors.size());
+		if (cursors.contains(LispNil.INSTANCE)) {
+			return null;
+		}
 		for (LispVal cursor : cursors) {
 			if (!(cursor instanceof LispCons cell)) {
-				return null;
+				throw dottedTail(cursor);
 			}
 			callArgs.add(cell.car());
 		}
@@ -20555,6 +20562,9 @@ public final class LispEvaluator {
 			}
 			index++;
 			cur = cell.cdr();
+		}
+		if (!(cur instanceof LispCons || cur instanceof LispNil) && (end == null || index < end)) {
+			throw dottedTail(cur);
 		}
 		return found;
 	}
@@ -20813,15 +20823,14 @@ public final class LispEvaluator {
 		}
 		if (op == SetOp.ADJOIN) {
 			// CL keys BOTH sides of the comparison but conses the item UNKEYED.
-			return setMember(test, keyFn, keyed(keyFn, first), second) ? second : new LispCons(first, second);
+			return setMember(test, keyFn, keyed(keyFn, first), second, false) ? second : new LispCons(first, second);
 		}
 		if (op == SetOp.UNION) {
-			// The accumulator starts as list-1 and membership is looked for in it as it
-			// grows, exactly as expandUnion's do loop does.
+			// The accumulator starts as list-1, and membership is looked for in list-1.
 			LispVal accumulator = first;
 			LispVal cursor = second;
 			while (cursor instanceof LispCons cell) {
-				if (!setMember(test, keyFn, keyed(keyFn, cell.car()), accumulator)) {
+				if (!setMember(test, keyFn, keyed(keyFn, cell.car()), first, true)) {
 					accumulator = new LispCons(cell.car(), accumulator);
 				}
 				cursor = cell.cdr();
@@ -20832,7 +20841,7 @@ public final class LispEvaluator {
 		LispVal accumulator = LispNil.INSTANCE;
 		LispVal cursor = first;
 		while (cursor instanceof LispCons cell) {
-			boolean present = setMember(test, keyFn, keyed(keyFn, cell.car()), second);
+			boolean present = setMember(test, keyFn, keyed(keyFn, cell.car()), second, false);
 			if (op == SetOp.SUBSETP) {
 				if (!present) {
 					return LispNil.INSTANCE;
@@ -20849,10 +20858,13 @@ public final class LispEvaluator {
 
 	// The membership test the five share: the ALREADY-KEYED probe against each element
 	// of the list, keyed the same way -- the inner (member ... :test :key) call every
-	// set expansion emits.
-	private boolean setMember(RuntimeTest test, @Nullable LispVal keyFn, LispVal probe, LispVal list) {
+	// set expansion emits. The test takes the element ahead of the probe where the list
+	// is the call's list-1 (union).
+	private boolean setMember(RuntimeTest test, @Nullable LispVal keyFn, LispVal probe, LispVal list,
+			boolean elementFirst) {
 		while (list instanceof LispCons cell) {
-			if (testMatches(test, probe, keyed(keyFn, cell.car()))) {
+			LispVal element = keyed(keyFn, cell.car());
+			if (elementFirst ? testMatches(test, element, probe) : testMatches(test, probe, element)) {
 				return true;
 			}
 			list = cell.cdr();
@@ -20892,33 +20904,29 @@ public final class LispEvaluator {
 			accumulator = apply(function, List.of(accumulator, cell.car()), this.globalEnv);
 			list = cell.cdr();
 		}
+		if (!(list instanceof LispNil)) {
+			throw dottedTail(list);
+		}
 		return accumulator;
 	}
 
 	// Apply the function and concatenate the resulting lists (Common Lisp mapcan / mapcon
-	// semantics; the concatenation is non-destructive append rather than nconc). A piece
-	// that is no list is the operator's type-error, as on the compile paths.
+	// semantics) into a fresh list; the pieces are not modified. Its last cdr is whatever
+	// ends the last piece, an atom too, as on the compile paths.
 	private LispVal mapcanValues(String name, LispVal function, List<LispVal> lists, boolean tails) {
-		List<LispVal> pieces = mapFamilyValues(name, function, lists, tails, true);
-		LispVal result = LispNil.INSTANCE;
-		for (int i = pieces.size() - 1; i >= 0; i--) {
-			result = appendTwo(pieces.get(i), result);
-		}
-		return result;
-	}
-
-	// Build a fresh list of the elements of 'a' followed by 'b' (the tail 'b' is shared).
-	private LispVal appendTwo(LispVal a, LispVal b) {
 		List<LispVal> elems = new ArrayList<>();
-		while (a instanceof LispCons cell) {
-			elems.add(cell.car());
-			a = cell.cdr();
+		LispVal end = LispNil.INSTANCE;
+		for (LispVal piece : mapFamilyValues(name, function, lists, tails)) {
+			end = piece;
+			while (end instanceof LispCons cell) {
+				elems.add(cell.car());
+				end = cell.cdr();
+			}
 		}
-		LispVal result = b;
 		for (int i = elems.size() - 1; i >= 0; i--) {
-			result = new LispCons(elems.get(i), result);
+			end = new LispCons(elems.get(i), end);
 		}
-		return result;
+		return end;
 	}
 
 	// Sort a list ascending using the comparison predicate (Common Lisp sort semantics;
@@ -21975,11 +21983,13 @@ public final class LispEvaluator {
 		boolean listArgument = original instanceof LispCons || original instanceof LispNil;
 		List<LispVal> elements = new ArrayList<>();
 		List<LispCons> cells = new ArrayList<>();
-		for (LispVal cursor = Environment.seqAsList(original); cursor instanceof LispCons cell; cursor = cell.cdr()) {
+		LispVal cursor = Environment.seqAsList(original);
+		while (cursor instanceof LispCons cell) {
 			elements.add(cell.car());
 			if (listArgument) {
 				cells.add(cell);
 			}
+			cursor = cell.cdr();
 		}
 		// The bounds lie inside the sequence, or subseq's type-error -- before any
 		// element reaches a designator.
@@ -21990,6 +22000,9 @@ public final class LispEvaluator {
 			Environment.checkBoundingIndices(original, givenStart, endValue);
 			start = Environment.requireIndex(name, givenStart);
 			end = endValue == null ? null : (long) Environment.requireIndex(name, endValue);
+		}
+		if (!(cursor instanceof LispNil)) {
+			throw dottedTail(cursor);
 		}
 		int size = elements.size();
 		long last = end == null ? size : end;
@@ -22111,8 +22124,10 @@ public final class LispEvaluator {
 		RuntimeTest test = runtimeTest(args, 1);
 		LispVal original = args.get(0);
 		List<LispVal> elements = new ArrayList<>();
-		for (LispVal cursor = Environment.seqAsList(original); cursor instanceof LispCons cell; cursor = cell.cdr()) {
+		LispVal cursor = Environment.seqAsList(original);
+		while (cursor instanceof LispCons cell) {
 			elements.add(cell.car());
+			cursor = cell.cdr();
 		}
 		// The window lies inside the sequence, or subseq's type-error -- before any
 		// element is compared.
@@ -22120,6 +22135,9 @@ public final class LispEvaluator {
 		Environment.checkBoundingIndices(original, givenStart, endValue);
 		long start = Environment.requireIndex(name, givenStart);
 		Long end = endValue == null ? null : (long) Environment.requireIndex(name, endValue);
+		if (!(cursor instanceof LispNil)) {
+			throw dottedTail(cursor);
+		}
 		int size = elements.size();
 		long last = end == null ? size : end;
 		List<LispVal> kept = new ArrayList<>();

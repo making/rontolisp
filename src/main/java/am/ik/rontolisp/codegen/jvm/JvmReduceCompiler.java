@@ -70,8 +70,8 @@ final class JvmReduceCompiler {
 		call.emitCall(ctx, className, List.of(() -> {
 			ctx.body.aload(accSlot);
 		}, () -> {
-			// car(list) = ((Object[]) list)[0]
-			ctx.body.aload(listSlot).checkcast(ctx.objectArrayClass).iconst_0().aaload();
+			// a dotted tail is the type-error of this read
+			ctx.body.aload(listSlot).invokestatic(ctx.numOp(JvmOperandTypeRuntime.CAR));
 		}));
 		ctx.body.astore(accSlot);
 

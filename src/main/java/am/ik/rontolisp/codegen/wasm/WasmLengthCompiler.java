@@ -63,8 +63,16 @@ final class WasmLengthCompiler {
 			return;
 		}
 		WasmExprCompiler.compileExpr(args.get(1), ctx);
-		if (kind == am.ik.rontolisp.compiler.DeclaredArrayTypes.Kind.GENERAL
-				&& WasmIntFusionCompiler.speedTradesEnabled(ctx) && ctx.asyncResume == null) {
+		emitLength(ctx, kind == am.ik.rontolisp.compiler.DeclaredArrayTypes.Kind.GENERAL);
+	}
+
+	/**
+	 * The length of the value on the stack, as an i31: {@code _seq_len}'s, behind the
+	 * inline read of a general vector's at the speed levels where {@code vector} says the
+	 * value mostly is one.
+	 */
+	static void emitLength(WasmLispCompiler.Ctx ctx, boolean vector) {
+		if (vector && WasmIntFusionCompiler.speedTradesEnabled(ctx) && ctx.asyncResume == null) {
 			emitGeneralVectorLength(ctx);
 			return;
 		}

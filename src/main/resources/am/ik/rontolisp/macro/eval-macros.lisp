@@ -77,14 +77,14 @@
 
 ;; A place's argument forms evaluated once, into one list a place reads back with nth:
 ;; a list of the (nth k %eval-place) forms standing for each argument. The plist of a
-;; getf is a place itself, so it stays.
+;; getf is a place itself, so its own arguments stand there.
 (defun %eval-once-place (place k)
-  (if (consp place)
-      (if (eq (car place) 'getf)
-          (cons (car place)
-                (cons (cadr place) (%eval-once-arguments (cddr place) k)))
-          (cons (car place) (%eval-once-arguments (cdr place) k)))
-      place))
+  (cond ((not (consp place)) place)
+        ((eq (car place) 'getf)
+         (list* (car place) (%eval-once-place (cadr place) k)
+                (%eval-once-arguments (cddr place)
+                 (+ k (length (%eval-arguments-of (cadr place)))))))
+        (t (cons (car place) (%eval-once-arguments (cdr place) k)))))
 
 (defun %eval-once-arguments (forms k)
   (if forms
@@ -93,7 +93,10 @@
       nil))
 
 (defun %eval-arguments-of (place)
-  (if (consp place) (if (eq (car place) 'getf) (cddr place) (cdr place)) nil))
+  (cond ((not (consp place)) nil)
+        ((eq (car place) 'getf)
+         (append (%eval-arguments-of (cadr place)) (cddr place)))
+        (t (cdr place))))
 
 ;; (let ((%eval-place (list args...))) FORM) over PLACES read back through %eval-once-place,
 ;; FORM built by BUILD from those places.
@@ -113,9 +116,8 @@
   (%eval-with-places (list (car args))
                      (lambda (places)
                        (let ((place (car places)))
-                         `(setf ,place
-                                (,operator ,place
-                                 ,(if (cdr args) (cadr args) 1)))))))
+                         `(let ((%eval-item ,(if (cdr args) (cadr args) 1)))
+                            (setf ,place (,operator ,place %eval-item)))))))
 
 ;; ---- binding and sequencing ----
 
@@ -1332,10 +1334,11 @@
   (%eval-with-places (list (car args))
                      (lambda (places)
                        (let ((place (car places)))
-                         `(let ((%eval-removed
-                                 (%eval-plist-without ,place ,(cadr args))))
-                            (setf ,place (cdr %eval-removed))
-                            (car %eval-removed))))))
+                         `(let ((%eval-item ,(cadr args)))
+                            (let ((%eval-removed
+                                   (%eval-plist-without ,place %eval-item)))
+                              (setf ,place (cdr %eval-removed))
+                              (car %eval-removed)))))))
 
 ;; (found . plist) of PLIST without INDICATOR's first entry.
 (defun %eval-plist-without (plist indicator)
@@ -2251,8 +2254,17 @@
 
 ;; ---- places _store has no arm for ----
 
+;; The VALUE a place takes, its DEFAULT forms evaluated ahead of it for their effect.
+(defun %eval-past-default (default value)
+  (if default
+      `(progn
+         ,@default
+         ',value)
+      `',value))
+
 (defun %eval-place-gethash (args value)
-  `(%eval-store-gethash ,(car args) ,(cadr args) ',value))
+  `(%eval-store-gethash ,(car args) ,(cadr args)
+                        ,(%eval-past-default (cddr args) value)))
 
 (defun %eval-store-gethash (key table value) (setf (gethash key table) value))
 
@@ -2285,16 +2297,22 @@
 (defun %eval-store-char (string index value) (setf (char string index) value))
 
 (defun %eval-place-getf (args value)
-  `(progn
-     (setf ,(car args) (%eval-plist-with ,(car args) ,(cadr args) ',value))
-     ',value))
+  (%eval-with-places (list (cons 'getf args))
+                     (lambda (places)
+                       (let ((args (cdr (car places))))
+                         `(progn
+                            (setf ,(car args)
+                                  (%eval-plist-with ,(car args) ,(cadr args)
+                                                    ',value))
+                            ',value)))))
 
 (defun %eval-plist-with (plist indicator value)
   (setf (getf plist indicator) value)
   plist)
 
 (defun %eval-place-get (args value)
-  `(%eval-store-get ,(car args) ,(cadr args) ',value))
+  `(%eval-store-get ,(car args) ,(cadr args)
+                    ,(%eval-past-default (cddr args) value)))
 
 (defun %eval-store-get (symbol indicator value)
   (setf (get symbol indicator) value))
