@@ -1,5 +1,6 @@
 package am.ik.rontolisp.java;
 
+import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispSymbol;
 
 /**
@@ -120,7 +121,7 @@ final class JavaNames {
 
 	/** The function running a class's static initialization at its first use. */
 	static LispSymbol initializer(JavaClass declaration) {
-		return symbol(declaration.lispName() + ".<clinit>");
+		return symbol(declaration.lispName() + LispNames.JAVA_CLASS_INITIALIZATION);
 	}
 
 	/**
@@ -128,12 +129,12 @@ final class JavaNames {
 	 * first, where the steps around them are the program's one function.
 	 */
 	static LispSymbol initializers(JavaClass declaration) {
-		return symbol(declaration.lispName() + ".<clinit>%run");
+		return symbol(declaration.lispName() + LispNames.JAVA_CLASS_INITIALIZERS);
 	}
 
 	/** The variable telling that a class's static initialization has started. */
 	static LispSymbol initialized(JavaClass declaration) {
-		return symbol(declaration.lispName() + ".<clinit>%done");
+		return symbol(declaration.lispName() + LispNames.JAVA_CLASS_INITIALIZATION + "%done");
 	}
 
 	/** The function making an instance and running a constructor on it. */

@@ -11224,7 +11224,7 @@ public final class WasmLispCompiler implements LispCompiler {
 						globalIndices.getOrDefault(LispNames.MV_SPILL, -1), runtimeFunctions(functions),
 						valueDispatchers(tablesValues ? ladders : List.of(), hostImports.size(), valueNumbers),
 						classifiers, searches, operandOpGlobalIndex >= 0 ? FUNC_NTHCDR_STEP : FUNC_CDR,
-						siteBodies(functions, hostImports.size()));
+						siteBodies(functions, hostImports.size()), runOnce(functions, hostImports.size()));
 			}
 			else if (funcSizeNames != null) {
 				dumpFuncSizes(coreModule, funcSizeNames, hostImports.size(),
@@ -11320,7 +11320,7 @@ public final class WasmLispCompiler implements LispCompiler {
 					globalIndices.getOrDefault(LispNames.MV_SPILL, -1), runtimeFunctions(functions),
 					valueDispatchers(tablesValues ? ladders : List.of(), hostImports.size(), valueNumbers), classifiers,
 					searches, operandOpGlobalIndex >= 0 ? FUNC_NTHCDR_STEP : FUNC_CDR,
-					siteBodies(functions, hostImports.size()));
+					siteBodies(functions, hostImports.size()), runOnce(functions, hostImports.size()));
 			// The glue was built before the shake decided the hooks: it may call only the
 			// ones that survived.
 			HostGlueEmitter.Surface surface = this.hostGlue;
@@ -11864,7 +11864,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			int importShift, java.util.function.IntPredicate literalGlobals, boolean packData, boolean prefersSize,
 			int keyedConstantsBase, int keyedConstantsEnd, int mvSpillGlobal, java.util.function.IntPredicate runtime,
 			ValueDispatchers dispatchers, Map<Integer, am.ik.wasm.WasmRefTypeFolder.Classifier> classifiers,
-			Map<Integer, am.ik.wasm.WasmRefTypeFolder.Search> searches, int nthcdrStep, int[] siteBodies) {
+			Map<Integer, am.ik.wasm.WasmRefTypeFolder.Search> searches, int nthcdrStep, int[] siteBodies,
+			java.util.BitSet runOnce) {
 		// The functions the module has as the passes below receive it: one past them is a
 		// function a pass made.
 		int emitted = am.ik.wasm.WasmSections.functionCount(coreModule);
@@ -11929,6 +11930,11 @@ public final class WasmLispCompiler implements LispCompiler {
 		// a type test that is a call the fold decides as the type tests it stands for.
 		coreModule = am.ik.wasm.WasmCallForwarding
 			.redirect(am.ik.wasm.WasmRefTypeFolder.fold(coreModule, literalGlobals, classifiers, searches));
+		// A literal read in one place that runs once, or on the way to a throw, is built
+		// there (.kb/wasm-gc-strings.md, "A literal is one object"): behind the fold,
+		// which retires readers.
+		coreModule = am.ik.wasm.WasmColdLiterals.build(coreModule, literalGlobals, FUNC_STR_BUILD + importShift,
+				runOnce::get);
 		// The fold retires readers; what they read goes before the peepholes collect the
 		// values it stored.
 		coreModule = am.ik.wasm.WasmWriteOnlyGlobals.rewrite(coreModule);
@@ -12282,6 +12288,19 @@ public final class WasmLispCompiler implements LispCompiler {
 			.filter(Objects::nonNull)
 			.mapToInt(fi -> fi.funcIndex() + importShift)
 			.toArray();
+	}
+
+	// The functions that run once: the top level, and what initializes a Java program's
+	// classes.
+	private static java.util.BitSet runOnce(Map<String, WasmFunctionInfo> functions, int importShift) {
+		java.util.BitSet once = new java.util.BitSet();
+		once.set(FUNC_START + importShift);
+		functions.forEach((name, fi) -> {
+			if (LispNames.isJavaInitialization(name)) {
+				once.set(fi.funcIndex() + importShift);
+			}
+		});
+		return once;
 	}
 
 	private static java.util.function.IntPredicate among(int[] functions) {
