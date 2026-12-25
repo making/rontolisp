@@ -10821,11 +10821,9 @@ public final class LispEvaluator {
 			boolean terminal = designator && !LispNames.FORMAT.equals(name);
 			this.globalEnv.defineFunction(name, new LispFunction(name, given -> {
 				List<LispVal> args = terminal ? terminalDesignator(given, index) : given;
-				if (args.size() > index && !(LispNames.FORMAT.equals(name) && hasFillPointer(args.get(index)))) {
-					checkStreamOperand(args.get(index), name, designator);
-				}
-				if (designator && readsStandardStream(args, index, name)) {
-					checkStreamOperand(standardStreamValue(StreamOperandChecks.standardStreamOf(name)), name, true);
+				boolean spelled = args.size() > index;
+				if (spelled ? !(LispNames.FORMAT.equals(name) && hasFillPointer(args.get(index))) : designator) {
+					checkStreamDesignator(spelled ? args.get(index) : LispNil.INSTANCE, name, designator);
 				}
 				return apply(base, args, this.globalEnv);
 			}));
@@ -10835,32 +10833,26 @@ public final class LispEvaluator {
 		this.globalEnv.defineFunction(LispNames.READ_LINE_PAIR_INTERNAL,
 				new LispFunction(LispNames.READ_LINE_PAIR_INTERNAL, given -> {
 					List<LispVal> args = terminalDesignator(given, 0);
-					if (!args.isEmpty()) {
-						checkStreamOperand(args.get(0), LispNames.READ_LINE, true);
-					}
-					if (readsStandardStream(args, 0, LispNames.READ_LINE)) {
-						checkStreamOperand(standardStreamValue(LispNames.STANDARD_INPUT_VAR), LispNames.READ_LINE,
-								true);
-					}
+					checkStreamDesignator(args.isEmpty() ? LispNil.INSTANCE : args.get(0), LispNames.READ_LINE, true);
 					return apply(basePair, args, this.globalEnv);
 				}));
 		this.globalEnv.defineFunction(LispNames.CHECK_STREAM_INTERNAL,
 				new LispFunction(LispNames.CHECK_STREAM_INTERNAL, args -> {
-					checkStreamOperand(args.get(0), args.get(1) instanceof LispSymbol op ? op.name() : null,
+					checkStreamDesignator(args.get(0), args.get(1) instanceof LispSymbol op ? op.name() : null,
 							args.get(2) != LispNil.INSTANCE);
 					return args.get(0);
 				}));
 	}
 
-	// What a call's stream position spells where it writes to or reads from a standard
-	// stream variable, whose value may have been closed since it was bound.
-	private static boolean readsStandardStream(List<LispVal> args, int index, String operator) {
-		if (args.size() <= index) {
-			return true;
+	// Checks what an operator writes to or reads from: the value of the standard stream
+	// variable, which may have been closed since it was bound, where the stream argument
+	// designates that.
+	private void checkStreamDesignator(LispVal stream, @Nullable String operator, boolean designator) {
+		LispVal designated = stream;
+		if (designator && operator != null && StreamOperandChecks.designatesStandardStream(stream, operator)) {
+			designated = standardStreamValue(StreamOperandChecks.standardStreamOf(operator));
 		}
-		LispVal stream = args.get(index);
-		return stream instanceof LispNil || StreamOperandChecks.beginsKeywords(stream, operator)
-				|| (stream instanceof LispTrue && LispNames.FORMAT.equals(operator));
+		checkStreamOperand(designated, operator, designator);
 	}
 
 	// What t designates to every operator but format: the value *terminal-io* was given,
@@ -11054,7 +11046,8 @@ public final class LispEvaluator {
 	 * are honored like on the compile path. Anything else re-enters the shared macro
 	 * expansion with the two evaluated values quoted in place (no double evaluation); the
 	 * {@code :start}/{@code :end} value expressions stay unevaluated and keep their
-	 * position.
+	 * position. A tail that spells anything else is reduced first, before a value is
+	 * known ({@link LispMacroExpander#boundedSequenceCall}).
 	 */
 	private LispVal evalSequenceWithGrayDispatch(LispCons cons, Environment env, boolean read) {
 		java.util.List<LispVal> parts = cons.toList();
@@ -11063,23 +11056,26 @@ public final class LispEvaluator {
 			return eval(read ? LispMacroExpander.expandReadSequence(cons) : LispMacroExpander.expandWriteSequence(cons),
 					env);
 		}
+		LispVal bounded = parts.size() == 3 ? null : LispMacroExpander.boundedSequenceCall(cons,
+				read ? LispNames.READ_SEQUENCE : LispNames.WRITE_SEQUENCE);
+		if (bounded != null) {
+			return eval(bounded, env);
+		}
 		LispVal seq = eval(parts.get(1), env);
 		// The synonym resolved but an open stream value KEPT: the expansion reads its
 		// kind to tell a character stream (LispMacroExpander.CharacterStreams).
 		LispVal given = terminalDesignator(eval(parts.get(2), env));
-		checkStreamOperand(given, read ? LispNames.READ_SEQUENCE : LispNames.WRITE_SEQUENCE, true);
+		checkStreamDesignator(given, read ? LispNames.READ_SEQUENCE : LispNames.WRITE_SEQUENCE, true);
 		LispVal stream = Environment.synonymTarget(given);
 		if (stream instanceof LispInstance inst && !inst.hasTag(am.ik.rontolisp.LispLayout.STREAM_TAG)) {
-			// The first occurrence of a keyword counts (CLHS 3.4.1.4), as in the
-			// expansion.
 			LispVal start = null;
 			LispVal end = null;
 			for (int i = 3; i + 1 < parts.size(); i += 2) {
 				if (parts.get(i) instanceof LispSymbol kw) {
-					if (":START".equals(kw.name()) && start == null) {
+					if (":START".equals(kw.name())) {
 						start = eval(parts.get(i + 1), env);
 					}
-					else if (":END".equals(kw.name()) && end == null) {
+					else if (":END".equals(kw.name())) {
 						end = eval(parts.get(i + 1), env);
 					}
 				}
@@ -11125,7 +11121,7 @@ public final class LispEvaluator {
 		}
 		LispVal ch = eval(parts.get(1), env);
 		LispVal given = parts.size() == 3 ? terminalDesignator(eval(parts.get(2), env)) : LispNil.INSTANCE;
-		checkStreamOperand(given, LispNames.WRITE_CHAR, true);
+		checkStreamDesignator(given, LispNames.WRITE_CHAR, true);
 		LispVal stream = Environment.streamTarget(given);
 		// A stream-less or nil stream writes to the current *standard-output*, which may
 		// hold a Gray instance.

@@ -3,6 +3,9 @@ package am.ik.rontolisp.macro;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Predicate;
 
 import am.ik.rontolisp.LispBigInteger;
 import am.ik.rontolisp.LispChar;
@@ -20,15 +23,25 @@ import am.ik.rontolisp.SourceProvenance;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The last argument of a standard lambda list that rontolisp accepts and ignores: the
- * {@code recursive-p} of {@code read-char}, {@code read-char-no-hang}, {@code read-line}
- * and {@code peek-char} (only a reader macro's recursive read consults it), and the
- * {@code environment} of {@code subtypep} (there is one global environment). The call
- * shape ({@code compiler/BuiltinCallArity}) admits the argument, so every compile-path
- * consumer that judges one of these calls by its argument count -- the lowerings, the
- * call-site rewrites in front of them, the scans that decide what a program carries --
- * reads the call through this class and is never narrower than the shape. The
- * interpreter's bodies take the argument and ignore it.
+ * The arguments a standard lambda list takes that rontolisp accepts and ignores. The form
+ * of one is evaluated in its place like any other argument's (CLHS 3.1.2.1.2.3), and the
+ * call is compiled without it.
+ *
+ * <p>
+ * <b>By position</b>, the last argument: the {@code recursive-p} of {@code read-char},
+ * {@code read-char-no-hang}, {@code read-line} and {@code peek-char} (only a reader
+ * macro's recursive read consults it), and the {@code environment} of {@code subtypep}
+ * (there is one global environment). The call shape ({@code compiler/BuiltinCallArity})
+ * admits the argument, so every compile-path consumer that judges one of these calls by
+ * its argument count -- the lowerings, the call-site rewrites in front of them, the scans
+ * that decide what a program carries -- reads the call through this class and is never
+ * narrower than the shape. The interpreter's bodies take the argument and ignore it.
+ *
+ * <p>
+ * <b>By keyword</b>: what the operator has no use for ({@link #UNREAD_KEYWORDS}) and, in
+ * any keyword tail, {@code :allow-other-keys} and the keywords it admits. The operators'
+ * lowerings skip the pairs they do not read, so a call whose ignored values are constants
+ * is left as it is written.
  */
 public final class IgnoredArgument {
 
@@ -36,7 +49,54 @@ public final class IgnoredArgument {
 	private static final Map<String, Integer> POSITIONS = Map.of(LispNames.READ_CHAR, 4, LispNames.READ_CHAR_NO_HANG, 4,
 			LispNames.READ_LINE, 4, LispNames.PEEK_CHAR, 5, LispNames.SUBTYPEP, 3);
 
+	/**
+	 * The keywords of its own an operator does not read: a hash table grows by itself, a
+	 * string has one representation, and an adjustment keeps the array's element type.
+	 */
+	private static final Map<String, Set<String>> UNREAD_KEYWORDS = Map.of(LispNames.MAKE_HASH_TABLE,
+			Set.of(LispNames.SIZE_KEYWORD, LispNames.REHASH_SIZE_KEYWORD, LispNames.REHASH_THRESHOLD_KEYWORD),
+			LispNames.MAKE_STRING, Set.of(LispNames.ELEMENT_TYPE_KEYWORD), LispNames.MAKE_STRING_OUTPUT_STREAM,
+			Set.of(LispNames.ELEMENT_TYPE_KEYWORD), LispNames.ADJUST_ARRAY, Set.of(LispNames.ELEMENT_TYPE_KEYWORD));
+
+	/**
+	 * Where the keyword tail begins, operator at 0, in the calls a backend reads through
+	 * {@link #drop(LispCons, Predicate)}: those above, and {@code make-array}, which it
+	 * takes apart itself. Any other tail is read by an expansion, which asks
+	 * {@link #dropKeywords(LispCons, String, int)}.
+	 */
+	private static final Map<String, Integer> TAIL_STARTS = Map.of(LispNames.MAKE_HASH_TABLE, 1, LispNames.MAKE_STRING,
+			2, LispNames.MAKE_STRING_OUTPUT_STREAM, 1, LispNames.ADJUST_ARRAY, 3, LispNames.MAKE_ARRAY, 2);
+
+	private static final Predicate<String> NO_VARIABLE = name -> false;
+
 	private IgnoredArgument() {
+	}
+
+	/**
+	 * What a backend compiles a call in place of: the call without the arguments it
+	 * ignores, by position or by keyword. A variable whose read can neither fail nor
+	 * change anything is left out as a constant is, so {@code (make-string n
+	 * :element-type type)} compiles to what {@code (make-string n)} does.
+	 * @param call the call
+	 * @param quietVariable whether a read of the variable has no effect where the call is
+	 * compiled
+	 * @return the replacement form, or {@code call} itself
+	 */
+	public static LispVal drop(LispCons call, Predicate<String> quietVariable) {
+		if (!(call.car() instanceof LispSymbol head)) {
+			return call;
+		}
+		String operator = head.name();
+		Integer start = TAIL_STARTS.get(operator);
+		if (start == null) {
+			return drop(call, operator, quietVariable);
+		}
+		// A malformed tail is the lowering's to refuse, as it is written.
+		if (!call.isProperList() || BuiltinKeywords.problem(operator, call.toList(), start) != null) {
+			return call;
+		}
+		LispVal dropped = dropKeywords(call, start, readBy(operator), quietVariable, false);
+		return dropped == null ? call : dropped;
 	}
 
 	/**
@@ -49,12 +109,12 @@ public final class IgnoredArgument {
 	}
 
 	/**
-	 * The form a call passing the ignored argument evaluates instead: the call without
-	 * it, the argument still evaluated after every argument before it and before the
-	 * operator runs, as CL evaluates it. An argument with no effect is dropped outright;
-	 * otherwise it rides in front of the call when every other argument is a constant,
-	 * and in a {@code prog1} behind the argument before it when one is not, so neither
-	 * order nor any literal a lowering folds changes for the common spelling.
+	 * The form a call passing the argument ignored by position evaluates instead: the
+	 * call without it, the argument still evaluated after every argument before it and
+	 * before the operator runs, as CL evaluates it. An argument with no effect is dropped
+	 * outright; otherwise it rides in front of the call when every other argument is a
+	 * constant, and in a {@code prog1} behind the argument before it when one is not, so
+	 * neither order nor any literal a lowering folds changes for the common spelling.
 	 *
 	 * <pre>
 	 * (read-char s nil :eof nil)    -&gt; (read-char s nil :eof)
@@ -68,6 +128,10 @@ public final class IgnoredArgument {
 	 * does not pass the argument
 	 */
 	public static LispVal drop(LispCons call, String operator) {
+		return drop(call, operator, NO_VARIABLE);
+	}
+
+	private static LispVal drop(LispCons call, String operator, Predicate<String> quietVariable) {
 		List<LispVal> parts = passing(call, operator);
 		if (parts == null) {
 			return call;
@@ -75,7 +139,7 @@ public final class IgnoredArgument {
 		int position = parts.size() - 1;
 		LispVal ignored = parts.get(position);
 		List<LispVal> kept = new ArrayList<>(parts.subList(0, position));
-		if (isInert(ignored)) {
+		if (hasNoEffect(ignored, quietVariable)) {
 			return LispCons.rebuiltList(call, kept);
 		}
 		if (kept.subList(1, kept.size()).stream().allMatch(IgnoredArgument::isInert)) {
@@ -87,9 +151,100 @@ public final class IgnoredArgument {
 	}
 
 	/**
-	 * The call without the ignored argument, for a judgment of its shape that evaluates
-	 * nothing (a scan deciding what the program carries): the argument is gone, not
-	 * moved.
+	 * The form a call whose keyword tail passes a value the operator does not read
+	 * evaluates instead: the call without those pairs, each form still evaluated in its
+	 * place -- behind the nearest argument before it whose own evaluation counts, or in
+	 * front of the call when there is none, so a literal a lowering folds stays visible.
+	 *
+	 * <pre>
+	 * (make-hash-table :test 'equal :size (f))     -&gt; (progn (f) (make-hash-table :test 'equal))
+	 * (make-string (g) :element-type (f))          -&gt; (make-string (prog1 (g) (f)))
+	 * (sort (g) #'&lt; :junk (f) :allow-other-keys t) -&gt; (sort (prog1 (g) (f)) #'&lt;)
+	 * </pre>
+	 * @param call the call, whose tail {@link BuiltinKeywords#problem} has judged
+	 * well-formed
+	 * @param operator the operator, which has a {@link BuiltinKeywords} row
+	 * @param start the index the keyword tail begins at, operator at 0
+	 * @return the replacement form, or null when each value the operator does not read is
+	 * a constant (or an indicator is computed, for the operator to refuse)
+	 */
+	static @Nullable LispVal dropKeywords(LispCons call, String operator, int start) {
+		return dropKeywords(call, start, readBy(operator), NO_VARIABLE, false);
+	}
+
+	/**
+	 * {@link #dropKeywords(LispCons, String, int)} for an operator without a row, and for
+	 * a reader of the tail that takes the operator's own keywords and nothing else.
+	 * @param call the call
+	 * @param start the index the keyword tail begins at
+	 * @param read whether the operator reads the keyword
+	 * @param constants whether a pair holding a constant is left out as well
+	 * @return the replacement form, or null when nothing is left out
+	 */
+	static @Nullable LispVal dropKeywords(LispCons call, int start, Predicate<String> read, boolean constants) {
+		return dropKeywords(call, start, read, NO_VARIABLE, constants);
+	}
+
+	private static @Nullable LispVal dropKeywords(LispCons call, int start, Predicate<String> read,
+			Predicate<String> quietVariable, boolean constants) {
+		List<LispVal> parts = call.toList();
+		boolean dropped = false;
+		for (int i = start; i + 1 < parts.size(); i += 2) {
+			if (!(parts.get(i) instanceof LispSymbol keyword) || !keyword.isKeyword()) {
+				// A computed indicator may name a keyword the operator reads.
+				return null;
+			}
+			dropped |= !read.test(keyword.name()) && (constants || !isInert(parts.get(i + 1)));
+		}
+		if (!dropped) {
+			return null;
+		}
+		List<LispVal> kept = new ArrayList<>();
+		// The forms left out that are evaluated right behind each element kept; behind
+		// the operator is in front of the call.
+		List<List<LispVal>> behind = new ArrayList<>();
+		int anchor = 0;
+		for (int i = 0; i < parts.size(); i++) {
+			LispVal part = parts.get(i);
+			if (i >= start && !read.test(((LispSymbol) parts.get(i - (i - start) % 2)).name())) {
+				if (!hasNoEffect(part, quietVariable)) {
+					behind.get(anchor).add(part);
+				}
+				continue;
+			}
+			if (i > 0 && !isInert(part) && !isFunctionForm(part)) {
+				anchor = kept.size();
+			}
+			kept.add(part);
+			behind.add(new ArrayList<>());
+		}
+		for (int i = 1; i < kept.size(); i++) {
+			if (!behind.get(i).isEmpty()) {
+				behind.get(i).addAll(0, List.of(new LispSymbol(LispNames.PROG1), kept.get(i)));
+				kept.set(i, list(behind.get(i)));
+			}
+		}
+		LispVal reduced = LispCons.rebuiltList(call, kept);
+		List<LispVal> front = behind.get(0);
+		if (front.isEmpty()) {
+			return reduced;
+		}
+		front.addFirst(new LispSymbol(LispNames.PROGN));
+		front.add(reduced);
+		return SourceProvenance.inherit(call, list(front));
+	}
+
+	// The keywords the operator reads: its row's, less those it has no use for.
+	private static Predicate<String> readBy(String operator) {
+		List<String> row = Objects.requireNonNull(BuiltinKeywords.of(operator), operator);
+		Set<String> unread = UNREAD_KEYWORDS.getOrDefault(operator, Set.of());
+		return keyword -> row.contains(keyword) && !unread.contains(keyword);
+	}
+
+	/**
+	 * The call without the argument ignored by position, for a judgment of its shape that
+	 * evaluates nothing (a scan deciding what the program carries): the argument is gone,
+	 * not moved.
 	 * @param call the call
 	 * @param operator the operator's canonical name
 	 * @return the call without the argument, or {@code call} itself
@@ -108,6 +263,10 @@ public final class IgnoredArgument {
 		}
 		List<LispVal> parts = call.toList();
 		return parts.size() == position + 1 ? parts : null;
+	}
+
+	private static boolean hasNoEffect(LispVal form, Predicate<String> quietVariable) {
+		return isInert(form) || form instanceof LispSymbol variable && quietVariable.test(variable.name());
 	}
 
 	/**
@@ -131,6 +290,12 @@ public final class IgnoredArgument {
 			case LispCons cons -> cons.car() instanceof LispSymbol head && LispNames.isQuote(head.name());
 			default -> false;
 		};
+	}
+
+	// A function designator written out, which a lowering reads where it stands.
+	private static boolean isFunctionForm(LispVal form) {
+		return form instanceof LispCons cons && cons.car() instanceof LispSymbol head
+				&& (LispNames.FUNCTION.equals(head.name()) || LispNames.LAMBDA.equals(head.name()));
 	}
 
 	private static LispVal list(List<LispVal> elements) {
