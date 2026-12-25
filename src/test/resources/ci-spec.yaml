@@ -31488,7 +31488,7 @@ cases:
       "<: The value #C(1 2) is not of type REAL"
       "FLOOR: The value #C(1 2) is not of type REAL"
       "ISQRT: The value #C(1 2) is not of type UNSIGNED-BYTE"
-      "FLOAT: The value #C(1 2) is not of type REAL"
+      "COERCE: The value #C(1 2) is not of type REAL"
       #C(5.0 0.0)
   - name: arithmetic-identities-with-no-arguments
     source: |

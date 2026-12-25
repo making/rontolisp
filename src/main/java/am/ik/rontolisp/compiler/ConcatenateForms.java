@@ -403,9 +403,9 @@ public final class ConcatenateForms {
 	 *
 	 * <p>
 	 * A {@code deftype} becomes the {@code coerce} to the type it names, whatever that
-	 * is, and a length the type spells the check of the result's. The interpreter and
-	 * both compilers consult this before their own coerce expansion, which is what keeps
-	 * one answer on four backends.
+	 * is, a length the type spells the check of the result's, and a literal array of the
+	 * type itself. The interpreter and both compilers consult this before their own
+	 * coerce expansion, which is what keeps one answer on four backends.
 	 * @param cons the coerce expression
 	 * @param closRegistry the registry whose {@code deftype} expansions resolve alias
 	 * designators, or null for the built-in members only
@@ -419,6 +419,9 @@ public final class ConcatenateForms {
 		LispVal designator = (parts.size() == 3) ? unquoted(parts.get(2)) : null;
 		if (designator == null) {
 			return null;
+		}
+		if (LispMacroExpander.isLiteralOfArrayType(parts.get(1), designator, closRegistry)) {
+			return parts.get(1);
 		}
 		ResultSpec spec = resultSpec(designator, closRegistry);
 		if (spec != null && packs(spec)) {

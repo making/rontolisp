@@ -1,9 +1,10 @@
 # The literal sequence conversions are shared callees, not per-site code
 
-**Invariant: no literal `(coerce x 'list/'string/'vector)` site -- including the
+**Invariant: no literal `(coerce x 'list/'string/'vector/'simple-vector)` site -- including the
 string/vector dispatch every generic sequence lowering wraps its scan in -- emits the
 conversion body inline when the program carries the shared conversions (`%seq-to-list`,
-`%seq-to-string`, `%seq-to-fresh-string`, `%seq-to-vector`, `%seq-list-to-vector`). The program
+`%seq-to-string`, `%seq-to-fresh-string`, `%seq-to-vector`, `%seq-list-to-vector`, and
+`%seq-to-simple-vector` for a site that asks for it, `programRebuildsVector`). The program
 carries each at most once.**
 
 Precedent: [[subseq-runtime]] (its mechanics first; this file is the deltas),
@@ -93,8 +94,54 @@ propagation takes"):
 The 71 small programs: 622,850 -> 602,697 raw at the default level, 567,859 -> 552,098 at
 `--optimize=size`, none larger at either; their JVM classes are the same bytes.
 
-## The computed-coerce fall-through is a `typep`, coupling two gates
-A computed result type's leftover arm is `(if (typep x spec) x (error ...))`, a call to the
+## What `coerce` answers
+**An object of the type is itself; any other is what the type's family converts it to; what is then not
+of the type is the `type-error` over the object and the type as written.** SBCL 2.2.9 is the oracle, a
+literal and a computed type take one rule, all four backends (ci-spec
+`coerce-to-a-computed-result-type`). A type nothing converts to built a vector of the elements until
+2026-12-25: `(coerce "x" 'integer)` was `#(#\x)`, `(coerce 97 'character)` 97.
+- The families: `list`, `cons`, `null`, `sequence`, the strings, the arrays of rank 1, the floats,
+  `complex`, `character` (the function's own conversion), `function`, and `and`, by its first sequence part.
+- A string, a bit vector and a packed vector are a `vector` and no `simple-vector` or `(vector t)`, which
+  rebuild them (`rebuildsVector`). So a library's `(coerce LIST 'simple-vector)` is spelled `'vector`: the
+  same answer without that question.
+- A literal array of the type is the answer as written (`isLiteralOfArrayType`, asked by
+  `ConcatenateForms.resolvedCoerce`), its length included: local-time spells
+  `(coerce #(0) '(simple-array (signed-byte 32) (1)))`, 96 B of the ningle worker.
+- **The signal is `%operand-type-error`**, which no gate has to see. `coerce` can name any type, so its report
+  spells the name (`OperandTypes.landingKind`): only `SEQUENCE` and `CHARACTER` land as kinds, whose text a
+  wasm module holds for the operators that land with them. The JVM's funnel-typed rename would read a
+  trailing `NUMBER` as `REAL`, for a computed type at run time too (`emitOpTypeErrOfComputedType`).
+- **Trap: a value handed to `typep` that may be an instance keeps the table of the classes, 3 KB of a wasm
+  module**, and whatever the format runtime makes a string of reaches `%seq-to-string`. So a computed
+  `coerce` answers its list, character, string, complex and function arms ahead of the last `typep`: with
+  one check behind them all a program holding a computed `coerce` and a `handler-case` grew by 4,311 B.
+- A computed `coerce` has the `character` arm where the program has that function: the prelude splices it
+  where the type can be met unspelled (`type-of`, `array-element-type`, the reader, a symbol builder).
+  Without that gate every computed `coerce` warned of an undefined `character`.
+- **Different from SBCL, on purpose**: `(coerce '(1) 'array)` builds a vector; elements are not checked
+  against `bit`, as `make-array`, `(setf aref)`, `concatenate` and `map` do not; `(or null cons)` converts
+  nothing; `'bignum` takes a fixnum; the expected type of a failed `character` or `sequence` conversion is
+  that name, SBCL's a compound.
+- Error data alone differ between the backends: over no function designator a compiled `'function` names
+  `NIL`, and a computed `'cons` of an empty sequence `NIL`.
+
+Raw / `gzip -9`, 2026-12-25, `p` a parameter:
+
+| | before | after |
+| --- | ---: | ---: |
+| `(coerce p 'integer)` | 463 / 372 | 632 / 485 |
+| the same, its error printed by a `handler-case` | 2,173 / 1,208 | 18,462 / 7,808 |
+| `(coerce p 'vector)` there | 19,052 / 8,101 | the same bytes |
+| `(coerce p 'simple-vector)` of a list | 5,403 / 2,682 | 5,409 / 2,686 |
+| `(coerce p ty)` | 9,189 / 4,995 | 9,148 / 4,967 |
+| the same under a `handler-case` | 109,185 / 44,276 | 109,466 / 44,384 |
+
+The second row is the printer of the error's datum, which any operator that can signal one brings. The
+workers and spring-di shrink by 14 to 53 B raw.
+
+## The computed-coerce checks are a `typep`, coupling two gates
+A computed result type is asked of the object first and of what the conversions built last, calls to the
 shared `%typep-runtime` defun that `expandTopLevelDefinitions` injects only when
 `LispMacroExpander.needsRuntimeTypep` says so -- and that scan sees the SOURCE program, never
 the injected wrappers nor what a lowering makes of a call. These must stay in step:
@@ -102,8 +149,8 @@ the injected wrappers nor what a lowering makes of a call. These must stay in st
   and `(function coerce)` beside `(function typep)`, including inside QUOTED data
   (`BuiltinFunctionWrappers.referencesFunctionValue`);
 - `#'coerce` is in `REFERENCE_GATED_FUNCTIONS`, injected only for a program naming it;
-- a `coerce` to a literal type of no sequence family (`(integer 0 10)`, `(or integer string)`, `t`)
-  is decided where it is written (`coerceToLiteralType`), its `typep` a literal one.
+- a `coerce` to a literal type of no family (`(integer 0 10)`, `(or integer string)`)
+  is decided where it is written (`checkedCoercion`), its `typep` a literal one.
 
 ## A result type read at run time builds its sequence, and calls no `typep`
 **The result type of `map`, `merge` and `make-sequence` names a sequence or is an error (CLHS), so the

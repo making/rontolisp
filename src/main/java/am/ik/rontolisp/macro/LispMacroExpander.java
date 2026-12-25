@@ -22933,6 +22933,26 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * Whether a form is a literal array of an array type: a {@code coerce} to the type
+	 * answers it as it is.
+	 * @param form the value form
+	 * @param spec the type specifier, unquoted
+	 * @param closRegistry the registry an element type's {@code deftype} resolves in, or
+	 * null for the built-in types only
+	 * @return whether the value is known to be of the type
+	 */
+	public static boolean isLiteralOfArrayType(LispVal form, LispVal spec, @Nullable ClosRegistry closRegistry) {
+		LispVal value = form instanceof LispCons ? literalTypeSpecifier(form) : form;
+		if (!(value instanceof LispArray array) || array.hasFillPointer() || array.adjustable()
+				|| array.displacedTo() != null) {
+			return false;
+		}
+		ArrayTypeShape shape = arrayTypeShape(spec, closRegistry == null ? EMPTY_CLOS_REGISTRY : closRegistry);
+		List<Integer> dimensions = java.util.Arrays.stream(array.dimensions()).boxed().toList();
+		return shape != null && shape.contains(new ArrayTypeShape(array.elementTypeCode(), dimensions, true));
+	}
+
+	/**
 	 * The inline spelling of a {@code (%check-sequence x 'operator)} form
 	 * ({@link #checkedSequenceOf}): {@code (let ((__sqc x)) (if (or (listp __sqc)
 	 * (vectorp __sqc)) __sqc (%operand-type-error __sqc 'operator 'sequence)))}.

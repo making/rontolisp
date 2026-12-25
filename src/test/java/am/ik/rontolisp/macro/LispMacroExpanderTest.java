@@ -13,6 +13,7 @@ import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.compiler.ConcatenateForms;
 import am.ik.rontolisp.eval.ShimLibraries;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
@@ -902,6 +903,15 @@ class LispMacroExpanderTest {
 			.isEqualTo("(%SEQ-TO-SIMPLE-VECTOR X)");
 		assertThat(LispMacroExpander.programRebuildsVector(List.of(toSimpleVector))).isTrue();
 		assertThat(LispMacroExpander.programRebuildsVector(List.of(toVector, toList))).isFalse();
+		// A literal of the type, its length included, is the answer; any other is
+		// converted and checked.
+		LispCons literal = (LispCons) LispReader
+			.readAllFromString("(coerce '#(0) '(simple-array (signed-byte 32) (1)))")
+			.get(0);
+		assertThat(requireNonNull(ConcatenateForms.resolvedCoerce(literal, null)).print()).isEqualTo("'#(0)");
+		LispCons shorter = (LispCons) LispReader.readAllFromString("(coerce '#(0) '(simple-vector 2))").get(0);
+		assertThat(requireNonNull(ConcatenateForms.resolvedCoerce(shorter, null)).print())
+			.contains("%OPERAND-TYPE-ERROR");
 		// A type nothing converts to is typep and the type-error, no conversion.
 		LispCons toInteger = (LispCons) LispReader.readAllFromString("(coerce x 'integer)").get(0);
 		assertThat(LispMacroExpander.expandCoerce(toInteger, true, true).print())
