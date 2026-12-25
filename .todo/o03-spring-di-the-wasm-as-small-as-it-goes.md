@@ -36,11 +36,9 @@ the size level's.
 
 **What the fifth round did not run**: of the native image's selection all but
 `CiSpecE2eTest#e2e`, the standalone cases of `JavaSpecE2eTest`, `ExamplesE2eTest`, the corpus
-tests. `CiSpecE2eTest#e2e` with the native binary of `ad841ed98`: 12,290 of 12,308 pass, and the
-18 others are three standalone cases that fail alike on the JVM, both wasm backends and
-`--simd` (`every-sequence-constructor-reads-its-type-s-element-alias-and-length`,
-`a-bit-vector-type-only-data-names-builds-a-bit-vector`, `a-class-defined-again`), the JVM's
-output not being this item's to change.
+tests. `CiSpecE2eTest#e2e` with the native binary of `ad841ed98`: 12,290 of 12,308 pass; the 18
+others, three standalone cases on the JVM and both wasm backends with and without `--simd`, are
+fixed since and were not this item's.
 
 Left. Item 1 is sized on `b813df08a`, the others on the module named (the artefacts'
 `tools/byfunc.py`, `tools/duals.py`, `tools/javabail.py`, `tools/standing.py`, `tools/census.py`
