@@ -857,7 +857,7 @@ final class JvmNumericRuntimeBuilder {
 						cp.methodRef(stringClass, "concat", "(Ljava/lang/String;)Ljava/lang/String;"), ashTooLargeStr,
 						cp.entries().longEntry(Integer.MAX_VALUE))));
 		methods.add(buildIntegerLength(nIntLen, dUnary, longClass, longValue, longValueOf, rBig, biBitLength, longNlz));
-		methods.add(buildLogbitp(nLogbitp, dCmp, longClass, longValue, rBig, biTestBit));
+		methods.add(buildLogbitp(cp, nLogbitp, dCmp, longClass, bigClass, longValue, rBig, biValueOf, biTestBit));
 		methods.add(buildFixedDec(cp, nFixDec, dFixDec, mathClass, longClass, numberClass, numDoubleValue, rDbl));
 
 		Map<String, MethodRefEntry> ops = new LinkedHashMap<>();
@@ -4158,49 +4158,53 @@ final class JvmNumericRuntimeBuilder {
 		return new NumericMethod(name, desc, c);
 	}
 
-	// _lbitp(Object n, Object index): logbitp as an int 0/1. Both operands Long and the
-	// index non-negative: an index at or beyond 63 reads the sign, anything below reads
-	// the bit. A negative index (which BigInteger.testBit signals on) and every other
-	// operand mix keep the BigInteger path, so the signalling behavior is unchanged.
-	// Locals: 0=n, 1=index, 2=int index, 3/4=long n (pre-initialized to share a frame).
-	private static NumericMethod buildLogbitp(Utf8Entry name, Utf8Entry desc, ClassEntry longClass,
-			MethodRefEntry longValue, MethodRefEntry rBig, MethodRefEntry biTestBit) {
+	// _lbitp(Object n, Object index): logbitp as an int 0/1. An index at or past the sign
+	// bit reads the sign, however wide it is. Both operands Long and the index
+	// non-negative: the shift by at most 63. Every other mix goes through BigInteger, the
+	// index clamped to -1 (which testBit signals on) .. Integer.MAX_VALUE.
+	// Locals: 0=n, 1=index, 2/3=long index (pre-initialized to share a frame).
+	private static NumericMethod buildLogbitp(ConstantPool cp, Utf8Entry name, Utf8Entry desc, ClassEntry longClass,
+			ClassEntry bigClass, MethodRefEntry longValue, MethodRefEntry rBig, MethodRefEntry biValueOf,
+			MethodRefEntry biTestBit) {
 		MethodCode c = new MethodCode();
-		c.iconst_0();
-		c.istore(2);
 		c.lconst_0();
-		c.lstore(3);
-		MethodCode.Label toSlow = c.newLabel();
-		emitLongLongGuard(c, longClass, toSlow);
+		c.lstore(2);
+		MethodCode.Label slow = c.newLabel();
+		emitLongLongGuard(c, longClass, slow);
 		emitUnboxLong(c, 1, longClass, longValue);
-		c.l2i();
-		c.istore(2);
+		c.lstore(2);
+		c.lload(2);
+		c.lconst_0();
+		c.lcmp();
+		c.iflt(slow);
 		emitUnboxLong(c, 0, longClass, longValue);
-		c.lstore(3);
-		c.iload(2);
-		MethodCode.Label ifNegativeIndex = c.newLabel();
-		c.iflt(ifNegativeIndex);
-		// An index at or past the sign bit reads the sign: clamp it to 63.
-		c.iload(2);
+		c.lload(2);
 		c.loadConstant(63);
-		MethodCode.Label ifInRange = c.newLabel();
-		c.if_icmplt(ifInRange);
-		c.loadConstant(63);
-		c.istore(2);
-		c.labelBinding(ifInRange);
-		c.lload(3);
-		c.iload(2);
+		c.i2l();
+		c.invokestatic(cp.methodRef(cp.classEntry("java/lang/Math"), "min", "(JJ)J"));
+		c.l2i();
 		c.lushr();
 		c.lconst_1();
 		c.land();
 		c.l2i();
 		c.ireturn();
-		c.labelBinding(toSlow);
-		c.labelBinding(ifNegativeIndex);
+		c.labelBinding(slow);
 		c.aload(0);
 		c.invokestatic(rBig);
-		emitUnboxLong(c, 1, longClass, longValue);
-		c.l2i();
+		c.aload(1);
+		c.invokestatic(rBig);
+		// -1 >>> 1
+		c.iconst_m1();
+		c.iconst_1();
+		c.iushr();
+		c.i2l();
+		c.invokestatic(biValueOf);
+		c.invokevirtual(cp.methodRef(bigClass, "min", "(" + BIG + ")" + BIG));
+		c.iconst_m1();
+		c.i2l();
+		c.invokestatic(biValueOf);
+		c.invokevirtual(cp.methodRef(bigClass, "max", "(" + BIG + ")" + BIG));
+		c.invokevirtual(cp.methodRef(bigClass, "intValue", "()I"));
 		c.invokevirtual(biTestBit);
 		c.ireturn();
 		return new NumericMethod(name, desc, c);
