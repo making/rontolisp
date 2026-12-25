@@ -46616,6 +46616,66 @@ standalone:
         (remove-method #'gfp-fn m)
         (print (list (find-method #'gfp-fn nil '(string) nil)
                      (handler-case (gfp-fn "s") (error () :no-method)) (gfp-fn 1))))
+      ;; A generic has one method per qualifiers and specializers, whichever came last: a
+      ;; method added over a defmethod's takes its place, a removed one leaves none, and a
+      ;; defmethod after either is the generic's again.
+      (defvar *gfp-ran* nil)
+      (defun gfp-ran (value) (push value *gfp-ran*) value)
+      (defun gfp-run (name &rest args)
+        (setq *gfp-ran* nil)
+        (list (handler-case (apply name args) (error () :error)) (reverse *gfp-ran*)))
+      (defun gfp-method (value class-name &rest qualifiers)
+        (make-instance 'standard-method :lambda-list '(x) :qualifiers qualifiers
+                       :specializers (list (find-class class-name))
+                       :function (lambda (args next) (declare (ignore args next)) (gfp-ran value))))
+      (defgeneric gfp-over (x))
+      (defmethod gfp-over :before ((x integer)) (gfp-ran :before))
+      (defmethod gfp-over ((x integer)) (gfp-ran :defmethod))
+      (defmethod gfp-over ((x number)) (gfp-ran :number))
+      (defparameter *gfp-over* (ensure-generic-function 'gfp-over))
+      (defparameter *gfp-first* (find-method *gfp-over* nil '(integer)))
+      (defparameter *gfp-added* (gfp-method :added 'integer))
+      (add-method *gfp-over* *gfp-added*)
+      (print (list (gfp-run 'gfp-over 1) (eq (find-method *gfp-over* nil '(integer)) *gfp-added*)))
+      ;; Out of the generic already, so there is nothing to remove.
+      (remove-method *gfp-over* *gfp-first*)
+      (print (gfp-run 'gfp-over 1))
+      (remove-method *gfp-over* *gfp-added*)
+      (add-method *gfp-over* (gfp-method :added-before 'integer :before))
+      (print (list (gfp-run 'gfp-over 1) (find-method *gfp-over* nil '(integer) nil)))
+      (add-method *gfp-over* *gfp-first*)
+      (print (gfp-run 'gfp-over 1))
+      (defmethod gfp-over ((x integer)) (gfp-ran :defmethod-2))
+      (print (list (gfp-run 'gfp-over 1) (eq (find-method *gfp-over* nil '(integer)) *gfp-first*)))
+      (defgeneric gfp-only (x))
+      (defmethod gfp-only :before ((x integer)) (gfp-ran :before))
+      (defmethod gfp-only ((x integer)) (gfp-ran :defmethod))
+      (let ((only (find-method #'gfp-only nil '(integer))))
+        (remove-method #'gfp-only only)
+        (print (list (gfp-run 'gfp-only 1) (gfp-cam-names #'gfp-only 1)
+                     ;; A method is in one generic at a time.
+                     (handler-case (add-method (ensure-generic-function 'gfp-only)
+                                               (find-method *gfp-over* nil '(integer)))
+                       (error () :signaled)))))
+      ;; A struct's class orders like any other; a method below the top level is defined
+      ;; when its form runs.
+      (defstruct gfp-base)
+      (defstruct (gfp-derived (:include gfp-base)))
+      (defgeneric gfp-struct (x))
+      (defmethod gfp-struct ((x gfp-derived)) (gfp-ran :derived))
+      (defun gfp-define () (defmethod gfp-struct ((x gfp-base)) (gfp-ran :base)))
+      (gfp-define)
+      (add-method (ensure-generic-function 'gfp-struct) (gfp-method :added 'gfp-base))
+      (print (list (gfp-run 'gfp-struct (make-gfp-base)) (gfp-run 'gfp-struct (make-gfp-derived))
+                   (gfp-cam-names #'gfp-struct (make-gfp-derived))))
+      (gfp-define)
+      (print (gfp-run 'gfp-struct (make-gfp-base)))
+      ;; A writer's methods are its generic's like any other's.
+      (defgeneric (setf gfp-place) (value x))
+      (defmethod (setf gfp-place) (value (x integer)) (list :integer value))
+      (defmethod (setf gfp-place) (value (x number)) (list :number value))
+      (remove-method #'(setf gfp-place) (find-method #'(setf gfp-place) nil '(t integer)))
+      (print (setf (gfp-place 1) 2))
       ;; find-method of a defmethod's or a :method's method: its metaobject, by class and
       ;; eql specializers. As many specializers as required arguments, whatever errorp says.
       (defgeneric gfp-find (x y) (:method ((x symbol) y) :symbol))
@@ -46657,8 +46717,73 @@ standalone:
       (NIL :SIGNALED)
       ((:STRING "s") T)
       (NIL :NO-METHOD :INTEGER)
+      ((:ADDED (:BEFORE :ADDED)) T)
+      (:ADDED (:BEFORE :ADDED))
+      ((:NUMBER (:ADDED-BEFORE :NUMBER)) NIL)
+      (:DEFMETHOD (:ADDED-BEFORE :DEFMETHOD))
+      ((:DEFMETHOD-2 (:ADDED-BEFORE :DEFMETHOD-2)) NIL)
+      ((:ERROR NIL) (((:BEFORE) (INTEGER))) :SIGNALED)
+      ((:ADDED (:ADDED)) (:DERIVED (:DERIVED)) ((NIL (GFP-DERIVED)) (NIL (GFP-BASE))))
+      (:BASE (:BASE))
+      (:NUMBER 2)
       (T T (SYMBOL T) :SIGNALED NIL :SIGNALED)
       ((:SYMBOL) NIL (:AROUND) T)
+  # Alone: it names neither find-method nor compute-applicable-methods, so the compiled
+  # program has no table of its defmethods' methods.
+  - name: methods-added-and-removed-without-a-method-table
+    source: |
+      ;; add-method over a defmethod's method, remove-method of it and a defmethod after
+      ;; either, the methods held from make-instance, ensure-method and defmethod's value.
+      ;; SBCL 2.2.9 agrees.
+      (asdf:load-system "closer-mop")
+      (defun mwt-method (value class-name)
+        (make-instance 'standard-method :lambda-list '(x) :qualifiers nil
+                       :specializers (list (find-class class-name))
+                       :function (lambda (args next) (declare (ignore args next)) value)))
+      (defun mwt-call (name x) (handler-case (funcall name x) (error () :error)))
+      (defgeneric mwt-over (x))
+      (defmethod mwt-over ((x integer)) :defmethod)
+      (defmethod mwt-over ((x number)) :number)
+      (defvar *mwt* (ensure-generic-function 'mwt-over))
+      (defvar *mwt-added* (mwt-method :added 'integer))
+      (add-method *mwt* *mwt-added*)
+      (print (list (mwt-over 1) (mwt-over 1/2)))
+      ;; What it replaced does not come back.
+      (remove-method *mwt* *mwt-added*)
+      (print (mwt-over 1))
+      (add-method *mwt* (mwt-method :ratio 'ratio))
+      (defmethod mwt-over ((x integer)) :defmethod-2)
+      (print (list (mwt-over 1) (mwt-over 1/2)))
+      ;; What defmethod answers is the method, the first definition's as well.
+      (defgeneric mwt-value (x))
+      (defvar *mwt-old* (defmethod mwt-value ((x integer)) :old))
+      (defvar *mwt-new* (defmethod mwt-value ((x integer)) :new))
+      (remove-method #'mwt-value *mwt-old*)
+      (print (mwt-call 'mwt-value 1))
+      (add-method #'mwt-value *mwt-old*)
+      (print (mwt-call 'mwt-value 1))
+      (remove-method #'mwt-value *mwt-new*)
+      (print (mwt-call 'mwt-value 1))
+      (remove-method #'mwt-value *mwt-old*)
+      (print (mwt-call 'mwt-value 1))
+      ;; ensure-method adds one too, also to a generic made at run time.
+      (defgeneric mwt-ensured (x))
+      (defmethod mwt-ensured ((x integer)) :defmethod)
+      (dolist (gf (list (ensure-generic-function 'mwt-ensured)
+                        (ensure-generic-function 'mwt-made :lambda-list '(x))))
+        (dolist (value '(:first :second))
+          (closer-mop:ensure-method gf (list 'lambda '(x) value)
+                                    :specializers (list (find-class 'integer)))))
+      (print (list (mwt-ensured 1) (mwt-call 'mwt-made 1) (mwt-call 'mwt-made "s")))
+    stdout: |
+      (:ADDED :NUMBER)
+      :NUMBER
+      (:DEFMETHOD-2 :RATIO)
+      :NEW
+      :OLD
+      :OLD
+      :ERROR
+      (:SECOND :SECOND :ERROR)
   # Alone: what cl-user reaches is one answer for the whole compile, and the corpus keeps
   # it pristine. A program that never leaves cl-user reads through it all the same.
   - name: a-run-time-read-in-a-cl-user-that-uses-a-package
