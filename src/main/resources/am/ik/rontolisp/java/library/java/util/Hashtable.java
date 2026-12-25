@@ -273,11 +273,25 @@ public class Hashtable<K, V> extends AbstractMap<K, V> implements Cloneable, Ser
         super.replaceAll(function);
     }
 
+    // a null value is refused whether or not the key is held
     public synchronized V putIfAbsent(K key, V value) {
+        Objects.requireNonNull(value);
         return super.putIfAbsent(key, value);
     }
 
+    public synchronized boolean remove(Object key, Object value) {
+        Objects.requireNonNull(value);
+        return super.remove(key, value);
+    }
+
+    public synchronized boolean replace(K key, V oldValue, V newValue) {
+        Objects.requireNonNull(oldValue);
+        Objects.requireNonNull(newValue);
+        return super.replace(key, oldValue, newValue);
+    }
+
     public synchronized V replace(K key, V value) {
+        Objects.requireNonNull(value);
         return super.replace(key, value);
     }
 
@@ -293,8 +307,18 @@ public class Hashtable<K, V> extends AbstractMap<K, V> implements Cloneable, Ser
         return super.compute(key, function);
     }
 
+    // a null value is handed to the function, and adds nothing to a key not held
     public synchronized V merge(K key, V value, BiFunction<? super V, ? super V, ? extends V> function) {
-        return super.merge(key, value, function);
+        Objects.requireNonNull(function);
+        V held = get(key);
+        V made = held == null ? value : function.apply(held, value);
+        if (made == null) {
+            remove(key);
+        }
+        else {
+            put(key, made);
+        }
+        return made;
     }
 
     // The slots from the last chain to the first.
