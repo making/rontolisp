@@ -5305,13 +5305,14 @@ public final class PackageResolver {
 
 	/**
 	 * Whether the answer a package gives for a name packs as an entry of a
-	 * {@code %baked-access%} row: its spelling is a prefix and the name. A package with
-	 * one that does not is not taken to be known whole, since the entry would be left
-	 * out.
+	 * {@code %baked-access%} row: its spelling is a prefix and the name, and holds no
+	 * control character, which ends an entry there. A package with one that does not is
+	 * not taken to be known whole, since the entry would be left out.
 	 */
 	private boolean packsAsAccessEntry(String canonical, String name) {
 		Accessible answer = accessibleIn(canonical, name, s -> false);
-		return answer == null || answer.spelling().endsWith(name);
+		return answer == null
+				|| answer.spelling().endsWith(name) && answer.spelling().chars().noneMatch(ch -> ch < ' ');
 	}
 
 	/**
