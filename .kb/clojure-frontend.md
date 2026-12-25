@@ -3252,6 +3252,10 @@ function replacement.
   memo). Pin: clojure-spec `a-macro-body-calls-the-programs-definitions` (a method and a
   derivation made between two calls of one body, a record defined again with another
   interface; each line fails with the stamp it reads left out).
+- `C%H-PREF-KEY` keeps a preference under a class value's name, anything else under itself; a
+  class spelling is stored under its keyword too (`preferKeys`). Its runtime calls only what
+  something defines (`ClojureWasmHostArmsTest`; a dead arm calling `NAME` warned on every
+  wasm and JVM compile of a multimethod program until 2026-12-25, 52 B of wasm).
 - The global hierarchy `C%H-GLOBAL` is rebound by two-argument `derive`/`underive`; the hierarchy
   verbs as values are rest-arg lambdas over the same runtime calls (clojure-spec
   `core-functions-resolve-as-values`, `ClojureLoweringTest#hierarchyVerbsNameValues`).
