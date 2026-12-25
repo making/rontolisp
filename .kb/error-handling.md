@@ -1226,10 +1226,11 @@ and computes elsewhere.
 
 - **JVM**: `_ash` throws a plain `RuntimeException` (`JvmNumericRuntimeBuilder.AshTooLargeRefs`), taken
   by the pad as a `simple-error`. Fused trees bail to `_ash` (`_fxAsh` refuses a count past int range).
-- **wasm-GC**: `_big_ash` saturates a limb-tier count to +-2^32 by its sign, answers 0 for a zero value,
+- **wasm-GC**: `_big_ash` reads a count past an i31 as its sign times 2^30, answers 0 for a zero value,
   and at the guard throws the message-only payload after clearing the operator register. Gate: EH mode
-  with `ash` reachable. **Trap**: the saturation is arithmetic, `(sign | 1) << 32`, because an `if` over
-  two `i64.const +-2^62` made `WasmLispCompilerTest`'s
+  with `ash` reachable, spelled or as a byte operation with a computed specifier becomes it
+  ([integer-bitwise-fast-paths.md](integer-bitwise-fast-paths.md)). **Trap**: the saturation is arithmetic,
+  `(sign | 1) << 30`, because an `if` over two constants made `WasmLispCompilerTest`'s
   `theSizeLevelShrinksTheModuleAndTheDefaultLevelIsTheBareFlag` program larger at `--optimize=size` than
   at the default level.
 
@@ -1265,6 +1266,8 @@ type T` with the type the operator requires, as a catchable `type-error` answeri
 | `(char 5 0)`, `(schar 'foo 0)`, `(char (vector #\a) 0)` | `CHAR:` / `SCHAR: ... STRING` |
 | `(setf (char s nil) c)`, `(setf (schar 5 0) c)` | `(SETF CHAR): ... INTEGER` / `(SETF SCHAR): ... STRING` |
 | `(setf (char s 0) 5)`, `(setf (aref s 0) 5)` (`s` a string) | `(SETF CHAR):` / `(SETF AREF): ... CHARACTER` |
+| `(fill s 5)`, `(replace s '(5))`, `(setf (subseq s 0) '(5))` (`s` a string) | `FILL:` / `REPLACE: ... CHARACTER` ([sequence-op-runtimes.md](sequence-op-runtimes.md)) |
+| `(logbitp -1 5)` | `LOGBITP: ... UNSIGNED-BYTE` |
 | `(row-major-aref v nil)`, `(setf (row-major-aref v nil) 0)` | `ROW-MAJOR-AREF:` / `(SETF ROW-MAJOR-AREF): ... INTEGER` |
 | `(point-x 42)`, `(setf (point-x 42) 0)`, `(copy-point 42)` (a `defstruct`'s) | `POINT-X:` / `(SETF POINT-X):` / `COPY-POINT: ... POINT` -- generated code, not this table: [defstruct.md](defstruct.md) |
 | `(copy-list 5)` | `COPY-LIST: ... LIST` |
@@ -1420,8 +1423,8 @@ type T` with the type the operator requires, as a catchable `type-error` answeri
 - **String stores and `row-major-aref`**: `%schar-set` checks string, subscript, VALUE (`CHARACTER`),
   then bounds (`(%check-character c 'op)`; interpreter `storeStringChar`). wasm places the
   `CHARACTER` text by `WasmOperandTypes.characterChecked`: the program holds `%schar-set-runtime`,
-  which every string store calls, or an operator that converts to a string, whose unnamed check is
-  the same ([seq-conversion-runtime.md](seq-conversion-runtime.md)). `row-major-aref` / `%row-major-aset` check
+  which every string store calls, or `fill` or `replace`, or an operator that converts to a string, whose
+  unnamed check is the same ([seq-conversion-runtime.md](seq-conversion-runtime.md)). `row-major-aref` / `%row-major-aset` check
   their subscript as `aref` does (`compileSubscript`).
 - **Interpreter**: built-ins throw `OperandTypeException` with the kind; the seam names them.
   `#'first`/`#'rest` of nil and `#'second` past the end answer nil, as the calls do.

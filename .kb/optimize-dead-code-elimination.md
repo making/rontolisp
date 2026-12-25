@@ -1861,9 +1861,11 @@ Measured 2026-12-25 at `a209d90e7`, the runs that write a local and the cold cod
 | zlib, default | 95,436 / 33,328 | 93,284 / 33,675 |
 | zlib, size | 53,092 / 26,641 | 52,125 / 26,699 |
 
-(The Workers at `--optimize=size`.) `pi_approx` at size -10 B; `hello_world`, `dom_reactor`,
-hello-java and every `off` and `--no-gc` row the same bytes. A compile of spring-di at the default level takes 437 -> 444 s
-of CPU. At the default level 324,588 B of spring-di's code are cold, and what a part is worth
+(The Workers at `--optimize=size`.) `size-report`'s other Worker rows over clack, tiny-routes and
+ningle 4.4 to 7.8 % smaller, gzip too (httpbin-ningle 855,909 / 384,437 -> 789,551 / 375,539);
+httpbin-component 100,403 / 50,492 -> 98,794 / 50,812. `pi_approx` at size -10 B; `hello_world`,
+`dom_reactor`, hello-java and every `off` and `--no-gc` row the same bytes. A compile of spring-di
+at the default level takes 437 -> 444 s of CPU. At the default level 324,588 B of spring-di's code are cold, and what a part is worth
 there: no local written -56,605 B in place of -71,913; none handed back -71,871, two (a function
 of two results) -72,369; without the functions known to run once -61,035; one round -58,640, two
 -70,546, three -71,832; the locals coalesced and ordered again behind it -26 more. At size,
@@ -1871,7 +1873,8 @@ hello-mvcfn: the cold rules alone -251, with the locals written -2,880, one hand
 the cold code of the functions kept whole -4,537. CPU with the cold runs at the default level,
 medians of 7 to 9 rounds of the artefacts' `bench/` (host load 57 to 90): `Macro` 1.000,
 `FieldBench` 0.975, `TestBench` 1.000, `EachBench` 1.000, `NullBench` 0.993, `SwitchBench` 0.988,
-`ArithBench` 1.005; a run of spring-di, precompiled, 0.13 s with and without.
+`ArithBench` 1.005; a run of spring-di, precompiled, 0.13 s with and without. At size `Macro`
+1.071, its least run 0.985 (5 rounds).
 
 The misses' runs besides, measured 2026-12-25 at `24df523ab`, default level (the size level's
 modules are the same bytes):
@@ -1886,7 +1889,9 @@ modules are the same bytes):
 | `java/shop` | 159,268 / 62,171 | 157,655 / 62,058 |
 | zlib | 93,570 / 33,738 | 92,739 / 33,817 |
 
-`hello_world`, `pi_approx` and `dom_reactor` the same bytes. CPU: `Macro` 0.988, the artefacts'
+`hello_world`, `pi_approx` and `dom_reactor` the same bytes. hello-mvcfn-spring's Worker at the
+default level is 6,844,970 / 1,893,954 with both (7,129,247 / 1,907,437 behind the integer paths,
+other items' changes between). CPU: `Macro` 0.988, the artefacts'
 `bench/untyped.lisp` (a miss at every access or operation) 1.007 over arrays and 0.975 over
 floats, spring-di's run 0.12 s. Tried over spring-di's module in front of the step (2,326,213 B;
 the cold code alone 2,254,300 / 880,430, as taken 2,202,175 / 876,635):

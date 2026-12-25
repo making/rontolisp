@@ -2283,7 +2283,9 @@ public final class LispNames {
 	 * The {@code %check-character} internal: {@code (%check-character x 'op)} answers
 	 * {@code x} when it is a character and otherwise signals {@code op}'s
 	 * {@code CHARACTER} type-error -- unnamed when {@code op} is nil. Compile path only,
-	 * like {@link #CHECK_STRING_INTERNAL}: the value of a string store.
+	 * like {@link #CHECK_STRING_INTERNAL}: the value of a string store. With an array,
+	 * {@code (%check-character x 'op array)}, the store is one into {@code array}, a
+	 * variable: any {@code x} passes unless that is a mutable character vector.
 	 */
 	public static final String CHECK_CHARACTER_INTERNAL = "%CHECK-CHARACTER";
 
