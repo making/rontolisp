@@ -326,5 +326,7 @@ Worker is the same bytes.
 | `walks/Walks.java`, `Ring.java`, `TableWalk.java`, `VectorWalk.java` | Every iterator and enumeration while its collection changes | 83 of 1,044 -> 57 (the concurrent queues' snapshots, a part of a list); 579 of 631 -> 17; 185 of 240 -> none; 120 of 120 -> none |
 | `walks/NoChange.java`, `Throwing.java` | A function that changes the collection; one that throws part-way | 52 of 537 -> 35; 38 of 518 -> 21, an `IdentityHashMap`'s order aside |
 | `walks/TableForEach.java`, `HtEmpty.java` | The order of a `Hashtable`'s `forEach`; the refusals of its walks | none of 47 differ after |
+| `casing/Table.java`, `Cased.java`, `Sigma.java`, `start.patch` | The characters a JDK's `toUpperCase` writes as several, and the final sigma; the lowering's half of writing them so, not applied | 75 characters several after `Character`'s own upper case |
+| `members/Syms.java` | The number symbols and patterns of a JDK's 1,158 locales | 17 triples of zero digit, grouping and decimal separator |
 
 `fuzz/Four.java` runs a batch of generated programs under a JDK and on the legs asked for in one process.
