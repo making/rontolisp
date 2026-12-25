@@ -2478,6 +2478,11 @@ public final class JvmLispCompiler implements LispCompiler {
 				&& LispMacroExpander.sharesParseIntegerRuntime(program)) {
 			inject(LispMacroExpander.parseIntegerRuntimeWrapper(), defuns, injectedForms, specialVars);
 		}
+		// The shared elt, which map, search and the like expand to as well: every site
+		// calls it, and the class shaker drops it where there is none.
+		if (!userDefinedNames.contains(LispNames.ELT_RUNTIME)) {
+			inject(LispMacroExpander.eltRuntimeWrapper(), defuns, injectedForms, specialVars);
+		}
 		// The shared copy-list, once per program naming copy-list (its own source or a
 		// #'copy-list wrapper body), for the same reason as the sort above.
 		if (!userDefinedNames.contains(LispNames.COPY_LIST_RUNTIME) && (LispMacroExpander.programUsesCopyList(program)
@@ -5088,10 +5093,13 @@ public final class JvmLispCompiler implements LispCompiler {
 		// HotSpot will OSR-compile (JvmNthcdrRuntimeBuilder).
 		final JvmNthcdrRuntimeBuilder.NthcdrMethod nthcdrMethodBody = JvmNthcdrRuntimeBuilder.build(cp, consShape,
 				thisClass);
-		// elt's list walk (%elt-cell), unconditional for the same reason: every elt and
-		// (setf elt) expansion reaches it, and so do the built-in wrappers and library
-		// bodies that read with (elt seq i). The class shaker drops it when unused.
+		// elt's list walk (%elt-cell) and its other arms' index check (%elt-index),
+		// unconditional for the same reason: every elt and (setf elt) expansion reaches
+		// them, and so do the built-in wrappers and library bodies that read with
+		// (elt seq i). The class shaker drops them when unused.
 		final JvmEltCellRuntimeBuilder.EltCellMethod eltCellMethodBody = JvmEltCellRuntimeBuilder.build(cp, consShape,
+				thisClass);
+		final JvmEltCellRuntimeBuilder.EltCellMethod eltIndexMethodBody = JvmEltCellRuntimeBuilder.buildIndex(cp,
 				thisClass);
 
 		// The &optional surplus-argument message (%arity-surplus-message). Emitted
@@ -6290,6 +6298,8 @@ public final class JvmLispCompiler implements LispCompiler {
 		{
 			definition.addMethod(AccessFlag.ACC_PRIVATE | AccessFlag.ACC_STATIC, eltCellMethodBody.name(),
 					eltCellMethodBody.desc(), eltCellMethodBody.code());
+			definition.addMethod(AccessFlag.ACC_PRIVATE | AccessFlag.ACC_STATIC, eltIndexMethodBody.name(),
+					eltIndexMethodBody.desc(), eltIndexMethodBody.code());
 		}
 		{
 			definition.addMethod(AccessFlag.ACC_PRIVATE | AccessFlag.ACC_STATIC, aritySurplusMethodBody.name(),

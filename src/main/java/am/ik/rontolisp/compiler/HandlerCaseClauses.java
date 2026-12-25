@@ -25,18 +25,16 @@ public final class HandlerCaseClauses {
 	/**
 	 * Rewrites {@code (type (var ...) body...)} to
 	 * {@code (type (temp ...) (let ((var temp) ...) body...))} when a variable is special
-	 * or a closure in the body captures one; any other clause comes back as it is.
+	 * or the body needs the {@code let}; any other clause comes back as it is.
 	 * @param clauseParts the clause as a list
 	 * @param specials the program's special variables
-	 * @param capturesAny whether a closure in the clause body captures one of the names
+	 * @param needsLet whether the clause body needs one for the variables it is given: a
+	 * closure in it captures one, a declaration heading it names a special
 	 * @return the clause to bind and compile
 	 */
 	public static List<LispVal> letBound(List<LispVal> clauseParts, Set<String> specials,
-			Predicate<Set<String>> capturesAny) {
-		if (!(clauseParts.get(1) instanceof LispCons varList)) {
-			return clauseParts;
-		}
-		List<LispVal> vars = varList.toList();
+			Predicate<Set<String>> needsLet) {
+		List<LispVal> vars = clauseParts.get(1) instanceof LispCons varList ? varList.toList() : List.of();
 		Set<String> names = new HashSet<>();
 		boolean anySpecial = false;
 		for (LispVal var : vars) {
@@ -46,7 +44,7 @@ public final class HandlerCaseClauses {
 			names.add(symbol.name());
 			anySpecial |= specials.contains(symbol.name());
 		}
-		if (!anySpecial && !capturesAny.test(names)) {
+		if (!anySpecial && !needsLet.test(names)) {
 			return clauseParts;
 		}
 		LispVal temps = LispNil.INSTANCE;

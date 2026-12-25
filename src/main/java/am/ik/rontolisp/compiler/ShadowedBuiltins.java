@@ -126,6 +126,18 @@ public final class ShadowedBuiltins {
 			LispNames.INTERSECTION, LispNames.SET_DIFFERENCE, LispNames.ADJOIN, LispNames.SUBSETP, LispNames.SET,
 			LispNames.MAKE_BROADCAST_STREAM, LispNames.BOUNDP, LispNames.FBOUNDP, LispNames.MAKUNBOUND);
 
+	/**
+	 * Whether a program's methods on a built-in of this name are dispatched to: every
+	 * {@link #loweredBuiltinFunctions()} name and {@code change-class}, which both halves
+	 * expand in call position but whose system method either can call as a function
+	 * ({@link LispMacroExpander#changeClassSystemMethod}).
+	 * @param name the built-in's name
+	 * @return whether a method on it is reached
+	 */
+	public static boolean dispatchesMethodsOn(String name) {
+		return LispNames.CHANGE_CLASS.equals(name) || loweredBuiltinFunctions().contains(name);
+	}
+
 	private static volatile @org.jspecify.annotations.Nullable Set<String> lowered;
 
 	/**
@@ -255,7 +267,7 @@ public final class ShadowedBuiltins {
 	public static Map<String, String> dispatchers(ClosRegistry closRegistry) {
 		Map<String, String> shadowed = new LinkedHashMap<>();
 		for (ClosRegistry.GenericInfo generic : closRegistry.generics().values()) {
-			if (loweredBuiltinFunctions().contains(generic.name())) {
+			if (dispatchesMethodsOn(generic.name())) {
 				shadowed.put(generic.name(), LispMacroExpander.shadowedDispatcherName(generic.name()));
 			}
 		}
@@ -328,7 +340,8 @@ public final class ShadowedBuiltins {
 	 * checked here for the same reason and dropped, as the lowering drops it. Any other
 	 * count signals the built-in's wrong-count {@code program-error}, its message built
 	 * at run time so the compilers' static-program-error warning never fires for a count
-	 * no call site passes.
+	 * no call site passes. {@code change-class} has a system method of its own
+	 * ({@link LispMacroExpander#changeClassSystemMethod}).
 	 * @param genericName the generic-function name, a lowered built-in's
 	 * @param closRegistry the registry holding the generic (for the parameter names)
 	 * @param alias the backend dispatch defun the forwarder calls in place of the
@@ -340,6 +353,10 @@ public final class ShadowedBuiltins {
 		ClosRegistry.GenericInfo generic = closRegistry.findGeneric(genericName);
 		if (generic == null) {
 			throw new IllegalArgumentException("Unknown generic function: " + genericName);
+		}
+		if (LispNames.CHANGE_CLASS.equals(genericName)) {
+			return LispMacroExpander.changeClassSystemMethod(LispMacroExpander.builtinDefaultMethodName(genericName),
+					LispMacroExpander.shadowedDispatcherName(genericName), LispNames.FIND_CLASS_INTERNAL);
 		}
 		List<LispVal> params = generic.paramNames().stream().<LispVal>map(LispSymbol::new).toList();
 		LispVal lambdaList = LispNil.INSTANCE;

@@ -119,6 +119,25 @@ final class WasmEltCellCompiler {
 		getLocal(ctx, listSlot);
 	}
 
+	/**
+	 * Compiles {@code (%elt-index seq index)}: the index, checked against the length of
+	 * the string or vector -- its fill pointer, which {@code aref} and its store reach
+	 * past.
+	 */
+	static void compileIndex(LispCons cons, WasmLispCompiler.Ctx ctx) {
+		List<LispVal> args = cons.toList();
+		WasmExprCompiler.compileExpr(args.get(1), ctx);
+		int seqSlot = ctx.allocTemp();
+		setLocal(ctx, seqSlot);
+		WasmExprCompiler.compileExpr(args.get(2), ctx);
+		WasmEmitHelper.emitIndexCheck(ctx);
+		getLocal(ctx, seqSlot);
+		WasmLengthCompiler.emitLength(ctx, true);
+		WasmEmitHelper.castI31GetS(ctx);
+		WasmOperandTypes.emitCall(ctx, WasmLispCompiler.FUNC_IDX_IN);
+		ctx.writer.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
+	}
+
 	private static void getLocal(WasmLispCompiler.Ctx ctx, int slot) {
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(slot);

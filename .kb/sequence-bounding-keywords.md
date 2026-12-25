@@ -60,6 +60,16 @@ resolves through the compilers' function-designator normalization).
   Gray instance is `.kb/gray-streams.md`, "Bounds on `write-line` / `write-string`". The wrappers' `getfKwDefault` is shorter than the
   older `getfKwOr` (2026-10-05).
 
+## A scan over a list ends at nil, not at an atom
+
+**Every list walk of this family (`delete`'s in place too), `position`/`find`'s, `every`/`some`'s and the inline
+`reduce` test `(null cur)`**, so a dotted tail is the `LIST` type-error of the next `(car cur)` (`CAR: The value D is
+not of type LIST`; `CDR` outside a `:start`/`:end` window), SBCL's datum. It costs no byte: `ref.is_null` is shorter
+than `ref.test $cons`. With `(atom cur)` the tail was the end of the list and the answer wrong; a `%check-list` beside
+it was 16 B in `%position-runtime` and 5 B a site (httpbin +15 B). A tail the walk never reaches (a match before it, an
+`:end`) is not looked for, where SBCL takes the length first. `sort` and `subseq` still end at the atom. The
+interpreter's natives signal it from `LispEvaluator.dottedTail`; `SequenceScanFast` declines a dotted list.
+
 ## Every bound is checked once, before the walk
 
 **Invariant: a spelled `:start`/`:end` is checked ONCE per call, before a designator runs or an

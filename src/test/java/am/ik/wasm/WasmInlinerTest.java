@@ -259,7 +259,7 @@ class WasmInlinerTest {
 		});
 		byte[] pair = module(new int[] { 0, 2 }, List.of(squareAndAdd, both), Map.of("g", 1));
 		assertThat(WasmInliner.inline(pair)).isSameAs(pair);
-		byte[] last = WasmInliner.inlineLast(pair, new int[0], f -> false, f -> false);
+		byte[] last = WasmInliner.inlineLast(pair, new int[0], f -> false, f -> false, f -> false);
 		validate(last);
 		assertThat(opcodes(last, 1)).containsExactly(Instruction.I32_CONST, Instruction.I32_CONST, Instruction.I32_ADD,
 				Instruction.SET_LOCAL, Instruction.GET_LOCAL, Instruction.GET_LOCAL, Instruction.I32_MUL,
@@ -538,8 +538,15 @@ class WasmInlinerTest {
 		// A dispatcher takes none, and no function that is to stay whole but of a test.
 		assertMovesLast(false, big, caller, new int[] { 1 }, f -> false);
 		assertMovesLast(false, big, caller, new int[0], f -> f == 1);
-		assertMovesLast(true, big, caller, new int[0], f -> f == 1, f -> f == 0);
-		assertMovesLast(false, big, caller, new int[] { 1 }, f -> f == 1, f -> f == 0);
+		assertMovesLast(true, big, caller, new int[0], f -> f == 1, f -> f == 0, f -> false);
+		assertMovesLast(false, big, caller, new int[] { 1 }, f -> f == 1, f -> f == 0, f -> false);
+
+		// A body shared by sites that would each hold it goes to the one left, whatever
+		// its size, in either move.
+		IntPredicate shared = f -> f == 0;
+		assertThat(WasmInliner.inline(module, new int[0], shared)).isNotSameAs(module);
+		assertMovesLast(true, steps(700), caller, new int[0], f -> false, f -> false, shared);
+		assertMovesLast(false, steps(700), caller, new int[0], f -> f == 1, f -> false, shared);
 	}
 
 	/** {@code local 0 + 1 + 1 ...}, {@code count} times. */
@@ -559,14 +566,14 @@ class WasmInlinerTest {
 	 */
 	private static void assertMovesLast(boolean moves, byte[] callee, byte[] caller, int[] dispatchers,
 			IntPredicate whole) {
-		assertMovesLast(moves, callee, caller, dispatchers, whole, f -> false);
+		assertMovesLast(moves, callee, caller, dispatchers, whole, f -> false, f -> false);
 	}
 
 	private static void assertMovesLast(boolean moves, byte[] callee, byte[] caller, int[] dispatchers,
-			IntPredicate whole, IntPredicate tests) {
+			IntPredicate whole, IntPredicate tests, IntPredicate shared) {
 		byte[] module = module(new int[] { 1, 2 }, List.of(callee, caller), Map.of("g", 1));
 		validate(module);
-		byte[] moved = WasmInliner.inlineLast(module, dispatchers, whole, tests);
+		byte[] moved = WasmInliner.inlineLast(module, dispatchers, whole, tests, shared);
 		assertThat(moved != module).isEqualTo(moves);
 		validate(moved);
 		byte[] merged = WasmOperandParams.merge(moved, -1).module();

@@ -31,6 +31,12 @@ public final class Dates {
     /** The zone the program set, or null while the host's is the default. */
     public static native java.util.TimeZone zone();
 
+    /**
+     * Whether a host names the zone that is the default where the program sets none:
+     * answered by the compiler. It is GMT where none can (a module with no WASI).
+     */
+    public static native boolean hosted();
+
     private static long zone(long epochSecond) {
         if (chosen()) {
             java.util.TimeZone zone = zone();
@@ -39,7 +45,7 @@ public final class Dates {
                 return zone.getOffset(millis) / 1000 * 2L + (zone.inDaylightTime(new java.util.Date(millis)) ? 1 : 0);
             }
         }
-        return local0(Math.max(-ASKED, Math.min(ASKED, epochSecond)));
+        return hosted() ? local0(Math.max(-ASKED, Math.min(ASKED, epochSecond))) : 0;
     }
 
     private static boolean leap(long year, boolean julian) {
@@ -185,6 +191,9 @@ public final class Dates {
 
     /** How a zone is written after a time: the offset, as a JDK writes a zone of no name. */
     public static String zoneName(long[] fields) {
+        if (!hosted() && (!chosen() || zone() == null)) {
+            return "GMT";
+        }
         long offset = fields[8];
         if (offset == 0) {
             return "UTC";

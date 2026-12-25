@@ -33,7 +33,7 @@ public final class MonthDay implements TemporalAccessor, TemporalAdjuster, Compa
     }
 
     public static MonthDay now() {
-        return now(Clock.systemDefaultZone());
+        return now(Clock.now0());
     }
 
     public static MonthDay now(ZoneId zone) {

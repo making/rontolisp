@@ -80,6 +80,11 @@ final class JvmFunctionCallCompiler {
 	}
 
 	private static void compileDirectCall(String name, LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
+		LispVal aref = LispMacroExpander.bitOfAnotherRank(cons);
+		if (aref != null) {
+			JvmExprCompiler.compileExpr(aref, ctx, className);
+			return;
+		}
 		JvmLispCompiler.FunctionInfo fi = ctx.functions.get(name);
 		if (fi != null && ctx.fenvForwarders.contains(name)) {
 			// A name only the function namespace holds: the call applies what its cell

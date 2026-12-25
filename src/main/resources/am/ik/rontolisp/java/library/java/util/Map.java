@@ -122,6 +122,7 @@ public interface Map<K, V> {
     }
 
     default V computeIfAbsent(K key, Function<? super K, ? extends V> function) {
+        Objects.requireNonNull(function);
         V held = get(key);
         if (held == null) {
             V made = function.apply(key);
@@ -134,6 +135,7 @@ public interface Map<K, V> {
     }
 
     default V computeIfPresent(K key, BiFunction<? super K, ? super V, ? extends V> function) {
+        Objects.requireNonNull(function);
         V held = get(key);
         if (held == null) {
             return null;
@@ -162,6 +164,8 @@ public interface Map<K, V> {
     }
 
     default V merge(K key, V value, BiFunction<? super V, ? super V, ? extends V> function) {
+        Objects.requireNonNull(function);
+        Objects.requireNonNull(value);
         V held = get(key);
         V made = held == null ? value : function.apply(held, value);
         if (made == null) {

@@ -5097,7 +5097,9 @@ public final class WasmLispCompiler implements LispCompiler {
 				() -> LispMacroExpander.programUsesComputedSymbolValue(sharedProgram),
 				() -> LispMacroExpander.programCallsProgv(sharedProgram),
 				() -> getfCallers(defuns, finalWrappers, wrapperReached),
-				() -> usesStreamValues && LispMacroExpander.sharesCloseRuntime(sharedProgram));
+				() -> usesStreamValues && LispMacroExpander.sharesCloseRuntime(sharedProgram),
+				() -> LispMacroExpander.sharesClassDesignatorRuntime(sharedProgram),
+				() -> LispMacroExpander.sharesClassOfRuntime(sharedProgram));
 		boolean hasSort = (Boolean) shared[0];
 		boolean sharesPosition = (Boolean) shared[1];
 		boolean sharesParseInteger = (Boolean) shared[2];
@@ -5118,6 +5120,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		@SuppressWarnings("unchecked")
 		Set<String> getfCallers = (Set<String>) shared[14];
 		boolean sharesClose = (Boolean) shared[15];
+		boolean sharesClassDesignator = (Boolean) shared[16];
+		boolean sharesClassOf = (Boolean) shared[17];
 		// Their forms too, for the dynamically-bound collection under --reentrant: the
 		// injected runtime is compiled like the program, so a parameter of it named like
 		// a special binds it.
@@ -5145,6 +5149,11 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (!userDefinedNames.contains(LispNames.PARSE_INTEGER_RUNTIME) && sharesParseInteger) {
 			inject(LispMacroExpander.parseIntegerRuntimeWrapper(), defuns, injectedRuntimeDefuns, injectedForms,
 					specialVars);
+		}
+		// The shared elt, which map, search and the like expand to as well: every site
+		// calls it, and the tree shaker drops it where there is none.
+		if (!userDefinedNames.contains(LispNames.ELT_RUNTIME) && this.optimize.eliminatesDeadCode()) {
+			inject(LispMacroExpander.eltRuntimeWrapper(), defuns, injectedRuntimeDefuns, injectedForms, specialVars);
 		}
 		// The shared copy-list, once per program naming copy-list (its own source or a
 		// #'copy-list wrapper body), for the same reason as the sort above.
@@ -5304,6 +5313,19 @@ public final class WasmLispCompiler implements LispCompiler {
 					globals.contains(LispNames.STANDARD_OUTPUT_VAR) || globals.contains(LispNames.STANDARD_INPUT_VAR)),
 					defuns, injectedRuntimeDefuns, injectedForms, specialVars);
 			callOnlyRuntimes.add(defuns.getLast().name);
+		}
+		// The shared class designator, and what a class-of does with it, each once per
+		// program spelling two sites (.kb/clos.md, "MOP boundary").
+		if (!userDefinedNames.contains(LispNames.CLASS_DESIGNATOR_RUNTIME) && sharesClassDesignator) {
+			boolean synonymStreams = programUsesSymbol(program, LispNames.MAKE_SYNONYM_STREAM);
+			inject(LispMacroExpander.classDesignatorRuntimeWrapper(synonymStreams, usesStreamValues, closRegistry),
+					defuns, injectedRuntimeDefuns, injectedForms, specialVars);
+			callOnlyRuntimes.add(defuns.getLast().name);
+			if (sharesClassOf) {
+				inject(LispMacroExpander.classOfRuntimeWrapper(synonymStreams, usesStreamValues, closRegistry), defuns,
+						injectedRuntimeDefuns, injectedForms, specialVars);
+				callOnlyRuntimes.add(defuns.getLast().name);
+			}
 		}
 		// The one dispatch every access of a global by name goes through -- a computed
 		// symbol-value, a set, the eval runtime's variable lookup and assignment -- here
@@ -5605,11 +5627,16 @@ public final class WasmLispCompiler implements LispCompiler {
 			// progv's list checks, which land SYMBOL, and the string designator
 			// coercions, which land a compound type -- one row each the program spells,
 			// STRING's for a bare %string too.
-			// file-length's is its check's, which a library's own call does not make.
+			// file-length's is its check's, which a library's own call does not make, and
+			// make-synonym-stream's its computed arm's.
 			for (String site : am.ik.rontolisp.compiler.OperandTypes.siteOperators()) {
-				boolean spelled = programUsesSymbol(program,
-						LispNames.FILE_LENGTH.equals(site) ? LispNames.CHECK_FILE_STREAM_INTERNAL : site)
-						|| LispNames.STRING.equals(site) && programUsesSymbol(program, LispNames.STRING_RAW);
+				boolean spelled = switch (site) {
+					case LispNames.FILE_LENGTH -> programUsesSymbol(program, LispNames.CHECK_FILE_STREAM_INTERNAL);
+					case LispNames.STRING ->
+						programUsesSymbol(program, site) || programUsesSymbol(program, LispNames.STRING_RAW);
+					case LispNames.MAKE_SYNONYM_STREAM -> LispMacroExpander.makesComputedSynonymStream(program);
+					default -> programUsesSymbol(program, site);
+				};
 				if (spelled && !argumentChecked.containsKey(site)) {
 					argumentChecked.put(site, am.ik.rontolisp.compiler.OperandTypes.siteKind(site));
 				}
@@ -11206,7 +11233,8 @@ public final class WasmLispCompiler implements LispCompiler {
 						this.optimize.prefersSizeOverSpeed(), keyedConstantsBase, staticEnd,
 						globalIndices.getOrDefault(LispNames.MV_SPILL, -1), runtimeFunctions(functions),
 						valueDispatchers(tablesValues ? ladders : List.of(), hostImports.size(), valueNumbers),
-						classifiers, searches, operandOpGlobalIndex >= 0 ? FUNC_NTHCDR_STEP : FUNC_CDR);
+						classifiers, searches, operandOpGlobalIndex >= 0 ? FUNC_NTHCDR_STEP : FUNC_CDR,
+						siteBodies(functions, hostImports.size()));
 			}
 			else if (funcSizeNames != null) {
 				dumpFuncSizes(coreModule, funcSizeNames, hostImports.size(),
@@ -11301,7 +11329,8 @@ public final class WasmLispCompiler implements LispCompiler {
 					this.optimize.prefersSizeOverSpeed(), keyedConstantsBase, staticEnd,
 					globalIndices.getOrDefault(LispNames.MV_SPILL, -1), runtimeFunctions(functions),
 					valueDispatchers(tablesValues ? ladders : List.of(), hostImports.size(), valueNumbers), classifiers,
-					searches, operandOpGlobalIndex >= 0 ? FUNC_NTHCDR_STEP : FUNC_CDR);
+					searches, operandOpGlobalIndex >= 0 ? FUNC_NTHCDR_STEP : FUNC_CDR,
+					siteBodies(functions, hostImports.size()));
 			// The glue was built before the shake decided the hooks: it may call only the
 			// ones that survived.
 			HostGlueEmitter.Surface surface = this.hostGlue;
@@ -11845,7 +11874,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			int importShift, java.util.function.IntPredicate literalGlobals, boolean packData, boolean prefersSize,
 			int keyedConstantsBase, int keyedConstantsEnd, int mvSpillGlobal, java.util.function.IntPredicate runtime,
 			ValueDispatchers dispatchers, Map<Integer, am.ik.wasm.WasmRefTypeFolder.Classifier> classifiers,
-			Map<Integer, am.ik.wasm.WasmRefTypeFolder.Search> searches, int nthcdrStep) {
+			Map<Integer, am.ik.wasm.WasmRefTypeFolder.Search> searches, int nthcdrStep, int[] siteBodies) {
 		// The functions the module has as the passes below receive it: one past them is a
 		// function a pass made.
 		int emitted = am.ik.wasm.WasmSections.functionCount(coreModule);
@@ -11970,7 +11999,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// fewer bytes stay (.kb/optimize-dead-code-elimination.md, "The single-call-site
 		// move").
 		coreModule = prefersSize ? am.ik.wasm.WasmInliner.inlineForSize(coreModule, pinned, dispatchers.callers())
-				: am.ik.wasm.WasmInliner.inline(coreModule, pinned);
+				: am.ik.wasm.WasmInliner.inline(coreModule, pinned, among(siteBodies));
 		// Then the single-use local sink, over the residue the move's argument hand-over
 		// and the emitter's own temporaries leave: a function's own locals only, so it
 		// is invisible to every index-addressed claim the shake reads.
@@ -12154,7 +12183,8 @@ public final class WasmLispCompiler implements LispCompiler {
 					finished(java.util.stream.IntStream
 						.concat(Arrays.stream(dispatchers.callers()), Arrays.stream(dispatchers.readers()))
 						.toArray(), finalRemap),
-					keptWhole(finalRemap, importShift, emittedOrHeld, runtimeOrHeld), idTests::get);
+					keptWhole(finalRemap, importShift, emittedOrHeld, runtimeOrHeld), idTests::get,
+					among(finished(siteBodies, finalRemap)));
 			if (moved != shaken) {
 				// As behind the first one: an argument handed over in a local goes where
 				// the body reads it, and a body's null tests stand in its caller's
@@ -12252,6 +12282,20 @@ public final class WasmLispCompiler implements LispCompiler {
 			dumpFuncSizes(shaken, funcNames, importShift, res.importedFunctionCount(), finalRemap);
 		}
 		return shaken;
+	}
+
+	// The shared bodies whose sites the program's forms count, dead ones too: with one
+	// site left, that site holds it (.kb/clos.md, "MOP boundary").
+	private static int[] siteBodies(Map<String, WasmFunctionInfo> functions, int importShift) {
+		return java.util.stream.Stream.of(LispNames.CLASS_DESIGNATOR_RUNTIME, LispNames.CLASS_OF_RUNTIME)
+			.map(functions::get)
+			.filter(Objects::nonNull)
+			.mapToInt(fi -> fi.funcIndex() + importShift)
+			.toArray();
+	}
+
+	private static java.util.function.IntPredicate among(int[] functions) {
+		return f -> Arrays.stream(functions).anyMatch(g -> g == f);
 	}
 
 	// The functions of the module as the shake received it, by the index the finished
