@@ -7844,12 +7844,18 @@ Four leads, each measured first (wasm):
   fold does not know the style `ZoneName.read` is asked for, since `HttpHeaders` is initialized
   by the first request and makes its formatters there. Not taken: the cities read told by a number
   a region (some 750 B, less a reader for them).
-- **A look-up in these tables walks forward** (measured 2026-12-25, every zone's names in 4 locales
-  and 2 styles written at 4 instants and read again: JVM 5.9 s, wasm 4.1 s; 6.2 and 5.0 with ids
-  and entries of arrays): `lastIndexOf(char)` is the generic `position`, 5 to 10 ms over the
-  rules' 43 KB (the same program past 100 s on wasm), and an index into a text that is not all
-  ASCII, as both tables of names are not, is found by walking (`.kb/string-index-cost.md`), so
-  the names read are kept as a `char[]` and the entry written last is kept with its id.
+- **A look-up in these tables walks forward**: `lastIndexOf(char)` is the generic `position`, 5 to
+  10 ms over the rules' 43 KB, and an index into a text that is not all ASCII is found by walking
+  (`.kb/string-index-cost.md`), so the table of names read last is kept as a `char[]` and the entry
+  written last with its id. The smaller tables cost time all the same (2026-12-25, a loaded
+  machine, whole processes in turn, two rounds): every zone's names in 4 locales and 2 styles
+  written at 4 instants and read again, JVM 4.3-4.5 -> 5.8-8.2 s, wasm 2.3-3.6 -> 4.9-6.8 s, some
+  0.1 ms a name; the program goes from one table read to the other for each formatter, copying
+  one each time (kept both: 5.8-6.1 and 3.6-5.0 s).
+- **What the smaller tables take from a module** (raw B, same tree, 2026-12-25; `--no-wasi`
+  closed, then Preview 1 by default): of one region 155 and 358 (a `ZonedDateTime` written), 173
+  and 548 (its name too); of every region 3.6 to 4.6 KB. A program reading one region's name in
+  full grew 67 closed and shrank 591, before the reader's last change; not measured again.
 - **The parts of letters no pattern names** (taken, the largest): a date written by
   `uuuu-MM-dd` was 39.5 KB over one by the builder's numbers, read 55 KB. Words, a reduced
   year, a fraction, a zone's id, offsets, a pad and an optional section are behind questions
