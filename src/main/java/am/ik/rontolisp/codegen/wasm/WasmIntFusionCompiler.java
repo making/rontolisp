@@ -161,8 +161,16 @@ final class WasmIntFusionCompiler {
 	 * ({@link #declared}) rather than a proof: a store checks what the stored value's
 	 * shape does not prove and traps outside the range ({@link #compileRawStore}), so the
 	 * range holds whenever it is read.
+	 *
+	 * <p>
+	 * A boxed read of an exact local boxes its slot ({@link #emitBoxRanged}). Where
+	 * nothing assigns the variable after its first value and that value came in a box,
+	 * {@code boxSlot} is the ordinary local that still holds it, and the read is that
+	 * local; {@code boxedByCall} marks a variable read boxed more often than raw, whose
+	 * box is then a call rather than in line.
 	 */
-	record RawLocal(int i64Slot, int shadowSlot, boolean counted, long lo, long hi, boolean checked) {
+	record RawLocal(int i64Slot, int shadowSlot, boolean counted, long lo, long hi, boolean checked, int boxSlot,
+			boolean boxedByCall) {
 
 		RawLocal {
 			if (counted && shadowSlot >= 0) {
@@ -174,11 +182,14 @@ final class WasmIntFusionCompiler {
 			if (checked && (counted || shadowSlot >= 0)) {
 				throw new IllegalArgumentException("only an exact raw local is checked");
 			}
+			if (boxSlot >= 0 && (counted || shadowSlot >= 0)) {
+				throw new IllegalArgumentException("only an exact raw local keeps its box");
+			}
 		}
 
 		/** The dual-representation flavour: an i64 slot plus its boxed shadow. */
 		static RawLocal dual(int i64Slot, int shadowSlot) {
-			return new RawLocal(i64Slot, shadowSlot, false, Long.MIN_VALUE, Long.MAX_VALUE, false);
+			return new RawLocal(i64Slot, shadowSlot, false, Long.MIN_VALUE, Long.MAX_VALUE, false, -1, false);
 		}
 
 		/**
@@ -186,7 +197,7 @@ final class WasmIntFusionCompiler {
 		 * nothing but its loop's step assigns, its value within {@code [lo, hi]}.
 		 */
 		static RawLocal counted(int i64Slot, long lo, long hi) {
-			return new RawLocal(i64Slot, -1, true, lo, hi, false);
+			return new RawLocal(i64Slot, -1, true, lo, hi, false, -1, false);
 		}
 
 		/**
@@ -194,7 +205,7 @@ final class WasmIntFusionCompiler {
 		 * value it is assigned an integer within {@code [lo, hi]}.
 		 */
 		static RawLocal exact(int i64Slot, long lo, long hi) {
-			return new RawLocal(i64Slot, -1, false, lo, hi, false);
+			return new RawLocal(i64Slot, -1, false, lo, hi, false, -1, false);
 		}
 
 		/**
@@ -202,7 +213,23 @@ final class WasmIntFusionCompiler {
 		 * shape does not prove.
 		 */
 		static RawLocal declared(int i64Slot, long lo, long hi) {
-			return new RawLocal(i64Slot, -1, false, lo, hi, true);
+			return new RawLocal(i64Slot, -1, false, lo, hi, true, -1, false);
+		}
+
+		/**
+		 * The same local, whose value nothing assigns again and an ordinary local holds
+		 * boxed.
+		 * @param slot that local, or -1 for none
+		 */
+		RawLocal boxedIn(int slot) {
+			return slot < 0 ? this : new RawLocal(this.i64Slot, this.shadowSlot, this.counted, this.lo, this.hi,
+					this.checked, slot, this.boxedByCall);
+		}
+
+		/** The same local, boxed by a call. */
+		RawLocal boxedByCalls() {
+			return new RawLocal(this.i64Slot, this.shadowSlot, this.counted, this.lo, this.hi, this.checked,
+					this.boxSlot, true);
 		}
 
 		/** The range every value of the local lies in. */
@@ -1536,7 +1563,8 @@ final class WasmIntFusionCompiler {
 	 * the entry on, as a declared {@code let} binding is ({@code WasmLetCompiler}): each
 	 * unboxes once, checked against its range ({@link #emitTrustedUnbox}), into an exact
 	 * local over that range ({@link RawLocal#declared}) -- where nothing captures it and
-	 * only a plain {@code setq} or {@code setf} assigns it.
+	 * only a plain {@code setq} or {@code setf} assigns it. One nothing assigns is worth
+	 * it for two raw reads: its boxed ones take the argument as it came.
 	 * @param required the function's required parameters
 	 * @param bodyExprs its body
 	 * @param ctx its compile context, whose locals hold the parameters
@@ -1550,9 +1578,13 @@ final class WasmIntFusionCompiler {
 		for (String name : required) {
 			Range range = ctx.declaredIntegers.get(name);
 			Integer slot = ctx.locals.get(name);
-			if (range == null || slot == null || ctx.boxedVars.contains(name) || ctx.specialVars.contains(name)
-					|| WasmCountedLoopCompiler.plainAssignedValues(bodyExprs, name) == null
-					|| !am.ik.rontolisp.compiler.DeclaredIntegerTypes.readMostlyRaw(name, bodyExprs)) {
+			if (range == null || slot == null || ctx.boxedVars.contains(name) || ctx.specialVars.contains(name)) {
+				continue;
+			}
+			List<LispVal> assigned = WasmCountedLoopCompiler.plainAssignedValues(bodyExprs, name);
+			if (assigned == null || !am.ik.rontolisp.compiler.DeclaredIntegerTypes.readMostlyRaw(name, bodyExprs)
+					&& (!assigned.isEmpty()
+							|| am.ik.rontolisp.compiler.DeclaredIntegerTypes.rawUses(name, bodyExprs) < 2)) {
 				continue;
 			}
 			emitTrustedUnbox(slot, range, ctx);
@@ -1562,7 +1594,7 @@ final class WasmIntFusionCompiler {
 			if (raw == null) {
 				raw = new java.util.HashMap<>(ctx.rawLocals);
 			}
-			raw.put(name, RawLocal.declared(i64Slot, range.lo(), range.hi()));
+			raw.put(name, RawLocal.declared(i64Slot, range.lo(), range.hi()).boxedIn(assigned.isEmpty() ? slot : -1));
 			ctx.locals.remove(name);
 		}
 		if (raw != null) {
@@ -1814,8 +1846,10 @@ final class WasmIntFusionCompiler {
 	 * ({@link #valueRange}), so the boxed result unboxes into the slot
 	 * ({@link #emitUnboxExact}). Leaves NOTHING on the stack; the caller re-reads through
 	 * {@link #emitRawLocalBoxedRead} when the assignment's value is needed.
+	 * @return the ordinary local that holds the stored value boxed, whichever path
+	 * computed it, or -1 where none does ({@link RawLocal#boxedIn})
 	 */
-	static void compileRawStore(LispVal form, WasmLispCompiler.Ctx ctx, RawLocal target) {
+	static int compileRawStore(LispVal form, WasmLispCompiler.Ctx ctx, RawLocal target) {
 		LispVal expr = withoutThe(form);
 		if (target.counted()) {
 			// A counted induction variable has no shadow to bail into, which is exactly
@@ -1830,7 +1864,7 @@ final class WasmIntFusionCompiler {
 			ctx.writer.write(Instruction.SET_LOCAL);
 			ctx.writeI64LocalIndex(target.i64Slot());
 			emitNullShadow(target, ctx);
-			return;
+			return -1;
 		}
 		if (ctx.asyncResume == null && !LispMacroExpander.containsComplex(expr)) {
 			// A complex literal or complex/conjugate form voids every integer
@@ -1854,13 +1888,13 @@ final class WasmIntFusionCompiler {
 					// A counted or exact source has no shadow: its raw slot is always
 					// authoritative, so the target's is too.
 					emitNullShadow(target, ctx);
-					return;
+					return src.boxSlot();
 				}
 				ctx.writer.write(Instruction.GET_LOCAL);
 				ctx.writer.writeUnsignedLeb128(src.shadowSlot());
 				ctx.writer.write(Instruction.SET_LOCAL);
 				ctx.writer.writeUnsignedLeb128(target.shadowSlot());
-				return;
+				return -1;
 			}
 			Classified classified = classifyOrdered(expr, ctx,
 					site -> nodes(classify(expr, ctx, java.util.Map.of(), site, 0)));
@@ -1874,7 +1908,7 @@ final class WasmIntFusionCompiler {
 				ctx.writer.write(Instruction.SET_LOCAL);
 				ctx.writeI64LocalIndex(target.i64Slot());
 				emitNullShadow(target, ctx);
-				return;
+				return -1;
 			}
 			if (classified != null && (root instanceof OpNode || root instanceof ArefLeaf || root instanceof CelledCall)
 					&& countOps(root) <= MAX_OPS && leaves.size() <= MAX_EXPR_LEAVES) {
@@ -1890,7 +1924,7 @@ final class WasmIntFusionCompiler {
 					ctx.writeI64LocalIndex(target.i64Slot());
 					emitNullShadow(target, ctx);
 					ctx.nextI64Local = savedI64;
-					return;
+					return -1;
 				}
 				// block $done { block $bail { unboxes; fast; raw store; null shadow;
 				// br $done } fallback -> shadow store } end
@@ -1908,7 +1942,7 @@ final class WasmIntFusionCompiler {
 				emitShadowStore(target, ctx);
 				ctx.writer.write(Instruction.END);
 				ctx.nextI64Local = savedI64;
-				return;
+				return -1;
 			}
 		}
 		WasmExprCompiler.compileExpr(expr, ctx);
@@ -1920,9 +1954,9 @@ final class WasmIntFusionCompiler {
 			emitStoreCheck(LENGTHS, target, ctx);
 			ctx.writer.write(Instruction.SET_LOCAL);
 			ctx.writeI64LocalIndex(target.i64Slot());
-			return;
+			return -1;
 		}
-		emitShadowStore(target, ctx);
+		return emitShadowStore(target, ctx);
 	}
 
 	/**
@@ -1931,24 +1965,27 @@ final class WasmIntFusionCompiler {
 	 * against its range in the arm of each representation that does not prove it
 	 * ({@link #emitTrustedUnbox}), so a fixnum stored into a 32-bit slot is checked by
 	 * nothing.
+	 * @return the ordinary local an exact local's box was read from, or -1 for a shadowed
+	 * one
 	 */
-	private static void emitShadowStore(RawLocal target, WasmLispCompiler.Ctx ctx) {
+	private static int emitShadowStore(RawLocal target, WasmLispCompiler.Ctx ctx) {
 		if (target.shadowed()) {
 			ctx.writer.write(Instruction.SET_LOCAL);
 			ctx.writer.writeUnsignedLeb128(target.shadowSlot());
-			return;
+			return -1;
 		}
+		int slot = ctx.allocTemp();
 		if (target.checked()) {
-			int slot = ctx.allocTemp();
 			ctx.writer.write(Instruction.SET_LOCAL);
 			ctx.writer.writeUnsignedLeb128(slot);
 			emitTrustedUnbox(slot, target.range(), ctx);
 		}
 		else {
-			emitUnboxExact(ctx);
+			emitUnboxExact(slot, ctx);
 		}
 		ctx.writer.write(Instruction.SET_LOCAL);
 		ctx.writeI64LocalIndex(target.i64Slot());
+		return slot;
 	}
 
 	/**
@@ -1966,9 +2003,9 @@ final class WasmIntFusionCompiler {
 	 * or a {@code TYPE_BIGNUM}, an integer inside i64 being one of the two
 	 * ({@code .kb/wasm-bignum.md}). Anything else traps: only a false declaration of the
 	 * array an element was read from can answer one ({@link #valueRange}).
+	 * @param slot the ordinary local that keeps the box
 	 */
-	private static void emitUnboxExact(WasmLispCompiler.Ctx ctx) {
-		int slot = ctx.allocTemp();
+	private static void emitUnboxExact(int slot, WasmLispCompiler.Ctx ctx) {
 		ctx.writer.write(Instruction.TEE_LOCAL);
 		ctx.writer.writeUnsignedLeb128(slot);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
@@ -2042,14 +2079,24 @@ final class WasmIntFusionCompiler {
 	}
 
 	/**
-	 * Boxes the i64 slot of a shadowless local -- counted or exact -- by its range: a
-	 * bare {@code ref.i31} when every value it can hold is a fixnum
+	 * Reads a shadowless local -- counted or exact -- boxed: the box its value came in
+	 * where a local holds it ({@link RawLocal#boxedIn}), else its i64 slot boxed by its
+	 * range, a bare {@code ref.i31} when every value it can hold is a fixnum
 	 * ({@link #emitCountedBox}), the i31 test and {@code _int_new} otherwise
-	 * ({@link #emitBoxI64FromSlot}).
+	 * ({@link #emitBoxI64FromSlot}), or the call alone ({@link RawLocal#boxedByCalls}).
 	 */
 	private static void emitBoxRanged(int i64Slot, RawLocal raw, WasmLispCompiler.Ctx ctx) {
-		if (raw.fixnum()) {
+		if (raw.boxSlot() >= 0) {
+			ctx.writer.write(Instruction.GET_LOCAL);
+			ctx.writer.writeUnsignedLeb128(raw.boxSlot());
+		}
+		else if (raw.fixnum()) {
 			emitCountedBox(i64Slot, ctx);
+		}
+		else if (raw.boxedByCall()) {
+			ctx.writer.write(Instruction.GET_LOCAL);
+			ctx.writeI64LocalIndex(i64Slot);
+			WasmOperandTypes.emitCall(ctx, WasmLispCompiler.FUNC_INT_NEW);
 		}
 		else {
 			emitBoxI64FromSlot(i64Slot, ctx);

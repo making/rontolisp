@@ -38,9 +38,11 @@ public final class DeclaredIntegerProgram {
 	 * is over an unboxed local of 32 bits, a Java switch's selector: keys side by side
 	 * its slot indexes, and keys far apart or past a fixnum it is compared with, the
 	 * least and the greatest int and what wraps to a key among its values. Spans' lengths
-	 * are compared, computed with and counted to, of a string, a list and a vector. The
-	 * values are the interpreter's, and a JDK's for the hash, the shifts, the masked
-	 * quotients, rho and sched.
+	 * are compared, computed with and counted to, of a string, a list and a vector.
+	 * Handed's parameter, its c and c's copy d are computed with and handed on, nothing
+	 * assigning them, and its e is assigned and handed on oftener than it is computed
+	 * with. The values are the interpreter's, and a JDK's for the hash, the shifts, the
+	 * masked quotients, rho and sched.
 	 */
 	public static final String PROGRAM = """
 			(deftype int32 () '(signed-byte 32))
@@ -206,6 +208,17 @@ public final class DeclaredIntegerProgram {
 			    (dotimes (i (length s)) (setq n (+ n i)))
 			    (list (= (length s) 0) (- (length s) 1) (< (length v) (length s)) n
 			          (let ((m 0)) (loop for j from 0 below (length v) do (setq m (+ m (aref v j)))) m))))
+			(defun handed (a l)
+			  (declare (type (signed-byte 32) a))
+			  (let ((c (second l)) (e 0))
+			    (declare (type (signed-byte 64) c e))
+			    (let ((d c))
+			      (declare (type (signed-byte 64) d))
+			      (dotimes (i 2)
+			        (setq e (%mask-signed-field 64 (+ (* e 31) c)))
+			        (push e l)
+			        (push (list e i) l))
+			      (list a (+ a 1) (- a 1) (list a c) c (+ c 1) (- c 1) (list d d) (+ d 2) (- d 2) l))))
 			(print (hash32 "the quick brown fox jumps over the lazy dog"))
 			(print (lanes 9223372036854775807 3))
 			(print (lanes -9223372036854775808 63))
@@ -238,6 +251,9 @@ public final class DeclaredIntegerProgram {
 			(print (beside (vector 1 2 3 4 5 6 7 8 9 10 11 12) 2 9))
 			(print (mapcar #'pick (list 0 1 4 6 7 -1 70000 -70000 2147483647 -2147483648 4294967296 4294967301)))
 			(print (list (spans "" (vector)) (spans "abcd" (vector 1 2 3)) (spans (list 1 2) (vector 5))))
+			(print (handed 2147483647 (list 1 -9223372036854775808)))
+			(print (handed -2147483648 (list 1 4294967296)))
+			(print (handed 5 (list 1 7)))
 			""";
 
 	/** Mix's stores as {@link #PROGRAM} writes them: through the struct's accessors. */
@@ -285,6 +301,9 @@ public final class DeclaredIntegerProgram {
 			(134876174 (33752068 101124103))
 			(112 12 (40 9) 10 (88 1))
 			(10 12 3 22 6 -2 70002 -69999 2147483650 -2147483648 10 20)
-			((T -1 NIL 0 0) (NIL 3 T 6 6) (NIL 1 T 1 5))""";
+			((T -1 NIL 0 0) (NIL 3 T 6 6) (NIL 1 T 1 5))
+			(2147483647 2147483648 2147483646 (2147483647 -9223372036854775808) -9223372036854775808 -9223372036854775807 -9223372036854775809 (-9223372036854775808 -9223372036854775808) -9223372036854775806 -9223372036854775810 ((0 1) 0 (-9223372036854775808 0) -9223372036854775808 1 -9223372036854775808))
+			(-2147483648 -2147483647 -2147483649 (-2147483648 4294967296) 4294967296 4294967297 4294967295 (4294967296 4294967296) 4294967298 4294967294 ((137438953472 1) 137438953472 (4294967296 0) 4294967296 1 4294967296))
+			(5 6 4 (5 7) 7 8 6 (7 7) 9 5 ((224 1) 224 (7 0) 7 1 7))""";
 
 }

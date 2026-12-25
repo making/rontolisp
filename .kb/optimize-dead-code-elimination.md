@@ -1602,7 +1602,9 @@ over the direct calls, the boxed entries and soundness left out, 43,311 B at mos
 99 results), 29,788 with only the parameters read as integers, 6,016 of them for results; an
 interval for each integer, so that a box need not ask its range, 4 to 6 KB; a box a frame answers
 and the code behind it reads again, 76 sites, 1,473 B; `i64.extend_i32_s; i64.const; i64.<cmp>` as
-the 32-bit comparison, 1.1 KB.
+the 32-bit comparison, 1.1 KB. **Fewer boxes where a declared variable is handed on**: the box it
+came in, and no dual local where a declaration bounds the variable, -12,168 / -2,187
+([wasm-unboxed-locals.md](wasm-unboxed-locals.md), "The exact flavour").
 
 ### The class tests that stand alone (default level, 2026-12-25, none taken)
 999 of spring-di's tests of a layout stand alone, 28 B each (`br_on_cast_fail; struct.get; i32.const;

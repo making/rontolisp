@@ -1345,6 +1345,18 @@ class WasmLispCompilerTest {
 		assertThat(WasmLispCompiler.builder().optimize(OptimizeLevel.SIZE).build().compile(declaredAtSize).length)
 			.isLessThan(
 					WasmLispCompiler.builder().optimize(OptimizeLevel.SIZE).build().compile(undeclaredAtSize).length);
+		// At the default level a declared variable nothing assigns is computed with raw
+		// and handed on in the box it came in: 5 bytes an element of the list, where each
+		// was 25 with a box made again (2026-12-26).
+		String handedOn = """
+				(defun spread (a)
+				  (declare (type (signed-byte 32) a))
+				  (list (+ a 1) (* a 3) (- a 7) (logxor a 5) (+ a 9) %s))
+				(dotimes (i 3) (print (spread (- 2147483647 i))))
+				""";
+		assertThat(compiled(OptimizeLevel.DEFAULT, handedOn.formatted("a a a")).length
+				- compiled(OptimizeLevel.DEFAULT, handedOn.formatted("a")).length)
+			.isLessThanOrEqualTo(2 * 6);
 		// A function whose head declares (optimize (speed 0)) declines the speed trades
 		// at the speed levels, as CLHS asks of speed 0; the size levels already decline
 		// them, where the declaration changes nothing.
