@@ -15840,7 +15840,7 @@ public final class LispMacroExpander {
 
 		/** Every arm, spelled out: what a site emits with no shared helper to call. */
 		ALL,
-		/** Every arm, but the destructive one is a call to the array helper. */
+		/** The list arm; anything else, a string literal's copy too, is a call to the array helper. */
 		ALL_CALLING_ARRAY_ARM,
 		/** The destructive arm alone: the array helper's own body. */
 		ARRAY_ONLY
@@ -15941,13 +15941,14 @@ public final class LispMacroExpander {
 			return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), bindings,
 					sourceDetached(r1, r2, vs1, vs2, n, src, o, makeProgn(List.of(copyLoop, r1)))));
 		}
-		LispVal mutating = sourceDetached(r1, r2, vs1, vs2, n, src, o, makeProgn(List.of(copyLoop, r1)));
-		if (arms == SeqOpArms.ALL_CALLING_ARRAY_ARM) {
-			// The ends are already defaulted here, so the callee's own or-wrappers see
-			// integers and default nothing again.
-			mutating = fmtCall(LispNames.REPLACE_ARRAY_RUNTIME, r1, r2, vs1, ve1, vs2, ve2);
-		}
-		LispVal body = makeIf(callOf(LispNames.ARRAYP_INTERNAL, r1), mutating, nonArray);
+		// Where the array arm is a call, a string literal's copy goes through it too. The
+		// ends are already defaulted here, so the callee's own or-wrappers see integers
+		// and default nothing again.
+		LispVal body = arms == SeqOpArms.ALL_CALLING_ARRAY_ARM
+				? makeIf(callOf(LispNames.LISTP, r1), listLoop,
+						fmtCall(LispNames.REPLACE_ARRAY_RUNTIME, writableArray(r1), r2, vs1, ve1, vs2, ve2))
+				: makeIf(callOf(LispNames.ARRAYP_INTERNAL, r1),
+						sourceDetached(r1, r2, vs1, vs2, n, src, o, makeProgn(List.of(copyLoop, r1))), nonArray);
 		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), bindings, body));
 	}
 
@@ -16229,14 +16230,21 @@ public final class LispMacroExpander {
 		if (arms == SeqOpArms.ARRAY_ONLY) {
 			return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), bindings, arrayLoop));
 		}
-		if (arms == SeqOpArms.ALL_CALLING_ARRAY_ARM) {
-			// The end is already defaulted here, so the callee's own or-wrapper sees an
-			// integer and defaults nothing again.
-			arrayLoop = fmtCall(LispNames.FILL_ARRAY_RUNTIME, seq, item, from, to);
-		}
-		LispVal body = makeIf(callOf(LispNames.ARRAYP_INTERNAL, seq), arrayLoop,
-				makeIf(callOf(LispNames.LISTP, seq), listLoop, functional));
+		// Where the array arm is a call, a string literal's copy goes through it too. The
+		// end is already defaulted here, so the callee's own or-wrapper sees an integer
+		// and defaults nothing again.
+		LispVal body = arms == SeqOpArms.ALL_CALLING_ARRAY_ARM
+				? makeIf(callOf(LispNames.LISTP, seq), listLoop,
+						fmtCall(LispNames.FILL_ARRAY_RUNTIME, writableArray(seq), item, from, to))
+				: makeIf(callOf(LispNames.ARRAYP_INTERNAL, seq), arrayLoop,
+						makeIf(callOf(LispNames.LISTP, seq), listLoop, functional));
 		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), bindings, body));
+	}
+
+	// (if (%arrayp x) x (copy-seq x)): the array a destructive operator writes, a string
+	// literal having no storage of its own to write.
+	private static LispVal writableArray(LispSymbol x) {
+		return makeIf(callOf(LispNames.ARRAYP_INTERNAL, x), x, callOf(LispNames.COPY_SEQ, x));
 	}
 
 	/**

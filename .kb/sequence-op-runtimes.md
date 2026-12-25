@@ -128,10 +128,12 @@ compiles it to `x` alone outside EH mode and where no mutable character vector c
 
 The array arm is ONE loop over either source, a cursor or an `aref`: the check in two loops was two
 checks and two copies of the store. The element is bound in front of the store, whose three arms each
-compile their value. 2026-12-25, `--optimize=size`, raw / gzip -9: `%replace-runtime-array` 823 -> 623 B with
-the check; hello-clack -168 / -104, hello-ningle -7 / -82, httpbin -136 / -108, spring-di -212 / +10, the
-byte fields and shifts of [integer-bitwise-fast-paths.md](integer-bitwise-fast-paths.md) included. Fuel an element:
-a list source 183 -> 104, a string or a general one within 4%, a packed vector into a wider one
+compile their value. The wide helpers copy a string literal and call the array ones: a `concatenate` of three
+`subseq`s was a second place to check. 2026-12-25, `--optimize=size`, with the checks: `%replace-runtime-array`
+823 -> 623 B, `%replace-runtime` 311 -> 273, `%fill-runtime` 194 -> 126, `%fill-runtime-array` 117 -> 143;
+raw / gzip -9 hello-clack -269 / -148, hello-ningle -168 / -42, httpbin -173 / -116, spring-di -371 / -151, the
+byte fields and shifts of [integer-bitwise-fast-paths.md](integer-bitwise-fast-paths.md) included. Fuel an
+element: a list source 183 -> 104, a string or a general one within 4%, a packed vector into a wider one
 118 -> 151 (the element is boxed in between).
 
 ## The arms

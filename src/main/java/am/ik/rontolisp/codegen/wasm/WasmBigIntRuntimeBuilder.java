@@ -1877,24 +1877,43 @@ final class WasmBigIntRuntimeBuilder {
 
 		emitCount(b, 1);
 		b.set(c);
+		// The right limb shifter is called under the tier test alone, so a module that
+		// makes no limb-tier value holds none.
 		b.get(0);
 		b.refTest(WasmLispCompiler.TYPE_BIGINT);
-		w.write(Instruction.I32_EQZ);
 		b.ifVoid();
+		b.get(c);
+		b.i32c(0);
+		w.write(Instruction.I32_LT_S);
+		b.ifVoid();
+		b.get(0);
+		b.call(WasmLispCompiler.FUNC_LIMB_OF);
+		b.i32c(0);
+		b.get(c);
+		w.write(Instruction.I32_SUB);
+		b.call(WasmLispCompiler.FUNC_LIMB_SHR);
+		b.call(WasmLispCompiler.FUNC_LIMB_NEW);
+		w.write(Instruction.RETURN);
+		b.end();
+		b.els();
 		b.get(0);
 		b.call(WasmLispCompiler.FUNC_INT_VAL);
 		b.set(va);
-		// -64 < c < 0
+		// an i64 shift counts modulo 64, so a right count past 63 is made all ones
 		b.get(c);
-		b.i32c(63);
-		w.write(Instruction.I32_ADD);
-		b.i32c(63);
-		w.write(Instruction.I32_LT_U);
+		b.i32c(0);
+		w.write(Instruction.I32_LT_S);
 		b.ifVoid();
 		b.get(va);
 		b.i32c(0);
 		b.get(c);
 		w.write(Instruction.I32_SUB);
+		b.get(c);
+		b.i32c(63);
+		w.write(Instruction.I32_ADD);
+		b.i32c(31);
+		w.write(Instruction.I32_SHR_S);
+		w.write(Instruction.I32_OR);
 		w.write(Instruction.I64_EXTEND_U_I32);
 		w.write(Instruction.I64_SHR_S);
 		b.call(WasmLispCompiler.FUNC_INT_NEW);
@@ -1924,18 +1943,6 @@ final class WasmBigIntRuntimeBuilder {
 		b.end();
 		b.end();
 		b.get(c);
-		b.i32c(0);
-		w.write(Instruction.I32_LT_S);
-		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
-		b.get(0);
-		b.call(WasmLispCompiler.FUNC_LIMB_OF);
-		b.i32c(0);
-		b.get(c);
-		w.write(Instruction.I32_SUB);
-		b.call(WasmLispCompiler.FUNC_LIMB_SHR);
-		b.els();
-		b.get(c);
 		b.i32c(1 << 25);
 		w.write(Instruction.I32_GT_S);
 		b.ifVoid();
@@ -1953,7 +1960,6 @@ final class WasmBigIntRuntimeBuilder {
 		b.call(WasmLispCompiler.FUNC_LIMB_OF);
 		b.get(c);
 		b.call(WasmLispCompiler.FUNC_LIMB_SHL);
-		b.end();
 		b.call(WasmLispCompiler.FUNC_LIMB_NEW);
 		b.end();
 		return b.toByteArray();
@@ -2105,13 +2111,8 @@ final class WasmBigIntRuntimeBuilder {
 			w.write(Instruction.UNREACHABLE);
 			b.end();
 		}
-		// a limb-tier n, or an idx past an i64's
 		b.get(1);
 		b.refTest(WasmLispCompiler.TYPE_BIGINT);
-		b.get(i);
-		b.i32c(6);
-		w.write(Instruction.I32_SHR_U);
-		w.write(Instruction.I32_OR);
 		w.write(Instruction.IF);
 		w.write(Type.I32);
 		b.get(1);
@@ -2126,7 +2127,12 @@ final class WasmBigIntRuntimeBuilder {
 		b.els();
 		b.get(1);
 		b.call(WasmLispCompiler.FUNC_INT_VAL);
+		b.i32c(63);
 		b.get(i);
+		b.get(i);
+		b.i32c(63);
+		w.write(Instruction.I32_GT_U);
+		w.write(Instruction.SELECT);
 		w.write(Instruction.I64_EXTEND_U_I32);
 		w.write(Instruction.I64_SHR_S);
 		w.write(Instruction.I32_WRAP_I64);

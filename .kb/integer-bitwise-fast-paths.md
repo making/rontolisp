@@ -35,7 +35,8 @@ costs a Long->BigInteger->Long round trip per op (5x on SHA-256).
 - wasm-GC's `_big_ash` and `_big_logbitp` read the count / index as an i32 (`emitCount`): an i31 as it is, any
   other integer as its sign times 2^30, past the width of every integer. A count about an i64's edge
   (`(- (expt 2 63))`) is one of those; negated as an i64 it shifted the wrong way. `_limb_get` compares its
-  index unsigned, so -1 reads the sign word.
+  index unsigned, so -1 reads the sign word. `_big_ash` calls the right limb shifter under the limb-tier test
+  alone: a module that makes no such value drops it (examples/console/sorting.lisp, `--optimize=size`: 105 B).
 
 ## Byte specifiers
 - `LispMacroExpander.expandLdb`/`expandDpb`/`expandMaskField` fold a literal byte spec,
@@ -53,6 +54,6 @@ costs a Long->BigInteger->Long round trip per op (5x on SHA-256).
   temporaries, so theirs step past the names the form holds (`freshObjVar`).
 - Measured 2026-12-25 (wasmtime 51, 10 M operations, ms): `ldb` computed 84 -> 29, `dpb` 134 -> 52, `mask-field`
   73 -> 39, `(setf (ldb (byte 8 p) x) v)` 177 -> 46, `logbitp` of a variable index 194 -> 112; a computed SIZE
-  over 2048 bits 606 -> 1020, two shifts and a subtraction for a mask. `_big_ash` 254 -> 180 B.
+  over 2048 bits 606 -> 1020, two shifts and a subtraction for a mask. `_big_ash` 258 -> 188 B.
 - Pins: ci-spec `byte-field-ops`, `integer-length-and-logbitp`,
   `a-runaway-ash-count-signals-a-simple-error`, `quri-enablement-language-group` (the nested `getf`).
