@@ -163,7 +163,7 @@ class WasmUnusedParamsTest {
 		};
 		Consumer<WasmWriter> onNull = w -> {
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ.code());
+			w.writeHeapType(Type.EQ);
 			op(w, Instruction.BR_ON_NULL, 0);
 			w.write(Instruction.DROP);
 		};

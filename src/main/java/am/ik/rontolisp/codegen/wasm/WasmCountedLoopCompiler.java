@@ -790,7 +790,7 @@ final class WasmCountedLoopCompiler {
 			w.write(WasmLispCompiler.BLOCKTYPE_EMPTY);
 		}
 		else {
-			w.writeRefType(true, Type.EQ.code());
+			w.writeRefType(true, Type.EQ);
 		}
 		ctx.wasmCtrlDepth++;
 		ctx.tailPosition = false;
@@ -803,7 +803,7 @@ final class WasmCountedLoopCompiler {
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(valueSlot);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.I32_EQZ);
 		w.write(Instruction.BR_IF, 0);
 		w.write(Instruction.GET_LOCAL);

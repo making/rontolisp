@@ -25,7 +25,7 @@ final class WasmEvalCompiler {
 		WasmExprCompiler.compileExpr(parts.get(1), ctx);
 		// env = ref.null eq (empty/global lexical environment)
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 		ctx.writer.write(Instruction.CALL);
 		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_EVAL);
 	}

@@ -9,13 +9,13 @@ interpreter's (`.todo/715`), and for a form `eval` runs, the same form on the in
 compiled output (`handler-case` around `(eval '(op))` for every standard function found what the
 suite does not).
 
-## Left (measured 2026-12-24, suite `ca06bd9`, four chapters)
+## Left (suite `ca06bd9`; `data-and-control-flow` measured 2026-12-25, the others 2026-12-24)
 
-Passing names, before and after that day's work where there are two (wasm is Preview 1):
+Passing names (wasm is Preview 1):
 
 | chapter | interpreter | JVM | wasm |
 |---|---:|---|---:|
-| `data-and-control-flow` | 1,350 | 1,313 -> 1,347 | 1,307 -> 1,341 |
+| `data-and-control-flow` | 1,390 | 1,379, before the last four closed below | 1,341 on 2026-12-24 |
 | `eval-and-compile` | 263 | 243 -> 277 | 276 |
 | `system-construction` | 33 | 29 -> 33 | 33 |
 | `symbols` | 1,102 | 1,100 | not run |
@@ -25,10 +25,8 @@ backends:
 
 | shape | tests |
 |---|---|
-| an eval'd `defsetf` or `define-setf-expander` built at run time: undefined function. The compiler takes both at the top level only, and `_store` has no table of run-time expanders | `defsetf.1`/`.7a`, `define-setf-expander.6`/`.7` |
-| `(macro-function 'defsetf)`, `(macro-function 'define-setf-expander)`: nil in the chapter's module (`The function NIL is undefined`). Alone, compiled or handed to `eval`, each answers the stub and its call with no argument is the `program-error` (probe 2026-12-24), so what unbinds the two is in the chapter: start from its forms around `defsetf.lsp` | `defsetf.error.1`, `define-setf-expander.error.1` |
+| an eval'd `defsetf` or `define-setf-expander` built at run time: undefined function. The compiler takes both where the program's text has them (below the top level too), and `_store` has no table of run-time expanders. Plan: rows `defsetf` and `define-setf-expander` that put `(name . (lambda (args store) ...))` in a table, the long form's lambda over `(destructuring-bind lambda-list args (let ((store-var store)) (block name . body)))` and evaluated in the definition's environment; `%eval-macro-place` asks the table first where one of the two rows is carried, the arguments bound to fresh temporaries. `incf` and the other updating rows need the access form of a `define-setf-expander`, which has no function | `defsetf.7a`, `define-setf-expander.6`/`.7` |
 | an eval'd `(setf (f 'a) 'b)` of a `(setf f)` that `(setf (fdefinition (list 'setf f)) ...)` or an eval'd `defun` defines assigns nothing (documented): `%eval-setf-form` knows the compiled definitions only | `fdefinition.5` |
-| an eval'd `macrolet` binds dynamically a parameter that some other form of the program declares `special` for itself | `macrolet.43` |
 | `constantp`, asked while a macro of the program expands, does not know a `defconstant` above it | `constantp.6` |
 | an eval'd `defgeneric` / `defclass` of a computed name (documented) | `complement.9`, `psetf.35`, `rotatef.35` |
 | wasm only: `ctypecase.12` ends in a trap (`cast failure`) in the chapter's module; the form alone answers right | `ctypecase.12` |
@@ -38,16 +36,20 @@ No ANSI test:
 | shape | where |
 |---|---|
 | `adjust-array` of a packed vector: CL answers a fresh array of the same element type (SBCL: new slots zero); the interpreter and the JVM refuse it (`not applicable to a packed ... array`), wasm traps (`WasmLispCompilerIntegrationTest#compileAdjustArrayTrapsOnAPackedFloatArray`). `expandAdjustArray` writes the whole copy at each site; a prelude function over `%array-alike` behind one representation test per site would do. The Workers' own sources (`examples/cloudflare-workers`) spell no `adjust-array` (2026-12-24); the systems they splice were not searched, so build the two clack Workers before and after | all four |
-| `(push 1)`, `(pop)` and `(push 1 2 3)` handed to `eval`: `(1)`, nil and `(1 . 2)` on the compile paths; the interpreter an `error` of `Index 2 out of bounds for length 2` and, for the last, `setf expects a symbol or accessor form as place` past every handler (exit 1). SBCL signals a `program-error` | all four |
+| a malformed form handed to `eval` that no count tells (probe 2026-12-25): `(dolist (x) 1)` nil and `(dotimes (i) 1)` a `type-error` of `<` on the compile paths, a `program-error` worded `Index 1 out of bounds for length 1` on the interpreter; `(cond ())` a null dereference on the JVM, a trap (`cast failure`) on wasm, a `type-error` on the interpreter. One in text a string literal holds is not judged at all: only its names are read | all four |
+| a direct call of an operator an earlier pass walks fails the compile with that pass's text where a wrong count is judged as a call-time `program-error`: `(when)`, `(let)`, `(dolist)`, `(the)`, `(case)`, `(prog1)`, `(multiple-value-bind)`, `(nth-value 1)`, `(lambda)`, `(block)`, `(push 1 2)`, `(pop 5)` (`settleDefunTails`, `FreeVarAnalyzer`, `expandSetf`); SBCL compiles each into the run-time error | both |
+| an eval'd `(setf (values a b) ...)`, `(setf (ldb ...) ...)`, `(setf (subseq ...) ...)`, `(setf (apply #'aref ...) ...)`, `(setf (fill-pointer v) ...)` and a structure accessor's assign nothing (documented), and a symbol macro's place runs after the value (`.kb/eval-runtime.md`, "The built-in macros") | both |
+| `(eval '#'(setf f))` of a compiled `(defun (setf f) ...)`: a null dereference on the JVM, a trap on wasm, the function on the interpreter; close to `fdefinition.5` | both |
+| `(eval (list 'open stream))` of a file stream: a `type-error` on the JVM, a trap on wasm; the interpreter opens its file | both |
 | what the rule of `EvalReferences` does not count: a reader inside quoted data (`(eval '(eval (read-from-string s)))`), and `eval` reached by a string beside a reader (`(funcall (intern "EVAL") (read))`; counting the string "EVAL" would make a reader of anything of every program that prints it). Such a program names only what its data spells | both |
-| an eval'd `lambda` binds a special it takes as a parameter lexically, and so do the binders over it: with `(defvar *x* 1)` and `(defun gx () *x*)`, `(funcall (eval '(lambda (*x*) (gx))) 9)`, `(eval '(destructuring-bind (*x*) '(9) (gx)))` and `(eval '(loop for *x* in '(9) collect (gx)))` give `gx` 1, the interpreter 9 (2026-12-25). `_eval`'s `let` asks `%eval-special-let`, its closures ask nothing | both |
 | `(eval '#'nil)` where no local function is named `nil`: nil on the compile paths, `FUNCTION expects a function name or lambda expression, got NIL` on the interpreter | both |
 | `(compile nil (read-from-string "(lambda () (dolist (x l) x))"))` with no `eval`: the names the text spells count only beside an `eval` (`compile` and `coerce` say nothing of what a form names), so the row of `dolist` is missing | both |
 | `macroexpand-1` of a form read at run time whose macro only the compile knew signals; `eval` expands it | both |
 | a form read at run time cannot name 102 functions (`EvalReferences.NOT_REFERENCED_FOR_READ_FORMS`, listed in `doc/en/guides/eval-limitations.md`). What a group adds to a 1,075,378 B module, KB raw: CLOS protocol 158, calendar time 70, bit arrays 70, readtables 51, streams of streams 44, pathnames 39, package changers 32, files 21, logical pathnames 20, `pprint` 10 | both |
+| `load` in a form read at run time is an undefined function where no code of the program calls `load` (documented): a reference to it keeps every library definition from the pruner, which a program that calls it pays already | both |
 | `*load-truename*` of a file loaded at run time is the path as given, the interpreter's is absolute (documented) | both |
 | `load`'s `:verbose` and `:print` write nothing (documented); `load.8`/`.13` read the output | all four |
-| `(load 5)`, `(open 5)`: a `simple-error` on the interpreter, a `type-error` on the JVM, a trap (`cast failure`) on wasm | both |
+| a compiled direct `open`, `load` or `file-write-date` of a computed value that is no pathname designator: a trap on wasm, a `type-error` with the datum nil on the JVM (decided for the bytes, `.kb/pathnames.md`) | both |
 
 Before the next round, measure the other chapters on wasm and the JVM: they were last measured
 2026-12-07.
@@ -65,6 +67,16 @@ each for such a program only:
 | the ten string comparisons over one keyword parse | about -4 KB |
 | `nunion`, `nintersection`, `nset-difference` over the non-destructive ones | -2.3 KB |
 | a function that reads only literals (`(defun rd (s) (read-from-string s))` whose every call hands a literal): the names of the call sites, which takes a walk across definitions | up to -640 KB a program |
+
+Closed 2026-12-25: every form `eval` runs binds a special by name (`lambda`, `destructuring-bind`, `loop`, `dolist`,
+...), and a name a compiled form only declares special for itself is none of eval's (`macrolet.43`;
+`.kb/eval-runtime.md`, "Specials"); a wrong argument count of an eval'd macro or special form is a `program-error`, and
+a direct one where the backend judges it ("Argument counts"); an eval'd `setf` and `psetf` run the arguments of a place
+ahead of its value ("The built-in macros"); an eval'd `open`, `load` and `file-write-date` check their path
+(`.kb/pathnames.md`); `load` in a read form of a program whose code calls it ("What a form can reach"); a macro handed a
+`defsetf` reads it as written (`defsetf.error.1`, `defsetf.1`, `define-setf-expander.error.1`;
+`.kb/defmacro-backquote.md`); a `ccase` under a consumer of several values keeps its restart (`ccase.31`;
+`.kb/error-handling.md`).
 
 Closed 2026-12-24, second round (`.kb/eval-runtime.md`): an eval'd `push`, `pop` and `pushnew`
 evaluate the item, then the place's subforms, once ("Argument counts"); `(eval '(find-class ...))`

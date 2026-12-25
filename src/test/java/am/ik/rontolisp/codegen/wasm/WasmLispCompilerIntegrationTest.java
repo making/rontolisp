@@ -2724,6 +2724,27 @@ class WasmLispCompilerIntegrationTest {
 				"two 1 2"
 				"three 1 2 3"
 				"#<SIMPLE-ERROR :FORMAT-CONTROL TE :FORMAT-ARGUMENTS (1)>\"""");
+		// A program that signals its raw failures itself gives the text; it prints
+		// atoms alone, but the payload of a WIT call's error arm whole.
+		assertThat(compileAndRunEh("""
+				(defun rontolisp::%raw-failure (datum) (%error (if datum "type" "null")))
+				(defun rontolisp::%raw-index-failure (index length)
+				  (%error (%string-concat "~a" (princ-to-string (- length index)))))
+				(defun rontolisp::%raw-division-failure () (%error "zero"))
+				(define-condition rontolisp:wit-error (error) ((payload :initarg :payload :reader payload-of)))
+				(defun te (thunk) (handler-case (funcall thunk) (error (e) (princ-to-string e))))
+				(print (te (lambda () (car 5))))
+				(print (te (lambda () (funcall (car (list nil))))))
+				(print (te (lambda () (aref (vector 1) 3))))
+				(print (te (lambda () (truncate 1 (car (list 0))))))
+				(print (handler-case (error 'rontolisp:wit-error :payload (list :a "b"))
+				         (rontolisp:wit-error (e) (payload-of e))))
+				""")).isEqualTo("""
+				"type"
+				"null"
+				"~a-2"
+				"zero"
+				(:A "b")""");
 	}
 
 	@Test
@@ -10890,13 +10911,17 @@ class WasmLispCompilerIntegrationTest {
 						+ " (slot-makunbound p 'x) (print (slot-boundp p 'x)))"))
 			.isEqualTo("T\nNIL\nNIL");
 		// slot-exists-p: an unbound slot EXISTS, an undeclared one does not, a
-		// non-instance answers nil, and a RUNTIME name rides the shared
-		// %slot-exists-p-runtime dispatch (mito's col-type probe).
-		assertThat(compileAndRun(
-				"(defclass se-box () ((a :initarg :a) (b :initform 7)))" + " (let ((o (make-instance 'se-box)))"
-						+ " (print (list (slot-exists-p o 'a) (slot-exists-p o 'b) (slot-exists-p o 'zz)"
-						+ " (slot-exists-p 42 'a) (slot-exists-p o (car (list 'a))))))"))
-			.isEqualTo("(T T NIL NIL T)");
+		// non-instance answers nil, and a RUNTIME name (mito's col-type probe) asks the
+		// instance's own layout: another class's slot is none of its own, to a read and
+		// a write alike, whatever the program's classes hold.
+		assertThat(compileAndRun("(defclass se-box () ((a :initarg :a) (b :initform 7)))"
+				+ " (defclass se-bag () ((c :initform 1) (d :initform 2) (e :initform 3)))"
+				+ " (defun se-look (o n) (list (slot-exists-p o n) (slot-boundp o n)"
+				+ " (handler-case (slot-value o n) (error () :none))"
+				+ " (handler-case (setf (slot-value o n) 9) (error () :none))))" + " (let ((o (make-instance 'se-box)))"
+				+ " (print (list (slot-exists-p o 'a) (slot-exists-p o 'b) (slot-exists-p o 'zz) (slot-exists-p 42 'a)))"
+				+ " (print (mapcar (lambda (n) (se-look o n)) '(a b e))) (print (se-look 42 'a)))"))
+			.isEqualTo("(T T NIL NIL)\n((T NIL :NONE 9) (T T 7 9) (NIL NIL :NONE :NONE))\n(NIL NIL :NONE :NONE)");
 		// A slot NO class declares is a run-time error, never a compile-time one: the
 		// eagerly expanding compile path must not fail the build over a read that may
 		// never execute (fast-io's open-stream-p reads a typo'd slot name).
@@ -17571,7 +17596,7 @@ class WasmLispCompilerIntegrationTest {
 		// immediately) must match the interpreter/JVM/Preview-1 outputs verbatim --
 		// including the error-at-await re-signal, which the P1 degenerate path can only
 		// approximate.
-		assertThat(compileAndRunComponent("""
+		String program = """
 				(rontolisp:async-defun add (a b) (print "in") (+ a b))
 				(print "before")
 				(let ((f (add 1 2)))
@@ -17584,7 +17609,15 @@ class WasmLispCompilerIntegrationTest {
 				(rontolisp:async-defun outer () (+ (rontolisp:await (inner)) 1))
 				(print (rontolisp:await (outer)))
 				(print (rontolisp:await (funcall (rontolisp:async-lambda (x) (* x 2)) 21)))
-				""")).isEqualTo("\"before\"\n\"in\"\n\"after\"\nT\n3\n3\n#<FUTURE>\n11\n42");
+				(defstruct point x y)
+				(let ((p (make-point :x 1 :y 2)))
+				  (print (list (equal p p) (equal p (make-point :x 1 :y 2)) (equalp p (make-point :x 1 :y 2)))))
+				""";
+		String expected = "\"before\"\n\"in\"\n\"after\"\nT\n3\n3\n#<FUTURE>\n11\n42\n(T NIL T)";
+		assertThat(compileAndRunComponent(program)).isEqualTo(expected);
+		// The struct type is behind the async block's types, and those behind --simd's:
+		// past index 96, whose one-byte LEB reads as an abstract heap type.
+		assertThat(compileAndRunWithDir(program, true, true)).isEqualTo(expected);
 	}
 
 	@Test

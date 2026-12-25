@@ -1835,7 +1835,7 @@ public final class NoGcWasmCompiler implements LispCompiler {
 				return vt;
 			}
 			// A trap: no value at all, and in an exact module none that a join meets.
-			case LispNames.ERROR -> {
+			case LispNames.ERROR, LispNames.ERROR_INTERNAL -> {
 				for (LispVal arg : effectiveArguments(args)) {
 					typeOf(arg, env, tc);
 				}
@@ -6148,7 +6148,7 @@ public final class NoGcWasmCompiler implements LispCompiler {
 			case LispNames.WHILE -> compileWhile(args, fn);
 			case LispNames.BLOCK_INTERNAL, LispNames.BLOCK -> compileBlock(cons, args, fn, discard);
 			case LispNames.RETURN, LispNames.RETURN_FROM -> compileReturn(name, args, fn);
-			case LispNames.ERROR -> compileError(args, fn);
+			case LispNames.ERROR, LispNames.ERROR_INTERNAL -> compileError(args, fn);
 			case LispNames.FUNCTION -> {
 				// a function object nothing calls: its only property is not being nil
 				i64Const(fn.writer, 1);
@@ -10482,7 +10482,7 @@ public final class NoGcWasmCompiler implements LispCompiler {
 			collectCalls(args.get(3), bound, defuns, callees, fnName, false);
 			return;
 		}
-		if (LispNames.ERROR.equals(name)) {
+		if (LispNames.ERROR.equals(name) || LispNames.ERROR_INTERNAL.equals(name)) {
 			// no condition here: the call ends in a trap once the operands have run
 			for (LispVal arg : effectiveArguments(args)) {
 				collectCalls(arg, bound, defuns, callees, fnName, false);

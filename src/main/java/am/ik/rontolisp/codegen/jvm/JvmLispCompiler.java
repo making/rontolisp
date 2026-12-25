@@ -1514,13 +1514,13 @@ public final class JvmLispCompiler implements LispCompiler {
 		Set<String> fenvForwarders = new HashSet<>(LispMacroExpander.symbolFunctionForwarderNames(program));
 		// What the run-time reader asks of the current package, where it can be another
 		// than the pristine cl-user (LispMacroExpander.injectReadHome).
-		program = LispMacroExpander.injectReadHome(program, packageResolver);
 		am.ik.rontolisp.macro.BakedSymbolAccess symbolAccess = am.ik.rontolisp.macro.BakedSymbolAccess
 			.of(packageResolver);
 		if (linkedCompile) {
 			// A host and its fragments each read a part of what the packages hold.
 			symbolAccess.linked();
 		}
+		program = LispMacroExpander.injectReadHome(program, packageResolver, symbolAccess);
 		// The read/compile-time package table for the runtime package API (see
 		// .kb/packages.md): injected after package resolution, from the resolver's
 		// final registry, only when the program can need it at run time.
@@ -1529,6 +1529,11 @@ public final class JvmLispCompiler implements LispCompiler {
 		// reaches through an import, a re-export or a use from (injectBakedAccess).
 		// Before the find-package helper: the rows' status helper calls find-package.
 		program = LispMacroExpander.injectBakedAccess(program, symbolAccess);
+		if (symbolAccess.clUserWhole()) {
+			// The implementation's own interns stay the primitive: any other adds its
+			// name to cl-user's row.
+			program = am.ik.rontolisp.compiler.CurrentPackageIntern.tellingInternsApart(program);
+		}
 		program = LispMacroExpander.injectPrintStandardNames(program, symbolPrintTable);
 		// The computed find-package lookup, once per program: its sites call it instead
 		// of building the baked table each (LispMacroExpander.injectFindPackageHelper).
@@ -2398,6 +2403,9 @@ public final class JvmLispCompiler implements LispCompiler {
 		if (LispMacroExpander.computesMakeSequenceType(program)) {
 			takenAsValues.add(LispNames.MAKE_SEQUENCE);
 		}
+		if (openAdmission.computedKey()) {
+			takenAsValues.add(LispNames.OPEN);
+		}
 		for (String op : BuiltinFunctionWrappers.REFERENCE_GATED_FUNCTIONS) {
 			if (!takenAsValues.contains(op)) {
 				wrapperExcludes.add(op);
@@ -2417,6 +2425,9 @@ public final class JvmLispCompiler implements LispCompiler {
 		// gate for every program in the world -- (print 1) included.
 		Set<String> designated = BuiltinFunctionWrappers.functionDesignatorNames(program);
 		designated.addAll(BuiltinFunctionWrappers.functionDesignatorNames(closRegistry.conditionReports().values()));
+		if (openAdmission.computedKey()) {
+			designated.add(LispNames.OPEN);
+		}
 		for (String op : BuiltinFunctionWrappers.COMPLEX_GATED_FUNCTIONS) {
 			if (!designated.contains(op)) {
 				wrapperExcludes.add(op);
@@ -2438,6 +2449,9 @@ public final class JvmLispCompiler implements LispCompiler {
 			generated = BuiltinFunctionWrappers.withFreshStringWrapper(generated);
 		}
 		generated = BuiltinFunctionWrappers.withOpenAdmission(generated, openAdmission);
+		if (usesEval) {
+			generated = BuiltinFunctionWrappers.withPathnameChecks(generated);
+		}
 		List<LispVal> wrappers = am.ik.rontolisp.compiler.OperandArgumentChecks.process(BuiltinFunctionWrappers
 			.withKeywordTailChecks(generated, name -> anyWrapperReached || designated.contains(name)));
 		if (LispMacroExpander.declaresMvSpill(program)) {
@@ -2492,6 +2506,7 @@ public final class JvmLispCompiler implements LispCompiler {
 		// The keyword-tail check the wrappers of keyword-taking built-ins call; shaken
 		// with them where no wrapper is reached.
 		Set<String> keywordCheckers = BuiltinFunctionWrappers.keywordCheckers(wrappers);
+		keywordCheckers.addAll(ShadowedBuiltins.keywordCheckers(closRegistry));
 		for (String checker : keywordCheckers) {
 			inject(am.ik.rontolisp.macro.BuiltinKeywords.checkerRuntimeWrapper(checker), defuns, injectedForms,
 					specialVars);
@@ -2685,7 +2700,9 @@ public final class JvmLispCompiler implements LispCompiler {
 			}
 		}
 		if (userDefinedNames.contains(LispNames.EVAL_SPECIAL_LET)) {
-			inject(LispMacroExpander.compiledSpecialRuntime(specialVars), defuns, injectedForms, specialVars);
+			inject(LispMacroExpander
+				.compiledSpecialRuntime(SpecialVarCollector.withoutLocallyDeclared(specialVars, program)), defuns,
+					injectedForms, specialVars);
 			callOnlyRuntimes.add(defuns.getLast().name);
 		}
 		if (usesEval) {
@@ -9855,6 +9872,18 @@ public final class JvmLispCompiler implements LispCompiler {
 		 * time.
 		 */
 		Set<String> undefinedGlobals = Set.of();
+
+		/**
+		 * Whether a function the body calls may assign the variable of a name: a special,
+		 * a global, a local a closure captures. A local of the body alone is assigned
+		 * where the body says.
+		 * @param name the name
+		 * @return whether it may
+		 */
+		boolean assignableByCall(String name) {
+			return this.specialVars.contains(name) || this.boxedVars.contains(name) || !(this.locals.containsKey(name)
+					|| this.rawLocals.containsKey(name) || this.rawDoubleLocals.containsKey(name));
+		}
 
 		/**
 		 * {@return whether the global {@code name} is a variable a {@code setq} can give

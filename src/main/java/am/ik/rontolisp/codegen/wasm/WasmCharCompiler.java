@@ -75,15 +75,42 @@ final class WasmCharCompiler {
 	/**
 	 * Compiles {@code (%check-character x 'op)}: {@code x}, which in EH mode lands as
 	 * {@code op}'s {@code CHARACTER} type-error when it is no character; outside EH mode
-	 * no check is made (the store's cast traps).
+	 * no check is made (the store's cast traps). A store into an array
+	 * ({@code (%check-character x 'op array)}) refuses it only where that is a character
+	 * vector, and no check is made in a program that can hold none.
 	 */
 	static void compileCheckCharacter(LispCons cons, WasmLispCompiler.Ctx ctx) {
-		compileCheck(cons, ctx, OperandTypes.Kind.CHARACTER, slot -> {
-			ctx.writer.write(Instruction.GET_LOCAL);
-			ctx.writer.writeUnsignedLeb128(slot);
-			ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-			ctx.writer.writeHeapType(WasmLispCompiler.TYPE_CHAR);
-		});
+		List<LispVal> parts = cons.toList();
+		if (parts.size() == 3) {
+			compileCheck(cons, ctx, OperandTypes.Kind.CHARACTER, slot -> emitCharacterpI32(ctx, slot));
+			return;
+		}
+		WasmExprCompiler.compileExpr(parts.get(1), ctx);
+		if (!WasmEmitHelper.checksConsFields(ctx) || !ctx.charvecPossible) {
+			return;
+		}
+		int slot = ctx.allocTemp();
+		ctx.writer.write(Instruction.SET_LOCAL);
+		ctx.writer.writeUnsignedLeb128(slot);
+		emitCharacterpI32(ctx, slot);
+		ctx.writer.write(Instruction.I32_EQZ);
+		ctx.writer.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
+		WasmExprCompiler.compileExpr(parts.get(3), ctx);
+		WasmEmitHelper.emitCharvecPCall(ctx);
+		ctx.writer.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
+		WasmOperandTypes.emitTypeError(ctx, slot, OperandTypes.Kind.CHARACTER,
+				WasmOperandTypes.checkSiteOperatorId(ctx, LispMacroExpander.checkOperator(cons)));
+		ctx.writer.write(Instruction.END);
+		ctx.writer.write(Instruction.END);
+		ctx.writer.write(Instruction.GET_LOCAL);
+		ctx.writer.writeUnsignedLeb128(slot);
+	}
+
+	private static void emitCharacterpI32(WasmLispCompiler.Ctx ctx, int slot) {
+		ctx.writer.write(Instruction.GET_LOCAL);
+		ctx.writer.writeUnsignedLeb128(slot);
+		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_CHAR);
 	}
 
 	/**
@@ -194,7 +221,7 @@ final class WasmCharCompiler {
 				emitTypeValue(element, ctx);
 			}
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 			for (int i = 0; i < elements.size(); i++) {
 				WasmEmitHelper.emitNewCons(ctx);
 			}
@@ -209,7 +236,7 @@ final class WasmCharCompiler {
 		}
 		else if (type instanceof LispNil) {
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 		}
 		else {
 			throw new IllegalArgumentException("not a type: " + type.print());
@@ -455,7 +482,7 @@ final class WasmCharCompiler {
 			ctx.writer.write(Instruction.GET_LOCAL);
 			ctx.writer.writeUnsignedLeb128(slot);
 			ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-			ctx.writer.writeHeapType(Type.I31.code());
+			ctx.writer.writeHeapType(Type.I31);
 			ctx.writer.write(Instruction.I32_EQZ);
 			ctx.writer.write(Instruction.BR_IF, 0);
 			getI32(ctx, slot);
@@ -598,7 +625,7 @@ final class WasmCharCompiler {
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(slot);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(Type.I31.code());
+		ctx.writer.writeHeapType(Type.I31);
 		ctx.writer.write(Instruction.I32_EQZ);
 		ctx.writer.write(Instruction.BR_IF, 0);
 		getI32(ctx, slot);
@@ -627,7 +654,7 @@ final class WasmCharCompiler {
 			ctx.writer.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
 		}
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 		WasmEmitHelper.emitNewCons(ctx);
 		WasmEmitHelper.emitNewCons(ctx);
 		WasmEmitHelper.emitNewCons(ctx);
@@ -677,12 +704,12 @@ final class WasmCharCompiler {
 		ctx.writer.write(Instruction.I32_LT_S);
 		ctx.writer.write(Instruction.I32_AND);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		getI32(ctx, d);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
 		ctx.writer.write(Instruction.ELSE);
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 		ctx.writer.write(Instruction.END);
 	}
 
@@ -884,7 +911,7 @@ final class WasmCharCompiler {
 		w.write(Instruction.GC_PREFIX, Instruction.BR_ON_CAST_FAIL);
 		w.write(0x01); // the operand nullable, the cast not
 		w.writeUnsignedLeb128(0);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.writeHeapType(WasmLispCompiler.TYPE_CHAR);
 		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CHAR);

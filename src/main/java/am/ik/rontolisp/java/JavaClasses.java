@@ -662,6 +662,12 @@ final class JavaClasses {
 	final Set<JavaType.ArrayType> arrayRecords = new java.util.LinkedHashSet<>();
 
 	/**
+	 * Whether a class of the program declares a {@code native} method of its own, a call
+	 * of a Common Lisp function: the program is then not Java alone.
+	 */
+	boolean callsLisp;
+
+	/**
 	 * Whether the program makes an array of a class object ({@code Array.newInstance}):
 	 * the class objects then answer what the run time records of an array of their class
 	 * ({@code %array-of}).
@@ -1774,7 +1780,19 @@ final class JavaClasses {
 				made.parameterized.put(extended, extendedType);
 			}
 		}
-		complete(all, unit);
+		Function<String, @Nullable JavaClass> scope = this.localScope;
+		if (extended == null) {
+			// a local class is in scope in its own declaration, what it extends and
+			// implements included (JLS 6.3)
+			this.localScope = named -> named.equals(made.simpleName()) ? made
+					: scope == null ? null : scope.apply(named);
+		}
+		try {
+			complete(all, unit);
+		}
+		finally {
+			this.localScope = scope;
+		}
 		return made;
 	}
 
@@ -2440,6 +2458,7 @@ final class JavaClasses {
 							: "a native method of a program is static: it is a Common Lisp function");
 				}
 				emitter = JavaForms.lispFunction(method.name(), parameters, returnType);
+				this.callsLisp = true;
 			}
 			else if (signature != null) {
 				nativeMember = signature;

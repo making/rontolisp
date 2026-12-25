@@ -20,9 +20,9 @@ directory at all (`/**/`):
 
 That is the pathspec [`directory`](directory.md) walks a whole subtree with and
 the from-wildcard [`translate-pathname`](translate-pathname.md) rewrites against.
-`:host`, `:device` and `:version` are accepted and dropped, as is any other
-keyword: a namestring models no such component, and a portability layer's call
-still works.
+`:host`, `:device` and `:version` are accepted and dropped, since a namestring
+models no such component. Any other keyword, or one without a value, signals a
+`program-error`, unless the call passes `:allow-other-keys t`.
 
 `:case :common` reads the supplied components (not those of `:defaults`) in the
 case [`pathname-name`](pathname-name.md) answers them in under the same key: one all

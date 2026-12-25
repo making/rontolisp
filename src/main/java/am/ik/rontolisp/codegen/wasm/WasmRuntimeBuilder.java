@@ -54,16 +54,16 @@ final class WasmRuntimeBuilder {
 		// 4 extra locals, all (ref null eq): 2=head, 3=tail, 4=cursor, 5=fresh.
 		w.write(1);
 		w.write(4);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 
 		// cursor = a; head = null; tail = null
 		getLocal(w, 0);
 		setLocal(w, 4);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		setLocal(w, 2);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		setLocal(w, 3);
 
 		w.write(Instruction.BLOCK, 0x40); // $out
@@ -97,7 +97,7 @@ final class WasmRuntimeBuilder {
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
 		w.writeUnsignedLeb128(0); // field 0: car
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		WasmEmitHelper.emitNewCons(w, identityHash);
 		setLocal(w, 5);
 		// if head is null, head = fresh; else tail.cdr = fresh
@@ -133,7 +133,7 @@ final class WasmRuntimeBuilder {
 		getLocal(w, 2);
 		w.write(Instruction.REF_IS_NULL);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(1); // b
 		w.write(Instruction.ELSE);
@@ -189,7 +189,7 @@ final class WasmRuntimeBuilder {
 			w.write(3);
 			w.write(Type.I32);
 			w.write(5);
-			w.writeRefType(true, Type.EQ.code());
+			w.writeRefType(true, Type.EQ);
 		}
 		else if (instanceTypeIndex < 0) {
 			w.write(0); // 0 extra locals; params (local 0 = a, local 1 = b) suffice
@@ -477,7 +477,7 @@ final class WasmRuntimeBuilder {
 		castConsGetTop(w, 1);
 		castConsGetTop(w, 1);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		w.write(Instruction.I32_CONST);
 		w.writeSignedLeb128(WasmArrayCompiler.elementTypeMarker(am.ik.rontolisp.ArrayElementTypes.BIT));
@@ -487,13 +487,13 @@ final class WasmRuntimeBuilder {
 		emitMetaOf(w, headerSlot);
 		castConsGetTop(w, 0);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.IF);
 		w.write(Type.I32);
 		emitMetaOf(w, headerSlot);
 		castConsGetTop(w, 0);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		w.write(Instruction.ELSE);
 		consField(w, headerSlot, 0);
@@ -504,7 +504,7 @@ final class WasmRuntimeBuilder {
 		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET);
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		w.write(Instruction.END);
 		setLocal(w, lenSlot);
@@ -546,7 +546,7 @@ final class WasmRuntimeBuilder {
 		w.writeSignedLeb128(0);
 		w.write(Instruction.END);
 		w.write(Instruction.ELSE);
-		refTest(w, a, Type.I31.code());
+		refTest(w, a, Type.I31);
 		w.write(Instruction.IF);
 		w.write(Type.I32);
 		w.write(Instruction.I32_CONST);
@@ -970,7 +970,7 @@ final class WasmRuntimeBuilder {
 		w.writeRefType(true, WasmLispCompiler.TYPE_STR_BYTES);
 		if (bitVectors) {
 			w.write(2);
-			w.writeRefType(true, Type.EQ.code());
+			w.writeRefType(true, Type.EQ);
 		}
 
 		// A symbol or string KEY -- the outermost entry -- folds its bytes at once: it
@@ -1040,12 +1040,12 @@ final class WasmRuntimeBuilder {
 		w.write(Instruction.ELSE);
 
 		// i31 integer -> its signed value
-		refTest(w, 0, Type.I31.code());
+		refTest(w, 0, Type.I31);
 		w.write(Instruction.IF);
 		w.write(Type.I32);
 		getLocal(w, 0);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		w.write(Instruction.ELSE);
 
@@ -1412,6 +1412,12 @@ final class WasmRuntimeBuilder {
 	private static void i32(WasmWriter w, int value) {
 		w.write(Instruction.I32_CONST);
 		w.writeSignedLeb128(value);
+	}
+
+	private static void refTest(WasmWriter w, int local, Type heapType) {
+		getLocal(w, local);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		w.writeHeapType(heapType);
 	}
 
 	private static void refTest(WasmWriter w, int local, int typeIndex) {
@@ -2191,7 +2197,7 @@ final class WasmRuntimeBuilder {
 		// begins, or null for a terminating chain. slow rides local 1 (the render
 		// loop's cursor, still unclaimed), fast rides fastSlot.
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.SET_LOCAL);
 		w.writeUnsignedLeb128(stopSlot);
 		getLocal(w, 0);
@@ -2370,7 +2376,7 @@ final class WasmRuntimeBuilder {
 		w.write(Instruction.GET_GLOBAL);
 		w.writeUnsignedLeb128(depthGlobalIndex);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_SET);
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
 	}
@@ -2797,7 +2803,7 @@ final class WasmRuntimeBuilder {
 				}
 				if (target.variadic()) {
 					w.write(Instruction.REF_NULL);
-					w.writeHeapType(Type.EQ.code());
+					w.writeHeapType(Type.EQ);
 					for (int a = target.positional(); a < arity; a++) {
 						WasmEmitHelper.emitNewCons(w, identityHash);
 					}
@@ -2813,7 +2819,7 @@ final class WasmRuntimeBuilder {
 			w.writeUnsignedLeb128(a);
 		}
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		for (int a = 0; a < arity; a++) {
 			WasmEmitHelper.emitNewCons(w, identityHash);
 		}
@@ -2829,7 +2835,7 @@ final class WasmRuntimeBuilder {
 	private static void emitTargetEnvironment(WasmWriter w, DispatchTarget target) {
 		if (target.defun()) {
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ.code());
+			w.writeHeapType(Type.EQ);
 			return;
 		}
 		w.write(Instruction.GET_LOCAL);
@@ -3419,6 +3425,9 @@ final class WasmRuntimeBuilder {
 		/** Whether nothing reads the text ({@code Ctx.unreadReports}). */
 		private final boolean unread;
 
+		/** The functions the program signals its raw failures by, or null. */
+		private final @Nullable RawFailures rawFailures;
+
 		private WasmLispCompiler.StringTable.@Nullable StringEntry notFunctionPrefix;
 
 		private WasmLispCompiler.StringTable.@Nullable StringEntry undefinedPrefix;
@@ -3465,13 +3474,26 @@ final class WasmRuntimeBuilder {
 
 		NotFunctionReport(WasmLispCompiler.StringTable stringTable, @Nullable ConditionInstance typeError,
 				@Nullable ConditionInstance undefinedFunction, int undefinedNameSlot, boolean identityHash,
-				boolean unread) {
+				boolean unread, @Nullable RawFailures rawFailures) {
 			this.stringTable = stringTable;
 			this.typeError = typeError;
 			this.undefinedFunction = undefinedFunction;
 			this.undefinedNameSlot = undefinedFunction != null ? undefinedNameSlot : -1;
 			this.identityHash = identityHash;
 			this.unread = unread;
+			this.rawFailures = rawFailures;
+		}
+
+		/** Whether the value in local 0 is handed to the program's own failure. */
+		private boolean emitRaw(WasmWriter w) {
+			if (this.rawFailures == null) {
+				return false;
+			}
+			emitRawFailure(w, this.rawFailures.type(), () -> {
+				w.write(Instruction.GET_LOCAL);
+				w.writeUnsignedLeb128(0);
+			});
+			return true;
 		}
 
 		private void intern() {
@@ -3493,6 +3515,9 @@ final class WasmRuntimeBuilder {
 		 * @param byteLocal a spare {@code i32} local
 		 */
 		void emitUndefinedThrow(WasmWriter w, int msgLocal, int byteLocal) {
+			if (emitRaw(w)) {
+				return;
+			}
 			if (!this.unread) {
 				intern();
 			}
@@ -3583,6 +3608,9 @@ final class WasmRuntimeBuilder {
 		 * @param msgLocal a spare {@code (ref null eq)} local
 		 */
 		void emitNotFunctionThrow(WasmWriter w, int msgLocal) {
+			if (emitRaw(w)) {
+				return;
+			}
 			if (this.unread) {
 				emitUnreadThrow(w, this.typeError, this.identityHash);
 				return;
@@ -3611,7 +3639,7 @@ final class WasmRuntimeBuilder {
 				return;
 			}
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ.code());
+			w.writeHeapType(Type.EQ);
 			w.write(Instruction.GET_LOCAL);
 			w.writeUnsignedLeb128(msgLocal);
 			WasmEmitHelper.emitNewCons(w, identityHash);
@@ -3694,7 +3722,7 @@ final class WasmRuntimeBuilder {
 				return;
 			}
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ.code());
+			w.writeHeapType(Type.EQ);
 			w.write(Instruction.GET_LOCAL);
 			w.writeUnsignedLeb128(msgLocal);
 			WasmEmitHelper.emitNewCons(w, this.identityHash);
@@ -3778,7 +3806,7 @@ final class WasmRuntimeBuilder {
 		w.write(1);
 		w.write(Type.I32);
 		w.write(3);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(Instruction.I32_CONST);
 		w.writeSignedLeb128(0);
 		w.write(Instruction.SET_LOCAL);
@@ -3825,7 +3853,7 @@ final class WasmRuntimeBuilder {
 		}
 		else if (report != null) {
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ.code());
+			w.writeHeapType(Type.EQ);
 			emitStrConst(w, report.applyImproperList());
 			WasmEmitHelper.emitNewCons(w, report.identityHash);
 			w.write(Instruction.THROW);
@@ -3943,7 +3971,7 @@ final class WasmRuntimeBuilder {
 		// Locals after (shape, got): the slots and the message.
 		w.write(1);
 		w.write(2);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		emitArityThrow(w, report, 0, report.namesOperators(), 2, 3, () -> {
 			w.write(Instruction.GET_LOCAL);
 			w.writeUnsignedLeb128(1);
@@ -4053,12 +4081,53 @@ final class WasmRuntimeBuilder {
 			// locals: 0 = the message, 1 = the slot vector
 			w.write(1);
 			w.write(2);
-			w.writeRefType(true, Type.EQ.code());
+			w.writeRefType(true, Type.EQ);
 			emitStrConst(w, message);
 			w.write(Instruction.SET_LOCAL);
 			w.writeUnsignedLeb128(0);
 			emitConditionThrow(w, instance, 1, 0);
 		}
+		w.write(Instruction.END);
+		return body.toByteArray();
+	}
+
+	/**
+	 * The functions a program signals its raw failures by.
+	 *
+	 * @param type the index of {@code LispNames.RAW_FAILURE_INTERNAL}
+	 * @param index the index of {@code LispNames.RAW_INDEX_FAILURE_INTERNAL}
+	 * @param division the index of {@code LispNames.RAW_DIVISION_FAILURE_INTERNAL}
+	 */
+	record RawFailures(int type, int index, int division) {
+	}
+
+	/**
+	 * Emits the call of one of {@link RawFailures}, which never returns.
+	 * @param w the writer
+	 * @param function the function's index
+	 * @param arguments pushes its arguments
+	 */
+	static void emitRawFailure(WasmWriter w, int function, Runnable arguments) {
+		w.write(Instruction.REF_NULL); // the environment
+		w.writeHeapType(Type.EQ);
+		arguments.run();
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(function);
+		w.write(Instruction.UNREACHABLE);
+	}
+
+	/**
+	 * Builds {@code _div_zero () -> ()} of a program that signals its raw failures
+	 * itself.
+	 * @param failures the program's functions
+	 * @return the function body
+	 */
+	static byte[] buildRawFailureDivZeroBody(RawFailures failures) {
+		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
+		WasmWriter w = new WasmWriter(body);
+		w.write(0); // no locals
+		emitRawFailure(w, failures.division(), () -> {
+		});
 		w.write(Instruction.END);
 		return body.toByteArray();
 	}
@@ -4073,7 +4142,7 @@ final class WasmRuntimeBuilder {
 	 */
 	static void emitMessageThrow(WasmWriter w, WasmLispCompiler.StringTable.StringEntry message, boolean identityHash) {
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		emitStrConst(w, message);
 		WasmEmitHelper.emitNewCons(w, identityHash);
 		w.write(Instruction.THROW);
@@ -4106,13 +4175,13 @@ final class WasmRuntimeBuilder {
 	static void emitUnreadThrow(WasmWriter w, @Nullable ConditionInstance instance, boolean identityHash) {
 		if (instance == null) {
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ.code());
+			w.writeHeapType(Type.EQ);
 		}
 		else {
 			w.write(Instruction.I32_CONST);
 			w.writeSignedLeb128(instance.layoutAddress());
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ.code());
+			w.writeHeapType(Type.EQ);
 			w.write(Instruction.I32_CONST);
 			w.writeSignedLeb128(instance.slotCapacity());
 			w.write(Instruction.GC_PREFIX, Instruction.ARRAY_NEW);
@@ -4120,7 +4189,7 @@ final class WasmRuntimeBuilder {
 			WasmEmitHelper.emitNewInstance(w, instance.instanceTypeIndex(), instance.identityHash());
 		}
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		WasmEmitHelper.emitNewCons(w, identityHash);
 		w.write(Instruction.THROW);
 		w.writeUnsignedLeb128(WasmLispCompiler.TAG_LISP_COND);
@@ -4150,7 +4219,7 @@ final class WasmRuntimeBuilder {
 	static void emitConditionThrow(WasmWriter w, ConditionInstance instance, int slotsLocal, int msgLocal,
 			Map<Integer, Runnable> slots) {
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.I32_CONST);
 		w.writeSignedLeb128(instance.slotCapacity());
 		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_NEW);
@@ -4222,7 +4291,7 @@ final class WasmRuntimeBuilder {
 			}
 			else {
 				w.write(Instruction.REF_NULL);
-				w.writeHeapType(Type.EQ.code());
+				w.writeHeapType(Type.EQ);
 			}
 		}
 		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_NEW_FIXED);
@@ -4313,9 +4382,9 @@ final class WasmRuntimeBuilder {
 		List<Map.Entry<Integer, Object>> cases = new ArrayList<>(named.entrySet());
 		int n = cases.size();
 		w.write(Instruction.BLOCK); // $done
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(Instruction.BLOCK); // $opening
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(Instruction.BLOCK, 0x40); // $function
 		for (int j = 0; j < n; j++) {
 			w.write(Instruction.BLOCK, 0x40);
@@ -4386,7 +4455,7 @@ final class WasmRuntimeBuilder {
 		WasmWriter w = new WasmWriter(body);
 		w.write(0); // 0 locals
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.END);
 		return body.toByteArray();
 	}
@@ -4441,7 +4510,7 @@ final class WasmRuntimeBuilder {
 		w.writeSignedLeb128(0);
 		w.write(Instruction.END);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		// scratch = a byte array of the name's length plus the two frame quotes
 		emitSymbolBytes(w, symLocal);
 		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
@@ -4631,10 +4700,10 @@ final class WasmRuntimeBuilder {
 		w.write(1); // 1 local of type i32
 		w.write(Type.I32);
 		w.write(reporting ? 2 : 1); // locals of type (ref null eq)
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		if (routedArguments > 0) {
 			w.writeUnsignedLeb128(routedArguments);
-			w.writeRefType(true, Type.EQ.code());
+			w.writeRefType(true, Type.EQ);
 		}
 
 		int funcIdLocal = dispatchArgs + 1; // after params
@@ -4772,7 +4841,7 @@ final class WasmRuntimeBuilder {
 				return;
 			}
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ.code());
+			w.writeHeapType(Type.EQ);
 			w.write(Instruction.SET_LOCAL);
 			w.writeUnsignedLeb128(argListLocal);
 			for (int a = arity; a >= 1; a--) {
@@ -4822,7 +4891,7 @@ final class WasmRuntimeBuilder {
 		w.write(1);
 		w.write(Type.I32);
 		w.write(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(0);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
@@ -4859,7 +4928,7 @@ final class WasmRuntimeBuilder {
 		int msgLocal = 3;
 		w.write(1);
 		w.write(2);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(0);
 		w.write(Instruction.GET_LOCAL);
@@ -4926,7 +4995,7 @@ final class WasmRuntimeBuilder {
 		int msgLocal = 2;
 		w.write(1);
 		w.write(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(Instruction.BLOCK, 0x40); // $notFunction
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(1);
@@ -5028,7 +5097,7 @@ final class WasmRuntimeBuilder {
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(funcIdLocal);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		WasmEmitHelper.emitNewClosure(w, identityHash);
 		w.write(Instruction.SET_LOCAL);
 		w.writeUnsignedLeb128(0);
@@ -5078,7 +5147,7 @@ final class WasmRuntimeBuilder {
 
 		// Result block (typed)
 		w.write(Instruction.BLOCK);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 
 		// Wrong-argument-count block (void): the report arms branch here with the callee
 		// shape in the funcId local, and the assembly below it throws. Absent entirely
@@ -5229,7 +5298,7 @@ final class WasmRuntimeBuilder {
 			else if (target.variadic() && arity > target.positional()) {
 				// Link args positional+1..arity into a cons list (right to left)
 				w.write(Instruction.REF_NULL);
-				w.writeHeapType(Type.EQ.code());
+				w.writeHeapType(Type.EQ);
 				w.write(Instruction.SET_LOCAL);
 				w.writeUnsignedLeb128(argListLocal);
 				for (int a = arity; a >= target.positional() + 1; a--) {
@@ -5257,7 +5326,7 @@ final class WasmRuntimeBuilder {
 						w.writeUnsignedLeb128(argListLocal);
 						w.write(Instruction.REF_IS_NULL);
 						w.write(Instruction.IF);
-						w.writeRefType(true, Type.EQ.code());
+						w.writeRefType(true, Type.EQ);
 						WasmPhysicalArgs.emitUnsupplied(w, unsuppliedGlobal);
 						w.write(Instruction.ELSE);
 						emitNullSafeCell(w, argListLocal, true, sharedConsReaders);
@@ -5291,7 +5360,7 @@ final class WasmRuntimeBuilder {
 				}
 				else if (target.variadic()) {
 					w.write(Instruction.REF_NULL);
-					w.writeHeapType(Type.EQ.code());
+					w.writeHeapType(Type.EQ);
 				}
 			}
 			// Tail-call the target: what it answers is the dispatcher's answer, and the
@@ -5357,7 +5426,7 @@ final class WasmRuntimeBuilder {
 		w.write(1); // 1 local of type i32
 		w.write(Type.I32);
 		w.write(reporting ? 2 : 1); // locals of type (ref null eq)
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 	}
 
 	/**
@@ -5709,7 +5778,7 @@ final class WasmRuntimeBuilder {
 		w.write(5);
 		w.write(Type.I32);
 		w.write(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(1);
 		w.writeRefType(true, WasmLispCompiler.TYPE_STR_ISTREAM);
 		w.write(2);
@@ -5757,9 +5826,9 @@ final class WasmRuntimeBuilder {
 		}
 		getLocal(w, STREAM);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_READ_CHAR);
 		w.write(Instruction.TEE_LOCAL);
@@ -5801,9 +5870,9 @@ final class WasmRuntimeBuilder {
 		w.write(Instruction.I32_ADD);
 		w.write(Instruction.I32_EQ);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.ELSE);
 
 		// memory[heap] = '"', in front of the strip, which reads it where the line is
@@ -6209,7 +6278,7 @@ final class WasmRuntimeBuilder {
 		};
 		get.accept(arg);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.IF, 0x40);
 		get.accept(arg);
 		WasmEmitHelper.castI31GetS(w);
@@ -6468,11 +6537,14 @@ final class WasmRuntimeBuilder {
 	/**
 	 * Builds the _print_val helper function that prints any Lisp value without a trailing
 	 * newline. Handles null (nil), i31ref (integer), string struct, closure struct, and
-	 * cons struct (list).
+	 * cons struct (list). Where {@code atoms}, the program prints no structure of Lisp's
+	 * ({@code LispMacroExpander.signalsRawFailures}) and the body ends behind the
+	 * strings.
 	 */
 	static byte[] buildPrintValBody(WasmLispCompiler.StringTable st, boolean simd, int futureTypeIndex,
 			int p1StreamTypeIndex, int instanceTypeIndex, WasmInstanceLayouts.Format layoutFormat,
-			int renderPathGlobalIndex, int renderDepthGlobalIndex, boolean charvecPossible, boolean identityHash) {
+			int renderPathGlobalIndex, int renderDepthGlobalIndex, boolean charvecPossible, boolean identityHash,
+			boolean atoms) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 
@@ -6483,11 +6555,11 @@ final class WasmRuntimeBuilder {
 		// slot 13 = i32 single-float-width flag -- all used by the array printer.
 		w.write(4);
 		w.write(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(1);
 		w.write(Type.I32);
 		w.write(2);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(9);
 		w.write(Type.I32);
 
@@ -6514,12 +6586,12 @@ final class WasmRuntimeBuilder {
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(0);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.IF, 0x40);
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(0);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_PRINT_I32_NO_NL);
@@ -6638,6 +6710,11 @@ final class WasmRuntimeBuilder {
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END);
 
+		if (atoms) {
+			w.write(Instruction.END);
+			return body.toByteArray();
+		}
+
 		// Check closure struct -> print its name tag: _fun_name writes
 		// "#<function NAME>" for a funcId the table has a row for and "#<lambda>" for
 		// one it has not -- the interpreter's LispLambda.print() answer. Both escape
@@ -6699,13 +6776,14 @@ final class WasmRuntimeBuilder {
 	}
 
 	/**
-	 * Builds the princ_val helper function body. Same as print_val but strips quotes from
-	 * strings and uses FUNC_PRINC_VAL for recursive cons printing.
+	 * Builds the princ_val helper function body. Same as print_val, {@code atoms}
+	 * included, but strips quotes from strings and uses FUNC_PRINC_VAL for recursive cons
+	 * printing.
 	 */
 	static byte[] buildPrincValBody(WasmLispCompiler.StringTable st, boolean simd, int futureTypeIndex,
 			int p1StreamTypeIndex, int instanceTypeIndex, WasmInstanceLayouts.Format layoutFormat,
 			int renderPathGlobalIndex, int renderDepthGlobalIndex, boolean charvecPossible, boolean identityHash,
-			boolean markerColonNames) {
+			boolean markerColonNames, boolean atoms) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 
@@ -6716,11 +6794,11 @@ final class WasmRuntimeBuilder {
 		// single-float-width flag.
 		w.write(4);
 		w.write(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(2);
 		w.write(Type.I32);
 		w.write(2);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(9);
 		w.write(Type.I32);
 
@@ -6747,12 +6825,12 @@ final class WasmRuntimeBuilder {
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(0);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.IF, 0x40);
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(0);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_PRINT_I32_NO_NL);
@@ -6988,6 +7066,11 @@ final class WasmRuntimeBuilder {
 		w.write(Instruction.END);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END);
+
+		if (atoms) {
+			w.write(Instruction.END);
+			return body.toByteArray();
+		}
 
 		// Check closure struct -> print its name tag: _fun_name writes
 		// "#<function NAME>" for a funcId the table has a row for and "#<lambda>" for
@@ -7331,7 +7414,7 @@ final class WasmRuntimeBuilder {
 	private static void farrayDataLen(WasmWriter w, int slot) {
 		farrayDataRaw(w, slot);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.ARRAY_HT.code());
+		w.writeHeapType(Type.ARRAY_HT);
 		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
 	}
 
@@ -7378,7 +7461,7 @@ final class WasmRuntimeBuilder {
 	private static void emitIntVectorLen(WasmWriter w, int slot) {
 		getLocal(w, slot);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.ARRAY_HT.code());
+		w.writeHeapType(Type.ARRAY_HT);
 		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
 	}
 
@@ -7514,7 +7597,7 @@ final class WasmRuntimeBuilder {
 		setLocal(w, lenSlot);
 		// dimsSlot = newBuckets = array.new $hash_buckets (null, len)
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		getLocal(w, lenSlot);
 		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_NEW);
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
@@ -7586,9 +7669,9 @@ final class WasmRuntimeBuilder {
 		// param0 = cell(cons(dims, cons(cons(null, cons(null, i31 0)), newBuckets)))
 		farrayDims(w, dataSlot);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.I32_CONST);
 		w.writeSignedLeb128(0);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
@@ -7613,7 +7696,7 @@ final class WasmRuntimeBuilder {
 		setLocal(w, lenSlot);
 		// dimsSlot = newBuckets = array.new $hash_buckets (null, len)
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		getLocal(w, lenSlot);
 		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_NEW);
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
@@ -7651,9 +7734,9 @@ final class WasmRuntimeBuilder {
 		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_NEW);
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.I32_CONST);
 		w.writeSignedLeb128(0);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
@@ -7722,7 +7805,7 @@ final class WasmRuntimeBuilder {
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
 		w.writeUnsignedLeb128(0);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.IF, 0x7F); // (result i32)
 		innerConsGet(w, dataSlot, 0);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
@@ -7731,7 +7814,7 @@ final class WasmRuntimeBuilder {
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
 		w.writeUnsignedLeb128(0);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		w.write(Instruction.ELSE);
 		// no fill pointer: the total element count is the product of the dims (a
@@ -7756,7 +7839,7 @@ final class WasmRuntimeBuilder {
 		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET);
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		w.write(Instruction.I32_MUL);
 		setLocal(w, strideSlot);
@@ -7799,7 +7882,7 @@ final class WasmRuntimeBuilder {
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
 		w.writeUnsignedLeb128(1);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		w.write(Instruction.I32_ADD);
 		setLocal(w, baseSlot);
@@ -7974,7 +8057,7 @@ final class WasmRuntimeBuilder {
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		w.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		pushArrayElement(w, dataSlot, baseSlot, idxSlot);
 		w.write(Instruction.ELSE);
 		getLocal(w, 0);
@@ -8140,7 +8223,7 @@ final class WasmRuntimeBuilder {
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
 		w.writeUnsignedLeb128(0);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.IF, 0x7F); // (result i32)
 		cellHeader(w);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
@@ -8149,7 +8232,7 @@ final class WasmRuntimeBuilder {
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
 		w.writeUnsignedLeb128(0);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		w.write(Instruction.ELSE);
 		w.write(Instruction.I32_CONST);
@@ -8179,7 +8262,7 @@ final class WasmRuntimeBuilder {
 		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET);
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		w.write(Instruction.I32_MUL);
 		setLocal(w, strideSlot);

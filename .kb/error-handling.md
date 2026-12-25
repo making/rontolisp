@@ -305,6 +305,17 @@ is IMPOSSIBILITY-based.
   2026-12-03; `LispMacroExpanderTest#conditionNarrowingCollectsLiteralTagsAndDeclinesTheRenderer`).
   Name forgery from computed strings can reach a pruned arm -- the failure is fallback report text,
   never a lost signal.
+- **A condition signalled again names no class**: `(error c)` is a computed datum, one of which keeps
+  every condition class and the whole `format` renderer. The run time's Lisp writes `(error (the
+  rontolisp::%condition c))` where the datum can only be a condition it holds (`heldCondition`): the
+  condition arm is the whole signal, and the scan reads the form alone. A program's own `(error c)`
+  still bails. `--optimize=closed`, raw / gzip -9 (2026-12-25): the failure a handler left on its
+  exchange (`%java-http-failed`, `%java-http-held`), hello-mvcfn-spring 600,995 / 385,991 ->
+  585,774 / 378,664, rest-controller 1,376,598 / 812,659 -> 1,361,202 / 804,080, spring-boot-webmvc
+  3,014,594 / 1,833,014 -> 3,000,975 / 1,824,799; a fetch that failed (`%fetch-fields`,
+  `%fetch-run`), a Lisp component of four of them 91,136 / 48,219 -> 62,314 / 31,652,
+  `examples/java/http/Client.java` as one 188,890 / 97,101 -> 172,340 / 88,339. Pin:
+  `LispMacroExpanderTest#conditionNarrowingCollectsLiteralTagsAndDeclinesTheRenderer`.
 - **Restart mode narrows like any other program**: what it adds is seen by the scan or always in
   the set. `(car 5)` under a printing handler-bind, wasm-GC: 113,391 -> 26,365 B (JVM 106,911 ->
   38,728 B).
@@ -418,6 +429,34 @@ clause takes whatever arrives, so a landing asks nothing, `hasLandingPad` is off
 Proxy-Wasm SDK default handler: 8,420 -> 300 B raw on `http_body`. Bare `handler-case` with
 `(error () 0)`: 2,701 -> 453. Pin:
 `WasmLispCompilerIntegrationTest#aReactorNothingReadsAReportOfStillCatchesEveryClassItCan`.
+
+## A program that signals its raw failures itself
+A program that defines `rontolisp::%raw-failure (datum)`, `%raw-index-failure (index length)` and
+`%raw-division-failure ()` (`LispNames.RAW_FAILURE_INTERNAL`) is one of a language whose run time
+reports a failure by an exception of its own: the Java front end's, in a wasm module of Java alone
+([java-frontend.md](java-frontend.md), "Exceptions"). In EH mode every wasm landing calls them --
+`_type_err`, `_type_err_of`, `_subseq_bad`, a value that names no function, `_div_zero` -- and so do
+the generated failures (`%struct-miss`, `%struct-type-error`, `%no-applicable-method`, an unbound
+slot). No site writes the operator register, no condition of `SIGNALLED_RAW_FAILURES` is built
+unless the program spells it, so its report arm goes and a type test of it is false where it is
+compiled (`ClosRegistry.isUnconstructed`), and with no `print-object` method the printers end behind
+the strings (`atoms`) -- but `prin1`'s where the program can hold a `rontolisp:wit-error`, whose
+report spells its payload (a component's `java.net.http` failure says `(:DNS-ERROR :RCODE ..)`). The
+interpreter and the JVM signal their conditions as ever. Pins:
+`LispMacroExpanderTest#conditionNarrowingMarksProgramErrorConstructibleOnlyBehindALandingPad`,
+`WasmLispCompilerTest#aHandlerBindHandlerThatPrintsItsConditionCarriesOnlyTheReportsItCanReach`,
+`WasmLispCompilerIntegrationTest#aConditionCarryingRenderedTextReportsItOnce`, java-spec
+`the-run-time-raises-the-language-s-exceptions`.
+
+**What the three functions reach is reached from everywhere**, so they end in `%error` over a
+finished text and print through no route. Measured on hello-mvcfn-spring's Worker (585,560 B raw):
+- Through `(error "~A" text)` and `%decimal-piece`'s `print-object` route they reached the
+  dispatchers: 2,949 of 3,492 functions were one component of the call graph, in which
+  `WasmOutliner` cuts nothing (a window may call no function of its own component): 575 outlined
+  functions for 1,010, 630,429 B.
+- `StartupFold` has to know that a form never returns. With `%error` unknown to it every raise
+  went on, the walk of the start-up gave up after 10^7 joins and the module was compiled without
+  its image: 1,142,570 B (`-Drontolisp.startup-image.debug=true` says so).
 
 ## Signal messages are lazy on wasm-GC
 **Invariant: on the wasm-GC backends a signal's message string is rendered only where a condition
@@ -837,7 +876,8 @@ the lite expansion, as does an `assert` with no places.
   `(block ... (return-from ...))` so multiple values survive; `settleTail` in restart mode keeps
   the `ccase` form and settles its clause bodies (`settleCase`), and `settleMvTail` /
   `settleFunctionBody` / `injectMvSpillGlobal` carry `restartMode` -- otherwise the
-  multiple-value pass expanded the lite form and lost the restart.
+  multiple-value pass expanded the lite form and lost the restart. A consumer
+  (`lowerMvProducer`) does not know the mode and keeps the form always (ANSI `ccase.31`).
 - `check-type`: the existing `simple-type-error` error call sits inside the restart-case
   primary; the place is re-read each attempt.
 - `assert`: the stored value is written to EVERY place; no `continue` restart (SBCL prompts
@@ -1215,10 +1255,11 @@ and computes elsewhere.
 
 - **JVM**: `_ash` throws a plain `RuntimeException` (`JvmNumericRuntimeBuilder.AshTooLargeRefs`), taken
   by the pad as a `simple-error`. Fused trees bail to `_ash` (`_fxAsh` refuses a count past int range).
-- **wasm-GC**: `_big_ash` saturates a limb-tier count to +-2^32 by its sign, answers 0 for a zero value,
+- **wasm-GC**: `_big_ash` reads a count past an i31 as its sign times 2^30, answers 0 for a zero value,
   and at the guard throws the message-only payload after clearing the operator register. Gate: EH mode
-  with `ash` reachable. **Trap**: the saturation is arithmetic, `(sign | 1) << 32`, because an `if` over
-  two `i64.const +-2^62` made `WasmLispCompilerTest`'s
+  with `ash` reachable, spelled or as a byte operation with a computed specifier becomes it
+  ([integer-bitwise-fast-paths.md](integer-bitwise-fast-paths.md)). **Trap**: the saturation is arithmetic,
+  `(sign | 1) << 30`, because an `if` over two constants made `WasmLispCompilerTest`'s
   `theSizeLevelShrinksTheModuleAndTheDefaultLevelIsTheBareFlag` program larger at `--optimize=size` than
   at the default level.
 
@@ -1254,6 +1295,8 @@ type T` with the type the operator requires, as a catchable `type-error` answeri
 | `(char 5 0)`, `(schar 'foo 0)`, `(char (vector #\a) 0)` | `CHAR:` / `SCHAR: ... STRING` |
 | `(setf (char s nil) c)`, `(setf (schar 5 0) c)` | `(SETF CHAR): ... INTEGER` / `(SETF SCHAR): ... STRING` |
 | `(setf (char s 0) 5)`, `(setf (aref s 0) 5)` (`s` a string) | `(SETF CHAR):` / `(SETF AREF): ... CHARACTER` |
+| `(fill s 5)`, `(replace s '(5))`, `(setf (subseq s 0) '(5))` (`s` a string) | `FILL:` / `REPLACE: ... CHARACTER` ([sequence-op-runtimes.md](sequence-op-runtimes.md)) |
+| `(logbitp -1 5)` | `LOGBITP: ... UNSIGNED-BYTE` |
 | `(row-major-aref v nil)`, `(setf (row-major-aref v nil) 0)` | `ROW-MAJOR-AREF:` / `(SETF ROW-MAJOR-AREF): ... INTEGER` |
 | `(point-x 42)`, `(setf (point-x 42) 0)`, `(copy-point 42)` (a `defstruct`'s) | `POINT-X:` / `(SETF POINT-X):` / `COPY-POINT: ... POINT` -- generated code, not this table: [defstruct.md](defstruct.md) |
 | `(copy-list 5)` | `COPY-LIST: ... LIST` |
@@ -1409,8 +1452,8 @@ type T` with the type the operator requires, as a catchable `type-error` answeri
 - **String stores and `row-major-aref`**: `%schar-set` checks string, subscript, VALUE (`CHARACTER`),
   then bounds (`(%check-character c 'op)`; interpreter `storeStringChar`). wasm places the
   `CHARACTER` text by `WasmOperandTypes.characterChecked`: the program holds `%schar-set-runtime`,
-  which every string store calls, or an operator that converts to a string, whose unnamed check is
-  the same ([seq-conversion-runtime.md](seq-conversion-runtime.md)). `row-major-aref` / `%row-major-aset` check
+  which every string store calls, or `fill` or `replace`, or an operator that converts to a string, whose
+  unnamed check is the same ([seq-conversion-runtime.md](seq-conversion-runtime.md)). `row-major-aref` / `%row-major-aset` check
   their subscript as `aref` does (`compileSubscript`).
 - **Interpreter**: built-ins throw `OperandTypeException` with the kind; the seam names them.
   `#'first`/`#'rest` of nil and `#'second` past the end answer nil, as the calls do.
@@ -2066,8 +2109,9 @@ from a call form and from a first-class call alike, behind the call's evaluated 
   is `kw` and whose operator has a row starts with `(%check-keywords-<row> kw "NAME")`
   (`BuiltinFunctionWrappers.withKeywordTailChecks`): one checker per distinct row
   (`BuiltinKeywords.checkerRuntimeWrapper`, ~14), comparing each indicator with `eq` IN CODE and
-  handing an unknown or valueless pair to the shared `%check-keyword-pair` (`pairRuntimeWrapper`), which
-  applies the suppression and builds the text. The interpreter defines the checkers in Java
+  handing every pair to the shared `%check-keyword-pair` (`pairRuntimeWrapper`), which applies the
+  suppression and builds the text (sorting the known pairs out in the checkers: +41 B of P1 for
+  `#'member`, +248 B for hello-clack, 2026-12-25). The interpreter defines the checkers in Java
   (`Environment`), and `lambdaFor` hands it the checked form. `write-to-string`'s keyed helper checks
   its own tail.
   Pinned by ci-spec `builtin-function-values-check-their-keyword-tails` and the three
@@ -2104,6 +2148,22 @@ from a call form and from a first-class call alike, behind the call's evaluated 
   one where every wrapper is reached (`eval`, `read-from-string`: calc, the httpbin/clack family,
   llm) gains the two rows' checks as their wrappers are present -- calc JVM 436,585 -> 437,547, wasm
   unchanged (no array or hash wrapper there).
+- **`load`, `open` and `close` are judged there as well.**
+  - `open`'s options are a keyword tail unless the call is the positional extension
+    (`OpenModes.isPositional`: a direction right after the path). It is the one operator whose direct
+    call reads a computed indicator when it runs, compiled too ([read-load-streams.md](read-load-streams.md)).
+  - `close` reads no keyword, and no lowering is handed one (`IgnoredArgument.TAKES_READ_PAIRS_ONLY`).
+    Its function value and the default method behind a program's methods on it judge the tail in place
+    (`ShadowedBuiltins.READ_NO_KEYWORD`). Trap: that method applying `#'close` instead makes the wrapper
+    a function named `CLOSE`, whose own `(close s)` then calls itself on the JVM.
+  - The passes that turn a `close` into another call take the pairs off first
+    (`IgnoredArgument.dropCloseKeywords`: Gray streams, sockets) -- not where the program has methods on
+    `close`, which read them.
+- **`make-package` and `make-pathname` have no row: they report as the `&key` functions they are
+  compiled as** (`Unknown keyword argument: :JUNK`), interpreted alike. `make-pathname` is spliced with
+  its check only where some call does not show every keyword to be the operator's
+  (`LispPreludeLibrary.mayMisspellPathnameKeywords`), so a name the program makes at run time reaches
+  the form that takes any keyword.
 - **The expander RETURNS the signal instead of throwing.** `programErrorForm(call, text)` is
   `(%program-error "text")` with the call's position (also the arity checks and
   `LambdaLists.unknownKeyCheck`). Interpreter: `evalConsRareOperator` throws `LispEvalException.ofClass`.
@@ -2253,6 +2313,9 @@ VALUE compiled. Pinned by ci-spec `wrong-arity-funcall-signals-program-error` an
     the message names `Function` (`Function expects 1 argument, got 2`), as its function value's does.
   - A name the program defines itself keeps its own call path (`ctx.userDefunNames`; a `LispLambda`
     global in the interpreter), except a NATIVE built-in's library defun (below).
+  - A built-in macro's or special form's call is judged there too (`macro/MacroCallShapes`, [eval-runtime.md](eval-runtime.md),
+    "Argument counts"), its arguments unevaluated: `(push 1)` was an index error of the compiler. A form an earlier pass
+    walks (`(when)`, `(let)`, `(push 1 2)`) still fails the compile with that pass's text.
 - **A DIRECT call of a program's own function**. **Invariant: `(f args...)` with `f` a compiled defun,
   or `((lambda ...) args...)`, with a count the lambda list rules out evaluates its arguments and then
   signals the interpreter's `program-error` at run time on all four backends** (`Function expects 2
@@ -2311,10 +2374,8 @@ VALUE compiled. Pinned by ci-spec `wrong-arity-funcall-signals-program-error` an
   wasm twin.
   - A row is the counts the INTERPRETER's implementation takes, not the standard lambda list: a wider
     shape would hand a lowering a count it cannot take. Keywords count as unbounded; a PAIRED row
-    (`tls-connect`, `tls-upgrade`: 2 or 4; `close`: 1 or 3, `:abort v`) is the one shape a lambda list
-    cannot spell. `wrongCountSignal` rejects a 3-argument `close` whose second argument is not the literal
-    `:abort` -- a COMPUTED keyword too, which the interpreter would accept when it evaluates to `:abort`.
-    Pinned by `MethodedBuiltinTailFixture.CLOSE_PROGRAM`. A range reports `at least` / `at most`.
+    (`tls-connect`, `tls-upgrade`: 2 or 4) is the one shape a lambda list cannot spell. A range reports
+    `at least` / `at most`.
   - A library defun implementing a native built-in (`BuiltinCallArity.builtinShapedDefuns`, read before
     `LambdaLists.desugarProgram`) lets the check through `Ctx.builtinShapedDefuns`, so its `&optional`
     surplus is the built-in's report; `arityOperator` names native rows too.

@@ -60,7 +60,10 @@ A JDK prints `false false true`.
 **A type argument is not checked where the program runs.** The language checks a value read
 through a type argument where it is used; rontolisp trusts the type. A value of another
 class gets there only through a raw type or a cast a compiler warns of as unchecked, and it
-is then used as it is, where the language throws `ClassCastException`. In a module
+is then used as it is, where the language throws `ClassCastException`. An operation the value
+cannot serve, as `length()` of an `Integer`, does throw one; a value read as another primitive
+or called as a lambda may be a `NullPointerException` instead, and may stop a `.wasm` module
+with a trap. In a module
 [whose start-up ran where the program was compiled](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)
 a method given such a value may stop with an error instead. A cast to a type variable tests
 its bound, a cast to a parameterized type its class. A method taking a narrower type than the
@@ -102,7 +105,9 @@ another class anything but a `final` field holding a value nothing can change. E
 class is initialized before `main`: nothing it does can be told from an initialization at
 first use. An interface of a library on the source path is not initialized with a class
 implementing it where nothing the program reaches reads a static field or calls a static
-method of that interface: its initializers do not run.
+method of that interface: its initializers do not run. In the code of such a library `new`
+initializes the class after the constructor's arguments are evaluated, where a JDK does so
+before them.
 
 ```java
 class Config {
@@ -199,7 +204,8 @@ a mismatched `String.format` an `IllegalFormatException`. The messages are a JDK
 two. A `NullPointerException` the run time raises has none, where a JDK's describes the
 expression that was `null` by names that depend on how the class was compiled. A
 `ClassCastException`'s message names the two classes and leaves out what a JDK adds of
-their modules and class loaders. A stack overflow is no `StackOverflowError` a program can catch.
+their modules and class loaders; that of a value an unchecked type argument let through
+(above) has none. A stack overflow is no `StackOverflowError` a program can catch.
 
 **An uncaught exception is reported without a stack trace.** Standard error gets what a JDK
 writes but the frames: `Exception in thread "main"` and the exception's `toString()`, then
@@ -327,6 +333,14 @@ for a `remove()` before `next()` where a JDK's throws `ConcurrentModificationExc
 The class of a part is `java.util.AbstractList$SubList`, where a JDK's part of an
 `ArrayList` is `java.util.ArrayList$SubList`. A part of a `CopyOnWriteArrayList` compares
 the array it was made over, as a JDK's does, and its iterator walks the array there was.
+
+**A function that changes the collection it is given to is not always refused where a JDK
+refuses it.** `forEach` and `replaceAll` of a `HashMap` or `LinkedHashMap` throw
+`ConcurrentModificationException` at the next entry, a JDK's after the last. `compute`,
+`computeIfAbsent`, `computeIfPresent` and `merge` of a `Hashtable` and the iterators of an
+`IdentityHashMap` do not notice such a change. `addAll` of a `ConcurrentLinkedQueue`, a
+`ConcurrentLinkedDeque` or a linked blocking queue adds the elements before a `null` it
+refuses, where a JDK's adds none.
 
 **The functions of `Math` are those of `StrictMath`**, so a result is the same on every
 backend and processor. A JDK's `Math.sin`, `Math.exp` and the like may differ from it in

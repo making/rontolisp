@@ -114,6 +114,9 @@ class EvalReferencesTest {
 			.doesNotContain("MAKE-PATHNAME");
 		program = LispReader.readAllFromString("(print (eval '(+ 1 2)))");
 		assertThat(EvalReferences.process(program, UserMacroRows.NONE, library)).isSameAs(program);
+		// load costs a program that calls it no more than the function value.
+		assertThat(references("(eval (read))")).doesNotContain(LispNames.LOAD);
+		assertThat(references("(defun f (x) (load x))")).contains(LispNames.LOAD);
 	}
 
 	@Test
@@ -302,6 +305,9 @@ class EvalReferencesTest {
 		assertThat(definitions("(eval '(dolist (x '(1)) x))")).contains("%EVAL-ROW-DOLIST")
 			.doesNotContain("%EVAL-ROW-BLOCK", "%EVAL-CATCH");
 		assertThat(definitions("(eval '(dolist (x '(1)) (return x)))")).contains("%EVAL-ROW-RETURN", "%EVAL-CATCH");
+		assertThat(definitions("(eval '(defun f (x) x))")).isEmpty();
+		assertThat(definitions("(eval '(defun f (x) (return-from f x)))")).contains(LispNames.EVAL_DEFUN_LAMBDA,
+				"%EVAL-ROW-BLOCK");
 	}
 
 	@Test
@@ -326,12 +332,76 @@ class EvalReferencesTest {
 			assertThat(definitions(built)).as(built).doesNotContain(LispNames.EVAL_SPECIAL_LET);
 		}
 		assertThat(definitions("(%begin-system) (f `(let ((*x* ,v)) (f))) (%end-system) (eval '(car x))")).isEmpty();
+		// So does every other form that binds, and a declaration in the data.
+		for (String binding : List.of("(destructuring-bind (a (*x* &key b)) l (f))", "(loop for (a *x*) in l do (f))",
+				"(loop with a = 1 and *x* = 2 do (f))", "(loop for a in l collect a into *x* finally (f))",
+				"(loop for a being the hash-keys of h using (hash-value *x*) do (f))",
+				"(do-external-symbols (*x* p) (f))", "(macrolet ((m (*x*) (f))) (m 1))", "(defmacro m (*x*) (f))",
+				"(restart-case (g) (r (*x*) (f)))", "(let ((x 1)) (declare (special x)) (f))",
+				"(let ((x 1)) (locally (declare (special x)) x))")) {
+			assertThat(definitions("(eval '" + binding + ")")).as(binding)
+				.contains(LispNames.EVAL_SPECIAL_LET)
+				.doesNotContain(LispNames.EVAL_SPECIAL_LAMBDA);
+		}
+		for (String binding : List.of("(destructuring-bind (a) l *x*)", "(loop for a in *x* do (f a))",
+				"(macrolet ((m (a) *x*)) (m 1))", "(restart-case *x* (r (a) *x*))")) {
+			assertThat(definitions("(eval '" + binding + ")")).as(binding).doesNotContain(LispNames.EVAL_SPECIAL_LET);
+		}
+		assertThat(definitions("(declaim (special z)) (eval '(let ((z 1)) (f)))")).contains(LispNames.EVAL_SPECIAL_LET);
+		assertThat(definitions("(defun g () (declare (special z)) z) (eval '(let ((z 1)) (g)))"))
+			.doesNotContain(LispNames.EVAL_SPECIAL_LET);
+	}
+
+	@Test
+	void aLambdaAsksWhetherAParameterIsSpecialOnlyWhenOneCanBe() {
+		for (String function : List.of("((lambda (*x*) (f)) 1)", "(defun g (a *x*) (f))",
+				"(flet ((g (*x*) (f))) (g 1))", "(labels ((g (*x*) (f))) (g 1))",
+				"(handler-case (g) (error (*x*) (f)))", "((lambda (x) (declare (special x)) (f)) 1)",
+				"(let ((x 1)) (lambda () (declare (special x)) (f x)))")) {
+			assertThat(definitions("(eval '" + function + ")")).as(function)
+				.contains(LispNames.EVAL_SPECIAL_LAMBDA, LispNames.EVAL_SPECIAL_LET);
+		}
+		assertThat(definitions("(eval `(lambda (,(car '(y *x*))) (f)))")).contains(LispNames.EVAL_SPECIAL_LAMBDA);
+		for (String function : List.of("((lambda (x) *x*) 1)", "(defun g (x) (let ((y *x*)) (f y)))",
+				"(handler-case *x* (error (c) c))")) {
+			assertThat(definitions("(eval '" + function + ")")).as(function)
+				.doesNotContain(LispNames.EVAL_SPECIAL_LAMBDA, LispNames.EVAL_SPECIAL_LET);
+		}
+		assertThat(definitions("(eval `(lambda (x ,@l) (f 'x)))")).doesNotContain(LispNames.EVAL_SPECIAL_LAMBDA);
+	}
+
+	@Test
+	void theArgumentsOfAFormAreCountedOnlyWhereOneCanHaveAWrongCount() {
+		for (String form : List.of("(push 1)", "(f (pop))", "(setq x)", "(let)", "(push 1 2)",
+				"(setf (car x) 1 5 2)")) {
+			assertThat(definitions("(eval '" + form + ")")).as(form).contains(LispNames.EVAL_MALFORMED);
+		}
+		assertThat(definitions("(eval (list 'push x))")).contains(LispNames.EVAL_MALFORMED);
+		for (String form : List.of("(push 1 x)", "(setf (car x) 1 (setf f) 2)", "(function (setf f))",
+				"(let () (pop x))", "(cond (x (incf y 2)))")) {
+			assertThat(definitions("(eval '" + form + ")")).as(form).doesNotContain(LispNames.EVAL_MALFORMED);
+		}
+		assertThat(definitions("(eval (list 'push x 'y))")).doesNotContain(LispNames.EVAL_MALFORMED);
+	}
+
+	@Test
+	void aStoreIsReorderedOnlyWhereItsValueCanChangeAPlacesArguments() {
+		for (String program : List.of("(eval '(setf (car (f)) (g)))", "(eval '(let () (setf x 1 (aref v i) (incf i))))",
+				"(eval '(setf (car (f)) x))", "(eval (list 'setf place 1))",
+				"(eval (read-from-string \"(setf (car (f)) (g))\"))")) {
+			assertThat(definitions(program)).as(program).contains(LispNames.EVAL_ORDERED_STORE);
+		}
+		assertThat(
+				definitions("(eval '(setf x (f) (car (f)) 1 (car (cdr x)) y (aref v i) (+ i 1) (aref '#(1) 0) (f)))"))
+			.doesNotContain(LispNames.EVAL_ORDERED_STORE);
 	}
 
 	@Test
 	void aFormReadAtRunTimeCanReachTheWholeTable() {
 		assertThat(definitions("(eval (read))")).contains(LispNames.EVAL_EXPANSION, LispNames.EVAL_PLACE_EXPANSION,
-				LispNames.EVAL_SPECIAL_LET, LispNames.EVAL_ROW_FLET, "%EVAL-ROW-HANDLER-CASE");
+				LispNames.EVAL_SPECIAL_LET, LispNames.EVAL_SPECIAL_LAMBDA, LispNames.EVAL_DEFUN_LAMBDA,
+				LispNames.EVAL_MALFORMED, LispNames.EVAL_ORDERED_STORE, LispNames.EVAL_ROW_FLET,
+				"%EVAL-ROW-HANDLER-CASE");
 		assertThat(definitions("(eval (read-preserving-whitespace s))")).contains("%EVAL-ROW-HANDLER-CASE");
 		assertThat(definitions("(eval (read-delimited-list c s))")).contains("%EVAL-ROW-HANDLER-CASE");
 		assertThat(definitions("(coerce (read) 'list)")).isEmpty();

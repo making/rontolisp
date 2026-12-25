@@ -40,7 +40,12 @@ no-op.
     `SpecialDeclarations.notinlineMark`, beside the names declared special. Identity does not do
     there: `rewriteLocalCalls` and the `symbol-macrolet` substitution rebuild the call.
   - So an expansion that moves a body keeps the declaration (`SpecialDeclarations.hoisted`).
-  - Not covered: a `locally` at top level, a global `declaim`, a local function of the name.
+  - At top level a `locally` is spliced, its forms being top-level forms: each keeps, by identity, the
+    declarations around it that name a function `notinline` (`SplicedForms`), and the pass marks its calls. The
+    interpreter runs the members in a scope holding the marks (`topLevelScope`), those of a `macrolet` and a
+    `symbol-macrolet` too; a declared special stays out of it, no lexical binding being around (`atTopLevel`).
+  - Not covered: a global `declaim`, a local function of the name, and one literal expansion (`'(f 0)`) a
+    `notinline` body shares with an ordinary one: the marks are by identity.
 - **A function `compile` made runs no compiler macro** (CLHS 3.2.2.2; ANSI `define-compiler-macro.1`,
   `.2`, `.7`): the interpreter's `compile` runs the walk over the lambda and marks the calls left
   (`LispEvaluator.expandedDefinition`). A lambda whose expansion signals stays as written, and its

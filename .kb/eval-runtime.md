@@ -189,7 +189,9 @@ function, nil once unbound), for every writer: a run-time `(setf macro-function)
 - **A place that is a macro call** (`%eval-macro-place (place value env)`, CLHS 5.1.2.7): `_store` asks for its expansion
   between the place rows and the `(setf name)` functions, a local macro first; the rows that read and store a place
   (`incf`, `rotatef` ...) are handed it expanded (`%eval-expand-places`), so its subforms evaluate once. Carried where data
-  spells a storing operator and the program has a macro a form can name. Before, `(eval '(setf (m x) 1))` assigned nothing.
+  spells a storing operator and the program has a macro a form can name, or stores in a `(the type place)`, whose row
+  answers the place (`EvalMacroRows.storesInDeclaredPlace`: `the` alone grew `hello-ningle`, whose systems spell it, by
+  765 B). Before, `(eval '(setf (m x) 1))` assigned nothing.
 - **Cost**: a program that uses none of it is byte-identical (59 programs that evaluate forms, JVM and wasm). One whose
   forms are read at run time carries the rows and the writers: 939,948 -> 948,358 B wasm (+0.9%; gzip -9 255,461 ->
   257,774), JVM +1.2%.
@@ -243,8 +245,12 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
   (no bounce or signature to know about) and evaluates the answer in the form's environment. A form re-expands every
   time it runs. `%eval-place-NAME (args value)` is the same for `_store`, reached where no place arm matched, and
   `dotimes` is a row: its arm is gone from both backends.
-- **Each subform of a stored place runs once, but the value first**: `_store` is handed a value, so in `(setf (car (f)) (g))`
-  `g` runs before `f` (SBCL: after). A place's `default` runs for its effect (`%eval-past-default`).
+- **The subforms of a stored place run once each, ahead of the value** (CLHS 5.1.1.1). `_store` is handed a value, so
+  where the order can show `_eval`'s `setf` evaluates what `%eval-ordered-store (form env)` answers instead, the arguments
+  bound around each store (`%eval-with-places`); `psetf` binds each value behind the arguments of its place. Carried where
+  the data holds such a store (`EvalMacroRows.storesOutOfOrder`), a `setf` apart from what it stores or text naming one,
+  and for a form read at run time. Left: a symbol macro's place still runs after the value (`_store` expands it). A
+  place's `default` runs for its effect (`%eval-past-default`).
 - **A row expands to closures, not to arms.** `(block b . body)` is `(%eval-catch tag (lambda () . body))`, so what
   an arm cannot do in bytecode is an ordinary Lisp helper over the compiled operator: `%eval-handler-case`,
   `%eval-unwind-protect`, `%eval-values-of`. Temporaries are fixed names (`%eval-cursor`): an inner one shadows the
@@ -252,7 +258,9 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
 - **A row reads the lexical environment.** An `env` entry is an ordinary `(name . value)` cons. `(block name)` and
   `(tagbody tags)` are bound to `%eval-exit`, and `return-from`/`go` walk `env` for the innermost that serves them:
   their identity is the catch tag, so a nested closure still finds its block. `flet`/`labels` bind the alist
-  `%eval-functions`, which the operator path and `#'name` look a name up in first (only where a row exists).
+  `%eval-functions`, which the operator path and `#'name` look a name up in first (only where a row exists). `_eval`'s
+  `defun` takes its lambda expression from `%eval-defun-lambda`, which makes the function's block, where the data spells
+  `defun` and `return-from`.
 - **Package directives** (`EvalMacroRows.DIRECTIVES`: `defpackage`, `in-package`) are rows only for a program whose
   data spells them, never for a form read at run time (`readForms`): their rows reach the package table. A carried
   row replaces the directive's nil arm on both backends (`EvalHooks.directiveRows`, `JvmEvalRuntimeBuilder.carries`).
@@ -265,20 +273,29 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
   roots the table when `eval`, `compile` or `coerce` is live, so a library's dead `eval` does not keep it.
 - **`formatter`** is a row over the compiled helper `%eval-formatter`: `_eval`'s `lambda` takes no lambda-list
   keyword, so the `&rest` function cannot be built in `_eval`. ci-spec `eval-of-a-formatter`.
-- **Specials.** An eval'd `defvar`/`defparameter`/`defconstant` goes through `boundp` and `set`, which answer a
-  compiled special without a value, where `%global-access` throws. A name is special if it is in `%eval-specials%`
-  (the run-time `defvar`s) or `%eval-compiled-special-p` (a name test the compilers generate over the final
-  `specialVars`, `LispMacroExpander.compiledSpecialRuntime`). `_eval`'s `let` asks `%eval-special-let` first, which
-  rewrites a let binding a special into `%eval-progv` over a closure; a compiled `progv` binds a name in no arm in the
-  mirror. Before, `_eval` bound every name lexically, so `(eval '(let ((*x* 2)) (f)))` left `f` reading 1. The hook exists only
-  where a `let` can bind one: a `defvar` or `declaim` row, or data binding an earmuffed name or one the code declares
-  special. "Binding" is every quoted form whose row binds through `let` (`EvalReferences.Scan.dataBinding`: `let`/`let*`,
-  `do`/`do*`, `prog`/`prog*`, `multiple-value-bind`, the `with-*` string/file/stream macros, `dolist`, `dotimes`);
-  `let` alone missed `(with-input-from-string (*standard-input* ...))`, which then bound the variable lexically. A
-  form built of its pieces binds the names at their places, `(list 'let (list (list '*x* v)) '(f))` as a backquote reads
-  (`Scan.builtBinding`), and any name the program's data spells where one is computed or the operator stands elsewhere
-  (`(append '(let) ...)`); a spliced system's does not count. The hook is 5.8 KB of wasm, and a `deftest` macro's
-  `(let ((r ,form)) (push r *results*))` binds no special.
+- **Specials** (agrees with SBCL 2.2.9 on every binding form, 2026-12-25; ci-spec
+  `eval-binds-specials-by-name-and-answers-its-own-values`). An eval'd `defvar`/`defparameter`/`defconstant` goes through
+  `boundp` and `set`, which answer a compiled special without a value, where `%global-access` throws. A name is special in
+  an eval'd form if it is in `%eval-specials%` (the run-time `defvar`s), if a declaration of the form says so, or by
+  `%eval-compiled-special-p`, a name test the compilers generate over the final `specialVars` less the names only a local
+  declaration of compiled code names (`SpecialVarCollector.withoutLocallyDeclared`): with those in it, a parameter was
+  dynamic because some other function declared its name (ANSI `macrolet.43`).
+  - `_eval`'s `let` asks `%eval-special-let`, which rewrites one with a special into `%eval-progv` over a closure (a
+    compiled `progv` binds a name in no arm in the mirror) and gives each special name the lexical value `:%eval-special`:
+    `_envLookup` ends at that mark and answers no binding, so the name reads dynamically past an outer lexical binding of it.
+    `_eval`'s `lambda` closes over what `%eval-special-lambda` answers, a `let` of the special parameters around the body,
+    which serves `defun`, local functions and `handler-case` clauses; every other row binds through `let`.
+  - **Trap: the thunk's body is `(cond (t ...))`**, which hides the declarations from the thunk's own `lambda`; with them in
+    sight it asked for the same `let` without end.
+  - A row that wraps its form's body (`while`, `tagbody`, `block`) leaves the declarations inside the wrapper, where no form
+    of a program has one, and `%eval-soft-declarations` looks there. `%eval-scoped-NAME` stands in for the row of `let*`,
+    `locally` and `dolist` where the `let` hook is carried.
+  - The hooks exist only where data can bind a special: a `defvar` or `declaim` row, or a form of the data that binds
+    (`EvalReferences.LET_BINDERS`, `LAMBDA_BINDERS`) an earmuffed name, one the code proclaims or one a `(special ...)` of
+    the data names. A form built of its pieces binds the names at their places, `(list 'let (list (list '*x* v)) '(f))` as a
+    backquote reads (`Scan.builtBinding`), and any name the program's data spells where one is computed or the operator
+    stands elsewhere (`(append '(let) ...)`); a spliced system's does not count. A program that starts to carry them grows
+    by 21 KB of wasm, the dynamic-binding machinery among it; one that reads forms has them.
   `declaim`'s row (`%eval-proclaim-specials`) registers a `special` proclamation's names and answers nil; any other
   specifier is ignored. It replaces the directive's nil arm on both backends like the package directives' rows
   (ANSI `declaim.11`; ci-spec `eval-expands-the-built-in-macros`).
@@ -454,7 +471,8 @@ wrapper's body reaches the prelude (placed after the pruner, `#'format` called a
   `a-gated-built-in-answers-a-name-a-string-spells`.
 - Left out: the `rontolisp:` natives, which refuse the compile on the backends without them; `sleep` (on
   `--component` it switches the whole module to async mode) and `load` (`LibraryDefunPruner` bails on a
-  surviving one, keeping every library definition) unless the program names them; and `--no-gc`, which has
+  surviving one, keeping every library definition) unless the program names them -- for `load` a call in its
+  code is enough, since the pruner has bailed there (`Scan.namesLoad`); and `--no-gc`, which has
   no `_eval`.
 - **Cost of reading forms** (2026-12-24, ci-spec `eval-and-symbol-value-read-the-binding`, wasm raw / gzip -9): 924,571 /
   255,184 -> 1,075,378 / 285,085, of it the argument tails +33.8 KB raw, the condition classes +15.1, the library
@@ -586,8 +604,21 @@ with its text, on both backends** (2026-09-26). Pinned by ci-spec
   5.1.1.1: item first). Cost: a program with `_eval` that spells neither is 139 to 236 B of wasm smaller (21 of
   57, and the two clack Workers: `hello-clack` 533,024 -> 532,795, gzip 229,937 -> 229,895), one spelling `push`
   alone 209,213 -> 210,792 (gzip 51,980 -> 52,415; JVM 387,132 -> 390,257): the row, the place helpers and a
-  dispatch it had none of; a reader of anything +434 B (both rows). Left: `(push 1)`, `(pop)` and `(push 1 2 3)` answer a value
-  on the compile paths, and the interpreter an index error or, for the last, an error no handler sees.
+  dispatch it had none of; a reader of anything +434 B (both rows).
+- **A macro or special form of a wrong count, and a store in no place** (`(push 1)`, `(pop)`, `(let)`, `(push 1 2)`) are
+  the interpreter's `program-error`, no argument evaluated. `macro/MacroCallShapes` is the one table: the interpreter reads
+  it (`wrongCountCall`), so do a compiled call (`BuiltinCallArity.wrongCountSignal`) and the generated dispatch, where
+  each row takes its arguments through `%eval-counted` / `%eval-paired`; `_eval`'s own arms and a store in no place go
+  to `%eval-malformed`. `quote`, `if` and `return` keep dropping a surplus, as on every backend. Carried only where
+  a form of the program's data has a wrong count, one is built with it (`(list 'push x)`), or a form is read at run
+  time (`EvalReferences.Scan.malformed`). Not judged: a form in text a string literal holds, whose names alone are
+  read (`compiler` reads no source).
+  - **Trap: a `%program-error` of a literal string in a library definition is a compile-time warning**
+    (`compiled as a call-time program-error`) in every program carrying it: the text goes through a variable.
+  - Cost of this and of the stores in order ("The built-in macros"), wasm raw / gzip -9 (2026-12-25): the five Workers
+    and spring-di are the same bytes, and so are 245 of 249 artifacts of the ci-spec programs that evaluate forms. One
+    that reads a form of unseen text: 781,802 -> 784,460 / 233,701 -> 234,695 (JVM +8.6 KB of 1.57 MB); a miscounted
+    form in the data +1,414 B, a store whose order shows +2,515, one through a `the` +1,409, a `psetf` of places +769.
 - **`apply` is a catalog wrapper** (`BuiltinFunctionWrappers.applyWrapper`, `(f a &rest r)`), so
   `eval` reaches it through the registry like any name and the report says `APPLY expects at least
   2 arguments`; it also made `#'apply` compile. It refuses a last argument that is no proper list

@@ -1596,8 +1596,8 @@ final class JvmExprCompiler {
 			case LispNames.FILL -> JvmExprCompiler.compileExpr(
 					LispMacroExpander.expandFill(cons, ctx.functions.containsKey(LispNames.FILL_RUNTIME)), ctx,
 					className);
-			case LispNames.SCHAR_SET ->
-				JvmExprCompiler.compileExpr(LispMacroExpander.expandScharSetFunctional(cons), ctx, className);
+			case LispNames.SCHAR_SET -> JvmExprCompiler
+				.compileExpr(LispMacroExpander.expandScharSetFunctional(cons, ctx::assignableByCall), ctx, className);
 			case LispNames.SCHAR_SET_RUNTIME -> {
 				LispCons rewritten = JvmCharCompiler.scharSetRuntimeCall(cons);
 				if (rewritten == null) {
@@ -1957,11 +1957,8 @@ final class JvmExprCompiler {
 				// Several pairs are a setf each, so the store is asked of every one.
 				LispVal pairs = LispMacroExpander.setfPairs(cons);
 				LispCons store = pairs != null ? null : JvmArrayCompiler.nonStringArefStore(cons, ctx);
-				JvmExprCompiler.compileExpr(
-						pairs != null ? pairs
-								: store != null ? store
-										: LispMacroExpander.expandSetf(cons, ctx.structAccessors, ctx.closRegistry),
-						ctx, className);
+				JvmExprCompiler.compileExpr(pairs != null ? pairs : store != null ? store : LispMacroExpander
+					.expandSetf(cons, ctx.structAccessors, ctx.closRegistry, ctx::assignableByCall), ctx, className);
 			}
 			case LispNames.PUSH -> JvmExprCompiler.compileExpr(LispMacroExpander.expandPush(cons), ctx, className);
 			case LispNames.POP -> JvmExprCompiler.compileExpr(LispMacroExpander.expandPop(cons), ctx, className);
@@ -2403,6 +2400,7 @@ final class JvmExprCompiler {
 			case LispNames.OBJ_TAG -> JvmObjCompiler.compileTag(cons, ctx, className);
 			case LispNames.OBJ_P -> JvmObjCompiler.compileP(cons, ctx, className);
 			case LispNames.OBJ_SLOTS -> JvmObjCompiler.compileSlots(cons, ctx, className);
+			case LispNames.OBJ_SLOT_INDEX -> JvmObjCompiler.compileSlotIndex(cons, ctx, className);
 			case LispNames.OBJ_PRINT_FRAME -> JvmObjCompiler.compilePrintFrame(cons, ctx, className);
 			case LispNames.COPY_STRUCTURE -> JvmObjCompiler.compileCopyStructure(cons, ctx, className);
 			case LispNames.FUNCTIONP -> JvmFunctionpCompiler.compile(cons, ctx, className);

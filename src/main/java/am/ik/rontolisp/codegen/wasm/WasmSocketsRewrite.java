@@ -203,12 +203,25 @@ final class WasmSocketsRewrite {
 		// defuns answering the read itself, and an await of a value that is no future
 		// answers its primary alone (.kb/async-await.md, "Multiple values"): read-line's
 		// missing-newline-p was lost. There nothing is promoted.
-		Context top = promotesReads(program) ? ASYNC : PLAIN;
+		boolean promotes = promotesReads(program);
+		Context top = new Context(promotes, promotes, hasMethodsOnClose(program));
 		List<LispVal> out = new java.util.ArrayList<>(program.size());
 		for (LispVal form : program) {
 			out.add(CallSiteWalk.walk(form, top));
 		}
 		return withoutUnreachedPeek(out);
+	}
+
+	private static boolean hasMethodsOnClose(List<LispVal> program) {
+		for (LispVal form : program) {
+			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head
+					&& (LispNames.DEFMETHOD.equals(head.name()) || LispNames.DEFGENERIC.equals(head.name()))
+					&& cons.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol name
+					&& LispNames.CLOSE.equals(name.name())) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	// The provider's peek defuns, which only the peek-char rewrite reaches: a program
@@ -300,13 +313,6 @@ final class WasmSocketsRewrite {
 		return false;
 	}
 
-	private static final Context SYNC = new Context(false, true);
-
-	private static final Context ASYNC = new Context(true, true);
-
-	// Every context of a program whose provider promotes nothing (the runner's).
-	private static final Context PLAIN = new Context(false, false);
-
 	/**
 	 * The rewrite in one context. Mirrors LispAsync.check's context rules: async-defun /
 	 * async-lambda bodies (and the %async-run thunk) are asynchronous, plain defun /
@@ -314,8 +320,13 @@ final class WasmSocketsRewrite {
 	 * {@link CallSiteWalk} keeps the positions that are not calls -- a lexical variable
 	 * named {@code close} or {@code read-line}, a {@code case} key -- which this pass
 	 * would otherwise have read as calls and renamed.
+	 *
+	 * @param async whether the forms run in an asynchronous context
+	 * @param promotes whether an asynchronous context promotes its reads: not where the
+	 * provider's futures are plain defuns (the runner's)
+	 * @param closeOwned whether the program has methods on {@code close}
 	 */
-	private record Context(boolean async, boolean promotes) implements CallSiteWalk.Rewriter {
+	private record Context(boolean async, boolean promotes, boolean closeOwned) implements CallSiteWalk.Rewriter {
 
 		@Override
 		public @org.jspecify.annotations.Nullable LispVal call(LispCons cons, LispSymbol head) {
@@ -332,9 +343,12 @@ final class WasmSocketsRewrite {
 				}
 				return LispCons.rebuiltList(cons, out);
 			}
-			// A read passing the recursive-p it ignores is rewritten without it first,
-			// so the shapes below never meet the extra argument.
-			LispVal withoutIgnored = IgnoredArgument.drop(cons);
+			// A read passing the recursive-p it ignores, or a close passing a keyword,
+			// is rewritten without it first, so the shapes below never meet the extra
+			// argument. A method on close reads its keywords: that call is the
+			// dispatcher's.
+			LispVal withoutIgnored = LispNames.CLOSE.equals(head.name()) && !this.closeOwned
+					? IgnoredArgument.dropCloseKeywords(cons) : IgnoredArgument.drop(cons);
 			if (withoutIgnored != cons) {
 				return CallSiteWalk.walk(withoutIgnored, this);
 			}
@@ -348,11 +362,11 @@ final class WasmSocketsRewrite {
 		}
 
 		private Context asyncBody() {
-			return this.promotes ? ASYNC : PLAIN;
+			return new Context(this.promotes, this.promotes, this.closeOwned);
 		}
 
 		private Context syncBody() {
-			return this.promotes ? SYNC : PLAIN;
+			return new Context(false, this.promotes, this.closeOwned);
 		}
 
 	}
@@ -365,12 +379,6 @@ final class WasmSocketsRewrite {
 	private static @org.jspecify.annotations.Nullable LispVal substitute(String head, List<LispVal> parts,
 			Context context) {
 		boolean asyncContext = context.async();
-		// (close stream :abort expr) normalizes to (close stream) BEFORE the arity
-		// check, so an aborting close on a socket still reaches %io-close.
-		if (LispNames.CLOSE.equals(head) && parts.size() == 4 && parts.get(2) instanceof LispSymbol kw
-				&& LispNames.ABORT_KEYWORD.equals(kw.name())) {
-			parts = List.of(parts.get(0), parts.get(1));
-		}
 		// (write-char c [stream]) and a BOUNDED (write-string s stream :start a :end b)
 		// have no dispatch defun of their own: both already have a shared lowering onto
 		// the plain write-string this pass DOES cover, so lowering them HERE -- before

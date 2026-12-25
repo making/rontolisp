@@ -76,6 +76,31 @@ form assigning the argument variable redirected the write; `(setf (undefined (f 
 (`aSetfFunctionPlaceEvaluatesItsArgumentsBeforeTheValue` in the three backend suites) and
 `LispMacroExpanderTest#aSetfFunctionPlaceBindsItsArgumentsOnlyWhereTheOrderIsObservable`.
 
+## Sibling: an indexed place reads its variables before the value
+
+**`(setf (aref v i) value)`, the `elt` / `char` / `schar` place of a variable, `rotatef` and `shiftf` read
+the array and the subscript before a form after them runs** (CLHS 5.1.1.1; Java's `z[q] = q = 2`, JLS
+15.26.1). The store through a variable is a `stringp` dispatch that names both once the value ran, so
+`expandSetf` binds each ahead of it where `mayAssign` says the value can change it: the value assigns the
+variable in its own text (`AssignedVariables`), or runs code (`!storesNothing`) and the variable is one a
+call reaches -- the backends' `Ctx.assignableByCall` (a special, a global, a captured local); on the
+interpreter, which cannot tell, any. An immutable string's rebuild still goes to the variable while it
+holds what was read (`scharSetThrough`). `rotatef` / `shiftf`: `PlaceTemps` with its variables where a
+subform may store (`readsQuietly`).
+
+- **Trap: a form bound ahead of a dispatch must come after what the dispatch names.** Binding the value
+  alone (2026-12-02 to 2026-12-25) made `(let ((v (vector 0 1 2)) (i 0)) (setf (aref v i) (setq i 2)) v)`
+  `#(0 1 2)` on every backend, SBCL `#(2 1 2)`; 18 to 20 of 37 forms, and 20 of 34 lines of a Java program on
+  the interpreter (a compiled Java array is typed, so its store is `%aset`, in order).
+- Bytes: the 14 CL and 5 Java programs measured, hello-mvcfn-spring's and rest-controller's Workers compile
+  identically: `storesNothing` has to know every operator a front end's index is made of
+  (`%mask-signed-field`), or a loop's `a[++i] = f(x)` binds its array. The interpreter pays nothing for the
+  two more bindings when they are ONE `let` with the value (1.3 s for 3,000,000 stores); as nested `let`s
+  +60 %.
+
+Pinned by `GethashPlaceOrderFixture.EVALUATION_ORDER`'s last eight rows, java-spec
+`a-compound-assignment-evaluates-its-place-once` and `LispMacroExpanderTest`'s string-write case.
+
 ## Sibling: a `gethash` place evaluates key, table, default, then the value
 
 **`(setf (gethash key table [default]) value)` and a `gethash` read evaluate their operands
@@ -132,7 +157,8 @@ operands, `proclaim`'s declaration. `macro/IgnoredArgument` takes the form out o
   `boundsInCallOrder`. A keyword of its own an operator does not read is an `UNREAD_KEYWORDS` entry.
 - The form moves behind the nearest computed argument before it (`prog1`), else in front of the call
   (`progn`), so the literal a lowering folds -- a dimension, a type, `#'<` -- stays where it is. A call
-  whose ignored values are constants stays as written; a quiet variable (`isQuietVariable`) is left out.
+  whose ignored values are constants stays as written -- but for `open` and `close`, whose lowerings
+  take no such pair (`TAKES_READ_PAIRS_ONLY`); a quiet variable (`isQuietVariable`) is left out.
 - **Only a quoted `:element-type`, or `t`, is a type** (`isRuntimeElementType`): `(nth 1 types)`,
   `(unsigned-byte 8)` and a variable named `character` are forms, as on the interpreter and SBCL.
 - **`proclaim` is a function: a walk may skip a `declaim`, never `proclaim`'s argument** (a quoted one

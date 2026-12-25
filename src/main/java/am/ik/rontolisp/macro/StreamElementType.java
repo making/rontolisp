@@ -44,7 +44,7 @@ public record StreamElementType(int octets, boolean signed) {
 	 */
 	public static @Nullable StreamElementType of(LispVal spec) {
 		if (spec instanceof LispSymbol sym) {
-			switch (IntegerTypeRange.plainName(sym)) {
+			switch (sym.standardTypeName()) {
 				case "CHARACTER", "BASE-CHAR", ":DEFAULT" -> {
 					return CHARACTER;
 				}
@@ -62,7 +62,7 @@ public record StreamElementType(int octets, boolean signed) {
 		}
 		if (spec instanceof LispCons cons && cons.car() instanceof LispSymbol head && cons.isProperList()) {
 			List<LispVal> parts = cons.toList();
-			String name = IntegerTypeRange.plainName(head);
+			String name = head.standardTypeName();
 			if (("UNSIGNED-BYTE".equals(name) || "SIGNED-BYTE".equals(name))
 					&& (parts.size() == 1 || parts.get(1) instanceof LispSymbol star && "*".equals(star.name()))) {
 				return of(head);

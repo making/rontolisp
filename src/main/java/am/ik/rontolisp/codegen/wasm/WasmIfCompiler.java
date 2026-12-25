@@ -178,7 +178,7 @@ final class WasmIfCompiler {
 				LispVal live = test instanceof LispTrue ? parts.get(2) : parts.size() > 3 ? parts.get(3) : null;
 				if (live == null) {
 					ctx.writer.write(Instruction.REF_NULL);
-					ctx.writer.writeHeapType(Type.EQ.code());
+					ctx.writer.writeHeapType(Type.EQ);
 					break;
 				}
 				ctx.tailPosition = tail;
@@ -200,7 +200,7 @@ final class WasmIfCompiler {
 			// anything else), non-0 when it is FALSE: the wasm-if arms stay THEN-on-nil.
 			WasmConditionCompiler.compile(test, ctx, true);
 			ctx.writer.write(Instruction.IF);
-			ctx.writer.writeRefType(true, Type.EQ.code());
+			ctx.writer.writeRefType(true, Type.EQ);
 			// The branches are compiled inside the if structure; track the depth so
 			// a return nested in a branch computes the correct br depth to its
 			// enclosing %block.
@@ -222,7 +222,7 @@ final class WasmIfCompiler {
 			}
 			else {
 				ctx.writer.write(Instruction.REF_NULL);
-				ctx.writer.writeHeapType(Type.EQ.code());
+				ctx.writer.writeHeapType(Type.EQ);
 			}
 			break;
 		}
@@ -281,14 +281,14 @@ final class WasmIfCompiler {
 		ctx.writer.write(Instruction.END);
 		WasmAsyncEmit.assertStates(ctx, testLo, testN, test);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		ctx.wasmCtrlDepth++;
 		if (elseExpr != null) {
 			WasmAsyncEmit.spine(elseExpr, ctx);
 		}
 		else {
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 		}
 		WasmAsyncEmit.assertStates(ctx, elseLo, elseN, parts.get(0));
 		ctx.writer.write(Instruction.ELSE);

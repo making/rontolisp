@@ -98,16 +98,16 @@ final class WasmLengthCompiler {
 		// test; length; br $done } drop } _seq_len }: a failed cast leaves through
 		// $cast with the value it refused, a cell with no meta cons through $miss.
 		w.write(Instruction.BLOCK);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(Instruction.BLOCK, WasmLispCompiler.BLOCKTYPE_EMPTY);
 		w.write(Instruction.BLOCK);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(valSlot);
 		w.write(Instruction.GC_PREFIX, Instruction.BR_ON_CAST_FAIL);
 		w.write(0x01); // the operand nullable, the cast not
 		w.writeUnsignedLeb128(0);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.writeHeapType(WasmLispCompiler.TYPE_CELL);
 		w.write(Instruction.TEE_LOCAL);
 		ctx.writeScratchIndex(WasmLispCompiler.Ctx.Scratch.CELL);
@@ -145,9 +145,9 @@ final class WasmLengthCompiler {
 		w.write(Instruction.TEE_LOCAL);
 		w.writeUnsignedLeb128(fpSlot);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(fpSlot);
 		w.write(Instruction.ELSE);
@@ -175,7 +175,7 @@ final class WasmLengthCompiler {
 		// value as a cell.
 		w.write(2);
 		w.write(2);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(1);
 		w.writeRefType(true, WasmLispCompiler.TYPE_CELL);
 		int valSlot = 0;
@@ -195,7 +195,7 @@ final class WasmLengthCompiler {
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		w.writeHeapType(WasmLispCompiler.TYPE_CELL);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		// A rank-1 vector with storage of its own names its meta cons in the cell
 		// (WasmLispCompiler.CELL_STORAGE_FIELD): the fill pointer, else the
 		// storage's own length, and no walk of the header.
@@ -210,7 +210,7 @@ final class WasmLengthCompiler {
 		w.write(Instruction.REF_IS_NULL);
 		w.write(Instruction.I32_EQZ);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		emitVectorLength(w, () -> get(w, cellSlot), fpSlot);
 		w.write(Instruction.ELSE);
 		// dims = car(header) where header = cell.field0, kept in fpSlot for the fill
@@ -235,7 +235,7 @@ final class WasmLengthCompiler {
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		w.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		// array: a vector (rank 1) has dims length 1; otherwise it is not a sequence.
 		get(w, dimsSlot);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
@@ -245,7 +245,7 @@ final class WasmLengthCompiler {
 		w.writeSignedLeb128(1);
 		w.write(Instruction.I32_EQ);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		// rank 1: the fill pointer when the meta cons carries one (the effective
 		// length), else dims[0] (both already i31s). meta = (cadr header), see
 		// WasmArrayCompiler.
@@ -269,9 +269,9 @@ final class WasmLengthCompiler {
 		w.writeUnsignedLeb128(fpSlot);
 		get(w, fpSlot);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		get(w, fpSlot);
 		w.write(Instruction.ELSE);
 		get(w, dimsSlot);
@@ -302,7 +302,7 @@ final class WasmLengthCompiler {
 		w.write(Instruction.REF_IS_NULL);
 		w.write(Instruction.I32_OR);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		int countSlot = fpSlot;
 		w.write(Instruction.I32_CONST);
 		w.writeSignedLeb128(0);
@@ -352,7 +352,7 @@ final class WasmLengthCompiler {
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		w.writeHeapType(WasmLispCompiler.TYPE_FARRAY);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		// dimsSlot = farray.dims (field 0, held as eq; cast to buckets on each use)
 		get(w, valSlot);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
@@ -386,7 +386,7 @@ final class WasmLengthCompiler {
 		// A packed integer vector: rank-1 by construction, so its length is array.len.
 		WasmArrayCompiler.testIntVector(w, valSlot);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		WasmArrayCompiler.emitPackedIntLen(w, valSlot);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
 		w.write(Instruction.ELSE);
@@ -396,7 +396,7 @@ final class WasmLengthCompiler {
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		w.writeHeapType(WasmLispCompiler.TYPE_STRING);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 
 		// A string struct or a symbol struct -- distinguish by the leading '"' byte.
 		get(w, valSlot);
@@ -409,7 +409,7 @@ final class WasmLengthCompiler {
 		w.writeSignedLeb128(34); // '"'
 		w.write(Instruction.I32_EQ);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		// String: character count via a UTF-8 walk (byte data between the two quotes
 		// carries the string's content as its UTF-8 encoding, so the byte length and
 		// character count can diverge on non-ASCII input).

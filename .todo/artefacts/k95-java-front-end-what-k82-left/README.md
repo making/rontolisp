@@ -307,3 +307,26 @@ Programs written here, each line run under a JDK and on the four backends.
 wasm (Preview 1), default / `size`, B: `merge/SzMerge.java` (functions written in place) 97,993 / 66,701 before and
 after, `merge/SzMerge2.java` (a function held in a field) 97,346 / 66,633 -> 97,379 / 66,646. hello-mvcfn-spring's
 Worker is the same bytes.
+
+## The fifth round (2026-12-25, JDK 25.0.5.1)
+
+| Probe | What it asks | Lines that differ, before -> after |
+|---|---|---|
+| `order/Order.java`, `Order2.java` | Stores into an element whose index, array or value assigns one of them | interpreter 17 of 43 and 20 of 34, JVM 1 -> 0 |
+| `order/places.lisp` (SBCL 2.2.9: `places.expected.txt`) | The same of `aref`, `elt`, `char`, `rotatef`, `shiftf` in Lisp | interpreter 19, JVM 18, wasm 20 of 37 -> 0 |
+| `fuzz/expressions.py SEED PROGRAMS TESTS OUT` | Random typed expressions, stores, statements, switches and lambdas over locals, fields and arrays; every value printed | 11 of 12 programs of seed 1 -> none of 300 (seeds 101 .. 112 of 25 each on the interpreter, 107 and 110 on the JVM and wasm too; 5 refused by both) |
+| `fuzz/arms.py SEED PROGRAMS LINES OUT` | Switches and conditionals of mixed arms, alone, given to a parameter, assigned, printed | 4 of 4 programs of seed 1 -> none of 72 (seeds 1 .. 6; 11 on the JVM and wasm) |
+| `fuzz/Generic.java` | The call of a generic method as an operand of a conditional, in each context; 68 lines | does not compile -> 1 (`List.of`'s class name) |
+| `fuzz/choice.py WORK` | The type of 2,076 choices of narrow numbers and constants under a JDK, beside the rule kept | JLS 5.6: 220 differ; the rule: none |
+| `fuzz/yield.py WORK` | What a JDK takes after `yield` (`yield.jdk.txt`) | |
+| `fuzz/members.py SEED PROGRAMS LINES OUT`, `each.py OUT N` | The 851 members of `members_table.py` over random arguments, or each once; `TRACE=1` prints the order the arguments are evaluated in; read with `memdiff.py WORK LEG` | 4 of 851 evaluated an argument twice or late, `new StringBuilder(n)` never -> none; `Arrays.copyOf` of a negative length |
+| `fuzz/ops.py SEED PROGRAMS SEQUENCES OUT` | Random sequences of operations on 45 kinds of collection, each answer and the state; read with `opsdiff.py WORK LEG` | `CopyOnWriteArraySet.removeAll`, an access-ordered `replace(k, v, w)`, `Collections.swap` -> documented ones only (seed 21, three legs) |
+| `init/Constant.java`, `Through.java`, `Qualified.java` | A constant variable read before its initializer ran, a static member named through an expression, when a class is initialized beside the arguments of its `new` | 9 of 23, 17 of 30, 12 of 16 -> the words of one `NullPointerException` (interpreter, JVM, wasm at two levels, component) |
+| `fuzz/classes.py SEED PROGRAMS OUT` | Random hierarchies of classes: initializers, constructors calling what a subclass overrides, hidden fields, overloads, defaults, inner, local and anonymous classes, enums, records | 21 of 24 programs of seed 1 -> none (seed 1 on the interpreter; 15 programs of seed 2 on the JVM and wasm too), the words of an uncaught `NullPointerException` aside |
+| `walks/Walks.java`, `Ring.java`, `TableWalk.java`, `VectorWalk.java` | Every iterator and enumeration while its collection changes | 83 of 1,044 -> 57 (the concurrent queues' snapshots, a part of a list); 579 of 631 -> 17; 185 of 240 -> none; 120 of 120 -> none |
+| `walks/NoChange.java`, `Throwing.java` | A function that changes the collection; one that throws part-way | 52 of 537 -> 35; 38 of 518 -> 21, an `IdentityHashMap`'s order aside |
+| `walks/TableForEach.java`, `HtEmpty.java` | The order of a `Hashtable`'s `forEach`; the refusals of its walks | none of 47 differ after |
+| `casing/Table.java`, `Cased.java`, `Sigma.java`, `start.patch` | The characters a JDK's `toUpperCase` writes as several, and the final sigma; the lowering's half of writing them so, not applied | 75 characters several after `Character`'s own upper case |
+| `members/Syms.java` | The number symbols and patterns of a JDK's 1,158 locales | 17 triples of zero digit, grouping and decimal separator |
+
+`fuzz/Four.java` runs a batch of generated programs under a JDK and on the legs asked for in one process.

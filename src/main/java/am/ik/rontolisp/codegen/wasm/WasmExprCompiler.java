@@ -79,7 +79,7 @@ final class WasmExprCompiler {
 			case am.ik.rontolisp.LispBigInteger bi -> WasmEmitHelper.compileBigIntegerLiteral(bi.value(), ctx);
 			case LispNil ignored -> {
 				ctx.writer.write(Instruction.REF_NULL);
-				ctx.writer.writeHeapType(Type.EQ.code());
+				ctx.writer.writeHeapType(Type.EQ);
 			}
 			case LispTrue ignored -> WasmEmitHelper.emitTrue(ctx);
 			case am.ik.rontolisp.LispRatio r -> WasmEmitHelper.compileRatioLiteral(r, ctx);
@@ -168,7 +168,8 @@ final class WasmExprCompiler {
 					WasmArrayCompiler.compileAset(knownArrayStore, ctx, false);
 					return;
 				}
-				compileForEffect(LispMacroExpander.expandSetf(cons, ctx.structAccessors, ctx.closRegistry), ctx);
+				compileForEffect(LispMacroExpander.expandSetf(cons, ctx.structAccessors, ctx.closRegistry,
+						ctx::assignableByCall), ctx);
 				return;
 			}
 			if (LispNames.ASET.equals(sym.name())) {
@@ -590,7 +591,7 @@ final class WasmExprCompiler {
 		Integer channel = ctx.globalIndices.get(LispNames.MV_SPILL);
 		if (channel != null) {
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 			ctx.writer.write(Instruction.SET_GLOBAL);
 			ctx.writer.writeUnsignedLeb128(channel);
 		}
@@ -623,13 +624,13 @@ final class WasmExprCompiler {
 				for (int chunk : ctx.topGroupChunks.getOrDefault(SplicedComponentGroups.runTopGroupIndex(cons),
 						java.util.List.of())) {
 					ctx.writer.write(Instruction.REF_NULL);
-					ctx.writer.writeHeapType(Type.EQ.code());
+					ctx.writer.writeHeapType(Type.EQ);
 					ctx.writer.write(Instruction.CALL);
 					ctx.writer.writeUnsignedLeb128(chunk);
 					ctx.writer.write(Instruction.DROP);
 				}
 				ctx.writer.write(Instruction.REF_NULL);
-				ctx.writer.writeHeapType(Type.EQ.code());
+				ctx.writer.writeHeapType(Type.EQ);
 				return;
 			}
 			// A wrapped built-in called with a count its lambda list rules out never
@@ -1520,11 +1521,13 @@ final class WasmExprCompiler {
 			// arguments, check the packages they name and yield t. The use-list pair
 			// goes together -- a literal top-level use-package is consumed at compile
 			// time and has no runtime form here, so its inverse must not have one
-			// either.
+			// either. Outside EH mode no symbol is checked, as by %check-symbol.
 			case LispNames.EXPORT, LispNames.UNEXPORT, LispNames.IMPORT, LispNames.USE_PACKAGE,
 					LispNames.UNUSE_PACKAGE ->
 				compileExpansion(LispMacroExpander.expandRuntimeExport(cons, ctx.packageTable, ctx.usesRuntimePackages,
-						ctx.functions::containsKey), ctx, tail);
+						name -> ctx.functions.containsKey(name) && (WasmEmitHelper.checksConsFields(ctx)
+								|| !LispNames.REQUIRE_SYMBOLS_INTERNAL.equals(name))),
+						ctx, tail);
 			// The package-registry queries: answered from the use table baked in at
 			// compile time (the compiled runtimes have no registry), plus the
 			// runtime table when the program can create packages.
@@ -1549,9 +1552,11 @@ final class WasmExprCompiler {
 				compileExpansion(LispMacroExpander.expandPrintCasedLeaf(cons, ctx.printControlVariables), ctx, tail);
 			case LispNames.PRINT_CASED_OPEN_INTERNAL, LispNames.PRINT_CASED_CLOSE_INTERNAL ->
 				compileExpansion(LispMacroExpander.expandPrintCasedStream(cons, ctx.usesStreamValues), ctx, tail);
-			case LispNames.DECIMAL_PIECE_INTERNAL, LispNames.DECIMAL_PRINC_INTERNAL ->
+			case LispNames.DECIMAL_PIECE_INTERNAL,
+					LispNames.DECIMAL_PRINC_INTERNAL ->
 				compileExpansion(LispMacroExpander.expandDecimalLeaf(cons,
-						ctx.functions.containsKey(LispNames.DECIMAL_TEXT_INTERNAL)), ctx, tail);
+						ctx.functions.containsKey(LispNames.DECIMAL_TEXT_INTERNAL),
+						LispMacroExpander.signalsRawFailures(ctx.functions::containsKey)), ctx, tail);
 			case LispNames.PRINT_CASED_RAW_LEAF_INTERNAL, LispNames.PRINT_CASED_TEXT_LEAF_INTERNAL,
 					LispNames.PRINT_CASED_INSTANCE_CHECK_INTERNAL, LispNames.PRINT_WITHOUT_READABLY_INTERNAL ->
 				compileExpansion(LispMacroExpander.expandPrintReadableLeaf(cons,
@@ -1972,7 +1977,8 @@ final class WasmExprCompiler {
 			case LispNames.FILL ->
 				compileExpansion(LispMacroExpander.expandFill(cons, ctx.functions.containsKey(LispNames.FILL_RUNTIME),
 						routesToArrayArm(cons, LispNames.FILL_ARRAY_RUNTIME, ctx)), ctx, tail);
-			case LispNames.SCHAR_SET -> compileExpansion(LispMacroExpander.expandScharSetFunctional(cons), ctx, tail);
+			case LispNames.SCHAR_SET ->
+				compileExpansion(LispMacroExpander.expandScharSetFunctional(cons, ctx::assignableByCall), ctx, tail);
 			case LispNames.SCHAR_SET_RUNTIME -> {
 				LispCons rewritten = WasmCharCompiler.scharSetRuntimeCall(cons, ctx);
 				if (rewritten == null) {
@@ -2545,8 +2551,8 @@ final class WasmExprCompiler {
 					WasmArrayCompiler.compileAset(knownArrayStore, ctx, true);
 				}
 				else {
-					compileExpansion(LispMacroExpander.expandSetf(cons, ctx.structAccessors, ctx.closRegistry), ctx,
-							tail);
+					compileExpansion(LispMacroExpander.expandSetf(cons, ctx.structAccessors, ctx.closRegistry,
+							ctx::assignableByCall), ctx, tail);
 				}
 			}
 			case LispNames.PUSH -> compileExpansion(LispMacroExpander.expandPush(cons), ctx, tail);
@@ -2859,6 +2865,7 @@ final class WasmExprCompiler {
 			case LispNames.OBJ_TAG -> WasmInstanceCompiler.compileTag(cons, ctx);
 			case LispNames.OBJ_P -> WasmInstanceCompiler.compileP(cons, ctx);
 			case LispNames.OBJ_SLOTS -> WasmInstanceCompiler.compileSlots(cons, ctx);
+			case LispNames.OBJ_SLOT_INDEX -> WasmInstanceCompiler.compileSlotIndex(cons, ctx);
 			case LispNames.OBJ_PRINT_FRAME -> WasmInstanceCompiler.compilePrintFrame(cons, ctx);
 			case LispNames.COPY_STRUCTURE -> WasmInstanceCompiler.compileCopyStructure(cons, ctx);
 			case LispNames.FUNCTIONP -> WasmFunctionpCompiler.compile(cons, ctx);

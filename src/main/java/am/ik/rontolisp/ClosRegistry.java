@@ -371,6 +371,20 @@ public final class ClosRegistry {
 	}
 
 	/**
+	 * The message of a count outside a range: the bound it broke, {@code at least} /
+	 * {@code at most} where the range is more than one number.
+	 * @param operator the operator's name
+	 * @param min the fewest arguments
+	 * @param max the most, or a negative number for any number past {@code min}
+	 * @param got the number of arguments passed
+	 * @return the message
+	 */
+	public static String arityMessage(String operator, int min, int max, int got) {
+		return got < min || max == min ? arityMessage(operator, min, max != min, got)
+				: aritySurplusMessage(operator, max, got);
+	}
+
+	/**
 	 * The part of {@link #arityMessage} that depends on the CALLEE alone. A compiled
 	 * backend bakes this half as a constant beside the callee it describes and joins the
 	 * two halves at the throw site, where the count it was called with is what varies.
@@ -593,6 +607,10 @@ public final class ClosRegistry {
 	public void ensureMopClassesSeededFor(String typeName) {
 		if (this.mopClassesSeeded && this.funcallableClassesSeeded
 				&& this.seededMethodMetaobjectFamilies.size() == METHOD_METAOBJECT_FAMILIES.size()) {
+			return;
+		}
+		if (isRegisteredType(typeName)) {
+			// The program's own type of the name, or a class seeded already.
 			return;
 		}
 		PackageRegistry.QualifiedName qualified = PackageRegistry.splitQualified(typeName);
@@ -1487,6 +1505,26 @@ public final class ClosRegistry {
 			"STRUCTURE-CLASS");
 
 	/**
+	 * The names of the types this registry holds no entry of: the built-in classes, the
+	 * MOP and method metaobject classes until they are seeded, the atomic type specifiers
+	 * of CLHS Figure 4-2 that name no class here, and rontolisp's own. The condition
+	 * classes are registered from the start.
+	 */
+	private static final Set<String> UNREGISTERED_TYPE_NAMES = unregisteredTypeNames();
+
+	private static Set<String> unregisteredTypeNames() {
+		Set<String> names = new java.util.HashSet<>(BUILTIN_CLASS_NAMES);
+		names.addAll(FIND_CLASS_ONLY_CLASS_NAMES);
+		names.addAll(List.of(CLASS_NAME, STANDARD_CLASS_NAME, BUILT_IN_CLASS_NAME, "GENERIC-FUNCTION",
+				"STANDARD-GENERIC-FUNCTION", "METHOD", "STANDARD-METHOD", "METHOD-COMBINATION"));
+		names.addAll(List.of("NIL", "ATOM", "BASE-CHAR", "BASE-STRING", LispNames.BFLOAT16, "BIGNUM", "BIT",
+				"COMPILED-FUNCTION", "DOUBLE-FLOAT", "EXTENDED-CHAR", "FIXNUM", "LONG-FLOAT", "SHORT-FLOAT",
+				"SIGNED-BYTE", "SIMPLE-ARRAY", "SIMPLE-BASE-STRING", "SIMPLE-BIT-VECTOR", "SIMPLE-STRING",
+				"SIMPLE-VECTOR", "SINGLE-FLOAT", "STANDARD-CHAR", "UNSIGNED-BYTE"));
+		return Set.copyOf(names);
+	}
+
+	/**
 	 * The {@link #FIND_CLASS_ONLY_CLASS_NAMES} whose metaobjects are
 	 * {@link #STANDARD_CLASS_NAME} instances: the roots of the instances, as a class's
 	 * and a structure's are, and {@code structure-class}, a metaclass (SBCL 2.2.9's
@@ -1588,6 +1626,27 @@ public final class ClosRegistry {
 		for (int i = 0; i < slots.size(); i++) {
 			registerSlotPosition(slots.get(i).baseName(), i + 1);
 		}
+	}
+
+	private java.util.Set<String> unconstructedTags = java.util.Set.of();
+
+	/**
+	 * Records the tags of registered classes the program can hold no instance of, so that
+	 * a type test of one is false where it is compiled.
+	 * @param tags the {@code %class-} tags
+	 */
+	public void leaveUnconstructed(java.util.Set<String> tags) {
+		this.unconstructedTags = java.util.Set.copyOf(tags);
+	}
+
+	/**
+	 * Whether the program can hold no instance of the tag's class
+	 * ({@link #leaveUnconstructed}).
+	 * @param tag the {@code %class-} tag
+	 * @return whether none can be constructed
+	 */
+	public boolean isUnconstructed(String tag) {
+		return this.unconstructedTags.contains(tag);
 	}
 
 	/**
@@ -1703,6 +1762,29 @@ public final class ClosRegistry {
 	 */
 	public record ClassInfo(String name, List<String> superclasses, List<String> cpl, List<SlotSpec> directSlots,
 			List<SlotSpec> slots, Set<String> ancestors) {
+
+		/**
+		 * Whether another definition of the class gives an instance the same slots, in
+		 * the same order, each its own or the class's in both: then a redefinition makes
+		 * no instance obsolete (CLHS 4.3.6).
+		 * @param other the class as the other definition makes it
+		 * @return true when it does
+		 */
+		public boolean sameStorageAs(ClassInfo other) {
+			if (this.slots.size() != other.slots.size()) {
+				return false;
+			}
+			for (int i = 0; i < this.slots.size(); i++) {
+				SlotSpec slot = this.slots.get(i);
+				SlotSpec same = other.slots.get(i);
+				if (!slot.baseName().equals(same.baseName())
+						|| (slot.sharedCellVar() == null) != (same.sharedCellVar() == null)) {
+					return false;
+				}
+			}
+			return true;
+		}
+
 	}
 
 	/** The kind of one parameter specializer of a method. */
@@ -2017,6 +2099,28 @@ public final class ClosRegistry {
 			}
 			else {
 				this.methods.put(key, method);
+			}
+		}
+
+		/**
+		 * Makes the method the program ends up with under a key the one it has from the
+		 * key's first definition on, or takes the key out of the recorded changes when it
+		 * ends up with none.
+		 * @param key the method's key
+		 */
+		void holdsFromTheStart(String key) {
+			MethodInfo last = this.methods.get(key);
+			for (java.util.ListIterator<MethodChange> it = this.methodChanges.listIterator(); it.hasNext();) {
+				MethodChange change = it.next();
+				if (!key.equals(change.key())) {
+					continue;
+				}
+				if (last == null) {
+					it.remove();
+				}
+				else {
+					it.set(new MethodChange(change.position(), key, last));
+				}
 			}
 		}
 
@@ -2643,6 +2747,16 @@ public final class ClosRegistry {
 	}
 
 	/**
+	 * Makes the method a generic function has now under a key the one the whole program
+	 * sees there, on a compile walk.
+	 * @param generic the generic function
+	 * @param key the method's key
+	 */
+	public void methodHoldsFromTheStart(GenericInfo generic, String key) {
+		generic.holdsFromTheStart(key);
+	}
+
+	/**
 	 * Records that a {@code defgeneric} made a generic function exist with no method yet.
 	 * @param generic the generic function
 	 */
@@ -2982,6 +3096,14 @@ public final class ClosRegistry {
 	 * @return initarg name to default form, empty when none
 	 */
 	public Map<String, LispVal> defaultInitargs(ClassInfo info) {
+		ClassInfo definitionOf = generationOf(info);
+		if (definitionOf != null) {
+			for (ClassGeneration earlier : classGenerations(definitionOf.name())) {
+				if (earlier.hidden().name().equals(info.name())) {
+					return earlier.defaultInitargs();
+				}
+			}
+		}
 		return defaultInitargs(info.cpl());
 	}
 
@@ -3528,7 +3650,8 @@ public final class ClosRegistry {
 	 */
 	@Nullable public LispVal findDeftype(String name) {
 		Deftype found = this.deftypes.get(normalize(name));
-		if (found == null && PackageRegistry.splitQualified(name) instanceof PackageRegistry.QualifiedName qn) {
+		if (found == null && PackageRegistry.splitQualified(name) instanceof PackageRegistry.QualifiedName qn
+				&& !isRegisteredType(name)) {
 			found = this.deftypes.get(qn.member());
 		}
 		return found == null ? null : found.expansion();
@@ -3938,17 +4061,15 @@ public final class ClosRegistry {
 	}
 
 	// The registry key of the struct a name designates: its exact key, else the qualified
-	// spelling's member when a struct holds that plain key and no class holds the exact
-	// one. A class of exactly this name is the type the name designates, like the struct
-	// lookupClass gives way to.
+	// spelling's member when a struct holds that plain key and no other type the exact
+	// one.
 	@Nullable private String structKey(String name) {
 		String key = normalize(name);
 		if (this.structTags.containsKey(key)) {
 			return key;
 		}
-		if (!this.classes.containsKey(key)
-				&& PackageRegistry.splitQualified(name) instanceof PackageRegistry.QualifiedName qn
-				&& this.structTags.containsKey(qn.member())) {
+		if (PackageRegistry.splitQualified(name) instanceof PackageRegistry.QualifiedName qn
+				&& this.structTags.containsKey(qn.member()) && !isRegisteredType(name)) {
 			return qn.member();
 		}
 		return null;
@@ -4197,20 +4318,50 @@ public final class ClosRegistry {
 	}
 
 	/**
+	 * Whether a type is registered under exactly this name -- a class, an alias of one, a
+	 * struct or a {@code deftype} -- with none of the lookups' package tolerance, which
+	 * is for a name no type holds: such a name designates that type alone.
+	 * @param name the type name as spelled
+	 * @return whether the name is a registered type's own
+	 */
+	public boolean isRegisteredType(String name) {
+		String key = normalize(name);
+		return this.classes.containsKey(key) || this.structTags.containsKey(key) || this.deftypes.containsKey(key)
+				|| this.classAliases.containsKey(key);
+	}
+
+	/**
+	 * The registered types of a package that are named as a standard type.
+	 * @return their registry keys
+	 */
+	public List<String> ownTypesNamedAsStandard() {
+		return java.util.stream.Stream
+			.of(this.classes.keySet(), this.structTags.keySet(), this.deftypes.keySet(), this.classAliases.keySet())
+			.flatMap(Set::stream)
+			.filter(key -> PackageRegistry.splitQualified(key) instanceof PackageRegistry.QualifiedName qn
+					&& UNREGISTERED_TYPE_NAMES.contains(qn.member()))
+			.distinct()
+			.toList();
+	}
+
+	/**
+	 * Whether a bare name is a type's own, a standard type's or a registered one's: no
+	 * other package's type of that member answers to it.
+	 * @param member the package-stripped name
+	 * @return whether the bare name designates a type of its own
+	 */
+	public boolean isTypeName(String member) {
+		return UNREGISTERED_TYPE_NAMES.contains(member) || isRegisteredType(member);
+	}
+
+	/**
 	 * Whether a name, bare or {@code cl}-qualified, is one of {@code cl}'s built-in
-	 * classes ({@link #BUILTIN_CLASS_NAMES}, {@link #FIND_CLASS_ONLY_CLASS_NAMES}): no
-	 * other package's class of the member answers for it.
+	 * classes ({@link #BUILTIN_CLASS_NAMES}, {@link #FIND_CLASS_ONLY_CLASS_NAMES}).
 	 * @param name the class name as spelled
 	 * @return whether it names a built-in class
 	 */
 	public static boolean namesBuiltinClass(String name) {
-		String member = name;
-		if (PackageRegistry.splitQualified(name) instanceof PackageRegistry.QualifiedName qn) {
-			if (!LispNames.CL_PKG.equals(qn.pkg())) {
-				return false;
-			}
-			member = qn.member();
-		}
+		String member = new LispSymbol(name).standardTypeName();
 		return BUILTIN_CLASS_NAMES.contains(member) || FIND_CLASS_ONLY_CLASS_NAMES.contains(member);
 	}
 
@@ -4219,11 +4370,11 @@ public final class ClosRegistry {
 		if (exact != null) {
 			return exact;
 		}
-		// A defstruct of exactly this name is the type the name designates: the tolerant
-		// fallbacks below are for a name nothing registered answers, and would hand a
-		// struct name another package's class of the same member.
+		// A defstruct or deftype of exactly this name is the type it designates: the
+		// tolerant fallbacks below are for a name nothing registered answers, and would
+		// hand it another package's class of the same member.
 		String key = normalize(name);
-		if (this.structTags.containsKey(key) && !this.classAliases.containsKey(key)) {
+		if (isRegisteredType(name) && !this.classAliases.containsKey(key)) {
 			return null;
 		}
 		// A (setf find-class) alias resolves to its target's class -- checked before the
@@ -4233,28 +4384,22 @@ public final class ClosRegistry {
 		if (aliased != null) {
 			return aliased;
 		}
-		if (namesBuiltinClass(name)) {
-			// cl's own class: another package's class of the member (coalton's Pathname,
-			// Vector and Symbol) is no answer for it.
-			return null;
-		}
-		if (PackageRegistry.splitQualified(name) instanceof PackageRegistry.QualifiedName qn) {
+		String member = plainNameOf(name);
+		if (!member.equals(name)) {
 			// A qualified spelling also matches a class registered under the plain name:
 			// the built-in condition hierarchy is package-less, while the resolver
 			// qualifies non-CL-symbol names (e.g. pkg::program-error) inside a package.
-			ClassInfo plain = this.classes.get(qn.member());
+			ClassInfo plain = this.classes.get(member);
 			if (plain != null) {
 				return plain;
 			}
-			// ... and, failing that, a class of the same MEMBER name registered in
-			// another package, when that match is unique. A condition type named in one
-			// package but defined in a sibling (cl-postgres names
-			// cl-postgres-error's protocol-violation unqualified) would otherwise have
-			// no layout at all, which is a COMPILE error on the JVM/WASM backends while
-			// the interpreter resolves it at signal time.
-			return uniqueByMember(qn.member());
 		}
-		return uniqueByMember(name);
+		// ... and, failing that, a class of the same MEMBER name registered in another
+		// package, when that match is unique. A condition type named in one package but
+		// defined in a sibling (cl-postgres names cl-postgres-error's protocol-violation
+		// unqualified) would otherwise have no layout at all, which is a COMPILE error on
+		// the JVM/WASM backends while the interpreter resolves it at signal time.
+		return uniqueByMember(member);
 	}
 
 	// The class an alias names, with the same package tolerance findClass gives a class
@@ -4278,6 +4423,9 @@ public final class ClosRegistry {
 	// The one alias whose member name matches, or null when none does (or when the match
 	// is ambiguous) -- uniqueByMember's twin over the alias table.
 	@Nullable private String uniqueAliasByMember(String member) {
+		if (UNREGISTERED_TYPE_NAMES.contains(member)) {
+			return null;
+		}
 		Map<String, java.util.Optional<String>> index = this.aliasesByMember;
 		if (index == null) {
 			index = new java.util.HashMap<>();
@@ -4294,9 +4442,13 @@ public final class ClosRegistry {
 		return found == null ? null : found.orElse(null);
 	}
 
-	// The one registered class whose member name matches, or null when none does (or
-	// when two packages define the name -- an ambiguous match must stay unresolved).
+	// The one registered class whose member name matches, or null when none does, when
+	// two packages define the name (an ambiguous match must stay unresolved) or when it
+	// is a standard type's (coalton defines Pathname, Vector and Symbol classes).
 	@Nullable private ClassInfo uniqueByMember(String member) {
+		if (UNREGISTERED_TYPE_NAMES.contains(member)) {
+			return null;
+		}
 		Map<String, java.util.Optional<ClassInfo>> index = this.classesByMember;
 		if (index == null) {
 			index = new java.util.HashMap<>();
@@ -4913,6 +5065,362 @@ public final class ClosRegistry {
 	}
 
 	/**
+	 * A definition of a class that a later one of the program replaces, as the compile
+	 * paths keep it: a class of its own, a hidden subclass of the one it was, with the
+	 * slots of that definition. An instance is one of it until {@code flag}, a global the
+	 * later definition sets where it stands, holds.
+	 *
+	 * @param hidden the hidden class
+	 * @param flag the global
+	 * @param defaultInitargs the class's default initargs under that definition
+	 * @param mayStay whether the later definition stands below the top level, so the one
+	 * after it may find instances of this one
+	 */
+	public record ClassGeneration(ClassInfo hidden, String flag, Map<String, LispVal> defaultInitargs,
+			boolean mayStay) {
+	}
+
+	/** The earlier definitions of each class, by normalized name, oldest first. */
+	private final Map<String, List<ClassGeneration>> classGenerations = new LinkedHashMap<>();
+
+	/** The class each hidden class is a definition of, by the hidden one's key. */
+	private final Map<String, ClassInfo> generationOf = new java.util.HashMap<>();
+
+	/** The slot names some definition of a class has and another one of it lacks. */
+	private final Set<String> generationalSlots = new java.util.HashSet<>();
+
+	/** Whether the definitions later ones replace are kept, as on a compile walk. */
+	private boolean keepsClassGenerations;
+
+	/** The form each class was last expanded from, by normalized name. */
+	private final Map<String, LispCons> classDefinitions = new java.util.HashMap<>();
+
+	/**
+	 * The definitions to expand again, since a superclass was defined again, by
+	 * normalized name, superclasses first.
+	 */
+	private final Map<String, LispCons> outdatedDefinitions = new LinkedHashMap<>();
+
+	/** Whether the class definition being expanded stands below the top level. */
+	private boolean definesBelowTopLevel;
+
+	/** Whether some accessor finds its slot by name, by the instance's own class. */
+	private boolean findsSlotsByName;
+
+	/**
+	 * Tells the registry whether the class definition a compile walk expands stands below
+	 * the top level, where it runs at some later time or never.
+	 * @param below whether it does
+	 */
+	public void definesBelowTopLevel(boolean below) {
+		this.definesBelowTopLevel = below;
+	}
+
+	/**
+	 * Whether the accessors of a class being defined again must serve the instances of
+	 * the earlier definition too: that definition is kept, and the new one stands below
+	 * the top level, so no position in the program separates the two.
+	 * @param before the class as the earlier definition made it
+	 * @return true when they must find their slot by its name
+	 */
+	public boolean accessorsServeBothDefinitions(ClassInfo before) {
+		boolean serve = this.definesBelowTopLevel && keepsGenerationOf(before);
+		this.findsSlotsByName |= serve;
+		return serve;
+	}
+
+	/**
+	 * Whether some generated accessor finds its slot by name
+	 * ({@link #accessorsServeBothDefinitions}).
+	 * @return true when one does
+	 */
+	public boolean findsSlotsByName() {
+		return this.findsSlotsByName;
+	}
+
+	/**
+	 * Keeps the definitions later ones replace ({@link ClassGeneration}): what a compile
+	 * walk, whose classes are one table for the whole run, needs.
+	 */
+	public void keepClassGenerations() {
+		this.keepsClassGenerations = true;
+	}
+
+	/**
+	 * Whether the definition of a class that a later one replaces is kept: a class of its
+	 * own metaclass has its instances updated by the metaclass protocol, and a condition,
+	 * a class that waited for a superclass, a funcallable one and a class below any of
+	 * them have the last definition's slots from the start.
+	 * @param before the class as the earlier definition made it
+	 * @return true for the others, on a compile walk
+	 */
+	public boolean keepsGenerationOf(ClassInfo before) {
+		return this.keepsClassGenerations && !isSeededClass(before.name())
+				&& !before.ancestors().contains(CONDITION_CLASS_NAME)
+				&& !before.ancestors().contains(FUNCALLABLE_STANDARD_OBJECT_KEY)
+				&& before.cpl().stream().noneMatch(name -> isMetaclassed(name) || isForwardReferenced(name));
+	}
+
+	/**
+	 * The definitions of a class later ones replaced.
+	 * @param className the class name
+	 * @return them, oldest first, empty for a class with one definition
+	 */
+	public List<ClassGeneration> classGenerations(String className) {
+		return this.classGenerations.isEmpty() ? List.of()
+				: this.classGenerations.getOrDefault(normalize(className), List.of());
+	}
+
+	/**
+	 * The definitions of a class whose instances one of its later definitions may find:
+	 * the one it replaces, and those before it as long as no definition between is
+	 * certain to have run.
+	 * @param className the class name
+	 * @param definition how many earlier definitions the later one has
+	 * @return them, the newest first
+	 */
+	public List<ClassGeneration> generationsLiveAt(String className, int definition) {
+		List<ClassGeneration> earlier = classGenerations(className);
+		List<ClassGeneration> live = new java.util.ArrayList<>();
+		for (int i = definition - 1; i >= 0 && (live.isEmpty() || earlier.get(i).mayStay()); i--) {
+			live.add(earlier.get(i));
+		}
+		return live;
+	}
+
+	/**
+	 * Every class with an earlier definition kept, by normalized name.
+	 * @return the definitions, each class's oldest first
+	 */
+	public Map<String, List<ClassGeneration>> classGenerations() {
+		return this.classGenerations;
+	}
+
+	/**
+	 * The class a hidden class is an earlier definition of.
+	 * @param info the class
+	 * @return that class as it was registered then, or null for a class of the program
+	 */
+	public @Nullable ClassInfo generationOf(ClassInfo info) {
+		return this.generationOf.isEmpty() ? null : this.generationOf.get(normalize(info.name()));
+	}
+
+	/**
+	 * Whether a slot belongs to some definition of a class and not to another one of it,
+	 * so no place answers for the name alone.
+	 * @param baseName the package-stripped slot name
+	 * @return true for such a slot
+	 */
+	public boolean isGenerationalSlot(String baseName) {
+		return this.generationalSlots.contains(baseName);
+	}
+
+	/**
+	 * Keeps the definition of a class the one just registered replaces, as a hidden
+	 * subclass of it.
+	 * @param before the class as the earlier definition made it
+	 * @param defaultInitargs its default initargs then
+	 * @param flag the global that says that the later definition has run
+	 * @param mayStay whether that definition stands below the top level
+	 * @return the hidden class
+	 */
+	public ClassInfo keepGeneration(ClassInfo before, Map<String, LispVal> defaultInitargs, String flag,
+			boolean mayStay) {
+		String key = normalize(before.name());
+		List<ClassGeneration> earlier = this.classGenerations.computeIfAbsent(key, k -> new java.util.ArrayList<>());
+		String name = before.name() + "%GENERATION-" + (earlier.size() + 1);
+		List<String> cpl = new java.util.ArrayList<>(before.cpl());
+		cpl.add(0, name);
+		Set<String> ancestors = new java.util.LinkedHashSet<>(before.ancestors());
+		ancestors.add(normalize(name));
+		ClassInfo hidden = new ClassInfo(name, before.superclasses(), List.copyOf(cpl), before.directSlots(),
+				before.slots(), Set.copyOf(ancestors));
+		this.generationOf.put(normalize(name), before);
+		earlier.add(new ClassGeneration(hidden, flag, defaultInitargs, mayStay));
+		registerClass(hidden);
+		ClassInfo now = java.util.Objects.requireNonNull(this.classes.get(key));
+		Set<String> names = new java.util.HashSet<>(before.slots().stream().map(SlotSpec::baseName).toList());
+		for (SlotSpec slot : now.slots()) {
+			if (!names.remove(slot.baseName())) {
+				this.generationalSlots.add(slot.baseName());
+			}
+		}
+		this.generationalSlots.addAll(names);
+		return hidden;
+	}
+
+	/**
+	 * What a class definition replaced, until {@link #takeClassRedefinitions} hands it
+	 * over.
+	 *
+	 * @param before the class as the earlier definition made it
+	 * @param defaultInitargs its default initargs then
+	 */
+	public record ClassRedefinition(ClassInfo before, Map<String, LispVal> defaultInitargs) {
+	}
+
+	private final List<ClassRedefinition> classRedefinitions = new java.util.ArrayList<>();
+
+	/**
+	 * Records, on a compile walk, that a class was defined again with other instances.
+	 * @param before the class as the earlier definition made it
+	 * @param defaultInitargs its default initargs then
+	 */
+	public void classRedefined(ClassInfo before, Map<String, LispVal> defaultInitargs) {
+		if (this.keepsClassGenerations) {
+			this.classRedefinitions.add(new ClassRedefinition(before, defaultInitargs));
+		}
+	}
+
+	/**
+	 * The redefinitions since the last call, a class ahead of those below it.
+	 * @return what each replaced
+	 */
+	public List<ClassRedefinition> takeClassRedefinitions() {
+		if (this.classRedefinitions.isEmpty()) {
+			return List.of();
+		}
+		List<ClassRedefinition> taken = List.copyOf(this.classRedefinitions);
+		this.classRedefinitions.clear();
+		return taken;
+	}
+
+	/** The generics a class definition removed an earlier one's accessor method from. */
+	private final Set<GenericInfo> genericsWithRemovedMethods = new java.util.LinkedHashSet<>();
+
+	/**
+	 * Records that a class definition removed a method of an earlier one.
+	 * @param generic the generic function that lost it
+	 */
+	public void methodRemovedFrom(GenericInfo generic) {
+		this.genericsWithRemovedMethods.add(generic);
+	}
+
+	/**
+	 * The generics that lost a method to a class definition since the last call.
+	 * @return the generic functions
+	 */
+	public List<GenericInfo> takeGenericsWithRemovedMethods() {
+		if (this.genericsWithRemovedMethods.isEmpty()) {
+			return List.of();
+		}
+		List<GenericInfo> taken = List.copyOf(this.genericsWithRemovedMethods);
+		this.genericsWithRemovedMethods.clear();
+		return taken;
+	}
+
+	/** How many globals the class-allocated slot of each name was given. */
+	private final Map<String, Integer> sharedCells = new java.util.HashMap<>();
+
+	/**
+	 * The global of a class-allocated slot of the class definition being expanded: the
+	 * one the definition before it has, which keeps its value, or one of its own for a
+	 * slot that definition does not share, so a slot shared again starts anew.
+	 * @param className the class name
+	 * @param baseName the package-stripped slot name
+	 * @param cellVar the name of the slot's first global
+	 * @return the global's name
+	 */
+	public String sharedCellVar(String className, String baseName, String cellVar) {
+		ClassInfo before = this.classes.get(normalize(className));
+		if (before != null) {
+			for (SlotSpec slot : before.slots()) {
+				if (slot.baseName().equals(baseName) && slot.sharedCellVar() instanceof String shared
+						&& shared.startsWith(cellVar)) {
+					return shared;
+				}
+			}
+		}
+		int given = this.sharedCells.merge(cellVar, 1, Integer::sum);
+		return given == 1 ? cellVar : cellVar + given;
+	}
+
+	/** Each class's default initargs when it was defined, its superclasses' included. */
+	private final Map<String, Map<String, LispVal>> definedDefaultInitargs = new java.util.HashMap<>();
+
+	/**
+	 * Records the default initargs a class definition gives its class, inherited ones
+	 * included.
+	 * @param name the class name
+	 * @param defaults initarg name to default form
+	 */
+	public void definedDefaultInitargs(String name, Map<String, LispVal> defaults) {
+		this.definedDefaultInitargs.put(normalize(name), defaults);
+	}
+
+	/**
+	 * The default initargs a class had when it was last defined.
+	 * @param name the class name
+	 * @return initarg name to default form, empty when none
+	 */
+	public Map<String, LispVal> definedDefaultInitargs(String name) {
+		return this.definedDefaultInitargs.getOrDefault(normalize(name), Map.of());
+	}
+
+	/**
+	 * Records the form a class's definition was expanded from, which an inherited class
+	 * defined again expands once more ({@link #outdateDescendants}).
+	 * @param name the class name
+	 * @param definition the {@code defclass}
+	 */
+	public void recordClassDefinition(String name, LispCons definition) {
+		this.classDefinitions.put(normalize(name), definition);
+	}
+
+	/**
+	 * Marks the classes that inherit from one defined again for another expansion of
+	 * their definitions: their slots, precedence lists and constructors came from the
+	 * definition that is replaced.
+	 * @param info the class defined again
+	 */
+	public void outdateDescendants(ClassInfo info) {
+		String key = normalize(info.name());
+		List<ClassInfo> descendants = new java.util.ArrayList<>();
+		for (ClassInfo candidate : this.classes.values()) {
+			String candidateKey = normalize(candidate.name());
+			if (!candidateKey.equals(key) && candidate.ancestors().contains(key) && generationOf(candidate) == null
+					&& !isUnfinalized(candidate.name()) && this.classDefinitions.containsKey(candidateKey)) {
+				descendants.add(candidate);
+			}
+		}
+		// A superclass has a shorter precedence list than every class below it.
+		descendants.sort(java.util.Comparator.comparingInt(descendant -> descendant.cpl().size()));
+		for (ClassInfo descendant : descendants) {
+			String descendantKey = normalize(descendant.name());
+			this.outdatedDefinitions.put(descendantKey,
+					java.util.Objects.requireNonNull(this.classDefinitions.get(descendantKey)));
+		}
+	}
+
+	/**
+	 * The next definition to expand again, none while a class it inherits from has one.
+	 * @return the form, or null when there is none
+	 */
+	public @Nullable LispCons nextOutdatedDefinition() {
+		return this.outdatedDefinitions.isEmpty() ? null : this.outdatedDefinitions.values().iterator().next();
+	}
+
+	/**
+	 * Whether a form is the one a class is to be expanded from again.
+	 * @param name the class name
+	 * @param definition the form
+	 * @return true when it is
+	 */
+	public boolean isOutdatedDefinition(String name, LispCons definition) {
+		return !this.outdatedDefinitions.isEmpty() && this.outdatedDefinitions.get(normalize(name)) == definition;
+	}
+
+	/**
+	 * Takes a class off the list of those to expand again, being expanded.
+	 * @param name the class name
+	 * @param definition the form being expanded
+	 * @return true when the form is the one that was to be expanded again
+	 */
+	public boolean takeOutdatedDefinition(String name, LispCons definition) {
+		return !this.outdatedDefinitions.isEmpty() && this.outdatedDefinitions.remove(normalize(name)) == definition;
+	}
+
+	/**
 	 * Registers a class definition.
 	 * @param info the class record
 	 */
@@ -4946,6 +5454,10 @@ public final class ClosRegistry {
 		// the instance shape can never disagree with the slot list it was built from.
 		LispLayout layout = LispLayout.ofClass(info.name(), info.slots().stream().map(SlotSpec::baseName).toList(),
 				info.slots().stream().map(SlotSpec::initform).toList());
+		ClassInfo definitionOf = generationOf(info);
+		if (definitionOf != null) {
+			layout = layout.printedAs(definitionOf.name());
+		}
 		if (info.ancestors().contains(FUNCALLABLE_STANDARD_OBJECT_KEY)) {
 			// The function cell (LispLayout.FUNCALLABLE_CELL) and the tail cell, past
 			// the declared slots; a funcallable Gray input stream parks its pushback in
@@ -5073,8 +5585,10 @@ public final class ClosRegistry {
 	 * and every non-seeded class, since the instance's class is a runtime property --
 	 * widens to the target's capacity: its slot count, plus the
 	 * {@link LispLayout#TAIL_CELL} a Gray input stream keeps past them, so a changed
-	 * instance's last cell is past every slot of its new class too. Idempotent, and a
-	 * no-op for a program with no {@code change-class}.
+	 * instance's last cell is past every slot of its new class too. An earlier definition
+	 * of a class ({@link ClassGeneration}) widens to the widest later one, which its
+	 * instances become. Idempotent, and a no-op for a program with no
+	 * {@code change-class} and no class defined twice.
 	 */
 	public void applyChangeClassCapacities() {
 		for (String target : this.changeClassTargets) {
@@ -5096,6 +5610,17 @@ public final class ClosRegistry {
 				}
 			}
 		}
+		this.classGenerations.forEach((className, earlier) -> {
+			List<ClassInfo> definitions = new java.util.ArrayList<>(
+					earlier.stream().map(ClassGeneration::hidden).toList());
+			definitions.add(java.util.Objects.requireNonNull(this.classes.get(className)));
+			int widest = definitions.stream()
+				.map(definition -> this.layoutsByTag.get(LispLayout.CLASS_TAG_PREFIX + definition.name()))
+				.mapToInt(layout -> layout == null ? 0 : layout.capacity())
+				.max()
+				.orElse(0);
+			earlier.forEach(each -> reserveCapacity(each.hidden(), widest));
+		});
 	}
 
 	private void reserveCapacity(ClassInfo owner, int reserved) {

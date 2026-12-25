@@ -84,7 +84,7 @@ final class WasmTimeCompiler {
 		loadHostNanos(ctx);
 		ctx.writer.write(Instruction.I64_EQZ);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		// The branches are compiled inside the if structure; track the depth like
 		// WasmIfCompiler so a br out of the signalling branch counts the same frames.
 		ctx.wasmCtrlDepth++;

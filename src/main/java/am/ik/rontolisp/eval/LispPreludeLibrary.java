@@ -1544,9 +1544,11 @@ public final class LispPreludeLibrary {
 		// REPLACES the defaults' directory rather than being appended to it, and a
 		// supplied nil means "no component". That is what CL specifies and what SBCL
 		// answers. :host / :device / :version are accepted and dropped (the components
-		// a namestring does not model), as is any other key, so a portability layer's
-		// call still works. :case, which reads the supplied components and not the
-		// defaults', is the wide form's (VALUES_SOURCES).
+		// a namestring does not model). :case, which reads the supplied components and
+		// not the defaults', is the wide form's (VALUES_SOURCES). The lambda list admits
+		// any other key, so that a program whose every call is seen to pass none carries
+		// no check; the rest get the form without its &allow-other-keys
+		// (Variant.checksPathnameKeywords).
 		SOURCES.put(LispNames.MAKE_PATHNAME, """
 				(defun make-pathname (&key (directory nil %mkp-dp) (name nil %mkp-np) (type nil %mkp-tp)
 				                           defaults host device version case
@@ -2444,22 +2446,26 @@ public final class LispPreludeLibrary {
 		// answers t without a change, nil for unintern -- a keyword is present in
 		// KEYWORD). The interpreter binds natives over its live registry instead. Only
 		// unintern reads what the used packages export: it is no part of
-		// %runtime-package-op.
+		// %runtime-package-op. A program that makes no package gets the forms of
+		// FROZEN_PACKAGE_SOURCES.
 		SOURCES.put(LispNames.SHADOW, """
 				(defun shadow (%sh-names &optional (%sh-pkg *package*))
+				  (dolist (%sh-n (if (listp %sh-names) %sh-names (list %sh-names)))
+				    (%string %sh-n))
 				  (%runtime-package-op "SHADOW" %sh-names %sh-pkg))
 				""");
 		SOURCES.put(LispNames.SHADOWING_IMPORT, """
 				(defun shadowing-import (%si-syms &optional (%si-pkg *package*))
-				  (%runtime-package-op "SHADOWING-IMPORT" %si-syms %si-pkg))
+				  (%runtime-package-op "SHADOWING-IMPORT" %si-syms (%require-symbols %si-syms %si-pkg)))
 				""");
 		SOURCES.put(LispNames.UNINTERN,
 				"""
 						(defun unintern (%un-sym &optional (%un-pkg *package*))
+						  (%check-symbol %un-sym nil)
 						  (%require-packages "UNINTERN" (list %un-pkg))
 						  (let* ((%un-s (%string (find-package %un-pkg)))
 						         (%un-e (%runtime-package-find %un-s))
-						         (%un-name (if (symbolp %un-sym) (%symbol-name %un-sym) ""))
+						         (%un-name (%symbol-name %un-sym))
 						         (%un-hit (assoc %un-name (cadddr %un-e) :test #'string=)))
 						    (cond ((null %un-e) (and (keywordp %un-sym) (string= %un-s "KEYWORD")))
 						          ((and %un-hit (eq (cadr %un-hit) %un-sym))
@@ -2585,7 +2591,7 @@ public final class LispPreludeLibrary {
 						                (t (%runtime-member-op %rpo-op %rpo-e %rpo-x))))))
 						    t))
 						(defun %runtime-member-op (%rmo-op %rmo-e %rmo-x)
-						  (let* ((%rmo-name (if (stringp %rmo-x) %rmo-x (%symbol-name %rmo-x)))
+						  (let* ((%rmo-name (%string %rmo-x))
 						         (%rmo-members (cadddr %rmo-e))
 						         (%rmo-hit (assoc %rmo-name %rmo-members :test #'string=)))
 						    (cond ((string= %rmo-op "IMPORT")
@@ -2685,10 +2691,16 @@ public final class LispPreludeLibrary {
 				  (dolist (%rqp-p %rqp-pkgs t)
 				    (if (null (find-package %rqp-p)) (%no-such-package %rqp-op %rqp-p))))
 				""");
+		SOURCES.put(LispNames.REQUIRE_SYMBOLS_INTERNAL, """
+				(defun %require-symbols (%rqs-syms %rqs-value)
+				  (dolist (%rqs-s (if (listp %rqs-syms) %rqs-syms (list %rqs-syms)) %rqs-value)
+				    (if (stringp %rqs-s) nil (%check-symbol %rqs-s nil))))
+				""");
 		SOURCES.put(LispNames.USE_PACKAGE_INTERNAL, """
 				(defun %use-package (%upk-used %upk-pkg)
 				  (let ((%upk-list (if (listp %upk-used) %upk-used (list %upk-used))))
-				    (%require-packages "USE-PACKAGE" (append %upk-list (list %upk-pkg)))
+				    (%require-packages "USE-PACKAGE" %upk-list)
+				    (%require-packages "USE-PACKAGE" (list %upk-pkg))
 				    (if (and %upk-list (eq (find-package %upk-pkg) :keyword))
 				        (%package-error :keyword "USE-PACKAGE: KEYWORD cannot use a package")
 				        t)))
@@ -6964,6 +6976,27 @@ public final class LispPreludeLibrary {
 					  (cdr (assoc name %compiler-macro-function-writes%)))
 					""");
 
+	/**
+	 * The member-table operators of a program that makes no package as it runs
+	 * ({@link #mutatesPackages}). Every package is one of the source, whose registry is
+	 * frozen: they check their operands and answer, {@code unintern} whether the symbol
+	 * is a keyword of {@code KEYWORD}.
+	 */
+	private static final Map<String, String> FROZEN_PACKAGE_SOURCES = Map.of(LispNames.SHADOW, """
+			(defun shadow (%sh-names &optional (%sh-pkg *package*))
+			  (dolist (%sh-n (if (listp %sh-names) %sh-names (list %sh-names)))
+			    (%string %sh-n))
+			  (%require-packages "SHADOW" (list %sh-pkg)))
+			""", LispNames.SHADOWING_IMPORT, """
+			(defun shadowing-import (%si-syms &optional (%si-pkg *package*))
+			  (%require-packages "SHADOWING-IMPORT" (%require-symbols %si-syms (list %si-pkg))))
+			""", LispNames.UNINTERN, """
+			(defun unintern (%un-sym &optional (%un-pkg *package*))
+			  (%check-symbol %un-sym nil)
+			  (%require-packages "UNINTERN" (list %un-pkg))
+			  (and (keywordp %un-sym) (eq (find-package %un-pkg) :keyword)))
+			""");
+
 	static {
 		READTABLE_ARMS.put(LispNames.READ,
 				"(%rtr-read (or stream *standard-input*) eof-error-p eof-value recursive-p nil)");
@@ -7448,12 +7481,16 @@ public final class LispPreludeLibrary {
 	 * @param writesCompilerMacros whether it writes a compiler macro
 	 * @param wide the {@link #VALUES_SOURCES} entries it can tell from their standard
 	 * form
+	 * @param checksPathnameKeywords whether it can hand {@code make-pathname} a keyword
+	 * tail the operator refuses ({@link #mayMisspellPathnameKeywords})
+	 * @param makesPackages whether it can make a package ({@link #mutatesPackages})
 	 */
 	private record Variant(boolean readtables, boolean writesMacros, boolean writesCompilerMacros,
-			java.util.Set<String> wide) {
+			java.util.Set<String> wide, boolean checksPathnameKeywords, boolean makesPackages) {
 
-		static final Variant INTERPRETER = new Variant(true, false, false, VALUES_SOURCES.keySet());
+		static final Variant INTERPRETER = new Variant(true, false, false, VALUES_SOURCES.keySet(), true, true);
 
+		/** The forms of a source {@link #ownSource} answers, by the source. */
 		private static final Map<String, List<LispVal>> FORMS = new ConcurrentHashMap<>();
 
 		private static final Map<String, java.util.Set<String>> MEMBER_NAMES = new ConcurrentHashMap<>();
@@ -7464,7 +7501,8 @@ public final class LispPreludeLibrary {
 					VALUES_SOURCES.keySet()
 						.stream()
 						.filter(name -> tellsTheWideForm(name, spelled))
-						.collect(java.util.stream.Collectors.toUnmodifiableSet()));
+						.collect(java.util.stream.Collectors.toUnmodifiableSet()),
+					mayMisspellPathnameKeywords(spelled), mutatesPackages(spelled));
 		}
 
 		private static boolean selectedBy(String entry, Spellings spelled) {
@@ -7477,20 +7515,29 @@ public final class LispPreludeLibrary {
 			if (source == null && this.writesCompilerMacros) {
 				source = COMPILER_MACRO_WRITES_SOURCES.get(key);
 			}
-			return source == null && this.wide.contains(key) ? VALUES_SOURCES.get(key) : source;
+			if (source == null && this.wide.contains(key)) {
+				source = VALUES_SOURCES.get(key);
+			}
+			if (source == null && !this.makesPackages) {
+				source = FROZEN_PACKAGE_SOURCES.get(key);
+			}
+			if (this.checksPathnameKeywords && LispNames.MAKE_PATHNAME.equals(key)) {
+				source = String.valueOf(source == null ? SOURCES.get(key) : source)
+					.replace(LispNames.LAMBDA_ALLOW_OTHER_KEYS.toLowerCase(java.util.Locale.ROOT), "");
+			}
+			return source;
 		}
 
 		List<LispVal> formsFor(String name) {
-			String key = member(name);
-			String source = ownSource(key);
-			return source == null ? LispPreludeLibrary.formsFor(name, this.readtables) : FORMS.computeIfAbsent(key,
-					n -> List.copyOf(LispReader.readAllFromString(source, Features.INTERPRETER)));
+			String source = ownSource(member(name));
+			return source == null ? LispPreludeLibrary.formsFor(name, this.readtables) : FORMS.computeIfAbsent(source,
+					text -> List.copyOf(LispReader.readAllFromString(text, Features.INTERPRETER)));
 		}
 
 		java.util.Set<String> memberNames(String name) {
-			String key = member(name);
-			return ownSource(key) == null ? entryMemberNames(name, this.readtables)
-					: MEMBER_NAMES.computeIfAbsent(key, n -> symbolNames(formsFor(n), false));
+			String source = ownSource(member(name));
+			return source == null ? entryMemberNames(name, this.readtables)
+					: MEMBER_NAMES.computeIfAbsent(source, text -> symbolNames(formsFor(name), false));
 		}
 
 	}
@@ -8283,6 +8330,11 @@ public final class LispPreludeLibrary {
 			return spelled.spellsAny(RUNTIME_PACKAGE_OPERATORS) && spelled.walkedAny("packages-looked-up",
 					am.ik.rontolisp.macro.LispMacroExpander::looksPackagesUp, RUNTIME_PACKAGE_OPERATORS);
 		}
+		// %require-symbols: the check of what export, unexport and import take.
+		if (LispNames.REQUIRE_SYMBOLS_INTERNAL.equals(entry)) {
+			return spelled.spellsAny(SYMBOL_TAKING_OPERATORS) && spelled.walkedAny("symbols-checked",
+					am.ik.rontolisp.macro.LispMacroExpander::checksSymbols, SYMBOL_TAKING_OPERATORS);
+		}
 		// %use-package: the use-package lowering of such a program, for a package that
 		// may be missing or KEYWORD.
 		if (LispNames.USE_PACKAGE_INTERNAL.equals(entry)) {
@@ -8327,6 +8379,9 @@ public final class LispPreludeLibrary {
 	private static final String[] RUNTIME_PACKAGE_OPERATORS = am.ik.rontolisp.macro.LispMacroExpander.RUNTIME_PACKAGE_OPERATORS
 		.toArray(String[]::new);
 
+	private static final String[] SYMBOL_TAKING_OPERATORS = am.ik.rontolisp.macro.LispMacroExpander.SYMBOL_TAKING_OPERATORS
+		.toArray(String[]::new);
+
 	/**
 	 * The run-time function-name helpers' sites ({@code RuntimeFunctionNames.sites}): a
 	 * fact across forms, so made over the whole program.
@@ -8344,7 +8399,7 @@ public final class LispPreludeLibrary {
 	 * Whether the program can ask for a symbol it only read, or whether a package has a
 	 * symbol at all: it walks more than a package's externals, spells {@code find-symbol}
 	 * (uiop's {@code find-symbol*} is a call of it), or reads the status of an
-	 * {@code intern} with a package. Asked of the program as read, before any splice
+	 * {@code intern}. Asked of the program as read, before any splice
 	 * ({@code UserMacroExpander}).
 	 * @param program the top-level forms
 	 * @return whether the names the program read must reach the compilers
@@ -8491,6 +8546,47 @@ public final class LispPreludeLibrary {
 			}
 			return false;
 		}, name);
+	}
+
+	/** The keywords of {@code make-pathname} (CLHS). */
+	private static final java.util.Set<String> PATHNAME_KEYWORDS = java.util.Set.of(":HOST", ":DEVICE", ":DIRECTORY",
+			":NAME", ":TYPE", ":VERSION", ":DEFAULTS", ":CASE");
+
+	/**
+	 * Whether a compiled program may hand {@code make-pathname} a keyword tail that has
+	 * to be judged when the call runs: the name stands anywhere but at the head of a call
+	 * that spells every keyword, each one of the operator's and with a value.
+	 */
+	private static boolean mayMisspellPathnameKeywords(Spellings spelled) {
+		return spelled.walkedAny("make-pathname-keywords", forms -> {
+			for (LispVal form : forms) {
+				if (mayMisspellPathnameKeywords(form, spelled.canonical)) {
+					return true;
+				}
+			}
+			return false;
+		}, LispNames.MAKE_PATHNAME);
+	}
+
+	private static boolean mayMisspellPathnameKeywords(LispVal form, boolean canonical) {
+		LispVal rest = form;
+		if (form instanceof LispCons call && call.car() instanceof LispSymbol head
+				&& matches(head.name(), LispNames.MAKE_PATHNAME, canonical)) {
+			rest = call.cdr();
+			for (LispVal tail = rest; !(tail instanceof LispNil);) {
+				if (!(tail instanceof LispCons pair && pair.car() instanceof LispSymbol keyword
+						&& PATHNAME_KEYWORDS.contains(keyword.name()) && pair.cdr() instanceof LispCons value)) {
+					return true;
+				}
+				tail = value.cdr();
+			}
+		}
+		for (; rest instanceof LispCons cell; rest = cell.cdr()) {
+			if (mayMisspellPathnameKeywords(cell.car(), canonical)) {
+				return true;
+			}
+		}
+		return rest instanceof LispSymbol symbol && matches(symbol.name(), LispNames.MAKE_PATHNAME, canonical);
 	}
 
 	/**

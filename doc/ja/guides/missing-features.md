@@ -135,8 +135,9 @@ CLOS は**静的なサブセット**です
 クラスオプション `(:metaclass M)` は定義時にクラス定義プロトコルを実行します
 （[`defclass`](../reference/special-forms/defclass.md) 参照）— これが postmodern
 の DAO 層を無改変でロードする仕組みです。多重継承も動作します
-（クラス優先順位リスト、スーパークラス間のスロットマージ）。対象外: 実行時のクラス構築
-（計算されたデータからの `ensure-class`、クラス再定義）—
+（クラス優先順位リスト、スーパークラス間のスロットマージ）。クラスは
+[定義し直せます](../reference/special-forms/defclass.md)。対象外: 実行時のクラス構築
+（計算されたデータからの `ensure-class`）—
 コンパイルされたプログラムのクラスの集合はコンパイル時に固定されます。実行時に作った
 メソッドは [`add-method`](../reference/functions/add-method.md) で総称関数に加わります。
 

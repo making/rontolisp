@@ -1235,11 +1235,14 @@ class PackageResolverTest {
 	}
 
 	@Test
-	void unusePackageWithAComputedDesignatorOrABadArityStaysARuntimeCall() {
-		// Nothing to consume at compile time; and the arity is the FUNCTION's error
-		// to signal (a catchable program-error), not this pass's.
-		assertThat(resolve("(unuse-package (find-my-package))")).isEqualTo("(UNUSE-PACKAGE (FIND-MY-PACKAGE))");
-		assertThat(resolve("(unuse-package)")).isEqualTo("(UNUSE-PACKAGE)");
+	void aPackageDirectiveOfAComputedDesignatorABadArityOrADottedListStaysARuntimeCall() {
+		// Nothing to consume at compile time; and the arity and the dotted list are the
+		// FUNCTION's errors to signal (a catchable program-error, a type-error), not
+		// this pass's.
+		for (String call : List.of("(UNUSE-PACKAGE (FIND-MY-PACKAGE))", "(UNUSE-PACKAGE)",
+				"(USE-PACKAGE '(:CL . :KEYWORD))", "(EXPORT '(A . B))", "(IMPORT '(A . B))")) {
+			assertThat(resolve(call)).isEqualTo(call);
+		}
 	}
 
 	@Test

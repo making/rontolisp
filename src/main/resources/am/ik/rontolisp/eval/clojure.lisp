@@ -2423,36 +2423,30 @@
         (if (rontolisp::%clojure-twin-p x) (rontolisp::%clojure-twin-of x) x))
       c))
 
-(defun rontolisp::%clojure-host-class-rows (name)
-  "The class rows (name base ...) of the host Throwable class NAME and of each
-   of its supers, NIL when NAME names none: the rows of the class of a host
-   Throwable no construction names, which the lowering could not resolve. A
-   host arm like %clojure-host-class: a program with no java: operator gets a
-   body answering NIL, since no host object exists there."
+(defun rontolisp::%clojure-host-name-bases (name throwable)
+  "The names of the bases of the host class NAME, superclass first, :none where
+   the host has no such class, or where THROWABLE and it is no Throwable: the
+   class of a host Throwable no construction names, which the lowering could not
+   resolve, and its supers. A host arm like %clojure-host-class: a program with
+   no java: operator gets a body answering :none, since no host object exists
+   there."
   (if (position #\. name)
       (handler-case (let ((class
                            (java:static "java.lang.Class" "forName" name)))
-                      (if (java:call (java:static "java.lang.Class" "forName"
-                                                  "java.lang.Throwable")
-                                     "isAssignableFrom" class)
-                          (rontolisp::%clojure-host-rows class nil)))
-        (error () nil))))
-
-(defun rontolisp::%clojure-host-rows (class rows)
-  "ROWS plus the class rows of the host class CLASS and of each of its supers
-   that ROWS lack."
-  (let ((name (java:call class "getName")))
-    (if (rontolisp::%clojure-class-row name rows)
-        rows
-        (let* ((super (java:call class "getSuperclass"))
-               (bases
-                (append (if super (list super))
-                        (coerce (java:call class "getInterfaces") 'list)))
-               (names nil))
-          (dolist (b bases) (setq names (cons (java:call b "getName") names)))
-          (setq rows (cons (cons name (reverse names)) rows))
-          (dolist (b bases) (setq rows (rontolisp::%clojure-host-rows b rows)))
-          rows))))
+                      (if (or (not throwable)
+                              (java:call (java:static "java.lang.Class"
+                                                      "forName"
+                                                      "java.lang.Throwable")
+                                         "isAssignableFrom" class))
+                          (let ((super (java:call class "getSuperclass")))
+                            (mapcar (lambda (base) (java:call base "getName"))
+                                    (append (if super (list super))
+                                            (coerce
+                                             (java:call class "getInterfaces")
+                                             'list))))
+                          :none))
+        (error () :none))
+      :none))
 
 ;; A condition standing for a host exception alone (%clojure-host-failure-p)
 ;; is that exception's: the arm goes from a program that can make no host
@@ -3015,25 +3009,54 @@
 ;;;; Class chains: what isa?, parents and ancestors read off a class keyword.
 ;;
 ;; A class keyword (the one class answers, or a class spelling lowered to it)
-;; names a class when the program's class rows ROWS (c%h-supers, read off
-;; clojure/ClojureClassBases) hold a row (name base ...) for its name: the
-;; oracle's bases, the superclass first, then the interfaces. A row (name . t)
-;; is a class whose host classes are no one value here (a core kind; a record
-;; or deftype, whose class designator names its row): its supers are
-;; java.lang.Object alone, its bases unknown. Any other keyword is no class,
-;; but for the class of a host Throwable no construction names, whose rows the
-;; host answers.
+;; names a class when the program's class table TABLE (c%h-supers, noted from
+;; the rows clojure/ClojureClassBases resolves) holds its name, to the names of
+;; the oracle's bases, the superclass first, then the interfaces; none of
+;; java.lang.Object and of an interface extending none. T stands for unknown
+;; bases (a record's or deftype's class, which its designator names): its supers
+;; are java.lang.Object alone. Any other keyword is no class, but for the class
+;; of a host Throwable no construction names, whose bases the host answers.
 
-(defun rontolisp::%clojure-class-rows (k rows)
-  "ROWS when they hold the row of the class keyword or designator K (a
-   record's or deftype's, by its class name), the host's rows of K's
-   Throwable class ahead of them when they do not, NIL when K names no class."
+(defun rontolisp::%clojure-note-class-bases (rows table)
+  "TABLE with the class rows ROWS, (name base ...) or (name . t) each: a base is
+   a class of no bases unless a row of its own names them."
+  (dolist (row rows)
+    (if (consp (cdr row))
+        (dolist (base (cdr row))
+          (if (eq (gethash base table :none) :none)
+              (setf (gethash base table) nil))))
+    (setf (gethash (car row) table) (cdr row)))
+  table)
+
+(defun rontolisp::%clojure-note-value-classes (family rows table)
+  "TABLE with the class rows ROWS of the values a program may make of the kind
+   FAMILY names (clojure/ClojureArms): a program making none sheds the call."
+  (declare (ignore family))
+  (rontolisp::%clojure-note-class-bases rows table))
+
+(defun rontolisp::%clojure-class-value-bases (k table)
+  "The names of the bases of the class keyword or designator K (a record's or
+   deftype's, by its class name), T where they are unknown, :none where K names
+   no class."
   (let ((name (rontolisp::%clojure-class-value-name k)))
     (if name
-        (if (rontolisp::%clojure-class-row name rows)
-            rows
-            (let ((host (rontolisp::%clojure-host-class-rows name)))
-              (if host (append host rows)))))))
+        (let ((bases (gethash name table :none)))
+          (if (eq bases :none)
+              (rontolisp::%clojure-host-name-bases name t)
+              bases))
+        :none)))
+
+(defun rontolisp::%clojure-names-class-p (k table)
+  "Whether K names a class (descendants of one is the oracle's refusal)."
+  (not (eq (rontolisp::%clojure-class-value-bases k table) :none)))
+
+(defun rontolisp::%clojure-class-name-bases (name table)
+  "The names of the bases of the class NAME, a super of a class TABLE or the host
+   knows."
+  (let ((bases (gethash name table :none)))
+    (if (eq bases :none)
+        (setq bases (rontolisp::%clojure-host-name-bases name nil)))
+    (if (consp bases) bases)))
 
 (defun rontolisp::%clojure-class-value-name (k)
   "The binary name of the class value K: a class keyword's, a designator's, or a
@@ -3050,69 +3073,70 @@
   (or (rontolisp::%clojure-designator-p x)
       (if (rontolisp::%clojure-host-class-name x) t nil)))
 
-(defun rontolisp::%clojure-class-row (name rows)
-  "The row of the class NAME among ROWS, NIL when they hold none."
-  (if rows
-      (if (equal (car (car rows)) name)
-          (car rows)
-          (rontolisp::%clojure-class-row name (cdr rows)))))
+(defun rontolisp::%clojure-class-keyword (name)
+  "The class keyword of the class NAME."
+  (list :c%keyword name))
 
-(defun rontolisp::%clojure-class-keywords (names)
-  "The class keywords of the class names NAMES, in order."
-  (if names
-      (cons (list :c%keyword (car names))
-            (rontolisp::%clojure-class-keywords (cdr names)))))
-
-(defun rontolisp::%clojure-class-bases (k rows object)
-  "The bases of the class keyword K as keywords, ROWS holding its row; a class
-   whose bases are unknown answers java.lang.Object when OBJECT, else none."
-  (let ((bases
-         (cdr
-          (rontolisp::%clojure-class-row
-           (rontolisp::%clojure-class-value-name k) rows))))
-    (rontolisp::%clojure-class-keywords
-     (if (eq bases t) (if object '("java.lang.Object")) bases))))
-
-(defun rontolisp::%clojure-class-isa (h child parent rows)
+(defun rontolisp::%clojure-class-isa (h child parent table)
   "isa? of CHILD on PARENT past the hierarchy H's own walk: a class keyword
    CHILD isa java.lang.Object (the oracle's isAssignableFrom takes every class,
-   an interface too) and whatever one of its bases isa."
-  (let ((rows (rontolisp::%clojure-class-rows child rows)) (found nil))
-    (if rows
-        (if (equal parent '(:c%keyword "java.lang.Object"))
-            t
-            (progn
-              (dolist (base (rontolisp::%clojure-class-bases child rows t))
-                (if (and (not found) (c%h-isa? h base parent)) (setq found t)))
-              found)))))
+   an interface too), each of its supers and whatever one of them derives from
+   in H."
+  (let ((bases (rontolisp::%clojure-class-value-bases child table)))
+    (if (not (eq bases :none))
+        (or (equal parent '(:c%keyword "java.lang.Object"))
+            (rontolisp::%clojure-class-names-isa
+             (gethash '(:c%keyword "ancestors") h)
+             (if (eq bases t) '("java.lang.Object") bases) parent table)))))
 
-(defun rontolisp::%clojure-class-parents (k rows)
+(defun rontolisp::%clojure-class-names-isa (derived names parent table)
+  "Whether one of the classes NAMES or of their supers is PARENT, or derives from
+   it in DERIVED, the ancestors of a hierarchy."
+  (let ((found nil))
+    (dolist (name names)
+      (if (not found)
+          (let ((k (rontolisp::%clojure-class-keyword name)))
+            (setq found
+                  (or (equal k parent)
+                      (c%h-mem? parent (c%h-set-list (c%h-get-set derived k)))
+                      (rontolisp::%clojure-class-names-isa derived
+                       (rontolisp::%clojure-class-name-bases name table) parent
+                       table))))))
+    found))
+
+(defun rontolisp::%clojure-class-parents (k table)
   "What parents adds for the class keyword K: its bases, none for a class
    whose bases are unknown or a value of no class."
-  (let ((rows (rontolisp::%clojure-class-rows k rows)))
-    (if rows (rontolisp::%clojure-class-bases k rows nil))))
+  (let ((bases (rontolisp::%clojure-class-value-bases k table)))
+    (if (consp bases) (mapcar #'rontolisp::%clojure-class-keyword bases))))
 
-(defun rontolisp::%clojure-class-supers (k rows acc)
-  "ACC plus the supers of the class keyword K (the oracle's supers: every
-   base and its supers), ROWS holding their rows."
-  (dolist (base (rontolisp::%clojure-class-bases k rows t))
-    (if (not (c%h-mem? base acc))
-        (setq acc
-              (rontolisp::%clojure-class-supers base rows (cons base acc)))))
+(defun rontolisp::%clojure-class-supers (names table acc)
+  "ACC plus the class keywords of the classes NAMES and of their supers (the
+   oracle's supers of a class whose bases they are)."
+  (dolist (name names)
+    (let ((k (rontolisp::%clojure-class-keyword name)))
+      (if (not (c%h-mem? k acc))
+          (setq acc
+                (rontolisp::%clojure-class-supers
+                 (rontolisp::%clojure-class-name-bases name table) table
+                 (cons k acc))))))
   acc)
 
-(defun rontolisp::%clojure-class-ancestors (h k rows)
+(defun rontolisp::%clojure-class-ancestors (h k table)
   "What ancestors adds for the class keyword K in the hierarchy H: its supers
    and each one's ancestors in H, none for a value of no class."
-  (let ((rows (rontolisp::%clojure-class-rows k rows)) (out nil))
-    (if rows
-        (let ((supers (rontolisp::%clojure-class-supers k rows nil)))
-          (dolist (s supers)
-            (setq out
-                  (append (c%h-set-list
-                           (c%h-get-set (gethash '(:c%keyword "ancestors") h)
-                                        s)) out)))
-          (append supers out)))))
+  (let* ((bases (rontolisp::%clojure-class-value-bases k table))
+         (supers
+          (rontolisp::%clojure-class-supers
+           (if (eq bases t) '("java.lang.Object") (if (consp bases) bases))
+           table nil))
+         (out nil))
+    (dolist (s supers)
+      (setq out
+            (append (c%h-set-list
+                     (c%h-get-set (gethash '(:c%keyword "ancestors") h) s))
+                    out)))
+    (append supers out)))
 
 (defun rontolisp::%clojure-class-descendants-refusal ()
   "descendants of a class keyword: the oracle's refusal."
@@ -3137,7 +3161,7 @@
 (defun rontolisp::%clojure-designator-class-bases (c)
   "The bases of the class designator C (%clojure-bases), NIL where the tables
    know none: a program type whose definition noted none (its bases are the
-   class rows' there)."
+   class table's there)."
   (handler-case (rontolisp::%clojure-bases c) (error () nil)))
 
 (defun rontolisp::%clojure-designator-supers (c acc)
@@ -3154,16 +3178,18 @@
 
 (defun rontolisp::%clojure-host-class-keys (c kinds)
   "The keys the class value C (a host class object or a designator) stands under
-   in a hierarchy: C, its class keyword, and the keyword of the core kind KINDS
+   in a hierarchy: C, its class keyword, and the kind keyword class answers for
+   its values (%clojure-kind-of-class), else the one of the core kind KINDS
    gives its simple name."
   (let* ((name (rontolisp::%clojure-class-value-name c))
          (dot (position #\. name :from-end t))
          (simple (if dot (subseq name (+ dot 1)) name))
-         (keys (list c (list :c%keyword name))))
-    (dolist (entry kinds)
-      (if (equal (car entry) simple)
-          (setq keys (append keys (list (list :c%keyword (cdr entry)))))))
-    keys))
+         (kind (rontolisp::%clojure-kind-of-class c)))
+    (if (not kind)
+        (dolist (entry kinds)
+          (if (equal (car entry) simple)
+              (setq kind (list :c%keyword (cdr entry))))))
+    (cons c (cons (list :c%keyword name) (if kind (list kind))))))
 
 (defun rontolisp::%clojure-host-class-supers (c acc)
   "ACC plus the supers of the host class object C (the oracle's supers: every
@@ -3186,16 +3212,16 @@
         (setq out (append (c%h-set-list (c%h-get-set table k)) out))))
     out))
 
-(defun rontolisp::%clojure-host-class-isa (h child parent rows kinds)
+(defun rontolisp::%clojure-host-class-isa (h child parent table kinds)
   "isa? of CHILD on PARENT past the hierarchy H's own walk, in a program that
    can hold a host class object: a host class CHILD isa java.lang.Object (the
    oracle's isAssignableFrom: unless primitive) and whatever it or one of its
    supers is or derives from under any of its keys; a CHILD of any other class
    isa a host class PARENT when it isa one of PARENT's keywords; anything else
-   walks the class rows ROWS (%clojure-class-isa)."
+   walks the class table TABLE (%clojure-class-isa)."
   (cond ((or (rontolisp::%clojure-designator-p child)
              (rontolisp::%clojure-designator-p parent))
-         (rontolisp::%clojure-class-designator-isa h child parent rows kinds))
+         (rontolisp::%clojure-class-designator-isa h child parent table kinds))
         ((rontolisp::%clojure-host-class-name child)
          (if (equal parent '(:c%keyword "java.lang.Object"))
              (not (java:call child "isPrimitive"))
@@ -3224,7 +3250,7 @@
            (dolist (k (cdr (rontolisp::%clojure-host-class-keys parent kinds)))
              (if (and (not found) (c%h-isa? h child k)) (setq found t)))
            found))
-        (t (rontolisp::%clojure-class-isa h child parent rows))))
+        (t (rontolisp::%clojure-class-isa h child parent table))))
 
 (defun rontolisp::%clojure-class-name-isa-key-p (h c name kinds)
   "Whether one of the keys the class value C stands under (its kind's keyword
@@ -3242,14 +3268,14 @@
       (if (equal (rontolisp::%clojure-class-value-name k) name) (setq found t)))
     found))
 
-(defun rontolisp::%clojure-class-designator-isa (h child parent rows kinds)
+(defun rontolisp::%clojure-class-designator-isa (h child parent table kinds)
   "isa? where one side is a class designator (a class value the host makes none
    of: a native image's, and a java: program holds it beside the host's own
    classes): a designator CHILD isa java.lang.Object (the oracle's
    isAssignableFrom takes every class, an interface too) and whatever it or one
    of its bases is or derives from under any of its keys; a CHILD of any other
    class isa a designator PARENT when it isa one of PARENT's keys; anything
-   else walks the class rows ROWS (%clojure-class-isa)."
+   else walks the class table TABLE (%clojure-class-isa)."
   (let ((parent-name (rontolisp::%clojure-class-value-name parent)))
     (cond ((rontolisp::%clojure-designator-p child)
            (let ((bases (rontolisp::%clojure-designator-class-bases child)))
@@ -3270,7 +3296,7 @@
                                      (rontolisp::%clojure-host-class-derived
                                       (gethash '(:c%keyword "ancestors") h)
                                       classes kinds)))))
-                 (rontolisp::%clojure-class-isa h child parent rows))))
+                 (rontolisp::%clojure-class-isa h child parent table))))
           (t
            (let ((found nil))
              (dolist (k
@@ -3278,7 +3304,7 @@
                (if (and (not found) (c%h-isa? h child k)) (setq found t)))
              found)))))
 
-(defun rontolisp::%clojure-host-class-parents (h k rows kinds)
+(defun rontolisp::%clojure-host-class-parents (h k table kinds)
   "What parents adds for K in a program that can hold a host class object: a
    host class's bases (the oracle's bases) and what any of its keys derives
    from in the hierarchy H; anything else %clojure-class-parents."
@@ -3288,16 +3314,16 @@
                (append bases
                        (rontolisp::%clojure-host-class-derived
                         (gethash '(:c%keyword "parents") h) (list k) kinds))
-               (rontolisp::%clojure-class-parents k rows))))
+               (rontolisp::%clojure-class-parents k table))))
         ((rontolisp::%clojure-host-class-name k)
          (let ((super (java:call k "getSuperclass")))
            (append (if super (list super))
                    (coerce (java:call k "getInterfaces") 'list)
                    (rontolisp::%clojure-host-class-derived
                     (gethash '(:c%keyword "parents") h) (list k) kinds))))
-        (t (rontolisp::%clojure-class-parents k rows))))
+        (t (rontolisp::%clojure-class-parents k table))))
 
-(defun rontolisp::%clojure-host-class-ancestors (h k rows kinds)
+(defun rontolisp::%clojure-host-class-ancestors (h k table kinds)
   "What ancestors adds for K in a program that can hold a host class object: a
    host class's supers and what any key of it or of one of them derives from in
    the hierarchy H; anything else %clojure-class-ancestors."
@@ -3309,63 +3335,63 @@
                          (rontolisp::%clojure-host-class-derived
                           (gethash '(:c%keyword "ancestors") h) (cons k supers)
                           kinds)))
-               (rontolisp::%clojure-class-ancestors h k rows))))
+               (rontolisp::%clojure-class-ancestors h k table))))
         ((rontolisp::%clojure-host-class-name k)
          (let ((supers (rontolisp::%clojure-host-class-supers k nil)))
            (append supers
                    (rontolisp::%clojure-host-class-derived
                     (gethash '(:c%keyword "ancestors") h) (cons k supers)
                     kinds))))
-        (t (rontolisp::%clojure-class-ancestors h k rows))))
+        (t (rontolisp::%clojure-class-ancestors h k table))))
 
-(defun rontolisp::%clojure-host-names-class-p (k rows)
+(defun rontolisp::%clojure-host-names-class-p (k table)
   "Whether K names a class, in a program that can hold a host class object: a
-   host class object, or a class keyword ROWS resolve (descendants of either
+   host class object, or a class keyword TABLE resolves (descendants of either
    is the oracle's refusal)."
   (or (rontolisp::%clojure-host-class-name k)
-      (rontolisp::%clojure-class-rows k rows)))
+      (rontolisp::%clojure-names-class-p k table)))
 
 ;;;; Class values: what parents, ancestors and descendants answer for a class.
 ;;
 ;; In a program that can hold a class value no keyword is (a class literal, a
-;; Class/forName), a reader answers each class keyword whose name OBJECTS (the
-;; c%h-class-objects the lowering read off the rows) holds as the value its
-;; name reads as in value position, so (ancestors Long) holds Number: the
-;; host's class object where the walk is the host's, else its designator, which
-;; the hierarchy reads back as the keyword (clojure/ClojureHierarchyLowering).
+;; Class/forName), a reader answers each class keyword the class table TABLE
+;; (c%h-supers) holds the bases of as the value its name reads as in value
+;; position, so (ancestors Long) holds Number: the host's class object where the
+;; walk is the host's, else its designator, which the hierarchy reads back as
+;; the keyword (clojure/ClojureHierarchyLowering). A program type's class, whose
+;; bases the table does not know, keeps its designator.
 
-(defun rontolisp::%clojure-class-object-name (x objects)
-  "The name of the class keyword X when OBJECTS holds it, else NIL."
-  (if (and (consp x) (eq (car x) :c%keyword) (c%h-mem? (car (cdr x)) objects))
-      (car (cdr x))))
-
-(defun rontolisp::%clojure-class-host-values (members objects)
-  "MEMBERS with each class keyword OBJECTS names as its class value, where the
+(defun rontolisp::%clojure-class-host-values (members table)
+  "MEMBERS with each class keyword TABLE knows as its class value, where the
    walk is the host's."
-  (rontolisp::%clojure-class-designator-values members objects))
+  (rontolisp::%clojure-class-designator-values members table))
 
-(defun rontolisp::%clojure-class-designator-values (members objects)
-  "MEMBERS with each class keyword OBJECTS names as its class value
-   (%clojure-class-value)."
+(defun rontolisp::%clojure-class-designator-values (members table)
+  "MEMBERS with each class keyword TABLE knows as its class value
+   (%clojure-class-value); a kind's keyword is no class's, its name without a
+   dot."
   (let ((out nil))
     (dolist (m members)
-      (let ((name (rontolisp::%clojure-class-object-name m objects)))
+      (let ((name (if (and (consp m) (eq (car m) :c%keyword)) (car (cdr m)))))
         (setq out
-              (cons (if name (rontolisp::%clojure-class-value name) m) out))))
+              (cons (if (and name (listp (gethash name table t))
+                             (position #\. name))
+                        (rontolisp::%clojure-class-value name)
+                        m) out))))
     out))
 
-(defun rontolisp::%clojure-class-designator-key (x objects)
+(defun rontolisp::%clojure-class-designator-key (x table)
   "X as a hierarchy key where the walk is not the host's: a class value of a
-   kind's class its kind keyword, of a class OBJECTS names its class keyword --
-   a designator, and on the interpreter a host class object of a program naming
-   no java: operator -- anything else X."
+   kind's class its kind keyword, of a class TABLE knows the bases of its class
+   keyword -- a designator, and on the interpreter a host class object of a
+   program naming no java: operator -- anything else X."
   (let ((name
          (if (rontolisp::%clojure-designator-p x)
              (car (cdr x))
              (rontolisp::%clojure-host-class-name x))))
     (if name
         (or (rontolisp::%clojure-kind-of-class x)
-            (if (c%h-mem? name objects) (list :c%keyword name) x))
+            (if (listp (gethash name table t)) (list :c%keyword name) x))
         x)))
 
 ;;;; Equality: the = family over every value shape.
@@ -6829,31 +6855,27 @@
 (defun rontolisp::%clojure-unescape-part (s)
   "Undo the mangle over the string S: %c -> :, %% -> %, anything else literal
    (the %clojure-write-demangled rule, as a value)."
-  (let ((out "") (i 0) (n (length s)))
+  (let ((out nil) (i 0) (n (length s)))
     (do ()
-        ((>= i n) out)
+        ((>= i n) (concatenate 'string (nreverse out)))
       (let ((c (char s i)))
-        (if (and (char= c #\%) (< (+ i 1) n)
-                 (or (char= (char s (+ i 1)) #\%) (char= (char s (+ i 1)) #\c)))
+        (setq i (+ i 1))
+        (if (and (char= c #\%) (< i n)
+                 (or (char= (char s i) #\%) (char= (char s i) #\c)))
             (progn
-              (setq out
-                    (concatenate 'string out
-                     (%string (if (char= (char s (+ i 1)) #\c) #\: #\%))))
-              (setq i (+ i 2)))
-            (progn
-              (setq out (concatenate 'string out (%string c)))
-              (setq i (+ i 1))))))))
+              (if (char= (char s i) #\c) (setq c #\:))
+              (setq i (+ i 1))))
+        (setq out (cons c out))))))
 
 (defun rontolisp::%clojure-escape-part (s)
   "The mangle over the string S: % -> %%, : -> %c (slash passes through, so a
    later split at the first slash sees the real separator)."
-  (let ((out "") (n (length s)))
-    (do ((i 0 (+ i 1)))
-        ((>= i n) out)
+  (let ((out nil))
+    (dotimes (i (length s))
       (let ((c (char s i)))
-        (cond ((char= c #\%) (setq out (concatenate 'string out "%%")))
-              ((char= c #\:) (setq out (concatenate 'string out "%c")))
-              (t (setq out (concatenate 'string out (%string c)))))))))
+        (if (or (char= c #\%) (char= c #\:)) (setq out (cons #\% out)))
+        (setq out (cons (if (char= c #\:) #\c c) out))))
+    (concatenate 'string (nreverse out))))
 
 (defun rontolisp::%clojure-symbol-full-name (x)
   "The Clojure spelling of the symbol X: the member name demangled (the c%
@@ -9591,6 +9613,11 @@
 (defun rontolisp::%clojure-is-volatile (x)
   "volatile?: the atom cell volatile! builds, which carries a second slot."
   (and (rontolisp::%clojure-atom-p x) (= (length (car (cdr x))) 2)))
+
+(defun rontolisp::%clojure-volatile-p (x)
+  "Whether X is a volatile: the test of the volatile family's arms, which a
+   program calling no volatile! folds (clojure/ClojureArms)."
+  (rontolisp::%clojure-is-volatile x))
 
 ;; A type implementing IPending answers its isRealized: an arm of the
 ;; pending-interface family ("Collection interfaces").

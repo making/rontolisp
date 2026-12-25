@@ -28,7 +28,7 @@ final class WasmAbsCompiler {
 			WasmFloatOperands.Operands operands = WasmFloatOperands.evaluate(args.subList(1, 2), ctx);
 			operands.emitHoldsComplex(ctx);
 			ctx.writer.write(Instruction.IF);
-			ctx.writer.writeRefType(true, Type.EQ.code());
+			ctx.writer.writeRefType(true, Type.EQ);
 			operands.pushBoxed(0, ctx);
 			complexBlock.emitCall(ctx, WasmComplexBlock.Fn.ABS);
 			ctx.writer.write(Instruction.ELSE);
@@ -60,7 +60,7 @@ final class WasmAbsCompiler {
 			ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 			ctx.writer.writeHeapType(WasmLispCompiler.TYPE_FLOAT);
 			ctx.writer.write(Instruction.IF);
-			ctx.writer.writeRefType(true, Type.EQ.code());
+			ctx.writer.writeRefType(true, Type.EQ);
 			ctx.writer.write(Instruction.GET_LOCAL);
 			ctx.writer.writeUnsignedLeb128(tmpSlot);
 			ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
@@ -80,7 +80,7 @@ final class WasmAbsCompiler {
 				ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 				ctx.writer.writeHeapType(WasmLispCompiler.TYPE_COMPLEX);
 				ctx.writer.write(Instruction.IF);
-				ctx.writer.writeRefType(true, Type.EQ.code());
+				ctx.writer.writeRefType(true, Type.EQ);
 				ctx.writer.write(Instruction.GET_LOCAL);
 				ctx.writer.writeUnsignedLeb128(tmpSlot);
 				complexBlock.emitCall(ctx, WasmComplexBlock.Fn.ABS);
@@ -98,7 +98,7 @@ final class WasmAbsCompiler {
 			ctx.writer.write(Instruction.I32_LT_S);
 			// if x < 0: return (0 - x)
 			ctx.writer.write(Instruction.IF);
-			ctx.writer.writeRefType(true, Type.EQ.code());
+			ctx.writer.writeRefType(true, Type.EQ);
 			ctx.writer.write(Instruction.I32_CONST);
 			ctx.writer.writeSignedLeb128(0);
 			ctx.writer.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);

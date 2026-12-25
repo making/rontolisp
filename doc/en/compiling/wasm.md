@@ -407,7 +407,10 @@ comparisons, when enough of them pay for its one unboxing, also keeps its
 unboxed `i64` value there, so each comparison is one `i64` compare instead of a
 call into the generic comparison wrapper. It also compiles a run of instructions that
 several functions repeat once, as a function each of its places calls: some 15
-to 30% of a large module; and functions that differ only in integer constants
+to 30% of a large module (`--optimize=default` does so only where the run is on
+the way to an error, runs once as the program starts, or is what an inline path
+falls back to for a value of another type than it expects); and functions that
+differ only in integer constants
 once, as a function taking those constants as arguments. A dispatch whose every
 case ends its function — a `case` over integers in tail position, a Java
 `toString()`, `equals` or `hashCode()` over the classes of a large program — is

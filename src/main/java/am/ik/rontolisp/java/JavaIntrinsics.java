@@ -6,9 +6,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispDouble;
+import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
@@ -2255,8 +2257,9 @@ final class JavaIntrinsics {
 			.method("split", new ArrayType(string), (lowering, call) -> split(lowering, call, call.argument(1)), string,
 					i)
 			.method("matches", b,
-					(lowering, call) -> pattern(lowering, "matchesText", List.of(call.argument(0), call.self()),
-							call.arguments().get(0), null),
+					(lowering, call) -> call.arguments().get(0).constant() != null
+							? matching(lowering, call, call.self())
+							: once(lowering, call.self(), text -> matching(lowering, call, text)),
 					string)
 			.method("replaceAll", string,
 					(lowering, call) -> pattern(lowering, "replaceText",
@@ -2319,6 +2322,25 @@ final class JavaIntrinsics {
 				call("if", call("<", code, integer(0)), runtimeCall("string-index", index, text), code));
 	}
 
+	/** {@code String.matches} of a text, which {@code Pattern.matches} takes last. */
+	private static LispVal matching(Context lowering, Invocation call, LispVal text) {
+		return pattern(lowering, "matchesText", List.of(call.argument(0), text), call.arguments().get(0), null);
+	}
+
+	private static LispVal finite(Context lowering, Invocation call) {
+		return once(lowering, call.argument(0),
+				number -> call("not", call("or", runtimeCall("nan-p", number), runtimeCall("infinite-p", number))));
+	}
+
+	/**
+	 * A form that reads a value more than once, or after others: evaluated once, first.
+	 */
+	private static LispVal once(Context lowering, LispVal value, UnaryOperator<LispVal> reading) {
+		List<LispVal> bindings = new ArrayList<>();
+		LispVal form = reading.apply(held(lowering, value, bindings));
+		return bindings.isEmpty() ? form : list(cl("let"), list(bindings), form);
+	}
+
 	/** A form read twice: itself when it is simple, else a variable bound to it. */
 	private static LispVal held(Context lowering, LispVal form, List<LispVal> bindings) {
 		if (JavaForms.isSimple(form)) {
@@ -2327,6 +2349,16 @@ final class JavaIntrinsics {
 		LispSymbol variable = lowering.temporary();
 		bindings.add(list(variable, form));
 		return variable;
+	}
+
+	/**
+	 * {@code new StringBuilder(capacity)}: a program sees nothing of the capacity it asks
+	 * for but the refusal of one below zero, which the library never asks for.
+	 */
+	private static LispVal roomy(Context lowering, Invocation call) {
+		LispVal capacity = call.argument(0);
+		boolean fits = lowering.inLibrary() || capacity instanceof LispInteger constant && constant.value() >= 0;
+		return after(fits ? capacity : runtimeCall("array-length", capacity), characters());
 	}
 
 	private static LispVal characters() {
@@ -2344,8 +2376,17 @@ final class JavaIntrinsics {
 		string.declaration().methods
 			.add(new JavaClass.Method(string.declaration(), "<init>", List.of(self), Primitive.VOID, false, false, null,
 					(lowering, call) -> runtimeCall("sb-string", lowering.present(call.argument(0))), false));
+		// a member for each type a primitive may be of: what the one of an Object takes
+		// is
+		// boxed, and its text the box's
+		JavaEmitter inserted = (lowering, call) -> runtimeCall("sb-insert", call.self(), call.argument(0),
+				text(lowering, new Invocation(call.receiver(), call.arguments().subList(1, 2), false, call.pos()), 0));
+		for (JavaType inserting : List.of(string, new ArrayType(Primitive.CHAR), Primitive.BOOLEAN, Primitive.CHAR, i,
+				Primitive.LONG, Primitive.FLOAT, Primitive.DOUBLE)) {
+			builder.method("insert", self, inserted, i, inserting);
+		}
 		return builder.constructor((lowering, call) -> characters())
-			.constructor((lowering, call) -> characters(), i)
+			.constructor(JavaIntrinsics::roomy, i)
 			.constructor((lowering, call) -> runtimeCall("sb-append", characters(), lowering.present(call.argument(0))),
 					string)
 			.constructor(
@@ -2356,10 +2397,7 @@ final class JavaIntrinsics {
 							? runtimeCall("sb-append-char", call.self(), call.argument(0))
 							: runtimeCall("sb-append", call.self(), text(lowering, call, 0)))
 			.method("append", self, JavaIntrinsics::appendRange, object, i, i)
-			.method("insert", self,
-					(lowering, call) -> runtimeCall("sb-insert", call.self(), call.argument(0), text(lowering,
-							new Invocation(call.receiver(), call.arguments().subList(1, 2), false, call.pos()), 0)),
-					i, object)
+			.method("insert", self, inserted, i, object)
 			.method("insert", self, (lowering, call) -> lowering.library(SUPPORT, "insertRange",
 					List.of(call.self(), call.argument(0), lowering.stringOf(call.arguments().get(1), call.pos()),
 							call.argument(2), call.argument(3))),
@@ -2610,11 +2648,7 @@ final class JavaIntrinsics {
 			.statik("valueOf", self, (lowering, call) -> call.argument(0), d)
 			.statik("isNaN", b, nan, d)
 			.statik("isInfinite", b, infinite, d)
-			.statik("isFinite", b,
-					(lowering, call) -> call("not",
-							call("or", runtimeCall("nan-p", call.argument(0)),
-									runtimeCall("infinite-p", call.argument(0)))),
-					d)
+			.statik("isFinite", b, JavaIntrinsics::finite, d)
 			.statik("sum", d, host("+"), d, d)
 			.statik("max", d, runtime("double-max"), d, d)
 			.statik("min", d, runtime("double-min"), d, d)
@@ -2727,11 +2761,7 @@ final class JavaIntrinsics {
 			.statik("intBitsToFloat", f, runtime("bits-float"), i)
 			.statik("isNaN", b, runtime("nan-p"), f)
 			.statik("isInfinite", b, runtime("infinite-p"), f)
-			.statik("isFinite", b,
-					(lowering, call) -> call("not",
-							call("or", runtimeCall("nan-p", call.argument(0)),
-									runtimeCall("infinite-p", call.argument(0)))),
-					f)
+			.statik("isFinite", b, JavaIntrinsics::finite, f)
 			.statik("sum", f, (lowering, call) -> call("%single-float", call("+", call.argument(0), call.argument(1))),
 					f, f)
 			.statik("max", f, runtime("double-max"), f, f)
@@ -2772,11 +2802,9 @@ final class JavaIntrinsics {
 											: lowering.library(lowering.propertySet(null) ? SYSTEM_PROPERTIES : SUPPORT,
 													"flag", operands(call)),
 					string)
-			.statik("valueOf", self, (lowering, call) -> call.argument(0), b)
+			.statik("valueOf", self, (lowering, call) -> JavaForms.boxedBoolean(call.argument(0)), b)
 			.statik("valueOf", self,
-					(lowering, call) -> call("if", runtimeCall("parse-boolean", call.argument(0)), JavaForms.T,
-							JavaForms.BOXED_FALSE),
-					string)
+					(lowering, call) -> JavaForms.boxedBoolean(runtimeCall("parse-boolean", call.argument(0))), string)
 			.statik("toString", string,
 					(lowering, call) -> call("if", call.argument(0), JavaForms.string("true"),
 							JavaForms.string("false")),
@@ -2880,9 +2908,9 @@ final class JavaIntrinsics {
 			.statik("toChars", i, units(support("toChars")), i, new ArrayType(c), i)
 			.statik("codePointAt", i, support("codePointAt"), new ArrayType(c), i)
 			.statik("reverseBytes", c,
-					(lowering, call) -> call("logior",
-							call("ash", call("logand", call.argument(0), integer(0xFF)), integer(8)),
-							call("ash", call.argument(0), integer(-8))),
+					(lowering, call) -> once(lowering, call.argument(0),
+							code -> call("logior", call("ash", call("logand", code, integer(0xFF)), integer(8)),
+									call("ash", code, integer(-8)))),
 					c)
 			.statik("charCount", i,
 					(lowering, call) -> call("if", call(">=", call.argument(0), integer(0x10000)), integer(2),
@@ -3060,9 +3088,8 @@ final class JavaIntrinsics {
 		String arrays = "java.util.Arrays.";
 		// an array of references is an untyped vector whatever its element type
 		natives.put(arrays + "newArray(Object[],int)",
-				(lowering, call) -> lowering.arrayLike(
-						call("make-array", call.argument(1), new LispSymbol(":INITIAL-ELEMENT"), JavaForms.NIL),
-						call.argument(0)));
+				(lowering, call) -> lowering.arrayLike(call("make-array", runtimeCall("array-length", call.argument(1)),
+						new LispSymbol(":INITIAL-ELEMENT"), JavaForms.NIL), call.argument(0)));
 		natives.put(arrays + "sortRange(int[],int,int)", runtime("sort-ints"));
 		natives.put("java.util.Objects.requireNonNull(Object)",
 				(lowering, call) -> call("or", call.argument(0), JavaForms.runtimeCall("npe")));

@@ -347,7 +347,7 @@ final class WasmAsyncEmit {
 		w.write(1);
 		w.writeRefType(true, WasmLispCompiler.TYPE_HASH_BUCKETS);
 		w.write(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		// spill = array.new_default(resume local count); spill[SPILL_BASE+i] = param i
 		w.write(Instruction.I32_CONST);
 		w.writeSignedLeb128(resume.localCount());
@@ -374,7 +374,7 @@ final class WasmAsyncEmit {
 		}
 		else {
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ.code());
+			w.writeHeapType(Type.EQ);
 		}
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(proto.asyncFuncBase + WasmFutureRuntimeBuilder.OFF_ENTER);
@@ -385,9 +385,9 @@ final class WasmAsyncEmit {
 		// return _async_leave(r, frame) } _async_fail(payload, frame) -- a suspension
 		// leaves the future pending, a completion settles it, a signal rejects it.
 		w.write(Instruction.BLOCK);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(Instruction.TRY_TABLE);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.writeUnsignedLeb128(1);
 		w.write(Instruction.CATCH);
 		w.writeUnsignedLeb128(WasmLispCompiler.TAG_LISP_COND);
@@ -395,7 +395,7 @@ final class WasmAsyncEmit {
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(frame);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(resume.funcIndex());
 		w.write(Instruction.END); // try_table
@@ -442,7 +442,7 @@ final class WasmAsyncEmit {
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(ctx.asyncFuncBase + WasmFutureRuntimeBuilder.OFF_NEW);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		// owner: _start is a synchronous boundary, and CURRENT is null there.
 		w.write(Instruction.GET_GLOBAL);
 		w.writeUnsignedLeb128(ctx.currentTaskGlobalIndex);
@@ -453,7 +453,7 @@ final class WasmAsyncEmit {
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(frame);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(resume.funcIndex());
 		w.write(Instruction.SET_LOCAL);
@@ -508,7 +508,7 @@ final class WasmAsyncEmit {
 	static void compileGuardedProgn(List<LispVal> stmts, WasmLispCompiler.Ctx ctx) {
 		if (stmts.isEmpty()) {
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 			return;
 		}
 		int total = 0;
@@ -614,7 +614,7 @@ final class WasmAsyncEmit {
 			compileTopLevelPieces(stmts.subList(taken, stmts.size()), ctx);
 		}
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 	}
 
 	// What the resume costs so far against the chunk budget: its body, its sites' stores
@@ -648,7 +648,7 @@ final class WasmAsyncEmit {
 					List.of(), List.of(), entryIndex, buildEntryBody(ctx, 0, false, piece)));
 			guardedStatement(ctx, 1, () -> emitAwait(ctx, () -> {
 				ctx.writer.write(Instruction.REF_NULL);
-				ctx.writer.writeHeapType(Type.EQ.code());
+				ctx.writer.writeHeapType(Type.EQ);
 				ctx.writer.write(Instruction.CALL);
 				ctx.writer.writeUnsignedLeb128(entryIndex);
 			}));
@@ -847,7 +847,7 @@ final class WasmAsyncEmit {
 		w.writeSignedLeb128(k);
 		w.write(Instruction.I32_EQ);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		ctx.wasmCtrlDepth++;
 		w.write(Instruction.I32_CONST);
 		w.writeSignedLeb128(0);

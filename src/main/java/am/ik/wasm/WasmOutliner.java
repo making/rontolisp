@@ -11,7 +11,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.PriorityQueue;
 import java.util.Set;
+import java.util.function.IntFunction;
 import java.util.function.IntPredicate;
+import java.util.stream.IntStream;
 
 import am.ik.wasm.WasmCodeModel.BlockType;
 import am.ik.wasm.WasmCodeModel.FuncType;
@@ -30,15 +32,19 @@ import org.jspecify.annotations.Nullable;
  * call of a function holding it.
  * <p>
  * A run is a window of one function's instructions that is whole by itself: its blocks
- * open and close inside it, no branch leaves it, it returns nowhere, catches nothing and
- * writes no local. What it takes off the operand stack below it are the function's first
- * parameters, the locals it reads the following ones, in the order it first reads them;
- * what it leaves, at most one value, is the result. Two windows are one run when their
- * instructions are the same bytes but for the locals they read, which correspond one to
- * one with equal types, and they take and leave values of the same types. A place calls
- * the function with the locals it reads pushed behind what is already on the stack; a
- * local is its frame's own and the window writes none, so reading it in front of the
- * window's first instruction reads the value the window read.
+ * open and close inside it, no branch leaves it, it returns nowhere and catches nothing.
+ * What it takes off the operand stack below it are the function's first parameters, the
+ * locals whose value it reads the following ones, in the order it first names them; a
+ * local it writes before anything else is one the function has to itself. What it leaves,
+ * one value at most, is the result: on the stack, or in a local it wrote that some path
+ * behind it reads, which a place stores into behind the call. Two windows are one run
+ * when their instructions are the same bytes but for the locals they name, which
+ * correspond one to one with equal types, and they take and leave values of the same
+ * types. A place calls the function with the locals it takes pushed behind what is
+ * already on the stack; a local is its frame's own and no instruction in front of the
+ * window's first is moved, so reading it there reads the value the window read. A window
+ * that writes a local a catch around it reads is none, since the catch would find what
+ * the local held in front of it.
  * <p>
  * The types are the validator's: a walk over each function gives the operand stack in
  * front of every instruction as the types a validator derives (a call's results, a
@@ -57,13 +63,18 @@ import org.jspecify.annotations.Nullable;
  * names keeps its body: the ones every path of a program runs through, where a frame more
  * is paid the most times.
  * <p>
+ * None of that is asked of a window of cold code ({@link WasmColdCode}), whose frame is
+ * paid once, or with a throw. A level that prefers speed ({@link #outlineAside}) has such
+ * windows, as the functions that keep their bodies do, and the longer ones of a miss,
+ * whose frame no value of the type its test expects pays. A miss that asks for another
+ * type in turn is a dispatch, each arm of which some value is expected at, and stays.
+ * <p>
  * The runs are taken greedily, the one saving the most bytes first, each place once; the
  * pass repeats over its own output while it finds more, so a run of calls of made
  * functions is a run too. The bytes are the finished module's: the pass reads a module
  * whose indices {@link WasmIndexOrder} has ordered and counts a made function's index as
  * the length that order will give it, by the calls there are of it. It appends functions
- * and types and renumbers nothing. A frame more wherever a run stood, so a pass for the
- * levels that prefer size.
+ * and types and renumbers nothing.
  */
 public final class WasmOutliner {
 
@@ -87,6 +98,9 @@ public final class WasmOutliner {
 	/** The parameters a made function may take: stack values and locals together. */
 	private static final int MAX_PARAMS = 8;
 
+	/** The locals a made function may have to itself. */
+	private static final int MAX_OWN = 8;
+
 	/** The times the pass runs over its own output. */
 	private static final int MAX_ROUNDS = 4;
 
@@ -95,6 +109,15 @@ public final class WasmOutliner {
 	 * stood: twice a call, so that a frame is not paid for a byte or two.
 	 */
 	private static final int MIN_BODY = 6;
+
+	/** The same for a window of cold code: one more than a call. */
+	private static final int MIN_COLD_BODY = 4;
+
+	/**
+	 * The same for a window of a miss, where a level that prefers speed takes it: enough
+	 * that the call is little beside it.
+	 */
+	private static final int MIN_MISS_BODY = 24;
 
 	/** The bytes a run must save, over what its function costs, to be made. */
 	private static final int MIN_RUN_SAVING = 4;
@@ -115,57 +138,111 @@ public final class WasmOutliner {
 	public record Outlined(byte[] module, int @Nullable [] funcRemap) {
 	}
 
+	/** Which windows of a function the pass takes. */
+	private enum Windows {
+
+		ALL,
+
+		/** The ones of its cold code and of its misses. */
+		ASIDE,
+
+		COLD, NONE
+
+	}
+
+	/**
+	 * What of a module the pass reads.
+	 *
+	 * @param windows the windows it takes of each function, by index
+	 * @param made the ones it takes of the functions it makes
+	 * @param single the functions that run once whatever calls them
+	 */
+	private record Scope(Windows[] windows, Windows made, BitSet single) {
+
+		static Scope of(byte[] module, IntFunction<Windows> windows, Windows made, IntPredicate single) {
+			int functions = WasmSections.functionCount(module);
+			return new Scope(IntStream.range(0, functions).mapToObj(windows).toArray(Windows[]::new), made,
+					IntStream.range(0, functions).filter(single).collect(BitSet::new, BitSet::set, BitSet::or));
+		}
+
+		/** The same functions by the indices they have been moved to. */
+		Scope moved(int[] to) {
+			Windows[] windows = new Windows[to.length];
+			Arrays.fill(windows, this.made);
+			for (int f = 0; f < this.windows.length; f++) {
+				windows[to[f]] = this.windows[f];
+			}
+			return new Scope(windows, this.made,
+					this.single.stream().map(f -> to[f]).collect(BitSet::new, BitSet::set, BitSet::or));
+		}
+
+		Windows windows(int function) {
+			return function < this.windows.length ? this.windows[function] : this.made;
+		}
+
+	}
+
 	/**
 	 * Makes a function of every run that pays for one.
 	 * @param module a core WASM module (the 8-byte header followed by sections), its
 	 * indices ordered by use
-	 * @param whole whether a function, by its index, keeps its body as it is
+	 * @param whole whether a function, by its index, keeps its body as it is but for its
+	 * cold code
+	 * @param single whether a function runs once, whatever calls it
 	 * @return the module with the runs' places calling the functions it made, ordered by
 	 * use again; the input itself when no run pays, or the module holds a table or an
 	 * element section, which the order does not read
 	 */
-	public static Outlined outline(byte[] module, IntPredicate whole) {
-		return outline(module, whole, WasmParallel.threads());
+	public static Outlined outline(byte[] module, IntPredicate whole, IntPredicate single) {
+		return outline(module, whole, single, WasmParallel.threads());
 	}
 
 	/**
-	 * Outlines as {@link #outline(byte[], IntPredicate)} does, spreading the per-function
-	 * analysis and scans over {@code threads} threads: the answer is the same whatever
-	 * the count.
+	 * Outlines as {@link #outline(byte[], IntPredicate, IntPredicate)} does, spreading
+	 * the per-function analysis and scans over {@code threads} threads: the answer is the
+	 * same whatever the count.
 	 * @param module the module
 	 * @param whole the functions kept whole
+	 * @param single the functions that run once
 	 * @param threads the threads the per-function work may use
 	 * @return the outlined module
 	 */
-	static Outlined outline(byte[] module, IntPredicate whole, int threads) {
-		for (Section s : WasmSections.parseSections(module)) {
-			if (s.id() == SEC_TABLE) {
-				return new Outlined(module, null);
-			}
+	static Outlined outline(byte[] module, IntPredicate whole, IntPredicate single, int threads) {
+		return outline(module, Scope.of(module, f -> whole.test(f) ? Windows.COLD : Windows.ALL, Windows.ALL, single),
+				threads);
+	}
+
+	/**
+	 * Makes a function of every run of a module's cold code and of its misses that pays
+	 * for one, and leaves the rest as it is.
+	 * @param module a core WASM module (the 8-byte header followed by sections), its
+	 * indices ordered by use
+	 * @param single whether a function, by its index, runs once, whatever calls it
+	 * @return the module, as {@link #outline(byte[], IntPredicate, IntPredicate)} answers
+	 * it
+	 */
+	public static Outlined outlineAside(byte[] module, IntPredicate single) {
+		return outline(module, Scope.of(module, f -> Windows.ASIDE, Windows.ASIDE, single), WasmParallel.threads());
+	}
+
+	private static Outlined outline(byte[] module, Scope scope, int threads) {
+		if (hasTable(module)) {
+			return new Outlined(module, null);
 		}
 		int functions = WasmSections.functionCount(module);
-		boolean[] kept = new boolean[functions];
-		for (int f = 0; f < functions; f++) {
-			kept[f] = whole.test(f);
-		}
 		int @Nullable [] remap = null;
 		byte[] current = module;
 		for (int round = 0; round < MAX_ROUNDS; round++) {
-			boolean[] keptNow = kept;
-			byte[] next = round(current, f -> f < keptNow.length && keptNow[f], threads);
+			byte[] next = round(current, scope, threads);
 			if (next == current) {
 				break;
 			}
 			// The indices by use again: the next round reads the bytes the module will
-			// have, and a made function is no function to keep whole.
+			// have.
 			WasmIndexOrder.Reordered ordered = WasmIndexOrder.reorder(next);
 			int @Nullable [] moved = ordered.funcRemap();
 			if (moved != null) {
-				boolean[] keptNext = new boolean[moved.length];
-				for (int f = 0; f < kept.length; f++) {
-					keptNext[moved[f]] = kept[f];
-				}
-				kept = keptNext;
+				scope = scope.moved(moved);
 				int[] composed = new int[functions];
 				for (int f = 0; f < functions; f++) {
 					composed[f] = moved[remap == null ? f : remap[f]];
@@ -175,6 +252,10 @@ public final class WasmOutliner {
 			current = ordered.module();
 		}
 		return new Outlined(current, remap);
+	}
+
+	private static boolean hasTable(byte[] module) {
+		return WasmSections.find(WasmSections.parseSections(module), SEC_TABLE) != null;
 	}
 
 	/**
@@ -192,178 +273,22 @@ public final class WasmOutliner {
 	}
 
 	static int[] savingByFunction(byte[] module, IntPredicate only, int threads) {
-		List<Section> sections = WasmSections.parseSections(module);
-		for (Section s : sections) {
-			if (s.id() == SEC_TABLE) {
-				return new int[WasmSections.functionCount(module)];
-			}
-		}
-		@Nullable Section typeSec = WasmSections.find(sections, SEC_TYPE);
-		@Nullable Section functionSec = WasmSections.find(sections, SEC_FUNCTION);
-		@Nullable Section codeSec = WasmSections.find(sections, SEC_CODE);
-		int total0 = WasmSections.functionCount(module);
-		if (typeSec == null || functionSec == null || codeSec == null) {
-			return new int[total0];
-		}
-		TypeSection types = WasmCodeModel.parseTypeSection(typeSec.payload());
-		int[] defTypes = WasmSections.parseFunctionSection(functionSec.payload());
-		List<byte[]> entries = WasmSections.parseCodeEntries(codeSec.payload());
-		if (entries.size() != defTypes.length) {
-			return new int[total0];
-		}
-		List<FuncType> funcTypes = new ArrayList<>();
-		List<ValType> globalTypes = new ArrayList<>();
-		@Nullable Section importSec = WasmSections.find(sections, SEC_IMPORT);
-		if (importSec != null) {
-			for (ImportEntry e : WasmSections.parseImports(importSec.payload())) {
-				int[] p = { 0 };
-				WasmSections.skipName(e.raw(), p);
-				WasmSections.skipName(e.raw(), p);
-				p[0]++;
-				if (e.kind() == WasmSections.KIND_FUNC) {
-					funcTypes.add(types.func(WasmSections.readU(e.raw(), p)));
-				}
-				else if (e.kind() == WasmSections.KIND_GLOBAL) {
-					globalTypes.add(WasmCodeModel.readValType(e.raw(), p));
-				}
-			}
-		}
-		int imported = funcTypes.size();
-		for (int t : defTypes) {
-			funcTypes.add(types.func(t));
-		}
-		int total = funcTypes.size();
-		long[] uses = new long[total];
-		@Nullable Section globalSec = WasmSections.find(sections, SEC_GLOBAL);
-		if (globalSec != null) {
-			byte[] payload = globalSec.payload();
-			for (WasmSections.GlobalEntry e : WasmSections.scanGlobalEntries(payload)) {
-				globalTypes.add(WasmCodeModel.readValType(payload, new int[] { e.start() }));
-				count(e.refs(), uses);
-			}
-		}
-		Context cx = new Context(types, funcTypes.toArray(new FuncType[0]), globalTypes.toArray(new ValType[0]));
-		int bodies = entries.size();
-		@Nullable Fn[] fns = new Fn[bodies];
-		Object[] scanned = new Object[bodies];
-		boolean[] read = new boolean[bodies];
-		for (int d = 0; d < bodies; d++) {
-			read[d] = only.test(imported + d);
-		}
-		WasmParallel.forEach(bodies, threads, d -> {
-			byte[] entry = entries.get(d);
-			scanned[d] = WasmSections.scanFinishedBody(entry);
-			if (read[d]) {
-				fns[d] = analyze(entry, cx.funcTypes()[imported + d], cx);
-			}
-		});
-		int[][] callees = new int[total][];
-		Arrays.fill(callees, new int[0]);
-		for (int d = 0; d < bodies; d++) {
-			List<Ref> refs = refsOf(scanned[d]);
-			count(refs, uses);
-			int n = 0;
-			int[] named = new int[refs.size()];
-			for (Ref r : refs) {
-				if (r.kind() == RefKind.FUNC) {
-					named[n++] = r.index();
-				}
-			}
-			callees[imported + d] = Arrays.copyOf(named, n);
-		}
-		int[] component = components(callees);
-		// The counts are one table: a program's windows can be tens of millions of keys,
-		// and a table per range would hold them twice at the merge. The places are
-		// collected per range and merged in ordinal order, so their order and the map's
-		// are the same whatever the ranges were.
-		Counts counts = new Counts();
-		for (int d = 0; d < bodies; d++) {
-			Fn fn = fns[d];
-			if (fn != null) {
-				windows(fn, imported + d, component, (g, start, end, hash, body, inputs, locals, results) -> {
-					long key = signed(g, start, end, hash, inputs, results);
-					if (key != 0) {
-						counts.add(key);
-					}
-				});
-			}
-		}
-		int rangeCount = WasmParallel.rangeCount(bodies, threads);
-		Object[] rangeFound = new Object[rangeCount];
-		WasmParallel.forRanges(bodies, threads, (slot, from, to) -> {
-			Map<Long, Places> own = new HashMap<>();
-			for (int d = from; d < to; d++) {
-				Fn fn = fns[d];
-				if (fn != null) {
-					int f = d;
-					windows(fn, imported + d, component, (g, start, end, hash, body, inputs, locals, results) -> {
-						long key = signed(g, start, end, hash, inputs, results);
-						if (key != 0 && counts.get(key) >= 2
-								&& (long) counts.get(key) * (body - 2) - (body + 2 * inputs + 4) >= MIN_RUN_SAVING) {
-							own.computeIfAbsent(key, k -> new Places()).add(place(f, start, end));
-						}
-					});
-				}
-			}
-			rangeFound[slot] = own;
-		});
-		// The first range's places take the others in, in range order.
-		Map<Long, Places> found = placesOf(rangeFound[0]);
-		for (int r = 1; r < rangeCount; r++) {
-			for (Map.Entry<Long, Places> e : placesOf(rangeFound[r]).entrySet()) {
-				found.computeIfAbsent(e.getKey(), k -> new Places()).addAll(e.getValue());
-			}
-		}
-		int[] share = new int[total];
-		if (found.isEmpty()) {
+		int[] share = new int[WasmSections.functionCount(module)];
+		@Nullable Reading reading = hasTable(module) ? null : Reading.of(module,
+				Scope.of(module, f -> only.test(f) ? Windows.ALL : Windows.NONE, Windows.NONE, f -> false), threads);
+		if (reading == null) {
 			return share;
 		}
-		Map<FuncType, Integer> typeIndex = new HashMap<>();
-		for (int t = types.count() - 1; t >= 0; t--) {
-			if (types.types().get(t) instanceof FuncType f && types.groupSize()[types.groupOf()[t]] == 1) {
-				typeIndex.put(f, t);
+		for (Made made : chosen(reading, threads)) {
+			Map<Integer, Integer> perFunction = new HashMap<>();
+			for (long place : made.places()) {
+				perFunction.merge(placeFunction(place), 1, Integer::sum);
 			}
-		}
-		Selection selection = new Selection(fns, typeIndex, new Indices(imported, uses));
-		PriorityQueue<Candidate> queue = new PriorityQueue<>((a, b) -> a.saving != b.saving
-				? Integer.compare(b.saving, a.saving) : Long.compare(a.places[0], b.places[0]));
-		for (Places places : found.values()) {
-			Candidate c = new Candidate(places.toArray());
-			c.saving = selection.saving(c, null);
-			if (c.saving >= MIN_RUN_SAVING) {
-				queue.add(c);
-			}
-		}
-		while (!queue.isEmpty()) {
-			Candidate c = queue.poll();
-			List<Long> places = new ArrayList<>();
-			int saving = selection.saving(c, places);
-			if (saving < MIN_RUN_SAVING) {
-				continue;
-			}
-			Candidate next = queue.peek();
-			if (next != null && saving < next.saving) {
-				c.saving = saving;
-				queue.add(c);
-				continue;
-			}
-			selection.take(places);
-			if (saving > 0 && !places.isEmpty()) {
-				Map<Integer, Integer> perFunction = new HashMap<>();
-				for (long place : places) {
-					perFunction.merge(placeFunction(place), 1, Integer::sum);
-				}
-				int each = saving / places.size();
-				int rest = saving - each * places.size();
-				boolean first = true;
-				for (Map.Entry<Integer, Integer> e : perFunction.entrySet()) {
-					int value = each * e.getValue() + (first ? rest : 0);
-					first = false;
-					int f = imported + e.getKey();
-					if (f >= 0 && f < share.length) {
-						share[f] += value;
-					}
-				}
+			int each = made.saving() / made.places().size();
+			int rest = made.saving() - each * made.places().size();
+			for (Map.Entry<Integer, Integer> e : perFunction.entrySet()) {
+				share[reading.imported + e.getKey()] += each * e.getValue() + rest;
+				rest = 0;
 			}
 		}
 		return share;
@@ -400,7 +325,27 @@ public final class WasmOutliner {
 		/** A hash of each instruction's bytes. */
 		final long[] hash;
 
-		Fn(byte[] entry, List<Instr> code, ValType[] locals) {
+		/**
+		 * How much a window that is not cold holds beside its parameters, at the least.
+		 */
+		final int least;
+
+		/**
+		 * The cold instructions; an {@code else} and an {@code end} count as such, what
+		 * opened them being in the window with them.
+		 */
+		final BitSet cold = new BitSet();
+
+		/** The ones a window may hold. */
+		final BitSet taken = new BitSet();
+
+		/**
+		 * What of the locals is read later; null where no window writes one, telling so
+		 * taking more than {@link WasmLocalFlow#MAX_BITS}.
+		 */
+		final WasmLocalFlow.@Nullable Live live;
+
+		Fn(byte[] entry, List<Instr> code, ValType[] locals, Windows windows, BitSet cold, BitSet misses) {
 			this.entry = entry;
 			this.code = code;
 			this.locals = locals;
@@ -410,6 +355,15 @@ public final class WasmOutliner {
 			this.low = new int[n];
 			this.dead = new boolean[n];
 			this.hash = new long[n];
+			this.least = windows == Windows.ALL ? MIN_BODY : MIN_MISS_BODY;
+			for (int i = 0; i < n; i++) {
+				Instr in = code.get(i);
+				this.cold.set(i, in.op == Instruction.ELSE || in.op == Instruction.END || cold.get(in.start));
+				this.taken.set(i, this.cold.get(i) || windows == Windows.ALL
+						|| windows == Windows.ASIDE && misses.get(in.start) && !asksType(in));
+			}
+			WasmLocalFlow flow = new WasmLocalFlow(code);
+			this.live = (long) locals.length * flow.nodes() > WasmLocalFlow.MAX_BITS ? null : flow.live(locals.length);
 		}
 
 	}
@@ -425,11 +379,22 @@ public final class WasmOutliner {
 	}
 
 	/**
+	 * Whether an instruction asks whether a value has a type and runs on either way.
+	 */
+	private static boolean asksType(Instr in) {
+		return in.op == Instruction.GC_PREFIX && in.sub == Instruction.REF_TEST;
+	}
+
+	/**
 	 * Walks one body as a validator does, recording the operand stack in front of every
 	 * instruction.
+	 * @param windows which of its windows are taken
+	 * @param cold where its cold instructions begin
+	 * @param misses where the instructions of its misses do
 	 * @return the walked body, or null when it holds something the walk does not know
 	 */
-	private static @Nullable Fn analyze(byte[] entry, FuncType type, Context cx) {
+	private static @Nullable Fn analyze(byte[] entry, FuncType type, Context cx, Windows windows, BitSet cold,
+			BitSet misses) {
 		try {
 			WasmCodeModel.Body body = WasmCodeModel.decode(entry, cx.types());
 			List<Instr> code = body.code();
@@ -443,7 +408,7 @@ public final class WasmOutliner {
 			for (int i = 0; i < body.locals().size(); i++) {
 				locals[type.params().size() + i] = body.locals().get(i);
 			}
-			Fn fn = new Fn(entry, code, locals);
+			Fn fn = new Fn(entry, code, locals, windows, cold, misses);
 			if (!new Walk(fn, type.results(), cx).run()) {
 				return null;
 			}
@@ -813,11 +778,136 @@ public final class WasmOutliner {
 
 		/**
 		 * One window: instructions {@code [start, end]} of a function, taking
-		 * {@code inputs} values off the stack, reading {@code locals} locals and leaving
-		 * {@code results} values.
-		 * @param body the window's bytes beyond the reads of its locals
+		 * {@code inputs} values off the stack and leaving {@code results} there.
+		 * @param body the window's bytes beyond the reads of the locals it takes
 		 */
-		void window(Fn fn, int start, int end, long hash, int body, int inputs, int locals, int results);
+		void window(Fn fn, int start, int end, long hash, int body, int inputs, int results);
+
+	}
+
+	/**
+	 * The locals a window names, as the function made of it has them: the ones whose
+	 * value it takes, each a parameter behind the stack's, and the ones it writes first,
+	 * each a local the function has to itself.
+	 */
+	private static final class Names {
+
+		/** The window writes no local that is read behind it. */
+		static final int NONE = -1;
+
+		/** It writes more than one. */
+		static final int REFUSED = -2;
+
+		private final int[] taken = new int[MAX_PARAMS];
+
+		private final int[] own = new int[MAX_OWN];
+
+		private final int[] written = new int[MAX_PARAMS + MAX_OWN];
+
+		private int takes;
+
+		private int owns;
+
+		private int writes;
+
+		static Names of(Fn fn, int start, int end) {
+			Names names = new Names();
+			int depth = 0;
+			for (int j = start; j <= end; j++) {
+				Instr in = fn.code.get(j);
+				if (in.isOpener()) {
+					depth++;
+				}
+				else if (in.op == Instruction.END) {
+					depth--;
+				}
+				else if (WasmLocalFlow.isLocalOp(in.op)) {
+					names.meet(in, depth == 0);
+				}
+			}
+			return names;
+		}
+
+		void clear() {
+			this.takes = 0;
+			this.owns = 0;
+			this.writes = 0;
+		}
+
+		int[] taken() {
+			return Arrays.copyOf(this.taken, this.takes);
+		}
+
+		int[] own() {
+			return Arrays.copyOf(this.own, this.owns);
+		}
+
+		/**
+		 * Meets the window's next access of a local.
+		 * @param always whether the window comes by it whichever way it goes
+		 * @return the local's slot, or -1 where there is no room for one more
+		 */
+		int meet(Instr in, boolean always) {
+			int x = (int) in.a;
+			boolean writing = in.op != Instruction.GET_LOCAL;
+			int slot = slot(x);
+			if (slot < 0) {
+				if (writing && always ? this.owns == MAX_OWN : this.takes == MAX_PARAMS) {
+					return -1;
+				}
+				if (writing && always) {
+					this.own[this.owns++] = x;
+				}
+				else {
+					this.taken[this.takes++] = x;
+				}
+				slot = slot(x);
+			}
+			if (writing && indexOf(this.written, this.writes, x) < 0) {
+				this.written[this.writes++] = x;
+			}
+			return slot;
+		}
+
+		/**
+		 * A local's place among the ones taken, or behind {@link #MAX_PARAMS} among the
+		 * function's own; -1 for one the window has not named.
+		 */
+		int slot(int x) {
+			int at = indexOf(this.taken, this.takes, x);
+			if (at >= 0) {
+				return at;
+			}
+			at = indexOf(this.own, this.owns, x);
+			return at < 0 ? -1 : MAX_PARAMS + at;
+		}
+
+		/**
+		 * The local the window writes and hands back: the one read behind it, which ends
+		 * in front of an instruction.
+		 */
+		int left(Fn fn, int behind) {
+			int left = NONE;
+			for (int w = 0; w < this.writes; w++) {
+				int x = this.written[w];
+				if (Objects.requireNonNull(fn.live).read()[behind].get(x)) {
+					if (left != NONE) {
+						return REFUSED;
+					}
+					left = x;
+				}
+			}
+			return left;
+		}
+
+		private static int indexOf(int[] values, int count, int x) {
+			for (int k = 0; k < count; k++) {
+				if (values[k] == x) {
+					return k;
+				}
+			}
+			return -1;
+		}
 
 	}
 
@@ -829,20 +919,26 @@ public final class WasmOutliner {
 	private static void windows(Fn fn, int self, int[] component, Visitor visitor) {
 		List<Instr> code = fn.code;
 		int n = code.size();
-		int[] read = new int[MAX_PARAMS];
+		Names names = new Names();
 		for (int i = 0; i < n - 1; i++) {
-			if (fn.dead[i]) {
+			if (fn.dead[i] || !fn.taken.get(i)) {
 				continue;
 			}
 			int depth = 0;
 			int minLow = fn.height[i];
-			int locals = 0;
+			names.clear();
+			boolean cold = true;
+			boolean recurses = false;
 			long hash = 0x9E3779B97F4A7C15L;
 			int body = 0;
 			int last = Math.min(n - 1, i + MAX_WINDOW);
 			scan: for (int j = i; j < last; j++) {
 				Instr in = code.get(j);
 				int op = in.op;
+				cold &= fn.cold.get(j);
+				if (!cold && recurses || !fn.taken.get(j)) {
+					break;
+				}
 				long ih = fn.hash[j];
 				int size = in.end - in.start;
 				if (in.isOpener()) {
@@ -868,7 +964,7 @@ public final class WasmOutliner {
 				else {
 					switch (op) {
 						case Instruction.RETURN, Instruction.RETURN_CALL, Instruction.RETURN_CALL_REF,
-								Instruction.RETURN_CALL_INDIRECT, Instruction.SET_LOCAL, Instruction.TEE_LOCAL -> {
+								Instruction.RETURN_CALL_INDIRECT -> {
 							break scan;
 						}
 						case Instruction.UNREACHABLE, Instruction.THROW, Instruction.THROW_REF -> {
@@ -878,7 +974,10 @@ public final class WasmOutliner {
 						}
 						case Instruction.CALL -> {
 							if (component[(int) in.a] == component[self]) {
-								break scan;
+								recurses = true;
+								if (!cold) {
+									break scan;
+								}
 							}
 						}
 						case Instruction.BR, Instruction.BR_IF, Instruction.BR_ON_NULL, Instruction.BR_ON_NON_NULL -> {
@@ -898,23 +997,20 @@ public final class WasmOutliner {
 								break scan;
 							}
 						}
-						case Instruction.GET_LOCAL -> {
+						case Instruction.GET_LOCAL, Instruction.SET_LOCAL, Instruction.TEE_LOCAL -> {
 							int x = (int) in.a;
-							int ordinal = 0;
-							while (ordinal < locals && read[ordinal] != x) {
-								ordinal++;
+							if (op != Instruction.GET_LOCAL && !maySet(fn, j, x)) {
+								break scan;
 							}
-							if (ordinal == locals) {
-								if (locals == MAX_PARAMS) {
-									break scan;
-								}
-								read[locals++] = x;
-								size = 0;
+							int takes = names.takes;
+							int slot = names.meet(in, depth == 0);
+							if (slot < 0) {
+								break scan;
 							}
-							else {
-								size = 2;
-							}
-							ih = (0x20L << 32 | ordinal) * 0x100000001b3L + typeHash(fn.locals[x]);
+							// The read that hands a local over stays where the window
+							// stood.
+							size = names.takes > takes ? 0 : 2;
+							ih = ((long) op << 32 | slot) * 0x100000001b3L + typeHash(fn.locals[x]);
 						}
 						default -> {
 						}
@@ -923,23 +1019,43 @@ public final class WasmOutliner {
 						minLow = Math.min(minLow, fn.low[j]);
 					}
 				}
-				hash = (hash ^ ih) * 0xff51afd7ed558ccdL;
-				hash ^= hash >>> 32;
+				hash = mixed(hash, ih);
 				body += size;
 				if (depth != 0 || j == i) {
 					continue;
 				}
 				int inputs = fn.height[i] - minLow;
-				if (inputs + locals > MAX_PARAMS) {
+				if (inputs + names.takes > MAX_PARAMS) {
 					break;
 				}
 				int results = fn.height[j + 1] - minLow;
-				if (results > 1 || body < MIN_BODY) {
+				if (results > 1 || body < (cold ? MIN_COLD_BODY : fn.least)) {
 					continue;
 				}
-				visitor.window(fn, i, j, hash, body, inputs, locals, results);
+				int left = names.left(fn, j + 1);
+				if (left == Names.REFUSED || left != Names.NONE && results > 0) {
+					continue;
+				}
+				visitor.window(fn, i, j, left == Names.NONE ? hash : mixed(hash, names.slot(left)), body, inputs,
+						results);
 			}
 		}
+	}
+
+	// Whether a window may write a local: no catch around it reads what the local held,
+	// and it has a value from the start, which a function made of the window would have
+	// to be given otherwise.
+	private static boolean maySet(Fn fn, int at, int x) {
+		if (fn.live == null || fn.locals[x].isRef() && !fn.locals[x].nullable()) {
+			return false;
+		}
+		BitSet caught = fn.live.caught()[at];
+		return caught == null || !caught.get(x);
+	}
+
+	private static long mixed(long hash, long value) {
+		long mixed = (hash ^ value) * 0xff51afd7ed558ccdL;
+		return mixed ^ mixed >>> 32;
 	}
 
 	private static long typeHash(ValType t) {
@@ -1001,104 +1117,161 @@ public final class WasmOutliner {
 
 	}
 
-	/** A run taken: the places that call it, the function it becomes. */
-	private record Made(List<Long> places, byte[] body, FuncType type) {
+	/** A run taken: the places that call it, the function it becomes, what it saves. */
+	private record Made(List<Long> places, byte[] body, FuncType type, int saving) {
 	}
 
-	private static byte[] round(byte[] module, IntPredicate whole, int threads) {
-		List<Section> sections = WasmSections.parseSections(module);
-		@Nullable Section typeSec = WasmSections.find(sections, SEC_TYPE);
-		@Nullable Section functionSec = WasmSections.find(sections, SEC_FUNCTION);
-		@Nullable Section codeSec = WasmSections.find(sections, SEC_CODE);
-		if (typeSec == null || functionSec == null || codeSec == null) {
-			return module;
-		}
-		TypeSection types = WasmCodeModel.parseTypeSection(typeSec.payload());
-		int[] defTypes = WasmSections.parseFunctionSection(functionSec.payload());
-		List<byte[]> entries = WasmSections.parseCodeEntries(codeSec.payload());
-		if (entries.size() != defTypes.length) {
-			return module;
-		}
-		List<FuncType> funcTypes = new ArrayList<>();
-		List<ValType> globalTypes = new ArrayList<>();
-		@Nullable Section importSec = WasmSections.find(sections, SEC_IMPORT);
-		if (importSec != null) {
-			for (ImportEntry e : WasmSections.parseImports(importSec.payload())) {
-				int[] p = { 0 };
-				WasmSections.skipName(e.raw(), p);
-				WasmSections.skipName(e.raw(), p);
-				p[0]++;
-				if (e.kind() == WasmSections.KIND_FUNC) {
-					funcTypes.add(types.func(WasmSections.readU(e.raw(), p)));
-				}
-				else if (e.kind() == WasmSections.KIND_GLOBAL) {
-					globalTypes.add(WasmCodeModel.readValType(e.raw(), p));
-				}
-			}
-		}
-		int imported = funcTypes.size();
-		for (int t : defTypes) {
-			funcTypes.add(types.func(t));
-		}
-		int total = funcTypes.size();
-		long[] uses = new long[total];
-		@Nullable Section globalSec = WasmSections.find(sections, SEC_GLOBAL);
-		if (globalSec != null) {
-			byte[] payload = globalSec.payload();
-			for (WasmSections.GlobalEntry e : WasmSections.scanGlobalEntries(payload)) {
-				globalTypes.add(WasmCodeModel.readValType(payload, new int[] { e.start() }));
-				count(e.refs(), uses);
-			}
-		}
-		Context cx = new Context(types, funcTypes.toArray(new FuncType[0]), globalTypes.toArray(new ValType[0]));
+	/** A module as a round reads it. */
+	private static final class Reading {
 
-		// The bodies the pass reads, and what every body calls: the calls there are of a
-		// function say which index it has, a function's callees which component it is in.
-		// Every body is scanned and walked on its own; each writes the slot of its own
-		// ordinal.
-		int bodies = entries.size();
-		@Nullable Fn[] fns = new Fn[bodies];
-		Object[] scanned = new Object[bodies];
-		boolean[] keepWhole = new boolean[bodies];
-		for (int d = 0; d < bodies; d++) {
-			keepWhole[d] = whole.test(imported + d);
+		final List<Section> sections;
+
+		final TypeSection types;
+
+		/** The type index of each defined function. */
+		final int[] defTypes;
+
+		final List<byte[]> entries;
+
+		/** The functions in front of the defined ones. */
+		final int imported;
+
+		/** The bodies runs are taken of. */
+		final @Nullable Fn[] fns;
+
+		/** The calls there are of each function: they say which index it has. */
+		final long[] uses;
+
+		/** Each function's component of the module's calls. */
+		final int[] component;
+
+		private Reading(List<Section> sections, TypeSection types, int[] defTypes, List<byte[]> entries, int imported,
+				@Nullable Fn[] fns, long[] uses, int[] component) {
+			this.sections = sections;
+			this.types = types;
+			this.defTypes = defTypes;
+			this.entries = entries;
+			this.imported = imported;
+			this.fns = fns;
+			this.uses = uses;
+			this.component = component;
 		}
-		WasmParallel.forEach(bodies, threads, d -> {
-			byte[] entry = entries.get(d);
-			scanned[d] = WasmSections.scanFinishedBody(entry);
-			if (!keepWhole[d]) {
-				fns[d] = analyze(entry, cx.funcTypes()[imported + d], cx);
-			}
-		});
-		int[][] callees = new int[total][];
-		Arrays.fill(callees, new int[0]);
-		for (int d = 0; d < bodies; d++) {
-			List<Ref> refs = refsOf(scanned[d]);
-			count(refs, uses);
-			int n = 0;
-			int[] named = new int[refs.size()];
-			for (Ref r : refs) {
-				if (r.kind() == RefKind.FUNC) {
-					named[n++] = r.index();
+
+		/**
+		 * The function types the module has, by what they are, for the made functions.
+		 */
+		Map<FuncType, Integer> typeIndex() {
+			Map<FuncType, Integer> index = new HashMap<>();
+			for (int t = this.types.count() - 1; t >= 0; t--) {
+				if (this.types.types().get(t) instanceof FuncType f
+						&& this.types.groupSize()[this.types.groupOf()[t]] == 1) {
+					index.put(f, t);
 				}
 			}
-			callees[imported + d] = Arrays.copyOf(named, n);
+			return index;
 		}
-		int[] component = components(callees);
 
+		static @Nullable Reading of(byte[] module, Scope scope, int threads) {
+			List<Section> sections = WasmSections.parseSections(module);
+			@Nullable Section typeSec = WasmSections.find(sections, SEC_TYPE);
+			@Nullable Section functionSec = WasmSections.find(sections, SEC_FUNCTION);
+			@Nullable Section codeSec = WasmSections.find(sections, SEC_CODE);
+			if (typeSec == null || functionSec == null || codeSec == null) {
+				return null;
+			}
+			TypeSection types = WasmCodeModel.parseTypeSection(typeSec.payload());
+			int[] defTypes = WasmSections.parseFunctionSection(functionSec.payload());
+			List<byte[]> entries = WasmSections.parseCodeEntries(codeSec.payload());
+			if (entries.size() != defTypes.length) {
+				return null;
+			}
+			List<FuncType> funcTypes = new ArrayList<>();
+			List<ValType> globalTypes = new ArrayList<>();
+			@Nullable Section importSec = WasmSections.find(sections, SEC_IMPORT);
+			if (importSec != null) {
+				for (ImportEntry e : WasmSections.parseImports(importSec.payload())) {
+					int[] p = { 0 };
+					WasmSections.skipName(e.raw(), p);
+					WasmSections.skipName(e.raw(), p);
+					p[0]++;
+					if (e.kind() == WasmSections.KIND_FUNC) {
+						funcTypes.add(types.func(WasmSections.readU(e.raw(), p)));
+					}
+					else if (e.kind() == WasmSections.KIND_GLOBAL) {
+						globalTypes.add(WasmCodeModel.readValType(e.raw(), p));
+					}
+				}
+			}
+			int imported = funcTypes.size();
+			for (int t : defTypes) {
+				funcTypes.add(types.func(t));
+			}
+			int total = funcTypes.size();
+			long[] uses = new long[total];
+			@Nullable Section globalSec = WasmSections.find(sections, SEC_GLOBAL);
+			if (globalSec != null) {
+				byte[] payload = globalSec.payload();
+				for (WasmSections.GlobalEntry e : WasmSections.scanGlobalEntries(payload)) {
+					globalTypes.add(WasmCodeModel.readValType(payload, new int[] { e.start() }));
+					count(e.refs(), uses);
+				}
+			}
+			Context cx = new Context(types, funcTypes.toArray(new FuncType[0]), globalTypes.toArray(new ValType[0]));
+
+			// The bodies runs are taken of, and what every body calls: a function's
+			// callees say which component it is in. Every body is scanned and walked on
+			// its own; each writes the slot of its own ordinal.
+			int bodies = entries.size();
+			boolean[] all = new boolean[bodies];
+			Arrays.fill(all, true);
+			WasmColdCode cold = WasmColdCode.of(sections, entries, all, scope.single()::get, threads);
+			@Nullable Fn[] fns = new Fn[bodies];
+			Object[] scanned = new Object[bodies];
+			WasmParallel.forEach(bodies, threads, d -> {
+				byte[] entry = entries.get(d);
+				scanned[d] = WasmSections.scanFinishedBody(entry);
+				Windows windows = scope.windows(imported + d);
+				BitSet once = Objects.requireNonNullElseGet(cold.of(d), BitSet::new);
+				BitSet misses = Objects.requireNonNullElseGet(cold.misses(d), BitSet::new);
+				boolean any = switch (windows) {
+					case ALL -> true;
+					case ASIDE -> !(once.isEmpty() && misses.isEmpty());
+					case COLD -> !once.isEmpty();
+					case NONE -> false;
+				};
+				if (any) {
+					fns[d] = analyze(entry, cx.funcTypes()[imported + d], cx, windows, once, misses);
+				}
+			});
+			int[][] callees = new int[total][];
+			Arrays.fill(callees, new int[0]);
+			for (int d = 0; d < bodies; d++) {
+				List<Ref> refs = refsOf(scanned[d]);
+				count(refs, uses);
+				callees[imported + d] = refs.stream()
+					.filter(r -> r.kind() == RefKind.FUNC)
+					.mapToInt(Ref::index)
+					.toArray();
+			}
+			return new Reading(sections, types, defTypes, entries, imported, fns, uses, components(callees));
+		}
+
+	}
+
+	/** The runs of a module that pay for a function, in the order they are taken. */
+	private static List<Made> chosen(Reading reading, int threads) {
+		@Nullable Fn[] fns = reading.fns;
+		int bodies = fns.length;
 		// The windows by what they are: first how many of each, then the places of those
-		// there are two of. Each range of bodies counts and collects into its own, merged
-		// in ordinal order, so the counts, the places' order and the map's are the same
-		// whatever the ranges were.
-		// The counts are one table: a program's windows can be tens of millions of keys,
-		// and a table per range would hold them twice at the merge. The places are
-		// collected per range and merged in ordinal order, so their order and the map's
-		// are the same whatever the ranges were.
+		// there are two of. The counts are one table: a program's windows can be tens of
+		// millions of keys, and a table per range would hold them twice at the merge. The
+		// places are collected per range and merged in ordinal order, so their order and
+		// the map's are the same whatever the ranges were.
 		Counts counts = new Counts();
 		for (int d = 0; d < bodies; d++) {
 			Fn fn = fns[d];
 			if (fn != null) {
-				windows(fn, imported + d, component, (g, start, end, hash, body, inputs, locals, results) -> {
+				windows(fn, reading.imported + d, reading.component, (g, start, end, hash, body, inputs, results) -> {
 					long key = signed(g, start, end, hash, inputs, results);
 					if (key != 0) {
 						counts.add(key);
@@ -1114,15 +1287,16 @@ public final class WasmOutliner {
 				Fn fn = fns[d];
 				if (fn != null) {
 					int f = d;
-					windows(fn, imported + d, component, (g, start, end, hash, body, inputs, locals, results) -> {
-						long key = signed(g, start, end, hash, inputs, results);
-						// A call's index is a byte at the least: what a place saves at
-						// the most.
-						if (key != 0 && counts.get(key) >= 2
-								&& (long) counts.get(key) * (body - 2) - (body + 2 * inputs + 4) >= MIN_RUN_SAVING) {
-							own.computeIfAbsent(key, k -> new Places()).add(place(f, start, end));
-						}
-					});
+					windows(fn, reading.imported + d, reading.component,
+							(g, start, end, hash, body, inputs, results) -> {
+								long key = signed(g, start, end, hash, inputs, results);
+								// A call's index is a byte at the least: what a place
+								// saves at the most.
+								if (key != 0 && counts.get(key) >= 2 && (long) counts.get(key) * (body - 2)
+										- (body + 2 * inputs + 4) >= MIN_RUN_SAVING) {
+									own.computeIfAbsent(key, k -> new Places()).add(place(f, start, end));
+								}
+							});
 				}
 			}
 			rangeFound[slot] = own;
@@ -1134,19 +1308,7 @@ public final class WasmOutliner {
 				found.computeIfAbsent(e.getKey(), k -> new Places()).addAll(e.getValue());
 			}
 		}
-		if (found.isEmpty()) {
-			return module;
-		}
-
-		// The function types the module has, by what they are, for the made functions.
-		Map<FuncType, Integer> typeIndex = new HashMap<>();
-		for (int t = types.count() - 1; t >= 0; t--) {
-			if (types.types().get(t) instanceof FuncType f && types.groupSize()[types.groupOf()[t]] == 1) {
-				typeIndex.put(f, t);
-			}
-		}
-
-		Selection selection = new Selection(fns, typeIndex, new Indices(imported, uses));
+		Selection selection = new Selection(fns, reading.typeIndex(), new Indices(reading.imported, reading.uses));
 		PriorityQueue<Candidate> queue = new PriorityQueue<>((a, b) -> a.saving != b.saving
 				? Integer.compare(b.saving, a.saving) : Long.compare(a.places[0], b.places[0]));
 		for (Places places : found.values()) {
@@ -1172,11 +1334,27 @@ public final class WasmOutliner {
 				queue.add(c);
 				continue;
 			}
-			made.add(selection.take(places));
+			made.add(selection.take(places, saving));
 		}
+		return made;
+	}
+
+	private static byte[] round(byte[] module, Scope scope, int threads) {
+		@Nullable Reading reading = Reading.of(module, scope, threads);
+		if (reading == null) {
+			return module;
+		}
+		List<Made> made = chosen(reading, threads);
 		if (made.isEmpty()) {
 			return module;
 		}
+		List<Section> sections = reading.sections;
+		TypeSection types = reading.types;
+		int[] defTypes = reading.defTypes;
+		List<byte[]> entries = reading.entries;
+		@Nullable Fn[] fns = reading.fns;
+		int total = reading.imported + defTypes.length;
+		Map<FuncType, Integer> typeIndex = reading.typeIndex();
 
 		// The made functions' types: one the module has, else one appended.
 		List<byte[]> appendedTypes = new ArrayList<>();
@@ -1217,12 +1395,18 @@ public final class WasmOutliner {
 				int start = placeStart(call[0]);
 				int end = placeEnd(call[0]);
 				out.write(entry, copied, fn.code.get(start).start - copied);
-				for (int x : readLocals(fn, start, end)) {
+				Names names = Names.of(fn, start, end);
+				for (int x : names.taken()) {
 					out.write(Instruction.GET_LOCAL);
 					WasmSections.writeU(out, x);
 				}
 				out.write(Instruction.CALL);
 				WasmSections.writeU(out, (int) call[1]);
+				int left = names.left(fn, end + 1);
+				if (left != Names.NONE) {
+					out.write(Instruction.SET_LOCAL);
+					WasmSections.writeU(out, left);
+				}
 				copied = fn.code.get(end).end;
 			}
 			out.write(entry, copied, entry.length - copied);
@@ -1276,27 +1460,6 @@ public final class WasmOutliner {
 				uses[r.index()]++;
 			}
 		}
-	}
-
-	// The locals a window reads, in the order it first reads them.
-	private static int[] readLocals(Fn fn, int start, int end) {
-		int[] read = new int[MAX_PARAMS];
-		int count = 0;
-		for (int j = start; j <= end; j++) {
-			Instr in = fn.code.get(j);
-			if (in.op != Instruction.GET_LOCAL) {
-				continue;
-			}
-			int x = (int) in.a;
-			int ordinal = 0;
-			while (ordinal < count && read[ordinal] != x) {
-				ordinal++;
-			}
-			if (ordinal == count) {
-				read[count++] = x;
-			}
-		}
-		return Arrays.copyOf(read, count);
 	}
 
 	/**
@@ -1497,8 +1660,13 @@ public final class WasmOutliner {
 				}
 				Fn fn = Objects.requireNonNull(this.fns[f]);
 				int body = fn.code.get(end).end - fn.code.get(start).start;
-				for (int x : readLocals(fn, start, end)) {
+				Names names = Names.of(fn, start, end);
+				for (int x : names.taken()) {
 					body -= 1 + sizeU(x);
+				}
+				int left = names.left(fn, end + 1);
+				if (left != Names.NONE) {
+					body -= 1 + sizeU(left);
 				}
 				bodies += body;
 				count++;
@@ -1525,7 +1693,7 @@ public final class WasmOutliner {
 			return (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, saving));
 		}
 
-		Made take(List<Long> places) {
+		Made take(List<Long> places, int saving) {
 			for (long place : places) {
 				int f = placeFunction(place);
 				BitSet t = this.taken[f];
@@ -1540,14 +1708,15 @@ public final class WasmOutliner {
 				this.added.add(shape.type());
 			}
 			this.indices.add(places.size());
-			return new Made(places, shape.body(), shape.type());
+			return new Made(places, shape.body(), shape.type(), saving);
 		}
 
 		private record Shape(byte[] body, FuncType type) {
 		}
 
 		// The function a window becomes: its stack values read first, then its
-		// instructions over the parameters.
+		// instructions over the parameters and the locals it has to itself, then the one
+		// it hands back.
 		private Shape shape(long place) {
 			Fn fn = Objects.requireNonNull(this.fns[placeFunction(place)]);
 			int start = placeStart(place);
@@ -1569,7 +1738,7 @@ public final class WasmOutliner {
 			}
 			int inputs = fn.height[start] - minLow;
 			int results = fn.height[end + 1] - minLow;
-			int[] read = readLocals(fn, start, end);
+			Names names = Names.of(fn, start, end);
 			List<ValType> params = new ArrayList<>();
 			Node node = fn.before[start];
 			for (int k = 0; k < inputs; k++) {
@@ -1577,33 +1746,41 @@ public final class WasmOutliner {
 				params.add(0, n.type());
 				node = n.below();
 			}
-			for (int x : read) {
+			for (int x : names.taken()) {
 				params.add(fn.locals[x]);
 			}
-			List<ValType> result = results == 0 ? List.of()
-					: List.of(Objects.requireNonNull(fn.before[end + 1]).type());
+			int left = names.left(fn, end + 1);
+			List<ValType> result = left != Names.NONE ? List.of(fn.locals[left])
+					: results == 0 ? List.of() : List.of(Objects.requireNonNull(fn.before[end + 1]).type());
 			ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();
-			out.write(0);
+			int own = params.size();
+			WasmCodeModel.writeLocals(out, Arrays.stream(names.own()).mapToObj(x -> fn.locals[x]).toList());
 			for (int k = 0; k < inputs; k++) {
 				out.write(Instruction.GET_LOCAL);
 				WasmSections.writeU(out, k);
 			}
 			for (int j = start; j <= end; j++) {
 				Instr in = fn.code.get(j);
-				if (in.op == Instruction.GET_LOCAL) {
-					int ordinal = 0;
-					while (read[ordinal] != (int) in.a) {
-						ordinal++;
-					}
-					out.write(Instruction.GET_LOCAL);
-					WasmSections.writeU(out, inputs + ordinal);
+				if (WasmLocalFlow.isLocalOp(in.op)) {
+					out.write(in.op);
+					WasmSections.writeU(out, index(names.slot((int) in.a), inputs, own));
 				}
 				else {
 					out.write(fn.entry, in.start, in.end - in.start);
 				}
 			}
+			if (left != Names.NONE) {
+				out.write(Instruction.GET_LOCAL);
+				WasmSections.writeU(out, index(names.slot(left), inputs, own));
+			}
 			out.write(Instruction.END);
 			return new Shape(out.toByteArray(), new FuncType(List.copyOf(params), result));
+		}
+
+		// The index of a slot's local in the function: the ones taken stand behind the
+		// stack's values, its own behind its parameters.
+		private static int index(int slot, int inputs, int own) {
+			return slot < MAX_PARAMS ? inputs + slot : own + slot - MAX_PARAMS;
 		}
 
 		// Whether two windows are one run: the functions they would become are the same.

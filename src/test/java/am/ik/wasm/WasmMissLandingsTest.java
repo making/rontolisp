@@ -208,7 +208,7 @@ class WasmMissLandingsTest {
 		w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
 		w.write(Instruction.ELSE);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.END);
 		op(w, Instruction.SET_LOCAL, 1);
 		op(w, Instruction.GET_LOCAL, 0);
@@ -238,14 +238,14 @@ class WasmMissLandingsTest {
 		w.write(Instruction.GC_PREFIX, Instruction.BR_ON_CAST_FAIL);
 		w.write(0x01);
 		w.writeUnsignedLeb128(0);
-		w.writeHeapType(Type.EQ.code());
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.EQ);
+		w.writeHeapType(Type.I31);
 	}
 
 	// The integer of the i31 on the stack.
 	private static void value(WasmWriter w) {
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 	}
 

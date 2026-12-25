@@ -158,7 +158,7 @@ final class WasmLeafVersioning {
 		known.putAll(assumptions.constants());
 		ctx.lambdaRegistrations = new java.util.IdentityHashMap<>();
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		ctx.wasmCtrlDepth++;
 		try {
 			ctx.uncelled = assumptions.cells();
@@ -283,7 +283,7 @@ final class WasmLeafVersioning {
 				}
 				case LispNames.SETF -> {
 					LispVal expansion = LispMacroExpander.expandSetf(cons, this.ctx.structAccessors,
-							this.ctx.closRegistry);
+							this.ctx.closRegistry, this.ctx::assignableByCall);
 					return expansion != cons && form(expansion, locals);
 				}
 				case LispNames.LOOP -> {

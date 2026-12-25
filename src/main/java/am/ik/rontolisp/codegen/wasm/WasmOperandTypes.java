@@ -94,11 +94,13 @@ final class WasmOperandTypes {
 	/**
 	 * Whether a module's {@code %check-character} sites land {@code CHARACTER} directly
 	 * ({@link #emitLanding}): it has string stores, every one a call of the function
-	 * asked for ({@code .kb/string-write-runtime.md}), or a conversion to a string. A
-	 * module without either selects no {@code CHARACTER} text.
+	 * asked for ({@code .kb/string-write-runtime.md}) or a {@code fill} or
+	 * {@code replace}, or a conversion to a string. A module without any selects no
+	 * {@code CHARACTER} text.
 	 */
 	private static boolean characterChecked(java.util.function.Predicate<String> spelled) {
-		return spelled.test(LispNames.SCHAR_SET_RUNTIME) || LispMacroExpander.convertsToString(spelled);
+		return spelled.test(LispNames.SCHAR_SET_RUNTIME) || spelled.test(LispNames.FILL)
+				|| spelled.test(LispNames.REPLACE) || LispMacroExpander.convertsToString(spelled);
 	}
 
 	/**
@@ -130,7 +132,8 @@ final class WasmOperandTypes {
 		}
 		map.put("LOOP", java.util.List.of("ENDP"));
 		// The lowerings the other backends report through: union's walk is member's,
-		// ldb and dpb are a logand, ldb-test an ash, nth-value an nthcdr.
+		// ldb and dpb are a logand (a computed specifier's: Operators.place), ldb-test an
+		// ash, nth-value an nthcdr.
 		map.put("UNION", java.util.List.of("MEMBER"));
 		map.put("LDB", java.util.List.of("LOGAND"));
 		map.put("DPB", java.util.List.of("LOGAND"));
@@ -186,6 +189,16 @@ final class WasmOperandTypes {
 		}
 
 		/**
+		 * The table of a program that signals its raw failures itself
+		 * ({@code LispNames.RAW_FAILURE_INTERNAL}): it names no operator, so no site
+		 * writes the register.
+		 * @return the table
+		 */
+		Operators unnamed() {
+			return new Operators(java.util.Map.of(), -1, java.util.Set.of(), this.indexPrefix, this.indexSuffix);
+		}
+
+		/**
 		 * Places the table for the operators this module can name: the ones the program
 		 * spells, directly or through a rewrite, plus the ordering and {@code + - * /}
 		 * family every loop and {@code incf} expansion reaches. An operator missing here
@@ -194,6 +207,8 @@ final class WasmOperandTypes {
 		 * @param spelled whether the program spells a name
 		 * @param resolvesAnyName whether the program can reach any built-in by a name it
 		 * makes at run time
+		 * @param byteOperators the operators its byte operations become where their
+		 * specifier is computed ({@code LispMacroExpander.computedByteOperators})
 		 * @param streamChecked the operators the program's {@code %check-stream} sites
 		 * name, last in the table: spelling one with no such site names no row
 		 * @param argumentChecked the operators taking a string or a symbol the program's
@@ -203,7 +218,7 @@ final class WasmOperandTypes {
 		 * @return the table
 		 */
 		static Operators place(WasmLispCompiler.StringTable table, java.util.function.Predicate<String> spelled,
-				boolean resolvesAnyName, java.util.Set<String> streamChecked,
+				boolean resolvesAnyName, java.util.Set<String> byteOperators, java.util.Set<String> streamChecked,
 				java.util.Map<String, OperandTypes.Kind> argumentChecked) {
 			java.util.Set<String> wanted = new java.util.LinkedHashSet<>(
 					java.util.List.of("+", "-", "*", "/", "=", "<", ">", "<=", ">="));
@@ -224,6 +239,7 @@ final class WasmOperandTypes {
 					wanted.addAll(to);
 				}
 			});
+			wanted.addAll(byteOperators);
 			wanted.addAll(streamChecked);
 			wanted.addAll(argumentChecked.keySet());
 			java.util.Map<String, Integer> ids = new java.util.HashMap<>();
@@ -586,7 +602,7 @@ final class WasmOperandTypes {
 					emitType(w, java.util.Objects.requireNonNull(element), identityHash);
 				}
 				w.write(Instruction.REF_NULL);
-				w.writeHeapType(Type.EQ.code());
+				w.writeHeapType(Type.EQ);
 				for (int i = 0; i < list.size(); i++) {
 					WasmEmitHelper.emitNewCons(w, identityHash);
 				}
@@ -675,7 +691,7 @@ final class WasmOperandTypes {
 		w.write(Type.I32);
 		if (typeError != null) {
 			w.writeUnsignedLeb128(2);
-			w.writeRefType(true, Type.EQ.code());
+			w.writeRefType(true, Type.EQ);
 		}
 		w.write(Instruction.GET_GLOBAL);
 		w.writeUnsignedLeb128(operatorGlobal);
@@ -693,13 +709,13 @@ final class WasmOperandTypes {
 		if (typeError == null) {
 			// payload car: the condition instance slot, nil for a message-only throw
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ.code());
+			w.writeHeapType(Type.EQ);
 		}
 		// the head: "The value ", after "OP: " when the register named one
 		getLocal(w, CODE_LOCAL);
 		w.write(Instruction.I32_EQZ);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		strBuild(w, texts.valuePrefix());
 		w.write(Instruction.ELSE);
 		loadRow(w, 0);
@@ -721,7 +737,7 @@ final class WasmOperandTypes {
 			i32Const(w, 0);
 			w.write(Instruction.I32_LT_S);
 			w.write(Instruction.IF);
-			w.writeRefType(true, Type.EQ.code());
+			w.writeRefType(true, Type.EQ);
 			strBuild(w, java.util.Objects.requireNonNull(operators.indexPrefix()));
 			pushBound(w);
 			call(w, WasmLispCompiler.FUNC_PRIN1_TO_STR);
@@ -800,16 +816,16 @@ final class WasmOperandTypes {
 					i32Const(w, 0);
 					w.write(Instruction.I32_LT_S);
 					w.write(Instruction.IF);
-					w.writeRefType(true, Type.EQ.code());
+					w.writeRefType(true, Type.EQ);
 					strBuild(w, interned(typeNames, code(OperandTypes.Kind.INTEGER)));
 					i32Const(w, 0);
 					w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
 					pushBound(w);
 					w.write(Instruction.REF_NULL);
-					w.writeHeapType(Type.EQ.code());
+					w.writeHeapType(Type.EQ);
 					WasmEmitHelper.emitNewCons(w, identityHash);
 					w.write(Instruction.REF_NULL);
-					w.writeHeapType(Type.EQ.code());
+					w.writeHeapType(Type.EQ);
 					WasmEmitHelper.emitNewCons(w, identityHash);
 					WasmEmitHelper.emitNewCons(w, identityHash);
 					WasmEmitHelper.emitNewCons(w, identityHash);
@@ -821,6 +837,37 @@ final class WasmOperandTypes {
 			WasmRuntimeBuilder.emitConditionThrow(w, typeError.instance(), SLOTS_LOCAL, MSG_LOCAL, java.util.Map
 				.of(typeError.datumSlot(), () -> getLocal(w, 0), typeError.expectedTypeSlot(), expectedType));
 		}
+		w.write(Instruction.END);
+		return body.toByteArray();
+	}
+
+	/**
+	 * Builds {@code _type_err(culprit, kind) -> i32} or {@code _type_err_of(culprit,
+	 * type)} of a program that signals its raw failures itself: the call of its function
+	 * with the culprit, or of its function of an index with the subscript and the bound.
+	 * @param failures the program's functions
+	 * @param indexed whether the second parameter is a kind that can carry a bound
+	 * @return the function body
+	 */
+	static byte[] buildRawFailureLandingBody(WasmRuntimeBuilder.RawFailures failures, boolean indexed) {
+		java.io.ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
+		WasmWriter w = new WasmWriter(body);
+		w.write(0); // no extra locals
+		if (indexed) {
+			getLocal(w, KIND_LOCAL);
+			i32Const(w, 0);
+			w.write(Instruction.I32_LT_S);
+			w.write(Instruction.IF, 0x40);
+			WasmRuntimeBuilder.emitRawFailure(w, failures.index(), () -> {
+				// an integer to what follows the types, whatever else the culprit can be
+				getLocal(w, 0);
+				call(w, WasmLispCompiler.FUNC_INT_VAL);
+				call(w, WasmLispCompiler.FUNC_INT_NEW);
+				pushBound(w);
+			});
+			w.write(Instruction.END);
+		}
+		WasmRuntimeBuilder.emitRawFailure(w, failures.type(), () -> getLocal(w, 0));
 		w.write(Instruction.END);
 		return body.toByteArray();
 	}
@@ -858,7 +905,7 @@ final class WasmOperandTypes {
 		w.write(Type.I32);
 		if (typeError != null) {
 			w.writeUnsignedLeb128(2);
-			w.writeRefType(true, Type.EQ.code());
+			w.writeRefType(true, Type.EQ);
 		}
 		w.write(Instruction.GET_GLOBAL);
 		w.writeUnsignedLeb128(operatorGlobal);
@@ -874,12 +921,12 @@ final class WasmOperandTypes {
 		w.writeUnsignedLeb128(ROW_LOCAL);
 		if (typeError == null) {
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ.code());
+			w.writeHeapType(Type.EQ);
 		}
 		getLocal(w, CODE_LOCAL);
 		w.write(Instruction.I32_EQZ);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		strBuild(w, texts.valuePrefix());
 		w.write(Instruction.ELSE);
 		loadRow(w, 0);
@@ -940,7 +987,7 @@ final class WasmOperandTypes {
 		// params: the value, the i31 id; extra local $header ((ref null eq))
 		w.writeUnsignedLeb128(1);
 		w.writeUnsignedLeb128(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		// The answer first: a cell whose header is (dims . ((fp . ...) . data)) -- a
 		// hash table shares the cell box, its header car an i31 count -- with an i31 fp.
 		getLocal(w, 0);
@@ -968,7 +1015,7 @@ final class WasmOperandTypes {
 		consGet(w, 0);
 		consGet(w, 0);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.IF, 0x40);
 		getLocal(w, 2);
 		w.write(Instruction.RETURN);
@@ -1046,7 +1093,7 @@ final class WasmOperandTypes {
 
 	private static void i31Get(WasmWriter w) {
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 	}
 
@@ -1093,7 +1140,7 @@ final class WasmOperandTypes {
 			i32Const(w, ordered.get(i));
 			w.write(Instruction.I32_EQ);
 			w.write(Instruction.IF);
-			w.writeRefType(true, Type.EQ.code());
+			w.writeRefType(true, Type.EQ);
 			strBuild(w, interned(entries, ordered.get(i)));
 			w.write(Instruction.ELSE);
 		}

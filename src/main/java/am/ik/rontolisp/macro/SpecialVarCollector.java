@@ -175,6 +175,19 @@ public final class SpecialVarCollector {
 	}
 
 	/**
+	 * The names that are special in every form an {@code eval} runs: a local declaration
+	 * of the program's code says nothing about a binding of a form of its data.
+	 * @param specials the program's special-variable names ({@link #collect})
+	 * @param program the program's top-level forms
+	 * @return those {@link #collectLocallyDeclaredOnly} does not name, in
+	 * {@code specials} order
+	 */
+	public static List<String> withoutLocallyDeclared(SequencedSet<String> specials, List<LispVal> program) {
+		Set<String> local = collectLocallyDeclaredOnly(program);
+		return specials.stream().filter(name -> !local.contains(name)).toList();
+	}
+
+	/**
 	 * The special names a program DECLARES ({@link #collectDeclared(LispVal, Set)} over
 	 * every form): what is known of the specials before the compile paths' late passes
 	 * declare the standard variables a program reads -- enough for the lambda-list

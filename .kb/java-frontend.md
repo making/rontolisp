@@ -50,8 +50,8 @@ scalar values ("A reactor on `--no-gc`" below). A section's heading names the it
 - **A structure's header ends `(:%unnamed-miss)`** ([defstruct.md](defstruct.md), "Accessors
   check their object"; 2026-12-10): a field read or written through null is the table's
   `NullPointerException` whatever the field, so no accessor's failure names it or its class. What
-  is no object and not null (a value an unchecked cast let through, a Lisp caller's) is
-  `RuntimeException: slot: The value X is not of type STRUCTURE-OBJECT`. Measured
+  is no object and not null (a value an unchecked cast let through, a Lisp caller's) is a
+  `ClassCastException` with no message. Measured
   (`--optimize=closed`, raw / gzip -9): the rest-controller Worker 5,384,146 / 1,580,883 ->
   4,870,494 / 1,451,827 (functions 20,214 -> 17,137, globals 14,781 -> 10,272, data 1,824,564 ->
   1,537,650 B), its `WebMvcApplication` 6,375,603 / 1,837,417 -> 5,743,856 / 1,690,612,
@@ -75,7 +75,7 @@ scalar values ("A reactor on `--no-gc`" below). A section's heading names the it
   difference left**: a receiver that is no object and not null -- what an unchecked cast let
   through, where a JDK's `checkcast` throws `ClassCastException` -- reaching a body called
   directly traps at its first read through `this` on wasm at the speed levels, where the
-  interpreter, the JVM and the size levels throw the `RuntimeException: slot: ..` above (probe:
+  interpreter, the JVM and the size levels throw the `ClassCastException` above (probe:
   the artefacts' `Wrong.java`; the null of a method reference and reflection's null and wrong
   class answer as a JDK on every backend). `JavaResumable.same` reads through the declaration
   (a wait on a field's lock is a wait on the region's own). Measured (raw / gzip -9, at
@@ -100,7 +100,10 @@ scalar values ("A reactor on `--no-gc`" below). A section's heading names the it
   `reference to .. is ambiguous`; a lambda and a method reference wait for the chosen parameter's
   type ("Inference" below).
 - **Constants** are folded as the language computes them: a constant variable is its value at
-  every read, whatever the order of the classes; `char c = 'a' + 1` is a `char`.
+  every read, whatever the order of the classes; `char c = 'a' + 1` is a `char`. An instance's is one
+  too (`constantVariable`): read by a method the superclass's constructor calls it is the value, not
+  the default, `byte b = c;` takes it, and `that.c` asks for `that` alone. A local class's only where
+  its initializer names nothing: a name there may be a local of the block.
 - **Static initialization: at first use where it shows, before `main` where it cannot**
   ("Static initialization" below).
 - **An exception is one condition type holding the object** (`%java-throwable`), its `:report` the
@@ -5887,6 +5890,83 @@ upper, else OPEN.
   (with j72's `long`, `ListLong` JVM 5.14 -> 1.44 s, wasm 28.02 -> 1.35 s); `Fib`,
   `WrapInt`, `Sieve`, `WrapLong` unchanged in time and wasm bytes.
 
+## What an expression is worth beside a JDK (2026-12-25, k95)
+
+**Invariant: an expression of primitives, boxes, texts, arrays and fields has a JDK's value and type on the
+four backends, whatever stores it holds.** Checked by generated programs (`fuzz/` of the k95 artefacts):
+`expressions.py` (typed expressions with stores, statements, switches, lambdas, every value printed) and
+`arms.py` (switches and conditionals of mixed arms, alone and in each context), run by `Four.java` under a
+JDK and on the legs asked for. 300 programs of the first and 80 of the second differ nowhere. **Run them
+after a change to the lowering of an expression, a store, a switch or an overload.**
+
+- **A store used as a value is read back** (`Place.store`, `elementRead`): the backends answer an `%aset` as
+  the array holds it, so `int x = a[0] = -1` and `--a[i] < 0` met 4294967295, `flags[i] = false` a true
+  condition, and wasm trapped where an `int` was asserted. A store whose value is discarded is the bytes it
+  was.
+- **A compound assignment's value has no target type** (JLS 15.26.2): `text += switch (k) { .. 7 }`.
+- **`yield (` begins a `yield` statement** (a method so named is never called by its name alone, JLS 15.12);
+  `yield` is a variable before `=`, `.`, `[` and `++;`.
+- **A switch expression alone has the type JLS 15.28.1 gives it** (`switchType`), folded over all its arms
+  at once: `null` beside an `Integer` and an `int` makes a box. Narrow numbers beside `int` constants follow
+  JDK 25, which widens to `int` where JLS 5.6 keeps the narrow type (`promotedChoice`, `choice.py`: 2,076
+  choices).
+- **As an argument it is each of its results** (`results(argument)`, `choices`): applicability and
+  inference ask every one, and it is lowered once more for the parameter chosen, so `List.of(switch ..)`
+  holds an `Integer` or a `Double` and `println(switch .. 'a' .. 1)` prints a number. Recorded only where
+  the results' types differ. A member taking its argument as typed: `overloaded`. **Trap: whatever reads an
+  argument's `type()` before the parameter is chosen has to read its results.** A lambda whose type the call
+  finds gives each result boxed (`found`); an operand of a conditional counts by its type alone
+  (`ofPrimitives`).
+- **The call of a generic method is no number to a conditional** (JLS 15.25, `openAnswers`): of
+  `c ? 1 : row.get("n", Integer.class)` each operand is converted to the target, so an `Integer` may be `null`
+  and an `Object` beside a `double` stays an `Integer`. A type parameter of the class counts as what it is
+  found to be; with no target (an operator, a cast, `var`) the operands are promoted (measured).
+- **A box counts through its primitive** (`Character++` is narrowed, then boxed), and a member that boxes
+  answers the box's own value: `Boolean.valueOf(false)` is not `NIL`. **Trap: a parameter typed `Object`
+  boxes a primitive before its emitter sees it** -- `insert(int, char)` read a character as a code; a member
+  overloaded by primitive is declared for each.
+- **A static member named through an expression evaluates it first and asks nothing of it** (JLS 15.11.1,
+  15.12.4.1): `row().count += n()`, `row().of(n())`. Such a read is no constant expression (JLS 15.29).
+- Pins: java-spec `an-array-is-a-vector-with-the-default-of-its-element-type`,
+  `a-constant-variable-is-its-value-and-static-fields-are-set-in-order`,
+  `a-switch-is-a-cond-over-its-selector`, `a-compound-assignment-evaluates-its-place-once`,
+  `an-overload-is-chosen-by-the-static-types-of-the-arguments`,
+  `a-box-is-its-value-but-a-long-s-and-none-is-null`,
+  `a-string-has-its-everyday-surface-and-two-constants-of-a-text-are-one`.
+- Size: a program using none of it is the bytes it was; the library's own four stores used as values cost
+  rest-controller's Worker +53 B raw (+31 gzip -9), spring-boot-webmvc's +92 (+61).
+
+## A collection changed while it is walked, or by the program's own function (2026-12-25, k95)
+
+Asked with `walks/` of the k95 artefacts (JDK 25): 29 kinds of collection, every iterator, random changes
+between two reads; a function that throws part-way; a function that changes the collection. **Run them after
+a change to an iterator, a `forEach` or a `removeIf`.**
+
+- **`Hashtable`**: `forEach` and `replaceAll` read the chains from the first, every iterator, view and
+  `toString` from the last. Its enumerations and `Vector.elements()` go on over a change (their API pages:
+  not fail-fast): the table's over the chains it began with, the vector's by index. A walk begun over an
+  empty table refuses no change and has no words in its refusals.
+- **An `ArrayDeque`'s iterator gives as many elements as there were when it was made, from their slots**: a
+  loop that adds ends, one that polls meets every element, a slot emptied is refused. The slots a removal
+  moves (the shorter side) and a growth (17 fill it; the elements from the head go to the larger ring's end)
+  are those the iterator of a JDK's shows (`Ring.java`, 614 of 631 lines; open: after a growth a JDK's may
+  give an element added since before it refuses).
+- **A predicate that throws takes nothing out** of an `ArrayList` (`removeIf`; its `removeAll` does), a
+  `Vector` or an `ArrayDeque`: all are asked about first, so `removeIf` moves each element once.
+- **`HashMap.merge` and `computeIfPresent` refuse a function that changes the map**, as `compute` does
+  (`given`): a `merge` whose function removed the key wrote to an entry no longer held.
+- Left: `deviations.md` ("A function that changes the collection").
+- **An emitter evaluates each argument once, in order, needed or not** (`after`, `once`, `held`):
+  `new StringBuilder(n++)`, `isFinite(next())`, `reverseBytes(next())`, `text().matches(regex())` did not.
+  Asked of all 851 templates of `fuzz/members_table.py` by `TRACE=1 fuzz/each.py`. 160 random sequences of
+  operations on 45 kinds of collection (`fuzz/ops.py`, seed 21: interpreter, JVM, wasm) differ in
+  documented points only.
+- Pins: java-spec `a-deque-an-optional-the-utilities-and-the-older-classes` (`changing`),
+  `the-linked-collections-keep-the-order-their-elements-came-in`,
+  `threads-share-concurrent-collections-and-completable-futures`.
+- Size: the measured programs that call none of it are the bytes they were; a collector's `HashMap.merge`
+  +22 B / +1 (default / size), `new StringBuilder(n)` of a program's own a call of the length's check.
+
 ## Warnings (2026-11-17, j86)
 
 A JDK 25 source launcher prints a program's unchecked warnings on standard error before it
@@ -10123,7 +10203,8 @@ once.
 - **An array of a primitive type has the element type that holds its values**: `int[]`
   `(unsigned-byte 32)`, `byte[]` `(unsigned-byte 8)`, `short[]` and `char[]` `(unsigned-byte
   16)`, `float[]` `single-float`, `double[]` `double-float`, `boolean[]` `bit`; `long[]` and an
-  array of references `T`. A store masks to the width, a read takes the low bits back signed.
+  array of references `T`. A store masks to the width, a read takes the low bits back signed,
+  and so does a store used as a value.
   A packed `int[]` runs the JVM's `_iv` arms of `%aset`: `SieveLoop` 0.98 -> 0.48 s (wasm 0.37
   -> 0.27). `toCharArray` gives UTF-16 units; `new String(char[])` reads a surrogate pair as
   its character. An index outside it is `ArrayIndexOutOfBoundsException` with the language's
@@ -10521,6 +10602,11 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
   - Pinned: java-spec `static-initialization-runs-at-first-use-..` (`InitImpl` ..
     `InitHeld`), `a-static-initialization-that-throws-..` (`FailHolder`), the proxy in
     `a-program-uses-a-library-read-as-source-from-its-source-path` (`Counter initialized`).
+- **Making an instance initializes the class ahead of what the constructor takes**, the instance
+  around an inner class included (JVMS 6.5 `new`; probe `init/Qualified`): `made` puts the call at the
+  site, in the program's own code and where an argument is more than a variable or a literal; the
+  maker's own call stays for every other site and a dependency's (`deviations.md`: a call at each of
+  its sites, not measured).
 - Every static field is `(defvar |C.f| <default>)` (JLS 12.4), as is each `%done` flag, class
   object and interned string: a special without a value costs every read a test of the UNBOUND
   marker ([dynamic-special-variables.md](dynamic-special-variables.md), "A read of a special
@@ -10608,13 +10694,22 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
 - **ONE table from a condition to an exception** (`%java-exception-of`, `java.lisp`): a
   `division-by-zero` is `ArithmeticException: / by zero`, a `type-error` of `(integer 0 (n))`
   `ArrayIndexOutOfBoundsException: Index i out of bounds for length n`, one of datum NIL
-  `NullPointerException`; the run time's text is its class, any other `RuntimeException` of its
-  text (`JavaLoweringTest` checks `JavaLowering.RAISED` against `java.lisp`). **The same three
-  host failures are read a second way, off the report TEXT** (`%java-host-report`), where no
-  condition is held: `Division by zero`, `OP: The value NIL is not of type T`, `OP: The value I
-  is not of type (INTEGER 0 (N))` ([error-handling.md](error-handling.md), "An uncaught
-  condition reports ONE line"); java-spec `common-lisp-and-java-call-each-other` prints both
-  readings on four backends.
+  `NullPointerException`, any other a `ClassCastException` with no message (the value came
+  through an unchecked cast, or from Lisp); the run time's text is its class, any other
+  `RuntimeException` of its text (`JavaLoweringTest` checks `JavaLowering.RAISED` against
+  `java.lisp`). **The same host failures are read a second way, off the report TEXT**
+  (`%java-host-report`), where no condition is held: `Division by zero`, `OP: The value NIL is
+  not of type T`, `OP: The value I is not of type (INTEGER 0 (N))`
+  ([error-handling.md](error-handling.md), "An uncaught condition reports ONE line"); java-spec
+  `common-lisp-and-java-call-each-other` prints both readings on four backends.
+- **A wasm module whose program is Java alone reads neither** (2026-12-25): it defines
+  `%raw-failure`, `%raw-index-failure` and `%raw-division-failure`
+  ([error-handling.md](error-handling.md), "A program that signals its raw failures itself") as
+  calls of `java.lisp`'s raises, so no landing builds a condition, and `java.lisp` is read with
+  `rontolisp-java-alone`, without `%java-host-report`. Alone: a wasm target, no session, no file
+  Common Lisp loads, no `native` method of the program's own (`JavaClasses.callsLisp`: it could
+  print a list or a structure, which such a module's printers cannot). `%java-host-text` stays:
+  the start-up run where a `--no-wasi` module is compiled meets the interpreter's conditions.
 - **Converted at the CATCH, not where raised**: only a clause above one of `RAISED` makes the
   program's object of it (`%lisp-error`), so a field read costs nothing. **Raising them at the
   site was measured and not made** (j82): an index test before every `aref` 9 ns an access on
@@ -10816,8 +10911,23 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
     `subseq` went its run time and the character-vector arms of both printers (`FUNC_PRINC_VAL`
     2,955 -> 1,738 B). A program that spells `subseq` itself keeps them: `examples/java/shop`
     286,140 -> 283,178 B. Every output of a program with no route byte-identical; a routed
-    one's printed text too (four backends). The walk leaves a compiled program only once
-    wasm's to-string capture is reentrant (clos.md).
+    one's printed text too (four backends).
+  - **A module that is Java alone carries none of it** (2026-12-25, "ONE table" above): no walk,
+    no `type-error` or `division-by-zero` report, no operator table, both printers ending behind
+    the strings, and digits taken through `%print-in-base`, which reads no printer variable, for
+    `write-to-string :base`. Raw / gzip -9 of wasm:
+
+    | program | before | after |
+    |---|---|---|
+    | `Throws`, `--optimize=closed` | 20,105 / 10,278 | 9,375 / 4,823 |
+    | `Throws`, default level | 23,697 / 11,124 | 10,658 / 5,161 |
+    | `Lazy2T` (k17's `init/size`), closed | 56,513 / 28,874 | 44,745 / 24,151 |
+    | `Fib`, which cannot fail, closed | 2,133 / 1,283 | 2,126 / 1,277 |
+    | hello-mvcfn-spring's Worker | 585,560 / 378,538 | 563,931 / 370,457 |
+    | rest-controller's Worker | 1,360,819 / 803,914 | 1,319,263 / 795,407 |
+
+    What an unchecked cast let through answers as on the interpreter but where wasm casts it:
+    an unboxing and a call of an interface's method trap (`cast failure`), before and after.
 - **The run time's errors are the library's classes at every place a program can see one**
   (probed against a JDK 25 on four backends): a JDK's lines but the two stated messages;
   java-spec `a-lisp-error-reaches-the-catch-of-the-exception-it-is`.

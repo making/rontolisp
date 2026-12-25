@@ -78,10 +78,10 @@ final class WasmP1FutureRuntimeBuilder {
 			// locals: 1x (ref null eq)
 			w.write(1);
 			w.writeUnsignedLeb128(1);
-			w.writeRefType(true, am.ik.wasm.Type.EQ.code());
+			w.writeRefType(true, am.ik.wasm.Type.EQ);
 			// One value unless the last future of the chain says otherwise.
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(am.ik.wasm.Type.EQ.code());
+			w.writeHeapType(am.ik.wasm.Type.EQ);
 			w.write(Instruction.SET_GLOBAL);
 			w.writeUnsignedLeb128(spillGlobal);
 		}

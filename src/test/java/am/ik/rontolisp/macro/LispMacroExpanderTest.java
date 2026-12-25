@@ -468,8 +468,8 @@ class LispMacroExpanderTest {
 		// every pair; subtypep resolves both names per call. Every kind of name the
 		// universe holds is here: a class reached only by an AMBIGUOUS member (two
 		// packages), a unique member, an alias, an :include chain, deftypes (one
-		// circular), the built-in lattice and a funcallable class, which is below
-		// function.
+		// circular), the built-in lattice, a funcallable class, which is below function,
+		// and a package's own types named as lattice ones.
 		String source = """
 				(defclass pa::widget () ())
 				(defclass pb::widget () ())
@@ -482,6 +482,9 @@ class LispMacroExpanderTest {
 				(deftype pa::small () '(integer 0 9))
 				(deftype pa::circle () 'pa::circle)
 				(defclass pa::callable (closer-mop:funcallable-standard-object) ())
+				(defclass pa::fixnum () ())
+				(defstruct pa::vector a)
+				(deftype pa::list () 'string)
 				(defun st (a b) (subtypep a b))
 				(print (st 'pa::gadget 'pa::widget))
 				""";
@@ -511,13 +514,30 @@ class LispMacroExpanderTest {
 		assertThat(rows.get("PA::CIRCLE")).containsExactly("PA::CIRCLE");
 		assertThat(rows.get("PA::CALLABLE")).contains("FUNCTION", "COMPILED-FUNCTION", "STANDARD-OBJECT");
 		assertThat(rows.get("PA::SOLO")).contains("STANDARD-OBJECT").doesNotContain("FUNCTION");
+		assertThat(rows.get("FIXNUM")).contains("INTEGER").doesNotContain("PA::FIXNUM", "STANDARD-OBJECT");
+		assertThat(rows.get("PA::FIXNUM")).contains("STANDARD-OBJECT").doesNotContain("FIXNUM", "INTEGER");
+		assertThat(rows.get("PA::VECTOR")).contains("STRUCTURE-OBJECT").doesNotContain("VECTOR", "ARRAY");
+		assertThat(rows.get("PA::LIST")).contains("STRING").doesNotContain("LIST");
 		// The closer-mop library names the funcallable class in a condition: no row for a
-		// program that only loads it.
+		// program that only loads it. No type of a package answers to a name of the
+		// lattice.
 		ClosRegistry loader = new ClosRegistry();
 		List<LispVal> loading = new ArrayList<>(ShimLibraries.forms("closer-mop", Features.INTERPRETER));
 		loading.addAll(LispReader.readAllFromString("(defun st (a b) (subtypep a b))"));
-		LispMacroExpander.expandTopLevelDefinitions(loading, new HashMap<>(), loader);
+		List<LispVal> loaded = LispMacroExpander.expandTopLevelDefinitions(loading, new HashMap<>(), loader);
 		assertThat(loader.funcallableClassesSeeded()).isFalse();
+		List<LispSymbol> names = ancestorTableEntries(loaded).stream()
+			.flatMap(entry -> ((LispCons) ((LispCons) entry).car()).toList().stream())
+			.map(LispSymbol.class::cast)
+			.toList();
+		List<String> membersOfPackages = names.stream()
+			.filter(name -> name.qualifiedName() != null)
+			.map(LispSymbol::unqualifiedName)
+			.toList();
+		assertThat(names).extracting(LispSymbol::name)
+			.contains("FIXNUM", "BFLOAT16")
+			.filteredOn(name -> !membersOfPackages.contains(name))
+			.allMatch(loader::isTypeName);
 	}
 
 	/**
@@ -648,7 +668,8 @@ class LispMacroExpanderTest {
 		// too: webgl-cube spent 203 of its 218 KB on 25 such sites. If any of those
 		// names comes back into the site, the cost comes back with it.
 		String site = LispMacroExpander
-			.expandScharSetFunctional((LispCons) LispReader.readAllFromString("(%schar-set s i c)").get(0))
+			.expandScharSetFunctional((LispCons) LispReader.readAllFromString("(%schar-set s i c)").get(0),
+					name -> false)
 			.print();
 		assertThat(site).contains("%SCHAR-SET-RUNTIME");
 		assertThat(site).doesNotContain("SUBSEQ").doesNotContain("%STRING-CONCAT").doesNotContain("%ARRAYP");
@@ -673,6 +694,13 @@ class LispMacroExpanderTest {
 			.contains("STRINGP");
 		assertThat(setfPrinted("(setf (aref v i) 5)")).contains("STRINGP").doesNotContain("LET");
 		assertThat(setfPrinted("(setf (svref v 0) (list (a)))")).doesNotContain("STRINGP").containsOnlyOnce("(A)");
+		// A variable of the place is bound ahead of the value only where the value may
+		// assign it: in its own text, or by a call that can reach the variable.
+		assertThat(setfPrinted("(setf (aref v i) (f))", name -> false)).doesNotContain("__setf_aref_2");
+		assertThat(setfPrinted("(setf (aref v i) (setq i 2))", name -> false)).contains("(|__setf_aref_2| I)")
+			.doesNotContain("__setf_aref_3");
+		assertThat(setfPrinted("(setf (aref v i) (f))", "V"::equals)).contains("(|__setf_aref_2| V)")
+			.doesNotContain("__setf_aref_3");
 	}
 
 	@Test
@@ -775,6 +803,13 @@ class LispMacroExpanderTest {
 
 	private static String setfPrinted(String source) {
 		return LispMacroExpander.expandSetf((LispCons) LispReader.readAllFromString(source).get(0), new HashMap<>())
+			.print();
+	}
+
+	private static String setfPrinted(String source, java.util.function.Predicate<String> reachable) {
+		return LispMacroExpander
+			.expandSetf((LispCons) LispReader.readAllFromString(source).get(0), new HashMap<>(), new ClosRegistry(),
+					reachable)
 			.print();
 	}
 
@@ -1066,16 +1101,16 @@ class LispMacroExpanderTest {
 		// so a name in this shape cannot collide with anything the program can write.
 		assertThat(replace)
 			.startsWith("(SETQ %REPLACE-RUNTIME (LAMBDA (|%rpr_1| |%rpr_2| |%rpr_s1| |%rpr_e1| |%rpr_s2| |%rpr_e2|)");
-		// All three destination arms live here: the list cons-cell rewrite, the
-		// immutable-string rebuild, and -- as a CALL, so the two helpers hold one copy
-		// of it between them -- the destructive element store.
-		assertThat(replace).contains("%ARRAYP")
-			.contains("LISTP")
+		// The list cons-cell rewrite lives here; the destructive element store is a CALL,
+		// so the two helpers hold one copy of it between them. A string literal has no
+		// storage to write: a copy of it is the destination.
+		assertThat(replace).contains("LISTP")
 			.contains("RPLACA")
 			.contains("(OR |%rpr_e1| (LENGTH |__rpl_1|))")
 			.doesNotContain("(OR |%rpr_s1| 0)")
-			.contains("CONCATENATE")
-			.contains("(%REPLACE-RUNTIME-ARRAY |__rpl_1| |__rpl_2| |__rpl_s1| |__rpl_e1| |__rpl_s2| |__rpl_e2|)")
+			.doesNotContain("CONCATENATE")
+			.contains("(%REPLACE-RUNTIME-ARRAY (IF (%ARRAYP |__rpl_1|) |__rpl_1| (COPY-SEQ |__rpl_1|))"
+					+ " |__rpl_2| |__rpl_s1| |__rpl_e1| |__rpl_s2| |__rpl_e2|)")
 			.doesNotContain("%ROW-MAJOR-ASET");
 		assertThat(replace).doesNotContain("(REPLACE ");
 		// The array arm on its own: the same bounds, defaulted the same way (so the wide
@@ -1096,11 +1131,11 @@ class LispMacroExpanderTest {
 		assertThat(replaceArray).contains("NTHCDR").contains("(CAR |__rpl_sc|)").doesNotContain("(ELT ");
 		String fill = LispMacroExpander.fillRuntimeWrapper().print();
 		assertThat(fill).startsWith("(SETQ %FILL-RUNTIME (LAMBDA (|%flr_s| |%flr_v| |%flr_a| |%flr_b|)");
-		assertThat(fill).contains("%ARRAYP")
-			.contains("RPLACA")
+		assertThat(fill).contains("RPLACA")
 			.contains("(OR |%flr_b| (LENGTH |__fll_s|))")
 			.doesNotContain("(OR |%flr_a| 0)")
-			.contains("(%FILL-RUNTIME-ARRAY |__fll_s| |__fll_v| |__fll_a| |__fll_b|)")
+			.contains("(%FILL-RUNTIME-ARRAY (IF (%ARRAYP |__fll_s|) |__fll_s| (COPY-SEQ |__fll_s|))"
+					+ " |__fll_v| |__fll_a| |__fll_b|)")
 			.doesNotContain("%ROW-MAJOR-ASET");
 		assertThat(fill).doesNotContain("(FILL ");
 		String fillArray = LispMacroExpander.fillArrayRuntimeWrapper().print();
@@ -1209,6 +1244,18 @@ class LispMacroExpanderTest {
 		// cerror's control is an argument it evaluates.
 		assertThat(narrowingOf("(cerror (princ (make-condition 'end-of-file)) 'parse-error)").constructibleTags())
 			.contains("%class-END-OF-FILE", "%class-PARSE-ERROR");
+		// A condition the run time holds is signalled again as the instance it is: no
+		// class, no string arm and no run-time dispatch come with the call.
+		String again = "(error (the rontolisp::%condition (first held)))";
+		LispMacroExpander.ConditionNarrowing signalledAgain = narrowingOf(
+				"(handler-case (error 'end-of-file) (error (e) (setq held (list e)))) " + again);
+		assertThat(signalledAgain.constructibleTags()).isNotNull()
+			.contains("%class-END-OF-FILE")
+			.doesNotContain("%class-UNBOUND-SLOT");
+		assertThat(signalledAgain.declineRenderer()).isTrue();
+		assertThat(LispMacroExpander
+			.expandError((LispCons) LispReader.readAllFromString(again).getFirst(), new ClosRegistry(), true)
+			.print()).startsWith("(LET ((|__signal_cond| (FIRST HELD))) (%ERROR-COND |__signal_cond| ");
 		// A check-type signals its rendered text, so it alone gives no report a reader.
 		assertThat(LispMacroExpander.mayCreateConditions(
 				LispReader.readAllFromString("(defun f (x) (check-type x float) x) (print (f 1.0))"),
@@ -1248,6 +1295,30 @@ class LispMacroExpanderTest {
 				(defun boom () (error 'simple-error :format-control "x"))
 				(boom)
 				""").constructibleTags()).isNotNull().doesNotContain("%class-PROGRAM-ERROR");
+		// A program that signals the raw failures of its module itself has no landing
+		// that builds a condition for one: it renders no such class's report, answers a
+		// type test of one without an instance, and hands the generated failures over.
+		ClosRegistry registry = new ClosRegistry();
+		List<LispVal> signalled = LispMacroExpander.expandTopLevelDefinitions(LispReader.readAllFromString("""
+				(defun rontolisp::%raw-failure (datum) (%error "failed"))
+				(defstruct p x)
+				(defun f (o) (handler-case (p-x o) (error (e) (princ e) (typep e 'type-error))))
+				(f 5)
+				"""), new HashMap<>(), registry);
+		assertThat(LispMacroExpander.signalsRawFailures(signalled)).isTrue();
+		assertThat(signalled).filteredOn(form -> isDefunNamed(form, LispNames.STRUCT_TYPE_ERROR_INTERNAL))
+			.singleElement()
+			.extracting(LispVal::print)
+			.asString()
+			.endsWith(" (RONTOLISP::%RAW-FAILURE |__miss0|))");
+		assertThat(signalled).noneMatch(form -> isDefunNamed(form, "%POS-WALK"))
+			.filteredOn(form -> isDefunNamed(form, LispNames.CONDITION_REPORT_STR_INTERNAL))
+			.singleElement()
+			.extracting(LispVal::print)
+			.asString()
+			.contains("%class-SIMPLE-ERROR")
+			.doesNotContain("%class-TYPE-ERROR", "%class-DIVISION-BY-ZERO");
+		assertThat(registry.isUnconstructed("%class-TYPE-ERROR")).isTrue();
 	}
 
 	@Test
@@ -1924,14 +1995,27 @@ class LispMacroExpanderTest {
 		// The package a computed name is looked up in answers through cl or its own
 		// members only, and exports nothing -- every name it does not answer is built
 		// IBA-PLAIN::NAME -- and every name asked is a constant no standard name spells:
-		// nothing is injected, so the program stays byte-identical.
-		am.ik.rontolisp.PackageResolver resolver = new am.ik.rontolisp.PackageResolver();
-		List<LispVal> program = resolver.resolveProgram(LispReader.readAllFromString("""
+		// nothing is injected, so the program stays byte-identical. So does one that asks
+		// cl-user for a name it does not have, or for one it has: what the program read
+		// answers as it compiles.
+		for (String source : List.of("""
 				(defpackage :iba-plain (:use :cl))
 				(print (intern (symbol-name :x) :iba-plain))
 				(print (multiple-value-list (find-symbol "IBA-Y")))
-				"""));
-		assertThat(LispMacroExpander.injectBakedAccess(program, BakedSymbolAccess.of(resolver))).isSameAs(program);
+				""", """
+				(print (multiple-value-list (find-symbol "IBA-Y")))
+				(print (find-symbol "IBA-Y" "COMMON-LISP-USER"))
+				(%read-symbols t ("CL-USER" "N"))
+				""", """
+				(defun iba-f (n) (intern n))
+				(print (find-symbol "N"))
+				(%read-symbols t ("CL-USER" "N"))
+				""")) {
+			am.ik.rontolisp.PackageResolver resolver = new am.ik.rontolisp.PackageResolver();
+			List<LispVal> program = resolver.resolveProgram(LispReader.readAllFromString(source));
+			assertThat(LispMacroExpander.injectBakedAccess(program, BakedSymbolAccess.of(resolver))).as(source)
+				.isSameAs(program);
+		}
 	}
 
 	@Test
@@ -1952,8 +2036,8 @@ class LispMacroExpanderTest {
 	@Test
 	void aComputedDesignatorWithAComputedNameCarriesTheClUsers() {
 		// (string 'car) spells a standard name; a computed designator can name any
-		// program package or cl-user, so the ones using cl travel as keywords, every
-		// designator of each.
+		// program package or cl-user, so the ones using cl travel, each as the keyword
+		// find-package answers.
 		am.ik.rontolisp.PackageResolver resolver = new am.ik.rontolisp.PackageResolver();
 		List<LispVal> program = resolver.resolveProgram(LispReader.readAllFromString("""
 				(defpackage :iba-d (:use :cl) (:nicknames :iba-dn))
@@ -1961,12 +2045,11 @@ class LispMacroExpanderTest {
 				(defun iba-g (p) (find-symbol (string 'car) p))
 				"""));
 		List<LispVal> injected = LispMacroExpander.injectBakedAccess(program, BakedSymbolAccess.of(resolver));
+		assertThat(injected)
+			.anySatisfy(form -> assertThat(form.print()).isEqualTo("(DEFVAR %CL-USERS% '(:CL-USER :IBA-D))"));
+		// ... and every package whose unanswered names the build makes internal ones.
 		assertThat(injected).anySatisfy(form -> assertThat(form.print())
-			.isEqualTo("(DEFVAR %CL-USERS% '(:CL-USER :COMMON-LISP-USER :IBA-D :IBA-DN))"));
-		// ... and every designator of a program package, whose unanswered names the
-		// build spells PKG::NAME.
-		assertThat(injected).anySatisfy(form -> assertThat(form.print())
-			.isEqualTo("(DEFUN %PROGRAM-PACKAGE-P (%PPP-K) (MEMBER %PPP-K '(:IBA-D :IBA-DN :IBA-E)))"));
+			.isEqualTo("(DEFUN %PROGRAM-PACKAGE-P (%PPP-K) (MEMBER %PPP-K '(:CL-USER :IBA-D :IBA-E)))"));
 	}
 
 	@Test
@@ -2093,8 +2176,8 @@ class LispMacroExpanderTest {
 				(print (find-symbol (string-upcase "b1") :iba-all))
 				"""));
 		List<LispVal> injected = LispMacroExpander.injectBakedAccess(program, BakedSymbolAccess.of(resolver));
-		assertThat(injected.get(0).print()).isEqualTo(
-				"(DEFVAR %BAKED-ACCESS% '(NIL (:IBA-ALL \"\" (:IBA-U) \"\") (:IBA-U \"\" NIL \"0:H8IBA-U:B1\")))");
+		assertThat(injected.get(0).print())
+			.isEqualTo("(DEFVAR %BAKED-ACCESS% '((:IBA-ALL \"\" NIL NIL :IBA-U) (:IBA-U \"\" NIL \"0:H8IBA-U:B1\")))");
 	}
 
 	@Test
@@ -2120,8 +2203,9 @@ class LispMacroExpanderTest {
 		program.add(LispReader.readFromString("(defun iba-w::|%setf-PT-X| (v x) v)"));
 		BakedSymbolAccess access = BakedSymbolAccess.of(resolver);
 		List<LispVal> injected = LispMacroExpander.injectBakedAccess(program, access);
-		assertThat(injected.get(1).print()).startsWith("(DEFVAR %BAKED-ACCESS% '(NIL ")
-			.contains("(:IBA-W \"0;E8IBA-W:OUT0?I9IBA-W::HELPER97LITERAL97MAKE-PT91X\" NIL \"\" T)");
+		assertThat(injected)
+			.anySatisfy(form -> assertThat(form.print()).isEqualTo("(DEFVAR %BAKED-ACCESS% '((:CL \"\" T) "
+					+ "(:IBA-W \"0;E8IBA-W:OUT0?I9IBA-W::HELPER97LITERAL97MAKE-PT91X\" T)))"));
 		assertThat(injected).anySatisfy(form -> assertThat(form.print()).startsWith("(DEFUN %BAKED-NOTE "));
 		assertThat(access.answersTables()).isTrue();
 		assertThat(requireNonNull(LispMacroExpander.expandFindSymbolInPackage(
@@ -2139,9 +2223,27 @@ class LispMacroExpanderTest {
 			am.ik.rontolisp.PackageResolver partial = new am.ik.rontolisp.PackageResolver();
 			List<LispVal> unknown = partial.resolveProgram(LispReader.readAllFromString(source + marker));
 			BakedSymbolAccess legacy = BakedSymbolAccess.of(partial);
-			assertThat(LispMacroExpander.injectBakedAccess(unknown, legacy).get(1).print())
-				.contains("(:IBA-W \"0;E8IBA-W:OUT\" NIL \"\")");
+			assertThat(LispMacroExpander.injectBakedAccess(unknown, legacy)).anySatisfy(form -> assertThat(form.print())
+				.isEqualTo("(DEFVAR %BAKED-ACCESS% '((:IBA-W \"0;E8IBA-W:OUT\")))"));
 			assertThat(legacy.answersTables()).isFalse();
+		}
+		// cl-user has a row where a name is asked of it that the compile does not know:
+		// what the program read there and the functions it defines, not a pass's. The
+		// interns of the program then add theirs through %cl-user-intern.
+		for (String asks : List.of("(defun iba-ask (n p) (find-symbol n p))", "(defun iba-ask (n p) (find-symbol n))",
+				"(defun iba-ask (n p) (multiple-value-list (intern n)))",
+				"(defun iba-ask (n p) (list (intern n) (find-symbol \"IBA-Y\")))",
+				"(defun iba-ask (n p) (list (read-from-string n) (find-symbol \"IBA-Y\" :cl-user)))")) {
+			am.ik.rontolisp.PackageResolver user = new am.ik.rontolisp.PackageResolver();
+			List<LispVal> asking = user.resolveProgram(LispReader
+				.readAllFromString(asks + "(defun %iba-pass (n) n) (%read-symbols t (\"CL-USER\" \"N\" \"P\"))"));
+			BakedSymbolAccess userAccess = BakedSymbolAccess.of(user);
+			List<LispVal> served = LispMacroExpander.injectBakedAccess(asking, userAccess);
+			assertThat(served).as(asks)
+				.anySatisfy(form -> assertThat(form.print()).startsWith("(DEFVAR %BAKED-ACCESS% '(")
+					.endsWith("(:CL-USER \"09I2IBA-ASK21N21P\" T)))"))
+				.anySatisfy(form -> assertThat(form.print()).startsWith("(DEFUN %CL-USER-INTERN "));
+			assertThat(userAccess.clUserWhole()).as(asks).isTrue();
 		}
 	}
 
