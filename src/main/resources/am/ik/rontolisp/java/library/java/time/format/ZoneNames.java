@@ -25,41 +25,54 @@ final class ZoneNames {
     /**
      * The names the program writes for the regions it holds: the groups of six names a
      * kind of locale writes for a region, each once, separated by \u0001, ended by
-     * \u0002, the last by \u0003; then each region's id, the number of its group of each
-     * kind (the root, English, British, Canadian) and its spans, separated by \u0001,
-     * ended by \u0002. A name is empty where English has the same, but the root's of
-     * standard and daylight time in full, empty where they are its city's marked.
+     * \u0002, the last by \u0003; then for each region, in the order of their places, the
+     * number of its group of each kind (the root, English, British, Canadian) and its
+     * spans, separated by \u0001, ended by \u0002. A name is empty where English has the
+     * same, but the root's in full: that of the zone as a whole, its city, is empty where it
+     * is the last part of its id, those of standard and daylight time where they are its
+     * city's marked.
      */
     private static native String written0();
 
     /**
-     * The names the program reads as the regions it holds: each region's id, then its
-     * names, each the kinds of locale it is read in (a mask after '@'), the style (0
-     * short, 1 full) and the time (0 standard, 1 daylight, 2 generic; 3 a city of the
-     * root's, read as it is, with " (+0)" and with " (+1)") before the name, separated by
-     * \u0001, ended by \u0002.
+     * The names the program reads as the regions it holds, the short ones and those in
+     * full: for each region, in the order of their places, its names and \u0002, before a
+     * name the kinds of locale it is read in (a mask after '@') and the time (0 standard,
+     * 1 daylight, 2 generic; 3 a city of the root's, read as it is, with " (+0)" and with
+     * " (+1)"), after it \u0001.
      */
-    private static native String read0();
+    private static native String shorts0();
+
+    private static native String fulls0();
+
+    /** The place of a region among those the program holds, or -1. */
+    private static native int place(String id);
+
+    /** The ids of the regions the program holds, each at its place. */
+    private static native String[] held();
 
     /**
      * The entries of the regions the program holds and the groups of names they number,
-     * made the first time a name is asked.
+     * made the first time a name is asked, and of a table of what length: a session's
+     * grows. The last region asked and its entry: a program writes many times of one.
      */
     private static String[][] written;
 
     private static String[][] groups;
 
+    private static int length;
+
+    private static String last;
+
+    private static String[] entry;
+
     /**
-     * The names read, the zones they are read as, and for each the kinds of locale it is
-     * read in (a mask), its style and its time, side by side.
+     * The table of names read last and its characters: a text that is not all ASCII is
+     * walked to an index of it.
      */
-    private static String[] readNames;
+    private static String table;
 
-    private static String[] readZones;
-
-    private static int[] readKeys;
-
-    private static int[] readTimes;
+    private static char[] characters;
 
     /** The fields of a table's entry. */
     private static String[] fields(String text, int from, int to) {
@@ -98,24 +111,27 @@ final class ZoneNames {
     }
 
     /**
-     * A region's entry: its id, the numbers of its groups of names and its spans; or null
-     * where it is not held.
+     * A region's entry: the numbers of its groups of names and its spans; or null where it
+     * is not held.
      */
     private static String[] written(String id) {
-        String[][] table = written;
-        if (table == null) {
-            String text = written0();
+        String text = written0();
+        if (length != text.length()) {
             int split = text.indexOf('\u0003');
             groups = entries(text, 0, split);
-            table = entries(text, split + 1, text.length());
-            written = table;
+            written = entries(text, split + 1, text.length());
+            length = text.length();
+            last = null;
         }
-        for (String[] entry : table) {
-            if (entry[0].equals(id)) {
-                return entry;
+        if (!id.equals(last)) {
+            int place = place(id);
+            if (place < 0) {
+                return null;
             }
+            last = id;
+            entry = written[place];
         }
-        return null;
+        return entry;
     }
 
     /** The number the digits of a text from one index to another are, a minus before them. */
@@ -126,44 +142,6 @@ final class ZoneNames {
             value = value * 10 + (text.charAt(i) - '0');
         }
         return negative ? -value : value;
-    }
-
-    private static void read() {
-        if (readNames != null) {
-            return;
-        }
-        // UTC's name in full is read as Etc/UTC in English
-        String text = "Etc/UTC\u0001N12Coordinated Universal Time\u0002" + read0();
-        int count = 0;
-        for (int i = 0; i < text.length(); i++) {
-            // a city of the root's is three names
-            count += text.charAt(i) != '\u0001' ? 0 : text.charAt(i + 3) == '3' ? 3 : 1;
-        }
-        String[] names = new String[count];
-        String[] zones = new String[count];
-        int[] keys = new int[count];
-        int[] times = new int[count];
-        int n = 0;
-        for (int at = 0; at < text.length();) {
-            int end = text.indexOf('\u0002', at);
-            String[] entry = fields(text, at, end);
-            for (int i = 1; i < entry.length; i++) {
-                String read = entry[i];
-                int key = (read.charAt(0) - '@') << 1 | (read.charAt(1) - '0');
-                int time = read.charAt(2) - '0';
-                for (int part = time == 3 ? 0 : time; part <= (time == 3 ? 2 : time); part++) {
-                    names[n] = read.substring(3) + (time != 3 || part == 2 ? "" : part == 0 ? " (+0)" : " (+1)");
-                    zones[n] = entry[0];
-                    keys[n] = key;
-                    times[n++] = part;
-                }
-            }
-            at = end + 1;
-        }
-        readZones = zones;
-        readKeys = keys;
-        readTimes = times;
-        readNames = names;
     }
 
     /** A fixed zone's name: UTC's, GMT's, a fixed zone of the tz database's; or null. */
@@ -198,16 +176,20 @@ final class ZoneNames {
         if (!name.isEmpty()) {
             return name;
         }
-        if (kind == 0 && full && time < 2) {
-            // the root's names of standard and daylight time: its city's, marked
-            return names(entry, 0)[5] + (time == 0 ? " (+0)" : " (+1)");
+        if (kind == 0 && full) {
+            // the root's: the city, or the last part of the id, marked for a time
+            String city = names(entry, 0)[5];
+            if (city.isEmpty()) {
+                city = id.substring(id.lastIndexOf('/') + 1);
+            }
+            return time == 2 ? city : city + (time == 0 ? " (+0)" : " (+1)");
         }
         return names(entry, 1)[place];
     }
 
     /** The six names of a region's entry in a kind of locale: its group of them. */
     private static String[] names(String[] entry, int kind) {
-        String number = entry[1 + kind];
+        String number = entry[kind];
         return groups[(int) number(number, 0, number.length())];
     }
 
@@ -218,7 +200,7 @@ final class ZoneNames {
     static boolean daylight(ZoneId zone, long second) {
         boolean daylight = zone.getRules().isDaylightSavings(Instant.ofEpochSecond(second));
         String[] entry = written(zone.getId());
-        String spans = entry == null ? "" : entry[5];
+        String spans = entry == null ? "" : entry[4];
         for (int at = 0; at < spans.length();) {
             int comma = spans.indexOf(',', at);
             int end = spans.indexOf(',', comma + 1);
@@ -238,18 +220,47 @@ final class ZoneNames {
      * writes the name is read in place of the one a JDK reads it as.
      */
     static int read(Reading in, int at, boolean full, Set<ZoneId> preferred, String[] zone, int[] time) {
-        read();
-        int style = full ? 1 : 0;
-        int length = 0;
         int texts = rontolisp.internal.Locales.foreign() ? Texts.words(in.texts, in.locale) : in.texts;
-        for (int i = 0; i < readNames.length; i++) {
-            String name = readNames[i];
-            int key = readKeys[i];
-            if ((key & 1) == style && (key >> 1 + texts & 1) != 0 && name.length() > length
-                    && in.matches(at, name)) {
-                length = name.length();
-                zone[0] = readZones[i];
-                time[0] = readTimes[i];
+        int length = 0;
+        if (full && texts != 0 && in.matches(at, "Coordinated Universal Time")) {
+            // UTC's name in full is read as Etc/UTC in English
+            length = 26;
+            zone[0] = "Etc/UTC";
+            time[0] = 2;
+        }
+        String text = full ? fulls0() : shorts0();
+        if (text != table) {
+            // (a loop: toCharArray is 2.5 KB of a module)
+            char[] all = new char[text.length()];
+            for (int i = 0; i < all.length; i++) {
+                all[i] = text.charAt(i);
+            }
+            characters = all;
+            table = text;
+        }
+        char[] read = characters;
+        int place = 0;
+        for (int i = 0; i < read.length;) {
+            char kinds = read[i++];
+            if (kinds == '\u0002') {
+                place++;
+                continue;
+            }
+            int when = read[i++] - '0';
+            boolean same = (kinds >> texts & 1) != 0;
+            int end = at;
+            for (char c = read[i++]; c != '\u0001'; c = read[i++]) {
+                same = same && end < in.length && in.same(in.text.charAt(end), c);
+                end++;
+            }
+            if (same && when == 3) {
+                when = in.matches(end, " (+0)") ? 0 : in.matches(end, " (+1)") ? 1 : 2;
+                end += when == 2 ? 0 : 5;
+            }
+            if (same && end - at > length) {
+                length = end - at;
+                zone[0] = held()[place];
+                time[0] = when;
             }
         }
         if (length > 0 && preferred != null) {

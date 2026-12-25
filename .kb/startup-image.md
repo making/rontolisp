@@ -3361,8 +3361,11 @@ module (size rule, 2,411,019 / 873,362 B; 1,284,416 B in 11,499 functions): 64,4
   which the fold does not name apart (every `HttpHeaders` map is one: `DEPTH`).
 - **What the regions cost the three** (raw / gzip -9 B, 2026-12-25, against a build noting
   none): 31,428 / 28,092 in hello-mvcfn-spring, 43,391 / 39,343 in rest-controller, 45,098 /
-  40,996 in Spring Boot's. In the packed data the rules are 16.8-17.7 KB, the names written
-  9.3 (hello's fold drops them), the names read 4.6-5.4; the rest is code.
+  40,996 in Spring Boot's. In the packed data the rules were 16.8-17.7 KB, the names written
+  9.3 (hello's fold drops them), the names read 4.6-5.4; the rest is code. Smaller tables since
+  (java-frontend.md, "The encoding", "The names of every region") took 3,593 / 3,400 of
+  hello-mvcfn-spring's (617,533 -> 613,940 raw) and 7,417 / 7,349 of rest-controller's
+  (1,417,039 -> 1,409,622).
 - RegExp: no single owner: Spring's `RegexPathElement.buildPattern`, `AntPathMatcher`,
   `CaptureVariablePathElement`, `StringUtils.parseLocaleString`, `InternalSpelExpressionParser`
   static init, `LogFormatUtils.<clinit>%run`, `ContentDisposition`/`DataSize`/`UriComponents`
