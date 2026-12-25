@@ -37439,6 +37439,8 @@ public final class LispMacroExpander {
 				.forEach(info -> routedForms.add(objNew(LispLayout.CLASS_TAG_PREFIX + info.name(), List.of())));
 		}
 		recordConditionRouting(routedForms, closRegistry, signalMessages, dynamic, restartMode);
+		LispVal elementTypeResolver = runtimeElementTypeAlias || runtimeSubtypep ? elementTypeAliasDefun(closRegistry)
+				: null;
 		if (runtimeSubtypep) {
 			// Injected once the registry is complete; defuns are collected in a
 			// position-independent pass, so appending is safe. The data table is a
@@ -37455,8 +37457,7 @@ public final class LispMacroExpander {
 						LispReader.readAllFromString(RUNTIME_SUBTYPEP_INTERVAL_SOURCE, Features.INTERPRETER),
 						closRegistry));
 			}
-			out.addAll(standardNamesAlone(
-					LispReader.readAllFromString(RUNTIME_SUBTYPEP_ARRAY_SOURCE, Features.INTERPRETER), closRegistry));
+			out.addAll(runtimeSubtypepArrayDefuns(closRegistry, elementTypeResolver != null));
 			out.addAll(0, subtypepDeftypeTableForms(closRegistry));
 			out.addAll(0, subtypepAncestorTableForms(closRegistry, streamNames, quotedOnlyNames));
 		}
@@ -37478,7 +37479,7 @@ public final class LispMacroExpander {
 			boolean resolvesDeftypes = !deftypes.aliases().isEmpty() || !deftypes.instances().isEmpty();
 			List<String> streamNames = runtimeStreamTypeNames(spelled);
 			out.add(runtimeTypepDefun(closRegistry, resolvesDeftypes, streamNames));
-			out.add(runtimeTypepCompoundDefun(closRegistry));
+			out.add(runtimeTypepCompoundDefun(closRegistry, deftypes.namesElementType()));
 			out.addAll(0, typepTagTableForms(closRegistry, streamNames));
 			if (resolvesDeftypes) {
 				// The user-deftype alias resolver the dispatch above normalizes its
@@ -37497,12 +37498,13 @@ public final class LispMacroExpander {
 				out.addAll(0, deftypeAliasTableForms(deftypes, closRegistry));
 			}
 		}
-		if (runtimeElementTypeAlias && !elementTypeAliasExpansions(closRegistry).isEmpty()) {
-			// The element-type alias resolver, injected once the walk above has
-			// registered every deftype. Position-independent like the dispatch defuns,
-			// and gated on BOTH halves -- a program with no runtime designator, or one
-			// whose aliases all upgrade to t, must compile to the bytes it did before.
-			out.add(elementTypeAliasDefun(closRegistry));
+		if (elementTypeResolver != null) {
+			// The element-type alias resolver, complete now that the walk above has
+			// registered every deftype. Behind the spelling probes above, which would
+			// read its aliases as spelled, and gated on BOTH halves: a program with no
+			// runtime designator, or one whose aliases all upgrade to t, compiles to the
+			// bytes it did before.
+			out.add(elementTypeResolver);
 		}
 		for (String operator : runtimeSignals) {
 			boolean warn = LispNames.WARN.equals(operator);
@@ -53216,26 +53218,6 @@ public final class LispMacroExpander {
 	private static final int ELEMENT_TYPE_ALIAS_HOPS = 16;
 
 	/**
-	 * Resolves a {@code make-array :element-type} designator through the zero-parameter
-	 * {@code deftype} registry, so an alias behaves exactly as if its expansion had been
-	 * written at the call site. {@code (deftype octet () '(unsigned-byte 8))} followed by
-	 * {@code (make-array n :element-type 'octet)} must build the same packed vector as
-	 * the literal spelling -- salza2 allocates every buffer that way, and without the
-	 * resolution it got a general array whose elements read back as {@code nil} instead
-	 * of {@code 0}.
-	 *
-	 * <p>
-	 * The quote wrapper the compile paths still carry is stripped, alias chains are
-	 * followed (bounded by {@link #ELEMENT_TYPE_ALIAS_HOPS}, which also terminates a
-	 * self-referential deftype), and a designator that names no registered alias is
-	 * returned UNCHANGED -- an unrelated program compiles to the same bytes as before.
-	 * @param elementType the {@code :element-type} value, quoted or already evaluated, or
-	 * null
-	 * @param registry the registry holding the {@code deftype} expansions, or null to
-	 * resolve nothing
-	 * @return the resolved type specifier, or the argument itself when it names no alias
-	 */
-	/**
 	 * The set of UPGRADED element types the program's {@code make-array} calls can leave
 	 * on a general array, as a bit mask over {@link ArrayElementTypes} codes (bit
 	 * {@code 1 << code}); 0 when no call asks for anything narrower than {@code t}.
@@ -53390,6 +53372,28 @@ public final class LispMacroExpander {
 		return mask;
 	}
 
+	/**
+	 * Resolves an element type designator, a {@code make-array :element-type}'s or an
+	 * array specifier's, through the {@code deftype} registry, so an alias, or a compound
+	 * specifier headed by a parameterized {@code deftype}, behaves exactly as if its
+	 * expansion had been written at the call site.
+	 * {@code (deftype octet () '(unsigned-byte 8))} followed by
+	 * {@code (make-array n :element-type 'octet)} must build the same packed vector as
+	 * the literal spelling -- salza2 allocates every buffer that way, and without the
+	 * resolution it got a general array whose elements read back as {@code nil} instead
+	 * of {@code 0}.
+	 *
+	 * <p>
+	 * The quote wrapper the compile paths still carry is stripped, alias chains are
+	 * followed (bounded by {@link #ELEMENT_TYPE_ALIAS_HOPS}, which also terminates a
+	 * self-referential deftype), and a designator that names no registered alias is
+	 * returned UNCHANGED -- an unrelated program compiles to the same bytes as before.
+	 * @param elementType the {@code :element-type} value, quoted or already evaluated, or
+	 * null
+	 * @param registry the registry holding the {@code deftype} expansions, or null to
+	 * resolve nothing
+	 * @return the resolved type specifier, or the argument itself when it names no alias
+	 */
 	@Nullable public static LispVal resolveElementTypeAlias(@Nullable LispVal elementType, @Nullable ClosRegistry registry) {
 		if (elementType == null || registry == null) {
 			return elementType;
@@ -53401,8 +53405,9 @@ public final class LispMacroExpander {
 			spec = rest.car();
 		}
 		boolean resolved = false;
-		for (int hop = 0; hop < ELEMENT_TYPE_ALIAS_HOPS && spec instanceof LispSymbol sym; hop++) {
-			LispVal expansion = registry.findDeftype(sym.name());
+		for (int hop = 0; hop < ELEMENT_TYPE_ALIAS_HOPS; hop++) {
+			LispVal expansion = spec instanceof LispSymbol sym ? registry.findDeftype(sym.name())
+					: spec instanceof LispCons compound ? registry.expandDeftypeSpecifier(compound) : null;
 			if (expansion == null) {
 				break;
 			}
@@ -58657,10 +58662,11 @@ public final class LispMacroExpander {
 	 * into a test at expansion time, this one carries the same decisions to run time.
 	 *
 	 * <p>
-	 * Three symbols are placeholders substituted by {@link #runtimeCompoundTypepBody}:
-	 * {@code %tpc-value}, {@code %tpc-spec} and the RECURSION operator
-	 * {@code %typep-recur} -- {@code typep} on the inline path (the interpreter
-	 * re-expands it per call) and {@code %typep-runtime} inside the defun. The head is
+	 * Four symbols are placeholders substituted by {@link #runtimeCompoundTypepBody}:
+	 * {@code %tpc-value}, {@code %tpc-spec}, the RECURSION operator {@code %typep-recur}
+	 * -- {@code typep} on the inline path (the interpreter re-expands it per call) and
+	 * {@code %typep-runtime} inside the defun -- and {@code %tpc-element}, an array
+	 * specifier's element type with a {@code deftype} it names resolved. The head is
 	 * matched by its {@code symbol-name}, the runtime spelling of {@link #plainTypeName},
 	 * which {@link #standardNamesAlone} keeps from a package's own type of a family's
 	 * name.
@@ -58743,7 +58749,7 @@ public final class LispMacroExpander {
 			            (%tpc-sp (if (or %tpc-sv %tpc-sbv (string= %tpc-n "SIMPLE-ARRAY"))
 			                         (%simple-array-p %tpc-value)
 			                         t))
-			            (%tpc-et (if %tpc-bv 'bit (if %tpc-sv t (if (null %tpc-a) '* %tpc-x))))
+			            (%tpc-et (if %tpc-bv 'bit (if %tpc-sv t (if (null %tpc-a) '* %tpc-element))))
 			            (%tpc-ew (if (symbolp %tpc-et) (string= (%symbol-name %tpc-et) "*") nil))
 			            (%tpc-ue (if (consp %tpc-et)
 			                         (if (and (symbolp (car %tpc-et))
@@ -58830,22 +58836,30 @@ public final class LispMacroExpander {
 	/** The recursion-operator placeholder of {@link #RUNTIME_COMPOUND_TYPEP_SOURCE}. */
 	private static final String COMPOUND_TYPEP_RECUR = "%TYPEP-RECUR";
 
+	/** The element-type placeholder of {@link #RUNTIME_COMPOUND_TYPEP_SOURCE}. */
+	private static final String COMPOUND_TYPEP_ELEMENT = "%TPC-ELEMENT";
+
+	/** The element type as {@link #RUNTIME_COMPOUND_TYPEP_SOURCE} reads it. */
+	private static final LispSymbol COMPOUND_TYPEP_WRITTEN_ELEMENT = new LispSymbol("%TPC-X");
+
 	/**
 	 * Instantiates {@link #RUNTIME_COMPOUND_TYPEP_SOURCE} over one value form, one
 	 * specifier form and the operator its sub-specifier recursion calls.
 	 * @param value the value form (a temp-bound symbol or a defun parameter)
 	 * @param spec the specifier form, already known to be a cons at run time
 	 * @param recurOperator the {@code typep} spelling the recursion calls
+	 * @param element the element type of an array specifier, a form over
+	 * {@link #COMPOUND_TYPEP_WRITTEN_ELEMENT}
 	 * @param closRegistry the registry
 	 * @return the compound-dispatch body
 	 */
-	private static LispVal runtimeCompoundTypepBody(LispVal value, LispVal spec, String recurOperator,
+	private static LispVal runtimeCompoundTypepBody(LispVal value, LispVal spec, String recurOperator, LispVal element,
 			ClosRegistry closRegistry) {
 		LispVal body = standardNamesAlone(
 				LispReader.readAllFromString(RUNTIME_COMPOUND_TYPEP_SOURCE, Features.INTERPRETER), closRegistry)
 			.get(0);
 		return substituteSymbols(body, java.util.Map.of(COMPOUND_TYPEP_VALUE, value, COMPOUND_TYPEP_SPEC, spec,
-				COMPOUND_TYPEP_RECUR, new LispSymbol(recurOperator)));
+				COMPOUND_TYPEP_RECUR, new LispSymbol(recurOperator), COMPOUND_TYPEP_ELEMENT, element));
 	}
 
 	/**
@@ -58907,13 +58921,33 @@ public final class LispMacroExpander {
 	 * the JVM's 16-bit branch offsets, which one wider {@code cond} would push back
 	 * toward. Injected under the same gate, and recursing back into
 	 * {@code %typep-runtime} so a sub-specifier reaches the atomic dispatch too.
+	 * @param closRegistry the complete registry
+	 * @param resolvesElementTypes whether an array specifier's element type goes through
+	 * the alias resolver
 	 * @return the defun form
 	 */
-	private static LispVal runtimeTypepCompoundDefun(ClosRegistry closRegistry) {
+	private static LispVal runtimeTypepCompoundDefun(ClosRegistry closRegistry, boolean resolvesElementTypes) {
 		LispSymbol v = new LispSymbol("%tpc_rv");
 		LispSymbol s = new LispSymbol("%tpc_rs");
+		LispVal element = resolvesElementTypes ? mvCall(LispNames.DEFTYPE_ALIAS_RUNTIME, COMPOUND_TYPEP_WRITTEN_ELEMENT)
+				: COMPOUND_TYPEP_WRITTEN_ELEMENT;
 		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.TYPEP_COMPOUND_RUNTIME),
-				listToCons(List.of(v, s)), runtimeCompoundTypepBody(v, s, LispNames.TYPEP_RUNTIME, closRegistry)));
+				listToCons(List.of(v, s)),
+				runtimeCompoundTypepBody(v, s, LispNames.TYPEP_RUNTIME, element, closRegistry)));
+	}
+
+	/**
+	 * The element type of an array specifier in the interpreter's inline dispatch: the
+	 * designator resolution {@link #expandRuntimeTypep} opens with, over the aliases that
+	 * decide one.
+	 */
+	private static LispVal interpretedElementType(ClosRegistry closRegistry) {
+		LispVal element = closRegistry.expandsDeftypeSpecifiers()
+				? callOf(LispNames.DEFTYPE_EXPAND_INTERNAL, COMPOUND_TYPEP_WRITTEN_ELEMENT)
+				: COMPOUND_TYPEP_WRITTEN_ELEMENT;
+		LispSymbol resolved = new LispSymbol("%tpc-ea");
+		LispVal alias = elementTypeAliasResolution(resolved, closRegistry);
+		return alias == null ? element : makeLet(resolved.name(), element, alias);
 	}
 
 	/**
@@ -58935,8 +58969,8 @@ public final class LispMacroExpander {
 		// has to come before every name arm below. The recursion is `typep` itself,
 		// which the interpreter re-expands per call, so the two dispatch shapes run the
 		// same source (RUNTIME_COMPOUND_TYPEP_SOURCE).
-		clauses.add(listToCons(
-				List.of(callOf(LispNames.CONSP, tn), runtimeCompoundTypepBody(v, tn, LispNames.TYPEP, closRegistry))));
+		clauses.add(listToCons(List.of(callOf(LispNames.CONSP, tn),
+				runtimeCompoundTypepBody(v, tn, LispNames.TYPEP, interpretedElementType(closRegistry), closRegistry))));
 		java.util.Set<String> seen = new java.util.HashSet<>();
 		for (LispLayout layout : closRegistry.layouts().values()) {
 			String typeName = layout.printName();
@@ -59757,9 +59791,9 @@ public final class LispMacroExpander {
 
 	/**
 	 * Builds the shared {@code (defun %make-array-et-alias (x) ...)} the compile paths
-	 * route a RUNTIME {@code :element-type} designator through before the dispatch: one
-	 * arm per alias of {@link #elementTypeAliasExpansions}, answering the canonical
-	 * spelling of the type it names, and the designator itself otherwise.
+	 * route a RUNTIME {@code :element-type} designator, and the element type of a
+	 * computed {@code subtypep}'s array specifier, through before the dispatch:
+	 * {@link #elementTypeAliasResolution} of it.
 	 *
 	 * <p>
 	 * It is a defun rather than an expansion at each call site for
@@ -59768,19 +59802,43 @@ public final class LispMacroExpander {
 	 * program with no runtime designator -- or none of these aliases -- compiles to
 	 * exactly the bytes it did before.
 	 * @param closRegistry the registry holding the {@code deftype} expansions
-	 * @return the defun form
+	 * @return the defun form, or null when the program has none of these aliases
 	 */
-	private static LispVal elementTypeAliasDefun(ClosRegistry closRegistry) {
+	private static @Nullable LispVal elementTypeAliasDefun(ClosRegistry closRegistry) {
 		LispSymbol x = new LispSymbol("%mea_x");
+		LispVal resolution = elementTypeAliasResolution(x, closRegistry);
+		return resolution == null ? null : listToCons(List.of(new LispSymbol(LispNames.DEFUN),
+				new LispSymbol(LispNames.MAKE_ARRAY_ET_ALIAS_INTERNAL), listToCons(List.of(x)), resolution));
+	}
+
+	/**
+	 * The element type a variable holds, as a run-time reader of one compares it: one arm
+	 * per alias of {@link #elementTypeAliasExpansions} and per recorded compound
+	 * specifier headed by a parameterized {@code deftype} that names one of those types,
+	 * answering its canonical spelling, and the variable itself otherwise.
+	 * @param var the variable
+	 * @param closRegistry the registry holding the {@code deftype} expansions
+	 * @return the form, or null when the program has none of these
+	 */
+	private static @Nullable LispVal elementTypeAliasResolution(LispSymbol var, ClosRegistry closRegistry) {
 		List<LispVal> condParts = new java.util.ArrayList<>();
 		condParts.add(new LispSymbol(LispNames.COND));
 		for (java.util.Map.Entry<String, LispVal> alias : elementTypeAliasExpansions(closRegistry).entrySet()) {
 			condParts
-				.add(listToCons(List.of(designatorTest(x, List.of(alias.getKey())), quotedValue(alias.getValue()))));
+				.add(listToCons(List.of(designatorTest(var, List.of(alias.getKey())), quotedValue(alias.getValue()))));
 		}
-		condParts.add(listToCons(List.of(LispTrue.INSTANCE, x)));
-		return listToCons(List.of(new LispSymbol(LispNames.DEFUN),
-				new LispSymbol(LispNames.MAKE_ARRAY_ET_ALIAS_INTERNAL), listToCons(List.of(x)), listToCons(condParts)));
+		for (ClosRegistry.DeftypeInstance instance : closRegistry.deftypeInstances()) {
+			int code = ArrayElementTypes.codeOf(resolveElementTypeAlias(instance.expansion(), closRegistry));
+			if (code != ArrayElementTypes.T) {
+				condParts.add(listToCons(List.of(fmtCall(LispNames.EQUAL, var, quotedValue(instance.specifier())),
+						quotedValue(ArrayElementTypes.valueOf(code)))));
+			}
+		}
+		if (condParts.size() == 1) {
+			return null;
+		}
+		condParts.add(listToCons(List.of(LispTrue.INSTANCE, var)));
+		return listToCons(condParts);
 	}
 
 	/**
@@ -59902,6 +59960,14 @@ public final class LispMacroExpander {
 			sequences.values().removeIf(expansion -> !namesSequenceType(expansion));
 			return new RuntimeDeftypeTable(sequences,
 					this.instances.stream().filter(instance -> namesSequenceType(instance.expansion())).toList());
+		}
+
+		/** Whether an entry names an element type an array is specialized on. */
+		boolean namesElementType() {
+			return java.util.stream.Stream
+				.concat(this.aliases.values().stream(),
+						this.instances.stream().map(ClosRegistry.DeftypeInstance::expansion))
+				.anyMatch(expansion -> ArrayElementTypes.codeOf(expansion) != ArrayElementTypes.T);
 		}
 
 	}
@@ -60318,10 +60384,10 @@ public final class LispMacroExpander {
 	 * The runtime twin of {@link #subtypep}'s ARRAY rule ({@link ArrayTypeShape}):
 	 * {@code %subtypep-array} reads a specifier VALUE as {@code (element dimensions
 	 * simple)} or {@code :none}, an element or a dimension {@code :any} when {@code *},
-	 * the dimensions {@code :any} for any rank. An element a deftype names reads as
-	 * {@code t}: the aliases of a compiled program are folded where a literal is. The
-	 * rule ahead of it is the same method's over a deftype against a compound
-	 * ({@code %subtypep-deftypes%}) and two enumerations. Change the two together.
+	 * the dimensions {@code :any} for any rank. {@code %sta-element} is a placeholder
+	 * {@link #runtimeSubtypepArrayDefuns} substitutes. The rule ahead of it is the same
+	 * method's over a deftype against a compound ({@code %subtypep-deftypes%}) and two
+	 * enumerations. Change the two together.
 	 */
 	private static final String RUNTIME_SUBTYPEP_ARRAY_SOURCE = """
 			(defun %subtypep-array-star-p (%sts-x)
@@ -60392,7 +60458,7 @@ public final class LispMacroExpander {
 			                   (string= %sta-n "VECTOR"))
 			               (if (and (consp %sta-r) (consp (cdr %sta-r)) (cdr (cdr %sta-r)))
 			                   :none
-			                   (let* ((%sta-e (if (consp %sta-r) (%subtypep-array-element (car %sta-r)) :any))
+			                   (let* ((%sta-e (if (consp %sta-r) (%subtypep-array-element %sta-element) :any))
 			                          (%sta-given (and (consp %sta-r) (consp (cdr %sta-r))))
 			                          (%sta-d (if (string= %sta-n "VECTOR")
 			                                      (let ((%sta-z (if %sta-given
@@ -60465,6 +60531,20 @@ public final class LispMacroExpander {
 			        t
 			        nil)))
 			""";
+
+	/**
+	 * The defuns of {@link #RUNTIME_SUBTYPEP_ARRAY_SOURCE}, an array specifier's element
+	 * type read through {@link #elementTypeAliasDefun} where the program has it.
+	 */
+	private static List<LispVal> runtimeSubtypepArrayDefuns(ClosRegistry closRegistry, boolean resolvesElementTypes) {
+		LispVal written = callOf(LispNames.CAR, new LispSymbol("%STA-R"));
+		LispVal element = resolvesElementTypes ? mvCall(LispNames.MAKE_ARRAY_ET_ALIAS_INTERNAL, written) : written;
+		return standardNamesAlone(LispReader.readAllFromString(RUNTIME_SUBTYPEP_ARRAY_SOURCE, Features.INTERPRETER),
+				closRegistry)
+			.stream()
+			.map(defun -> substituteSymbols(defun, java.util.Map.of("%STA-ELEMENT", element)))
+			.toList();
+	}
 
 	/**
 	 * The runtime twin of {@link #subtypep}'s INTEGER INTERVAL rule

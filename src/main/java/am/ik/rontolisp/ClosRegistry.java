@@ -3757,7 +3757,8 @@ public final class ClosRegistry {
 	 * @return its expansion, or null when neither knows it
 	 */
 	@Nullable public LispVal expandDeftypeSpecifier(LispCons specifier) {
-		DeftypeInstance instance = this.deftypeInstances.get(specifier.print());
+		DeftypeInstance instance = this.deftypeInstances.isEmpty() ? null
+				: this.deftypeInstances.get(specifier.print());
 		if (instance != null) {
 			return instance.expansion();
 		}

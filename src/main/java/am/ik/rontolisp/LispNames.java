@@ -2208,9 +2208,11 @@ public final class LispNames {
 
 	/**
 	 * The {@code %make-array-et-alias} resolver the compilers inject once per program
-	 * whose {@code make-array} takes a RUNTIME {@code :element-type}: a function from the
-	 * designator to the canonical spelling of the type it names, resolving the registered
-	 * {@code deftype} aliases and leaving every other designator alone.
+	 * whose {@code make-array} takes a RUNTIME {@code :element-type}, or that computes a
+	 * {@code subtypep}: a function from the designator to the canonical spelling of the
+	 * type it names, resolving the registered {@code deftype} aliases, and the compound
+	 * specifiers of a parameterized one the program spells, and leaving every other
+	 * designator alone.
 	 *
 	 * <p>
 	 * The compile backends resolve an alias at EXPANSION time, from the literal at the

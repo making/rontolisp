@@ -158,7 +158,9 @@ the injected wrappers nor what a lowering makes of a call. These must stay in st
   (`BuiltinFunctionWrappers.referencesFunctionValue`);
 - `#'coerce` is in `REFERENCE_GATED_FUNCTIONS`, injected only for a program naming it;
 - a `coerce` to a literal type of no family (`(integer 0 10)`, `(or integer string)`)
-  is decided where it is written (`checkedCoercion`), its `typep` a literal one.
+  is decided where it is written (`checkedCoercion`), its `typep` a literal one;
+- the check reads the type as the builder does, a `deftype` in the element type included
+  ([declarations-type-checks.md](declarations-type-checks.md)).
 
 ## A result type read at run time builds its sequence, and calls no `typep`
 **The result type of `map`, `merge` and `make-sequence` names a sequence or is an error (CLHS), so the
