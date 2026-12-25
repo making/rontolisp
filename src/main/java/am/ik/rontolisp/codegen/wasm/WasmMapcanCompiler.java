@@ -53,9 +53,9 @@ final class WasmMapcanCompiler {
 		// Sentinel head and its tail: every piece's fresh copy is linked here, so
 		// the walk is linear in the total output rather than quadratic in it.
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 		WasmEmitHelper.emitNewCons(ctx);
 		int headSlot = ctx.allocTemp();
 		ctx.writer.write(Instruction.SET_LOCAL);
@@ -108,7 +108,7 @@ final class WasmMapcanCompiler {
 		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
 		ctx.writer.writeUnsignedLeb128(0); // car
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 		WasmEmitHelper.emitNewCons(ctx);
 		ctx.writer.write(Instruction.SET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(freshSlot);

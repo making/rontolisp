@@ -171,7 +171,7 @@ class WasmPeepholeTest {
 			w.writeSignedLeb128(7);
 			w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
 			w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-			w.writeHeapType(Type.I31.code());
+			w.writeHeapType(Type.I31);
 			w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		});
 		byte[] wide = body(0, w -> {
@@ -195,7 +195,7 @@ class WasmPeepholeTest {
 		});
 		byte[] value = body(0, w -> {
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ.code());
+			w.writeHeapType(Type.EQ);
 		});
 		byte[] boxed = body(0, w -> {
 			w.write(Instruction.I32_CONST);
@@ -245,7 +245,7 @@ class WasmPeepholeTest {
 	// complement.
 	private static void boxedTruth(WasmWriter w, int tSym, boolean trueFirst) {
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		for (int arm = 0; arm < 2; arm++) {
 			if (arm == 1) {
 				w.write(Instruction.ELSE);
@@ -256,7 +256,7 @@ class WasmPeepholeTest {
 			}
 			else {
 				w.write(Instruction.REF_NULL);
-				w.writeHeapType(Type.EQ.code());
+				w.writeHeapType(Type.EQ);
 			}
 		}
 		w.write(Instruction.END);
@@ -287,7 +287,7 @@ class WasmPeepholeTest {
 		});
 		byte[] tSym = body(0, w -> {
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ.code());
+			w.writeHeapType(Type.EQ);
 		});
 		byte[] module = module(new int[] { 0, 0, 0, 3 }, List.of(tested, complement, complementOfATruth, tSym));
 		byte[] rewritten = WasmPeephole.rewrite(module, f -> f == 3);
@@ -335,7 +335,7 @@ class WasmPeepholeTest {
 		byte[] parameter = body(0, w -> local(w, Instruction.GET_LOCAL, 0));
 		byte[] nil = body(0, w -> {
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ.code());
+			w.writeHeapType(Type.EQ);
 		});
 		byte[] rewritten = WasmPeephole
 			.rewrite(module(new int[] { 0, 0, 0, 0, 3 }, List.of(caller, constant, computed, parameter, nil)));
@@ -425,7 +425,7 @@ class WasmPeepholeTest {
 		});
 		byte[] tested = body(0, w -> {
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ.code());
+			w.writeHeapType(Type.EQ);
 			w.write(Instruction.REF_IS_NULL);
 			w.write(Instruction.I32_EQZ);
 			w.write(Instruction.I32_EQZ);
@@ -448,7 +448,7 @@ class WasmPeepholeTest {
 		});
 		byte[] tSym = body(0, w -> {
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ.code());
+			w.writeHeapType(Type.EQ);
 		});
 		byte[] rewritten = WasmPeephole.rewrite(
 				module(new int[] { 0, 0, 0, 3, 0 }, List.of(branched, valued, chained, tSym, tested)), f -> f == 3);

@@ -67,8 +67,8 @@ class RecTypeDefTest {
 		// cell is 0x5F (struct) 0x02 (two fields) then (0x6D 0x01) twice.
 		RecTypeDef rec = new RecTypeDef();
 		rec.addSubFinalStruct(fields -> {
-			fields.addField(true, w -> w.writeRefType(true, Type.EQ.code()));
-			fields.addField(true, w -> w.writeRefType(true, Type.EQ.code()));
+			fields.addField(true, w -> w.writeRefType(true, Type.EQ));
+			fields.addField(true, w -> w.writeRefType(true, Type.EQ));
 		});
 		assertThat(rec.toByteArray()).containsExactly(0x5F, 0x02, 0x6D, 0x01, 0x6D, 0x01);
 	}

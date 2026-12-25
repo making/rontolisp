@@ -117,7 +117,7 @@ final class WasmUnwindProtectCompiler {
 		}
 		// block $done (result (ref null eq)) -- the region's value.
 		ctx.writer.write(Instruction.BLOCK);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		ctx.wasmCtrlDepth++;
 		int doneDepth = ctx.wasmCtrlDepth;
 		int trampolineDepth = -1;
@@ -125,7 +125,7 @@ final class WasmUnwindProtectCompiler {
 		if (needTrampoline) {
 			continueDepth = continueTargetDepth(ctx);
 			ctx.writer.write(Instruction.BLOCK);
-			ctx.writer.writeRefType(true, Type.EQ.code());
+			ctx.writer.writeRefType(true, Type.EQ);
 			ctx.wasmCtrlDepth++;
 			trampolineDepth = ctx.wasmCtrlDepth;
 		}
@@ -136,7 +136,7 @@ final class WasmUnwindProtectCompiler {
 		if (named) {
 			selectorSlot = ctx.allocTemp();
 			ctx.writer.write(Instruction.BLOCK);
-			ctx.writer.writeRefType(true, Type.EQ.code());
+			ctx.writer.writeRefType(true, Type.EQ);
 			ctx.wasmCtrlDepth++;
 			namedDepth = ctx.wasmCtrlDepth;
 		}
@@ -153,7 +153,7 @@ final class WasmUnwindProtectCompiler {
 			ctx.writer.writeSignedLeb128(ctx.caughtTypeIndex);
 			ctx.wasmCtrlDepth++;
 			ctx.writer.write(Instruction.TRY_TABLE);
-			ctx.writer.writeRefType(true, Type.EQ.code());
+			ctx.writer.writeRefType(true, Type.EQ);
 			ctx.writer.writeUnsignedLeb128(ctx.blockExitTag ? 2 : 1);
 			ctx.writer.write(Instruction.CATCH_REF);
 			ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TAG_LISP_COND);
@@ -181,7 +181,7 @@ final class WasmUnwindProtectCompiler {
 			// propagates outward instead (it cannot re-enter this scope's try_table,
 			// which is already exited).
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EXNREF.code());
+			ctx.writer.writeHeapType(Type.EXNREF);
 			ctx.wasmCtrlDepth--;
 			ctx.writer.write(Instruction.END); // block $u
 			compileCleanups(cleanups, ctx);
@@ -243,19 +243,19 @@ final class WasmUnwindProtectCompiler {
 			ctx.wasmCtrlDepth++;
 			rethrowDepth = ctx.wasmCtrlDepth;
 			ctx.writer.write(Instruction.BLOCK);
-			ctx.writer.writeRefType(true, Type.EQ.code());
+			ctx.writer.writeRefType(true, Type.EQ);
 			ctx.wasmCtrlDepth++;
 			blockExitDepth = ctx.wasmCtrlDepth;
 		}
 		int payloadSlot = ctx.allocTemp();
 		// block $u (result (ref null eq)) -- the $lisp-cond landing pad.
 		ctx.writer.write(Instruction.BLOCK);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		ctx.wasmCtrlDepth++;
 		// try_table (result (ref null eq)) (catch $lisp-cond $u) [(catch $block-exit
 		// $bx)]: label 0 is block $u here and $bx (one level out) is label 1.
 		ctx.writer.write(Instruction.TRY_TABLE);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		ctx.writer.writeUnsignedLeb128(twoTags ? 2 : 1);
 		ctx.writer.write(Instruction.CATCH);
 		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TAG_LISP_COND);

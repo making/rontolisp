@@ -487,7 +487,7 @@ final class WasmFutureRuntimeBuilder {
 		w.write(Type.I32);
 		getLocal(w, 2);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_U);
 		setLocal(w, PACKED);
 		getLocal(w, 0);
@@ -573,7 +573,7 @@ final class WasmFutureRuntimeBuilder {
 		// locals: 1x (ref null eq)
 		w.write(1);
 		w.writeUnsignedLeb128(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		getLocal(w, 1);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
 		w.writeHeapType(frameType);
@@ -619,7 +619,7 @@ final class WasmFutureRuntimeBuilder {
 		// locals: 1x (ref null eq)
 		w.write(1);
 		w.writeUnsignedLeb128(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		getLocal(w, 1);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
 		w.writeHeapType(frameType);
@@ -698,7 +698,7 @@ final class WasmFutureRuntimeBuilder {
 		// locals: 2x (ref null eq)
 		w.write(1);
 		w.writeUnsignedLeb128(2);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		// node = (closure . nil)
 		getLocal(w, 1);
 		refNullEq(w);
@@ -749,7 +749,7 @@ final class WasmFutureRuntimeBuilder {
 		// locals: 1x (ref null eq)
 		w.write(1);
 		w.writeUnsignedLeb128(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		// list = fut.waiters; fut.waiters = nil
 		castFuture(w, 0, futureType);
 		structGet(w, futureType, 2);
@@ -785,12 +785,12 @@ final class WasmFutureRuntimeBuilder {
 		w.writeUnsignedLeb128(3);
 		w.write(Type.I32);
 		w.writeUnsignedLeb128(6);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		if (handlerState != null) {
 			w.writeUnsignedLeb128(1);
 			w.write(Type.I32);
 			w.writeUnsignedLeb128(2);
-			w.writeRefType(true, Type.EQ.code());
+			w.writeRefType(true, Type.EQ);
 		}
 		Runnable frameSpill = () -> {
 			getLocal(w, FRAME);
@@ -917,15 +917,15 @@ final class WasmFutureRuntimeBuilder {
 		// block $exit around it, an exit's.
 		if (blockExitTag) {
 			w.write(Instruction.BLOCK);
-			w.writeRefType(true, Type.EQ.code());
+			w.writeRefType(true, Type.EQ);
 		}
 		int next = blockExitTag ? 2 : 1;
 		w.write(Instruction.BLOCK);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		// try_table (result eq) (catch $lisp-cond -> $caught) [(catch $block-exit ->
 		// $exit)]
 		w.write(Instruction.TRY_TABLE);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.writeUnsignedLeb128(blockExitTag ? 2 : 1);
 		w.write(Instruction.CATCH);
 		w.writeUnsignedLeb128(WasmLispCompiler.TAG_LISP_COND);
@@ -1131,7 +1131,7 @@ final class WasmFutureRuntimeBuilder {
 		// locals: 3x (ref null eq)
 		w.write(1);
 		w.writeUnsignedLeb128(3);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		if (check != null) {
 			WasmOperandTypes.emitStreamCheck(w, S, streamType, check.readId(), check);
 		}
@@ -1279,7 +1279,7 @@ final class WasmFutureRuntimeBuilder {
 		w.writeUnsignedLeb128(2);
 		w.write(Type.I32);
 		w.writeUnsignedLeb128(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		// PACKED = i31get(car(token))
 		castCons(w, TOKEN);
 		structGet(w, WasmLispCompiler.TYPE_CONS, 0);
@@ -1394,7 +1394,7 @@ final class WasmFutureRuntimeBuilder {
 		w.writeUnsignedLeb128(2);
 		w.write(Type.I32);
 		w.writeUnsignedLeb128(2);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		// EVTP = __ronto_alloc(8): the (waitable, payload) event scratch.
 		i32(w, 8);
 		w.write(Instruction.CALL);
@@ -1462,7 +1462,7 @@ final class WasmFutureRuntimeBuilder {
 		w.writeUnsignedLeb128(2);
 		w.write(Type.I32);
 		w.writeUnsignedLeb128(6);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		if (!sched.writers().isEmpty()) {
 			getLocal(w, EV);
 			i32(w, WasmComponentImportCompiler.EVENT_STREAM_WRITE);
@@ -1577,12 +1577,12 @@ final class WasmFutureRuntimeBuilder {
 		w.write(Instruction.TEE_LOCAL);
 		w.writeUnsignedLeb128(N); // the element count
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		getLocal(w, KIND);
 		i32(w, 1);
 		w.write(Instruction.I32_EQ);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		if (sched.bytesFromMemFuncIndex() < 0) {
 			// No byte-stream read exists in this module, so no kind-1 entry can ever
 			// be registered: the arm is dead, and the helper it would call is absent.
@@ -1794,7 +1794,7 @@ final class WasmFutureRuntimeBuilder {
 		w.writeUnsignedLeb128(1);
 		w.write(Type.I64);
 		w.writeUnsignedLeb128(2);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		globalGet(w, currentTaskGlobal);
 		setLocal(w, REC);
 		// CELL = cdr(REC); CELL.car = the root future.
@@ -1891,7 +1891,7 @@ final class WasmFutureRuntimeBuilder {
 		// locals: 4x (ref null eq)
 		w.write(1);
 		w.writeUnsignedLeb128(4);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		globalGet(w, currentTaskGlobal);
 		setLocal(w, REC);
 		w.write(Instruction.LOOP, WasmLispCompiler.BLOCKTYPE_EMPTY); // $turn
@@ -2064,7 +2064,7 @@ final class WasmFutureRuntimeBuilder {
 		w.writeUnsignedLeb128(3);
 		w.write(Type.I32);
 		w.writeUnsignedLeb128(2);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(Instruction.BLOCK, WasmLispCompiler.BLOCKTYPE_EMPTY);
 		w.write(Instruction.TRY_TABLE, WasmLispCompiler.BLOCKTYPE_EMPTY);
 		w.writeUnsignedLeb128(1);
@@ -2166,7 +2166,7 @@ final class WasmFutureRuntimeBuilder {
 
 	private static void unboxI31(WasmWriter w) {
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 	}
 
@@ -2221,7 +2221,7 @@ final class WasmFutureRuntimeBuilder {
 
 	private static void refNullEq(WasmWriter w) {
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 	}
 
 	private static void getLocal(WasmWriter w, int slot) {

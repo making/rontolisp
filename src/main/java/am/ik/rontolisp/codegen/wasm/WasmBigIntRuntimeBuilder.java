@@ -1471,7 +1471,7 @@ final class WasmBigIntRuntimeBuilder {
 		w.write(2);
 		w.write(Type.I32);
 		w.write(3);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		final int va = 3, vb = 4, sa = 5, sb = 6, ma = 7, mb = 8, res = 9;
 
 		emitNeitherBigint(b);
@@ -1602,7 +1602,7 @@ final class WasmBigIntRuntimeBuilder {
 		// locals: 2=r (ref null eq)
 		w.write(1);
 		w.write(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		final int r = 2;
 
 		b.get(0);
@@ -1688,7 +1688,7 @@ final class WasmBigIntRuntimeBuilder {
 		// $limbs)
 		w.write(3);
 		w.write(2);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(2);
 		w.write(Type.I32);
 		w.write(1);
@@ -1834,12 +1834,12 @@ final class WasmBigIntRuntimeBuilder {
 	private static void emitCount(BodyWriter b, int slot) {
 		WasmWriter w = b.w;
 		b.get(slot);
-		b.refTest(Type.I31.code());
+		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.IF);
 		w.write(Type.I32);
 		b.get(slot);
-		b.refCast(Type.I31.code());
-		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
+		WasmEmitHelper.castI31GetS(w);
 		b.els();
 		b.get(slot);
 		b.call(WasmLispCompiler.FUNC_LIMB_OF);
@@ -1979,7 +1979,7 @@ final class WasmBigIntRuntimeBuilder {
 			w.writeUnsignedLeb128(operatorGlobal);
 		}
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.I32_CONST);
 		w.writeSignedLeb128(prefix.offset());
 		w.write(Instruction.I32_CONST);
@@ -2150,7 +2150,7 @@ final class WasmBigIntRuntimeBuilder {
 		// locals: 2=t (ref null eq)
 		w.write(1);
 		w.write(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		final int t = 2;
 
 		emitAbsIntoParam(b, 0);
@@ -2439,7 +2439,7 @@ final class WasmBigIntRuntimeBuilder {
 		// locals: 1=a0 (ref null eq), 2=la, 3=s (i32)
 		w.write(2);
 		w.write(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(2);
 		w.write(Type.I32);
 		final int a0 = 1, la = 2, s = 3;
@@ -2722,7 +2722,7 @@ final class WasmBigIntRuntimeBuilder {
 		// 7=sd, 8=c (i32), 9=x, 10=y, 11=xq, 12=xr, 13=xs (i64)
 		w.write(3);
 		w.write(4);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(2);
 		w.write(Type.I32);
 		w.write(5);
@@ -3063,7 +3063,7 @@ final class WasmBigIntRuntimeBuilder {
 
 		void ifEq() {
 			this.w.write(Instruction.IF);
-			this.w.writeRefType(true, Type.EQ.code());
+			this.w.writeRefType(true, Type.EQ);
 		}
 
 		void els() {

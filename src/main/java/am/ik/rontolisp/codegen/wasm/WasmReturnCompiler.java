@@ -50,7 +50,7 @@ final class WasmReturnCompiler {
 		}
 		else {
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 		}
 		if (crossesRegion) {
 			// The exit crosses the innermost protected region (an unwind-protect, a

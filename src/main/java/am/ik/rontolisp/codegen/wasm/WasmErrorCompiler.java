@@ -45,7 +45,7 @@ final class WasmErrorCompiler {
 		}
 		List<LispVal> parts = cons.toList();
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 		if (ctx.unreadReports) {
 			emitUnreadMessage(parts.get(1), ctx);
 		}
@@ -64,7 +64,7 @@ final class WasmErrorCompiler {
 			WasmExprCompiler.compileForEffect(message, ctx);
 		}
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 	}
 
 	/**
@@ -101,7 +101,7 @@ final class WasmErrorCompiler {
 			}
 			else {
 				ctx.writer.write(Instruction.REF_NULL);
-				ctx.writer.writeHeapType(Type.EQ.code());
+				ctx.writer.writeHeapType(Type.EQ);
 			}
 		});
 	}
@@ -140,7 +140,7 @@ final class WasmErrorCompiler {
 	static void emitThrowPayload(WasmLispCompiler.Ctx ctx, boolean handlersRan, Runnable message) {
 		if (handlersRan) {
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 		}
 		message.run();
 		if (handlersRan) {

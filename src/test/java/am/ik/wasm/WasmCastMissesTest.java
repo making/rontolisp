@@ -66,8 +66,8 @@ class WasmCastMissesTest {
 			w.write(Instruction.GC_PREFIX, Instruction.BR_ON_CAST_FAIL);
 			w.write(0x01);
 			w.writeUnsignedLeb128(0);
-			w.writeHeapType(Type.EQ.code());
-			w.writeHeapType(0x6C); // i31
+			w.writeHeapType(Type.EQ);
+			w.writeHeapType(Type.I31);
 			if (alsoBranches) {
 				w.write(Instruction.I32_CONST);
 				w.writeSignedLeb128(0);

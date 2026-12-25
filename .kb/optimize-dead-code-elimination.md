@@ -1755,15 +1755,29 @@ smaller raw, gzip up to +872 B on the small modules (zlib, httpbin) and down to 
 ningle Workers. Pins: `WasmIndexOrderTest`, `WasmTreeShakerCorpusTest` (never grows the module,
 validates and round-trips).
 
-### A run of instructions, once (`--optimize=size`)
-`am.ik.wasm.WasmOutliner.outline`, at the size level, the last step of `shakeCore` (behind
-`WasmIndexOrder`, which it runs again between its rounds, four at most): a run of instructions
-that stands in two or more places is one function those places call. Its parameters are the
-values it takes off the stack, then the locals it reads; it writes no local, leaves one value
-at most, branches to no label outside itself, holds no `try_table`, `return` or tail call; 8
-parameters and 48 instructions at most, 6 body bytes a place at least. A run is taken where its
-places pay for the calls, the body, a type and the indices (`Selection.saving`, by use tier as
-`WasmIndexOrder` gives them), the most saving first; a module with a table comes back as it is.
+### A run of instructions, once (`--optimize=size`; of the cold code, every level)
+`am.ik.wasm.WasmOutliner`: a run of instructions that stands in two or more places is one
+function those places call. `outline` is the size level's, behind `WasmIndexOrder`, which it runs
+again between its rounds, four at most; `outlineCold`, the speed levels' last step, takes the
+cold code's runs alone. A run's parameters are the values it takes off the stack, then the
+locals whose value it reads; it leaves one value at most, branches to no label outside itself,
+holds no `try_table`, `return` or tail call; 8 parameters and 48 instructions at most, 6 body
+bytes a place at least. A run is taken where its places pay for the calls, the body, a type and
+the indices (`Selection.saving`, by use tier as `WasmIndexOrder` gives them), the most saving
+first; a module with a table comes back as it is.
+
+- **A local a run writes** (`Names`): written first whichever way the run goes, it is the
+  function's own (8 at most); written first on some way only, a parameter too. The one read
+  behind the run is what the function answers (`call F; local.set x`), in place of a value on
+  the stack. No run writes one a catch around it reads (`WasmLocalFlow.live`: a throw out of the
+  function would leave what the local held before), nor any in a body past
+  `WasmLocalFlow.MAX_BITS`.
+- **Cold code** (`WasmColdCode`, the literals' too: [wasm-gc-strings.md](wasm-gc-strings.md), "A
+  literal read in one place that runs once"): its runs are held to neither of the next two
+  rules, and 4 bytes a place are enough, the frame being paid once or with a throw. **What only a
+  loop or a recursion separates from the exit is not cold**: a rule that called everything every
+  path from which ends in a throw or in `System.exit` cold took a server's loop and all behind a
+  `main` that ends in an exit.
 
 - **The types are the validator's, not the pushed value's**: what a `br_if` leaves has its
   label's types, what a cast branch leaves below its reference too. A parameter typed more
@@ -1803,7 +1817,33 @@ hello-mvcfn-spring 3,874,027 / 1,272,421 -> 3,293,933 / 1,195,452; the lite one 
 larger raw (13,055,016 -> 10,384,700 B together at closed; gzip +17 B and +3 B on two
 modules of 14 KB and 3 KB), each byte for byte the same at the default level; size-report's 39 rows none larger raw (hello-clack
 1,785,044 -> 1,376,180, hello-ningle 4,271,080 -> 3,309,090); the ci-spec corpus at size
-11,407,080 -> 5,968,786 (2,822,546 -> 2,140,277), its output the same. Pins:
+11,407,080 -> 5,968,786 (2,822,546 -> 2,140,277), its output the same.
+
+Measured 2026-12-25 at `a209d90e7`, the runs that write a local and the cold code's (raw / gzip
+-9; none larger raw):
+
+| module | before | with them |
+| --- | --- | --- |
+| spring-di, default | 2,326,213 / 880,650 | 2,253,367 / 880,610 |
+| spring-di, `--optimize=size` | 1,130,351 / 637,884 | 1,098,706 / 634,734 |
+| hello-ningle | 847,220 / 380,056 | 781,570 / 371,762 |
+| hello-clack | 400,050 / 189,958 | 382,591 / 187,829 |
+| hello-mvcfn (lite) | 213,995 / 113,249 | 209,404 / 112,569 |
+| hello-session | 208,525 / 107,896 | 203,896 / 107,107 |
+| hello-servlet | 183,452 / 94,392 | 179,364 / 93,752 |
+| `java/http/Server.java` | 141,271 / 73,413 | 138,447 / 73,045 |
+| httpbin | 101,294 / 50,903 | 99,693 / 51,169 |
+| zlib, default | 95,436 / 33,328 | 93,284 / 33,675 |
+| zlib, size | 53,092 / 26,641 | 52,125 / 26,699 |
+
+(The Workers at `--optimize=size`.) `pi_approx` at size -10 B; `hello_world`, `dom_reactor`,
+hello-java and every `off` and `--no-gc` row the same bytes. A compile of spring-di at the default level takes 437 -> 444 s
+of CPU. At the default level 324,588 B of spring-di's code are cold, and what a part is worth
+there: no local written -56,605 B in place of -71,913; none handed back -71,871, two (a function
+of two results) -72,369; without the functions known to run once -61,035; one round -58,640, two
+-70,546, three -71,832; the locals coalesced and ordered again behind it -26 more. At size,
+hello-mvcfn: the cold rules alone -251, with the locals written -2,880, one handed back -4,111,
+the cold code of the functions kept whole -4,537. Pins:
 `WasmOutlinerTest`, `WasmTreeShakerCorpusTest` (smaller, validates, round-trips),
 `WasmLispCompilerTest.theRuntimesFunctionsAndTheOnesAPassMadeKeepTheirBodiesAtTheSizeLevel`.
 

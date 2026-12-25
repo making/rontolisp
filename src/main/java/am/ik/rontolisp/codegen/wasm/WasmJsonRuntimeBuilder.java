@@ -115,7 +115,7 @@ final class WasmJsonRuntimeBuilder {
 
 	private static final int CELL = WasmLispCompiler.TYPE_CELL;
 
-	private static final int I31 = Type.I31.code();
+	private static final Type I31 = Type.I31;
 
 	private static final int QUOTE = '"';
 
@@ -2000,7 +2000,7 @@ final class WasmJsonRuntimeBuilder {
 				}
 				header.writeUnsignedLeb128(run);
 				switch (this.locals.get(i)) {
-					case EQ -> header.writeRefType(true, Type.EQ.code());
+					case EQ -> header.writeRefType(true, Type.EQ);
 					case BYTES -> header.writeRefType(true, BYTES);
 					case ARR -> header.writeRefType(true, ARR);
 					case INTS -> header.writeRefType(true, WasmLispCompiler.TYPE_I32ARR);
@@ -2096,7 +2096,7 @@ final class WasmJsonRuntimeBuilder {
 		// A block a brOnCastFail leaves with the value it refused.
 		Asm blockEq(String label) {
 			this.w.write(Instruction.BLOCK);
-			this.w.writeRefType(true, Type.EQ.code());
+			this.w.writeRefType(true, Type.EQ);
 			this.labels.add(label);
 			return this;
 		}
@@ -2131,7 +2131,7 @@ final class WasmJsonRuntimeBuilder {
 
 		Asm ifEq() {
 			this.w.write(Instruction.IF);
-			this.w.writeRefType(true, Type.EQ.code());
+			this.w.writeRefType(true, Type.EQ);
 			this.labels.add(null);
 			return this;
 		}
@@ -2158,12 +2158,12 @@ final class WasmJsonRuntimeBuilder {
 		}
 
 		// The operand cast, or the branch taken with it as it was.
-		Asm brOnCastFail(String label, int heapType) {
+		Asm brOnCastFail(String label, int typeIndex) {
 			gc(Instruction.BR_ON_CAST_FAIL);
 			this.w.write(0x01); // the operand nullable, the cast not
 			this.w.writeUnsignedLeb128(depth(label));
-			this.w.writeHeapType(Type.EQ.code());
-			this.w.writeHeapType(heapType);
+			this.w.writeHeapType(Type.EQ);
+			this.w.writeHeapType(typeIndex);
 			return this;
 		}
 
@@ -2181,7 +2181,7 @@ final class WasmJsonRuntimeBuilder {
 
 		Asm refNull() {
 			this.w.write(Instruction.REF_NULL);
-			this.w.writeHeapType(Type.EQ.code());
+			this.w.writeHeapType(Type.EQ);
 			return this;
 		}
 
@@ -2189,21 +2189,33 @@ final class WasmJsonRuntimeBuilder {
 			return op(Instruction.REF_IS_NULL);
 		}
 
-		Asm refTest(int heapType) {
+		Asm refTest(Type heapType) {
 			gc(Instruction.REF_TEST);
 			this.w.writeHeapType(heapType);
 			return this;
 		}
 
-		Asm refCast(int heapType) {
+		Asm refTest(int typeIndex) {
+			gc(Instruction.REF_TEST);
+			this.w.writeHeapType(typeIndex);
+			return this;
+		}
+
+		Asm refCast(Type heapType) {
 			gc(Instruction.REF_CAST);
 			this.w.writeHeapType(heapType);
 			return this;
 		}
 
-		Asm refCastNull(int heapType) {
+		Asm refCast(int typeIndex) {
+			gc(Instruction.REF_CAST);
+			this.w.writeHeapType(typeIndex);
+			return this;
+		}
+
+		Asm refCastNull(int typeIndex) {
 			gc(REF_CAST_NULL);
-			this.w.writeHeapType(heapType);
+			this.w.writeHeapType(typeIndex);
 			return this;
 		}
 

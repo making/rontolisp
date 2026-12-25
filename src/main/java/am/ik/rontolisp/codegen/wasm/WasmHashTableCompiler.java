@@ -94,7 +94,7 @@ final class WasmHashTableCompiler {
 			ctx.writer.writeSignedLeb128(LispHashTable.TEST_EQUALP);
 			ctx.writer.write(Instruction.I32_EQ);
 			ctx.writer.write(Instruction.IF);
-			ctx.writer.writeRefType(true, Type.EQ.code());
+			ctx.writer.writeRefType(true, Type.EQ);
 			WasmExprCompiler.compileExpr(quotedSymbol(LispNames.EQUALP), ctx);
 			ctx.writer.write(Instruction.ELSE);
 			WasmExprCompiler.compileExpr(quotedSymbol(LispNames.EQUAL), ctx);
@@ -106,7 +106,7 @@ final class WasmHashTableCompiler {
 		ctx.writer.writeSignedLeb128(LispHashTable.TEST_EQUALP);
 		ctx.writer.write(Instruction.I32_EQ);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		WasmExprCompiler.compileExpr(quotedSymbol(LispNames.EQUALP), ctx);
 		ctx.writer.write(Instruction.ELSE);
 		getTag(ctx, tagSlot);
@@ -114,7 +114,7 @@ final class WasmHashTableCompiler {
 		ctx.writer.writeSignedLeb128(LispHashTable.TEST_EQL);
 		ctx.writer.write(Instruction.I32_EQ);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		WasmExprCompiler.compileExpr(quotedSymbol(LispNames.EQL), ctx);
 		ctx.writer.write(Instruction.ELSE);
 		getTag(ctx, tagSlot);
@@ -122,7 +122,7 @@ final class WasmHashTableCompiler {
 		ctx.writer.writeSignedLeb128(LispHashTable.TEST_EQ);
 		ctx.writer.write(Instruction.I32_EQ);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		WasmExprCompiler.compileExpr(quotedSymbol(LispNames.EQ_GENERAL), ctx);
 		ctx.writer.write(Instruction.ELSE);
 		WasmExprCompiler.compileExpr(quotedSymbol(LispNames.EQUAL), ctx);
@@ -151,7 +151,7 @@ final class WasmHashTableCompiler {
 		}
 		else {
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 		}
 		int dfltSlot = setTemp(ctx);
 		int headerSlot = tableFirst ? headerSlotOf(tableSlot, ctx) : headerSlot(args.get(2), ctx);
@@ -301,7 +301,7 @@ final class WasmHashTableCompiler {
 		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
 		ctx.writer.writeUnsignedLeb128(0);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(am.ik.wasm.Type.I31.code());
+		ctx.writer.writeHeapType(am.ik.wasm.Type.I31);
 		ctx.writer.write(Instruction.ELSE);
 		ctx.writer.write(Instruction.I32_CONST);
 		ctx.writer.writeSignedLeb128(0);
@@ -371,7 +371,7 @@ final class WasmHashTableCompiler {
 		ctx.writer.write(Instruction.IF, 0x7F); // (result i32)
 		entrySlotGet(ctx, entriesSlot, WasmHashTableRuntimeBuilder.S_COUNT);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(Type.I31.code());
+		ctx.writer.writeHeapType(Type.I31);
 		ctx.writer.write(Instruction.ELSE);
 		ctx.writer.write(Instruction.I32_CONST);
 		ctx.writer.writeSignedLeb128(0);
@@ -408,7 +408,7 @@ final class WasmHashTableCompiler {
 		getLocal(ctx, funcSlot);
 		getIndex(ctx, pairsSlot);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		pairSlotGet(ctx, entriesSlot, iSlot, 0);
 		ctx.writer.write(Instruction.ELSE);
 		// entry = entries[i]
@@ -425,7 +425,7 @@ final class WasmHashTableCompiler {
 			ctx.writer.writeSignedLeb128(WasmHashTableRuntimeBuilder.E_ORIG + 1);
 			ctx.writer.write(Instruction.I32_EQ);
 			ctx.writer.write(Instruction.IF);
-			ctx.writer.writeRefType(true, Type.EQ.code());
+			ctx.writer.writeRefType(true, Type.EQ);
 			entrySlotGet(ctx, entrySlot, WasmHashTableRuntimeBuilder.E_ORIG);
 			ctx.writer.write(Instruction.ELSE);
 			entrySlotGet(ctx, entrySlot, WasmHashTableRuntimeBuilder.E_KEY);
@@ -437,7 +437,7 @@ final class WasmHashTableCompiler {
 		ctx.writer.write(Instruction.END);
 		getIndex(ctx, pairsSlot);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		pairSlotGet(ctx, entriesSlot, iSlot, 1);
 		ctx.writer.write(Instruction.ELSE);
 		entrySlotGet(ctx, entrySlot, WasmHashTableRuntimeBuilder.E_VALUE);
@@ -457,7 +457,7 @@ final class WasmHashTableCompiler {
 		ctx.writer.write(Instruction.END); // end $done
 		// maphash returns nil
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 	}
 
 	// --- helpers -------------------------------------------------------------
@@ -519,7 +519,7 @@ final class WasmHashTableCompiler {
 		int headerSlot = ctx.allocTemp();
 		ctx.writer.write(Instruction.BLOCK, 0x40);
 		ctx.writer.write(Instruction.BLOCK);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		getLocal(ctx, tableSlot);
 		brOnCastFail(ctx, WasmLispCompiler.TYPE_CELL);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
@@ -532,7 +532,7 @@ final class WasmHashTableCompiler {
 		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
 		ctx.writer.writeUnsignedLeb128(0);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(Type.I31.code());
+		ctx.writer.writeHeapType(Type.I31);
 		ctx.writer.write(Instruction.BR_IF);
 		ctx.writer.writeUnsignedLeb128(1);
 		getLocal(ctx, tableSlot);
@@ -549,7 +549,7 @@ final class WasmHashTableCompiler {
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.BR_ON_CAST_FAIL);
 		ctx.writer.write(0x01); // the operand nullable, the cast not
 		ctx.writer.writeUnsignedLeb128(0);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 		ctx.writer.writeHeapType(type);
 	}
 
@@ -605,7 +605,7 @@ final class WasmHashTableCompiler {
 			ctx.writer.writeSignedLeb128(LispHashTable.TEST_EQUALP);
 			ctx.writer.write(Instruction.I32_EQ);
 			ctx.writer.write(Instruction.IF);
-			ctx.writer.writeRefType(true, Type.EQ.code());
+			ctx.writer.writeRefType(true, Type.EQ);
 			WasmHashTableRuntimeBuilder.emitNewFlatRecord(ctx.writer);
 			ctx.writer.write(Instruction.ELSE);
 			WasmHashTableRuntimeBuilder.emitNewSmallRecord(ctx.writer);

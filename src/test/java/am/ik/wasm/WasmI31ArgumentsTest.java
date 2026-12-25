@@ -165,7 +165,7 @@ class WasmI31ArgumentsTest {
 
 	private static void unboxI31(WasmWriter w) {
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(0x6C); // i31
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 	}
 
