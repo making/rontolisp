@@ -5952,8 +5952,9 @@ a change to an iterator, a `forEach` or a `removeIf`.**
 - Left: `deviations.md` ("A function that changes the collection").
 - **An emitter evaluates each argument once, in order, needed or not** (`after`, `once`, `held`):
   `new StringBuilder(n++)`, `isFinite(next())`, `reverseBytes(next())`, `text().matches(regex())` did not.
-  Asked of all 851 templates of `fuzz/members_table.py` by `TRACE=1 fuzz/each.py`. 340 random sequences of
-  operations on 45 kinds of collection (`fuzz/ops.py`) differ in documented points only.
+  Asked of all 851 templates of `fuzz/members_table.py` by `TRACE=1 fuzz/each.py`. 160 random sequences of
+  operations on 45 kinds of collection (`fuzz/ops.py`, seed 21: interpreter, JVM, wasm) differ in
+  documented points only.
 - Pins: java-spec `a-deque-an-optional-the-utilities-and-the-older-classes` (`changing`),
   `the-linked-collections-keep-the-order-their-elements-came-in`,
   `threads-share-concurrent-collections-and-completable-futures`.
