@@ -192,6 +192,26 @@ public class LinkedHashMap<K, V> extends HashMap<K, V> implements SequencedMap<K
         return put(key, value);
     }
 
+    // an entry of another value than the one asked for is not reached
+    public boolean replace(K key, V oldValue, V newValue) {
+        Node<K, V> node = find(key);
+        if (node == null || !Objects.equals(node.value, oldValue)) {
+            return false;
+        }
+        node.value = newValue;
+        reached(node);
+        return true;
+    }
+
+    public boolean remove(Object key, Object value) {
+        Node<K, V> node = find(key);
+        if (node == null || !Objects.equals(node.value, value)) {
+            return false;
+        }
+        remove(key);
+        return true;
+    }
+
     public V computeIfAbsent(K key, Function<? super K, ? extends V> function) {
         int before = size();
         V made = super.computeIfAbsent(key, function);

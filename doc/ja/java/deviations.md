@@ -100,7 +100,9 @@ JDK は `[Ljava.lang.String;` と出力します。
 そのクラスの初期化は、最初の使用時に行った場合と区別できないからです。ソースパスにある
 ライブラリのインターフェースは、プログラムから届くコードがその static フィールドを読まず
 static メソッドも呼ばない場合、それを実装するクラスと一緒には初期化されません。その
-インターフェースの初期化子は実行されません。
+インターフェースの初期化子は実行されません。また、そのようなライブラリのコードにある
+`new` は、コンストラクタの引数を評価した後にクラスを初期化します。JDK は引数を評価する
+前に初期化します。
 
 ```java
 class Config {
@@ -325,6 +327,14 @@ length 2` で拒みます。JDK は `IndexOutOfBoundsException: Index: 2 Size: 2
 一部のクラスは `java.util.AbstractList$SubList` です。JDK の `ArrayList` の一部は
 `java.util.ArrayList$SubList` です。`CopyOnWriteArrayList` の一部は、JDK と同じく作られた
 ときの配列と比べて背後の変更を拒み、そのイテレータは手元にあった配列を歩きます。
+
+**関数が、渡された先のコレクションを変更しても、JDK と同じ箇所で拒むとは限りません。**
+`HashMap` と `LinkedHashMap` の `forEach` と `replaceAll` は、次のエントリに進むところで
+`ConcurrentModificationException` を投げます。JDK は最後のエントリまで進んでから投げます。
+`Hashtable` の `compute`、`computeIfAbsent`、`computeIfPresent`、`merge` と、`IdentityHashMap` の
+イテレータは、このような変更に気づきません。`ConcurrentLinkedQueue`、`ConcurrentLinkedDeque`、
+リンクされたブロッキングキューの `addAll` は、`null` を拒む前の要素を追加します。JDK は 1 つも
+追加しません。
 
 **`Math` の関数は `StrictMath` の関数です。** そのため、結果はどのバックエンドとプロセッサでも
 同じです。JDK の `Math.sin`、`Math.exp` などは、最後の桁がこれと異なることがあります。

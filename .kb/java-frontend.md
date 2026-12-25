@@ -100,7 +100,10 @@ scalar values ("A reactor on `--no-gc`" below). A section's heading names the it
   `reference to .. is ambiguous`; a lambda and a method reference wait for the chosen parameter's
   type ("Inference" below).
 - **Constants** are folded as the language computes them: a constant variable is its value at
-  every read, whatever the order of the classes; `char c = 'a' + 1` is a `char`.
+  every read, whatever the order of the classes; `char c = 'a' + 1` is a `char`. An instance's is one
+  too (`constantVariable`): read by a method the superclass's constructor calls it is the value, not
+  the default, `byte b = c;` takes it, and `that.c` asks for `that` alone. A local class's only where
+  its initializer names nothing: a name there may be a local of the block.
 - **Static initialization: at first use where it shows, before `main` where it cannot**
   ("Static initialization" below).
 - **An exception is one condition type holding the object** (`%java-throwable`), its `:report` the
@@ -5922,13 +5925,47 @@ after a change to the lowering of an expression, a store, a switch or an overloa
   answers the box's own value: `Boolean.valueOf(false)` is not `NIL`. **Trap: a parameter typed `Object`
   boxes a primitive before its emitter sees it** -- `insert(int, char)` read a character as a code; a member
   overloaded by primitive is declared for each.
+- **A static member named through an expression evaluates it first and asks nothing of it** (JLS 15.11.1,
+  15.12.4.1): `row().count += n()`, `row().of(n())`. Such a read is no constant expression (JLS 15.29).
 - Pins: java-spec `an-array-is-a-vector-with-the-default-of-its-element-type`,
+  `a-constant-variable-is-its-value-and-static-fields-are-set-in-order`,
   `a-switch-is-a-cond-over-its-selector`, `a-compound-assignment-evaluates-its-place-once`,
   `an-overload-is-chosen-by-the-static-types-of-the-arguments`,
   `a-box-is-its-value-but-a-long-s-and-none-is-null`,
   `a-string-has-its-everyday-surface-and-two-constants-of-a-text-are-one`.
 - Size: a program using none of it is the bytes it was; the library's own four stores used as values cost
   rest-controller's Worker +53 B raw (+31 gzip -9), spring-boot-webmvc's +92 (+61).
+
+## A collection changed while it is walked, or by the program's own function (2026-12-25, k95)
+
+Asked with `walks/` of the k95 artefacts (JDK 25): 29 kinds of collection, every iterator, random changes
+between two reads; a function that throws part-way; a function that changes the collection. **Run them after
+a change to an iterator, a `forEach` or a `removeIf`.**
+
+- **`Hashtable`**: `forEach` and `replaceAll` read the chains from the first, every iterator, view and
+  `toString` from the last. Its enumerations and `Vector.elements()` go on over a change (their API pages:
+  not fail-fast): the table's over the chains it began with, the vector's by index. A walk begun over an
+  empty table refuses no change and has no words in its refusals.
+- **An `ArrayDeque`'s iterator gives as many elements as there were when it was made, from their slots**: a
+  loop that adds ends, one that polls meets every element, a slot emptied is refused. The slots a removal
+  moves (the shorter side) and a growth (17 fill it; the elements from the head go to the larger ring's end)
+  are those the iterator of a JDK's shows (`Ring.java`, 614 of 631 lines; open: after a growth a JDK's may
+  give an element added since before it refuses).
+- **A predicate that throws takes nothing out** of an `ArrayList` (`removeIf`; its `removeAll` does), a
+  `Vector` or an `ArrayDeque`: all are asked about first, so `removeIf` moves each element once.
+- **`HashMap.merge` and `computeIfPresent` refuse a function that changes the map**, as `compute` does
+  (`given`): a `merge` whose function removed the key wrote to an entry no longer held.
+- Left: `deviations.md` ("A function that changes the collection").
+- **An emitter evaluates each argument once, in order, needed or not** (`after`, `once`, `held`):
+  `new StringBuilder(n++)`, `isFinite(next())`, `reverseBytes(next())`, `text().matches(regex())` did not.
+  Asked of all 851 templates of `fuzz/members_table.py` by `TRACE=1 fuzz/each.py`. 160 random sequences of
+  operations on 45 kinds of collection (`fuzz/ops.py`, seed 21: interpreter, JVM, wasm) differ in
+  documented points only.
+- Pins: java-spec `a-deque-an-optional-the-utilities-and-the-older-classes` (`changing`),
+  `the-linked-collections-keep-the-order-their-elements-came-in`,
+  `threads-share-concurrent-collections-and-completable-futures`.
+- Size: the measured programs that call none of it are the bytes they were; a collector's `HashMap.merge`
+  +22 B / +1 (default / size), `new StringBuilder(n)` of a program's own a call of the length's check.
 
 ## Warnings (2026-11-17, j86)
 
@@ -10562,6 +10599,11 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
   - Pinned: java-spec `static-initialization-runs-at-first-use-..` (`InitImpl` ..
     `InitHeld`), `a-static-initialization-that-throws-..` (`FailHolder`), the proxy in
     `a-program-uses-a-library-read-as-source-from-its-source-path` (`Counter initialized`).
+- **Making an instance initializes the class ahead of what the constructor takes**, the instance
+  around an inner class included (JVMS 6.5 `new`; probe `init/Qualified`): `made` puts the call at the
+  site, in the program's own code and where an argument is more than a variable or a literal; the
+  maker's own call stays for every other site and a dependency's (`deviations.md`: a call at each of
+  its sites, not measured).
 - Every static field is `(defvar |C.f| <default>)` (JLS 12.4), as is each `%done` flag, class
   object and interned string: a special without a value costs every read a test of the UNBOUND
   marker ([dynamic-special-variables.md](dynamic-special-variables.md), "A read of a special

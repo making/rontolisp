@@ -68,6 +68,7 @@ import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.macro.SlotProtocol;
 import am.ik.rontolisp.macro.SpecialVarCollector;
+import am.ik.rontolisp.macro.SplicedForms;
 import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.compiler.BuiltinCallArity;
 import am.ik.rontolisp.compiler.BuiltinFunctionWrappers;
@@ -2717,6 +2718,14 @@ public final class LispEvaluator {
 			return new LispCons(inst.layout().kind() == LispLayout.Kind.CLASS ? LispTrue.INSTANCE : LispNil.INSTANCE,
 					list);
 		}));
+		this.globalEnv.defineFunction(LispNames.OBJ_SLOT_INDEX, new LispFunction(LispNames.OBJ_SLOT_INDEX, args -> {
+			if (args.size() != 2) {
+				Environment.requireCallShape(LispNames.OBJ_SLOT_INDEX, args);
+			}
+			int index = args.get(0) instanceof LispInstance inst && args.get(1) instanceof LispSymbol name
+					? inst.layout().slotIndex(name.unqualifiedName()) : -1;
+			return index < 0 ? LispNil.INSTANCE : new LispInteger(index);
+		}));
 		this.globalEnv.defineFunction(LispNames.CLASS_OF, new LispFunction(LispNames.CLASS_OF, args -> {
 			requireSingleArg(LispNames.CLASS_OF, args);
 			// The class METAOBJECT of any value: the memoized standard-class instance
@@ -3149,12 +3158,12 @@ public final class LispEvaluator {
 		this.globalEnv.defineFunction(LispNames.SIMPLE_CONDITION_FORMAT_CONTROL,
 				new LispFunction(LispNames.SIMPLE_CONDITION_FORMAT_CONTROL, args -> {
 					requireSingleArg(LispNames.SIMPLE_CONDITION_FORMAT_CONTROL, args);
-					return conditionSlotValue(args.get(0), "format-control");
+					return conditionSlotValue(args.get(0), "FORMAT-CONTROL");
 				}));
 		this.globalEnv.defineFunction(LispNames.SIMPLE_CONDITION_FORMAT_ARGUMENTS,
 				new LispFunction(LispNames.SIMPLE_CONDITION_FORMAT_ARGUMENTS, args -> {
 					requireSingleArg(LispNames.SIMPLE_CONDITION_FORMAT_ARGUMENTS, args);
-					return conditionSlotValue(args.get(0), "format-arguments");
+					return conditionSlotValue(args.get(0), "FORMAT-ARGUMENTS");
 				}));
 		this.globalEnv.defineFunction(LispNames.SLOT_BOUNDP, new LispFunction(LispNames.SLOT_BOUNDP, args -> {
 			if (args.size() != 2) {
@@ -3475,13 +3484,13 @@ public final class LispEvaluator {
 		// (CLHS 21.1.3), which the built-in already answers t for -- and the helper's
 		// instance arm answers the same. An OPEN stream is an instance too and is the one
 		// kind that must NOT take the Gray arm -- it is what close really has work to do
-		// for -- so it goes to the built-in by tag. The :abort tail is accepted and
+		// for -- so it goes to the built-in by tag. The keyword tail is judged and
 		// ignored, like the built-in's.
 		LispVal baseClose = this.globalEnv.lookupFunction(LispNames.CLOSE);
 		this.globalEnv.defineFunction(LispNames.CLOSE, new LispFunction(LispNames.CLOSE, args -> {
-			boolean closeable = args.size() == 1 || (args.size() == 3 && args.get(1) instanceof LispSymbol kw
-					&& LispNames.ABORT_KEYWORD.equals(kw.name()));
-			if (closeable && dispatchesToGray(args.get(0)) && this.closRegistry.findGeneric(LispNames.CLOSE) == null) {
+			if (!args.isEmpty() && dispatchesToGray(args.get(0))
+					&& this.closRegistry.findGeneric(LispNames.CLOSE) == null) {
+				Environment.requireBuiltinKeywords(LispNames.CLOSE, args, 1);
 				return applyGrayDispatch(GRAY_CLOSE_DISPATCH, List.of(args.get(0)));
 			}
 			return apply(baseClose, args, this.globalEnv);
@@ -4395,30 +4404,15 @@ public final class LispEvaluator {
 				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
 						LispNames.MAKE_PACKAGE + " expects a package name");
 			}
+			// The check of the prelude defun's &key prologue, which reports there.
+			apply(resolveFunction(LispNames.LL_CHECK_KEYS),
+					List.of(consListOf(args.subList(1, args.size())), consListOf(List
+						.of(new LispSymbol(LispNames.USE_KEYWORD), new LispSymbol(LispNames.NICKNAMES_KEYWORD)))),
+					this.globalEnv);
 			String name = newPackageName(args.get(0));
-			LispVal used = LispNil.INSTANCE;
-			List<String> nicknames = new ArrayList<>();
-			Set<String> seen = new HashSet<>();
-			for (int i = 1; i < args.size(); i += 2) {
-				if (i + 1 >= args.size() || !(args.get(i) instanceof LispSymbol key) || !key.isKeyword()) {
-					throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
-							LispNames.MAKE_PACKAGE + " expects :use / :nicknames keyword arguments");
-				}
-				boolean uses = LispNames.USE_KEYWORD.equals(key.name());
-				if (!uses && !LispNames.NICKNAMES_KEYWORD.equals(key.name())) {
-					throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
-							LispNames.MAKE_PACKAGE + " does not accept " + key.name());
-				}
-				// The first of a repeated keyword counts.
-				if (seen.add(key.name())) {
-					if (uses) {
-						used = args.get(i + 1);
-					}
-					else {
-						nicknames.addAll(newPackageNames(args.get(i + 1)));
-					}
-				}
-			}
+			LispVal used = keywordArg(args, 1, LispNames.USE_KEYWORD, LispNil.INSTANCE);
+			List<String> nicknames = newPackageNames(
+					keywordArg(args, 1, LispNames.NICKNAMES_KEYWORD, LispNil.INSTANCE));
 			// A package that has the name already is the failure reported first.
 			List<String> use = this.packageResolver.findGlobalPackageName(name) != null ? List.of()
 					: existingPackages(LispNames.MAKE_PACKAGE, used);
@@ -6885,7 +6879,7 @@ public final class LispEvaluator {
 			return !(slotNames instanceof LispNil);
 		}
 		for (LispVal cursor = slotNames; cursor instanceof LispCons cell; cursor = cell.cdr()) {
-			if (cell.car() instanceof LispSymbol name && name.unqualifiedName().equalsIgnoreCase(slot.baseName())) {
+			if (cell.car() instanceof LispSymbol name && name.unqualifiedName().equals(slot.baseName())) {
 				return true;
 			}
 		}
@@ -6900,8 +6894,9 @@ public final class LispEvaluator {
 
 	/**
 	 * The slot of an instance named by a (runtime) symbol, or null when the value is not
-	 * an instance or its layout has no slot of that name. The layout rides on the value,
-	 * so this resolves a {@code defstruct} instance as readily as a CLOS one.
+	 * an instance or its layout has no slot of that name: the compile paths'
+	 * {@code %obj-slot-index}. The layout rides on the value, so this resolves a
+	 * {@code defstruct} instance as readily as a CLOS one.
 	 */
 	private @Nullable SlotRef instanceSlotRef(LispVal instance, LispVal slotName) {
 		if (!(instance instanceof LispInstance inst) || !(slotName instanceof LispSymbol slotSym)) {
@@ -6918,23 +6913,14 @@ public final class LispEvaluator {
 				.findClass(tag.substring(LispLayout.CLASS_TAG_PREFIX.length()));
 			if (info != null) {
 				for (ClosRegistry.SlotSpec spec : info.slots()) {
-					if (spec.baseName().equalsIgnoreCase(base) && spec.sharedCellVar() != null) {
+					if (spec.baseName().equals(base) && spec.sharedCellVar() != null) {
 						return new CellSlotRef(this.globalEnv, spec.sharedCellVar());
 					}
 				}
 			}
 		}
-		List<String> slotNames = inst.layout().slotNames();
-		for (int i = 0; i < slotNames.size(); i++) {
-			// Case-insensitive: a Java-side caller (conditionSlotValue passes the
-			// built-in "format-control"/"format-arguments") spells the slot lowercase,
-			// while an upcase-read condition registers its slots upcased -- the same
-			// reconciliation LispMacroExpander.expandConditionSlotReader makes.
-			if (slotNames.get(i).equalsIgnoreCase(base)) {
-				return new InstanceSlotRef(inst, i);
-			}
-		}
-		return null;
+		int index = inst.layout().slotIndex(base);
+		return index < 0 ? null : new InstanceSlotRef(inst, index);
 	}
 
 	/**
@@ -8988,17 +8974,22 @@ public final class LispEvaluator {
 	 */
 	private static @Nullable List<LispVal> membersAroundInPackage(LispVal form) {
 		List<LispVal> whole = List.of(form);
-		List<LispVal> members = LispMacroExpander.flattenTopLevel(whole);
-		if (members == whole) {
+		SplicedForms spliced = new SplicedForms();
+		List<LispVal> members = LispMacroExpander.flattenTopLevel(whole, spliced);
+		if (members == whole || members.stream().noneMatch(LispEvaluator::isInPackageForm)) {
 			return null;
 		}
+		List<LispVal> declared = new ArrayList<>();
 		for (LispVal member : members) {
-			if (member instanceof LispCons cons && cons.car() instanceof LispSymbol head
-					&& LispMacroExpander.spellsClName(head.name(), LispNames.IN_PACKAGE)) {
-				return members;
-			}
+			declared.add(isInPackageForm(member) ? member
+					: LispMacroExpander.locallyDeclared(spliced.notinlineDeclarations(member), member));
 		}
-		return null;
+		return declared;
+	}
+
+	private static boolean isInPackageForm(LispVal form) {
+		return form instanceof LispCons cons && cons.car() instanceof LispSymbol head
+				&& LispMacroExpander.spellsClName(head.name(), LispNames.IN_PACKAGE);
 	}
 
 	/**
@@ -10293,16 +10284,32 @@ public final class LispEvaluator {
 			this.topLevelForm.set(cons);
 			return eval(cons, env);
 		}
+		Environment scope = cons.car() instanceof LispSymbol head && LispNames.LOCALLY.equals(head.name())
+				? topLevelScope(members, env) : env;
 		LispVal value = singleValue(LispNil.INSTANCE);
 		for (LispVal member : members) {
-			value = evalAtTopLevel(member, env);
+			value = evalAtTopLevel(member, scope);
 		}
 		return value;
 	}
 
 	/**
+	 * The scope the forms of a body at top level run in: the one around it, or one below
+	 * that for what the declarations at its head say of them.
+	 */
+	private Environment topLevelScope(List<LispVal> body, Environment env) {
+		Set<String> declared = SpecialDeclarations.atTopLevel(body);
+		if (declared.isEmpty()) {
+			return env;
+		}
+		Environment scope = new Environment(env);
+		markDeclaredSpecials(declared, scope);
+		return scope;
+	}
+
+	/**
 	 * The members of a form whose body stays at top level, its declarations no-ops among
-	 * them as on the compile paths, or null for any other form and a malformed one.
+	 * them, or null for any other form and a malformed one.
 	 */
 	private static @Nullable List<LispVal> topLevelMembers(LispCons cons) {
 		if (!(cons.car() instanceof LispSymbol head)) {
@@ -13285,6 +13292,10 @@ public final class LispEvaluator {
 				return builtinMacroExpansion(cons, LispMacroExpander::expandLdb);
 			case LispNames.DPB:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandDpb);
+			case LispNames.DEPOSIT_FIELD:
+				return builtinMacroExpansion(cons, LispMacroExpander::expandDepositField);
+			case LispNames.MASK_FIELD:
+				return builtinMacroExpansion(cons, LispMacroExpander::expandMaskField);
 			case LispNames.DESTRUCTURING_BIND:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandDestructuringBind);
 			case LispNames.LIST_STAR:
@@ -13504,7 +13515,7 @@ public final class LispEvaluator {
 				return evalMacrolet(cons, env, cons == this.topLevelForm.get());
 			case LispNames.SYMBOL_MACROLET:
 				return evalAtTopLevel(expandSymbolMacrolet(cons, env, LispMacroExpander::expandTopLevelSymbolMacrolet),
-						env);
+						topLevelScope(cons.toList().subList(2, cons.toList().size()), env));
 			case LispNames.JAVA_NEW_QUALIFIED:
 			case LispNames.JAVA_CALL_QUALIFIED:
 			case LispNames.JAVA_STATIC_QUALIFIED:
@@ -15171,6 +15182,15 @@ public final class LispEvaluator {
 	}
 
 	/**
+	 * Whether any compiler macro is defined, for a {@code notinline} declaration to keep
+	 * from expanding.
+	 * @return whether one is
+	 */
+	boolean hasCompilerMacros() {
+		return !this.compilerMacros.isEmpty();
+	}
+
+	/**
 	 * Applies the call form's compiler macro ONCE, memoized by call-site identity.
 	 * Returns {@code form} itself -- the caller's signal to stop -- when the macro
 	 * declines, when its body signals, or when none is defined.
@@ -15280,7 +15300,7 @@ public final class LispEvaluator {
 	}
 
 	/** Marks what a marked call expanded to like the call ({@link #markCalls}). */
-	private LispVal markedLike(LispCons call, LispVal expansion) {
+	LispVal markedLike(LispCons call, LispVal expansion) {
 		Set<String> names = this.compilerMacros.isEmpty() ? null : this.notinlineCalls.get(call);
 		if (names != null) {
 			markCalls(expansion, names);
@@ -15512,12 +15532,16 @@ public final class LispEvaluator {
 		}
 		try {
 			List<LispVal> body = parts.subList(2, parts.size());
-			// No lexical binding is around a top-level body for a declaration to hide.
-			Set<String> declared = topLevel ? Set.of() : declaredSpecials(body, false);
 			Environment bodyEnv = env;
-			if (!declared.isEmpty()) {
-				bodyEnv = new Environment(env);
-				markDeclaredSpecials(declared, bodyEnv);
+			if (topLevel) {
+				bodyEnv = topLevelScope(body, env);
+			}
+			else {
+				Set<String> declared = declaredSpecials(body, false);
+				if (!declared.isEmpty()) {
+					bodyEnv = new Environment(env);
+					markDeclaredSpecials(declared, bodyEnv);
+				}
 			}
 			LispVal result = LispNil.INSTANCE;
 			for (LispVal bodyForm : body) {
@@ -15606,15 +15630,18 @@ public final class LispEvaluator {
 					}
 					return evalMacroletForm(LispMacroExpander.expandEvalWhen(cons), env, false);
 				case LispNames.LOCALLY:
-					return topLevel ? evalMacroletMembers(cons.toList().subList(1, cons.toList().size()), env, true)
-							: evalMacroletForm(LispMacroExpander.expandLocally(cons), env, false);
+					if (topLevel) {
+						List<LispVal> members = cons.toList().subList(1, cons.toList().size());
+						return evalMacroletMembers(members, topLevelScope(members, env), true);
+					}
+					return evalMacroletForm(LispMacroExpander.expandLocally(cons), env, false);
 				case LispNames.MACROLET:
 					return evalMacrolet(cons, env, topLevel);
 				case LispNames.SYMBOL_MACROLET:
 					if (topLevel) {
 						return evalMacroletForm(
-								expandSymbolMacrolet(cons, env, LispMacroExpander::expandTopLevelSymbolMacrolet), env,
-								true);
+								expandSymbolMacrolet(cons, env, LispMacroExpander::expandTopLevelSymbolMacrolet),
+								topLevelScope(cons.toList().subList(2, cons.toList().size()), env), true);
 					}
 					break;
 				default:

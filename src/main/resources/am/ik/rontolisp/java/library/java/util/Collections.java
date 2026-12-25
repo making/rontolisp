@@ -78,9 +78,7 @@ public final class Collections {
 
     public static void swap(List<?> list, int i, int j) {
         List raw = list;
-        Object moved = raw.get(i);
-        raw.set(i, raw.get(j));
-        raw.set(j, moved);
+        raw.set(i, raw.set(j, raw.get(i)));
     }
 
     public static void reverse(List<?> list) {

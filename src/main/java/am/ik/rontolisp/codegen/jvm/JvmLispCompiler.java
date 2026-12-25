@@ -2398,6 +2398,9 @@ public final class JvmLispCompiler implements LispCompiler {
 		if (LispMacroExpander.computesMakeSequenceType(program)) {
 			takenAsValues.add(LispNames.MAKE_SEQUENCE);
 		}
+		if (openAdmission.computedKey()) {
+			takenAsValues.add(LispNames.OPEN);
+		}
 		for (String op : BuiltinFunctionWrappers.REFERENCE_GATED_FUNCTIONS) {
 			if (!takenAsValues.contains(op)) {
 				wrapperExcludes.add(op);
@@ -2417,6 +2420,9 @@ public final class JvmLispCompiler implements LispCompiler {
 		// gate for every program in the world -- (print 1) included.
 		Set<String> designated = BuiltinFunctionWrappers.functionDesignatorNames(program);
 		designated.addAll(BuiltinFunctionWrappers.functionDesignatorNames(closRegistry.conditionReports().values()));
+		if (openAdmission.computedKey()) {
+			designated.add(LispNames.OPEN);
+		}
 		for (String op : BuiltinFunctionWrappers.COMPLEX_GATED_FUNCTIONS) {
 			if (!designated.contains(op)) {
 				wrapperExcludes.add(op);
@@ -2493,6 +2499,7 @@ public final class JvmLispCompiler implements LispCompiler {
 		// The keyword-tail check the wrappers of keyword-taking built-ins call; shaken
 		// with them where no wrapper is reached.
 		Set<String> keywordCheckers = BuiltinFunctionWrappers.keywordCheckers(wrappers);
+		keywordCheckers.addAll(ShadowedBuiltins.keywordCheckers(closRegistry));
 		for (String checker : keywordCheckers) {
 			inject(am.ik.rontolisp.macro.BuiltinKeywords.checkerRuntimeWrapper(checker), defuns, injectedForms,
 					specialVars);

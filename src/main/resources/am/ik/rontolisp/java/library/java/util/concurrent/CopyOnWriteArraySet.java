@@ -52,6 +52,14 @@ public class CopyOnWriteArraySet<E> extends AbstractSet<E> implements Serializab
         return this.held.removeIf(filter);
     }
 
+    public boolean removeAll(Collection<?> c) {
+        return this.held.removeAll(c);
+    }
+
+    public boolean retainAll(Collection<?> c) {
+        return this.held.retainAll(c);
+    }
+
     public void clear() {
         this.held.clear();
     }

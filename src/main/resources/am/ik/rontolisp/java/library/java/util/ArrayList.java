@@ -5,6 +5,7 @@ package java.util;
 
 import java.io.Serializable;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
 // A list over an array that grows by half when it is full.
@@ -225,6 +226,31 @@ public class ArrayList<E> extends AbstractList<E> implements RandomAccess, Clone
             throw new ConcurrentModificationException();
         }
         modCount++;
+    }
+
+    // every element is asked about before one goes: a predicate that throws takes out none
+    public boolean removeIf(Predicate<? super E> filter) {
+        Objects.requireNonNull(filter);
+        int expected = modCount;
+        int asked = count;
+        Object[] kept = new Object[asked];
+        int left = 0;
+        for (int i = 0; i < asked; i++) {
+            E e = (E) items[i];
+            if (!filter.test(e)) {
+                kept[left++] = e;
+            }
+        }
+        if (modCount != expected) {
+            throw new ConcurrentModificationException();
+        }
+        if (left == asked) {
+            return false;
+        }
+        items = kept;
+        count = left;
+        modCount++;
+        return true;
     }
 
     public void replaceAll(UnaryOperator<E> operator) {
