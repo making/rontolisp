@@ -4417,7 +4417,7 @@ class LispEvaluatorTest {
 				(setf (gethash "foo" h) 10 (gethash "bar" h) 20)
 				(list (gethash "foo" h) (gethash "bar" h))""").print()).isEqualTo("(10 20)");
 		assertThatThrownBy(() -> eval("(setf a 1 b)")).isInstanceOf(LispEvalException.class)
-			.hasMessageContaining("odd number");
+			.hasMessage("SETF expects an even number of arguments, got 3");
 	}
 
 	@Test
