@@ -35513,7 +35513,7 @@ cases:
       1.5
       -0.0
   - name: packed-int-vector-make-array-masks-and-reads-unsigned
-    sbcl: 'deviation: packed (unsigned-byte n) stores mask to the element width (reference/functions/make-array.md)'
+    sbcl: 'deviation: packed (unsigned-byte n) stores mask to the element width (reference/functions/make-array.md); a bit array keeps a non-bit'
     source: |
       (let* ((a (make-array 4 :element-type '(unsigned-byte 8) :initial-element 7))
              (stored (setf (aref a 1) 300))
@@ -35524,10 +35524,20 @@ cases:
         (setf (aref a 0) 4294967295)
         (setf (aref a 1) 4294967296)
         (print a))
+      ;; a bit array takes any object and is no #* while it holds one that is no bit;
+      ;; a displaced view of its bits is one too
+      (let* ((b (make-array 4 :element-type 'bit :initial-element 0))
+             (v (make-array 2 :element-type 'bit :displaced-to b :displaced-index-offset 1)))
+        (print (mapcar (lambda (x) (setf (aref b 1) x) (prin1-to-string b)) '(1 7 -1 x 1099511627776 0)))
+        (setf (aref b 2) 1)
+        (print (list (prin1-to-string v) (progn (setf (aref b 0) 7) (prin1-to-string v))
+                     (progn (setf (aref b 1) 7) (prin1-to-string v)))))
     expected: |
       (44 44 7 4 #(7 44 7 7))
       #(1 4464 3)
       #(4294967295 0)
+      ("#*0100" "#(0 7 0 0)" "#(0 -1 0 0)" "#(0 X 0 0)" "#(0 1099511627776 0 0)" "#*0000")
+      ("#*01" "#*01" "#(7 1)")
   - name: rank2-initial-contents-fills-row-major
     sbcl: 'deviation: packed float arrays print as #d(...) (reference/data-types.md)'
     source: |
