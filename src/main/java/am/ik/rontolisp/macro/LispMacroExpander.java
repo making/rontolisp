@@ -24655,31 +24655,23 @@ public final class LispMacroExpander {
 			slots.set(inheritedAt, shadowSlot(slots.get(inheritedAt), parsed));
 			ownAt.put(inheritedAt, own);
 		}
-		// (:default-initargs :initarg form) overrides the matching slot's effective
-		// initform, which is where BOTH construction paths read it: the generated
-		// constructor's keyword default and the registry initform the typed-signal
-		// (error 'cond ...) instance builder fills unsupplied slots from.
+		// (:default-initargs :initarg form), the class's own and the inherited ones,
+		// stand before the slot's initform where an instance is CONSTRUCTED: in the
+		// generated constructor's keyword default and in the typed-signal (error 'cond
+		// ...) instance builder.
 		// Of a slot's several initargs the first one defaulted wins: the defaults
 		// follow the supplied initargs in their own order (CLHS 7.1.3, 7.1.4).
 		closRegistry.directDefaultInitargs(className, defaultInitargs);
 		if (!defaultInitargs.isEmpty()) {
 			closRegistry.markDefaultInitargs(className);
-			for (int i = 0; i < slots.size(); i++) {
-				ClosRegistry.SlotSpec slot = slots.get(i);
-				LispVal override = defaultInitargs.entrySet()
-					.stream()
-					.filter(entry -> slot.acceptsInitarg(entry.getKey()))
-					.map(java.util.Map.Entry::getValue)
-					.findFirst()
-					.orElse(null);
-				if (override != null) {
-					slots.set(i,
-							new ClosRegistry.SlotSpec(slot.name(), slot.baseName(), override, true, slot.initargs(),
-									slot.initargSupplied(), slot.readers(), slot.accessors(), slot.type(),
-									slot.writers(), slot.sharedCellVar()));
-				}
-			}
 		}
+		java.util.Map<String, LispVal> constructionDefaults = closRegistry.defaultInitargs(cpl);
+		slots.replaceAll(slot -> slot.withDefaultInitarg(constructionDefaults.entrySet()
+			.stream()
+			.filter(entry -> slot.acceptsInitarg(entry.getKey()))
+			.map(java.util.Map.Entry::getValue)
+			.findFirst()
+			.orElse(null)));
 		java.util.Set<String> ancestors = new java.util.LinkedHashSet<>();
 		for (ClosRegistry.ClassInfo info : superInfos) {
 			ancestors.addAll(info.ancestors());
@@ -25770,7 +25762,8 @@ public final class LispMacroExpander {
 				own.initformSupplied() ? own.initform() : inherited.initform(),
 				own.initformSupplied() || inherited.initformSupplied(), List.copyOf(initargs),
 				own.initargSupplied() || inherited.initargSupplied(), List.copyOf(readers), List.copyOf(accessors),
-				"T".equals(own.type()) ? inherited.type() : own.type(), List.copyOf(writers), own.sharedCellVar());
+				"T".equals(own.type()) ? inherited.type() : own.type(), List.copyOf(writers), own.sharedCellVar(),
+				own.sharedCellInitform(), null);
 	}
 
 	/**
@@ -26152,7 +26145,8 @@ public final class LispMacroExpander {
 		return new ParsedSlot(
 				new ClosRegistry.SlotSpec(slotSym.name(), baseName, initform, initformSupplied,
 						initargs.isEmpty() ? List.of(":" + baseName) : List.copyOf(initargs), !initargs.isEmpty(),
-						List.copyOf(readers), List.copyOf(accessors), type, List.copyOf(writers), cellVar),
+						List.copyOf(readers), List.copyOf(accessors), type, List.copyOf(writers), cellVar,
+						cellInitform == null || isUnboundMarkerForm(cellInitform) ? null : cellInitform, null),
 				!initargs.isEmpty(), List.copyOf(extras), cellInitform, allocation, writtenType);
 	}
 
@@ -26306,6 +26300,11 @@ public final class LispMacroExpander {
 				initargs.add(temp);
 				temps.add(temp);
 			}
+			LispSymbol defaults = bindDefaultInitargs(parts, temps, info, closRegistry, prefix, bindings);
+			if (defaults != null) {
+				initargs.set(0, new LispSymbol(LispNames.LIST_STAR));
+				initargs.add(defaults);
+			}
 			List<LispVal> unbound = new java.util.ArrayList<>();
 			for (int i = 0; i < info.slots().size(); i++) {
 				unbound.add(unboundMarker());
@@ -26358,6 +26357,11 @@ public final class LispMacroExpander {
 			ctorCall.add(temp);
 			initCall.add(temp);
 			temps.add(temp);
+		}
+		LispSymbol defaults = bindDefaultInitargs(parts, temps, info, closRegistry, prefix, bindings);
+		if (defaults != null) {
+			ctorCall = applying(ctorCall, defaults);
+			initCall = applying(initCall, defaults);
 		}
 		List<LispVal> unbound = new java.util.ArrayList<>();
 		for (int i = 0; i < info.slots().size(); i++) {
@@ -26420,6 +26424,66 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * Binds the list of the default initargs a {@code make-instance} call does not supply
+	 * (CLHS 7.1.3) when its initarg names are computed, each default's form evaluated
+	 * only when no name is the default's:
+	 * {@code (append (if (eq name 'initarg) nil (list 'initarg form)) ...)}.
+	 * @param parts the call's parts
+	 * @param temps the variables bound to its initarg names and values, in order
+	 * @param info the class
+	 * @param closRegistry the class registry
+	 * @param prefix the prefix of the call's variables
+	 * @param bindings receives the binding
+	 * @return the variable, or null when every name is literal
+	 * ({@link #withDefaultInitargs} appended the defaults then) or no default is missing
+	 */
+	private static @Nullable LispSymbol bindDefaultInitargs(List<LispVal> parts, List<LispVal> temps,
+			ClosRegistry.ClassInfo info, ClosRegistry closRegistry, String prefix, List<LispVal> bindings) {
+		java.util.Map<String, LispVal> defaults = closRegistry.defaultInitargs(info);
+		if (defaults.isEmpty() || temps.size() % 2 != 0) {
+			return null;
+		}
+		java.util.Set<String> supplied = new java.util.HashSet<>();
+		List<LispVal> computed = new java.util.ArrayList<>();
+		for (int i = 0; i < temps.size(); i += 2) {
+			LispSymbol key = literalInitarg(parts.get(i + 2));
+			if (key == null) {
+				computed.add(temps.get(i));
+			}
+			else {
+				supplied.add(key.name());
+			}
+		}
+		List<LispVal> lists = new java.util.ArrayList<>();
+		lists.add(new LispSymbol(LispNames.APPEND));
+		defaults.forEach((initarg, form) -> {
+			if (!computed.isEmpty() && !supplied.contains(initarg)) {
+				List<LispVal> named = new java.util.ArrayList<>();
+				named.add(new LispSymbol(LispNames.OR));
+				computed.forEach(name -> named.add(mvCall(LispNames.EQ_GENERAL, name, initargForm(initarg))));
+				lists.add(makeIf(listToCons(named), LispNil.INSTANCE,
+						mvCall(LispNames.LIST, initargForm(initarg), form)));
+			}
+		});
+		if (lists.size() == 1) {
+			return null;
+		}
+		LispSymbol variable = new LispSymbol(prefix + "_d");
+		bindings.add(listToCons(List.of(variable, listToCons(lists))));
+		return variable;
+	}
+
+	/** {@code (apply #'function arguments... list)} for the parts of a call. */
+	private static List<LispVal> applying(List<LispVal> call, LispSymbol list) {
+		List<LispVal> applied = new java.util.ArrayList<>();
+		applied.add(new LispSymbol(LispNames.APPLY));
+		applied.add(listToCons(List.of(new LispSymbol(LispNames.FUNCTION), call.get(0))));
+		applied.addAll(call.subList(1, call.size()));
+		applied.add(list);
+		return applied;
+	}
+
+	/**
 	 * The initarg a literal initarg position names: a bare keyword, or any quoted symbol
 	 * (an initarg need not be a keyword, and the {@code %mop-make-instance} builtin
 	 * re-enters the static expansion with every argument quoted). Null for a computed
@@ -26448,10 +26512,11 @@ public final class LispMacroExpander {
 	/**
 	 * Builds a generated keyword constructor's lambda list and its per-slot value forms:
 	 * one {@code &key} parameter per slot under its first initarg, defaulting to its
-	 * initform, then {@code &allow-other-keys}. A slot naming several initargs takes the
-	 * leftmost supplied one (CLHS 7.1.4) from a scan of the {@code &rest} list -- added
-	 * only then -- and falls back to its parameter, which then holds the initform. A
-	 * class with no slots still takes initargs ({@code &key &allow-other-keys}): one its
+	 * {@linkplain ClosRegistry.SlotSpec#constructionForm() construction form}, then
+	 * {@code &allow-other-keys}. A slot naming several initargs takes the leftmost
+	 * supplied one (CLHS 7.1.4) from a scan of the {@code &rest} list -- added only then
+	 * -- and falls back to its parameter, which then holds the initform. A class with no
+	 * slots still takes initargs ({@code &key &allow-other-keys}): one its
 	 * {@code initialize-instance} methods declare is valid (CLHS 7.1.2), and
 	 * make-instance hands the constructor every initarg.
 	 * @param slots the class's effective slots
@@ -26473,12 +26538,12 @@ public final class LispMacroExpander {
 		lambdaList.add(new LispSymbol(LispNames.LAMBDA_KEY));
 		List<LispSymbol> variables = constructorVariables(
 				slots.stream().map(slot -> new LispSymbol(slot.name())).toList(),
-				slots.stream().map(ClosRegistry.SlotSpec::initform).toList());
+				slots.stream().map(ClosRegistry.SlotSpec::constructionForm).toList());
 		for (int i = 0; i < slots.size(); i++) {
 			ClosRegistry.SlotSpec slot = slots.get(i);
 			LispSymbol var = variables.get(i);
-			lambdaList.add(listToCons(
-					List.of(listToCons(List.of(new LispSymbol(slot.initargs().get(0)), var)), slot.initform())));
+			lambdaList.add(listToCons(List.of(listToCons(List.of(new LispSymbol(slot.initargs().get(0)), var)),
+					slot.constructionForm())));
 			slotValues.add(slot.initargs().size() == 1 ? var : leftmostInitargOr(rest, slot.initargs(), var));
 		}
 		lambdaList.add(new LispSymbol(LispNames.LAMBDA_ALLOW_OTHER_KEYS));
@@ -26594,6 +26659,32 @@ public final class LispMacroExpander {
 			// the READ's, never a compile-time one (see missingSlotStub).
 			return missingSlotAccess(litSlot, closRegistry, placeParts.get(1), value);
 		}
+		List<String> declaring = litSlot == null ? null : slotMissingGuardTags(litSlot, closRegistry);
+		if (litSlot != null && declaring != null) {
+			// An instance of a type not declaring the slot reaches slot-missing (the
+			// read's twin), the place subform evaluated before the value.
+			String prefix = "__sm" + MV_COUNTER.getAndIncrement();
+			LispSymbol o = new LispSymbol(prefix + "_o");
+			LispSymbol v = new LispSymbol(prefix + "_v");
+			LispVal store = expandDeclaredSlotSet(
+					(LispCons) listToCons(List.of(placeParts.get(0), o, placeParts.get(2))), litSlot, v,
+					structAccessors, closRegistry);
+			return makeLet(o.name(), placeParts.get(1), makeLet(v.name(), value,
+					makeIf(objIs(o, declaring), store, missingSlotAccess(litSlot, closRegistry, o, v))));
+		}
+		return expandDeclaredSlotSet(placeCons, litSlot, value, structAccessors, closRegistry);
+	}
+
+	/**
+	 * The store half of {@link #expandSlotValueSet}: the write of a slot some registered
+	 * type declares, by the route its declarations ask for.
+	 */
+	private static LispVal expandDeclaredSlotSet(LispCons placeCons, @Nullable LispSymbol litSlot, LispVal value,
+			java.util.Map<String, Integer> structAccessors, ClosRegistry closRegistry) {
+		List<LispVal> placeParts = placeCons.toList();
+		if (litSlot != null && asksSlotMissing(closRegistry) && dispatchesOnSlotName(litSlot, closRegistry)) {
+			return mvCall(LispNames.SLOT_VALUE_SET_RUNTIME, placeParts.get(1), quoteOf(litSlot.name()), value);
+		}
 		if (litSlot != null) {
 			String cellBase = resolveSlotBaseName(slotBaseSpelling(litSlot), closRegistry);
 			LispVal cellWrite = cellBase == null ? null
@@ -26604,26 +26695,12 @@ public final class LispMacroExpander {
 				return cellWrite;
 			}
 		}
-		if (litSlot != null && ambiguousSlotPosition(litSlot, closRegistry)) {
+		if (litSlot != null && dispatchesOnSlotName(litSlot, closRegistry)) {
 			// The name sits at different indexes in unrelated types, so no one
 			// index can be baked: dispatch on the instance TAG, the write-side
 			// twin of the ambiguous READ dispatch. (Routing through the reader
 			// generic would only work when the class declares an :accessor.)
 			return expandAmbiguousSlotSet(placeParts.get(1), litSlot, value, closRegistry);
-		}
-		List<String> declaring = litSlot == null ? null : slotMissingGuardTags(litSlot, closRegistry);
-		if (litSlot != null && declaring != null) {
-			// An instance of a type not declaring the slot reaches slot-missing (the
-			// read's twin), the place subform evaluated before the value.
-			String prefix = "__sm" + MV_COUNTER.getAndIncrement();
-			LispSymbol o = new LispSymbol(prefix + "_o");
-			LispSymbol v = new LispSymbol(prefix + "_v");
-			LispVal store = expandSetf(
-					(LispCons) listToCons(List.of(new LispSymbol(LispNames.SETF), expandSlotValueRaw(
-							(LispCons) listToCons(List.of(placeParts.get(0), o, placeParts.get(2))), closRegistry), v)),
-					structAccessors, closRegistry);
-			return makeLet(o.name(), placeParts.get(1), makeLet(v.name(), value,
-					makeIf(objIs(o, declaring), store, missingSlotAccess(litSlot, closRegistry, o, v))));
 		}
 		// The RAW read: a write must reach the %obj-ref place, and storing into
 		// an unbound slot is legal (that is how it becomes bound).
@@ -26751,23 +26828,22 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * The tags of the types declaring a literal slot name whose read or write bakes one
-	 * index, when the program has a {@code slot-missing} generic: an instance of any
-	 * other type then reaches it, as in CL, where the baked index would read or write
-	 * another type's slot. Null when there is no such generic (the baked index stays
-	 * unguarded) or the access takes another route (no type declares the name, a
-	 * class-allocated or ambiguously placed one).
+	 * The tags of the types declaring a literal slot name whose access bakes one index,
+	 * when the program has a {@code slot-missing} generic: an instance of any other type
+	 * then reaches it, as in CL, where the baked index would read or write another type's
+	 * slot. Null when there is no such generic (the baked index stays unguarded), no type
+	 * declares the name, or the run-time dispatch serves it, which asks by itself
+	 * ({@link #dispatchesOnSlotName}).
 	 * @param slotSym the slot symbol as written
 	 * @param closRegistry the class registry
 	 * @return the declaring types' tags, or null
 	 */
 	private static @Nullable List<String> slotMissingGuardTags(LispSymbol slotSym, ClosRegistry closRegistry) {
-		if (closRegistry.findGeneric(LispNames.SLOT_MISSING) == null) {
+		if (!asksSlotMissing(closRegistry)) {
 			return null;
 		}
 		String baseName = resolveSlotBaseName(slotBaseSpelling(slotSym), closRegistry);
-		if (baseName == null || classSlotAccessByTag(baseName, closRegistry) != null
-				|| uniqueLayoutSlotIndex(baseName, closRegistry) == null) {
+		if (baseName == null || dispatchesOnSlotName(slotSym, closRegistry)) {
 			return null;
 		}
 		List<String> tags = new java.util.ArrayList<>();
@@ -26805,6 +26881,9 @@ public final class LispMacroExpander {
 		String baseName = resolveSlotBaseName(qn == null ? slotSym.name() : qn.member(), closRegistry);
 		if (baseName == null) {
 			return missingSlotAccess(slotSym, closRegistry, parts.get(1), null);
+		}
+		if (asksSlotMissing(closRegistry) && dispatchesOnSlotName(slotSym, closRegistry)) {
+			return mvCall(LispNames.SLOT_VALUE_RUNTIME, parts.get(1), quoteOf(slotSym.name()));
 		}
 		LispVal cellRead = classSlotCellRead(parts.get(1), baseName, closRegistry);
 		if (cellRead != null) {
@@ -26862,21 +26941,36 @@ public final class LispMacroExpander {
 	 */
 	private static LispVal missingSlotAccess(LispSymbol slotSym, ClosRegistry closRegistry, LispVal obj,
 			@Nullable LispVal value) {
-		if (closRegistry.findGeneric(LispNames.SLOT_MISSING) == null) {
+		if (!asksSlotMissing(closRegistry)) {
 			return value == null ? missingSlotStub(slotBaseSpelling(slotSym), obj)
 					: missingSlotStub(slotBaseSpelling(slotSym), obj, value);
 		}
 		LispSymbol objVar = new LispSymbol("__slot_missing_obj");
-		List<LispVal> call = new java.util.ArrayList<>(
-				List.of(new LispSymbol(LispNames.SLOT_MISSING), callOf(LispNames.CLASS_OF, objVar), objVar,
-						quoteOf(slotSym.name()), quoteOf(value == null ? LispNames.SLOT_VALUE : LispNames.SETF)));
+		LispVal name = quoteOf(slotSym.name());
 		if (value == null) {
-			return makeLet(objVar.name(), obj, listToCons(call));
+			return makeLet(objVar.name(), obj, slotMissingCall(objVar, name, LispNames.SLOT_VALUE));
 		}
 		LispSymbol valueVar = new LispSymbol("__slot_missing_value");
-		call.add(valueVar);
-		return makeLet(objVar.name(), obj,
-				makeLet(valueVar.name(), value, prognOf(List.of(listToCons(call), valueVar))));
+		return makeLet(objVar.name(), obj, makeLet(valueVar.name(), value,
+				prognOf(List.of(slotMissingCall(objVar, name, LispNames.SETF, valueVar), valueVar))));
+	}
+
+	/**
+	 * {@code (slot-missing (class-of object) object name 'operation new-value...)}, what
+	 * the access {@code operation} of a slot the object does not have calls (CLHS
+	 * {@code slot-missing}).
+	 * @param object the variable holding the object
+	 * @param name the form of the slot's name
+	 * @param operation {@code SLOT-VALUE}, {@code SETF}, {@code SLOT-BOUNDP} or
+	 * {@code SLOT-MAKUNBOUND}
+	 * @param newValue the variable holding the new value, of a {@code SETF}
+	 * @return the call
+	 */
+	private static LispVal slotMissingCall(LispSymbol object, LispVal name, String operation, LispVal... newValue) {
+		List<LispVal> call = new java.util.ArrayList<>(List.of(new LispSymbol(LispNames.SLOT_MISSING),
+				callOf(LispNames.CLASS_OF, object), object, name, quoteOf(operation)));
+		call.addAll(List.of(newValue));
+		return listToCons(call);
 	}
 
 	/** A slot symbol's base name: the member of a package-qualified spelling. */
@@ -27116,13 +27210,23 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Whether the registered layouts place the named slot at different indexes in
-	 * unrelated types, so no single index can be baked into a read or a write.
+	 * Whether the accesses of the named slot go through the run-time slot-name dispatch:
+	 * the registered layouts place it at different indexes in unrelated types, so no
+	 * single index can be baked into a read or a write; or, in a program with a
+	 * {@code slot-missing} generic, some class allocates it {@code :class}. The dispatch
+	 * asks that generic once for all, where a test at every access would list every
+	 * declaring type: an ANSI test's lambda of such accesses passed the JVM's 64 KB
+	 * method limit.
 	 */
-	private static boolean ambiguousSlotPosition(LispSymbol slotSym, ClosRegistry closRegistry) {
-		PackageRegistry.QualifiedName qn = slotSym.qualifiedName();
-		String baseName = resolveSlotBaseName(qn == null ? slotSym.name() : qn.member(), closRegistry);
-		return baseName != null && uniqueLayoutSlotIndex(baseName, closRegistry) == null;
+	private static boolean dispatchesOnSlotName(LispSymbol slotSym, ClosRegistry closRegistry) {
+		String baseName = resolveSlotBaseName(slotBaseSpelling(slotSym), closRegistry);
+		return baseName != null && (uniqueLayoutSlotIndex(baseName, closRegistry) == null
+				|| asksSlotMissing(closRegistry) && classSlotAccessByTag(baseName, closRegistry) != null);
+	}
+
+	/** Whether the program has a {@code slot-missing} generic. */
+	private static boolean asksSlotMissing(ClosRegistry closRegistry) {
+		return closRegistry.findGeneric(LispNames.SLOT_MISSING) != null;
 	}
 
 	/**
@@ -27249,8 +27353,9 @@ public final class LispMacroExpander {
 			clauses.add(listToCons(List.of(mvCall(LispNames.MEMBER, n, quotedSymbolList(List.of(entry.getKey()))),
 					listToCons(innerCond))));
 		}
-		return slotNameNormalizedDispatchDefuns(LispNames.SLOT_VALUE_RUNTIME, "%SVR-", List.of(v, n), n, clauses,
-				signal);
+		return askingSlotMissing(closRegistry, v, n, slotMissingCall(v, n, LispNames.SLOT_VALUE),
+				slotNameNormalizedDispatchDefuns(LispNames.SLOT_VALUE_RUNTIME, "%SVR-", List.of(v, n), n, clauses,
+						signal));
 	}
 
 	/**
@@ -27309,6 +27414,28 @@ public final class LispMacroExpander {
 		LispVal normalizedBody = makeLet(nameParam.name(), mvCall(LispNames.SLOT_NAME_KEY, nameParam), first.get(3));
 		defuns.set(0, listToCons(List.of(first.get(0), first.get(1), first.get(2), normalizedBody)));
 		return defuns;
+	}
+
+	/**
+	 * A run-time slot-name dispatcher's defuns, the public one answering {@code missing}
+	 * for an object without the slot when the program has a {@code slot-missing} generic
+	 * ({@code %slot-exists-p-runtime}, injected with every such dispatcher then); the
+	 * defuns as they are in every other program. The generic gets the name as the program
+	 * computed it, not the fold the dispatch compares.
+	 */
+	private static List<LispVal> askingSlotMissing(ClosRegistry closRegistry, LispSymbol object, LispSymbol name,
+			LispVal missing, List<LispVal> defuns) {
+		if (asksSlotMissing(closRegistry)) {
+			List<LispVal> asked = ((LispCons) defuns.get(0)).toList();
+			defuns.set(0, listToCons(List.of(asked.get(0), asked.get(1), asked.get(2),
+					makeIf(mvCall(LispNames.SLOT_EXISTS_P_RUNTIME, object, name), asked.get(3), missing))));
+		}
+		return defuns;
+	}
+
+	/** {@code form}'s value as {@code t} or nil. */
+	private static LispVal truthOf(LispVal form) {
+		return makeIf(form, LispTrue.INSTANCE, LispNil.INSTANCE);
 	}
 
 	/**
@@ -27387,8 +27514,11 @@ public final class LispMacroExpander {
 			clauses.add(listToCons(List.of(mvCall(LispNames.MEMBER, n, quotedSymbolList(List.of(entry.getKey()))),
 					listToCons(innerCond))));
 		}
-		return slotNameNormalizedDispatchDefuns(LispNames.SLOT_VALUE_SET_RUNTIME, "%SVW-", List.of(v, n, nv), n,
-				clauses, signal);
+		// slot-makunbound stores the unbound marker through here (expandSlotMakunbound).
+		LispVal missing = makeIf(boundValueTest(nv), slotMissingCall(v, n, LispNames.SETF, nv),
+				slotMissingCall(v, n, LispNames.SLOT_MAKUNBOUND));
+		return askingSlotMissing(closRegistry, v, n, prognOf(List.of(missing, nv)), slotNameNormalizedDispatchDefuns(
+				LispNames.SLOT_VALUE_SET_RUNTIME, "%SVW-", List.of(v, n, nv), n, clauses, signal));
 	}
 
 	/**
@@ -27687,19 +27817,24 @@ public final class LispMacroExpander {
 		PackageRegistry.QualifiedName qn = slotSym.qualifiedName();
 		String asked = qn == null ? slotSym.name() : qn.member();
 		String baseName = resolveSlotBaseName(asked, closRegistry);
-		if (baseName == null) {
+		boolean asksSlotMissing = asksSlotMissing(closRegistry);
+		if (asksSlotMissing && dispatchesOnSlotName(slotSym, closRegistry)) {
+			return mvCall(LispNames.SLOT_BOUNDP_RUNTIME, parts.get(1), quoteOf(slotSym.name()));
+		}
+		if (baseName == null && !asksSlotMissing) {
 			return expandConstantResult((LispCons) fmtCall(LispNames.SLOT_BOUNDP, parts.get(1)), LispNil.INSTANCE);
 		}
 		// One clause per distinct access, so a slot every type places at the same
 		// position (the common case) costs a single tag membership test. A
 		// :allocation :class declarer's arm tests the shared CELL instead of an index.
-		java.util.Map<String, Object> cellAccess = classSlotAccessByTag(baseName, closRegistry);
+		java.util.Map<String, Object> cellAccess = baseName == null ? null
+				: classSlotAccessByTag(baseName, closRegistry);
 		java.util.Map<Object, List<String>> byAccess = new java.util.LinkedHashMap<>();
 		if (cellAccess != null) {
 			cellAccess
 				.forEach((tag, access) -> byAccess.computeIfAbsent(access, k -> new java.util.ArrayList<>()).add(tag));
 		}
-		else {
+		else if (baseName != null) {
 			for (LispLayout layout : closRegistry.layouts().values()) {
 				int index = layout.slotIndex(baseName);
 				if (index >= 0) {
@@ -27712,7 +27847,8 @@ public final class LispMacroExpander {
 		List<LispVal> clauses = new java.util.ArrayList<>();
 		byAccess.forEach((access, tags) -> clauses.add(listToCons(List.of(objIs(v, tags),
 				boundValueTest(access instanceof String cell ? new LispSymbol(cell) : objRef(v, (Integer) access))))));
-		clauses.add(listToCons(List.of(LispTrue.INSTANCE, LispNil.INSTANCE)));
+		clauses.add(listToCons(List.of(LispTrue.INSTANCE, asksSlotMissing
+				? truthOf(slotMissingCall(v, quoteOf(slotSym.name()), LispNames.SLOT_BOUNDP)) : LispNil.INSTANCE)));
 		List<LispVal> condParts = new java.util.ArrayList<>();
 		condParts.add(new LispSymbol(LispNames.COND));
 		condParts.addAll(clauses);
@@ -27755,8 +27891,9 @@ public final class LispMacroExpander {
 			innerCond.addAll(inner);
 			clauses.add(listToCons(List.of(objIs(v, List.of(layout.tag())), listToCons(innerCond))));
 		}
-		return slotNameNormalizedDispatchDefuns(LispNames.SLOT_BOUNDP_RUNTIME, "%SBR-", List.of(v, n), n, clauses,
-				LispNil.INSTANCE);
+		return askingSlotMissing(closRegistry, v, n, truthOf(slotMissingCall(v, n, LispNames.SLOT_BOUNDP)),
+				slotNameNormalizedDispatchDefuns(LispNames.SLOT_BOUNDP_RUNTIME, "%SBR-", List.of(v, n), n, clauses,
+						LispNil.INSTANCE));
 	}
 
 	/**
@@ -27909,7 +28046,7 @@ public final class LispMacroExpander {
 					List<LispVal> parts = cons.toList();
 					if (parts.size() == 3) {
 						LispSymbol litSlot = quotedSymbol(parts.get(2));
-						if (litSlot == null || ambiguousSlotPosition(litSlot, closRegistry)) {
+						if (litSlot == null || dispatchesOnSlotName(litSlot, closRegistry)) {
 							return true;
 						}
 					}
@@ -27964,7 +28101,7 @@ public final class LispMacroExpander {
 		LispSymbol litSlot = quotedSymbol(parts.get(2));
 		// An AMBIGUOUS literal write outlines onto the same shared dispatch as a
 		// runtime name (expandAmbiguousSlotSet).
-		return litSlot == null || ambiguousSlotPosition(litSlot, closRegistry);
+		return litSlot == null || dispatchesOnSlotName(litSlot, closRegistry);
 	}
 
 	private static boolean containsRuntimeSlotName(LispVal form, ClosRegistry closRegistry) {
@@ -27979,8 +28116,8 @@ public final class LispMacroExpander {
 					List<LispVal> parts = cons.toList();
 					if (parts.size() == 3) {
 						LispSymbol litSlot = quotedSymbol(parts.get(2));
-						if (litSlot == null || (LispNames.SLOT_VALUE.equals(member)
-								&& ambiguousSlotPosition(litSlot, closRegistry))) {
+						if (litSlot == null || ((LispNames.SLOT_VALUE.equals(member) || asksSlotMissing(closRegistry))
+								&& dispatchesOnSlotName(litSlot, closRegistry))) {
 							return true;
 						}
 					}
@@ -28019,7 +28156,7 @@ public final class LispMacroExpander {
 			LispSymbol slotSym = spec instanceof LispSymbol bare ? bare
 					: spec instanceof LispCons pair && pair.isProperList() && pair.toList().size() == 2
 							&& pair.toList().get(1) instanceof LispSymbol slot ? slot : null;
-			if (slotSym != null && ambiguousSlotPosition(slotSym, closRegistry)) {
+			if (slotSym != null && dispatchesOnSlotName(slotSym, closRegistry)) {
 				return true;
 			}
 		}
@@ -28042,9 +28179,9 @@ public final class LispMacroExpander {
 		}
 		if (closRegistry.slotProtocol()) {
 			return slotProtocolRoute(parts.get(1), parts.get(2), null, LispNames.SLOT_PROTOCOL_MAKUNBOUND,
-					(o, n, v) -> expandSlotMakunboundDirect(o, n));
+					(o, n, v) -> expandSlotMakunboundDirect(o, n, closRegistry));
 		}
-		return expandSlotMakunboundDirect(parts.get(1), parts.get(2));
+		return expandSlotMakunboundDirect(parts.get(1), parts.get(2), closRegistry);
 	}
 
 	/**
@@ -28052,11 +28189,19 @@ public final class LispMacroExpander {
 	 * protocol's routing (the store it expands into still routes, and its own test then
 	 * fails for an instance this one did not route).
 	 */
-	private static LispVal expandSlotMakunboundDirect(LispVal objExpr, LispVal nameExpr) {
+	private static LispVal expandSlotMakunboundDirect(LispVal objExpr, LispVal nameExpr, ClosRegistry closRegistry) {
 		List<LispVal> parts = List.of(new LispSymbol(LispNames.SLOT_MAKUNBOUND), objExpr, nameExpr);
 		String prefix = "__sm" + MV_COUNTER.getAndIncrement();
 		LispSymbol v = new LispSymbol(prefix + "_v");
 		LispVal write = fmtCall(LispNames.SETF, fmtCall(LispNames.SLOT_VALUE, v, parts.get(2)), unboundMarker());
+		LispSymbol litSlot = quotedSymbol(nameExpr);
+		if (litSlot != null && asksSlotMissing(closRegistry) && !dispatchesOnSlotName(litSlot, closRegistry)) {
+			// Asked here, where the operation is known: the store would name a setf (the
+			// dispatch knows the marker).
+			List<String> declaring = slotMissingGuardTags(litSlot, closRegistry);
+			LispVal missing = slotMissingCall(v, nameExpr, LispNames.SLOT_MAKUNBOUND);
+			write = declaring == null ? missing : makeIf(objIs(v, declaring), write, missing);
+		}
 		LispVal body = listToCons(List.of(new LispSymbol(LispNames.PROGN), write, v));
 		return nestMvBindings(List.of(new MvBinding(v, parts.get(1))), body);
 	}
@@ -28300,7 +28445,9 @@ public final class LispMacroExpander {
 
 	/**
 	 * Whether the program contains a {@code change-class} whose class argument is not a
-	 * literal quoted symbol -- the gate for {@link #changeClassRuntimeDefuns}.
+	 * literal quoted symbol, or a method on {@code change-class}, whose system method
+	 * ({@link #changeClassSystemMethod}) is handed its class at run time -- the gate for
+	 * {@link #changeClassRuntimeDefuns}.
 	 */
 	private static boolean needsChangeClassRuntime(List<LispVal> program) {
 		// #'change-class: the wrapper forwards to the dispatch.
@@ -28319,8 +28466,37 @@ public final class LispMacroExpander {
 				return true;
 			}
 		}
+		if (definesChangeClassMethod(cons)) {
+			return true;
+		}
 		for (LispVal cur = cons; cur instanceof LispCons cell; cur = cell.cdr()) {
 			if (containsComputedChangeClass(cell.car())) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Whether the form itself is a method definition on {@code change-class}. */
+	private static boolean definesChangeClassMethod(LispCons form) {
+		return form.car() instanceof LispSymbol definer
+				&& (LispNames.DEFMETHOD.equals(definer.name()) || LispNames.DEFGENERIC.equals(definer.name()))
+				&& form.cdr() instanceof LispCons named && named.car() instanceof LispSymbol name
+				&& LispNames.CHANGE_CLASS.equals(name.name());
+	}
+
+	/**
+	 * Whether a method definition on {@code change-class} stands anywhere in the form.
+	 */
+	private static boolean holdsChangeClassMethod(LispVal form) {
+		if (!(form instanceof LispCons cons)) {
+			return false;
+		}
+		if (definesChangeClassMethod(cons)) {
+			return true;
+		}
+		for (LispVal cur = cons; cur instanceof LispCons cell; cur = cell.cdr()) {
+			if (holdsChangeClassMethod(cell.car())) {
 				return true;
 			}
 		}
@@ -28349,7 +28525,7 @@ public final class LispMacroExpander {
 				if (keys.isEmpty()) {
 					continue;
 				}
-				LispVal value = slot.initform();
+				LispVal value = slot.constructionForm();
 				for (int i = keys.size() - 1; i >= 0; i--) {
 					value = mvCall(LispNames.GETF, args, new LispSymbol(keys.get(i)), value);
 				}
@@ -28419,9 +28595,14 @@ public final class LispMacroExpander {
 		LispSymbol args = new LispSymbol("%cca_a");
 		LispSymbol tagVar = new LispSymbol("%cca_t");
 		LispSymbol val = new LispSymbol("%cca_v");
+		LispSymbol previous = new LispSymbol("%cca_p");
+		boolean updatesThroughGeneric = updatesInstanceForDifferentClass(closRegistry);
 		List<LispVal> body = new java.util.ArrayList<>();
 		body.add(objBecome(obj, LispLayout.CLASS_TAG_PREFIX + target.name()));
-		if (closRegistry.updatesThroughSharedInitialize(target)) {
+		if (updatesThroughGeneric) {
+			body.add(changeClassViaUpdateInstance(obj, previous, tagVar, target, closRegistry, null, args));
+		}
+		else if (closRegistry.updatesThroughSharedInitialize(target)) {
 			body.add(changeClassViaSharedInitialize(obj, tagVar, target, closRegistry, null, args));
 		}
 		else {
@@ -28441,8 +28622,51 @@ public final class LispMacroExpander {
 			}
 		}
 		body.add(obj);
+		LispVal changed = makeProgn(body);
+		if (updatesThroughGeneric) {
+			changed = makeLet(previous.name(), callOf(LispNames.COPY_STRUCTURE, obj), changed);
+		}
 		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(name), listToCons(List.of(obj, args)),
-				makeLet(tagVar.name(), objTag(obj), makeProgn(body))));
+				makeLet(tagVar.name(), callOf(LispNames.CHANGE_CLASS_SOURCE_TAG, obj), changed)));
+	}
+
+	/** The report of a {@code change-class} of what is no standard instance. */
+	public static final String CHANGE_CLASS_NO_INSTANCE = LispNames.CHANGE_CLASS + ": not a standard instance";
+
+	/** The compile paths' {@link LispNames#CHANGE_CLASS_SOURCE_TAG}. */
+	private static LispVal changeClassSourceTagDefun(ClosRegistry closRegistry) {
+		LispSymbol obj = new LispSymbol("%cct_o");
+		List<String> tags = closRegistry.classes()
+			.values()
+			.stream()
+			.filter(closRegistry::changesInstancesOf)
+			.map(info -> LispLayout.CLASS_TAG_PREFIX + info.name())
+			.toList();
+		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.CHANGE_CLASS_SOURCE_TAG),
+				listToCons(List.of(obj)), makeIf(objIs(obj, tags), objTag(obj),
+						callOf(LispNames.ERROR, new LispString(CHANGE_CLASS_NO_INSTANCE)))));
+	}
+
+	/**
+	 * The system methods of {@code change-class} as one function, the default method of a
+	 * program's own methods: a class named by a symbol is found and the generic function
+	 * called again with it (CLHS {@code change-class}, the {@code (t symbol)} method); a
+	 * class changes the instance through {@link LispNames#CHANGE_CLASS_RUNTIME}.
+	 * @param name the function's name
+	 * @param generic the generic function's
+	 * @param findClass the function finding a class by its name
+	 * @return the defun
+	 */
+	public static LispVal changeClassSystemMethod(String name, String generic, String findClass) {
+		LispSymbol obj = new LispSymbol("%ccs_o");
+		LispSymbol cls = new LispSymbol("%ccs_c");
+		LispSymbol args = new LispSymbol("%ccs_a");
+		LispVal found = mvCall(findClass, cls, LispTrue.INSTANCE);
+		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(name),
+				listToCons(List.of(obj, cls, new LispSymbol(LispNames.LAMBDA_REST), args)),
+				makeIf(callOf(LispNames.SYMBOLP, cls),
+						listToCons(List.of(new LispSymbol(LispNames.APPLY), functionRef(generic), obj, found, args)),
+						mvCall(LispNames.CHANGE_CLASS_RUNTIME, obj, cls, args))));
 	}
 
 	/** What a runtime {@code change-class} arm reads for an initarg the plist lacks. */
@@ -28556,16 +28780,24 @@ public final class LispMacroExpander {
 		// class the instance WAS, but it can only store into the WIDER layout, i.e. after
 		// the swap. (A symbol compares with equal, which is content-safe on WASM.)
 		LispSymbol tagVar = new LispSymbol(prefix + "_t");
-		bindings.add(1, listToCons(List.of(tagVar, objTag(objVar))));
+		bindings.add(1, listToCons(List.of(tagVar, callOf(LispNames.CHANGE_CLASS_SOURCE_TAG, objVar))));
+		boolean updatesThroughGeneric = updatesInstanceForDifferentClass(closRegistry);
 		List<LispVal> body = new java.util.ArrayList<>();
 		body.add(objBecome(objVar, LispLayout.CLASS_TAG_PREFIX + target.name()));
-		if (closRegistry.updatesThroughSharedInitialize(target)) {
+		if (updatesThroughGeneric || closRegistry.updatesThroughSharedInitialize(target)) {
 			List<LispVal> initargs = new java.util.ArrayList<>();
 			for (int i = 0; i < initargKeys.size(); i++) {
 				initargs.add(initargKeys.get(i));
 				initargs.add(initargTemps.get(i));
 			}
-			body.add(changeClassViaSharedInitialize(objVar, tagVar, target, closRegistry, initargs, null));
+			if (updatesThroughGeneric) {
+				LispSymbol previous = new LispSymbol(prefix + "_p");
+				bindings.add(listToCons(List.of(previous, callOf(LispNames.COPY_STRUCTURE, objVar))));
+				body.add(changeClassViaUpdateInstance(objVar, previous, tagVar, target, closRegistry, initargs, null));
+			}
+			else {
+				body.add(changeClassViaSharedInitialize(objVar, tagVar, target, closRegistry, initargs, null));
+			}
 		}
 		else {
 			LispVal fill = changeClassInitformFill(objVar, tagVar, target, closRegistry,
@@ -28622,6 +28854,39 @@ public final class LispMacroExpander {
 		String generic = java.util.Objects
 			.requireNonNull(closRegistry.initializationGeneric(LispNames.SHARED_INITIALIZE))
 			.name();
+		return updatingCall(generic, objVar, added == null ? LispNil.INSTANCE : added, initargs, plist);
+	}
+
+	/**
+	 * Whether {@code change-class} calls {@code update-instance-for-different-class}: the
+	 * program has the generic, whose system method does what {@code change-class} does
+	 * inline otherwise.
+	 */
+	private static boolean updatesInstanceForDifferentClass(ClosRegistry closRegistry) {
+		return closRegistry.findGeneric(LispNames.UPDATE_INSTANCE_FOR_DIFFERENT_CLASS) != null;
+	}
+
+	/**
+	 * What {@code change-class} does after the layout swap in a program with an
+	 * {@code update-instance-for-different-class} generic (CLHS 7.2.2): the slots both
+	 * classes have move, those the target adds are left unbound, and the generic is
+	 * called with {@code previous}, the copy made before the swap, the instance and the
+	 * initargs.
+	 * @param initargs the literal call's initarg and value forms, or null for
+	 * {@code plist}
+	 * @param plist the variable holding a run-time initarg list, or null
+	 */
+	private static LispVal changeClassViaUpdateInstance(LispSymbol objVar, LispSymbol previous, LispSymbol oldTagVar,
+			ClosRegistry.ClassInfo target, ClosRegistry closRegistry, @Nullable List<LispVal> initargs,
+			@Nullable LispSymbol plist) {
+		LispVal moved = changeClassSlotFill(objVar, oldTagVar, target, closRegistry, slot -> null, true);
+		LispVal update = updatingCall(LispNames.UPDATE_INSTANCE_FOR_DIFFERENT_CLASS, previous, objVar, initargs, plist);
+		return moved == null ? update : makeProgn(List.of(moved, update));
+	}
+
+	/** A call of a generic with two arguments and the initargs of the change. */
+	private static LispVal updatingCall(String generic, LispVal first, LispVal second, @Nullable List<LispVal> initargs,
+			@Nullable LispSymbol plist) {
 		List<LispVal> call = new java.util.ArrayList<>();
 		if (plist != null) {
 			call.add(new LispSymbol(LispNames.APPLY));
@@ -28630,8 +28895,8 @@ public final class LispMacroExpander {
 		else {
 			call.add(new LispSymbol(generic));
 		}
-		call.add(objVar);
-		call.add(added == null ? LispNil.INSTANCE : added);
+		call.add(first);
+		call.add(second);
 		if (plist != null) {
 			call.add(plist);
 		}
@@ -28639,6 +28904,40 @@ public final class LispMacroExpander {
 			call.addAll(java.util.Objects.requireNonNull(initargs));
 		}
 		return listToCons(call);
+	}
+
+	/** The compile paths' {@link LispNames#CHANGE_CLASS_ADDED_SLOTS}. */
+	private static final String CHANGE_CLASS_ADDED_SLOTS_SOURCE = """
+			(defun %change-class-added-slots (previous current)
+			  (let ((old (cdr (assoc (%obj-tag previous) %change-class-slots-table)))
+			        (added nil))
+			    (dolist (name (cadr (assoc (%obj-tag current) %change-class-slots-table)))
+			      (if (or (member name (car old)) (member name (cdr old)))
+			          nil
+			          (setq added (cons name added))))
+			    (nreverse added)))
+			""";
+
+	/** The rows of {@link LispNames#CHANGE_CLASS_SLOTS_TABLE}. */
+	private static List<LispVal> changeClassSlotsTableForms(ClosRegistry closRegistry) {
+		List<LispVal> rows = new java.util.ArrayList<>();
+		for (ClosRegistry.ClassInfo info : closRegistry.classes().values()) {
+			if (info.slots().isEmpty() || closRegistry.isSeededClass(info.name())) {
+				continue;
+			}
+			List<LispVal> local = new java.util.ArrayList<>();
+			List<LispVal> row = new java.util.ArrayList<>();
+			row.add(new LispSymbol(LispLayout.CLASS_TAG_PREFIX + info.name()));
+			for (ClosRegistry.SlotSpec slot : info.slots()) {
+				(slot.sharedCellVar() == null ? local : row).add(new LispSymbol(slotNameSpelling(slot.name())));
+			}
+			row.add(1, local.isEmpty() ? LispNil.INSTANCE : listToCons(local));
+			rows.add(listToCons(row));
+		}
+		return rows.isEmpty()
+				? List.of(listToCons(List.of(new LispSymbol(LispNames.DEFVAR),
+						new LispSymbol(LispNames.CHANGE_CLASS_SLOTS_TABLE), LispNil.INSTANCE)))
+				: nodeBudgetedTableForms(LispNames.CHANGE_CLASS_SLOTS_TABLE, rows, 600);
 	}
 
 	/**
@@ -31589,10 +31888,10 @@ public final class LispMacroExpander {
 			synthesized.add(methodDefun);
 			return withEqlCellAssignments(eqlCellAssignments, makeProgn(synthesized));
 		}
-		// update-instance-for-redefined-class too: its system method initializes the
-		// added slots of every instance a redefinition updates.
-		if (LispNames.UPDATE_INSTANCE_FOR_REDEFINED_CLASS.equals(plainName(generic.name()))
-				&& !hasDefaultPrimary(generic)) {
+		// update-instance-for-redefined-class and -different-class too: their system
+		// methods initialize the added slots of every instance a redefinition or a
+		// change-class updates.
+		if (isUpdateInstanceGeneric(plainName(generic.name())) && !hasDefaultPrimary(generic)) {
 			List<LispVal> synthesized = new java.util.ArrayList<>();
 			synthesizeUpdateInstanceDefault(generic, closRegistry, synthesized);
 			synthesized.add(methodDefun);
@@ -32009,13 +32308,21 @@ public final class LispMacroExpander {
 		return LispNames.SLOT_UNBOUND.equals(plainName) || LispNames.SLOT_MISSING.equals(plainName);
 	}
 
+	/** Whether the plain generic name is one of the two {@code update-instance-for-*}. */
+	private static boolean isUpdateInstanceGeneric(String plainName) {
+		return LispNames.UPDATE_INSTANCE_FOR_REDEFINED_CLASS.equals(plainName)
+				|| LispNames.UPDATE_INSTANCE_FOR_DIFFERENT_CLASS.equals(plainName);
+	}
+
 	/**
 	 * Synthesizes the system default primary of
-	 * {@code update-instance-for-redefined-class} into {@code out} and registers it on
-	 * the generic (CLHS 4.3.6.2): {@code
+	 * {@code update-instance-for-redefined-class} or
+	 * {@code update-instance-for-different-class} into {@code out} and registers it on
+	 * the generic (CLHS 4.3.6.2, 7.2.2): {@code
 	 * shared-initialize} of the instance with the added slots and the initargs, which
-	 * gives an added slot its initform. A program with no {@code shared-initialize}
-	 * method yet gets that generic with its own system default.
+	 * gives an added slot its initform. The first generic is handed the added slots, the
+	 * second finds them ({@link LispNames#CHANGE_CLASS_ADDED_SLOTS}). A program with no
+	 * {@code shared-initialize} method yet gets that generic with its own system default.
 	 * @param generic the generic
 	 * @param closRegistry the registry
 	 * @param out the forms to append the default method's defun to
@@ -32037,9 +32344,13 @@ public final class LispMacroExpander {
 		if (closRegistry.findGeneric(LispNames.SHARED_INITIALIZE) == null) {
 			out.addAll(synthesizeCalledSystemGeneric(LispNames.SHARED_INITIALIZE, closRegistry));
 		}
+		LispSymbol first = new LispSymbol(generic.paramNames().get(0));
+		LispSymbol second = new LispSymbol(generic.paramNames().get(1));
+		boolean redefined = LispNames.UPDATE_INSTANCE_FOR_REDEFINED_CLASS.equals(plainName(generic.name()));
 		LispVal body = listToCons(List.of(new LispSymbol(LispNames.APPLY),
 				listToCons(List.of(new LispSymbol(LispNames.FUNCTION), new LispSymbol(LispNames.SHARED_INITIALIZE))),
-				new LispSymbol(generic.paramNames().get(0)), new LispSymbol(generic.paramNames().get(1)),
+				redefined ? first : second,
+				redefined ? second : mvCall(LispNames.CHANGE_CLASS_ADDED_SLOTS, first, second),
 				new LispSymbol("%uir-initargs")));
 		out.add(listToCons(
 				List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(defaultName), listToCons(params), body)));
@@ -32124,7 +32435,8 @@ public final class LispMacroExpander {
 	private static final List<String> CALLABLE_SYSTEM_GENERICS = List.of(LispNames.INITIALIZE_INSTANCE,
 			LispNames.REINITIALIZE_INSTANCE, LispNames.SHARED_INITIALIZE, LispNames.PRINT_OBJECT,
 			LispNames.MAKE_LOAD_FORM, LispNames.SLOT_UNBOUND, LispNames.SLOT_MISSING,
-			LispNames.UPDATE_INSTANCE_FOR_REDEFINED_CLASS, LispNames.DESCRIBE_OBJECT);
+			LispNames.UPDATE_INSTANCE_FOR_REDEFINED_CLASS, LispNames.UPDATE_INSTANCE_FOR_DIFFERENT_CLASS,
+			LispNames.DESCRIBE_OBJECT);
 
 	/**
 	 * Creates the plainly-named instance-initialization generic with its system default
@@ -32161,9 +32473,11 @@ public final class LispMacroExpander {
 			synthesizeDescribeObjectDefault(generic, out);
 			return out;
 		}
-		if (LispNames.UPDATE_INSTANCE_FOR_REDEFINED_CLASS.equals(name)) {
+		if (isUpdateInstanceGeneric(name)) {
 			ClosRegistry.GenericInfo generic = new ClosRegistry.GenericInfo(name,
-					List.of("%uir-instance", "%uir-added", "%uir-discarded", "%uir-plist"));
+					LispNames.UPDATE_INSTANCE_FOR_REDEFINED_CLASS.equals(name)
+							? List.of("%uir-instance", "%uir-added", "%uir-discarded", "%uir-plist")
+							: List.of("%uir-previous", "%uir-current"));
 			closRegistry.registerGeneric(generic);
 			synthesizeUpdateInstanceDefault(generic, closRegistry, out);
 			return out;
@@ -32508,9 +32822,14 @@ public final class LispMacroExpander {
 	 * ({@code (function call-next-method)}).
 	 */
 	private static boolean isCallNextMethodReference(LispVal form) {
+		return isReferenceTo(form, LispNames.CALL_NEXT_METHOD);
+	}
+
+	/** Whether the form is {@code (function name)} for the {@code COMMON-LISP} name. */
+	private static boolean isReferenceTo(LispVal form, String name) {
 		return form instanceof LispCons cons && cons.car() instanceof LispSymbol fn
 				&& LispNames.FUNCTION.equals(fn.name()) && cons.cdr() instanceof LispCons rest
-				&& rest.car() instanceof LispSymbol sym && LispNames.CALL_NEXT_METHOD.equals(plainTypeName(sym));
+				&& rest.car() instanceof LispSymbol sym && name.equals(plainTypeName(sym));
 	}
 
 	/** The name of a top-level {@code (defun name ...)} form, or null. */
@@ -32538,6 +32857,9 @@ public final class LispMacroExpander {
 			return listToCons(List.of(new LispSymbol(LispNames.LAMBDA),
 					listToCons(List.of(new LispSymbol(LispNames.LAMBDA_REST), new LispSymbol(NEXT_METHOD_ARGS))),
 					nextMethodCallWithListed(originals)));
+		}
+		if (isReferenceTo(form, LispNames.NEXT_METHOD_P)) {
+			return nextMethodPFunction();
 		}
 		if (!(form instanceof LispCons cons) || !cons.isProperList()) {
 			return form;
@@ -32568,13 +32890,30 @@ public final class LispMacroExpander {
 				return inheriting(cons,
 						args.isEmpty() ? originals.nextMethodCall() : nextMethodCall(LispNames.FUNCALL, args));
 			}
-			if (LispNames.NEXT_METHOD_P.equals(plain) && cons.toList().size() == 1) {
-				return inheriting(cons, callOf(LispNames.NOT, callOf(LispNames.NULL, new LispSymbol(NEXT_METHOD_VAR))));
+			if (LispNames.NEXT_METHOD_P.equals(plain)) {
+				if (cons.cdr() instanceof LispNil) {
+					return inheriting(cons, nextMethodP());
+				}
+				// Arguments it does not take: the call refuses them as it runs.
+				List<LispVal> call = new java.util.ArrayList<>(
+						List.of(new LispSymbol(LispNames.FUNCALL), nextMethodPFunction()));
+				call.addAll(rewriteNextMethodIn(cons.cdr(), originals));
+				return inheriting(cons, listToCons(call));
 			}
 		}
 		// Identity-preserving (.kb/source-positions.md): a method body with no
 		// call-next-method in a form keeps that form -- and its source position.
 		return rebuilt(cons, rewriteNextMethodIn(cons, originals));
+	}
+
+	/** {@code (next-method-p)}: whether the method's next-method thunk is there. */
+	private static LispVal nextMethodP() {
+		return callOf(LispNames.NOT, callOf(LispNames.NULL, new LispSymbol(NEXT_METHOD_VAR)));
+	}
+
+	/** {@code #'next-method-p} as a value. */
+	private static LispVal nextMethodPFunction() {
+		return listToCons(List.of(new LispSymbol(LispNames.LAMBDA), LispNil.INSTANCE, nextMethodP()));
 	}
 
 	/** {@link #rewriteNextMethod} of each element of a list. */
@@ -33218,11 +33557,28 @@ public final class LispMacroExpander {
 		}
 		if ((!tests.isEmpty() || closRegistry.gfProtocol())
 				&& generic.methods().values().stream().anyMatch(m -> !m.isPrimary() || m.usesNext())) {
-			// An argument an eql specializer selects takes the run-time combination too:
-			// the static eql branch admits only methods specialized the same way, so a
-			// class method its object is an instance of (contextl's eql :before method
-			// on a layer class beside the class primary) would go missing.
 			java.util.Set<String> seen = new java.util.HashSet<>();
+			// Every call takes the run-time combination while a method defined below the
+			// top
+			// level has not been defined yet: the static branch skips each method it
+			// combines with it (nestedBranchGuard), the run-time combination only the
+			// method itself (contextl's layer GC, whose methods a loop defines one after
+			// another). Asked first: until then a class an eql specializer below names
+			// may
+			// not exist either, and finding it would signal.
+			for (ClosRegistry.MethodInfo m : generic.methods().values()) {
+				if (closRegistry.isNestedMethodFunction(m.functionName())) {
+					LispVal unassigned = listToCons(
+							List.of(new LispSymbol(LispNames.NULL), new LispSymbol(m.functionName())));
+					if (seen.add(unassigned.print())) {
+						tests.add(unassigned);
+					}
+				}
+			}
+			// So does an argument an eql specializer selects: the static eql branch
+			// admits only methods specialized the same way, so a class method its object
+			// is an instance of (contextl's eql :before method on a layer class beside
+			// the class primary) would go missing.
 			for (ClosRegistry.MethodInfo m : generic.methods().values()) {
 				List<ClosRegistry.Specializer> specs = m.specializers();
 				for (int i = 0; i < specs.size() && i < params.size(); i++) {
@@ -33231,19 +33587,6 @@ public final class LispMacroExpander {
 						if (seen.add(test.print())) {
 							tests.add(test);
 						}
-					}
-				}
-			}
-			// So does every call while a method defined below the top level has not been
-			// defined yet: the static branch skips each method it combines with it
-			// (nestedBranchGuard), the run-time combination only the method itself
-			// (contextl's layer GC, whose methods a loop defines one after another).
-			for (ClosRegistry.MethodInfo m : generic.methods().values()) {
-				if (closRegistry.isNestedMethodFunction(m.functionName())) {
-					LispVal unassigned = listToCons(
-							List.of(new LispSymbol(LispNames.NULL), new LispSymbol(m.functionName())));
-					if (seen.add(unassigned.print())) {
-						tests.add(unassigned);
 					}
 				}
 			}
@@ -33358,9 +33701,6 @@ public final class LispMacroExpander {
 			keys.add(var);
 		}
 		boolean nested = closRegistry.isNestedMethodFunction(method.functionName());
-		if (nested) {
-			checks.add(methodAssignedTest(method.functionName()));
-		}
 		List<LispVal> entry = new java.util.ArrayList<>();
 		entry.add(new LispSymbol(LispNames.LIST));
 		entry.add(method.isPrimary() ? LispNil.INSTANCE : new LispSymbol(method.qualifier()));
@@ -33383,8 +33723,12 @@ public final class LispMacroExpander {
 			and.addAll(checks);
 			built = makeIf(checks.size() == 1 ? checks.get(0) : listToCons(and), built, LispNil.INSTANCE);
 		}
-		return bindings.isEmpty() ? built
-				: listToCons(List.of(new LispSymbol(LispNames.LET), listToCons(bindings), built));
+		if (!bindings.isEmpty()) {
+			built = listToCons(List.of(new LispSymbol(LispNames.LET), listToCons(bindings), built));
+		}
+		// Asked before the keys: until the defmethod form runs, a class its specializers
+		// name may not exist either, and finding it would signal.
+		return nested ? makeIf(methodAssignedTest(method.functionName()), built, LispNil.INSTANCE) : built;
 	}
 
 	/**
@@ -35247,8 +35591,14 @@ public final class LispMacroExpander {
 		// which each of its definitions ends where it runs.
 		java.util.Set<String> pendingClasses = findClassDefun ? nestedClasses.classNames() : java.util.Set.of();
 		boolean findClassOverrides = runtimeSetfFindClass || !pendingClasses.isEmpty();
+		// The system method of a program's own change-class methods finds the class a
+		// symbol names.
+		boolean changeClassMethods = SymbolCensus.of(program)
+			.formsHolding(0, LispNames.CHANGE_CLASS)
+			.stream()
+			.anyMatch(LispMacroExpander::holdsChangeClassMethod);
 		boolean metaobjectRuntime = findClassDefun || (modified ? referencesClassOf(program) : scans.referencesClassOf)
-				|| classDirectSubclasses || findClassOverrides
+				|| classDirectSubclasses || findClassOverrides || changeClassMethods
 				|| (modified ? program.stream()
 					.anyMatch(f -> usesSymbol(f, LispNames.SLOT_UNBOUND) || usesSymbol(f, LispNames.SLOT_MISSING))
 						: scans.slotMissing);
@@ -35694,6 +36044,13 @@ public final class LispMacroExpander {
 			}
 			out.addAll(changeClassRuntimeDefuns(closRegistry));
 		}
+		if (closRegistry.changesClasses()) {
+			out.add(changeClassSourceTagDefun(closRegistry));
+		}
+		if (updatesInstanceForDifferentClass(closRegistry)) {
+			out.addAll(LispReader.readAllFromString(CHANGE_CLASS_ADDED_SLOTS_SOURCE, Features.INTERPRETER));
+			out.addAll(0, changeClassSlotsTableForms(closRegistry));
+		}
 		// The classes a computed datum can name, for the dispatches injected from here
 		// on.
 		List<ClosRegistry.ClassInfo> designatedClasses = runtimeSignals.isEmpty() && !makeConditionRuntime ? List.of()
@@ -35784,6 +36141,10 @@ public final class LispMacroExpander {
 			closRegistry.outlineClassSlotAccess();
 		}
 		boolean slotNameFold = false;
+		// With a slot-missing generic each dispatcher asks whether the object has the
+		// slot.
+		boolean asksSlotMissing = asksSlotMissing(closRegistry);
+		boolean slotExistence = census.holdsMember(LispNames.SLOT_EXISTS_P) && needsRuntimeSlotExistsDispatch(program);
 		if ((closRegistry.slotProtocol()
 				|| census.holdsMember(LispNames.SLOT_VALUE, LispNames.SLOT_BOUNDP, LispNames.WITH_SLOTS))
 				&& needsRuntimeSlotNameDispatch(program, closRegistry)) {
@@ -35794,8 +36155,9 @@ public final class LispMacroExpander {
 			out.addAll(runtimeSlotValueDefuns(closRegistry));
 			out.addAll(runtimeSlotBoundpDefuns(closRegistry));
 			slotNameFold = true;
+			slotExistence |= asksSlotMissing;
 		}
-		if (census.holdsMember(LispNames.SLOT_EXISTS_P) && needsRuntimeSlotExistsDispatch(program)) {
+		if (slotExistence) {
 			// The existence twin, separately gated so programs without a runtime-name
 			// slot-exists-p stay byte-identical.
 			out.addAll(runtimeSlotExistsPDefuns(closRegistry));
@@ -35808,6 +36170,9 @@ public final class LispMacroExpander {
 			// byte-identical.
 			out.addAll(runtimeSlotValueSetDefuns(closRegistry));
 			slotNameFold = true;
+			if (asksSlotMissing && !slotExistence) {
+				out.addAll(runtimeSlotExistsPDefuns(closRegistry));
+			}
 		}
 		if (slotNameFold) {
 			// The name fold every dispatcher above calls, once: two defuns of one name in
@@ -41395,7 +41760,7 @@ public final class LispMacroExpander {
 			List<LispVal> slotValues = new java.util.ArrayList<>();
 			for (ClosRegistry.SlotSpec slot : cls.slots()) {
 				LispVal supplied = leftmostLiteralInitarg(keys, values, slot);
-				slotValues.add(supplied != null ? supplied : slot.initform());
+				slotValues.add(supplied != null ? supplied : slot.constructionForm());
 			}
 			return objNew(LispLayout.CLASS_TAG_PREFIX + cls.name(), slotValues);
 		}
@@ -59035,15 +59400,15 @@ public final class LispMacroExpander {
 			for (ClosRegistry.SlotSpec slot : info.slots()) {
 				items.add(initargForm(slot.initargs().get(0)));
 				if (slot.initargs().size() > 1) {
-					items.add(leftmostInitargOr(ha, slot.initargs(), slot.initform()));
+					items.add(leftmostInitargOr(ha, slot.initargs(), slot.constructionForm()));
 					continue;
 				}
 				List<LispVal> getfParts = new java.util.ArrayList<>();
 				getfParts.add(new LispSymbol(LispNames.GETF));
 				getfParts.add(ha);
 				getfParts.add(initargForm(slot.initargs().get(0)));
-				if (!(slot.initform() instanceof LispNil)) {
-					getfParts.add(slot.initform());
+				if (!(slot.constructionForm() instanceof LispNil)) {
+					getfParts.add(slot.constructionForm());
 				}
 				items.add(listToCons(getfParts));
 			}
@@ -60466,6 +60831,17 @@ public final class LispMacroExpander {
 								mvCall(MOP_INITFORM_WANTED, initforms, obj, new LispInteger(s),
 										unspelledQuoteOf(slotNameSpelling(slot.name()))),
 								mvCall(LispNames.OBJ_SET, obj, new LispInteger(s), slot.initform()), LispNil.INSTANCE);
+				if (slot.sharedCellVar() != null && slot.sharedCellInitform() != null) {
+					// The shared slot is unbound when its cell is, whatever the
+					// instance's
+					// mirror holds.
+					LispSymbol cell = new LispSymbol(slot.sharedCellVar());
+					LispVal wanted = mvCall(LispNames.AND, callOf(LispNames.NOT, boundValueTest(cell)),
+							selectsSlotName(initforms, unspelledQuoteOf(slotNameSpelling(slot.name()))));
+					initformFill = prognOf(List.of(
+							makeIf(wanted, mvCall(LispNames.SETQ, cell, slot.sharedCellInitform()), LispNil.INSTANCE),
+							initformFill));
+				}
 				// Only a DECLARED :initarg fills from the initargs, per CL -- the
 				// slot-name-default keyword the lite constructors accept must not
 				// clobber an initialization hook's write here (postmodern's table-name
@@ -60531,12 +60907,16 @@ public final class LispMacroExpander {
 		LispSymbol obj = new LispSymbol("%mfw_obj");
 		LispSymbol index = new LispSymbol("%mfw_index");
 		LispSymbol name = new LispSymbol("%mfw_name");
-		LispVal selects = makeIf(mvCall(LispNames.EQ_GENERAL, names, LispTrue.INSTANCE), LispTrue.INSTANCE,
-				makeIf(callOf(LispNames.LISTP, names), mvCall(LispNames.MEMBER, name, names), LispTrue.INSTANCE));
-		LispVal body = makeIf(selects, objIs(mvCall(LispNames.OBJ_REF, obj, index), List.of(ClosRegistry.UNBOUND_TAG)),
-				LispNil.INSTANCE);
+		LispVal body = makeIf(selectsSlotName(names, name),
+				objIs(mvCall(LispNames.OBJ_REF, obj, index), List.of(ClosRegistry.UNBOUND_TAG)), LispNil.INSTANCE);
 		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(MOP_INITFORM_WANTED),
 				listToCons(List.of(names, obj, index, name)), body));
+	}
+
+	/** Whether {@code slot-names}, {@code t}, nil or a list of names, selects a slot. */
+	private static LispVal selectsSlotName(LispSymbol names, LispVal name) {
+		return makeIf(mvCall(LispNames.EQ_GENERAL, names, LispTrue.INSTANCE), LispTrue.INSTANCE,
+				makeIf(callOf(LispNames.LISTP, names), mvCall(LispNames.MEMBER, name, names), LispTrue.INSTANCE));
 	}
 
 	/** One {@code %MOP-FILL-<n>} helper: a cond over its chunk's per-class fill arms. */

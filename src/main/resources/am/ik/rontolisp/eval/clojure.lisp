@@ -17184,11 +17184,30 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
 (defun rontolisp::%clojure-with-redefs-fn (binding-map f)
   "(with-redefs-fn binding-map f): F called with each var of the map bound to
    its value, restored after -- the validations and notifications of bindRoot.
-   A var with a registered root setter stores through its value cell, so a
-   direct call sees the rebound root; any other var swaps its getter, so only
-   var-mediated reads see it, like the oracle's static link. A binding
-   failure leaves the earlier ones bound, like the oracle's."
+   A var stores through the root setter a site of it registered, its value
+   cell, so a direct call sees the rebound root; a with-local-vars cell swaps
+   its getter. Any other var is refused by name before the first store, like
+   alter-var-root's: nothing the program reads goes through it, so a swap
+   would rebind nothing. A binding failure leaves the earlier ones bound, like
+   the oracle's."
   (let ((restores nil))
+    (dolist (entry (rontolisp::%clojure-seq binding-map))
+      (let ((v (aref entry 0)))
+        (if (and (rontolisp::%clojure-var-p v)
+                 (not (> (length (car (cdr (cdr v)))) 4))
+                 (not
+                  (rontolisp:with-mutex (rontolisp::%clojure-var-guard)
+                    (values (gethash v rontolisp::%clojure-var-setters)))))
+            (rontolisp::%clojure-unsupported-operation-exception
+             (concatenate 'string "with-redefs-fn of #'" (car (cdr v))
+                          " is not supported: "
+                          (if (eql (search "clojure.core/" (car (cdr v))) 0)
+                              "a clojure.core verb lowers inline at every call"
+                              (concatenate 'string
+                               "its calls do not go through the var (a defn an"
+                               " earlier input defined without ^:redef, a"
+                               " multimethod, protocol method, record"
+                               " constructor or test)")))))))
     (dolist (entry (rontolisp::%clojure-seq binding-map))
       (let ((v (aref entry 0)) (n (aref entry 1)))
         (if (not (rontolisp::%clojure-var-p v))

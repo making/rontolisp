@@ -305,14 +305,11 @@ final class ClojureHierarchyLowering {
 				ClojureCollectionLowering.tableFromPlist(hfn("LIST", hkey("parents"),
 						ClojureCollectionLowering.makeTable(), hkey("ancestors"), ClojureCollectionLowering.makeTable(),
 						hkey("descendants"), ClojureCollectionLowering.makeTable()))));
-		// (defun c%h-pref-key (v) ...): the spelling a preference keeps V under, so a
-		// class spelling, a class keyword and the class value read alike -- a
-		// prefer-method of a name and a defmethod a library stores under the class
-		// itself meet
-		runtime.add(hdefun("C%H-PREF-KEY", List.of(x),
-				hfn("IF", hfn("KEYWORDP", x),
-						hfn("IF", hfn("POSITION", new LispChar('.'), hfn("NAME", x)), hfn("NAME", x), x),
-						hfn("OR", hfn("RONTOLISP::%CLOJURE-EXTENDS-CLASS-NAME", x), x))));
+		// (defun c%h-pref-key (v) ...): what a preference keeps V under -- a class
+		// value its name, anything else itself -- so a prefer-method of a class and a
+		// defmethod a library stores under the class itself meet; a class spelling is
+		// kept under its keyword too (preferKeys)
+		runtime.add(hdefun("C%H-PREF-KEY", List.of(x), hfn("OR", hfn("RONTOLISP::%CLOJURE-EXTENDS-CLASS-NAME", x), x)));
 		// (defun c%h-preferred? (x y prefers) ...)
 		runtime.add(
 				hdefun("C%H-PREFERRED?", List.of(x, y, prefers),
