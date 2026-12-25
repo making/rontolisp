@@ -272,8 +272,10 @@ Caused by: " (%substring line 27 (length line)))
            (rontolisp::%java-type-report (%substring text (+ value 10) type)
             (%substring text (+ type 16) (length text))))
           ((or (eql (rontolisp::%java-text-at "Not a function: " text) 0)
-               (string= text "The function T is undefined")
-               (string= text "The function :FALSE is undefined"))
+               (eql
+                (rontolisp::%java-text-at "The function T is undefined" text) 0)
+               (eql (rontolisp::%java-text-at "The function :FALSE is undefined"
+                                              text) 0))
            "java.lang.ClassCastException")
           (t nil))))
 
