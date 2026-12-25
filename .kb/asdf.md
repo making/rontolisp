@@ -302,7 +302,9 @@ After `LoadInliner.inline`, folds load-time pathname calls (`system-source-direc
   `defvar` never overwrites a recorded value.
 - `(with-open-file (var <literal utf-8 path>) BODY)` -> `with-input-from-string` of the contents,
   **chunked at 20k Java chars** under the **JVM 65535-byte string ceiling**. `:element-type`
-  SUPPRESSES it.
+  SUPPRESSES it, and so does a BODY that hands the variable to an operator taking a file's stream
+  (`asksForTheFile`: `file-length`, `truename`, ...), which a string stream answers with a type-error. A
+  stream a called function asks is not seen. Pin: `LoadInlinerTest#bundlesLiteralUtf8WithOpenFile`.
 - **A path the program opens for OUTPUT is never bundled** (`collectWrittenPaths` pre-pass): stale data
   fails SILENTLY. Pins: `LoadInlinerTest#doesNotBundleAFileTheProgramItselfWrites`, ci-spec
   `open-if-exists-append-keeps-the-existing-content`.
@@ -892,7 +894,8 @@ Quicklisp cache is verified MANUALLY on all four (a ci-spec case cannot carry a 
     `*load-pathname*` equals `asdf:component-pathname` (`LoadContextE2eTest`).
     **The compile-file pair is permanently nil, at read time too, deliberately**; any reason expiring
     is the trigger: (a) `(or *compile-file-pathname* *load-truename*)` answers through its fallback;
-    (b) local-time's `#.(or *compile-file-truename* '*load-truename*)` relies on the first arm being nil;
+    (b) local-time's `#.(or *compile-file-truename* '*load-truename*)` then reads the load variable, which
+    names the file on every backend;
     (c) "am I being compiled to a fasl" is honestly no. **If a real `compile-file` ever exists, bind
     both pairs together and revisit local-time's spelling in the same pass.**
     **`*readtable*` rides the same list**: bound in the SAME `let`, so `injectMvSpillGlobal` declares

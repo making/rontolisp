@@ -14643,6 +14643,11 @@ cases:
        (progn (setq s 1) (apply #'call-next-method nil))
        (progn (setq s 1) (apply #'call-next-method (list row :orig)))
        (let ((a #'call-next-method)) (setq s 1) (funcall a)))
+      ;; (5) next-method-p as a function
+      (defgeneric cnm-p (x)
+        (:method (x) (list (funcall #'next-method-p)))
+        (:method ((x integer)) (list* (next-method-p) (apply #'next-method-p nil) (call-next-method))))
+      (print (cnm-p 1))
     expected: |
       (:SUB 42 (:BASE 42))
       (:SUB NIL (:BASE NIL))
@@ -14665,6 +14670,7 @@ cases:
       (((1) (1 NIL NIL)) ((1) (1 2 NIL)) ((1) (1 2 (3 4))))
       (8 (:BASE 1))
       NIL
+      (T T NIL)
   - name: clos-unbound-slots-shadowing-change-class-and-print-object
     source: |
       (defclass clos-u-base ()
@@ -14820,6 +14826,9 @@ cases:
                      (type-error () :refused))))
       (with-open-file (in "fl.dat" :element-type '(unsigned-byte 8))
         (print (min 4096 (file-length in))))
+      (with-open-file (fl-in "fl.dat")
+        (declare (special fl-in))
+        (print (file-length (make-synonym-stream 'fl-in))))
     expected: |
       300
       300
@@ -14828,6 +14837,7 @@ cases:
       (300 0 0 (T T) (T T) (T T) (T T) (T T) (T T) (T T) (T T) (T T) (T T))
       (T :REFUSED)
       (:REFUSED :REFUSED :REFUSED)
+      300
       300
   - name: file-position-round-trips-on-a-binary-file-stream
     # file-position is REAL on all four backends. Preview 1 queries and moves the
@@ -16041,6 +16051,8 @@ cases:
                (type-error () :type-error)))
       (print (handler-case (make-concatenated-stream (make-string-input-stream "a") *sdp-out*)
                (type-error () :type-error)))
+      (print (handler-case (make-synonym-stream (car (list "a")))
+               (type-error (c) (list (type-error-datum c) (type-error-expected-type c)))))
       ; file-position of a string stream: characters from the stream's own start,
       ; a set to an index / :start / :end, never past the end; a character
       ; unread-char parked is not consumed; an output stream counts what was
@@ -16083,6 +16095,7 @@ cases:
       (T T)
       :TYPE-ERROR
       :TYPE-ERROR
+      ("a" SYMBOL)
       2
       T
       #\c
@@ -16135,7 +16148,9 @@ cases:
       "hello"
       llo
   # listen answers whether a character remains on a string input stream (an
-  # unread character counts), and an echo stream echoes only what is read.
+  # unread character counts), a composite answers for the stream it reads, and an
+  # echo stream echoes only what is read. A concatenated stream drops a part once
+  # it is at its end.
   - name: listen-at-the-end-of-a-string-stream-and-echo-peek
     source: |
       (print (with-input-from-string (s "") (listen s)))
@@ -16153,12 +16168,36 @@ cases:
                        (file-position o)
                        (read-char es)
                        (get-output-stream-string o)))))
+      (let* ((cs (make-concatenated-stream (make-string-input-stream "") (make-string-input-stream "ab")
+                                           (make-concatenated-stream (make-string-input-stream "c"))))
+             (o (make-string-output-stream))
+             (es (make-echo-stream (make-two-way-stream cs (make-broadcast-stream)) o)))
+        (dotimes (i 4)
+          (print (list (length (concatenated-stream-streams cs)) (listen es)
+                       (length (concatenated-stream-streams cs)) (read-char es nil :eof))))
+        (print (list (concatenated-stream-streams cs) (listen cs) (get-output-stream-string o))))
+      (dolist (s (list (make-concatenated-stream (make-string-input-stream "x"))
+                       (make-two-way-stream (make-string-input-stream "x") (make-broadcast-stream))
+                       (make-echo-stream (make-string-input-stream "x") (make-broadcast-stream))))
+        (print (list (read-char s) (unread-char #\x s) (listen s) (read-char s) (listen s))))
+      (print (listen (make-concatenated-stream)))
+      (print (listen (make-broadcast-stream (make-string-output-stream))))
     expected: |
       NIL
       T
       NIL
       (#\x NIL T #\x)
       (0 #\a 0 #\a "a")
+      (3 T 2 #\a)
+      (2 T 2 #\b)
+      (2 T 1 #\c)
+      (1 NIL 0 :EOF)
+      (NIL NIL "abc")
+      (#\x NIL T #\x NIL)
+      (#\x NIL T #\x NIL)
+      (#\x NIL T #\x NIL)
+      NIL
+      NIL
   - name: sequence-and-alist-test-key-keywords
     sbcl: 'implementation-dependent: CLHS leaves the element order of union results open'
     source: |
@@ -20997,6 +21036,11 @@ cases:
       ;; A global function's object read in code is that function.
       (defun rte-twice (x) (* 2 x))
       (print (funcall #.(symbol-function 'rte-twice) 21))
+      ;; A symbol is the source that stands there: a variable where it is evaluated
+      ;; (local-time's look for its own directory), itself behind a quote.
+      (defvar *rte-v* :rte-value)
+      (print (list #.'*rte-v* '#.'*rte-v*
+                   (symbolp (let ((path #.(or *compile-file-truename* '*load-truename*))) path))))
     expected: |
       6
       42
@@ -21011,6 +21055,7 @@ cases:
       :RTE-M2
       :RTE-M3
       42
+      (:RTE-VALUE *RTE-V* NIL)
   - name: clos-multi-dispatch-and-defstruct-options
     source: |
       (defclass cmd-animal () ())
@@ -25281,8 +25326,8 @@ cases:
       ;; the UNsplit head (upstream scans right to left)
       (print (uiop:split-string "a.b.c" :separator "."))
       (print (uiop:split-string "a.b.c.d.e" :max 3 :separator "."))
-      ;; a #. whose value is a SYMBOL splices as the object in code position
-      ;; (sxql's (intern name #.*package*) idiom). The probe name is EXPORTED so
+      ;; a package value read by #. evaluates to itself (sxql's
+      ;; (intern name #.*package*) idiom). The probe name is EXPORTED so
       ;; both paths agree on the single-colon spelling: the compile paths'
       ;; computed-designator intern builds the external spelling by design.
       (defpackage :ci-sxq-rte (:use :cl) (:export #:zzz))
@@ -27474,7 +27519,29 @@ cases:
         (reinitialize-instance o :count 5)
         (print (list (simf-count o) (simf-count (make-instance 'simf-counted))))
         (change-class (make-instance 'simf-pair) 'simf-counted :count 7)
-        (print (simf-count o)))
+        (print (simf-count o))
+        ;; ... which is filled from its initform again once it is unbound.
+        (slot-makunbound o 'count)
+        (shared-initialize o nil)
+        (print (list (slot-boundp o 'count) (simf-count (shared-initialize o t)))))
+      ;; A default initarg is make-instance's (CLHS 7.1.3): shared-initialize and
+      ;; change-class know the initform alone, and an initialization method sees it
+      ;; whatever form names the initargs.
+      (defclass simf-default () ((p :initarg :p :initform 1) (q :initarg :q)) (:default-initargs :p 10 :q 20))
+      (defclass simf-default-below (simf-default) ((q :initform 2)))
+      (defvar *simf-initargs* nil)
+      (defmethod initialize-instance :after ((o simf-default-below) &rest initargs &key other)
+        (declare (ignore other))
+        (setq *simf-initargs* initargs))
+      (defun simf-bound (o)
+        (mapcar (lambda (slot) (if (slot-boundp o slot) (slot-value o slot) :unbound)) '(p q)))
+      (print (list (simf-bound (make-instance 'simf-default))
+                   (simf-bound (make-instance 'simf-default-below))
+                   (simf-bound (shared-initialize (allocate-instance (find-class 'simf-default)) t))
+                   (simf-bound (shared-initialize (allocate-instance (find-class 'simf-default-below)) '(q)))
+                   (simf-bound (change-class (make-instance 'simf-min) 'simf-default))))
+      (dolist (name '(:q :other))
+        (print (list (simf-bound (make-instance 'simf-default-below name 3)) *simf-initargs*)))
     expected: |
       (10 2)
       (5 2)
@@ -27486,6 +27553,10 @@ cases:
       (NIL 2)
       (5 5)
       7
+      (NIL 0)
+      ((10 20) (10 20) (1 :UNBOUND) (:UNBOUND 2) (1 :UNBOUND))
+      ((10 3) (:Q 3 :P 10))
+      ((10 20) (:OTHER 3 :P 10 :Q 20))
   - name: clos-computed-change-class
     source: |
       ;; change-class takes a COMPUTED class designator -- a runtime symbol or a
@@ -27534,6 +27605,12 @@ cases:
         (dolist (from '(clsurf-none-1 clsurf-none-2 clsurf-moved clsurf-kept clsurf-cell))
           (print (clsurf-to-values (change-class (make-instance from) class))))
         (print (clsurf-to-values (change-class (make-instance 'clsurf-none-2) class :a :given))))
+      ;; Only a standard instance changes its class.
+      (defstruct clsurf-struct a)
+      (print (mapcar (lambda (x)
+                       (handler-case (progn (change-class x 'clsurf-to) :changed) (error () :refused)))
+                     (list (make-instance 'clsurf-kept) (make-clsurf-struct) (make-condition 'simple-error)
+                           5 (list 1 2) "string" 'symbol #'car)))
     expected: |
       (CLSURF-SUB 1 42 7)
       (:T 42 1 NIL)
@@ -27545,6 +27622,7 @@ cases:
       (:KEPT 2 NIL)
       (1 :CELL NIL)
       (:GIVEN 2 NIL)
+      (:CHANGED :REFUSED :REFUSED :REFUSED :REFUSED :REFUSED :REFUSED :REFUSED)
   - name: clos-slot-options-and-metaobject-types
     sbcl: 'extension: bundled library (closer-mop)'
     source: |
@@ -31491,8 +31569,16 @@ cases:
       (print (list (eq dco-point (find-class 'dco-point)) (eq *dco-plain* (find-class 'dco-plain))
                    (dco-slot-count dco-point) (slot-value (make-instance dco-point) 'y)
                    *dco-condition* (handler-case (error *dco-condition* :why 3) (dco-error (e) (dco-why e)))))
+      ;; Defined again, it is the same object.
+      (defclass dco-again () ((x :initform 1)))
+      (defvar *dco-again* (list (find-class 'dco-again) (class-of (make-instance 'dco-again))))
+      (print (eq (car *dco-again*) (defclass dco-again () ((x :initform 1) (y :initform 2)))))
+      (print (list (eq (car *dco-again*) (find-class 'dco-again)) (eq (cadr *dco-again*) (car *dco-again*))
+                   (slot-value (make-instance (car *dco-again*)) 'y)))
     expected: |
       (T T 2 0 DCO-ERROR 3)
+      T
+      (T T 2)
   - name: find-class-metaobject-carries-effective-slot-definitions
     sbcl: 'extension: %obj-ref'
     source: |
@@ -45590,6 +45676,33 @@ standalone:
       (print (list (slot-value (make-instance 'png) 'only-jpg)
                    (setf (slot-value (make-instance 'png) 'only-jpg) 4)
                    (slot-value (make-instance 'jpg) 'only-jpg)))
+      ;; Every operation calls it, its name written or computed, and whichever way the
+      ;; classes that do declare the slot hold it: at one place, at two, in the class.
+      (defclass gif () ((frames :allocation :class :initform 1) (size :initform 2)))
+      (defclass tif () ((pages) (size :initform 3)))
+      (defclass raw () ())
+      (defvar *asked* nil)
+      (defmethod slot-missing (class (o raw) name op &optional (value nil value-p))
+        (push (list (class-name class) name op value-p value) *asked*)
+        (list name))
+      (defmacro asked (form) `(list (setq *asked* nil) ,form *asked*))
+      (defmacro each-access (slot)
+        `(let ((o (make-instance 'raw)))
+           (print (list (asked (slot-value o ,slot)) (asked (setf (slot-value o ,slot) 7))
+                        (asked (slot-boundp o ,slot)) (asked (eq o (slot-makunbound o ,slot)))))))
+      (each-access 'nope)
+      (each-access 'only-jpg)
+      (each-access 'size)
+      (each-access 'frames)
+      (dolist (name '(nope size)) (each-access name))
+      (print (list (slot-exists-p (make-instance 'raw) 'size) *asked*))
+      (dolist (o (list (make-instance 'gif) (make-instance 'tif)))
+        (let ((name 'size))
+          (print (list (slot-value o 'size) (slot-value o name) (slot-boundp o 'size) (slot-boundp o name)
+                       (setf (slot-value o 'size) 4) (setf (slot-value o name) 5) (slot-value o 'size)
+                       (eq o (slot-makunbound o 'size)) (slot-boundp o name)))))
+      (print (mapcar (lambda (name) (handler-case (slot-boundp (make-instance 'tif) name) (error () :error)))
+                     '(pages size frames)))
     stdout: |
       ((:LAZY) (:LAZY))
       ((:LAZY) (:LAZY) (:LAZY) (:LAZY))
@@ -45597,6 +45710,85 @@ standalone:
       ((:MISSING NOPE SLOT-VALUE NIL) 3)
       "The slot NOPE is missing"
       ((:MISSING ONLY-JPG SLOT-VALUE NIL) 4 1)
+      ((NIL (NOPE) ((RAW NOPE SLOT-VALUE NIL NIL))) (NIL 7 ((RAW NOPE SETF T 7))) (NIL T ((RAW NOPE SLOT-BOUNDP NIL NIL))) (NIL T ((RAW NOPE SLOT-MAKUNBOUND NIL NIL))))
+      ((NIL (ONLY-JPG) ((RAW ONLY-JPG SLOT-VALUE NIL NIL))) (NIL 7 ((RAW ONLY-JPG SETF T 7))) (NIL T ((RAW ONLY-JPG SLOT-BOUNDP NIL NIL))) (NIL T ((RAW ONLY-JPG SLOT-MAKUNBOUND NIL NIL))))
+      ((NIL (SIZE) ((RAW SIZE SLOT-VALUE NIL NIL))) (NIL 7 ((RAW SIZE SETF T 7))) (NIL T ((RAW SIZE SLOT-BOUNDP NIL NIL))) (NIL T ((RAW SIZE SLOT-MAKUNBOUND NIL NIL))))
+      ((NIL (FRAMES) ((RAW FRAMES SLOT-VALUE NIL NIL))) (NIL 7 ((RAW FRAMES SETF T 7))) (NIL T ((RAW FRAMES SLOT-BOUNDP NIL NIL))) (NIL T ((RAW FRAMES SLOT-MAKUNBOUND NIL NIL))))
+      ((NIL (NOPE) ((RAW NOPE SLOT-VALUE NIL NIL))) (NIL 7 ((RAW NOPE SETF T 7))) (NIL T ((RAW NOPE SLOT-BOUNDP NIL NIL))) (NIL T ((RAW NOPE SLOT-MAKUNBOUND NIL NIL))))
+      ((NIL (SIZE) ((RAW SIZE SLOT-VALUE NIL NIL))) (NIL 7 ((RAW SIZE SETF T 7))) (NIL T ((RAW SIZE SLOT-BOUNDP NIL NIL))) (NIL T ((RAW SIZE SLOT-MAKUNBOUND NIL NIL))))
+      (NIL ((RAW SIZE SLOT-MAKUNBOUND NIL NIL)))
+      (2 2 T T 4 5 5 T NIL)
+      (3 3 T T 4 5 5 T NIL)
+      (NIL T :ERROR)
+  # A method on either takes every change-class of its program through the generic
+  # function, so it runs alone, not in the corpus.
+  - name: clos-methods-on-change-class-and-update-instance-for-different-class
+    source: |
+      ;; An auxiliary method on change-class runs around the system's, whatever names the
+      ;; class; (t symbol) is a method too, which calls the generic again with the class.
+      (defclass ccm-a () ((a :initarg :a) (b :initform :b :initarg :b)))
+      (defclass ccm-b () ((a :initarg :a) (d :initform :d :initarg :d)))
+      (defclass ccm-c (ccm-a) ())
+      (defvar *log* nil)
+      (defun note (&rest entry) (push entry *log*))
+      (defun taken () (prog1 (reverse *log*) (setq *log* nil)))
+      (defun slots (o)
+        (cons (type-of o)
+              (mapcar (lambda (slot) (if (slot-exists-p o slot) (if (slot-boundp o slot) (slot-value o slot) :unbound) '-))
+                      '(a b d e))))
+      (defmethod change-class :before ((o ccm-a) (class standard-class) &rest initargs)
+        (note :before (type-of o) (class-name class) initargs))
+      (defmethod change-class :after ((o ccm-b) (class (eql (find-class 'ccm-a))) &key (b 1))
+        (note :after (type-of o) b))
+      (let ((o (make-instance 'ccm-a :a 1)) (name 'ccm-a))
+        (print (list (eq o (change-class o 'ccm-b :d 5)) (slots o) (taken)))
+        (print (list (eq o (change-class o name :b 7)) (slots o) (taken)))
+        (print (list (eq o (change-class o (find-class 'ccm-b))) (slots o) (taken))))
+      (let ((o (make-instance 'ccm-c :a 1)))
+        (print (list (eq o (apply #'change-class o 'ccm-b '(:a 3))) (slots o) (taken))))
+      (defclass ccm-d () ((a :initarg :a)))
+      (defmethod change-class ((o ccm-d) (class standard-class) &rest initargs)
+        (note :primary (type-of o) (next-method-p) initargs)
+        (note :changed (type-of (call-next-method o class :a 99)))
+        :value)
+      (defmethod change-class :around ((o ccm-d) class &rest initargs)
+        (declare (ignore initargs))
+        (note :around (symbolp class))
+        (if (slot-boundp o 'a) (call-next-method) :kept))
+      (let ((o (make-instance 'ccm-d)))
+        (print (list (change-class o 'ccm-b) (slots o) (taken)))
+        (setf (slot-value o 'a) 1)
+        (print (list (change-class o 'ccm-b :a 2) (slots o) (taken))))
+      (print (list (handler-case (change-class (make-instance 'ccm-b) 'ccm-nope) (error () :error))
+                   (handler-case (change-class 5 'ccm-a) (error () :error)) (taken)))
+      ;; change-class hands update-instance-for-different-class a copy from before the
+      ;; change, the instance and the initargs; the system method fills the added slots.
+      (defclass ccm-e () ((a :allocation :class :initform :shared) (d :initarg :d) (e :initarg :e :initform :e)))
+      (defmethod update-instance-for-different-class ((from ccm-b) (to ccm-e) &rest initargs)
+        (note (eq from to) (slots from) (slots to) initargs)
+        (setf (slot-value to 'd) (list (slot-value from 'a)))
+        :ignored)
+      (defmethod update-instance-for-different-class :after ((from ccm-e) (to ccm-b) &rest initargs)
+        (note (slots from) (slots to) initargs))
+      (let ((o (make-instance 'ccm-b :a 1)))
+        (print (list (eq o (change-class o 'ccm-e :e 6)) (slots o) (taken)))
+        (print (list (eq o (change-class o (find-class 'ccm-b) :a 2)) (slots o) (taken)))
+        (print (list (slots (change-class o 'ccm-a)) (taken))))
+      (print (slots (update-instance-for-different-class (make-instance 'ccm-a :a 4)
+                                                         (allocate-instance (find-class 'ccm-e))
+                                                         :d 8)))
+    stdout: |
+      (T (CCM-B 1 - 5 -) ((:BEFORE CCM-A CCM-B (:D 5))))
+      (T (CCM-A 1 7 - -) ((:AFTER CCM-A 7)))
+      (T (CCM-B 1 - :D -) ((:BEFORE CCM-A CCM-B NIL)))
+      (T (CCM-B 3 - :D -) ((:BEFORE CCM-C CCM-B (:A 3))))
+      (:KEPT (CCM-D :UNBOUND - - -) ((:AROUND T)))
+      (:VALUE (CCM-B 99 - :D -) ((:AROUND T) (:AROUND NIL) (:PRIMARY CCM-D T (:A 2)) (:CHANGED CCM-B)))
+      (:ERROR :ERROR NIL)
+      (T (CCM-E :SHARED - (1) :UNBOUND) ((NIL (CCM-B 1 - :D -) (CCM-E :SHARED - :D :UNBOUND) (:E 6))))
+      (T (CCM-B 2 - (1) -) (((CCM-E :SHARED - (1) :UNBOUND) (CCM-B 2 - (1) -) (:A 2))))
+      ((CCM-A 2 :B - -) ((:AFTER CCM-A 1)))
+      (CCM-E :SHARED - 8 :E)
   # A funcallable class adds an arm to every dispatcher of its program, so it runs
   # alone, not in the corpus.
   - name: funcallable-instances-call-their-installed-function
@@ -46057,10 +46249,27 @@ standalone:
         (print (list (length (compute-applicable-methods (ensure-generic-function 'g) '("a"))) (length (compute-applicable-methods (ensure-generic-function 'g) '(1))) (g "a")))
         (remove-method (ensure-generic-function 'g) m)
         (print (list (length (compute-applicable-methods (ensure-generic-function 'g) '("a"))) (length (compute-applicable-methods (ensure-generic-function 'g) '(1))) (g "a"))))
+      ;; Until its form runs, a method below the top level is no part of a call, and the
+      ;; class its specializers name does not exist.
+      (defgeneric h (x c) (:method (x c) (list :default x)))
+      (defclass early () ())
+      (defclass early-too () ())
+      (print (list (h 1 (find-class 'early)) (type-of (change-class (make-instance 'early) (find-class 'early-too)))))
+      (handler-case
+          (progn (defclass late () ())
+                 (defmethod h :around ((x late) (c (eql (find-class 'late)))) (list :late (car (call-next-method))))
+                 (defmethod change-class :after ((x late) (c (eql (find-class 'late))) &rest initargs)
+                   (print (list :changed initargs))))
+        (error (e) (print e)))
+      (print (list (h 1 (find-class 'late)) (h (make-instance 'late) (find-class 'late))
+                   (type-of (change-class (make-instance 'late) (find-class 'late)))))
     stdout: |
       2
       (2 2 :STR)
       (1 2 :T)
+      ((:DEFAULT 1) EARLY-TOO)
+      (:CHANGED NIL)
+      ((:DEFAULT 1) (:LATE :DEFAULT) LATE)
   - name: generic-function-protocol
     source: |
       ;; Generic function and method metaobjects (AMOP 5.3-5.4): ensure-generic-function,

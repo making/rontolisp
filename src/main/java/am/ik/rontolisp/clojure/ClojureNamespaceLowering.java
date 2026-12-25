@@ -891,6 +891,86 @@ final class ClojureNamespaceLowering {
 	}
 
 	/**
+	 * What the parts of a mapping verb's answer over a namespace are made of, in the
+	 * order they merge -- a later part's entry over an earlier one's, as a later pair of
+	 * one construction ({@link #mappingsOfNamed}): a string for a part that every
+	 * namespace answering the same string holds alike, and null for the namespace's own,
+	 * which only {@link #mappingsState} tells. {@code ns-map} is three parts -- the
+	 * interns and refers, the referred core vars under the namespace's
+	 * {@code refer-clojure} filter (several hundred, the same for nearly every
+	 * namespace), the imports -- and any other verb one. The macro-time image builds a
+	 * shared part once ({@code build-ns-map} of tools.analyzer.jvm asks for every
+	 * namespace's mapping).
+	 * @param ctx the hub
+	 * @param name the mapping verb
+	 * @param target the namespace's name
+	 * @return each part's state, or null for a part that is the namespace's own
+	 */
+	static List<@Nullable String> mappingParts(ClojureLowering ctx, String name, String target) {
+		List<@Nullable String> parts = new ArrayList<>();
+		parts.add(null);
+		if (!name.equals("ns-map") || !ctx.knowsNamespace(target) && !isKnownNamespace(target)
+				&& !target.equals(ClojureCoreNames.NAMESPACE)) {
+			return parts;
+		}
+		ClojureNsState ns = ctx.namespaces.get(target);
+		StringBuilder core = new StringBuilder("core").append(ctx.rootSetters ? 's' : '-')
+			.append(ctx.threadBinders ? 'b' : '-');
+		StringBuilder imports = new StringBuilder("imports");
+		if (ns != null) {
+			for (Map.Entry<String, String> rename : new java.util.TreeMap<>(ns.coreRenames).entrySet()) {
+				core.append('\0').append(rename.getKey()).append('=').append(rename.getValue());
+			}
+			core.append('\1');
+			if (ns.referClojureOnly != null) {
+				core.append('o').append(String.join("\0", new java.util.TreeSet<>(ns.referClojureOnly)));
+			}
+			core.append('\1').append(String.join("\0", new java.util.TreeSet<>(ns.referClojureExclude)));
+			for (Map.Entry<String, String> imported : new java.util.TreeMap<>(ns.classNames).entrySet()) {
+				imports.append('\0').append(imported.getKey()).append('=').append(imported.getValue());
+			}
+		}
+		parts.add(core.toString());
+		parts.add(imports.toString());
+		return parts;
+	}
+
+	/**
+	 * One part of a mapping verb's answer over the namespace of a name
+	 * ({@link #mappingParts}), for the macro-time image alone: its entries as one map,
+	 * the oracle's {@code No namespace: n found} for a namespace that does not exist.
+	 * @param ctx the hub
+	 * @param name the mapping verb
+	 * @param target the namespace's name
+	 * @param part the part's index among {@link #mappingParts}
+	 * @return the lowered map
+	 */
+	static LispVal mappingPartOfNamed(ClojureLowering ctx, String name, String target, int part) {
+		if (!name.equals("ns-map") || !ctx.knowsNamespace(target) && !isKnownNamespace(target)
+				&& !target.equals(ClojureCoreNames.NAMESPACE)) {
+			return mappingsOfNamed(ctx, name, target, false);
+		}
+		loadMapped(ctx, target);
+		String outer = ctx.currentNs;
+		ctx.currentNs = target;
+		try {
+			List<LispVal> pairs = new ArrayList<>();
+			switch (part) {
+				case 0 -> {
+					internPairs(ctx, target, false, pairs);
+					referPairs(ctx, target, pairs);
+				}
+				case 1 -> corePairs(ctx, target, pairs);
+				default -> importPairs(ctx, target, pairs);
+			}
+			return ClojureCollectionLowering.mapBuild(pairs);
+		}
+		finally {
+			ctx.currentNs = outer;
+		}
+	}
+
+	/**
 	 * Loads a startup namespace a mapping verb names where it is first reached, like a
 	 * qualified name reaching one: its definitions are the program's, so a mapping the
 	 * macro-time image asks for loads it before the mapping lowers as a macro body's.

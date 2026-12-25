@@ -17,7 +17,7 @@ and per compilation (`Jvm/WasmLispCompiler.Ctx`).
 - A position-ambiguous `slot-value`/`with-slots` name falls back to the reader generic.
 - `call-next-method` / `next-method-p` are rewritten away (`rewriteNextMethod`, matched by
   package-stripped name, NOT in `CL_SYMBOLS`) before any backend sees them, including
-  `#'call-next-method` under `apply`/`funcall`.
+  `#'call-next-method` and `#'next-method-p` as values.
 - Re-evaluating a `defgeneric` removes its inline `:method`s first (`GenericInfo.inlineMethodKeys`,
   CLHS defgeneric).
 
@@ -431,13 +431,19 @@ primary over an initform that signals.
 - **Only a declared `:initarg` fills** through the generic; the slot-name keyword the constructor
   also takes does not (CL: an invalid initarg).
 - **A class-allocated slot's initarg fills the shared cell**, never the instance's dead mirror.
-- **The slot-names are honored** (`%mop-initform-wanted-p`, the interpreter's `selectsSlot`).
+- **The slot-names are honored** (`%mop-initform-wanted-p`, the interpreter's `selectsSlot`), for an
+  unbound class-allocated slot too (`SlotSpec.sharedCellInitform`). Residual: the constructor does not
+  refill one, so `make-instance` after a `slot-makunbound` of it leaves it unbound (SBCL fills it).
+- **A default initarg is `make-instance`'s alone** (CLHS 7.1.3): `shared-initialize` and
+  `change-class` read `SlotSpec.initform`, always the declared one; the constructor, `make-condition`
+  and the typed signals read `constructionForm`, the default initarg before it. A generic sees the
+  defaults as initargs: appended for literal names (`withDefaultInitargs`), added at run time to the
+  ones a computed name does not supply (`bindDefaultInitargs`).
 - `make-condition` and the signalling operators run no initialization method (SBCL 2.2.9 agrees).
 - **`change-class`** (`ClosRegistry.updatesThroughSharedInitialize`): when a `shared-initialize`
   method applies to the target, added slots are left unbound and `(shared-initialize obj
   added-names initargs...)` runs -- CLHS 7.2's system method inlined
-  (`changeClassViaSharedInitialize`). A method on `update-instance-for-different-class` is never
-  called (census: metatilities' two `:after`s).
+  (`changeClassViaSharedInitialize`).
 - Pinned by ci-spec `an-initialization-method-runs-before-the-fill` (SBCL 2.2.9 agrees) and
   `defclass-metaclass-protocol`'s `#'make-instance` leg.
 
@@ -535,6 +541,25 @@ unrelated classes); added slots get initforms unless an initarg supplies them
 - `expandChangeClass`: **the tag is captured BEFORE the swap** (`%obj-become`); one arm per source
   mapping. A target a `shared-initialize` method applies to calls it instead ("The
   instance-initialization protocol").
+- **Only a standard instance changes its class** (`%change-class-source-tag`,
+  `ClosRegistry.changesInstancesOf`): the untested tag read trapped on wasm for a number and turned a
+  cons (JVM) or a structure into the target. Residual: a class object is still accepted.
+- **A method on `update-instance-for-different-class`** makes it a callable system generic: every
+  `change-class` of the program then copies the instance before the swap, moves the slots both classes
+  have, leaves the added ones unbound and calls it (`changeClassViaUpdateInstance`); the system method
+  runs `shared-initialize` over `%change-class-added-slots`. Without one the expansion is unchanged.
+- **Such a method sends EVERY `change-class` through a dispatcher**, so a flaw of the dispatchers shows
+  on calls that never meet the method. A method below the top level is asked about FIRST
+  (`dynamicArmTests`, `dynamicMethodEntry`, `DispatchBranches.guarded`): a key or an `eql` test before
+  it ran `(find-class 'c)` of a class not defined yet and signalled, 22 ANSI `change-class` rows.
+  ci-spec `compute-applicable-methods-of-a-generic-with-a-run-time-method`.
+- **A method on `change-class`** is one on a built-in name ("A user method on a BUILT-IN name") whose
+  default is `changeClassSystemMethod`: a symbol is found and the generic called again with the class
+  (CLHS's `(t symbol)` method), a class goes to `%change-class-runtime`.
+- SBCL 2.2.9 hands the `update-instance-for-different-class` method a slot both classes have UNBOUND
+  when an initarg of the call names it; CLHS 7.2.1 retains its value, and so do the four backends.
+- Pinned by standalone ci-spec `clos-methods-on-change-class-and-update-instance-for-different-class`
+  (a method reroutes the program's every `change-class`).
 - **Sources mapping alike share one arm** (`ChangeClassSlotOrigin`). The computed path is quadratic
   in user classes in its tag tests (a runtime layout-driven remap would make it linear). On
   `AsdfMetaobjectsE2eTest`'s program (103 classes, cold `wasmtime compile`): an inline initarg scan
@@ -588,14 +613,20 @@ CL generics; the first method (or a mere call) synthesizes the SYSTEM default pr
   forces the metaobject runtime. The interpreter always routes (its `%slot-read` is defined lazily,
   before a later `defmethod` could be seen).
 - `missingSlotAccess` with `SLOT-MISSING` registered, else `missingSlotStub`.
-- **A slot SOME other class declares**: with `SLOT-MISSING` registered, a literal-name read or write
-  whose one baked index serves every declaring layout is guarded by `(%obj-is o <declaring tags>)`
-  (`slotMissingGuardTags`), the miss going to `missingSlotAccess`. Without the generic the index is
+- **Every operation asks it**, by a literal or a computed name, wherever the declaring classes hold the
+  slot: `slot-boundp` answers the method's value as a boolean, `slot-makunbound` asks under its own
+  name before its store would ask as a `setf`. A run-time dispatcher asks `%slot-exists-p-runtime`
+  first (`askingSlotMissing`), a stored unbound marker being a `slot-makunbound`.
+- **A name the types place differently, or one allocates `:class`, asks in the shared dispatcher, never
+  at the access** (`dispatchesOnSlotName`): the inline tag test lists every declaring type. 150 classes:
+  a read 16 -> 3,338 bytes of JVM code, a `slot-makunbound` 21 -> 6,861; ANSI `objects` passed 64 KB in
+  one lambda and did not compile.
+- **A slot SOME other class declares**: with `SLOT-MISSING` registered, a literal-name access is guarded
+  by `(%obj-is o <declaring tags>)` (`slotMissingGuardTags`), the miss going to `missingSlotAccess`. Without the generic the index is
   unguarded and reads or writes another class's position (`(slot-value b 'foo)` of a class lacking
   `foo` answers its slot 0): guarding every program's reads costs every `slot-value` a type test
   and changes every such program's bytes, for a program error. ANSI `slot-missing.1`/`.2`.
-- Residuals: `slot-boundp` of an undeclared slot answers nil without the call; a runtime-name,
-  ambiguously placed or class-allocated access keeps its own error.
+- Residual: not verified together with the slot-access protocol (`%slot-protocol-*`).
 - ci-spec: standalone `clos-slot-unbound-and-slot-missing-methods` (a method reroutes every slot read
   of the program, so it stays out of the shared corpus).
 
@@ -603,8 +634,8 @@ CL generics; the first method (or a mere call) synthesizes the SYSTEM default pr
 - **A subclass may re-declare an inherited slot** (CLHS 7.5.3): STORAGE stays the inherited slot
   (descendants keep the baked index); initform overrides, initargs and readers are the union
   (`shadowSlot`).
-- **`(:default-initargs :arg form)` overrides the matching slot's effective initform**, where BOTH
-  construction paths read it (so `(error 'my-cond)` honors it).
+- **`(:default-initargs :arg form)` stands before the matching slot's initform where an instance is
+  CONSTRUCTED** (`SlotSpec.constructionForm`, so `(error 'my-cond)` honors it), nowhere else.
 - **A slot may name several initargs** (CLHS 7.1.1; leftmost supplied wins, 7.1.4): the constructor
   keeps one `&key` per slot, only a several-initarg slot adds a `&rest` scan; elsewhere
   `acceptsInitarg` / `initargTailScan`.
@@ -773,6 +804,12 @@ four backends, `eq` to each other.
 - **Interpreter**: `ClosRegistry.classMetaobject` / `builtinClassMetaobject`. Seeding is lazy
   (`ensureMopClassesSeeded()`) — **NEVER seed unconditionally**: that joins every runtime dispatch
   table and once pushed the ci-spec corpus over the JVM 64 KB method ceiling.
+- **A class defined again keeps its class object** (CLHS 4.3.6): the interpreter's `outdateMetaobject`
+  sets it aside and the next `classMetaobject` refills it in place; the compile paths have only the
+  last definition's. Residuals: a redefinition reaches no subclass, where a slot it adds SILENTLY reads
+  the old slot at its place (every backend), and on the compile paths a slot the LAST definition drops
+  has no storage for the earlier ones either (an index error on the JVM, a trap on wasm). ci-spec
+  `defclass-answers-the-class-object`.
 - **Compile paths**: gated on the program referencing `find-class` OR `class-of`, the chunked
   `%class-meta-table%` plus `%find-class`. The public `find-class` defun is injected only when the
   program references it without defining it.
@@ -1223,8 +1260,7 @@ offending form (`JvmLispCompiler` chunk-loop wrapper).
   where the dispatcher is generated.
 - Still OUT of the MOP (classes are compile-time-static; `--optimize` DCE and the dispatch tables
   depend on it): runtime class construction beyond `make-instance` of a metaclass ("Classes made at
-  run time": `ensure-class` from computed data, a run-time class with slots), a method on
-  `update-instance-for-different-class` (`change-class` inlines its system method). IN: a literal
+  run time": `ensure-class` from computed data, a run-time class with slots). IN: a literal
   `defclass` below the top level, methods made at run time ("The generic-function protocol"), class
   REdefinition of a statically-known name; redefinition from computed data is out.
 - **Known static-model seam**: on the compile paths `find-class`/`class-of` see the WHOLE program's

@@ -1048,6 +1048,14 @@ class LoadInlinerTest {
 		List<LispVal> result = LoadInliner.inline(LispReader.readAllFromString(source), loaderOf(Map.of()));
 		assertThat(result.stream().map(LispVal::print).findFirst().orElseThrow())
 			.startsWith("(WITH-INPUT-FROM-STRING (IN \"hello world\n\")");
+		// A string stream has no file: a body that asks the stream for its own keeps the
+		// with-open-file.
+		for (String query : List.of("(file-length in)", "(cl:file-length in)", "(truename in)",
+				"(let ((n (file-length in))) (read-line in nil n))")) {
+			String asked = "(with-open-file (in \"" + dataFile.toAbsolutePath() + "\") " + query + ")";
+			assertThat(LoadInliner.inline(LispReader.readAllFromString(asked), loaderOf(Map.of()))).singleElement()
+				.satisfies(form -> assertThat(form.print()).startsWith("(WITH-OPEN-FILE (IN "));
+		}
 	}
 
 	@Test

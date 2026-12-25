@@ -136,6 +136,9 @@ public final class LispHashTable implements LispVal {
 
 	private final RontoHashTable table;
 
+	// How many times an entry was stored, removed or the table cleared: see writes().
+	private int writes;
+
 	// The hash the test agrees with: an eql/eq table's aggregates hash by identity, so a
 	// key mutated after insertion keeps its chain, and so does a host object, by the
 	// identity of the object it wraps (its own hashCode moves when it is mutated, and the
@@ -262,6 +265,7 @@ public final class LispHashTable implements LispVal {
 	public LispVal put(LispVal key, LispVal value) {
 		LispVal placed = placed(key);
 		int hash = placementHash(placed, this.testCode);
+		this.writes++;
 		// A key its fold changed keeps itself in a third slot: what maphash hands back.
 		RontoHashTable.Entry chain = RontoHashTable.putOrChain(this.table, hash, placed, value, key);
 		if (chain == RontoHashTable.END) {
@@ -290,6 +294,7 @@ public final class LispHashTable implements LispVal {
 		if (entry == null) {
 			return false;
 		}
+		this.writes++;
 		RontoHashTable.remove(this.table, entry);
 		return true;
 	}
@@ -298,7 +303,19 @@ public final class LispHashTable implements LispVal {
 	 * Removes all entries.
 	 */
 	public void clear() {
+		this.writes++;
 		RontoHashTable.clear(this.table);
+	}
+
+	/**
+	 * How many times this table was written -- an entry stored, one removed, the table
+	 * cleared: an answer worked out from its entries holds for as long as this reads the
+	 * same (the macro-time image keeps what a multimethod's method table answered per
+	 * dispatch value, {@code eval/ClojureMacroTime}). A copy counts from zero.
+	 * @return the count of writes
+	 */
+	public int writes() {
+		return this.writes;
 	}
 
 	/**

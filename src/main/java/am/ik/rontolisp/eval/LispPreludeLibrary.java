@@ -1744,6 +1744,8 @@ public final class LispPreludeLibrary {
 				            (terpri %bs-x))
 				          t)
 				        nil)))
+				(defmethod rontolisp:stream-listen ((%bs-s %broadcast-stream))
+				  nil)
 				(defmethod rontolisp:stream-clear-input ((%bs-s %broadcast-stream))
 				  nil)
 				(defmethod rontolisp::%gray-element-type ((%bs-s %broadcast-stream))
@@ -1788,6 +1790,8 @@ public final class LispPreludeLibrary {
 				(defmethod rontolisp:stream-write-byte ((%tw %two-way-stream) %tw-b)
 				  (write-byte %tw-b (%two-way-output %tw))
 				  %tw-b)
+				(defmethod rontolisp:stream-listen ((%tw %two-way-stream))
+				  (if (%obj-ref %tw -1) t (listen (%two-way-input %tw))))
 				(defmethod rontolisp:stream-clear-input ((%tw %two-way-stream))
 				  (clear-input (%two-way-input %tw)))
 				(defmethod rontolisp::%gray-element-type ((%tw %two-way-stream))
@@ -1852,6 +1856,8 @@ public final class LispPreludeLibrary {
 				(defmethod rontolisp:stream-write-byte ((%es %echo-stream) %es-b)
 				  (write-byte %es-b (%echo-output %es))
 				  %es-b)
+				(defmethod rontolisp:stream-listen ((%es %echo-stream))
+				  (if (%obj-ref %es -1) t (listen (%echo-input %es))))
 				(defmethod rontolisp:stream-clear-input ((%es %echo-stream))
 				  (clear-input (%echo-input %es)))
 				(defmethod rontolisp::%gray-element-type ((%es %echo-stream))
@@ -1877,8 +1883,9 @@ public final class LispPreludeLibrary {
 				(defun echo-stream-output-stream (%es2o-s)
 				  (%echo-output %es2o-s))
 				""");
-		// make-concatenated-stream: a character input stream whose read walks the
-		// component list, dropping each at its end of file. Like make-two-way-stream and
+		// make-concatenated-stream: a character input stream over the first component not
+		// at its end; a read or a listen that finds one there drops it, so
+		// concatenated-stream-streams answers those left. Like make-two-way-stream and
 		// make-echo-stream, the constructor refuses a component of the wrong DIRECTION
 		// with a type-error -- which the direction predicates can tell only since they
 		// answer the real direction (.kb/read-load-streams.md, "String streams").
@@ -1886,33 +1893,33 @@ public final class LispPreludeLibrary {
 				(defclass %concatenated-stream (rontolisp:fundamental-character-input-stream)
 				  ((streams :initarg :streams :reader %concatenated-stream-streams)))
 				(defmethod rontolisp:stream-read-char ((%cs %concatenated-stream))
-				  (let ((%cs-st (%concatenated-stream-streams %cs)) (%cs-r :eof) (%cs-done nil))
-				    (do ()
-				        (%cs-done %cs-r)
-				      (cond ((null %cs-st)
-				             (setq %cs-r :eof)
-				             (setq %cs-done t))
-				            (t
-				             (let ((%cs-c (read-char (car %cs-st) nil :eof)))
-				               (if (eq %cs-c :eof)
-				                   (setq %cs-st (cdr %cs-st))
-				                   (progn
-				                     (setq %cs-r %cs-c)
-				                     (setq %cs-done t)))))))))
+				  (let ((%cs-st (%concatenated-stream-streams %cs)))
+				    (if (null %cs-st)
+				        :eof
+				        (let ((%cs-x (read-char (car %cs-st) nil :eof)))
+				          (if (eq %cs-x :eof)
+				              (progn
+				                (%obj-set %cs 0 (cdr %cs-st))
+				                (rontolisp:stream-read-char %cs))
+				              %cs-x)))))
 				(defmethod rontolisp:stream-read-byte ((%cs %concatenated-stream))
-				  (let ((%cs-st (%concatenated-stream-streams %cs)) (%cs-r :eof) (%cs-done nil))
-				    (do ()
-				        (%cs-done %cs-r)
-				      (cond ((null %cs-st)
-				             (setq %cs-r :eof)
-				             (setq %cs-done t))
-				            (t
-				             (let ((%cs-b (read-byte (car %cs-st) nil :eof)))
-				               (if (eq %cs-b :eof)
-				                   (setq %cs-st (cdr %cs-st))
-				                   (progn
-				                     (setq %cs-r %cs-b)
-				                     (setq %cs-done t)))))))))
+				  (let ((%cs-st (%concatenated-stream-streams %cs)))
+				    (if (null %cs-st)
+				        :eof
+				        (let ((%cs-x (read-byte (car %cs-st) nil :eof)))
+				          (if (eq %cs-x :eof)
+				              (progn
+				                (%obj-set %cs 0 (cdr %cs-st))
+				                (rontolisp:stream-read-byte %cs))
+				              %cs-x)))))
+				(defmethod rontolisp:stream-listen ((%cs %concatenated-stream))
+				  (let ((%cs-st (%concatenated-stream-streams %cs)))
+				    (cond ((%obj-ref %cs -1) t)
+				          ((null %cs-st) nil)
+				          ((listen (car %cs-st)) t)
+				          ((eq (read-char-no-hang (car %cs-st) nil :eof) :eof)
+				           (%obj-set %cs 0 (cdr %cs-st))
+				           (rontolisp:stream-listen %cs)))))
 				(defmethod rontolisp:stream-clear-input ((%cs %concatenated-stream))
 				  (let ((%cs-st (%concatenated-stream-streams %cs)))
 				    (if %cs-st (clear-input (car %cs-st)) nil)))
