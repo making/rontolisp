@@ -680,6 +680,9 @@ final class JavaIntrinsics {
 	/** Whether the program sets a default zone. */
 	private static final String ZONE_CHOSEN = "rontolisp.internal.Dates.chosen()";
 
+	/** Whether the default zone, where the program sets none, is the host's to name. */
+	private static final String ZONE_HOSTED = "rontolisp.internal.Dates.hosted()";
+
 	/** The member making every locale but the five. */
 	private static final String LOCALE_MADE = "java.util.Locale.made";
 
@@ -950,6 +953,7 @@ final class JavaIntrinsics {
 			case FOREIGN -> lowering.foreignTemporals();
 			case WANTED, ZONE_WANTED, LOCALE_WANTED -> lowering.wantedField();
 			case LOCALES_FOREIGN -> foreignLocales(lowering);
+			case ZONE_HOSTED -> lowering.hostNamesZone();
 			case TO_HOST -> lowering.hostLogs();
 			case MESSAGE_TYPED -> lowering.messageTyped();
 			case ADJUSTERS -> lowering.makesOwn(ADJUSTER);
@@ -3802,6 +3806,13 @@ final class JavaIntrinsics {
 		natives.put(LOCALE + ".setDefault(" + LOCALE + ".Category," + LOCALE + ")", JavaIntrinsics::setDefault);
 		natives.put(ZONE_CHOSEN,
 				(lowering, call) -> lowering.reaches(TIME_ZONE + ".setDefault") ? JavaForms.T : JavaForms.NIL);
+		natives.put(ZONE_HOSTED, (lowering, call) -> lowering.hostNamesZone() ? JavaForms.T : JavaForms.NIL);
+		// what is read at an offset alone is read at UTC's where the default zone is GMT
+		natives.put("java.time.Clock.now0()",
+				(lowering, call) -> lowering.library("java.time.Clock",
+						lowering.hostNamesZone() || lowering.reaches(TIME_ZONE + ".setDefault") ? "systemDefaultZone"
+								: "systemUTC",
+						List.of()));
 		natives.put("rontolisp.internal.Dates.zone()", library(TIME_ZONE, "chosen"));
 		natives.put(TIME_ZONE + ".zone0(String)", library(ZONE_ID, "ofId"));
 		natives.put(ZONE_ID + ".short0()", (lowering, call) -> JavaForms.string(JavaZones.shipped().shortIdsText()));

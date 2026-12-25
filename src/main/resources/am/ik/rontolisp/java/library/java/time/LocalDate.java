@@ -49,7 +49,7 @@ public final class LocalDate implements Temporal, TemporalAdjuster, ChronoLocalD
     }
 
     public static LocalDate now() {
-        return now(Clock.systemDefaultZone());
+        return now(Clock.now0());
     }
 
     public static LocalDate now(ZoneId zone) {

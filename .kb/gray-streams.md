@@ -389,6 +389,14 @@ another entry's defclass. The METHODS call the BUILT-INS, so a handle component 
 compile-path rewrite (which runs AFTER this splice) makes a Gray component dispatch. Selection keys
 on ANY of the cluster's surface names, so a program that only receives the stream still splices the
 whole entry.
+- **A concatenated stream's slot 0 is what it still has to read**: each reader drops the part whose end
+  it finds (`concatenated-stream-streams` shows it, CLHS), so a finished part is asked once. `listen`
+  drops on `read-char-no-hang`'s `:eof`, never on `(listen part)` = nil alone: a socket or a terminal
+  with nothing pending is no end.
+- **`listen` asks the pushback cell first**: `unread-char` parks on the composite itself, not on the
+  part. SBCL hands the character to the part, so an `unread-char` after a `listen` that dropped the
+  part is lost there.
+- A closed composite answers as an open one ("Limits" in [error-handling.md](error-handling.md)).
 
 ## The text pull stream is a Gray stream too
 `rontolisp::%make-text-pull-stream (pull release)`: a `fundamental-character-input-stream` asking

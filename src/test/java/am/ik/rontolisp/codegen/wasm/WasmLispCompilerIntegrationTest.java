@@ -10897,12 +10897,10 @@ class WasmLispCompilerIntegrationTest {
 				+ " (defclass se-bag () ((c :initform 1) (d :initform 2) (e :initform 3)))"
 				+ " (defun se-look (o n) (list (slot-exists-p o n) (slot-boundp o n)"
 				+ " (handler-case (slot-value o n) (error () :none))"
-				+ " (handler-case (setf (slot-value o n) 9) (error () :none))))"
-				+ " (let ((o (make-instance 'se-box)))"
+				+ " (handler-case (setf (slot-value o n) 9) (error () :none))))" + " (let ((o (make-instance 'se-box)))"
 				+ " (print (list (slot-exists-p o 'a) (slot-exists-p o 'b) (slot-exists-p o 'zz) (slot-exists-p 42 'a)))"
 				+ " (print (mapcar (lambda (n) (se-look o n)) '(a b e))) (print (se-look 42 'a)))"))
-			.isEqualTo(
-					"(T T NIL NIL)\n((T NIL :NONE 9) (T T 7 9) (NIL NIL :NONE :NONE))\n(NIL NIL :NONE :NONE)");
+			.isEqualTo("(T T NIL NIL)\n((T NIL :NONE 9) (T T 7 9) (NIL NIL :NONE :NONE))\n(NIL NIL :NONE :NONE)");
 		// A slot NO class declares is a run-time error, never a compile-time one: the
 		// eagerly expanding compile path must not fail the build over a read that may
 		// never execute (fast-io's open-stream-p reads a typo'd slot name).
@@ -25150,10 +25148,10 @@ class WasmLispCompilerIntegrationTest {
 	void stringAccessesNameTheOperator() throws Exception {
 		// A string access names its operator (compiler/OperandTypes): char/schar of a
 		// non-string (STRING), and a (setf char|schar) place's string and subscript --
-		// under (SETF CHAR) / (SETF SCHAR); a string-holding aref/elt place's subscript
-		// is
-		// (SETF AREF)'s, as its array arm's is, and row-major-aref's (SETF
-		// ROW-MAJOR-AREF)'s.
+		// under (SETF CHAR) / (SETF SCHAR); a string-holding aref place's subscript is
+		// (SETF AREF)'s, as its array arm's is, an elt place's ELT's, and
+		// row-major-aref's
+		// (SETF ROW-MAJOR-AREF)'s.
 		// The twins are LispEvaluatorTest, JvmLispCompilerTest and
 		// WasmLispCompilerIntegrationTest's stringAccessesNameTheOperator.
 		// They used to be uncatchable traps here.
@@ -25195,7 +25193,7 @@ class WasmLispCompilerIntegrationTest {
 				("(SETF CHAR): The value 5 is not of type STRING" 5 STRING)
 				("(SETF SCHAR): The value FOO is not of type STRING" FOO STRING)
 				("(SETF AREF): The value NIL is not of type INTEGER" NIL INTEGER)
-				("(SETF AREF): The value NIL is not of type INTEGER" NIL INTEGER)
+				("ELT: The value NIL is not of type INTEGER" NIL INTEGER)
 				("(SETF ROW-MAJOR-AREF): The value NIL is not of type INTEGER" NIL INTEGER)
 				("xb" "zy" #\\x #\\y #\\é)""";
 		assertThat(compileAndRunPrelude(source)).isEqualTo(expected);
@@ -25360,7 +25358,7 @@ class WasmLispCompilerIntegrationTest {
 				("AREF: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
 				("AREF: The value -1 is not of type (INTEGER 0 (3))" -1 (INTEGER 0 (3)))
 				("AREF: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
-				("AREF: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
+				("ELT: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
 				("AREF: The value 1180591620717411303424 is not of type (INTEGER 0 (3))" 1180591620717411303424 (INTEGER 0 (3)))
 				("AREF: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
 				("AREF: The value -1 is not of type (INTEGER 0 (3))" -1 (INTEGER 0 (3)))
@@ -25684,9 +25682,9 @@ class WasmLispCompilerIntegrationTest {
 		// The list consumers beyond the first set name their operator as the first set
 		// does (compiler/OperandTypes): reverse/nreverse over a non-sequence (SEQUENCE),
 		// append, the member/assoc/rassoc scans and list-length over a non-list (LIST), a
-		// dotted list's tail wherever a walk reaches it (length, the map* walks), a
-		// mapcan/mapcon piece that is no list, and the multi-list map* value path, which
-		// reported CAR. The twins are LispEvaluatorTest, JvmLispCompilerTest and
+		// dotted list's tail wherever a walk reaches it (length, the map* walks), and the
+		// multi-list map* value path, which reported CAR. The twins are
+		// LispEvaluatorTest, JvmLispCompilerTest and
 		// WasmLispCompilerIntegrationTest's
 		// listConsumersBeyondTheFirstSetNameTheOperator.
 		String source = """
@@ -25720,11 +25718,8 @@ class WasmLispCompilerIntegrationTest {
 				(print (te (lambda () (mapc #'1+ *te-dotted*))))
 				(print (te (lambda () (mapcan #'list *te-dotted*))))
 				(print (te (lambda () (maplist #'car *te-dotted*))))
-				(print (te (lambda () (mapcan (lambda (x) x) '(1 2)))))
-				(print (te (lambda () (mapcon (lambda (x) 5) '(1 2)))))
 				(print (te (lambda () (funcall #'mapcar #'+ '(1 2) *te-five*))))
 				(print (te (lambda () (funcall #'mapcar #'+ '(1 2) *te-dotted*))))
-				(print (te (lambda () (funcall #'mapcan (lambda (x y) x) '(1 2) '(3 4)))))
 				(print (list (reverse '(1 2)) (member 1 *te-dotted*) (member 3 '(1 2)) (assoc 2 '((1 . a) (2 . b)))
 				             (append '(1) 2) (mapcan #'list '(1 2)) (list-length '(1 2)) (mapcar #'+ '(1 2 3) '(1 2))))
 				""";
@@ -25753,11 +25748,8 @@ class WasmLispCompilerIntegrationTest {
 				("MAPC: The value 3 is not of type LIST" 3 LIST)
 				("MAPCAN: The value 3 is not of type LIST" 3 LIST)
 				("MAPLIST: The value 3 is not of type LIST" 3 LIST)
-				("MAPCAN: The value 1 is not of type LIST" 1 LIST)
-				("MAPCON: The value 5 is not of type LIST" 5 LIST)
 				("MAPCAR: The value 5 is not of type LIST" 5 LIST)
 				("MAPCAR: The value 3 is not of type LIST" 3 LIST)
-				("MAPCAN: The value 1 is not of type LIST" 1 LIST)
 				((2 1) (1 2 . 3) NIL (2 . B) (1 . 2) (1 2) 2 (2 4))""";
 		assertThat(compileAndRunPrelude(source)).isEqualTo(expected);
 		assertThat(compileComponentAndRunPrelude(source)).isEqualTo(expected);

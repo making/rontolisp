@@ -408,10 +408,10 @@ Conformance is partial by design. Where behavior departs from the Clojure oracle
   `UnsupportedOperationException`. Nor does a mapping prepare the program's vars for
   `alter-var-root`, `with-redefs-fn`, `with-bindings*` or `bound-fn*`: one of them reached
   only through a mapping, in a program spelling it nowhere else, finds no var prepared --
-  `alter-var-root` throws the `UnsupportedOperationException` of a var with no root to
-  replace, `with-bindings*` of a `^:dynamic` var an `IllegalStateException`,
-  `with-redefs-fn` rebinds only what reads the var object, and `bound-fn*` captures the
-  dynamic vars declared above the mapping. A value no literal spells (a function, an atom) stands in
+  `alter-var-root` and `with-redefs-fn` throw the `UnsupportedOperationException` of a var
+  with no root to replace, `with-bindings*` of a `^:dynamic` var an
+  `IllegalStateException`, and `bound-fn*` captures the dynamic vars declared above the
+  mapping. A value no literal spells (a function, an atom) stands in
   an `eval`'d form as itself, where the oracle embeds a function but refuses an
   atom (`Can't embed object in code`); a form that does not lower throws a
   `Compiler$CompilerException` with the lowering's words. In a macro body `eval` and
@@ -926,9 +926,9 @@ Conformance is partial by design. Where behavior departs from the Clojure oracle
 - The root `with-redefs` and `alter-var-root` replace is the var's value cell, so inside
   a `binding` of a `^:dynamic` var they change that binding (the oracle changes the root
   and the binding stays). A `clojure.core` var is refused by name, and so is a
-  multimethod, record constructor or test that `alter-var-root` reaches; in the REPL, so
-  is a `defn` an earlier input defined without `^:redef` and a protocol method an earlier
-  input defined. A protocol method's replaced root reaches every call, where the oracle's
+  multimethod, record constructor or test that `alter-var-root` or `with-redefs-fn`
+  reaches; in the REPL, so is a `defn` an earlier input defined without `^:redef` and a
+  protocol method an earlier input defined. A protocol method's replaced root reaches every call, where the oracle's
   call site with a target implementing the protocol in its body calls the type's method
   directly (schema's `s/defprotocol` adds `:inline` to defeat that).
 - A fn has no protocol method cache: `(.__methodImplCache f)` is `nil` and a `set!` of

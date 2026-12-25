@@ -1946,6 +1946,9 @@ final class JvmExprCompiler {
 			case LispNames.CONS -> JvmConsCompiler.compile(cons, ctx, className);
 			case LispNames.NTHCDR -> JvmNthcdrCompiler.compile(cons, ctx, className);
 			case LispNames.ELT_CELL -> JvmEltCellCompiler.compile(cons, ctx, className);
+			case LispNames.ELT_INDEX -> JvmEltCellCompiler.compileIndex(cons, ctx, className);
+			case LispNames.ELT_READ ->
+				JvmExprCompiler.compileExpr(LispMacroExpander.expandEltRead(cons, ctx.usesArrays), ctx, className);
 			case LispNames.RPLACA -> JvmRplacaCompiler.compile(cons, ctx, className);
 			case LispNames.RPLACD -> JvmRplacdCompiler.compile(cons, ctx, className);
 			case LispNames.SETF -> {
@@ -2645,8 +2648,9 @@ final class JvmExprCompiler {
 			case LispNames.CHECK_STREAM_INTERNAL -> JvmCharCompiler.compileCheckStream(cons, ctx, className);
 			case LispNames.CHECK_BOUNDS_INTERNAL -> JvmSubseqCompiler.compileCheckBounds(cons, ctx, className);
 			case LispNames.CHECK_CHARACTER_INTERNAL -> JvmCharCompiler.compileCheckCharacter(cons, ctx, className);
-			case LispNames.ELT ->
-				JvmExprCompiler.compileExpr(LispMacroExpander.expandElt(cons, ctx.usesArrays), ctx, className);
+			case LispNames.ELT -> JvmExprCompiler.compileExpr(
+					LispMacroExpander.expandElt(cons, ctx.usesArrays, ctx.functions.containsKey(LispNames.ELT_RUNTIME)),
+					ctx, className);
 			case LispNames.RASSOC -> JvmExprCompiler.compileExpr(LispMacroExpander.expandRassoc(cons), ctx, className);
 			case LispNames.PAIRLIS ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandPairlis(cons), ctx, className);

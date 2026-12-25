@@ -614,15 +614,21 @@ class JavaZoneRulesTest {
 				    }
 				}
 				""";
-		for (String none : List.of("ZoneId.of(\"UTC\")")) {
-			assertThat(lower(program.formatted(none)))
+		// The default zone is the host's, which names it where the program runs, so a
+		// program asking for it holds every region -- but in a module with no WASI,
+		// whose host can name none: GMT there, and none is held for it.
+		for (String none : List.of("ZoneId.of(\"UTC\")", "java.util.TimeZone.getDefault()",
+				"java.util.Calendar.getInstance()", "ZoneId.systemDefault()")) {
+			assertThat(lower(program.formatted(none), true)).as(none)
 				.noneMatch(form -> form.contains("java.time.Tz") || form.contains("java.time.zone.ZoneChanges"));
 		}
+		assertThat(lower(program.formatted("java.util.Calendar.getInstance()"), false))
+			.anyMatch(form -> form.contains("Paris!"));
 		for (String tokyo : List.of("ZoneId.of(\"Asia/Tokyo\")", "zone(\"Asia/Tokyo\")",
 				"ZoneId.of(\"JST\", ZoneId.SHORT_IDS)",
 				"java.time.zone.ZoneRulesProvider.getRules(\"Asia/Tokyo\", false)",
 				"ZonedDateTime.parse(\"2026-07-01T10:15+09:00[Asia/Tokyo]\")")) {
-			assertThat(lower(program.formatted(tokyo))).as(tokyo)
+			assertThat(lower(program.formatted(tokyo), true)).as(tokyo)
 				.anyMatch(form -> form.contains("\" Asia/Tokyo!"))
 				.anyMatch(form -> form.contains("|java.time.zone.ZoneChanges.find(String)|"))
 				.noneMatch(form -> form.contains("Paris!"));
@@ -632,7 +638,7 @@ class JavaZoneRulesTest {
 		// every region's tables stay text in the program.
 		for (String every : List.of("ZoneId.of(args[1])", "zone(args[1])", "ZoneId.of(\"JST\", java.util.Map.of())",
 				"ZonedDateTime.parse(args[1])", "lib.Reader.read(args[0])")) {
-			assertThat(lower(program.formatted(every))).as(every)
+			assertThat(lower(program.formatted(every), true)).as(every)
 				.noneMatch(form -> form.contains("ZoneText"))
 				.anyMatch(form -> form.contains("Paris!"));
 		}
@@ -668,7 +674,8 @@ class JavaZoneRulesTest {
 			.map(LispVal::print)).anyMatch(form -> form.contains("|java.time.TzRegion.offsetAt(long)|"));
 	}
 
-	private static List<String> lower(String source) {
+	/** The program lowered for a module, one with no WASI or one a host runs. */
+	private static List<String> lower(String source, boolean reactor) {
 		JavaFiles files = new JavaFiles() {
 			@Override
 			public JavaFiles.@Nullable Source find(String from, String path) {
@@ -689,7 +696,7 @@ class JavaZoneRulesTest {
 		};
 		return Java
 			.read(source, "Z.java", files, null, false,
-					new am.ik.rontolisp.eval.JavaHostBoundary(null, true, false, true, false, null))
+					new am.ik.rontolisp.eval.JavaHostBoundary(null, true, false, reactor, false, null))
 			.stream()
 			.map(LispVal::print)
 			.toList();

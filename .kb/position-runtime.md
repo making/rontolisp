@@ -53,6 +53,20 @@ helpers.** The answers are the in-line expansion's on all four backends.
   110.6 M -> 117.0 M (+6%, the call); `parse-integer` 328.1 M -> 329.4 M. JVM wall time within
   run-to-run noise (20 M iterations, three rounds alternated).
 
+## `elt` (2026-12-25)
+- **On the wasm size levels an `elt` site is a call of `%elt-runtime`** (`LispMacroExpander.eltRuntimeWrapper`, body
+  `%elt-read`: `(if (listp seq) (car (%elt-cell seq idx)) (aref seq (%elt-index seq idx)))`), injected whenever dead code is
+  eliminated and shaken when no site is left. A speed level writes the dispatch in line; so does the JVM, whose
+  `_eltCell` / `_eltIndex` are methods already. A string's element is read by `aref`, not a `char` arm of its own.
+- **A declared simple array is an `aref` at the site** (`WasmArrayCompiler.declaresSimpleArray`): it has no fill
+  pointer, and through the helper a `(simple-array (unsigned-byte 8) (*))` loop went from 57 to 277 ms.
+- Sizes, with the index check included, raw / `gzip -9`: hello-clack 490,697 / 220,713 -> 488,398 / 219,990,
+  hello-servlet 192,616 / 95,532 -> 192,316 / 95,412, hello-mvcfn 224,820 / 113,725 -> 224,534 / 113,534, httpbin
+  112,991 / 53,091 -> 112,980 / 53,084; `(setf elt)`'s check added nothing to any. A one-line program over a
+  list alone, `--optimize=size` and no handler, grows by 69 B (825 -> 894: the array arm's length walk).
+- 5 M reads, ms, before -> after, wasm: vector 300 -> 235, string 640 -> 166, list 20 -> 25, a store 136 -> 155;
+  the interpreter: vector 3,239 -> 2,255, list 487 -> 355, a store 2,819 -> 4,645 (one more call); the JVM unchanged.
+
 ## Pinning tests
 - `WasmLispCompilerTest.aSequenceOperatorSiteDoesNotCarryItsOwnCopyOfTheSharedConversions`:
   the per-site budgets.

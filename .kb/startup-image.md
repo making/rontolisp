@@ -52,9 +52,9 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   `%file-stat` the fixnum 1, "nothing is there", whatever the compiling machine has (the
   module's bodies: `WasmEmitHelper.buildNilBody`, `WasmIoRuntimeBuilder.buildNothingThereBody`)
   -- Spring Boot's start-up asks 74 times whether a file is there (its configuration's
-  locations) and 17 times for the working directory (2026-12-13); with logback, `java.time`
-  asks `/etc/localtime`'s link for the host's zone, which is UTC in the module (2026-12-14). Opening a file still ends
-  the run. Output goes to two recorders (`Environment.recordProcessError` for handle 2).
+  locations) and 17 times for the working directory (2026-12-13). The host's zone is no
+  question of a `--no-wasi` module (java-frontend.md, "The default zone of a module with no
+  WASI"). Opening a file still ends the run. Output goes to two recorders (`Environment.recordProcessError` for handle 2).
 - **What a program registered for its end runs as in its module**: the entry form of a program
   with a shutdown hook is `%java-thread-ending`, whose end the run time calls unless the program
   serves (java.lisp, one thread), so a server's hooks run neither here nor in its module and
@@ -70,8 +70,11 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   unseen. **Barred unseen it is a size regression nothing else reports**: `(map 'string ..)`
   expanding into an unlisted `%reversed-chars-to-string` had every Spring start-up run by its
   module, hello-mvcfn-spring's Worker 652,670 -> 1,506,426 B (2026-12-24); the program's forms do
-  not name it, the run expands a macro where it meets one. So `StartupImageTest` fails at an
-  internal one (`%..`) in neither `SAME` nor its `startup-barred-builtins.txt`.
+  not name it, the run expands a macro where it meets one. A name a printing form was rewritten
+  from does it too: once the interpreter decided in the function how a value prints,
+  `write-to-string` (`Integer.toHexString`) was called itself, 623,420 -> 1,431,849 B
+  (2026-12-25). So `StartupImageTest` fails at an internal one (`%..`), or one `java.lisp` names,
+  in neither `SAME` nor its `startup-barred-builtins.txt`.
   The run ends too at a function an import directive names (`Run.hosted`, the names
   `ReadBeforeStore.hostFunctions` reads: `hello-config`'s `Config$Wit.get%raw`) and at an
   undefined function. Ended, a run is a `Barrier` (an `Error`) and a sticky `Run.barrier`, so a
@@ -3344,11 +3347,22 @@ module (size rule, 2,411,019 / 873,362 B; 1,284,416 B in 11,499 functions): 64,4
   `format(String,Object[])` from `jakarta.servlet`'s `HttpServlet.service`,
   `Cookie.createErrorMessage`, `NoBodyOutputStream.write`, `ServletOutputStream.print` and
   SpEL's `SpelMessage.formatMessage` -> `DecimalFormat`/`ChoiceFormat`.
-- **The tz data is whole although no request names a region**: `zone-rules.txt` (51,178 B) and
-  `zone-names.txt` (174,391 B) are embedded because `everyRegion` is set, and not only by
-  `namesHostZone()` (`TimeZone.getDefault()` in `ServletRequestMethodArgumentResolver`):
-  `ZoneIdEditor.setAsText` / `TimeZoneEditor.setAsText` / `ZoneId.of(String)` with a dynamic
-  argument also call `namesZone(null)`, so removing one trigger never turns it off.
+- **The tz data is whole although no request names a region**, and not for the default zone
+  (none of a `--no-wasi` module's: java-frontend.md, "The default zone of a module with no
+  WASI"). What names a region computed where the program runs and is still reached after the
+  fold (`fold.reached`, 2026-12-25): in hello-mvcfn-spring `HttpHeaders.getFirstZonedDateTime`,
+  whose patterns read a zone's name (`zzz`), under `AbstractServerResponse.writeTo`'s
+  `getLastModified`; in rest-controller also `TimeZoneEditor` / `ZoneIdEditor.setAsText` and
+  `StringToTimeZoneConverter.convert`, through `PropertyEditor` and `Converter`; in Spring Boot's
+  also logback's `DateConverter` and `DateTokenConverter`, log4j's
+  `StatusLogger`, Boot's `TemporalAccessorParser` and Jackson's `JDKFromStringDeserializer` and
+  jsr310 deserializers. Each is a table asked for a type no closed build can say is never
+  asked; hello's alone hangs on a proof that a response's headers never hold `Last-Modified`,
+  which the fold does not name apart (every `HttpHeaders` map is one: `DEPTH`).
+- **What the regions cost the three** (raw / gzip -9 B, 2026-12-25, against a build noting
+  none): 31,428 / 28,092 in hello-mvcfn-spring, 43,391 / 39,343 in rest-controller, 45,098 /
+  40,996 in Spring Boot's. In the packed data the rules are 16.8-17.7 KB, the names written
+  9.3 (hello's fold drops them), the names read 4.6-5.4; the rest is code.
 - RegExp: no single owner: Spring's `RegexPathElement.buildPattern`, `AntPathMatcher`,
   `CaptureVariablePathElement`, `StringUtils.parseLocaleString`, `InternalSpelExpressionParser`
   static init, `LogFormatUtils.<clinit>%run`, `ContentDisposition`/`DataSize`/`UriComponents`

@@ -89,6 +89,14 @@ class JavaReactorTest {
 			        return Integer.parseInt(text.trim());
 			    }
 
+			    public static String zone(boolean tokyo) {
+			        if (tokyo) {
+			            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Asia/Tokyo"));
+			        }
+			        return java.util.TimeZone.getDefault().getID() + " " + java.time.ZoneId.systemDefault() + " "
+			                + new java.util.Date(0);
+			    }
+
 			    static int hidden() {
 			        return 0;
 			    }
@@ -127,11 +135,16 @@ class JavaReactorTest {
 			}
 			""";
 
-	/** The same calls through the glue {@code --emit-js-glue} writes. */
+	/**
+	 * The same calls through the glue {@code --emit-js-glue} writes, then the default
+	 * zone, which no host hands the module: whatever node's is, it is what a JDK answers
+	 * whose host names none, until the program sets one.
+	 */
 	private static final String HOST = """
 			import { readFile } from "node:fs/promises";
 			import { instantiate } from "./calc.js";
 
+			process.env.TZ = "Asia/Tokyo";
 			const calc = instantiate(new WebAssembly.Module(await readFile("calc.wasm")));
 			console.log(String(calc.add(2147483647, 1)));
 			console.log(String(calc.square(3037000500n)));
@@ -145,6 +158,8 @@ class JavaReactorTest {
 			calc.reset();
 			console.log(String(calc.count()));
 			console.log(String(calc.parse(" 42 ")));
+			console.log(calc.zone(false));
+			console.log(calc.zone(true));
 			console.log(Object.keys(calc.exports).filter((name) => /^[a-z]/.test(name)).sort().join(" "));
 			""";
 
@@ -394,7 +409,9 @@ class JavaReactorTest {
 		write("package.json", "{ \"type\": \"module\" }\n");
 		write("host.js", HOST);
 		assertThat(HostBoundaryRuns.node(this.dir, "host.js"))
-			.isEqualTo(expected + "add audit count even greet half memory next parse reset square wide\n");
+			.isEqualTo(expected + "GMT GMT Thu Jan 01 00:00:00 GMT 1970\n"
+					+ "Asia/Tokyo Asia/Tokyo Thu Jan 01 09:00:00 GMT+09:00 1970\n"
+					+ "add audit count even greet half memory next parse reset square wide zone\n");
 		// its logger's records are the host's where the build says so, the console's
 		// method by the level
 		HostBoundaryRuns.cli(calc.toString(), "-o", this.dir.resolve("logged.wasm").toString(), "--no-wasi",

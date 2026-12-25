@@ -31,6 +31,13 @@ BARE `(array (mut i8|i16|i32))` and every emitted type is `sub final`,
   eval arm also carries live instances spliced back through `(quote <value>)` and cannot
   tell the two apart, so the compile side meets it instead.
 
+## `bit` and `sbit` of another rank
+`(bit a s...)` with other than one subscript is `(aref a s...)` where the call is compiled or evaluated
+(`LispMacroExpander.bitOfAnotherRank`: both direct-call compilers, the interpreter, `expandSetf`). One subscript stays the
+call of the prelude's function: an `aref` at every site is 10,143 / 10,319 / 10,841 / 11,711 B for 1 / 2 / 5 / 10
+sites against 10,140 / 10,138 / 10,179 / 10,816. Not taken: `#'bit`, `#'(setf bit)` and the compiled eval's `(bit a 0 1)`,
+which a `&rest` in the prelude's functions would serve at every program's cost.
+
 ## A long literal
 Measured 2026-11-04 on cxml's `(sbit '#*... rune)` name tables: 55,296 elements each, a store per
 element, 497,828 bytes of method on the JVM, past the format's limit, and two bodies of that order

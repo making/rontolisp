@@ -252,6 +252,12 @@ interface JavaEmitter {
 		 */
 		void readsZones(@Nullable String text);
 
+		/**
+		 * Whether the target's host can name its zone where the program runs
+		 * ({@link JavaBoundary#hostNamesZone}).
+		 */
+		boolean hostNamesZone();
+
 		/** Whether the program holds a region of the tz database. */
 		boolean holdsRegions();
 

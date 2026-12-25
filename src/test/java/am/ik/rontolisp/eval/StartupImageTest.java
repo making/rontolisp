@@ -3,13 +3,16 @@ package am.ik.rontolisp.eval;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 import am.ik.rontolisp.LispArray;
 import am.ik.rontolisp.LispCons;
@@ -1772,18 +1775,18 @@ class StartupImageTest {
 		assertThat(StartupImage.sized(StartupImage.Level.ALL)).isFalse();
 		// a start-up registering something for the program's end has another entry form,
 		// and what it registered does not run while the program serves; one asking
-		// whether a file is there, for the working directory, or for the host's zone (a
-		// link of its files, which the zone a program holding a region asks), is answered
-		// what its module answers -- nothing is there, no directory, no link: UTC --
-		// whatever the machine compiling it has (the pom.xml of the directory this test
-		// runs in)
+		// whether a file is there or for the working directory is answered what its
+		// module answers -- nothing is there, no directory --, and its default zone is
+		// GMT, whatever the machine compiling it has (the pom.xml of the directory this
+		// test runs in)
 		CompileFrontendAccess.Program ending = closedReactor(dir, "Ending", HEAP.replace("class Heap", "class Ending")
 			.replace("identity = System.identityHashCode(KEYS[0]);",
 					"Runtime.getRuntime().addShutdownHook(new Thread(() -> System.out.println(\"ended\")));"
 							+ " identity = (new java.io.File(\"pom.xml\").exists() ? 1 : 2)"
 							+ " + (System.getProperty(\"user.dir\") == null ? 10 : 20)"
 							+ " + (java.time.ZoneId.systemDefault().equals(java.time.ZoneId.of(\"Europe/Paris\")) ? 200"
-							+ " : java.time.ZoneId.systemDefault().getId().equals(\"Z\") ? 100 : 300);"));
+							+ " : (java.time.ZoneId.systemDefault() + \" \" + new java.util.Date(0))"
+							+ ".equals(\"GMT Thu Jan 01 00:00:00 GMT 1970\") ? 100 : 300);"));
 		// CONFIG answers the files and the zone as the build's, whatever the machine has
 		StartupImage.Outcome hooked = StartupImage.apply(ending.forms(), ending.features(), StartupImage.Level.CONFIG,
 				null);
@@ -1811,17 +1814,22 @@ class StartupImageTest {
 							+ " (map 'string #'char-upcase \"text\")))"));
 		assertThat(StartupImage.apply(printing, ending.features(), StartupImage.Level.CONFIG, null).declined())
 			.isNull();
-		// an internal built-in, which any macro's expansion may call, is on the run's
-		// list or on this one: barred unseen, it costs each program whose start-up
-		// calls it the image
+		// an internal built-in, which any macro's expansion may call, and one the Java
+		// run time names is on the run's list or on this one: barred unseen, it costs
+		// each program whose start-up calls it the image
+		Set<String> named = new HashSet<>();
+		try (InputStream runtime = StartupImage.class.getResourceAsStream("java.lisp")) {
+			LispReader.readAllFromString(new String(runtime.readAllBytes(), StandardCharsets.UTF_8))
+				.forEach(form -> symbols(form, named));
+		}
 		Environment interpreter = new LispEvaluator(new PrintStream(OutputStream.nullOutputStream()),
 				InputStream.nullInputStream())
 			.globalEnvironment();
 		assertThat(interpreter.functionNames()
 			.stream()
-			.filter(name -> name.startsWith("%") || name.contains(":%"))
+			.filter(name -> name.startsWith("%") || name.contains(":%") || named.contains(name))
 			.filter(name -> interpreter.lookupFunctionOrNull(name) instanceof LispFunction)
-			.filter(name -> !StartupBuiltins.same(name))).as("internal built-ins not in StartupBuiltins.SAME")
+			.filter(name -> !StartupBuiltins.same(name))).as("built-ins not in StartupBuiltins.SAME")
 			.containsExactlyInAnyOrderElementsOf(
 					Files.readAllLines(Path.of("src/test/resources/startup-barred-builtins.txt"))
 						.stream()
@@ -2252,6 +2260,16 @@ class StartupImageTest {
 			}
 		}
 		return tags;
+	}
+
+	/** The names a form holds, at any depth. */
+	private static void symbols(LispVal form, Set<String> names) {
+		for (LispVal at = form; at instanceof LispCons cons; at = cons.cdr()) {
+			if (cons.car() instanceof LispSymbol symbol) {
+				names.add(symbol.name());
+			}
+			symbols(cons.car(), names);
+		}
 	}
 
 	private static boolean isTrap(LispVal form) {

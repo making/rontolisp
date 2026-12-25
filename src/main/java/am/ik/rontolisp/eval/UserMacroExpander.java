@@ -12,6 +12,7 @@ import am.ik.rontolisp.ClosRegistry;
 import am.ik.rontolisp.LambdaLists;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.SourceProvenance;
+import am.ik.rontolisp.SpecialDeclarations;
 import am.ik.rontolisp.compiler.EvalReferences;
 import am.ik.rontolisp.macro.CompiledTemplates;
 import am.ik.rontolisp.macro.LispMacroExpander;
@@ -3064,9 +3065,7 @@ public final class UserMacroExpander {
 				// (value . remaining)) whose elements are plain variables.
 				return form;
 			}
-			if (LispNames.LOCALLY.equals(sym.name())) {
-				macroEval.markNotinlineCalls(cons);
-			}
+			macroEval.markNotinlineCalls(cons);
 			List<LispVal> parts = cons.toList();
 			// A literal form handed to eval or compile that the compiled eval cannot run
 			// is compiled with the program (CompiledAheadForms).
@@ -3216,6 +3215,7 @@ public final class UserMacroExpander {
 								List<LispVal> dp = defCons.toList();
 								List<LispVal> newDef = new ArrayList<>();
 								newDef.add(dp.get(0));
+								macroEval.markNotinlineCalls(defCons);
 								macroEval.symbolMacroScope(symbolMacrosWithoutParameters(scope, dp.get(1)));
 								try {
 									newDef.add(expandLambdaList(dp.get(1), false, macroEval));
@@ -3286,7 +3286,8 @@ public final class UserMacroExpander {
 						LispVal walked = topLevel ? expandTopLevelMembers(cons, bound, 2, macroEval, true)
 								: rebuild(cons, bound, 2, macroEval, bindings);
 						substituted = SourceProvenance.inherit(cons,
-								LispMacroExpander.expandSymbolMacrolet((LispCons) walked));
+								topLevel ? LispMacroExpander.expandTopLevelSymbolMacrolet((LispCons) walked)
+										: LispMacroExpander.expandSymbolMacrolet((LispCons) walked));
 						if (!placesAsWritten) {
 							return substituted;
 						}
@@ -3714,8 +3715,9 @@ public final class UserMacroExpander {
 	// Expands a macrolet: installs each local macro into the macro-time evaluator, walks
 	// the body with them active (so calls to the locals expand), restores the previous
 	// bindings, and returns the expanded body as a (progn ...) so the macrolet wrapper is
-	// dropped. The compilers never see macrolet; the interpreter handles it natively. Its
-	// body at top level is top-level forms (CLHS 3.2.3.1).
+	// dropped, or as what a locally of it becomes when its scope has to hold a
+	// declaration heading it. The compilers never see macrolet; the interpreter handles
+	// it natively. Its body at top level is top-level forms (CLHS 3.2.3.1).
 	private static LispVal expandMacrolet(List<LispVal> parts, LispEvaluator macroEval, boolean topLevel) {
 		return macroEval.withLocalMacros(() -> expandMacroletBody(parts, macroEval, topLevel));
 	}
@@ -3756,6 +3758,10 @@ public final class UserMacroExpander {
 			}
 			if (body.size() == 1) {
 				return parts.size() > 2 ? properList(body) : LispNil.INSTANCE;
+			}
+			if (!topLevel && !SpecialDeclarations.hoisted(body.subList(1, body.size()), false).isEmpty()) {
+				body.set(0, new LispSymbol(LispNames.LOCALLY));
+				return LispMacroExpander.expandLocally((LispCons) properList(body));
 			}
 			if (body.size() == 2) {
 				return body.get(1);

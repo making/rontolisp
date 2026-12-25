@@ -1108,10 +1108,7 @@ public final class LispLexer {
 			// If a symbol character follows the denominator digits (e.g., "1/2x",
 			// "1/2/3"), treat the entire token as a symbol.
 			if (this.pos < this.input.length() && isSymbolChar(this.input.charAt(this.pos))) {
-				while (this.pos < this.input.length() && isSymbolChar(this.input.charAt(this.pos))) {
-					this.pos++;
-				}
-				return numberFallbackSymbol(sign + this.input.substring(start, this.pos));
+				return readSymbol(start - sign.length());
 			}
 			String numerator = stripGrouping(this.input.substring(start, slash));
 			String denominator = stripGrouping(this.input.substring(slash + 1, this.pos));
@@ -1132,10 +1129,7 @@ public final class LispLexer {
 		// canonical one), never a silently split token.
 		if (this.pos < this.input.length() && isSymbolChar(this.input.charAt(this.pos))
 				&& (this.input.charAt(this.pos) != '.' || trailingDot || isFloat)) {
-			while (this.pos < this.input.length() && isSymbolChar(this.input.charAt(this.pos))) {
-				this.pos++;
-			}
-			return numberFallbackSymbol(sign + this.input.substring(start, this.pos));
+			return readSymbol(start - sign.length());
 		}
 		if (isFloat) {
 			String text = this.input.substring(start, this.pos);
@@ -1407,6 +1401,13 @@ public final class LispLexer {
 	}
 
 	private Token.SymbolToken readSymbol() {
+		return readSymbol(this.pos);
+	}
+
+	// `start` is where the token begins: before this.pos when the number scan took the
+	// characters up to there, unescaped all of them, and the token is no number after all
+	// ("1+", "12\34x").
+	private Token.SymbolToken readSymbol(int start) {
 		// CL single escape: a backslash makes the NEXT character part of the symbol
 		// name verbatim, even a terminating one -- real libraries name locals like
 		// \(-pos (parse-number). The backslash itself is dropped from the name.
@@ -1416,12 +1417,10 @@ public final class LispLexer {
 		// The reader upcases unescaped characters like CL's :upcase readtable case
 		// -- escaped ones stay verbatim. There is no fold to a lowercase canonical
 		// spelling: the uppercase name IS canonical (foo and FOO both read as FOO).
-		int start = this.pos;
 		// CLHS 2.4.8.5: an uninterned symbol must not name a package -- the check
 		// below watches for an UNESCAPED colon behind the #: prefix, so #:|a:b|
 		// and #:a\:b stay the symbols they are (their colons are escaped).
-		boolean hashColonPrefix = this.pos + 1 < this.input.length() && this.input.charAt(this.pos) == '#'
-				&& this.input.charAt(this.pos + 1) == ':';
+		boolean hashColonPrefix = this.input.startsWith("#:", start);
 		boolean unescapedColon = false;
 		// CLHS 2.3.5: only an unescaped colon is a package marker. A token with an
 		// escaped one and no other names a member of the current package, colons and all
@@ -1437,9 +1436,15 @@ public final class LispLexer {
 		// place.
 		boolean upcase = this.syntax == null || this.syntax.caseMode() == ReadSyntax.Case.UPCASE;
 		java.util.BitSet escaped = upcase ? null : new java.util.BitSet();
+		for (int i = start; i < this.pos; i++) {
+			char c = this.input.charAt(i);
+			sb.append(upcase ? Character.toUpperCase(c) : c);
+		}
 		while (this.pos < this.input.length()) {
 			char c = this.input.charAt(this.pos);
-			if (c == '\\' && this.pos + 1 < this.input.length()) {
+			// An escape a readtable gave another syntax is what that syntax makes it.
+			boolean standard = this.syntax == null || this.syntax.entry(c) == null;
+			if (standard && c == '\\' && this.pos + 1 < this.input.length()) {
 				if (escaped != null) {
 					escaped.set(sb.length());
 				}
@@ -1448,11 +1453,11 @@ public final class LispLexer {
 				this.pos += 2;
 				continue;
 			}
-			if (c == '\\') {
+			if (standard && c == '\\') {
 				// A single escape with nothing behind it: the token is incomplete.
 				throw eof("Unexpected end of input after \\");
 			}
-			if (c == '|') {
+			if (standard && c == '|') {
 				int escapeStart = this.pos;
 				this.pos++;
 				while (this.pos < this.input.length() && this.input.charAt(this.pos) != '|') {
@@ -1498,22 +1503,6 @@ public final class LispLexer {
 				? java.util.Objects.requireNonNull(this.syntax).convertCase(sb.toString(), escaped) : sb.toString();
 		return new Token.SymbolToken(
 				escapedColon && !packageMarker ? PackageRegistry.currentPackageSpelling(name) : name);
-	}
-
-	// A token that started as a number but fell back to a symbol (e.g. "1+"). These
-	// runs come straight from the raw input with no escape processing, so the whole
-	// token upcases like every other symbol.
-	private Token.SymbolToken numberFallbackSymbol(String raw) {
-		for (int i = 0; i < raw.length(); i++) {
-			if (raw.charAt(i) == '\b' || raw.charAt(i) == 0x7f) {
-				throw err(
-						"Invalid constituent character in token: " + (raw.charAt(i) == '\b' ? "Backspace" : "Rubout"));
-			}
-		}
-		if (this.syntax != null && this.syntax.caseMode() != ReadSyntax.Case.UPCASE) {
-			return new Token.SymbolToken(this.syntax.convertCase(raw, null));
-		}
-		return new Token.SymbolToken(raw.toUpperCase(java.util.Locale.ROOT));
 	}
 
 	private Token.StringToken readString() {

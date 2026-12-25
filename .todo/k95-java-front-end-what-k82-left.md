@@ -119,9 +119,7 @@ checked exception, and a line that differs from a JDK by decision can be in no c
   `characteristics()` is null refuse it where a JDK's hand the null on (the marks are an `int`);
   `joining` refuses a null where it is called and with no message (asked in its supplier: +10 B in
   rest-controller's Worker, a JDK's three messages more); `toUnmodifiableMap` refuses without a
-  JDK's `keyMapper` .. (+160 B there). **`Map.merge` does not refuse a null function or a null
-  value** where the key is absent (a JDK: `NullPointerException`; met through `toMap`, which
-  asks itself now): a test in each `merge` of the library, not measured.
+  JDK's `keyMapper` .. (+160 B there).
 - `unordered()` of a source in no order is a new stream here and the stream itself under a
   JDK; the spliterator of `String.lines()` and `Files.lines` estimates `Long.MAX_VALUE`, a JDK's
   the characters left plus one; `IMMUTABLE` is not reported of `chars()`, `codePoints()` and a

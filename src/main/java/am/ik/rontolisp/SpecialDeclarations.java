@@ -1,5 +1,6 @@
 package am.ik.rontolisp;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -26,6 +27,8 @@ import org.jspecify.annotations.Nullable;
  * symbol {@code p::special}.
  */
 public final class SpecialDeclarations {
+
+	private static final String NOTINLINE_MARK = "notinline ";
 
 	private SpecialDeclarations() {
 	}
@@ -58,6 +61,32 @@ public final class SpecialDeclarations {
 	 * @return the names, in order; empty when there are none
 	 */
 	public static Set<String> leading(LispVal body, boolean functionBody) {
+		return leading(body, functionBody, false);
+	}
+
+	/**
+	 * What the scope the interpreter runs a body in holds of the declarations at its
+	 * head: the names of {@link #leading(LispVal, boolean)} and, under its
+	 * {@link #notinlineMark}, every function declared {@code notinline}.
+	 * @param body the body forms, a cons chain
+	 * @param functionBody whether the body is a function's
+	 * @return the names, in order; empty when there are none
+	 */
+	public static Set<String> inScope(LispVal body, boolean functionBody) {
+		return leading(body, functionBody, true);
+	}
+
+	/**
+	 * The name the scope of a body holds a function declared {@code notinline} under: in
+	 * lower case and with a space, which no variable a program spells is called.
+	 * @param function the function's name
+	 * @return the name in the scope
+	 */
+	public static String notinlineMark(String function) {
+		return NOTINLINE_MARK + function;
+	}
+
+	private static Set<String> leading(LispVal body, boolean functionBody, boolean notinline) {
 		LispVal cell = body;
 		if (functionBody && cell instanceof LispCons only && only.cdr() instanceof LispNil) {
 			LispVal inner = blockBody(only.car());
@@ -69,7 +98,7 @@ public final class SpecialDeclarations {
 		while (cell instanceof LispCons c) {
 			LispVal form = c.car();
 			if (isDeclaration(form)) {
-				names = addSpecials(form, names);
+				names = addDeclared(form, names, notinline);
 			}
 			else if (!(functionBody && form instanceof LispString && c.cdr() instanceof LispCons)) {
 				break;
@@ -86,20 +115,34 @@ public final class SpecialDeclarations {
 	 * @return the names, in order; empty when there are none
 	 */
 	public static Set<String> leading(List<LispVal> body, boolean functionBody) {
+		return leading(body, functionBody, false);
+	}
+
+	/**
+	 * {@link #inScope(LispVal, boolean)} over a body held as a list.
+	 * @param body the body forms
+	 * @param functionBody whether the body is a function's
+	 * @return the names, in order; empty when there are none
+	 */
+	public static Set<String> inScope(List<LispVal> body, boolean functionBody) {
+		return leading(body, functionBody, true);
+	}
+
+	private static Set<String> leading(List<LispVal> body, boolean functionBody, boolean notinline) {
 		if (body.isEmpty()) {
 			return Set.of();
 		}
 		if (functionBody && body.size() == 1) {
 			LispVal inner = blockBody(body.get(0));
 			if (inner != null) {
-				return leading(inner, true);
+				return leading(inner, true, notinline);
 			}
 		}
 		@Nullable Set<String> names = null;
 		for (int i = 0; i < body.size(); i++) {
 			LispVal form = body.get(i);
 			if (isDeclaration(form)) {
-				names = addSpecials(form, names);
+				names = addDeclared(form, names, notinline);
 			}
 			else if (!(functionBody && form instanceof LispString && i + 1 < body.size())) {
 				break;
@@ -109,18 +152,40 @@ public final class SpecialDeclarations {
 	}
 
 	/**
-	 * The special declaration a binding macro puts at the head of the binding form it
-	 * expands into, when the body it was given declares a name special: the expansion
-	 * moves the body away from the binding (into a loop, a {@code tagbody}, a
-	 * {@code block}), where the declaration would no longer be the binding's. Nothing --
-	 * so the expansion is the one it always was -- for a body that declares none.
+	 * The declaration a binding macro puts at the head of the binding form it expands
+	 * into, when the body it was given declares a name special or a function
+	 * {@code notinline}: the expansion moves the body away from the binding (into a loop,
+	 * a {@code tagbody}, a {@code block}), where the declaration would no longer be the
+	 * binding's, nor in the scope the interpreter reads it from. Nothing -- so the
+	 * expansion is the one it always was -- for a body that declares neither.
 	 * @param body the macro's body forms
 	 * @param functionBody whether the body is a function's
-	 * @return {@code (declare (special ...))} as a one-element list, or an empty list
+	 * @return {@code (declare (special ...) (notinline ...))}, without the clause there
+	 * is nothing for, as a one-element list, or an empty list
 	 */
 	public static List<LispVal> hoisted(List<LispVal> body, boolean functionBody) {
-		Set<String> names = leading(body, functionBody);
-		return names.isEmpty() ? List.of() : List.of(declaration(names));
+		Set<String> names = inScope(body, functionBody);
+		if (names.isEmpty()) {
+			return List.of();
+		}
+		List<String> special = new ArrayList<>();
+		List<String> notinline = new ArrayList<>();
+		for (String name : names) {
+			if (name.startsWith(NOTINLINE_MARK)) {
+				notinline.add(name.substring(NOTINLINE_MARK.length()));
+			}
+			else {
+				special.add(name);
+			}
+		}
+		LispVal clauses = LispNil.INSTANCE;
+		if (!notinline.isEmpty()) {
+			clauses = new LispCons(clause(LispNames.NOTINLINE, notinline), clauses);
+		}
+		if (!special.isEmpty()) {
+			clauses = new LispCons(clause(LispNames.SPECIAL, special), clauses);
+		}
+		return List.of(new LispCons(new LispSymbol(LispNames.DECLARE), clauses));
 	}
 
 	/**
@@ -129,13 +194,16 @@ public final class SpecialDeclarations {
 	 * @return the declaration form
 	 */
 	public static LispVal declaration(Collection<String> names) {
-		LispVal specials = LispNil.INSTANCE;
-		List<String> ordered = List.copyOf(names);
-		for (int i = ordered.size() - 1; i >= 0; i--) {
-			specials = new LispCons(new LispSymbol(ordered.get(i)), specials);
-		}
 		return new LispCons(new LispSymbol(LispNames.DECLARE),
-				new LispCons(new LispCons(new LispSymbol(LispNames.SPECIAL), specials), LispNil.INSTANCE));
+				new LispCons(clause(LispNames.SPECIAL, List.copyOf(names)), LispNil.INSTANCE));
+	}
+
+	private static LispVal clause(String identifier, List<String> names) {
+		LispVal symbols = LispNil.INSTANCE;
+		for (int i = names.size() - 1; i >= 0; i--) {
+			symbols = new LispCons(new LispSymbol(names.get(i)), symbols);
+		}
+		return new LispCons(new LispSymbol(identifier), symbols);
 	}
 
 	/** The forms after {@code (block name} / {@code (%fn-block name}, or null. */
@@ -148,17 +216,22 @@ public final class SpecialDeclarations {
 		return null;
 	}
 
-	private static @Nullable Set<String> addSpecials(LispVal declaration, @Nullable Set<String> names) {
+	private static @Nullable Set<String> addDeclared(LispVal declaration, @Nullable Set<String> names,
+			boolean notinline) {
 		for (LispVal spec = ((LispCons) declaration).cdr(); spec instanceof LispCons cell; spec = cell.cdr()) {
-			if (cell.car() instanceof LispCons clause && clause.car() instanceof LispSymbol op
-					&& memberIs(op.name(), LispNames.SPECIAL)) {
-				for (LispVal n = clause.cdr(); n instanceof LispCons nameCell; n = nameCell.cdr()) {
-					if (nameCell.car() instanceof LispSymbol name && !name.isKeyword()) {
-						if (names == null) {
-							names = new LinkedHashSet<>();
-						}
-						names.add(name.name());
+			if (!(cell.car() instanceof LispCons clause) || !(clause.car() instanceof LispSymbol op)) {
+				continue;
+			}
+			boolean special = memberIs(op.name(), LispNames.SPECIAL);
+			if (!special && !(notinline && LispNames.NOTINLINE.equals(op.name()))) {
+				continue;
+			}
+			for (LispVal n = clause.cdr(); n instanceof LispCons nameCell; n = nameCell.cdr()) {
+				if (nameCell.car() instanceof LispSymbol name && !name.isKeyword()) {
+					if (names == null) {
+						names = new LinkedHashSet<>();
 					}
+					names.add(special ? name.name() : notinlineMark(name.name()));
 				}
 			}
 		}

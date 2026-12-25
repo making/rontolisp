@@ -294,3 +294,16 @@ B, before -> after the null texts): `SzContains1` 21,788 / 18,326 the same, `SzC
 `SzIndexOfLit4` 22,722 / 18,576 -> 22,704 / 18,586, `SzReplace1` and `SzReplace4` -6 / -6,
 `SzLastIndexOf1` 0 / -2, the others (`new StringBuilder`, `startsWith`, `String.join`, `new String`,
 none) the same bytes: their texts are of two constants, which the compiler sees are no null.
+
+## The fourth round (2026-12-25, JDK 25.0.5.1)
+
+Programs written here, each line run under a JDK and on the four backends.
+
+| Probe | What it asks | Lines that differ, before -> after |
+|---|---|---|
+| `merge/MapNulls.java` | `merge`, `compute`, `computeIfAbsent`, `computeIfPresent`, `replaceAll`, `forEach`, `putIfAbsent`, `replace`, `remove(key, value)` of 22 maps with a null in a function's or a value's place, for a key held and one not | 23 of 68 -> 2 (a JDK's words of which expression was null) |
+| `merge/Ht.java` | A `Hashtable`'s members given a null value or a null key | 6 of 7 -> 5, those words alone |
+
+wasm (Preview 1), default / `size`, B: `merge/SzMerge.java` (functions written in place) 97,993 / 66,701 before and
+after, `merge/SzMerge2.java` (a function held in a field) 97,346 / 66,633 -> 97,379 / 66,646. hello-mvcfn-spring's
+Worker is the same bytes.
