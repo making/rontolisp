@@ -11789,6 +11789,19 @@ public final class LispNames {
 	public static final String CLASS_DESIGNATOR_INTERNAL = "%CLASS-DESIGNATOR";
 
 	/**
+	 * {@code (%class-designator-runtime x)}: the {@link #CLASS_DESIGNATOR_INTERNAL} the
+	 * sites of a wasm program call, once per program
+	 * ({@code LispMacroExpander.classDesignatorRuntimeWrapper}).
+	 */
+	public static final String CLASS_DESIGNATOR_RUNTIME = "%CLASS-DESIGNATOR-RUNTIME";
+
+	/**
+	 * {@code (%class-of-runtime x)}: the {@link #CLASS_OF} the sites of a wasm program
+	 * call, once per program ({@code LispMacroExpander.classOfRuntimeWrapper}).
+	 */
+	public static final String CLASS_OF_RUNTIME = "%CLASS-OF-RUNTIME";
+
+	/**
 	 * The internal {@code %class-slot-defs} introspection helper: takes a class
 	 * designator (the {@code %class-<name>} tag symbol {@code %class-designator} returns,
 	 * the class name, or a class METAOBJECT -- whose name slot is read) and returns a

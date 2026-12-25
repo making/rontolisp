@@ -1658,6 +1658,16 @@ class WasmLispCompilerTest {
 		assertThat(marginalBytesPerSite("(defvar *s* (make-string-input-stream \"a\"))\n", "(close *s*)",
 				OptimizeLevel.DEFAULT))
 			.isLessThan(60);
+		// And so is the class of a value (.kb/clos.md, "MOP boundary"): measured 2 each,
+		// against 146 and 50 with the type tests at every site.
+		assertThat(marginalBytesPerSite("(class-of *v*)")).isLessThan(30);
+		assertThat(marginalBytesPerSite("(%class-designator *v*)")).isLessThan(30);
+		// The one site a program runs holds the tests itself, however many it spells.
+		String runs = "(defun kind (x) (%class-designator x)) (print (kind (car (list 1 \"a\"))))";
+		for (OptimizeLevel level : List.of(OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
+			assertThat(compiled(level, "(defun unused (x) (%class-designator x)) " + runs))
+				.hasSizeLessThanOrEqualTo(compiled(level, runs).length);
+		}
 	}
 
 	@Test

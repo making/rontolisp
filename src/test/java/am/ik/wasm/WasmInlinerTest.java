@@ -506,12 +506,19 @@ class WasmInlinerTest {
 			.isEqualTo(2);
 
 		// The last move takes it for good, up to 2,048 bytes with its caller.
-		assertMovesLast(true, big, caller, new int[0], f -> false);
-		assertMovesLast(true, steps(600), caller, new int[0], f -> false);
-		assertMovesLast(false, steps(700), caller, new int[0], f -> false);
+		assertMovesLast(true, big, caller, new int[0], f -> false, f -> false);
+		assertMovesLast(true, steps(600), caller, new int[0], f -> false, f -> false);
+		assertMovesLast(false, steps(700), caller, new int[0], f -> false, f -> false);
 		// A dispatcher takes none, and no function that is to stay whole.
-		assertMovesLast(false, big, caller, new int[] { 1 }, f -> false);
-		assertMovesLast(false, big, caller, new int[0], f -> f == 1);
+		assertMovesLast(false, big, caller, new int[] { 1 }, f -> false, f -> false);
+		assertMovesLast(false, big, caller, new int[0], f -> f == 1, f -> false);
+
+		// A body shared by sites that would each hold it goes to the one left, whatever
+		// its size, in either move.
+		IntPredicate shared = f -> f == 0;
+		assertThat(WasmInliner.inline(module, new int[0], shared)).isNotSameAs(module);
+		assertMovesLast(true, steps(700), caller, new int[0], f -> false, shared);
+		assertMovesLast(false, steps(700), caller, new int[0], f -> f == 1, shared);
 	}
 
 	/** {@code local 0 + 1 + 1 ...}, {@code count} times. */
@@ -530,10 +537,10 @@ class WasmInlinerTest {
 	 * operands' merge drops the function it leaves.
 	 */
 	private static void assertMovesLast(boolean moves, byte[] callee, byte[] caller, int[] dispatchers,
-			IntPredicate whole) {
+			IntPredicate whole, IntPredicate shared) {
 		byte[] module = module(new int[] { 1, 2 }, List.of(callee, caller), Map.of("g", 1));
 		validate(module);
-		byte[] moved = WasmInliner.inlineLast(module, dispatchers, whole);
+		byte[] moved = WasmInliner.inlineLast(module, dispatchers, whole, shared);
 		assertThat(moved != module).isEqualTo(moves);
 		validate(moved);
 		byte[] merged = WasmOperandParams.merge(moved, -1).module();
