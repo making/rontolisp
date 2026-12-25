@@ -164,7 +164,7 @@ another slice). A bare kebab-case pin is a `clojure-spec.yaml` case. Deviations 
 | `defstruct` `struct` `struct-map` | a key vector plus fresh-table builders | values: pin `core-functions-resolve-as-values` |
 | `create-struct` `accessor` | worker | a definition is the key vector and prints as one (the oracle's: its definition object). Pin `struct-definitions-create-and-read-through-an-accessor` |
 | `var-set` | `%clojure-var-set` | on a var always refused: thread bindings are not reified, and the oracle refuses a var not thread-locally bound ("Vars and metadata") |
-| `with-redefs-fn` | `%clojure-with-redefs-fn` | a var with a registered root setter stores through its value cell (`needRootSetters` lowers again with every value-cell site carrying one), any other swaps its getter ("Vars and metadata") |
+| `with-redefs-fn` | `%clojure-with-redefs-fn` | a var stores through the root setter a site of it registered, its value cell (`needRootSetters` lowers again with every value-cell site carrying one); a `with-local-vars` cell swaps its getter; any other var is refused before the first store, in `alter-var-root`'s words -- a `clojure.core` var, a multimethod, and every var where the verb is reached only out of a mapping -- since a swapped getter rebinds nothing a call reads (silent until 2026-12-25: the oracle's `3` for `{(var first) last}` was `1`) |
 | `intern` | `%clojure-intern` | a new var gets a cell of its own; a `def`/`defn` of the name keeps its own cell ("Vars and metadata") |
 | `with-meta` `meta` `vary-meta`, reader `^` | "Vars and metadata" | |
 | `var` / `#'` | `(rontolisp::%clojure-var "ns/x" (lambda () ROOT) META)` | "Vars and metadata" |
@@ -3109,7 +3109,8 @@ in the hand-off to the compiler it carries.
   (measured: `.kb/nrepl.md`, "Redefinition in an open lowering"), in a JVM host through the
   cell each function's class keeps (`.kb/jvm-run-time-lowering.md`, "Redefinition").
 - Pins: clojure-spec `the-interpreter-lowers-at-run-time`, `intern-var-set-and-with-redefs-fn`
-  (oracle-identical), `eval-and-resolve-of-a-computed-symbol-refuse-at-run-time` (wasm);
+  (oracle-identical but `with-redefs-fn`'s two refusals),
+  `eval-and-resolve-of-a-computed-symbol-refuse-at-run-time` (wasm);
   `ClojureLoweringTest#evalAndResolveRefuseWhatTheyCannotTake` (the open decision),
   `#aClosedPassStopsWhereItsProgramTurnsOutOpen`;
   `ClojureSessionTest#evalLowersThroughTheSessionsOneLoweringInAMacroBodyAndAsAnInputRuns`,
