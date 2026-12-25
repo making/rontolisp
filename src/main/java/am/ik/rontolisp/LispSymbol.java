@@ -89,6 +89,19 @@ public final class LispSymbol implements LispVal {
 	}
 
 	/**
+	 * The name of the standard type this symbol names, if it names one: the member of a
+	 * symbol of {@code cl}'s, or of {@code rontolisp}'s for its own types. Any other
+	 * package's symbol answers its whole name, which is no standard type's: a package
+	 * that shadows {@code bit} names another type with it.
+	 * @return the member, or the name
+	 */
+	public String standardTypeName() {
+		PackageRegistry.QualifiedName parts = qualifiedName();
+		return (parts != null && (LispNames.CL_PKG.equals(parts.pkg()) || LispNames.RONTOLISP_PKG.equals(parts.pkg())))
+				? parts.member() : this.name;
+	}
+
+	/**
 	 * The {@code symbol-name} spelling of this symbol: {@link #memberName(String)} of its
 	 * name, read off {@link #qualifiedName()}.
 	 * @return the package-stripped, marker-stripped name

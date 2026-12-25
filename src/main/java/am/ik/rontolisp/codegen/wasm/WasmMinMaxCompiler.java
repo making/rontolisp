@@ -101,7 +101,7 @@ final class WasmMinMaxCompiler {
 
 		// The comparison held: keep a. Otherwise take b.
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		getLocal(ctx, aSlot);
 		ctx.writer.write(Instruction.ELSE);
 		getLocal(ctx, bSlot);

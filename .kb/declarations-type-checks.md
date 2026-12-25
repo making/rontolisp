@@ -285,10 +285,10 @@ form may be evaluated several times, so callers bind a temp.
   splices no prelude defun. **`fixnum`/`bignum` stay `integerp` on purpose:**
   `most-positive-fixnum` is 2^30-1 on wasm, so a real test would refuse `(check-type x fixnum)`
   over 2^30 there and take every library's `fixnum` arm off the values SBCL keeps on it.
-- **Type-specifier symbols match by package-STRIPPED name** (`plainTypeName`): standard type names
-  are not all registered CL symbols, so in a user package the resolver would qualify e.g.
-  `unsigned-byte`. `CL_TYPES` registers the common type-only names so they resolve BARE -- required
-  where the name reaches RUNTIME data (symbols compare by name).
+- **A standard type's name resolves BARE in a package that uses `cl`** (`CL_TYPES`), so a qualified
+  symbol of that member is the package's own type, where one is registered ([clos.md](clos.md), "Name
+  resolution gotcha"). `makeTypeTest` still takes an unregistered one for the standard type
+  (`plainTypeName`).
 - **A collapse claims two names denote the SAME SET, so it answers `T` in both directions; an edge
   answers it one way.** `bfloat16` is an EDGE below `SINGLE-FLOAT` (`SUBTYPEP_PARENTS`), never an
   alias, because its set is EMPTY (the width lives in array storage, `.kb/bfloat16.md`). As an alias
@@ -440,9 +440,10 @@ table is GENERATED from it. **Change them together.**
   overflowed the stack of every compile with a computed `subtypep`. `typep` over such a name still
   recurses (undefined in CL). Pins `LispEvaluatorTest#evalSubtypepOverCircularDeftypes`, ci-spec
   `runtime-subtypep-beside-circular-deftypes`.
-- **A bare lattice name is that type**: `SubtypepName.classInfo` takes only an exact class for a
-  `SUBTYPEP_PARENTS` key, since `findClass`'s tolerance for a bare spelling answered `coalton:bit`
-  for `cl:bit`. ci-spec `subtypep-fixnum-is-a-63-bit-interval`.
+- **A bare lattice name is that type, and a package's own type of the member another**
+  (`SubtypepName.canonical`): `coalton:bit` is no `cl:bit` ([clos.md](clos.md), "Name resolution
+  gotcha"). ci-spec `subtypep-fixnum-is-a-63-bit-interval`,
+  `a-type-named-as-a-standard-one-in-a-package-that-shadows-it`.
 - **fixnum is SBCL's (signed-byte 63)** on all four: `IntegerTypeRange`, `%subtypep-interval`, and
   `most-positive-fixnum` `2^62-1` on the interpreter and the JVM (`ClConstants`; wasm keeps its i31
   bound). **The width is ours to change, not typo's to absorb:** `typep` of `fixnum` is `integerp`,

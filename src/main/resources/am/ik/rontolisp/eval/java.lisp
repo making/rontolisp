@@ -6727,7 +6727,7 @@ Caused by: " (%substring line 27 (length line)))
   (let ((failure (aref exchange 1)))
     (cond ((null failure) nil)
           ((stringp failure) (error "~A" failure))
-          (t (error failure)))))
+          (t (error (the rontolisp::%condition failure))))))
 
 ;; A --native module: the transport's call answers the future of the exchange's end at
 ;; once, and the module goes on -- its threads take their turns, its server takes the
@@ -7089,7 +7089,7 @@ Caused by: " (%substring line 27 (length line)))
   (let ((failure (aref holder 3)))
     (cond ((null failure) nil)
           ((stringp failure) (error "~A" failure))
-          (t (error failure))))
+          (t (error (the rontolisp::%condition failure)))))
   nil)
 
 ;; The future of that: what the delayed response answers its transport, which waits

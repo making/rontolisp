@@ -24,7 +24,7 @@ final class WasmSetqCompiler {
 		if (parts.size() == 1) {
 			// (setq) -> nil
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(am.ik.wasm.Type.EQ.code());
+			ctx.writer.writeHeapType(am.ik.wasm.Type.EQ);
 			return;
 		}
 		int pairCount = (parts.size() - 1) / 2;

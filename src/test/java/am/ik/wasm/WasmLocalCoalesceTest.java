@@ -133,7 +133,7 @@ class WasmLocalCoalesceTest {
 			w.write(Instruction.BLOCK, 0x40);
 			set(w, 0, 1);
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ.code());
+			w.writeHeapType(Type.EQ);
 			w.write(Instruction.BR_ON_NULL, 0);
 			w.write(Instruction.DROP);
 			set(w, 1, 2);

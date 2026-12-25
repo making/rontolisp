@@ -923,25 +923,14 @@ final class JvmArrayCompiler {
 
 	// The packed integer-vector element width a make-array :element-type argument
 	// designates: 8/16/32 for the literal quoted list '(unsigned-byte 8|16|32), else 0.
-	// The head symbol name is matched ignoring any package qualifier, like the float
-	// widths. Shared with JvmLispCompiler's usesIntArray program scan.
+	// Shared with JvmLispCompiler's usesIntArray program scan.
 	static int packedIntElementWidth(@Nullable LispVal elementType) {
 		LispVal spec = elementType;
 		if (spec instanceof LispCons quote && quote.car() instanceof LispSymbol q && LispNames.QUOTE.equals(q.name())
 				&& quote.cdr() instanceof LispCons rest && rest.cdr() instanceof LispNil) {
 			spec = rest.car();
 		}
-		if (spec instanceof LispCons cons && cons.car() instanceof LispSymbol head
-				&& cons.cdr() instanceof LispCons widthCell && widthCell.car() instanceof am.ik.rontolisp.LispInteger w
-				&& widthCell.cdr() instanceof LispNil) {
-			String name = head.name();
-			int colon = name.lastIndexOf(':');
-			String local = colon >= 0 ? name.substring(colon + 1) : name;
-			if (local.equals(LispNames.UNSIGNED_BYTE) && (w.value() == 8 || w.value() == 16 || w.value() == 32)) {
-				return (int) w.value();
-			}
-		}
-		return 0;
+		return LispNames.unsignedByteWidth(spec);
 	}
 
 	// The local (package-qualifier-stripped) symbol name of a literal quoted

@@ -751,7 +751,7 @@ final class WasmLetCompiler {
 			if (parts.size() == 2 && !forEffect) {
 				// CLHS: a body-less let/let* returns nil (the loop above pushed nothing).
 				ctx.writer.write(Instruction.REF_NULL);
-				ctx.writer.writeHeapType(am.ik.wasm.Type.EQ.code());
+				ctx.writer.writeHeapType(am.ik.wasm.Type.EQ);
 			}
 			// A body-less let has no region (nothing can exit it abnormally): its
 			// restores run straight after the bindings, innermost first.
@@ -807,7 +807,7 @@ final class WasmLetCompiler {
 	static void compileDynRestore(LispCons cons, WasmLispCompiler.Ctx ctx) {
 		emitRestoreForEffect(cons, ctx);
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(am.ik.wasm.Type.EQ.code());
+		ctx.writer.writeHeapType(am.ik.wasm.Type.EQ);
 	}
 
 	/** The {@code %dyn-restore} form compiled for effect: the restore, no value. */

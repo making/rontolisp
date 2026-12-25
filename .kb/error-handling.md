@@ -305,6 +305,17 @@ is IMPOSSIBILITY-based.
   2026-12-03; `LispMacroExpanderTest#conditionNarrowingCollectsLiteralTagsAndDeclinesTheRenderer`).
   Name forgery from computed strings can reach a pruned arm -- the failure is fallback report text,
   never a lost signal.
+- **A condition signalled again names no class**: `(error c)` is a computed datum, one of which keeps
+  every condition class and the whole `format` renderer. The run time's Lisp writes `(error (the
+  rontolisp::%condition c))` where the datum can only be a condition it holds (`heldCondition`): the
+  condition arm is the whole signal, and the scan reads the form alone. A program's own `(error c)`
+  still bails. `--optimize=closed`, raw / gzip -9 (2026-12-25): the failure a handler left on its
+  exchange (`%java-http-failed`, `%java-http-held`), hello-mvcfn-spring 600,995 / 385,991 ->
+  585,774 / 378,664, rest-controller 1,376,598 / 812,659 -> 1,361,202 / 804,080, spring-boot-webmvc
+  3,014,594 / 1,833,014 -> 3,000,975 / 1,824,799; a fetch that failed (`%fetch-fields`,
+  `%fetch-run`), a Lisp component of four of them 91,136 / 48,219 -> 62,314 / 31,652,
+  `examples/java/http/Client.java` as one 188,890 / 97,101 -> 172,340 / 88,339. Pin:
+  `LispMacroExpanderTest#conditionNarrowingCollectsLiteralTagsAndDeclinesTheRenderer`.
 - **Restart mode narrows like any other program**: what it adds is seen by the scan or always in
   the set. `(car 5)` under a printing handler-bind, wasm-GC: 113,391 -> 26,365 B (JVM 106,911 ->
   38,728 B).

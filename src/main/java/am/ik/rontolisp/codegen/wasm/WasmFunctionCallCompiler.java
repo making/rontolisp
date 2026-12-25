@@ -107,10 +107,10 @@ final class WasmFunctionCallCompiler {
 		WasmExprCompiler.compileExpr(plist, ctx);
 		ctx.writer.write(Instruction.REF_IS_NULL);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		ctx.wasmCtrlDepth++;
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 		ctx.writer.write(Instruction.ELSE);
 		compileResolvedCall(name, cons, ctx, false);
 		ctx.wasmCtrlDepth--;
@@ -175,7 +175,7 @@ final class WasmFunctionCallCompiler {
 			}
 			// Push null env (defun functions ignore it)
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 			// The arguments a parameter takes go straight onto the stack, the optionals
 			// not passed are the UNSUPPLIED marker, and only a surplus past the physical
 			// optionals is linked into the rest list (WasmPhysicalArgs).

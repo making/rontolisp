@@ -623,7 +623,7 @@ final class WasmArityBundler {
 		else {
 			WasmExprCompiler.compileExpr(listToCons(List.of(new LispSymbol(LispNames.LENGTH), parts.get(1))), ctx);
 			ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-			ctx.writer.writeHeapType(Type.I31.code());
+			ctx.writer.writeHeapType(Type.I31);
 			ctx.writer.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 			ctx.writer.write(Instruction.I32_CONST);
 			ctx.writer.writeSignedLeb128(arity);
@@ -633,7 +633,7 @@ final class WasmArityBundler {
 			ctx.writer.write(Instruction.END);
 		}
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 	}
 
 	private static LispVal listToCons(List<LispVal> items) {

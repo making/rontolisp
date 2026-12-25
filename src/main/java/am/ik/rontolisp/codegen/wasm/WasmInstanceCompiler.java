@@ -196,7 +196,7 @@ final class WasmInstanceCompiler {
 		ctx.writer.write(Instruction.I32_AND);
 		ctx.writer.write(Instruction.I32_EQZ);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		WasmEmitHelper.emitTrue(ctx);
 		ctx.writer.write(Instruction.ELSE);
 		refNull(ctx);
@@ -360,7 +360,7 @@ final class WasmInstanceCompiler {
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.BR_ON_CAST_FAIL);
 		ctx.writer.write(0x01); // the operand nullable, the cast not
 		ctx.writer.writeUnsignedLeb128(0);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 		ctx.writer.writeHeapType(ctx.instanceTypeIndex);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
 		ctx.writer.writeUnsignedLeb128(ctx.instanceTypeIndex);
@@ -597,12 +597,12 @@ final class WasmInstanceCompiler {
 			ctx.writer.write(Instruction.BLOCK);
 			ctx.writer.write(Type.I32);
 			ctx.writer.write(Instruction.BLOCK);
-			ctx.writer.writeRefType(true, Type.EQ.code());
+			ctx.writer.writeRefType(true, Type.EQ);
 			getLocal(ctx, objSlot);
 			ctx.writer.write(Instruction.GC_PREFIX, Instruction.BR_ON_CAST_FAIL);
 			ctx.writer.write(0x01); // the operand nullable, the cast not
 			ctx.writer.writeUnsignedLeb128(0);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 			ctx.writer.writeHeapType(ctx.instanceTypeIndex);
 			ctx.writer.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
 			ctx.writer.writeUnsignedLeb128(ctx.instanceTypeIndex);
@@ -882,7 +882,7 @@ final class WasmInstanceCompiler {
 		i64Const(ctx, NO_CLAUSE);
 		w.write(Instruction.I64_EQ);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		refNull(ctx);
 		w.write(Instruction.ELSE);
 		getI64(ctx, mid);
@@ -1022,7 +1022,7 @@ final class WasmInstanceCompiler {
 			ctx.writer.write(Type.I32);
 		}
 		else {
-			ctx.writer.writeRefType(true, Type.EQ.code());
+			ctx.writer.writeRefType(true, Type.EQ);
 		}
 	}
 
@@ -1054,14 +1054,14 @@ final class WasmInstanceCompiler {
 	 */
 	static void emitReadOr(WasmLispCompiler.Ctx ctx, int objSlot, int index, Runnable miss) {
 		ctx.writer.write(Instruction.BLOCK);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		ctx.writer.write(Instruction.BLOCK);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		getLocal(ctx, objSlot);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.BR_ON_CAST_FAIL);
 		ctx.writer.write(0x01); // the operand nullable, the cast not
 		ctx.writer.writeUnsignedLeb128(0);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 		ctx.writer.writeHeapType(ctx.instanceTypeIndex);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
 		ctx.writer.writeUnsignedLeb128(ctx.instanceTypeIndex);
@@ -1114,7 +1114,7 @@ final class WasmInstanceCompiler {
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		ctx.writer.writeHeapType(ctx.instanceTypeIndex);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		// _str_build (NOT _str_fresh): the tag text was interned by
 		// WasmInstanceLayouts, so the symbol's id is the interned offset and two reads
 		// of the same tag stay eq, exactly like a quoted symbol literal.
@@ -1149,7 +1149,7 @@ final class WasmInstanceCompiler {
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		ctx.writer.writeHeapType(ctx.instanceTypeIndex);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		refNull(ctx);
 		setLocal(ctx, listSlot);
 		// The cursor starts at the LAYOUT's slot count, not at array.len: a
@@ -1261,7 +1261,7 @@ final class WasmInstanceCompiler {
 		pushLayout(ctx, objSlot);
 		ctx.layoutFormat.kind(ctx.writer);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		WasmEmitHelper.emitTrue(ctx);
 		ctx.writer.write(Instruction.ELSE);
 		refNull(ctx);
@@ -1444,7 +1444,7 @@ final class WasmInstanceCompiler {
 
 	private static void refNull(WasmLispCompiler.Ctx ctx) {
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 	}
 
 }

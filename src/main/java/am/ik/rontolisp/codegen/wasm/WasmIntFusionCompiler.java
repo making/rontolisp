@@ -584,7 +584,7 @@ final class WasmIntFusionCompiler {
 			return true;
 		}
 		ctx.writer.write(Instruction.BLOCK);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		ctx.writer.write(Instruction.BLOCK, 0x40);
 		emitFastEntry(classified.site(), ctx);
 		emitFast(top, ctx);
@@ -636,7 +636,7 @@ final class WasmIntFusionCompiler {
 		Integer spillGlobal = ctx.globalIndices.get(LispNames.MV_SPILL);
 		if (spillGlobal != null) {
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 			ctx.writer.write(Instruction.SET_GLOBAL);
 			ctx.writer.writeUnsignedLeb128(spillGlobal);
 		}
@@ -1737,7 +1737,7 @@ final class WasmIntFusionCompiler {
 			return;
 		}
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(Type.I31.code());
+		ctx.writer.writeHeapType(Type.I31);
 		ctx.writer.write(Instruction.IF);
 		ctx.writer.write(Type.I64);
 		ctx.writer.write(Instruction.GET_LOCAL);
@@ -1972,7 +1972,7 @@ final class WasmIntFusionCompiler {
 		ctx.writer.write(Instruction.TEE_LOCAL);
 		ctx.writer.writeUnsignedLeb128(slot);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(Type.I31.code());
+		ctx.writer.writeHeapType(Type.I31);
 		ctx.writer.write(Instruction.IF);
 		ctx.writer.write(Type.I64);
 		ctx.writer.write(Instruction.GET_LOCAL);
@@ -2093,7 +2093,7 @@ final class WasmIntFusionCompiler {
 		ctx.writeI64LocalIndex(i64Slot);
 		ctx.writer.write(Instruction.I64_EQ);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writeI64LocalIndex(i64Slot);
 		ctx.writer.write(Instruction.I32_WRAP_I64);
@@ -3483,7 +3483,7 @@ final class WasmIntFusionCompiler {
 	private static void emitIsFastIntegerRef(Runnable push, WasmLispCompiler.Ctx ctx) {
 		push.run();
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(Type.I31.code());
+		ctx.writer.writeHeapType(Type.I31);
 		push.run();
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_BIGNUM);
@@ -3514,7 +3514,7 @@ final class WasmIntFusionCompiler {
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(slot);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(Type.I31.code());
+		ctx.writer.writeHeapType(Type.I31);
 		ctx.writer.write(Instruction.IF);
 		ctx.writer.write(Type.I64);
 		ctx.writer.write(Instruction.GET_LOCAL);
@@ -3584,7 +3584,7 @@ final class WasmIntFusionCompiler {
 				ctx.writer.write(Instruction.GET_LOCAL);
 				ctx.writer.writeUnsignedLeb128(leaf.slot);
 				ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-				ctx.writer.writeHeapType(Type.I31.code());
+				ctx.writer.writeHeapType(Type.I31);
 				ctx.writer.write(Instruction.IF);
 				ctx.writer.write(Type.I64);
 				ctx.writer.write(Instruction.GET_LOCAL);
@@ -3629,7 +3629,7 @@ final class WasmIntFusionCompiler {
 				ctx.writer.write(Instruction.GET_LOCAL);
 				ctx.writer.writeUnsignedLeb128(raw.snapShadow);
 				ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-				ctx.writer.writeHeapType(Type.I31.code());
+				ctx.writer.writeHeapType(Type.I31);
 				ctx.writer.write(Instruction.IF);
 				ctx.writer.write(Type.I64);
 				ctx.writer.write(Instruction.GET_LOCAL);
@@ -3952,16 +3952,16 @@ final class WasmIntFusionCompiler {
 		// with the value it refused, a cell with no storage or an index out of its bound
 		// through $miss.
 		w.write(Instruction.BLOCK);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(Instruction.BLOCK, WasmLispCompiler.BLOCKTYPE_EMPTY);
 		w.write(Instruction.BLOCK);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(leaf.arrSlot);
 		w.write(Instruction.GC_PREFIX, Instruction.BR_ON_CAST_FAIL);
 		w.write(0x01); // the operand nullable, the cast not
 		w.writeUnsignedLeb128(0);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.writeHeapType(WasmLispCompiler.TYPE_CELL);
 		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CELL);
@@ -4983,7 +4983,7 @@ final class WasmIntFusionCompiler {
 					return;
 				}
 				ctx.writer.write(Instruction.REF_NULL);
-				ctx.writer.writeHeapType(Type.EQ.code());
+				ctx.writer.writeHeapType(Type.EQ);
 				for (Node arg : call.args) {
 					emitFallback(arg, ctx);
 				}
@@ -5060,7 +5060,7 @@ final class WasmIntFusionCompiler {
 				else {
 					emitShadowIsSentinel(leaf.snapShadow, ctx);
 					ctx.writer.write(Instruction.IF);
-					ctx.writer.writeRefType(true, Type.EQ.code());
+					ctx.writer.writeRefType(true, Type.EQ);
 					ctx.writer.write(Instruction.GET_LOCAL);
 					ctx.writeI64LocalIndex(leaf.snapI64);
 					WasmOperandTypes.emitCall(ctx, WasmLispCompiler.FUNC_INT_NEW);

@@ -87,7 +87,7 @@ final class WasmSymbolApiCompiler {
 		// stringp (proper or charvec)?
 		WasmStringpCompiler.emitStringpI32(ctx, nameSlot);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(nameSlot);
 		ctx.writer.write(Instruction.ELSE);
@@ -100,7 +100,7 @@ final class WasmSymbolApiCompiler {
 		ctx.writer.writeUnsignedLeb128(nameSlot);
 		ctx.writer.write(Instruction.REF_IS_NULL);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(nameSlot);
 		emitSymbolNameCall(ctx, oneName);
@@ -110,7 +110,7 @@ final class WasmSymbolApiCompiler {
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_STRING);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(nameSlot);
 		emitSymbolNameCall(ctx, oneName);
@@ -120,7 +120,7 @@ final class WasmSymbolApiCompiler {
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_CHAR);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(nameSlot);
 		ctx.writer.write(Instruction.CALL);
@@ -220,10 +220,10 @@ final class WasmSymbolApiCompiler {
 		ctx.writer.writeUnsignedLeb128(ctx.rawSentinelGlobalIndex);
 		ctx.writer.write(Instruction.REF_EQ);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		ctx.wasmCtrlDepth++;
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 		ctx.writer.write(Instruction.ELSE);
 		WasmExprCompiler.compileExpr(LispTrue.INSTANCE, ctx);
 		ctx.wasmCtrlDepth--;
@@ -342,7 +342,7 @@ final class WasmSymbolApiCompiler {
 				WasmExprCompiler.compileExpr(writtenMacro, ctx);
 				ctx.writer.write(Instruction.REF_IS_NULL);
 				ctx.writer.write(Instruction.IF);
-				ctx.writer.writeRefType(true, Type.EQ.code());
+				ctx.writer.writeRefType(true, Type.EQ);
 				compileLiteralFboundp(cons, name, false, ctx);
 				ctx.writer.write(Instruction.ELSE);
 				WasmEmitHelper.emitTrue(ctx);
@@ -371,7 +371,7 @@ final class WasmSymbolApiCompiler {
 		if (operand != null) {
 			ctx.writer.write(Instruction.REF_IS_NULL);
 			ctx.writer.write(Instruction.IF);
-			ctx.writer.writeRefType(true, Type.EQ.code());
+			ctx.writer.writeRefType(true, Type.EQ);
 			WasmExprCompiler.compileExpr(
 					new LispCons(new LispSymbol(LispNames.IF),
 							new LispCons(OperatorFunctions.call(operand),
@@ -955,7 +955,7 @@ final class WasmSymbolApiCompiler {
 		ctx.writer.writeUnsignedLeb128(bind);
 		ctx.writer.write(Instruction.REF_IS_NULL);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		fold.run();
 		ctx.writer.write(Instruction.ELSE);
 		// A binding exists: its value cell answers, normalized to t/nil.
@@ -968,7 +968,7 @@ final class WasmSymbolApiCompiler {
 		ctx.writer.writeUnsignedLeb128(1);
 		ctx.writer.write(Instruction.REF_IS_NULL);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		emitNil(ctx);
 		ctx.writer.write(Instruction.ELSE);
 		WasmEmitHelper.emitTrue(ctx);
@@ -1010,7 +1010,7 @@ final class WasmSymbolApiCompiler {
 		WasmExprCompiler.emitRawSpecialRead(ctx, name, java.util.Objects.requireNonNull(ctx.globalIndices.get(name)));
 		ctx.writer.write(Instruction.REF_IS_NULL);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		emitNil(ctx);
 		ctx.writer.write(Instruction.ELSE);
 		WasmEmitHelper.emitTrue(ctx);
@@ -1019,7 +1019,7 @@ final class WasmSymbolApiCompiler {
 
 	private static void emitNil(WasmLispCompiler.Ctx ctx) {
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 	}
 
 }
