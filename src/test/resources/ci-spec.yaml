@@ -17097,6 +17097,16 @@ cases:
       (defmacro ci-run-form (form) `(list ,form))
       (print (ci-read-form (defsetf ci-nowhere ci-set-nowhere)))
       (print (ci-run-form (defsetf ci-ref-early rplaca)))
+      ;; A long form's lambda list takes keywords, and a keyword argument stands for itself.
+      (defun ci-keyed-nth (l &key (at 0)) (nth at l))
+      (defsetf ci-keyed-nth (l &key (at 0)) (v) `(setf (nth ,at ,l) ,v))
+      (print (let ((l (list 1 2 3)))
+               (incf (ci-keyed-nth l :at 1) 5)
+               (push 9 (ci-keyed-nth l :at 2))
+               (setf (ci-keyed-nth l) 4)
+               l))
+      (defsetf ci-listed (a &optional (b 7) &rest more) (v w) `(list ,a ,b ,@more ,v ,w))
+      (print (list (setf (ci-listed 1) (values 2 3)) (setf (ci-listed 1 2 3 4) (values 5 6))))
     expected: |
       (105 2)
       (9)
@@ -17106,6 +17116,8 @@ cases:
       (C D (C . D))
       (T (DEFSETF CI-NOWHERE CI-SET-NOWHERE))
       (CI-REF-EARLY)
+      (4 7 (9 . 3))
+      ((1 7 2 3) (1 2 3 4 5 6))
   - name: flet-and-labels-local-functions
     source: |
       (flet ((ci-sq (x) (* x x))
