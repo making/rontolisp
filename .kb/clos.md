@@ -749,8 +749,8 @@ cached Quicklisp systems. No run-time part: what the body computes becomes the d
   branch no call reaches must not stop the definition.
 - **Qualifiers**: any atoms before the lambda list (`methodLambdaListIndex`),
   `GenericInfo.methodQualifiers`.
-- Residuals: run-time `add-method` methods do not join such a generic; a method object answers
-  `method-qualifiers` only; SBCL's "More than one method of type X with the same specializers" is not
+- Residuals: `add-method` and `remove-method` signal for such a generic ("The generic-function
+  protocol"); a method object answers `method-qualifiers` only; SBCL's "More than one method of type X with the same specializers" is not
   signalled; `:arguments` takes required parameters and `&rest`.
 - A qualifier pattern list matches element by element, `*` anywhere (CLHS); SBCL 2.2.9 honors `*` as
   the tail only, so `(:a *)` misses `(:a :x)` there.
@@ -936,7 +936,8 @@ four backends, `eq` to each other.
   **Instances exist only under the generic-function protocol**: elsewhere a generic's value stays a
   plain function (trivia's `(etypecase fn (generic-function ...) (function ...))` takes the function
   arm), and `make-instance` of a seeded one is a run-time error, so a library carrying the call
-  compiles. `funcallableTags()` is empty while every funcallable layout is seeded and the protocol is
+  compiles -- but of `standard-method`, whose constructor joins alone (`makesMethods`: 8,558 -> 10,171
+  raw where the protocol costs 170 KB, below). `funcallableTags()` is empty while every funcallable layout is seeded and the protocol is
   off. ci-spec: `clos-slot-options-and-metaobject-types`.
 - **Two traps from LAZY seeding**: (a) an EMPTY `descendantTags(STANDARD-CLASS)` means "no metaobject
   can exist" on the compile paths but NOT in the interpreter, where the test's own `(find-class 'c)`
@@ -1152,7 +1153,7 @@ has no tag, layout or ancestor set. Works on all four backends:
   **subtypep** goes to `%dynamic-subtypep`; **print-object** routes the dynamic tag when a method has
   a class specializer (`ClosRegistry.printObjectTags`).
 - Residuals: `make-instance` of such a class and its slots are out; a short-form combination generic
-  gets no arm; a `call-next-method` past the last user primary does not reach a built-in default.
+  has an arm under the generic-function protocol only; a `call-next-method` past the last user primary does not reach a built-in default.
 - Pinned by ci-spec standalone `classes-made-at-run-time` (standalone: the arm joins every dispatcher
   with a class method).
 
@@ -1198,8 +1199,12 @@ On all four backends (`macro/generic-functions.lisp`, `GenericFunctions`): `ensu
   generic's value stays the compiled dispatcher.
 - **Gate** (`usesGenericFunctionProtocol`): a program naming an operator (quoted data included:
   `(fboundp 'find-method)` answers t as on the interpreter) or a `defgeneric` with
-  `:generic-function-class`/`:method-class`. The interpreter's loading stubs (`ENTRY_NAMES`) are
-  unbound before the runtime loads, or `add-method`'s dispatcher would stash a stub as its built-in
+  `:generic-function-class`/`:method-class`. Nothing smaller may open it: computed `fdefinition`,
+  `find-class` and `make-instance` keep every function and class (one generic and one call 1,571 ->
+  375,773 raw, `--optimize=size` 1,589 -> 173,773; 2026-12-25). The interpreter loads the runtime at
+  the first operator or literal `make-instance` of a class it instantiates
+  (`makesMethodMetaobject`); its loading stubs (`ENTRY_NAMES`) are
+  unbound before that, or `add-method`'s dispatcher would stash a stub as its built-in
   default and recurse.
 - **A generic function metaobject** is a funcallable instance memoized by name (`%gf-metaobjects%`);
   `%STATIC` holds the compiled dispatcher. `ensure-generic-function` installs it as the name's
@@ -1210,6 +1215,13 @@ On all four backends (`macro/generic-functions.lisp`, `GenericFunctions`): `ensu
   `BUILT_IN_TYPE_RANKS` via `classKeyRanksForm`), `%gf-applicable` applies the row and
   `%dynamic-dispatch` combines. A run-time method's function is AMOP's `(args next-methods)` with
   method metaobjects as next methods (`%gf-next-method`).
+- **Method combinations** (`hasDynamicDispatchArm`): under a short form the arm answers the whole call
+  (`%gf-short-form-dispatch`), errors included, so nothing falls through to the compiled body;
+  `and`/`or`/`progn` run one method after the other, any other operator is the function the entries'
+  values go to. One `define-method-combination` defined (a short-form definition too) runs its function
+  where the dispatcher is generated, so `add-method`/`remove-method` signal there
+  (`%gf-check-combination` over `%gf-defined-combination`) but for a method a `defmethod` has just
+  handed over.
 - **One method per qualifiers and specializers, whichever came last** (AMOP `add-method`: an agreeing
   method is removed first; CLHS `remove-method`). A compiled method cannot leave its dispatcher, so the
   generic's ROW (`%gf-runtime-method-table%`) says it is out: `METHOD` added, `(METHOD)` the compiled
@@ -1245,7 +1257,11 @@ On all four backends (`macro/generic-functions.lisp`, `GenericFunctions`): `ensu
   runtime, which a precompiled definition would read in the program's package ("Precompiled
   definitions").
 - **`find-method`, `add-method` and `remove-method` take the generic's function** (`%gf-designated`,
-  `%gf-of-function`; Drei's `lisp-syntax-swine.lisp` removes a method through `#'name`). `find-method`
+  `%gf-of-function`; Drei's `lisp-syntax-swine.lisp` removes a method through `#'name`). A compiled
+  program without the table below finds the generic by the names of those it takes with `#'` (all where
+  it asks for a function by name): `%gf-generic-names`, nil in any other. Both methods on `function`
+  take a `standard-method` only: a metaobject is a `function` too, and `(add-method gf 5)` called itself
+  forever. `find-method`
   searches `%gf-methods`: the metaobject's methods, then the `defmethod`s the dispatcher was generated
   from (`%gf-static-table`) but for those out, and signals on a specializer count that is not the
   generic's (CLHS; ci-spec `generic-function-protocol`). One such form in the ANSI suite's
@@ -1280,10 +1296,16 @@ On all four backends (`macro/generic-functions.lisp`, `GenericFunctions`): `ensu
   `(defparameter *m* (defmethod ...))` (`objects`, `find-method`, `compute-applicable-methods`)
   was a refusal naming no position until 2026-12-03 (the method body's global was missing: a
   `defun` in a definer's initform, [core-representation.md](core-representation.md)).
-- Residuals: a short-form combination generic ignores run-time methods and removals; a standard
-  generic's `generic-function-methods` lists only run-time methods; `(add-method #'g m)` of a made
-  method, in a compiled program naming neither `find-method` nor `compute-applicable-methods`, signals
-  until `ensure-generic-function` was asked for `g`; a method on a type `find-class` has no class for
+- **A `defgeneric`'s value is the generic function** (CLHS): its metaobject under the protocol, else
+  `#'name` (`expandNestedDefgeneric`; one top-level form 1,663 -> 1,571 raw, the quoted name kept the
+  function table). Only a value that can be used is emitted, as with `defmethod`'s, so other programs
+  are byte-identical. Interpreter (`definedGenericFunction`): of a top-level form `#'name` even with the
+  protocol loaded, since a call through a metaobject takes ten times a call of the dispatcher (13 vs
+  1.3 us) and only a REPL reads that value.
+- Residuals: a `defgeneric`'s value taken outside the protocol is no `(typep v 'generic-function)`, and
+  the interpreter's taken before the protocol is loaded is not the later metaobject (`eq`; every
+  operator takes it); a standard
+  generic's `generic-function-methods` lists only run-time methods; a method on a type `find-class` has no class for
   (`unsigned-byte`, `atom`) has no metaobject, and asking a generic with one for its methods signals.
   A generic with a row computes every entry on every call (no effective-method cache): the figure
   editor's 1000 runs do not finish in minutes.

@@ -38823,11 +38823,10 @@ cases:
       (#(0 SO-IV 5) #(0 SO-IV 1 SO-IW 2) T T 1 2)
       :CAUGHT
   - name: generics-defined-in-a-top-level-let-close-over-it
-    sbcl: 'deviation: defgeneric returns the name symbol (special-forms/defgeneric.md)'
     source: |
       ;; cl-qrencode's rs-ecc shape: defgeneric beside defmethod in a top-level let.
       ;; A defgeneric captures nothing; its (:method ...) clauses close over the
-      ;; let like a defmethod's body, at any depth below it.
+      ;; let like a defmethod's body, at any depth below it. Its value is the function.
       (defvar *gl-cell* (list 0))
       (let ((k 2))
         (defgeneric gl-scale (x)
@@ -38835,8 +38834,8 @@ cases:
         (defmethod gl-scale ((x integer)) (* k x))
         (defgeneric (setf gl-cell) (v c))
         (defmethod (setf gl-cell) (v (c cons)) (setf (car c) (* k v)))
-        (print (when t
-                 (defgeneric gl-deep (x) (:method (x) (list :deep k x))))))
+        (let ((gf (when t (defgeneric gl-deep (x) (:method (x) (list :deep k x))))))
+          (print (list (functionp gf) (eq gf #'gl-deep) (funcall gf 2)))))
       (setf (gl-cell *gl-cell*) 5)
       (print (list (gl-scale 3) (gl-scale "a") *gl-cell* (gl-deep 1)))
       ;; eclector's shape: methods closing over an flet's local function, and a
@@ -38848,7 +38847,7 @@ cases:
         (defmethod gl-scale ((x character)) (gl-wrap x 2)))
       (print (list (gl-scale 'a) (gl-scale 1.5) (gl-scale #\c) (gl-scale 4)))
     expected: |
-      GL-DEEP
+      (T T (:DEEP 2 2))
       (6 (2 "a") (10) (:DEEP 2 1))
       ((:TAG A) (:TAG (:TAG 1.5)) ((#\c)) 8)
   - name: classes-and-methods-defined-below-the-top-level
@@ -46454,6 +46453,10 @@ standalone:
         (closer-mop:set-funcallable-instance-function
          f (eval '(lambda (a b c d e g h i j k l m) (list a m))))
         (print (list (funcall f 1 2 3 4 5 6 7 8 9 10 11 12) (apply f '(1 2 3 4 5 6 7 8 9 10 11 12)))))
+      ;; a method object, in a program that asks no generic function for one
+      (print (typep (make-instance 'standard-method :lambda-list '(x) :qualifiers nil
+                                   :specializers (list (find-class t)) :function (lambda (args next) (list args next)))
+                    'method))
     stdout: |
       ((:A 6) (:A 8) ((:A 2) (:A 4)) 4)
       (T T T T T NIL)
@@ -46465,6 +46468,7 @@ standalone:
       (14 2 (1 3))
       (:UNSET :NOT-A-FUNCTION :NOT-FUNCALLABLE)
       ((1 12) (1 12))
+      T
   # A class made at run time adds an arm to every dispatcher with a class
   # specializer, so it runs alone, not in the corpus.
   - name: classes-made-at-run-time
@@ -47091,6 +47095,59 @@ standalone:
       (print (list (gfp-value 'a) (method-qualifiers *gfp-symbol*) (method-qualifiers (car *gfp-around*))
                    (equal (compute-applicable-methods #'gfp-value (list 'a))
                           (list (car *gfp-around*) *gfp-symbol*))))
+      ;; A defgeneric's value is the generic function.
+      (let* ((gf (defgeneric gfp-answer (x) (:method ((x integer)) :integer)))
+             (method (find-method gf nil '(integer))))
+        (print (list (typep gf 'standard-generic-function) (functionp gf) (eq gf #'gfp-answer)
+                     (eq gf (ensure-generic-function 'gfp-answer)) (funcall gf 1)
+                     (eq gf (remove-method gf method)) (gfp-run 'gfp-answer 1)
+                     (eq gf (add-method gf method)) (gfp-answer 1))))
+      ;; A short-form method combination combines the methods of the moment.
+      (defun gfp-take (gf class-name &rest qualifiers)
+        (let ((method (find-method gf qualifiers (list (find-class class-name)))))
+          (remove-method gf method)
+          method))
+      (defgeneric gfp-list (x &rest more) (:method-combination list :most-specific-last))
+      (defmethod gfp-list list ((x integer) &rest more) (cons :integer more))
+      (defmethod gfp-list list (x &rest more) (cons :t more))
+      (defmethod gfp-list :around ((x number) &rest more) (list :around (call-next-method)))
+      (let ((integer (gfp-take #'gfp-list 'integer 'list)))
+        (flet ((add (class-name &rest qualifiers)
+                 (add-method #'gfp-list
+                             (make-instance 'standard-method :lambda-list '(x &rest more) :qualifiers qualifiers
+                                            :specializers (list (find-class class-name))
+                                            :function (lambda (args next) (declare (ignore next)) (cons :added args))))))
+          (print (gfp-list 1 2))
+          (add-method #'gfp-list integer)
+          (add 'number 'list)
+          (gfp-take #'gfp-list 'number :around)
+          (print (list (gfp-list 1 2) (gfp-list "s")))
+          (add 'string))
+        (print (list (gfp-list 1) (gfp-run 'gfp-list "s")))
+        (mapc (lambda (class-name) (gfp-take #'gfp-list class-name 'list)) '(integer number t))
+        (print (gfp-run 'gfp-list 1)))
+      ;; and, or and progn run one method after the other and answer the last one's values.
+      (defmacro gfp-define-short (name operator)
+        `(progn (defgeneric ,name (x) (:method-combination ,operator))
+                (defmethod ,name ,operator ((x integer)) (gfp-ran (evenp x)))
+                (defmethod ,name ,operator ((x number)) (gfp-ran :number))
+                (defmethod ,name ,operator (x) (gfp-ran :t) (values 1 2))))
+      (gfp-define-short gfp-and and)
+      (gfp-define-short gfp-or or)
+      (gfp-define-short gfp-progn progn)
+      (dolist (entry (list (cons #'gfp-and 'and) (cons #'gfp-or 'or) (cons #'gfp-progn 'progn)))
+        (gfp-take (car entry) 'number (cdr entry))
+        (setq *gfp-ran* nil)
+        (print (list (multiple-value-list (funcall (car entry) 1)) (multiple-value-list (funcall (car entry) 2))
+                     (reverse *gfp-ran*))))
+      ;; Under one define-method-combination defined the change takes effect or signals.
+      (define-method-combination gfp-chained () ((methods (gfp-chained) :required t))
+        `(list ,@(mapcar (lambda (method) `(call-method ,method)) methods)))
+      (defgeneric gfp-defined (x) (:method-combination gfp-chained))
+      (defmethod gfp-defined gfp-chained ((x integer)) :integer)
+      (defmethod gfp-defined gfp-chained ((x number)) :number)
+      (let ((refused (handler-case (progn (gfp-take #'gfp-defined 'integer 'gfp-chained) nil) (error () t))))
+        (print (equal (gfp-defined 1) (if refused '(:integer :number) '(:number)))))
     stdout: |
       ((:DOG :ANIMAL "rex") (:ANIMAL "cat"))
       (9 16 :ZERO GFP-AREA 2 T T)
@@ -47123,24 +47180,33 @@ standalone:
       (:NUMBER 2)
       (T T (SYMBOL T) :SIGNALED NIL :SIGNALED)
       ((:SYMBOL) NIL (:AROUND) T)
+      (T T T T :INTEGER T (:ERROR NIL) T :INTEGER)
+      (:AROUND ((:T 2)))
+      (((:T 2) (:ADDED 1 2) (:INTEGER 2)) ((:T)))
+      (((:T) (:ADDED 1) (:INTEGER)) (:ERROR NIL))
+      (:ERROR NIL)
+      ((NIL) (1 2) (NIL T :T))
+      ((1 2) (T) (NIL :T T))
+      ((1 2) (1 2) (NIL :T T :T))
+      T
   # Alone: it names neither find-method nor compute-applicable-methods, so the compiled
   # program has no table of its defmethods' methods.
   - name: methods-added-and-removed-without-a-method-table
     source: |
       ;; add-method over a defmethod's method, remove-method of it and a defmethod after
       ;; either, the methods held from make-instance, ensure-method and defmethod's value.
-      ;; SBCL 2.2.9 agrees.
+      ;; The first form that needs a metaobject makes a method. SBCL 2.2.9 agrees.
       (asdf:load-system "closer-mop")
       (defun mwt-method (value class-name)
         (make-instance 'standard-method :lambda-list '(x) :qualifiers nil
                        :specializers (list (find-class class-name))
                        :function (lambda (args next) (declare (ignore args next)) value)))
       (defun mwt-call (name x) (handler-case (funcall name x) (error () :error)))
+      (defvar *mwt-added* (mwt-method :added 'integer))
       (defgeneric mwt-over (x))
       (defmethod mwt-over ((x integer)) :defmethod)
       (defmethod mwt-over ((x number)) :number)
       (defvar *mwt* (ensure-generic-function 'mwt-over))
-      (defvar *mwt-added* (mwt-method :added 'integer))
       (add-method *mwt* *mwt-added*)
       (print (list (mwt-over 1) (mwt-over 1/2)))
       ;; What it replaced does not come back.
@@ -47170,6 +47236,33 @@ standalone:
           (closer-mop:ensure-method gf (list 'lambda '(x) value)
                                     :specializers (list (find-class 'integer)))))
       (print (list (mwt-ensured 1) (mwt-call 'mwt-made 1) (mwt-call 'mwt-made "s")))
+      ;; add-method and remove-method take a generic's function, and only a method.
+      (defgeneric mwt-function (x))
+      (defmethod mwt-function ((x integer)) :integer)
+      (defgeneric (setf mwt-function) (value x))
+      (let ((gf #'mwt-function) (added (mwt-method :added 'integer)))
+        (print (list (eq gf (add-method gf added)) (mwt-function 1)
+                     (eq gf (remove-method gf added)) (mwt-call 'mwt-function 1)
+                     (handler-case (add-method *mwt* 5) (error () :signaled))
+                     (handler-case (remove-method *mwt* 5) (error () :signaled)))))
+      (add-method #'(setf mwt-function)
+                  (make-instance 'standard-method :lambda-list '(value x) :qualifiers nil
+                                 :specializers (list (find-class t) (find-class 'integer))
+                                 :function (lambda (args next) (declare (ignore next)) (cons :set args))))
+      (print (setf (mwt-function 1) 2))
+      ;; A short form's too.
+      (defgeneric mwt-sum (x) (:method-combination +))
+      (defmethod mwt-sum + ((x integer)) 1)
+      (defmethod mwt-sum + ((x number)) 10)
+      (flet ((sum-method (value)
+               (make-instance 'standard-method :lambda-list '(x) :qualifiers '(+)
+                              :specializers (list (find-class 'integer))
+                              :function (lambda (args next) (declare (ignore args next)) value))))
+        (let ((added (sum-method 100)))
+          (add-method #'mwt-sum added)
+          (print (list (mwt-sum 1) (mwt-sum 1/2)))
+          (remove-method #'mwt-sum added)
+          (print (mwt-sum 1))))
     stdout: |
       (:ADDED :NUMBER)
       :NUMBER
@@ -47179,6 +47272,10 @@ standalone:
       :OLD
       :ERROR
       (:SECOND :SECOND :ERROR)
+      (T :ADDED T :ERROR :SIGNALED :SIGNALED)
+      (:SET 2 1)
+      (110 10)
+      10
   # Alone: what cl-user reaches is one answer for the whole compile, and the corpus keeps
   # it pristine. A program that never leaves cl-user reads through it all the same.
   - name: a-run-time-read-in-a-cl-user-that-uses-a-package

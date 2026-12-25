@@ -1262,6 +1262,9 @@ public final class ClosRegistry {
 	/** AMOP's {@code standard-writer-method}, under its {@code closer-mop} name. */
 	public static final String STANDARD_WRITER_METHOD_NAME = LispNames.CLOSER_MOP_PKG + ":" + STANDARD_WRITER_METHOD;
 
+	/** CL's {@code standard-method}, seeded under its bare name. */
+	public static final String STANDARD_METHOD_NAME = "STANDARD-METHOD";
+
 	/** AMOP's {@code eql-specializer}, under its {@code closer-mop} name. */
 	public static final String EQL_SPECIALIZER_NAME = LispNames.CLOSER_MOP_PKG + ":" + EQL_SPECIALIZER;
 
@@ -1517,8 +1520,8 @@ public final class ClosRegistry {
 		names.addAll(FIND_CLASS_ONLY_CLASS_NAMES);
 		names.addAll(List.of(CLASS_NAME, STANDARD_CLASS_NAME, BUILT_IN_CLASS_NAME, "GENERIC-FUNCTION",
 				"STANDARD-GENERIC-FUNCTION", "METHOD", "STANDARD-METHOD", "METHOD-COMBINATION"));
-		names.addAll(List.of("NIL", "ATOM", "BASE-CHAR", LispNames.BFLOAT16, "BIT", "COMPILED-FUNCTION", "EXTENDED-CHAR",
-				"LONG-FLOAT", "SHORT-FLOAT", "SIGNED-BYTE", "STANDARD-CHAR", "UNSIGNED-BYTE"));
+		names.addAll(List.of("NIL", "ATOM", "BASE-CHAR", LispNames.BFLOAT16, "BIT", "COMPILED-FUNCTION",
+				"EXTENDED-CHAR", "LONG-FLOAT", "SHORT-FLOAT", "SIGNED-BYTE", "STANDARD-CHAR", "UNSIGNED-BYTE"));
 		return Set.copyOf(names);
 	}
 
@@ -2919,6 +2922,22 @@ public final class ClosRegistry {
 	/** Records that the program changes the methods of generic functions at run time. */
 	public void recordMethodSetChanges() {
 		this.methodSetChanges = true;
+	}
+
+	private boolean methodConstruction;
+
+	/**
+	 * Whether a program compiled without the generic-function protocol has the
+	 * constructor of {@code standard-method}.
+	 * @return {@code true} once {@link #recordMethodConstruction} ran
+	 */
+	public boolean constructsMethods() {
+		return this.methodConstruction;
+	}
+
+	/** Records that the program gets the constructor of {@code standard-method}. */
+	public void recordMethodConstruction() {
+		this.methodConstruction = true;
 	}
 
 	/**

@@ -11343,6 +11343,12 @@ public final class LispEvaluator {
 	/** The hook generic-functions.lisp's compute-applicable-methods asks. */
 	private static final String GF_STATIC_METHODS = "%GF-STATIC-METHODS";
 
+	/** {@link LispMacroExpander#definedCombinationName} of a generic's name. */
+	private static final String GF_DEFINED_COMBINATION = "%GF-DEFINED-COMBINATION";
+
+	/** The compile paths' list for a function {@code %gf-static-methods} knows here. */
+	private static final String GF_GENERIC_NAMES = "%GF-GENERIC-NAMES";
+
 	/** generic-functions.lisp's metaobject of a method a defmethod defined. */
 	private static final String GF_STATIC_METHOD = "%GF-STATIC-METHOD";
 
@@ -11735,6 +11741,12 @@ public final class LispEvaluator {
 				return generic == null ? LispNil.INSTANCE
 						: eval(LispMacroExpander.staticMethodsForm(generic, this.closRegistry), this.globalEnv);
 			}));
+			this.globalEnv.defineFunction(GF_DEFINED_COMBINATION,
+					new LispFunction(GF_DEFINED_COMBINATION,
+							args -> LispMacroExpander.definedCombinationName(args.get(0) instanceof LispSymbol symbol
+									? this.closRegistry.findGeneric(symbol.name()) : null)));
+			this.globalEnv.defineFunction(GF_GENERIC_NAMES,
+					new LispFunction(GF_GENERIC_NAMES, args -> LispNil.INSTANCE));
 			eval(LispMacroExpander.classKeyRanksForm(), this.globalEnv);
 			this.globalEnv.defineFunction(GF_STATIC_METHOD,
 					new LispFunction(GF_STATIC_METHOD, args -> staticMethodObject(args)));
@@ -12122,6 +12134,10 @@ public final class LispEvaluator {
 									ensureAsdfClassesFor(cons);
 									ensureGeomClassesFor(cons);
 									ensureObjcTypesFor(cons);
+									if (!this.closRegistry.gfProtocol()
+											&& LispMacroExpander.makesMethodMetaobject(cons)) {
+										ensureGfProtocolLoaded();
+									}
 									next = LispMacroExpander.expandMakeInstance(cons, this.closRegistry);
 									break dispatch;
 								case LispNames.SLOT_VALUE:
@@ -14559,7 +14575,20 @@ public final class LispEvaluator {
 			}
 			this.definitions.put(generic, definition(source, parts.get(2), documentation));
 		}
-		return parts.get(1);
+		return definedGenericFunction(source, ((LispSymbol) parts.get(1)).name());
+	}
+
+	/**
+	 * What a {@code defgeneric} answers: the generic function (CLHS), {@code #'name}'s
+	 * value, or its metaobject once the generic-function protocol is loaded -- but of a
+	 * top-level form, whose value only a REPL reads and whose calls a metaobject would
+	 * slow down.
+	 */
+	private LispVal definedGenericFunction(LispCons defgeneric, String name) {
+		return this.gfProtocolLoaded && defgeneric != this.topLevelForm.get()
+				? eval(consListOf(List.of(new LispSymbol("%GF-ENSURE"), quoteForm(defgeneric.toList().get(1)))),
+						this.globalEnv)
+				: functionValue(name);
 	}
 
 	/**

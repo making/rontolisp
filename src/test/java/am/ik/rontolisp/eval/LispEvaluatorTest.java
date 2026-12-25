@@ -19992,8 +19992,8 @@ class LispEvaluatorTest {
 	}
 
 	@Test
-	void defgenericReturnsNameAndRecordsDocumentation() {
-		assertThat(eval("(defgeneric g (x) (:documentation \"doc\"))").print()).isEqualTo("G");
+	void defgenericReturnsTheFunctionAndAcceptsDocumentation() {
+		assertThat(eval("(eq (defgeneric g (x) (:documentation \"doc\")) #'g)").print()).isEqualTo("T");
 	}
 
 	@Test
