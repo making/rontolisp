@@ -2599,7 +2599,7 @@ public final class LispEvaluator {
 			if (args.size() != 2 || !(args.get(1) instanceof LispSymbol tag)) {
 				throw new LispEvalException(LispNames.OBJ_BECOME + " expects (obj 'tag), got " + args.size());
 			}
-			LispInstance inst = requireInstance(LispNames.OBJ_BECOME, args);
+			LispInstance inst = upToDate(requireInstance(LispNames.OBJ_BECOME, args));
 			LispLayout layout = this.closRegistry.findLayoutByTag(tag.name());
 			if (layout == null) {
 				throw new LispEvalException(LispNames.OBJ_BECOME + ": unknown instance type " + tag.name());
@@ -2616,7 +2616,7 @@ public final class LispEvaluator {
 			if (args.size() == 3 && !(args.get(0) instanceof LispInstance)) {
 				return args.get(2);
 			}
-			LispInstance inst = requireInstance(LispNames.OBJ_REF, args);
+			LispInstance inst = upToDate(requireInstance(LispNames.OBJ_REF, args));
 			return inst.slot(requireSlotIndex(LispNames.OBJ_REF, inst, args));
 		}));
 		this.globalEnv.defineFunction(LispNames.OBJ_SET, new LispFunction(LispNames.OBJ_SET, args -> {
@@ -2626,7 +2626,7 @@ public final class LispEvaluator {
 			if (args.size() == 4 && !(args.get(0) instanceof LispInstance)) {
 				return args.get(3);
 			}
-			LispInstance inst = requireInstance(LispNames.OBJ_SET, args);
+			LispInstance inst = upToDate(requireInstance(LispNames.OBJ_SET, args));
 			inst.setSlot(requireSlotIndex(LispNames.OBJ_SET, inst, args), args.get(2));
 			return args.get(2);
 		}));
@@ -2696,6 +2696,7 @@ public final class LispEvaluator {
 			if (!(args.get(0) instanceof LispInstance inst)) {
 				return LispNil.INSTANCE;
 			}
+			upToDate(inst);
 			LispVal list = LispNil.INSTANCE;
 			for (int i = inst.slotCount() - 1; i >= 0; i--) {
 				list = new LispCons(inst.slot(i), list);
@@ -3006,6 +3007,7 @@ public final class LispEvaluator {
 			if (args.size() != 3 || !(args.get(0) instanceof LispInstance obj)) {
 				throw new LispEvalException(LispNames.MOP_FILL_SLOTS + " expects (instance initargs slot-names)");
 			}
+			upToDate(obj);
 			ClosRegistry.ClassInfo info = this.closRegistry.findClass(obj.layout().printName());
 			if (info == null) {
 				// Not a registered class (a struct instance through a user
@@ -6905,6 +6907,7 @@ public final class LispEvaluator {
 		if (!(instance instanceof LispInstance inst) || !(slotName instanceof LispSymbol slotSym)) {
 			return null;
 		}
+		upToDate(inst);
 		String base = slotSym.unqualifiedName();
 		// A :allocation :class slot answers its shared cell, never the instance
 		// mirror -- the registry's effective spec (inherited or re-declared) names the
@@ -11443,6 +11446,33 @@ public final class LispEvaluator {
 	/** The tags whose layout a class redefinition replaced since the last update. */
 	private final Set<String> redefinedLayouts = new HashSet<>();
 
+	/**
+	 * The classes without a {@code :metaclass} as each definition a later one replaced
+	 * made them, by the layout object of the instances made then: such an instance is
+	 * updated when it is next read or written.
+	 */
+	private volatile Map<LispLayout, ClosRegistry.ClassInfo> replacedDefinitions = Map.of();
+
+	/**
+	 * Updates an instance made before its class was defined again with other slots (CLHS
+	 * 4.3.6), where one of its slots is about to be accessed.
+	 * @param instance the instance
+	 * @return the instance
+	 */
+	private LispInstance upToDate(LispInstance instance) {
+		Map<LispLayout, ClosRegistry.ClassInfo> replaced = this.replacedDefinitions;
+		ClosRegistry.ClassInfo made = replaced.isEmpty() ? null : replaced.get(instance.layout());
+		if (made != null) {
+			LispLayout current = this.closRegistry.findLayoutByTag(instance.layout().tag());
+			ClosRegistry.ClassInfo now = this.closRegistry.classes().get(ClosRegistry.normalize(made.name()));
+			if (current != null && now != null && !made.sameStorageAs(now)) {
+				updateObsoleteInstance(instance, made, current,
+						java.util.Objects.requireNonNull(this.closRegistry.findLayoutByTag(ClosRegistry.UNBOUND_TAG)));
+			}
+		}
+		return instance;
+	}
+
 	/** How many class definitions are in progress (a defclass inside a driver hook). */
 	private int classDefinitionDepth;
 
@@ -11513,7 +11543,7 @@ public final class LispEvaluator {
 				LispInstance instance = ref.get();
 				// An instance made since the redefinition already has the new layout.
 				if (instance != null && (madeObsolete || instance.layout() != current)) {
-					updateObsoleteInstance(instance, current, unboundLayout);
+					updateObsoleteInstance(instance, null, current, unboundLayout);
 				}
 			}
 		}
@@ -11538,8 +11568,13 @@ public final class LispEvaluator {
 		return false;
 	}
 
-	/** One instance's update; see {@link #updateObsoleteInstances}. */
-	private void updateObsoleteInstance(LispInstance instance, LispLayout current, LispLayout unboundLayout) {
+	/**
+	 * One instance's update; see {@link #updateObsoleteInstances}.
+	 * @param made the class as the definition the instance was made under made it, null
+	 * for an instance of a {@code :metaclass} class
+	 */
+	private void updateObsoleteInstance(LispInstance instance, ClosRegistry.@Nullable ClassInfo made,
+			LispLayout current, LispLayout unboundLayout) {
 		List<String> oldNames = instance.layout().slotNames();
 		List<String> newNames = current.slotNames();
 		LispVal added = LispNil.INSTANCE;
@@ -11550,7 +11585,9 @@ public final class LispEvaluator {
 			for (int i = newNames.size() - 1; i >= 0; i--) {
 				int old = oldNames.indexOf(newNames.get(i));
 				if (old >= 0) {
-					declared[i] = instance.slot(old);
+					String cell = made == null ? null : made.slots().get(old).sharedCellVar();
+					declared[i] = cell == null || isSharedSlot(current, i) ? instance.slot(old)
+							: this.globalEnv.lookup(cell);
 				}
 				else {
 					declared[i] = new LispInstance(unboundLayout, new LispVal[0]);
@@ -11561,7 +11598,11 @@ public final class LispEvaluator {
 				}
 			}
 			for (int i = oldNames.size() - 1; i >= 0; i--) {
-				if (!newNames.contains(oldNames.get(i))) {
+				// A local slot the new definition shares is discarded too, a shared one
+				// that is gone was no slot of the instance.
+				int now = newNames.indexOf(oldNames.get(i));
+				if (made == null ? now < 0
+						: made.slots().get(i).sharedCellVar() == null && (now < 0 || isSharedSlot(current, now))) {
 					LispSymbol name = slotNameSymbol(instance.layout(), i);
 					discarded = new LispCons(name, discarded);
 					LispVal value = instance.slot(i);
@@ -14198,21 +14239,18 @@ public final class LispEvaluator {
 	}
 
 	private LispVal evalDefclass(LispCons written, Environment env) {
-		LispCons cons = closedOver(written, env);
+		return defineClass(closedOver(written, env), env);
+	}
+
+	private LispVal defineClass(LispCons cons, Environment env) {
 		// A redefinition replaces the class's layout; the instances it made obsolete are
 		// updated once the definition (and any class definition its hooks run) is done.
 		String definedName = cons.toList().size() > 1 && cons.toList().get(1) instanceof LispSymbol nameSym
 				? nameSym.name() : null;
-		LispLayout layoutBefore = definedName == null ? null : this.closRegistry.findClassLayout(definedName);
 		this.classDefinitionDepth++;
 		LispVal defined;
 		try {
-			defined = evalDefclassDefinition(cons, env);
-			LispLayout layoutAfter = definedName == null ? null : this.closRegistry.findClassLayout(definedName);
-			if (layoutBefore != null && layoutAfter != null
-					&& !layoutBefore.slotNames().equals(layoutAfter.slotNames())) {
-				this.redefinedLayouts.add(layoutAfter.tag());
-			}
+			defined = replaceDefinition(definedName, cons, env);
 			if (definedName != null && this.closRegistry.isUnfinalized(definedName)) {
 				this.waitingClassEnvs.put(ClosRegistry.normalize(definedName), env);
 			}
@@ -14223,6 +14261,17 @@ public final class LispEvaluator {
 				Environment waitingEnv = this.waitingClassEnvs.remove(ClosRegistry.normalize(waitingName));
 				evalDefclass(finalizable, waitingEnv != null ? waitingEnv : env);
 			}
+			// The classes below one defined again, as if defined again right behind it:
+			// the recorded form of one below the top level is closed over its place.
+			boolean definedAgain = false;
+			for (LispCons outdated = this.closRegistry
+				.nextOutdatedDefinition(); outdated != null; outdated = this.closRegistry.nextOutdatedDefinition()) {
+				replaceDefinition(((LispSymbol) outdated.toList().get(1)).name(), outdated, this.globalEnv);
+				definedAgain = true;
+			}
+			if (definedAgain) {
+				defineClassDispatchers(null, env);
+			}
 		}
 		finally {
 			this.classDefinitionDepth--;
@@ -14231,6 +14280,40 @@ public final class LispEvaluator {
 			updateObsoleteInstances();
 		}
 		return defined;
+	}
+
+	/** Evaluates a class definition and keeps what the one it replaces made. */
+	private LispVal replaceDefinition(@Nullable String name, LispCons cons, Environment env) {
+		LispLayout layoutBefore = name == null ? null : this.closRegistry.findClassLayout(name);
+		ClosRegistry.ClassInfo classBefore = name == null ? null
+				: this.closRegistry.classes().get(ClosRegistry.normalize(name));
+		LispVal defined = evalDefclassDefinition(cons, env);
+		LispLayout layoutAfter = name == null ? null : this.closRegistry.findClassLayout(name);
+		if (layoutBefore != null && layoutAfter != null) {
+			if (!layoutBefore.slotNames().equals(layoutAfter.slotNames())) {
+				this.redefinedLayouts.add(layoutAfter.tag());
+			}
+			if (classBefore != null && !this.closRegistry.isMetaclassed(classBefore.name())) {
+				Map<LispLayout, ClosRegistry.ClassInfo> replaced = new java.util.IdentityHashMap<>(
+						this.replacedDefinitions);
+				replaced.put(layoutBefore, classBefore);
+				this.replacedDefinitions = replaced;
+			}
+		}
+		return defined;
+	}
+
+	/**
+	 * Defines the dispatchers a class definition reaches: those that can meet an instance
+	 * of a new class, every one that tests a class for one known before, as its ancestors
+	 * may have changed.
+	 */
+	private void defineClassDispatchers(ClosRegistry.@Nullable ClassInfo newClass, Environment env) {
+		for (ClosRegistry.GenericInfo generic : List.copyOf(this.closRegistry.generics().values())) {
+			if (newClass == null ? generic.hasClassMethod() : generic.dispatchesOverNewClass(newClass)) {
+				defineDispatcher(generic.name(), env);
+			}
+		}
 	}
 
 	private LispVal evalDefclassDefinition(LispCons cons, Environment env) {
@@ -14255,7 +14338,13 @@ public final class LispEvaluator {
 		}
 		LispCons registered = cons;
 		String movedFrom = null;
-		if (LispMacroExpander.defclassUsesMetaclass(cons)) {
+		// A class expanded again because a superclass was defined again keeps the
+		// metaobject its driver built.
+		String outdated = cons.toList().get(1) instanceof LispSymbol defined
+				&& this.closRegistry.isOutdatedDefinition(defined.name(), cons) ? defined.name() : null;
+		LispInstance keptMetaobject = outdated != null && this.closRegistry.isMetaclassed(outdated)
+				? this.closRegistry.memoizedClassMetaobject(outdated) : null;
+		if (outdated == null && LispMacroExpander.defclassUsesMetaclass(cons)) {
 			ensureMopProtocolLoaded();
 			if (cons.toList().get(1) instanceof LispSymbol defined) {
 				movedFrom = this.closRegistry.classMovedTo(defined.name());
@@ -14322,14 +14411,17 @@ public final class LispEvaluator {
 				}
 			}
 		}
-		// Every dispatcher when the class was known before, as its ancestors may have
-		// changed, only those it can reach when it is new.
-		ClosRegistry.ClassInfo newClass = newClassName == null ? null : this.closRegistry.findClass(newClassName);
-		for (ClosRegistry.GenericInfo generic : List.copyOf(this.closRegistry.generics().values())) {
-			if (newClass == null ? generic.hasClassMethod() : generic.dispatchesOverNewClass(newClass)) {
-				defineDispatcher(generic.name(), env);
-			}
+		if (outdated != null && keptMetaobject != null) {
+			this.closRegistry.registerClassMetaobject(outdated, keptMetaobject);
 		}
+		for (ClosRegistry.GenericInfo generic : this.closRegistry.takeGenericsWithRemovedMethods()) {
+			defineDispatcher(generic.name(), env);
+		}
+		if (outdated != null) {
+			// The definition it follows defines the dispatchers, once for every class.
+			return LispNil.INSTANCE;
+		}
+		defineClassDispatchers(newClassName == null ? null : this.closRegistry.findClass(newClassName), env);
 		// CLHS: defclass answers the class object, find-class's (lisp-binary binds a
 		// defparameter to it and hands it to moptilities' slot-names).
 		LispVal name = cons.toList().get(1);
