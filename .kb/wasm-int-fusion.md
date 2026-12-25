@@ -104,8 +104,8 @@ count) is made opaque. This backend's own:
   the `LOGXOR`/`LOGAND`/`+` operators. A program spelling the name gets the `LOGXOR` row of the
   operator table (`WasmOperandTypes.LOWERED_TO`), else the report would carry no operator. Pinned
   by `WasmLispCompilerIntegrationTest.aMaskedSignedFieldAnswersTheSameFusedUnfusedAndAsAComponent`.
-- Peepholes: `emitFastWrapped` (unchecked wrap under a non-negative literal `logand` mask or
-  power-of-two `mod`); `emitInlineCheckedLiteral` (a literal `+`/`-` operand is a plain i64 op
+- Peepholes: `emitFastWrapped` (unchecked wrap where the consumer keeps low bits only; "The low
+  bits a consumer keeps"); `emitInlineCheckedLiteral` (a literal `+`/`-` operand is a plain i64 op
   plus ONE signed compare, exact for every i64 incl. `Long.MIN_VALUE`; one shared slot
   `Ctx.fxLitTempSlot`); inline root boxing (only out-of-i31 calls `_int_new`); all-literal
   subtrees constant-fold exactly (overflow / zero divisor aborts the fold).
@@ -115,6 +115,8 @@ count) is made opaque. This backend's own:
   level (`.kb/wasm-ref-type-fold.md`): a condition never boxes to `t`/`nil`.
 - **Raw stores**: `%aset` values compile raw through `tryCompileRaw` + `_iv_set`; a bare
   ArefLeaf/ConstLeaf root is accepted, so `(setf (aref dst i) (aref src j))` moves bytes unboxed.
+  The store keeps the element's width of the value (32 bits through `_iv_set`, which dispatches
+  it), so its root is computed wrapped to it.
   A pinned packed store's subscript compiles raw where its site cannot bail
   (`tryCompileRawSubscript`; [declarations-type-checks.md](declarations-type-checks.md),
   "Declaration-driven array emission").
@@ -185,6 +187,43 @@ or checked step; `fastBails` mirrors `emitFast`'s choices) emits its fast path a
   exact-locals program in `.fusedLocalFunctionsAndUnboxedLocalsMatchTheGenericPath`. In a program
   holding `eval` a celled root proves no range and no celled site is free of bails; "A leaf
   compiled twice" recovers it.
+
+## The low bits a consumer keeps
+
+A subtree under a non-negative literal `logand` mask, a power-of-two `mod`, a signed field or a
+packed store (`Site.kept`) is computed wrapped: `emitFastWrapped(node, kept)` owes its consumer
+the `kept` low bits, and what is above them is anything. `+ - *`, the bitwise operations and a left
+shift pass that on; a right shift by a literal `k` asks for `kept + k` bits, where that is 64 at
+most. A mask or a field that keeps all of them is nothing to emit, nor is one its operand's range
+is inside (`Masked.redundant`).
+
+- **A 32-bit rotation is one `i32.rotl`** (`rotation`): `(logior (logand (ash x s) #xFFFFFFFF)
+  (ash x (- s 32)))`, in either order, `logxor` too, over an `x` whose range is the field. Both
+  shifts must name one node, which an inlined body's parameter is. Where 32 bits or fewer are kept
+  the left shift needs no mask; under `(%mask-signed-field 32 ..)` the value is the field read
+  signed. Java's `x << s | x >>> 32 - s` is not one: its right side is `(logand (ash x (- s 32))
+  mask)`.
+- `#xFFFFFFFF` is `i32.wrap_i64; i64.extend_i32_u`: 2 B against 7, and no constant to load (x86-64's
+  `and` has no such immediate).
+- **A range speaks of what `emitFast` computes**: a step it takes for checked is not one under
+  `emitFastWrapped`. So what a range decides (a mask that is nothing to emit, a rotation's right
+  side) emits its operand by `emitFast`; a rotation's field that is itself masked to 32 bits is
+  the exception. `wrappedBails` / `opBails` mirror the choices.
+- **The trap**: a mask under a right shift drops a carry. `(ash (logand (+ x y) #xFFFFFFFF) -28)`
+  into an octet needs 36 bits and keeps its mask. Pinned with the rotations, on every backend, by
+  `DeclaredIntegerProgram`'s `turns`; the fuel of a compression by
+  `compileInlinableDefunsFuseWithoutChangingResults`.
+
+Measured 2026-12-25 (wasmtime 51, 45 alternating rounds of 10 PBKDF2 derivations, load 4): CPU
+0.534 -> 0.472 s, ratio 0.879 [0.875, 0.890]; `update-sha256-block` 16,607 -> 8,975 B, 2,036 masks
+-> 36. By hand edits of the module the rotations alone are 5-7% and the masks the rest; the same
+block in i32 throughout is no faster. 100,000 SHA-256-shaped compressions 49.3 M fuel -> 41.2 M.
+Raw / `gzip -9`: the PBKDF2 component 665,158 / 160,585 -> 648,221 / 159,844, `ironclad-demo`
+718,708 / 173,708 -> 701,742 / 173,038 (`size` 266,664 / 129,604 -> 266,378 / 129,927), `md5-demo`
+122,313 / 35,644 -> 117,244 / 35,289; at `size` hello-clack 371,606 / 185,456 -> 371,603 / 185,453,
+httpbin 97,744 / 50,672 -> 97,741 / 50,669, `http/Server.java` 121,150 / 64,073 -> 121,138 / 64,064,
+spring-di 1,097,485 / 633,976 -> 1,097,290 / 633,915. None of twelve is larger raw; `gzip` rose by
+323 B above, 53 (`cl-ppcre-demo`) and 5 (hello-clack at the default level).
 
 ## A value first used in two arms
 

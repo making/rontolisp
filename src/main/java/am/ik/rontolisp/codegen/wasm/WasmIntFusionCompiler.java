@@ -492,6 +492,12 @@ final class WasmIntFusionCompiler {
 		/** The innermost caller-level form being classified. */
 		@Nullable LispVal top;
 
+		/**
+		 * The low bits its consumer keeps of the root's value, a packed store's element
+		 * width, or 0 where it takes the value itself.
+		 */
+		int kept;
+
 		Site(LispVal expr, Ordering ordering) {
 			collectAssignedNames(expr, this.assignedNames);
 			this.ordering = ordering;
@@ -893,12 +899,14 @@ final class WasmIntFusionCompiler {
 	 * box even for one op), and so does a bare raw READ -- a packed {@code (aref b i)} or
 	 * an unboxed local as the whole stored value ({@code copy-to-buffer}-style
 	 * vector-to-vector copy loops), which previously boxed every element through the
-	 * generic read only for the store to unbox it again. Returns {@code false} (emitting
-	 * nothing) when the expression is not an integer operation tree. {@code unfused}
-	 * writes the caller's boxed value unboxed for the store, which
+	 * generic read only for the store to unbox it again. The store keeps {@code width}
+	 * low bits of the value, 32 at most: those are what the {@code i64} answers, a root's
+	 * own mask of them left to the store ({@link #emitFastWrapped}). Returns
+	 * {@code false} (emitting nothing) when the expression is not an integer operation
+	 * tree. {@code unfused} writes the caller's boxed value unboxed for the store, which
 	 * {@code --optimize=size} measures against the fused one ({@link WasmSizeChoice}).
 	 */
-	static boolean tryCompileRaw(LispVal expr, WasmLispCompiler.Ctx ctx, Runnable unfused) {
+	static boolean tryCompileRaw(LispVal expr, WasmLispCompiler.Ctx ctx, int width, Runnable unfused) {
 		if (!sitesConsidered(ctx) || WasmSizeChoice.declines(WasmSizeChoice.Kind.RAW, expr, ctx)) {
 			return false;
 		}
@@ -913,6 +921,7 @@ final class WasmIntFusionCompiler {
 		if (classified == null) {
 			return false;
 		}
+		classified.site().kept = width;
 		List<Node> leaves = classified.site().leaves;
 		Node root = classified.roots().get(0);
 		if (root instanceof ExprLeaf) {
@@ -923,13 +932,12 @@ final class WasmIntFusionCompiler {
 			return false;
 		}
 		if (!speedTradesEnabled(ctx) && !WasmSizeChoice.fusedIsSmaller(WasmSizeChoice.Kind.RAW, expr, leafForms(leaves),
-				ctx, () -> tryCompileRaw(expr, ctx, unfused), unfused)) {
+				ctx, () -> tryCompileRaw(expr, ctx, width, unfused), unfused)) {
 			return false;
 		}
-		if (root instanceof ConstLeaf c) {
+		if (root instanceof ConstLeaf) {
 			// A literal (or a tree folded to one): the raw value directly, no blocks.
-			ctx.writer.write(Instruction.I64_CONST);
-			ctx.writer.writeSignedLeb128(c.value());
+			emitFastWrapped(root, width, ctx);
 			return true;
 		}
 		// block $done (result i64) { block $bail { leaf unboxes; fast; br $done }
@@ -939,7 +947,7 @@ final class WasmIntFusionCompiler {
 		ctx.fxLitTempSlot = -1;
 		if (!canBail(classified.site(), List.of(root))) {
 			emitFastEntry(classified.site(), ctx);
-			emitFast(root, ctx);
+			emitFastWrapped(root, width, ctx);
 			ctx.nextI64Local = savedI64;
 			return true;
 		}
@@ -947,7 +955,7 @@ final class WasmIntFusionCompiler {
 		ctx.writer.write(Type.I64);
 		ctx.writer.write(Instruction.BLOCK, 0x40);
 		emitFastEntry(classified.site(), ctx);
-		emitFast(root, ctx);
+		emitFastWrapped(root, width, ctx);
 		ctx.writer.write(Instruction.BR, 1);
 		ctx.writer.write(Instruction.END);
 		emitFallbacks(List.of(root), ctx);
@@ -4147,9 +4155,9 @@ final class WasmIntFusionCompiler {
 				return least <= 0 ? Range.FULL : new Range(0, Long.MAX_VALUE >>> (least - 1));
 			}
 			case LispNames.LOGAND -> {
-				ConstLeaf mask = literalMask(op);
-				if (mask != null) {
-					return new Range(0, mask.value());
+				Masked masked = masked(op);
+				if (masked != null) {
+					return masked.redundant() ? range(masked.operand()) : new Range(0, masked.mask());
 				}
 				return bitwiseRange(op.op(), args.stream().map(WasmIntFusionCompiler::range).toList());
 			}
@@ -4204,13 +4212,146 @@ final class WasmIntFusionCompiler {
 		}
 	}
 
-	/** The non-negative literal mask of a two-operand {@code logand}, or null. */
-	private static @Nullable ConstLeaf literalMask(OpNode op) {
-		if (!LispNames.LOGAND.equals(op.op()) || op.args().size() != 2) {
+	/** The mask of a 32-bit field. */
+	private static final long U32 = 0xFFFF_FFFFL;
+
+	/**
+	 * An operation that keeps the bits a literal spells: {@code (logand operand mask)} by
+	 * a mask that is not negative, or {@code (mod operand 2^k)}, whose mask is
+	 * {@code 2^k - 1} -- two's complement makes that the CL {@code mod} of any i64.
+	 */
+	private record Masked(Node operand, long mask) {
+
+		/** Whether the mask keeps all of the {@code bits} low bits. */
+		boolean keeps(int bits) {
+			return (~this.mask & lowBits(bits)) == 0;
+		}
+
+		/**
+		 * Whether the mask keeps the whole of every value {@link #emitFast} computes for
+		 * the operand, by its range.
+		 */
+		boolean redundant() {
+			if ((this.mask & this.mask + 1) != 0) {
+				return false;
+			}
+			Range value = range(this.operand);
+			return value.lo() >= 0 && value.hi() <= this.mask;
+		}
+
+	}
+
+	private static @Nullable Masked masked(Node node) {
+		if (!(node instanceof OpNode op) || op.args().size() != 2) {
 			return null;
 		}
-		return op.args().get(1) instanceof ConstLeaf m && m.value() >= 0 ? m
-				: op.args().get(0) instanceof ConstLeaf m0 && m0.value() >= 0 ? m0 : null;
+		Node a = op.args().get(0);
+		Node b = op.args().get(1);
+		if (LispNames.LOGAND.equals(op.op())) {
+			return b instanceof ConstLeaf m && m.value() >= 0 ? new Masked(a, m.value())
+					: a instanceof ConstLeaf m && m.value() >= 0 ? new Masked(b, m.value()) : null;
+		}
+		return LispNames.MOD.equals(op.op()) && b instanceof ConstLeaf c && c.value() > 0
+				&& Long.bitCount(c.value()) == 1 ? new Masked(a, c.value() - 1) : null;
+	}
+
+	/** The {@code n} low bits, {@code 1 <= n <= 64}. */
+	private static long lowBits(int n) {
+		return -1L >>> (Long.SIZE - n);
+	}
+
+	/** How many low bits a mask that is not negative reaches, one at least. */
+	private static int width(long mask) {
+		return Math.max(1, Long.SIZE - Long.numberOfLeadingZeros(mask));
+	}
+
+	/**
+	 * The low bits of its operand that a shift by a literal {@code count} needs for the
+	 * {@code kept} low bits of its value, or -1 where one i64 shift does not make them: a
+	 * left shift by 64 or more, bits shifted down from past bit 63.
+	 */
+	private static int shiftNeeds(long count, int kept) {
+		if (count > 0) {
+			return count < Long.SIZE ? (int) Math.max(1, kept - count) : -1;
+		}
+		return count > -Long.SIZE && kept - count <= Long.SIZE ? (int) (kept - count) : -1;
+	}
+
+	/**
+	 * A 32-bit field turned left by {@code left} bits, written as the two shifts it is
+	 * made of: {@code (logior (logand (ash x left) #xFFFFFFFF) (ash x (- left 32)))} over
+	 * an {@code x} in {@code [0, 2^32)}, in either order, {@code logxor} the same (the
+	 * two have no bit in common). One {@code i32.rotl}, over an operand computed once.
+	 *
+	 * @param operand the {@code x} of the right shift, whose range says it is the field
+	 * @param left the bits it turns left by, {@code 1 <= left <= 31}
+	 * @param signed whether the value is the field read signed: the left shift under
+	 * {@code (%mask-signed-field 32 ..)}
+	 */
+	private record Rotation(Node operand, int left, boolean signed) {
+	}
+
+	/**
+	 * The rotation {@code node} is, or null. {@code kept} low bits of its value are used,
+	 * 64 for all of it: up to 32 of them, the left shift needs no mask of its own.
+	 */
+	private static @Nullable Rotation rotation(Node node, int kept) {
+		if (!(node instanceof OpNode op) || op.args().size() != 2
+				|| !LispNames.LOGIOR.equals(op.op()) && !LispNames.LOGXOR.equals(op.op())) {
+			return null;
+		}
+		Rotation rotation = rotation(op.args().get(0), op.args().get(1), kept);
+		return rotation != null ? rotation : rotation(op.args().get(1), op.args().get(0), kept);
+	}
+
+	private static @Nullable Rotation rotation(Node high, Node low, int kept) {
+		if (!(low instanceof OpNode down) || !LispNames.ASH.equals(down.op())
+				|| !(down.args().get(1) instanceof ConstLeaf right) || right.value() >= 0
+				|| right.value() <= -Integer.SIZE) {
+			return null;
+		}
+		int left = (int) (Integer.SIZE + right.value());
+		boolean signed = high instanceof OpNode field && LispNames.MASK_SIGNED_FIELD.equals(field.op())
+				&& ((ConstLeaf) field.args().get(0)).value() == Integer.SIZE;
+		if (kept > Integer.SIZE && !signed && !(masked(high) instanceof Masked field && field.mask() == U32)) {
+			return null;
+		}
+		if (!(low32(high) instanceof OpNode up) || !LispNames.ASH.equals(up.op())
+				|| !(up.args().get(1) instanceof ConstLeaf count) || count.value() != left) {
+			return null;
+		}
+		Node field = down.args().get(0);
+		if (low32(up.args().get(0)) != low32(field)) {
+			return null;
+		}
+		Range value = range(field);
+		return value.lo() >= 0 && value.hi() <= U32 ? new Rotation(field, left, signed) : null;
+	}
+
+	/** {@code node} without the operations around it that keep its low 32 bits. */
+	private static Node low32(Node node) {
+		Node inner = node;
+		while (true) {
+			if (masked(inner) instanceof Masked masked && masked.keeps(Integer.SIZE)) {
+				inner = masked.operand();
+			}
+			else if (inner instanceof OpNode op && LispNames.MASK_SIGNED_FIELD.equals(op.op())
+					&& ((ConstLeaf) op.args().get(0)).value() >= Integer.SIZE) {
+				inner = op.args().get(1);
+			}
+			else {
+				return inner;
+			}
+		}
+	}
+
+	/**
+	 * Whether {@code (%mask-signed-field size x)} is {@code x} for every value
+	 * {@link #emitFast} computes for it, by its range.
+	 */
+	private static boolean keepsSignedField(OpNode op) {
+		long size = ((ConstLeaf) op.args().get(0)).value();
+		return size < Long.SIZE && within(range(op.args().get(1)), signedField((int) size));
 	}
 
 	/**
@@ -4293,28 +4434,30 @@ final class WasmIntFusionCompiler {
 
 	private static boolean opBails(OpNode op) {
 		List<Node> args = op.args();
+		Rotation rotation = rotation(op, Long.SIZE);
+		if (rotation != null) {
+			return rotationBails(rotation);
+		}
 		if (LispNames.MASK_SIGNED_FIELD.equals(op.op())) {
-			return wrappedBails(args.get(1));
+			return keepsSignedField(op) ? fastBails(args.get(1))
+					: wrappedBails(args.get(1), (int) ((ConstLeaf) args.get(0)).value());
 		}
 		if (USHR.equals(op.op())) {
-			return wrappedBails(args.get(0)) || fastBails(args.get(1));
+			return wrappedBails(args.get(0), Long.SIZE) || fastBails(args.get(1));
 		}
 		if (isQuotient(op)) {
 			return fastBails(args.get(0)) || fastBails(args.get(1)) || quotientOverflows(op);
 		}
-		if (LispNames.MOD.equals(op.op()) && args.get(1) instanceof ConstLeaf c && c.value() > 0
-				&& Long.bitCount(c.value()) == 1) {
-			return wrappedBails(args.get(0));
+		Masked masked = masked(op);
+		if (masked != null) {
+			return masked.redundant() ? fastBails(masked.operand())
+					: wrappedBails(masked.operand(), width(masked.mask()));
 		}
 		if (LispNames.ASH.equals(op.op()) && args.get(1) instanceof ConstLeaf c && c.value() <= 0) {
 			return fastBails(args.get(0));
 		}
 		if (LispNames.ASH.equals(op.op()) && !(args.get(1) instanceof ConstLeaf) && countWithin(args.get(1), -63, 0)) {
 			return fastBails(args.get(0)) || fastBails(args.get(1));
-		}
-		ConstLeaf mask = literalMask(op);
-		if (mask != null) {
-			return wrappedBails(args.get(args.get(1) == mask ? 0 : 1));
 		}
 		if (fastBails(args.get(0))) {
 			return true;
@@ -4339,25 +4482,49 @@ final class WasmIntFusionCompiler {
 		return false;
 	}
 
-	private static boolean wrappedBails(Node node) {
+	/** {@link #fastBails} of what {@link #emitFastWrapped} emits. */
+	private static boolean wrappedBails(Node node, int kept) {
 		if (node instanceof CelledCall call) {
-			return wrappedBails(call.body);
+			return wrappedBails(call.body, kept);
 		}
 		if (!(node instanceof OpNode op)) {
 			return fastBails(node);
 		}
+		Rotation rotation = rotation(op, kept);
+		if (rotation != null) {
+			return rotationBails(rotation);
+		}
+		Masked masked = masked(op);
+		if (masked != null) {
+			return masked.keeps(kept) ? wrappedBails(masked.operand(), kept)
+					: masked.redundant() ? fastBails(masked.operand())
+							: wrappedBails(masked.operand(), width(masked.mask() & lowBits(kept)));
+		}
 		return switch (op.op()) {
 			case LispNames.ADD, LispNames.SUB, LispNames.MUL, LispNames.LOGAND, LispNames.LOGIOR, LispNames.LOGXOR,
 					LispNames.LOGNOT ->
-				op.args().stream().anyMatch(WasmIntFusionCompiler::wrappedBails);
-			case LispNames.ASH -> op.args().get(1) instanceof ConstLeaf c && c.value() > 0 && c.value() < 64
-					? wrappedBails(op.args().get(0))
-					: !(op.args().get(1) instanceof ConstLeaf) && countWithin(op.args().get(1), 0, 63)
-							? wrappedBails(op.args().get(0)) || fastBails(op.args().get(1)) : fastBails(node);
+				op.args().stream().anyMatch(arg -> wrappedBails(arg, kept));
+			case LispNames.MASK_SIGNED_FIELD ->
+				((ConstLeaf) op.args().get(0)).value() >= kept ? wrappedBails(op.args().get(1), kept) : fastBails(node);
+			case LispNames.ASH -> {
+				if (op.args().get(1) instanceof ConstLeaf count) {
+					int needs = shiftNeeds(count.value(), kept);
+					yield needs > 0 ? wrappedBails(op.args().get(0), needs) : fastBails(node);
+				}
+				yield countWithin(op.args().get(1), 0, 63)
+						? wrappedBails(op.args().get(0), kept) || fastBails(op.args().get(1)) : fastBails(node);
+			}
 			// the quotient past i64 wraps
 			case LispNames.TRUNCATE, LispNames.FLOOR -> fastBails(op.args().get(0)) || fastBails(op.args().get(1));
 			default -> fastBails(node);
 		};
+	}
+
+	/** {@link #fastBails} of what {@link #emitRotation} emits. */
+	private static boolean rotationBails(Rotation rotation) {
+		Node field = rotation.operand();
+		return masked(field) instanceof Masked masked && masked.mask() == U32
+				? wrappedBails(masked.operand(), Integer.SIZE) : fastBails(field);
 	}
 
 	/**
@@ -4388,7 +4555,7 @@ final class WasmIntFusionCompiler {
 			return true;
 		}
 		for (Node root : roots) {
-			if (fastBails(root)) {
+			if (site.kept > 0 ? wrappedBails(root, site.kept) : fastBails(root)) {
 				return true;
 			}
 		}
@@ -4413,15 +4580,24 @@ final class WasmIntFusionCompiler {
 			// The cells were checked on entry (emitCellChecks).
 			case CelledCall call -> emitFast(call.body, ctx);
 			case OpNode op -> {
-				// (%mask-signed-field k x) keeps the low k <= 64 bits, which the WRAPPED
-				// subtree computes exactly; a narrower field sign-extends from bit k-1.
+				Rotation rotation = rotation(op, Long.SIZE);
+				if (rotation != null) {
+					emitRotation(rotation, ctx);
+					return;
+				}
 				if (isQuotient(op)) {
 					emitQuotient(op, false, ctx);
 					return;
 				}
+				// (%mask-signed-field k x) keeps the low k <= 64 bits, which the WRAPPED
+				// subtree computes exactly; a narrower field sign-extends from bit k-1.
 				if (LispNames.MASK_SIGNED_FIELD.equals(op.op())) {
+					if (keepsSignedField(op)) {
+						emitFast(op.args().get(1), ctx);
+						return;
+					}
 					long size = ((ConstLeaf) op.args().get(0)).value();
-					emitFastWrapped(op.args().get(1), ctx);
+					emitFastWrapped(op.args().get(1), (int) size, ctx);
 					int extend = size == 8 ? Instruction.I64_EXTEND8_S
 							: size == 16 ? Instruction.I64_EXTEND16_S : size == 32 ? Instruction.I64_EXTEND32_S : -1;
 					if (extend >= 0) {
@@ -4447,21 +4623,23 @@ final class WasmIntFusionCompiler {
 					emitFastWrapped(operand instanceof OpNode integer && LispNames.LOGAND.equals(integer.op())
 							&& integer.args().get(1) instanceof ConstLeaf all && all.value() == -1
 									? integer.args().get(0) : operand,
-							ctx);
+							Long.SIZE, ctx);
 					emitFast(op.args().get(1), ctx);
 					ctx.writer.write(Instruction.I64_SHR_U);
 					return;
 				}
-				// (mod x 2^k) with a positive power-of-two literal is a plain mask --
-				// two's complement makes x & (2^k - 1) the CL mod (divisor-signed
-				// result) for ANY i64 x, with no overflow and no helper call. The
-				// masked subtree may compute WRAPPED (its low k bits are exact).
-				if (LispNames.MOD.equals(op.op()) && op.args().get(1) instanceof ConstLeaf c && c.value() > 0
-						&& Long.bitCount(c.value()) == 1) {
-					emitFastWrapped(op.args().get(0), ctx);
-					ctx.writer.write(Instruction.I64_CONST);
-					ctx.writer.writeSignedLeb128(c.value() - 1);
-					ctx.writer.write(Instruction.I64_AND);
+				// (logand X mask) with a non-negative literal, or (mod X 2^k): the masked
+				// result keeps only low bits, which wrap-around i64 arithmetic computes
+				// EXACTLY -- the whole add/sub/mul/shift subtree under the mask can run
+				// unchecked (mod32+-style code pays no _fx_* calls at all).
+				Masked masked = masked(op);
+				if (masked != null) {
+					if (masked.redundant()) {
+						emitFast(masked.operand(), ctx);
+						return;
+					}
+					emitFastWrapped(masked.operand(), width(masked.mask()), ctx);
+					emitMask(masked.mask(), ctx);
 					return;
 				}
 				// (ash x -k) with a literal non-positive count is a plain arithmetic
@@ -4469,9 +4647,11 @@ final class WasmIntFusionCompiler {
 				// it cannot overflow, so no helper call.
 				if (LispNames.ASH.equals(op.op()) && op.args().get(1) instanceof ConstLeaf c && c.value() <= 0) {
 					emitFast(op.args().get(0), ctx);
-					ctx.writer.write(Instruction.I64_CONST);
-					ctx.writer.writeSignedLeb128(c.value() <= -63 ? 63 : -c.value());
-					ctx.writer.write(Instruction.I64_SHR_S);
+					if (c.value() != 0) {
+						ctx.writer.write(Instruction.I64_CONST);
+						ctx.writer.writeSignedLeb128(c.value() <= -63 ? 63 : -c.value());
+						ctx.writer.write(Instruction.I64_SHR_S);
+					}
 					return;
 				}
 				// and by a computed count no shift past 63 bits: its negation
@@ -4484,21 +4664,6 @@ final class WasmIntFusionCompiler {
 					ctx.writer.write(Instruction.I64_SUB);
 					ctx.writer.write(Instruction.I64_SHR_S);
 					return;
-				}
-				// (logand X mask) with a non-negative literal: the masked result keeps
-				// only low bits, which wrap-around i64 arithmetic computes EXACTLY --
-				// the whole add/sub/mul/shl-const subtree under the mask can run
-				// unchecked (mod32+/rol32-style code pays no _fx_* calls at all).
-				if (LispNames.LOGAND.equals(op.op()) && op.args().size() == 2) {
-					ConstLeaf mask = op.args().get(1) instanceof ConstLeaf m && m.value() >= 0 ? m
-							: op.args().get(0) instanceof ConstLeaf m0 && m0.value() >= 0 ? m0 : null;
-					if (mask != null) {
-						emitFastWrapped(op.args().get(op.args().get(1) == mask ? 0 : 1), ctx);
-						ctx.writer.write(Instruction.I64_CONST);
-						ctx.writer.writeSignedLeb128(mask.value());
-						ctx.writer.write(Instruction.I64_AND);
-						return;
-					}
 				}
 				emitFast(op.args().get(0), ctx);
 				boolean arithmetic = switch (op.op()) {
@@ -4547,28 +4712,61 @@ final class WasmIntFusionCompiler {
 	}
 
 	/**
-	 * Emits a subtree whose consumer only keeps LOW bits (it sits under a literal
-	 * {@code logand} mask or a power-of-two {@code mod}): {@code + - *} and
-	 * left-{@code ash} by a literal emit as plain wrap-around i64 ops with NO overflow
-	 * check -- the low {@code k <= 63} bits of a wrapped result equal the
-	 * infinite-precision ones -- and the bitwise ops pass the wrapping license through.
-	 * Anything whose value depends on HIGH bits (a right shift, a general mod/rem, a
-	 * leaf) emits through the ordinary checked path, whose value is exact.
+	 * Emits a subtree whose consumer only keeps the {@code kept} LOW bits of its value --
+	 * it sits under a literal {@code logand} mask, a power-of-two {@code mod} or a signed
+	 * field, or a packed store takes it: those bits are the value's, what is above them
+	 * is anything. {@code + - *} and left-{@code ash} by a literal emit as plain
+	 * wrap-around i64 ops with NO overflow check -- the low bits of a wrapped result
+	 * equal the infinite-precision ones -- and the bitwise ops pass the license through,
+	 * as does a right shift by a literal, which needs as many more bits as it shifts
+	 * down. A mask or a field that keeps all of the {@code kept} bits is nothing to emit.
+	 * Anything whose value depends on HIGH bits (a longer right shift, a general mod/rem,
+	 * a leaf) emits through the ordinary checked path, whose value is exact.
+	 * <p>
+	 * {@link #range} speaks of what {@link #emitFast} computes: here a step it takes for
+	 * checked is not, so a choice made by a range emits its operand there.
 	 */
-	private static void emitFastWrapped(Node node, WasmLispCompiler.Ctx ctx) {
+	private static void emitFastWrapped(Node node, int kept, WasmLispCompiler.Ctx ctx) {
 		if (node instanceof CelledCall call) {
-			emitFastWrapped(call.body, ctx);
+			emitFastWrapped(call.body, kept, ctx);
+			return;
+		}
+		if (node instanceof ConstLeaf c) {
+			// read signed at that width: the shortest literal with those bits, and an
+			// operand the engine's instructions hold where the unsigned one is none
+			ctx.writer.write(Instruction.I64_CONST);
+			ctx.writer.writeSignedLeb128(signExtend(c.value(), kept));
 			return;
 		}
 		if (!(node instanceof OpNode op)) {
 			emitFast(node, ctx);
 			return;
 		}
+		Rotation rotation = rotation(op, kept);
+		if (rotation != null) {
+			emitRotation(rotation, ctx);
+			return;
+		}
+		Masked masked = masked(op);
+		if (masked != null) {
+			if (masked.keeps(kept)) {
+				emitFastWrapped(masked.operand(), kept, ctx);
+			}
+			else if (masked.redundant()) {
+				emitFast(masked.operand(), ctx);
+			}
+			else {
+				long mask = masked.mask() & lowBits(kept);
+				emitFastWrapped(masked.operand(), width(mask), ctx);
+				emitMask(mask, ctx);
+			}
+			return;
+		}
 		switch (op.op()) {
 			case LispNames.ADD, LispNames.SUB, LispNames.MUL -> {
-				emitFastWrapped(op.args().get(0), ctx);
+				emitFastWrapped(op.args().get(0), kept, ctx);
 				for (int i = 1; i < op.args().size(); i++) {
-					emitFastWrapped(op.args().get(i), ctx);
+					emitFastWrapped(op.args().get(i), kept, ctx);
 					ctx.writer.write(switch (op.op()) {
 						case LispNames.ADD -> Instruction.I64_ADD;
 						case LispNames.SUB -> Instruction.I64_SUB;
@@ -4577,9 +4775,9 @@ final class WasmIntFusionCompiler {
 				}
 			}
 			case LispNames.LOGAND, LispNames.LOGIOR, LispNames.LOGXOR -> {
-				emitFastWrapped(op.args().get(0), ctx);
+				emitFastWrapped(op.args().get(0), kept, ctx);
 				for (int i = 1; i < op.args().size(); i++) {
-					emitFastWrapped(op.args().get(i), ctx);
+					emitFastWrapped(op.args().get(i), kept, ctx);
 					ctx.writer.write(switch (op.op()) {
 						case LispNames.LOGAND -> Instruction.I64_AND;
 						case LispNames.LOGIOR -> Instruction.I64_OR;
@@ -4588,22 +4786,37 @@ final class WasmIntFusionCompiler {
 				}
 			}
 			case LispNames.LOGNOT -> {
-				emitFastWrapped(op.args().get(0), ctx);
+				emitFastWrapped(op.args().get(0), kept, ctx);
 				ctx.writer.write(Instruction.I64_CONST);
 				ctx.writer.writeSignedLeb128(-1);
 				ctx.writer.write(Instruction.I64_XOR);
 			}
-			case LispNames.ASH -> {
-				if (op.args().get(1) instanceof ConstLeaf c && c.value() > 0 && c.value() < 64) {
-					emitFastWrapped(op.args().get(0), ctx);
-					ctx.writer.write(Instruction.I64_CONST);
-					ctx.writer.writeSignedLeb128(c.value());
-					ctx.writer.write(Instruction.I64_SHL);
+			case LispNames.MASK_SIGNED_FIELD -> {
+				if (((ConstLeaf) op.args().get(0)).value() >= kept) {
+					emitFastWrapped(op.args().get(1), kept, ctx);
 				}
-				else if (!(op.args().get(1) instanceof ConstLeaf) && countWithin(op.args().get(1), 0, 63)) {
+				else {
+					emitFast(node, ctx);
+				}
+			}
+			case LispNames.ASH -> {
+				if (op.args().get(1) instanceof ConstLeaf count) {
+					int needs = shiftNeeds(count.value(), kept);
+					if (needs < 0) {
+						emitFast(node, ctx);
+						return;
+					}
+					emitFastWrapped(op.args().get(0), needs, ctx);
+					if (count.value() != 0) {
+						ctx.writer.write(Instruction.I64_CONST);
+						ctx.writer.writeSignedLeb128(Math.abs(count.value()));
+						ctx.writer.write(count.value() > 0 ? Instruction.I64_SHL : Instruction.I64_SHR_S);
+					}
+				}
+				else if (countWithin(op.args().get(1), 0, 63)) {
 					// a computed count of at most 63: the wrapped shift keeps every low
 					// bit
-					emitFastWrapped(op.args().get(0), ctx);
+					emitFastWrapped(op.args().get(0), kept, ctx);
 					emitFast(op.args().get(1), ctx);
 					ctx.writer.write(Instruction.I64_SHL);
 				}
@@ -4614,6 +4827,39 @@ final class WasmIntFusionCompiler {
 			case LispNames.TRUNCATE, LispNames.FLOOR -> emitQuotient(op, true, ctx);
 			default -> emitFast(node, ctx);
 		}
+	}
+
+	/**
+	 * Keeps the bits of {@code mask} of the i64 on the stack. A 32-bit field is the i32
+	 * read unsigned: 2 bytes where the literal and its {@code i64.and} are 7, and one
+	 * register move where the engine has no such immediate and loads it.
+	 */
+	private static void emitMask(long mask, WasmLispCompiler.Ctx ctx) {
+		if (mask == U32) {
+			ctx.writer.write(Instruction.I32_WRAP_I64);
+			ctx.writer.write(Instruction.I64_EXTEND_U_I32);
+			return;
+		}
+		ctx.writer.write(Instruction.I64_CONST);
+		ctx.writer.writeSignedLeb128(mask);
+		ctx.writer.write(Instruction.I64_AND);
+	}
+
+	/** Emits a rotation: 5 instructions where its shifts, mask and union are 10. */
+	private static void emitRotation(Rotation rotation, WasmLispCompiler.Ctx ctx) {
+		Node field = rotation.operand();
+		if (masked(field) instanceof Masked masked && masked.mask() == U32) {
+			// a field by its mask, which the wrap is
+			emitFastWrapped(masked.operand(), Integer.SIZE, ctx);
+		}
+		else {
+			emitFast(field, ctx);
+		}
+		ctx.writer.write(Instruction.I32_WRAP_I64);
+		ctx.writer.write(Instruction.I32_CONST);
+		ctx.writer.writeSignedLeb128(rotation.left());
+		ctx.writer.write(Instruction.I32_ROTL);
+		ctx.writer.write(rotation.signed() ? Instruction.I64_EXTEND_S_I32 : Instruction.I64_EXTEND_U_I32);
 	}
 
 	/**

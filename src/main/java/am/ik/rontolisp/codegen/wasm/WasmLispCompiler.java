@@ -12271,11 +12271,6 @@ public final class WasmLispCompiler implements LispCompiler {
 		// every call of a function does"): it runs no more for it, so not only at the
 		// size level.
 		shaken = am.ik.wasm.WasmCallSites.absorb(shaken);
-		// Then the adjacent-instruction peepholes over the finished bodies: what that one
-		// makes adjacent, a constant boxed at every call and unboxed by the callee, and
-		// the tests, whose shapes no pass reads any more
-		// (.kb/optimize-dead-code-elimination.md, "The adjacent-instruction peepholes").
-		shaken = am.ik.wasm.WasmPeephole.finish(shaken);
 		if (prefersSize) {
 			// Then the operands' merge again.
 			am.ik.wasm.WasmOperandParams.Merged merged = am.ik.wasm.WasmOperandParams.merge(shaken,
@@ -12283,7 +12278,14 @@ public final class WasmLispCompiler implements LispCompiler {
 			shaken = merged.module();
 			finalRemap = composed(finalRemap, merged.funcRemap());
 		}
-		else {
+		// Then the adjacent-instruction peepholes over the finished bodies: what those
+		// make adjacent, a constant boxed at every call and unboxed by the callee, and
+		// the tests, whose shapes no pass reads any more
+		// (.kb/optimize-dead-code-elimination.md, "The adjacent-instruction peepholes").
+		// Behind the merge, to which a number pushed wide and narrowed is the operand it
+		// is where it is pushed wide alone.
+		shaken = am.ik.wasm.WasmPeephole.finish(shaken);
+		if (!prefersSize) {
 			// At the speed levels: a null test and a failed cast a call that does not
 			// come back answers leave for one landing a body, where the sites pay for
 			// it (.kb/optimize-dead-code-elimination.md, "The misses of a body, one

@@ -341,7 +341,8 @@ NAME, so the survivor set needs its own soundness argument.
 `WasmInliner.inline` on BOTH wasm backends (`WasmLispCompiler.shakeCore`;
 `NoGcWasmCompiler.compile`), at every `eliminatesDeadCode()` level, on the wasm-GC backend
 once more behind `WasmLocalSink`, and on both over the finished bodies (`finish`, behind
-`WasmCallSites`). Every rewrite is decided by two or three ADJACENT
+`WasmCallSites` and, at the size level, `WasmOperandParams`). Every rewrite is decided by two or
+three ADJACENT
 instructions in one block -- no dataflow, no renumbering -- and all DELETE bytes, so raw and
 gzip move together (`size-measurement.md`).
 
@@ -367,7 +368,11 @@ The rules are listed in `WasmPeephole`. What the source does not say:
   what went), a Lisp Worker some 300 B; none larger.
 - **`finish` alone rewrites a test**: a negated integer comparison is the opposite one, one with
   zero an `i32.eqz`, or nothing in front of a branch, a constant widened an `i64.const` (unsigned too,
-  where it is not negative: a name's id searched for, 144 sites in hello-clack). The passes
+  where it is not negative: a name's id searched for, 144 sites in hello-clack), one narrowed an
+  `i32.const` (372 literal subscripts and stored bytes in the PBKDF2 component) and what is widened
+  only to be narrowed itself (an element copied). In front of `WasmOperandParams.merge` the narrowed
+  constants are operands it takes as i32 parameters: `http/Server.java` at `size` 13 B larger, behind
+  it 12 B smaller. The passes
   in front read the longer forms (`WasmFrameEnds`, `WasmNullBranches`, `WasmUntargetedBlocks`): with
   the rules in the runs above, too, httpbin's Worker is 13 B larger and `http/Server.java`'s 20. The
   rest of what it finds is `WasmCallSites`': a constant every call boxed, moved into the callee that

@@ -465,9 +465,10 @@ class WasmPeepholeTest {
 	void foldsTheTestsOfAFinishedModuleOnly() {
 		// A negated comparison is the opposite one, one with zero a negation, or nothing
 		// in front of a branch, and a constant widened a wide constant -- unsigned, one
-		// that is not negative. A comparison of doubles, which a NaN answers no either
-		// way, keeps its negation. The passes in front look for these shapes, so the
-		// other entry point leaves them.
+		// that is not negative -- or narrowed the narrow one of its low bits, and what is
+		// widened to be narrowed itself. A comparison of doubles, which a NaN answers no
+		// either way, keeps its negation. The passes in front look for these shapes, so
+		// the other entry point leaves them.
 		byte[] negated = body(0, w -> {
 			local(w, Instruction.GET_LOCAL, 0);
 			w.write(Instruction.I32_CONST);
@@ -496,6 +497,7 @@ class WasmPeepholeTest {
 			w.write(Instruction.I32_CONST);
 			w.writeSignedLeb128(-300);
 			w.write(Instruction.I64_EXTEND_S_I32);
+			w.write(Instruction.I64_EXTEND32_S);
 			w.write(Instruction.I32_WRAP_I64);
 		});
 		byte[] unsigned = body(0, w -> {
@@ -503,9 +505,29 @@ class WasmPeepholeTest {
 				w.write(Instruction.I32_CONST);
 				w.writeSignedLeb128(k);
 				w.write(Instruction.I64_EXTEND_U_I32);
+				w.write(Instruction.I64_EXTEND32_S);
 				w.write(Instruction.I32_WRAP_I64);
 			}
 			w.write(Instruction.I32_ADD);
+		});
+		byte[] narrowed = body(0, w -> {
+			local(w, Instruction.GET_LOCAL, 0);
+			w.write(Instruction.I64_EXTEND_U_I32);
+			w.write(Instruction.I32_WRAP_I64);
+			for (long k : new long[] { 0xFFFF_FFFFL, 1L << 40 | 5, Long.MIN_VALUE, -70 }) {
+				w.write(Instruction.I64_CONST);
+				w.writeSignedLeb128(k);
+				w.write(Instruction.I32_WRAP_I64);
+				w.write(Instruction.I32_ADD);
+			}
+		});
+		byte[] narrow = body(0, w -> {
+			local(w, Instruction.GET_LOCAL, 0);
+			for (int k : new int[] { -1, 5, 0, -70 }) {
+				w.write(Instruction.I32_CONST);
+				w.writeSignedLeb128(k);
+				w.write(Instruction.I32_ADD);
+			}
 		});
 		byte[] doubles = body(0, w -> {
 			local(w, Instruction.GET_LOCAL, 0);
@@ -527,19 +549,22 @@ class WasmPeepholeTest {
 			w.write(Instruction.GC_PREFIX, Instruction.ARRAY_NEW_DATA, 0, 0);
 			w.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
 		});
-		byte[] module = module(new int[] { 0, 0, 0, 0, 0, 0 },
-				List.of(negated, withZero, widened, doubles, outside, unsigned));
+		byte[] module = module(new int[] { 0, 0, 0, 0, 0, 0, 0 },
+				List.of(negated, withZero, widened, doubles, outside, unsigned, narrowed));
 		byte[] finished = WasmPeephole.finish(module);
 
 		assertThat(code(finished, 0)).containsExactly("local.get 0", "i32.const", "0x4E", "end");
 		assertThat(code(finished, 1)).containsExactly("local.get 0", "i32.eqz", "if", "i32.const", "else", "i32.const",
 				"end", "end");
-		assertThat(code(finished, 2)).containsExactly("0x42", "0xA7", "end");
+		assertThat(code(finished, 2)).containsExactly("0x42", "0xC4", "0xA7", "end");
 		assertThat(code(finished, 3)).hasSize(7);
-		assertThat(code(finished, 5)).containsExactly("0x42", "0xA7", "i32.const", "0xAD", "0xA7", "i32.add", "end");
-		assertThat(WasmSections.parseCodeEntries(
-				java.util.Objects.requireNonNull(WasmSections.find(WasmSections.parseSections(finished), 10)).payload())
-			.get(4)).isEqualTo(outside);
+		assertThat(code(finished, 5)).containsExactly("0x42", "0xC4", "0xA7", "i32.const", "0xAD", "0xC4", "0xA7",
+				"i32.add", "end");
+		List<byte[]> bodies = WasmSections.parseCodeEntries(
+				java.util.Objects.requireNonNull(WasmSections.find(WasmSections.parseSections(finished), 10))
+					.payload());
+		assertThat(bodies.get(4)).isEqualTo(outside);
+		assertThat(bodies.get(6)).isEqualTo(narrow);
 		assertThat(WasmPeephole.rewrite(module)).isSameAs(module);
 	}
 

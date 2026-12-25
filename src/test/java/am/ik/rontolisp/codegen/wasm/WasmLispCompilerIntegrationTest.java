@@ -27590,11 +27590,10 @@ class WasmLispCompilerIntegrationTest {
 		// A SHA-256-shaped compression (.kb/wasm-int-fusion.md, "Ranges, and sites with
 		// nothing to bail on"): the round variables are exact locals, each round's sites
 		// bail nowhere and keep no fallback, the declared block and the defconstant's
-		// table are read directly, the register stores check their rank inline. 100,000
-		// compressions
-		// measured 61.0 M fuel, 16.8 M of it the start-up, against 95.5 M with the round
-		// variables shadowed and every site carrying its fallback (2026-11-09, wasmtime
-		// 49).
+		// table are read directly, the register stores check their rank inline, a
+		// rotation is one i32.rotl and only a sum shifted down or kept is masked. 100,000
+		// compressions measured 41.2 M fuel, against 49.3 M with every rotation two
+		// shifts, a mask and their union (2026-12-25, wasmtime 51).
 		String compression = """
 				(defun mod32+ (a b) (ldb (byte 32 0) (+ a b)))
 				(defun rol32 (a s) (logior (ldb (byte 32 0) (ash a s)) (ash a (- s 32))))
@@ -27620,13 +27619,14 @@ class WasmLispCompilerIntegrationTest {
 				  (dotimes (i 100000) (compress regs block))
 				  (print (multiple-value-list (values (aref regs 0) (aref regs 3)))))
 				""";
-		assertThat(compileAndRunWithFuel(compression, 75_000_000L)).isEqualTo("(2309246193 1923398755)");
+		assertThat(compileAndRunWithFuel(compression, 45_000_000L)).isEqualTo("(2309246193 1923398755)");
 		// With eval in the program every defun has a cell and +k+ can be written
 		// by name, and compress, a leaf, compiles twice (.kb/wasm-int-fusion.md,
 		// "A leaf compiled twice"): while the cells are empty and +k+ holds its
-		// vector it runs the code above, 62.1 M, against 79.8 M with every site
-		// checking the cells and testing the table.
-		assertThat(compileAndRunWithFuel("(defun run-data (form) (eval form))\n" + compression, 75_000_000L))
+		// vector it runs the code above, 43.1 M, against 51.2 M with the rotations as
+		// shifts (and 17.7 M more with every site checking the cells and testing the
+		// table).
+		assertThat(compileAndRunWithFuel("(defun run-data (form) (eval form))\n" + compression, 47_000_000L))
 			.isEqualTo("(2309246193 1923398755)");
 	}
 

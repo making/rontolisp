@@ -38,9 +38,13 @@ public final class DeclaredIntegerProgram {
 	 * is over an unboxed local of 32 bits, a Java switch's selector: keys side by side
 	 * its slot indexes, and keys far apart or past a fixnum it is compared with, the
 	 * least and the greatest int and what wraps to a key among its values. Spans' lengths
-	 * are compared, computed with and counted to, of a string, a list and a vector. The
-	 * values are the interpreter's, and a JDK's for the hash, the shifts, the masked
-	 * quotients, rho and sched.
+	 * are compared, computed with and counted to, of a string, a list and a vector.
+	 * Turns' are the low bits a consumer keeps: 32-bit rotations with their mask, read
+	 * signed, of a masked sum and -- two of the same shifts, 39 bits wide -- without one;
+	 * stores of what is wider than their element; and masks a shift down needs, the carry
+	 * past bit 31 being what they drop, beside those it does not. The values are the
+	 * interpreter's, a JDK's for the hash, the shifts, the masked quotients, rho and
+	 * sched, and unbounded integers' for turns.
 	 */
 	public static final String PROGRAM = """
 			(deftype int32 () '(signed-byte 32))
@@ -206,6 +210,25 @@ public final class DeclaredIntegerProgram {
 			    (dotimes (i (length s)) (setq n (+ n i)))
 			    (list (= (length s) 0) (- (length s) 1) (< (length v) (length s)) n
 			          (let ((m 0)) (loop for j from 0 below (length v) do (setq m (+ m (aref v j)))) m))))
+			(defun turns (x y)
+			  (declare (type (unsigned-byte 32) x y))
+			  (let ((w (make-array 4 :element-type '(unsigned-byte 32)))
+			        (o (make-array 3 :element-type '(unsigned-byte 8))))
+			    (setf (aref w 0) (logior (ash x 7) (ash x -25)))
+			    (setf (aref w 1) (logand (+ (logand (* x y) 4294967295) y) 4294967295))
+			    (setf (aref w 2) (- (%mask-signed-field 32 y) x))
+			    (setf (aref w 3) (ash (* x y y) -8))
+			    (setf (aref o 0) (ash (logand (+ x y) 4294967295) -28))
+			    (setf (aref o 1) (logand (- x) 255))
+			    (setf (aref o 2) (ash x -31))
+			    (list (logior (logand (ash x 1) 4294967295) (ash x -31))
+			          (logxor (ash x -1) (%mask-signed-field 32 (ash x 31)))
+			          (logior (ash (logand (+ x y) 4294967295) -20) (logand (ash (+ x y) 12) 4294967295))
+			          (logior (ash x 7) (ash x -25))
+			          (logand (ash (logand (+ x y) 4294967295) -4) 1023)
+			          (logand (ash (+ x y) -4) 4294967295)
+			          (%mask-signed-field 32 (logand x 4294967295))
+			          w o)))
 			(print (hash32 "the quick brown fox jumps over the lazy dog"))
 			(print (lanes 9223372036854775807 3))
 			(print (lanes -9223372036854775808 63))
@@ -238,6 +261,9 @@ public final class DeclaredIntegerProgram {
 			(print (beside (vector 1 2 3 4 5 6 7 8 9 10 11 12) 2 9))
 			(print (mapcar #'pick (list 0 1 4 6 7 -1 70000 -70000 2147483647 -2147483648 4294967296 4294967301)))
 			(print (list (spans "" (vector)) (spans "abcd" (vector 1 2 3)) (spans (list 1 2) (vector 5))))
+			(print (turns 2147483649 4294967295))
+			(print (turns 4294967295 4294967295))
+			(print (turns 305419896 0))
 			""";
 
 	/** Mix's stores as {@link #PROGRAM} writes them: through the struct's accessors. */
@@ -285,6 +311,9 @@ public final class DeclaredIntegerProgram {
 			(134876174 (33752068 101124103))
 			(112 12 (40 9) 10 (88 1))
 			(10 12 3 22 6 -2 70002 -69999 2147483650 -2147483648 10 20)
-			((T -1 NIL 0 0) (NIL 3 T 6 6) (NIL 1 T 1 5))""";
+			((T -1 NIL 0 0) (NIL 3 T 6 6) (NIL 1 T 1 5))
+			(3 -1073741824 2048 274877907136 0 402653184 -2147483647 #(192 2147483646 2147483646 4269801472) #(8 255 1))
+			(4294967295 -1 4294963199 549755813887 1023 536870911 -1 #(4294967295 0 0 50331647) #(15 1 1))
+			(610839792 152709948 1164411171 39093746697 359 19088743 305419896 #(439041033 0 3989547400 0) #(1 136 0))""";
 
 }
