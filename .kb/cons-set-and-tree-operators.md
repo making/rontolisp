@@ -113,11 +113,17 @@ elements of one list, so a duplicate within `list2` stays, as in SBCL. ci-spec `
 
 ## An argument that is no list
 
-`butlast`, `nbutlast`, `ldiff`, `pairlis`, `copy-alist` and a negative count of `last` / `butlast` are
-type-errors with the argument (a dotted tail for `copy-alist` and `pairlis`) as datum: a `%check-list` where the
-walk starts or at its end, none where the argument is a literal proper list. `pairlis` stops at the shorter list
-and keeps the keys' order, which CLHS leaves open. ci-spec
+`butlast`, `nbutlast`, `ldiff`, `pairlis` and `copy-alist` are type-errors with the argument (a dotted tail for
+`copy-alist` and `pairlis`) as datum: a `%check-list` where the walk starts or at its end, none where the argument is
+a literal proper list. `pairlis` stops at the shorter list and keeps the keys' order, which CLHS leaves open. ci-spec
 `list-sequence-and-integer-operators-refuse-an-argument-outside-their-type`.
+
+**A count of `last` / `butlast` / `nbutlast` and `isqrt`'s argument is an integer that is not negative**, or the
+`UNSIGNED-BYTE` type-error SBCL signals: `(%check-count n 'op)` (`LispMacroExpander.checkedCountOf`; none where the
+count is written as such an integer), a call of the program's one `%check-count-runtime` where the backend injected it
+(`programUsesCountCheck`). Written out at each site the test was 11 B more a wrapper than the `(< n 0)` it replaced,
+and grew two Workers; one helper is smaller than either (2026-12-25, `--optimize=size`, raw / gzip -9: hello-clack
+371,614 / 185,499 -> 371,570 / 185,491, hello-ningle 757,783 / 366,225 -> 757,752 / 366,229).
 
 ## Pinning tests
 

@@ -221,7 +221,8 @@ type and zero fill.**
   ran would find no defun**, so the lowering asks `ctx.functions` and falls back to the
   inline seven arms; `:initial-contents`/`:displaced-to` expand inline too.
 - **A `deftype` ALIAS held in a VARIABLE resolves through a SECOND generated defun**
-  `%make-array-et-alias` (one arm per registered alias, answering the canonical spelling),
+  `%make-array-et-alias` (one arm per registered alias and per `(name args...)` of a parameterized
+  `deftype` the program spells, answering the canonical spelling),
   which the lowering wraps the designator in — otherwise `et` bound to `'octet` reaches the
   `t` arm while the interpreter packs. **That table carries ONLY the aliases naming one of
   the specialized codes** — it asks `ArrayElementTypes.codeOf`, so it needs no count: a

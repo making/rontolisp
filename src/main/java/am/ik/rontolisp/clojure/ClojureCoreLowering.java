@@ -252,7 +252,7 @@ final class ClojureCoreLowering {
 			case "remove-all-methods":
 				// every method and preference gone, answering the multimethod
 				arity(name, n, 1, 1);
-				return removeAllMethodsOf(ctx, items);
+				return ctx.defining(removeAllMethodsOf(ctx, items));
 			case "extenders":
 				// the extended tags as a seq, :object last for the default
 				arity(name, n, 1, 1);

@@ -459,23 +459,25 @@ final class ClojureMacroLowering {
 	}
 
 	/**
-	 * The heads of a top-level datum whose every lowered form is a definition -- a
-	 * function, a method or protocol table store, a record's constructors -- so the macro
-	 * evaluator replays all of it. Any other datum's statements ({@code prn}, a
-	 * {@code swap!}, a server start) run only in the program.
-	 */
-	private static final Set<String> DEFINITION_HEADS = Set.of("defn", "defn-", "definline", "defmulti", "defmethod",
-			"defprotocol", "defrecord", "deftype", "extend-protocol", "extend-type", "extend", "defstruct");
-
-	/**
 	 * Hands one top-level datum's lowered forms to the macro evaluator, so a macro body
 	 * expanding below it calls what it defined, like the oracle's form-by-form load. A
 	 * {@code defun} and a {@code declaim} go as they are; a {@code def}'s store
 	 * ({@code setq}, a dynamic var's {@code defparameter}) as a root whose value runs
 	 * only when an expansion reads it; a {@code defonce}'s the same, unless the var is
-	 * bound; a {@code progn} member by member; any other form only from a datum
-	 * {@link #DEFINITION_HEADS} names. The predicates of the classes caught so far go
-	 * first. Nothing runs here: the evaluator queues it for its next evaluation.
+	 * bound; a {@code progn} member by member; any other form only from a datum that
+	 * defines something. The predicates of the classes caught so far go first. Nothing
+	 * runs here: the evaluator queues it for its next evaluation.
+	 *
+	 * <p>
+	 * A datum defines when one of its forms holds a definition
+	 * ({@link #holdsDefinition}): a record's or a protocol's table stores run beside its
+	 * functions, and so does all of a wrapper (a let, a when, a binding, a letfn, an if)
+	 * around a definition, or of what a program macro expands to -- the oracle defines a
+	 * var there all the same, and the wrapper's bindings are in reach of what it defines,
+	 * so the function (or the macro) it makes closes over them. A top-level do is its
+	 * members instead, each handed over on its own (the lowering splits it), so it keeps
+	 * its statements out of the macro-time image. The statements of any other datum
+	 * ({@code prn}, a {@code swap!}, a server start) run only in the program.
 	 * @param ctx the lowering
 	 * @param datum the top-level datum
 	 * @param forms its lowered forms
@@ -490,18 +492,9 @@ final class ClojureMacroLowering {
 		if (items != null && !items.isEmpty() && ClojureLowerUtil.isSymbolNamed(items.get(0), "defmacro")) {
 			return; // its expander is already there
 		}
-		boolean definitions = items != null && !items.isEmpty() && items.get(0) instanceof LispSymbol head
-				&& DEFINITION_HEADS.contains(head.name()) && ctx.lookupVar(head.name()) == null;
-		// A wrapper (a let, a when, a binding, a letfn, an if) holding a definition
-		// defines a var all the same in the oracle, and its bindings are in reach of
-		// what it defines: the whole datum runs, so the function (or the macro) it
-		// makes closes over them. A top-level do is its members instead, each handed
-		// over on its own (the lowering splits it), so it keeps its statements out of
-		// the macro-time image.
-		boolean wrapped = !definitions && !isDoDatum(items)
-				&& forms.stream().anyMatch(ClojureMacroLowering::holdsDefinition);
+		boolean defines = !isDoDatum(items) && forms.stream().anyMatch(form -> holdsDefinition(ctx, form, Set.of()));
 		for (LispVal form : forms) {
-			handOverForm(ctx, evaluator, form, definitions || wrapped, false);
+			handOverForm(ctx, evaluator, form, defines, false);
 		}
 	}
 
@@ -512,21 +505,23 @@ final class ClojureMacroLowering {
 	/**
 	 * Whether a lowered form makes a definition when it runs: a {@code defun}, a
 	 * {@code declaim}, a var store ({@code defparameter}, a {@code %clojure-var-store}, a
-	 * {@code setq} of a variable no binding of the form around it binds). Quoted data
-	 * holds none, and neither does a function: a {@code lambda}'s body and a local
-	 * function's run when they are called, not when the form runs (until 2026-11-09 a
-	 * statement calling a fn that assigns a local -- {@code dissoc}'s walk -- was a
+	 * {@code setq} of a variable no binding of the form around it binds), what a
+	 * multimethod or a protocol answers changed ({@link ClojureLowering#defining}).
+	 * Quoted data holds none, and neither does a function: a {@code lambda}'s body and a
+	 * local function's run when they are called, not when the form runs (until 2026-11-09
+	 * a statement calling a fn that assigns a local -- {@code dissoc}'s walk -- was a
 	 * wrapper, so it ran at lower time, where the native binary refused the reflection it
 	 * reached). Anything else is searched member by member, a {@code let}'s body with its
 	 * names bound.
+	 * @param ctx the lowering
 	 * @param form the lowered form
-	 * @return whether it defines a var
+	 * @param locals the variables a binding around the form binds
+	 * @return whether it defines something
 	 */
-	private static boolean holdsDefinition(LispVal form) {
-		return holdsDefinition(form, Set.of());
-	}
-
-	private static boolean holdsDefinition(LispVal form, Set<String> locals) {
+	private static boolean holdsDefinition(ClojureLowering ctx, LispVal form, Set<String> locals) {
+		if (ctx.isDefining(form)) {
+			return true;
+		}
 		List<LispVal> items = ClojureLowerUtil.items(form);
 		if (items == null || items.isEmpty() || !(items.get(0) instanceof LispSymbol head)) {
 			return false;
@@ -538,7 +533,7 @@ final class ClojureMacroLowering {
 			case "SETQ" -> {
 				for (int i = 1; i < items.size(); i += 2) {
 					if (items.get(i) instanceof LispSymbol var && !locals.contains(var.name())
-							|| i + 1 < items.size() && holdsDefinition(items.get(i + 1), locals)) {
+							|| i + 1 < items.size() && holdsDefinition(ctx, items.get(i + 1), locals)) {
 						return true;
 					}
 				}
@@ -548,12 +543,12 @@ final class ClojureMacroLowering {
 				return false;
 			}
 			case "LET", "LET*" -> {
-				return items.size() > 1 && letHoldsDefinition(items, head.name().endsWith("*"), locals);
+				return items.size() > 1 && letHoldsDefinition(ctx, items, head.name().endsWith("*"), locals);
 			}
 			case "LABELS", "FLET" -> {
 				// the local functions run when called; the body runs with the form
 				for (LispVal member : items.subList(Math.min(2, items.size()), items.size())) {
-					if (holdsDefinition(member, locals)) {
+					if (holdsDefinition(ctx, member, locals)) {
 						return true;
 					}
 				}
@@ -561,7 +556,7 @@ final class ClojureMacroLowering {
 			}
 			default -> {
 				for (LispVal member : items.subList(1, items.size())) {
-					if (holdsDefinition(member, locals)) {
+					if (holdsDefinition(ctx, member, locals)) {
 						return true;
 					}
 				}
@@ -575,12 +570,13 @@ final class ClojureMacroLowering {
 	 * runs in (a {@code let*}'s sees the names bound ahead of it), the body with every
 	 * name bound.
 	 */
-	private static boolean letHoldsDefinition(List<LispVal> items, boolean sequential, Set<String> locals) {
+	private static boolean letHoldsDefinition(ClojureLowering ctx, List<LispVal> items, boolean sequential,
+			Set<String> locals) {
 		Set<String> bound = new HashSet<>(locals);
 		List<LispVal> bindings = ClojureLowerUtil.items(items.get(1));
 		for (LispVal binding : bindings == null ? List.<LispVal>of() : bindings) {
 			List<LispVal> pair = ClojureLowerUtil.items(binding);
-			if (pair != null && pair.size() > 1 && holdsDefinition(pair.get(1), sequential ? bound : locals)) {
+			if (pair != null && pair.size() > 1 && holdsDefinition(ctx, pair.get(1), sequential ? bound : locals)) {
 				return true;
 			}
 			LispVal name = pair != null && !pair.isEmpty() ? pair.get(0) : binding;
@@ -589,7 +585,7 @@ final class ClojureMacroLowering {
 			}
 		}
 		for (LispVal member : items.subList(2, items.size())) {
-			if (holdsDefinition(member, bound)) {
+			if (holdsDefinition(ctx, member, bound)) {
 				return true;
 			}
 		}
@@ -614,10 +610,10 @@ final class ClojureMacroLowering {
 	}
 
 	private static void handOverForm(ClojureLowering ctx, ClojureMacroEvaluator evaluator, LispVal form,
-			boolean definitions, boolean once) {
+			boolean defines, boolean once) {
 		LispVal guarded = ctx.defonceStores.get(form);
 		if (guarded != null) {
-			handOverForm(ctx, evaluator, guarded, definitions, true);
+			handOverForm(ctx, evaluator, guarded, defines, true);
 			return;
 		}
 		List<LispVal> items = ClojureLowerUtil.items(form);
@@ -627,7 +623,7 @@ final class ClojureMacroLowering {
 		switch (head.name().toUpperCase(java.util.Locale.ROOT)) {
 			case "PROGN" -> {
 				for (LispVal member : items.subList(1, items.size())) {
-					handOverForm(ctx, evaluator, member, definitions, once);
+					handOverForm(ctx, evaluator, member, defines, once);
 				}
 			}
 			case "DEFUN", "DECLAIM" -> evaluator.define(form);
@@ -660,7 +656,7 @@ final class ClojureMacroLowering {
 				// def's lazy init)
 			}
 			default -> {
-				if (definitions) {
+				if (defines) {
 					evaluator.define(form);
 				}
 			}

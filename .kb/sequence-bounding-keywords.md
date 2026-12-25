@@ -67,8 +67,9 @@ resolves through the compilers' function-designator normalization).
 not of type LIST`; `CDR` outside a `:start`/`:end` window), SBCL's datum. It costs no byte: `ref.is_null` is shorter
 than `ref.test $cons`. With `(atom cur)` the tail was the end of the list and the answer wrong; a `%check-list` beside
 it was 16 B in `%position-runtime` and 5 B a site (httpbin +15 B). A tail the walk never reaches (a match before it, an
-`:end`) is not looked for, where SBCL takes the length first. `sort` and `subseq` still end at the atom. The
-interpreter's natives signal it from `LispEvaluator.dottedTail`; `SequenceScanFast` declines a dotted list.
+`:end`) is not looked for, where SBCL takes the length first. `sort`'s walk to the middle ends at nil too, before a
+cell is relinked; `subseq` still ends at the atom. The interpreter's natives signal it from
+`LispEvaluator.dottedTail`; `SequenceScanFast` declines a dotted list.
 
 ## Every bound is checked once, before the walk
 

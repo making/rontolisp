@@ -3,8 +3,8 @@
 Difficulty: Low
 
 `(nthcdr -1 l)`, and `(nth -1 l)` with it, is a `type-error` in SBCL 2.2.9 (`UNSIGNED-BYTE`); here the interpreter, the
-JVM and wasm answer the list, for a negative count of any width. `last` and `butlast` refuse one, `(integer 0)`, on
-every backend.
+JVM and wasm answer the list, for a negative count of any width. `last`, `butlast` and `nbutlast` refuse one,
+`UNSIGNED-BYTE`, on every backend.
 
 **What decides it is a Worker's size.** The refusal in `_nthcdr`'s body (a signed test, the compound type and
 `_type_err_of`) was measured 2026-12-25, size level, raw / gzip -9: httpbin's Worker 101,293 / 50,922 -> 101,330 /
@@ -13,8 +13,8 @@ knows its count is not negative can test it for zero, 3 B a walk less, which doe
 
 ## Plan
 
-1. Take the 37 B, or find where a module has them already: `last`'s and `butlast`'s refusal is written out at every site
-   (`LispMacroExpander.negativeCountCheck`), and one helper could read and refuse all three counts.
+1. Take the 37 B, or find where a module has them already: `last`, `butlast` and `nbutlast` call one helper
+   (`LispMacroExpander.checkCountRuntimeWrapper`), which `_nthcdr` could call where the program carries it.
 2. `emitNthcdrCount` reads the count unsigned, so a negative one is 0 there: the refusal wants the signed truncation.
    A literal negative count is no walk at all (`WasmNthcdrCompiler`).
 3. The interpreter's built-in and the JVM's `_nthcdr` the same, under `NTHCDR`'s name; rows in

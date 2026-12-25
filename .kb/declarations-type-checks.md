@@ -219,9 +219,9 @@ What the Java front end lowers every `int` and `long` operation to (`.kb/java-fr
   (Booking 1,143,837 -> 1,136,369 B), the rule beat that (1,133,686), every declared parameter raw
   was worse (1,143,772). A store checks the range unless the value's range is within it
   (`emitStoreCheck`), a boxed value's in the arm of each representation that does not prove it
-  (`emitShadowStore`). On wasm a binding that would be a dual local is exact too where it is read
-  raw no less than boxed, its subscripts counted raw (`readNoLessRaw`;
-  [wasm-unboxed-locals.md](wasm-unboxed-locals.md), "The exact flavour").
+  (`emitShadowStore`). On wasm a binding that would be a dual local is exact too, and so is a
+  binding or parameter nothing assigns that is read raw twice, its boxed reads the box it came in
+  ([wasm-unboxed-locals.md](wasm-unboxed-locals.md), "The exact flavour").
 - **A false declaration traps where the trusted value is taken** -- the unbox, the store -- and
   never yields a wrong value: no range is used before its check. The interpreter reads none of
   these. The size level reads a declared fixnum binding (`Range.fixnum`) never assigned, and only
@@ -379,9 +379,15 @@ metaobject normalization that turns a class object into a name.
 - **The table carries only the aliases the program SPELLS** (`narrowedDeftypeAliases`): unnarrowed
   it cost array-operations +10.7% (the alias NAMES), narrowed +1.9%.
 - Not covered: a designator built at run time out of characters answers `nil` on the compile paths
-  (the interpreter resolves it). An alias as the ELEMENT type of a computed compound (`(vector
-  my-char)`) is compared unresolved on all four. The `make-array :element-type` half is
-  [array-literals.md](array-literals.md), a DIFFERENT narrowing.
+  (the interpreter resolves it).
+- **Every reader of an ELEMENT type resolves it, an alias or a parameterized `(name args...)`,
+  literal or computed**: `make-array`, the sequence constructors, `typep`, `subtypep`. A computed
+  `coerce` asks `typep` of the vector `make-array` built, so one reader behind the others is a
+  `type-error` over a right answer. A literal goes through `resolveElementTypeAlias`; a computed one
+  through `%deftype-alias` in `%typep-compound-runtime`, only where an entry names a specialized type
+  (`RuntimeDeftypeTable.namesElementType`), and through `%make-array-et-alias` in `make-array` and
+  `subtypep` ([array-literals.md](array-literals.md), a DIFFERENT narrowing). ci-spec standalone
+  `every-sequence-constructor-reads-its-type-s-element-alias-and-length`.
 
 ## A `deftype` below the top level
 **The compile paths resolve a type when they compile, so a `deftype` in a function body or a

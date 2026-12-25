@@ -154,7 +154,7 @@ class BuiltinFunctionWrapperCatalogTest {
 			.doesNotContain("RONTOLISP::%GRAY-CLOSE-DISPATCH");
 		assertThat(values(LispNames.CLOSE, false, "%GRAY-CLOSE-DISPATCH"))
 			.contains("(RONTOLISP::%GRAY-CLOSE-DISPATCH |a0|)")
-			.contains(":ABORT")
+			.contains("(%CHECK-KEYWORDS-ABORT |r| \"CLOSE\")")
 			.doesNotContain("(CLOSE |a0|)");
 	}
 

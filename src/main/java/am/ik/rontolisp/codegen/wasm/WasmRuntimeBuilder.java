@@ -1820,9 +1820,10 @@ final class WasmRuntimeBuilder {
 	 * PATHNAME layout {@code #P"namestring"} under {@code prin1} / the bare namestring
 	 * under {@code princ} (CLHS 22.1.3.11, no slot syntax). The {@code #S}/{@code #<}
 	 * frame and the colon on each slot key are literal syntax and so are written in BOTH
-	 * escape modes (CLHS 22.1.3.12); only the slot VALUES go through {@code elementFunc},
-	 * which is {@code FUNC_PRINT_VAL} for {@code prin1} and {@code FUNC_PRINC_VAL} for
-	 * {@code princ} (also how this branch tells the two escape modes apart).
+	 * escape modes (CLHS 22.1.3.12); the type's name and the slot VALUES go through
+	 * {@code elementFunc}, which is {@code FUNC_PRINT_VAL} for {@code prin1} and
+	 * {@code FUNC_PRINC_VAL} for {@code princ} (also how this branch tells the two escape
+	 * modes apart).
 	 *
 	 * <p>
 	 * The branch is a FIXED-SIZE loop driven by the layout record in linear memory, not a
@@ -1849,7 +1850,7 @@ final class WasmRuntimeBuilder {
 	 * end needs the pop.
 	 * @param w the writer for the printer body
 	 * @param st the module string table, still open for appends
-	 * @param elementFunc the per-slot-value renderer
+	 * @param elementFunc the renderer of the type's symbol and each slot value
 	 * @param instanceTypeIndex the {@code TYPE_INSTANCE} index, or -1
 	 * @param renderPathGlobalIndex the rendering-path global (a lazily allocated
 	 * {@code TYPE_HASH_BUCKETS} array behind a {@code (mut (ref null eq))})
@@ -1945,64 +1946,14 @@ final class WasmRuntimeBuilder {
 		w.write(Instruction.ELSE);
 		emitWriteString(w, openStruct);
 		w.write(Instruction.END);
-		// the printed type name, a symbol: princ writes its name alone (CLHS 22.1.3.3.1),
-		// what follows the last colon
-		if (!escape) {
-			getLocal(w, addrSlot);
-			layoutFormat.nameLength(w);
-			w.write(Instruction.SET_LOCAL);
-			w.writeUnsignedLeb128(idxSlot);
-			w.write(Instruction.BLOCK, 0x40);
-			w.write(Instruction.LOOP, 0x40);
-			w.write(Instruction.GET_LOCAL);
-			w.writeUnsignedLeb128(idxSlot);
-			w.write(Instruction.I32_EQZ);
-			w.write(Instruction.BR_IF);
-			w.writeUnsignedLeb128(1);
-			getLocal(w, addrSlot);
-			layoutFormat.nameOffset(w);
-			w.write(Instruction.GET_LOCAL);
-			w.writeUnsignedLeb128(idxSlot);
-			w.write(Instruction.I32_ADD);
-			w.write(Instruction.I32_CONST);
-			w.writeSignedLeb128(1);
-			w.write(Instruction.I32_SUB);
-			w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
-			w.write(Instruction.I32_CONST);
-			w.writeSignedLeb128(':');
-			w.write(Instruction.I32_EQ);
-			w.write(Instruction.BR_IF);
-			w.writeUnsignedLeb128(1);
-			w.write(Instruction.GET_LOCAL);
-			w.writeUnsignedLeb128(idxSlot);
-			w.write(Instruction.I32_CONST);
-			w.writeSignedLeb128(1);
-			w.write(Instruction.I32_SUB);
-			w.write(Instruction.SET_LOCAL);
-			w.writeUnsignedLeb128(idxSlot);
-			w.write(Instruction.BR);
-			w.writeUnsignedLeb128(0);
-			w.write(Instruction.END);
-			w.write(Instruction.END);
-		}
-		else {
-			w.write(Instruction.I32_CONST);
-			w.writeSignedLeb128(0);
-			w.write(Instruction.SET_LOCAL);
-			w.writeUnsignedLeb128(idxSlot);
-		}
+		// the type's name, a symbol
 		getLocal(w, addrSlot);
 		layoutFormat.nameOffset(w);
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(idxSlot);
-		w.write(Instruction.I32_ADD);
 		getLocal(w, addrSlot);
 		layoutFormat.nameLength(w);
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(idxSlot);
-		w.write(Instruction.I32_SUB);
+		WasmEmitHelper.emitStrBuildCall(w);
 		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_WRITE_STR);
+		w.writeUnsignedLeb128(elementFunc);
 		getLocal(w, addrSlot);
 		layoutFormat.slotCount(w);
 		w.write(Instruction.SET_LOCAL);
@@ -3425,6 +3376,9 @@ final class WasmRuntimeBuilder {
 		/** Whether nothing reads the text ({@code Ctx.unreadReports}). */
 		private final boolean unread;
 
+		/** The functions the program signals its raw failures by, or null. */
+		private final @Nullable RawFailures rawFailures;
+
 		private WasmLispCompiler.StringTable.@Nullable StringEntry notFunctionPrefix;
 
 		private WasmLispCompiler.StringTable.@Nullable StringEntry undefinedPrefix;
@@ -3471,13 +3425,26 @@ final class WasmRuntimeBuilder {
 
 		NotFunctionReport(WasmLispCompiler.StringTable stringTable, @Nullable ConditionInstance typeError,
 				@Nullable ConditionInstance undefinedFunction, int undefinedNameSlot, boolean identityHash,
-				boolean unread) {
+				boolean unread, @Nullable RawFailures rawFailures) {
 			this.stringTable = stringTable;
 			this.typeError = typeError;
 			this.undefinedFunction = undefinedFunction;
 			this.undefinedNameSlot = undefinedFunction != null ? undefinedNameSlot : -1;
 			this.identityHash = identityHash;
 			this.unread = unread;
+			this.rawFailures = rawFailures;
+		}
+
+		/** Whether the value in local 0 is handed to the program's own failure. */
+		private boolean emitRaw(WasmWriter w) {
+			if (this.rawFailures == null) {
+				return false;
+			}
+			emitRawFailure(w, this.rawFailures.type(), () -> {
+				w.write(Instruction.GET_LOCAL);
+				w.writeUnsignedLeb128(0);
+			});
+			return true;
 		}
 
 		private void intern() {
@@ -3499,6 +3466,9 @@ final class WasmRuntimeBuilder {
 		 * @param byteLocal a spare {@code i32} local
 		 */
 		void emitUndefinedThrow(WasmWriter w, int msgLocal, int byteLocal) {
+			if (emitRaw(w)) {
+				return;
+			}
 			if (!this.unread) {
 				intern();
 			}
@@ -3589,6 +3559,9 @@ final class WasmRuntimeBuilder {
 		 * @param msgLocal a spare {@code (ref null eq)} local
 		 */
 		void emitNotFunctionThrow(WasmWriter w, int msgLocal) {
+			if (emitRaw(w)) {
+				return;
+			}
 			if (this.unread) {
 				emitUnreadThrow(w, this.typeError, this.identityHash);
 				return;
@@ -4065,6 +4038,47 @@ final class WasmRuntimeBuilder {
 			w.writeUnsignedLeb128(0);
 			emitConditionThrow(w, instance, 1, 0);
 		}
+		w.write(Instruction.END);
+		return body.toByteArray();
+	}
+
+	/**
+	 * The functions a program signals its raw failures by.
+	 *
+	 * @param type the index of {@code LispNames.RAW_FAILURE_INTERNAL}
+	 * @param index the index of {@code LispNames.RAW_INDEX_FAILURE_INTERNAL}
+	 * @param division the index of {@code LispNames.RAW_DIVISION_FAILURE_INTERNAL}
+	 */
+	record RawFailures(int type, int index, int division) {
+	}
+
+	/**
+	 * Emits the call of one of {@link RawFailures}, which never returns.
+	 * @param w the writer
+	 * @param function the function's index
+	 * @param arguments pushes its arguments
+	 */
+	static void emitRawFailure(WasmWriter w, int function, Runnable arguments) {
+		w.write(Instruction.REF_NULL); // the environment
+		w.writeHeapType(Type.EQ);
+		arguments.run();
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(function);
+		w.write(Instruction.UNREACHABLE);
+	}
+
+	/**
+	 * Builds {@code _div_zero () -> ()} of a program that signals its raw failures
+	 * itself.
+	 * @param failures the program's functions
+	 * @return the function body
+	 */
+	static byte[] buildRawFailureDivZeroBody(RawFailures failures) {
+		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
+		WasmWriter w = new WasmWriter(body);
+		w.write(0); // no locals
+		emitRawFailure(w, failures.division(), () -> {
+		});
 		w.write(Instruction.END);
 		return body.toByteArray();
 	}
@@ -6315,6 +6329,24 @@ final class WasmRuntimeBuilder {
 	}
 
 	/**
+	 * Builds {@code _prin1_to_str} of a program that prints atoms alone and reads none
+	 * back ({@code LispMacroExpander.signalsRawFailures}): what the run time's own texts
+	 * spell with it is a number, which both printers write alike.
+	 * @return the function body
+	 */
+	static byte[] buildPrin1AsPrincBody() {
+		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
+		WasmWriter w = new WasmWriter(body);
+		w.write(0); // no locals
+		w.write(Instruction.GET_LOCAL);
+		w.writeUnsignedLeb128(0);
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_PRINC_TO_STR);
+		w.write(Instruction.END);
+		return body.toByteArray();
+	}
+
+	/**
 	 * Builds the body of a string-runtime function ({@code _princ_to_str} or
 	 * {@code _prin1_to_str}). It renders the argument value between two quote bytes into
 	 * the heap by turning on the capture mode of {@code _write_str}, bumps the heap
@@ -6474,11 +6506,14 @@ final class WasmRuntimeBuilder {
 	/**
 	 * Builds the _print_val helper function that prints any Lisp value without a trailing
 	 * newline. Handles null (nil), i31ref (integer), string struct, closure struct, and
-	 * cons struct (list).
+	 * cons struct (list). Where {@code atoms}, the program prints no structure of Lisp's
+	 * ({@code LispMacroExpander.signalsRawFailures}) and the body ends behind the
+	 * strings.
 	 */
 	static byte[] buildPrintValBody(WasmLispCompiler.StringTable st, boolean simd, int futureTypeIndex,
 			int p1StreamTypeIndex, int instanceTypeIndex, WasmInstanceLayouts.Format layoutFormat,
-			int renderPathGlobalIndex, int renderDepthGlobalIndex, boolean charvecPossible, boolean identityHash) {
+			int renderPathGlobalIndex, int renderDepthGlobalIndex, boolean charvecPossible, boolean identityHash,
+			boolean atoms) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 
@@ -6644,6 +6679,11 @@ final class WasmRuntimeBuilder {
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END);
 
+		if (atoms) {
+			w.write(Instruction.END);
+			return body.toByteArray();
+		}
+
 		// Check closure struct -> print its name tag: _fun_name writes
 		// "#<function NAME>" for a funcId the table has a row for and "#<lambda>" for
 		// one it has not -- the interpreter's LispLambda.print() answer. Both escape
@@ -6705,13 +6745,14 @@ final class WasmRuntimeBuilder {
 	}
 
 	/**
-	 * Builds the princ_val helper function body. Same as print_val but strips quotes from
-	 * strings and uses FUNC_PRINC_VAL for recursive cons printing.
+	 * Builds the princ_val helper function body. Same as print_val, {@code atoms}
+	 * included, but strips quotes from strings and uses FUNC_PRINC_VAL for recursive cons
+	 * printing.
 	 */
 	static byte[] buildPrincValBody(WasmLispCompiler.StringTable st, boolean simd, int futureTypeIndex,
 			int p1StreamTypeIndex, int instanceTypeIndex, WasmInstanceLayouts.Format layoutFormat,
 			int renderPathGlobalIndex, int renderDepthGlobalIndex, boolean charvecPossible, boolean identityHash,
-			boolean markerColonNames) {
+			boolean markerColonNames, boolean atoms) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 
@@ -6994,6 +7035,11 @@ final class WasmRuntimeBuilder {
 		w.write(Instruction.END);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END);
+
+		if (atoms) {
+			w.write(Instruction.END);
+			return body.toByteArray();
+		}
 
 		// Check closure struct -> print its name tag: _fun_name writes
 		// "#<function NAME>" for a funcId the table has a row for and "#<lambda>" for
