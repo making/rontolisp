@@ -24079,9 +24079,23 @@ cases:
                    ('(1 0) bit-vector) ("" bit-vector) (#(1 0) (vector bit)) (#*10 simple-vector)
                    ("ab" simple-vector) ("ab" (vector t)) ("ab" vector) (#*10 (vector *)) ("ab" array)
                    (#2A((1 2) (3 4)) array))
-      (let ((v (vector 1 2)) (b (make-array 2 :element-type 'bit :initial-element 1)))
-        (print (list (eq v (coerce v 'simple-vector)) (eq v (coerce v '(vector t))) (eq b (coerce b 'bit-vector))
-                     (eq v (coerce-cs 'simple-vector v)) (eq b (coerce-cs '(vector bit) b)))))
+      ;; Whether the object comes back, and the length of the answer: the length of a
+      ;; vector type is the dimension, which a fill pointer leaves as it is.
+      (defmacro coerce-selves (&rest rows)
+        `(progn ,@(loop for (value . types) in rows
+                        collect `(let ((v ,value))
+                                   ,@(loop for type in types
+                                           collect `(let ((c (coerce v ',type)))
+                                                      (print (list (eq v c) (eq v (coerce-cs ',type v))
+                                                                   (length c)))))))))
+      (coerce-selves ((vector 1 2) simple-vector (vector t) (vector t 2))
+                     ((make-array 2 :element-type 'bit :initial-element 1) bit-vector (vector bit))
+                     ((make-array 2 :element-type '(unsigned-byte 8) :initial-element 1)
+                      (simple-array (unsigned-byte 8) (*)) (vector (unsigned-byte 8) 2))
+                     ((make-array 2 :element-type 'single-float :initial-element 1.0) (vector single-float))
+                     ((make-array 3 :fill-pointer 2 :initial-element 1) (vector t 3) (vector t 2) simple-vector)
+                     ((make-array 3 :fill-pointer 2 :element-type 'character :initial-element #\a)
+                      (string 3) (vector character) (string 2) (simple-array character (*))))
     expected: |
       (1 2)
       (#\a #\b)
@@ -24115,7 +24129,21 @@ cases:
       (#*10 #*10)
       ("ab" "ab")
       (#2A((1 2) (3 4)) #2A((1 2) (3 4)))
-      (T T T T T)
+      (T T 2)
+      (T T 2)
+      (T T 2)
+      (T T 2)
+      (T T 2)
+      (T T 2)
+      (T T 2)
+      (T T 2)
+      (T T 2)
+      (NIL NIL 2)
+      (NIL NIL 2)
+      (T T 2)
+      (T T 2)
+      (NIL NIL 2)
+      (NIL NIL 2)
 
   - name: read-sequence-and-write-sequence-over-packed-buffers-move-raw-little-endian-elements
     sbcl: 'extension: packed array literals'

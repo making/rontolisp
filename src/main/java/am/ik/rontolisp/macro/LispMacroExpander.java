@@ -44303,6 +44303,19 @@ public final class LispMacroExpander {
 		return makeLet(x.name(), value, itselfOrTypeError(x, typeForm));
 	}
 
+	/**
+	 * {@code (let ((x value)) (if (typep x type) x built))}: an object of the type is
+	 * what a {@code coerce} to it answers.
+	 * @param x the variable, which {@code built} reads
+	 * @param value the value form
+	 * @param typeForm the quoted type
+	 * @param built what builds an object of the type
+	 * @return the form
+	 */
+	public static LispVal itselfOr(LispSymbol x, LispVal value, LispVal typeForm, LispVal built) {
+		return makeLet(x.name(), value, makeIf(mvCall(LispNames.TYPEP, x, typeForm), x, built));
+	}
+
 	// (if (typep x type) x (%operand-type-error x 'coerce type)), the form of a value
 	// read
 	// more than once. An instance-free signal is required: an (error 'type-error ...)
@@ -44370,7 +44383,7 @@ public final class LispMacroExpander {
 					: coerceToListBody(x, arraysExist);
 			rebuilt = makeLet(l.name(), list, bits ? coerceListToBitVector(l) : coerceListToVector(l));
 		}
-		return makeLet(x.name(), value, makeIf(mvCall(LispNames.TYPEP, x, typeForm), x, rebuilt));
+		return itselfOr(x, value, typeForm, rebuilt);
 	}
 
 	/**

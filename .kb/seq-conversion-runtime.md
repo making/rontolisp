@@ -105,9 +105,14 @@ literal and a computed type take one rule, all four backends (ci-spec
 - A string, a bit vector and a packed vector are a `vector` and no `simple-vector` or `(vector t)`, which
   rebuild them (`rebuildsVector`). So a library's `(coerce LIST 'simple-vector)` is spelled `'vector`: the
   same answer without that question.
+- The length a vector type spells is the dimension, a fill pointer or not, and a packed builder makes a new
+  vector of whatever it is handed. So `ConcatenateForms.resolvedCoerce` asks `typep` first for a packed type
+  and for a sized one that is not simple, and rebuilds what is not of it as the simple type. The interpreter
+  reads a computed type through it too, a compiled dispatch asks `typep` by itself: they agree while it does.
 - A literal array of the type is the answer as written (`isLiteralOfArrayType`, asked by
   `ConcatenateForms.resolvedCoerce`), its length included: local-time spells
-  `(coerce #(0) '(simple-array (signed-byte 32) (1)))`, 96 B of the ningle worker.
+  `(coerce #(0) '(simple-array (signed-byte 32) (1)))`, 96 B of the ningle worker, 7 of which the `typep` of
+  a packed type took back.
 - **The signal is `%operand-type-error`**, which no gate has to see. `coerce` can name any type, so its report
   spells the name (`OperandTypes.landingKind`): only `SEQUENCE` and `CHARACTER` land as kinds, whose text a
   wasm module holds for the operators that land with them. The JVM's funnel-typed rename would read a
@@ -136,9 +141,12 @@ Raw / `gzip -9`, 2026-12-25, `p` a parameter:
 | `(coerce p 'simple-vector)` of a list | 5,403 / 2,682 | 5,409 / 2,686 |
 | `(coerce p ty)` | 9,189 / 4,995 | 9,148 / 4,967 |
 | the same under a `handler-case` | 109,185 / 44,276 | 109,466 / 44,384 |
+| `(coerce p '(simple-array (unsigned-byte 8) (*)))` of a list | 2,019 / 1,271 | the same bytes |
+| `(coerce p '(simple-array character (*)))` of a string and a list | 6,397 / 3,263 | 6,928 / 3,531 |
 
-The second row is the printer of the error's datum, which any operator that can signal one brings. The
-workers and spring-di shrink by 14 to 53 B raw.
+The second row is the printer of the error's datum, which any operator that can signal one brings; the last,
+the copy of a string that is not simple, which `'simple-string` always had. The workers and spring-di shrink
+by 14 to 46 B raw.
 
 ## The computed-coerce checks are a `typep`, coupling two gates
 A computed result type is asked of the object first and of what the conversions built last, calls to the
