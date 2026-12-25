@@ -54,7 +54,7 @@ that is not checked; the count (failing rows on wasm) orders within a class.
 
 | # | family | rows | owner |
 |---|---|---:|---|
-| 2 | the object system: `call-next-method` a macro hides (interpreter), a dropped slot of a class defined again (compile paths), an `eval`'d `defmethod` whose error ends the interpreter (27), `define-method-combination` (32), `defclass`'s duplicates (8) | ~70 | `.todo/p56` |
+| 2 | the object system: a subclass of a class defined again reads another slot's value, `call-next-method` a macro hides (interpreter), an `eval`'d `defmethod` whose error ends the interpreter (27), `define-method-combination` (32), `defclass`'s duplicates (8) | ~70 | `.todo/p56` |
 | 3 | small wrong answers: `equalp` of a string and a vector, `union`'s test order, `(incf x (setf x 1))`, `(setf (get s k d) v)`, arguments that are not checked | ~75 | `.todo/p57`, `.todo/p67` (an ignored argument's form) |
 | 4 | types: `coerce` to a literal type answers another type, `(subtypep x 'atom)`, the intervals of the float types | 140, 73 of them the intervals | `.todo/035` |
 | 5 | `t` as a stream is never `*terminal-io*`; `:case`, logical pathnames as files, the condition types of a bad designator | ~110 | `.todo/p58` |

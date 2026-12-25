@@ -8,8 +8,9 @@ What the ANSI `objects` chapter (suite `ca06bd9`) and probes against SBCL 2.2.9 
 
 | what | here | SBCL | rows |
 |---|---|---|---|
+| **a slot added by defining a class again, read through a subclass**: `rc` with `(a :initform 1)`, `rc2` below it, `rc` again with only `(c :initform 3)` | `(slot-value (make-instance 'rc2) 'c)` is 1, the value of `a`; `slot-exists-p` is nil | 3; `a` is missing | none |
+| a slot only an EARLIER definition of the class has | JVM, wasm: reading it before the class is defined again ends the program (index out of bounds): the layout is the last definition's | the definition in force answers | none |
 | a method that calls `call-next-method` only through a macro, `(defmacro hidden () '(call-next-method))` | **interpreter: `The function CALL-NEXT-METHOD is undefined`; JVM, wasm: calls the next method** | calls it | none |
-| a class defined again with another slot | a subclass does not get it; JVM, wasm: reading a slot the last definition dropped ends the program | the subclass follows; `slot-missing` | none |
 | `change-class` of a class object | accepted | an error | none |
 | `make-instance` of a class whose class-allocated slot was made unbound | the slot stays unbound (`shared-initialize` fills it) | filled from its initform | none |
 | `(eval '(defmethod g ((x t)) ...))` that breaks the generic's short-form combination or has an unknown qualifier | interpreter: the program ends, no handler sees it | signals where the generic is called | `defgeneric-method-combination.*.10`-`.12` (27) |
@@ -34,8 +35,8 @@ a `&key` method rejects no keyword. `change-class.1.11` passed on the JVM and wa
 
 ## Order
 
-1. The rows where the interpreter and the compiled program differ: the macro-hidden `call-next-method`,
-   and the dropped slot of a class defined again.
+1. A class defined again: the wrong value through a subclass (every backend), then the dropped slot.
+   The macro-hidden `call-next-method`, where the interpreter and the compiled program differ.
 2. The `eval`'d `defmethod` whose error ends the interpreter.
 3. `defclass`'s duplicate checks, one place for every backend.
 
