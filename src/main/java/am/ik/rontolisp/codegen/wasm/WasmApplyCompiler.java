@@ -52,7 +52,7 @@ final class WasmApplyCompiler {
 				int positional = fi.positional();
 				ctx.designatorFlow.callsWithRest(fi, args.subList(2, 2 + positional), ctx);
 				ctx.writer.write(Instruction.REF_NULL);
-				ctx.writer.writeHeapType(Type.EQ.code());
+				ctx.writer.writeHeapType(Type.EQ);
 				for (int i = 0; i < positional; i++) {
 					WasmExprCompiler.compileExpr(args.get(2 + i), ctx);
 				}
@@ -118,7 +118,7 @@ final class WasmApplyCompiler {
 				// end is the UNSUPPLIED marker, and the rest list is the tail past the
 				// optionals (WasmPhysicalArgs).
 				ctx.writer.write(Instruction.REF_NULL);
-				ctx.writer.writeHeapType(Type.EQ.code());
+				ctx.writer.writeHeapType(Type.EQ);
 				WasmPhysicalArgs.emitFromList(ctx, fi, argsSlot);
 				ctx.writer.write(WasmUncaughtLocations.tailCallOp(ctx, tail, target));
 				ctx.writer.writeUnsignedLeb128(fi.funcIndex());

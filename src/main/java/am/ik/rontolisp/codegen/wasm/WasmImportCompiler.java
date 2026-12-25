@@ -499,9 +499,9 @@ final class WasmImportCompiler {
 	private static void emitSettledFuture(WasmLispCompiler.Ctx ctx) {
 		if (ctx.futureTypeIndex >= 0) {
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 			ctx.writer.write(Instruction.GC_PREFIX, Instruction.STRUCT_NEW);
 			ctx.writer.writeUnsignedLeb128(ctx.futureTypeIndex);
 			return;
@@ -856,7 +856,7 @@ final class WasmImportCompiler {
 		}
 		if (numEqTemps > 0) {
 			entryWriter.writeUnsignedLeb128(numEqTemps);
-			entryWriter.writeRefType(true, Type.EQ.code());
+			entryWriter.writeRefType(true, Type.EQ);
 		}
 		entryWriter.write((Object) bodyStream.toByteArray());
 		return entry.toByteArray();
@@ -921,7 +921,7 @@ final class WasmImportCompiler {
 		entryWriter.write(numEqTemps > 0 ? 1 : 0);
 		if (numEqTemps > 0) {
 			entryWriter.writeUnsignedLeb128(numEqTemps);
-			entryWriter.writeRefType(true, Type.EQ.code());
+			entryWriter.writeRefType(true, Type.EQ);
 		}
 		entryWriter.write((Object) bodyStream.toByteArray());
 		return entry.toByteArray();
@@ -965,7 +965,7 @@ final class WasmImportCompiler {
 		entryWriter.write(Type.I64);
 		if (numEqTemps > 0) {
 			entryWriter.writeUnsignedLeb128(numEqTemps);
-			entryWriter.writeRefType(true, Type.EQ.code());
+			entryWriter.writeRefType(true, Type.EQ);
 		}
 		entryWriter.write((Object) bodyStream.toByteArray());
 		return entry.toByteArray();
@@ -1206,7 +1206,7 @@ final class WasmImportCompiler {
 			case BOOL -> WasmEmitHelper.emitBoolFromI32(ctx);
 			case VOID -> {
 				ctx.writer.write(Instruction.REF_NULL);
-				ctx.writer.writeHeapType(Type.EQ.code());
+				ctx.writer.writeHeapType(Type.EQ);
 			}
 			// (ptr,len) the host wrote into linear memory -> a fresh Lisp string, or for
 			// :octets a fresh (unsigned-byte 8) vector of the raw octets (no decode).

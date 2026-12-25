@@ -158,7 +158,7 @@ final class WasmLeafVersioning {
 		known.putAll(assumptions.constants());
 		ctx.lambdaRegistrations = new java.util.IdentityHashMap<>();
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		ctx.wasmCtrlDepth++;
 		try {
 			ctx.uncelled = assumptions.cells();

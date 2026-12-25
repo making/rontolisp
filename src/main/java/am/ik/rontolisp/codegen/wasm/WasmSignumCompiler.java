@@ -43,7 +43,7 @@ final class WasmSignumCompiler {
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_COMPLEX);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(slot);
@@ -57,7 +57,7 @@ final class WasmSignumCompiler {
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_FLOAT);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 
 		// Float path: (x > 0.0) - (x < 0.0) converted to f64 and boxed -- but ONLY once
 		// x is known to be nonzero and ordered. Both comparisons are false for +0.0,
@@ -70,7 +70,7 @@ final class WasmSignumCompiler {
 		floatCompareWithZero(ctx, slot, Instruction.F64_LT);
 		ctx.writer.write(Instruction.I32_OR);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 
 		floatCompareWithZero(ctx, slot, Instruction.F64_GT);
 		floatCompareWithZero(ctx, slot, Instruction.F64_LT);

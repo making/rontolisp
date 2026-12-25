@@ -319,12 +319,12 @@ class WasmInlinerTest {
 					w.write(Instruction.GC_PREFIX, opcode);
 					w.write(0x01);
 					w.writeUnsignedLeb128(0);
-					w.writeHeapType(Type.EQ.code());
-					w.writeHeapType(Type.I31.code());
+					w.writeHeapType(Type.EQ);
+					w.writeHeapType(Type.I31);
 					w.write(Instruction.DROP);
 				}
 				w.write(Instruction.REF_NULL);
-				w.writeHeapType(Type.EQ.code());
+				w.writeHeapType(Type.EQ);
 			})).addFunction(body(0, w -> {
 				constant(w, 7);
 				op(w, Instruction.CALL, 0);

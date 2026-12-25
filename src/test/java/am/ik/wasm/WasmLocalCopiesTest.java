@@ -144,7 +144,7 @@ class WasmLocalCopiesTest {
 			w.write(Instruction.BLOCK);
 			w.write(0x40);
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ.code());
+			w.writeHeapType(Type.EQ);
 			op(w, Instruction.BR_ON_NULL, 0);
 			w.write(Instruction.DROP);
 			op(w, Instruction.GET_LOCAL, 0);

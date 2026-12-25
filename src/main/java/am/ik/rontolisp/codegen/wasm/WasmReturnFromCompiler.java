@@ -77,7 +77,7 @@ final class WasmReturnFromCompiler {
 		}
 		else {
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 		}
 		exit(target, ctx.unwindScopes, ctx);
 	}

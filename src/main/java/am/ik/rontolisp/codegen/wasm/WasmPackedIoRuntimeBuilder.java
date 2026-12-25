@@ -74,7 +74,7 @@ final class WasmPackedIoRuntimeBuilder {
 		w.write(14);
 		w.write(Type.I32);
 		w.write(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		final int SEQ = 0, STREAM = 1, START = 2, END = 3, FD = 4, KIND = 5, WIDTH = 6, SIZE = 7, S = 8, E = 9, I = 10,
 				BUF = 11, SAVED_HP = 12, NEED = 13, POS = 14, GOT = 15, N = 16, K = 17, DATA = 18;
 		final int IOV = WasmLispCompiler.IOV_OFFSET;
@@ -143,7 +143,7 @@ final class WasmPackedIoRuntimeBuilder {
 		emitIntVectorShape(w, DATA, WasmLispCompiler.TYPE_I32ARR, KIND_I32, 4, KIND, WIDTH, SIZE);
 		// anything else: declined
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END); // $shaped
 
@@ -354,8 +354,7 @@ final class WasmPackedIoRuntimeBuilder {
 		dflt.run();
 		w.write(Instruction.ELSE);
 		getLocal(w, argSlot);
-		refCast(w, Type.I31.code());
-		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
+		WasmEmitHelper.castI31GetS(w);
 		w.write(Instruction.END);
 		setLocal(w, targetSlot);
 	}
@@ -587,14 +586,14 @@ final class WasmPackedIoRuntimeBuilder {
 		w.write(Instruction.I32_LOAD, 0x02, 0x00);
 	}
 
-	private static void refTest(WasmWriter w, int heapType) {
+	private static void refTest(WasmWriter w, int typeIndex) {
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(heapType);
+		w.writeHeapType(typeIndex);
 	}
 
-	private static void refCast(WasmWriter w, int heapType) {
+	private static void refCast(WasmWriter w, int typeIndex) {
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(heapType);
+		w.writeHeapType(typeIndex);
 	}
 
 	private static void structGet(WasmWriter w, int type, int field) {

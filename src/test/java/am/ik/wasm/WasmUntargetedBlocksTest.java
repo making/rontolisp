@@ -128,7 +128,7 @@ class WasmUntargetedBlocksTest {
 		w.write(Type.EQ);
 		w.write(1);
 		w.write(0x64);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		for (String instruction : code.split(", ")) {
 			assemble(w, instruction.split(" "));
 		}
@@ -173,7 +173,7 @@ class WasmUntargetedBlocksTest {
 		};
 		w.write(opcode);
 		if (opcode == Instruction.REF_NULL && words.length == 1) {
-			w.writeHeapType(Type.EQ.code());
+			w.writeHeapType(Type.EQ);
 		}
 		else if (opcode == Instruction.GC_PREFIX) {
 			w.write(0x1C);

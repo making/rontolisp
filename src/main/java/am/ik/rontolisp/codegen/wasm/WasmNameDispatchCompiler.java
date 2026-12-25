@@ -121,7 +121,7 @@ final class WasmNameDispatchCompiler {
 	private static void blockOpen(WasmLispCompiler.Ctx ctx, boolean value) {
 		ctx.writer.write(Instruction.BLOCK);
 		if (value) {
-			ctx.writer.writeRefType(true, Type.EQ.code());
+			ctx.writer.writeRefType(true, Type.EQ);
 		}
 		else {
 			ctx.writer.write(0x40);

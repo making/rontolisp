@@ -135,7 +135,7 @@ final class WasmStreamWriteBuilder {
 			fields.addField(true, f -> f.write(Type.I32));
 			fields.addField(false, f -> f.write(Type.I32));
 			fields.addField(true, f -> f.write(Type.I32));
-			fields.addField(false, f -> f.writeRefType(true, Type.EQ.code()));
+			fields.addField(false, f -> f.writeRefType(true, Type.EQ));
 			fields.addField(true, f -> f.writeRefType(true, WasmLispCompiler.TYPE_CONS));
 			fields.addField(true, f -> f.writeRefType(true, WasmLispCompiler.TYPE_CONS));
 			fields.addField(true, f -> f.writeRefType(true, self));
@@ -204,7 +204,7 @@ final class WasmStreamWriteBuilder {
 			event();
 			w.write(Instruction.I32_AND);
 			w.write(Instruction.IF, 0x40);
-			refNull(Type.EQ.code());
+			refNull(Type.EQ);
 			w.write(Instruction.RETURN);
 			w.write(Instruction.END);
 		}
@@ -366,7 +366,7 @@ final class WasmStreamWriteBuilder {
 		}
 		get(entry());
 		get(bytes());
-		refNull(Type.EQ.code());
+		refNull(Type.EQ);
 		WasmEmitHelper.emitNewCons(w, x.identityHash());
 		tee(cell());
 		get(entry());
@@ -629,14 +629,14 @@ final class WasmStreamWriteBuilder {
 	private void event() {
 		get(P_CODE);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 	}
 
 	// Pushes whether the payload is of a heap type.
-	private void payloadIs(int heapType) {
+	private void payloadIs(int typeIndex) {
 		get(P_PAYLOAD);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(heapType);
+		w.writeHeapType(typeIndex);
 	}
 
 	// Pushes the current task's waitable-set, made where it has none.
@@ -709,9 +709,14 @@ final class WasmStreamWriteBuilder {
 		w.writeSignedLeb128(value);
 	}
 
-	private void refNull(int heapType) {
+	private void refNull(Type heapType) {
 		w.write(Instruction.REF_NULL);
 		w.writeHeapType(heapType);
+	}
+
+	private void refNull(int typeIndex) {
+		w.write(Instruction.REF_NULL);
+		w.writeHeapType(typeIndex);
 	}
 
 	private void field(int field) {
@@ -739,8 +744,7 @@ final class WasmStreamWriteBuilder {
 	}
 
 	private void unboxI31() {
-		cast(Type.I31.code());
-		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
+		WasmEmitHelper.castI31GetS(w);
 	}
 
 	private void call(int function) {

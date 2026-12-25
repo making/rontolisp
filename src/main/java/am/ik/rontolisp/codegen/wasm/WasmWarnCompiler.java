@@ -42,7 +42,7 @@ final class WasmWarnCompiler {
 					ctx);
 			ctx.writer.write(Instruction.DROP);
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 			return;
 		}
 		WasmExprCompiler.compileExpr(args.get(1), ctx);
@@ -55,7 +55,7 @@ final class WasmWarnCompiler {
 			ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_WRITE_LINE);
 			ctx.writer.write(Instruction.DROP);
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 			return;
 		}
 		// stream handle = (ref.i31 2) -> fd 2 = stderr
@@ -67,7 +67,7 @@ final class WasmWarnCompiler {
 		// _write_line returns the string; %warn returns nil
 		ctx.writer.write(Instruction.DROP);
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 	}
 
 }

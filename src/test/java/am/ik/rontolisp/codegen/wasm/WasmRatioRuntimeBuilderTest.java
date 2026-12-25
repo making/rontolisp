@@ -20,11 +20,11 @@ class WasmRatioRuntimeBuilderTest {
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(0);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(1);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.I32_AND);
 		w.write(Instruction.IF, 0x40);
 		return out.toByteArray();
