@@ -36,23 +36,23 @@ public final class ImplementationNames {
 			"%BAKED-EXPORT-CHECK", "%BAKED-NOTE", "%BAKED-SYMBOLS", "%BEGIN-FILE", "%BEGIN-SYSTEM", "%BIT-ARRAY-P",
 			"%BIT-CHECK-2", "%BIT-RESULT-2", "%BOUNDP-DYNAMIC", "%BOUNDP-RAW", "%CALL-WITH-INPUT", "%CALL-WITH-OUTPUT",
 			"%CATCH-TAGS", "%CCR-UNSUPPLIED", "%CERROR-RUNTIME", "%CHANGE-CLASS-ADDED-SLOTS", "%CHANGE-CLASS-RUNTIME",
-			"%CHANGE-CLASS-SLOTS-TABLE", "%CHANGE-CLASS-SOURCE-TAG", "%CHECK-CATCH-TAG", "%CHECK-CHARACTER",
-			"%CHECK-DIMENSION", "%CHECK-FORMAT-DESTINATION-RUNTIME", "%CHECK-INDEX", "%CHECK-SYMBOL", "%CL-USER-INTERN",
-			"%CL-USER-INTERN-NAME", "%CL-USERS%", "%CLASS-DEFAULT-INITARGS", "%CLASS-DESIGNATOR",
-			"%CLASS-DESIGNATOR-RUNTIME", "%CLASS-DIRECT-SUBCLASSES", "%CLASS-KEY", "%CLASS-META-TABLE",
-			"%CLASS-METAOBJECTS", "%CLASS-OF-RUNTIME", "%CLASS-SLOT-DEFS", "%CLASS-SLOT-DEFS-RUNTIME",
-			"%CLASS-SLOT-DEFS-TABLE", "%CLOSE-RAW", "%CLOSED-STREAM-ERROR", "%COMPILE-CHECK-NAME",
-			"%COMPILE-DEFINES-METHODS-P", "%COMPILE-DEFINITION", "%COMPILED-TEMPLATE", "%COMPONENT-IMPORT",
-			"%CONDITION", "%CONDITION-NOTIFY", "%CONDITION-REPORT-STR", "%CONDITION-VARIABLE-NEW", "%CONDITION-WAIT",
-			"%CONS-CAS-CAR", "%CONS-CAS-CDR", "%CONTROL-TEXT", "%COPY-EQUAL-TABLE", "%COPY-LIST-RUNTIME",
-			"%DEFINE-METHOD-COMBINATION", "%DEFPACKAGE-RUN", "%DEFTYPE-ALIAS", "%DEFTYPE-ALIAS-TABLE",
-			"%DEFTYPE-EXPAND", "%DEFTYPE-INSTANCE", "%DELETED-PACKAGES%", "%DOUBLE-SPELLED", "%DOUBLE-SPELLED-P",
-			"%DUMP-IMAGE", "%DYN-RESTORE", "%DYNAMIC-ALLOCATE", "%DYNAMIC-APPLICABLE", "%DYNAMIC-CHAIN",
-			"%DYNAMIC-CLASS-KEY", "%DYNAMIC-CLASS-P", "%DYNAMIC-COMPUTE-CPL", "%DYNAMIC-CPL", "%DYNAMIC-CPL-TIE",
-			"%DYNAMIC-CPLS%", "%DYNAMIC-DISPATCH", "%DYNAMIC-MORE-SPECIFIC-P", "%DYNAMIC-OBJECT%", "%DYNAMIC-SUBTYPEP",
-			"%DYNAMIC-TYPEP", "%ELT-READ", "%ELT-RUNTIME", "%END-FILE", "%END-INSTANCE-TRACKING", "%END-SYSTEM",
-			"%ENSURE-CLASS-WITH-METACLASS", "%EQL-SPECIALIZER-FORM", "%ERROR-COND", "%ERROR-RUNTIME", "%EVAL-ADVANCE",
-			"%EVAL-ALL-SYMBOLS", "%EVAL-ARGUMENTS-OF", "%EVAL-ASSERT-FAILED", "%EVAL-ASSERT-SIGNAL",
+			"%CHANGE-CLASS-SLOTS-TABLE", "%CHANGE-CLASS-SOURCE-TAG", "%CHECK-ANY-STREAM-RUNTIME", "%CHECK-CATCH-TAG",
+			"%CHECK-CHARACTER", "%CHECK-DIMENSION", "%CHECK-FORMAT-DESTINATION-RUNTIME", "%CHECK-INDEX",
+			"%CHECK-SYMBOL", "%CL-USER-INTERN", "%CL-USER-INTERN-NAME", "%CL-USERS%", "%CLASS-DEFAULT-INITARGS",
+			"%CLASS-DESIGNATOR", "%CLASS-DESIGNATOR-RUNTIME", "%CLASS-DIRECT-SUBCLASSES", "%CLASS-KEY",
+			"%CLASS-META-TABLE", "%CLASS-METAOBJECTS", "%CLASS-OF-RUNTIME", "%CLASS-SLOT-DEFS",
+			"%CLASS-SLOT-DEFS-RUNTIME", "%CLASS-SLOT-DEFS-TABLE", "%CLOSE-RAW", "%CLOSED-STREAM-ERROR",
+			"%COMPILE-CHECK-NAME", "%COMPILE-DEFINES-METHODS-P", "%COMPILE-DEFINITION", "%COMPILED-TEMPLATE",
+			"%COMPONENT-IMPORT", "%CONDITION", "%CONDITION-NOTIFY", "%CONDITION-REPORT-STR", "%CONDITION-VARIABLE-NEW",
+			"%CONDITION-WAIT", "%CONS-CAS-CAR", "%CONS-CAS-CDR", "%CONTROL-TEXT", "%COPY-EQUAL-TABLE",
+			"%COPY-LIST-RUNTIME", "%DEFINE-METHOD-COMBINATION", "%DEFPACKAGE-RUN", "%DEFTYPE-ALIAS",
+			"%DEFTYPE-ALIAS-TABLE", "%DEFTYPE-EXPAND", "%DEFTYPE-INSTANCE", "%DELETED-PACKAGES%", "%DOUBLE-SPELLED",
+			"%DOUBLE-SPELLED-P", "%DUMP-IMAGE", "%DYN-RESTORE", "%DYNAMIC-ALLOCATE", "%DYNAMIC-APPLICABLE",
+			"%DYNAMIC-CHAIN", "%DYNAMIC-CLASS-KEY", "%DYNAMIC-CLASS-P", "%DYNAMIC-COMPUTE-CPL", "%DYNAMIC-CPL",
+			"%DYNAMIC-CPL-TIE", "%DYNAMIC-CPLS%", "%DYNAMIC-DISPATCH", "%DYNAMIC-MORE-SPECIFIC-P", "%DYNAMIC-OBJECT%",
+			"%DYNAMIC-SUBTYPEP", "%DYNAMIC-TYPEP", "%ELT-READ", "%ELT-RUNTIME", "%END-FILE", "%END-INSTANCE-TRACKING",
+			"%END-SYSTEM", "%ENSURE-CLASS-WITH-METACLASS", "%EQL-SPECIALIZER-FORM", "%ERROR-COND", "%ERROR-RUNTIME",
+			"%EVAL-ADVANCE", "%EVAL-ALL-SYMBOLS", "%EVAL-ARGUMENTS-OF", "%EVAL-ASSERT-FAILED", "%EVAL-ASSERT-SIGNAL",
 			"%EVAL-BIND-FUNCTIONS", "%EVAL-BINDING", "%EVAL-CALL-IN", "%EVAL-CALL-P", "%EVAL-CASE", "%EVAL-CASE-CLAUSE",
 			"%EVAL-CASE-KEYS", "%EVAL-CASE-TEST", "%EVAL-CATCH", "%EVAL-CHECK-TYPE-FAILED", "%EVAL-CHECK-TYPE-SIGNAL",
 			"%EVAL-CLAUSE-OF", "%EVAL-COMPILED-SPECIAL-P", "%EVAL-CORRECT", "%EVAL-CORRECT-CASE",
@@ -278,6 +278,33 @@ public final class ImplementationNames {
 	 */
 	public static boolean contains(String name) {
 		return PackageRegistry.isClInternal(name) || BEYOND_CL_INTERNALS.contains(name);
+	}
+
+	/**
+	 * Returns whether a {@code %} name is one of the implementation's own: a bare one
+	 * this table holds, or one in a built-in package. The {@code %} alone does not say
+	 * so: a program and its libraries name functions that way too, and
+	 * {@code %EVAL-AHEAD-id} is the one a literal form given to {@code eval} or
+	 * {@code compile} becomes, whose body the program wrote.
+	 * @param name the resolved symbol name
+	 * @return whether it is internal to the implementation
+	 */
+	public static boolean isInternal(String name) {
+		PackageRegistry.QualifiedName qualified = PackageRegistry.splitQualified(name);
+		return qualified == null ? name.startsWith("%") && contains(name)
+				: qualified.member().startsWith("%") && PackageRegistry.isBuiltinPackageName(qualified.pkg());
+	}
+
+	/**
+	 * Returns whether a top-level form defines a function of the implementation's bundled
+	 * Lisp by an {@linkplain #isInternal internal name}.
+	 * @param form the form
+	 * @return whether it is a {@code defun} of such a name
+	 */
+	public static boolean isInternalDefun(LispVal form) {
+		return form instanceof LispCons cons && cons.car() instanceof LispSymbol head
+				&& LispNames.DEFUN.equals(head.name()) && cons.cdr() instanceof LispCons args
+				&& args.car() instanceof LispSymbol name && isInternal(name.name());
 	}
 
 	/**
