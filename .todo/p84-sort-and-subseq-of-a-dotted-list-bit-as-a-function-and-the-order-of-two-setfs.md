@@ -1,4 +1,4 @@
-# Small wrong answers: `sort` and `subseq` of a dotted list, `#'bit`, a modify macro's order, the compiled `eval`'s `setf`
+# Small wrong answers: `sort` and `subseq` of a dotted list, `#'bit`, a modify macro's order
 
 Difficulty: Low (each row on its own)
 
@@ -11,7 +11,6 @@ program.
 | `(let ((x 0)) (myinc x (setf x 1)))`: the place is read before the argument runs (`incf` has it right) | `1` | `2` |
 | `(funcall #'bit a 0 1)`, `#'sbit`, `#'(setf bit)`: `a` of rank != 1 (the direct call takes any rank) | `program-error` | the bit |
 | `(eval '(bit a 0 1))` in a compiled program | `program-error` (the interpreter answers) | the bit |
-| `(eval '(setf (car (f)) (g)))` in a compiled program, any place (`aref`, `gethash`, `get`) | runs `g` first | `f` first, as the interpreter and the form compiled |
 
 An argument that is not checked: an erroneous program goes on with a value, or signals another condition.
 
@@ -41,8 +40,7 @@ An argument that is not checked: an erroneous program goes on with a value, or s
    a type-error exit.
 3. **`#'bit`** of any rank would put the `aref` of a computed rank into every module that holds the value
    (`.kb/array-literals.md`): measure it.
-4. **The compiled `eval`'s `setf`**: the value behind the place's subforms.
-5. **`isqrt`**: one type-error on the three.
+4. **`isqrt`**: one type-error on the three.
 
 The walks of the other sequence functions end at nil for no byte (`.kb/sequence-bounding-keywords.md`, "A scan over a
 list ends at nil, not at an atom"). The rows extend the ci-spec cases

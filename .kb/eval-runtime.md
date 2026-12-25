@@ -361,6 +361,14 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
   `(fdefinition (list 'setf n))` signalled undefined-function on the JVM, P1 and the component (typo's
   `ensure-fdefinition`; ci-spec `eval-defun-then-call`). An eval'd `setf` of such a place still assigns
   nothing: `%eval-setf-form` knows the compiled definitions only (the doc says so).
+- **A setf expander an eval'd form defines** (2026-12-25, agrees with SBCL 2.2.9; ANSI `defsetf.7a`,
+  `define-setf-expander.6`/`.7`; ci-spec `eval-expands-the-built-in-macros`). `%eval-setf-expanders%` maps the accessor
+  to a function answering the form that stores a value form in a place, the arguments bound ahead of the value.
+  `%eval-ordered-store` asks it for each place of a `setf` that no local function or macro of the name shadows, ahead of
+  the place's macro expansion; the other storing rows expand to a `setf`. `CompiledAheadForms.writtenAccessors` leaves a
+  literal form that uses such an accessor to `_eval`. Left: the updating rows read the place by calling its operator, not
+  through the access form. Cost, for a program carrying either row: one that reads forms 784,456 -> 788,919 B wasm raw,
+  234,697 -> 235,666 gzip -9 (JVM +7.9 KB of 1.58 MB); the five Workers are the same bytes.
 - **Restarts** (2026-11-05, ci-spec `eval-establishes-restarts`, agrees with SBCL 2.2.9 but for printing a restart object:
   on every backend it prints the record, SBCL its report). `%eval-restart-case` pushes the records the compile-time
   expansion writes, names computed, through an empty `restart-bind`: its save and restore, and what opens restart mode.

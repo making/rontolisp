@@ -15,17 +15,19 @@ Passing names (wasm is Preview 1):
 
 | chapter | interpreter | JVM | wasm |
 |---|---:|---|---:|
-| `data-and-control-flow` | 1,390 | 1,379, before the last four closed below | 1,341 on 2026-12-24 |
+| `data-and-control-flow` | 1,390 | 1,386 | 1,341 on 2026-12-24 |
 | `eval-and-compile` | 263 | 243 -> 277 | 276 |
 | `system-construction` | 33 | 29 -> 33 | 33 |
 | `symbols` | 1,102 | 1,100 | not run |
+
+The JVM's 1,386 is the chapter's run (1,379) and the seven names closed after it, run on both backends in a program of
+their own files (`defsetf`, `define-setf-expander`, `ccase.31`); the chapter was not run on wasm again.
 
 The names only the interpreter passes there, all of them but the decided ones below, on both
 backends:
 
 | shape | tests |
 |---|---|
-| an eval'd `defsetf` or `define-setf-expander` built at run time: undefined function. The compiler takes both where the program's text has them (below the top level too), and `_store` has no table of run-time expanders. Plan: rows `defsetf` and `define-setf-expander` that put `(name . (lambda (args store) ...))` in a table, the long form's lambda over `(destructuring-bind lambda-list args (let ((store-var store)) (block name . body)))` and evaluated in the definition's environment; `%eval-macro-place` asks the table first where one of the two rows is carried, the arguments bound to fresh temporaries. `incf` and the other updating rows need the access form of a `define-setf-expander`, which has no function | `defsetf.7a`, `define-setf-expander.6`/`.7` |
 | an eval'd `(setf (f 'a) 'b)` of a `(setf f)` that `(setf (fdefinition (list 'setf f)) ...)` or an eval'd `defun` defines assigns nothing (documented): `%eval-setf-form` knows the compiled definitions only | `fdefinition.5` |
 | `constantp`, asked while a macro of the program expands, does not know a `defconstant` above it | `constantp.6` |
 | an eval'd `defgeneric` / `defclass` of a computed name (documented) | `complement.9`, `psetf.35`, `rotatef.35` |
@@ -40,6 +42,7 @@ No ANSI test:
 | a direct call of an operator an earlier pass walks fails the compile with that pass's text where a wrong count is judged as a call-time `program-error`: `(when)`, `(let)`, `(dolist)`, `(the)`, `(case)`, `(prog1)`, `(multiple-value-bind)`, `(nth-value 1)`, `(lambda)`, `(block)`, `(push 1 2)`, `(pop 5)` (`settleDefunTails`, `FreeVarAnalyzer`, `expandSetf`); SBCL compiles each into the run-time error | both |
 | an eval'd `(setf (values a b) ...)`, `(setf (ldb ...) ...)`, `(setf (subseq ...) ...)`, `(setf (apply #'aref ...) ...)`, `(setf (fill-pointer v) ...)` and a structure accessor's assign nothing (documented), and a symbol macro's place runs after the value (`.kb/eval-runtime.md`, "The built-in macros") | both |
 | `(eval '#'(setf f))` of a compiled `(defun (setf f) ...)`: a null dereference on the JVM, a trap on wasm, the function on the interpreter; close to `fdefinition.5` | both |
+| an eval'd `(incf (lst x))` or another updating macro of a place an eval'd `define-setf-expander` defined calls `lst` to read it, not the access form, so an accessor that names no function is undefined; compiled code reads through the access form. The rows would build on the expander's five values instead of `%eval-once-place` | both |
 | `(eval (list 'open stream))` of a file stream: a `type-error` on the JVM, a trap on wasm; the interpreter opens its file | both |
 | what the rule of `EvalReferences` does not count: a reader inside quoted data (`(eval '(eval (read-from-string s)))`), and `eval` reached by a string beside a reader (`(funcall (intern "EVAL") (read))`; counting the string "EVAL" would make a reader of anything of every program that prints it). Such a program names only what its data spells | both |
 | `(eval '#'nil)` where no local function is named `nil`: nil on the compile paths, `FUNCTION expects a function name or lambda expression, got NIL` on the interpreter | both |
@@ -70,13 +73,14 @@ each for such a program only:
 
 Closed 2026-12-25: every form `eval` runs binds a special by name (`lambda`, `destructuring-bind`, `loop`, `dolist`,
 ...), and a name a compiled form only declares special for itself is none of eval's (`macrolet.43`;
-`.kb/eval-runtime.md`, "Specials"); a wrong argument count of an eval'd macro or special form is a `program-error`, and
-a direct one where the backend judges it ("Argument counts"); an eval'd `setf` and `psetf` run the arguments of a place
-ahead of its value ("The built-in macros"); an eval'd `open`, `load` and `file-write-date` check their path
-(`.kb/pathnames.md`); `load` in a read form of a program whose code calls it ("What a form can reach"); a macro handed a
-`defsetf` reads it as written (`defsetf.error.1`, `defsetf.1`, `define-setf-expander.error.1`;
-`.kb/defmacro-backquote.md`); a `ccase` under a consumer of several values keeps its restart (`ccase.31`;
-`.kb/error-handling.md`).
+`.kb/eval-runtime.md`, "Specials"); a wrong argument count of an eval'd macro or special form is a `program-error`,
+and a direct one where the backend judges it ("Argument counts"); an eval'd `setf` and `psetf` run the arguments of a
+place ahead of its value ("The built-in macros"); an eval'd `open`, `load` and `file-write-date` check their path
+(`.kb/pathnames.md`); `load` in a read form of a program whose code calls it ("What a form can reach"); a macro handed
+a `defsetf` reads it as written (`defsetf.error.1`, `defsetf.1`, `define-setf-expander.error.1`;
+`.kb/defmacro-backquote.md`); an eval'd `defsetf` or `define-setf-expander` stores (`defsetf.7a`,
+`define-setf-expander.6`/`.7`; "The built-in macros"); a `ccase` under a consumer of several values keeps its restart
+(`ccase.31`; `.kb/error-handling.md`). What a program's own `defsetf` does not store in is `q02`.
 
 Closed 2026-12-24, second round (`.kb/eval-runtime.md`): an eval'd `push`, `pop` and `pushnew`
 evaluate the item, then the place's subforms, once ("Argument counts"); `(eval '(find-class ...))`

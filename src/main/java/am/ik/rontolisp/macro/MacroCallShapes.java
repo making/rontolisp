@@ -145,10 +145,10 @@ public final class MacroCallShapes {
 				LispNames.WHEN, LispNames.WHILE, LispNames.WITH_COMPILATION_UNIT, LispNames.WITH_HASH_TABLE_ITERATOR,
 				LispNames.WITH_INPUT_FROM_STRING, LispNames.WITH_OPEN_FILE, LispNames.WITH_OPEN_STREAM,
 				LispNames.WITH_OUTPUT_TO_STRING, LispNames.WITH_PACKAGE_ITERATOR, LispNames.WITH_SIMPLE_RESTART);
-		range(shapes, 2, UNBOUNDED, LispNames.DEFINE_COMPILER_MACRO, LispNames.DEFMACRO, LispNames.DEFUN,
-				LispNames.DESTRUCTURING_BIND, LispNames.DO, LispNames.DO_STAR, LispNames.IF,
-				LispNames.MULTIPLE_VALUE_BIND, LispNames.PROG2, LispNames.PROGV, LispNames.PUSHNEW, LispNames.SHIFTF,
-				LispNames.WITH_ACCESSORS, LispNames.WITH_SLOTS);
+		range(shapes, 2, UNBOUNDED, LispNames.DEFINE_COMPILER_MACRO, LispNames.DEFINE_SETF_EXPANDER, LispNames.DEFMACRO,
+				LispNames.DEFSETF, LispNames.DEFUN, LispNames.DESTRUCTURING_BIND, LispNames.DO, LispNames.DO_STAR,
+				LispNames.IF, LispNames.MULTIPLE_VALUE_BIND, LispNames.PROG2, LispNames.PROGV, LispNames.PUSHNEW,
+				LispNames.SHIFTF, LispNames.WITH_ACCESSORS, LispNames.WITH_SLOTS);
 		for (String name : new String[] { LispNames.PSETF, LispNames.PSETQ, LispNames.SETF, LispNames.SETQ }) {
 			shapes.put(name, new Shape(0, UNBOUNDED, true));
 		}
