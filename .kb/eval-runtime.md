@@ -252,7 +252,9 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
 - **A row reads the lexical environment.** An `env` entry is an ordinary `(name . value)` cons. `(block name)` and
   `(tagbody tags)` are bound to `%eval-exit`, and `return-from`/`go` walk `env` for the innermost that serves them:
   their identity is the catch tag, so a nested closure still finds its block. `flet`/`labels` bind the alist
-  `%eval-functions`, which the operator path and `#'name` look a name up in first (only where a row exists).
+  `%eval-functions`, which the operator path and `#'name` look a name up in first (only where a row exists). `_eval`'s
+  `defun` takes its lambda expression from `%eval-defun-lambda`, which makes the function's block, where the data spells
+  `defun` and `return-from`.
 - **Package directives** (`EvalMacroRows.DIRECTIVES`: `defpackage`, `in-package`) are rows only for a program whose
   data spells them, never for a form read at run time (`readForms`): their rows reach the package table. A carried
   row replaces the directive's nil arm on both backends (`EvalHooks.directiveRows`, `JvmEvalRuntimeBuilder.carries`).
@@ -265,20 +267,29 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
   roots the table when `eval`, `compile` or `coerce` is live, so a library's dead `eval` does not keep it.
 - **`formatter`** is a row over the compiled helper `%eval-formatter`: `_eval`'s `lambda` takes no lambda-list
   keyword, so the `&rest` function cannot be built in `_eval`. ci-spec `eval-of-a-formatter`.
-- **Specials.** An eval'd `defvar`/`defparameter`/`defconstant` goes through `boundp` and `set`, which answer a
-  compiled special without a value, where `%global-access` throws. A name is special if it is in `%eval-specials%`
-  (the run-time `defvar`s) or `%eval-compiled-special-p` (a name test the compilers generate over the final
-  `specialVars`, `LispMacroExpander.compiledSpecialRuntime`). `_eval`'s `let` asks `%eval-special-let` first, which
-  rewrites a let binding a special into `%eval-progv` over a closure; a compiled `progv` binds a name in no arm in the
-  mirror. Before, `_eval` bound every name lexically, so `(eval '(let ((*x* 2)) (f)))` left `f` reading 1. The hook exists only
-  where a `let` can bind one: a `defvar` or `declaim` row, or data binding an earmuffed name or one the code declares
-  special. "Binding" is every quoted form whose row binds through `let` (`EvalReferences.Scan.dataBinding`: `let`/`let*`,
-  `do`/`do*`, `prog`/`prog*`, `multiple-value-bind`, the `with-*` string/file/stream macros, `dolist`, `dotimes`);
-  `let` alone missed `(with-input-from-string (*standard-input* ...))`, which then bound the variable lexically. A
-  form built of its pieces binds the names at their places, `(list 'let (list (list '*x* v)) '(f))` as a backquote reads
-  (`Scan.builtBinding`), and any name the program's data spells where one is computed or the operator stands elsewhere
-  (`(append '(let) ...)`); a spliced system's does not count. The hook is 5.8 KB of wasm, and a `deftest` macro's
-  `(let ((r ,form)) (push r *results*))` binds no special.
+- **Specials** (agrees with SBCL 2.2.9 on every binding form, 2026-12-25; ci-spec
+  `eval-binds-specials-by-name-and-answers-its-own-values`). An eval'd `defvar`/`defparameter`/`defconstant` goes through
+  `boundp` and `set`, which answer a compiled special without a value, where `%global-access` throws. A name is special in
+  an eval'd form if it is in `%eval-specials%` (the run-time `defvar`s), if a declaration of the form says so, or by
+  `%eval-compiled-special-p`, a name test the compilers generate over the final `specialVars` less the names only a local
+  declaration of compiled code names (`SpecialVarCollector.withoutLocallyDeclared`): with those in it, a parameter was
+  dynamic because some other function declared its name (ANSI `macrolet.43`).
+  - `_eval`'s `let` asks `%eval-special-let`, which rewrites one with a special into `%eval-progv` over a closure (a
+    compiled `progv` binds a name in no arm in the mirror) and gives each special name the lexical value `:%eval-special`:
+    `_envLookup` ends at that mark and answers no binding, so the name reads dynamically past an outer lexical binding of it.
+    `_eval`'s `lambda` closes over what `%eval-special-lambda` answers, a `let` of the special parameters around the body,
+    which serves `defun`, local functions and `handler-case` clauses; every other row binds through `let`.
+  - **Trap: the thunk's body is `(cond (t ...))`**, which hides the declarations from the thunk's own `lambda`; with them in
+    sight it asked for the same `let` without end.
+  - A row that wraps its form's body (`while`, `tagbody`, `block`) leaves the declarations inside the wrapper, where no form
+    of a program has one, and `%eval-soft-declarations` looks there. `%eval-scoped-NAME` stands in for the row of `let*`,
+    `locally` and `dolist` where the `let` hook is carried.
+  - The hooks exist only where data can bind a special: a `defvar` or `declaim` row, or a form of the data that binds
+    (`EvalReferences.LET_BINDERS`, `LAMBDA_BINDERS`) an earmuffed name, one the code proclaims or one a `(special ...)` of
+    the data names. A form built of its pieces binds the names at their places, `(list 'let (list (list '*x* v)) '(f))` as a
+    backquote reads (`Scan.builtBinding`), and any name the program's data spells where one is computed or the operator
+    stands elsewhere (`(append '(let) ...)`); a spliced system's does not count. A program that starts to carry them grows
+    by 21 KB of wasm, the dynamic-binding machinery among it; one that reads forms has them.
   `declaim`'s row (`%eval-proclaim-specials`) registers a `special` proclamation's names and answers nil; any other
   specifier is ignored. It replaces the directive's nil arm on both backends like the package directives' rows
   (ANSI `declaim.11`; ci-spec `eval-expands-the-built-in-macros`).

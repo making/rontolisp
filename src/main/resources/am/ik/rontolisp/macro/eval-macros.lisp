@@ -1419,47 +1419,110 @@
   (if (and thunk (or always (not (boundp name)))) (set name (funcall thunk)))
   name)
 
-(defun %eval-special-p (name)
-  (or (member name %eval-specials%) (%eval-compiled-special-p name)))
+(defun %eval-special-p (name declared)
+  (or (member name declared) (member name %eval-specials%)
+      (%eval-compiled-special-p name)))
 
-(defun %eval-declared-special-p (name body)
-  (and (consp body) (consp (car body)) (eq (car (car body)) 'declare)
-       (or (%eval-spells-special name (cdr (car body)))
-           (%eval-declared-special-p name (cdr body)))))
+;; The names the declarations at the head of BODY make special.
+(defun %eval-declared-specials (body)
+  (let ((names nil))
+    (dolist (specifier (%eval-soft-declarations body))
+      (if (and (consp specifier) (eq (car specifier) 'special))
+          (setq names (append (cdr specifier) names))))
+    names))
 
-(defun %eval-spells-special (name specifiers)
-  (and specifiers
-       (or (and (consp (car specifiers)) (eq (car (car specifiers)) 'special)
-                (member name (cdr (car specifiers))))
-           (%eval-spells-special name (cdr specifiers)))))
+;; Those declarations' specifiers. A row wraps the body of its form in one of these
+;; forms, which hold a declaration in no form of a program.
+(defun %eval-soft-declarations (body)
+  (let ((form (if (consp body) (car body) nil)))
+    (cond ((stringp form) (%eval-soft-declarations (cdr body)))
+          ((atom form) nil)
+          ((eq (car form) 'declare)
+           (append (cdr form) (%eval-soft-declarations (cdr body))))
+          ((member (car form)
+                   '(progn
+                      while
+                      tagbody
+                      block
+                      prog1
+                      unwind-protect))
+           (append (%eval-soft-declarations (cdr form))
+                   (%eval-soft-declarations (cddr form))))
+          (t nil))))
 
-;; What _eval's let evaluates instead when a name it binds is special: the variable is
-;; bound by name, as progv does, and every other name lexically. Nil for a let binding
-;; no special. The inits run first, in order, in the environment the let stands in.
+;; What _eval's let evaluates instead when a name it binds is special or its body
+;; declares one so: the variable is bound by name, as progv does, and every other name
+;; lexically. Nil for any other let. A special name's lexical binding is the mark
+;; :%eval-special, which ends _eval's search for the variable: an outer lexical binding
+;; of the name is not seen. The inits run first, in order, in the environment the let
+;; stands in. The declarations are done with, so the thunk's body hides them.
 (defun %eval-special-let (args)
-  (let ((bindings (mapcar #'%eval-binding (car args)))
-        (body (cdr args))
-        (special-names nil)
-        (special-values nil)
+  (let ((declared (%eval-declared-specials (cdr args)))
+        (names nil)
+        (vals nil)
         (lexical nil)
+        (inits nil)
         (k 0))
-    (dolist (binding bindings)
-      (let ((value (list 'nth k '%eval-inits)))
-        (if (or (%eval-special-p (car binding))
-                (%eval-declared-special-p (car binding) body))
-            (progn
-              (setq special-names (cons (car binding) special-names))
-              (setq special-values (cons value special-values)))
-            (setq lexical (cons (list (car binding) value) lexical))))
-      (setq k (+ k 1)))
-    (if special-names
-        `(let ((%eval-inits
-                (list ,@(mapcar (lambda (binding) (cadr binding)) bindings))))
-           (let ,(reverse lexical)
-             (%eval-progv ',(reverse special-names)
-                          (list ,@(reverse special-values))
-                          (lambda () ,@body))))
+    (dolist (form (car args))
+      (let* ((binding (%eval-binding form))
+             (name (car binding))
+             (value (list 'nth k '%eval-inits)))
+        (setq inits (cons (cadr binding) inits))
+        (cond ((eq (cadr binding) :%eval-special)
+               (setq declared (remove name declared)))
+              ((%eval-special-p name declared)
+               (setq names (cons name names))
+               (setq vals (cons value vals)))
+              (t (setq lexical (cons (list name value) lexical))))
+        (setq k (+ k 1))))
+    (if (or names declared)
+        `(let ((%eval-inits (list ,@(reverse inits))))
+           (let ,(append
+                  (mapcar
+                   (lambda (name) (list name :%eval-special))
+                   (append names declared))
+                  lexical)
+             (%eval-progv ',names (list ,@vals)
+                          (lambda () (cond (t ,@(cdr args)))))))
         nil)))
+
+;; What _eval's lambda closes over: DEFINITION, a let around its body binding each
+;; special parameter again where it has one or the body declares a name special.
+(defun %eval-special-lambda (definition)
+  (let* ((body (cdr definition))
+         (declared (%eval-declared-specials body))
+         (bindings nil))
+    (dolist (name (car definition))
+      (if (%eval-special-p name declared)
+          (setq bindings (cons (list name name) bindings))))
+    (if (or bindings declared)
+        `(,(car definition) (let ,bindings ,@body))
+        definition)))
+
+;; The rows that stand in for those of the same names where a name can be special
+;; (EvalMacroRows). A let* binds one name after another, so the declaration of each goes
+;; along with it.
+(defun %eval-scoped-let* (args env)
+  (let ((bindings (car args)) (body (cdr args)))
+    (if (cdr bindings)
+        (let ((name (car (%eval-binding (car bindings)))))
+          `(let (,(car bindings))
+             ,@(if (member name (%eval-declared-specials body))
+                   `((declare (special ,name)))
+                   nil)
+             (let* ,(cdr bindings) ,@body)))
+        (cons 'let args))))
+
+(defun %eval-scoped-locally (args env) (cons 'let (cons nil args)))
+
+;; The variable of a dolist's result form is bound as that of its body.
+(defun %eval-scoped-dolist (args env)
+  (let ((spec (car args)))
+    (%eval-row-dolist (cons (list (car spec) (cadr spec)
+                                  `(progn
+                                     (declare
+                                      ,@(%eval-soft-declarations (cdr args)))
+                                     ,(caddr spec))) (cdr args)) env)))
 
 ;; ---- multiple values ----
 
@@ -1628,6 +1691,12 @@
   `(lambda ,(cadr definition)
      ,(%eval-soft-block (car definition) (cons 'progn (cddr definition))
                         (cddr definition))))
+
+;; The lambda expression of a defun whose body can leave its block.
+(defun %eval-defun-lambda (definition)
+  (let ((name (car definition)))
+    (%eval-local-function
+     (cons (if (consp name) (cadr name) name) (cdr definition)))))
 
 ;; The key a local function or macro has in its alist. _eval's lookup compares symbols,
 ;; and nil, which names one as any symbol does, is none to it.

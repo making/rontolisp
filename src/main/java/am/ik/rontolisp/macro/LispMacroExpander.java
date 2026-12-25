@@ -6774,10 +6774,11 @@ public final class LispMacroExpander {
 
 	/**
 	 * {@link LispNames#EVAL_COMPILED_SPECIAL_P}: whether a run-time name is one of the
-	 * program's specials, a name test over the final set, for an eval'd {@code let}. The
-	 * accessor cannot answer it: a special declared without a value throws through its
-	 * read.
-	 * @param specials the program's special-variable names
+	 * specials the program proclaims, a name test over the final set, for an eval'd
+	 * binding. The accessor cannot answer it: a special declared without a value throws
+	 * through its read.
+	 * @param specials the program's special-variable names, those only a local
+	 * declaration makes special left out
 	 * @return the definition, wrapper-shaped
 	 */
 	public static LispVal compiledSpecialRuntime(java.util.Collection<String> specials) {
