@@ -23,18 +23,23 @@ final class Yearly {
 
     final int clock;
 
-    final int standard;
+    int standard;
 
-    final int before;
+    int before;
 
-    final int after;
+    int after;
 
-    Yearly(int month, int day, int dayOfWeek, int time, int clock, int standard, int before, int after) {
+    /** A rule whose offsets are not known yet: it reads its time as UTC's. */
+    Yearly(int month, int day, int dayOfWeek, int time, int clock) {
         this.month = month;
         this.day = day;
         this.dayOfWeek = dayOfWeek;
         this.time = time;
         this.clock = clock;
+    }
+
+    Yearly(int month, int day, int dayOfWeek, int time, int clock, int standard, int before, int after) {
+        this(month, day, dayOfWeek, time, clock);
         this.standard = standard;
         this.before = before;
         this.after = after;
