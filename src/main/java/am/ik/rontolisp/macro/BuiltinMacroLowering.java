@@ -93,7 +93,7 @@ public final class BuiltinMacroLowering {
 			case LispNames.FUNCTION -> walkFunction(cons, shadowed);
 			// Declarations carry type specifiers, whose (and ...) is a type union, not
 			// the logical form -- and no code: nothing in them to lower.
-			case LispNames.DECLARE, LispNames.DECLAIM, LispNames.PROCLAIM -> cons;
+			case LispNames.DECLARE, LispNames.DECLAIM -> cons;
 			// The correctable operators: the dispatch's expansion of one is the fallback
 			// that signals and offers nothing, where a consumer's establishes the
 			// store-value (or continue) restart over its restart runtime. Whole, since a
@@ -173,17 +173,17 @@ public final class BuiltinMacroLowering {
 	 * to a {@code %error-runtime} call -- COMPILE-PATH machinery whose dispatcher defuns
 	 * exist only beside an {@code expandTopLevelDefinitions} injection and whose registry
 	 * is the expander's instant, not the dump reader's. The definition forms
-	 * ({@code define-condition}, {@code deftype}, the def{setf,compiler-macro} pair):
-	 * their expansion is REGISTRATION ({@code expandDefineCondition} answers nil and
-	 * records the class elsewhere), which a context-free walk cannot carry -- the
-	 * consumers consume the form itself. {@code make-condition}: the dispatch's one-arg
-	 * expander is the registry-LESS fallback (a bare type-name string), not the instance
-	 * construction the registry-bearing overload builds. The bodies still walk, as
-	 * ordinary arguments.
+	 * ({@code define-condition}, {@code deftype}, the def{setf,compiler-macro} pair) and
+	 * {@code proclaim}: their expansion is REGISTRATION ({@code expandDefineCondition}
+	 * answers nil and records the class elsewhere), which a context-free walk cannot
+	 * carry -- the consumers consume the form itself. {@code make-condition}: the
+	 * dispatch's one-arg expander is the registry-LESS fallback (a bare type-name
+	 * string), not the instance construction the registry-bearing overload builds. The
+	 * bodies still walk, as ordinary arguments.
 	 */
 	private static final Set<String> HEADS_LEFT_AS_IS = Set.of(LispNames.ERROR, LispNames.CERROR, LispNames.SIGNAL,
 			LispNames.WARN, LispNames.DEFINE_CONDITION, LispNames.DEFTYPE, LispNames.DEFINE_SETF_EXPANDER,
-			LispNames.DEFINE_COMPILER_MACRO, LispNames.MAKE_CONDITION);
+			LispNames.DEFINE_COMPILER_MACRO, LispNames.PROCLAIM, LispNames.MAKE_CONDITION);
 
 	private static @Nullable LispVal tryExpand(LispCons cons, int budget) {
 		if (budget <= 0) {
