@@ -470,6 +470,58 @@ public final class LispTrees {
 		return false;
 	}
 
+	/** The cells {@link #plainlyNone} meets before it gives up. */
+	private static final int PLAIN_WALK_LIMIT = 1 << 20;
+
+	/**
+	 * Whether no atom of a form's lists and arrays satisfies {@code test}, by a walk that
+	 * keeps no account of the cells it met: {@code true} is an answer, {@code false} asks
+	 * for a guarded walk -- an atom satisfies it, or the walk met more cells than a form
+	 * without a circle holds. Nearly every form holds nothing of what a pass looks for,
+	 * and the account costs many times the walk.
+	 * @param form the form to search, quoted data included
+	 * @param test the property one atom is asked for
+	 * @return true when the walk ended without an atom that has it
+	 */
+	public static boolean plainlyNone(LispVal form, Predicate<LispVal> test) {
+		Deque<LispVal> pending = new ArrayDeque<>();
+		LispVal node = form;
+		int met = 0;
+		while (true) {
+			while (node instanceof LispCons cell) {
+				LispVal car = cell.car();
+				if (car instanceof LispCons || car instanceof LispArray) {
+					pending.push(car);
+				}
+				else if (test.test(car)) {
+					return false;
+				}
+				if (++met > PLAIN_WALK_LIMIT) {
+					return false;
+				}
+				node = cell.cdr();
+			}
+			if (node instanceof LispArray array) {
+				for (LispVal element : array.data()) {
+					if (element != null) {
+						pending.push(element);
+					}
+				}
+				met += array.data().length + 1;
+				if (met > PLAIN_WALK_LIMIT) {
+					return false;
+				}
+			}
+			else if (test.test(node)) {
+				return false;
+			}
+			if (pending.isEmpty()) {
+				return true;
+			}
+			node = pending.pop();
+		}
+	}
+
 	/**
 	 * Wraps every literal of a form that holds a circle in a {@link LispCircularLiteral},
 	 * so the form is a tree to every walk that follows: a quoted datum whole, an array or
