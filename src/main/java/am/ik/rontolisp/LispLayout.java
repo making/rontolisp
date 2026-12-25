@@ -448,6 +448,17 @@ public record LispLayout(String tag, String printName, Kind kind, List<String> s
 	}
 
 	/**
+	 * The same layout printed under another type name: an earlier definition of a class
+	 * prints as the class.
+	 * @param name the type name as printed
+	 * @return the layout with that name
+	 */
+	public LispLayout printedAs(String name) {
+		return new LispLayout(this.tag, name, this.kind, this.slotNames, this.initforms, this.capacity,
+				this.funcallable);
+	}
+
+	/**
 	 * The same layout marked funcallable, reserving the {@link #FUNCALLABLE_CELL} and the
 	 * {@link #TAIL_CELL} past its declared slots.
 	 * @return the funcallable layout

@@ -65,9 +65,8 @@ and per compilation (`Jvm/WasmLispCompiler.Ctx`).
 - Residuals (all in the window before the last superclass): `find-class` answers a
   `standard-class`, not `forward-referenced-class`, and `finalized-p` says `t`; a reader is not yet
   `fboundp` on the interpreter; a `find-class` object taken in the window is not `eq` to the
-  finalized class; redefinition over a forward reference does not propagate to subclasses; a
-  `:metaclass` class that waited is not widened (`widenedMetaclassDefclassOrNull`); an
-  `(setf find-class)` alias does not stand in for the name.
+  finalized class; a `:metaclass` class that waited is not widened
+  (`widenedMetaclassDefclassOrNull`); an `(setf find-class)` alias does not stand in for the name.
 - Pinned by ci-spec `defclass-of-a-forward-referenced-superclass` (agrees with SBCL 2.2.9),
   `LispEvaluatorTest.aForwardReferenceCannotCloseACycleOrNameANonClass` and
   `RontoLispCliStreamsTest.aReferenceToAnUndefinedFunctionWarnsAtTheReferenceOnEveryBackend`.
@@ -112,7 +111,8 @@ snooze's `define-content` / `defroute` and contextl's `test/layer-gc.lisp` (laye
 - Residuals: class-allocated cells are initialized at the hoisted position, once, even where the
   branch never runs; a class only a false branch defines still has its static class;
   `class-direct-subclasses` lists a pending class; instance tracking of a redefined `:metaclass`
-  class ("Instance updating") ends at the first run of a last definition that stands in a loop.
+  class ("Instance updating of a `:metaclass` class") ends at the first run of a last definition that
+  stands in a loop.
 - snooze's `defroute` and contextl's `layer-gc.lisp` agree with SBCL 2.2.9 on all four backends
   (`ContextlE2eTest`). Pinned by ci-spec `classes-and-methods-defined-below-the-top-level`.
 
@@ -815,10 +815,8 @@ four backends, `eq` to each other.
   table and once pushed the ci-spec corpus over the JVM 64 KB method ceiling.
 - **A class defined again keeps its class object** (CLHS 4.3.6): the interpreter's `outdateMetaobject`
   sets it aside and the next `classMetaobject` refills it in place; the compile paths have only the
-  last definition's. Residuals: a redefinition reaches no subclass, where a slot it adds SILENTLY reads
-  the old slot at its place (every backend), and on the compile paths a slot the LAST definition drops
-  has no storage for the earlier ones either (an index error on the JVM, a trap on wasm). ci-spec
-  `defclass-answers-the-class-object`.
+  last definition's. ci-spec `defclass-answers-the-class-object`. Slots and instances: "A class
+  defined again".
 - **Compile paths**: gated on the program referencing `find-class` OR `class-of`, the chunked
   `%class-meta-table%` plus `%find-class`. The public `find-class` defun is injected only when the
   program references it without defining it.
@@ -1276,8 +1274,49 @@ On all four backends: layered accessors, partial classes, special slots a later 
 - Pinned by `ContextlE2eTest` (demo3's classes, a special slot added to an existing instance,
   `slot-value-using-layer`, the figure editors' `call-next-method`).
 
-### Instance updating (CLHS 4.3.6)
-A redefinition changing a class's local slots, or `make-instances-obsolete`, updates existing
+### A class defined again (CLHS 4.3.6)
+- **The classes below it are expanded again right behind it**, superclasses first, from their last
+  `defclass` form (`ClosRegistry.outdateDescendants`, `nextOutdatedDefinition`); an accessor a method
+  of the program replaced keeps that method (`outdatedClassForms`), and the metaobject of a class with
+  a `:metaclass` is left to `%mop-refinalize`. An accessor only the earlier definition made is removed
+  (`removeReplacedAccessors`), known by its parameter `__obj`.
+- **Only another storage makes instances obsolete** (`ClassInfo.sameStorageAs`: the same slots in the
+  same order, each local or shared in both), as in SBCL: a new initform, superclass or default calls no
+  `update-instance-for-redefined-class`.
+- **Interpreter**: an instance is updated where one of its slots is next accessed
+  (`LispEvaluator.upToDate`, by the layout object a definition replaced), so several definitions update
+  it once, as in SBCL. The dispatchers are defined once for all the classes below
+  (`defineClassDispatchers`): 100 subclasses under 200 generics, 6.9 s -> 2.4 s.
+- **Compile paths: an earlier definition is a hidden subclass of the class** (`ClassGeneration`,
+  `NAME%GENERATION-n`), so an access compiled for a layout is right whichever instance it meets; no
+  single layout has the slots of both. The later definition sets a flag as it runs, whatever makes an
+  instance picks the definition by it (`byGeneration`: `make-instance`, `allocate-instance`,
+  `change-class`), and the definition moves the instances recorded so far (`%GENERATION-INSTANCES%`)
+  over, oldest first, one definition at a time. A slot name some definition lacks has no place of its
+  own (`isGenerationalSlot`) and takes the tag dispatch; a class-allocated slot shared again behind a
+  definition that did not share it has a global of its own (`sharedCellVar`), so it starts anew.
+- The hidden class prints and answers `class-of` / `type-of` as the class, stays out of every table
+  keyed by a class's NAME, and has an exact-tag dispatch branch where its precedence list selects other
+  methods (`miRefinement`). Dispatch narrowing is off in such a program.
+- **A definition below the top level**: no place in the program separates it from the earlier one, so
+  the accessors find their slot by name (`accessorsServeBothDefinitions`), one only the earlier
+  definition has stays and signals once the slot is gone, and a definition further on updates the
+  instances of every one it may meet (`generationsLiveAt`). The flags only go forward: a form run again
+  after a later one does not bring its slots back. Until the form runs, `%GENERATION-INSTANCES%` holds
+  every instance, for good if it never does.
+- **The last definition holds from the start**, its accessors too (`holdsFromTheStart`), for a
+  condition, a `:metaclass` class (below), a class that waited for a superclass, a funcallable one and
+  a class below any of them; the metaobject and `subtypep` answer it for every class.
+- **SBCL 2.2.9 differs from CLHS 4.3.6.1, which this follows**: it fills an unbound slot both
+  definitions have and lists it as added, and leaves an unbound dropped slot out of the discarded ones;
+  and it removes the accessor's method even where a `defmethod` of the program replaced it.
+- A program that defines no class twice compiles to the same bytes. One that does (two classes, one
+  redefinition, `--optimize=size`): wasm 4,186 -> 5,458 raw, 2,170 -> 2,700 gzip -9; jar 11,310 ->
+  14,074 (2026-12-25).
+- Pinned by ci-spec standalone `a-class-defined-again` (SBCL 2.2.9 agrees).
+
+### Instance updating of a `:metaclass` class
+A redefinition changing such a class's local slots, or `make-instances-obsolete`, updates existing
 instances through `update-instance-for-redefined-class` (contextl's special slots).
 - **Interpreter**: `LispEvaluator.trackInstance` weakly tracks every instance of a `:metaclass`
   class; after the outermost `defclass` (`classDefinitionDepth`) affected instances move by slot name
