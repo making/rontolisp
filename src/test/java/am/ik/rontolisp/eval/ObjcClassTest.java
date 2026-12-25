@@ -62,6 +62,18 @@ class ObjcClassTest {
 				      (length objc::*method-defs*)
 				      (objc::%type-encoding '(:struct pair)))
 				""")).isEqualTo("(T 1 \"{_Pair=ff}\")");
+		// Nor does copying the slots, the pointer and an unbound one aside.
+		assertThat(
+				eval("""
+						(objc:define-objc-class my-object () ((slot1 :initform 1) (slot2) (slot3)) (:objc-class-name "MyObject"))
+						(let ((old (allocate-instance (find-class 'my-object))) (new (allocate-instance (find-class 'my-object))))
+						  (setf (slot-value old 'objc::%objc-pointer%) :old (slot-value new 'objc::%objc-pointer%) :new
+						        (slot-value old 'slot2) :two (slot-value new 'slot3) :kept)
+						  (objc:objc-object-copied old new)
+						  (list (slot-value new 'objc::%objc-pointer%) (slot-boundp new 'slot1) (slot-value new 'slot2)
+						        (slot-value new 'slot3)))
+						"""))
+			.isEqualTo("(:NEW NIL :TWO :KEPT)");
 		assertThat(eval("""
 				(objc:define-objc-class my-object () () (:objc-class-name "MyObject"))
 				(handler-case

@@ -27197,7 +27197,7 @@ public final class LispMacroExpander {
 						// Accepted and dropped (docstrings are not stored anywhere).
 					}
 					case ":TYPE" -> {
-						// Recorded for introspection only (%class-slot-defs; JSON
+						// Recorded for introspection only (the slot definitions; JSON
 						// serializers disambiguate a nil value by declared type); still a
 						// no-op for checking, like declare/the. A compound specifier is
 						// kept as t (lite) there; a driver call carries it as written.
@@ -28499,6 +28499,23 @@ public final class LispMacroExpander {
 		LispSymbol v = params.get(0);
 		LispSymbol n = params.get(1);
 		LispSymbol at = RUNTIME_SLOT_AT;
+		List<LispSymbol> found = new java.util.ArrayList<>(params);
+		found.set(1, at);
+		List<LispVal> defuns = chainedDispatchDefuns(publicName, helperPrefix, found,
+				sharedCellArms(v, use, closRegistry), use.apply(mvCall(LispNames.OBJ_REF, v, at)));
+		return dispatchingWithin(defuns, params,
+				access -> makeLet(at.name(), mvCall(LispNames.OBJ_SLOT_INDEX, v, n), makeIf(at, access, missing)));
+	}
+
+	/**
+	 * The arms of a dispatch over the slot at the index {@link #RUNTIME_SLOT_AT} of an
+	 * instance whose place is not the instance's: a {@code :allocation :class} slot's
+	 * shared cell, by the index and the classes that read it there.
+	 * @param v the instance
+	 * @param use the operator over the cell's variable
+	 */
+	private static List<LispVal> sharedCellArms(LispSymbol v, java.util.function.UnaryOperator<LispVal> use,
+			ClosRegistry closRegistry) {
 		// shared cell variable -> the slot's index -> the tags reading it there
 		java.util.Map<String, java.util.Map<Integer, List<String>>> cells = new java.util.LinkedHashMap<>();
 		for (ClosRegistry.ClassInfo info : closRegistry.classes().values()) {
@@ -28511,20 +28528,28 @@ public final class LispMacroExpander {
 				}
 			}
 		}
-		List<LispVal> cellArms = new java.util.ArrayList<>();
-		cells.forEach((cell,
-				tagsByIndex) -> tagsByIndex.forEach((index, tags) -> cellArms.add(listToCons(List.of(
-						makeIf(mvCall(LispNames.EQL, at, new LispInteger(index)), objIs(v, tags), LispNil.INSTANCE),
-						use.apply(new LispSymbol(cell)))))));
-		List<LispSymbol> found = new java.util.ArrayList<>(params);
-		found.set(1, at);
-		List<LispVal> defuns = chainedDispatchDefuns(publicName, helperPrefix, found, cellArms,
-				use.apply(mvCall(LispNames.OBJ_REF, v, at)));
-		LispVal access = ((LispCons) defuns.get(0)).toList().get(3);
-		defuns.set(0,
-				listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(publicName),
-						listToCons(new java.util.ArrayList<LispVal>(params)),
-						makeLet(at.name(), mvCall(LispNames.OBJ_SLOT_INDEX, v, n), makeIf(at, access, missing)))));
+		List<LispVal> arms = new java.util.ArrayList<>();
+		for (java.util.Map.Entry<String, java.util.Map<Integer, List<String>>> cell : cells.entrySet()) {
+			for (java.util.Map.Entry<Integer, List<String>> readers : cell.getValue().entrySet()) {
+				LispVal read = makeIf(mvCall(LispNames.EQL, RUNTIME_SLOT_AT, new LispInteger(readers.getKey())),
+						objIs(v, readers.getValue()), LispNil.INSTANCE);
+				arms.add(listToCons(List.of(read, use.apply(new LispSymbol(cell.getKey())))));
+			}
+		}
+		return arms;
+	}
+
+	/**
+	 * The defuns of a {@link #chainedDispatchDefuns} whose first one takes parameters of
+	 * its own and binds the dispatch's around it.
+	 * @param params the parameters of the first defun
+	 * @param body its body, over its part of the dispatch
+	 */
+	private static List<LispVal> dispatchingWithin(List<LispVal> defuns, List<LispSymbol> params,
+			java.util.function.UnaryOperator<LispVal> body) {
+		List<LispVal> first = ((LispCons) defuns.get(0)).toList();
+		defuns.set(0, listToCons(List.of(first.get(0), first.get(1),
+				listToCons(new java.util.ArrayList<LispVal>(params)), body.apply(first.get(3)))));
 		return defuns;
 	}
 
@@ -29205,113 +29230,73 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Expands {@code (%class-slot-defs designator)} into a call of the shared
-	 * {@code %class-slot-defs-runtime} dispatch defun, which
-	 * {@link #expandTopLevelDefinitions} injects together with its data table -- the
-	 * interpreter's semantics: the designator is an instance-tag symbol
-	 * ({@code %class-NAME}/{@code %struct-NAME}, what {@code class-of} yields for an
-	 * instance) or the plain type name, and anything else (built-in type names included)
-	 * yields nil. It used to inline the membership dispatch per call site; that shape
-	 * grows with the registry and put the ci-spec corpus's biggest top-level form past
-	 * the JVM's 65535-byte method ceiling when the MOP base classes joined the registry.
-	 * @param cons the %class-slot-defs expression
+	 * Expands {@code (%slot-values v)}: the instance's storage, or a call of the shared
+	 * {@code %slot-values-runtime} defun where some slot of the program is read elsewhere
+	 * ({@link #slotValuesDefuns}).
+	 * @param cons the %slot-values expression
 	 * @param closRegistry the class registry
 	 * @return the expanded expression
 	 */
-	public static LispVal expandClassSlotDefs(LispCons cons, ClosRegistry closRegistry) {
+	public static LispVal expandSlotValues(LispCons cons, ClosRegistry closRegistry) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() != 2) {
 			throw new IllegalArgumentException(
-					LispNames.CLASS_SLOT_DEFS_INTERNAL + " expects exactly one argument: " + cons.print());
+					LispNames.SLOT_VALUES_INTERNAL + " expects exactly one argument: " + cons.print());
 		}
-		return mvCall(LispNames.CLASS_SLOT_DEFS_RUNTIME, parts.get(1));
+		return mvCall(readsSlotsElsewhere(closRegistry) ? LispNames.SLOT_VALUES_RUNTIME : LispNames.OBJ_SLOTS,
+				parts.get(1));
 	}
 
 	/**
-	 * Builds the {@code %class-slot-defs-table%} data-table forms backing the shared
-	 * runtime {@code %class-slot-defs} defun: one entry per registered class/struct
-	 * layout -- the designator spellings (instance tag + print name) as the head,
-	 * followed by the {@code (name type)} pairs, so the defun answers {@code (cdr
-	 * entry)} directly.
+	 * Whether {@code slot-value} reads some slot of the program elsewhere than in the
+	 * instance's storage: the slot-access protocol answers it, the class's shared cell
+	 * holds it, or the storage is no slot's, as in an instance of a class made at run
+	 * time.
 	 */
-	private static List<LispVal> classSlotDefsTableForms(ClosRegistry closRegistry) {
-		List<LispVal> entries = new java.util.ArrayList<>();
-		for (LispLayout layout : closRegistry.layouts().values()) {
-			List<ClosRegistry.SlotDef> defs = closRegistry.slotDefs(layout.tag());
-			if (defs == null) {
-				continue;
-			}
-			List<LispVal> entryParts = new java.util.ArrayList<>();
-			entryParts.add(listToCons(List.of(new LispSymbol(layout.tag()), new LispSymbol(layout.printName()))));
-			for (ClosRegistry.SlotDef def : defs) {
-				entryParts.add(listToCons(List.of(new LispSymbol(def.name()), new LispSymbol(def.type()))));
-			}
-			entries.add(listToCons(entryParts));
-		}
-		return nodeBudgetedTableForms(LispNames.CLASS_SLOT_DEFS_TABLE, entries, 600);
+	private static boolean readsSlotsElsewhere(ClosRegistry closRegistry) {
+		return closRegistry.slotProtocol() || closRegistry.dynamicClasses()
+				|| closRegistry.classes()
+					.values()
+					.stream()
+					.anyMatch(info -> info.slots().stream().anyMatch(spec -> spec.sharedCellVar() != null));
 	}
 
 	/**
-	 * Builds the shared {@code (defun %class-slot-defs-runtime (v) ...)} dispatch defun:
-	 * scans the {@code %class-slot-defs-table%} designator spellings and answers the
-	 * entry's pair list, nil for anything unregistered. A class METAOBJECT (what
-	 * {@code class-of} answers since the metaobject migration) designates through its
-	 * name slot -- the preamble replaces it with that name when {@code class} is
-	 * registered (with no MOP surface in the program no metaobject can exist, and the
-	 * preamble is dropped).
+	 * Builds the {@code %slot-values-runtime} defun: the instance's storage as a list,
+	 * the value of each slot read elsewhere ({@link #readsSlotsElsewhere}) put in its
+	 * place. Injected by {@link #expandTopLevelDefinitions} once the registry is
+	 * complete.
 	 */
-	private static LispVal classSlotDefsRuntimeDefun(ClosRegistry closRegistry) {
-		LispSymbol v = new LispSymbol("%csd_v");
-		LispSymbol hit = new LispSymbol("%csd_hit");
-		LispSymbol scan = new LispSymbol("%csd_x");
-		LispVal tableScan = listToCons(List.of(new LispSymbol(LispNames.DOLIST),
-				listToCons(List.of(scan, new LispSymbol(LispNames.CLASS_SLOT_DEFS_TABLE), LispNil.INSTANCE)),
-				makeIf(mvCall(LispNames.MEMBER, v, mvCall(LispNames.CAR, scan)),
-						listToCons(List.of(new LispSymbol(LispNames.PROGN),
-								listToCons(List.of(new LispSymbol(LispNames.SETQ), hit, scan)),
-								listToCons(List.of(new LispSymbol(LispNames.RETURN), LispNil.INSTANCE)))),
-						LispNil.INSTANCE)));
-		List<LispVal> bodyParts = new java.util.ArrayList<>();
-		bodyParts.add(new LispSymbol(LispNames.LET));
-		bodyParts.add(listToCons(List.of(listToCons(List.of(hit, LispNil.INSTANCE)))));
-		List<String> metaobjectTags = closRegistry.descendantTags(ClosRegistry.CLASS_NAME);
-		if (!metaobjectTags.isEmpty()) {
-			bodyParts.add(makeIf(objIs(v, List.copyOf(metaobjectTags)),
-					listToCons(List.of(new LispSymbol(LispNames.SETQ), v, objRef(v, 0))), LispNil.INSTANCE));
+	private static List<LispVal> slotValuesDefuns(ClosRegistry closRegistry) {
+		LispSymbol v = new LispSymbol("%sls_v");
+		LispSymbol values = new LispSymbol("%sls_l");
+		LispSymbol cell = new LispSymbol("%sls_c");
+		LispSymbol at = RUNTIME_SLOT_AT;
+		LispVal unbound = objNew(ClosRegistry.UNBOUND_TAG, List.of());
+		List<LispVal> arms = new java.util.ArrayList<>();
+		if (closRegistry.dynamicClasses()) {
+			arms.add(listToCons(List.of(objIs(v, List.of(ClosRegistry.DYNAMIC_OBJECT_TAG)), unbound)));
 		}
-		bodyParts.add(tableScan);
-		bodyParts.add(makeIf(hit, mvCall(LispNames.CDR, hit), LispNil.INSTANCE));
-		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.CLASS_SLOT_DEFS_RUNTIME),
-				listToCons(List.of(v)), listToCons(bodyParts)));
-	}
-
-	/**
-	 * Whether the program calls {@code %class-slot-defs} -- the condition under which
-	 * {@link #expandTopLevelDefinitions} injects the shared runtime defun and its data
-	 * table (the call sites lower to it via {@link #expandClassSlotDefs} during the
-	 * backend passes). Quoted data is skipped.
-	 */
-	private static boolean needsClassSlotDefsRuntime(List<LispVal> program) {
-		return program.stream().anyMatch(LispMacroExpander::referencesClassSlotDefs);
-	}
-
-	private static boolean referencesClassSlotDefs(LispVal form) {
-		while (form instanceof LispCons cons) {
-			if (cons.car() instanceof LispSymbol op) {
-				String member = op.unqualifiedName();
-				if (LispNames.isQuote(member)) {
-					return false;
-				}
-				if (LispNames.CLASS_SLOT_DEFS_INTERNAL.equals(member)) {
-					return true;
-				}
-			}
-			if (referencesClassSlotDefs(cons.car())) {
-				return true;
-			}
-			form = cons.cdr();
+		if (closRegistry.slotProtocol()) {
+			LispSymbol name = new LispSymbol("%sls_n");
+			LispVal named = mvCall(LispNames.NTH, mvCall(LispNames.ADD, at, new LispInteger(2)),
+					mvCall(LispNames.OBJ_PRINT_FRAME, v));
+			arms.add(listToCons(List.of(mvCall(LispNames.SLOT_PROTOCOL_INSTANCE_P, v),
+					makeLet(name.name(), mvCall(LispNames.MAKE_SYMBOL, named),
+							makeIf(mvCall(LispNames.SLOT_PROTOCOL_BOUNDP, v, name),
+									mvCall(LispNames.SLOT_PROTOCOL_VALUE, v, name), unbound)))));
 		}
-		return false;
+		arms.addAll(sharedCellArms(v, place -> place, closRegistry));
+		List<LispVal> defuns = chainedDispatchDefuns(LispNames.SLOT_VALUES_RUNTIME, "%SLS-", List.of(v, at, cell), arms,
+				mvCall(LispNames.CAR, cell));
+		return dispatchingWithin(defuns, List.of(v),
+				value -> makeLet(values.name(), mvCall(LispNames.OBJ_SLOTS, v),
+						listToCons(List.of(new LispSymbol(LispNames.DO),
+								listToCons(List.of(listToCons(List.of(cell, values, mvCall(LispNames.CDR, cell))),
+										listToCons(List.of(at, new LispInteger(0),
+												mvCall(LispNames.ADD, at, new LispInteger(1)))))),
+								listToCons(List.of(mvCall(LispNames.NULL, cell), values)),
+								mvCall(LispNames.RPLACA, cell, value)))));
 	}
 
 	// --- the instance seam -----------------------------------------------------------
@@ -36890,10 +36875,6 @@ public final class LispMacroExpander {
 		boolean makeInstanceFunction = modified
 				? program.stream().anyMatch(LispMacroExpander::referencesMakeInstanceValue)
 				: scans.makeInstanceFunction;
-		// A %class-slot-defs call site lowers to the shared runtime defun during the
-		// backend passes; the defun and its table are injected below once the registry
-		// is complete.
-		boolean classSlotDefsRuntime = modified ? needsClassSlotDefsRuntime(program) : scans.classSlotDefsRuntime;
 		// No form is prepended from here on: what no symbol of the program spells, no
 		// scan
 		// of it below finds.
@@ -36964,9 +36945,8 @@ public final class LispMacroExpander {
 				: scans.namesSystemGeneric;
 		if (!runtimeSubtypep && !runtimeTypep && runtimeSignals.isEmpty() && !makeConditionRuntime && !restartMode
 				&& !signalClauseMatch && !namesSystemGeneric && !metaobjectRuntime && !allocateInstanceRuntime
-				&& !compileRuntime && !makeInstanceFunction && !classSlotDefsRuntime && !symbolFunctionWrite
-				&& !changeClassRuntime && !(modified ? readsSlots(program) : scans.readsSlots)
-				&& !closRegistry.routesConditionReports()
+				&& !compileRuntime && !makeInstanceFunction && !symbolFunctionWrite && !changeClassRuntime
+				&& !(modified ? readsSlots(program) : scans.readsSlots) && !closRegistry.routesConditionReports()
 				&& !(modified ? program.stream()
 					.anyMatch(f -> isDefstructForm(f) || structDefinitionPayload(f) != null || isClosDefinitionForm(f)
 							|| isSetfFunctionDefun(f) || holdsNestedMethodDefinition(f)
@@ -37429,12 +37409,10 @@ public final class LispMacroExpander {
 			}
 			out.addAll(mopFillSlotsDefuns(closRegistry));
 		}
-		if (classSlotDefsRuntime) {
-			// Same shape as the typep runtime: the defun is position-independent and
-			// appended; the data table is a top-level defvar and must run before any
-			// top-level %class-slot-defs call, so it goes FIRST.
-			out.add(classSlotDefsRuntimeDefun(closRegistry));
-			out.addAll(0, classSlotDefsTableForms(closRegistry));
+		if (census.holds(LispNames.SLOT_VALUES_INTERNAL) && readsSlotsElsewhere(closRegistry)) {
+			// The registry is complete, as at the sites, which lower to a call of it
+			// during the backend passes; position-independent, appended.
+			out.addAll(slotValuesDefuns(closRegistry));
 		}
 		// What a read or a write of a slot name a class allocates and another type
 		// places elsewhere dispatches on, once per name: every one expanded from here
@@ -37716,8 +37694,6 @@ public final class LispMacroExpander {
 
 		final boolean makeInstanceFunction;
 
-		final boolean classSlotDefsRuntime;
-
 		final boolean changeClassRuntime;
 
 		final RuntimeSignalSites signalSites;
@@ -37764,19 +37740,18 @@ public final class LispMacroExpander {
 			this.allocateInstanceRuntime = (Boolean) r[15];
 			this.compileRuntime = (Boolean) r[16];
 			this.makeInstanceFunction = (Boolean) r[17];
-			this.classSlotDefsRuntime = (Boolean) r[18];
-			this.changeClassRuntime = (Boolean) r[19];
-			this.signalSites = (RuntimeSignalSites) r[20];
-			this.runtimeSubtypep = (Boolean) r[21];
-			this.runtimeSubtypepValid = (Boolean) r[22];
-			this.runtimeTypep = (Boolean) r[23];
-			this.runtimeElementTypeAlias = (Boolean) r[24];
-			this.restartMode = (Boolean) r[25];
-			this.signalClauseMatch = (Boolean) r[26];
-			this.symbolFunctionWrite = (Boolean) r[27];
-			this.namesSystemGeneric = (Boolean) r[28];
-			this.readsSlots = (Boolean) r[29];
-			this.spliceableDefinition = (Boolean) r[30];
+			this.changeClassRuntime = (Boolean) r[18];
+			this.signalSites = (RuntimeSignalSites) r[19];
+			this.runtimeSubtypep = (Boolean) r[20];
+			this.runtimeSubtypepValid = (Boolean) r[21];
+			this.runtimeTypep = (Boolean) r[22];
+			this.runtimeElementTypeAlias = (Boolean) r[23];
+			this.restartMode = (Boolean) r[24];
+			this.signalClauseMatch = (Boolean) r[25];
+			this.symbolFunctionWrite = (Boolean) r[26];
+			this.namesSystemGeneric = (Boolean) r[27];
+			this.readsSlots = (Boolean) r[28];
+			this.spliceableDefinition = (Boolean) r[29];
 		}
 
 		static Scans of(List<LispVal> program) {
@@ -37802,11 +37777,11 @@ public final class LispMacroExpander {
 						.anyMatch(f -> usesSymbol(f, LispNames.SLOT_UNBOUND) || usesSymbol(f, LispNames.SLOT_MISSING)),
 					() -> needsAllocateInstanceRuntime(program), () -> needsCompileRuntime(program),
 					() -> program.stream().anyMatch(LispMacroExpander::referencesMakeInstanceValue),
-					() -> needsClassSlotDefsRuntime(program), () -> needsChangeClassRuntime(program),
-					() -> runtimeSignalSites(program), () -> needsRuntimeSubtypep(program),
-					() -> needsRuntimeSubtypepValid(program), () -> needsRuntimeTypep(program),
-					() -> callsMakeArrayWithAnyRuntimeElementType(program), () -> usesRestartSystem(program),
-					() -> needsSignalClauseMatch(program), () -> usesSymbolFunctionWrite(program),
+					() -> needsChangeClassRuntime(program), () -> runtimeSignalSites(program),
+					() -> needsRuntimeSubtypep(program), () -> needsRuntimeSubtypepValid(program),
+					() -> needsRuntimeTypep(program), () -> callsMakeArrayWithAnyRuntimeElementType(program),
+					() -> usesRestartSystem(program), () -> needsSignalClauseMatch(program),
+					() -> usesSymbolFunctionWrite(program),
 					() -> program.stream().anyMatch(f -> usesAnySymbol(f, systemGenerics)), () -> readsSlots(program),
 					() -> program.stream()
 						.anyMatch(f -> isDefstructForm(f) || structDefinitionPayload(f) != null
@@ -59739,12 +59714,12 @@ public final class LispMacroExpander {
 	 * <p>
 	 * With no metaclass registered the COMPILE paths drop the preamble
 	 * ({@code liveRegistry} false): a compiled program's class set is fixed before the
-	 * emission, so no metaobject can exist there (the {@code %class-slot-defs-runtime}
-	 * precedent). The INTERPRETER cannot make that inference -- it seeds the MOP classes
-	 * LAZILY, and the very {@code (find-class 'c)} producing the metaobject runs AFTER
-	 * this expansion, so an unseeded registry does NOT mean "no metaobject at run time".
-	 * It falls back to the two base metaclass tags, which are constants and the only tags
-	 * a metaobject can carry while no user metaclass is defined.
+	 * emission, so no metaobject can exist there. The INTERPRETER cannot make that
+	 * inference -- it seeds the MOP classes LAZILY, and the very {@code (find-class 'c)}
+	 * producing the metaobject runs AFTER this expansion, so an unseeded registry does
+	 * NOT mean "no metaobject at run time". It falls back to the two base metaclass tags,
+	 * which are constants and the only tags a metaobject can carry while no user
+	 * metaclass is defined.
 	 * @param var the variable holding the runtime type designator
 	 * @param closRegistry the class registry
 	 * @param liveRegistry whether the registry may still grow before the form is

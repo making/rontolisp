@@ -19846,20 +19846,7 @@ class LispEvaluatorTest {
 	}
 
 	@Test
-	void classSlotDefsReturnsSlotNamesAndDeclaredTypes() {
-		// %class-slot-defs feeds the closer-mop shim's class-slots: (name type) pairs,
-		// :type recorded (t when omitted), keyed by the class-of tag symbol.
-		assertThat(evalMulti("""
-				(defclass csd-p () ((name :initarg :name) (married :initarg :married :type boolean)))
-				(%class-slot-defs (class-of (make-instance 'csd-p)))
-				""").print()).isEqualTo("((NAME T) (MARRIED BOOLEAN))");
-	}
-
-	@Test
-	void closerMopShimAnswersOverClassMetaobjectsAndLegacyTagDesignators() {
-		// The shim serves BOTH generations: real metaobjects (find-class) answer with
-		// effective-slot-definition instances; a class-of TAG symbol keeps the legacy
-		// (name type) pairs so slot-walking serializers (jzon) are unchanged.
+	void closerMopShimAnswersOverClassMetaobjects() {
 		assertThat(evalMulti(
 				"""
 						(asdf:load-system "closer-mop")
@@ -22649,18 +22636,6 @@ class LispEvaluatorTest {
 				      (%class-designator 42)
 				      (%class-designator "s"))
 				""").print()).isEqualTo("(|%class-CD-PT| |%struct-CD-NODE| INTEGER STRING)");
-	}
-
-	@Test
-	void classSlotDefsAcceptsAClassMetaobjectDesignator() {
-		// A metaobject designates through its name slot, so the pre-migration idiom
-		// (%class-slot-defs (class-of x)) keeps answering the (name type) pairs.
-		assertThat(evalMulti("""
-				(defclass csm-p () ((name :initarg :name) (age :type integer)))
-				(list (%class-slot-defs (class-of (make-instance 'csm-p)))
-				      (%class-slot-defs (%class-designator (make-instance 'csm-p)))
-				      (%class-slot-defs (find-class 'integer)))
-				""").print()).isEqualTo("(((NAME T) (AGE INTEGER)) ((NAME T) (AGE INTEGER)) NIL)");
 	}
 
 	@Test

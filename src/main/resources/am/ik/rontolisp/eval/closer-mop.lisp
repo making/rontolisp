@@ -1,12 +1,8 @@
 ;; The closer-mop package: a lite MOP shim satisfying the built-in ASDF system
 ;; "closer-mop" (a common :depends-on of JSON/serialization libraries such as
-;; com.inuoe.jzon, and of postmodern's DAO layer). Two generations of slot
-;; "metaobject" coexist here: the legacy (name declared-type) pair
-;; %class-slot-defs returns from the class registry (what slot-walking
-;; serializers handed a %class-designator TAG symbol consume), and the real
-;; standard-class / standard-effective-slot-definition instances find-class
-;; and class-of answer with (seeded layouts, see
-;; ClosRegistry.ensureMopClassesSeeded).
+;; com.inuoe.jzon, and of postmodern's DAO layer). It reads the standard-class /
+;; standard-effective-slot-definition instances find-class and class-of answer
+;; with (seeded layouts, see ClosRegistry.ensureMopClassesSeeded).
 ;; Metaobject slots are read BY NAME (slot-value), not by %obj-ref index: a
 ;; user slot-definition class may inherit the seeded base through MULTIPLE
 ;; inheritance with its own mixin first (mito's table-column-class is
@@ -39,10 +35,7 @@
   ;; method for a metaobject it builds.
   class)
 
-(defun closer-mop:class-slots (class)
-  (if (closer-mop:classp class)
-      (slot-value class 'effective-slots)
-      (%class-slot-defs class)))
+(defun closer-mop:class-slots (class) (slot-value class 'effective-slots))
 
 (defmethod closer-mop:compute-slots (class)
   ;; Finalization is eager here (finalize-inheritance runs at definition time),
@@ -59,36 +52,31 @@
       (slot-value fn 'lambda-list)
       (error "generic-function-lambda-list is not supported: ~S" fn)))
 
-(defun closer-mop:slot-definition-name (slot)
-  (if (%obj-p slot) (slot-value slot 'name) (car slot)))
+(defun closer-mop:slot-definition-name (slot) (slot-value slot 'name))
 
-(defun closer-mop:slot-definition-initargs (slot)
-  (if (%obj-p slot) (slot-value slot 'initargs) nil))
+(defun closer-mop:slot-definition-initargs (slot) (slot-value slot 'initargs))
 
-(defun closer-mop:slot-definition-type (slot)
-  (if (%obj-p slot) (slot-value slot 'type) (car (cdr slot))))
+(defun closer-mop:slot-definition-type (slot) (slot-value slot 'type))
 
-(defun closer-mop:slot-definition-readers (slot)
-  (if (%obj-p slot) (slot-value slot 'readers) nil))
+(defun closer-mop:slot-definition-readers (slot) (slot-value slot 'readers))
 
 (defun closer-mop:slot-definition-writers (slot)
   ;; Index 6 (appended 2026-10-30): (setf accessor) and :writer names on a direct
   ;; slot definition; an effective one has none (AMOP 5.4.3).
-  (if (%obj-p slot) (slot-value slot 'writers) nil))
+  (slot-value slot 'writers))
 
 (defun closer-mop:slot-definition-allocation (slot)
   ;; Index 7 (appended 2026-11-01): :class on a class-allocated slot; nil -- a
   ;; definition no :allocation initarg reached, a materialized instance slot --
   ;; is AMOP's default :instance.
-  (let ((allocation (if (%obj-p slot) (slot-value slot 'allocation) nil)))
+  (let ((allocation (slot-value slot 'allocation)))
     (if allocation allocation :instance)))
 
 ;; Where an instance slot lives, for standard-instance-access (AMOP): the slot's
 ;; index in the instance, which a slot definition holds once its class has it among
 ;; its effective slots. A class-allocated slot and a direct definition have none.
 (defun closer-mop:slot-definition-location (slot)
-  (if (and (%obj-p slot)
-           (member (slot-value slot 'allocation) '(nil :instance)))
+  (if (member (slot-value slot 'allocation) '(nil :instance))
       (slot-value slot '%location)
       nil))
 
@@ -126,15 +114,14 @@
     (new-value instance location)
   (setf (closer-mop:standard-instance-access instance location) new-value))
 
-(defun closer-mop:slot-definition-initform (slot)
-  (if (%obj-p slot) (slot-value slot 'initform) nil))
+(defun closer-mop:slot-definition-initform (slot) (slot-value slot 'initform))
 
 (defun closer-mop:slot-definition-initfunction (slot)
   ;; The initfunction slot (appended 2026-08-03): a live (lambda () initform)
   ;; thunk on DRIVER-built definitions (a :metaclass class's canonicalized
   ;; specs carry one); nil on materialized plain views and on slots with no
   ;; :initform -- mito's migration diffing branches on exactly that truthiness.
-  (if (%obj-p slot) (slot-value slot 'initfunction) nil))
+  (slot-value slot 'initfunction))
 
 (defun closer-mop:class-direct-slots (class)
   ;; Direct-slot-definition metaobjects: the driver builds them for a :metaclass

@@ -10910,10 +10910,9 @@ class WasmLispCompilerIntegrationTest {
 						+ "              (eq (class-of (make-co-node :value 1)) (find-class 'co-node))"
 						+ "              (eq (class-of 42) (find-class 'integer))"
 						+ "              (class-name (class-of (make-instance 'co-pt :x 1)))))"
-						+ " (print (list (%class-designator (make-instance 'co-pt :x 1)) (%class-designator 42)))"
-						+ " (print (%class-slot-defs (class-of (make-instance 'co-pt :x 1))))"))))
+						+ " (print (list (%class-designator (make-instance 'co-pt :x 1)) (%class-designator 42)))"))))
 			.isEqualTo("INTEGER\nSTRING\nSYMBOL\nKEYWORD\nFLOAT\nCONS\nNULL\nBOOLEAN\nHASH-TABLE\nFUNCTION\n"
-					+ "(T T T CO-PT)\n(|%class-CO-PT| INTEGER)\n((X T))");
+					+ "(T T T CO-PT)\n(|%class-CO-PT| INTEGER)");
 		// Real unboundness: the supplied slot is bound, an unknown one is
 		// not, and slot-makunbound puts it back to unbound.
 		assertThat(compileAndRun(
@@ -15474,11 +15473,10 @@ class WasmLispCompilerIntegrationTest {
 	}
 
 	@Test
-	void compileCloserMopShimAnswersOverClassMetaobjectsAndLegacyTagDesignators() throws Exception {
+	void compileCloserMopShimAnswersOverClassMetaobjects() throws Exception {
 		// The closer-mop system is spliced by the compile-time LoadInliner pass (cli),
-		// mirroring the CLI pipeline; the shim serves BOTH generations, exactly like the
-		// interpreter
-		// (LispEvaluatorTest#closerMopShimAnswersOverClassMetaobjectsAndLegacyTagDesignators).
+		// mirroring the CLI pipeline
+		// (LispEvaluatorTest#closerMopShimAnswersOverClassMetaobjects).
 		List<LispVal> program = am.ik.rontolisp.cli.LoadInliner.inline(
 				LispReader.readAllFromString(
 						"""

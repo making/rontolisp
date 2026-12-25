@@ -305,6 +305,13 @@ is IMPOSSIBILITY-based.
   2026-12-03; `LispMacroExpanderTest#conditionNarrowingCollectsLiteralTagsAndDeclinesTheRenderer`).
   Name forgery from computed strings can reach a pruned arm -- the failure is fallback report text,
   never a lost signal.
+- **Passing over the quoted tables that keep it off would buy nothing** (2026-12-25, `--optimize=size`,
+  raw): a program over `closer-mop:class-slots`, a jzon one, hello-clack and hello-ningle bail at
+  several forms each (`%typep-tag-table%`, `%subtypep-ancestor-table%`, `%class-meta-table%`,
+  `%alloc-inst-0`, `%cds-0`, `closer-mop:ensure-class`'s `eval`, `%fdefinition`, `#'error`), and
+  narrowing whatever the scan meets takes 0, 0, 225 and 232 B off 147,133, 222,846, 371,739 and
+  758,223. A table in a program with none of the others is another matter: keep it from being linked
+  ([json.md](json.md)).
 - **A condition signalled again names no class**: `(error c)` is a computed datum, one of which keeps
   every condition class and the whole `format` renderer. The run time's Lisp writes `(error (the
   rontolisp::%condition c))` where the datum can only be a condition it holds (`heldCondition`): the

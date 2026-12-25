@@ -1689,8 +1689,8 @@ final class JvmExprCompiler {
 			case LispNames.CLASS_DESIGNATOR_INTERNAL ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandClassDesignator(cons, ctx.usesHashTables,
 						ctx.usesSynonymStreams, ctx.usesStreamValues, ctx.closRegistry), ctx, className);
-			case LispNames.CLASS_SLOT_DEFS_INTERNAL -> JvmExprCompiler
-				.compileExpr(LispMacroExpander.expandClassSlotDefs(cons, ctx.closRegistry), ctx, className);
+			case LispNames.SLOT_VALUES_INTERNAL ->
+				JvmExprCompiler.compileExpr(LispMacroExpander.expandSlotValues(cons, ctx.closRegistry), ctx, className);
 			case LispNames.SLOT_BOUNDP ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandSlotBoundp(cons, ctx.closRegistry), ctx, className);
 			case LispNames.SLOT_EXISTS_P -> JvmExprCompiler

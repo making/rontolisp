@@ -13362,12 +13362,26 @@ cases:
         (setf (gethash "content-type" h) "application/json")
         (print (rontolisp:json-stringify
                 (make-instance 'ci-json-resp :status 200 :headers h :items (list 1 2 3)))))
+      ;; Each slot as slot-value reads it: a shared one as last written, an unbound one
+      ;; left out, its name coerced as a symbol key is. A structure and a condition alike.
+      (defclass ci-json-part () ((|part No| :initarg :no) (ci-json-size)
+                                 (ci-json-seen :allocation :class :initform 0 :accessor ci-json-seen)))
+      (defclass ci-json-bolt (ci-json-part) ((ci-json-size :initform 2.5) (|fits in| :initform '(m3 nil t))))
+      (defstruct ci-json-box label parts)
+      (define-condition ci-json-lost (error) ((ci-json-what :initarg :what) (ci-json-note :initarg :note)))
+      (let ((part (make-instance 'ci-json-part :no 1)) (bolt (make-instance 'ci-json-bolt :no 2)))
+        (incf (ci-json-seen part))
+        (print (rontolisp:json-stringify (make-ci-json-box :label "b" :parts (list part bolt))))
+        (slot-makunbound part 'ci-json-seen)
+        (print (rontolisp:json-stringify (list part (make-condition 'ci-json-lost :what bolt)))))
     expected: |
       "{\"msg\":\"hi\",\"ok\":true}"
       (:A 1)
       "{\"x\":1,\"y\":2}"
       (("k" . 7))
       "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"items\":[1,2,3]}"
+      "{\"label\":\"b\",\"parts\":[{\"part No\":1,\"ci-json-seen\":1},{\"part No\":2,\"ci-json-size\":2.5,\"ci-json-seen\":1,\"fits in\":[\"M3\",false,true]}]}"
+      "[{\"part No\":1},{\"ci-json-what\":{\"part No\":2,\"ci-json-size\":2.5,\"fits in\":[\"M3\",false,true]}}]"
   # rontolisp:alist-plist / plist-alist (subsets of the same-named alexandria
   # utilities, prelude-spliced) convert between the two list shapes with no hash
   # table in between, so unlike the *-hash-table pairs above both directions
@@ -21191,7 +21205,7 @@ cases:
       "aXYZef"
       el
   - name: runtime-type-dispatch-residue
-    sbcl: 'extension: %class-slot-defs is a rontolisp internal; slot-boundp of no slot answers nil'
+    sbcl: 'deviation: slot-boundp of no slot answers nil'
     source: |
       (define-condition rtd-parse-error (simple-error)
         ((rtd-line :initarg :rtd-line))
@@ -21206,18 +21220,15 @@ cases:
       (print (list (rtd-st 'integer 'number) (rtd-st 'string 'integer) (rtd-st 'rtd-parse-error 'error)))
       (defclass rtd-pt () ((rtd-x :initarg :rtd-x :type integer) (rtd-y :initarg :rtd-y :type list)))
       (let ((rtd-p (make-instance 'rtd-pt :rtd-x 5 :rtd-y nil)))
-        (let ((rtd-defs (%class-slot-defs (class-of rtd-p))))
-          (dolist (rtd-pair rtd-defs)
-            (print (list (car rtd-pair) (car (cdr rtd-pair))
-                         (slot-value rtd-p (car rtd-pair))
-                         (slot-boundp rtd-p (car rtd-pair))
-                         (slot-boundp 42 (car rtd-pair))))))
+        (dolist (rtd-name '(rtd-x rtd-y))
+          (print (list rtd-name (slot-value rtd-p rtd-name) (slot-boundp rtd-p rtd-name)
+                       (slot-boundp 42 rtd-name))))
         (print (mapcar (lambda (rtd-name) (slot-boundp rtd-p rtd-name)) (list 'rtd-x 'rtd-line :rtd-x))))
     expected: |
       :RTD-CAUGHT
       (T NIL T)
-      (RTD-X INTEGER 5 T NIL)
-      (RTD-Y LIST NIL T NIL)
+      (RTD-X 5 T NIL)
+      (RTD-Y NIL T NIL)
       (T NIL NIL)
   - name: read-time-eval-residue
     source: |
@@ -37943,15 +37954,6 @@ cases:
                    (%class-designator "s")))
     expected: |
       (|%class-CD-PT| |%struct-CD-NODE| INTEGER STRING)
-  - name: class-slot-defs-accepts-a-class-metaobject-designator
-    sbcl: 'extension: %class-slot-defs and %class-designator are rontolisp internals'
-    source: |
-      (defclass csm-p () ((name :initarg :name) (age :type integer)))
-      (print (list (%class-slot-defs (class-of (make-instance 'csm-p)))
-                   (%class-slot-defs (%class-designator (make-instance 'csm-p)))
-                   (%class-slot-defs (find-class 'integer))))
-    expected: |
-      (((NAME T) (AGE INTEGER)) ((NAME T) (AGE INTEGER)) NIL)
   - name: identity-hash-keeps-an-aggregates-value-whatever-its-contents-do
     sbcl: 'extension: rontolisp internal %identity-hash'
     source: |
@@ -47863,6 +47865,42 @@ standalone:
       ((:N3 :KEPT :A1) (:N3 :K3 :A3))
       (6 2)
       ((6 2) (0 1 2))
+  # Alone, as the case above; the slot-access protocol and a class made at run time
+  # change every read of a slot too.
+  - name: json-of-slots-the-instance-does-not-hold
+    source: |
+      ;; json-stringify writes the slots of the class as it stands, each as slot-value
+      ;; reads it: from a shared cell, or through the slot-access protocol. An instance of
+      ;; a class made at run time has none of its own.
+      (asdf:load-system "closer-mop")
+      (defun js (x) (rontolisp:json-stringify x))
+      (defclass jse-a () ((a :initform 1) (b :initform 2 :initarg :b)))
+      (defclass jse-b (jse-a) ((d :initform 4)))
+      (defvar *a* (make-instance 'jse-a))
+      (defvar *b* (make-instance 'jse-b :b 30))
+      (print (list (js *a*) (js *b*)))
+      (defclass jse-a () ((c :initform 3 :allocation :class) (b :initform 5 :initarg :b)))
+      (print (list (js *a*) (js *b*) (js (make-instance 'jse-b))))
+      (setf (slot-value *a* 'c) 30)
+      (print (js *b*))
+      (defclass jse-meta (standard-class) ())
+      (defmethod closer-mop:validate-superclass ((c jse-meta) (s standard-class)) t)
+      (defmethod closer-mop:slot-value-using-class ((class jse-meta) object slotd)
+        (list (closer-mop:slot-definition-name slotd) (call-next-method)))
+      (defmethod closer-mop:slot-boundp-using-class ((class jse-meta) object slotd)
+        (if (eq (closer-mop:slot-definition-name slotd) 'hidden) nil (call-next-method)))
+      (defclass jse-point () ((x :initarg :x) (hidden :initform 1) (|y z|) (z :initform 3))
+        (:metaclass jse-meta))
+      (print (js (list (make-instance 'jse-point :x 1) *a*)))
+      (print (js (closer-mop:class-prototype
+                  (closer-mop:ensure-finalized
+                   (make-instance 'jse-meta :direct-superclasses (list (find-class 'jse-point)))))))
+    stdout: |
+      ("{\"a\":1,\"b\":2}" "{\"a\":1,\"b\":30,\"d\":4}")
+      ("{\"c\":3,\"b\":2}" "{\"c\":3,\"b\":30,\"d\":4}" "{\"c\":3,\"b\":5,\"d\":4}")
+      "{\"c\":30,\"b\":30,\"d\":4}"
+      "[{\"x\":[\"X\",1],\"z\":[\"Z\",3]},{\"c\":30,\"b\":2}]"
+      "{}"
   # Instance updating tracks the instances of a :metaclass class defined more than
   # once, so it runs alone, not in the corpus.
   - name: instance-updating-of-a-redefined-metaclass-class

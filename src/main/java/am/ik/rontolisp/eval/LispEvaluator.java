@@ -2715,6 +2715,7 @@ public final class LispEvaluator {
 					|| inst.layout().kind() == LispLayout.Kind.OPAQUE) {
 				return LispNil.INSTANCE;
 			}
+			upToDate(inst);
 			LispVal list = LispNil.INSTANCE;
 			for (int i = inst.slotCount() - 1; i >= 0; i--) {
 				list = new LispCons(new LispString(inst.layout().slotNames().get(i)), list);
@@ -3136,31 +3137,10 @@ public final class LispEvaluator {
 					this.closRegistry.registerClassMetaobject(nameSym.name(), metaobject);
 					return metaobject;
 				}));
-		this.globalEnv.defineFunction(LispNames.CLASS_SLOT_DEFS_INTERNAL,
-				new LispFunction(LispNames.CLASS_SLOT_DEFS_INTERNAL, args -> {
-					requireSingleArg(LispNames.CLASS_SLOT_DEFS_INTERNAL, args);
-					// ((slot-name declared-type) ...) for the type's full slot list; nil
-					// for anything that is not a registered class or struct designator. A
-					// class METAOBJECT designates through its name slot (what class-of
-					// hands a slot-walking serializer since the metaobject migration).
-					LispVal designator = args.get(0);
-					if (designator instanceof LispInstance inst && this.closRegistry.isClassMetaobject(inst)) {
-						designator = inst.slot(0);
-					}
-					if (!(designator instanceof LispSymbol sym)) {
-						return LispNil.INSTANCE;
-					}
-					List<ClosRegistry.SlotDef> defs = this.closRegistry.slotDefs(sym.name());
-					if (defs == null) {
-						return LispNil.INSTANCE;
-					}
-					LispVal result = LispNil.INSTANCE;
-					for (int i = defs.size() - 1; i >= 0; i--) {
-						LispVal pair = new LispCons(new LispSymbol(defs.get(i).name()),
-								new LispCons(new LispSymbol(defs.get(i).type()), LispNil.INSTANCE));
-						result = new LispCons(pair, result);
-					}
-					return result;
+		this.globalEnv.defineFunction(LispNames.SLOT_VALUES_INTERNAL,
+				new LispFunction(LispNames.SLOT_VALUES_INTERNAL, args -> {
+					requireSingleArg(LispNames.SLOT_VALUES_INTERNAL, args);
+					return args.get(0) instanceof LispInstance inst ? slotValues(upToDate(inst)) : LispNil.INSTANCE;
 				}));
 		this.globalEnv.defineFunction(LispNames.SIMPLE_CONDITION_FORMAT_CONTROL,
 				new LispFunction(LispNames.SIMPLE_CONDITION_FORMAT_CONTROL, args -> {
@@ -6756,9 +6736,9 @@ public final class LispEvaluator {
 	/**
 	 * Evaluates {@code (slot-value obj slot)}. A literal quoted slot name goes through
 	 * the shared macro expansion (positional {@code nth}, compile-path parity); a
-	 * computed name -- a variable or expression, e.g. a serializer walking
-	 * {@code %class-slot-defs} results as data -- resolves the slot at runtime by base
-	 * name, and checks it is bound like the compile paths' {@code %slot-read} wrap.
+	 * computed name -- a variable or expression, e.g. a serializer walking a class's slot
+	 * definitions as data -- resolves the slot at runtime by base name, and checks it is
+	 * bound like the compile paths' {@code %slot-read} wrap.
 	 */
 	private LispVal evalSlotValue(LispCons cons, Environment env) {
 		List<LispVal> parts = cons.toList();
@@ -6909,25 +6889,53 @@ public final class LispEvaluator {
 		if (!(instance instanceof LispInstance inst) || !(slotName instanceof LispSymbol slotSym)) {
 			return null;
 		}
-		upToDate(inst);
-		String base = slotSym.unqualifiedName();
-		// A :allocation :class slot answers its shared cell, never the instance
-		// mirror -- the registry's effective spec (inherited or re-declared) names the
-		// cell the instance's own class shares.
+		int index = upToDate(inst).layout().slotIndex(slotSym.unqualifiedName());
+		return index < 0 ? null : slotRefAt(inst, index);
+	}
+
+	/**
+	 * The slot at an index of an up-to-date instance's layout. A
+	 * {@code :allocation :class} slot answers its shared cell, never the instance mirror:
+	 * the registry's effective spec (inherited or re-declared) names the cell the
+	 * instance's own class shares.
+	 */
+	private SlotRef slotRefAt(LispInstance inst, int index) {
 		String tag = inst.layout().tag();
-		if (tag.startsWith(LispLayout.CLASS_TAG_PREFIX)) {
-			ClosRegistry.ClassInfo info = this.closRegistry
-				.findClass(tag.substring(LispLayout.CLASS_TAG_PREFIX.length()));
-			if (info != null) {
-				for (ClosRegistry.SlotSpec spec : info.slots()) {
-					if (spec.baseName().equals(base) && spec.sharedCellVar() != null) {
-						return new CellSlotRef(this.globalEnv, spec.sharedCellVar());
-					}
-				}
+		ClosRegistry.ClassInfo info = tag.startsWith(LispLayout.CLASS_TAG_PREFIX)
+				? this.closRegistry.findClass(tag.substring(LispLayout.CLASS_TAG_PREFIX.length())) : null;
+		String cell = info == null || index >= info.slots().size() ? null : info.slots().get(index).sharedCellVar();
+		return cell == null ? new InstanceSlotRef(inst, index) : new CellSlotRef(this.globalEnv, cell);
+	}
+
+	/**
+	 * What {@code slot-value} reads of each slot of an up-to-date instance, in layout
+	 * order, the unbound marker where one is unbound: the compile paths'
+	 * {@code %slot-values}. The storage of an instance of a class made at run time is no
+	 * slot's.
+	 */
+	private LispVal slotValues(LispInstance instance) {
+		boolean dynamic = instance.hasTag(ClosRegistry.DYNAMIC_OBJECT_TAG);
+		boolean routed = isSlotProtocolInstance(instance);
+		List<LispVal> values = new java.util.ArrayList<>();
+		for (int i = 0; i < instance.slotCount(); i++) {
+			if (dynamic) {
+				values.add(unboundMarkerValue());
+			}
+			else if (routed) {
+				List<LispVal> slot = List.of(instance, new LispSymbol("#:" + instance.layout().slotNames().get(i)));
+				boolean bound = isTruthy(apply(resolveFunction(LispNames.SLOT_PROTOCOL_BOUNDP), slot, this.globalEnv));
+				values.add(bound ? apply(resolveFunction(LispNames.SLOT_PROTOCOL_VALUE), slot, this.globalEnv)
+						: unboundMarkerValue());
+			}
+			else {
+				values.add(slotRefAt(instance, i).read());
 			}
 		}
-		int index = inst.layout().slotIndex(base);
-		return index < 0 ? null : new InstanceSlotRef(inst, index);
+		LispVal list = LispNil.INSTANCE;
+		for (int i = values.size() - 1; i >= 0; i--) {
+			list = new LispCons(values.get(i), list);
+		}
+		return list;
 	}
 
 	/**

@@ -52,15 +52,14 @@ public final class ClosRegistry {
 		// distinguishable from every user value with one layout-identity compare (that is
 		// what makes the per-read boundness check cheap on all four backends), but it
 		// must
-		// NOT appear in classes(), or it would join every typep tag table,
-		// class-slot-defs
-		// answer and standard-object descendant set.
+		// NOT appear in classes(), or it would join every typep tag table and
+		// standard-object descendant set.
 		this.layoutsByTag.put(UNBOUND_TAG, LispLayout.ofClass(UNBOUND_CLASS_NAME, List.of(), List.of()));
 		// The pathname layout is a LAYOUT ONLY too: a pathname value is an instance
 		// carrying its namestring (LispLayout.PATHNAME), and registering it
 		// here -- never as a class or struct -- is what resolves the %PATHNAME tag for
 		// %obj-new/%obj-is on every backend while keeping it out of every typep tag
-		// table, structure-object enumeration and %class-slot-defs answer.
+		// table and structure-object enumeration.
 		this.layoutsByTag.put(LispLayout.PATHNAME_TAG, LispLayout.PATHNAME);
 		// Same treatment for the synonym-stream layout, and for the same reason: a
 		// synonym stream is a VALUE (LispLayout.SYNONYM_STREAM), and this registration
@@ -539,14 +538,13 @@ public final class ClosRegistry {
 	 * answers with an INSTANCE of {@code standard-class} (or of a user metaclass derived
 	 * from it), and a user metaclass protocol (postmodern's {@code dao-class}) subclasses
 	 * the two slot-definition classes. Idempotent, and deliberately NOT run from the
-	 * constructor: a registered class joins every {@code typep} tag table, runtime
-	 * slot-name dispatch and {@code %class-slot-defs} answer a compilation emits, so
-	 * unconditional seeding grows every program that uses runtime dispatch (the ci-spec
-	 * corpus sits close enough to the JVM's 64 KB method ceiling that three extra classes
-	 * pushed it over). Triggered instead where the MOP surface actually appears:
-	 * {@link #classMetaobject} (the interpreter's {@code find-class}), the closer-mop
-	 * shim load on both loaders, and (later) a {@code defclass} naming a
-	 * {@code :metaclass}.
+	 * constructor: a registered class joins every {@code typep} tag table and
+	 * {@code standard-object} test a compilation emits, so unconditional seeding grows
+	 * every program that uses runtime dispatch (the ci-spec corpus sits close enough to
+	 * the JVM's 64 KB method ceiling that three extra classes pushed it over). Triggered
+	 * instead where the MOP surface actually appears: {@link #classMetaobject} (the
+	 * interpreter's {@code find-class}), the closer-mop shim load on both loaders, and
+	 * (later) a {@code defclass} naming a {@code :metaclass}.
 	 *
 	 * <p>
 	 * The slot ORDER here is a contract: readers over these metaobjects (the closer-mop
@@ -752,9 +750,9 @@ public final class ClosRegistry {
 	 * as VALUES, with a {@code :report} that renders them only when something reports the
 	 * condition. Idempotent, and deliberately NOT run from the constructor (the
 	 * {@link #ensureMopClassesSeeded} lesson: a registered class joins every typep tag
-	 * table, runtime slot-name dispatch and {@code %class-slot-defs} answer) -- triggered
-	 * exactly where the defun is installed: the {@code expandTopLevelDefinitions}
-	 * injection and the interpreter's {@code defineDispatcher}.
+	 * table and {@code standard-object} test) -- triggered exactly where the defun is
+	 * installed: the {@code expandTopLevelDefinitions} injection and the interpreter's
+	 * {@code defineDispatcher}.
 	 */
 	public void ensureNoApplicableErrorSeeded() {
 		if (this.classes.containsKey(NO_APPLICABLE_ERROR_CLASS_NAME)) {
@@ -4119,44 +4117,6 @@ public final class ClosRegistry {
 			return qn.member();
 		}
 		return null;
-	}
-
-	/**
-	 * One entry of a type's {@code %class-slot-defs} answer.
-	 *
-	 * @param name the slot base name
-	 * @param type the declared type name ({@code T} when none was declared)
-	 */
-	public record SlotDef(String name, String type) {
-	}
-
-	/**
-	 * The slot definitions of a type DESIGNATOR: an instance tag ({@code %class-<name>}
-	 * or {@code %struct-<name>}, what {@code class-of} yields) or the plain type name. A
-	 * {@code defstruct} answers too -- its slots have no declared type, so every entry
-	 * reads {@code T} -- which is what lets a serializer walk a struct's slots the same
-	 * way it walks a CLOS instance's.
-	 * @param designator the instance tag or plain type name
-	 * @return the slot definitions in layout order, or null when the designator names
-	 * neither a registered class nor a registered struct
-	 */
-	@Nullable public List<SlotDef> slotDefs(String designator) {
-		String name = LispLayout.printNameOfTag(designator);
-		boolean structOnly = designator.startsWith(LispLayout.STRUCT_TAG_PREFIX);
-		if (name == null) {
-			name = designator;
-		}
-		if (!structOnly) {
-			ClassInfo info = findClass(name);
-			if (info != null) {
-				return info.slots().stream().map(s -> new SlotDef(s.baseName(), s.type())).toList();
-			}
-			if (designator.startsWith(LispLayout.CLASS_TAG_PREFIX)) {
-				return null;
-			}
-		}
-		LispLayout layout = findStructLayout(name);
-		return layout == null ? null : layout.slotNames().stream().map(s -> new SlotDef(s, "T")).toList();
 	}
 
 	/**

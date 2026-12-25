@@ -788,11 +788,10 @@ class JvmLispCompilerTest {
 	}
 
 	@Test
-	void compileCloserMopShimAnswersOverClassMetaobjectsAndLegacyTagDesignators() throws Exception {
+	void compileCloserMopShimAnswersOverClassMetaobjects() throws Exception {
 		// The closer-mop system is spliced by the compile-time LoadInliner pass (cli),
-		// mirroring the CLI pipeline; the shim serves BOTH generations, exactly like the
-		// interpreter
-		// (LispEvaluatorTest#closerMopShimAnswersOverClassMetaobjectsAndLegacyTagDesignators).
+		// mirroring the CLI pipeline
+		// (LispEvaluatorTest#closerMopShimAnswersOverClassMetaobjects).
 		List<LispVal> program = am.ik.rontolisp.cli.LoadInliner.inline(
 				LispReader.readAllFromString(
 						"""
