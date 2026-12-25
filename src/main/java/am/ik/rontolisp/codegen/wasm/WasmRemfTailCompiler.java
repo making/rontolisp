@@ -36,7 +36,7 @@ final class WasmRemfTailCompiler {
 
 		// block $result (result (ref null eq))
 		ctx.writer.write(Instruction.BLOCK);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		// block $nil (void)
 		ctx.writer.write(Instruction.BLOCK, 0x40);
 		// loop $cont (void)
@@ -136,7 +136,7 @@ final class WasmRemfTailCompiler {
 		ctx.writer.write(Instruction.END); // end $nil block
 		// Fall-through: nil
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 		ctx.writer.write(Instruction.END); // end $result block
 	}
 

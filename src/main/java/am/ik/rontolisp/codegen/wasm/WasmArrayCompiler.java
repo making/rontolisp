@@ -454,7 +454,7 @@ final class WasmArrayCompiler {
 			setLocal(ctx, offSlot);
 			getLocal(ctx, offSlot);
 			ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-			ctx.writer.writeHeapType(Type.I31.code());
+			ctx.writer.writeHeapType(Type.I31);
 			ctx.writer.write(Instruction.I32_EQZ);
 			ctx.writer.write(Instruction.IF, 0x40);
 			i32Const(ctx, 0);
@@ -1045,7 +1045,7 @@ final class WasmArrayCompiler {
 		// if dims is an i31 (rank-1 shorthand: an integer) ...
 		getLocal(ctx, dimsSlot);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(Type.I31.code());
+		ctx.writer.writeHeapType(Type.I31);
 		ctx.writer.write(Instruction.IF, 0x40);
 		if (WasmEmitHelper.checksConsFields(ctx)) {
 			// ... outside [0, limit): _arr_dims reports it (and never returns)
@@ -1086,7 +1086,7 @@ final class WasmArrayCompiler {
 		}
 		getLocal(ctx, dimsSlot);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(Type.I31.code());
+		ctx.writer.writeHeapType(Type.I31);
 		ctx.writer.write(Instruction.IF);
 		ctx.writer.write(Type.I32);
 		getLocal(ctx, dimsSlot);
@@ -2677,9 +2677,9 @@ final class WasmArrayCompiler {
 		ctx.writer.write(Instruction.TEE_LOCAL);
 		ctx.writer.writeUnsignedLeb128(slot);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(Type.I31.code());
+		ctx.writer.writeHeapType(Type.I31);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		getLocal(ctx, slot);
 		ctx.writer.write(Instruction.ELSE);
 		getLocal(ctx, slot);
@@ -2754,10 +2754,10 @@ final class WasmArrayCompiler {
 		// tests; access; br $done } drop } slow }: a failed cast leaves through $cast
 		// with the value it refused, a failed compare through $miss.
 		w.write(Instruction.BLOCK);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(Instruction.BLOCK, WasmLispCompiler.BLOCKTYPE_EMPTY);
 		w.write(Instruction.BLOCK);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		// data = arr.1, the storage: null in a cell that is no such vector
 		getLocal(ctx, arrSlot);
 		brOnCastFail(w, WasmLispCompiler.TYPE_CELL);
@@ -2776,7 +2776,7 @@ final class WasmArrayCompiler {
 		// the subscript a fixnum below its length
 		if (rawSlot < 0) {
 			getLocal(ctx, idxSlot);
-			brOnCastFail(w, Type.I31.code());
+			brOnCastFail(w, Type.I31);
 			w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		}
 		else {
@@ -2845,11 +2845,20 @@ final class WasmArrayCompiler {
 	// br_on_cast_fail 0 (ref null eq) (ref type): the operand cast on the stack, or the
 	// branch to the innermost block taken with it as it was.
 	private static void brOnCastFail(am.ik.wasm.WasmWriter w, int type) {
+		brOnCastFailFromEq(w);
+		w.writeHeapType(type);
+	}
+
+	private static void brOnCastFail(am.ik.wasm.WasmWriter w, Type type) {
+		brOnCastFailFromEq(w);
+		w.writeHeapType(type);
+	}
+
+	private static void brOnCastFailFromEq(am.ik.wasm.WasmWriter w) {
 		w.write(Instruction.GC_PREFIX, Instruction.BR_ON_CAST_FAIL);
 		w.write(0x01); // the operand nullable, the cast not
 		w.writeUnsignedLeb128(0);
-		w.writeHeapType(Type.EQ.code());
-		w.writeHeapType(type);
+		w.writeHeapType(Type.EQ);
 	}
 
 	/**
@@ -2944,7 +2953,7 @@ final class WasmArrayCompiler {
 			ctx.writer.write(Instruction.BLOCK, WasmLispCompiler.BLOCKTYPE_EMPTY);
 			getLocal(ctx, idxSlot);
 			ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-			ctx.writer.writeHeapType(Type.I31.code());
+			ctx.writer.writeHeapType(Type.I31);
 			ctx.writer.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
 			getLocal(ctx, idxSlot);
 			WasmEmitHelper.castI31GetS(ctx);
@@ -3277,7 +3286,7 @@ final class WasmArrayCompiler {
 	private static void emitStorageElementType(WasmLispCompiler.Ctx ctx, int arrSlot) {
 		int headerSlot = ctx.allocTemp();
 		ctx.writer.write(Instruction.BLOCK);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		ctx.writer.write(Instruction.BLOCK, 0x40);
 		ctx.writer.write(Instruction.LOOP, 0x40);
 		getLocal(ctx, arrSlot);
@@ -3485,7 +3494,7 @@ final class WasmArrayCompiler {
 		ctx.writer.write(Instruction.BLOCK, 0x40);
 		getLocal(ctx, valSlot);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(Type.I31.code());
+		ctx.writer.writeHeapType(Type.I31);
 		ctx.writer.write(Instruction.I32_EQZ);
 		ctx.writer.write(Instruction.BR_IF, 0);
 		getLocal(ctx, valSlot);
@@ -3546,7 +3555,7 @@ final class WasmArrayCompiler {
 		getMeta(ctx);
 		castConsGet(ctx, 0);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(Type.I31.code());
+		ctx.writer.writeHeapType(Type.I31);
 		ctx.writer.write(Instruction.ELSE);
 		ctx.writer.write(Instruction.I32_CONST);
 		ctx.writer.writeSignedLeb128(0);
@@ -3822,7 +3831,7 @@ final class WasmArrayCompiler {
 		int offDataSlot = setTemp(ctx);
 		emitDataSlotIsTarget(ctx, offDataSlot);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		getLocal(ctx, headerSlot);
 		getMeta(ctx);
 		castConsGet(ctx, 1);
@@ -3894,7 +3903,7 @@ final class WasmArrayCompiler {
 		WasmEmitHelper.castI31GetS(ctx);
 		ctx.writer.write(Instruction.I32_GE_S);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		refNull(ctx);
 		ctx.writer.write(Instruction.ELSE);
 		emitStoreAtFillPointerAndAdvance(ctx, headerSlot, metaSlot, valSlot);
@@ -3989,10 +3998,10 @@ final class WasmArrayCompiler {
 		// block $done (result eqref) { block $miss { block $cast (result eqref) {
 		// tests; step back; read; br $done } drop } <the caller's pop> }
 		w.write(Instruction.BLOCK);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(Instruction.BLOCK, WasmLispCompiler.BLOCKTYPE_EMPTY);
 		w.write(Instruction.BLOCK);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		getLocal(ctx, cellSlot);
 		brOnCastFail(w, WasmLispCompiler.TYPE_CELL);
 		w.write(Instruction.SET_LOCAL);
@@ -4007,7 +4016,7 @@ final class WasmArrayCompiler {
 		w.writeUnsignedLeb128(0);
 		w.write(Instruction.TEE_LOCAL);
 		w.writeUnsignedLeb128(fpSlot);
-		brOnCastFail(w, Type.I31.code());
+		brOnCastFail(w, Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		i32Const(ctx, 0);
 		w.write(Instruction.I32_LE_S);
@@ -4210,10 +4219,10 @@ final class WasmArrayCompiler {
 		// block $done (result eqref) { block $miss { block $cast (result eqref) {
 		// tests; store; br $done } drop } <the caller's push> }
 		w.write(Instruction.BLOCK);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(Instruction.BLOCK, WasmLispCompiler.BLOCKTYPE_EMPTY);
 		w.write(Instruction.BLOCK);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		getLocal(ctx, cellSlot);
 		brOnCastFail(w, WasmLispCompiler.TYPE_CELL);
 		w.write(Instruction.SET_LOCAL);
@@ -4228,7 +4237,7 @@ final class WasmArrayCompiler {
 		w.writeUnsignedLeb128(0);
 		w.write(Instruction.TEE_LOCAL);
 		w.writeUnsignedLeb128(fpSlot);
-		brOnCastFail(w, Type.I31.code());
+		brOnCastFail(w, Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		storage.run();
 		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
@@ -4281,7 +4290,7 @@ final class WasmArrayCompiler {
 		getLocal(ctx, metaSlot);
 		castConsGet(ctx, 0);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(Type.I31.code());
+		ctx.writer.writeHeapType(Type.I31);
 		ctx.writer.write(Instruction.I32_EQZ);
 		ctx.writer.write(Instruction.IF, 0x40);
 		ctx.writer.write(Instruction.UNREACHABLE);
@@ -4446,7 +4455,7 @@ final class WasmArrayCompiler {
 
 	private static void refNull(WasmLispCompiler.Ctx ctx) {
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 	}
 
 	// Boxes the i32 on the stack as an i31ref (temps are (ref null eq) locals).
@@ -4478,7 +4487,7 @@ final class WasmArrayCompiler {
 	// Opens an IF whose result type is (ref null eq); pairs with ELSE/END.
 	private static void emitIfEq(WasmLispCompiler.Ctx ctx) {
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 	}
 
 	// Pushes the given field of the TYPE_FARRAY held (as eq) in slot: field 0 = dims
@@ -4910,7 +4919,7 @@ final class WasmArrayCompiler {
 		}
 		w.write(Instruction.I32_AND);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		ctx.wasmCtrlDepth++;
 		// array.copy: the destination, 0, the source, 0, the shorter of the two lengths
 		int[] slots = { dst, src };
@@ -4981,7 +4990,7 @@ final class WasmArrayCompiler {
 		// block $done (result eqref) { block $fail { guards; per-width array.copy;
 		// t; br $done } } ref.null eq } -- a decline falls out of $fail to the nil.
 		ctx.writer.write(Instruction.BLOCK);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		ctx.writer.write(Instruction.BLOCK, 0x40);
 		// The same object must take the loop (see above).
 		getLocal(ctx, dst);
@@ -4992,7 +5001,7 @@ final class WasmArrayCompiler {
 		for (int i = 2; i < 5; i++) {
 			getLocal(ctx, slots[i]);
 			ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-			ctx.writer.writeHeapType(Type.I31.code());
+			ctx.writer.writeHeapType(Type.I31);
 			ctx.writer.write(Instruction.I32_EQZ);
 			ctx.writer.write(Instruction.BR_IF, 0);
 			getLocal(ctx, slots[i]);
@@ -5037,7 +5046,7 @@ final class WasmArrayCompiler {
 		emitGeneralBulkCopy(ctx, dst, src, slots[2], slots[3], slots[4]);
 		ctx.writer.write(Instruction.END);
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 		ctx.writer.write(Instruction.END);
 	}
 
@@ -5093,7 +5102,12 @@ final class WasmArrayCompiler {
 			w.write(Instruction.TEE_LOCAL);
 			w.writeUnsignedLeb128(rest);
 			w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-			w.writeHeapType(hop == 0 ? WasmLispCompiler.TYPE_CONS : Type.I31.code());
+			if (hop == 0) {
+				w.writeHeapType(WasmLispCompiler.TYPE_CONS);
+			}
+			else {
+				w.writeHeapType(Type.I31);
+			}
 			w.write(Instruction.I32_EQZ);
 			w.write(Instruction.BR_IF, 1);
 			getLocal(ctx, rest);
@@ -5174,7 +5188,7 @@ final class WasmArrayCompiler {
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(valSlot);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.IF);
 		w.write(Type.I64);
 		w.write(Instruction.GET_LOCAL);

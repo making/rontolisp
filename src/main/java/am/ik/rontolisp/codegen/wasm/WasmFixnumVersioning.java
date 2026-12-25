@@ -248,13 +248,13 @@ final class WasmFixnumVersioning {
 		switch (position) {
 			case EFFECT -> w.write(WasmLispCompiler.BLOCKTYPE_EMPTY);
 			case TRUTH, FALSITY -> w.write(Type.I32);
-			default -> w.writeRefType(true, Type.EQ.code());
+			default -> w.writeRefType(true, Type.EQ);
 		}
 		if (test != null) {
 			w.write(Instruction.BLOCK, WasmLispCompiler.BLOCKTYPE_EMPTY);
 		}
 		w.write(Instruction.BLOCK);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		ctx.wasmCtrlDepth += test != null ? 3 : 2;
 
 		// The copy for fixnums: each variable an exact unboxed local over it.
@@ -279,8 +279,8 @@ final class WasmFixnumVersioning {
 			w.write(Instruction.GC_PREFIX, Instruction.BR_ON_CAST_FAIL);
 			w.write(0x01); // the operand nullable, the cast not
 			w.writeUnsignedLeb128(0);
-			w.writeHeapType(Type.EQ.code());
-			w.writeHeapType(Type.I31.code());
+			w.writeHeapType(Type.EQ);
+			w.writeHeapType(Type.I31);
 			w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 			w.write(Instruction.I64_EXTEND_S_I32);
 			w.write(Instruction.SET_LOCAL);

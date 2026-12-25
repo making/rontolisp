@@ -89,7 +89,7 @@ final class WasmEqualpKeyRuntimeBuilder {
 		w.write(1);
 		w.write(Type.I32);
 		w.write(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 
 		// The OUTERMOST entry -- the one that finds the depth counter at zero -- refills
 		// the work budget, so one fold's gas never depends on the last one's and a key's
@@ -123,7 +123,7 @@ final class WasmEqualpKeyRuntimeBuilder {
 		w.write(Instruction.I32_LE_S);
 		w.write(Instruction.I32_OR);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		getLocal(w, 0);
 		w.write(Instruction.ELSE);
 		adjustDepth(w, gasGlobalIndex, Instruction.I32_SUB);
@@ -138,13 +138,13 @@ final class WasmEqualpKeyRuntimeBuilder {
 		// A framed string -> _string_upcase
 		refTest(w, WasmLispCompiler.TYPE_STRING);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		emitFirstByte(w);
 		w.write(Instruction.I32_CONST);
 		w.writeSignedLeb128(QUOTE);
 		w.write(Instruction.I32_EQ);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		getLocal(w, 0);
 		call(w, WasmLispCompiler.FUNC_STRING_UPCASE);
 		w.write(Instruction.ELSE);
@@ -155,7 +155,7 @@ final class WasmEqualpKeyRuntimeBuilder {
 		// A character -> _char_upcase, re-boxed
 		refTest(w, WasmLispCompiler.TYPE_CHAR);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		getLocal(w, 0);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
 		w.writeHeapType(WasmLispCompiler.TYPE_CHAR);
@@ -170,14 +170,14 @@ final class WasmEqualpKeyRuntimeBuilder {
 		// A float -> the rational it equals, or itself
 		refTest(w, WasmLispCompiler.TYPE_FLOAT);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		emitFloatFold(w);
 		w.write(Instruction.ELSE);
 
 		// A cons -> fold both halves
 		refTest(w, WasmLispCompiler.TYPE_CONS);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		consField(w, 0);
 		call(w, WasmLispCompiler.FUNC_EQUALP_KEY);
 		consField(w, 1);
@@ -191,10 +191,10 @@ final class WasmEqualpKeyRuntimeBuilder {
 		if (instanceTypeIndex >= 0) {
 			refTest(w, instanceTypeIndex);
 			w.write(Instruction.IF);
-			w.writeRefType(true, Type.EQ.code());
+			w.writeRefType(true, Type.EQ);
 			WasmRuntimeBuilder.emitComparesByIdentity(w, 0, instanceTypeIndex, keyedLayout, layoutFormat);
 			w.write(Instruction.IF);
-			w.writeRefType(true, Type.EQ.code());
+			w.writeRefType(true, Type.EQ);
 			emitInstanceFold(w, instanceTypeIndex, layoutFormat, markerGlobalIndex, identityHash);
 			w.write(Instruction.ELSE);
 			getLocal(w, 0);
@@ -229,7 +229,7 @@ final class WasmEqualpKeyRuntimeBuilder {
 		w.write(Instruction.REF_IS_NULL);
 		w.write(Instruction.IF, 0x40);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		WasmEmitHelper.emitNewCell(w, identityHash);
 		w.write(Instruction.SET_GLOBAL);
 		w.writeUnsignedLeb128(markerGlobalIndex);
@@ -239,7 +239,7 @@ final class WasmEqualpKeyRuntimeBuilder {
 		WasmRuntimeBuilder.instanceField(w, 0, instanceTypeIndex, 0);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		setLocal(w, 4);
 		WasmRuntimeBuilder.pushLayoutSlotCount(w, 0, instanceTypeIndex, layoutFormat);
 		setLocal(w, 3);
@@ -286,7 +286,7 @@ final class WasmEqualpKeyRuntimeBuilder {
 		w.writeSignedLeb128(0x7ff);
 		w.write(Instruction.I32_EQ);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		getLocal(w, 0);
 		w.write(Instruction.ELSE);
 
@@ -298,7 +298,7 @@ final class WasmEqualpKeyRuntimeBuilder {
 		w.write(Instruction.I64_SHL);
 		w.write(Instruction.I64_EQZ);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(Instruction.I32_CONST);
 		w.writeSignedLeb128(0);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
@@ -337,7 +337,7 @@ final class WasmEqualpKeyRuntimeBuilder {
 		w.writeSignedLeb128(0);
 		w.write(Instruction.I32_LT_S);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		getLocal(w, 2);
 		w.write(Instruction.I64_CTZ);
 		w.write(Instruction.I32_WRAP_I64);
@@ -347,7 +347,7 @@ final class WasmEqualpKeyRuntimeBuilder {
 		w.write(Instruction.I32_SUB);
 		w.write(Instruction.I32_LT_S);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		emitRatioOf(w);
 		w.write(Instruction.ELSE);
 		getLocal(w, 2);

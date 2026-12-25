@@ -71,19 +71,19 @@ class WasmBoxedReadsTest {
 		w.write(1);
 		w.write(Type.I64);
 		w.write(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		int read = teed ? 2 : 0;
 		op(w, Instruction.GET_LOCAL, 0);
 		if (teed) {
 			op(w, Instruction.TEE_LOCAL, 2);
 		}
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(0x6C);
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.IF);
 		w.write(Type.I64);
 		op(w, Instruction.GET_LOCAL, read);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(0x6C);
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		w.write(0xAC); // i64.extend_i32_s
 		w.write(Instruction.ELSE);
@@ -122,12 +122,12 @@ class WasmBoxedReadsTest {
 		w.write(Instruction.BLOCK, 0x40);
 		op(w, Instruction.GET_LOCAL, 0);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(0x6C);
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.IF);
 		w.write(Type.I64);
 		op(w, Instruction.GET_LOCAL, 0);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(0x6C);
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		w.write(0xAC); // i64.extend_i32_s
 		w.write(Instruction.ELSE);
@@ -159,7 +159,7 @@ class WasmBoxedReadsTest {
 		w.write(0);
 		if (kind == 2) {
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(0x6D);
+			w.writeHeapType(Type.EQ);
 		}
 		else {
 			op(w, Instruction.GET_LOCAL, 0);

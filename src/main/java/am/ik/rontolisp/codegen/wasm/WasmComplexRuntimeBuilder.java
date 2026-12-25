@@ -52,7 +52,7 @@ final class WasmComplexRuntimeBuilder {
 		w.write(Instruction.IF, 0x40);
 		emitIsComplex(w, 0);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		getLocal(w, 0);
 		w.write(Instruction.ELSE);
 		getLocal(w, 1);
@@ -67,7 +67,7 @@ final class WasmComplexRuntimeBuilder {
 		emitIsFloat(w, 1);
 		w.write(Instruction.I32_OR);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		getLocal(w, 0);
 		call(w, WasmLispCompiler.FUNC_AS_F64);
 		w.write(Instruction.SET_LOCAL);
@@ -108,7 +108,7 @@ final class WasmComplexRuntimeBuilder {
 		// A rational-zero imaginary part demotes to the real itself.
 		emitIsI31Zero(w, 1);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		getLocal(w, 0);
 		w.write(Instruction.ELSE);
 		emitComplexTag(w);
@@ -142,7 +142,7 @@ final class WasmComplexRuntimeBuilder {
 		// Locals: 0=a, 1=b (params), 2=re, 3=im.
 		w.write(1);
 		w.write(2);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 
 		emitComplexReal(w, 0);
 		emitComplexReal(w, 1);
@@ -175,7 +175,7 @@ final class WasmComplexRuntimeBuilder {
 		// Locals: 0=a, 1=b (params), 2=ra, 3=ia, 4=rb, 5=ib, 6=re, 7=im.
 		w.write(1);
 		w.write(6);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 
 		// Neither operand a complex.
 		emitIsComplex(w, 0);
@@ -195,7 +195,7 @@ final class WasmComplexRuntimeBuilder {
 		w.write(Instruction.IF, 0x40);
 		emitIsComplex(w, 0);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		emitScaleParts(w, 0, 1, WasmLispCompiler.FUNC_RAT_MUL);
 		w.write(Instruction.ELSE);
 		emitScaleParts(w, 1, 0, WasmLispCompiler.FUNC_RAT_MUL);
@@ -274,7 +274,7 @@ final class WasmComplexRuntimeBuilder {
 		// 16=den.
 		w.write(2);
 		w.write(9);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(6);
 		w.write(Type.F64);
 
@@ -417,7 +417,7 @@ final class WasmComplexRuntimeBuilder {
 		w.write(Instruction.I32_GT_S);
 		w.write(Instruction.END);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		emitDivFold(w, 5, 4, true);
 		w.write(Instruction.ELSE);
 		emitDivFold(w, 4, 5, false);
@@ -448,7 +448,7 @@ final class WasmComplexRuntimeBuilder {
 		setLocal(w, 7);
 		emitIsComplex(w, 0);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		emitComplexReal(w, 0);
 		setLocal(w, 2);
 		emitComplexImag(w, 0);
@@ -530,7 +530,7 @@ final class WasmComplexRuntimeBuilder {
 	private static void emitNegReal(WasmWriter w, int slot) {
 		emitIsFloat(w, slot);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		getLocal(w, slot);
 		call(w, WasmLispCompiler.FUNC_AS_F64);
 		w.write(Instruction.F64_NEG);
@@ -555,7 +555,7 @@ final class WasmComplexRuntimeBuilder {
 		// Locals: 0=a (param), 1=re, 2=im, 3=re', 4=im'.
 		w.write(1);
 		w.write(4);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 
 		emitComplexReal(w, 0);
 		w.write(Instruction.SET_LOCAL);
@@ -637,7 +637,7 @@ final class WasmComplexRuntimeBuilder {
 		w.writeF64(0.0);
 		w.write(Instruction.F64_EQ);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		emitComplexReal(w, 0);
 		emitComplexImag(w, 0);
 		call(w, WasmLispCompiler.FUNC_C_COMPLEX);
@@ -688,7 +688,7 @@ final class WasmComplexRuntimeBuilder {
 		getLocal(w, slot);
 		refTestType(w, WasmLispCompiler.TYPE_COMPLEX);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		getLocal(w, slot);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
 		w.writeHeapType(WasmLispCompiler.TYPE_COMPLEX);
@@ -707,7 +707,7 @@ final class WasmComplexRuntimeBuilder {
 		getLocal(w, slot);
 		refTestType(w, WasmLispCompiler.TYPE_COMPLEX);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		getLocal(w, slot);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
 		w.writeHeapType(WasmLispCompiler.TYPE_COMPLEX);
@@ -736,7 +736,7 @@ final class WasmComplexRuntimeBuilder {
 	static void emitIsReal(WasmWriter w, int slot) {
 		getLocal(w, slot);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		getLocal(w, slot);
 		refTestType(w, WasmLispCompiler.TYPE_BIGNUM);
 		w.write(Instruction.I32_OR);
@@ -756,12 +756,12 @@ final class WasmComplexRuntimeBuilder {
 	private static void emitIsI31Zero(WasmWriter w, int slot) {
 		getLocal(w, slot);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.IF);
 		w.write(Type.I32);
 		getLocal(w, slot);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		w.write(Instruction.I32_EQZ);
 		w.write(Instruction.ELSE);

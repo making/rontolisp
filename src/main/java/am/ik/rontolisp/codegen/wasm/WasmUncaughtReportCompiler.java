@@ -86,7 +86,7 @@ final class WasmUncaughtReportCompiler {
 	static void emitPrologue(WasmLispCompiler.Ctx ctx) {
 		ctx.writer.write(Instruction.BLOCK, WasmLispCompiler.BLOCKTYPE_EMPTY);
 		ctx.writer.write(Instruction.BLOCK);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		ctx.writer.write(Instruction.TRY_TABLE, WasmLispCompiler.BLOCKTYPE_EMPTY);
 		ctx.writer.writeUnsignedLeb128(2);
 		ctx.writer.write(Instruction.CATCH);

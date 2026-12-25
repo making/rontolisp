@@ -53,7 +53,7 @@ class WasmLadderArmsTest {
 			.writeLittleEndian4(1)
 			.writeTypeSection(types -> types
 				.addRecGroup(rec -> rec.addSubFinalStruct(fields -> fields.addField(false, w -> w.write(Type.I32))
-					.addField(false, w -> w.writeRefType(true, Type.EQ.code()))))
+					.addField(false, w -> w.writeRefType(true, Type.EQ))))
 				.addFunc(new Type[] { Type.EQ, Type.EQ }, new Type[] { Type.EQ }))
 			.writeFunction(functions -> {
 				functions.addFunction(1);
@@ -165,7 +165,7 @@ class WasmLadderArmsTest {
 			}
 			if (shape == Shape.WRITES) {
 				w.write(Instruction.REF_NULL);
-				w.writeHeapType(Type.EQ.code());
+				w.writeHeapType(Type.EQ);
 				w.write(Instruction.SET_LOCAL);
 				w.writeUnsignedLeb128(1);
 			}

@@ -33,7 +33,7 @@ final class WasmPlistRuntimeBuilder {
 		w.write(Instruction.REF_IS_NULL);
 		w.write(Instruction.IF, 0x40);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END);
 		// if car(cursor).offset == keyOffset: return car(cdr(cursor))
@@ -81,9 +81,9 @@ final class WasmPlistRuntimeBuilder {
 		w.writeUnsignedLeb128(slot);
 	}
 
-	private static void refCast(WasmWriter w, int heapType) {
+	private static void refCast(WasmWriter w, int typeIndex) {
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(heapType);
+		w.writeHeapType(typeIndex);
 	}
 
 	private static void structGet(WasmWriter w, int type, int field) {

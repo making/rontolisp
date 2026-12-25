@@ -127,7 +127,7 @@ final class WasmIntConvCompiler {
 		emitIsExactInt(ctx, bSlot);
 		ctx.writer.write(Instruction.I32_AND);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, am.ik.wasm.Type.EQ.code());
+		ctx.writer.writeRefType(true, am.ik.wasm.Type.EQ);
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(aSlot);
 		ctx.writer.write(Instruction.GET_LOCAL);
@@ -156,7 +156,7 @@ final class WasmIntConvCompiler {
 		ctx.writer.writeUnsignedLeb128(exactSlot);
 		ctx.writer.write(Instruction.REF_IS_NULL);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, am.ik.wasm.Type.EQ.code());
+		ctx.writer.writeRefType(true, am.ik.wasm.Type.EQ);
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(aSlot);
 		ctx.writer.write(Instruction.GET_LOCAL);
@@ -228,7 +228,7 @@ final class WasmIntConvCompiler {
 		ctx.writer.writeSignedLeb128(0);
 		ctx.writer.write(Instruction.END);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, am.ik.wasm.Type.EQ.code());
+		ctx.writer.writeRefType(true, am.ik.wasm.Type.EQ);
 		for (int[] operand : new int[][] { { aSlot, x }, { bSlot, y } }) {
 			ctx.writer.write(Instruction.GET_LOCAL);
 			ctx.writer.writeUnsignedLeb128(operand[0]);
@@ -335,7 +335,7 @@ final class WasmIntConvCompiler {
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(slot);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(am.ik.wasm.Type.I31.code());
+		ctx.writer.writeHeapType(am.ik.wasm.Type.I31);
 	}
 
 	private static void setI64(WasmLispCompiler.Ctx ctx, int slot) {
@@ -357,7 +357,7 @@ final class WasmIntConvCompiler {
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_RATIO);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, am.ik.wasm.Type.EQ.code());
+		ctx.writer.writeRefType(true, am.ik.wasm.Type.EQ);
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(tmpSlot);
 		WasmOperandTypes.emitCall(ctx, ratioFunc);
@@ -366,7 +366,7 @@ final class WasmIntConvCompiler {
 		// conversion (the f64 route below would trap on a value past the i64 range).
 		emitIsExactInt(ctx, tmpSlot);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, am.ik.wasm.Type.EQ.code());
+		ctx.writer.writeRefType(true, am.ik.wasm.Type.EQ);
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(tmpSlot);
 		ctx.writer.write(Instruction.ELSE);
@@ -387,7 +387,7 @@ final class WasmIntConvCompiler {
 		ctx.writer.writeF64(LONG_LIMIT);
 		ctx.writer.write(Instruction.F64_LT);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, am.ik.wasm.Type.EQ.code());
+		ctx.writer.writeRefType(true, am.ik.wasm.Type.EQ);
 		emitNarrowedFromSlot(ctx, tmpSlot, f64RoundingOp);
 		ctx.writer.write(Instruction.ELSE);
 		int wideSlot = ctx.allocTemp();
@@ -403,7 +403,7 @@ final class WasmIntConvCompiler {
 		ctx.writer.writeUnsignedLeb128(wideSlot);
 		ctx.writer.write(Instruction.REF_IS_NULL);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, am.ik.wasm.Type.EQ.code());
+		ctx.writer.writeRefType(true, am.ik.wasm.Type.EQ);
 		WasmErrorCompiler.compile(new LispCons(new LispSymbol(LispNames.ERROR_INTERNAL),
 				new LispCons(new LispString(ClosRegistry.NON_FINITE_ROUNDING_MESSAGE), LispNil.INSTANCE)), ctx);
 		ctx.writer.write(Instruction.ELSE);
@@ -433,7 +433,7 @@ final class WasmIntConvCompiler {
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(slot);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(am.ik.wasm.Type.I31.code());
+		ctx.writer.writeHeapType(am.ik.wasm.Type.I31);
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(slot);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);

@@ -24,8 +24,7 @@ public enum Type implements Codable {
 	I16_STORAGE(0x77), //
 	// The ABSTRACT heap types occupy the contiguous range 0x69-0x74, and each code is
 	// also the one-byte value type for a NULLABLE reference to it -- 0x70 is `funcref`
-	// as much as it is `func`. WasmWriter.writeRefType range-tests against the two
-	// endpoints (EXNREF and NOEXN), so the set below has to stay complete.
+	// as much as it is `func`.
 	/** Function reference type / func heap type. */
 	FUNCREF(0x70), //
 	/** External reference type / extern heap type. */
