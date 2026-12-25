@@ -7285,6 +7285,16 @@ final class WasmRuntimeBuilder {
 		castBuckets(w);
 	}
 
+	// Pushes element base + idx of the buckets in dataSlot.
+	private static void pushArrayElement(WasmWriter w, int dataSlot, int baseSlot, int idxSlot) {
+		getBucketsLocal(w, dataSlot);
+		getLocal(w, baseSlot);
+		getLocal(w, idxSlot);
+		w.write(Instruction.I32_ADD);
+		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET);
+		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
+	}
+
 	// Pushes the data array (field 1) of the TYPE_FARRAY held in slot as an eqref,
 	// without
 	// a width cast -- the caller picks TYPE_F64ARR / TYPE_F32ARR (or the abstract array)
@@ -7430,227 +7440,6 @@ final class WasmRuntimeBuilder {
 		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
 		w.writeUnsignedLeb128(field);
-	}
-
-	// A rank-1 bit-stamped array prints #* when every element is 0/1.
-	// Emitted as a BLOCK the general path follows: any check failing branches to
-	// its end (falling through to the displacement walk), while success writes
-	// "#*" + bits, exits the render guard and returns. The marker is read off
-	// param 0's own header (a displaced view carries its offset there, not a
-	// type, so it correctly falls through); the elements are read off its data
-	// buckets with a zero base for the same reason. idxSlot counts, strideSlot
-	// is the still-valid flag (1), mSlot the element value scratch.
-	private static void emitPrintBitVectorFastPath(WasmWriter w, WasmLispCompiler.StringTable st, int idxSlot,
-			int lenSlot, int rankSlot, int strideSlot, int mSlot, int renderPathGlobalIndex,
-			int renderDepthGlobalIndex) {
-		int bitMarker = WasmArrayCompiler.elementTypeMarker(am.ik.rontolisp.ArrayElementTypes.BIT);
-		w.write(Instruction.BLOCK, 0x40);
-		// rank == 1 else fall through.
-		getLocal(w, rankSlot);
-		w.write(Instruction.I32_CONST);
-		w.writeSignedLeb128(1);
-		w.write(Instruction.I32_NE);
-		w.write(Instruction.BR_IF, 0);
-		// marker == bitMarker else fall through. Marker is header.cdr.car.cdr.cdr,
-		// boxed i31; anything else (a displaced offset, a non-array shape the outer
-		// branch already excluded) fails the i31 test or the value compare.
-		getLocal(w, 0);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(WasmLispCompiler.TYPE_CELL);
-		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CELL);
-		w.writeUnsignedLeb128(0);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(WasmLispCompiler.TYPE_CONS);
-		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
-		w.writeUnsignedLeb128(1);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(WasmLispCompiler.TYPE_CONS);
-		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
-		w.writeUnsignedLeb128(0);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(WasmLispCompiler.TYPE_CONS);
-		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
-		w.writeUnsignedLeb128(1);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(WasmLispCompiler.TYPE_CONS);
-		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
-		w.writeUnsignedLeb128(1);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(am.ik.wasm.Type.I31.code());
-		w.write(Instruction.I32_EQZ);
-		w.write(Instruction.BR_IF, 0);
-		getLocal(w, 0);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(WasmLispCompiler.TYPE_CELL);
-		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CELL);
-		w.writeUnsignedLeb128(0);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(WasmLispCompiler.TYPE_CONS);
-		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
-		w.writeUnsignedLeb128(1);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(WasmLispCompiler.TYPE_CONS);
-		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
-		w.writeUnsignedLeb128(0);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(WasmLispCompiler.TYPE_CONS);
-		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
-		w.writeUnsignedLeb128(1);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(WasmLispCompiler.TYPE_CONS);
-		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
-		w.writeUnsignedLeb128(1);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(am.ik.wasm.Type.I31.code());
-		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
-		w.write(Instruction.I32_CONST);
-		w.writeSignedLeb128(bitMarker);
-		w.write(Instruction.I32_NE);
-		w.write(Instruction.BR_IF, 0);
-		// data buckets else fall through (a displaced view's data is its target
-		// cell, not buckets).
-		pushArrayDataBuckets(w);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
-		w.write(Instruction.I32_EQZ);
-		w.write(Instruction.BR_IF, 0);
-		// flag = 1; for (idx = 0; idx < len; idx++) if buckets[idx] is not i31
-		// 0/1 { flag = 0; break; }
-		w.write(Instruction.I32_CONST);
-		w.writeSignedLeb128(1);
-		setLocal(w, strideSlot);
-		w.write(Instruction.I32_CONST);
-		w.writeSignedLeb128(0);
-		setLocal(w, idxSlot);
-		w.write(Instruction.BLOCK, 0x40);
-		w.write(Instruction.LOOP, 0x40);
-		getLocal(w, idxSlot);
-		getLocal(w, lenSlot);
-		w.write(Instruction.I32_GE_S);
-		w.write(Instruction.BR_IF, 1);
-		pushArrayDataBucketsCasted(w);
-		getLocal(w, idxSlot);
-		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(am.ik.wasm.Type.I31.code());
-		w.write(Instruction.I32_EQZ);
-		w.write(Instruction.IF, 0x40);
-		w.write(Instruction.I32_CONST);
-		w.writeSignedLeb128(0);
-		setLocal(w, strideSlot);
-		w.write(Instruction.BR, 2);
-		w.write(Instruction.END);
-		pushArrayDataBucketsCasted(w);
-		getLocal(w, idxSlot);
-		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(am.ik.wasm.Type.I31.code());
-		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
-		setLocal(w, mSlot);
-		getLocal(w, mSlot);
-		w.write(Instruction.IF, 0x40);
-		getLocal(w, mSlot);
-		w.write(Instruction.I32_CONST);
-		w.writeSignedLeb128(1);
-		w.write(Instruction.I32_NE);
-		w.write(Instruction.IF, 0x40);
-		w.write(Instruction.I32_CONST);
-		w.writeSignedLeb128(0);
-		setLocal(w, strideSlot);
-		w.write(Instruction.BR, 2);
-		w.write(Instruction.END);
-		w.write(Instruction.END);
-		getLocal(w, idxSlot);
-		w.write(Instruction.I32_CONST);
-		w.writeSignedLeb128(1);
-		w.write(Instruction.I32_ADD);
-		setLocal(w, idxSlot);
-		w.write(Instruction.BR, 0);
-		w.write(Instruction.END);
-		w.write(Instruction.END);
-		getLocal(w, strideSlot);
-		w.write(Instruction.I32_EQZ);
-		w.write(Instruction.BR_IF, 0);
-		// write "#*" then each bit.
-		writeStr(w, st.bitPrefix);
-		w.write(Instruction.I32_CONST);
-		w.writeSignedLeb128(0);
-		setLocal(w, idxSlot);
-		w.write(Instruction.BLOCK, 0x40);
-		w.write(Instruction.LOOP, 0x40);
-		getLocal(w, idxSlot);
-		getLocal(w, lenSlot);
-		w.write(Instruction.I32_GE_S);
-		w.write(Instruction.BR_IF, 1);
-		pushArrayDataBucketsCasted(w);
-		getLocal(w, idxSlot);
-		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(am.ik.wasm.Type.I31.code());
-		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
-		w.write(Instruction.IF, 0x40);
-		writeStr(w, st.bitOne);
-		w.write(Instruction.ELSE);
-		writeStr(w, st.bitZero);
-		w.write(Instruction.END);
-		getLocal(w, idxSlot);
-		w.write(Instruction.I32_CONST);
-		w.writeSignedLeb128(1);
-		w.write(Instruction.I32_ADD);
-		setLocal(w, idxSlot);
-		w.write(Instruction.BR, 0);
-		w.write(Instruction.END);
-		w.write(Instruction.END);
-		emitRenderGuardExit(w, renderPathGlobalIndex, renderDepthGlobalIndex);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
-	}
-
-	// Pushes param 0's array data (header.cdr.cdr) as an eqref for the bit-vector
-	// print fast path above: header then two cdr steps, no casts beyond the cell
-	// and cons shapes the outer array branch already verified.
-	private static void pushArrayDataBuckets(WasmWriter w) {
-		getLocal(w, 0);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(WasmLispCompiler.TYPE_CELL);
-		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CELL);
-		w.writeUnsignedLeb128(0);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(WasmLispCompiler.TYPE_CONS);
-		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
-		w.writeUnsignedLeb128(1);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(WasmLispCompiler.TYPE_CONS);
-		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
-		w.writeUnsignedLeb128(1);
-	}
-
-	// Like {@link #pushArrayDataBuckets}, but cast to the buckets array type for
-	// an immediately following {@code array.get}: the validator only ever
-	// {@code ref.test}s (valid on any reference), while {@code array.get} needs
-	// the concrete array type and the validator rejects a bare eqref
-	// ("expected (ref null $type), found eqref"). Sound wherever the buckets
-	// test just passed: same immutable value, re-read from param 0.
-	private static void pushArrayDataBucketsCasted(WasmWriter w) {
-		pushArrayDataBuckets(w);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
 	}
 
 	// Emits the TYPE_CELL branch shared by _print_val and _princ_val, i.e. every value
@@ -7983,16 +7772,6 @@ final class WasmRuntimeBuilder {
 		w.write(Instruction.END);
 		setLocal(w, lenSlot);
 
-		// A rank-1 bit-stamped array prints #* when every element is 0/1, so a
-		// printed bit vector reads back as one. make-array never
-		// validates stores, so a non-bit element falls back to the general #()
-		// vector below. idxSlot/strideSlot/mSlot are free here (the len product
-		// loop is done, the element loop has not started); dataSlot still holds
-		// the inner cons the walk below expects, so the buckets are re-read from
-		// param 0 per element rather than cached.
-		emitPrintBitVectorFastPath(w, st, idxSlot, lenSlot, rankSlot, strideSlot, mSlot, renderPathGlobalIndex,
-				renderDepthGlobalIndex);
-
 		// resolve the displacement chain: base accumulates each hop's meta offset;
 		// dataSlot walks from this array's inner (meta . data) cons to the base
 		// array's, whose data slot holds the actual buckets
@@ -8041,15 +7820,59 @@ final class WasmRuntimeBuilder {
 		w.write(Instruction.END); // loop
 		w.write(Instruction.END); // block
 
+		// bits: whether the array prints as #*bits -- a vector whose base array is
+		// stamped bit and whose elements are all 0/1 -- so that a printed bit vector
+		// reads back as one. make-array never validates stores, so a vector holding a
+		// non-bit prints as a general one. A chain that ends on a packed array has an
+		// offset where the stamp is, and no buckets.
+		int bitsSlot = singleSlot; // free once a packed array is converted
+		getLocal(w, rankSlot);
+		i32(w, 1);
+		w.write(Instruction.I32_EQ);
+		consField(w, dataSlot, 0);
+		castConsGetTop(w, 1);
+		castConsGetTop(w, 1);
+		i32(w, WasmArrayCompiler.elementTypeMarker(am.ik.rontolisp.ArrayElementTypes.BIT));
+		w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
+		w.write(Instruction.REF_EQ);
+		w.write(Instruction.I32_AND);
 		// data = inner.cdr
 		innerConsGet(w, dataSlot, 1);
 		setLocal(w, dataSlot);
+		refTest(w, dataSlot, WasmLispCompiler.TYPE_HASH_BUCKETS);
+		w.write(Instruction.I32_AND);
+		setLocal(w, bitsSlot);
+		// for (idx = 0; idx < len && bits; idx++) bits = data[base + idx] is 0 or 1
+		i32(w, 0);
+		setLocal(w, idxSlot);
+		w.write(Instruction.LOOP, 0x40);
+		getLocal(w, idxSlot);
+		getLocal(w, lenSlot);
+		w.write(Instruction.I32_LT_S);
+		getLocal(w, bitsSlot);
+		w.write(Instruction.I32_AND);
+		w.write(Instruction.IF, 0x40);
+		for (int bit = 0; bit <= 1; bit++) {
+			pushArrayElement(w, dataSlot, baseSlot, idxSlot);
+			i32(w, bit);
+			w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
+			w.write(Instruction.REF_EQ);
+		}
+		w.write(Instruction.I32_OR);
+		setLocal(w, bitsSlot);
+		getLocal(w, idxSlot);
+		i32(w, 1);
+		w.write(Instruction.I32_ADD);
+		setLocal(w, idxSlot);
+		w.write(Instruction.BR, 1);
+		w.write(Instruction.END);
+		w.write(Instruction.END); // loop
 
 		// prefix: a RANK-0 array prints "#0A" and opens no paren at all (the whole
 		// rank-0 syntax is #0A<datum>, at every representation -- the packed prefixes do
 		// not apply to it); else a packed float array prints "#f(" (single,
-		// packedSlot==2) or "#d(" (double, packedSlot==1), and a general one "#(" for
-		// rank 1, "#" + rank + "A(" for rank n.
+		// packedSlot==2) or "#d(" (double, packedSlot==1), and a general one "#(" (or
+		// "#*") for rank 1, "#" + rank + "A(" for rank n.
 		getLocal(w, rankSlot);
 		w.write(Instruction.I32_EQZ);
 		w.write(Instruction.IF, 0x40);
@@ -8076,7 +7899,13 @@ final class WasmRuntimeBuilder {
 		w.writeSignedLeb128(1);
 		w.write(Instruction.I32_EQ);
 		w.write(Instruction.IF, 0x40);
-		writeStr(w, st.vecPrefix);
+		i32(w, st.bitPrefix.offset());
+		i32(w, st.vecPrefix.offset());
+		getLocal(w, bitsSlot);
+		w.write(Instruction.SELECT);
+		i32(w, st.vecPrefix.length()); // the length of either
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_WRITE_STR);
 		w.write(Instruction.ELSE);
 		writeStr(w, st.hashPrefix);
 		getLocal(w, rankSlot);
@@ -8102,8 +7931,11 @@ final class WasmRuntimeBuilder {
 		w.write(Instruction.BR_IF, 1);
 
 		// a space before every element except the first (group closes/opens sit
-		// around it)
+		// around it), none between bits
 		getLocal(w, idxSlot);
+		getLocal(w, bitsSlot);
+		w.write(Instruction.I32_EQZ);
+		w.write(Instruction.I32_MUL);
 		w.write(Instruction.IF, 0x40);
 		writeStr(w, st.space);
 		w.write(Instruction.END);
@@ -8143,12 +7975,7 @@ final class WasmRuntimeBuilder {
 		w.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
 		w.write(Instruction.IF);
 		w.writeRefType(true, Type.EQ.code());
-		getBucketsLocal(w, dataSlot);
-		getLocal(w, baseSlot);
-		getLocal(w, idxSlot);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
+		pushArrayElement(w, dataSlot, baseSlot, idxSlot);
 		w.write(Instruction.ELSE);
 		getLocal(w, 0);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
@@ -8207,8 +8034,10 @@ final class WasmRuntimeBuilder {
 		w.write(Instruction.END); // loop
 		w.write(Instruction.END); // block
 
-		// A rank-0 array opened no paren, so it closes none.
+		// A rank-0 array and #*bits opened no paren, so they close none.
 		getLocal(w, rankSlot);
+		getLocal(w, bitsSlot);
+		w.write(Instruction.I32_GT_S);
 		w.write(Instruction.IF, 0x40);
 		writeStr(w, st.rparen);
 		w.write(Instruction.END);

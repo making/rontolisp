@@ -262,7 +262,7 @@ segment as one active segment per surviving run, **each at the address it alread
   it while any body cites it, and `StringTable.addFunName` claims only a name no OTHER blob pinned
   (`WasmTreeShakerTest.aRangeProbedElsewhereStaysWhileItsOwnBytesAreStillCited`: `type-of`'s
   `VECTOR` printed as NULs).
-- **The printer prologue is not exempt**: `StringTable`'s constructor interns 28 fixed entries plus
+- **The printer prologue is not exempt**: `StringTable`'s constructor interns fixed entries plus
   `T`, each read by a RUNTIME body baking the offset as its own `i32.const`, so they go through
   `addBodyString` and stand or fall with those bodies.
 - Pins: `dropsStringsOnlyDeadBodiesInterned`,

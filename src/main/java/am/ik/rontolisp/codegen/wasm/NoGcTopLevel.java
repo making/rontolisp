@@ -166,9 +166,14 @@ final class NoGcTopLevel {
 					run(form);
 				}
 			}
-			case LispNames.DEFINE_CONDITION, LispNames.DECLAIM, LispNames.PROCLAIM -> {
+			case LispNames.DEFINE_CONDITION, LispNames.DECLAIM -> {
 				// a condition is only ever signalled here, which ends the call; a
 				// declaration changes nothing the scalar backend reads
+			}
+			case LispNames.PROCLAIM -> {
+				if (!(LispMacroExpander.expandProclaim(cons) instanceof LispNil)) {
+					run(form);
+				}
 			}
 			default -> run(form);
 		}
