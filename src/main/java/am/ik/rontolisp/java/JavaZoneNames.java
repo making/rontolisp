@@ -197,8 +197,8 @@ final class JavaZoneNames {
 	 * reads as it, then -- where the region a JDK reads a name as is not held -- the
 	 * names it writes for the regions it holds, read as the first of them that writes it.
 	 * For each region, in the order of the table of rules, its entries without the style,
-	 * each ended by {@link #FIELD}, and {@link #ENTRY}. The two styles are two tables:
-	 * most programs read short names alone, 1,357 of every region's 24,311 characters.
+	 * each ended by {@link #FIELD}, and {@link #ENTRY}. The two styles are two tables,
+	 * of every region 1,357 characters short and 22,954 in full.
 	 * @param held the regions the program holds, or {@code null} for all of them
 	 * @param full whether of the names in full, not of the short ones
 	 */

@@ -7838,11 +7838,12 @@ Four leads, each measured first (wasm):
   taken: `Los_Angeles` for `Los Angeles` too (393 B less in rest-controller's packed data, but
   `String.replace` is 900 B of code in a program of one region).
 - **The names read are two tables, short and in full** (`ZoneNames.shorts0`, `fulls0`, 2026-12-25,
-  p77): 26,831 characters -> 1,357 and 22,954, and a closed build whose formatters read `zzz` alone
-  (`ZoneName.read`: the style's ordinal, which the fold knows of a formatter the start-up made)
-  holds the short ones: 5,214 B less of hello-mvcfn-spring's packed data. Apart they pack no worse
-  (156 B less there). Not taken: the cities read told by a number a region (some 750 B, less a
-  reader for them).
+  p77): 26,831 characters -> 1,357 and 22,954. Apart they pack 156 B smaller in
+  hello-mvcfn-spring's data, 245 in rest-controller's. Those in full would be 5,214 B of the first,
+  whose reached patterns read `zzz` alone, but they stay (looked for in the module's memory): the
+  fold does not know the style `ZoneName.read` is asked for, since `HttpHeaders` is initialized
+  by the first request and makes its formatters there. Not taken: the cities read told by a number
+  a region (some 750 B, less a reader for them).
 - **A look-up in these tables walks forward** (measured 2026-12-25, every zone's names in 4 locales
   and 2 styles written at 4 instants and read again: JVM 5.9 s, wasm 4.1 s; 6.2 and 5.0 with ids
   and entries of arrays): `lastIndexOf(char)` is the generic `position`, 5 to 10 ms over the

@@ -1151,8 +1151,7 @@ abstract class Step {
             int words = 0;
             if (Step.zoneTexts()) {
                 if (text != null && prefix == 0) {
-                    // (FULL and its standalone: what a build that knows the style decides)
-                    boolean full = text.style.ordinal() < 2;
+                    boolean full = text.style.asNormal() == TextStyle.FULL;
                     words = ZoneNames.read(in, at, full, text.preferred, named, time);
                 }
             }
