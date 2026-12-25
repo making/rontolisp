@@ -361,6 +361,14 @@ public class HashMap<K, V> extends AbstractMap<K, V> implements Cloneable, Seria
         }
     }
 
+    // what a function answered, refused where the function changed the map
+    private V given(V made, int before) {
+        if (changes != before) {
+            throw new ConcurrentModificationException();
+        }
+        return made;
+    }
+
     public V computeIfAbsent(K key, Function<? super K, ? extends V> function) {
         Objects.requireNonNull(function);
         Node<K, V> node = find(key);
@@ -368,10 +376,7 @@ public class HashMap<K, V> extends AbstractMap<K, V> implements Cloneable, Seria
             return node.value;
         }
         int before = changes;
-        V made = function.apply(key);
-        if (changes != before) {
-            throw new ConcurrentModificationException();
-        }
+        V made = given(function.apply(key), before);
         if (made != null) {
             if (node != null) {
                 node.value = made;
@@ -383,13 +388,16 @@ public class HashMap<K, V> extends AbstractMap<K, V> implements Cloneable, Seria
         return made;
     }
 
+    public V computeIfPresent(K key, BiFunction<? super K, ? super V, ? extends V> function) {
+        Objects.requireNonNull(function);
+        Node<K, V> node = find(key);
+        return node == null || node.value == null ? null : compute(key, function);
+    }
+
     public V compute(K key, BiFunction<? super K, ? super V, ? extends V> function) {
         Node<K, V> node = find(key);
         int before = changes;
-        V made = function.apply(key, node == null ? null : node.value);
-        if (changes != before) {
-            throw new ConcurrentModificationException();
-        }
+        V made = given(function.apply(key, node == null ? null : node.value), before);
         if (node != null) {
             if (made == null) {
                 remove(key);
@@ -413,7 +421,8 @@ public class HashMap<K, V> extends AbstractMap<K, V> implements Cloneable, Seria
             addAhead(key, value);
             return value;
         }
-        V made = node.value == null ? value : function.apply(node.value, value);
+        int before = changes;
+        V made = node.value == null ? value : given(function.apply(node.value, value), before);
         if (made == null) {
             remove(key);
         }

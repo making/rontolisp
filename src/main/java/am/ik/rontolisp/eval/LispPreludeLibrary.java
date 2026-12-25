@@ -1544,9 +1544,11 @@ public final class LispPreludeLibrary {
 		// REPLACES the defaults' directory rather than being appended to it, and a
 		// supplied nil means "no component". That is what CL specifies and what SBCL
 		// answers. :host / :device / :version are accepted and dropped (the components
-		// a namestring does not model), as is any other key, so a portability layer's
-		// call still works. :case, which reads the supplied components and not the
-		// defaults', is the wide form's (VALUES_SOURCES).
+		// a namestring does not model). :case, which reads the supplied components and
+		// not the defaults', is the wide form's (VALUES_SOURCES). The lambda list admits
+		// any other key, so that a program whose every call is seen to pass none carries
+		// no check; the rest get the form without its &allow-other-keys
+		// (Variant.checksPathnameKeywords).
 		SOURCES.put(LispNames.MAKE_PATHNAME, """
 				(defun make-pathname (&key (directory nil %mkp-dp) (name nil %mkp-np) (type nil %mkp-tp)
 				                           defaults host device version case
@@ -7448,12 +7450,15 @@ public final class LispPreludeLibrary {
 	 * @param writesCompilerMacros whether it writes a compiler macro
 	 * @param wide the {@link #VALUES_SOURCES} entries it can tell from their standard
 	 * form
+	 * @param checksPathnameKeywords whether it can hand {@code make-pathname} a keyword
+	 * tail the operator refuses ({@link #mayMisspellPathnameKeywords})
 	 */
 	private record Variant(boolean readtables, boolean writesMacros, boolean writesCompilerMacros,
-			java.util.Set<String> wide) {
+			java.util.Set<String> wide, boolean checksPathnameKeywords) {
 
-		static final Variant INTERPRETER = new Variant(true, false, false, VALUES_SOURCES.keySet());
+		static final Variant INTERPRETER = new Variant(true, false, false, VALUES_SOURCES.keySet(), true);
 
+		/** The forms of a source {@link #ownSource} answers, by the source. */
 		private static final Map<String, List<LispVal>> FORMS = new ConcurrentHashMap<>();
 
 		private static final Map<String, java.util.Set<String>> MEMBER_NAMES = new ConcurrentHashMap<>();
@@ -7464,7 +7469,8 @@ public final class LispPreludeLibrary {
 					VALUES_SOURCES.keySet()
 						.stream()
 						.filter(name -> tellsTheWideForm(name, spelled))
-						.collect(java.util.stream.Collectors.toUnmodifiableSet()));
+						.collect(java.util.stream.Collectors.toUnmodifiableSet()),
+					mayMisspellPathnameKeywords(spelled));
 		}
 
 		private static boolean selectedBy(String entry, Spellings spelled) {
@@ -7477,20 +7483,26 @@ public final class LispPreludeLibrary {
 			if (source == null && this.writesCompilerMacros) {
 				source = COMPILER_MACRO_WRITES_SOURCES.get(key);
 			}
-			return source == null && this.wide.contains(key) ? VALUES_SOURCES.get(key) : source;
+			if (source == null && this.wide.contains(key)) {
+				source = VALUES_SOURCES.get(key);
+			}
+			if (this.checksPathnameKeywords && LispNames.MAKE_PATHNAME.equals(key)) {
+				source = String.valueOf(source == null ? SOURCES.get(key) : source)
+					.replace(LispNames.LAMBDA_ALLOW_OTHER_KEYS.toLowerCase(java.util.Locale.ROOT), "");
+			}
+			return source;
 		}
 
 		List<LispVal> formsFor(String name) {
-			String key = member(name);
-			String source = ownSource(key);
-			return source == null ? LispPreludeLibrary.formsFor(name, this.readtables) : FORMS.computeIfAbsent(key,
-					n -> List.copyOf(LispReader.readAllFromString(source, Features.INTERPRETER)));
+			String source = ownSource(member(name));
+			return source == null ? LispPreludeLibrary.formsFor(name, this.readtables) : FORMS.computeIfAbsent(source,
+					text -> List.copyOf(LispReader.readAllFromString(text, Features.INTERPRETER)));
 		}
 
 		java.util.Set<String> memberNames(String name) {
-			String key = member(name);
-			return ownSource(key) == null ? entryMemberNames(name, this.readtables)
-					: MEMBER_NAMES.computeIfAbsent(key, n -> symbolNames(formsFor(n), false));
+			String source = ownSource(member(name));
+			return source == null ? entryMemberNames(name, this.readtables)
+					: MEMBER_NAMES.computeIfAbsent(source, text -> symbolNames(formsFor(name), false));
 		}
 
 	}
@@ -8491,6 +8503,47 @@ public final class LispPreludeLibrary {
 			}
 			return false;
 		}, name);
+	}
+
+	/** The keywords of {@code make-pathname} (CLHS). */
+	private static final java.util.Set<String> PATHNAME_KEYWORDS = java.util.Set.of(":HOST", ":DEVICE", ":DIRECTORY",
+			":NAME", ":TYPE", ":VERSION", ":DEFAULTS", ":CASE");
+
+	/**
+	 * Whether a compiled program may hand {@code make-pathname} a keyword tail that has
+	 * to be judged when the call runs: the name stands anywhere but at the head of a call
+	 * that spells every keyword, each one of the operator's and with a value.
+	 */
+	private static boolean mayMisspellPathnameKeywords(Spellings spelled) {
+		return spelled.walkedAny("make-pathname-keywords", forms -> {
+			for (LispVal form : forms) {
+				if (mayMisspellPathnameKeywords(form, spelled.canonical)) {
+					return true;
+				}
+			}
+			return false;
+		}, LispNames.MAKE_PATHNAME);
+	}
+
+	private static boolean mayMisspellPathnameKeywords(LispVal form, boolean canonical) {
+		LispVal rest = form;
+		if (form instanceof LispCons call && call.car() instanceof LispSymbol head
+				&& matches(head.name(), LispNames.MAKE_PATHNAME, canonical)) {
+			rest = call.cdr();
+			for (LispVal tail = rest; !(tail instanceof LispNil);) {
+				if (!(tail instanceof LispCons pair && pair.car() instanceof LispSymbol keyword
+						&& PATHNAME_KEYWORDS.contains(keyword.name()) && pair.cdr() instanceof LispCons value)) {
+					return true;
+				}
+				tail = value.cdr();
+			}
+		}
+		for (; rest instanceof LispCons cell; rest = cell.cdr()) {
+			if (mayMisspellPathnameKeywords(cell.car(), canonical)) {
+				return true;
+			}
+		}
+		return rest instanceof LispSymbol symbol && matches(symbol.name(), LispNames.MAKE_PATHNAME, canonical);
 	}
 
 	/**

@@ -55,7 +55,7 @@
 | `read-char-no-hang` | `(read-char-no-hang s)` | 待たずに取得できる文字があればそれを返します。ストリームハンドルでは `read-char` と同じで、[Gray ストリーム](../../guides/gray-streams.md)のインスタンスでは `rontolisp:stream-read-char-no-hang` にディスパッチします |
 | `unread-char` | `(unread-char c s)` | 直前に読み取った文字を押し戻し、次の読み取りが再びそれを返すようにします。`nil` を返します。[Gray ストリーム](../../guides/gray-streams.md)のインスタンスでもストリームハンドルでも、1 ストリームにつき 1 文字を保持します |
 | `open` | `(open "f.txt")`, `(open "f.txt" :output)`, `(open "f.bin" :input '(unsigned-byte 8))` | ファイルを開いてストリームを返します。方向はリテラルの `:input`(デフォルト、読み込み)または `:output`(作成/切り詰め、書き込み)でなければなりません。省略可能な要素型はリテラルの `'character`(デフォルト、テキスト)または `'(unsigned-byte 8)`(バイナリ)でなければなりません |
-| `close` | `(close stream)` | `open` で開いたストリームを閉じます。`t` を返します |
+| `close` | `(close stream)`, `(close stream :abort t)` | `open` で開いたストリームを閉じます。`t` を返します。`:abort` を渡しても動作は変わりません |
 | `probe-file` | `(probe-file "f.txt")` | ファイルが存在すればシンボリックリンクを解決したパス名（ディレクトリはディレクトリ形式）、存在しなければ `nil`。存在しないパスで失敗しない唯一のファイル操作です（`open` は通知します） |
 | `truename` | `(truename "f.txt")` | ファイルが存在すればシンボリックリンクを解決したパス名、存在しなければエラー — `probe-file` の通知する版であり、`(ignore-errors (truename p))` が可搬な存在検査になる理由です |
 | `directory` | `(directory "src/*.lisp")` | pathspec に一致するファイルの真名を、重複を除きソートして返します。サブディレクトリには末尾に `/` を付けます（`:resolve-symlinks nil` では照合した名前のまま）。ワイルドな**名前**コンポーネントは照合され (`*` は任意個、`?` は 1 文字、`*` 単独は CL と同じく「型なし」の意味)、ワイルドでない場合は自分自身を指すので、ディレクトリの一覧は `"src/"` ではなく `"src/*.*"` です。ワイルドな**ディレクトリ**コンポーネントは走査され、`*` は 1 階層、`**` はサブツリー全体です |

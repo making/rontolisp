@@ -108,9 +108,7 @@ class BuiltinCallArityCompileTest {
 			int last = shape.max() == BuiltinCallArity.UNBOUNDED ? shape.min() + 2 : shape.max();
 			for (int count = shape.min(); count <= last; count++) {
 				if (shape.accepts(count)) {
-					// close's pair is :abort and its value, and nothing else.
-					String args = LispNames.CLOSE.equals(name) && count == 3 ? " nil :abort nil" : " nil".repeat(count);
-					calls.add("(ignore-errors (" + spelled + args + "))");
+					calls.add("(ignore-errors (" + spelled + " nil".repeat(count) + "))");
 				}
 			}
 		}
