@@ -1347,11 +1347,12 @@ public final class WasmCallSites {
 			to++;
 		}
 		// A call that may come back to a caller is the last thing the function does: its
-		// own frame is gone by then.
+		// own frame is gone by then, and a result that stands under the call with it.
 		int tail = to < length && all.get(to).is(Instruction.CALL) && all.get(to).in.a != f ? to + 1 : -1;
 		for (int count = Math.max(to, tail); count > 0; count--) {
 			@Nullable Effect effect = effect(all.subList(0, count), type.results());
 			if (effect == null || effect.leaves().size() > 1 || effect.leaves().contains(WasmStackTypes.UNKNOWN)
+					|| count == tail && effect.leaves().size() != this.operands.gives(all.get(to).in).size()
 					|| effect.takes().size() + type.params().size() > MAX_PARAMS) {
 				continue;
 			}

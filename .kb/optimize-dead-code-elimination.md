@@ -2522,7 +2522,8 @@ type the module does not have; rounds until none is. What the source does not sa
 - **A run that calls `g` moves into `f` only where `g` cannot come to call the caller again** (the
   call graph's components, one node more for whatever a reference names): f's frame stands under
   `g`'s then, a frame more a round of a recursion through both. The last call of a run behind is a
-  tail call where the rule refuses it. Without the rule spring-boot-webmvc's Worker is 4.5 KB smaller.
+  tail call where the rule refuses it, but for one that gives nothing over f's own result, which a
+  tail call would leave behind. Without the rule spring-boot-webmvc's Worker is 4.5 KB smaller.
 - **Two locals hold one value only where every path stored it.** One stored in an arm, a handler or
   a loop holds a value of its own behind it, one stored in a loop at the loop's head too, and a
   value nothing is known of is the same as no other.

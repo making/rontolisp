@@ -133,7 +133,12 @@ class WasmCallSitesTest {
 				i32 -> i32: local.get 0, if, local.get 0, call 0, i32.eqz, return, end, i32.const 3, end
 				i32 -> i32: local.get 0, call 0, i32.eqz, i32.const 1, i32.add, end
 				i32 -> i32: local.get 0, call 0, i32.eqz, i32.const 2, i32.add, end
-				"""), Arguments.of("not a call out of a try_table in front of a tail call", """
+				"""), Arguments.of("not one that leaves nothing, over what the function does", """
+				i32 -> i32: local.get 0, i32.const 5, i32.add, end
+				 -> : global.get 0, if, global.get 0, call 2, drop, i32.const 6, call 2, local.set 0, end, end
+				i32 -> i32: local.get 0, call 0, call 1, i32.const 1, i32.add, end
+				i32 -> i32: local.get 0, call 0, call 1, i32.const 2, i32.add, end
+				""", ""), Arguments.of("not a call out of a try_table in front of a tail call", """
 				i32 -> i32: local.get 0, end
 				i32 -> i32: block i32, try_table i32 catch 1 0, local.get 0, i32.const 0, call_indirect 0, \
 				return_call 0, end, end, end
