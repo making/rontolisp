@@ -88,15 +88,18 @@ off for that module** -- silently, by design; the loss is size, never an answer.
   `emitIsExactInt`'s `x is i31 | x is bignum | x is bigint` decides as ONE question. Every
   other i32 is opaque.
 - **A classifier** (2026-12-24): `fold(module, assignedAtStart, classifiers)` takes the caller's word
-  for a function of one reference whose i32 depends on its argument's type (`Classifier`: the values it
-  can answer per type, an empty array for any; it has no effect and does not trap). Its call pushes an
+  for a function of one reference, and any i32s behind it, whose i32 depends on the reference's type
+  (`Classifier`: the values it can answer per type, an empty array for any; it has no effect and does not
+  trap). Its call pushes an
   `Answer`, which `i32.and`/`eq`/`ne`/`eqz` with a constant map value by value: one value left over the
   argument's set is a constant, and an undecided one refines its local to the members that can give the
   branch's truth. The call counts as pure, so a decided test takes it along, and where the compares
   right behind it decide (`decidedBehind`) the argument is not joined into the callee's parameter: a
   function no undecided test calls stays unreached. The backend's are `_array_kind` and
   `_simple_array_kind` ([packed-integer-vectors.md](packed-integer-vectors.md), "An array type test is one
-  call"). `WasmRefTypeFolderTest#aClassifierCallDecidesAndRefinesAsTheTypeTestsInItsBodyWould`.
+  call"), and the size levels' id tests ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md),
+  "A test is compiled as a test, not as a value").
+  `WasmRefTypeFolderTest#aClassifierCallDecidesAndRefinesAsTheTypeTestsInItsBodyWould`.
 - **A search** (2026-12-24): `fold(module, assignedAtStart, classifiers, searches)` takes the caller's
   word for a function that walks a list of cells and answers its last argument, or what a cell's field
   holds once another cell's held the key (`Search`: the list's and the key's parameter, the cell's type,
@@ -122,10 +125,16 @@ off for that module** -- silently, by design; the loss is size, never an answer.
   makes) does not -- a fresh `struct.new` of the same type is never that object. `ref.eq`
   is then a set question (`Walk.stepRefEq`): disjoint operand sets answer 0, and against a
   value that can only be the singleton it is `Bool(local, {member})`, decided or refining
-  like a type test. The backend's one such global is the raw-local sentinel, which is also
+  like a type test. The backend's first such global is the raw-local sentinel, which is also
   the UNSUPPLIED marker of a physical optional (`.kb/lambda-lists.md`): the `%supplied-p`
   prologue folds wherever every call passes the optional, or none does, and an unboxed
-  local's `shadow == sentinel` folds where the shadow never holds a boxed value.
+  local's `shadow == sentinel` folds where the shadow never holds a boxed value; the others are
+  the quoted data and function values `WasmConstantGlobals` initializes.
+  **Only a global some body reads as an operand of a `ref.eq` is a member** (`Model.compared`,
+  off the bytes); any other is its type, not null. A member is one more thing every set can
+  grow by, each growth a walk: with one for each of the ci-spec corpus's constants the fold of
+  that module (18.9 MB) was not done in 120 s, with the compared ones 22 s, as without
+  (2026-12-25); the size report's modules are the same bytes either way.
 - **Refinement**: an `if` on a `Bool` narrows the local inside the arm it selects (and
   after an arm that never falls through; after a not-taken `br_if`; after a
   `br_on_cast`/`br_on_cast_fail` over a `local.get`, which leaves the local outside / inside the

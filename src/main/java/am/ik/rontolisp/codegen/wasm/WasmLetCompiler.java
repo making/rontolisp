@@ -67,8 +67,28 @@ final class WasmLetCompiler {
 	 * after the body, or the let compiles for effect.
 	 */
 	static void compile(LispCons cons, WasmLispCompiler.Ctx ctx, boolean forEffect, boolean tail) {
+		compile(cons, ctx, forEffect, tail, null);
+	}
+
+	/**
+	 * The {@code let} as a test: the i32 {@link WasmConditionCompiler#compile} answers,
+	 * its last body form compiled as a test where nothing runs behind it.
+	 * @param cons the {@code let} form
+	 * @param ctx the function context
+	 * @param negated whether to answer the complement
+	 */
+	static void compileTest(LispCons cons, WasmLispCompiler.Ctx ctx, boolean negated) {
+		if (!compile(cons, ctx, false, false, negated)) {
+			WasmConditionCompiler.emitTruthOfValue(ctx, negated);
+		}
+	}
+
+	// With `negated` given, the last body form is a test wherever it is what the let
+	// answers: whether the i32 of that test, and not the let's value, is on the stack.
+	private static boolean compile(LispCons cons, WasmLispCompiler.Ctx ctx, boolean forEffect, boolean tail,
+			@org.jspecify.annotations.Nullable Boolean negated) {
 		if (WasmCountedLoopCompiler.compileOverBoundLimit(cons, ctx, forEffect, tail)) {
-			return;
+			return false;
 		}
 		// A binding that only holds a literal designator for the body's funcall sites is
 		// propagated into them and dropped, so the designator never becomes a VALUE here
@@ -154,7 +174,7 @@ final class WasmLetCompiler {
 				// A loop over a variable not known to be a fixnum: one copy for a fixnum
 				// limit, the counted loop's, and one as written for any other value.
 				WasmFixnumVersioning.compileTwice(List.of(limit), letForm, ctx, tail, forEffect);
-				return;
+				return false;
 			}
 		}
 		// An EXACT binding (WasmIntFusionCompiler.RawLocal.exact): one whose every
@@ -676,6 +696,7 @@ final class WasmLetCompiler {
 			WasmDoubleArrayViews.enterLet(bodyExprs, ctx);
 		}
 
+		boolean tested = false;
 		if (async) {
 			WasmAsyncEmit.compileGuardedProgn(parts.subList(2, parts.size()), ctx);
 			if (forEffect) {
@@ -716,6 +737,10 @@ final class WasmLetCompiler {
 				if (forEffect || i < parts.size() - 1) {
 					WasmExprCompiler.compileForEffect(parts.get(i), ctx);
 				}
+				else if (negated != null) {
+					WasmConditionCompiler.compile(parts.get(i), ctx, negated);
+					tested = true;
+				}
 				else {
 					// Lexical bindings only (a dynamic one has a region above): the
 					// body's value is the let's, and nothing runs after it.
@@ -751,6 +776,7 @@ final class WasmLetCompiler {
 		ctx.nextF64Local = savedNextF64Local;
 		ctx.nextF64ArrLocal = savedNextF64ArrLocal;
 		ctx.boundSpecials = savedBoundSpecials;
+		return tested;
 	}
 
 	/**

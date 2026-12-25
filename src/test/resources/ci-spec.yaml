@@ -15167,7 +15167,8 @@ cases:
     # The composite-stream constructors are prelude Lisp over the Gray
     # protocol, so ONE definition serves every backend. Reading comes from the input
     # component, writing reaches the output one, a concatenated stream skips each
-    # component at its end of file, and the accessors recover the components. The
+    # component at its end of file, a broadcast stream's element type is its last
+    # component's, and the accessors recover the components. The
     # :append reopen rides the file stream so the write half composes with the read
     # half. A list or a general vector read into takes what the input component reads.
     source: |
@@ -15199,6 +15200,13 @@ cases:
             (let ((s (funcall make in)) (l (list 0 0)) (v (vector 0 0)))
               (print (list (read-sequence l s :end 1) l (read-sequence v s :start 1) v
                            (values (subtypep (stream-element-type s) 'integer))))))))
+      (with-open-file (f "csprint.dat" :direction :output :if-exists :supersede
+                         :element-type '(unsigned-byte 8))
+        (print (mapcar #'stream-element-type
+                       (list (make-broadcast-stream *standard-output* f)
+                             (make-broadcast-stream f *standard-output*)
+                             (make-broadcast-stream (make-broadcast-stream f))
+                             (make-broadcast-stream)))))
     expected: |
       "hi!"
       (#\a #\b "ab")
@@ -15211,6 +15219,7 @@ cases:
       (1 (97 0) 2 #(0 98) T)
       (1 (97 0) 2 #(0 98) T)
       (1 (97 0) 2 #(0 98) T)
+      ((UNSIGNED-BYTE 8) CHARACTER (UNSIGNED-BYTE 8) T)
 
   - name: open-if-exists-if-does-not-exist-and-probe
     # The whole :if-exists / :if-does-not-exist table plus :direction
@@ -42183,6 +42192,61 @@ cases:
       (1 2 NIL 3)
       REFUSED
       (T "lit-message LIT-A" T)
+  - name: a-test-over-literal-symbols-and-through-a-let
+    source: |
+      ;; t is a literal symbol whichever reference of it x holds
+      (defun lit-t (x)
+        (list (eq x t) (eql 't x) (if (eq t x) 1 0) (if (not (eql x t)) 1 0) (case x ((t) 1) (t 0))))
+      (dolist (x (list t (intern "T") (read-from-string "t") nil "T" :t (make-symbol "T") 1))
+        (print (lit-t x)))
+      ;; a member test over literal symbols compares the item with each, one over anything else walks
+      (defun lit-in (x)
+        (list (if (member x '(lit-a)) 1 0) (if (not (member x '(lit-a lit-b))) 1 0)
+              (if (member x '(:lit-a t lit-c)) 1 0) (if (member x '(3)) 1 0) (if (member x '(nil)) 1 0)
+              (if (member x '(lit-a 3 nil "s")) 1 0) (member x '(lit-a lit-b))
+              (and (member x '(lit-b lit-a)) (not (member x '(lit-b))))))
+      (dolist (x (list 'lit-a (intern "LIT-B") :lit-a 'lit-c t nil 3 "LIT-A" (make-symbol "LIT-A") '(lit-a)))
+        (print (lit-in x)))
+      (defun lit-once (l) (if (member (pop l) '(lit-a lit-b)) l :no))
+      (print (list (lit-once (list 'lit-b 'x)) (lit-once (list 'c 'x))))
+      ;; a let, a progn, a cond and a typep tested are their last forms tested
+      (defstruct lit-s a)
+      (defun lit-thru (x)
+        (list (if (let ((y x)) (if (consp y) (eq (car y) 'a) nil)) 1 0)
+              (if (let* ((y x) (z (consp y))) (or (null y) z)) 1 0)
+              (if (progn (setq x x) (typep x '(or cons string))) 1 0)
+              (if (not (typep x 'lit-s)) 1 0)
+              (if (cond ((consp x) (cdr x)) ((stringp x)) (t (eql x 1))) 1 0)
+              (if (if (typep x 'integer) nil t) 1 0)
+              (loop while (let ((y x)) (consp y)) count t do (setq x (cdr x)))))
+      (dolist (x (list '(a b) '(b) nil "s" 1 2 (make-lit-s))) (print (lit-thru x)))
+    expected: |
+      (T T 1 0 1)
+      (T T 1 0 1)
+      (T T 1 0 1)
+      (NIL NIL 0 1 0)
+      (NIL NIL 0 1 0)
+      (NIL NIL 0 1 0)
+      (NIL NIL 0 1 0)
+      (NIL NIL 0 1 0)
+      (1 0 0 0 0 1 (LIT-A LIT-B) T)
+      (0 0 0 0 0 0 (LIT-B) NIL)
+      (0 1 1 0 0 0 NIL NIL)
+      (0 1 1 0 0 0 NIL NIL)
+      (0 1 1 0 0 0 NIL NIL)
+      (0 1 0 0 1 1 NIL NIL)
+      (0 1 0 1 0 1 NIL NIL)
+      (0 1 0 0 0 0 NIL NIL)
+      (0 1 0 0 0 0 NIL NIL)
+      (0 1 0 0 0 0 NIL NIL)
+      ((X) :NO)
+      (1 1 1 1 1 1 2)
+      (0 1 1 1 0 1 1)
+      (0 1 0 1 0 1 0)
+      (0 0 1 1 1 1 0)
+      (0 0 0 1 1 0 0)
+      (0 0 0 1 0 0 0)
+      (0 0 0 0 0 1 0)
   - name: a-signal-renders-no-report
     source: |
       ;; SBCL's answers: a report runs where its text is read, so what it signals cannot
@@ -45172,11 +45236,11 @@ standalone:
       T
   - name: lone-shadow
     source: |
-      (print (shadow 'ci-lone-foo))
+      (print (list (shadow 'ci-lone-foo) (shadow 'ci-lone-foo :keyword)))
       (print (handler-case (shadow 'ci-lone-foo "CI-LONE-NOPE")
                (package-error (c) (list (package-error-package c) (princ-to-string c)))))
     stdout: |
-      T
+      (T T)
       ("CI-LONE-NOPE" "SHADOW: no such package: CI-LONE-NOPE")
   - name: a-comma-in-a-backquoted-vector
     source: |
@@ -45216,19 +45280,19 @@ standalone:
       (T T)
   - name: lone-shadowing-import
     source: |
-      (print (shadowing-import 'ci-lone-foo))
+      (print (list (shadowing-import 'ci-lone-foo) (shadowing-import 'ci-lone-foo :keyword)))
       (print (handler-case (shadowing-import 'ci-lone-foo "CI-LONE-NOPE")
                (package-error (c) (list (package-error-package c) (princ-to-string c)))))
     stdout: |
-      T
+      (T T)
       ("CI-LONE-NOPE" "SHADOWING-IMPORT: no such package: CI-LONE-NOPE")
   - name: lone-unintern
     source: |
-      (print (unintern 'car))
+      (print (list (unintern 'car) (unintern :ci-lone-foo :keyword) (unintern 'car :keyword)))
       (print (handler-case (unintern 'car "CI-LONE-NOPE")
                (package-error (c) (list (package-error-package c) (princ-to-string c)))))
     stdout: |
-      NIL
+      (NIL T NIL)
       ("CI-LONE-NOPE" "UNINTERN: no such package: CI-LONE-NOPE")
   - name: runtime-package-export-unexport-unintern-checks
     source: |
@@ -45267,6 +45331,32 @@ standalone:
         (print (handler-case (funcall thunk)
                  (package-error (c) (list (package-error-package c) (princ-to-string c))))))
       (print (find-package "CI-CHK-Z"))
+      (defvar *k* :keyword)
+      (make-package "CI-CHK-Q" :use nil)
+      (print (list (export :ci-chk-k1 *k*) (unexport :ci-chk-k1 *k*) (import 'ci-chk-k2 *k*) (shadow "CI-CHK-K3" *k*)
+                   (shadowing-import 'ci-chk-k4 *k*) (unintern :ci-chk-k1 *k*) (unintern 'ci-chk-k5 *k*) (unuse-package :cl *k*)
+                   (use-package *k* "CI-CHK-Q") (unuse-package *k* "CI-CHK-Q")))
+      (print (list (perr (lambda () (export 'ci-chk-k6 *k*))) (perr (lambda () (use-package :cl *k*)))))
+      (let* ((c (make-package "CI-CHK-C" :use nil)) (d (make-package "CI-CHK-D" :use nil))
+             (s (intern "S" c)) (u (intern "U" c)) (acc nil))
+        (import s d)
+        (delete-package c)
+        (print (list (import u d) (shadowing-import u d) (eq (find-symbol "S" d) s) (eq (find-symbol "U" d) u)
+                     (export s d) (unintern s d) (use-package d d) (eq (intern "U" d) u)))
+        (do-symbols (x d) (push x acc))
+        (print (equal acc (list u)))
+        (print (let ((*package* d))
+                 (delete-package d)
+                 (list (perr (lambda () (shadow "X"))) (perr (lambda () (intern "X")))))))
+      (make-package "CI-CHK-U" :use nil)
+      (use-package :cl "CI-CHK-U")
+      (import '(ci-chk-l1 ci-chk-l2) "CI-CHK-U")
+      (shadowing-import 'ci-chk-l3 "CI-CHK-U")
+      (export 'ci-chk-l1 "CI-CHK-U")
+      (use-package "CI-CHK-U")
+      (unuse-package "CI-CHK-U")
+      (print (mapcar (lambda (n) (multiple-value-list (find-symbol n "CI-CHK-U")))
+                     '("CI-CHK-L1" "CI-CHK-L2" "CI-CHK-L3" "CAR")))
     stdout: |
       :PERR
       :PERR
@@ -45289,6 +45379,12 @@ standalone:
       ("CI-CHK-NOPE" "RENAME-PACKAGE: no such package: CI-CHK-NOPE")
       (:CI-CHK-NOPE "PACKAGE-NICKNAMES: no such package: CI-CHK-NOPE")
       NIL
+      (T T T T T T NIL T T T)
+      (:PERR :PERR)
+      (T T T T T T T T)
+      T
+      (:PERR :PERR)
+      ((CI-CHK-L1 :EXTERNAL) (CI-CHK-L2 :INTERNAL) (CI-CHK-L3 :INTERNAL) (CAR :INHERITED))
   - name: with-package-iterator-agrees-with-find-symbol-and-refuses-bad-types
     source: |
       (defvar *bad* nil)
