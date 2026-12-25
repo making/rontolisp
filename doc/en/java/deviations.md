@@ -102,7 +102,9 @@ another class anything but a `final` field holding a value nothing can change. E
 class is initialized before `main`: nothing it does can be told from an initialization at
 first use. An interface of a library on the source path is not initialized with a class
 implementing it where nothing the program reaches reads a static field or calls a static
-method of that interface: its initializers do not run.
+method of that interface: its initializers do not run. In the code of such a library `new`
+initializes the class after the constructor's arguments are evaluated, where a JDK does so
+before them.
 
 ```java
 class Config {

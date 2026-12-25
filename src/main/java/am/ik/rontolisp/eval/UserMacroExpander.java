@@ -18,6 +18,7 @@ import am.ik.rontolisp.macro.CompiledTemplates;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.macro.MethodCombinations;
 import am.ik.rontolisp.macro.MopEvalCapture;
+import am.ik.rontolisp.macro.SplicedForms;
 import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.macro.UserMacroRows;
 import am.ik.rontolisp.LispNames;
@@ -137,10 +138,11 @@ public final class UserMacroExpander {
 		// the (eval-when (:compile-toplevel ...) (defmacro ...)) idiom is seen (and
 		// nested defuns become top-level for the compilers' Pass 1). The members an
 		// eval-when evaluates at compile time are remembered: the macro-time evaluator
-		// runs them too (Session#accept).
-		Set<LispVal> compileTime = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+		// runs them too (Session#accept). So is the notinline a locally declares, which
+		// its members expand no compiler macro under.
+		SplicedForms spliced = new SplicedForms();
 		List<LispVal> asRead = program;
-		program = LispMacroExpander.flattenTopLevel(program, compileTime);
+		program = LispMacroExpander.flattenTopLevel(program, spliced);
 		// Also activate for macroexpand/macroexpand-1 calls: their literal quoted
 		// arguments are folded to the expansion here, even when no macro is defined.
 		// Read-eval markers ((%read-eval datum), the shape the marker-mode reader wraps
@@ -155,7 +157,7 @@ public final class UserMacroExpander {
 		// What activates the pass, each a walk of the program that reads it alone: asked
 		// together where the threads pay, and answered as asking one after another.
 		final List<LispVal> flat = program;
-		if (compileTime.isEmpty() && !am.ik.rontolisp.compiler.ParallelScans.anyYes(flat.size(),
+		if (!spliced.anyEvaluatedAtCompileTime() && !am.ik.rontolisp.compiler.ParallelScans.anyYes(flat.size(),
 				() -> flat.stream().anyMatch(form -> isOperator(form, LispNames.DEFMACRO)),
 				() -> flat.stream().anyMatch(form -> isOperator(form, LispNames.DEFINE_COMPILER_MACRO)),
 				() -> flat.stream().anyMatch(form -> isOperator(form, LispNames.DEFINE_MODIFY_MACRO)),
@@ -205,8 +207,8 @@ public final class UserMacroExpander {
 			}
 			ReaderMacroReads.clear();
 			if (!rereads.isEmpty()) {
-				compileTime.clear();
-				program = LispMacroExpander.flattenTopLevel(marked, compileTime);
+				spliced = new SplicedForms();
+				program = LispMacroExpander.flattenTopLevel(marked, spliced);
 			}
 		}
 		for (LispVal rawForm : program) {
@@ -215,7 +217,7 @@ public final class UserMacroExpander {
 				session.acceptTopLevel(session.readAgain(reread));
 				continue;
 			}
-			session.accept(rawForm, compileTime.contains(rawForm));
+			session.accept(rawForm, spliced);
 		}
 		List<LispVal> expanded = session.finish();
 		if (!session.macroDefinitions.isEmpty()) {
@@ -517,14 +519,14 @@ public final class UserMacroExpander {
 		 * @param form the top-level form
 		 */
 		void acceptTopLevel(LispVal form) {
-			Set<LispVal> compileTime = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
-			for (LispVal member : LispMacroExpander.flattenTopLevel(List.of(form), compileTime)) {
-				accept(member, compileTime.contains(member));
+			SplicedForms spliced = new SplicedForms();
+			for (LispVal member : LispMacroExpander.flattenTopLevel(List.of(form), spliced)) {
+				accept(member, spliced);
 				// The read-time image runs a computed push onto *features* whatever its
 				// situations, as a literal one announces whatever its situations
 				// (FeaturePushes), so the forms below read on all four as they do where
 				// load runs it.
-				if (this.shallow && !compileTime.contains(member) && FeaturePushes.computesAPush(member)) {
+				if (this.shallow && !spliced.evaluatedAtCompileTime(member) && FeaturePushes.computesAPush(member)) {
 					this.macroEval.evalResolved(this.macroEval.resolvePackages(member));
 				}
 			}
@@ -567,11 +569,14 @@ public final class UserMacroExpander {
 		/**
 		 * Processes one flattened top-level form.
 		 * @param rawForm the form as read
-		 * @param compileTime whether an {@code eval-when} around it evaluates it at
-		 * compile time, which the macro-time evaluator then does (CLHS 3.2.3.1)
+		 * @param spliced what the wrappers around it said of it: whether an
+		 * {@code eval-when} evaluates it at compile time, which the macro-time evaluator
+		 * then does (CLHS 3.2.3.1), and the functions a {@code locally} declares
+		 * {@code notinline}
 		 */
-		void accept(LispVal rawForm, boolean compileTime) {
+		void accept(LispVal rawForm, SplicedForms spliced) {
 			LispEvaluator macroEval = this.macroEval;
+			boolean compileTime = spliced.evaluatedAtCompileTime(rawForm);
 			// The fallback position for anything in this iteration that fails outside
 			// expandAll's own hook (a defmacro whose registration signals, a package
 			// directive naming a package that does not exist).
@@ -638,12 +643,11 @@ public final class UserMacroExpander {
 			// seen to be a progn or eval-when: its members are top-level forms, like
 			// those of one spelled out, which were flattened before this loop.
 			if (form != rawForm) {
-				Set<LispVal> memberCompileTime = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
 				List<LispVal> whole = List.of(form);
-				List<LispVal> members = LispMacroExpander.flattenTopLevel(whole, memberCompileTime, compileTime);
+				List<LispVal> members = LispMacroExpander.flattenTopLevel(whole, spliced, rawForm);
 				if (members != whole) {
 					for (LispVal member : members) {
-						accept(member, memberCompileTime.contains(member));
+						accept(member, spliced);
 					}
 					return;
 				}
@@ -665,6 +669,7 @@ public final class UserMacroExpander {
 			// canonical registered names (a defmacro under (in-package P) registers
 			// P-qualified).
 			LispVal resolved = resolveTopLevel(form, this.implementationPrefix);
+			markDeclaredNotinline(spliced.notinlineDeclarations(rawForm), resolved);
 			if (isOperator(resolved, LispNames.DEFMACRO)) {
 				macroEval.evalResolved(resolved);
 				recordMacroDefinition(resolved);
@@ -803,13 +808,30 @@ public final class UserMacroExpander {
 			// eval-when, spliced as the source's are: what the eval-when evaluates at
 			// compile time runs now, for the macros after it.
 			if (expanded != resolved && holdsEvalWhenMember(expanded)) {
-				Set<LispVal> evaluated = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
-				for (LispVal member : LispMacroExpander.flattenTopLevel(List.of(expanded), evaluated, compileTime)) {
-					acceptExpansionMember(member, evaluated.contains(member));
+				for (LispVal member : LispMacroExpander.flattenTopLevel(List.of(expanded), spliced, rawForm)) {
+					acceptExpansionMember(member, spliced.evaluatedAtCompileTime(member));
 				}
 				return;
 			}
 			acceptExpansion(form, resolved, expanded, compileTime, false);
+		}
+
+		/**
+		 * Marks the calls in a form spliced out of a {@code locally} that declares their
+		 * functions {@code notinline}: they expand no compiler macro (CLHS 3.2.2.1.3).
+		 * The walk marks those behind a declaration it meets, which the splice took off
+		 * this form.
+		 * @param declarations the {@code declare} forms as read
+		 * @param resolved the form, resolved
+		 */
+		private void markDeclaredNotinline(List<LispVal> declarations, LispVal resolved) {
+			if (declarations.isEmpty() || !this.macroEval.hasCompilerMacros()) {
+				return;
+			}
+			List<LispVal> names = declarations.stream()
+				.map(declaration -> resolveTopLevel(declaration, this.implementationPrefix))
+				.toList();
+			this.macroEval.markNotinlineCalls((LispCons) LispMacroExpander.locallyDeclared(names, resolved));
 		}
 
 		private void acceptExpansionMember(LispVal member, boolean compileTime) {
@@ -1241,17 +1263,22 @@ public final class UserMacroExpander {
 		form = constantHeadedMacroCall(form, macroEval);
 		while (form instanceof LispCons cons && cons.car() instanceof LispSymbol sym
 				&& isMacroInWalk(sym.name(), macroEval)) {
-			form = foldNativeExpansion(SourceProvenance.inherit(cons, expandUserMacro(cons, macroEval)));
+			form = foldNativeExpansion(expandUserMacro(cons, macroEval));
 		}
 		return form;
 	}
 
 	// A user macro call's expansion, where a local macro's function quoted into it (ANSI
 	// macro-function.7's (list 'quote (macro-function '%m env))) is the code that makes
-	// it: a compiled program cannot quote a function.
+	// it: a compiled program cannot quote a function. It stands where the call stood: at
+	// the call's position (.kb/source-positions.md, "Phase 2"), so code a macro built
+	// still reports the line of the call that built it, and under the notinline
+	// declarations around it, which a located copy has to be told again.
 	private static LispVal expandUserMacro(LispCons call, LispEvaluator macroEval) {
 		LispVal expansion = macroEval.expandUserMacro(call);
-		return macroEval.answeredLocalMacroFunctions() ? withMacroFunctionCode(expansion, macroEval) : expansion;
+		LispVal placed = SourceProvenance.inherit(call,
+				macroEval.answeredLocalMacroFunctions() ? withMacroFunctionCode(expansion, macroEval) : expansion);
+		return placed == expansion ? placed : macroEval.markedLike(call, placed);
 	}
 
 	private static LispVal withMacroFunctionCode(LispVal form, LispEvaluator macroEval) {
@@ -3009,10 +3036,7 @@ public final class UserMacroExpander {
 		// macro call (or an atom, which needs no further walking).
 		while (form instanceof LispCons cons && cons.car() instanceof LispSymbol sym
 				&& isMacroInWalk(sym.name(), macroEval)) {
-			// The expansion stands where the call stood: it keeps the call's position
-			// (.kb/source-positions.md, "Phase 2"), so code a macro built still reports
-			// the line of the call that built it.
-			form = SourceProvenance.inherit(cons, expandUserMacro(cons, macroEval));
+			form = expandUserMacro(cons, macroEval);
 		}
 		// What a walker emitted for a natively-run CL macro (macroexpand-1's answer)
 		// becomes the native form again before any pass looks for the native head.
@@ -3030,7 +3054,7 @@ public final class UserMacroExpander {
 				form = SourceProvenance.inherit(call, expansion);
 				while (form instanceof LispCons cons && cons.car() instanceof LispSymbol sym
 						&& isMacroInWalk(sym.name(), macroEval)) {
-					form = SourceProvenance.inherit(cons, expandUserMacro(cons, macroEval));
+					form = expandUserMacro(cons, macroEval);
 				}
 			}
 		}

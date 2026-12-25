@@ -857,7 +857,8 @@ final class JvmNumericRuntimeBuilder {
 						cp.methodRef(stringClass, "concat", "(Ljava/lang/String;)Ljava/lang/String;"), ashTooLargeStr,
 						cp.entries().longEntry(Integer.MAX_VALUE))));
 		methods.add(buildIntegerLength(nIntLen, dUnary, longClass, longValue, longValueOf, rBig, biBitLength, longNlz));
-		methods.add(buildLogbitp(cp, nLogbitp, dCmp, longClass, bigClass, longValue, rBig, biValueOf, biTestBit));
+		methods.add(buildLogbitp(cp, nLogbitp, dCmp, longClass, bigClass, longValue, rBig, biValueOf, biTestBit,
+				biSignum, typeErrRefs));
 		methods.add(buildFixedDec(cp, nFixDec, dFixDec, mathClass, longClass, numberClass, numDoubleValue, rDbl));
 
 		Map<String, MethodRefEntry> ops = new LinkedHashMap<>();
@@ -4161,11 +4162,12 @@ final class JvmNumericRuntimeBuilder {
 	// _lbitp(Object n, Object index): logbitp as an int 0/1. An index at or past the sign
 	// bit reads the sign, however wide it is. Both operands Long and the index
 	// non-negative: the shift by at most 63. Every other mix goes through BigInteger, the
-	// index clamped to -1 (which testBit signals on) .. Integer.MAX_VALUE.
-	// Locals: 0=n, 1=index, 2/3=long index (pre-initialized to share a frame).
+	// index first: a negative one is no UNSIGNED-BYTE, one past an int is clamped.
+	// Locals: 0=n, 1=index, 2/3=long index (pre-initialized to share a frame), 4=the
+	// index as a BigInteger.
 	private static NumericMethod buildLogbitp(ConstantPool cp, Utf8Entry name, Utf8Entry desc, ClassEntry longClass,
 			ClassEntry bigClass, MethodRefEntry longValue, MethodRefEntry rBig, MethodRefEntry biValueOf,
-			MethodRefEntry biTestBit) {
+			MethodRefEntry biTestBit, MethodRefEntry biSignum, TypeErrRefs typeErrRefs) {
 		MethodCode c = new MethodCode();
 		c.lconst_0();
 		c.lstore(2);
@@ -4189,10 +4191,18 @@ final class JvmNumericRuntimeBuilder {
 		c.l2i();
 		c.ireturn();
 		c.labelBinding(slow);
-		c.aload(0);
-		c.invokestatic(rBig);
 		c.aload(1);
 		c.invokestatic(rBig);
+		c.astore(4);
+		c.aload(4);
+		c.invokevirtual(biSignum);
+		MethodCode.Label unsigned = c.newLabel();
+		c.ifge(unsigned);
+		typeErrRefs.throwRefs().emitThrow(c, 1, cp.stringEntry(am.ik.rontolisp.LispNames.UNSIGNED_BYTE));
+		c.labelBinding(unsigned);
+		c.aload(0);
+		c.invokestatic(rBig);
+		c.aload(4);
 		// -1 >>> 1
 		c.iconst_m1();
 		c.iconst_1();
@@ -4200,10 +4210,6 @@ final class JvmNumericRuntimeBuilder {
 		c.i2l();
 		c.invokestatic(biValueOf);
 		c.invokevirtual(cp.methodRef(bigClass, "min", "(" + BIG + ")" + BIG));
-		c.iconst_m1();
-		c.i2l();
-		c.invokestatic(biValueOf);
-		c.invokevirtual(cp.methodRef(bigClass, "max", "(" + BIG + ")" + BIG));
 		c.invokevirtual(cp.methodRef(bigClass, "intValue", "()I"));
 		c.invokevirtual(biTestBit);
 		c.ireturn();
