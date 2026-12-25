@@ -2256,7 +2256,7 @@ final class JvmReadRuntimeBuilder {
 		a.labelBinding(expState);
 		// Past an exponent marker: digits, and a sign only directly after the marker.
 		// Anything else -- a second marker, a dot, a letter ("1D0X") -- sends the whole
-		// token to the symbol path, like the frontend's numberFallbackSymbol.
+		// token to the symbol path, like the frontend's readNumber.
 		a.iload(6);
 		a.loadConstant('0');
 		a.if_icmplt(expBad);

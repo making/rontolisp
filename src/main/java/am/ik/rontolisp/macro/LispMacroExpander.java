@@ -11692,12 +11692,26 @@ public final class LispMacroExpander {
 		LispVal bodyExpr = prognOrNil(body);
 		LispVal bindings = new LispCons(listToCons(List.of(var, specParts.get(1))), LispNil.INSTANCE);
 		if (unwindProtect) {
-			return streamLet(bindings, body, unwindProtectAround(bodyExpr, closeForm));
+			return letAroundBody(bindings, body, unwindProtectAround(bodyExpr, closeForm));
 		}
 		LispSymbol result = new LispSymbol(WOF_RESULT_VAR);
 		LispVal innerBindings = new LispCons(listToCons(List.of(result, bodyExpr)), LispNil.INSTANCE);
 		LispVal innerLet = listToCons(List.of(new LispSymbol(LispNames.LET), innerBindings, closeForm, result));
-		return streamLet(bindings, body, innerLet);
+		return letAroundBody(bindings, body, innerLet);
+	}
+
+	/**
+	 * {@code (let bindings form...)} for a macro whose body the forms hold further in or
+	 * stand beside: a declaration heading it that its scope has to hold is the bindings'
+	 * and covers the forms ({@link SpecialDeclarations#hoisted}).
+	 */
+	private static LispVal letAroundBody(LispVal bindings, List<LispVal> body, LispVal... forms) {
+		List<LispVal> let = new java.util.ArrayList<>();
+		let.add(new LispSymbol(LispNames.LET));
+		let.add(bindings);
+		let.addAll(SpecialDeclarations.hoisted(body, false));
+		let.addAll(List.of(forms));
+		return listToCons(let);
 	}
 
 	/**
@@ -12731,28 +12745,14 @@ public final class LispMacroExpander {
 		if (unwindProtect) {
 			// (let ((var (open filename direction)))
 			// (unwind-protect body-expr (close var)))
-			return streamLet(outerBindings, body, unwindProtectAround(bodyExpr, close));
+			return letAroundBody(outerBindings, body, unwindProtectAround(bodyExpr, close));
 		}
 		LispSymbol result = new LispSymbol(WOF_RESULT_VAR);
 		// (let ((__wof_result body-expr)) (close var) __wof_result)
 		LispVal innerBindings = new LispCons(listToCons(List.of(result, bodyExpr)), LispNil.INSTANCE);
 		LispVal innerLet = listToCons(List.of(new LispSymbol(LispNames.LET), innerBindings, close, result));
 		// (let ((var (open filename direction))) inner-let)
-		return streamLet(outerBindings, body, innerLet);
-	}
-
-	/**
-	 * The {@code let} a {@code with-*} stream macro binds its variable in. A special
-	 * declaration at the head of the body is the binding's, which the body is no longer
-	 * next to ({@link SpecialDeclarations#hoisted}).
-	 */
-	private static LispVal streamLet(LispVal bindings, List<LispVal> body, LispVal... forms) {
-		List<LispVal> let = new ArrayList<>();
-		let.add(new LispSymbol(LispNames.LET));
-		let.add(bindings);
-		let.addAll(SpecialDeclarations.hoisted(body, false));
-		let.addAll(List.of(forms));
-		return listToCons(let);
+		return letAroundBody(outerBindings, body, innerLet);
 	}
 
 	/**
@@ -12860,7 +12860,7 @@ public final class LispMacroExpander {
 			protectedParts.add(new LispSymbol(LispNames.PROGN));
 			protectedParts.addAll(body);
 			protectedParts.add(callOf(LispNames.STRING_STREAM_CONTENTS_INTERNAL, var));
-			return streamLet(bindings, body, unwindProtectAround(listToCons(protectedParts), close));
+			return letAroundBody(bindings, body, unwindProtectAround(listToCons(protectedParts), close));
 		}
 		LispVal bodyExpr = prognOrNil(body);
 		LispSymbol result = new LispSymbol(WOTS_RESULT_VAR);
@@ -12868,7 +12868,7 @@ public final class LispMacroExpander {
 		LispVal innerBindings = new LispCons(
 				listToCons(List.of(result, callOf(LispNames.STRING_STREAM_CONTENTS_INTERNAL, var))), LispNil.INSTANCE);
 		LispVal innerLet = listToCons(List.of(new LispSymbol(LispNames.LET), innerBindings, close, result));
-		return streamLet(bindings, body, bodyExpr, innerLet);
+		return letAroundBody(bindings, body, bodyExpr, innerLet);
 	}
 
 	/**
@@ -12913,7 +12913,7 @@ public final class LispMacroExpander {
 						callOf(LispNames.CLOSE, var)))
 				: listToCons(List.of(new LispSymbol(LispNames.MULTIPLE_VALUE_PROG1), bodyExpr, append,
 						callOf(LispNames.CLOSE, var)));
-		return streamLet(listToCons(bindings), body, guarded);
+		return letAroundBody(listToCons(bindings), body, guarded);
 	}
 
 	/**
@@ -13383,14 +13383,14 @@ public final class LispMacroExpander {
 		if (unwindProtect) {
 			// (let ((var (%make-string-input-stream string)))
 			// (unwind-protect body-expr (close var)))
-			return streamLet(outerBindings, body, unwindProtectAround(bodyExpr, callOf(LispNames.CLOSE, var)));
+			return letAroundBody(outerBindings, body, unwindProtectAround(bodyExpr, callOf(LispNames.CLOSE, var)));
 		}
 		LispSymbol result = new LispSymbol(WIFS_RESULT_VAR);
 		// (let ((__wifs_result body-expr)) (close var) __wifs_result)
 		LispVal innerBindings = new LispCons(listToCons(List.of(result, bodyExpr)), LispNil.INSTANCE);
 		LispVal innerLet = listToCons(
 				List.of(new LispSymbol(LispNames.LET), innerBindings, callOf(LispNames.CLOSE, var), result));
-		return streamLet(outerBindings, body, innerLet);
+		return letAroundBody(outerBindings, body, innerLet);
 	}
 
 	private static final String WIFS_STRING_VAR = "__wifs_string";
@@ -13714,7 +13714,8 @@ public final class LispMacroExpander {
 			LispVal made = synonymStreamOf(symVar, callOf(LispNames.SYMBOL_VALUE, symVar));
 			LispVal refused = listToCons(List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL), symVar,
 					quoteOf(LispNames.MAKE_SYNONYM_STREAM), quoteOf("SYMBOL")));
-			return makeLet(SYNONYM_SYMBOL_VAR, parts.get(1), makeIf(callOf(LispNames.SYMBOLP, symVar), made, refused));
+			return makeLet(SYNONYM_SYMBOL_VAR, parts.get(1),
+					makeIf(callOf(LispNames.SYMBOLP, symVar), made, refused));
 		}
 		LispSymbol read = new LispSymbol(quoted.name());
 		return synonymStreamOf(quoteOf(quoted.name()), read);
@@ -20309,9 +20310,10 @@ public final class LispMacroExpander {
 		}
 		whileParts.add(listToCons(List.of(new LispSymbol(LispNames.SETQ), cursor, callOf(LispNames.CDR, cursor))));
 		LispVal walk = listToCons(whileParts);
-		// (let ((var nil)) result) -- CL evaluates the result form with var bound to nil
-		LispVal resultExpr = listToCons(List.of(new LispSymbol(LispNames.LET),
-				new LispCons(listToCons(List.of(var, LispNil.INSTANCE)), LispNil.INSTANCE), result));
+		// (let ((var nil)) result) -- CL evaluates the result form with var bound to nil,
+		// under the body's special declaration
+		LispVal resultExpr = letAroundBody(new LispCons(listToCons(List.of(var, LispNil.INSTANCE)), LispNil.INSTANCE),
+				parts.subList(2, parts.size()), result);
 		// (let ((__dosymbols universe)) walk result-expr), wrapped in a return boundary
 		LispVal bindings = new LispCons(listToCons(List.of(cursor, universe)), LispNil.INSTANCE);
 		return makeBlock(listToCons(List.of(new LispSymbol(LispNames.LET), bindings, walk, resultExpr)));
@@ -30024,7 +30026,7 @@ public final class LispMacroExpander {
 		}
 		// A variable is read where the body reads it: a body that only writes an unbound
 		// slot (Drei's views) must not read it on entry.
-		return makeLet(objVar, parts.get(2), prognOrNil(body));
+		return letAroundBody(listToCons(List.of(listToCons(List.of(obj, parts.get(2))))), body, prognOrNil(body));
 	}
 
 	/** Concatenates a form-list head with body forms into one list. */
@@ -30083,7 +30085,8 @@ public final class LispMacroExpander {
 	 * expansion place.</li>
 	 * <li>Declarations directly in the symbol-macrolet body are dropped: they describe
 	 * the macro names, which no longer exist after substitution (trivia emits
-	 * {@code (declare (type ...))} / {@code (declare (ignorable ...))} there).</li>
+	 * {@code (declare (type ...))} / {@code (declare (ignorable ...))} there). One naming
+	 * a variable special stays, on a {@code let} around the substituted body.</li>
 	 * <li>A replacement is substituted again with the just-replaced name removed, so
 	 * sibling bindings chain ({@code ((a b) (b 42))} reads 42 through {@code a}) while a
 	 * self-referential expansion terminates instead of looping.</li>
@@ -30101,9 +30104,33 @@ public final class LispMacroExpander {
 	 * macro: {@code UserMacroExpander.expandAll} has expanded them all on every path,
 	 * with the macro names in scope for an {@code &environment} parameter to read.
 	 * @param cons the symbol-macrolet expression
-	 * @return the expanded expression (a {@code progn} of the substituted body)
+	 * @return the expanded expression (a {@code progn} of the substituted body, or the
+	 * {@code let} that holds its special declaration)
 	 */
 	public static LispVal expandSymbolMacrolet(LispCons cons) {
+		LispVal substituted = expandTopLevelSymbolMacrolet(cons);
+		List<LispVal> parts = cons.toList();
+		return aroundDeclarations(parts.subList(2, parts.size()), substituted);
+	}
+
+	/**
+	 * What a body became, on a {@code let} of no binding where the body declares what its
+	 * scope has to hold ({@link SpecialDeclarations#hoisted}).
+	 */
+	private static LispVal aroundDeclarations(List<LispVal> body, LispVal expansion) {
+		return SpecialDeclarations.hoisted(body, false).isEmpty() ? expansion
+				: letAroundBody(LispNil.INSTANCE, body, expansion);
+	}
+
+	/**
+	 * {@link #expandSymbolMacrolet} of a form at top level, whose body's forms are
+	 * top-level forms too (CLHS 3.2.3.1): always the {@code progn} the flattening
+	 * splices. No lexical binding surrounds it, so every free reference in it is to the
+	 * special variable already, declared or not.
+	 * @param cons the symbol-macrolet expression
+	 * @return the {@code progn} of the substituted body
+	 */
+	public static LispVal expandTopLevelSymbolMacrolet(LispCons cons) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() < 2 || !(parts.get(1) instanceof LispCons || parts.get(1) instanceof LispNil)) {
 			throw new IllegalArgumentException(LispNames.SYMBOL_MACROLET
@@ -46645,8 +46672,8 @@ public final class LispMacroExpander {
 		}
 		whileParts.add(listToCons(List.of(new LispSymbol(LispNames.SETQ), cursor, callOf(LispNames.CDR, cursor))));
 		LispVal walk = listToCons(whileParts);
-		LispVal resultExpr = listToCons(List.of(new LispSymbol(LispNames.LET),
-				new LispCons(listToCons(List.of(var, LispNil.INSTANCE)), LispNil.INSTANCE), result));
+		LispVal resultExpr = letAroundBody(new LispCons(listToCons(List.of(var, LispNil.INSTANCE)), LispNil.INSTANCE),
+				parts.subList(2, parts.size()), result);
 		LispVal bindings = new LispCons(listToCons(List.of(cursor, universe)), LispNil.INSTANCE);
 		return makeBlock(listToCons(List.of(new LispSymbol(LispNames.LET), bindings, walk, resultExpr)));
 	}
@@ -48859,7 +48886,7 @@ public final class LispMacroExpander {
 		 */
 		LispVal bindParams(LispSymbol argsVar) {
 			if (this.params.isEmpty()) {
-				return prognOrNil(this.body);
+				return aroundDeclarations(this.body, prognOrNil(this.body));
 			}
 			List<LispVal> form = new java.util.ArrayList<>();
 			form.add(new LispSymbol(LispNames.DESTRUCTURING_BIND));
@@ -52227,9 +52254,10 @@ public final class LispMacroExpander {
 	/**
 	 * Expands {@code (locally (declare ...) body...)} to {@code (progn body...)}: its
 	 * leading {@code declare} forms dropped, since a declaration changes nothing but
-	 * which references are special. A body whose declarations name a variable special
-	 * keeps them on a binding-less {@code let} instead, which is what makes the
-	 * references in it special ({@link SpecialDeclarations}).
+	 * which references are special and which calls expand no compiler macro. A body whose
+	 * declarations name a variable special or a function {@code notinline} keeps them on
+	 * a binding-less {@code let} instead, whose scope holds them
+	 * ({@link SpecialDeclarations}).
 	 * @param cons the locally expression
 	 * @return the expanded expression
 	 */
@@ -52515,6 +52543,15 @@ public final class LispMacroExpander {
 			// the body gets the REAL block CL mandates: an flet/labels local
 			// establishes a block named after it, so (return-from name v) exits the
 			// local function on every backend (cl-ppcre's advance-fn).
+			// The block of (setf name) is name's (CLHS 5.3.1).
+			LispVal blockName = dp.get(0) instanceof LispCons setfName ? setfName.toList().get(1) : dp.get(0);
+			// Outermost, but for a default form that returns from an outer block of the
+			// name: the interpreter installs the block of a one-form body on the call's
+			// own scope.
+			boolean blockBehindDefaults = defaultsReturnFrom(dp.get(1), blockName);
+			if (blockBehindDefaults) {
+				defBody = List.of(blockForm(blockName, defBody));
+			}
 			LambdaLists.Expanded e = LambdaLists.expandPhysical(dp.get(1), defBody);
 			List<LispVal> paramParts = new java.util.ArrayList<LispVal>(e.required());
 			if (!e.optionals().isEmpty()) {
@@ -52528,12 +52565,12 @@ public final class LispMacroExpander {
 			List<LispVal> lambdaParts = new java.util.ArrayList<>();
 			lambdaParts.add(new LispSymbol(LispNames.LAMBDA));
 			lambdaParts.add(paramParts.isEmpty() ? LispNil.INSTANCE : listToCons(paramParts));
-			List<LispVal> blockParts = new java.util.ArrayList<>();
-			blockParts.add(new LispSymbol(LispNames.BLOCK));
-			// The block of (setf name) is name's (CLHS 5.3.1).
-			blockParts.add(dp.get(0) instanceof LispCons setfName ? setfName.toList().get(1) : dp.get(0));
-			blockParts.addAll(e.body());
-			lambdaParts.add(listToCons(blockParts));
+			if (blockBehindDefaults) {
+				lambdaParts.addAll(e.body());
+			}
+			else {
+				lambdaParts.add(blockForm(blockName, e.body()));
+			}
 			// The local function stands for its definition, so a compiled program's
 			// report places it there (.kb/source-positions.md, "Phase 2").
 			LispVal lambda = listToCons(lambdaParts);
@@ -52596,19 +52633,51 @@ public final class LispMacroExpander {
 			}
 		}
 		letParts.add(keptBindings.isEmpty() ? LispNil.INSTANCE : listToCons(keptBindings));
-		// A special declaration heading the body covers it from the let's head: the
-		// labels assignments come first (SpecialDeclarations.hoisted).
-		if (!keptSetqs.isEmpty()) {
-			letParts.addAll(SpecialDeclarations.hoisted(rewrittenBody, false));
-		}
 		letParts.addAll(keptSetqs);
 		if (parts.size() == 2) {
 			letParts.add(LispNil.INSTANCE);
 		}
-		letParts.addAll(rewrittenBody);
+		// A special declaration heading the body covers the body and not the functions
+		// (CLHS labels), whose assignments come before it: the body is a let of its own.
+		if (!keptSetqs.isEmpty() && !SpecialDeclarations.hoisted(rewrittenBody, false).isEmpty()) {
+			letParts.add(expandLocally(new LispCons(new LispSymbol(LispNames.LOCALLY), listToCons(rewrittenBody))));
+		}
+		else {
+			letParts.addAll(rewrittenBody);
+		}
 		// The expansion stands where the flet/labels form stood (.kb/source-positions.md,
 		// "Phase 2").
 		return inheriting(cons, listToCons(letParts));
+	}
+
+	/**
+	 * Builds {@code (block name body...)}, the block a function's name stands for.
+	 * @param name the block's name
+	 * @param body the body forms
+	 * @return the form
+	 */
+	public static LispVal blockForm(LispVal name, List<LispVal> body) {
+		List<LispVal> parts = new java.util.ArrayList<>();
+		parts.add(new LispSymbol(LispNames.BLOCK));
+		parts.add(name);
+		parts.addAll(body);
+		return listToCons(parts);
+	}
+
+	/**
+	 * Whether a function's lambda list, its macros expanded, spells a {@code return-from}
+	 * of the function's own name. The function's block holds the body and not the default
+	 * forms (CLHS {@code defun}, {@code flet}), so such a form exits an outer block of
+	 * the name, and the block goes behind the defaults {@link LambdaLists} moves into the
+	 * body.
+	 * @param lambdaList the lambda list
+	 * @param blockName the name of the function's block
+	 * @return whether the block has to be behind the defaults
+	 */
+	public static boolean defaultsReturnFrom(LispVal lambdaList, LispVal blockName) {
+		return LispTrees.anyCons(lambdaList,
+				cons -> cons.car() instanceof LispSymbol head && LispNames.RETURN_FROM.equals(head.name())
+						&& cons.cdr() instanceof LispCons target && blockName.equals(target.car()));
 	}
 
 	/**
@@ -62276,7 +62345,7 @@ public final class LispMacroExpander {
 		for (LispVal form : flat) {
 			if (form instanceof LispCons cons && isSymbolMacroletForm(cons)) {
 				try {
-					out.addAll(flattenCompiledTopLevel(List.of(splicedPart(cons, expandSymbolMacrolet(cons)))));
+					out.addAll(flattenCompiledTopLevel(List.of(splicedPart(cons, expandTopLevelSymbolMacrolet(cons)))));
 				}
 				catch (IllegalArgumentException ex) {
 					throw SourceProvenance.noteFailure(cons, ex);

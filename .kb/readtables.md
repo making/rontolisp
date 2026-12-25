@@ -142,8 +142,9 @@ honored or signalled, never misread.**
   reading as the standard one -- an empty table, or named-readtables' full standard refill --
   has NO view (`null`), the reader's own fast path.
 - `LispLexer.lexSyntaxEntry` consults the view first in every lexical unit; `isSymbolChar` asks
-  it (`continuesToken`); `readSymbol`/`numberFallbackSymbol` convert the case (escape mask,
-  `:invert` over the whole token). A call is `ReadSyntax.Invoker` ->
+  it (`continuesToken`); `readSymbol` converts the case (escape mask,
+  `:invert` over the whole token) and reads `\` and `|` as escapes where the view has no entry for
+  them. A call is `ReadSyntax.Invoker` ->
   `LispEvaluator.callReaderMacro`: a `RontoStringInputStream` over the SAME text at the offset
   (`StringStreamTable`, the stream table's view), `(fn stream char)` / `(fn stream sub arg)`,
   zero values = a comment (`consumeValues`), the stream's position (pushback counted back) is

@@ -101,8 +101,8 @@ runtime, so most causes coincide; measure a fix on both.
 | `user-homedir-pathname` without a `HOME` | 3 | 0 | `.todo/042` |
 | the rest, one to three rows a chapter | 14 | 11 | `.todo/p57`, `.todo/p67` |
 
-The other way round, about 25 names pass compiled and fail on the interpreter (`replace` of a string from
-a list, a local function's default form, an escape inside a token): `.todo/p59`.
+The other way round, `make-symbol.6` and `copy-symbol.4`/`.5` pass compiled and fail on the interpreter:
+`.todo/156`.
 
 **What the driver itself costs**: a refusal without a position is bisected, 6 to 8 compiles of the
 chapter each. The 18 forms of `objects` that the compiler refuses are of that kind (a
