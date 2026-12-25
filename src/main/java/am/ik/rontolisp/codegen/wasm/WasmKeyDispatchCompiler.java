@@ -43,8 +43,10 @@ import org.jspecify.annotations.Nullable;
  * {@code WasmI31Constants}), the table's as written. The smallest key is an i64 constant,
  * as a dispatcher's bias ({@code WasmRuntimeBuilder.emitCaseSelector}): the tree shaker
  * keeps a string-blob range any surviving {@code i32.const} lands in. Only a variable in
- * a plain local: a cell, a capture, a global or an unboxed local reads otherwise, and a
- * chain over an unboxed integer compares it raw.
+ * a plain local or in an unboxed one of 32 bits and no shadow, whose slot less the
+ * smallest key is the index with no test in front (a chain over it compares the slot with
+ * each key, {@link WasmEmitHelper#tryEmitDirectComparison}); a cell, a capture, a global
+ * or any other unboxed local reads otherwise.
  * <p>
  * At the levels that give up speed for size, keys too spread for a table are searched:
  * each less the smallest in three bytes of the data, in order, halved by a loop to the
@@ -121,7 +123,8 @@ final class WasmKeyDispatchCompiler {
 			}
 		}
 		int slot = plainLocal(d, ctx);
-		if (d.arms().size() < MIN_ARMS || slot < 0) {
+		WasmIntFusionCompiler.RawLocal raw = slot < 0 ? rawLocal(d, ctx) : null;
+		if (d.arms().size() < MIN_ARMS || slot < 0 && raw == null) {
 			return null;
 		}
 		long lo = Long.MAX_VALUE;
@@ -135,21 +138,21 @@ final class WasmKeyDispatchCompiler {
 				hi = Math.max(hi, key);
 			}
 		}
-		return form(d, ctx, slot, lo, hi, tail) != null ? d : null;
+		return form(d, ctx, slot, raw, lo, hi, tail) != null ? d : null;
 	}
 
 	/**
 	 * How the dispatch is fewer bytes than its chain, or null where it is not: a table
 	 * over the keys, else at the size levels a search of the keys written in the data.
 	 */
-	private static @Nullable Form form(KeyDispatch d, WasmLispCompiler.Ctx ctx, int slot, long lo, long hi,
-			boolean tail) {
-		int chain = chainBytes(d, slot);
+	private static @Nullable Form form(KeyDispatch d, WasmLispCompiler.Ctx ctx, int slot,
+			WasmIntFusionCompiler.@Nullable RawLocal raw, long lo, long hi, boolean tail) {
+		int chain = raw != null ? rawChainBytes(d) : chainBytes(d, slot);
 		boolean returns = returns(ctx, tail);
-		if (hi - lo + 1 <= MAX_SPAN && tableBytes(d, slot, lo, hi, returns) < chain) {
+		if (hi - lo + 1 <= MAX_SPAN && tableBytes(d, slot, raw != null, lo, hi, returns) < chain) {
 			return Form.TABLE;
 		}
-		if (ctx.optimize.prefersSizeOverSpeed() && hi - lo < 1L << (8 * KEY_BYTES)
+		if (raw == null && ctx.optimize.prefersSizeOverSpeed() && hi - lo < 1L << (8 * KEY_BYTES)
 				&& searchBytes(d, slot, lo, returns) < chain) {
 			return Form.SEARCH;
 		}
@@ -167,6 +170,7 @@ final class WasmKeyDispatchCompiler {
 	 */
 	static void compile(KeyDispatch d, WasmLispCompiler.Ctx ctx, boolean tail, boolean value) {
 		int slot = plainLocal(d, ctx);
+		WasmIntFusionCompiler.RawLocal raw = slot < 0 ? rawLocal(d, ctx) : null;
 		List<Integer> order = order(d);
 		int n = order.size();
 		long lo = Long.MAX_VALUE;
@@ -179,7 +183,7 @@ final class WasmKeyDispatchCompiler {
 		}
 		Map<Long, Integer> labels = labels(d, order);
 		boolean returns = returns(ctx, tail);
-		boolean searched = form(d, ctx, slot, lo, hi, tail) == Form.SEARCH;
+		boolean searched = form(d, ctx, slot, raw, lo, hi, tail) == Form.SEARCH;
 		ctx.writer.write(Instruction.BLOCK);
 		if (value) {
 			ctx.writer.writeRefType(true, Type.EQ.code());
@@ -209,22 +213,35 @@ final class WasmKeyDispatchCompiler {
 			}
 		}
 		else {
-			ctx.writer.write(Instruction.GET_LOCAL);
-			ctx.writer.writeUnsignedLeb128(slot);
-			ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-			ctx.writer.writeHeapType(Type.I31.code());
-			ctx.writer.write(Instruction.I32_EQZ);
-			ctx.writer.write(Instruction.BR_IF);
-			ctx.writer.writeUnsignedLeb128(0);
-			ctx.writer.write(Instruction.GET_LOCAL);
-			ctx.writer.writeUnsignedLeb128(slot);
-			WasmEmitHelper.castI31GetS(ctx);
-			if (lo != 0) {
-				ctx.writer.write(Instruction.I64_EXTEND_S_I32);
-				ctx.writer.write(Instruction.I64_CONST);
-				ctx.writer.writeSignedLeb128(lo);
-				ctx.writer.write(Instruction.I64_SUB);
+			if (raw != null) {
+				// the slot less the smallest key, its low 32 bits: no two integers of
+				// 32 bits less a fixnum share them, so what is no key is no label
+				getI64(ctx, raw.i64Slot());
+				if (lo != 0) {
+					ctx.writer.write(Instruction.I64_CONST);
+					ctx.writer.writeSignedLeb128(lo);
+					ctx.writer.write(Instruction.I64_SUB);
+				}
 				ctx.writer.write(Instruction.I32_WRAP_I64);
+			}
+			else {
+				ctx.writer.write(Instruction.GET_LOCAL);
+				ctx.writer.writeUnsignedLeb128(slot);
+				ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+				ctx.writer.writeHeapType(Type.I31.code());
+				ctx.writer.write(Instruction.I32_EQZ);
+				ctx.writer.write(Instruction.BR_IF);
+				ctx.writer.writeUnsignedLeb128(0);
+				ctx.writer.write(Instruction.GET_LOCAL);
+				ctx.writer.writeUnsignedLeb128(slot);
+				WasmEmitHelper.castI31GetS(ctx);
+				if (lo != 0) {
+					ctx.writer.write(Instruction.I64_EXTEND_S_I32);
+					ctx.writer.write(Instruction.I64_CONST);
+					ctx.writer.writeSignedLeb128(lo);
+					ctx.writer.write(Instruction.I64_SUB);
+					ctx.writer.write(Instruction.I32_WRAP_I64);
+				}
 			}
 			ctx.writer.write(Instruction.BR_TABLE);
 			ctx.writer.writeUnsignedLeb128((int) (hi - lo + 1));
@@ -412,6 +429,18 @@ final class WasmKeyDispatchCompiler {
 	}
 
 	/**
+	 * The unboxed local the subject is read from, where it has no shadow -- its slot an
+	 * integer at every read -- and holds no more than 32 bits: less a fixnum, the
+	 * smallest key, such a value is its low 32 bits and no other's, so the table's index
+	 * is the slot's and what is no key lands on no key's label. Else null.
+	 */
+	private static WasmIntFusionCompiler.@Nullable RawLocal rawLocal(KeyDispatch d, WasmLispCompiler.Ctx ctx) {
+		WasmIntFusionCompiler.RawLocal raw = ctx.rawLocals.get(d.subject().name());
+		return raw != null && !raw.shadowed() && raw.lo() >= Integer.MIN_VALUE && raw.hi() <= Integer.MAX_VALUE ? raw
+				: null;
+	}
+
+	/**
 	 * The arms in the order their blocks are written, innermost first: the arms of most
 	 * keys first, so that the most labels are the one-byte ones.
 	 */
@@ -439,15 +468,21 @@ final class WasmKeyDispatchCompiler {
 	}
 
 	/** The bytes of {@link #compile}'s own instructions, the arms' and the miss's not. */
-	private static int tableBytes(KeyDispatch d, int slot, long lo, long hi, boolean returns) {
+	private static int tableBytes(KeyDispatch d, int slot, boolean raw, long lo, long hi, boolean returns) {
 		List<Integer> order = order(d);
 		int n = order.size();
 		int read = 1 + unsignedLebBytes(slot);
 		int bytes = 2 + 2 * (n + 1);
-		bytes += read + 3 + 1 + 2;
-		bytes += read + 3 + 2;
-		if (lo != 0) {
-			bytes += 1 + 1 + signedLebBytes(lo) + 1 + 1;
+		if (raw) {
+			// an i64 local's index counted as two bytes
+			bytes += 1 + 2 + 1 + (lo != 0 ? 1 + signedLebBytes(lo) + 1 : 0);
+		}
+		else {
+			bytes += read + 3 + 1 + 2;
+			bytes += read + 3 + 2;
+			if (lo != 0) {
+				bytes += 1 + 1 + signedLebBytes(lo) + 1 + 1;
+			}
 		}
 		Map<Long, Integer> labels = labels(d, order);
 		bytes += 1 + unsignedLebBytes(hi - lo + 1);
@@ -517,6 +552,21 @@ final class WasmKeyDispatchCompiler {
 	private static int chainBytes(KeyDispatch d, int slot) {
 		int read = 1 + unsignedLebBytes(slot);
 		return d.tests() * (read + 3 + 1) + (d.tests() - d.levels()) * 6 + d.levels() * 5;
+	}
+
+	/**
+	 * The bytes of the chain's tests over an unboxed local: each key the slot's read (an
+	 * i64 local's index counted as two bytes), the key's {@code i64.const} and
+	 * {@code i64.eq}; around them what {@link #chainBytes} counts.
+	 */
+	private static int rawChainBytes(KeyDispatch d) {
+		int bytes = (d.tests() - d.levels()) * 6 + d.levels() * 5;
+		for (long[] keys : d.keys()) {
+			for (long key : keys) {
+				bytes += 1 + 2 + 1 + signedLebBytes(key) + 1;
+			}
+		}
+		return bytes;
 	}
 
 	private static int unsignedLebBytes(long value) {
