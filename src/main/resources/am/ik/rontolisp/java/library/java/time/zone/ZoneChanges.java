@@ -14,16 +14,21 @@
 //
 // A region of the tz database is read here from the table the compiler made for the
 // program (find): the areas the names are shortened by, each ended by a comma, a space,
-// then for each set of rules the names that have it, each ended by '!', the rules and a
-// space. An area is a name up to its last slash, written in the table as one character
-// counted from '#'. A set of rules is numbers in digits of five bits, the lowest first,
-// a sixth bit saying more follow: how many offsets the zone has and each of them (in
-// quarters of an hour where it is whole ones); which two it starts with, on the clock
-// and as its standard; its yearly rules; then its changes, as runs of years one rule
-// gives. A rule is a month and a day of the week, a day of the month (counted from the
-// end past 31), a time of day (in quarters where it is whole ones) and three offsets:
-// before, after and the standard one. A run's rule reads its time from the clock before
-// the change, and may change the standard offset alone.
+// for each set of rules the names that have it, each ended by '!', and a space, then
+// each set's rules and a space. An area is a name up to its last slash, written in the
+// table as one character counted from '#'. A set of rules is numbers in digits of five
+// bits, the lowest first, a sixth bit saying more follow: how many offsets it names and
+// each of them (in quarters of an hour where it is whole ones), the first the one it
+// starts with, on the clock and as its standard; then its changes, as runs of years one
+// rule gives, by their first years. A run is the years since the one before begins,
+// doubled, and one more where it is a single change; else the years after its first, 0
+// for a rule that goes on for good, whose clock follows (the last runs, both of one
+// year); then the rule: a month and a day of the week, a day of the month (counted from
+// the end past 31), a time of day (in quarters where it is whole ones), and what the
+// clock turns to: 0 the standard offset, 1 an hour more, or from 2 on a place among the
+// offsets, to which as many as there are of them are added for a new standard offset,
+// once for the first of them. A run that ends reads its time from the clock before the
+// change, and may change the standard offset alone.
 package java.time.zone;
 
 import java.time.Duration;
@@ -39,8 +44,10 @@ final class ZoneChanges extends ZoneRules {
     /** The regions read so far and their names: few, so they are looked through. */
     private static String[] names = new String[4];
 
-    /** The names of the regions the program holds, read once (held). */
+    /** The names of the regions the program holds, and of a table of what length (held). */
     private static String[] held;
+
+    private static int length;
 
     private static ZoneRules[] read = new ZoneRules[4];
 
@@ -50,9 +57,6 @@ final class ZoneChanges extends ZoneRules {
     private static String text;
 
     private static int next;
-
-    /** The places among a zone's offsets of the three the rule read last has. */
-    private static int three;
 
     /** The seconds of the changes, in order. */
     private final long[] at;
@@ -154,48 +158,66 @@ final class ZoneChanges extends ZoneRules {
                 return read[i];
             }
         }
-        String table = table0();
-        String name = written(table, id);
-        int at = table.indexOf(' ') + 1;
-        while (at < table.length()) {
-            int end = table.indexOf(' ', at);
-            boolean found = false;
-            // the names of an entry, each up to its '!'
-            for (int mark = table.indexOf('!', at); mark >= 0 && mark < end; mark = table.indexOf('!', at)) {
-                found |= mark - at == name.length() && table.startsWith(name, at);
-                at = mark + 1;
-            }
-            if (found) {
-                text = table;
-                next = at;
-                ZoneRules rules = region(end);
-                if (count == names.length) {
-                    String[] moreNames = new String[count * 2];
-                    ZoneRules[] more = new ZoneRules[count * 2];
-                    for (int i = 0; i < count; i++) {
-                        moreNames[i] = names[i];
-                        more[i] = read[i];
-                    }
-                    names = moreNames;
-                    read = more;
-                }
-                names[count] = id;
-                read[count++] = rules;
-                return rules;
-            }
-            at = end + 1;
+        if (place(id) < 0) {
+            return null;
         }
-        return null;
+        text = table0();
+        int set = next;
+        // the first rules are after the last name
+        for (int mark = 0; mark >= 0; mark = text.indexOf('!', next)) {
+            next = mark + 1;
+        }
+        for (next++; set > 0; set--) {
+            next = text.indexOf(' ', next) + 1;
+        }
+        ZoneRules rules = region(text.indexOf(' ', next));
+        if (count == names.length) {
+            String[] moreNames = new String[count * 2];
+            ZoneRules[] more = new ZoneRules[count * 2];
+            for (int i = 0; i < count; i++) {
+                moreNames[i] = names[i];
+                more[i] = read[i];
+            }
+            names = moreNames;
+            read = more;
+        }
+        names[count] = id;
+        read[count++] = rules;
+        return rules;
     }
 
     /**
-     * The names of the regions the program holds, read once: the head's areas, then each
-     * name up to its '!', which no set of rules has.
+     * The place of a region among the names of the program's table, or -1 where it holds
+     * none of it; next is how many sets of rules are before the region's then.
+     */
+    static synchronized int place(String id) {
+        String table = table0();
+        String name = written(table, id);
+        int at = table.indexOf(' ') + 1;
+        next = 0;
+        for (int place = 0;; place++) {
+            int mark = table.indexOf('!', at);
+            if (mark < 0) {
+                return -1;
+            }
+            if (mark - at == name.length() && table.startsWith(name, at)) {
+                return place;
+            }
+            at = mark + 1;
+            if (table.charAt(at) == ' ') {
+                at++;
+                next++;
+            }
+        }
+    }
+
+    /**
+     * The names of the regions the program holds, read once of a table (a session's
+     * grows): the head's areas, then each name up to its '!', which no set of rules has.
      */
     static synchronized String[] held() {
-        String[] names = held;
-        if (names == null) {
-            String table = table0();
+        String table = table0();
+        if (length != table.length()) {
             int head = table.indexOf(' ');
             int areas = 0;
             for (int at = 0; at < head; at = table.indexOf(',', at) + 1) {
@@ -211,22 +233,18 @@ final class ZoneChanges extends ZoneRules {
                     count++;
                 }
             }
-            names = new String[count];
-            int n = 0;
+            String[] names = new String[count];
             int at = head + 1;
-            while (at < table.length()) {
-                int rules = table.indexOf(' ', at);
-                for (int end = table.indexOf('!', at); end >= 0 && end < rules; end = table.indexOf('!', at)) {
-                    char first = table.charAt(at);
-                    names[n++] = first < 'A' ? area[first - '#'] + table.substring(at + 1, end)
-                            : table.substring(at, end);
-                    at = end + 1;
-                }
-                at = rules + 1;
+            for (int n = 0; n < count; n++) {
+                int end = table.indexOf('!', at);
+                char first = table.charAt(at);
+                names[n] = first < 'A' ? area[first - '#'] + table.substring(at + 1, end) : table.substring(at, end);
+                at = table.charAt(end + 1) == ' ' ? end + 2 : end + 1;
             }
             held = names;
+            length = table.length();
         }
-        return names;
+        return held;
     }
 
     /** The names of the regions the program holds, added to a collection. */
@@ -248,17 +266,6 @@ final class ZoneChanges extends ZoneRules {
         }
     }
 
-    private static Yearly rule(int clock, long[] offsets) {
-        int month = number();
-        int day = number();
-        int time = number();
-        three = number();
-        int count = offsets.length;
-        return new Yearly(month % 12 + 1, day > 31 ? 31 - day : day, month / 12,
-                (time & 1) == 0 ? (time >> 1) * 900 : time >> 1, clock, (int) offsets[three / count / count],
-                (int) offsets[three % count], (int) offsets[three / count % count]);
-    }
-
     /** The rules that are written up to a place of the text being read. */
     private static ZoneRules region(int end) {
         long[] offsets = new long[number()];
@@ -267,20 +274,25 @@ final class ZoneChanges extends ZoneRules {
             int size = (offset >>> 2) ^ -(offset >>> 1 & 1);
             offsets[i] = (offset & 1) == 0 ? size * 900 : size;
         }
-        int base = number();
-        Yearly[] yearly = new Yearly[number()];
-        for (int i = 0; i < yearly.length; i++) {
-            yearly[i] = rule(number(), offsets);
+        long wall = offsets[0];
+        if (next == end) {
+            return new ZoneRules(ZoneOffset.ofTotalSeconds((int) wall));
         }
-        if (next == end && yearly.length == 0) {
-            return new ZoneRules(ZoneOffset.ofTotalSeconds((int) offsets[base % offsets.length]));
-        }
-        // how many changes the runs make, then each: its second, and in the low six bits
-        // the places among the offsets of what the clock and the standard turn to
+        // how many changes the runs make, then each: its second on the clock it is read
+        // from, and in the low eight bits what it turns to
         int runs = next;
         int all = 0;
+        int lasting = 0;
         while (next < end) {
-            all += (number() & 1) == 1 ? 1 : number() + 2;
+            if ((number() & 1) == 0) {
+                int more = number();
+                all += more;
+                if (more == 0) {
+                    lasting++;
+                    number();
+                }
+            }
+            all++;
             number();
             number();
             number();
@@ -288,18 +300,31 @@ final class ZoneChanges extends ZoneRules {
         }
         next = runs;
         long[] changes = new long[all];
+        Yearly[] yearly = new Yearly[lasting];
         all = 0;
+        lasting = 0;
         int year = 1800;
         while (next < end) {
             int run = number();
             year += run >> 1;
-            int years = (run & 1) == 1 ? 1 : number() + 2;
-            Yearly rule = rule(1, offsets);
-            for (int of = 0; of < years; of++) {
-                changes[all++] = rule.at(year + of) * 64 + three / offsets.length;
+            int more = (run & 1) == 1 ? 0 : number();
+            boolean lasts = (run & 1) == 0 && more == 0;
+            int clock = lasts ? number() : 1;
+            int month = number();
+            int day = number();
+            int time = number();
+            int to = number();
+            Yearly rule = new Yearly(month % 12 + 1, day > 31 ? 31 - day : day, month / 12,
+                    (time & 1) == 0 ? (time >> 1) * 900 : time >> 1, clock);
+            if (lasts) {
+                yearly[lasting++] = rule;
+            }
+            for (int of = 0; of <= more; of++) {
+                changes[all++] = rule.at(year + of) * 256 + to;
             }
         }
-        // in the order they come in: the runs are few and each is in order
+        // in the order they come in, which their clocks give too: the runs are few and
+        // each is in order
         for (int i = 1; i < all; i++) {
             long change = changes[i];
             int to = i;
@@ -310,13 +335,34 @@ final class ZoneChanges extends ZoneRules {
         }
         long[] walls = new long[all + 1];
         long[] kept = new long[all + 1];
-        walls[0] = offsets[base % offsets.length];
-        kept[0] = offsets[base / offsets.length];
+        long standard = wall;
+        walls[0] = wall;
+        kept[0] = wall;
         for (int i = 0; i < all; i++) {
-            int to = (int) (changes[i] & 63);
-            walls[i + 1] = offsets[to % offsets.length];
-            kept[i + 1] = offsets[to / offsets.length];
-            changes[i] >>= 6;
+            int to = (int) (changes[i] & 255);
+            long before = wall;
+            if (to < 2) {
+                wall = standard + to * 3600;
+            }
+            else {
+                to -= 2;
+                if (to >= offsets.length) {
+                    standard = offsets[to / offsets.length - 1];
+                }
+                wall = offsets[to % offsets.length];
+            }
+            changes[i] = (changes[i] >> 8) - before;
+            if (i >= all - lasting) {
+                // the rules that go on for good make the last changes, in the last run's
+                // year
+                Yearly rule = yearly[i - all + lasting];
+                rule.standard = (int) standard;
+                rule.before = (int) before;
+                rule.after = (int) wall;
+                changes[i] = rule.at(year);
+            }
+            walls[i + 1] = wall;
+            kept[i + 1] = standard;
         }
         return new ZoneChanges(changes, walls, kept, yearly);
     }
