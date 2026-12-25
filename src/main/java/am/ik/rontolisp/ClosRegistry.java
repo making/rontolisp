@@ -1628,6 +1628,27 @@ public final class ClosRegistry {
 		}
 	}
 
+	private java.util.Set<String> unconstructedTags = java.util.Set.of();
+
+	/**
+	 * Records the tags of registered classes the program can hold no instance of, so that
+	 * a type test of one is false where it is compiled.
+	 * @param tags the {@code %class-} tags
+	 */
+	public void leaveUnconstructed(java.util.Set<String> tags) {
+		this.unconstructedTags = java.util.Set.copyOf(tags);
+	}
+
+	/**
+	 * Whether the program can hold no instance of the tag's class
+	 * ({@link #leaveUnconstructed}).
+	 * @param tag the {@code %class-} tag
+	 * @return whether none can be constructed
+	 */
+	public boolean isUnconstructed(String tag) {
+		return this.unconstructedTags.contains(tag);
+	}
+
 	/**
 	 * One slot of a class: the canonical (package-resolved) slot symbol name, its
 	 * package-stripped base name, the {@code :initform} expression AST, the

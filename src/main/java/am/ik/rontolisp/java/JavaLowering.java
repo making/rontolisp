@@ -36,6 +36,7 @@ import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.LocatedCons;
+import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.SourceLocation;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.java.JavaClass.Field;
@@ -358,8 +359,9 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	static final List<String> RAISED = List.of("java.lang.ArithmeticException",
 			"java.lang.ArrayIndexOutOfBoundsException", "java.lang.NullPointerException",
-			"java.lang.NegativeArraySizeException", "java.lang.StringIndexOutOfBoundsException",
-			"java.lang.IllegalArgumentException", "java.lang.MatchException", "java.lang.RuntimeException");
+			"java.lang.ClassCastException", "java.lang.NegativeArraySizeException",
+			"java.lang.StringIndexOutOfBoundsException", "java.lang.IllegalArgumentException",
+			"java.lang.MatchException", "java.lang.RuntimeException");
 
 	private static final String FORMAT_CONVERSION = "java.util.IllegalFormatConversionException";
 
@@ -1541,6 +1543,14 @@ final class JavaLowering implements JavaEmitter.Context {
 		made.addAll(this.settings);
 		if (this.reporter != null) {
 			made.add(this.reporter);
+		}
+		if (this.suspended && this.session == null && !this.loaded && !this.classes.callsLisp) {
+			// a module whose program is Java alone: a failure of its code is the
+			// exception it is where it is met
+			made.add(rawFailure(LispNames.RAW_FAILURE_INTERNAL, "raw-failure", new LispSymbol("datum")));
+			made.add(rawFailure(LispNames.RAW_INDEX_FAILURE_INTERNAL, "index-failure", new LispSymbol("index"),
+					new LispSymbol("length")));
+			made.add(rawFailure(LispNames.RAW_DIVISION_FAILURE_INTERNAL, "division-failure"));
 		}
 		made.add(started);
 		Map<String, Long> lazy = this.lazyObjects;
@@ -4502,6 +4512,12 @@ final class JavaLowering implements JavaEmitter.Context {
 	private static final String THROWABLE = "java.lang.Throwable";
 
 	private static final LispSymbol UNCAUGHT = new LispSymbol("%uncaught");
+
+	/** The definition of a function a module's raw failures are signalled by. */
+	private static LispVal rawFailure(String name, String signal, LispSymbol... parameters) {
+		return list(cl("defun"), new LispSymbol(PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG, name)),
+				list(parameters), runtimeCall(signal, parameters));
+	}
 
 	/** The function running the static initializers of the classes initialized first. */
 	private static final LispSymbol INITIALIZATION = new LispSymbol(LispNames.JAVA_INITIALIZATION);
@@ -24901,7 +24917,7 @@ final class JavaLowering implements JavaEmitter.Context {
 								call("setq", LAMBDAS_BY_TAG,
 										runtimeCall("places-by-tag", string(numbersText(places)), named, NIL)))),
 								List.of(call("if", call("integerp", PLACE),
-										call("setf", call("gethash", call("symbol-name", tag), LAMBDAS_BY_TAG),
+										runtimeCall("hold-class-of-tag", tag, LAMBDAS_BY_TAG,
 												list(LAMBDAS_OF, list(CLASS_OBJECT, PLACE), NIL)),
 										call("or", PLACE, armed))))));
 		}
