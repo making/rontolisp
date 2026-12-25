@@ -5700,6 +5700,10 @@ public final class WasmLispCompiler implements LispCompiler {
 				: WasmOperandTypes.Operators.NONE;
 		boolean signalsRawFailures = ehMode && LispMacroExpander.signalsRawFailures(program);
 		WasmOperandTypes.Operators operandOperators = signalsRawFailures ? namedOperators.unnamed() : namedOperators;
+		// What such a program prints as the reader would read it is an atom, but the
+		// payload of a WIT call's error arm, which can be a list.
+		boolean printsPayloads = !signalsRawFailures
+				|| programUsesSymbol(program, LispLayout.CLASS_TAG_PREFIX + WIT_ERROR_CLASS_NAME);
 		// The symbols of the type a rank mismatch in _arr_check_rank is not of, interned
 		// HERE for the same reason as operandTexts above: where the table names an
 		// access that checks a rank (aref, (setf aref) -- svref and elt through it);
@@ -7814,7 +7818,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		byte[] printValBody = WasmRuntimeBuilder.buildPrintValBody(stringTable, this.simd,
 				this.asyncMode ? asyncTypeBase() : -1, this.usesP1Streams ? p1StreamTypeBase() : -1,
 				this.usesInstances ? instanceTypeBase() : -1, this.layoutFormat, renderPathGlobalIndex,
-				renderDepthGlobalIndex, this.charvecPossible, this.usesIdentityHashTables, signalsRawFailures);
+				renderDepthGlobalIndex, this.charvecPossible, this.usesIdentityHashTables, !printsPayloads);
 		byte[] printI32NoNlBody = WasmRuntimeBuilder.buildPrintI32Core(false);
 		// The fdlibm functions that get real bodies: what Pass 2 (and the --simd
 		// kernels) recorded, closed over the callees. A trig function without the
@@ -11908,6 +11912,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		}
 		return names;
 	}
+
+	private static final String WIT_ERROR_CLASS_NAME = PackageRegistry.qualify(LispNames.RONTOLISP_PKG,
+			LispNames.WIT_ERROR);
 
 	/** The index of a function the program signals its raw failures by. */
 	private static int rawFailure(String member, Map<String, WasmFunctionInfo> functions, WasmDesignatorFlow flow) {

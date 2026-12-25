@@ -440,10 +440,13 @@ the generated failures (`%struct-miss`, `%struct-type-error`, `%no-applicable-me
 slot). No site writes the operator register, no condition of `SIGNALLED_RAW_FAILURES` is built
 unless the program spells it, so its report arm goes and a type test of it is false where it is
 compiled (`ClosRegistry.isUnconstructed`), and with no `print-object` method the printers end behind
-the strings (`atoms`). The interpreter and the JVM signal their conditions as ever. Pins:
+the strings (`atoms`) -- but `prin1`'s where the program can hold a `rontolisp:wit-error`, whose
+report spells its payload (a component's `java.net.http` failure says `(:DNS-ERROR :RCODE ..)`). The
+interpreter and the JVM signal their conditions as ever. Pins:
 `LispMacroExpanderTest#conditionNarrowingMarksProgramErrorConstructibleOnlyBehindALandingPad`,
 `WasmLispCompilerTest#aHandlerBindHandlerThatPrintsItsConditionCarriesOnlyTheReportsItCanReach`,
-java-spec `the-run-time-raises-the-language-s-exceptions`.
+`WasmLispCompilerIntegrationTest#aConditionCarryingRenderedTextReportsItOnce`, java-spec
+`the-run-time-raises-the-language-s-exceptions`.
 
 **What the three functions reach is reached from everywhere**, so they end in `%error` over a
 finished text and print through no route. Measured on hello-mvcfn-spring's Worker (585,560 B raw):

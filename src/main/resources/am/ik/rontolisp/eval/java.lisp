@@ -53,10 +53,8 @@
              (%string-concat (%string-concat class ": ") message)
              class)))
     ;; no handler of Lisp's runs where a program that is Java alone signals
-    #+rontolisp-java-alone
-    (%error text)
-    #-rontolisp-java-alone
-    (error "~A" text)))
+    #+rontolisp-java-alone (%error text)
+    #-rontolisp-java-alone (error "~A" text)))
 
 (defun rontolisp::%java-npe ()
   (rontolisp::%java-raise "java.lang.NullPointerException" nil))
