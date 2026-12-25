@@ -265,10 +265,13 @@ interface JavaEmitter {
 		LispVal regions();
 
 		/**
-		 * The names in words of the regions the program holds, as its library reads them:
-		 * the names it writes, or the names it reads ({@code JavaZoneNames}).
+		 * The names in words the program writes for the regions it holds, as its library
+		 * reads them ({@code JavaZoneNames}).
 		 */
-		LispVal zoneNames(boolean read);
+		LispVal zonesWritten();
+
+		/** The names in words it reads as them, those in full or the short ones. */
+		LispVal zonesRead(boolean full);
 
 		/**
 		 * Whether the program can hold a {@code TemporalAccessor} of a class outside

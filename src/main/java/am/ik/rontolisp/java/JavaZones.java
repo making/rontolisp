@@ -158,23 +158,15 @@ final class JavaZones {
 
 	/**
 	 * The table a program holding some regions reads: the areas its names are shortened
-	 * by, each ended by a comma, a space, then for each set of rules the names that have
-	 * it, each ended by {@code !}, the rules and a space. An area is the part of a name
-	 * up to its last slash, written in a name as one character.
+	 * by, each ended by a comma, a space, for each set of rules the names that have it,
+	 * each ended by {@code !}, and a space, then each set's rules and a space. An area is
+	 * the part of a name up to its last slash, written in a name as one character.
 	 * @param held the names the program holds, or {@code null} for all of them
 	 */
 	String table(@Nullable Collection<String> held) {
-		Set<String> names = held == null ? this.rules.keySet() : new TreeSet<>(held);
-		Map<String, List<String>> sets = new LinkedHashMap<>();
+		Map<String, List<String>> sets = sets(held);
 		Map<String, Integer> shared = new TreeMap<>();
-		for (String name : names) {
-			String text = this.rules.get(name);
-			if (text == null) {
-				throw new IllegalArgumentException(name + " is no region of the tz database");
-			}
-			sets.computeIfAbsent(text, first -> new ArrayList<>()).add(name);
-			shared.merge(area(name), 1, Integer::sum);
-		}
+		sets.values().forEach(sharing -> sharing.forEach(name -> shared.merge(area(name), 1, Integer::sum)));
 		// an area is worth naming when the names lose more than its own text adds
 		List<String> areas = new ArrayList<>(shared.keySet());
 		areas.removeIf(area -> area.isEmpty() || saved(shared, area) <= area.length() + 1);
@@ -187,14 +179,39 @@ final class JavaZones {
 			table.append(area).append(',');
 		}
 		table.append(' ');
-		for (Map.Entry<String, List<String>> set : sets.entrySet()) {
-			for (String name : set.getValue()) {
+		for (List<String> sharing : sets.values()) {
+			for (String name : sharing) {
 				int at = areas.indexOf(area(name));
 				table.append(at < 0 ? name : (char) (AREA + at) + name.substring(area(name).length())).append('!');
 			}
-			table.append(set.getKey()).append(' ');
+			table.append(' ');
+		}
+		for (String text : sets.keySet()) {
+			table.append(text).append(' ');
 		}
 		return table.toString();
+	}
+
+	/**
+	 * The names of a program's table in their order there, by which the tables of names
+	 * in words tell the regions ({@link JavaZoneNames}).
+	 * @param held the names the program holds, or {@code null} for all of them
+	 */
+	List<String> order(@Nullable Collection<String> held) {
+		return sets(held).values().stream().flatMap(List::stream).toList();
+	}
+
+	/** The names held by the rules they share, a set where its first name comes. */
+	private Map<String, List<String>> sets(@Nullable Collection<String> held) {
+		Map<String, List<String>> sets = new LinkedHashMap<>();
+		for (String name : held == null ? this.rules.keySet() : new TreeSet<>(held)) {
+			String text = this.rules.get(name);
+			if (text == null) {
+				throw new IllegalArgumentException(name + " is no region of the tz database");
+			}
+			sets.computeIfAbsent(text, first -> new ArrayList<>()).add(name);
+		}
+		return sets;
 	}
 
 	private static int saved(Map<String, Integer> shared, String area) {
