@@ -69,6 +69,7 @@ import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.macro.SlotProtocol;
 import am.ik.rontolisp.macro.SpecialVarCollector;
+import am.ik.rontolisp.macro.SplicedForms;
 import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.compiler.BuiltinCallArity;
 import am.ik.rontolisp.compiler.BuiltinFunctionWrappers;
@@ -8974,17 +8975,22 @@ public final class LispEvaluator {
 	 */
 	private static @Nullable List<LispVal> membersAroundInPackage(LispVal form) {
 		List<LispVal> whole = List.of(form);
-		List<LispVal> members = LispMacroExpander.flattenTopLevel(whole);
-		if (members == whole) {
+		SplicedForms spliced = new SplicedForms();
+		List<LispVal> members = LispMacroExpander.flattenTopLevel(whole, spliced);
+		if (members == whole || members.stream().noneMatch(LispEvaluator::isInPackageForm)) {
 			return null;
 		}
+		List<LispVal> declared = new ArrayList<>();
 		for (LispVal member : members) {
-			if (member instanceof LispCons cons && cons.car() instanceof LispSymbol head
-					&& LispMacroExpander.spellsClName(head.name(), LispNames.IN_PACKAGE)) {
-				return members;
-			}
+			declared.add(isInPackageForm(member) ? member
+					: LispMacroExpander.locallyDeclared(spliced.notinlineDeclarations(member), member));
 		}
-		return null;
+		return declared;
+	}
+
+	private static boolean isInPackageForm(LispVal form) {
+		return form instanceof LispCons cons && cons.car() instanceof LispSymbol head
+				&& LispMacroExpander.spellsClName(head.name(), LispNames.IN_PACKAGE);
 	}
 
 	/**
@@ -10279,16 +10285,32 @@ public final class LispEvaluator {
 			this.topLevelForm.set(cons);
 			return eval(cons, env);
 		}
+		Environment scope = cons.car() instanceof LispSymbol head && LispNames.LOCALLY.equals(head.name())
+				? topLevelScope(members, env) : env;
 		LispVal value = singleValue(LispNil.INSTANCE);
 		for (LispVal member : members) {
-			value = evalAtTopLevel(member, env);
+			value = evalAtTopLevel(member, scope);
 		}
 		return value;
 	}
 
 	/**
+	 * The scope the forms of a body at top level run in: the one around it, or one below
+	 * that for what the declarations at its head say of them.
+	 */
+	private Environment topLevelScope(List<LispVal> body, Environment env) {
+		Set<String> declared = SpecialDeclarations.atTopLevel(body);
+		if (declared.isEmpty()) {
+			return env;
+		}
+		Environment scope = new Environment(env);
+		markDeclaredSpecials(declared, scope);
+		return scope;
+	}
+
+	/**
 	 * The members of a form whose body stays at top level, its declarations no-ops among
-	 * them as on the compile paths, or null for any other form and a malformed one.
+	 * them, or null for any other form and a malformed one.
 	 */
 	private static @Nullable List<LispVal> topLevelMembers(LispCons cons) {
 		if (!(cons.car() instanceof LispSymbol head)) {
@@ -13286,6 +13308,10 @@ public final class LispEvaluator {
 				return builtinMacroExpansion(cons, LispMacroExpander::expandLdb);
 			case LispNames.DPB:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandDpb);
+			case LispNames.DEPOSIT_FIELD:
+				return builtinMacroExpansion(cons, LispMacroExpander::expandDepositField);
+			case LispNames.MASK_FIELD:
+				return builtinMacroExpansion(cons, LispMacroExpander::expandMaskField);
 			case LispNames.DESTRUCTURING_BIND:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandDestructuringBind);
 			case LispNames.LIST_STAR:
@@ -13505,7 +13531,7 @@ public final class LispEvaluator {
 				return evalMacrolet(cons, env, cons == this.topLevelForm.get());
 			case LispNames.SYMBOL_MACROLET:
 				return evalAtTopLevel(expandSymbolMacrolet(cons, env, LispMacroExpander::expandTopLevelSymbolMacrolet),
-						env);
+						topLevelScope(cons.toList().subList(2, cons.toList().size()), env));
 			case LispNames.JAVA_NEW_QUALIFIED:
 			case LispNames.JAVA_CALL_QUALIFIED:
 			case LispNames.JAVA_STATIC_QUALIFIED:
@@ -15185,6 +15211,15 @@ public final class LispEvaluator {
 	}
 
 	/**
+	 * Whether any compiler macro is defined, for a {@code notinline} declaration to keep
+	 * from expanding.
+	 * @return whether one is
+	 */
+	boolean hasCompilerMacros() {
+		return !this.compilerMacros.isEmpty();
+	}
+
+	/**
 	 * Applies the call form's compiler macro ONCE, memoized by call-site identity.
 	 * Returns {@code form} itself -- the caller's signal to stop -- when the macro
 	 * declines, when its body signals, or when none is defined.
@@ -15294,7 +15329,7 @@ public final class LispEvaluator {
 	}
 
 	/** Marks what a marked call expanded to like the call ({@link #markCalls}). */
-	private LispVal markedLike(LispCons call, LispVal expansion) {
+	LispVal markedLike(LispCons call, LispVal expansion) {
 		Set<String> names = this.compilerMacros.isEmpty() ? null : this.notinlineCalls.get(call);
 		if (names != null) {
 			markCalls(expansion, names);
@@ -15526,12 +15561,16 @@ public final class LispEvaluator {
 		}
 		try {
 			List<LispVal> body = parts.subList(2, parts.size());
-			// No lexical binding is around a top-level body for a declaration to hide.
-			Set<String> declared = topLevel ? Set.of() : declaredSpecials(body, false);
 			Environment bodyEnv = env;
-			if (!declared.isEmpty()) {
-				bodyEnv = new Environment(env);
-				markDeclaredSpecials(declared, bodyEnv);
+			if (topLevel) {
+				bodyEnv = topLevelScope(body, env);
+			}
+			else {
+				Set<String> declared = declaredSpecials(body, false);
+				if (!declared.isEmpty()) {
+					bodyEnv = new Environment(env);
+					markDeclaredSpecials(declared, bodyEnv);
+				}
 			}
 			LispVal result = LispNil.INSTANCE;
 			for (LispVal bodyForm : body) {
@@ -15620,15 +15659,18 @@ public final class LispEvaluator {
 					}
 					return evalMacroletForm(LispMacroExpander.expandEvalWhen(cons), env, false);
 				case LispNames.LOCALLY:
-					return topLevel ? evalMacroletMembers(cons.toList().subList(1, cons.toList().size()), env, true)
-							: evalMacroletForm(LispMacroExpander.expandLocally(cons), env, false);
+					if (topLevel) {
+						List<LispVal> members = cons.toList().subList(1, cons.toList().size());
+						return evalMacroletMembers(members, topLevelScope(members, env), true);
+					}
+					return evalMacroletForm(LispMacroExpander.expandLocally(cons), env, false);
 				case LispNames.MACROLET:
 					return evalMacrolet(cons, env, topLevel);
 				case LispNames.SYMBOL_MACROLET:
 					if (topLevel) {
 						return evalMacroletForm(
-								expandSymbolMacrolet(cons, env, LispMacroExpander::expandTopLevelSymbolMacrolet), env,
-								true);
+								expandSymbolMacrolet(cons, env, LispMacroExpander::expandTopLevelSymbolMacrolet),
+								topLevelScope(cons.toList().subList(2, cons.toList().size()), env), true);
 					}
 					break;
 				default:

@@ -5673,12 +5673,15 @@ public final class WasmLispCompiler implements LispCompiler {
 		// _div_zero's text, interned HERE for the same reason as operandTexts above.
 		StringTable.StringEntry divZeroMessage = divZeroLanding
 				? stringTable.addBodyString("\"" + ClosRegistry.DIVISION_BY_ZERO_MESSAGE + "\"") : null;
+		java.util.Set<String> byteOperators = ehMode ? LispMacroExpander.computedByteOperators(program)
+				: java.util.Set.of();
 		// The head of what a left ash _big_ash cannot build signals, the count printed
-		// after it: EH mode, and ash reachable (spelled, or resolvable at run time). The
-		// runtime's own _big_ash calls (rational, isqrt, the float conversions) shift by
-		// bounded counts, so elsewhere the guard keeps its trap and the module its bytes.
-		StringTable.StringEntry ashTooLargePrefix = ehMode
-				&& (resolvesAnyName || programUsesSymbol(spelledDivisions, LispNames.ASH))
+		// after it: EH mode, and ash reachable (spelled, or resolvable at run time, or in
+		// a byte operation). The runtime's own _big_ash calls (rational, isqrt, the float
+		// conversions) shift by bounded counts, so elsewhere the guard keeps its trap and
+		// the module its bytes.
+		StringTable.StringEntry ashTooLargePrefix = ehMode && (resolvesAnyName
+				|| programUsesSymbol(spelledDivisions, LispNames.ASH) || byteOperators.contains(LispNames.ASH))
 						? stringTable.addBodyString("\"" + ClosRegistry.ASH_COUNT_TOO_LARGE_MESSAGE_PREFIX + "\"")
 						: null;
 		// subseq's bounds-error text (_subseq, _subseq_str, %subseq-end), interned HERE
@@ -5694,8 +5697,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		StringTable.StringEntry subseqBoundsForLength = ehMode
 				? stringTable.addBodyString(WasmSubseqCompiler.STRING_LENGTH) : null;
 		final List<LispVal> spelledProgram = program;
-		WasmOperandTypes.Operators operandOperators = ehMode ? WasmOperandTypes.Operators.place(stringTable,
-				name -> programUsesSymbol(spelledProgram, name), resolvesAnyName, streamCheckOperators, argumentChecked)
+		WasmOperandTypes.Operators operandOperators = ehMode
+				? WasmOperandTypes.Operators.place(stringTable, name -> programUsesSymbol(spelledProgram, name),
+						resolvesAnyName, byteOperators, streamCheckOperators, argumentChecked)
 				: WasmOperandTypes.Operators.NONE;
 		// The symbols of the type a rank mismatch in _arr_check_rank is not of, interned
 		// HERE for the same reason as operandTexts above: where the table names an
@@ -8142,6 +8146,11 @@ public final class WasmLispCompiler implements LispCompiler {
 		// T; intern it before the runtime intern blob below is snapshotted so a runtime
 		// (intern "T") resolves to the same offset literals use (uppercase-canonical).
 		int symbolTOffset = stringTable.addBodyString("T").offset();
+		// The type a negative index of logbitp is not of (_big_logbitp), where the
+		// operator table names logbitp: here, behind every body's strings, so the
+		// addresses those took stay.
+		StringTable.StringEntry logbitpIndexType = operandOperators.ids().containsKey(LispNames.LOGBITP)
+				? stringTable.addBodyString(LispNames.UNSIGNED_BYTE) : null;
 		// Build the reader runtime (read/load). Symbols parsed at runtime are interned
 		// against a compile-time table of (offset,length) so they match the offsets the
 		// eval runtime compares against. The intern built-in reuses _intern for the same
@@ -10636,7 +10645,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				code.addFunction(WasmBigIntRuntimeBuilder.buildBigAshBody(ashTooLargePrefix, operandOpGlobalIndex,
 						this.usesIdentityHashTables, this.unreadReports));
 				code.addFunction(WasmBigIntRuntimeBuilder.buildBigIntlenBody());
-				code.addFunction(WasmBigIntRuntimeBuilder.buildBigLogbitpBody());
+				code.addFunction(WasmBigIntRuntimeBuilder.buildBigLogbitpBody(logbitpIndexType));
 				code.addFunction(WasmBigIntRuntimeBuilder.buildBigGcdBody());
 				code.addFunction(WasmBigIntRuntimeBuilder.buildBigGrowBody());
 				code.addFunction(WasmBigIntRuntimeBuilder.buildBigToF64Body());
