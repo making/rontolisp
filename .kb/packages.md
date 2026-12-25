@@ -746,9 +746,9 @@ drivers; the continuation line is blanked to the same width. Pinned by
     operand needs no check (`checksSymbols`); outside EH mode none is made, as by `%check-symbol`. SBCL looks
     the package up before the elements of a list, answers a `package-error` of package `NIL` for one that is no
     symbol, and takes no string.
-  - A computed `export`, P1 raw / `gzip -9`, 2026-12-25: without a handler the same bytes, behind one that
-    prints the condition 16,516 / 7,003 (3,465 / 1,783 where nothing could signal: the first condition it can
-    print brings the printer), one of a computed package +165 B raw.
+  - A program of one computed `export`, P1 raw / `gzip -9`, 2026-12-25: without a handler the same bytes,
+    behind one that prints the condition 3,388 / 1,810 -> 16,516 / 7,003 (the first condition it can print
+    brings the printer), into a computed package 19,179 / 9,328 -> 19,326 / 9,375.
   - A program that can mutate packages always checks, in the helpers below. Any other leaves the check
     out where the package is not named, is `*package*`, or is a literal of its table (`packagesToLookUp`).
     The prelude's selection asks the same before a table exists, over `cl` and `cl-user` alone
