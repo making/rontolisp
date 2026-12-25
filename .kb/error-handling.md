@@ -848,7 +848,8 @@ the lite expansion, as does an `assert` with no places.
   `(block ... (return-from ...))` so multiple values survive; `settleTail` in restart mode keeps
   the `ccase` form and settles its clause bodies (`settleCase`), and `settleMvTail` /
   `settleFunctionBody` / `injectMvSpillGlobal` carry `restartMode` -- otherwise the
-  multiple-value pass expanded the lite form and lost the restart.
+  multiple-value pass expanded the lite form and lost the restart. A consumer
+  (`lowerMvProducer`) does not know the mode and keeps the form always (ANSI `ccase.31`).
 - `check-type`: the existing `simple-type-error` error call sits inside the restart-case
   primary; the place is re-read each attempt.
 - `assert`: the stored value is written to EVERY place; no `continue` restart (SBCL prompts

@@ -20751,6 +20751,11 @@ cases:
       ;; a matching clause's multiple values leave the loop
       (print (multiple-value-list (let ((x 1)) (ccase x (1 (values :a :b))))))
       (print (multiple-value-list (let ((x "s")) (ctypecase x (string (values :c :d))))))
+      ;; a consumer of a form that may answer several values keeps the restart
+      (print (multiple-value-list
+               (handler-bind ((type-error (lambda (c) (declare (ignore c)) (store-value 1))))
+                 (let ((x 0))
+                   (if (eql x 0) (ccase x (1 (values :e x))) (apply #'values (list x)))))))
       ;; a non-place keyform and a place-less assert keep the lite expansion
       (print (handler-case (ccase "x" (7 :seven)) (error (c) (princ-to-string c))))
       (print (handler-case (assert nil) (error (c) (princ-to-string c))))
@@ -20767,6 +20772,7 @@ cases:
       "ETYPECASE: no clause matches SYM"
       (:A :B)
       (:C :D)
+      (:E 1)
       "ECASE: no clause matches \"x\""
       "The assertion NIL failed."
       (NIL NIL)

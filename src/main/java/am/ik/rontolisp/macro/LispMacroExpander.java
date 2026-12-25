@@ -54907,7 +54907,9 @@ public final class LispMacroExpander {
 		// a quote, a call of a single-valued built-in, a let/if/progn whose every tail
 		// is one -- needs no spill round-trip: the extra variables read nil, and the
 		// original form is kept, clears and all being pointless where nothing reads.
-		SettledTail settled = settleTail(producer, TailMode.PUBLISH_AND_CLEAR, false);
+		// Whether the program uses restarts is not known here: the restart mode keeps a
+		// ccase as it stands, for the backend to expand in the program's own.
+		SettledTail settled = settleTail(producer, TailMode.PUBLISH_AND_CLEAR, true);
 		if (settled.single()) {
 			LispSymbol tmp = new LispSymbol(prefix + "_0");
 			bindings.add(new MvBinding(tmp, producer));
