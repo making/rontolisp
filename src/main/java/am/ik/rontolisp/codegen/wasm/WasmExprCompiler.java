@@ -1521,11 +1521,13 @@ final class WasmExprCompiler {
 			// arguments, check the packages they name and yield t. The use-list pair
 			// goes together -- a literal top-level use-package is consumed at compile
 			// time and has no runtime form here, so its inverse must not have one
-			// either.
+			// either. Outside EH mode no symbol is checked, as by %check-symbol.
 			case LispNames.EXPORT, LispNames.UNEXPORT, LispNames.IMPORT, LispNames.USE_PACKAGE,
 					LispNames.UNUSE_PACKAGE ->
 				compileExpansion(LispMacroExpander.expandRuntimeExport(cons, ctx.packageTable, ctx.usesRuntimePackages,
-						ctx.functions::containsKey), ctx, tail);
+						name -> ctx.functions.containsKey(name) && (WasmEmitHelper.checksConsFields(ctx)
+								|| !LispNames.REQUIRE_SYMBOLS_INTERNAL.equals(name))),
+						ctx, tail);
 			// The package-registry queries: answered from the use table baked in at
 			// compile time (the compiled runtimes have no registry), plus the
 			// runtime table when the program can create packages.

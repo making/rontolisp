@@ -1524,7 +1524,7 @@ public final class PackageResolver {
 	 * is what it spells. A keyword, an uninterned symbol or a string is not a symbol of
 	 * any package; it names the target's own symbol, the permissive reading the
 	 * name-based export always had. Null when the argument is not literal (a runtime call
-	 * only the interpreter can serve).
+	 * only the interpreter can serve) or no list of symbols (the function signals).
 	 */
 	private @Nullable List<String> literalSymbolSpellings(LispVal arg, String targetPackage) {
 		LispVal datum = arg;
@@ -1533,6 +1533,9 @@ public final class PackageResolver {
 			datum = rest.car();
 		}
 		else if (!(arg instanceof LispString)) {
+			return null;
+		}
+		if (datum instanceof LispCons list && !list.isProperList()) {
 			return null;
 		}
 		// NIL here is the empty list of symbols; only as an element is it the symbol.
@@ -1983,7 +1986,7 @@ public final class PackageResolver {
 	/**
 	 * A literal package-designator LIST: a single designator, or a quoted list of them
 	 * ({@code (use-package '(:a :b))} -- {@code use-package} takes a designator or a list
-	 * of designators). Null when any element is not literal.
+	 * of designators). Null when any element is not literal, or the list is dotted.
 	 */
 	private static @Nullable List<String> literalDesignatorList(LispVal arg) {
 		LispVal datum = LispNil.INSTANCE;
@@ -1994,6 +1997,9 @@ public final class PackageResolver {
 			datum = rest.car();
 		}
 		if (datum instanceof LispCons list) {
+			if (!list.isProperList()) {
+				return null;
+			}
 			List<String> names = new ArrayList<>();
 			for (LispVal element : list.toList()) {
 				// The elements of a QUOTED list are data: a bare symbol names a package
@@ -3288,7 +3294,8 @@ public final class PackageResolver {
 			// package -- or the symbol -- "A"; the defpackage tests spell every clause
 			// that way at least once.
 			case LispChar ch -> ch.display();
-			default -> throw new LispPackageException(context + " expects " + kind + ", got " + designator.print());
+			default -> throw new LispPackageException(context + " expects " + kind + ", got " + designator.print(),
+					designator);
 		};
 	}
 

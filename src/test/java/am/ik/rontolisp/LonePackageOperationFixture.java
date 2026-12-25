@@ -13,8 +13,9 @@ import java.util.Map;
  * behind them reach helpers -- the {@code %baked-packages%} table, the {@code string<}
  * the runtime {@code list-all-packages} lowering sorts with -- that used to arrive only
  * with some OTHER package operation, so each program is compiled on its own. A designator
- * naming no package signals the same {@code package-error} everywhere. Shared by the
- * backend suites, so every backend is held to one expected text; the {@code ci-spec.yaml}
+ * naming no package signals the same {@code package-error} everywhere, and an operand of
+ * the wrong type or a dotted list the same {@code type-error}. Shared by the backend
+ * suites, so every backend is held to one expected text; the {@code ci-spec.yaml}
  * standalone {@code lone-*} cases pin the same programs on the native binary.
  */
 public final class LonePackageOperationFixture {
@@ -33,21 +34,35 @@ public final class LonePackageOperationFixture {
 			(print (list (shadow 'ci-lone-foo) (shadow 'ci-lone-foo :keyword)))
 			(print (handler-case (shadow 'ci-lone-foo "CI-LONE-NOPE")
 			         (package-error (c) (list (package-error-package c) (princ-to-string c)))))
+			(dolist (names '(42 ("A" 42) ("A" . "B")))
+			  (print (handler-case (shadow names) (type-error (c) (type-error-datum c)))))
 			""", """
 			(T T)
-			("CI-LONE-NOPE" "SHADOW: no such package: CI-LONE-NOPE")""", """
+			("CI-LONE-NOPE" "SHADOW: no such package: CI-LONE-NOPE")
+			42
+			42
+			"B\"""", """
 			(print (list (shadowing-import 'ci-lone-foo) (shadowing-import 'ci-lone-foo :keyword)))
 			(print (handler-case (shadowing-import 'ci-lone-foo "CI-LONE-NOPE")
 			         (package-error (c) (list (package-error-package c) (princ-to-string c)))))
+			(dolist (symbols '(42 (ci-lone-foo . "B")))
+			  (print (handler-case (shadowing-import symbols) (type-error (c) (type-error-datum c)))))
 			""", """
 			(T T)
-			("CI-LONE-NOPE" "SHADOWING-IMPORT: no such package: CI-LONE-NOPE")""", """
+			("CI-LONE-NOPE" "SHADOWING-IMPORT: no such package: CI-LONE-NOPE")
+			42
+			"B\"""", """
 			(print (list (unintern 'car) (unintern :ci-lone-foo :keyword) (unintern 'car :keyword)))
 			(print (handler-case (unintern 'car "CI-LONE-NOPE")
 			         (package-error (c) (list (package-error-package c) (princ-to-string c)))))
+			(dolist (symbol '(42 "CAR" (car)))
+			  (print (handler-case (unintern symbol "CI-LONE-NOPE") (type-error (c) (type-error-datum c)))))
 			""", """
 			(NIL T NIL)
-			("CI-LONE-NOPE" "UNINTERN: no such package: CI-LONE-NOPE")""", """
+			("CI-LONE-NOPE" "UNINTERN: no such package: CI-LONE-NOPE")
+			42
+			"CAR"
+			(CAR)""", """
 			(defvar *nope* "ci-lone-nope")
 			(defvar *key* :keyword)
 			(defmacro ci-perr (form)
@@ -71,7 +86,17 @@ public final class LonePackageOperationFixture {
 			(ci-perr (funcall #'import 'ci-lone-a nil))
 			(ci-perr (eval '(use-package "CI-LONE-NOPE")))
 			(ci-perr (use-package :cl *key*))
-			(print (handler-case (use-package 42) (type-error (c) (type-error-datum c))))
+			(defmacro ci-terr (form)
+			  `(print (handler-case ,form
+			            (type-error (c) (list (type-error-datum c) (type-error-expected-type c))))))
+			(ci-terr (export 42 *nope*))
+			(ci-terr (unexport '(ci-lone-a . ci-lone-b)))
+			(ci-terr (import (cons 'ci-lone-a 42) *key*))
+			(ci-terr (funcall #'import 42))
+			(ci-terr (use-package 42))
+			(ci-terr (use-package '(:cl . :keyword) *key*))
+			(ci-terr (unuse-package '(:cl . :keyword)))
+			(ci-terr (eval '(in-package 42)))
 			(print (list (export 'ci-lone-a :cl-user) (use-package '(:cl) *package*) (use-package :cl-user *package*)
 			             (export :ci-lone-b *key*) (import 'ci-lone-c *key*) (unuse-package :cl *key*)))
 			""", """
@@ -93,7 +118,14 @@ public final class LonePackageOperationFixture {
 			(NIL "IMPORT: no such package: NIL")
 			("CI-LONE-NOPE" "USE-PACKAGE: no such package: CI-LONE-NOPE")
 			(:KEYWORD "USE-PACKAGE: KEYWORD cannot use a package")
-			42
+			(42 SYMBOL)
+			(CI-LONE-B LIST)
+			(42 LIST)
+			(42 SYMBOL)
+			(42 (OR STRING SYMBOL CHARACTER))
+			(:KEYWORD LIST)
+			(:KEYWORD LIST)
+			(42 (OR STRING SYMBOL CHARACTER))
 			(T T T T T T)""",
 			"""
 					(defun perr (thunk) (handler-case (funcall thunk) (package-error () :perr)))
@@ -155,6 +187,12 @@ public final class LonePackageOperationFixture {
 					(export 'ci-chk-l1 "CI-CHK-U")
 					(use-package "CI-CHK-U")
 					(unuse-package "CI-CHK-U")
+					(print (mapcar (lambda (operator)
+					                 (mapcar (lambda (operand)
+					                           (handler-case (funcall operator operand "CI-CHK-U") (type-error (c) (type-error-datum c))))
+					                         '(42 (:cl . "B"))))
+					               (list #'export #'unexport #'import #'shadow #'shadowing-import #'use-package #'unuse-package #'unintern)))
+					(print (handler-case (eval '(defpackage 42)) (type-error (c) (type-error-datum c))))
 					(print (mapcar (lambda (n) (multiple-value-list (find-symbol n "CI-CHK-U")))
 					               '("CI-CHK-L1" "CI-CHK-L2" "CI-CHK-L3" "CAR")))
 					""",
@@ -185,6 +223,8 @@ public final class LonePackageOperationFixture {
 					(T T T T T T T T)
 					T
 					(:PERR :PERR)
+					((42 "B") (42 "B") (42 "B") (42 "B") (42 "B") (42 "B") (42 "B") (42 (:CL . "B")))
+					42
 					((CI-CHK-L1 :EXTERNAL) (CI-CHK-L2 :INTERNAL) (CI-CHK-L3 :INTERNAL) (CAR :INHERITED))""",
 			"""
 					(defvar *bad* nil)
