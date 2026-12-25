@@ -67,7 +67,8 @@ DOMINATED on both axes (larger than declining both, slower than keeping both).
 
 ## Before the wasm shaker: the type-test fold and the forwarder redirect
 `am.ik.wasm.WasmConstantGlobals.initialize` ("An object an initializer makes"),
-`WasmRefTypeFolder.fold`, `WasmCallForwarding.redirect`, `WasmWriteOnlyGlobals.rewrite`
+`WasmRefTypeFolder.fold`, `WasmCallForwarding.redirect`, `WasmColdLiterals.build`
+(`.kb/wasm-gc-strings.md`, "A literal is one object"), `WasmWriteOnlyGlobals.rewrite`
 and `WasmPeephole.rewrite` run in that order in `WasmLispCompiler.shakeCore` ahead of
 `WasmTreeShaker.shake` at every level but `off` (`.kb/wasm-ref-type-fold.md`: the licence, the
 lattice, the numbers). All rewrite bodies in place and renumber nothing, so the claims below still
@@ -261,7 +262,7 @@ segment as one active segment per surviving run, **each at the address it alread
   it while any body cites it, and `StringTable.addFunName` claims only a name no OTHER blob pinned
   (`WasmTreeShakerTest.aRangeProbedElsewhereStaysWhileItsOwnBytesAreStillCited`: `type-of`'s
   `VECTOR` printed as NULs).
-- **The printer prologue is not exempt**: `StringTable`'s constructor interns 28 fixed entries plus
+- **The printer prologue is not exempt**: `StringTable`'s constructor interns fixed entries plus
   `T`, each read by a RUNTIME body baking the offset as its own `i32.const`, so they go through
   `addBodyString` and stand or fall with those bodies.
 - Pins: `dropsStringsOnlyDeadBodiesInterned`,
@@ -581,8 +582,17 @@ so a hole is the one-byte label 0, arms of most keys next (one-byte labels), eac
 `return` in tail position outside a catch region (1 B against `br` 2-3), the last arm falling
 through (the miss outermost, holes the label `n`, two bytes past 127 arms, and every arm
 branching out: the Spring Boot Worker 9,077 B larger).
-Only a subject in a plain eqref local: a cell, capture, global, special or unboxed local reads
-otherwise, and a raw integer's chain compares raw (the short count would be wrong). The levels
+Only a subject in a plain eqref local, or in an unboxed local of no shadow whose range is within
+32 bits (`rawLocal`, 2026-12-25): the slot less the smallest key, wrapped to 32 bits, is the
+index with no test in front -- an integer of 32 bits less a fixnum is its low 32 bits and no
+other's, so what is no key lands on no key's label. Its chain, where the table is not the fewer
+bytes, compares the slot with each key ([eq-numbers.md](eq-numbers.md)), and is weighed so
+(`rawChainBytes`). A cell, capture, global, special or any other unboxed local reads otherwise.
+A Java `switch` over an `int` its method keeps raw: ASM's `ClassReader.readCode` 21,628 ->
+15,868 B by the comparisons and -> 12,970 by the table; spring-di -3,509 B / -1,297 gzip by the
+table. **Which variable is raw is still counted with a key test as a boxed read**
+(`DeclaredIntegerTypes.readMostlyRaw`, the JVM's rule too): a selector tested more often than it
+is computed with stays a reference and takes the table above. The levels
 below a weighed head are recorded by identity (`Ctx.keyChainsWeighed`), so a rejected chain is
 not walked again a level (quadratic in the chain). The interpreter, JVM and `--no-gc` are
 untouched: the semantics are the chain's. Measured 2026-12-18 (raw / gzip -9, against
@@ -1553,6 +1563,36 @@ gzip -9): hello-mvcfn-spring's Worker at the default level 7,636,640 / 1,908,805
 459,953 / 147,729, each 53 to 520 B smaller at the size level, hello-java the same; `size-report`'s
 18 program rows the same bytes, of its 19 Worker rows 13 smaller (69 to 776 B), 5 the same and
 hello-ningle 18 B larger ([wasm-ref-type-fold.md](wasm-ref-type-fold.md), "The analysis").
+
+### The integer paths at the default level (2026-12-25)
+What the paths above left of spring-di's default module (2,588,643 B / gzip -9 920,873 at
+`912cbb391`) was counted by function (`tools/byfunc.py` of the todo's artefacts): of 1,140
+dual-local reads and 1,473 reads that bail, 589 and 616 stood in Java methods, whose types the
+front end knows. Each step against the tree without it (raw / gzip -9):
+
+| step | spring-di default | where |
+| --- | --- | --- |
+| the enhanced `for`'s array, length and counter declared | -100,029 / -21,181 | [java-frontend.md](java-frontend.md), "Numbers" |
+| a `length` an i31: no boxed arm, nothing to bail on | -26,511 / -2,722 | [wasm-int-fusion.md](wasm-int-fusion.md), "Declared leaves" |
+| a read that bails calls for its boxed arm | -18,721 / -1,479 | [wasm-int-fusion.md](wasm-int-fusion.md), `WasmBoxedReads` |
+| an unboxed local against a literal compares its slot | -6,886 / -377 | [eq-numbers.md](eq-numbers.md) |
+| a table over an unboxed subject | -3,509 / -1,297 | "A chain over integer keys, a table" |
+| a loop counted to a `length` has one body | -2,855 / -645 | [wasm-counted-loops.md](wasm-counted-loops.md) |
+| `=` of a `length` and a literal compares the references | -2,432 / -218 | [eq-numbers.md](eq-numbers.md) |
+
+Together 2,427,700 / 892,685 (-6.2 % / -3.1 %); `--optimize=size` 1,181,725 / 641,690 ->
+1,181,096 / 641,434; the component 2,598,651 / 925,583 -> 2,437,464 / 896,322 and at size
+1,190,713 / 647,796 -> 1,190,088 / 647,461; hello-mvcfn-spring's Worker at the default level
+7,167,728 / 1,915,707 -> 7,129,247 / 1,907,437 before the last row's step. 14 modules of the
+Java examples 2.3 to 4.8 % smaller, 2 the same bytes. **Not made**: the case number of a
+`switch` whose cases run on (`JavaLowering.runOn`'s temporary) declared `(integer 0 n)` -- 11 B
+of spring-di. **Left, by the census of the module behind these**: 3,697 trusted reads of two blocks (19 B, all but 116 in
+Java methods), 979 reads that bail (22 B, 597 of them in the Java run time's Lisp), 1,681
+boxes of a local as it stands (22 B) and 1,755 of a value just computed (24 B). No shorter
+encoding of a read's or a box's inline arm is known -- the blocks, the branch on the cast, the
+two instructions of an i31 and the call are what they are --; what removes them is fewer
+crossings (an `int` handed to and answered by a function unboxed, a field kept unboxed) and the
+Lisp run time's counters declared.
 
 ### A boxed constant once (every level)
 `am.ik.wasm.WasmI31Constants.hoist`, in `WasmLispCompiler.shakeCore` over the shaken module

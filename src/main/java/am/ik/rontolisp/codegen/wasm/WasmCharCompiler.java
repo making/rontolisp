@@ -264,7 +264,9 @@ final class WasmCharCompiler {
 	 * Compiles {@code (%check-stream x 'op designator-p)}: a call to the module's shared
 	 * {@code %check-stream-runtime} with the operator's row, as
 	 * {@link #compileCheckSequence} does -- and, where a stream can be a value, what the
-	 * operator needs of it -- and the value alone in a module without it.
+	 * operator needs of it -- and the value alone in a module without it. Where the
+	 * checks resolve the designator, the stream nil stands for takes the place of
+	 * {@code designator-p}, and a {@code format} destination has a helper of its own.
 	 */
 	static void compileCheckStream(LispCons cons, WasmLispCompiler.Ctx ctx) {
 		List<LispVal> parts = cons.toList();
@@ -273,11 +275,18 @@ final class WasmCharCompiler {
 			return;
 		}
 		String operator = LispMacroExpander.checkListOperator(cons);
+		if (ctx.resolvesStreamDesignators && StreamOperandChecks.isFormatDestination(operator, parts.get(3))) {
+			WasmExprCompiler.compileExpr(new LispCons(new LispSymbol(LispNames.CHECK_FORMAT_DESTINATION_RUNTIME),
+					new LispCons(parts.get(1), LispNil.INSTANCE)), ctx);
+			return;
+		}
+		LispVal designated = ctx.resolvesStreamDesignators
+				? StreamOperandChecks.designated(operator, parts.get(3), ctx.globalIndices::containsKey) : parts.get(3);
 		int id = WasmOperandTypes.streamOperatorId(ctx, operator);
 		LispVal rest = ctx.usesStreamValues
 				? new LispCons(StreamOperandChecks.neededAbilities(operator), LispNil.INSTANCE) : LispNil.INSTANCE;
 		LispVal call = new LispCons(new LispSymbol(LispNames.CHECK_STREAM_RUNTIME),
-				new LispCons(parts.get(1), new LispCons(new LispInteger(id), new LispCons(parts.get(3), rest))));
+				new LispCons(parts.get(1), new LispCons(new LispInteger(id), new LispCons(designated, rest))));
 		WasmExprCompiler.compileExpr(call, ctx);
 	}
 

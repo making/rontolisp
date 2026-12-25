@@ -427,8 +427,8 @@ public final class PureBuiltinFolder {
 		List<LispVal> parts = cons.toList();
 		switch (op.name()) {
 			// -- data, walked into never -------------------------------------------
-			case LispNames.QUOTE, LispNames.UNSPELLED_QUOTE, LispNames.DECLARE, LispNames.DECLAIM, LispNames.PROCLAIM,
-					LispNames.DEFPACKAGE, LispNames.IN_PACKAGE:
+			case LispNames.QUOTE, LispNames.UNSPELLED_QUOTE, LispNames.DECLARE, LispNames.DECLAIM, LispNames.DEFPACKAGE,
+					LispNames.IN_PACKAGE:
 				return form;
 			// A macro definition is a template the expander instantiates and a setf
 			// expander is one too (the ShadowedBuiltins rule); a defstruct/defclass slot
@@ -986,7 +986,7 @@ public final class PureBuiltinFolder {
 			// Only the STRING result family: a list or vector result is an object with
 			// identity (.kb/concatenate-result-families.md).
 			if (args.size() < 2 || !(args.get(0) instanceof LispSymbol type)
-					|| !LispNames.STRING.equals(type.memberName())) {
+					|| !LispNames.STRING.equals(type.standardTypeName())) {
 				return null;
 			}
 			StringBuilder sb = new StringBuilder();

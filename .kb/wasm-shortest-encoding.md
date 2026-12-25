@@ -11,8 +11,10 @@ over the 321-case `ci-spec.yaml` corpus in both WASI modes at `NONE` and `DEFAUL
    only way emitters write a reference type: the heap-type code IS the value type (`6D` =
    `eqref`), so `(ref null eq)` is 1 byte, not `63 6D`. Non-nullable `(ref eq)` keeps its `64`
    constructor byte and a concrete type index keeps its byte in either nullability. Abstract codes
-   are the contiguous range `0x69-0x74`; `writeRefType` range-tests the endpoints, so
-   `am.ik.wasm.Type` must keep the set complete.
+   are the contiguous range `0x69-0x74`; `writeRefType` and `writeHeapType` range-test the
+   endpoints, so `am.ik.wasm.Type` must keep the set complete, and a type index of 105-116 comes
+   out as an abstract type. The fixed types end at 89; `--simd` adds 4 and the async mode 4 or 5,
+   so an async `--component --simd` module has its instance type at 98 or 99.
 2. **Every index, count and length is a `u32`**, not s32 — pick by the FIELD, not the value's sign
    (an index in [64,127] costs 2 bytes as s32). Genuinely signed fields, exactly:
    `i32.const`/`i64.const` immediates; the s33 of a heap type or blocktype

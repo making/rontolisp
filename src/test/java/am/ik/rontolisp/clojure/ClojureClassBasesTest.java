@@ -42,6 +42,22 @@ class ClojureClassBasesTest {
 				assertThat(ClojureClassBases.basesOf(name)).as(name).isEqualTo(reflected(name));
 			}
 		}
+		for (Map<String, List<String>> lines : List.of(ClojureClassBases.LANG, ClojureClassBases.OTHERS)) {
+			for (Map.Entry<String, List<String>> line : lines.entrySet()) {
+				if (!line.getKey().startsWith("clojure.")) {
+					assertThat(line.getValue()).as(line.getKey()).isEqualTo(reflected(line.getKey()));
+				}
+			}
+		}
+		// a class any program's value has resolves with all it reaches
+		List<String> own = new ArrayList<>(ClojureClassBases.NUMBERS);
+		ClojureClassBases.valueClasses().values().forEach(own::addAll);
+		for (String name : own) {
+			assertThat(ClojureClassBases.superBasesOf(name)).as(name).isNotNull();
+			for (String each : ClojureClassBases.supersOf(name)) {
+				assertThat(ClojureClassBases.superBasesOf(each)).as(name + " over " + each).isNotNull();
+			}
+		}
 	}
 
 	@Test
@@ -63,6 +79,10 @@ class ClojureClassBasesTest {
 		// beyond the tables, a throwable reflects; any other class is no class keyword
 		assertThat(ClojureClassBases.basesOf("java.io.FileNotFoundException")).containsExactly("java.io.IOException");
 		assertThat(ClojureClassBases.basesOf("java.util.ArrayList")).isNull();
+		// the part of the graph some classes make: each reached past the others, once
+		assertThat(ClojureClassBases.nearest(ClojureValueClasses.kindBases("vector"),
+				Set.of("java.util.List", "java.util.Collection", "clojure.lang.IFn", "java.util.Map")))
+			.containsExactly("clojure.lang.IFn", "java.util.List");
 	}
 
 	/**
@@ -71,6 +91,8 @@ class ClojureClassBasesTest {
 	 * what reflection says on this host, a {@code clojure.lang} class's what its stub row
 	 * ({@code %clojure-lang-classes}) says, every stub row has a line, and every base a
 	 * line names has a line of its own, so a walk never meets a class it cannot answer.
+	 * The lowering's lines are the same ones, and the classes it reads as a kind are the
+	 * library's ({@code %clojure-class-kinds}).
 	 */
 	@Test
 	void theDesignatorTableIsReflectionsAndTheStubRowsClosedUnderTheirBases() throws Exception {
@@ -81,6 +103,7 @@ class ClojureClassBasesTest {
 		}
 		Map<String, List<String>> table = new HashMap<>();
 		Map<String, List<String>> stubs = new HashMap<>();
+		List<String> kinds = new ArrayList<>();
 		for (LispVal form : LispReader.readAllFromString(library)) {
 			if (!(form instanceof LispCons def && def.cdr() instanceof LispCons rest
 					&& rest.car() instanceof LispSymbol name && rest.cdr() instanceof LispCons init)) {
@@ -96,6 +119,11 @@ class ClojureClassBasesTest {
 						}
 						table.put(words.get(0), bases);
 					}
+				}
+			}
+			else if (name.name().endsWith("%CLOJURE-CLASS-KINDS")) {
+				for (LispVal row : ((LispCons) ((LispCons) ((LispCons) init.car()).cdr()).car()).toList()) {
+					kinds.add(((LispString) ((LispCons) row).car()).value());
 				}
 			}
 			else if (name.name().endsWith("%CLOJURE-LANG-CLASSES")) {
@@ -116,7 +144,11 @@ class ClojureClassBasesTest {
 			}
 		}
 		assertThat(stubs).containsKey("clojure.lang.PersistentVector");
-		assertThat(table).containsAllEntriesOf(stubs).containsKeys("java.lang.Long", "java.util.List");
+		assertThat(table).containsAllEntriesOf(stubs)
+			.containsKeys("java.lang.Long", "java.util.List")
+			.containsAllEntriesOf(ClojureClassBases.LANG);
+		assertThat(table.keySet().stream().filter(ClojureValueClasses::isKindClass)).isNotEmpty().isSubsetOf(kinds);
+		assertThat(kinds).allMatch(ClojureValueClasses::isKindClass);
 		for (Map.Entry<String, List<String>> line : table.entrySet()) {
 			if (!line.getKey().startsWith("clojure.")) {
 				assertThat(line.getValue()).as(line.getKey()).isEqualTo(reflected(line.getKey()));

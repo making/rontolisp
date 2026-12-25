@@ -1,9 +1,13 @@
 package am.ik.rontolisp.clojure;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 import org.jspecify.annotations.Nullable;
@@ -139,6 +143,167 @@ final class ClojureClassBases {
 			"java.lang.constant.ConstantDesc", "clojure.lang.IHashEq");
 
 	/**
+	 * The bases of the {@code clojure.lang} classes the other tables leave out and of the
+	 * JDK classes the kinds' and their supers name, one class a line: its name, its
+	 * superclass ({@code -} for an interface), then its interfaces in
+	 * {@code getInterfaces} order. The lines are {@code clojure.lisp}'s of the same
+	 * classes ({@code %clojure-class-bases-text}, what {@code bases} of a designator
+	 * reads).
+	 */
+	static final Map<String, List<String>> LANG = lines(
+			"""
+					clojure.asm.Opcodes -
+					clojure.lang.AFn java.lang.Object clojure.lang.IFn
+					clojure.lang.AFunction clojure.lang.AFn clojure.lang.IObj java.util.Comparator clojure.lang.Fn java.io.Serializable
+					clojure.lang.AMapEntry clojure.lang.APersistentVector clojure.lang.IMapEntry
+					clojure.lang.APersistentMap clojure.lang.AFn clojure.lang.IPersistentMap java.util.Map java.lang.Iterable java.io.Serializable clojure.lang.MapEquivalence clojure.lang.IHashEq
+					clojure.lang.APersistentSet clojure.lang.AFn clojure.lang.IPersistentSet java.util.Collection java.util.Set java.io.Serializable clojure.lang.IHashEq
+					clojure.lang.APersistentVector clojure.lang.AFn clojure.lang.IPersistentVector java.lang.Iterable java.util.List java.util.RandomAccess java.lang.Comparable java.io.Serializable clojure.lang.IHashEq
+					clojure.lang.ARef clojure.lang.AReference clojure.lang.IRef
+					clojure.lang.AReference java.lang.Object clojure.lang.IReference
+					clojure.lang.ASeq clojure.lang.Obj clojure.lang.ISeq clojure.lang.Sequential java.util.List java.io.Serializable clojure.lang.IHashEq
+					clojure.lang.ATransientMap clojure.lang.AFn clojure.lang.ITransientMap clojure.lang.ITransientAssociative2
+					clojure.lang.ATransientSet clojure.lang.AFn clojure.lang.ITransientSet
+					clojure.lang.Agent clojure.lang.ARef
+					clojure.lang.Associative - clojure.lang.IPersistentCollection clojure.lang.ILookup
+					clojure.lang.Atom clojure.lang.ARef clojure.lang.IAtom2
+					clojure.lang.Box java.lang.Object
+					clojure.lang.Compiler java.lang.Object clojure.asm.Opcodes
+					clojure.lang.Cons clojure.lang.ASeq java.io.Serializable
+					clojure.lang.Counted -
+					clojure.lang.Delay java.lang.Object clojure.lang.IDeref clojure.lang.IPending
+					clojure.lang.Fn -
+					clojure.lang.IAtom -
+					clojure.lang.IAtom2 - clojure.lang.IAtom
+					clojure.lang.IBlockingDeref -
+					clojure.lang.IChunk - clojure.lang.Indexed
+					clojure.lang.IChunkedSeq - clojure.lang.ISeq clojure.lang.Sequential
+					clojure.lang.IDeref - java.util.function.Supplier java.util.function.BooleanSupplier java.util.function.IntSupplier java.util.function.LongSupplier java.util.function.DoubleSupplier
+					clojure.lang.IDrop -
+					clojure.lang.IEditableCollection -
+					clojure.lang.IFn - java.util.concurrent.Callable java.lang.Runnable
+					clojure.lang.IKVReduce -
+					clojure.lang.IKeywordLookup -
+					clojure.lang.ILookup -
+					clojure.lang.IMapEntry - java.util.Map$Entry
+					clojure.lang.IMapIterable -
+					clojure.lang.IMeta -
+					clojure.lang.IObj - clojure.lang.IMeta
+					clojure.lang.IPending -
+					clojure.lang.IPersistentCollection - clojure.lang.Seqable
+					clojure.lang.IPersistentList - clojure.lang.Sequential clojure.lang.IPersistentStack
+					clojure.lang.IPersistentMap - java.lang.Iterable clojure.lang.Associative clojure.lang.Counted
+					clojure.lang.IPersistentSet - clojure.lang.IPersistentCollection clojure.lang.Counted
+					clojure.lang.IPersistentStack - clojure.lang.IPersistentCollection
+					clojure.lang.IPersistentVector - clojure.lang.Associative clojure.lang.Sequential clojure.lang.IPersistentStack clojure.lang.Reversible clojure.lang.Indexed
+					clojure.lang.IProxy -
+					clojure.lang.IRecord -
+					clojure.lang.IReduce - clojure.lang.IReduceInit
+					clojure.lang.IReduceInit -
+					clojure.lang.IRef - clojure.lang.IDeref
+					clojure.lang.IReference - clojure.lang.IMeta
+					clojure.lang.ISeq - clojure.lang.IPersistentCollection
+					clojure.lang.ITransientAssociative - clojure.lang.ITransientCollection clojure.lang.ILookup
+					clojure.lang.ITransientAssociative2 - clojure.lang.ITransientAssociative
+					clojure.lang.ITransientCollection -
+					clojure.lang.ITransientMap - clojure.lang.ITransientAssociative clojure.lang.Counted
+					clojure.lang.ITransientSet - clojure.lang.ITransientCollection clojure.lang.Counted
+					clojure.lang.ITransientVector - clojure.lang.ITransientAssociative clojure.lang.Indexed
+					clojure.lang.IType -
+					clojure.lang.Indexed - clojure.lang.Counted
+					clojure.lang.Keyword java.lang.Object clojure.lang.IFn java.lang.Comparable clojure.lang.Named java.io.Serializable clojure.lang.IHashEq
+					clojure.lang.LazilyPersistentVector java.lang.Object
+					clojure.lang.LazySeq clojure.lang.Obj clojure.lang.ISeq clojure.lang.Sequential java.util.List clojure.lang.IPending clojure.lang.IHashEq
+					clojure.lang.MapEntry clojure.lang.AMapEntry
+					clojure.lang.MapEquivalence -
+					clojure.lang.MultiFn clojure.lang.AFn
+					clojure.lang.Named -
+					clojure.lang.Namespace clojure.lang.AReference java.io.Serializable
+					clojure.lang.Numbers java.lang.Object
+					clojure.lang.Obj java.lang.Object clojure.lang.IObj java.io.Serializable
+					clojure.lang.PersistentArrayMap clojure.lang.APersistentMap clojure.lang.IObj clojure.lang.IEditableCollection clojure.lang.IMapIterable clojure.lang.IKVReduce clojure.lang.IDrop
+					clojure.lang.PersistentArrayMap$TransientArrayMap clojure.lang.ATransientMap
+					clojure.lang.PersistentHashMap clojure.lang.APersistentMap clojure.lang.IEditableCollection clojure.lang.IObj clojure.lang.IMapIterable clojure.lang.IKVReduce
+					clojure.lang.PersistentHashMap$TransientHashMap clojure.lang.ATransientMap
+					clojure.lang.PersistentHashSet clojure.lang.APersistentSet clojure.lang.IObj clojure.lang.IEditableCollection
+					clojure.lang.PersistentHashSet$TransientHashSet clojure.lang.ATransientSet
+					clojure.lang.PersistentList clojure.lang.ASeq clojure.lang.IPersistentList clojure.lang.IReduce java.util.List clojure.lang.Counted
+					clojure.lang.PersistentList$EmptyList clojure.lang.Obj clojure.lang.IPersistentList java.util.List clojure.lang.ISeq clojure.lang.Counted clojure.lang.IHashEq
+					clojure.lang.PersistentTreeMap clojure.lang.APersistentMap clojure.lang.IObj clojure.lang.Reversible clojure.lang.Sorted clojure.lang.IKVReduce
+					clojure.lang.PersistentTreeSet clojure.lang.APersistentSet clojure.lang.IObj clojure.lang.Reversible clojure.lang.Sorted
+					clojure.lang.PersistentVector clojure.lang.APersistentVector clojure.lang.IObj clojure.lang.IEditableCollection clojure.lang.IReduce clojure.lang.IKVReduce clojure.lang.IDrop
+					clojure.lang.PersistentVector$TransientVector clojure.lang.AFn clojure.lang.ITransientVector clojure.lang.ITransientAssociative2 clojure.lang.Counted
+					clojure.lang.RT java.lang.Object
+					clojure.lang.ReaderConditional java.lang.Object clojure.lang.ILookup
+					clojure.lang.Reduced java.lang.Object clojure.lang.IDeref
+					clojure.lang.Ref clojure.lang.ARef clojure.lang.IFn java.lang.Comparable clojure.lang.IRef
+					clojure.lang.Reversible -
+					clojure.lang.SeqIterator java.lang.Object java.util.Iterator
+					clojure.lang.Seqable -
+					clojure.lang.Sequential -
+					clojure.lang.Settable -
+					clojure.lang.Sorted -
+					clojure.lang.Symbol clojure.lang.AFn clojure.lang.IObj java.lang.Comparable clojure.lang.Named java.io.Serializable clojure.lang.IHashEq
+					clojure.lang.TaggedLiteral java.lang.Object clojure.lang.ILookup
+					clojure.lang.Util java.lang.Object
+					clojure.lang.Var clojure.lang.ARef clojure.lang.IFn clojure.lang.IRef clojure.lang.Settable java.io.Serializable
+					clojure.lang.Var$Unbound clojure.lang.AFn
+					clojure.lang.Volatile java.lang.Object clojure.lang.IDeref
+					java.lang.Boolean java.lang.Object java.io.Serializable java.lang.Comparable java.lang.constant.Constable
+					java.lang.CharSequence -
+					java.lang.Character java.lang.Object java.io.Serializable java.lang.Comparable java.lang.constant.Constable
+					java.lang.Iterable -
+					java.lang.Runnable -
+					java.lang.String java.lang.Object java.io.Serializable java.lang.Comparable java.lang.CharSequence java.lang.constant.Constable java.lang.constant.ConstantDesc
+					java.util.Collection - java.lang.Iterable
+					java.util.Comparator -
+					java.util.Iterator -
+					java.util.List - java.util.SequencedCollection
+					java.util.Map -
+					java.util.Map$Entry -
+					java.util.RandomAccess -
+					java.util.SequencedCollection - java.util.Collection
+					java.util.Set - java.util.Collection
+					java.util.concurrent.Callable -
+					java.util.function.BooleanSupplier -
+					java.util.function.DoubleSupplier -
+					java.util.function.IntSupplier -
+					java.util.function.LongSupplier -
+					java.util.function.Supplier -
+					java.util.regex.MatchResult -
+					java.util.regex.Matcher java.lang.Object java.util.regex.MatchResult
+					java.util.regex.Pattern java.lang.Object java.io.Serializable
+					""");
+
+	/**
+	 * The bases of the classes a value's {@code class} answers that no table above holds,
+	 * and of their supers: a class value's, a byte array's, a math context's and a
+	 * rounding mode's.
+	 */
+	static final Map<String, List<String>> OTHERS = lines(
+			"""
+					[B java.lang.Object java.lang.Cloneable java.io.Serializable
+					java.lang.Class java.lang.Object java.io.Serializable java.lang.reflect.GenericDeclaration java.lang.reflect.Type java.lang.reflect.AnnotatedElement java.lang.invoke.TypeDescriptor$OfField java.lang.constant.Constable
+					java.lang.Enum java.lang.Object java.lang.constant.Constable java.lang.Comparable java.io.Serializable
+					java.lang.invoke.TypeDescriptor -
+					java.lang.invoke.TypeDescriptor$OfField - java.lang.invoke.TypeDescriptor
+					java.lang.reflect.AnnotatedElement -
+					java.lang.reflect.GenericDeclaration - java.lang.reflect.AnnotatedElement
+					java.lang.reflect.Type -
+					java.math.MathContext java.lang.Object java.io.Serializable
+					java.math.RoundingMode java.lang.Enum
+					""");
+
+	private static Map<String, List<String>> lines(String text) {
+		Map<String, List<String>> bases = new LinkedHashMap<>();
+		for (String line : text.split("\n")) {
+			List<String> words = List.of(line.split(" "));
+			bases.put(words.get(0), words.subList(words.get(1).equals("-") ? 2 : 1, words.size()));
+		}
+		return Map.copyOf(bases);
+	}
+
+	/**
 	 * The classes a runtime error's or an {@code ex-info}'s class may be
 	 * ({@code clojure.lisp}, {@code %clojure-error-chain} and
 	 * {@code %clojure-condition-chain}), which a value has without the program naming
@@ -152,14 +317,62 @@ final class ClojureClassBases {
 	/**
 	 * The keywords {@code class} answers for a core kind (the
 	 * {@code ClojureDispatchLowering
-	 * classForm} arms but nil's, exceptions', streams' and numbers'): each stands for
-	 * host classes that are no one value here -- {@code :map} is
-	 * {@code PersistentArrayMap}, {@code PersistentHashMap}... -- so its row names no
-	 * bases and its supers are {@code Object} alone. A record's or a deftype's tag is
-	 * such a class too.
+	 * classForm} arms but nil's, exceptions', streams' and numbers'): each stands for the
+	 * host classes of its values -- {@code :map} is {@code PersistentArrayMap},
+	 * {@code PersistentHashMap}... -- so its row holds the bases of them all
+	 * ({@link ClojureValueClasses#kindBases}).
 	 */
 	static final List<String> KINDS = List.of("boolean", "keyword", "symbol", "char", "string", "set", "map", "vector",
-			"pattern", "matcher", "list", "function", "atom", "reify", "clojure.lang.Namespace");
+			"pattern", "matcher", "list", "function", "atom", "reify");
+
+	/** The numbers' classes every program's values may have. */
+	static final List<String> NUMBERS = List.of("java.lang.Long", "java.lang.Double", "clojure.lang.Ratio",
+			"clojure.lang.BigInt");
+
+	/**
+	 * The classes {@code class} answers for the values only some programs make, by the
+	 * family of arms whose producers make them: the classes that family's arm of the
+	 * class tag answers ({@link ClojureDispatchLowering#classTagForm}), so a program
+	 * shedding the arm sheds their rows.
+	 * @return the classes, in the families' order
+	 */
+	static Map<ClojureArms.Family, List<String>> valueClasses() {
+		Map<ClojureArms.Family, List<String>> classes = new EnumMap<>(ClojureArms.Family.class);
+		classes.put(ClojureArms.Family.EXCEPTION, RUNTIME_THROWABLES);
+		classes.put(ClojureArms.Family.STREAM,
+				List.of("java.io.OutputStreamWriter", "java.io.PrintWriter", "java.io.StringWriter",
+						"clojure.lang.LineNumberingPushbackReader", "java.io.BufferedWriter",
+						"java.io.BufferedReader"));
+		classes.put(ClojureArms.Family.LINE_READER, List.of("clojure.lang.LineNumberingPushbackReader"));
+		classes.put(ClojureArms.Family.IO,
+				List.of("java.io.File", "java.net.URL", "java.net.URI", "java.io.BufferedReader",
+						"java.io.BufferedWriter", "java.io.BufferedInputStream", "java.io.BufferedOutputStream",
+						"java.io.ByteArrayInputStream", "java.io.ByteArrayOutputStream", "sun.nio.cs.UTF_8",
+						"sun.nio.cs.ISO_8859_1", "sun.nio.cs.US_ASCII", "sun.nio.cs.UTF_16", "sun.nio.cs.UTF_16BE",
+						"sun.nio.cs.UTF_16LE", ClojureIoLowering.RING_INPUT));
+		classes.put(ClojureArms.Family.FETCH,
+				List.of("java.util.zip.GZIPInputStream",
+						"jdk.internal.net.http.ResponseSubscribers$HttpResponseInputStream",
+						"sun.net.www.protocol.http.HttpURLConnection$HttpInputStream"));
+		classes.put(ClojureArms.Family.VAR, List.of("clojure.lang.Var"));
+		classes.put(ClojureArms.Family.UNBOUND, List.of("clojure.lang.Var$Unbound"));
+		classes.put(ClojureArms.Family.DELAY, List.of("clojure.lang.Delay"));
+		classes.put(ClojureArms.Family.VOLATILE, List.of("clojure.lang.Volatile"));
+		classes.put(ClojureArms.Family.TRANSIENT, List.of("clojure.lang.PersistentVector$TransientVector",
+				"clojure.lang.PersistentArrayMap$TransientArrayMap", "clojure.lang.PersistentHashMap$TransientHashMap",
+				"clojure.lang.PersistentHashSet$TransientHashSet"));
+		classes.put(ClojureArms.Family.READER_VALUE,
+				List.of("clojure.lang.ReaderConditional", "clojure.lang.TaggedLiteral"));
+		classes.put(ClojureArms.Family.NAMESPACE, List.of("clojure.lang.Namespace"));
+		classes.put(ClojureArms.Family.CLASS_DESIGNATOR, List.of("java.lang.Class"));
+		classes.put(ClojureArms.Family.BYTES, List.of(ClojureBytesLowering.CLASS_NAME));
+		classes.put(ClojureArms.Family.DECIMAL,
+				List.of("java.math.BigDecimal", "java.math.MathContext", "java.math.RoundingMode"));
+		classes.put(ClojureArms.Family.INSTANT,
+				List.of("java.util.Date", "java.sql.Timestamp", "java.util.GregorianCalendar"));
+		classes.put(ClojureArms.Family.UUID, List.of("java.util.UUID"));
+		return classes;
+	}
 
 	private ClojureClassBases() {
 	}
@@ -221,11 +434,17 @@ final class ClojureClassBases {
 	}
 
 	/**
-	 * The bases of a class among the supers of one {@link #basesOf} answers: the tables
-	 * first, then reflection for an interface a reflected throwable implements.
+	 * The bases of any class: the tables first ({@link #basesOf}, {@link #LANG},
+	 * {@link #OTHERS}), then reflection, or null for a class neither knows.
 	 */
 	static @Nullable List<String> superBasesOf(String name) {
 		List<String> bases = basesOf(name);
+		if (bases == null) {
+			bases = LANG.get(name);
+		}
+		if (bases == null) {
+			bases = OTHERS.get(name);
+		}
 		return bases != null ? bases : reflectedBases(name);
 	}
 
@@ -282,6 +501,66 @@ final class ClojureClassBases {
 			}
 		}
 		return supers;
+	}
+
+	/**
+	 * Adds the bases of a class and of each of its supers, a class no table and no
+	 * reflection knows left out.
+	 * @param name the class's binary name
+	 * @param classes the bases so far, by class; what it holds is not read again
+	 */
+	static void collectBases(String name, Map<String, List<String>> classes) {
+		if (classes.containsKey(name)) {
+			return;
+		}
+		List<String> bases = superBasesOf(name);
+		if (bases == null) {
+			return;
+		}
+		classes.put(name, bases);
+		for (String base : bases) {
+			collectBases(base, classes);
+		}
+	}
+
+	/**
+	 * The nearest of some classes among the bases of a class and their supers: each base
+	 * that is one of them and the nearest of any other base's own, but one another of the
+	 * answer reaches.
+	 * @param bases the class's bases
+	 * @param asked the classes
+	 * @return the nearest ones, in the bases' order
+	 */
+	static List<String> nearest(List<String> bases, Set<String> asked) {
+		Set<String> found = new LinkedHashSet<>();
+		for (String base : bases) {
+			if (asked.contains(base)) {
+				found.add(base);
+			}
+			else {
+				List<String> further = superBasesOf(base);
+				if (further != null) {
+					found.addAll(nearest(further, asked));
+				}
+			}
+		}
+		Set<String> reached = new HashSet<>();
+		found.forEach(name -> reached.addAll(supersOf(name)));
+		return found.stream().filter(name -> !reached.contains(name)).toList();
+	}
+
+	/**
+	 * The bases of several classes, each once, but the classes themselves.
+	 * @param names the classes, each one a table here holds
+	 * @return the bases, in the classes' order
+	 */
+	static List<String> basesOfAll(List<String> names) {
+		Set<String> bases = new LinkedHashSet<>();
+		for (String name : names) {
+			bases.addAll(Objects.requireNonNull(superBasesOf(name), name));
+		}
+		names.forEach(bases::remove);
+		return List.copyOf(bases);
 	}
 
 	/**

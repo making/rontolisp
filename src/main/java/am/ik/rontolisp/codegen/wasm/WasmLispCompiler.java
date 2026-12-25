@@ -85,6 +85,7 @@ import am.ik.rontolisp.compiler.ShadowedBuiltins;
 import am.ik.rontolisp.compiler.SequenceIoNarrowing;
 import am.ik.rontolisp.compiler.SplicedComponentGroups;
 import am.ik.rontolisp.compiler.StreamDesignators;
+import am.ik.rontolisp.compiler.StreamOperandChecks;
 import am.ik.rontolisp.compiler.SuspendingImports;
 import am.ik.rontolisp.compiler.WasmImportDirective;
 import am.ik.wasm.ComponentCoreNames;
@@ -3665,7 +3666,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		PackageResolver packageResolver = new PackageResolver();
 		program = packageResolver.resolveProgram(program);
 		// A stream operator's argument is a stream (compiler/StreamOperandChecks).
-		program = am.ik.rontolisp.compiler.StreamOperandChecks.process(program);
+		StreamOperandChecks.Result streamChecks = StreamOperandChecks.process(program);
+		program = streamChecks.program();
 		// A quoted designator of a wrapped built-in becomes #'name before any wrapper
 		// gate scans the program for that spelling (compiler/FunctionDesignators).
 		program = am.ik.rontolisp.compiler.FunctionDesignators.normalizeBuiltinDesignators(program);
@@ -4274,6 +4276,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (usesStreamValues) {
 			closRegistry.ensureClosedStreamErrorSeeded();
 		}
+		final boolean resolvesStreamDesignators = usesStreamValues && streamChecks.resolvesDesignators();
 		// What a computed open option can be, beyond the six-leaf dispatch: decided on
 		// the program as written, before any open is lowered.
 		final OpenAdmission openAdmission = (OpenAdmission) gates[5];
@@ -5217,9 +5220,15 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (hasStreamCheck) {
 			inject(usesStreamValues
 					? LispMacroExpander.checkStreamValueRuntimeWrapper(
-							programUsesSymbol(program, LispNames.MAKE_SYNONYM_STREAM), ehMode && hasLandingPad)
+							programUsesSymbol(program, LispNames.MAKE_SYNONYM_STREAM), ehMode && hasLandingPad,
+							resolvesStreamDesignators)
 					: LispMacroExpander.checkStreamRuntimeWrapper(LispNames.STREAM_HANDLE_P_QUALIFIED, false), defuns,
 					injectedRuntimeDefuns, injectedForms, specialVars);
+			if (resolvesStreamDesignators) {
+				inject(LispMacroExpander.checkFormatDestinationRuntimeWrapper(
+						streamChecks.rebound().contains(LispNames.STANDARD_OUTPUT_VAR)), defuns, injectedRuntimeDefuns,
+						injectedForms, specialVars);
+			}
 		}
 		// The shared name dispatches injected below are called only from the sites the
 		// compiler lowers onto them, never through a designator: no dispatcher case
@@ -6065,6 +6074,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			.usesEqualpHashTables(this.usesEqualpHashTables)
 			.usesIdentityHashTables(this.usesIdentityHashTables)
 			.usesStreamValues(usesStreamValues)
+			.resolvesStreamDesignators(resolvesStreamDesignators)
 			.openAdmission(openAdmission)
 			.typedArrayCodes(typedArrayCodes)
 			.layoutAddresses(layoutAddresses)
@@ -11233,7 +11243,7 @@ public final class WasmLispCompiler implements LispCompiler {
 						globalIndices.getOrDefault(LispNames.MV_SPILL, -1), runtimeFunctions(functions),
 						valueDispatchers(tablesValues ? ladders : List.of(), hostImports.size(), valueNumbers),
 						classifiers, searches, operandOpGlobalIndex >= 0 ? FUNC_NTHCDR_STEP : FUNC_CDR,
-						siteBodies(functions, hostImports.size()));
+						siteBodies(functions, hostImports.size()), runOnce(functions, hostImports.size()));
 			}
 			else if (funcSizeNames != null) {
 				dumpFuncSizes(coreModule, funcSizeNames, hostImports.size(),
@@ -11329,7 +11339,7 @@ public final class WasmLispCompiler implements LispCompiler {
 					globalIndices.getOrDefault(LispNames.MV_SPILL, -1), runtimeFunctions(functions),
 					valueDispatchers(tablesValues ? ladders : List.of(), hostImports.size(), valueNumbers), classifiers,
 					searches, operandOpGlobalIndex >= 0 ? FUNC_NTHCDR_STEP : FUNC_CDR,
-					siteBodies(functions, hostImports.size()));
+					siteBodies(functions, hostImports.size()), runOnce(functions, hostImports.size()));
 			// The glue was built before the shake decided the hooks: it may call only the
 			// ones that survived.
 			HostGlueEmitter.Surface surface = this.hostGlue;
@@ -11873,7 +11883,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			int importShift, java.util.function.IntPredicate literalGlobals, boolean packData, boolean prefersSize,
 			int keyedConstantsBase, int keyedConstantsEnd, int mvSpillGlobal, java.util.function.IntPredicate runtime,
 			ValueDispatchers dispatchers, Map<Integer, am.ik.wasm.WasmRefTypeFolder.Classifier> classifiers,
-			Map<Integer, am.ik.wasm.WasmRefTypeFolder.Search> searches, int nthcdrStep, int[] siteBodies) {
+			Map<Integer, am.ik.wasm.WasmRefTypeFolder.Search> searches, int nthcdrStep, int[] siteBodies,
+			java.util.BitSet runOnce) {
 		// The functions the module has as the passes below receive it: one past them is a
 		// function a pass made.
 		int emitted = am.ik.wasm.WasmSections.functionCount(coreModule);
@@ -11938,6 +11949,11 @@ public final class WasmLispCompiler implements LispCompiler {
 		// a type test that is a call the fold decides as the type tests it stands for.
 		coreModule = am.ik.wasm.WasmCallForwarding
 			.redirect(am.ik.wasm.WasmRefTypeFolder.fold(coreModule, literalGlobals, classifiers, searches));
+		// A literal read in one place that runs once, or on the way to a throw, is built
+		// there (.kb/wasm-gc-strings.md, "A literal is one object"): behind the fold,
+		// which retires readers.
+		coreModule = am.ik.wasm.WasmColdLiterals.build(coreModule, literalGlobals, FUNC_STR_BUILD + importShift,
+				runOnce::get);
 		// The fold retires readers; what they read goes before the peepholes collect the
 		// values it stored.
 		coreModule = am.ik.wasm.WasmWriteOnlyGlobals.rewrite(coreModule);
@@ -12292,6 +12308,19 @@ public final class WasmLispCompiler implements LispCompiler {
 			.filter(Objects::nonNull)
 			.mapToInt(fi -> fi.funcIndex() + importShift)
 			.toArray();
+	}
+
+	// The functions that run once: the top level, and what initializes a Java program's
+	// classes.
+	private static java.util.BitSet runOnce(Map<String, WasmFunctionInfo> functions, int importShift) {
+		java.util.BitSet once = new java.util.BitSet();
+		once.set(FUNC_START + importShift);
+		functions.forEach((name, fi) -> {
+			if (LispNames.isJavaInitialization(name)) {
+				once.set(fi.funcIndex() + importShift);
+			}
+		});
+		return once;
 	}
 
 	private static java.util.function.IntPredicate among(int[] functions) {
@@ -15145,6 +15174,12 @@ public final class WasmLispCompiler implements LispCompiler {
 		boolean usesStreamValues = false;
 
 		/**
+		 * True when a stream check answers the stream nil stands for
+		 * ({@code StreamOperandChecks.Result.resolvesDesignators}).
+		 */
+		boolean resolvesStreamDesignators = false;
+
+		/**
 		 * The computed open option values the program can pass
 		 * ({@link OpenAdmission#of}).
 		 */
@@ -15995,6 +16030,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			this.usesEqualpHashTables = builder.usesEqualpHashTables;
 			this.usesIdentityHashTables = builder.usesIdentityHashTables;
 			this.usesStreamValues = builder.usesStreamValues;
+			this.resolvesStreamDesignators = builder.resolvesStreamDesignators;
 			this.openAdmission = builder.openAdmission;
 			this.typedArrayCodes = builder.typedArrayCodes;
 			this.usesSeqString = builder.usesSeqString;
@@ -16209,6 +16245,8 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			private boolean usesStreamValues = false;
 
+			private boolean resolvesStreamDesignators = false;
+
 			private OpenAdmission openAdmission = OpenAdmission.LITERAL_ONLY;
 
 			private int typedArrayCodes = 0;
@@ -16422,6 +16460,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				this.usesEqualpHashTables = proto.usesEqualpHashTables;
 				this.usesIdentityHashTables = proto.usesIdentityHashTables;
 				this.usesStreamValues = proto.usesStreamValues;
+				this.resolvesStreamDesignators = proto.resolvesStreamDesignators;
 				this.openAdmission = proto.openAdmission;
 				this.typedArrayCodes = proto.typedArrayCodes;
 				this.usesSeqString = proto.usesSeqString;
@@ -16759,6 +16798,11 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			Builder usesStreamValues(boolean usesStreamValues) {
 				this.usesStreamValues = usesStreamValues;
+				return this;
+			}
+
+			Builder resolvesStreamDesignators(boolean resolvesStreamDesignators) {
+				this.resolvesStreamDesignators = resolvesStreamDesignators;
 				return this;
 			}
 
@@ -17215,6 +17259,17 @@ public final class WasmLispCompiler implements LispCompiler {
 		boolean isLexical(String name) {
 			return !this.specialVars.contains(name) && (this.locals.containsKey(name) || this.captures.containsKey(name)
 					|| this.rawLocals.containsKey(name) || this.f64Locals.containsKey(name));
+		}
+
+		/**
+		 * Whether a function the body calls may assign the variable of a name: a special,
+		 * a global, a local a closure captures. A local of the body alone is assigned
+		 * where the body says.
+		 * @param name the name
+		 * @return whether it may
+		 */
+		boolean assignableByCall(String name) {
+			return !isLexical(name) || this.boxedVars.contains(name) || this.captures.containsKey(name);
 		}
 
 		/**
@@ -17845,13 +17900,9 @@ public final class WasmLispCompiler implements LispCompiler {
 
 		final StringEntry sfPrefix;
 
-		// Bit-vector printing: the "#*" prefix and the two bit spellings. A rank-1
-		// bit-stamped array prints #* when every element is 0/1.
+		// Bit-vector printing: the "#*" prefix. A rank-1 bit-stamped array prints #*
+		// when every element is 0/1.
 		final StringEntry bitPrefix;
-
-		final StringEntry bitZero;
-
-		final StringEntry bitOne;
 
 		// Complex printing: the "#C(" prefix of the "#C(re im)" form the printer
 		// writes around the two recursively rendered parts (the space between them
@@ -17925,8 +17976,6 @@ public final class WasmLispCompiler implements LispCompiler {
 			this.fPrefix = addBodyString("#d(");
 			this.sfPrefix = addBodyString("#f(");
 			this.bitPrefix = addBodyString("#*");
-			this.bitZero = addBodyString("0");
-			this.bitOne = addBodyString("1");
 			this.complexPrefix = addBodyString("#C(");
 			this.minus = addBodyString("-");
 			this.period = addBodyString(".");
