@@ -98,6 +98,41 @@
          (append (%eval-arguments-of (cadr place)) (cddr place)))
         (t (cdr place))))
 
+;; The arguments of FORM, whose operator takes MIN to MAX of them, any number past MIN
+;; where MAX is nil: a program-error for another count (MacroCallShapes).
+(defun %eval-counted (form min max)
+  (let ((got (length (cdr form))))
+    (cond ((< got min)
+           (%eval-miscounted form (if (eql min max) "" "at least ") min got))
+          ((and max (> got max))
+           (%eval-miscounted form (if (eql min max) "" "at most ") max got))
+          (t (cdr form)))))
+
+(defun %eval-miscounted (form bound limit got)
+  (%program-error
+   (format nil "~A expects ~A~A argument~A, got ~A" (symbol-name (car form))
+           bound limit (if (eql limit 1) "" "s") got)))
+
+;; The same of an operator taking them in pairs.
+(defun %eval-paired (form)
+  (let ((got (length (cdr form))))
+    (if (evenp got)
+        (cdr form)
+        (%program-error
+         (format nil "~A expects an even number of arguments, got ~A"
+                 (symbol-name (car form)) got)))))
+
+;; What _eval answers for a form its own arms do not take the count of, and _store for a
+;; place that is none. A literal %program-error is a compile-time warning, so the report is
+;; a variable.
+(defun %eval-malformed (form)
+  (let ((op (if (consp form) (car form) nil))
+        (report "setf expects a symbol or accessor form as place"))
+    (cond ((or (null op) (not (symbolp op))) (%program-error report))
+          ((member op '(setq setf)) (%eval-paired form))
+          ((eq op 'function) (%eval-counted form 1 1))
+          (t (%eval-counted form (if (member op '(if defun)) 2 1) nil)))))
+
 ;; (let ((%eval-place (list args...))) FORM) over PLACES read back through %eval-once-place,
 ;; FORM built by BUILD from those places.
 (defun %eval-with-places (places build)
@@ -111,6 +146,42 @@
       (if arguments
           (list 'let (list (list '%eval-place (cons 'list arguments))) form)
           form))))
+
+;; What the PAIRS of a setf run as where evaluating a value ahead of the arguments of its
+;; place can show (CLHS 5.1.1.1 has the arguments first): the arguments bound around each.
+;; Nil where it cannot (EvalMacroRows.storesOutOfOrder).
+(defun %eval-ordered-pairs (pairs)
+  (if (%eval-reordered-p pairs) (cons 'progn (%eval-ordered-stores pairs)) nil))
+
+(defun %eval-reordered-p (pairs)
+  (cond ((null pairs) nil)
+        ((%eval-order-shows-p (%eval-arguments-of (car pairs)) (cadr pairs)) t)
+        (t (%eval-reordered-p (cddr pairs)))))
+
+;; One of the two runs code, and the other runs some or reads a variable.
+(defun %eval-order-shows-p (arguments value)
+  (and arguments
+       (or (if (%eval-runs-p value)
+               (or (%eval-runs-p (car arguments))
+                   (%eval-reads-p (car arguments)))
+               (and (%eval-reads-p value) (%eval-runs-p (car arguments))))
+           (%eval-order-shows-p (cdr arguments) value))))
+
+(defun %eval-reads-p (form)
+  (and form (symbolp form) (not (keywordp form)) (not (eq form t))))
+
+;; An argument read back through %eval-once-place has run.
+(defun %eval-runs-p (form)
+  (and (consp form) (not (member (car form) '(quote function)))
+       (not (and (eq (car form) 'nth) (eq (caddr form) '%eval-place)))))
+
+(defun %eval-ordered-stores (pairs)
+  (if pairs
+      (let ((value (cadr pairs)))
+        (cons (%eval-with-places (list (car pairs))
+               (lambda (places) (list 'setf (car places) value)))
+              (%eval-ordered-stores (cddr pairs))))
+      nil))
 
 (defun %eval-step-place (args operator)
   (%eval-with-places (list (car args))
@@ -1303,6 +1374,23 @@
 
 (defun %eval-row-decf (args env) (%eval-step-place args '-))
 
+;; (%modify place 'function argument...): what a define-modify-macro macro expands to.
+(defun %eval-row-%modify (args env)
+  (%eval-with-places (list (car args))
+                     (lambda (places)
+                       (let ((place (car places))
+                             (function (cadr (cadr args)))
+                             (arguments (cddr args)))
+                         `(let ((%eval-items (list ,@arguments)))
+                            (setf ,place
+                                  (,function ,place
+                                   ,@(%eval-nth-items arguments 0))))))))
+
+(defun %eval-nth-items (forms k)
+  (if forms
+      (cons (list 'nth k '%eval-items) (%eval-nth-items (cdr forms) (+ k 1)))
+      nil))
+
 ;; The item is evaluated in front of the place's arguments (CLHS 5.1.1.1), so its
 ;; binding stands around theirs.
 (defun %eval-row-push (args env)
@@ -1363,10 +1451,20 @@
      ,@(%eval-parallel-places (%eval-every-other args) 0)
      nil))
 
+;; Each value stands behind the arguments of its place, in the order they are written.
 (defun %eval-row-psetf (args env)
-  `(let ((%eval-values (list ,@(%eval-every-other (cdr args)))))
-     ,@(%eval-parallel-places (%eval-every-other args) 0)
-     nil))
+  (let ((arguments nil) (stores nil) (k 0))
+    (while args
+      (let ((own (%eval-arguments-of (car args))))
+        (setq arguments (append arguments own (list (cadr args))))
+        (setq stores
+              (cons (list 'setf (%eval-once-place (car args) k)
+                          (list 'nth (+ k (length own)) '%eval-place)) stores))
+        (setq k (+ k (length own) 1))
+        (setq args (cddr args))))
+    `(let ((%eval-place (list ,@arguments)))
+       ,@(reverse stores)
+       nil)))
 
 (defun %eval-row-rotatef (args env)
   (%eval-with-places args
@@ -1818,10 +1916,10 @@
 
 (defun %eval-row-define-modify-macro (args env)
   `(defmacro ,(car args) (%eval-modified ,@(cadr args))
-     (list 'setf %eval-modified ,(%eval-modify-call (caddr args) (cadr args)))))
+     ,(%eval-modify-call (caddr args) (cadr args))))
 
-;; The form building (FUNCTION place argument...): every parameter by position, the ones a
-;; &rest takes behind them.
+;; The form building (%modify place 'FUNCTION argument...): every parameter by position,
+;; the ones a &rest takes behind them.
 (defun %eval-modify-call (function lambda-list)
   (let ((names nil) (rested nil))
     (dolist (parameter lambda-list)
@@ -1830,10 +1928,8 @@
              (setq names
               (cons (if (consp parameter) (car parameter) parameter) names)))))
     (if rested
-        `(cons ',function
-               (cons %eval-modified
-                     (append (list ,@(reverse (cdr names))) ,(car names))))
-        `(list ',function %eval-modified ,@(reverse names)))))
+        `(list* '%modify %eval-modified '',function ,@(reverse names))
+        `(list '%modify %eval-modified '',function ,@(reverse names)))))
 
 (defun %eval-row-define-compiler-macro (args env)
   (let ((name (car args)))
@@ -1869,9 +1965,106 @@
 (defun %eval-expand-places (forms env)
   (mapcar (lambda (form) (%eval-expand-place form env)) forms))
 
+(defun %eval-expand-pairs (pairs env)
+  (if pairs
+      (list* (%eval-expand-place (car pairs) env) (cadr pairs)
+             (%eval-expand-pairs (cddr pairs) env))
+      nil))
+
 (defun %eval-expand-place (form env)
   (let ((expansion (%eval-expand-once form env)))
     (if (eq expansion form) form (%eval-expand-place expansion env))))
+
+;; ---- setf expanders defined at run time ----
+
+;; (name . function) of each, the function answering the form that stores the values of a
+;; form in a place.
+(defvar %eval-setf-expanders% nil)
+
+(defun %eval-define-setf-expander (name function)
+  (setq %eval-setf-expanders% (cons (cons name function) %eval-setf-expanders%))
+  name)
+
+(defun %eval-row-defsetf (args env)
+  `(%eval-define-setf-expander ',(car args)
+                               ,(if (listp (cadr args))
+                                    `(%eval-long-store ',(caddr args)
+                                      (lambda (%eval-temporaries %eval-stores)
+                                        (let ,(%eval-macro-environment
+                                               (cadr args))
+                                          (destructuring-bind ,(%eval-macro-parameters
+                                                                (cadr args))
+                                              %eval-temporaries
+                                            (destructuring-bind ,(caddr args)
+                                                %eval-stores
+                                              ,(%eval-soft-block (car args)
+                                                (cons 'progn (cdddr args))
+                                                (cdddr args)))))))
+                                    `(%eval-short-store ',(cadr args)))))
+
+(defun %eval-row-define-setf-expander (args env)
+  `(%eval-define-setf-expander ',(car args)
+                               (%eval-expander-store
+                                ,(%eval-global-macro-function (car args)
+                                                              (cdr args)))))
+
+(defun %eval-short-store (update)
+  (lambda (place value) (cons update (append (cdr place) (list value)))))
+
+(defun %eval-long-store (names body)
+  (lambda (place value)
+    (let ((temporaries (mapcar #'%eval-temporary (cdr place)))
+          (stores (mapcar #'%eval-temporary names)))
+      (%eval-store-form temporaries (cdr place) stores value
+                        (funcall body temporaries stores)))))
+
+(defun %eval-expander-store (expander)
+  (lambda (place value)
+    (multiple-value-bind (temporaries forms stores store)
+        (funcall expander place nil)
+      (%eval-store-form temporaries forms stores value store))))
+
+;; A keyword among the arguments stands for itself: a &key parameter is found by it.
+(defun %eval-temporary (form) (if (keywordp form) form (gensym)))
+
+(defun %eval-store-form (temporaries forms stores value store)
+  `(let* ,(%eval-temporary-bindings temporaries forms)
+     (multiple-value-bind ,stores ,value ,store)))
+
+(defun %eval-temporary-bindings (temporaries forms)
+  (cond ((null temporaries) nil)
+        ((keywordp (car temporaries))
+         (%eval-temporary-bindings (cdr temporaries) (cdr forms)))
+        (t (cons (list (car temporaries) (car forms))
+                 (%eval-temporary-bindings (cdr temporaries) (cdr forms))))))
+
+;; What the PAIRS of a setf run as where such an expander stores one of them, nil where
+;; none does.
+(defun %eval-written-stores (pairs env)
+  (if (%eval-written-place-p pairs env)
+      (cons 'progn (%eval-each-store pairs env))
+      nil))
+
+(defun %eval-written-place-p (pairs env)
+  (and pairs
+       (or (%eval-setf-expander (car pairs) env)
+           (%eval-written-place-p (cddr pairs) env))))
+
+(defun %eval-each-store (pairs env)
+  (if pairs
+      (let ((expander (%eval-setf-expander (car pairs) env)))
+        (cons (if expander
+                  (funcall expander (car pairs) (cadr pairs))
+                  (list 'setf (car pairs) (cadr pairs)))
+              (%eval-each-store (cddr pairs) env)))
+      nil))
+
+;; A function or a macro ENV binds shadows the global accessor's.
+(defun %eval-setf-expander (place env)
+  (and (consp place)
+   (null (assoc (%eval-local-key (car place)) (%eval-functions-of env)))
+   (null (assoc (%eval-local-key (car place)) (cdr (assoc '%eval-macros env))))
+   (cdr (assoc (car place) %eval-setf-expanders%))))
 
 ;; A symbol macro is an ordinary binding whose value carries the mark: a let of its name
 ;; shadows it as any variable, and _eval and _store act on the expansion where they find

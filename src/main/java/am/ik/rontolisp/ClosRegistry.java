@@ -371,6 +371,20 @@ public final class ClosRegistry {
 	}
 
 	/**
+	 * The message of a count outside a range: the bound it broke, {@code at least} /
+	 * {@code at most} where the range is more than one number.
+	 * @param operator the operator's name
+	 * @param min the fewest arguments
+	 * @param max the most, or a negative number for any number past {@code min}
+	 * @param got the number of arguments passed
+	 * @return the message
+	 */
+	public static String arityMessage(String operator, int min, int max, int got) {
+		return got < min || max == min ? arityMessage(operator, min, max != min, got)
+				: aritySurplusMessage(operator, max, got);
+	}
+
+	/**
 	 * The part of {@link #arityMessage} that depends on the CALLEE alone. A compiled
 	 * backend bakes this half as a constant beside the callee it describes and joins the
 	 * two halves at the throw site, where the count it was called with is what varies.
@@ -1262,6 +1276,9 @@ public final class ClosRegistry {
 	/** AMOP's {@code standard-writer-method}, under its {@code closer-mop} name. */
 	public static final String STANDARD_WRITER_METHOD_NAME = LispNames.CLOSER_MOP_PKG + ":" + STANDARD_WRITER_METHOD;
 
+	/** CL's {@code standard-method}, seeded under its bare name. */
+	public static final String STANDARD_METHOD_NAME = "STANDARD-METHOD";
+
 	/** AMOP's {@code eql-specializer}, under its {@code closer-mop} name. */
 	public static final String EQL_SPECIALIZER_NAME = LispNames.CLOSER_MOP_PKG + ":" + EQL_SPECIALIZER;
 
@@ -1454,6 +1471,15 @@ public final class ClosRegistry {
 	}
 
 	/**
+	 * The type names that are classes in SBCL 2.2.9 and that {@code class-of} answers a
+	 * wider one for: a method can be specialized on each, so {@code find-class} has a
+	 * specializer to give {@code find-method}. The type specifiers SBCL has no class of
+	 * ({@code bit}, {@code unsigned-byte}, {@code base-char}) have none here either.
+	 */
+	public static final List<String> SUBTYPE_CLASS_NAMES = List.of("FIXNUM", "BIGNUM", "SINGLE-FLOAT", "DOUBLE-FLOAT",
+			"SIMPLE-STRING", "BASE-STRING", "SIMPLE-BASE-STRING", "SIMPLE-VECTOR", "SIMPLE-BIT-VECTOR", "SIMPLE-ARRAY");
+
+	/**
 	 * Names {@code find-class} resolves to a memoized slot-less metaobject but that are
 	 * deliberately NOT in {@link #BUILTIN_CLASS_NAMES}: {@code class-of} never answers
 	 * them, so the designator view stays untouched, and the typep/subtypep special-casing
@@ -1484,11 +1510,16 @@ public final class ClosRegistry {
 	 * {@code .kb/pathnames.md}), {@code restart} (a restart is a record list, whose class
 	 * is {@code cons}) and {@code structure-class} (a structure's class is a
 	 * {@code standard-class}). ANSI's class lists name them, and {@code find-class} of a
-	 * standard class name answers a class.
+	 * standard class name answers a class. The {@link #SUBTYPE_CLASS_NAMES} join them.
 	 */
-	public static final List<String> FIND_CLASS_ONLY_CLASS_NAMES = List.of("STANDARD-OBJECT", "SEQUENCE", "LIST",
-			"NUMBER", "REAL", "RATIONAL", "STRUCTURE-OBJECT", "PACKAGE", "LOGICAL-PATHNAME", "RESTART",
-			"STRUCTURE-CLASS");
+	public static final List<String> FIND_CLASS_ONLY_CLASS_NAMES = findClassOnlyClassNames();
+
+	private static List<String> findClassOnlyClassNames() {
+		List<String> names = new java.util.ArrayList<>(List.of("STANDARD-OBJECT", "SEQUENCE", "LIST", "NUMBER", "REAL",
+				"RATIONAL", "STRUCTURE-OBJECT", "PACKAGE", "LOGICAL-PATHNAME", "RESTART", "STRUCTURE-CLASS"));
+		names.addAll(SUBTYPE_CLASS_NAMES);
+		return List.copyOf(names);
+	}
 
 	/**
 	 * The names of the types this registry holds no entry of: the built-in classes, the
@@ -1503,11 +1534,23 @@ public final class ClosRegistry {
 		names.addAll(FIND_CLASS_ONLY_CLASS_NAMES);
 		names.addAll(List.of(CLASS_NAME, STANDARD_CLASS_NAME, BUILT_IN_CLASS_NAME, "GENERIC-FUNCTION",
 				"STANDARD-GENERIC-FUNCTION", "METHOD", "STANDARD-METHOD", "METHOD-COMBINATION"));
-		names.addAll(List.of("NIL", "ATOM", "BASE-CHAR", "BASE-STRING", LispNames.BFLOAT16, "BIGNUM", "BIT",
-				"COMPILED-FUNCTION", "DOUBLE-FLOAT", "EXTENDED-CHAR", "FIXNUM", "LONG-FLOAT", "SHORT-FLOAT",
-				"SIGNED-BYTE", "SIMPLE-ARRAY", "SIMPLE-BASE-STRING", "SIMPLE-BIT-VECTOR", "SIMPLE-STRING",
-				"SIMPLE-VECTOR", "SINGLE-FLOAT", "STANDARD-CHAR", "UNSIGNED-BYTE"));
+		names.addAll(List.of("NIL", "ATOM", "BASE-CHAR", LispNames.BFLOAT16, "BIT", "COMPILED-FUNCTION",
+				"EXTENDED-CHAR", "LONG-FLOAT", "SHORT-FLOAT", "SIGNED-BYTE", "STANDARD-CHAR", "UNSIGNED-BYTE"));
 		return Set.copyOf(names);
+	}
+
+	/**
+	 * Whether every value of the class of this name is an instance whose type is its
+	 * layout's name: a structure, a condition or a class of a program's or a library's.
+	 * Not so of a standard name with no entry here, nor of rontolisp's own names, the
+	 * Gray stream classes, whose instances the {@link #COMPOSITE_STREAM_CLASS_NAMES} are.
+	 * @param className the name, as spelled
+	 * @return whether the class is known to have no other value
+	 */
+	public static boolean hasInstancesAlone(LispSymbol className) {
+		PackageRegistry.QualifiedName qualified = className.qualifiedName();
+		return !UNREGISTERED_TYPE_NAMES.contains(className.unqualifiedName()) && (qualified == null
+				|| !LispNames.RONTOLISP_PKG.equals(PackageRegistry.canonicalBuiltinName(qualified.pkg())));
 	}
 
 	/**
@@ -1612,6 +1655,27 @@ public final class ClosRegistry {
 		for (int i = 0; i < slots.size(); i++) {
 			registerSlotPosition(slots.get(i).baseName(), i + 1);
 		}
+	}
+
+	private java.util.Set<String> unconstructedTags = java.util.Set.of();
+
+	/**
+	 * Records the tags of registered classes the program can hold no instance of, so that
+	 * a type test of one is false where it is compiled.
+	 * @param tags the {@code %class-} tags
+	 */
+	public void leaveUnconstructed(java.util.Set<String> tags) {
+		this.unconstructedTags = java.util.Set.copyOf(tags);
+	}
+
+	/**
+	 * Whether the program can hold no instance of the tag's class
+	 * ({@link #leaveUnconstructed}).
+	 * @param tag the {@code %class-} tag
+	 * @return whether none can be constructed
+	 */
+	public boolean isUnconstructed(String tag) {
+		return this.unconstructedTags.contains(tag);
 	}
 
 	/**
@@ -2909,6 +2973,22 @@ public final class ClosRegistry {
 		this.methodSetChanges = true;
 	}
 
+	private boolean methodConstruction;
+
+	/**
+	 * Whether a program compiled without the generic-function protocol has the
+	 * constructor of {@code standard-method}.
+	 * @return {@code true} once {@link #recordMethodConstruction} ran
+	 */
+	public boolean constructsMethods() {
+		return this.methodConstruction;
+	}
+
+	/** Records that the program gets the constructor of {@code standard-method}. */
+	public void recordMethodConstruction() {
+		this.methodConstruction = true;
+	}
+
 	/**
 	 * Records that the generic-function protocol runtime is loaded (interpreter) or
 	 * prepended (compile paths), seeding the method metaobject classes it instantiates.
@@ -3677,7 +3757,8 @@ public final class ClosRegistry {
 	 * @return its expansion, or null when neither knows it
 	 */
 	@Nullable public LispVal expandDeftypeSpecifier(LispCons specifier) {
-		DeftypeInstance instance = this.deftypeInstances.get(specifier.print());
+		DeftypeInstance instance = this.deftypeInstances.isEmpty() ? null
+				: this.deftypeInstances.get(specifier.print());
 		if (instance != null) {
 			return instance.expansion();
 		}

@@ -2060,6 +2060,17 @@ cases:
               } catch (IllegalStateException | NullPointerException e) {
                   System.out.println("multi-catch " + e.getClass().getSimpleName());
               }
+              // what a raw type let in, used as what the type argument says it is
+              List raw = new ArrayList();
+              raw.add(1);
+              List<String> polluted = raw;
+              try {
+                  System.out.println(polluted.get(0).length());
+              } catch (RuntimeException e) {
+                  System.out.println("polluted " + e.getClass().getName());
+              }
+              Runnable nothing = args.length > 5 ? () -> { } : null;
+              attempt("function", () -> nothing.run());
           }
       }
     expected: |
@@ -2107,6 +2118,8 @@ cases:
       indexes evaluated 3 22
       -9223372036854775807 -9223372036854775804 [-9223372036854775808, -9223372036854775807, -9223372036854775808] [-9223372036854775808, -9223372036854775807]
       multi-catch NullPointerException
+      polluted java.lang.ClassCastException
+      function: java.lang.NullPointerException true
   # try-with-resources is the statement the language specifies: the resources closed in
   # reverse, a null one skipped, an exception of close suppressed by the body's, a
   # return leaving through the closing; a finally may return, break and continue.
@@ -19104,6 +19117,7 @@ standalone:
   # catch clause that every exception of its try it could take was taken before. A call
   # given a raw type where its method wants a parameterized one is of the erasure of the
   # type the method returns, whatever its value is wanted as (`Collections.max(raw)`).
+  # A value of another class called as a lambda is the language's ClassCastException.
   - name: the-unchecked-warnings-are-printed-before-the-program-runs
     file: Unchecked.java
     source: |
@@ -19160,6 +19174,14 @@ standalone:
                   }
               } catch (java.io.FileNotFoundException e) {
               } catch (java.io.IOException e) {
+              }
+              for (Object o : new Object[] {1, false}) {
+                  try {
+                      java.util.function.Supplier<String> made = args.length > 5 ? () -> "made" : quiet(o);
+                      System.out.println(made.get());
+                  } catch (RuntimeException e) {
+                      System.out.println("called " + e.getClass().getName());
+                  }
               }
           }
       }
@@ -19284,6 +19306,8 @@ standalone:
     stdout: |
       1 2 2 0 uq
       x [x, x]
+      called java.lang.ClassCastException
+      called java.lang.ClassCastException
   # An uncaught exception is the line a JDK writes on standard error -- the exception's
   # toString() -- and the status 1; where a JDK's stack trace follows, the interpreter and
   # the JVM name where it was raised (`at`).
@@ -22374,7 +22398,7 @@ standalone:
   # boolean comes back T or NIL, a string the program's own. A failure of the host is one
   # exception whichever way the run time reads it: off the condition, as a catch does,
   # and off the condition's report, as the line of what nothing caught does; a field read
-  # of null is one, and of what is no object an error naming neither field nor class. A Lisp list,
+  # of null is one, and of what is no object a ClassCastException. A Lisp list,
   # vector or hash table handed where Java takes an Iterable, a List or a Map is a view of
   # it, NIL the empty list: a change of a list keeps its first cell, a vector's length is
   # fixed. A collection Java hands back is a list, a map an EQUAL hash table, a view the
@@ -22402,6 +22426,8 @@ standalone:
       (both (lambda () (cell-value (at (vector nil) 0))))
       (both (lambda () (|Point.x| (at (vector nil) 0))))
       (both (lambda () (|Point.x| (at (vector 5) 0))))
+      (both (lambda () (funcall (at (vector 5) 0))))
+      (both (lambda () (funcall (at (vector t) 0))))
       (format t "~a ~a ~a~%" (|Geometry.sum(Iterable)| (list 1 2 3))
               (|Geometry.sum(Iterable)| (vector 4 5)) (|Geometry.sum(Iterable)| nil))
       (let ((xs (list 1 2 3)))
@@ -22427,8 +22453,12 @@ standalone:
       Exception in thread "main" java.lang.NullPointerException
       java.lang.NullPointerException
       Exception in thread "main" java.lang.NullPointerException
-      java.lang.RuntimeException: slot: The value 5 is not of type STRUCTURE-OBJECT
-      Exception in thread "main" java.lang.RuntimeException: slot: The value 5 is not of type STRUCTURE-OBJECT
+      java.lang.ClassCastException
+      Exception in thread "main" java.lang.ClassCastException
+      java.lang.ClassCastException
+      Exception in thread "main" java.lang.ClassCastException
+      java.lang.ClassCastException
+      Exception in thread "main" java.lang.ClassCastException
       6 9 0
       T ("first" "zero" 2)
       java.lang.UnsupportedOperationException #("zero" 2)

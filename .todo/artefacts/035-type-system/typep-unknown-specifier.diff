@@ -1,0 +1,52 @@
+diff --git a/src/main/java/am/ik/rontolisp/macro/LispMacroExpander.java b/src/main/java/am/ik/rontolisp/macro/LispMacroExpander.java
+index 844bfc0b7..2a7f09287 100644
+--- a/src/main/java/am/ik/rontolisp/macro/LispMacroExpander.java
++++ b/src/main/java/am/ik/rontolisp/macro/LispMacroExpander.java
+@@ -58563,15 +58563,42 @@ public final class LispMacroExpander {
+ 			return listToCons(List.of(new LispSymbol(LispNames.TYPEP_RUNTIME), parts.get(1), typeArg));
+ 		}
+ 		LispSymbol temp = new LispSymbol("__typep" + ROTATEF_COUNTER.getAndIncrement());
+-		LispVal test;
++		return makeLet(temp.name(), parts.get(1),
++				makeIf(typeTestOrError(temp, spec, closRegistry), LispTrue.INSTANCE, LispNil.INSTANCE));
++	}
++
++	/**
++	 * The test of a literal specifier, an {@code error} standing where the specifier or a
++	 * part of an {@code or}, {@code and} or {@code not} is none {@code typep} takes: an
++	 * unknown name, a malformed specifier, a {@code (function ...)} with a signature. The
++	 * parts in front of that one still decide, as SBCL's do. A specifier computed at run
++	 * time answers nil there ({@code .kb/declarations-type-checks.md}).
++	 */
++	private static LispVal typeTestOrError(LispSymbol value, LispVal spec, ClosRegistry closRegistry) {
++		if (spec instanceof LispCons cons && LispNames.FUNCTION.equals(compoundTypeHead(cons))
++				&& cons.cdr() instanceof LispCons signature && !isWildcardTypeArgument(signature.car())) {
++			return specifierError("Function types are not a legal argument to TYPEP: ", spec);
++		}
+ 		try {
+-			test = makeTypeTest(temp, spec, closRegistry);
++			return makeTypeTest(value, spec, closRegistry);
+ 		}
+ 		catch (IllegalArgumentException unsupportedType) {
+-			// An unknown (user deftype) specifier: lite, matches nothing.
+-			test = LispNil.INSTANCE;
++			String head = spec instanceof LispCons cons ? compoundTypeHead(cons) : null;
++			if (!LispNames.OR.equals(head) && !LispNames.AND.equals(head) && !LispNames.NOT.equals(head)) {
++				return specifierError("unknown type specifier: ", spec);
++			}
++			List<LispVal> parts = ((LispCons) spec).toList();
++			List<LispVal> test = new java.util.ArrayList<>();
++			test.add(new LispSymbol(head));
++			for (LispVal part : parts.subList(1, parts.size())) {
++				test.add(typeTestOrError(value, part, closRegistry));
++			}
++			return listToCons(test);
+ 		}
+-		return makeLet(temp.name(), parts.get(1), makeIf(test, LispTrue.INSTANCE, LispNil.INSTANCE));
++	}
++
++	private static LispVal specifierError(String message, LispVal spec) {
++		return listToCons(List.of(new LispSymbol(LispNames.ERROR), textDatum(message + spec.print())));
+ 	}
+ 
+ 	/**

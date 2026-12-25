@@ -192,6 +192,10 @@ final class WasmLetCompiler {
 		// then checks what its value's shape does not prove (RawLocal.declared).
 		Map<String, WasmIntFusionCompiler.Range> exactRanges = new HashMap<>();
 		Set<String> checkedExact = new HashSet<>();
+		// The exact ones nothing assigns after their init, which are read boxed as the
+		// box it came in, and the ones boxed by a call (RawLocal.boxedIn, boxedByCalls).
+		Set<String> initOnly = new HashSet<>();
+		Set<String> boxedByCall = new HashSet<>();
 		boolean exactSpeed = WasmIntFusionCompiler.speedTradesEnabled(ctx);
 		// At the size level only a declared fixnum binding whose every use is a
 		// comparison operand is kept raw: each of its sites then compares the i64
@@ -266,24 +270,32 @@ final class WasmLetCompiler {
 					scope.add(new LispCons(new LispSymbol(LispNames.SETQ), new LispCons(pairList.get(0),
 							new LispCons(pairList.get(1), am.ik.rontolisp.LispNil.INSTANCE))));
 					scope.addAll(bodyExprs);
-					// read mostly raw, or what would be a dual local read raw no less
-					// often than boxed, its subscripts raw reads: the declaration makes
-					// every store one the slot takes, and a boxed read of the slot is a
-					// box in line where the dual one's is a call, at each subscript too
+					// read mostly raw; or what would be a dual local, the declaration
+					// making every store one the slot takes, its boxed reads a call as
+					// the dual one's are where they outnumber the raw ones, subscripts
+					// among them; or read raw twice and never assigned, the boxed reads
+					// then the box the init came in
 					boolean shaped = WasmIntFusionCompiler.isRawAssignShaped(pairList.get(1), ctx);
 					for (LispVal value : assigned) {
 						shaped = shaped || WasmIntFusionCompiler.isRawAssignShaped(value, ctx);
 					}
 					range = am.ik.rontolisp.compiler.DeclaredIntegerTypes.readMostlyRaw(name, scope)
 							|| shaped && am.ik.rontolisp.compiler.DeclaredIntegerTypes.usedRaw(name, bodyExprs)
-									&& am.ik.rontolisp.compiler.DeclaredIntegerTypes.readNoLessRaw(name, scope)
+							|| assigned.isEmpty()
+									&& am.ik.rontolisp.compiler.DeclaredIntegerTypes.rawUses(name, bodyExprs) > 1
 											? new WasmIntFusionCompiler.Range(declared.lo(), declared.hi()) : null;
 					if (range != null) {
 						checkedExact.add(name);
+						if (!am.ik.rontolisp.compiler.DeclaredIntegerTypes.readNoLessRaw(name, scope)) {
+							boxedByCall.add(name);
+						}
 					}
 				}
 				if (range != null) {
 					exactRanges.put(name, range);
+					if (assigned.isEmpty()) {
+						initOnly.add(name);
+					}
 				}
 			}
 		}
@@ -413,8 +425,11 @@ final class WasmLetCompiler {
 					WasmIntFusionCompiler.RawLocal raw = checkedExact.contains(name)
 							? WasmIntFusionCompiler.RawLocal.declared(ctx.allocI64Temp(), exact.lo(), exact.hi())
 							: WasmIntFusionCompiler.RawLocal.exact(ctx.allocI64Temp(), exact.lo(), exact.hi());
-					WasmIntFusionCompiler.compileRawStore(pairList.get(1), ctx, raw);
-					rawRegistrations.put(name, raw);
+					if (boxedByCall.contains(name)) {
+						raw = raw.boxedByCalls();
+					}
+					int box = WasmIntFusionCompiler.compileRawStore(pairList.get(1), ctx, raw);
+					rawRegistrations.put(name, initOnly.contains(name) ? raw.boxedIn(box) : raw);
 					continue;
 				}
 				if (rawEligible.contains(name)) {

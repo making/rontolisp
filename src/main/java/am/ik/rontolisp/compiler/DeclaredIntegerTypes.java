@@ -189,11 +189,24 @@ public final class DeclaredIntegerTypes {
 	}
 
 	/**
+	 * How often a variable is read raw, as {@link #readMostlyRaw} counts it.
+	 * @param name the variable
+	 * @param body the forms of its scope
+	 * @return its raw uses
+	 */
+	public static int rawUses(String name, List<LispVal> body) {
+		int[] uses = new int[2];
+		for (LispVal form : body) {
+			countUses(name, form, false, false, true, uses);
+		}
+		return uses[0];
+	}
+
+	/**
 	 * Whether a variable is read raw at all and no less often than boxed, where the one
-	 * subscript of an element access is a raw read too: the choice between a slot alone
-	 * and a slot beside a box (wasm-GC's dual local) for a declared variable some
-	 * assignment gives a slot. Read boxed, the slot alone is boxed in line; the dual one
-	 * is asked through a call, at each subscript too.
+	 * subscript of an element access is a raw read too: the choice between a box in line
+	 * at each boxed read and a call for one, for a declared variable kept in a slot on
+	 * wasm-GC.
 	 * @param name the variable
 	 * @param body the forms of its scope
 	 * @return whether it has a raw use and no more boxed uses than raw ones

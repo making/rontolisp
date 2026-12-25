@@ -16,22 +16,46 @@ both in `deviations.md`, each waiting for a program that needs it: a later use a
 with no cause (nothing holds the error's text; holding it is the 31 KB of wasm a handler
 costs); an eager initialization raises such an error before `main`.
 
-- **A program that throws one exception is 33,093 B of wasm** (`Fib` 2,687 B; the
-  artefacts' `README.md`, "walk/"). The print-object walk every such program carries
-  (`%print-object-str`: a `type-error`'s datum is any value) writes to one stream and is
-  5.1 KB of code; what else a raw failure's report needs is the value printers (1.7 KB
-  each), `%condition-report-str` and its report lambdas (2.7 KB), `%signal-text` (1.0 KB).
-  The lead this item held -- the value printers calling the generated leaf for an instance
-  they meet, so that no compiled program carries the walk -- needs wasm's to-string capture
-  made reentrant first: `_princ_to_str` writes into linear memory at `HEAP_PTR` under one
-  global flag, and Lisp code run in the middle of it (a method, a report) would start and end
-  a capture of its own there (`.kb/clos.md`, "print-object"). The JVM's printers build Java
-  strings; their render path (`_renderPath`, `_renderDepth`) would be saved around the call,
-  and the call's own unwinding restored. The interpreter keeps the walk either way, so the
-  printers would have to stop where it does (an array of rank other than 1 is not walked).
-  Also: the prelude keeps a function a program names in ANY position
-  (`LispPreludeLibrary.process`, `symbolNames`): `'bit` in `type-of`'s and `java.lisp`'s
-  comparisons keeps `bit` in `examples/java/shop` (131 B).
+- **What a program that throws one exception still carries** (2026-12-25; `init/size/Throws.java`
+  of the artefacts, raw / gzip -9: 9,375 / 4,823 B `--optimize=closed`, 10,658 / 5,161 by
+  default, 20,105 / 10,278 and 23,697 / 11,124 that morning, 33,093 raw 2026-12-05; `Fib`
+  2,126 / 1,277). A module that is Java alone signals its raw failures itself and carries no
+  print-object walk, no operand report and no list or structure printing
+  (`.kb/error-handling.md`, "A program that signals its raw failures itself"), so the lead this
+  item held for it -- the value printers calling the generated leaf, over a reentrant to-string
+  capture -- is a question of Common Lisp programs alone. Left, measured in that module (code
+  6,634 B, data 2,228 B):
+  - `_subseq` 509 B, `_string_concat` 479, `_str_search` 470 (`%java-uncaught-line` asks whether
+    the text begins with `java.`), `%condition-report-str` 412, `_princ_to_str` 339, `_tilde` 308
+    (an error's text is stored as a format control and undone by the report), `%signal-text` 230,
+    `%check-stream-runtime` 157.
+  - About 600 B of the data are layouts nothing refers to: `usedLayoutTags` keeps every tag that
+    is neither a class's nor a structure's (`%PATHNAME`, `%SYNONYM-STREAM`, `%STREAM`,
+    `%READTABLE`, `%RANDOM-STATE`) and, behind a landing pad, those the fixed landings build
+    (`TYPE-ERROR`, `PROGRAM-ERROR`, `UNBOUND-VARIABLE`), which here build none. Every module
+    holding an instance has them, Common Lisp's too.
+  - In a Spring Worker, the wrong-argument-count report: `_arity_err` 340 B, its message
+    pieces, and in each of five per-arity dispatchers (314-378 B) the code that tells the
+    callee's shape. A lambda of another count is, in Java, one called through an interface it
+    does not implement: a raw failure would do. The report switched off (`arityReport` null)
+    takes 1.7 KB more off hello-mvcfn-spring's Worker (547,759 B: 545,893 with
+    `_prin1_to_str` alone, 544,150 with both), but a dispatcher's no-match arm is then
+    `unreachable` and has to raise (`emitDispatchCases`, "End default block"; the spread
+    `_arity_chk` likewise).
+  - `%java-no-receiver` makes a text out of the signature each generated dispatcher hands it
+    (`run() has no implementation for its receiver`); a JDK's answer is `ClassCastException`,
+    which needs neither (not measured).
+- **What an unchecked cast let through** is not yet a `ClassCastException` everywhere
+  (`deviations.md`, the artefacts' "raw/"): a call through an interface a class implements too
+  (`%java-no-receiver`) and of a lambda of another count are a `RuntimeException`, a value read
+  as a `boolean` a `NullPointerException` (`%java-unbox-boolean`), all on the four backends; an
+  unboxing as `int` and a call of an interface's method trap on wasm alone.
+- **`Object.toString()` of a class overriding `hashCode()` alone** writes the identity hash on
+  the four backends, a JDK's `hashCode()`'s (the artefacts' `raw/Digits.java`).
+- **Not run with a native binary** since a module of Java alone signals its raw failures itself:
+  the "Verify native image" selection. Its Java programs passed through the JVM's CLI
+  (`FetchSpecE2eTest#javaHttpClient`, 2026-12-26: 139 passed; the 5 of its `--native` leg
+  need a build that carries the precompile shim).
 - **`StackOverflowError`** where a backend can (`.kb/interpreter-stack.md`); it waits for a
   program that needs it.
 - **A `NullPointerException` the run time raises has no message**; a JDK's names the null

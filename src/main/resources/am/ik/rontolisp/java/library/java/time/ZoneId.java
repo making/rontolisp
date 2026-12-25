@@ -150,19 +150,17 @@ public abstract class ZoneId implements Serializable {
                 : rules.isFixedOffset() ? new ZoneRegion(id, rules.getStandardOffset(null)) : new TzRegion(id, rules);
     }
 
-    /** A zone by its name alone, or null where the text is none the library knows. */
+    /**
+     * A zone by its name alone, or null where the text is none the library knows: the
+     * table, which holds none of the names computed here, is read for the others alone.
+     */
     static ZoneId region(String id) {
-        if (regional()) {
-            ZoneId held = held(id);
-            if (held != null) {
-                return held;
-            }
-        }
         if (id.equals("UT")) {
             return new ZoneRegion(id, ZoneOffset.UTC);
         }
         int seconds = named(id);
-        return seconds == Integer.MIN_VALUE ? null : new ZoneRegion(id, ZoneOffset.ofTotalSeconds(seconds));
+        return seconds == Integer.MIN_VALUE ? (regional() ? held(id) : null)
+                : new ZoneRegion(id, ZoneOffset.ofTotalSeconds(seconds));
     }
 
     /** How long the prefix of a zone written as UTC, GMT or UT and an offset is, or 0. */

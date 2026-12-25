@@ -12,6 +12,9 @@ level", was measured with, 2026-12-24 at `5405e370a` (wasmtime 51.0.0, wasm-tool
 | `tools/hist.py DUMP [N]` | the code section's bytes by mnemonic and the commonest runs of 2 to 5 instructions (overlapping) |
 | `tools/byfunc.py DUMP NAMES` | the integer idioms by the function holding them, the functions grouped by where they come from (a library's Java, the JDK's, the run time's Lisp): reads that bail, plain and of a dual local, two-block reads, boxes of a local as it stands and of a value just computed. NAMES is the `[func-size]` lines `-Drontolisp.wasm.debug-func-sizes` prints |
 | `tools/javabail.py DUMP NAMES` | the Java methods by their reads that bail, and what stands behind such a read |
+| `tools/duals.py DUMP NAMES` | what is left of the dual locals (reads `tools/dumpfn.py`): the snapshot barriers and the shadow tests by the function holding them, with their bytes, and the calls by callee |
+| `values-once.patch` | a pass that is not in the tree, `git apply` at `b813df08a`: `WasmValuesOnce` (a value computed again, computed once: value numbers over a finished body), `WasmStoredFields` (which fields a call can store) and `WasmBoxedReads.reads`. The compiler does not call it |
+| `tools/dumpstage.py COPY`, `tools/Replay.java` | the measurement of such a pass without a compile each: a copy of `WasmLispCompiler.java` edited to write the module in front of the misses' landings under `-Dstage.dir`, then the last passes of the speed levels over that file, with the pass or without. Without it the bytes are the compiler's (`cmp`). `Replay.java` compiles in front of the compiler's classes with the patch applied |
 | `tools/fn.py DUMP INDEX [FROM] [TO]` | one function's instructions, indented by frame |
 | `tools/bcompile.sh`, `tools/btime.py` | the programs of `bench/` compiled and precompiled under a tag, then their CPU (user + sys) over N rounds with the tags taken in turn: the least and the median |
 | `bench/FieldBench.java` | slot reads through `this` and through another reference |
@@ -19,6 +22,7 @@ level", was measured with, 2026-12-24 at `5405e370a` (wasmtime 51.0.0, wasm-tool
 | `bench/NullBench.java`, `bench/NullBench2.java` | dereferences no test proved: a method on a ring's node, a string's length and character; `cold` holds the sites that make a shared test pay |
 | `bench/ArithBench.java` | `double` and `long` loops (a Java program's register sites are fallbacks: this loop reaches none) |
 | `bench/Macro.java` | `HashMap`, `ArrayList`, a sort, `TreeMap`, `StringBuilder` |
+| `bench/Base64Bench.java` | the JDK's Base64 encoder and its two decoders over 3,000 bytes: `int` parameters handed on and computed with |
 | `bench/TestBench.java` | class tests of one reference: a chain of `instanceof` over five classes and an interface's method; a JDK 25 prints `27050400000`, as every backend |
 | `bench/Wrong.java` | receivers a body is not written for: a method reference's null, an unchecked cast's string, reflection's null and wrong class (the JDK's lines: `6`, `npe of a method reference`, `cce of a cast`, `cce of a call`, `6`, `npe of invoke`, `iae of invoke`) |
 | `bench/ForEachProbe.java`, `bench/SwitchProbe.java` | an enhanced `for` beside the `for` it stands for; a `switch` over an `int` its method computes with, cases side by side and as far apart as an `int` goes (a JDK 25's two lines on every backend) |
@@ -76,3 +80,13 @@ least / the median: `EachBench` 0.919 / 0.870, `LengthBench` 0.768 / 0.939, `Swi
 0.636 (7 rounds each), `Macro` 1.155 / 1.152 of 9 rounds and 0.986 / 1.046 of 17; `IntBench` the
 same bytes. The two probes print a JDK 25's lines and `lengths-and-keys.lisp` the interpreter's on
 every backend, at the default, the size and the off level.
+
+A declared variable handed on in the box it came in (`.kb/wasm-unboxed-locals.md`, "The exact
+flavour"), the tree of `6839b6783` with and without it, load 8-13 of 64, the least / the median:
+`Macro` 0.984 / 1.005 and `SwitchBench` 1.000 / 0.939 (11 rounds), `Base64Bench` 1.030 / 1.028 (41
+rounds; 1.000 / 1.000 of 21 with the binding exact and no box kept, so the box is what costs).
+`IntBench`, `IntSmall`, `IntBig`, `ArithBench`, `LengthBench`, `EachBench` and `FieldBench` are the
+same bytes with and without.
+
+A value computed again, computed once (`values-once.patch`, 2026-12-26): no program was timed.
+The numbers are `.kb/optimize-dead-code-elimination.md`'s, "A value computed again".

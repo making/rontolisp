@@ -26,6 +26,7 @@ import am.ik.rontolisp.PackageResolver;
 import am.ik.rontolisp.UiopExports;
 import am.ik.rontolisp.macro.EvalMacroRows;
 import am.ik.rontolisp.macro.LispMacroExpander;
+import am.ik.rontolisp.macro.MacroCallShapes;
 import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.macro.UserMacroRows;
 import org.jspecify.annotations.Nullable;
@@ -89,7 +90,8 @@ public final class EvalReferences {
 	/**
 	 * What a form read at run time cannot reach unless the program names it.
 	 * {@code sleep}: under {@code --component} its wrapper puts the whole module in async
-	 * mode. {@code load}: a reference keeps every library definition from the pruner. The
+	 * mode. {@code load}: a reference keeps every library definition from the pruner, so
+	 * it comes only with a program whose code calls it, where they are kept already. The
 	 * package-qualified operators are out of {@link #GATED_OPERATORS} altogether: the
 	 * {@code rontolisp:} natives refuse the compile on the backends without them. The
 	 * others are the library functions that would bring the most code for a program that
@@ -321,15 +323,20 @@ public final class EvalReferences {
 			rowOperators.addAll(user.walks);
 			rowOperators.addAll(library.walks);
 		}
-		EvalMacroRows.Selection rows = EvalMacroRows.select(rowOperators,
+		EvalMacroRows.Needs needs = new EvalMacroRows.Needs(
 				readForms || user.bindsSpecial(library) || library.bindsSpecial(user),
 				readForms || user.bindsSpecialParameter(library) || library.bindsSpecialParameter(user),
-				writesMacroFunctions(program), LispMacroExpander.usesRestartSystem(program), macroRowNames);
+				readForms || user.malformed, readForms || user.ordersStores, readForms || user.declaredPlaces,
+				writesMacroFunctions(program), LispMacroExpander.usesRestartSystem(program));
+		EvalMacroRows.Selection rows = EvalMacroRows.select(rowOperators, needs, macroRowNames);
 		Set<String> operators = new TreeSet<>(readForms ? GATED_OPERATORS : spelled);
 		operators.addAll(rows.quoted());
 		operators.retainAll(GATED_OPERATORS);
 		if (readForms) {
 			operators.removeAll(NOT_REFERENCED_FOR_READ_FORMS);
+			if (user.namesLoad) {
+				operators.add(LispNames.LOAD);
+			}
 		}
 		operators.addAll(stringNamed);
 		Set<String> named = new TreeSet<>();
@@ -684,6 +691,21 @@ public final class EvalReferences {
 		/** Whether the data spells a {@link #LAMBDA_BINDERS} at all. */
 		boolean makesFunctions;
 
+		/**
+		 * Whether the program's data holds a form with an argument count its operator
+		 * does not take, or a place that is none ({@link MacroCallShapes}).
+		 */
+		boolean malformed;
+
+		/**
+		 * Whether it holds a store {@link EvalMacroRows#storesOutOfOrder}, or a
+		 * {@code setf} apart from what it stores.
+		 */
+		boolean ordersStores;
+
+		/** Whether it holds one {@link EvalMacroRows#storesInDeclaredPlace}. */
+		boolean declaredPlaces;
+
 		/** The names the program defines, or proclaims, special. */
 		final Set<String> declaredSpecial = new TreeSet<>();
 
@@ -714,7 +736,11 @@ public final class EvalReferences {
 		/** Whether a {@code read} or a {@code read-from-string} takes unseen text. */
 		boolean reads;
 
+		/** Whether the program runs forms of text it does not hold. */
 		boolean loads;
+
+		/** Whether the program's code calls {@code load}. */
+		boolean namesLoad;
 
 		Scan(boolean ofSystem) {
 			this.ofSystem = ofSystem;
@@ -787,6 +813,9 @@ public final class EvalReferences {
 			LispVal evaluated = evaluatedLiteral(form);
 			if (evaluated != null) {
 				this.evaluates = true;
+				if (evaluated instanceof LispCons whole) {
+					judge(whole);
+				}
 				datum(evaluated, false);
 				return;
 			}
@@ -813,6 +842,9 @@ public final class EvalReferences {
 			if (bindings != null) {
 				cursor = bindings;
 			}
+			if (listed(form) instanceof LispCons elements && quoted(elements.car()) instanceof LispSymbol operator) {
+				judge(new LispCons(operator, elements.cdr()));
+			}
 			while (cursor instanceof LispCons cons) {
 				if (cons.car() instanceof LispSymbol head) {
 					String name = standardName(head);
@@ -828,7 +860,8 @@ public final class EvalReferences {
 							&& argument.car() instanceof LispString unseen) {
 						FunctionDesignators.namesRead(unseen.value()).forEach(this::nameIn);
 					}
-					this.loads = this.loads || LispNames.LOAD.equals(name);
+					this.namesLoad = this.namesLoad || LispNames.LOAD.equals(name);
+					this.loads = this.loads || this.namesLoad;
 					if (name == null) {
 						evaluatesByUiop(head, cons.cdr());
 					}
@@ -1105,6 +1138,8 @@ public final class EvalReferences {
 			if (this.held.contains(SPECIAL)) {
 				this.declaredInData.addAll(this.held);
 			}
+			this.ordersStores = this.ordersStores || this.held.contains(LispNames.SETF);
+			this.declaredPlaces = this.declaredPlaces || this.held.contains(LispNames.THE);
 		}
 
 		/**
@@ -1186,6 +1221,7 @@ public final class EvalReferences {
 					return;
 				}
 			}
+			judge(list);
 			LispVal cursor = list;
 			while (cursor instanceof LispCons cell) {
 				cursor = cell.cdr();
@@ -1207,6 +1243,17 @@ public final class EvalReferences {
 			if (anywhere && cursor instanceof LispSymbol end) {
 				piece(end, LispNil.INSTANCE);
 			}
+		}
+
+		/** Counts what a form of the program's own asks of {@code _eval} by its shape. */
+		private void judge(LispCons form) {
+			if (this.ofSystem) {
+				return;
+			}
+			this.malformed = this.malformed || MacroCallShapes.problem(form) != null
+					|| MacroCallShapes.storesInNoPlace(form);
+			this.ordersStores = this.ordersStores || EvalMacroRows.storesOutOfOrder(form);
+			this.declaredPlaces = this.declaredPlaces || EvalMacroRows.storesInDeclaredPlace(form);
 		}
 
 		/** Counts a symbol among others of the program's data, and what follows it. */
@@ -1245,6 +1292,7 @@ public final class EvalReferences {
 			}
 			if (!(arguments instanceof LispCons rest)) {
 				this.bindsAnyName = this.bindsAnyName || !this.ofSystem && LET_BINDERS.containsKey(name);
+				this.ordersStores = this.ordersStores || !this.ofSystem && LispNames.SETF.equals(name);
 				if (!this.ofSystem && LAMBDA_BINDERS.containsKey(name)) {
 					this.makesFunctions = true;
 					this.bindsAnyParameter = true;

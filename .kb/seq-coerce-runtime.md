@@ -32,10 +32,10 @@ declining-primitive shape of `.kb/binary-sequence-io.md`, in Java:
 
 1. `coerceSequenceTypeName` reads the result type SYNTACTICALLY, normalized as
    `expandCoerce` does: qualifier dropped,
-   `simple-string`/`base-string`/`simple-base-string` -> `STRING`,
-   `simple-vector` -> `VECTOR`. Only `LIST`, `STRING`, `VECTOR` answer; a
-   computed designator, compound spec, float type or unresolvable deftype name
-   answers null and goes to the expansion.
+   `base-string` -> `STRING`, `simple-base-string` -> `SIMPLE-STRING`. Only
+   `LIST`, the two strings, `VECTOR` and `SIMPLE-VECTOR` answer; a computed
+   designator, a compound spec or any other name answers null and goes to the
+   expansion.
 2. The value form is evaluated ONCE, then `coerceSequenceFast` answers or
    declines with null.
 3. A decline re-runs the expansion over that value, re-quoted as
@@ -76,12 +76,10 @@ Each arm reproduces its `expandCoerce` body exactly, oddities included:
   ([copy-list-runtime.md](copy-list-runtime.md)). A dotted tail declines here and
   under `'vector`: the expansion's walk signals it (`ENDP`'s, `LENGTH`'s
   type-error), where taking the elements before it answered a shorter sequence.
-- **`'vector`** -- a list or string fills a fresh rank-1 `LispArray`; a vector
-  (a packed float array included) is itself; anything else DECLINES, and the
-  expansion signals `COERCE`'s `SEQUENCE` type-error (`(coerce 5 'vector)` answered
-  `5` until 2026-09-27). An unresolvable deftype name, which defaults to the vector
-  conversion, keeps the identity for a non-sequence (`coerceToVectorBody`'s lenient
-  arm): its value may already be of that type.
+- **`'vector`** -- a list fills a fresh rank-1 `LispArray`; a vector, a string and a
+  packed one included, is itself; anything else DECLINES, and the expansion signals
+  `COERCE`'s `SEQUENCE` type-error. **`'simple-vector`** is itself for a simple
+  general vector alone and a fill of the elements for any other sequence.
 
 No primitive was added to the compile paths: it would cost every wasm module
 bytes for a problem they do not have (`.kb/sequence-op-runtimes.md`).
@@ -239,9 +237,7 @@ index, everywhere one can be written:
   representation, a bound, an argument order or the `:from-end` direction, the
   arm follows or starts declining it in the same commit; the ci-spec cases catch
   the drift, running one program on the interpreter (the arms) and three backends
-  that run the expansion / the `defun`. Same rule if `coerceToVectorBody` learns
-  to rebuild a packed array (today `LispFloatArray` is served for `'list`,
-  identity for `'vector`). Making `mismatch`'s `:from-end` CLHS-correct is a
+  that run the expansion / the `defun`. Making `mismatch`'s `:from-end` CLHS-correct is a
   prelude-SOURCE change that moves every backend at once and lifts the matching
   decline with it.
 - **Serving the declined shapes** (`:key`, a user `:test`) means an `apply` per

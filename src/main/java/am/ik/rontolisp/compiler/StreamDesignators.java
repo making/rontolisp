@@ -72,7 +72,7 @@ public final class StreamDesignators {
 	 * which the {@code *standard-output*} redirect is active.
 	 * @param explicit the stream argument expression, or {@code null} if omitted
 	 * @param checksResolve whether a stream check answers the stream nil stands for
-	 * ({@link StreamOperandChecks#designated})
+	 * ({@link StreamOperandChecks#helperCall})
 	 * @return the expression to compile as the destination
 	 */
 	public static LispVal resolveOutput(@Nullable LispVal explicit, boolean checksResolve) {

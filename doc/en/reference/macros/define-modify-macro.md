@@ -2,7 +2,7 @@
 
 `(define-modify-macro name (parameter...) function [documentation])`
 
-Defines a macro `name` so that `(name place argument...)` expands to `(setf place (function place argument...))` -- a read-modify-write of `place` through `function`. A trailing `&rest` parameter is spliced into the call. Lite: the `place` subforms may be evaluated more than once (no `get-setf-expansion` single-evaluation protocol) and the optional documentation string is ignored.
+Defines a macro `name` so that `(name place argument...)` stores `(function place argument...)` in `place` -- a read-modify-write of `place` through `function`. The subforms of `place` are evaluated once, then the arguments, and `place` is read behind them. A trailing `&rest` parameter is spliced into the call. The optional documentation string is ignored.
 
 ```lisp
 (define-modify-macro maxf (lo) max) ; => MAXF

@@ -239,8 +239,9 @@ package's table is live; on the compiled backends the packages the program
 creates with `make-package` keep a live table while the read/compile-time ones
 are frozen: the mutators answer `t` there without a change, and the
 enumerations leave out what an `intern` adds as the program runs.
-[`find-symbol`](functions/find-symbol.md) still answers that symbol in a
-package the program defines, and `nil` for a name the package does not have.
+[`find-symbol`](functions/find-symbol.md) still answers that symbol in `cl-user`
+and in a package the program defines, and `nil` for a name the package does not
+have.
 `KEYWORD` keeps no table and holds a symbol of every name: exporting, importing,
 shadowing or uninterning a symbol there changes nothing, and `use-package` into it
 is a `package-error`.
