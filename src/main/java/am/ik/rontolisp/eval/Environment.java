@@ -1499,6 +1499,7 @@ public final class Environment implements Scope {
 		registerTypeConversion(env);
 		registerHashTables(env);
 		registerArrays(env);
+		registerElt(env);
 		registerPackages(env);
 		registerMutexes(env);
 		registerConsCas(env);
@@ -2066,6 +2067,36 @@ public final class Environment implements Scope {
 			throw new LispEvalException(LispNames.MAKE_ARRAY + ": :fill-pointer out of range");
 		}
 		return fillPointer;
+	}
+
+	// elt's own functions, over the built-in length, aref and list walk: a program's
+	// method
+	// on one of those names makes the name a generic function, which these do not follow.
+	private static void registerElt(Environment env) {
+		LispFunction length = (LispFunction) env.lookupFunction(LispNames.LENGTH);
+		LispFunction aref = (LispFunction) env.lookupFunction(LispNames.AREF);
+		LispFunction cell = (LispFunction) env.lookupFunction(LispNames.ELT_CELL);
+		// %elt-index: an index of a string or a vector, below its length -- the fill
+		// pointer of one that has it, which aref and char read past.
+		LispFunction eltIndex = new LispFunction(LispNames.ELT_INDEX, args -> {
+			requireArgCount(LispNames.ELT_INDEX, args, 2);
+			LispVal index = args.get(1);
+			long at = subscriptValue(index);
+			long bound = ((LispInteger) length.body().apply(args.subList(0, 1))).value();
+			if (at < 0 || at >= bound) {
+				throw OperandTypeException.outOfRange(index, bound, LispNames.ELT_INDEX);
+			}
+			return index;
+		});
+		env.defineFunction(LispNames.ELT_INDEX, eltIndex);
+		env.defineFunction(LispNames.ELT, new LispFunction(LispNames.ELT, args -> {
+			requireArgCount(LispNames.ELT, args, 2);
+			if (args.get(0) instanceof LispCons || args.get(0) instanceof LispNil) {
+				return ((LispCons) cell.body().apply(args)).car();
+			}
+			eltIndex.body().apply(args);
+			return args.get(0) instanceof LispString ? charRef(LispNames.CHAR, args) : aref.body().apply(args);
+		}));
 	}
 
 	private static void registerArrays(Environment env) {
@@ -5215,6 +5246,8 @@ public final class Environment implements Scope {
 				keys = keyCell.cdr();
 				data = dataCell.cdr();
 			}
+			requireList(keys);
+			requireList(data);
 			for (int i = pairs.size() - 1; i >= 0; i--) {
 				result = new LispCons(pairs.get(i), result);
 			}
@@ -5231,6 +5264,7 @@ public final class Environment implements Scope {
 				elements.add((element instanceof LispCons pair) ? new LispCons(pair.car(), pair.cdr()) : element);
 				cur = cell.cdr();
 			}
+			requireList(cur);
 			LispVal result = LispNil.INSTANCE;
 			for (int i = elements.size() - 1; i >= 0; i--) {
 				result = new LispCons(elements.get(i), result);
@@ -5249,10 +5283,7 @@ public final class Environment implements Scope {
 			// (last list n): the last n conses. A lead cursor runs n cells ahead, then
 			// both advance until it falls off the end. n beyond the length answers the
 			// whole list; n of 0 answers the terminating atom.
-			long n = asLong(args.get(1));
-			if (n < 0) {
-				throw new LispEvalException(LispNames.LAST + ": the count must be a non-negative integer");
-			}
+			long n = listCount(args.get(1)).min(BigInteger.valueOf(Long.MAX_VALUE)).longValue();
 			LispVal lead = cur;
 			while (n > 0 && lead instanceof LispCons cell) {
 				lead = cell.cdr();
@@ -5272,12 +5303,12 @@ public final class Environment implements Scope {
 			// count past the end -- ANSI passes most-positive-fixnum + 1 -- decides by
 			// subtraction instead of by walking.
 			List<LispVal> elements = new java.util.ArrayList<>();
-			LispVal cur = args.get(0);
+			LispVal cur = requireList(args.get(0));
 			while (cur instanceof LispCons cell) {
 				elements.add(cell.car());
 				cur = cell.cdr();
 			}
-			java.math.BigInteger count = args.size() > 1 ? butlastCount(args.get(1)) : java.math.BigInteger.ONE;
+			java.math.BigInteger count = args.size() > 1 ? listCount(args.get(1)) : java.math.BigInteger.ONE;
 			java.math.BigInteger keep = java.math.BigInteger.valueOf(elements.size()).subtract(count);
 			LispVal result = LispNil.INSTANCE;
 			int kept = keep.signum() <= 0 ? 0 : keep.min(java.math.BigInteger.valueOf(elements.size())).intValueExact();
@@ -5623,16 +5654,15 @@ public final class Environment implements Scope {
 		// "expects 2 arguments" to every (apply #'set-difference x y :test f).
 	}
 
-	// butlast's optional count, widened to BigInteger: it is compared against a list
-	// length and is allowed to exceed the fixnum range (most-positive-fixnum + 1 is one
-	// of the counts CL has to answer nil for).
-	private static java.math.BigInteger butlastCount(LispVal value) {
-		return switch (value) {
-			case LispInteger integer -> java.math.BigInteger.valueOf(integer.value());
-			case LispBigInteger big -> big.value();
-			default ->
-				throw new LispEvalException(LispNames.BUTLAST + " expects an integer count, got: " + value.print());
-		};
+	// The optional count of last and butlast, widened to BigInteger: it is allowed to
+	// exceed the fixnum range (most-positive-fixnum + 1 is one of the counts CL has to
+	// answer for), and not to be negative.
+	private static BigInteger listCount(LispVal value) {
+		BigInteger count = asBigInteger(value);
+		if (count.signum() < 0) {
+			throw OperandTypeException.notOfType(value, List.of(OperandTypes.INTEGER_TYPE, 0L));
+		}
+		return count;
 	}
 
 	/**
@@ -6254,6 +6284,15 @@ public final class Environment implements Scope {
 			return val;
 		}
 		throw OperandTypeException.of(val, OperandTypes.Kind.LIST, operator);
+	}
+
+	// A list argument of an operator without a row of its own: the report is unnamed, as
+	// the compiled %check-list's is.
+	private static LispVal requireList(LispVal val) {
+		if (val instanceof LispCons || val instanceof LispNil) {
+			return val;
+		}
+		throw OperandTypeException.of(val, OperandTypes.Kind.LIST);
 	}
 
 	/**
@@ -10258,7 +10297,8 @@ public final class Environment implements Scope {
 		// for-in under endp).
 		env.defineFunction(LispNames.CHECK_LIST_INTERNAL, new LispFunction(LispNames.CHECK_LIST_INTERNAL, args -> {
 			requireArgCount(LispNames.CHECK_LIST_INTERNAL, args, 2);
-			return requireListArgument(((LispSymbol) args.get(1)).name(), args.get(0));
+			String reported = OperandTypes.reportedOperator(((LispSymbol) args.get(1)).name());
+			return reported == null ? requireList(args.get(0)) : requireListArgument(reported, args.get(0));
 		}));
 		// (%check-sequence x 'op): x when it is a list or a vector, else OP's SEQUENCE
 		// type-error -- the check a lowering makes before its first use of a sequence.

@@ -5,18 +5,18 @@ import java.util.List;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispVal;
 import am.ik.wasm.Instruction;
+import am.ik.wasm.Type;
 
 /**
  * Compiles the {@code isqrt} built-in: the integer square root (floor of the real square
- * root). An i31 operand (or a float, which the f64 path has always accepted) takes
- * {@code trunc(floor(sqrt((f64) x)))}, exact on that range, so no integer-domain
- * correction is needed. A boxed-i64 or limb integer -- where the f64 path traps past 2^31
- * and rounds past 2^53 -- takes an exact Newton iteration over the tier-aware
- * {@code _big_*} helpers: {@code x = 2^ceil(len/2)} is above the root, and
+ * root). An i31 operand takes {@code trunc(sqrt((f64) x))}, exact on that range, so no
+ * integer-domain correction is needed. A boxed-i64 or limb integer -- where the f64 path
+ * traps past 2^31 and rounds past 2^53 -- takes an exact Newton iteration over the
+ * tier-aware {@code _big_*} helpers: {@code x = 2^ceil(len/2)} is above the root, and
  * {@code y = (x + n/x) >> 1} decreases strictly until the first {@code y >= x}, when
- * {@code x} is the floor of the root. A complex operand takes the integer-funnel exit
- * first (isqrt is integer-only, like the interpreter's asBigInteger funnel and the JVM
- * backend), as does a negative wide integer.
+ * {@code x} is the floor of the root. Any other operand is no integer and takes the
+ * integer-funnel exit (like the interpreter's asBigInteger funnel and the JVM backend),
+ * as does a negative one.
  */
 final class WasmIsqrtCompiler {
 
@@ -31,12 +31,6 @@ final class WasmIsqrtCompiler {
 		int ySlot = ctx.allocTemp();
 		ctx.writer.write(Instruction.SET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(slot);
-		get(ctx, slot);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_COMPLEX);
-		ctx.writer.write(Instruction.IF, 0x40);
-		typeError(ctx, slot);
-		ctx.writer.write(Instruction.END);
 
 		// if (n is a boxed-i64 or limb integer) { Newton into xSlot } else { f64 path }
 		get(ctx, slot);
@@ -49,10 +43,28 @@ final class WasmIsqrtCompiler {
 		ctx.writer.write(Instruction.IF, 0x40);
 		emitNewton(ctx, slot, xSlot, ySlot);
 		ctx.writer.write(Instruction.ELSE);
+		// a value that is no integer takes the exit of a negative one
 		get(ctx, slot);
-		WasmEmitHelper.castFloatGetF64(ctx);
+		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		ctx.writer.writeHeapType(Type.I31.code());
+		ctx.writer.write(Instruction.IF);
+		ctx.writer.write(Type.I32);
+		get(ctx, slot);
+		WasmEmitHelper.castI31GetS(ctx);
+		ctx.writer.write(Instruction.ELSE);
+		ctx.writer.write(Instruction.I32_CONST);
+		ctx.writer.writeSignedLeb128(-1);
+		ctx.writer.write(Instruction.END);
+		ctx.writer.write(Instruction.I32_CONST);
+		ctx.writer.writeSignedLeb128(0);
+		ctx.writer.write(Instruction.I32_LT_S);
+		ctx.writer.write(Instruction.IF, 0x40);
+		typeError(ctx, slot);
+		ctx.writer.write(Instruction.END);
+		get(ctx, slot);
+		WasmEmitHelper.castI31GetS(ctx);
+		ctx.writer.write(Instruction.F64_CONVERT_S_I32);
 		ctx.writer.write(Instruction.F64_SQRT);
-		ctx.writer.write(Instruction.F64_FLOOR);
 		ctx.writer.write(Instruction.I32_TRUNC_S_F64);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
 		set(ctx, xSlot);

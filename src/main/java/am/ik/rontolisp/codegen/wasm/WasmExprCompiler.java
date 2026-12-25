@@ -2526,6 +2526,8 @@ final class WasmExprCompiler {
 			case LispNames.CONS -> WasmConsCompiler.compile(cons, ctx);
 			case LispNames.NTHCDR -> WasmNthcdrCompiler.compile(cons, ctx);
 			case LispNames.ELT_CELL -> WasmEltCellCompiler.compile(cons, ctx);
+			case LispNames.ELT_INDEX -> WasmEltCellCompiler.compileIndex(cons, ctx);
+			case LispNames.ELT_READ -> compileExpansion(LispMacroExpander.expandEltRead(cons, true), ctx, tail);
 			case LispNames.RPLACA -> WasmRplacaCompiler.compile(cons, ctx);
 			case LispNames.RPLACD -> WasmRplacdCompiler.compile(cons, ctx);
 			case LispNames.SETF -> {
@@ -3137,7 +3139,16 @@ final class WasmExprCompiler {
 			}
 			case LispNames.CHECK_BOUNDS_INTERNAL -> WasmSubseqCompiler.compileCheckBounds(cons, ctx);
 			case LispNames.CHECK_CHARACTER_INTERNAL -> WasmCharCompiler.compileCheckCharacter(cons, ctx);
-			case LispNames.ELT -> compileExpansion(LispMacroExpander.expandElt(cons), ctx, tail);
+			case LispNames.ELT -> {
+				if (cons.toList().size() == 3 && WasmArrayCompiler.declaresSimpleArray(cons.toList().get(1), ctx)) {
+					WasmArrayCompiler.compileAref(cons, ctx);
+				}
+				else {
+					compileExpansion(
+							LispMacroExpander.expandElt(cons, true, ctx.functions.containsKey(LispNames.ELT_RUNTIME)),
+							ctx, tail);
+				}
+			}
 			case LispNames.RASSOC -> compileExpansion(LispMacroExpander.expandRassoc(cons), ctx, tail);
 			case LispNames.PAIRLIS -> compileExpansion(LispMacroExpander.expandPairlis(cons), ctx, tail);
 			case LispNames.COPY_ALIST -> compileExpansion(LispMacroExpander.expandCopyAlist(cons), ctx, tail);

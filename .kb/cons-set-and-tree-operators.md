@@ -105,6 +105,20 @@ losing another ~90 tests to the two surfaces above (the first-class keyword set,
 `butlast`'s missing count). A census of error TEXT ranks what is absent; it cannot rank
 what is present and wrong.
 
+## Whose element the `:test` takes first
+
+`list1`'s, in all five set operations. `union` walks `list2` and scans `list1` alone for each element, the scanned
+one first in the call (`memberScan(..., elementFirst)`; the runtime twin `setMember`): CLHS never tests two
+elements of one list, so a duplicate within `list2` stays, as in SBCL. ci-spec `sequence-designator-order`.
+
+## An argument that is no list
+
+`butlast`, `nbutlast`, `ldiff`, `pairlis`, `copy-alist` and a negative count of `last` / `butlast` are
+type-errors with the argument (a dotted tail for `copy-alist` and `pairlis`) as datum: a `%check-list` where the
+walk starts or at its end, none where the argument is a literal proper list. `pairlis` stops at the shorter list
+and keeps the keys' order, which CLHS leaves open. ci-spec
+`list-sequence-and-integer-operators-refuse-an-argument-outside-their-type`.
+
 ## Pinning tests
 
 - `LispEvaluatorTest.evalConsSetAndTreeOperators` -- the seventeen operators, the

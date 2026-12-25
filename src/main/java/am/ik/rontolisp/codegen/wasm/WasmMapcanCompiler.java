@@ -19,7 +19,7 @@ import am.ik.wasm.Type;
  * fold over the shared {@code _append} helper: folding copied the whole accumulator per
  * piece (quadratic) through a call that itself recursed per element (linear stack depth),
  * so a long input list was a slow crash rather than a slow call. The result is fully
- * fresh, matching the interpreter's right fold piece for piece.
+ * fresh; an atom ending a piece ends it, until the next piece replaces it.
  */
 final class WasmMapcanCompiler {
 
@@ -68,8 +68,6 @@ final class WasmMapcanCompiler {
 		int cursorSlot = ctx.allocTemp();
 		int freshSlot = ctx.allocTemp();
 
-		int mappedSlot = ctx.allocTemp();
-
 		// block $exit / loop $cont
 		ctx.writer.write(Instruction.BLOCK, 0x40);
 		ctx.writer.write(Instruction.LOOP, 0x40);
@@ -84,26 +82,12 @@ final class WasmMapcanCompiler {
 			ctx.writer.write(Instruction.BR_IF, 1); // break to $exit
 		}
 
-		// mapped = func(car(list)...)
+		// cursor = the piece, func(car(list)...)
 		List<Runnable> cars = new ArrayList<>();
 		for (int listSlot : listSlots) {
 			cars.add(() -> emitCar(ctx, listSlot));
 		}
 		call.emitCall(ctx, cars);
-		ctx.writer.write(Instruction.SET_LOCAL);
-		ctx.writer.writeUnsignedLeb128(mappedSlot);
-
-		// A piece that is no list is MAPCAN's type-error (EH mode; a trap outside it); a
-		// nil piece contributes nothing, a cons is spliced in as a fresh copy below.
-		WasmEmitHelper.emitListCheck(ctx, mappedSlot, true);
-		ctx.writer.write(Instruction.GET_LOCAL);
-		ctx.writer.writeUnsignedLeb128(mappedSlot);
-		ctx.writer.write(Instruction.REF_IS_NULL);
-		ctx.writer.write(Instruction.IF, 0x40);
-		ctx.writer.write(Instruction.ELSE);
-		// cursor = mapped
-		ctx.writer.write(Instruction.GET_LOCAL);
-		ctx.writer.writeUnsignedLeb128(mappedSlot);
 		ctx.writer.write(Instruction.SET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(cursorSlot);
 		// block $piece / loop $copy: fresh = cons(cursor.car, null);
@@ -112,7 +96,9 @@ final class WasmMapcanCompiler {
 		ctx.writer.write(Instruction.LOOP, 0x40); // $copy
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(cursorSlot);
-		ctx.writer.write(Instruction.REF_IS_NULL);
+		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_CONS);
+		ctx.writer.write(Instruction.I32_EQZ);
 		ctx.writer.write(Instruction.BR_IF, 1); // break to $piece
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(cursorSlot);
@@ -151,7 +137,16 @@ final class WasmMapcanCompiler {
 		ctx.writer.write(Instruction.BR, 0); // continue $copy
 		ctx.writer.write(Instruction.END); // end loop $copy
 		ctx.writer.write(Instruction.END); // end block $piece
-		ctx.writer.write(Instruction.END); // end if (nil piece)
+		// tail.cdr = what ends the piece, an atom too: the next piece replaces it
+		ctx.writer.write(Instruction.GET_LOCAL);
+		ctx.writer.writeUnsignedLeb128(tailSlot);
+		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_CONS);
+		ctx.writer.write(Instruction.GET_LOCAL);
+		ctx.writer.writeUnsignedLeb128(cursorSlot);
+		ctx.writer.write(Instruction.GC_PREFIX, Instruction.STRUCT_SET);
+		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
+		ctx.writer.writeUnsignedLeb128(1); // cdr
 
 		// advance each list: list = cdr(list)
 		for (int listSlot : listSlots) {

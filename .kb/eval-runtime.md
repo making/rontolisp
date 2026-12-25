@@ -243,6 +243,8 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
   (no bounce or signature to know about) and evaluates the answer in the form's environment. A form re-expands every
   time it runs. `%eval-place-NAME (args value)` is the same for `_store`, reached where no place arm matched, and
   `dotimes` is a row: its arm is gone from both backends.
+- **Each subform of a stored place runs once, but the value first**: `_store` is handed a value, so in `(setf (car (f)) (g))`
+  `g` runs before `f` (SBCL: after). A place's `default` runs for its effect (`%eval-past-default`).
 - **A row expands to closures, not to arms.** `(block b . body)` is `(%eval-catch tag (lambda () . body))`, so what
   an arm cannot do in bytecode is an ordinary Lisp helper over the compiled operator: `%eval-handler-case`,
   `%eval-unwind-protect`, `%eval-values-of`. Temporaries are fixed names (`%eval-cursor`): an inner one shadows the
