@@ -145,6 +145,29 @@ nine rows (a `getf` place's among them; ANSI `make-array.order.1`/`.2`, `getf.or
 `mandelbrot`, `contact-book`, `llm`, `nn-vec`, `life` compile byte-identically on P1, component
 and JVM.
 
+## Sibling: an argument the operator has no use for is evaluated all the same
+
+**Invariant: a form in an argument position runs in its place, whatever the operator does with the
+value, on every backend**: a keyword it does not read (`make-hash-table`'s `:size`, `make-string`'s
+`:element-type`), one `:allow-other-keys` admits, `read-char`'s `recursive-p`, `documentation`'s
+operands, `proclaim`'s declaration. `macro/IgnoredArgument` takes the form out of the call:
+
+- `drop`, at both backends' call dispatch: the positional ones (`POSITIONS`) and the tails a backend
+  takes apart itself (`TAIL_STARTS`). `dropKeywords`: every expansion, through `keywordTailError`, and
+  `boundsInCallOrder`. A keyword of its own an operator does not read is an `UNREAD_KEYWORDS` entry.
+- The form moves behind the nearest computed argument before it (`prog1`), else in front of the call
+  (`progn`), so the literal a lowering folds -- a dimension, a type, `#'<` -- stays where it is. A call
+  whose ignored values are constants stays as written; a quiet variable (`isQuietVariable`) is left out.
+- **Only a quoted `:element-type`, or `t`, is a type** (`isRuntimeElementType`): `(nth 1 types)`,
+  `(unsigned-byte 8)` and a variable named `character` are forms, as on the interpreter and SBCL.
+- **`proclaim` is a function: a walk may skip a `declaim`, never `proclaim`'s argument** (a quoted one
+  ends the walk by itself). Skipped by `FreeVarAnalyzer`, a closure's variable read nil inside it.
+  `expandProclaim` answering nil is the test for a literal declaration (`LibraryDefunPruner`,
+  `DefvarGuards`, `NoGcTopLevel`).
+- Pinned by ci-spec `argument-evaluation-order-left-to-right`,
+  `gray-stream-unbounded-write-passes-integer-bounds` and the `IgnoredArgumentFixture` trio. 2026-12-25:
+  no module of the size report changes a byte.
+
 ## An operation applies after its operands
 
 **Invariant: an operation applies -- and signals -- only once every argument is evaluated,

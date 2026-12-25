@@ -216,10 +216,45 @@ final class ClojureInteropLowering {
 	}
 
 	/**
+	 * The types a call of the member at this count may answer: what every public method
+	 * of the name the call may choose declares -- static ones only for a static call.
+	 * @param className the class, or null when the receiver's class is unknown
+	 * @param designator the member, perhaps tagged ({@code m(T1,T2)})
+	 * @param arity the argument count
+	 * @param statics whether the call is a static one
+	 * @return the declared types' names, in {@link Class#getName()} spelling, or null for
+	 * an unknown class or member, which may answer anything
+	 */
+	static @Nullable Set<String> answerTypes(@Nullable String className, String designator, int arity,
+			boolean statics) {
+		ClojureJavaClasses.JavaClass found = className == null ? null : ClojureHostClasses.find(className);
+		if (found == null) {
+			return null;
+		}
+		int tagged = designator.indexOf('(');
+		String member = tagged < 0 ? designator : designator.substring(0, tagged);
+		Set<String> types = new HashSet<>();
+		try {
+			for (ClojureJavaClasses.Member method : found.methods()) {
+				if (!method.name().equals(member) || statics && !method.isStatic()) {
+					continue;
+				}
+				int count = method.parameterCount();
+				if (count == arity || method.isVarArgs() && count - 1 <= arity) {
+					types.add(method.returnType());
+				}
+			}
+		}
+		catch (LinkageError | SecurityException _) {
+			return null;
+		}
+		return types.isEmpty() ? null : types;
+	}
+
+	/**
 	 * Whether a call of the member at this count may answer a {@code byte[]}: true unless
-	 * the class loads and every public method of the name the call may choose -- static
-	 * ones only for a static call -- declares a type that carries none
-	 * ({@link #carriesBytes}). An unknown class or member may answer anything.
+	 * every type it may answer carries none ({@link #answerTypes},
+	 * {@link #carriesBytes}).
 	 * @param className the class, or null when the receiver's class is unknown
 	 * @param designator the member, perhaps tagged ({@code m(T1,T2)})
 	 * @param arity the argument count
@@ -227,35 +262,44 @@ final class ClojureInteropLowering {
 	 * @return whether the answer may carry a {@code byte[]}
 	 */
 	static boolean answersBytes(@Nullable String className, String designator, int arity, boolean statics) {
-		if (className == null) {
-			return true;
+		Set<String> types = answerTypes(className, designator, arity, statics);
+		return types == null || types.stream().anyMatch(ClojureInteropLowering::carriesBytes);
+	}
+
+	/**
+	 * A call of a member of the class where the host is, its answer read as the value the
+	 * member's declared type says it may be: a {@code byte[]} ({@link #answersBytes}), a
+	 * decimal ({@link ClojureDecimalLowering#hostAnswer}), or -- declared a
+	 * {@code Throwable} or an array of them ({@code getCause}, {@code getSuppressed}, a
+	 * static {@code getRootCause}) -- the twin Java holds for an exception of the program
+	 * ({@code clojure.lisp}, {@code %clojure-twins}), which {@link #HOST_ANSWER} reads as
+	 * that exception.
+	 * @param ctx the hub
+	 * @param operator {@code java:call} or {@code java:static}
+	 * @param parts the call's class or receiver, designator and arguments
+	 * @param className the class, or null when the receiver's class is unknown
+	 * @param designator the member, perhaps tagged ({@code m(T1,T2)})
+	 * @param arity the argument count
+	 * @return the call
+	 */
+	private static LispVal memberCall(ClojureLowering ctx, LispSymbol operator, List<LispVal> parts,
+			@Nullable String className, String designator, int arity) {
+		boolean statics = operator == JAVA_STATIC;
+		boolean bytes = answersBytes(className, designator, arity, statics);
+		LispVal call = ClojureDecimalLowering.hostAnswer(ctx, hostCall(ctx, operator, parts, 2, bytes), className,
+				designator, arity, statics);
+		if (!ctx.hostTarget || bytes) {
+			return call;
 		}
-		int tagged = designator.indexOf('(');
-		String member = tagged < 0 ? designator : designator.substring(0, tagged);
-		ClojureJavaClasses.JavaClass found = ClojureHostClasses.find(className);
-		if (found == null) {
-			return true;
-		}
-		try {
-			boolean seen = false;
-			for (ClojureJavaClasses.Member method : found.methods()) {
-				if (!method.name().equals(member) || statics && !method.isStatic()) {
-					continue;
-				}
-				int count = method.parameterCount();
-				if (count != arity && !(method.isVarArgs() && count - 1 <= arity)) {
-					continue;
-				}
-				seen = true;
-				if (carriesBytes(method.returnType())) {
-					return true;
-				}
-			}
-			return !seen;
-		}
-		catch (LinkageError | SecurityException _) {
-			return true;
-		}
+		Set<String> types = answerTypes(className, designator, arity, statics);
+		return types != null && types.stream().anyMatch(ClojureInteropLowering::isThrowable)
+				? ClojureLowerUtil.list(new LispSymbol(HOST_ANSWER), call) : call;
+	}
+
+	/** Whether the declared type is a {@code Throwable}'s or an array of them. */
+	private static boolean isThrowable(String type) {
+		return ClojureHostClasses.isArray(type) ? isThrowable(ClojureHostClasses.componentType(type))
+				: ClojureHostClasses.isAssignable(ClojureThrowables.THROWABLE, type);
 	}
 
 	/**
@@ -1472,6 +1516,7 @@ final class ClojureInteropLowering {
 			// Class/forName of a literal class name where no host is (wasm): the
 			// designator a bare class literal reads there, so a schema's
 			// (Class/forName "[D") extends the class it names (the oracle's Class)
+			ctx.noteClassValue(name.value());
 			return ClojureCoreLowering.classDesignator(name.value());
 		}
 		if (ctx.hostTarget && cls.equals("java.lang.Class") && member.equals("forName")
@@ -1551,9 +1596,7 @@ final class ClojureInteropLowering {
 		call.add(LispString.literal(cls));
 		call.add(LispString.literal(designator));
 		call.addAll(args);
-		return ClojureDecimalLowering.hostAnswer(ctx,
-				hostCall(ctx, JAVA_STATIC, call, 2, answersBytes(cls, designator, args.size(), true)), cls, designator,
-				args.size(), true);
+		return memberCall(ctx, JAVA_STATIC, call, cls, designator, args.size());
 	}
 
 	/**
@@ -1646,10 +1689,8 @@ final class ClojureInteropLowering {
 			}
 		}
 		if (staticMember(cls, member).arities().contains(0)) {
-			return ClojureDecimalLowering.hostAnswer(ctx,
-					hostCall(ctx, JAVA_STATIC, List.of(LispString.literal(cls), LispString.literal(member)), 2,
-							answersBytes(cls, member, 0, true)),
-					cls, member, 0, true);
+			return memberCall(ctx, JAVA_STATIC, List.of(LispString.literal(cls), LispString.literal(member)), cls,
+					member, 0);
 		}
 		return fieldCall(ctx, LispString.literal(cls), member, fieldCarriesBytes(cls, member));
 	}
@@ -1964,7 +2005,7 @@ final class ClojureInteropLowering {
 		if (!ClojureHostClasses.exists(cls)) {
 			return null;
 		}
-		ctx.classObjects = true;
+		ctx.noteClassValue(cls);
 		if (!readsAsClassObject(cls)) {
 			// a number's class is the class value class answers for its values, on
 			// every backend, so (= Long (class 1)) holds like the oracle's
@@ -3066,9 +3107,7 @@ final class ClojureInteropLowering {
 		}
 		// a declared class compiles the call against it (the oracle's typed refusals)
 		boolean typed = knownClass != null || cls != null || receiver instanceof LispString;
-		LispVal call = ClojureDecimalLowering.hostAnswer(ctx,
-				hostCall(ctx, JAVA_CALL, direct, 2, answersBytes(cls, designator, args.size(), false)), cls, designator,
-				args.size(), false);
+		LispVal call = memberCall(ctx, JAVA_CALL, direct, cls, designator, args.size());
 		if (cls != null && (ClojureTimeValueLowering.CLASSES.contains(cls)
 				|| ClojurePortableCalendarLowering.CLASSES.contains(cls) || ClojureDecimalLowering.CLASSES.contains(cls)
 				|| cls.equals("java.math.BigInteger")

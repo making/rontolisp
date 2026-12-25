@@ -11254,6 +11254,16 @@ class JvmLispCompilerTest {
 		Files.writeString(lib, "(defun inc (x) (+ x 1))\n(defun dbl (x) (* x 2))\n");
 		String code = "(load \"" + lib + "\") (print (eval '(dbl (inc 4))))";
 		assertThat(compileAndRun(code)).isEqualTo("10");
+		// A form that reads or loads itself leaves the rest of the file to be read.
+		Files.writeString(lib, """
+				(print (list (read-one "(a b)") (read-one ")")))
+				(load-again)
+				(print :last)""");
+		assertThat(compileAndRun("""
+				(defvar *again* t)
+				(defun read-one (s) (handler-case (read-from-string s) (error () :refused)))
+				(defun load-again () (when *again* (setq *again* nil) (load "%1$s")))
+				(load "%1$s")""".formatted(lib))).isEqualTo("((A B) :REFUSED)\n((A B) :REFUSED)\n:LAST\n:LAST");
 	}
 
 	@Test
@@ -15286,11 +15296,14 @@ class JvmLispCompilerTest {
 		// Interpreter parity (the LispEvaluatorTest twin): symbol-value and eval resolve
 		// a special through its variable -- this thread's active _d$ cell, else _g$ --
 		// never through the eval runtime's _genv mirror, which no binding restores; an
-		// eval'd setq stores where setq does.
-		assertThat(compileAndRun(am.ik.rontolisp.SpecialReadByNameFixture.SOURCE))
+		// eval'd setq stores where setq does. Through the front end, which gives the
+		// program the rows of the macros an eval'd form names (push, pop).
+		assertThat(compileAndRun(fixtureProgram(am.ik.rontolisp.SpecialReadByNameFixture.SOURCE)))
 			.isEqualTo(am.ik.rontolisp.SpecialReadByNameFixture.EXPECTED);
-		assertThat(compileAndRun(am.ik.rontolisp.SpecialReadByNameFixture.SET_SOURCE))
+		assertThat(compileAndRun(fixtureProgram(am.ik.rontolisp.SpecialReadByNameFixture.SET_SOURCE)))
 			.isEqualTo(am.ik.rontolisp.SpecialReadByNameFixture.SET_EXPECTED);
+		assertThat(compileAndRun(fixtureProgram(am.ik.rontolisp.SpecialReadByNameFixture.BUILT_SOURCE)))
+			.isEqualTo(am.ik.rontolisp.SpecialReadByNameFixture.BUILT_EXPECTED);
 	}
 
 	@Test

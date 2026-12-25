@@ -769,6 +769,10 @@ final class ClojureDispatchLowering {
 		branches.add(ClojureLowerUtil.list(
 				ClojureLowerUtil.list(new LispSymbol(ClojurePredicateLowering.CLASS_DESIGNATOR_P), one),
 				ClojureLowerUtil.list(new LispSymbol("RONTOLISP::%CLOJURE-DESIGNATOR-CLASS"))));
+		// a volatile is an atom's cell with a second slot, and answers its class's
+		// keyword: an arm a program making none sheds (ClojureArms.Family.VOLATILE)
+		branches.add(ClojureLowerUtil.list(ClojureLowerUtil.list(new LispSymbol(ClojureStateLowering.VOLATILE_P), one),
+				ClojureCollectionLowering.keywordForm("clojure.lang.Volatile")));
 		// an atom is a cons: ahead of the list's branch
 		branches.add(ClojureLowerUtil.list(ClojureStateLowering.isAtomForm(one),
 				ClojureCollectionLowering.keywordForm("atom")));

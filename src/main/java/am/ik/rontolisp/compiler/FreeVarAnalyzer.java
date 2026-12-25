@@ -348,7 +348,7 @@ public final class FreeVarAnalyzer {
 								}
 							}
 						}
-						case LispNames.DECLARE, LispNames.DECLAIM, LispNames.PROCLAIM -> {
+						case LispNames.DECLARE, LispNames.DECLAIM -> {
 							// Parsed no-ops: no variable references.
 						}
 						case LispNames.THE -> collectFreeVars(LispMacroExpander.expandThe(cons), boundVars,
@@ -803,7 +803,7 @@ public final class FreeVarAnalyzer {
 						}
 					}
 				}
-				case LispNames.DECLARE, LispNames.DECLAIM, LispNames.PROCLAIM -> {
+				case LispNames.DECLARE, LispNames.DECLAIM -> {
 					// Parsed no-ops: no variable references.
 				}
 				case LispNames.THE -> acc.add(reach(LispMacroExpander.expandThe(cons), insideLambda, memo));

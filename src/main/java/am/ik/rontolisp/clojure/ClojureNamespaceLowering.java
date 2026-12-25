@@ -1173,6 +1173,7 @@ final class ClojureNamespaceLowering {
 		for (Map.Entry<String, String> imported : imports.entrySet()) {
 			pairs.add(quotedSymbol(ctx, imported.getKey()));
 			// the class value, as the oracle maps an import to its Class
+			ctx.noteClassValue(imported.getValue());
 			pairs.add(ClojureInteropLowering.classValueForm(imported.getValue()));
 		}
 	}

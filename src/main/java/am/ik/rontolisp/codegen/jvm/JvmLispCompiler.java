@@ -71,6 +71,7 @@ import am.ik.rontolisp.compiler.ShadowedBuiltins;
 import am.ik.rontolisp.compiler.SequenceIoNarrowing;
 import am.ik.rontolisp.compiler.SplicedComponentGroups;
 import am.ik.rontolisp.compiler.StreamDesignators;
+import am.ik.rontolisp.compiler.StreamOperandChecks;
 import am.ik.rontolisp.compiler.JvmExportDirective;
 import am.ik.rontolisp.compiler.WasmImportDirective;
 
@@ -1382,7 +1383,8 @@ public final class JvmLispCompiler implements LispCompiler {
 		PackageResolver packageResolver = new PackageResolver();
 		program = packageResolver.resolveProgram(program);
 		// A stream operator's argument is a stream (compiler/StreamOperandChecks).
-		program = am.ik.rontolisp.compiler.StreamOperandChecks.process(program);
+		StreamOperandChecks.Result streamChecks = StreamOperandChecks.process(program);
+		program = streamChecks.program();
 		// The host types of variables -- declared, inferred from a let initializer,
 		// proclaimed -- onto the java: sites they type, as the interpreter lowers each
 		// top-level form before running it (compiler/JavaDeclarations): the site
@@ -1597,6 +1599,7 @@ public final class JvmLispCompiler implements LispCompiler {
 		if (usesStreamValues) {
 			closRegistry.ensureClosedStreamErrorSeeded();
 		}
+		final boolean resolvesStreamDesignators = usesStreamValues && streamChecks.resolvesDesignators();
 		// What a computed open option can be, beyond the six-leaf dispatch: decided on
 		// the program as written, before any open is lowered.
 		final OpenAdmission openAdmission = OpenAdmission.of(program);
@@ -2553,10 +2556,15 @@ public final class JvmLispCompiler implements LispCompiler {
 		// reports open, which the table entry tells from any other integer.
 		if (LispMacroExpander.programUsesStreamCheck(program) || LispMacroExpander.programUsesStreamCheck(wrappers)) {
 			inject(usesStreamValues
-					? LispMacroExpander
-						.checkStreamValueRuntimeWrapper(programUsesSymbol(program, LispNames.MAKE_SYNONYM_STREAM), true)
+					? LispMacroExpander.checkStreamValueRuntimeWrapper(
+							programUsesSymbol(program, LispNames.MAKE_SYNONYM_STREAM), true, resolvesStreamDesignators)
 					: LispMacroExpander.checkStreamRuntimeWrapper(LispNames.OPEN_STREAM_P, true), defuns, injectedForms,
 					specialVars);
+			if (resolvesStreamDesignators) {
+				inject(LispMacroExpander.checkFormatDestinationRuntimeWrapper(
+						streamChecks.rebound().contains(LispNames.STANDARD_OUTPUT_VAR)), defuns, injectedForms,
+						specialVars);
+			}
 		}
 
 		// Collect top-level global variables and give each a dedicated static field.
@@ -3459,6 +3467,7 @@ public final class JvmLispCompiler implements LispCompiler {
 			.hasLandingPad(hasLandingPad)
 			.usesSynonymStreams(programUsesSymbol(program, LispNames.MAKE_SYNONYM_STREAM))
 			.usesStreamValues(usesStreamValues)
+			.resolvesStreamDesignators(resolvesStreamDesignators)
 			.openAdmission(openAdmission)
 			.asksStreamDirection(programUsesSymbol(program, LispNames.INPUT_STREAM_P)
 					|| programUsesSymbol(program, LispNames.OUTPUT_STREAM_P))
@@ -9641,6 +9650,12 @@ public final class JvmLispCompiler implements LispCompiler {
 		boolean usesStreamValues = false;
 
 		/**
+		 * True when a stream check answers the stream nil stands for
+		 * ({@code StreamOperandChecks.Result.resolvesDesignators}).
+		 */
+		boolean resolvesStreamDesignators = false;
+
+		/**
 		 * The computed open option values the program can pass
 		 * ({@link OpenAdmission#of}).
 		 */
@@ -10131,6 +10146,7 @@ public final class JvmLispCompiler implements LispCompiler {
 			this.usesSynonymStreams = builder.usesSynonymStreams;
 			this.asksStreamDirection = builder.asksStreamDirection;
 			this.usesStreamValues = builder.usesStreamValues;
+			this.resolvesStreamDesignators = builder.resolvesStreamDesignators;
 			this.openAdmission = builder.openAdmission;
 			this.mayUseAsyncValues = builder.mayUseAsyncValues;
 			this.className = builder.className;
@@ -10736,6 +10752,8 @@ public final class JvmLispCompiler implements LispCompiler {
 
 			private boolean usesStreamValues = false;
 
+			private boolean resolvesStreamDesignators = false;
+
 			private OpenAdmission openAdmission = OpenAdmission.LITERAL_ONLY;
 
 			private boolean mayUseAsyncValues = false;
@@ -11320,6 +11338,11 @@ public final class JvmLispCompiler implements LispCompiler {
 
 			Builder usesStreamValues(boolean usesStreamValues) {
 				this.usesStreamValues = usesStreamValues;
+				return this;
+			}
+
+			Builder resolvesStreamDesignators(boolean resolvesStreamDesignators) {
+				this.resolvesStreamDesignators = resolvesStreamDesignators;
 				return this;
 			}
 

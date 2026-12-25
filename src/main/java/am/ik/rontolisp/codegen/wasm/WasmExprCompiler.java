@@ -647,10 +647,12 @@ final class WasmExprCompiler {
 				compileExpr(wrongCount, ctx);
 				return;
 			}
-			// A count the shape admits that no lowering takes: the argument the operator
-			// accepts and ignores (read's recursive-p, subtypep's environment) is
-			// evaluated in its place and the call compiled without it.
-			LispVal withoutIgnored = builtinCall ? IgnoredArgument.drop(cons) : cons;
+			// An argument the operator accepts and ignores -- by position, in a count no
+			// lowering takes (read's recursive-p, subtypep's environment), or by keyword
+			// (make-hash-table's :size) -- is evaluated in its place and the call
+			// compiled without it.
+			LispVal withoutIgnored = builtinCall
+					? IgnoredArgument.drop(cons, name -> WasmArithCompiler.isQuietVariable(name, ctx)) : cons;
 			if (withoutIgnored != cons) {
 				compileExpansion(withoutIgnored, ctx, tail);
 				return;

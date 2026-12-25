@@ -29,6 +29,7 @@ import am.ik.rontolisp.LispArray;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispDouble;
 import am.ik.rontolisp.LispInteger;
+import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
@@ -4503,7 +4504,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	private static final LispSymbol UNCAUGHT = new LispSymbol("%uncaught");
 
 	/** The function running the static initializers of the classes initialized first. */
-	private static final LispSymbol INITIALIZATION = new LispSymbol("%initialization");
+	private static final LispSymbol INITIALIZATION = new LispSymbol(LispNames.JAVA_INITIALIZATION);
 
 	/** The function a program whose exceptions can enclose others is reported by. */
 	private @Nullable LispVal reporter;
@@ -7443,10 +7444,15 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	@Override
-	public LispVal zoneNames(boolean read) {
-		JavaZoneNames names = JavaZoneNames.shipped();
-		java.util.Collection<String> held = this.classes.everyRegion ? null : this.classes.regions;
-		return JavaForms.string(read ? names.read(held) : names.written(held));
+	public LispVal zonesWritten() {
+		return JavaForms
+			.string(JavaZoneNames.shipped().written(this.classes.everyRegion ? null : this.classes.regions));
+	}
+
+	@Override
+	public LispVal zonesRead(boolean full) {
+		return JavaForms
+			.string(JavaZoneNames.shipped().read(this.classes.everyRegion ? null : this.classes.regions, full));
 	}
 
 	/**
@@ -27006,28 +27012,37 @@ final class JavaLowering implements JavaEmitter.Context {
 		List<LispVal> round = loopBody(List.of(JavaForms.let(variable, value, declaring(List.of(bound), body))),
 				target);
 		round.addAll(again(loop.pos()));
-		List<LispVal> bindings = new ArrayList<>();
-		LispVal test;
+		LispVal form;
 		if (through == null) {
-			round.add(call("setq", index, call("+", index, integer(1))));
-			bindings.add(list(items, JavaForms.vector(iterable.type(), dereferenced(iterable.form()))));
-			bindings.add(list(count, call("length", items)));
-			bindings.add(list(index, integer(0)));
-			test = call("<", index, count);
+			// the array, its length and the counter are the variables of the for
+			// statement the language reads this one as (JLS 14.14.2), each declared of
+			// its type as a variable the program wrote is
+			round.add(call("setq", index, JavaForms.wrap(Primitive.INT, call("+", index, integer(1)))));
+			LispVal walk = form(cl("while"), prepend(call("<", index, count), round));
+			LispVal counted = declaredLet(count, Primitive.INT, call("length", items),
+					declaredLet(index, Primitive.INT, integer(0), walk));
+			form = declaredLet(items, iterable.type(), JavaForms.vector(iterable.type(), dereferenced(iterable.form())),
+					counted);
 		}
 		else {
-			bindings.add(list(items, virtual(through.declaration(), iteratorMethod(through.declaration(), "iterator"),
-					iterable.form(), iterable.form(), List.of())));
-			test = virtual(this.classes.library("java.util.Iterator"),
+			LispVal walked = virtual(through.declaration(), iteratorMethod(through.declaration(), "iterator"),
+					iterable.form(), iterable.form(), List.of());
+			LispVal test = virtual(this.classes.library("java.util.Iterator"),
 					iteratorMethod(this.classes.library("java.util.Iterator"), "hasNext"), items, List.of());
-		}
-		if (through != null) {
 			this.resumable.asks.put(test, items);
 			this.resumable.takes.put(next, items);
+			form = list(cl("let*"), list(list(items, walked)), form(cl("while"), prepend(test, round)));
 		}
-		LispVal walk = form(cl("while"), prepend(test, round));
-		LispVal form = list(cl("let*"), list(bindings), walk);
 		return target.breaks ? list(cl("block"), target.breakBlock, form) : form;
+	}
+
+	/**
+	 * A variable the lowering makes, bound around a form and declared of its type as one
+	 * the program wrote is ({@link JavaForms#variableType}).
+	 */
+	private static LispVal declaredLet(LispSymbol variable, JavaType type, LispVal value, LispVal body) {
+		LispVal declaration = JavaForms.typeDeclaration(List.of(variable), List.of(type));
+		return JavaForms.let(variable, value, declaration == null ? List.of(body) : List.of(declaration, body));
 	}
 
 	/**

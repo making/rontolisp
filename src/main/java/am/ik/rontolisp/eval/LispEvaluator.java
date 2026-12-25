@@ -10821,11 +10821,9 @@ public final class LispEvaluator {
 			boolean terminal = designator && !LispNames.FORMAT.equals(name);
 			this.globalEnv.defineFunction(name, new LispFunction(name, given -> {
 				List<LispVal> args = terminal ? terminalDesignator(given, index) : given;
-				if (args.size() > index && !(LispNames.FORMAT.equals(name) && hasFillPointer(args.get(index)))) {
-					checkStreamOperand(args.get(index), name, designator);
-				}
-				if (designator && readsStandardStream(args, index, name)) {
-					checkStreamOperand(standardStreamValue(StreamOperandChecks.standardStreamOf(name)), name, true);
+				boolean spelled = args.size() > index;
+				if (spelled ? !(LispNames.FORMAT.equals(name) && hasFillPointer(args.get(index))) : designator) {
+					checkStreamDesignator(spelled ? args.get(index) : LispNil.INSTANCE, name, designator);
 				}
 				return apply(base, args, this.globalEnv);
 			}));
@@ -10835,32 +10833,26 @@ public final class LispEvaluator {
 		this.globalEnv.defineFunction(LispNames.READ_LINE_PAIR_INTERNAL,
 				new LispFunction(LispNames.READ_LINE_PAIR_INTERNAL, given -> {
 					List<LispVal> args = terminalDesignator(given, 0);
-					if (!args.isEmpty()) {
-						checkStreamOperand(args.get(0), LispNames.READ_LINE, true);
-					}
-					if (readsStandardStream(args, 0, LispNames.READ_LINE)) {
-						checkStreamOperand(standardStreamValue(LispNames.STANDARD_INPUT_VAR), LispNames.READ_LINE,
-								true);
-					}
+					checkStreamDesignator(args.isEmpty() ? LispNil.INSTANCE : args.get(0), LispNames.READ_LINE, true);
 					return apply(basePair, args, this.globalEnv);
 				}));
 		this.globalEnv.defineFunction(LispNames.CHECK_STREAM_INTERNAL,
 				new LispFunction(LispNames.CHECK_STREAM_INTERNAL, args -> {
-					checkStreamOperand(args.get(0), args.get(1) instanceof LispSymbol op ? op.name() : null,
+					checkStreamDesignator(args.get(0), args.get(1) instanceof LispSymbol op ? op.name() : null,
 							args.get(2) != LispNil.INSTANCE);
 					return args.get(0);
 				}));
 	}
 
-	// What a call's stream position spells where it writes to or reads from a standard
-	// stream variable, whose value may have been closed since it was bound.
-	private static boolean readsStandardStream(List<LispVal> args, int index, String operator) {
-		if (args.size() <= index) {
-			return true;
+	// Checks what an operator writes to or reads from: the value of the standard stream
+	// variable, which may have been closed since it was bound, where the stream argument
+	// designates that.
+	private void checkStreamDesignator(LispVal stream, @Nullable String operator, boolean designator) {
+		LispVal designated = stream;
+		if (designator && operator != null && StreamOperandChecks.designatesStandardStream(stream, operator)) {
+			designated = standardStreamValue(StreamOperandChecks.standardStreamOf(operator));
 		}
-		LispVal stream = args.get(index);
-		return stream instanceof LispNil || StreamOperandChecks.beginsKeywords(stream, operator)
-				|| (stream instanceof LispTrue && LispNames.FORMAT.equals(operator));
+		checkStreamOperand(designated, operator, designator);
 	}
 
 	// What t designates to every operator but format: the value *terminal-io* was given,
@@ -11054,7 +11046,8 @@ public final class LispEvaluator {
 	 * are honored like on the compile path. Anything else re-enters the shared macro
 	 * expansion with the two evaluated values quoted in place (no double evaluation); the
 	 * {@code :start}/{@code :end} value expressions stay unevaluated and keep their
-	 * position.
+	 * position. A tail that spells anything else is reduced first, before a value is
+	 * known ({@link LispMacroExpander#boundedSequenceCall}).
 	 */
 	private LispVal evalSequenceWithGrayDispatch(LispCons cons, Environment env, boolean read) {
 		java.util.List<LispVal> parts = cons.toList();
@@ -11063,23 +11056,26 @@ public final class LispEvaluator {
 			return eval(read ? LispMacroExpander.expandReadSequence(cons) : LispMacroExpander.expandWriteSequence(cons),
 					env);
 		}
+		LispVal bounded = parts.size() == 3 ? null : LispMacroExpander.boundedSequenceCall(cons,
+				read ? LispNames.READ_SEQUENCE : LispNames.WRITE_SEQUENCE);
+		if (bounded != null) {
+			return eval(bounded, env);
+		}
 		LispVal seq = eval(parts.get(1), env);
 		// The synonym resolved but an open stream value KEPT: the expansion reads its
 		// kind to tell a character stream (LispMacroExpander.CharacterStreams).
 		LispVal given = terminalDesignator(eval(parts.get(2), env));
-		checkStreamOperand(given, read ? LispNames.READ_SEQUENCE : LispNames.WRITE_SEQUENCE, true);
+		checkStreamDesignator(given, read ? LispNames.READ_SEQUENCE : LispNames.WRITE_SEQUENCE, true);
 		LispVal stream = Environment.synonymTarget(given);
 		if (stream instanceof LispInstance inst && !inst.hasTag(am.ik.rontolisp.LispLayout.STREAM_TAG)) {
-			// The first occurrence of a keyword counts (CLHS 3.4.1.4), as in the
-			// expansion.
 			LispVal start = null;
 			LispVal end = null;
 			for (int i = 3; i + 1 < parts.size(); i += 2) {
 				if (parts.get(i) instanceof LispSymbol kw) {
-					if (":START".equals(kw.name()) && start == null) {
+					if (":START".equals(kw.name())) {
 						start = eval(parts.get(i + 1), env);
 					}
-					else if (":END".equals(kw.name()) && end == null) {
+					else if (":END".equals(kw.name())) {
 						end = eval(parts.get(i + 1), env);
 					}
 				}
@@ -11125,7 +11121,7 @@ public final class LispEvaluator {
 		}
 		LispVal ch = eval(parts.get(1), env);
 		LispVal given = parts.size() == 3 ? terminalDesignator(eval(parts.get(2), env)) : LispNil.INSTANCE;
-		checkStreamOperand(given, LispNames.WRITE_CHAR, true);
+		checkStreamDesignator(given, LispNames.WRITE_CHAR, true);
 		LispVal stream = Environment.streamTarget(given);
 		// A stream-less or nil stream writes to the current *standard-output*, which may
 		// hold a Gray instance.
@@ -11331,14 +11327,26 @@ public final class LispEvaluator {
 	private final Map<LispVal, LispVal> staticMethodObjects = new IdentityHashMap<>();
 
 	/**
-	 * The metaobjects {@code defmethod} answered, by method function, until the protocol
-	 * asks for one ({@link #staticMethodObject}), which fills it: until then it holds
-	 * what needs no evaluation, its qualifiers, lambda list and key. Making it whole
-	 * where the {@code defmethod} runs would evaluate the protocol's code there, and in
-	 * the macro-time evaluator that moves the expansion counters a compiled program's
-	 * names are made of. Guarded by {@link #libraryLoadLock}.
+	 * The metaobjects {@code defmethod} answered before the protocol was loaded, by
+	 * method function: they hold what needs no evaluation, their qualifiers, lambda list
+	 * and generic's name, and the loading fills them ({@link #ensureGfProtocolLoaded}).
+	 * Making one whole where its {@code defmethod} runs would evaluate the protocol's
+	 * code there, and in the macro-time evaluator that moves the expansion counters a
+	 * compiled program's names are made of. Guarded by {@link #libraryLoadLock}.
 	 */
-	private final Map<LispVal, LispInstance> pendingMethodObjects = new IdentityHashMap<>();
+	private final Map<LispVal, PendingMethodObject> pendingMethodObjects = new java.util.LinkedHashMap<>();
+
+	/**
+	 * A metaobject to fill.
+	 *
+	 * @param method the metaobject
+	 * @param form the {@code %gf-static-method} form of its method
+	 */
+	private record PendingMethodObject(LispInstance method, LispCons form) {
+	}
+
+	/** Whether the protocol's runtime is loaded to its last form. */
+	private boolean gfProtocolLoaded;
 
 	/** The hook mop-protocol.lisp's ensure-class-using-class changes a metaclass by. */
 	private static final String MOP_CHANGE_METACLASS = "%MOP-CHANGE-METACLASS";
@@ -11665,18 +11673,30 @@ public final class LispEvaluator {
 			for (ClosRegistry.GenericInfo generic : List.copyOf(this.closRegistry.generics().values())) {
 				regenerateDispatcher(generic.name(), this.globalEnv);
 			}
+			this.gfProtocolLoaded = true;
+			for (Map.Entry<LispVal, PendingMethodObject> pending : List.copyOf(this.pendingMethodObjects.entrySet())) {
+				fillMethodObject(pending.getKey(), pending.getValue().form());
+			}
 		}
+	}
+
+	/** Makes the metaobject a {@code defmethod} answered whole. */
+	private void fillMethodObject(LispVal function, LispCons form) {
+		List<LispVal> parts = form.toList();
+		staticMethodObject(List.of(eval(parts.get(1), this.globalEnv), eval(parts.get(2), this.globalEnv),
+				eval(parts.get(3), this.globalEnv), function, eval(parts.get(5), this.globalEnv)));
 	}
 
 	/**
 	 * The interpreter's {@code %gf-static-method}: a method's metaobject, one per method
 	 * function, made by the protocol's {@code %gf-static-metaobject}; the metaobject a
 	 * {@code defmethod} answered is filled from it and answered in its place.
-	 * @param args the qualifiers, specializers, function, lambda list and key
+	 * @param args the generic's name, the qualifiers, specializers, function and lambda
+	 * list
 	 * @return the metaobject
 	 */
 	private LispVal staticMethodObject(List<LispVal> args) {
-		LispVal function = args.get(2);
+		LispVal function = args.get(3);
 		synchronized (this.libraryLoadLock) {
 			LispVal known = this.staticMethodObjects.get(function);
 			if (known != null) {
@@ -11689,8 +11709,9 @@ public final class LispEvaluator {
 					this.globalEnv));
 			made.addAll(args);
 			LispVal method = applyGlobal(this.globalEnv.lookupFunction(GF_STATIC_METAOBJECT), made);
-			LispInstance answered = this.pendingMethodObjects.remove(function);
-			if (answered != null && method instanceof LispInstance whole) {
+			PendingMethodObject pending = this.pendingMethodObjects.remove(function);
+			if (pending != null && method instanceof LispInstance whole) {
+				LispInstance answered = pending.method();
 				answered.becomeLayout(whole.layout());
 				for (int i = 0; i < whole.slotCount(); i++) {
 					answered.setSlot(i, whole.slot(i));
@@ -11704,32 +11725,39 @@ public final class LispEvaluator {
 
 	/**
 	 * What a {@code defmethod} answers: its method's metaobject (CLHS), the one
-	 * {@code compute-applicable-methods} answers ({@link #pendingMethodObjects}); the
-	 * generic's name for a method the protocol has no metaobject of here.
+	 * {@code compute-applicable-methods} answers, whole once the protocol is loaded
+	 * ({@link #pendingMethodObjects}); the generic's name for a method the protocol has
+	 * no metaobject of here.
 	 */
 	private LispVal definedMethodObject(LispCons defmethod) {
 		LispVal form = LispMacroExpander.staticMethodObject(defmethod, this.closRegistry);
 		ClosRegistry.GenericInfo generic = this.closRegistry
 			.findGeneric(((LispSymbol) defmethod.toList().get(1)).name());
 		String key = generic == null ? null : generic.lastMethodKey();
-		if (form == null || generic == null || key == null) {
+		if (!(form instanceof LispCons call) || generic == null || key == null) {
 			return defmethod.toList().get(1);
 		}
-		// The form is (%gf-static-method qualifiers specializers function lambda-list
-		// key).
-		List<LispVal> parts = ((LispCons) form).toList();
-		LispVal function = eval(parts.get(3), this.globalEnv);
-		LispInstance method = this.closRegistry.methodObject(LispMacroExpander.methodQualifiers(generic,
-				java.util.Objects.requireNonNull(generic.methods().get(key))));
+		ClosRegistry.MethodInfo info = java.util.Objects.requireNonNull(generic.methods().get(key));
+		boolean fills = LispMacroExpander.specializersAreClasses(info, this.closRegistry);
+		// The form is (%gf-static-method name qualifiers specializers function
+		// lambda-list).
+		List<LispVal> parts = call.toList();
+		LispVal function = eval(parts.get(4), this.globalEnv);
+		if (fills && this.gfProtocolLoaded) {
+			return eval(form, this.globalEnv);
+		}
+		LispInstance method = this.closRegistry.methodObject(LispMacroExpander.methodQualifiers(generic, info));
 		java.util.List<String> slots = ClosRegistry.METHOD_SLOTS;
-		method.setSlot(slots.indexOf("LAMBDA-LIST"), eval(parts.get(4), this.globalEnv));
-		method.setSlot(slots.indexOf("%STATIC-KEY"), parts.get(5));
+		method.setSlot(slots.indexOf("LAMBDA-LIST"), eval(parts.get(5), this.globalEnv));
+		method.setSlot(slots.indexOf("%STATIC-KEY"), eval(parts.get(1), this.globalEnv));
 		synchronized (this.libraryLoadLock) {
 			LispVal known = this.staticMethodObjects.get(function);
 			if (known != null) {
 				return known;
 			}
-			this.pendingMethodObjects.put(function, method);
+			if (fills) {
+				this.pendingMethodObjects.put(function, new PendingMethodObject(method, call));
+			}
 		}
 		return method;
 	}
@@ -14384,9 +14412,15 @@ public final class LispEvaluator {
 		}
 		defineDispatcher(generic, env);
 		if (this.closRegistry.gfProtocol()) {
-			for (LispVal form : LispMacroExpander.genericProtocolForms(this.closRegistry.findGeneric(generic),
-					source.toList().get(1), this.closRegistry)) {
+			ClosRegistry.GenericInfo info = this.closRegistry.findGeneric(generic);
+			for (LispVal form : LispMacroExpander.genericProtocolForms(info, source.toList().get(1),
+					this.closRegistry)) {
 				eval(form, env);
+			}
+			if (info != null && this.gfProtocolLoaded) {
+				for (LispVal form : LispMacroExpander.inlineMethodsDefinedForms(info, this.closRegistry)) {
+					eval(form, env);
+				}
 			}
 		}
 		List<LispVal> parts = cons.toList();
@@ -14451,6 +14485,13 @@ public final class LispEvaluator {
 			LispVal added = LispMacroExpander.staticMethodAdded(cons, this.closRegistry);
 			if (added != null) {
 				method = eval(added, env);
+			}
+			ClosRegistry.GenericInfo info = this.closRegistry.findGeneric(generic);
+			String key = info == null ? null : info.lastMethodKey();
+			LispVal defined = info == null || key == null || !this.gfProtocolLoaded ? null
+					: LispMacroExpander.methodDefinedForm(info, info.methods().get(key), this.closRegistry);
+			if (defined != null) {
+				eval(defined, env);
 			}
 		}
 		if (method == null) {
