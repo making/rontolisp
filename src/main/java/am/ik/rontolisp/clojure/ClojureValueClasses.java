@@ -389,7 +389,8 @@ final class ClojureValueClasses {
 	 * here (a record or deftype tag keeps its opaque row). A value's own class that
 	 * spells the keyword itself ({@code String} spells {@code :string}) is that class,
 	 * not one of its supers, so it is left out: {@code (parents String)} is the oracle's
-	 * six.
+	 * six. So is the class a keyword is the name of ({@code clojure.lang.Namespace}): a
+	 * row naming itself among its bases never ends a walk that finds nothing.
 	 * @param keywordName the keyword's spelling, without the colon
 	 * @return the binary names, or null
 	 */
@@ -401,7 +402,7 @@ final class ClojureValueClasses {
 		List<String> supers = new ArrayList<>();
 		for (Kind kind : kinds) {
 			for (String name : kind.ordered) {
-				if (name.equals(kind.ordered.get(0))
+				if (name.equals(keywordName) || name.equals(kind.ordered.get(0))
 						&& keywordName.equals(ClojureDispatchLowering.DISPATCH_CLASS_KEYWORDS
 							.get(name.substring(name.lastIndexOf('.') + 1)))) {
 					continue;
