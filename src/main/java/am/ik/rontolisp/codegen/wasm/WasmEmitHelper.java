@@ -1083,16 +1083,16 @@ final class WasmEmitHelper {
 	}
 
 	/**
-	 * {@code =} of a {@code length} and another or an integer literal of the i31 range, as
-	 * an i32 truth value: the references compared, as {@code eql} compares them
+	 * {@code =} of a {@code length} and another or an integer literal of the i31 range,
+	 * as an i32 truth value: the references compared, as {@code eql} compares them
 	 * ({@link #tryEmitDirectComparison}). Two integers are {@code =} where they are the
 	 * same integer, and an i31 is that integer's one representation, so nothing is
 	 * unboxed.
 	 * @param args the call form's elements, the operator first
 	 * @param ctx the compilation context
 	 * @param negated whether to answer the complement
-	 * @return whether the comparison was emitted; false, having emitted nothing, for other
-	 * operands
+	 * @return whether the comparison was emitted; false, having emitted nothing, for
+	 * other operands
 	 */
 	static boolean tryEmitLengthEquality(List<LispVal> args, WasmLispCompiler.Ctx ctx, boolean negated) {
 		if (args.size() != 3) {

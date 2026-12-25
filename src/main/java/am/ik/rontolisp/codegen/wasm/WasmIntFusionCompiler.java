@@ -1586,8 +1586,8 @@ final class WasmIntFusionCompiler {
 	 * Whether a form is a {@code length}, under any number of {@code the}: its value is
 	 * an i31 whatever it measures ({@link WasmEmitHelper#tryEmitDirectComparison}), so it
 	 * unboxes by the cast alone, with no arm for a boxed integer and nothing to bail on
-	 * ({@link #emitTrustedUnboxOf}). Never so at {@code --optimize=size}: there a length is
-	 * the operand of the calls every other integer is, whose runs the outliner shares.
+	 * ({@link #emitTrustedUnboxOf}). Never so at {@code --optimize=size}: there a length
+	 * is the operand of the calls every other integer is, whose runs the outliner shares.
 	 */
 	static boolean answersLength(LispVal expr, WasmLispCompiler.Ctx ctx) {
 		if (ctx.optimize.prefersSizeOverSpeed()) {
