@@ -832,9 +832,10 @@ the first method is defined or the program only CALLS the name (`synthesizeCalle
     11,244 / 5,144, a program calling `type-of` 38,821 / 13,820 -> 35,655 / 12,561 and 25,686 / 12,231 ->
     23,648 / 11,087; the hello-clack Worker 400,038 / 189,903 -> 399,854 / 189,813, hello-ningle 847,317 /
     380,062 -> 846,756 / 379,767, httpbin 101,293 / 50,906 -> 101,144 / 50,837, `spring-di` at size 1,130,367 /
-    637,907 -> 1,130,123 / 637,826. A program holding no instance keeps its bytes. Grown at the default
-    level alone: one whose typed site can meet an array, 12,971 / 5,418 -> 13,749 / 5,624 and 28,525 /
-    12,697 -> 29,183 / 12,887.
+    637,907 -> 1,130,123 / 637,826. A program holding no instance keeps its bytes. Grown: one whose
+    typed site can meet an array, by the array arms, 12,971 / 5,418 -> 13,749 / 5,624 and 12,581 / 5,285 ->
+    13,230 / 5,506, and one that switches packages too, 49,047 / 21,566 -> 49,559 / 21,944 and 36,505 / 19,362
+    -> 36,882 / 19,716.
   - **Trap: a `char` in spliced Lisp** makes a program evaluating quoted forms carry the wasm array wrappers
     (+17,494 B, +7,592 at `--optimize=size`); `%string-code`, `%substring` and `string=` do not.
 
