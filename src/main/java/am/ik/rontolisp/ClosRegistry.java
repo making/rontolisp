@@ -1454,6 +1454,15 @@ public final class ClosRegistry {
 	}
 
 	/**
+	 * The type names that are classes in SBCL 2.2.9 and that {@code class-of} answers a
+	 * wider one for: a method can be specialized on each, so {@code find-class} has a
+	 * specializer to give {@code find-method}. The type specifiers SBCL has no class of
+	 * ({@code bit}, {@code unsigned-byte}, {@code base-char}) have none here either.
+	 */
+	public static final List<String> SUBTYPE_CLASS_NAMES = List.of("FIXNUM", "BIGNUM", "SINGLE-FLOAT", "DOUBLE-FLOAT",
+			"SIMPLE-STRING", "BASE-STRING", "SIMPLE-BASE-STRING", "SIMPLE-VECTOR", "SIMPLE-BIT-VECTOR", "SIMPLE-ARRAY");
+
+	/**
 	 * Names {@code find-class} resolves to a memoized slot-less metaobject but that are
 	 * deliberately NOT in {@link #BUILTIN_CLASS_NAMES}: {@code class-of} never answers
 	 * them, so the designator view stays untouched, and the typep/subtypep special-casing
@@ -1484,11 +1493,16 @@ public final class ClosRegistry {
 	 * {@code .kb/pathnames.md}), {@code restart} (a restart is a record list, whose class
 	 * is {@code cons}) and {@code structure-class} (a structure's class is a
 	 * {@code standard-class}). ANSI's class lists name them, and {@code find-class} of a
-	 * standard class name answers a class.
+	 * standard class name answers a class. The {@link #SUBTYPE_CLASS_NAMES} join them.
 	 */
-	public static final List<String> FIND_CLASS_ONLY_CLASS_NAMES = List.of("STANDARD-OBJECT", "SEQUENCE", "LIST",
-			"NUMBER", "REAL", "RATIONAL", "STRUCTURE-OBJECT", "PACKAGE", "LOGICAL-PATHNAME", "RESTART",
-			"STRUCTURE-CLASS");
+	public static final List<String> FIND_CLASS_ONLY_CLASS_NAMES = findClassOnlyClassNames();
+
+	private static List<String> findClassOnlyClassNames() {
+		List<String> names = new java.util.ArrayList<>(List.of("STANDARD-OBJECT", "SEQUENCE", "LIST", "NUMBER", "REAL",
+				"RATIONAL", "STRUCTURE-OBJECT", "PACKAGE", "LOGICAL-PATHNAME", "RESTART", "STRUCTURE-CLASS"));
+		names.addAll(SUBTYPE_CLASS_NAMES);
+		return List.copyOf(names);
+	}
 
 	/**
 	 * The names of the types this registry holds no entry of: the built-in classes, the
@@ -1503,10 +1517,8 @@ public final class ClosRegistry {
 		names.addAll(FIND_CLASS_ONLY_CLASS_NAMES);
 		names.addAll(List.of(CLASS_NAME, STANDARD_CLASS_NAME, BUILT_IN_CLASS_NAME, "GENERIC-FUNCTION",
 				"STANDARD-GENERIC-FUNCTION", "METHOD", "STANDARD-METHOD", "METHOD-COMBINATION"));
-		names.addAll(List.of("NIL", "ATOM", "BASE-CHAR", "BASE-STRING", LispNames.BFLOAT16, "BIGNUM", "BIT",
-				"COMPILED-FUNCTION", "DOUBLE-FLOAT", "EXTENDED-CHAR", "FIXNUM", "LONG-FLOAT", "SHORT-FLOAT",
-				"SIGNED-BYTE", "SIMPLE-ARRAY", "SIMPLE-BASE-STRING", "SIMPLE-BIT-VECTOR", "SIMPLE-STRING",
-				"SIMPLE-VECTOR", "SINGLE-FLOAT", "STANDARD-CHAR", "UNSIGNED-BYTE"));
+		names.addAll(List.of("NIL", "ATOM", "BASE-CHAR", LispNames.BFLOAT16, "BIT", "COMPILED-FUNCTION", "EXTENDED-CHAR",
+				"LONG-FLOAT", "SHORT-FLOAT", "SIGNED-BYTE", "STANDARD-CHAR", "UNSIGNED-BYTE"));
 		return Set.copyOf(names);
 	}
 

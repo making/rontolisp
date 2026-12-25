@@ -33957,10 +33957,10 @@ public final class LispMacroExpander {
 	private static boolean isSupportedTypeSpecializer(String plainName) {
 		return atomicTypePredicate(plainName) != null || ClosRegistry.STREAM_CLASS_NAMES.contains(plainName)
 				|| switch (plainName) {
-					case "BOOLEAN", "BIT", "UNSIGNED-BYTE", "SIGNED-BYTE", "VECTOR", "SIMPLE-VECTOR", "BIT-VECTOR",
-							"SIMPLE-BIT-VECTOR", "ARRAY", "SIMPLE-ARRAY", "SEQUENCE", "STANDARD-OBJECT",
-							"STRUCTURE-OBJECT", "PATHNAME", "PACKAGE", "STRUCTURE-CLASS", "READTABLE", "RANDOM-STATE",
-							"LOGICAL-PATHNAME", "RESTART" ->
+					case "BOOLEAN", "BIT", "UNSIGNED-BYTE", "SIGNED-BYTE", "VECTOR", "SIMPLE-VECTOR", "SIMPLE-STRING",
+							"SIMPLE-BASE-STRING", "BIT-VECTOR", "SIMPLE-BIT-VECTOR", "ARRAY", "SIMPLE-ARRAY",
+							"SEQUENCE", "STANDARD-OBJECT", "STRUCTURE-OBJECT", "PATHNAME", "PACKAGE", "STRUCTURE-CLASS",
+							"READTABLE", "RANDOM-STATE", "LOGICAL-PATHNAME", "RESTART" ->
 						true;
 					default -> false;
 				};
@@ -34924,9 +34924,9 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * The built-in type two others meet in, neither being below the other, or null: the
-	 * two classes of CLHS 4.3.7 with two superclasses, {@code null} (a symbol and a list)
-	 * and {@code vector} (an array and a sequence).
+	 * The built-in type two others meet in, neither being below the other, or null:
+	 * {@code null} (a symbol and a list), {@code vector} (an array and a sequence), and
+	 * what {@code simple-array} shares with the sequence types.
 	 */
 	private static ClosRegistry.@Nullable Specializer builtInTypeMeet(ClosRegistry.Specializer a,
 			ClosRegistry.Specializer b) {
@@ -34934,15 +34934,34 @@ public final class LispMacroExpander {
 				|| a.name() == null || b.name() == null) {
 			return null;
 		}
-		String type = switch (a.name()) {
-			case "SYMBOL" -> "LIST".equals(b.name()) || "SEQUENCE".equals(b.name()) ? "NULL" : null;
-			case "LIST" -> "SYMBOL".equals(b.name()) ? "NULL" : null;
-			case "SEQUENCE" -> "SYMBOL".equals(b.name()) ? "NULL" : "ARRAY".equals(b.name()) ? "VECTOR" : null;
-			case "ARRAY" -> "SEQUENCE".equals(b.name()) ? "VECTOR" : null;
-			default -> null;
-		};
+		String type = builtInTypeMeet(a.name(), b.name());
+		if (type == null) {
+			type = builtInTypeMeet(b.name(), a.name());
+		}
 		return type == null ? null : new ClosRegistry.Specializer(ClosRegistry.SpecializerKind.TYPE, null, type);
 	}
+
+	private static @Nullable String builtInTypeMeet(String a, String b) {
+		return switch (a) {
+			case "SYMBOL", "BOOLEAN" -> "LIST".equals(b) || "SEQUENCE".equals(b) ? "NULL" : null;
+			case "SEQUENCE" -> "ARRAY".equals(b) ? "VECTOR" : null;
+			case "SIMPLE-ARRAY" -> switch (b) {
+				case "STRING" -> "SIMPLE-STRING";
+				case "BASE-STRING" -> "SIMPLE-BASE-STRING";
+				case "BIT-VECTOR" -> "SIMPLE-BIT-VECTOR";
+				case "VECTOR", "SEQUENCE" -> SIMPLE_VECTORS;
+				default -> null;
+			};
+			case "ATOM" -> "LIST".equals(b) ? "NULL" : null;
+			default -> null;
+		};
+	}
+
+	/**
+	 * The specializer name of the branch {@code vector} and {@code simple-array} methods
+	 * meet in, which no type name spells: the simple vectors of any element type.
+	 */
+	private static final String SIMPLE_VECTORS = "%SIMPLE-VECTORS";
 
 	/**
 	 * Builds the effective method for one dispatch branch. {@code branchRep} is a
@@ -35101,14 +35120,11 @@ public final class LispMacroExpander {
 	 * The specificity order WITHIN one branch's applicable methods: like
 	 * {@link #specificityOrder}, but where the branch is class-specialized, two class
 	 * specializers at that position rank by their place in the BRANCH class's precedence
-	 * list -- CL's per-argument method ordering. Under single inheritance the applicable
-	 * class specializers form a chain, where the ancestor-set-size proxy and the CPL
-	 * agree, so the refinement is gated ({@link #ordersByPrecedenceList}) to keep the
-	 * plain sort (and its emitted dispatchers) untouched.
+	 * list -- CL's per-argument method ordering.
 	 */
 	private static java.util.Comparator<ClosRegistry.MethodInfo> branchSpecificityOrder(
 			ClosRegistry.@Nullable MethodInfo branchRep, ClosRegistry closRegistry, int @Nullable [] precedence) {
-		if (branchRep == null || !ordersByPrecedenceList(closRegistry)) {
+		if (branchRep == null) {
 			return specificityOrder(closRegistry, precedence);
 		}
 		List<ClosRegistry.Specializer> branchSpecs = branchRep.specializers();
@@ -35146,12 +35162,18 @@ public final class LispMacroExpander {
 	 * inside the 10-99 class band) when both are classes, the global
 	 * {@link #specializerRank} otherwise (also the fallback for an ancestor that reaches
 	 * the branch class only through a {@code define-condition} extra parent, which joins
-	 * the ancestor SET but not the CPL).
+	 * the ancestor SET but not the CPL). Under single inheritance the applicable class
+	 * specializers form a chain, which the ancestor-set size ranks as the CPL does.
 	 */
 	private static int branchAwareRank(ClosRegistry.Specializer spec, ClosRegistry.Specializer branchSpec,
 			ClosRegistry closRegistry) {
+		if (branchSpec.kind() == ClosRegistry.SpecializerKind.CLASS
+				&& spec.kind() == ClosRegistry.SpecializerKind.TYPE && "STREAM".equals(spec.name())) {
+			// A Gray stream class is a standard-object before it is a stream.
+			return STANDARD_OBJECT_RANK + 1;
+		}
 		if (spec.kind() == ClosRegistry.SpecializerKind.CLASS
-				&& branchSpec.kind() == ClosRegistry.SpecializerKind.CLASS) {
+				&& branchSpec.kind() == ClosRegistry.SpecializerKind.CLASS && ordersByPrecedenceList(closRegistry)) {
 			ClosRegistry.ClassInfo branchClass = closRegistry
 				.findClass(java.util.Objects.requireNonNull(branchSpec.name()));
 			if (branchClass != null) {
@@ -35217,9 +35239,12 @@ public final class LispMacroExpander {
 							&& eqlLiteralHasType(java.util.Objects.requireNonNull(branch.eqlValue()), spec.name());
 				}
 				if (branch.kind() != ClosRegistry.SpecializerKind.TYPE) {
-					// Every class instance is a standard-object.
-					yield branch.kind() == ClosRegistry.SpecializerKind.CLASS
-							&& ClosRegistry.STANDARD_OBJECT_NAME.equals(spec.name());
+					if (branch.kind() != ClosRegistry.SpecializerKind.CLASS || spec.name() == null) {
+						yield false;
+					}
+					ClosRegistry.ClassInfo branchClass = closRegistry.classes().get(branch.name());
+					yield ClosRegistry.STANDARD_OBJECT_NAME.equals(spec.name()) || "ATOM".equals(spec.name())
+							|| branchClass != null && classHasBuiltInType(branchClass, spec.name());
 				}
 				if (java.util.Objects.equals(spec.name(), branch.name())) {
 					yield true;
@@ -35232,7 +35257,7 @@ public final class LispMacroExpander {
 				String branchTag = branch.name() == null ? null
 						: closRegistry.findStructTag(java.util.Objects.requireNonNull(branch.name()));
 				if (branchTag != null) {
-					yield spec.name() != null && ("STRUCTURE-OBJECT".equals(spec.name())
+					yield spec.name() != null && ("STRUCTURE-OBJECT".equals(spec.name()) || "ATOM".equals(spec.name())
 							|| closRegistry.descendantStructTags(spec.name()).contains(branchTag));
 				}
 				yield branch.name() != null && spec.name() != null
@@ -35273,18 +35298,61 @@ public final class LispMacroExpander {
 		};
 	}
 
-	/** Whether the built-in type is below the other in the subtypep lattice. */
+	/**
+	 * Whether the built-in type is below the other as specializers: in the subtypep
+	 * lattice, or by {@link #SPECIALIZER_PARENTS}.
+	 */
 	private static boolean builtInTypeHasAncestor(String type, String ancestor) {
-		List<String> parents = SUBTYPEP_PARENTS.get(type);
-		if (parents == null) {
-			return false;
+		if ("ATOM".equals(ancestor)) {
+			// A restart is a list here (makeTypeTest).
+			return !List.of("CONS", "LIST", "SEQUENCE", "RESTART", "ATOM").contains(type);
 		}
-		for (String parent : parents) {
-			if (parent.equals(ancestor) || builtInTypeHasAncestor(parent, ancestor)) {
-				return true;
+		for (java.util.Map<String, List<String>> parents : List.of(SUBTYPEP_PARENTS, SPECIALIZER_PARENTS)) {
+			for (String parent : parents.getOrDefault(type, List.of())) {
+				if (parent.equals(ancestor) || builtInTypeHasAncestor(parent, ancestor)) {
+					return true;
+				}
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * What the type specializers have above them besides {@link #SUBTYPEP_PARENTS}: the
+	 * names {@link #canonicalSubtypeName} collapses, which are specializers of their own,
+	 * the integer types among each other ({@code fixnum} tests {@code integerp}),
+	 * {@code nil}'s being a {@code boolean} and {@link #SIMPLE_VECTORS}. Two names whose
+	 * values overlap here but whose classes are disjoint in CL have no edge, so neither's
+	 * method is the other's next one: {@code single-float} and {@code double-float},
+	 * {@code fixnum} and {@code bignum}, {@code simple-string} and {@code base-string}.
+	 */
+	private static final java.util.Map<String, List<String>> SPECIALIZER_PARENTS = orderedMap(
+			java.util.Map.entry("DOUBLE-FLOAT", List.of("FLOAT")),
+			java.util.Map.entry("LONG-FLOAT", List.of("DOUBLE-FLOAT")),
+			java.util.Map.entry("SHORT-FLOAT", List.of("SINGLE-FLOAT")),
+			java.util.Map.entry("BASE-CHAR", List.of("CHARACTER")),
+			java.util.Map.entry("STANDARD-CHAR", List.of("BASE-CHAR")),
+			java.util.Map.entry("BASE-STRING", List.of("STRING")),
+			java.util.Map.entry("SIMPLE-BASE-STRING", List.of("SIMPLE-STRING", "BASE-STRING")),
+			java.util.Map.entry("BIT", List.of("UNSIGNED-BYTE")),
+			java.util.Map.entry("UNSIGNED-BYTE", List.of("FIXNUM")),
+			java.util.Map.entry("FIXNUM", List.of("SIGNED-BYTE")),
+			java.util.Map.entry("BIGNUM", List.of("SIGNED-BYTE")), java.util.Map.entry("NULL", List.of("BOOLEAN")),
+			java.util.Map.entry("LOGICAL-PATHNAME", List.of("PATHNAME")),
+			java.util.Map.entry(SIMPLE_VECTORS, List.of("VECTOR", "SIMPLE-ARRAY")));
+
+	/**
+	 * Whether the instances of a class are of the built-in type: a Gray stream class is a
+	 * stream, a funcallable one a function.
+	 */
+	private static boolean classHasBuiltInType(ClosRegistry.ClassInfo info, String type) {
+		return switch (type) {
+			case "STANDARD-OBJECT" -> true;
+			case "STREAM" -> info.ancestors().contains(ClosRegistry.normalize(GRAY_FUNDAMENTAL_STREAM_CLASS));
+			case "FUNCTION", "COMPILED-FUNCTION" ->
+				info.ancestors().contains(ClosRegistry.normalize(ClosRegistry.FUNCALLABLE_STANDARD_OBJECT_NAME));
+			default -> false;
+		};
 	}
 
 	/**
@@ -35539,6 +35607,9 @@ public final class LispMacroExpander {
 					List<String> tags = closRegistry.descendantStructTags(spec.name());
 					yield objIs(arg, tags.isEmpty() ? List.of(structTag) : tags);
 				}
+				if (SIMPLE_VECTORS.equals(spec.name())) {
+					yield arrayTypeP(arg, ArrayElementTypes.KIND_VECTOR | ArrayElementTypes.KIND_SIMPLE);
+				}
 				// No cons/list/sequence exclusion is needed: an instance is its own
 				// value type, so consp/listp are already nil on it.
 				yield makeTypeTest(arg, new LispSymbol(spec.name()), closRegistry);
@@ -35654,35 +35725,43 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * The ranks of the built-in type specializers whose rank is not the default 220. A
-	 * package IS a keyword here, so a package method must be tried before a
-	 * keyword/symbol one (rove's find-suite pairs a {@code (package)} method with an
-	 * unspecialized DESIGNATOR method that calls find-package and recurses; misordered it
-	 * recurses forever); a bit vector is a vector (cl-slice's canonical-representation
-	 * pairs the two), and a simple one a bit vector. The generic-function protocol's
-	 * run-time methods rank a built-in class specializer from the same table
-	 * ({@link #classKeyRanksForm}).
+	 * The ranks of the built-in type specializers whose rank is not the default 220: a
+	 * type below another ({@link #builtInTypeHasAncestor}) has the smaller one, and of
+	 * two that overlap the one whose method CL would call for the usual value. A package
+	 * IS a keyword here, so a package method must be tried before a keyword/symbol one
+	 * (rove's find-suite pairs a {@code (package)} method with an unspecialized
+	 * DESIGNATOR method that calls find-package and recurses; misordered it recurses
+	 * forever), and a restart a list. The generic-function protocol's run-time methods
+	 * rank a built-in class specializer from the same table ({@link #classKeyRanksForm}).
 	 */
 	private static final java.util.Map<String, Integer> BUILT_IN_TYPE_RANKS = builtInTypeRanks();
+
+	/** The rank of {@code standard-object} and {@code structure-object}. */
+	private static final int STANDARD_OBJECT_RANK = 250;
 
 	private static java.util.Map<String, Integer> builtInTypeRanks() {
 		java.util.Map<String, Integer> ranks = new java.util.LinkedHashMap<>();
 		ranks.put("NULL", 200);
 		ranks.put("PACKAGE", 205);
-		for (String name : List.of("KEYWORD", "UNSIGNED-BYTE")) {
-			ranks.put(name, 210);
-		}
+		ranks.put("BIT", 209);
+		ranks.put("KEYWORD", 210);
+		ranks.put("UNSIGNED-BYTE", 210);
 		ranks.put("BOOLEAN", 212);
-		for (String name : List.of("STANDARD-CHAR", "BASE-CHAR")) {
-			ranks.put(name, 215);
-		}
+		ranks.put("FIXNUM", 213);
+		ranks.put("BIGNUM", 214);
+		ranks.put("STANDARD-CHAR", 214);
+		ranks.put("BASE-CHAR", 215);
 		// The binary32 floats are a subset of the floats (Binary32), so a single-float
 		// method is tried before a double-float one, which is any float.
-		for (String name : List.of("SINGLE-FLOAT", "SHORT-FLOAT")) {
-			ranks.put(name, 217);
-		}
-		for (String name : List.of("DOUBLE-FLOAT", "LONG-FLOAT")) {
-			ranks.put(name, 218);
+		ranks.put("SHORT-FLOAT", 215);
+		ranks.put("SINGLE-FLOAT", 216);
+		ranks.put("LONG-FLOAT", 217);
+		ranks.put("DOUBLE-FLOAT", 218);
+		ranks.put("SIMPLE-BASE-STRING", 216);
+		ranks.put("SIMPLE-STRING", 217);
+		ranks.put("BASE-STRING", 218);
+		for (String name : List.of("SIGNED-BYTE", "COMPILED-FUNCTION", "LOGICAL-PATHNAME", "RESTART")) {
+			ranks.put(name, 219);
 		}
 		// The stream subtypes, ahead of the default rank STREAM has.
 		for (String name : ClosRegistry.STREAM_CLASS_NAMES) {
@@ -35692,20 +35771,19 @@ public final class LispMacroExpander {
 		}
 		ranks.put("RATIONAL", 225);
 		ranks.put("SIMPLE-BIT-VECTOR", 226);
+		ranks.put("SIMPLE-VECTOR", 227);
 		ranks.put("BIT-VECTOR", 228);
 		ranks.put("REAL", 229);
-		for (String name : List.of("NUMBER", "VECTOR", "SIMPLE-VECTOR", "SIMPLE-STRING", "BASE-STRING")) {
-			ranks.put(name, 230);
-		}
-		for (String name : List.of("LIST", "ARRAY", "SIMPLE-ARRAY")) {
-			ranks.put(name, 235);
-		}
-		for (String name : List.of("SEQUENCE", "ATOM")) {
-			ranks.put(name, 240);
-		}
-		for (String name : List.of("STANDARD-OBJECT", "STRUCTURE-OBJECT")) {
-			ranks.put(name, 250);
-		}
+		ranks.put(SIMPLE_VECTORS, 229);
+		ranks.put("NUMBER", 230);
+		ranks.put("VECTOR", 230);
+		ranks.put("SIMPLE-ARRAY", 234);
+		ranks.put("LIST", 235);
+		ranks.put("ARRAY", 235);
+		ranks.put("SEQUENCE", 240);
+		ranks.put("STANDARD-OBJECT", STANDARD_OBJECT_RANK);
+		ranks.put("STRUCTURE-OBJECT", STANDARD_OBJECT_RANK);
+		ranks.put("ATOM", 260);
 		return java.util.Collections.unmodifiableMap(ranks);
 	}
 
@@ -35718,7 +35796,9 @@ public final class LispMacroExpander {
 	public static LispVal classKeyRanksForm() {
 		List<LispVal> pairs = new java.util.ArrayList<>();
 		for (java.util.Map.Entry<String, Integer> rank : BUILT_IN_TYPE_RANKS.entrySet()) {
-			pairs.add(new LispCons(new LispSymbol(rank.getKey()), new LispInteger(rank.getValue())));
+			if (!SIMPLE_VECTORS.equals(rank.getKey())) {
+				pairs.add(new LispCons(new LispSymbol(rank.getKey()), new LispInteger(rank.getValue())));
+			}
 		}
 		return listToCons(List.of(new LispSymbol(LispNames.SETQ), new LispSymbol("%CLASS-KEY-RANKS%"),
 				quotedData(listToCons(pairs))));
@@ -36721,7 +36801,7 @@ public final class LispMacroExpander {
 			// the dispatcher slots above were filled by index). Emitted before the
 			// instance/condition re-answers below so the %obj-new inside the
 			// materializer is in their view.
-			out.addAll(findClassRuntimeDefuns(findClassDefun, findClassOverrides, quotedSymbolNames(out)));
+			out.addAll(findClassRuntimeDefuns(findClassDefun, findClassOverrides, askedClassNames(out)));
 			out.addAll(0, classMetaTableForms(closRegistry));
 			if (findClassOverrides) {
 				// A pending class starts out forgotten: (name) is (name . nil).
@@ -58690,15 +58770,7 @@ public final class LispMacroExpander {
 			if (sup.classInfo() != null) {
 				return subClass.ancestors().contains(sup.classKey());
 			}
-			// The built-in types typep says an instance is of: a Gray stream class is a
-			// stream, a funcallable one a function.
-			return switch (sup.canonical) {
-				case "STANDARD-OBJECT" -> true;
-				case "STREAM" -> subClass.ancestors().contains(ClosRegistry.normalize(GRAY_FUNDAMENTAL_STREAM_CLASS));
-				case "FUNCTION", "COMPILED-FUNCTION" -> subClass.ancestors()
-					.contains(ClosRegistry.normalize(ClosRegistry.FUNCALLABLE_STANDARD_OBJECT_NAME));
-				default -> false;
-			};
+			return classHasBuiltInType(subClass, sup.canonical);
 		}
 		// A defstruct type: :include ancestry via the spelling-tolerant tag APIs;
 		// structure-object is every struct's supertype. A struct sub whose super is
@@ -61052,11 +61124,11 @@ public final class LispMacroExpander {
 	 * lives in the table.
 	 * @param publicFindClass whether to emit the public {@code find-class} defun
 	 * @param overrides whether the program writes {@code (setf find-class)}
-	 * @param quoted {@link #quotedSymbolNames} of the program
+	 * @param asked {@link #askedClassNames} of the program
 	 */
 	private static List<LispVal> findClassRuntimeDefuns(boolean publicFindClass, boolean overrides,
-			java.util.Set<String> quoted) {
-		List<LispVal> defuns = new java.util.ArrayList<>(findClassRuntimeDefuns(publicFindClass && !overrides, quoted));
+			java.util.Set<String> asked) {
+		List<LispVal> defuns = new java.util.ArrayList<>(findClassRuntimeDefuns(publicFindClass && !overrides, asked));
 		if (overrides) {
 			// The run-time (setf find-class): an alist the public find-class reads
 			// first; class-of and every internal resolution keep %find-class. The
@@ -61227,7 +61299,71 @@ public final class LispMacroExpander {
 	private static final List<String> FIND_CLASS_QUOTED_ONLY_NAMES = List.of("LOGICAL-PATHNAME", "RESTART",
 			"STRUCTURE-CLASS");
 
-	private static List<LispVal> findClassRuntimeDefuns(boolean publicFindClass, java.util.Set<String> quoted) {
+	/**
+	 * The heads and argument keywords a type name follows as a type specifier or as what
+	 * it is compared with, never as a class name {@code find-class} is handed.
+	 */
+	private static final java.util.Set<String> TYPE_NAME_READERS = java.util.Set.of(LispNames.TYPEP, LispNames.SUBTYPEP,
+			LispNames.COERCE, LispNames.EQ_GENERAL, LispNames.EQL, LispNames.EQUAL, LispNames.MAP, LispNames.MERGE,
+			LispNames.CONCATENATE, LispNames.MAKE_SEQUENCE, "*READ-DEFAULT-FLOAT-FORMAT*", ":ELEMENT-TYPE");
+
+	/**
+	 * The class names the run-time {@code find-class} answers only where the program can
+	 * ask for them: the {@link #FIND_CLASS_QUOTED_ONLY_NAMES} it quotes anywhere, and the
+	 * {@link ClosRegistry#SUBTYPE_CLASS_NAMES} it quotes as data. The array and float
+	 * runtime of nearly every program quotes those as type specifiers, which do not
+	 * count: after one of {@link #TYPE_NAME_READERS}, heading a compound specifier, in a
+	 * quoted form inside data, in the prelude's {@code type-of}.
+	 */
+	private static java.util.Set<String> askedClassNames(List<LispVal> forms) {
+		java.util.Set<String> names = quotedSymbolNames(forms);
+		names.removeAll(ClosRegistry.SUBTYPE_CLASS_NAMES);
+		java.util.ArrayDeque<LispVal> pending = new java.util.ArrayDeque<>(forms);
+		while (!pending.isEmpty()) {
+			if (!(pending.pop() instanceof LispCons form) || definesFunction(form, LispNames.TYPE_OF)) {
+				continue;
+			}
+			if (isQuoteForm(form)) {
+				addClassNames(((LispCons) form.cdr()).car(), names);
+				continue;
+			}
+			LispVal previous = LispNil.INSTANCE;
+			for (LispVal rest = form; rest instanceof LispCons cell; rest = cell.cdr()) {
+				if (!(cell.car() instanceof LispCons argument && isQuoteForm(argument)
+						&& (readsTypeName(form.car()) || readsTypeName(previous)))) {
+					pending.push(cell.car());
+				}
+				previous = cell.car();
+			}
+		}
+		return names;
+	}
+
+	private static boolean readsTypeName(LispVal head) {
+		return head instanceof LispSymbol symbol && TYPE_NAME_READERS.contains(plainTypeName(symbol));
+	}
+
+	private static void addClassNames(LispVal datum, java.util.Set<String> names) {
+		if (datum instanceof LispCons cons
+				&& (isQuoteForm(cons) || readsTypeName(cons.car()) || isCompoundSubtypeSpecifier(cons))) {
+			return;
+		}
+		while (datum instanceof LispCons cons) {
+			addClassNames(cons.car(), names);
+			datum = cons.cdr();
+		}
+		if (datum instanceof LispSymbol symbol) {
+			names.add(symbol.name());
+		}
+	}
+
+	/** {@code (simple-array (unsigned-byte 8) (*))}, not a list of class names. */
+	private static boolean isCompoundSubtypeSpecifier(LispCons datum) {
+		return datum.car() instanceof LispSymbol head && ClosRegistry.SUBTYPE_CLASS_NAMES.contains(head.name())
+				&& datum.isProperList() && !datum.toList().stream().allMatch(LispSymbol.class::isInstance);
+	}
+
+	private static List<LispVal> findClassRuntimeDefuns(boolean publicFindClass, java.util.Set<String> asked) {
 		LispSymbol sym = new LispSymbol("%fc_sym");
 		LispSymbol errorp = new LispSymbol("%fc_errorp");
 		LispSymbol env = new LispSymbol("%fc_env");
@@ -61258,7 +61394,8 @@ public final class LispMacroExpander {
 			// find-class-resolvable only (standard-object): a slot-less metaobject
 			// through the same memo; class-of never answers these. A class no value is
 			// a direct instance of is a name only a program quoting it can ask for.
-			if (FIND_CLASS_QUOTED_ONLY_NAMES.contains(name) && !quoted.contains(name)) {
+			if ((FIND_CLASS_QUOTED_ONLY_NAMES.contains(name) || ClosRegistry.SUBTYPE_CLASS_NAMES.contains(name))
+					&& !asked.contains(name)) {
 				continue;
 			}
 			(ClosRegistry.STANDARD_METACLASS_ROOT_NAMES.contains(name) ? standardRootSyms : builtinSyms)

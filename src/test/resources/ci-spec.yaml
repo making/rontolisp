@@ -1243,6 +1243,12 @@ cases:
                      (list #'input-stream-p #'output-stream-p #'stream-element-type)))
       (print (list (with-output-to-string (s) (funcall #'write-string "plain" s) (funcall #'princ 1 s))
                    (with-input-from-string (s "x") (funcall #'read-char s))))
+      ;; an instance is a stream to a method on the class
+      (defgeneric gfv-kind (x))
+      (defmethod gfv-kind ((x stream)) (cons :stream (call-next-method)))
+      (defmethod gfv-kind ((x gfv-out)) (cons :gfv-out (call-next-method)))
+      (defmethod gfv-kind (x) (list :t))
+      (print (mapcar #'gfv-kind (list (make-instance 'gfv-out) (make-instance 'gfv-in) *standard-output* 1)))
       ;; #'read-line's eof-error-p defaults to nil, as read-line's does here; a true one signals.
       (print (mapcar (lambda (gfv-s gfv-f)
                        (list (funcall gfv-f gfv-s)
@@ -1262,6 +1268,7 @@ cases:
       (1 2 :DONE)
       ((NIL T) (T NIL) (CHARACTER CHARACTER))
       ("plain1" #\x)
+      ((:GFV-OUT :STREAM :T) (:STREAM :T) (:STREAM :T) (:T))
       ((NIL :EOF) (NIL :EOF))
   # write-char, write-byte and unread-char are FUNCTIONS: as values they reach a Gray
   # instance's stream-write-char / stream-write-byte / stream-unread-char, a stream
@@ -14158,6 +14165,63 @@ cases:
       ((:BITS 3) (:BITS 3) :VECTOR :ARRAY :OTHER)
       (:SIMPLE :BIT-VECTOR)
       (:STRING :STRING :TWO-WAY :STREAM :OTHER)
+  - name: clos-defmethod-type-specializers-of-one-value
+    source: |
+      ;; The methods on the classes one value is of: call-next-method walks them in the
+      ;; class precedence list's order, whatever order they were defined in.
+      (defmacro cts-chain (name &rest classes)
+        `(progn (defgeneric ,name (x))
+                ,@(mapcar (lambda (c)
+                            `(defmethod ,name ((x ,c)) (cons ',c (if (next-method-p) (call-next-method) nil))))
+                          classes)))
+      (cts-chain cts-num t number real rational integer fixnum ratio float double-float complex)
+      (cts-chain cts-num-reversed complex double-float float ratio fixnum integer rational real number t)
+      (cts-chain cts-seq t sequence array simple-array vector simple-vector string simple-string
+                 bit-vector simple-bit-vector list cons null symbol character)
+      (cts-chain cts-seq-reversed character symbol null cons list simple-bit-vector bit-vector
+                 simple-string string simple-vector vector simple-array array sequence t)
+      (dolist (x (list 1 1/2 1.1d0 #c(1 2) 'a))
+        (print (list (cts-num x) (equal (cts-num x) (cts-num-reversed x)))))
+      (dolist (x (list "abc" (make-array 3 :element-type 'character :fill-pointer 2) (vector 1 2)
+                       (make-array 3 :fill-pointer 2) (make-array 3 :element-type 'double-float)
+                       (make-array '(2 2)) (make-array '(2 2) :adjustable t) (copy-seq #*101)
+                       (make-array 3 :element-type 'bit :fill-pointer 2) (list 1) nil 'a #\a 3))
+        (print (list (cts-seq x) (equal (cts-seq x) (cts-seq-reversed x)))))
+      ;; Its :before and :after methods, and a second argument.
+      (defvar *cts-ran* nil)
+      (defgeneric cts-both (x y))
+      (defmethod cts-both ((x integer) (y vector)) (push :integer-vector *cts-ran*) :done)
+      (defmethod cts-both ((x integer) (y simple-vector)) (push :simple-vector *cts-ran*) (call-next-method))
+      (defmethod cts-both ((x fixnum) y) (push :fixnum *cts-ran*) (if (next-method-p) (call-next-method) :last))
+      (defmethod cts-both :before ((x integer) y) (push :before-integer *cts-ran*))
+      (defmethod cts-both :before ((x fixnum) y) (push :before-fixnum *cts-ran*))
+      (defmethod cts-both :after ((x fixnum) (y string)) (push :after-string *cts-ran*))
+      (dolist (y (list (vector 1) "abc" 2))
+        (setq *cts-ran* nil)
+        (print (list (cts-both 1 y) (reverse *cts-ran*))))
+    expected: |
+      ((FIXNUM INTEGER RATIONAL REAL NUMBER T) T)
+      ((RATIO RATIONAL REAL NUMBER T) T)
+      ((DOUBLE-FLOAT FLOAT REAL NUMBER T) T)
+      ((COMPLEX NUMBER T) T)
+      ((T) T)
+      ((SIMPLE-STRING STRING VECTOR SIMPLE-ARRAY ARRAY SEQUENCE T) T)
+      ((STRING VECTOR ARRAY SEQUENCE T) T)
+      ((SIMPLE-VECTOR VECTOR SIMPLE-ARRAY ARRAY SEQUENCE T) T)
+      ((VECTOR ARRAY SEQUENCE T) T)
+      ((VECTOR SIMPLE-ARRAY ARRAY SEQUENCE T) T)
+      ((SIMPLE-ARRAY ARRAY T) T)
+      ((ARRAY T) T)
+      ((SIMPLE-BIT-VECTOR BIT-VECTOR VECTOR SIMPLE-ARRAY ARRAY SEQUENCE T) T)
+      ((BIT-VECTOR VECTOR ARRAY SEQUENCE T) T)
+      ((CONS LIST SEQUENCE T) T)
+      ((NULL SYMBOL LIST SEQUENCE T) T)
+      ((SYMBOL T) T)
+      ((CHARACTER T) T)
+      ((T) T)
+      (:DONE (:BEFORE-FIXNUM :BEFORE-INTEGER :FIXNUM :SIMPLE-VECTOR :INTEGER-VECTOR))
+      (:DONE (:BEFORE-FIXNUM :BEFORE-INTEGER :FIXNUM :INTEGER-VECTOR :AFTER-STRING))
+      (:LAST (:BEFORE-FIXNUM :BEFORE-INTEGER :FIXNUM))
   - name: clos-defmethod-lambda-list-congruence
     sbcl: 'implementation-dependent: incongruent defmethod error class/report; SBCL''s is no program-error'
     source: |
@@ -16824,6 +16888,14 @@ cases:
                      (ci-stn-r () nil))))
       (print (mapcar (lambda (n) (multiple-value-list (subtypep n (find-class n))))
                      '(logical-pathname restart structure-class)))
+      ;; The numeric and array classes below the ones class-of answers.
+      (print (remove-if (lambda (n) (let ((c (find-class n)))
+                                      (and (eq (class-name c) n) (typep c 'built-in-class) (subtypep n c) (subtypep c n))))
+                        '(fixnum bignum single-float double-float simple-string base-string simple-base-string
+                          simple-vector simple-bit-vector simple-array)))
+      (print (list (typep 1 (find-class 'fixnum)) (typep "a" (find-class 'fixnum))
+                   (multiple-value-list (subtypep (find-class 'simple-vector) (find-class 'vector)))
+                   (multiple-value-list (subtypep (find-class 'vector) (find-class 'simple-vector)))))
     expected: |
       (T NIL NIL (T NIL T NIL NIL))
       (NIL T T (T NIL NIL T))
@@ -16841,6 +16913,8 @@ cases:
       :OTHER
       ((LOGICAL-PATHNAME RESTART STRUCTURE-CLASS) STANDARD-CLASS :RANDOM-STATE :OTHER :OTHER (T :RESTART))
       ((T T) (T T) (T T))
+      NIL
+      (T NIL (T T) (NIL T))
   # Every float is one binary64, and single-float names the floats a binary32 holds: a
   # subset, so subtypep answers T one way only, a type dispatch sends 0.1 to its double
   # arm (cl-conspack and cl-postgres wrote it as a float32), a single-float method is the
@@ -46100,6 +46174,12 @@ standalone:
       (defmethod fin-kind ((x fin-counter)) :fin)
       (defmethod fin-kind ((x function)) :function)
       (defmethod fin-kind (x) :other)
+      ;; the function method is a class method's next one, and the only one of a class
+      ;; without its own
+      (defgeneric fin-chain (x))
+      (defmethod fin-chain ((x function)) (cons :function (call-next-method)))
+      (defmethod fin-chain ((x fin-sub)) (cons :fin-sub (call-next-method)))
+      (defmethod fin-chain (x) (list :t))
       (defun fin-wide (&rest args) (length args))
       (let ((f (make-instance 'fin-counter :label :a))
             (g (make-instance 'fin-sub :label :b)))
@@ -46117,6 +46197,7 @@ standalone:
                      (multiple-value-list (subtypep (class-of f) 'function))
                      (multiple-value-list (subtypep 'function (class-of f)))))
         (print (list (funcall g 5) (fin-extra g) (fin-count g) (fin-count f)))
+        (print (mapcar #'fin-chain (list f g #'car 1)))
         (print (list (fin-kind f) (fin-kind g) (fin-kind #'car) (fin-kind 1)
                      (eq (class-of f) (find-class 'fin-counter))
                      (eq (class-of (class-of f)) (find-class 'closer-mop:funcallable-standard-class))
@@ -46146,6 +46227,7 @@ standalone:
       (T T T T T NIL)
       ((T T T T NIL NIL) NIL T (T T) (T T) (NIL T))
       ((:B 10) :E 1 4)
+      ((:FUNCTION :T) (:FIN-SUB :FUNCTION :T) (:FUNCTION :T) (:T))
       (:FIN :FIN :FUNCTION :OTHER T T T T)
       ((:A 12) :E 5)
       (14 2 (1 3))
@@ -46721,6 +46803,20 @@ standalone:
                      (handler-case (add-method (ensure-generic-function 'gfp-only)
                                                (find-method *gfp-over* nil '(integer)))
                        (error () :signaled)))))
+      ;; The classes below integer, float and the sequence classes are classes too.
+      (defgeneric gfp-narrow (x))
+      (defmethod gfp-narrow ((x integer)) (list :integer))
+      (defmethod gfp-narrow ((x fixnum)) (cons :fixnum (call-next-method)))
+      (defmethod gfp-narrow ((x float)) (list :float))
+      (defmethod gfp-narrow ((x double-float)) (cons :double-float (call-next-method)))
+      (defmethod gfp-narrow ((x vector)) (list :vector))
+      (defmethod gfp-narrow ((x simple-vector)) (cons :simple-vector (call-next-method)))
+      (print (mapcar (lambda (x) (list (gfp-cam-names #'gfp-narrow x) (gfp-narrow x))) (list 1 1.1d0 (vector 1) "a")))
+      (let ((narrow (find-method #'gfp-narrow nil '(simple-vector))))
+        (remove-method #'gfp-narrow narrow)
+        (print (list (gfp-narrow (vector 1)) (find-method #'gfp-narrow nil '(simple-vector) nil)))
+        (add-method #'gfp-narrow narrow)
+        (print (mapcar #'gfp-narrow (list (vector 1) 1 1.1d0))))
       ;; A struct's class orders like any other; a method below the top level is defined
       ;; when its form runs.
       (defstruct gfp-base)
@@ -46787,6 +46883,9 @@ standalone:
       (:DEFMETHOD (:ADDED-BEFORE :DEFMETHOD))
       ((:DEFMETHOD-2 (:ADDED-BEFORE :DEFMETHOD-2)) NIL)
       ((:ERROR NIL) (((:BEFORE) (INTEGER))) :SIGNALED)
+      ((((NIL (FIXNUM)) (NIL (INTEGER))) (:FIXNUM :INTEGER)) (((NIL (DOUBLE-FLOAT)) (NIL (FLOAT))) (:DOUBLE-FLOAT :FLOAT)) (((NIL (SIMPLE-VECTOR)) (NIL (VECTOR))) (:SIMPLE-VECTOR :VECTOR)) (((NIL (VECTOR))) (:VECTOR)))
+      ((:VECTOR) NIL)
+      ((:SIMPLE-VECTOR :VECTOR) (:FIXNUM :INTEGER) (:DOUBLE-FLOAT :FLOAT))
       ((:ADDED (:ADDED)) (:DERIVED (:DERIVED)) ((NIL (GFP-DERIVED)) (NIL (GFP-BASE))))
       (:BASE (:BASE))
       (:NUMBER 2)

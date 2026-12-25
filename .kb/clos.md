@@ -124,8 +124,16 @@ ONE dispatcher defun per generic: a nested-if chain, most specific first. An ord
 - `specializerRank`, leftmost-first: eql, classes by descending ancestor-set size, built-in types,
   default; stable within a rank. **`package` ranks ahead of `keyword` and `symbol`** because a
   package IS a keyword in this value model (`.kb/symbol-runtime-api.md`); misordered, rove's
-  `find-suite` recurses forever. `simple-bit-vector`/`bit-vector` rank ahead of `vector`
-  (ci-spec `clos-defmethod-bit-vector-specializer`).
+  `find-suite` recurses forever.
+- **A built-in type ranks below every type `builtInTypeHasAncestor` puts above it** (the subtypep
+  lattice plus `SPECIALIZER_PARENTS`), which is SBCL's class precedence list for every numeric, array
+  and sequence class. Equal ranks made the definition order decide, and a name the lattice collapses
+  (`double-float` is `float` there) had no next method. Two types that overlap here but are disjoint
+  classes in CL have a rank order and NO edge, so neither runs as the other's next: `single-float` /
+  `double-float` (subsets), `fixnum` / `bignum` (both test `integerp`), `simple-string` /
+  `base-string`. Residual: `fixnum` ranks first, so a bignum takes a `fixnum` method over a `bignum`
+  one. ci-spec `clos-defmethod-type-specializers-of-one-value`,
+  `LispEvaluatorTest#evalTypeSpecializersThatNameNoClassRankByTheirTypes`.
 - **The TYPE specializers `defmethod` accepts (`isSupportedTypeSpecializer`) and the types
   `makeTypeTest` builds are ONE definition, not two lists that drift.** Symbol eql specializers
   compare with `equal` (content-safe on WASM).
@@ -156,12 +164,15 @@ ONE dispatcher defun per generic: a nested-if chain, most specific first. An ord
   A built-in type method applies to a branch below it in `SUBTYPEP_PARENTS` (`REAL` ranks ahead of
   `NUMBER` for `call-next-method` from `integer`) and to an `eql` branch whose literal is of the type
   (`eqlLiteralHasType`, which must answer as the type's own dispatch test does). ci-spec
-  `clos-defgeneric-defmethod-eql-dispatch`.
+  `clos-defgeneric-defmethod-eql-dispatch`. A class branch takes the methods on the built-in types its
+  instances are of (`classHasBuiltInType`): `stream` for a Gray stream class, `function` for a
+  funcallable one; without it the class method hid them, `:before` included.
 - **Plus one branch per position-wise MEET of two INCOMPARABLE specializer vectors**
   (`addMeetBranches`/`specializerMeet`): one branch per method suffices only while the vectors form
   a chain, because `appliesToBranch` is a SUBSET test. Two built-in types meet too: `symbol` and
   `list`/`sequence` in `null`, `array` and `sequence` in `vector`, the standard's only classes with
-  two superclasses. Quadratic over compatible AND incomparable
+  two superclasses, and `simple-array` with each sequence type (`SIMPLE_VECTORS`, a branch no type
+  name spells). Quadratic over compatible AND incomparable
   pairs only, so a generic with none is byte-identical. **Trigger**: the JVM 64 KB method ceiling
   (`.kb/jvm-method-size-limits.md`) if a library ever has many incomparable methods.
 - The primary chain's values are kept by a `multiple-value-prog1` (a `let` dropped secondary values
@@ -863,6 +874,12 @@ four backends, `eq` to each other.
   answers that the universe lacks made `(subtypep 'restart (find-class 'restart))` NIL T
   (`all-classes-are-type-equivalent-to-their-names`). ci-spec
   `standard-type-names-answer-literal-and-computed`.
+- **`ClosRegistry.SUBTYPE_CLASS_NAMES` (`fixnum`, `simple-vector`, ...) are find-class-only classes
+  too**, those of SBCL that `class-of` answers a wider one for: without them a method on one had no
+  metaobject. "Quoted" is too wide for them, since the array and float runtime of nearly every program
+  quotes them as type specifiers (hello-clack, httpbin-ningle): `askedClassNames` leaves out a type
+  operator's operand, an `:element-type`, a compound specifier and the prelude's `type-of`. A specifier
+  SBCL has no class of (`bit`, `unsigned-byte`, `base-char`, `atom`) stays a specializer without one.
 - **The lattice is NOT copied into the metaobjects.** A built-in class metaobject has no slots and
   no superclasses; as a type specifier it means its NAME's set, so `typep`/`subtypep` hold the
   lattice once. Filling `direct-superclasses` would be a second copy that can drift, nest every
@@ -1241,7 +1258,7 @@ On all four backends (`macro/generic-functions.lisp`, `GenericFunctions`): `ensu
   generic's `generic-function-methods` lists only run-time methods; `(add-method #'g m)` of a made
   method, in a compiled program naming neither `find-method` nor `compute-applicable-methods`, signals
   until `ensure-generic-function` was asked for `g`; a method on a type `find-class` has no class for
-  (`fixnum`, `simple-vector`) has no metaobject, and asking a generic with one for its methods signals.
+  (`unsigned-byte`, `atom`) has no metaobject, and asking a generic with one for its methods signals.
   A generic with a row computes every entry on every call (no effective-method cache): the figure
   editor's 1000 runs do not finish in minutes.
 - Pinned by ci-spec standalone `generic-function-protocol` and

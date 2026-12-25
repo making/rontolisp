@@ -8437,7 +8437,7 @@ class LispEvaluatorTest {
 	}
 
 	@Test
-	void evalPackageSpecializerOutranksKeywordAndSymbol() {
+	void evalTypeSpecializersThatNameNoClassRankByTheirTypes() {
 		// A package IS a keyword in this value model, so the package branch must be
 		// tested first; a keyword naming no package falls through to the keyword method.
 		assertThat(evalMulti("""
@@ -8449,6 +8449,27 @@ class LispEvaluatorTest {
 				(defmethod psk-kind (x) :other)
 				(list (psk-kind :psk-pkg) (psk-kind :no-such-pkg-xyz) (psk-kind 'psk-pkg) (psk-kind 42))
 				""").print()).isEqualTo("(:PACKAGE :KEYWORD :SYMBOL :OTHER)");
+		// The types that are no class of the standard rank by subtypep too, each with the
+		// wider one's method as its next.
+		assertThat(evalMulti("""
+				(defmacro psk-chain (name &rest types)
+				  `(progn (defgeneric ,name (x))
+				          ,@(mapcar (lambda (type)
+				                      `(defmethod ,name ((x ,type))
+				                         (cons ',type (if (next-method-p) (call-next-method) nil))))
+				                    types)))
+				(psk-chain psk-up atom number integer signed-byte unsigned-byte bit float long-float short-float
+				           character base-char standard-char function compiled-function standard-object)
+				(psk-chain psk-down standard-object compiled-function function standard-char base-char character
+				           short-float long-float float bit unsigned-byte signed-byte integer number atom)
+				(defclass psk-class () ())
+				(mapcar (lambda (x) (if (equal (psk-up x) (psk-down x)) (psk-up x) :order))
+				        (list 1 5 -5 1.5 1.1d0 #\\a (code-char 955) #'car (make-instance 'psk-class) "s"))
+				""").print()).isEqualTo("((BIT UNSIGNED-BYTE SIGNED-BYTE INTEGER NUMBER ATOM) "
+				+ "(UNSIGNED-BYTE SIGNED-BYTE INTEGER NUMBER ATOM) (SIGNED-BYTE INTEGER NUMBER ATOM) "
+				+ "(SHORT-FLOAT FLOAT NUMBER ATOM) (LONG-FLOAT FLOAT NUMBER ATOM) "
+				+ "(STANDARD-CHAR BASE-CHAR CHARACTER ATOM) (BASE-CHAR CHARACTER ATOM) "
+				+ "(COMPILED-FUNCTION FUNCTION ATOM) (STANDARD-OBJECT ATOM) (ATOM))");
 	}
 
 	@Test
