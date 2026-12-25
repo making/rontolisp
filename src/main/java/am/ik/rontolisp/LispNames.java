@@ -7211,6 +7211,16 @@ public final class LispNames {
 	public static final String REQUIRE_PACKAGES_INTERNAL = "%REQUIRE-PACKAGES";
 
 	/**
+	 * The {@code %require-symbols} helper of the compiled backends:
+	 * {@code (%require-symbols symbols value)} answers {@code value} when {@code symbols}
+	 * is a symbol or a list of them and signals the {@code type-error} of the first
+	 * element that is none, or of a dotted end. A string passes for a symbol. What
+	 * {@code export} / {@code unexport} / {@code import} / {@code shadowing-import} check
+	 * before they look a package up.
+	 */
+	public static final String REQUIRE_SYMBOLS_INTERNAL = "%REQUIRE-SYMBOLS";
+
+	/**
 	 * The {@code %use-package} helper of the compiled backends:
 	 * {@code (%use-package packages package)} makes the checks of a {@code use-package}
 	 * and answers {@code t}: every package exists ({@link #REQUIRE_PACKAGES_INTERNAL}),

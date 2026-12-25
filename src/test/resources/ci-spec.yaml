@@ -45844,9 +45844,14 @@ standalone:
       (print (list (shadow 'ci-lone-foo) (shadow 'ci-lone-foo :keyword)))
       (print (handler-case (shadow 'ci-lone-foo "CI-LONE-NOPE")
                (package-error (c) (list (package-error-package c) (princ-to-string c)))))
+      (dolist (names '(42 ("A" 42) ("A" . "B")))
+        (print (handler-case (shadow names) (type-error (c) (type-error-datum c)))))
     stdout: |
       (T T)
       ("CI-LONE-NOPE" "SHADOW: no such package: CI-LONE-NOPE")
+      42
+      42
+      "B"
   - name: a-comma-in-a-backquoted-vector
     source: |
       ;; CLHS 2.4.6.1: `#(a ,b) is (apply #'vector `(a ,b)), at any depth, splicing too. A
@@ -45888,17 +45893,26 @@ standalone:
       (print (list (shadowing-import 'ci-lone-foo) (shadowing-import 'ci-lone-foo :keyword)))
       (print (handler-case (shadowing-import 'ci-lone-foo "CI-LONE-NOPE")
                (package-error (c) (list (package-error-package c) (princ-to-string c)))))
+      (dolist (symbols '(42 (ci-lone-foo . "B")))
+        (print (handler-case (shadowing-import symbols) (type-error (c) (type-error-datum c)))))
     stdout: |
       (T T)
       ("CI-LONE-NOPE" "SHADOWING-IMPORT: no such package: CI-LONE-NOPE")
+      42
+      "B"
   - name: lone-unintern
     source: |
       (print (list (unintern 'car) (unintern :ci-lone-foo :keyword) (unintern 'car :keyword)))
       (print (handler-case (unintern 'car "CI-LONE-NOPE")
                (package-error (c) (list (package-error-package c) (princ-to-string c)))))
+      (dolist (symbol '(42 "CAR" (car)))
+        (print (handler-case (unintern symbol "CI-LONE-NOPE") (type-error (c) (type-error-datum c)))))
     stdout: |
       (NIL T NIL)
       ("CI-LONE-NOPE" "UNINTERN: no such package: CI-LONE-NOPE")
+      42
+      "CAR"
+      (CAR)
   - name: runtime-package-export-unexport-unintern-checks
     source: |
       (defun perr (thunk) (handler-case (funcall thunk) (package-error () :perr)))

@@ -20809,13 +20809,14 @@ public final class LispMacroExpander {
 	 * call is consumed by {@code PackageResolver} like {@code in-package}). The compiled
 	 * package registry is FROZEN at compile time -- symbols are their canonical spellings
 	 * and every reference already resolved -- so there is nothing left for the call to
-	 * change: it evaluates its arguments, looks up the packages they name
+	 * change: it evaluates its arguments, checks that they are symbols
+	 * ({@code (%require-symbols symbols value)}), looks up the packages they name
 	 * ({@code (%require-packages "EXPORT" designators)}, which signals for one that does
 	 * not exist, or {@code (%use-package packages package)}, which does for
-	 * {@code KEYWORD} too) and yields {@code t}, CL's return value. A call whose packages
-	 * exist for sure looks nothing up; the macro-time/interpreter side, which still
-	 * resolves, runs the real one. trivia level2's set-vector-matcher (arrays.lisp) is
-	 * the driving consumer.
+	 * {@code KEYWORD} too) and yields {@code t}, CL's return value. A call of literal
+	 * symbols checks none, one whose packages exist for sure looks nothing up; the
+	 * macro-time/interpreter side, which still resolves, runs the real one. trivia
+	 * level2's set-vector-matcher (arrays.lisp) is the driving consumer.
 	 *
 	 * <p>
 	 * In a program that can create packages at run time the call becomes
@@ -20835,22 +20836,36 @@ public final class LispMacroExpander {
 		List<LispVal> parts = cons.toList();
 		if ((parts.size() == 2 || parts.size() == 3) && cons.car() instanceof LispSymbol op) {
 			LispString operator = new LispString(op.memberName());
+			boolean checksSymbols = checksSymbols(op.memberName(), parts)
+					&& definedFunction.test(LispNames.REQUIRE_SYMBOLS_INTERNAL);
 			if (runtimeMutation) {
 				boolean exports = LispNames.EXPORT.equals(op.memberName())
 						|| LispNames.UNEXPORT.equals(op.memberName());
-				return new LispCons(
-						new LispSymbol(
-								exports ? LispNames.RUNTIME_EXPORT_OP_INTERNAL : LispNames.RUNTIME_PACKAGE_OP_INTERNAL),
-						new LispCons(operator, cons.cdr()));
+				LispSymbol helper = new LispSymbol(
+						exports ? LispNames.RUNTIME_EXPORT_OP_INTERNAL : LispNames.RUNTIME_PACKAGE_OP_INTERNAL);
+				if (!checksSymbols) {
+					return new LispCons(helper, new LispCons(operator, cons.cdr()));
+				}
+				// (let ((%pq-d SYMBOLS))
+				// (HELPER OP %pq-d (%require-symbols %pq-d PACKAGE)))
+				LispSymbol symbols = new LispSymbol(PACKAGE_OPERAND_VAR);
+				LispVal last = callOf(LispNames.REQUIRE_SYMBOLS_INTERNAL, symbols,
+						parts.size() == 2 ? symbols : parts.get(2));
+				return listToCons(List.of(new LispSymbol(LispNames.LET),
+						listToCons(List.of(listToCons(List.of(symbols, parts.get(1))))), listToCons(parts.size() == 2
+								? List.of(helper, operator, last) : List.of(helper, operator, symbols, last))));
 			}
 			if (LispNames.USE_PACKAGE.equals(op.memberName()) && asksUsingPackage(parts, packageTable)
 					&& definedFunction.test(LispNames.USE_PACKAGE_INTERNAL)) {
 				return new LispCons(new LispSymbol(LispNames.USE_PACKAGE_INTERNAL), cons.cdr());
 			}
 			LispVal packages = definedFunction.test(LispNames.REQUIRE_PACKAGES_INTERNAL)
-					? packagesToLookUp(op.memberName(), parts, packageTable) : null;
+					? packagesToLookUp(op.memberName(), parts, checksSymbols, packageTable) : null;
 			if (packages != null) {
 				return callOf(LispNames.REQUIRE_PACKAGES_INTERNAL, operator, packages);
+			}
+			if (checksSymbols) {
+				return callOf(LispNames.REQUIRE_SYMBOLS_INTERNAL, parts.get(1), LispTrue.INSTANCE);
 			}
 		}
 		List<LispVal> progn = new java.util.ArrayList<>();
@@ -20870,29 +20885,56 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * Whether the first argument of a run-time package operation is to be checked: the
+	 * symbols of an operator that takes some, unless a literal shows what they are.
+	 */
+	private static boolean checksSymbols(String operator, List<LispVal> parts) {
+		return !usesPackages(operator) && !namesSymbols(parts.get(1));
+	}
+
+	/** Whether a form is a literal symbol or string, or a quoted list of them. */
+	private static boolean namesSymbols(LispVal form) {
+		if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op && LispNames.QUOTE.equals(op.name())
+				&& cons.cdr() instanceof LispCons datum) {
+			return datum.car() instanceof LispCons list
+					? list.isProperList() && list.toList().stream().allMatch(element -> isSymbolLiteral(element, true))
+					: isSymbolLiteral(datum.car(), true);
+		}
+		return isSymbolLiteral(form, false);
+	}
+
+	private static boolean isSymbolLiteral(LispVal form, boolean quoted) {
+		return form instanceof LispString || form instanceof LispNil || form instanceof LispTrue
+				|| form instanceof LispSymbol sym && (quoted || sym.isKeyword());
+	}
+
+	/**
 	 * The expression that evaluates the arguments of a run-time package operation and
 	 * answers the designators to look up, in SBCL's order -- the package
 	 * {@code unuse-package} changes before the ones it is to use no more -- or null when
 	 * every package named exists for sure. Of a {@code use-package} that passed
-	 * {@link #asksUsingPackage}, the ones to use alone.
+	 * {@link #asksUsingPackage}, the ones to use alone. The symbols are checked, where
+	 * they are to be, once every argument is evaluated.
 	 */
-	private static @Nullable LispVal packagesToLookUp(String operator, List<LispVal> parts,
+	private static @Nullable LispVal packagesToLookUp(String operator, List<LispVal> parts, boolean checksSymbols,
 			java.util.Map<String, String> packageTable) {
-		LispVal target = parts.size() == 3 && !namesExistingPackage(parts.get(2), false, packageTable)
-				? listToCons(List.of(new LispSymbol(LispNames.LIST), parts.get(2))) : null;
+		LispVal target = parts.size() == 3 && !namesExistingPackage(parts.get(2), false, packageTable) ? parts.get(2)
+				: null;
 		if (!usesPackages(operator)) {
-			// (progn SYMBOLS (list PACKAGE))
-			return target == null ? null : listToCons(List.of(new LispSymbol(LispNames.PROGN), parts.get(1), target));
+			// (progn SYMBOLS (list PACKAGE)), or (%require-symbols SYMBOLS (list
+			// PACKAGE))
+			return target == null ? null : callOf(checksSymbols ? LispNames.REQUIRE_SYMBOLS_INTERNAL : LispNames.PROGN,
+					parts.get(1), callOf(LispNames.LIST, target));
 		}
 		if (target == null && namesExistingPackages(parts.get(1), packageTable)) {
 			return null;
 		}
 		// (let ((%pq-d PACKAGES)) (append (list PACKAGE) (if (listp %pq-d) %pq-d (list
 		// %pq-d))))
-		LispSymbol usedVar = new LispSymbol("%PQ-D");
+		LispSymbol usedVar = new LispSymbol(PACKAGE_OPERAND_VAR);
 		LispVal used = makeIf(callOf(LispNames.LISTP, usedVar), usedVar, callOf(LispNames.LIST, usedVar));
 		if (target != null) {
-			used = callOf(LispNames.APPEND, target, used);
+			used = callOf(LispNames.CONS, target, used);
 		}
 		return listToCons(List.of(new LispSymbol(LispNames.LET),
 				listToCons(List.of(listToCons(List.of(usedVar, parts.get(1))))), used));
@@ -20939,7 +20981,17 @@ public final class LispMacroExpander {
 	 */
 	public static boolean looksPackagesUp(List<LispVal> program) {
 		return anyRuntimePackageCall(program, RUNTIME_PACKAGE_OPERATORS,
-				(operator, parts) -> packagesToLookUp(operator, parts, STANDARD_PACKAGES) != null);
+				(operator, parts) -> packagesToLookUp(operator, parts, false, STANDARD_PACKAGES) != null);
+	}
+
+	/**
+	 * {@link #looksPackagesUp} for {@code %require-symbols}: whether some {@code export},
+	 * {@code unexport} or {@code import} takes a value no literal shows to be symbols.
+	 * @param program the top-level forms
+	 * @return whether some call may need {@code %require-symbols}
+	 */
+	public static boolean checksSymbols(List<LispVal> program) {
+		return anyRuntimePackageCall(program, SYMBOL_TAKING_OPERATORS, LispMacroExpander::checksSymbols);
 	}
 
 	/**
@@ -20986,9 +21038,16 @@ public final class LispMacroExpander {
 	private static final java.util.Map<String, String> STANDARD_PACKAGES = java.util.Map.of(LispNames.CL_PKG,
 			LispNames.CL_PKG, LispNames.CL_USER_PKG, LispNames.CL_USER_PKG);
 
+	/** What {@link #expandRuntimeExport} binds a computed first argument to. */
+	private static final String PACKAGE_OPERAND_VAR = "%PQ-D";
+
 	/** The operators {@link #expandRuntimeExport} lowers. */
 	public static final List<String> RUNTIME_PACKAGE_OPERATORS = List.of(LispNames.EXPORT, LispNames.UNEXPORT,
 			LispNames.IMPORT, LispNames.USE_PACKAGE, LispNames.UNUSE_PACKAGE);
+
+	/** The ones of them whose first argument is symbols. */
+	public static final List<String> SYMBOL_TAKING_OPERATORS = List.of(LispNames.EXPORT, LispNames.UNEXPORT,
+			LispNames.IMPORT);
 
 	/** The temporaries {@link #computedPackageLookup} binds its two arguments to. */
 	private static final String FIND_SYMBOL_PKG_VAR = "%FIND-SYMBOL-PKG";
