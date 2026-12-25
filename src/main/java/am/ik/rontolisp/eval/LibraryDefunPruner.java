@@ -466,7 +466,8 @@ public final class LibraryDefunPruner {
 
 	private static final List<String> EVAL_TABLE_ENTRIES = List.of(LispNames.EVAL_EXPANSION,
 			LispNames.EVAL_PLACE_EXPANSION, LispNames.EVAL_SPECIAL_LET, LispNames.EVAL_SPECIAL_LAMBDA,
-			LispNames.EVAL_DEFUN_LAMBDA, LispNames.EVAL_RUN_TIME_MACRO, LispNames.EVAL_MACRO_PLACE);
+			LispNames.EVAL_DEFUN_LAMBDA, LispNames.EVAL_MALFORMED, LispNames.EVAL_ORDERED_STORE,
+			LispNames.EVAL_RUN_TIME_MACRO, LispNames.EVAL_MACRO_PLACE);
 
 	/**
 	 * Roots every synthesized-call entry whose surface fact the forms kept SO FAR show,

@@ -64,7 +64,7 @@ that is not checked; the count (failing rows on wasm) orders within a class.
 | 9 | the reader on the compile paths: `set-syntax-from-char` of a character pair (81) and what a compiled `read` refuses | 120, 39 on the interpreter too | `.todo/h77` |
 | 10 | names without a definition: `trace` 15, `disassemble` 14, `file-author` 11, `time`'s stream 8, `room` 5 | ~85 | `.todo/042` |
 | 11 | `format`: a ratio under `~b`, `~/name/`'s parameters, `~w,dF` | 29 | `.todo/001` |
-| 12 | the compile paths' residue | ~70 | `.todo/n66`, `.todo/p48` (`find-symbol`) |
+| 12 | the compile paths' residue | ~70 | `.todo/n66`, `.todo/q00` (`find-symbol.1`) |
 
 ## Decided against -- do not read these as gaps
 
@@ -99,7 +99,7 @@ runtime, so most causes coincide; measure a fix on both.
 | `misc.162`/`.175`/`.176`/`.280`/`.527`/`.530`/`.533`: random `(compile nil lambda)` forms | 7 | 7 | none: find the causes first |
 | `most-positive-fixnum` read at compile time (`case.5`, `incf.9`, `function.17`, ...) | 12 | 0 | decided |
 | `always`/`thereis` beside an accumulation refuses the build | 6 | 6 | `.todo/029` |
-| `find-symbol` of a name `cl-user` lacks | 3 | 3 | `.todo/p48` |
+| `find-symbol.1`: a `format` temporary makes `CL-TEST` a package not known whole | 1 | 1 | `.todo/q00` |
 | `user-homedir-pathname` without a `HOME` | 3 | 0 | `.todo/042` |
 | the rest, one to three rows a chapter | 14 | 11 | `.todo/p84` |
 

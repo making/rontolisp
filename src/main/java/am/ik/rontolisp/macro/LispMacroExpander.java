@@ -5208,7 +5208,7 @@ public final class LispMacroExpander {
 				}
 			};
 		}
-		throw new UnsupportedOperationException("setf expects a symbol or accessor form as place");
+		throw new IllegalArgumentException(NO_PLACE_MESSAGE);
 	}
 
 	/**
@@ -5328,7 +5328,7 @@ public final class LispMacroExpander {
 	 * {@code (quote datum)}. The macro-side twin of the compile paths'
 	 * {@code ArgumentOrder.isOrderIndependent}.
 	 */
-	private static boolean isOrderFreeConstant(LispVal form) {
+	static boolean isOrderFreeConstant(LispVal form) {
 		if (form instanceof LispCons cons) {
 			return cons.car() instanceof LispSymbol op && LispNames.isQuote(op.name());
 		}
@@ -5680,6 +5680,9 @@ public final class LispMacroExpander {
 			return expandSetfWithRplacd(target, value);
 		}
 	}
+
+	/** The report of an assignment whose place is neither a symbol nor headed by one. */
+	static final String NO_PLACE_MESSAGE = "setf expects a symbol or accessor form as place";
 
 	/**
 	 * Expands (push item place) into a let/setf/cons expression.
@@ -7225,7 +7228,7 @@ public final class LispMacroExpander {
 	 * Whether evaluating the form stores nothing: a constant, a variable, or a built-in
 	 * that calls no user code over such forms.
 	 */
-	private static boolean storesNothing(LispVal form) {
+	static boolean storesNothing(LispVal form) {
 		if (!(form instanceof LispCons cons) || isOrderFreeConstant(form)) {
 			return true;
 		}
@@ -13675,6 +13678,20 @@ public final class LispMacroExpander {
 	public static LispCons pathnameDesignatorType() {
 		return (LispCons) listToCons(List.of(new LispSymbol(LispNames.OR), new LispSymbol(LispNames.STRING),
 				new LispSymbol(LispNames.PATHNAME), new LispSymbol("SYNONYM-STREAM"), new LispSymbol("FILE-STREAM")));
+	}
+
+	/**
+	 * A body run only where a variable holds a pathname designator; any other value is
+	 * the {@code type-error} {@code namestring} signals, on every backend.
+	 * @param path the variable
+	 * @param body the form that reads it as a path
+	 * @return the guarded form
+	 */
+	public static LispVal requiringPathname(LispSymbol path, LispVal body) {
+		LispVal designates = makeIf(callOf(LispNames.STRINGP, path), LispTrue.INSTANCE,
+				objIs(path, List.of(LispLayout.PATHNAME_TAG, LispLayout.STREAM_TAG)));
+		return makeIf(designates, body, listToCons(List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL), path,
+				LispNil.INSTANCE, quoteOf(LispNames.PATHNAME_DESIGNATOR_TYPE))));
 	}
 
 	/**
@@ -26671,14 +26688,20 @@ public final class LispMacroExpander {
 	 * @return the {@code %slot-read} and {@code %slot-bound-p} defuns
 	 */
 	public static List<LispVal> slotUnboundDefuns(boolean routed) {
+		return slotUnboundDefuns(routed, false);
+	}
+
+	private static List<LispVal> slotUnboundDefuns(boolean routed, boolean signalled) {
 		LispSymbol value = new LispSymbol("__value");
 		LispSymbol instance = new LispSymbol("__instance");
 		LispSymbol name = new LispSymbol("__name");
 		LispVal isUnbound = objIs(value, List.of(ClosRegistry.UNBOUND_TAG));
 		// The primary value of what the method answers is the read's (CLHS slot-unbound).
-		LispVal signal = routed ? callOf(LispNames.VALUES, listToCons(
-				List.of(new LispSymbol(LispNames.SLOT_UNBOUND), callOf(LispNames.CLASS_OF, instance), instance, name)))
-				: unboundSlotSignal(instance, name);
+		LispVal signal = routed
+				? callOf(LispNames.VALUES,
+						listToCons(List.of(new LispSymbol(LispNames.SLOT_UNBOUND), callOf(LispNames.CLASS_OF, instance),
+								instance, name)))
+				: signalled ? callOf(RAW_FAILURE, instance) : unboundSlotSignal(instance, name);
 		LispVal read = listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.SLOT_READ_INTERNAL),
 				listToCons(List.of(value, instance, name)), makeIf(isUnbound, signal, value)));
 		LispVal boundp = listToCons(List.of(new LispSymbol(LispNames.DEFUN),
@@ -26816,6 +26839,20 @@ public final class LispMacroExpander {
 		}
 		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.STRUCT_TYPE_ERROR_INTERNAL),
 				listToCons(List.of(datum, operator, type, store)), body));
+	}
+
+	/**
+	 * A generated failure function in a program that signals its raw failures itself
+	 * ({@link #signalsRawFailures}): {@code (rontolisp::%raw-failure datum)}, whatever
+	 * the parameters beside the datum name.
+	 */
+	private static LispVal rawFailureDefun(String name, int parameters, int datum) {
+		List<LispVal> lambdaList = new java.util.ArrayList<>();
+		for (int i = 0; i < parameters; i++) {
+			lambdaList.add(new LispSymbol("__miss" + i));
+		}
+		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(name), listToCons(lambdaList),
+				callOf(RAW_FAILURE, lambdaList.get(datum))));
 	}
 
 	/**
@@ -37086,17 +37123,19 @@ public final class LispMacroExpander {
 				out.add(0, handlerClustersGlobalForm());
 			}
 		}
+		boolean signalled = signalsRawFailures(out);
 		if (needsSlotUnboundHelper(program, out)) {
-			out.addAll(slotUnboundDefuns(closRegistry.findGeneric(LispNames.SLOT_UNBOUND) != null));
+			out.addAll(slotUnboundDefuns(closRegistry.findGeneric(LispNames.SLOT_UNBOUND) != null, signalled));
 		}
 		// The (setf accessor) functions of the defstruct slots the program takes as
 		// functions, ahead of the scan below: each checks its object as the place does.
 		out.addAll(referencedStructWriterDefuns(out, structAccessors, closRegistry));
 		if (out.stream().anyMatch(f -> usesSymbol(f, LispNames.STRUCT_MISS_INTERNAL))) {
-			out.add(structMissDefun());
+			out.add(signalled ? rawFailureDefun(LispNames.STRUCT_MISS_INTERNAL, 1, 0) : structMissDefun());
 		}
 		if (out.stream().anyMatch(f -> usesSymbol(f, LispNames.STRUCT_TYPE_ERROR_INTERNAL))) {
-			out.add(structTypeErrorDefun(signalMessages != SignalMessages.LAZY));
+			out.add(signalled ? rawFailureDefun(LispNames.STRUCT_TYPE_ERROR_INTERNAL, 4, 0)
+					: structTypeErrorDefun(signalMessages != SignalMessages.LAZY));
 		}
 		// The shared no-applicable-method signal, once per program with a dispatcher that
 		// can reach it: without this defun every dispatcher (each synthesized slot
@@ -37108,8 +37147,13 @@ public final class LispMacroExpander {
 		// narrowing must see the construction or a caught-and-printed accessor error
 		// would lose its report text.
 		if (out.stream().anyMatch(f -> referencesFunction(f, LispNames.NO_APPLICABLE_METHOD_RUNTIME))) {
-			closRegistry.ensureNoApplicableErrorSeeded();
-			out.add(noApplicableMethodDefun());
+			if (signalled) {
+				out.add(rawFailureDefun(LispNames.NO_APPLICABLE_METHOD_RUNTIME, 2, 1));
+			}
+			else {
+				closRegistry.ensureNoApplicableErrorSeeded();
+				out.add(noApplicableMethodDefun());
+			}
 		}
 		// The condition-report renderer, once per program that can build a condition.
 		// Emitted here so its class partition is the COMPLETE registry -- narrowed to
@@ -37117,6 +37161,11 @@ public final class LispMacroExpander {
 		// renderer declined when no site can hand it an unrendered control.
 		if (closRegistry.routesConditionReports()) {
 			ConditionNarrowing narrowing = conditionNarrowing(out, closRegistry, dynamic, restartMode);
+			if (signalled && narrowing.constructibleTags() != null) {
+				Set<String> unconstructed = landedTags(false);
+				unconstructed.removeAll(narrowing.constructibleTags());
+				closRegistry.leaveUnconstructed(unconstructed);
+			}
 			// A declined renderer means no site can hand the report a control that is not
 			// a literal string, so a FUNCTION control cannot reach it either -- and its
 			// arm is a funcall of a runtime value, which in a program that can make a
@@ -37125,7 +37174,7 @@ public final class LispMacroExpander {
 			// declined (.kb/error-handling.md, "Location lines on wasm-GC").
 			boolean functionControls = !narrowing.declineRenderer();
 			boolean guarded = signalMessages != SignalMessages.LAZY;
-			out.addAll(conditionReportDefuns(closRegistry, guarded ? narrowing.withRawFailures() : narrowing,
+			out.addAll(conditionReportDefuns(closRegistry, guarded ? narrowing.withRawFailures(signalled) : narrowing,
 					functionControls, guarded, dynamic || buildsSignalledInitargs(out, closRegistry)));
 		}
 		// The print-object renderer, once per program that defines a print-object method
@@ -37137,7 +37186,8 @@ public final class LispMacroExpander {
 					&& program.stream().anyMatch(form -> mentionsPrinterVariable(form, LispNames.PRINT_READABLY_VAR));
 			for (LispVal form : printObjectStrDefuns(closRegistry, usesPrintControls(program),
 					programUsesGeneralArrayOp(out),
-					!printObjectTags(closRegistry).isEmpty() || closRegistry.definesInstanceTypes(), printReadably)) {
+					!printObjectTags(closRegistry).isEmpty() || closRegistry.definesInstanceTypes(), printReadably,
+					signalled && printObjectTags(closRegistry).isEmpty())) {
 				// A defun is hoisted and its variable is not: the first print can run
 				// ahead of where this splice lands.
 				if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op
@@ -46570,6 +46620,24 @@ public final class LispMacroExpander {
 	 */
 	public static List<LispVal> printObjectStrDefuns(ClosRegistry closRegistry, boolean printControls,
 			boolean walkVectors, boolean walkInstances, boolean printReadably) {
+		return printObjectStrDefuns(closRegistry, printControls, walkVectors, walkInstances, printReadably, false);
+	}
+
+	/**
+	 * The entry of a program that signals its raw failures itself where {@code atoms}: it
+	 * is one of a language that prints no structure of Lisp's, so a value is a condition,
+	 * whose report is its text, or an atom the printer writes.
+	 */
+	private static List<LispVal> printObjectStrDefuns(ClosRegistry closRegistry, boolean printControls,
+			boolean walkVectors, boolean walkInstances, boolean printReadably, boolean atoms) {
+		if (atoms) {
+			LispSymbol value = new LispSymbol("__pox");
+			LispSymbol escape = new LispSymbol("__poe");
+			return List.of(listToCons(List.of(new LispSymbol(LispNames.DEFUN),
+					new LispSymbol(LispNames.PRINT_OBJECT_STR_INTERNAL), listToCons(List.of(value, escape)),
+					makeIf(escape, rawRendering(value, true, printControls),
+							princRendering(value, closRegistry.printsConditionReports(), printControls, null)))));
+		}
 		String text = "(%pos-text %pos-x %pos-esc)";
 		String entry = printReadably ? "(if (and %pos-esc *print-readably* (or *print-length* *print-level*))"
 				+ " (let ((*print-length* nil) (*print-level* nil)) " + text + ") " + text + ")" : text;
@@ -46731,16 +46799,15 @@ public final class LispMacroExpander {
 		/**
 		 * This narrowing, with what {@code %signal-text}'s guard synthesizes for a report
 		 * failing raw: a landing pad no scan of the program sees.
+		 * @param signalled whether the program signals its raw failures itself
 		 * @return the narrowing
 		 */
-		ConditionNarrowing withRawFailures() {
+		ConditionNarrowing withRawFailures(boolean signalled) {
 			if (this.constructibleTags == null) {
 				return this;
 			}
 			java.util.Set<String> tags = new java.util.HashSet<>(this.constructibleTags);
-			for (String rawFailure : rawFailureConditionClasses()) {
-				tags.add(LispLayout.CLASS_TAG_PREFIX + rawFailure);
-			}
+			tags.addAll(landedTags(signalled));
 			return new ConditionNarrowing(java.util.Set.copyOf(tags), this.programTags, this.declineRenderer);
 		}
 
@@ -46833,9 +46900,7 @@ public final class LispMacroExpander {
 		// where a pad exists. A program with conditions and no catching form cannot
 		// reach one.
 		if (scan.hasLandingPad) {
-			for (String rawFailure : rawFailureConditionClasses()) {
-				scan.tags.add(LispLayout.CLASS_TAG_PREFIX + rawFailure);
-			}
+			scan.tags.addAll(landedTags(signalsRawFailures(program)));
 			// The %program-error lowering constructs its instance during BODY
 			// compilation, after this scan, and only behind a pad (lowerProgramError).
 			scan.tags.add(LispLayout.CLASS_TAG_PREFIX + ClosRegistry.PROGRAM_ERROR_CLASS_NAME);
@@ -48803,7 +48868,9 @@ public final class LispMacroExpander {
 	 */
 	private static LispVal makeClassInstanceTest(LispVal value, String className, ClosRegistry closRegistry) {
 		requireTheProgramsClasses(closRegistry);
-		LispVal staticTest = objIs(value, List.copyOf(closRegistry.descendantTags(className)));
+		List<String> tags = new java.util.ArrayList<>(closRegistry.descendantTags(className));
+		tags.removeIf(closRegistry::isUnconstructed);
+		LispVal staticTest = objIs(value, List.copyOf(tags));
 		ClosRegistry.ClassInfo info = closRegistry.findClass(className);
 		if (!closRegistry.dynamicClasses() || info == null || info.ancestors().contains("CONDITION")) {
 			return staticTest;
@@ -50654,6 +50721,25 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * Those of {@link #rawFailureConditionClasses()} no landing constructs in a program
+	 * that signals its raw failures itself ({@link #signalsRawFailures}).
+	 */
+	private static final Set<String> SIGNALLED_RAW_FAILURES = Set.of(ClosRegistry.TYPE_ERROR_CLASS_NAME,
+			ClosRegistry.DIVISION_BY_ZERO_CLASS_NAME, ClosRegistry.ARITHMETIC_ERROR_CLASS_NAME,
+			ClosRegistry.UNDEFINED_FUNCTION_CLASS_NAME);
+
+	/** The {@code %class-} tags of what a landing pad of the program can construct. */
+	private static Set<String> landedTags(boolean signalled) {
+		Set<String> tags = new java.util.HashSet<>();
+		for (String rawFailure : rawFailureConditionClasses()) {
+			if (!signalled || !SIGNALLED_RAW_FAILURES.contains(rawFailure)) {
+				tags.add(LispLayout.CLASS_TAG_PREFIX + rawFailure);
+			}
+		}
+		return tags;
+	}
+
+	/**
 	 * The literal datum of an {@code (error datum)} that signals {@code text} verbatim. A
 	 * string datum IS a format control, so a message spliced together from a name the
 	 * program chose must reach it with every {@code ~} doubled.
@@ -51104,6 +51190,19 @@ public final class LispMacroExpander {
 	 * @return the equivalent expression
 	 */
 	public static LispVal expandDecimalLeaf(LispCons cons, boolean rebinds) {
+		return expandDecimalLeaf(cons, rebinds, false);
+	}
+
+	/**
+	 * Lowers {@code ~D}'s two leaves as {@link #expandDecimalLeaf(LispCons, boolean)}
+	 * does, the text through no {@code print-object} route where {@code raw}: what a
+	 * program that signals its raw failures itself takes the digits of is a number.
+	 * @param cons the {@code (%decimal-piece x)} or {@code (%decimal-princ x)} form
+	 * @param rebinds whether the program defines {@code %decimal-text}
+	 * @param raw whether the text takes no route
+	 * @return the equivalent expression
+	 */
+	public static LispVal expandDecimalLeaf(LispCons cons, boolean rebinds, boolean raw) {
 		List<LispVal> parts = cons.toList();
 		String op = ((LispSymbol) parts.get(0)).name();
 		if (parts.size() != 2) {
@@ -51111,7 +51210,8 @@ public final class LispMacroExpander {
 		}
 		boolean text = LispNames.DECIMAL_PIECE_INTERNAL.equals(op);
 		if (!rebinds) {
-			return callOf(text ? LispNames.PRINC_PIECE_INTERNAL : LispNames.PRINC, parts.get(1));
+			return callOf(text ? raw ? LispNames.PRINC_TO_STRING_RAW : LispNames.PRINC_PIECE_INTERNAL : LispNames.PRINC,
+					parts.get(1));
 		}
 		LispVal decimal = callOf(LispNames.DECIMAL_TEXT_INTERNAL, parts.get(1));
 		return text ? decimal : callOf(LispNames.WRITE_STRING, decimal);
@@ -51318,6 +51418,29 @@ public final class LispMacroExpander {
 			}
 		}
 		return false;
+	}
+
+	private static final String RAW_FAILURE = PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG,
+			LispNames.RAW_FAILURE_INTERNAL);
+
+	/**
+	 * Whether the program signals the raw failures of its wasm-GC module itself: it
+	 * defines {@link LispNames#RAW_FAILURE_INTERNAL}, so no landing constructs a
+	 * condition.
+	 * @param program the top-level forms
+	 * @return whether it does
+	 */
+	public static boolean signalsRawFailures(List<LispVal> program) {
+		return definesName(program, RAW_FAILURE);
+	}
+
+	/**
+	 * {@link #signalsRawFailures(List)} of a program already compiled into functions.
+	 * @param functions whether a name is a function's
+	 * @return whether it does
+	 */
+	public static boolean signalsRawFailures(java.util.function.Predicate<String> functions) {
+		return functions.test(RAW_FAILURE);
 	}
 
 	/** Whether the {@code (setq *package* :P)} assignment names {@code cl-user}. */
@@ -55088,7 +55211,9 @@ public final class LispMacroExpander {
 		// a quote, a call of a single-valued built-in, a let/if/progn whose every tail
 		// is one -- needs no spill round-trip: the extra variables read nil, and the
 		// original form is kept, clears and all being pointless where nothing reads.
-		SettledTail settled = settleTail(producer, TailMode.PUBLISH_AND_CLEAR, false);
+		// Whether the program uses restarts is not known here: the restart mode keeps a
+		// ccase as it stands, for the backend to expand in the program's own.
+		SettledTail settled = settleTail(producer, TailMode.PUBLISH_AND_CLEAR, true);
 		if (settled.single()) {
 			LispSymbol tmp = new LispSymbol(prefix + "_0");
 			bindings.add(new MvBinding(tmp, producer));

@@ -184,6 +184,20 @@ public final class LispNames {
 	public static final String EVAL_DEFUN_LAMBDA = "%EVAL-DEFUN-LAMBDA";
 
 	/**
+	 * What an eval'd {@code setf} form evaluates in its place, {@code (form env)}, where
+	 * an argument of its place is evaluated ahead of the value: nil where {@code _eval},
+	 * which evaluates the value first, answers the same.
+	 */
+	public static final String EVAL_ORDERED_STORE = "%EVAL-ORDERED-STORE";
+
+	/**
+	 * The {@code program-error} of an eval'd form with an argument count its operator
+	 * does not take, or of a place that is none: {@code (form)}. A program without it
+	 * reads past the form.
+	 */
+	public static final String EVAL_MALFORMED = "%EVAL-MALFORMED";
+
+	/**
 	 * The value of the lexical binding an eval'd form gives a name that is special in it:
 	 * the lookup of a variable ends there and answers no binding.
 	 */
@@ -3151,6 +3165,22 @@ public final class LispNames {
 	 * condition narrowing has to allow for ({@code LispMacroExpander}).
 	 */
 	public static final String CONDITION_TYPE_INTERNAL = "%CONDITION";
+
+	/**
+	 * The function a program that signals the raw failures of its wasm-GC module itself
+	 * defines, {@code (defun rontolisp::%raw-failure (datum) ...)}, beside
+	 * {@link #RAW_INDEX_FAILURE_INTERNAL} and {@link #RAW_DIVISION_FAILURE_INTERNAL}: the
+	 * landing of a value of the wrong type calls it and constructs no condition. The
+	 * program is written in one language whose run time reports a failure by an exception
+	 * of its own ({@code .kb/error-handling.md}).
+	 */
+	public static final String RAW_FAILURE_INTERNAL = "%RAW-FAILURE";
+
+	/** {@link #RAW_FAILURE_INTERNAL} of an {@code (index length)} out of range. */
+	public static final String RAW_INDEX_FAILURE_INTERNAL = "%RAW-INDEX-FAILURE";
+
+	/** {@link #RAW_FAILURE_INTERNAL} of a division by zero, of no parameter. */
+	public static final String RAW_DIVISION_FAILURE_INTERNAL = "%RAW-DIVISION-FAILURE";
 
 	/**
 	 * The {@code deftype} macro. Parsed no-op like {@link #DECLAIM}: the type name is NOT
