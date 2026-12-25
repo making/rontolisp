@@ -7332,27 +7332,40 @@ what a region needs -- the forms it had before.** Provenance:
   update moves the tz database inside a feature release, where it does not move Unicode).
   `ZoneRulesProvider` is this table's: `getRules` refuses `UT` and offsets with a JDK's
   `ZoneRulesException`; no `registerProvider`.
-- **The encoding** (`JavaZoneRulesTest.text`): numbers in digits of five bits and a sixth
-  saying more follow, in `$` to `d` without the backslash; a set is its offsets, the two it
-  starts with, its yearly rules, then its changes as runs of years one wall-clock rule gives.
-  Measured over all sets: a change as seconds since the one before and an offset 123 KB; runs
-  with three offsets each 51 KB; what ships 40,825 B. Not taken: sharing a set's tail (a sixth
-  of the changes saved); a dictionary across sets (half the runs' rules are distinct: the
-  references cost what it saves); gzip (some 15 KB). **Copies of an earlier set's runs** (k51)
+- **The encoding** (`JavaZoneRulesTest.text`; the comment of `ZoneChanges` says it whole):
+  numbers in digits of five bits and a sixth saying more follow, in `$` to `d` without the
+  backslash; a set is its offsets, then its changes as runs of years one wall-clock rule gives.
+  Only what a JDK's changes need is written (2026-12-25, p77): what the clock turns to is told
+  by the standard offset the change finds (that one, an hour more, else a place among the
+  offsets: 4,593 of 5,755 runs are one of the first two); the offset before is the change
+  before's, the changes being in one order by their local times and by their instants; every
+  zone starts on its standard offset; the yearly rules (111 zones, two each) make the last two
+  changes listed, so they are the last two runs, with no end and their clock. The generator
+  asserts each of these. The names of all sets stand before the first rules: apart, each packs
+  better.
+- **What a table weighs in a packed module is what it costs in the whole image's LZ and Huffman
+  codes**, not its length. In hello-mvcfn-spring's image the rules went 17,198 -> 14,184 B: the
+  names apart 419, no offset before 878, the new offset by the standard one 661. Weighed there and
+  not taken: a column a field instead of a record a run (no less), the months and days numbered by
+  use (44 B less), the sets in the order the last packs the next best (176 less), whole names
+  instead of areas (115 more). A context-mixing coder of our own made 14,190 B of a text packed to
+  14,299: what is left is the data.
+- **Not taken**: sharing a set's tail (a sixth of the changes saved); a dictionary across sets
+  (half the runs' rules are distinct: the references cost what it saves). **Copies of an earlier
+  set's runs** (k51)
   save 11,492 B of the runs' 35,456, only in a program holding all, while a reader following
   them costs every program holding a region 5,867 B of wasm (measured 2026-11-20; with an
   `int[]` and an exception of its own `placed` also lost 2,181 B of the type-test fold's
   proofs) and `JavaZones.table` would have to resolve a copy whose set is not held. Not taken.
-- **A program's table** holds only its regions (`JavaZones.table`): all 46,661 B, `Asia/Tokyo`
-  alone 57, `Europe/Paris` 328. **Not taken: a region as arrays the compiler writes** (k51), to
+- **A program's table** holds only its regions (`JavaZones.table`): all 43,624 B, `Asia/Tokyo`
+  alone 54, `Europe/Paris` 297. **Not taken: a region as arrays the compiler writes** (k51), to
   spare the reader: Paris's 102 changes as three `long[]` literals are 38,732 B of wasm (each
   second past an `i31` a boxed literal), so the reader (13.2 KB, most of it array accesses:
   "Numbers") is the cheaper half from the first region on.
 - **A zone table stays text** (2026-12-18): every target carries the regions' tables as
   written; with `WasmDataPack` packing every non-served target's whole image, its LZ4
-  reads the text smaller than pre-packing a table (all regions: rules 46,660 -> 26,320 B,
-  written 53,901 -> 18,740, read 26,831 -> 10,333; 55,393 in all, against 61,445 for
-  pre-packed chars packed again) and needs no decoder. The
+  reads the text smaller than pre-packing a table (the three tables of that day 55,393 B in
+  all, against 61,445 for pre-packed chars packed again) and needs no decoder. The
   display-name parts (`Step.ZoneText.print`/`read`) are reached -- Spring's `HttpHeaders`
   has `zzz` patterns -- so the names tables are needed, and the dynamic lookups
   (`ZoneIdEditor.setAsText`'s `ZoneId.of(String)`, `TimeZone.getDefault`,
@@ -7818,9 +7831,25 @@ Four leads, each measured first (wasm):
   4 to 6 KB each.
 - **The names of every region** (taken): the written table holds each group of six names a
   kind of locale writes once, and a region the numbers of its four (`JavaZoneNames.written`):
-  every region 90,405 -> 53,865 characters, one region 517 B more for the lookup. Not taken:
-  the root's city out of its group (some 50,500 characters); the names read (26,798) repeat
-  little.
+  every region 90,405 -> 53,865 characters, one region 517 B more for the lookup. The regions
+  are told by their places in the table of rules (`ZoneChanges.place`, `JavaZones.order`), not by
+  their ids again, and the root's city that is the last part of the id (356 of 562) is in no
+  group, so regions of one offset share one (2026-12-25, p77): 53,865 -> 37,827 characters. Not
+  taken: `Los_Angeles` for `Los Angeles` too (393 B less in rest-controller's packed data, but
+  `String.replace` is 900 B of code in a program of one region).
+- **The names read are two tables, short and in full** (`ZoneNames.shorts0`, `fulls0`, 2026-12-25,
+  p77): 26,831 characters -> 1,357 and 22,954. Apart they pack 156 B smaller in
+  hello-mvcfn-spring's data, 245 in rest-controller's. Those in full would be 5,214 B of the first,
+  whose reached patterns read `zzz` alone, but they stay (looked for in the module's memory): the
+  fold does not know the style `ZoneName.read` is asked for, since `HttpHeaders` is initialized
+  by the first request and makes its formatters there. Not taken: the cities read told by a number
+  a region (some 750 B, less a reader for them).
+- **A look-up in these tables walks forward** (measured 2026-12-25, every zone's names in 4 locales
+  and 2 styles written at 4 instants and read again: JVM 5.9 s, wasm 4.1 s; 6.2 and 5.0 with ids
+  and entries of arrays): `lastIndexOf(char)` is the generic `position`, 5 to 10 ms over the
+  rules' 43 KB (the same program past 100 s on wasm), and an index into a text that is not all
+  ASCII, as both tables of names are not, is found by walking (`.kb/string-index-cost.md`), so
+  the names read are kept as a `char[]` and the entry written last is kept with its id.
 - **The parts of letters no pattern names** (taken, the largest): a date written by
   `uuuu-MM-dd` was 39.5 KB over one by the builder's numbers, read 55 KB. Words, a reduced
   year, a fraction, a zone's id, offsets, a pad and an optional section are behind questions

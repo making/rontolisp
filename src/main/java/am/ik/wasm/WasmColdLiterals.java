@@ -280,6 +280,8 @@ public final class WasmColdLiterals {
 				int index = (int) node.in.a;
 				Frame frame = node.frame;
 				if (frame != null) {
+					// (a frame behind the end of its arm was not asked for its exits)
+					this.depths.put(frame, depth + 1);
 					Place inside = frame.op == Instruction.LOOP && frame.uses > 0 ? Place.LOOPED
 							: fills(nodes, i) ? Place.ONCE : here;
 					for (List<Node> arm : frame.arms()) {
