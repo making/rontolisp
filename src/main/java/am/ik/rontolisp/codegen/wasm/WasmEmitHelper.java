@@ -1018,7 +1018,8 @@ final class WasmEmitHelper {
 	 * literal the program spelled, so the gates read the same program whichever way the
 	 * comparison is written. Against an integer in the i31 range -- a literal, or what a
 	 * {@code length} answers -- it is that i31, since {@code _int_new} never boxes one
-	 * ({@link WasmBignumRuntimeBuilder}).
+	 * ({@link WasmBignumRuntimeBuilder}). An unboxed local that is an integer wherever it
+	 * is read compares its slot with an integer literal, with no box to compare.
 	 * @param args the call form's elements, the operator first
 	 * @param ctx the compilation context
 	 * @param negated whether to answer the complement
@@ -1028,6 +1029,10 @@ final class WasmEmitHelper {
 	static boolean tryEmitDirectComparison(List<LispVal> args, WasmLispCompiler.Ctx ctx, boolean negated) {
 		if (args.size() != 3) {
 			return false;
+		}
+		if (tryEmitRawLocalComparison(args.get(1), args.get(2), ctx, negated)
+				|| tryEmitRawLocalComparison(args.get(2), args.get(1), ctx, negated)) {
+			return true;
 		}
 		boolean firstIsLiteral = isComparedWithoutAnObject(args.get(1));
 		if (firstIsLiteral == isComparedWithoutAnObject(args.get(2))) {
@@ -1048,6 +1053,64 @@ final class WasmEmitHelper {
 			WasmExprCompiler.compileExpr(other, ctx);
 			compileIntegerLiteral(((am.ik.rontolisp.LispInteger) unquoted(literal)).value(), ctx);
 		}
+		ctx.writer.write(Instruction.REF_EQ);
+		if (negated) {
+			ctx.writer.write(Instruction.I32_EQZ);
+		}
+		return true;
+	}
+
+	/**
+	 * {@code eq} or {@code eql} of a shadowless unboxed local -- its slot an integer at
+	 * every read ({@code .kb/wasm-unboxed-locals.md}) -- and an integer literal: the two
+	 * {@code i64}s compared, where the local's box against the literal's was a range test
+	 * and a possible allocation a comparison. One predicate with what the boxes answer:
+	 * two integers are {@code eql} where they are the same integer.
+	 */
+	private static boolean tryEmitRawLocalComparison(LispVal variable, LispVal literal, WasmLispCompiler.Ctx ctx,
+			boolean negated) {
+		if (!(variable instanceof LispSymbol symbol) || !(unquoted(literal) instanceof am.ik.rontolisp.LispInteger key)
+				|| !(ctx.rawLocals.get(symbol.name()) instanceof WasmIntFusionCompiler.RawLocal raw)
+				|| raw.shadowed()) {
+			return false;
+		}
+		ctx.writer.write(Instruction.GET_LOCAL);
+		ctx.writeI64LocalIndex(raw.i64Slot());
+		ctx.writer.write(Instruction.I64_CONST);
+		ctx.writer.writeSignedLeb128(key.value());
+		ctx.writer.write(negated ? Instruction.I64_NE : Instruction.I64_EQ);
+		return true;
+	}
+
+	/**
+	 * {@code =} of a {@code length} and another or an integer literal of the i31 range, as
+	 * an i32 truth value: the references compared, as {@code eql} compares them
+	 * ({@link #tryEmitDirectComparison}). Two integers are {@code =} where they are the
+	 * same integer, and an i31 is that integer's one representation, so nothing is
+	 * unboxed.
+	 * @param args the call form's elements, the operator first
+	 * @param ctx the compilation context
+	 * @param negated whether to answer the complement
+	 * @return whether the comparison was emitted; false, having emitted nothing, for other
+	 * operands
+	 */
+	static boolean tryEmitLengthEquality(List<LispVal> args, WasmLispCompiler.Ctx ctx, boolean negated) {
+		if (args.size() != 3) {
+			return false;
+		}
+		boolean length = false;
+		for (LispVal operand : args.subList(1, 3)) {
+			boolean answersLength = WasmIntFusionCompiler.answersLength(operand, ctx);
+			if (!answersLength && !isI31Literal(operand)) {
+				return false;
+			}
+			length |= answersLength;
+		}
+		if (!length) {
+			return false;
+		}
+		WasmExprCompiler.compileExpr(args.get(1), ctx);
+		WasmExprCompiler.compileExpr(args.get(2), ctx);
 		ctx.writer.write(Instruction.REF_EQ);
 		if (negated) {
 			ctx.writer.write(Instruction.I32_EQZ);

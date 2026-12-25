@@ -26,9 +26,17 @@ import org.jspecify.annotations.Nullable;
  * i31.get_s; i64.extend_i32_s; br 1 end call W end}, made where its sites pay for it.
  * Both forms leave the integer on the stack and trap where the other does.
  * <p>
- * rontolisp's speed levels read a trusted integer this way. The boxed arm holds a value
- * past the {@code i31} range, which a call made ({@code _int_new}): the call here is paid
- * where that one was, and the {@code i31} arm takes no frame.
+ * A read that leaves where the value is neither -- the other arm {@code local.get S;
+ * ref.test (ref B); i32.eqz; br_if D; local.get S; ref.cast (ref B); struct.get B 0} --
+ * is the same blocks with {@code call W; br_if D} in them, {@code W} of type
+ * {@code (eqref) -> (i64, i32)} answering the struct's field and 0, or 1 for anything
+ * else: the branch takes no operand to its label, so the field's place on the stack goes
+ * with it.
+ * <p>
+ * rontolisp's speed levels read a trusted integer the first way and a fused site's boxed
+ * leaf, which bails to its generic arm, the second. The boxed arm holds a value past the
+ * {@code i31} range, which a call made ({@code _int_new}): the call here is paid where
+ * that one was, and the {@code i31} arm takes no frame.
  */
 public final class WasmBoxedReads {
 
@@ -53,15 +61,19 @@ public final class WasmBoxedReads {
 	private WasmBoxedReads() {
 	}
 
-	/** What a made function does: the struct read and the field's sign extension. */
-	private record Key(int struct, int extend) {
+	/**
+	 * What a made function does: the struct read and the field's sign extension, or for a
+	 * read that leaves, the struct read and whether the value was none.
+	 */
+	private record Key(int struct, int extend, boolean leaves) {
 	}
 
 	/**
 	 * One site: the defined function holding it, the byte span replaced, where its first
-	 * instruction ends, the trap's local (-1 where the site has no trap).
+	 * instruction ends, the trap's local (-1 where the site has no trap), the label a
+	 * read that leaves branches to (-1 where it traps instead).
 	 */
-	private record Site(int defined, int start, int end, int headEnd, int trapLocal, Key key) {
+	private record Site(int defined, int start, int end, int headEnd, int trapLocal, int leave, Key key) {
 	}
 
 	private record Scan(List<Site> sites, int[] trapReads) {
@@ -103,22 +115,28 @@ public final class WasmBoxedReads {
 		// branch, the i31 arm and the call.
 		FuncType reads = new FuncType(List.of(ValType.abstractRef(0x6D)), List.of(ValType.I64));
 		FuncType passes = new FuncType(List.of(ValType.abstractRef(0x6D)), List.of(ValType.abstractRef(0x6D)));
+		FuncType leaves = new FuncType(List.of(ValType.abstractRef(0x6D)), List.of(ValType.I64, ValType.I32));
 		List<byte[]> appended = new ArrayList<>();
 		int readsType = typeOf(reads, types, appended);
 		int passesType = typeOf(passes, types, appended);
 		Map<Key, int[]> tally = new LinkedHashMap<>();
+		boolean leaving = false;
 		for (int d = 0; d < bodyCount; d++) {
 			for (Site site : ((Scan) scanned[d]).sites()) {
-				// The site's bytes behind its first instruction, which stays.
+				// The site's bytes behind its first instruction, which stays, less the
+				// branch a read that leaves keeps.
 				int[] t = tally.computeIfAbsent(site.key(), k -> new int[2]);
-				t[0] += site.end() - site.headEnd();
+				t[0] += site.end() - site.headEnd() - (site.leave() < 0 ? 0 : 1 + sizeU(site.leave()));
 				t[1]++;
+				leaving |= site.leave() >= 0;
 			}
 		}
+		int leavesType = leaving ? typeOf(leaves, types, appended) : -1;
 		int callBytes = 1 + sizeU(imported + entries.size() + tally.size());
 		int kept = 2 + sizeS(readsType) + sizeS(passesType) + 6 + 2 + 1 + 2 + 1 + callBytes + 1;
 		Map<Key, Integer> made = new LinkedHashMap<>();
 		List<byte[]> madeBodies = new ArrayList<>();
+		List<Integer> madeTypes = new ArrayList<>();
 		// What the types the blocks need cost where the module has none.
 		int gain = -appended.stream().mapToInt(type -> type.length).sum();
 		for (Map.Entry<Key, int[]> e : tally.entrySet()) {
@@ -131,6 +149,7 @@ public final class WasmBoxedReads {
 			gain += saved - cost;
 			made.put(e.getKey(), imported + entries.size() + madeBodies.size());
 			madeBodies.add(body);
+			madeTypes.add(e.getKey().leaves() ? leavesType : readsType);
 		}
 		if (made.isEmpty() || gain <= 0) {
 			return module;
@@ -176,6 +195,12 @@ public final class WasmBoxedReads {
 				out.write(Instruction.END);
 				out.write(Instruction.CALL);
 				WasmSections.writeU(out, reader);
+				if (site.leave() >= 0) {
+					// Inside the one block where it stood inside the `if`: the same
+					// label.
+					out.write(Instruction.BR_IF);
+					WasmSections.writeU(out, site.leave());
+				}
 				out.write(Instruction.END);
 				if (site.trapLocal() >= 0 && inSites[site.trapLocal()] != scan.trapReads()[site.trapLocal()]) {
 					out.write(Instruction.TEE_LOCAL);
@@ -193,8 +218,8 @@ public final class WasmBoxedReads {
 		for (int t : defTypes) {
 			WasmSections.writeU(functions, t);
 		}
-		for (int m = 0; m < madeBodies.size(); m++) {
-			WasmSections.writeU(functions, readsType);
+		for (int type : madeTypes) {
+			WasmSections.writeU(functions, type);
 		}
 		ByteArrayOutputStream codes = new UnsynchronizedByteArrayOutputStream();
 		WasmSections.writeU(codes, rewritten.size() + madeBodies.size());
@@ -246,6 +271,20 @@ public final class WasmBoxedReads {
 			}
 			Instr cast = code.get(i + 9);
 			Instr field = code.get(i + 10);
+			if (gc(cast, Instruction.REF_TEST) && cast.a >= 0) {
+				// The read that leaves: the struct tested, the branch, the struct read.
+				if (branch.match != i + 15 || field.op != Instruction.I32_EQZ
+						|| code.get(i + 11).op != Instruction.BR_IF || code.get(i + 11).a < 1
+						|| !reads(code.get(i + 12), get) || !gc(code.get(i + 13), Instruction.REF_CAST)
+						|| code.get(i + 13).a != cast.a || !gc(code.get(i + 14), Instruction.STRUCT_GET)
+						|| code.get(i + 14).a != cast.a || code.get(i + 14).b != 0) {
+					continue;
+				}
+				sites.add(new Site(defined, get.start, code.get(i + 15).end, get.end, -1, (int) code.get(i + 11).a,
+						new Key((int) cast.a, 0, true)));
+				i += 15;
+				continue;
+			}
 			if (cast.op != GC || cast.sub != Instruction.REF_CAST || cast.a < 0 || field.op != GC
 					|| field.sub != Instruction.STRUCT_GET || field.a != cast.a || field.b != 0) {
 				continue;
@@ -270,8 +309,8 @@ public final class WasmBoxedReads {
 			else if (end != i + 11) {
 				continue;
 			}
-			sites.add(
-					new Site(defined, get.start, code.get(end).end, get.end, trapLocal, new Key((int) cast.a, extend)));
+			sites.add(new Site(defined, get.start, code.get(end).end, get.end, trapLocal, -1,
+					new Key((int) cast.a, extend, false)));
 			i = end;
 		}
 		return new Scan(sites, reads);
@@ -294,9 +333,38 @@ public final class WasmBoxedReads {
 	}
 
 	// (eqref) -> i64: the struct's field, trapping on anything else and on a value
-	// outside the signed field.
+	// outside the signed field. For a read that leaves, (eqref) -> (i64, i32): the field
+	// and 0, or 1 for anything else.
 	private static byte[] reader(Key key) {
 		ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();
+		if (key.leaves()) {
+			out.write(0);
+			out.write(Instruction.BLOCK);
+			out.write(0x6D);
+			out.write(Instruction.GET_LOCAL);
+			out.write(0);
+			out.write(GC);
+			out.write(Instruction.BR_ON_CAST_FAIL);
+			out.write(0x01);
+			out.write(0);
+			out.write(0x6D);
+			WasmSections.writeS(out, key.struct());
+			out.write(GC);
+			out.write(Instruction.STRUCT_GET);
+			WasmSections.writeU(out, key.struct());
+			out.write(0);
+			out.write(Instruction.I32_CONST);
+			out.write(0);
+			out.write(Instruction.RETURN);
+			out.write(Instruction.END);
+			out.write(Instruction.DROP);
+			out.write(Instruction.I64_CONST);
+			out.write(0);
+			out.write(Instruction.I32_CONST);
+			out.write(1);
+			out.write(Instruction.END);
+			return out.toByteArray();
+		}
 		if (key.extend() == 0) {
 			out.write(0);
 		}

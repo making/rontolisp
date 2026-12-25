@@ -12,8 +12,18 @@ value and test position, so `case` and `ecase` too). A keyword or quoted symbol 
 other operand and its id against the name's offset, `%symbol-is`'s test, with the name still
 recorded as spelled so the gates read the same program. An integer in the i31 range is `ref.eq`
 alone, since `_int_new` never boxes one; a quoted fixnum (`case` quotes its keys) is the bare one,
-and a `(length x)` answers one, so `eq` of two lengths is three instructions where `=` is a fused
-compare with its generic fallback (`adjust-array`'s rank check).
+and a `(length x)` answers one, so `eq` of two lengths is three instructions. So is `=` at the
+speed levels, of a `length` and another or a literal of the i31 range (`tryEmitLengthEquality`,
+2026-12-25: two integers are `=` where they are the same integer; Java's `isEmpty()`), where the
+fused compare unboxes one side: spring-di's default module -2,432 B / -218 gzip -9.
+**An unboxed local of no shadow against an integer literal compares its slot**
+(`tryEmitRawLocalComparison`: `local.get; i64.const K; i64.eq`, any literal a `long` holds): the
+slot is an integer at every read, and two integers are `eql` where they are the same integer.
+Its box for each comparison was the range test and `_int_new`'s arm, 22 B and a possible
+allocation a key of a Java `switch` over an `int` its method computes with: spring-di -6,886 B
+(2026-12-25). Pins: `WasmLispCompilerTest#aChainOverIntegerKeysIsATable` (under 20 B a key, 40
+before), `testsupport/DeclaredIntegerProgram`'s `pick` (keys past a fixnum, the least and the
+greatest int).
 A `%obj-which` name dispatch split of two leaves of opposite truth is the `i64.lt_u`/`i64.ge_u`
 alone (`WasmInstanceCompiler.emitRunNode`). `--no-gc` has no `case` and refuses `(quote 3)`. Both are smaller than the general comparison, and the first
 was a `_str_build` per evaluation. Pinned by ci-spec `eql-of-a-literal-and-a-literal-evaluated-twice`.
