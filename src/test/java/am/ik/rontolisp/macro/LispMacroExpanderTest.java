@@ -1101,16 +1101,16 @@ class LispMacroExpanderTest {
 		// so a name in this shape cannot collide with anything the program can write.
 		assertThat(replace)
 			.startsWith("(SETQ %REPLACE-RUNTIME (LAMBDA (|%rpr_1| |%rpr_2| |%rpr_s1| |%rpr_e1| |%rpr_s2| |%rpr_e2|)");
-		// All three destination arms live here: the list cons-cell rewrite, the
-		// immutable-string rebuild, and -- as a CALL, so the two helpers hold one copy
-		// of it between them -- the destructive element store.
-		assertThat(replace).contains("%ARRAYP")
-			.contains("LISTP")
+		// The list cons-cell rewrite lives here; the destructive element store is a CALL,
+		// so the two helpers hold one copy of it between them. A string literal has no
+		// storage to write: a copy of it is the destination.
+		assertThat(replace).contains("LISTP")
 			.contains("RPLACA")
 			.contains("(OR |%rpr_e1| (LENGTH |__rpl_1|))")
 			.doesNotContain("(OR |%rpr_s1| 0)")
-			.contains("CONCATENATE")
-			.contains("(%REPLACE-RUNTIME-ARRAY |__rpl_1| |__rpl_2| |__rpl_s1| |__rpl_e1| |__rpl_s2| |__rpl_e2|)")
+			.doesNotContain("CONCATENATE")
+			.contains("(%REPLACE-RUNTIME-ARRAY (IF (%ARRAYP |__rpl_1|) |__rpl_1| (COPY-SEQ |__rpl_1|))"
+					+ " |__rpl_2| |__rpl_s1| |__rpl_e1| |__rpl_s2| |__rpl_e2|)")
 			.doesNotContain("%ROW-MAJOR-ASET");
 		assertThat(replace).doesNotContain("(REPLACE ");
 		// The array arm on its own: the same bounds, defaulted the same way (so the wide
@@ -1131,11 +1131,11 @@ class LispMacroExpanderTest {
 		assertThat(replaceArray).contains("NTHCDR").contains("(CAR |__rpl_sc|)").doesNotContain("(ELT ");
 		String fill = LispMacroExpander.fillRuntimeWrapper().print();
 		assertThat(fill).startsWith("(SETQ %FILL-RUNTIME (LAMBDA (|%flr_s| |%flr_v| |%flr_a| |%flr_b|)");
-		assertThat(fill).contains("%ARRAYP")
-			.contains("RPLACA")
+		assertThat(fill).contains("RPLACA")
 			.contains("(OR |%flr_b| (LENGTH |__fll_s|))")
 			.doesNotContain("(OR |%flr_a| 0)")
-			.contains("(%FILL-RUNTIME-ARRAY |__fll_s| |__fll_v| |__fll_a| |__fll_b|)")
+			.contains("(%FILL-RUNTIME-ARRAY (IF (%ARRAYP |__fll_s|) |__fll_s| (COPY-SEQ |__fll_s|))"
+					+ " |__fll_v| |__fll_a| |__fll_b|)")
 			.doesNotContain("%ROW-MAJOR-ASET");
 		assertThat(fill).doesNotContain("(FILL ");
 		String fillArray = LispMacroExpander.fillArrayRuntimeWrapper().print();

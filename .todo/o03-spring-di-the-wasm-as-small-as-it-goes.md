@@ -20,7 +20,7 @@ of the cold code and of the misses) and what other items merged meanwhile:
 | default | 2,588,643 / 920,873 | 2,201,458 / 876,936 | 4,340,602 / 1,457,509 |
 | `--optimize=size` | 1,181,725 / 641,690 | 1,098,722 / 634,762 | 3,107,859 / 1,163,608 |
 | `--component` | 2,598,651 / 925,583 | 2,211,103 / 882,234 | 4,347,537 / 1,458,234 |
-| `--component --optimize=size` | 1,190,713 / 647,796 | not compiled | 3,114,157 / 1,163,445 |
+| `--component --optimize=size` | 1,190,713 / 647,796 | 1,107,577 / 641,036 | 3,114,157 / 1,163,445 |
 
 The fourth round's steps on the default module, each against the tree without it: the integer
 paths together -160,943 / -28,188 (seven steps, `.kb/optimize-dead-code-elimination.md`, "The
@@ -30,9 +30,9 @@ write a local -31,645 / -3,150.
 
 hello-mvcfn-spring's Worker (`--no-wasi --host-output`, `SOURCE_DATE_EPOCH=1767225600`) at the
 default level: 7,167,728 / 1,915,707 at `912cbb391`, 7,129,247 / 1,907,437 with the integer
-paths, not compiled with the runs; at `--optimize=size` 3,959,069 / 1,448,546 (`746901511`);
-`--optimize=closed` 632,708 / 389,779 on the first round's tree. The default module is 2.0 times
-the size level's.
+paths, 6,844,970 / 1,893,954 with the runs too (other items' changes between); at
+`--optimize=size` 3,959,069 / 1,448,546 (`746901511`); `--optimize=closed` 632,708 / 389,779 on
+the first round's tree. The default module is 2.0 times the size level's.
 
 Left, each sized on the module of the integer paths unless it says otherwise (2,427,700 B; the
 artefacts' `tools/byfunc.py`, `tools/javabail.py`, `tools/standing.py`, `tools/census.py` and
@@ -108,7 +108,7 @@ artefacts' `tools/byfunc.py`, `tools/javabail.py`, `tools/standing.py`, `tools/c
      examples' 27 modules +31,369 for -353,230; the third's reads of an assigned local the
      Worker +7,153 for -65,936. The fourth round's shrink both, but for small modules'
      runs: zlib's default +426 for -2,983 and its size module +58 for -967, httpbin's size
-     Worker +266 for -1,601.
+     Worker +266 for -1,601 and the component +320 for -1,609.
 3. **The Worker's channel** (done 2026-12-17, `.kb/multiple-values.md`): nothing of the old
    -25 KB prediction is left; a resume whose tail settled one value still clears then stores
    nil, which would need a way to store nil without the clear (not sized).

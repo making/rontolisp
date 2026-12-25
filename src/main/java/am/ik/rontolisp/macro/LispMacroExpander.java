@@ -4880,8 +4880,9 @@ public final class LispMacroExpander {
 					PlaceTemps temps = new PlaceTemps(cons);
 					LispVal plistPlace = temps.once(placeParts.get(1));
 					LispVal stored = afterDefault(placeParts, value);
-					LispSymbol indVar = new LispSymbol("__setf_getf_ind");
-					LispSymbol valVar = new LispSymbol("__setf_getf_val");
+					// The value of the setf of a place that is a getf too reads these.
+					LispSymbol indVar = new LispSymbol(freshObjVar("__setf_getf_ind", cons));
+					LispSymbol valVar = new LispSymbol(freshObjVar("__setf_getf_val", cons));
 					LispSymbol cellVar = new LispSymbol("__setf_getf_cell");
 					LispSymbol walkVar = new LispSymbol("__setf_getf_tail");
 					// (do ((tail place (cddr tail))) ((or (null tail) (eq (car tail)
@@ -5625,7 +5626,10 @@ public final class LispMacroExpander {
 	 * (dpb val bytespec place))}, or {@code deposit-field}'s, answering val. The
 	 * bytespec, then the place's subforms (hoisted once, as {@link PlaceTemps} does for
 	 * {@code incf}), then the value are each evaluated once, left to right (CLHS
-	 * 5.1.1.1); the inner setf handles the place.
+	 * 5.1.1.1); the inner setf handles the place. A {@code (byte S P)} written out is
+	 * held as its parts, so the depositor sees a literal one as one. The temporaries step
+	 * past those the form reads already: a byte of a byte place is set by an inner setf
+	 * whose value reads the outer's.
 	 * @param cons the setf form, for the temps' names and the report
 	 * @param placeParts the byte place
 	 * @param value the value form
@@ -5638,14 +5642,24 @@ public final class LispMacroExpander {
 			throw new IllegalArgumentException(
 					"setf " + placeParts.get(0).print() + " expects a byte specifier and a place: " + cons.print());
 		}
-		LispSymbol specVar = new LispSymbol("__setf_ldb_spec");
-		LispSymbol valVar = new LispSymbol("__setf_ldb_val");
+		List<MvBinding> held = new java.util.ArrayList<>();
+		LispVal spec = placeParts.get(1);
+		if (writtenByte(spec)) {
+			List<LispVal> parts = ((LispCons) spec).toList();
+			spec = mvCall(LispNames.BYTE,
+					heldUnlessInteger(parts.get(1), new LispSymbol(freshObjVar("__setf_ldb_size", cons)), held),
+					heldUnlessInteger(parts.get(2), new LispSymbol(freshObjVar("__setf_ldb_pos", cons)), held));
+		}
+		else {
+			held.add(new MvBinding(new LispSymbol(freshObjVar("__setf_ldb_spec", cons)), spec));
+			spec = held.getLast().var();
+		}
+		LispSymbol valVar = new LispSymbol(freshObjVar("__setf_ldb_val", cons));
 		PlaceTemps temps = new PlaceTemps(cons);
 		LispVal bytePlace = temps.once(placeParts.get(2));
-		LispVal deposit = listToCons(List.of(new LispSymbol(depositor), valVar, specVar, bytePlace));
+		LispVal deposit = listToCons(List.of(new LispSymbol(depositor), valVar, spec, bytePlace));
 		LispVal inner = listToCons(List.of(new LispSymbol(LispNames.SETF), bytePlace, deposit));
-		return makeLet(specVar.name(), placeParts.get(1),
-				temps.wrap(makeLet(valVar.name(), value, makeProgn(List.of(inner, valVar)))));
+		return nestMvBindings(held, temps.wrap(makeLet(valVar.name(), value, makeProgn(List.of(inner, valVar)))));
 	}
 
 	private static LispVal expandSetfCarCdr(String accessor, LispVal arg, LispVal value) {
@@ -15739,7 +15753,10 @@ public final class LispMacroExpander {
 
 		/** Every arm, spelled out: what a site emits with no shared helper to call. */
 		ALL,
-		/** Every arm, but the destructive one is a call to the array helper. */
+		/**
+		 * The list arm; anything else, a string literal's copy too, is a call to the
+		 * array helper.
+		 */
 		ALL_CALLING_ARRAY_ARM,
 		/** The destructive arm alone: the array helper's own body. */
 		ARRAY_ONLY
@@ -15816,45 +15833,38 @@ public final class LispMacroExpander {
 			// array helper is not built at all on a backend that answers false here.)
 			return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), bindings, nonArray));
 		}
-		// The source reads with aref when seq2 is an array (a string included: aref
-		// reads a string's character on every backend), and the listp branch walks the
-		// source's cons cells with a cursor -- the same shape the list DESTINATION arm
-		// uses, and for the same reason: an elt per element re-walks the list head
-		// (O(n^2)), and elt is a whole representation dispatch where car is one field
-		// read. The aref shape lets the wasm backend's fused store read a packed
-		// integer vector's element raw -- an elt call boxed every byte of a
-		// vector-to-vector copy (ironclad's copy-digest, ~7% of the PBKDF2 profile).
+		// One loop over either source: aref reads an array (a string included: aref
+		// reads a string's character on every backend), a cursor walks a list's cons
+		// cells, as in the list DESTINATION arm and for the same reason: an elt per
+		// element re-walks the list head (O(n^2)). Two loops were two copies of the
+		// store, a representation dispatch of its own. An element that is no character
+		// is refused where the destination is a string.
 		LispSymbol srcCell = new LispSymbol("__rpl_sc");
-		LispVal srcStep = listToCons(
-				List.of(srcCell, fmtCall(LispNames.NTHCDR, o, src), callOf(LispNames.CDR, srcCell)));
-		LispVal srcKStep = listToCons(List.of(k, new LispInteger(0), fmtCall(LispNames.ADD, k, new LispInteger(1))));
-		LispVal listSourceLoop = listToCons(List.of(new LispSymbol(LispNames.DO),
-				listToCons(List.of(srcStep, srcKStep)),
-				listToCons(List.of(fmtCall(LispNames.OR, fmtCall(LispNames.GE, k, n), callOf(LispNames.NULL, srcCell)),
-						r1)),
-				fmtCall(LispNames.ROW_MAJOR_ASET, r1, fmtCall(LispNames.ADD, vs1, k), callOf(LispNames.CAR, srcCell))));
-		LispVal arefLoop = listToCons(List.of(new LispSymbol(LispNames.DOTIMES), listToCons(List.of(k, n)),
-				fmtCall(LispNames.ROW_MAJOR_ASET, r1, fmtCall(LispNames.ADD, vs1, k),
-						fmtCall(LispNames.AREF, src, fmtCall(LispNames.ADD, o, k)))));
-		LispVal copyLoop = makeIf(callOf(LispNames.LISTP, src), listSourceLoop, arefLoop);
+		LispSymbol element = new LispSymbol("__rpl_v");
+		LispVal read = cursorRead(srcCell, fmtCall(LispNames.AREF, src, fmtCall(LispNames.ADD, o, k)));
+		LispVal store = makeLet(element.name(), checkedElement(read, LispNames.REPLACE, r1),
+				fmtCall(LispNames.ROW_MAJOR_ASET, r1, fmtCall(LispNames.ADD, vs1, k), element));
+		LispVal copyLoop = makeLet(srcCell.name(),
+				makeIf(callOf(LispNames.LISTP, src), fmtCall(LispNames.NTHCDR, o, src), LispNil.INSTANCE),
+				listToCons(List.of(new LispSymbol(LispNames.DOTIMES), listToCons(List.of(k, n)), store)));
 		if (arms == SeqOpArms.ARRAY_ONLY) {
 			// The shared array helper's element loop is fronted by the backend's bulk
 			// copy (%replace-bulk): true = the elements were copied in one engine-level
 			// move, nil = nothing happened and the loop runs. Only here -- inline sites
 			// (SeqOpArms.ALL) are rare and keep the plain loop, and the wide helper
 			// delegates its array arm to this body.
-			copyLoop = makeIf(callOf(LispNames.LISTP, src), listSourceLoop,
-					makeIf(fmtCall(LispNames.REPLACE_BULK, r1, src, vs1, o, n), LispNil.INSTANCE, arefLoop));
+			copyLoop = makeIf(fmtCall(LispNames.REPLACE_BULK, r1, src, vs1, o, n), LispNil.INSTANCE, copyLoop);
 			return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), bindings,
 					sourceDetached(r1, r2, vs1, vs2, n, src, o, makeProgn(List.of(copyLoop, r1)))));
 		}
-		LispVal mutating = sourceDetached(r1, r2, vs1, vs2, n, src, o, makeProgn(List.of(copyLoop, r1)));
-		if (arms == SeqOpArms.ALL_CALLING_ARRAY_ARM) {
-			// The ends are already defaulted here, so the callee's own or-wrappers see
-			// integers and default nothing again.
-			mutating = fmtCall(LispNames.REPLACE_ARRAY_RUNTIME, r1, r2, vs1, ve1, vs2, ve2);
-		}
-		LispVal body = makeIf(callOf(LispNames.ARRAYP_INTERNAL, r1), mutating, nonArray);
+		// Where the array arm is a call, a string literal's copy goes through it too. The
+		// ends are already defaulted here, so the callee's own or-wrappers see integers
+		// and default nothing again.
+		LispVal body = arms == SeqOpArms.ALL_CALLING_ARRAY_ARM
+				? makeIf(callOf(LispNames.LISTP, r1), listLoop,
+						fmtCall(LispNames.REPLACE_ARRAY_RUNTIME, writableArray(r1), r2, vs1, ve1, vs2, ve2))
+				: makeIf(callOf(LispNames.ARRAYP_INTERNAL, r1),
+						sourceDetached(r1, r2, vs1, vs2, n, src, o, makeProgn(List.of(copyLoop, r1))), nonArray);
 		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), bindings, body));
 	}
 
@@ -16111,9 +16121,12 @@ public final class LispMacroExpander {
 		LispVal bindings = listToCons(List.of(listToCons(List.of(seq, checkedSeq)), listToCons(List.of(item, value)),
 				listToCons(List.of(from, start)), listToCons(List.of(to, end))));
 		LispVal step = listToCons(List.of(index, from, fmtCall(LispNames.ADD, index, new LispInteger(1))));
-		LispVal arrayLoop = listToCons(List.of(new LispSymbol(LispNames.DO), listToCons(List.of(step)),
-				listToCons(List.of(fmtCall(LispNames.GE, index, to), seq)),
-				fmtCall(LispNames.ROW_MAJOR_ASET, seq, index, item)));
+		// The item is checked once, before anything is stored: an empty range refuses it
+		// too, as SBCL's does.
+		LispVal arrayLoop = makeProgn(List.of(checkedElement(item, LispNames.FILL, seq),
+				listToCons(List.of(new LispSymbol(LispNames.DO), listToCons(List.of(step)),
+						listToCons(List.of(fmtCall(LispNames.GE, index, to), seq)),
+						fmtCall(LispNames.ROW_MAJOR_ASET, seq, index, item)))));
 		LispVal listStep = listToCons(List.of(cell, fmtCall(LispNames.NTHCDR, from, seq), callOf(LispNames.CDR, cell)));
 		LispVal listLoop = listToCons(List.of(new LispSymbol(LispNames.DO), listToCons(List.of(listStep, step)),
 				listToCons(List
@@ -16125,21 +16138,29 @@ public final class LispMacroExpander {
 		LispVal filler = listToCons(List.of(new LispSymbol(LispNames.MAKE_ARRAY),
 				fmtCall(LispNames.MAX, new LispInteger(0), fmtCall(LispNames.SUB, to, from)),
 				new LispSymbol(LispNames.ELEMENT_TYPE_KEYWORD), quoteOf("CHARACTER"),
-				new LispSymbol(LispNames.INITIAL_ELEMENT_KEYWORD), item));
+				new LispSymbol(LispNames.INITIAL_ELEMENT_KEYWORD),
+				fmtCall(LispNames.CHECK_CHARACTER_INTERNAL, item, quoteOf(LispNames.FILL))));
 		LispVal functional = fmtCall(LispNames.CONCATENATE, quoteOf("STRING"),
 				fmtCall(LispNames.SUBSEQ, seq, new LispInteger(0), from), filler,
 				fmtCall(LispNames.SUBSEQ, seq, to, fmtCall(LispNames.LENGTH, seq)));
 		if (arms == SeqOpArms.ARRAY_ONLY) {
 			return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), bindings, arrayLoop));
 		}
-		if (arms == SeqOpArms.ALL_CALLING_ARRAY_ARM) {
-			// The end is already defaulted here, so the callee's own or-wrapper sees an
-			// integer and defaults nothing again.
-			arrayLoop = fmtCall(LispNames.FILL_ARRAY_RUNTIME, seq, item, from, to);
-		}
-		LispVal body = makeIf(callOf(LispNames.ARRAYP_INTERNAL, seq), arrayLoop,
-				makeIf(callOf(LispNames.LISTP, seq), listLoop, functional));
+		// Where the array arm is a call, a string literal's copy goes through it too. The
+		// end is already defaulted here, so the callee's own or-wrapper sees an integer
+		// and defaults nothing again.
+		LispVal body = arms == SeqOpArms.ALL_CALLING_ARRAY_ARM
+				? makeIf(callOf(LispNames.LISTP, seq), listLoop,
+						fmtCall(LispNames.FILL_ARRAY_RUNTIME, writableArray(seq), item, from, to))
+				: makeIf(callOf(LispNames.ARRAYP_INTERNAL, seq), arrayLoop,
+						makeIf(callOf(LispNames.LISTP, seq), listLoop, functional));
 		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), bindings, body));
+	}
+
+	// (if (%arrayp x) x (copy-seq x)): the array a destructive operator writes, a string
+	// literal having no storage of its own to write.
+	private static LispVal writableArray(LispSymbol x) {
+		return makeIf(callOf(LispNames.ARRAYP_INTERNAL, x), x, callOf(LispNames.COPY_SEQ, x));
 	}
 
 	/**
@@ -44339,6 +44360,12 @@ public final class LispMacroExpander {
 						callOf(LispNames.REVERSED_CHARS_TO_STRING_INTERNAL, acc))));
 	}
 
+	// (%check-character form 'operator array): an element operator stores into array, a
+	// character where that is a string.
+	private static LispVal checkedElement(LispVal form, String operator, LispSymbol array) {
+		return mvCall(LispNames.CHECK_CHARACTER_INTERNAL, form, quoteOf(operator), array);
+	}
+
 	// (%check-character form nil): an element of a string being built, or the unnamed
 	// CHARACTER type-error -- the helper the conversions share serves any operator.
 	private static LispVal checkedCharacter(LispVal form) {
@@ -56844,15 +56871,157 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * A byte specifier with a computed part, taken apart for a byte operation: what to
+	 * bind before the integer is evaluated and after it, and the forms that read the two
+	 * parts. A {@code (byte S P)} written out is evaluated in place and makes no list.
+	 *
+	 * @param before the bindings that evaluate the specifier
+	 * @param after the bindings that read a specifier another form made
+	 * @param size the size: a literal or a variable
+	 * @param position the position: a literal or a variable
+	 */
+	private record ComputedByte(List<MvBinding> before, List<MvBinding> after, LispVal size, LispVal position) {
+	}
+
+	private static ComputedByte computedByte(LispVal spec, String prefix) {
+		LispSymbol size = new LispSymbol(prefix + "_s");
+		LispSymbol position = new LispSymbol(prefix + "_p");
+		if (writtenByte(spec)) {
+			List<LispVal> parts = ((LispCons) spec).toList();
+			List<MvBinding> before = new java.util.ArrayList<>();
+			LispVal sizeRead = heldUnlessInteger(parts.get(1), size, before);
+			LispVal positionRead = heldUnlessInteger(parts.get(2), position, before);
+			return new ComputedByte(before, List.of(), sizeRead, positionRead);
+		}
+		LispSymbol made = new LispSymbol(prefix + "_y");
+		return new ComputedByte(List.of(new MvBinding(made, spec)),
+				List.of(new MvBinding(size, mvCall(LispNames.CAR, made)),
+						new MvBinding(position, mvCall(LispNames.CAR, mvCall(LispNames.CDR, made)))),
+				size, position);
+	}
+
+	// Whether the specifier is a (byte S P) written out, or the (list S P) it lowers to.
+	private static boolean writtenByte(LispVal spec) {
+		return spec instanceof LispCons call && call.car() instanceof LispSymbol op && call.isProperList()
+				&& call.toList().size() == 3 && (LispNames.BYTE.equals(op.name()) || LispNames.LIST.equals(op.name()));
+	}
+
+	/**
+	 * The operators a program's byte operations with a computed specifier become during
+	 * codegen, where no scan of the surface program sees them: {@code ash}, which can
+	 * refuse a count, always among them; {@code logxor} where a byte is stored; and the
+	 * list readers where another form made the specifier, as for an operation named as a
+	 * value ({@code #'ldb}), whose wrapper takes it. A literal specifier's operation is a
+	 * {@code logand} no shift of can fail.
+	 * @param program the top-level forms
+	 * @return the operators' names; empty for a program with no such operation
+	 */
+	public static java.util.Set<String> computedByteOperators(List<LispVal> program) {
+		java.util.Set<String> operators = new java.util.LinkedHashSet<>();
+		program.forEach(form -> collectComputedByteOperators(form, false, operators));
+		return operators;
+	}
+
+	/** The forms whose arguments can be places: a byte place there is stored into. */
+	private static final java.util.Set<String> PLACE_WRITERS = java.util.Set.of(LispNames.SETF, LispNames.PSETF,
+			LispNames.INCF, LispNames.DECF, LispNames.PUSH, LispNames.PUSHNEW, LispNames.POP, LispNames.ROTATEF,
+			LispNames.SHIFTF, LispNames.REMF);
+
+	private static void collectComputedByteOperators(LispVal form, boolean place, java.util.Set<String> operators) {
+		if (!(form instanceof LispCons cons)) {
+			return;
+		}
+		boolean places = false;
+		if (cons.car() instanceof LispSymbol head) {
+			boolean taken = LispNames.FUNCTION.equals(head.name()) || LispNames.isQuote(head.name());
+			LispSymbol operator = !taken ? head
+					: cons.cdr() instanceof LispCons named && named.car() instanceof LispSymbol value ? value : null;
+			boolean loads = operator != null
+					&& (LispNames.LDB.equals(operator.name()) || LispNames.MASK_FIELD.equals(operator.name()));
+			boolean stores = operator != null
+					&& (LispNames.DPB.equals(operator.name()) || LispNames.DEPOSIT_FIELD.equals(operator.name()));
+			List<LispVal> parts = (loads || stores) && cons.isProperList() ? cons.toList() : List.of();
+			LispVal spec = !taken && parts.size() == (stores ? 4 : 3) ? parts.get(stores ? 2 : 1) : null;
+			if (taken && (loads || stores) || spec != null && literalByteSpec(spec) == null) {
+				operators.add(LispNames.ASH);
+				if (stores || place) {
+					operators.add(LispNames.LOGXOR);
+				}
+				if (spec == null || !writtenByte(spec)) {
+					operators.add(LispNames.CAR);
+					operators.add(LispNames.CDR);
+				}
+			}
+			if (LispNames.isQuote(head.name())) {
+				return;
+			}
+			places = PLACE_WRITERS.contains(head.name()) || place && loads;
+		}
+		for (LispVal rest = cons; rest instanceof LispCons cell; rest = cell.cdr()) {
+			collectComputedByteOperators(cell.car(), places, operators);
+		}
+	}
+
+	private static LispVal heldUnlessInteger(LispVal form, LispSymbol var, List<MvBinding> bindings) {
+		if (form instanceof LispInteger || form instanceof LispBigInteger) {
+			return form;
+		}
+		bindings.add(new MvBinding(var, form));
+		return var;
+	}
+
+	private static LispVal shiftedLeft(LispVal x, LispVal count) {
+		return isLiteralZero(count) ? x : mvCall(LispNames.ASH, x, count);
+	}
+
+	private static LispVal shiftedRight(LispVal x, LispVal count) {
+		if (isLiteralZero(count)) {
+			return x;
+		}
+		return mvCall(LispNames.ASH, x, count instanceof LispSymbol ? mvCall(LispNames.SUB, new LispInteger(0), count)
+				: integerLiteral(integerValue(count).negate()));
+	}
+
+	private static boolean isLiteralZero(LispVal count) {
+		return count instanceof LispInteger literal && literal.value() == 0;
+	}
+
+	private static java.math.BigInteger integerValue(LispVal literal) {
+		return literal instanceof LispBigInteger big ? big.value()
+				: java.math.BigInteger.valueOf(((LispInteger) literal).value());
+	}
+
+	/**
+	 * The low {@code size} bits of {@code x}: a mask where the size is a literal, else
+	 * {@code x} less what is left of it when they are cleared, {@code x} evaluated once.
+	 * The clearing builds nothing wider than {@code x}, so a size past every width a mask
+	 * could have ({@code (byte 4294967296 0)}) takes the bits there are; only a negative
+	 * {@code x} has that many, and the {@code ash} back signals.
+	 * @param bindings takes the binding of {@code x}, around the whole operation so its
+	 * arithmetic is one tree
+	 */
+	private static LispVal lowBits(LispVal x, LispVal size, String prefix, List<MvBinding> bindings) {
+		if (size instanceof LispInteger literal && literal.value() >= 0 && literal.value() <= LITERAL_BYTESPEC_LIMIT) {
+			return mvCall(LispNames.LOGAND, x, integerLiteral(lowBitMask(literal.value())));
+		}
+		LispSymbol held = new LispSymbol(prefix + "_x");
+		bindings.add(new MvBinding(held, x));
+		return mvCall(LispNames.SUB, held, shiftedLeft(shiftedRight(held, size), size));
+	}
+
+	/**
 	 * Expands {@code (ldb bytespec integer)} (load byte) over the bit primitives: the
 	 * {@code size}-bit field at {@code position} of the integer, right-justified.
 	 *
 	 * <pre>
-	 * (ldb bs n) ->
-	 *   (let* ((__ldbN_s bs) (__ldbN_n n))
-	 *     (logand (ash __ldbN_n (- 0 (car (cdr __ldbN_s))))
-	 *             (- (ash 1 (car __ldbN_s)) 1)))
+	 * (ldb (byte s p) n) ->
+	 *   (let* ((__ldbN_s s) (__ldbN_p p)
+	 *          (__ldbN_x (ash n (- 0 __ldbN_p))))
+	 *     (- __ldbN_x (ash (ash __ldbN_x (- 0 __ldbN_s)) __ldbN_s)))
 	 * </pre>
+	 *
+	 * A literal size masks ({@link #lowBits}), and a specifier another form made is held
+	 * and read ({@link #computedByte}).
 	 * @param cons the ldb expression
 	 * @return the expanded expression
 	 */
@@ -56871,15 +57040,23 @@ public final class LispMacroExpander {
 					: mvCall(LispNames.ASH, parts.get(2), new LispInteger(-literal.position()));
 			return mvCall(LispNames.LOGAND, shifted, integerLiteral(lowBitMask(literal.size())));
 		}
-		String prefix = "__ldb" + MV_COUNTER.getAndIncrement();
-		LispSymbol s = new LispSymbol(prefix + "_s");
-		LispSymbol n = new LispSymbol(prefix + "_n");
-		LispVal size = mvCall(LispNames.CAR, s);
-		LispVal position = mvCall(LispNames.CAR, mvCall(LispNames.CDR, s));
-		LispVal shifted = mvCall(LispNames.ASH, n, mvCall(LispNames.SUB, new LispInteger(0), position));
-		LispVal mask = mvCall(LispNames.SUB, mvCall(LispNames.ASH, new LispInteger(1), size), new LispInteger(1));
-		LispVal body = mvCall(LispNames.LOGAND, shifted, mask);
-		return nestMvBindings(List.of(new MvBinding(s, parts.get(1)), new MvBinding(n, parts.get(2))), body);
+		return computedField(parts, "__ldb" + MV_COUNTER.getAndIncrement(), false);
+	}
+
+	// (ldb bytespec integer), or mask-field's where the field stays in place, with a
+	// computed specifier.
+	private static LispVal computedField(List<LispVal> parts, String prefix, boolean inPlace) {
+		ComputedByte field = computedByte(parts.get(1), prefix);
+		List<MvBinding> bindings = new java.util.ArrayList<>(field.before());
+		LispVal n = parts.get(2);
+		if (!field.after().isEmpty()) {
+			// the integer is evaluated before a wrong specifier is read, as a call's is
+			bindings.add(new MvBinding(new LispSymbol(prefix + "_n"), n));
+			n = bindings.getLast().var();
+			bindings.addAll(field.after());
+		}
+		LispVal bits = lowBits(shiftedRight(n, field.position()), field.size(), prefix, bindings);
+		return nestMvBindings(bindings, inPlace ? shiftedLeft(bits, field.position()) : bits);
 	}
 
 	/**
@@ -57032,14 +57209,16 @@ public final class LispMacroExpander {
 	/**
 	 * Expands {@code (dpb newbyte bytespec integer)} (deposit byte) over the bit
 	 * primitives: the low {@code size} bits of {@code newbyte} replace the byte
-	 * specifier's field of the integer, the other bits unchanged.
+	 * specifier's field of the integer, the other bits unchanged. A computed specifier
+	 * flips the bits of the field that differ from newbyte's, so it builds no mask of the
+	 * field and shifts nothing up that the answer does not hold:
 	 *
 	 * <pre>
-	 * (dpb nb bs n) ->
-	 *   (let* ((__dpbN_b nb) (__dpbN_s bs) (__dpbN_n n)
-	 *          (__dpbN_m (ash (- (ash 1 (car __dpbN_s)) 1) (car (cdr __dpbN_s)))))
-	 *     (logior (logand __dpbN_n (lognot __dpbN_m))
-	 *             (logand (ash __dpbN_b (car (cdr __dpbN_s))) __dpbN_m)))
+	 * (dpb nb (byte s p) n) ->
+	 *   (let* ((__dpbN_b nb) (__dpbN_s s) (__dpbN_p p) (__dpbN_n n))
+	 *     (logxor __dpbN_n
+	 *             (ash LOW-S-BITS-OF((logxor (ash __dpbN_n (- 0 __dpbN_p)) __dpbN_b))
+	 *                  __dpbN_p)))
 	 * </pre>
 	 * @param cons the dpb expression
 	 * @return the expanded expression
@@ -57061,19 +57240,31 @@ public final class LispMacroExpander {
 					mvCall(LispNames.LOGAND, parts.get(3), integerLiteral(mask.not())));
 		}
 		String prefix = "__dpb" + MV_COUNTER.getAndIncrement();
-		LispSymbol nb = new LispSymbol(prefix + "_b");
-		LispSymbol s = new LispSymbol(prefix + "_s");
+		return depositedAt(parts, prefix,
+				(n, newbyte, position) -> mvCall(LispNames.LOGXOR, shiftedRight(n, position), newbyte));
+	}
+
+	/**
+	 * The difference of a byte's field from the bits deposited there, right-justified.
+	 */
+	private interface FieldDifference {
+
+		LispVal of(LispSymbol integer, LispSymbol newbyte, LispVal position);
+
+	}
+
+	// (dpb newbyte bytespec integer) or a deposit-field with a computed specifier.
+	private static LispVal depositedAt(List<LispVal> parts, String prefix, FieldDifference difference) {
+		LispSymbol newbyte = new LispSymbol(prefix + "_b");
 		LispSymbol n = new LispSymbol(prefix + "_n");
-		LispSymbol m = new LispSymbol(prefix + "_m");
-		LispVal size = mvCall(LispNames.CAR, s);
-		LispVal position = mvCall(LispNames.CAR, mvCall(LispNames.CDR, s));
-		LispVal ones = mvCall(LispNames.SUB, mvCall(LispNames.ASH, new LispInteger(1), size), new LispInteger(1));
-		LispVal maskInit = mvCall(LispNames.ASH, ones, position);
-		LispVal cleared = mvCall(LispNames.LOGAND, n, mvCall(LispNames.LOGNOT, m));
-		LispVal newBits = mvCall(LispNames.LOGAND, mvCall(LispNames.ASH, nb, position), m);
-		LispVal body = mvCall(LispNames.LOGIOR, cleared, newBits);
-		return nestMvBindings(List.of(new MvBinding(nb, parts.get(1)), new MvBinding(s, parts.get(2)),
-				new MvBinding(n, parts.get(3)), new MvBinding(m, maskInit)), body);
+		ComputedByte field = computedByte(parts.get(2), prefix);
+		List<MvBinding> bindings = new java.util.ArrayList<>();
+		bindings.add(new MvBinding(newbyte, parts.get(1)));
+		bindings.addAll(field.before());
+		bindings.add(new MvBinding(n, parts.get(3)));
+		bindings.addAll(field.after());
+		LispVal flipped = lowBits(difference.of(n, newbyte, field.position()), field.size(), prefix, bindings);
+		return nestMvBindings(bindings, mvCall(LispNames.LOGXOR, n, shiftedLeft(flipped, field.position())));
 	}
 
 	/**
@@ -57085,10 +57276,11 @@ public final class LispMacroExpander {
 	 * checks {@code (logbitp (- i pos) newbyte)}.
 	 *
 	 * <pre>
-	 * (deposit-field nb bs n) ->
-	 *   (let* ((__dfN_b nb) (__dfN_s bs) (__dfN_n n)
-	 *          (__dfN_m (ash (- (ash 1 (car __dfN_s)) 1) (car (cdr __dfN_s)))))
-	 *     (logior (logand __dfN_b __dfN_m) (logand __dfN_n (lognot __dfN_m))))
+	 * (deposit-field nb (byte s p) n) ->
+	 *   (let* ((__dfN_b nb) (__dfN_s s) (__dfN_p p) (__dfN_n n))
+	 *     (logxor __dfN_n
+	 *             (ash LOW-S-BITS-OF((ash (logxor __dfN_n __dfN_b) (- 0 __dfN_p)))
+	 *                  __dfN_p)))
 	 * </pre>
 	 *
 	 * A literal bytespec folds the mask the same way {@code dpb}'s does, with the newbyte
@@ -57109,19 +57301,8 @@ public final class LispMacroExpander {
 					mvCall(LispNames.LOGAND, parts.get(3), integerLiteral(mask.not())));
 		}
 		String prefix = "__df" + MV_COUNTER.getAndIncrement();
-		LispSymbol b = new LispSymbol(prefix + "_b");
-		LispSymbol s = new LispSymbol(prefix + "_s");
-		LispSymbol n = new LispSymbol(prefix + "_n");
-		LispSymbol m = new LispSymbol(prefix + "_m");
-		LispVal size = mvCall(LispNames.CAR, s);
-		LispVal position = mvCall(LispNames.CAR, mvCall(LispNames.CDR, s));
-		LispVal ones = mvCall(LispNames.SUB, mvCall(LispNames.ASH, new LispInteger(1), size), new LispInteger(1));
-		LispVal maskInit = mvCall(LispNames.ASH, ones, position);
-		LispVal newBits = mvCall(LispNames.LOGAND, b, m);
-		LispVal kept = mvCall(LispNames.LOGAND, n, mvCall(LispNames.LOGNOT, m));
-		LispVal body = mvCall(LispNames.LOGIOR, newBits, kept);
-		return nestMvBindings(List.of(new MvBinding(b, parts.get(1)), new MvBinding(s, parts.get(2)),
-				new MvBinding(n, parts.get(3)), new MvBinding(m, maskInit)), body);
+		return depositedAt(parts, prefix,
+				(n, newbyte, position) -> shiftedRight(mvCall(LispNames.LOGXOR, n, newbyte), position));
 	}
 
 	/**
@@ -57129,9 +57310,9 @@ public final class LispMacroExpander {
 	 * {@code ldb} field left in its original position.
 	 *
 	 * <pre>
-	 * (mask-field bs n) ->
-	 *   (let* ((__mfN_s bs) (__mfN_n n))
-	 *     (logand __mfN_n (ash (- (ash 1 (car __mfN_s)) 1) (car (cdr __mfN_s)))))
+	 * (mask-field (byte s p) n) ->
+	 *   (let* ((__mfN_s s) (__mfN_p p))
+	 *     (ash LOW-S-BITS-OF((ash n (- 0 __mfN_p))) __mfN_p))
 	 * </pre>
 	 * @param cons the mask-field expression
 	 * @return the expanded expression
@@ -57146,15 +57327,7 @@ public final class LispMacroExpander {
 			return mvCall(LispNames.LOGAND, parts.get(2),
 					integerLiteral(lowBitMask(literal.size()).shiftLeft((int) literal.position())));
 		}
-		String prefix = "__mf" + MV_COUNTER.getAndIncrement();
-		LispSymbol s = new LispSymbol(prefix + "_s");
-		LispSymbol n = new LispSymbol(prefix + "_n");
-		LispVal size = mvCall(LispNames.CAR, s);
-		LispVal position = mvCall(LispNames.CAR, mvCall(LispNames.CDR, s));
-		LispVal ones = mvCall(LispNames.SUB, mvCall(LispNames.ASH, new LispInteger(1), size), new LispInteger(1));
-		LispVal mask = mvCall(LispNames.ASH, ones, position);
-		LispVal body = mvCall(LispNames.LOGAND, n, mask);
-		return nestMvBindings(List.of(new MvBinding(s, parts.get(1)), new MvBinding(n, parts.get(2))), body);
+		return computedField(parts, "__mf" + MV_COUNTER.getAndIncrement(), true);
 	}
 
 	/**
@@ -63897,38 +64070,38 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * {@link #flattenTopLevel(List)}, also collecting -- by identity -- every spliced
-	 * form an {@code eval-when} evaluates at COMPILE time (CLHS 3.2.3.1: under
-	 * {@code :compile-toplevel}, or under {@code :execute} inside compile-time-too
-	 * processing). The splice keeps such a form in the program either way; the macro-time
-	 * pass also runs it, which is what lets a readtable an {@code eval-when} installs
-	 * reach the read of the forms after it ({@code .kb/readtables.md}).
+	 * {@link #flattenTopLevel(List)}, also collecting what the splice takes off its
+	 * forms.
 	 * @param program the top-level forms
-	 * @param compileTime collects the forms evaluated at compile time, or {@code null}
+	 * @param spliced collects what the wrappers around each form said of it, or
+	 * {@code null}
 	 * @return the flattened top-level forms
 	 */
-	public static List<LispVal> flattenTopLevel(List<LispVal> program, @Nullable Set<LispVal> compileTime) {
-		return flattenTopLevel(program, compileTime, false);
+	public static List<LispVal> flattenTopLevel(List<LispVal> program, @Nullable SplicedForms spliced) {
+		return flattenTopLevel(program, spliced, null);
 	}
 
 	/**
-	 * {@link #flattenTopLevel(List, Set)} for forms an enclosing {@code eval-when} may
-	 * already evaluate at compile time.
+	 * {@link #flattenTopLevel(List, SplicedForms)} for forms that stand where a form of
+	 * the flattened program stood: what the wrappers around that one said holds for them.
 	 * @param program the top-level forms
-	 * @param compileTime collects the forms evaluated at compile time, or {@code null}
-	 * @param compileTimeToo whether the forms are inside compile-time-too processing
+	 * @param spliced collects what the wrappers around each form said of it, or
+	 * {@code null}
+	 * @param stood the form they stand in the place of, or {@code null}
 	 * @return the flattened top-level forms
 	 */
-	public static List<LispVal> flattenTopLevel(List<LispVal> program, @Nullable Set<LispVal> compileTime,
-			boolean compileTimeToo) {
+	public static List<LispVal> flattenTopLevel(List<LispVal> program, @Nullable SplicedForms spliced,
+			@Nullable LispVal stood) {
 		// Keep the identity of a program with nothing to splice (callers may rely on
 		// "returned unchanged", e.g. UserMacroExpander's no-macro early return).
 		if (program.stream().noneMatch(LispMacroExpander::isTopLevelSpliceForm)) {
 			return program;
 		}
 		List<LispVal> out = new java.util.ArrayList<>();
+		boolean compileTimeToo = spliced != null && stood != null && spliced.evaluatedAtCompileTime(stood);
+		List<LispVal> notinline = spliced == null || stood == null ? List.of() : spliced.notinlineDeclarations(stood);
 		for (LispVal form : program) {
-			flattenTopLevelInto(form, out, compileTimeToo, compileTime);
+			flattenTopLevelInto(form, out, compileTimeToo, notinline, spliced);
 		}
 		return out;
 	}
@@ -64055,18 +64228,21 @@ public final class LispMacroExpander {
 	}
 
 	private static void flattenTopLevelInto(LispVal form, List<LispVal> out, boolean compileTimeToo,
-			@Nullable Set<LispVal> compileTime) {
+			List<LispVal> notinline, @Nullable SplicedForms spliced) {
 		if (form instanceof LispCons cons && cons.car() instanceof LispSymbol sym && isSpliceableSpine(cons)) {
 			String operator = clOperatorSpelling(sym);
-			// locally splices like progn: its declarations are no-ops downstream, and
-			// libraries wrap top-level defstruct/defun groups in (locally (declare ...)).
-			// So does a handler-bind that binds no handler.
+			// locally splices like progn: its declarations are no-ops downstream but for
+			// a notinline one, which the macro pass asks for, and libraries wrap
+			// top-level defstruct/defun groups in (locally (declare ...)). So does a
+			// handler-bind that binds no handler.
 			if (LispNames.PROGN.equals(operator) || LispNames.LOCALLY.equals(operator)
 					|| isHandlerlessHandlerBind(cons)) {
 				List<LispVal> parts = cons.toList();
 				int from = LispNames.HANDLER_BIND.equals(operator) ? 2 : 1;
+				List<LispVal> inside = spliced != null && LispNames.LOCALLY.equals(operator)
+						? withNotinlineDeclarations(notinline, parts) : notinline;
 				for (int i = from; i < parts.size(); i++) {
-					flattenTopLevelInto(splicedPart(cons, parts.get(i)), out, compileTimeToo, compileTime);
+					flattenTopLevelInto(splicedPart(cons, parts.get(i)), out, compileTimeToo, inside, spliced);
 				}
 				return;
 			}
@@ -64079,7 +64255,7 @@ public final class LispMacroExpander {
 			if (members != null) {
 				boolean memberCompileTime = evaluatesAtCompileTime(cons.toList().get(1), compileTimeToo);
 				for (LispVal member : members) {
-					flattenTopLevelInto(splicedPart(cons, member), out, memberCompileTime, compileTime);
+					flattenTopLevelInto(splicedPart(cons, member), out, memberCompileTime, notinline, spliced);
 				}
 				return;
 			}
@@ -64087,7 +64263,7 @@ public final class LispMacroExpander {
 				List<LispVal> parts = cons.toList();
 				if (parts.size() >= 2) {
 					for (int i = 2; i < parts.size(); i++) {
-						flattenTopLevelInto(splicedPart(cons, parts.get(i)), out, compileTimeToo, compileTime);
+						flattenTopLevelInto(splicedPart(cons, parts.get(i)), out, compileTimeToo, notinline, spliced);
 					}
 					return;
 				}
@@ -64100,7 +64276,7 @@ public final class LispMacroExpander {
 			if (isUiopWithDeprecationWrapper(sym.name())) {
 				if (cons.toList().size() >= 2) {
 					flattenTopLevelInto(splicedPart(cons, expandUiopWithDeprecation(cons)), out, compileTimeToo,
-							compileTime);
+							notinline, spliced);
 					return;
 				}
 			}
@@ -64111,19 +64287,53 @@ public final class LispMacroExpander {
 			// (CLHS).
 			LispCons definer = classDefinerInitializer(cons);
 			if (definer != null) {
-				flattenTopLevelInto(splicedPart(cons, definer), out, compileTimeToo, compileTime);
+				flattenTopLevelInto(splicedPart(cons, definer), out, compileTimeToo, notinline, spliced);
 				LispVal quotedName = listToCons(List.of(new LispSymbol(LispNames.QUOTE), definer.toList().get(1)));
 				List<LispVal> parts = new java.util.ArrayList<>(cons.toList());
 				parts.set(2, LispNames.DEFCLASS.equals(clOperatorSpelling(((LispSymbol) definer.car()).name()))
 						? listToCons(List.of(ReaderSymbols.FIND_CLASS, quotedName)) : quotedName);
-				flattenTopLevelInto(splicedPart(cons, listToCons(parts)), out, compileTimeToo, compileTime);
+				flattenTopLevelInto(splicedPart(cons, listToCons(parts)), out, compileTimeToo, notinline, spliced);
 				return;
 			}
 		}
 		out.add(form);
-		if (compileTimeToo && compileTime != null) {
-			compileTime.add(form);
+		if (spliced != null) {
+			spliced.add(form, compileTimeToo, notinline);
 		}
+	}
+
+	/**
+	 * A form in a {@code locally} with the declarations it was spliced out of
+	 * ({@link SplicedForms#notinlineDeclarations}).
+	 * @param declarations the {@code declare} forms, the outermost first
+	 * @param form the form
+	 * @return the {@code locally}, or the form itself where there is no declaration
+	 */
+	public static LispVal locallyDeclared(List<LispVal> declarations, LispVal form) {
+		if (declarations.isEmpty()) {
+			return form;
+		}
+		List<LispVal> locally = new java.util.ArrayList<>(List.of(new LispSymbol(LispNames.LOCALLY)));
+		locally.addAll(declarations);
+		locally.add(form);
+		return listToCons(locally);
+	}
+
+	// The declarations around the members of a locally that name a function notinline, as
+	// written: those around the locally and its own.
+	private static List<LispVal> withNotinlineDeclarations(List<LispVal> around, List<LispVal> locally) {
+		List<LispVal> declarations = around;
+		for (int i = 1; i < locally.size() && SpecialDeclarations.isDeclaration(locally.get(i)); i++) {
+			for (LispVal spec = ((LispCons) locally.get(i)).cdr(); spec instanceof LispCons cell; spec = cell.cdr()) {
+				if (cell.car() instanceof LispCons clause && clause.car() instanceof LispSymbol kind
+						&& LispNames.NOTINLINE.equals(clOperatorSpelling(kind))) {
+					declarations = new java.util.ArrayList<>(declarations);
+					declarations.add(locally.get(i));
+					break;
+				}
+			}
+		}
+		return declarations;
 	}
 
 	/**
