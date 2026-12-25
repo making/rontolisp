@@ -6,7 +6,7 @@
 ;;;;
 ;;;; A rontolisp pathname carries ONE flat namestring (.kb/pathnames.md), so
 ;;;; upstream's component-wise algebra collapses onto namestring work over the
-;;;; prelude family (%pathname-split / %path-ns / pathname / namestring /
+;;;; prelude family (%pathname-split / pathname / namestring /
 ;;;; wild-pathname-p / translate-pathname). Logical pathnames do not exist and
 ;;;; cannot (no logical host, no translations table), so logical-pathname-p is
 ;;;; nil for everything, physical-pathname-p is pathnamep, physicalize-pathname
@@ -143,7 +143,7 @@
 ;; the filesystem.
 (defun uiop/pathname:file-pathname-p (%fpp-pathname)
   (when %fpp-pathname
-    (let* ((%fpp-p (pathname (%path-ns %fpp-pathname)))
+    (let* ((%fpp-p (pathname %fpp-pathname))
            (%fpp-parts (%pathname-split %fpp-p))
            (%fpp-n (second %fpp-parts))
            (%fpp-t (third %fpp-parts)))
@@ -381,12 +381,11 @@
 ;; The subpathp remainder when there is one, the pathname itself otherwise --
 ;; the shortest spelling that still names the file given the base.
 (defun uiop/pathname:enough-pathname (%enh-maybe-subpath %enh-base-pathname)
-  (let ((%enh-sub
-         (when %enh-maybe-subpath (pathname (%path-ns %enh-maybe-subpath))))
+  (let ((%enh-sub (when %enh-maybe-subpath (pathname %enh-maybe-subpath)))
         (%enh-base
          (when %enh-base-pathname
            (uiop/pathname:ensure-absolute-pathname
-            (pathname (%path-ns %enh-base-pathname))))))
+            (pathname %enh-base-pathname)))))
     (or (and %enh-base (uiop/pathname:subpathp %enh-sub %enh-base)) %enh-sub)))
 
 (defun uiop/pathname:call-with-enough-pathname
@@ -480,8 +479,7 @@
           (unless (uiop/pathname:absolute-pathname-p %ens-defaults)
             (%ens-err
              "cannot be checked to be a subpath of a non-absolute pathname"))
-          (unless (uiop/pathname:subpathp %ens-p
-                                          (pathname (%path-ns %ens-defaults)))
+          (unless (uiop/pathname:subpathp %ens-p (pathname %ens-defaults))
             (%ens-err "is not a sub pathname of the defaults")))
         (when (and %ens-want-file (not (uiop/pathname:file-pathname-p %ens-p)))
           (%ens-err "Expected a file pathname"))

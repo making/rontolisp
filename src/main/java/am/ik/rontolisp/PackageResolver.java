@@ -281,6 +281,17 @@ public final class PackageResolver {
 	}
 
 	/**
+	 * Tells this resolver the program whose forms it is to resolve one at a time, before
+	 * their macros expand: the compile paths' macro-time evaluator, which leaves a
+	 * directive naming a package the program makes at run time to the compilers' resolver
+	 * ({@link #leftToTheFunction}).
+	 * @param program the top-level forms
+	 */
+	public synchronized void readingAhead(List<LispVal> program) {
+		this.programAhead = program;
+	}
+
+	/**
 	 * Returns whether the CURRENT package (as tracked across the forms resolved so far)
 	 * reads the bare canonical name of a {@code cl} or {@code cl-user} symbol as some
 	 * other symbol: one it shadows, owns ({@link #claimDefinedClExtensionName}), imports
@@ -291,7 +302,7 @@ public final class PackageResolver {
 	 * @return {@code true} when the bare name no longer reads as itself here
 	 */
 	public synchronized boolean currentPackageRereadsClName(String name) {
-		LispPackage current = this.registry.get(current());
+		LispPackage current = this.registry.find(current());
 		if (current == null) {
 			return false;
 		}
@@ -949,6 +960,8 @@ public final class PackageResolver {
 
 	private boolean programDeletesPackages;
 
+	private @Nullable List<LispVal> programAhead;
+
 	private boolean definesNestedPackages;
 
 	private boolean inProgramResolution;
@@ -975,6 +988,16 @@ public final class PackageResolver {
 
 	private static boolean referencesRuntimePackageMutation(LispVal form, boolean quoted) {
 		return anySymbol(form, quoted, PackageResolver::mutatesPackages);
+	}
+
+	/**
+	 * {@link #runtimePackagesMutable} of the program read ahead, asked when a directive
+	 * names a package that does not exist: an operator a macro's template quotes counts,
+	 * and the compilers' resolver, which sees the expansion, has the last word.
+	 */
+	private boolean programAheadMutatesPackages() {
+		return this.programAhead != null && this.programAhead.stream()
+			.anyMatch(form -> anySymbol(form, false, (sym, inQuote) -> mutatesPackages(sym, false)));
 	}
 
 	private static boolean mutatesPackages(LispSymbol sym, boolean inQuote) {
@@ -1331,8 +1354,7 @@ public final class PackageResolver {
 		if (nickname == null || actual == null || scope == null) {
 			return null;
 		}
-		if (this.inProgramResolution && this.runtimePackagesMutable
-				&& (findPackageName(scope) == null || findPackageName(actual) == null)) {
+		if (leftToTheFunction(List.of(scope, actual))) {
 			return null;
 		}
 		String pkg = addLocalNickname(nickname, actual, scope);
@@ -1359,10 +1381,10 @@ public final class PackageResolver {
 		if (nickname == null || scope == null) {
 			return null;
 		}
-		String pkg = findPackageName(scope);
-		if (this.inProgramResolution && this.runtimePackagesMutable && pkg == null) {
+		if (leftToTheFunction(List.of(scope))) {
 			return null;
 		}
+		String pkg = findPackageName(scope);
 		boolean removed = removeLocalNickname(nickname, scope);
 		if (this.inProgramResolution) {
 			return nicknameEntry(java.util.Objects.requireNonNull(pkg), nickname, null);
@@ -1430,13 +1452,15 @@ public final class PackageResolver {
 	}
 
 	/**
-	 * Whether a package directive is a call for its function to answer: one the program
-	 * holds as data names a package that does not exist. The function signals the
-	 * {@code package-error} a handler of the {@code eval} catches; a directive of the
-	 * source ends the read.
+	 * Whether a package directive is a call for its function to answer: one that names a
+	 * package that does not exist, held by the program as data or in a compiled program
+	 * that can make the package at run time. The function signals the
+	 * {@code package-error} a handler catches where the package does not exist then
+	 * either; any other directive of the source ends the read.
 	 */
 	private boolean leftToTheFunction(List<String> packages) {
-		return this.resolvingDatum && packages.stream().anyMatch(name -> findPackageName(name) == null);
+		return packages.stream().anyMatch(name -> findPackageName(name) == null)
+				&& (this.resolvingDatum || this.runtimePackagesMutable || programAheadMutatesPackages());
 	}
 
 	/**
@@ -1523,8 +1547,14 @@ public final class PackageResolver {
 					spellings.add(ownSpellingOf(target, sym.name().substring(1)));
 				case LispSymbol sym when sym.name().startsWith("#:") ->
 					spellings.add(ownSpellingOf(target, sym.name().substring(2)));
-				case LispSymbol sym ->
-					spellings.add(sym.qualifiedName() != null ? sym.name() : internSpellingOnly(sym.name()));
+				case LispSymbol sym -> {
+					PackageRegistry.QualifiedName qualified = sym.qualifiedName();
+					if (!this.resolvingDatum && qualified != null && findGlobalPackageName(qualified.pkg()) == null) {
+						// The source names a symbol of a package it cannot read one in.
+						throw new LispPackageException("No such package: " + qualified.pkg());
+					}
+					spellings.add(qualified != null ? sym.name() : internSpellingOnly(sym.name()));
+				}
 				case LispTrue ignored -> spellings.add("T");
 				case LispNil ignored -> spellings.add("NIL");
 				default -> {
@@ -1569,9 +1599,15 @@ public final class PackageResolver {
 	 * the export creates a name conflict
 	 */
 	public synchronized void exportSymbols(List<String> names, String targetPackage, boolean export) {
-		String target = designatedPackage(targetPackage);
-		if (!this.registry.contains(target)) {
-			throw new LispPackageException("No such package: " + targetPackage);
+		String target = operandPackage(targetPackage);
+		String operator = export ? LispNames.EXPORT : LispNames.UNEXPORT;
+		if ("keyword".equals(target)) {
+			for (String spelled : names) {
+				if (!target.equals(homeOf(spelled))) {
+					throw notAccessible(operator, spelled, target);
+				}
+			}
+			return;
 		}
 		LispPackage pkg = this.registry.get(target);
 		// Pin the spelling before the accessibility changes: from here on the package's
@@ -1582,7 +1618,6 @@ public final class PackageResolver {
 		Set<String> externals = new HashSet<>(pkg.externals());
 		Set<String> owned = new HashSet<>(pkg.symbols());
 		Map<String, String> imports = new HashMap<>(pkg.imports());
-		String operator = export ? LispNames.EXPORT : LispNames.UNEXPORT;
 		for (String spelled : names) {
 			SymbolId id = symbolId(spelled);
 			String name = id.name();
@@ -1590,8 +1625,7 @@ public final class PackageResolver {
 			Accessible accessible = accessibleIn(target, name, s -> false);
 			if (foreign && (accessible == null || !sameSymbol(accessible.spelling(), id))) {
 				if (accessible == null) {
-					throw new RuntimePackageException(operator + ": the symbol " + spelled
-							+ " is not accessible in package " + target.toUpperCase(java.util.Locale.ROOT), target);
+					throw notAccessible(operator, spelled, target);
 				}
 				throw new RuntimePackageException(
 						operator + ": the symbol " + spelled + " conflicts with " + accessible.spelling()
@@ -1640,6 +1674,26 @@ public final class PackageResolver {
 		}
 		this.registry.define(new LispPackage(pkg.name(), pkg.useList(), Set.copyOf(owned), Set.copyOf(externals),
 				Map.copyOf(imports), pkg.shadows()));
+	}
+
+	private static RuntimePackageException notAccessible(String operator, String spelled, String target) {
+		return new RuntimePackageException(operator + ": the symbol " + spelled + " is not accessible in package "
+				+ target.toUpperCase(java.util.Locale.ROOT), target);
+	}
+
+	/**
+	 * The package an operator changes or uses, by its canonical name, with the
+	 * {@code keyword} pseudo-package among them: every operator below has an answer for
+	 * it. It holds a symbol of every name, all external, and keeps no table, so nothing
+	 * an operator does to it changes it.
+	 * @throws LispPackageException when the designator names no package
+	 */
+	private String operandPackage(String designator) {
+		String pkg = findPackageName(designator);
+		if (pkg == null) {
+			throw new LispPackageException("No such package: " + designator);
+		}
+		return pkg;
 	}
 
 	/**
@@ -1716,9 +1770,9 @@ public final class PackageResolver {
 	}
 
 	private void importInto(List<String> spellings, String targetPackage, boolean shadowing) {
-		String target = designatedPackage(targetPackage);
-		if (!this.registry.contains(target)) {
-			throw new LispPackageException("No such package: " + targetPackage);
+		String target = operandPackage(targetPackage);
+		if ("keyword".equals(target)) {
+			return;
 		}
 		LispPackage pkg = this.registry.get(target);
 		Set<String> owned = new HashSet<>(pkg.symbols());
@@ -1729,9 +1783,6 @@ public final class PackageResolver {
 		for (String spelled : spellings) {
 			SymbolId id = symbolId(spelled);
 			String name = id.name();
-			if (id.home() != null && !this.registry.contains(id.home()) && !"keyword".equals(id.home())) {
-				throw new LispPackageException("No such package: " + id.home());
-			}
 			Accessible present = presentIn(target, name);
 			boolean own = id.home() == null || id.home().equals(target);
 			if (present != null && !sameSymbol(present.spelling(), own ? new SymbolId(target, name) : id)) {
@@ -1781,9 +1832,9 @@ public final class PackageResolver {
 	 * @param targetPackage the package whose shadowing set grows
 	 */
 	public synchronized void shadowSymbols(List<String> names, String targetPackage) {
-		String target = designatedPackage(targetPackage);
-		if (!this.registry.contains(target)) {
-			throw new LispPackageException("No such package: " + targetPackage);
+		String target = operandPackage(targetPackage);
+		if ("keyword".equals(target)) {
+			return;
 		}
 		LispPackage pkg = this.registry.get(target);
 		Set<String> owned = new HashSet<>(pkg.symbols());
@@ -1809,19 +1860,21 @@ public final class PackageResolver {
 	 * way it stops being external and shadowing. A symbol not present in the target --
 	 * inherited, or homed elsewhere and not imported -- is left alone and answers false.
 	 * Uninterning a shadowing symbol that hid two DIFFERENT inherited symbols of that
-	 * name would leave a name conflict, so it signals instead and changes nothing.
+	 * name would leave a name conflict, so it signals instead and changes nothing. A
+	 * keyword is present in {@code KEYWORD} and answers true, but stays: the next read
+	 * would make it again.
 	 * @param spelling the symbol spelling
 	 * @param targetPackage the package to remove it from
 	 * @return whether the symbol was present and has been removed
 	 * @throws RuntimePackageException when the removal would uncover a name conflict
 	 */
 	public synchronized boolean uninternSymbol(String spelling, String targetPackage) {
-		String target = designatedPackage(targetPackage);
-		if (!this.registry.contains(target)) {
-			throw new LispPackageException("No such package: " + targetPackage);
+		String target = operandPackage(targetPackage);
+		SymbolId id = symbolId(spelling);
+		if ("keyword".equals(target)) {
+			return target.equals(id.home());
 		}
 		LispPackage pkg = this.registry.get(target);
-		SymbolId id = symbolId(spelling);
 		String name = id.name();
 		String importHome = pkg.imports().get(name);
 		boolean present;
@@ -1963,27 +2016,25 @@ public final class PackageResolver {
 	 * machinery behind the {@code use-package} directive and its interpreter-side runtime
 	 * function. Only EXTERNAL symbols of a used package become visible unqualified (see
 	 * {@link #resolveUnqualified}), and a package that is already used is a no-op, as in
-	 * Common Lisp.
+	 * Common Lisp. A package that uses itself inherits nothing by it, and neither does
+	 * one that uses {@code KEYWORD}, which holds no table of its symbols.
 	 * @param used the package names to use (any case, nicknames allowed)
 	 * @param targetPackage the package whose use list grows
+	 * @throws RuntimePackageException when {@code KEYWORD} is to use a package (CLHS: it
+	 * cannot be supplied): it holds a symbol of every name, so any name conflicts
 	 */
 	public synchronized void usePackage(List<String> used, String targetPackage) {
-		String target = designatedPackage(targetPackage);
-		if (!this.registry.contains(target)) {
-			throw new LispPackageException("No such package: " + targetPackage);
+		String target = operandPackage(targetPackage);
+		List<String> canonicals = used.stream().map(this::operandPackage).toList();
+		if ("keyword".equals(target)) {
+			if (!canonicals.isEmpty()) {
+				throw new RuntimePackageException(LispNames.USE_PACKAGE + ": KEYWORD cannot use a package", target);
+			}
+			return;
 		}
 		LispPackage pkg = this.registry.get(target);
 		List<String> useList = new ArrayList<>(pkg.useList());
-		for (String name : used) {
-			String canonical = designatedPackage(name);
-			if (!this.registry.contains(canonical)) {
-				throw new LispPackageException("No such package: " + name);
-			}
-			// A package always sees its own symbols; CL rejects using a package in
-			// itself, and so does the equivalent shape here.
-			if (canonical.equals(target)) {
-				throw new LispPackageException("Cannot " + LispNames.USE_PACKAGE + " " + target + " in itself");
-			}
+		for (String canonical : canonicals) {
 			for (String use : withImpliedUses(canonical)) {
 				if (!useList.contains(use)) {
 					useList.add(use);
@@ -2003,17 +2054,14 @@ public final class PackageResolver {
 	 * @param targetPackage the package whose use list shrinks
 	 */
 	public synchronized void unusePackage(List<String> used, String targetPackage) {
-		String target = designatedPackage(targetPackage);
-		if (!this.registry.contains(target)) {
-			throw new LispPackageException("No such package: " + targetPackage);
+		String target = operandPackage(targetPackage);
+		List<String> canonicals = used.stream().map(this::operandPackage).toList();
+		if ("keyword".equals(target)) {
+			return;
 		}
 		LispPackage pkg = this.registry.get(target);
 		List<String> useList = new ArrayList<>(pkg.useList());
-		for (String name : used) {
-			String canonical = designatedPackage(name);
-			if (!this.registry.contains(canonical)) {
-				throw new LispPackageException("No such package: " + name);
-			}
+		for (String canonical : canonicals) {
 			// The implied uses go with the package that implied them (a use of
 			// closer-common-lisp brought cl along), so the removal drops the same set
 			// the addition added.
@@ -2225,12 +2273,9 @@ public final class PackageResolver {
 		if (parts.size() != 2) {
 			throw new LispPackageException(LispNames.IN_PACKAGE + " expects exactly one argument");
 		}
-		String name = designatedPackage(packageDesignator(LispNames.IN_PACKAGE, parts.get(1)));
-		if (!this.registry.contains(name)) {
-			throw new LispPackageException("No such package: " + name);
-		}
+		String name = operandPackage(packageDesignator(LispNames.IN_PACKAGE, parts.get(1)));
 		setCurrent(name);
-		return packageAssignment(name);
+		return packageAssignment("keyword".equals(name) ? "KEYWORD" : name);
 	}
 
 	/**
@@ -2413,9 +2458,10 @@ public final class PackageResolver {
 			switch (keyword.name()) {
 				case LispNames.USE_KEYWORD -> {
 					for (LispVal arg : args.subList(1, args.size())) {
-						String used = designatedPackage(designator(LispNames.USE_KEYWORD, "a package name", arg));
-						if (!this.registry.contains(used)) {
-							throw DefpackageException.packageError("No such package: " + used, used);
+						String named = designator(LispNames.USE_KEYWORD, "a package name", arg);
+						String used = findPackageName(named);
+						if (used == null) {
+							throw DefpackageException.packageError("No such package: " + named, named);
 						}
 						for (String use : withImpliedUses(used)) {
 							if (!useList.contains(use)) {
@@ -2576,7 +2622,7 @@ public final class PackageResolver {
 				continue;
 			}
 			for (String used : useList) {
-				if (!LispNames.CL_PKG.equals(used) && this.registry.get(used).exports(exported)) {
+				if (!LispNames.CL_PKG.equals(used) && isExternal(used, exported)) {
 					imports.put(exported, trueHome(used, exported));
 					break;
 				}
@@ -3089,7 +3135,7 @@ public final class PackageResolver {
 		if (canonical.isEmpty()) {
 			throw new RuntimePackageException("MAKE-PACKAGE expects a package name", name);
 		}
-		if (this.registry.contains(canonical)) {
+		if (namesPackage(canonical)) {
 			// A package the compile image made by running this call, taken over from
 			// that image's marker by a program read back in order: the call answers it
 			// the first time it runs, as the compiled make-package does off the baked
@@ -3101,8 +3147,8 @@ public final class PackageResolver {
 		}
 		java.util.List<String> useList = new java.util.ArrayList<>();
 		for (String entry : use) {
-			String used = designatedPackage(entry);
-			if (!this.registry.contains(used)) {
+			String used = findPackageName(entry);
+			if (used == null) {
 				throw new RuntimePackageException("MAKE-PACKAGE: no such package: " + entry, entry);
 			}
 			for (String implied : withImpliedUses(used)) {
@@ -3114,7 +3160,7 @@ public final class PackageResolver {
 		java.util.List<String> canonicalNicknames = new java.util.ArrayList<>();
 		for (String nickname : nicknames) {
 			String nick = nickname.toUpperCase(java.util.Locale.ROOT);
-			if (this.registry.contains(nick)) {
+			if (namesPackage(nick)) {
 				throw new RuntimePackageException("MAKE-PACKAGE: package already exists: " + nick, nickname);
 			}
 			canonicalNicknames.add(nick);
@@ -3127,6 +3173,11 @@ public final class PackageResolver {
 		this.registry.markRuntimePackage(canonical);
 		this.registry.markSealed(canonical);
 		return canonical;
+	}
+
+	/** Whether an upcased name is some package's already, {@code KEYWORD}'s included. */
+	private boolean namesPackage(String upcased) {
+		return "KEYWORD".equals(upcased) || this.registry.contains(upcased);
 	}
 
 	/**
@@ -3178,14 +3229,14 @@ public final class PackageResolver {
 		if (renamed.isEmpty()) {
 			throw new RuntimePackageException("RENAME-PACKAGE expects a new package name", newName);
 		}
-		if (!renamed.equals(canonical) && this.registry.contains(renamed)) {
+		if (!renamed.equals(canonical) && namesPackage(renamed)) {
 			throw new RuntimePackageException("RENAME-PACKAGE: package already exists: " + renamed, newName);
 		}
 		java.util.List<String> canonicalNicknames = new java.util.ArrayList<>();
 		for (String nickname : newNicknames) {
 			String nick = nickname.toUpperCase(java.util.Locale.ROOT);
 			String target = this.registry.canonicalName(nick);
-			if (this.registry.contains(nick) && !target.equals(canonical)) {
+			if (namesPackage(nick) && !target.equals(canonical)) {
 				throw new RuntimePackageException("RENAME-PACKAGE: package already exists: " + nick, nickname);
 			}
 			canonicalNicknames.add(nick);
@@ -3869,7 +3920,7 @@ public final class PackageResolver {
 		// (s-sql's to-s-sql-string spells it that way). A member the package neither
 		// owns, exports, shadows, nor imports, but inherits from a used cl, resolves
 		// to the bare canonical CL name instead of minting a distinct internal symbol.
-		if (!LispNames.CL_PKG.equals(pkg) && !LispNames.CL_USER_PKG.equals(pkg)) {
+		if (!LispNames.CL_PKG.equals(pkg) && !LispNames.CL_USER_PKG.equals(pkg) && this.registry.contains(pkg)) {
 			LispPackage p = this.registry.get(pkg);
 			if (p.uses(LispNames.CL_PKG) && !p.owns(member) && !p.exports(member) && !p.shadows(member)
 					&& PackageRegistry.isClSymbol(member)) {
@@ -3895,14 +3946,21 @@ public final class PackageResolver {
 	}
 
 	// Whether the package provides (owns, exports or imports) the member under this
-	// exact spelling -- the case-fold retry's oracle in resolveQualified.
+	// exact spelling -- the case-fold retry's oracle in resolveQualified. The one an
+	// import names does, KEYWORD and one that is gone included.
 	private boolean providesMember(String pkg, String member) {
-		LispPackage p = this.registry.get(pkg);
-		return p.owns(member) || p.exports(member) || p.imports().containsKey(member);
+		LispPackage p = this.registry.find(pkg);
+		return p == null || p.owns(member) || p.exports(member) || p.imports().containsKey(member);
 	}
 
+	/**
+	 * Whether a package makes the name accessible to its users. {@code KEYWORD}, which
+	 * keeps no table, and a package a use list names though it is gone
+	 * ({@link PackageRegistry#find}) make none.
+	 */
 	private boolean isExternal(String pkg, String member) {
-		return this.registry.get(pkg).exports(member);
+		LispPackage p = this.registry.find(pkg);
+		return p != null && p.exports(member);
 	}
 
 	/**
@@ -3913,7 +3971,7 @@ public final class PackageResolver {
 	 */
 	private boolean spellsExternal(String pkg, String member) {
 		Set<String> declared = this.declaredExternals.get(pkg);
-		return declared != null ? declared.contains(member) : this.registry.get(pkg).exports(member);
+		return (declared != null ? declared : this.registry.externalsOf(pkg)).contains(member);
 	}
 
 	/**
@@ -4025,6 +4083,9 @@ public final class PackageResolver {
 		// the package this pass has current (see packageAssignment) -- so it takes the
 		// generic cl-symbol path below: bare when the current package uses cl, else that
 		// package's own symbol, as every unqualified cl name is there.
+		if ("keyword".equals(current())) {
+			return canonical(current(), name);
+		}
 		LispPackage current = this.registry.get(current());
 		// A symbol imported via :import-from resolves to its source package's canonical
 		// spelling. Checked before the cl branch so (:import-from :cl :car) works in a
@@ -4258,11 +4319,10 @@ public final class PackageResolver {
 	 * function.
 	 */
 	private @Nullable LispSymbol usedExport(String used, String name) {
-		LispPackage pkg = this.registry.get(used);
-		if (!pkg.exports(name)) {
+		if (!isExternal(used, name)) {
 			return null;
 		}
-		String home = pkg.imports().get(name);
+		String home = this.registry.get(used).imports().get(name);
 		if (home == null) {
 			return canonical(used, name);
 		}
@@ -4284,7 +4344,7 @@ public final class PackageResolver {
 	 * @return the member's home package
 	 */
 	private String trueHome(String source, String member) {
-		LispPackage pkg = this.registry.get(source);
+		LispPackage pkg = this.registry.find(source);
 		if (pkg == null) {
 			return source;
 		}
@@ -4299,11 +4359,8 @@ public final class PackageResolver {
 		// exporting package's symbol, not mint a mito.class-internal one.
 		if (!pkg.symbols().contains(member) && !PackageRegistry.isClSymbol(member)) {
 			for (String used : pkg.useList()) {
-				if (!LispNames.CL_PKG.equals(used)) {
-					LispPackage usedPkg = this.registry.get(used);
-					if (usedPkg != null && usedPkg.exports(member)) {
-						return trueHome(used, member);
-					}
+				if (!LispNames.CL_PKG.equals(used) && !used.equals(source) && isExternal(used, member)) {
+					return trueHome(used, member);
 				}
 			}
 		}
@@ -4315,20 +4372,24 @@ public final class PackageResolver {
 	}
 
 	private boolean packageUsesCl(String pkg) {
-		return LispNames.CL_PKG.equals(pkg) || this.registry.get(pkg).uses(LispNames.CL_PKG);
+		LispPackage p = this.registry.find(pkg);
+		return LispNames.CL_PKG.equals(pkg) || p != null && p.uses(LispNames.CL_PKG);
 	}
 
 	/**
-	 * The canonical spelling of a resolved symbol: bare for {@code cl-user}, and
-	 * qualified otherwise -- single colon for an external symbol, double colon for an
-	 * internal one (so the canonical form re-resolves to itself). "External" here is the
-	 * DECLARED external set ({@link #spellsExternal}): a symbol keeps one spelling for
-	 * the whole program, whichever way a runtime {@code export}/{@code unexport} later
-	 * moves the package's accessibility.
+	 * The canonical spelling of a resolved symbol: bare for {@code cl-user}, a keyword
+	 * for {@code KEYWORD}, and qualified otherwise -- single colon for an external
+	 * symbol, double colon for an internal one (so the canonical form re-resolves to
+	 * itself). "External" here is the DECLARED external set ({@link #spellsExternal}): a
+	 * symbol keeps one spelling for the whole program, whichever way a runtime
+	 * {@code export}/{@code unexport} later moves the package's accessibility.
 	 */
 	private LispSymbol canonical(String pkg, String name) {
 		if (LispNames.CL_USER_PKG.equals(pkg)) {
 			return new LispSymbol(LispSymbol.clUserSpelling(name));
+		}
+		if ("keyword".equals(pkg)) {
+			return new LispSymbol(":" + name);
 		}
 		if (spellsExternal(pkg, name)) {
 			return new LispSymbol(PackageRegistry.qualify(pkg, name));
@@ -4745,11 +4806,8 @@ public final class PackageResolver {
 		if ("keyword".equals(pkg)) {
 			return new Accessible(":" + member, LispNames.STATUS_EXTERNAL);
 		}
-		LispPackage p;
-		try {
-			p = this.registry.get(pkg);
-		}
-		catch (LispPackageException ignored) {
+		LispPackage p = this.registry.find(pkg);
+		if (p == null) {
 			return null;
 		}
 		boolean unhomed = this.registry.isUnhomed(pkg, member);
@@ -4800,11 +4858,8 @@ public final class PackageResolver {
 	 * image definitions are not present; this is the conflict checks' view.
 	 */
 	private @Nullable Accessible presentIn(String pkg, String member) {
-		LispPackage p;
-		try {
-			p = this.registry.get(pkg);
-		}
-		catch (LispPackageException ignored) {
+		LispPackage p = this.registry.find(pkg);
+		if (p == null) {
 			return null;
 		}
 		String status = p.exports(member) ? LispNames.STATUS_EXTERNAL : LispNames.STATUS_INTERNAL;
@@ -4825,13 +4880,6 @@ public final class PackageResolver {
 	 * package deleted since contributes nothing.
 	 */
 	private @Nullable Accessible inheritedFrom(String used, String member) {
-		LispPackage source;
-		try {
-			source = this.registry.get(used);
-		}
-		catch (LispPackageException ignored) {
-			return null;
-		}
 		if (LispNames.CL_PKG.equals(used)) {
 			return isExternal(used, member) && PackageRegistry.isClMemberName(member)
 					? new Accessible(member, LispNames.STATUS_INHERITED) : null;
@@ -4850,9 +4898,6 @@ public final class PackageResolver {
 	 * cl-user} home, a keyword for the keyword package, qualified otherwise.
 	 */
 	private String homeSpelling(String home, String member) {
-		if ("keyword".equals(home)) {
-			return ":" + member;
-		}
 		if (LispNames.CL_PKG.equals(home)) {
 			return LispSymbol.clUserSpelling(member);
 		}
@@ -4880,11 +4925,8 @@ public final class PackageResolver {
 	}
 
 	private List<Accessible> accessibleEntriesOf(String pkg) {
-		LispPackage p;
-		try {
-			p = this.registry.get(pkg);
-		}
-		catch (LispPackageException ignored) {
+		LispPackage p = this.registry.find(pkg);
+		if (p == null) {
 			// Findable but unregistered: the keyword pseudo-package (its "symbols"
 			// are the keywords, enumerated nowhere).
 			return List.of();
@@ -4920,12 +4962,9 @@ public final class PackageResolver {
 			}
 		}
 		for (String used : p.useList()) {
-			LispPackage source;
-			try {
-				source = this.registry.get(used);
-			}
-			catch (LispPackageException ignored) {
-				// A use entry left stale by a delete-package: contributes nothing.
+			LispPackage source = this.registry.find(used);
+			if (source == null) {
+				// KEYWORD, or one that is gone: contributes nothing.
 				continue;
 			}
 			for (String name : source.externals()) {

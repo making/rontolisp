@@ -294,21 +294,21 @@ Traps:
   `('FILL-BLOCK-UB8-LE ...)`, which the interpreter and the JVM ran anyway and WASM refused
   (`Cannot compile`). Only a FORM's head: a list TAIL walks through `resolveReadTimeEvalSpine`, whose
   first element is an argument.
-- **A marker value that is a SYMBOL in an evaluated position splices QUOTED**
-  (`resolveReadTimeEvalInCode`); plain `resolveReadTimeEval` substitutes RAW, the runtime `read`
-  family's contract. **Every other value splices raw, like CL's object splice** -- a CONS in code
-  position IS code; a caller wanting list DATA spells `'#.`. A marker inside a well-formed
-  `(quote DATUM)` splices raw, a whole `defpackage` form is data, and one inside backquote
-  construction arrives as the reader's renamed TEMPLATE variant, which always spliced quoted.
+- **A marker value splices raw, like CL's object splice** (`resolveReadTimeEvalInCode`, and
+  `resolveReadTimeEval` for the runtime `read` family): in code position a CONS is code and a SYMBOL a
+  variable reference (local-time's `#.(or *compile-file-truename* '*load-truename*)` reads the
+  variable); a caller wanting either as DATA spells `'#.`. A package value needs no quote, being a
+  keyword. A whole `defpackage` form is data, and a marker inside backquote construction arrives as the
+  reader's renamed TEMPLATE variant, the one that splices quoted.
   **A value that is the current global function of its name splices as `#'name`** (ANSI
   `handler-bind.9`'s `#.(symbol-function 'f)`): the same object to the interpreter, and one a
   compiled program can name (`Cannot compile: #<function F>` before 2026-12-06). Any other
   function object still cannot compile. ci-spec `read-time-eval-residue`.
-  Downstream `eval` re-resolves, which is why `packageDesignator` takes a designator by its MEMBER
-  name (`LispSymbol.memberName`).
+  `packageDesignator` takes a symbol by its MEMBER name (`LispSymbol.memberName`), however it is
+  qualified.
 - Pinned by `LispEvaluatorTest.evalRuntimeReadSharpDotEvaluates`,
   `.evalReadEvalNilMakesSharpDotSignal`, `.evalSharpDotGeneratedDefconstants`,
-  `.loadSharpDotSymbolValueInCodePositionIsTheObject`;
+  `.loadSharpDotValueIsTheSourceThatStandsThere`;
   `JvmLispCompilerTest.compileAndRunReadTimeEvalGeneratedDefconstants`;
   `WasmLispCompilerIntegrationTest.readTimeEvalGeneratedDefconstants` (+ the operator position); ci-spec
   `reader-sharp-dot-generated-defconstants` and the `#.` leg of `sxql-enablement-language-group`.

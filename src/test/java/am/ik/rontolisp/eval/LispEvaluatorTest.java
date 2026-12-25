@@ -10357,12 +10357,12 @@ class LispEvaluatorTest {
 		// Common Lisp's "cannot be determined" answer, not a signal.
 		assertThat(eval("(file-write-date \"" + path + ".missing\")")).isEqualTo(LispNil.INSTANCE);
 		assertThat(evalMulti("(with-open-file (in \"" + path + "\") (file-length in))")).isEqualTo(new LispInteger(6));
-		// Only an OPEN file stream has a file behind it; a closed handle and a string
-		// stream answer nil, and a non-stream is a type-error.
+		// Only an OPEN file stream has a file behind it; a closed handle answers nil, and
+		// what is no file's stream is a type-error.
 		assertThat(evalMulti("(setq h (open \"" + path + "\")) (close h) (file-length h)")).isEqualTo(LispNil.INSTANCE);
-		assertThat(evalMulti("(with-output-to-string (s) (file-length s))").print()).isEqualTo("\"\"");
 		assertThatThrownBy(() -> eval("(file-length \"not-a-stream\")")).isInstanceOf(LispEvalException.class)
-			.hasMessageContaining("FILE-LENGTH: The value \"not-a-stream\" is not of type STREAM");
+			.hasMessageContaining(
+					"FILE-LENGTH: The value \"not-a-stream\" is not of type (OR FILE-STREAM SYNONYM-STREAM BROADCAST-STREAM)");
 	}
 
 	@Test
@@ -10370,7 +10370,8 @@ class LispEvaluatorTest {
 		// The cross-backend shape (.kb/read-load-streams.md): a real file answers its
 		// byte count -- from the OUTPUT stream that wrote it as well, so the answer
 		// counts what was written rather than what happened to reach the disk -- and
-		// everything with no file behind it answers nil. The trailing (min 4096 ...) is
+		// a standard stream answers nil while a stream that is no file's is refused. The
+		// trailing (min 4096 ...) is
 		// the caller shape the WASM backends used to trap on. Same program and same
 		// expectation as JvmLispCompilerTest and WasmLispCompilerIntegrationTest.
 		String file = tempDir.resolve("len.bin").toString().replace("\\", "\\\\");
@@ -10383,15 +10384,16 @@ class LispEvaluatorTest {
 				  (print (file-length out)))
 				(with-open-file (in "%s" :element-type '(unsigned-byte 8))
 				  (print (file-length in)))
-				(with-input-from-string (s "abcdef") (print (file-length s)))
+				(with-input-from-string (s "abcdef")
+				  (print (handler-case (file-length s) (type-error () :type-error))))
 				(print (file-length *standard-output*))
-				(print (file-length t))
+				(print (handler-case (file-length t) (type-error () :type-error)))
 				(with-open-file (in "%s" :element-type '(unsigned-byte 8))
 				  (print (min 4096 (file-length in))))
 				""".formatted(file, file, file))) {
 			evaluator.eval(expr);
 		}
-		assertThat(baos.toString().trim()).isEqualTo("300\n300\nNIL\nNIL\nNIL\n300");
+		assertThat(baos.toString().trim()).isEqualTo("300\n300\n:TYPE-ERROR\nNIL\n:TYPE-ERROR\n300");
 	}
 
 	@Test
@@ -12002,7 +12004,7 @@ class LispEvaluatorTest {
 				+ " (pathname-version #P\"d/a.txt\"))")
 			.print()).isEqualTo("(NIL NIL NIL)");
 		assertThatThrownBy(() -> eval("(pathname-device 42)")).isInstanceOf(LispEvalException.class)
-			.hasMessageContaining("not a pathname designator");
+			.hasMessageContaining("42 is not of type (OR STRING PATHNAME SYNONYM-STREAM FILE-STREAM)");
 	}
 
 	@Test
@@ -12061,9 +12063,9 @@ class LispEvaluatorTest {
 				""")).isEqualTo(LispTrue.INSTANCE);
 		// A non-designator signals where the rest of the family signals.
 		assertThatThrownBy(() -> eval("(file-namestring 42)")).isInstanceOf(LispEvalException.class)
-			.hasMessageContaining("not a pathname designator");
+			.hasMessageContaining("42 is not of type (OR STRING PATHNAME");
 		assertThatThrownBy(() -> eval("(host-namestring 42)")).isInstanceOf(LispEvalException.class)
-			.hasMessageContaining("not a pathname designator");
+			.hasMessageContaining("42 is not of type (OR STRING PATHNAME");
 	}
 
 	@Test
@@ -15271,22 +15273,22 @@ class LispEvaluatorTest {
 	}
 
 	@Test
-	void loadSharpDotSymbolValueInCodePositionIsTheObject(@TempDir Path tempDir) throws Exception {
-		// A #. whose value is a SYMBOL spliced into an evaluated position must stand
-		// for the object itself, not become a variable reference: sxql's
-		// (intern name #.*package*) idiom (compile.lisp/statement.lisp/clause.lisp)
-		// splices the package value -- a plain symbol here -- as an argument.
+	void loadSharpDotValueIsTheSourceThatStandsThere(@TempDir Path tempDir) throws Exception {
+		// A symbol a #. yields in an evaluated position is a variable reference
+		// (local-time's look for its own directory), and a package value evaluates to
+		// itself (sxql's (intern name #.*package*) idiom).
 		Path lib = tempDir.resolve("rte.lisp");
 		java.nio.file.Files.writeString(lib, """
 				(defpackage #:rte-pkg (:use #:cl))
 				(in-package #:rte-pkg)
 				(defun rte-make (name) (intern name #.*package*))
+				(defvar *rte-path* (let ((path #.(or *compile-file-truename* '*load-truename*))) path))
 				""");
 		LispVal result = evalMulti("""
 				(load "%s")
-				(eq (rte-pkg::rte-make "ZZZ") 'rte-pkg::zzz)
+				(list (eq (rte-pkg::rte-make "ZZZ") 'rte-pkg::zzz) (pathname-name rte-pkg::*rte-path*))
 				""".formatted(lib.toString().replace("\\", "\\\\")));
-		assertThat(result.print()).isEqualTo("T");
+		assertThat(result.print()).isEqualTo("(T \"rte\")");
 	}
 
 	@Test

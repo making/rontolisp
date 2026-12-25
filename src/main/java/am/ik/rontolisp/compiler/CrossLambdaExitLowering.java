@@ -18,6 +18,7 @@ import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.SourceProvenance;
+import am.ik.rontolisp.SpecialDeclarations;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -389,28 +390,34 @@ public final class CrossLambdaExitLowering {
 			if (parts.size() < 3) {
 				return cons;
 			}
-			String blockName = defunBlockName(parts.get(1));
-			LispSymbol idVar = freshId();
-			Scope scope = new Scope(blockName, lambdaDepth, idVar, false);
-			scopes.push(scope);
-			List<LispVal> body = new ArrayList<>();
-			for (int i = 3; i < parts.size(); i++) {
-				body.add(transform(parts.get(i), lambdaDepth));
-			}
-			scopes.pop();
 			List<LispVal> out = new ArrayList<>();
 			out.add(parts.get(0)); // defun
 			out.add(parts.get(1)); // name
-			out.add(parts.get(2)); // params
+			out.add(transformLambdaList(parts.get(2), lambdaDepth + 1));
+			addFunctionBody(out, parts.get(1), parts.subList(3, parts.size()), lambdaDepth + 1);
+			// Identity-preserving, like structural(): a defun with no cross-lambda exit
+			// in it keeps the cons SourceProvenance keyed its position on.
+			return LispCons.rebuiltList(cons, out);
+		}
+
+		// The body of a defun or a local function, behind the parameter list the caller
+		// walked: the block of the function's name holds the body and not the init forms
+		// (CLHS defun, flet), and hides an outer block of the name from it. The function
+		// is one of its own, so its depth is one past the form's that defines it. A
+		// special declaration binds a parameter, so it stays at the body's head.
+		private void addFunctionBody(List<LispVal> out, LispVal name, List<LispVal> forms, int bodyDepth) {
+			LispSymbol idVar = freshId();
+			Scope scope = new Scope(defunBlockName(name), bodyDepth, idVar, false);
+			this.scopes.push(scope);
+			List<LispVal> body = transformAll(forms, bodyDepth);
+			this.scopes.pop();
 			if (scope.used) {
+				out.addAll(SpecialDeclarations.hoisted(body, true));
 				out.add(wrapWithCatch(idVar, body));
 			}
 			else {
 				out.addAll(body);
 			}
-			// Identity-preserving, like structural(): a defun with no cross-lambda exit
-			// in it keeps the cons SourceProvenance keyed its position on.
-			return LispCons.rebuiltList(cons, out);
 		}
 
 		private LispVal transformBlock(LispCons cons, int lambdaDepth) {
@@ -690,9 +697,7 @@ public final class CrossLambdaExitLowering {
 				List<LispVal> outDef = new ArrayList<>(dp.size());
 				outDef.add(dp.get(0)); // name
 				outDef.add(transformLambdaList(dp.get(1), lambdaDepth + 1));
-				for (int i = 2; i < dp.size(); i++) {
-					outDef.add(transform(dp.get(i), lambdaDepth + 1));
-				}
+				addFunctionBody(outDef, dp.get(0), dp.subList(2, dp.size()), lambdaDepth + 1);
 				outDefs.add(LispCons.rebuiltList(defCons, outDef));
 			}
 			List<LispVal> out = new ArrayList<>(parts.size());

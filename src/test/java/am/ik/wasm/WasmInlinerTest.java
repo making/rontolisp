@@ -239,6 +239,32 @@ class WasmInlinerTest {
 				Instruction.I32_ADD, Instruction.SET_LOCAL, Instruction.GET_LOCAL, Instruction.GET_LOCAL,
 				Instruction.I32_MUL, Instruction.END);
 		assertThat(decode(inlined, 1).locals()).hasSize(1);
+
+		// A constant behind the computed argument is written again by the last move
+		// alone: the one in front of the shake would hand over both through locals, which
+		// saves nothing here.
+		byte[] squareAndAdd = body(0, w -> {
+			op(w, Instruction.GET_LOCAL, 0);
+			op(w, Instruction.GET_LOCAL, 0);
+			w.write(Instruction.I32_MUL);
+			op(w, Instruction.GET_LOCAL, 1);
+			w.write(Instruction.I32_ADD);
+		});
+		byte[] both = body(0, w -> {
+			constant(w, 2);
+			constant(w, 3);
+			w.write(Instruction.I32_ADD);
+			constant(w, 7);
+			op(w, Instruction.CALL, 0);
+		});
+		byte[] pair = module(new int[] { 0, 2 }, List.of(squareAndAdd, both), Map.of("g", 1));
+		assertThat(WasmInliner.inline(pair)).isSameAs(pair);
+		byte[] last = WasmInliner.inlineLast(pair, new int[0], f -> false, f -> false, f -> false);
+		validate(last);
+		assertThat(opcodes(last, 1)).containsExactly(Instruction.I32_CONST, Instruction.I32_CONST, Instruction.I32_ADD,
+				Instruction.SET_LOCAL, Instruction.GET_LOCAL, Instruction.GET_LOCAL, Instruction.I32_MUL,
+				Instruction.I32_CONST, Instruction.I32_ADD, Instruction.END);
+		assertThat(decode(last, 1).locals()).hasSize(1);
 	}
 
 	@Test
@@ -506,19 +532,21 @@ class WasmInlinerTest {
 			.isEqualTo(2);
 
 		// The last move takes it for good, up to 2,048 bytes with its caller.
-		assertMovesLast(true, big, caller, new int[0], f -> false, f -> false);
-		assertMovesLast(true, steps(600), caller, new int[0], f -> false, f -> false);
-		assertMovesLast(false, steps(700), caller, new int[0], f -> false, f -> false);
-		// A dispatcher takes none, and no function that is to stay whole.
-		assertMovesLast(false, big, caller, new int[] { 1 }, f -> false, f -> false);
-		assertMovesLast(false, big, caller, new int[0], f -> f == 1, f -> false);
+		assertMovesLast(true, big, caller, new int[0], f -> false);
+		assertMovesLast(true, steps(600), caller, new int[0], f -> false);
+		assertMovesLast(false, steps(700), caller, new int[0], f -> false);
+		// A dispatcher takes none, and no function that is to stay whole but of a test.
+		assertMovesLast(false, big, caller, new int[] { 1 }, f -> false);
+		assertMovesLast(false, big, caller, new int[0], f -> f == 1);
+		assertMovesLast(true, big, caller, new int[0], f -> f == 1, f -> f == 0, f -> false);
+		assertMovesLast(false, big, caller, new int[] { 1 }, f -> f == 1, f -> f == 0, f -> false);
 
 		// A body shared by sites that would each hold it goes to the one left, whatever
 		// its size, in either move.
 		IntPredicate shared = f -> f == 0;
 		assertThat(WasmInliner.inline(module, new int[0], shared)).isNotSameAs(module);
-		assertMovesLast(true, steps(700), caller, new int[0], f -> false, shared);
-		assertMovesLast(false, steps(700), caller, new int[0], f -> f == 1, shared);
+		assertMovesLast(true, steps(700), caller, new int[0], f -> false, f -> false, shared);
+		assertMovesLast(false, steps(700), caller, new int[0], f -> f == 1, f -> false, shared);
 	}
 
 	/** {@code local 0 + 1 + 1 ...}, {@code count} times. */
@@ -537,10 +565,15 @@ class WasmInlinerTest {
 	 * operands' merge drops the function it leaves.
 	 */
 	private static void assertMovesLast(boolean moves, byte[] callee, byte[] caller, int[] dispatchers,
-			IntPredicate whole, IntPredicate shared) {
+			IntPredicate whole) {
+		assertMovesLast(moves, callee, caller, dispatchers, whole, f -> false, f -> false);
+	}
+
+	private static void assertMovesLast(boolean moves, byte[] callee, byte[] caller, int[] dispatchers,
+			IntPredicate whole, IntPredicate tests, IntPredicate shared) {
 		byte[] module = module(new int[] { 1, 2 }, List.of(callee, caller), Map.of("g", 1));
 		validate(module);
-		byte[] moved = WasmInliner.inlineLast(module, dispatchers, whole, shared);
+		byte[] moved = WasmInliner.inlineLast(module, dispatchers, whole, tests, shared);
 		assertThat(moved != module).isEqualTo(moves);
 		validate(moved);
 		byte[] merged = WasmOperandParams.merge(moved, -1).module();

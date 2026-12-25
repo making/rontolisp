@@ -12,10 +12,12 @@ package am.ik.rontolisp;
  * name without its own declaration is lexical -- what cl-ppcre's matcher closures capture
  * ({@code end-string}). The binding forms a declaration rides through are covered: a
  * {@code let*}, the optional and key parameters, a {@code flet} function, a
- * {@code multiple-value-bind}, the {@code do} family and a macro's expansion. The
- * expected text is SBCL's. Shared by the backend suites; {@code ci-spec.yaml}'s
- * {@code special-bindings-are-dynamic-and-declarations-scoped} runs the same program on
- * the native binary.
+ * {@code multiple-value-bind}, the {@code do} family, a macro's expansion, the body of
+ * {@code labels} (not its functions), {@code macrolet}, {@code symbol-macrolet} and
+ * {@code with-accessors}, a {@code handler-case} clause and the stream and package
+ * macros. The expected text is SBCL's. Shared by the backend suites;
+ * {@code ci-spec.yaml}'s {@code special-bindings-are-dynamic-and-declarations-scoped}
+ * runs the same program on the native binary.
  */
 public final class SpecialBindingScopeFixture {
 
@@ -91,12 +93,32 @@ public final class SpecialBindingScopeFixture {
 			(defun sds-sm () (let ((sds-m 0) (sds-n 1)) (declare (special sds-m sds-n)) (list sds-m sds-n)))
 			(print (list (symbol-macrolet ((sds-m sds-n)) (let ((sds-n nil)) (list (setf sds-m 1) sds-m sds-n)))
 			             (let ((sds-m 0)) (symbol-macrolet ((sds-m sds-n)) (let ((sds-n 1)) (psetq sds-m 2) sds-n)))))
+			(defclass sds-k () ((a :initform 1 :accessor sds-k-a)))
+			(defmacro sds-both (form)
+			  `(let ((sds-b :special)) (declare (special sds-b)) (let ((sds-b :lexical)) ,form)))
+			(print (list (sds-both (labels ((f () sds-b)) (declare (special sds-b)) (list (f) sds-b)))
+			             (sds-both (macrolet ((m () 'sds-b)) (declare (special sds-b)) (list (m) sds-b)))
+			             (sds-both (symbol-macrolet ((m sds-b)) (declare (special sds-b)) (list m sds-b)))
+			             (sds-both (with-accessors ((a sds-k-a)) (make-instance 'sds-k)
+			                         (declare (special sds-b))
+			                         (list a sds-b)))))
+			(print (list (sds-both (handler-case (error "x") (error () (declare (special sds-b)) sds-b)))
+			             (handler-case (error "x")
+			               (error (sds-a) (declare (special sds-a)) (typep (sds-peek-a) 'error)))
+			             (handler-case :v (error () 1) (:no-error (sds-a) (declare (special sds-a)) (sds-peek-a)))))
+			(print (list (sds-both (with-input-from-string (s "a") (declare (special sds-b)) (list (read-char s) sds-b)))
+			             (with-input-from-string (sds-a "a") (declare (special sds-a)) (read-char (sds-peek-a)))
+			             (sds-both (with-output-to-string (s) (declare (special sds-b)) (prin1 sds-b s)))
+			             (sds-both (do-external-symbols (s :keyword sds-b) (declare (special sds-b))))
+			             (sds-both (with-package-iterator (next :cl :external) (declare (special sds-b)) sds-b))))
 			""";
 
 	/** What {@link #SOURCE} prints, one value per line. */
 	public static final String EXPECTED = String.join("\n", "(:TOP :OUTER :TOP :OUTER :SET)", ":INNER",
 			"((:LEXICAL :SPECIAL 1) (:LEXICAL :SPECIAL 1))", "(T NIL)", "(42 (:LEXICAL :OUTER-SPECIAL :OUTER-SPECIAL))",
 			"(((1) :KD) (2 3) (1 1) :FLET (:MVB 2))", "((2 1) (1 0) (1 0))", "(:MACRO (:LEX2 :SPECIAL))",
-			"(:GLOBAL :OTHER :LEX)", "((1 1 1) 2)");
+			"(:GLOBAL :OTHER :LEX)", "((1 1 1) 2)",
+			"((:LEXICAL :SPECIAL) (:SPECIAL :SPECIAL) (:SPECIAL :SPECIAL) (1 :SPECIAL))", "(:SPECIAL T :V)",
+			"((#\\a :SPECIAL) #\\a \":SPECIAL\" :SPECIAL :SPECIAL)");
 
 }

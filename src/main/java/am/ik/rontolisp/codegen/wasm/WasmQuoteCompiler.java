@@ -450,10 +450,12 @@ final class WasmQuoteCompiler {
 	 * the SAME object -- like the interpreter's function namespace, where the reference
 	 * below always found one object. Lazy (not start-seeded) for the same reason the
 	 * quoted constants are: the global count is only known once every body has compiled,
-	 * and wasm is single-threaded here, so the first evaluation wins with no race. A
-	 * module carrying {@code _funcref} asks it instead, so a computed resolution and this
-	 * site answer one object. A lambda value never comes here: each evaluation of a
-	 * lambda form stays a distinct closure on every backend.
+	 * and wasm is single-threaded here, so the first evaluation wins with no race; an
+	 * optimizing level makes it the global's initializer
+	 * ({@link am.ik.wasm.WasmConstantGlobals}). A module carrying {@code _funcref} asks
+	 * it instead, so a computed resolution and this site answer one object. A lambda
+	 * value never comes here: each evaluation of a lambda form stays a distinct closure
+	 * on every backend.
 	 * @param funcId the named function's funcId
 	 * @param ctx the compilation context
 	 */

@@ -38,11 +38,12 @@ import org.jspecify.annotations.Nullable;
  * reference: the block's value is null exactly when the condition was 0, so testing the
  * value for null is testing the condition for zero. This is a boolean boxed into a
  * language's true/false objects and immediately re-tested by its consumer -- an emitter
- * that computes a predicate as a value and an {@code if} that tests the value.</li>
+ * that computes a predicate as a value and an {@code if} that tests the value. With the
+ * arms the other way round it is two {@code i32.eqz}.</li>
  * <li>{@code i32.eqz; i32.eqz} in front of an {@code if} or {@code br_if} -&gt; nothing
  * (2 bytes): the branch only asks whether the operand is zero, which two negations leave
- * as it was. Only there -- a later {@code i32.and} would see the value, not its
- * truth.</li>
+ * as it was. Elsewhere -- a later {@code i32.and} would see the value, not its truth --
+ * only behind an instruction that answers 0 or 1.</li>
  * <li>{@code call F} -&gt; one {@code drop} per parameter, then {@code i32.const K}, when
  * F's whole body is {@code i32.const K} (no locals, nothing else): calling it only
  * consumes the arguments. The drops then meet the pure argument pushes in front of them
@@ -78,7 +79,8 @@ import org.jspecify.annotations.Nullable;
  * byte);</li>
  * <li>{@code i32.const 0; i32.eq} -&gt; {@code i32.eqz}, and {@code i32.const 0; i32.ne}
  * in front of an {@code if} or {@code br_if} -&gt; nothing (2 and 3 bytes);</li>
- * <li>{@code i32.const K; i64.extend_i32_s} -&gt; {@code i64.const K} (1 byte).</li>
+ * <li>{@code i32.const K; i64.extend_i32_s}, and {@code i64.extend_i32_u} of a K that is
+ * not negative -&gt; {@code i64.const K} (1 byte).</li>
  * </ul>
  * Adjacency is adjacency in the DECODED instruction list, so a block opener, an
  * {@code else} or an {@code end} between two instructions separates them: a
@@ -500,14 +502,27 @@ public final class WasmPeephole {
 			add(out, arm, pureNonNullCall);
 			return true;
 		}
-		if (b.opcode == Instruction.REF_IS_NULL && n >= 6 && isBoxedTruth(out, n - 6, pureNonNullCall)) {
-			// The block's value is null exactly when its condition was 0: the test of
-			// the value is the test of the condition, and the `ref.is_null` becomes
-			// the `i32.eqz` that says so.
-			for (int i = 0; i < 5; i++) {
-				out.remove(n - 2 - i);
+		if (b.opcode == Instruction.REF_IS_NULL && n >= 6) {
+			boolean truth = isBoxedTruth(out, n - 6, 1, 3, pureNonNullCall);
+			if (truth || isBoxedTruth(out, n - 6, 3, 1, pureNonNullCall)) {
+				// The block's value is null exactly when its condition was 0, or, the
+				// arms the other way round, exactly when it was not: the test of the
+				// value is the test of the condition, and the `ref.is_null` becomes
+				// the `i32.eqz` that says so, or two of them.
+				for (int i = 0; i < 5; i++) {
+					out.remove(n - 2 - i);
+				}
+				b.opcode = Instruction.I32_EQZ;
+				if (!truth) {
+					add(out, new Op(b.in, Instruction.I32_EQZ, new byte[] { (byte) Instruction.I32_EQZ }),
+							pureNonNullCall);
+				}
+				return true;
 			}
-			b.opcode = Instruction.I32_EQZ;
+		}
+		if (b.opcode == Instruction.I32_EQZ && n >= 3 && a.opcode == Instruction.I32_EQZ && isTruth(out.get(n - 3))) {
+			out.remove(n - 1);
+			out.remove(n - 2);
 			return true;
 		}
 		if ((b.opcode == Instruction.IF || b.opcode == Instruction.BR_IF) && n >= 3 && a.opcode == Instruction.I32_EQZ
@@ -538,7 +553,8 @@ public final class WasmPeephole {
 			out.remove(n - 3);
 			return true;
 		}
-		if (b.opcode == Instruction.I64_EXTEND_S_I32 && a.opcode == Instruction.I32_CONST && a.bytes == null) {
+		if (a.opcode == Instruction.I32_CONST && a.bytes == null && (b.opcode == Instruction.I64_EXTEND_S_I32
+				|| b.opcode == Instruction.I64_EXTEND_U_I32 && a.in.a >= 0)) {
 			// The immediate is a signed LEB128 in both.
 			a.opcode = Instruction.I64_CONST;
 			out.remove(n - 1);
@@ -589,17 +605,25 @@ public final class WasmPeephole {
 	}
 
 	// `if (result T) call F else ref.null end` at out[at..at+4], F a pure non-null
-	// producer: a boolean boxed into a language's true and false objects.
-	private static boolean isBoxedTruth(List<Op> out, int at, PureCalls pureNonNullCall) {
+	// producer: a boolean boxed into a language's true and false objects. The call and
+	// the null are where the caller says, so that the arms are read either way round.
+	private static boolean isBoxedTruth(List<Op> out, int at, int callAt, int nullAt, PureCalls pureNonNullCall) {
 		Op open = out.get(at);
 		if (open.opcode != Instruction.IF || open.in.blockType == null || !open.in.blockType.params().isEmpty()
 				|| open.in.blockType.results().size() != 1) {
 			return false;
 		}
-		Op call = out.get(at + 1);
+		Op call = out.get(at + callAt);
 		return call.opcode == Instruction.CALL && pureNonNullCall.test((int) call.in.a)
-				&& out.get(at + 2).opcode == Instruction.ELSE && out.get(at + 3).opcode == Instruction.REF_NULL
+				&& out.get(at + 2).opcode == Instruction.ELSE && out.get(at + nullAt).opcode == Instruction.REF_NULL
 				&& out.get(at + 4).opcode == Instruction.END;
+	}
+
+	// An instruction whose i32 is 0 or 1: a comparison or a test.
+	private static boolean isTruth(Op op) {
+		return op.opcode >= Instruction.I32_EQZ && op.opcode <= Instruction.F64_GE
+				|| op.opcode == Instruction.REF_IS_NULL || op.opcode == Instruction.REF_EQ
+				|| isGc(op, Instruction.REF_TEST) || isGc(op, 0x15);
 	}
 
 	// `if (result T) X else X end` at out[at..at+4]: no block parameters, one result, and

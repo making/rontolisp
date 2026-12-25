@@ -892,7 +892,8 @@ Quicklisp cache is verified MANUALLY on all four (a ci-spec case cannot carry a 
     `*load-pathname*` equals `asdf:component-pathname` (`LoadContextE2eTest`).
     **The compile-file pair is permanently nil, at read time too, deliberately**; any reason expiring
     is the trigger: (a) `(or *compile-file-pathname* *load-truename*)` answers through its fallback;
-    (b) local-time's `#.(or *compile-file-truename* '*load-truename*)` relies on the first arm being nil;
+    (b) local-time's `#.(or *compile-file-truename* '*load-truename*)` then reads the load variable, which
+    names the file on every backend;
     (c) "am I being compiled to a fasl" is honestly no. **If a real `compile-file` ever exists, bind
     both pairs together and revisit local-time's spelling in the same pass.**
     **`*readtable*` rides the same list**: bound in the SAME `let`, so `injectMvSpillGlobal` declares
