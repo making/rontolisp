@@ -17419,6 +17419,11 @@ class WasmLispCompilerIntegrationTest {
 				+ "(print (fboundp (intern \"FB-FN\"))) (print (fboundp (intern \"car\")))"
 				+ "(print (fboundp (intern \"nothing\")))"))
 			.isEqualTo("T\nT\nT\nT\nNIL\nT\nT\nNIL\nNIL");
+		// A program that reads names has a row for every function of its own, and none
+		// for the helper its sort calls.
+		assertThat(compileAndRun("(defun fb-sort (l) (sort l #'<)) (print (fb-sort (list 2 1)))"
+				+ "(print (mapcar (lambda (s) (fboundp (read-from-string s))) '(\"fb-sort\" \"%sort-runtime\")))"))
+			.isEqualTo("(1 2)\n(T NIL)");
 	}
 
 	@Test
@@ -17837,10 +17842,11 @@ class WasmLispCompilerIntegrationTest {
 		// An async-lambda's captures live in the frame across a suspension, and an
 		// await in a strict call's argument position rides the let* hoist
 		// (WasmAwaitNormalizer) -- a vector call's too, whose elements are its
-		// array.new_fixed's operands, past a run of them here. An async-lambda's
-		// parameter is its own inside another async body, which captures nothing by
-		// that name. Preview 1 compiles the same state machines for a program that
-		// settles a future of its own.
+		// array.new_fixed's operands, past a run of them here, and that of the
+		// program's own function named with a %. An async-lambda's parameter is its own
+		// inside another async body, which captures nothing by that name. Preview 1
+		// compiles the same state machines for a program that settles a future of its
+		// own.
 		String program = """
 				(defvar *g* (rontolisp::%future-new))
 				(defvar *lam* (let ((n 100)) (rontolisp:async-lambda (x) (+ x n (rontolisp:await *g*)))))
@@ -17852,12 +17858,16 @@ class WasmLispCompilerIntegrationTest {
 				              (funcall (rontolisp:async-lambda (e)
 				                         (vector e e e e e e e e e e e e e e e e e (rontolisp:await *g*) (1+ e)))
 				                       2)))))
+				(defun %own (a b) (list a b))
+				(defvar *own* (funcall (rontolisp:async-lambda () (%own 1 (rontolisp:await *g*)))))
 				(rontolisp::%future-settle *g* 10)
 				(print (rontolisp:await *lf*))
 				(print (rontolisp:await *nested*))
+				(print (rontolisp:await *own*))
 				""";
-		assertThat(compileAndRunComponent(program)).isEqualTo("40\n111\n#(2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 10 3)");
-		assertThat(compileAndRun(program)).isEqualTo("40\n111\n#(2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 10 3)");
+		String expected = "40\n111\n#(2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 10 3)\n(1 10)";
+		assertThat(compileAndRunComponent(program)).isEqualTo(expected);
+		assertThat(compileAndRun(program)).isEqualTo(expected);
 	}
 
 	@Test

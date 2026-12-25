@@ -16517,26 +16517,36 @@ public final class LispEvaluator {
 			return callSetfExpander(exp, accessor, args);
 		}
 		List<LispVal> temps = new ArrayList<>();
-		for (int i = 0; i < args.size(); i++) {
-			temps.add(freshSetfTemp("arg"));
+		List<LispVal> values = new ArrayList<>();
+		// A keyword stands for itself: a &key parameter is found by it.
+		List<LispVal> reads = new ArrayList<>();
+		for (LispVal arg : args) {
+			if (arg instanceof LispSymbol symbol && symbol.isKeyword()) {
+				reads.add(arg);
+				continue;
+			}
+			LispSymbol temp = freshSetfTemp("arg");
+			temps.add(temp);
+			values.add(arg);
+			reads.add(temp);
 		}
 		if (entry instanceof DefsetfShort shortForm) {
 			LispSymbol store = freshSetfTemp("new");
 			List<LispVal> update = new ArrayList<>();
 			update.add(new LispSymbol(shortForm.updateFn()));
-			update.addAll(temps);
+			update.addAll(reads);
 			update.add(store);
-			return List.of(consList(temps), consList(new ArrayList<>(args)), consList(List.of(store)), consList(update),
-					consList(prepend(accessor, temps)));
+			return List.of(consList(temps), consList(values), consList(List.of(store)), consList(update),
+					consList(prepend(accessor, reads)));
 		}
 		DefsetfLong lng = (DefsetfLong) entry;
 		List<LispVal> storeSyms = new ArrayList<>();
 		for (int i = 0; i < Math.max(1, lng.storeParams().size()); i++) {
 			storeSyms.add(freshSetfTemp("new"));
 		}
-		LispVal storeForm = evalDefsetfLongBody(lng, accessor, temps, storeSyms);
-		return List.of(consList(temps), consList(new ArrayList<>(args)), consList(storeSyms), storeForm,
-				consList(prepend(accessor, temps)));
+		LispVal storeForm = evalDefsetfLongBody(lng, accessor, reads, storeSyms);
+		return List.of(consList(temps), consList(values), consList(storeSyms), storeForm,
+				consList(prepend(accessor, reads)));
 	}
 
 	/**
@@ -16548,16 +16558,7 @@ public final class LispEvaluator {
 		List<LispVal> lambdaForm = new ArrayList<>();
 		lambdaForm.add(new LispSymbol(LispNames.LAMBDA));
 		lambdaForm.add(exp.lambdaList());
-		if (exp.envVar() != null) {
-			List<LispVal> letForm = new ArrayList<>();
-			letForm.add(new LispSymbol(LispNames.LET));
-			letForm.add(consList(List.of(consList(List.of(new LispSymbol(exp.envVar()), LispNil.INSTANCE)))));
-			letForm.addAll(blockedBody(accessor, exp.body()));
-			lambdaForm.add(consList(letForm));
-		}
-		else {
-			lambdaForm.addAll(blockedBody(accessor, exp.body()));
-		}
+		lambdaForm.addAll(expanderBody(accessor, exp.body(), exp.envVar()));
 		List<LispVal> call = new ArrayList<>();
 		call.add(consList(lambdaForm));
 		for (LispVal a : args) {
@@ -16572,30 +16573,53 @@ public final class LispEvaluator {
 	}
 
 	/**
-	 * Evaluates a {@code defsetf} long-form body with its params bound to the temp
-	 * symbols.
+	 * Evaluates a {@code defsetf} long-form body, its store variables bound to the store
+	 * symbols and its lambda list to what stands for the arguments of the place, an
+	 * {@code &environment} parameter to nil.
 	 */
-	private LispVal evalDefsetfLongBody(DefsetfLong lng, LispSymbol accessor, List<LispVal> temps,
+	private LispVal evalDefsetfLongBody(DefsetfLong lng, LispSymbol accessor, List<LispVal> arguments,
 			List<LispVal> storeSyms) {
-		List<LispVal> params = new ArrayList<>();
-		for (LispVal p : lng.argParams()) {
-			if (p instanceof LispSymbol s && "&ENVIRONMENT".equals(s.name())) {
+		// The store variables are required: they come ahead of the keywords.
+		List<LispVal> params = new ArrayList<>(lng.storeParams());
+		String envVar = null;
+		for (int i = 0; i < lng.argParams().size(); i++) {
+			LispVal param = lng.argParams().get(i);
+			if (param instanceof LispSymbol s && "&ENVIRONMENT".equals(s.name())) {
+				envVar = i + 1 < lng.argParams().size() && lng.argParams().get(i + 1) instanceof LispSymbol e ? e.name()
+						: null;
 				break;
 			}
-			params.add(p);
+			params.add(param);
 		}
-		params.addAll(lng.storeParams());
 		List<LispVal> lambdaForm = new ArrayList<>();
 		lambdaForm.add(new LispSymbol(LispNames.LAMBDA));
 		lambdaForm.add(consList(params));
-		lambdaForm.addAll(blockedBody(accessor, lng.body()));
+		lambdaForm.addAll(expanderBody(accessor, lng.body(), envVar));
 		List<LispVal> call = new ArrayList<>();
 		call.add(consList(lambdaForm));
-		for (int i = 0; i < params.size(); i++) {
-			LispVal arg = i < temps.size() ? temps.get(i) : storeSyms.get(i - temps.size());
-			call.add(quoteForm(arg));
+		for (LispVal store : storeSyms.subList(0, lng.storeParams().size())) {
+			call.add(quoteForm(store));
+		}
+		for (LispVal argument : arguments) {
+			call.add(quoteForm(argument));
 		}
 		return eval(consList(call), lng.env());
+	}
+
+	/**
+	 * The body of an expander's lambda: its forms in the block of the access function,
+	 * the {@code &environment} variable, when there is one, bound to nil around them.
+	 */
+	private static List<LispVal> expanderBody(LispSymbol accessor, List<LispVal> body, @Nullable String envVar) {
+		List<LispVal> blocked = blockedBody(accessor, body);
+		if (envVar == null) {
+			return blocked;
+		}
+		List<LispVal> letForm = new ArrayList<>();
+		letForm.add(new LispSymbol(LispNames.LET));
+		letForm.add(consList(List.of(consList(List.of(new LispSymbol(envVar), LispNil.INSTANCE)))));
+		letForm.addAll(blocked);
+		return List.of(consList(letForm));
 	}
 
 	/**

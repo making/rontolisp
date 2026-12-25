@@ -92,6 +92,9 @@ public final class CompiledAheadForms {
 			LispNames.DEFINE_SYMBOL_MACRO, LispNames.DEFTYPE, LispNames.DEFINE_COMPILER_MACRO, LispNames.DEFSETF,
 			LispNames.DEFINE_SETF_EXPANDER, LispNames.DEFINE_MODIFY_MACRO, LispNames.DEFINE_METHOD_COMBINATION);
 
+	/** The definitions of a place. */
+	private static final Set<String> SETF_DEFINERS = Set.of(LispNames.DEFSETF, LispNames.DEFINE_SETF_EXPANDER);
+
 	/**
 	 * The lambda-list keywords a run-time lambda of the compiled {@code eval} ignores.
 	 */
@@ -148,6 +151,12 @@ public final class CompiledAheadForms {
 
 	/** Whether the form the walk is in comes from a spliced system. */
 	private boolean inSystem;
+
+	/**
+	 * The accessors a form handed to {@code eval} writes a setf expander of when it runs:
+	 * the compiled {@code eval} alone stores in a place one of them heads.
+	 */
+	private final Set<String> writtenAccessors = new HashSet<>();
 
 	/**
 	 * The forms of a walk.
@@ -312,6 +321,13 @@ public final class CompiledAheadForms {
 		if (attempt != null && attempt.leaves(id)) {
 			return null;
 		}
+		anyCode(datum, false, (head, cons) -> {
+			if (namedIn(head, SETF_DEFINERS, false) && cons.cdr() instanceof LispCons rest
+					&& rest.car() instanceof LispSymbol accessor) {
+				this.writtenAccessors.add(accessor.name());
+			}
+			return false;
+		});
 		if (!compiledAhead(datum, false, macroEval)) {
 			return null;
 		}
@@ -325,7 +341,7 @@ public final class CompiledAheadForms {
 			drop(mark);
 			return null;
 		}
-		if (namesAny(walked, TOP_LEVEL_ONLY, false)) {
+		if (staysEvaluated(walked)) {
 			drop(mark);
 			return null;
 		}
@@ -357,7 +373,7 @@ public final class CompiledAheadForms {
 			drop(mark);
 			return null;
 		}
-		if (namesAny(walked, TOP_LEVEL_ONLY, false)) {
+		if (staysEvaluated(walked)) {
 			drop(mark);
 			return null;
 		}
@@ -376,6 +392,11 @@ public final class CompiledAheadForms {
 							list(new LispSymbol(LispNames.VALUES), name, LispNil.INSTANCE, LispNil.INSTANCE)));
 		}
 		return SourceProvenance.inherit(call, list(call.car(), name, compiled));
+	}
+
+	/** Whether a walked form is one only the compiled {@code eval} can run. */
+	private boolean staysEvaluated(LispVal walked) {
+		return namesAny(walked, TOP_LEVEL_ONLY, false) || namesAny(walked, this.writtenAccessors, false);
 	}
 
 	/**
