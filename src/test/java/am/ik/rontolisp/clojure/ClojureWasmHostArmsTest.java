@@ -20,7 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * byte-array, charset and {@code Object}-method dispatch, the host faces of a deftype,
  * the hierarchy's host class walk, clojure.xml's SAX parser, clojure.reflect's reflector
  * -- are dropped where no host object can exist, while a call only the host answers still
- * warns.
+ * warns. A multimethod's hierarchy runtime calls only what something defines.
  */
 class ClojureWasmHostArmsTest {
 
@@ -39,12 +39,17 @@ class ClojureWasmHostArmsTest {
 			"(require '[clojure.reflect :as r]) (println (r/typename 'int<>)"
 					+ " (try (r/reflect \"\") (catch UnsupportedOperationException e :refused)))");
 
+	private static final String MULTIMETHOD = "(defmulti area :shape) (defmethod area :default [m] 0)"
+			+ " (defmethod area ::sq [m] 1) (derive ::rect ::sq) (prefer-method area ::sq ::rect)"
+			+ " (println (area {:shape ::rect}))";
+
 	@ParameterizedTest
 	@ValueSource(booleans = { false, true })
 	void aPortableProgramCompilesWithoutAJavaWarning(boolean component) {
 		for (String program : PORTABLE) {
-			assertThat(javaWarnings(program, component)).as(program).isEmpty();
+			assertThat(warnings(program, component, "JAVA:")).as(program).isEmpty();
 		}
+		assertThat(warnings(MULTIMETHOD, component, "is undefined")).as(MULTIMETHOD).isEmpty();
 	}
 
 	@ParameterizedTest
@@ -52,7 +57,7 @@ class ClojureWasmHostArmsTest {
 	void anExampleRunningOnEveryBackendCompilesWithoutAJavaWarning(String example) throws Exception {
 		String program = Files.readString(Path.of("examples/clojure", example));
 		for (boolean component : new boolean[] { false, true }) {
-			assertThat(javaWarnings(program, component)).as(component ? "component" : "preview 1").isEmpty();
+			assertThat(warnings(program, component, "JAVA:")).as(component ? "component" : "preview 1").isEmpty();
 		}
 	}
 
@@ -60,11 +65,11 @@ class ClojureWasmHostArmsTest {
 	@ValueSource(booleans = { false, true })
 	void aCallOnlyTheHostAnswersStillWarns(boolean component) {
 		// Long has byteValue: the program's call needs the host
-		assertThat(javaWarnings("(defn f [x] (.byteValue x)) (println (f 1))", component))
+		assertThat(warnings("(defn f [x] (.byteValue x)) (println (f 1))", component, "JAVA:"))
 			.containsExactly("warning: the function JAVA:CALL is undefined; compiled as a call-time error");
 	}
 
-	private static List<String> javaWarnings(String program, boolean component) {
+	private static List<String> warnings(String program, boolean component, String naming) {
 		CompileFrontendAccess.Program frontend = CompileFrontendAccess.clojure(program, true, component);
 		ByteArrayOutputStream warnings = new ByteArrayOutputStream();
 		try (var _ = ThreadStdio.err(warnings)) {
@@ -74,7 +79,7 @@ class ClojureWasmHostArmsTest {
 				.build()
 				.compile(frontend.forms());
 		}
-		return warnings.toString(StandardCharsets.UTF_8).lines().filter(line -> line.contains("JAVA:")).toList();
+		return warnings.toString(StandardCharsets.UTF_8).lines().filter(line -> line.contains(naming)).toList();
 	}
 
 }

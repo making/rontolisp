@@ -22,6 +22,12 @@ public abstract class Clock implements InstantSource {
         return new SystemClock(ZoneId.systemDefault());
     }
 
+    /**
+     * The clock of the default zone for a date or a time of now that keeps no zone, UTC's
+     * where the default zone is GMT for good: answered by the compiler.
+     */
+    static native Clock now0();
+
     public static Clock system(ZoneId zone) {
         if (zone == null) {
             throw new NullPointerException("zone");

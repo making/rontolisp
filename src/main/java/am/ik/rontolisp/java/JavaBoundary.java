@@ -151,6 +151,18 @@ public interface JavaBoundary {
 	boolean hostLogs();
 
 	/**
+	 * Whether the target's host can name its time zone where the program runs, by an
+	 * environment variable or a link of its files. A reactor's cannot: it owns neither,
+	 * and no glue hands it a zone, so its default zone is {@code GMT}, a JDK's where the
+	 * host names none ({@code .kb/java-frontend.md}, "The default zone of a module with
+	 * no WASI").
+	 * @return {@code false} for a reactor, a component's included
+	 */
+	default boolean hostNamesZone() {
+		return true;
+	}
+
+	/**
 	 * Whether the target runs the program on one thread ({@code --optimize=closed}): a
 	 * thread it starts runs to its end where the thread running waits or ends, so no
 	 * function is lowered to be suspended and resumed ({@code .kb/java-frontend.md}, "One

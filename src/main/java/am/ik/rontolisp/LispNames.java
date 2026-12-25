@@ -648,6 +648,15 @@ public final class LispNames {
 	public static final String UPDATE_INSTANCE_FOR_REDEFINED_CLASS = "UPDATE-INSTANCE-FOR-REDEFINED-CLASS";
 
 	/**
+	 * {@code update-instance-for-different-class}: the generic {@code change-class} calls
+	 * with a copy of the instance as it was, the changed instance and the initargs, in a
+	 * program that has it. Its system method calls {@code shared-initialize} with the
+	 * added slots; {@code change-class} does that work inline where the program has no
+	 * such generic.
+	 */
+	public static final String UPDATE_INSTANCE_FOR_DIFFERENT_CLASS = "UPDATE-INSTANCE-FOR-DIFFERENT-CLASS";
+
+	/**
 	 * The {@code compile-file} prelude function: exists and signals. There is no file
 	 * compiler -- a whole PROGRAM is compiled in one pass and a loaded file is spliced
 	 * into it -- which is the same reason {@link #COMPILE_FILE_PATHNAME_VAR} is
@@ -1956,6 +1965,27 @@ public final class LispNames {
 	public static final String ELT_CELL = "%ELT-CELL";
 
 	/**
+	 * The {@code %elt-index} internal: {@code (%elt-index seq i)} answers {@code i} when
+	 * it is an index of {@code seq}, a string or a vector -- below its length, which a
+	 * fill pointer is -- and otherwise signals {@code ELT}'s {@code (INTEGER 0 (length))}
+	 * type-error.
+	 */
+	public static final String ELT_INDEX = "%ELT-INDEX";
+
+	/**
+	 * The shared read of {@code elt}, {@code (%elt-runtime seq i)}, injected on the
+	 * compile paths; its body is the one {@link #ELT_READ} form.
+	 */
+	public static final String ELT_RUNTIME = "%ELT-RUNTIME";
+
+	/**
+	 * The read {@link #ELT_RUNTIME}'s body is, {@code (%elt-read seq i)}: the dispatch
+	 * {@code elt} expands to, with the array gate of the backend that compiles it.
+	 * Compile path only.
+	 */
+	public static final String ELT_READ = "%ELT-READ";
+
+	/**
 	 * The {@code rassoc} built-in function (return the first pair whose cdr is
 	 * {@code eql} to the given value, or nil).
 	 */
@@ -2257,6 +2287,33 @@ public final class LispNames {
 	 * is only the signal.
 	 */
 	public static final String OPERAND_TYPE_ERROR_INTERNAL = "%OPERAND-TYPE-ERROR";
+
+	/**
+	 * The one-symbol name of the type of a pathname designator, as a
+	 * {@link #OPERAND_TYPE_ERROR_INTERNAL} form names it
+	 * ({@code LispMacroExpander.namedOperandType}).
+	 */
+	public static final String PATHNAME_DESIGNATOR_TYPE = "%PATHNAME-DESIGNATOR";
+
+	/**
+	 * The one-symbol name of the type of what {@link #FILE_LENGTH} takes, as
+	 * {@link #PATHNAME_DESIGNATOR_TYPE} is of a pathname designator.
+	 */
+	public static final String FILE_LENGTH_STREAM_TYPE = "%FILE-LENGTH-STREAM";
+
+	/**
+	 * The {@code %check-file-stream} internal helper: {@code (%check-file-stream s)}
+	 * answers {@code s} when {@link #FILE_LENGTH} takes it and otherwise signals its
+	 * {@code type-error}. The check of that one operator, in place of
+	 * {@link #CHECK_STREAM_INTERNAL} ({@code compiler.StreamOperandChecks}).
+	 */
+	public static final String CHECK_FILE_STREAM_INTERNAL = "%CHECK-FILE-STREAM";
+
+	/**
+	 * The {@code %pathname-case} internal helper: a pathname component as the
+	 * {@code :case} argument of its reader or of {@code make-pathname} asks for it.
+	 */
+	public static final String PATHNAME_CASE_INTERNAL = "%PATHNAME-CASE";
 
 	/**
 	 * The {@code %check-sequence} internal: {@code (%check-sequence x 'op)} answers
@@ -5625,6 +5682,30 @@ public final class LispNames {
 	public static final String CHANGE_CLASS_RUNTIME = "%CHANGE-CLASS-RUNTIME";
 
 	/**
+	 * {@code (%change-class-source-tag instance)}: the layout tag of what
+	 * {@code change-class} changes, an error for an object that is no instance of a
+	 * {@code defclass}'s class (a number, a structure, a condition). Generated on the
+	 * compile paths of a program with a {@code change-class}, a built-in of the
+	 * interpreter.
+	 */
+	public static final String CHANGE_CLASS_SOURCE_TAG = "%CHANGE-CLASS-SOURCE-TAG";
+
+	/**
+	 * {@code (%change-class-added-slots previous current)}: the names of the local slots
+	 * of {@code current} that {@code previous} has no slot of the name of (CLHS 7.2.2),
+	 * for the system method of {@link #UPDATE_INSTANCE_FOR_DIFFERENT_CLASS}. Generated on
+	 * the compile paths beside {@link #CHANGE_CLASS_SLOTS_TABLE}, registry-backed on the
+	 * interpreter.
+	 */
+	public static final String CHANGE_CLASS_ADDED_SLOTS = "%CHANGE-CLASS-ADDED-SLOTS";
+
+	/**
+	 * The quoted table {@link #CHANGE_CLASS_ADDED_SLOTS} reads: a row per class, its
+	 * instance tag, the list of its local slots' names, then its shared slots' names.
+	 */
+	public static final String CHANGE_CLASS_SLOTS_TABLE = "%CHANGE-CLASS-SLOTS-TABLE";
+
+	/**
 	 * The function value of {@code make-condition}:
 	 * {@code (%make-condition-runtime type initarg-plist)} constructs the condition a
 	 * type known only at run time names, one arm per registered condition class, each the
@@ -6013,15 +6094,6 @@ public final class LispNames {
 	 * namestring has no host to parse against).
 	 */
 	public static final String PARSE_NAMESTRING = "PARSE-NAMESTRING";
-
-	/**
-	 * The {@code %path-ns} internal helper: a pathname value's namestring, anything else
-	 * unchanged. The LENIENT unwrap the prelude path functions coerce their arguments
-	 * through before doing string work -- unlike {@link #NAMESTRING_CL} it never signals,
-	 * so the existing "a non-string coerces to the empty namestring" tolerance of the
-	 * directory family is preserved.
-	 */
-	public static final String PATH_NS = "%PATH-NS";
 
 	/**
 	 * The {@code %list-directory} internal primitive: the one directory-LISTING call each
@@ -7085,13 +7157,27 @@ public final class LispNames {
 	/**
 	 * The {@code %runtime-package-op} helper of the compiled backends:
 	 * {@code (%runtime-package-op operator symbols [package])} runs one of the
-	 * member-table mutations ({@code export} / {@code unexport} / {@code import} /
-	 * {@code shadowing-import} / {@code shadow} / {@code unintern} / {@code use-package}
-	 * / {@code unuse-package}) against a {@code %runtime-packages%} entry, answering
-	 * {@code t} unchanged for a read/compile-time package (whose registry is frozen) and
-	 * signalling a {@code package-error} for a designator naming nothing.
+	 * member-table mutations ({@code import} / {@code shadowing-import} / {@code shadow}
+	 * / {@code use-package} / {@code unuse-package}) against a {@code %runtime-packages%}
+	 * entry, answering {@code t} unchanged for a read/compile-time package (whose
+	 * registry is frozen) and signalling a {@code package-error} for a designator naming
+	 * nothing.
 	 */
 	public static final String RUNTIME_PACKAGE_OP_INTERNAL = "%RUNTIME-PACKAGE-OP";
+
+	/**
+	 * {@link #RUNTIME_PACKAGE_OP_INTERNAL} for {@code export} and {@code unexport}, which
+	 * check of a read/compile-time package too that their symbols are accessible in it.
+	 */
+	public static final String RUNTIME_EXPORT_OP_INTERNAL = "%RUNTIME-EXPORT-OP";
+
+	/**
+	 * The {@code %runtime-export} helper of the compiled backends:
+	 * {@code (%runtime-export operator entry symbol)} exports or unexports one symbol of
+	 * the package of a {@code %runtime-packages%} entry, after the checks of the
+	 * operator.
+	 */
+	public static final String RUNTIME_EXPORT_INTERNAL = "%RUNTIME-EXPORT";
 
 	/**
 	 * The {@code %require-packages} helper of the compiled backends:
@@ -7102,6 +7188,15 @@ public final class LispNames {
 	 * {@code use-package} / {@code unuse-package} do where the registry is frozen.
 	 */
 	public static final String REQUIRE_PACKAGES_INTERNAL = "%REQUIRE-PACKAGES";
+
+	/**
+	 * The {@code %use-package} helper of the compiled backends:
+	 * {@code (%use-package packages package)} makes the checks of a {@code use-package}
+	 * and answers {@code t}: every package exists ({@link #REQUIRE_PACKAGES_INTERNAL}),
+	 * and the one that is to use the others is not {@code KEYWORD}, a
+	 * {@code package-error}.
+	 */
+	public static final String USE_PACKAGE_INTERNAL = "%USE-PACKAGE";
 
 	/**
 	 * Internal marker {@code (%own-symbol "NAME")} the compile path's macro expander
@@ -11787,6 +11882,19 @@ public final class LispNames {
 	 * so they neither drag the metaobject runtime into every program nor change output.
 	 */
 	public static final String CLASS_DESIGNATOR_INTERNAL = "%CLASS-DESIGNATOR";
+
+	/**
+	 * {@code (%class-designator-runtime x)}: the {@link #CLASS_DESIGNATOR_INTERNAL} the
+	 * sites of a wasm program call, once per program
+	 * ({@code LispMacroExpander.classDesignatorRuntimeWrapper}).
+	 */
+	public static final String CLASS_DESIGNATOR_RUNTIME = "%CLASS-DESIGNATOR-RUNTIME";
+
+	/**
+	 * {@code (%class-of-runtime x)}: the {@link #CLASS_OF} the sites of a wasm program
+	 * call, once per program ({@code LispMacroExpander.classOfRuntimeWrapper}).
+	 */
+	public static final String CLASS_OF_RUNTIME = "%CLASS-OF-RUNTIME";
 
 	/**
 	 * The internal {@code %class-slot-defs} introspection helper: takes a class

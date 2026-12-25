@@ -4,15 +4,24 @@ import java.io.OutputStream;
 import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiFunction;
 
+import am.ik.rontolisp.LispBigInteger;
+import am.ik.rontolisp.LispChar;
 import am.ik.rontolisp.LispCons;
+import am.ik.rontolisp.LispDouble;
 import am.ik.rontolisp.LispFunction;
+import am.ik.rontolisp.LispHashTable;
+import am.ik.rontolisp.LispInteger;
+import am.ik.rontolisp.LispJavaObject;
 import am.ik.rontolisp.LispNil;
+import am.ik.rontolisp.LispRatio;
 import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
+import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.clojure.ClojureLowering;
 import am.ik.rontolisp.clojure.ClojureMacroEvaluator;
@@ -127,6 +136,9 @@ public final class ClojureMacroTime {
 	 */
 	private static final LispSymbol FIND_NS = new LispSymbol("RONTOLISP::%CLOJURE-FIND-NS");
 
+	/** The run-time library's merge of mappings into a fresh one, later ones winning. */
+	private static final LispSymbol NS_MAP_MERGE = new LispSymbol("RONTOLISP::%CLOJURE-NS-MAP-MERGE");
+
 	/** The run-time library's {@code all-ns}, like {@link #FIND_NS}. */
 	private static final LispSymbol ALL_NS = new LispSymbol("RONTOLISP::%CLOJURE-ALL-NS");
 
@@ -142,8 +154,33 @@ public final class ClojureMacroTime {
 	/** The list of values. */
 	private static final LispSymbol LIST = new LispSymbol("LIST");
 
+	/** The hierarchy runtime's search for a method past an exact miss. */
+	private static final LispSymbol DISPATCH_FIND = new LispSymbol(ClojureLowering.DISPATCH_FIND);
+
+	/** How many dispatch values one method table's answers are kept for. */
+	private static final int FOUND_LIMIT = 1024;
+
 	/** One namespace mapping this image built, and the state it was built under. */
 	private record Mapping(String state, LispVal value) {
+	}
+
+	/**
+	 * What one method table's search answered, a cell per dispatch value, and what the
+	 * search read to answer: the table and the preferences as written so far
+	 * ({@link LispHashTable#writes}), the hierarchy, the default and the {@code Object}
+	 * method by identity, and the definitions the image held.
+	 */
+	private record Found(int methodWrites, LispVal prefers, int preferWrites, LispVal hierarchy, LispVal fallback,
+			LispVal object, int definitions, LispHashTable answers) {
+
+		boolean under(LispHashTable methods, LispVal prefers, LispVal hierarchy, LispVal fallback, LispVal object,
+				int definitions) {
+			return this.methodWrites == methods.writes() && this.prefers == prefers
+					&& (!(prefers instanceof LispHashTable table) || this.preferWrites == table.writes())
+					&& this.hierarchy == hierarchy && this.fallback == fallback && this.object == object
+					&& this.definitions == definitions;
+		}
+
 	}
 
 	private static final class LazyEvaluator implements ClojureMacroEvaluator {
@@ -157,10 +194,25 @@ public final class ClojureMacroTime {
 		/** The newest mapping built per verb and namespace. */
 		private final Map<String, Mapping> mappings = new HashMap<>();
 
+		/** The parts of mappings that namespaces hold alike, by what each is made of. */
+		private final Map<String, LispVal> mappingParts = new HashMap<>();
+
+		/** What each method table's search answered, by the table. */
+		private final Map<LispHashTable, Found> found = new IdentityHashMap<>();
+
+		/**
+		 * How many times definitions joined the image: the program's, handed over, and
+		 * what a body's {@code eval} lowered. A class a search walks is one of them.
+		 */
+		private int definitions;
+
 		private ClojureMacroEvaluator.@Nullable Lowering lowering;
 
 		/** How many evaluations are under way, one inside another. */
 		private int evaluations;
+
+		/** The thread whose evaluation is under way, or null between two. */
+		private volatile @Nullable Thread evaluatingThread;
 
 		LazyEvaluator(ClassLoader javaClasses) {
 			this.javaClasses = javaClasses;
@@ -174,11 +226,15 @@ public final class ClojureMacroTime {
 		@Override
 		public synchronized LispVal evaluate(LispVal form) {
 			this.evaluations++;
+			this.evaluatingThread = Thread.currentThread();
 			try {
 				return evaluated(form);
 			}
 			finally {
 				this.evaluations--;
+				if (this.evaluations == 0) {
+					this.evaluatingThread = null;
+				}
 			}
 		}
 
@@ -197,6 +253,7 @@ public final class ClojureMacroTime {
 				for (LispVal runtime : ClojureLowering.macroTimeRuntimeForms()) {
 					macroEval.eval(runtime);
 				}
+				macroEval.eval(rememberingFinds(macroEval.eval(list(new LispSymbol("FUNCTION"), DISPATCH_FIND))));
 				macroEval.eval(callingBack(EVAL, ClojureMacroEvaluator.Lowering::evalForm, true));
 				macroEval.eval(callingBack(RESOLVE, ClojureMacroEvaluator.Lowering::resolveForm, false));
 				macroEval.eval(callingBack(FIND_VAR_RESOLVE, ClojureMacroEvaluator.Lowering::resolveForm, false));
@@ -210,6 +267,9 @@ public final class ClojureMacroTime {
 				macroEval
 					.eval(knowingNamespaces(ALL_NS, macroEval.eval(list(new LispSymbol("FUNCTION"), ALL_NS)), false));
 				this.evaluator = macroEval;
+			}
+			if (!this.pending.isEmpty()) {
+				this.definitions++;
 			}
 			for (Pending definition : this.pending) {
 				switch (definition) {
@@ -251,12 +311,90 @@ public final class ClojureMacroTime {
 				catch (LispReadException ex) {
 					throw new LispEvalException(ex.getMessage() == null ? ex.toString() : ex.getMessage());
 				}
+				if (realized) {
+					// eval's form may define anything
+					this.definitions++;
+				}
 				return evaluate(lowered);
 			});
 			LispSymbol arg = new LispSymbol("FORM");
 			LispVal passed = realized ? list(FORM_OF, arg) : arg;
 			return list(new LispSymbol("DEFUN"), name, list(arg),
 					list(new LispSymbol("FUNCALL"), list(new LispSymbol("QUOTE"), body), passed));
+		}
+
+		/**
+		 * The definition replacing the hierarchy runtime's search for a method past an
+		 * exact miss by one that keeps its answer per method table and dispatch value:
+		 * the search asks {@code isa?} of every row, and each asks the class rows and the
+		 * host where the value names a class, so an analyzer dispatching on the class of
+		 * each form or on a keyword no row holds spent most of its expansion there
+		 * ({@code .kb/clojure-frontend.md}, "Dispatch"). An answer is kept only under
+		 * what the search read ({@link Found}) and only for a value {@code equal} tells
+		 * by its content ({@link #kept}); an ambiguous search signals and keeps nothing.
+		 * A program's own search is the runtime's, unchanged.
+		 */
+		private LispVal rememberingFinds(LispVal original) {
+			LispFunction known = new LispFunction(DISPATCH_FIND.name(), args -> {
+				// a thread a body started searches for itself: the answers are this
+				// evaluation's own
+				if (Thread.currentThread() != this.evaluatingThread || !(args.get(0) instanceof LispHashTable methods)
+						|| !kept(args.get(5))) {
+					return LispNil.INSTANCE;
+				}
+				Found memo = this.found.get(methods);
+				if (memo == null
+						|| !memo.under(methods, args.get(1), args.get(2), args.get(3), args.get(4), this.definitions)
+						|| memo.answers().count() >= FOUND_LIMIT) {
+					memo = new Found(methods.writes(), args.get(1),
+							args.get(1) instanceof LispHashTable prefers ? prefers.writes() : 0, args.get(2),
+							args.get(3), args.get(4), this.definitions, new LispHashTable(LispHashTable.TEST_EQUAL));
+					this.found.put(methods, memo);
+				}
+				return memo.answers().get(args.get(5), memo.answers());
+			});
+			LispSymbol[] params = { new LispSymbol("NAME"), new LispSymbol("METHODS"), new LispSymbol("PREFERS"),
+					new LispSymbol("HIER"), new LispSymbol("DEFAULT"), new LispSymbol("OBJECT"), new LispSymbol("DV") };
+			LispSymbol cell = new LispSymbol("KNOWN");
+			LispSymbol answer = new LispSymbol("ANSWER");
+			// (known ...) answers the cell kept for dv, the table to keep one in, or nil
+			// for a value no answer is kept for
+			LispVal search = list(new LispSymbol("FUNCALL"), list(QUOTE, original), params[0], params[1], params[2],
+					params[3], params[4], params[5], params[6]);
+			LispVal keep = list(new LispSymbol("LET"), list(list(answer, search)), list(new LispSymbol("IF"), cell,
+					list(new LispSymbol("SETF"), list(new LispSymbol("GETHASH"), params[6], cell), list(LIST, answer))),
+					answer);
+			return list(new LispSymbol("DEFUN"), DISPATCH_FIND, list(params),
+					list(new LispSymbol("LET"),
+							list(list(cell,
+									list(new LispSymbol("FUNCALL"), list(QUOTE, known), params[1], params[2], params[3],
+											params[4], params[5], params[6]))),
+							list(new LispSymbol("IF"), list(new LispSymbol("CONSP"), cell),
+									list(new LispSymbol("CAR"), cell), keep)));
+		}
+
+		/**
+		 * Whether a search's answer is kept for the dispatch value: one {@code equal}
+		 * compares by content that nothing writes afterwards -- a symbol, a number, a
+		 * character, a host class, and a tagged list of strings (a keyword, the nil
+		 * marker, a class designator). A vector is a new one at each dispatch, and a
+		 * string may be written.
+		 */
+		private static boolean kept(LispVal value) {
+			if (value instanceof LispCons tagged) {
+				if (!(tagged.car() instanceof LispSymbol)) {
+					return false;
+				}
+				LispVal rest = tagged.cdr();
+				while (rest instanceof LispCons cons && cons.car() instanceof LispString) {
+					rest = cons.cdr();
+				}
+				return rest instanceof LispNil;
+			}
+			return value instanceof LispSymbol || value instanceof LispTrue || value instanceof LispChar
+					|| value instanceof LispInteger || value instanceof LispBigInteger || value instanceof LispRatio
+					|| value instanceof LispDouble
+					|| value instanceof LispJavaObject host && host.ref() instanceof Class<?>;
 		}
 
 		/**
@@ -296,7 +434,7 @@ public final class ClojureMacroTime {
 				}
 				String state;
 				String key;
-				LispVal lowered;
+				List<@Nullable String> parts;
 				try {
 					state = current.nsMappingState(args.get(1));
 					key = verb.value() + state.substring(0, state.indexOf('\0') + 1);
@@ -304,12 +442,40 @@ public final class ClojureMacroTime {
 					if (built != null && built.state().equals(state)) {
 						return built.value();
 					}
-					lowered = current.nsMappingForm(verb.value(), args.get(1));
+					parts = current.nsMappingParts(verb.value(), args.get(1));
 				}
 				catch (LispReadException ex) {
 					throw new LispEvalException(ex.getMessage() == null ? ex.toString() : ex.getMessage());
 				}
-				LispVal value = evaluate(lowered);
+				// a part other namespaces hold alike is built once: the referred core
+				// vars are several hundred var sites, the same for nearly every namespace
+				List<LispVal> built = new ArrayList<>();
+				for (int i = 0; i < parts.size(); i++) {
+					String part = parts.get(i);
+					LispVal known = part == null ? null : this.mappingParts.get(part);
+					if (known == null) {
+						LispVal lowered;
+						try {
+							lowered = current.nsMappingForm(verb.value(), args.get(1), i);
+						}
+						catch (LispReadException ex) {
+							throw new LispEvalException(ex.getMessage() == null ? ex.toString() : ex.getMessage());
+						}
+						known = evaluate(lowered);
+						if (part != null) {
+							this.mappingParts.put(part, known);
+						}
+					}
+					built.add(known);
+				}
+				LispVal value = built.get(0);
+				if (built.size() > 1) {
+					LispVal merged = LispNil.INSTANCE;
+					for (int i = built.size() - 1; i >= 0; i--) {
+						merged = new LispCons(list(QUOTE, built.get(i)), merged);
+					}
+					value = evaluate(new LispCons(NS_MAP_MERGE, merged));
+				}
 				this.mappings.put(key, new Mapping(state, value));
 				return value;
 			});

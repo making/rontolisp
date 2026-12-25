@@ -1,0 +1,22 @@
+TZ=nosuch
+TimeZone GMT 0 false | ZoneId GMT GMT Z false | toZoneId GMT | same true | ZonedDateTime 1970-01-01T00:00Z[GMT] | Clock SystemClock[GMT] | Date Thu Jan 01 00:00:00 GMT 1970 | Calendar GMT
+TZ=:nosuch
+TimeZone GMT 0 false | ZoneId GMT GMT Z false | toZoneId GMT | same true | ZonedDateTime 1970-01-01T00:00Z[GMT] | Clock SystemClock[GMT] | Date Thu Jan 01 00:00:00 GMT 1970 | Calendar GMT
+TZ=/nosuch/file
+TimeZone GMT 0 false | ZoneId GMT GMT Z false | toZoneId GMT | same true | ZonedDateTime 1970-01-01T00:00Z[GMT] | Clock SystemClock[GMT] | Date Thu Jan 01 00:00:00 GMT 1970 | Calendar GMT
+TZ=Nowhere/Here
+TimeZone GMT 0 false | ZoneId GMT GMT Z false | toZoneId GMT | same true | ZonedDateTime 1970-01-01T00:00Z[GMT] | Clock SystemClock[GMT] | Date Thu Jan 01 00:00:00 GMT 1970 | Calendar GMT
+TZ=UTC0
+TimeZone GMT 0 false | ZoneId GMT GMT Z false | toZoneId GMT | same true | ZonedDateTime 1970-01-01T00:00Z[GMT] | Clock SystemClock[GMT] | Date Thu Jan 01 00:00:00 GMT 1970 | Calendar GMT
+TZ=Z
+TimeZone GMT 0 false | ZoneId GMT GMT Z false | toZoneId GMT | same true | ZonedDateTime 1970-01-01T00:00Z[GMT] | Clock SystemClock[GMT] | Date Thu Jan 01 00:00:00 GMT 1970 | Calendar GMT
+TZ=UTC
+TimeZone UTC 0 false | ZoneId UTC UTC Z false | toZoneId UTC | same true | ZonedDateTime 1970-01-01T00:00Z[UTC] | Clock SystemClock[UTC] | Date Thu Jan 01 00:00:00 UTC 1970 | Calendar UTC
+TZ=GMT
+TimeZone GMT 0 false | ZoneId GMT GMT Z false | toZoneId GMT | same true | ZonedDateTime 1970-01-01T00:00Z[GMT] | Clock SystemClock[GMT] | Date Thu Jan 01 00:00:00 GMT 1970 | Calendar GMT
+TZ=GMT0
+TimeZone GMT0 0 false | ZoneId GMT0 GMT0 Z false | toZoneId GMT0 | same true | ZonedDateTime 1970-01-01T00:00Z[GMT0] | Clock SystemClock[GMT0] | Date Thu Jan 01 00:00:00 GMT 1970 | Calendar GMT0
+TZ=Etc/UTC
+TimeZone Etc/UTC 0 false | ZoneId Etc/UTC Etc/UTC Z false | toZoneId Etc/UTC | same true | ZonedDateTime 1970-01-01T00:00Z[Etc/UTC] | Clock SystemClock[Etc/UTC] | Date Thu Jan 01 00:00:00 UTC 1970 | Calendar Etc/UTC
+no TZ, an empty /etc
+TimeZone GMT 0 false | ZoneId GMT GMT Z false | toZoneId GMT | same true | ZonedDateTime 1970-01-01T00:00Z[GMT] | Clock SystemClock[GMT] | Date Thu Jan 01 00:00:00 GMT 1970 | Calendar GMT

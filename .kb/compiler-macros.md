@@ -30,12 +30,21 @@ no-op.
   standard operator (never registered).
 - **Expansion-time output is suppressed everywhere**: compile path writes to a null stream,
   `LispEvaluator` mutes `MutablePrintStream` around the expansion.
-- **`notinline` in a `locally`** (CLHS 3.2.2.1.3): `LispEvaluator.markNotinlineCalls` records the
-  body's calls of a declared name that has a compiler macro, by identity, and
-  `computeCompilerMacroExpansion` declines them; the interpreter's `locally` arm and
-  `UserMacroExpander.expandAllLocated` call it. spinneret's `html` expands to
+- **`notinline` heading any body** (CLHS 3.2.2.1.3) stops the calls in it, on all four backends:
+  `computeCompilerMacroExpansion` declines them. spinneret's `html` expands to
   `(locally (declare (notinline html)) (html ...))`, which re-expanded forever until 2026-11-07.
-  Not covered: a `declare` in any other body, a global `declaim`, a local function of the name.
+  - A walk that expands before the code runs (`UserMacroExpander.expandAllLocated`) marks the calls
+    behind the declaration by identity (`LispEvaluator.markNotinlineCalls`); what a marked macro call
+    expands to is marked like it.
+  - The interpreter asks the scope: a body's `Environment` holds the function under
+    `SpecialDeclarations.notinlineMark`, beside the names declared special. Identity does not do
+    there: `rewriteLocalCalls` and the `symbol-macrolet` substitution rebuild the call.
+  - So an expansion that moves a body keeps the declaration (`SpecialDeclarations.hoisted`).
+  - Not covered: a `locally` at top level, a global `declaim`, a local function of the name.
+- **A function `compile` made runs no compiler macro** (CLHS 3.2.2.2; ANSI `define-compiler-macro.1`,
+  `.2`, `.7`): the interpreter's `compile` runs the walk over the lambda and marks the calls left
+  (`LispEvaluator.expandedDefinition`). A lambda whose expansion signals stays as written, and its
+  call signals.
 - `compiler-macro-function`: the interpreter answers the real expander off `compilerMacros`;
   the compile path answers `macro-function`'s `%macro-expander-stub` for a registered name
   (`UserMacroExpander.emitCompilerMacroFunctionTable` appends the defun when the program names

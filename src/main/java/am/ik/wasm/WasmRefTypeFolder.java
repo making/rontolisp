@@ -106,7 +106,8 @@ public final class WasmRefTypeFolder {
 	/**
 	 * A function of one reference and one i32 answer that is a type test in a body of its
 	 * own: it has no effect and does not trap, and what it answers depends on its
-	 * argument's heap type first. The caller vouches for both.
+	 * argument's heap type first. It may take i32 parameters behind the reference. The
+	 * caller vouches for both.
 	 *
 	 * @param byType per type index, the values it can answer for a reference to that
 	 * type; an empty array where any
@@ -512,7 +513,10 @@ public final class WasmRefTypeFolder {
 		 * singleton -- immutable, and initialized by an allocation, so the object exists
 		 * once and nothing but that global's initializer made it; else null. The member
 		 * is a pseudo-member of its own, after null / i31 / other, so an identity test
-		 * ({@code ref.eq}) against the global is a set question like a type test.
+		 * ({@code ref.eq}) against the global is a set question like a type test. Only a
+		 * global a body asks that of has one ({@link #compared}): every member is one
+		 * more the sets of the whole module can grow by, and each time one grows what
+		 * reads it is walked again.
 		 */
 		final @Nullable BitSet[] singletonSets;
 
@@ -689,8 +693,10 @@ public final class WasmRefTypeFolder {
 				this.typeTestSet[t] = (BitSet) this.typeClassSet[t].clone();
 			}
 			int nextBit = this.firstSingletonBit;
+			BitSet compared = compared(codeEntries, this.globalTypes.length);
 			for (int g = 0; g < this.globalTypes.length; g++) {
-				int type = mutable.get(g) || !this.globalTypes[g].isRef() ? -1 : allocatedType(inits.get(g));
+				int type = mutable.get(g) || !this.globalTypes[g].isRef() || !compared.get(g) ? -1
+						: allocatedType(inits.get(g));
 				if (type < 0) {
 					continue;
 				}
@@ -768,6 +774,38 @@ public final class WasmRefTypeFolder {
 			BitSet s = new BitSet();
 			s.set(index);
 			return s;
+		}
+
+		// The globals read as an operand of a ref.eq, off the bytes of the bodies: the
+		// global.get in front of it, or the one in front of another variable's read. One
+		// too many costs a member, one too few leaves a comparison as it is.
+		private static BitSet compared(List<byte[]> codeEntries, int count) {
+			BitSet globals = new BitSet(count);
+			for (byte[] entry : codeEntries) {
+				for (int i = 0; i < entry.length; i++) {
+					if ((entry[i] & 0xff) != Instruction.REF_EQ) {
+						continue;
+					}
+					int end = i;
+					for (int operand = 0; operand < 2; operand++) {
+						int index = end - 1;
+						while (index > 0 && entry[index - 1] < 0) {
+							index--;
+						}
+						int opcode = index - 1;
+						if (opcode < 0 || entry[end - 1] < 0 || entry[opcode] != Instruction.GET_GLOBAL
+								&& entry[opcode] != Instruction.GET_LOCAL && entry[opcode] != Instruction.TEE_LOCAL) {
+							break;
+						}
+						int variable = WasmSections.readU(entry, new int[] { index });
+						if (entry[opcode] == Instruction.GET_GLOBAL && variable >= 0 && variable < count) {
+							globals.set(variable);
+						}
+						end = opcode;
+					}
+				}
+			}
+			return globals;
 		}
 
 		// The type a constant expression's result is allocated as, when the allocation is
@@ -1942,13 +1980,15 @@ public final class WasmRefTypeFolder {
 					if (answersItsLast(callee)) {
 						return i + 1;
 					}
+					FuncType ft = this.m.funcTypes[callee];
+					int arity = ft.params().size();
 					int @Nullable [][] answers = this.m.classifiers.get(callee);
 					@Nullable Answer answer = null;
 					if (answers != null) {
-						Val v = peekN(1).get(0);
+						Val v = peekN(arity).get(0);
 						if (v.refSet().isEmpty()) {
 							// As a test of a value no source produces (stepTest).
-							pop();
+							popN(arity);
 							if (this.out != null) {
 								this.out.write(0x00);
 							}
@@ -1957,19 +1997,23 @@ public final class WasmRefTypeFolder {
 						answer = new Answer(v.local(), v.getPos(), v.refSet(), answers);
 						@Nullable Const only = answer.only();
 						if (only != null) {
-							foldTo(pop(), i, only.value());
+							popN(arity);
+							for (int k = 1; k < arity && this.out != null && !pureRange(v.spanStart(), i); k++) {
+								this.out.write(0x1A); // drop
+							}
+							foldTo(v, i, only.value());
 							return i + 1;
 						}
 						if (pureRange(v.spanStart(), i) && decidedBehind(answer, i)) {
 							// The compare behind it folds the whole test away: no call to
 							// count.
-							push(Val.i32(answer, pop().spanStart()));
+							popN(arity);
+							push(Val.i32(answer, v.spanStart()));
 							emit(in);
 							return i + 1;
 						}
 					}
-					FuncType ft = this.m.funcTypes[callee];
-					List<Val> args = popN(ft.params().size());
+					List<Val> args = popN(arity);
 					if (callee >= this.m.numImports) {
 						if (!this.m.live[callee]) {
 							this.m.live[callee] = true;

@@ -29,8 +29,9 @@ runtime text templates) they may stay.
 - Sizes against the nil block (2026-12-25, raw): at `--optimize=size` hello-clack -62,
   hello-ningle -152, spring-di -14, and of 128 ci-spec programs 27 smaller and none larger;
   at the default level +4 B where a dispatch on the sequence's kind stands around the scan
-  (hello-clack +92 of 1,128,230): its cursor takes the list's own local then, which leaves
-  `WasmFrameParams` no store to hand the arms.
+  (hello-clack +92 of 1,128,230): its cursor takes the list's own local then, which left
+  `WasmFrameParams` no store to hand the arms; it hands them what each loads first now
+  ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "A value a frame takes").
 - Pinned by ci-spec `named-block-return-from`: `nbrf-leaves` puts a `(return)` for each
   argument of 29 calls in turn. An operator whose expansion loops is one call more there.
 
@@ -80,6 +81,19 @@ async `handler-case` on the component) and
   `(block <function-name> ...)`, `expandDefmethod` wraps method bodies, **lambdas get NO
   block** as in CL. A sole block form (`LispEvaluator.soleBlockForm`) installs on the CALL's own
   scope. `(loop named foo ...)` wraps in `(block foo ...)` with `%block` still inside.
+
+## A function's own block holds its body, not its default forms
+CLHS `defun`, `flet`, all four backends. The block also hides an outer block of the name from the
+body, a lambda in it included.
+- `LambdaLists` moves the defaults into the body. `evalDefun` and `expandFletLabels` put the block
+  behind them where the lambda list, its macros expanded, spells a `return-from` of the name
+  (`LispMacroExpander.defaultsReturnFrom`), else keep it outermost, where the interpreter installs a
+  one-form body's block on the call's scope.
+- `CrossLambdaExitLowering.addFunctionBody` pushes the block's scope around the body alone, for a
+  `defun` and a local function; the lambda list is walked at the body's depth. Without a local
+  function's scope, `(block f (flet ((f (l) (mapc (lambda (x) (return-from f x)) l))) ...))` left the
+  outer block on the JVM and wasm (2026-12-25).
+- Pin: ci-spec `named-block-return-from` (`nbrf-f`, `nbrf-d`).
 
 ## Named `block`/`return-from` on the COMPILE PATH (JVM + wasm-GC, LEXICAL)
 - **`%fn-block`** (`LispNames.FN_BLOCK_INTERNAL`): `LambdaLists.wrapReturnFrom` wraps a

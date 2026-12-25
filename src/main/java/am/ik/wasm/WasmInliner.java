@@ -173,7 +173,21 @@ public final class WasmInliner {
 	 * when nothing paid
 	 */
 	public static byte[] inline(byte[] module, int[] pinnedFuncIndices) {
-		return inline(module, pinnedFuncIndices, null, null);
+		return inline(module, pinnedFuncIndices, f -> false);
+	}
+
+	/**
+	 * Inlines as {@link #inline(byte[], int[])} does, and some functions whatever their
+	 * size.
+	 * @param module a core WASM module (the 8-byte header followed by sections)
+	 * @param pinnedFuncIndices function indices that must keep their own body
+	 * @param shared functions that are what each of their call sites would hold itself,
+	 * made one because there are several: the last site left takes it back
+	 * @return the module with those bodies moved to their call sites; the input itself
+	 * when nothing paid
+	 */
+	public static byte[] inline(byte[] module, int[] pinnedFuncIndices, IntPredicate shared) {
+		return inline(module, pinnedFuncIndices, shared, null, null);
 	}
 
 	/**
@@ -201,8 +215,9 @@ public final class WasmInliner {
 		}
 		boolean[] reachable = WasmTreeShaker.reachableBodies(sections,
 				WasmSections.parseCodeEntries(codeSec.payload()));
-		return inline(WasmBodyFolder.redirectCalls(module, reachable, pinned::get), pinnedFuncIndices, (called,
-				moved) -> WasmConstantParams.members(called, pinned::get, dispatchers, moved, 2 * MAX_MOVED_BODY),
+		return inline(WasmBodyFolder.redirectCalls(module, reachable, pinned::get), pinnedFuncIndices, f -> false,
+				(called, moved) -> WasmConstantParams.members(called, pinned::get, dispatchers, moved,
+						2 * MAX_MOVED_BODY),
 				null);
 	}
 
@@ -217,15 +232,27 @@ public final class WasmInliner {
 	 * {@link WasmKeyedCallees} reads
 	 * @param whole functions that take no body: hot ones, which an engine optimizes with
 	 * whatever they hold
+	 * @param tests functions whose body those take too: a test of a few instructions
+	 * @param shared functions moved whatever their caller's size, as
+	 * {@link #inline(byte[], int[], IntPredicate)} has them
 	 * @return the module with those bodies moved to their call sites; the input itself
 	 * when nothing paid
 	 */
-	public static byte[] inlineLast(byte[] module, int[] dispatchers, IntPredicate whole) {
+	public static byte[] inlineLast(byte[] module, int[] dispatchers, IntPredicate whole, IntPredicate tests,
+			IntPredicate shared) {
 		BitSet dispatching = new BitSet();
 		for (int f : dispatchers) {
 			dispatching.set(f);
 		}
-		return inline(module, dispatchers, null, f -> dispatching.get(f) || whole.test(f));
+		return inline(module, dispatchers, shared, null,
+				(caller, callee) -> dispatching.get(caller) || whole.test(caller) && !tests.test(callee));
+	}
+
+	/** Whether a function takes no body of another. */
+	private interface Refusal {
+
+		boolean of(int caller, int callee);
+
 	}
 
 	/** The functions to leave although they would be moved. */
@@ -235,10 +262,10 @@ public final class WasmInliner {
 
 	}
 
-	// `last`: the functions that take no body in the last move, null for the one in front
-	// of the shake.
-	private static byte[] inline(byte[] module, int[] pinnedFuncIndices, @Nullable Left left,
-			@Nullable IntPredicate last) {
+	// `last`: whether a function takes no body of another in the last move, null for the
+	// one in front of the shake.
+	private static byte[] inline(byte[] module, int[] pinnedFuncIndices, IntPredicate shared, @Nullable Left left,
+			@Nullable Refusal last) {
 		List<Section> sections = WasmSections.parseSections(module);
 		@Nullable Section typeSec = null;
 		@Nullable Section functionSec = null;
@@ -376,8 +403,9 @@ public final class WasmInliner {
 			int caller = callerOf[callee];
 			byte[] callerEntry = entries.get(caller - numImports);
 			byte[] calleeEntry = entries.get(callee - numImports);
-			if (last == null ? (only ? own[callee - numImports] : calleeEntry.length) > MAX_MOVED_BODY
-					: callerEntry.length + calleeEntry.length > MAX_CALLER || last.test(caller)) {
+			boolean big = last == null ? (only ? own[callee - numImports] : calleeEntry.length) > MAX_MOVED_BODY
+					: callerEntry.length + calleeEntry.length > MAX_CALLER;
+			if (big && !shared.test(callee) || last != null && last.of(caller, callee)) {
 				// never moved, whatever the move would save: no merge, which decodes both
 				// bodies, is made for it
 				continue;
@@ -385,7 +413,7 @@ public final class WasmInliner {
 			byte @Nullable [] merged;
 			try {
 				merged = merge(callerEntry, rewritten[caller], calleeEntry, functionTypes[caller],
-						functionTypes[callee], types, functionTypes, callee);
+						functionTypes[callee], types, functionTypes, callee, last != null);
 			}
 			catch (RuntimeException ex) {
 				// An opcode outside the model's subset, in either body: leave the pair
@@ -494,7 +522,7 @@ public final class WasmInliner {
 	// read off its instruction boundaries (Caller.scanned): its body is the decoded
 	// original's instructions with decoded callees' in place of their calls.
 	private static byte @Nullable [] merge(byte[] callerEntry, boolean rewritten, byte[] calleeEntry, int callerTypeIdx,
-			int calleeTypeIdx, TypeSection types, int[] functionTypes, int callee) {
+			int calleeTypeIdx, TypeSection types, int[] functionTypes, int callee, boolean last) {
 		Caller callerCode = rewritten ? Caller.scanned(callerEntry, types) : Caller.decoded(callerEntry, types);
 		int at = -1;
 		// What is open at the call site.
@@ -564,16 +592,23 @@ public final class WasmInliner {
 		// every read instead of a local -- when that instruction is one this pass can
 		// re-materialize, and when doing so is not more bytes than the local would be.
 		byte[][] substitute = new byte[params][];
-		boolean argsArePushers = at >= params;
-		for (int i = 0; argsArePushers && i < params; i++) {
-			argsArePushers = isPusher(callerCode.op(at - params + i));
+		// The parameters from here on are pushed one instruction each, right in front of
+		// the call. The move in front of the shake wants that of all of them: with some
+		// of
+		// them more bodies move than the passes behind it get back.
+		int pushed = params;
+		while (pushed > 0 && at - params + pushed > 0 && isPusher(callerCode.op(at - params + pushed - 1))) {
+			pushed--;
+		}
+		if (pushed > 0 && !last) {
+			pushed = params;
 		}
 		// The stack hand-over: the arguments are already in order under the call, so the
 		// leading reads are simply dropped and no parameter needs anything at all.
 		int skip = shape.stackHandOver() ? params : 0;
-		if (!shape.stackHandOver() && argsArePushers) {
+		if (!shape.stackHandOver()) {
 			int width = lebLen(base + params + calleeBody.locals().size());
-			for (int i = 0; i < params; i++) {
+			for (int i = pushed; i < params; i++) {
 				if (shape.writes()[i] > 0) {
 					continue;
 				}
@@ -604,13 +639,13 @@ public final class WasmInliner {
 				callerEntry.length + 2 * calleeEntry.length + 16);
 		writeLocals(out, callerCode.locals, added);
 		int instrStart = callerCode.start(0);
-		boolean rewritesArgs = !shape.stackHandOver() && argsArePushers && params > 0;
-		int cut = rewritesArgs ? callerCode.start(at - params) : callerCode.start(at);
+		boolean rewritesArgs = !shape.stackHandOver() && pushed < params;
+		int cut = callerCode.start(rewritesArgs ? at - params + pushed : at);
 		out.write(callerEntry, instrStart, cut - instrStart);
 		if (rewritesArgs) {
 			// The pushes whose parameter kept a local stay, in their original order; the
 			// substituted ones go.
-			for (int i = 0; i < params; i++) {
+			for (int i = pushed; i < params; i++) {
 				if (substitute[i] == null) {
 					int arg = at - params + i;
 					out.write(callerEntry, callerCode.start(arg), callerCode.end(arg) - callerCode.start(arg));

@@ -6342,10 +6342,19 @@ probes ([java-frontend-provenance.md](java-frontend-provenance.md)).
   JDK's (+632 default, +264 `size` in every `List.of(..).get` program), `Map.of`'s keys and
   values as `AbstractMap`'s views (500 B), the cause of an `AbstractList` iterator past its end
   (a `catch`: +7.1 KB default, +3.5 `size` in a program walking such a list).
+- **A null in a function's or a value's place** is refused by `merge`, `computeIfAbsent` and
+  `computeIfPresent` whether or not the member would read it, as each map's own (`merge/MapNulls.java`,
+  `Ht.java` of the k95 artefacts: 23 of 68 lines differed, the two left a JDK's words of which
+  expression was null): `Map`'s defaults and `HashMap` ask both, a `Hashtable` hands `merge` a null
+  value on and refuses one given to `putIfAbsent`, `replace` and `remove(key, value)`, the maps of no
+  mapping and of one refuse the change first. A program handing them functions written in place is
+  the bytes it was (the Spring Workers too); one whose function can be null +33 B (default), +13
+  (`size`).
 - **Left** (`deviations.md`, `.todo/k95`): `Map.of`'s views refuse a change that changes
   nothing; a map's views are new at each call.
 - Pins: `a-deque-an-optional-the-utilities-and-the-older-classes` (`immutables()`,
-  `priorities()`), `JavaLoweringTest#typeParametersLambdasAndBoxes` (the bridged arms).
+  `priorities()`), `a-hash-map-finds-a-key-by-equals-and-keeps-the-order-a-program-sees` (the
+  nulls), `JavaLoweringTest#typeParametersLambdasAndBoxes` (the bridged arms).
 
 ## A raw argument, `Stream.toList()`, the digits and the members met (2026-11-21, k71)
 
@@ -7120,7 +7129,8 @@ probe of `.todo/artefacts/k87-java-library-java-text-beyond-messageformat/dates/
   four instants but the three-letter ids' root `zzzz` (`ZoneWords.java`), so
   `java.time.format.ZoneNames`' tables would answer it through a native bridge. Not taken
   yet: every `SimpleDateFormat` made asks the default zone, so its program holds every
-  region, and all their names would come with any pattern that may name `z` -- 11,943 /
+  region where a host names that zone ("The default zone of a module with no WASI" is not
+  one), and all their names would come with any pattern that may name `z` -- 11,943 /
   3,693 B of a Preview 1 module by a `DateTimeFormatter` writing `z` beside one writing
   none, and `ServletWebRequest`'s and Jackson's RFC 1123 patterns name it in every Spring
   Worker; reading needs more, the region a JDK reads a name as. A JDK looks for
@@ -7271,8 +7281,9 @@ lines), which the four backends print, all of it.
 - **`ZoneId.systemDefault()` is the host's offset NOW** as a `ZoneOffset` (the region `TZ`
   names where the program holds it: "java.time: the regions"): `%local-time-offset` is the one
   question every backend can answer (`.kb/time-environment-builtins.md`; on wasm `TZ` and the
-  zone files, else UTC, 2.3 KB for the reader). `Instant.now()` is `%unix-nano-time`; nothing
-  else is native.
+  zone files, else UTC, 2.3 KB for the reader); a `--no-wasi` module's is `GMT` ("The default
+  zone of a module with no WASI"). `Instant.now()` is `%unix-nano-time`; nothing else is
+  native.
 - **A class object costs with its interfaces**: of the 119,841 B of wasm the YAVI schema
   example grew by, 14 KB are 15 class objects (the eight classes and the seven interfaces above
   them). A program naming none is byte-identical.
@@ -8004,7 +8015,8 @@ rule to the member answering it.
   `Calendar.getInstance()`, `new GregorianCalendar()`, the protected `Calendar()` -- notes
   every region through `host0`'s native (`JavaLowering.namesHostZone`, which counts a call in
   the library too: the library's body is lowered only where the program reaches it), since
-  the host names its zone where the program runs. Rejected: the host's offsets
+  the host names its zone where the program runs -- but in a `--no-wasi` module ("The default
+  zone of a module with no WASI"). Rejected: the host's offsets
   (`%local-time-offset`, as `Date` reads them) for the default zone -- a JDK's default is the
   region with its rules (raw before 1900, the standard/daylight split), which the host's TZif
   does not give. A `RegionZone` is made only where `TimeZone.regional()` answers that the
@@ -8060,7 +8072,7 @@ what is set lives in a nested class only such a program holds.**
   default, +512 `size` where the program names `Locale` nowhere else).
 - **The zone**: `Dates.chosen()`, read by `Dates.zone` (the texts of a `Date`, `java.sql`),
   `ZoneId.systemDefault()` and `TimeZone.getDefault()`. The program still holds every region
-  only where it asks for the host's zone.
+  only where it asks for the zone of a host that can name one.
 - **The streams**: in a program that calls `System.setOut` or `setErr` no print is the
   host's stream's (`JavaLowering.directReceiver` answers none), `IO.println` is
   `StandardOutput.say` and `System.out` the object set; `IO.readln` reads a reader made over
@@ -8121,6 +8133,38 @@ what is set lives in a nested class only such a program holds.**
 - Pins: java-spec standalone
   `a-program-sets-the-default-locale-the-zone-and-the-standard-streams`. Probes with a JDK's
   answers: `defaults/` of the k95 artefacts.
+
+## The default zone of a module with no WASI (2026-12-25, p77)
+
+**Invariant: the default zone of a `--no-wasi` module (a component's too) is `GMT`, decided where
+the module is compiled (`JavaBoundary.hostNamesZone`, the library's question `Dates.hosted()`),
+so asking for it holds no region; every other output keeps its bytes.**
+
+- **No glue hands the module a zone, by decision.** Its one local zone is UTC already
+  (`decode-universal-time`, `.kb/time-environment-builtins.md`); at `closed` its start-up runs
+  where it is compiled, so a zone handed to the instance would not be the one its static
+  initializers read; a Worker's own clock is UTC. A program that wants a zone sets it in its
+  source, `TimeZone.setDefault(TimeZone.getTimeZone("Asia/Tokyo"))`: a JDK runs that too, and it
+  holds that region alone.
+- **`GMT`, a JDK's answer where the host names no zone** (`TZ` a name it lacks, or neither `TZ`
+  nor `/etc/localtime`): `TimeZone`, `ZoneId`, a `Date`'s text and a calendar all say it
+  (`HostZone.java` in the artefacts of the item), so a module prints what a JDK prints under
+  `TZ=nosuch`. The host's offset now, zero there, said `Z` and `UTC`.
+- **`LocalDate.now()` and the seven beside it take `Clock.now0()`**: UTC's clock where the
+  default zone is `GMT` and the program sets none. They read the offset alone, and a clock in the
+  region `GMT` cost each such program 76-160 B.
+- **Sizes** (`--no-wasi --host-output`, raw / gzip -9, before -> after):
+
+| Program | `--optimize=closed` | default level |
+|---|---|---|
+| `Calendar.getInstance()` | 72,083 / 46,289 -> 35,660 / 17,000 | 111,053 / 53,488 -> 46,980 / 18,592 |
+| a `SimpleDateFormat` | 79,556 / 50,270 -> 45,566 / 22,698 | |
+| `ZoneId.systemDefault()` printed | 51,198 / 25,299 -> 33,462 / 16,106 | 60,768 / 26,135 -> 38,852 / 16,753 |
+| `new Date(0).toString()` | 32,933 / 15,849 -> 32,480 / 15,629 | 38,530 / 16,337 -> 37,287 / 15,904 |
+| `LocalDate.now()` | 28,901 / 13,732 -> 28,076 / 13,299 | 33,883 / 14,424 -> 33,606 / 14,293 |
+
+- Pins: `JavaReactorTest` (the module under node with `TZ=Asia/Tokyo`),
+  `JavaZoneRulesTest` (the regions a reactor's program holds), `StartupImageTest`.
 
 ## java.util.logging (2026-11-24, l78)
 

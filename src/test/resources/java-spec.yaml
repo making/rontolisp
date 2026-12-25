@@ -5899,7 +5899,36 @@ cases:
           RED, GREEN
       }
 
+      class HashOrderOwn extends AbstractMap<String, String> {
+          private final Map<String, String> held = new HashMap<>();
+
+          public Set<Map.Entry<String, String>> entrySet() {
+              return held.entrySet();
+          }
+
+          public String put(String key, String value) {
+              return held.put(key, value);
+          }
+      }
+
       class HashOrder {
+          static Map<String, String> held(Map<String, String> map) {
+              map.put("k", "a");
+              return map;
+          }
+
+          static String refusal(Supplier<Object> member) {
+              try {
+                  return String.valueOf(member.get());
+              }
+              catch (NullPointerException e) {
+                  return "NPE";
+              }
+              catch (UnsupportedOperationException e) {
+                  return "UOE";
+              }
+          }
+
           public static void main(String[] args) {
               Map<String, Integer> counts = new HashMap<>();
               for (String w : "it was the best of times it was the worst of times it was the age of wisdom".split(" ")) {
@@ -6019,6 +6048,13 @@ cases:
                   }
               }
               System.out.println(refused);
+              // a null in a value's or a function's place is refused whether or not the member would read it, as each map's
+              // own: a Hashtable takes a null value to merge and no other, a map nothing changes refuses first
+              BiFunction<String, String, String> join = (a, b) -> a + b;
+              List<Supplier<Map<String, String>>> kinds = List.of(() -> held(new HashMap<>()), () -> held(new LinkedHashMap<>()), () -> held(new Hashtable<>()), () -> held(new IdentityHashMap<>()), () -> held(new WeakHashMap<>()), () -> held(new TreeMap<>()), () -> held(new HashOrderOwn()), () -> Collections.synchronizedMap(held(new HashMap<>())), Collections::emptyMap, () -> Collections.singletonMap("k", "a"));
+              for (Supplier<Map<String, String>> kind : kinds) {
+                  System.out.println(String.join(" ", refusal(() -> kind.get().merge("x", null, join)), refusal(() -> kind.get().merge("k", null, join)), refusal(() -> kind.get().merge("x", "v", null)), refusal(() -> kind.get().merge("k", "v", null)), refusal(() -> kind.get().merge("x", null, null)), refusal(() -> kind.get().computeIfAbsent("k", null)), refusal(() -> kind.get().computeIfPresent("x", null)), refusal(() -> kind.get().putIfAbsent("k", null)), refusal(() -> kind.get().replace("x", null)), refusal(() -> kind.get().remove("k", null))));
+              }
           }
       }
     expected: |
@@ -6036,6 +6072,16 @@ cases:
       fixed
       3 32null4 false 16truefalse 22 1truefalse
       [a, b], Illegal load factor: 0.0, Illegal initial capacity: -1, Illegal load factor: -1.0, Illegal initial capacity: -1, Illegal load factor: NaN, Illegal initial capacity: -1, []{}, Illegal initial capacity: -1
+      NPE NPE NPE NPE NPE NPE NPE a null false
+      NPE NPE NPE NPE NPE NPE NPE a null false
+      null anull NPE NPE NPE NPE NPE NPE NPE NPE
+      NPE NPE NPE NPE NPE NPE NPE a null false
+      NPE NPE NPE NPE NPE NPE NPE a null false
+      NPE NPE NPE NPE NPE NPE NPE a null false
+      NPE NPE NPE NPE NPE NPE NPE a null false
+      NPE NPE NPE NPE NPE NPE NPE a null false
+      UOE UOE UOE UOE UOE UOE UOE UOE UOE UOE
+      UOE UOE UOE UOE UOE UOE UOE UOE UOE UOE
   # LinkedHashMap keeps a second chain through the HashMap's nodes: the order keys were
   # added, or with accessOrder the order they were last reached, removeEldestEntry asked
   # after each key added but not while a copy is made. LinkedHashSet is over one;

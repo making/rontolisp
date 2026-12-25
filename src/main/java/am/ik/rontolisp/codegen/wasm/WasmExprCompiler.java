@@ -491,6 +491,24 @@ final class WasmExprCompiler {
 		}
 	}
 
+	// class-of and %class-designator: a call of the shared helper where the program has
+	// it (.kb/clos.md, "MOP boundary"), else its body in place.
+	private static void compileClassSite(LispCons cons, String runtime, WasmLispCompiler.Ctx ctx, boolean tail) {
+		LispVal expansion;
+		if (ctx.functions.containsKey(runtime) && LispMacroExpander.isSharedClassSite(cons)) {
+			expansion = new LispCons(new LispSymbol(runtime), cons.cdr());
+		}
+		else if (LispNames.CLASS_OF_RUNTIME.equals(runtime)) {
+			expansion = LispMacroExpander.expandClassOf(cons, true, ctx.usesSynonymStreams, ctx.usesStreamValues,
+					ctx.closRegistry, ctx.functions.containsKey(LispNames.CLASS_DESIGNATOR_RUNTIME));
+		}
+		else {
+			expansion = LispMacroExpander.expandClassDesignator(cons, true, ctx.usesSynonymStreams,
+					ctx.usesStreamValues, ctx.closRegistry);
+		}
+		compileExpansion(expansion, ctx, tail);
+	}
+
 	private static void compileCons(LispCons cons, WasmLispCompiler.Ctx ctx) {
 		compileCons(cons, ctx, false);
 	}
@@ -2110,10 +2128,9 @@ final class WasmExprCompiler {
 			}
 			case LispNames.MASK_FIELD -> compileExpansion(LispMacroExpander.expandMaskField(cons), ctx, tail);
 			case LispNames.SCALE_FLOAT -> compileExpansion(LispMacroExpander.expandScaleFloat(cons), ctx, tail);
-			case LispNames.CLASS_OF -> compileExpansion(LispMacroExpander.expandClassOf(cons, true,
-					ctx.usesSynonymStreams, ctx.usesStreamValues, ctx.closRegistry), ctx, tail);
-			case LispNames.CLASS_DESIGNATOR_INTERNAL -> compileExpansion(LispMacroExpander.expandClassDesignator(cons,
-					true, ctx.usesSynonymStreams, ctx.usesStreamValues, ctx.closRegistry), ctx, tail);
+			case LispNames.CLASS_OF -> compileClassSite(cons, LispNames.CLASS_OF_RUNTIME, ctx, tail);
+			case LispNames.CLASS_DESIGNATOR_INTERNAL ->
+				compileClassSite(cons, LispNames.CLASS_DESIGNATOR_RUNTIME, ctx, tail);
 			case LispNames.CLASS_SLOT_DEFS_INTERNAL ->
 				compileExpansion(LispMacroExpander.expandClassSlotDefs(cons, ctx.closRegistry), ctx, tail);
 			case LispNames.SLOT_BOUNDP ->
@@ -2509,6 +2526,8 @@ final class WasmExprCompiler {
 			case LispNames.CONS -> WasmConsCompiler.compile(cons, ctx);
 			case LispNames.NTHCDR -> WasmNthcdrCompiler.compile(cons, ctx);
 			case LispNames.ELT_CELL -> WasmEltCellCompiler.compile(cons, ctx);
+			case LispNames.ELT_INDEX -> WasmEltCellCompiler.compileIndex(cons, ctx);
+			case LispNames.ELT_READ -> compileExpansion(LispMacroExpander.expandEltRead(cons, true), ctx, tail);
 			case LispNames.RPLACA -> WasmRplacaCompiler.compile(cons, ctx);
 			case LispNames.RPLACD -> WasmRplacdCompiler.compile(cons, ctx);
 			case LispNames.SETF -> {
@@ -3111,9 +3130,25 @@ final class WasmExprCompiler {
 			case LispNames.OPERAND_TYPE_ERROR_INTERNAL -> WasmCharCompiler.compileOperandTypeError(cons, ctx);
 			case LispNames.CHECK_SEQUENCE_INTERNAL -> WasmCharCompiler.compileCheckSequence(cons, ctx);
 			case LispNames.CHECK_STREAM_INTERNAL -> WasmCharCompiler.compileCheckStream(cons, ctx);
+			case LispNames.CHECK_FILE_STREAM_INTERNAL -> {
+				if (WasmEmitHelper.checksConsFields(ctx)) {
+					return false;
+				}
+				// Outside EH mode a check is its operand alone, as %check-stream's is.
+				compileExpr(cons.toList().get(1), ctx);
+			}
 			case LispNames.CHECK_BOUNDS_INTERNAL -> WasmSubseqCompiler.compileCheckBounds(cons, ctx);
 			case LispNames.CHECK_CHARACTER_INTERNAL -> WasmCharCompiler.compileCheckCharacter(cons, ctx);
-			case LispNames.ELT -> compileExpansion(LispMacroExpander.expandElt(cons), ctx, tail);
+			case LispNames.ELT -> {
+				if (cons.toList().size() == 3 && WasmArrayCompiler.declaresSimpleArray(cons.toList().get(1), ctx)) {
+					WasmArrayCompiler.compileAref(cons, ctx);
+				}
+				else {
+					compileExpansion(
+							LispMacroExpander.expandElt(cons, true, ctx.functions.containsKey(LispNames.ELT_RUNTIME)),
+							ctx, tail);
+				}
+			}
 			case LispNames.RASSOC -> compileExpansion(LispMacroExpander.expandRassoc(cons), ctx, tail);
 			case LispNames.PAIRLIS -> compileExpansion(LispMacroExpander.expandPairlis(cons), ctx, tail);
 			case LispNames.COPY_ALIST -> compileExpansion(LispMacroExpander.expandCopyAlist(cons), ctx, tail);

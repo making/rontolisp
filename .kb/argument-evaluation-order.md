@@ -28,6 +28,12 @@ argument of the place bound to a temp in a `let*` in front of the expansion; tem
 `freshObjVar`, `.kb/clos.md`).
 
 - A symbol, literal, `(quote ...)` or `#'...` subform stays written out.
+- **`incf`/`decf` evaluate the delta and `remf` the indicator BEFORE the place is read** (`steppedValue`, `expandRemf`:
+  `(incf x (setf x 1))` is 2, SBCL's `(setq x (+ delta x))`), so where that form may store, a variable among the
+  subforms is bound too (`PlaceTemps(form, variables)`); where it cannot (`storesNothing`) the expansion is the one
+  temporary-free form it was. The compiled eval's rows alike (`%eval-step-place`, `%eval-row-remf`). Not taken:
+  `define-modify-macro` reads the place first, and `pushnew` over `(get s 'k default)` stores nothing back when the
+  default holds the item already.
 - **An argument that is itself a place stays one** (`isSubplace`: `values`, `the`, `ldb`, `mask-field`,
   the first of `getf`; CLHS 5.1.2.2-5.1.2.4), its own subforms hoisted, in `psetf` and `(setf (values ...))`
   too: read into a temporary it took the store with it (`(psetf (getf p :a) 1)`, `(push x (getf (cdr c) :k))`

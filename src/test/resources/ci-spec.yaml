@@ -827,6 +827,17 @@ cases:
       (print (replace (make-array 5 :initial-element 0) (list 1 2 3) :start1 1))
       (print (replace (make-array 5 :element-type '(unsigned-byte 8) :initial-element 0)
                       (list 1 2 3) :start1 2))
+      ;; A string destination takes the characters of any sequence.
+      (print (list (replace (copy-seq "abcdef") '(#\x #\y #\z))
+                   (replace (copy-seq "abcdef") (vector #\x #\y #\z) :start1 2 :start2 1)
+                   (let ((rl-t (copy-seq "abcdef"))) (setf (subseq rl-t 1 3) '(#\Y #\Z)) rl-t)
+                   (funcall #'replace (make-string 3 :initial-element #\-) '(#\x))
+                   (replace (copy-seq "abc") nil)))
+      ;; A dotted list has no end for an omitted one to be.
+      (print (mapcar (lambda (rl-f)
+                       (handler-case (funcall rl-f (cons 1 2)) (type-error (c) (type-error-datum c))))
+                     (list (lambda (l) (replace (copy-seq "abc") l)) (lambda (l) (replace (vector 1 2 3) l))
+                           (lambda (l) (replace l (list 7 8))) (lambda (l) (fill l 0)))))
     expected: |
       (1 9 9 4 5)
       (1 9 9 4 5)
@@ -840,6 +851,8 @@ cases:
       (4 5 6)
       #(0 1 2 3 0)
       #(0 0 1 2 3)
+      ("xyzdef" "abyzef" "aYZdef" "x--" "abc")
+      (2 2 2 2)
   # Both sides of the replace/fill arm-narrowing gate in ONE program
   # (.kb/sequence-op-runtimes.md). sor-copy's destination is one this compile PROVES
   # is an array, so the wasm backend routes those sites past the shared runtime's
@@ -2230,6 +2243,13 @@ cases:
         (print (length (union (progn (setq ci-sdo-log (cons 3 ci-sdo-log)) (list 1 3))
                               (progn (setq ci-sdo-log (cons 4 ci-sdo-log)) (list 2 3)))))
         (print (reverse ci-sdo-log)))
+      ;; The :test of a set operation takes the first list's element first.
+      (let ((ci-sdo-in-order t))
+        (flet ((ci-sdo-test (a b) (unless (< a 10 b) (setq ci-sdo-in-order nil)) nil))
+          (print (list (length (union (list 1 2) (list 11 12) :test #'ci-sdo-test))
+                       (length (nunion (list 1 2) (list 11 12) :test #'ci-sdo-test))
+                       (length (funcall #'union (list 1 2) (list 11 12) :test #'ci-sdo-test))
+                       ci-sdo-in-order))))
       (let ((ci-sdo-nil (list nil)))
         (print (list (remove 'a '(a b a c) :key (car ci-sdo-nil))
                      (count 'a '(a b a) :test (car ci-sdo-nil))
@@ -2250,6 +2270,7 @@ cases:
       T
       3
       (1 2 3 4)
+      (4 4 4 T)
       ((B C) 2 1 B 2 2 (3 4) (2 . B) (2 . B))
   # complement answers a lambda covering every designator arity up to three, not just
   # the one-argument predicate case: ANSI's remove.order.2 / delete.order.2 /
@@ -6965,6 +6986,10 @@ cases:
       (print (logbitp 2 5))
       (print (logbitp 3 -1))
       (print (mapcar #'integer-length '(0 1 7 8)))
+      ;; An index past the integer's width reads the sign, however wide it is itself.
+      (print (mapcar (lambda (at) (list (logbitp at 5) (logbitp at -5) (logbitp at (- (expt 2 80)))))
+                     (list 64 (expt 2 32) most-positive-fixnum (expt 2 70))))
+      (print (list (logbitp 1180591620717411303424 5) (logbitp 1180591620717411303424 -5)))
     expected: |
       0
       3
@@ -6976,6 +7001,8 @@ cases:
       T
       T
       (0 1 3 4)
+      ((NIL T NIL) (NIL T T) (NIL T T) (NIL T T))
+      (NIL T)
   - name: logtest
     source: |
       (print (logtest 1 2))
@@ -8275,12 +8302,18 @@ cases:
       (print (eq (read-from-string "car") 'car))
       (print (eval (read-from-string "(reverse (list 1 2 3))")))
       (print (read-from-string ":cl"))
+      ;; An escape in a token that begins like a number is one too.
+      (print (mapcar (lambda (s) (symbol-name (read-from-string s)))
+                     '("12\\34x" "1#||#2" "1\\2" "-1|a b|" "1.5\\e3" "1/2\\3" "1\\.5" "+1\\2")))
+      (print (list (symbol-name '1\2x) (symbol-name '1|a b|2)))
     expected: |
       FOO
       "FOO"
       T
       (3 2 1)
       :CL
+      ("1234X" "1##2" "12" "-1a b" "1.5e3" "1/23" "1.5" "+12")
+      ("12X" "1a b2")
   - name: read-from-string-stop-index
     source: |
       (print (multiple-value-list (read-from-string "abc def")))
@@ -14307,6 +14340,43 @@ cases:
       (print (let ((*default-pathname-defaults* #P"/d/y.txt"))
                (mapcar (lambda (path) (merge-pathnames (enough-namestring path)))
                        (list "/d/z" "/d/z.q" "/d/e/" "/e/z"))))
+      ;; :case :common swaps a component that is all of one case. make-pathname
+      ;; reads the components it is given so, and not its defaults'.
+      (print (list (pathname-directory "/a/B/Cd/../*/foo.LISP" :case :common)
+                   (pathname-name "/a/B/Cd/foo.LISP" :case :common)
+                   (pathname-type "/a/B/Cd/foo.LISP" :case :common)
+                   (pathname-name "Foo.*" :case :common) (pathname-type "Foo.*" :case :common)
+                   (pathname-name "foo" :case :local) (pathname-device "foo" :case :common)
+                   (apply #'pathname-name '("abc.D" :foo 1 :allow-other-keys t :case :common))))
+      (print (list (make-pathname :name "Foo" :type "LISP" :directory '(:absolute "A" "b" "Cd") :case :common)
+                   (make-pathname :name (string-downcase "FOO") :defaults "bar/BAZ" :case :common)))
+      (print (list (make-pathname :directory :wild :name "x")
+                   (pathname-directory (make-pathname :directory (car (list :wild))))))
+      ;; Every operator that takes a designator refuses what is none with one
+      ;; type-error, whatever it would have done with the namestring.
+      (defun pn-refusal (function &rest arguments)
+        (handler-case (apply function arguments)
+          (type-error (c)
+            (if (equal (type-error-expected-type c) '(or string pathname synonym-stream file-stream))
+                (or (eq (type-error-datum c) (car (last arguments))) :datum)
+                (list :type-error (type-error-datum c))))
+          (program-error () :program-error)))
+      (dolist (x (list (car (list nil)) (car (list 0)) (make-string-input-stream "x")))
+        (print (mapcar (lambda (function) (pn-refusal function x))
+                       (list #'pathname #'namestring #'parse-namestring #'pathname-name #'pathname-type
+                             #'pathname-directory #'pathname-host #'pathname-device #'pathname-version
+                             #'merge-pathnames (lambda (x) (merge-pathnames "a" x)) #'wild-pathname-p
+                             (lambda (x) (pathname-match-p x "a")) (lambda (x) (pathname-match-p "a" x))
+                             (lambda (x) (translate-pathname x "a" "b")) #'translate-logical-pathname
+                             #'enough-namestring #'file-namestring #'directory-namestring #'host-namestring
+                             #'probe-file #'truename #'directory #'delete-file #'ensure-directories-exist))))
+      (print (list (handler-case (make-pathname :defaults (car (list 0))) (type-error (c) (type-error-datum c)))
+                   (pn-refusal (lambda () (make-pathname :name (car (list 0)))))
+                   (pn-refusal (lambda () (make-pathname :directory (car (list 0)))))
+                   (pn-refusal (lambda () (wild-pathname-p "a" (car (list :foo)))))
+                   (pn-refusal #'pathname-type "a" :case :foo) (pn-refusal #'pathname-directory "a" :case nil)
+                   (pn-refusal #'pathname-name "a" :case) (pn-refusal #'pathname-host "a" :foo t)
+                   (pn-refusal #'pathname-version "a" nil)))
       ;; lack's finalize-response body cond, verbatim: a STRING takes the wrap
       ;; branch, a pathname passes through.
       (defun body-shape (body)
@@ -14346,6 +14416,13 @@ cases:
       ((NIL NIL "x") (NIL NIL "x") ((:RELATIVE "e") NIL "x") ((:RELATIVE "d") NIL "txt") (NIL "z" ""))
       (T NIL #P"q.x" #P"d/q." #P"d/q" #P"d/a.fasl")
       (#P"/d/z.txt" #P"/d/z.q" #P"/d/e/y.txt" #P"/e/z.txt")
+      ((:ABSOLUTE "A" "b" "Cd" :UP :WILD) "FOO" "lisp" "Foo" :WILD "foo" NIL "ABC")
+      (#P"/a/B/Cd/Foo.lisp" #P"bar/FOO")
+      (#P"/**/x" (:ABSOLUTE :WILD-INFERIORS))
+      (T T T T T T T T T T T T T T T T T T T T T T T T T)
+      (T T T T T T T T T T T T T T T T T T T T T T T T T)
+      (T T T T T T T T T T T T T T T T T T T T T T T T T)
+      (0 (:TYPE-ERROR 0) (:TYPE-ERROR 0) (:TYPE-ERROR :FOO) (:TYPE-ERROR :FOO) (:TYPE-ERROR NIL) :PROGRAM-ERROR :PROGRAM-ERROR :PROGRAM-ERROR)
       ((("hello")) (#P"f.txt") (("x")))
       fan1
       out
@@ -14574,6 +14651,11 @@ cases:
        (progn (setq s 1) (apply #'call-next-method nil))
        (progn (setq s 1) (apply #'call-next-method (list row :orig)))
        (let ((a #'call-next-method)) (setq s 1) (funcall a)))
+      ;; (5) next-method-p as a function
+      (defgeneric cnm-p (x)
+        (:method (x) (list (funcall #'next-method-p)))
+        (:method ((x integer)) (list* (next-method-p) (apply #'next-method-p nil) (call-next-method))))
+      (print (cnm-p 1))
     expected: |
       (:SUB 42 (:BASE 42))
       (:SUB NIL (:BASE NIL))
@@ -14596,6 +14678,7 @@ cases:
       (((1) (1 NIL NIL)) ((1) (1 2 NIL)) ((1) (1 2 (3 4))))
       (8 (:BASE 1))
       NIL
+      (T T NIL)
   - name: clos-unbound-slots-shadowing-change-class-and-print-object
     source: |
       (defclass clos-u-base ()
@@ -14709,15 +14792,16 @@ cases:
       255
       -1
   - name: file-length-of-a-file-of-a-known-size
-    sbcl: 'deviation: file-length of a non-file stream is nil (reference/functions/file-length.md); SBCL buffers output'
+    sbcl: 'deviation: file-length of a standard or closed stream is nil (reference/functions/file-length.md); SBCL buffers output'
     # file-length is REAL on all four backends: the interpreter and the JVM stat
     # the path the stream was opened with, both WASM backends stat the descriptor
     # through fd_filestat_get (component mode: the adapter's re-encode of
     # wasi:filesystem's descriptor.stat). What still answers nil is what has no
-    # length -- a string stream, a standard stream, a closed handle -- which is
-    # Common Lisp's "cannot be determined". The trailing (min 4096 ...) is the
-    # caller shape that used to TRAP one call later on the two WASM backends
-    # rather than take a fallback.
+    # length -- a standard stream, a closed handle -- which is Common Lisp's
+    # "cannot be determined". The trailing (min 4096 ...) is the caller shape that
+    # used to TRAP one call later on the two WASM backends rather than take a
+    # fallback. A synonym stream and a broadcast stream answer the stream they
+    # stand for; any other stream is refused as SBCL refuses it.
     source: |
       (with-open-file (out "fl.dat" :direction :output :if-exists :supersede
                             :element-type '(unsigned-byte 8))
@@ -14725,19 +14809,43 @@ cases:
         (print (file-length out)))
       (with-open-file (in "fl.dat" :element-type '(unsigned-byte 8))
         (print (file-length in)))
-      (with-input-from-string (s "abcdef") (print (file-length s)))
       (print (file-length *standard-output*))
-      (print (file-length t))
       (let ((h (open "fl.dat"))) (close h) (print (file-length h)))
+      (defvar *fl-file*)
+      (defun fl-try (x)
+        (handler-case (file-length x)
+          (type-error (c)
+            (list (eq (type-error-datum c) x)
+                  (equal (type-error-expected-type c) '(or file-stream synonym-stream broadcast-stream))))))
+      (with-open-file (in "fl.dat" :element-type '(unsigned-byte 8))
+        (setq *fl-file* in)
+        (print (mapcar #'fl-try
+                       (list (make-synonym-stream '*fl-file*) (make-broadcast-stream)
+                             (make-broadcast-stream (make-broadcast-stream)) (make-string-input-stream "abc")
+                             (make-string-output-stream) (make-concatenated-stream in)
+                             (make-two-way-stream in (make-broadcast-stream))
+                             (make-echo-stream in (make-broadcast-stream)) t nil 0 "fl.dat" #P"fl.dat")))
+        (print (list (handler-case (file-length t) (type-error (c) (type-error-datum c)))
+                     (handler-case (funcall #'file-length (make-string-input-stream "a")) (type-error () :refused)))))
+      ;; The variable of a with-open-file is no file's stream where it may hold another value.
+      (print (list (handler-case (with-open-file (in "fl.dat") (let ((in 3)) (file-length in))) (type-error () :refused))
+                   (handler-case (with-open-file (in "fl.dat") (setq in 4) (file-length in)) (type-error () :refused))
+                   (handler-case (with-open-file (in "fl.none" :if-does-not-exist nil) (file-length in))
+                     (type-error () :refused))))
       (with-open-file (in "fl.dat" :element-type '(unsigned-byte 8))
         (print (min 4096 (file-length in))))
+      (with-open-file (fl-in "fl.dat")
+        (declare (special fl-in))
+        (print (file-length (make-synonym-stream 'fl-in))))
     expected: |
       300
       300
       NIL
       NIL
-      NIL
-      NIL
+      (300 0 0 (T T) (T T) (T T) (T T) (T T) (T T) (T T) (T T) (T T) (T T))
+      (T :REFUSED)
+      (:REFUSED :REFUSED :REFUSED)
+      300
       300
   - name: file-position-round-trips-on-a-binary-file-stream
     # file-position is REAL on all four backends. Preview 1 queries and moves the
@@ -15077,7 +15185,8 @@ cases:
     # The composite-stream constructors are prelude Lisp over the Gray
     # protocol, so ONE definition serves every backend. Reading comes from the input
     # component, writing reaches the output one, a concatenated stream skips each
-    # component at its end of file, and the accessors recover the components. The
+    # component at its end of file, a broadcast stream's element type is its last
+    # component's, and the accessors recover the components. The
     # :append reopen rides the file stream so the write half composes with the read
     # half. A list or a general vector read into takes what the input component reads.
     source: |
@@ -15109,6 +15218,13 @@ cases:
             (let ((s (funcall make in)) (l (list 0 0)) (v (vector 0 0)))
               (print (list (read-sequence l s :end 1) l (read-sequence v s :start 1) v
                            (values (subtypep (stream-element-type s) 'integer))))))))
+      (with-open-file (f "csprint.dat" :direction :output :if-exists :supersede
+                         :element-type '(unsigned-byte 8))
+        (print (mapcar #'stream-element-type
+                       (list (make-broadcast-stream *standard-output* f)
+                             (make-broadcast-stream f *standard-output*)
+                             (make-broadcast-stream (make-broadcast-stream f))
+                             (make-broadcast-stream)))))
     expected: |
       "hi!"
       (#\a #\b "ab")
@@ -15121,6 +15237,7 @@ cases:
       (1 (97 0) 2 #(0 98) T)
       (1 (97 0) 2 #(0 98) T)
       (1 (97 0) 2 #(0 98) T)
+      ((UNSIGNED-BYTE 8) CHARACTER (UNSIGNED-BYTE 8) T)
 
   - name: open-if-exists-if-does-not-exist-and-probe
     # The whole :if-exists / :if-does-not-exist table plus :direction
@@ -15942,6 +16059,8 @@ cases:
                (type-error () :type-error)))
       (print (handler-case (make-concatenated-stream (make-string-input-stream "a") *sdp-out*)
                (type-error () :type-error)))
+      (print (handler-case (make-synonym-stream (car (list "a")))
+               (type-error (c) (list (type-error-datum c) (type-error-expected-type c)))))
       ; file-position of a string stream: characters from the stream's own start,
       ; a set to an index / :start / :end, never past the end; a character
       ; unread-char parked is not consumed; an output stream counts what was
@@ -15984,6 +16103,7 @@ cases:
       (T T)
       :TYPE-ERROR
       :TYPE-ERROR
+      ("a" SYMBOL)
       2
       T
       #\c
@@ -16036,7 +16156,9 @@ cases:
       "hello"
       llo
   # listen answers whether a character remains on a string input stream (an
-  # unread character counts), and an echo stream echoes only what is read.
+  # unread character counts), a composite answers for the stream it reads, and an
+  # echo stream echoes only what is read. A concatenated stream drops a part once
+  # it is at its end.
   - name: listen-at-the-end-of-a-string-stream-and-echo-peek
     source: |
       (print (with-input-from-string (s "") (listen s)))
@@ -16054,12 +16176,36 @@ cases:
                        (file-position o)
                        (read-char es)
                        (get-output-stream-string o)))))
+      (let* ((cs (make-concatenated-stream (make-string-input-stream "") (make-string-input-stream "ab")
+                                           (make-concatenated-stream (make-string-input-stream "c"))))
+             (o (make-string-output-stream))
+             (es (make-echo-stream (make-two-way-stream cs (make-broadcast-stream)) o)))
+        (dotimes (i 4)
+          (print (list (length (concatenated-stream-streams cs)) (listen es)
+                       (length (concatenated-stream-streams cs)) (read-char es nil :eof))))
+        (print (list (concatenated-stream-streams cs) (listen cs) (get-output-stream-string o))))
+      (dolist (s (list (make-concatenated-stream (make-string-input-stream "x"))
+                       (make-two-way-stream (make-string-input-stream "x") (make-broadcast-stream))
+                       (make-echo-stream (make-string-input-stream "x") (make-broadcast-stream))))
+        (print (list (read-char s) (unread-char #\x s) (listen s) (read-char s) (listen s))))
+      (print (listen (make-concatenated-stream)))
+      (print (listen (make-broadcast-stream (make-string-output-stream))))
     expected: |
       NIL
       T
       NIL
       (#\x NIL T #\x)
       (0 #\a 0 #\a "a")
+      (3 T 2 #\a)
+      (2 T 2 #\b)
+      (2 T 1 #\c)
+      (1 NIL 0 :EOF)
+      (NIL NIL "abc")
+      (#\x NIL T #\x NIL)
+      (#\x NIL T #\x NIL)
+      (#\x NIL T #\x NIL)
+      NIL
+      NIL
   - name: sequence-and-alist-test-key-keywords
     sbcl: 'implementation-dependent: CLHS leaves the element order of union results open'
     source: |
@@ -19220,7 +19366,7 @@ cases:
       (print (let ((*fv-nv* 1)) (mapcar #'boundp '(*fv-nv* *fv*))))
       (print (list (funcall #'boundp '*fv*) (apply #'boundp '(*fv-nv*))))
       (print (mapcar #'boundp '(t nil :fv-kw)))
-      (print (mapcar #'fboundp '(fv-none)))
+      (print (cons (fboundp 'declare) (mapcar #'fboundp '(fv-none declare))))
       (print (and (funcall #'fboundp 'car) t))
       (print (mapcar (lambda (s) (and (funcall #'fboundp s) t)) '(fv-fn car fv-none alphanumericp equalp string< aref cadr)))
       (print (and (apply #'fboundp '(fv-fn)) t))
@@ -19239,7 +19385,7 @@ cases:
       (T T)
       (T NIL)
       (T T T)
-      (NIL)
+      (NIL NIL NIL)
       T
       (T T NIL T T T T T)
       T
@@ -19787,6 +19933,26 @@ cases:
                (let ((sds-x :good))
                  (list (funcall (lambda (&aux (y sds-x)) (declare (special sds-x)) y))
                        (funcall (lambda (&optional (y sds-x)) (declare (special sds-x)) (list y sds-x)))))))
+      ;; The declaration heading the body of these covers the body: labels' functions stay
+      ;; outside of it, and the variable a macro binds around the body is special with it.
+      (defclass sds-k () ((a :initform 1 :accessor sds-k-a)))
+      (defmacro sds-both (form)
+        `(let ((sds-b :special)) (declare (special sds-b)) (let ((sds-b :lexical)) ,form)))
+      (print (list (sds-both (labels ((f () sds-b)) (declare (special sds-b)) (list (f) sds-b)))
+                   (sds-both (macrolet ((m () 'sds-b)) (declare (special sds-b)) (list (m) sds-b)))
+                   (sds-both (symbol-macrolet ((m sds-b)) (declare (special sds-b)) (list m sds-b)))
+                   (sds-both (with-accessors ((a sds-k-a)) (make-instance 'sds-k)
+                               (declare (special sds-b))
+                               (list a sds-b)))))
+      (print (list (sds-both (handler-case (error "x") (error () (declare (special sds-b)) sds-b)))
+                   (handler-case (error "x")
+                     (error (sds-a) (declare (special sds-a)) (typep (sds-peek-a) 'error)))
+                   (handler-case :v (error () 1) (:no-error (sds-a) (declare (special sds-a)) (sds-peek-a)))))
+      (print (list (sds-both (with-input-from-string (s "a") (declare (special sds-b)) (list (read-char s) sds-b)))
+                   (with-input-from-string (sds-a "a") (declare (special sds-a)) (read-char (sds-peek-a)))
+                   (sds-both (with-output-to-string (s) (declare (special sds-b)) (prin1 sds-b s)))
+                   (sds-both (do-external-symbols (s :keyword sds-b) (declare (special sds-b))))
+                   (sds-both (with-package-iterator (next :cl :external) (declare (special sds-b)) sds-b))))
 
     expected: |
       (:TOP :OUTER :TOP :OUTER :SET)
@@ -19799,6 +19965,9 @@ cases:
       (:MACRO (:LEX2 :SPECIAL))
       (:GLOBAL :OTHER :LEX)
       (:GOOD (:GOOD :BAD))
+      ((:LEXICAL :SPECIAL) (:SPECIAL :SPECIAL) (:SPECIAL :SPECIAL) (1 :SPECIAL))
+      (:SPECIAL T :V)
+      ((#\a :SPECIAL) #\a ":SPECIAL" :SPECIAL :SPECIAL)
   - name: a-global-assigned-only-inside-a-function
     source: |
       ;; A name assigned only inside a function body -- a defun, a lambda or labels
@@ -20783,7 +20952,7 @@ cases:
       (print (funcall (fdefinition 'lbr-double) 21))
       ;; pathnamep answers NIL for a string (a pathname is a distinct value)
       ;; and T only for one.
-      (print (list (file-position t) (file-length t) (pathnamep "/tmp/x") (pathnamep #P"/tmp/x")))
+      (print (list (file-position t) (pathnamep "/tmp/x") (pathnamep #P"/tmp/x")))
       (print (list (input-stream-p t) (output-stream-p (make-broadcast-stream))
                    (handler-case (input-stream-p "s") (type-error () :type-error))))
       (print (stream-element-type t))
@@ -20813,7 +20982,7 @@ cases:
       "U+0001"
       (#\Space #\Newline 1 NIL NIL)
       42
-      (NIL NIL NIL T)
+      (NIL NIL T)
       (T T :TYPE-ERROR)
       CHARACTER
       (INTEGER STRING NULL BOOLEAN)
@@ -20875,6 +21044,11 @@ cases:
       ;; A global function's object read in code is that function.
       (defun rte-twice (x) (* 2 x))
       (print (funcall #.(symbol-function 'rte-twice) 21))
+      ;; A symbol is the source that stands there: a variable where it is evaluated
+      ;; (local-time's look for its own directory), itself behind a quote.
+      (defvar *rte-v* :rte-value)
+      (print (list #.'*rte-v* '#.'*rte-v*
+                   (symbolp (let ((path #.(or *compile-file-truename* '*load-truename*))) path))))
     expected: |
       6
       42
@@ -20889,6 +21063,7 @@ cases:
       :RTE-M2
       :RTE-M3
       42
+      (:RTE-VALUE *RTE-V* NIL)
   - name: clos-multi-dispatch-and-defstruct-options
     source: |
       (defclass cmd-animal () ())
@@ -21644,6 +21819,9 @@ cases:
       (print (equalp #(1 "A" (2 3)) #(1 "a" (2 3.0))))
       (print (equalp #(1) #(1 2)))
       (print (equalp #(1) "x"))
+      ;; a string is the vector of its characters
+      (print (list (equalp "ab" (vector #\A #\b)) (equalp (vector #\a #\b) "aB") (equalp "ab" #(1 2))
+                   (equalp (vector "ab") (vector (vector #\a #\b)))))
       ;; fill-pointer vectors compare by their active elements, not capacity
       (flet ((ci-fpv (n extra)
                (let ((v (make-array 0 :adjustable t :fill-pointer 0)))
@@ -21673,6 +21851,7 @@ cases:
       T
       NIL
       NIL
+      (T T NIL T)
       (T T NIL T)
       (T T T 1 T NIL NIL K NIL)
   - name: streamp-standard-output-designator
@@ -21862,6 +22041,23 @@ cases:
       (print *nbrf-left*)
       (print (list (block nil (list (setf (row-major-aref (vector 1 2) (return 7)) 0)))
                    (block nil (list (setf (row-major-aref (vector 1 2) 0) (return 7))))))
+      ;; The block of a function holds its body and not its default forms, and hides an
+      ;; outer block of the name from the body, a lambda in it included.
+      (print (list (block nbrf-f (flet ((nbrf-f (&optional (x (return-from nbrf-f :default))) x)) (nbrf-f) :bad))
+                   (block nbrf-f (labels ((nbrf-f (&key (x (return-from nbrf-f :default))) x)) (nbrf-f) :bad))
+                   (block nbrf-d
+                     (defun nbrf-d (&optional (x (return-from nbrf-d :default))) x)
+                     (list (nbrf-d 1) (nbrf-d)))
+                   (block nbrf-f
+                     (flet ((nbrf-f (&optional (x 1) (y (if x 2 (return-from nbrf-f :default))))
+                              (return-from nbrf-f (list x y))))
+                       (list (nbrf-f) (nbrf-f 3 4) (nbrf-f nil 5))))
+                   (block nbrf-f
+                     (flet ((nbrf-f (l) (mapc (lambda (x) (when (evenp x) (return-from nbrf-f x))) l) :none))
+                       (list (nbrf-f '(1 2 3)) (nbrf-f '(1 3)))))
+                   (block nbrf-f
+                     (labels ((nbrf-f (l) (dolist (x l :none) (when (evenp x) (return-from nbrf-f x)))))
+                       (list (nbrf-f '(1 2 3)) (nbrf-f '(1 3)))))))
     expected: |
       400
       (6 :NONE)
@@ -21871,6 +22067,7 @@ cases:
       (1 3 5)
       124
       (7 7)
+      (:DEFAULT :DEFAULT :DEFAULT ((1 2) (3 4) (NIL 5)) (2 :NONE) (2 :NONE))
   - name: cross-lambda-return-from
     source: |
       ;; A return-from inside a lambda (a separately compiled method/function) exits the
@@ -23555,12 +23752,16 @@ cases:
       (print (mapcan (lambda (a b) (if (> b 2) (list a) nil)) '(1 2 3) '(1 2 3 4)))
       (print (apply (function mapcan) (function list) '((1 2) (3 4))))
       (print (funcall (function mapcan) (function list) '(1 2 3)))
+      ;; A piece is the cdr of what stands before it, an atom too.
+      (print (list (mapcan (constantly 1) '(a)) (mapcan #'identity (list (list 1) 2))
+                   (funcall #'mapcan #'cons (list 1 2) '(3 4))))
     expected: |
       (1 3 2 4)
       (1 3 5 2 4 6)
       (3)
       (1 3 2 4)
       (1 2 3)
+      (1 (1 . 2) (1 2 . 4))
 
   - name: maplist-over-many-lists
     source: |
@@ -23583,10 +23784,12 @@ cases:
       (print (mapcon (function list) '(1 2) '(3 4)))
       (print (apply (function mapcon) (function list) '((1 2) (3 4))))
       (print (funcall (function mapcon) (lambda (x) (list (car x))) '(1 2 3)))
+      (print (list (mapcon (constantly 5) '(1 2)) (funcall #'mapcon (constantly 5) '(1 2) '(3))))
     expected: |
       ((1 2) (3 4) (2) (4))
       ((1 2) (3 4) (2) (4))
       (1 2 3)
+      (5 5)
 
   - name: mapl-over-many-lists
     source: |
@@ -24076,6 +24279,19 @@ cases:
                                  :start (funcall *ci-order-note* 1))
                    (read-sequence (list 0 0 0) (make-string-input-stream "abc") :end 3 :start (funcall *ci-order-note* 0))))
       (print (ci-order-seen))
+      ;; What a place is modified by runs before the place is read, and the default of a
+      ;; place that is only stored runs once, for its effect; the compiled eval alike.
+      (print (let ((x 0) (y 0) (l (list 0 5)) (p (list 'a 1 'b 2)) (log nil))
+               (flet ((n (tag v) (push tag log) v))
+                 (list (incf x (setf x 1)) x (decf y (setf y 1)) y
+                       (incf (car l) (progn (setf (car l) 7) 1)) l
+                       (remf p (progn (setq p (list 'b 3 'c 4)) 'b)) p
+                       (setf (get (n 1 'ci-order-symbol) (n 2 'k) (n 3 nil)) (n 4 5))
+                       (get 'ci-order-symbol 'k) (reverse log)))))
+      (print (list (eval '(let ((x 0)) (list (incf x (setf x 1)) x)))
+                   (eval '(let* ((n 0) (d 0) (p (list (list 'a 1 'k 2))))
+                            (setf (getf (car (progn (incf n) p)) 'k (incf d)) 9)
+                            (list n d p)))))
       ;; Of a keyword spelled twice the leftmost value counts (CLHS 3.4.1.4) and both are
       ;; evaluated: the call, the applied function, and the reversed trace of the call.
       (defmacro ci-order-twice (op args key first second)
@@ -24136,6 +24352,8 @@ cases:
       (1 2 3)
       ("abc" 3)
       (2 1 0)
+      (2 2 0 0 8 (8 5) T (C 4) 5 5 (1 2 3 4))
+      ((2 2) (1 1 ((A 1 K 9))))
       ((2 2 (2 1)) (NIL NIL (2 1)) (0 0 (2 1)) (3 3 (2 1)))
       ((16 16 (2 1)) ((1 0 0) (1 0 0) (2 1)) (#(0 2 3) #(0 2 3) (2 1)) ((1 7 8) (1 7 8) (2 1)) (#(7 2 3) #(7 2 3) (2 1)))
       ((#(1 1) #(1 1) (2 1)) (#(1 2) #(1 2) (2 1)) (#(1 1) #(1 1) (2 1)) 1 (#(1 2 3) #(1 2 3) (2 1)) (#(3 4) #(3 4) (2 1)))
@@ -25141,8 +25359,8 @@ cases:
       ;; the UNsplit head (upstream scans right to left)
       (print (uiop:split-string "a.b.c" :separator "."))
       (print (uiop:split-string "a.b.c.d.e" :max 3 :separator "."))
-      ;; a #. whose value is a SYMBOL splices as the object in code position
-      ;; (sxql's (intern name #.*package*) idiom). The probe name is EXPORTED so
+      ;; a package value read by #. evaluates to itself (sxql's
+      ;; (intern name #.*package*) idiom). The probe name is EXPORTED so
       ;; both paths agree on the single-colon spelling: the compile paths'
       ;; computed-designator intern builds the external spelling by design.
       (defpackage :ci-sxq-rte (:use :cl) (:export #:zzz))
@@ -27334,7 +27552,29 @@ cases:
         (reinitialize-instance o :count 5)
         (print (list (simf-count o) (simf-count (make-instance 'simf-counted))))
         (change-class (make-instance 'simf-pair) 'simf-counted :count 7)
-        (print (simf-count o)))
+        (print (simf-count o))
+        ;; ... which is filled from its initform again once it is unbound.
+        (slot-makunbound o 'count)
+        (shared-initialize o nil)
+        (print (list (slot-boundp o 'count) (simf-count (shared-initialize o t)))))
+      ;; A default initarg is make-instance's (CLHS 7.1.3): shared-initialize and
+      ;; change-class know the initform alone, and an initialization method sees it
+      ;; whatever form names the initargs.
+      (defclass simf-default () ((p :initarg :p :initform 1) (q :initarg :q)) (:default-initargs :p 10 :q 20))
+      (defclass simf-default-below (simf-default) ((q :initform 2)))
+      (defvar *simf-initargs* nil)
+      (defmethod initialize-instance :after ((o simf-default-below) &rest initargs &key other)
+        (declare (ignore other))
+        (setq *simf-initargs* initargs))
+      (defun simf-bound (o)
+        (mapcar (lambda (slot) (if (slot-boundp o slot) (slot-value o slot) :unbound)) '(p q)))
+      (print (list (simf-bound (make-instance 'simf-default))
+                   (simf-bound (make-instance 'simf-default-below))
+                   (simf-bound (shared-initialize (allocate-instance (find-class 'simf-default)) t))
+                   (simf-bound (shared-initialize (allocate-instance (find-class 'simf-default-below)) '(q)))
+                   (simf-bound (change-class (make-instance 'simf-min) 'simf-default))))
+      (dolist (name '(:q :other))
+        (print (list (simf-bound (make-instance 'simf-default-below name 3)) *simf-initargs*)))
     expected: |
       (10 2)
       (5 2)
@@ -27346,6 +27586,10 @@ cases:
       (NIL 2)
       (5 5)
       7
+      (NIL 0)
+      ((10 20) (10 20) (1 :UNBOUND) (:UNBOUND 2) (1 :UNBOUND))
+      ((10 3) (:Q 3 :P 10))
+      ((10 20) (:OTHER 3 :P 10 :Q 20))
   - name: clos-computed-change-class
     source: |
       ;; change-class takes a COMPUTED class designator -- a runtime symbol or a
@@ -27394,6 +27638,12 @@ cases:
         (dolist (from '(clsurf-none-1 clsurf-none-2 clsurf-moved clsurf-kept clsurf-cell))
           (print (clsurf-to-values (change-class (make-instance from) class))))
         (print (clsurf-to-values (change-class (make-instance 'clsurf-none-2) class :a :given))))
+      ;; Only a standard instance changes its class.
+      (defstruct clsurf-struct a)
+      (print (mapcar (lambda (x)
+                       (handler-case (progn (change-class x 'clsurf-to) :changed) (error () :refused)))
+                     (list (make-instance 'clsurf-kept) (make-clsurf-struct) (make-condition 'simple-error)
+                           5 (list 1 2) "string" 'symbol #'car)))
     expected: |
       (CLSURF-SUB 1 42 7)
       (:T 42 1 NIL)
@@ -27405,6 +27655,7 @@ cases:
       (:KEPT 2 NIL)
       (1 :CELL NIL)
       (:GIVEN 2 NIL)
+      (:CHANGED :REFUSED :REFUSED :REFUSED :REFUSED :REFUSED :REFUSED :REFUSED)
   - name: clos-slot-options-and-metaobject-types
     sbcl: 'extension: bundled library (closer-mop)'
     source: |
@@ -27820,7 +28071,7 @@ cases:
       ;; wherever the backend compiled it: a condition-position compare, a fused
       ;; integer tree, a counted loop, a function value, a two-argument rounding,
       ;; and the shared rewrites under the operator they become (zerop -> =,
-      ;; evenp -> mod, logtest -> logand, incf and #'1+ -> +), and a store into a
+      ;; evenp and logtest -> logand, incf and #'1+ -> +), and a store into a
       ;; packed float array under (setf aref), which takes any real.
       (defun ci-ot-print (thunk)
         (handler-case (funcall thunk) (error (e) (princ-to-string e))))
@@ -27847,7 +28098,7 @@ cases:
       "<: The value NIL is not of type REAL"
       ">=: The value NIL is not of type REAL"
       "=: The value NIL is not of type NUMBER"
-      "MOD: The value NIL is not of type REAL"
+      "LOGAND: The value NIL is not of type INTEGER"
       "<: The value NIL is not of type REAL"
       "+: The value NIL is not of type NUMBER"
       "*: The value NIL is not of type NUMBER"
@@ -28292,8 +28543,8 @@ cases:
   # .kb/error-handling.md, "A wrong-type argument names its operator": the list
   # consumers beyond the first set -- reverse/nreverse (SEQUENCE), append, the
   # member/assoc/rassoc scans, list-length, a dotted list's tail under length and
-  # the map* walks, a mapcan/mapcon piece that is no list, the multi-list map*
-  # value path -- report OP: The value X is not of type T on every backend.
+  # the map* walks, the multi-list map* value path -- report OP: The value X is not
+  # of type T on every backend.
   # A sequence operator, an array accessor and a hash-table accessor handed a value that
   # is none of those: the operator's type-error naming SEQUENCE / ARRAY / HASH-TABLE --
   # one row per mechanism (WrongTypeArgumentFixture holds the backend suites to every
@@ -28389,6 +28640,40 @@ cases:
       ("LENGTH: The value #2A((0 0) (0 0)) is not of type SEQUENCE" #2A((0 0) (0 0)) SEQUENCE)
       ("WRITE-SEQUENCE: The value #2A((0 0) (0 0)) is not of type SEQUENCE" #2A((0 0) (0 0)) SEQUENCE)
       (2 (1 2) #(1 2 3) "bc" #(1 2) 0 :NONE)
+  # An argument outside an operator's domain is a type-error that holds it: a sequence
+  # operator meets the tail of a dotted list, elt the elements behind a fill pointer.
+  - name: list-sequence-and-integer-operators-refuse-an-argument-outside-their-type
+    source: |
+      (defun ci-rao (&rest thunks)
+        (print (mapcar (lambda (thunk)
+                         (handler-case (list :value (funcall thunk)) (type-error (e) (type-error-datum e))))
+                       thunks)))
+      (defvar *ci-rao-dotted* '(a b c . d))
+      (ci-rao (lambda () (butlast 'a)) (lambda () (butlast 'a 2)) (lambda () (nbutlast 'a)) (lambda () (ldiff 10 'a))
+              (lambda () (pairlis 'a '(1))) (lambda () (copy-alist '((a . b) . c))) (lambda () (last '(a b) -1))
+              (lambda () (butlast (list 'a 'b) -1)) (lambda () (funcall #'butlast 'a)) (lambda () (butlast *ci-rao-dotted*)))
+      (ci-rao (lambda () (find 'e *ci-rao-dotted*)) (lambda () (position 'e *ci-rao-dotted* :start 1))
+              (lambda () (find-if #'null *ci-rao-dotted*)) (lambda () (position-if #'null *ci-rao-dotted*))
+              (lambda () (count 'e *ci-rao-dotted*)) (lambda () (remove 'e *ci-rao-dotted*))
+              (lambda () (substitute 'x 'e *ci-rao-dotted*)) (lambda () (remove-duplicates *ci-rao-dotted*))
+              (lambda () (every #'identity *ci-rao-dotted*)) (lambda () (reduce #'list *ci-rao-dotted*))
+              (lambda () (delete 'a (list* 'a 'b 'd))) (lambda () (delete-if #'null (list* nil 'b 'd))))
+      (ci-rao (lambda () (funcall #'find 'e *ci-rao-dotted*)) (lambda () (funcall #'position-if #'null *ci-rao-dotted*))
+              (lambda () (funcall #'count-if #'null *ci-rao-dotted*)) (lambda () (funcall #'remove 'e *ci-rao-dotted*))
+              (lambda () (funcall #'some #'null *ci-rao-dotted*)) (lambda () (funcall #'reduce #'list *ci-rao-dotted*)))
+      (let ((v (make-array 5 :fill-pointer 3 :initial-element 7))
+            (s (make-array 4 :element-type 'character :fill-pointer 2 :initial-element #\a)))
+        (ci-rao (lambda () (elt v 2)) (lambda () (elt v 4)) (lambda () (setf (elt v 3) 1)) (lambda () (elt s 3))
+                (lambda () (setf (elt s 2) #\b)) (lambda () (elt v -1)) (lambda () (funcall #'elt v 4))
+                (lambda () (aref v 4))))
+      (ci-rao (lambda () (evenp 1.2)) (lambda () (oddp 1.5)) (lambda () (funcall #'evenp 2.0)) (lambda () (isqrt 1.5))
+              (lambda () (isqrt 1/2)) (lambda () (list (evenp -3) (oddp -3) (evenp (expt 2 70)) (oddp (1+ (expt 2 70))))))
+    expected: |
+      (A A A 10 A C -1 -1 A (:VALUE (A B)))
+      (D D D D D D D D D D D D)
+      (D D D D D D)
+      ((:VALUE 7) 4 3 3 2 -1 4 (:VALUE 7))
+      (1.2 1.5 2.0 1.5 1/2 (:VALUE (NIL T T T)))
   - name: fill-pointer-surface-refuses-a-vector-without-one
     sbcl: 'implementation-dependent: report text and expected type; #d printing (reference/data-types.md)'
     source: |
@@ -28408,7 +28693,7 @@ cases:
       ("(SETF FILL-POINTER): The value 3 is not of type (INTEGER 0 2)" 3 (INTEGER 0 2))
       (:NOT-A-TYPE-ERROR "VECTOR-POP: there is nothing left to pop")
   - name: list-consumers-beyond-the-first-set-name-the-operator
-    sbcl: 'implementation-dependent: report text; mapcan/mapcon of atoms and dotted lists are undefined'
+    sbcl: 'implementation-dependent: report text; the map functions over a dotted list are undefined'
     source: |
       (defun ci-lcb (thunk)
         (handler-case (funcall thunk)
@@ -28438,11 +28723,8 @@ cases:
       (print (ci-lcb (lambda () (mapc #'1+ *ci-lcb-dotted*))))
       (print (ci-lcb (lambda () (mapcan #'list *ci-lcb-dotted*))))
       (print (ci-lcb (lambda () (maplist #'car *ci-lcb-dotted*))))
-      (print (ci-lcb (lambda () (mapcan (lambda (x) x) '(1 2)))))
-      (print (ci-lcb (lambda () (mapcon (lambda (x) 5) '(1 2)))))
       (print (ci-lcb (lambda () (funcall #'mapcar #'+ '(1 2) *ci-lcb-five*))))
       (print (ci-lcb (lambda () (funcall #'mapcar #'+ '(1 2) *ci-lcb-dotted*))))
-      (print (ci-lcb (lambda () (funcall #'mapcan (lambda (x y) x) '(1 2) '(3 4)))))
       (print (ci-lcb (lambda () (union '(1) *ci-lcb-five*))))
       (print (ci-lcb (lambda () (subsetp *ci-lcb-five* '(1)))))
       (print (ci-lcb (lambda () (intersection *ci-lcb-dotted* '(1)))))
@@ -28472,11 +28754,8 @@ cases:
       ("MAPC: The value 3 is not of type LIST" 3 LIST)
       ("MAPCAN: The value 3 is not of type LIST" 3 LIST)
       ("MAPLIST: The value 3 is not of type LIST" 3 LIST)
-      ("MAPCAN: The value 1 is not of type LIST" 1 LIST)
-      ("MAPCON: The value 5 is not of type LIST" 5 LIST)
       ("MAPCAR: The value 5 is not of type LIST" 5 LIST)
       ("MAPCAR: The value 3 is not of type LIST" 3 LIST)
-      ("MAPCAN: The value 1 is not of type LIST" 1 LIST)
       ("UNION: The value 5 is not of type LIST" 5 LIST)
       ("SUBSETP: The value 5 is not of type LIST" 5 LIST)
       ("INTERSECTION: The value 3 is not of type LIST" 3 LIST)
@@ -28484,9 +28763,9 @@ cases:
       ((2 1) (1 2 . 3) NIL (2 . B) (1 . 2) (1 2) 2 (2 4))
   # .kb/error-handling.md, "A wrong-type argument names its operator": char/schar
   # of a non-string (STRING), a (setf char|schar) place's string and subscript
-  # under (SETF CHAR)/(SETF SCHAR), a string-holding aref/elt place's subscript
-  # under (SETF AREF) as its array arm's, row-major-aref's under
-  # (SETF ROW-MAJOR-AREF).
+  # under (SETF CHAR)/(SETF SCHAR), a string-holding aref place's subscript
+  # under (SETF AREF) as its array arm's, an elt place's under ELT,
+  # row-major-aref's under (SETF ROW-MAJOR-AREF).
   - name: string-accesses-name-the-operator
     sbcl: 'implementation-dependent: type-error report text, expected types and character name printing'
     source: |
@@ -28526,7 +28805,7 @@ cases:
       ("(SETF CHAR): The value 5 is not of type STRING" 5 STRING)
       ("(SETF SCHAR): The value FOO is not of type STRING" FOO STRING)
       ("(SETF AREF): The value NIL is not of type INTEGER" NIL INTEGER)
-      ("(SETF AREF): The value NIL is not of type INTEGER" NIL INTEGER)
+      ("ELT: The value NIL is not of type INTEGER" NIL INTEGER)
       ("(SETF ROW-MAJOR-AREF): The value NIL is not of type INTEGER" NIL INTEGER)
       ("xb" "zy" #\x #\y #\é)
   # .kb/error-handling.md, "A wrong-type argument names its operator": a
@@ -28637,7 +28916,7 @@ cases:
       ("AREF: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
       ("AREF: The value -1 is not of type (INTEGER 0 (3))" -1 (INTEGER 0 (3)))
       ("AREF: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
-      ("AREF: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
+      ("ELT: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
       ("ELT: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
       ("ELT: The value -1 is not of type (INTEGER 0 (3))" -1 (INTEGER 0 (3)))
       ("AREF: The value 1180591620717411303424 is not of type (INTEGER 0 (3))" 1180591620717411303424 (INTEGER 0 (3)))
@@ -28725,7 +29004,7 @@ cases:
       (#\b #\😀 #\c #\a #\c)
       ("AREF: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
       ("ROW-MAJOR-AREF: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
-      ("CHAR: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
+      ("ELT: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
       ("CHAR: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
       ("AREF: The value -1 is not of type (INTEGER 0 (3))" -1 (INTEGER 0 (3)))
       ("ROW-MAJOR-AREF: The value 1180591620717411303424 is not of type (INTEGER 0 (3))" 1180591620717411303424 (INTEGER 0 (3)))
@@ -29828,6 +30107,26 @@ cases:
                    (eq (mku-install 'mku-other #'mku-cm) #'mku-cm) (eq (compiler-macro-function 'mku-other) #'mku-cm)
                    (progn (setf (compiler-macro-function 'mku-other nil) nil) (compiler-macro-function 'mku-other))
                    (handler-case (mku-install 'mku-other 42) (type-error () :type-error))))
+      ;; A call of a function compile made runs no compiler macro: not where it expanded, not
+      ;; where it declined, and not where the lambda declares the function notinline.
+      (defvar *mku-ran* 0)
+      (define-compiler-macro mku-inc (&whole form x)
+        (incf *mku-ran*)
+        (if (eql x 0) :zero form))
+      (defun mku-inc (x) (list :called x))
+      (print (let ((expanded (compile nil '(lambda () (mku-inc 0))))
+                   (declined (compile nil '(lambda (x) (mku-inc x))))
+                   (declared (compile nil '(lambda () (declare (notinline mku-inc)) (mku-inc 0)))))
+               (setq *mku-ran* 0)
+               (list (funcall expanded) (funcall declined 0) (funcall declared) *mku-ran*)))
+      ;; The declaration covers the body it heads, what a macro call there expands to too.
+      (print (let ((x 0))
+               (list (mku-inc 0)
+                     (let ((y x)) (declare (notinline mku-inc)) (list y (mku-inc 0)))
+                     (flet ((f () (mku-inc 0))) (declare (notinline mku-inc)) (list (f) (mku-inc 0)))
+                     (macrolet ((m () '(mku-inc 0))) (declare (notinline mku-inc)) (m))
+                     (handler-case (error "x") (error () (declare (notinline mku-inc)) (mku-inc 0)))
+                     (mku-inc 0))))
     expected: |
       (*MKU-A* NIL (:UNBOUND *MKU-A*))
       (T 3)
@@ -29838,6 +30137,8 @@ cases:
       (T NIL)
       (T NIL T 25)
       ((:REWRITTEN (:CALLED 1)) :REWRITTEN T T NIL :TYPE-ERROR)
+      (:ZERO (:CALLED 0) (:CALLED 0) 0)
+      (:ZERO (0 (:CALLED 0)) (:ZERO (:CALLED 0)) (:CALLED 0) (:CALLED 0) :ZERO)
 
   # The tokenizer package (tokenizers.lisp, .kb/tokenizers.md): the five byte-level
   # pre-tokenizer shapes, the ranked merge loop, the special-token scan, Llama 3's
@@ -31329,8 +31630,16 @@ cases:
       (print (list (eq dco-point (find-class 'dco-point)) (eq *dco-plain* (find-class 'dco-plain))
                    (dco-slot-count dco-point) (slot-value (make-instance dco-point) 'y)
                    *dco-condition* (handler-case (error *dco-condition* :why 3) (dco-error (e) (dco-why e)))))
+      ;; Defined again, it is the same object.
+      (defclass dco-again () ((x :initform 1)))
+      (defvar *dco-again* (list (find-class 'dco-again) (class-of (make-instance 'dco-again))))
+      (print (eq (car *dco-again*) (defclass dco-again () ((x :initform 1) (y :initform 2)))))
+      (print (list (eq (car *dco-again*) (find-class 'dco-again)) (eq (cadr *dco-again*) (car *dco-again*))
+                   (slot-value (make-instance (car *dco-again*)) 'y)))
     expected: |
       (T T 2 0 DCO-ERROR 3)
+      T
+      (T T 2)
   - name: find-class-metaobject-carries-effective-slot-definitions
     sbcl: 'extension: %obj-ref'
     source: |
@@ -42030,6 +42339,61 @@ cases:
       (1 2 NIL 3)
       REFUSED
       (T "lit-message LIT-A" T)
+  - name: a-test-over-literal-symbols-and-through-a-let
+    source: |
+      ;; t is a literal symbol whichever reference of it x holds
+      (defun lit-t (x)
+        (list (eq x t) (eql 't x) (if (eq t x) 1 0) (if (not (eql x t)) 1 0) (case x ((t) 1) (t 0))))
+      (dolist (x (list t (intern "T") (read-from-string "t") nil "T" :t (make-symbol "T") 1))
+        (print (lit-t x)))
+      ;; a member test over literal symbols compares the item with each, one over anything else walks
+      (defun lit-in (x)
+        (list (if (member x '(lit-a)) 1 0) (if (not (member x '(lit-a lit-b))) 1 0)
+              (if (member x '(:lit-a t lit-c)) 1 0) (if (member x '(3)) 1 0) (if (member x '(nil)) 1 0)
+              (if (member x '(lit-a 3 nil "s")) 1 0) (member x '(lit-a lit-b))
+              (and (member x '(lit-b lit-a)) (not (member x '(lit-b))))))
+      (dolist (x (list 'lit-a (intern "LIT-B") :lit-a 'lit-c t nil 3 "LIT-A" (make-symbol "LIT-A") '(lit-a)))
+        (print (lit-in x)))
+      (defun lit-once (l) (if (member (pop l) '(lit-a lit-b)) l :no))
+      (print (list (lit-once (list 'lit-b 'x)) (lit-once (list 'c 'x))))
+      ;; a let, a progn, a cond and a typep tested are their last forms tested
+      (defstruct lit-s a)
+      (defun lit-thru (x)
+        (list (if (let ((y x)) (if (consp y) (eq (car y) 'a) nil)) 1 0)
+              (if (let* ((y x) (z (consp y))) (or (null y) z)) 1 0)
+              (if (progn (setq x x) (typep x '(or cons string))) 1 0)
+              (if (not (typep x 'lit-s)) 1 0)
+              (if (cond ((consp x) (cdr x)) ((stringp x)) (t (eql x 1))) 1 0)
+              (if (if (typep x 'integer) nil t) 1 0)
+              (loop while (let ((y x)) (consp y)) count t do (setq x (cdr x)))))
+      (dolist (x (list '(a b) '(b) nil "s" 1 2 (make-lit-s))) (print (lit-thru x)))
+    expected: |
+      (T T 1 0 1)
+      (T T 1 0 1)
+      (T T 1 0 1)
+      (NIL NIL 0 1 0)
+      (NIL NIL 0 1 0)
+      (NIL NIL 0 1 0)
+      (NIL NIL 0 1 0)
+      (NIL NIL 0 1 0)
+      (1 0 0 0 0 1 (LIT-A LIT-B) T)
+      (0 0 0 0 0 0 (LIT-B) NIL)
+      (0 1 1 0 0 0 NIL NIL)
+      (0 1 1 0 0 0 NIL NIL)
+      (0 1 1 0 0 0 NIL NIL)
+      (0 1 0 0 1 1 NIL NIL)
+      (0 1 0 1 0 1 NIL NIL)
+      (0 1 0 0 0 0 NIL NIL)
+      (0 1 0 0 0 0 NIL NIL)
+      (0 1 0 0 0 0 NIL NIL)
+      ((X) :NO)
+      (1 1 1 1 1 1 2)
+      (0 1 1 1 0 1 1)
+      (0 1 0 1 0 1 0)
+      (0 0 1 1 1 1 0)
+      (0 0 0 1 1 0 0)
+      (0 0 0 1 0 0 0)
+      (0 0 0 0 0 1 0)
   - name: a-signal-renders-no-report
     source: |
       ;; SBCL's answers: a report runs where its text is read, so what it signals cannot
@@ -43039,6 +43403,10 @@ standalone:
                      (snc-class (cdr row) 'snc-x))))
       ;; A literal, too, and a binding, which is when SBCL's declared type refuses it.
       (print (handler-case (write-char #\a 3) (type-error (c) (format nil "~a" c))))
+      ;; A keyword is one only to the operators whose own keywords can stand there.
+      (print (list (snc-class (lambda (v) v (terpri :end)) nil) (snc-class (lambda (v) v (open-stream-p :end)) nil)
+                   (snc-class #'input-stream-p :end)))
+      (write-line "abc" :end 1)
       (print (handler-case (let ((*standard-output* (make-snc-x))) nil) (type-error (c) (format nil "~a" c))))
       ;; nil and t designate a standard stream, and nil is no stream to a query.
       (print (list (input-stream-p t) (stream-element-type t)))
@@ -43078,15 +43446,17 @@ standalone:
       ("peek-char" "PEEK-CHAR: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
       ("listen" "LISTEN: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
       ("file-position" "FILE-POSITION: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
-      ("file-length" "FILE-LENGTH: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
+      ("file-length" "FILE-LENGTH: The value 3 is not of type (OR FILE-STREAM SYNONYM-STREAM BROADCAST-STREAM)" :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
       ("input-stream-p" "INPUT-STREAM-P: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
       ("output-stream-p" "OUTPUT-STREAM-P: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
       ("open-stream-p" "OPEN-STREAM-P: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
       ("stream-element-type" "STREAM-ELEMENT-TYPE: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
       ("#'princ" "PRINC: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
       ("#'read-char" "READ-CHAR: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
-      ("#'file-length" "FILE-LENGTH: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
+      ("#'file-length" "FILE-LENGTH: The value 3 is not of type (OR FILE-STREAM SYNONYM-STREAM BROADCAST-STREAM)" :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
       "WRITE-CHAR: The value 3 is not of type STREAM"
+      (:TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
+      a
       "*STANDARD-OUTPUT*: The value #S(SNC-X) is not of type STREAM"
       (T CHARACTER)
       :TYPE-ERROR
@@ -43301,7 +43671,7 @@ standalone:
       ("unread-char" "UNREAD-CHAR: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
       ("file-position" "FILE-POSITION: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
       ("file-position-set" "FILE-POSITION: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
-      ("file-length" "FILE-LENGTH: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
+      ("file-length" "FILE-LENGTH: The value 3 is not of type (OR FILE-STREAM SYNONYM-STREAM BROADCAST-STREAM)" :TYPE-ERROR :TYPE-ERROR)
       ("input-stream-p" "INPUT-STREAM-P: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
       ("output-stream-p" "OUTPUT-STREAM-P: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
       ("open-stream-p" "OPEN-STREAM-P: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
@@ -44387,8 +44757,14 @@ standalone:
                     (bit-vector-p (coerce '(1 0) 'bit-vector))
                     (bit-vector-p (concatenate 'bit-vector '(1) #(0)))
                     (let ((s 'bit-vector)) (array-element-type (coerce '(1 0) s))))))
+      ;; bit and sbit take a subscript for every dimension, none of a rank 0 array
+      (print (let ((a (make-array '(2 2) :element-type 'bit :initial-element 0))
+                   (z (make-array nil :element-type 'bit :initial-element 0)))
+               (setf (bit a 0 1) 1 (sbit z) 1)
+               (list (bit a 0 1) (sbit a 0 0) (bit z) (incf (sbit a 1 1)) a (bit #*01 1))))
     stdout: |
       ((T T T T NIL T NIL NIL) (T T NIL NIL T BIT (SIMPLE-BIT-VECTOR 4) (BIT-VECTOR 4) T NIL) (#*0100 #*1110 #*1010 #*0101 #*1011 #*0001 #*1000 #*0010 #*1101 #*0111 #*1001) (T #*1010 #2A((0 1) (1 0))) (BIT BIT T T BIT))
+      (1 0 1 1 #2A((0 1) (0 1)) 1)
   # The stamp survives the sequence operators, printing spells #* and class-of
   # answers bit-vector.
   - name: bit-vector-preservation-across-sequence-ops
@@ -45013,11 +45389,11 @@ standalone:
       T
   - name: lone-shadow
     source: |
-      (print (shadow 'ci-lone-foo))
+      (print (list (shadow 'ci-lone-foo) (shadow 'ci-lone-foo :keyword)))
       (print (handler-case (shadow 'ci-lone-foo "CI-LONE-NOPE")
                (package-error (c) (list (package-error-package c) (princ-to-string c)))))
     stdout: |
-      T
+      (T T)
       ("CI-LONE-NOPE" "SHADOW: no such package: CI-LONE-NOPE")
   - name: a-comma-in-a-backquoted-vector
     source: |
@@ -45057,19 +45433,19 @@ standalone:
       (T T)
   - name: lone-shadowing-import
     source: |
-      (print (shadowing-import 'ci-lone-foo))
+      (print (list (shadowing-import 'ci-lone-foo) (shadowing-import 'ci-lone-foo :keyword)))
       (print (handler-case (shadowing-import 'ci-lone-foo "CI-LONE-NOPE")
                (package-error (c) (list (package-error-package c) (princ-to-string c)))))
     stdout: |
-      T
+      (T T)
       ("CI-LONE-NOPE" "SHADOWING-IMPORT: no such package: CI-LONE-NOPE")
   - name: lone-unintern
     source: |
-      (print (unintern 'car))
+      (print (list (unintern 'car) (unintern :ci-lone-foo :keyword) (unintern 'car :keyword)))
       (print (handler-case (unintern 'car "CI-LONE-NOPE")
                (package-error (c) (list (package-error-package c) (princ-to-string c)))))
     stdout: |
-      NIL
+      (NIL T NIL)
       ("CI-LONE-NOPE" "UNINTERN: no such package: CI-LONE-NOPE")
   - name: runtime-package-export-unexport-unintern-checks
     source: |
@@ -45108,6 +45484,32 @@ standalone:
         (print (handler-case (funcall thunk)
                  (package-error (c) (list (package-error-package c) (princ-to-string c))))))
       (print (find-package "CI-CHK-Z"))
+      (defvar *k* :keyword)
+      (make-package "CI-CHK-Q" :use nil)
+      (print (list (export :ci-chk-k1 *k*) (unexport :ci-chk-k1 *k*) (import 'ci-chk-k2 *k*) (shadow "CI-CHK-K3" *k*)
+                   (shadowing-import 'ci-chk-k4 *k*) (unintern :ci-chk-k1 *k*) (unintern 'ci-chk-k5 *k*) (unuse-package :cl *k*)
+                   (use-package *k* "CI-CHK-Q") (unuse-package *k* "CI-CHK-Q")))
+      (print (list (perr (lambda () (export 'ci-chk-k6 *k*))) (perr (lambda () (use-package :cl *k*)))))
+      (let* ((c (make-package "CI-CHK-C" :use nil)) (d (make-package "CI-CHK-D" :use nil))
+             (s (intern "S" c)) (u (intern "U" c)) (acc nil))
+        (import s d)
+        (delete-package c)
+        (print (list (import u d) (shadowing-import u d) (eq (find-symbol "S" d) s) (eq (find-symbol "U" d) u)
+                     (export s d) (unintern s d) (use-package d d) (eq (intern "U" d) u)))
+        (do-symbols (x d) (push x acc))
+        (print (equal acc (list u)))
+        (print (let ((*package* d))
+                 (delete-package d)
+                 (list (perr (lambda () (shadow "X"))) (perr (lambda () (intern "X")))))))
+      (make-package "CI-CHK-U" :use nil)
+      (use-package :cl "CI-CHK-U")
+      (import '(ci-chk-l1 ci-chk-l2) "CI-CHK-U")
+      (shadowing-import 'ci-chk-l3 "CI-CHK-U")
+      (export 'ci-chk-l1 "CI-CHK-U")
+      (use-package "CI-CHK-U")
+      (unuse-package "CI-CHK-U")
+      (print (mapcar (lambda (n) (multiple-value-list (find-symbol n "CI-CHK-U")))
+                     '("CI-CHK-L1" "CI-CHK-L2" "CI-CHK-L3" "CAR")))
     stdout: |
       :PERR
       :PERR
@@ -45130,6 +45532,12 @@ standalone:
       ("CI-CHK-NOPE" "RENAME-PACKAGE: no such package: CI-CHK-NOPE")
       (:CI-CHK-NOPE "PACKAGE-NICKNAMES: no such package: CI-CHK-NOPE")
       NIL
+      (T T T T T T NIL T T T)
+      (:PERR :PERR)
+      (T T T T T T T T)
+      T
+      (:PERR :PERR)
+      ((CI-CHK-L1 :EXTERNAL) (CI-CHK-L2 :INTERNAL) (CI-CHK-L3 :INTERNAL) (CAR :INHERITED))
   - name: with-package-iterator-agrees-with-find-symbol-and-refuses-bad-types
     source: |
       (defvar *bad* nil)
@@ -45335,6 +45743,33 @@ standalone:
       (print (list (slot-value (make-instance 'png) 'only-jpg)
                    (setf (slot-value (make-instance 'png) 'only-jpg) 4)
                    (slot-value (make-instance 'jpg) 'only-jpg)))
+      ;; Every operation calls it, its name written or computed, and whichever way the
+      ;; classes that do declare the slot hold it: at one place, at two, in the class.
+      (defclass gif () ((frames :allocation :class :initform 1) (size :initform 2)))
+      (defclass tif () ((pages) (size :initform 3)))
+      (defclass raw () ())
+      (defvar *asked* nil)
+      (defmethod slot-missing (class (o raw) name op &optional (value nil value-p))
+        (push (list (class-name class) name op value-p value) *asked*)
+        (list name))
+      (defmacro asked (form) `(list (setq *asked* nil) ,form *asked*))
+      (defmacro each-access (slot)
+        `(let ((o (make-instance 'raw)))
+           (print (list (asked (slot-value o ,slot)) (asked (setf (slot-value o ,slot) 7))
+                        (asked (slot-boundp o ,slot)) (asked (eq o (slot-makunbound o ,slot)))))))
+      (each-access 'nope)
+      (each-access 'only-jpg)
+      (each-access 'size)
+      (each-access 'frames)
+      (dolist (name '(nope size)) (each-access name))
+      (print (list (slot-exists-p (make-instance 'raw) 'size) *asked*))
+      (dolist (o (list (make-instance 'gif) (make-instance 'tif)))
+        (let ((name 'size))
+          (print (list (slot-value o 'size) (slot-value o name) (slot-boundp o 'size) (slot-boundp o name)
+                       (setf (slot-value o 'size) 4) (setf (slot-value o name) 5) (slot-value o 'size)
+                       (eq o (slot-makunbound o 'size)) (slot-boundp o name)))))
+      (print (mapcar (lambda (name) (handler-case (slot-boundp (make-instance 'tif) name) (error () :error)))
+                     '(pages size frames)))
     stdout: |
       ((:LAZY) (:LAZY))
       ((:LAZY) (:LAZY) (:LAZY) (:LAZY))
@@ -45342,6 +45777,85 @@ standalone:
       ((:MISSING NOPE SLOT-VALUE NIL) 3)
       "The slot NOPE is missing"
       ((:MISSING ONLY-JPG SLOT-VALUE NIL) 4 1)
+      ((NIL (NOPE) ((RAW NOPE SLOT-VALUE NIL NIL))) (NIL 7 ((RAW NOPE SETF T 7))) (NIL T ((RAW NOPE SLOT-BOUNDP NIL NIL))) (NIL T ((RAW NOPE SLOT-MAKUNBOUND NIL NIL))))
+      ((NIL (ONLY-JPG) ((RAW ONLY-JPG SLOT-VALUE NIL NIL))) (NIL 7 ((RAW ONLY-JPG SETF T 7))) (NIL T ((RAW ONLY-JPG SLOT-BOUNDP NIL NIL))) (NIL T ((RAW ONLY-JPG SLOT-MAKUNBOUND NIL NIL))))
+      ((NIL (SIZE) ((RAW SIZE SLOT-VALUE NIL NIL))) (NIL 7 ((RAW SIZE SETF T 7))) (NIL T ((RAW SIZE SLOT-BOUNDP NIL NIL))) (NIL T ((RAW SIZE SLOT-MAKUNBOUND NIL NIL))))
+      ((NIL (FRAMES) ((RAW FRAMES SLOT-VALUE NIL NIL))) (NIL 7 ((RAW FRAMES SETF T 7))) (NIL T ((RAW FRAMES SLOT-BOUNDP NIL NIL))) (NIL T ((RAW FRAMES SLOT-MAKUNBOUND NIL NIL))))
+      ((NIL (NOPE) ((RAW NOPE SLOT-VALUE NIL NIL))) (NIL 7 ((RAW NOPE SETF T 7))) (NIL T ((RAW NOPE SLOT-BOUNDP NIL NIL))) (NIL T ((RAW NOPE SLOT-MAKUNBOUND NIL NIL))))
+      ((NIL (SIZE) ((RAW SIZE SLOT-VALUE NIL NIL))) (NIL 7 ((RAW SIZE SETF T 7))) (NIL T ((RAW SIZE SLOT-BOUNDP NIL NIL))) (NIL T ((RAW SIZE SLOT-MAKUNBOUND NIL NIL))))
+      (NIL ((RAW SIZE SLOT-MAKUNBOUND NIL NIL)))
+      (2 2 T T 4 5 5 T NIL)
+      (3 3 T T 4 5 5 T NIL)
+      (NIL T :ERROR)
+  # A method on either takes every change-class of its program through the generic
+  # function, so it runs alone, not in the corpus.
+  - name: clos-methods-on-change-class-and-update-instance-for-different-class
+    source: |
+      ;; An auxiliary method on change-class runs around the system's, whatever names the
+      ;; class; (t symbol) is a method too, which calls the generic again with the class.
+      (defclass ccm-a () ((a :initarg :a) (b :initform :b :initarg :b)))
+      (defclass ccm-b () ((a :initarg :a) (d :initform :d :initarg :d)))
+      (defclass ccm-c (ccm-a) ())
+      (defvar *log* nil)
+      (defun note (&rest entry) (push entry *log*))
+      (defun taken () (prog1 (reverse *log*) (setq *log* nil)))
+      (defun slots (o)
+        (cons (type-of o)
+              (mapcar (lambda (slot) (if (slot-exists-p o slot) (if (slot-boundp o slot) (slot-value o slot) :unbound) '-))
+                      '(a b d e))))
+      (defmethod change-class :before ((o ccm-a) (class standard-class) &rest initargs)
+        (note :before (type-of o) (class-name class) initargs))
+      (defmethod change-class :after ((o ccm-b) (class (eql (find-class 'ccm-a))) &key (b 1))
+        (note :after (type-of o) b))
+      (let ((o (make-instance 'ccm-a :a 1)) (name 'ccm-a))
+        (print (list (eq o (change-class o 'ccm-b :d 5)) (slots o) (taken)))
+        (print (list (eq o (change-class o name :b 7)) (slots o) (taken)))
+        (print (list (eq o (change-class o (find-class 'ccm-b))) (slots o) (taken))))
+      (let ((o (make-instance 'ccm-c :a 1)))
+        (print (list (eq o (apply #'change-class o 'ccm-b '(:a 3))) (slots o) (taken))))
+      (defclass ccm-d () ((a :initarg :a)))
+      (defmethod change-class ((o ccm-d) (class standard-class) &rest initargs)
+        (note :primary (type-of o) (next-method-p) initargs)
+        (note :changed (type-of (call-next-method o class :a 99)))
+        :value)
+      (defmethod change-class :around ((o ccm-d) class &rest initargs)
+        (declare (ignore initargs))
+        (note :around (symbolp class))
+        (if (slot-boundp o 'a) (call-next-method) :kept))
+      (let ((o (make-instance 'ccm-d)))
+        (print (list (change-class o 'ccm-b) (slots o) (taken)))
+        (setf (slot-value o 'a) 1)
+        (print (list (change-class o 'ccm-b :a 2) (slots o) (taken))))
+      (print (list (handler-case (change-class (make-instance 'ccm-b) 'ccm-nope) (error () :error))
+                   (handler-case (change-class 5 'ccm-a) (error () :error)) (taken)))
+      ;; change-class hands update-instance-for-different-class a copy from before the
+      ;; change, the instance and the initargs; the system method fills the added slots.
+      (defclass ccm-e () ((a :allocation :class :initform :shared) (d :initarg :d) (e :initarg :e :initform :e)))
+      (defmethod update-instance-for-different-class ((from ccm-b) (to ccm-e) &rest initargs)
+        (note (eq from to) (slots from) (slots to) initargs)
+        (setf (slot-value to 'd) (list (slot-value from 'a)))
+        :ignored)
+      (defmethod update-instance-for-different-class :after ((from ccm-e) (to ccm-b) &rest initargs)
+        (note (slots from) (slots to) initargs))
+      (let ((o (make-instance 'ccm-b :a 1)))
+        (print (list (eq o (change-class o 'ccm-e :e 6)) (slots o) (taken)))
+        (print (list (eq o (change-class o (find-class 'ccm-b) :a 2)) (slots o) (taken)))
+        (print (list (slots (change-class o 'ccm-a)) (taken))))
+      (print (slots (update-instance-for-different-class (make-instance 'ccm-a :a 4)
+                                                         (allocate-instance (find-class 'ccm-e))
+                                                         :d 8)))
+    stdout: |
+      (T (CCM-B 1 - 5 -) ((:BEFORE CCM-A CCM-B (:D 5))))
+      (T (CCM-A 1 7 - -) ((:AFTER CCM-A 7)))
+      (T (CCM-B 1 - :D -) ((:BEFORE CCM-A CCM-B NIL)))
+      (T (CCM-B 3 - :D -) ((:BEFORE CCM-C CCM-B (:A 3))))
+      (:KEPT (CCM-D :UNBOUND - - -) ((:AROUND T)))
+      (:VALUE (CCM-B 99 - :D -) ((:AROUND T) (:AROUND NIL) (:PRIMARY CCM-D T (:A 2)) (:CHANGED CCM-B)))
+      (:ERROR :ERROR NIL)
+      (T (CCM-E :SHARED - (1) :UNBOUND) ((NIL (CCM-B 1 - :D -) (CCM-E :SHARED - :D :UNBOUND) (:E 6))))
+      (T (CCM-B 2 - (1) -) (((CCM-E :SHARED - (1) :UNBOUND) (CCM-B 2 - (1) -) (:A 2))))
+      ((CCM-A 2 :B - -) ((:AFTER CCM-A 1)))
+      (CCM-E :SHARED - 8 :E)
   # A funcallable class adds an arm to every dispatcher of its program, so it runs
   # alone, not in the corpus.
   - name: funcallable-instances-call-their-installed-function
@@ -45802,10 +46316,27 @@ standalone:
         (print (list (length (compute-applicable-methods (ensure-generic-function 'g) '("a"))) (length (compute-applicable-methods (ensure-generic-function 'g) '(1))) (g "a")))
         (remove-method (ensure-generic-function 'g) m)
         (print (list (length (compute-applicable-methods (ensure-generic-function 'g) '("a"))) (length (compute-applicable-methods (ensure-generic-function 'g) '(1))) (g "a"))))
+      ;; Until its form runs, a method below the top level is no part of a call, and the
+      ;; class its specializers name does not exist.
+      (defgeneric h (x c) (:method (x c) (list :default x)))
+      (defclass early () ())
+      (defclass early-too () ())
+      (print (list (h 1 (find-class 'early)) (type-of (change-class (make-instance 'early) (find-class 'early-too)))))
+      (handler-case
+          (progn (defclass late () ())
+                 (defmethod h :around ((x late) (c (eql (find-class 'late)))) (list :late (car (call-next-method))))
+                 (defmethod change-class :after ((x late) (c (eql (find-class 'late))) &rest initargs)
+                   (print (list :changed initargs))))
+        (error (e) (print e)))
+      (print (list (h 1 (find-class 'late)) (h (make-instance 'late) (find-class 'late))
+                   (type-of (change-class (make-instance 'late) (find-class 'late)))))
     stdout: |
       2
       (2 2 :STR)
       (1 2 :T)
+      ((:DEFAULT 1) EARLY-TOO)
+      (:CHANGED NIL)
+      ((:DEFAULT 1) (:LATE :DEFAULT) LATE)
   - name: generic-function-protocol
     source: |
       ;; Generic function and method metaobjects (AMOP 5.3-5.4): ensure-generic-function,

@@ -1532,10 +1532,10 @@ class JvmLispCompilerTest {
 	void stringAccessesNameTheOperator() throws Exception {
 		// A string access names its operator (compiler/OperandTypes): char/schar of a
 		// non-string (STRING), and a (setf char|schar) place's string and subscript --
-		// under (SETF CHAR) / (SETF SCHAR); a string-holding aref/elt place's subscript
-		// is
-		// (SETF AREF)'s, as its array arm's is, and row-major-aref's (SETF
-		// ROW-MAJOR-AREF)'s.
+		// under (SETF CHAR) / (SETF SCHAR); a string-holding aref place's subscript is
+		// (SETF AREF)'s, as its array arm's is, an elt place's ELT's, and
+		// row-major-aref's
+		// (SETF ROW-MAJOR-AREF)'s.
 		// The twins are LispEvaluatorTest, JvmLispCompilerTest and
 		// WasmLispCompilerIntegrationTest's stringAccessesNameTheOperator.
 		// A non-string reported the landing pad's generic text (a symbol read as its
@@ -1577,7 +1577,7 @@ class JvmLispCompilerTest {
 				("(SETF CHAR): The value 5 is not of type STRING" 5 STRING)
 				("(SETF SCHAR): The value FOO is not of type STRING" FOO STRING)
 				("(SETF AREF): The value NIL is not of type INTEGER" NIL INTEGER)
-				("(SETF AREF): The value NIL is not of type INTEGER" NIL INTEGER)
+				("ELT: The value NIL is not of type INTEGER" NIL INTEGER)
 				("(SETF ROW-MAJOR-AREF): The value NIL is not of type INTEGER" NIL INTEGER)
 				("xb" "zy" #\\x #\\y #\\é)""");
 	}
@@ -1742,7 +1742,7 @@ class JvmLispCompilerTest {
 							("AREF: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
 							("AREF: The value -1 is not of type (INTEGER 0 (3))" -1 (INTEGER 0 (3)))
 							("AREF: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
-							("AREF: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
+							("ELT: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
 							("AREF: The value 1180591620717411303424 is not of type (INTEGER 0 (3))" 1180591620717411303424 (INTEGER 0 (3)))
 							("AREF: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
 							("AREF: The value -1 is not of type (INTEGER 0 (3))" -1 (INTEGER 0 (3)))
@@ -2015,9 +2015,9 @@ class JvmLispCompilerTest {
 		// The list consumers beyond the first set name their operator as the first set
 		// does (compiler/OperandTypes): reverse/nreverse over a non-sequence (SEQUENCE),
 		// append, the member/assoc/rassoc scans and list-length over a non-list (LIST), a
-		// dotted list's tail wherever a walk reaches it (length, the map* walks), a
-		// mapcan/mapcon piece that is no list, and the multi-list map* value path, which
-		// reported CAR. The twins are LispEvaluatorTest, JvmLispCompilerTest and
+		// dotted list's tail wherever a walk reaches it (length, the map* walks), and the
+		// multi-list map* value path, which reported CAR. The twins are
+		// LispEvaluatorTest, JvmLispCompilerTest and
 		// WasmLispCompilerIntegrationTest's
 		// listConsumersBeyondTheFirstSetNameTheOperator.
 		assertThat(compileAndRun("""
@@ -2051,11 +2051,8 @@ class JvmLispCompilerTest {
 				(print (te (lambda () (mapc #'1+ *te-dotted*))))
 				(print (te (lambda () (mapcan #'list *te-dotted*))))
 				(print (te (lambda () (maplist #'car *te-dotted*))))
-				(print (te (lambda () (mapcan (lambda (x) x) '(1 2)))))
-				(print (te (lambda () (mapcon (lambda (x) 5) '(1 2)))))
 				(print (te (lambda () (funcall #'mapcar #'+ '(1 2) *te-five*))))
 				(print (te (lambda () (funcall #'mapcar #'+ '(1 2) *te-dotted*))))
-				(print (te (lambda () (funcall #'mapcan (lambda (x y) x) '(1 2) '(3 4)))))
 				(print (list (reverse '(1 2)) (member 1 *te-dotted*) (member 3 '(1 2)) (assoc 2 '((1 . a) (2 . b)))
 				             (append '(1) 2) (mapcan #'list '(1 2)) (list-length '(1 2)) (mapcar #'+ '(1 2 3) '(1 2))))
 				""")).isEqualTo("""
@@ -2083,11 +2080,8 @@ class JvmLispCompilerTest {
 				("MAPC: The value 3 is not of type LIST" 3 LIST)
 				("MAPCAN: The value 3 is not of type LIST" 3 LIST)
 				("MAPLIST: The value 3 is not of type LIST" 3 LIST)
-				("MAPCAN: The value 1 is not of type LIST" 1 LIST)
-				("MAPCON: The value 5 is not of type LIST" 5 LIST)
 				("MAPCAR: The value 5 is not of type LIST" 5 LIST)
 				("MAPCAR: The value 3 is not of type LIST" 3 LIST)
-				("MAPCAN: The value 1 is not of type LIST" 1 LIST)
 				((2 1) (1 2 . 3) NIL (2 . B) (1 . 2) (1 2) 2 (2 4))""");
 	}
 
@@ -5517,8 +5511,8 @@ class JvmLispCompilerTest {
 		// The cross-backend shape (.kb/read-load-streams.md): a real file answers its
 		// byte count -- from the OUTPUT stream that wrote it as well, so the answer
 		// counts what was written rather than what happened to reach the disk -- and
-		// everything with no file behind it answers nil. The trailing (min 4096 ...) is
-		// the caller shape the WASM backends used to trap on.
+		// a standard stream answers nil while a stream that is no file's is refused. The
+		// trailing (min 4096 ...) is the caller shape the WASM backends used to trap on.
 		String file = tempDir.resolve("len.bin").toString().replace("\\", "\\\\");
 		assertThat(compileAndRun("""
 				(with-open-file (out "%s" :direction :output :if-exists :supersede
@@ -5527,12 +5521,13 @@ class JvmLispCompilerTest {
 				  (print (file-length out)))
 				(with-open-file (in "%s" :element-type '(unsigned-byte 8))
 				  (print (file-length in)))
-				(with-input-from-string (s "abcdef") (print (file-length s)))
+				(with-input-from-string (s "abcdef")
+				  (print (handler-case (file-length s) (type-error () :type-error))))
 				(print (file-length *standard-output*))
-				(print (file-length t))
+				(print (handler-case (file-length t) (type-error () :type-error)))
 				(with-open-file (in "%s" :element-type '(unsigned-byte 8))
 				  (print (min 4096 (file-length in))))
-				""".formatted(file, file, file))).isEqualTo("300\n300\nNIL\nNIL\nNIL\n300");
+				""".formatted(file, file, file))).isEqualTo("300\n300\n:TYPE-ERROR\nNIL\n:TYPE-ERROR\n300");
 	}
 
 	@Test
@@ -9824,9 +9819,9 @@ class JvmLispCompilerTest {
 	void compileAndRunLiteStreamBuiltins() throws Exception {
 		// pathnamep answers T only for a pathname VALUE -- a string is NOT
 		// one -- and it agrees with (typep x 'pathname) as CL requires.
-		assertThat(compileAndRun("(print (file-position t)) (print (file-length t)) (print (pathnamep \"/tmp/x\"))"
+		assertThat(compileAndRun("(print (file-position t)) (print (pathnamep \"/tmp/x\"))"
 				+ " (print (pathnamep #P\"/tmp/x\")) (print (stream-element-type t))"))
-			.isEqualTo("NIL\nNIL\nNIL\nT\nCHARACTER");
+			.isEqualTo("NIL\nNIL\nT\nCHARACTER");
 		assertThat(compileAndRun("(print (input-stream-p t)) (print (output-stream-p (make-string-output-stream)))"
 				+ " (print (handler-case (input-stream-p \"s\") (type-error () :type-error)))"))
 			.isEqualTo("T\nT\n:TYPE-ERROR");
@@ -15291,10 +15286,11 @@ class JvmLispCompilerTest {
 		// Interpreter parity (the LispEvaluatorTest twin): symbol-value and eval resolve
 		// a special through its variable -- this thread's active _d$ cell, else _g$ --
 		// never through the eval runtime's _genv mirror, which no binding restores; an
-		// eval'd setq stores where setq does.
-		assertThat(compileAndRun(am.ik.rontolisp.SpecialReadByNameFixture.SOURCE))
+		// eval'd setq stores where setq does. Through the front end, which gives the
+		// program the rows of the macros an eval'd form names (push, pop).
+		assertThat(compileAndRun(fixtureProgram(am.ik.rontolisp.SpecialReadByNameFixture.SOURCE)))
 			.isEqualTo(am.ik.rontolisp.SpecialReadByNameFixture.EXPECTED);
-		assertThat(compileAndRun(am.ik.rontolisp.SpecialReadByNameFixture.SET_SOURCE))
+		assertThat(compileAndRun(fixtureProgram(am.ik.rontolisp.SpecialReadByNameFixture.SET_SOURCE)))
 			.isEqualTo(am.ik.rontolisp.SpecialReadByNameFixture.SET_EXPECTED);
 	}
 

@@ -1499,6 +1499,7 @@ public final class Environment implements Scope {
 		registerTypeConversion(env);
 		registerHashTables(env);
 		registerArrays(env);
+		registerElt(env);
 		registerPackages(env);
 		registerMutexes(env);
 		registerConsCas(env);
@@ -2066,6 +2067,36 @@ public final class Environment implements Scope {
 			throw new LispEvalException(LispNames.MAKE_ARRAY + ": :fill-pointer out of range");
 		}
 		return fillPointer;
+	}
+
+	// elt's own functions, over the built-in length, aref and list walk: a program's
+	// method
+	// on one of those names makes the name a generic function, which these do not follow.
+	private static void registerElt(Environment env) {
+		LispFunction length = (LispFunction) env.lookupFunction(LispNames.LENGTH);
+		LispFunction aref = (LispFunction) env.lookupFunction(LispNames.AREF);
+		LispFunction cell = (LispFunction) env.lookupFunction(LispNames.ELT_CELL);
+		// %elt-index: an index of a string or a vector, below its length -- the fill
+		// pointer of one that has it, which aref and char read past.
+		LispFunction eltIndex = new LispFunction(LispNames.ELT_INDEX, args -> {
+			requireArgCount(LispNames.ELT_INDEX, args, 2);
+			LispVal index = args.get(1);
+			long at = subscriptValue(index);
+			long bound = ((LispInteger) length.body().apply(args.subList(0, 1))).value();
+			if (at < 0 || at >= bound) {
+				throw OperandTypeException.outOfRange(index, bound, LispNames.ELT_INDEX);
+			}
+			return index;
+		});
+		env.defineFunction(LispNames.ELT_INDEX, eltIndex);
+		env.defineFunction(LispNames.ELT, new LispFunction(LispNames.ELT, args -> {
+			requireArgCount(LispNames.ELT, args, 2);
+			if (args.get(0) instanceof LispCons || args.get(0) instanceof LispNil) {
+				return ((LispCons) cell.body().apply(args)).car();
+			}
+			eltIndex.body().apply(args);
+			return args.get(0) instanceof LispString ? charRef(LispNames.CHAR, args) : aref.body().apply(args);
+		}));
 	}
 
 	private static void registerArrays(Environment env) {
@@ -4604,12 +4635,13 @@ public final class Environment implements Scope {
 		}));
 		env.defineFunction(LispNames.LOGBITP, new LispFunction(LispNames.LOGBITP, args -> {
 			requireArgCount(LispNames.LOGBITP, args, 2);
-			int index = (int) asLong(args.get(0));
-			if (index >= 0 && args.get(1) instanceof LispInteger i) {
-				// An index at or past the sign bit reads the sign.
-				return (i.value() >>> Math.min(index, 63) & 1) == 1 ? LispTrue.INSTANCE : LispNil.INSTANCE;
+			// An index at or past the sign bit reads the sign, however wide it is.
+			if (args.get(0) instanceof LispInteger at && at.value() >= 0 && args.get(1) instanceof LispInteger i) {
+				return (i.value() >>> Math.min(at.value(), 63) & 1) == 1 ? LispTrue.INSTANCE : LispNil.INSTANCE;
 			}
-			return asBigInteger(args.get(1)).testBit(index) ? LispTrue.INSTANCE : LispNil.INSTANCE;
+			BigInteger index = asBigInteger(args.get(0)).min(BigInteger.valueOf(Integer.MAX_VALUE))
+				.max(BigInteger.ONE.negate());
+			return asBigInteger(args.get(1)).testBit(index.intValue()) ? LispTrue.INSTANCE : LispNil.INSTANCE;
 		}));
 		env.defineFunction(LispNames.LOGTEST, new LispFunction(LispNames.LOGTEST, args -> {
 			requireArgCount(LispNames.LOGTEST, args, 2);
@@ -5214,6 +5246,8 @@ public final class Environment implements Scope {
 				keys = keyCell.cdr();
 				data = dataCell.cdr();
 			}
+			requireList(keys);
+			requireList(data);
 			for (int i = pairs.size() - 1; i >= 0; i--) {
 				result = new LispCons(pairs.get(i), result);
 			}
@@ -5230,6 +5264,7 @@ public final class Environment implements Scope {
 				elements.add((element instanceof LispCons pair) ? new LispCons(pair.car(), pair.cdr()) : element);
 				cur = cell.cdr();
 			}
+			requireList(cur);
 			LispVal result = LispNil.INSTANCE;
 			for (int i = elements.size() - 1; i >= 0; i--) {
 				result = new LispCons(elements.get(i), result);
@@ -5248,10 +5283,7 @@ public final class Environment implements Scope {
 			// (last list n): the last n conses. A lead cursor runs n cells ahead, then
 			// both advance until it falls off the end. n beyond the length answers the
 			// whole list; n of 0 answers the terminating atom.
-			long n = asLong(args.get(1));
-			if (n < 0) {
-				throw new LispEvalException(LispNames.LAST + ": the count must be a non-negative integer");
-			}
+			long n = listCount(args.get(1)).min(BigInteger.valueOf(Long.MAX_VALUE)).longValue();
 			LispVal lead = cur;
 			while (n > 0 && lead instanceof LispCons cell) {
 				lead = cell.cdr();
@@ -5271,12 +5303,12 @@ public final class Environment implements Scope {
 			// count past the end -- ANSI passes most-positive-fixnum + 1 -- decides by
 			// subtraction instead of by walking.
 			List<LispVal> elements = new java.util.ArrayList<>();
-			LispVal cur = args.get(0);
+			LispVal cur = requireList(args.get(0));
 			while (cur instanceof LispCons cell) {
 				elements.add(cell.car());
 				cur = cell.cdr();
 			}
-			java.math.BigInteger count = args.size() > 1 ? butlastCount(args.get(1)) : java.math.BigInteger.ONE;
+			java.math.BigInteger count = args.size() > 1 ? listCount(args.get(1)) : java.math.BigInteger.ONE;
 			java.math.BigInteger keep = java.math.BigInteger.valueOf(elements.size()).subtract(count);
 			LispVal result = LispNil.INSTANCE;
 			int kept = keep.signum() <= 0 ? 0 : keep.min(java.math.BigInteger.valueOf(elements.size())).intValueExact();
@@ -5622,16 +5654,15 @@ public final class Environment implements Scope {
 		// "expects 2 arguments" to every (apply #'set-difference x y :test f).
 	}
 
-	// butlast's optional count, widened to BigInteger: it is compared against a list
-	// length and is allowed to exceed the fixnum range (most-positive-fixnum + 1 is one
-	// of the counts CL has to answer nil for).
-	private static java.math.BigInteger butlastCount(LispVal value) {
-		return switch (value) {
-			case LispInteger integer -> java.math.BigInteger.valueOf(integer.value());
-			case LispBigInteger big -> big.value();
-			default ->
-				throw new LispEvalException(LispNames.BUTLAST + " expects an integer count, got: " + value.print());
-		};
+	// The optional count of last and butlast, widened to BigInteger: it is allowed to
+	// exceed the fixnum range (most-positive-fixnum + 1 is one of the counts CL has to
+	// answer for), and not to be negative.
+	private static BigInteger listCount(LispVal value) {
+		BigInteger count = asBigInteger(value);
+		if (count.signum() < 0) {
+			throw OperandTypeException.notOfType(value, List.of(OperandTypes.INTEGER_TYPE, 0L));
+		}
+		return count;
 	}
 
 	/**
@@ -6027,6 +6058,21 @@ public final class Environment implements Scope {
 	}
 
 	/**
+	 * The index a nil end stands for: a sequence's length, which a dotted list has none
+	 * of, as {@code length} says of it.
+	 */
+	private static int wholeLength(String name, LispVal sequence, int length) {
+		LispVal tail = sequence;
+		while (tail instanceof LispCons cell) {
+			tail = cell.cdr();
+		}
+		if (tail != sequence && !(tail instanceof LispNil)) {
+			throw OperandTypeException.of(tail, OperandTypes.Kind.SEQUENCE, name);
+		}
+		return length;
+	}
+
+	/**
 	 * Reads the {@code index}-th element of a sequence (list, string, or general 1-D
 	 * array). Bounds are assumed to be checked already by the caller ({@code replace}).
 	 */
@@ -6238,6 +6284,15 @@ public final class Environment implements Scope {
 			return val;
 		}
 		throw OperandTypeException.of(val, OperandTypes.Kind.LIST, operator);
+	}
+
+	// A list argument of an operator without a row of its own: the report is unnamed, as
+	// the compiled %check-list's is.
+	private static LispVal requireList(LispVal val) {
+		if (val instanceof LispCons || val instanceof LispNil) {
+			return val;
+		}
+		throw OperandTypeException.of(val, OperandTypes.Kind.LIST);
 	}
 
 	/**
@@ -7309,7 +7364,7 @@ public final class Environment implements Scope {
 			requireMinArgCount(LispNames.OPEN, args, 1);
 			String openPath = PathnameOps.designatorNamestring(args.get(0));
 			if (openPath == null) {
-				throw new LispEvalException(LispNames.OPEN + " expects a pathname designator");
+				throw OperandTypeException.notAPathname(args.get(0));
 			}
 			LispString path = new LispString(openPath);
 			// The CL keyword-argument shape ((open path :direction :input :element-type
@@ -9676,24 +9731,26 @@ public final class Environment implements Scope {
 			checkBoundingIndices(target, bounds[0], bounds[1]);
 			checkBoundingIndices(source, bounds[2], bounds[3]);
 			int start1 = requireIndex(LispNames.REPLACE, bounds[0]);
-			int end1 = bounds[1] instanceof LispNil ? length1 : requireIndex(LispNames.REPLACE, bounds[1]);
+			int end1 = bounds[1] instanceof LispNil ? wholeLength(LispNames.REPLACE, target, length1)
+					: requireIndex(LispNames.REPLACE, bounds[1]);
 			int start2 = requireIndex(LispNames.REPLACE, bounds[2]);
-			int end2 = bounds[3] instanceof LispNil ? length2 : requireIndex(LispNames.REPLACE, bounds[3]);
+			int end2 = bounds[3] instanceof LispNil ? wholeLength(LispNames.REPLACE, source, length2)
+					: requireIndex(LispNames.REPLACE, bounds[3]);
 			int copied = Math.min(end1 - start1, end2 - start2);
 			// Common Lisp REPLACE is destructive: mutate the target sequence in place and
 			// return it, so buffers filled by successive REPLACE calls (cl-who's
 			// string-list-to-string, uax-15's canonical-ordering's
 			// (setf (subseq vec beg end) sorted)) accumulate correctly.
-			if (target instanceof LispString targetStr) {
-				String s2 = requireString(LispNames.REPLACE, source);
-				// ... except into a SOURCE LITERAL, which is never written on any
-				// backend (.kb/string-write-runtime.md): the write lands on a fresh
-				// copy and reaches the program only through the return value, since a
-				// function call has no place to rebind. That is what the three compile
-				// paths already answer -- their functional branch builds the new string
-				// and the source constant never moves.
-				LispString into = targetStr.sourceLiteral() ? targetStr.copyForBulkWrite() : targetStr;
-				into.replaceInPlace(start1, s2, start2, copied);
+			// ... except into a SOURCE LITERAL, which is never written on any
+			// backend (.kb/string-write-runtime.md): the write lands on a fresh
+			// copy and reaches the program only through the return value, since a
+			// function call has no place to rebind. That is what the three compile
+			// paths already answer -- their functional branch builds the new string
+			// and the source constant never moves.
+			LispString into = target instanceof LispString targetStr
+					? (targetStr.sourceLiteral() ? targetStr.copyForBulkWrite() : targetStr) : null;
+			if (into != null && source instanceof LispString sourceStr) {
+				into.replaceInPlace(start1, sourceStr.value(), start2, copied);
 				return into;
 			}
 			if (target instanceof LispIntVector targetIv && source instanceof LispIntVector sourceIv && copied > 0
@@ -9706,7 +9763,7 @@ public final class Environment implements Scope {
 				LispIntVector.copy(sourceIv, start2, targetIv, start1, copied);
 				return targetIv;
 			}
-			// All three destructive arms below read the source the same way, so one
+			// All the destructive arms below read the source the same way, so one
 			// cursor serves them all: a list source is walked once rather than indexed
 			// from its head per element, every other representation is the slot read it
 			// always was, and an exhausted list source still signals (above).
@@ -9722,6 +9779,14 @@ public final class Environment implements Scope {
 					region[k] = reader.read(start2 + k);
 				}
 				element = k -> region[k];
+			}
+			if (into != null) {
+				// A list's or a general vector's elements, each a character or the
+				// type-error of one (setf char) signals.
+				for (int k = 0; k < copied; k++) {
+					into.setCharAt(start1 + k, requireChar(LispNames.REPLACE, element.apply(k)).codePoint());
+				}
+				return into;
 			}
 			if (target instanceof LispArray targetArr && targetArr.dimensions().length == 1) {
 				for (int k = 0; k < copied; k++) {
@@ -9783,7 +9848,8 @@ public final class Environment implements Scope {
 			}
 			checkBoundingIndices(target, startValue, endValue);
 			int start = requireIndex(LispNames.FILL, startValue);
-			int end = endValue instanceof LispNil ? length : requireIndex(LispNames.FILL, endValue);
+			int end = endValue instanceof LispNil ? wholeLength(LispNames.FILL, target, length)
+					: requireIndex(LispNames.FILL, endValue);
 			// Destructive, like replace: the sequence itself comes back, so a buffer
 			// cleared between uses stays the same object (chipz's code-length tables,
 			// salza2's bitstream reset).
@@ -10231,7 +10297,8 @@ public final class Environment implements Scope {
 		// for-in under endp).
 		env.defineFunction(LispNames.CHECK_LIST_INTERNAL, new LispFunction(LispNames.CHECK_LIST_INTERNAL, args -> {
 			requireArgCount(LispNames.CHECK_LIST_INTERNAL, args, 2);
-			return requireListArgument(((LispSymbol) args.get(1)).name(), args.get(0));
+			String reported = OperandTypes.reportedOperator(((LispSymbol) args.get(1)).name());
+			return reported == null ? requireList(args.get(0)) : requireListArgument(reported, args.get(0));
 		}));
 		// (%check-sequence x 'op): x when it is a list or a vector, else OP's SEQUENCE
 		// type-error -- the check a lowering makes before its first use of a sequence.
@@ -10264,7 +10331,9 @@ public final class Environment implements Scope {
 		env.defineFunction(LispNames.OPERAND_TYPE_ERROR_INTERNAL,
 				new LispFunction(LispNames.OPERAND_TYPE_ERROR_INTERNAL, args -> {
 					requireArgCount(LispNames.OPERAND_TYPE_ERROR_INTERNAL, args, 3);
-					if (args.get(2) instanceof LispCons compound) {
+					LispCons compound = args.get(2) instanceof LispCons type ? type
+							: LispMacroExpander.namedOperandType(((LispSymbol) args.get(2)).name());
+					if (compound != null) {
 						throw OperandTypeException.notOfType(args.get(0), compound,
 								args.get(1) instanceof LispSymbol op ? op.name() : null);
 					}

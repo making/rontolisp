@@ -66,7 +66,8 @@ DOMINATED on both axes (larger than declining both, slower than keeping both).
 `-Drontolisp.debug.norawlocals=true` still switches the locals alone.
 
 ## Before the wasm shaker: the type-test fold and the forwarder redirect
-`am.ik.wasm.WasmRefTypeFolder.fold`, `WasmCallForwarding.redirect`, `WasmWriteOnlyGlobals.rewrite`
+`am.ik.wasm.WasmConstantGlobals.initialize` ("An object an initializer makes"),
+`WasmRefTypeFolder.fold`, `WasmCallForwarding.redirect`, `WasmWriteOnlyGlobals.rewrite`
 and `WasmPeephole.rewrite` run in that order in `WasmLispCompiler.shakeCore` ahead of
 `WasmTreeShaker.shake` at every level but `off` (`.kb/wasm-ref-type-fold.md`: the licence, the
 lattice, the numbers). All rewrite bodies in place and renumber nothing, so the claims below still
@@ -347,11 +348,12 @@ The rules are listed in `WasmPeephole`. What the source does not say:
 
 - The `if (result T) call F else ref.null end; ref.is_null` -> `i32.eqz` rule needs the caller to
   vouch for `F` as a pure non-null producer (`WasmLispCompiler.peepholePureNonNullCalls(importShift)`,
-  shifted by the host-import count like the case-fold owner claims; `_t_sym`, plus `_str_build` and
-  `_str_lit` for `call F; drop`). The `call` there is the lazily built `t` symbol of a predicate
-  boxed into t/nil (`WasmEmitHelper.emitBoolFromI32`), not an error signal.
-- `i32.eqz; i32.eqz` is removed only in front of an `if` or `br_if` -- an `i32.and` would see the
-  value.
+  shifted by the host-import count like the case-fold owner claims; `_t_sym`, plus `_str_build`,
+  `_str_lit` and the id tests for `call F; drop`). The `call` there is the lazily built `t` symbol of
+  a predicate boxed into t/nil (`WasmEmitHelper.emitBoolFromI32`), not an error signal. The box is
+  as often the other way round, `if ref.null else call F end`: an `if` compiles its test negated.
+- `i32.eqz; i32.eqz` is removed only in front of an `if` or `br_if`, or behind an instruction that
+  answers 0 or 1 -- an `i32.and` would see the value.
 - `call F; drop` of a function whose whole body is one pure value -- a constant, `ref.null`, a
   `local.get` or a `global.get`, as the first pass leaves the body -- goes, and the drops of its
   arguments with it. **Why a second run, behind `WasmLocalSink`**: what the passes between
@@ -363,7 +365,8 @@ The rules are listed in `WasmPeephole`. What the source does not say:
   Boot Worker 3,951,833 -> 3,945,943 (71 functions fewer, 805 calls of `%java-volatile` among
   what went), a Lisp Worker some 300 B; none larger.
 - **`finish` alone rewrites a test**: a negated integer comparison is the opposite one, one with
-  zero an `i32.eqz`, or nothing in front of a branch, a constant widened an `i64.const`. The passes
+  zero an `i32.eqz`, or nothing in front of a branch, a constant widened an `i64.const` (unsigned too,
+  where it is not negative: a name's id searched for, 144 sites in hello-clack). The passes
   in front read the longer forms (`WasmFrameEnds`, `WasmNullBranches`, `WasmUntargetedBlocks`): with
   the rules in the runs above, too, httpbin's Worker is 13 B larger and `http/Server.java`'s 20. The
   rest of what it finds is `WasmCallSites`': a constant every call boxed, moved into the callee that
@@ -405,6 +408,57 @@ at compile time, and `LispMacroExpander.expandCondClauses` folds a `cond`'s `(t 
 `ref.is_null`, and the peephole above takes the predicates this compiler does not name. Pinned by
 `WasmLispCompilerIntegrationTest#compileAndRunTestsCompiledAsTests` (the same program on the JVM
 and the interpreter) and the corpus guard.
+
+**Through a form, and over literal symbols** (wasm-GC). The last form of a `let`, `let*` or `progn`,
+the clauses of a `cond` and a compound `typep` are compiled as tests too; `(if test t nil)` is its test
+and `(if test nil t)` the complement (what a `typep` expands to: without it one costs `http/Server.java`
+83 B). `(member x '(a b ..))` over 1 to 32 literal symbols is the id of `x` against theirs, with no list
+in the module, as `eq` with `t` is ([eq-numbers.md](eq-numbers.md)). That is nearly all of the win: a slot
+accessor's dispatch by name is one such test an arm (523 sites in hello-clack, some 100 in httpbin, ~65 B
+each; hello-clack at a bound of 16 names is 70 B larger, with none 108).
+
+- **At the size levels an id test is a call**: `_sym_is(x, id)`; `_obj_is(x, record)` for one layout
+  record, `_obj_in(x, start, span)` for a run of them. The type-test fold is told what each answers by
+  its argument's type (`WasmBulkRuntimeBuilder.idTestAnswers`; "A classifier" in
+  [wasm-ref-type-fold.md](wasm-ref-type-fold.md)) and the peepholes that it is pure, or a test of a value
+  of known type stays: a dead `when` over a vector was 483 -> 668 B.
+- **The records of a class and of the ones under it mostly stand in a row**, so `%obj-is` compares with a
+  run once, at every level (`WasmInstanceCompiler.runsOf`): `condition`'s 42 tags are one run, `error`'s
+  25 four. A call a tag made a small module with one `handler-case` larger than its tests in line had.
+- An id test moves to its only site in a runtime function as well (`inlineLast`'s `tests`), where its
+  instructions stood in line; else a module with one site pays for the function (11 B).
+- The three's body is a `ref.test` and an `if`, not one `br_on_cast_fail`: a byte less, but three more
+  where a module's only site takes the body in line.
+
+Measured 2026-12-25, raw / `gzip -9`, none larger; 58 of the ci-spec's cases one by one, 795,941 ->
+792,565 at the size level and 1,006,373 -> 998,670 at the default one, none larger either:
+
+| module | before | after |
+| --- | --- | --- |
+| hello-clack's Worker | 461,835 / 199,301 | 420,181 / 193,406 |
+| httpbin-ningle's | 1,015,768 / 426,299 | 935,003 / 415,815 |
+| httpbin's | 111,745 / 52,615 | 106,030 / 51,414 |
+| `http/Server.java`'s | 147,795 / 73,864 | 146,240 / 73,327 |
+| hello-servlet's | 158,941 / 80,455 | 157,502 / 79,534 |
+| hello-mvcfn `-Pspring`'s | 623,420 / 392,392 | 620,004 / 391,375 |
+| rest-controller's | 1,424,611 / 819,011 | 1,419,197 / 818,410 |
+| spring-di at `size` | 1,181,737 / 641,720 | 1,177,095 / 641,735 |
+| zlib at `size` | 55,917 / 26,899 | 55,087 / 26,685 |
+| at the default level: hello-clack | 1,031,511 / 264,328 | 952,410 / 256,295 |
+| httpbin | 205,412 / 65,173 | 194,621 / 63,170 |
+| `http/Server.java` | 283,569 / 93,871 | 281,033 / 93,284 |
+| zlib | 103,362 / 34,383 | 101,632 / 34,151 |
+
+hello world, pi_approx, dom_reactor and hello-java are the same bytes. A loop of nothing but the test, user
+seconds at the default level (wasmtime, before and after in turn, medians): `(eq x t)` 1.21 ->
+0.84, `member` of one name 0.80 -> 0.40 and of five 1.02 -> 0.33, `(typep x 'error)` and a `warning` behind
+it 1.13 -> 0.76, a run-time `slot-value` 2.20 -> 1.84; bench-report's `clos` 0.34 -> 0.33. At the size
+level the call is no slower.
+
+Pins: ci-spec `a-test-over-literal-symbols-and-through-a-let` (four backends),
+`WasmLispCompilerTest#aNameDispatchArmIsAnOffsetCompare` (a site's bytes at the default and size levels,
+none over a vector, forty records as one),
+`WasmLispCompilerIntegrationTest#compileAndRunInstancePrimitives` (runs at both levels).
 
 **Answering a `call` at the call site does NOT pay** (identity / constant callees in
 `WasmCallForwarding`): the matching functions are already UNREFERENCED when the pass runs, so the
@@ -831,7 +885,9 @@ smaller than caller plus callee, so the pass cannot grow the code or function se
    win grows with the cap, but past 64 bytes the compressed total turns into a LOSS on the GC-heavy
    artifacts, and a Worker's platform limit counts COMPRESSED bytes
    (`size-report/notes/cloudflare-workers.md`). 64 is the smallest budget at which the host-facing
-   `--no-gc` modules reach their FULL win.
+   `--no-gc` modules reach their FULL win. A body the compiler shares between sites that would each
+   hold it (`shared`: `%class-designator-runtime`, `.kb/clos.md`, "MOP boundary") is exempt, here
+   and from the last move's bound: with one site left it is that site's own code.
 
 **A caller a move rewrote is read off its instruction boundaries**
 (`WasmInliner.Caller.scanned`, `WasmSections.instructionStarts`), not decoded again for each callee
@@ -916,7 +972,11 @@ What it leaves is a function nothing names, which `WasmOperandParams.merge` drop
   a construct is at most 256 B), -396,000 at 2,048.
 - **None into the runtime's functions** (`keptWhole`), which every path runs through: one hot start-up
   function of 376 -> 824 B was 5,160 -> 23,836 B of optimized code, `_initialize` 5 ms longer and the
-  process 20-29. The rule costs 0.6-0.85 KB a module.
+  process 20-29. The rule costs 0.6-0.85 KB a module. An id test is the exception ("A test is compiled
+  as a test" above).
+- **An argument pushed right in front of the call is written again although one in front of it is
+  computed**, in this move only: hello-clack 254 B smaller, `http/Server.java` 149; with the first move
+  doing it as well they are 529 and 80 B larger than that (more bodies move than the merges get back).
 - **None into or out of the functions `WasmKeyedCallees` reads** (the dispatchers of function values,
   the readers).
 - In front of `WasmUntargetedBlocks.unwrap`: behind it a module is 1.2-1.4 KB larger.
@@ -1562,6 +1622,44 @@ Measured 2026-12-17 (raw / gzip -9), the CLI's Worker builds: rest-controller `A
 887,263 -> 2,450,182 / 887,565 (387 globals). Pins: `WasmI31ConstantsTest`,
 `WasmTreeShakerCorpusTest` (must not grow, validates, round-trips).
 
+### An object an initializer makes (every level)
+`am.ik.wasm.WasmConstantGlobals.initialize`, first in `shakeCore`: the global of a quoted datum or
+of a function value (`QuoteGlobals`), which its first site fills -- `global.get G; ref.is_null; if;
+E; global.set G; end; global.get G` --, is immutable and initialized with `E` where `E` is a
+constant expression, and a site is the one `global.get`. The box of `#'f` in a module without
+`_funcref` always is (15 to 19 B a site before, 2 or 3 after), and a list of numbers, characters,
+`nil`; not one of strings or symbols, whose globals `_lit_init` assigns. The object is one an
+instance as before.
+
+- **Every use of `G` in the module has to be such a site's, and every `E` the same bytes**; an
+  exported `G` stays. `array.new` / `array.new_default` in `E` keep it with its first reader: an
+  instance would pay for its length.
+- **In front of the fold**, which reads the object's type off such a global and no null
+  ([wasm-ref-type-fold.md](wasm-ref-type-fold.md)): the 26 ci-spec programs of 173 with a box
+  written out, 1,945,388 B, lose 11,863 there, 8,278 behind the fold and 7,805 behind the shake.
+  `json-codec-edges` 2,270 against 47: no function value of it can be nil.
+- **What an `E` costs an initializer and not a body**: a boxed integer the module shares
+  (`WasmI31Constants` reads bodies), and at the size levels whatever the runs make a call. 200 lists
+  of one-digit numbers, a list: at the default level 3.2 B less for four numbers, 6.6 more for ten;
+  at `--optimize=size` 8.2 less for three, 6.5 more for six (3,000 lists of three wider ones 97,180 ->
+  112,073 B). So `fits`: the shared integers may cost the 10 B a site gives back, and beside the runs
+  `E` is 17 B at most (24 made one program of 54 a byte larger).
+- **A late constant keeps its extra byte in an initializer until `WasmLateConstants.shorten`**, and
+  the shake takes the numbers of a LIVE global's initializer alone for addresses.
+- `_funcref` stays where the program boxes by name: five bytes a site against 13 a function in the
+  global section (hello-clack 72 sites of 52 functions, hello-ningle 342 of 301).
+
+Measured 2026-12-25 (raw / gzip -9), none larger: `size-report`'s hello-clack 490,745 / 220,630 ->
+490,727 / 220,617, hello-ningle 1,013,333 / 425,371 -> 1,013,175 / 425,220, httpbin 112,991 / 53,091
+-> 112,860 / 53,047, `java/http/Server.java`'s Worker 148,976 / 74,360 -> 148,856 / 74,298 (the
+default level 289,165 / 94,341 -> 288,042 / 94,254), hello-servlet-one-source 192,616 / 95,532 ->
+192,491 / 95,479, `wasm/zlib` at size 56,606 / 27,166 -> 56,507 / 27,103; `llm.lisp` 590,483 /
+156,797 -> 590,176 / 156,677; spring-di at size 1,183,621 / 642,568 -> 1,183,513 / 642,519. ci-spec:
+87 programs 3,521,689 -> 3,518,512 B, 24 smaller and the others the same bytes; 44 at
+`--optimize=size` 1,290,977 -> 1,290,426, 10 smaller. Where names are held and a wrapper's `#'eql`
+stands at a hundred sites, 2,014 of 444,326 B. Pins: `WasmConstantGlobalsTest`,
+`WasmTreeShakerTest#aLiteralDesignatorSiteBuysNoLadderCase`.
+
 ### The boxed constants' and copies' 2026-12-17 sizes (raw / gzip -9)
 The CLI builds at closed (the two rest-controller mains and spring-proxies with the start-up
 image; spring-di Preview 1 and component, default and size; the Java examples at default and
@@ -1944,6 +2042,12 @@ source does not say:
   constant slides under them.
 - A branch a rule writes counts among its frame's before the next rule asks whether the frame has any.
 - `if A then B else 200` is not `A and B`: only 0 and 1 are truth values.
+- **An `if` a frame ends in is a `br_if` to that end where the condition's negation runs its one arm**
+  (`i32.eqz` or an integer comparison in front of it, which answers the other way, or nothing in the first
+  arm), `end` and `else` gone; and an `if` that only leaves, the values it would hand on its label's, is a
+  `br_if`: what an `if` that takes a value ("A value a frame takes") leaves of an arm that only loaded it.
+  hello-clack 2,586 B at `size` and 3,561 at the default level, spring-di 3,231. In front of the rules or
+  where they find no more: 14 B apart.
 - Drops in front of a transfer go, the values left under its results, but at most eight of them
   (`KEPT`), those an earlier round left counted, or every round leaves eight more: 4, 16 and 64
   give +670, -306 and -436 B on rest-controller's Worker.
@@ -2325,21 +2429,78 @@ and the Workers answer as before):
 Pins: `WasmCallSitesTest`, `WasmTreeShakerCorpusTest`.
 
 ### A value a frame takes (every level)
-`am.ik.wasm.WasmFrameParams.enter`, in `shakeCore` behind what every call of a function does: a
-`local.set` in front of a `block`, `if` or `try_table`, nothing between naming the local, going on
-elsewhere or throwing to a handler, stands in the frame's arms instead, the value the frame's
-parameter. `WasmLocalSink` and `WasmFrameEnds` leave it on the operand stack then where an arm loads it
-first, and drop it where one never does. Made where the body is shorter by it; a type the module does
-not have where its frames save more than its 4 to 6 bytes.
+`am.ik.wasm.WasmFrameParams.enter`, in `shakeCore` the last over the bodies, in front of the indices by
+use: what stands in front of a frame becomes its parameter where that makes the body shorter, and the
+module takes on a type for such frames where they save more than its 4 to 8 bytes. In this order:
 
-- 2026-12-24, raw / gzip -9: hello-servlet's Worker -166 / -7 B (0.10 % raw, 58 frames), hello-mvcfn
-  `-Pspring`'s -387 / +68 (0.06, 132), rest-controller's -935 / +21 (0.07, 315), its component -951 /
-  -7, spring-boot-webmvc's -1,526 / +167 (0.05, 556), its component -1,524 / +474, the ci-spec corpus
-  -6,838 / -678, at `size` -2,406 / -146, its component -6,732 / +1,246; the corpus and the Workers
-  answer as before. Two to four types a module, 65 to 70 % of the frames `eqref -> eqref`.
-- An `if` with no `else` takes one that drops the value: 2 of the 4 bytes.
-- Not made: a loop's (a branch to it would have to bring one), a second one, one under values the
-  code between pushes (135 B of spring-boot-webmvc's), one a condition loads too.
+- **What every way into a loop stores** (`WasmLoopParams`): `X local.set L loop A Y local.set L br 0 end` is
+  `X loop (param T) local.set L A Y br 0 end`, one store where each way had one, a `local.tee` where `A`
+  loads L first, and nothing where nothing else does. One local a loop, the one that saves the most; a way
+  that does not store it loads it. Not where another branch than a `br` names the loop, whose value would
+  stay behind it, and not a local that is never null and loaded behind the loop: validation asks for a store
+  there.
+- **What both ways out of a condition push first** (`WasmIfParams`): `X if local.get L A else local.get L
+  B end` is `local.get L X if (param T) A else B end`, the condition on top of the value. The ways are the
+  arms of an `if`, or an arm that leaves and the code behind it, the `if` handing the value on then. The
+  value is what the condition does not change: a local it does not assign, a constant, an immutable global;
+  up to eight, each the last push of both ways where their stack holds nothing of theirs, over what runs in
+  front of it (64 instructions and frames of a way). A local the condition's first operand stores
+  (`local.tee`) is loaded behind that. **An `if` handed a value reaches down under it**: its node's `least`
+  stays where it was while the condition's go up, or an outer `if` takes a later push of its arm for one
+  that may stand beside the value the inner one takes, a wrong value where the types agree.
+- **What is stored in front of it**: a `local.set` in front of a `block`, `if` or `try_table`, nothing
+  between naming the local, going on elsewhere or throwing to a handler, stands in the frame's arms
+  instead. `WasmLocalSink` and `WasmFrameEnds` leave the value on the operand stack then where an arm loads
+  it first, and drop it where one never does. An `if` with no `else` takes one that drops the value: 2 of
+  the 4 bytes.
+
+What the source does not say:
+
+- **The block type's index costs a site nothing**: most of the types wanted are those of functions of the
+  module, below 64 after the indices by use, one byte as the value type they stand for. New ones: 14 in
+  hello-clack at `size`, 25 at the default level, 19 in spring-di, 2 in zlib. The first round has any, the
+  ones that save less than their bytes go and only the bodies that had one are done again. An `if` whose
+  type is refused hands its last value back and asks with one less (115 to 125 B a module against asking
+  for the first type alone).
+- **Behind the operands' merge and the fields read once**, which read an instruction next to the load it
+  takes, and behind a second coalescing of the locals at the size levels, as at the speed ones: 82 B of
+  hello-clack, 124 to 156 of spring-di. The loops behind the `if`s instead: 3 to 29 B more.
+- What each is worth, bytes the module grows by without it (2026-12-25, raw / gzip -9; "ends" the two rules
+  of "The end of a frame" for an `if` that leaves):
+
+  | | loops | `if`s | ends |
+  | --- | --- | --- | --- |
+  | hello-clack, `size` | 4,856 / 325 | 8,033 / -93 | 2,586 / 43 |
+  | hello-clack, default level | 4,721 / 281 | 16,293 / 1,655 | 3,561 / -61 |
+  | zlib, `size` | 466 / 44 | 600 / -70 | 149 / 28 |
+  | spring-di, `size` | 5,287 / 851 | 15,521 / -1,387 | 3,231 / 45 |
+
+- All of it, on `c4e076808` (2026-12-25, raw / gzip -9):
+
+  | | before | after |
+  | --- | --- | --- |
+  | hello-clack, `size` | 400,777 / 186,581 | 392,047 / 186,536 |
+  | hello-clack, default level | 878,483 / 243,715 | 861,939 / 241,670 |
+  | spring-di, `size` | 1,176,974 / 641,577 | 1,153,617 / 642,695 |
+  | hello-clack's Worker | 417,476 / 191,124 | 408,167 / 190,822 |
+  | hello-ningle's | 886,318 / 381,783 | 865,505 / 381,679 |
+  | httpbin's | 105,893 / 51,366 | 103,237 / 51,758 |
+  | hello-servlet's | 189,678 / 94,596 | 185,495 / 94,543 |
+  | hello-mvcfn's | 221,698 / 112,914 | 216,945 / 113,141 |
+  | the ci-spec corpus, `size` | 3,209,682 / 1,221,938 | 3,145,869 / 1,214,143 |
+
+  `size-report`'s 27 rows: none larger, the Workers 0.8 to 2.5 % smaller, the hello world of the default
+  level the same bytes. The corpus answers as before, on Preview 1 and the component. The stores alone,
+  2026-12-24: 0.05 to 0.10 % of a Worker, 65 to 70 % of the frames `eqref -> eqref`.
+- **Its CPU**, one thread, the least of 12: hello-clack 210 -> 391 ms at `size`, 476 -> 898 at the default
+  level, most of it the sink and the ends over more bodies (the loops themselves 40 and 70).
+- Not made, measured on hello-clack at `size` / the default level: the instructions behind the values both
+  ways have in common, over a condition that only computes 185 / 1,637 B, over any 484 / 895; a local the
+  condition assigns otherwise, 51 sites; `local.get X; ref.test T; if local.get X; ref.cast T` as a
+  `br_on_cast_fail`, 1 to 2 B where the arm leaves or ends the body, some 1,300 at the default level; both
+  arms one push as a `select`, 250 / 490; a second round, 3 to 44; a local every way out of a block stores,
+  stored behind it, 4 / 404 (spring-di 48). A store under values the code between pushes: 135 B of
+  spring-boot-webmvc's Worker.
 
 Pins: `WasmFrameEndsTest#params`, `WasmTreeShakerCorpusTest`.
 
@@ -2404,11 +2565,12 @@ tier compiled every arm of a dispatcher at its first call ([startup-image.md](st
   to a third 3,851,946-3,853,432 and no less machine code. The arms of a table over class
   objects that are the same but for the global they read (`%class-annotations%placed`'s,
   651 B of 3,751) stay.
-- **Few passes read a module with a table**: `WasmKeyedFunctions` and `WasmTableParts` (below),
-  `WasmLocalSink`, `WasmFrameEnds`, `WasmOperandParams` and `WasmIndexOrder`, so these alone run
-  behind this one. It writes what `wasm-tools` writes back (the round-trip oracle): table
-  `70 01 n n`, segment `00 41 00 0b vec(funcidx)` behind the declarative one, `13 type 00`. A
-  table `WasmKeyedCallees` made in front of it is the one the arms go on in, behind its slots
+- **Few passes read a module with a table**: `WasmKeyedFunctions` and `WasmTableParts`
+  (below), `WasmLocalSink`, `WasmFrameEnds`, `WasmOperandParams`, `WasmLocalCoalesce`,
+  `WasmLocalOrder`, `WasmFrameParams` and `WasmIndexOrder`, so these alone run behind this
+  one. It writes what `wasm-tools` writes back (the round-trip oracle): table `70 01 n n`,
+  segment `00 41 00 0b vec(funcidx)` behind the declarative one, `13 type 00`. A table
+  `WasmKeyedCallees` made in front of it is the one the arms go on in, behind its slots
   (below: one table a module, 20,000 slots).
 - **Engines**: 1.4-4.2 ns a dispatch dearer under Cranelift, nothing under V8's optimizing
   tier, half the time of a `br_table` of many arms under its baseline tier
@@ -3118,9 +3280,7 @@ a number or a string is no symbol.
   (`LispMacroExpander.usesRuntimeFunctionBox`): a computed `symbol-function` or `fdefinition`, and a
   `coerce` to `function` or to a COMPUTED type. A compound literal naming a collection, `(coerce x
   '(vector (unsigned-byte 8)))`, is not one: beside a `read` it cost a program 167,774 / 57,663 B
-  for 34,261 / 15,170. Taking it for one gave a module whose names are held anyway `_funcref`, which
-  each `#'eql` of the held wrappers calls in 29 B less than the box written out: `llm.lisp` is
-  1,758 B larger without.
+  for 34,261 / 15,170.
 
 Raw / `gzip -9`, Preview 1, 2026-12-25:
 

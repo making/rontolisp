@@ -962,6 +962,10 @@ public final class Collections {
         public V compute(K key, BiFunction<? super K, ? super V, ? extends V> function) {
             throw new UnsupportedOperationException();
         }
+
+        public V merge(K key, V value, BiFunction<? super V, ? super V, ? extends V> function) {
+            throw new UnsupportedOperationException();
+        }
     }
 
     // Its views are the empty set.
