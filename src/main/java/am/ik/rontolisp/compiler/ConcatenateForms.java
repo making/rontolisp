@@ -215,8 +215,7 @@ public final class ConcatenateForms {
 		if (!((type instanceof LispCons spec ? spec.car() : type) instanceof LispSymbol head)) {
 			return null;
 		}
-		PackageRegistry.QualifiedName qn = head.qualifiedName();
-		return switch (qn == null ? head.name() : qn.member()) {
+		return switch (head.standardTypeName()) {
 			case "STRING", "SIMPLE-STRING", "BASE-STRING", "SIMPLE-BASE-STRING" ->
 				new ResultSpec(ResultFamily.STRING, ArrayElementTypes.T, LispNames.sequenceTypeLength(type));
 			case "LIST", "CONS" -> new ResultSpec(ResultFamily.LIST, ArrayElementTypes.T, -1);

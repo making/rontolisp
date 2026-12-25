@@ -3132,7 +3132,7 @@ public final class WasmLispCompiler implements LispCompiler {
 	// array (mut v128) -- the lane-group storage of a packed float array under --simd.
 	// A bare array comptype (implicitly sub final), so a subtype of eq. array.new_default
 	// zeroes every lane, which is what lets the kernels drop their scalar tails.
-	static final int TYPE_V128ARR = SCHUB_TYPE_LAST + 1; // 71
+	static final int TYPE_V128ARR = SCHUB_TYPE_LAST + 1;
 
 	// struct {i32 count, i32 kind, (ref null eq) groups} -- the --simd replacement for
 	// the
@@ -3144,13 +3144,13 @@ public final class WasmLispCompiler implements LispCompiler {
 	// TYPE_V128ARR, and `groups` holds ceil(count / lanes) + 1 groups -- the trailing one
 	// a
 	// zero sentinel so matvec's shuffle window can always read one group past its last.
-	static final int TYPE_VBLOCK = SCHUB_TYPE_LAST + 2; // 72
+	static final int TYPE_VBLOCK = SCHUB_TYPE_LAST + 2;
 
 	// _v_get ((ref null eq) vblock, i32 index) -> f64
-	static final int TYPE_V_GET = SCHUB_TYPE_LAST + 3; // 73
+	static final int TYPE_V_GET = SCHUB_TYPE_LAST + 3;
 
 	// _v_set ((ref null eq) vblock, i32 index, f64 value) -> f64 (the value AS STORED)
-	static final int TYPE_V_SET = SCHUB_TYPE_LAST + 4; // 74
+	static final int TYPE_V_SET = SCHUB_TYPE_LAST + 4;
 
 	// How many type entries the --simd block appends.
 	static final int SIMD_TYPE_COUNT = 4;
@@ -5356,8 +5356,9 @@ public final class WasmLispCompiler implements LispCompiler {
 			}
 		}
 		if (userDefinedNames.contains(LispNames.EVAL_SPECIAL_LET)) {
-			inject(LispMacroExpander.compiledSpecialRuntime(specialVars), defuns, injectedRuntimeDefuns, injectedForms,
-					specialVars);
+			inject(LispMacroExpander
+				.compiledSpecialRuntime(SpecialVarCollector.withoutLocallyDeclared(specialVars, program)), defuns,
+					injectedRuntimeDefuns, injectedForms, specialVars);
 			callOnlyRuntimes.add(defuns.getLast().name);
 		}
 		if (evalRunsForms) {
@@ -6597,7 +6598,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			if (lambda.bodyExprs.isEmpty()) {
 				// An empty-body (lambda ()) returns nil.
 				lambdaWriter.write(Instruction.REF_NULL);
-				lambdaWriter.writeHeapType(Type.EQ.code());
+				lambdaWriter.writeHeapType(Type.EQ);
 			}
 			WasmUncaughtLocations.close(lambdaCtx);
 			lambdaWriter.write(Instruction.END);
@@ -8032,6 +8033,8 @@ public final class WasmLispCompiler implements LispCompiler {
 					functions.containsKey(LispNames.EVAL_PLACE_EXPANSION),
 					functions.containsKey(LispNames.EVAL_MACRO_PLACE),
 					functions.containsKey(LispNames.EVAL_SPECIAL_LET),
+					functions.containsKey(LispNames.EVAL_SPECIAL_LAMBDA),
+					functions.containsKey(LispNames.EVAL_DEFUN_LAMBDA),
 					functions.containsKey(LispNames.EVAL_ROW_FLET) || functions.containsKey(LispNames.EVAL_ROW_LABELS),
 					functions.containsKey(LispNames.EVAL_ROW_MACROLET),
 					functions.containsKey(LispNames.EVAL_ROW_SYMBOL_MACROLET),
@@ -8067,6 +8070,13 @@ public final class WasmLispCompiler implements LispCompiler {
 			}
 			if (evalHooks.specialLet()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_SPECIAL_LET);
+				offsetsBuilder.add(stringTable, LispNames.EVAL_SPECIAL_MARK);
+			}
+			if (evalHooks.specialLambda()) {
+				offsetsBuilder.add(stringTable, LispNames.EVAL_SPECIAL_LAMBDA);
+			}
+			if (evalHooks.defunLambda()) {
+				offsetsBuilder.add(stringTable, LispNames.EVAL_DEFUN_LAMBDA);
 			}
 			if (evalHooks.localFunctions()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_LOCAL_FUNCTIONS);
@@ -8091,7 +8101,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			}
 			WasmEvalRuntimeBuilder.CountChecks counts = new WasmEvalRuntimeBuilder.CountChecks(arityChkIndex,
 					countedIds, numbersValues);
-			envLookupBody = WasmEvalRuntimeBuilder.buildEnvLookupBody();
+			envLookupBody = WasmEvalRuntimeBuilder
+				.buildEnvLookupBody(evalHooks.specialLet() ? offsets.of(LispNames.EVAL_SPECIAL_MARK) : -1);
 			evalBody = WasmEvalRuntimeBuilder.buildEvalBody(offsets, counts,
 					evalRunsForms ? globalAccessIndex(functions) : -1, evalForwarders, this.usesIdentityHashTables,
 					symfuncrefFuncIndex(), unboundReport, evalHooks);
@@ -8393,8 +8404,8 @@ public final class WasmLispCompiler implements LispCompiler {
 					// type 3: cons struct {(mut ref null eq) car, (mut ref null eq) cdr
 					// [, (mut i32) ihash]}
 					rec.addSubFinalStruct(fields -> {
-						fields.addField(true, w -> w.writeRefType(true, Type.EQ.code()));
-						fields.addField(true, w -> w.writeRefType(true, Type.EQ.code()));
+						fields.addField(true, w -> w.writeRefType(true, Type.EQ));
+						fields.addField(true, w -> w.writeRefType(true, Type.EQ));
 						if (this.usesIdentityHashTables) {
 							fields.addField(true, w -> w.write(Type.I32));
 						}
@@ -8413,7 +8424,7 @@ public final class WasmLispCompiler implements LispCompiler {
 					rec.addSubFinalStruct(fields -> {
 						fields.addField(false, w -> w.write(Type.I32));
 						fields.addField(false, w -> w.write(Type.I32));
-						fields.addField(false, w -> w.writeRefType(true, Type.EQ.code()));
+						fields.addField(false, w -> w.writeRefType(true, Type.EQ));
 						fields.addField(true, w -> w.write(Type.I32));
 						fields.addField(true, w -> w.write(Type.I32));
 						fields.addField(true, w -> w.write(Type.I32));
@@ -8423,7 +8434,7 @@ public final class WasmLispCompiler implements LispCompiler {
 					// TYPE_HASH_BUCKETS)) storage, (mut (ref null TYPE_CONS)) meta [,
 					// (mut i32) ihash]}
 					rec.addSubFinalStruct(fields -> {
-						fields.addField(true, w -> w.writeRefType(true, Type.EQ.code()));
+						fields.addField(true, w -> w.writeRefType(true, Type.EQ));
 						fields.addField(true, w -> w.writeRefType(true, TYPE_HASH_BUCKETS));
 						fields.addField(true, w -> w.writeRefType(true, TYPE_CONS));
 						if (this.usesIdentityHashTables) {
@@ -8434,7 +8445,7 @@ public final class WasmLispCompiler implements LispCompiler {
 					// ihash]}
 					rec.addSubFinalStruct(fields -> {
 						fields.addField(false, w -> w.write(Type.I32));
-						fields.addField(false, w -> w.writeRefType(true, Type.EQ.code()));
+						fields.addField(false, w -> w.writeRefType(true, Type.EQ));
 						if (this.usesIdentityHashTables) {
 							fields.addField(true, w -> w.write(Type.I32));
 						}
@@ -8447,7 +8458,7 @@ public final class WasmLispCompiler implements LispCompiler {
 					// buckets and a general array's storage, which the cell's storage
 					// field names.
 					rec.addSubFinalArray(w -> {
-						w.writeRefType(true, Type.EQ.code());
+						w.writeRefType(true, Type.EQ);
 						w.write(am.ik.wasm.Mutability.VAR);
 					});
 				});
@@ -8457,7 +8468,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				types.add(w -> {
 					w.write(Type.FUNC);
 					w.write(1);
-					w.writeRefType(true, Type.EQ.code());
+					w.writeRefType(true, Type.EQ);
 					w.write(0);
 				});
 				// type 10: _print_f64 / _print_f64_no_nl
@@ -8470,10 +8481,10 @@ public final class WasmLispCompiler implements LispCompiler {
 						w.write(Type.FUNC);
 						w.write(paramCount);
 						for (int i = 0; i < paramCount; i++) {
-							w.writeRefType(true, Type.EQ.code());
+							w.writeRefType(true, Type.EQ);
 						}
 						w.write(1);
-						w.writeRefType(true, Type.EQ.code());
+						w.writeRefType(true, Type.EQ);
 					});
 				}
 				// type 19: _read_line () -> (ref null eq)
@@ -8481,7 +8492,7 @@ public final class WasmLispCompiler implements LispCompiler {
 					w.write(Type.FUNC);
 					w.write(0); // no params
 					w.write(1); // 1 result
-					w.writeRefType(true, Type.EQ.code());
+					w.writeRefType(true, Type.EQ);
 				});
 				// type 20: _lookup (i32) -> (i32)
 				types.addFunc(new Type[] { Type.I32 }, new Type[] { Type.I32 });
@@ -8490,9 +8501,9 @@ public final class WasmLispCompiler implements LispCompiler {
 					w.write(Type.FUNC);
 					w.write(2);
 					w.write(Type.I32);
-					w.writeRefType(true, Type.EQ.code());
+					w.writeRefType(true, Type.EQ);
 					w.write(1);
-					w.writeRefType(true, Type.EQ.code());
+					w.writeRefType(true, Type.EQ);
 				});
 				// type 22: _intern (i32, i32) -> (i32)
 				types.addFunc(new Type[] { Type.I32, Type.I32 }, new Type[] { Type.I32 });
@@ -8502,8 +8513,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				// type 24: ratio struct {(ref null eq) numerator, (ref null eq)
 				// denominator, i32 tag} -- see TYPE_RATIO for the tag
 				types.addRecGroup(rec -> rec.addSubFinalStruct(fields -> {
-					fields.addField(false, w -> w.writeRefType(true, Type.EQ.code()));
-					fields.addField(false, w -> w.writeRefType(true, Type.EQ.code()));
+					fields.addField(false, w -> w.writeRefType(true, Type.EQ));
+					fields.addField(false, w -> w.writeRefType(true, Type.EQ));
 					fields.addField(false, w -> w.write(Type.I32));
 				}));
 				// type 25: (i32, i32) -> (ref null eq), TYPE_RAT_NEW
@@ -8513,13 +8524,13 @@ public final class WasmLispCompiler implements LispCompiler {
 					w.write(Type.I32);
 					w.write(Type.I32);
 					w.write(1);
-					w.writeRefType(true, Type.EQ.code());
+					w.writeRefType(true, Type.EQ);
 				});
 				// type 26: ((ref null eq)) -> (i32), TYPE_RAT_GET
 				types.add(w -> {
 					w.write(Type.FUNC);
 					w.write(1);
-					w.writeRefType(true, Type.EQ.code());
+					w.writeRefType(true, Type.EQ);
 					w.write(1);
 					w.write(Type.I32);
 				});
@@ -8527,8 +8538,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				types.add(w -> {
 					w.write(Type.FUNC);
 					w.write(2);
-					w.writeRefType(true, Type.EQ.code());
-					w.writeRefType(true, Type.EQ.code());
+					w.writeRefType(true, Type.EQ);
+					w.writeRefType(true, Type.EQ);
 					w.write(1);
 					w.write(Type.I32);
 				});
@@ -8538,16 +8549,16 @@ public final class WasmLispCompiler implements LispCompiler {
 					w.write(1);
 					w.write(Type.I32);
 					w.write(1);
-					w.writeRefType(true, Type.EQ.code());
+					w.writeRefType(true, Type.EQ);
 				});
 				// type 29: _open ((ref null eq) path, i32 mode) -> (ref null eq)
 				types.add(w -> {
 					w.write(Type.FUNC);
 					w.write(2);
-					w.writeRefType(true, Type.EQ.code());
+					w.writeRefType(true, Type.EQ);
 					w.write(Type.I32);
 					w.write(1);
-					w.writeRefType(true, Type.EQ.code());
+					w.writeRefType(true, Type.EQ);
 				});
 				// type 30: clock_time_get (i32, i64, i32) -> i32
 				types.addFunc(new Type[] { Type.I32, Type.I64, Type.I32 }, new Type[] { Type.I32 });
@@ -8558,7 +8569,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				// (ref null eq) value} -- always created settled (kind 2) by %async-run.
 				types.addRecGroup(rec -> rec.addSubFinalStruct(fields -> {
 					fields.addField(true, w -> w.write(Type.I32));
-					fields.addField(true, w -> w.writeRefType(true, Type.EQ.code()));
+					fields.addField(true, w -> w.writeRefType(true, Type.EQ));
 				}));
 				// type 34 (TYPE_STR_BYTES): array (mut i8) -- a string's byte storage.
 				// A bare array comptype (implicitly sub final), so a subtype of eq: it
@@ -8574,7 +8585,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				types.add(w -> {
 					w.write(Type.FUNC);
 					w.write(2);
-					w.writeRefType(true, Type.EQ.code());
+					w.writeRefType(true, Type.EQ);
 					w.write(Type.I32);
 					w.write(1);
 					w.write(Type.I32);
@@ -8584,7 +8595,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				types.add(w -> {
 					w.write(Type.FUNC);
 					w.write(4);
-					w.writeRefType(true, Type.EQ.code());
+					w.writeRefType(true, Type.EQ);
 					w.write(Type.I32);
 					w.write(Type.I32);
 					w.write(Type.I32);
@@ -8604,8 +8615,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				// sizes, data = a TYPE_F64ARR). Both fields immutable (aset mutates the
 				// f64 array contents, not the struct).
 				types.addRecGroup(rec -> rec.addSubFinalStruct(fields -> {
-					fields.addField(false, w -> w.writeRefType(true, Type.EQ.code()));
-					fields.addField(false, w -> w.writeRefType(true, Type.EQ.code()));
+					fields.addField(false, w -> w.writeRefType(true, Type.EQ));
+					fields.addField(false, w -> w.writeRefType(true, Type.EQ));
 				}));
 				// type 39 (TYPE_F32ARR): array (mut f32) -- packed single-float array
 				// data
@@ -8621,20 +8632,20 @@ public final class WasmLispCompiler implements LispCompiler {
 				types.add(w -> {
 					w.write(Type.FUNC);
 					w.write(2);
-					w.writeRefType(true, Type.EQ.code());
+					w.writeRefType(true, Type.EQ);
 					w.write(Type.I32);
 					w.write(1);
-					w.writeRefType(true, Type.EQ.code());
+					w.writeRefType(true, Type.EQ);
 				});
 				// type 41 (TYPE_RD_FLAT): _rd_flat ((ref null eq), i32, (ref null eq),
 				// (ref null eq), i32) -> i32
 				types.add(w -> {
 					w.write(Type.FUNC);
 					w.write(5);
-					w.writeRefType(true, Type.EQ.code());
+					w.writeRefType(true, Type.EQ);
 					w.write(Type.I32);
-					w.writeRefType(true, Type.EQ.code());
-					w.writeRefType(true, Type.EQ.code());
+					w.writeRefType(true, Type.EQ);
+					w.writeRefType(true, Type.EQ);
 					w.write(Type.I32);
 					w.write(1);
 					w.write(Type.I32);
@@ -8668,13 +8679,13 @@ public final class WasmLispCompiler implements LispCompiler {
 					w.write(1);
 					w.write(Type.I64);
 					w.write(1);
-					w.writeRefType(true, Type.EQ.code());
+					w.writeRefType(true, Type.EQ);
 				});
 				// type 46 (TYPE_INT_VAL): _int_val ((ref null eq)) -> i64
 				types.add(w -> {
 					w.write(Type.FUNC);
 					w.write(1);
-					w.writeRefType(true, Type.EQ.code());
+					w.writeRefType(true, Type.EQ);
 					w.write(1);
 					w.write(Type.I64);
 				});
@@ -8695,37 +8706,37 @@ public final class WasmLispCompiler implements LispCompiler {
 				types.add(w -> {
 					w.write(Type.FUNC);
 					w.write(2);
-					w.writeRefType(true, Type.EQ.code());
+					w.writeRefType(true, Type.EQ);
 					w.write(Type.I32);
 					w.write(1);
-					w.writeRefType(true, Type.EQ.code());
+					w.writeRefType(true, Type.EQ);
 				});
 				// type 51 (TYPE_BIG_TRIPLE): ((ref null eq), (ref null eq), i32) ->
 				// (ref null eq)
 				types.add(w -> {
 					w.write(Type.FUNC);
 					w.write(3);
-					w.writeRefType(true, Type.EQ.code());
-					w.writeRefType(true, Type.EQ.code());
+					w.writeRefType(true, Type.EQ);
+					w.writeRefType(true, Type.EQ);
 					w.write(Type.I32);
 					w.write(1);
-					w.writeRefType(true, Type.EQ.code());
+					w.writeRefType(true, Type.EQ);
 				});
 				// type 52 (TYPE_BIG_GROW): ((ref null eq), i32, i32) -> (ref null eq)
 				types.add(w -> {
 					w.write(Type.FUNC);
 					w.write(3);
-					w.writeRefType(true, Type.EQ.code());
+					w.writeRefType(true, Type.EQ);
 					w.write(Type.I32);
 					w.write(Type.I32);
 					w.write(1);
-					w.writeRefType(true, Type.EQ.code());
+					w.writeRefType(true, Type.EQ);
 				});
 				// type 53 (TYPE_BIG_TO_F64): ((ref null eq)) -> f64
 				types.add(w -> {
 					w.write(Type.FUNC);
 					w.write(1);
-					w.writeRefType(true, Type.EQ.code());
+					w.writeRefType(true, Type.EQ);
 					w.write(1);
 					w.write(Type.F64);
 				});
@@ -8734,14 +8745,14 @@ public final class WasmLispCompiler implements LispCompiler {
 				// group (see the constant's comment for why the tag exists).
 				types.addRecGroup(rec -> rec.addSubFinalStruct(fields -> {
 					fields.addField(false, w -> w.write(Type.I32));
-					fields.addField(false, w -> w.writeRefType(true, Type.EQ.code()));
-					fields.addField(false, w -> w.writeRefType(true, Type.EQ.code()));
+					fields.addField(false, w -> w.writeRefType(true, Type.EQ));
+					fields.addField(false, w -> w.writeRefType(true, Type.EQ));
 				}));
 				// type 54 (TYPE_FX_VAL): _fx_val ((ref null eq)) -> (i64, i32)
 				types.add(w -> {
 					w.write(Type.FUNC);
 					w.write(1);
-					w.writeRefType(true, Type.EQ.code());
+					w.writeRefType(true, Type.EQ);
 					w.write(2);
 					w.write(Type.I64);
 					w.write(Type.I32);
@@ -8781,7 +8792,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				types.add(w -> {
 					w.write(Type.FUNC);
 					w.write(3);
-					w.writeRefType(true, Type.EQ.code());
+					w.writeRefType(true, Type.EQ);
 					w.write(Type.I32);
 					w.write(Type.I64);
 					w.write(0);
@@ -8791,7 +8802,7 @@ public final class WasmLispCompiler implements LispCompiler {
 					w.write(Type.FUNC);
 					w.write(0);
 					w.write(1);
-					w.writeRefType(true, Type.EQ.code());
+					w.writeRefType(true, Type.EQ);
 				});
 				// type 62 (TYPE_FD_READDIR): fd_readdir
 				// (i32 fd, i32 buf, i32 buf_len, i64 cookie, i32 retptr) -> i32 errno
@@ -8811,10 +8822,10 @@ public final class WasmLispCompiler implements LispCompiler {
 				types.add(w -> {
 					w.write(Type.FUNC);
 					w.write(2);
-					w.writeRefType(true, Type.EQ.code());
+					w.writeRefType(true, Type.EQ);
 					w.write(Type.I64);
 					w.write(1);
-					w.writeRefType(true, Type.EQ.code());
+					w.writeRefType(true, Type.EQ);
 				});
 				// type 64 (TYPE_ARR_SET): _arr_set ((ref null eq) header, i32 flat,
 				// (ref null eq) value) -> (ref null eq). _arr_get needs no type of its
@@ -8822,11 +8833,11 @@ public final class WasmLispCompiler implements LispCompiler {
 				types.add(w -> {
 					w.write(Type.FUNC);
 					w.write(3);
-					w.writeRefType(true, Type.EQ.code());
+					w.writeRefType(true, Type.EQ);
 					w.write(Type.I32);
-					w.writeRefType(true, Type.EQ.code());
+					w.writeRefType(true, Type.EQ);
 					w.write(1);
-					w.writeRefType(true, Type.EQ.code());
+					w.writeRefType(true, Type.EQ);
 				});
 				// type 65 (TYPE_PATH_RENAME): path_rename (i32 old_fd, i32 old_ptr,
 				// i32 old_len, i32 new_fd, i32 new_ptr, i32 new_len) -> i32 errno.
@@ -8870,8 +8881,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				types.add(w -> {
 					w.write(Type.FUNC);
 					w.write(2);
-					w.writeRefType(true, Type.EQ.code());
-					w.writeRefType(true, Type.EQ.code());
+					w.writeRefType(true, Type.EQ);
+					w.writeRefType(true, Type.EQ);
 					w.write(1);
 					w.write(Type.F64);
 				});
@@ -8903,7 +8914,7 @@ public final class WasmLispCompiler implements LispCompiler {
 					types.add(w -> {
 						w.write(Type.FUNC);
 						w.write(1 + numbers);
-						w.writeRefType(true, Type.EQ.code());
+						w.writeRefType(true, Type.EQ);
 						for (int k = 0; k < numbers; k++) {
 							w.write(Type.I32);
 						}
@@ -8926,13 +8937,13 @@ public final class WasmLispCompiler implements LispCompiler {
 					types.addRecGroup(rec -> rec.addSubFinalStruct(fields -> {
 						fields.addField(false, w -> w.write(Type.I32));
 						fields.addField(false, w -> w.write(Type.I32));
-						fields.addField(false, w -> w.writeRefType(true, Type.EQ.code()));
+						fields.addField(false, w -> w.writeRefType(true, Type.EQ));
 					}));
 					// type 46 (TYPE_V_GET): _v_get ((ref null eq), i32) -> f64
 					types.add(w -> {
 						w.write(Type.FUNC);
 						w.write(2);
-						w.writeRefType(true, Type.EQ.code());
+						w.writeRefType(true, Type.EQ);
 						w.write(Type.I32);
 						w.write(1);
 						w.write(Type.F64);
@@ -8941,7 +8952,7 @@ public final class WasmLispCompiler implements LispCompiler {
 					types.add(w -> {
 						w.write(Type.FUNC);
 						w.write(3);
-						w.writeRefType(true, Type.EQ.code());
+						w.writeRefType(true, Type.EQ);
 						w.write(Type.I32);
 						w.write(Type.F64);
 						w.write(1);
@@ -8961,9 +8972,9 @@ public final class WasmLispCompiler implements LispCompiler {
 						// mut extras}
 						rec.addSubFinalStruct(fields -> {
 							fields.addField(true, w -> w.write(Type.I32));
-							fields.addField(true, w -> w.writeRefType(true, Type.EQ.code()));
-							fields.addField(true, w -> w.writeRefType(true, Type.EQ.code()));
-							fields.addField(true, w -> w.writeRefType(true, Type.EQ.code()));
+							fields.addField(true, w -> w.writeRefType(true, Type.EQ));
+							fields.addField(true, w -> w.writeRefType(true, Type.EQ));
+							fields.addField(true, w -> w.writeRefType(true, Type.EQ));
 						});
 						// TYPE_ASYNC_FRAME {mut i32 state, mut spill, mut future,
 						// mut env, mut owner} -- owner is the task record of the
@@ -8972,10 +8983,10 @@ public final class WasmLispCompiler implements LispCompiler {
 						// cross-task doorbell deferral.
 						rec.addSubFinalStruct(fields -> {
 							fields.addField(true, w -> w.write(Type.I32));
-							fields.addField(true, w -> w.writeRefType(true, Type.EQ.code()));
-							fields.addField(true, w -> w.writeRefType(true, Type.EQ.code()));
-							fields.addField(true, w -> w.writeRefType(true, Type.EQ.code()));
-							fields.addField(true, w -> w.writeRefType(true, Type.EQ.code()));
+							fields.addField(true, w -> w.writeRefType(true, Type.EQ));
+							fields.addField(true, w -> w.writeRefType(true, Type.EQ));
+							fields.addField(true, w -> w.writeRefType(true, Type.EQ));
+							fields.addField(true, w -> w.writeRefType(true, Type.EQ));
 						});
 						// TYPE_WASI_STREAM {mut i32 eof, mut readFn, mut closeFn}: a
 						// first-class stream value over a wasi-backed byte stream. The
@@ -8984,8 +8995,8 @@ public final class WasmLispCompiler implements LispCompiler {
 						// close idempotent.
 						rec.addSubFinalStruct(fields -> {
 							fields.addField(true, w -> w.write(Type.I32));
-							fields.addField(true, w -> w.writeRefType(true, Type.EQ.code()));
-							fields.addField(true, w -> w.writeRefType(true, Type.EQ.code()));
+							fields.addField(true, w -> w.writeRefType(true, Type.EQ));
+							fields.addField(true, w -> w.writeRefType(true, Type.EQ));
 						});
 					});
 					// The callback type (i32 event, i32 waitable, i32 code) -> i32
@@ -9012,8 +9023,8 @@ public final class WasmLispCompiler implements LispCompiler {
 					// enough to keep ref.test discriminating.
 					types.addRecGroup(rec -> rec.addSubFinalStruct(fields -> {
 						fields.addField(true, w -> w.write(Type.I32));
-						fields.addField(true, w -> w.writeRefType(true, Type.EQ.code()));
-						fields.addField(true, w -> w.writeRefType(true, Type.EQ.code()));
+						fields.addField(true, w -> w.writeRefType(true, Type.EQ));
+						fields.addField(true, w -> w.writeRefType(true, Type.EQ));
 					}));
 				}
 				if (this.usesInstances) {
@@ -9056,10 +9067,10 @@ public final class WasmLispCompiler implements LispCompiler {
 						w.write(Type.FUNC);
 						w.write(paramCount);
 						for (int i = 0; i < paramCount; i++) {
-							w.writeRefType(true, Type.EQ.code());
+							w.writeRefType(true, Type.EQ);
 						}
 						w.write(1);
-						w.writeRefType(true, Type.EQ.code());
+						w.writeRefType(true, Type.EQ);
 					});
 				}
 				// The host-reference box at hostRefTypeIndex(): (struct (field
@@ -9075,8 +9086,8 @@ public final class WasmLispCompiler implements LispCompiler {
 						w.write(Type.FUNC);
 						w.write(0);
 						w.write(2);
-						w.writeRefType(true, Type.EQ.code());
-						w.writeRefType(true, Type.EXNREF.code());
+						w.writeRefType(true, Type.EQ);
+						w.writeRefType(true, Type.EXNREF);
 					});
 				}
 				// Export wrapper signatures (host-callable), appended after the last
@@ -9167,7 +9178,7 @@ public final class WasmLispCompiler implements LispCompiler {
 					types.add(w -> {
 						w.write(Type.FUNC);
 						w.write(3);
-						w.writeRefType(true, Type.EQ.code());
+						w.writeRefType(true, Type.EQ);
 						w.write(Type.I32);
 						w.write(Type.I32);
 						w.write(1);
@@ -9182,7 +9193,7 @@ public final class WasmLispCompiler implements LispCompiler {
 					types.add(w -> {
 						w.write(Type.FUNC);
 						w.write(1);
-						w.writeRefType(true, Type.EQ.code());
+						w.writeRefType(true, Type.EQ);
 						w.write(2);
 						w.write(Type.I32);
 						w.write(Type.I32);
@@ -9205,7 +9216,7 @@ public final class WasmLispCompiler implements LispCompiler {
 						w.write(1);
 						w.write(Type.I32);
 						w.write(1);
-						w.writeRefType(true, Type.EQ.code());
+						w.writeRefType(true, Type.EQ);
 					});
 				}
 				// _lit_init's () -> (), where TYPE_START is `run`'s () -> i32: after
@@ -9894,26 +9905,26 @@ public final class WasmLispCompiler implements LispCompiler {
 			// null
 			.writeGlobal(gs -> {
 				gs.add(g -> {
-					g.writeRefType(true, Type.EQ.code());
+					g.writeRefType(true, Type.EQ);
 					g.write(am.ik.wasm.Mutability.VAR.code());
 					g.write(Instruction.REF_NULL);
-					g.writeHeapType(Type.EQ.code());
+					g.writeHeapType(Type.EQ);
 					g.write(Instruction.END);
 				}).add(g -> {
-					g.writeRefType(true, Type.EQ.code());
+					g.writeRefType(true, Type.EQ);
 					g.write(am.ik.wasm.Mutability.VAR.code());
 					g.write(Instruction.REF_NULL);
-					g.writeHeapType(Type.EQ.code());
+					g.writeHeapType(Type.EQ);
 					g.write(Instruction.END);
 				});
 				// One (mut (ref null eq)) = null per top-level global variable (indices
 				// 2+).
 				for (int i = 0; i < globalCount; i++) {
 					gs.add(g -> {
-						g.writeRefType(true, Type.EQ.code());
+						g.writeRefType(true, Type.EQ);
 						g.write(am.ik.wasm.Mutability.VAR.code());
 						g.write(Instruction.REF_NULL);
-						g.writeHeapType(Type.EQ.code());
+						g.writeHeapType(Type.EQ);
 						g.write(Instruction.END);
 					});
 				}
@@ -9937,10 +9948,10 @@ public final class WasmLispCompiler implements LispCompiler {
 				// eq)) = null.
 				if (this.asyncMode) {
 					gs.add(g -> {
-						g.writeRefType(true, Type.EQ.code());
+						g.writeRefType(true, Type.EQ);
 						g.write(am.ik.wasm.Mutability.VAR.code());
 						g.write(Instruction.REF_NULL);
-						g.writeHeapType(Type.EQ.code());
+						g.writeHeapType(Type.EQ);
 						g.write(Instruction.END);
 					});
 					gs.add(g -> {
@@ -9951,24 +9962,24 @@ public final class WasmLispCompiler implements LispCompiler {
 						g.write(Instruction.END);
 					});
 					gs.add(g -> {
-						g.writeRefType(true, Type.EQ.code());
+						g.writeRefType(true, Type.EQ);
 						g.write(am.ik.wasm.Mutability.VAR.code());
 						g.write(Instruction.REF_NULL);
-						g.writeHeapType(Type.EQ.code());
+						g.writeHeapType(Type.EQ);
 						g.write(Instruction.END);
 					});
 					gs.add(g -> {
-						g.writeRefType(true, Type.EQ.code());
+						g.writeRefType(true, Type.EQ);
 						g.write(am.ik.wasm.Mutability.VAR.code());
 						g.write(Instruction.REF_NULL);
-						g.writeHeapType(Type.EQ.code());
+						g.writeHeapType(Type.EQ);
 						g.write(Instruction.END);
 					});
 					gs.add(g -> {
-						g.writeRefType(true, Type.EQ.code());
+						g.writeRefType(true, Type.EQ);
 						g.write(am.ik.wasm.Mutability.VAR.code());
 						g.write(Instruction.REF_NULL);
-						g.writeHeapType(Type.EQ.code());
+						g.writeHeapType(Type.EQ);
 						g.write(Instruction.END);
 					});
 					gs.add(g -> {
@@ -9979,10 +9990,10 @@ public final class WasmLispCompiler implements LispCompiler {
 						g.write(Instruction.END);
 					});
 					gs.add(g -> {
-						g.writeRefType(true, Type.EQ.code());
+						g.writeRefType(true, Type.EQ);
 						g.write(am.ik.wasm.Mutability.VAR.code());
 						g.write(Instruction.REF_NULL);
-						g.writeHeapType(Type.EQ.code());
+						g.writeHeapType(Type.EQ);
 						g.write(Instruction.END);
 					});
 				}
@@ -10019,10 +10030,10 @@ public final class WasmLispCompiler implements LispCompiler {
 				// wrapper on entry, saved/restored around the suspending host calls.
 				if (reentrantTaskGlobalIndex >= 0) {
 					gs.add(g -> {
-						g.writeRefType(true, Type.EQ.code());
+						g.writeRefType(true, Type.EQ);
 						g.write(am.ik.wasm.Mutability.VAR.code());
 						g.write(Instruction.REF_NULL);
-						g.writeHeapType(Type.EQ.code());
+						g.writeHeapType(Type.EQ);
 						g.write(Instruction.END);
 					});
 				}
@@ -10033,17 +10044,17 @@ public final class WasmLispCompiler implements LispCompiler {
 				// instance nothing else can hold. Always last, so every other index is
 				// stable.
 				gs.add(g -> {
-					g.writeRefType(true, Type.EQ.code());
+					g.writeRefType(true, Type.EQ);
 					g.write(am.ik.wasm.Mutability.VAR.code());
 					g.write(Instruction.REF_NULL);
-					g.writeHeapType(Type.EQ.code());
+					g.writeHeapType(Type.EQ);
 					g.write(Instruction.END);
 				});
 				gs.add(g -> {
-					g.writeRefType(true, Type.EQ.code());
+					g.writeRefType(true, Type.EQ);
 					g.write(am.ik.wasm.Mutability.CONST.code());
 					g.write(Instruction.REF_NULL);
-					g.writeHeapType(Type.EQ.code());
+					g.writeHeapType(Type.EQ);
 					WasmEmitHelper.emitNewCell(g, this.usesIdentityHashTables);
 					g.write(Instruction.END);
 				});
@@ -10100,10 +10111,10 @@ public final class WasmLispCompiler implements LispCompiler {
 				// (mut (ref null eq)) = null the fold fills on first use.
 				if (equalpMarkerGlobalIndex >= 0) {
 					gs.add(g -> {
-						g.writeRefType(true, Type.EQ.code());
+						g.writeRefType(true, Type.EQ);
 						g.write(am.ik.wasm.Mutability.VAR.code());
 						g.write(Instruction.REF_NULL);
-						g.writeHeapType(Type.EQ.code());
+						g.writeHeapType(Type.EQ);
 						g.write(Instruction.END);
 					});
 				}
@@ -10125,10 +10136,10 @@ public final class WasmLispCompiler implements LispCompiler {
 				// print branch) and renderDepthGlobalIndex (its depth, a (mut i32) =
 				// 0). Unconditional: the guarded cons arm is in every module.
 				gs.add(g -> {
-					g.writeRefType(true, Type.EQ.code());
+					g.writeRefType(true, Type.EQ);
 					g.write(am.ik.wasm.Mutability.VAR.code());
 					g.write(Instruction.REF_NULL);
-					g.writeHeapType(Type.EQ.code());
+					g.writeHeapType(Type.EQ);
 					g.write(Instruction.END);
 				});
 				gs.add(g -> {
@@ -10153,10 +10164,10 @@ public final class WasmLispCompiler implements LispCompiler {
 				// stream.write is bound.
 				if (streamEndedGlobalIndex >= 0) {
 					gs.add(g -> {
-						g.writeRefType(true, Type.EQ.code());
+						g.writeRefType(true, Type.EQ);
 						g.write(am.ik.wasm.Mutability.VAR.code());
 						g.write(Instruction.REF_NULL);
-						g.writeHeapType(Type.EQ.code());
+						g.writeHeapType(Type.EQ);
 						g.write(Instruction.END);
 					});
 				}
@@ -10179,10 +10190,10 @@ public final class WasmLispCompiler implements LispCompiler {
 				// binding.
 				for (int i = 0; i < functionCellGlobalCount; i++) {
 					gs.add(g -> {
-						g.writeRefType(true, Type.EQ.code());
+						g.writeRefType(true, Type.EQ);
 						g.write(am.ik.wasm.Mutability.VAR.code());
 						g.write(Instruction.REF_NULL);
-						g.writeHeapType(Type.EQ.code());
+						g.writeHeapType(Type.EQ);
 						g.write(Instruction.END);
 					});
 				}
@@ -10198,10 +10209,10 @@ public final class WasmLispCompiler implements LispCompiler {
 				// global.
 				for (int i = 0; i < quoteGlobals.count(); i++) {
 					gs.add(g -> {
-						g.writeRefType(true, Type.EQ.code());
+						g.writeRefType(true, Type.EQ);
 						g.write(am.ik.wasm.Mutability.VAR.code());
 						g.write(Instruction.REF_NULL);
-						g.writeHeapType(Type.EQ.code());
+						g.writeHeapType(Type.EQ);
 						g.write(Instruction.END);
 					});
 				}
@@ -12159,9 +12170,10 @@ public final class WasmLispCompiler implements LispCompiler {
 			// called where one stood (.kb/optimize-dead-code-elimination.md, "A run of
 			// instructions, once"): a frame more there, so not at the speed level, and
 			// not in the runtime's functions nor in the ones the passes in front of the
-			// shake made, which every path of a program runs through.
+			// shake made, which every path of a program runs through, but for their cold
+			// code.
 			am.ik.wasm.WasmOutliner.Outlined outlined = am.ik.wasm.WasmOutliner.outline(merged.module(),
-					merged.whole()::get);
+					merged.whole()::get, finished(runOnce, finalRemap)::get);
 			shaken = outlined.module();
 			finalRemap = composed(finalRemap, outlined.funcRemap());
 			// Then the calls that box a function's last argument pass the i32, the callee
@@ -12286,6 +12298,16 @@ public final class WasmLispCompiler implements LispCompiler {
 		am.ik.wasm.WasmIndexOrder.Reordered last = am.ik.wasm.WasmIndexOrder.reorder(shaken);
 		shaken = last.module();
 		finalRemap = composed(finalRemap, last.funcRemap());
+		if (!prefersSize) {
+			// At the speed levels, over the ordered module, the runs of its cold code,
+			// each a function that is called where one stood
+			// (.kb/optimize-dead-code-elimination.md, "A run of instructions, once"): a
+			// frame more on the way to a throw or in what runs once, none elsewhere.
+			am.ik.wasm.WasmOutliner.Outlined outlined = am.ik.wasm.WasmOutliner.outlineCold(shaken,
+					finished(runOnce, finalRemap)::get);
+			shaken = outlined.module();
+			finalRemap = composed(finalRemap, outlined.funcRemap());
+		}
 		if (funcNames != null) {
 			dumpFuncSizes(shaken, funcNames, importShift, res.importedFunctionCount(), finalRemap);
 		}
@@ -12323,6 +12345,12 @@ public final class WasmLispCompiler implements LispCompiler {
 	// module gives them; one the shake dropped is left out.
 	private static int[] finished(int[] functions, int @Nullable [] remap) {
 		return Arrays.stream(functions).map(f -> finished(f, remap)).filter(f -> f >= 0).toArray();
+	}
+
+	private static java.util.BitSet finished(java.util.BitSet functions, int @Nullable [] remap) {
+		java.util.BitSet now = new java.util.BitSet();
+		Arrays.stream(finished(functions.stream().toArray(), remap)).forEach(now::set);
+		return now;
 	}
 
 	// One of them, -1 where the shake dropped it.
@@ -14229,13 +14257,13 @@ public final class WasmLispCompiler implements LispCompiler {
 			writer.writeUnsignedLeb128(1);
 			writer.write(type);
 		}
-		for (int heap : leadingRefs) {
+		for (int typeIndex : leadingRefs) {
 			writer.writeUnsignedLeb128(1);
-			writer.writeRefType(true, heap);
+			writer.writeRefType(true, typeIndex);
 		}
 		if (eqLocals > 0) {
 			writer.writeUnsignedLeb128(eqLocals);
-			writer.writeRefType(true, Type.EQ.code());
+			writer.writeRefType(true, Type.EQ);
 		}
 		if (numI64 > 0) {
 			writer.writeUnsignedLeb128(numI64);
@@ -17251,6 +17279,17 @@ public final class WasmLispCompiler implements LispCompiler {
 		boolean isLexical(String name) {
 			return !this.specialVars.contains(name) && (this.locals.containsKey(name) || this.captures.containsKey(name)
 					|| this.rawLocals.containsKey(name) || this.f64Locals.containsKey(name));
+		}
+
+		/**
+		 * Whether a function the body calls may assign the variable of a name: a special,
+		 * a global, a local a closure captures. A local of the body alone is assigned
+		 * where the body says.
+		 * @param name the name
+		 * @return whether it may
+		 */
+		boolean assignableByCall(String name) {
+			return !isLexical(name) || this.boxedVars.contains(name) || this.captures.containsKey(name);
 		}
 
 		/**

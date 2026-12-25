@@ -110,7 +110,7 @@ final class WasmTagbodyCompiler {
 		ctx.writer.write(Instruction.END);
 		ctx.wasmCtrlDepth--;
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 	}
 
 	static void compileGo(LispCons cons, WasmLispCompiler.Ctx ctx) {

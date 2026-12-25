@@ -170,7 +170,7 @@ class WasmTreeShakerCorpusTest {
 			// the size level runs over its own module, here over every body the default
 			// level leaves, each made function typed by the pass's own walk and put
 			// through the validator.
-			byte[] outlined = WasmOutliner.outline(indexed, f -> false).module();
+			byte[] outlined = WasmOutliner.outline(indexed, f -> false, f -> false).module();
 			assertThat(outlined.length).as("the runs made functions must shrink the module (noWasi=%s)", noWasi)
 				.isLessThan(indexed.length);
 			// Every level's last step: the code behind a transfer and the blocks no

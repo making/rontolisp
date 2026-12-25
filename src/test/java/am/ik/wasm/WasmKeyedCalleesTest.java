@@ -58,7 +58,7 @@ class WasmKeyedCalleesTest {
 			.writeLittleEndian4(1)
 			.writeTypeSection(types -> types
 				.addRecGroup(rec -> rec.addSubFinalStruct(fields -> fields.addField(false, w -> w.write(Type.I32))
-					.addField(false, w -> w.writeRefType(true, Type.EQ.code()))))
+					.addField(false, w -> w.writeRefType(true, Type.EQ))))
 				.addFunc(new Type[] { Type.EQ, Type.EQ }, new Type[] { Type.EQ })
 				.addFunc(new Type[] { Type.EQ, Type.EQ, Type.EQ }, new Type[] { Type.EQ })
 				.addFunc(new Type[] { Type.EQ }, new Type[] { Type.EQ })
@@ -134,7 +134,7 @@ class WasmKeyedCalleesTest {
 		List<Consumer<WasmWriter>> arms = new ArrayList<>();
 		arms.add(w -> {
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ.code());
+			w.writeHeapType(Type.EQ);
 			local(w, 1);
 			local(w, 2);
 			op(w, Instruction.RETURN_CALL, 2);
@@ -158,7 +158,7 @@ class WasmKeyedCalleesTest {
 		w.write(2, 1);
 		w.write(Type.I32);
 		w.write(2);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		field(w, 0);
 		op(w, Instruction.SET_LOCAL, keyLocal);
 		local(w, 1);
@@ -212,7 +212,7 @@ class WasmKeyedCalleesTest {
 			}
 			op(w, Instruction.CALL, dispatcher);
 			w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-			w.writeHeapType(Type.I31.code());
+			w.writeHeapType(Type.I31);
 			w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		});
 	}
@@ -240,7 +240,7 @@ class WasmKeyedCalleesTest {
 	private static void number(WasmWriter w, int local) {
 		local(w, local);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 	}
 
@@ -307,7 +307,7 @@ class WasmKeyedCalleesTest {
 		w.write(2, 1);
 		w.write(Type.I32);
 		w.write(2);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		field(w, 0);
 		op(w, Instruction.SET_LOCAL, 2);
 		local(w, 1);
@@ -482,7 +482,7 @@ class WasmKeyedCalleesTest {
 		new WasmWriter(out).write("\0asm").writeLittleEndian4(1).writeTypeSection(types -> {
 			types
 				.addRecGroup(rec -> rec.addSubFinalStruct(fields -> fields.addField(false, w -> w.write(Type.I32))
-					.addField(false, w -> w.writeRefType(true, Type.EQ.code()))))
+					.addField(false, w -> w.writeRefType(true, Type.EQ))))
 				.addFunc(new Type[] { Type.EQ, Type.EQ }, new Type[] { Type.EQ })
 				.addFunc(new Type[] { Type.EQ, Type.EQ, Type.EQ }, new Type[] { Type.EQ })
 				.addFunc(new Type[] { Type.I32, Type.I32 }, new Type[] { Type.I32 });
@@ -510,7 +510,7 @@ class WasmKeyedCalleesTest {
 					number(w, 0);
 					local(w, 1);
 					w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-					w.writeHeapType(Type.I31.code());
+					w.writeHeapType(Type.I31);
 					w.write(Instruction.I32_ADD);
 					box(w);
 				}));
@@ -533,7 +533,7 @@ class WasmKeyedCalleesTest {
 		w.writeHeapType(0);
 		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET, 0, 1);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		w.write(Instruction.I32_ADD);
 		box(w);

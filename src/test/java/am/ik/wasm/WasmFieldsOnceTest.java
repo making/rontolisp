@@ -217,14 +217,14 @@ class WasmFieldsOnceTest {
 		new WasmWriter(out).write("\0asm")
 			.writeLittleEndian4(1)
 			.writeTypeSection(types -> types.addRecGroup(group -> group.addSubFinalArray(w -> {
-				w.writeRefType(true, Type.EQ.code());
+				w.writeRefType(true, Type.EQ);
 				w.write(Mutability.VAR);
 			}).addSubFinalStruct(fields -> fields.addField(true, w -> w.write(Type.I32)).addField(true, w -> {
 				w.write(Type.REFNULL);
 				w.writeHeapType(0);
 			}))
 				.addSubFinalStruct(
-						fields -> fields.addField(true, w -> w.writeRefType(true, Type.EQ.code())).addField(true, w -> {
+						fields -> fields.addField(true, w -> w.writeRefType(true, Type.EQ)).addField(true, w -> {
 							w.write(Type.REFNULL);
 							w.writeHeapType(0);
 						})))
@@ -334,7 +334,7 @@ class WasmFieldsOnceTest {
 		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET);
 		w.writeUnsignedLeb128(0);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 	}
 
@@ -345,7 +345,7 @@ class WasmFieldsOnceTest {
 		w.write(Instruction.GC_PREFIX, Instruction.BR_ON_CAST_FAIL);
 		w.write(0x01);
 		w.writeUnsignedLeb128(0);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.writeHeapType(1);
 		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
 		w.writeUnsignedLeb128(1);
@@ -355,7 +355,7 @@ class WasmFieldsOnceTest {
 		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET);
 		w.writeUnsignedLeb128(0);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 	}
 
@@ -367,7 +367,7 @@ class WasmFieldsOnceTest {
 		w.write(Instruction.GC_PREFIX, Instruction.BR_ON_CAST_FAIL);
 		w.write(0x01);
 		w.writeUnsignedLeb128(0);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.writeHeapType(1);
 		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
 		w.writeUnsignedLeb128(1);

@@ -1236,9 +1236,9 @@ class WasmTreeShakerTest {
 				w.write(Instruction.I32_CONST).writeSignedLeb128(3);
 				w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
 				w.write(Instruction.GC_PREFIX, Instruction.BR_ON_CAST_FAIL);
-				w.write(0x01).writeUnsignedLeb128(0).writeHeapType(Type.EQ.code()).writeHeapType(1);
+				w.write(0x01).writeUnsignedLeb128(0).writeHeapType(Type.EQ).writeHeapType(1);
 				w.write(Instruction.DROP);
-				w.write(Instruction.REF_NULL).writeHeapType(Type.EQ.code());
+				w.write(Instruction.REF_NULL).writeHeapType(Type.EQ);
 				w.write(Instruction.END);
 				w.write(Instruction.REF_IS_NULL);
 			})));

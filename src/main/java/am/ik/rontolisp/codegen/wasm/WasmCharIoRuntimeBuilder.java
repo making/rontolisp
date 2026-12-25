@@ -58,7 +58,7 @@ final class WasmCharIoRuntimeBuilder {
 		w.write(19);
 		w.write(Type.I32);
 		w.write(2);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		final int SEQ = 0, STREAM = 1, START = 2, END = 3, FD = 4, LEN = 5, S = 6, E = 7, I = 8, BUF = 9, SAVED_HP = 10,
 				WANT = 11, GOT = 12, P = 13, B0 = 14, HEADER = 23, DATA = 24;
 		final WasmUtf8StreamDecoder.Locals decode = new WasmUtf8StreamDecoder.Locals(B0, 15, 16, 17, 18, 19, 20, 21,
@@ -104,15 +104,15 @@ final class WasmCharIoRuntimeBuilder {
 		structGet(w, WasmLispCompiler.TYPE_CONS, 0);
 		refCast(w, WasmLispCompiler.TYPE_CONS);
 		structGet(w, WasmLispCompiler.TYPE_CONS, 0);
-		refTest(w, Type.I31.code());
+		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.IF, 0x40);
 		consField(w, HEADER, 1);
 		refCast(w, WasmLispCompiler.TYPE_CONS);
 		structGet(w, WasmLispCompiler.TYPE_CONS, 0);
 		refCast(w, WasmLispCompiler.TYPE_CONS);
 		structGet(w, WasmLispCompiler.TYPE_CONS, 0);
-		refCast(w, Type.I31.code());
-		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
+		WasmEmitHelper.castI31GetS(w);
 		setLocal(w, LEN);
 		w.write(Instruction.ELSE);
 		consField(w, HEADER, 0);
@@ -120,8 +120,7 @@ final class WasmCharIoRuntimeBuilder {
 		i32(w, 0);
 		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET);
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
-		refCast(w, Type.I31.code());
-		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
+		WasmEmitHelper.castI31GetS(w);
 		setLocal(w, LEN);
 		w.write(Instruction.END);
 
@@ -171,9 +170,9 @@ final class WasmCharIoRuntimeBuilder {
 		getLocal(w, I);
 		getLocal(w, STREAM);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_READ_CHAR);
 		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_SET);
@@ -308,7 +307,7 @@ final class WasmCharIoRuntimeBuilder {
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END); // $declined
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.END);
 		return body.toByteArray();
 	}
@@ -323,7 +322,7 @@ final class WasmCharIoRuntimeBuilder {
 		WasmWriter w = new WasmWriter(body);
 		w.write(0);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.END);
 		return body.toByteArray();
 	}
@@ -408,8 +407,7 @@ final class WasmCharIoRuntimeBuilder {
 		dflt.run();
 		w.write(Instruction.ELSE);
 		getLocal(w, argSlot);
-		refCast(w, Type.I31.code());
-		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
+		WasmEmitHelper.castI31GetS(w);
 		w.write(Instruction.END);
 		setLocal(w, targetSlot);
 	}
@@ -453,14 +451,14 @@ final class WasmCharIoRuntimeBuilder {
 		w.write(Instruction.I32_LOAD, 0x02, 0x00);
 	}
 
-	private static void refTest(WasmWriter w, int heapType) {
+	private static void refTest(WasmWriter w, int typeIndex) {
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(heapType);
+		w.writeHeapType(typeIndex);
 	}
 
-	private static void refCast(WasmWriter w, int heapType) {
+	private static void refCast(WasmWriter w, int typeIndex) {
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(heapType);
+		w.writeHeapType(typeIndex);
 	}
 
 	private static void structGet(WasmWriter w, int type, int field) {

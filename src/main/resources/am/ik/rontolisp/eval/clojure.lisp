@@ -6855,31 +6855,27 @@
 (defun rontolisp::%clojure-unescape-part (s)
   "Undo the mangle over the string S: %c -> :, %% -> %, anything else literal
    (the %clojure-write-demangled rule, as a value)."
-  (let ((out "") (i 0) (n (length s)))
+  (let ((out nil) (i 0) (n (length s)))
     (do ()
-        ((>= i n) out)
+        ((>= i n) (concatenate 'string (nreverse out)))
       (let ((c (char s i)))
-        (if (and (char= c #\%) (< (+ i 1) n)
-                 (or (char= (char s (+ i 1)) #\%) (char= (char s (+ i 1)) #\c)))
+        (setq i (+ i 1))
+        (if (and (char= c #\%) (< i n)
+                 (or (char= (char s i) #\%) (char= (char s i) #\c)))
             (progn
-              (setq out
-                    (concatenate 'string out
-                     (%string (if (char= (char s (+ i 1)) #\c) #\: #\%))))
-              (setq i (+ i 2)))
-            (progn
-              (setq out (concatenate 'string out (%string c)))
-              (setq i (+ i 1))))))))
+              (if (char= (char s i) #\c) (setq c #\:))
+              (setq i (+ i 1))))
+        (setq out (cons c out))))))
 
 (defun rontolisp::%clojure-escape-part (s)
   "The mangle over the string S: % -> %%, : -> %c (slash passes through, so a
    later split at the first slash sees the real separator)."
-  (let ((out "") (n (length s)))
-    (do ((i 0 (+ i 1)))
-        ((>= i n) out)
+  (let ((out nil))
+    (dotimes (i (length s))
       (let ((c (char s i)))
-        (cond ((char= c #\%) (setq out (concatenate 'string out "%%")))
-              ((char= c #\:) (setq out (concatenate 'string out "%c")))
-              (t (setq out (concatenate 'string out (%string c)))))))))
+        (if (or (char= c #\%) (char= c #\:)) (setq out (cons #\% out)))
+        (setq out (cons (if (char= c #\:) #\c c) out))))
+    (concatenate 'string (nreverse out))))
 
 (defun rontolisp::%clojure-symbol-full-name (x)
   "The Clojure spelling of the symbol X: the member name demangled (the c%

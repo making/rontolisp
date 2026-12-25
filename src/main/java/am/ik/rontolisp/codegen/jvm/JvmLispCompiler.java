@@ -2685,7 +2685,9 @@ public final class JvmLispCompiler implements LispCompiler {
 			}
 		}
 		if (userDefinedNames.contains(LispNames.EVAL_SPECIAL_LET)) {
-			inject(LispMacroExpander.compiledSpecialRuntime(specialVars), defuns, injectedForms, specialVars);
+			inject(LispMacroExpander
+				.compiledSpecialRuntime(SpecialVarCollector.withoutLocallyDeclared(specialVars, program)), defuns,
+					injectedForms, specialVars);
 			callOnlyRuntimes.add(defuns.getLast().name);
 		}
 		if (usesEval) {
@@ -9855,6 +9857,18 @@ public final class JvmLispCompiler implements LispCompiler {
 		 * time.
 		 */
 		Set<String> undefinedGlobals = Set.of();
+
+		/**
+		 * Whether a function the body calls may assign the variable of a name: a special,
+		 * a global, a local a closure captures. A local of the body alone is assigned
+		 * where the body says.
+		 * @param name the name
+		 * @return whether it may
+		 */
+		boolean assignableByCall(String name) {
+			return this.specialVars.contains(name) || this.boxedVars.contains(name) || !(this.locals.containsKey(name)
+					|| this.rawLocals.containsKey(name) || this.rawDoubleLocals.containsKey(name));
+		}
 
 		/**
 		 * {@return whether the global {@code name} is a variable a {@code setq} can give

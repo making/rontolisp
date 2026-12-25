@@ -7,6 +7,7 @@ import java.util.Objects;
 
 import am.ik.wasm.WasmCodeModel.Catch;
 import am.ik.wasm.WasmCodeModel.Instr;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Where control goes in a body, and so which stores of its locals some path reads: a flow
@@ -55,6 +56,9 @@ final class WasmLocalFlow {
 	 */
 	private final int[] predStart;
 
+	/** The node of the innermost {@code try_table} around each block, -1 outside any. */
+	private final int[] tryAround;
+
 	private final int[] preds;
 
 	/**
@@ -85,9 +89,13 @@ final class WasmLocalFlow {
 		Ints openers = new Ints();
 		Ints tryNodes = new Ints();
 		int tries = 0;
+		this.tryAround = new int[this.blocks];
 		for (int i = 0; i < n; i++) {
 			Instr in = code.get(i);
 			int b = blockOf[i];
+			if (leader[i]) {
+				this.tryAround[b] = tryNodes.size() > 0 ? node(tryNodes.last()) : -1;
+			}
 			switch (in.op) {
 				case Instruction.BLOCK, Instruction.LOOP -> {
 					edge(from, to, b, blockOf[i + 1]);
@@ -169,6 +177,46 @@ final class WasmLocalFlow {
 		for (int e = 0; e < to.size(); e++) {
 			this.preds[count[node(to.get(e))]++] = node(from.get(e));
 		}
+	}
+
+	/**
+	 * What the locals hold that is read later.
+	 *
+	 * @param read by instruction, and behind the last one, the locals some path from
+	 * there reads before it writes them; one set shared by the instructions between two
+	 * accesses
+	 * @param caught by instruction, the locals the catches around it read as an exception
+	 * thrown there left them; null outside any {@code try_table}
+	 */
+	record Live(BitSet[] read, @Nullable BitSet[] caught) {
+	}
+
+	/**
+	 * What the locals hold that is read later, in front of every instruction.
+	 * @param locals the function's locals, its parameters among them
+	 */
+	Live live(int locals) {
+		int[] numbers = new int[locals];
+		Arrays.setAll(numbers, x -> x);
+		BitSet[] out = liveOut(numbers, new BitSet());
+		int n = this.code.size();
+		BitSet[] read = new BitSet[n + 1];
+		@Nullable BitSet[] caught = new BitSet[n];
+		read[n] = new BitSet();
+		for (int b = 0; b < this.blocks; b++) {
+			BitSet now = out[b];
+			for (int i = this.blockStart[b + 1] - 1; i >= this.blockStart[b]; i--) {
+				Instr in = this.code.get(i);
+				boolean reads = in.op == Instruction.GET_LOCAL;
+				if (isLocalOp(in.op) && now.get((int) in.a) != reads) {
+					now = (BitSet) now.clone();
+					now.set((int) in.a, reads);
+				}
+				read[i] = now;
+				caught[i] = this.tryAround[b] < 0 ? null : out[this.tryAround[b]];
+			}
+		}
+		return new Live(read, caught);
 	}
 
 	/** The nodes: a solution takes some bits per node and local. */

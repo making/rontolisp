@@ -1,7 +1,9 @@
 package am.ik.rontolisp.eval;
 
-import java.io.PrintStream;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.IntConsumer;
 
 import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispVal;
@@ -122,6 +124,38 @@ class EnvironmentTest {
 		Environment env = Environment.createGlobal(System.out);
 		env.defineLazy("x", () -> env.lookupOrNull("x"));
 		assertThatThrownBy(() -> env.lookup("x")).isInstanceOf(LispEvalException.class);
+	}
+
+	@Test
+	void aLazyFunctionIsDefinedOnFirstLookupAndTheNewestDefinitionCounts() {
+		Environment env = Environment.createGlobal(System.out);
+		List<Integer> ran = new ArrayList<>();
+		IntConsumer defineLazily = version -> env.defineLazyFunction("f", () -> {
+			ran.add(version);
+			// the definition looks the name it defines up
+			assertThat(env.lookupFunctionOrNull("f")).isNull();
+			env.defineFunction("f", new LispInteger(version));
+		});
+		defineLazily.accept(1);
+		defineLazily.accept(2);
+		assertThat(ran).isEmpty();
+		assertThat(new Environment(env).lookupFunction("f")).isEqualTo(new LispInteger(2));
+		assertThat(env.lookupFunction("f")).isEqualTo(new LispInteger(2));
+		assertThat(ran).containsExactly(2);
+		// over a function defined already, and under one defined since
+		defineLazily.accept(3);
+		assertThat(env.lookupFunction("f")).isEqualTo(new LispInteger(3));
+		defineLazily.accept(4);
+		env.defineFunction("f", new LispInteger(5));
+		assertThat(env.lookupFunction("f")).isEqualTo(new LispInteger(5));
+		defineLazily.accept(6);
+		env.undefineFunction("f");
+		assertThat(env.lookupFunctionOrNull("f")).isNull();
+		assertThat(ran).containsExactly(2, 3);
+		// one that defines nothing leaves the name undefined
+		env.defineLazyFunction("g", () -> {
+		});
+		assertThatThrownBy(() -> env.lookupFunction("g")).isInstanceOf(LispEvalException.class);
 	}
 
 }

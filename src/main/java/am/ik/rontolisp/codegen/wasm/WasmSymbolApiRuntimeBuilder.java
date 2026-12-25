@@ -352,7 +352,7 @@ final class WasmSymbolApiRuntimeBuilder {
 		w.writeUnsignedLeb128(1);
 		w.writeRefType(true, WasmLispCompiler.TYPE_STRING);
 		w.writeUnsignedLeb128(2);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		// if (sym is a string: every symbol but nil) {
 		get(w, SYM);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
@@ -528,7 +528,7 @@ final class WasmSymbolApiRuntimeBuilder {
 			w.writeUnsignedLeb128(1);
 			w.write(Type.I32);
 			w.writeUnsignedLeb128(2);
-			w.writeRefType(true, Type.EQ.code());
+			w.writeRefType(true, Type.EQ);
 		}
 		else {
 			w.write(1);
@@ -603,7 +603,7 @@ final class WasmSymbolApiRuntimeBuilder {
 		w.writeUnsignedLeb128(1);
 		w.write(Type.I32);
 		w.writeUnsignedLeb128(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		// nil or a non-string value is not a function name
 		get(w, SYM);
 		w.write(Instruction.REF_IS_NULL);
@@ -685,7 +685,7 @@ final class WasmSymbolApiRuntimeBuilder {
 		w.writeUnsignedLeb128(1);
 		w.write(Type.I32);
 		w.writeUnsignedLeb128(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		// nil or a non-string value names no function: hand it back untouched
 		get(w, SYM);
 		w.write(Instruction.REF_IS_NULL);
@@ -757,7 +757,7 @@ final class WasmSymbolApiRuntimeBuilder {
 		w.writeUnsignedLeb128(1);
 		w.write(Type.I32);
 		w.writeUnsignedLeb128(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		get(w, SYM);
 		w.write(Instruction.REF_IS_NULL);
 		w.write(Instruction.IF, 0x40);
@@ -867,7 +867,7 @@ final class WasmSymbolApiRuntimeBuilder {
 
 	private static void emitNull(WasmWriter w) {
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 	}
 
 	private static void i32(WasmWriter w, int value) {

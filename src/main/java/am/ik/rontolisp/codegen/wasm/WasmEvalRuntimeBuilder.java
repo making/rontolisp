@@ -103,6 +103,9 @@ final class WasmEvalRuntimeBuilder {
 	 * {@code _store} has no arm for
 	 * @param macroPlaces whether an eval'd assignment can name a macro call as its place
 	 * @param specialLet whether an eval'd {@code let} asks if it binds a special
+	 * @param specialLambda whether an eval'd {@code lambda} asks if a parameter is one
+	 * @param defunLambda whether an eval'd {@code defun} asks for its function's lambda
+	 * expression
 	 * @param localFunctions whether {@code flet} or {@code labels} can bind a name
 	 * @param localMacros whether {@code macrolet} can bind a name
 	 * @param symbolMacros whether a lexical binding can hold a symbol macro
@@ -116,12 +119,12 @@ final class WasmEvalRuntimeBuilder {
 	 * any arm of its name
 	 */
 	record EvalHooks(int valueChannel, boolean runTimeMacros, boolean expansion, boolean placeExpansion,
-			boolean macroPlaces, boolean specialLet, boolean localFunctions, boolean localMacros, boolean symbolMacros,
-			boolean globalSymbolMacros, boolean setfForms, java.util.Set<String> directiveRows,
-			java.util.Set<String> dispatched) {
+			boolean macroPlaces, boolean specialLet, boolean specialLambda, boolean defunLambda, boolean localFunctions,
+			boolean localMacros, boolean symbolMacros, boolean globalSymbolMacros, boolean setfForms,
+			java.util.Set<String> directiveRows, java.util.Set<String> dispatched) {
 
 		static final EvalHooks NONE = new EvalHooks(-1, false, false, false, false, false, false, false, false, false,
-				false, java.util.Set.of(), java.util.Set.of());
+				false, false, false, java.util.Set.of(), java.util.Set.of());
 
 		/**
 		 * What the arm answering {@code op} without asking the registry compares the
@@ -306,14 +309,14 @@ final class WasmEvalRuntimeBuilder {
 		w.writeSignedLeb128(value);
 	}
 
-	private static void refTest(WasmWriter w, int heapType) {
+	private static void refTest(WasmWriter w, int typeIndex) {
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(heapType);
+		w.writeHeapType(typeIndex);
 	}
 
-	private static void refCast(WasmWriter w, int heapType) {
+	private static void refCast(WasmWriter w, int typeIndex) {
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(heapType);
+		w.writeHeapType(typeIndex);
 	}
 
 	private static void structGet(WasmWriter w, int type, int field) {
@@ -348,7 +351,7 @@ final class WasmEvalRuntimeBuilder {
 
 	private static void emitNull(WasmWriter w) {
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 	}
 
 	/** Boxes the i32 on the stack into an i31ref (the integer value representation). */
@@ -358,8 +361,7 @@ final class WasmEvalRuntimeBuilder {
 
 	/** Unboxes the i31ref on the stack into a signed i32. */
 	private static void i31GetS(WasmWriter w) {
-		refCast(w, Type.I31.code());
-		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
+		WasmEmitHelper.castI31GetS(w);
 	}
 
 	/** Emits {@code (car (ref.cast cons (local.get slot)))} onto the stack. */
@@ -550,7 +552,7 @@ final class WasmEvalRuntimeBuilder {
 		w.write(Instruction.REF_IS_NULL);
 		w.write(Instruction.IF, 0x40);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		getLocal(w, placeSlot);
 		emitNull(w);
 		getLocal(w, placeSlot);
@@ -641,7 +643,7 @@ final class WasmEvalRuntimeBuilder {
 		final int FUNC_ID = 0, BOX = 1;
 		w.write(1);
 		w.write(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		// if (funcId >=u tableSize) return <a fresh box>;
 		getLocal(w, FUNC_ID);
 		i32(w, tableSize);
@@ -699,16 +701,18 @@ final class WasmEvalRuntimeBuilder {
 	 * Walks the environment association list and returns the first binding cell
 	 * {@code cons(name, value)} whose name symbol has string offset {@code off}, or
 	 * {@code null} if the symbol is unbound.
+	 * @param specialMark the interned offset of {@link LispNames#EVAL_SPECIAL_MARK},
+	 * whose binding ends the walk, or -1 where no eval'd form binds a special
 	 * @return the encoded function body
 	 */
-	static byte[] buildEnvLookupBody() {
+	static byte[] buildEnvLookupBody(int specialMark) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 
 		// params: 0 = off (i32), 1 = env (ref); locals: 2 = pair, 3 = name
 		w.write(1);
 		w.write(2);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 
 		final int OFF = 0, ENV = 1, PAIR = 2, NAME = 3;
 
@@ -738,6 +742,24 @@ final class WasmEvalRuntimeBuilder {
 		getLocal(w, OFF);
 		w.write(Instruction.I32_EQ);
 		w.write(Instruction.IF, 0x40);
+		if (specialMark >= 0) {
+			// The name is special here: no lexical binding of it further out is seen.
+			emitCdrOf(w, PAIR);
+			setLocal(w, NAME);
+			getLocal(w, NAME);
+			refTest(w, WasmLispCompiler.TYPE_STRING);
+			w.write(Instruction.IF, 0x40);
+			getLocal(w, NAME);
+			refCast(w, WasmLispCompiler.TYPE_STRING);
+			structGet(w, WasmLispCompiler.TYPE_STRING, 0);
+			i32(w, specialMark);
+			w.write(Instruction.I32_EQ);
+			w.write(Instruction.IF, 0x40);
+			emitNull(w);
+			w.write(Instruction.RETURN);
+			w.write(Instruction.END);
+			w.write(Instruction.END);
+		}
 		getLocal(w, PAIR);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END);
@@ -803,7 +825,7 @@ final class WasmEvalRuntimeBuilder {
 		// ref locals: 2..13, i32 locals: 14..19
 		w.write(2);
 		w.write(12);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(6);
 		w.write(Type.I32);
 
@@ -881,7 +903,7 @@ final class WasmEvalRuntimeBuilder {
 			WasmEmitHelper.emitNewCons(w, identityHash);
 			setLocal(w, REST);
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ.code());
+			w.writeHeapType(Type.EQ);
 			getLocal(w, VAL);
 			getLocal(w, REST);
 			emitNull(w);
@@ -1010,8 +1032,8 @@ final class WasmEvalRuntimeBuilder {
 
 		// ---- let ----
 		openSpecial(w, OFF, off.of(LispNames.LET));
-		// A name bound here that is special binds by name: its expansion answers the form
-		// that does, nil when the let binds none.
+		// A name bound or declared special here binds by name: its expansion answers the
+		// form that does, nil for any other let.
 		if (hooks.specialLet()) {
 			emitCallRegistered(w, off.of(LispNames.EVAL_SPECIAL_LET), identityHash, REST);
 			setLocal(w, ACC);
@@ -1082,6 +1104,10 @@ final class WasmEvalRuntimeBuilder {
 
 		// ---- lambda ----
 		openSpecial(w, OFF, off.of(LispNames.LAMBDA));
+		if (hooks.specialLambda()) {
+			emitCallRegistered(w, off.of(LispNames.EVAL_SPECIAL_LAMBDA), identityHash, REST);
+			setLocal(w, REST);
+		}
 		getLocal(w, REST);
 		getLocal(w, ENV);
 		WasmEmitHelper.emitNewCons(w, identityHash);
@@ -1107,12 +1133,17 @@ final class WasmEvalRuntimeBuilder {
 		emitSetfFunctionSymbol(w, ACC, TMP, ADDR, LEN);
 		setLocal(w, OP);
 		w.write(Instruction.END);
-		// lambdaForm = cons("lambda", cdr(REST))
-		i32(w, off.of(LispNames.LAMBDA));
-		i32(w, 6); // "lambda".length()
-		WasmEmitHelper.emitStrBuildCall(w);
-		emitCdrOf(w, REST);
-		WasmEmitHelper.emitNewCons(w, identityHash);
+		if (hooks.defunLambda()) {
+			emitCallRegistered(w, off.of(LispNames.EVAL_DEFUN_LAMBDA), identityHash, REST);
+		}
+		else {
+			// lambdaForm = cons("lambda", cdr(REST))
+			i32(w, off.of(LispNames.LAMBDA));
+			i32(w, 6); // "lambda".length()
+			WasmEmitHelper.emitStrBuildCall(w);
+			emitCdrOf(w, REST);
+			WasmEmitHelper.emitNewCons(w, identityHash);
+		}
 		setLocal(w, TMP);
 		// value = eval(lambdaForm, ENV)
 		getLocal(w, TMP);
@@ -2043,7 +2074,7 @@ final class WasmEvalRuntimeBuilder {
 		// i32 local: 9 (LEN)
 		w.write(2);
 		w.write(7);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(1);
 		w.write(Type.I32);
 
@@ -2206,7 +2237,7 @@ final class WasmEvalRuntimeBuilder {
 		getLocal(w, argcurSlot);
 		w.write(Instruction.REF_IS_NULL);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		emitNull(w);
 		w.write(Instruction.ELSE);
 		if (head) {
@@ -2243,7 +2274,7 @@ final class WasmEvalRuntimeBuilder {
 		// ref locals: 3..5, i32 locals: 6..10
 		w.write(2);
 		w.write(3);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(5);
 		w.write(Type.I32);
 
@@ -2345,8 +2376,7 @@ final class WasmEvalRuntimeBuilder {
 		// nth: walk n cdrs, set car
 		openSpecial(w, OFF, off.of(LispNames.NTH));
 		emitEvalCar(w, TMP, ENV);
-		refCast(w, Type.I31.code());
-		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
+		WasmEmitHelper.castI31GetS(w);
 		setLocal(w, IDX);
 		emitCdrOf(w, TMP);
 		setLocal(w, TMP);

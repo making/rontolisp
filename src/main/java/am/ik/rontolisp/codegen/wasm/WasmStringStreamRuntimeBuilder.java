@@ -67,7 +67,7 @@ final class WasmStringStreamRuntimeBuilder {
 		w.write(3);
 		w.write(Type.I32);
 		w.write(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(1);
 		w.writeRefType(true, WasmLispCompiler.TYPE_STR_OSTREAM);
 		w.write(1);
@@ -100,7 +100,7 @@ final class WasmStringStreamRuntimeBuilder {
 		i32(w, 2);
 		w.write(Instruction.I32_SUB);
 		setLocal(w, LEN);
-		refTest(w, STREAM, Type.I31.code());
+		refTest(w, STREAM, Type.I31);
 		w.write(Instruction.IF, 0x40);
 		getLocal(w, STREAM);
 		WasmEmitHelper.castI31GetS(w);
@@ -320,12 +320,12 @@ final class WasmStringStreamRuntimeBuilder {
 	 */
 	static void emitRecordArm(WasmWriter w, int stream, int type, int record, Runnable answer) {
 		w.write(Instruction.BLOCK);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		getLocal(w, stream);
 		w.write(Instruction.GC_PREFIX, Instruction.BR_ON_CAST_FAIL);
 		w.write(0x01); // from nullable, to non-null
 		w.writeUnsignedLeb128(0);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.writeHeapType(type);
 		setLocal(w, record);
 		answer.run();
@@ -412,7 +412,7 @@ final class WasmStringStreamRuntimeBuilder {
 	 * ({@link am.ik.rontolisp.LispNames#STREAM_HANDLE_P_INTERNAL}).
 	 */
 	static void emitIsHandle(WasmWriter w, int stream) {
-		refTest(w, stream, Type.I31.code());
+		refTest(w, stream, Type.I31);
 		emitIsStringStream(w, stream);
 		w.write(Instruction.I32_OR);
 	}
@@ -427,7 +427,7 @@ final class WasmStringStreamRuntimeBuilder {
 	 * @param standard the descriptor of the standard stream
 	 */
 	static void emitDescriptor(WasmWriter w, int stream, int standard) {
-		refTest(w, stream, Type.I31.code());
+		refTest(w, stream, Type.I31);
 		w.write(Instruction.IF, Type.I32.code());
 		getLocal(w, stream);
 		WasmEmitHelper.castI31GetS(w);
@@ -782,7 +782,7 @@ final class WasmStringStreamRuntimeBuilder {
 		emitIsStringStream(w, stream);
 		w.write(Instruction.IF, 0x40);
 		// the target index; a position that is not a fixnum cannot be one
-		refTest(w, pos, Type.I31.code());
+		refTest(w, pos, Type.I31);
 		w.write(Instruction.I32_EQZ);
 		w.write(Instruction.IF, 0x40);
 		emitReturnNil(w);
@@ -903,7 +903,7 @@ final class WasmStringStreamRuntimeBuilder {
 
 	private static void emitReturnNil(WasmWriter w) {
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.RETURN);
 	}
 
@@ -952,9 +952,9 @@ final class WasmStringStreamRuntimeBuilder {
 			w.write(Instruction.END);
 			w.write(Instruction.END);
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ.code());
+			w.writeHeapType(Type.EQ);
 		});
-		refTest(w, DEST, Type.I31.code());
+		refTest(w, DEST, Type.I31);
 		w.write(Instruction.IF, 0x40);
 		getLocal(w, DEST);
 		WasmEmitHelper.castI31GetS(w);
@@ -1006,7 +1006,7 @@ final class WasmStringStreamRuntimeBuilder {
 		emitReturnTrue(w);
 		w.write(Instruction.END);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.END);
 		return body.toByteArray();
 	}
@@ -1100,10 +1100,17 @@ final class WasmStringStreamRuntimeBuilder {
 	// === low-level emit helpers ===
 
 	/** Pushes whether the ref local holds a value of the heap type. */
-	private static void refTest(WasmWriter w, int local, int heapType) {
+	private static void refTest(WasmWriter w, int local, Type heapType) {
 		getLocal(w, local);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		w.writeHeapType(heapType);
+	}
+
+	/** Pushes whether the ref local holds a value of the type at the index. */
+	private static void refTest(WasmWriter w, int local, int typeIndex) {
+		getLocal(w, local);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		w.writeHeapType(typeIndex);
 	}
 
 	/** Pushes the byte of the {@code $str_bytes} and the index on the stack. */
@@ -1187,9 +1194,9 @@ final class WasmStringStreamRuntimeBuilder {
 		w.writeUnsignedLeb128(srcType);
 	}
 
-	private static void refCast(WasmWriter w, int heapType) {
+	private static void refCast(WasmWriter w, int typeIndex) {
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(heapType);
+		w.writeHeapType(typeIndex);
 	}
 
 	private static void loadMem32(WasmWriter w, int addr) {

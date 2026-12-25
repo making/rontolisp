@@ -145,7 +145,7 @@ final class WasmPhysicalArgs {
 			ctx.writer.writeUnsignedLeb128(cellSlot);
 			ctx.writer.write(Instruction.REF_IS_NULL);
 			ctx.writer.write(Instruction.IF);
-			ctx.writer.writeRefType(true, Type.EQ.code());
+			ctx.writer.writeRefType(true, Type.EQ);
 			ctx.wasmCtrlDepth++;
 			emitUnsupplied(ctx);
 			ctx.writer.write(Instruction.ELSE);
@@ -179,14 +179,14 @@ final class WasmPhysicalArgs {
 		emitUnsupplied(ctx);
 		ctx.writer.write(Instruction.REF_EQ);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		emitNull(ctx);
 		ctx.writer.write(Instruction.ELSE);
 		ctx.writer.write(Instruction.GET_GLOBAL);
 		ctx.writer.writeUnsignedLeb128(ctx.tSymGlobalIndex());
 		ctx.writer.write(Instruction.REF_IS_NULL);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		WasmEmitHelper.emitTrue(ctx);
 		ctx.writer.write(Instruction.ELSE);
 		ctx.writer.write(Instruction.GET_GLOBAL);
@@ -198,7 +198,7 @@ final class WasmPhysicalArgs {
 	/** {@code ref.null eq} -- the empty rest list. */
 	private static void emitNull(WasmLispCompiler.Ctx ctx) {
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 	}
 
 }

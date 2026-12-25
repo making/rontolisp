@@ -7,8 +7,9 @@ package am.ik.rontolisp;
  * {@code setf} (or of an {@code incf} whose new value is a call); Preview 1 and the
  * component evaluated the value before the table and, in a read, the default before the
  * table. The keyword and operand rows after them hold the same order for the other
- * built-ins whose arguments the ANSI suite traces. Shared by the backend suites, so every
- * backend is held to one expected text.
+ * built-ins whose arguments the ANSI suite traces, and the last ones for the places of an
+ * indexed element, whose array and subscript variables a value form after them assigns.
+ * Shared by the backend suites, so every backend is held to one expected text.
  */
 public final class GethashPlaceOrderFixture {
 
@@ -54,6 +55,18 @@ public final class GethashPlaceOrderFixture {
 			(print (let ((i 0) a b c d e f) (list (replace (progn (setf a (incf i)) (list 'a 'b 'c)) (progn (setf b (incf i)) (list 'e 'f)) :end2 (progn (setf c (incf i)) 2) :start2 (progn (setf d (incf i)) 0) :end1 (progn (setf e (incf i)) 3) :start1 (progn (setf f (incf i)) 1)) i a b c d e f)))
 			(print (let ((i 0) a b) (list (logbitp (progn (setf a (incf i)) 2) (progn (setf b (incf i)) #b111010)) i a b)))
 			(print (let ((i 0) x y) (list (constantp (progn (setf x (incf i)) 1) (progn (setf y (incf i)) nil)) i x y)))
+			(defvar *gpo-i* 0)
+			(defvar *gpo-v* (vector 1 2 3))
+			(defun gpo-step () (incf *gpo-i*) 7)
+			(defun gpo-swap () (setq *gpo-v* (vector 7 8)) 9)
+			(print (let ((v (vector 0 1 2)) (i 0)) (setf (aref v i) (setq i 2)) v))
+			(print (let ((v (vector 0 1 2)) (w *gpo-v*)) (setf (aref v *gpo-i*) (gpo-step) (aref *gpo-v* 0) (gpo-swap)) (list v w *gpo-v*)))
+			(print (let* ((v (vector 0 1 2)) (i 0) (w v)) (flet ((f () (incf i) 9) (g () (setq v (vector 5)) 8)) (setf (aref v i) (f) (aref v i) (g))) (list v w)))
+			(print (let* ((a (vector 1 2)) (b a) (c (list 3 4)) (d c)) (setf (elt a 0) (progn (setq a (vector 7)) 9) (elt c 0) (progn (setq c (list 5)) 6)) (list a b c d)))
+			(print (let* ((s (make-string 2 :initial-element #\\a)) (r s) (u (make-string 2 :initial-element #\\b)) (w u)) (setf (char s 0) (progn (setq s "xy") #\\1) (aref u 0) (progn (setq u "zw") #\\2)) (list s r u w)))
+			(print (let ((s "abc")) (setf (aref s 0) (progn (gpo-step) #\\x) (char s 1) (progn (gpo-step) #\\y)) s))
+			(print (let ((a (vector 1 2 3)) (i 0) (j 0)) (rotatef (aref a i) (aref a (setq i 2))) (shiftf (aref a j) (aref a (setq j 1)) 9) a))
+			(print (let ((a (make-array 3 :element-type '(signed-byte 32) :initial-contents '(1 2 3))) (i 0)) (declare (type (simple-array (signed-byte 32) (3)) a) (type (signed-byte 32) i)) (setf (aref a i) (setf (aref a (setq i 2)) i)) a))
 			""";
 
 	/** What {@link #EVALUATION_ORDER} prints, one value per line (SBCL's). */
@@ -61,6 +74,8 @@ public final class GethashPlaceOrderFixture {
 			"(3 \"abx\")", "(13 \"abxc\")", "((7) \"cabx\")", "(6 \"c\")", "8", "\"x\"", "(2 NIL)", "(T NIL)", "3",
 			"(3 9)", "(:ERROR \"tv\")", "(:ERROR \"td\")", "2", "(#(A A A A A) 4 1 2 3 4)", "(#(A A A A A) 4 1 2 3 4)",
 			"(B 2 1 2)", "(B 3 1 2 3)", "(2 #((B 2 A 1)) \"abcxd\")", "(#(A Z Z A) 4 1 2 3 4)",
-			"((A E F) 6 1 2 3 4 5 6)", "(NIL 2 1 2)", "(T 2 1 2)");
+			"((A E F) 6 1 2 3 4 5 6)", "(NIL 2 1 2)", "(T 2 1 2)", "#(2 1 2)", "(#(7 1 2) #(9 2 3) #(7 8))",
+			"(#(5) #(9 8 2))", "(#(7) #(9 2) (5) (6 4))", "(\"xy\" \"1a\" \"zw\" \"2b\")", "\"xyc\"", "#(2 9 1)",
+			"#(2 2 2)");
 
 }

@@ -469,7 +469,7 @@ final class WasmQuoteCompiler {
 		emitSharedConstant(ctx.quoteGlobals.funcBoxTokenFor(funcId), ctx, c -> {
 			WasmValueNumbers.write(c.writer, funcId, c.lateFuncIds);
 			c.writer.write(Instruction.REF_NULL);
-			c.writer.writeHeapType(Type.EQ.code());
+			c.writer.writeHeapType(Type.EQ);
 			WasmEmitHelper.emitNewClosure(c);
 		});
 	}
@@ -922,7 +922,7 @@ final class WasmQuoteCompiler {
 			case am.ik.rontolisp.LispComplex c -> WasmComplexCompiler.compileLiteral(c, ctx);
 			case LispNil ignored -> {
 				ctx.writer.write(Instruction.REF_NULL);
-				ctx.writer.writeHeapType(Type.EQ.code());
+				ctx.writer.writeHeapType(Type.EQ);
 			}
 			case LispTrue ignored -> WasmEmitHelper.emitTrue(ctx);
 			case LispString s -> WasmEmitHelper.compileStringLiteral(s.literal(), ctx);
@@ -1138,7 +1138,7 @@ final class WasmQuoteCompiler {
 
 	private static void refNull(WasmLispCompiler.Ctx ctx) {
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 	}
 
 	private static void i32Const(WasmLispCompiler.Ctx ctx, int value) {

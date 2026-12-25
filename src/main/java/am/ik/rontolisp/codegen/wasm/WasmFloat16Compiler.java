@@ -778,14 +778,14 @@ final class WasmFloat16Compiler {
 		ctx.writeI64LocalIndex(slot);
 	}
 
-	private static void refCast(WasmLispCompiler.Ctx ctx, int heapType) {
+	private static void refCast(WasmLispCompiler.Ctx ctx, int typeIndex) {
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		ctx.writer.writeHeapType(heapType);
+		ctx.writer.writeHeapType(typeIndex);
 	}
 
-	private static void refTest(WasmLispCompiler.Ctx ctx, int heapType) {
+	private static void refTest(WasmLispCompiler.Ctx ctx, int typeIndex) {
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(heapType);
+		ctx.writer.writeHeapType(typeIndex);
 	}
 
 	private static void structGet(WasmLispCompiler.Ctx ctx, int type, int field) {

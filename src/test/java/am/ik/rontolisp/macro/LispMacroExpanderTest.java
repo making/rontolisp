@@ -468,8 +468,8 @@ class LispMacroExpanderTest {
 		// every pair; subtypep resolves both names per call. Every kind of name the
 		// universe holds is here: a class reached only by an AMBIGUOUS member (two
 		// packages), a unique member, an alias, an :include chain, deftypes (one
-		// circular), the built-in lattice and a funcallable class, which is below
-		// function.
+		// circular), the built-in lattice, a funcallable class, which is below function,
+		// and a package's own types named as lattice ones.
 		String source = """
 				(defclass pa::widget () ())
 				(defclass pb::widget () ())
@@ -482,6 +482,9 @@ class LispMacroExpanderTest {
 				(deftype pa::small () '(integer 0 9))
 				(deftype pa::circle () 'pa::circle)
 				(defclass pa::callable (closer-mop:funcallable-standard-object) ())
+				(defclass pa::fixnum () ())
+				(defstruct pa::vector a)
+				(deftype pa::list () 'string)
 				(defun st (a b) (subtypep a b))
 				(print (st 'pa::gadget 'pa::widget))
 				""";
@@ -511,13 +514,30 @@ class LispMacroExpanderTest {
 		assertThat(rows.get("PA::CIRCLE")).containsExactly("PA::CIRCLE");
 		assertThat(rows.get("PA::CALLABLE")).contains("FUNCTION", "COMPILED-FUNCTION", "STANDARD-OBJECT");
 		assertThat(rows.get("PA::SOLO")).contains("STANDARD-OBJECT").doesNotContain("FUNCTION");
+		assertThat(rows.get("FIXNUM")).contains("INTEGER").doesNotContain("PA::FIXNUM", "STANDARD-OBJECT");
+		assertThat(rows.get("PA::FIXNUM")).contains("STANDARD-OBJECT").doesNotContain("FIXNUM", "INTEGER");
+		assertThat(rows.get("PA::VECTOR")).contains("STRUCTURE-OBJECT").doesNotContain("VECTOR", "ARRAY");
+		assertThat(rows.get("PA::LIST")).contains("STRING").doesNotContain("LIST");
 		// The closer-mop library names the funcallable class in a condition: no row for a
-		// program that only loads it.
+		// program that only loads it. No type of a package answers to a name of the
+		// lattice.
 		ClosRegistry loader = new ClosRegistry();
 		List<LispVal> loading = new ArrayList<>(ShimLibraries.forms("closer-mop", Features.INTERPRETER));
 		loading.addAll(LispReader.readAllFromString("(defun st (a b) (subtypep a b))"));
-		LispMacroExpander.expandTopLevelDefinitions(loading, new HashMap<>(), loader);
+		List<LispVal> loaded = LispMacroExpander.expandTopLevelDefinitions(loading, new HashMap<>(), loader);
 		assertThat(loader.funcallableClassesSeeded()).isFalse();
+		List<LispSymbol> names = ancestorTableEntries(loaded).stream()
+			.flatMap(entry -> ((LispCons) ((LispCons) entry).car()).toList().stream())
+			.map(LispSymbol.class::cast)
+			.toList();
+		List<String> membersOfPackages = names.stream()
+			.filter(name -> name.qualifiedName() != null)
+			.map(LispSymbol::unqualifiedName)
+			.toList();
+		assertThat(names).extracting(LispSymbol::name)
+			.contains("FIXNUM", "BFLOAT16")
+			.filteredOn(name -> !membersOfPackages.contains(name))
+			.allMatch(loader::isTypeName);
 	}
 
 	/**
@@ -648,7 +668,8 @@ class LispMacroExpanderTest {
 		// too: webgl-cube spent 203 of its 218 KB on 25 such sites. If any of those
 		// names comes back into the site, the cost comes back with it.
 		String site = LispMacroExpander
-			.expandScharSetFunctional((LispCons) LispReader.readAllFromString("(%schar-set s i c)").get(0))
+			.expandScharSetFunctional((LispCons) LispReader.readAllFromString("(%schar-set s i c)").get(0),
+					name -> false)
 			.print();
 		assertThat(site).contains("%SCHAR-SET-RUNTIME");
 		assertThat(site).doesNotContain("SUBSEQ").doesNotContain("%STRING-CONCAT").doesNotContain("%ARRAYP");
@@ -673,6 +694,13 @@ class LispMacroExpanderTest {
 			.contains("STRINGP");
 		assertThat(setfPrinted("(setf (aref v i) 5)")).contains("STRINGP").doesNotContain("LET");
 		assertThat(setfPrinted("(setf (svref v 0) (list (a)))")).doesNotContain("STRINGP").containsOnlyOnce("(A)");
+		// A variable of the place is bound ahead of the value only where the value may
+		// assign it: in its own text, or by a call that can reach the variable.
+		assertThat(setfPrinted("(setf (aref v i) (f))", name -> false)).doesNotContain("__setf_aref_2");
+		assertThat(setfPrinted("(setf (aref v i) (setq i 2))", name -> false)).contains("(|__setf_aref_2| I)")
+			.doesNotContain("__setf_aref_3");
+		assertThat(setfPrinted("(setf (aref v i) (f))", "V"::equals)).contains("(|__setf_aref_2| V)")
+			.doesNotContain("__setf_aref_3");
 	}
 
 	@Test
@@ -775,6 +803,13 @@ class LispMacroExpanderTest {
 
 	private static String setfPrinted(String source) {
 		return LispMacroExpander.expandSetf((LispCons) LispReader.readAllFromString(source).get(0), new HashMap<>())
+			.print();
+	}
+
+	private static String setfPrinted(String source, java.util.function.Predicate<String> reachable) {
+		return LispMacroExpander
+			.expandSetf((LispCons) LispReader.readAllFromString(source).get(0), new HashMap<>(), new ClosRegistry(),
+					reachable)
 			.print();
 	}
 
@@ -1209,6 +1244,18 @@ class LispMacroExpanderTest {
 		// cerror's control is an argument it evaluates.
 		assertThat(narrowingOf("(cerror (princ (make-condition 'end-of-file)) 'parse-error)").constructibleTags())
 			.contains("%class-END-OF-FILE", "%class-PARSE-ERROR");
+		// A condition the run time holds is signalled again as the instance it is: no
+		// class, no string arm and no run-time dispatch come with the call.
+		String again = "(error (the rontolisp::%condition (first held)))";
+		LispMacroExpander.ConditionNarrowing signalledAgain = narrowingOf(
+				"(handler-case (error 'end-of-file) (error (e) (setq held (list e)))) " + again);
+		assertThat(signalledAgain.constructibleTags()).isNotNull()
+			.contains("%class-END-OF-FILE")
+			.doesNotContain("%class-UNBOUND-SLOT");
+		assertThat(signalledAgain.declineRenderer()).isTrue();
+		assertThat(LispMacroExpander
+			.expandError((LispCons) LispReader.readAllFromString(again).getFirst(), new ClosRegistry(), true)
+			.print()).startsWith("(LET ((|__signal_cond| (FIRST HELD))) (%ERROR-COND |__signal_cond| ");
 		// A check-type signals its rendered text, so it alone gives no report a reader.
 		assertThat(LispMacroExpander.mayCreateConditions(
 				LispReader.readAllFromString("(defun f (x) (check-type x float) x) (print (f 1.0))"),

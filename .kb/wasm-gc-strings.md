@@ -86,10 +86,14 @@ global"). Measured first on the module edited as text, as the item asked: 1.67 -
   (`WasmTreeShaker.dropUnreachable`, `emptyStart`). `--optimize=off` builds them all.
 - **A literal read in one place that runs once, or on the way to a trap or a throw, is built
   there** (`am.ik.wasm.WasmColdLiterals`, behind the fold and in front of `WasmWriteOnlyGlobals`,
-  which takes the global): some 6 bytes a literal, at every level that shakes.
+  which takes the global): some 6 bytes a literal, at every level that shakes. Which places those
+  are says `WasmColdCode`, to the cold code's runs too
+  ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "A run of
+  instructions, once"):
   - On the way to a throw: no path from the place leaves the arm it stands in by its end, a branch
     or a return. A throw that lands in the same function is no such path, so a literal on it is
     built each time.
+  - Behind one: what stands behind a frame only catches leave (spring-di's default module -933 B).
   - Once: an arm that fills the global it found null (every quoted constant's build is one),
     `_start`, and what initializes a Java program's classes, known by name
     (`LispNames.isJavaInitialization`): `main` and a class's initializers run through function
