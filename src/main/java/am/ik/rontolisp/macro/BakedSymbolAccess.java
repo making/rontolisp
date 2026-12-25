@@ -28,9 +28,6 @@ public final class BakedSymbolAccess {
 	/** The row names {@link LispMacroExpander#injectBakedAccess} put in the program. */
 	private Set<String> served = Set.of();
 
-	/** Whether {@link LispMacroExpander#injectBakedAccess} put the standard names in. */
-	private boolean standardNames;
-
 	/** The rows {@link LispMacroExpander#injectBakedAccess} put in, or null before it. */
 	private @Nullable Map<String, PackageResolver.AccessRow> servedRows;
 
@@ -115,8 +112,7 @@ public final class BakedSymbolAccess {
 	 */
 	@Nullable String internalBuild(String pkg) {
 		String row = programPackage(pkg);
-		Map<String, PackageResolver.AccessRow> all = this.servedRows != null ? this.servedRows
-				: rows(this.standardNames);
+		Map<String, PackageResolver.AccessRow> all = this.servedRows != null ? this.servedRows : rows(false);
 		return row == null || this.served.contains(row) || !answersItself(all.get(row)) ? row : null;
 	}
 
@@ -227,7 +223,7 @@ public final class BakedSymbolAccess {
 	/**
 	 * Whether the program's {@code %baked-access} answers a miss in a row known whole
 	 * with the row's table: every reader tells a hit by {@code consp}, and
-	 * {@code %symbol-in-package} takes a third argument, true for a {@code find-symbol}.
+	 * {@code %symbol-cell} takes a third argument, true for a {@code find-symbol}.
 	 * @return whether some served row is the whole of its package
 	 */
 	boolean answersTables() {
@@ -268,16 +264,6 @@ public final class BakedSymbolAccess {
 	}
 
 	/**
-	 * Whether the program carries the table of the standard names for its lookups
-	 * ({@link LispMacroExpander#injectBakedAccess}), so a lookup in a package that uses
-	 * {@code cl} asks it after the package's row.
-	 * @return whether the lookups read the table of the standard names
-	 */
-	boolean standardNames() {
-		return this.standardNames;
-	}
-
-	/**
 	 * Notes the spellings the program's sites intern by a literal name.
 	 * @param spellings the {@code PKG::NAME} spellings
 	 */
@@ -298,10 +284,8 @@ public final class BakedSymbolAccess {
 				&& answer(pkg, name) == null && !this.interned.contains(row + "::" + name);
 	}
 
-	void served(Set<String> rowNames, boolean standardNames, Map<String, PackageResolver.AccessRow> rows,
-			boolean answersTables) {
+	void served(Set<String> rowNames, Map<String, PackageResolver.AccessRow> rows, boolean answersTables) {
 		this.served = Set.copyOf(rowNames);
-		this.standardNames = standardNames;
 		this.answersTables = answersTables;
 		this.servedRows = rows;
 		Set<String> known = new java.util.TreeSet<>();

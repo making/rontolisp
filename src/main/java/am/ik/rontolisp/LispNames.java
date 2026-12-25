@@ -3793,7 +3793,7 @@ public final class LispNames {
 	 * qualified spelling built behind a {@code find-package} guard, signalling a
 	 * {@code package-error} for a package that does not exist
 	 * ({@code LispMacroExpander.computedPackageLookup}). One call per site instead of the
-	 * guard inline.
+	 * guard inline, in a program without {@link #SYMBOL_CELL_INTERNAL}.
 	 */
 	public static final String SYMBOL_IN_PACKAGE_INTERNAL = "%SYMBOL-IN-PACKAGE";
 
@@ -3809,19 +3809,11 @@ public final class LispNames {
 	/**
 	 * The {@code (%standard-name-p name)} helper: whether {@code cl} exports the name,
 	 * read from the table of the standard names the compiled runtime decodes on first
-	 * use, or from {@code cl}'s row of {@link #BAKED_PACKAGES_INTERNAL} where that
-	 * carries the externals. {@code symbol-package} asks it of a bare symbol, and the
-	 * {@code %baked-access} rows of a package that uses {@code cl}
-	 * ({@code LispMacroExpander.standardNameDefinition}).
+	 * use, or from {@code cl}'s row of {@link #BAKED_ACCESS_TABLE_INTERNAL} or of
+	 * {@link #BAKED_PACKAGES_INTERNAL} where one carries them. {@code symbol-package}
+	 * asks it of a bare symbol ({@code LispMacroExpander.standardNameDefinition}).
 	 */
 	public static final String STANDARD_NAME_P_INTERNAL = "%STANDARD-NAME-P";
-
-	/**
-	 * The keywords of the packages a computed package designator can name that reach the
-	 * standard names, so a lookup through one asks {@link #STANDARD_NAME_P_INTERNAL}
-	 * ({@code LispMacroExpander.injectBakedAccess}).
-	 */
-	public static final String CL_USERS_INTERNAL = "%CL-USERS%";
 
 	/**
 	 * The {@code (%program-package-p keyword)} helper: whether a computed package
@@ -3843,11 +3835,17 @@ public final class LispNames {
 	/** The {@code %baked-access%} rows {@link #BAKED_ACCESS_INTERNAL} reads. */
 	public static final String BAKED_ACCESS_TABLE_INTERNAL = "%BAKED-ACCESS%";
 
-	/** The row loader behind {@link #BAKED_ACCESS_INTERNAL}. */
+	/**
+	 * The {@code (%baked-table package)} helper behind {@link #BAKED_ACCESS_INTERNAL}: a
+	 * package's row, its text decoded into a table.
+	 */
+	public static final String BAKED_TABLE_INTERNAL = "%BAKED-TABLE";
+
+	/** The row loader behind {@link #BAKED_TABLE_INTERNAL}. */
 	public static final String BAKED_ACCESS_FILL_INTERNAL = "%BAKED-ACCESS-FILL";
 
 	/**
-	 * The loader behind {@link #BAKED_ACCESS_INTERNAL} that reads what a package known
+	 * The loader behind {@link #BAKED_TABLE_INTERNAL} that reads what a package known
 	 * whole has from its {@code %baked-packages%} row, where the program carries the
 	 * accessible symbols there.
 	 */
@@ -3868,11 +3866,13 @@ public final class LispNames {
 	public static final String CL_USER_INTERN_INTERNAL = "%CL-USER-INTERN";
 
 	/**
-	 * The {@code (%baked-access-status package name)} helper: the status half of a
-	 * {@code find-symbol} / {@code intern} with a computed package designator, asked of
-	 * the package {@code find-package} answers as the value half asks it.
+	 * The {@code (%symbol-cell name package)} helper a {@code find-symbol} /
+	 * {@code intern} with a COMPUTED package designator calls in a program with
+	 * {@link #BAKED_ACCESS_INTERNAL} rows: {@code (symbol . status)}, the value half of
+	 * the operator its {@code car} and the status half its {@code cdr}, or nil for a name
+	 * a package known whole lacks ({@code LispMacroExpander.symbolCellDefinition}).
 	 */
-	public static final String BAKED_ACCESS_STATUS_INTERNAL = "%BAKED-ACCESS-STATUS";
+	public static final String SYMBOL_CELL_INTERNAL = "%SYMBOL-CELL";
 
 	/**
 	 * The {@code (%find-package designator)} helper a compiled {@code find-package} with
