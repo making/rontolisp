@@ -8,64 +8,87 @@ The goal is the smallest wasm a Java program over a large library compiles to;
 it: raw is the target also where gzip grows (`.kb/size-measurement.md`). A smaller module is
 also a shorter Cranelift compile, which is spring-di's start-up without wasmtime's cache.
 
-Measured 2026-12-25 (the compiler's classes, `-o x.wasm`, raw / gzip -9): integration
-`912cbb391`, which holds the first three rounds (a body's `this` declared an instance, the
-boxed arm of a trusted read as a call; the misses of a body landing in one place; the fields and
-the class tests read once on every path); and `24df523ab` with the runs of the misses, which
-holds the fourth round (the integer paths; the runs that write a local, and at every level those
-of the cold code and of the misses) and what other items merged meanwhile:
+Measured by the compiler's classes, `-o x.wasm` (raw / gzip -9): `912cbb391` holds the first three
+rounds (a body's `this` declared an instance, the boxed arm of a trusted read as a call; the misses
+of a body landing in one place; the fields and the class tests read once on every path);
+`24df523ab` with the runs of the misses the fourth (the integer paths; the runs that write a
+local, and at every level those of the cold code and of the misses); `b813df08a` (2026-12-26) the
+fifth's one lever (a declared variable handed on in the box it came in) and what other items
+merged meanwhile:
 
-| flags | `912cbb391` | with the fourth round | 2026-12-08 |
-|---|---|---|---|
-| default | 2,588,643 / 920,873 | 2,201,458 / 876,936 | 4,340,602 / 1,457,509 |
-| `--optimize=size` | 1,181,725 / 641,690 | 1,098,722 / 634,762 | 3,107,859 / 1,163,608 |
-| `--component` | 2,598,651 / 925,583 | 2,211,103 / 882,234 | 4,347,537 / 1,458,234 |
-| `--component --optimize=size` | 1,190,713 / 647,796 | 1,107,577 / 641,036 | 3,114,157 / 1,163,445 |
+| flags | 2026-12-08 | `912cbb391` | the fourth round | `b813df08a` |
+|---|---|---|---|---|
+| default | 4,340,602 / 1,457,509 | 2,588,643 / 920,873 | 2,201,458 / 876,936 | 2,145,499 / 862,447 |
+| `--optimize=size` | 3,107,859 / 1,163,608 | 1,181,725 / 641,690 | 1,098,722 / 634,762 | 1,060,773 / 626,916 |
+| `--component` | 4,347,537 / 1,458,234 | 2,598,651 / 925,583 | 2,211,103 / 882,234 | 2,154,757 / 868,177 |
+| `--component --optimize=size` | 3,114,157 / 1,163,445 | 1,190,713 / 647,796 | 1,107,577 / 641,036 | 1,069,239 / 632,177 |
 
-The fourth round's steps on the default module, each against the tree without it: the integer
-paths together -160,943 / -28,188 (seven steps, `.kb/optimize-dead-code-elimination.md`, "The
-integer paths at the default level"); the cold code's runs -72,846 / -40, the misses' -52,212 /
--3,804 ("A run of instructions, once"); the rest is other items'. At the size level the runs that
-write a local -31,645 / -3,150.
+The rounds' steps, each against the tree without it, are in `.kb/optimize-dead-code-elimination.md`
+("The integer paths at the default level", "A run of instructions, once") and
+`.kb/wasm-unboxed-locals.md` ("The exact flavour"): the fifth's lever is -12,185 / -2,559 of the
+default module and nothing at the size level.
 
 hello-mvcfn-spring's Worker (`--no-wasi --host-output`, `SOURCE_DATE_EPOCH=1767225600`) at the
-default level: 7,167,728 / 1,915,707 at `912cbb391`, 7,129,247 / 1,907,437 with the integer
-paths, 6,844,970 / 1,893,954 with the runs too (other items' changes between); at
-`--optimize=size` 3,959,069 / 1,448,546 (`746901511`); `--optimize=closed` 632,708 / 389,779 on
-the first round's tree. The default module is 2.0 times the size level's.
+default level: 7,167,728 / 1,915,707 at `912cbb391`, 6,844,970 / 1,893,954 with the fourth round,
+6,665,671 / 1,873,025 at `b813df08a`; at `--optimize=size` 3,959,069 / 1,448,546 (`746901511`);
+`--optimize=closed` 632,708 / 389,779 on the first round's tree. The default module is 2.0 times
+the size level's.
 
-Left, each sized on the module of the integer paths unless it says otherwise (2,427,700 B; the
-artefacts' `tools/byfunc.py`, `tools/javabail.py`, `tools/standing.py`, `tools/census.py` and
-`tools/hist.py`):
+**What the fifth round did not run**: of the native image's selection all but
+`CiSpecE2eTest#e2e`, the standalone cases of `JavaSpecE2eTest`, `ExamplesE2eTest`, the corpus
+tests. `CiSpecE2eTest#e2e` with the native binary of `ad841ed98`: 12,290 of 12,308 pass; the 18
+others, three standalone cases on the JVM and both wasm backends with and without `--simd`, are
+fixed since and were not this item's.
 
-1. **The integer paths, what is left of them.** No shorter encoding of a read's or a box's
+Left. Item 1 is sized on `b813df08a`, the others on the module named (the artefacts'
+`tools/byfunc.py`, `tools/duals.py`, `tools/javabail.py`, `tools/standing.py`, `tools/census.py`
+and `tools/hist.py`):
+
+1. **The integer paths and what is computed again.** No shorter encoding of a read's or a box's
    inline arm is known; what is left is fewer of them.
-   - **A trusted read of two blocks**: 3,697 sites of 19 B (70 KB), all but 116 in Java
-     methods: 1,238 read what a call answered (`List.size()`, ASM's `readUnsignedShort`, the
-     run time's `%java-index-of-char`; a `length` no more), 969 a field, 1,030 a local --
-     mostly a parameter unboxed where its method starts. An `int` handed to and answered by a
-     function unboxed where the call is bound (a second entry of `i64`, the boxed one a wrapper
-     the shake drops where nothing dispatches to it) takes the read in the callee and the box in
-     the caller: **at most 43,311 B**, by a minimum cut over the direct calls with the wrappers
-     and the soundness left out, 29,788 with only the parameters read as integers
-     (`.kb/optimize-dead-code-elimination.md`, "The integer paths at the default level"). Not
-     built.
-   - **A box by range**: 1,681 of a local as it stands (22 B) and 1,755 of a value just
-     computed (24 B). A (function, local) boxed twice with nothing assigned between is at most
-     980 sites of the first kind (counted before the round, an upper bound: paths not
-     followed): a pass as `WasmFieldsOnce`, not built. An interval for each integer, which would
-     drop the test of a box's range, is 4 to 6 KB: not built.
-   - **A read that bails**: 979 sites of 22 B, 597 of them in the Java run time's Lisp
-     (`%regex-gr-next`, `%java-utf8-string`, `%java-format-to`, `%java-read-number`,
-     `%tz-parse-block`), with the dual locals beside them (1,212 shadow tests, 190 in Java
-     methods). **The lead: the run time's counters and lengths declared** where its source
-     knows them, as the front end's own temporaries now are. In Java methods 369 were left
-     before the `length` rule (149 of them `x == K` over an undeclared operand); not counted
-     again behind it.
+   - **A value computed again, computed once: a pass, written and not wired in**, -28,701 B raw for
+     +8,277 gzip of spring-di's default module (`.kb/optimize-dead-code-elimination.md`, "A value
+     computed again"; `.todo/artefacts/o03-spring-di-the-wasm-as-small-as-it-goes/values-once.patch`,
+     which applies to `b813df08a`). It holds the boxes of one local boxed twice and the reads of one
+     box. What is missing, in this order:
+     1. The failing test: `WasmFieldsOnceTest`'s kind (a module by hand, its bytes and what every
+        function answers under wasmtime) for a value behind each frame -- an `if`, a loop that
+        assigns or stores, a `try_table`, a branch --, a store between two reads, a call that
+        stores, a box and its read, a local of a wider type than the value.
+     2. The call in `WasmLispCompiler.shakeCore`, speed levels, once, between the misses' landings
+        and `WasmFieldsOnce`, with `_int_new`'s index as `finished` maps it. Two boxes of one number
+        past the i31 range become one object: read `.kb/eq-numbers.md` first.
+     3. The size of the Java examples (`Shiori`, the Worker) and `size-report`, none larger, and the
+        CPU of `bench/`: neither was measured.
+     4. The reads of `WasmFieldsOnce`, which find nothing behind it, taken out, its tests kept;
+        `WasmStoredFields` shared. Whether `RawLocal.boxedIn` still pays then (some 1.7 KB on the
+        prototype).
+     5. The new classes' `SourceLanguageSeamTest`, `JavadocLinkTest` and `PackageCycleTest`, the
+        corpus tests and the native selection.
+     The small ones it finds and leaves (a cast, a test, a null test whose answer the type tells,
+     an i31 constant read as an integer: some 1.9 KB) are the same section's last item.
+   - **A read that bails, a dual local: the lead is the run time's Lisp with its counters and
+     lengths declared**, where its source knows them. 914 reads of 22 B, 573 of them in
+     `RONTOLISP::` functions and 104 in their lambdas (`%regex-gr-next` 36, `%java-utf8-string` 17,
+     `%java-format-to` 17, `%java-nearest-binary` 15, `%java-read-number` 14, `%tz-year`,
+     `%uri-split` and `%java-exact-general` 11 each); 554 snapshot barriers, 5,800 B, and 512 shadow
+     tests, 15,824 B, 59 and 2 of them in Java methods (`%java-read-number` 33 and 33, `%java-format-to` 24
+     and 25, `%java-nearest-binary` 17 and 22, `%tz-parse-block` 16 and 29, `%uri-refusal` 15 and
+     15, `%java-utf8-string` 15 and 19, `%java-to-chars` 13 and 13). Not begun. A declaration of a
+     `let*` goes to its innermost `let`; a false one traps on wasm where no handler catches it, so
+     each needs what the callers can hand in; `LispFormatterTest`.
    - **Which variable is kept raw counts a key test as a boxed read**
      (`DeclaredIntegerTypes.readMostlyRaw`, the JVM's rule too): a `switch`'s selector tested
      more often than it is computed with stays a reference. Counting `(eql v K)` raw needs the
-     JVM's comparison raw as well; not built.
+     JVM's comparison raw as well; not begun.
+   - **A trusted read of two blocks**: 3,586 sites of 19 B (68 KB), all but 103 in Java methods. An
+     `int` handed to and answered by a function unboxed where the call is bound (a second entry of
+     `i64`, the boxed one a wrapper the shake drops where nothing dispatches to it) takes the read
+     in the callee and the box in the caller: **at most 43,311 B** on the fourth round's module, by a
+     minimum cut over the direct calls with the wrappers and the soundness left out, 29,788 with
+     only the parameters read as integers. Not built.
+   - **A box**: 2,906 in line (22 B) and some 1,100 calls of `_int_new`. An interval for each
+     integer, which would drop the test of a box's range, is 4 to 6 KB: not built.
    - **A general array's `length` at the speed levels** is an arm of some 57 B (the cell, its
      meta cons, the fill pointer or the storage's length) at some 280 sites; a
      `(simple-array t (*))` has no fill pointer. Whether the storage's length alone answers

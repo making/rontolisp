@@ -22,8 +22,8 @@ evaluated left to right on the interpreter, the JVM and both WASM backends.**
 
 ## Sibling: read-modify-write macros evaluate a place's subforms ONCE
 
-**`incf`/`decf`, `push`/`pushnew`/`pop`, `remf`, `rotatef`/`shiftf` evaluate each subform of their
-place exactly once**, on every backend, via `LispMacroExpander.PlaceTemps` (each CALL
+**`incf`/`decf`, `push`/`pushnew`/`pop`, `remf`, `rotatef`/`shiftf` and a `define-modify-macro` macro evaluate
+each subform of their place exactly once**, on every backend, via `LispMacroExpander.PlaceTemps` (each CALL
 argument of the place bound to a temp in a `let*` in front of the expansion; temp names from
 `freshObjVar`, `.kb/clos.md`).
 
@@ -32,8 +32,13 @@ argument of the place bound to a temp in a `let*` in front of the expansion; tem
   `(incf x (setf x 1))` is 2, SBCL's `(setq x (+ delta x))`), so where that form may store, a variable among the
   subforms is bound too (`PlaceTemps(form, variables)`); where it cannot (`storesNothing`) the expansion is the one
   temporary-free form it was. The compiled eval's rows alike (`%eval-step-place`, `%eval-row-remf`). Not taken:
-  `define-modify-macro` reads the place first, and `pushnew` over `(get s 'k default)` stores nothing back when the
-  default holds the item already.
+  `pushnew` over `(get s 'k default)` stores nothing back when the default holds the item already.
+- **A `define-modify-macro` macro's call is `(%modify place 'function argument...)`** (`expandModify`), its arguments
+  treated as `incf`'s delta. `UserMacroExpander` lowers it where the macro expands, the place's own macro call
+  expanded first (its arguments are no subforms), so no pass behind it and no backend meets the operator; the
+  interpreter dispatches it as `incf`, and the compiled eval has a row, which a macro the program carries needs too.
+  A user place goes through its setf expansion (`expandModifyUserPlace`). ci-spec
+  `argument-evaluation-order-left-to-right`.
 - **An argument that is itself a place stays one** (`isSubplace`: `values`, `the`, `ldb`, `mask-field`,
   the first of `getf`; CLHS 5.1.2.2-5.1.2.4), its own subforms hoisted, in `psetf` and `(setf (values ...))`
   too: read into a temporary it took the store with it (`(psetf (getf p :a) 1)`, `(push x (getf (cdr c) :k))`
@@ -84,7 +89,7 @@ the array and the subscript before a form after them runs** (CLHS 5.1.1.1; Java'
 `expandSetf` binds each ahead of it where `mayAssign` says the value can change it: the value assigns the
 variable in its own text (`AssignedVariables`), or runs code (`!storesNothing`) and the variable is one a
 call reaches -- the backends' `Ctx.assignableByCall` (a special, a global, a captured local); on the
-interpreter, which cannot tell, any. An immutable string's rebuild still goes to the variable while it
+interpreter, which cannot tell, any. An immutable string's copy still goes to the variable while it
 holds what was read (`scharSetThrough`). `rotatef` / `shiftf`: `PlaceTemps` with its variables where a
 subform may store (`readsQuietly`).
 

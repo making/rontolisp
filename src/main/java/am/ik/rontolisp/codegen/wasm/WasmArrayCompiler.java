@@ -2299,7 +2299,7 @@ final class WasmArrayCompiler {
 					// The value before the bound: evaluated into a raw temp first, stored
 					// once the subscript passed.
 					int savedI64 = ctx.nextI64Local;
-					Runnable raw = compileIntStoreValue(valueExpr, ctx);
+					Runnable raw = compileIntStoreValue(valueExpr, kind.packedIntWidth(), ctx);
 					checkWaitingSubscript(ctx, idxExpr, idxSlot, wait);
 					emitKindedCheckRank(ctx, kind, arrSlot, given);
 					emitFlatCheck(ctx, arrSlot, idxSlot, false, () -> {
@@ -2316,7 +2316,7 @@ final class WasmArrayCompiler {
 					WasmPackedViews.push(ctx, arrSlot, type);
 					getLocal(ctx, idxSlot);
 					WasmEmitHelper.castI31GetS(ctx);
-					compileRawStoreValue(valueExpr, ctx);
+					compileRawStoreValue(valueExpr, kind.packedIntWidth(), ctx);
 					emitKindedCheckRank(ctx, kind, arrSlot, given);
 				}
 				ctx.writer.write(Instruction.I32_WRAP_I64);
@@ -2458,8 +2458,9 @@ final class WasmArrayCompiler {
 			ctx.writer.write(Instruction.GET_LOCAL);
 			ctx.writeI64LocalIndex(idx);
 		};
-		Runnable value = compileIntStoreValue(valueExpr, ctx);
-		int type = intArrType(pin.kind().packedIntWidth());
+		int width = pin.kind().packedIntWidth();
+		Runnable value = compileIntStoreValue(valueExpr, width, ctx);
+		int type = intArrType(width);
 		// A subscript its range proves below the declared dimension is in bounds: a
 		// shorter array is a false declaration, and the engine's own check its trap.
 		boolean inBounds = !pin.orNull() && pin.length() >= 0 && range.lo() >= 0 && range.hi() < pin.length();
@@ -2609,7 +2610,7 @@ final class WasmArrayCompiler {
 			// The value before the bound: evaluated into a raw temp first, stored
 			// once the subscript passed.
 			int savedI64 = ctx.nextI64Local;
-			Runnable raw = compileIntStoreValue(valueExpr, ctx);
+			Runnable raw = compileIntStoreValue(valueExpr, Integer.SIZE, ctx);
 			checkWaitingSubscript(ctx, idxExpr, idxSlot, wait);
 			emitFlatCheck(ctx, arrSlot, idxSlot, false, () -> emitPackedIntLen(ctx, arrSlot));
 			getLocal(ctx, arrSlot);
@@ -2622,7 +2623,7 @@ final class WasmArrayCompiler {
 			getLocal(ctx, arrSlot);
 			getLocal(ctx, idxSlot);
 			WasmEmitHelper.castI31GetS(ctx);
-			compileRawStoreValue(valueExpr, ctx);
+			compileRawStoreValue(valueExpr, Integer.SIZE, ctx);
 		}
 		ctx.writer.write(Instruction.CALL);
 		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_IV_SET);
@@ -2844,12 +2845,12 @@ final class WasmArrayCompiler {
 
 	// br_on_cast_fail 0 (ref null eq) (ref type): the operand cast on the stack, or the
 	// branch to the innermost block taken with it as it was.
-	private static void brOnCastFail(am.ik.wasm.WasmWriter w, int type) {
+	static void brOnCastFail(am.ik.wasm.WasmWriter w, int type) {
 		brOnCastFailFromEq(w);
 		w.writeHeapType(type);
 	}
 
-	private static void brOnCastFail(am.ik.wasm.WasmWriter w, Type type) {
+	static void brOnCastFail(am.ik.wasm.WasmWriter w, Type type) {
 		brOnCastFailFromEq(w);
 		w.writeHeapType(type);
 	}
@@ -3124,15 +3125,15 @@ final class WasmArrayCompiler {
 	 * raw into a fresh i64 temp, anything else boxed and unboxed there with the store
 	 * semantics ({@link #emitUnboxIntForStore}); in an async body the value waits boxed
 	 * in an ordinary temp and unboxes at the push. The caller releases the i64 temp.
-	 * @return the push of the raw i64 value
+	 * @return the push of the raw i64 value, whose {@code width} low bits are the store's
 	 */
-	private static Runnable compileIntStoreValue(LispVal valueExpr, WasmLispCompiler.Ctx ctx) {
+	private static Runnable compileIntStoreValue(LispVal valueExpr, int width, WasmLispCompiler.Ctx ctx) {
 		if (ctx.asyncResume != null) {
 			WasmExprCompiler.compileExpr(valueExpr, ctx);
 			int valSlot = setTemp(ctx);
 			return () -> emitUnboxIntForStore(ctx, valSlot);
 		}
-		compileRawStoreValue(valueExpr, ctx);
+		compileRawStoreValue(valueExpr, width, ctx);
 		int raw = ctx.allocI64Temp();
 		ctx.writer.write(Instruction.SET_LOCAL);
 		ctx.writeI64LocalIndex(raw);
@@ -4401,17 +4402,18 @@ final class WasmArrayCompiler {
 	// --- helpers -------------------------------------------------------------
 
 	/**
-	 * A packed integer store's value as a raw {@code i64}: a fused tree's
+	 * A packed integer store's value as a raw {@code i64}, of which the store keeps the
+	 * {@code width} low bits (32 where the array may be of any width): a fused tree's
 	 * ({@link WasmIntFusionCompiler#tryCompileRaw}), else the boxed value unboxed with
 	 * the store semantics.
 	 */
-	private static void compileRawStoreValue(LispVal valueExpr, WasmLispCompiler.Ctx ctx) {
+	private static void compileRawStoreValue(LispVal valueExpr, int width, WasmLispCompiler.Ctx ctx) {
 		Runnable unfused = () -> {
 			WasmExprCompiler.compileExpr(valueExpr, ctx);
 			int valSlot = setTemp(ctx);
 			emitUnboxIntForStore(ctx, valSlot);
 		};
-		if (!WasmIntFusionCompiler.tryCompileRaw(valueExpr, ctx, unfused)) {
+		if (!WasmIntFusionCompiler.tryCompileRaw(valueExpr, ctx, width, unfused)) {
 			unfused.run();
 		}
 	}

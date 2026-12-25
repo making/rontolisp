@@ -3971,6 +3971,11 @@ class JvmLispCompilerTest {
 				+ "(print (fboundp (intern \"FB-FN\"))) (print (fboundp (intern \"car\")))"
 				+ "(print (fboundp (intern \"nothing\")))"))
 			.isEqualTo("T\nT\nT\nT\nNIL\nT\nT\nNIL\nNIL");
+		// A program that reads names has a row for every function of its own, and none
+		// for the helper its sort calls.
+		assertThat(compileAndRun("(defun fb-sort (l) (sort l #'<)) (print (fb-sort (list 2 1)))"
+				+ "(print (mapcar (lambda (s) (fboundp (read-from-string s))) '(\"fb-sort\" \"%sort-runtime\")))"))
+			.isEqualTo("(1 2)\n(T NIL)");
 	}
 
 	@Test
@@ -8583,7 +8588,7 @@ class JvmLispCompilerTest {
 				             (te-print (lambda () (lcm 4 #c(1 2))))
 				             (te-print (lambda () (logand #c(1 2) 3)))
 				             (te-print (lambda () (ash #c(1 2) 1)))))
-				""")).isEqualTo("(\"ISQRT: The value #C(1 2) is not of type INTEGER\""
+				""")).isEqualTo("(\"ISQRT: The value #C(1 2) is not of type UNSIGNED-BYTE\""
 				+ " \"MOD: The value #C(1 2) is not of type REAL\"" + " \"REM: The value #C(1 2) is not of type REAL\""
 				+ " \"GCD: The value #C(1 2) is not of type INTEGER\""
 				+ " \"LCM: The value #C(1 2) is not of type INTEGER\""
@@ -13519,16 +13524,29 @@ class JvmLispCompilerTest {
 				(setf (schar *s* 1) #\\z)
 				(print (list (string= *alias* "aza") (schar *s* 1)))
 				""")).isEqualTo("(T #\\z)");
+		// That variable holds a mutable copy from the first write on, the object every
+		// later write goes to: an alias or a view taken between two writes sees the
+		// second, and so does the caller of a function that writes.
+		assertThat(compileAndRun("""
+				(defun poke (s) (setf (schar s 2) #\\!) s)
+				(let* ((s "abc") (b nil) (v nil))
+				  (setf (schar s 0) #\\z)
+				  (setq b s
+				        v (make-array 2 :element-type 'character :displaced-to s :displaced-index-offset 1))
+				  (setf (schar s 1) #\\y)
+				  (poke s)
+				  (print (list s b v (eq s b))))
+				""")).isEqualTo("(\"zy!\" \"zy!\" \"y!\" T)");
 	}
 
 	@Test
 	void compileSetfEltOnAStringMutatesIt() throws Exception {
 		// (setf (elt seq i) v) dispatches at run time over all three sequence
-		// representations: rplaca for a list, the schar-set rebuild for a string,
+		// representations: rplaca for a list, the schar-set runtime for a string,
 		// %aset for a vector. The string arm is what makes this the worked example of
 		// NOTHING in the source is an array operator, yet the expansion
-		// reaches the array runtime (%arrayp / %row-major-aset inside the schar-set
-		// rebuild). With the gate still a source scan the class called _aset1 without
+		// reaches the array runtime (%row-major-aset inside the schar-set runtime).
+		// With the gate still a source scan the class called _aset1 without
 		// declaring it and died with NoSuchMethodError; the gate is now a consequence
 		// of what the bodies reference (.kb/adjustable-arrays.md).
 		assertThat(compileAndRun("""
@@ -15117,7 +15135,7 @@ class JvmLispCompilerTest {
 				(defclass box () ((w :initarg :w)))
 				(print (list (%obj-print-frame (make-point)) (%obj-print-frame (make-empty))
 				             (%obj-print-frame (make-instance 'box)) (%obj-print-frame '(1 2)) (%obj-print-frame 5)))
-				""")).isEqualTo("((NIL \"POINT\" \"X\" \"Y\") (NIL \"EMPTY\") (T \"BOX\" \"W\") NIL NIL)");
+				""")).isEqualTo("((NIL POINT \"X\" \"Y\") (NIL EMPTY) (T BOX \"W\") NIL NIL)");
 	}
 
 	// A program with BOTH a layout constant and a condition channel shares one <clinit>;

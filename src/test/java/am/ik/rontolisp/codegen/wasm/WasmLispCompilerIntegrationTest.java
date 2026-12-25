@@ -2724,6 +2724,27 @@ class WasmLispCompilerIntegrationTest {
 				"two 1 2"
 				"three 1 2 3"
 				"#<SIMPLE-ERROR :FORMAT-CONTROL TE :FORMAT-ARGUMENTS (1)>\"""");
+		// A program that signals its raw failures itself gives the text; it prints
+		// atoms alone, but the payload of a WIT call's error arm whole.
+		assertThat(compileAndRunEh("""
+				(defun rontolisp::%raw-failure (datum) (%error (if datum "type" "null")))
+				(defun rontolisp::%raw-index-failure (index length)
+				  (%error (%string-concat "~a" (princ-to-string (- length index)))))
+				(defun rontolisp::%raw-division-failure () (%error "zero"))
+				(define-condition rontolisp:wit-error (error) ((payload :initarg :payload :reader payload-of)))
+				(defun te (thunk) (handler-case (funcall thunk) (error (e) (princ-to-string e))))
+				(print (te (lambda () (car 5))))
+				(print (te (lambda () (funcall (car (list nil))))))
+				(print (te (lambda () (aref (vector 1) 3))))
+				(print (te (lambda () (truncate 1 (car (list 0))))))
+				(print (handler-case (error 'rontolisp:wit-error :payload (list :a "b"))
+				         (rontolisp:wit-error (e) (payload-of e))))
+				""")).isEqualTo("""
+				"type"
+				"null"
+				"~a-2"
+				"zero"
+				(:A "b")""");
 	}
 
 	@Test
@@ -9540,9 +9561,11 @@ class WasmLispCompilerIntegrationTest {
 	// displaced string view reads through the same element path. That path reads the
 	// ELEMENT (_str_char_ref -> _arr_get); the site used to render the whole vector into
 	// a fresh string per index (_charvec_to_str), which made a scan O(n^2). The cost half
-	// is a scan of a 65,536-character buffer under a fuel budget: 32.5 M measured
-	// 2026-10-23 against a budget of 200 M, where rendering per index is 65,536^2
-	// element copies.
+	// is 655,360 stores into a 65,536-character buffer, as many reads of it and as many
+	// of a string in string form, each made where the character stands: 201 M fuel
+	// measured 2026-12-25 against a budget of 300 M, 397 M where a read or a store calls
+	// for its checks (.kb/string-index-cost.md, "In place"), and rendering per index is
+	// 65,536^2 element copies.
 	@Test
 	void aCharacterVectorIndexAgreesAcrossTheFourSpellings() throws Exception {
 		assertThat(compileAndRun("""
@@ -9561,8 +9584,17 @@ class WasmLispCompilerIntegrationTest {
 				    (dotimes (i (length s))
 				      (setq total (+ total (char-code (char s i)))))
 				    total))
-				(print (cv-scan-sum (make-string 65536 :initial-element #\\a)))
-				""", 200_000_000L)).isEqualTo(String.valueOf(65536 * 97));
+				(defun cv-rewrite (s)
+				  (dotimes (i (length s) s)
+				    (setf (char s i) #\\b)))
+				(let ((buffer (make-string 65536 :initial-element #\\a)) (sum 0))
+				  (print (cv-scan-sum buffer))
+				  (dotimes (round 10) (setq sum (+ sum (cv-scan-sum (cv-rewrite buffer)))))
+				  (print sum)
+				  (let ((text (concatenate 'string buffer "")) (sum 0))
+				    (dotimes (round 10) (setq sum (+ sum (cv-scan-sum text))))
+				    (print sum)))
+				""", 300_000_000L)).isEqualTo("%d\n%d\n%d".formatted(65536 * 97, 655360 * 98, 655360 * 98));
 	}
 
 	// An out-of-range index signals CHAR's type-error naming the capacity, and the
@@ -16035,7 +16067,7 @@ class WasmLispCompilerIntegrationTest {
 				             (te-print (lambda () (lcm 4 #c(1 2))))
 				             (te-print (lambda () (logand #c(1 2) 3)))
 				             (te-print (lambda () (ash #c(1 2) 1)))))
-				""")).isEqualTo("(\"ISQRT: The value #C(1 2) is not of type INTEGER\""
+				""")).isEqualTo("(\"ISQRT: The value #C(1 2) is not of type UNSIGNED-BYTE\""
 				+ " \"MOD: The value #C(1 2) is not of type REAL\"" + " \"REM: The value #C(1 2) is not of type REAL\""
 				+ " \"GCD: The value #C(1 2) is not of type INTEGER\""
 				+ " \"LCM: The value #C(1 2) is not of type INTEGER\""
@@ -17396,6 +17428,11 @@ class WasmLispCompilerIntegrationTest {
 				+ "(print (fboundp (intern \"FB-FN\"))) (print (fboundp (intern \"car\")))"
 				+ "(print (fboundp (intern \"nothing\")))"))
 			.isEqualTo("T\nT\nT\nT\nNIL\nT\nT\nNIL\nNIL");
+		// A program that reads names has a row for every function of its own, and none
+		// for the helper its sort calls.
+		assertThat(compileAndRun("(defun fb-sort (l) (sort l #'<)) (print (fb-sort (list 2 1)))"
+				+ "(print (mapcar (lambda (s) (fboundp (read-from-string s))) '(\"fb-sort\" \"%sort-runtime\")))"))
+			.isEqualTo("(1 2)\n(T NIL)");
 	}
 
 	@Test
@@ -17814,10 +17851,11 @@ class WasmLispCompilerIntegrationTest {
 		// An async-lambda's captures live in the frame across a suspension, and an
 		// await in a strict call's argument position rides the let* hoist
 		// (WasmAwaitNormalizer) -- a vector call's too, whose elements are its
-		// array.new_fixed's operands, past a run of them here. An async-lambda's
-		// parameter is its own inside another async body, which captures nothing by
-		// that name. Preview 1 compiles the same state machines for a program that
-		// settles a future of its own.
+		// array.new_fixed's operands, past a run of them here, and that of the
+		// program's own function named with a %. An async-lambda's parameter is its own
+		// inside another async body, which captures nothing by that name. Preview 1
+		// compiles the same state machines for a program that settles a future of its
+		// own.
 		String program = """
 				(defvar *g* (rontolisp::%future-new))
 				(defvar *lam* (let ((n 100)) (rontolisp:async-lambda (x) (+ x n (rontolisp:await *g*)))))
@@ -17829,12 +17867,16 @@ class WasmLispCompilerIntegrationTest {
 				              (funcall (rontolisp:async-lambda (e)
 				                         (vector e e e e e e e e e e e e e e e e e (rontolisp:await *g*) (1+ e)))
 				                       2)))))
+				(defun %own (a b) (list a b))
+				(defvar *own* (funcall (rontolisp:async-lambda () (%own 1 (rontolisp:await *g*)))))
 				(rontolisp::%future-settle *g* 10)
 				(print (rontolisp:await *lf*))
 				(print (rontolisp:await *nested*))
+				(print (rontolisp:await *own*))
 				""";
-		assertThat(compileAndRunComponent(program)).isEqualTo("40\n111\n#(2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 10 3)");
-		assertThat(compileAndRun(program)).isEqualTo("40\n111\n#(2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 10 3)");
+		String expected = "40\n111\n#(2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 10 3)\n(1 10)";
+		assertThat(compileAndRunComponent(program)).isEqualTo(expected);
+		assertThat(compileAndRun(program)).isEqualTo(expected);
 	}
 
 	@Test
@@ -20858,12 +20900,25 @@ class WasmLispCompilerIntegrationTest {
 				(setf (schar *s* 1) #\\z)
 				(print (list (string= *alias* "aza") (schar *s* 1)))
 				""")).isEqualTo("(T #\\z)");
+		// That variable holds a mutable copy from the first write on, the object every
+		// later write goes to: an alias or a view taken between two writes sees the
+		// second, and so does the caller of a function that writes.
+		assertThat(compileAndRun("""
+				(defun poke (s) (setf (schar s 2) #\\!) s)
+				(let* ((s "abc") (b nil) (v nil))
+				  (setf (schar s 0) #\\z)
+				  (setq b s
+				        v (make-array 2 :element-type 'character :displaced-to s :displaced-index-offset 1))
+				  (setf (schar s 1) #\\y)
+				  (poke s)
+				  (print (list s b v (eq s b))))
+				""")).isEqualTo("(\"zy!\" \"zy!\" \"y!\" T)");
 	}
 
 	@Test
 	void compileSetfEltDispatchesOverListStringAndVector() throws Exception {
 		// (setf (elt seq i) v) has a three-way runtime dispatch: rplaca for a list,
-		// the schar-set rebuild for a string, %aset for a vector. The string arm used
+		// the schar-set runtime for a string, %aset for a vector. The string arm used
 		// to be missing, so an IMMUTABLE string target reached %aset and trapped here
 		// (cast failure) while the interpreter mutated it.
 		assertThat(compileAndRun("""
@@ -22006,7 +22061,7 @@ class WasmLispCompilerIntegrationTest {
 				(print (list (%obj-print-frame (make-point)) (%obj-print-frame (make-empty))
 				             (%obj-print-frame (make-instance 'box)) (%obj-print-frame '(1 2)) (%obj-print-frame 5)))
 				""";
-		String printed = "((NIL \"POINT\" \"X\" \"Y\") (NIL \"EMPTY\") (T \"BOX\" \"W\") NIL NIL)";
+		String printed = "((NIL POINT \"X\" \"Y\") (NIL EMPTY) (T BOX \"W\") NIL NIL)";
 		assertThat(compileAndRun(frames)).isEqualTo(printed);
 		assertThat(compileAndRunPackedReactor(frames)).isEqualTo(printed);
 	}
@@ -27588,11 +27643,10 @@ class WasmLispCompilerIntegrationTest {
 		// A SHA-256-shaped compression (.kb/wasm-int-fusion.md, "Ranges, and sites with
 		// nothing to bail on"): the round variables are exact locals, each round's sites
 		// bail nowhere and keep no fallback, the declared block and the defconstant's
-		// table are read directly, the register stores check their rank inline. 100,000
-		// compressions
-		// measured 61.0 M fuel, 16.8 M of it the start-up, against 95.5 M with the round
-		// variables shadowed and every site carrying its fallback (2026-11-09, wasmtime
-		// 49).
+		// table are read directly, the register stores check their rank inline, a
+		// rotation is one i32.rotl and only a sum shifted down or kept is masked. 100,000
+		// compressions measured 41.2 M fuel, against 49.3 M with every rotation two
+		// shifts, a mask and their union (2026-12-25, wasmtime 51).
 		String compression = """
 				(defun mod32+ (a b) (ldb (byte 32 0) (+ a b)))
 				(defun rol32 (a s) (logior (ldb (byte 32 0) (ash a s)) (ash a (- s 32))))
@@ -27618,13 +27672,14 @@ class WasmLispCompilerIntegrationTest {
 				  (dotimes (i 100000) (compress regs block))
 				  (print (multiple-value-list (values (aref regs 0) (aref regs 3)))))
 				""";
-		assertThat(compileAndRunWithFuel(compression, 75_000_000L)).isEqualTo("(2309246193 1923398755)");
+		assertThat(compileAndRunWithFuel(compression, 45_000_000L)).isEqualTo("(2309246193 1923398755)");
 		// With eval in the program every defun has a cell and +k+ can be written
 		// by name, and compress, a leaf, compiles twice (.kb/wasm-int-fusion.md,
 		// "A leaf compiled twice"): while the cells are empty and +k+ holds its
-		// vector it runs the code above, 62.1 M, against 79.8 M with every site
-		// checking the cells and testing the table.
-		assertThat(compileAndRunWithFuel("(defun run-data (form) (eval form))\n" + compression, 75_000_000L))
+		// vector it runs the code above, 43.1 M, against 51.2 M with the rotations as
+		// shifts (and 17.7 M more with every site checking the cells and testing the
+		// table).
+		assertThat(compileAndRunWithFuel("(defun run-data (form) (eval form))\n" + compression, 47_000_000L))
 			.isEqualTo("(2309246193 1923398755)");
 	}
 

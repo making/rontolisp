@@ -403,9 +403,9 @@ public final class ConcatenateForms {
 	 *
 	 * <p>
 	 * A {@code deftype} becomes the {@code coerce} to the type it names, whatever that
-	 * is, and a length the type spells the check of the result's. The interpreter and
-	 * both compilers consult this before their own coerce expansion, which is what keeps
-	 * one answer on four backends.
+	 * is, a length the type spells the check of the result's, and a literal array of the
+	 * type itself. The interpreter and both compilers consult this before their own
+	 * coerce expansion, which is what keeps one answer on four backends.
 	 * @param cons the coerce expression
 	 * @param closRegistry the registry whose {@code deftype} expansions resolve alias
 	 * designators, or null for the built-in members only
@@ -420,22 +420,53 @@ public final class ConcatenateForms {
 		if (designator == null) {
 			return null;
 		}
+		LispVal value = parts.get(1);
+		if (LispMacroExpander.isLiteralOfArrayType(value, designator, closRegistry)) {
+			return value;
+		}
 		ResultSpec spec = resultSpec(designator, closRegistry);
-		if (spec != null && packs(spec)) {
+		LispVal named = LispMacroExpander.sequenceTypeNamed(designator, closRegistry);
+		if (spec == null || !packs(spec) && spec.length() < 0) {
+			return named == designator ? null : coerceCall(value, named);
+		}
+		boolean string = spec.elementType() == ArrayElementTypes.CHARACTER;
+		LispSymbol head = (LispSymbol) ((LispCons) named).car();
+		LispSymbol simpleHead = simpleHead(head);
+		boolean simple = simpleHead.equals(head);
+		if (string && !simple && spec.length() < 0) {
+			// A string is what %seq-string answers as it is.
+			return packedVectorCall(LispMacroExpander.checkedSequenceOf(value, LispNames.COERCE), spec.elementType());
+		}
+		LispSymbol x = new LispSymbol("__coerce_x");
+		if (packs(spec) && !string) {
 			// The packed builders convert whatever they are handed; a value that is no
 			// sequence is COERCE's type-error, checked here where the operator is known.
-			return LispMacroExpander
-				.sizedSequence(packedVectorCall(LispMacroExpander.checkedSequenceOf(parts.get(1), LispNames.COERCE),
-						spec.elementType()), spec.length());
+			return LispMacroExpander.itselfOr(x, value, quoted(named), LispMacroExpander.sizedSequence(
+					packedVectorCall(LispMacroExpander.checkedSequenceOf(x, LispNames.COERCE), spec.elementType()),
+					spec.length()));
 		}
-		LispVal named = LispMacroExpander.sequenceTypeNamed(designator, closRegistry);
-		if (spec != null && spec.length() >= 0) {
-			LispVal elementType = LispNames.packedVectorElementType(named);
-			LispVal head = ((LispCons) named).car();
-			named = (elementType == null) ? head : listToCons(List.of(head, elementType));
-		}
-		return named == designator ? null
-				: LispMacroExpander.sizedSequence(coerceCall(parts.get(1), named), spec == null ? -1 : spec.length());
+		// The coerce to the simple type answers an object of it, whose length is its
+		// dimension. A vector of another type has the length of its fill pointer, so the
+		// type is asked first and what is not of it rebuilt.
+		LispVal elementType = LispNames.packedVectorElementType(named);
+		LispVal built = string ? new LispSymbol("SIMPLE-STRING")
+				: elementType == null ? simpleHead : listToCons(List.of(simpleHead, elementType));
+		return simple ? LispMacroExpander.sizedSequence(coerceCall(value, built), spec.length()) : LispMacroExpander
+			.itselfOr(x, value, quoted(named), LispMacroExpander.sizedSequence(coerceCall(x, built), spec.length()));
+	}
+
+	private static LispVal quoted(LispVal datum) {
+		return listToCons(List.of(new LispSymbol(LispNames.QUOTE), datum));
+	}
+
+	private static LispSymbol simpleHead(LispSymbol head) {
+		return switch (head.standardTypeName()) {
+			case "VECTOR", "ARRAY" -> new LispSymbol("SIMPLE-ARRAY");
+			case "BIT-VECTOR" -> new LispSymbol("SIMPLE-BIT-VECTOR");
+			case "STRING" -> new LispSymbol("SIMPLE-STRING");
+			case "BASE-STRING" -> new LispSymbol("SIMPLE-BASE-STRING");
+			default -> head;
+		};
 	}
 
 	private static boolean packs(ResultSpec spec) {

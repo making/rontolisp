@@ -301,9 +301,9 @@ public final class CurrentPackageIntern {
 	}
 
 	// (%home-spelling text): the name of the symbol whose canonical spelling is the text,
-	// whatever package is current -- how the implementation's own Lisp spells the
-	// one-argument call it means verbatim. A program holds one where it is such a source
-	// printed to be read back (--dump-ir), and the call stays the one it was.
+	// whatever package is current -- how the implementation, and a program printed to be
+	// read back (--dump-ir), spell the one-argument call they mean verbatim, and the call
+	// stays the one it was.
 	private static boolean isHomeSpelling(LispVal name) {
 		return name instanceof LispCons call && call.car() instanceof LispSymbol op
 				&& isClOperator(op, LispNames.HOME_SPELLING_INTERNAL);

@@ -2,6 +2,7 @@ package am.ik.rontolisp.codegen.wasm;
 
 import java.util.List;
 
+import am.ik.rontolisp.ArrayElementTypes;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispNames;
@@ -43,8 +44,12 @@ final class WasmCharCompiler {
 		// is a string that is no string: _str_char_ref lands under the register's
 		// operator. The subscript stays BOXED into _str_char_ref, whose bound check
 		// reports an out-of-range one (a wide integer included) as the operator's
-		// type-error naming (INTEGER 0 (capacity)).
-		WasmEmitHelper.emitIndexCheck(ctx);
+		// type-error naming (INTEGER 0 (capacity)). At the speed levels _str_char_ref
+		// asks
+		// for the integer too, behind its reads in place: no call of the site's own.
+		if (ctx.optimize.prefersSizeOverSpeed()) {
+			WasmEmitHelper.emitIndexCheck(ctx);
+		}
 		WasmOperandTypes.emitCall(ctx, WasmLispCompiler.FUNC_STR_CHAR_REF);
 		if (codeOnly) {
 			ctx.charCodeLeft = cons;
@@ -136,8 +141,12 @@ final class WasmCharCompiler {
 		int slot = ctx.allocTemp();
 		ctx.writer.write(Instruction.SET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(slot);
-		LispCons compoundType = form.compoundType();
+		LispVal compoundType = form.compoundType();
 		LispVal typeForm = form.typeForm();
+		OperandTypes.Kind kind = form.kind() == null ? null : OperandTypes.landingKind(form.operator(), form.kind());
+		if (kind == null && form.kind() != null) {
+			compoundType = new LispSymbol(form.kind());
+		}
 		if (compoundType != null || typeForm != null) {
 			// A compound type is the report's own, printed and carried as it is: the
 			// compound landing under the operator's row.
@@ -173,7 +182,7 @@ final class WasmCharCompiler {
 			ctx.writer.write(Instruction.UNREACHABLE);
 			return;
 		}
-		OperandTypes.Kind kind = OperandTypes.Kind.named(java.util.Objects.requireNonNull(form.kind()));
+		OperandTypes.Kind landing = java.util.Objects.requireNonNull(kind);
 		if (operatorForm != null) {
 			WasmExprCompiler.compileExpr(operatorForm, ctx);
 			WasmEmitHelper.castI31GetS(ctx);
@@ -181,15 +190,15 @@ final class WasmCharCompiler {
 			ctx.writer.writeUnsignedLeb128(ctx.operandOpGlobalIndex);
 			ctx.writer.write(Instruction.GET_LOCAL);
 			ctx.writer.writeUnsignedLeb128(slot);
-			WasmOperandTypes.emitLanding(ctx.writer, kind);
+			WasmOperandTypes.emitLanding(ctx.writer, landing);
 			return;
 		}
 		if (OperandTypes.reportedOperator(form.operator()) == null
 				&& OperandTypes.siteOperators().contains(form.operator())) {
-			WasmOperandTypes.emitTypeError(ctx, slot, kind, WasmOperandTypes.siteOperatorId(ctx, form.operator()));
+			WasmOperandTypes.emitTypeError(ctx, slot, landing, WasmOperandTypes.siteOperatorId(ctx, form.operator()));
 			return;
 		}
-		WasmOperandTypes.withOperator(ctx, form.operator(), () -> WasmOperandTypes.emitTypeError(ctx, slot, kind));
+		WasmOperandTypes.withOperator(ctx, form.operator(), () -> WasmOperandTypes.emitTypeError(ctx, slot, landing));
 	}
 
 	/**
@@ -250,44 +259,42 @@ final class WasmCharCompiler {
 	 * inline check when the module carries no such defun.
 	 */
 	static void compileCheckSequence(LispCons cons, WasmLispCompiler.Ctx ctx) {
-		if (!ctx.functions.containsKey(LispNames.CHECK_SEQUENCE_RUNTIME)) {
-			WasmExprCompiler.compileExpr(LispMacroExpander.checkSequenceInline(cons), ctx);
+		compileSharedCheck(cons, LispNames.CHECK_SEQUENCE_RUNTIME, LispMacroExpander::checkSequenceInline, ctx);
+	}
+
+	/**
+	 * Compiles {@code (%check-count n 'op)}: a call to the module's shared
+	 * {@code %check-count-runtime}, as {@link #compileCheckSequence} does.
+	 */
+	static void compileCheckCount(LispCons cons, WasmLispCompiler.Ctx ctx) {
+		compileSharedCheck(cons, LispNames.CHECK_COUNT_RUNTIME, LispMacroExpander::checkCountInline, ctx);
+	}
+
+	private static void compileSharedCheck(LispCons cons, String runtime,
+			java.util.function.Function<LispCons, LispVal> inline, WasmLispCompiler.Ctx ctx) {
+		if (!ctx.functions.containsKey(runtime)) {
+			WasmExprCompiler.compileExpr(inline.apply(cons), ctx);
 			return;
 		}
 		int id = WasmOperandTypes.operatorId(ctx, LispMacroExpander.checkSequenceOperator(cons));
-		LispVal call = new LispCons(new LispSymbol(LispNames.CHECK_SEQUENCE_RUNTIME),
+		LispVal call = new LispCons(new LispSymbol(runtime),
 				new LispCons(cons.toList().get(1), new LispCons(new LispInteger(id), LispNil.INSTANCE)));
 		WasmExprCompiler.compileExpr(call, ctx);
 	}
 
 	/**
 	 * Compiles {@code (%check-stream x 'op designator-p)}: a call to the module's shared
-	 * {@code %check-stream-runtime} with the operator's row, as
-	 * {@link #compileCheckSequence} does -- and, where a stream can be a value, what the
-	 * operator needs of it -- and the value alone in a module without it. Where the
-	 * checks resolve the designator, the stream nil stands for takes the place of
-	 * {@code designator-p}, and a {@code format} destination has a helper of its own.
+	 * helper ({@link StreamOperandChecks#helperCall}) with the operator's row, as
+	 * {@link #compileCheckSequence} does, and the value alone in a module without one.
 	 */
 	static void compileCheckStream(LispCons cons, WasmLispCompiler.Ctx ctx) {
-		List<LispVal> parts = cons.toList();
 		if (!ctx.functions.containsKey(LispNames.CHECK_STREAM_RUNTIME)) {
-			WasmExprCompiler.compileExpr(parts.get(1), ctx);
+			WasmExprCompiler.compileExpr(cons.toList().get(1), ctx);
 			return;
 		}
-		String operator = LispMacroExpander.checkListOperator(cons);
-		if (ctx.resolvesStreamDesignators && StreamOperandChecks.isFormatDestination(operator, parts.get(3))) {
-			WasmExprCompiler.compileExpr(new LispCons(new LispSymbol(LispNames.CHECK_FORMAT_DESTINATION_RUNTIME),
-					new LispCons(parts.get(1), LispNil.INSTANCE)), ctx);
-			return;
-		}
-		LispVal designated = ctx.resolvesStreamDesignators
-				? StreamOperandChecks.designated(operator, parts.get(3), ctx.globalIndices::containsKey) : parts.get(3);
-		int id = WasmOperandTypes.streamOperatorId(ctx, operator);
-		LispVal rest = ctx.usesStreamValues
-				? new LispCons(StreamOperandChecks.neededAbilities(operator), LispNil.INSTANCE) : LispNil.INSTANCE;
-		LispVal call = new LispCons(new LispSymbol(LispNames.CHECK_STREAM_RUNTIME),
-				new LispCons(parts.get(1), new LispCons(new LispInteger(id), new LispCons(designated, rest))));
-		WasmExprCompiler.compileExpr(call, ctx);
+		int id = WasmOperandTypes.streamOperatorId(ctx, LispMacroExpander.checkListOperator(cons));
+		WasmExprCompiler.compileExpr(StreamOperandChecks.helperCall(cons, new LispInteger(id), ctx.usesStreamValues,
+				ctx.resolvesStreamDesignators, ctx.globalIndices::containsKey), ctx);
 	}
 
 	/**
@@ -445,6 +452,95 @@ final class WasmCharCompiler {
 			tail = new LispCons(parts.get(k), tail);
 		}
 		return (LispCons) tail;
+	}
+
+	/**
+	 * In front of the body of the shared string store ({@code %schar-set-runtime}), at
+	 * the speed levels: a character stored into a character vector with storage of its
+	 * own, at a fixnum below its capacity, is stored here and the string answered.
+	 * Everything else -- the first store into a string in string form or an immutable
+	 * one, a view of a string, an operand the body reports -- falls through to the body
+	 * with nothing changed. The checks are the body's, each made by a type test of the
+	 * parameter it is about, in one function: what the store cost was the calls making
+	 * them ({@code .kb/string-write-runtime.md}).
+	 * @param ctx the compile context, at the start of the function's body
+	 * @param string the local holding the string
+	 * @param index the local holding the boxed subscript
+	 * @param character the local holding the character
+	 */
+	static void emitStoreInPlace(WasmLispCompiler.Ctx ctx, int string, int index, int character) {
+		if (!WasmIntFusionCompiler.speedTradesEnabled(ctx)) {
+			return;
+		}
+		WasmWriter w = ctx.writer;
+		int cell = WasmLispCompiler.TYPE_CELL;
+		int cons = WasmLispCompiler.TYPE_CONS;
+		int buckets = WasmLispCompiler.TYPE_HASH_BUCKETS;
+		// block $general { block $other (result eqref) { tests; store; return } drop }: a
+		// failed cast leaves through $other with the value it refused, a failed test
+		// through $general.
+		w.write(Instruction.BLOCK, WasmLispCompiler.BLOCKTYPE_EMPTY);
+		w.write(Instruction.BLOCK);
+		w.writeRefType(true, Type.EQ);
+		get(w, string);
+		WasmArrayCompiler.brOnCastFail(w, cell);
+		structGet(w, cell, WasmLispCompiler.CELL_STORAGE_FIELD);
+		w.write(Instruction.TEE_LOCAL);
+		ctx.writeScratchIndex(WasmLispCompiler.Ctx.Scratch.STORAGE);
+		w.write(Instruction.REF_IS_NULL);
+		w.write(Instruction.BR_IF, 1);
+		// characters', where the marker of its (fill-pointer . (adjustable . marker))
+		// says so
+		get(w, string);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+		w.writeHeapType(cell);
+		structGet(w, cell, WasmLispCompiler.CELL_META_FIELD);
+		structGet(w, cons, 1);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+		w.writeHeapType(cons);
+		structGet(w, cons, 1);
+		w.write(Instruction.I32_CONST);
+		w.writeSignedLeb128(WasmArrayCompiler.elementTypeMarker(ArrayElementTypes.CHARACTER));
+		w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
+		w.write(Instruction.REF_EQ);
+		w.write(Instruction.I32_EQZ);
+		w.write(Instruction.BR_IF, 1);
+		get(w, character);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		w.writeHeapType(WasmLispCompiler.TYPE_CHAR);
+		w.write(Instruction.I32_EQZ);
+		w.write(Instruction.BR_IF, 1);
+		get(w, index);
+		WasmArrayCompiler.brOnCastFail(w, Type.I31);
+		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
+		w.write(Instruction.GET_LOCAL);
+		ctx.writeScratchIndex(WasmLispCompiler.Ctx.Scratch.STORAGE);
+		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
+		w.write(Instruction.I32_GE_U);
+		w.write(Instruction.BR_IF, 1);
+		w.write(Instruction.GET_LOCAL);
+		ctx.writeScratchIndex(WasmLispCompiler.Ctx.Scratch.STORAGE);
+		get(w, index);
+		WasmEmitHelper.castI31GetS(w);
+		get(w, character);
+		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_SET);
+		w.writeUnsignedLeb128(buckets);
+		get(w, string);
+		w.write(Instruction.RETURN);
+		w.write(Instruction.END);
+		w.write(Instruction.DROP);
+		w.write(Instruction.END);
+	}
+
+	private static void get(WasmWriter w, int local) {
+		w.write(Instruction.GET_LOCAL);
+		w.writeUnsignedLeb128(local);
+	}
+
+	private static void structGet(WasmWriter w, int type, int field) {
+		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
+		w.writeUnsignedLeb128(type);
+		w.writeUnsignedLeb128(field);
 	}
 
 	/** {@code (char-code ch)}. */

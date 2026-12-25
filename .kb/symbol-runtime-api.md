@@ -105,8 +105,8 @@ identity.
   `:external`, and a literal `(find-symbol "car")` would stop folding to NIL (ci-spec
   `mv-producer-function-return` / `symbol-runtime-api`). Why only the user program: the
   implementation's own Lisp uses 1-arg `intern` on CANONICAL spellings (`"PKG::MEMBER"`); a call
-  over `(%home-spelling text)` is that verbatim one wherever it stands and is left (over a
-  literal it becomes the bare call again), as is a definition of a `cl::%name` of the
+  over `(%home-spelling text)`, which a dump and a lowering write, is that verbatim one wherever it
+  stands and is left (over a literal it becomes the bare call again), as is a definition of a `cl::%name` of the
   implementation, which is how a call read back from a dump stays the one it was
   (`.kb/ir-dump.md`).
   - **The gate** (`leavesClUser`): an `in-package` of something other than `cl-user` (a quoted one
@@ -314,7 +314,7 @@ byte 0, so `cl-user`'s `||` is spelled `CL-USER::` (`LispSymbol.CL_USER_EMPTY_NA
   ~4 KB to a wasm program that exports at run time (2026-12-03: 499928 -> 504044). Pinned by
   `LonePackageOperationFixture` and ci-spec `runtime-package-export-unexport-unintern-checks`.
 - **A computed designator naming `cl-user` answers `:internal`** where it is not known whole
-  (`%baked-access-status`), as `with-package-iterator`'s `%package-iterator-entries` does for a
+  (`%symbol-cell`), as `with-package-iterator`'s `%package-iterator-entries` does for a
   non-standard name (it asks `%standard-name-p`, not `find-symbol`, whose compiled answer for an
   unknown name is a symbol). The eval runtime's `with-package-iterator` refuses none or a bad symbol
   type like the expansion. Pinned by `LonePackageOperationFixture` and ci-spec
@@ -566,9 +566,9 @@ designator lowers to the `%package-error` stub (behind the runtime table when
 shared with `intern`). Every shipped-library probe of an optional package already guarded on
 `find-package`, sat behind another implementation's reader conditional, or errored on nil anyway.
 The optional-system probe is `(and (find-package p) (find-symbol n p))`.
-- **A computed-designator site is one call to the `%symbol-in-package` prelude defun** (its body IS
-  `computedGuardedSpelling`, so they cannot drift); a site the selection cannot see keeps the inline
-  form. Why: inline, the guard's baked table is a quoted constant built at EACH site, and a many-site
+- **A computed-designator site is one call** to `%symbol-cell` where `%baked-access%` rows travel, else to
+  the `%symbol-in-package` prelude defun (its body IS `computedGuardedSpelling`, so they cannot drift); a
+  site the selection cannot see keeps the inline form. Why: inline, the guard's baked table is a quoted constant built at EACH site, and a many-site
   method (`LonePackageOperationFixture`'s member table) crossed the 64 KB method limit. The guard's
   `find-package` is one call to `%find-package` (`.kb/packages.md`).
 

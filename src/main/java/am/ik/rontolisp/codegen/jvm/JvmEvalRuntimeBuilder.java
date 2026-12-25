@@ -956,6 +956,57 @@ final class JvmEvalRuntimeBuilder {
 		a.labelBinding(none);
 	}
 
+	/**
+	 * Returns what {@link LispNames#EVAL_MALFORMED} answers for a form too short for the
+	 * arm of its operator, or a {@code function} with a second argument; falls through
+	 * for any other and in a program whose forms are never one.
+	 */
+	private void malformedReturn(MethodCode a, int formSlot, int opSlot, int restSlot, int tmpSlot) {
+		if (!carries(LispNames.EVAL_MALFORMED)) {
+			return;
+		}
+		MethodCode.Label some = a.newLabel();
+		MethodCode.Label several = a.newLabel();
+		MethodCode.Label malformed = a.newLabel();
+		MethodCode.Label fits = a.newLabel();
+		a.aload(restSlot);
+		a.ifnonnull(some);
+		jumpIfOperator(a, opSlot, EvalMacroRows.ARMS_READING_ONE, malformed);
+		a.goto_(fits);
+		a.labelBinding(some);
+		cdr(a, restSlot);
+		a.ifnonnull(several);
+		jumpIfOperator(a, opSlot, EvalMacroRows.ARMS_READING_TWO, malformed);
+		a.goto_(fits);
+		a.labelBinding(several);
+		jumpIfOperator(a, opSlot, List.of(LispNames.FUNCTION), malformed);
+		a.goto_(fits);
+		a.labelBinding(malformed);
+		callRegistered(a, LispNames.EVAL_MALFORMED, tmpSlot, formSlot);
+		a.areturn();
+		a.labelBinding(fits);
+	}
+
+	private void jumpIfOperator(MethodCode a, int opSlot, List<String> operators, MethodCode.Label target) {
+		for (String operator : operators) {
+			a.aload(opSlot);
+			ldcStr(a, operator);
+			a.invokevirtual(this.k.objectEquals());
+			a.ifne(target);
+		}
+	}
+
+	/** Returns the value stored nowhere, or signals where the program reports it. */
+	private void noPlaceReturn(MethodCode a, int placeSlot, int valueSlot, int tmpSlot) {
+		if (carries(LispNames.EVAL_MALFORMED)) {
+			callRegistered(a, LispNames.EVAL_MALFORMED, tmpSlot, placeSlot);
+		}
+		else {
+			a.aload(valueSlot);
+		}
+		a.areturn();
+	}
+
 	private void listOfSlots(MethodCode a, int[] slots, int from) {
 		if (from == slots.length) {
 			a.aconst_null();
@@ -1807,8 +1858,7 @@ final class JvmEvalRuntimeBuilder {
 		a.aload(PLACE);
 		a.instanceOf(this.k.objectArrayClass());
 		a.ifne(isArr);
-		a.aload(VALUE);
-		a.areturn();
+		noPlaceReturn(a, PLACE, VALUE, TMP);
 		a.labelBinding(isArr);
 		car(a, PLACE);
 		a.astore(OP);
@@ -1816,8 +1866,7 @@ final class JvmEvalRuntimeBuilder {
 		a.aload(OP);
 		a.instanceOf(this.k.stringClass());
 		a.ifne(opStr);
-		a.aload(VALUE);
-		a.areturn();
+		noPlaceReturn(a, PLACE, VALUE, TMP);
 		a.labelBinding(opStr);
 		cdr(a, PLACE);
 		a.astore(ARGS);
@@ -2307,6 +2356,8 @@ final class JvmEvalRuntimeBuilder {
 		a.areturn();
 		a.labelBinding(symOp);
 
+		malformedReturn(a, VAL, OP, REST, TMP);
+
 		// The inline arms below take only the call shape they are written for; any other
 		// argument count branches here, to the generic application, whose registered
 		// wrapper judges the count and names the operator (FUNCALL expects at least 1
@@ -2726,6 +2777,39 @@ final class JvmEvalRuntimeBuilder {
 		a.ifne(assignment);
 		n = special(a, OP, LispNames.SETQ);
 		a.labelBinding(assignment);
+		if (carries(LispNames.EVAL_MALFORMED)) {
+			MethodCode.Label pair = a.newLabel();
+			MethodCode.Label value = a.newLabel();
+			MethodCode.Label paired = a.newLabel();
+			a.aload(REST);
+			a.astore(BINDCUR);
+			a.labelBinding(pair);
+			a.aload(BINDCUR);
+			a.ifnull(paired);
+			cdr(a, BINDCUR);
+			a.astore(BINDCUR);
+			a.aload(BINDCUR);
+			a.ifnonnull(value);
+			callRegistered(a, LispNames.EVAL_MALFORMED, TMP, VAL);
+			a.areturn();
+			a.labelBinding(value);
+			cdr(a, BINDCUR);
+			a.astore(BINDCUR);
+			a.goto_(pair);
+			a.labelBinding(paired);
+		}
+		if (carries(LispNames.EVAL_ORDERED_STORE)) {
+			MethodCode.Label inOrder = a.newLabel();
+			callRegistered(a, LispNames.EVAL_ORDERED_STORE, TMP, VAL, ENV);
+			a.astore(TMP);
+			a.aload(TMP);
+			a.ifnull(inOrder);
+			a.aload(TMP);
+			a.aload(ENV);
+			a.invokestatic(this.k.evalRef());
+			a.areturn();
+			a.labelBinding(inOrder);
+		}
 		a.aload(REST);
 		a.astore(BINDCUR);
 		a.aconst_null();

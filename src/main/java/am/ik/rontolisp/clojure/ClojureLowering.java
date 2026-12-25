@@ -837,6 +837,12 @@ public final class ClojureLowering {
 	final Map<LispVal, LispVal> defonceStores = new IdentityHashMap<>();
 
 	/**
+	 * The lowered forms that change what a multimethod or a protocol answers
+	 * ({@link #defining}), by identity.
+	 */
+	private final Set<LispVal> definingForms = Collections.newSetFromMap(new IdentityHashMap<>());
+
+	/**
 	 * How deep macro expansion currently nests; over {@link #MAX_MACRO_DEPTH} it ends.
 	 */
 	int macroDepth;
@@ -4139,6 +4145,26 @@ public final class ClojureLowering {
 	}
 
 	/**
+	 * A lowered form that changes what a multimethod or a protocol answers -- a method or
+	 * a preference stored or removed, a protocol extended -- noted as a definition of the
+	 * datum it stands in, whatever stands around it: a wrapper, or the program macro that
+	 * expanded to it ({@link ClojureMacroLowering#handOver}).
+	 * @param form the lowered form
+	 * @return the form
+	 */
+	LispVal defining(LispVal form) {
+		if (form instanceof LispCons) {
+			this.definingForms.add(form);
+		}
+		return form;
+	}
+
+	/** Whether the lowered form is one {@link #defining} noted. */
+	boolean isDefining(LispVal form) {
+		return this.definingForms.contains(form);
+	}
+
+	/**
 	 * One top-level datum lowered, behind the forms of every namespace its lowering
 	 * loaded: a {@code require} anywhere in it loads the namespace before the datum runs.
 	 */
@@ -4965,15 +4991,6 @@ public final class ClojureLowering {
 					|| ClojureLowerUtil.isSymbolNamed(items.get(0), "deftype"))) {
 				return ClojureProtocolLowering.recordTypeForms(this, items);
 			}
-			if (items != null && !items.isEmpty() && ClojureLowerUtil.isSymbolNamed(items.get(0), "extend-protocol")) {
-				return List.of(ClojureProtocolLowering.extendProtocolForm(this, items));
-			}
-			if (items != null && !items.isEmpty() && ClojureLowerUtil.isSymbolNamed(items.get(0), "extend-type")) {
-				return List.of(ClojureProtocolLowering.extendTypeForm(this, items));
-			}
-			if (items != null && !items.isEmpty() && ClojureLowerUtil.isSymbolNamed(items.get(0), "extend")) {
-				return List.of(ClojureProtocolLowering.extendForm(this, items));
-			}
 			if (items != null && !items.isEmpty() && ClojureLowerUtil.isSymbolNamed(items.get(0), "defmacro")) {
 				return ClojureMacroLowering.defmacroForms(this, form, items);
 			}
@@ -5311,16 +5328,16 @@ public final class ClojureLowering {
 			return forms.size() == 1 ? forms.get(0) : ClojureLowerUtil.cons(ClojureLowerUtil.sym("progn"), forms);
 		}
 		if (ClojureLowerUtil.isSymbolNamed(head, "defmethod")) {
-			return ClojureDispatchLowering.defmethodForm(this, items);
+			return defining(ClojureDispatchLowering.defmethodForm(this, items));
 		}
 		if (ClojureLowerUtil.isSymbolNamed(head, "remove-method")) {
-			return ClojureDispatchLowering.removeMethodOf(this, items);
+			return defining(ClojureDispatchLowering.removeMethodOf(this, items));
 		}
 		if (ClojureLowerUtil.isSymbolNamed(head, "get-method")) {
 			return ClojureDispatchLowering.getMethodOf(this, items);
 		}
 		if (ClojureLowerUtil.isSymbolNamed(head, "prefer-method")) {
-			return ClojureHierarchyLowering.preferMethodOf(this, items);
+			return defining(ClojureHierarchyLowering.preferMethodOf(this, items));
 		}
 		if (ClojureLowerUtil.isSymbolNamed(head, "derive") || ClojureLowerUtil.isSymbolNamed(head, "underive")
 				|| ClojureLowerUtil.isSymbolNamed(head, "isa?") || ClojureLowerUtil.isSymbolNamed(head, "parents")
@@ -5338,13 +5355,13 @@ public final class ClojureLowering {
 			return forms.size() == 1 ? forms.get(0) : ClojureLowerUtil.cons(ClojureLowerUtil.sym("progn"), forms);
 		}
 		if (ClojureLowerUtil.isSymbolNamed(head, "extend-protocol")) {
-			return ClojureProtocolLowering.extendProtocolForm(this, items);
+			return defining(ClojureProtocolLowering.extendProtocolForm(this, items));
 		}
 		if (ClojureLowerUtil.isSymbolNamed(head, "extend-type")) {
-			return ClojureProtocolLowering.extendTypeForm(this, items);
+			return defining(ClojureProtocolLowering.extendTypeForm(this, items));
 		}
 		if (ClojureLowerUtil.isSymbolNamed(head, "extend")) {
-			return ClojureProtocolLowering.extendForm(this, items);
+			return defining(ClojureProtocolLowering.extendForm(this, items));
 		}
 		if (ClojureLowerUtil.isSymbolNamed(head, "reify")) {
 			return capturingMutableFields(() -> ClojureProtocolLowering.reifyForm(this, items));

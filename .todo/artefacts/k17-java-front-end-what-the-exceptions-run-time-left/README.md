@@ -126,3 +126,31 @@ The lead the todo held, the value printers calling the leaf for an instance so t
 compiled program carries the walk, does not hold on wasm: `_princ_to_str` captures into
 linear memory at `HEAP_PTR` under one global flag, and Lisp code run in the middle of a capture
 (a method, a report) would start and end a capture of its own over it.
+
+## raw/: a wasm module of Java alone signals its raw failures itself (2026-12-25)
+
+JDK 25.0.5.1, wasmtime 51.0.0; "before" `0468f5532`, sizes raw. Sizes of the Workers and of
+`init/size/`: `.kb/java-frontend.md`, "Exceptions".
+
+`Pollute.java` and `PollutedFunction.java` use a value an unchecked cast let through; a JDK
+throws a `ClassCastException` with a message for each, "CCE" below one without.
+
+| Use | interpreter and JVM, before -> after | wasm, before -> after |
+|---|---|---|
+| `length()` | `RuntimeException: LENGTH: The value 1 is not of type SEQUENCE` -> CCE | the same |
+| a call of an interface's method | `RuntimeException: slot: ..` -> CCE | trap (`cast failure`), both |
+| an unboxing as `int` | `RuntimeException: +: ..`, the JVM `NullPointerException` -> CCE | trap (`cast failure`), both |
+| a call as a lambda | `NullPointerException`, of a `Boolean` `RuntimeException` -> CCE | the same |
+| the same through an interface a class implements too, or of a lambda of another count | `RuntimeException`, both | the same |
+
+`Kinds.java` is the control: twenty uses of `null`, each a `NullPointerException` on the JDK and
+the four backends.
+
+`NoHost.java` (a component, `wasmtime run -S http,inherit-network`): a host no name server
+knows is `java.io.IOException: the WIT call answered its error arm: (:DNS-ERROR :RCODE
+"address not available" :INFO-CODE NIL)`, a JDK's `java.net.ConnectException`; the list is what
+keeps `prin1`'s list arm in such a component. 190,988 -> 161,018 B.
+
+`Digits.java`: every radix, `%x` and hash text is a JDK's on the four backends but one line,
+before and after: `Object.toString()` of a class overriding `hashCode()` alone writes the
+identity hash, where a JDK writes `hashCode()`'s.

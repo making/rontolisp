@@ -52,9 +52,10 @@ Prelude pattern (`LispPreludeLibrary`): every PUBLIC path function coerces throu
 with `%pathname-join`, the one internal that answers a pathname.
 - **A non-designator is one `type-error` everywhere**, the argument its datum, SBCL's
   `(OR STRING PATHNAME SYNONYM-STREAM FILE-STREAM)` its type: `namestring` signals it, the
-  interpreter's own operators through `OperandTypeException.notAPathname`. Not done: a computed
-  non-designator given to a compiled `open` / `load` / `file-write-date` (wasm traps, the JVM's
-  error has the datum nil) -- the check would be bytes in every program opening a computed path.
+  interpreter's own operators through `OperandTypeException.notAPathname`, and an eval'd `open` /
+  `load` / `file-write-date` in its wrapper (`BuiltinFunctionWrappers.withPathnameChecks`, only with
+  `_eval`). Not done: a computed non-designator a compiled call of the three takes (wasm traps, the
+  JVM's error has the datum nil) -- the check would be bytes in every program opening a computed path.
 - **Trap: that type is a NAME** (`LispMacroExpander.namedOperandType`), not a quoted list: a
   spelled `pathname` is a use of the function `pathname`, splices it, and its `%obj-new` turns the
   instance gate on (a lone `pathname-name` 12,696 -> 13,364 B).

@@ -5305,13 +5305,14 @@ public final class PackageResolver {
 
 	/**
 	 * Whether the answer a package gives for a name packs as an entry of a
-	 * {@code %baked-access%} row: its spelling is a prefix and the name. A package with
-	 * one that does not is not taken to be known whole, since the entry would be left
-	 * out.
+	 * {@code %baked-access%} row: its spelling is a prefix and the name, and holds no
+	 * control character, which ends an entry there. A package with one that does not is
+	 * not taken to be known whole, since the entry would be left out.
 	 */
 	private boolean packsAsAccessEntry(String canonical, String name) {
 		Accessible answer = accessibleIn(canonical, name, s -> false);
-		return answer == null || answer.spelling().endsWith(name);
+		return answer == null
+				|| answer.spelling().endsWith(name) && answer.spelling().chars().noneMatch(ch -> ch < ' ');
 	}
 
 	/**
@@ -5752,8 +5753,7 @@ public final class PackageResolver {
 	 * What the symbol spelled bare prints in front of its name in the current package:
 	 * nothing where the package reads the name as this symbol, else the qualifier of its
 	 * home, {@code cl} or {@code cl-user}. SBCL's spellings, the packages' names. An
-	 * instance's tag has no home: {@code print-unreadable-object} peels the type name off
-	 * its printed text, so it stays as it is, like a spelling holding a colon.
+	 * instance's tag has no home, so it stays as it is, like a spelling holding a colon.
 	 * @param bareName the stored symbol name, carrying no qualifier
 	 * @return the prefix, or {@code null} when it prints bare
 	 */

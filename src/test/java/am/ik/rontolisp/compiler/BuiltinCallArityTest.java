@@ -115,6 +115,10 @@ class BuiltinCallArityTest {
 		LispCons call = (LispCons) LispReader.readAllFromString("(cons (incf n))").getFirst();
 		assertThat(Objects.requireNonNull(BuiltinCallArity.wrongCountSignal(call)).print())
 			.isEqualTo("(PROGN (INCF N) (%PROGRAM-ERROR \"CONS expects 2 arguments, got 1\"))");
+		// A macro and a special form evaluate none.
+		LispCons macroCall = (LispCons) LispReader.readAllFromString("(push (incf n))").getFirst();
+		assertThat(Objects.requireNonNull(BuiltinCallArity.wrongCountSignal(macroCall)).print())
+			.isEqualTo("(%PROGRAM-ERROR \"PUSH expects 2 arguments, got 1\")");
 		assertThat(BuiltinCallArity.wrongCountSignal((LispCons) LispReader.readAllFromString("(cons 1 2)").getFirst()))
 			.isNull();
 		assertThat(BuiltinCallArity.wrongCountSignal((LispCons) LispReader.readAllFromString("(frob 1)").getFirst()))
