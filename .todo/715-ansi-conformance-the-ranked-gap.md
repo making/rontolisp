@@ -57,7 +57,7 @@ that is not checked; the count (failing rows on wasm) orders within a class.
 | 2 | the object system: a subclass of a class defined again reads another slot's value, `call-next-method` a macro hides (interpreter), an `eval`'d `defmethod` whose error ends the interpreter (27), `define-method-combination` (32), `defclass`'s duplicates (8) | ~70 | `.todo/p56` |
 | 3 | small wrong answers: `#'bit` of another rank, a modify macro's order, `sort` and `subseq` of a dotted list (the ~75 rows counted 2026-12-25 are answered but `gensym`'s five, `.todo/156`'s; the suite not run again) | - | `.todo/p84`, `.todo/p67` (an ignored argument's form) |
 | 4 | types: `coerce` to a literal type answers another type, `(subtypep x 'atom)`, the intervals of the float types | 140, 73 of them the intervals | `.todo/035` |
-| 5 | `t` as a stream is never `*terminal-io*`; `:case`, logical pathnames as files, the condition types of a bad designator | ~110 | `.todo/p58` |
+| 5 | logical pathnames as files (11), `close` of a composite stream (4), a wild name where one file is named (7), the version of a pathname (12) | ~40 | `.todo/p58` |
 | 6 | conditions: `ecase` signals no `type-error` (13 rows of `data-and-control-flow`), restarts of a condition, `assert`'s `continue` | ~70 | `.todo/039` |
 | 7 | the printer: the printer variables inside an array (47), `*print-circle*` (13), `readtable-case`, a symbol that reads back as a number; and a list the ordinary operators lay out on one line | ~130 | `.todo/041` |
 | 8 | `loop`: a name bound twice is not refused (33), a dotted `append`, the zero of a typed `sum` | 51 | `.todo/029` |
