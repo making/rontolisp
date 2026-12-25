@@ -28,8 +28,8 @@ costs a Long->BigInteger->Long round trip per op (5x on SHA-256).
 - `logbitp` at/past the sign bit reads the SIGN, an index past the int range or a bignum too (compared
   WIDE before it is narrowed: `(logbitp 4294967296 1)` was `T` on the interpreter and the JVM, and a
   bignum index a `type-error` there and an `unreachable` on wasm). A negative index is an
-  `arithmetic-error` on the interpreter and the JVM and reads some bit on wasm; SBCL signals a
-  `type-error`.
+  `arithmetic-error` on the interpreter and the JVM and reads some bit on wasm; CLHS asks for a
+  `type-error`, which SBCL signals for a literal index alone.
 - `LispMacroExpander.expandLdb`/`expandDpb`/`expandMaskField` fold a literal byte spec,
   `(ldb (byte 32 0) n)` -> `(logand n 4294967295)`, bounded by `LITERAL_BYTESPEC_LIMIT`
   (1024). Preserve: integer form evaluated once, `dpb` emitting new-bits FIRST in the `logior`.

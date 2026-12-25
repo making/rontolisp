@@ -208,7 +208,7 @@ power of ten is built by squaring (`_big_mul`; one `* 10` per digit does not sca
 - A host **u64 at or above 2^63** keeps its float-approximation lift and exact-or-trap export
   treatment ([[wit]], "The integer boundary"). `json-parse` keeps json.lisp's 18-digit rule; the
   Preview 1 `wasm-import`/`wit-import` seam narrows to `:s32`; `integer-length`/`logbitp` clamp
-  indexes into the sign word, a bignum index as the largest i64.
+  indexes into the sign word, a bignum index for `logbitp` too.
 
 ## Index bookkeeping
 `_f64_fdiv` appends after the last fixed helper (`FUNC_F64_FDIV = FUNC_ARR_UNDISPLACE + 1`,
