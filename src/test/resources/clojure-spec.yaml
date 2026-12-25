@@ -4635,9 +4635,10 @@ cases:
     # macro expands, and ns-map and ns-aliases of a computed namespace what the lowering
     # knows of it then -- in a helper of a namespace loaded earlier too (tools.analyzer.jvm's
     # build-ns-map under core.async's go) -- a later require or definition showing in the
-    # next expansion, and a namespace's own refer-clojure filter and imports beside
-    # another's (the core vars and the imports of a mapping are built once for the
-    # namespaces holding them alike); a library's own name is no alias. A def an eval'd form makes is the program's var, unbound when the
+    # next expansion, and a namespace's own refer-clojure filter, core names it interns
+    # or refers and imports beside another's (the core vars and the imports of a mapping
+    # are built once for the namespaces holding them alike); a library's own name is no
+    # alias. A def an eval'd form makes is the program's var, unbound when the
     # program starts. clj 1.12.6: oracle-identical but the last line, which is the
     # oracle's AOT compile's (compile, then the classes loaded in a fresh JVM); clj -M
     # keeps the compile-time root and prints [true 5].
@@ -4687,6 +4688,11 @@ cases:
            (mtn-map mtn.b map) (mtn-map mtn.b Date))
       (defn mtn-latest [] 2)
       (prn (mtn-map mtn.b mtn-latest) (mtn-map mtn.c mtn-latest))
+      (ns mtn.d)
+      (defn filter [] :d)
+      (ns mtn.e (:require [mtn.d :refer [filter]]))
+      (in-ns 'mtn.b)
+      (prn (mtn-map mtn.d filter) (mtn-map mtn.e filter) (mtn-map mtn.d map) (mtn-map mtn.b filter))
       (in-ns 'lit)
     expected: |
       :has :lacks :f :no-g
@@ -4700,6 +4706,7 @@ cases:
       {a mtn.a, cs clojure.set, s clojure.string} clojure.set/union
       nil clojure.core/filter java.util.Date java.lang.String clojure.core/map nil
       mtn.b/mtn-latest nil
+      mtn.d/filter mtn.d/filter clojure.core/map clojure.core/filter
   - name: a-var-a-macro-interns-while-it-expands-starts-the-program-unbound
     # A var a macro body interns while it expands (specter's inline caches) is the
     # program's from there on, named by its gensym's spelling (a def of a gensym too),
@@ -17218,8 +17225,9 @@ cases:
     # as its var -- read by a macro body too, while it expands (tools.reader's
     # resolve-symbol under its syntax-quote macro). The core vars are the
     # lowering's own, so the verbs' among them (eval, require ...) make no JVM
-    # class a host. Oracle-identical (clj 1.12.6, 2026-10-13; the macro,
-    # 2026-10-29).
+    # class a host. A core name the namespace interns or refers maps to that var,
+    # excluded from the core refer or not. Oracle-identical (clj 1.12.6, 2026-10-13;
+    # the macro, 2026-10-29).
     source: |
       (in-ns 'user)
       (def nsm-pub-x 1)
@@ -17228,11 +17236,18 @@ cases:
       (println (get (ns-map 'user) 'f67-no-such-var))
       (defmacro treader-mapped? [s] (contains? (ns-map *ns*) s))
       (println (treader-mapped? map) (treader-mapped? treader-no-such-var))
+      (ns nsm-own)
+      (defn remove [] 1)
+      (ns nsm-ref (:require [nsm-own :refer [remove]]))
+      (defn filter [] 2)
+      (let [m (ns-map *ns*)] (println (get m 'remove) (get m 'filter) (get m 'map)))
+      (in-ns 'user)
     expected: |
       #'user/nsm-pub-x
       #'clojure.core/map
       nil
       true false
+      #'nsm-own/remove #'nsm-ref/filter #'clojure.core/map
   - name: alias-refer-ns-unmap-and-ns-unalias-wire-namespaces
     # alias wires an alias and refer refers vars for the forms below; ns-unmap
     # and ns-unalias forget them again. Oracle-identical (clj 1.12.6,

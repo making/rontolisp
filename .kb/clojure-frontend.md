@@ -2847,7 +2847,8 @@ real `Class` objects, so a class value of another shape would be unequal to them
   mapping no longer re-points a getter or stores a later definition's metadata. **An `ns-map`
   is three parts merged in the order one construction would hold them**
   (`ClojureNamespaceLowering.mappingParts`, `%clojure-ns-map-merge`, later parts winning): the
-  interns and refers, the namespace's own; the referred core vars, keyed by the
+  interns and refers, the namespace's own; the referred core vars less the names the namespace
+  interns or refers itself (the oracle replaces the core refer), keyed by those, the
   `refer-clojure` filter, the renames and the setter and binder flags; the imports, keyed by
   the import table. The image builds a keyed part once for every namespace answering its key
   -- the core part is some 700 of a mapping's 950 pairs and the same for nearly every
@@ -2857,10 +2858,10 @@ real `Class` objects, so a class value of another shape would be unequal to them
   so a macro's var reads its root in the image. Traps: the pre-scan interns a file's
   definitions ahead, so a mapping holds a var defined below the call (deviation); the
   mapping's var sites still set the pass's flags (`unsetVarSites`, `redefMisses`), like an
-  `eval`'d form's; a core name a namespace interns without excluding it maps to the core var
-  (the core part merges later; the oracle's is the interned var, 2026-12-25). Pin:
+  `eval`'d form's; `(ns-map *ns*)` in a macro body is a literal namespace, so a constant of
+  the definition, not of the expansion ("State"). Pin:
   clojure-spec `a-macro-body-evaluates-a-form-while-it-expands` (two namespaces of different
-  filters and imports, a definition between two expansions).
+  filters, imports and own core names, a definition between two expansions).
 - **The image's hierarchy walks classes** (`macroTimeRuntimeForms`: `usedClassChains`,
   `allClassRows`, `classObjects`, `hostClassWalk`): a helper's `isa?` and its multimethods'
   class-valued rows answer like the program's. Without it every class question at macro time

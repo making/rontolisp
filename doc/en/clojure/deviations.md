@@ -474,7 +474,9 @@ Conformance is partial by design. Where behavior departs from the Clojure oracle
   and refuses in a wasm module. In a macro body, on every target, they answer what the
   lowering knows when the macro expands, and `all-ns`, `find-ns` and `the-ns` know the
   namespaces that exist then; a definition below the call in the same file is mapped
-  already (the oracle maps it once its form has run). `alias`, `refer`, `ns-unmap` and `ns-unalias` wire while
+  already (the oracle maps it once its form has run), but not one of a core name. A
+  `*ns*` given to them in a body is the namespace the body stands in, as it is known
+  there (the oracle reads `*ns*` when the body runs). `alias`, `refer`, `ns-unmap` and `ns-unalias` wire while
   the program lowers, so inside a body they still reach the whole file (the oracle's run
   when the body runs); a `load-string` of a literal declares ahead like a file, so the
   same form may already name what it defines (the oracle's needs a later form). The
