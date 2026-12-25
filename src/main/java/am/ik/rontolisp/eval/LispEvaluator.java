@@ -10932,7 +10932,12 @@ public final class LispEvaluator {
 			});
 	}
 
+	// Quoted data is left out: it binds nothing, and may be circular.
 	private static boolean mentionsTerminal(LispVal form) {
+		if (form instanceof LispCons quoted && quoted.car() instanceof LispSymbol head
+				&& LispNames.isQuote(head.unqualifiedName())) {
+			return false;
+		}
 		LispVal rest = form;
 		while (rest instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol symbol ? LispNames.TERMINAL_IO_VAR.equals(symbol.name())
