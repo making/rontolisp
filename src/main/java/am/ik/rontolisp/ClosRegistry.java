@@ -4480,9 +4480,9 @@ public final class ClosRegistry {
 	 * {@code eq} identity holds across calls ({@code (eq (find-class 'a) (find-class
 	 * 'a))} is true) and {@code class-of} answers with the same object. The designator
 	 * may be an instance TAG ({@code %class-<name>}/{@code %struct-<name>}, what
-	 * {@code class-of} reads off a value) as well as a plain name, mirroring
-	 * {@link #slotDefs}; a struct answers a {@code standard-class} instance too --
-	 * rontolisp has no {@code structure-class}, a documented divergence.
+	 * {@code class-of} reads off a value) as well as a plain name; a struct answers a
+	 * {@code standard-class} instance too -- rontolisp has no {@code structure-class}, a
+	 * documented divergence.
 	 * @param designator the type name as spelled, or an instance tag
 	 * @return the metaobject, or null when no such class or struct is registered
 	 */
@@ -4783,9 +4783,9 @@ public final class ClosRegistry {
 		return List.copyOf(out);
 	}
 
-	// The struct half of classMetaobject: built from the layout (slot types all read T,
-	// like slotDefs; readers stay nil -- the accessor names are conc-name spellings the
-	// registry does not keep), superclasses from the direct :include parent.
+	// The struct half of classMetaobject: built from the layout (slot types all read T;
+	// readers stay nil -- the accessor names are conc-name spellings the registry does
+	// not keep), superclasses from the direct :include parent.
 	@Nullable private LispInstance structMetaobject(String name) {
 		String tag = findStructTag(name);
 		if (tag == null) {
