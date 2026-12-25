@@ -9,7 +9,6 @@ import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
-import am.ik.rontolisp.PackageRegistry;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -40,12 +39,12 @@ record ArrayTypeShape(int element, @Nullable List<Integer> dimensions, boolean s
 	 */
 	static @Nullable ArrayTypeShape of(LispVal spec, java.util.function.ToIntFunction<LispVal> element) {
 		if (spec instanceof LispSymbol sym) {
-			return named(standardName(sym));
+			return named(sym.standardTypeName());
 		}
 		if (!(spec instanceof LispCons cons) || !cons.isProperList() || !(cons.car() instanceof LispSymbol head)) {
 			return null;
 		}
-		String name = standardName(head);
+		String name = head.standardTypeName();
 		ArrayTypeShape named = named(name);
 		if (named == null) {
 			return null;
@@ -169,16 +168,7 @@ record ArrayTypeShape(int element, @Nullable List<Integer> dimensions, boolean s
 	}
 
 	private static boolean isStar(LispVal val) {
-		return val instanceof LispSymbol sym && "*".equals(standardName(sym));
-	}
-
-	/** The member of a symbol of {@code cl}, the empty name for another package's. */
-	private static String standardName(LispSymbol sym) {
-		PackageRegistry.QualifiedName qualified = sym.qualifiedName();
-		if (qualified == null) {
-			return sym.name();
-		}
-		return "COMMON-LISP".equals(qualified.pkg()) ? qualified.member() : "";
+		return val instanceof LispSymbol sym && "*".equals(sym.standardTypeName());
 	}
 
 }

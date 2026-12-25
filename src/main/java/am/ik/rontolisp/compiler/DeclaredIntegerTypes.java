@@ -418,7 +418,7 @@ public final class DeclaredIntegerTypes {
 			resolved = unquoted(expansion);
 		}
 		if (depth < ALIAS_HOPS && resolved instanceof LispCons cons && cons.isProperList()
-				&& cons.car() instanceof LispSymbol head && "AND".equals(head.unqualifiedName())) {
+				&& cons.car() instanceof LispSymbol head && "AND".equals(head.standardTypeName())) {
 			List<LispVal> parts = cons.toList();
 			List<LispVal> conjuncts = new ArrayList<>(parts.size());
 			conjuncts.add(head);
@@ -444,7 +444,7 @@ public final class DeclaredIntegerTypes {
 	}
 
 	private static boolean isFixnum(LispVal spec) {
-		return spec instanceof LispSymbol sym && "FIXNUM".equals(sym.unqualifiedName());
+		return spec instanceof LispSymbol sym && "FIXNUM".equals(sym.standardTypeName());
 	}
 
 }

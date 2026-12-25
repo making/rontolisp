@@ -613,8 +613,14 @@ public interface Instruction {
 	 */
 	int I32_TRUNC_SAT_F64_S = 0x02;
 
+	/** {@code I32_TRUNC_SAT_F64_U} (0xFC 0x03): unsigned, a negative value answers 0. */
+	int I32_TRUNC_SAT_F64_U = 0x03;
+
 	/** {@code I64_TRUNC_SAT_F64_S} (0xFC 0x06). */
 	int I64_TRUNC_SAT_F64_S = 0x06;
+
+	/** {@code I64_TRUNC_SAT_F64_U} (0xFC 0x07): unsigned, a negative value answers 0. */
+	int I64_TRUNC_SAT_F64_U = 0x07;
 
 	/**
 	 * {@code MEMORY_INIT} (0xFC 0x08): a data segment index and a memory index follow;
