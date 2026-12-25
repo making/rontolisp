@@ -134,3 +134,7 @@ the first of them has since lost half its code.
 - `probes/fuzz.sh` for anything that changes what a wrapped subtree computes.
 - `IroncladE2eTest` + `ClPostgresE2eTest` on all four backends: the first is what found
   ironclad's false type-spec, on SHA-512's path, which no PBKDF2 probe runs.
+- Not run for the third round (2026-12-26): the native image and `CiSpecE2eTest` on it. Nothing in
+  the round is the image's own (no reflection, resource or reachability change), but the wasm legs
+  of the corpus have only been compiled and validated over its emission
+  (`WasmTreeShakerCorpusTest`), not run: the periodic run's.
