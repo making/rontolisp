@@ -228,7 +228,7 @@ final class JvmCharCompiler {
 			ctx.body.astore(tokenSlot);
 		}
 		JvmExprCompiler.compileExpr(cons.toList().get(1), ctx, className);
-		LispCons compoundType = form.compoundType();
+		LispVal compoundType = form.compoundType();
 		LispVal typeForm = form.typeForm();
 		if (compoundType != null || typeForm != null) {
 			// A compound type is the report's own, printed and carried as it is: _teOf,
@@ -345,9 +345,23 @@ final class JvmCharCompiler {
 	 * that function's #' wrapper from the shaker.
 	 */
 	static void compileCheckSequence(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
-		JvmLispCompiler.FunctionInfo helper = ctx.functions.get(LispNames.CHECK_SEQUENCE_RUNTIME);
+		compileSharedCheck(cons, LispNames.CHECK_SEQUENCE_RUNTIME, LispMacroExpander::checkSequenceInline, ctx,
+				className);
+	}
+
+	/**
+	 * Compiles {@code (%check-count n 'op)}: a call of the program's shared
+	 * {@code %check-count-runtime}, as {@link #compileCheckSequence} does.
+	 */
+	static void compileCheckCount(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
+		compileSharedCheck(cons, LispNames.CHECK_COUNT_RUNTIME, LispMacroExpander::checkCountInline, ctx, className);
+	}
+
+	private static void compileSharedCheck(LispCons cons, String runtime,
+			java.util.function.Function<LispCons, LispVal> inline, JvmLispCompiler.Ctx ctx, String className) {
+		JvmLispCompiler.FunctionInfo helper = ctx.functions.get(runtime);
 		if (helper == null) {
-			JvmExprCompiler.compileExpr(LispMacroExpander.checkSequenceInline(cons), ctx, className);
+			JvmExprCompiler.compileExpr(inline.apply(cons), ctx, className);
 			return;
 		}
 		String reported = OperandTypes.reportedOperator(LispMacroExpander.checkSequenceOperator(cons));

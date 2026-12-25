@@ -24368,6 +24368,26 @@ cases:
                    (eval '(let* ((n 0) (d 0) (p (list (list 'a 1 'k 2))))
                             (setf (getf (car (progn (incf n) p)) 'k (incf d)) 9)
                             (list n d p)))))
+      ;; A define-modify-macro macro's call the same, its place's subforms evaluated once,
+      ;; over a place of the program's own and a macro call as over a standard one, and in eval.
+      (define-modify-macro ci-order-modify (&optional (d 1) &rest more) list)
+      (defvar *ci-order-cell* (list 1 2))
+      (defun ci-order-cell (i) (nth i *ci-order-cell*))
+      (defsetf ci-order-cell (i) (v) `(setf (nth ,i *ci-order-cell*) ,v))
+      (defmacro ci-order-place (i) `(nth ,i *ci-order-cell*))
+      (print (let ((x 0) (l (list 0 5)) (p (list 'a 1)) (log nil))
+               (flet ((n (tag v) (push tag log) v))
+                 (ci-order-modify (car (n 1 l)) (n 2 :a) (n 3 :b))
+                 (ci-order-modify (getf p (n 4 'a)))
+                 (ci-order-modify (ci-order-cell (n 5 0)) (n 6 :a))
+                 (ci-order-modify (ci-order-place (n 7 1)) (n 8 :a))
+                 (list (ci-order-modify x (setf x 1) (setf x 2)) l p *ci-order-cell* (reverse log)))))
+      (print (list (eval '(let ((x 0)) (ci-order-modify x (setf x 1)) x))
+                   (eval '(let ((n 0) (l (list 0 5)))
+                            (ci-order-modify (car (progn (incf n) l)) (incf n 2))
+                            (list l n)))
+                   (progn (eval '(define-modify-macro ci-order-add (&optional (d 1)) +))
+                          (eval (list 'let '((x 0)) (list 'ci-order-add 'x '(setf x 1)))))))
       ;; Of a keyword spelled twice the leftmost value counts (CLHS 3.4.1.4) and both are
       ;; evaluated: the call, the applied function, and the reversed trace of the call.
       (defmacro ci-order-twice (op args key first second)
@@ -24472,6 +24492,8 @@ cases:
       (2 1 0)
       (2 2 0 0 8 (8 5) T (C 4) 5 5 (1 2 3 4))
       ((2 2) (1 1 ((A 1 K 9))))
+      ((2 1 2) ((0 :A :B) 5) (A (1 1)) ((1 :A) (2 :A)) (1 2 3 4 5 6 7 8))
+      ((1 1) (((0 3) 5) 3) 2)
       ((2 2 (2 1)) (NIL NIL (2 1)) (0 0 (2 1)) (3 3 (2 1)))
       ((16 16 (2 1)) ((1 0 0) (1 0 0) (2 1)) (#(0 2 3) #(0 2 3) (2 1)) ((1 7 8) (1 7 8) (2 1)) (#(7 2 3) #(7 2 3) (2 1)))
       ((#(1 1) #(1 1) (2 1)) (#(1 2) #(1 2) (2 1)) (#(1 1) #(1 1) (2 1)) 1 (#(1 2 3) #(1 2 3) (2 1)) (#(3 4) #(3 4) (2 1)))
@@ -28804,13 +28826,17 @@ cases:
       (defvar *ci-rao-dotted* '(a b c . d))
       (ci-rao (lambda () (butlast 'a)) (lambda () (butlast 'a 2)) (lambda () (nbutlast 'a)) (lambda () (ldiff 10 'a))
               (lambda () (pairlis 'a '(1))) (lambda () (copy-alist '((a . b) . c))) (lambda () (last '(a b) -1))
-              (lambda () (butlast (list 'a 'b) -1)) (lambda () (funcall #'butlast 'a)) (lambda () (butlast *ci-rao-dotted*)))
+              (lambda () (butlast (list 'a 'b) -1)) (lambda () (funcall #'butlast 'a)) (lambda () (butlast *ci-rao-dotted*))
+              (lambda () (last '(a b) 1.0)) (lambda () (butlast (list 'a 'b) 'c)) (lambda () (nbutlast (list 'a 'b) 1.0))
+              (lambda () (nbutlast (list 'a 'b) -1)) (lambda () (funcall #'last '(a b) 1.0)))
       (ci-rao (lambda () (find 'e *ci-rao-dotted*)) (lambda () (position 'e *ci-rao-dotted* :start 1))
               (lambda () (find-if #'null *ci-rao-dotted*)) (lambda () (position-if #'null *ci-rao-dotted*))
               (lambda () (count 'e *ci-rao-dotted*)) (lambda () (remove 'e *ci-rao-dotted*))
               (lambda () (substitute 'x 'e *ci-rao-dotted*)) (lambda () (remove-duplicates *ci-rao-dotted*))
               (lambda () (every #'identity *ci-rao-dotted*)) (lambda () (reduce #'list *ci-rao-dotted*))
-              (lambda () (delete 'a (list* 'a 'b 'd))) (lambda () (delete-if #'null (list* nil 'b 'd))))
+              (lambda () (delete 'a (list* 'a 'b 'd))) (lambda () (delete-if #'null (list* nil 'b 'd)))
+              (lambda () (sort (list* 3 1 'd) #'<)) (lambda () (sort (list* 3 1 'd) #'< :key #'-))
+              (lambda () (stable-sort (list* 1 'd) #'<)) (lambda () (funcall #'sort (list* 3 1 2 'd) #'<)))
       (ci-rao (lambda () (funcall #'find 'e *ci-rao-dotted*)) (lambda () (funcall #'position-if #'null *ci-rao-dotted*))
               (lambda () (funcall #'count-if #'null *ci-rao-dotted*)) (lambda () (funcall #'remove 'e *ci-rao-dotted*))
               (lambda () (funcall #'some #'null *ci-rao-dotted*)) (lambda () (funcall #'reduce #'list *ci-rao-dotted*)))
@@ -28820,13 +28846,18 @@ cases:
                 (lambda () (setf (elt s 2) #\b)) (lambda () (elt v -1)) (lambda () (funcall #'elt v 4))
                 (lambda () (aref v 4))))
       (ci-rao (lambda () (evenp 1.2)) (lambda () (oddp 1.5)) (lambda () (funcall #'evenp 2.0)) (lambda () (isqrt 1.5))
-              (lambda () (isqrt 1/2)) (lambda () (list (evenp -3) (oddp -3) (evenp (expt 2 70)) (oddp (1+ (expt 2 70))))))
+              (lambda () (isqrt 1/2)) (lambda () (list (evenp -3) (oddp -3) (evenp (expt 2 70)) (oddp (1+ (expt 2 70)))))
+              (lambda () (isqrt -1)) (lambda () (isqrt (- (expt 2 70)))) (lambda () (funcall #'isqrt -5)))
+      (print (mapcar (lambda (thunk) (handler-case (funcall thunk) (type-error (e) (type-error-expected-type e))))
+                     (list (lambda () (last '(a b) -1)) (lambda () (butlast (list 'a 'b) 'c))
+                           (lambda () (nbutlast (list 'a 'b) 1.0)) (lambda () (isqrt -1)))))
     expected: |
-      (A A A 10 A C -1 -1 A (:VALUE (A B)))
-      (D D D D D D D D D D D D)
+      (A A A 10 A C -1 -1 A (:VALUE (A B)) 1.0 C 1.0 -1 1.0)
+      (D D D D D D D D D D D D D D D D)
       (D D D D D D)
       ((:VALUE 7) 4 3 3 2 -1 4 (:VALUE 7))
-      (1.2 1.5 2.0 1.5 1/2 (:VALUE (NIL T T T)))
+      (1.2 1.5 2.0 1.5 1/2 (:VALUE (NIL T T T)) -1 -1180591620717411303424 -5)
+      (UNSIGNED-BYTE UNSIGNED-BYTE UNSIGNED-BYTE UNSIGNED-BYTE)
   - name: fill-pointer-surface-refuses-a-vector-without-one
     sbcl: 'implementation-dependent: report text and expected type; #d printing (reference/data-types.md)'
     source: |
@@ -31297,7 +31328,7 @@ cases:
       "<: The value #C(1 2) is not of type REAL"
       "<: The value #C(1 2) is not of type REAL"
       "FLOOR: The value #C(1 2) is not of type REAL"
-      "ISQRT: The value #C(1 2) is not of type INTEGER"
+      "ISQRT: The value #C(1 2) is not of type UNSIGNED-BYTE"
       "FLOAT: The value #C(1 2) is not of type REAL"
       #C(5.0 0.0)
   - name: arithmetic-identities-with-no-arguments

@@ -201,7 +201,7 @@ power of ten is built by squaring (`_big_mul`; one `* 10` per digit does not sca
   WASM twins, every optimize level and the component); a comparison sweep (values
   across every tier and boundary, pairwise and against literal sites, value and test
   position) printed identically on all four backends, `--optimize=size` and the old jar.
-- `isqrt` (`WasmIsqrtCompiler`) takes f64 for an i31 (or float) operand and an exact Newton
+- `isqrt` (`WasmIsqrtCompiler`) takes f64 for an i31 operand and an exact Newton
   iteration over `_big_intlen`/`_big_ash`/`_big_divrem`/`_big_add`/`_big_cmp` for the two wide
   tiers -- the f64 path trapped past 2^31 and rounded past 2^53 (2026-09-17). `random`'s
   integer path draws at most 63 bits.

@@ -1303,6 +1303,23 @@
 
 (defun %eval-row-decf (args env) (%eval-step-place args '-))
 
+;; (%modify place 'function argument...): what a define-modify-macro macro expands to.
+(defun %eval-row-%modify (args env)
+  (%eval-with-places (list (car args))
+                     (lambda (places)
+                       (let ((place (car places))
+                             (function (cadr (cadr args)))
+                             (arguments (cddr args)))
+                         `(let ((%eval-items (list ,@arguments)))
+                            (setf ,place
+                                  (,function ,place
+                                   ,@(%eval-nth-items arguments 0))))))))
+
+(defun %eval-nth-items (forms k)
+  (if forms
+      (cons (list 'nth k '%eval-items) (%eval-nth-items (cdr forms) (+ k 1)))
+      nil))
+
 ;; The item is evaluated in front of the place's arguments (CLHS 5.1.1.1), so its
 ;; binding stands around theirs.
 (defun %eval-row-push (args env)
@@ -1818,10 +1835,10 @@
 
 (defun %eval-row-define-modify-macro (args env)
   `(defmacro ,(car args) (%eval-modified ,@(cadr args))
-     (list 'setf %eval-modified ,(%eval-modify-call (caddr args) (cadr args)))))
+     ,(%eval-modify-call (caddr args) (cadr args))))
 
-;; The form building (FUNCTION place argument...): every parameter by position, the ones a
-;; &rest takes behind them.
+;; The form building (%modify place 'FUNCTION argument...): every parameter by position,
+;; the ones a &rest takes behind them.
 (defun %eval-modify-call (function lambda-list)
   (let ((names nil) (rested nil))
     (dolist (parameter lambda-list)
@@ -1830,10 +1847,8 @@
              (setq names
               (cons (if (consp parameter) (car parameter) parameter) names)))))
     (if rested
-        `(cons ',function
-               (cons %eval-modified
-                     (append (list ,@(reverse (cdr names))) ,(car names))))
-        `(list ',function %eval-modified ,@(reverse names)))))
+        `(list* '%modify %eval-modified '',function ,@(reverse names))
+        `(list '%modify %eval-modified '',function ,@(reverse names)))))
 
 (defun %eval-row-define-compiler-macro (args env)
   (let ((name (car args)))

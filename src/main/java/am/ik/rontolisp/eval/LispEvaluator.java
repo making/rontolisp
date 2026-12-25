@@ -12448,6 +12448,9 @@ public final class LispEvaluator {
 								case LispNames.DECF:
 									next = modifyMacroExpansion(cons, LispMacroExpander::expandDecf);
 									break dispatch;
+								case LispNames.MODIFY_INTERNAL:
+									next = modifyMacroExpansion(cons, LispMacroExpander::expandModify);
+									break dispatch;
 								case LispNames.FORMAT:
 									next = builtinMacroExpansion(cons, form -> {
 										LispCons through = StreamOperandChecks.formatThroughDestination(form);
@@ -16372,14 +16375,15 @@ public final class LispEvaluator {
 	}
 
 	/**
-	 * The expansion of {@code incf}, {@code decf}, {@code push}, {@code pushnew} or
-	 * {@code pop} over a registered user place, through the place's setf expansion (CLHS
-	 * 5.1.3): the pushed item first, the temporaries bound to the place's subforms in
-	 * order, the store variable to the new value made from the ACCESS form, then the
-	 * store form. The built-in expansion reads the place by calling its operator, which
-	 * names no function where only the expander knows the place
-	 * ({@code define-setf-expander} alone, anaphora's {@code internal-symbol-macrolet}).
-	 * Public so the compile path's macro-time walk takes the same expansion.
+	 * The expansion of {@code incf}, {@code decf}, {@code push}, {@code pushnew},
+	 * {@code pop} or a {@code define-modify-macro} macro's {@code %modify} over a
+	 * registered user place, through the place's setf expansion (CLHS 5.1.3): the pushed
+	 * item first, the temporaries bound to the place's subforms in order, the store
+	 * variable to the new value made from the ACCESS form, then the store form. The
+	 * built-in expansion reads the place by calling its operator, which names no function
+	 * where only the expander knows the place ({@code define-setf-expander} alone,
+	 * anaphora's {@code internal-symbol-macrolet}). Public so the compile path's
+	 * macro-time walk takes the same expansion.
 	 * @param form the macro call
 	 * @return the expansion, or {@code null} when the place is no user place
 	 */
@@ -16425,6 +16429,15 @@ public final class LispEvaluator {
 				newValue = LispMacroExpander.steppedValue(
 						LispNames.INCF.equals(operator) ? LispNames.ADD : LispNames.SUB, access,
 						parts.size() > 2 ? parts.get(2) : new LispInteger(1));
+			case LispNames.MODIFY_INTERNAL -> {
+				List<LispVal> arguments = new ArrayList<>();
+				for (LispVal argument : parts.subList(3, parts.size())) {
+					LispSymbol argumentVar = freshSetfTemp("argument");
+					bindings.add(consList(List.of(argumentVar, argument)));
+					arguments.add(argumentVar);
+				}
+				newValue = LispMacroExpander.modifiedValue(parts, access, arguments);
+			}
 			case LispNames.PUSH -> newValue = consList(List.of(new LispSymbol(LispNames.CONS), item, access));
 			case LispNames.PUSHNEW -> {
 				List<LispVal> adjoin = new ArrayList<>(List.of(new LispSymbol(LispNames.ADJOIN), item, access));
@@ -21122,6 +21135,9 @@ public final class LispEvaluator {
 		while (cursor instanceof LispCons cell) {
 			elems.add(cell.car());
 			cursor = cell.cdr();
+		}
+		if (!(cursor instanceof LispNil)) {
+			throw OperandTypeException.of(cursor, OperandTypes.Kind.LIST, LispNames.CDR);
 		}
 		LispVal[] values = elems.toArray(new LispVal[0]);
 		mergeSortRange(values, new LispVal[values.length], 0, values.length, predicate);

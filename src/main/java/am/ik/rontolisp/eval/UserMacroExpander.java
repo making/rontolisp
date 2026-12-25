@@ -3516,6 +3516,15 @@ public final class UserMacroExpander {
 					LispVal userPlace = macroEval.expandModifyUserPlace(cons);
 					return userPlace != null ? expandAll(userPlace, macroEval) : rebuild(cons, parts, 1, macroEval);
 				}
+				case LispNames.MODIFY_INTERNAL: {
+					// The place is expanded first: a macro call in it is no subform to
+					// evaluate once.
+					List<LispVal> placed = new ArrayList<>(parts);
+					placed.set(1, expandAll(parts.get(1), macroEval));
+					LispCons modify = (LispCons) properList(placed);
+					LispVal userPlace = macroEval.expandModifyUserPlace(modify);
+					return expandAll(userPlace != null ? userPlace : LispMacroExpander.expandModify(modify), macroEval);
+				}
 				default:
 					// Every other operator: the head stays, all arguments are walked.
 					return rebuild(cons, parts, 1, macroEval);

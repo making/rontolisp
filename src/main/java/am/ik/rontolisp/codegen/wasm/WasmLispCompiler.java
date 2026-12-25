@@ -5105,7 +5105,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				() -> getfCallers(defuns, finalWrappers, wrapperReached),
 				() -> usesStreamValues && LispMacroExpander.sharesCloseRuntime(sharedProgram),
 				() -> LispMacroExpander.sharesClassDesignatorRuntime(sharedProgram),
-				() -> LispMacroExpander.sharesClassOfRuntime(sharedProgram));
+				() -> LispMacroExpander.sharesClassOfRuntime(sharedProgram),
+				() -> LispMacroExpander.programUsesCountCheck(sharedProgram, wrapperReached));
 		boolean hasSort = (Boolean) shared[0];
 		boolean sharesPosition = (Boolean) shared[1];
 		boolean sharesParseInteger = (Boolean) shared[2];
@@ -5129,6 +5130,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		boolean sharesClose = (Boolean) shared[15];
 		boolean sharesClassDesignator = (Boolean) shared[16];
 		boolean sharesClassOf = (Boolean) shared[17];
+		boolean hasCountCheck = (Boolean) shared[18];
 		// Their forms too, for the dynamically-bound collection under --reentrant: the
 		// injected runtime is compiled like the program, so a parameter of it named like
 		// a special binds it.
@@ -5221,6 +5223,11 @@ public final class WasmLispCompiler implements LispCompiler {
 			inject(LispMacroExpander.checkSequenceRuntimeWrapper(), defuns, injectedRuntimeDefuns, injectedForms,
 					specialVars);
 		}
+		// The check of a count that every %check-count site calls.
+		if (hasCountCheck && !userDefinedNames.contains(LispNames.CHECK_COUNT_RUNTIME)) {
+			inject(LispMacroExpander.checkCountRuntimeWrapper(), defuns, injectedRuntimeDefuns, injectedForms,
+					specialVars);
+		}
 		// The shared check every %check-stream site calls, one streamp for the module. A
 		// program with no stream value keeps raw handles for the string streams its
 		// reports open, which are records: an integer is refused.
@@ -5246,6 +5253,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// before the setf ran.
 		Set<String> callOnlyRuntimes = new HashSet<>(fenvForwarders);
 		callOnlyRuntimes.add(LispNames.GETF_RUNTIME);
+		callOnlyRuntimes.add(LispNames.CHECK_COUNT_RUNTIME);
 		// What every landing pad reads its condition with. A pad has the instance
 		// representation on, and a module without a pad drops the function again.
 		if (ehMode && this.usesInstances && !this.handlersReadNoClass) {

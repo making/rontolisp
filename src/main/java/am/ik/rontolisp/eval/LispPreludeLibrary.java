@@ -4648,6 +4648,7 @@ public final class LispPreludeLibrary {
 		SOURCES.put(LispNames.NBUTLAST, """
 				(defun nbutlast (%nb-list &optional (%nb-n 1))
 				  (let ((%nb-len 0) (%nb-p (%check-list %nb-list 'nbutlast)))
+				    (%check-count %nb-n 'nbutlast)
 				    (while (consp %nb-p)
 				      (setq %nb-len (+ %nb-len 1))
 				      (setq %nb-p (cdr %nb-p)))

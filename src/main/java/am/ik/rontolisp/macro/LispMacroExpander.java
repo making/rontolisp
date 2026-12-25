@@ -175,6 +175,7 @@ public final class LispMacroExpander {
 			case LispNames.REMF -> expandRemf(cons);
 			case LispNames.INCF -> expandIncf(cons);
 			case LispNames.DECF -> expandDecf(cons);
+			case LispNames.MODIFY_INTERNAL -> expandModify(cons);
 			case LispNames.FORMAT -> expandFormat(cons);
 			case LispNames.WITH_OPEN_FILE -> expandWithOpenFile(cons);
 			case LispNames.PROG1 -> expandProg1(cons);
@@ -4209,7 +4210,7 @@ public final class LispMacroExpander {
 				listToCons(List.of(new LispSymbol(LispNames.CONS), decorated, dec))));
 		LispVal increment = listToCons(List.of(new LispSymbol(LispNames.SETQ), idx,
 				listToCons(List.of(new LispSymbol(LispNames.ADD), idx, new LispInteger(1)))));
-		LispVal endClause = listToCons(List.of(callOf(LispNames.ATOM, cur), LispNil.INSTANCE));
+		LispVal endClause = listToCons(List.of(callOf(LispNames.NULL, cur), LispNil.INSTANCE));
 		// (lambda (a b) (if (pred (car a) (car b)) t
 		// (if (pred (car b) (car a)) nil (< (cadr a) (cadr b)))))
 		LispVal predAB = listToCons(
@@ -7148,8 +7149,17 @@ public final class LispMacroExpander {
 					&& LispNames.BYTE.equals(head.name())) {
 				return once(arg);
 			}
+			return bound(arg);
+		}
+
+		/** A form of the modifying operator beside the place, read from a temporary. */
+		LispVal value(LispVal form) {
+			return hoistable(form) ? bound(form) : form;
+		}
+
+		private LispVal bound(LispVal form) {
 			LispSymbol temp = new LispSymbol(this.base + this.next++);
-			this.bindings.add(listToCons(List.of(temp, arg)));
+			this.bindings.add(listToCons(List.of(temp, form)));
 			return temp;
 		}
 
@@ -7199,6 +7209,41 @@ public final class LispMacroExpander {
 		LispVal place = temps.once(parts.get(1));
 		LispVal newValue = steppedValue(op, place, delta);
 		return temps.wrap(listToCons(List.of(new LispSymbol(LispNames.SETF), place, newValue)));
+	}
+
+	/**
+	 * Expands {@code (%modify place 'function argument...)}, what a call of a
+	 * {@code define-modify-macro} macro is, to
+	 * {@code (setf place (function place argument...))}: the place's subforms evaluated
+	 * once, the arguments behind them, and the place read behind an argument that may
+	 * store into it (CLHS 5.1.3).
+	 * @param cons the expression
+	 * @return the expanded expression
+	 */
+	public static LispVal expandModify(LispCons cons) {
+		List<LispVal> parts = cons.toList();
+		List<LispVal> arguments = parts.subList(3, parts.size());
+		boolean quiet = arguments.stream().allMatch(LispMacroExpander::storesNothing);
+		PlaceTemps temps = new PlaceTemps(cons, !quiet);
+		LispVal place = temps.once(parts.get(1));
+		return temps.wrap(listToCons(List.of(new LispSymbol(LispNames.SETF), place,
+				modifiedValue(parts, place, quiet ? arguments : arguments.stream().map(temps::value).toList()))));
+	}
+
+	/**
+	 * The call {@code (function place argument...)} of a
+	 * {@code (%modify place 'function argument...)}.
+	 * @param parts the elements of the form
+	 * @param place the form reading the place
+	 * @param arguments the forms the arguments are read by
+	 * @return the call
+	 */
+	public static LispVal modifiedValue(List<LispVal> parts, LispVal place, List<LispVal> arguments) {
+		List<LispVal> call = new ArrayList<>(arguments.size() + 2);
+		call.add(((LispCons) ((LispCons) parts.get(2)).cdr()).car());
+		call.add(place);
+		call.addAll(arguments);
+		return listToCons(call);
 	}
 
 	/**
@@ -10248,9 +10293,8 @@ public final class LispMacroExpander {
 		// count is read once per element of the copy loop.
 		LispVal bindings = listToCons(
 				List.of(listToCons(List.of(list, checkedListOperand(parts.get(1), LispNames.BUTLAST))),
-						listToCons(List.of(count, parts.get(2)))));
-		return listToCons(List.of(new LispSymbol(LispNames.LET), bindings,
-				negativeCountCheck(count, parts.get(2), LispNames.BUTLAST), copy));
+						listToCons(List.of(count, checkedCountOf(parts.get(2), LispNames.BUTLAST)))));
+		return listToCons(List.of(new LispSymbol(LispNames.LET), bindings, copy));
 	}
 
 	/**
@@ -11641,8 +11685,8 @@ public final class LispMacroExpander {
 	 * falls off the end, leaving the trailing cursor on the answer.
 	 *
 	 * <pre>
-	 * (let* ((__last_cur (%check-list lst 'last)) (__last_lead __last_cur) (__last_n n))
-	 *   (if (&lt; __last_n 0) (%operand-type-error __last_n 'last '(integer 0)) nil)
+	 * (let* ((__last_cur (%check-list lst 'last)) (__last_lead __last_cur)
+	 *        (__last_n (%check-count n 'last)))
 	 *   (while (and (&gt; __last_n 0) (consp __last_lead))
 	 *     (setq __last_lead (cdr __last_lead)) (setq __last_n (- __last_n 1)))
 	 *   (while (consp __last_lead)
@@ -11673,21 +11717,90 @@ public final class LispMacroExpander {
 		// let* so the list is evaluated before the count (left-to-right argument order)
 		// and the lead cursor starts from the already-evaluated list.
 		LispVal bindings = listToCons(List.of(listToCons(List.of(cur, checkListOf(listForm, LispNames.LAST))),
-				listToCons(List.of(lead, cur)), listToCons(List.of(n, countForm))));
-		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), bindings,
-				negativeCountCheck(n, countForm, LispNames.LAST), skip, stepBoth, cur));
+				listToCons(List.of(lead, cur)), listToCons(List.of(n, checkedCountOf(countForm, LispNames.LAST)))));
+		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), bindings, skip, stepBoth, cur));
 	}
 
-	// (if (< n 0) (%operand-type-error n 'operator '(integer 0)) nil), or nil where the
-	// count is written as an integer that is not negative
-	private static LispVal negativeCountCheck(LispSymbol count, LispVal countForm, String operator) {
-		if (countForm instanceof LispInteger literal && literal.value() >= 0) {
-			return LispNil.INSTANCE;
+	/**
+	 * {@code (%check-count form 'operator)}: the form's value when it is an integer that
+	 * is not negative, else the operator's {@code UNSIGNED-BYTE} type-error -- the form
+	 * itself where it is written as such an integer. A compile path calls the shared
+	 * {@link #checkCountRuntimeWrapper()} when the program carries it and spells
+	 * {@link #checkCountInline} otherwise.
+	 * @param form the count's form
+	 * @param operator the operator the report names
+	 * @return the checked form
+	 */
+	public static LispVal checkedCountOf(LispVal form, String operator) {
+		if (form instanceof LispInteger literal && literal.value() >= 0) {
+			return form;
 		}
-		return makeIf(fmtCall(LispNames.LT, count, new LispInteger(0)),
-				listToCons(List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL), count, quoteOf(operator),
-						callOf(LispNames.QUOTE, listToCons(List.of(new LispSymbol("INTEGER"), new LispInteger(0)))))),
-				LispNil.INSTANCE);
+		return listToCons(List.of(new LispSymbol(LispNames.CHECK_COUNT_INTERNAL), form, quoteOf(operator)));
+	}
+
+	/**
+	 * The inline spelling of a {@code (%check-count n 'operator)} form
+	 * ({@link #checkedCountOf}). It stands in the wrappers of a program that reaches none
+	 * of them and is dropped with them, so its type is {@code (INTEGER 0)}, names every
+	 * program holds: {@code UNSIGNED-BYTE} would take a place in the string table of a
+	 * module that checks no count, and move the addresses behind it.
+	 * @param cons the form
+	 * @return the expansion
+	 */
+	public static LispVal checkCountInline(LispCons cons) {
+		List<LispVal> parts = cons.toList();
+		LispSymbol n = new LispSymbol("__ckc");
+		return makeLet(n.name(), parts.get(1), countOrTypeError(n, parts.get(2),
+				callOf(LispNames.QUOTE, listToCons(List.of(new LispSymbol("INTEGER"), new LispInteger(0))))));
+	}
+
+	/**
+	 * Builds the shared {@code %check-count-runtime} defun every compiled
+	 * {@code %check-count} site calls when the program carries it, its operator token
+	 * {@link #checkSequenceRuntimeWrapper()}'s.
+	 * @return the helper's definition, wrapper-shaped
+	 */
+	public static LispVal checkCountRuntimeWrapper() {
+		LispSymbol n = new LispSymbol("%ccr_n");
+		LispSymbol op = new LispSymbol("%ccr_op");
+		LispVal check = countOrTypeError(n, op, quoteOf(LispNames.UNSIGNED_BYTE));
+		return listToCons(List.of(new LispSymbol(LispNames.SETQ), new LispSymbol(LispNames.CHECK_COUNT_RUNTIME),
+				listToCons(List.of(new LispSymbol(LispNames.LAMBDA), listToCons(List.of(n, op)), check))));
+	}
+
+	// (if (if (integerp n) (< n 0) t) (%operand-type-error n operator type) n)
+	private static LispVal countOrTypeError(LispSymbol n, LispVal operator, LispVal type) {
+		return makeIf(
+				makeIf(callOf(LispNames.INTEGERP, n), fmtCall(LispNames.LT, n, new LispInteger(0)), LispTrue.INSTANCE),
+				listToCons(List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL), n, operator, type)), n);
+	}
+
+	/** The operators whose lowering can hold a {@code %check-count} site. */
+	public static final java.util.Set<String> COUNT_CHECKED = java.util.Set.of(LispNames.LAST, LispNames.BUTLAST,
+			LispNames.ISQRT);
+
+	/**
+	 * Whether a program can hold a {@code %check-count} site, i.e. whether
+	 * {@link #checkCountRuntimeWrapper()} gives one a callee: over-predicting costs one
+	 * defun the shaker drops.
+	 * @param forms the program's top-level forms
+	 * @param wrapperReached whether the program can reach the function value of a
+	 * built-in
+	 * @return true when a site can occur
+	 */
+	public static boolean programUsesCountCheck(List<LispVal> forms,
+			java.util.function.Predicate<String> wrapperReached) {
+		if (COUNT_CHECKED.stream().anyMatch(wrapperReached)) {
+			return true;
+		}
+		java.util.Set<String> names = new java.util.HashSet<>(COUNT_CHECKED);
+		names.add(LispNames.CHECK_COUNT_INTERNAL);
+		for (LispVal form : forms) {
+			if (namesAnySymbol(form, names)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private static final String DOLIST_CURSOR_VAR = "__dolist";
@@ -13678,15 +13791,17 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * The compound type a {@code %operand-type-error} form names by one symbol. A library
-	 * definition spells such a name where the type spelled out would read as uses of the
-	 * functions its members name: {@code pathname} quoted in {@code namestring} would
-	 * splice {@code pathname}, and with it the instance representation.
+	 * The type a {@code %operand-type-error} form names by one symbol that is no kind's:
+	 * {@code UNSIGNED-BYTE} itself, or a compound type. A library definition spells such
+	 * a name where the type spelled out would read as uses of the functions its members
+	 * name: {@code pathname} quoted in {@code namestring} would splice {@code pathname},
+	 * and with it the instance representation.
 	 * @param name the type symbol's name
 	 * @return the type, or null when the name is a kind's
 	 */
-	public static @Nullable LispCons namedOperandType(String name) {
+	public static @Nullable LispVal namedOperandType(String name) {
 		return switch (name) {
+			case LispNames.UNSIGNED_BYTE -> new LispSymbol(LispNames.UNSIGNED_BYTE);
 			case LispNames.PATHNAME_DESIGNATOR_TYPE -> pathnameDesignatorType();
 			case LispNames.FILE_LENGTH_STREAM_TYPE -> fileLengthStreamType();
 			default -> null;
@@ -21541,19 +21656,21 @@ public final class LispMacroExpander {
 	// unless that answers true, which makes the merge stable and the whole sort's
 	// permutation a function of the answers alone -- LispEvaluator.sortValues runs the
 	// same algorithm over the same split, so the four backends answer one permutation.
-	// Nothing here allocates: a sorted list is the argument's cells, relinked.
+	// Nothing here allocates: a sorted list is the argument's cells, relinked. The walk
+	// to the middle ends at nil alone, so a dotted tail is the LIST type-error of its
+	// cdr, before a cell is relinked.
 	private static final String SORT_RUNTIME_SOURCE = """
 			(setq %sort-runtime
 			  (lambda (%srt-lst %srt-pred)
-			    (if (atom %srt-lst)
+			    (if (null %srt-lst)
 			        %srt-lst
-			        (if (atom (cdr %srt-lst))
+			        (if (null (cdr %srt-lst))
 			            %srt-lst
 			            (let ((%srt-slow %srt-lst) (%srt-fast (cdr %srt-lst))
 			                  (%srt-a nil) (%srt-b nil) (%srt-head nil) (%srt-tail nil))
-			              (do () ((atom %srt-fast) nil)
+			              (do () ((null %srt-fast) nil)
 			                (setq %srt-fast (cdr %srt-fast))
-			                (if (consp %srt-fast)
+			                (if %srt-fast
 			                    (progn (setq %srt-slow (cdr %srt-slow))
 			                           (setq %srt-fast (cdr %srt-fast)))))
 			              (setq %srt-b (cdr %srt-slow))
@@ -21564,7 +21681,7 @@ public final class LispMacroExpander {
 			                  (progn (setq %srt-head %srt-b) (setq %srt-b (cdr %srt-b)))
 			                  (progn (setq %srt-head %srt-a) (setq %srt-a (cdr %srt-a))))
 			              (setq %srt-tail %srt-head)
-			              (do () ((or (atom %srt-a) (atom %srt-b)) nil)
+			              (do () ((or (null %srt-a) (null %srt-b)) nil)
 			                (if (funcall %srt-pred (car %srt-b) (car %srt-a))
 			                    (progn (rplacd %srt-tail %srt-b)
 			                           (setq %srt-tail %srt-b)
@@ -21572,7 +21689,7 @@ public final class LispMacroExpander {
 			                    (progn (rplacd %srt-tail %srt-a)
 			                           (setq %srt-tail %srt-a)
 			                           (setq %srt-a (cdr %srt-a)))))
-			              (rplacd %srt-tail (if (atom %srt-a) %srt-b %srt-a))
+			              (rplacd %srt-tail (or %srt-a %srt-b))
 			              %srt-head)))))
 			""";
 
@@ -22654,12 +22771,12 @@ public final class LispMacroExpander {
 	 * @param operator the literal operator's symbol name, or null (unnamed, or a computed
 	 * one)
 	 * @param operatorForm the form computing the operator token, or null for a literal
-	 * @param kind the kind's type name, or null for a compound type
-	 * @param compoundType the compound type, or null for a kind
+	 * @param kind the kind's type name, or null for any other type
+	 * @param compoundType the type that is no kind, or null for a kind
 	 * @param typeForm the form computing a compound type, or null for a quoted type
 	 */
 	public record OperandTypeErrorForm(@Nullable String operator, @Nullable LispVal operatorForm, @Nullable String kind,
-			@Nullable LispCons compoundType, @Nullable LispVal typeForm) {
+			@Nullable LispVal compoundType, @Nullable LispVal typeForm) {
 
 		/**
 		 * Reads the form.
@@ -22672,7 +22789,7 @@ public final class LispMacroExpander {
 				LispVal quoted = type.car() instanceof LispSymbol q && LispNames.isQuote(q.name())
 						&& type.cdr() instanceof LispCons typeBody ? typeBody.car() : null;
 				String kind = quoted instanceof LispSymbol symbol ? symbol.name() : null;
-				LispCons compound = quoted instanceof LispCons list ? list
+				LispVal compound = quoted instanceof LispCons list ? list
 						: kind == null ? null : namedOperandType(kind);
 				if (compound != null) {
 					kind = null;
@@ -49815,12 +49932,10 @@ public final class LispMacroExpander {
 	/**
 	 * Expands {@code (define-modify-macro name (params...) function [doc])} into a
 	 * {@code defmacro} that rewrites {@code (name place args...)} to
-	 * {@code (setf place (function place args...))}. A trailing
-	 * {@code &rest}/{@code &body} parameter is spliced into the function call via
-	 * {@code list*}; {@code &optional} markers are dropped and the optional variables
-	 * passed positionally. Lite: the place subforms may be evaluated more than once (no
-	 * {@code get-setf-expansion} single evaluation) and the optional documentation string
-	 * is ignored.
+	 * {@code (%modify place 'function args...)} ({@link #expandModify}). A trailing
+	 * {@code &rest}/{@code &body} parameter is spliced in via {@code list*};
+	 * {@code &optional} markers are dropped and the optional variables passed
+	 * positionally. The optional documentation string is ignored.
 	 * @param cons the define-modify-macro expression
 	 * @return an equivalent {@code (defmacro ...)} form
 	 */
@@ -49857,20 +49972,17 @@ public final class LispMacroExpander {
 			ll = llc.cdr();
 		}
 		LispSymbol place = new LispSymbol("__modify_place");
-		// Build the function call constructor: (list* 'function place pos... restVar) or
-		// (list 'function place pos...).
+		// (list* '%modify place ''function pos... restVar), or list with no restVar
 		List<LispVal> builderArgs = new ArrayList<>();
 		builderArgs.add(new LispSymbol(restVar != null ? LispNames.LIST_STAR : LispNames.LIST));
-		builderArgs.add(listToCons(List.of(new LispSymbol(LispNames.QUOTE), function)));
+		builderArgs.add(quoteOf(LispNames.MODIFY_INTERNAL));
 		builderArgs.add(place);
+		builderArgs.add(callOf(LispNames.QUOTE, callOf(LispNames.QUOTE, function)));
 		builderArgs.addAll(positional);
 		if (restVar != null) {
 			builderArgs.add(restVar);
 		}
-		LispVal builder = listToCons(builderArgs);
-		// (list 'setf place builder)
-		LispVal body = listToCons(List.of(new LispSymbol(LispNames.LIST),
-				listToCons(List.of(new LispSymbol(LispNames.QUOTE), new LispSymbol(LispNames.SETF))), place, builder));
+		LispVal body = listToCons(builderArgs);
 		// (defmacro name (place . lambdaList) body)
 		LispVal macroLambdaList = new LispCons(place, lambdaList);
 		return listToCons(List.of(new LispSymbol(LispNames.DEFMACRO), name, macroLambdaList, body));

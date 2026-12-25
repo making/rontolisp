@@ -2280,6 +2280,22 @@ public final class LispNames {
 	public static final String CHECK_DIMENSION_INTERNAL = "%CHECK-DIMENSION";
 
 	/**
+	 * The {@code %check-count} internal: {@code (%check-count n 'op)} answers {@code n}
+	 * when it is an integer that is not negative and otherwise signals {@code op}'s
+	 * {@code UNSIGNED-BYTE} type-error: the count of {@code last}, {@code butlast} and
+	 * {@code nbutlast}, and the argument of {@code isqrt}. A compile path calls
+	 * {@link #CHECK_COUNT_RUNTIME} for it when the program carries that defun.
+	 */
+	public static final String CHECK_COUNT_INTERNAL = "%CHECK-COUNT";
+
+	/**
+	 * The shared defun a compiled {@code %check-count} site calls:
+	 * {@code (%check-count-runtime n token)}, the token as
+	 * {@link #CHECK_SEQUENCE_RUNTIME}'s.
+	 */
+	public static final String CHECK_COUNT_RUNTIME = "%CHECK-COUNT-RUNTIME";
+
+	/**
 	 * The {@code %check-character} internal: {@code (%check-character x 'op)} answers
 	 * {@code x} when it is a character and otherwise signals {@code op}'s
 	 * {@code CHARACTER} type-error -- unnamed when {@code op} is nil. Compile path only,
@@ -3168,6 +3184,14 @@ public final class LispNames {
 	 * {@code get-setf-expansion} single-evaluation protocol).
 	 */
 	public static final String DEFINE_MODIFY_MACRO = "DEFINE-MODIFY-MACRO";
+
+	/**
+	 * What a call of a {@code define-modify-macro} macro expands to:
+	 * {@code (%modify place 'function argument...)}, {@code incf} with the function
+	 * named. The compile path's macro expansion lowers it to a {@code setf} where it
+	 * stands, so no backend meets it.
+	 */
+	public static final String MODIFY_INTERNAL = "%MODIFY";
 
 	/**
 	 * The {@code define-method-combination} macro: an evaluator keeps a function

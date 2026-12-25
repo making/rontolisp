@@ -2558,6 +2558,11 @@ public final class JvmLispCompiler implements LispCompiler {
 						|| LispMacroExpander.programUsesSequenceCheck(seqOpHelpers))) {
 			inject(LispMacroExpander.checkSequenceRuntimeWrapper(), defuns, injectedForms, specialVars);
 		}
+		// The check of a count that every %check-count site calls.
+		if (!userDefinedNames.contains(LispNames.CHECK_COUNT_RUNTIME) && LispMacroExpander
+			.programUsesCountCheck(program, name -> anyWrapperReached || designated.contains(name))) {
+			inject(LispMacroExpander.checkCountRuntimeWrapper(), defuns, injectedForms, specialVars);
+		}
 		// The shared check every %check-stream site calls, one streamp for the class. A
 		// program with no stream value keeps raw handles for the string streams its
 		// reports open, which the table entry tells from any other integer.

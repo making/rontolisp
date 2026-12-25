@@ -136,7 +136,7 @@ final class WasmCharCompiler {
 		int slot = ctx.allocTemp();
 		ctx.writer.write(Instruction.SET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(slot);
-		LispCons compoundType = form.compoundType();
+		LispVal compoundType = form.compoundType();
 		LispVal typeForm = form.typeForm();
 		if (compoundType != null || typeForm != null) {
 			// A compound type is the report's own, printed and carried as it is: the
@@ -250,12 +250,25 @@ final class WasmCharCompiler {
 	 * inline check when the module carries no such defun.
 	 */
 	static void compileCheckSequence(LispCons cons, WasmLispCompiler.Ctx ctx) {
-		if (!ctx.functions.containsKey(LispNames.CHECK_SEQUENCE_RUNTIME)) {
-			WasmExprCompiler.compileExpr(LispMacroExpander.checkSequenceInline(cons), ctx);
+		compileSharedCheck(cons, LispNames.CHECK_SEQUENCE_RUNTIME, LispMacroExpander::checkSequenceInline, ctx);
+	}
+
+	/**
+	 * Compiles {@code (%check-count n 'op)}: a call to the module's shared
+	 * {@code %check-count-runtime}, as {@link #compileCheckSequence} does.
+	 */
+	static void compileCheckCount(LispCons cons, WasmLispCompiler.Ctx ctx) {
+		compileSharedCheck(cons, LispNames.CHECK_COUNT_RUNTIME, LispMacroExpander::checkCountInline, ctx);
+	}
+
+	private static void compileSharedCheck(LispCons cons, String runtime,
+			java.util.function.Function<LispCons, LispVal> inline, WasmLispCompiler.Ctx ctx) {
+		if (!ctx.functions.containsKey(runtime)) {
+			WasmExprCompiler.compileExpr(inline.apply(cons), ctx);
 			return;
 		}
 		int id = WasmOperandTypes.operatorId(ctx, LispMacroExpander.checkSequenceOperator(cons));
-		LispVal call = new LispCons(new LispSymbol(LispNames.CHECK_SEQUENCE_RUNTIME),
+		LispVal call = new LispCons(new LispSymbol(runtime),
 				new LispCons(cons.toList().get(1), new LispCons(new LispInteger(id), LispNil.INSTANCE)));
 		WasmExprCompiler.compileExpr(call, ctx);
 	}

@@ -3134,6 +3134,7 @@ final class WasmExprCompiler {
 			case LispNames.CHECK_DIMENSION_INTERNAL -> WasmArrayCompiler.compileCheckDimension(cons, ctx);
 			case LispNames.OPERAND_TYPE_ERROR_INTERNAL -> WasmCharCompiler.compileOperandTypeError(cons, ctx);
 			case LispNames.CHECK_SEQUENCE_INTERNAL -> WasmCharCompiler.compileCheckSequence(cons, ctx);
+			case LispNames.CHECK_COUNT_INTERNAL -> WasmCharCompiler.compileCheckCount(cons, ctx);
 			case LispNames.CHECK_STREAM_INTERNAL -> WasmCharCompiler.compileCheckStream(cons, ctx);
 			case LispNames.CHECK_FILE_STREAM_INTERNAL -> {
 				if (WasmEmitHelper.checksConsFields(ctx)) {

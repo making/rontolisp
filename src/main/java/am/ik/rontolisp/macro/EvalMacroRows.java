@@ -74,15 +74,16 @@ public final class EvalMacroRows {
 
 	/** The operators that store in a place, which a call of a macro can be. */
 	private static final Set<String> STORING_OPERATORS = Set.of(LispNames.SETF, LispNames.PSETF, LispNames.PUSH,
-			LispNames.PUSHNEW, LispNames.POP, LispNames.INCF, LispNames.DECF, LispNames.REMF, LispNames.ROTATEF,
-			LispNames.SHIFTF);
+			LispNames.PUSHNEW, LispNames.POP, LispNames.INCF, LispNames.DECF, LispNames.MODIFY_INTERNAL, LispNames.REMF,
+			LispNames.ROTATEF, LispNames.SHIFTF);
 
 	/**
 	 * The rows that evaluate a place's argument forms once to read the place and store
 	 * it: where a macro call can be one, they are handed its expansion.
 	 */
 	private static final Set<String> UPDATING_OPERATORS = Set.of(LispNames.PUSH, LispNames.PUSHNEW, LispNames.POP,
-			LispNames.INCF, LispNames.DECF, LispNames.REMF, LispNames.ROTATEF, LispNames.SHIFTF);
+			LispNames.INCF, LispNames.DECF, LispNames.MODIFY_INTERNAL, LispNames.REMF, LispNames.ROTATEF,
+			LispNames.SHIFTF);
 
 	/**
 	 * The places that hold what a name names: a form spelling one reads it more often
