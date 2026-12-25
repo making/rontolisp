@@ -311,7 +311,7 @@ byte-identical** (`NoGcTopLevel`; measured: the 9 compiling `--no-gc` examples, 
   unless it is a literal, nil or another global: a call gives its memory back when it ends (the
   wrapper's reset, the host's `__ronto_alloc_reset`), so the global would hold freed memory. What
   the start function allocates is never given back.
-- `define-condition`, `declaim`, `proclaim` and a constant form do nothing here.
+- `define-condition`, `declaim`, `proclaim` of a literal and a constant form do nothing here.
 
 ## A structure nothing reads; an error is a trap
 **Invariant: no condition and no heap object exists here, so a structure is made only where the

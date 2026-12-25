@@ -7651,6 +7651,10 @@ public final class NoGcWasmCompiler implements LispCompiler {
 			throw new UnsupportedOperationException("--no-gc: make-array needs a dimension in '" + fn.fnName + "'");
 		}
 		LispVal elementType = findKeywordValue(args, LispNames.ELEMENT_TYPE_KEYWORD);
+		if (elementType != null && LispMacroExpander.isRuntimeElementType(elementType)) {
+			// Named when the program runs, where this backend has nothing to choose with.
+			elementType = null;
+		}
 		refuseUnsupportedWidth(elementType);
 		boolean single = switch (LispFloatArray.prototypeFor(elementType)) {
 			case null -> throw new UnsupportedOperationException(

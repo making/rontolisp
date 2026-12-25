@@ -2031,8 +2031,8 @@ that number only; SBCL 2.2.9 spells the type `(MOD 4611686018427387901)`, the sa
 **Invariant: a keyword the operator does not accept, an odd keyword tail and a non-keyword in
 keyword position signal a CATCHABLE `program-error` carrying one text -- `REMOVE expects keyword
 arguments :TEST/:TEST-NOT/:KEY/:START/:END/:COUNT/:FROM-END, got: :BOGUS` -- on all four backends,
-from a call form and from a first-class call alike, and `:allow-other-keys` suppresses the check per
-CLHS 3.4.1.4.1.1.**
+from a call form and from a first-class call alike, behind the call's evaluated arguments, and
+`:allow-other-keys` suppresses the check per CLHS 3.4.1.4.1.1.**
 
 - **One table and one validator, `macro/BuiltinKeywords`**: a row of keywords per operator (`of`), and
   `problem(name, parts, start)` over argument FORMS (`LispMacroExpander.keywordTailError`) and over
@@ -2337,8 +2337,9 @@ VALUE compiled. Pinned by ci-spec `wrong-arity-funcall-signals-program-error` an
     `withoutArgument` for scans). Its consumers are every place that judges one of these calls by its
     count: call dispatch, `GrayStreamsLibrary`, `UnreadCharLibrary`, `WasmSocketsRewrite`, the
     `mayCreateInstances` scan, the runtime-`subtypep` scan and the `subtypep` multiple-value producer. A
-    new ignored argument is one `POSITIONS` row. Pinned by the `IgnoredArgumentFixture` trio (also the
-    evaluation order).
+    new ignored argument is one `POSITIONS` row; one ignored by keyword:
+    [argument-evaluation-order.md](argument-evaluation-order.md). Pinned by the `IgnoredArgumentFixture`
+    trio (also the evaluation order).
   - A shape wider than the operator's lambda list is narrowed at its wrapper: `#'find-symbol` is `(n
     &optional (p nil pp))`, `#'list*` is `(a &rest r)` (CL's `object+`).
   - `read-char-no-hang` is in `END_OF_FILE_SITES` and the `#'` list of `constructsInstance`. A computed
