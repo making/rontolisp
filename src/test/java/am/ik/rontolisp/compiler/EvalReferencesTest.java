@@ -8,6 +8,7 @@ import java.util.TreeSet;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispSymbol;
+import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.macro.UserMacroRows;
@@ -20,7 +21,8 @@ class EvalReferencesTest {
 
 	private static Set<String> definitions(String source) {
 		Set<String> names = new TreeSet<>();
-		for (LispVal form : EvalReferences.process(LispReader.readAllFromString(source))) {
+		List<LispVal> program = LispReader.readAllFromString(source).stream().map(LispTrees::shieldCircles).toList();
+		for (LispVal form : EvalReferences.process(program)) {
 			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head
 					&& LispNames.DEFUN.equals(head.name()) && cons.cdr() instanceof LispCons rest
 					&& rest.car() instanceof LispSymbol name) {
@@ -90,11 +92,16 @@ class EvalReferencesTest {
 		// make-array takes what follows its dimensions on the same terms.
 		assertThat(references("(eval '(make-array 2 :element-type 'bit))")).containsExactly("MAKE-ARRAY");
 		assertThat(references("(eval '(make-array 2))")).isEmpty();
+		// The end of a pair and the tail of a list are as good an operator and a form.
+		assertThat(references("(eval (cons (cdr '(x . typep)) (cdr '(x make-array 2 :element-type 'bit))))"))
+			.containsExactly("MAKE-ARRAY", "TYPEP");
 		// The runtimes only a reference injects, where an eval can run the form: the
 		// situations of an eval-when call nothing, and a coerce names nothing.
 		assertThat(references("(eval '(list (find-class 'integer) (compile nil f)))")).containsExactly("COMPILE",
 				"FIND-CLASS");
 		assertThat(references("(eval '(eval-when (compile load eval) 1))")).isEmpty();
+		assertThat(references("(mapcar #'eval '((eval-when (compile load eval) 1) #'(setf aref) (f (setf aref))))"))
+			.isEmpty();
 		assertThat(references("(coerce x 'list) (print '(find-class compile))")).isEmpty();
 		assertThat(references("(%begin-system) (print '(find-class x)) (%end-system) (eval '(car x))")).isEmpty();
 	}
@@ -134,7 +141,10 @@ class EvalReferencesTest {
 				"(eval (read-from-string \"(do-symbols (s p) (eval (list s)))\"))",
 				"(eval (read-from-string \"(loop for s being the symbols of p collect s)\"))",
 				"(eval (read-from-string \"(format nil \\\"~/f/\\\" 1)\"))",
-				"(set-macro-character #\\[ #'f) (eval (read-from-string \"(list)\"))")) {
+				"(set-macro-character #\\[ #'f) (eval (read-from-string \"(list)\"))",
+				// uiop, spliced behind the pass, evaluates what it reads.
+				"(uiop:eval-input s)", "(uiop:load* \"f.lisp\")", "(mapcar #'uiop:load-from-string l)",
+				"(uiop:eval-thunk \"(|LIST|)\")", "(eval (list (uiop:find-symbol* s :cl)))")) {
 			assertThat(definitions(anything)).as(anything).contains("%EVAL-ROW-HANDLER-CASE");
 		}
 		// What follows the text is still code.
@@ -145,6 +155,18 @@ class EvalReferencesTest {
 			.isEmpty();
 		// Text the program never evaluates spells nothing.
 		assertThat(definitions("(print (read-from-string \"(dolist (x l) x)\"))")).isEmpty();
+		for (String text : List.of("(uiop:eval-input \"(dolist (x l) x)\")",
+				"(uiop:load-from-string \"(dolist (x l) x)\")", "(uiop:standard-eval-thunk \"(dolist (x l) x)\")",
+				"(uiop:eval-thunk '(dolist (x l) x))", "(uiop:ensure-function '(lambda (l) (dolist (x l) x)))",
+				"(uiop:call-function \"(lambda (l) (dolist (x l) x))\" l)",
+				"(eval (list (uiop:find-symbol* :dolist :cl) '(x l)))")) {
+			assertThat(definitions(text)).as(text)
+				.contains("%EVAL-ROW-DOLIST")
+				.doesNotContain("%EVAL-ROW-HANDLER-CASE");
+		}
+		// A thunk is called and a designator is mostly a name: neither evaluates text.
+		assertThat(definitions("(uiop:eval-thunk (lambda () (f '(push 1 l)))) (read)")).isEmpty();
+		assertThat(definitions("(uiop:call-function f) (uiop:call-function \"f\") (read)")).isEmpty();
 	}
 
 	@Test
@@ -153,8 +175,25 @@ class EvalReferencesTest {
 				"%EVAL-ROW-PROG1");
 		assertThat(definitions("(eval (list 'incf 'x))")).contains("%EVAL-ROW-INCF");
 		assertThat(definitions("(eval '(push (pop a) (car b)))")).contains("%EVAL-ROW-PUSH", "%EVAL-ROW-POP");
-		// eval named as a value evaluates as a call of it does.
+		// A program can take any piece of its data and evaluate it: an element, the end
+		// of
+		// a pair, the tail of a list, what a vector or a structure holds.
+		for (String data : List.of("'(a push)", "'((:add . push) (:del . pop))", "'(:add push 1 x)",
+				"'((a (b #(push))))", "'#1=(a push . #1#)", "#(a push)", "#((push 1 x))",
+				"#S(holder :form (push 1 x))")) {
+			assertThat(definitions("(eval (f " + data + "))")).as(data).contains("%EVAL-ROW-PUSH");
+		}
+		// Nothing takes apart a form handed to eval as it stands, but a macro it calls,
+		// and a spliced system's data spells what heads a list.
+		assertThat(definitions("(eval '(let ((x 1)) (list x push)))")).isEmpty();
+		assertThat(definitions("(eval '(macrolet ((m (f x y) (list f x y))) (m push 1 x)))"))
+			.contains("%EVAL-ROW-PUSH");
+		assertThat(definitions("(%begin-system) (f '(a push)) (%end-system) (eval '(car x))")).isEmpty();
+		// eval named as a value evaluates as a call of it does, in a table of the
+		// program's where it can call what the table holds.
 		assertThat(definitions("(funcall (symbol-function 'eval) '(push 1 x))")).contains("%EVAL-ROW-PUSH");
+		assertThat(definitions("(funcall (cdr (assoc k '((run . eval)))) '(push 1 x))")).contains("%EVAL-ROW-PUSH");
+		assertThat(definitions("(print '((run . eval))) (print '(push 1 x))")).isEmpty();
 		assertThat(definitions("(eval '(check-type x symbol))")).contains("%EVAL-ROW-CHECK-TYPE")
 			.doesNotContain("%EVAL-CORRECTABLE-CHECK-TYPE");
 		assertThat(definitions("(handler-bind () (eval '(check-type x symbol)))"))
@@ -176,11 +215,17 @@ class EvalReferencesTest {
 		assertThat(SymbolCensus.of(EvalReferences.process(LispReader.readAllFromString(loop))).holds(LispNames.READ))
 			.isFalse();
 		for (String walk : List.of("(eval '(loop for s being each present-symbol collect s))",
-				"(eval '(loop :for s :being :each :present-symbol :collect s))")) {
+				"(eval '(loop :for s :being :each :present-symbol :collect s))",
+				"(eval (cons 'loop '(for s being each present-symbol collect s)))",
+				"(eval (list 'loop 'for 's 'being 'each 'present-symbol 'collect 's))")) {
 			assertThat(definitions(walk)).as(walk)
 				.contains("%EVAL-PRESENT-SYMBOLS-OF")
 				.doesNotContain("%EVAL-SYMBOLS-OF", "%EVAL-ROW-WITH-PACKAGE-ITERATOR");
 		}
+		// The word is one behind a loop's being: symbol is a type too.
+		assertThat(definitions("(typep s 'symbol) (typep s '(or symbol string)) " + loop
+				+ " (eval '(loop for k being the hash-keys of h collect k))"))
+			.doesNotContain("%EVAL-SYMBOLS-OF");
 	}
 
 	@Test
@@ -200,6 +245,7 @@ class EvalReferencesTest {
 		assertThat(evaluated("(defun f () (m 1))").canName("M", false)).isFalse();
 		assertThat(evaluated("(defun f () '(m 1))").canName("M", false)).isFalse();
 		assertThat(evaluated("(eval '(progn (m 1)))").canName("P::M", false)).isTrue();
+		assertThat(evaluated("(eval (cdr '(x m 1)))").canName("M", false)).isTrue();
 		assertThat(evaluated("(eval '(n 1))").canName("M", false)).isFalse();
 		// The template of a macro says eval as data.
 		assertThat(evaluated("(defmacro run (x) (list 'eval (list 'list ''m x)))").canName("M", false)).isTrue();
@@ -263,7 +309,23 @@ class EvalReferencesTest {
 		assertThat(definitions("(eval '(let ((x 1)) x))")).isEmpty();
 		assertThat(definitions("(eval '(let ((*x* 1)) *x*))")).contains(LispNames.EVAL_SPECIAL_LET);
 		assertThat(definitions("(defvar y 1) (eval '(let ((y 2)) y))")).contains(LispNames.EVAL_SPECIAL_LET);
+		assertThat(definitions("(eval (cdr '(:bind let ((*x* 1)) *x*)))")).contains(LispNames.EVAL_SPECIAL_LET);
 		assertThat(definitions("(eval '(defvar *x* 1))")).contains(LispNames.EVAL_SPECIAL_LET);
+		// A let built of its pieces binds the names at their places, or any where one is
+		// computed.
+		for (String built : List.of("(eval `(let ((*x* ,v)) (f)))", "(eval `(let* ((y 1) *x*) ,@body))",
+				"(eval `(multiple-value-bind (y *x*) ,form (f)))", "(eval `(dolist (*x* ',l) (f)))",
+				"(eval `(let ((,(car '(y *x*)) 1)) (f)))", "(eval `(let ,(list '(*x* 1)) (f)))",
+				"(eval (append '(let) (list (list (list '*x* v)))))", "(eval (list* 'dolist '(*x* l) '((f))))",
+				"(eval '(macrolet ((w (v) `(let ((*x* ,v)) (f)))) (w 1)))")) {
+			assertThat(definitions(built)).as(built).contains(LispNames.EVAL_SPECIAL_LET);
+		}
+		for (String built : List.of("(eval `(let ((x ,v) (y (car *x*))) (setq *x* x)))",
+				"(eval `(multiple-value-bind (x y) ,form (list x y *x*)))", "(eval `(dolist (y *x* ,r) (f *x*)))",
+				"(eval `(let () (f ,v *x*)))")) {
+			assertThat(definitions(built)).as(built).doesNotContain(LispNames.EVAL_SPECIAL_LET);
+		}
+		assertThat(definitions("(%begin-system) (f `(let ((*x* ,v)) (f))) (%end-system) (eval '(car x))")).isEmpty();
 	}
 
 	@Test
@@ -273,6 +335,11 @@ class EvalReferencesTest {
 		assertThat(definitions("(eval (read-preserving-whitespace s))")).contains("%EVAL-ROW-HANDLER-CASE");
 		assertThat(definitions("(eval (read-delimited-list c s))")).contains("%EVAL-ROW-HANDLER-CASE");
 		assertThat(definitions("(coerce (read) 'list)")).isEmpty();
+		// A coerce runs the forms of the program's data where it can make a function.
+		assertThat(definitions("(coerce x 'list) (coerce x '(vector t)) (print '(push 1 l))")).isEmpty();
+		for (String type : List.of("'function", "type", "'(function (t) t)", "'handler")) {
+			assertThat(definitions("(coerce x " + type + ") (print '(push 1 l))")).as(type).contains("%EVAL-ROW-PUSH");
+		}
 	}
 
 }

@@ -18102,6 +18102,8 @@ class LispEvaluatorTest {
 			.isEqualTo(am.ik.rontolisp.SpecialReadByNameFixture.EXPECTED);
 		assertThat(printedLines(am.ik.rontolisp.SpecialReadByNameFixture.SET_SOURCE))
 			.isEqualTo(am.ik.rontolisp.SpecialReadByNameFixture.SET_EXPECTED);
+		assertThat(printedLines(am.ik.rontolisp.SpecialReadByNameFixture.BUILT_SOURCE))
+			.isEqualTo(am.ik.rontolisp.SpecialReadByNameFixture.BUILT_EXPECTED);
 	}
 
 	@Test

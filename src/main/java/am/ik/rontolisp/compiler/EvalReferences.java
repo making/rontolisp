@@ -7,17 +7,23 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Stream;
 
 import am.ik.rontolisp.ClosRegistry;
 import am.ik.rontolisp.LispArray;
+import am.ik.rontolisp.LispCircularLiteral;
 import am.ik.rontolisp.LispCons;
+import am.ik.rontolisp.LispInstance;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispString;
+import am.ik.rontolisp.LispStructLiteral;
 import am.ik.rontolisp.LispSymbol;
+import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.PackageResolver;
+import am.ik.rontolisp.UiopExports;
 import am.ik.rontolisp.macro.EvalMacroRows;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.macro.SymbolCensus;
@@ -43,9 +49,11 @@ import org.jspecify.annotations.Nullable;
  * Two cases, both syntactic like {@link RuntimeNameProducers}:
  * <ul>
  * <li>A program whose forms are its own data references the gated operators that data
- * spells: the head of a quoted list at any depth, or a quoted symbol, which is how
- * {@code (list 'typep x ''integer)} spells one. {@code make-hash-table} counts as one:
- * its wrapper reads a {@code :test} only beside the helper its reference selects.</li>
+ * spells: a quoted symbol, which is how {@code (list 'typep x ''integer)} spells one, and
+ * every symbol a quoted list or vector holds, for {@code (cdr (assoc k '((is . typep))))}
+ * is as good an operator and {@code (cdr '(is typep x 'integer))} as good a form
+ * ({@link Scan#datum}). {@code make-hash-table} counts as one: its wrapper reads a
+ * {@code :test} only beside the helper its reference selects.</li>
  * <li>A program that can evaluate a form it reads or builds at run time can reach any
  * name, so it references all of them, but for {@link #NOT_REFERENCED_FOR_READ_FORMS}. A
  * spliced ASDF system does not count here: a library's own {@code eval} of what it reads
@@ -53,7 +61,8 @@ import org.jspecify.annotations.Nullable;
  * using the library, and most such definitions are pruned later. Text the program holds
  * is no such form: a {@code read-from-string} of a string literal reads the names the
  * literal spells, and {@code intern}, {@code find-symbol} and {@code make-symbol} of one
- * build that name, so those names count as the program's data ({@link Scan#held}).</li>
+ * build that name, so those names count as the program's data ({@link Scan#held}). What
+ * {@code uiop} evaluates counts as what {@code eval} does.</li>
  * <li>A program that can turn a string into a name at run time
  * ({@link RuntimeNameProducers}) references the gated built-ins its strings spell: a
  * string that is the name as {@code intern} takes it, case and all, and each token, case
@@ -125,7 +134,29 @@ public final class EvalReferences {
 	 */
 	private static final Set<String> COMPILING_OPERATORS = Set.of(LispNames.COMPILE, LispNames.COERCE);
 
+	/** {@code uiop}'s {@code load}: a string it is handed names a file. */
+	private static final String UIOP_LOAD = "LOAD*";
+
+	/**
+	 * The functions of {@code uiop}, whose definitions are spliced behind this pass, that
+	 * evaluate a form or the forms of a text they are handed.
+	 */
+	private static final Set<String> UIOP_EVALUATORS = Set.of(LispNames.EVAL_INPUT, "EVAL-THUNK", "STANDARD-EVAL-THUNK",
+			"LOAD-FROM-STRING", UIOP_LOAD);
+
+	/**
+	 * Those that evaluate a designator which is a lambda expression, or the text of one.
+	 */
+	private static final Set<String> UIOP_CALLERS = Set.of("ENSURE-FUNCTION", "CALL-FUNCTION", "CALL-FUNCTIONS");
+
+	/** The heads of the type specifiers a function can be of. */
+	private static final Set<String> FUNCTION_TYPES = Set.of(LispNames.FUNCTION, "COMPILED-FUNCTION", LispNames.AND,
+			LispNames.OR);
+
 	private static final String SPECIAL = "SPECIAL";
+
+	/** The word a {@code loop}'s walk over a package or a hash table starts with. */
+	private static final String BEING = "BEING";
 
 	/**
 	 * The runtimes a {@code #'} reference injects ({@code FunctionDesignators}): no gate
@@ -160,6 +191,11 @@ public final class EvalReferences {
 			LispNames.DO_STAR, LispNames.PROG, LispNames.PROG_STAR, LispNames.MULTIPLE_VALUE_BIND,
 			LispNames.WITH_INPUT_FROM_STRING, LispNames.WITH_OUTPUT_TO_STRING, LispNames.WITH_OPEN_FILE,
 			LispNames.WITH_OPEN_STREAM, LispNames.DOLIST, LispNames.DOTIMES);
+
+	/** Those of them that bind one name, the head of the list behind them. */
+	private static final Set<String> BINDS_ONE_NAME = Set.of(LispNames.WITH_INPUT_FROM_STRING,
+			LispNames.WITH_OUTPUT_TO_STRING, LispNames.WITH_OPEN_FILE, LispNames.WITH_OPEN_STREAM, LispNames.DOLIST,
+			LispNames.DOTIMES);
 
 	/** What ends a token of text a {@code read} takes, a string's quote among them. */
 	private static final String TOKEN_ENDS = "[\\s\\p{Z}\\p{Cc}()'`,\";]+";
@@ -207,8 +243,8 @@ public final class EvalReferences {
 	 * @return the program, itself when it evaluates no form or needs no reference
 	 */
 	public static List<LispVal> process(List<LispVal> program, UserMacroRows macros, Set<String> libraryFunctions) {
-		Scan library = new Scan();
-		Scan user = new Scan();
+		Scan library = new Scan(true);
+		Scan user = new Scan(false);
 		List<LispVal> userForms = new ArrayList<>();
 		scan(program, user, library, userForms);
 		SymbolCensus spelledByUser = SymbolCensus.of(userForms);
@@ -235,6 +271,10 @@ public final class EvalReferences {
 		Map<String, String> macroRowNames = macroRows(macros, readForms, userForms, user, macroRows);
 		rowOperators = new TreeSet<>(rowOperators);
 		rowOperators.addAll(user.spelled);
+		if (rowOperators.contains(LispNames.LOOP) && (user.spellsBeing || library.spellsBeing)) {
+			rowOperators.addAll(user.walks);
+			rowOperators.addAll(library.walks);
+		}
 		EvalMacroRows.Selection rows = EvalMacroRows.select(rowOperators,
 				readForms || user.bindsSpecial(library) || library.bindsSpecial(user), writesMacroFunctions(program),
 				LispMacroExpander.usesRestartSystem(program), macroRowNames);
@@ -315,6 +355,9 @@ public final class EvalReferences {
 				userForms.add(form);
 			}
 		}
+		if (user.holdsEval && !user.evaluates) {
+			user.evaluates = FunctionDesignators.turnsDataIntoCalls(program);
+		}
 	}
 
 	/**
@@ -324,8 +367,8 @@ public final class EvalReferences {
 	 * @return whether a form it evaluates can be headed by the operator
 	 */
 	public static boolean evaluates(List<LispVal> program, String operator) {
-		Scan library = new Scan();
-		Scan user = new Scan();
+		Scan library = new Scan(true);
+		Scan user = new Scan(false);
 		List<LispVal> userForms = new ArrayList<>();
 		scan(program, user, library, userForms);
 		return readForms(user, SymbolCensus.of(userForms), program)
@@ -387,7 +430,7 @@ public final class EvalReferences {
 		 */
 		public EvaluatedNames(List<LispVal> program) {
 			Scan library = new Scan(true);
-			Scan user = new Scan(true);
+			Scan user = new Scan(false);
 			scan(program, user, library, new ArrayList<>());
 			this.spelled.addAll(user.symbols);
 			this.spelled.addAll(library.symbols);
@@ -488,7 +531,7 @@ public final class EvalReferences {
 		Set<String> names = new TreeSet<>();
 		for (LispVal form : forms) {
 			packages.followReadPackageDirective(form);
-			Scan scan = new Scan();
+			Scan scan = new Scan(false);
 			scan.code(form);
 			scan.symbols.forEach(symbol -> names.add(packages.readSpelling(symbol)));
 		}
@@ -543,8 +586,18 @@ public final class EvalReferences {
 
 		final Set<String> spelled = new TreeSet<>();
 
-		/** Every symbol quoted data spells alone or at the head of a list. */
+		/** Every symbol quoted data spells a call with ({@link #datum}). */
 		final Set<String> symbols = new TreeSet<>();
+
+		/**
+		 * The walks ({@link EvalMacroRows#loopWordWalk}) the symbols quoted alone name.
+		 * They are the words of a {@code loop} built of its pieces where the data spells
+		 * one and {@link #spellsBeing}: a type is named {@code symbol} too.
+		 */
+		final Set<String> walks = new TreeSet<>();
+
+		/** Whether the data spells {@code being} apart from the word it introduces. */
+		boolean spellsBeing;
 
 		/**
 		 * The built-ins quoted data calls with more than one argument whose function
@@ -565,8 +618,15 @@ public final class EvalReferences {
 		 */
 		final Set<String> held = new TreeSet<>();
 
-		/** The names a quoted {@code let} or {@code let*} binds. */
+		/** The names the {@code let} and the other binding forms of the data bind. */
 		final Set<String> boundInData = new TreeSet<>();
+
+		/**
+		 * Whether the program's data spells a binding operator apart from what it binds,
+		 * or builds a form of one whose names are computed ({@link #builtBinding}): that
+		 * form can bind any name the data spells.
+		 */
+		boolean bindsAnyName;
 
 		/** The names the program's code defines or declares special. */
 		final Set<String> declaredSpecial = new TreeSet<>();
@@ -577,10 +637,18 @@ public final class EvalReferences {
 		private boolean quiet;
 
 		/**
-		 * Whether a {@code quote} in the data is walked as one in code: the data of a
-		 * macro's template is code of its expansion.
+		 * Whether the forms are a spliced system's, whose data spells what heads a list
+		 * only: with every symbol counted, a list a library's macro helpers search
+		 * ({@code (member name '(error cerror))}) put {@code cerror} in every program
+		 * loading clack.
 		 */
-		private final boolean templates;
+		private final boolean ofSystem;
+
+		/**
+		 * Whether a list or a vector of the program's data holds {@code eval}, for a
+		 * computed call to take it out of.
+		 */
+		boolean holdsEval;
 
 		boolean compiles;
 
@@ -589,12 +657,8 @@ public final class EvalReferences {
 
 		boolean loads;
 
-		Scan() {
-			this(false);
-		}
-
-		Scan(boolean templates) {
-			this.templates = templates;
+		Scan(boolean ofSystem) {
+			this.ofSystem = ofSystem;
 		}
 
 		/**
@@ -603,13 +667,9 @@ public final class EvalReferences {
 		 * spliced later defines by convention.
 		 */
 		boolean bindsSpecial(Scan other) {
-			for (String name : this.boundInData) {
-				if (this.declaredSpecial.contains(name) || other.declaredSpecial.contains(name)
-						|| name.length() > 2 && name.startsWith("*") && name.endsWith("*")) {
-					return true;
-				}
-			}
-			return false;
+			return Stream.concat(this.boundInData.stream(), this.bindsAnyName ? this.symbols.stream() : Stream.empty())
+				.anyMatch(name -> this.declaredSpecial.contains(name) || other.declaredSpecial.contains(name)
+						|| name.length() > 2 && name.startsWith("*") && name.endsWith("*"));
 		}
 
 		/** Walks code: the head of every list, and the data of a {@code quote}. */
@@ -642,6 +702,16 @@ public final class EvalReferences {
 				nameIn(string.value());
 				return;
 			}
+			if (LispTrees.holdsData(form)) {
+				datum(form);
+				return;
+			}
+			LispVal evaluated = evaluatedLiteral(form);
+			if (evaluated != null) {
+				this.evaluates = true;
+				datum(evaluated, false);
+				return;
+			}
 			if (form instanceof LispCons definition && definition.car() instanceof LispSymbol definer
 					&& definition.cdr() instanceof LispCons rest) {
 				String name = standardName(definer);
@@ -665,27 +735,118 @@ public final class EvalReferences {
 				holdTokens(((LispString) text.car()).value());
 				cursor = text.cdr();
 			}
+			LispCons bindings = this.ofSystem ? null : builtBinding(form);
+			if (bindings != null) {
+				cursor = bindings;
+			}
 			while (cursor instanceof LispCons cons) {
 				if (cons.car() instanceof LispSymbol head) {
 					String name = standardName(head);
-					if (LispNames.QUOTE.equals(name) && cons.cdr() instanceof LispCons quoted) {
-						datum(quoted.car());
+					if (LispNames.QUOTE.equals(name) && cons.cdr() instanceof LispCons data) {
+						datum(data.car());
 						return;
 					}
 					this.evaluates = this.evaluates || LispNames.EVAL.equals(name);
-					this.compiles = this.compiles || name != null && COMPILING_OPERATORS.contains(name);
+					this.compiles = this.compiles || name != null && COMPILING_OPERATORS.contains(name)
+							&& !(LispNames.COERCE.equals(name) && coercesToData(cons.cdr()));
 					this.reads = this.reads || name != null && READERS.contains(name);
 					if (LispNames.READ_FROM_STRING.equals(name) && cons.cdr() instanceof LispCons argument
 							&& argument.car() instanceof LispString unseen) {
 						FunctionDesignators.namesRead(unseen.value()).forEach(this::nameIn);
 					}
 					this.loads = this.loads || LispNames.LOAD.equals(name);
+					if (name == null) {
+						evaluatesByUiop(head, cons.cdr());
+					}
 				}
 				else {
 					code(cons.car());
 				}
 				cursor = cons.cdr();
 			}
+		}
+
+		/**
+		 * Whether the type of a {@code coerce} is a literal that names no function: only
+		 * a coerce to a function evaluates what it is handed.
+		 */
+		private static boolean coercesToData(LispVal arguments) {
+			LispVal specifier = arguments instanceof LispCons object && object.cdr() instanceof LispCons type
+					? quoted(type.car()) : null;
+			if (specifier instanceof LispCons compound) {
+				specifier = compound.car();
+			}
+			String name = specifier instanceof LispSymbol symbol ? standardName(symbol) : null;
+			return name != null && PackageRegistry.isClSymbol(name) && !FUNCTION_TYPES.contains(name);
+		}
+
+		/** The form of an {@code (eval 'form)}, or null for any other form. */
+		private static @Nullable LispVal evaluatedLiteral(LispVal form) {
+			return form instanceof LispCons call && call.car() instanceof LispSymbol operator
+					&& LispNames.EVAL.equals(standardName(operator)) && call.cdr() instanceof LispCons argument
+					&& argument.cdr() instanceof LispNil ? quoted(argument.car()) : null;
+		}
+
+		/**
+		 * Counts the binding form a call of {@code list} builds of a quoted operator and
+		 * what follows it, as a backquote reads: {@code (list 'let (list (list 'x 1)))}.
+		 * @return the cell behind the operator, or null for any other form
+		 */
+		private @Nullable LispCons builtBinding(LispVal form) {
+			if (!(listed(form) instanceof LispCons elements && quoted(elements.car()) instanceof LispSymbol operator
+					&& elements.cdr() instanceof LispCons bindings)) {
+				return null;
+			}
+			String name = standardName(operator);
+			if (name == null || !BINDING_OPERATORS.contains(name)) {
+				return null;
+			}
+			named(operator);
+			if (quoted(bindings.car()) instanceof LispVal constant) {
+				dataBinding(name, constant);
+			}
+			else if (BINDS_ONE_NAME.contains(name)) {
+				builtName(bindings.car());
+			}
+			else if (!(bindings.car() instanceof LispNil)) {
+				LispVal cursor = listed(bindings.car());
+				this.bindsAnyName = this.bindsAnyName || cursor == null;
+				while (cursor instanceof LispCons cell) {
+					builtName(cell.car());
+					cursor = cell.cdr();
+				}
+			}
+			return bindings;
+		}
+
+		/**
+		 * Counts the name of one binding: {@code 'x}, {@code '(x 1)},
+		 * {@code (list 'x 1)}.
+		 */
+		private void builtName(LispVal binding) {
+			LispVal name = quoted(listed(binding) instanceof LispCons elements ? elements.car() : binding);
+			if (name instanceof LispCons pair) {
+				name = pair.car();
+			}
+			if (name instanceof LispSymbol symbol) {
+				this.boundInData.add(symbol.name());
+			}
+			else {
+				this.bindsAnyName = true;
+			}
+		}
+
+		/** The arguments of a call of {@code list}, or null for any other form. */
+		private static @Nullable LispVal listed(LispVal form) {
+			return form instanceof LispCons call && call.car() instanceof LispSymbol operator
+					&& LispNames.LIST.equals(standardName(operator)) ? call.cdr() : null;
+		}
+
+		/** The datum of a {@code quote}, or null for any other form. */
+		private static @Nullable LispVal quoted(LispVal form) {
+			return form instanceof LispCons quote && quote.car() instanceof LispSymbol operator
+					&& LispNames.QUOTE.equals(standardName(operator)) && quote.cdr() instanceof LispCons datum
+							? datum.car() : null;
 		}
 
 		/**
@@ -703,15 +864,60 @@ public final class EvalReferences {
 			for (LispVal rest = argument.cdr(); rest instanceof LispCons cell; rest = cell.cdr()) {
 				following++;
 			}
-			String value = text.value();
-			for (int i = value.indexOf('\\'); i >= 0; i = value.indexOf('\\', i + 1)) {
+			return following > 2 || !spellsItsNames(text.value()) ? null : argument;
+		}
+
+		/** Whether each symbol a read of the text makes is one of its tokens. */
+		private static boolean spellsItsNames(String text) {
+			for (int i = text.indexOf('\\'); i >= 0; i = text.indexOf('\\', i + 1)) {
 				// #\x is a character; any other backslash escapes a symbol's.
-				if (i == 0 || value.charAt(i - 1) != '#') {
-					return null;
+				if (i == 0 || text.charAt(i - 1) != '#') {
+					return false;
 				}
 			}
 			// ~/name/ in a control string names a function no token spells.
-			return following > 2 || value.indexOf('|') >= 0 || value.contains("~/") ? null : argument;
+			return text.indexOf('|') < 0 && !text.contains("~/");
+		}
+
+		/**
+		 * Counts a function of {@code uiop}'s that evaluates what it is handed: quoted
+		 * data and a text the program holds are its own, a thunk is called, and anything
+		 * else, a file among it, is text the compile does not see. A designator is mostly
+		 * a function or a name, so a computed one runs the program's data only.
+		 */
+		private void evaluatesByUiop(LispSymbol function, LispVal arguments) {
+			PackageRegistry.QualifiedName name = function.qualifiedName();
+			if (name == null || !UiopExports.isUiopFamily(name.pkg())) {
+				return;
+			}
+			boolean calls = UIOP_CALLERS.contains(name.member());
+			if (!calls && !UIOP_EVALUATORS.contains(name.member())) {
+				return;
+			}
+			LispVal handed = arguments instanceof LispCons first ? first.car() : LispNil.INSTANCE;
+			String operator = handed instanceof LispCons form && form.car() instanceof LispSymbol head
+					? standardName(head) : null;
+			if (handed instanceof LispString text && !UIOP_LOAD.equals(name.member())) {
+				if (calls && text.value().indexOf('(') < 0) {
+					return;
+				}
+				this.evaluates = true;
+				if (spellsItsNames(text.value())) {
+					holdTokens(text.value());
+				}
+				else {
+					this.loads = true;
+				}
+			}
+			else if (calls) {
+				this.compiles = true;
+			}
+			else if (LispNames.QUOTE.equals(operator)) {
+				this.evaluates = true;
+			}
+			else if (!LispNames.FUNCTION.equals(operator) && !LispNames.LAMBDA.equals(operator)) {
+				this.loads = true;
+			}
 		}
 
 		/**
@@ -789,94 +995,182 @@ public final class EvalReferences {
 		}
 
 		/**
-		 * Walks quoted data: a symbol that stands alone or heads a list spells a call.
+		 * Walks quoted data. The program can take any piece of its own and evaluate that
+		 * -- an element, the end of a pair, the tail of a list, what a vector or a slot
+		 * holds --, so there every symbol spells an operator and every cell a call. A
+		 * spliced system's data spells one with a symbol alone or at the head of a list.
 		 */
 		void datum(LispVal datum) {
-			if (datum instanceof LispString string) {
-				nameIn(string.value());
-			}
-			else if (datum instanceof LispSymbol symbol) {
-				if (!this.quiet) {
-					this.symbols.add(unqualified(symbol.name()));
+			datum(datum, !this.ofSystem);
+		}
+
+		/**
+		 * Walks quoted data.
+		 * @param anywhere whether a symbol spells a call wherever it stands, or alone and
+		 * at the head of a list only, as in a form evaluated as it stands: any other
+		 * symbol there is a variable or the word of a clause, but among the arguments of
+		 * an operator that is not {@code cl}'s, a macro of which can call what it is
+		 * handed
+		 */
+		private void datum(LispVal datum, boolean anywhere) {
+			switch (datum) {
+				case LispString string -> nameIn(string.value());
+				case LispSymbol symbol -> {
+					// 'eval is the function a funcall or a symbol-function is handed.
+					this.evaluates = this.evaluates || LispNames.EVAL.equals(standardName(symbol));
+					call(symbol, LispNil.INSTANCE);
+					loopWord(symbol);
 				}
-				// 'eval is the function a funcall or a symbol-function is handed.
-				this.evaluates = this.evaluates || LispNames.EVAL.equals(standardName(symbol));
-				spell(symbol);
-				loopWord(symbol);
-			}
-			else if (datum instanceof LispCons list) {
-				if (list.car() instanceof LispSymbol head) {
-					if (this.templates && LispNames.QUOTE.equals(standardName(head))
-							&& list.cdr() instanceof LispCons quoted) {
-						datum(quoted.car());
-						return;
-					}
-					if (!this.quiet) {
-						this.symbols.add(unqualified(head.name()));
-					}
-					String name = standardName(head);
-					// (setf name) is a function's name, no assignment.
-					if (!(LispNames.SETF.equals(name) && list.cdr() instanceof LispCons place
-							&& place.cdr() instanceof LispNil)) {
-						spell(head);
-					}
-					if (list.cdr() instanceof LispCons rest && name != null) {
-						dataBinding(name, rest.car());
-						if (rest.cdr() instanceof LispCons
-								&& BuiltinFunctionWrappers.WIDENED_BY_REFERENCE.contains(name)) {
-							this.widened.add(name);
+				case LispCons list -> list(list, anywhere);
+				case LispArray array -> {
+					for (LispVal element : array.data()) {
+						if (element != null) {
+							component(element);
 						}
 					}
-					if (LispNames.LOOP.equals(name)) {
-						loopWords(list.cdr());
-					}
-					if (LispNames.QUOTE.equals(name) && list.cdr() instanceof LispCons quoted
-							&& quoted.car() instanceof LispSymbol designator) {
-						// 'f in a form is the function its funcall or mapcar is handed.
-						datum(designator);
+				}
+				case LispStructLiteral literal -> literal.slotValues().forEach(this::component);
+				case LispInstance instance -> {
+					for (int i = 0; i < instance.slotCount(); i++) {
+						component(instance.slot(i));
 					}
 				}
-				LispVal cursor = list;
-				if (list.car() instanceof LispSymbol head && LispNames.EVAL_WHEN.equals(standardName(head))
-						&& list.cdr() instanceof LispCons situations) {
+				case LispCircularLiteral circle -> LispTrees.anyDatumNode(circle, node -> {
+					if (node instanceof LispSymbol) {
+						component(node);
+					}
+					return false;
+				});
+				default -> {
+				}
+			}
+		}
+
+		/** Walks what a vector or a structure holds. */
+		private void component(LispVal value) {
+			if (value instanceof LispSymbol symbol && !this.ofSystem) {
+				piece(symbol, LispNil.INSTANCE);
+			}
+			else {
+				datum(value);
+			}
+		}
+
+		private void list(LispCons list, boolean anywhere) {
+			if (list.car() instanceof LispSymbol head && list.cdr() instanceof LispCons rest) {
+				String name = standardName(head);
+				if (LispNames.QUOTE.equals(name)) {
+					// 'f in a form is the function its funcall or mapcar is handed.
+					datum(rest.car());
+					return;
+				}
+				if (LispNames.SETF.equals(name) && rest.car() instanceof LispSymbol && rest.cdr() instanceof LispNil) {
+					// (setf name) is a function's name, no assignment.
+					return;
+				}
+				if (!anywhere && !this.ofSystem && callsWhatItIsHanded(name)) {
+					list(list, true);
+					return;
+				}
+			}
+			LispVal cursor = list;
+			while (cursor instanceof LispCons cell) {
+				cursor = cell.cdr();
+				if (!(cell.car() instanceof LispSymbol symbol)) {
+					datum(cell.car(), anywhere);
+					continue;
+				}
+				if (anywhere) {
+					piece(symbol, cursor);
+				}
+				else if (cell == list) {
+					call(symbol, cursor);
+				}
+				if (LispNames.EVAL_WHEN.equals(standardName(symbol)) && cursor instanceof LispCons situations) {
 					// (compile load eval) is a list of situations, no call of compile.
 					cursor = situations.cdr();
 				}
-				while (cursor instanceof LispCons cons) {
-					if (cons.car() instanceof LispCons || cons.car() instanceof LispArray
-							|| cons.car() instanceof LispString) {
-						datum(cons.car());
-					}
-					cursor = cons.cdr();
-				}
 			}
-			else if (datum instanceof LispArray array) {
-				for (LispVal element : array.data()) {
-					datum(element);
-				}
+			if (anywhere && cursor instanceof LispSymbol end) {
+				piece(end, LispNil.INSTANCE);
+			}
+		}
+
+		/** Counts a symbol among others of the program's data, and what follows it. */
+		private void piece(LispSymbol symbol, LispVal following) {
+			this.holdsEval = this.holdsEval || LispNames.EVAL.equals(standardName(symbol));
+			call(symbol, following);
+			if (BEING.equals(symbol.memberName())) {
+				walkAfterBeing(following);
 			}
 		}
 
 		/**
-		 * A word among a quoted {@code loop}'s clauses, or quoted alone as a program
-		 * building one with {@code list} spells it, names the walk it needs.
+		 * Whether the expansion of a call can call a symbol among its arguments: the
+		 * operator may name a macro of the program's, or it is the one of {@code cl}'s
+		 * that makes a macro of a function's name.
 		 */
-		private void loopWord(LispSymbol word) {
-			PackageRegistry.QualifiedName qualified = word.qualifiedName();
-			String walk = EvalMacroRows.loopWordWalk(qualified != null ? qualified.member() : word.name());
-			if (walk != null) {
-				this.spelled.add(walk);
+		private static boolean callsWhatItIsHanded(@Nullable String operator) {
+			return operator == null || !PackageRegistry.isClSymbol(operator)
+					|| LispNames.DEFINE_MODIFY_MACRO.equals(operator);
+		}
+
+		/** Counts a symbol of the data as an operator, whatever it is handed. */
+		private void named(LispSymbol operator) {
+			if (!this.quiet) {
+				this.symbols.add(unqualified(operator.name()));
+			}
+			spell(operator);
+		}
+
+		/** Counts a symbol of the data as the operator of a call. */
+		private void call(LispSymbol operator, LispVal arguments) {
+			named(operator);
+			String name = standardName(operator);
+			if (name == null) {
+				return;
+			}
+			if (!(arguments instanceof LispCons rest)) {
+				this.bindsAnyName = this.bindsAnyName || !this.ofSystem && BINDING_OPERATORS.contains(name);
+				return;
+			}
+			dataBinding(name, rest.car());
+			if (rest.cdr() instanceof LispCons && BuiltinFunctionWrappers.WIDENED_BY_REFERENCE.contains(name)) {
+				this.widened.add(name);
+			}
+			if (LispNames.LOOP.equals(name)) {
+				loopWords(rest);
 			}
 		}
 
+		/** Counts a symbol quoted alone as a word of a loop built of its pieces. */
+		private void loopWord(LispSymbol word) {
+			this.spellsBeing = this.spellsBeing || BEING.equals(word.memberName());
+			String walk = EvalMacroRows.loopWordWalk(word.memberName());
+			if (walk != null) {
+				this.walks.add(walk);
+			}
+		}
+
+		/** Counts the walks a loop's clauses name: {@code being the symbols}. */
 		private void loopWords(LispVal clauses) {
-			LispVal cursor = clauses;
-			while (cursor instanceof LispCons cons) {
-				if (cons.car() instanceof LispSymbol word) {
-					// A clause's words are names: loop takes a keyword for one.
-					loopWord(new LispSymbol(word.memberName()));
+			for (LispVal cursor = clauses; cursor instanceof LispCons cell; cursor = cell.cdr()) {
+				if (cell.car() instanceof LispSymbol word && BEING.equals(word.memberName())) {
+					walkAfterBeing(cell.cdr());
 				}
-				cursor = cons.cdr();
+			}
+		}
+
+		private void walkAfterBeing(LispVal clause) {
+			if (!(clause instanceof LispCons article && article.cdr() instanceof LispCons rest)) {
+				this.spellsBeing = true;
+			}
+			else if (rest.car() instanceof LispSymbol word) {
+				// A clause's words are names: loop takes a keyword for one.
+				String walk = EvalMacroRows.loopWordWalk(word.memberName());
+				if (walk != null) {
+					this.spelled.add(walk);
+				}
 			}
 		}
 
@@ -886,18 +1180,13 @@ public final class EvalReferences {
 		 * asks whether a name is special.
 		 */
 		private void dataBinding(String operator, LispVal spec) {
-			switch (operator) {
-				case LispNames.LET, LispNames.LET_STAR, LispNames.DO, LispNames.DO_STAR, LispNames.PROG,
-						LispNames.PROG_STAR, LispNames.MULTIPLE_VALUE_BIND ->
-					boundNames(spec);
-				case LispNames.WITH_INPUT_FROM_STRING, LispNames.WITH_OUTPUT_TO_STRING, LispNames.WITH_OPEN_FILE,
-						LispNames.WITH_OPEN_STREAM, LispNames.DOLIST, LispNames.DOTIMES -> {
-					if (spec instanceof LispCons first && first.car() instanceof LispSymbol variable) {
-						this.boundInData.add(variable.name());
-					}
+			if (BINDS_ONE_NAME.contains(operator)) {
+				if (spec instanceof LispCons first && first.car() instanceof LispSymbol variable) {
+					this.boundInData.add(variable.name());
 				}
-				default -> {
-				}
+			}
+			else if (BINDING_OPERATORS.contains(operator)) {
+				boundNames(spec);
 			}
 		}
 
