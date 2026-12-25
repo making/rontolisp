@@ -29,7 +29,10 @@ import org.jspecify.annotations.Nullable;
  * <li>a {@code call} in front of a {@code return}, outside every {@code try_table}: a
  * {@code return_call};</li>
  * <li>a block only a {@code br_if} of its own ends leaves: an {@code if} of the negation
- * around what follows it;</li>
+ * around what follows it; and an {@code if} a frame ends in, of the one arm a negated
+ * condition runs: the {@code br_if} of the condition in front of the arm;</li>
+ * <li>an {@code if} that does nothing but leave, with values it hands on otherwise: a
+ * {@code br_if};</li>
  * <li>the instructions both arms of an {@code if} end in, or an arm that leaves and what
  * follows the {@code if}, once, behind its {@code end};</li>
  * <li>a value dropped behind a frame's end, dropped in front of it where that removes
@@ -374,7 +377,7 @@ public final class WasmFrameEnds {
 
 		// An if with nothing in an arm; answers where it stands.
 		private int empty(List<Node> nodes, int i, Frame test) {
-			if (test.op != Instruction.IF || !test.results.isEmpty()) {
+			if (test.op != Instruction.IF || !test.results.equals(test.params)) {
 				return i;
 			}
 			List<Node> other = test.other;
@@ -388,24 +391,45 @@ public final class WasmFrameEnds {
 			if (test.other == null) {
 				nodes.set(i, Node.of(Instruction.DROP, -1));
 				this.changed = true;
+				return i;
 			}
-			else if (i > 0 && nodes.get(i - 1).is(Instruction.I32_EQZ)) {
+			int at = opposite(nodes, i);
+			if (at >= 0) {
 				test.body = test.other;
 				test.other = null;
-				nodes.remove(--i);
 				this.changed = true;
+				return at;
 			}
 			return i;
 		}
 
 		// Negates the condition in front of `at`; answers where what stood there stands.
 		private static int negate(List<Node> nodes, int at) {
-			if (at > 0 && nodes.get(at - 1).is(Instruction.I32_EQZ)) {
-				nodes.remove(at - 1);
-				return at - 1;
+			int opposite = opposite(nodes, at);
+			if (opposite >= 0) {
+				return opposite;
 			}
 			nodes.add(at, Node.of(Instruction.I32_EQZ, -1));
 			return at + 1;
+		}
+
+		// The same where that takes no instruction more: a negation goes, an integer
+		// comparison is the opposite one. Answers -1 where it does.
+		private static int opposite(List<Node> nodes, int at) {
+			Node condition = at > 0 ? nodes.get(at - 1) : null;
+			if (condition != null && condition.is(Instruction.I32_EQZ)) {
+				nodes.remove(at - 1);
+				return at - 1;
+			}
+			int comparison = condition == null ? -1 : WasmPeephole.opposite(condition.in.op);
+			if (condition == null || comparison < 0) {
+				return -1;
+			}
+			Node opposite = Node.of(comparison, -1);
+			opposite.before = condition.before;
+			opposite.least = condition.least;
+			nodes.set(at - 1, opposite);
+			return at;
 		}
 
 		// A test at i, `if (result i32)` with a constant in one arm, whose value the
@@ -534,13 +558,15 @@ public final class WasmFrameEnds {
 			}
 			for (int i = 0; i < nodes.size(); i++) {
 				Frame test = nodes.get(i).frame;
-				if (test != null && test.op == Instruction.IF && test.other == null && test.body.size() == 1
-						&& test.body.get(0).is(Instruction.BR) && test.body.get(0).targets[0].carries().isEmpty()) {
+				if (test != null && onlyLeaves(test)) {
 					nodes.set(i, Node.of(Instruction.BR_IF, -1, test.body.get(0).targets));
 					this.changed = true;
 				}
 			}
 			Frame out = frame.end();
+			if (out != null) {
+				lastIf(frame, nodes, out);
+			}
 			int last = nodes.size() - 1;
 			if (last >= 0 && out != null && nodes.get(last).leavesFor(out)
 					&& nodes.get(last).before == frame.base + frame.results.size()) {
@@ -572,6 +598,42 @@ public final class WasmFrameEnds {
 					test.body.remove(test.body.size() - 1);
 					elseOf(test, frame, nodes, i);
 				}
+			}
+		}
+
+		// Whether an if does nothing but leave, with values it hands on otherwise.
+		private static boolean onlyLeaves(Frame test) {
+			if (test.op != Instruction.IF || test.other != null || test.body.size() != 1
+					|| !test.body.get(0).is(Instruction.BR) && !test.body.get(0).is(Instruction.RETURN)) {
+				return false;
+			}
+			List<ValType> along = test.body.get(0).targets[0].carries();
+			int under = test.params.size() - along.size();
+			return under >= 0 && test.params.subList(under, test.params.size()).equals(along);
+		}
+
+		// An if the frame ends in, of one arm, which the condition's negation runs: the
+		// branch to the frame's end the condition itself asks, and the arm behind it.
+		private void lastIf(Frame frame, List<Node> nodes, Frame out) {
+			int at = nodes.size() - 1;
+			Frame test = at > 0 ? nodes.get(at).frame : null;
+			if (test == null || test.op != Instruction.IF || test.uses > 0
+					|| nodes.get(at).before == WasmBodyTree.UNREACHABLE || !test.params.equals(frame.results)
+					|| !test.results.equals(frame.results)) {
+				return;
+			}
+			List<Node> arm = test.body;
+			if (test.other == null) {
+				at = opposite(nodes, at);
+			}
+			else {
+				at = arm.isEmpty() ? at : -1;
+				arm = test.other;
+			}
+			if (at >= 0) {
+				nodes.set(at, Node.of(Instruction.BR_IF, -1, out));
+				nodes.addAll(arm);
+				this.changed = true;
 			}
 		}
 
@@ -620,7 +682,8 @@ public final class WasmFrameEnds {
 							if (list.get(i).is(Instruction.BR_IF) && list.get(i).targets[0] == frame
 									&& list.get(i).least == frame.base) {
 								uses++;
-								cost += i > 0 && list.get(i - 1).is(Instruction.I32_EQZ) ? 0 : 2;
+								cost += i == 0 ? 2 : list.get(i - 1).is(Instruction.I32_EQZ) ? 0
+										: WasmPeephole.opposite(list.get(i - 1).in.op) >= 0 ? 1 : 2;
 							}
 						}
 					}
@@ -927,8 +990,7 @@ public final class WasmFrameEnds {
 				spread.addAll(list.subList(0, list.size() - 1));
 				saving += 2 + WasmBodyTree.size(own);
 				if (inOther) {
-					saving += spread.get(spread.size() - 1).is(Instruction.I32_EQZ) ? 1 : -1;
-					negate(spread, spread.size());
+					saving += spread.size() - negate(spread, spread.size());
 				}
 				spread.add(Node.of(Instruction.BR_IF, -1, out));
 				list = inOther ? test.body : test.other;

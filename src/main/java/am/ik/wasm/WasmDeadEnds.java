@@ -111,16 +111,7 @@ public final class WasmDeadEnds {
 	static byte[][] cut(byte[][] entries, WasmFrameEnds.Context context, Cut cut, int threads) {
 		int imported = context.imported();
 		@Nullable WasmBodyTree[] trees = new WasmBodyTree[entries.length];
-		WasmParallel.forEach(entries.length, threads, d -> {
-			try {
-				WasmBodyTree tree = WasmBodyTree.of(entries[d], context.function(imported + d), context.types(),
-						context.functionTypes());
-				trees[d] = tree != null && tree.measure() ? tree : null;
-			}
-			catch (RuntimeException ex) {
-				// An opcode outside the model's subset: the body stays as it is.
-			}
-		});
+		WasmParallel.forEach(entries.length, threads, d -> trees[d] = read(entries[d], imported + d, context));
 		BitSet never = never(trees, context, threads);
 		byte[][] left = entries.clone();
 		WasmParallel.forEach(entries.length, threads, d -> {
@@ -134,6 +125,25 @@ public final class WasmDeadEnds {
 			}
 		});
 		return left;
+	}
+
+	/**
+	 * A body as a tree, measured.
+	 * @param entry the code entry
+	 * @param function the function's index
+	 * @param context the module
+	 * @return the tree, or null for a body the code model does not read
+	 */
+	static @Nullable WasmBodyTree read(byte[] entry, int function, WasmFrameEnds.Context context) {
+		try {
+			WasmBodyTree tree = WasmBodyTree.of(entry, context.function(function), context.types(),
+					context.functionTypes());
+			return tree != null && tree.measure() ? tree : null;
+		}
+		catch (RuntimeException ex) {
+			// An opcode outside the model's subset: the body stays as it is.
+			return null;
+		}
 	}
 
 	/**

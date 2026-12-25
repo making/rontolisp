@@ -4452,9 +4452,9 @@ final class JvmArrayRuntimeBuilder {
 		// read through _arrayElementType itself (which hops a displaced chain and
 		// reads a packed target's width), never by hand off the header: a hand
 		// transcription is exactly what let the adjustable and float shapes fall
-		// through in %array-alike before (.kb/subseq-runtime.md). Locals k/j are
-		// reused: the check loop runs before the general path initializes them,
-		// and the build loop reuses k.
+		// through in %array-alike before (.kb/subseq-runtime.md). Local k is
+		// reused: the check loop runs before the general path initializes it,
+		// and the build loop reuses it.
 		ClassEntry bitStringClass = cp.classEntry("java/lang/String");
 		MethodRefEntry bitStringEquals = cp.methodRef(bitStringClass, "equals", "(Ljava/lang/Object;)Z");
 		MethodCode.Label bitGeneral = a.newLabel();
@@ -4488,15 +4488,12 @@ final class JvmArrayRuntimeBuilder {
 		a.goto_(bitGeneral);
 		a.labelBinding(bitIsLong);
 		a.checkcast(longClass);
-		a.invokevirtual(longIntValue);
-		a.istore(j);
-		a.iload(j);
-		MethodCode.Label bitCheckNext = a.newLabel();
-		a.ifeq(bitCheckNext);
-		a.iload(j);
+		a.invokevirtual(cp.methodRef(longClass, "longValue", "()J"));
 		a.loadConstant(1);
-		a.if_icmpne(bitGeneral);
-		a.labelBinding(bitCheckNext);
+		a.lushr();
+		a.lconst_0();
+		a.lcmp();
+		a.ifne(bitGeneral);
 		a.iinc(k, 1);
 		a.goto_(bitCheckLoop);
 		a.labelBinding(bitCheckDone);

@@ -286,6 +286,9 @@ public final class JavaDeclarations {
 							&& quoted.cdr() instanceof LispCons rest) {
 						proclaim(rest.car());
 					}
+					else {
+						walkElements(cons, 1, scope);
+					}
 				}
 				case LispNames.FUNCTION -> {
 					if (parts.size() == 2 && parts.get(1) instanceof LispCons lambda) {

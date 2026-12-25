@@ -251,7 +251,7 @@ public final class DefvarGuards {
 	private static boolean stores(LispVal form, Set<String> candidates, Set<String> out) {
 		if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head) {
 			switch (head.name()) {
-				case LispNames.DECLAIM, LispNames.PROCLAIM -> {
+				case LispNames.DECLAIM -> {
 					return false;
 				}
 				// The name of a top-level definer is no store to count: a valueless
@@ -345,9 +345,10 @@ public final class DefvarGuards {
 			return false;
 		}
 		return switch (head.name()) {
-			case LispNames.DEFUN, LispNames.DEFMACRO, LispNames.DECLAIM, LispNames.PROCLAIM, LispNames.IN_PACKAGE,
-					LispNames.QUOTE, LispNames.FUNCTION, LispNames.LAMBDA ->
+			case LispNames.DEFUN, LispNames.DEFMACRO, LispNames.DECLAIM, LispNames.IN_PACKAGE, LispNames.QUOTE,
+					LispNames.FUNCTION, LispNames.LAMBDA ->
 				false;
+			case LispNames.PROCLAIM -> !(LispMacroExpander.expandProclaim(cons) instanceof LispNil);
 			case LispNames.DEFVAR, LispNames.DEFPARAMETER, LispNames.DEFCONSTANT -> {
 				if (!(cons.cdr() instanceof LispCons nameCell) || !(nameCell.cdr() instanceof LispCons valueCell)) {
 					yield false;

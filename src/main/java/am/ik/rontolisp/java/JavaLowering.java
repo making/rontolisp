@@ -29,6 +29,7 @@ import am.ik.rontolisp.LispArray;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispDouble;
 import am.ik.rontolisp.LispInteger;
+import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
@@ -4495,7 +4496,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	private static final LispSymbol UNCAUGHT = new LispSymbol("%uncaught");
 
 	/** The function running the static initializers of the classes initialized first. */
-	private static final LispSymbol INITIALIZATION = new LispSymbol("%initialization");
+	private static final LispSymbol INITIALIZATION = new LispSymbol(LispNames.JAVA_INITIALIZATION);
 
 	/** The function a program whose exceptions can enclose others is reported by. */
 	private @Nullable LispVal reporter;
@@ -7435,10 +7436,15 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	@Override
-	public LispVal zoneNames(boolean read) {
-		JavaZoneNames names = JavaZoneNames.shipped();
-		java.util.Collection<String> held = this.classes.everyRegion ? null : this.classes.regions;
-		return JavaForms.string(read ? names.read(held) : names.written(held));
+	public LispVal zonesWritten() {
+		return JavaForms
+			.string(JavaZoneNames.shipped().written(this.classes.everyRegion ? null : this.classes.regions));
+	}
+
+	@Override
+	public LispVal zonesRead(boolean full) {
+		return JavaForms
+			.string(JavaZoneNames.shipped().read(this.classes.everyRegion ? null : this.classes.regions, full));
 	}
 
 	/**
