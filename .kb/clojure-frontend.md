@@ -1127,7 +1127,7 @@ for line. The first probes' gaps are pinned by clojure-spec cases named after ea
 | datascript 1.8.1 | = | = | = | = | its indexes are persistent-sorted-set's port, `datascript.storage` its storage-less `.cljs` ("ClojureScript ports"); wasm warns `JAVA:CALL`/`JAVA:NEW`/`JAVA:STATIC` off the path |
 | specter 1.1.6 | = | = | = | = | riddley is the built-in one ("riddley (j27)"); without a host, `MutableCell` and `Util` are read from their class files ("Portable reading of a dependency's Java class"); wasm warns `JAVA:NEW`/`JAVA:FIELD` off the path. A path closing over a local compiles through `eval` at its first call, refused on wasm ("Lowering at run time"); `setval` of `NONE` over a lazy seq answers it reversed on every backend (`(empty (range 3))` is nil here, so its `list?` arm misses). An 8-line probe with a `MAP-VALS` and a `MAP-KEYS` transform, 2026-12-25: a map transform goes through `PersistentHashMap/EMPTY` ("Persistent queues"); the JVM class runs with specter's jar on its class path |
 | malli 0.20.3 | = | = | = | = | needs every site-independent core value shared program-wide (`%clojure-shared-value`); `type` of a pattern is the host class, the designator where no host is. Print probe lines with `pr-str`: bare `println` shows an undecoded `"1"` as `1` |
-| core.async 1.6.681 | = | = | - | - | "core.async and tools.analyzer.jvm (g87)": a 12-line probe (`go-loop`, `alts!`, `timeout`, a `try` around a park, binding conveyance, `thread`, `pipe`, a transducer channel, `mult`, nested `go`, a hinted local across a park), 2026-12-24; `go` expands through tools.analyzer.jvm 1.2.3 at macro time, a minute of lowering per program; wasm not attempted |
+| core.async 1.6.681 | = | = | - | - | "core.async and tools.analyzer.jvm (g87)": a 12-line probe (`go-loop`, `alts!`, `timeout`, a `try` around a park, binding conveyance, `thread`, `pipe`, a transducer channel, `mult`, nested `go`, a hinted local across a park), 2026-12-24; `go` expands through tools.analyzer.jvm 1.2.3 at macro time, half a minute of lowering per program; wasm not attempted |
 
 ### core.async and tools.analyzer.jvm (g87)
 
@@ -1136,7 +1136,7 @@ Probe `{:deps {org.clojure/core.async {:mvn/version "1.6.681"}}}`,
 1.9.865, has the same `go`). **It prints `1` on the interpreter and as a JVM class, from the
 jars as they are** (2026-12-24). The channel half (`impl.protocols`, `.buffers`, `.channels`,
 `.timers` ...) loads verbatim; `go` runs tools.analyzer.jvm 1.2.3's `analyze` at macro time on
-every body, the namespace's own some forty while `clojure.core.async` loads.
+every body, the namespace's own 19 while `clojure.core.async` loads.
 
 - **What the chain took, each a general rule** (its section in parentheses): the namespaces and
   mappings a macro body asks for, the image's class walk, a constructor head in a syntax-quote
@@ -1161,19 +1161,25 @@ every body, the namespace's own some forty while `clojure.core.async` loads.
      parks a caught exception in its `AtomicReferenceArray` and picks its catch from what
      comes back: an `ex-info` came back a plain host exception (no `ex-data`, no
      `ExceptionInfo` class), and a runtime error did not cross.
-- **Cost** (a shared machine under load 50-80, 2026-12-25, CPU of the lowering thread per
-  pass; the oracle: 11.5 s wall, 48 s CPU): the one-line probe 1 min 10 s wall and 2 min
-  29 s CPU on the interpreter -- a closed pass stopped after 4.9 s, 43 of its 62 namespaces
-  loaded, and one open pass of 59.6 s; the 12-line probe 2 min 9 s wall and 3 min 35 s CPU
-  (5.4 s and one pass of 109 s, the machine busier). `-o P.class`: 2 min 36 s wall and 5 min
-  21 s CPU for the one-line probe, 42 class files of 15.6 MB, 2.6 s to run; 3 min 42 s and
-  6 min 1 s for the 12-line one, 42 files of 15.7 MB, 2.3 s to run (2026-12-24, under the
-  root setters: 4 min 16 s and 46 files of 17.0 MB; 6 min 34 s and 43 files of 17.3 MB).
-  Requiring `impl.ioc-macros` alone (the analyzer and the go macros, no go block) is 13.5 s
-  wall, 5.0 s and one open pass of 3.4 s: nine tenths of a pass is `clojure.core.async`'s
-  own some forty go blocks analyzed in the image, paid once by every program requiring it.
-  Per namespace state the image keeps one mapping ("Macros"), without which `build-ns-map`
-  was 7-10 s a call.
+- **Cost** (a shared machine under load 60-90, 2026-12-25; the oracle: 11.5 s wall, 48 s
+  CPU): the one-line probe 37 s wall and 103 s CPU on the interpreter -- a closed pass
+  stopped after 5 s of the lowering thread's CPU, 43 of its 62 namespaces loaded, and one
+  open pass of 24.5 s; the 12-line probe 35 s wall and 99 s CPU; requiring `impl.ioc-macros`
+  alone (the analyzer and the go macros, no go block) 12.6 s wall and 51 s CPU. The same
+  day before the two rules below: 1 min 25 s to 1 min 43 s wall, 155-179 s CPU, an open
+  pass of 72-84 s (the 12-line probe 1 min 42 s and 177 s). `-o P.class` was not measured
+  again (2026-12-25 before them: 2 min 36 s wall and 5 min 21 s CPU for the one-line
+  probe, 42 class files of 15.6 MB, 2.6 s to run).
+- **Where the open pass went** (sampled 2026-12-25 by the name of the function the image
+  runs and by `expandMacro`'s CPU): 80.5 of 83.7 s were macro bodies, 78.7 s of it the 20
+  go blocks of `clojure.core.async` (0.46 s for the probe's own, 1.0-12.9 s for one of the
+  namespace's, by the size of its body) and 0.4 s the lowering of every expansion. Two
+  costs were the image's, not the analyzer's, and each took a rule: the multimethod search
+  past an exact miss, 53.6% ("Dispatch"), and the namespace mappings `build-ns-map` asks
+  for at each `analyze`, 14% ("Macros"). What is left of the 24.5 s is the analyzer itself
+  (`validate` 8%, `uniquify-locals` 6%, the scheduling of its passes when the namespace
+  loads 6%, `members` 5%), the searches that still run (8%, 6% of it the row scan) and
+  the mapping rebuilds (10%). The instrument is `.todo/artefacts/g87-image-profile/`.
 - **What it lowered twice for** (the whole-program loop printing its misses, the same day,
   before: the one-line probe 2 min 52 s wall and 4 min 27 s CPU, a closed pass of 81.7 s and
   an open one of 70.1 s; `impl.ioc-macros` alone 20.4 s in three passes; the 12-line probe
@@ -2810,12 +2816,23 @@ real `Class` objects, so a class value of another shape would be unequal to them
   `ClojureNamespaceLowering.mappingsState`: the namespace's interns, refers, aliases, imports
   and core filter, and per var the kind, definition count and metadata generation. A var is one
   object per name, so only membership can go stale; the per-var part is there because a cached
-  mapping no longer re-points a getter or stores a later definition's metadata. The map is
-  built whole (no chunk defuns: nothing of it joins the program), under `macroBodyDepth`, so a
-  macro's var reads its root in the image. Traps: the pre-scan interns a file's definitions
-  ahead, so a mapping holds a var defined below the call (deviation); the mapping's var sites
-  still set the pass's flags (`unsetVarSites`, `redefMisses`), like an `eval`'d form's. Pin:
-  clojure-spec `a-macro-body-evaluates-a-form-while-it-expands`.
+  mapping no longer re-points a getter or stores a later definition's metadata. **An `ns-map`
+  is three parts merged in the order one construction would hold them**
+  (`ClojureNamespaceLowering.mappingParts`, `%clojure-ns-map-merge`, later parts winning): the
+  interns and refers, the namespace's own; the referred core vars, keyed by the
+  `refer-clojure` filter, the renames and the setter and binder flags; the imports, keyed by
+  the import table. The image builds a keyed part once for every namespace answering its key
+  -- the core part is some 700 of a mapping's 950 pairs and the same for nearly every
+  namespace. Measured 2026-12-25 on core.async's one-line probe (5,200 asks, 168 rebuilds, 62
+  of them a namespace's first `ns-map`): 10.2 s of a 72 s pass -> 2.5 s of 24.5 s. Each part
+  is built whole (no chunk defuns: nothing of it joins the program), under `macroBodyDepth`,
+  so a macro's var reads its root in the image. Traps: the pre-scan interns a file's
+  definitions ahead, so a mapping holds a var defined below the call (deviation); the
+  mapping's var sites still set the pass's flags (`unsetVarSites`, `redefMisses`), like an
+  `eval`'d form's; a core name a namespace interns without excluding it maps to the core var
+  (the core part merges later; the oracle's is the interned var, 2026-12-25). Pin:
+  clojure-spec `a-macro-body-evaluates-a-form-while-it-expands` (two namespaces of different
+  filters and imports, a definition between two expansions).
 - **The image's hierarchy walks classes** (`macroTimeRuntimeForms`: `usedClassChains`,
   `allClassRows`, `classObjects`, `hostClassWalk`): a helper's `isa?` and its multimethods'
   class-valued rows answer like the program's. Without it every class question at macro time
@@ -3210,6 +3227,31 @@ function replacement.
   host class object into a keyword no row holds. Pins: clojure-spec
   `multimethods-dispatch-over-a-table`,
   `ClojureInteropTest#aMultimethodDispatchesOnAHostClassOfNoKind`.
+- **The search past an exact miss (`C%H-FIND`) is one `isa?` per row, and the macro-time image
+  keeps its answers** (`ClojureMacroTime.rememberingFinds`): a compiled program pays a row
+  some instructions, the image a walked call per form. With every class row in the image an
+  `isa?` of a keyword naming no class still scans the 67 rows (`%clojure-class-row`, a
+  self-call per row), and a kind keyword walks its supers' rows again for every row it is
+  not. An answer is kept per method table and dispatch value, under what the search read:
+  the method and preference tables as written so far (`LispHashTable.writes`, counted by
+  every store, removal and clear), the hierarchy, default and `Object` method by identity,
+  and the definitions the image holds (a count moved by every hand-over and every `eval` of
+  a body: a class the walk reads is one of them). Kept only for a value `equal` tells by
+  content nothing writes (a keyword, the nil marker, a designator, a symbol, a number, a
+  character, a host class), by the thread evaluating; an ambiguous search signals and keeps
+  nothing. Measured 2026-12-25 on core.async's one-line probe, the image sampled by function
+  name: 15,794 searches were 53.6% of the samples, 16.06 M of the run's 33.4 M calls the row
+  scan; kept, 1,476 searches run (6-8%). Weighed and not made: the memo in the runtime (a
+  `defmethod`, `remove-method` and `prefer-method` are inline stores, so every multimethod
+  program would grow by the reset at each); a walk comparing a value that descends from
+  nothing to each row (it took 109 k of 248 k `isa?` calls: tools.analyzer's
+  `-analyze-form` keys by class); `%clojure-class-row` as `assoc :test #'equal` (5-10 times
+  the scan on the interpreter, +41 B of wasm in a class-dispatch module). Trap: a top-level
+  `remove-method` or `prefer-method` is no definition handed to the image, so a body
+  dispatches as if it had not run (the oracle applies it; measured 2026-12-25, as before the
+  memo). Pin: clojure-spec `a-macro-body-calls-the-programs-definitions` (a method and a
+  derivation made between two calls of one body, a record defined again with another
+  interface; each line fails with the stamp it reads left out).
 - The global hierarchy `C%H-GLOBAL` is rebound by two-argument `derive`/`underive`; the hierarchy
   verbs as values are rest-arg lambdas over the same runtime calls (clojure-spec
   `core-functions-resolve-as-values`, `ClojureLoweringTest#hierarchyVerbsNameValues`).
