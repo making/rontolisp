@@ -1,0 +1,306 @@
+--- a/src/main/java/am/ik/rontolisp/clojure/ClojureHostClasses.java
++++ b/src/main/java/am/ik/rontolisp/clojure/ClojureHostClasses.java
+@@ -23,6 +23,11 @@
+ 	private ClojureHostClasses() {
+ 	}
+ 
++	/** The classes the lowering under way asks. */
++	static ClojureJavaClasses classes() {
++		return CURRENT.get();
++	}
++
+ 	/**
+ 	 * Runs a lowering with the program's classes.
+ 	 * @param classes the program's Java classes
+--- a/src/main/java/am/ik/rontolisp/clojure/ClojureLowering.java
++++ b/src/main/java/am/ik/rontolisp/clojure/ClojureLowering.java
+@@ -2243,6 +2243,7 @@
+ 			}
+ 			ClojureLowering lowering = new ClojureLowering();
+ 			lowering.open = open;
++			lowering.defers = open && runTimeTarget && !compiledTarget && !Boolean.getBoolean("proto.off");
+ 			lowering.carriesRuntimes = open && compiledTarget;
+ 			lowering.rootSetters = rootSetters;
+ 			// what runs later may bind any dynamic var through its var object
+@@ -2287,6 +2288,13 @@
+ 			}
+ 			if (forms != null && !redefs && !walks && !guarded && !setters && !binders && !dynamics && !opens
+ 					&& !named) {
++				lowering.passEnded = true;
++				List<LispVal> spliced = new ArrayList<>();
++				spliceAhead(forms, spliced);
++				forms = spliced;
++				if (Boolean.getBoolean("proto.stats")) {
++					System.err.println("deferred " + lowering.deferred + ", lowered in the pass " + lowering.forced);
++				}
+ 				return new Whole(forms, open ? lowering : null, open ? decisions : null);
+ 			}
+ 			sourcePath = lowering.sourcePath;
+@@ -4327,6 +4335,159 @@
+ 		}
+ 	}
+ 
++	private static void spliceAhead(List<LispVal> forms, List<LispVal> out) {
++		for (LispVal form : forms) {
++			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head
++					&& head.name().equals("RONTOLISP::%CLOJURE-DEFINE-LATER") && cons.cdr() instanceof LispCons args
++					&& args.car() instanceof LispCons quoted && quoted.cdr() instanceof LispCons held
++					&& held.car() instanceof am.ik.rontolisp.LispJavaObject later && later.ref() instanceof Later one) {
++				spliceAhead(one.ahead, out);
++			}
++			out.add(form);
++		}
++	}
++
++	/** Whether a required file's functions lower at their first use. */
++	boolean defers;
++
++	/** Whether the program's own pass is over: what lowers now runs after it. */
++	boolean passEnded;
++
++	int deferred;
++
++	int forced;
++
++	/** A definition's functions, lowered when something first looks one up. */
++	final class Later implements Supplier<List<LispVal>> {
++
++		private final Supplier<List<LispVal>> build;
++
++		private final String key;
++
++		private final @Nullable ClojureReader at = ClojureLowering.this.reader;
++
++		private final String ns = ClojureLowering.this.currentNs;
++
++		private final String file = ClojureLowering.this.loadingFile;
++
++		private final String path = ClojureLowering.this.loadingSourcePath;
++
++		private final @Nullable Boolean unchecked = ClojureLowering.this.uncheckedMath;
++
++		private final boolean script = ClojureLowering.this.clojureScript;
++
++		private final @Nullable LispVal datum = ClojureLowering.this.topDatum;
++
++		private final ClojureJavaClasses classes = ClojureHostClasses.classes();
++
++		private @Nullable List<LispVal> forms;
++
++		/** What the body loaded while the pass ran: ahead of the definition, as ever. */
++		private final List<LispVal> ahead = new ArrayList<>();
++
++		Later(String key, Supplier<List<LispVal>> build) {
++			this.key = key;
++			this.build = build;
++			ClojureLowering.this.deferred++;
++		}
++
++		@Override
++		public List<LispVal> get() {
++			synchronized (ClojureLowering.this) {
++				List<LispVal> known = this.forms;
++				if (known == null) {
++					known = ClojureHostClasses.lowering(this.classes, this::lowered);
++					this.forms = known;
++				}
++				return known;
++			}
++		}
++
++		private List<LispVal> lowered() {
++			ClojureLowering ctx = ClojureLowering.this;
++			ctx.forced++;
++			ClojureReader outerReader = ctx.reader;
++			String outerNs = ctx.currentNs;
++			int outerMacroDepth = ctx.macroDepth;
++			String outerTestLocation = ctx.testLocation;
++			boolean outerEcho = ctx.nestedDefAnswersVar;
++			String outerFile = ctx.loadingFile;
++			String outerSourcePath = ctx.loadingSourcePath;
++			Boolean outerUnchecked = ctx.uncheckedMath;
++			boolean outerScript = ctx.clojureScript;
++			LispVal outerDatum = ctx.topDatum;
++			boolean outerMissing = ctx.defersMissingLibraries;
++			boolean outerIncremental = ctx.incremental;
++			List<LispVal> outerHoisted = ctx.hoisted;
++			List<MacroFlagWrite> outerWrites = ctx.macroFlagWrites;
++			List<String> outerNames = new ArrayList<>(ctx.fnNames);
++			Cursor outerCursor = cleanCursor();
++			ctx.reader = this.at;
++			ctx.currentNs = this.ns;
++			ctx.macroDepth = 0;
++			ctx.testLocation = null;
++			ctx.nestedDefAnswersVar = false;
++			ctx.loadingFile = this.file;
++			ctx.loadingSourcePath = this.path;
++			ctx.uncheckedMath = this.unchecked;
++			ctx.clojureScript = this.script;
++			ctx.topDatum = this.datum;
++			ctx.defersMissingLibraries = false;
++			ctx.hoisted = new ArrayList<>();
++			ctx.macroFlagWrites = new ArrayList<>();
++			ctx.fnNames.clear();
++			ctx.fnNames.push(this.key);
++			ctx.topLevelDepth++;
++			if (ctx.passEnded) {
++				ctx.incremental = true;
++			}
++			try {
++				List<LispVal> own = this.build.get();
++				List<LispVal> all = new ArrayList<>();
++				if (ctx.macroEvaluator != null) {
++					ClojureMacroLowering.handOverCaughtClasses(ctx, ctx.macroEvaluator);
++				}
++				List<LispVal> hoistedHere = ctx.hoisted;
++				ctx.hoisted = new ArrayList<>();
++				if (ctx.passEnded) {
++					for (ClojureTopLevel ahead : lowerAfterRun(List.of(), null, false, false)) {
++						all.addAll(ahead.forms());
++					}
++				}
++				if (ctx.passEnded) {
++					all.addAll(hoistedHere);
++				}
++				else {
++					// a namespace the body loads joins the program, not this definition
++					this.ahead.addAll(hoistedHere);
++				}
++				all.addAll(own);
++				return all;
++			}
++			finally {
++				ctx.topLevelDepth--;
++				ctx.reader = outerReader;
++				ctx.currentNs = outerNs;
++				ctx.macroDepth = outerMacroDepth;
++				ctx.testLocation = outerTestLocation;
++				ctx.nestedDefAnswersVar = outerEcho;
++				ctx.loadingFile = outerFile;
++				ctx.loadingSourcePath = outerSourcePath;
++				ctx.uncheckedMath = outerUnchecked;
++				ctx.clojureScript = outerScript;
++				ctx.topDatum = outerDatum;
++				ctx.defersMissingLibraries = outerMissing;
++				ctx.incremental = outerIncremental;
++				ctx.hoisted = outerHoisted;
++				ctx.macroFlagWrites = outerWrites;
++				ctx.fnNames.clear();
++				ctx.fnNames.addAll(outerNames);
++				restoreCursor(outerCursor);
++			}
++		}
++
++	}
++
+ 	/**
+ 	 * Where a lowering stands inside the form being lowered: its locals, recur targets,
+ 	 * {@code try} depth, syntax-quotes, dispatch function and proxy methods -- what a
+--- a/src/main/java/am/ik/rontolisp/clojure/ClojureBindingLowering.java
++++ b/src/main/java/am/ik/rontolisp/clojure/ClojureBindingLowering.java
+@@ -460,6 +460,56 @@
+ 				arglistsOf(items.subList(at, items.size())), doc, exported.attrMap(),
+ 				ClojureLowerUtil.isSymbolNamed(items.get(0), "defn-"), false);
+ 		List<LispVal> forms;
++		int bodyAt = at;
++		if (ctx.defers && !ctx.loadingNamespaces.isEmpty() && !dynamic && !redef && definition == 1
++				&& defined.repoints().isEmpty() && defined.declared().isEmpty() && !ctx.valuedAbove.contains(key)
++				&& !ctx.declaredAbove.contains(key) && !ctx.declaredRootReads.contains(key)) {
++			ClojureVarLowering.noteFreshVarMaker(ctx, key, null);
++			List<LispVal> names = new ArrayList<>();
++			boolean multi = items.get(at) instanceof LispCons && !isVectorDatum(items.get(at));
++			names.add(new LispSymbol("RONTOLISP::%CLOJURE-DEFINE-LATER"));
++			names.add(ClojureLowerUtil.list(ClojureLowerUtil.sym("quote"), new am.ik.rontolisp.LispJavaObject(ctx.new Later(key, () -> {
++				List<LispVal> lowered = new ArrayList<>();
++				if (multi) {
++					lowered.addAll(multiDefun(ctx, key, items.subList(bodyAt, items.size()), callName));
++				}
++				else {
++					boolean variadic = isVariadicParams(items.get(bodyAt));
++					String worker = workerName(callName);
++					ClojureLowering.RecurTarget target = new ClojureLowering.RecurTarget(variadic ? worker : callName,
++							true);
++					ClojureLowering.Clause clause = clause(ctx, items.get(bodyAt), items.subList(bodyAt + 1, items.size()),
++							target);
++					if (target.used() && clause.variadic()) {
++						List<LispVal> workerParams = new ArrayList<>(clause.params());
++						workerParams.remove(ClojureLowering.AMPERSAND_REST);
++						lowered.add(ClojureLowerUtil.list(ClojureLowerUtil.sym("defun"), new LispSymbol(worker),
++								ClojureLowerUtil.list(workerParams), clause.wrapped()));
++						lowered.add(ClojureLowerUtil.list(ClojureLowerUtil.sym("defun"), fn,
++								ClojureLowerUtil.list(clause.params()), arityDeclaration(key),
++								workerCall(worker, clause)));
++					}
++					else {
++						lowered.add(ClojureLowerUtil.list(ClojureLowerUtil.sym("defun"), fn,
++								ClojureLowerUtil.list(clause.params()), arityDeclaration(key), clause.wrapped()));
++					}
++				}
++				lowered.add(ClojureValueMethodLowering
++					.noteFnClass(ClojureLowerUtil.list(ClojureLowerUtil.sym("function"), fn), key));
++				return lowered;
++			}))));
++			names.add(ClojureLowerUtil.list(ClojureLowerUtil.sym("quote"), fn));
++			for (ClojureLowering.ParamShape shape : shapes) {
++				if (multi) {
++					names.add(ClojureLowerUtil.list(ClojureLowerUtil.sym("quote"),
++							new LispSymbol(callName + "%" + (shape.variadic() ? "*" : shape.fixed()))));
++				}
++			}
++			names.add(ClojureLowerUtil.list(ClojureLowerUtil.sym("quote"), new LispSymbol(workerName(callName))));
++			forms = new ArrayList<>(metaStore);
++			forms.add(ClojureLowerUtil.list(names));
++			return forms;
++		}
+ 		// the oracle's refusal names the var (my.app/f), and a fn inside it after it
+ 		ctx.fnNames.push(key);
+ 		try {
+--- a/src/main/java/am/ik/rontolisp/eval/LispEvaluator.java
++++ b/src/main/java/am/ik/rontolisp/eval/LispEvaluator.java
+@@ -1726,6 +1726,7 @@
+ 		this.givenIn = null;
+ 		this.globalEnv = Environment.createGlobal(this.out);
+ 		registerEval();
++		registerDefineLater();
+ 	}
+ 
+ 	/**
+@@ -1739,6 +1740,7 @@
+ 		this.givenIn = in;
+ 		this.globalEnv = Environment.createGlobal(this.out, in);
+ 		registerEval();
++		registerDefineLater();
+ 	}
+ 
+ 	/**
+@@ -10261,6 +10263,30 @@
+ 	 * @param name the defined name, a symbol
+ 	 * @param defun the unresolved {@code (defun name ...)} form
+ 	 */
++	private void registerDefineLater() {
++		String name = "RONTOLISP::%CLOJURE-DEFINE-LATER";
++		this.globalEnv.defineFunction(name, new LispFunction(name, args -> {
++			@SuppressWarnings("unchecked")
++			java.util.function.Supplier<List<LispVal>> forms = (java.util.function.Supplier<List<LispVal>>) ((am.ik.rontolisp.LispJavaObject) args
++				.get(0)).ref();
++			boolean[] ran = new boolean[1];
++			Runnable definition = () -> {
++				if (ran[0]) {
++					return;
++				}
++				ran[0] = true;
++				for (LispVal form : forms.get()) {
++					eval(form);
++				}
++			};
++			for (LispVal defined : args.subList(1, args.size())) {
++				String canonical = ((LispSymbol) this.packageResolver.resolve((LispSymbol) defined)).name();
++				this.globalEnv.defineLazyFunction(canonical, definition);
++			}
++			return LispNil.INSTANCE;
++		}));
++	}
++
+ 	public void defineLazyFunction(LispSymbol name, LispVal defun) {
+ 		String canonical = ((LispSymbol) this.packageResolver.resolve(name)).name();
+ 		this.globalEnv.defineLazyFunction(canonical, () -> {
