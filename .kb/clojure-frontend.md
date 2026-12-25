@@ -1179,7 +1179,7 @@ every body, the namespace's own 19 while `clojure.core.async` loads.
   for at each `analyze`, 14% ("Macros"). What is left of the 24.5 s is the analyzer itself
   (`validate` 8%, `uniquify-locals` 6%, the scheduling of its passes when the namespace
   loads 6%, `members` 5%), the searches that still run (8%, 6% of it the row scan) and
-  the mapping rebuilds (10%). The instrument is `.todo/artefacts/g87-image-profile/`.
+  the mapping rebuilds (10%). The instrument is `.todo/artefacts/g87-clojure-core-async-loads/`.
 - **What it lowered twice for** (the whole-program loop printing its misses, the same day,
   before: the one-line probe 2 min 52 s wall and 4 min 27 s CPU, a closed pass of 81.7 s and
   an open one of 70.1 s; `impl.ioc-macros` alone 20.4 s in three passes; the 12-line probe
