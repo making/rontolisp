@@ -68,7 +68,7 @@ final class WasmFixedDecimalRuntimeBuilder {
 		WasmWriter w = new WasmWriter(body);
 		w.write(4); // four local groups
 		w.write(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(2);
 		w.write(Type.F64);
 		w.write(2);

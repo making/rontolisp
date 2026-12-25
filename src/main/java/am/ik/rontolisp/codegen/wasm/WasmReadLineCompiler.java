@@ -86,11 +86,11 @@ final class WasmReadLineCompiler {
 		ctx.writer.writeSignedLeb128(WasmLispCompiler.READ_LINE_END_ADDR);
 		ctx.writer.write(Instruction.I32_LOAD, 0x02, 0x00);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, am.ik.wasm.Type.EQ.code());
+		ctx.writer.writeRefType(true, am.ik.wasm.Type.EQ);
 		WasmEmitHelper.emitTrue(ctx);
 		ctx.writer.write(Instruction.ELSE);
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(am.ik.wasm.Type.EQ.code());
+		ctx.writer.writeHeapType(am.ik.wasm.Type.EQ);
 		ctx.writer.write(Instruction.END);
 	}
 

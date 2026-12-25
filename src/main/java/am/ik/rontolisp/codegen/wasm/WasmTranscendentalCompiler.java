@@ -70,7 +70,7 @@ final class WasmTranscendentalCompiler {
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_COMPLEX);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, am.ik.wasm.Type.EQ.code());
+		ctx.writer.writeRefType(true, am.ik.wasm.Type.EQ);
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(slot);
 		complexBlock.emitCall(ctx, entry);

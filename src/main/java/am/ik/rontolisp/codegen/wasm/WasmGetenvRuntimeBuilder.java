@@ -63,7 +63,7 @@ final class WasmGetenvRuntimeBuilder {
 		w.writeRefType(true, WasmLispCompiler.TYPE_STR_BYTES);
 		if (listing) {
 			w.writeUnsignedLeb128(1);
-			w.writeRefType(true, Type.EQ.code());
+			w.writeRefType(true, Type.EQ);
 		}
 
 		WasmHostStrings.emitFetch(w, WasmLispCompiler.FUNC_ENVIRON_SIZES_GET, WasmLispCompiler.FUNC_ENVIRON_GET, PTRS,
@@ -146,7 +146,7 @@ final class WasmGetenvRuntimeBuilder {
 		w.write(Instruction.END);
 		w.write(Instruction.END);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.END);
 		return body.toByteArray();
 	}

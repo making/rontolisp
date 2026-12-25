@@ -184,7 +184,7 @@ final class WasmStringRuntimeBuilder {
 		// params: off = 0, len = 1. locals: built = 2.
 		w.write(1);
 		w.write(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		int off = 0, len = 1, built = 2;
 		get(w, off);
 		get(w, len);
@@ -1399,7 +1399,7 @@ final class WasmStringRuntimeBuilder {
 		w.write(3);
 		w.writeRefType(true, cons);
 		w.write(3);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(5);
 		w.write(Type.I32);
 		int v = 0, header = 1, rest = 2, meta = 3, data = 4, fp = 5, str = 6, n = 7, start = 8, i = 9, cur = 10,
@@ -1416,7 +1416,7 @@ final class WasmStringRuntimeBuilder {
 		w.write(Instruction.END);
 		// Result block: the normalized string, or v unchanged.
 		w.write(Instruction.BLOCK);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		// if (!_charvec_p(v)) return v
 		get(w, v);
 		WasmEmitHelper.emitCharvecPCall(w);
@@ -1457,12 +1457,12 @@ final class WasmStringRuntimeBuilder {
 		w.write(Instruction.TEE_LOCAL);
 		w.writeUnsignedLeb128(fp);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.IF);
 		w.write(Type.I32);
 		get(w, fp);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		w.write(Instruction.ELSE);
 		get(w, header);
@@ -1473,7 +1473,7 @@ final class WasmStringRuntimeBuilder {
 		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET);
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		w.write(Instruction.END);
 		set(w, n);
@@ -1526,7 +1526,7 @@ final class WasmStringRuntimeBuilder {
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		w.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		get(w, data);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
 		w.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
@@ -2568,7 +2568,7 @@ final class WasmStringRuntimeBuilder {
 		w.write(Instruction.I32_EQZ);
 		w.write(Instruction.IF, 0x40);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END);
 		get(w, seq1);
@@ -2686,12 +2686,12 @@ final class WasmStringRuntimeBuilder {
 		w.write(Instruction.BLOCK, 0x40);
 		get(w, index);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.I32_EQZ);
 		w.write(Instruction.BR_IF, 0);
 		get(w, index);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		set(w, i);
 		WasmEmitHelper.emitCharvecToStrLocal(w, string, charvecPossible);
@@ -2773,7 +2773,7 @@ final class WasmStringRuntimeBuilder {
 		setStrArray(w, b, y);
 		w.write(Instruction.ELSE);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END);
 		for (int[] pair : new int[][] { { x, endX }, { y, endY } }) {
@@ -2791,7 +2791,7 @@ final class WasmStringRuntimeBuilder {
 		w.write(Instruction.I32_LE_S);
 		w.write(Instruction.IF, 0x40);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END);
 		i32(w, 0);
@@ -2805,7 +2805,7 @@ final class WasmStringRuntimeBuilder {
 		w.write(Instruction.I32_OR);
 		w.write(Instruction.IF, 0x40);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END);
 		i32(w, 1);
@@ -3162,7 +3162,7 @@ final class WasmStringRuntimeBuilder {
 		// params: v = 0 (eqref), i = 1 (boxed eqref). locals: header = 2 (eqref).
 		w.write(1);
 		w.write(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		int header = 2;
 		// A mutable character vector (the shape _charvec_p recognizes, string views
 		// included): bound = its capacity (dims buckets' one dimension), the subscript
@@ -3292,7 +3292,7 @@ final class WasmStringRuntimeBuilder {
 		w.write(5);
 		w.write(Type.I32);
 		w.write(2);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		int seq = 0, start = 1, end = 2, st = 3, n = 4, i = 5, len = 6, realEnd = 7, buckets = 8, scratch = 9;
 		w.write(Instruction.BLOCK, 0x40);
 		get(w, seq);
@@ -3612,7 +3612,7 @@ final class WasmStringRuntimeBuilder {
 		// branch) and the bytes of the string it answers.
 		w.write(3);
 		w.write(4);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(10);
 		w.write(Type.I32);
 		w.write(2);
@@ -3642,7 +3642,7 @@ final class WasmStringRuntimeBuilder {
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		w.writeHeapType(WasmLispCompiler.TYPE_STRING);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		// --- String branch ---
 		// strArr = string.data; pos/end are 0-based byte positions in that array.
 		// The character indices in startIdx/endIdx are translated to byte offsets by
@@ -3753,10 +3753,10 @@ final class WasmStringRuntimeBuilder {
 		w.write(Instruction.END);
 		// head = null; tail = null; ii = startIdx
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		set(w, head);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		set(w, tail);
 		get(w, startIdx);
 		set(w, ii);
@@ -3790,7 +3790,7 @@ final class WasmStringRuntimeBuilder {
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
 		w.writeUnsignedLeb128(0);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		WasmEmitHelper.emitNewCons(w, identityHash);
 		set(w, newc);
 		// if (head is null) head = tail = newc; else tail.cdr = newc; tail = newc
@@ -3871,7 +3871,7 @@ final class WasmStringRuntimeBuilder {
 		// ref local 3: node; i32 locals 4..7: startIdx, endIdx, len, walked.
 		w.write(2);
 		w.write(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(4);
 		w.write(Type.I32);
 		int node = 3, startIdx = 4, endIdx = 5, len = 6, walked = 7;
@@ -3994,7 +3994,7 @@ final class WasmStringRuntimeBuilder {
 		emitSubseqBoundsError(w, ehMode, boundsForLength, "list", len);
 		w.write(Instruction.END); // done
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.END); // function
 		return body.toByteArray();
 	}
@@ -4036,14 +4036,14 @@ final class WasmStringRuntimeBuilder {
 		int i = 2, n = 3, ca = 4, cb = 5, aArr = 6, bArr = 7;
 		// Result block: a string struct (t) or null (nil).
 		w.write(Instruction.BLOCK);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		// if (a.length != b.length) return nil
 		emitStrLen(w, 0);
 		emitStrLen(w, 1);
 		w.write(Instruction.I32_NE);
 		w.write(Instruction.IF, 0x40);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.BR, 1);
 		w.write(Instruction.END);
 		// aArr = a.data; bArr = b.data; n = a.length; i = 0
@@ -4070,7 +4070,7 @@ final class WasmStringRuntimeBuilder {
 		w.write(Instruction.I32_NE);
 		w.write(Instruction.IF, 0x40);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.BR, 3);
 		w.write(Instruction.END);
 		get(w, i);
@@ -4107,7 +4107,7 @@ final class WasmStringRuntimeBuilder {
 				aArr = 14, bArr = 15;
 		// Result block: a string struct (t) or null (nil).
 		w.write(Instruction.BLOCK);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		// aArr = a.data; bArr = b.data; pa = pb = 1; ea = len(a) - 1; eb = len(b) - 1
 		setStrArray(w, 0, aArr);
 		setStrArray(w, 1, bArr);
@@ -4174,7 +4174,7 @@ final class WasmStringRuntimeBuilder {
 		w.write(Instruction.I32_NE);
 		w.write(Instruction.IF, 0x40);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.BR, 3);
 		w.write(Instruction.END);
 		get(w, pa);
@@ -4197,12 +4197,12 @@ final class WasmStringRuntimeBuilder {
 		w.write(Instruction.I32_EQ);
 		w.write(Instruction.I32_AND);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_T_SYM);
 		w.write(Instruction.ELSE);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.END);
 		w.write(Instruction.END); // result block
 		w.write(Instruction.END); // function
@@ -4529,7 +4529,7 @@ final class WasmStringRuntimeBuilder {
 		w.write(Instruction.I32_EQZ);
 		w.write(Instruction.IF, 0x40);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END);
 		get(w, v);
@@ -5400,12 +5400,12 @@ final class WasmStringRuntimeBuilder {
 		if (typeError == null) {
 			w.write(0);
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ.code());
+			w.writeHeapType(Type.EQ);
 		}
 		else {
 			w.write(2);
 			w.write(2);
-			w.writeRefType(true, Type.EQ.code());
+			w.writeRefType(true, Type.EQ);
 			w.write(2);
 			w.write(Type.I32);
 		}
@@ -5419,7 +5419,7 @@ final class WasmStringRuntimeBuilder {
 			get(w, 1);
 			w.write(Instruction.REF_IS_NULL);
 			w.write(Instruction.IF);
-			w.writeRefType(true, Type.EQ.code());
+			w.writeRefType(true, Type.EQ);
 			get(w, 2);
 			w.write(Instruction.ELSE);
 			get(w, 1);
@@ -5460,7 +5460,7 @@ final class WasmStringRuntimeBuilder {
 					// the refused bound
 					get(w, startRefused);
 					w.write(Instruction.IF);
-					w.writeRefType(true, Type.EQ.code());
+					w.writeRefType(true, Type.EQ);
 					get(w, 0);
 					w.write(Instruction.ELSE);
 					get(w, 1);
@@ -5470,7 +5470,7 @@ final class WasmStringRuntimeBuilder {
 					strBuild(w, integer);
 					get(w, startRefused);
 					w.write(Instruction.IF);
-					w.writeRefType(true, Type.EQ.code());
+					w.writeRefType(true, Type.EQ);
 					i32(w, 0);
 					w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
 					w.write(Instruction.ELSE);
@@ -5478,7 +5478,7 @@ final class WasmStringRuntimeBuilder {
 					w.write(Instruction.END);
 					get(w, 2);
 					w.write(Instruction.REF_NULL);
-					w.writeHeapType(Type.EQ.code());
+					w.writeHeapType(Type.EQ);
 					WasmEmitHelper.emitNewCons(w, identityHash);
 					WasmEmitHelper.emitNewCons(w, identityHash);
 					WasmEmitHelper.emitNewCons(w, identityHash);
@@ -5666,7 +5666,7 @@ final class WasmStringRuntimeBuilder {
 	private static void emitI31GetS(WasmWriter w, int paramLocal) {
 		get(w, paramLocal);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 	}
 

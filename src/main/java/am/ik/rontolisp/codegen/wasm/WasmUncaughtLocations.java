@@ -410,7 +410,7 @@ final class WasmUncaughtLocations {
 			WasmWriter w = new WasmWriter(out);
 			w.write(1);
 			w.writeUnsignedLeb128(2);
-			w.writeRefType(true, Type.EQ.code());
+			w.writeRefType(true, Type.EQ);
 			get(w, payload);
 			getGlobal(w, this.payloadGlobal);
 			w.write(Instruction.REF_EQ);
@@ -432,7 +432,7 @@ final class WasmUncaughtLocations {
 			getGlobal(w, this.lastHopGlobal);
 			w.write(Instruction.REF_IS_NULL);
 			w.write(Instruction.IF);
-			w.writeRefType(true, Type.EQ.code());
+			w.writeRefType(true, Type.EQ);
 			nil(w);
 			w.write(Instruction.ELSE);
 			getGlobal(w, this.lastHopGlobal);
@@ -513,7 +513,7 @@ final class WasmUncaughtLocations {
 
 		private static void nil(WasmWriter w) {
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ.code());
+			w.writeHeapType(Type.EQ);
 		}
 
 		private static void setConsField(WasmWriter w, int field) {
@@ -615,7 +615,7 @@ final class WasmUncaughtLocations {
 			// one extra (ref null eq) local: a new hop cell
 			w.write(1);
 			w.writeUnsignedLeb128(1);
-			w.writeRefType(true, Type.EQ.code());
+			w.writeRefType(true, Type.EQ);
 			// A payload not seen before starts a fresh note.
 			get(w, NOTE_PAYLOAD);
 			getGlobal(w, this.payloadGlobal);
@@ -699,10 +699,10 @@ final class WasmUncaughtLocations {
 			ifKnown(w, NOTE_HOP);
 			get(w, NOTE_HOP);
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ.code());
+			w.writeHeapType(Type.EQ);
 			WasmEmitHelper.emitNewCons(w, identityHash);
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ.code());
+			w.writeHeapType(Type.EQ);
 			WasmEmitHelper.emitNewCons(w, identityHash);
 			set(w, NOTE_HOP_CELL);
 			getGlobal(w, this.lastHopGlobal);
@@ -747,7 +747,7 @@ final class WasmUncaughtLocations {
 
 		private static void clearGlobal(WasmWriter w, int global) {
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ.code());
+			w.writeHeapType(Type.EQ);
 			setGlobal(w, global);
 		}
 
@@ -896,7 +896,7 @@ final class WasmUncaughtLocations {
 		int lineSlot = spec.topLevel() || module.granularity == WasmReportLocations.LINE ? ctx.allocTemp() : -1;
 		WasmWriter w = ctx.writer;
 		w.write(Instruction.BLOCK);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(Instruction.TRY_TABLE, WasmLispCompiler.BLOCKTYPE_EMPTY);
 		w.writeUnsignedLeb128(1);
 		w.write(Instruction.CATCH);
@@ -1054,7 +1054,7 @@ final class WasmUncaughtLocations {
 	private static void text(WasmLispCompiler.Ctx ctx, @Nullable String text) {
 		if (text == null) {
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 		}
 		else {
 			WasmEmitHelper.compileUnspelledLiteral(new LispString(text).literal(), ctx);
@@ -1268,11 +1268,11 @@ final class WasmUncaughtLocations {
 		w.writeSignedLeb128(0);
 		w.write(Instruction.END);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		i31(w, 1);
 		w.write(Instruction.ELSE);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.END);
 		w.write(Instruction.END);
 		return out.toByteArray();
@@ -1631,7 +1631,7 @@ final class WasmUncaughtLocations {
 	private static void pushI31OrNull(WasmWriter w, int value) {
 		if (value <= 0) {
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ.code());
+			w.writeHeapType(Type.EQ);
 		}
 		else {
 			i31(w, value);
@@ -1642,7 +1642,7 @@ final class WasmUncaughtLocations {
 	private static void setI31(WasmWriter w, int slot, int value) {
 		if (value == 0) {
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ.code());
+			w.writeHeapType(Type.EQ);
 		}
 		else {
 			i31(w, value);

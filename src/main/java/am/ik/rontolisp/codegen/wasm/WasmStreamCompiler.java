@@ -124,7 +124,7 @@ final class WasmStreamCompiler {
 		WasmExprCompiler.compileExpr(args.get(1), ctx);
 		ctx.writer.write(Instruction.DROP);
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(am.ik.wasm.Type.EQ.code());
+		ctx.writer.writeHeapType(am.ik.wasm.Type.EQ);
 	}
 
 }

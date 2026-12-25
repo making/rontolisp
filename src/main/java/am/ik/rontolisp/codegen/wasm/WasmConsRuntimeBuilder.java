@@ -48,9 +48,9 @@ final class WasmConsRuntimeBuilder {
 		WasmEmitHelper.emitCheckedConsField(w, field, () -> {
 			w.write(Instruction.REF_IS_NULL);
 			w.write(Instruction.IF);
-			w.writeRefType(true, Type.EQ.code());
+			w.writeRefType(true, Type.EQ);
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ.code());
+			w.writeHeapType(Type.EQ);
 			w.write(Instruction.ELSE);
 			w.write(Instruction.I32_CONST);
 			w.writeSignedLeb128(operatorId);
@@ -147,7 +147,7 @@ final class WasmConsRuntimeBuilder {
 		w.write(Instruction.BR_IF, 1);
 		if (checked) {
 			w.write(Instruction.BLOCK);
-			w.writeRefType(true, Type.EQ.code());
+			w.writeRefType(true, Type.EQ);
 		}
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(list);
@@ -156,7 +156,7 @@ final class WasmConsRuntimeBuilder {
 			w.write(Instruction.GC_PREFIX, Instruction.BR_ON_CAST_FAIL);
 			w.write(0); // neither the operand nor the cast nullable
 			w.writeUnsignedLeb128(0);
-			w.writeHeapType(Type.EQ.code());
+			w.writeHeapType(Type.EQ);
 		}
 		else {
 			w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);

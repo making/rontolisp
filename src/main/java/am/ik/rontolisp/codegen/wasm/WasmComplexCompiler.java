@@ -97,12 +97,12 @@ final class WasmComplexCompiler {
 		ctx.writer.writeUnsignedLeb128(slot);
 		emitTestComplex(ctx, slot);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		pushPart(ctx, slot, 0);
 		ctx.writer.write(Instruction.ELSE);
 		emitTestReal(ctx, slot);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		getLocal(ctx, slot);
 		ctx.writer.write(Instruction.ELSE);
 		getLocal(ctx, slot);
@@ -123,14 +123,14 @@ final class WasmComplexCompiler {
 		ctx.writer.writeUnsignedLeb128(slot);
 		emitTestComplex(ctx, slot);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		pushPart(ctx, slot, 1);
 		ctx.writer.write(Instruction.ELSE);
 		getLocal(ctx, slot);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_FLOAT);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		// CLHS: (imagpart x) of a real IS (* 0 x) -- multiply the unboxed value
 		// by 0.0 so a negative float answers -0.0.
 		getLocal(ctx, slot);
@@ -141,7 +141,7 @@ final class WasmComplexCompiler {
 		ctx.writer.write(Instruction.ELSE);
 		emitTestExactOrRatio(ctx, slot);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		constI32(ctx, 0);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
 		ctx.writer.write(Instruction.ELSE);
@@ -164,7 +164,7 @@ final class WasmComplexCompiler {
 		ctx.writer.writeUnsignedLeb128(slot);
 		emitTestComplex(ctx, slot);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		int imSlot = ctx.allocTemp();
 		pushPart(ctx, slot, 1);
 		ctx.writer.write(Instruction.SET_LOCAL);
@@ -177,7 +177,7 @@ final class WasmComplexCompiler {
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_FLOAT);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		getLocal(ctx, imSlot);
 		WasmEmitHelper.castFloatGetF64(ctx);
 		ctx.writer.write(Instruction.F64_NEG);
@@ -199,7 +199,7 @@ final class WasmComplexCompiler {
 		ctx.writer.write(Instruction.ELSE);
 		emitTestReal(ctx, slot);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		getLocal(ctx, slot);
 		ctx.writer.write(Instruction.ELSE);
 		getLocal(ctx, slot);
@@ -220,7 +220,7 @@ final class WasmComplexCompiler {
 		ctx.writer.writeUnsignedLeb128(slot);
 		emitTestComplex(ctx, slot);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		int[] parts = emitPartsF64(ctx, slot);
 		int out = ctx.allocTemp();
 		emitAtan2Into(ctx, parts[1], parts[0], out);
@@ -236,7 +236,7 @@ final class WasmComplexCompiler {
 		f64Const(ctx, 0.0);
 		ctx.writer.write(Instruction.F64_LT);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		f64Const(ctx, Math.PI);
 		WasmEmitHelper.boxF64(ctx);
 		ctx.writer.write(Instruction.ELSE);
@@ -372,7 +372,7 @@ final class WasmComplexCompiler {
 		ctx.writer.write(Instruction.IF, 0x40);
 		emitTestComplex(ctx, aSlot);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		getLocal(ctx, aSlot);
 		ctx.writer.write(Instruction.ELSE);
 		getLocal(ctx, bSlot);
@@ -417,7 +417,7 @@ final class WasmComplexCompiler {
 		ctx.writer.writeUnsignedLeb128(slot);
 		emitTestComplex(ctx, slot);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		int[] parts = emitPartsF64(ctx, slot);
 		int reOut = ctx.allocTemp();
 		int imOut = ctx.allocTemp();
@@ -438,7 +438,7 @@ final class WasmComplexCompiler {
 		f64Const(ctx, 0.0);
 		ctx.writer.write(Instruction.F64_LT);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		f64Const(ctx, 0.0);
 		WasmEmitHelper.boxF64(ctx);
 		int zeroSlot = ctx.allocTemp();
@@ -497,7 +497,7 @@ final class WasmComplexCompiler {
 		// the squaring loop's.
 		getLocal(ctx, expSlot);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(Type.I31.code());
+		ctx.writer.writeHeapType(Type.I31);
 		emitTestFloatBase(ctx, baseSlot);
 		ctx.writer.write(Instruction.I32_EQZ);
 		ctx.writer.write(Instruction.I32_AND);
@@ -542,7 +542,7 @@ final class WasmComplexCompiler {
 		ctx.writer.writeUnsignedLeb128(slot);
 		emitTestComplex(ctx, slot);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		int[] parts = emitPartsF64(ctx, slot);
 		int reOut = ctx.allocTemp();
 		int imOut = ctx.allocTemp();
@@ -570,7 +570,7 @@ final class WasmComplexCompiler {
 		ctx.writer.writeUnsignedLeb128(slot);
 		emitTestComplex(ctx, slot);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		int[] parts = emitPartsF64(ctx, slot);
 		int reOut = ctx.allocTemp();
 		int imOut = ctx.allocTemp();
@@ -591,7 +591,7 @@ final class WasmComplexCompiler {
 		f64Const(ctx, 1.0);
 		ctx.writer.write(Instruction.F64_LT);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		// x < 1: the plane arm at (x, +0.0) -- building the temporary complex and
 		// running it, not a bare (x, 0) pair: acosh(0) answers (0, pi/2), not (0, 0).
 		emitComplexTag(ctx);
@@ -656,7 +656,7 @@ final class WasmComplexCompiler {
 	private static void emitLogOfSlot(WasmLispCompiler.Ctx ctx, int slot) {
 		emitTestComplex(ctx, slot);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		int[] parts = emitPartsF64(ctx, slot);
 		int reOut = ctx.allocTemp();
 		int imOut = ctx.allocTemp();
@@ -672,7 +672,7 @@ final class WasmComplexCompiler {
 		f64Const(ctx, 0.0);
 		ctx.writer.write(Instruction.F64_LT);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		emitPlaneArmAt(ctx, fSlot, am.ik.rontolisp.LispNames.LOG);
 		ctx.writer.write(Instruction.ELSE);
 		WasmEmitHelper.unboxF64Local(ctx, fSlot);
@@ -757,7 +757,7 @@ final class WasmComplexCompiler {
 		ctx.writer.writeUnsignedLeb128(slot);
 		emitTestComplex(ctx, slot);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		int[] parts = emitPartsF64(ctx, slot);
 		int reOut = ctx.allocTemp();
 		int imOut = ctx.allocTemp();
@@ -787,7 +787,7 @@ final class WasmComplexCompiler {
 		ctx.writer.write(Instruction.F64_LT);
 		ctx.writer.write(Instruction.I32_AND);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		emitPlaneArmAt(ctx, fSlot, name);
 		ctx.writer.write(Instruction.ELSE);
 		WasmEmitHelper.unboxF64Local(ctx, fSlot);
@@ -893,7 +893,7 @@ final class WasmComplexCompiler {
 		ctx.writer.writeUnsignedLeb128(slot);
 		emitTestComplex(ctx, slot);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		int[] parts = emitPartsF64(ctx, slot);
 		int reOut = ctx.allocTemp();
 		int imOut = ctx.allocTemp();
@@ -918,7 +918,7 @@ final class WasmComplexCompiler {
 		ctx.writer.write(Instruction.F64_LT);
 		ctx.writer.write(Instruction.I32_OR);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		// |x| > 1: the plane arm at (x, +0.0) -- the same reasoning as the acosh
 		// escape: atanh(2) answers (atanh-half, +pi/2).
 		emitComplexTag(ctx);
@@ -957,7 +957,7 @@ final class WasmComplexCompiler {
 		ctx.writer.writeUnsignedLeb128(slot);
 		emitTestComplex(ctx, slot);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		int[] parts = emitPartsF64(ctx, slot);
 		int reOut = ctx.allocTemp();
 		int imOut = ctx.allocTemp();
@@ -1058,7 +1058,7 @@ final class WasmComplexCompiler {
 	private static void emitTestReal(WasmLispCompiler.Ctx ctx, int slot) {
 		getLocal(ctx, slot);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(Type.I31.code());
+		ctx.writer.writeHeapType(Type.I31);
 		getLocal(ctx, slot);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_BIGNUM);
@@ -1082,7 +1082,7 @@ final class WasmComplexCompiler {
 	private static void emitTestExactOrRatio(WasmLispCompiler.Ctx ctx, int slot) {
 		getLocal(ctx, slot);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(Type.I31.code());
+		ctx.writer.writeHeapType(Type.I31);
 		getLocal(ctx, slot);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_BIGNUM);
@@ -1105,7 +1105,7 @@ final class WasmComplexCompiler {
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_COMPLEX);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		getLocal(ctx, slot);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
 		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_COMPLEX);
@@ -1177,7 +1177,7 @@ final class WasmComplexCompiler {
 		ctx.writer.write(Instruction.IF, 0x40);
 		emitTestComplex(ctx, aSlot);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		getLocal(ctx, aSlot);
 		ctx.writer.write(Instruction.ELSE);
 		getLocal(ctx, bSlot);
@@ -1317,7 +1317,7 @@ final class WasmComplexCompiler {
 		ctx.writer.write(Instruction.I32_EQZ);
 		ctx.writer.write(Instruction.I32_AND);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		constI32(ctx, 0);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
 		ctx.writer.write(Instruction.ELSE);

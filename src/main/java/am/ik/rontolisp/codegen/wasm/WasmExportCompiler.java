@@ -711,7 +711,7 @@ final class WasmExportCompiler {
 			}
 			else {
 				ctx.writer.write(Instruction.REF_NULL);
-				ctx.writer.writeHeapType(Type.EQ.code());
+				ctx.writer.writeHeapType(Type.EQ);
 				ctx.writer.write(Instruction.SET_GLOBAL);
 				ctx.writer.writeUnsignedLeb128(ctx.currentTaskGlobalIndex);
 			}
@@ -741,7 +741,7 @@ final class WasmExportCompiler {
 		}
 		// env (defuns ignore it)
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 		// Box each parameter from its wasm slot(s) into the internal (ref null eq) value.
 		if (marshal != null) {
 			marshal.liftParams();
@@ -797,7 +797,7 @@ final class WasmExportCompiler {
 			// Completed synchronously: the record was never registered; just clear
 			// the CURRENT task and answer EXIT.
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 			ctx.writer.write(Instruction.SET_GLOBAL);
 			ctx.writer.writeUnsignedLeb128(ctx.currentTaskGlobalIndex);
 			ctx.writer.write(Instruction.I32_CONST);
@@ -1092,15 +1092,7 @@ final class WasmExportCompiler {
 		int slot = ctx.allocTemp();
 		ctx.writer.write(Instruction.SET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(slot);
-		for (int heap : new int[] { Type.I31.code(), WasmLispCompiler.TYPE_BIGNUM, WasmLispCompiler.TYPE_BIGINT }) {
-			ctx.writer.write(Instruction.GET_LOCAL);
-			ctx.writer.writeUnsignedLeb128(slot);
-			ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-			ctx.writer.writeHeapType(heap);
-			if (heap != Type.I31.code()) {
-				ctx.writer.write(Instruction.I32_OR);
-			}
-		}
+		WasmEmitHelper.emitIsExactInteger(ctx.writer, slot);
 		ctx.writer.write(Instruction.IF);
 		ctx.writer.write(Type.I64);
 		ctx.writer.write(Instruction.GET_LOCAL);
@@ -1157,7 +1149,7 @@ final class WasmExportCompiler {
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(slot);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(Type.I31.code());
+		ctx.writer.writeHeapType(Type.I31);
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(slot);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);

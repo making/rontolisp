@@ -20,7 +20,7 @@ final class WasmAppendCompiler {
 		int argCount = args.size() - 1; // exclude 'append' itself
 		if (argCount == 0) {
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 			return;
 		}
 		if (argCount == 1) {

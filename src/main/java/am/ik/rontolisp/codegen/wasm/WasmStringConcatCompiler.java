@@ -104,7 +104,7 @@ final class WasmStringConcatCompiler {
 			}
 			for (int pad = taken; pad < room; pad++) {
 				ctx.writer.write(Instruction.REF_NULL);
-				ctx.writer.writeHeapType(Type.EQ.code());
+				ctx.writer.writeHeapType(Type.EQ);
 			}
 			ctx.writer.write(Instruction.CALL);
 			ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_BULK_BASE + WasmBulkRuntimeBuilder.CAT);
@@ -136,9 +136,9 @@ final class WasmStringConcatCompiler {
 		ctx.writer.write(Instruction.TEE_LOCAL);
 		ctx.writer.writeUnsignedLeb128(value);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(Type.I31.code());
+		ctx.writer.writeHeapType(Type.I31);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(value);
 		ctx.writer.write(Instruction.ELSE);

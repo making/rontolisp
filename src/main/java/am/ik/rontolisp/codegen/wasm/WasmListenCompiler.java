@@ -32,10 +32,10 @@ final class WasmListenCompiler {
 		ctx.writer.writeUnsignedLeb128(tmp);
 		emitIsRecord(ctx, tmp, WasmLispCompiler.TYPE_STR_ISTREAM);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		WasmStringStreamRuntimeBuilder.emitHasNext(ctx.writer, tmp);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		WasmEmitHelper.emitTrue(ctx);
 		ctx.writer.write(Instruction.ELSE);
 		emitNil(ctx);
@@ -43,7 +43,7 @@ final class WasmListenCompiler {
 		ctx.writer.write(Instruction.ELSE);
 		emitIsRecord(ctx, tmp, WasmLispCompiler.TYPE_STR_OSTREAM);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		emitNil(ctx);
 		ctx.writer.write(Instruction.ELSE);
 		// Anything else keeps the call-time unsupported stub. The stream was
@@ -69,7 +69,7 @@ final class WasmListenCompiler {
 
 	private static void emitNil(WasmLispCompiler.Ctx ctx) {
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 	}
 
 }

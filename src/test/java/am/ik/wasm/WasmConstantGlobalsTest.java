@@ -114,7 +114,7 @@ class WasmConstantGlobalsTest {
 	// () -> eqref; function 1: () -> i32, exported. Eight (mut eqref) null, the fourth
 	// exported.
 	private static byte[] module(byte[] f, byte[] main) {
-		Consumer<WasmWriter> eqref = w -> w.writeRefType(true, Type.EQ.code());
+		Consumer<WasmWriter> eqref = w -> w.writeRefType(true, Type.EQ);
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		new WasmWriter(out).write("\0asm")
 			.writeLittleEndian4(1)

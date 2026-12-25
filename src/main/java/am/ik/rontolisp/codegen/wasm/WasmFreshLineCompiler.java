@@ -48,7 +48,7 @@ final class WasmFreshLineCompiler {
 		}
 		else {
 			ctx.writer.write(Instruction.IF);
-			ctx.writer.writeRefType(true, Type.EQ.code());
+			ctx.writer.writeRefType(true, Type.EQ);
 		}
 		ctx.writer.write(Instruction.I32_CONST);
 		ctx.writer.writeSignedLeb128(ctx.stringTable.newline.offset());
@@ -60,7 +60,7 @@ final class WasmFreshLineCompiler {
 			WasmEmitHelper.emitTrue(ctx);
 			ctx.writer.write(Instruction.ELSE);
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 		}
 		ctx.writer.write(Instruction.END);
 	}
