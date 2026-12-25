@@ -47,7 +47,7 @@ final class WasmWhileCompiler {
 		ctx.writer.write(Instruction.END); // block
 		// Push nil as the result of the while form.
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 	}
 
 	/**
@@ -90,7 +90,7 @@ final class WasmWhileCompiler {
 		ctx.writer.write(Instruction.END); // loop
 		ctx.writer.write(Instruction.END); // block
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 	}
 
 }

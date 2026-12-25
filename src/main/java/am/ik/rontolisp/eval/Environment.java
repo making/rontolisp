@@ -3206,15 +3206,9 @@ public final class Environment implements Scope {
 
 	// Whether a make-array :element-type argument designates a character type
 	// ("character"/"base-char"/"standard-char"), selecting the string representation.
-	// The symbol name is matched ignoring any package qualifier.
 	private static boolean isCharacterElementType(@Nullable LispVal elementType) {
-		if (elementType instanceof LispSymbol sym) {
-			String name = sym.name();
-			int colon = name.lastIndexOf(':');
-			String local = colon >= 0 ? name.substring(colon + 1) : name;
-			return local.equals("CHARACTER") || local.equals("BASE-CHAR") || local.equals("STANDARD-CHAR");
-		}
-		return false;
+		return elementType instanceof LispSymbol sym
+				&& ArrayElementTypes.CHARACTER_SPELLINGS.contains(sym.standardTypeName());
 	}
 
 	private static LispHashTable requireHashTable(String fn, LispVal val) {
@@ -10241,7 +10235,9 @@ public final class Environment implements Scope {
 		}, true));
 		env.defineFunction(LispNames.NTHCDR, new LispFunction(LispNames.NTHCDR, args -> {
 			requireArgCount(LispNames.NTHCDR, args, 2);
-			long n = asLong(args.get(0));
+			// A count past a long is past every list.
+			long n = args.get(0) instanceof LispBigInteger wide ? wide.value().signum() * Long.MAX_VALUE
+					: asLong(args.get(0));
 			LispVal list = args.get(1);
 			for (long i = 0; i < n; i++) {
 				if (list instanceof LispCons cons) {

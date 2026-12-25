@@ -10,7 +10,6 @@ import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
-import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import org.jspecify.annotations.Nullable;
 
@@ -213,24 +212,19 @@ public final class DeclaredScalarTypes {
 	public static boolean isFloatSpec(@Nullable LispVal spec, @Nullable ClosRegistry registry) {
 		LispVal resolved = LispMacroExpander.resolveElementTypeAlias(spec, registry);
 		if (resolved instanceof LispSymbol sym) {
-			return isFloatTypeName(sym.name());
+			return isFloatTypeName(sym);
 		}
 		if (resolved instanceof LispCons cons && cons.isProperList() && cons.car() instanceof LispSymbol head) {
-			return isFloatTypeName(head.name());
+			return isFloatTypeName(head);
 		}
 		return false;
 	}
 
-	private static boolean isFloatTypeName(String name) {
-		return switch (plainName(name)) {
+	private static boolean isFloatTypeName(LispSymbol name) {
+		return switch (name.standardTypeName()) {
 			case "DOUBLE-FLOAT", "SINGLE-FLOAT", "SHORT-FLOAT", "LONG-FLOAT", "FLOAT" -> true;
 			default -> false;
 		};
-	}
-
-	private static String plainName(String name) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
-		return qn == null ? name : qn.member();
 	}
 
 }

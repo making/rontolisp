@@ -95,14 +95,14 @@ final class WasmBlockCompiler {
 			boolean catchesPlain, boolean functionBoundary, boolean tail) {
 		// block (result (ref null eq))
 		ctx.writer.write(Instruction.BLOCK);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		ctx.wasmCtrlDepth++;
 		ctx.blockMarkers
 			.push(new WasmLispCompiler.BlockMarker(ctx.wasmCtrlDepth, name, catchesPlain, functionBoundary, tail));
 		// Body forms run as a progn, leaving the last value on the stack.
 		if (parts.size() <= bodyStart) {
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 		}
 		else if (ctx.asyncResume != null) {
 			WasmAsyncEmit.compileGuardedProgn(parts.subList(bodyStart, parts.size()), ctx);

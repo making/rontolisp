@@ -1774,7 +1774,19 @@ final class JavaClasses {
 				made.parameterized.put(extended, extendedType);
 			}
 		}
-		complete(all, unit);
+		Function<String, @Nullable JavaClass> scope = this.localScope;
+		if (extended == null) {
+			// a local class is in scope in its own declaration, what it extends and
+			// implements included (JLS 6.3)
+			this.localScope = named -> named.equals(made.simpleName()) ? made
+					: scope == null ? null : scope.apply(named);
+		}
+		try {
+			complete(all, unit);
+		}
+		finally {
+			this.localScope = scope;
+		}
 		return made;
 	}
 

@@ -139,7 +139,7 @@ final class WasmSubseqCompiler {
 		else {
 			// No end: pass nil so the helper defaults to the content length.
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 		}
 		// One of the three charvec CONSTRUCTORS: the scan that answers
 		// Ctx.charvecPossible has to have seen this site, or the boundary normalization

@@ -10,13 +10,18 @@ over the 321-case `ci-spec.yaml` corpus in both WASI modes at `NONE` and `DEFAUL
 1. **Nullable reference to an ABSTRACT heap type is one byte.** `WasmWriter.writeRefType` is the
    only way emitters write a reference type: the heap-type code IS the value type (`6D` =
    `eqref`), so `(ref null eq)` is 1 byte, not `63 6D`. Non-nullable `(ref eq)` keeps its `64`
-   constructor byte and a concrete type index keeps its byte in either nullability. Abstract codes
-   are the contiguous range `0x69-0x74`; `writeRefType` range-tests the endpoints, so
-   `am.ik.wasm.Type` must keep the set complete.
+   constructor byte and a concrete type index keeps its byte in either nullability.
+   **Abstract or index is told by the argument's Java type, never by its value**: a `Type` is
+   abstract, an `int` an index, always its s33. The abstract codes `0x69-0x74` are the indices
+   105-116, and modules get near them: the fixed types end at 89, `--simd` adds 4 and the async
+   mode 4 or 5, so an async `--component --simd` module has its instance type at 98 or 99
+   (2026-12-25). Trap: `writeHeapType(Type.EQ.code())` compiles and names type 109. Pinned by
+   `WasmWriterEncodingTest.aTypeIndexIsAnIndexWhateverItsValue`; the passes of `am.ik.wasm` hold
+   an abstract heap type as its negative s33 (`WasmCodeModel.HEAP_*`), where the two cannot meet.
 2. **Every index, count and length is a `u32`**, not s32 — pick by the FIELD, not the value's sign
    (an index in [64,127] costs 2 bytes as s32). Genuinely signed fields, exactly:
    `i32.const`/`i64.const` immediates; the s33 of a heap type or blocktype
-   (`WasmWriter.writeHeapType`); the component model's `valtype`, whose SIGN discriminates
+   (`WasmWriter.writeHeapType(int)`); the component model's `valtype`, whose SIGN discriminates
    primitive from type index (`ComponentWriter` — do not "fix"). Everything else goes through
    `writeUnsignedLeb128`. The unboxed-locals pass's fixed-width placeholders are now SPLICED OUT
    (`WasmLispCompiler.buildLocalsAndPatch`, `.kb/wasm-unboxed-locals.md`). A memory's limits

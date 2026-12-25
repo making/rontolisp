@@ -201,6 +201,9 @@ final class ClojureStateLowering {
 	 */
 	static final LispSymbol VOLATILE_MARK = new LispSymbol(":C%VOLATILE");
 
+	/** The volatile family's arm test ({@link ClojureArms.Family#VOLATILE}). */
+	static final String VOLATILE_P = "RONTOLISP::%CLOJURE-VOLATILE-P";
+
 	static LispVal wrapVolatile(LispVal value) {
 		return ClojureLowerUtil.list(ClojureLowerUtil.sym("list"), ATOM_TAG,
 				ClojureLowerUtil.list(ClojureLowerUtil.sym("vector"), value, VOLATILE_MARK));

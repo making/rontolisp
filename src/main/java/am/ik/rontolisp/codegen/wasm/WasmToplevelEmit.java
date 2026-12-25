@@ -262,7 +262,7 @@ final class WasmToplevelEmit {
 	 */
 	private static void closeChunk(Chunk chunk, WasmLispCompiler.Ctx start, boolean guarded) {
 		chunk.writer.write(Instruction.REF_NULL);
-		chunk.writer.writeHeapType(Type.EQ.code());
+		chunk.writer.writeHeapType(Type.EQ);
 		WasmUncaughtLocations.close(chunk.ctx);
 		chunk.writer.write(Instruction.END);
 
@@ -282,7 +282,7 @@ final class WasmToplevelEmit {
 			start.wasmCtrlDepth++;
 		}
 		s.write(Instruction.REF_NULL);
-		s.writeHeapType(Type.EQ.code());
+		s.writeHeapType(Type.EQ);
 		s.write(Instruction.CALL);
 		s.writeUnsignedLeb128(chunk.funcIndex);
 		s.write(Instruction.DROP);

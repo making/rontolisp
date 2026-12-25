@@ -133,7 +133,7 @@ final class WasmFutureInternalCompiler {
 				// instance makes the catch side synthesize a simple-error from the
 				// message, exactly like a plain %error throw.
 				ctx.writer.write(Instruction.REF_NULL);
-				ctx.writer.writeHeapType(Type.EQ.code());
+				ctx.writer.writeHeapType(Type.EQ);
 				WasmExprCompiler.compileExpr(args.get(2), ctx);
 				WasmEmitHelper.emitNewCons(ctx);
 				ctx.writer.write(Instruction.CALL);
@@ -169,9 +169,9 @@ final class WasmFutureInternalCompiler {
 				ctx.writer.writeSignedLeb128(WasmFutureRuntimeBuilder.STATE_DEFERRED);
 				WasmExprCompiler.compileExpr(args.get(1), ctx);
 				ctx.writer.write(Instruction.REF_NULL);
-				ctx.writer.writeHeapType(Type.EQ.code());
+				ctx.writer.writeHeapType(Type.EQ);
 				ctx.writer.write(Instruction.REF_NULL);
-				ctx.writer.writeHeapType(Type.EQ.code());
+				ctx.writer.writeHeapType(Type.EQ);
 				ctx.writer.write(Instruction.GC_PREFIX, Instruction.STRUCT_NEW);
 				ctx.writer.writeUnsignedLeb128(ctx.futureTypeIndex);
 			}

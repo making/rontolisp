@@ -1516,6 +1516,7 @@ final class ClojureInteropLowering {
 			// Class/forName of a literal class name where no host is (wasm): the
 			// designator a bare class literal reads there, so a schema's
 			// (Class/forName "[D") extends the class it names (the oracle's Class)
+			ctx.noteClassValue(name.value());
 			return ClojureCoreLowering.classDesignator(name.value());
 		}
 		if (ctx.hostTarget && cls.equals("java.lang.Class") && member.equals("forName")
@@ -2004,7 +2005,7 @@ final class ClojureInteropLowering {
 		if (!ClojureHostClasses.exists(cls)) {
 			return null;
 		}
-		ctx.classObjects = true;
+		ctx.noteClassValue(cls);
 		if (!readsAsClassObject(cls)) {
 			// a number's class is the class value class answers for its values, on
 			// every backend, so (= Long (class 1)) holds like the oracle's

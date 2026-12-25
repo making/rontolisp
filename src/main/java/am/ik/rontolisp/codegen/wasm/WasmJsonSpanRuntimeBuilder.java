@@ -60,7 +60,7 @@ final class WasmJsonSpanRuntimeBuilder {
 
 	private static final int OCTETS = WasmLispCompiler.TYPE_I8ARR;
 
-	private static final int I31 = Type.I31.code();
+	private static final Type I31 = Type.I31;
 
 	private static final int QUOTE = '"';
 

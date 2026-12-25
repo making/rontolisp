@@ -303,14 +303,14 @@ final class WasmReadRuntimeBuilder {
 		w.writeUnsignedLeb128(field);
 	}
 
-	private static void refCast(WasmWriter w, int heapType) {
+	private static void refCast(WasmWriter w, int typeIndex) {
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(heapType);
+		w.writeHeapType(typeIndex);
 	}
 
 	private static void emitNull(WasmWriter w) {
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 	}
 
 	private static void i31New(WasmWriter w) {
@@ -368,13 +368,9 @@ final class WasmReadRuntimeBuilder {
 		w.writeUnsignedLeb128(func);
 	}
 
-	private static void refTest(WasmWriter w, int heapType) {
+	private static void refTest(WasmWriter w, int typeIndex) {
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(heapType);
-	}
-
-	private static void i31GetS(WasmWriter w) {
-		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
+		w.writeHeapType(typeIndex);
 	}
 
 	private static void arrayGet(WasmWriter w, int type) {
@@ -1121,13 +1117,13 @@ final class WasmReadRuntimeBuilder {
 		boolean home = ctx.readHome() >= 0;
 		w.write(6);
 		w.write(2);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(16);
 		w.write(Type.I32);
 		w.write(2);
 		w.write(Type.F64);
 		w.write(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(1);
 		w.write(Type.I64);
 		w.write(4);
@@ -2306,14 +2302,11 @@ final class WasmReadRuntimeBuilder {
 
 	/** Pushes 1 when local {@code slot} holds a real number, else 0. */
 	private static void emitTestReal(WasmWriter w, int slot) {
-		int[] types = { Type.I31.code(), WasmLispCompiler.TYPE_BIGNUM, WasmLispCompiler.TYPE_BIGINT,
-				WasmLispCompiler.TYPE_RATIO, WasmLispCompiler.TYPE_FLOAT };
-		for (int i = 0; i < types.length; i++) {
+		WasmEmitHelper.emitIsExactInteger(w, slot);
+		for (int type : new int[] { WasmLispCompiler.TYPE_RATIO, WasmLispCompiler.TYPE_FLOAT }) {
 			getLocal(w, slot);
-			refTest(w, types[i]);
-			if (i > 0) {
-				w.write(Instruction.I32_OR);
-			}
+			refTest(w, type);
+			w.write(Instruction.I32_OR);
 		}
 	}
 
@@ -2392,11 +2385,11 @@ final class WasmReadRuntimeBuilder {
 		setLocal(w, s.base());
 		getLocal(w, s.value());
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		ifVoid(w);
 		getLocal(w, s.value());
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		setLocal(w, s.digit());
 		getLocal(w, s.digit());
@@ -2593,7 +2586,7 @@ final class WasmReadRuntimeBuilder {
 		getLocal(w, cell);
 		w.write(Instruction.REF_IS_NULL);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(Instruction.GET_GLOBAL);
 		w.writeUnsignedLeb128(variable.global());
 		w.write(Instruction.ELSE);
@@ -3514,7 +3507,7 @@ final class WasmReadRuntimeBuilder {
 		// does.
 		w.write(2);
 		w.write(3);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(2);
 		w.write(Type.I32);
 		final int HEAD = 0, LAST = 1, CELL = 2, ISDOT = 3, CH2 = 4;
@@ -4658,7 +4651,7 @@ final class WasmReadRuntimeBuilder {
 		w.write(8);
 		w.write(Type.I32);
 		w.write(2);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		final int RADIX = 0, NEG = 1, END = 2, BYTE = 3, DV = 4, POS = 5, DIGITS = 6, SLASH = 7, START = 8, ACC = 9,
 				NUM = 10;
 		loadMem32(w, CURSOR);
@@ -4850,7 +4843,7 @@ final class WasmReadRuntimeBuilder {
 		WasmWriter w = new WasmWriter(body);
 		w.write(2);
 		w.write(2);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(6);
 		w.write(Type.I32);
 		final int DATA = 0, DIMS = 1, START = 2, COUNT = 3, I = 4, LEN = 5, BYTE = 6, TOTAL = 7;
@@ -5037,7 +5030,7 @@ final class WasmReadRuntimeBuilder {
 		w.write(1);
 		w.write(Type.I32);
 		w.write(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		final int V = 0, N = 1, TAIL = 2;
 		i32(w, 0);
 		setLocal(w, N);
@@ -5101,7 +5094,7 @@ final class WasmReadRuntimeBuilder {
 		WasmWriter w = new WasmWriter(body);
 		w.write(2);
 		w.write(2);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(1);
 		w.write(Type.I32);
 		final int ROWS = 0, RANK = 1, DIMS = 2, LEVEL = 3, D = 4;
@@ -5162,7 +5155,7 @@ final class WasmReadRuntimeBuilder {
 		WasmWriter w = new WasmWriter(body);
 		w.write(2);
 		w.write(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(1);
 		w.write(Type.I32);
 		final int ITEMS = 0, DEPTH = 1, DIMS = 2, OUT = 3, IDX = 4, TAIL = 5, N = 6;
@@ -5174,8 +5167,7 @@ final class WasmReadRuntimeBuilder {
 		refCast(w, WasmLispCompiler.TYPE_HASH_BUCKETS);
 		getLocal(w, DEPTH);
 		arrayGet(w, WasmLispCompiler.TYPE_HASH_BUCKETS);
-		refCast(w, Type.I31.code());
-		i31GetS(w);
+		WasmEmitHelper.castI31GetS(w);
 		w.write(Instruction.I32_NE);
 		ifVoid(w);
 		emitErr(w, ctx, ctx.msgRagged());
@@ -5256,7 +5248,7 @@ final class WasmReadRuntimeBuilder {
 		WasmWriter w = new WasmWriter(body);
 		w.write(2);
 		w.write(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(1);
 		w.write(Type.I32);
 		final int ROWS = 0, PROBE = 1, RANK = 2;
@@ -5312,7 +5304,7 @@ final class WasmReadRuntimeBuilder {
 		WasmWriter w = new WasmWriter(body);
 		w.write(2);
 		w.write(3);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(2);
 		w.write(Type.I32);
 		final int RANK = 0, ROWS = 1, DIMS = 2, DATA = 3, TOTAL = 4, D = 5;
@@ -5370,8 +5362,7 @@ final class WasmReadRuntimeBuilder {
 		refCast(w, WasmLispCompiler.TYPE_HASH_BUCKETS);
 		getLocal(w, D);
 		arrayGet(w, WasmLispCompiler.TYPE_HASH_BUCKETS);
-		refCast(w, Type.I31.code());
-		i31GetS(w);
+		WasmEmitHelper.castI31GetS(w);
 		w.write(Instruction.I32_MUL);
 		setLocal(w, TOTAL);
 		getLocal(w, D);
@@ -5392,7 +5383,7 @@ final class WasmReadRuntimeBuilder {
 		WasmWriter w = new WasmWriter(body);
 		w.write(2);
 		w.write(5);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(4);
 		w.write(Type.I32);
 		final int SINGLE = 0, ROWS = 1, DIMS = 2, TMP = 3, DATA = 4, VAL = 5, RANK = 6, TOTAL = 7, D = 8, I = 9;
@@ -5522,11 +5513,11 @@ final class WasmReadRuntimeBuilder {
 		arrayGet(w, WasmLispCompiler.TYPE_HASH_BUCKETS);
 		setLocal(w, VAL);
 		getLocal(w, VAL);
-		refTest(w, Type.I31.code());
+		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.IF, 0x7C); // (result f64)
 		getLocal(w, VAL);
-		refCast(w, Type.I31.code());
-		i31GetS(w);
+		WasmEmitHelper.castI31GetS(w);
 		w.write(Instruction.F64_CONVERT_S_I32);
 		w.write(Instruction.ELSE);
 		getLocal(w, VAL);
@@ -5840,11 +5831,11 @@ final class WasmReadRuntimeBuilder {
 		}
 		w.write(3);
 		w.write(2);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(23);
 		w.write(Type.I32);
 		w.write(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		final int SLOTS = 0, VAL = 1;
 		final int NSTART = 2, NLEN = 3, QUAL = 4, PSTART = 5, PLEN = 6, MSTART = 7, MLEN = 8, IDX = 9, ENT = 10,
 				LAYADDR = 11, SLOTC = 12, K = 13, SSTART = 14, SLEN = 15, SBASE = 16, SAVC = 17, SAVE = 18, CI = 19,

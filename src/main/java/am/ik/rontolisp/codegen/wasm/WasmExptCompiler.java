@@ -108,7 +108,7 @@ final class WasmExptCompiler {
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(pSlot);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(Type.I31.code());
+		ctx.writer.writeHeapType(Type.I31);
 		ctx.writer.write(Instruction.IF, 0x40);
 		if (guard != null) {
 			emitComplexPowerGuard(ctx, guard, baseSlot, pSlot, rSlot, new int[] { baseSlot });

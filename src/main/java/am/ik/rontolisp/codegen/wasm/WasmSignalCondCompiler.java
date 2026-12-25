@@ -39,7 +39,7 @@ final class WasmSignalCondCompiler {
 			WasmExprCompiler.compileExpr(args.get(1), ctx);
 			ctx.writer.write(Instruction.DROP);
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 			return;
 		}
 		int condSlot = ctx.allocTemp();
@@ -78,7 +78,7 @@ final class WasmSignalCondCompiler {
 		// the way to the handler-case runs them again.
 		WasmErrorCompiler.emitThrowPayload(ctx, LispMacroExpander.handlersRan(args), () -> {
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 		});
 		if (ctx.signalClauseMatch) {
 			ctx.wasmCtrlDepth--;
@@ -87,7 +87,7 @@ final class WasmSignalCondCompiler {
 		ctx.wasmCtrlDepth--;
 		ctx.writer.write(Instruction.END);
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 	}
 
 }

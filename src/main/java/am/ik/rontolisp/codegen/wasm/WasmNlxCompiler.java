@@ -98,14 +98,14 @@ final class WasmNlxCompiler {
 		}
 		WasmExprCompiler.compileExpr(parts.get(1), ctx);
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 		WasmEmitHelper.emitNewCons(ctx);
 		if (parts.size() == 3) {
 			WasmExprCompiler.compileExpr(parts.get(2), ctx);
 		}
 		else {
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 		}
 		WasmEmitHelper.emitNewCons(ctx);
 		ctx.writer.write(Instruction.THROW);
@@ -157,19 +157,19 @@ final class WasmNlxCompiler {
 		}
 		// block $done (result (ref null eq)) -- the whole form's value.
 		ctx.writer.write(Instruction.BLOCK);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		ctx.wasmCtrlDepth++;
 		int doneDepth = ctx.wasmCtrlDepth;
 		int payloadSlot = ctx.allocTemp();
 		// block $h (result (ref null eq)) -- the landing pad, receiving the payload cons.
 		ctx.writer.write(Instruction.BLOCK);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		ctx.wasmCtrlDepth++;
 		int handlerDepth = ctx.wasmCtrlDepth;
 		// try_table (result (ref null eq)) (catch $block-exit $h). Catch labels resolve
 		// without the try_table's own label, so label 0 is block $h here.
 		ctx.writer.write(Instruction.TRY_TABLE);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		ctx.writer.writeUnsignedLeb128(1);
 		ctx.writer.write(Instruction.CATCH);
 		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TAG_BLOCK_EXIT);
@@ -179,7 +179,7 @@ final class WasmNlxCompiler {
 		ctx.catchRegions++;
 		if (parts.size() <= 2) {
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 		}
 		else if (ctx.asyncResume != null) {
 			WasmAsyncEmit.compileGuardedProgn(parts.subList(2, parts.size()), ctx);

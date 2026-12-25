@@ -46,7 +46,7 @@ final class WasmIsqrtCompiler {
 		// a value that is no integer takes the exit of a negative one
 		get(ctx, slot);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(Type.I31.code());
+		ctx.writer.writeHeapType(Type.I31);
 		ctx.writer.write(Instruction.IF);
 		ctx.writer.write(Type.I32);
 		get(ctx, slot);

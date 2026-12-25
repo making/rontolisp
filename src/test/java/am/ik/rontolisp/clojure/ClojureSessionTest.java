@@ -307,9 +307,9 @@ class ClojureSessionTest {
 
 	@Test
 	void aBufferSpellingAThrowableOrStreamClassJoinsTheClassChainWalkOnce() {
-		// a hierarchy runtime without a class spelling carries no class rows; the buffer
-		// that first dispatches on a throwable class adds the class rows' isa? and
-		// readers and the rows resolved so far, a later one only the rows it adds
+		// a hierarchy runtime without a class spelling carries no class table; the buffer
+		// that first dispatches on a throwable class adds the table's isa? and readers
+		// and the rows resolved so far, a later one only the rows it adds
 		ClojureSession session = new ClojureSession();
 		List<String> plain = forms(session.read("(defmulti f class) (defmethod f :default [x] :d)"));
 		assertThat(plain).anyMatch(form -> form.startsWith("(DEFUN C%H-ISA? "))
@@ -324,15 +324,17 @@ class ClojureSessionTest {
 					&& form.contains("(\"java.lang.Throwable\" \"java.lang.Object\" \"java.io.Serializable\")"));
 		List<String> streams = forms(session.read("(defmethod f java.io.Writer [w] :w)"));
 		assertThat(streams).noneMatch(form -> form.contains("DEFUN"))
-			.anyMatch(form -> form.startsWith("(SETQ C%H-SUPERS (APPEND ")
+			.anyMatch(form -> form.startsWith("(RONTOLISP::%CLOJURE-NOTE-CLASS-BASES ")
 					&& form.contains("(\"java.io.StringWriter\" \"java.io.Writer\")")
 					&& !form.contains("\"java.lang.Throwable\" \"java.lang.Object\""));
 		// a reader in a later buffer brings every class class answers, the core kinds too
 		List<String> read = forms(session.read("(ancestors (class 1))"));
-		assertThat(read).anyMatch(form -> form.startsWith("(SETQ C%H-SUPERS (APPEND ")
-				&& form.contains("(\"string\" \"java.io.Serializable\" \"java.lang.CharSequence\"")
-				&& form.contains("(\"java.lang.Long\" \"java.lang.Number\"")
-				&& form.contains("\"java.lang.ArithmeticException\""));
+		assertThat(read)
+			.anyMatch(form -> form.startsWith("(RONTOLISP::%CLOJURE-NOTE-CLASS-BASES ")
+					&& form.contains("(\"string\" \"java.lang.Object\" \"java.io.Serializable\"")
+					&& form.contains("(\"java.lang.Long\" \"java.lang.Number\""))
+			.anyMatch(form -> form.startsWith("(RONTOLISP::%CLOJURE-NOTE-VALUE-CLASSES \"exception\" ")
+					&& form.contains("\"java.lang.ArithmeticException\""));
 	}
 
 	@Test
