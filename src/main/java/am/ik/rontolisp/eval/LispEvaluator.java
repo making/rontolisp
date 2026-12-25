@@ -2676,6 +2676,10 @@ public final class LispEvaluator {
 			requireSingleArg(LispNames.OBJ_TAG, args);
 			return args.get(0) instanceof LispInstance inst ? new LispSymbol(inst.layout().tag()) : LispNil.INSTANCE;
 		}));
+		this.globalEnv.defineFunction(LispNames.OBJ_TYPE, new LispFunction(LispNames.OBJ_TYPE, args -> {
+			requireSingleArg(LispNames.OBJ_TYPE, args);
+			return args.get(0) instanceof LispInstance inst ? inst.layout().type() : LispNil.INSTANCE;
+		}));
 		this.globalEnv.defineFunction(LispNames.OBJ_P, new LispFunction(LispNames.OBJ_P, args -> {
 			requireSingleArg(LispNames.OBJ_P, args);
 			return args.get(0) instanceof LispInstance ? LispTrue.INSTANCE : LispNil.INSTANCE;
@@ -2715,7 +2719,7 @@ public final class LispEvaluator {
 			for (int i = inst.slotCount() - 1; i >= 0; i--) {
 				list = new LispCons(new LispString(inst.layout().slotNames().get(i)), list);
 			}
-			list = new LispCons(new LispString(inst.layout().printName()), list);
+			list = new LispCons(inst.layout().type(), list);
 			return new LispCons(inst.layout().kind() == LispLayout.Kind.CLASS ? LispTrue.INSTANCE : LispNil.INSTANCE,
 					list);
 		}));
@@ -2777,7 +2781,9 @@ public final class LispEvaluator {
 						String streamClass = ClosRegistry.streamClassName(inst);
 						return new LispSymbol(streamClass != null ? streamClass : inst.layout().tag());
 					}
-					return new LispSymbol(builtinTypeName(v).toUpperCase(java.util.Locale.ROOT));
+					String type = builtinTypeName(v);
+					return "t".equals(type) ? LispTrue.INSTANCE
+							: new LispSymbol(type.toUpperCase(java.util.Locale.ROOT));
 				}));
 		this.globalEnv.defineFunction(LispNames.FIND_CLASS, new LispFunction(LispNames.FIND_CLASS, args -> {
 			// (find-class symbol &optional (errorp t) environment) -- a registered class
@@ -4346,11 +4352,13 @@ public final class LispEvaluator {
 				}));
 		this.globalEnv.defineFunction(LispNames.PRINT_CASED_TYPE_NAME_INTERNAL,
 				new LispFunction(LispNames.PRINT_CASED_TYPE_NAME_INTERNAL, args -> {
-					requireSingleArg(LispNames.PRINT_CASED_TYPE_NAME_INTERNAL, args);
-					return printControlsInEffect()
-							? eval(LispMacroExpander.expandPrintedTypeName(quoteValue(args.get(0)), true),
-									this.globalEnv)
-							: args.get(0);
+					if (args.size() != 2) {
+						throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
+								LispNames.PRINT_CASED_TYPE_NAME_INTERNAL + " expects 2 arguments, got " + args.size());
+					}
+					LispCons call = new LispCons(new LispSymbol(LispNames.PRINT_CASED_TYPE_NAME_INTERNAL), new LispCons(
+							quoteValue(args.get(0)), new LispCons(quoteValue(args.get(1)), LispNil.INSTANCE)));
+					return eval(LispMacroExpander.expandPrintedTypeName(call, printControlsInEffect()), this.globalEnv);
 				}));
 		// The package half of %print-cased's fast path: under the pristine cl-user no
 		// qualified symbol is accessible, so the raw conversion is exact.
@@ -16509,26 +16517,36 @@ public final class LispEvaluator {
 			return callSetfExpander(exp, accessor, args);
 		}
 		List<LispVal> temps = new ArrayList<>();
-		for (int i = 0; i < args.size(); i++) {
-			temps.add(freshSetfTemp("arg"));
+		List<LispVal> values = new ArrayList<>();
+		// A keyword stands for itself: a &key parameter is found by it.
+		List<LispVal> reads = new ArrayList<>();
+		for (LispVal arg : args) {
+			if (arg instanceof LispSymbol symbol && symbol.isKeyword()) {
+				reads.add(arg);
+				continue;
+			}
+			LispSymbol temp = freshSetfTemp("arg");
+			temps.add(temp);
+			values.add(arg);
+			reads.add(temp);
 		}
 		if (entry instanceof DefsetfShort shortForm) {
 			LispSymbol store = freshSetfTemp("new");
 			List<LispVal> update = new ArrayList<>();
 			update.add(new LispSymbol(shortForm.updateFn()));
-			update.addAll(temps);
+			update.addAll(reads);
 			update.add(store);
-			return List.of(consList(temps), consList(new ArrayList<>(args)), consList(List.of(store)), consList(update),
-					consList(prepend(accessor, temps)));
+			return List.of(consList(temps), consList(values), consList(List.of(store)), consList(update),
+					consList(prepend(accessor, reads)));
 		}
 		DefsetfLong lng = (DefsetfLong) entry;
 		List<LispVal> storeSyms = new ArrayList<>();
 		for (int i = 0; i < Math.max(1, lng.storeParams().size()); i++) {
 			storeSyms.add(freshSetfTemp("new"));
 		}
-		LispVal storeForm = evalDefsetfLongBody(lng, accessor, temps, storeSyms);
-		return List.of(consList(temps), consList(new ArrayList<>(args)), consList(storeSyms), storeForm,
-				consList(prepend(accessor, temps)));
+		LispVal storeForm = evalDefsetfLongBody(lng, accessor, reads, storeSyms);
+		return List.of(consList(temps), consList(values), consList(storeSyms), storeForm,
+				consList(prepend(accessor, reads)));
 	}
 
 	/**
@@ -16540,16 +16558,7 @@ public final class LispEvaluator {
 		List<LispVal> lambdaForm = new ArrayList<>();
 		lambdaForm.add(new LispSymbol(LispNames.LAMBDA));
 		lambdaForm.add(exp.lambdaList());
-		if (exp.envVar() != null) {
-			List<LispVal> letForm = new ArrayList<>();
-			letForm.add(new LispSymbol(LispNames.LET));
-			letForm.add(consList(List.of(consList(List.of(new LispSymbol(exp.envVar()), LispNil.INSTANCE)))));
-			letForm.addAll(blockedBody(accessor, exp.body()));
-			lambdaForm.add(consList(letForm));
-		}
-		else {
-			lambdaForm.addAll(blockedBody(accessor, exp.body()));
-		}
+		lambdaForm.addAll(expanderBody(accessor, exp.body(), exp.envVar()));
 		List<LispVal> call = new ArrayList<>();
 		call.add(consList(lambdaForm));
 		for (LispVal a : args) {
@@ -16564,30 +16573,53 @@ public final class LispEvaluator {
 	}
 
 	/**
-	 * Evaluates a {@code defsetf} long-form body with its params bound to the temp
-	 * symbols.
+	 * Evaluates a {@code defsetf} long-form body, its store variables bound to the store
+	 * symbols and its lambda list to what stands for the arguments of the place, an
+	 * {@code &environment} parameter to nil.
 	 */
-	private LispVal evalDefsetfLongBody(DefsetfLong lng, LispSymbol accessor, List<LispVal> temps,
+	private LispVal evalDefsetfLongBody(DefsetfLong lng, LispSymbol accessor, List<LispVal> arguments,
 			List<LispVal> storeSyms) {
-		List<LispVal> params = new ArrayList<>();
-		for (LispVal p : lng.argParams()) {
-			if (p instanceof LispSymbol s && "&ENVIRONMENT".equals(s.name())) {
+		// The store variables are required: they come ahead of the keywords.
+		List<LispVal> params = new ArrayList<>(lng.storeParams());
+		String envVar = null;
+		for (int i = 0; i < lng.argParams().size(); i++) {
+			LispVal param = lng.argParams().get(i);
+			if (param instanceof LispSymbol s && "&ENVIRONMENT".equals(s.name())) {
+				envVar = i + 1 < lng.argParams().size() && lng.argParams().get(i + 1) instanceof LispSymbol e ? e.name()
+						: null;
 				break;
 			}
-			params.add(p);
+			params.add(param);
 		}
-		params.addAll(lng.storeParams());
 		List<LispVal> lambdaForm = new ArrayList<>();
 		lambdaForm.add(new LispSymbol(LispNames.LAMBDA));
 		lambdaForm.add(consList(params));
-		lambdaForm.addAll(blockedBody(accessor, lng.body()));
+		lambdaForm.addAll(expanderBody(accessor, lng.body(), envVar));
 		List<LispVal> call = new ArrayList<>();
 		call.add(consList(lambdaForm));
-		for (int i = 0; i < params.size(); i++) {
-			LispVal arg = i < temps.size() ? temps.get(i) : storeSyms.get(i - temps.size());
-			call.add(quoteForm(arg));
+		for (LispVal store : storeSyms.subList(0, lng.storeParams().size())) {
+			call.add(quoteForm(store));
+		}
+		for (LispVal argument : arguments) {
+			call.add(quoteForm(argument));
 		}
 		return eval(consList(call), lng.env());
+	}
+
+	/**
+	 * The body of an expander's lambda: its forms in the block of the access function,
+	 * the {@code &environment} variable, when there is one, bound to nil around them.
+	 */
+	private static List<LispVal> expanderBody(LispSymbol accessor, List<LispVal> body, @Nullable String envVar) {
+		List<LispVal> blocked = blockedBody(accessor, body);
+		if (envVar == null) {
+			return blocked;
+		}
+		List<LispVal> letForm = new ArrayList<>();
+		letForm.add(new LispSymbol(LispNames.LET));
+		letForm.add(consList(List.of(consList(List.of(new LispSymbol(envVar), LispNil.INSTANCE)))));
+		letForm.addAll(blocked);
+		return List.of(consList(letForm));
 	}
 
 	/**

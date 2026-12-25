@@ -2450,12 +2450,6 @@ class RontoLispCliTest {
 		assertThat(internalDump).contains("(DEFUN CL::%STRING-COMPARE (SA ").contains("\n(DEFUN %STRING-COMPARE (A B ");
 		assertThat(runCli("", "-e", internalDump)).isEqualTo(runCli("", "-e", internal))
 			.contains("((:MINE 1) 2 A99OC)");
-		// The library's type-of interns the spelling it computes verbatim, whatever
-		// package is current (%home-spelling). A compile reading the dump leaves that
-		// call as it is, where a one-argument intern of its program reads *package*:
-		// read so, the type came back a symbol of the current package named
-		// |A99OWN::A99OC|.
-		assertThat(runCli("", "-e", internalDump, "--dump-ir")).contains("(INTERN (%HOME-SPELLING (SUBSEQ S 7)))");
 		// What the dump writes into a form is spelled for the package the form is read
 		// back in. In one that does not use cl, or shadows a name of it, a lowering's
 		// IF and a nil the source spelled cl:nil would be the package's own symbols:

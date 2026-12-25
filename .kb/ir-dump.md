@@ -148,15 +148,13 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
   (`CurrentPackageIntern.leavesClUser`). The pass has been over the program a dump prints:
   what it holds is a library's call of a spelling it baked, a lowering's, or the `cl-user` arm
   the pass wrote. Read as the reading compile's PROGRAM each was made to read `*package*`:
-  `type-of` answered `|PKG::NAME|` (ci-spec
-  `a-package-defining-an-implementation-internal-name-...`, the JVM alone), and
   `%baked-symbols`, which fills its table by such calls, looked in the table being filled --
   the compiled dump of a program that leaves `cl-user` overflowed the stack, never ended, or
   stopped at its first run-time read with `Unhandled condition: NIL` (2026-12-25). Two halves:
   - **The pass leaves a whole definition of an implementation name**, `(defun cl::%name ...)`,
     which only a dumped library spells (`ImplementationNames`; `isClInternal` holds fewer, not
-    `%baked-symbols`), and a call over `(%home-spelling text)`, the library's spelling of the
-    verbatim call. Pinned by
+    `%baked-symbols`), and a call over `(%home-spelling text)`, a dump's or a lowering's
+    spelling of the verbatim call. Pinned by
     `CurrentPackageScanTest#internReadsThePackageOnlyWhereTheProgramCanLeaveClUser`.
   - **Any other form holding such a call prints twice** (`spellingVerbatimCalls`, over the
     pass's own walk): `#-rontolisp-interpreter` with the call over `(%home-spelling name)`,

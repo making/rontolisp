@@ -1525,6 +1525,20 @@ public final class ClosRegistry {
 	}
 
 	/**
+	 * Whether every value of the class of this name is an instance whose type is its
+	 * layout's name: a structure, a condition or a class of a program's or a library's.
+	 * Not so of a standard name with no entry here, nor of rontolisp's own names, the
+	 * Gray stream classes, whose instances the {@link #COMPOSITE_STREAM_CLASS_NAMES} are.
+	 * @param className the name, as spelled
+	 * @return whether the class is known to have no other value
+	 */
+	public static boolean hasInstancesAlone(LispSymbol className) {
+		PackageRegistry.QualifiedName qualified = className.qualifiedName();
+		return !UNREGISTERED_TYPE_NAMES.contains(className.unqualifiedName()) && (qualified == null
+				|| !LispNames.RONTOLISP_PKG.equals(PackageRegistry.canonicalBuiltinName(qualified.pkg())));
+	}
+
+	/**
 	 * The {@link #FIND_CLASS_ONLY_CLASS_NAMES} whose metaobjects are
 	 * {@link #STANDARD_CLASS_NAME} instances: the roots of the instances, as a class's
 	 * and a structure's are, and {@code structure-class}, a metaclass (SBCL 2.2.9's

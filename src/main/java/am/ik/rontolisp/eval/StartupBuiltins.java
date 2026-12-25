@@ -72,7 +72,7 @@ final class StartupBuiltins {
 			"%PUTHASH", "RONTOLISP::%COPY-EQUAL-TABLE",
 			// instances of structures
 			"COPY-STRUCTURE", "%OBJ-IS", "%OBJ-NEW", "%OBJ-P", "%OBJ-REF", "%OBJ-SET", "%OBJ-SLOT-INDEX", "%OBJ-TAG",
-			"%OBJ-WHICH",
+			"%OBJ-TYPE", "%OBJ-WHICH",
 			// calls, values, conditions
 			"APPLY", "ERROR", "FUNCALL", "SIGNAL", "SIMPLE-CONDITION-FORMAT-ARGUMENTS",
 			"SIMPLE-CONDITION-FORMAT-CONTROL", "VALUES", "VALUES-LIST", "WARN", "%ERROR", "%MAKE-CONDITION-RUNTIME",
