@@ -301,12 +301,10 @@ TYPE by checking it over every operand. Pinned by
 `statically-typed-print-arguments`.
 
 ### `%string-concat` byte-copies instead of rendering through the value printer
-`%string-concat` (what `format`, `concatenate 'string` and every `(setf (aref s i) c)` spelling
-lower through) is a byte copy (`WasmStringRuntimeBuilder.buildStringConcatBody`), not a capture-mode
-render, so one immutable-string rebuild site does not drag in the value-printer family. Its operands
-are strings by contract -- the interpreter throws and the JVM `CHECKCAST`s otherwise; on wasm a
-non-string traps on the cast. `%schar-set-runtime` passes a one-element character vector, not
-`(string c)`, for the same reason. It pays only where concat was the only printer edge (a print-free
+`%string-concat` (what `format` and `concatenate 'string` lower through) is a byte copy
+(`WasmStringRuntimeBuilder.buildStringConcatBody`), not a capture-mode render, so a site of it does
+not drag in the value-printer family. Its operands are strings by contract -- the interpreter throws
+and the JVM `CHECKCAST`s otherwise; on wasm a non-string traps on the cast. It pays only where concat was the only printer edge (a print-free
 concat-only module halves; `zlib` does not move). Pinned by
 `LispEvaluatorTest#internalStringConcatCopiesBytes` and ci-spec
 `internal-string-concat-copies-bytes`.

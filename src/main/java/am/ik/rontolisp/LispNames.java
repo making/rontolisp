@@ -4375,14 +4375,16 @@ public final class LispNames {
 	/**
 	 * The {@code %str-fresh} internal form: "this value, as a FRESH mutable string". The
 	 * compile backends compile the argument and finish with the mutable-result wrap every
-	 * flipped string producer emits (a non-string passes through). Two callers: the
-	 * pure-builtin fold spells the result of a fresh-string producer over literal
-	 * arguments as {@code (%str-fresh "...")}, so each evaluation answers a fresh mutable
-	 * string while the constant stays a constant ({@code .kb/pure-builtin-fold.md}); and
-	 * the first-class {@code #'concatenate} wrapper wraps its {@code %string-concat}
-	 * reduce in it, so the funcall spelling answers the identity call position answers
-	 * ({@code .kb/string-write-runtime.md}). Never read from source. The interpreter,
-	 * whose strings are mutable already, binds it as a copy.
+	 * flipped string producer emits (a mutable string and a non-string pass through).
+	 * Three callers: {@link #SCHAR_SET_RUNTIME}, for the copy a write into an immutable
+	 * string lands on; the pure-builtin fold spells the result of a fresh-string producer
+	 * over literal arguments as {@code (%str-fresh "...")}, so each evaluation answers a
+	 * fresh mutable string while the constant stays a constant
+	 * ({@code .kb/pure-builtin-fold.md}); and the first-class {@code #'concatenate}
+	 * wrapper wraps its {@code %string-concat} reduce in it, so the funcall spelling
+	 * answers the identity call position answers ({@code .kb/string-write-runtime.md}).
+	 * Never read from source. The interpreter, whose strings are mutable already, binds
+	 * it as a copy.
 	 */
 	public static final String STR_FRESH = "%STR-FRESH";
 
@@ -5323,13 +5325,13 @@ public final class LispNames {
 	/**
 	 * The {@code %schar-set-runtime} internal helper: {@link #SCHAR_SET}'s whole
 	 * compile-path body as ONE defun, {@code (%schar-set-runtime s i c)} answering the
-	 * string the write leaves behind (the same object when it is a mutable character
-	 * vector, a fresh one when the rebuild had to run). Injected once per program by
+	 * string the write leaves behind (the object it was given when that is mutable, a
+	 * mutable copy of an immutable one). Injected once per program by
 	 * {@code LispMacroExpander.expandTopLevelDefinitions} so that a
-	 * {@code (setf (aref v i) x)} site is a call rather than an inlined subseq/concat
-	 * rebuild -- see {@code .kb/wasm-shared-coercion.md} for the same lesson applied to
-	 * the numeric coercion ladder. The interpreter never sees it: it has a real in-place
-	 * {@code %schar-set} primitive.
+	 * {@code (setf (aref v i) x)} site is a call rather than the checks, the copy and the
+	 * store inlined -- see {@code .kb/wasm-shared-coercion.md} for the same lesson
+	 * applied to the numeric coercion ladder. The interpreter never sees it: it has a
+	 * real in-place {@code %schar-set} primitive.
 	 */
 	public static final String SCHAR_SET_RUNTIME = "%SCHAR-SET-RUNTIME";
 

@@ -1,7 +1,7 @@
-# The string arm of an indexed write is ONE function, not an inlined rebuild
+# The string arm of an indexed write is ONE function, not an inlined store
 
 **Invariant: no `(setf (aref v i) x)` / `(setf (elt v i) x)` / `(setf (char s i) c)` site emits the
-string rebuild inline. Every one of them calls `%schar-set-runtime`, which the program carries at
+string store inline. Every one of them calls `%schar-set-runtime`, which the program carries at
 most once.**
 
 ## The lowering
@@ -26,14 +26,17 @@ fails before the bound and the site is the pre-check shape plus the token
   no constant or variable once ahead of the `stringp` dispatch (after a non-trivial subscript), so
   neither arm compiles it twice: 5,167 B with and without a `let` around it (was 7,026 vs 6,470 for a
   four-call `list`, 2026-12-02). Test: `LispMacroExpanderTest`, the string-write-runtime case.
-- `scharSetRuntimeDefun()` answers **the string the write leaves behind** -- the same object for a
-  mutable character vector, a fresh one for an immutable string; one call-site shape serves both.
-  The `setq` stores an immutable string's rebuild back into its VARIABLE (lite semantics). A string
-  form that is no variable (ANSI `char.order.2`, `(progn ... s)`) binds it once and compares the
+- `scharSetRuntimeDefun()` answers **the string the write leaves behind, a mutable one always** --
+  the object it was given, or a mutable copy of an immutable string -- stored into through
+  `%row-major-aset`; one call-site shape serves both. The `setq` stores the copy into the VARIABLE
+  (lite semantics), and every later write goes to that object: an alias, a view or a callee handed
+  it between two writes sees the second, as in the interpreter. A string form that is no variable (ANSI `char.order.2`, `(progn ... s)`) binds it once and compares the
   answer with `eq`: a mutable string was written in place; an immutable one signals at run time,
   where the compile used to refuse. Pin: ci-spec `string-fill-pointer-inactive-slots`.
-- **The rebuild uses `%subseq-core`, not `subseq`**: it runs only where `%arrayp` said no, so
-  `expandSubseqCompat`'s general-array copy arm is dead there. 7,187-byte helper vs **665**.
+- **The copy is `%str-fresh`, not a whole `%subseq-core`**, whose list lane lets the variable hold a
+  cons as far as the type fold knows: a module that prints what it stored into then keeps the
+  printer's list arm. `(setf (aref v i) ..)` in a loop and a `print` of the vector, size level:
+  5,281 B against 6,933 (2026-12-25).
 - **Injection**: `withScharSetRuntime` in `expandTopLevelDefinitions`, at both exits (the same two
   `withFormatRenderer` uses, `.kb/format.md`). It must scan the PRE-expansion program, so it names
   the PLACE HEADS (`aref`/`svref`/`elt`/`char`/`schar`/`row-major-aref`/`%schar-set`, any
@@ -42,31 +45,30 @@ fails before the bound and the site is the pre-check shape plus the token
 - The interpreter never runs `expandTopLevelDefinitions`; its `%schar-set` is a real in-place
   primitive.
 
-**Why a function**: the rebuild is two `subseq`s, a `string` and two `%string-concat`s, and
-`subseq` lowered to an inline copy LOOP -- kilobytes of wasm at every site, paid even by an array-only
-program, because nothing in `(setf (aref m i) 0.0)` says `m` is not a string. As a shared
-helper a site costs a small call instead, on the JVM as on wasm. **The crossover is one site**;
+**Why a function**: inline, the checks, the copy and the store were kilobytes of wasm at every site,
+paid even by an array-only program, because nothing in `(setf (aref m i) 0.0)` says `m` is not a
+string. As a shared helper a site costs a small call instead, on the JVM as on wasm. **The crossover is one site**;
 a program with no live site is unchanged (helper injected, then shaken out). What is left in a site
 is `%aset` itself, whose GENERAL arm is a call too (`_arr_set`, `.kb/subseq-runtime.md`); the
 packed arms stay inline on purpose. Same lesson as `.kb/wasm-shared-coercion.md`,
 `.kb/format.md`'s `%fixed-decimal`.
 
 ## A string LITERAL is never written, on any backend
-**Invariant: `(setf (char|schar|aref|elt s i) c)` where `s` holds a string LITERAL rebuilds the
-string and rebinds the place on ALL FOUR backends; the source constant is untouched and
+**Invariant: `(setf (char|schar|aref|elt s i) c)` where `s` holds a string LITERAL writes a mutable
+copy and rebinds the place to it on ALL FOUR backends; the source constant is untouched and
 `(eq (f) (f))` on a literal stays `T`.** Where the place cannot be rebound the write is an ERROR on
 all four -- at compile time on the three compile paths, at run time in the interpreter.
 
 - The reader marks its own `LispString`s (`LispString.literal`, `LispReader`'s `StringToken` arm,
   read by `sourceLiteral()`), because that object IS the program text. Nothing else is marked --
-  `copy-seq`/`concatenate`/`subseq`/`format` results and the rebuilt string are ordinary.
+  `copy-seq`/`concatenate`/`subseq`/`format` results and that copy are ordinary.
 - Interpreter: `LispEvaluator.evalScharSet` (a `%SCHAR-SET` arm in `evalCons`, not a plain builtin
   call, because the callee cannot rebind its caller's variable) hands `Environment.scharSet` a
   rebind hook only when the place subform is a SYMBOL. `Environment.scharSet` owns the rule: bounds
   first, then the literal branch (`LispString.withCharAt` through the hook, else throw), then the
   in-place write. `%schar-set` as a first-class value has no hook and refuses a literal.
-- **Limits, not silent**: the place must be a VARIABLE, and the update is invisible through an
-  alias taken before the write (`(let* ((s "abc") (a s)) (setf (schar s 0) #\Z) (list s a))` is
+- **Limits, not silent**: the place must be a VARIABLE, and an alias taken before the FIRST write
+  keeps the literal (`(let* ((s "abc") (a s)) (setf (schar s 0) #\Z) (list s a))` is
   `("Zbc" "abc")` on all four, 2026-11-25).
 
 ### The BULK writes
@@ -338,7 +340,9 @@ that string; the next store makes the vector again ("The first store" above).
   `dom_reactor`, `bench-report`'s `hash` / `clos` / `list`: byte-identical).
 - **What it costs**: a store behind a whole reading makes the vector's `TYPE_CHAR`s again, 18-22
   ns a character (`_str_char_at`, a call each) where the render is 13 at the same load -- a
-  writer alternating one store with one whole reading pays +60 % (below). An index into a
+  writer alternating one store with one whole reading pays +60 % (below). At the speed levels a
+  string of one-byte characters is read by its bytes ("In place" below), which takes the +60 %
+  back. An index into a
   multi-byte vector behind its whole reading costs its distance from the string's cursor until
   the next store.
 
@@ -379,14 +383,58 @@ character vector copies the slice, so nothing here is quadratic. `position`/`fin
 the sequence to a list (`buildPositionScan`, `.kb/seq-coerce-runtime.md`); `count`, `reduce`, a
 `:key` scan, `every`/`some` and `remove`/`substitute` still do, per call (`seqAsListForm`).
 
-### Unfinished
-If `%schar-set-runtime` becomes hot (one call per character written in `make-string` fill loops),
-the answer is a fast path at the SITE -- a `ref.test` on the mutable-vector representation before
-the call -- NOT a return to inlining the rebuild. Measured 2026-12-24 on wasm (the load and runs
-of the table above, 2,000-character buffer): `(setf (char s i) c)` and `(setf (aref s i) c)`
-130-170 ns a store, `(char s i)` 60-85 ns a read where `(aref s i)` is 14.
+### In place (wasm-GC, the speed levels)
+**Invariant: `%schar-set-runtime` opens with the store that needs no call
+(`WasmCharCompiler.emitStoreInPlace`): a cell with storage of its own whose marker says characters,
+a `TYPE_CHAR`, an i31 below the storage's length. Anything else falls through to the body with
+nothing changed, so every report, their order and a first store are the body's alone.** What a store
+cost was the calls making its checks, not the site's call: the arm is in the function, not at the
+site. `_arr_set` makes a string in string form a vector from its bytes where each character is one,
+and `_str_char_ref` and `_charvec_p` have arms of the same kind
+([string-index-cost.md](string-index-cost.md), "In place").
+
+- **At `--optimize=size` none of the four is emitted**: +284 B on `words.lisp`, +338 on `zlib` where
+  they are.
+- The arm returns with the multiple-value channel as it found it, which is sound because no call of
+  the function is in tail position (`.kb/multiple-values.md`).
+- **A view pays for the tests that fail**, 12-15 ns an access.
+
+Measured 2026-12-26 (x86-64, load 22, wasmtime 51, Preview 1, least of 3 runs in turn with the build
+before; ms for 6,000,000 accesses of a 2,000-character string):
+
+| access | speed levels | size level |
+| --- | ---: | ---: |
+| `(setf (char s i) c)`, a `make-string` buffer | 430 -> 90 | 605 -> 515 |
+| `(setf (aref s i) c)` of it | 512 -> 121 | 637 -> 587 |
+| `(setf (char s i) c)` of a vector with a fill pointer | 458 -> 81 | 555 -> 487 |
+| `(setf (char s i) c)` through a view | 672 -> 760 | 806 -> 730 |
+| `(setf (aref v i) x)`, a general vector | 105 -> 65 | 314 -> 316 |
+| `(char s i)`, a `make-string` buffer | 243 -> 82 | 334 -> 310 |
+| `(char s i)`, a string in string form | 210 -> 116 | 283 -> 282 |
+| `(char s i)`, a vector with a fill pointer | 241 -> 84 | 336 -> 312 |
+| `(char s i)` through a view | 337 -> 408 | 454 -> 444 |
+| `copy-seq` of 2,000 characters and one store, 6,000 times | 239 -> 104 | |
+| the same of 8 characters, 1,500,000 times | 663 -> 496 | |
+
+At load 95 (2026-12-25, least of 5): jzon `parse` 785 -> 571, `bench-report/heldout/words.lisp` 895 ->
+690, `bench-report/programs/string.lisp` 404 -> 249.
+
+Raw / gzip -9 bytes. Speed level: `words.lisp` 14,560 / 6,638 -> 14,844 / 6,774; `zlib` 91,136 / 33,498
+-> 91,474 / 33,674; `string.lisp` 20,299 / 9,062 -> 20,439 / 9,137; `sort.lisp` 12,898 / 6,085 -> 12,952
+/ 6,115; a jzon program 506,279 / 160,799 -> 505,981 / 160,896. Size level, where only the copy of a
+literal changed: hello-clack 371,631 / 185,389 -> 371,568 / 185,356; hello-ningle 757,745 / 366,134 ->
+757,683 / 366,095; httpbin 97,744 / 50,672 -> 97,677 / 50,628; spring-di 1,097,485 / 633,976 ->
+1,097,421 / 633,902; `zlib` and `words.lisp` byte-identical. A program without a string store
+(`hello_world`, `pi_approx`, `dom_reactor`, `hash`, `list`, `sieve`, `matmul`) is byte-identical at
+both. **One kind of program grows at the size level**: it stores into a literal and holds no other
+array (`(let ((s "abc")) (setf (char s 0) #\X) (print s))`, 3,685 -> 4,978 B): the variable can hold a
+cell now, so the printer keeps its array arm. JVM class of the same program 19,995 -> 15,713 B, of the
+`aref` loop above 23,247 -> 20,861.
 
 ## Pinning tests
+- In place: `WasmLispCompilerIntegrationTest.aCharacterVectorIndexAgreesAcrossTheFourSpellings`
+  (655,360 stores and as many reads each of a buffer and of a string in string form under 300 M fuel:
+  201 M measured, 397 M without the arms).
 - `LispMacroExpanderTest.aStringWriteSiteIsOneCallAndNotAnInlinedSubseqConcatRebuild` (the site
   names `%SCHAR-SET-RUNTIME` and none of `SUBSEQ`/`%STRING-CONCAT`/`%ARRAYP`),
   `.theStringWriteRuntimeIsInjectedForAnArrayPlaceAndOmittedWithoutOne`,
@@ -395,7 +443,8 @@ of the table above, 2,000-character buffer): `(setf (char s i) c)` and `(setf (a
   `LispEvaluatorTest.evalSetfEltDispatchesOverListStringAndVector`,
   `JvmLispCompilerTest.compileSetfEltOnAStringMutatesIt`,
   `WasmLispCompilerIntegrationTest.compileSetfEltDispatchesOverListStringAndVector`.
-- LITERAL rule: ci-spec `string-literal-write-cross-backend`;
+- LITERAL rule: ci-spec `string-literal-write-cross-backend` (an alias, a view and a callee between
+  two writes included) and `WasmLispCompilerIntegrationTest.compileScharSetfMutatesCharVectorInPlace`;
   `LispEvaluatorTest.aStringLiteralIsSharedAcrossEvaluationsOnEveryBackend`,
   `#aWriteThroughAStringLiteralRebindsThePlaceAndLeavesTheConstant`,
   `#aWriteThroughAStringLiteralWithNoVariablePlaceIsAnError`,

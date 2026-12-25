@@ -2,6 +2,7 @@ package am.ik.rontolisp.codegen.wasm;
 
 import java.util.List;
 
+import am.ik.rontolisp.ArrayElementTypes;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispNames;
@@ -43,8 +44,12 @@ final class WasmCharCompiler {
 		// is a string that is no string: _str_char_ref lands under the register's
 		// operator. The subscript stays BOXED into _str_char_ref, whose bound check
 		// reports an out-of-range one (a wide integer included) as the operator's
-		// type-error naming (INTEGER 0 (capacity)).
-		WasmEmitHelper.emitIndexCheck(ctx);
+		// type-error naming (INTEGER 0 (capacity)). At the speed levels _str_char_ref
+		// asks
+		// for the integer too, behind its reads in place: no call of the site's own.
+		if (ctx.optimize.prefersSizeOverSpeed()) {
+			WasmEmitHelper.emitIndexCheck(ctx);
+		}
 		WasmOperandTypes.emitCall(ctx, WasmLispCompiler.FUNC_STR_CHAR_REF);
 		if (codeOnly) {
 			ctx.charCodeLeft = cons;
@@ -447,6 +452,95 @@ final class WasmCharCompiler {
 			tail = new LispCons(parts.get(k), tail);
 		}
 		return (LispCons) tail;
+	}
+
+	/**
+	 * In front of the body of the shared string store ({@code %schar-set-runtime}), at
+	 * the speed levels: a character stored into a character vector with storage of its
+	 * own, at a fixnum below its capacity, is stored here and the string answered.
+	 * Everything else -- the first store into a string in string form or an immutable
+	 * one, a view of a string, an operand the body reports -- falls through to the body
+	 * with nothing changed. The checks are the body's, each made by a type test of the
+	 * parameter it is about, in one function: what the store cost was the calls making
+	 * them ({@code .kb/string-write-runtime.md}).
+	 * @param ctx the compile context, at the start of the function's body
+	 * @param string the local holding the string
+	 * @param index the local holding the boxed subscript
+	 * @param character the local holding the character
+	 */
+	static void emitStoreInPlace(WasmLispCompiler.Ctx ctx, int string, int index, int character) {
+		if (!WasmIntFusionCompiler.speedTradesEnabled(ctx)) {
+			return;
+		}
+		WasmWriter w = ctx.writer;
+		int cell = WasmLispCompiler.TYPE_CELL;
+		int cons = WasmLispCompiler.TYPE_CONS;
+		int buckets = WasmLispCompiler.TYPE_HASH_BUCKETS;
+		// block $general { block $other (result eqref) { tests; store; return } drop }: a
+		// failed cast leaves through $other with the value it refused, a failed test
+		// through $general.
+		w.write(Instruction.BLOCK, WasmLispCompiler.BLOCKTYPE_EMPTY);
+		w.write(Instruction.BLOCK);
+		w.writeRefType(true, Type.EQ);
+		get(w, string);
+		WasmArrayCompiler.brOnCastFail(w, cell);
+		structGet(w, cell, WasmLispCompiler.CELL_STORAGE_FIELD);
+		w.write(Instruction.TEE_LOCAL);
+		ctx.writeScratchIndex(WasmLispCompiler.Ctx.Scratch.STORAGE);
+		w.write(Instruction.REF_IS_NULL);
+		w.write(Instruction.BR_IF, 1);
+		// characters', where the marker of its (fill-pointer . (adjustable . marker))
+		// says so
+		get(w, string);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+		w.writeHeapType(cell);
+		structGet(w, cell, WasmLispCompiler.CELL_META_FIELD);
+		structGet(w, cons, 1);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+		w.writeHeapType(cons);
+		structGet(w, cons, 1);
+		w.write(Instruction.I32_CONST);
+		w.writeSignedLeb128(WasmArrayCompiler.elementTypeMarker(ArrayElementTypes.CHARACTER));
+		w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
+		w.write(Instruction.REF_EQ);
+		w.write(Instruction.I32_EQZ);
+		w.write(Instruction.BR_IF, 1);
+		get(w, character);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		w.writeHeapType(WasmLispCompiler.TYPE_CHAR);
+		w.write(Instruction.I32_EQZ);
+		w.write(Instruction.BR_IF, 1);
+		get(w, index);
+		WasmArrayCompiler.brOnCastFail(w, Type.I31);
+		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
+		w.write(Instruction.GET_LOCAL);
+		ctx.writeScratchIndex(WasmLispCompiler.Ctx.Scratch.STORAGE);
+		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
+		w.write(Instruction.I32_GE_U);
+		w.write(Instruction.BR_IF, 1);
+		w.write(Instruction.GET_LOCAL);
+		ctx.writeScratchIndex(WasmLispCompiler.Ctx.Scratch.STORAGE);
+		get(w, index);
+		WasmEmitHelper.castI31GetS(w);
+		get(w, character);
+		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_SET);
+		w.writeUnsignedLeb128(buckets);
+		get(w, string);
+		w.write(Instruction.RETURN);
+		w.write(Instruction.END);
+		w.write(Instruction.DROP);
+		w.write(Instruction.END);
+	}
+
+	private static void get(WasmWriter w, int local) {
+		w.write(Instruction.GET_LOCAL);
+		w.writeUnsignedLeb128(local);
+	}
+
+	private static void structGet(WasmWriter w, int type, int field) {
+		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
+		w.writeUnsignedLeb128(type);
+		w.writeUnsignedLeb128(field);
 	}
 
 	/** {@code (char-code ch)}. */

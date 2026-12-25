@@ -32,7 +32,6 @@ The STRING lane answers a MUTABLE CHARACTER VECTOR (`_subseqCv` JVM, `_subseq_st
   `sequenceTypeErrorOf(x, SUBSEQ)` (the interpreter already refused it). The bit is not optional: a
   test that a string passes too keeps the copy arm in a program of strings alone (`vectorp` +2.4 KB
   on a string `subseq` program; the shared kind without the bit +4.4 KB on `fractal.lisp`).
-- `%schar-set-runtime` stays spelled `%subseq-core`, not `%subseq-runtime`.
 
 ## `%array-alike` -- the copy is the SAME KIND as the source
 **Invariant: `(%array-alike seq n)` answers a fresh zero-filled rank-1 array whose element

@@ -4819,7 +4819,7 @@ public final class LispMacroExpander {
 						// A STRING is a rank-1 character array, so (setf (aref s i) c) is
 						// legal CL -- and `s` may be a string OR an array at run time
 						// (ironclad's byte-array-to-hex-string fills a make-string buffer
-						// this way). Dispatch: %aset for an array, the schar-set rebuild
+						// this way). Dispatch: %aset for an array, the schar-set store
 						// for a string. Only a variable place can take the string branch
 						// (see expandScharSetFunctional's lite semantics). An svref place
 						// names a simple vector (CLHS svref), so it has no string arm. A
@@ -4915,7 +4915,7 @@ public final class LispMacroExpander {
 					// (setf (row-major-aref array k) val) -> (%row-major-aset array k
 					// val); a STRING is a rank-1 character array, so this is the same
 					// string arm aref/svref have above -- %row-major-aset for an array,
-					// the schar-set rebuild for a string. Only a variable place can take
+					// the schar-set store for a string. Only a variable place can take
 					// the string branch (see expandScharSetFunctional's lite semantics).
 					// Both arms report as (SETF ROW-MAJOR-AREF).
 					requireTheStringArm(stringsExist, placeParts.get(1));
@@ -4941,12 +4941,12 @@ public final class LispMacroExpander {
 					// the place dispatches at run time -- rplaca into the %elt-cell cell
 					// of a
 					// list (an index outside it is ELT's type-error), the schar-set
-					// rebuild for a string, %aset for an array. The
+					// store for a string, %aset for an array. The
 					// string arm is the same one (setf (aref s i) v) has above, and
 					// carries
 					// the same lite restriction: only a VARIABLE place can take it,
 					// because
-					// the rebuild of an immutable string setq's the result back into the
+					// the write of an immutable string setq's the copy written into the
 					// place. So a variable place is dispatched on the variable itself
 					// (evaluating a symbol twice is free, and only one arm ever runs);
 					// any
@@ -54100,20 +54100,18 @@ public final class LispMacroExpander {
 	 * <p>
 	 * The write itself is the runtime defun's job: a mutable character vector (a
 	 * fill-pointered {@code make-array :element-type 'character} result, represented as a
-	 * general vector) is written IN PLACE and answers itself; an immutable string is
-	 * rebuilt with the character replaced and answers the fresh string. Lite semantics:
-	 * an immutable string's update is stored back into the variable that holds it, and is
-	 * visible through that variable only -- an alias made before the write still sees the
-	 * old content (the interpreter mutates in place); one no variable holds signals.
+	 * general vector) is written IN PLACE and answers itself; of an immutable string a
+	 * mutable copy is written and answered. Lite semantics: the copy is stored back into
+	 * the variable that holds the string, so an alias made before the first write still
+	 * sees the old content, and every later write is one in place; an immutable string no
+	 * variable holds signals.
 	 *
 	 * <p>
-	 * <strong>Why a call and not the rebuild inline.</strong> The rebuild is two
-	 * {@code subseq}s, a {@code string} and two {@code %string-concat}s, and
-	 * {@code subseq} lowers to an inline copy LOOP on both compile paths -- about 8 KB of
-	 * wasm per site. Every {@code (setf (aref var i) x)} carries one, because a rank-1
-	 * array place may hold a string at run time, so an array-only program paid it too:
-	 * {@code webgl-cube} spent 203 of its 218 KB on 25 such sites. Emitted once, the site
-	 * is two lets, a call and a {@code setq}. Same lesson as
+	 * <strong>Why a call and not the store inline.</strong> Every
+	 * {@code (setf (aref var i) x)} carries one, because a rank-1 array place may hold a
+	 * string at run time, so an array-only program pays for it too: inline, the checks,
+	 * the copy and the store were kilobytes of wasm a site. Emitted once, the site is two
+	 * lets, a call and a {@code setq}. Same lesson as
 	 * {@code .kb/wasm-shared-coercion.md}; do not inline it back.
 	 *
 	 * <p>
@@ -54140,7 +54138,7 @@ public final class LispMacroExpander {
 		LispVal write = fmtCall(LispNames.SCHAR_SET_RUNTIME, var, idxVar, chVar, operatorArg);
 		if (var != parts.get(1)) {
 			// A string no variable holds: a mutable one is written in place, as CL
-			// writes it; an immutable one has nowhere to keep the rebuilt string, so the
+			// writes it; an immutable one has nowhere to keep the copy written, so the
 			// store signals at run time, where a refusal would cost the whole build.
 			LispVal stored = makeIf(callOf(LispNames.EQ_GENERAL, write, var), chVar,
 					callTimeUnsupportedStub("setf of " + (head == null ? LispNames.CHAR : head)
@@ -54303,11 +54301,13 @@ public final class LispMacroExpander {
 	 * {@link #checkOperatorForm(LispCons)}): the string, the subscript's type and the
 	 * value's type, then the subscript against the string's capacity -- in that order, as
 	 * the interpreter's {@code %schar-set} checks them, and only once per module rather
-	 * than at each site. It answers the string the write leaves behind -- the same object
-	 * for a mutable character vector (written in place through {@code %row-major-aset}),
-	 * a fresh one for an immutable string (rebuilt around the replaced character) -- so
-	 * the one call site shape, {@code (setq var (%schar-set-runtime var i c 'op))},
-	 * serves both.
+	 * than at each site. It answers the string the write leaves behind, a mutable one
+	 * always: the object it was given, or for an immutable string (a literal, a symbol's
+	 * name) a fresh mutable copy, written in place through {@code %row-major-aset}. The
+	 * one call site shape, {@code (setq var (%schar-set-runtime var i c 'op))}, serves
+	 * both, and what the variable holds from its first write on is the object every later
+	 * write goes to, as the interpreter's {@code %schar-set} leaves it: an alias taken
+	 * between two writes sees the second.
 	 * @return the helper's definition
 	 */
 	public static LispVal scharSetRuntimeDefun() {
@@ -54319,26 +54319,12 @@ public final class LispMacroExpander {
 		LispVal checkIndex = listToCons(List.of(new LispSymbol(LispNames.CHECK_INDEX_INTERNAL), i, op));
 		LispVal checkCharacter = listToCons(List.of(new LispSymbol(LispNames.CHECK_CHARACTER_INTERNAL), c, op));
 		LispVal checkSlot = listToCons(List.of(new LispSymbol(LispNames.CHECK_STRING_SLOT_INTERNAL), s, i, op));
-		// %subseq-core, not subseq: the rebuild runs only where %arrayp said no, so
-		// the general-array copy arm expandSubseqCompat wraps every plain subseq in
-		// (a make-array plus an inline copy loop, thousands of bytes) is dead here.
-		// The core lane is the string/list one both compilers lower to one call.
-		LispVal head = fmtCall(LispNames.SUBSEQ_CORE, s, new LispInteger(0), i);
-		// A one-element MUTABLE character vector, not (string c): the charvec
-		// normalizer every %string-concat operand already passes through renders it
-		// into the same one-character string, while (string c) routes through the
-		// generic value printer and pins it into every module with a rebuild site.
-		// The value answers the same on every backend -- this is the shape
-		// expandMakeString lowers to, so no backend learns a new one.
-		LispVal mid = fmtCall(LispNames.MAKE_ARRAY, new LispInteger(1), new LispSymbol(LispNames.ELEMENT_TYPE_KEYWORD),
-				listToCons(List.of(new LispSymbol(LispNames.QUOTE), new LispSymbol("CHARACTER"))),
-				new LispSymbol(LispNames.INITIAL_ELEMENT_KEYWORD), c);
-		LispVal tail = fmtCall(LispNames.SUBSEQ_CORE, s, fmtCall(LispNames.ADD, i, new LispInteger(1)));
-		LispVal rebuilt = fmtCall(LispNames.STRING_CONCAT, fmtCall(LispNames.STRING_CONCAT, head, mid), tail);
-		LispVal mutating = makeProgn(List.of(fmtCall(LispNames.ROW_MAJOR_ASET, s, i, c), s));
-		LispVal write = makeIf(callOf(LispNames.ARRAYP_INTERNAL, s), mutating, rebuilt);
+		// %str-fresh answers a mutable string as it is. A whole subseq would copy too,
+		// but
+		// its list lane would have the variable hold a list as far as the shaker knows.
+		LispVal own = setqOf(s, fmtCall(LispNames.STR_FRESH, s));
 		LispVal body = makeProgn(List.of(setqOf(s, checkString), setqOf(i, checkIndex), setqOf(c, checkCharacter),
-				setqOf(i, checkSlot), write));
+				setqOf(i, checkSlot), own, fmtCall(LispNames.ROW_MAJOR_ASET, s, i, c), s));
 		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.SCHAR_SET_RUNTIME),
 				listToCons(List.of(s, i, c, op)), body));
 	}

@@ -1445,7 +1445,8 @@ type T` with the type the operator requires, as a catchable `type-error` answeri
   name before delegating. Pinned by `WrongTypeArgumentFixture` and `ci-spec.yaml`'s
   `list-consumers-beyond-the-first-set-name-the-operator`.
 - **String accesses**: `char`/`schar` check the subscript, then the string -- that order on every
-  backend, because the compiled sites check the subscript ahead of the read. A `setf` place names its
+  backend, because the compiled sites check the subscript ahead of the read (at wasm's speed levels
+  `_str_char_ref` does). A `setf` place names its
   STORE: `%schar-set`'s optional fourth operand is the quoted place head
   (`LispMacroExpander.scharSetOf`), reported as `(SETF CHAR)`/`(SETF SCHAR)`, `(SETF AREF)` for an
   `aref`/`svref`/`elt` place (an `elt` place's subscript is `ELT`'s, checked before the store),

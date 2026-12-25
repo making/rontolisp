@@ -9993,7 +9993,20 @@ cases:
         (print (ci-slit-bang (ci-slit)))
         (print (ci-slit))
         (let* ((v (ci-slit-vec)) (s (aref v 0))) (setf (char s 0) #\Z) (print s))
-        (print (aref (ci-slit-vec) 0)))
+        (print (aref (ci-slit-vec) 0))
+        ;; The variable holds a mutable copy from the first write on: an alias or a view
+        ;; taken between two writes sees the second, and a callee's write its caller.
+        (let* ((a (ci-slit)) (b nil) (v nil))
+          (setf (char a 0) #\Z)
+          (setq b a v (make-array 2 :element-type 'character :displaced-to a :displaced-index-offset 1))
+          (setf (aref a 1) #\Y)
+          (print (list a b v (eq a b)))
+          (ci-slit-bang (progn (setf (elt a 0) #\-) a))
+          (print (list a b)))
+        (let* ((a (symbol-name 'ci-slit)) (b (progn (setf (char a 2) #\+) a)))
+          (setf (char a 3) #\s)
+          (print (list a b (symbol-name 'ci-slit))))
+        (print (ci-slit)))
       (ci-string-literal-write)
     expected: |
       (T T)
@@ -10006,6 +10019,10 @@ cases:
       "Zbc"
       "abc"
       "Zbc"
+      "abc"
+      ("ZYc" "ZYc" "Yc" T)
+      ("ZYc" "ZYc")
+      ("CI+sLIT" "CI+sLIT" "CI-SLIT")
       "abc"
   # The BULK destructive writes into the same literal. replace / fill / the
   # (setf (subseq ...)) that lowers to replace are FUNCTION calls, so unlike

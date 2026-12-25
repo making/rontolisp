@@ -15923,8 +15923,9 @@ class LispEvaluatorTest {
 
 	@Test
 	void aWriteThroughAStringLiteralRebindsThePlaceAndLeavesTheConstant() {
-		// The compiled backends' %schar-set-runtime rebuilds the string and setq's it
-		// back into the variable; the source constant is never written. row-major-aref
+		// The compiled backends' %schar-set-runtime writes a copy of the string and
+		// setq's it into the variable; the source constant is never written.
+		// row-major-aref
 		// on a rank-1 string target is the same place -- expandSetf routes it through
 		// %schar-set too, so it rebinds rather than refuses
 		// (.kb/string-write-runtime.md).

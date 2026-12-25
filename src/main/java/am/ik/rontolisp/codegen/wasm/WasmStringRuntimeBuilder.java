@@ -1236,10 +1236,11 @@ final class WasmStringRuntimeBuilder {
 	 * <p>
 	 * Seven casts answer for an array with storage of its own -- every
 	 * {@code (setf (aref var i) x)} asks whether {@code var} is a string and nearly none
-	 * is -- and no element is walked, which is the point: a PREDICATE over a character
-	 * vector ({@code stringp}) used to answer by calling {@code _charvec_to_str} and
-	 * testing whether a string came back, so it rendered the whole vector -- allocation
-	 * and all -- to keep one bit, on every call.
+	 * is --, two at the speed levels, where the cell names its meta
+	 * ({@link WasmLispCompiler#CELL_META_FIELD}), and no element is walked, which is the
+	 * point: a PREDICATE over a character vector ({@code stringp}) used to answer by
+	 * calling {@code _charvec_to_str} and testing whether a string came back, so it
+	 * rendered the whole vector -- allocation and all -- to keep one bit, on every call.
 	 *
 	 * <p>
 	 * {@link am.ik.wasm.WasmRefTypeFolder} types a local by all it ever holds, so the
@@ -1247,9 +1248,10 @@ final class WasmStringRuntimeBuilder {
 	 * data slot is asked: a program none of whose conses holds a string or a cell where
 	 * the data slot is keeps no walk, and one with no cons where the meta is nothing
 	 * behind the rank.
+	 * @param speed whether the module is compiled at a speed level
 	 * @return the function body (signature {@code ((ref null eq))->i32}, TYPE_RAT_GET)
 	 */
-	static byte[] buildCharvecPBody() {
+	static byte[] buildCharvecPBody(boolean speed) {
 		int cell = WasmLispCompiler.TYPE_CELL;
 		int cons = WasmLispCompiler.TYPE_CONS;
 		int buckets = WasmLispCompiler.TYPE_HASH_BUCKETS;
@@ -1261,18 +1263,37 @@ final class WasmStringRuntimeBuilder {
 		// A cast that fails leaves with the value it refused: a plain value box holds
 		// anything, a hash table a count where an array has its dimensions.
 		a.blockEq("no");
-		a.get(0).brOnCastFail("no", cell).structGet(cell, 0).brOnCastFail("no", cons).tee(at);
+		if (speed) {
+			int box = a.local(Kind.CELL);
+			a.block("walk");
+			a.get(0).brOnCastFail("no", cell).tee(box).structGet(cell, WasmLispCompiler.CELL_META_FIELD);
+			a.brOnNull("walk");
+			emitIsCharacterMarker(a).ret();
+			a.end();
+			a.get(box);
+		}
+		else {
+			a.get(0).brOnCastFail("no", cell);
+		}
+		a.structGet(cell, 0).brOnCastFail("no", cons).tee(at);
 		a.structGet(cons, 0).brOnCastFail("no", buckets).arrayLen().i32(1).op(Instruction.I32_NE);
 		a.ifVoid().i32(0).ret().end();
 		a.loop("hop");
 		a.get(at).structGet(cons, 1).refCast(cons).tee(at).structGet(cons, 0).refCast(cons).set(meta);
 		a.get(at).structGet(cons, 1).tee(data).refTest(buckets).ifVoid();
-		a.get(meta).structGet(cons, 1).refCast(cons).structGet(cons, 1);
-		a.i32(WasmArrayCompiler.elementTypeMarker(ArrayElementTypes.CHARACTER)).i31().op(Instruction.REF_EQ).ret();
+		emitIsCharacterMarker(a.get(meta)).ret();
 		a.end();
 		a.get(data).refTest(WasmLispCompiler.TYPE_STRING).ifVoid().i32(1).ret().end();
 		a.get(data).brOnCastFail("no", cell).structGet(cell, 0).refCast(cons).set(at).br("hop").end();
 		return a.op(Instruction.UNREACHABLE).end().op(Instruction.DROP).i32(0).finish();
+	}
+
+	// i32: whether the meta cons on the stack is one of an array holding characters in
+	// storage of its own.
+	private static Asm emitIsCharacterMarker(Asm a) {
+		int cons = WasmLispCompiler.TYPE_CONS;
+		a.structGet(cons, 1).refCast(cons).structGet(cons, 1);
+		return a.i32(WasmArrayCompiler.elementTypeMarker(ArrayElementTypes.CHARACTER)).i31().op(Instruction.REF_EQ);
 	}
 
 	// The (ref null eq) on the stack cast to a cons, then its field.
@@ -1642,16 +1663,14 @@ final class WasmStringRuntimeBuilder {
 	 * and {@code "b"}).
 	 *
 	 * <p>
-	 * This used to share the capture-mode renderer with {@code _princ_to_str} /
-	 * {@code _prin1_to_str} ({@code WasmRuntimeBuilder.buildToStringBody}), rendering
-	 * each operand through the generic value printer -- so any module with one
-	 * immutable-string rebuild site (every {@code (setf (aref var i) v)} spelling via
-	 * {@code %schar-set-runtime}) carried the whole printer family. The operands are
-	 * strings by contract (the interpreter throws and the JVM backend CHECKCASTs
-	 * otherwise; every lowering passes literals, format pieces, rendered messages or
-	 * subseq results), so their CONTENTS copy verbatim: the closing quote of the first
-	 * and the opening quote of the second are the only bytes dropped, and no capture-mode
-	 * rendering runs at all.
+	 * Not the capture-mode renderer of {@code _princ_to_str} / {@code _prin1_to_str}
+	 * ({@code WasmRuntimeBuilder.buildToStringBody}), whose generic value printer any
+	 * module with one concatenation would then carry. The operands are strings by
+	 * contract (the interpreter throws and the JVM backend CHECKCASTs otherwise; every
+	 * lowering passes literals, format pieces, rendered messages or subseq results), so
+	 * their CONTENTS copy verbatim: the closing quote of the first and the opening quote
+	 * of the second are the only bytes dropped, and no capture-mode rendering runs at
+	 * all.
 	 *
 	 * <p>
 	 * Where pairs are joined, a first string ending with a high surrogate and a second
@@ -3152,18 +3171,32 @@ final class WasmStringRuntimeBuilder {
 	 * needs no clear of its own. In EH mode anything else that is no string is the
 	 * {@code STRING} type-error of the operator the call site put in the register
 	 * ({@code CHAR}/{@code SCHAR}); outside it the cast traps as before.
+	 *
+	 * <p>
+	 * At the speed levels a character that can be read where it stands is answered ahead
+	 * of all that, by no call ({@link #emitCharacterInPlace}); and there it is this
+	 * function that asks for the subscript to be an integer, behind that read and ahead
+	 * of the string, where at the size level the site asks.
 	 * @param ehMode whether the module is in EH mode
+	 * @param operatorGlobal the operator register in EH mode, else -1
+	 * @param speed whether the module is compiled at a speed level
 	 * @return the function body (signature {@code ((ref null eq), (ref null eq)) -> i32},
 	 * TYPE_RAT_CMP)
 	 */
-	static byte[] buildStrCharRefBody(boolean ehMode) {
-		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
-		WasmWriter w = new WasmWriter(body);
-		// params: v = 0 (eqref), i = 1 (boxed eqref). locals: header = 2 (eqref).
-		w.write(1);
-		w.write(1);
-		w.writeRefType(true, Type.EQ);
-		int header = 2;
+	static byte[] buildStrCharRefBody(boolean ehMode, int operatorGlobal, boolean speed) {
+		// params: v = 0 (eqref), i = 1 (boxed eqref).
+		Asm a = new Asm(2);
+		WasmWriter w = a.w;
+		if (speed) {
+			emitCharacterInPlace(a, 0, 1, operatorGlobal);
+			if (operatorGlobal >= 0) {
+				// a subscript that is no integer, ahead of a value that is no string
+				a.get(1).op(Instruction.GET_GLOBAL);
+				w.writeUnsignedLeb128(operatorGlobal);
+				a.i31().call(WasmLispCompiler.FUNC_IDX_CHK).op(Instruction.DROP);
+			}
+		}
+		int header = a.local(Kind.EQ);
 		// A mutable character vector (the shape _charvec_p recognizes, string views
 		// included): bound = its capacity (dims buckets' one dimension), the subscript
 		// checked against it by _idx_in, then its element read --
@@ -3236,8 +3269,69 @@ final class WasmStringRuntimeBuilder {
 			WasmEmitHelper.castI31GetS(w);
 			WasmEmitHelper.emitStrCharAtCall(w);
 		}
-		w.write(Instruction.END); // function
-		return body.toByteArray();
+		return a.finish();
+	}
+
+	/**
+	 * Answers character {@code i} of {@code v} where it stands, and falls through with
+	 * nothing changed where it does not: the element of a character vector with storage
+	 * of its own, or the byte of a string -- an immutable one, or the one a string in
+	 * string form holds -- whose characters up to the cursor are a byte each, which all
+	 * of them are once such a string was counted ({@link #buildStrCodeBody}). No call is
+	 * made: what a read cost was the calls -- the walk asking whether the value is a
+	 * string, the bound's, the decoder's, its cursor's -- and not the read
+	 * ({@code .kb/string-index-cost.md}).
+	 * @param a the body
+	 * @param v the local holding the value
+	 * @param i the local holding the boxed subscript
+	 * @param operatorGlobal the operator register, cleared on success, or -1
+	 */
+	private static void emitCharacterInPlace(Asm a, int v, int i, int operatorGlobal) {
+		int cellType = WasmLispCompiler.TYPE_CELL;
+		int cons = WasmLispCompiler.TYPE_CONS;
+		int buckets = WasmLispCompiler.TYPE_HASH_BUCKETS;
+		int string = WasmLispCompiler.TYPE_STRING;
+		int k = a.local(Kind.I32);
+		int cell = a.local(Kind.CELL);
+		int storage = a.local(Kind.ARR);
+		int header = a.local(Kind.CONS);
+		int text = a.local(Kind.STRING);
+		int bytes = a.local(Kind.BYTES);
+		int counted = a.local(Kind.I32);
+		a.block("general");
+		a.blockEq("other");
+		a.get(i).brOnCastFail("other", Type.I31).i31Get().set(k);
+		a.blockEq("string");
+		a.get(v).brOnCastFail("string", cellType).tee(cell);
+		a.structGet(cellType, WasmLispCompiler.CELL_STORAGE_FIELD).tee(storage).isNull().ifVoid();
+		// no storage of its own: an array's data slot, a string in string form
+		a.get(cell).structGet(cellType, 0).brOnCastFail("other", cons).tee(header);
+		a.structGet(cons, 0).brOnCastFail("other", buckets).op(Instruction.DROP);
+		a.get(header).structGet(cons, 1).refCast(cons).structGet(cons, 1).br("string");
+		a.end();
+		a.get(cell).structGet(cellType, WasmLispCompiler.CELL_META_FIELD);
+		emitIsCharacterMarker(a).op(Instruction.I32_EQZ).brIf("general");
+		a.get(k).get(storage).arrayLen().op(Instruction.I32_GE_U).brIf("general");
+		emitClearOperator(a, operatorGlobal);
+		a.get(storage).get(k).arrayGet(buckets).refCast(WasmLispCompiler.TYPE_CHAR);
+		a.structGet(WasmLispCompiler.TYPE_CHAR, 0).ret();
+		a.end();
+		a.brOnCastFail("other", string).tee(text).structGet(string, 2).refCast(WasmLispCompiler.TYPE_STR_BYTES);
+		// framed: a symbol's name is no string
+		a.tee(bytes).i32(0).arrayGetU(WasmLispCompiler.TYPE_STR_BYTES).i32('"').op(Instruction.I32_NE).brIf("general");
+		a.get(k).get(text).structGet(string, CURSOR_CHAR).tee(counted).op(Instruction.I32_GE_U).brIf("general");
+		a.get(text).structGet(string, CURSOR_BYTE).get(counted).i32(1).op(Instruction.I32_ADD);
+		a.op(Instruction.I32_NE).brIf("general");
+		emitClearOperator(a, operatorGlobal);
+		a.get(bytes).get(k).i32(1).op(Instruction.I32_ADD).arrayGetU(WasmLispCompiler.TYPE_STR_BYTES).ret();
+		a.end().op(Instruction.DROP).end();
+	}
+
+	private static void emitClearOperator(Asm a, int operatorGlobal) {
+		if (operatorGlobal >= 0) {
+			a.i32(0).op(Instruction.SET_GLOBAL);
+			a.w.writeUnsignedLeb128(operatorGlobal);
+		}
 	}
 
 	/**

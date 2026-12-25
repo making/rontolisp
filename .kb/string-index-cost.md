@@ -37,6 +37,21 @@ WHOLE vector per index.
   (`.kb/string-write-runtime.md`): `_str_char_ref` reads the string it holds by the cursor
   below, and whole-string consumers read that string.
 
+## In place (WASM, the speed levels)
+What an index cost was calls: `_idx_chk` at the site, `_charvec_p`, `_idx_in` and `_arr_get` for a
+vector, `_str_char_count`, `_str_char_at` and `_str_char_byte_offset` for a string. `_str_char_ref`
+opens with the read that needs none (`WasmStringRuntimeBuilder.emitCharacterInPlace`): the element of
+a character vector with storage of its own, or the byte at `1 + i` of a string -- immutable, or in
+string form -- whose cursor says so (`cb == ci + 1`, `i < ci`: every index of a single-byte string
+once counted). `_charvec_p` answers from the cell's typed meta field where it is there. The subscript
+is asked to be an integer in `_str_char_ref`, behind that read and ahead of the string, not at the
+site. Numbers: `.kb/string-write-runtime.md`, "In place".
+- **A read of a string's bytes tests the frame**: a symbol's name is a `TYPE_STRING` without the
+  quotes, and `(char 'sym 0)` is a type-error.
+- **The arm clears the operator register**, as `_idx_in` does on its success.
+- `aref` / `elt` of a string in string form still goes by `_idx_ref` and `_arr_get`, 46 ns against
+  19 for `char`.
+
 ## WASM: the string carries its own cursor
 `TYPE_STRING` (rec-group type 4) gained three `(mut i32)` fields:
 
@@ -61,7 +76,7 @@ WHOLE vector per index.
   deck. `concatenate` and the other flipped producers answer a character vector and never
   showed it; `rontolisp:octets-to-string` and export parameters do.
 - **Soundness: a string's bytes never change after it is built** -- an indexed write
-  rebuilds (`.kb/string-write-runtime.md`), so a cursor cannot go stale.
+  goes to a mutable copy (`.kb/string-write-runtime.md`), so a cursor cannot go stale.
 
 ## `%string-code`: the read a front end makes of a string nothing writes
 `(%string-code string index)` (`LispNames.STRING_CODE`, 2026-11-18, j88) answers

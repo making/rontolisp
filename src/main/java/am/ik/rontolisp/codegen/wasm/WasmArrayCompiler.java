@@ -2845,12 +2845,12 @@ final class WasmArrayCompiler {
 
 	// br_on_cast_fail 0 (ref null eq) (ref type): the operand cast on the stack, or the
 	// branch to the innermost block taken with it as it was.
-	private static void brOnCastFail(am.ik.wasm.WasmWriter w, int type) {
+	static void brOnCastFail(am.ik.wasm.WasmWriter w, int type) {
 		brOnCastFailFromEq(w);
 		w.writeHeapType(type);
 	}
 
-	private static void brOnCastFail(am.ik.wasm.WasmWriter w, Type type) {
+	static void brOnCastFail(am.ik.wasm.WasmWriter w, Type type) {
 		brOnCastFailFromEq(w);
 		w.writeHeapType(type);
 	}

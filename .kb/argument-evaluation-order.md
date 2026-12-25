@@ -89,7 +89,7 @@ the array and the subscript before a form after them runs** (CLHS 5.1.1.1; Java'
 `expandSetf` binds each ahead of it where `mayAssign` says the value can change it: the value assigns the
 variable in its own text (`AssignedVariables`), or runs code (`!storesNothing`) and the variable is one a
 call reaches -- the backends' `Ctx.assignableByCall` (a special, a global, a captured local); on the
-interpreter, which cannot tell, any. An immutable string's rebuild still goes to the variable while it
+interpreter, which cannot tell, any. An immutable string's copy still goes to the variable while it
 holds what was read (`scharSetThrough`). `rotatef` / `shiftf`: `PlaceTemps` with its variables where a
 subform may store (`readsQuietly`).
 
