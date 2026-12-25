@@ -287,8 +287,11 @@ and both the printer and the signal message go through it.** `princ`/`~A` answer
   `renderedToString` pre-expands it.
 - The interpreter loads the same generated AST (`ensureConditionReportRuntimeLoaded`) and re-loads
   when the registry changed.
-- **Lite**: the rewrite is per CALL FORM, so a condition reached through a FUNCTION VALUE gets the
-  raw conversion, as a `print-object` method does. `(error "~a" "~a")` prints `~a`.
+- **The interpreter routes a print in the operator's FUNCTION, on the evaluated arguments**
+  (`LispEvaluator.wrapPrintingOperator`), never at the call form: the arguments may make the first
+  condition, define a `print-object` method or load a library that has one (torch, geom, objc), and a
+  function value comes from no form. Pinned by
+  `LispEvaluatorTest#aConditionCarryingRenderedTextReportsItOnce`. `(error "~a" "~a")` prints `~a`.
 
 ## The condition floor is narrowed to what the program can construct
 The compile path shrinks the condition runtime; the interpreter never narrows, and every narrowing
@@ -1294,7 +1297,8 @@ type T` with the type the operator requires, as a catchable `type-error` answeri
     non-literal stream argument in `(%check-stream x 'op designator-p)` ->
     `%check-stream-runtime` (`checkStreamRuntimeWrapper`, one `streamp` per program). Not checked: an
     operator the program defines, a `%`-named top-level defun (a caller named that stream), a read of a
-    standard stream variable.
+    standard stream variable, a keyword under `write-string` / `write-line`, whose own keywords can
+    stand there (`beginsKeywords`; the interpreter, which sees a value, lets a computed one through).
   - **A standard stream variable is checked where it is bound or assigned** (SBCL's moment; report
     `*STANDARD-OUTPUT*: The value ...`), so a stream-less call costs nothing. Interpreter:
     `checkStandardStreamValue`.
@@ -1322,7 +1326,8 @@ type T` with the type the operator requires, as a catchable `type-error` answeri
   second. A synonym over a string output stream is refused too (SBCL does). The test is the value's KIND
   (`:STRING-OUTPUT`, `makeStreamKindTest`). `%operand-type-error` takes a quoted COMPOUND type: interpreter
   `OperandTypeException.notOfType(datum, type, op)`, JVM `_teOf` then `_opTypeErr`'s compound arm, wasm
-  `_type_err_of`. Pinned by `OutputStreamStringKindFixture` (ci-spec
+  `_type_err_of`. A type that would name a prelude entry is a one-symbol NAME
+  (`LispMacroExpander.namedOperandType`; `.kb/pathnames.md`). Pinned by `OutputStreamStringKindFixture` (ci-spec
   `get-output-stream-string-refuses-another-kind-of-stream`).
 - **`get-output-stream-string` of a CLOSED string output stream**: CLHS leaves it undefined; SBCL answers
   the text (closed by hand) or `MEMORY-FAULT-ERROR` (after `with-output-to-string`). Here the kind

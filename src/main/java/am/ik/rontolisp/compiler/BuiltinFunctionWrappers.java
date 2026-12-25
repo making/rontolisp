@@ -885,6 +885,9 @@ public final class BuiltinFunctionWrappers {
 				if (LispNames.MAKE_SEQUENCE.equals(def.name)) {
 					chosen = makeSequenceWrapper(userDefinedNames);
 				}
+				if (LispNames.CONCATENATE.equals(def.name)) {
+					chosen = concatenateWrapper(userDefinedNames);
+				}
 				wrappers.add(chosen.toSetqLambda());
 			}
 		}
@@ -2815,77 +2818,33 @@ public final class BuiltinFunctionWrappers {
 						call(LispNames.FMT_STARTS_FRESH, "ctrl"))));
 	}
 
-	// #'concatenate wrapper (gated by REFERENCE_GATED_FUNCTIONS): the result type is a
-	// RUNTIME value here, so the family dispatch that ConcatenateForms performs at
-	// expansion time is re-done with member over the designator (its head, for a compound
-	// spec like '(vector (unsigned-byte 8))). Every family accepts any sequence argument,
-	// exactly like the call-position lowering: the string family normalizes each argument
-	// before the %string-concat fold, the list / vector families walk elements through
-	// (coerce x 'list). An unsupported designator signals, matching the interpreter. A
-	// deftype alias reaches here resolved (ConcatenateForms.wrappersReadingAliases).
-	private static WrapperDef concatenateWrapper() {
+	// #'concatenate, which a call of a computed type goes through too (gated by
+	// REFERENCE_GATED_FUNCTIONS): the result type is a run-time value here, which
+	// %list-as-sequence reads, as map and merge do; the string family alone is built
+	// without a list of its characters. `defined` are the names the program defines once
+	// the prelude is spliced. Every family accepts any sequence argument, exactly like
+	// the call-position lowering.
+	//
+	// (lambda (type &rest seqs)
+	// (let* ((s (%deftype-alias type)) (h (if (consp s) (car s) s)))
+	// (if (or (eq h 'string) ...) <string>
+	// (%list-as-sequence <elements> type 'concatenate))))
+	private static WrapperDef concatenateWrapper(Set<String> defined) {
+		LispSymbol type = new LispSymbol("type");
+		LispSymbol spec = new LispSymbol("__cc_s");
 		LispSymbol head = new LispSymbol("__cc_head");
-		LispVal headOfSpec = listToCons(List.of(new LispSymbol(LispNames.IF), call(LispNames.CONSP, "type"),
-				call(LispNames.CAR, "type"), new LispSymbol("type")));
-		LispVal strings = stringFamilyBuild();
-		// The vector arm honours an (unsigned-byte 8|16|32) element type, a packed FLOAT
-		// one and CHARACTER, exactly like the call-position lowering: (apply
-		// #'concatenate '(simple-array (unsigned-byte 8) (*)) ...) is http-body's own
-		// spelling and ironclad's HKDF, and a designator must not mean two different
-		// things depending on the call form. The element type sits in position 1 of
-		// (vector T ...) / (array T ...) / (simple-array T ...); (simple-vector SIZE)
-		// carries a SIZE there, which no (unsigned-byte N) list, no width NAME and no
-		// CHARACTER spelling can be equal to, so one test per member covers every head
-		// without reading the shape. The float tests are DERIVED from the closed code
-		// space (packedFloatElementTypeCodes), so this dispatch and
-		// %seq-float-vector's allocations cannot name different sets.
-		LispSymbol elements = new LispSymbol("__cc_elts");
-		LispSymbol elementType = new LispSymbol("__cc_elt");
-		LispSymbol width = new LispSymbol("__cc_w");
-		LispSymbol floatCode = new LispSymbol("__cc_f");
-		LispVal widthOfElementType = new LispInteger(0);
-		for (int bits : new int[] { 32, 16, 8 }) {
-			LispVal unsignedByte = listToCons(List.of(new LispSymbol(LispNames.QUOTE),
-					listToCons(List.of(new LispSymbol(LispNames.UNSIGNED_BYTE), new LispInteger(bits)))));
-			widthOfElementType = listToCons(List.of(new LispSymbol(LispNames.IF),
-					callV(LispNames.EQUAL, elementType, unsignedByte), new LispInteger(bits), widthOfElementType));
-		}
-		LispVal floatCodeOfElementType = new LispInteger(0);
-		for (int code : packedFloatElementTypeCodes()) {
-			LispVal name = listToCons(List.of(new LispSymbol(LispNames.QUOTE), ArrayElementTypes.valueOf(code)));
-			floatCodeOfElementType = listToCons(List.of(new LispSymbol(LispNames.IF),
-					callV(LispNames.EQUAL, elementType, name), new LispInteger(code), floatCodeOfElementType));
-		}
-		LispVal vectorBindings = listToCons(List.of(listToCons(List.of(elements, concatenatedElements())),
-				listToCons(List.of(elementType,
-						listToCons(List.of(new LispSymbol(LispNames.IF), call(LispNames.CONSP, "type"),
-								callV(LispNames.CAR, call(LispNames.CDR, "type")), LispNil.INSTANCE)))),
-				listToCons(List.of(width, widthOfElementType)),
-				listToCons(List.of(floatCode, floatCodeOfElementType))));
-		LispVal isCharacter = memberOf(elementType, ArrayElementTypes.CHARACTER_SPELLINGS.toArray(new String[0]));
-		LispVal generalOrFloat = listToCons(
-				List.of(new LispSymbol(LispNames.IF), callV(LispNames.EQ, floatCode, new LispInteger(0)),
-						listToCons(List.of(new LispSymbol(LispNames.COERCE), elements,
-								listToCons(List.of(new LispSymbol(LispNames.QUOTE), new LispSymbol("VECTOR"))))),
-						callV(LispNames.SEQ_FLOAT_VECTOR, elements, floatCode)));
-		LispVal characterOrGeneralOrFloat = listToCons(List.of(new LispSymbol(LispNames.IF), isCharacter,
-				callV(LispNames.SEQ_STRING, elements), generalOrFloat));
-		LispVal vector = listToCons(List.of(new LispSymbol(LispNames.LET_STAR), vectorBindings,
-				listToCons(List.of(new LispSymbol(LispNames.IF), callV(LispNames.EQ, width, new LispInteger(0)),
-						characterOrGeneralOrFloat, callV(LispNames.SEQ_INT_VECTOR, elements, width)))));
-		LispVal unsupported = listToCons(
-				List.of(new LispSymbol(LispNames.ERROR), new LispString("concatenate: unsupported result type")));
-		LispVal dispatch = listToCons(
-				List.of(new LispSymbol(LispNames.IF),
-						memberOf(head, "STRING", "SIMPLE-STRING", "BASE-STRING", "SIMPLE-BASE-STRING"), strings,
-						listToCons(List.of(new LispSymbol(LispNames.IF), memberOf(head, "LIST", "CONS"),
-								concatenatedElements(),
-								listToCons(List.of(
-										new LispSymbol(LispNames.IF), memberOf(head, "VECTOR", "SIMPLE-VECTOR", "ARRAY",
-												"SIMPLE-ARRAY", "BIT-VECTOR", "SIMPLE-BIT-VECTOR"),
-										vector, unsupported))))));
-		LispVal bindings = listToCons(List.of((LispVal) listToCons(List.of(head, headOfSpec))));
-		LispVal body = listToCons(List.of(new LispSymbol(LispNames.LET), bindings, dispatch));
+		LispVal bindings = listToCons(List.of(
+				listToCons(List.of(spec,
+						defined.contains(LispNames.DEFTYPE_ALIAS_RUNTIME) ? callV(LispNames.DEFTYPE_ALIAS_RUNTIME, type)
+								: type)),
+				listToCons(List.of(head,
+						callV(LispNames.IF, callV(LispNames.CONSP, spec), callV(LispNames.CAR, spec), spec)))));
+		LispVal sequence = callV(LispNames.LIST_AS_SEQUENCE_INTERNAL, concatenatedElements(), type,
+				callV(LispNames.QUOTE, new LispSymbol(LispNames.CONCATENATE)));
+		LispVal body = callV(LispNames.LET_STAR, bindings,
+				callV(LispNames.IF,
+						LispMacroExpander.isOneOf(head, "STRING", "SIMPLE-STRING", "BASE-STRING", "SIMPLE-BASE-STRING"),
+						LispMacroExpander.sizedSequence(stringFamilyBuild(), spec, defined::contains), sequence));
 		return new WrapperDef(LispNames.CONCATENATE, List.of("type", LispNames.LAMBDA_REST, "seqs"), List.of(body));
 	}
 
@@ -3173,12 +3132,13 @@ public final class BuiltinFunctionWrappers {
 
 	// #'make-sequence, which a call of a computed type goes through too: the constructor
 	// of what the type names, by its head. `defined` are the names the program defines
-	// once the prelude is spliced: a deftype name is read through %deftype-alias where
-	// the
-	// program has the resolver, and a vector's element type goes to %make-array-et where
-	// it can be a packed one (LispPreludeLibrary) -- elsewhere a vector is general or of
-	// bits. An element that is not given is told by the rest list itself, which no
-	// element is, and is the kind's own default.
+	// once the prelude is spliced: a deftype name is read through %deftype-alias and an
+	// element type's through %make-array-et-alias where the program has the resolver, and
+	// a vector's element type goes to %make-array-et where it can be a packed one
+	// (LispPreludeLibrary) -- elsewhere a vector is general or of bits; %sized-sequence
+	// checks the string and the vector where the type can spell a length. An element that
+	// is not given is told by the rest list itself, which no element is, and is the
+	// kind's own default.
 	//
 	// (lambda (type size &rest kw)
 	// (let* ((s (%deftype-alias type)) (h (if (consp s) (car s) s))
@@ -3211,7 +3171,7 @@ public final class BuiltinFunctionWrappers {
 		LispVal elementType = callV(LispNames.IF, compound, callV(LispNames.CAR, callV(LispNames.CDR, spec)),
 				LispTrue.INSTANCE);
 		boolean packs = defined.contains(LispNames.MAKE_ARRAY_ET_INTERNAL);
-		if (packs && defined.contains(LispNames.MAKE_ARRAY_ET_ALIAS_INTERNAL)) {
+		if (defined.contains(LispNames.MAKE_ARRAY_ET_ALIAS_INTERNAL)) {
 			elementType = callV(LispNames.MAKE_ARRAY_ET_ALIAS_INTERNAL, elementType);
 		}
 		LispVal bit = callV(LispNames.QUOTE, new LispSymbol(LispNames.BIT));
@@ -3226,11 +3186,12 @@ public final class BuiltinFunctionWrappers {
 				: callV(LispNames.IF, callV(LispNames.EQ_GENERAL, elements, bit),
 						makeSequenceArm(LispNames.MAKE_ARRAY, bit, new LispInteger(0)),
 						makeSequenceArm(LispNames.MAKE_ARRAY, null, LispNil.INSTANCE));
-		LispVal body = callV(LispNames.LET_STAR, bindings, callV(LispNames.IF,
-				LispMacroExpander.isOneOf(head, LispNames.LIST, "CONS", "NULL"), list,
-				callV(LispNames.IF,
-						LispMacroExpander.isOneOf(head, "STRING", "SIMPLE-STRING", "BASE-STRING", "SIMPLE-BASE-STRING"),
-						string, vector)));
+		LispVal body = callV(LispNames.LET_STAR, bindings,
+				callV(LispNames.IF, LispMacroExpander.isOneOf(head, LispNames.LIST, "CONS", "NULL"), list,
+						LispMacroExpander.sizedSequence(
+								callV(LispNames.IF, LispMacroExpander.isOneOf(head, "STRING", "SIMPLE-STRING",
+										"BASE-STRING", "SIMPLE-BASE-STRING"), string, vector),
+								spec, defined::contains)));
 		return new WrapperDef(LispNames.MAKE_SEQUENCE, List.of("type", "size", LispNames.LAMBDA_REST, "kw"),
 				List.of(body));
 	}
@@ -3253,7 +3214,7 @@ public final class BuiltinFunctionWrappers {
 			signalDatum(LispNames.ERROR, LispNames.ERROR_RUNTIME),
 			signalDatum(LispNames.SIGNAL, LispNames.SIGNAL_RUNTIME),
 			signalDatum(LispNames.WARN, LispNames.WARN_RUNTIME), cerrorWrapper(),
-			formatWrapper(LispNames.WRITE_STRING, LispNames.FRESH_LINE, true), concatenateWrapper(),
+			formatWrapper(LispNames.WRITE_STRING, LispNames.FRESH_LINE, true), concatenateWrapper(Set.of()),
 			// %seq-string: injected only when a concatenate 'string lowering needs it
 			// (gated on ConcatenateForms.needsSeqString, not on a #'name reference).
 			seqStringWrapper(),

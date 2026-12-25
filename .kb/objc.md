@@ -61,9 +61,6 @@ output `codegen/jvm/JvmObjcPrimitivesTemplate` (ships as `<Program>$ObjcPrimitiv
 - `objc:with-autorelease-pool` must be registered in `LispMacroExpander.expandBuiltinMacro` AND
   walked in both `FreeVarAnalyzer` walks, or a JVM compile of a body naming an outer variable dies
   with "closure over X whose binding left it unboxed".
-- The interpreter decides a `print`'s routing BEFORE its argument runs, while the argument is what
-  loads `objc.lisp` and its `print-object` methods: the print site loads the library first when the
-  form names it (`ObjcLibrary.references`), as for torch and geom.
 - A pointer prints the address only (`#<Pointer: OBJC:OBJC-OBJECT-POINTER = #x...>`): asking its
   class SIGSEGVs when a refused release's message prints the freed object.
 - A defstruct's `:conc-name` accessors are interned in the STRUCTURE NAME's package

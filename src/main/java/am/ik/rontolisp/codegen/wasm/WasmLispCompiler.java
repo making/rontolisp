@@ -1962,18 +1962,20 @@ public final class WasmLispCompiler implements LispCompiler {
 
 	/**
 	 * The calls {@code WasmPeephole} may drop together with a null test of their value:
-	 * {@code _t_sym} alone -- it lazily builds the {@code t} symbol into its global and
-	 * answers it, so it cannot trap, stores nothing another function reads other than
-	 * that memo (which every other consumer of the symbol calls for itself), and is never
-	 * null. Exposed so a test running the pass by hand runs the same pass.
+	 * {@code _t_sym} -- it lazily builds the {@code t} symbol into its global and answers
+	 * it, so it cannot trap, stores nothing another function reads other than that memo
+	 * (which every other consumer of the symbol calls for itself), and is never null --
+	 * and the two that build a string; and the id tests, whose i32 it may only drop.
+	 * Exposed so a test running the pass by hand runs the same pass.
 	 * @param importShift how many host imports {@code WasmImportInjector} put in front of
 	 * the fixed index space -- the pre-shake module names {@code _t_sym} that far past
 	 * {@link #FUNC_T_SYM}, the same way the case-fold owner claims are shifted
 	 * @return the predicate over pre-shake function indices
 	 */
 	public static java.util.function.IntPredicate peepholePureNonNullCalls(int importShift) {
+		int[] idTests = WasmBulkRuntimeBuilder.idTests(importShift);
 		return f -> f == FUNC_T_SYM + importShift || f == FUNC_STR_BUILD + importShift
-				|| f == FUNC_STR_LIT + importShift;
+				|| f == FUNC_STR_LIT + importShift || Arrays.stream(idTests).anyMatch(test -> test == f);
 	}
 
 	/**
@@ -3110,7 +3112,13 @@ public final class WasmLispCompiler implements LispCompiler {
 	// _ostream_room ((ref null $ostream), i32) -> (ref null $str_bytes)
 	static final int TYPE_OSTREAM_ROOM = TYPE_STR_OSTREAM + 1;
 
-	static final int SCHUB_TYPE_LAST = TYPE_OSTREAM_ROOM;
+	// _sym_is and _obj_is (WasmBulkRuntimeBuilder), a value against an id.
+	static final int TYPE_ID_TEST = TYPE_OSTREAM_ROOM + 1; // ((ref null eq), i32) -> i32
+
+	// _obj_in, a value against a run of layout records.
+	static final int TYPE_RUN_TEST = TYPE_ID_TEST + 1; // ((ref null eq), i32, i32) -> i32
+
+	static final int SCHUB_TYPE_LAST = TYPE_RUN_TEST;
 
 	// --- the --simd block (see WasmVecSimdRuntimeBuilder) -------------------------
 	//
@@ -4137,15 +4145,15 @@ public final class WasmLispCompiler implements LispCompiler {
 		// What the run-time reader asks of the current package, where it can be another
 		// than the pristine cl-user (LispMacroExpander.injectReadHome).
 		program = LispMacroExpander.injectReadHome(program, packageResolver);
+		am.ik.rontolisp.macro.BakedSymbolAccess symbolAccess = am.ik.rontolisp.macro.BakedSymbolAccess
+			.of(packageResolver);
 		// The read/compile-time package table for the runtime package API (see
 		// .kb/packages.md): injected after package resolution, from the resolver's
 		// final registry, only when the program can need it at run time.
-		program = LispMacroExpander.injectBakedPackageTable(program, packageResolver);
+		program = LispMacroExpander.injectBakedPackageTable(program, symbolAccess);
 		// The rows a find-symbol / intern the lowerings cannot fold reads what a package
 		// reaches through an import, a re-export or a use from (injectBakedAccess).
 		// Before the find-package helper: the rows' status helper calls find-package.
-		am.ik.rontolisp.macro.BakedSymbolAccess symbolAccess = am.ik.rontolisp.macro.BakedSymbolAccess
-			.of(packageResolver);
 		program = LispMacroExpander.injectBakedAccess(program, symbolAccess);
 		program = LispMacroExpander.injectPrintStandardNames(program, symbolPrintTable);
 		// The computed find-package lookup, once per program: its sites call it instead
@@ -4173,28 +4181,25 @@ public final class WasmLispCompiler implements LispCompiler {
 				() -> ConcatenateForms.needsSeqIntVector(postProgram, closRegistry),
 				() -> ConcatenateForms.needsSeqFloatVector(postProgram, closRegistry),
 				() -> WasmSocketsRewrite.builtinDispatchAliases(postProgram));
-		// Whether the packed (unsigned-byte 8|16|32) vector builder is reachable: a
-		// concatenate whose result type spells a packed element type lowers to a call to
-		// it, and so does the #'concatenate wrapper's own vector arm (its designator is a
-		// runtime value, so it re-does the width dispatch there). No array gate to force
-		// here -- the packed array types and _iv_set are unconditional on wasm-GC. The
-		// wrapper's CHARACTER arm calls %seq-string the same way, so a #'concatenate
-		// reference forces usesSeqString on too -- otherwise the wrapper body would call
-		// a helper the exclusion list just dropped.
-		boolean referencesConcatenateValue = (Boolean) post[2];
-		boolean usesSeqString = (Boolean) post[0] || referencesConcatenateValue;
+		// The #'concatenate wrapper's string arm calls %seq-string too: without this its
+		// body would call a helper the exclusion list just dropped.
+		boolean usesSeqString = (Boolean) post[0] || (Boolean) post[2];
 		// Whether the flipped string producers wrap their results into mutable
 		// character vectors -- the same scan the JVM backend wraps (and joins its array
 		// gate) under, so the backends agree on which results carry identity.
 		boolean mutableStringProducers = (Boolean) post[1];
-		boolean usesSeqIntVector = (Boolean) post[3] || referencesConcatenateValue;
+		// Whether the packed (unsigned-byte 8|16|32) vector builder is reachable: a
+		// concatenate whose result type spells a packed element type lowers to a call to
+		// it. No array gate to force here -- the packed array types and _iv_set are
+		// unconditional on wasm-GC.
+		boolean usesSeqIntVector = (Boolean) post[3];
 		// The same for the packed FLOAT builder, on its own gate so a program that asks
 		// only for packed integer vectors carries none of the float allocations. No array
 		// gate to force here either: the packed float array types are unconditional on
 		// wasm-GC -- and the helper's bfloat16 arm compiles to the call-time signal
 		// WasmArrayCompiler emits for the width, provably dead in a program that never
 		// names it (.kb/bfloat16.md).
-		boolean usesSeqFloatVector = (Boolean) post[4] || referencesConcatenateValue;
+		boolean usesSeqFloatVector = (Boolean) post[4];
 		// A generic function whose name is a compiler-lowered built-in (fast-io's close
 		// methods): rename its dispatcher, keep the built-in as the default method, and
 		// route the program's call sites through it. No-op without such a generic.
@@ -5045,8 +5050,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		generated = BuiltinFunctionWrappers.withOpenAdmission(generated, openAdmission);
 		java.util.function.Predicate<String> wrapperReached = name -> anyWrapperReached
 				|| designatedNames.contains(name);
-		List<LispVal> wrappers = ConcatenateForms.wrappersReadingAliases(
-				BuiltinFunctionWrappers.withKeywordTailChecks(generated, wrapperReached), closRegistry);
+		List<LispVal> wrappers = BuiltinFunctionWrappers.withKeywordTailChecks(generated, wrapperReached);
 		if (checksArguments) {
 			// A built-in's function value checks what its call checks: the wrapper of a
 			// name the program spells, or of any name where one can be resolved at run
@@ -5592,8 +5596,10 @@ public final class WasmLispCompiler implements LispCompiler {
 			// progv's list checks, which land SYMBOL, and the string designator
 			// coercions, which land a compound type -- one row each the program spells,
 			// STRING's for a bare %string too.
+			// file-length's is its check's, which a library's own call does not make.
 			for (String site : am.ik.rontolisp.compiler.OperandTypes.siteOperators()) {
-				boolean spelled = programUsesSymbol(program, site)
+				boolean spelled = programUsesSymbol(program,
+						LispNames.FILE_LENGTH.equals(site) ? LispNames.CHECK_FILE_STREAM_INTERNAL : site)
 						|| LispNames.STRING.equals(site) && programUsesSymbol(program, LispNames.STRING_RAW);
 				if (spelled && !argumentChecked.containsKey(site)) {
 					argumentChecked.put(site, am.ik.rontolisp.compiler.OperandTypes.siteKind(site));
@@ -8853,6 +8859,21 @@ public final class WasmLispCompiler implements LispCompiler {
 					w.write(1);
 					w.writeRefType(true, TYPE_STR_BYTES);
 				});
+				// TYPE_ID_TEST: ((ref null eq), i32 id) -> i32, then TYPE_RUN_TEST:
+				// ((ref null eq), i32 start, i32 span) -> i32
+				for (int ids = 1; ids <= 2; ids++) {
+					int numbers = ids;
+					types.add(w -> {
+						w.write(Type.FUNC);
+						w.write(1 + numbers);
+						w.writeRefType(true, Type.EQ.code());
+						for (int k = 0; k < numbers; k++) {
+							w.write(Type.I32);
+						}
+						w.write(1);
+						w.write(Type.I32);
+					});
+				}
 				if (this.simd) {
 					// type 48 (TYPE_V128ARR): array (mut v128) -- the lane-group storage
 					// of a packed float array. Declaring it at all requires the SIMD
@@ -10851,7 +10872,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				// the bulk primitives (FUNC_BULK_BASE ..): shaken with their sites.
 				WasmBulkRuntimeBuilder.Flags bulkFlags = new WasmBulkRuntimeBuilder.Flags(this.usesIdentityHashTables,
 						this.charvecPossible, !this.optimize.prefersSizeOverSpeed(), this.pairsJoined, internLive,
-						symbolNameCache, arrayKindsAsked, this.simd);
+						symbolNameCache, arrayKindsAsked, this.simd, this.usesInstances ? instanceTypeBase() : -1);
 				// _lit_init and its parts: a literal counted as it is built where speed
 				// is asked for; and where the top level is the start function, it runs
 				// behind them.
@@ -11163,6 +11184,11 @@ public final class WasmLispCompiler implements LispCompiler {
 		WasmFunctionInfo getf = functions.get(LispNames.GETF_RUNTIME);
 		Map<Integer, am.ik.wasm.WasmRefTypeFolder.Search> searches = getf == null ? Map.of() : Map
 			.of(getf.funcIndex() + hostImports.size(), new am.ik.wasm.WasmRefTypeFolder.Search(1, 2, TYPE_CONS, 0));
+		// The type tests that are calls: an array's, and an id's.
+		Map<Integer, am.ik.wasm.WasmRefTypeFolder.Classifier> classifiers = new HashMap<>(
+				WasmArrayKind.classifiers(arrayKindsAsked, hostImports.size()));
+		classifiers.putAll(
+				WasmBulkRuntimeBuilder.idTestAnswers(this.usesInstances ? instanceTypeBase() : -1, hostImports.size()));
 		if (this.component) {
 			if (this.optimize.eliminatesDeadCode()) {
 				coreModule = shakeCore(coreModule, caseFoldSegments, stringRanges, hostCellHooks, funcSizeNames,
@@ -11170,7 +11196,7 @@ public final class WasmLispCompiler implements LispCompiler {
 						this.optimize.prefersSizeOverSpeed(), keyedConstantsBase, staticEnd,
 						globalIndices.getOrDefault(LispNames.MV_SPILL, -1), runtimeFunctions(functions),
 						valueDispatchers(tablesValues ? ladders : List.of(), hostImports.size(), valueNumbers),
-						arrayKindsAsked, searches);
+						classifiers, searches, operandOpGlobalIndex >= 0 ? FUNC_NTHCDR_STEP : FUNC_CDR);
 			}
 			else if (funcSizeNames != null) {
 				dumpFuncSizes(coreModule, funcSizeNames, hostImports.size(),
@@ -11264,8 +11290,8 @@ public final class WasmLispCompiler implements LispCompiler {
 					hostImports.size(), quoteGlobals::isLiteralGlobal, packsData(),
 					this.optimize.prefersSizeOverSpeed(), keyedConstantsBase, staticEnd,
 					globalIndices.getOrDefault(LispNames.MV_SPILL, -1), runtimeFunctions(functions),
-					valueDispatchers(tablesValues ? ladders : List.of(), hostImports.size(), valueNumbers),
-					arrayKindsAsked, searches);
+					valueDispatchers(tablesValues ? ladders : List.of(), hostImports.size(), valueNumbers), classifiers,
+					searches, operandOpGlobalIndex >= 0 ? FUNC_NTHCDR_STEP : FUNC_CDR);
 			// The glue was built before the shake decided the hooks: it may call only the
 			// ones that survived.
 			HostGlueEmitter.Surface surface = this.hostGlue;
@@ -11808,8 +11834,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			List<am.ik.wasm.WasmTreeShaker.HostCellHook> hostCellHooks, @Nullable Map<Integer, String> funcNames,
 			int importShift, java.util.function.IntPredicate literalGlobals, boolean packData, boolean prefersSize,
 			int keyedConstantsBase, int keyedConstantsEnd, int mvSpillGlobal, java.util.function.IntPredicate runtime,
-			ValueDispatchers dispatchers, WasmArrayKind.Asked arrayKinds,
-			Map<Integer, am.ik.wasm.WasmRefTypeFolder.Search> searches) {
+			ValueDispatchers dispatchers, Map<Integer, am.ik.wasm.WasmRefTypeFolder.Classifier> classifiers,
+			Map<Integer, am.ik.wasm.WasmRefTypeFolder.Search> searches, int nthcdrStep) {
 		// The functions the module has as the passes below receive it: one past them is a
 		// function a pass made.
 		int emitted = am.ik.wasm.WasmSections.functionCount(coreModule);
@@ -11857,11 +11883,23 @@ public final class WasmLispCompiler implements LispCompiler {
 				throw new java.io.UncheckedIOException(ex);
 			}
 		}
+		// First the quoted data and the function values made of constants alone, each its
+		// global's initializer instead of what the first site stores
+		// (.kb/optimize-dead-code-elimination.md, "An object an initializer makes"): the
+		// fold reads more off such a global.
+		coreModule = am.ik.wasm.WasmConstantGlobals.initialize(coreModule, prefersSize);
+		// At the size level the steps of an nthcdr by a literal count are a call of the
+		// walk in a module that has it anyway (.kb/cons-access-runtime.md): in front of
+		// the fold, which fits a body to what its callers hand it.
+		if (prefersSize) {
+			coreModule = am.ik.wasm.WasmRepeatedCalls.count(coreModule, nthcdrStep + importShift,
+					FUNC_NTHCDR + importShift);
+		}
 		// A literal's global is assigned by the start function, _lit_init, before any
 		// body reads it: the fold takes the string it holds for what a read answers. And
-		// an array type test is a call the fold decides as the type tests it stands for.
-		coreModule = am.ik.wasm.WasmCallForwarding.redirect(am.ik.wasm.WasmRefTypeFolder.fold(coreModule,
-				literalGlobals, WasmArrayKind.classifiers(arrayKinds, importShift), searches));
+		// a type test that is a call the fold decides as the type tests it stands for.
+		coreModule = am.ik.wasm.WasmCallForwarding
+			.redirect(am.ik.wasm.WasmRefTypeFolder.fold(coreModule, literalGlobals, classifiers, searches));
 		// The fold retires readers; what they read goes before the peepholes collect the
 		// values it stored.
 		coreModule = am.ik.wasm.WasmWriteOnlyGlobals.rewrite(coreModule);
@@ -12096,12 +12134,17 @@ public final class WasmLispCompiler implements LispCompiler {
 			// Then the single-call-site move again, whatever the size of the body, no
 			// pass behind it making one of two (.kb/optimize-dead-code-elimination.md,
 			// "The single-call-site move"): not into the runtime's functions, which every
-			// path of a program runs through, and not where the tables below read.
+			// path of a program runs through, but for an id test, a few instructions
+			// that stood in line there, and not where the tables below read.
+			java.util.BitSet idTests = new java.util.BitSet();
+			for (int f : finished(WasmBulkRuntimeBuilder.idTests(importShift), finalRemap)) {
+				idTests.set(f);
+			}
 			byte[] moved = am.ik.wasm.WasmInliner.inlineLast(shaken,
 					finished(java.util.stream.IntStream
 						.concat(Arrays.stream(dispatchers.callers()), Arrays.stream(dispatchers.readers()))
 						.toArray(), finalRemap),
-					keptWhole(finalRemap, importShift, emittedOrHeld, runtimeOrHeld));
+					keptWhole(finalRemap, importShift, emittedOrHeld, runtimeOrHeld), idTests::get);
 			if (moved != shaken) {
 				// As behind the first one: an argument handed over in a local goes where
 				// the body reads it, and a body's null tests stand in its caller's
@@ -15575,6 +15618,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		 */
 		Map<String, Integer> layoutAddresses = Map.of();
 
+		/** The addresses of {@link #layoutAddresses}, ascending. */
+		int[] layoutRecords = {};
+
 		/**
 		 * The shape of {@link #layoutAddresses}' records ({@code WasmInstanceLayouts}).
 		 */
@@ -15959,6 +16005,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			this.instanceTypeIndex = builder.instanceTypeIndex;
 			this.caughtTypeIndex = builder.caughtTypeIndex;
 			this.layoutAddresses = builder.layoutAddresses;
+			this.layoutRecords = builder.layoutRecords;
 			this.layoutFormat = builder.layoutFormat;
 			this.asyncFuncBase = builder.asyncFuncBase;
 			this.asyncDefunNames = builder.asyncDefunNames;
@@ -16236,6 +16283,8 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			private Map<String, Integer> layoutAddresses = Map.of();
 
+			private int[] layoutRecords = {};
+
 			private WasmInstanceLayouts.Format layoutFormat = WasmInstanceLayouts.Format.WIDE;
 
 			private int asyncFuncBase = -1;
@@ -16383,6 +16432,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				this.instanceTypeIndex = proto.instanceTypeIndex;
 				this.caughtTypeIndex = proto.caughtTypeIndex;
 				this.layoutAddresses = proto.layoutAddresses;
+				this.layoutRecords = proto.layoutRecords;
 				this.layoutFormat = proto.layoutFormat;
 				this.asyncFuncBase = proto.asyncFuncBase;
 				this.asyncDefunNames = proto.asyncDefunNames;
@@ -16955,6 +17005,7 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			Builder layoutAddresses(Map<String, Integer> layoutAddresses) {
 				this.layoutAddresses = layoutAddresses;
+				this.layoutRecords = layoutAddresses.values().stream().mapToInt(Integer::intValue).sorted().toArray();
 				return this;
 			}
 

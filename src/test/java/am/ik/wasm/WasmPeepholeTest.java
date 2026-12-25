@@ -238,13 +238,27 @@ class WasmPeepholeTest {
 	// `if (result eqref) call tSym else ref.null eq end`: an i32 boxed into a language's
 	// true object (tSym, a pure non-null producer) or its nil.
 	private static void boxedTruth(WasmWriter w, int tSym) {
+		boxedTruth(w, tSym, true);
+	}
+
+	// The same with the arms where the caller says: the box of an i32 or of its
+	// complement.
+	private static void boxedTruth(WasmWriter w, int tSym, boolean trueFirst) {
 		w.write(Instruction.IF);
 		w.writeRefType(true, Type.EQ.code());
-		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(tSym);
-		w.write(Instruction.ELSE);
-		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		for (int arm = 0; arm < 2; arm++) {
+			if (arm == 1) {
+				w.write(Instruction.ELSE);
+			}
+			if (trueFirst == (arm == 0)) {
+				w.write(Instruction.CALL);
+				w.writeUnsignedLeb128(tSym);
+			}
+			else {
+				w.write(Instruction.REF_NULL);
+				w.writeHeapType(Type.EQ.code());
+			}
+		}
 		w.write(Instruction.END);
 	}
 
@@ -252,19 +266,35 @@ class WasmPeepholeTest {
 	void foldsABoxedTruthThatIsOnlyTestedForNullIntoTheTestOfItsCondition() {
 		// The box is null exactly when the condition was 0, so `ref.is_null` of the box
 		// is `i32.eqz` of the condition -- but only when the caller vouches for the
-		// call: without that, the call may be what the program is there for.
+		// call: without that, the call may be what the program is there for. With its
+		// arms the other way round it is null exactly when the condition was not: the
+		// condition itself where that is 0 or 1, else its two negations.
 		byte[] tested = body(0, w -> {
 			local(w, Instruction.GET_LOCAL, 0);
-			boxedTruth(w, 1);
+			boxedTruth(w, 3);
+			w.write(Instruction.REF_IS_NULL);
+		});
+		byte[] complement = body(0, w -> {
+			local(w, Instruction.GET_LOCAL, 0);
+			boxedTruth(w, 3, false);
+			w.write(Instruction.REF_IS_NULL);
+		});
+		byte[] complementOfATruth = body(0, w -> {
+			local(w, Instruction.GET_LOCAL, 0);
+			w.write(Instruction.I32_EQZ);
+			boxedTruth(w, 3, false);
 			w.write(Instruction.REF_IS_NULL);
 		});
 		byte[] tSym = body(0, w -> {
 			w.write(Instruction.REF_NULL);
 			w.writeHeapType(Type.EQ.code());
 		});
-		byte[] module = module(new int[] { 0, 3 }, List.of(tested, tSym));
+		byte[] module = module(new int[] { 0, 0, 0, 3 }, List.of(tested, complement, complementOfATruth, tSym));
+		byte[] rewritten = WasmPeephole.rewrite(module, f -> f == 3);
 
-		assertThat(code(WasmPeephole.rewrite(module, f -> f == 1), 0)).containsExactly("local.get 0", "i32.eqz", "end");
+		assertThat(code(rewritten, 0)).containsExactly("local.get 0", "i32.eqz", "end");
+		assertThat(code(rewritten, 1)).containsExactly("local.get 0", "i32.eqz", "i32.eqz", "end");
+		assertThat(code(rewritten, 2)).containsExactly("local.get 0", "i32.eqz", "end");
 		assertThat(WasmPeephole.rewrite(module)).isSameAs(module);
 	}
 
@@ -368,9 +398,10 @@ class WasmPeepholeTest {
 	@Test
 	void deletesADoubleNegationOnlyABranchConsumes() {
 		// An `if`/`br_if` asks whether the operand is zero, which two negations leave
-		// as it was; an `i32.and` would see the value itself, so that pair stays. The
-		// third body is the chain a re-tested box leaves in front of its consumer's own
-		// negation: the first rule makes the pair, this one takes it, in one pass.
+		// as it was; an `i32.and` would see the value itself, so that pair stays -- but
+		// for behind a test, whose 0 or 1 they leave as it was too. The third body is
+		// the chain a re-tested box leaves in front of its consumer's own negation: the
+		// first rule makes the pair, this one takes it, in one pass.
 		byte[] branched = body(0, w -> {
 			local(w, Instruction.GET_LOCAL, 0);
 			w.write(Instruction.I32_EQZ);
@@ -386,6 +417,16 @@ class WasmPeepholeTest {
 		});
 		byte[] valued = body(0, w -> {
 			local(w, Instruction.GET_LOCAL, 0);
+			w.write(Instruction.I32_EQZ);
+			w.write(Instruction.I32_EQZ);
+			w.write(Instruction.I32_CONST);
+			w.writeSignedLeb128(1);
+			w.write(Instruction.I32_AND);
+		});
+		byte[] tested = body(0, w -> {
+			w.write(Instruction.REF_NULL);
+			w.writeHeapType(Type.EQ.code());
+			w.write(Instruction.REF_IS_NULL);
 			w.write(Instruction.I32_EQZ);
 			w.write(Instruction.I32_EQZ);
 			w.write(Instruction.I32_CONST);
@@ -409,22 +450,24 @@ class WasmPeepholeTest {
 			w.write(Instruction.REF_NULL);
 			w.writeHeapType(Type.EQ.code());
 		});
-		byte[] rewritten = WasmPeephole
-			.rewrite(module(new int[] { 0, 0, 0, 3 }, List.of(branched, valued, chained, tSym)), f -> f == 3);
+		byte[] rewritten = WasmPeephole.rewrite(
+				module(new int[] { 0, 0, 0, 3, 0 }, List.of(branched, valued, chained, tSym, tested)), f -> f == 3);
 
 		assertThat(code(rewritten, 0)).containsExactly("local.get 0", "if", "i32.const", "else", "i32.const", "end",
 				"end");
 		assertThat(code(rewritten, 1)).containsExactly("local.get 0", "i32.eqz", "i32.eqz", "i32.const", "i32.and",
 				"end");
 		assertThat(code(rewritten, 2)).containsExactly("block", "local.get 0", "br_if 0", "end", "i32.const", "end");
+		assertThat(code(rewritten, 4)).containsExactly("ref.null", "ref.is_null", "i32.const", "i32.and", "end");
 	}
 
 	@Test
 	void foldsTheTestsOfAFinishedModuleOnly() {
 		// A negated comparison is the opposite one, one with zero a negation, or nothing
-		// in front of a branch, and a constant widened a wide constant. A comparison of
-		// doubles, which a NaN answers no either way, keeps its negation. The passes in
-		// front look for these shapes, so the other entry point leaves them.
+		// in front of a branch, and a constant widened a wide constant -- unsigned, one
+		// that is not negative. A comparison of doubles, which a NaN answers no either
+		// way, keeps its negation. The passes in front look for these shapes, so the
+		// other entry point leaves them.
 		byte[] negated = body(0, w -> {
 			local(w, Instruction.GET_LOCAL, 0);
 			w.write(Instruction.I32_CONST);
@@ -455,6 +498,15 @@ class WasmPeepholeTest {
 			w.write(Instruction.I64_EXTEND_S_I32);
 			w.write(Instruction.I32_WRAP_I64);
 		});
+		byte[] unsigned = body(0, w -> {
+			for (int k : new int[] { 300, -300 }) {
+				w.write(Instruction.I32_CONST);
+				w.writeSignedLeb128(k);
+				w.write(Instruction.I64_EXTEND_U_I32);
+				w.write(Instruction.I32_WRAP_I64);
+			}
+			w.write(Instruction.I32_ADD);
+		});
 		byte[] doubles = body(0, w -> {
 			local(w, Instruction.GET_LOCAL, 0);
 			w.write(Instruction.F64_CONVERT_S_I32);
@@ -475,7 +527,8 @@ class WasmPeepholeTest {
 			w.write(Instruction.GC_PREFIX, Instruction.ARRAY_NEW_DATA, 0, 0);
 			w.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
 		});
-		byte[] module = module(new int[] { 0, 0, 0, 0, 0 }, List.of(negated, withZero, widened, doubles, outside));
+		byte[] module = module(new int[] { 0, 0, 0, 0, 0, 0 },
+				List.of(negated, withZero, widened, doubles, outside, unsigned));
 		byte[] finished = WasmPeephole.finish(module);
 
 		assertThat(code(finished, 0)).containsExactly("local.get 0", "i32.const", "0x4E", "end");
@@ -483,6 +536,7 @@ class WasmPeepholeTest {
 				"end", "end");
 		assertThat(code(finished, 2)).containsExactly("0x42", "0xA7", "end");
 		assertThat(code(finished, 3)).hasSize(7);
+		assertThat(code(finished, 5)).containsExactly("0x42", "0xA7", "i32.const", "0xAD", "0xA7", "i32.add", "end");
 		assertThat(WasmSections.parseCodeEntries(
 				java.util.Objects.requireNonNull(WasmSections.find(WasmSections.parseSections(finished), 10)).payload())
 			.get(4)).isEqualTo(outside);

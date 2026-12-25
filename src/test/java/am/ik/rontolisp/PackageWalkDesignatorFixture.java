@@ -60,6 +60,17 @@ public final class PackageWalkDesignatorFixture {
 	public static final Map<String, String> ARRIVALS = Map.ofEntries(
 			Map.entry("(print (find-if (read-from-string \"evenp\") '(1 2 3)))", "2"),
 			Map.entry(MY_EVEN + "(print (funcall (find-symbol \"MY-EVEN\") 4))", "T"),
+			// a walk that names its package, beside lookups the run hands one
+			Map.entry("""
+					(defpackage :walked (:use :cl) (:export #:shout))
+					(defpackage :asked (:use :walked) (:export #:hum))
+					(defun walked:shout (x) (list :shout x))
+					(defun ask (name package) (multiple-value-list (find-symbol name package)))
+					(print (loop :for s :being :each :external-symbol :of :walked :collect (funcall s 1)))
+					(print (list (ask "SHOUT" :asked) (ask "HUM" :asked) (ask "HUM" :walked) (ask "CAR" :walked)))
+					""", """
+					((:SHOUT 1))
+					((WALKED:SHOUT :INHERITED) (ASKED:HUM :EXTERNAL) (NIL NIL) (CAR :INHERITED))"""),
 			// a parameter: by position, by default, by keyword
 			Map.entry(MY_EVEN + """
 					(labels ((walk (f l) (if (funcall f (car l)) (car l) (walk f (cdr l)))))

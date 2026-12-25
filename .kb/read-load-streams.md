@@ -898,7 +898,15 @@ Wider rule `.kb/concurrent-served-requests.md`. Pinned by
 (fixture `StreamHandleConcurrencySupport`: 24 simultaneous requests x 3 rounds).
 
 ## `file-length`, `file-write-date`, and the three write-side operators
-**`file-length` is REAL on ALL FOUR backends, and `nil` only where a stream genuinely has no length.**
+**`file-length` is REAL on ALL FOUR backends, and `nil` only where a stream genuinely has no length**
+(a standard stream, a socket, a closed handle; SBCL signals there). **A stream that is no file's is a
+`type-error`**, SBCL's `(OR FILE-STREAM SYNONYM-STREAM BROADCAST-STREAM)`: a string, terminal,
+concatenated, two-way or echo stream; a synonym is what it names, a broadcast its last component.
+`StreamOperandChecks` puts the prelude's `%check-file-stream` where the other operators get
+`%check-stream`, except on the variable of a `with-open-file` whose body only hands it to stream
+operators (`certainFile`): the common spelling pays nothing (P1 raw 14,750 -> 14,668). The check has two
+forms: a program that makes no string, synonym or broadcast stream links the bare `%STREAM` test
+(+199 B in a lone `file-length` of a parameter), any other the one that reads the kind (+539 B).
 Interpreter and JVM keep a path side table (a `Reader`/`Writer` does not remember its path) filled by
 `open` only, and flush an output stream first so the answer counts what was WRITTEN. WASM stats the
 descriptor (`fd_filestat_get`, `WasmFileLengthCompiler`), nil for the same set: a string or standard

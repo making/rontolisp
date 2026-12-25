@@ -998,8 +998,7 @@ public final class PureBuiltinFolder {
 			return sb.codePointCount(0, sb.length()) > MAX_FOLDED_CHARS ? null : LispString.foldFresh(sb.toString());
 		});
 		// -- packed integer tables ----------------------------------------------
-		t.put(LispNames.COERCE,
-				args -> args.size() == 2 ? packedIntVector(args.get(0), packedWidth(args.get(1))) : null);
+		t.put(LispNames.COERCE, PureBuiltinFolder::foldCoerce);
 		t.put(LispNames.MAKE_ARRAY, PureBuiltinFolder::foldMakeArray);
 		t.put(LispNames.SUBSEQ, args -> {
 			if (args.size() < 2 || args.size() > 3 || !(args.get(0) instanceof LispString str)) {
@@ -1115,6 +1114,17 @@ public final class PureBuiltinFolder {
 		}
 		LispVal packed = packedIntVector(contents, LispNames.unsignedByteWidth(elementType));
 		return (packed instanceof LispIntVector iv && iv.length() == rankOneLength(args.get(0))) ? packed : null;
+	}
+
+	/**
+	 * {@code (coerce '(...) '(vector (unsigned-byte N)))} as the packed vector it builds,
+	 * unless the type spells a length the elements do not have: that is an error, which
+	 * the call signals.
+	 */
+	private static @Nullable LispVal foldCoerce(List<LispVal> args) {
+		LispVal packed = args.size() == 2 ? packedIntVector(args.get(0), packedWidth(args.get(1))) : null;
+		int length = packed == null ? -1 : LispNames.sequenceTypeLength(args.get(1));
+		return length < 0 || packed instanceof LispIntVector iv && iv.length() == length ? packed : null;
 	}
 
 	/** The length a rank-1 {@code make-array} dimension argument asks for, or -1. */

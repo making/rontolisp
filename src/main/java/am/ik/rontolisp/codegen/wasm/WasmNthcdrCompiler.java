@@ -19,7 +19,8 @@ import am.ik.wasm.Instruction;
 final class WasmNthcdrCompiler {
 
 	// The largest literal count written as calls of a step, where size is asked for:
-	// tenth's, still shorter than the walk in a program of one site.
+	// tenth's, still shorter than the walk in a program of one site. Where the program
+	// has the walk anyway, WasmRepeatedCalls makes one call of it of three steps or more.
 	private static final int MAX_CALLED_STEPS = 9;
 
 	// The largest written as steps at the site, where speed is: two are the loop's
@@ -32,7 +33,7 @@ final class WasmNthcdrCompiler {
 	static void compile(LispCons cons, WasmLispCompiler.Ctx ctx) {
 		List<LispVal> args = cons.toList();
 		boolean called = ctx.optimize.prefersSizeOverSpeed();
-		if (args.get(1) instanceof LispInteger count && count.value() >= 0
+		if (args.get(1) instanceof LispInteger count
 				&& count.value() <= (called ? MAX_CALLED_STEPS : MAX_INLINE_STEPS)) {
 			WasmExprCompiler.compileExpr(args.get(2), ctx);
 			for (int i = 0; i < count.value(); i++) {
