@@ -806,9 +806,10 @@ four backends, `eq` to each other.
   table and once pushed the ci-spec corpus over the JVM 64 KB method ceiling.
 - **A class defined again keeps its class object** (CLHS 4.3.6): the interpreter's `outdateMetaobject`
   sets it aside and the next `classMetaobject` refills it in place; the compile paths have only the
-  last definition's. Residuals: a redefinition reaches no subclass, and on the compile paths a slot
-  the LAST definition drops has no storage for the earlier ones either (an index error on the JVM, a
-  trap on wasm). ci-spec `defclass-answers-the-class-object`.
+  last definition's. Residuals: a redefinition reaches no subclass, where a slot it adds SILENTLY reads
+  the old slot at its place (every backend), and on the compile paths a slot the LAST definition drops
+  has no storage for the earlier ones either (an index error on the JVM, a trap on wasm). ci-spec
+  `defclass-answers-the-class-object`.
 - **Compile paths**: gated on the program referencing `find-class` OR `class-of`, the chunked
   `%class-meta-table%` plus `%find-class`. The public `find-class` defun is injected only when the
   program references it without defining it.
