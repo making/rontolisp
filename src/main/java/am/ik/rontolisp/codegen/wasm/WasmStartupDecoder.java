@@ -96,9 +96,6 @@ final class WasmStartupDecoder {
 
 	private static final int KIND_SHORT_VECTOR = 15;
 
-	/** The abstract heap type of every array, whose length {@code array.len} reads. */
-	private static final int ANY_ARRAY = 0x6A;
-
 	// A value's two low bits, and the first number past the constants
 	// (startup-image.lisp, %startup-value).
 	private static final int FAR_FIRST = 5;
@@ -318,7 +315,7 @@ final class WasmStartupDecoder {
 		// block $object { br_table } object; br $value } integer; br $value } atom; br
 		// $value } constant or far }
 		b.op(Instruction.BLOCK);
-		b.w.writeRefType(true, Type.EQ.code());
+		b.w.writeRefType(true, Type.EQ);
 		b.op(Instruction.BLOCK, WasmLispCompiler.BLOCKTYPE_EMPTY);
 		b.op(Instruction.BLOCK, WasmLispCompiler.BLOCKTYPE_EMPTY);
 		b.op(Instruction.BLOCK, WasmLispCompiler.BLOCKTYPE_EMPTY);
@@ -362,14 +359,14 @@ final class WasmStartupDecoder {
 		b.get(k);
 		b.op(Instruction.I64_EQZ);
 		b.op(Instruction.IF);
-		b.w.writeRefType(true, Type.EQ.code());
+		b.w.writeRefType(true, Type.EQ);
 		b.nil();
 		b.op(Instruction.ELSE);
 		b.get(k);
 		b.i64(1);
 		b.op(Instruction.I64_EQ);
 		b.op(Instruction.IF);
-		b.w.writeRefType(true, Type.EQ.code());
+		b.w.writeRefType(true, Type.EQ);
 		b.call(WasmLispCompiler.FUNC_T_SYM);
 		b.op(Instruction.ELSE);
 		if (far) {
@@ -377,7 +374,7 @@ final class WasmStartupDecoder {
 			b.i64(FAR_FIRST);
 			b.op(Instruction.I64_LT_U);
 			b.op(Instruction.IF);
-			b.w.writeRefType(true, Type.EQ.code());
+			b.w.writeRefType(true, Type.EQ);
 			constant(b, k);
 			b.op(Instruction.ELSE);
 			far(b, k, index, hot);
@@ -416,7 +413,7 @@ final class WasmStartupDecoder {
 		b.gc(Instruction.ARRAY_LEN);
 		b.op(Instruction.I32_LT_U);
 		b.op(Instruction.IF);
-		b.w.writeRefType(true, Type.EQ.code());
+		b.w.writeRefType(true, Type.EQ);
 		b.global(OBJECTS);
 		b.storage();
 		b.get(hot);
@@ -475,7 +472,7 @@ final class WasmStartupDecoder {
 		// the objects' elements, 9 the kinds'; 10 kind
 		Body b = new Body(ctx);
 		int objects = 1, kinds = 2, first = 3, count = 4, makers = 5, j = 6, end = 7, made = 8, kept = 9, kind = 10;
-		b.locals(2, Type.I32).locals(2, WasmLispCompiler.TYPE_HASH_BUCKETS).locals(1, Type.EQ.code());
+		b.locals(2, Type.I32).locals(2, WasmLispCompiler.TYPE_HASH_BUCKETS).locals(1, Type.EQ);
 		pass(b, objects, kinds, first, count, j, end, made, kept);
 		b.get(kept);
 		b.get(j);
@@ -488,7 +485,7 @@ final class WasmStartupDecoder {
 		b.get(kind);
 		b.fixnum();
 		b.op(Instruction.IF);
-		b.w.writeRefType(true, Type.EQ.code());
+		b.w.writeRefType(true, Type.EQ);
 		b.nil();
 		b.get(kind);
 		b.get(makers);
@@ -517,7 +514,7 @@ final class WasmStartupDecoder {
 		Body b = new Body(ctx);
 		int objects = 1, kinds = 2, first = 3, count = 4, j = 5, end = 6, kind = 7, n = 8, i = 9, element = 10,
 				made = 11, kept = 12, cells = 13, object = 14;
-		b.locals(6, Type.I32).locals(3, WasmLispCompiler.TYPE_HASH_BUCKETS).locals(1, Type.EQ.code());
+		b.locals(6, Type.I32).locals(3, WasmLispCompiler.TYPE_HASH_BUCKETS).locals(1, Type.EQ);
 		boolean instances = ctx.instanceTypeIndex >= 0;
 		pass(b, objects, kinds, first, count, j, end, made, kept);
 		b.get(kept);
@@ -584,7 +581,8 @@ final class WasmStartupDecoder {
 		b.op(Instruction.END);
 		// a packed vector, the array itself: every element a number of the bytes
 		b.get(object);
-		b.cast(ANY_ARRAY);
+		b.gc(Instruction.REF_CAST);
+		b.w.writeHeapType(Type.ARRAY_HT);
 		b.gc(Instruction.ARRAY_LEN);
 		b.set(n);
 		b.i32(0);
@@ -684,7 +682,7 @@ final class WasmStartupDecoder {
 		}
 		int objects = 1, kinds = 2, first = 3, count = 4, j = 5, end = 6, n = 7, made = 8, kept = 9, header = 10,
 				key = 11;
-		b.locals(3, Type.I32).locals(2, WasmLispCompiler.TYPE_HASH_BUCKETS).locals(2, Type.EQ.code());
+		b.locals(3, Type.I32).locals(2, WasmLispCompiler.TYPE_HASH_BUCKETS).locals(2, Type.EQ);
 		pass(b, objects, kinds, first, count, j, end, made, kept);
 		b.get(kept);
 		b.get(j);
@@ -945,7 +943,7 @@ final class WasmStartupDecoder {
 
 		void nil() {
 			this.w.write(Instruction.REF_NULL);
-			this.w.writeHeapType(Type.EQ.code());
+			this.w.writeHeapType(Type.EQ);
 		}
 
 		/** The global of one of the decoder's variables. */

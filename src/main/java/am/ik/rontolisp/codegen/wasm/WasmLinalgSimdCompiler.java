@@ -235,7 +235,7 @@ final class WasmLinalgSimdCompiler {
 			for (int i : layout) {
 				if (i < 0) {
 					ctx.writer.write(Instruction.REF_NULL);
-					ctx.writer.writeHeapType(Type.EQ.code());
+					ctx.writer.writeHeapType(Type.EQ);
 				}
 				else {
 					ctx.writer.write(Instruction.GET_LOCAL);
@@ -257,7 +257,7 @@ final class WasmLinalgSimdCompiler {
 		ctx.writer.write(Instruction.REF_IS_NULL);
 		ctx.writer.write(Instruction.IF, 0x40);
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 		// The defun's physical shape over the same locals: an optional the call does not
 		// pass is the UNSUPPLIED marker, and only what is past the physical optionals
 		// rides the rest list (WasmPhysicalArgs).

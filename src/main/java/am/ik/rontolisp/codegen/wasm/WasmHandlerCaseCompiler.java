@@ -77,7 +77,7 @@ final class WasmHandlerCaseCompiler {
 		emitDepthAdjust(ctx, true);
 		// block $done (result (ref null eq)) -- the handler-case value.
 		ctx.writer.write(Instruction.BLOCK);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		ctx.wasmCtrlDepth++;
 		int doneDepth = ctx.wasmCtrlDepth;
 		// block $tramp (result (ref null eq)) -- the return-exit trampoline (see
@@ -90,7 +90,7 @@ final class WasmHandlerCaseCompiler {
 		if (needTrampoline) {
 			continueDepth = WasmUnwindProtectCompiler.continueTargetDepth(ctx);
 			ctx.writer.write(Instruction.BLOCK);
-			ctx.writer.writeRefType(true, Type.EQ.code());
+			ctx.writer.writeRefType(true, Type.EQ);
 			ctx.wasmCtrlDepth++;
 			trampolineDepth = ctx.wasmCtrlDepth;
 		}
@@ -103,7 +103,7 @@ final class WasmHandlerCaseCompiler {
 		int blockExitDepth = -1;
 		if (ctx.blockExitTag) {
 			ctx.writer.write(Instruction.BLOCK);
-			ctx.writer.writeRefType(true, Type.EQ.code());
+			ctx.writer.writeRefType(true, Type.EQ);
 			ctx.wasmCtrlDepth++;
 			blockExitDepth = ctx.wasmCtrlDepth;
 		}
@@ -111,7 +111,7 @@ final class WasmHandlerCaseCompiler {
 		int condSlot = ctx.allocTemp();
 		// block $h (result (ref null eq)) -- the landing pad, receiving the payload.
 		ctx.writer.write(Instruction.BLOCK);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		ctx.wasmCtrlDepth++;
 		int handlerDepth = ctx.wasmCtrlDepth;
 		// try_table (result (ref null eq)) (catch $lisp-cond $h) [(catch $block-exit
@@ -120,7 +120,7 @@ final class WasmHandlerCaseCompiler {
 		// block
 		// $h; $bx (one level out) is label 1.
 		ctx.writer.write(Instruction.TRY_TABLE);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		ctx.writer.writeUnsignedLeb128(ctx.blockExitTag ? 2 : 1);
 		ctx.writer.write(Instruction.CATCH);
 		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TAG_LISP_COND);
@@ -295,19 +295,19 @@ final class WasmHandlerCaseCompiler {
 		}
 		// block $done (result (ref null eq)) -- the guarded body's value.
 		ctx.writer.write(Instruction.BLOCK);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		ctx.wasmCtrlDepth++;
 		int doneDepth = ctx.wasmCtrlDepth;
 		int payloadSlot = ctx.allocTemp();
 		int condSlot = ctx.allocTemp();
 		// block $h (result (ref null eq)) -- the landing pad, receiving the payload.
 		ctx.writer.write(Instruction.BLOCK);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		ctx.wasmCtrlDepth++;
 		int handlerDepth = ctx.wasmCtrlDepth;
 		// try_table (result (ref null eq)) (catch $lisp-cond $h).
 		ctx.writer.write(Instruction.TRY_TABLE);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		ctx.writer.writeUnsignedLeb128(1);
 		ctx.writer.write(Instruction.CATCH);
 		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TAG_LISP_COND);
@@ -374,7 +374,7 @@ final class WasmHandlerCaseCompiler {
 			ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
 			ctx.writer.writeHeapType(WasmLispCompiler.TYPE_CONS);
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 			emitPayloadHalf(payloadSlot, 1, ctx);
 			WasmEmitHelper.emitNewCons(ctx);
 			ctx.writer.write(Instruction.GC_PREFIX, Instruction.STRUCT_SET);
@@ -436,13 +436,13 @@ final class WasmHandlerCaseCompiler {
 			ctx.writer.write(Instruction.SET_LOCAL);
 			ctx.writer.writeUnsignedLeb128(spillSlot);
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 			ctx.writer.write(Instruction.SET_GLOBAL);
 			ctx.writer.writeUnsignedLeb128(spillGlobal);
 		}
 		else {
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 			ctx.writer.write(Instruction.SET_LOCAL);
 			ctx.writer.writeUnsignedLeb128(spillSlot);
 		}
@@ -478,7 +478,7 @@ final class WasmHandlerCaseCompiler {
 			outer = WasmShadowedNames.shadow(shadowedSlots.keySet(), ctx);
 			if (clauseParts.size() <= 2) {
 				ctx.writer.write(Instruction.REF_NULL);
-				ctx.writer.writeHeapType(Type.EQ.code());
+				ctx.writer.writeHeapType(Type.EQ);
 			}
 			else {
 				for (int i = 2; i < clauseParts.size(); i++) {
@@ -528,7 +528,7 @@ final class WasmHandlerCaseCompiler {
 		try {
 			if (clauseParts.size() <= 2) {
 				ctx.writer.write(Instruction.REF_NULL);
-				ctx.writer.writeHeapType(Type.EQ.code());
+				ctx.writer.writeHeapType(Type.EQ);
 			}
 			else {
 				for (int i = 2; i < clauseParts.size(); i++) {
@@ -642,7 +642,7 @@ final class WasmHandlerCaseCompiler {
 	static void compileDepthDec(WasmLispCompiler.Ctx ctx) {
 		emitDepthAdjust(ctx, false);
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 	}
 
 }

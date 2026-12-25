@@ -79,7 +79,7 @@ final class WasmExprCompiler {
 			case am.ik.rontolisp.LispBigInteger bi -> WasmEmitHelper.compileBigIntegerLiteral(bi.value(), ctx);
 			case LispNil ignored -> {
 				ctx.writer.write(Instruction.REF_NULL);
-				ctx.writer.writeHeapType(Type.EQ.code());
+				ctx.writer.writeHeapType(Type.EQ);
 			}
 			case LispTrue ignored -> WasmEmitHelper.emitTrue(ctx);
 			case am.ik.rontolisp.LispRatio r -> WasmEmitHelper.compileRatioLiteral(r, ctx);
@@ -591,7 +591,7 @@ final class WasmExprCompiler {
 		Integer channel = ctx.globalIndices.get(LispNames.MV_SPILL);
 		if (channel != null) {
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 			ctx.writer.write(Instruction.SET_GLOBAL);
 			ctx.writer.writeUnsignedLeb128(channel);
 		}
@@ -624,13 +624,13 @@ final class WasmExprCompiler {
 				for (int chunk : ctx.topGroupChunks.getOrDefault(SplicedComponentGroups.runTopGroupIndex(cons),
 						java.util.List.of())) {
 					ctx.writer.write(Instruction.REF_NULL);
-					ctx.writer.writeHeapType(Type.EQ.code());
+					ctx.writer.writeHeapType(Type.EQ);
 					ctx.writer.write(Instruction.CALL);
 					ctx.writer.writeUnsignedLeb128(chunk);
 					ctx.writer.write(Instruction.DROP);
 				}
 				ctx.writer.write(Instruction.REF_NULL);
-				ctx.writer.writeHeapType(Type.EQ.code());
+				ctx.writer.writeHeapType(Type.EQ);
 				return;
 			}
 			// A wrapped built-in called with a count its lambda list rules out never

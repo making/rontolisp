@@ -1085,7 +1085,7 @@ final class WasmComponentImportCompiler {
 		entryWriter.write(Type.I64);
 		if (body.eqTemps() > 0) {
 			entryWriter.writeUnsignedLeb128(body.eqTemps());
-			entryWriter.writeRefType(true, Type.EQ.code());
+			entryWriter.writeRefType(true, Type.EQ);
 		}
 		entryWriter.write((Object) body.bytes());
 		return entry.toByteArray();
@@ -1116,7 +1116,7 @@ final class WasmComponentImportCompiler {
 		writer.write(Instruction.CALL);
 		writer.writeUnsignedLeb128(WasmImportCompiler.PLACEHOLDER_FUNC_BASE + ordinal);
 		writer.write(Instruction.REF_NULL);
-		writer.writeHeapType(Type.EQ.code());
+		writer.writeHeapType(Type.EQ);
 		writer.write(Instruction.END);
 		return entry.toByteArray();
 	}
@@ -2359,7 +2359,7 @@ final class WasmComponentImportCompiler {
 				this.w.write(Instruction.TEE_LOCAL);
 				this.w.writeUnsignedLeb128(n);
 				this.w.write(Instruction.IF);
-				this.w.writeRefType(true, Type.EQ.code());
+				this.w.writeRefType(true, Type.EQ);
 				emitReadLift(handleElem, buf, n);
 				this.w.write(Instruction.ELSE);
 				refNullEq();
@@ -2382,7 +2382,7 @@ final class WasmComponentImportCompiler {
 			i32Const(-1);
 			this.w.write(Instruction.I32_EQ);
 			this.w.write(Instruction.IF);
-			this.w.writeRefType(true, Type.EQ.code());
+			this.w.writeRefType(true, Type.EQ);
 			// BLOCKED: kind 1 = byte chunk (the stream struct is attached by
 			// _wasi_stream_read), kind 2 = a handle element.
 			emitPendingRead(wiring, handle, handleElem ? 2 : 1, buf);
@@ -2396,7 +2396,7 @@ final class WasmComponentImportCompiler {
 			this.w.write(Instruction.TEE_LOCAL);
 			this.w.writeUnsignedLeb128(n);
 			this.w.write(Instruction.IF);
-			this.w.writeRefType(true, Type.EQ.code());
+			this.w.writeRefType(true, Type.EQ);
 			emitReadLift(handleElem, buf, n);
 			this.w.write(Instruction.ELSE);
 			refNullEq();
@@ -2630,7 +2630,7 @@ final class WasmComponentImportCompiler {
 			this.w.write(Instruction.TEE_LOCAL);
 			this.w.writeUnsignedLeb128(n);
 			this.w.write(Instruction.IF);
-			this.w.writeRefType(true, Type.EQ.code());
+			this.w.writeRefType(true, Type.EQ);
 			emitReadLift(handleElem, buf, n);
 			this.w.write(Instruction.ELSE);
 			refNullEq();
@@ -2799,7 +2799,7 @@ final class WasmComponentImportCompiler {
 			this.w.write(Instruction.I32_AND);
 			this.w.write(Instruction.I32_EQZ);
 			this.w.write(Instruction.IF);
-			this.w.writeRefType(true, Type.EQ.code());
+			this.w.writeRefType(true, Type.EQ);
 			emitLiftAt(async.abi(), payload, rp, 0);
 			this.w.write(Instruction.ELSE);
 			refNullEq();
@@ -2943,7 +2943,7 @@ final class WasmComponentImportCompiler {
 			i32Const(COPY_RESULT_CANCELLED);
 			this.w.write(Instruction.I32_EQ);
 			this.w.write(Instruction.IF);
-			this.w.writeRefType(true, Type.EQ.code());
+			this.w.writeRefType(true, Type.EQ);
 			getLocal(handle);
 			getLocal(2);
 			WasmEmitHelper.castI31GetS(this.ctx);
@@ -3186,7 +3186,7 @@ final class WasmComponentImportCompiler {
 				return;
 			}
 			this.w.write(Instruction.REF_NULL);
-			this.w.writeHeapType(Type.EQ.code());
+			this.w.writeHeapType(Type.EQ);
 			getLocal(slot);
 			this.w.write(Instruction.CALL);
 			this.w.writeUnsignedLeb128(java.util.Objects.requireNonNull(this.exportHandles).repNew());
@@ -3221,7 +3221,7 @@ final class WasmComponentImportCompiler {
 				boxI31();
 				setLocal(boxed);
 				this.w.write(Instruction.REF_NULL);
-				this.w.writeHeapType(Type.EQ.code());
+				this.w.writeHeapType(Type.EQ);
 				getLocal(boxed);
 				this.w.write(Instruction.CALL);
 				this.w.writeUnsignedLeb128(handles.repValue());
@@ -3236,7 +3236,7 @@ final class WasmComponentImportCompiler {
 			boxI31();
 			setLocal(boxed);
 			this.w.write(Instruction.REF_NULL);
-			this.w.writeHeapType(Type.EQ.code());
+			this.w.writeHeapType(Type.EQ);
 			getLocal(boxed);
 			this.w.write(Instruction.CALL);
 			this.w.writeUnsignedLeb128(handles.repTake());
@@ -3542,7 +3542,7 @@ final class WasmComponentImportCompiler {
 			getLocal(slot);
 			refTest(WasmLispCompiler.TYPE_CONS);
 			this.w.write(Instruction.IF);
-			this.w.writeRefType(true, Type.EQ.code());
+			this.w.writeRefType(true, Type.EQ);
 			getLocal(slot);
 			structGet(WasmLispCompiler.TYPE_CONS, 0);
 			this.w.write(Instruction.ELSE);
@@ -3569,7 +3569,7 @@ final class WasmComponentImportCompiler {
 			getLocal(slot);
 			refTest(WasmLispCompiler.TYPE_CONS);
 			this.w.write(Instruction.IF);
-			this.w.writeRefType(true, Type.EQ.code());
+			this.w.writeRefType(true, Type.EQ);
 			getLocal(slot);
 			structGet(WasmLispCompiler.TYPE_CONS, 1);
 			this.w.write(Instruction.ELSE);
@@ -4370,7 +4370,7 @@ final class WasmComponentImportCompiler {
 				i32Const(i);
 				this.w.write(Instruction.I32_EQ);
 				this.w.write(Instruction.IF);
-				this.w.writeRefType(true, Type.EQ.code());
+				this.w.writeRefType(true, Type.EQ);
 				emitVariantCase(abi, type, info, i, payloadLift);
 				this.w.write(Instruction.ELSE);
 			}
@@ -4544,7 +4544,7 @@ final class WasmComponentImportCompiler {
 		private void lowerI64(int slot, boolean signed) {
 			getLocal(slot);
 			this.w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-			this.w.writeHeapType(Type.I31.code());
+			this.w.writeHeapType(Type.I31);
 			getLocal(slot);
 			this.w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 			this.w.writeHeapType(WasmLispCompiler.TYPE_BIGNUM);
@@ -4595,7 +4595,7 @@ final class WasmComponentImportCompiler {
 			this.w.writeSignedLeb128(0);
 			this.w.write(Instruction.I64_GE_S);
 			this.w.write(Instruction.IF);
-			this.w.writeRefType(true, Type.EQ.code());
+			this.w.writeRefType(true, Type.EQ);
 			getLocal64();
 			this.w.write(Instruction.CALL);
 			this.w.writeUnsignedLeb128(WasmLispCompiler.FUNC_INT_NEW);
@@ -4629,7 +4629,7 @@ final class WasmComponentImportCompiler {
 
 		private void refNullEq() {
 			this.w.write(Instruction.REF_NULL);
-			this.w.writeHeapType(Type.EQ.code());
+			this.w.writeHeapType(Type.EQ);
 		}
 
 		private void load(int baseLocal, int offset, int loadOp, int align) {

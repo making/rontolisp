@@ -136,19 +136,24 @@ final class WasmComplexBlock {
 	 * site used to make.
 	 */
 	private static void emitSameTierEq(WasmLispCompiler.Ctx ctx) {
-		for (int heapType : new int[] { am.ik.wasm.Type.I31.code(), WasmLispCompiler.TYPE_FLOAT }) {
+		for (boolean floats : new boolean[] { false, true }) {
 			for (int slot = 0; slot < 2; slot++) {
 				ctx.writer.write(Instruction.GET_LOCAL);
 				ctx.writer.writeUnsignedLeb128(slot);
 				ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-				ctx.writer.writeHeapType(heapType);
+				if (floats) {
+					ctx.writer.writeHeapType(WasmLispCompiler.TYPE_FLOAT);
+				}
+				else {
+					ctx.writer.writeHeapType(am.ik.wasm.Type.I31);
+				}
 			}
 			ctx.writer.write(Instruction.I32_AND);
 			ctx.writer.write(Instruction.IF, 0x40);
 			for (int slot = 0; slot < 2; slot++) {
 				ctx.writer.write(Instruction.GET_LOCAL);
 				ctx.writer.writeUnsignedLeb128(slot);
-				if (heapType == WasmLispCompiler.TYPE_FLOAT) {
+				if (floats) {
 					ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
 					ctx.writer.writeHeapType(WasmLispCompiler.TYPE_FLOAT);
 					ctx.writer.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
@@ -156,7 +161,7 @@ final class WasmComplexBlock {
 					ctx.writer.writeUnsignedLeb128(0);
 				}
 			}
-			ctx.writer.write(heapType == WasmLispCompiler.TYPE_FLOAT ? Instruction.F64_EQ : Instruction.REF_EQ);
+			ctx.writer.write(floats ? Instruction.F64_EQ : Instruction.REF_EQ);
 			ctx.writer.write(Instruction.I32_CONST);
 			ctx.writer.writeSignedLeb128(1);
 			ctx.writer.write(Instruction.I32_SHL);

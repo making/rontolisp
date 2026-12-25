@@ -165,7 +165,7 @@ final class WasmDesignatorCall {
 	/** {@code ref.null eq} -- the ignored env of a defun, and the empty rest list. */
 	private static void emitNull(WasmLispCompiler.Ctx ctx) {
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 	}
 
 }

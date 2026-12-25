@@ -48,6 +48,16 @@ class ClosRegistryTest {
 		assertThat(registry.findClass("PA::MIXED")).extracting(ClosRegistry.ClassInfo::name).isEqualTo("PA::MIXED");
 		assertThat(registry.findStructTag("PB:MIXED")).isEqualTo("%struct-PB::MIXED");
 		assertThat(registry.findStructTag("PA::MIXED")).isNull();
+		// So is a deftype.
+		registry.registerDeftype("PC::MIXED", LispNil.INSTANCE);
+		assertThat(registry.findClass("PC::MIXED")).isNull();
+		assertThat(registry.findStructTag("PC::MIXED")).isNull();
+		// A standard type's name is no other package's class of the member.
+		registry.registerClass(classNamed("PA::FIXNUM"));
+		assertThat(registry.findClass("FIXNUM")).isNull();
+		assertThat(registry.findClass("PC::FIXNUM")).isNull();
+		assertThat(registry.findClass("PA:FIXNUM")).extracting(ClosRegistry.ClassInfo::name).isEqualTo("PA::FIXNUM");
+		assertThat(registry.ownTypesNamedAsStandard()).containsExactly("PA::FIXNUM");
 	}
 
 	@Test

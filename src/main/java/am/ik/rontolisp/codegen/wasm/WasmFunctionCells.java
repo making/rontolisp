@@ -223,7 +223,7 @@ final class WasmFunctionCells {
 		final int OFF = 0, NODE = 2, PREVIOUS = 3, NAME = 4;
 		w.write(1);
 		w.write(3);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(Instruction.GET_GLOBAL);
 		w.writeUnsignedLeb128(WasmLispCompiler.GLOBAL_FENV);
 		set(w, NODE);
@@ -287,7 +287,7 @@ final class WasmFunctionCells {
 		w.write(Instruction.END);
 		get(w, OFF);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.RETURN_CALL);
 		w.writeUnsignedLeb128(publishIndex());
 		w.write(Instruction.END);
@@ -316,7 +316,7 @@ final class WasmFunctionCells {
 			w.write(Instruction.SET_GLOBAL);
 			w.writeUnsignedLeb128(row.getValue());
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ.code());
+			w.writeHeapType(Type.EQ);
 			w.write(Instruction.RETURN);
 			w.write(Instruction.END);
 		}
@@ -328,7 +328,7 @@ final class WasmFunctionCells {
 		}
 		else {
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ.code());
+			w.writeHeapType(Type.EQ);
 		}
 		w.write(Instruction.END);
 		return out.toByteArray();
@@ -348,7 +348,7 @@ final class WasmFunctionCells {
 		int function = list + 1;
 		w.write(1);
 		w.write(2);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		if (shape.variadic()) {
 			get(w, shape.params());
 			set(w, list);

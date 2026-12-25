@@ -30,14 +30,11 @@ class WasmWriterEncodingTest {
 	@Test
 	void aNullableAbstractReferenceIsOneByte() {
 		// 0x6D IS `eqref`; writing `63 6D` for it says the same thing one byte longer.
-		assertThat(enc(w -> w.writeRefType(true, Type.EQ.code()))).containsExactly(0x6D);
-		assertThat(enc(w -> w.writeRefType(true, Type.I31.code()))).containsExactly(0x6C);
-		assertThat(enc(w -> w.writeRefType(true, Type.ANY.code()))).containsExactly(0x6E);
-		assertThat(enc(w -> w.writeRefType(true, Type.FUNCREF.code()))).containsExactly(0x70);
-		assertThat(enc(w -> w.writeRefType(true, Type.EXNREF.code()))).containsExactly(0x69);
-		// The endpoints of the contiguous abstract range, so a narrowed range fails here.
-		assertThat(enc(w -> w.writeRefType(true, Type.NOEXN.code()))).containsExactly(0x74);
-		assertThat(enc(w -> w.writeRefType(true, Type.ARRAY_HT.code()))).containsExactly(0x6A);
+		assertThat(enc(w -> w.writeRefType(true, Type.EQ))).containsExactly(0x6D);
+		assertThat(enc(w -> w.writeRefType(true, Type.I31))).containsExactly(0x6C);
+		assertThat(enc(w -> w.writeRefType(true, Type.ANY))).containsExactly(0x6E);
+		assertThat(enc(w -> w.writeRefType(true, Type.FUNCREF))).containsExactly(0x70);
+		assertThat(enc(w -> w.writeRefType(true, Type.EXNREF))).containsExactly(0x69);
 	}
 
 	@Test
@@ -45,16 +42,16 @@ class WasmWriterEncodingTest {
 		// The shorthand exists for nullable + abstract only: `(ref eq)` is a different
 		// type, and a concrete index is an s33 that would be unreadable without the
 		// constructor byte.
-		assertThat(enc(w -> w.writeRefType(false, Type.EQ.code()))).containsExactly(0x64, 0x6D);
+		assertThat(enc(w -> w.writeRefType(false, Type.EQ))).containsExactly(0x64, 0x6D);
 		assertThat(enc(w -> w.writeRefType(true, 3))).containsExactly(0x63, 0x03);
 		assertThat(enc(w -> w.writeRefType(false, 3))).containsExactly(0x64, 0x03);
 	}
 
 	@Test
 	void aTypeIndexIsAnIndexWhateverItsValue() {
-		// The s33 of an index from 64 on takes a byte more to keep the sign clear.
-		// Without it 96 and up read back as the abstract types, and 128 as index 0.
-		for (int index : new int[] { 63, 64, 95, 96, 98, 104, 117, 127, 128, 200, 8192 }) {
+		// The s33 of an index from 64 on takes the byte that keeps the sign clear, 105 to
+		// 116 -- the codes of the abstract heap types -- among them.
+		for (int index : new int[] { 63, 64, 95, 96, 104, 105, 109, 116, 117, 127, 128, 200, 8192 }) {
 			byte[] s33 = enc(w -> w.writeSignedLeb128(index));
 			assertThat(enc(w -> w.writeHeapType(index))).as("heap type %d", index).containsExactly(s33);
 			assertThat(enc(w -> w.writeRefType(true, index))).as("(ref null %d)", index)
@@ -67,6 +64,8 @@ class WasmWriterEncodingTest {
 				.hasSize(1 + s33.length);
 		}
 		assertThat(enc(w -> w.writeHeapType(96))).containsExactly(0xE0, 0x00);
+		assertThat(enc(w -> w.writeHeapType(109))).containsExactly(0xED, 0x00);
+		assertThat(enc(w -> w.writeHeapType(Type.EQ))).containsExactly(0x6D);
 		assertThat(enc(w -> w.writeHeapType(128))).containsExactly(0x80, 0x01);
 	}
 

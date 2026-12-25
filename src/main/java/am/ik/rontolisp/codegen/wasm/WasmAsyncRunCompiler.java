@@ -69,16 +69,16 @@ final class WasmAsyncRunCompiler {
 	private static void compileCapturingFailure(Runnable settle, WasmLispCompiler.Ctx ctx) {
 		WasmWriter w = ctx.writer;
 		w.write(Instruction.BLOCK);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		ctx.wasmCtrlDepth++;
 		int doneDepth = ctx.wasmCtrlDepth;
 		int payloadSlot = ctx.allocTemp();
 		w.write(Instruction.BLOCK);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		ctx.wasmCtrlDepth++;
 		int handlerDepth = ctx.wasmCtrlDepth;
 		w.write(Instruction.TRY_TABLE);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.writeUnsignedLeb128(1);
 		w.write(Instruction.CATCH);
 		w.writeUnsignedLeb128(WasmLispCompiler.TAG_LISP_COND);
@@ -120,7 +120,7 @@ final class WasmAsyncRunCompiler {
 		w.writeUnsignedLeb128(spillGlobal);
 		w.write(Instruction.REF_IS_NULL);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(Instruction.I32_CONST);
 		w.writeSignedLeb128(WasmP1FutureRuntimeBuilder.KIND_SETTLED);
 		w.write(Instruction.GET_LOCAL);

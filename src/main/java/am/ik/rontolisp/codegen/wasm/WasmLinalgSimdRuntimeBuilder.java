@@ -1874,11 +1874,11 @@ final class WasmLinalgSimdRuntimeBuilder {
 		// An integer shape: a rank-1 array of that length.
 		get(w, shape);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.IF, 0x40);
 		get(w, shape);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		set(w, d);
 		get(w, d);
@@ -1907,7 +1907,7 @@ final class WasmLinalgSimdRuntimeBuilder {
 		openCountLoop(w, i, rank);
 		consCar(w, cur);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		set(w, d);
 		get(w, prod);
@@ -1948,7 +1948,7 @@ final class WasmLinalgSimdRuntimeBuilder {
 		// A non-i31 or negative car makes the whole designator unusable.
 		consCar(w, cur);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.I32_EQZ);
 		w.write(Instruction.IF, 0x40);
 		i32Const(w, 0);
@@ -1957,7 +1957,7 @@ final class WasmLinalgSimdRuntimeBuilder {
 		w.write(Instruction.END);
 		consCar(w, cur);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		set(w, d);
 		get(w, d);
@@ -3011,11 +3011,11 @@ final class WasmLinalgSimdRuntimeBuilder {
 	private static void unboxI31OrDecline(WasmWriter w, int argLocal, int outLocal) {
 		get(w, argLocal);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		brIfFalse(w, 0);
 		get(w, argLocal);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		set(w, outLocal);
 	}
@@ -3028,7 +3028,7 @@ final class WasmLinalgSimdRuntimeBuilder {
 		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET);
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		set(w, outLocal);
 	}
@@ -3399,12 +3399,12 @@ final class WasmLinalgSimdRuntimeBuilder {
 		w.write(Instruction.BR_IF, 2); // too many strides -> B0
 		consCar(w, cur);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.I32_EQZ);
 		w.write(Instruction.BR_IF, 2); // a non-integer stride -> B0
 		consCar(w, cur);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		set(w, d);
 		bucketSet(w, rs, k, d);
@@ -3857,7 +3857,7 @@ final class WasmLinalgSimdRuntimeBuilder {
 		w.write(Instruction.BR_IF, 0); // mixed widths -> the defun widens both
 		get(w, opRef);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		set(w, op);
 		farrayRank(w, a);
@@ -4064,12 +4064,12 @@ final class WasmLinalgSimdRuntimeBuilder {
 		w.write(Instruction.BR_IF, 2); // too many axes -> B0
 		consCar(w, cur);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.I32_EQZ);
 		w.write(Instruction.BR_IF, 2); // a non-integer axis -> B0
 		consCar(w, cur);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		set(w, axv);
 		get(w, axv);
@@ -4447,11 +4447,11 @@ final class WasmLinalgSimdRuntimeBuilder {
 		set(w, axLocal);
 		get(w, axisRef);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.IF, 0x40);
 		get(w, axisRef);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		set(w, axLocal);
 		get(w, axLocal);
@@ -4837,7 +4837,7 @@ final class WasmLinalgSimdRuntimeBuilder {
 	private static void isNumber(WasmWriter w, int local) {
 		get(w, local);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		get(w, local);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		w.writeHeapType(WasmLispCompiler.TYPE_FLOAT);
@@ -4866,7 +4866,7 @@ final class WasmLinalgSimdRuntimeBuilder {
 		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET);
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		set(w, outLocal);
 	}
@@ -5061,7 +5061,7 @@ final class WasmLinalgSimdRuntimeBuilder {
 		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET);
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 	}
 

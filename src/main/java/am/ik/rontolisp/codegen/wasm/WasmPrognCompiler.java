@@ -43,7 +43,7 @@ final class WasmPrognCompiler {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() == 1) {
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(am.ik.wasm.Type.EQ.code());
+			ctx.writer.writeHeapType(am.ik.wasm.Type.EQ);
 			return;
 		}
 		if (ctx.asyncResume != null) {
