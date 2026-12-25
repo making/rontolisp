@@ -592,7 +592,8 @@ class LispPreludeLibraryTest {
 				"(make-pathname :type \"c\")", "(make-pathname :name nil :defaults \"d/a.sql\")",
 				"(make-pathname :name \"b\" :type :unspecific :defaults \"d/a.sql\")",
 				"(make-pathname :directory (list :absolute \"u\" \"s\") :name \"b\" :type \"c\")",
-				"(make-pathname :directory (list :relative \"m\") :defaults \"d/a.sql\")");
+				"(make-pathname :directory (list :relative \"m\") :defaults \"d/a.sql\")",
+				"(make-pathname :directory :wild :name \"b\")");
 		for (String form : forms) {
 			LispCons call = (LispCons) LispReader.readFromString(form);
 			List<LispVal> args = new java.util.ArrayList<>(call.toList().subList(1, call.toList().size()));

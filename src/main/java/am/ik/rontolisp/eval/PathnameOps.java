@@ -105,9 +105,9 @@ public final class PathnameOps {
 	 * keywords: {@code :directory} (a list starting with {@code :relative} or
 	 * {@code :absolute}, followed by name components), {@code :name} (a string or
 	 * {@code nil}), {@code :type} (a string or {@code nil}), {@code :defaults} (the
-	 * namestring each UNSUPPLIED component is taken from), plus the tolerated no-ops
-	 * {@code :host}, {@code :device}, {@code :version}, {@code :case} (accepted and
-	 * dropped).
+	 * namestring each UNSUPPLIED component is taken from), {@code :case} when it is
+	 * {@code :local}, plus the tolerated no-ops {@code :host}, {@code :device},
+	 * {@code :version} (accepted and dropped).
 	 *
 	 * <p>
 	 * {@code :defaults} defaults COMPONENT-WISE and is NOT a merge: a supplied component
@@ -140,7 +140,12 @@ public final class PathnameOps {
 				case ":NAME" -> nameArg = args.get(i + 1);
 				case ":TYPE" -> typeArg = args.get(i + 1);
 				case ":DEFAULTS" -> defaultsArg = args.get(i + 1);
-				case ":HOST", ":DEVICE", ":VERSION", ":CASE" -> {
+				case ":CASE" -> {
+					if (!(args.get(i + 1) instanceof LispSymbol value) || !":LOCAL".equals(value.name())) {
+						throw new LispEvalException(LispNames.MAKE_PATHNAME + ": :case is not :local");
+					}
+				}
+				case ":HOST", ":DEVICE", ":VERSION" -> {
 					// Tolerated no-ops (the components rontolisp's string paths do not
 					// model): accepted so a portability layer's make-pathname call still
 					// works.
@@ -236,6 +241,9 @@ public final class PathnameOps {
 			// trailing / if missing so downstream merges keep the directory intact.
 			String s = str.value();
 			return s.isEmpty() || s.endsWith("/") ? s : s + "/";
+		}
+		if (directoryArg instanceof LispSymbol sym && ":WILD".equals(sym.name())) {
+			return "/**/";
 		}
 		if (!(directoryArg instanceof LispCons list) || !list.isProperList()) {
 			throw new LispEvalException(

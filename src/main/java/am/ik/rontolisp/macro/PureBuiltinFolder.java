@@ -879,10 +879,11 @@ public final class PureBuiltinFolder {
 		t.put(LispNames.INTEGER_LENGTH, args -> unaryInteger(args, n -> BigInteger.valueOf(n.bitLength())));
 		t.put(LispNames.LOGBITP, args -> {
 			List<BigInteger> ns = integers(args);
-			if (ns == null || ns.size() != 2 || ns.get(0).signum() < 0 || ns.get(0).bitLength() > 31) {
+			if (ns == null || ns.size() != 2 || ns.get(0).signum() < 0) {
 				return null;
 			}
-			return bool(ns.get(1).testBit(ns.get(0).intValue()));
+			// An index past the integer's width reads the sign, however wide it is.
+			return bool(ns.get(1).testBit(ns.get(0).min(BigInteger.valueOf(Integer.MAX_VALUE)).intValue()));
 		});
 		// -- numeric comparison and predicates ----------------------------------
 		t.put(LispNames.EQ, args -> compareRationals(args, c -> c == 0));

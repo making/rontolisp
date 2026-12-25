@@ -1297,7 +1297,8 @@ type T` with the type the operator requires, as a catchable `type-error` answeri
     non-literal stream argument in `(%check-stream x 'op designator-p)` ->
     `%check-stream-runtime` (`checkStreamRuntimeWrapper`, one `streamp` per program). Not checked: an
     operator the program defines, a `%`-named top-level defun (a caller named that stream), a read of a
-    standard stream variable.
+    standard stream variable, a keyword under `write-string` / `write-line`, whose own keywords can
+    stand there (`beginsKeywords`; the interpreter, which sees a value, lets a computed one through).
   - **A standard stream variable is checked where it is bound or assigned** (SBCL's moment; report
     `*STANDARD-OUTPUT*: The value ...`), so a stream-less call costs nothing. Interpreter:
     `checkStandardStreamValue`.
@@ -1325,7 +1326,8 @@ type T` with the type the operator requires, as a catchable `type-error` answeri
   second. A synonym over a string output stream is refused too (SBCL does). The test is the value's KIND
   (`:STRING-OUTPUT`, `makeStreamKindTest`). `%operand-type-error` takes a quoted COMPOUND type: interpreter
   `OperandTypeException.notOfType(datum, type, op)`, JVM `_teOf` then `_opTypeErr`'s compound arm, wasm
-  `_type_err_of`. Pinned by `OutputStreamStringKindFixture` (ci-spec
+  `_type_err_of`. A type that would name a prelude entry is a one-symbol NAME
+  (`LispMacroExpander.namedOperandType`; `.kb/pathnames.md`). Pinned by `OutputStreamStringKindFixture` (ci-spec
   `get-output-stream-string-refuses-another-kind-of-stream`).
 - **`get-output-stream-string` of a CLOSED string output stream**: CLHS leaves it undefined; SBCL answers
   the text (closed by hand) or `MEMORY-FAULT-ERROR` (after `with-output-to-string`). Here the kind
@@ -1502,8 +1504,10 @@ Here: `rontolisp::closed-stream-error` (a `stream-error`, `stream-error-stream` 
 - **Limits**. A sequence operator refuses only the direction, so a string buffer on a binary file moves
   characters on wasm where the JVM's writer and SBCL refuse it. On `:element-type :default` wasm moves
   bytes (as SBCL); the interpreter and the JVM refuse. A closed component under `make-two-way-stream` /
-  `make-broadcast-stream`: writes and reads refuse, `listen`, `unread-char`, `force-output` of the
-  composite answer; SBCL's constructors refuse first. `listen` of a file on wasm keeps its
+  `make-broadcast-stream`: writes, reads and `listen` refuse, `unread-char` and `force-output` of the
+  composite answer; SBCL's constructors refuse first. `close` of a two-way, echo, concatenated or
+  broadcast stream answers `t` and closes nothing: it stays open, where SBCL's refuses every operator
+  but the accessors and leaves the components open. `listen` of a file on wasm keeps its
   `simple-error` (`doc/en/reference/functions/listen.md`). `file-position`, `file-length`,
   `stream-element-type` of a closed stream answer (SBCL refuses; `.kb/read-load-streams.md`).
   `(listen string-output-stream)`, `read-char-no-hang`, `unread-char` of an output stream: SBCL's string

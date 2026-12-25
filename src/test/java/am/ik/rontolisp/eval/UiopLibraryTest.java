@@ -181,7 +181,7 @@ class UiopLibraryTest {
 	void thePreludePassDrivesThisOne() {
 		// The two are one pass with a fixed order: uiop first, so the prelude selection
 		// sees the prelude names the uiop bodies reach (merge-pathnames* calls
-		// cl:merge-pathnames, which calls %path-ns).
+		// cl:merge-pathnames, which calls namestring).
 		List<LispVal> out = LispPreludeLibrary
 			.process(LispReader.readAllFromString("(defun m (a b) (uiop:merge-pathnames* a b))"));
 		List<String> names = new ArrayList<>();
@@ -191,7 +191,7 @@ class UiopLibraryTest {
 				names.add(name);
 			}
 		}
-		assertThat(names).contains("UIOP/PATHNAME:MERGE-PATHNAMES*", "MERGE-PATHNAMES", "%PATH-NS");
+		assertThat(names).contains("UIOP/PATHNAME:MERGE-PATHNAMES*", "MERGE-PATHNAMES", "NAMESTRING");
 	}
 
 	@Test

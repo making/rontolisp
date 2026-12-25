@@ -3113,6 +3113,13 @@ final class WasmExprCompiler {
 			case LispNames.OPERAND_TYPE_ERROR_INTERNAL -> WasmCharCompiler.compileOperandTypeError(cons, ctx);
 			case LispNames.CHECK_SEQUENCE_INTERNAL -> WasmCharCompiler.compileCheckSequence(cons, ctx);
 			case LispNames.CHECK_STREAM_INTERNAL -> WasmCharCompiler.compileCheckStream(cons, ctx);
+			case LispNames.CHECK_FILE_STREAM_INTERNAL -> {
+				if (WasmEmitHelper.checksConsFields(ctx)) {
+					return false;
+				}
+				// Outside EH mode a check is its operand alone, as %check-stream's is.
+				compileExpr(cons.toList().get(1), ctx);
+			}
 			case LispNames.CHECK_BOUNDS_INTERNAL -> WasmSubseqCompiler.compileCheckBounds(cons, ctx);
 			case LispNames.CHECK_CHARACTER_INTERNAL -> WasmCharCompiler.compileCheckCharacter(cons, ctx);
 			case LispNames.ELT -> compileExpansion(LispMacroExpander.expandElt(cons), ctx, tail);

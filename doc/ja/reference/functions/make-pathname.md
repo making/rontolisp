@@ -1,6 +1,6 @@
 # make-pathname
 
-`(make-pathname &key directory name type defaults)`
+`(make-pathname &key directory name type defaults case)`
 
 構成要素からパス名を組み立てます。`:directory` (Common Lisp のリスト形式 — `:absolute` または
 `:relative` に続けて階層ごとに 1 つの構成要素 — かディレクトリのパス名文字列)、`:name`
@@ -9,6 +9,7 @@
 ディレクトリの構成要素には文字列のほか、Common Lisp が特別な階層に付けている
 キーワードを書けます。`:up` / `:back` (`..`)、`:wild` (`*`、1 階層)、
 `:wild-inferiors` (`**`、任意の階層数) です。`:name` と `:type` の `*` も `:wild` です。
+`:directory` にリストの代わりに `:wild` を渡すと、任意のディレクトリ (`/**/`) になります。
 
 ```lisp
 (namestring (make-pathname :directory (list :absolute "a" :wild-inferiors)
@@ -18,9 +19,17 @@
 これは [`directory`](directory.md) がサブツリー全体を辿るときの pathspec であり、
 [`translate-pathname`](translate-pathname.md) が変換元に取るワイルドカードでもあります。
 `:host`、
-`:device`、`:version`、`:case` は受け付けて捨てられ、それ以外のキーワードも同様です。
+`:device`、`:version` は受け付けて捨てられ、それ以外のキーワードも同様です。
 パス名文字列にはそうした構成要素がなく、また移植性レイヤからの呼び出しがそのまま
 動くようにするためです。
+
+`:case :common` は、指定された構成要素 (`:defaults` のものは対象外) を、
+[`pathname-name`](pathname-name.md) が同じキーで返す綴りとして読みます。英字がすべて大文字か
+すべて小文字のものは大文字と小文字を入れ替え、混在するものはそのまま使います。
+
+```lisp
+(make-pathname :directory (list :relative "SRC") :name "Main" :type "LISP" :case :common)   ; => #P"src/Main.lisp"
+```
 
 `:defaults` は、呼び出しで**指定されなかった**構成要素をすべて補いますが、これは
 **構成要素ごとの補完であってマージではありません**。指定した構成要素は defaults の

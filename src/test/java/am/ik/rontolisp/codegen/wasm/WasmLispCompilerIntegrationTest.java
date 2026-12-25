@@ -10834,11 +10834,11 @@ class WasmLispCompilerIntegrationTest {
 		assertThat(compileAndRun("(print (mask-field (byte 4 4) 255))" + " (print (mask-field (byte 8 0) 300))"
 				+ " (print (scale-float 1.5 3))" + " (print (scale-float 1.0 -100000))"
 				+ " (defun fd-doubler (x) (* x 2)) (print (funcall (fdefinition 'fd-doubler) 21))"
-				+ " (print (file-position t)) (print (file-length t)) (print (pathnamep \"/tmp/x\"))"
-				+ " (print (pathnamep #P\"/tmp/x\"))" + " (print (stream-element-type t))"
-				+ " (print (input-stream-p t))" + " (print (output-stream-p (make-string-output-stream)))"
+				+ " (print (file-position t)) (print (pathnamep \"/tmp/x\"))" + " (print (pathnamep #P\"/tmp/x\"))"
+				+ " (print (stream-element-type t))" + " (print (input-stream-p t))"
+				+ " (print (output-stream-p (make-string-output-stream)))"
 				+ " (print (handler-case (input-stream-p \"s\") (type-error () :type-error)))"))
-			.isEqualTo("240\n44\n12.0\n0.0\n42\nNIL\nNIL\nNIL\nT\nCHARACTER\nT\nT\n:TYPE-ERROR");
+			.isEqualTo("240\n44\n12.0\n0.0\n42\nNIL\nNIL\nT\nCHARACTER\nT\nT\n:TYPE-ERROR");
 	}
 
 	@Test
@@ -12739,9 +12739,9 @@ class WasmLispCompilerIntegrationTest {
 	/**
 	 * The program both {@code file-length} tests run: a file of a KNOWN size, its length
 	 * read back through the output stream that wrote it and through a fresh input stream,
-	 * then every designator that genuinely has no length. The last line is the shape that
-	 * used to TRAP one call later -- {@code (min 4096 nil)} is a cast failure on this
-	 * backend, not an error -- which is what made the nil answer worse than a wrong
+	 * then every stream that has no length or is no file's. The last line is the shape
+	 * that used to TRAP one call later -- {@code (min 4096 nil)} is a cast failure on
+	 * this backend, not an error -- which is what made the nil answer worse than a wrong
 	 * number would have been.
 	 */
 	private static final String FILE_LENGTH_PROGRAM = """
@@ -12751,15 +12751,16 @@ class WasmLispCompilerIntegrationTest {
 			  (print (file-length out)))
 			(with-open-file (in "len.bin" :element-type '(unsigned-byte 8))
 			  (print (file-length in)))
-			(with-input-from-string (s "abcdef") (print (file-length s)))
+			(with-input-from-string (s "abcdef")
+			  (print (handler-case (file-length s) (type-error () :type-error))))
 			(print (file-length *standard-output*))
-			(print (file-length t))
+			(print (handler-case (file-length t) (type-error () :type-error)))
 			(let ((h (open "len.bin"))) (close h) (print (file-length h)))
 			(with-open-file (in "len.bin" :element-type '(unsigned-byte 8))
 			  (print (min 4096 (file-length in))))
 			""";
 
-	private static final String FILE_LENGTH_EXPECTED = "300\n300\nNIL\nNIL\nNIL\nNIL\n300";
+	private static final String FILE_LENGTH_EXPECTED = "300\n300\n:TYPE-ERROR\nNIL\n:TYPE-ERROR\nNIL\n300";
 
 	@Test
 	void fileLengthAnswersTheSizeOfARealFile() throws Exception {
@@ -21908,7 +21909,8 @@ class WasmLispCompilerIntegrationTest {
 		// leaf are some sixteen of code) and the two short ones stay trees, so the module
 		// of one search is the smaller by more than a kilobyte; at the default level
 		// both are trees. Each answers a structure's clause, and nil for the structure
-		// of no clause and for what is no structure.
+		// of no clause and for what is no structure. %obj-is compares with a run of
+		// records once: of three, of one, and of the last two.
 		StringBuilder structures = new StringBuilder();
 		StringBuilder[] clauses = { new StringBuilder(), new StringBuilder(), new StringBuilder() };
 		for (int i = 0; i < 200; i++) {
@@ -21921,11 +21923,15 @@ class WasmLispCompilerIntegrationTest {
 		}
 		String asked = "(print (list (sw-which (make-sw0)) (sw-which (make-sw1)) (sw-which (make-sw77))"
 				+ " (sw-which (make-sw100)) (sw-which (make-sw198)) (sw-which (make-sw199)) (sw-which 5)"
-				+ " (sw-which nil) (sw-which \"s\")))\n";
+				+ " (sw-which nil) (sw-which \"s\")))\n"
+				+ "(defun sw-is (o) (if (%obj-is o '|%struct-SW5| '|%struct-SW198| '|%struct-SW3| '|%struct-SW9|"
+				+ " '|%struct-SW4| '|%struct-SW199|) 1 0))\n"
+				+ "(print (mapcar #'sw-is (list (make-sw2) (make-sw3) (make-sw4) (make-sw5) (make-sw6) (make-sw8)"
+				+ " (make-sw9) (make-sw10) (make-sw197) (make-sw198) (make-sw199) 5 nil \"s\")))\n";
 		String one = structures + "(defun sw-which (o) (%obj-which o" + clauses[0] + "))\n" + asked;
 		String two = structures + "(defun sw-which (o) (or (%obj-which o" + clauses[1] + ") (let ((w (%obj-which o"
 				+ clauses[2] + "))) (if w (+ w 100) nil))))\n" + asked;
-		String answered = "(0 1 77 100 198 NIL NIL NIL NIL)";
+		String answered = "(0 1 77 100 198 NIL NIL NIL NIL)\n(0 1 1 1 0 0 1 0 0 1 1 0 0 0)";
 		int[] sizes = new int[4];
 		int at = 0;
 		for (OptimizeLevel level : List.of(OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {

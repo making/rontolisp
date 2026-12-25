@@ -60,6 +60,10 @@ lambdas; `labels` = letrec -- bind to nil, then `setq` each lambda, so
   body runs without the set, in the null lexical environment. Without it `expandAll` expanded the
   macro: `(defmacro m ...) (flet ((m ...)) (m 1))` called the macro on JVM and both WASM until
   2026-11-05, and the interpreter's new walk would have joined them.
+- **A declaration heading a `labels` body does not reach the functions** (CLHS): where a scope has to
+  hold it (`SpecialDeclarations.hoisted`), the body is a `let` of its own behind the assignments.
+  Pin: `SpecialBindingScopeFixture`.
+- The block of a local function: [do-return-block.md](do-return-block.md), "A function's own block".
 - `macrolet`/`symbol-macrolet` unimplemented (`.todo/034-local-function-definition.md`).
 - **wasm-GC fusion rides this lowering**: `WasmLetCompiler` registers a `__FLET*` binding whose
   init lambda has plain params and a closed integer-tree body, substituted at
