@@ -4592,28 +4592,20 @@ final class WasmIntFusionCompiler {
 				// (%mask-signed-field k x) keeps the low k <= 64 bits, which the WRAPPED
 				// subtree computes exactly; a narrower field sign-extends from bit k-1.
 				if (LispNames.MASK_SIGNED_FIELD.equals(op.op())) {
+					int size = (int) ((ConstLeaf) op.args().get(0)).value();
 					if (keepsSignedField(op)) {
 						emitFast(op.args().get(1), ctx);
+						if (!speedTradesEnabled(ctx)) {
+							// Changes nothing, and is one run with every other int step:
+							// `i64.add; i64.extend32_s` and the box, which a module at
+							// the
+							// size level holds once.
+							emitSignedField(size, ctx);
+						}
 						return;
 					}
-					long size = ((ConstLeaf) op.args().get(0)).value();
-					emitFastWrapped(op.args().get(1), (int) size, ctx);
-					int extend = size == 8 ? Instruction.I64_EXTEND8_S
-							: size == 16 ? Instruction.I64_EXTEND16_S : size == 32 ? Instruction.I64_EXTEND32_S : -1;
-					if (extend >= 0) {
-						// A byte, a short or an int: one instruction where the shifts
-						// were
-						// four.
-						ctx.writer.write(extend);
-					}
-					else if (size < 64) {
-						ctx.writer.write(Instruction.I64_CONST);
-						ctx.writer.writeSignedLeb128(64 - size);
-						ctx.writer.write(Instruction.I64_SHL);
-						ctx.writer.write(Instruction.I64_CONST);
-						ctx.writer.writeSignedLeb128(64 - size);
-						ctx.writer.write(Instruction.I64_SHR_S);
-					}
+					emitFastWrapped(op.args().get(1), size, ctx);
+					emitSignedField(size, ctx);
 					return;
 				}
 				// The 64-bit field reads the operand's low 64 bits, and the count is
@@ -4843,6 +4835,24 @@ final class WasmIntFusionCompiler {
 		ctx.writer.write(Instruction.I64_CONST);
 		ctx.writer.writeSignedLeb128(mask);
 		ctx.writer.write(Instruction.I64_AND);
+	}
+
+	/** Reads the {@code size} low bits of the i64 on the stack as a signed number. */
+	private static void emitSignedField(int size, WasmLispCompiler.Ctx ctx) {
+		int extend = size == 8 ? Instruction.I64_EXTEND8_S
+				: size == 16 ? Instruction.I64_EXTEND16_S : size == 32 ? Instruction.I64_EXTEND32_S : -1;
+		if (extend >= 0) {
+			// A byte, a short or an int: one instruction where the shifts were four.
+			ctx.writer.write(extend);
+		}
+		else if (size < 64) {
+			ctx.writer.write(Instruction.I64_CONST);
+			ctx.writer.writeSignedLeb128(64 - size);
+			ctx.writer.write(Instruction.I64_SHL);
+			ctx.writer.write(Instruction.I64_CONST);
+			ctx.writer.writeSignedLeb128(64 - size);
+			ctx.writer.write(Instruction.I64_SHR_S);
+		}
 	}
 
 	/** Emits a rotation: 5 instructions where its shifts, mask and union are 10. */

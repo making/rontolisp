@@ -209,6 +209,13 @@ is inside (`Masked.redundant`).
   `emitFastWrapped`. So what a range decides (a mask that is nothing to emit, a rotation's right
   side) emits its operand by `emitFast`; a rotation's field that is itself masked to 32 bits is
   the exception. `wrappedBails` / `opBails` mirror the choices.
+- **At the size level a signed field its operand's range is inside is written all the same**
+  (`emitSignedField`): `i64.add; i64.extend32_s` and the box are the run every int step of a Java
+  program shares, a call, and functions the same but for a callee are one (`WasmOperandParams`). A
+  byte's or a short's step without the extension is a run of its own: spring-di 1,060,922 ->
+  1,061,142 B, `OpInc.getValueInternal` and `OpDec`'s two bodies of 526 B where one stood; with it
+  1,060,773. A field inside one that keeps no more bits goes at every level (written too: 1,060,813).
+  Pinned by `WasmLispCompilerTest.theSizeLevelShrinksTheModuleAndTheDefaultLevelIsTheBareFlag`.
 - **The trap**: a mask under a right shift drops a carry. `(ash (logand (+ x y) #xFFFFFFFF) -28)`
   into an octet needs 36 bits and keeps its mask. Pinned with the rotations, on every backend, by
   `DeclaredIntegerProgram`'s `turns`; the fuel of a compression by
@@ -219,11 +226,10 @@ Measured 2026-12-25 (wasmtime 51, 45 alternating rounds of 10 PBKDF2 derivations
 -> 36. By hand edits of the module the rotations alone are 5-7% and the masks the rest; the same
 block in i32 throughout is no faster. 100,000 SHA-256-shaped compressions 49.3 M fuel -> 41.2 M.
 Raw / `gzip -9`: the PBKDF2 component 665,158 / 160,585 -> 648,221 / 159,844, `ironclad-demo`
-718,708 / 173,708 -> 701,742 / 173,038 (`size` 266,664 / 129,604 -> 266,378 / 129,927), `md5-demo`
-122,313 / 35,644 -> 117,244 / 35,289; at `size` hello-clack 371,606 / 185,456 -> 371,603 / 185,453,
-httpbin 97,744 / 50,672 -> 97,741 / 50,669, `http/Server.java` 121,150 / 64,073 -> 121,138 / 64,064,
-spring-di 1,097,485 / 633,976 -> 1,097,290 / 633,915. None of twelve is larger raw; `gzip` rose by
-323 B above, 53 (`cl-ppcre-demo`) and 5 (hello-clack at the default level).
+718,708 / 173,708 -> 701,742 / 173,038, `md5-demo` 122,313 / 35,644 -> 117,244 / 35,289; hello-clack,
+`http/Server.java`, zlib, jzon and cl-ppcre 15 to 90 B smaller raw, `gzip` -33 to +53. At `size`:
+`ironclad-demo` 265,188 / 128,400 -> 264,902 / 128,271, spring-di 1,060,922 / 627,059 -> 1,060,773 /
+626,916, `http/Server.java` 108,495 / 58,507 -> 108,483 / 58,497, hello-clack and httpbin 3 B.
 
 ## A value first used in two arms
 
