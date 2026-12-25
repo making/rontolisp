@@ -84,7 +84,7 @@ public final class FunctionValueWrappers {
 					List.of(BuiltinFunctionWrappers.call(name, "x")))));
 		wrappers.replaceAll(wrapper -> TerminalDesignators.resolveWrapper(wrapper, userDefinedNames));
 		SymbolCensus census = SymbolCensus.apart(wrappers);
-		List<LispVal> checked = new ArrayList<>(StreamOperandChecks.process(wrappers, census));
+		List<LispVal> checked = new ArrayList<>(StreamOperandChecks.process(wrappers, census, Set.of()));
 		// One that checks its stream itself writes to what it checked: format's, once and
 		// ahead of the rendering, as a call does.
 		census.placesHolding(LispNames.CHECK_STREAM_INTERNAL).stream().forEach(i -> checked.set(i, wrappers.get(i)));

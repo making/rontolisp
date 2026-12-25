@@ -22449,13 +22449,22 @@ public final class LispMacroExpander {
 	 *         (if (if (streamp x) t (if (null x) designator-p nil)) x
 	 *             (%operand-type-error x op 'stream)))))
 	 * </pre>
+	 *
+	 * Where the checks resolve the designator
+	 * ({@code StreamOperandChecks.Result.resolvesDesignators}) the third argument is the
+	 * stream nil stands for: a nil {@code x} is a call with that one, and the last arm
+	 * asks {@code (streamp x)} alone. {@code x} stays a parameter nothing assigns, so the
+	 * wasm shaker reads its tag once for the three tests; a binding of {@code (or x
+	 * designator-p)} cost 34 B more.
 	 * @param synonymStreams whether the program can build a synonym stream
 	 * @param catchable whether a refusal can be caught, so that its type is carried as a
 	 * value: a quoted list is what keeps a wasm module's list printer, and a module that
 	 * only ends at a refusal says the same in a literal
+	 * @param resolvesDesignators whether a check answers the stream nil stands for
 	 * @return the helper's definition, wrapper-shaped
 	 */
-	public static LispVal checkStreamValueRuntimeWrapper(boolean synonymStreams, boolean catchable) {
+	public static LispVal checkStreamValueRuntimeWrapper(boolean synonymStreams, boolean catchable,
+			boolean resolvesDesignators) {
 		LispSymbol x = new LispSymbol(CHECK_STREAM_VALUE_VAR);
 		LispSymbol op = new LispSymbol(CHECK_STREAM_OPERATOR_VAR);
 		LispSymbol designator = new LispSymbol(CHECK_STREAM_DESIGNATOR_VAR);
@@ -22469,12 +22478,45 @@ public final class LispMacroExpander {
 				makeIf(abilityTest(objRef(s, LispLayout.STREAM_ABILITY_CELL), needs), x, refusal),
 				callOf(LispNames.CLOSED_STREAM_ERROR_INTERNAL, s));
 		LispVal body = makeIf(makeIf(needs, objIs(s, List.of(LispLayout.STREAM_TAG)), LispNil.INSTANCE), stream,
-				notAStreamCheck(LispNil.INSTANCE));
+				resolvesDesignators ? makeIf(callOf(LispNames.STREAMP, x), x, notAStream())
+						: notAStreamCheck(LispNil.INSTANCE));
 		if (synonymStreams) {
 			body = listToCons(List.of(new LispSymbol(LispNames.LET), listToCons(List.of(listToCons(List.of(s, x)))),
 					throughSynonymStreams(s), body));
 		}
+		if (resolvesDesignators) {
+			body = makeIf(makeIf(callOf(LispNames.NULL, x), designator, LispNil.INSTANCE),
+					listToCons(
+							List.of(new LispSymbol(LispNames.CHECK_STREAM_RUNTIME), designator, op, designator, needs)),
+					body);
+		}
 		return checkStreamDefinition(listToCons(List.of(x, op, designator, needs)), body);
+	}
+
+	/**
+	 * Builds the check of a {@code format} destination for a program whose checks resolve
+	 * the designator nil is to every other operator
+	 * ({@code StreamOperandChecks.Result.resolvesDesignators}): nil, which asks for the
+	 * string, is answered as it is, and {@code t} is {@code *standard-output*}, whose
+	 * value is checked and answered.
+	 *
+	 * <pre>
+	 * (lambda (x) (if x (%check-stream (if (eq x t) *standard-output* x) 'format nil) nil))
+	 * </pre>
+	 * @param standardOutputRebound whether the program gives {@code *standard-output*}
+	 * another value; without it {@code t} is left to the write
+	 * @return the helper's definition, wrapper-shaped
+	 */
+	public static LispVal checkFormatDestinationRuntimeWrapper(boolean standardOutputRebound) {
+		LispSymbol x = new LispSymbol(CHECK_STREAM_VALUE_VAR);
+		LispVal stream = standardOutputRebound ? makeIf(callOf(LispNames.EQ_GENERAL, x, LispTrue.INSTANCE),
+				new LispSymbol(LispNames.STANDARD_OUTPUT_VAR), x) : x;
+		LispVal check = listToCons(List.of(new LispSymbol(LispNames.CHECK_STREAM_INTERNAL), stream,
+				callOf(LispNames.UNSPELLED_QUOTE, new LispSymbol(LispNames.FORMAT)), LispNil.INSTANCE));
+		return listToCons(
+				List.of(new LispSymbol(LispNames.SETQ), new LispSymbol(LispNames.CHECK_FORMAT_DESTINATION_RUNTIME),
+						listToCons(List.of(new LispSymbol(LispNames.LAMBDA), listToCons(List.of(x)),
+								makeIf(x, check, LispNil.INSTANCE)))));
 	}
 
 	private static final String CHECK_STREAM_VALUE_VAR = "%cst_x";
@@ -22487,9 +22529,13 @@ public final class LispMacroExpander {
 		LispSymbol x = new LispSymbol(CHECK_STREAM_VALUE_VAR);
 		LispVal passes = makeIf(callOf(LispNames.STREAMP, x), LispTrue.INSTANCE,
 				makeIf(callOf(LispNames.NULL, x), new LispSymbol(CHECK_STREAM_DESIGNATOR_VAR), raw));
-		LispVal signal = listToCons(List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL), x,
-				new LispSymbol(CHECK_STREAM_OPERATOR_VAR), callOf(LispNames.QUOTE, new LispSymbol("STREAM"))));
-		return makeIf(passes, x, signal);
+		return makeIf(passes, x, notAStream());
+	}
+
+	private static LispVal notAStream() {
+		return listToCons(
+				List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL), new LispSymbol(CHECK_STREAM_VALUE_VAR),
+						new LispSymbol(CHECK_STREAM_OPERATOR_VAR), callOf(LispNames.QUOTE, new LispSymbol("STREAM"))));
 	}
 
 	private static LispVal directionRefusal(LispSymbol stream, LispSymbol operator, String predicate,

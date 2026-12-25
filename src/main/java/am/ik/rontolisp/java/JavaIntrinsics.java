@@ -3960,8 +3960,11 @@ final class JavaIntrinsics {
 		// of a region are
 		natives.put(ZONE_CHANGES + ".table0()", (lowering, call) -> lowering.regions());
 		// the names in words of the regions a program holds, written and read
-		natives.put("java.time.format.ZoneNames.written0()", (lowering, call) -> lowering.zoneNames(false));
-		natives.put("java.time.format.ZoneNames.read0()", (lowering, call) -> lowering.zoneNames(true));
+		natives.put("java.time.format.ZoneNames.place(String)", library(ZONE_CHANGES, "place"));
+		natives.put("java.time.format.ZoneNames.held()", library(ZONE_CHANGES, "held"));
+		natives.put("java.time.format.ZoneNames.written0()", (lowering, call) -> lowering.zonesWritten());
+		natives.put("java.time.format.ZoneNames.shorts0()", (lowering, call) -> lowering.zonesRead(false));
+		natives.put("java.time.format.ZoneNames.fulls0()", (lowering, call) -> lowering.zonesRead(true));
 		natives.put(ZONE_ID + ".held0(String)", library(ZONE_CHANGES, "find"));
 		natives.put(ZONE_ID + ".names0(java.util.Set)", library(ZONE_CHANGES, "names"));
 		natives.put("java.time.TzRegion.wall0(java.time.zone.ZoneRules,long)", library(ZONE_CHANGES, "wall"));

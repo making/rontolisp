@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import am.ik.rontolisp.LispCons;
@@ -34,6 +35,14 @@ import org.jspecify.annotations.Nullable;
  * same way, which is when SBCL's declared type refuses it, so a stream-less call needs no
  * check. Where a stream can be a value the check also refuses a closed stream and one
  * that cannot do what the operator does ({@link #neededAbilities}).
+ *
+ * <p>
+ * A stream bound to {@code *standard-output*} or {@code *standard-input*} may have been
+ * closed since. In a program that gives one of the two another value
+ * ({@link Result#resolvesDesignators}) a stream-less call is checked too, and a check
+ * given nil answers the stream nil stands for there, checked ({@link #designated}): a
+ * function value called without a stream and a nil no form shows need no site of their
+ * own.
  *
  * <p>
  * It runs on the resolved program, so {@code foo::read} is no {@code read}, and after the
@@ -73,6 +82,9 @@ public final class StreamOperandChecks {
 	private static final Set<String> STANDARD_STREAM_VARS = Set.of(LispNames.STANDARD_OUTPUT_VAR,
 			LispNames.STANDARD_INPUT_VAR, LispNames.ERROR_OUTPUT_VAR, LispNames.TRACE_OUTPUT_VAR,
 			LispNames.DEBUG_IO_VAR, LispNames.QUERY_IO_VAR, LispNames.TERMINAL_IO_VAR);
+
+	private static final Set<String> DESIGNATED_STREAM_VARS = Set.of(LispNames.STANDARD_OUTPUT_VAR,
+			LispNames.STANDARD_INPUT_VAR);
 
 	private static final Set<String> DEFINERS = Set.of(LispNames.DEFUN, LispNames.DEFGENERIC, LispNames.DEFMETHOD,
 			LispNames.DEFMACRO);
@@ -188,14 +200,15 @@ public final class StreamOperandChecks {
 		helper(table, LispNames.UNREAD_CHAR_PUSH_INTERNAL, LispNames.UNREAD_CHAR);
 		helper(table, LispNames.UNREAD_FILE_POSITION_INTERNAL, LispNames.FILE_POSITION);
 		helper(table, LispNames.UNREAD_FILE_POSITION_SET_INTERNAL, LispNames.FILE_POSITION);
+		// What #'read-line calls where it can be handed a true eof-error-p.
+		table.put(LispNames.READ_LINE_FULL_INTERNAL, Objects.requireNonNull(table.get(LispNames.READ_LINE)));
 		return Map.copyOf(table);
 	}
 
 	// A helper keeps the shape of the operator it stands for, under its internal name.
 	private static void helper(Map<String, Site> table, String helper, String operator) {
-		Site site = Objects.requireNonNull(table.get(operator));
 		table.put(PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG, helper),
-				new Site(operator, site.streamIndex(), site.designator()));
+				Objects.requireNonNull(table.get(operator)));
 	}
 
 	/**
@@ -393,30 +406,51 @@ public final class StreamOperandChecks {
 	private static final String FORMAT_CONTROL_VAR = "__format_held_control";
 
 	/**
+	 * A program with its checks.
+	 *
+	 * @param program the forms with their stream arguments checked
+	 * @param rebound the standard stream variables given another value in a program that
+	 * can hold a stream value
+	 */
+	public record Result(List<LispVal> program, Set<String> rebound) {
+
+		/**
+		 * Whether the checks resolve the designator ({@link #designated}): the program
+		 * gives a variable nil designates another value.
+		 * @return whether they do
+		 */
+		public boolean resolvesDesignators() {
+			return DESIGNATED_STREAM_VARS.stream().anyMatch(this.rebound::contains);
+		}
+	}
+
+	/**
 	 * Adds the checks to a program.
 	 * @param program the resolved top-level forms
 	 * @return the forms with their stream arguments checked
 	 */
-	public static List<LispVal> process(List<LispVal> program) {
-		return process(program, SymbolCensus.of(program));
-	}
-
-	/**
-	 * {@link #process(List)} of forms whose census is taken.
-	 * @param program the resolved top-level forms
-	 * @param census their census
-	 * @return the forms with their stream arguments checked
-	 */
-	static List<LispVal> process(List<LispVal> program, SymbolCensus census) {
-		Set<String> defined = new HashSet<>();
-		for (LispVal form : census.formsHolding(0, CHECKED_OPERATORS.keySet().toArray(String[]::new))) {
-			collectDefined(form, defined);
-		}
+	public static Result process(List<LispVal> program) {
+		SymbolCensus census = SymbolCensus.of(program);
 		Set<String> rebound = new HashSet<>();
 		if (LispMacroExpander.mayCreateStreamValues(program)) {
 			for (LispVal form : census.formsHolding(0, STANDARD_STREAM_VARS.toArray(String[]::new))) {
 				collectRebound(form, rebound);
 			}
+		}
+		return new Result(process(program, census, rebound), Set.copyOf(rebound));
+	}
+
+	/**
+	 * Adds the checks to forms whose census is taken.
+	 * @param program the resolved top-level forms
+	 * @param census their census
+	 * @param rebound the standard stream variables whose value a stream-less call checks
+	 * @return the forms with their stream arguments checked
+	 */
+	static List<LispVal> process(List<LispVal> program, SymbolCensus census, Set<String> rebound) {
+		Set<String> defined = new HashSet<>();
+		for (LispVal form : census.formsHolding(0, CHECKED_OPERATORS.keySet().toArray(String[]::new))) {
+			collectDefined(form, defined);
 		}
 		Rewriter rewriter = new Rewriter(Set.copyOf(defined), formatTakesStrings(program), Set.copyOf(rebound),
 				Set.of());
@@ -441,6 +475,38 @@ public final class StreamOperandChecks {
 			collectDefined(cons.car(), defined);
 			rest = cons.cdr();
 		}
+	}
+
+	/**
+	 * What nil stands for at a check, for a program whose checks resolve it: the
+	 * operator's variable, {@code t}, the process's own stream, where the program gives
+	 * that variable no global, and nil where nil is refused. A {@code format} check that
+	 * is no destination's ({@link #isFormatDestination}) is never given nil and says what
+	 * the other output operators do: the shaker takes an argument every call spells
+	 * alike.
+	 * @param operator the operator the check reports
+	 * @param designator the check's third argument, whether nil designates a stream
+	 * @param hasGlobal whether the program gives a variable a global
+	 * @return the form
+	 */
+	public static LispVal designated(String operator, LispVal designator, Predicate<String> hasGlobal) {
+		if (designator instanceof LispNil && !LispNames.FORMAT.equals(operator)) {
+			return designator;
+		}
+		String variable = standardStreamOf(operator);
+		return hasGlobal.test(variable) ? new LispSymbol(variable) : LispTrue.INSTANCE;
+	}
+
+	/**
+	 * Whether a check is given a {@code format} destination, whose nil asks for the
+	 * string: in a program whose checks resolve the designator it calls
+	 * {@link LispMacroExpander#checkFormatDestinationRuntimeWrapper}'s helper.
+	 * @param operator the operator the check reports
+	 * @param designator the check's third argument
+	 * @return whether it is
+	 */
+	public static boolean isFormatDestination(String operator, LispVal designator) {
+		return LispNames.FORMAT.equals(operator) && !(designator instanceof LispNil);
 	}
 
 	// The standard stream variables a form gives another value: a binding pair or a
@@ -613,6 +679,20 @@ public final class StreamOperandChecks {
 				&& value instanceof LispSymbol symbol && symbol.name().startsWith(":");
 	}
 
+	/**
+	 * Whether the value at the stream position of an operator that takes a designator
+	 * stands for its standard stream variable: nil or a keyword that begins the keyword
+	 * arguments of a stream-less call, and of {@code format}, whose nil asks for the
+	 * string, {@code t}.
+	 * @param value the value or its form
+	 * @param operator the operator's name
+	 * @return whether it does
+	 */
+	public static boolean designatesStandardStream(LispVal value, String operator) {
+		return LispNames.FORMAT.equals(operator) ? value instanceof LispTrue
+				: value instanceof LispNil || beginsKeywords(value, operator);
+	}
+
 	// A form that cannot hold anything but what a check would pass: a call of the check
 	// itself, t, a read of a standard stream variable, whose bindings are checked, a
 	// keyword that is no stream's and, where nil designates a stream, nil.
@@ -670,12 +750,14 @@ public final class StreamOperandChecks {
 				return null;
 			}
 			LispVal stream = parts.get(site.streamIndex());
+			if (site.designator() && designatesStandardStream(stream, site.operator())) {
+				return this.withCheckedStandardStream(form, site);
+			}
 			// file-length takes no terminal, which is what t is and most of the variables
 			// hold.
 			if (needsNoCheck(stream, site.designator(), site.operator())
-					&& !LispNames.FILE_LENGTH.equals(site.operator())
-					&& !(stream instanceof LispSymbol read && this.rebound.contains(read.name()))) {
-				return readsStandardStream(stream, site) ? this.withCheckedStandardStream(form, site) : null;
+					&& !LispNames.FILE_LENGTH.equals(site.operator()) && !this.isRebound(stream)) {
+				return null;
 			}
 			if (this.formatTakesStrings && LispNames.FORMAT.equals(name)) {
 				LispVal distributed = LispMacroExpander.distributeFormat(form);
@@ -702,18 +784,16 @@ public final class StreamOperandChecks {
 			return LispNames.DEFSTRUCT.equals(definer) ? (form, head) -> null : this;
 		}
 
-		// What the form's stream position spells where it writes to or reads from the
-		// variable: nil, a keyword of a stream-less keyword call, format's t.
-		private static boolean readsStandardStream(LispVal stream, Site site) {
-			return stream instanceof LispNil || beginsKeywords(stream, site.operator())
-					|| (stream instanceof LispTrue && LispNames.FORMAT.equals(site.operator()));
+		private boolean isRebound(LispVal stream) {
+			return stream instanceof LispSymbol read && this.rebound.contains(read.name());
 		}
 
-		// A call that reads a standard stream variable the program rebinds: the
-		// variable's value is checked ahead of the call, which keeps its own shape.
+		// A call that reads a standard stream variable the program rebinds, with the
+		// check of the stream nil stands for in the stream's position. format's t stays
+		// the literal its lowering reads, the variable checked ahead of the call.
 		private @Nullable LispVal withCheckedStandardStream(LispCons form, Site site) {
-			String variable = standardStreamOf(site.operator());
-			if (!this.rebound.contains(variable)) {
+			int index = site.streamIndex();
+			if (!this.rebound.contains(standardStreamOf(site.operator()))) {
 				return null;
 			}
 			List<LispVal> out = new ArrayList<>();
@@ -723,15 +803,23 @@ public final class StreamOperandChecks {
 				out.add(CallSiteWalk.walk(cons.car(), this));
 				rest = cons.cdr();
 			}
-			LispVal check = checked(new LispSymbol(variable), site.operator(), true);
-			if (out.size() == site.streamIndex()) {
-				// The stream's own position is next: checked after the arguments, as a
-				// stream that is spelled is.
-				out.add(check);
-				return LispCons.rebuiltList(form, out);
+			if (LispNames.FORMAT.equals(site.operator())) {
+				return SourceProvenance.inherit(form,
+						list(new LispSymbol(LispNames.PROGN),
+								checked(new LispSymbol(LispNames.STANDARD_OUTPUT_VAR), LispNames.FORMAT, false),
+								LispCons.rebuiltList(form, out)));
 			}
-			return SourceProvenance.inherit(form,
-					list(new LispSymbol(LispNames.PROGN), check, LispCons.rebuiltList(form, out)));
+			if (out.size() < index) {
+				return null;
+			}
+			LispVal check = checked(LispNil.INSTANCE, site.operator(), true);
+			if (index < out.size() && out.get(index) instanceof LispNil) {
+				out.set(index, check);
+			}
+			else {
+				out.add(index, check);
+			}
+			return LispCons.rebuiltList(form, out);
 		}
 
 		// (print-unreadable-object (object stream ...) body...): the stream is first
@@ -742,7 +830,8 @@ public final class StreamOperandChecks {
 				return null;
 			}
 			List<LispVal> spec = specCons.toList();
-			if (spec.size() < 2 || needsNoCheck(spec.get(1), true, null)) {
+			if (spec.size() < 2 || (needsNoCheck(spec.get(1), true, null) && !this.isRebound(spec.get(1))
+					&& !(spec.get(1) instanceof LispNil && this.rebound.contains(LispNames.STANDARD_OUTPUT_VAR)))) {
 				return null;
 			}
 			List<LispVal> checkedSpec = new ArrayList<>(spec);

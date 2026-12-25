@@ -28,8 +28,10 @@ formats). Left, by what programs name:
   included (2026-12-25). The three Spring Workers would pay it: `ServletWebRequest`'s and
   Jackson's RFC 1123 patterns are constants naming `z`, so a question over the patterns a
   program gives (`JavaLowering.namesPattern`'s kind, for `SimpleDateFormat`'s constructors
-  and `applyPattern`) spares only programs whose patterns name none. Weigh it against
-  `.todo/p77` (a Worker's default zone can only be GMT). Reading needs the region a JDK
+  and `applyPattern`) spares only programs whose patterns name none. A `--no-wasi`
+  module's default zone is GMT and brings no region (2026-12-25; `.kb/java-frontend.md`,
+  "The default zone of a module with no WASI"), and the Workers hold them all for other
+  reasons (`.kb/startup-image.md`). Reading needs the region a JDK
   reads a name as: its default zone's names first, then the order of
   `DateFormatSymbols.getZoneStrings` (632 rows of 7), which `zone-names.txt` does not hold.
 - **A week year read** (`Y`), `GregorianCalendar.setWeekDate` and `getWeeksInWeekYear`:

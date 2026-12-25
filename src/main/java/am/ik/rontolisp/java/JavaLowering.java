@@ -7436,10 +7436,15 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	@Override
-	public LispVal zoneNames(boolean read) {
-		JavaZoneNames names = JavaZoneNames.shipped();
-		java.util.Collection<String> held = this.classes.everyRegion ? null : this.classes.regions;
-		return JavaForms.string(read ? names.read(held) : names.written(held));
+	public LispVal zonesWritten() {
+		return JavaForms
+			.string(JavaZoneNames.shipped().written(this.classes.everyRegion ? null : this.classes.regions));
+	}
+
+	@Override
+	public LispVal zonesRead(boolean full) {
+		return JavaForms
+			.string(JavaZoneNames.shipped().read(this.classes.everyRegion ? null : this.classes.regions, full));
 	}
 
 	/**
