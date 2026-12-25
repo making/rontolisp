@@ -6378,6 +6378,24 @@ final class WasmRuntimeBuilder {
 	}
 
 	/**
+	 * Builds {@code _prin1_to_str} of a program that prints atoms alone and reads none
+	 * back ({@code LispMacroExpander.signalsRawFailures}): what the run time's own texts
+	 * spell with it is a number, which both printers write alike.
+	 * @return the function body
+	 */
+	static byte[] buildPrin1AsPrincBody() {
+		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
+		WasmWriter w = new WasmWriter(body);
+		w.write(0); // no locals
+		w.write(Instruction.GET_LOCAL);
+		w.writeUnsignedLeb128(0);
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_PRINC_TO_STR);
+		w.write(Instruction.END);
+		return body.toByteArray();
+	}
+
+	/**
 	 * Builds the body of a string-runtime function ({@code _princ_to_str} or
 	 * {@code _prin1_to_str}). It renders the argument value between two quote bytes into
 	 * the heap by turning on the capture mode of {@code _write_str}, bumps the heap

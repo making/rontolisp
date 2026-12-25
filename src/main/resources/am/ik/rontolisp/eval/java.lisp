@@ -191,7 +191,9 @@ Caused by: " (%substring line 27 (length line)))
 
 ;; The text of the exception a condition of the host is -- a division by zero, an index
 ;; outside an array, a structure's accessor, an array's element or a string's character
-;; read on NIL, which is null -- else nil.
+;; read on NIL, which is null, a value of another class used or called -- else nil. A
+;; call of what is no function names neither a datum nor a type; one of a Boolean, which
+;; is a symbol, is of an undefined function.
 (defun rontolisp::%java-host-text (condition)
   (cond ((typep condition 'division-by-zero)
          "java.lang.ArithmeticException: / by zero")
@@ -199,9 +201,15 @@ Caused by: " (%substring line 27 (length line)))
          (let ((index (rontolisp::%java-index-error condition)))
            (cond (index (%string-concat
                          "java.lang.ArrayIndexOutOfBoundsException: " index))
-                 ((null (type-error-datum condition))
+                 ((and (null (type-error-datum condition))
+                       (type-error-expected-type condition))
                   "java.lang.NullPointerException")
                  (t "java.lang.ClassCastException"))))
+        ;; the condition named, a module of Java alone would hold it
+        #-rontolisp-java-alone
+        ((and (typep condition 'undefined-function)
+              (rontolisp::%java-boolean-p (cell-error-name condition)))
+         "java.lang.ClassCastException")
         (t nil)))
 
 ;; The same failures of a module whose program is Java alone, which signals them itself
@@ -246,7 +254,7 @@ Caused by: " (%substring line 27 (length line)))
 (defun rontolisp::%java-text-at (part text)
   (%string-search part text 0 nil 0 nil))
 
-;; The text of the exception a report of the host is: the same three failures
+;; The text of the exception a report of the host is: the same failures
 ;; rontolisp::%java-host-text reads off a condition, read off the one line every backend
 ;; reports them by (.kb/error-handling.md, "An uncaught condition reports ONE line"),
 ;; where no condition is held. Else nil.
@@ -263,6 +271,10 @@ Caused by: " (%substring line 27 (length line)))
                          (- value 2))))
            (rontolisp::%java-type-report (%substring text (+ value 10) type)
             (%substring text (+ type 16) (length text))))
+          ((or (eql (rontolisp::%java-text-at "Not a function: " text) 0)
+               (string= text "The function T is undefined")
+               (string= text "The function :FALSE is undefined"))
+           "java.lang.ClassCastException")
           (t nil))))
 
 ;; A type error's report, by the value and the type it names: nil is null, an integer

@@ -441,8 +441,12 @@ slot). No site writes the operator register, no condition of `SIGNALLED_RAW_FAIL
 unless the program spells it, so its report arm goes and a type test of it is false where it is
 compiled (`ClosRegistry.isUnconstructed`), and with no `print-object` method the printers end behind
 the strings (`atoms`) -- but `prin1`'s where the program can hold a `rontolisp:wit-error`, whose
-report spells its payload (a component's `java.net.http` failure says `(:DNS-ERROR :RCODE ..)`). The
-interpreter and the JVM signal their conditions as ever. Pins:
+report spells its payload (a component's `java.net.http` failure says `(:DNS-ERROR :RCODE ..)`);
+elsewhere `_prin1_to_str` is a call of `_princ_to_str`, the run time's own texts spelling numbers
+with it (`_print_val` and the symbol escaping; hello-mvcfn-spring's Worker 547,759 / 367,559 ->
+545,901 / 366,956 B raw / gzip -9, k17's `init/size/Lazy2T` 43,640 / 23,947 -> 42,076 / 23,445). A
+wrong argument count keeps its report. The interpreter and the JVM signal their conditions as ever.
+Pins:
 `LispMacroExpanderTest#conditionNarrowingMarksProgramErrorConstructibleOnlyBehindALandingPad`,
 `WasmLispCompilerTest#aHandlerBindHandlerThatPrintsItsConditionCarriesOnlyTheReportsItCanReach`,
 `WasmLispCompilerIntegrationTest#aConditionCarryingRenderedTextReportsItOnce`, java-spec
