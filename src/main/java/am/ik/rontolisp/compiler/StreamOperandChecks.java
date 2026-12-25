@@ -10,6 +10,7 @@ import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
+import am.ik.rontolisp.ImplementationNames;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispLayout;
@@ -23,6 +24,7 @@ import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.macro.LispMacroExpander;
+import am.ik.rontolisp.macro.SpecialVarCollector;
 import am.ik.rontolisp.macro.SymbolCensus;
 import org.jspecify.annotations.Nullable;
 
@@ -40,15 +42,17 @@ import org.jspecify.annotations.Nullable;
  * A stream bound to {@code *standard-output*} or {@code *standard-input*} may have been
  * closed since. In a program that gives one of the two another value
  * ({@link Result#resolvesDesignators}) a stream-less call is checked too, and a check
- * given nil answers the stream nil stands for there, checked ({@link #designated}): a
+ * given nil answers the stream nil stands for there, checked ({@link #helperCall}): a
  * function value called without a stream and a nil no form shows need no site of their
  * own.
  *
  * <p>
  * It runs on the resolved program, so {@code foo::read} is no {@code read}, and after the
  * front end's Gray and pushback rewrites, whose helpers stand in for the operators. A
- * {@code %}-named top-level defun is left alone: an internal helper's stream was checked
- * where its caller named it.
+ * defun of the implementation's own ({@link ImplementationNames#isInternalDefun}) is left
+ * alone: an internal helper's stream was checked where its caller named it. So is a write
+ * to the variable of a {@code with-output-to-string} that nothing but its body's own
+ * writes reads: the stream is open, and takes text, until the form ends.
  *
  * <p>
  * {@code format} also takes a string with a fill pointer, and a {@code write-string} of
@@ -73,6 +77,8 @@ public final class StreamOperandChecks {
 	private record Site(String operator, int streamIndex, boolean designator) {
 	}
 
+	private static final int TEXT_OUT = LispLayout.Abilities.OUTPUT | LispLayout.Abilities.CHARACTER;
+
 	private static final Map<String, Site> SITES = sites();
 
 	private static final Map<String, Site> CHECKED_OPERATORS = plainOperators();
@@ -85,6 +91,11 @@ public final class StreamOperandChecks {
 
 	private static final Set<String> DESIGNATED_STREAM_VARS = Set.of(LispNames.STANDARD_OUTPUT_VAR,
 			LispNames.STANDARD_INPUT_VAR);
+
+	// What a rewrite ahead of this pass has put around a format destination, whose value
+	// it hands to the write alone.
+	private static final Set<String> DESTINATION_CHECKS = Set.of(LispNames.CHECK_STREAM_INTERNAL,
+			LispNames.FORMAT_DESTINATION_INTERNAL);
 
 	private static final Set<String> DEFINERS = Set.of(LispNames.DEFUN, LispNames.DEFGENERIC, LispNames.DEFMETHOD,
 			LispNames.DEFMACRO);
@@ -113,7 +124,7 @@ public final class StreamOperandChecks {
 
 	private static Map<String, Integer> neededAbilities() {
 		Map<String, Integer> table = new HashMap<>();
-		int textOut = LispLayout.Abilities.OUTPUT | LispLayout.Abilities.CHARACTER;
+		int textOut = TEXT_OUT;
 		for (String op : List.of(LispNames.WRITE_CHAR, LispNames.WRITE_STRING, LispNames.WRITE_LINE, LispNames.PRINC,
 				LispNames.PRIN1, LispNames.PRINT, LispNames.TERPRI, LispNames.FORMAT)) {
 			table.put(op, textOut);
@@ -415,7 +426,7 @@ public final class StreamOperandChecks {
 	public record Result(List<LispVal> program, Set<String> rebound) {
 
 		/**
-		 * Whether the checks resolve the designator ({@link #designated}): the program
+		 * Whether the checks resolve the designator ({@link #helperCall}): the program
 		 * gives a variable nil designates another value.
 		 * @return whether they do
 		 */
@@ -453,8 +464,9 @@ public final class StreamOperandChecks {
 			collectDefined(form, defined);
 		}
 		Rewriter rewriter = new Rewriter(Set.copyOf(defined), formatTakesStrings(program), Set.copyOf(rebound),
-				Set.of());
-		return census.rewrite(program, form -> isInternalDefun(form) ? form : CallSiteWalk.walk(form, rewriter),
+				Set.of(), Set.of(), new Specials(program));
+		return census.rewrite(program,
+				form -> ImplementationNames.isInternalDefun(form) ? form : CallSiteWalk.walk(form, rewriter),
 				REWRITTEN);
 	}
 
@@ -477,36 +489,52 @@ public final class StreamOperandChecks {
 		}
 	}
 
-	/**
-	 * What nil stands for at a check, for a program whose checks resolve it: the
-	 * operator's variable, {@code t}, the process's own stream, where the program gives
-	 * that variable no global, and nil where nil is refused. A {@code format} check that
-	 * is no destination's ({@link #isFormatDestination}) is never given nil and says what
-	 * the other output operators do: the shaker takes an argument every call spells
-	 * alike.
-	 * @param operator the operator the check reports
-	 * @param designator the check's third argument, whether nil designates a stream
-	 * @param hasGlobal whether the program gives a variable a global
-	 * @return the form
-	 */
-	public static LispVal designated(String operator, LispVal designator, Predicate<String> hasGlobal) {
-		if (designator instanceof LispNil && !LispNames.FORMAT.equals(operator)) {
-			return designator;
-		}
+	// What nil stands for at a check that asks something of the stream, for a program
+	// whose checks resolve it: the operator's variable, or t, the process's own stream,
+	// where the program gives that variable no global. A format check that is no
+	// destination's is never given nil and says what the other output operators do: the
+	// shaker takes an argument every call spells alike.
+	private static LispVal designated(String operator, Predicate<String> hasGlobal) {
 		String variable = standardStreamOf(operator);
 		return hasGlobal.test(variable) ? new LispSymbol(variable) : LispTrue.INSTANCE;
 	}
 
 	/**
-	 * Whether a check is given a {@code format} destination, whose nil asks for the
-	 * string: in a program whose checks resolve the designator it calls
-	 * {@link LispMacroExpander#checkFormatDestinationRuntimeWrapper}'s helper.
-	 * @param operator the operator the check reports
-	 * @param designator the check's third argument
-	 * @return whether it is
+	 * The call a compiled {@code %check-stream} form is: the program's helper for it over
+	 * the value and the operator's token, and what that helper asks for besides -- in a
+	 * program with no stream value whether nil passes, else what the operator needs of
+	 * the stream, after the stream nil stands for where the checks resolve it.
+	 * @param check the form
+	 * @param token the backend's spelling of the operator
+	 * @param streamValues whether a stream can be a value in the program
+	 * @param resolves whether its checks resolve the designator
+	 * ({@link Result#resolvesDesignators})
+	 * @param hasGlobal whether the program gives a variable a global
+	 * @return the call
 	 */
-	public static boolean isFormatDestination(String operator, LispVal designator) {
-		return LispNames.FORMAT.equals(operator) && !(designator instanceof LispNil);
+	public static LispCons helperCall(LispCons check, LispVal token, boolean streamValues, boolean resolves,
+			Predicate<String> hasGlobal) {
+		List<LispVal> parts = check.toList();
+		String operator = LispMacroExpander.checkListOperator(check);
+		LispVal value = parts.get(1);
+		LispVal designator = parts.get(3);
+		if (!streamValues) {
+			return call(LispNames.CHECK_STREAM_RUNTIME, value, token, designator);
+		}
+		if (resolves && LispNames.FORMAT.equals(operator) && !(designator instanceof LispNil)) {
+			// A destination, whose nil asks for the string.
+			return call(LispNames.CHECK_FORMAT_DESTINATION_RUNTIME, value);
+		}
+		LispVal needed = neededAbilities(operator);
+		if (needed instanceof LispNil) {
+			return call(LispNames.CHECK_ANY_STREAM_RUNTIME, value, token);
+		}
+		return resolves ? call(LispNames.CHECK_STREAM_RUNTIME, value, token, designated(operator, hasGlobal), needed)
+				: call(LispNames.CHECK_STREAM_RUNTIME, value, token, needed);
+	}
+
+	private static LispCons call(String helper, LispVal... arguments) {
+		return new LispCons(new LispSymbol(helper), list(arguments));
 	}
 
 	// The standard stream variables a form gives another value: a binding pair or a
@@ -555,7 +583,7 @@ public final class StreamOperandChecks {
 	 */
 	public static boolean mayCheckFileLength(List<LispVal> forms) {
 		for (LispVal form : forms) {
-			if (!isInternalDefun(form) && mayCheckFileLength(form, Set.of())) {
+			if (!ImplementationNames.isInternalDefun(form) && mayCheckFileLength(form, Set.of())) {
 				return true;
 			}
 		}
@@ -634,20 +662,117 @@ public final class StreamOperandChecks {
 				&& args.car() instanceof LispSymbol stream && files.contains(stream.name());
 	}
 
+	// The variable of a with-output-to-string that holds an open stream wherever its body
+	// reads it: every occurrence is the stream of a write the body itself makes, so
+	// nothing closes the stream or hands it on, nothing binds or assigns the name, and no
+	// closure writes after the form has closed it.
+	private static @Nullable String openString(LispCons form, Set<String> shadowed) {
+		if (!(form.car() instanceof LispSymbol head) || !LispNames.WITH_OUTPUT_TO_STRING.equals(head.name())
+				|| !(form.cdr() instanceof LispCons args) || !(args.car() instanceof LispCons spec)
+				|| !(spec.car() instanceof LispSymbol variable) || STANDARD_STREAM_VARS.contains(variable.name())) {
+			return null;
+		}
+		TextWrites writes = new TextWrites(variable.name(), shadowed);
+		CallSiteWalk.arguments(args.cdr(), writes);
+		return writes.count > 0 && occurrences(args, variable.name()) == writes.count + 1 ? variable.name() : null;
+	}
+
+	private static int occurrences(LispVal form, String variable) {
+		int count = 0;
+		LispVal rest = form;
+		while (rest instanceof LispCons cons) {
+			count += occurrences(cons.car(), variable);
+			rest = cons.cdr();
+		}
+		return rest instanceof LispSymbol symbol && variable.equals(symbol.name()) ? count + 1 : count;
+	}
+
+	// Counts the calls that write text to the variable's stream, outside every closure.
+	private static final class TextWrites implements CallSiteWalk.Rewriter {
+
+		private final String variable;
+
+		private final Set<String> shadowed;
+
+		private int count;
+
+		TextWrites(String variable, Set<String> shadowed) {
+			this.variable = variable;
+			this.shadowed = shadowed;
+		}
+
+		@Override
+		public @Nullable LispVal call(LispCons form, LispSymbol head) {
+			if (LispNames.FLET.equals(head.name()) || LispNames.LABELS.equals(head.name())
+					|| LispNames.MACROLET.equals(head.name())) {
+				return definesOperator(form) ? form : null;
+			}
+			if (DESTINATION_CHECKS.contains(head.name())) {
+				this.count(form.toList(), 1);
+				return null;
+			}
+			Site site = SITES.get(head.name());
+			if (site != null && !this.shadowed.contains(head.name())) {
+				Integer needed = NEEDED_ABILITIES.get(site.operator());
+				if (needed != null && (needed & ~TEXT_OUT) == 0) {
+					this.count(form.toList(), site.streamIndex());
+				}
+			}
+			return null;
+		}
+
+		private void count(List<LispVal> call, int index) {
+			if (index < call.size() && call.get(index) instanceof LispSymbol stream
+					&& this.variable.equals(stream.name())) {
+				this.count++;
+			}
+		}
+
+		@Override
+		public CallSiteWalk.Rewriter body(String definer) {
+			return (form, head) -> form;
+		}
+
+	}
+
+	private static boolean definesOperator(LispCons form) {
+		LispVal rest = form.cdr() instanceof LispCons args ? args.car() : LispNil.INSTANCE;
+		while (rest instanceof LispCons cons) {
+			if (cons.car() instanceof LispCons def && def.car() instanceof LispSymbol local
+					&& SITES.containsKey(local.name())) {
+				return true;
+			}
+			rest = cons.cdr();
+		}
+		return false;
+	}
+
+	// The program's special variables, collected when one is first asked for.
+	private static final class Specials {
+
+		private final List<LispVal> program;
+
+		private @Nullable Set<String> names;
+
+		Specials(List<LispVal> program) {
+			this.program = program;
+		}
+
+		boolean contains(String name) {
+			Set<String> collected = this.names;
+			if (collected == null) {
+				collected = SpecialVarCollector.collect(this.program);
+				this.names = collected;
+			}
+			return collected.contains(name);
+		}
+
+	}
+
 	private static Set<String> with(Set<String> names, String name) {
 		Set<String> more = new HashSet<>(names);
 		more.add(name);
 		return Set.copyOf(more);
-	}
-
-	private static boolean isInternalDefun(LispVal form) {
-		if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head
-				&& LispNames.DEFUN.equals(head.name()) && cons.cdr() instanceof LispCons args
-				&& args.car() instanceof LispSymbol name) {
-			PackageRegistry.QualifiedName qualified = name.qualifiedName();
-			return (qualified == null ? name.name() : qualified.member()).startsWith("%");
-		}
-		return false;
 	}
 
 	/**
@@ -715,8 +840,8 @@ public final class StreamOperandChecks {
 		return tail;
 	}
 
-	private record Rewriter(Set<String> shadowed, boolean formatTakesStrings, Set<String> rebound,
-			Set<String> files) implements CallSiteWalk.Rewriter {
+	private record Rewriter(Set<String> shadowed, boolean formatTakesStrings, Set<String> rebound, Set<String> files,
+			Set<String> open, Specials specials) implements CallSiteWalk.Rewriter {
 
 		@Override
 		public @Nullable LispVal call(LispCons form, LispSymbol head) {
@@ -735,8 +860,16 @@ public final class StreamOperandChecks {
 			}
 			String file = certainFile(form);
 			if (file != null && !this.files.contains(file)) {
-				return CallSiteWalk.walk(form,
-						new Rewriter(this.shadowed, this.formatTakesStrings, this.rebound, with(this.files, file)));
+				return CallSiteWalk.walk(form, new Rewriter(this.shadowed, this.formatTakesStrings, this.rebound,
+						with(this.files, file), this.open, this.specials));
+			}
+			String string = openString(form, this.shadowed);
+			if (string != null && !this.open.contains(string) && !this.specials.contains(string)) {
+				return CallSiteWalk.walk(form, new Rewriter(this.shadowed, this.formatTakesStrings, this.rebound,
+						this.files, with(this.open, string), this.specials));
+			}
+			if (DESTINATION_CHECKS.contains(name) && form.cdr() instanceof LispCons args && this.isOpen(args.car())) {
+				return args.car();
 			}
 			Site site = SITES.get(name);
 			if (site == null || this.shadowed.contains(name)) {
@@ -750,6 +883,9 @@ public final class StreamOperandChecks {
 				return null;
 			}
 			LispVal stream = parts.get(site.streamIndex());
+			if (this.isOpen(stream)) {
+				return null;
+			}
 			if (site.designator() && designatesStandardStream(stream, site.operator())) {
 				return this.withCheckedStandardStream(form, site);
 			}
@@ -782,6 +918,10 @@ public final class StreamOperandChecks {
 		@Override
 		public CallSiteWalk.Rewriter body(String definer) {
 			return LispNames.DEFSTRUCT.equals(definer) ? (form, head) -> null : this;
+		}
+
+		private boolean isOpen(LispVal stream) {
+			return stream instanceof LispSymbol variable && this.open.contains(variable.name());
 		}
 
 		private boolean isRebound(LispVal stream) {
@@ -860,8 +1000,8 @@ public final class StreamOperandChecks {
 				return null;
 			}
 			names.addAll(this.shadowed);
-			return CallSiteWalk.walk(form,
-					new Rewriter(Set.copyOf(names), this.formatTakesStrings, this.rebound, this.files));
+			return CallSiteWalk.walk(form, new Rewriter(Set.copyOf(names), this.formatTakesStrings, this.rebound,
+					this.files, this.open, this.specials));
 		}
 
 		private @Nullable LispVal withCheckedBindings(LispCons form) {

@@ -144,6 +144,54 @@ public final class CurrentPackageIntern {
 		return definesImplementationName(form) ? form : CallSiteWalk.walk(form, new Verbatim(homeSpelling));
 	}
 
+	/**
+	 * The forms of a resolved program whose {@code cl-user} is known whole, with the
+	 * one-argument {@code intern} calls told apart: those in the definitions of the
+	 * implementation's own names are spelled over {@code (%home-spelling name)}, for they
+	 * intern canonical spellings, and the backends leave such a call the primitive it is
+	 * -- the loader of {@code cl-user}'s row is one of these definitions. Any other is
+	 * the program's, also where a dump spells it so ({@link #spellingVerbatimCalls}), and
+	 * adds its name to that row ({@code LispMacroExpander.clUserIntern}).
+	 * @param program the resolved top-level forms
+	 * @return the forms, rebuilt where a call is spelled otherwise
+	 */
+	public static List<LispVal> tellingInternsApart(List<LispVal> program) {
+		BitSet calling = SymbolCensus.of(program).placesHolding(LispNames.INTERN);
+		List<LispVal> out = new ArrayList<>(program);
+		for (int i = calling.nextSetBit(0); i >= 0; i = calling.nextSetBit(i + 1)) {
+			boolean implementation = program.get(i) instanceof LispCons definition
+					&& definition.car() instanceof LispSymbol definer && LispNames.DEFUN.equals(definer.name())
+					&& definition.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol name
+					&& ImplementationNames.contains(name.name());
+			out.set(i, CallSiteWalk.walk(program.get(i), new Interns(implementation)));
+		}
+		return out;
+	}
+
+	/**
+	 * The spelling of the one-argument interns of one form of a resolved program.
+	 *
+	 * @param verbatim whether the form is a definition of the implementation's
+	 */
+	private record Interns(boolean verbatim) implements CallSiteWalk.Rewriter {
+
+		private static final LispSymbol HOME_SPELLING = new LispSymbol(LispNames.HOME_SPELLING_INTERNAL);
+
+		@Override
+		public @Nullable LispVal call(LispCons form, LispSymbol head) {
+			if (!LispNames.INTERN.equals(head.name()) || !(form.cdr() instanceof LispCons argument)
+					|| !(argument.cdr() instanceof LispNil) || argument.car() instanceof LispString) {
+				return null;
+			}
+			if (!isHomeSpelling(argument.car())) {
+				return this.verbatim ? list(head, list(HOME_SPELLING, CallSiteWalk.walk(argument.car(), this))) : null;
+			}
+			return !this.verbatim && ((LispCons) argument.car()).cdr() instanceof LispCons name
+					? SourceProvenance.inherit(form, list(head, CallSiteWalk.walk(name.car(), this))) : null;
+		}
+
+	}
+
 	/** The spelling of the calls of one printed form. */
 	private record Verbatim(LispSymbol homeSpelling) implements CallSiteWalk.Rewriter {
 

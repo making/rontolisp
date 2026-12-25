@@ -15962,14 +15962,23 @@ cases:
       (print (probe-file (concatenate 'string *abs-name* "-absent.txt")))
       (with-open-file (out *abs-source* :direction :output)
         (write-line "(print \"loaded-by-absolute-path\")" out))
-      (load *abs-source*)
+      ;; A form a file holds loads another file, and refuses what names none.
+      (defvar *abs-outer* (concatenate 'string *abs-name* "-outer.lisp"))
+      (with-open-file (out *abs-outer* :direction :output)
+        (format out "(load ~s)~%" *abs-source*)
+        (write-line "(print (mapcar (lambda (form)
+                                      (handler-case (eval form) (type-error (c) (type-error-datum c))))
+                                    '((load 5) (open 5) (with-open-file (s 5) s) (file-write-date 5))))" out))
+      (load *abs-outer*)
       (delete-file *abs-file*)
       (delete-file *abs-source*)
+      (delete-file *abs-outer*)
     expected: |
       "absolute"
       "absolute"
       NIL
       "loaded-by-absolute-path"
+      (5 5 5 5)
   - name: directory-listing-and-uiop-walkers
     sbcl: 'extension: uiop probe-file* answers the parsed pathname, not SBCL uiop''s absolute one'
     source: |
@@ -17083,6 +17092,11 @@ cases:
           (let ((v (gensym)) (s (gensym)))
             (values (list v) (list place) (list s) `(setf (,op ,v) ,s) `(,op ,v)))))
       (print (let ((x (cons 'a 'b))) (list (setf (ci-ref-let x) 'c) (setf (ci-tail-let x) 'd) x)))
+      ;; A definition is what it reads as to the macro it is handed to, and its name as code.
+      (defmacro ci-read-form (form) `(list (functionp (macro-function ',(car form))) ',form))
+      (defmacro ci-run-form (form) `(list ,form))
+      (print (ci-read-form (defsetf ci-nowhere ci-set-nowhere)))
+      (print (ci-run-form (defsetf ci-ref-early rplaca)))
     expected: |
       (105 2)
       (9)
@@ -17090,6 +17104,8 @@ cases:
       ((5 6 7) (:CM 1))
       (3 4 (3 4))
       (C D (C . D))
+      (T (DEFSETF CI-NOWHERE CI-SET-NOWHERE))
+      (CI-REF-EARLY)
   - name: flet-and-labels-local-functions
     source: |
       (flet ((ci-sq (x) (* x x))
@@ -18425,6 +18441,8 @@ cases:
       (print (fboundp 'cond))
       (print (fboundp 'sym-api-no-such-fn))
       (print (fboundp (intern "SYM-API-FN")))
+      ;; The helper a compiled sort calls is no function of the program's.
+      (print (fboundp (intern "%SORT-RUNTIME")))
       (print (mapcar #'symbol-name '(a b)))
       (print (string "sym-api-str"))
       (print (string 'sym-api-sym))
@@ -18541,6 +18559,7 @@ cases:
       T
       NIL
       T
+      NIL
       ("A" "B")
       "sym-api-str"
       "SYM-API-SYM"
@@ -20810,6 +20829,11 @@ cases:
       ;; a matching clause's multiple values leave the loop
       (print (multiple-value-list (let ((x 1)) (ccase x (1 (values :a :b))))))
       (print (multiple-value-list (let ((x "s")) (ctypecase x (string (values :c :d))))))
+      ;; a consumer of a form that may answer several values keeps the restart
+      (print (multiple-value-list
+               (handler-bind ((type-error (lambda (c) (declare (ignore c)) (store-value 1))))
+                 (let ((x 0))
+                   (if (eql x 0) (ccase x (1 (values :e x))) (apply #'values (list x)))))))
       ;; a non-place keyform and a place-less assert keep the lite expansion
       (print (handler-case (ccase "x" (7 :seven)) (error (c) (princ-to-string c))))
       (print (handler-case (assert nil) (error (c) (princ-to-string c))))
@@ -20826,6 +20850,7 @@ cases:
       "ETYPECASE: no clause matches SYM"
       (:A :B)
       (:C :D)
+      (:E 1)
       "ECASE: no clause matches \"x\""
       "The assertion NIL failed."
       (NIL NIL)
@@ -28744,6 +28769,8 @@ cases:
       (print (ci-wt (lambda () (funcall #'adjust-array *ci-wt-five* 3))))
       (print (ci-wt (lambda () (write-string *ci-wt-five*))))
       (print (ci-wt (lambda () (symbol-name "ci"))))
+      (defun %ci-wt-name (x) (symbol-name x))
+      (print (ci-wt (lambda () (%ci-wt-name *ci-wt-five*))))
       (print (ci-wt (lambda () (funcall #'intern *ci-wt-five*))))
       (print (ci-wt (lambda () (get *ci-wt-five* 'ci-wt-indicator))))
       (print (ci-wt (lambda () (symbol-function *ci-wt-five*))))
@@ -28782,6 +28809,7 @@ cases:
       ("ADJUST-ARRAY: The value 5 is not of type ARRAY" 5 ARRAY)
       ("WRITE-STRING: The value 5 is not of type STRING" 5 STRING)
       ("SYMBOL-NAME: The value \"ci\" is not of type SYMBOL" "ci" SYMBOL)
+      ("SYMBOL-NAME: The value 5 is not of type SYMBOL" 5 SYMBOL)
       ("INTERN: The value 5 is not of type STRING" 5 STRING)
       ("GET: The value 5 is not of type SYMBOL" 5 SYMBOL)
       ("SYMBOL-FUNCTION: The value 5 is not of type SYMBOL" 5 SYMBOL)
@@ -31687,6 +31715,42 @@ cases:
       (print (eq (symbol-package 'ci-stn-sh:list) (find-package :ci-stn-sh)))
       (print (eq (symbol-package :car) (find-package :keyword)))
       (print (let ((f #'find-symbol)) (multiple-value-list (funcall f (string-upcase "cons") :ci-stn-a))))
+      (defun ci-stn-name (a b) (concatenate 'string a b))
+      (defun ci-stn-find (n p) (multiple-value-list (find-symbol n p)))
+      (defstruct ci-stn-pt x)
+      ;; A name cl-user or cl does not have is nil, whatever spells the name and the package.
+      (print (list (multiple-value-list (find-symbol "aBmAchb1c" "COMMON-LISP-USER"))
+                   (multiple-value-list (find-symbol (ci-stn-name "CI-STN-NO" "-SUCH")))
+                   (multiple-value-list (find-symbol (ci-stn-name "CI-STN-NO" "-SUCH") :cl-user))
+                   (ci-stn-find (ci-stn-name "CI-STN-NO" "-SUCH") :cl-user)
+                   (ci-stn-find "CI-STN-NO-SUCH" (find-package "COMMON-LISP-USER"))
+                   (multiple-value-list (find-symbol (ci-stn-name "CI-STN-NO" "-SUCH") "CL"))
+                   (ci-stn-find (ci-stn-name "CI-STN-NO" "-SUCH") :cl)
+                   (ci-stn-find (ci-stn-name "CI-STN-NO" "-SUCH") 'common-lisp)
+                   (multiple-value-list (funcall #'find-symbol (ci-stn-name "CI-STN-NO" "-SUCH")))))
+      ;; cl-user has what the source read, what a definition derived and what cl exports.
+      (print (list (multiple-value-list (find-symbol (ci-stn-name "CI-STN-" "NAME")))
+                   (multiple-value-list (find-symbol (ci-stn-name "MAKE-CI-STN" "-PT")))
+                   (ci-stn-find (ci-stn-name "CI-STN-" "OWN") :cl-user)
+                   (ci-stn-find (ci-stn-name "CA" "R") "CL-USER")
+                   (ci-stn-find (ci-stn-name "CA" "R") "COMMON-LISP")))
+      ;; ... and what the program interned as it ran: nil before, with a nil status where the
+      ;; intern made the symbol, internal after, under a literal name too.
+      (print (list (multiple-value-list (find-symbol "CI-STN-FRESH"))
+                   (multiple-value-list (intern (ci-stn-name "CI-STN-" "FRESH")))
+                   (multiple-value-list (find-symbol (ci-stn-name "CI-STN-" "FRESH")))
+                   (multiple-value-list (find-symbol "CI-STN-FRESH"))
+                   (multiple-value-list (intern (ci-stn-name "CI-STN-" "FRESH")))))
+      (print (list (eq (intern (ci-stn-name "CI-STN-" "FRESH2") :cl-user) (find-symbol "CI-STN-FRESH2"))
+                   (consp (read-from-string "(ci-stn-fresh3)"))
+                   (multiple-value-list (find-symbol "CI-STN-FRESH3" :cl-user))
+                   (let ((g (gentemp "CI-STN-G"))) (eq g (find-symbol (symbol-name g))))))
+      ;; The name is evaluated before the package, and cl answers under each of its names.
+      (print (multiple-value-list
+              (let ((i 0) x y)
+                (values (find-symbol (progn (setf x (incf i)) (string '#:car))
+                                     (progn (setf y (incf i)) "COMMON-LISP"))
+                        i x y))))
     expected: |
       (CAR :INHERITED)
       (CAR :INHERITED)
@@ -31719,6 +31783,11 @@ cases:
       T
       T
       (CONS :INHERITED)
+      ((NIL NIL) (NIL NIL) (NIL NIL) (NIL NIL) (NIL NIL) (NIL NIL) (NIL NIL) (NIL NIL) (NIL NIL))
+      ((CI-STN-NAME :INTERNAL) (MAKE-CI-STN-PT :INTERNAL) (CI-STN-OWN :INTERNAL) (CAR :INHERITED) (CAR :EXTERNAL))
+      ((NIL NIL) (CI-STN-FRESH NIL) (CI-STN-FRESH :INTERNAL) (CI-STN-FRESH :INTERNAL) (CI-STN-FRESH :INTERNAL))
+      (T T (CI-STN-FRESH3 :INTERNAL) T)
+      (CAR 2 1 2)
   - name: package-walks-list-the-car-cdr-compositions
     source: |
       (defpackage :ci-ccu-a (:use :cl))
@@ -32283,6 +32352,17 @@ cases:
                    (eval '(<= 1 2 2 3)) (eval '(/= 1 2 1)) (eval '(/= 1 2 3)) (eval '(= 4))
                    (eval '(funcall (lambda (a &optional b) (list a b)) 1))))
       (print (list (funcall #'apply #'+ 1 2 '(3 4)) (mapcar #'apply (list #'+ #'*) '((1 2) (3 4)))))
+      ;; A macro and a special form report theirs with the arguments unevaluated.
+      (defvar *ev-place* (list 1 2))
+      (dolist (form '((push 1) (push 1 *ev-place* 3) (push 1 2) (pop) (pop *ev-place* 2)
+                      (pushnew (pop *ev-place*)) (incf) (incf *ev-place* 1 2) (remf *ev-place*)
+                      (psetq *ev-place*) (shiftf *ev-place*) (setq *ev-place* 5 *ev-place*) (setf *ev-place* 5 *ev-place*)
+                      (the integer) (nth-value 1) (multiple-value-bind (a)) (dolist) (prog1) (let) (lambda) (if)
+                      (if 1) (when) (unless) (while) (quote) (function) (function car cdr) (defun) (defun ev-none)))
+        (print (handler-case (eval form) (program-error (c) (princ-to-string c)))))
+      (print (handler-case (eval (list 'push 1)) (program-error (c) (princ-to-string c))))
+      (print (handler-case (push 1) (program-error (c) (princ-to-string c))))
+      (print *ev-place*)
     expected: |
       "CAR expects 1 argument, got 2"
       "CAR expects 1 argument, got 2"
@@ -32295,6 +32375,39 @@ cases:
       "APPLY: last argument must be a list"
       ((1 . 2) 10 NIL T NIL T T (1 NIL))
       (10 (3 12))
+      "PUSH expects 2 arguments, got 1"
+      "PUSH expects 2 arguments, got 3"
+      "setf expects a symbol or accessor form as place"
+      "POP expects 1 argument, got 0"
+      "POP expects 1 argument, got 2"
+      "PUSHNEW expects at least 2 arguments, got 1"
+      "INCF expects at least 1 argument, got 0"
+      "INCF expects at most 2 arguments, got 3"
+      "REMF expects 2 arguments, got 1"
+      "PSETQ expects an even number of arguments, got 1"
+      "SHIFTF expects at least 2 arguments, got 1"
+      "SETQ expects an even number of arguments, got 3"
+      "SETF expects an even number of arguments, got 3"
+      "THE expects 2 arguments, got 1"
+      "NTH-VALUE expects 2 arguments, got 1"
+      "MULTIPLE-VALUE-BIND expects at least 2 arguments, got 1"
+      "DOLIST expects at least 1 argument, got 0"
+      "PROG1 expects at least 1 argument, got 0"
+      "LET expects at least 1 argument, got 0"
+      "LAMBDA expects at least 1 argument, got 0"
+      "IF expects at least 2 arguments, got 0"
+      "IF expects at least 2 arguments, got 1"
+      "WHEN expects at least 1 argument, got 0"
+      "UNLESS expects at least 1 argument, got 0"
+      "WHILE expects at least 1 argument, got 0"
+      "QUOTE expects at least 1 argument, got 0"
+      "FUNCTION expects 1 argument, got 0"
+      "FUNCTION expects 1 argument, got 2"
+      "DEFUN expects at least 2 arguments, got 0"
+      "DEFUN expects at least 2 arguments, got 1"
+      "PUSH expects 2 arguments, got 1"
+      "PUSH expects 2 arguments, got 1"
+      (1 2)
   - name: eval-checks-the-count-of-the-operators-it-used-to-inline
     sbcl: 'implementation-dependent: argument-count error report text'
     source: |
@@ -41390,6 +41503,14 @@ cases:
                       (list p (pop (getf p :b)) p (pop (gethash :k h)) (gethash :k h)))))
       (print (list (em-values '(let ((l (list 1 2))) (pop l))) (em-values '(let ((l (list 1 2))) (push (values 3 4) l)))
                    (em-report '(let ((x 5)) (pop x)))))
+      ;; setf and psetf evaluate the subforms of a place ahead of its value
+      (print (eval '(let ((c (list 1 2)) (v (vector 0 0 0)) (i 0) (o nil))
+                      (setf (car (progn (push :place o) c)) (progn (push :value o) 5)
+                            (aref v i) (setq i 2)
+                            (the integer (aref v i)) (incf i))
+                      (psetf (car (progn (push :p1 o) c)) (progn (push :v1 o) 6)
+                             (cadr (progn (push :p2 o) c)) (progn (push :v2 o) 7))
+                      (list c v i (reverse o)))))
       (print (eval '(let ((p (list :a 1 :b 2))) (list (remf p :a) (copy-list p) (remf p :z) p))))
       (print (eval '(let ((acc nil)) (dolist (x '(1 2)) (push x acc)) acc)))
       (print (eval '(dolist (x '(1 2) 'done) (if (= x 2) (return x)))))
@@ -41509,6 +41630,7 @@ cases:
       (((2 1)) (:ITEM :PLACE :NEW :AT))
       ((:B NIL :A 1) 2 (:B NIL :A 1) 2 (1))
       ((1) ((3 1 2)) (:ERROR "CAR: The value 5 is not of type LIST"))
+      ((6 7) #(2 0 3) 3 (:PLACE :VALUE :P1 :V1 :P2 :V2))
       (T (:B 2) NIL (:B 2))
       (2 1)
       2
@@ -42771,6 +42893,7 @@ cases:
     sbcl: 'implementation-dependent: #<...> stream printing in the stream-error report. deviation: read-sequence/write-sequence take a nil stream (reference/functions/streamp.md)'
     source: |
       (defvar *csr-target* nil)
+      (defun %csr-princ (s) (princ 1 s))
       (defun csr-rows (s)
         (list (lambda () (write-string "x" s)) (lambda () (write-line "x" s)) (lambda () (write-char #\x s))
               (lambda () (write-sequence "x" s)) (lambda () (write-byte 1 s)) (lambda () (princ 1 s))
@@ -42780,7 +42903,16 @@ cases:
               (lambda () (read-line s)) (lambda () (read-byte s)) (lambda () (read-sequence (make-string 1) s))
               (lambda () (peek-char nil s)) (lambda () (unread-char #\a s)) (lambda () (listen s))
               (lambda () (read s)) (lambda () (clear-input s)) (lambda () (funcall #'write-string "x" s))
-              (lambda () (apply #'read-char (list s)))))
+              (lambda () (apply #'read-char (list s))) (lambda () (%csr-princ s))
+              (lambda () (funcall (compile nil '(lambda (s) (princ 1 s))) s))))
+      ;; The variable of a with-output-to-string, closed by its body or by what that calls.
+      (defvar *csr-string* nil)
+      (defun csr-close (s) (close s))
+      (defun csr-close-string () (close *csr-string*))
+      (defun csr-string-rows ()
+        (list (lambda () (with-output-to-string (s) (close s) (princ 1 s)))
+              (lambda () (with-output-to-string (s) (csr-close s) (format s "x")))
+              (lambda () (with-output-to-string (*csr-string*) (csr-close-string) (terpri *csr-string*)))))
       ;; A closed stream the variable holds: N is a nil and D a t only the run time knows.
       (defun csr-variable-rows (s n d)
         (append
@@ -42810,7 +42942,7 @@ cases:
                      (stream-error (c) (list :stream-error (typep c 'error) (streamp (stream-error-stream c))
                                              (format nil "~a" c)))
                      (error () :other)))
-                 (append (csr-rows s) (csr-variable-rows s nil t)))
+                 (append (csr-rows s) (csr-variable-rows s nil t) (csr-string-rows)))
          :test #'equal))
       (with-open-file (o "csr.txt" :direction :output :if-exists :supersede) (write-line "abc" o))
       (let ((kept nil))
@@ -42892,7 +43024,9 @@ cases:
         (print (wds-answers (list (lambda () (write-char #\a s)) (lambda () (write-string "a" s))
                                   (lambda () (format s "a"))))))
       (print (wds-answers (list (lambda () (write-byte 1 (make-string-output-stream)))
-                                (lambda () (read-byte (make-string-input-stream "abc"))))))
+                                (lambda () (read-byte (make-string-input-stream "abc")))
+                                (lambda () (with-output-to-string (s) (write-byte 1 s)))
+                                (lambda () (with-output-to-string (s) (read-char s))))))
       ;; What the report says, naming the operator as a stream that is no stream does.
       (with-open-file (s "wds.txt") (print (wds-report (lambda () (write-string "x" s)))))
       (print (wds-report (lambda () (read-char (make-string-output-stream)))))
@@ -43832,10 +43966,25 @@ standalone:
       ;; An open one takes and gives what they write and read.
       (print (with-output-to-string (*standard-output*) (mapc #'funcall (css-out nil))))
       (print (with-input-from-string (*standard-input* (format nil "abc~%de~%")) (mapcar #'funcall (css-in nil))))
+      ;; The variable of a with-output-to-string: closed by its body or by what that calls,
+      ;; bound to no stream, and open all along.
+      (defvar *css-string* nil)
+      (defun css-close-string () (close *css-string*))
+      (print (mapcar #'css-answer
+                     (list (lambda () (with-output-to-string (s) (close s) (princ 1 s)))
+                           (lambda () (with-output-to-string (s) (css-closed s) (format s "x")))
+                           (lambda () (with-output-to-string (*css-string*) (css-close-string) (terpri *css-string*)))
+                           (lambda () (with-output-to-string (s) (dolist (s (list 3)) (princ 1 s)))))))
+      (print (with-output-to-string (s)
+               (princ 1 s)
+               (dolist (x '(2 3)) (format s "~a" x) (write-char #\, s))
+               (princ (with-output-to-string (inner) (princ 4 s) (prin1 "5" inner)) s)))
     stdout: |
       ("#<STREAM> is closed")
       "1a#<>b2cde"
       (#\a "bc" T #\d "e" NIL)
+      ("#<STREAM> is closed" "#<STREAM> is closed" "#<STREAM> is closed" :OTHER)
+      "12,3,4\"5\""
   - name: format-to-a-string-with-a-fill-pointer
     source: |
       ;; Standalone: no Gray dispatch here, and the corpus has one.

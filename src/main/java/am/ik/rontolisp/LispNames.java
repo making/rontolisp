@@ -184,6 +184,20 @@ public final class LispNames {
 	public static final String EVAL_DEFUN_LAMBDA = "%EVAL-DEFUN-LAMBDA";
 
 	/**
+	 * What an eval'd {@code setf} form evaluates in its place, {@code (form env)}, where
+	 * an argument of its place is evaluated ahead of the value: nil where {@code _eval},
+	 * which evaluates the value first, answers the same.
+	 */
+	public static final String EVAL_ORDERED_STORE = "%EVAL-ORDERED-STORE";
+
+	/**
+	 * The {@code program-error} of an eval'd form with an argument count its operator
+	 * does not take, or of a place that is none: {@code (form)}. A program without it
+	 * reads past the form.
+	 */
+	public static final String EVAL_MALFORMED = "%EVAL-MALFORMED";
+
+	/**
 	 * The value of the lexical binding an eval'd form gives a name that is special in it:
 	 * the lookup of a variable ends there and answers no binding.
 	 */
@@ -2376,9 +2390,18 @@ public final class LispNames {
 	/**
 	 * The shared defun a compiled {@code %check-stream} site calls:
 	 * {@code (%check-stream-runtime x token designator-p)}, the token as
-	 * {@link #CHECK_SEQUENCE_RUNTIME}'s.
+	 * {@link #CHECK_SEQUENCE_RUNTIME}'s, and where a stream can be a value
+	 * {@code (%check-stream-runtime x token needs)}
+	 * ({@code StreamOperandChecks.helperCall}).
 	 */
 	public static final String CHECK_STREAM_RUNTIME = "%CHECK-STREAM-RUNTIME";
+
+	/**
+	 * The shared defun a compiled check that asks nothing of an open or closed stream
+	 * calls where a stream can be a value, {@code (%check-any-stream-runtime x token)}
+	 * ({@code LispMacroExpander.checkAnyStreamRuntimeWrapper}).
+	 */
+	public static final String CHECK_ANY_STREAM_RUNTIME = "%CHECK-ANY-STREAM-RUNTIME";
 
 	/**
 	 * The shared defun a compiled check of a {@code format} destination calls where the
@@ -3144,6 +3167,22 @@ public final class LispNames {
 	public static final String CONDITION_TYPE_INTERNAL = "%CONDITION";
 
 	/**
+	 * The function a program that signals the raw failures of its wasm-GC module itself
+	 * defines, {@code (defun rontolisp::%raw-failure (datum) ...)}, beside
+	 * {@link #RAW_INDEX_FAILURE_INTERNAL} and {@link #RAW_DIVISION_FAILURE_INTERNAL}: the
+	 * landing of a value of the wrong type calls it and constructs no condition. The
+	 * program is written in one language whose run time reports a failure by an exception
+	 * of its own ({@code .kb/error-handling.md}).
+	 */
+	public static final String RAW_FAILURE_INTERNAL = "%RAW-FAILURE";
+
+	/** {@link #RAW_FAILURE_INTERNAL} of an {@code (index length)} out of range. */
+	public static final String RAW_INDEX_FAILURE_INTERNAL = "%RAW-INDEX-FAILURE";
+
+	/** {@link #RAW_FAILURE_INTERNAL} of a division by zero, of no parameter. */
+	public static final String RAW_DIVISION_FAILURE_INTERNAL = "%RAW-DIVISION-FAILURE";
+
+	/**
 	 * The {@code deftype} macro. Parsed no-op like {@link #DECLAIM}: the type name is NOT
 	 * registered, so it is only useful where the defined type is never used in a runtime
 	 * type test (e.g. inside {@code declaim ftype} declarations, themselves no-ops); a
@@ -3753,9 +3792,9 @@ public final class LispNames {
 	public static final String STANDARD_NAME_P_INTERNAL = "%STANDARD-NAME-P";
 
 	/**
-	 * The keywords of the packages a computed package designator can name that use
-	 * {@code cl} (every designator of each), so a lookup through one asks
-	 * {@link #STANDARD_NAME_P_INTERNAL} ({@code LispMacroExpander.injectBakedAccess}).
+	 * The keywords of the packages a computed package designator can name that reach the
+	 * standard names, so a lookup through one asks {@link #STANDARD_NAME_P_INTERNAL}
+	 * ({@code LispMacroExpander.injectBakedAccess}).
 	 */
 	public static final String CL_USERS_INTERNAL = "%CL-USERS%";
 
@@ -3768,14 +3807,6 @@ public final class LispNames {
 	public static final String PROGRAM_PACKAGE_P_INTERNAL = "%PROGRAM-PACKAGE-P";
 
 	/**
-	 * The {@code (%standard-access-status package name)} helper: the status half of a
-	 * {@code find-symbol} / {@code intern} with a computed package designator when the
-	 * program carries the standard names -- the package's row, then a standard name
-	 * through {@code cl} ({@code :inherited}), then the build's {@code :external}.
-	 */
-	public static final String STANDARD_ACCESS_STATUS_INTERNAL = "%STANDARD-ACCESS-STATUS";
-
-	/**
 	 * The {@code (%symbol-home symbol)} helper: the package keyword a compiled symbol's
 	 * spelling names -- its qualifier, {@code :keyword}, nil for an uninterned symbol,
 	 * {@code :cl-user} for a bare one. {@code symbol-package} refines the bare case
@@ -3786,12 +3817,6 @@ public final class LispNames {
 
 	/** The {@code %baked-access%} rows {@link #BAKED_ACCESS_INTERNAL} reads. */
 	public static final String BAKED_ACCESS_TABLE_INTERNAL = "%BAKED-ACCESS%";
-
-	/**
-	 * The designator index {@link #BAKED_ACCESS_INTERNAL} builds on first use, holding
-	 * each row's lookup table once it is decoded.
-	 */
-	public static final String BAKED_ACCESS_INDEX_INTERNAL = "%BAKED-ACCESS-INDEX%";
 
 	/** The row loader behind {@link #BAKED_ACCESS_INTERNAL}. */
 	public static final String BAKED_ACCESS_FILL_INTERNAL = "%BAKED-ACCESS-FILL";
@@ -3811,9 +3836,16 @@ public final class LispNames {
 	public static final String BAKED_NOTE_INTERNAL = "%BAKED-NOTE";
 
 	/**
+	 * The {@code (%cl-user-intern name)} helper of a program whose {@code cl-user} is
+	 * known whole: the one-argument {@code intern}, which adds a name {@code cl-user} did
+	 * not have to its row's table, so that a later {@code find-symbol} answers it.
+	 */
+	public static final String CL_USER_INTERN_INTERNAL = "%CL-USER-INTERN";
+
+	/**
 	 * The {@code (%baked-access-status package name)} helper: the status half of a
-	 * {@code find-symbol} / {@code intern} with a computed package designator, which
-	 * reads a package value (a keyword) without a second {@code find-package}.
+	 * {@code find-symbol} / {@code intern} with a computed package designator, asked of
+	 * the package {@code find-package} answers as the value half asks it.
 	 */
 	public static final String BAKED_ACCESS_STATUS_INTERNAL = "%BAKED-ACCESS-STATUS";
 

@@ -42,17 +42,26 @@ class UserMacroExpanderTest {
 			"(with-package-iterator (next :p :internal) (print (next)))", "(print (find-symbol \"A\"))",
 			"(print (find-symbol name))", "(print (find-symbol \"A\" :p))", "(print (funcall #'find-symbol n :p))",
 			"(print (uiop:find-symbol* :a :p nil))", "(print (multiple-value-list (intern name :p)))",
-			"(print (loop for s being each symbol in :p collect s))",
+			"(print (multiple-value-list (intern name)))", "(print (loop for s being each symbol in :p collect s))",
 			"(print (loop for s being each present-symbol in :p collect s))",
 			"(print (uiop:package-definition-form :p))" })
 	void aProgramAskingWhatAPackageHoldsCarriesWhatItRead(String asks) {
 		// Read in a macro body the backends never see, in a package, by the form that
-		// asks; what the compile path spliced in front of the program is no reading.
+		// asks; what the compile path spliced in front of the program is no reading, nor
+		// is a name cl-user would have from the source the implementation has in a
+		// system's place, outside every file of one.
 		List<LispVal> spliced = LispReader.readAllFromString("(print 'implementation-name)");
 		List<LispVal> program = LispReader.readAllFromString("""
 				(defpackage :p (:use :cl))
 				(defmacro m () 'in-a-macro-body)
 				(print 'p::in-p)
+				(%begin-system "s")
+				(print '(in-a-substitute p::of-a-substitute))
+				(%begin-file "s.lisp" "s.lisp")
+				(print 'in-a-component)
+				(%end-file)
+				(print 'behind-the-component)
+				(%end-system)
 				""" + asks);
 		List<LispVal> forms = new java.util.ArrayList<>(spliced);
 		forms.addAll(program);
@@ -63,6 +72,10 @@ class UserMacroExpanderTest {
 			.contains("\"IN-A-MACRO-BODY\"")
 			.contains("(\"P\" ")
 			.contains("\"IN-P\"")
+			.contains("\"IN-A-COMPONENT\"")
+			.contains("\"OF-A-SUBSTITUTE\"")
+			.doesNotContain("IN-A-SUBSTITUTE")
+			.doesNotContain("BEHIND-THE-COMPONENT")
 			.doesNotContain("IMPLEMENTATION-NAME")
 			.doesNotContain("\"PRINT\"");
 	}

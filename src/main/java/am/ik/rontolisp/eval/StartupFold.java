@@ -5595,7 +5595,7 @@ final class StartupFold {
 				Value v = rest instanceof LispCons a ? eval(a.car(), scope) : Value.TOP;
 				return isNil(v) ? T : isNotNil(v) ? NIL : v.isBottom() ? Value.BOTTOM : BOOL;
 			}
-			case "ERROR" -> {
+			case "ERROR", "%ERROR" -> {
 				return evalError(rest, scope);
 			}
 			case "TYPEP" -> {
@@ -6408,7 +6408,8 @@ final class StartupFold {
 	}
 
 	/**
-	 * {@code (error datum ..)}: never returns; a Java exception where the datum is one.
+	 * {@code (error datum ..)}, or {@code (%error text)}: never returns; a Java exception
+	 * where the datum is one.
 	 */
 	private Value evalError(LispVal rest, @Nullable Scope scope) {
 		List<Value> args = values(rest, scope);

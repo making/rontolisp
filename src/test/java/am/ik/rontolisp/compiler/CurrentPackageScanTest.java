@@ -115,6 +115,18 @@ class CurrentPackageScanTest {
 		}
 	}
 
+	@Test
+	void theInternsOfTheImplementationAreToldFromTheProgramsAsADumpSpellsThemToo() {
+		// Where cl-user is known whole an intern of the program's adds its name to it. A
+		// dump spells one over %home-spelling, as the implementation's are told apart.
+		assertThat(CurrentPackageIntern.tellingInternsApart(LispReader.readAllFromString("""
+				(defun %baked-access (x) (list (intern (subseq x 1)) (intern x :p)))
+				(defun f (x) (list (intern (%home-spelling (g x))) (intern x) (intern "A") (intern x :p)))
+				""")).stream().map(LispVal::print)).containsExactly(
+				"(DEFUN %BAKED-ACCESS (X) (LIST (INTERN (%HOME-SPELLING (SUBSEQ X 1))) (INTERN X :P)))",
+				"(DEFUN F (X) (LIST (INTERN (G X)) (INTERN X) (INTERN \"A\") (INTERN X :P)))");
+	}
+
 	private static boolean leavesClUser(String program) {
 		return CurrentPackageIntern.leavesClUser(LispReader.readAllFromString(program));
 	}

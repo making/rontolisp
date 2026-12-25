@@ -8399,7 +8399,7 @@ public final class LispPreludeLibrary {
 	 * Whether the program can ask for a symbol it only read, or whether a package has a
 	 * symbol at all: it walks more than a package's externals, spells {@code find-symbol}
 	 * (uiop's {@code find-symbol*} is a call of it), or reads the status of an
-	 * {@code intern} with a package. Asked of the program as read, before any splice
+	 * {@code intern}. Asked of the program as read, before any splice
 	 * ({@code UserMacroExpander}).
 	 * @param program the top-level forms
 	 * @return whether the names the program read must reach the compilers

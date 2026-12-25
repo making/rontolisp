@@ -644,6 +644,21 @@ class JavaLoweringTest {
 			}
 			assertThat(bound).as(library).isNotEmpty().noneMatch(LispPreludeLibrary::isPreludeFunction);
 		});
+		// a wasm module whose program is Java alone signals the failures of its code
+		// itself, so its java.lisp reads none off a report's text; neither another
+		// target's program nor a file Common Lisp loads does
+		String failing = "class L1 { public static void main(String[] a) { System.out.println(1 / a.length); } }";
+		List<LispVal> module = Java.read(failing, "L1.java", JavaFiles.NONE, null, true);
+		assertThat(module.stream().map(LispVal::print)).contains(
+				"(DEFUN RONTOLISP::%RAW-FAILURE (|datum|) (RONTOLISP::%JAVA-RAW-FAILURE |datum|))",
+				"(DEFUN RONTOLISP::%RAW-INDEX-FAILURE (|index| |length|) "
+						+ "(RONTOLISP::%JAVA-INDEX-FAILURE |index| |length|))",
+				"(DEFUN RONTOLISP::%RAW-DIVISION-FAILURE NIL (RONTOLISP::%JAVA-DIVISION-FAILURE))");
+		assertThat(JavaLibrary.process(module, Features.WASM).stream().map(LispVal::print))
+			.noneMatch(form -> form.contains("%JAVA-HOST-REPORT"));
+		assertThat(lower(failing, "L1.java")).noneMatch(form -> form.contains("%RAW-"));
+		assertThat(Java.load(failing, "L1.java", JavaFiles.NONE, null, true).stream().map(LispVal::print))
+			.noneMatch(form -> form.contains("%RAW-"));
 		// no time passes within a reactor's call: its variant alone names no sleep -- but
 		// where its host waits for it (--host-timer), whose timer the sleep is and where
 		// a request's call idles, the next request's to ring, and what the threads have
