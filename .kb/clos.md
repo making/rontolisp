@@ -1369,7 +1369,10 @@ On all four backends: layered accessors, partial classes, special slots a later 
 - **Interpreter**: an instance is updated where one of its slots is next accessed
   (`LispEvaluator.upToDate`, by the layout object a definition replaced), so several definitions update
   it once, as in SBCL. The dispatchers are defined once for all the classes below
-  (`defineClassDispatchers`): 100 subclasses under 200 generics, 6.9 s -> 2.4 s.
+  (`defineClassDispatchers`): 100 subclasses under 200 generics, 6.9 s -> 2.4 s. **Residual**: the raw
+  printer (`LispInstance.render`) updates nothing, so an instance no access has reached since the
+  definition prints its old slots, `#<CA :C 3 :B 5>` for the compile paths' `#<CA :E 7>` (2026-12-26);
+  `%obj-print-frame` and `%slot-values` do update.
 - **Compile paths: an earlier definition is a hidden subclass of the class** (`ClassGeneration`,
   `NAME%GENERATION-n`), so an access compiled for a layout is right whichever instance it meets; no
   single layout has the slots of both. The later definition sets a flag as it runs, whatever makes an
@@ -1399,7 +1402,8 @@ On all four backends: layered accessors, partial classes, special slots a later 
 - A program that defines no class twice compiles to the same bytes. One that does (two classes, one
   redefinition, `--optimize=size`): wasm 4,186 -> 5,458 raw, 2,170 -> 2,700 gzip -9; jar 11,310 ->
   14,074 (2026-12-25).
-- Pinned by ci-spec standalone `a-class-defined-again` (SBCL 2.2.9 agrees).
+- Pinned by ci-spec standalone `a-class-defined-again` (SBCL 2.2.9 agrees) and
+  `json-of-slots-the-instance-does-not-hold`.
 
 ### Instance updating of a `:metaclass` class
 A redefinition changing such a class's local slots, or `make-instances-obsolete`, updates existing

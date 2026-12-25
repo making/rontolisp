@@ -60,7 +60,9 @@ one-argument dispatcher.
 
   A Clack program's own forms keep the narrowing off ([error-handling.md](error-handling.md)), so
   there the table alone goes. The arm is 301 / 247 B of httpbin's module: a frame for an instance in
-  the native codec would buy nothing.
+  the native codec would buy nothing. Pinned by ci-spec `json-object-building-and-clos` and standalone
+  `json-of-slots-the-instance-does-not-hold`, the narrowing by
+  `LispMacroExpanderTest#conditionNarrowingCollectsLiteralTagsAndDeclinesTheRenderer`.
 - **A transport's head is written without the instance arm** (2026-12-08):
   `http-reactor.lisp`'s envelope calls `%json-stringify-head`, the walk elsewhere and on the
   codec `%json-native-head` over `%json-native-plain` (`%json-native-other` but an instance,
