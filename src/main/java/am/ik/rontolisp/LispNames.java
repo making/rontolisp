@@ -1138,9 +1138,8 @@ public final class LispNames {
 
 	/**
 	 * The {@code type-of} standard function, a prelude defun over
-	 * {@link #CLASS_DESIGNATOR_INTERNAL}: the type NAME of a struct/CLOS instance (the
-	 * designator is the instance TAG), else the built-in type name the designator
-	 * reports.
+	 * {@link #CLASS_DESIGNATOR_INTERNAL}: the type NAME of a struct/CLOS instance
+	 * ({@link #OBJ_TYPE}), else the built-in type name the designator reports.
 	 */
 	public static final String TYPE_OF = "TYPE-OF";
 
@@ -12052,6 +12051,14 @@ public final class LispNames {
 	public static final String OBJ_TAG = "%OBJ-TAG";
 
 	/**
+	 * The internal reader of an instance's type name: {@code (%obj-type obj)} yields the
+	 * symbol {@code type-of} answers for an instance -- {@code PATHNAME} and
+	 * {@code READTABLE} for those built-in layouts, whose tag is another name -- and nil
+	 * for a non-instance.
+	 */
+	public static final String OBJ_TYPE = "%OBJ-TYPE";
+
+	/**
 	 * The internal instance predicate: {@code (%obj-p x)} is {@code t} for any instance
 	 * of a struct or class type. Used where a test must accept every instance regardless
 	 * of type (the Gray-stream dispatch, {@code standard-object}).
@@ -12080,11 +12087,11 @@ public final class LispNames {
 
 	/**
 	 * The internal printed frame of an instance: {@code (%obj-print-frame x)} is a FRESH
-	 * list {@code (class-p name slot...)} -- {@code t} for the {@code #<...>} syntax and
-	 * nil for {@code #S(...)}, then the printed type name and each slot name in layout
-	 * order, as strings -- and nil for a value that has no slot syntax: a non-instance, a
-	 * pathname, a stream. With {@link #OBJ_SLOTS} it is what the {@code print-object}
-	 * walk needs to spell an instance itself.
+	 * list {@code (class-p type slot...)} -- {@code t} for the {@code #<...>} syntax and
+	 * nil for {@code #S(...)}, then the type's name, a symbol, and each slot name in
+	 * layout order, as strings -- and nil for a value that has no slot syntax: a
+	 * non-instance, a pathname, a stream. With {@link #OBJ_SLOTS} it is what the
+	 * {@code print-object} walk needs to spell an instance itself.
 	 */
 	public static final String OBJ_PRINT_FRAME = "%OBJ-PRINT-FRAME";
 
@@ -12377,21 +12384,6 @@ public final class LispNames {
 	public static final String PRINT_CASE_FOLD_INTERNAL = "%PRINT-CASE-FOLD";
 
 	/**
-	 * The internal {@code (%unescaped-symbol-text s)} helper: undoes the {@code |...|}
-	 * framing {@code prin1-to-string} adds to a symbol name that is not upcase-invariant,
-	 * so a caller that reads a KNOWN, lowercase-prefixed internal tag spelling back out
-	 * of {@code prin1-to-string}'s text -- {@code type-of} and {@code symbol-package}
-	 * peeling {@code %struct-}/{@code %class-} off a {@code %class-designator} answer --
-	 * keeps matching against the bare prefix rather than a piped one. Strips exactly one
-	 * leading and trailing {@code |} when present; does not undo interior
-	 * backslash-doubling, since neither prelude consumer's inputs (a tag prefix and a
-	 * reader-upcased type name) can contain a literal {@code |} or {@code \} themselves.
-	 * Not a substitute for {@link #PRIN1_TO_STRING_RAW}, which exists to dodge the
-	 * {@code print-object} REWRITE rather than the escaping itself.
-	 */
-	public static final String UNESCAPED_SYMBOL_TEXT_INTERNAL = "%UNESCAPED-SYMBOL-TEXT";
-
-	/**
 	 * The internal {@code (%pc-walk x escape path depth)} helper: the recursive half of
 	 * {@link #PRINT_CASED_INTERNAL}, threading the rendering path and depth of the shared
 	 * cycle guard ({@code RenderCycleGuard}) through itself so a cyclic cons or vector
@@ -12530,16 +12522,16 @@ public final class LispNames {
 	public static final String PRINT_CASED_FOLD_LEAF_INTERNAL = "%PC-FOLD";
 
 	/**
-	 * The internal {@code (%pc-type-name text)} leaf of
-	 * {@link #PRINTED_TYPE_NAME_INTERNAL}: the type name as {@code write} spells that
-	 * symbol under the printer controls in effect, and the text itself where a program
-	 * can have none.
+	 * The internal {@code (%pc-type-name type escape)} leaf of
+	 * {@link #PRINTED_TYPE_NAME_INTERNAL}: the type as {@code prin1} or {@code princ}
+	 * writes it under the printer controls in effect. Lowered by the compile paths
+	 * ({@code LispMacroExpander.expandPrintedTypeName}).
 	 */
 	public static final String PRINT_CASED_TYPE_NAME_INTERNAL = "%PC-TYPE-NAME";
 
 	/**
-	 * The internal {@code (%printed-type-name object)} helper (prelude): the name of the
-	 * object's type as {@code print-unreadable-object} writes it under {@code :type}.
+	 * The internal {@code (%printed-type-name object)} helper (prelude): the object's
+	 * type as {@code print-unreadable-object} writes it under {@code :type}.
 	 */
 	public static final String PRINTED_TYPE_NAME_INTERNAL = "%PRINTED-TYPE-NAME";
 

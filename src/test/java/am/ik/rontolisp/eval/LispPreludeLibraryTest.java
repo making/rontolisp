@@ -788,6 +788,46 @@ class LispPreludeLibraryTest {
 		}
 	}
 
+	// type-of's array arms are 1.4 KB of a --optimize=size module (2026-12-25), 8 KB of
+	// one that evaluates quoted forms, so a written :type brings them only where the
+	// object may be an array: it is no instance, and the program makes or reads arrays.
+	@Test
+	void anUnreadableObjectsTypeIsReadByWhatTheObjectMayBe() {
+		String write = "(print-unreadable-object (x s :type t) (princ 1 s))";
+		String array = "(print #(1 2))";
+		for (String instance : List.of("(defmethod print-object ((x c) s) " + write + ")",
+				"(defmethod f :around (y (x c) &optional s) (with-accessors ((n n)) x (when n " + write + ")))",
+				"(defmethod print-object ((x simple-error) s) " + write + ")",
+				"(defmethod print-object ((x geom:solid) s) (print (geom:label-of x)) " + write + ")",
+				"(defmethod f ((x c) s) (let ((y x)) (setq y 1) " + write + " y))")) {
+			assertThat(splicedNames(instance + array)).as(instance)
+				.contains("%PRINTED-TYPE-NAME")
+				.doesNotContain("TYPE-OF");
+			assertThat(splicedForms(instance + array).toString()).as(instance).doesNotContain("%CLASS-DESIGNATOR");
+		}
+		for (String any : List.of("(defun f (x s) " + write + ")", "(defmethod f (x (s c)) " + write + ")",
+				"(defmethod f ((x t) s) " + write + ")", "(defmethod f ((x cl:integer) s) " + write + ")",
+				"(defmethod f ((x standard-object) s) " + write + ")", "(defmethod f ((x (eql 1)) s) " + write + ")",
+				"(defmethod f ((x rl:fundamental-stream) s) " + write + ")",
+				"(defmethod f ((x c) s) (setq x 1) " + write + ")",
+				"(defmethod f ((x c) s &optional (y (setq x 1))) " + write + " y)",
+				"(defmethod f ((x c) s) (dolist (x '(1)) " + write + "))",
+				"(defmethod f ((x c) s) (print-unreadable-object ((car x) s :type t)))",
+				"(defmethod f ((y c) &optional (x y) s) " + write + ")",
+				"(defmethod f ((x c) s) (eval '" + write + "))")) {
+			assertThat(splicedNames(any + array)).as(any).contains("%PRINTED-TYPE-NAME", "TYPE-OF");
+			assertThat(splicedNames(any)).as(any).contains("%PRINTED-TYPE-NAME").doesNotContain("TYPE-OF");
+			assertThat(splicedForms(any).toString()).as(any).contains("%CLASS-DESIGNATOR");
+		}
+		for (String given : List.of("(read)", "(map 'simple-vector #'1+ '(1))", "(rontolisp:string-to-octets \"a\")",
+				"(rontolisp:await (rontolisp:stream-read y))")) {
+			assertThat(splicedNames("(defun f (x s) " + write + ") (f " + given + " *standard-output*)")).as(given)
+				.contains("TYPE-OF");
+		}
+		assertThat(splicedNames("(defun f (x s) (print-unreadable-object (x s :identity t) (princ 1 s)))" + array))
+			.doesNotContain("%PRINTED-TYPE-NAME", "TYPE-OF");
+	}
+
 	private static boolean mentionsValuesOtherThanOne(LispVal form) {
 		if (!(form instanceof LispCons cons)) {
 			return false;

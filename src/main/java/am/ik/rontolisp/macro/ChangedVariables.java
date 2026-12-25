@@ -159,14 +159,18 @@ final class ChangedVariables {
 
 	private static final Set<String> MACROS = Set.copyOf(PackageRegistry.runtimeMacroNames());
 
+	/** The built-in packages of functions alone, whose own methods call them. */
+	private static final Set<String> FUNCTION_PACKAGES = Set.of(LispNames.GEOM_PKG, LispNames.LINALG_PKG);
+
 	/**
 	 * Whether a call of the operator evaluates its arguments: it is no standard operator
 	 * without a function and no name of a built-in package, whose macros
-	 * ({@code uiop:while-collecting}) are still to be expanded.
+	 * ({@code uiop:while-collecting}) are still to be expanded, but of one that has none.
 	 */
 	private static boolean isFunction(LispSymbol operator) {
 		PackageRegistry.QualifiedName qualified = operator.qualifiedName();
-		return qualified != null ? !PackageRegistry.isBuiltinPackageName(qualified.pkg())
+		return qualified != null
+				? !PackageRegistry.isBuiltinPackageName(qualified.pkg()) || FUNCTION_PACKAGES.contains(qualified.pkg())
 				: !MACROS.contains(operator.name())
 						&& !PackageRegistry.ansiSpecialOperatorNames().contains(operator.name());
 	}

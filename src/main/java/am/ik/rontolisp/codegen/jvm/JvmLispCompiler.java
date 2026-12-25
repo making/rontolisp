@@ -1724,8 +1724,6 @@ public final class JvmLispCompiler implements LispCompiler {
 		MethodRefEntry stringCharAt = cp.methodRef(stringClass, "charAt", "(I)C");
 		MethodRefEntry stringLength = cp.methodRef(stringClass, "length", "()I");
 		MethodRefEntry stringSubstring = cp.methodRef(stringClass, "substring", "(II)Ljava/lang/String;");
-		// Used by the instance printers to cut a type name's package qualifier.
-		MethodRefEntry stringLastIndexOf = cp.methodRef(stringClass, "lastIndexOf", "(I)I");
 		MethodRefEntry objectEquals = cp.methodRef(objectClass, "equals", "(Ljava/lang/Object;)Z");
 		// CHARACTER runtime representation references (used by _lispToString /
 		// _lispToDisplayString to print the #\name form and the bare glyph,
@@ -4838,20 +4836,16 @@ public final class JvmLispCompiler implements LispCompiler {
 				stringIndexOf, ratioArrayClass, stringConcat, slashStr, charBoxClass, characterToString,
 				arrayListClassForPrint, arrayToDisplayStringMethod, strvMethod, javaPrint, ffiPrint, futurePrint,
 				packedPrint, packedIntPrint, instPrint, hashPrint, princComplex, MarkerColonNames.mayHold(program));
-		@Nullable MethodCode instCode = usesInstances
-				? JvmRuntimeBuilder.buildInstToStringBody(objectArrayClass, mainCtx.layoutPool.stringArrayClass(cp),
-						stringBuilderClass, sbInitStr, sbAppendStr, sbToString, objectEquals, lispToStringMethod,
-						cp.stringEntry("S"), cp.stringEntry("#S("), cp.stringEntry("#<"), closeParenStr,
-						cp.stringEntry(">"), cp.stringEntry(" :"), spaceStr, cp.stringEntry("P"), cp.stringEntry("#P"),
-						cp.stringEntry("O"), renderGuard, stringLastIndexOf, stringLength, stringSubstring)
-				: null;
-		@Nullable MethodCode instDisplayCode = usesInstances
-				? JvmRuntimeBuilder.buildInstToStringBody(objectArrayClass, mainCtx.layoutPool.stringArrayClass(cp),
-						stringBuilderClass, sbInitStr, sbAppendStr, sbToString, objectEquals, lispToDisplayStringMethod,
-						cp.stringEntry("S"), cp.stringEntry("#S("), cp.stringEntry("#<"), closeParenStr,
-						cp.stringEntry(">"), cp.stringEntry(" :"), spaceStr, cp.stringEntry("P"), null,
-						cp.stringEntry("O"), renderGuard, stringLastIndexOf, stringLength, stringSubstring)
-				: null;
+		@Nullable MethodCode instCode = usesInstances ? JvmRuntimeBuilder.buildInstToStringBody(objectArrayClass,
+				mainCtx.layoutPool.stringArrayClass(cp), stringBuilderClass, sbInitStr, sbAppendStr, sbToString,
+				objectEquals, lispToStringMethod, cp.stringEntry("S"), cp.stringEntry("#S("), cp.stringEntry("#<"),
+				closeParenStr, cp.stringEntry(">"), cp.stringEntry(" :"), spaceStr, cp.stringEntry("P"),
+				cp.stringEntry("#P"), cp.stringEntry("O"), renderGuard) : null;
+		@Nullable MethodCode instDisplayCode = usesInstances ? JvmRuntimeBuilder.buildInstToStringBody(objectArrayClass,
+				mainCtx.layoutPool.stringArrayClass(cp), stringBuilderClass, sbInitStr, sbAppendStr, sbToString,
+				objectEquals, lispToDisplayStringMethod, cp.stringEntry("S"), cp.stringEntry("#S("),
+				cp.stringEntry("#<"), closeParenStr, cp.stringEntry(">"), cp.stringEntry(" :"), spaceStr,
+				cp.stringEntry("P"), null, cp.stringEntry("O"), renderGuard) : null;
 		MethodCode charPrin1Code = JvmRuntimeBuilder.buildCharPrin1Body(cp, stringConcat, characterToString);
 		MethodCode ctdsCode = JvmRuntimeBuilder.buildConsToDisplayStringBody(objectArrayClass, stringBuilderClass,
 				sbInitStr, sbAppendStr, sbToString, lispToDisplayStringMethod, openParenStr, closeParenStr, spaceStr,

@@ -812,14 +812,30 @@ the first method is defined or the program only CALLS the name (`synthesizeCalle
     stream and before the stream is refused or anything is written (SBCL 2.2.9); of two, the first counts. A
     literal option is read at expansion.
   - The separating space is written only when the form has a body (SBCL writes `#<D >`, against CLHS);
-    `:identity` prints NO address. **The name follows `*print-escape*`** (CLHS 22.1.3.3): `prin1` gives
-    `#<QURI:URI ...>`, `princ` `#<URI ...>`. Under printer control it goes through `%pc-type-name`
-    (`.kb/pretty-printer.md`).
+    `:identity` prints NO address. **What is written is `type-of`'s answer, printed as the value it is**
+    under `*print-escape*` (`%pc-type-name`, `.kb/pretty-printer.md`): `#<|a b| ...>`, `#<QURI:URI ...>` under
+    `prin1` and `#<URI ...>` under `princ`, `#<(SIMPLE-VECTOR 3) ...>`.
+  - **The defun has three forms, by the values it can meet** (`LispPreludeLibrary.printedTypeNameSource`):
+    `%obj-type` where every such form is over an instance (`LispMacroExpander.mayWriteTypeNameOfAnyObject`: the
+    unchanged parameter of a method on a class with no other values), the designator for any value, and
+    `type-of` where the program can also come to hold an array (`mayHoldAnArray`: it reads, or names an array
+    type, an array operator or a library function answering one). The array arms of `type-of` are 1.4 KB
+    of a `--no-wasi --optimize=size` module and 3 KB at the default level; in a program evaluating quoted forms
+    8 and 18 KB, since they name the array operators whose wrappers it then carries. An array a host hands to a
+    program with none of these prints as `T`, but on the interpreter. Pinned by
+    `LispPreludeLibraryTest#anUnreadableObjectsTypeIsReadByWhatTheObjectMayBe`.
   - **One defun, not the name's code at each site** (2026-12-25, raw / gzip -9): one typed site 28,486 /
     10,874 -> 23,393 / 9,091 (`--no-wasi --optimize=size`: 17,918 / 7,913 -> 14,222 / 6,367), three 32,144 /
-    11,426 -> 25,070 / 9,606, the httpbin-ningle Worker 1,022,018 / 429,177 -> 1,021,398 / 428,845. A program evaluating
-    forms it reads: 903,478 / 250,282 -> 903,172 / 250,005, but 412,006 / 187,514 -> 412,055 / 187,454 at
-    `--no-wasi --optimize=size` (`_str_code`, 98 B, which nothing else there calls).
+    11,426 -> 25,070 / 9,606.
+  - **The type's symbol, not a text cut off the tag's** (same day; default level, then
+    `--no-wasi --optimize=size`): one typed site 21,364 / 8,719 -> 20,358 / 8,271 and 12,970 / 5,977 ->
+    11,244 / 5,144, a program calling `type-of` 38,821 / 13,820 -> 35,655 / 12,561 and 25,686 / 12,231 ->
+    23,648 / 11,087; the hello-clack Worker 400,038 / 189,903 -> 399,854 / 189,813, hello-ningle 847,317 /
+    380,062 -> 846,756 / 379,767, httpbin 101,293 / 50,906 -> 101,144 / 50,837, `spring-di` at size 1,130,367 /
+    637,907 -> 1,130,123 / 637,826. A program holding no instance keeps its bytes. Grown: one whose
+    typed site can meet an array, by the array arms, 12,971 / 5,418 -> 13,749 / 5,624 and 12,581 / 5,285 ->
+    13,230 / 5,506, and one that switches packages too, 49,047 / 21,566 -> 49,559 / 21,944 and 36,505 / 19,362
+    -> 36,882 / 19,716.
   - **Trap: a `char` in spliced Lisp** makes a program evaluating quoted forms carry the wasm array wrappers
     (+17,494 B, +7,592 at `--optimize=size`); `%string-code`, `%substring` and `string=` do not.
 

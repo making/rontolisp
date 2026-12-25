@@ -2676,6 +2676,10 @@ public final class LispEvaluator {
 			requireSingleArg(LispNames.OBJ_TAG, args);
 			return args.get(0) instanceof LispInstance inst ? new LispSymbol(inst.layout().tag()) : LispNil.INSTANCE;
 		}));
+		this.globalEnv.defineFunction(LispNames.OBJ_TYPE, new LispFunction(LispNames.OBJ_TYPE, args -> {
+			requireSingleArg(LispNames.OBJ_TYPE, args);
+			return args.get(0) instanceof LispInstance inst ? inst.layout().type() : LispNil.INSTANCE;
+		}));
 		this.globalEnv.defineFunction(LispNames.OBJ_P, new LispFunction(LispNames.OBJ_P, args -> {
 			requireSingleArg(LispNames.OBJ_P, args);
 			return args.get(0) instanceof LispInstance ? LispTrue.INSTANCE : LispNil.INSTANCE;
@@ -2715,7 +2719,7 @@ public final class LispEvaluator {
 			for (int i = inst.slotCount() - 1; i >= 0; i--) {
 				list = new LispCons(new LispString(inst.layout().slotNames().get(i)), list);
 			}
-			list = new LispCons(new LispString(inst.layout().printName()), list);
+			list = new LispCons(inst.layout().type(), list);
 			return new LispCons(inst.layout().kind() == LispLayout.Kind.CLASS ? LispTrue.INSTANCE : LispNil.INSTANCE,
 					list);
 		}));
@@ -2777,7 +2781,9 @@ public final class LispEvaluator {
 						String streamClass = ClosRegistry.streamClassName(inst);
 						return new LispSymbol(streamClass != null ? streamClass : inst.layout().tag());
 					}
-					return new LispSymbol(builtinTypeName(v).toUpperCase(java.util.Locale.ROOT));
+					String type = builtinTypeName(v);
+					return "t".equals(type) ? LispTrue.INSTANCE
+							: new LispSymbol(type.toUpperCase(java.util.Locale.ROOT));
 				}));
 		this.globalEnv.defineFunction(LispNames.FIND_CLASS, new LispFunction(LispNames.FIND_CLASS, args -> {
 			// (find-class symbol &optional (errorp t) environment) -- a registered class
@@ -4346,11 +4352,13 @@ public final class LispEvaluator {
 				}));
 		this.globalEnv.defineFunction(LispNames.PRINT_CASED_TYPE_NAME_INTERNAL,
 				new LispFunction(LispNames.PRINT_CASED_TYPE_NAME_INTERNAL, args -> {
-					requireSingleArg(LispNames.PRINT_CASED_TYPE_NAME_INTERNAL, args);
-					return printControlsInEffect()
-							? eval(LispMacroExpander.expandPrintedTypeName(quoteValue(args.get(0)), true),
-									this.globalEnv)
-							: args.get(0);
+					if (args.size() != 2) {
+						throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
+								LispNames.PRINT_CASED_TYPE_NAME_INTERNAL + " expects 2 arguments, got " + args.size());
+					}
+					LispCons call = new LispCons(new LispSymbol(LispNames.PRINT_CASED_TYPE_NAME_INTERNAL), new LispCons(
+							quoteValue(args.get(0)), new LispCons(quoteValue(args.get(1)), LispNil.INSTANCE)));
+					return eval(LispMacroExpander.expandPrintedTypeName(call, printControlsInEffect()), this.globalEnv);
 				}));
 		// The package half of %print-cased's fast path: under the pristine cl-user no
 		// qualified symbol is accessible, so the raw conversion is exact.

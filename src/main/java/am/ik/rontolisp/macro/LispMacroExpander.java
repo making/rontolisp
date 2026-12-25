@@ -46633,6 +46633,12 @@ public final class LispMacroExpander {
 			    (%pos-put ")" %pos-s)))
 			""";
 
+	/** The call of the conversion that writes a value the walk does not. */
+	private static String printObjectLeafText(String value, boolean printControls) {
+		return printControls ? "(%print-cased " + value + " %pos-esc)"
+				: "(if %pos-esc (%prin1-to-string " + value + ") (%princ-to-string " + value + "))";
+	}
+
 	/**
 	 * The instance half of the walk, the twin of the raw renderers' slot loop
 	 * ({@code LispInstance.render}, {@code _instToString}, {@code _print_val}'s instance
@@ -46641,14 +46647,10 @@ public final class LispMacroExpander {
 	 * and, like a list here, honors {@code *print-level*} and {@code *print-length*}. A
 	 * pathname or a stream has no slot syntax ({@code %obj-print-frame} answers nil) and
 	 * takes the leaf conversion.
-	 * @param printControls whether the leaf conversions are {@code %print-cased}, which
-	 * also spells the type name by the current package
+	 * @param printControls whether the leaf conversions, the type name's among them, are
+	 * {@code %print-cased}
 	 */
 	private static String printObjectInstanceDefun(boolean printControls) {
-		String raw = printControls ? "(%print-cased %pos-x %pos-esc)"
-				: "(if %pos-esc (%prin1-to-string %pos-x) (%princ-to-string %pos-x))";
-		String name = printControls ? "(%pc-fold (if %pos-esc (%pc-unqualified %pos-name %pos-name) %pos-member))"
-				: "(if %pos-esc %pos-name %pos-member)";
 		String key = printControls ? "(%pc-fold (car %pos-key))" : "(car %pos-key)";
 		String readableCheck = printControls ? "(%pc-instance-check %pos-x %pos-esc)" : "";
 		return """
@@ -46657,7 +46659,7 @@ public final class LispMacroExpander {
 				  (let ((%pos-frame (%obj-print-frame %pos-x)))
 				    (cond ((null %pos-frame)
 				           (%pos-put
-				""" + raw + """
+				""" + printObjectLeafText("%pos-x", printControls) + """
 				 %pos-s))
 				      ((or (%pos-on-path %pos-x %pos-path) (>= %pos-depth 256)
 				           (and *print-level* (>= %pos-lvl *print-level*)))
@@ -46665,36 +46667,30 @@ public final class LispMacroExpander {
 				      (t
 				""" + readableCheck + """
 
-				       (let* ((%pos-name (cadr %pos-frame))
-				              (%pos-i (length %pos-name)))
-				         (declare (type (integer 0 1000000000) %pos-i))
-				         (while (and (> %pos-i 0) (not (char= (char %pos-name (- %pos-i 1)) #\\:)))
-				           (setq %pos-i (- %pos-i 1)))
-				         (let* ((%pos-member (%substring %pos-name %pos-i (length %pos-name)))
-				                (%pos-key (cddr %pos-frame)) (%pos-val (%obj-slots %pos-x)) (%pos-n 0)
-				                (%pos-sub (cons %pos-x %pos-path)) (%pos-subd (+ %pos-depth 1))
-				                (%pos-subl (+ %pos-lvl 1)))
-				           (declare (type (integer 0 1000000000) %pos-n %pos-subd %pos-subl))
-				           (%pos-put (if (car %pos-frame) "#<" "#S(") %pos-s)
-				           (%pos-put
-				""" + name + """
+				       (let* ((%pos-key (cddr %pos-frame)) (%pos-val (%obj-slots %pos-x)) (%pos-n 0)
+				              (%pos-sub (cons %pos-x %pos-path)) (%pos-subd (+ %pos-depth 1))
+				              (%pos-subl (+ %pos-lvl 1)))
+				         (declare (type (integer 0 1000000000) %pos-n %pos-subd %pos-subl))
+				         (%pos-put (if (car %pos-frame) "#<" "#S(") %pos-s)
+				         (%pos-put
+				""" + printObjectLeafText("(cadr %pos-frame)", printControls) + """
 				 %pos-s)
-				           (while (consp %pos-key)
-				             (if (and *print-length* (>= %pos-n *print-length*))
-				                 (progn
-				                   (%pos-put " ..." %pos-s)
-				                   (setq %pos-key nil))
-				                 (progn
-				                   (%pos-put " :" %pos-s)
-				                   (%pos-put
+				         (while (consp %pos-key)
+				           (if (and *print-length* (>= %pos-n *print-length*))
+				               (progn
+				                 (%pos-put " ..." %pos-s)
+				                 (setq %pos-key nil))
+				               (progn
+				                 (%pos-put " :" %pos-s)
+				                 (%pos-put
 				""" + key + """
 				 %pos-s)
-				                   (%pos-put " " %pos-s)
-				                   (%pos-walk (car %pos-val) %pos-esc %pos-s %pos-sub %pos-subd %pos-subl)
-				                   (setq %pos-n (+ %pos-n 1))
-				                   (setq %pos-key (cdr %pos-key))
-				                   (setq %pos-val (cdr %pos-val)))))
-				           (%pos-put (if (car %pos-frame) ">" ")") %pos-s)))))))
+				                 (%pos-put " " %pos-s)
+				                 (%pos-walk (car %pos-val) %pos-esc %pos-s %pos-sub %pos-subd %pos-subl)
+				                 (setq %pos-n (+ %pos-n 1))
+				                 (setq %pos-key (cdr %pos-key))
+				                 (setq %pos-val (cdr %pos-val)))))
+				         (%pos-put (if (car %pos-frame) ">" ")") %pos-s))))))
 				(defvar %pos-defaults nil)
 				(defun %pos-default (%pos-x %pos-esc)
 				  (if (%obj-p %pos-x)
@@ -48254,18 +48250,76 @@ public final class LispMacroExpander {
 
 	private static boolean mayWriteTypeName(LispVal form) {
 		while (form instanceof LispCons cons) {
-			if (cons.car() instanceof LispSymbol head
-					&& LispNames.PRINT_UNREADABLE_OBJECT.equals(head.unqualifiedName())
-					&& cons.cdr() instanceof LispCons args && args.car() instanceof LispCons spec && spec.isProperList()
-					&& !isLiteralNil(unreadableObjectOption(spec.toList(), ":TYPE"))) {
-				return true;
-			}
-			if (mayWriteTypeName(cons.car())) {
+			if (objectOfWrittenType(cons) != null || mayWriteTypeName(cons.car())) {
 				return true;
 			}
 			form = cons.cdr();
 		}
 		return false;
+	}
+
+	/**
+	 * The object form of a {@code print-unreadable-object} whose {@code :type} may be
+	 * true, null for any other form.
+	 */
+	private static @Nullable LispVal objectOfWrittenType(LispCons cons) {
+		return cons.car() instanceof LispSymbol head && LispNames.PRINT_UNREADABLE_OBJECT.equals(head.unqualifiedName())
+				&& cons.cdr() instanceof LispCons args && args.car() instanceof LispCons spec && spec.isProperList()
+				&& !isLiteralNil(unreadableObjectOption(spec.toList(), ":TYPE")) ? spec.car() : null;
+	}
+
+	/**
+	 * Whether the program holds a {@code print-unreadable-object} that may write the type
+	 * of any value: one {@link #mayWriteTypeName(List)} finds, but for those over a
+	 * parameter of the enclosing {@code defmethod} that the method leaves alone
+	 * ({@link ChangedVariables}) and whose class has no values but instances
+	 * ({@link ClosRegistry#hasInstancesAlone}).
+	 * @param program the top-level forms
+	 * @return whether a value that is no instance can have its type written
+	 */
+	public static boolean mayWriteTypeNameOfAnyObject(List<LispVal> program) {
+		return program.stream().anyMatch(form -> mayWriteTypeNameOfAnyObject(form, java.util.Set.of()));
+	}
+
+	private static boolean mayWriteTypeNameOfAnyObject(LispVal form, java.util.Set<String> instances) {
+		if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head) {
+			if (LispNames.isQuote(head.name())) {
+				instances = java.util.Set.of();
+			}
+			else if (LispNames.DEFMETHOD.equals(head.unqualifiedName()) && cons.isProperList()) {
+				instances = instanceParameters(cons.toList());
+			}
+		}
+		while (form instanceof LispCons cons) {
+			LispVal object = objectOfWrittenType(cons);
+			if (object != null && !(object instanceof LispSymbol variable && instances.contains(variable.name()))
+					|| mayWriteTypeNameOfAnyObject(cons.car(), instances)) {
+				return true;
+			}
+			form = cons.cdr();
+		}
+		return false;
+	}
+
+	/** The parameters that hold an instance wherever the method's body reads them. */
+	private static java.util.Set<String> instanceParameters(List<LispVal> defmethod) {
+		int lambdaList = defmethodLambdaListIndex(defmethod);
+		java.util.Set<String> parameters = new java.util.HashSet<>();
+		LispVal rest = lambdaList < 0 ? LispNil.INSTANCE : defmethod.get(lambdaList);
+		while (rest instanceof LispCons cell
+				&& !(cell.car() instanceof LispSymbol keyword && keyword.isLambdaListKeyword())) {
+			if (cell.car() instanceof LispCons parameter && parameter.car() instanceof LispSymbol variable
+					&& parameter.cdr() instanceof LispCons specializer && specializer.car() instanceof LispSymbol name
+					&& ClosRegistry.hasInstancesAlone(name)) {
+				parameters.add(variable.name());
+			}
+			rest = cell.cdr();
+		}
+		if (!parameters.isEmpty()) {
+			// The lambda list too, for the forms of its defaults.
+			parameters.removeAll(ChangedVariables.in(List.of(), defmethod.subList(lambdaList, defmethod.size())));
+		}
+		return parameters;
 	}
 
 	/**
@@ -51330,23 +51384,25 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Lowers {@code (%pc-type-name text)}, the type name {@code print-unreadable-object}
-	 * writes under {@code :type}: CL writes that SYMBOL, so where a printer control can
-	 * be in effect the name is qualified by the current package under {@code prin1} and
-	 * cased under both. It reaches {@code %pc-unqualified} as a string, as
-	 * {@code %pc-instance-text}'s does. A program with no control keeps the text.
-	 * @param text the form of the name's text
+	 * Lowers {@code (%pc-type-name type escape)}, the text of the type name
+	 * {@code print-unreadable-object} writes under {@code :type}: what {@code prin1} or
+	 * {@code princ} makes of the type, through {@code %print-cased} where a printer
+	 * control can be in effect and the raw conversions elsewhere.
+	 * @param cons the call
 	 * @param printControls whether a printer control can be in effect
 	 * @return the equivalent expression
 	 */
-	public static LispVal expandPrintedTypeName(LispVal text, boolean printControls) {
-		if (!printControls) {
-			return text;
+	public static LispVal expandPrintedTypeName(LispCons cons, boolean printControls) {
+		List<LispVal> parts = cons.toList();
+		if (parts.size() != 3) {
+			throw new IllegalArgumentException(LispNames.PRINT_CASED_TYPE_NAME_INTERNAL + " expects 2 arguments");
 		}
-		LispSymbol name = new LispSymbol("%ptn-text");
-		LispVal spelled = makeIf(new LispSymbol(LispNames.PRINT_ESCAPE_VAR),
-				callOf(LispNames.PRINT_CASED_UNQUALIFIED_INTERNAL, name, name), name);
-		return makeLet(name.name(), text, callOf(LispNames.PRINT_CASED_FOLD_LEAF_INTERNAL, spelled));
+		if (printControls) {
+			return callOf(LispNames.PRINT_CASED_INTERNAL, parts.get(1), parts.get(2));
+		}
+		LispSymbol type = new LispSymbol("%ptn-type");
+		return makeLet(type.name(), parts.get(1), makeIf(parts.get(2), callOf(LispNames.PRIN1_TO_STRING_RAW, type),
+				callOf(LispNames.PRINC_TO_STRING_RAW, type)));
 	}
 
 	/**
