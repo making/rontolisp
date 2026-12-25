@@ -6239,6 +6239,14 @@ cases:
               System.out.print(a);
               a.putIfAbsent("n", null);
               System.out.println(" " + a);
+              // a change asking the value an entry holds reaches the entry where it is that value
+              Map<Integer, String> held = new LinkedHashMap<>(8, 0.75f, true);
+              for (int i = 0; i < 5; i++) {
+                  held.put(i, i == 4 ? null : "v" + i);
+              }
+              System.out.println(held.replace(0, "other", "x") + " " + held.remove(1, "other") + " " + held.replace(9, null, "x")
+                      + " " + held.remove(9, null) + " " + held + " " + held.replace(1, "v1", "w") + " " + held.remove(2, "v2")
+                      + " " + held.replace(4, null, "z") + " " + held.replace(0, "v0", null) + " " + held);
               int[] asked = new int[1];
               Map<String, String> copy = new LinkedHashMap<>(Map.of("p", "1")) {
                   protected boolean removeEldestEntry(Map.Entry<String, String> eldest) {
@@ -6312,6 +6320,7 @@ cases:
       {2=v2, 4=v4, 3=v3} 5 {3=v3, 2=v2, 4=four} {2=v2, 3=v3, 4=four!} {3=v3, 7=seven, 4=FOUR} 6
       get while walking ConcurrentModificationException null
       {n=null, x=1} {x=1, n=null}
+      false false false false {0=v0, 1=v1, 2=v2, 3=v3, 4=null} true true true true {3=v3, 1=w, 4=z, 0=null}
       {p=1} 0 {r=3} 2
       {p=pear+plum, f=fig, k=kiwi}
       +++=+=+ [pear, apple, date, kiwi, fig] [30, 10, 20, 40] true true
@@ -7447,18 +7456,33 @@ cases:
               System.out.println(walked + " " + back + " " + view.previous() + view.next() + view.next() + " " + Collections.binarySearch(List.of(1, 3, 5, 7), 5) + " " + Collections.binarySearch(List.of(1, 3, 5, 7), 4) + " " + Collections.binarySearch(List.of("d", "b", "a"), "b", Comparator.reverseOrder()));
               ListIterator<String> late = walked.listIterator(2);
               walked.add("g");
-              for (int attempt = 0; attempt < 4; attempt++) {
+              for (int attempt = 0; attempt < 11; attempt++) {
                   try {
                       switch (attempt) {
                           case 0 -> late.next();
                           case 1 -> walked.listIterator(9);
                           case 2 -> List.of(1, 2).listIterator().add(3);
-                          default -> view.remove();
+                          case 3 -> view.remove();
+                          case 4 -> Collections.swap(List.of(1, 2, 3), 2, -1);
+                          case 5 -> Arrays.copyOf(words, -attempt);
+                          case 6 -> new StringBuilder(-attempt);
+                          case 7 -> numbered.keySet().iterator().remove();
+                          case 8 -> new Hashtable<>().elements().nextElement();
+                          case 9 -> new Vector<>(2, 3).elements().nextElement();
+                          default -> new StringBuffer(3 - attempt).append("x");
                       }
-                  } catch (ConcurrentModificationException | IndexOutOfBoundsException | UnsupportedOperationException ex) {
+                  } catch (RuntimeException ex) {
                       System.out.println(ex.getClass().getSimpleName() + " " + ex.getMessage());
                   }
               }
+              // an argument no value needs is evaluated, one a member reads twice once, and the text
+              // before its pattern
+              int[] told = new int[1];
+              IntSupplier next = () -> ++told[0];
+              System.out.println(new StringBuilder(next.getAsInt()).append(Double.isFinite(next.getAsInt()))
+                      .append(Float.isFinite(next.getAsInt())).append((int) Character.reverseBytes((char) next.getAsInt()))
+                      + " " + told[0] + " " + new Vector<>(next.getAsInt(), next.getAsInt()) + told[0] + " "
+                      + ("t" + next.getAsInt()).matches("t" + (next.getAsInt() - 1)));
               // an index outside a Vector: each member refuses in its own words (a negative index
               // of add and insertElementAt names a capacity the list does not keep)
               for (String member : new String[] {"elementAt", "setElementAt", "get", "set", "remove", "removeElementAt", "add",
@@ -7489,6 +7513,7 @@ cases:
                   }
                   System.out.println(line);
               }
+              changing();
               later();
               ranges();
               joiners();
@@ -7499,6 +7524,79 @@ cases:
                   properties();
               } catch (IOException ex) {
                   throw new UncheckedIOException(ex);
+              }
+          }
+
+          // a collection changed while it is walked, or by a function that throws or changes it
+          static void changing() {
+              Hashtable<Integer, String> table = new Hashtable<>();
+              for (int i = 0; i < 9; i++) {
+                  table.put(i * 7 - 9, "v" + i);
+              }
+              StringBuilder order = new StringBuilder();
+              table.forEach((k, v) -> order.append(k).append(' '));
+              table.replaceAll((k, v) -> {
+                  order.append(v).append(' ');
+                  return v + k;
+              });
+              for (Enumeration<Integer> each = table.keys(); each.hasMoreElements();) {
+                  Integer k = each.nextElement();
+                  if (k % 2 == 0) {
+                      table.remove(k);
+                      table.put(k + 100, "late");
+                  }
+              }
+              System.out.println(order + "" + table);
+              Vector<Integer> vector = new Vector<>(List.of(1, 2, 3, 4));
+              order.setLength(0);
+              for (Enumeration<Integer> each = vector.elements(); each.hasMoreElements();) {
+                  Integer k = each.nextElement();
+                  order.append(k).append(' ');
+                  if (k < 3) {
+                      vector.remove(k);
+                      vector.add(k * 10);
+                  }
+              }
+              Deque<Integer> deque = new ArrayDeque<>();
+              Collections.addAll(deque, 1, 2, 3, 4, 5, 6);
+              for (Integer k : deque) {
+                  order.append(k).append(' ');
+                  deque.addLast(-k);
+                  deque.pollFirst();
+                  if (k == 4) {
+                      deque.remove(-3);
+                  }
+              }
+              for (Iterator<Integer> back = deque.descendingIterator(); back.hasNext();) {
+                  if (back.next() % 2 == 0) {
+                      back.remove();
+                  }
+              }
+              System.out.println(order + "" + vector + deque);
+              Map<String, Integer> counts = new HashMap<>(Map.of("a", 1, "b", 2));
+              for (Collection<Integer> held : List.<Collection<Integer>>of(new ArrayList<>(), new Vector<>(), new ArrayDeque<>(), new LinkedList<>())) {
+                  Collections.addAll(held, 1, 2, 3, 4, 5);
+                  attempt(() -> held.removeIf(k -> 6 / (4 - k) > 2));
+                  attempt(() -> held.removeAll(new ArrayList<>(List.of(2)) {
+                      public boolean contains(Object o) {
+                          return 6 / (5 - (Integer) o) > 2;
+                      }
+                  }));
+                  System.out.println(held + " " + held.removeIf(k -> k == 5) + held.removeIf(k -> k == 9) + held);
+              }
+              attempt(() -> counts.merge("a", 1, (x, y) -> {
+                  counts.remove("a");
+                  return x + y;
+              }));
+              attempt(() -> counts.computeIfPresent("b", (k, x) -> counts.put("c", x)));
+              System.out.println(counts);
+          }
+
+          static void attempt(Runnable change) {
+              try {
+                  change.run();
+              } catch (RuntimeException ex) {
+                  System.out.print(ex.getClass().getSimpleName() + " " + ex.getMessage() + "; ");
               }
           }
 
@@ -8186,6 +8284,14 @@ cases:
       IndexOutOfBoundsException Index: 9, Size: 6
       UnsupportedOperationException null
       UnsupportedOperationException null
+      UnsupportedOperationException null
+      NegativeArraySizeException -5
+      NegativeArraySizeException -6
+      IllegalStateException Hashtable Enumerator
+      NoSuchElementException null
+      NoSuchElementException Vector Enumeration
+      NegativeArraySizeException -7
+      truetrue1024 4 []6 true
       elementAt | 3 ArrayIndexOutOfBoundsException 3 >= 3 | 4 ArrayIndexOutOfBoundsException 4 >= 3 | -1 ArrayIndexOutOfBoundsException Index -1 out of bounds for length 3
       setElementAt | 3 ArrayIndexOutOfBoundsException 3 >= 3 | 4 ArrayIndexOutOfBoundsException 4 >= 3 | -1 ArrayIndexOutOfBoundsException Index -1 out of bounds for length 3
       get | 3 ArrayIndexOutOfBoundsException Array index out of range: 3 | 4 ArrayIndexOutOfBoundsException Array index out of range: 4 | -1 ArrayIndexOutOfBoundsException Index -1 out of bounds for length 3
@@ -8195,6 +8301,13 @@ cases:
       add | 3 ok [a, b, c, x] | 4 ArrayIndexOutOfBoundsException 4 > 3
       insertElementAt | 3 ok [a, b, c, x] | 4 ArrayIndexOutOfBoundsException 4 > 3
       addAll | 3 ok [a, b, c, p] | 4 ArrayIndexOutOfBoundsException Array index out of range: 4 | -1 ArrayIndexOutOfBoundsException Array index out of range: -1
+      47 26 -2 5 33 12 40 19 -9 v8 v5 v1 v2 v6 v3 v7 v4 v0 {112=late, -9=v0-9, 19=v419, 126=late, 240=late, 33=v633, 98=late, 5=v25, 47=v847}
+      1 3 4 10 1 2 3 4 5 6 [2, 3, 4, 10][-1, -5]
+      ArithmeticException / by zero; ArithmeticException / by zero; [1, 2, 5] truefalse[1, 2]
+      ArithmeticException / by zero; ArithmeticException / by zero; [1, 2, 3, 4, 5] truefalse[1, 2, 3, 4]
+      ArithmeticException / by zero; ArithmeticException / by zero; [1, 2, 3, 4, 5] truefalse[1, 2, 3, 4]
+      ArithmeticException / by zero; ArithmeticException / by zero; [1, 5] truefalse[1]
+      ConcurrentModificationException null; ConcurrentModificationException null; {b=2, c=2}
       3 1099511627776 1 [1, 2, 3, null, null][1, 2, 3, null, null, kept][1, 2] a=1a=9truetruetrue 138648505420000000 13256 175285648414790
       [4, 3, 1, 2] 4432[1, 2]falsejava.util.Collections$AsLIFOQueue 5 65280 255 70093866270720 -12 127 [, b, , c]051
       IndexOutOfBoundsException Index 5 out of bounds for length 5; IndexOutOfBoundsException Range [2, 1) out of bounds for length 5; IndexOutOfBoundsException Range [9223372036854775807, 9223372036854775807 + 9223372036854775807) out of bounds for length 9223372036854775807; UnsupportedOperationException not supported; NullPointerException null; ArrayIndexOutOfBoundsException arraycopy: last destination index 2 out of bounds for object array[1]; UnsupportedOperationException Not a time-based UUID; UnsupportedOperationException Not a time-based UUID; NumberFormatException Error at index 0 in: "x-12"; NumberFormatException Error at index 18 in: "99999999999999999999"; NumberFormatException For input string: "" under radix 16; IndexOutOfBoundsException Range [2, 1) out of bounds for length 2; NumberFormatException radix 99 greater than Character.MAX_RADIX; NoSuchElementException null; 
@@ -28064,6 +28177,8 @@ standalone:
               System.out.println(set + " " + set.size() + " " + walked + " " + set.contains(6) + set.remove(3) + set.add(3)
                       + set.add(3) + " " + set + " " + set.equals(Set.of(0, 1, 2, 3, 4, 5, 6)) + " " + ends.size() + " "
                       + counts + " " + longs + " " + adder + " " + adder.sumThenReset() + adder.intValue());
+              System.out.println(set.removeAll(List.of(1, 9)) + " " + set.removeAll(List.of(1, 9)) + " "
+                      + set.retainAll(List.of(2, 4, 6, 8)) + " " + set.retainAll(set) + " " + set);
               System.out.println(counts.getAndAdd(0, 5) + " " + counts.compareAndSet(0, 673, 1) + counts.compareAndSet(0, 0, 1)
                       + " " + counts.updateAndGet(1, n -> n * 2) + " " + counts.accumulateAndGet(2, 4, (a, b) -> a - b) + " "
                       + counts.getAndSet(2, 9) + " " + counts.length() + counts + " " + longs.getAndIncrement(0)
@@ -28852,6 +28967,7 @@ standalone:
       {0=0, 1=1, 2=4, 3=9, 4=16} first true
       java.lang.IllegalStateException: boom
       [3, 1, 0, 2, 4, 5, 6] 7 4 truetruetruefalse [1, 0, 2, 4, 5, 6, 3] true 2000 [668, 668, 664] [2010, 2020] 1960 19600
+      true false true false [2, 4, 6]
       668 truefalse 1336 660 660 3[1, 1336, 9] 201020192011[-2011, 2019] trueabbz![z!, bb]2
       2000 falsefalsetrue btrue falsetruetrue nulltrue falsetrue m10 truetrue k7
       java.lang.ArrayIndexOutOfBoundsException: Index 0 out of bounds for length 0

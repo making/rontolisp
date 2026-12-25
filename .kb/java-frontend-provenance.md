@@ -529,7 +529,12 @@ own" is a number of our own, not a JDK's.
   that parse is arithmetic of our own. **What an expression is worth** (`fuzz/`): the JLS; the type
   of narrow numbers beside constants a rule of ours fitted to JDK 25's answers (`choice.py`), what
   a `yield` may be followed by, where a switch stands for its own type and where a conditional
-  of a generic call is promoted its answers (`yield.py`, `arms.py`, `Generic.java`).
+  of a generic call is promoted its answers (`yield.py`, `arms.py`, `Generic.java`). **A
+  collection changed while it is walked** (`walks/`): how many elements an `ArrayDeque`'s
+  walk gives, the side a removal moves and the part a growth moves, the chains a
+  `Hashtable`'s walk keeps, the order of its `forEach` and which refusals have words are a
+  model of ours fitted to JDK 25's answers (`Ring.java`, `TableWalk.java`,
+  `VectorWalk.java`, `TableForEach.java`).
 - **k85 `Formatter`, `Formattable`, `%g` `%a` `%t`**.
 - **k72 `StringJoiner`, `StringTokenizer`, `BitSet`, `Scanner`, `Readable`, `Buffer`,
   `CharBuffer`, hexadecimal floats**:

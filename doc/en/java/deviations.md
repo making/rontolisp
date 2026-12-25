@@ -328,6 +328,14 @@ The class of a part is `java.util.AbstractList$SubList`, where a JDK's part of a
 `ArrayList` is `java.util.ArrayList$SubList`. A part of a `CopyOnWriteArrayList` compares
 the array it was made over, as a JDK's does, and its iterator walks the array there was.
 
+**A function that changes the collection it is given to is not always refused where a JDK
+refuses it.** `forEach` and `replaceAll` of a `HashMap` or `LinkedHashMap` throw
+`ConcurrentModificationException` at the next entry, a JDK's after the last. `compute`,
+`computeIfAbsent`, `computeIfPresent` and `merge` of a `Hashtable` and the iterators of an
+`IdentityHashMap` do not notice such a change. `addAll` of a `ConcurrentLinkedQueue`, a
+`ConcurrentLinkedDeque` or a linked blocking queue adds the elements before a `null` it
+refuses, where a JDK's adds none.
+
 **The functions of `Math` are those of `StrictMath`**, so a result is the same on every
 backend and processor. A JDK's `Math.sin`, `Math.exp` and the like may differ from it in
 the last digit.

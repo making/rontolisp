@@ -319,5 +319,10 @@ Worker is the same bytes.
 | `fuzz/Generic.java` | The call of a generic method as an operand of a conditional, in each context; 68 lines | does not compile -> 1 (`List.of`'s class name) |
 | `fuzz/choice.py WORK` | The type of 2,076 choices of narrow numbers and constants under a JDK, beside the rule kept | JLS 5.6: 220 differ; the rule: none |
 | `fuzz/yield.py WORK` | What a JDK takes after `yield` (`yield.jdk.txt`) | |
+| `fuzz/members.py SEED PROGRAMS LINES OUT`, `each.py OUT N` | The 851 members of `members_table.py` over random arguments, or each once; `TRACE=1` prints the order the arguments are evaluated in; read with `memdiff.py WORK LEG` | 4 of 851 evaluated an argument twice or late, `new StringBuilder(n)` never -> none; `Arrays.copyOf` of a negative length |
+| `fuzz/ops.py SEED PROGRAMS SEQUENCES OUT` | Random sequences of operations on 45 kinds of collection, each answer and the state; read with `opsdiff.py WORK LEG` | `CopyOnWriteArraySet.removeAll`, an access-ordered `replace(k, v, w)`, `Collections.swap` -> documented ones only (seed 21, three legs) |
+| `walks/Walks.java`, `Ring.java`, `TableWalk.java`, `VectorWalk.java` | Every iterator and enumeration while its collection changes | 83 of 1,044 -> 57 (the concurrent queues' snapshots, a part of a list); 579 of 631 -> 17; 185 of 240 -> none; 120 of 120 -> none |
+| `walks/NoChange.java`, `Throwing.java` | A function that changes the collection; one that throws part-way | 52 of 537 -> 35; 38 of 518 -> 21, an `IdentityHashMap`'s order aside |
+| `walks/TableForEach.java`, `HtEmpty.java` | The order of a `Hashtable`'s `forEach`; the refusals of its walks | none of 47 differ after |
 
 `fuzz/Four.java` runs a batch of generated programs under a JDK and on the legs asked for in one process.

@@ -5930,6 +5930,36 @@ after a change to the lowering of an expression, a store, a switch or an overloa
 - Size: a program using none of it is the bytes it was; the library's own four stores used as values cost
   rest-controller's Worker +53 B raw (+31 gzip -9), spring-boot-webmvc's +92 (+61).
 
+## A collection changed while it is walked, or by the program's own function (2026-12-25, k95)
+
+Asked with `walks/` of the k95 artefacts (JDK 25): 29 kinds of collection, every iterator, random changes
+between two reads; a function that throws part-way; a function that changes the collection. **Run them after
+a change to an iterator, a `forEach` or a `removeIf`.**
+
+- **`Hashtable`**: `forEach` and `replaceAll` read the chains from the first, every iterator, view and
+  `toString` from the last. Its enumerations and `Vector.elements()` go on over a change (their API pages:
+  not fail-fast): the table's over the chains it began with, the vector's by index. A walk begun over an
+  empty table refuses no change and has no words in its refusals.
+- **An `ArrayDeque`'s iterator gives as many elements as there were when it was made, from their slots**: a
+  loop that adds ends, one that polls meets every element, a slot emptied is refused. The slots a removal
+  moves (the shorter side) and a growth (17 fill it; the elements from the head go to the larger ring's end)
+  are those the iterator of a JDK's shows (`Ring.java`, 614 of 631 lines; open: after a growth a JDK's may
+  give an element added since before it refuses).
+- **A predicate that throws takes nothing out** of an `ArrayList` (`removeIf`; its `removeAll` does), a
+  `Vector` or an `ArrayDeque`: all are asked about first, so `removeIf` moves each element once.
+- **`HashMap.merge` and `computeIfPresent` refuse a function that changes the map**, as `compute` does
+  (`given`): a `merge` whose function removed the key wrote to an entry no longer held.
+- Left: `deviations.md` ("A function that changes the collection").
+- **An emitter evaluates each argument once, in order, needed or not** (`after`, `once`, `held`):
+  `new StringBuilder(n++)`, `isFinite(next())`, `reverseBytes(next())`, `text().matches(regex())` did not.
+  Asked of all 851 templates of `fuzz/members_table.py` by `TRACE=1 fuzz/each.py`. 340 random sequences of
+  operations on 45 kinds of collection (`fuzz/ops.py`) differ in documented points only.
+- Pins: java-spec `a-deque-an-optional-the-utilities-and-the-older-classes` (`changing`),
+  `the-linked-collections-keep-the-order-their-elements-came-in`,
+  `threads-share-concurrent-collections-and-completable-futures`.
+- Size: the measured programs that call none of it are the bytes they were; a collector's `HashMap.merge`
+  +22 B / +1 (default / size), `new StringBuilder(n)` of a program's own a call of the length's check.
+
 ## Warnings (2026-11-17, j86)
 
 A JDK 25 source launcher prints a program's unchecked warnings on standard error before it

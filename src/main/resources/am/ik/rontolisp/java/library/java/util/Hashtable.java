@@ -234,11 +234,11 @@ public class Hashtable<K, V> extends AbstractMap<K, V> implements Cloneable, Ser
     }
 
     public synchronized Enumeration<K> keys() {
-        return new Listing<>(new Walk<>(this), true);
+        return new Listing<>(new Walk<>(this, true), true);
     }
 
     public synchronized Enumeration<V> elements() {
-        return new Listing<>(new Walk<>(this), false);
+        return new Listing<>(new Walk<>(this, true), false);
     }
 
     public synchronized Set<Map.Entry<K, V>> entrySet() {
@@ -265,12 +265,31 @@ public class Hashtable<K, V> extends AbstractMap<K, V> implements Cloneable, Ser
         return super.getOrDefault(key, other);
     }
 
+    // from the first chain to the last, where an iterator reads from the last to the first
     public synchronized void forEach(BiConsumer<? super K, ? super V> action) {
-        super.forEach(action);
+        Objects.requireNonNull(action);
+        int expected = changes;
+        for (Slot<K, V> chain : table) {
+            for (Slot<K, V> slot = chain; slot != null; slot = slot.next) {
+                action.accept(slot.key, slot.value);
+                if (changes != expected) {
+                    throw new ConcurrentModificationException();
+                }
+            }
+        }
     }
 
     public synchronized void replaceAll(BiFunction<? super K, ? super V, ? extends V> function) {
-        super.replaceAll(function);
+        Objects.requireNonNull(function);
+        int expected = changes;
+        for (Slot<K, V> chain : table) {
+            for (Slot<K, V> slot = chain; slot != null; slot = slot.next) {
+                slot.value = Objects.requireNonNull(function.apply(slot.key, slot.value));
+                if (changes != expected) {
+                    throw new ConcurrentModificationException();
+                }
+            }
+        }
     }
 
     // a null value is refused whether or not the key is held
@@ -321,10 +340,19 @@ public class Hashtable<K, V> extends AbstractMap<K, V> implements Cloneable, Ser
         return made;
     }
 
-    // The slots from the last chain to the first.
+    // The slots from the last chain to the first, of the chains the table had when the walk
+    // began: the next chain is looked for when it is asked for. An iterator refuses a table
+    // changed under it, an enumeration goes on. The refusals of a table with a mapping when
+    // the walk began have words, and one that had none refuses no change.
     static final class Walk<K, V> implements Iterator<Map.Entry<K, V>> {
 
         private final Hashtable<K, V> map;
+
+        private final Slot<K, V>[] slots;
+
+        private final String words;
+
+        private final boolean lenient;
 
         private int index;
 
@@ -334,41 +362,37 @@ public class Hashtable<K, V> extends AbstractMap<K, V> implements Cloneable, Ser
 
         private int expected;
 
-        Walk(Hashtable<K, V> map) {
+        Walk(Hashtable<K, V> map, boolean lenient) {
             this.map = map;
-            this.index = map.table.length;
+            this.slots = map.table;
+            this.words = map.count == 0 ? null : "Hashtable Enumerator";
+            this.lenient = lenient || map.count == 0;
+            this.index = map.count == 0 ? 0 : slots.length;
             this.expected = map.changes;
-            advance(null);
-        }
-
-        private void advance(Slot<K, V> from) {
-            Slot<K, V> slot = from == null ? null : from.next;
-            while (slot == null && index > 0) {
-                slot = map.table[--index];
-            }
-            ahead = slot;
         }
 
         public boolean hasNext() {
+            while (ahead == null && index > 0) {
+                ahead = slots[--index];
+            }
             return ahead != null;
         }
 
         public Map.Entry<K, V> next() {
-            Slot<K, V> slot = ahead;
-            if (map.changes != expected) {
+            if (!lenient && map.changes != expected) {
                 throw new ConcurrentModificationException();
             }
-            if (slot == null) {
-                throw new NoSuchElementException();
+            if (!hasNext()) {
+                throw new NoSuchElementException(words);
             }
-            last = slot;
-            advance(slot);
-            return slot;
+            last = ahead;
+            ahead = last.next;
+            return last;
         }
 
         public void remove() {
             if (last == null) {
-                throw new IllegalStateException();
+                throw new IllegalStateException(words);
             }
             if (map.changes != expected) {
                 throw new ConcurrentModificationException();
@@ -396,7 +420,7 @@ public class Hashtable<K, V> extends AbstractMap<K, V> implements Cloneable, Ser
         }
 
         public Iterator<Map.Entry<K, V>> iterator() {
-            return new Walk<>(map);
+            return new Walk<>(map, false);
         }
     }
 
