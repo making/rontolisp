@@ -17575,7 +17575,7 @@ class WasmLispCompilerIntegrationTest {
 		// immediately) must match the interpreter/JVM/Preview-1 outputs verbatim --
 		// including the error-at-await re-signal, which the P1 degenerate path can only
 		// approximate.
-		assertThat(compileAndRunComponent("""
+		String program = """
 				(rontolisp:async-defun add (a b) (print "in") (+ a b))
 				(print "before")
 				(let ((f (add 1 2)))
@@ -17588,7 +17588,15 @@ class WasmLispCompilerIntegrationTest {
 				(rontolisp:async-defun outer () (+ (rontolisp:await (inner)) 1))
 				(print (rontolisp:await (outer)))
 				(print (rontolisp:await (funcall (rontolisp:async-lambda (x) (* x 2)) 21)))
-				""")).isEqualTo("\"before\"\n\"in\"\n\"after\"\nT\n3\n3\n#<FUTURE>\n11\n42");
+				(defstruct point x y)
+				(let ((p (make-point :x 1 :y 2)))
+				  (print (list (equal p p) (equal p (make-point :x 1 :y 2)) (equalp p (make-point :x 1 :y 2)))))
+				""";
+		String expected = "\"before\"\n\"in\"\n\"after\"\nT\n3\n3\n#<FUTURE>\n11\n42\n(T NIL T)";
+		assertThat(compileAndRunComponent(program)).isEqualTo(expected);
+		// The struct type is behind the async block's types, and those behind --simd's:
+		// past index 96, whose one-byte LEB reads as an abstract heap type.
+		assertThat(compileAndRunWithDir(program, true, true)).isEqualTo(expected);
 	}
 
 	@Test
