@@ -8,8 +8,8 @@ defaults, so a program can switch to jzon unchanged; `JzonE2eTest` is the oracle
 - In: object -> `equal` hash table with string keys, array -> vector, `true`/`false`/`null`
   -> `t`/`nil`/the symbol `null`.
 - Out: `nil` -> `false`, symbol `null` -> `null`, vector or list -> array, hash table or
-  CLOS instance -> object (`%json-out-instance`, slots in definition order via
-  `%class-slot-defs`). A symbol/slot-name key is down-cased unless it already holds a
+  CLOS instance -> object (`%json-out-instance`, the slots `slot-value` reads, in the order of
+  the definition). A symbol/slot-name key is down-cased unless it already holds a
   lower-case letter (jzon's `coerce-key`).
 - Divergence from jzon: a `defstruct` instance serializes as an OBJECT.
 - An integer, value or key, is written in decimal whatever `*print-base*` and `*print-radix*`
@@ -42,15 +42,29 @@ carries. `%json-native-parse` maps the decoder's i31 error code to json.lisp's m
 symbol, a character, an instance, a vector it cannot walk: their text, `%json-out-instance`
 taking `#'%json-native-out` for its fragments) and `%json-key-name`, which it calls through the
 one-argument dispatcher.
+- **The instance arm walks the instance and quotes no table of the program's classes**
+  (`%json-out-instance`; [clos.md](clos.md), "A slot name known at run time"). Such a table names
+  every class: `ERROR`, which `conditionNarrowing` takes for `'error` handed about as a function and
+  then narrows nothing, so that every condition's report and `format`'s renderer are linked, and
+  every tag, so that every layout is. Raw / `gzip -9`, `--optimize=size` where nothing is said,
+  2026-12-25:
+
+  | Worker | over the table | the instance |
+  | --- | --- | --- |
+  | httpbin | 97,744 / 50,672 | 76,012 / 38,098 |
+  | httpbin at `--optimize` | 169,132 / 61,034 | 114,806 / 42,835 |
+  | httpbin `--component` | 96,831 / 50,282 | 75,094 / 37,446 |
+  | httpbin-clack | 377,046 / 188,078 | 374,833 / 187,144 |
+  | dog-fetcher | 392,004 / 195,739 | 389,579 / 194,635 |
+  | btc-ticker | 375,571 / 187,599 | 373,317 / 186,609 |
+
+  A Clack program's own forms keep the narrowing off ([error-handling.md](error-handling.md)), so
+  there the table alone goes. The arm is 301 / 247 B of httpbin's module: a frame for an instance in
+  the native codec would buy nothing.
 - **A transport's head is written without the instance arm** (2026-12-08):
   `http-reactor.lisp`'s envelope calls `%json-stringify-head`, the walk elsewhere and on the
   codec `%json-native-head` over `%json-native-plain` (`%json-native-other` but an instance,
-  which is refused as an unsupported value). The arm finds an instance's slots in
-  `%class-slot-defs-table%`, an entry a layout of the program, and reads them by name
-  ([clos.md](clos.md), "A slot name known at run time"). The table quotes the class name `ERROR`,
-  which `conditionNarrowing` takes for `'error` handed about as a function and narrows nothing: every
-  condition's report and `format`'s renderer come with the arm (httpbin's Worker at
-  `--optimize=size` 103,802 / 50,792 B, 80,294 / 37,877 without the table, 2026-12-25). Where the
+  which is refused as an unsupported value). Where the
   program names `json-stringify` itself (`JsonLibrary.stringifies`, a scan of every form) the head shares
   `%json-native-stringify`: the arm is linked anyway, and one serializer is smaller than two.
   No instance reaches a head: a header value is rendered as `princ` renders it before the

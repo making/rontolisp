@@ -84,9 +84,8 @@ knows nothing about `ClosRegistry`, so reading is split in two:
 ## Consequences of "an instance is not a list"
 
 - `consp`, `listp`, `typep 'cons`/`'list`/`'sequence` are nil on an instance; `atom` is t.
-  Internal `%class-designator` returns the instance TAG symbol (`%class-NAME` / `%struct-NAME`),
-  which `%class-slot-defs` also accepts, so one slot-walking serializer serves structs and CLOS
-  instances alike. `class-of` answers the class METAOBJECT (`.kb/clos.md`).
+  Internal `%class-designator` returns the instance TAG symbol (`%class-NAME` / `%struct-NAME`);
+  `class-of` answers the class METAOBJECT (`.kb/clos.md`).
 - **`eq`/`eql` on two instances are REFERENCE identity on all four backends** (CL's rule). JVM
   (`Object[]` identity) and both WASM (`ref.eq`) always were; the interpreter fell through to
   structural `LispInstance.equals` until instances joined conses in
@@ -106,8 +105,8 @@ knows nothing about `ClosRegistry`, so reading is split in two:
   `equal` round a cycle until the stack ran out (`lazy-sort`'s kernels).
 - `equalp` descends slot-wise on top of that: the prelude compares `(%obj-tag a)` with `(%obj-tag b)`
   and hands `(%obj-slots a)`/`(%obj-slots b)` back to `equalp`, so the cons arm recurses. That is WHY
-  `%obj-slots` exists — walking slots through `%class-slot-defs` + runtime-name `slot-value`
-  would drag registry dispatch into every `equalp`-using artifact; handing the slots back does not.
+  `%obj-slots` exists — walking slots by name would drag registry dispatch into every
+  `equalp`-using artifact; handing the slots back does not.
 
 ## The primitives (`LispNames.OBJ_*`, in `PackageRegistry.CL_INTERNALS` but for `%obj-slot-index`)
 
@@ -121,6 +120,7 @@ knows nothing about `ClosRegistry`, so reading is split in two:
 | `(%obj-tag obj)` | the instance tag symbol, nil for a non-instance |
 | `(%obj-p obj)` | t for any instance |
 | `(%obj-slots obj)` | a FRESH list of slot values in layout order, nil for a non-instance |
+| `(%slot-values obj)` | a FRESH list of what `slot-value` reads of each slot, in layout order, the unbound marker for an unbound one: `%obj-slots` where the program has no shared slot, no slot-access protocol and no class made at run time (`.kb/clos.md`, "A slot name known at run time"). With the names of the next, `json-stringify`'s walk |
 | `(%obj-print-frame obj)` | a FRESH list `(class-p name slot...)` of what the printer writes around the slot values, as strings; nil where it writes no slot syntax (a non-instance, a pathname, a stream). What the two walks spell an instance from (`.kb/clos.md`), so neither has to render one to find its name |
 | `(%obj-slot-index obj name)` | the index of the first slot of `obj`'s own layout that the symbol `name` names, nil for none, for a non-instance and for a non-symbol (`.kb/clos.md`, "A slot name known at run time") |
 

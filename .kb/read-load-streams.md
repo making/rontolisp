@@ -1098,7 +1098,7 @@ Pinned by `LispEvaluatorTest#openDirectionIoReadsBackWhatItJustWroteThroughOneCu
 declared slots `HANDLE` and `KIND` — so `streamp` answers off the value, and `file-stream` /
 `string-stream` are exact everywhere. A LAYOUT ONLY in `ClosRegistry` (the `%PATHNAME` precedent):
 `%obj-new`/`%obj-is` resolve the tag on all four backends while the type joins no `typep` tag table,
-no `structure-object`/`standard-object` enumeration and no `%class-slot-defs` answer.
+and no `structure-object`/`standard-object` enumeration.
 
 - **The HANDLE is a declared slot**: `equal` is structural over DECLARED slots and CL's `equal` on
   streams is `eq`, so with the kind alone any two file streams would compare `equal`. The handle is

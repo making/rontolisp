@@ -399,20 +399,20 @@
   ;; slot's name (coerced like a symbol object key) maps to its slot-value, in
   ;; definition order -- matching jzon's standard-object serialization. A slot
   ;; may itself hold a hash table (a nested object), a list/vector (an array), or
-  ;; any serializable value. Both shapes answer %class-slot-defs and slot-value,
-  ;; so one walk covers them. An UNBOUND slot is skipped, not written as null --
-  ;; jzon's coerced-fields does the same, and reading it would signal. OUT conses
-  ;; a value's fragments onto an accumulator: %json-out, or on wasm-GC the native
-  ;; serializer's text (%json-native-out).
+  ;; any serializable value. The instance itself answers the names and the
+  ;; values, so no table of the program's classes comes with the walk. An UNBOUND
+  ;; slot is skipped, not written as null -- jzon's coerced-fields does the same.
+  ;; OUT conses a value's fragments onto an accumulator: %json-out, or on wasm-GC
+  ;; the native serializer's text (%json-native-out).
   (let ((a (cons "{" acc)) (firstp t))
-    (do ((defs (%class-slot-defs (%class-designator v)) (cdr defs)))
-        ((null defs))
-      (let ((name (car (car defs))))
-        (when (slot-boundp v name)
-          (if firstp (setq firstp nil) (setq a (cons "," a)))
-          (setq a (funcall out (rontolisp::%json-key-name name) a))
-          (setq a (cons ":" a))
-          (setq a (funcall out (slot-value v name) a)))))
+    (do ((names (cdr (cdr (%obj-print-frame v))) (cdr names))
+         (vals (%slot-values v) (cdr vals)))
+        ((null names))
+      (when (not (%obj-is (car vals) '|%class-%UNBOUND%|))
+        (if firstp (setq firstp nil) (setq a (cons "," a)))
+        (setq a (funcall out (rontolisp::%json-downcase-key (car names)) a))
+        (setq a (cons ":" a))
+        (setq a (funcall out (car vals) a))))
     (cons "}" a)))
 
 (defun rontolisp::%json-out (v acc)

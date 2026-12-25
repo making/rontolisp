@@ -7,8 +7,8 @@ spellings are interchangeable as ARGUMENTS to every path-taking operator. `pathn
 
 ## Value model
 - The layout is a CONSTANT seeded into `ClosRegistry.layoutsByTag` as a LAYOUT ONLY: no
-  `typep` tag table, no `structure-object`/`standard-object` enumeration, no
-  `%class-slot-defs`; `(typep #P"x" 'structure-object)` is `NIL`, as in SBCL.
+  `typep` tag table, no `structure-object`/`standard-object` enumeration;
+  `(typep #P"x" 'structure-object)` is `NIL`, as in SBCL.
   `LispLayout.SYNONYM_STREAM` is the second value built this way
   (`.kb/read-load-streams.md`) — copy this pattern. Tag is UPPER case.
 - Printing is a per-kind arm in the three instance printers (`LispInstance.render`, JVM

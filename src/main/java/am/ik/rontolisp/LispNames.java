@@ -11914,33 +11914,6 @@ public final class LispNames {
 	public static final String CLASS_OF_RUNTIME = "%CLASS-OF-RUNTIME";
 
 	/**
-	 * The internal {@code %class-slot-defs} introspection helper: takes a class
-	 * designator (the {@code %class-<name>} tag symbol {@code %class-designator} returns,
-	 * the class name, or a class METAOBJECT -- whose name slot is read) and returns a
-	 * list of {@code (slot-name declared-type)} pairs for the class's full slot list. The
-	 * closer-mop shim's {@code class-slots} is built on it, so slot-walking serializers
-	 * (jzon) see real fields. Not a public function.
-	 */
-	public static final String CLASS_SLOT_DEFS_INTERNAL = "%CLASS-SLOT-DEFS";
-
-	/**
-	 * The shared dispatch defun a compile-path {@code %class-slot-defs} call lowers to:
-	 * scans {@link #CLASS_SLOT_DEFS_TABLE} for the designator and answers the
-	 * {@code (name type)} pair list. One defun per program instead of one inlined
-	 * membership cond per call site -- the inline shape grew with the registry and put
-	 * the ci-spec corpus's biggest top-level form past the JVM's 65535-byte method
-	 * ceiling when the MOP base classes joined the registry.
-	 */
-	public static final String CLASS_SLOT_DEFS_RUNTIME = "%CLASS-SLOT-DEFS-RUNTIME";
-
-	/**
-	 * The quoted data table backing {@link #CLASS_SLOT_DEFS_RUNTIME}: one entry per
-	 * registered class/struct layout -- the accepted designator spellings (instance tag +
-	 * print name) followed by the {@code (name type)} pairs.
-	 */
-	public static final String CLASS_SLOT_DEFS_TABLE = "%CLASS-SLOT-DEFS-TABLE";
-
-	/**
 	 * The internal instance constructor: {@code (%obj-new '<tag> v1 ... vn)} builds an
 	 * instance of the type carrying that tag, with the values in layout order. The tag
 	 * must be a quoted literal on the compile path (the same rule
@@ -12024,6 +11997,23 @@ public final class LispNames {
 	 * walk needs to spell an instance itself.
 	 */
 	public static final String OBJ_PRINT_FRAME = "%OBJ-PRINT-FRAME";
+
+	/**
+	 * The internal walk of an instance's slots as {@code slot-value} reads them:
+	 * {@code (%slot-values x)} is a FRESH list of their values in layout order, the
+	 * unbound marker where a slot is unbound, nil for a non-instance. Where
+	 * {@link #OBJ_SLOTS} answers the storage, which holds a dead mirror of a
+	 * {@code :allocation :class} slot, this answers the shared cell. With the names of
+	 * {@link #OBJ_PRINT_FRAME} it is what {@code json-stringify} writes an instance from.
+	 */
+	public static final String SLOT_VALUES_INTERNAL = "%SLOT-VALUES";
+
+	/**
+	 * The shared defun a compile-path {@code %slot-values} call lowers to where some slot
+	 * of the program is read elsewhere than in its instance; the call is
+	 * {@link #OBJ_SLOTS} in every other program.
+	 */
+	public static final String SLOT_VALUES_RUNTIME = "%SLOT-VALUES-RUNTIME";
 
 	/**
 	 * The {@code print-object} generic function: a {@code defmethod} on it is what the
@@ -12983,8 +12973,7 @@ public final class LispNames {
 
 	/**
 	 * {@code closer-mop:class-slots} -- the effective-slot-definition metaobjects of a
-	 * class metaobject, or the legacy {@code (name type)} pairs of a class-of TAG symbol
-	 * ({@code %class-slot-defs}).
+	 * class metaobject.
 	 */
 	public static final String CLASS_SLOTS = "CLASS-SLOTS";
 

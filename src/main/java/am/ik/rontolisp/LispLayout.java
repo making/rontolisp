@@ -94,11 +94,10 @@ public record LispLayout(String tag, String printName, Kind kind, List<String> s
 	 * The layout of every pathname value: one slot holding the namestring. A FIXED layout
 	 * rather than a registered type -- like the slot-unbound marker it is seeded into
 	 * {@code ClosRegistry.layoutsByTag} as a LAYOUT ONLY (never a class, never a struct),
-	 * so it joins no {@code typep} tag table, no {@code structure-object} /
-	 * {@code standard-object} enumeration and no {@code %class-slot-defs} answer, while
-	 * {@code %obj-new}/{@code %obj-is} resolve the tag on every backend. Being a constant
-	 * is what lets {@code LispReader} build a {@code #P"..."} literal with no registry in
-	 * scope.
+	 * so it joins no {@code typep} tag table and no {@code structure-object} /
+	 * {@code standard-object} enumeration, while {@code %obj-new}/{@code %obj-is} resolve
+	 * the tag on every backend. Being a constant is what lets {@code LispReader} build a
+	 * {@code #P"..."} literal with no registry in scope.
 	 */
 	public static final LispLayout PATHNAME = new LispLayout(PATHNAME_TAG, "PATHNAME", Kind.PATHNAME,
 			List.of("NAMESTRING"), List.of(LispNil.INSTANCE), 1);
@@ -123,9 +122,8 @@ public record LispLayout(String tag, String printName, Kind kind, List<String> s
 	 * <p>
 	 * A FIXED layout, seeded into {@code ClosRegistry.layoutsByTag} as a LAYOUT ONLY like
 	 * {@link #PATHNAME}, so {@code %obj-new}/{@code %obj-is} resolve the tag on every
-	 * backend while the type joins no {@code typep} tag table, no
-	 * {@code structure-object} / {@code standard-object} enumeration and no
-	 * {@code %class-slot-defs} answer.
+	 * backend while the type joins no {@code typep} tag table and no
+	 * {@code structure-object} / {@code standard-object} enumeration.
 	 */
 	public static final LispLayout SYNONYM_STREAM = new LispLayout(SYNONYM_STREAM_TAG, "SYNONYM-STREAM", Kind.CLASS,
 			List.of("SYMBOL"), List.of(LispNil.INSTANCE), 2);
@@ -160,9 +158,8 @@ public record LispLayout(String tag, String printName, Kind kind, List<String> s
 	 * <p>
 	 * A FIXED layout, seeded into {@code ClosRegistry.layoutsByTag} as a LAYOUT ONLY like
 	 * {@link #PATHNAME} and {@link #SYNONYM_STREAM}, so {@code %obj-new}/{@code %obj-is}
-	 * resolve the tag on every backend while the type joins no {@code typep} tag table,
-	 * no {@code structure-object} / {@code standard-object} enumeration and no
-	 * {@code %class-slot-defs} answer.
+	 * resolve the tag on every backend while the type joins no {@code typep} tag table
+	 * and no {@code structure-object} / {@code standard-object} enumeration.
 	 *
 	 * <p>
 	 * FOUR reserved cells past the declared slots, hence capacity 6:

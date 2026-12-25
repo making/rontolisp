@@ -537,10 +537,12 @@ lowers an unknown class to a runtime `error` instead of failing the compile.
   `(%typep-runtime value spec)` over the CHUNKED `%typep-tag-table%` data table (48 entries per
   form). Same for `%subtypep-runtime` (`%subtypep-ancestor-table%`) and a computed `error` datum
   with initargs (`%error-runtime`; the inline shape overflowed the 64 KB limit).
-- `%class-slot-defs-runtime` over `%class-slot-defs-table%`, one entry per LAYOUT (classes AND
-  structs, `ClosRegistry.slotDefs`); a struct's types are all `T`, which lets json.lisp's
-  `%json-out-instance` treat a struct like an instance. Inline it hit the 65535-byte ceiling;
-  chunked by `nodeBudgetedTableForms`.
+- **A walk over every slot of an instance asks the instance**: `%obj-print-frame` for the names,
+  `%slot-values` for what `slot-value` reads of each. The latter is `%obj-slots` unless some slot of
+  the program lies elsewhere (`readsSlotsElsewhere`: a shared cell, the slot-access protocol, a class
+  made at run time, whose storage is no slot's), and then a generated defun with `runtimeSlotDefuns`'
+  arms (`slotValuesDefuns`). A table of the classes, by the name a class answers to, had the last
+  definition's slots for an instance made under an earlier one.
 - **The write gate** (`needsRuntimeSlotSetDispatch`) sees a runtime-name or ambiguous slot-value
   place through every modifier macro's place (`setf`, `psetf`, `rotatef`, `shiftf`, `push`,
   `pushnew`, `pop`, `incf`, `decf`, `remf`), `slot-makunbound`, `#'slot-makunbound`, and an
@@ -623,8 +625,8 @@ unrelated classes); added slots get initforms unless an initarg supplies them
 **A slot written with no `:initform` starts UNBOUND, not nil.** jzon's `coerced-fields` and
 `%json-out-instance` SKIP an unbound slot.
 - The marker is an instance of a LAYOUT-ONLY type, `ClosRegistry.UNBOUND_TAG` = `%class-%UNBOUND%`,
-  deliberately NOT in `classes()`: a class there would join every typep tag table, `class-slot-defs`
-  answer and `standard-object` descendant set. It prints `#<%UNBOUND%>`.
+  deliberately NOT in `classes()`: a class there would join every typep tag table and
+  `standard-object` descendant set. It prints `#<%UNBOUND%>`.
 - Every read goes through ONE out-of-line helper `%slot-read` (`%slot-bound-p` for `slot-boundp`).
   **Calls, not inlined `%obj-is` + `if`, for a size reason**: inline tests per accessor ran the
   ci-spec corpus past the 64 KB method limit ([jvm-method-size-limits.md](jvm-method-size-limits.md)).
@@ -703,9 +705,9 @@ CL generics; the first method (or a mere call) synthesizes the SYSTEM default pr
   merge on shadowing and join the MI shifted-accessor synthesis.
 - **`:allocation :class`** (`SlotSpec.sharedCellVar`): ONE global cell per DECLARING class; a
   subclass re-declaring with `:allocation :class` mints a new cell, one re-declaring WITHOUT reverts
-  to `:instance` (CLHS 7.5.3). The slot KEEPS a layout index — a dead mirror — so index computations,
-  `slot-exists-p` and `%class-slot-defs` are untouched; every ACCESS routes to the cell
-  (`checkedCellRead`, `classSlotAccessByTag`, `runtimeSlotDefuns`, the interpreter's `CellSlotRef`).
+  to `:instance` (CLHS 7.5.3). The slot KEEPS a layout index — a dead mirror — so index computations
+  and `slot-exists-p` are untouched; every ACCESS routes to the cell (`checkedCellRead`,
+  `classSlotAccessByTag`, `sharedCellArms`, the interpreter's `CellSlotRef`).
   **Residual**: the instance PRINTER shows the mirror; `equalp`/`%obj-slots` walk mirrors.
 - **A literal-name access whose cell or index depends on the type is a call on the compile paths**:
   one `%class-slot-read-<name>`/`%class-slot-write-<name>` pair per such name, emitted after the walk
@@ -992,7 +994,7 @@ its own `slot-value-using-class`.
   `specializer-direct-methods`, `specializer-direct-generic-functions`,
   `compute-applicable-methods-using-classes`.
 - Pinned by ci-spec standalone `slot-locations-and-allocate-instance-methods` (SBCL 2.2.9 `sb-mop`
-  agrees) and `LispEvaluatorTest.closerMopShimAnswersOverClassMetaobjectsAndLegacyTagDesignators`.
+  agrees) and `LispEvaluatorTest.closerMopShimAnswersOverClassMetaobjects`.
 
 ### The metaclass protocol (Phase B) and the MOP widening
 A `defclass` with `(:metaclass M)` (`M` descending from `standard-class`) keeps its full static

@@ -13,6 +13,8 @@ import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.compiler.WitExportDirective;
+import am.ik.rontolisp.eval.JsonLibrary;
 import am.ik.rontolisp.eval.ShimLibraries;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
@@ -1216,9 +1218,12 @@ class LispMacroExpanderTest {
 	}
 
 	private static LispMacroExpander.ConditionNarrowing narrowingOf(String source) {
+		return narrowingOf(LispReader.readAllFromString(source));
+	}
+
+	private static LispMacroExpander.ConditionNarrowing narrowingOf(List<LispVal> program) {
 		ClosRegistry registry = new ClosRegistry();
-		List<LispVal> expanded = LispMacroExpander.expandTopLevelDefinitions(LispReader.readAllFromString(source),
-				new HashMap<>(), registry);
+		List<LispVal> expanded = LispMacroExpander.expandTopLevelDefinitions(program, new HashMap<>(), registry);
 		return LispMacroExpander.conditionNarrowing(expanded, registry, false);
 	}
 
@@ -1253,6 +1258,14 @@ class LispMacroExpanderTest {
 			.contains("%class-END-OF-FILE")
 			.doesNotContain("%class-UNBOUND-SLOT");
 		assertThat(signalledAgain.declineRenderer()).isTrue();
+		// The JSON of an instance walks the instance: no quoted table names the program's
+		// classes, conditions among them.
+		LispMacroExpander.ConditionNarrowing json = narrowingOf(JsonLibrary.process(LispReader.readAllFromString("""
+				(defclass answer () ((n :initform 1) (shared :initform 2 :allocation :class)))
+				(princ (rontolisp:json-stringify (make-instance 'answer)))
+				"""), WitExportDirective.Backend.WASM_GC));
+		assertThat(json.constructibleTags()).isNotNull().doesNotContain("%class-END-OF-FILE");
+		assertThat(json.declineRenderer()).isTrue();
 		assertThat(LispMacroExpander
 			.expandError((LispCons) LispReader.readAllFromString(again).getFirst(), new ClosRegistry(), true)
 			.print()).startsWith("(LET ((|__signal_cond| (FIRST HELD))) (%ERROR-COND |__signal_cond| ");
