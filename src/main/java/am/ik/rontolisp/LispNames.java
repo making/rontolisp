@@ -11884,6 +11884,19 @@ public final class LispNames {
 	public static final String CLASS_DESIGNATOR_INTERNAL = "%CLASS-DESIGNATOR";
 
 	/**
+	 * {@code (%class-designator-runtime x)}: the {@link #CLASS_DESIGNATOR_INTERNAL} the
+	 * sites of a wasm program call, once per program
+	 * ({@code LispMacroExpander.classDesignatorRuntimeWrapper}).
+	 */
+	public static final String CLASS_DESIGNATOR_RUNTIME = "%CLASS-DESIGNATOR-RUNTIME";
+
+	/**
+	 * {@code (%class-of-runtime x)}: the {@link #CLASS_OF} the sites of a wasm program
+	 * call, once per program ({@code LispMacroExpander.classOfRuntimeWrapper}).
+	 */
+	public static final String CLASS_OF_RUNTIME = "%CLASS-OF-RUNTIME";
+
+	/**
 	 * The internal {@code %class-slot-defs} introspection helper: takes a class
 	 * designator (the {@code %class-<name>} tag symbol {@code %class-designator} returns,
 	 * the class name, or a class METAOBJECT -- whose name slot is read) and returns a
@@ -14905,6 +14918,25 @@ public final class LispNames {
 	 */
 	public static int packedVectorWidth(@org.jspecify.annotations.Nullable LispVal designator) {
 		return unsignedByteWidth(packedVectorElementType(designator));
+	}
+
+	/** The function initializing the classes of a Java program ahead of its main. */
+	public static final String JAVA_INITIALIZATION = "%initialization";
+
+	/** The end of the name of the one initializing a Java class at its first use. */
+	public static final String JAVA_CLASS_INITIALIZATION = ".<clinit>";
+
+	/** The end of the name of the one running that class's initializers for it. */
+	public static final String JAVA_CLASS_INITIALIZERS = JAVA_CLASS_INITIALIZATION + "%run";
+
+	/**
+	 * Whether a function initializes classes of a Java program, which it does once.
+	 * @param name the function's name
+	 * @return whether it is one of the three
+	 */
+	public static boolean isJavaInitialization(String name) {
+		return name.equals(JAVA_INITIALIZATION) || name.endsWith(JAVA_CLASS_INITIALIZATION)
+				|| name.endsWith(JAVA_CLASS_INITIALIZERS);
 	}
 
 	/**

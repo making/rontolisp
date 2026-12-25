@@ -173,7 +173,21 @@ public final class WasmInliner {
 	 * when nothing paid
 	 */
 	public static byte[] inline(byte[] module, int[] pinnedFuncIndices) {
-		return inline(module, pinnedFuncIndices, null, null);
+		return inline(module, pinnedFuncIndices, f -> false);
+	}
+
+	/**
+	 * Inlines as {@link #inline(byte[], int[])} does, and some functions whatever their
+	 * size.
+	 * @param module a core WASM module (the 8-byte header followed by sections)
+	 * @param pinnedFuncIndices function indices that must keep their own body
+	 * @param shared functions that are what each of their call sites would hold itself,
+	 * made one because there are several: the last site left takes it back
+	 * @return the module with those bodies moved to their call sites; the input itself
+	 * when nothing paid
+	 */
+	public static byte[] inline(byte[] module, int[] pinnedFuncIndices, IntPredicate shared) {
+		return inline(module, pinnedFuncIndices, shared, null, null);
 	}
 
 	/**
@@ -201,8 +215,9 @@ public final class WasmInliner {
 		}
 		boolean[] reachable = WasmTreeShaker.reachableBodies(sections,
 				WasmSections.parseCodeEntries(codeSec.payload()));
-		return inline(WasmBodyFolder.redirectCalls(module, reachable, pinned::get), pinnedFuncIndices, (called,
-				moved) -> WasmConstantParams.members(called, pinned::get, dispatchers, moved, 2 * MAX_MOVED_BODY),
+		return inline(WasmBodyFolder.redirectCalls(module, reachable, pinned::get), pinnedFuncIndices, f -> false,
+				(called, moved) -> WasmConstantParams.members(called, pinned::get, dispatchers, moved,
+						2 * MAX_MOVED_BODY),
 				null);
 	}
 
@@ -218,15 +233,18 @@ public final class WasmInliner {
 	 * @param whole functions that take no body: hot ones, which an engine optimizes with
 	 * whatever they hold
 	 * @param tests functions whose body those take too: a test of a few instructions
+	 * @param shared functions moved whatever their caller's size, as
+	 * {@link #inline(byte[], int[], IntPredicate)} has them
 	 * @return the module with those bodies moved to their call sites; the input itself
 	 * when nothing paid
 	 */
-	public static byte[] inlineLast(byte[] module, int[] dispatchers, IntPredicate whole, IntPredicate tests) {
+	public static byte[] inlineLast(byte[] module, int[] dispatchers, IntPredicate whole, IntPredicate tests,
+			IntPredicate shared) {
 		BitSet dispatching = new BitSet();
 		for (int f : dispatchers) {
 			dispatching.set(f);
 		}
-		return inline(module, dispatchers, null,
+		return inline(module, dispatchers, shared, null,
 				(caller, callee) -> dispatching.get(caller) || whole.test(caller) && !tests.test(callee));
 	}
 
@@ -246,7 +264,8 @@ public final class WasmInliner {
 
 	// `last`: whether a function takes no body of another in the last move, null for the
 	// one in front of the shake.
-	private static byte[] inline(byte[] module, int[] pinnedFuncIndices, @Nullable Left left, @Nullable Refusal last) {
+	private static byte[] inline(byte[] module, int[] pinnedFuncIndices, IntPredicate shared, @Nullable Left left,
+			@Nullable Refusal last) {
 		List<Section> sections = WasmSections.parseSections(module);
 		@Nullable Section typeSec = null;
 		@Nullable Section functionSec = null;
@@ -384,8 +403,9 @@ public final class WasmInliner {
 			int caller = callerOf[callee];
 			byte[] callerEntry = entries.get(caller - numImports);
 			byte[] calleeEntry = entries.get(callee - numImports);
-			if (last == null ? (only ? own[callee - numImports] : calleeEntry.length) > MAX_MOVED_BODY
-					: callerEntry.length + calleeEntry.length > MAX_CALLER || last.of(caller, callee)) {
+			boolean big = last == null ? (only ? own[callee - numImports] : calleeEntry.length) > MAX_MOVED_BODY
+					: callerEntry.length + calleeEntry.length > MAX_CALLER;
+			if (big && !shared.test(callee) || last != null && last.of(caller, callee)) {
 				// never moved, whatever the move would save: no merge, which decodes both
 				// bodies, is made for it
 				continue;

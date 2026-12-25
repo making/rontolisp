@@ -27652,13 +27652,24 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal expandClassOf(LispCons cons, boolean hashTablesExist, boolean synonymStreams,
 			boolean streamValues, ClosRegistry closRegistry) {
+		return expandClassOf(cons, hashTablesExist, synonymStreams, streamValues, closRegistry, false);
+	}
+
+	/**
+	 * {@link #expandClassOf(LispCons, boolean, boolean, boolean, ClosRegistry)}, the
+	 * designator a call of {@link #classDesignatorRuntimeWrapper} where the program holds
+	 * it.
+	 */
+	public static LispVal expandClassOf(LispCons cons, boolean hashTablesExist, boolean synonymStreams,
+			boolean streamValues, ClosRegistry closRegistry, boolean sharedDesignator) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() != 2) {
 			throw new IllegalArgumentException(LispNames.CLASS_OF + " expects exactly one argument: " + cons.print());
 		}
 		LispSymbol v = new LispSymbol("__cof" + MV_COUNTER.getAndIncrement() + "_v");
-		LispVal designator = expandClassDesignator((LispCons) fmtCall(LispNames.CLASS_DESIGNATOR_INTERNAL, v),
-				hashTablesExist, synonymStreams, streamValues, closRegistry);
+		LispVal designator = sharedDesignator ? fmtCall(LispNames.CLASS_DESIGNATOR_RUNTIME, v)
+				: expandClassDesignator((LispCons) fmtCall(LispNames.CLASS_DESIGNATOR_INTERNAL, v), hashTablesExist,
+						synonymStreams, streamValues, closRegistry);
 		// A bit vector IS the general boxed array stamped bit, the same fact
 		// bit-vector-p/typep answer from.
 		LispVal vector = makeIf(arrayTypeP(v, ArrayElementTypes.kindOf(ArrayElementTypes.BIT, true, false)),
@@ -27751,6 +27762,79 @@ public final class LispMacroExpander {
 		condParts.add(new LispSymbol(LispNames.COND));
 		condParts.addAll(clauses);
 		return nestMvBindings(List.of(new MvBinding(v, parts.get(1))), listToCons(condParts));
+	}
+
+	/**
+	 * Builds the shared {@code %class-designator-runtime} defun the class designator's
+	 * sites of a program call: the chain of type tests once per program instead of once
+	 * per site ({@code .kb/clos.md}, "MOP boundary"). Its body is
+	 * {@link #expandClassDesignator}'s, which the caller's gates are for.
+	 * @param synonymStreams whether the program can build a synonym stream
+	 * @param streamValues whether the program can build an open stream value
+	 * @param closRegistry the complete registry
+	 * @return the helper's definition, wrapper-shaped
+	 */
+	public static LispVal classDesignatorRuntimeWrapper(boolean synonymStreams, boolean streamValues,
+			ClosRegistry closRegistry) {
+		return classRuntimeWrapper(LispNames.CLASS_DESIGNATOR_RUNTIME,
+				expandClassDesignator((LispCons) callOf(LispNames.CLASS_DESIGNATOR_INTERNAL, CLASS_RUNTIME_VAR), true,
+						synonymStreams, streamValues, closRegistry));
+	}
+
+	/**
+	 * Builds the shared {@code %class-of-runtime} defun, what a {@code class-of} does
+	 * with the designator {@link #classDesignatorRuntimeWrapper} answers.
+	 * @param synonymStreams whether the program can build a synonym stream
+	 * @param streamValues whether the program can build an open stream value
+	 * @param closRegistry the complete registry
+	 * @return the helper's definition, wrapper-shaped
+	 */
+	public static LispVal classOfRuntimeWrapper(boolean synonymStreams, boolean streamValues,
+			ClosRegistry closRegistry) {
+		return classRuntimeWrapper(LispNames.CLASS_OF_RUNTIME,
+				expandClassOf((LispCons) callOf(LispNames.CLASS_OF, CLASS_RUNTIME_VAR), true, synonymStreams,
+						streamValues, closRegistry, true));
+	}
+
+	private static final LispSymbol CLASS_RUNTIME_VAR = new LispSymbol("__class_v");
+
+	private static LispVal classRuntimeWrapper(String name, LispVal body) {
+		return listToCons(List.of(new LispSymbol(LispNames.SETQ), new LispSymbol(name),
+				listToCons(List.of(new LispSymbol(LispNames.LAMBDA), listToCons(List.of(CLASS_RUNTIME_VAR)), body))));
+	}
+
+	/**
+	 * Whether a form is a site of the shared helpers: a well-formed {@code class-of} or
+	 * {@code %class-designator} call, whose operand the helper of its operator takes.
+	 * @param cons the form
+	 * @return whether it calls that helper where the program has it
+	 */
+	public static boolean isSharedClassSite(LispCons cons) {
+		return cons.car() instanceof LispSymbol head
+				&& (LispNames.CLASS_OF.equals(head.name()) || LispNames.CLASS_DESIGNATOR_INTERNAL.equals(head.name()))
+				&& cons.cdr() instanceof LispCons args && args.cdr() instanceof LispNil;
+	}
+
+	/**
+	 * Whether the program spells at least two sites of the class designator's type tests,
+	 * the gate of {@link #classDesignatorRuntimeWrapper} for the reason
+	 * {@link #sharesPositionRuntime(List)} gives.
+	 * @param program the program's top-level forms
+	 * @return true when the helper would serve two sites or more
+	 */
+	public static boolean sharesClassDesignatorRuntime(List<LispVal> program) {
+		return countSites(program, LispMacroExpander::isSharedClassSite) >= 2;
+	}
+
+	/**
+	 * Whether the program spells at least two {@code class-of} calls, the gate of
+	 * {@link #classOfRuntimeWrapper}.
+	 * @param program the program's top-level forms
+	 * @return true when the helper would serve two sites or more
+	 */
+	public static boolean sharesClassOfRuntime(List<LispVal> program) {
+		return countSites(program,
+				cons -> isSharedClassSite(cons) && LispNames.CLASS_OF.equals(((LispSymbol) cons.car()).name())) >= 2;
 	}
 
 	/**
