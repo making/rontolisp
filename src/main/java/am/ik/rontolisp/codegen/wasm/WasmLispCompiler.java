@@ -5363,8 +5363,9 @@ public final class WasmLispCompiler implements LispCompiler {
 			}
 		}
 		if (userDefinedNames.contains(LispNames.EVAL_SPECIAL_LET)) {
-			inject(LispMacroExpander.compiledSpecialRuntime(specialVars), defuns, injectedRuntimeDefuns, injectedForms,
-					specialVars);
+			inject(LispMacroExpander
+				.compiledSpecialRuntime(SpecialVarCollector.withoutLocallyDeclared(specialVars, program)), defuns,
+					injectedRuntimeDefuns, injectedForms, specialVars);
 			callOnlyRuntimes.add(defuns.getLast().name);
 		}
 		if (evalRunsForms) {
@@ -8039,6 +8040,8 @@ public final class WasmLispCompiler implements LispCompiler {
 					functions.containsKey(LispNames.EVAL_PLACE_EXPANSION),
 					functions.containsKey(LispNames.EVAL_MACRO_PLACE),
 					functions.containsKey(LispNames.EVAL_SPECIAL_LET),
+					functions.containsKey(LispNames.EVAL_SPECIAL_LAMBDA),
+					functions.containsKey(LispNames.EVAL_DEFUN_LAMBDA),
 					functions.containsKey(LispNames.EVAL_ROW_FLET) || functions.containsKey(LispNames.EVAL_ROW_LABELS),
 					functions.containsKey(LispNames.EVAL_ROW_MACROLET),
 					functions.containsKey(LispNames.EVAL_ROW_SYMBOL_MACROLET),
@@ -8074,6 +8077,13 @@ public final class WasmLispCompiler implements LispCompiler {
 			}
 			if (evalHooks.specialLet()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_SPECIAL_LET);
+				offsetsBuilder.add(stringTable, LispNames.EVAL_SPECIAL_MARK);
+			}
+			if (evalHooks.specialLambda()) {
+				offsetsBuilder.add(stringTable, LispNames.EVAL_SPECIAL_LAMBDA);
+			}
+			if (evalHooks.defunLambda()) {
+				offsetsBuilder.add(stringTable, LispNames.EVAL_DEFUN_LAMBDA);
 			}
 			if (evalHooks.localFunctions()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_LOCAL_FUNCTIONS);
@@ -8098,7 +8108,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			}
 			WasmEvalRuntimeBuilder.CountChecks counts = new WasmEvalRuntimeBuilder.CountChecks(arityChkIndex,
 					countedIds, numbersValues);
-			envLookupBody = WasmEvalRuntimeBuilder.buildEnvLookupBody();
+			envLookupBody = WasmEvalRuntimeBuilder
+				.buildEnvLookupBody(evalHooks.specialLet() ? offsets.of(LispNames.EVAL_SPECIAL_MARK) : -1);
 			evalBody = WasmEvalRuntimeBuilder.buildEvalBody(offsets, counts,
 					evalRunsForms ? globalAccessIndex(functions) : -1, evalForwarders, this.usesIdentityHashTables,
 					symfuncrefFuncIndex(), unboundReport, evalHooks);

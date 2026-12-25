@@ -164,10 +164,30 @@ public final class LispNames {
 	public static final String EVAL_PLACE_EXPANSION = "%EVAL-PLACE-EXPANSION";
 
 	/**
-	 * What an eval'd {@code let} binding a special evaluates instead:
-	 * {@code ((bindings . body))} answers the form, nil when the let binds none.
+	 * What an eval'd {@code let} binding a special, or declaring one, evaluates instead:
+	 * {@code ((bindings . body))} answers the form, nil for any other let.
 	 */
 	public static final String EVAL_SPECIAL_LET = "%EVAL-SPECIAL-LET";
+
+	/**
+	 * What an eval'd {@code lambda} closes over: {@code ((parameters . body))} answers
+	 * the same with a {@code let} of the special parameters around the body, itself when
+	 * no parameter and no declaration is special.
+	 */
+	public static final String EVAL_SPECIAL_LAMBDA = "%EVAL-SPECIAL-LAMBDA";
+
+	/**
+	 * The lambda expression whose function an eval'd {@code defun} installs, its body
+	 * inside the block of its name: {@code ((name parameters . body))}. Without it the
+	 * function has no block.
+	 */
+	public static final String EVAL_DEFUN_LAMBDA = "%EVAL-DEFUN-LAMBDA";
+
+	/**
+	 * The value of the lexical binding an eval'd form gives a name that is special in it:
+	 * the lookup of a variable ends there and answers no binding.
+	 */
+	public static final String EVAL_SPECIAL_MARK = ":%EVAL-SPECIAL";
 
 	/**
 	 * Whether a name is special in the compiled program, generated from the final set.
