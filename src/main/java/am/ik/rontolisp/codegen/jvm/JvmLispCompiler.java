@@ -1514,13 +1514,13 @@ public final class JvmLispCompiler implements LispCompiler {
 		Set<String> fenvForwarders = new HashSet<>(LispMacroExpander.symbolFunctionForwarderNames(program));
 		// What the run-time reader asks of the current package, where it can be another
 		// than the pristine cl-user (LispMacroExpander.injectReadHome).
-		program = LispMacroExpander.injectReadHome(program, packageResolver);
 		am.ik.rontolisp.macro.BakedSymbolAccess symbolAccess = am.ik.rontolisp.macro.BakedSymbolAccess
 			.of(packageResolver);
 		if (linkedCompile) {
 			// A host and its fragments each read a part of what the packages hold.
 			symbolAccess.linked();
 		}
+		program = LispMacroExpander.injectReadHome(program, packageResolver, symbolAccess);
 		// The read/compile-time package table for the runtime package API (see
 		// .kb/packages.md): injected after package resolution, from the resolver's
 		// final registry, only when the program can need it at run time.
@@ -1529,6 +1529,11 @@ public final class JvmLispCompiler implements LispCompiler {
 		// reaches through an import, a re-export or a use from (injectBakedAccess).
 		// Before the find-package helper: the rows' status helper calls find-package.
 		program = LispMacroExpander.injectBakedAccess(program, symbolAccess);
+		if (symbolAccess.clUserWhole()) {
+			// The implementation's own interns stay the primitive: any other adds its
+			// name to cl-user's row.
+			program = am.ik.rontolisp.compiler.CurrentPackageIntern.tellingInternsApart(program);
+		}
 		program = LispMacroExpander.injectPrintStandardNames(program, symbolPrintTable);
 		// The computed find-package lookup, once per program: its sites call it instead
 		// of building the baked table each (LispMacroExpander.injectFindPackageHelper).

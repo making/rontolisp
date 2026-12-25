@@ -62,17 +62,17 @@ Upcased because the compile paths' spelling comes from reader-upcased literals.
   package answers from its `%runtime-packages%` member table (`runtimeMemberLookup`). What the
   registry knows a baked package reaches (import, re-export, `:use`-inherited, recorded own member)
   answers as interpreted (`.kb/packages.md`, "Compiled lookups answer through the registry"). Else
-  nil in a package known whole (`.kb/packages.md`, "A package known whole": a program package whose
-  every member the compile knows), and elsewhere the build: `PKG::NAME :internal` in a program
-  package, `PKG:NAME :external` in a pre-seeded one (an internal symbol the program holds is its own
-  there too, "A symbol has one name").
+  nil in a package known whole (`.kb/packages.md`, "A package known whole": `cl`, `cl-user`, a program
+  package whose every member the compile knows), and elsewhere the build: `PKG::NAME :internal` in a
+  program package, `PKG:NAME :external` in a pre-seeded one (an internal symbol the program holds is its
+  own there too, "A symbol has one name").
   **`gentemp` treats a name as taken only when `find-symbol` answers nil for a name nothing
   interned too** (`%gt-taken-p`): the compiled lookup of a computed name, 1- or 2-argument on
-  `cl-user`, answers a built `NAME :internal`, so a bare `(gentemp)` looped forever on the JVM and
-  WASM (measured 2026-12-06; ci-spec `gensym-and-macroexpand`).
-  **Deviation left: an unknown name yields a symbol in `cl-user`, in a pre-seeded package and in a
-  package not known whole** (ANSI `find-symbol.5`). `cl-user` needs its own table: its 1-argument
-  `intern` records nothing, and every spliced library's names are its members.
+  `cl-user`, answers a built `NAME :internal` in a program that does not itself ask what a package
+  holds, so a bare `(gentemp)` looped forever on the JVM and WASM (measured 2026-12-06; ci-spec
+  `gensym-and-macroexpand`).
+  **Deviation left: an unknown computed name yields a symbol in a pre-seeded package and in a package
+  not known whole** (`.kb/packages.md`, "A package known whole", Limits).
 - **A bare non-keyword symbol in the package-argument position is a VARIABLE REFERENCE, never a
   designator literal** (reading its name built `IRONCLAD::IRONCLAD:SHA256`).
 - **A quoted LONE SYMBOL is package-resolved in ordinary code**, not only in a defmacro template.
@@ -313,8 +313,8 @@ byte 0, so `cl-user`'s `||` is spelled `CL-USER::` (`LispSymbol.CL_USER_EMPTY_NA
   checked). `unintern` of a shadowing symbol uncovering two inherited ones signals too. The checks add
   ~4 KB to a wasm program that exports at run time (2026-12-03: 499928 -> 504044). Pinned by
   `LonePackageOperationFixture` and ci-spec `runtime-package-export-unexport-unintern-checks`.
-- **A computed designator naming `cl-user` answers `:internal`** (`%standard-access-status`,
-  `%baked-access`'s build), as `with-package-iterator`'s `%package-iterator-entries` does for a
+- **A computed designator naming `cl-user` answers `:internal`** where it is not known whole
+  (`%baked-access-status`), as `with-package-iterator`'s `%package-iterator-entries` does for a
   non-standard name (it asks `%standard-name-p`, not `find-symbol`, whose compiled answer for an
   unknown name is a symbol). The eval runtime's `with-package-iterator` refuses none or a bad symbol
   type like the expansion. Pinned by `LonePackageOperationFixture` and ci-spec

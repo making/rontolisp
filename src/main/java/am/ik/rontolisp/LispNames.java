@@ -3767,9 +3767,9 @@ public final class LispNames {
 	public static final String STANDARD_NAME_P_INTERNAL = "%STANDARD-NAME-P";
 
 	/**
-	 * The keywords of the packages a computed package designator can name that use
-	 * {@code cl} (every designator of each), so a lookup through one asks
-	 * {@link #STANDARD_NAME_P_INTERNAL} ({@code LispMacroExpander.injectBakedAccess}).
+	 * The keywords of the packages a computed package designator can name that reach the
+	 * standard names, so a lookup through one asks {@link #STANDARD_NAME_P_INTERNAL}
+	 * ({@code LispMacroExpander.injectBakedAccess}).
 	 */
 	public static final String CL_USERS_INTERNAL = "%CL-USERS%";
 
@@ -3782,14 +3782,6 @@ public final class LispNames {
 	public static final String PROGRAM_PACKAGE_P_INTERNAL = "%PROGRAM-PACKAGE-P";
 
 	/**
-	 * The {@code (%standard-access-status package name)} helper: the status half of a
-	 * {@code find-symbol} / {@code intern} with a computed package designator when the
-	 * program carries the standard names -- the package's row, then a standard name
-	 * through {@code cl} ({@code :inherited}), then the build's {@code :external}.
-	 */
-	public static final String STANDARD_ACCESS_STATUS_INTERNAL = "%STANDARD-ACCESS-STATUS";
-
-	/**
 	 * The {@code (%symbol-home symbol)} helper: the package keyword a compiled symbol's
 	 * spelling names -- its qualifier, {@code :keyword}, nil for an uninterned symbol,
 	 * {@code :cl-user} for a bare one. {@code symbol-package} refines the bare case
@@ -3800,12 +3792,6 @@ public final class LispNames {
 
 	/** The {@code %baked-access%} rows {@link #BAKED_ACCESS_INTERNAL} reads. */
 	public static final String BAKED_ACCESS_TABLE_INTERNAL = "%BAKED-ACCESS%";
-
-	/**
-	 * The designator index {@link #BAKED_ACCESS_INTERNAL} builds on first use, holding
-	 * each row's lookup table once it is decoded.
-	 */
-	public static final String BAKED_ACCESS_INDEX_INTERNAL = "%BAKED-ACCESS-INDEX%";
 
 	/** The row loader behind {@link #BAKED_ACCESS_INTERNAL}. */
 	public static final String BAKED_ACCESS_FILL_INTERNAL = "%BAKED-ACCESS-FILL";
@@ -3825,9 +3811,16 @@ public final class LispNames {
 	public static final String BAKED_NOTE_INTERNAL = "%BAKED-NOTE";
 
 	/**
+	 * The {@code (%cl-user-intern name)} helper of a program whose {@code cl-user} is
+	 * known whole: the one-argument {@code intern}, which adds a name {@code cl-user} did
+	 * not have to its row's table, so that a later {@code find-symbol} answers it.
+	 */
+	public static final String CL_USER_INTERN_INTERNAL = "%CL-USER-INTERN";
+
+	/**
 	 * The {@code (%baked-access-status package name)} helper: the status half of a
-	 * {@code find-symbol} / {@code intern} with a computed package designator, which
-	 * reads a package value (a keyword) without a second {@code find-package}.
+	 * {@code find-symbol} / {@code intern} with a computed package designator, asked of
+	 * the package {@code find-package} answers as the value half asks it.
 	 */
 	public static final String BAKED_ACCESS_STATUS_INTERNAL = "%BAKED-ACCESS-STATUS";
 
@@ -7223,6 +7216,16 @@ public final class LispNames {
 	 * {@code use-package} / {@code unuse-package} do where the registry is frozen.
 	 */
 	public static final String REQUIRE_PACKAGES_INTERNAL = "%REQUIRE-PACKAGES";
+
+	/**
+	 * The {@code %require-symbols} helper of the compiled backends:
+	 * {@code (%require-symbols symbols value)} answers {@code value} when {@code symbols}
+	 * is a symbol or a list of them and signals the {@code type-error} of the first
+	 * element that is none, or of a dotted end. A string passes for a symbol. What
+	 * {@code export} / {@code unexport} / {@code import} / {@code shadowing-import} check
+	 * before they look a package up.
+	 */
+	public static final String REQUIRE_SYMBOLS_INTERNAL = "%REQUIRE-SYMBOLS";
 
 	/**
 	 * The {@code %use-package} helper of the compiled backends:
