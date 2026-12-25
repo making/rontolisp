@@ -499,9 +499,9 @@ conditions too. Pin: `StandardGenericFunctionValueFixture`.
 lowers an unknown class to a runtime `error` instead of failing the compile.
 
 ## A slot name known at run time, runtime `typep`
-- **A computed slot name, and a literal one unrelated types place differently, is asked of the
-  instance's own layout**: `(%obj-slot-index obj name)`, the index of the first slot of that name or
-  nil, one runtime function a module (wasm `_slot_index`, 212 B, over the layout record; JVM
+- **A computed slot name, and a literal one unrelated types place differently or one definition of a
+  class lacks, is asked of the instance's own layout**: `(%obj-slot-index obj name)`, the index of the
+  first slot of that name or nil, one runtime function a module (wasm `_slot_index`, 212 B, over the layout record; JVM
   `_slotIndex`; the interpreter's `instanceSlotRef` by the same rule). `%slot-value-runtime`,
   `%slot-value-set-runtime` and `%slot-boundp-runtime` (`runtimeSlotDefuns`) are it and
   `%obj-ref`/`%obj-set`; a computed `slot-exists-p` is its nilness at the site. The program's classes
@@ -1319,7 +1319,8 @@ On all four backends: layered accessors, partial classes, special slots a later 
   instance picks the definition by it (`byGeneration`: `make-instance`, `allocate-instance`,
   `change-class`), and the definition moves the instances recorded so far (`%GENERATION-INSTANCES%`)
   over, oldest first, one definition at a time. A slot name some definition lacks has no place of its
-  own (`isGenerationalSlot`) and takes the tag dispatch; a class-allocated slot shared again behind a
+  own (`isGenerationalSlot`): the instance's layout, its own definition's, has it or not, and a
+  class-allocated one goes by the tag (`classSlotReadDispatch`); a class-allocated slot shared again behind a
   definition that did not share it has a global of its own (`sharedCellVar`), so it starts anew.
 - The hidden class prints and answers `class-of` / `type-of` as the class, stays out of every table
   keyed by a class's NAME, and has an exact-tag dispatch branch where its precedence list selects other
