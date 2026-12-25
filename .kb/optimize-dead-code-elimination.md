@@ -1595,6 +1595,23 @@ two instructions of an i31 and the call are what they are --; what removes them 
 crossings (an `int` handed to and answered by a function unboxed, a field kept unboxed) and the
 Lisp run time's counters declared.
 
+**What fewer crossings are worth, bounded on that module and not built** (code 2,021,154 B, the
+crossings 234,098 of them: boxes 80,124, trusted reads 69,825, i31 reads 43,825, reads that bail
+20,559, `ref.i31` 13,492, `_int_new` calls 6,273): parameters and results unboxed by a minimum cut
+over the direct calls, the boxed entries and soundness left out, 43,311 B at most (506 parameters,
+99 results), 29,788 with only the parameters read as integers, 6,016 of them for results; an
+interval for each integer, so that a box need not ask its range, 4 to 6 KB; a box a frame answers
+and the code behind it reads again, 76 sites, 1,473 B; `i64.extend_i32_s; i64.const; i64.<cmp>` as
+the 32-bit comparison, 1.1 KB.
+
+### The class tests that stand alone (default level, 2026-12-25, none taken)
+999 of spring-di's tests of a layout stand alone, 28 B each (`br_on_cast_fail; struct.get; i32.const;
+i32.eq; br; end; drop; i32.const 0; end`). As an `if` they are 31 B. **No wasm type of its own for a
+class**: `ref.test` of a final subtype is 6 B and runs 500 M tests in 0.98-1.09 s where the inline
+test takes 1.34-1.51, but the layout every slot read casts to is then no final type, and under
+wasmtime 51 500 M casts to such a one take 8.2-9.4 s against 1.0-1.4 to a final type. `ref.test` in
+front of a `ref.cast` (24 B, 4 KB together) takes 2.13-2.28 s.
+
 ### A boxed constant once (every level)
 `am.ik.wasm.WasmI31Constants.hoist`, in `WasmLispCompiler.shakeCore` over the shaken module
 at every optimizing level, before the local passes and `WasmIndexOrder`: an adjacent
@@ -1756,11 +1773,11 @@ smaller raw, gzip up to +872 B on the small modules (zlib, httpbin) and down to 
 ningle Workers. Pins: `WasmIndexOrderTest`, `WasmTreeShakerCorpusTest` (never grows the module,
 validates and round-trips).
 
-### A run of instructions, once (`--optimize=size`; of the cold code, every level)
+### A run of instructions, once (`--optimize=size`; of the cold code and of the misses, every level)
 `am.ik.wasm.WasmOutliner`: a run of instructions that stands in two or more places is one
 function those places call. `outline` is the size level's, behind `WasmIndexOrder`, which it runs
-again between its rounds, four at most; `outlineCold`, the speed levels' last step, takes the
-cold code's runs alone. A run's parameters are the values it takes off the stack, then the
+again between its rounds, four at most; `outlineAside`, the speed levels' last step, takes the
+runs of the cold code and of the misses alone. A run's parameters are the values it takes off the stack, then the
 locals whose value it reads; it leaves one value at most, branches to no label outside itself,
 holds no `try_table`, `return` or tail call; 8 parameters and 48 instructions at most, 6 body
 bytes a place at least. A run is taken where its places pay for the calls, the body, a type and
@@ -1779,6 +1796,13 @@ first; a module with a table comes back as it is.
   loop or a recursion separates from the exit is not cold**: a rule that called everything every
   path from which ends in a throw or in `System.exit` cold took a server's loop and all behind a
   `main` that ends in an exit.
+- **Misses** (`WasmColdCode.misses`), the speed levels' alone: what only a failed
+  `br_on_cast_fail` comes to, by itself or together with a `br_if` out of the same frame -- the
+  general access behind an inline array read, the generic arithmetic behind a fused integer tree,
+  the `_int_new` in front of either. 24 bytes a place at least, and the component rule holds. **A
+  run that asks for a type (`ref.test`) is a dispatch, its arms as expected as the first, and
+  stays**: the untyped `aref`'s over strings and packed vectors taken too saves 24,566 B more of
+  spring-di and costs a loop over such vectors 12 to 17 % of its CPU time.
 
 - **The types are the validator's, not the pushed value's**: what a `br_if` leaves has its
   label's types, what a cast branch leaves below its reference too. A parameter typed more
@@ -1844,7 +1868,36 @@ there: no local written -56,605 B in place of -71,913; none handed back -71,871,
 of two results) -72,369; without the functions known to run once -61,035; one round -58,640, two
 -70,546, three -71,832; the locals coalesced and ordered again behind it -26 more. At size,
 hello-mvcfn: the cold rules alone -251, with the locals written -2,880, one handed back -4,111,
-the cold code of the functions kept whole -4,537. Pins:
+the cold code of the functions kept whole -4,537. CPU with the cold runs at the default level,
+medians of 7 to 9 rounds of the artefacts' `bench/` (host load 57 to 90): `Macro` 1.000,
+`FieldBench` 0.975, `TestBench` 1.000, `EachBench` 1.000, `NullBench` 0.993, `SwitchBench` 0.988,
+`ArithBench` 1.005; a run of spring-di, precompiled, 0.13 s with and without.
+
+The misses' runs besides, measured 2026-12-25 at `24df523ab`, default level (the size level's
+modules are the same bytes):
+
+| module | before | with them |
+| --- | --- | --- |
+| spring-di | 2,253,670 / 880,740 | 2,201,458 / 876,936 |
+| yavi's `Booking` | 517,448 / 184,228 | 501,997 / 183,672 |
+| yavi's `Member` | 404,530 / 143,992 | 393,310 / 143,439 |
+| `java/reflection` | 430,600 / 145,164 | 419,797 / 144,761 |
+| `java/mustache` | 228,256 / 88,790 | 222,520 / 88,210 |
+| `java/shop` | 159,268 / 62,171 | 157,655 / 62,058 |
+| zlib | 93,570 / 33,738 | 92,739 / 33,817 |
+
+`hello_world`, `pi_approx` and `dom_reactor` the same bytes. CPU: `Macro` 0.988, the artefacts'
+`bench/untyped.lisp` (a miss at every access or operation) 1.007 over arrays and 0.975 over
+floats, spring-di's run 0.12 s. Tried over spring-di's module in front of the step (2,326,213 B;
+the cold code alone 2,254,300 / 880,430, as taken 2,202,175 / 876,635):
+
+| rule | raw / gzip -9 |
+| --- | --- |
+| the dispatches too, 6 / 12 / 24 / 32 bytes a place at least | 2,160,197 / 2,170,689 / 2,177,609 / 2,204,817 (872,699 at 6, 873,837 at 24) |
+| a `br_if` by itself a test too, 6 bytes | 2,138,712 / 870,918 |
+| any run whose own calls are 4 / 3 / 2 / 1 at least, on the expected way too | 2,250,878 / 2,214,975 / 2,189,463 / 2,064,117 (866,207 at 1) |
+
+The last puts a call on the way the level is for, and was not timed. Pins:
 `WasmOutlinerTest`, `WasmTreeShakerCorpusTest` (smaller, validates, round-trips),
 `WasmLispCompilerTest.theRuntimesFunctionsAndTheOnesAPassMadeKeepTheirBodiesAtTheSizeLevel`.
 

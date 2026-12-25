@@ -12306,11 +12306,12 @@ public final class WasmLispCompiler implements LispCompiler {
 		shaken = last.module();
 		finalRemap = composed(finalRemap, last.funcRemap());
 		if (!prefersSize) {
-			// At the speed levels, over the ordered module, the runs of its cold code,
-			// each a function that is called where one stood
+			// At the speed levels, over the ordered module, the runs of its cold code and
+			// of its misses, each a function that is called where one stood
 			// (.kb/optimize-dead-code-elimination.md, "A run of instructions, once"): a
-			// frame more on the way to a throw or in what runs once, none elsewhere.
-			am.ik.wasm.WasmOutliner.Outlined outlined = am.ik.wasm.WasmOutliner.outlineCold(shaken,
+			// frame more on the way to a throw, in what runs once and behind a type test
+			// that failed, none where one held.
+			am.ik.wasm.WasmOutliner.Outlined outlined = am.ik.wasm.WasmOutliner.outlineAside(shaken,
 					finished(runOnce, finalRemap)::get);
 			shaken = outlined.module();
 			finalRemap = composed(finalRemap, outlined.funcRemap());

@@ -2,11 +2,13 @@ package am.ik.wasm;
 
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.IntPredicate;
 import java.util.stream.IntStream;
 
@@ -26,6 +28,12 @@ import org.jspecify.annotations.Nullable;
  * runs once, and so does what the host starts the module with. And where every call of a
  * function is such a place, or stands outside the loops of a function that runs once,
  * what the function holds outside its own loops is no more often run either.
+ * <p>
+ * The misses it finds beside it are the arms behind the paths a compiler writes out for
+ * the type it expects: what no way comes to but one a cast that branches left on, or a
+ * catch, or together with such a one another conditional branch. A miss runs as often as
+ * its cast fails, so it is none of the cold code, but no value of the expected type pays
+ * for what a pass does to it.
  */
 final class WasmColdCode {
 
@@ -57,11 +65,35 @@ final class WasmColdCode {
 	private record Exit(boolean falls, int outermost) {
 	}
 
+	/**
+	 * The best way that comes to a place, the better one first.
+	 */
+	private enum Way {
+
+		/** One no type test failed on. */
+		STRAIGHT,
+
+		/** Only ones a type test failed on. */
+		MISSED,
+
+		/** None. */
+		NONE;
+
+		Way or(Way other) {
+			return compareTo(other) <= 0 ? this : other;
+		}
+
+	}
+
 	/** By body, where its cold instructions begin; null for a body not read. */
 	private final @Nullable BitSet[] cold;
 
-	private WasmColdCode(@Nullable BitSet[] cold) {
+	/** The same of its misses. */
+	private final @Nullable BitSet[] misses;
+
+	private WasmColdCode(@Nullable BitSet[] cold, @Nullable BitSet[] misses) {
 		this.cold = cold;
+		this.misses = misses;
 	}
 
 	/**
@@ -95,6 +127,7 @@ final class WasmColdCode {
 			if (tree != null) {
 				Walk walk = new Walk(imported + d, never);
 				walk.body(tree.root);
+				walk.ways(tree.root.body, Way.STRAIGHT);
 				walks[d] = walk;
 			}
 		});
@@ -121,6 +154,7 @@ final class WasmColdCode {
 		IntStream.range(imported, functionTypes.length).filter(single).forEach(functions::set);
 		spread(functions, open, calls);
 		@Nullable BitSet[] cold = new BitSet[bodies];
+		@Nullable BitSet[] misses = new BitSet[bodies];
 		for (int d = 0; d < bodies; d++) {
 			Walk walk = walks[d];
 			if (walk != null) {
@@ -128,9 +162,10 @@ final class WasmColdCode {
 					walk.once.or(walk.plain);
 				}
 				cold[d] = walk.once;
+				misses[d] = walk.misses;
 			}
 		}
-		return new WasmColdCode(cold);
+		return new WasmColdCode(cold, misses);
 	}
 
 	/**
@@ -141,6 +176,16 @@ final class WasmColdCode {
 	 */
 	@Nullable BitSet of(int body) {
 		return this.cold[body];
+	}
+
+	/**
+	 * Where the instructions of a body's misses begin, as {@link #of} answers the cold
+	 * ones; some may be both.
+	 * @param body the body's place in the code section
+	 * @return the bytes, or null for a body not read
+	 */
+	@Nullable BitSet misses(int body) {
+		return this.misses[body];
 	}
 
 	/**
@@ -187,6 +232,15 @@ final class WasmColdCode {
 
 		/** How many catches name a frame. */
 		private final Map<Frame, Integer> catches = new IdentityHashMap<>();
+
+		/** Where the instructions only a failed type test comes to begin. */
+		final BitSet misses = new BitSet();
+
+		/** The best way a branch to a frame's end comes there. */
+		private final Map<Frame, Way> arrivals = new IdentityHashMap<>();
+
+		/** The frames a conditional branch leaves that tests no type. */
+		private final Set<Frame> tested = Collections.newSetFromMap(new IdentityHashMap<>());
 
 		Walk(int function, BitSet never) {
 			this.function = function;
@@ -295,6 +349,53 @@ final class WasmColdCode {
 		// Whether control comes to the end of an arm of the frame at a depth.
 		private boolean through(List<Node> arm, int depth) {
 			return arm.stream().allMatch(node -> exit(node, depth).falls());
+		}
+
+		// Follows the ways through an arm: given the best one that comes to its start, it
+		// answers the best one that comes to its end.
+		private Way ways(List<Node> nodes, Way way) {
+			for (Node node : nodes) {
+				if (way == Way.NONE) {
+					break;
+				}
+				if (way == Way.MISSED) {
+					this.misses.set(node.in.start);
+				}
+				Frame frame = node.frame;
+				way = frame != null ? behind(frame, way) : behind(node, way);
+			}
+			return way;
+		}
+
+		private Way behind(Node node, Way way) {
+			for (Frame target : node.targets) {
+				if (way == Way.STRAIGHT && node.is(Instruction.BR_IF)) {
+					this.tested.add(target);
+				}
+				else {
+					boolean refused = node.in.op == Instruction.GC_PREFIX && node.in.sub == Instruction.BR_ON_CAST_FAIL;
+					this.arrivals.merge(target, refused ? Way.MISSED : way, Way::or);
+				}
+			}
+			return node.transfers() || node.is(Instruction.CALL) && this.never.get((int) node.in.a) ? Way.NONE : way;
+		}
+
+		private Way behind(Frame frame, Way way) {
+			for (Frame landing : frame.landings) {
+				this.arrivals.merge(landing, Way.MISSED, Way::or);
+			}
+			boolean passes = frame.op == Instruction.LOOP || frame.op == Instruction.IF && frame.other == null;
+			Way end = passes ? way : Way.NONE;
+			for (List<Node> arm : frame.arms()) {
+				end = end.or(ways(arm, way));
+			}
+			if (frame.op != Instruction.LOOP) {
+				end = end.or(this.arrivals.getOrDefault(frame, Way.NONE));
+				if (end == Way.NONE && this.tested.contains(frame)) {
+					end = Way.STRAIGHT;
+				}
+			}
+			return end;
 		}
 
 		private int outermost(Frame[] targets) {
