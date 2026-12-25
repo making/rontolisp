@@ -5641,30 +5641,29 @@ public final class LispNames {
 	public static final String FIND_CLASS_MATERIALIZE = "%FIND-CLASS-MATERIALIZE";
 
 	/**
-	 * The shared runtime-slot-name READ dispatch: {@code (%slot-value-runtime obj name)}
-	 * resolves a slot name known only at run time over every registered layout. The
-	 * dispatch body grows with the whole registry (every layout times its slots), so it
-	 * is generated ONCE per program as this defun ({@code LispMacroExpander}, gated on a
-	 * non-literal-name {@code slot-value}) instead of inline per call site -- a call site
-	 * inside a loop otherwise grows the loop body past the JVM's signed 16-bit branch
-	 * encoding, the same disease the {@code %class-slot-defs} inline dispatch had. The
-	 * interpreter never calls it (its evaluator resolves runtime names natively).
+	 * The READ of a slot named at run time: {@code (%slot-value-runtime obj name)} is the
+	 * value of the slot the instance's own class has under the name
+	 * ({@link #OBJ_SLOT_INDEX}), the unbound marker included, and signals where it has
+	 * none. A literal name two types place differently reads through it too. One defun a
+	 * program ({@code LispMacroExpander}, gated on such a {@code slot-value}): a class
+	 * that allocates a slot {@code :class} gives it an arm. The interpreter serves it as
+	 * a native builtin.
 	 */
 	public static final String SLOT_VALUE_RUNTIME = "%SLOT-VALUE-RUNTIME";
 
 	/**
-	 * The shared runtime-slot-name {@code slot-boundp} dispatch, the boundness twin of
-	 * {@link #SLOT_VALUE_RUNTIME} -- same gate, same reason.
+	 * The {@code slot-boundp} of a slot named at run time, the boundness twin of
+	 * {@link #SLOT_VALUE_RUNTIME} under the same gate: nil where the instance has no such
+	 * slot.
 	 */
 	public static final String SLOT_BOUNDP_RUNTIME = "%SLOT-BOUNDP-RUNTIME";
 
 	/**
-	 * The shared runtime-slot-name WRITE dispatch, the {@code setf} twin of
+	 * The WRITE of a slot named at run time, the {@code setf} twin of
 	 * {@link #SLOT_VALUE_RUNTIME}: {@code (%slot-value-set-runtime obj name value)}
-	 * stores through a slot name known only at run time and answers the stored value
-	 * (postmodern's {@code dao-from-fields} writes every column this way). Generated on
-	 * the compile paths gated on a runtime-name {@code (setf (slot-value ...))}; the
-	 * interpreter serves it as a native builtin.
+	 * answers the stored value (postmodern's {@code dao-from-fields} writes every column
+	 * this way). Generated on the compile paths gated on a runtime-name
+	 * {@code (setf (slot-value ...))}; the interpreter serves it as a native builtin.
 	 */
 	public static final String SLOT_VALUE_SET_RUNTIME = "%SLOT-VALUE-SET-RUNTIME";
 
@@ -5758,21 +5757,6 @@ public final class LispNames {
 	 * stream operator its dispatch.
 	 */
 	public static final String READ_CONDITION_NAMES = "%READ-CONDITION-NAMES";
-
-	/**
-	 * The slot-name fold every runtime-slot-name dispatch above applies to its name
-	 * argument first: {@code (%slot-name-key n)} is {@code (intern (symbol-name n))},
-	 * which re-spells a symbol arriving in the caller's package as the bare base name the
-	 * dispatch arms quote. Generated as its own defun rather than inlined in each
-	 * dispatcher so that the ONE {@code intern} rontolisp itself puts in every such
-	 * program is a single, identifiable form. (An {@code intern} no longer holds the
-	 * {@code --optimize} funcall-dispatch gate open at all --
-	 * {@code compiler/RuntimeNameProducers},
-	 * {@code .kb/optimize-dead-code-elimination.md} -- so the identifiability is history
-	 * rather than load-bearing now; the single defun stays because it is also simply
-	 * smaller than one inlined copy per dispatcher.)
-	 */
-	public static final String SLOT_NAME_KEY = "%SLOT-NAME-KEY";
 
 	/**
 	 * The internal runtime-class {@code make-instance}: {@code (%mop-make-instance
@@ -11856,13 +11840,6 @@ public final class LispNames {
 	public static final String SLOT_EXISTS_P = "SLOT-EXISTS-P";
 
 	/**
-	 * The shared runtime-slot-name {@code slot-exists-p} dispatch, the existence twin of
-	 * {@link #SLOT_BOUNDP_RUNTIME}: a class-tag dispatch answering t when the value's
-	 * layout declares the (base-spelling-normalized) name.
-	 */
-	public static final String SLOT_EXISTS_P_RUNTIME = "%SLOT-EXISTS-P-RUNTIME";
-
-	/**
 	 * The internal {@code (%slot-read value instance 'name)} checked read: the value
 	 * unless it is the unbound marker, in which case {@code unbound-slot} is signalled
 	 * with the slot name and the instance (through {@code slot-unbound} when the program
@@ -12021,6 +11998,17 @@ public final class LispNames {
 	 * itself, which is exact AND costs no per-call-site slot dispatch.
 	 */
 	public static final String OBJ_SLOTS = "%OBJ-SLOTS";
+
+	/**
+	 * The internal slot finder: {@code (%obj-slot-index x name)} is the 0-based index of
+	 * the first slot of the instance {@code x}'s own layout that the symbol {@code name}
+	 * names -- by its name alone, whatever package qualifies it
+	 * ({@code LispSymbol.unqualifiedName}), so no keyword and no uninterned symbol names
+	 * one -- and nil when {@code x} is no instance, {@code name} is no symbol or no slot
+	 * has the name. It is what an access through a slot name known at run time alone
+	 * compiles to, {@code %obj-ref} and {@code %obj-set} taking the index.
+	 */
+	public static final String OBJ_SLOT_INDEX = "%OBJ-SLOT-INDEX";
 
 	/**
 	 * The internal printed frame of an instance: {@code (%obj-print-frame x)} is a FRESH

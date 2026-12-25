@@ -414,9 +414,10 @@ and the interpreter) and the corpus guard.
 the clauses of a `cond` and a compound `typep` are compiled as tests too; `(if test t nil)` is its test
 and `(if test nil t)` the complement (what a `typep` expands to: without it one costs `http/Server.java`
 83 B). `(member x '(a b ..))` over 1 to 32 literal symbols is the id of `x` against theirs, with no list
-in the module, as `eq` with `t` is ([eq-numbers.md](eq-numbers.md)). That is nearly all of the win: a slot
-accessor's dispatch by name is one such test an arm (523 sites in hello-clack, some 100 in httpbin, ~65 B
-each; hello-clack at a bound of 16 names is 70 B larger, with none 108).
+in the module, as `eq` with `t` is ([eq-numbers.md](eq-numbers.md)). That was nearly all of the win: 523
+sites in hello-clack, some 100 in httpbin, ~65 B each, most of them arms a dispatch by a slot's name had
+([clos.md](clos.md), "A slot name known at run time"; hello-clack at a bound of 16 names was 70 B larger,
+with none 108).
 
 - **At the size levels an id test is a call**: `_sym_is(x, id)`; `_obj_is(x, record)` for one layout
   record, `_obj_in(x, start, span)` for a run of them. The type-test fold is told what each answers by
@@ -3298,11 +3299,10 @@ would arm rows for slot names and layout tables.
 - **The five widened spellings apply only while the program contains a symbol BUILDER at all** --
   `RuntimeNameProducers.anySymbolBuilder`: `intern`, `find-symbol`, `make-symbol`,
   `uiop:symbol-call`. `make-symbol` is the safe over-approximation (its product can never match a
-  row on WASM, but the JVM registry compares string VALUES). Two of the compiler's own emissions
-  are shape-exempt, provably unable to produce a FUNCTION designator: `(intern X :keyword)` and the
-  injected `(defun %slot-name-key (n) (intern (%symbol-name n)))`.
+  row on WASM, but the JVM registry compares string VALUES). One of the compiler's own emissions
+  is shape-exempt, provably unable to produce a FUNCTION designator: `(intern X :keyword)`.
 - Pins: `widenedProbesApplyOnlyWithASymbolBuilderPresent`,
-  `theCompilersOwnInternShapesDoNotWidenTheProbes`, `aFramedSpellingWithoutABuilderDoesNotHoldARow`,
+  `aKeywordPackageInternDoesNotWidenTheProbes`, `aFramedSpellingWithoutABuilderDoesNotHoldARow`,
   `aCompilerInternedTableNameDoesNotArmTheDispatchGate`,
   `aGeneratedReaderBodySlotNameDoesNotArmTheDispatchGate` and their `JvmDeadMethodEliminationTest` twins.
   Debug: `-Drontolisp.debug.dispatchgate=true` prints `name-armed <defun> by <spelling>` and names
