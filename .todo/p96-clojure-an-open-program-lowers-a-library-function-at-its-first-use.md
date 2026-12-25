@@ -31,7 +31,7 @@ oracle's):
 
 735 definitions of the open pass are deferred, 135 of them lowered while it runs (the macros'
 helpers; 222 for the 12-line probe, which has go blocks of its own).
-`ClojureProjectNamespacesTest` passes with it, and so do small libraries exercising
+`ClojureProjectNamespacesTest` passes with it (42 tests), and so do small libraries exercising
 `with-redefs`, `alter-var-root`, `binding`, `extend-type`, `reify`, `future` and a value
 reading of a deferred function; the clojure-spec corpus was not run.
 
@@ -54,7 +54,8 @@ What the prototype leaves, each to be settled with a failing test first:
    with the definition, in whichever evaluator asks (in the pass itself they go ahead of the
    `define-later` form, which is right).
 3. **The stack.** The body lowers on the stack of the call that finds it, a macro's expansion
-   included; a pool's thread has the JDK's default stack, the main thread `SizedThread`'s.
+   included; the threads core.async's pool makes have the JDK's default stack, the main
+   thread `SizedThread`'s.
 4. **The locks.** `Environment.defined` runs a pending definition under one lock for all of
    them, and the body then takes the lowering's: a lock per definition keeps two threads from
    waiting for each other.
