@@ -13,7 +13,7 @@
 ;;; All that is left to write is the JSON envelope.
 ;;;
 ;;; Nothing here does I/O, which is what lets build.sh compile with --no-wasi:
-;;; the only thing the module imports is the request body below.
+;;; the only things the module imports are the two bodies below.
 
 (rontolisp:wasm-export 'handle-request :params '(:string) :returns :string)
 

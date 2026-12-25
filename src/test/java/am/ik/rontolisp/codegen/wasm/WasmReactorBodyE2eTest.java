@@ -1,10 +1,12 @@
 package am.ik.rontolisp.codegen.wasm;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.compiler.HostBoundary;
@@ -18,6 +20,7 @@ import am.ik.rontolisp.eval.LispPreludeLibrary;
 import am.ik.rontolisp.eval.UserMacroExpander;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
+import am.ik.rontolisp.testsupport.HostBoundaryRuns;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.api.io.TempDir;
@@ -48,19 +51,16 @@ import static org.assertj.core.api.Assertions.assertThat;
  * to hold the body about 17 times over. What a handler then does with the body (this
  * one's {@code read-all} builds it as one string) is the handler's cost, not the
  * transport's.</li>
+ * <li>the host {@code examples/cloudflare-workers/httpbin} writes by hand for this
+ * boundary, {@code src/index.js} as it stands, answers every endpoint over the module its
+ * {@code build.sh} makes: generated glue calls only the exports the shake keeps, and
+ * nothing but this run tells a hand-written host that one has gone.</li>
  * </ul>
  */
-@EnabledIf("am.ik.rontolisp.codegen.wasm.WasmReactorBodyE2eTest#nodeIsAvailable")
+@EnabledIf("am.ik.rontolisp.testsupport.HostBoundaryRuns#nodeAvailable")
 class WasmReactorBodyE2eTest {
 
-	static boolean nodeIsAvailable() {
-		try {
-			return new ProcessBuilder("node", "--version").start().waitFor() == 0;
-		}
-		catch (Exception ex) {
-			return false;
-		}
-	}
+	private static final Path HTTPBIN = Path.of("examples/cloudflare-workers/httpbin").toAbsolutePath();
 
 	@TempDir
 	Path tempDir;
@@ -148,14 +148,78 @@ class WasmReactorBodyE2eTest {
 			            inst.exports.memory.buffer.byteLength === before);
 			""";
 
+	// httpbin's src/index.js, one line per request.
+	private static final String WORKER_DRIVER = """
+			import { registerHooks } from "node:module";
+			import { pathToFileURL } from "node:url";
+
+			const [index, wasm] = process.argv.slice(2).map((path) => pathToFileURL(path).href);
+			// What a Worker's bundler makes of `import module from "./worker.wasm"`.
+			registerHooks({
+			  resolve: (name, context, next) =>
+			    name === "./worker.wasm" ? { url: wasm, shortCircuit: true } : next(name, context),
+			  load: (url, context, next) =>
+			    url !== wasm ? next(url, context) : {
+			      format: "module",
+			      shortCircuit: true,
+			      source: `import { readFileSync } from "node:fs";
+			        export default new WebAssembly.Module(readFileSync(new URL(import.meta.url)));`,
+			    },
+			});
+			const { default: worker } = await import(index);
+
+			// 90,000 octets: two of the module's buffers, the first ending inside a character.
+			const upload = "こ".repeat(30000);
+			// An object's keys arrive in hash-table order, which is no part of the answer.
+			const sorted = (value) => (value && typeof value === "object"
+			  ? Object.fromEntries(Object.entries(value).sort().map(([k, v]) => [k, sorted(v)]))
+			  : value);
+			for (const [method, target, body] of [
+			  ["GET", "/%67et?a=1&b=two%20words"],
+			  ["POST", "/post", '{"name":"rontolisp"}'],
+			  ["PUT", "/put", "{not json"],
+			  ["PATCH", "/patch", upload],
+			  ["DELETE", "/delete"],
+			  ["GET", "/post"],
+			  ["GET", "/nope"],
+			]) {
+			  const response = await worker.fetch(new Request(`https://h${target}`, { method, body }));
+			  const answer = JSON.stringify(sorted(await response.json()));
+			  console.log(response.status, response.headers.get("content-type"), answer.replace(upload, "the upload"));
+			}
+			""";
+
 	@Test
 	void aReactorPullsItsRequestBodyThroughTheHostImportWithoutGrowingMemory() throws Exception {
 		Path wasmFile = this.tempDir.resolve("reactor.wasm");
 		Files.write(wasmFile, compile());
-		Path driver = this.tempDir.resolve("driver.js");
-		Files.writeString(driver, DRIVER);
-		assertThat(runNode(driver, wasmFile).lines().toList()).containsExactly("こんにちは", "no-body 1", "in-band", "3",
+		assertThat(runNode("driver.js", DRIVER, wasmFile).lines()).containsExactly("こんにちは", "no-body 1", "in-band", "3",
 				"dropped true");
+		assertThat(runNode("worker.mjs", WORKER_DRIVER, HTTPBIN.resolve("src/index.js"), httpbinModule())).isEqualTo("""
+				200 application/json {"args":{"a":"1","b":"two words"},"headers":{},"method":"GET","path":"/get"}
+				200 application/json {"args":{},"data":"{\\"name\\":\\"rontolisp\\"}","headers":{"content-length":"20",\
+				"content-type":"text/plain;charset=UTF-8"},"json":{"name":"rontolisp"},"method":"POST","path":"/post"}
+				200 application/json {"args":{},"data":"{not json","headers":{"content-length":"9",\
+				"content-type":"text/plain;charset=UTF-8"},"json":null,"method":"PUT","path":"/put"}
+				200 application/json {"args":{},"data":"the upload","headers":{"content-length":"90000",\
+				"content-type":"text/plain;charset=UTF-8"},"json":null,"method":"PATCH","path":"/patch"}
+				200 application/json {"args":{},"data":"","headers":{},"json":null,"method":"DELETE","path":"/delete"}
+				405 application/json {"allowed":"POST","error":"method not allowed"}
+				404 application/json {"error":"not found","path":"/nope"}
+				""");
+	}
+
+	// The module httpbin's build.sh makes, by the flags of its compile line.
+	private Path httpbinModule() throws Exception {
+		Matcher compileLine = Pattern.compile("/worker\\.lisp\" -o \"\\$here/src/worker\\.wasm\" (--.+)")
+			.matcher(Files.readString(HTTPBIN.resolve("build.sh")));
+		assertThat(compileLine.find()).as("the compile line of build.sh").isTrue();
+		Path module = this.tempDir.resolve("worker.wasm");
+		List<String> args = new ArrayList<>(
+				List.of(HTTPBIN.resolve("worker.lisp").toString(), "-o", module.toString()));
+		args.addAll(List.of(compileLine.group(1).split(" ")));
+		HostBoundaryRuns.cli(args.toArray(String[]::new));
+		return module;
 	}
 
 	// The CLI's --no-wasi reactor pipeline, in its order: the http-handler directive
@@ -172,14 +236,10 @@ class WasmReactorBodyE2eTest {
 		return WasmLispCompiler.builder().noWasi(true).build().compile(program);
 	}
 
-	private static String runNode(Path driver, Path wasmFile) throws IOException, InterruptedException {
-		Process process = new ProcessBuilder("node", driver.toString(), wasmFile.toString()).redirectErrorStream(false)
-			.start();
-		String stdout = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-		String stderr = new String(process.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
-		int exit = process.waitFor();
-		assertThat(exit).as("node exit code, stderr: %s", stderr).isZero();
-		return stdout.trim();
+	private String runNode(String name, String driver, Path... args) throws Exception {
+		Files.writeString(this.tempDir.resolve(name), driver);
+		return HostBoundaryRuns.node(this.tempDir,
+				Stream.concat(Stream.of(name), Stream.of(args).map(Path::toString)).toArray(String[]::new));
 	}
 
 }
