@@ -7844,12 +7844,18 @@ Four leads, each measured first (wasm):
   fold does not know the style `ZoneName.read` is asked for, since `HttpHeaders` is initialized
   by the first request and makes its formatters there. Not taken: the cities read told by a number
   a region (some 750 B, less a reader for them).
-- **A look-up in these tables walks forward** (measured 2026-12-25, every zone's names in 4 locales
-  and 2 styles written at 4 instants and read again: JVM 5.9 s, wasm 4.1 s; 6.2 and 5.0 with ids
-  and entries of arrays): `lastIndexOf(char)` is the generic `position`, 5 to 10 ms over the
-  rules' 43 KB (the same program past 100 s on wasm), and an index into a text that is not all
-  ASCII, as both tables of names are not, is found by walking (`.kb/string-index-cost.md`), so
-  the names read are kept as a `char[]` and the entry written last is kept with its id.
+- **A look-up in these tables walks forward**: `lastIndexOf(char)` is the generic `position`, 5 to
+  10 ms over the rules' 43 KB, and an index into a text that is not all ASCII is found by walking
+  (`.kb/string-index-cost.md`), so the table of names read last is kept as a `char[]` and the entry
+  written last with its id. The smaller tables cost time all the same (2026-12-25, a loaded
+  machine, whole processes in turn, two rounds): every zone's names in 4 locales and 2 styles
+  written at 4 instants and read again, JVM 4.3-4.5 -> 5.8-8.2 s, wasm 2.3-3.6 -> 4.9-6.8 s, some
+  0.1 ms a name; the program goes from one table read to the other for each formatter, copying
+  one each time (kept both: 5.8-6.1 and 3.6-5.0 s).
+- **What the smaller tables take from a module** (raw B, same tree, 2026-12-25; `--no-wasi`
+  closed, then Preview 1 by default): of one region 155 and 358 (a `ZonedDateTime` written), 173
+  and 548 (its name too); of every region 3.6 to 4.6 KB. A program reading one region's name in
+  full grew 67 closed and shrank 591, before the reader's last change; not measured again.
 - **The parts of letters no pattern names** (taken, the largest): a date written by
   `uuuu-MM-dd` was 39.5 KB over one by the builder's numbers, read 55 KB. Words, a reduced
   year, a fraction, a zone's id, offsets, a pad and an optional section are behind questions
@@ -10082,6 +10088,17 @@ once.
   fold had already cut each undeclared site to the general arm, `make-array` inits made arrays
   general, and a general array's `length` at the speed levels is a 57 B arm where the call is
   3.
+- **The enhanced `for` over an array declares its array, its length and its counter**
+  (`JavaLowering.forEach`, `declaredLet`, 2026-12-25), a `let` each, the step masked as `i++`
+  is. Undeclared, the counter was a dual local compared with a boxed length through the generic
+  arm wherever the body passed the versioning cap (64 conses), and under the cap the loop was
+  compiled twice, the copy for a length that is no fixnum never run
+  (`.kb/wasm-counted-loops.md`, "A variable limit"): `ClassUtils.getMethodCountForName`, two
+  such loops, 1,307 -> 516 B, ASM's `AnnotationWriter.visit` 5,204 -> 3,151. spring-di's default
+  module 2,588,643 / 920,873 -> 2,488,614 / 899,692 (raw / gzip -9), its size module within
+  480 B. **A temporary the lowering makes is declared where its type is known**: the bytes of
+  an undeclared one are its guard at every use and a second arm behind each. Pin:
+  `JavaLoweringTest#theDeclarationsAndStatementsPastTheFirstSlice` (`L2.sum(int[])`).
 - **A quotient is an `i64.div_s` on wasm** for declared or asserted operands of `a / b` and
   `Math.floorDiv`, `MIN_VALUE / -1` wrapped by the mask (`.kb/wasm-int-fusion.md`, "Quotients
   of two integers"; the zone reader 12,765 -> 10,951 B); the JVM's `_iquo` is a `LDIV`.
@@ -12204,7 +12221,7 @@ for ever: it is refused by name. `--component --no-wasi` stays `size`'s.**
 | `(int) d`, `(byte) i` | `(%java-double-to-int d)`: toward zero, the type's ends outside it; `(%mask-signed-field 8 i)` |
 | `new int[n]`, `{1, -2}`, `xs[i]` | `(make-array n :element-type '(unsigned-byte 32) :initial-element 0)` (each primitive its own, "Numbers"); `(vector ..)` / `:initial-contents (list ..)`, of integral constants `'(1 4294967294)` (what the packed array stores, folded to a packed literal: "java.security and javax.crypto", "Sizes"); `(%mask-signed-field 32 (aref xs i))` |
 | `while`, `for`, `do` | `(while test body.. update..)`; `(block %break ..)` around it and `(block %continue ..)` around the body only when the body has that exit; `do` tests a flag set after the body |
-| `for (T x : xs)` | an array: a counter, the length taken once; an `Iterable`: `(let* ((it (iterator xs))) (while (hasNext it) (let ((x (next it))) ..)))`, each call direct or dispatched as any call |
+| `for (T x : xs)` | an array: `(let ((a xs')) (declare ..) (let ((n (length a))) (declare (type (signed-byte 32) n)) (let ((i 0)) (declare (type (signed-byte 32) i)) (while (< i n) (let ((x (aref a i))) ..) (setq i (%mask-signed-field 32 (+ i 1)))))))`, the `for` JLS 14.14.2 reads it as, each variable declared as one the program wrote ("Numbers"); an `Iterable`: `(let* ((it (iterator xs))) (while (hasNext it) (let ((x (next it))) ..)))`, each call direct or dispatched as any call |
 | `return v` | the value in tail position, else `(return-from %fn v)` and a `(block %fn ..)` |
 | `switch (n) { case 1 -> a; default -> b; }` | `(cond ((eql n 1) a) (t b))`; a statement's `break` is `(return-from %break nil)` |
 | `yield v` | the value in tail position of its arm, else `(return-from %yield v)` |

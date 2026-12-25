@@ -34,9 +34,13 @@ public final class DeclaredIntegerProgram {
 	 * nothing, the last one's (integer 0 1) being false of the 2 it leaves the loop with.
 	 * Beside's are the counters no trip count bounds: one stepped in a loop an outer one
 	 * enters three times, one stepped by a trip that leaves before its counter is, one
-	 * whose limit the body moves -- and a pair counting down that one does. The values
-	 * are the interpreter's, and a JDK's for the hash, the shifts, the masked quotients,
-	 * rho and sched.
+	 * whose limit the body moves -- and a pair counting down that one does. Pick's case
+	 * is over an unboxed local of 32 bits, a Java switch's selector: keys side by side
+	 * its slot indexes, and keys far apart or past a fixnum it is compared with, the
+	 * least and the greatest int and what wraps to a key among its values. Spans' lengths
+	 * are compared, computed with and counted to, of a string, a list and a vector. The
+	 * values are the interpreter's, and a JDK's for the hash, the shifts, the masked
+	 * quotients, rho and sched.
 	 */
 	public static final String PROGRAM = """
 			(deftype int32 () '(signed-byte 32))
@@ -192,6 +196,16 @@ public final class DeclaredIntegerProgram {
 			          (let ((p end))
 			            (while (> p start) (setq s (- s 3)) (setq p (- p 2)))
 			            (list s p)))))
+			(defun pick (x)
+			  (let ((v (%mask-signed-field 32 x)))
+			    (+ v
+			       (case v (0 10) (1 11) (2 12) (3 13) (5 15) (6 16) (t -1))
+			       (case v (-2147483648 1) (-70000 2) (70000 3) (2147483647 4) (t 0)))))
+			(defun spans (s v)
+			  (let ((n 0))
+			    (dotimes (i (length s)) (setq n (+ n i)))
+			    (list (= (length s) 0) (- (length s) 1) (< (length v) (length s)) n
+			          (let ((m 0)) (loop for j from 0 below (length v) do (setq m (+ m (aref v j)))) m))))
 			(print (hash32 "the quick brown fox jumps over the lazy dog"))
 			(print (lanes 9223372036854775807 3))
 			(print (lanes -9223372036854775808 63))
@@ -222,6 +236,8 @@ public final class DeclaredIntegerProgram {
 			(print (words (make-array 2 :element-type '(unsigned-byte 32))
 			              (make-array 9 :element-type '(unsigned-byte 8) :initial-contents '(1 2 3 4 5 6 7 8 9)) 1))
 			(print (beside (vector 1 2 3 4 5 6 7 8 9 10 11 12) 2 9))
+			(print (mapcar #'pick (list 0 1 4 6 7 -1 70000 -70000 2147483647 -2147483648 4294967296 4294967301)))
+			(print (list (spans "" (vector)) (spans "abcd" (vector 1 2 3)) (spans (list 1 2) (vector 5))))
 			""";
 
 	/** Mix's stores as {@link #PROGRAM} writes them: through the struct's accessors. */
@@ -267,6 +283,8 @@ public final class DeclaredIntegerProgram {
 			(0 4 6 5 #(0 0 18 67 255))
 			(11 210 8)
 			(134876174 (33752068 101124103))
-			(112 12 (40 9) 10 (88 1))""";
+			(112 12 (40 9) 10 (88 1))
+			(10 12 3 22 6 -2 70002 -69999 2147483650 -2147483648 10 20)
+			((T -1 NIL 0 0) (NIL 3 T 6 6) (NIL 1 T 1 5))""";
 
 }

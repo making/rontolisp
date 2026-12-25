@@ -227,6 +227,24 @@ guest profiler too; the function's machine code and the CPU time are not.
   contradiction (`emitTrustedUnbox`; [declarations-type-checks.md](declarations-type-checks.md),
   "Declared integer ranges"). A site over such leaves and wrapped or range-proven steps has no
   fallback.
+- **A `length` is a leaf with nothing to bail on** (`answersLength`, `exprLeaf`, the speed levels,
+  2026-12-25): what it answers is an i31 whatever it measures (`_seq_len` and the inline arms
+  box an `array.len` or a count with `ref.i31`; the run time itself unboxes one by the cast), so
+  its unbox is the cast alone (`emitTrustedUnboxOf`: 8 B where a trusted 32-bit read is 19 and
+  an undeclared leaf's guard 33 with the site's fallback behind it), its range `[0, 2^30 - 1]`
+  for the steps over it, and a range trap only where a `the` leaves a length out. Also a
+  store of one into an exact local (`compileRawStore`) and `knownRange`, which a loop's count
+  reads ([wasm-counted-loops.md](wasm-counted-loops.md)). **Not `valueRange`**: a binding of a
+  proven range is exact whether or not it is read raw, and every `(let ((n (length s))) ..)`
+  would be one. Not where the program defines `length` (`Ctx.userDefunNames`). Java's
+  `s.isEmpty()` is `(= (length s) 0)`, compared as references ([eq-numbers.md](eq-numbers.md)):
+  a defun of it 67 -> 29 B. spring-di -26,511 B / -2,722 gzip (some 1,870 two-armed reads the
+  cast).
+  **Not at `--optimize=size`**: a site there is a byte or two either way and the runs' outliner
+  picks other runs over it -- hello-mvcfn +57 B, hello-servlet +12, httpbin +2 with it. Pins:
+  `WasmLispCompilerTest#aLengthSiteDoesNotCarryItsOwnCopyOfTheSharedDispatch` (`=` against a
+  literal the bytes of `eql`, 305 more before; a `dotimes` to a length the bytes of one to a
+  declared count, 738 apart before), `testsupport/DeclaredIntegerProgram`'s `spans`.
 - **A shift by a counted range is one i64 shift** (left within `[0, 62]`, wrapped under a mask
   within `[0, 63]`, right within `[-63, 0]`): Java's `(logand n 31)` counts. The order guards
   treat a count whose range fits an i32 as non-signalling, a divisor whose range excludes 0 as
@@ -390,6 +408,14 @@ scratch locals), and the winner is written for real.
   with the fold's two rules ([wasm-ref-type-fold.md](wasm-ref-type-fold.md)); none of its 4,032
   32-bit and 560 64-bit sites is left. The programs:
   `.todo/artefacts/o03-spring-di-the-wasm-as-small-as-it-goes/`. Pin: `WasmBoxedReadsTest`.
+  **A leaf's guard that bails is the same blocks** (2026-12-25): the boxed arm `ref.test (ref
+  $bignum); i32.eqz; br_if D; ..; ref.cast; struct.get` is `call W; br_if D`, `W` of type
+  `(eqref) -> (i64, i32)` answering the field and 0, or 1 for what is neither kind; the branch
+  takes no operand, so the field's place on the stack goes with it, and `D` counts the one
+  block as it counted the `if`. 22 B behind the first instruction where 31 stood, a dual
+  local's shadow arm included. spring-di's 985 sites: 2,451,708 / 895,027 -> 2,432,987 /
+  893,548 (the locals the arms read twice go with them); its size module holds 25 such reads
+  and is not passed through.
 - Pinned by `WasmLispCompilerTest.theSizeLevelShrinksTheModuleAndTheDefaultLevelIsTheBareFlag`
   (masked 32-bit fields over trusted leaves: no larger at `size` than at `default`; 3,299 against
   1,044 before) and
