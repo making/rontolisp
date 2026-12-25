@@ -876,7 +876,9 @@ smaller than caller plus callee, so the pass cannot grow the code or function se
    win grows with the cap, but past 64 bytes the compressed total turns into a LOSS on the GC-heavy
    artifacts, and a Worker's platform limit counts COMPRESSED bytes
    (`size-report/notes/cloudflare-workers.md`). 64 is the smallest budget at which the host-facing
-   `--no-gc` modules reach their FULL win.
+   `--no-gc` modules reach their FULL win. A body the compiler shares between sites that would each
+   hold it (`shared`: `%class-designator-runtime`, `.kb/clos.md`, "MOP boundary") is exempt, here
+   and from the last move's bound: with one site left it is that site's own code.
 
 **A caller a move rewrote is read off its instruction boundaries**
 (`WasmInliner.Caller.scanned`, `WasmSections.instructionStarts`), not decoded again for each callee
