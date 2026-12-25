@@ -474,6 +474,8 @@ cases:
   # A static final field of a primitive type or String with a constant initializer is
   # inlined, so the order of the classes does not matter; any other static field is set
   # before main, in order.
+  # An instance's constant variable is its value before its initializer ran; a static
+  # member named through an expression evaluates it first.
   - name: a-constant-variable-is-its-value-and-static-fields-are-set-in-order
     main: Statics
     source: |
@@ -490,8 +492,33 @@ cases:
           static final double HALF = BASE / 2.0;
       }
 
+      abstract class StaticsAbove {
+          final String seen;
+
+          StaticsAbove() { seen = look(); }
+
+          abstract String look();
+      }
+
+      class StaticsBelow extends StaticsAbove {
+          final int c = 54;
+          final long wide = 7L * c;
+          final String text = "te" + "xt";
+          final boolean on = true;
+          final Integer box = 9;
+          final int computed = Statics.told("computed", 3);
+          int plain = 8;
+
+          String look() {
+              StaticsBelow that = this;
+              byte small = c;
+              return c + " " + this.c + " " + that.c + " " + wide + " " + text + that.text + " " + on + " " + box + " " + computed + " " + plain + " " + small;
+          }
+      }
+
       class Statics {
           static final int LIMIT = 10;
+          static StringBuilder log = new StringBuilder();
           static int counter = LIMIT * 2;
           static int next = counter + 1;
           static int[] table = {1, 2, 3};
@@ -503,6 +530,16 @@ cases:
               return ++counter;
           }
 
+          static int told(String s, int v) {
+              log.append(s).append(' ');
+              return v;
+          }
+
+          static Statics named(String s) {
+              log.append(s).append(' ');
+              return null;
+          }
+
           public static void main(String[] args) {
               System.out.println(StaticsEarly.DOUBLE + " " + StaticsEarly.LABEL + " " + StaticsLate.BIG + " " + StaticsLate.ON + " " + StaticsLate.HALF);
               System.out.println(counter + " " + next + " " + bump() + " " + Statics.counter + " " + table.length + " " + unset + " " + flag + " " + ratio);
@@ -510,12 +547,29 @@ cases:
               table[0] = counter;
               unset = "set";
               System.out.println(counter + " " + table[0] + " " + unset);
+              System.out.println(new StaticsBelow().seen + " | " + new StaticsBelow().look());
+              StaticsBelow none = null;
+              try {
+                  System.out.println(none.c + none.text);
+              } catch (NullPointerException e) {
+                  System.out.println("a constant of no object");
+              }
+              log.setLength(0);
+              int read = named("read").counter + named("constant").LIMIT;
+              named("write").counter = told("value", 7);
+              named("step").counter += told("by", 2);
+              read += named("call").bump() + named("take").told("argument", 1);
+              named("element").table[told("index", 1)] = told("stored", 5);
+              System.out.println(read + " " + counter + " " + table[1] + ": " + log);
           }
       }
     expected: |
       42 n=21! 1099511627776 true 10.5
       20 21 21 21 3 null false 0.0
       26 26 set
+      54 54 54 378 texttext true null 0 0 54 | 54 54 54 378 texttext true 9 3 8 54
+      a constant of no object
+      47 10 5: read constant write value step by call take argument element index stored 
   # new T[n] is filled with the default of T; an initializer lists the elements, nested
   # for an array of arrays. An assignment to an element is worth what the element then is.
   - name: an-array-is-a-vector-with-the-default-of-its-element-type
@@ -3318,6 +3372,7 @@ cases:
   # runs it; any other is initialized before main, where nothing tells the difference.
   # A field read ahead of its initializer holds its type's default. An interface is
   # initialized at the first read of its field, a class implementing it reading it too.
+  # Making an instance initializes its class ahead of what the constructor takes.
   - name: static-initialization-runs-at-first-use-where-it-shows
     main: StaticInit
     source: |
@@ -3504,6 +3559,26 @@ cases:
 
       class InitHeld extends InitHeldAbove implements InitFielded { static int count; }
 
+      class InitTold {
+          static { System.out.println("init Told"); }
+
+          InitTold(Object... told) { System.out.println("made of " + told.length); }
+
+          static InitTold of() { return new InitTold(StaticInit.shown("in its own method")); }
+
+          class Inner {
+              static { System.out.println("init Inner"); }
+
+              Inner(Object told) { }
+          }
+      }
+
+      class InitExtended {
+          static { System.out.println("init Extended"); }
+
+          InitExtended(Object told) { }
+      }
+
       class StaticInit {
           static int counter = 1;
           static { System.out.println("the class of main first"); }
@@ -3540,6 +3615,9 @@ cases:
               System.out.println("a static method " + next);
               InitHeld.count = 4;
               System.out.println("a static field " + InitHeld.count);
+              new InitTold(StaticInit.shown("first"), StaticInit.shown("second"));
+              InitTold.of().new Inner(StaticInit.shown("argument"));
+              new InitExtended(StaticInit.shown("handed on")) { static { System.out.println("init Anonymous"); } };
           }
       }
     expected: |
@@ -3586,6 +3664,17 @@ cases:
       init HeldAbove
       init Fielded
       a static field 4
+      init Told
+      init first
+      init second
+      made of 2
+      init Inner
+      init in its own method
+      made of 1
+      init argument
+      init Extended
+      init Anonymous
+      init handed on
   # A static initialization that throws ends as the language ends it: an exception that
   # is no Error is the cause of an ExceptionInInitializerError, an Error passes as it
   # is, and every later use of the class -- and of a class whose own initialization

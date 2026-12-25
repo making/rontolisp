@@ -21,6 +21,7 @@ import am.ik.rontolisp.compiler.JavaClassLookup;
 import am.ik.rontolisp.compiler.TerminalDesignators;
 import am.ik.rontolisp.compiler.WitExportDirective;
 import am.ik.rontolisp.eval.AppKitLibrary;
+import am.ik.rontolisp.eval.AsdfRuntimeLibrary;
 import am.ik.rontolisp.eval.DistClient;
 import am.ik.rontolisp.eval.EnvironmentLibrary;
 import am.ik.rontolisp.eval.ExitLibrary;
@@ -937,9 +938,10 @@ final class CompileFrontend {
 		// definitions: HttpLibrary's handler reachability, WitExportInliner's defun
 		// checks and the library pruner all recognize async-defun, never the sugar.
 		loaded = LispMacroExpander.rewriteAsyncSugar(loaded);
-		// The program's own first form: every library spliced below goes in front of it,
-		// and UserMacroExpander reads that prefix as implementation source.
-		LispVal programHead = loaded.isEmpty() ? null : loaded.get(0);
+		// The program's own first form, behind the ASDF runtime the inliner put in front:
+		// every library spliced below goes in front of it too, and UserMacroExpander
+		// reads that prefix as implementation source.
+		LispVal programHead = AsdfRuntimeLibrary.programHead(loaded);
 		// "Serve on this target's native transport" (http-serve.lisp), read with the
 		// target's features: the clack-handler-rontolisp shim's run and the Clojure
 		// ring.adapter.rontolisp/run-server both call it. FIRST, because each leg is

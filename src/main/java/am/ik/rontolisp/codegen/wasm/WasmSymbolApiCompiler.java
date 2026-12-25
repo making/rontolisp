@@ -169,6 +169,13 @@ final class WasmSymbolApiCompiler {
 					ctx.usesRuntimePackages, ctx.functions::containsKey, ctx.bakedSymbolAccess), ctx);
 			return;
 		}
+		// A computed name in a program whose cl-user is known whole joins its row.
+		LispVal noted = full.size() == 2
+				? LispMacroExpander.clUserIntern(full.get(1), ctx.functions::containsKey, ctx.bakedSymbolAccess) : null;
+		if (noted != null) {
+			WasmExprCompiler.compileExpr(noted, ctx);
+			return;
+		}
 		compileUnaryCall(cons, LispNames.INTERN, WasmLispCompiler.FUNC_INTERN_SYM, ctx, true);
 	}
 
@@ -265,7 +272,7 @@ final class WasmSymbolApiCompiler {
 	static void compileFindSymbol(LispCons cons, WasmLispCompiler.Ctx ctx) {
 		if (cons.toList().size() == 3) {
 			LispVal inPackage = LispMacroExpander.expandFindSymbolInPackage(cons, ctx.packageTable,
-					ctx.usesRuntimePackages, ctx.functions::containsKey, ctx.bakedSymbolAccess);
+					ctx.usesRuntimePackages, ctx.functions::containsKey, ctx.bakedSymbolAccess, ctx.userDefunNames);
 			if (inPackage == null) {
 				throw new UnsupportedOperationException(LispNames.FIND_SYMBOL
 						+ " needs a literal package designator in compiled mode: " + cons.print());
@@ -275,10 +282,18 @@ final class WasmSymbolApiCompiler {
 		}
 		List<LispVal> parts = requireArgs(cons, LispNames.FIND_SYMBOL);
 		if (!(parts.get(1) instanceof LispString str)) {
-			WasmExprCompiler.compileExpr(LispMacroExpander.computedFindSymbol(parts.get(1)), ctx);
+			WasmExprCompiler.compileExpr(LispMacroExpander.computedFindSymbol(parts.get(1), ctx.functions::containsKey,
+					ctx.bakedSymbolAccess), ctx);
 			return;
 		}
 		LispVal found = LispMacroExpander.foldLiteralFindSymbol(str.value(), ctx.userDefunNames, ctx.bakedSymbolAccess);
+		// A name the image does not answer may be one an intern added to cl-user's row.
+		LispVal row = found instanceof LispNil ? LispMacroExpander.unansweredInClUser(str, LispNames.CAR,
+				ctx.functions::containsKey, ctx.bakedSymbolAccess) : null;
+		if (row != null) {
+			WasmExprCompiler.compileExpr(row, ctx);
+			return;
+		}
 		if (found instanceof LispSymbol sym) {
 			WasmEmitHelper.compileStringLiteral(sym.name(), ctx);
 		}
