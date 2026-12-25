@@ -21036,6 +21036,11 @@ cases:
       ;; A global function's object read in code is that function.
       (defun rte-twice (x) (* 2 x))
       (print (funcall #.(symbol-function 'rte-twice) 21))
+      ;; A symbol is the source that stands there: a variable where it is evaluated
+      ;; (local-time's look for its own directory), itself behind a quote.
+      (defvar *rte-v* :rte-value)
+      (print (list #.'*rte-v* '#.'*rte-v*
+                   (symbolp (let ((path #.(or *compile-file-truename* '*load-truename*))) path))))
     expected: |
       6
       42
@@ -21050,6 +21055,7 @@ cases:
       :RTE-M2
       :RTE-M3
       42
+      (:RTE-VALUE *RTE-V* NIL)
   - name: clos-multi-dispatch-and-defstruct-options
     source: |
       (defclass cmd-animal () ())
@@ -25320,8 +25326,8 @@ cases:
       ;; the UNsplit head (upstream scans right to left)
       (print (uiop:split-string "a.b.c" :separator "."))
       (print (uiop:split-string "a.b.c.d.e" :max 3 :separator "."))
-      ;; a #. whose value is a SYMBOL splices as the object in code position
-      ;; (sxql's (intern name #.*package*) idiom). The probe name is EXPORTED so
+      ;; a package value read by #. evaluates to itself (sxql's
+      ;; (intern name #.*package*) idiom). The probe name is EXPORTED so
       ;; both paths agree on the single-colon spelling: the compile paths'
       ;; computed-designator intern builds the external spelling by design.
       (defpackage :ci-sxq-rte (:use :cl) (:export #:zzz))

@@ -7079,15 +7079,11 @@ public final class LispEvaluator {
 
 	/**
 	 * Like {@link #resolveReadTimeEval(LispVal)} but for a form about to be EVALUATED
-	 * (the load/compile pipelines): a marker in an evaluated position splices a SYMBOL
-	 * value QUOTED, so the value stands for the object it renders -- sxql's
-	 * {@code (intern name #.*package*)} splices the package value, which rontolisp
-	 * renders as a plain symbol where CL's package object would self-evaluate. Every
-	 * other value splices raw like CL's object splice: notably a CONS value in code
-	 * position IS code (fast-http's {@code #.`(eval-when ...)} defconstant generator). A
-	 * marker inside a {@code (quote ...)} datum or a {@code defpackage} form splices raw
-	 * (data), and a marker inside backquote construction code arrives as the reader's
-	 * renamed TEMPLATE variant, which always splices quoted.
+	 * (the load/compile pipelines). A value splices raw here too, being the source that
+	 * stands there: a cons is a form, a symbol a variable reference. Only a global
+	 * function's object in an evaluated position is spelled as {@code #'name}, and a
+	 * marker inside backquote construction code, which arrives as the reader's renamed
+	 * TEMPLATE variant, splices quoted.
 	 * @param form the form as read
 	 * @return the form with every read-time-eval marker resolved
 	 */
@@ -7163,16 +7159,12 @@ public final class LispEvaluator {
 		if (cons.car() instanceof LispSymbol head && LispNames.READ_EVAL.equals(head.name())
 				&& cons.cdr() instanceof LispCons datumCons && datumCons.cdr() instanceof LispNil) {
 			requireReadEvalEnabled();
+			// The value is the source that stands there, as in CL: a list is a form
+			// (fast-http's #.`(eval-when ... (defconstant ...)) generator), a symbol a
+			// variable's name (local-time's #.(or *compile-file-truename*
+			// '*load-truename*)), and a caller wanting either as DATA spells '#. A
+			// package value is a keyword, which evaluates to itself.
 			LispVal value = readTimeValue(cons, datumCons.car(), values);
-			// ONLY a symbol value quotes: rontolisp renders a package object as a
-			// symbol, and quoting keeps it the OBJECT it is in CL (where a package
-			// self-evaluates). A cons value stays raw exactly like CL -- the spliced
-			// list IS code (fast-http's #.`(eval-when ... (defconstant ...))
-			// generator relies on it), and a caller wanting list DATA spells '#.
-			// there as it must in CL.
-			if (inCode && value instanceof LispSymbol sym && !sym.name().startsWith(":")) {
-				return new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(value, LispNil.INSTANCE));
-			}
 			// A global function's object (#.(symbol-function 'name)) is #'name: the
 			// same object here, and the one a compiled program can name.
 			String functionName = value instanceof LispLambda lambda ? lambda.name()
@@ -17249,8 +17241,7 @@ public final class LispEvaluator {
 			case LispString str -> str.value();
 			// A symbol designates a package by its symbol-name -- the MEMBER part of a
 			// qualified spelling (CL: the qualifier says where the symbol lives, not
-			// what it names). A #.*package* splice re-resolved as quoted data arrives
-			// qualified (rte-pkg::rte-pkg) and still designates RTE-PKG.
+			// what it names).
 			case LispSymbol sym -> sym.memberName();
 			// nil is the symbol named "NIL", so it designates a package by that name --
 			// which no image has, so (find-package nil) is nil rather than a type error.
