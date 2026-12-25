@@ -183,12 +183,24 @@ final class JvmCharCompiler {
 	/**
 	 * Compiles {@code (%check-character x 'op)}: {@code x}, left on the stack when it is
 	 * a character ({@code int[]}) and otherwise {@code op}'s {@code CHARACTER} type-error
-	 * ({@link #emitSiteTypeError}).
+	 * ({@link #emitSiteTypeError}). A store into an array
+	 * ({@code (%check-character x 'op array)}) refuses it only where that is a string.
 	 */
 	static void compileCheckCharacter(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
 		LispVal opForm = LispMacroExpander.checkOperatorForm(cons);
-		JvmExprCompiler.compileExpr(cons.toList().get(1), ctx, className);
+		List<LispVal> parts = cons.toList();
+		JvmExprCompiler.compileExpr(parts.get(1), ctx, className);
 		ctx.body.dup().instanceOf(JvmEmitHelper.charArrayClass(ctx));
+		if (parts.size() > 3) {
+			MethodCode.Label stored = ctx.body.newLabel();
+			ctx.body.ifne(stored);
+			JvmExprCompiler.compileExpr(
+					new LispCons(new LispSymbol(LispNames.STRINGP), new LispCons(parts.get(3), LispNil.INSTANCE)), ctx,
+					className);
+			emitSiteTypeError(cons, ctx, className, Opcode.IFNULL, OperandTypes.Kind.CHARACTER);
+			ctx.body.labelBinding(stored);
+			return;
+		}
 		if (opForm != null) {
 			emitSiteTypeErrorRuntime(opForm, ctx, className, Opcode.IFNE, OperandTypes.Kind.CHARACTER);
 		}

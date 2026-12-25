@@ -27,9 +27,32 @@ costs a Long->BigInteger->Long round trip per op (5x on SHA-256).
 - `integer-length` = `BigInteger.bitLength`; negatives `64 - numberOfLeadingZeros(~x)`.
 - `logbitp` at/past the sign bit reads the SIGN, an index past the int range or a bignum too (compared
   WIDE before it is narrowed: `(logbitp 4294967296 1)` was `T` on the interpreter and the JVM, and a
-  bignum index a `type-error` there and an `unreachable` on wasm). A negative index is an
-  `arithmetic-error` on the interpreter and the JVM and reads some bit on wasm; CLHS asks for a
-  `type-error`, which SBCL signals for a literal index alone.
+  bignum index a `type-error` there and an `unreachable` on wasm). A negative index is its `type-error`,
+  the index and `UNSIGNED-BYTE` (CLHS; SBCL signals it for a literal index alone): the funnel's own type
+  (`OperandTypes.FUNNEL_TYPE`), the integer's being `INTEGER`. wasm interns that name behind every
+  body's strings, where the operator table holds `logbitp`: in front of them every later address moved
+  (hello-ningle's packed data +87 B, +38 behind them).
+- wasm-GC's `_big_ash` and `_big_logbitp` read the count / index as an i32 (`emitCount`): an i31 as it is, any
+  other integer as its sign times 2^30, past the width of every integer. A count about an i64's edge
+  (`(- (expt 2 63))`) is one of those; negated as an i64 it shifted the wrong way. `_limb_get` compares its
+  index unsigned, so -1 reads the sign word.
+
+## Byte specifiers
 - `LispMacroExpander.expandLdb`/`expandDpb`/`expandMaskField` fold a literal byte spec,
   `(ldb (byte 32 0) n)` -> `(logand n 4294967295)`, bounded by `LITERAL_BYTESPEC_LIMIT`
   (1024). Preserve: integer form evaluated once, `dpb` emitting new-bits FIRST in the `logior`.
+- **A computed one builds nothing wider than the answer** (`computedField`, `depositedAt`, `lowBits`): the low S
+  bits of x are `(- x (ash (ash x (- S)) S))`, a deposit is `(logxor n (ash <the low S bits of the
+  difference> P))`. A mask `(ash (- (ash 1 S) 1) P)` cannot be built for `(byte 8 (expt 2 32))`, whose field is
+  sign bits (SBCL answers); a result that cannot be built still signals `ash`'s report. `(byte S P)` written
+  out is evaluated in place and makes no list. `lowBits` gives its binding to the caller: bound inside
+  the arithmetic, it split the fused tree.
+- The operators these expansions add to a program's operator table (`computedByteOperators`) are asked of
+  the program alone: asked of the injected `#'ldb` wrappers too, hello-clack grew 65 B.
+- A byte of a byte place and a `getf` of a `getf` place nest: the inner setf's value reads the outer's
+  temporaries, so theirs step past the names the form holds (`freshObjVar`).
+- Measured 2026-12-25 (wasmtime 51, 10 M operations, ms): `ldb` computed 84 -> 29, `dpb` 134 -> 52, `mask-field`
+  73 -> 39, `(setf (ldb (byte 8 p) x) v)` 177 -> 46, `logbitp` of a variable index 194 -> 112; a computed SIZE
+  over 2048 bits 606 -> 1020, two shifts and a subtraction for a mask. `_big_ash` 254 -> 180 B.
+- Pins: ci-spec `byte-field-ops`, `integer-length-and-logbitp`,
+  `a-runaway-ash-count-signals-a-simple-error`, `quri-enablement-language-group` (the nested `getf`).
