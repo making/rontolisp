@@ -163,7 +163,8 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
     `#+rontolisp-interpreter` as it stands. That is a library function of another name and
     the pass's `cl-user` arm. The pass makes a call so spelled the bare call again where the
     name is a literal: a lowering folds a literal `find-symbol`, and over a computed name the
-    two compile alike.
+    two compile alike -- but for an `intern` where `cl-user` is known whole, which the compile
+    makes the bare call again (`tellingInternsApart`, `.kb/packages.md`, "A package known whole").
   - **Why two lines**: the interpreter's `%home-spelling` qualifies a bare name with
     `cl-user`, and there its one-argument `find-symbol` finds nothing and `intern`'s second
     value is nil (probe 2026-12-25: `(find-symbol (%home-spelling ""))` answers `(NIL NIL)`

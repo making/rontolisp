@@ -1170,14 +1170,17 @@ every body, the namespace's own 19 while `clojure.core.async` loads.
      comes back: an `ex-info` came back a plain host exception (no `ex-data`, no
      `ExceptionInfo` class), and a runtime error did not cross.
 - **Cost** (a shared machine under load 60-90, 2026-12-25; the oracle: 11.5 s wall, 48 s
-  CPU): the one-line probe 37 s wall and 103 s CPU on the interpreter -- a closed pass
-  stopped after 5 s of the lowering thread's CPU, 43 of its 62 namespaces loaded, and one
-  open pass of 24.5 s; the 12-line probe 35 s wall and 99 s CPU; requiring `impl.ioc-macros`
-  alone (the analyzer and the go macros, no go block) 12.6 s wall and 51 s CPU. The same
-  day before the two rules below: 1 min 25 s to 1 min 43 s wall, 155-179 s CPU, an open
-  pass of 72-84 s (the 12-line probe 1 min 42 s and 177 s). `-o P.class` was not measured
-  again (2026-12-25 before them: 2 min 36 s wall and 5 min 21 s CPU for the one-line
-  probe, 42 class files of 15.6 MB, 2.6 s to run).
+  CPU): the one-line probe 26-32 s wall and 88-101 s CPU on the interpreter, 25-29 s of it
+  the main thread's -- a closed pass stopped after 5 s, 43 of its 62 namespaces loaded, one
+  open pass, then the 2,976 forms loaded and run; requiring `impl.ioc-macros` alone (the
+  analyzer and the go macros, no go block) 12.6 s wall and 51 s CPU. The same day before
+  the two rules below: 1 min 25 s to 1 min 43 s wall, 155-179 s CPU, an open pass of 72-84 s
+  (24.5 s with them). `-o P.class` of the one-line probe: 1 min 36 s wall and 4 min 29 s
+  CPU, 43 class files of 15.2 MB (2 min 36 s and 5 min 21 s before them).
+- **The native binary refuses it** (2026-12-25): `error reading field TYPE:
+  java.lang.NoSuchFieldException: TYPE` (`Void/TYPE`) at the namespace's first go block, 7 s
+  in. Registering reflection does not suffice: the analyzer proxies `ThreadLocal`, a class
+  made at run time, and calls `org.objectweb.asm.Type` of a dependency's jar.
 - **Where the open pass went** (sampled 2026-12-25 by the name of the function the image
   runs and by `expandMacro`'s CPU): 80.5 of 83.7 s were macro bodies, 78.7 s of it the 20
   go blocks of `clojure.core.async` (0.46 s for the probe's own, 1.0-12.9 s for one of the
@@ -1186,8 +1189,8 @@ every body, the namespace's own 19 while `clojure.core.async` loads.
   past an exact miss, 53.6% ("Dispatch"), and the namespace mappings `build-ns-map` asks
   for at each `analyze`, 14% ("Macros"). What is left of the 24.5 s is the analyzer itself
   (`validate` 8%, `uniquify-locals` 6%, the scheduling of its passes when the namespace
-  loads 6%, `members` 5%), the searches that still run (8%, 6% of it the row scan) and
-  the mapping rebuilds (10%). The instrument is `.todo/artefacts/g87-clojure-core-async-loads/`.
+  loads 6%, `members` 5%), the searches that still run (8%) and the mapping rebuilds
+  (10%). The instrument is `.todo/artefacts/g87-clojure-core-async-loads/`.
 - **One go block is the image's speed, no pass is an outlier** (2026-12-25, thread CPU of
   `ioc/state-machine` called in a macro body, the oracle's in parentheses): a `(>! c 1)` body
   84 ms (4.4), a `try` around a `timeout` 220 ms (14), `mult`'s loop -- about 500 AST nodes,
@@ -1199,7 +1202,11 @@ every body, the namespace's own 19 while `clojure.core.async` loads.
   under 5%. By function it is as flat: 1.4 M calls a block, the most called
   (`%clojure-interface-entry`) 8% of the calls and 3% of the time. So a pass has nothing to
   fix; the two ways left are a faster image and running less of it: the namespace's own 20 go
-  blocks expand for every program that requires it, 57% of the lowering thread.
+  blocks expand for every program that requires it, 57% of the lowering thread. With the 49
+  definitions below `go-loop` cut from a copy of the namespace the probe starts in 16-19 s
+  (68-73 s of CPU) where the whole one takes 32 (98-100 s); a prototype lowering a required
+  file's functions when they are first looked up took the lowering thread from 31-37 s of CPU
+  to 13-15 s and its allocation from 7.5 to 2.4 GB, 135 of 735 functions lowered.
 - **The rest of the lowering thread** (JFR, the one-line probe, the same day): the image runs
   for 67% of it, the lowering proper is 13%, package resolution 6%, the `java:` declarations
   3-4%, the mappings 3%. Of the process's 88-101 s of CPU, 63-71 s are the JIT's and the

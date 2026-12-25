@@ -31693,6 +31693,42 @@ cases:
       (print (eq (symbol-package 'ci-stn-sh:list) (find-package :ci-stn-sh)))
       (print (eq (symbol-package :car) (find-package :keyword)))
       (print (let ((f #'find-symbol)) (multiple-value-list (funcall f (string-upcase "cons") :ci-stn-a))))
+      (defun ci-stn-name (a b) (concatenate 'string a b))
+      (defun ci-stn-find (n p) (multiple-value-list (find-symbol n p)))
+      (defstruct ci-stn-pt x)
+      ;; A name cl-user or cl does not have is nil, whatever spells the name and the package.
+      (print (list (multiple-value-list (find-symbol "aBmAchb1c" "COMMON-LISP-USER"))
+                   (multiple-value-list (find-symbol (ci-stn-name "CI-STN-NO" "-SUCH")))
+                   (multiple-value-list (find-symbol (ci-stn-name "CI-STN-NO" "-SUCH") :cl-user))
+                   (ci-stn-find (ci-stn-name "CI-STN-NO" "-SUCH") :cl-user)
+                   (ci-stn-find "CI-STN-NO-SUCH" (find-package "COMMON-LISP-USER"))
+                   (multiple-value-list (find-symbol (ci-stn-name "CI-STN-NO" "-SUCH") "CL"))
+                   (ci-stn-find (ci-stn-name "CI-STN-NO" "-SUCH") :cl)
+                   (ci-stn-find (ci-stn-name "CI-STN-NO" "-SUCH") 'common-lisp)
+                   (multiple-value-list (funcall #'find-symbol (ci-stn-name "CI-STN-NO" "-SUCH")))))
+      ;; cl-user has what the source read, what a definition derived and what cl exports.
+      (print (list (multiple-value-list (find-symbol (ci-stn-name "CI-STN-" "NAME")))
+                   (multiple-value-list (find-symbol (ci-stn-name "MAKE-CI-STN" "-PT")))
+                   (ci-stn-find (ci-stn-name "CI-STN-" "OWN") :cl-user)
+                   (ci-stn-find (ci-stn-name "CA" "R") "CL-USER")
+                   (ci-stn-find (ci-stn-name "CA" "R") "COMMON-LISP")))
+      ;; ... and what the program interned as it ran: nil before, with a nil status where the
+      ;; intern made the symbol, internal after, under a literal name too.
+      (print (list (multiple-value-list (find-symbol "CI-STN-FRESH"))
+                   (multiple-value-list (intern (ci-stn-name "CI-STN-" "FRESH")))
+                   (multiple-value-list (find-symbol (ci-stn-name "CI-STN-" "FRESH")))
+                   (multiple-value-list (find-symbol "CI-STN-FRESH"))
+                   (multiple-value-list (intern (ci-stn-name "CI-STN-" "FRESH")))))
+      (print (list (eq (intern (ci-stn-name "CI-STN-" "FRESH2") :cl-user) (find-symbol "CI-STN-FRESH2"))
+                   (consp (read-from-string "(ci-stn-fresh3)"))
+                   (multiple-value-list (find-symbol "CI-STN-FRESH3" :cl-user))
+                   (let ((g (gentemp "CI-STN-G"))) (eq g (find-symbol (symbol-name g))))))
+      ;; The name is evaluated before the package, and cl answers under each of its names.
+      (print (multiple-value-list
+              (let ((i 0) x y)
+                (values (find-symbol (progn (setf x (incf i)) (string '#:car))
+                                     (progn (setf y (incf i)) "COMMON-LISP"))
+                        i x y))))
     expected: |
       (CAR :INHERITED)
       (CAR :INHERITED)
@@ -31725,6 +31761,11 @@ cases:
       T
       T
       (CONS :INHERITED)
+      ((NIL NIL) (NIL NIL) (NIL NIL) (NIL NIL) (NIL NIL) (NIL NIL) (NIL NIL) (NIL NIL) (NIL NIL))
+      ((CI-STN-NAME :INTERNAL) (MAKE-CI-STN-PT :INTERNAL) (CI-STN-OWN :INTERNAL) (CAR :INHERITED) (CAR :EXTERNAL))
+      ((NIL NIL) (CI-STN-FRESH NIL) (CI-STN-FRESH :INTERNAL) (CI-STN-FRESH :INTERNAL) (CI-STN-FRESH :INTERNAL))
+      (T T (CI-STN-FRESH3 :INTERNAL) T)
+      (CAR 2 1 2)
   - name: package-walks-list-the-car-cdr-compositions
     source: |
       (defpackage :ci-ccu-a (:use :cl))
@@ -45877,9 +45918,14 @@ standalone:
       (print (list (shadow 'ci-lone-foo) (shadow 'ci-lone-foo :keyword)))
       (print (handler-case (shadow 'ci-lone-foo "CI-LONE-NOPE")
                (package-error (c) (list (package-error-package c) (princ-to-string c)))))
+      (dolist (names '(42 ("A" 42) ("A" . "B")))
+        (print (handler-case (shadow names) (type-error (c) (type-error-datum c)))))
     stdout: |
       (T T)
       ("CI-LONE-NOPE" "SHADOW: no such package: CI-LONE-NOPE")
+      42
+      42
+      "B"
   - name: a-comma-in-a-backquoted-vector
     source: |
       ;; CLHS 2.4.6.1: `#(a ,b) is (apply #'vector `(a ,b)), at any depth, splicing too. A
@@ -45921,17 +45967,26 @@ standalone:
       (print (list (shadowing-import 'ci-lone-foo) (shadowing-import 'ci-lone-foo :keyword)))
       (print (handler-case (shadowing-import 'ci-lone-foo "CI-LONE-NOPE")
                (package-error (c) (list (package-error-package c) (princ-to-string c)))))
+      (dolist (symbols '(42 (ci-lone-foo . "B")))
+        (print (handler-case (shadowing-import symbols) (type-error (c) (type-error-datum c)))))
     stdout: |
       (T T)
       ("CI-LONE-NOPE" "SHADOWING-IMPORT: no such package: CI-LONE-NOPE")
+      42
+      "B"
   - name: lone-unintern
     source: |
       (print (list (unintern 'car) (unintern :ci-lone-foo :keyword) (unintern 'car :keyword)))
       (print (handler-case (unintern 'car "CI-LONE-NOPE")
                (package-error (c) (list (package-error-package c) (princ-to-string c)))))
+      (dolist (symbol '(42 "CAR" (car)))
+        (print (handler-case (unintern symbol "CI-LONE-NOPE") (type-error (c) (type-error-datum c)))))
     stdout: |
       (NIL T NIL)
       ("CI-LONE-NOPE" "UNINTERN: no such package: CI-LONE-NOPE")
+      42
+      "CAR"
+      (CAR)
   - name: runtime-package-export-unexport-unintern-checks
     source: |
       (defun perr (thunk) (handler-case (funcall thunk) (package-error () :perr)))
