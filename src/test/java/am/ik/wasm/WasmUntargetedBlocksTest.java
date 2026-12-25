@@ -161,6 +161,7 @@ class WasmUntargetedBlocksTest {
 			case "i32.const" -> Instruction.I32_CONST;
 			case "i32.add" -> Instruction.I32_ADD;
 			case "i32.eqz" -> Instruction.I32_EQZ;
+			case "i32.lt_s" -> Instruction.I32_LT_S;
 			case "i32.and" -> Instruction.I32_AND;
 			case "drop" -> Instruction.DROP;
 			case "ref.null" -> Instruction.REF_NULL;
@@ -272,6 +273,8 @@ class WasmUntargetedBlocksTest {
 			case Instruction.I32_CONST -> "i32.const " + in.a;
 			case Instruction.I32_ADD -> "i32.add";
 			case Instruction.I32_EQZ -> "i32.eqz";
+			case Instruction.I32_LT_S -> "i32.lt_s";
+			case Instruction.I32_GE_S -> "i32.ge_s";
 			case Instruction.I32_AND -> "i32.and";
 			case Instruction.DROP -> "drop";
 			case Instruction.REF_NULL -> in.a < 0 ? "ref.null" : "ref.null " + in.a;

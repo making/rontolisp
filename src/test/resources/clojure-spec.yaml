@@ -2682,7 +2682,8 @@ cases:
     # A class no kind keyword stands for (clojure.lang.ISeq) keys its row by its
     # class value, which a list's and a lazy seq's class reaches through the class
     # rows -- in a macro body too, whose isa? walks classes like the program's
-    # (tools.analyzer's -analyze-form keys every seq form by ISeq).
+    # (tools.analyzer's -analyze-form keys every seq form by ISeq). The namespace's
+    # class, a kind keyed by the class's own name, walks its supers and ends.
     # Oracle-identical (clj 1.12.6, 2026-10-29; the ISeq rows 2026-12-24).
     source: |
       (defmulti print-mm class)
@@ -2732,6 +2733,7 @@ cases:
                (= clojure.lang.Ratio (class 1/2)) (= clojure.lang.BigInt (class 99999999999999999999)))
       (println (isa? Long Number) (isa? (class 1/2) Number) (isa? (class 1.5) Long)
                (instance? Long 99999999999999999999) (instance? clojure.lang.BigInt 99999999999999999999))
+      (println (isa? (class *ns*) clojure.lang.IReference) (isa? (class *ns*) Number))
       (defprotocol ByNum (by-num-p [x]))
       (extend-protocol ByNum Long (by-num-p [_] :pl) Double (by-num-p [_] :pd) Number (by-num-p [_] :pn))
       (println (by-num-p 1) (by-num-p 1.5) (by-num-p 1/2) (satisfies? ByNum 1/2))
@@ -2764,6 +2766,7 @@ cases:
       :l :d :other :other
       true true false true true
       true true false false true
+      true false
       :pl :pd :pn true
       1 :cce
       :seq :seq :vector :const [:seq true true] [:vector false true]

@@ -29,8 +29,9 @@ runtime text templates) they may stay.
 - Sizes against the nil block (2026-12-25, raw): at `--optimize=size` hello-clack -62,
   hello-ningle -152, spring-di -14, and of 128 ci-spec programs 27 smaller and none larger;
   at the default level +4 B where a dispatch on the sequence's kind stands around the scan
-  (hello-clack +92 of 1,128,230): its cursor takes the list's own local then, which leaves
-  `WasmFrameParams` no store to hand the arms.
+  (hello-clack +92 of 1,128,230): its cursor takes the list's own local then, which left
+  `WasmFrameParams` no store to hand the arms; it hands them what each loads first now
+  ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "A value a frame takes").
 - Pinned by ci-spec `named-block-return-from`: `nbrf-leaves` puts a `(return)` for each
   argument of 29 calls in turn. An operator whose expansion loops is one call more there.
 

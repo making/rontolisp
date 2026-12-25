@@ -173,6 +173,11 @@ other side of that line: they DO map as `String` does, in a library helper of th
   `inputBytes * (1 + WasmCaseFoldRuntimeBuilder.maxUtf8Growth()) + 2`, computed from the baked
   tables at compile time (1 today).
 - `--no-gc` rejects the three at `collectCalls`, so it is not a fifth opinion.
+- **33 characters do not come back** from `char-upcase` then `char-downcase` (181 304 305 383 453 456 459 498 837 962 976
+  977 981 982 1008 1009 1012 1013 7296-7304 7835 7838 8126 8486 8490 8491), four in SBCL 2.2.9 (453 456 459 498), which
+  takes the others for characters without case: `(char-upcase (code-char 181))` is 924 here, itself there, and ANSI
+  `char-lessp.3`, `char-greaterp.3`, `char-not-lessp.3`, `char-not-greaterp.3` compare through it. Kept: the fold is
+  `Character.toUpperCase(int)`, whose table the Java front end reads too, so a Lisp-only exception is a second one.
 - **`alpha-char-p` / `digit-char-p` / `string-equal` are full Unicode on WASM too
   (2026-12-22, .todo/269).** `alpha-char-p` calls `_char_alpha_p`; `digit-char-p` calls
   `_char_digit` and keeps its weight when `0 <= w < radix`; `alphanumericp` (prelude `or` of the

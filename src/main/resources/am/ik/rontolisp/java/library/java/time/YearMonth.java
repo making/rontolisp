@@ -34,7 +34,7 @@ public final class YearMonth implements Temporal, TemporalAdjuster, Comparable<Y
     }
 
     public static YearMonth now() {
-        return now(Clock.systemDefaultZone());
+        return now(Clock.now0());
     }
 
     public static YearMonth now(ZoneId zone) {
