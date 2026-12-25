@@ -428,14 +428,20 @@ class LibraryDefunPrunerTest {
 
 	@Test
 	void aDeclaimIsNotAReferenceSource() {
-		// declaim/proclaim expand to nil on every backend, so nothing they name can be
-		// called through them -- but an (inline F) specifier would otherwise anchor F.
+		// declaim and a literal proclaim expand to nil on every backend, so nothing they
+		// name can be called through them -- but an (inline F) specifier would otherwise
+		// anchor F. A computed proclaim calls what it names.
 		List<String> names = systemDefinedNames("(asdf:load-system :demo) (print (demo:used))", demoSystem("""
 				(declaim (inline dead-but-declaimed))
+				(proclaim '(inline dead-but-proclaimed))
+				(proclaim (declaration-of))
 				(defun dead-but-declaimed () 1)
+				(defun dead-but-proclaimed () 1)
+				(defun declaration-of () '(optimize (speed 1)))
 				(defun used () 2)
 				"""));
-		assertThat(names).contains("USED").doesNotContain("DEAD-BUT-DECLAIMED");
+		assertThat(names).contains("USED", "DECLARATION-OF")
+			.doesNotContain("DEAD-BUT-DECLAIMED", "DEAD-BUT-PROCLAIMED");
 	}
 
 	// The surviving top-level operator+name pairs, so CLOS definitions are visible to

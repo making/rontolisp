@@ -11254,6 +11254,16 @@ class JvmLispCompilerTest {
 		Files.writeString(lib, "(defun inc (x) (+ x 1))\n(defun dbl (x) (* x 2))\n");
 		String code = "(load \"" + lib + "\") (print (eval '(dbl (inc 4))))";
 		assertThat(compileAndRun(code)).isEqualTo("10");
+		// A form that reads or loads itself leaves the rest of the file to be read.
+		Files.writeString(lib, """
+				(print (list (read-one "(a b)") (read-one ")")))
+				(load-again)
+				(print :last)""");
+		assertThat(compileAndRun("""
+				(defvar *again* t)
+				(defun read-one (s) (handler-case (read-from-string s) (error () :refused)))
+				(defun load-again () (when *again* (setq *again* nil) (load "%1$s")))
+				(load "%1$s")""".formatted(lib))).isEqualTo("((A B) :REFUSED)\n((A B) :REFUSED)\n:LAST\n:LAST");
 	}
 
 	@Test

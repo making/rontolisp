@@ -2,6 +2,7 @@ package am.ik.rontolisp.codegen.jvm;
 
 import java.lang.classfile.Opcode;
 import java.util.List;
+import java.util.Objects;
 
 import am.ik.jvm.MethodCode;
 import am.ik.rontolisp.LispChar;
@@ -356,6 +357,8 @@ final class JvmCharCompiler {
 	 * {@code %check-stream-runtime} with the operator's name as its token, as
 	 * {@link #compileCheckSequence} does -- and, where a stream can be a value, what the
 	 * operator needs of it -- and the value alone in a class that holds no such defun.
+	 * Where the checks resolve the designator, the stream nil stands for takes the place
+	 * of {@code designator-p}, and a {@code format} destination has a helper of its own.
 	 */
 	static void compileCheckStream(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
 		List<LispVal> parts = cons.toList();
@@ -365,12 +368,21 @@ final class JvmCharCompiler {
 			return;
 		}
 		String operator = LispMacroExpander.checkListOperator(cons);
-		List<Runnable> args = new java.util.ArrayList<>(
-				List.of(() -> JvmExprCompiler.compileExpr(parts.get(1), ctx, className),
-						() -> JvmEmitHelper.compileUnspelledLiteral(operator, ctx),
-						() -> JvmExprCompiler.compileExpr(parts.get(3), ctx, className)));
-		if (ctx.usesStreamValues) {
-			args.add(() -> JvmExprCompiler.compileExpr(StreamOperandChecks.neededAbilities(operator), ctx, className));
+		LispVal designator = parts.get(3);
+		List<Runnable> args = new java.util.ArrayList<>();
+		args.add(() -> JvmExprCompiler.compileExpr(parts.get(1), ctx, className));
+		if (ctx.resolvesStreamDesignators && StreamOperandChecks.isFormatDestination(operator, designator)) {
+			helper = Objects.requireNonNull(ctx.functions.get(LispNames.CHECK_FORMAT_DESTINATION_RUNTIME));
+		}
+		else {
+			LispVal designated = ctx.resolvesStreamDesignators
+					? StreamOperandChecks.designated(operator, designator, ctx.globals::contains) : designator;
+			args.add(() -> JvmEmitHelper.compileUnspelledLiteral(operator, ctx));
+			args.add(() -> JvmExprCompiler.compileExpr(designated, ctx, className));
+			if (ctx.usesStreamValues) {
+				args.add(() -> JvmExprCompiler.compileExpr(StreamOperandChecks.neededAbilities(operator), ctx,
+						className));
+			}
 		}
 		JvmPhysicalArgs.emit(ctx, className, helper, args);
 		JvmTailBounce.emitDirectCall(helper, null, ctx, className);

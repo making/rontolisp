@@ -67,7 +67,8 @@ DOMINATED on both axes (larger than declining both, slower than keeping both).
 
 ## Before the wasm shaker: the type-test fold and the forwarder redirect
 `am.ik.wasm.WasmConstantGlobals.initialize` ("An object an initializer makes"),
-`WasmRefTypeFolder.fold`, `WasmCallForwarding.redirect`, `WasmWriteOnlyGlobals.rewrite`
+`WasmRefTypeFolder.fold`, `WasmCallForwarding.redirect`, `WasmColdLiterals.build`
+(`.kb/wasm-gc-strings.md`, "A literal is one object"), `WasmWriteOnlyGlobals.rewrite`
 and `WasmPeephole.rewrite` run in that order in `WasmLispCompiler.shakeCore` ahead of
 `WasmTreeShaker.shake` at every level but `off` (`.kb/wasm-ref-type-fold.md`: the licence, the
 lattice, the numbers). All rewrite bodies in place and renumber nothing, so the claims below still
@@ -261,7 +262,7 @@ segment as one active segment per surviving run, **each at the address it alread
   it while any body cites it, and `StringTable.addFunName` claims only a name no OTHER blob pinned
   (`WasmTreeShakerTest.aRangeProbedElsewhereStaysWhileItsOwnBytesAreStillCited`: `type-of`'s
   `VECTOR` printed as NULs).
-- **The printer prologue is not exempt**: `StringTable`'s constructor interns 28 fixed entries plus
+- **The printer prologue is not exempt**: `StringTable`'s constructor interns fixed entries plus
   `T`, each read by a RUNTIME body baking the offset as its own `i32.const`, so they go through
   `addBodyString` and stand or fall with those bodies.
 - Pins: `dropsStringsOnlyDeadBodiesInterned`,

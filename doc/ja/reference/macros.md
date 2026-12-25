@@ -50,7 +50,7 @@
 | `assert` | `(assert test-form [(place...) [datum args...]])` | `test-form` が偽ならエラーをシグナルし、真なら nil を返します。リスタートモードでは `store-value` リスタートが新しい値をすべての place に格納して再テストします |
 | `declare` | `(declare declaration...)` | 解析されるだけの no-op: nil に評価され、引数は評価も検証もされません |
 | `declaim` | `(declaim declaration...)` | `declare` と同様の no-op（ファイルレベルの宣言用） |
-| `proclaim` | `(proclaim declaration)` | `declaim` と同様の no-op（CL からの逸脱: マクロとして分類され、引数は評価されません） |
+| `proclaim` | `(proclaim declaration)` | `declaim` と同様の no-op（引数は評価されます） |
 | `the` | `(the type form)` | `form` の値をそのまま返します。型はチェックされません |
 | `eval-when` | `(eval-when (situation...) body...)` | トップレベルではどの状況指定でも本体を `progn` として実行し、本体はスプライスされてネストした `defun`/`defmacro` 定義も収集されます。それ以外の位置では `:execute` のときだけ実行し、それ以外では `nil` を返します |
 | `locally` | `(locally declaration... form...)` | 本体を `progn` として評価します。先頭の `declare` フォームは取り除かれます(宣言はパースされるだけの no-op) |

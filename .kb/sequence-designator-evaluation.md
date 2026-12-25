@@ -59,7 +59,9 @@ call's order.** Pinned by ci-spec `argument-evaluation-order-left-to-right` (fou
   its place is no value to bind.
 - **A rewrite that hands the bounds on by position** (`GrayStreamsLibrary.rewriteCall`,
   `WasmSocketsRewrite` on the component) **asks `boundsInCallOrder` first and passes 0 for an unspelled
-  `:start`**: nil there is the program's, a type-error, which `%io-read-sequence` took for 0. A program
+  `:start`**: nil there is the program's, a type-error, which `%io-read-sequence` took for 0. The call it
+  answers holds the two bounds alone, so a tail with `:allow-other-keys` is rewritten too (unreduced, a Gray
+  write went past the instance to stdout). The interpreter's Gray arm asks `boundedSequenceCall`. A program
   naming a socket and no Gray stream reaches the second alone; the corpus names both, so
   `WasmLispCompilerIntegrationTest#componentTcpSequenceOpsReachTheSocketDispatch` pins it for
   sockets.lisp, `#sequenceOperatorsRefuseANilStart` for stdin-dispatch.lisp and

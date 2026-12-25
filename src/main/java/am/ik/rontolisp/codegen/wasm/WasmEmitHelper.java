@@ -47,7 +47,8 @@ final class WasmEmitHelper {
 			am.ik.rontolisp.@org.jspecify.annotations.Nullable LispVal explicit) {
 		am.ik.rontolisp.@org.jspecify.annotations.Nullable LispVal resolved = ctx.globalIndices
 			.containsKey(am.ik.rontolisp.LispNames.STANDARD_OUTPUT_VAR)
-					? am.ik.rontolisp.compiler.StreamDesignators.resolveOutput(explicit) : explicit;
+					? am.ik.rontolisp.compiler.StreamDesignators.resolveOutput(explicit, ctx.resolvesStreamDesignators)
+					: explicit;
 		return streamDesignator(ctx, resolved);
 	}
 
@@ -64,7 +65,8 @@ final class WasmEmitHelper {
 			am.ik.rontolisp.@org.jspecify.annotations.Nullable LispVal explicit) {
 		am.ik.rontolisp.@org.jspecify.annotations.Nullable LispVal resolved = ctx.globalIndices
 			.containsKey(am.ik.rontolisp.LispNames.STANDARD_INPUT_VAR)
-					? am.ik.rontolisp.compiler.StreamDesignators.resolveInput(explicit) : explicit;
+					? am.ik.rontolisp.compiler.StreamDesignators.resolveInput(explicit, ctx.resolvesStreamDesignators)
+					: explicit;
 		return streamDesignator(ctx, resolved);
 	}
 

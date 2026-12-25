@@ -18,6 +18,7 @@ import am.ik.rontolisp.macro.FormatRenderer;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.LispNames;
+import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispPackageException;
 import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
@@ -945,19 +946,21 @@ public final class LibraryDefunPruner {
 			"NULL", "ZEROP", "PLUSP", "MINUSP");
 
 	/**
-	 * Whether the top-level form is a {@code declaim}/{@code proclaim}. Both expand to
-	 * {@code nil} on every backend, so nothing they name can be called through them --
-	 * yet an {@code (inline F)} / {@code (ftype (function ...) F)} specifier would
-	 * otherwise anchor F as a root. The form itself STAYS in the program (a top-level
-	 * {@code (declaim (special ...))} is read by {@code SpecialVarCollector}); only its
-	 * symbol occurrences stop counting as references.
+	 * Whether the top-level form is a {@code declaim}, or a {@code proclaim} of a literal
+	 * specifier. Both expand to {@code nil} on every backend, so nothing they name can be
+	 * called through them -- yet an {@code (inline F)} / {@code (ftype (function ...) F)}
+	 * specifier would otherwise anchor F as a root. The form itself STAYS in the program
+	 * (a top-level {@code (declaim (special ...))} is read by
+	 * {@code SpecialVarCollector}); only its symbol occurrences stop counting as
+	 * references.
 	 */
 	private static boolean isDeclamation(LispVal form) {
 		if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol op)) {
 			return false;
 		}
 		String member = op.unqualifiedName();
-		return LispNames.DECLAIM.equals(member) || LispNames.PROCLAIM.equals(member);
+		return LispNames.DECLAIM.equals(member)
+				|| LispNames.PROCLAIM.equals(member) && LispMacroExpander.expandProclaim(cons) instanceof LispNil;
 	}
 
 	/**
