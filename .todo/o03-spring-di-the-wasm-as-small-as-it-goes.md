@@ -34,11 +34,13 @@ default level: 7,167,728 / 1,915,707 at `912cbb391`, 6,844,970 / 1,893,954 with 
 `--optimize=closed` 632,708 / 389,779 on the first round's tree. The default module is 2.0 times
 the size level's.
 
-**What the fifth round did not run**: the native image's selection (`CiSpecE2eTest` and its
-neighbours), the standalone cases of `JavaSpecE2eTest`, `ExamplesE2eTest`, the corpus tests. Run
-were `WasmLispCompilerTest`, the integer methods of `WasmLispCompilerIntegrationTest`,
-`JavaSpecE2eTest#e2e`, and spring-di's `Hello, Spring!` at the default and the size level and as
-a component.
+**What the fifth round did not run**: of the native image's selection all but
+`CiSpecE2eTest#e2e`, the standalone cases of `JavaSpecE2eTest`, `ExamplesE2eTest`, the corpus
+tests. `CiSpecE2eTest#e2e` with the native binary of `ad841ed98`: 12,290 of 12,308 pass, and the
+18 others are three standalone cases that fail alike on the JVM, both wasm backends and
+`--simd` (`every-sequence-constructor-reads-its-type-s-element-alias-and-length`,
+`a-bit-vector-type-only-data-names-builds-a-bit-vector`, `a-class-defined-again`), the JVM's
+output not being this item's to change.
 
 Left. Item 1 is sized on `b813df08a`, the others on the module named (the artefacts'
 `tools/byfunc.py`, `tools/duals.py`, `tools/javabail.py`, `tools/standing.py`, `tools/census.py`
