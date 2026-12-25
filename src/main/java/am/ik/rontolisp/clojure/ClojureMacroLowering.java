@@ -2059,7 +2059,14 @@ final class ClojureMacroLowering {
 			}
 
 			@Override
-			public LispVal nsMappingForm(String verb, LispVal namespace) {
+			public List<@Nullable String> nsMappingParts(String verb, LispVal namespace) {
+				String name = mappedNamespace(namespace);
+				ClojureNamespaceLowering.loadMapped(ctx, name);
+				return ClojureNamespaceLowering.mappingParts(ctx, verb, name);
+			}
+
+			@Override
+			public LispVal nsMappingForm(String verb, LispVal namespace, int part) {
 				String name = mappedNamespace(namespace);
 				// a startup namespace the mapping reaches first loads as the program's,
 				// ahead of the mapping; a macro's var among the mappings reads its root
@@ -2067,7 +2074,7 @@ final class ClojureMacroLowering {
 				ClojureNamespaceLowering.loadMapped(ctx, name);
 				ctx.macroBodyDepth++;
 				try {
-					return ctx.detached(() -> ClojureNamespaceLowering.mappingsOfNamed(ctx, verb, name, false));
+					return ctx.detached(() -> ClojureNamespaceLowering.mappingPartOfNamed(ctx, verb, name, part));
 				}
 				finally {
 					ctx.macroBodyDepth--;

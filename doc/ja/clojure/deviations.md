@@ -388,10 +388,10 @@
  ないプログラムでそれを計算した引数で呼ぶと `UnsupportedOperationException` を投げます。
  マッピングは `alter-var-root`、`with-redefs-fn`、`with-bindings*`、`bound-fn*` のための準備も
  プログラムの var にしません。これらをマッピング経由でだけ取り出し、ほかのどこにも綴らない
- プログラムでは、準備された var がありません。`alter-var-root` は置き換える根のない var と同じ
- `UnsupportedOperationException` を投げ、`^:dynamic` な var への `with-bindings*` は
- `IllegalStateException` を投げます。`with-redefs-fn` が束縛し直すのは var オブジェクトを読む箇所
- だけで、`bound-fn*` が取り込むのはマッピングより上で宣言した動的 var です。
+ プログラムでは、準備された var がありません。`alter-var-root` と `with-redefs-fn` は置き換える
+ 根のない var と同じ `UnsupportedOperationException` を投げ、`^:dynamic` な var への
+ `with-bindings*` は `IllegalStateException` を投げます。`bound-fn*` が取り込むのは
+ マッピングより上で宣言した動的 var です。
  リテラルで綴れない値（関数、atom）はその値自身として `eval` するフォームに入ります（oracle は関数は埋め込みますが atom は
  `Can't embed object in code` で拒否します）。lower できないフォームは lower の文言の
  `Compiler$CompilerException` を投げます。マクロ本体の中の `eval` と計算したシンボルの
@@ -877,7 +877,8 @@
 - `with-redefs` と `alter-var-root` が置き換えるルートは var の値セルなので、
   `^:dynamic` な var の `binding` の内側では、その var の束縛を変更します（オラクルでは
   ルートが変わり、束縛はそのままです）。`clojure.core` の var は名前を挙げて拒否し、
-  `alter-var-root` が届いたマルチメソッド、レコードのコンストラクタ、テストも拒否します。
+  `alter-var-root` や `with-redefs-fn` が届いたマルチメソッド、レコードのコンストラクタ、
+  テストも拒否します。
   REPL では、以前の入力が `^:redef` なしで定義した `defn` と、以前の入力が定義した
   プロトコルメソッドを拒否します。プロトコルメソッドの置き換えたルートはすべての呼び出しに
   届きます。オラクルでは、本体でプロトコルを実装した型が対象の呼び出しは型のメソッドを

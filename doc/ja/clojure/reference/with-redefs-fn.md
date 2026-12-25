@@ -2,7 +2,7 @@
 
 `(with-redefs-fn binding-map func)`
 
-マップの各 var を値に結び直して `func` を呼ぶ。終われば戻す。`bindRoot` の検査と通知つき。oracle と同じ。根の setter を持つ var は値セルに書くため直接の呼び出しにも見える。持たない var は getter を差し替えるため、var 越しの読みにだけ見える（oracle の静的リンクと同じ）。値としては 2 引数を取る。
+マップの各 var を値に結び直して `func` を呼ぶ。終われば戻す。`bindRoot` の検査と通知つき。oracle と同じ。置き換えるルートは var の値セルなので、直接の呼び出しにも見える。置き換えるセルのない var は `alter-var-root` と同じく拒否する。対象は `clojure.core` の var、マルチメソッド、レコードのコンストラクタ、テスト、REPL では以前の入力が `^:redef` なしで定義した `defn`。拒否はマップのどの var も結び直す前に起き、`with-redefs-fn of #'clojure.core/first is not supported: ...` の `UnsupportedOperationException` を投げる（oracle は結び直す）。値としては 2 引数を取る。
 
 ```clojure
 (def doc-eg-r 1)

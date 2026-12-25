@@ -1623,10 +1623,37 @@ public final class ClosRegistry {
 	 * variable holding the shared value (the class that DECLARED the slot owns the cell;
 	 * a subclass re-declaring with {@code :allocation :class} gets a cell of its own, per
 	 * CLHS 7.5.3); null for an ordinary {@code :instance} slot
+	 * @param sharedCellInitform the initform the shared cell starts from, which
+	 * {@code shared-initialize} evaluates again for an unbound one ({@code initform}
+	 * READS the cell); null when the slot wrote none or has no cell
+	 * @param defaultInitarg the form of the class's default initarg filling the slot, or
+	 * null: {@code make-instance} supplies it (CLHS 7.1.3), {@code shared-initialize}
+	 * knows only the initform
 	 */
 	public record SlotSpec(String name, String baseName, LispVal initform, boolean initformSupplied,
 			List<String> initargs, boolean initargSupplied, List<String> readers, List<String> accessors, String type,
-			List<String> writers, @Nullable String sharedCellVar) {
+			List<String> writers, @Nullable String sharedCellVar, @Nullable LispVal sharedCellInitform,
+			@Nullable LispVal defaultInitarg) {
+
+		/**
+		 * What constructing an instance gives the slot no initarg supplies.
+		 * @return the default initarg's form, else the initform
+		 */
+		public LispVal constructionForm() {
+			return this.defaultInitarg != null ? this.defaultInitarg : this.initform;
+		}
+
+		/**
+		 * The slot in a class whose default initarg filling it is another one.
+		 * @param form the default initarg's form, or null for none
+		 * @return the slot
+		 */
+		public SlotSpec withDefaultInitarg(@Nullable LispVal form) {
+			return form == this.defaultInitarg ? this
+					: new SlotSpec(this.name, this.baseName, this.initform, this.initformSupplied, this.initargs,
+							this.initargSupplied, this.readers, this.accessors, this.type, this.writers,
+							this.sharedCellVar, this.sharedCellInitform, form);
+		}
 
 		/**
 		 * Whether the slot accepts the initarg.
@@ -1653,7 +1680,7 @@ public final class ClosRegistry {
 		public SlotSpec(String name, String baseName, LispVal initform, boolean initformSupplied, List<String> initargs,
 				boolean initargSupplied, List<String> readers, List<String> accessors, String type) {
 			this(name, baseName, initform, initformSupplied, initargs, initargSupplied, readers, accessors, type,
-					List.of(), null);
+					List.of(), null, null, null);
 		}
 	}
 
@@ -1858,6 +1885,7 @@ public final class ClosRegistry {
 	/**
 	 * The lambda-list shape CL gives a standard generic function the static subset
 	 * models, or null for any other name: the instance-initialization trio,
+	 * {@code change-class}, {@code update-instance-for-different-class},
 	 * {@code print-object}, {@code describe-object}, {@code slot-unbound} and
 	 * {@code slot-missing}.
 	 * @param plainName the generic's name without a package qualifier
@@ -1867,7 +1895,8 @@ public final class ClosRegistry {
 		return switch (plainName) {
 			case "INITIALIZE-INSTANCE", "REINITIALIZE-INSTANCE" ->
 				new LambdaListShape(1, 0, true, true, List.of(), true);
-			case "SHARED-INITIALIZE" -> new LambdaListShape(2, 0, true, true, List.of(), true);
+			case "SHARED-INITIALIZE", LispNames.CHANGE_CLASS, LispNames.UPDATE_INSTANCE_FOR_DIFFERENT_CLASS ->
+				new LambdaListShape(2, 0, true, true, List.of(), true);
 			case LispNames.PRINT_OBJECT, LispNames.DESCRIBE_OBJECT ->
 				new LambdaListShape(2, 0, false, false, List.of(), false);
 			case LispNames.SLOT_UNBOUND -> new LambdaListShape(3, 0, false, false, List.of(), false);
@@ -2935,11 +2964,20 @@ public final class ClosRegistry {
 	 * @return initarg name to default form, empty when none
 	 */
 	public Map<String, LispVal> defaultInitargs(ClassInfo info) {
+		return defaultInitargs(info.cpl());
+	}
+
+	/**
+	 * The default initargs of a class with the given class precedence list.
+	 * @param cpl the class names, the class itself first
+	 * @return initarg name to default form, empty when none
+	 */
+	public Map<String, LispVal> defaultInitargs(List<String> cpl) {
 		if (this.directDefaultInitargs.isEmpty()) {
 			return Map.of();
 		}
 		Map<String, LispVal> merged = new java.util.LinkedHashMap<>();
-		for (String name : info.cpl()) {
+		for (String name : cpl) {
 			Map<String, LispVal> own = this.directDefaultInitargs.get(normalize(name));
 			if (own != null) {
 				own.forEach(merged::putIfAbsent);
@@ -3178,6 +3216,9 @@ public final class ClosRegistry {
 	 * protocol driver instead of being built generically.
 	 */
 	private final Map<String, LispInstance> classMetaobjects = new LinkedHashMap<>();
+
+	/** The metaobjects of classes defined again since, until each is asked for. */
+	private final Map<String, LispInstance> outdatedMetaobjects = new java.util.HashMap<>();
 
 	/**
 	 * User {@code deftype} name (normalized) to its expansion -- the literal type
@@ -3746,8 +3787,8 @@ public final class ClosRegistry {
 		String key = normalize(structName);
 		noteTypeDefined(key);
 		this.structTags.put(key, LispLayout.STRUCT_TAG_PREFIX + structName);
-		// A redefinition invalidates the memoized metaobject, like registerClass.
-		this.classMetaobjects.remove(key);
+		// A redefinition outdates the memoized metaobject, like registerClass.
+		outdateMetaobject(key);
 		if (parentName != null) {
 			this.structParents.put(key, parentName);
 		}
@@ -4306,10 +4347,38 @@ public final class ClosRegistry {
 		for (int i = info.directSlots().size() - 1; i >= 0; i--) {
 			directSlots = new LispCons(slotDefinitionInstance(info.directSlots().get(i), true), directSlots);
 		}
-		LispInstance metaobject = newSeededInstance(STANDARD_CLASS_NAME, new LispSymbol(info.name()), supers,
-				directSlots, effectiveSlots, LispTrue.INSTANCE);
+		return plainMetaobject(key, new LispSymbol(info.name()), supers, directSlots, effectiveSlots,
+				LispTrue.INSTANCE);
+	}
+
+	/**
+	 * Memoizes the plain {@code standard-class} view of a class: the object a class
+	 * defined again already has, its slots replaced (CLHS 4.3.6: the redefined class is
+	 * the same object), else a new one.
+	 */
+	private LispInstance plainMetaobject(String key, LispVal... slots) {
+		LispInstance metaobject = this.outdatedMetaobjects.remove(key);
+		if (metaobject == null || !metaobject.hasTag(LispLayout.CLASS_TAG_PREFIX + STANDARD_CLASS_NAME)) {
+			metaobject = newSeededInstance(STANDARD_CLASS_NAME, slots);
+		}
+		else {
+			for (int i = 0; i < slots.length; i++) {
+				metaobject.setSlot(i, slots[i]);
+			}
+		}
 		this.classMetaobjects.put(key, metaobject);
 		return metaobject;
+	}
+
+	/**
+	 * Takes the metaobject of a class being defined again out of the memo, which
+	 * {@link #classMetaobject} fills again from the new definition.
+	 */
+	private void outdateMetaobject(String key) {
+		LispInstance metaobject = this.classMetaobjects.remove(key);
+		if (metaobject != null) {
+			this.outdatedMetaobjects.put(key, metaobject);
+		}
 	}
 
 	// One slot-definition metaobject of a materialized plain view: a direct one carries
@@ -4381,6 +4450,25 @@ public final class ClosRegistry {
 	}
 
 	/**
+	 * Whether the program has a {@code change-class}, its target literal or, once the
+	 * run-time dispatch is generated, computed.
+	 * @return true when some class is a target
+	 */
+	public boolean changesClasses() {
+		return !this.changeClassTargets.isEmpty();
+	}
+
+	/**
+	 * Whether {@code change-class} takes the instances of a class: a condition's are no
+	 * standard instances.
+	 * @param info the class
+	 * @return true for a {@code defclass}'s class
+	 */
+	public boolean changesInstancesOf(ClassInfo info) {
+		return !info.ancestors().contains(CONDITION_CLASS_NAME);
+	}
+
+	/**
 	 * Primes the metaobject memo with a driver-built instance (the metaclass protocol's
 	 * {@code %register-class-metaobject}): from then on {@code find-class} and
 	 * {@code class-of} answer this instance -- an instance of the USER metaclass --
@@ -4391,7 +4479,9 @@ public final class ClosRegistry {
 	 */
 	public void registerClassMetaobject(String name, LispInstance metaobject) {
 		ClassInfo info = findClass(name);
-		this.classMetaobjects.put(normalize(info != null ? info.name() : name), metaobject);
+		String key = normalize(info != null ? info.name() : name);
+		this.outdatedMetaobjects.remove(key);
+		this.classMetaobjects.put(key, metaobject);
 	}
 
 	/**
@@ -4552,10 +4642,8 @@ public final class ClosRegistry {
 			slotDefinition.setSlot(SLOT_DEFINITION_LOCATION_INDEX, new LispInteger(i));
 			effectiveSlots = new LispCons(slotDefinition, effectiveSlots);
 		}
-		LispInstance metaobject = newSeededInstance(STANDARD_CLASS_NAME, new LispSymbol(layout.printName()), supers,
-				LispNil.INSTANCE, effectiveSlots, LispTrue.INSTANCE);
-		this.classMetaobjects.put(key, metaobject);
-		return metaobject;
+		return plainMetaobject(key, new LispSymbol(layout.printName()), supers, LispNil.INSTANCE, effectiveSlots,
+				LispTrue.INSTANCE);
 	}
 
 	/**
@@ -4832,10 +4920,10 @@ public final class ClosRegistry {
 		this.classes.put(key, info);
 		this.classesByMember = null;
 		this.descendantStructTagsMemo.clear();
-		// A redefinition invalidates the memoized metaobject; descendants keep theirs
+		// A redefinition outdates the memoized metaobject; descendants keep theirs
 		// (their slot lists are unchanged -- redefinition does not propagate in the
 		// static subset).
-		this.classMetaobjects.remove(key);
+		outdateMetaobject(key);
 		// Every class -- seeded condition or user defclass -- gets its layout here, so
 		// the instance shape can never disagree with the slot list it was built from.
 		LispLayout layout = LispLayout.ofClass(info.name(), info.slots().stream().map(SlotSpec::baseName).toList(),
