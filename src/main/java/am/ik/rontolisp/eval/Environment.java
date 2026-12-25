@@ -6028,6 +6028,21 @@ public final class Environment implements Scope {
 	}
 
 	/**
+	 * The index a nil end stands for: a sequence's length, which a dotted list has none
+	 * of, as {@code length} says of it.
+	 */
+	private static int wholeLength(String name, LispVal sequence, int length) {
+		LispVal tail = sequence;
+		while (tail instanceof LispCons cell) {
+			tail = cell.cdr();
+		}
+		if (tail != sequence && !(tail instanceof LispNil)) {
+			throw OperandTypeException.of(tail, OperandTypes.Kind.SEQUENCE, name);
+		}
+		return length;
+	}
+
+	/**
 	 * Reads the {@code index}-th element of a sequence (list, string, or general 1-D
 	 * array). Bounds are assumed to be checked already by the caller ({@code replace}).
 	 */
@@ -9677,9 +9692,11 @@ public final class Environment implements Scope {
 			checkBoundingIndices(target, bounds[0], bounds[1]);
 			checkBoundingIndices(source, bounds[2], bounds[3]);
 			int start1 = requireIndex(LispNames.REPLACE, bounds[0]);
-			int end1 = bounds[1] instanceof LispNil ? length1 : requireIndex(LispNames.REPLACE, bounds[1]);
+			int end1 = bounds[1] instanceof LispNil ? wholeLength(LispNames.REPLACE, target, length1)
+					: requireIndex(LispNames.REPLACE, bounds[1]);
 			int start2 = requireIndex(LispNames.REPLACE, bounds[2]);
-			int end2 = bounds[3] instanceof LispNil ? length2 : requireIndex(LispNames.REPLACE, bounds[3]);
+			int end2 = bounds[3] instanceof LispNil ? wholeLength(LispNames.REPLACE, source, length2)
+					: requireIndex(LispNames.REPLACE, bounds[3]);
 			int copied = Math.min(end1 - start1, end2 - start2);
 			// Common Lisp REPLACE is destructive: mutate the target sequence in place and
 			// return it, so buffers filled by successive REPLACE calls (cl-who's
@@ -9792,7 +9809,8 @@ public final class Environment implements Scope {
 			}
 			checkBoundingIndices(target, startValue, endValue);
 			int start = requireIndex(LispNames.FILL, startValue);
-			int end = endValue instanceof LispNil ? length : requireIndex(LispNames.FILL, endValue);
+			int end = endValue instanceof LispNil ? wholeLength(LispNames.FILL, target, length)
+					: requireIndex(LispNames.FILL, endValue);
 			// Destructive, like replace: the sequence itself comes back, so a buffer
 			// cleared between uses stays the same object (chipz's code-length tables,
 			// salza2's bitstream reset).

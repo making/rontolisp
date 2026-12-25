@@ -833,6 +833,11 @@ cases:
                    (let ((rl-t (copy-seq "abcdef"))) (setf (subseq rl-t 1 3) '(#\Y #\Z)) rl-t)
                    (funcall #'replace (make-string 3 :initial-element #\-) '(#\x))
                    (replace (copy-seq "abc") nil)))
+      ;; A dotted list has no end for an omitted one to be.
+      (print (mapcar (lambda (rl-f)
+                       (handler-case (funcall rl-f (cons 1 2)) (type-error (c) (type-error-datum c))))
+                     (list (lambda (l) (replace (copy-seq "abc") l)) (lambda (l) (replace (vector 1 2 3) l))
+                           (lambda (l) (replace l (list 7 8))) (lambda (l) (fill l 0)))))
     expected: |
       (1 9 9 4 5)
       (1 9 9 4 5)
@@ -847,6 +852,7 @@ cases:
       #(0 1 2 3 0)
       #(0 0 1 2 3)
       ("xyzdef" "abyzef" "aYZdef" "x--" "abc")
+      (2 2 2 2)
   # Both sides of the replace/fill arm-narrowing gate in ONE program
   # (.kb/sequence-op-runtimes.md). sor-copy's destination is one this compile PROVES
   # is an array, so the wasm backend routes those sites past the shared runtime's
