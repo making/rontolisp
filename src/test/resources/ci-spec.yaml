@@ -1146,11 +1146,25 @@ cases:
                (write-sequence "hello" gwu-o :end 2))
       (gwu-row (write-sequence (list #\a #\b #\c) gwu-o :start 1) (write-sequence (vector #\a #\b) gwu-o)
                (write-sequence nil gwu-o))
+      ;; The leftmost of a repeated bound counts, and every value form is evaluated.
+      (defclass gwu-in (rontolisp:fundamental-character-input-stream) ())
+      (defmethod rontolisp:stream-read-char ((gwu-s gwu-in)) #\z)
+      (let* ((gwu-trace nil)
+             (gwu-v (lambda (n x) (push n gwu-trace) x)))
+        (gwu-row (write-sequence "hello" gwu-o :start 1 :start (funcall gwu-v 1 0))
+                 (write-sequence "hello" gwu-o :end (funcall gwu-v 2 4) :allow-other-keys t :junk (funcall gwu-v 3 7))
+                 (write-string "hello" gwu-o :junk (funcall gwu-v 4 7) :start 2 :allow-other-keys t))
+        (print (let ((gwu-b (list 0 0 0 0)))
+                 (list (read-sequence gwu-b (make-instance 'gwu-in) :start 1 :start (funcall gwu-v 5 0) :end 3
+                                      :allow-other-keys t :junk (funcall gwu-v 6 7))
+                       gwu-b (reverse gwu-trace)))))
     expected: |
       ((("hello" 0 5)) (("hello" 0 5) (:CHAR #\Newline)) (("hello" 0 5)))
       ((("hello" 0 5)) (("GWU-SYM" 0 7)) (("GWU-SYM" 0 7)))
       ((("hello" 0 5)) (("hello" 1 5)) (("hello" 0 2)))
       (((:CHAR #\b) (:CHAR #\c)) ((:CHAR #\a) (:CHAR #\b)) NIL)
+      ((("hello" 1 5)) (("hello" 0 4)) (("hello" 2 5)))
+      (3 (0 #\z #\z 0) (1 2 3 4 5 6))
   # The stream operators as function values reach a Gray instance's methods as their
   # calls do, and a stream handle still reaches the built-in (SBCL's answers).
   - name: gray-stream-operators-as-function-values
@@ -24123,6 +24137,48 @@ cases:
                      (write-char #\a s))
                    (let ((p (make-package "CI-ORDER-TWICE" :use nil :nicknames '("CI-OT-1") :nicknames '("CI-OT-2"))))
                      (prog1 (package-nicknames p) (delete-package p)))))
+      ;; The form of an argument the operator has no use for is evaluated in its place.
+      (defvar *ci-order-trace* nil)
+      (defun ci-order-v (n x) (push n *ci-order-trace*) x)
+      (defmacro ci-order-traced (&rest forms)
+        `(print (list ,@(mapcar (lambda (f)
+                                  `(let ((*ci-order-trace* nil)) (list ,f (reverse *ci-order-trace*))))
+                                forms))))
+      (ci-order-traced
+        (hash-table-test (make-hash-table :size (ci-order-v 1 10)))
+        (hash-table-test (make-hash-table :size (ci-order-v 1 10) :test (ci-order-v 2 'equal)
+                                          :rehash-size (ci-order-v 3 2) :rehash-threshold (ci-order-v 4 1)))
+        (get-output-stream-string (make-string-output-stream :element-type (ci-order-v 1 'character)))
+        (make-string (ci-order-v 1 2) :element-type (ci-order-v 2 'character) :initial-element (ci-order-v 3 #\a))
+        (make-string 2 :initial-element (ci-order-v 1 #\b) :element-type (ci-order-v 2 'character)))
+      (ci-order-traced
+        (adjust-array (vector 1) 2 :element-type (ci-order-v 1 t) :initial-element (ci-order-v 2 0))
+        (adjust-array (vector 1 2) (ci-order-v 1 2) :displaced-index-offset (ci-order-v 2 1)
+                      :displaced-to (ci-order-v 3 (vector 1 2 3)))
+        (documentation (ci-order-v 1 'ci-order-three) (ci-order-v 2 'function))
+        (setf (documentation (ci-order-v 1 'ci-order-three) (ci-order-v 2 'function)) (ci-order-v 3 nil))
+        (let ((n 1))
+          (symbol-macrolet ((m n))
+            (funcall (lambda () (proclaim (ci-order-v m '(optimize (speed 1)))))))))
+      ;; So is the form of a keyword :allow-other-keys admits.
+      (ci-order-traced
+        (let ((b (list 0 0 0)))
+          (list (read-sequence b (make-string-input-stream "abc") :allow-other-keys t :junk (ci-order-v 1 7)
+                               :end (ci-order-v 2 2))
+                b))
+        (with-output-to-string (s)
+          (write-sequence "abc" s :junk (ci-order-v 1 7) :start (ci-order-v 2 1) :allow-other-keys (ci-order-v 3 t)))
+        (sort (list 3 1 2) #'< :allow-other-keys t :junk (ci-order-v 1 7) :key (ci-order-v 2 #'-))
+        (make-list (ci-order-v 1 2) :junk (ci-order-v 2 7) :allow-other-keys t)
+        (make-array (ci-order-v 1 2) :junk (ci-order-v 2 7) :initial-element (ci-order-v 3 5) :allow-other-keys t)
+        (write-to-string 10 :junk (ci-order-v 1 7) :base (ci-order-v 2 2) :allow-other-keys t))
+      ;; Without it the call is a program-error, behind its arguments.
+      (ci-order-traced
+        (handler-case (member (ci-order-v 1 1) (ci-order-v 2 '(1)) :junk (ci-order-v 3 7)) (program-error () :signaled))
+        (handler-case (write-to-string (ci-order-v 1 1) :junk (ci-order-v 2 7)) (program-error () :signaled)))
+      ;; An :element-type is a form like any other: a compound one is a call, a symbol a variable.
+      (print (list (array-element-type (make-array 2 :element-type (nth 1 '(t character))))
+                   (let ((character 'bit)) (array-element-type (make-array 2 :element-type character)))))
     expected: |
       (1 2 3)
       (1 2 3)
@@ -24143,6 +24199,11 @@ cases:
       ((UNSIGNED-BYTE 8) 7)
       (("1010" "1010" (2 1)) ("a" "a") "a" (NIL NIL (2 1)) NIL (NIL (2 1)))
       ("b" "a" ("CI-OT-1"))
+      ((EQL (1)) (EQUAL (1 2 3 4)) ("" (1)) ("aa" (1 2 3)) ("bb" (1 2)))
+      ((#(1 0) (1 2)) (#(2 3) (1 2 3)) (NIL (1 2)) (NIL (1 2 3)) (NIL (1)))
+      (((2 (#\a #\b 0)) (1 2)) ("bc" (1 2 3)) ((3 2 1) (1 2)) ((NIL NIL) (1 2)) (#(5 5) (1 2 3)) ("1010" (1 2)))
+      ((:SIGNALED (1 2 3)) (:SIGNALED (1 2)))
+      (CHARACTER BIT)
 
   - name: local-time-enablement-language-group
     sbcl: 'deviation: *load-pathname*/*load-truename* hold strings (functions/load.md)'

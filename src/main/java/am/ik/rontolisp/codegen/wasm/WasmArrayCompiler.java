@@ -1727,6 +1727,9 @@ final class WasmArrayCompiler {
 			return null;
 		}
 		LispVal elementType = findKeywordValue(args, LispNames.ELEMENT_TYPE_KEYWORD);
+		if (elementType != null && LispMacroExpander.isRuntimeElementType(elementType)) {
+			return null;
+		}
 		for (int i = 2; i + 1 < args.size(); i += 2) {
 			if (!(args.get(i) instanceof LispSymbol key)) {
 				return null;

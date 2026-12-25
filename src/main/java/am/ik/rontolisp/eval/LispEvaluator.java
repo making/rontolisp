@@ -11073,7 +11073,8 @@ public final class LispEvaluator {
 	 * are honored like on the compile path. Anything else re-enters the shared macro
 	 * expansion with the two evaluated values quoted in place (no double evaluation); the
 	 * {@code :start}/{@code :end} value expressions stay unevaluated and keep their
-	 * position.
+	 * position. A tail that spells anything else is reduced first, before a value is
+	 * known ({@link LispMacroExpander#boundedSequenceCall}).
 	 */
 	private LispVal evalSequenceWithGrayDispatch(LispCons cons, Environment env, boolean read) {
 		java.util.List<LispVal> parts = cons.toList();
@@ -11082,6 +11083,11 @@ public final class LispEvaluator {
 			return eval(read ? LispMacroExpander.expandReadSequence(cons) : LispMacroExpander.expandWriteSequence(cons),
 					env);
 		}
+		LispVal bounded = parts.size() == 3 ? null : LispMacroExpander.boundedSequenceCall(cons,
+				read ? LispNames.READ_SEQUENCE : LispNames.WRITE_SEQUENCE);
+		if (bounded != null) {
+			return eval(bounded, env);
+		}
 		LispVal seq = eval(parts.get(1), env);
 		// The synonym resolved but an open stream value KEPT: the expansion reads its
 		// kind to tell a character stream (LispMacroExpander.CharacterStreams).
@@ -11089,16 +11095,14 @@ public final class LispEvaluator {
 		checkStreamOperand(given, read ? LispNames.READ_SEQUENCE : LispNames.WRITE_SEQUENCE, true);
 		LispVal stream = Environment.synonymTarget(given);
 		if (stream instanceof LispInstance inst && !inst.hasTag(am.ik.rontolisp.LispLayout.STREAM_TAG)) {
-			// The first occurrence of a keyword counts (CLHS 3.4.1.4), as in the
-			// expansion.
 			LispVal start = null;
 			LispVal end = null;
 			for (int i = 3; i + 1 < parts.size(); i += 2) {
 				if (parts.get(i) instanceof LispSymbol kw) {
-					if (":START".equals(kw.name()) && start == null) {
+					if (":START".equals(kw.name())) {
 						start = eval(parts.get(i + 1), env);
 					}
-					else if (":END".equals(kw.name()) && end == null) {
+					else if (":END".equals(kw.name())) {
 						end = eval(parts.get(i + 1), env);
 					}
 				}
