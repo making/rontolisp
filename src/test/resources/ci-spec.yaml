@@ -24092,7 +24092,7 @@ cases:
                      ((make-array 2 :element-type 'bit :initial-element 1) bit-vector (vector bit))
                      ((make-array 2 :element-type '(unsigned-byte 8) :initial-element 1)
                       (simple-array (unsigned-byte 8) (*)) (vector (unsigned-byte 8) 2))
-                     ((make-array 2 :element-type 'single-float :initial-element 1.0) (vector single-float))
+                     ((make-array 2 :element-type 'single-float) (vector single-float))
                      ((make-array 3 :fill-pointer 2 :initial-element 1) (vector t 3) (vector t 2) simple-vector)
                      ((make-array 3 :fill-pointer 2 :element-type 'character :initial-element #\a)
                       (string 3) (vector character) (string 2) (simple-array character (*))))
