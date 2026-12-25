@@ -2444,6 +2444,9 @@ public final class JvmLispCompiler implements LispCompiler {
 			generated = BuiltinFunctionWrappers.withFreshStringWrapper(generated);
 		}
 		generated = BuiltinFunctionWrappers.withOpenAdmission(generated, openAdmission);
+		if (usesEval) {
+			generated = BuiltinFunctionWrappers.withPathnameChecks(generated);
+		}
 		List<LispVal> wrappers = am.ik.rontolisp.compiler.OperandArgumentChecks.process(BuiltinFunctionWrappers
 			.withKeywordTailChecks(generated, name -> anyWrapperReached || designated.contains(name)));
 		if (LispMacroExpander.declaresMvSpill(program)) {
