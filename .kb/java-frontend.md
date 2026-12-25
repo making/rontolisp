@@ -100,7 +100,10 @@ scalar values ("A reactor on `--no-gc`" below). A section's heading names the it
   `reference to .. is ambiguous`; a lambda and a method reference wait for the chosen parameter's
   type ("Inference" below).
 - **Constants** are folded as the language computes them: a constant variable is its value at
-  every read, whatever the order of the classes; `char c = 'a' + 1` is a `char`.
+  every read, whatever the order of the classes; `char c = 'a' + 1` is a `char`. An instance's is one
+  too (`constantVariable`): read by a method the superclass's constructor calls it is the value, not
+  the default, `byte b = c;` takes it, and `that.c` asks for `that` alone. A local class's only where
+  its initializer names nothing: a name there may be a local of the block.
 - **Static initialization: at first use where it shows, before `main` where it cannot**
   ("Static initialization" below).
 - **An exception is one condition type holding the object** (`%java-throwable`), its `:report` the
@@ -5922,7 +5925,10 @@ after a change to the lowering of an expression, a store, a switch or an overloa
   answers the box's own value: `Boolean.valueOf(false)` is not `NIL`. **Trap: a parameter typed `Object`
   boxes a primitive before its emitter sees it** -- `insert(int, char)` read a character as a code; a member
   overloaded by primitive is declared for each.
+- **A static member named through an expression evaluates it first and asks nothing of it** (JLS 15.11.1,
+  15.12.4.1): `row().count += n()`, `row().of(n())`. Such a read is no constant expression (JLS 15.29).
 - Pins: java-spec `an-array-is-a-vector-with-the-default-of-its-element-type`,
+  `a-constant-variable-is-its-value-and-static-fields-are-set-in-order`,
   `a-switch-is-a-cond-over-its-selector`, `a-compound-assignment-evaluates-its-place-once`,
   `an-overload-is-chosen-by-the-static-types-of-the-arguments`,
   `a-box-is-its-value-but-a-long-s-and-none-is-null`,
@@ -10593,6 +10599,11 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
   - Pinned: java-spec `static-initialization-runs-at-first-use-..` (`InitImpl` ..
     `InitHeld`), `a-static-initialization-that-throws-..` (`FailHolder`), the proxy in
     `a-program-uses-a-library-read-as-source-from-its-source-path` (`Counter initialized`).
+- **Making an instance initializes the class ahead of what the constructor takes**, the instance
+  around an inner class included (JVMS 6.5 `new`; probe `init/Qualified`): `made` puts the call at the
+  site, in the program's own code and where an argument is more than a variable or a literal; the
+  maker's own call stays for every other site and a dependency's (`deviations.md`: a call at each of
+  its sites, not measured).
 - Every static field is `(defvar |C.f| <default>)` (JLS 12.4), as is each `%done` flag, class
   object and interned string: a special without a value costs every read a test of the UNBOUND
   marker ([dynamic-special-variables.md](dynamic-special-variables.md), "A read of a special
