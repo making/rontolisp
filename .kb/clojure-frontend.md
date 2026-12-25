@@ -2918,12 +2918,16 @@ real `Class` objects, so a class value of another shape would be unequal to them
   `#aRedefinitionReadsTheRootItSupersedesAtMacroTime`;
   `ClojureProjectNamespacesTest#aRequiredNamespacesMacrosCallItsFunctions`;
   `ClojureSessionTest#aMacroOfALaterBufferCallsWhatAnEarlierOneDefined`.
-- **A definition a top-level wrapper holds is handed over whole, its bindings included** (a
-  `defn` in a `let`/`when`/`binding`/`letfn`), since the oracle interns at compile time and
+- **A datum holding a definition is handed over whole** -- a record's table stores beside its
+  functions, a wrapper's bindings around a `defn` (`let`/`when`/`binding`/`letfn`/`doseq`), all
+  a program macro expands to -- since the oracle interns at compile time and
   sets the root when the form runs. `holdsDefinition` takes only a definition the datum's run
   makes (not inside a `lambda` or `labels`/`flet` function, not a `setq` of a `let`-bound
   name): else `(prn (rh #(dissoc ...)))` would run at lower time and, in the native binary,
-  reach the unregistered `Class.getSuperclass`. A wrapper-defined `defmacro` expands through the
+  reach the unregistered `Class.getSuperclass`. A method, a preference or an extension stored or
+  removed lowers to a table write like any other, so the rows of those verbs mark the lowered
+  form by identity (`ClojureLowering.defining`): a new verb that changes one must too, and no
+  pass may rebuild the form before the hand-over. A wrapper-defined `defmacro` expands through the
   global `c%name%macro-closure` the wrapper sets, since its datum names locals a back end
   refuses to capture outside the wrapper. Consequence: a wrapper's other statements run at
   lower time too (core.match's sentinel `let`), into the null output stream. Pins:
@@ -3277,10 +3281,8 @@ function replacement.
   `defmethod`, `remove-method` and `prefer-method` are inline stores, so every multimethod
   program would grow by the reset at each); a walk comparing a value that descends from
   nothing to each row (it took 109 k of 248 k `isa?` calls: tools.analyzer's
-  `-analyze-form` keys by class). Trap: a top-level
-  `remove-method` or `prefer-method` is no definition handed to the image, so a body
-  dispatches as if it had not run (the oracle applies it; measured 2026-12-25, as before the
-  memo). Pin: clojure-spec `a-macro-body-calls-the-programs-definitions` (a method and a
+  `-analyze-form` keys by class). Pin: clojure-spec
+  `a-macro-body-calls-the-programs-definitions` (a method and a
   derivation made between two calls of one body, a record defined again with another
   interface; each line fails with the stamp it reads left out).
 - `C%H-PREF-KEY` keeps a preference under a class value's name, anything else under itself; a
