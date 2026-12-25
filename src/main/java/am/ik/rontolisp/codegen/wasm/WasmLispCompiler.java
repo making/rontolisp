@@ -12237,21 +12237,17 @@ public final class WasmLispCompiler implements LispCompiler {
 		// the tests, whose shapes no pass reads any more
 		// (.kb/optimize-dead-code-elimination.md, "The adjacent-instruction peepholes").
 		shaken = am.ik.wasm.WasmPeephole.finish(shaken);
-		// Then a value stored in front of a frame that loads it first, the frame's
-		// parameter (.kb/optimize-dead-code-elimination.md, "A value a frame takes").
-		shaken = am.ik.wasm.WasmFrameParams.enter(shaken);
 		if (prefersSize) {
-			// Then the operands' merge again, over bodies no pass changes any more.
+			// Then the operands' merge again.
 			am.ik.wasm.WasmOperandParams.Merged merged = am.ik.wasm.WasmOperandParams.merge(shaken,
 					finished(FUNC_START + importShift, finalRemap));
 			shaken = merged.module();
 			finalRemap = composed(finalRemap, merged.funcRemap());
 		}
 		else {
-			// At the speed levels, over bodies no pass changes any more: a null test
-			// and a failed cast a call that does not come back answers leave for one
-			// landing a body, where the sites pay for it
-			// (.kb/optimize-dead-code-elimination.md, "The misses of a body, one
+			// At the speed levels: a null test and a failed cast a call that does not
+			// come back answers leave for one landing a body, where the sites pay for
+			// it (.kb/optimize-dead-code-elimination.md, "The misses of a body, one
 			// landing"). The size levels' sites are calls already.
 			shaken = am.ik.wasm.WasmMissLandings.rewrite(shaken);
 			// Then a field no instruction stores, read or tested again of a local not
@@ -12262,12 +12258,17 @@ public final class WasmLispCompiler implements LispCompiler {
 			shaken = am.ik.wasm.WasmUntargetedBlocks.unwrap(am.ik.wasm.WasmFieldsOnce.rewrite(shaken));
 			// Then the ends of the frames once more, which the landings and the reads
 			// left other than they found them (.kb/optimize-dead-code-elimination.md,
-			// "The end of a frame"), and the locals: the ones those reads keep their
-			// values in share the slots of the ones never live with them, as every
-			// other local does.
+			// "The end of a frame").
 			shaken = am.ik.wasm.WasmFrameEnds.shorten(shaken);
-			shaken = am.ik.wasm.WasmLocalOrder.reorder(am.ik.wasm.WasmLocalCoalesce.coalesce(shaken));
 		}
+		// Then the locals: the ones that merge and those reads made share the slots of
+		// the ones never live with them, as every other local does.
+		shaken = am.ik.wasm.WasmLocalOrder.reorder(am.ik.wasm.WasmLocalCoalesce.coalesce(shaken));
+		// Then what stands in front of a frame, the frame's parameter: a value every way
+		// into a loop stores, one both ways out of a condition load first, and one
+		// stored there (.kb/optimize-dead-code-elimination.md, "A value a frame takes").
+		// Behind the passes that read an instruction next to the load it takes.
+		shaken = am.ik.wasm.WasmFrameParams.enter(shaken);
 		// Last, the indices themselves: what the code names most takes the indices a
 		// one-byte LEB128 holds, and a type nothing names goes
 		// (.kb/optimize-dead-code-elimination.md, "The indices by use").
