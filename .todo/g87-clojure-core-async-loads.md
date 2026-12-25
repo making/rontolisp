@@ -58,7 +58,7 @@ What is left, in order:
    clojure.lang.Volatile clojure.lang.IDeref)` false (true), though `(class (volatile! 1))`
    is `clojure.lang.Atom` here (`Volatile`) and so walks; `(defmulti m class) (defmethod m
    clojure.lang.IDeref ...)` takes `:default` for a var and a delay (`:deref`) where an atom
-   takes the row; `(isa? (class *ns*) clojure.lang.IReference)` is a stack overflow (true).
+   takes the row.
    `(supers clojure.lang.Var)`, `bases` and `instance?` already answer the oracle's.
    Read, not changed: the class value reaches `%clojure-class-isa` (a program naming no
    `java:` operator) with no row among `C%H-SUPERS`, and the function answers nil there;

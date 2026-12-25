@@ -3423,7 +3423,11 @@ function replacement.
   class as its keyword first (`%clojure-class-designator-key`), so a member walks on. A program
   holding none keeps the keywords. A kind's
   row leaves out its values' own class when that class spells the kind (`kindSupers`: `String`
-  is `:string`), so `(parents String)` is the oracle's six. Size, measured 2026-11-25 (wasm P1 /
+  is `:string`), so `(parents String)` is the oracle's six, and when the kind is keyed by
+  the class's name (`clojure.lang.Namespace`). Trap: a row naming itself among its bases
+  never ends a walk that finds nothing -- `(isa? (class *ns*) clojure.lang.IReference)` was
+  a stack overflow on the interpreter until 2026-12-25 (clojure-spec
+  `class-dispatch-maps-host-spellings-to-kind-keywords`). Size, measured 2026-11-25 (wasm P1 /
   `--optimize=size` / component / JVM class): `examples/clojure/demo.clj`, a program of class
   literals and no hierarchy, and a `class` multimethod byte-identical; a program with a
   hierarchy reader and no class literal -200 / -200 / -200 / -142 (the kinds' own classes);
