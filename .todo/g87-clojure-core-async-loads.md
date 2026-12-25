@@ -50,47 +50,35 @@ What is left, in order:
      found by the lowering, not the pre-scan (`ClojureLowering.mayBeFreshVar`): one pass
      more for such a program, none in the corpus. A pre-scan reading the required
      namespaces' makers first would take it.
-2. **A member declared to answer a `Throwable` answers the twin** (`.getCause`,
-   `.getSuppressed`) where Java made the exception holding it (`.kb/clojure-frontend.md`,
-   "Host exceptions"). Measured 2026-12-25 on the interpreter (the oracle
-   `true true {:k 1} boom true`, here `false false {:k 1} boom false`):
-
-   ```clojure
-   (let [e (ex-info "boom" {:k 1}) f (java.util.concurrent.CompletableFuture.)]
-     (.completeExceptionally f e)
-     (try (.get f)
-          (catch java.util.concurrent.ExecutionException w
-            (println (identical? e (.getCause w)) (= e (.getCause w)) (ex-data (.getCause w))
-                     (.getMessage (.getCause w)) (identical? e (ex-cause w))))))
-   ```
-
-   A wrapper the program itself builds is no case: `(identical? e (.getCause
-   (ExecutionException. "x" e)))` is true on the interpreter and as a JVM class, and so is
-   one read back out of an `ArrayList`. Wrapping the member's answer in
-   `%clojure-host-answer` costs the next site of a chain its static receiver
-   (`(.getMessage (.getCause e))`); measure that before choosing.
-3. **`(isa? clojure.lang.Var clojure.lang.IDeref)` is false** (the class has no kind and is no
+2. **`(isa? clojure.lang.Var clojure.lang.IDeref)` is false** (the class has no kind and is no
    chained class, `ClojureClassBases.isChained`), so a class dispatch finds a row of
-   `clojure.lang.Var` itself and none of its supers. Measured 2026-12-25 on the interpreter:
-   `isa?` of the class is false against `IDeref`, `ARef` and even `Object` (the oracle's
-   true), and `(defmulti m class) (defmethod m clojure.lang.IDeref ...)` takes `:default`
-   for a var where an atom takes the `IDeref` row; `(supers clojure.lang.Var)` and `bases`
-   already answer the oracle's, `instance?` too. Read 2026-12-25, not changed: the class
-   value reaches `%clojure-class-isa` (a program naming no `java:` operator) with no row
-   among `C%H-SUPERS`, and the function answers nil there; the host walk
-   (`%clojure-host-class-isa`, a program naming one) asks the stub class's supers and should
-   already answer. What is missing is an arm of the class-designator family in
-   `%clojure-class-isa` for a class value of no row -- `Object`, else `c%h-isa?` of each of
-   `%clojure-bases` -- which a program making no class value folds
-   (`ClojureArms.Family.CLASS_DESIGNATOR`); on the interpreter the value is a host class
-   object, which `%clojure-designator-p` does not answer. Measure the class-dispatch wasm
-   modules before and after.
-4. Compiling with the native binary was not tried: its image holds class designators and
+   `clojure.lang.Var` itself and none of its supers. Measured 2026-12-25 on the interpreter
+   (the oracle's answer in parentheses): `isa?` of the class against `IDeref`, `ARef` and
+   `Object` false (true); `(isa? (class (delay 1)) clojure.lang.IDeref)` and `(isa?
+   clojure.lang.Volatile clojure.lang.IDeref)` false (true), though `(class (volatile! 1))`
+   is `clojure.lang.Atom` here (`Volatile`) and so walks; `(defmulti m class) (defmethod m
+   clojure.lang.IDeref ...)` takes `:default` for a var and a delay (`:deref`) where an atom
+   takes the row; `(isa? (class *ns*) clojure.lang.IReference)` is a stack overflow (true).
+   `(supers clojure.lang.Var)`, `bases` and `instance?` already answer the oracle's.
+   Read, not changed: the class value reaches `%clojure-class-isa` (a program naming no
+   `java:` operator) with no row among `C%H-SUPERS`, and the function answers nil there;
+   the host walk (`%clojure-host-class-isa`, a program naming one) asks the stub class's
+   supers. Two ways were weighed, neither measured: a row per class of no keyword whose
+   values exist here, from the kinds' own lists (`ClojureValueClasses.Kind.VAR`, `DELAY`
+   ...), recorded where the class is spelled in a hierarchy position and, under
+   `allClassRows`, where the program makes such a value -- `C%H-CLASS-OBJECTS` then reads
+   the class value as the row's keyword (`%clojure-class-designator-key`) and the walk is
+   the rows'; or an arm of the class-designator family in `%clojure-class-isa` walking
+   `%clojure-bases` for a class value of no row, which a program making no class value
+   folds (`ClojureArms.Family.CLASS_DESIGNATOR`) but which the interpreter's host class
+   object does not take (`%clojure-designator-p` is false of it). Measure the
+   class-dispatch wasm modules before and after either.
+3. Compiling with the native binary was not tried: its image holds class designators and
    answers only registered reflection (`RT/baseLoader`'s `Thread.getContextClassLoader` among
    the calls).
 
 Done when item 1's remaining costs are cut or shown to be the analyzer's, with the numbers
-in `.kb/clojure-frontend.md`; items 2 to 4 closed or moved to items of their own.
+in `.kb/clojure-frontend.md`; items 2 and 3 closed or moved to items of their own.
 
 The probe (oracle: `1`, `3`, `[1 2 3]`, `[nil false]`, `[boom {:k 1}]`, `:bound`, `42`,
 `[1 2 3]`, `[2 3 4]`, `:x :x`, `7`, `ABC2`):

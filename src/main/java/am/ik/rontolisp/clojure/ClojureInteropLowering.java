@@ -259,6 +259,47 @@ final class ClojureInteropLowering {
 	}
 
 	/**
+	 * Whether a call of the instance member at this count is declared to answer a
+	 * {@code Throwable} or an array of them ({@code getCause}, {@code getSuppressed},
+	 * {@code getTargetException}): the answer may be the twin Java holds for an exception
+	 * of the program ({@code clojure.lisp}, {@code %clojure-twins}), which
+	 * {@link #HOST_ANSWER} reads as that exception. False for an unknown class or member,
+	 * whose call answers through it already ({@link #answersBytes}).
+	 * @param className the receiver's class, or null when it is unknown
+	 * @param designator the member, perhaps tagged ({@code m(T1,T2)})
+	 * @param arity the argument count
+	 * @return whether the answer may be or hold a twin
+	 */
+	static boolean answersThrowable(@Nullable String className, String designator, int arity) {
+		ClojureJavaClasses.JavaClass found = className == null ? null : ClojureHostClasses.find(className);
+		if (found == null) {
+			return false;
+		}
+		int tagged = designator.indexOf('(');
+		String member = tagged < 0 ? designator : designator.substring(0, tagged);
+		try {
+			for (ClojureJavaClasses.Member method : found.methods()) {
+				int count = method.parameterCount();
+				if (!method.name().equals(member) || method.isStatic()
+						|| count != arity && !(method.isVarArgs() && count - 1 <= arity)) {
+					continue;
+				}
+				String type = method.returnType();
+				while (ClojureHostClasses.isArray(type)) {
+					type = ClojureHostClasses.componentType(type);
+				}
+				if (ClojureHostClasses.isAssignable(ClojureThrowables.THROWABLE, type)) {
+					return true;
+				}
+			}
+			return false;
+		}
+		catch (LinkageError | SecurityException _) {
+			return false;
+		}
+	}
+
+	/**
 	 * Whether a static field's value may carry a {@code byte[]}: true unless the class
 	 * loads and has the public field, of a type that carries none.
 	 * @param className the class
@@ -3066,9 +3107,14 @@ final class ClojureInteropLowering {
 		}
 		// a declared class compiles the call against it (the oracle's typed refusals)
 		boolean typed = knownClass != null || cls != null || receiver instanceof LispString;
-		LispVal call = ClojureDecimalLowering.hostAnswer(ctx,
-				hostCall(ctx, JAVA_CALL, direct, 2, answersBytes(cls, designator, args.size(), false)), cls, designator,
-				args.size(), false);
+		boolean bytes = answersBytes(cls, designator, args.size(), false);
+		LispVal call = ClojureDecimalLowering.hostAnswer(ctx, hostCall(ctx, JAVA_CALL, direct, 2, bytes), cls,
+				designator, args.size(), false);
+		if (ctx.hostTarget && !bytes && answersThrowable(cls, designator, args.size())) {
+			// the cause or the suppressed exceptions Java holds as twins are the
+			// exceptions they stand for
+			call = ClojureLowerUtil.list(new LispSymbol(HOST_ANSWER), call);
+		}
 		if (cls != null && (ClojureTimeValueLowering.CLASSES.contains(cls)
 				|| ClojurePortableCalendarLowering.CLASSES.contains(cls) || ClojureDecimalLowering.CLASSES.contains(cls)
 				|| cls.equals("java.math.BigInteger")

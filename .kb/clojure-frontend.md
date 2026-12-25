@@ -504,10 +504,15 @@ throws".
   - Not at the `java:` boundary's three unmarshals (`.kb/java-interop.md`): the twin is a
     real `Throwable`, no `RontoJavaValue`, so the rule would be a weak table in each copy;
     here it is the Clojure boundary's, where every other value already comes back as itself.
-  - Left: a member DECLARED to answer a `Throwable` (`.getCause`, `.getSuppressed`) is not
-    wrapped in `%clojure-host-answer` (the wrap would cost the next site of a chain its
-    static receiver), so its answer is the twin: `identical?` tells it from the exception
-    while the readers and a rethrow read it as the exception (user page).
+  - A member declared to answer a `Throwable` reads through `%clojure-host-answer` only
+    where the site knows the receiver's class (else its call answers through it already).
+    Measured 2026-12-25, against the premise that the wrap costs the next site its static
+    receiver: a `..` step threads the declared return whatever the step before lowered
+    to, a nested call never read a class off a member call, and a typed call takes the
+    exception as its receiver (the boundary hands Java the twin), so
+    `(.. t getCause getSuppressed)` and `(.getMessage (.getTargetException t))` answer as
+    before. Cost: the call at each such site (a JVM class of four +45 B, 314,250 ->
+    314,295); `examples/clojure/java-interop.clj` byte-identical as a class and as wasm.
   - A condition standing for no host exception (a runtime error) crosses as
     `%clojure-host-object`'s identity handle (`%clojure-host-value`), where it was `class
     LispInstance cannot be cast to class java.lang.Object`; a member taking a `Throwable`
@@ -524,8 +529,9 @@ throws".
 - Pins: `ClojureInteropTest#aFailedHostCallIsCaughtAsTheExceptionTheHostThrew`,
   `#aCaughtHostExceptionRethrowsAndWrapsAsItself`,
   `#anExceptionPassedToAHostMemberIsAHostThrowableOfItsClass` (the round trips: an
-  `AtomicReference`, an `ArrayList`, a fn Java calls, a rethrown cause, a runtime error, an
-  exception only Java held across `System/gc`);
+  `AtomicReference`, an `ArrayList`, a fn Java calls, a rethrown cause, a cause and a
+  suppressed exception of typed and untyped receivers, a runtime error, an exception only
+  Java held across `System/gc`);
   `ClojureLibraryTest#aHostExceptionIsMadeOnlyByAJavaOperatorWhereTheHostIs`,
   `ClojureProjectNamespacesTest#aClojureExceptionCaughtInCommonLispCarriesItsHostException`.
 
