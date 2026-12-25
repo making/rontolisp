@@ -50,7 +50,7 @@ level alone, never by the program:
     400,039 -> 400,038, `ring-hello` 173,748 -> 173,747, word-frequency 34,395 -> 34,383); a module with
     neither arithmetic nor a comparison of its own takes `_as_f64` in, 338 B. Outside EH mode `_int_val`
     reads it (3 B less) and one past an `i64` still traps.
-  - A negative count is the list on every backend; SBCL's `type-error` in the body would be 36 B a Worker
+  - A negative count is the list on every backend; SBCL's `type-error` in the body would be 37 B a Worker
     (httpbin's, hello-clack's), the compound type and its landing.
   - **The shape is what a program of one site pays**, whose walk the last single-call-site move puts back at
     the site: the list in its local at the end (a call of `_car` behind it then takes a `local.get`), nil

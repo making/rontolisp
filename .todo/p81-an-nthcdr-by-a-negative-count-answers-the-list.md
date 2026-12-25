@@ -13,7 +13,7 @@ knows its count is not negative can test it for zero, 3 B a walk less, which doe
 
 ## Plan
 
-1. Take the 36 B, or find where a module has them already: `last`'s and `butlast`'s refusal is written out at every site
+1. Take the 37 B, or find where a module has them already: `last`'s and `butlast`'s refusal is written out at every site
    (`LispMacroExpander.negativeCountCheck`), and one helper could read and refuse all three counts.
 2. `emitNthcdrCount` reads the count unsigned, so a negative one is 0 there: the refusal wants the signed truncation.
    A literal negative count is no walk at all (`WasmNthcdrCompiler`).
