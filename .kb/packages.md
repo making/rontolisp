@@ -997,7 +997,9 @@ a function operator only on nil (every `(:count ...)`, `mito:count-dao`).
   keyword designator, P1 0.9 -> 1.7 s, the JVM 0.45 -> 0.6 s (2026-12-25). The rows hold no nickname, so
   the keyword cannot be taken as it stands.
 - ANSI `packages`, the JVM and wasm: `find-symbol.5` and `find-symbol.order.1` pass and no other test moved
-  (459 -> 461 of the 498 beside `find-all-symbols.1` and `.2`, 2026-12-25). `find-symbol.11` answers
+  (459 -> 461 of the 498 beside `find-all-symbols.1` and `.2`, 2026-12-25). `find-symbol.1` builds a
+  symbol: `__format_arg0`, a temporary of the `format` lowering, is an unlisted read of `CL-TEST` there,
+  which makes it not known whole; a plain `format` in a package does not. `find-symbol.11` answers
   `(NIL NIL)` and fails: the driver reads the tests in `cl-user`, so `CL-TEST` never had the name (the
   interpreter's answer too).
 - Pinned by ci-spec `intern-of-an-internal-name-is-the-read-symbol` and
