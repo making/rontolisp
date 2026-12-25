@@ -2717,6 +2717,14 @@ public final class LispEvaluator {
 			return new LispCons(inst.layout().kind() == LispLayout.Kind.CLASS ? LispTrue.INSTANCE : LispNil.INSTANCE,
 					list);
 		}));
+		this.globalEnv.defineFunction(LispNames.OBJ_SLOT_INDEX, new LispFunction(LispNames.OBJ_SLOT_INDEX, args -> {
+			if (args.size() != 2) {
+				Environment.requireCallShape(LispNames.OBJ_SLOT_INDEX, args);
+			}
+			int index = args.get(0) instanceof LispInstance inst && args.get(1) instanceof LispSymbol name
+					? inst.layout().slotIndex(name.unqualifiedName()) : -1;
+			return index < 0 ? LispNil.INSTANCE : new LispInteger(index);
+		}));
 		this.globalEnv.defineFunction(LispNames.CLASS_OF, new LispFunction(LispNames.CLASS_OF, args -> {
 			requireSingleArg(LispNames.CLASS_OF, args);
 			// The class METAOBJECT of any value: the memoized standard-class instance
@@ -3149,12 +3157,12 @@ public final class LispEvaluator {
 		this.globalEnv.defineFunction(LispNames.SIMPLE_CONDITION_FORMAT_CONTROL,
 				new LispFunction(LispNames.SIMPLE_CONDITION_FORMAT_CONTROL, args -> {
 					requireSingleArg(LispNames.SIMPLE_CONDITION_FORMAT_CONTROL, args);
-					return conditionSlotValue(args.get(0), "format-control");
+					return conditionSlotValue(args.get(0), "FORMAT-CONTROL");
 				}));
 		this.globalEnv.defineFunction(LispNames.SIMPLE_CONDITION_FORMAT_ARGUMENTS,
 				new LispFunction(LispNames.SIMPLE_CONDITION_FORMAT_ARGUMENTS, args -> {
 					requireSingleArg(LispNames.SIMPLE_CONDITION_FORMAT_ARGUMENTS, args);
-					return conditionSlotValue(args.get(0), "format-arguments");
+					return conditionSlotValue(args.get(0), "FORMAT-ARGUMENTS");
 				}));
 		this.globalEnv.defineFunction(LispNames.SLOT_BOUNDP, new LispFunction(LispNames.SLOT_BOUNDP, args -> {
 			if (args.size() != 2) {
@@ -6870,7 +6878,7 @@ public final class LispEvaluator {
 			return !(slotNames instanceof LispNil);
 		}
 		for (LispVal cursor = slotNames; cursor instanceof LispCons cell; cursor = cell.cdr()) {
-			if (cell.car() instanceof LispSymbol name && name.unqualifiedName().equalsIgnoreCase(slot.baseName())) {
+			if (cell.car() instanceof LispSymbol name && name.unqualifiedName().equals(slot.baseName())) {
 				return true;
 			}
 		}
@@ -6885,8 +6893,9 @@ public final class LispEvaluator {
 
 	/**
 	 * The slot of an instance named by a (runtime) symbol, or null when the value is not
-	 * an instance or its layout has no slot of that name. The layout rides on the value,
-	 * so this resolves a {@code defstruct} instance as readily as a CLOS one.
+	 * an instance or its layout has no slot of that name: the compile paths'
+	 * {@code %obj-slot-index}. The layout rides on the value, so this resolves a
+	 * {@code defstruct} instance as readily as a CLOS one.
 	 */
 	private @Nullable SlotRef instanceSlotRef(LispVal instance, LispVal slotName) {
 		if (!(instance instanceof LispInstance inst) || !(slotName instanceof LispSymbol slotSym)) {
@@ -6903,23 +6912,14 @@ public final class LispEvaluator {
 				.findClass(tag.substring(LispLayout.CLASS_TAG_PREFIX.length()));
 			if (info != null) {
 				for (ClosRegistry.SlotSpec spec : info.slots()) {
-					if (spec.baseName().equalsIgnoreCase(base) && spec.sharedCellVar() != null) {
+					if (spec.baseName().equals(base) && spec.sharedCellVar() != null) {
 						return new CellSlotRef(this.globalEnv, spec.sharedCellVar());
 					}
 				}
 			}
 		}
-		List<String> slotNames = inst.layout().slotNames();
-		for (int i = 0; i < slotNames.size(); i++) {
-			// Case-insensitive: a Java-side caller (conditionSlotValue passes the
-			// built-in "format-control"/"format-arguments") spells the slot lowercase,
-			// while an upcase-read condition registers its slots upcased -- the same
-			// reconciliation LispMacroExpander.expandConditionSlotReader makes.
-			if (slotNames.get(i).equalsIgnoreCase(base)) {
-				return new InstanceSlotRef(inst, i);
-			}
-		}
-		return null;
+		int index = inst.layout().slotIndex(base);
+		return index < 0 ? null : new InstanceSlotRef(inst, index);
 	}
 
 	/**
