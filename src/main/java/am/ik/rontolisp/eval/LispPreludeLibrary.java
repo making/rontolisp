@@ -2446,22 +2446,26 @@ public final class LispPreludeLibrary {
 		// answers t without a change, nil for unintern -- a keyword is present in
 		// KEYWORD). The interpreter binds natives over its live registry instead. Only
 		// unintern reads what the used packages export: it is no part of
-		// %runtime-package-op.
+		// %runtime-package-op. A program that makes no package gets the forms of
+		// FROZEN_PACKAGE_SOURCES.
 		SOURCES.put(LispNames.SHADOW, """
 				(defun shadow (%sh-names &optional (%sh-pkg *package*))
+				  (dolist (%sh-n (if (listp %sh-names) %sh-names (list %sh-names)))
+				    (%string %sh-n))
 				  (%runtime-package-op "SHADOW" %sh-names %sh-pkg))
 				""");
 		SOURCES.put(LispNames.SHADOWING_IMPORT, """
 				(defun shadowing-import (%si-syms &optional (%si-pkg *package*))
-				  (%runtime-package-op "SHADOWING-IMPORT" %si-syms %si-pkg))
+				  (%runtime-package-op "SHADOWING-IMPORT" %si-syms (%require-symbols %si-syms %si-pkg)))
 				""");
 		SOURCES.put(LispNames.UNINTERN,
 				"""
 						(defun unintern (%un-sym &optional (%un-pkg *package*))
+						  (%check-symbol %un-sym nil)
 						  (%require-packages "UNINTERN" (list %un-pkg))
 						  (let* ((%un-s (%string (find-package %un-pkg)))
 						         (%un-e (%runtime-package-find %un-s))
-						         (%un-name (if (symbolp %un-sym) (%symbol-name %un-sym) ""))
+						         (%un-name (%symbol-name %un-sym))
 						         (%un-hit (assoc %un-name (cadddr %un-e) :test #'string=)))
 						    (cond ((null %un-e) (and (keywordp %un-sym) (string= %un-s "KEYWORD")))
 						          ((and %un-hit (eq (cadr %un-hit) %un-sym))
@@ -2587,7 +2591,7 @@ public final class LispPreludeLibrary {
 						                (t (%runtime-member-op %rpo-op %rpo-e %rpo-x))))))
 						    t))
 						(defun %runtime-member-op (%rmo-op %rmo-e %rmo-x)
-						  (let* ((%rmo-name (if (stringp %rmo-x) %rmo-x (%symbol-name %rmo-x)))
+						  (let* ((%rmo-name (%string %rmo-x))
 						         (%rmo-members (cadddr %rmo-e))
 						         (%rmo-hit (assoc %rmo-name %rmo-members :test #'string=)))
 						    (cond ((string= %rmo-op "IMPORT")
@@ -2687,10 +2691,16 @@ public final class LispPreludeLibrary {
 				  (dolist (%rqp-p %rqp-pkgs t)
 				    (if (null (find-package %rqp-p)) (%no-such-package %rqp-op %rqp-p))))
 				""");
+		SOURCES.put(LispNames.REQUIRE_SYMBOLS_INTERNAL, """
+				(defun %require-symbols (%rqs-syms %rqs-value)
+				  (dolist (%rqs-s (if (listp %rqs-syms) %rqs-syms (list %rqs-syms)) %rqs-value)
+				    (if (stringp %rqs-s) nil (%check-symbol %rqs-s nil))))
+				""");
 		SOURCES.put(LispNames.USE_PACKAGE_INTERNAL, """
 				(defun %use-package (%upk-used %upk-pkg)
 				  (let ((%upk-list (if (listp %upk-used) %upk-used (list %upk-used))))
-				    (%require-packages "USE-PACKAGE" (append %upk-list (list %upk-pkg)))
+				    (%require-packages "USE-PACKAGE" %upk-list)
+				    (%require-packages "USE-PACKAGE" (list %upk-pkg))
 				    (if (and %upk-list (eq (find-package %upk-pkg) :keyword))
 				        (%package-error :keyword "USE-PACKAGE: KEYWORD cannot use a package")
 				        t)))
@@ -6966,6 +6976,27 @@ public final class LispPreludeLibrary {
 					  (cdr (assoc name %compiler-macro-function-writes%)))
 					""");
 
+	/**
+	 * The member-table operators of a program that makes no package as it runs
+	 * ({@link #mutatesPackages}). Every package is one of the source, whose registry is
+	 * frozen: they check their operands and answer, {@code unintern} whether the symbol
+	 * is a keyword of {@code KEYWORD}.
+	 */
+	private static final Map<String, String> FROZEN_PACKAGE_SOURCES = Map.of(LispNames.SHADOW, """
+			(defun shadow (%sh-names &optional (%sh-pkg *package*))
+			  (dolist (%sh-n (if (listp %sh-names) %sh-names (list %sh-names)))
+			    (%string %sh-n))
+			  (%require-packages "SHADOW" (list %sh-pkg)))
+			""", LispNames.SHADOWING_IMPORT, """
+			(defun shadowing-import (%si-syms &optional (%si-pkg *package*))
+			  (%require-packages "SHADOWING-IMPORT" (%require-symbols %si-syms (list %si-pkg))))
+			""", LispNames.UNINTERN, """
+			(defun unintern (%un-sym &optional (%un-pkg *package*))
+			  (%check-symbol %un-sym nil)
+			  (%require-packages "UNINTERN" (list %un-pkg))
+			  (and (keywordp %un-sym) (eq (find-package %un-pkg) :keyword)))
+			""");
+
 	static {
 		READTABLE_ARMS.put(LispNames.READ,
 				"(%rtr-read (or stream *standard-input*) eof-error-p eof-value recursive-p nil)");
@@ -7452,11 +7483,12 @@ public final class LispPreludeLibrary {
 	 * form
 	 * @param checksPathnameKeywords whether it can hand {@code make-pathname} a keyword
 	 * tail the operator refuses ({@link #mayMisspellPathnameKeywords})
+	 * @param makesPackages whether it can make a package ({@link #mutatesPackages})
 	 */
 	private record Variant(boolean readtables, boolean writesMacros, boolean writesCompilerMacros,
-			java.util.Set<String> wide, boolean checksPathnameKeywords) {
+			java.util.Set<String> wide, boolean checksPathnameKeywords, boolean makesPackages) {
 
-		static final Variant INTERPRETER = new Variant(true, false, false, VALUES_SOURCES.keySet(), true);
+		static final Variant INTERPRETER = new Variant(true, false, false, VALUES_SOURCES.keySet(), true, true);
 
 		/** The forms of a source {@link #ownSource} answers, by the source. */
 		private static final Map<String, List<LispVal>> FORMS = new ConcurrentHashMap<>();
@@ -7470,7 +7502,7 @@ public final class LispPreludeLibrary {
 						.stream()
 						.filter(name -> tellsTheWideForm(name, spelled))
 						.collect(java.util.stream.Collectors.toUnmodifiableSet()),
-					mayMisspellPathnameKeywords(spelled));
+					mayMisspellPathnameKeywords(spelled), mutatesPackages(spelled));
 		}
 
 		private static boolean selectedBy(String entry, Spellings spelled) {
@@ -7485,6 +7517,9 @@ public final class LispPreludeLibrary {
 			}
 			if (source == null && this.wide.contains(key)) {
 				source = VALUES_SOURCES.get(key);
+			}
+			if (source == null && !this.makesPackages) {
+				source = FROZEN_PACKAGE_SOURCES.get(key);
 			}
 			if (this.checksPathnameKeywords && LispNames.MAKE_PATHNAME.equals(key)) {
 				source = String.valueOf(source == null ? SOURCES.get(key) : source)
@@ -8295,6 +8330,11 @@ public final class LispPreludeLibrary {
 			return spelled.spellsAny(RUNTIME_PACKAGE_OPERATORS) && spelled.walkedAny("packages-looked-up",
 					am.ik.rontolisp.macro.LispMacroExpander::looksPackagesUp, RUNTIME_PACKAGE_OPERATORS);
 		}
+		// %require-symbols: the check of what export, unexport and import take.
+		if (LispNames.REQUIRE_SYMBOLS_INTERNAL.equals(entry)) {
+			return spelled.spellsAny(SYMBOL_TAKING_OPERATORS) && spelled.walkedAny("symbols-checked",
+					am.ik.rontolisp.macro.LispMacroExpander::checksSymbols, SYMBOL_TAKING_OPERATORS);
+		}
 		// %use-package: the use-package lowering of such a program, for a package that
 		// may be missing or KEYWORD.
 		if (LispNames.USE_PACKAGE_INTERNAL.equals(entry)) {
@@ -8337,6 +8377,9 @@ public final class LispPreludeLibrary {
 	}
 
 	private static final String[] RUNTIME_PACKAGE_OPERATORS = am.ik.rontolisp.macro.LispMacroExpander.RUNTIME_PACKAGE_OPERATORS
+		.toArray(String[]::new);
+
+	private static final String[] SYMBOL_TAKING_OPERATORS = am.ik.rontolisp.macro.LispMacroExpander.SYMBOL_TAKING_OPERATORS
 		.toArray(String[]::new);
 
 	/**

@@ -3844,11 +3844,12 @@ public final class LispEvaluator {
 					throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
 							name + " expects 1 or 2 arguments, got " + args.size());
 				}
+				List<LispVal> symbols = symbolOperands(args.get(0));
 				String target = targetPackage(name, args);
 				// A symbol or a LIST of symbols, like CL; a symbol homed elsewhere must
 				// be accessible in the target, and a name conflict signals, both as a
 				// catchable package-error.
-				this.packageResolver.exportSymbols(symbolSpellings(name, args.get(0), target), target, export);
+				this.packageResolver.exportSymbols(symbolSpellings(symbols, target), target, export);
 				return LispTrue.INSTANCE;
 			}));
 		}
@@ -4159,16 +4160,8 @@ public final class LispEvaluator {
 				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
 						LispNames.SHADOW + " expects 1 or 2 arguments, got " + args.size());
 			}
-			List<String> names = new ArrayList<>();
 			// A string designator or a LIST of them, like CL.
-			if (args.get(0) instanceof LispCons list) {
-				for (LispVal element : list.toList()) {
-					names.add(packageDesignator(element));
-				}
-			}
-			else if (!(args.get(0) instanceof LispNil)) {
-				names.add(packageDesignator(args.get(0)));
-			}
+			List<String> names = eachDesignated(args.get(0), LispEvaluator::packageDesignator);
 			this.packageResolver.shadowSymbols(names, targetPackage(LispNames.SHADOW, args));
 			return LispTrue.INSTANCE;
 		}));
@@ -4177,9 +4170,9 @@ public final class LispEvaluator {
 				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
 						LispNames.SHADOWING_IMPORT + " expects 1 or 2 arguments, got " + args.size());
 			}
+			List<LispVal> symbols = symbolOperands(args.get(0));
 			String target = targetPackage(LispNames.SHADOWING_IMPORT, args);
-			this.packageResolver
-				.shadowingImportSymbols(symbolSpellings(LispNames.SHADOWING_IMPORT, args.get(0), target), target);
+			this.packageResolver.shadowingImportSymbols(symbolSpellings(symbols, target), target);
 			return LispTrue.INSTANCE;
 		}));
 		this.globalEnv.defineFunction(LispNames.UNINTERN, new LispFunction(LispNames.UNINTERN, args -> {
@@ -4187,9 +4180,13 @@ public final class LispEvaluator {
 				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
 						LispNames.UNINTERN + " expects 1 or 2 arguments, got " + args.size());
 			}
+			if (args.get(0) instanceof LispString) {
+				throw OperandTypeException.of(args.get(0), OperandTypes.Kind.SYMBOL);
+			}
+			LispVal symbol = symbolOperand(args.get(0));
 			String target = targetPackage(LispNames.UNINTERN, args);
-			String spelling = symbolSpelling(LispNames.UNINTERN, args.get(0), target);
-			return this.packageResolver.uninternSymbol(spelling, target) ? LispTrue.INSTANCE : LispNil.INSTANCE;
+			return this.packageResolver.uninternSymbol(symbolSpelling(symbol, target), target) ? LispTrue.INSTANCE
+					: LispNil.INSTANCE;
 		}));
 		this.globalEnv.defineFunction(LispNames.PACKAGE_SHADOWING_SYMBOLS,
 				new LispFunction(LispNames.PACKAGE_SHADOWING_SYMBOLS, args -> {
@@ -4513,10 +4510,11 @@ public final class LispEvaluator {
 				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
 						LispNames.IMPORT + " expects 1 or 2 arguments, got " + args.size());
 			}
+			List<LispVal> symbols = symbolOperands(args.get(0));
 			String target = targetPackage(LispNames.IMPORT, args);
 			// A symbol or a LIST of symbols, like CL; a different symbol of the same
 			// name already present in the target is a name conflict (package-error).
-			this.packageResolver.importSymbols(symbolSpellings(LispNames.IMPORT, args.get(0), target), target);
+			this.packageResolver.importSymbols(symbolSpellings(symbols, target), target);
 			return LispTrue.INSTANCE;
 		}));
 		// symbol-package: the same keyword shape find-package yields, so the two are
@@ -17381,10 +17379,26 @@ public final class LispEvaluator {
 
 	/** {@link #existingPackage} of a designator or of each of a list of them. */
 	private List<String> existingPackages(String operator, LispVal designators) {
-		if (designators instanceof LispCons list) {
-			return list.toList().stream().map(element -> existingPackage(operator, element)).toList();
+		return eachDesignated(designators, element -> existingPackage(operator, element));
+	}
+
+	/**
+	 * What a value a package operator takes one or a list of stands for, element by
+	 * element; the end of a dotted list is the type-error of the walk the compiled
+	 * backends make.
+	 */
+	private static <T> List<T> eachDesignated(LispVal value, java.util.function.Function<LispVal, T> element) {
+		if (!(value instanceof LispCons)) {
+			return value instanceof LispNil ? List.of() : List.of(element.apply(value));
 		}
-		return designators instanceof LispNil ? List.of() : List.of(existingPackage(operator, designators));
+		List<T> out = new ArrayList<>();
+		LispVal rest = value;
+		while (rest instanceof LispCons cell) {
+			out.add(element.apply(cell.car()));
+			rest = cell.cdr();
+		}
+		Environment.requireListEnd(LispNames.ENDP, rest, OperandTypes.Kind.LIST);
+		return out;
 	}
 
 	/**
@@ -17454,10 +17468,7 @@ public final class LispEvaluator {
 
 	/** {@link #newPackageName} of one name or of each of a list of them. */
 	private static List<String> newPackageNames(LispVal val) {
-		if (val instanceof LispCons cons) {
-			return cons.toList().stream().map(LispEvaluator::newPackageName).toList();
-		}
-		return val instanceof LispNil ? List.of() : List.of(newPackageName(val));
+		return eachDesignated(val, LispEvaluator::newPackageName);
 	}
 
 	/**
@@ -17474,17 +17485,18 @@ public final class LispEvaluator {
 			try {
 				return this.packageResolver.resolve(cons);
 			}
-			catch (am.ik.rontolisp.DefpackageException ex) {
-				String missing = ex.missingSymbol();
-				if (missing == null) {
+			catch (LispPackageException ex) {
+				String missing = ex instanceof am.ik.rontolisp.DefpackageException refused ? refused.missingSymbol()
+						: null;
+				if (!(ex instanceof am.ik.rontolisp.DefpackageException definition) || missing == null) {
 					throw packageError(ex);
 				}
 				String message = java.util.Objects.requireNonNullElse(ex.getMessage(), LispNames.DEFPACKAGE);
 				// The correctable case (SBCL's "INTERN it."): a CONTINUE restart that
 				// interns the name in the source package, after which the definition
 				// is tried again and finds it.
-				eval(packageErrorForm(message, packageSlot(message, ex.designator()), true), this.globalEnv);
-				this.packageResolver.internSpellingIn(ex.designator(), missing, true);
+				eval(packageErrorForm(message, packageSlot(message, definition.designator()), true), this.globalEnv);
+				this.packageResolver.internSpellingIn(definition.designator(), missing, true);
 			}
 		}
 	}
@@ -17494,12 +17506,16 @@ public final class LispEvaluator {
 
 	/**
 	 * The condition of an operation the resolver refused, its handlers run: a
-	 * {@code program-error} for a malformed {@code defpackage}, else a
-	 * {@code package-error}. A plain {@link LispPackageException} names its package in
-	 * the text alone; one that is the current package no form named, so the slot holds
-	 * the value of {@code *package*}.
+	 * {@code program-error} for a malformed {@code defpackage}, a {@code type-error} for
+	 * a value that names nothing, else a {@code package-error}. A plain
+	 * {@link LispPackageException} names its package in the text alone; one that is the
+	 * current package no form named, so the slot holds the value of {@code *package*}.
 	 */
 	private LispEvalException packageError(RuntimeException refusal) {
+		if (refusal instanceof LispPackageException ex && ex.noDesignator() != null) {
+			return OperandTypeException.notOfType(ex.noDesignator(), OperandTypes.STRING_DESIGNATOR_TYPE,
+					LispNames.STRING);
+		}
 		String message = String.valueOf(refusal.getMessage());
 		String name = message.startsWith(NO_SUCH_PACKAGE) ? message.substring(NO_SUCH_PACKAGE.length()) : "";
 		if (refusal instanceof am.ik.rontolisp.RuntimePackageException runtime) {
@@ -20266,38 +20282,45 @@ public final class LispEvaluator {
 	}
 
 	/**
-	 * The stored spelling of a SYMBOL argument of the package operators ({@code export} /
-	 * {@code import} / {@code shadowing-import} / {@code unintern}): {@code t} and
-	 * {@code nil} are the standard symbols of those names, and a STRING -- not a symbol
-	 * in CL, accepted here for the programs that spell one -- names the target package's
-	 * own symbol.
+	 * The symbols {@code export} / {@code unexport} / {@code import} /
+	 * {@code shadowing-import} take, one or a list of them, a bare {@code nil} the empty
+	 * list. Any other value is a type-error, before the package is looked up
+	 * ({@code %require-symbols} on the compiled backends).
 	 */
-	private static String symbolSpelling(String operator, LispVal val, String targetPackage) {
+	private static List<LispVal> symbolOperands(LispVal val) {
+		return eachDesignated(val, LispEvaluator::symbolOperand);
+	}
+
+	/**
+	 * A SYMBOL argument of the package operators, or a STRING -- not a symbol in CL,
+	 * accepted here for the programs that spell one.
+	 */
+	private static LispVal symbolOperand(LispVal val) {
 		return switch (val) {
-			case LispSymbol sym -> sym.name();
-			case LispTrue ignored -> "T";
-			case LispNil ignored -> "NIL";
-			case LispString str -> LispNames.CL_USER_PKG.equalsIgnoreCase(targetPackage) ? str.value()
-					: PackageRegistry.qualifyInternal(targetPackage, str.value());
-			default -> throw OperandTypeException.of(val, OperandTypes.Kind.SYMBOL, operator);
+			case LispSymbol sym -> sym;
+			case LispTrue t -> t;
+			case LispNil nil -> nil;
+			case LispString str -> str;
+			default -> throw OperandTypeException.of(val, OperandTypes.Kind.SYMBOL);
 		};
 	}
 
 	/**
-	 * The spellings of a symbol-or-list-of-symbols argument (see
-	 * {@link #symbolSpelling}); a bare {@code nil} is the empty list.
+	 * The stored spelling of a {@link #symbolOperand}: {@code t} and {@code nil} are the
+	 * standard symbols of those names, a string names the target package's own symbol.
 	 */
-	private static List<String> symbolSpellings(String operator, LispVal val, String targetPackage) {
-		List<String> out = new ArrayList<>();
-		if (val instanceof LispCons list) {
-			for (LispVal element : list.toList()) {
-				out.add(symbolSpelling(operator, element, targetPackage));
-			}
-		}
-		else if (!(val instanceof LispNil)) {
-			out.add(symbolSpelling(operator, val, targetPackage));
-		}
-		return out;
+	private static String symbolSpelling(LispVal symbol, String targetPackage) {
+		return switch (symbol) {
+			case LispTrue ignored -> "T";
+			case LispNil ignored -> "NIL";
+			case LispString str -> LispNames.CL_USER_PKG.equalsIgnoreCase(targetPackage) ? str.value()
+					: PackageRegistry.qualifyInternal(targetPackage, str.value());
+			default -> ((LispSymbol) symbol).name();
+		};
+	}
+
+	private static List<String> symbolSpellings(List<LispVal> symbols, String targetPackage) {
+		return symbols.stream().map(symbol -> symbolSpelling(symbol, targetPackage)).toList();
 	}
 
 	/**

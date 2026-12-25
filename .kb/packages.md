@@ -741,6 +741,14 @@ drivers; the continuation line is blanked to the same width. Pinned by
   before they change anything** (`%require-packages`), in SBCL's order: the packages to use before the one
   that is to use them, `unuse-package`'s after it. `make-package` looks `:use` up between the conflicts of
   the name and of the nicknames.
+  - **The symbols are checked before the package** (`%require-symbols`: a symbol, a string or a list of them, a
+    dotted end the `LIST` type-error of the `dolist`; `shadow` and `unintern` in their defuns). A literal
+    operand needs no check (`checksSymbols`); outside EH mode none is made, as by `%check-symbol`. SBCL looks
+    the package up before the elements of a list, answers a `package-error` of package `NIL` for one that is no
+    symbol, and takes no string.
+  - A program of one computed `export`, P1 raw / `gzip -9`, 2026-12-25: without a handler the same bytes,
+    behind one that prints the condition 3,388 / 1,810 -> 16,516 / 7,003 (the first condition it can print
+    brings the printer), into a computed package 19,179 / 9,328 -> 19,326 / 9,375.
   - A program that can mutate packages always checks, in the helpers below. Any other leaves the check
     out where the package is not named, is `*package*`, or is a literal of its table (`packagesToLookUp`).
     The prelude's selection asks the same before a table exists, over `cl` and `cl-user` alone
@@ -766,11 +774,15 @@ drivers; the continuation line is blanked to the same width. Pinned by
   - P1 raw / `gzip -9`, 2026-12-25: `(shadow "X" "NOPE")` alone 63,920 / 36,353 -> 7,411 / 4,085; one
     `make-package` with a `shadow` 83,001 / 42,078 -> 62,698 / 33,724, with an `import` or a `use-package` the
     same, with a computed `export` 84,239 / 42,394 -> 75,686 / 40,267; an evaluated `defpackage` 399,326 /
-    120,262 -> 391,721 / 116,574. `unintern` in a program that makes no package 63,920 / 36,356 -> 31,824 /
-    22,663: 24 KB of it is the externals, which nothing asks there. A program without these operators and the
-    Lisp Workers keep their bytes.
+    120,262 -> 391,721 / 116,574. A program without these operators and the Lisp Workers keep their bytes.
+- **A program that makes no package gets `shadow`, `shadowing-import` and `unintern` that check their operands
+  and answer** (`LispPreludeLibrary.FROZEN_PACKAGE_SOURCES`, by `mutatesPackages`): every package is one of the
+  source, and `unintern` is true of a keyword in `KEYWORD` alone. P1 raw / `gzip -9`, 2026-12-25:
+  `(unintern 'car "NOPE")` 28,515 / 22,824 -> 5,752 / 2,815 (the class 476,845 -> 22,596), `(shadow "X" "NOPE")`
+  6,066 / 3,907 -> 5,787 / 2,823.
 - **The interpreter's natives signal through one seam**: `LispEvaluator.apply` turns a `LispPackageException`
-  or a `RuntimePackageException` a built-in throws into a `package-error` (`packageError`). A native that
+  or a `RuntimePackageException` a built-in throws into a `package-error` (`packageError`), a `type-error`
+  where it holds the value that names nothing (`noDesignator`: `(eval '(in-package 42))`). A native that
   reaches the resolver catches neither; one that escapes ends the program past every handler.
 - **A use list or an import may name a package that is gone** (deleted, renamed) or `KEYWORD`: the resolver's
   walks ask `PackageRegistry.find`, not `get`, which throws. The colon of a gone package's symbol is what it
@@ -1187,7 +1199,7 @@ the `*package*` runtime-variable cases, the runtime-tier create/delete/rename/ga
 `LispEvaluatorTest#{packageDefaultsToClUser,packageVarIsReadWhenTheFormRunsNotWhenItIsResolved,setqOfPackageVarSwitchesTheCurrentPackage,withStandardIoSyntaxBindsTheStandardTable,runtimeMakeDeleteRenamePackage,runtimePackageFailuresSignalCatchablePackageErrors,runtimePackageEnumeration}`,
 `JvmLispCompilerTest#{compileAndRunPackageVarIsReadWhenTheFormRuns,compileAndRunRuntimePackageApi}`,
 `WasmLispCompilerIntegrationTest#{packageVarIsReadWhenTheFormRuns,runtimePackageApi}`,
-`PackageResolverTest#{unusePackageDirectiveNarrowsTheUseList,unusePackageAcceptsADesignatorListATargetAndRejectsUnknownNames,unusePackageWithAComputedDesignatorOrABadArityStaysARuntimeCall,defpackageNestedIsLeftVerbatimForTheRuntimeTier,defpackageInternClauseOwnsTheNamesWithoutExportingThem,defpackageDesignatorsAcceptCharacters,interpreterDefpackageProductsJoinTheRuntimeTier,defpackageClauseViolationsAreHardErrorsAtTopLevel}`,
+`PackageResolverTest#{unusePackageDirectiveNarrowsTheUseList,unusePackageAcceptsADesignatorListATargetAndRejectsUnknownNames,aPackageDirectiveOfAComputedDesignatorABadArityOrADottedListStaysARuntimeCall,defpackageNestedIsLeftVerbatimForTheRuntimeTier,defpackageInternClauseOwnsTheNamesWithoutExportingThem,defpackageDesignatorsAcceptCharacters,interpreterDefpackageProductsJoinTheRuntimeTier,defpackageClauseViolationsAreHardErrorsAtTopLevel}`,
 `LispEvaluatorTest#{runtimeUnusePackageNarrowsTheUseList,nonTopLevelDefpackageRegistersARuntimePackage,defpackageClauseViolationsSignalProgramError,defpackageNicknameAndPackageErrorsArePackageErrors,defpackageImportOfAMissingSymbolOffersAContinueRestartThatInternsIt,defpackageInternOfAnInheritedNameFindsTheInheritedSymbol}`,
 the member table: `LispEvaluatorTest#{internRecordsAMemberOfARuntimePackage,usePackageInheritsARuntimePackagesExports,shadowMintsAPresentSymbolAheadOfTheInheritedOne,shadowingImportDisplacesThePresentSymbol,uninternRemovesAMemberAndUnhomesTheSymbol,exportAndImportCheckAccessibilityAndConflicts,withPackageIteratorWalksTheMemberTable,doSymbolsSpellsARedirectAtItsHomeAndAClNameBare,findSymbolAnswersTheStandardSymbolsThroughAUsePackage,defpackageAnswersThePackageKeyword}`,
 and `LonePackageOperationFixture`, one package operation alone too: `LispEvaluatorTest#lonePackageOperation`,
