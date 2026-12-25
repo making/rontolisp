@@ -850,21 +850,24 @@ registry reaches (inherited, imported, re-exported), not a build homed in the as
 - **Literal name and package**: folded to `PackageResolver.bakedAccessible` whenever it differs from
   the build, status too (`expandFindSymbolStatus`).
 - **Computed name or designator**: `LispMacroExpander.injectBakedAccess` prepends `%baked-access%`
-  rows (`PackageResolver.bakedAccessRows`) with `%baked-access`/`%baked-access-status`, and rewrites
-  `%symbol-in-package` to read them first. A row: present entries differing from the build, non-`cl`
-  uses, and exports of used packages at their true home; decoded into an `equal` hash table on first
-  lookup. The entries of a row (status letter, where the name starts, spelling) are sorted and
-  front-coded by `PackedSpellings`, so one status and one home are written once; the lookup's loops over
-  nicknames and over uses are emitted where the table has some. A literal-designator site ships its package's row; a computed designator (or
-  `uiop:symbol-call`) ships every PROGRAM package's, NOT a pre-seeded shim's (uiop alone re-exports
-  hundreds) -- computed lookups in shims keep the shim spelling. The package-walk normalizer is
-  exempt. The status half takes a keyword designator as is.
+  rows (`PackageResolver.bakedAccessRows`) with `%baked-access`, and rewrites `%symbol-in-package` to
+  read them first. A row is `(K PRESENT WHOLE EXPORTS . USES)`, what it has nothing to say in left off
+  its end: K the keyword `find-package` answers (every reader has asked it, so no nickname travels), the
+  present entries differing from the build, the exports of a used package at their true home, the
+  non-`cl` uses. The first lookup decodes them into an `equal` hash table and puts it in PRESENT's
+  place. The entries (status letter, where the name starts, spelling) are sorted and front-coded by
+  `PackedSpellings`, so one status and one home are written once. A literal-designator site ships its
+  package's row; a computed designator (or `uiop:symbol-call`) ships every PROGRAM package's and
+  `cl-user`'s, NOT a pre-seeded shim's (uiop alone re-exports hundreds) -- computed lookups in shims
+  keep the shim spelling. The package-walk normalizer is exempt. A computed designator's status is one
+  defun, `%baked-access-status`, whatever the program carries.
 - **The build is the internal symbol in a package the program defines**: `permissiveAnswer` is
   `PKG::NAME :internal` unless `PackageRegistry.isBuiltinPackageName` (shims keep `PKG:NAME
   :external`), so a run-time `(intern "DATA" :p)` is `eq` to `p::data`. Literal names fold exactly
   (`BakedSymbolAccess.programPackage`); a computed name in a literal package builds `PKG::` when the
   row travels or the package answers nothing (`internalBuild`); a computed designator asks
   `(%program-package-p K)` and builds under `K`'s own name (nicknames land on the same symbol).
+  That defun reads `%cl-users%` where the two lists are the same names.
   `PackageRegistryTest#everySeededPackageIsABuiltinPackageName` keeps the builtin list complete.
   Cost: a computed lookup carries every program package's exports (hello-clack +17 KB, table 4.4 ->
   20.7 KB). Restricting to exports the program spells was rejected: an unreferenced export would print
@@ -879,31 +882,54 @@ program with rows, pays an extra probe. Pinned by `InheritedFindSymbolFixture` (
 
 ### A package known whole
 
-**A compiled `find-symbol` answers nil for a name a package of the program's own does not have, and
-an `intern` adds the name to what it has.** Consumer: sxql's `find-make-op` falls back to a function
-operator only on nil (every `(:count ...)`, `mito:count-dao`).
+**A compiled `find-symbol` answers nil for a name `cl`, `cl-user` or a package of the program's own does
+not have, and an `intern` adds the name to what it has.** Consumer: sxql's `find-make-op` falls back to
+a function operator only on nil (every `(:count ...)`, `mito:count-dao`).
 
 - **Known whole = the macro-time reader read everything in it.** A program that asks carries the
   WHOLE marker `(%read-symbols t ROW...)` (`PackageResolver.wholeReadSymbolsMarker`). The compilers'
   resolver reads it before it resolves; a name it then mints in a package that the marker does not
   list makes the package NOT known (`unlistedReads`, `knowsEveryMember`): source the reader did not
   record read into it. A `%` name is a pass's temporary and does not count (`CurrentPackageIntern`'s
-  flagged trivia.level2.impl). Never known: a seeded package (`isBuiltinPackageName`, `cl-user`
-  too: the implementation's own source reads into them) and any package of a JVM host or fragment
+  flagged trivia.level2.impl). Never known: any package of a JVM host or fragment
   (`BakedSymbolAccess.linked`: each class read a part, and they share one `%symbol-in-package`).
-  `-Drontolisp.debug.unlisted-reads=true` prints the first unlisted name of each package.
-- **Its row holds everything it has** (`AccessRow.whole`, a fifth element `T`), and `%baked-access`
+  Not told so: a seeded package, `cl-user` among them, into which the implementation's own source reads
+  (the bullets below). `-Drontolisp.debug.unlisted-reads=true` prints the first unlisted name of each
+  package.
+- **Its row holds everything it has** (`AccessRow.whole`, a third element `T`), and `%baked-access`
   answers a miss in it with the row's TABLE: every reader tells a hit by `consp`
   (`BakedSymbolAccess.answersTables`), a `find-symbol` answers nil, value and status, and an
   `intern` adds the symbol it builds (`%baked-note`), so the next lookup finds it and its own status
   is nil. `%symbol-in-package` takes a third argument, true for a `find-symbol`. Gate: a served whole
-  row AND a site that asks (`AccessSites.asks`: a `find-symbol` with a package, `#'find-symbol`, an
-  `intern` whose status is read); any other program keeps its bytes.
+  row AND a site that asks (`AccessSites.asks`: a `find-symbol` the compile does not answer,
+  `#'find-symbol`, an `intern` whose status is read); any other program keeps its bytes.
+- **`cl-user` is whole where a site asks it for a name the compile cannot answer**
+  (`AccessSites.clUserAsked`): a computed name with no package, `cl-user` or a computed one, and a literal
+  name it lacks in a program that interns or reads as it runs. The row is what the program's source read
+  there and its `defun`s; a `%` name counts where the source spelled it. A literal name folds in any other
+  program.
+  - **A one-argument `intern` is the program's or the implementation's.** The program's becomes
+    `%cl-user-intern`, which adds the name. The implementation's Lisp interns canonical spellings, the
+    row's loader among them, and keeps the primitive, spelled over `(%home-spelling text)`:
+    `CurrentPackageIntern.tellingInternsApart` over the `ImplementationNames` defuns,
+    `LispMacroExpander.internOfSpelling` in a lowering. A dump spells the program's calls so too
+    (`.kb/ir-dump.md`) and the pass takes that off, or a recompiled dump missed what it interned.
+  - **A source the implementation has in a system's place records nothing in `cl-user`**
+    (`PackageResolver.readingSubstitute`: the reader of the compile path, between a system's bracket and a
+    file's, and the interpreter). It spells its packages and leaves its lexicals bare, where the source it
+    stands for reads nothing. Recorded, they were nearly all of the 214 names of hello-clack's row, and the
+    row cost it 1,022 B raw against 283 (2026-12-25).
+- **`cl` is an empty whole row**, `(:CL "" T)`, under a computed designator: it has the names of the table
+  of the standard names, which its `find-symbol` asks after the row.
+- **A seeded package answers nil for a literal name it lacks** (`seededLacks`, folded), and for a computed
+  one under a computed designator where the program carries `COLUMNS` (below): `%baked-access` makes the row
+  of a package without one, and only a package that is not known whole (and `KEYWORD`, whose every name is a
+  symbol) needs one. Its columns answer what the registry does, asked of every seeded package (2026-12-25).
 - **Two sources** (`PackageResolver.WholeRows`). `ROWS`: every present name in the row's PRESENT
   string. `COLUMNS`, where `%baked-packages%` already carries the accessible symbols of every package
   (`carriesSymbolColumns`): `%baked-access-column` reads the package's row there into the table --
-  each spelling holding a colon, external where the external column holds the name, internal where
-  the spelling starts with the package's name, else inherited -- and the `%baked-access%` row keeps
+  each spelling holding a colon or named by the external column, external there, internal where the
+  spelling starts with the package's name, else inherited -- and the `%baked-access%` row keeps
   only what that answers otherwise (an import, a bare spelling), no uses. **`columnAnswers` says in
   Java what `%baked-access-column` does in Lisp: change both.**
 - **A symbol no reader read** joins the row (`ownSpellings`): the name of every top-level `defun`
@@ -916,10 +942,13 @@ operator only on nil (every `(:count ...)`, `mito:count-dao`).
   SBCL (2026-12-25): `eval` of an `intern`, a read of `p::x` and one under a bound `*package*`
   (`%read-home`, always there where a program that defines a package reads), `#'intern`,
   `apply 'intern`, `gentemp`, a `(setf symbol-function)` under an interned name.
-- **Limits**: `cl-user` and the seeded packages keep the build (ANSI `find-symbol.5`: 1-argument
-  `intern` records nothing, and `cl-user` holds every spliced library's names); the enumerations do
-  not list a run-time intern; a one-argument `(intern "P::X")` adds nothing to `P`'s table; a use or
-  an import made when the program runs changes nothing.
+- **Limits**: a computed name in a seeded package without `COLUMNS` keeps the build. A whole row is 432
+  names for `uiop`, 460 for `asdf` and 150 for `rontolisp` (2026-12-25), and the ASDF runtime's own
+  `(find-symbol name :asdf)` would put `asdf`'s in every Worker. A literal `find-symbol` there does not see
+  a name a computed `intern` made. The status of a one-argument `intern` is read where a multiple-value form
+  holds the call, else `:internal`. The enumerations do not list a run-time intern; a one-argument
+  `(intern "P::X")` adds nothing to `P`'s table; a use or an import made when the program runs changes
+  nothing.
 - **Sizes** (2026-12-25, raw / `gzip -9`). `COLUMNS`, `--no-wasi --optimize=size`, on the merged
   tree: hello-clack 510,625 / 228,053 -> 508,070 / 225,198, hello-tiny-routes 531,259 / 238,766
   -> 527,462 / 234,373, hello-ningle 1,047,209 / 437,808 -> 1,041,815 / 432,766 (the rows of
@@ -942,10 +971,25 @@ operator only on nil (every `(:count ...)`, `mito:count-dao`).
   197,140, hello-tiny-routes 507,832 / 228,938 -> 477,191 / 205,038, httpbin-clack 495,011 / 222,798 ->
   465,812 / 200,145, hello-ningle 1,007,755 / 423,022 -> 965,990 / 393,537. The same bytes: hello-java, the
   servlet Worker, spring-di at the size level.
-- ANSI `packages` on the JVM: the same 443 of 499 pass (2026-12-25). `find-symbol.11` answers
-  `(NIL NIL)` where it built `CL-TEST::FIND-SYMBOL.11`, a fail either way: the driver reads the
-  tests in `cl-user`, so `CL-TEST` never had the name (the interpreter's answer too).
-- Pinned by ci-spec `intern-of-an-internal-name-is-the-read-symbol` (SBCL agrees),
+- **`cl-user`, `cl` and the seeded packages answering nil** (2026-12-25, raw / `gzip -9`). The Workers at the
+  size level: hello-clack 414,201 / 189,928 -> 413,473 / 189,691, hello-tiny-routes 431,344 / 197,632 ->
+  430,639 / 197,353, hello-ningle 879,416 / 380,042 -> 878,419 / 378,166: the row of `cl-user` costs them
+  less than the nicknames in the rows, `%cl-users%` and `%program-package-p`, a second status defun and an
+  index of the decoded rows did. Of the 273 ci-spec cases that name a symbol or a package operator (P1) 193
+  are the same bytes, 75 smaller (42,232 B in all) and 4 larger, each with such a lookup: +14,131 / +7,942
+  a one-argument `find-symbol` that brings the names and the hash tables in, +2,420, +1,545, +174. Programs
+  of one lookup: `cl-user`, a literal name it lacks 3,613 / 1,924 -> 896 / 647; a computed one 23,429 /
+  12,681 -> 25,183 / 13,328; `"CL"`, a computed one 7,411 / 3,774 -> 23,428 / 12,670. The same bytes:
+  hello-java, `Server.java`, a Clojure program, the size report's three.
+- **The status half looks the package up again**: 200,000 `multiple-value-bind`s of a `find-symbol` with a
+  keyword designator, P1 0.9 -> 1.7 s, the JVM 0.45 -> 0.6 s (2026-12-25). The rows hold no nickname, so
+  the keyword cannot be taken as it stands.
+- ANSI `packages`, the JVM and wasm: `find-symbol.5` and `find-symbol.order.1` pass and no other test moved
+  (459 -> 461 of the 498 beside `find-all-symbols.1` and `.2`, 2026-12-25). `find-symbol.11` answers
+  `(NIL NIL)` and fails: the driver reads the tests in `cl-user`, so `CL-TEST` never had the name (the
+  interpreter's answer too).
+- Pinned by ci-spec `intern-of-an-internal-name-is-the-read-symbol` and
+  `find-symbol-of-a-computed-standard-name` (SBCL agrees), `StandardNameLookupFixture`,
   `LispMacroExpanderTest#aPackageKnownWholeHasARowOfEverythingItHas`,
   `UserMacroExpanderTest#aProgramAskingWhatAPackageHoldsCarriesWhatItRead`, `MitoE2eTest`'s DAO
   round trip (`count-dao`).
@@ -967,13 +1011,13 @@ A standard name reached through `cl` under a computed name or designator must an
 - **Gate**: `injectBakedAccess`'s site scan (`AccessSites`) enables standard mode for a site whose name
   can be standard (computed, or a constant spelling -- `(string '#:run)` cannot) and whose package can
   use `cl` (a literal one that does, a computed designator, the operators as function objects,
-  `uiop:symbol-call`, a one-argument direct producer of a multiple-value consumer). Otherwise
-  byte-identical.
+  `uiop:symbol-call`, a one-argument `find-symbol`, a one-argument `intern` whose status is read) or is
+  `cl` under a `find-symbol`. Otherwise byte-identical.
 - **Layered after the rows**: `bakedAccessRows(true)` keeps `cl` out of use lists but lists every name
   answering differently without it (shadowing members, imports into no-`cl` packages, re-exports).
-  Order: row, then `(%standard-name-p n)` if the package uses `cl`, then the build (`cl-user`'s value
-  half skips the table). Computed designators read `%cl-users%` (shims excluded). A package using only
-  `cl` needs no row.
+  Order: row, then `(%standard-name-p n)` if the package uses `cl`, then the build, or nil in a package
+  known whole. Computed designators read `%cl-users%` (shims excluded; `:cl` among them where its row is).
+  A package using only `cl` needs no row.
 - **`symbol-package`** is `%symbol-home` (spelling qualifier, `:cl-user` for bare) refined by the
   table; the package walks call `%symbol-home` only.
 - **The 28 compositions are `cl` members** (`CL_COMPOSITIONS`, generated, not in `CL_SYMBOLS`;

@@ -340,6 +340,12 @@ public final class UserMacroExpander {
 		// which restore the enclosing file's for free.
 		private final java.util.Deque<Boolean> openFiles = new java.util.ArrayDeque<>();
 
+		// The open system and file brackets together, innermost last, true for a
+		// system's: a form in a system's bracket and in none of its files is one of a
+		// source the implementation has in their place
+		// (PackageResolver.readingSubstitute).
+		private final java.util.Deque<Boolean> openSources = new java.util.ArrayDeque<>();
+
 		// The macro-time registry's packages when last looked at, and the count of its
 		// modifications then: a package registered anew between two looks was made or
 		// changed either by a directive this pass resolved, which the compilers' resolver
@@ -564,6 +570,17 @@ public final class UserMacroExpander {
 			}
 		}
 
+		/** Opens the bracket of a system, or of a file ({@link #openSources}). */
+		private void openSource(boolean system) {
+			this.openSources.addLast(system);
+			this.macroEval.packageResolver().readingSubstitute(system);
+		}
+
+		private void closeSource() {
+			this.openSources.pollLast();
+			this.macroEval.packageResolver().readingSubstitute(Boolean.TRUE.equals(this.openSources.peekLast()));
+		}
+
 		/**
 		 * Processes one flattened top-level form.
 		 * @param rawForm the form as read
@@ -582,9 +599,11 @@ public final class UserMacroExpander {
 			}
 			if (isProvenanceMarker(rawForm, LispNames.BEGIN_SYSTEM)) {
 				this.systemDepth++;
+				openSource(true);
 			}
 			else if (isProvenanceMarker(rawForm, LispNames.END_SYSTEM)) {
 				this.systemDepth = Math.max(0, this.systemDepth - 1);
+				closeSource();
 			}
 			else if (SplicedComponentGroups.isComponentOpen(rawForm)) {
 				this.openComponents.addLast(this.systemDepth);
@@ -620,8 +639,10 @@ public final class UserMacroExpander {
 					macroEval.pushFeaturesBinding(hookFeatures);
 				}
 				this.openFiles.addLast(!hookFeatures.isEmpty());
+				openSource(false);
 			}
 			else if (isProvenanceMarker(rawForm, LispNames.END_FILE) && !this.openFiles.isEmpty()) {
+				closeSource();
 				if (this.openFiles.removeLast()) {
 					macroEval.popFeaturesBinding();
 				}

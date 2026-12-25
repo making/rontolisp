@@ -622,6 +622,30 @@ public final class AsdfRuntimeLibrary {
 	}
 
 	/**
+	 * The program's own first form, behind the runtime {@link #process} put in front of
+	 * it: what precedes it is implementation source.
+	 * @param spliced the top-level forms {@link #process} answered
+	 * @return the form, or {@code null} for an empty program
+	 */
+	public static @Nullable LispVal programHead(List<LispVal> spliced) {
+		int head = 0;
+		for (int index = 0; index < spliced.size(); index++) {
+			List<LispVal> parts = spliced.get(index) instanceof LispCons cons && cons.isProperList() ? cons.toList()
+					: List.of();
+			if (!parts.isEmpty() && parts.get(0) instanceof LispSymbol operator
+					&& LispNames.BEGIN_FILE.equals(operator.name())) {
+				break;
+			}
+			if (parts.size() > 1 && parts.get(1) instanceof LispSymbol defined
+					&& RECORDED_TEST_OP_SEAM.equals(defined.name())) {
+				head = index + 1;
+				break;
+			}
+		}
+		return head < spliced.size() ? spliced.get(head) : null;
+	}
+
+	/**
 	 * The classes the spliced systems' definitions name, in splice order.
 	 *
 	 * @param systems the system classes
@@ -1026,6 +1050,9 @@ public final class AsdfRuntimeLibrary {
 				list(new LispSymbol("%ASDF-KEY")), list(cond.toArray(LispVal[]::new)));
 	}
 
+	/** The last definition of the runtime in front of the program. */
+	private static final String RECORDED_TEST_OP_SEAM = "%ASDF-RUN-RECORDED-TEST-OP";
+
 	/**
 	 * The generated {@code %asdf-run-recorded-test-op} seam: the default
 	 * {@code asdf:perform} method for test-op on a system calls the
@@ -1044,7 +1071,7 @@ public final class AsdfRuntimeLibrary {
 					new LispSymbol("%ASDF-O"), new LispSymbol("%ASDF-C"))));
 		}
 		cond.add(list(LispTrue.INSTANCE, LispNil.INSTANCE));
-		return list(new LispSymbol(LispNames.DEFUN), new LispSymbol("%ASDF-RUN-RECORDED-TEST-OP"),
+		return list(new LispSymbol(LispNames.DEFUN), new LispSymbol(RECORDED_TEST_OP_SEAM),
 				list(new LispSymbol("%ASDF-KEY"), new LispSymbol("%ASDF-O"), new LispSymbol("%ASDF-C")),
 				list(cond.toArray(LispVal[]::new)));
 	}

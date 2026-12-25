@@ -7923,9 +7923,7 @@ public final class LispEvaluator {
 				// itself.
 				this.packageResolver.pushPackage();
 				try {
-					for (LispVal form : leafShim) {
-						eval(form);
-					}
+					evalSubstitute(leafShim);
 				}
 				finally {
 					this.packageResolver.popPackage();
@@ -7940,6 +7938,21 @@ public final class LispEvaluator {
 		}
 		finally {
 			this.loadDirStack.removeLast();
+		}
+	}
+
+	/**
+	 * Evaluates the source the implementation has in the place of a system or of a
+	 * component of one, whose bare names are no symbols of {@code cl-user}
+	 * ({@link PackageResolver#readingSubstitute}).
+	 */
+	private void evalSubstitute(List<LispVal> forms) {
+		boolean before = this.packageResolver.readingSubstitute(true);
+		try {
+			forms.forEach(this::eval);
+		}
+		finally {
+			this.packageResolver.readingSubstitute(before);
 		}
 	}
 
@@ -8082,12 +8095,10 @@ public final class LispEvaluator {
 					// must be registered before that type test expands.
 					this.closRegistry.ensureMopClassesSeeded();
 				}
-				for (LispVal form : BuiltinSystems.forms(name, Features.INTERPRETER)) {
-					// Through the package resolver (the leaf-module rule): a shim that
-					// carries its own defpackage (clack-handler-rontolisp) must register
-					// it, and for the canonical-shape shims resolution is an identity.
-					eval(form);
-				}
+				// Through the package resolver (the leaf-module rule): a shim that
+				// carries its own defpackage (clack-handler-rontolisp) must register
+				// it, and for the canonical-shape shims resolution is an identity.
+				evalSubstitute(BuiltinSystems.forms(name, Features.INTERPRETER));
 			}
 			this.loadedSystems.add(name);
 			noteImageSystem(name, requested, null, false);
