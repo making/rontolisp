@@ -41837,6 +41837,29 @@ cases:
       (print (eval '(let ((*print-base* 16)) (princ-to-string 255))))
       (print (eval '(progv '(*em-s*) '(8) (em-s))))
       (print (em-s))
+      (print (eval '((lambda (a *em-s*) (list a (em-s))) 1 2)))
+      (print (eval '(progn (defun em-param (*em-s*) (setq *em-s* (+ *em-s* 1)) (em-s)) (list (em-param 4) (em-s)))))
+      (print (eval '(labels ((f (*em-s*) (if (= *em-s* 0) (list (em-s)) (cons (em-s) (f (- *em-s* 1)))))) (f 2))))
+      (print (eval '(handler-case (error "boo") (error (*em-s*) (typep (em-s) 'error)))))
+      (print (eval '(destructuring-bind (a (*em-s* &key ((:k *em-nv*) 5))) '(1 (2)) (list a (em-s) (em-nv)))))
+      (print (eval '(loop for *em-s* in '(7 8) with *em-nv* = 9 collect (list (em-s) (em-nv)))))
+      (print (eval '(restart-case (invoke-restart 'em-r 6) (em-r (*em-s*) (em-s)))))
+      (print (eval '(macrolet ((m (*em-s*) (list 'quote (list (em-s))))) (m 6))))
+      (print (em-s))
+      (defun em-d () (declare (special em-d)) (if (boundp 'em-d) em-d :unbound))
+      (print (eval '(let ((em-d 1)) (em-d))))
+      (print (eval '(let ((em-d 1)) (let ((em-d 2)) (declare (special em-d)) (list em-d (em-d))))))
+      (print (eval '(let ((em-d 1))
+                      (declare (special em-d))
+                      (let ((em-d 2)) (list em-d (em-d) (locally (declare (special em-d)) (setq em-d 3) em-d) (em-d))))))
+      (print (eval '(let ((em-d 1)) (let* ((a em-d) (em-d 2) (b em-d)) (declare (special em-d)) (list a b (em-d))))))
+      (print (eval '((lambda (em-d) (declare (special em-d)) (em-d)) 3)))
+      (print (eval '(let ((em-d 1)) (flet ((f (em-d) (declare (special em-d)) (return-from f (list em-d (em-d))))) (f 3)))))
+      (print (eval '(let ((r nil)) (dolist (em-d '(1 2) (list r (em-d))) (declare (special em-d)) (push (em-d) r)))))
+      (print (eval '(let ((r nil))
+                      (do ((em-d 1 (+ em-d 1))) ((= em-d 3) (list r (em-d))) (declare (special em-d)) (push (em-d) r)))))
+      (print (eval '(prog ((em-d 4)) (declare (special em-d)) (return (em-d)))))
+      (print (eval '(progn (defun em-block (x) "doc" (if x (return-from em-block (list x))) 0) (list (em-block 1) (em-block nil)))))
       (print (em-values2 '(progn (values 1 2) 3)))
       (print (em-values2 '(if (values 1 2) 3)))
       (print (em-values2 '(if (values nil 2) 3)))
@@ -41916,6 +41939,25 @@ cases:
       "FF"
       8
       1
+      (1 2)
+      (5 1)
+      (2 1 0)
+      T
+      (1 2 5)
+      ((7 9) (8 9))
+      6
+      (6)
+      1
+      :UNBOUND
+      (2 2)
+      (2 1 3 3)
+      (1 2 2)
+      3
+      (3 3)
+      ((2 1) NIL)
+      ((2 1) 3)
+      4
+      ((1) 0)
       (3)
       (3)
       (NIL)

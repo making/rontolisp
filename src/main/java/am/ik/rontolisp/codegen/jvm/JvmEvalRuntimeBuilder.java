@@ -1437,6 +1437,13 @@ final class JvmEvalRuntimeBuilder {
 		a.aload(NAME);
 		a.invokevirtual(this.k.objectEquals());
 		a.ifeq(skip);
+		if (carries(LispNames.EVAL_SPECIAL_LET)) {
+			// The name is special here: no lexical binding of it further out is seen.
+			ldcStr(a, LispNames.EVAL_SPECIAL_MARK);
+			cdr(a, PAIR);
+			a.invokevirtual(this.k.objectEquals());
+			a.ifne(retNull);
+		}
 		a.aload(PAIR);
 		a.areturn();
 		a.labelBinding(skip);
@@ -2358,8 +2365,8 @@ final class JvmEvalRuntimeBuilder {
 
 		// ---- let ----
 		n = special(a, OP, LispNames.LET);
-		// A name bound here that is special binds by name: its expansion answers the form
-		// that does, nil when the let binds none.
+		// A name bound or declared special here binds by name: its expansion answers the
+		// form that does, nil for any other let.
 		if (carries(LispNames.EVAL_SPECIAL_LET)) {
 			MethodCode.Label noSpecial = a.newLabel();
 			callRegistered(a, LispNames.EVAL_SPECIAL_LET, TMP, REST);
@@ -2434,6 +2441,10 @@ final class JvmEvalRuntimeBuilder {
 
 		// ---- lambda ----
 		n = special(a, OP, LispNames.LAMBDA);
+		if (carries(LispNames.EVAL_SPECIAL_LAMBDA)) {
+			callRegistered(a, LispNames.EVAL_SPECIAL_LAMBDA, TMP, REST);
+			a.astore(REST);
+		}
 		a.loadConstant(3);
 		a.anewarray(this.k.objectClass());
 		a.dup();
@@ -2474,17 +2485,22 @@ final class JvmEvalRuntimeBuilder {
 				this.k.cp().methodRef(this.k.stringClass(), "concat", "(Ljava/lang/String;)Ljava/lang/String;"));
 		a.astore(OP);
 		a.labelBinding(symbolName);
-		// lambdaForm = cons("lambda", cdr(REST))
-		a.loadConstant(2);
-		a.anewarray(this.k.objectClass());
-		a.dup();
-		a.loadConstant(0);
-		ldcStr(a, LispNames.LAMBDA);
-		a.aastore();
-		a.dup();
-		a.loadConstant(1);
-		cdr(a, REST);
-		a.aastore();
+		if (carries(LispNames.EVAL_DEFUN_LAMBDA)) {
+			callRegistered(a, LispNames.EVAL_DEFUN_LAMBDA, TMP, REST);
+		}
+		else {
+			// lambdaForm = cons("lambda", cdr(REST))
+			a.loadConstant(2);
+			a.anewarray(this.k.objectClass());
+			a.dup();
+			a.loadConstant(0);
+			ldcStr(a, LispNames.LAMBDA);
+			a.aastore();
+			a.dup();
+			a.loadConstant(1);
+			cdr(a, REST);
+			a.aastore();
+		}
 		a.astore(TMP); // lambdaForm
 		// value = _eval(lambdaForm, ENV)
 		a.aload(TMP);

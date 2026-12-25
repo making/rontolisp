@@ -311,6 +311,13 @@ public final class Environment implements Scope {
 		private volatile FunctionCell @Nullable [] functionCellTable;
 
 		/**
+		 * The definitions {@link Environment#defineLazyFunction} registered that no
+		 * look-up of the name has run yet; null until the first. Only the Clojure front
+		 * end's macro-time image ({@code ClojureMacroTime}) registers any.
+		 */
+		private volatile @Nullable Map<String, Runnable> pendingFunctions;
+
+		/**
 		 * Resolves the print family's default destination at call time. Set by the
 		 * evaluator (on the global environment) to read the current -- dynamic-first --
 		 * value of {@code *standard-output*}, so a
@@ -1176,6 +1183,54 @@ public final class Environment implements Scope {
 			scope = scope.parent;
 		}
 		FunctionCell cell = scope.globals.functionCells.get(name);
+		LispVal value = cell == null ? null : cell.value();
+		return value == null && scope.globals.pendingFunctions != null ? scope.defined(name) : value;
+	}
+
+	/**
+	 * Registers a definition of a global function that runs when something first looks
+	 * the name up: a call, {@code #'}, {@code fboundp}. Any earlier definition of the
+	 * name is gone from here on, as a definition run now would have it.
+	 * @param name the function name, in its canonical spelling
+	 * @param definition calls {@link #defineFunction} with the name; one that does not
+	 * leaves the name undefined
+	 */
+	void defineLazyFunction(String name, Runnable definition) {
+		undefineFunction(name);
+		Map<String, Runnable> pending = this.globals.pendingFunctions;
+		if (pending == null) {
+			pending = new ConcurrentHashMap<>();
+			this.globals.pendingFunctions = pending;
+		}
+		pending.put(name, definition);
+	}
+
+	/** What {@link #defineLazyFunction} registers while the definition runs. */
+	private static final Runnable RUNNING = () -> {
+	};
+
+	/**
+	 * A global function whose registered definition runs now, or null when none is
+	 * registered or it defined nothing. A look-up on another thread waits for the
+	 * definition; one the definition makes itself finds the name undefined.
+	 */
+	private @Nullable LispVal defined(String name) {
+		Map<String, Runnable> pending = java.util.Objects.requireNonNull(this.globals.pendingFunctions);
+		if (!pending.containsKey(name)) {
+			return null;
+		}
+		synchronized (pending) {
+			Runnable definition = pending.replace(name, RUNNING);
+			if (definition != null && definition != RUNNING) {
+				try {
+					definition.run();
+				}
+				finally {
+					pending.remove(name);
+				}
+			}
+		}
+		FunctionCell cell = functionCell(name);
 		return cell == null ? null : cell.value();
 	}
 
@@ -1232,6 +1287,7 @@ public final class Environment implements Scope {
 				}
 			}
 			cell.set(value);
+			dropPending(name);
 			return;
 		}
 		if (this.functions == null) {
@@ -1252,9 +1308,17 @@ public final class Environment implements Scope {
 			if (cell != null) {
 				cell.set(null);
 			}
+			dropPending(name);
 		}
 		else if (this.functions != null) {
 			this.functions.remove(name);
+		}
+	}
+
+	private void dropPending(String name) {
+		Map<String, Runnable> pending = this.globals.pendingFunctions;
+		if (pending != null) {
+			pending.remove(name);
 		}
 	}
 
