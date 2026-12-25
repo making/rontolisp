@@ -158,8 +158,8 @@ public final class SpecialDeclarationScoping {
 				return walkList(cons, scope);
 			}
 			return switch (head.name()) {
-				case LispNames.QUOTE, LispNames.UNSPELLED_QUOTE, LispNames.GO, LispNames.DECLAIM, LispNames.PROCLAIM,
-						LispNames.DEFMACRO, LispNames.IN_PACKAGE ->
+				case LispNames.QUOTE, LispNames.UNSPELLED_QUOTE, LispNames.GO, LispNames.DECLAIM, LispNames.DEFMACRO,
+						LispNames.IN_PACKAGE ->
 					cons;
 				case LispNames.FUNCTION -> walkFunction(cons, scope);
 				case LispNames.LAMBDA -> walkLambda(cons, 1, scope);

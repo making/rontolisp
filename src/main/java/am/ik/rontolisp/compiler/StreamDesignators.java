@@ -71,14 +71,15 @@ public final class StreamDesignators {
 	 * {@code explicit} ({@code null} when the argument was omitted), for a program in
 	 * which the {@code *standard-output*} redirect is active.
 	 * @param explicit the stream argument expression, or {@code null} if omitted
+	 * @param checksResolve whether a stream check answers the stream nil stands for
+	 * ({@link StreamOperandChecks#designated})
 	 * @return the expression to compile as the destination
 	 */
-	public static LispVal resolveOutput(@Nullable LispVal explicit) {
+	public static LispVal resolveOutput(@Nullable LispVal explicit, boolean checksResolve) {
 		if (explicit == null || explicit instanceof LispNil || isStandardOutputRead(explicit)) {
 			return standardOutput();
 		}
-		if (explicit instanceof LispTrue || explicit instanceof LispInteger) {
-			// A literal that can never be nil needs no test.
+		if (isNeverNil(explicit, checksResolve)) {
 			return explicit;
 		}
 		return new LispCons(new LispSymbol(LispNames.OR),
@@ -283,18 +284,26 @@ public final class StreamDesignators {
 	 * {@link #resolveOutput}: an omitted argument and an explicit nil both denote
 	 * {@code *standard-input*}, and only {@code t} names the process standard input.
 	 * @param explicit the stream argument expression, or {@code null} if omitted
+	 * @param checksResolve whether a stream check answers the stream nil stands for
 	 * @return the expression to compile as the source
 	 */
-	public static LispVal resolveInput(@Nullable LispVal explicit) {
+	public static LispVal resolveInput(@Nullable LispVal explicit, boolean checksResolve) {
 		if (explicit == null || explicit instanceof LispNil || isRead(explicit, LispNames.STANDARD_INPUT_VAR)) {
 			return standardInput();
 		}
-		if (explicit instanceof LispTrue || explicit instanceof LispInteger) {
-			// A literal that can never be nil needs no test.
+		if (isNeverNil(explicit, checksResolve)) {
 			return explicit;
 		}
 		return new LispCons(new LispSymbol(LispNames.OR),
 				new LispCons(explicit, new LispCons(standardInput(), LispNil.INSTANCE)));
+	}
+
+	// An expression that needs no test for nil: a literal stream, and a check where one
+	// answers what nil stands for.
+	private static boolean isNeverNil(LispVal expr, boolean checksResolve) {
+		return expr instanceof LispTrue || expr instanceof LispInteger
+				|| (checksResolve && expr instanceof LispCons cons && cons.car() instanceof LispSymbol head
+						&& LispNames.CHECK_STREAM_INTERNAL.equals(head.name()));
 	}
 
 	/**

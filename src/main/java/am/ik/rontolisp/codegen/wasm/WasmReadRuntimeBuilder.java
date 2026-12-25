@@ -3866,14 +3866,19 @@ final class WasmReadRuntimeBuilder {
 		storeMem32(w, WasmLispCompiler.READ_FAIL_ADDR, () -> i32(w, 0));
 		storeMem32(w, HEAP, () -> getLocal(w, TOP));
 		call(w, WasmLispCompiler.FUNC_READ_EXPR);
-		loadMem32(w, HEAP);
-		getLocal(w, TOP);
-		w.write(Instruction.I32_EQ);
-		ifVoid(w);
-		storeMem32(w, HEAP, () -> getLocal(w, START));
-		end(w);
+		emitPopText(w, START, TOP);
 		w.write(Instruction.END);
 		return body.toByteArray();
+	}
+
+	// Gives a text's staging back, unless a name was interned above it.
+	private static void emitPopText(WasmWriter w, int start, int top) {
+		loadMem32(w, HEAP);
+		getLocal(w, top);
+		w.write(Instruction.I32_EQ);
+		ifVoid(w);
+		storeMem32(w, HEAP, () -> getLocal(w, start));
+		end(w);
 	}
 
 	// === _load(path) -> t (builtin) ===
@@ -3884,17 +3889,19 @@ final class WasmReadRuntimeBuilder {
 	 * directory, fd 3, an absolute one against the preopen whose name is its longest
 	 * prefix; {@code WasmIoRuntimeBuilder.emitDirFdAndPath}), reads it into the heap and
 	 * closes it, then parses and evaluates each top-level datum in the global
-	 * environment. Returns {@code t}, or nil when the file could not be opened or read (a
-	 * directory opens).
+	 * environment. A form may read or load itself, so where the text goes on is a local's
+	 * while one runs. The text is popped behind the last form, unless a name the intern
+	 * pool had not seen lies above it. Returns {@code t}, or nil when the file could not
+	 * be opened or read (a directory opens).
 	 */
 	static byte[] buildLoadBody(ReadCtx ctx) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
-		// param: PATH=0 (ref) ; i32 locals: OFF=1, PLEN=2, TOP=3, ERRNO=4
+		// param: PATH=0 (ref) ; i32 locals: OFF=1, PLEN=2, TOP=3, ERRNO=4, NEXT=5
 		w.write(1);
-		w.write(4);
+		w.write(5);
 		w.write(Type.I32);
-		final int PATH = 0, OFF = 1, PLEN = 2, TOP = 3, ERRNO = 4;
+		final int PATH = 0, OFF = 1, PLEN = 2, TOP = 3, ERRNO = 4, NEXT = 5;
 		final int IOV = WasmLispCompiler.IOV_OFFSET;
 		final int NWRITTEN = WasmLispCompiler.NWRITTEN_OFFSET;
 		final int FD_ADDR = WasmLispCompiler.READ_FD_ADDR;
@@ -3995,13 +4002,6 @@ final class WasmReadRuntimeBuilder {
 		emitNull(w);
 		w.write(Instruction.RETURN);
 		end(w);
-		// cursor = off ; end = top
-		i32(w, CURSOR);
-		getLocal(w, OFF);
-		w.write(Instruction.I32_STORE, 0x02, 0x00);
-		i32(w, END_ADDR);
-		getLocal(w, TOP);
-		w.write(Instruction.I32_STORE, 0x02, 0x00);
 		// advance heap pointer past the file content so parsed strings allocate after it
 		i32(w, HEAP);
 		getLocal(w, TOP);
@@ -4009,18 +4009,27 @@ final class WasmReadRuntimeBuilder {
 		// parse + eval each top-level datum; a form the text ends inside of (an
 		// unterminated #| included) or a ')' that closes nothing is refused before
 		// anything of it is evaluated
-		storeMem32(w, WasmLispCompiler.READ_FAIL_ADDR, () -> i32(w, 0));
+		getLocal(w, OFF);
+		setLocal(w, NEXT);
 		block(w);
 		loop(w);
+		// cursor = next ; end = top ; what a form read left there is its own
+		storeMem32(w, CURSOR, () -> getLocal(w, NEXT));
+		storeMem32(w, END_ADDR, () -> getLocal(w, TOP));
+		storeMem32(w, WasmLispCompiler.READ_FAIL_ADDR, () -> i32(w, 0));
 		emitSkipWs(w, ctx);
-		emitLoadFailCheck(w, ctx);
+		loadMem32(w, WasmLispCompiler.READ_FAIL_ADDR);
+		brIf(w, 1);
 		loadMem32(w, CURSOR);
 		loadMem32(w, END_ADDR);
 		w.write(Instruction.I32_GE_S);
 		brIf(w, 1);
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_READ_EXPR);
-		emitLoadFailCheck(w, ctx);
+		loadMem32(w, WasmLispCompiler.READ_FAIL_ADDR);
+		brIf(w, 1);
+		loadMem32(w, CURSOR);
+		setLocal(w, NEXT);
 		emitNull(w); // env = null (global)
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_EVAL);
@@ -4028,6 +4037,8 @@ final class WasmReadRuntimeBuilder {
 		br(w, 0);
 		end(w); // loop
 		end(w); // block
+		emitPopText(w, OFF, TOP);
+		emitLoadFailCheck(w, ctx);
 		// return t -- the cached symbol t from _t_sym, the same instance every
 		// other true result uses, NOT the i31 1 (the interpreter's load answers t)
 		w.write(Instruction.CALL);

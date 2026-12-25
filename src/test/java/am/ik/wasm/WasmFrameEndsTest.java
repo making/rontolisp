@@ -104,6 +104,23 @@ class WasmFrameEndsTest {
 								+ "local.get 1, end",
 						"loop, local.get 0, if, local.get 0, call 0, local.set 0, br 1, end, end, local.get 1, "
 								+ "end"),
+				Arguments.of("an if a block ends in, the condition negated", ENDS,
+						"block, local.get 0, call 0, br_if 0, i32.const 5, local.set 1, local.get 0, i32.eqz, if, "
+								+ "i32.const 4, call 0, local.set 1, end, end, local.get 1, end",
+						"block, local.get 0, call 0, br_if 0, i32.const 5, local.set 1, local.get 0, br_if 0, "
+								+ "i32.const 4, call 0, local.set 1, end, local.get 1, end"),
+				Arguments.of("ones the arms of an if end in, of a comparison and with nothing in an arm", ENDS,
+						"local.get 0, if, local.get 1, local.get 0, i32.lt_s, if, local.get 0, call 0, local.set 1, end, "
+								+ "else, local.get 0, call 0, if, else, i32.const 4, call 0, local.set 1, end, end, "
+								+ "local.get 1, end",
+						"local.get 0, if, local.get 1, local.get 0, i32.ge_s, br_if 0, local.get 0, call 0, "
+								+ "local.set 1, else, local.get 0, call 0, br_if 0, i32.const 4, call 0, local.set 1, end, "
+								+ "local.get 1, end"),
+				Arguments.of("an if with nothing in an arm, asked by a comparison", ENDS,
+						"local.get 1, local.get 0, i32.lt_s, if, else, i32.const 4, call 0, local.set 1, end, local.get 1, "
+								+ "end",
+						"local.get 1, local.get 0, i32.ge_s, if, i32.const 4, call 0, local.set 1, end, local.get 1, "
+								+ "end"),
 				Arguments.of("drops in front of a transfer, but where one takes from under them", ENDS,
 						"local.get 0, call 0, drop, local.get 0, local.get 1, call 0, drop, local.get 1, call 0, i32.add, "
 								+ "local.get 0, call 0, drop, call 0, end",
@@ -213,8 +230,27 @@ class WasmFrameEndsTest {
 		String asked = "ref.is_null, local.get 0, br_if 0, i32.const 3, i32.add, end, ";
 		String stored = x + "local.set 2, block i32, local.get 2, " + asked;
 		String behind = "drop, " + x + "local.tee 2, ref.is_null, local.get 2, ref.is_null, i32.add, end";
-		String between = "local.get 0, call 0, local.set 1, i32.const 4, call 0, local.get 1, i32.add, if i32, "
-				+ "local.get 1, i32.eqz, else, local.get 1, i32.const 3, i32.add, end, end";
+		String between = "i32.const 4, call 0, local.get 1, i32.add, if";
+		String arms = " i32, local.get 1, i32.eqz, else, local.get 1, i32.const 3, i32.add, end, end";
+		String leaving = "i32.const 4, call 0, if, local.get 1, call 0, return, end, ";
+		String over = "i32.const 4, call 0, if (i32) i32, return_call 0, end, ";
+		String pair = "local.get 0, if i32, i32.const 7, local.get 1, call 0, i32.add, else, i32.const 7, local.get 1, "
+				+ "i32.add, end, call 0, drop, ";
+		String taken = "i32.const 7, local.get 1, local.get 0, if (i32 i32) i32, call 0, i32.add, else, i32.add, end, "
+				+ "call 0, ";
+		String nested = "local.get 0, call 0, if i32, local.get 0, call 0, if i32, i32.const 7, call 0, else, "
+				+ "i32.const 7, local.get 0, i32.add, end, local.get 1, i32.and, else, i32.const 7, local.get 1, "
+				+ "i32.add, end, call 0, drop, ";
+		String round = "local.get 0, call 0, local.set 1, loop, local.get 1, call 0, local.tee 1, br_if 0, end, "
+				+ "local.get 1, i32.const 3, i32.add, end";
+		String neverNull = ("i32.const 1, ref.i31, local.set 4, loop, local.get 4, ref.is_null, if, i32.const 2, "
+				+ "ref.i31, local.set 4, br 1, end, end, ")
+			.repeat(4) + "local.get 4, ref.is_null, end";
+		String over4 = "i32.const 4, local.get 0, call 0, local.tee 1, i32.add, if" + arms;
+		String inLoop = "local.get 0, if i32, local.get 1, i32.eqz, else, loop, i32.const 2, call 0, local.set 1, "
+				+ "local.get 1, br_if 0, end, local.get 1, call 0, end, end";
+		String named = "local.get 0, if i32, global.get 0, i32.eqz, else, global.get 0, call 0, end, if, local.get 0, "
+				+ "local.get 0, br_if 0, return, end, local.get 0, i32.eqz, end";
 		String handler = "i32.const 7, call 0, local.set 1, block, try_table catch_all 0, local.get 0, call 0, "
 				+ "local.set 1, i32.const 4, call 0, if, local.get 1, i32.const 3, i32.add, return, end, i32.const 5, "
 				+ "return, end, end, local.get 1, end";
@@ -240,7 +276,64 @@ class WasmFrameEndsTest {
 						"block, local.get 0, call 0, local.set 1, try_table catch_all 0, local.get 1, call 0, drop, end, "
 								+ "end, i32.const 1, end",
 						"block, local.get 0, call 0, try_table (i32) catch_all 0, call 0, drop, end, end, i32.const 1, end"),
-				Arguments.of("not over a load of it", PARAMS, between, between),
+				Arguments.of("one the condition loads too", PARAMS,
+						"local.get 0, call 0, local.set 1, " + between + arms,
+						"local.get 0, call 0, local.tee 1, " + between
+								+ " (i32) i32, i32.eqz, else, i32.const 3, i32.add, end, end"),
+				Arguments.of("one from further up, an arm's load behind a call", PARAMS,
+						"local.get 0, call 0, local.set 1, i32.const 9, call 0, drop, local.get 0, if i32, local.get 0, "
+								+ "call 0, drop, local.get 1, call 0, else, local.get 1, i32.eqz, end, local.get 1, "
+								+ "i32.add, end",
+						"local.get 0, call 0, local.tee 1, i32.const 9, call 0, drop, local.get 0, if (i32) i32, "
+								+ "local.get 0, call 0, drop, call 0, else, i32.eqz, end, local.get 1, i32.add, end"),
+				Arguments.of("one the condition stores, its first operand", PARAMS,
+						"local.get 0, call 0, local.tee 1, i32.const 4, i32.add, if" + arms,
+						"local.get 0, call 0, local.tee 1, local.get 1, i32.const 4, i32.add, if (i32) i32, i32.eqz, else, "
+								+ "i32.const 3, i32.add, end, end"),
+				Arguments.of("one the arms of two ifs that leave load, and what follows them", PARAMS,
+						leaving + leaving + "local.get 1, i32.const 3, i32.add, end",
+						"local.get 1, " + over + over + "i32.const 3, i32.add, end"),
+				Arguments.of("one an arm only leaves with", PARAMS,
+						"block i32, local.get 0, call 0, local.set 1, i32.const 4, call 0, if, local.get 1, br 1, end, "
+								+ "i32.const 5, call 0, if, local.get 1, return, end, i32.const 6, call 0, if, local.get 1, "
+								+ "br 1, end, local.get 1, call 0, end, i32.const 3, i32.add, end",
+						"local.get 0, call 0, i32.const 4, call 0, if (i32) i32, else, i32.const 5, call 0, br_if 1, "
+								+ "i32.const 6, call 0, br_if 0, call 0, end, i32.const 3, i32.add, end"),
+				Arguments.of("one every way into a loop stores", PARAMS,
+						"local.get 0, call 0, local.set 1, loop, local.get 1, if, local.get 1, call 0, local.set 1, "
+								+ "br 1, end, end, i32.const 5, end",
+						"local.get 0, call 0, loop (i32), local.tee 1, if, local.get 1, call 0, br 1, end, end, "
+								+ "i32.const 5, end"),
+				Arguments.of("one a loop alone loads, once", PARAMS,
+						"local.get 0, call 0, local.set 1, loop, local.get 1, call 0, if, i32.const 4, local.set 1, br 1, "
+								+ "end, local.get 0, call 0, if, i32.const 5, local.set 1, br 1, end, end, i32.const 6, end",
+						"local.get 0, call 0, loop (i32), call 0, if, i32.const 4, br 1, end, i32.const 5, local.get 0, "
+								+ "call 0, br_if 0, drop, end, i32.const 6, end"),
+				Arguments.of("one a way into a loop does not store", PARAMS,
+						"local.get 0, call 0, local.set 1, loop, local.get 1, call 0, if, i32.const 4, local.set 1, br 1, "
+								+ "end, local.get 0, call 0, if, local.get 1, call 0, local.set 0, br 1, end, end, "
+								+ "i32.const 6, end",
+						"local.get 0, call 0, loop (i32), local.tee 1, call 0, if, i32.const 4, br 1, end, local.get 0, "
+								+ "call 0, if, local.get 1, call 0, local.set 0, local.get 1, br 1, end, end, i32.const 6, "
+								+ "end"),
+				Arguments.of("not one of a loop a br_if goes round", PARAMS, round, round),
+				Arguments.of("nor one never null, loaded behind the loop", PARAMS, neverNull,
+						neverNull.replace(" 4", " 1")),
+				Arguments.of("two values, a type for four frames", PARAMS, pair.repeat(4) + "local.get 0, end",
+						taken.repeat(4) + "local.get 0, return, end"),
+				Arguments.of("the first of them where the type is more bytes", PARAMS, pair + "local.get 0, end",
+						"i32.const 7, local.get 0, if (i32) i32, local.get 1, call 0, i32.add, else, local.get 1, "
+								+ "i32.add, end, call 0, drop, local.get 0, end"),
+				Arguments.of("one an if in an arm takes, not a second one behind that", PARAMS,
+						nested.repeat(4) + "local.get 0, end",
+						("i32.const 7, local.get 0, call 0, if (i32) i32, local.get 0, call 0, if (i32) i32, call 0, else, "
+								+ "local.get 0, i32.add, end, local.get 1, i32.and, else, local.get 1, i32.add, end, "
+								+ "call 0, ")
+							.repeat(4) + "local.get 0, return, end"),
+				Arguments.of("not one the condition stores over another", PARAMS, over4, over4),
+				Arguments.of("nor one an arm stores in front of its load", PARAMS, inLoop,
+						inLoop.replace("local.set 1, local.get 1", "local.tee 1")),
+				Arguments.of("nor a global something assigns, nor where a branch names the if", PARAMS, named, named),
 				Arguments.of("nor where a handler reads the local as it was", PARAMS, handler, handler),
 				Arguments.of("nor where a branch goes to a load of it", PARAMS, branch, branch),
 				Arguments.of("nor where that takes a type of more bytes", PARAMS, stored + behind,
