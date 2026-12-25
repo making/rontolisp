@@ -3,6 +3,7 @@ package am.ik.rontolisp.cli;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.codegen.jvm.JvmLispCompiler;
@@ -429,8 +430,8 @@ public final class JvmSourceCompiler {
 					if (onlyIfExported && frontend.program().stream().noneMatch(JvmExportDirective::isExportForm)) {
 						return Optional.empty();
 					}
-					return Optional.of(compileProgram(frontend.program(), frontend.features(), classPath.entries(),
-							frontend.runTimeImage()));
+					return Optional.of(compileProgram(frontend.program(), frontend.features(),
+							frontend.writtenInternals(), classPath.entries(), frontend.runTimeImage()));
 				});
 				CompileDiagnostics.failOnWarnings(this.warningsAsErrors);
 				return compiled;
@@ -446,23 +447,21 @@ public final class JvmSourceCompiler {
 	 * @return the emitted class and the runtime classes that travel with it
 	 */
 	Result compileProgram(List<LispVal> program, Features features) {
-		return compileProgram(program, features, null);
+		return compileProgram(program, features, Set.of(), this.javaClasspath, null);
 	}
 
 	/**
-	 * The backend half alone for a program that may lower as it runs.
-	 * @param program the expanded program
-	 * @param features the feature set it was read with
-	 * @param runTimeImage what the class carries to lower the program again as it runs
-	 * ({@link CompileFrontend.Result#runTimeImage()}), or {@code null}
+	 * The backend half alone over what the front end answered.
+	 * @param frontend the expanded program and what a backend needs to know about it
 	 * @return the emitted class and the runtime classes that travel with it
 	 */
-	Result compileProgram(List<LispVal> program, Features features, @Nullable String runTimeImage) {
-		return compileProgram(program, features, this.javaClasspath, runTimeImage);
+	Result compileProgram(CompileFrontend.Result frontend) {
+		return compileProgram(frontend.program(), frontend.features(), frontend.writtenInternals(), this.javaClasspath,
+				frontend.runTimeImage());
 	}
 
-	private Result compileProgram(List<LispVal> program, Features features, List<java.nio.file.Path> javaClasspath,
-			@Nullable String runTimeImage) {
+	private Result compileProgram(List<LispVal> program, Features features, Set<String> writtenInternals,
+			List<java.nio.file.Path> javaClasspath, @Nullable String runTimeImage) {
 		// The JVM backend cannot parse PEM in hand-assembled bytecode, so rewrite
 		// rontolisp:tls-listen-pem to embed the compile-time-parsed PKCS12 keystore
 		// (WASM keeps tls-listen-pem, which its compiler rejects outright).
@@ -477,6 +476,7 @@ public final class JvmSourceCompiler {
 			.noMain(this.noMain)
 			.servlet(this.servlet)
 			.runtimeFeatures(features.names())
+			.writtenInternals(writtenInternals)
 			.javaRelease(this.javaRelease)
 			.javaClasspath(javaClasspath)
 			.warnJavaReflection(this.warnJavaReflection)

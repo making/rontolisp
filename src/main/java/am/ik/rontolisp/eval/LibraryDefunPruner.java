@@ -464,11 +464,6 @@ public final class LibraryDefunPruner {
 			LispNames.FORMAT_DESTINATION_INTERNAL, LispNames.FORMAT_WRITE_INTERNAL,
 			LispNames.PRINTED_TYPE_NAME_INTERNAL, LispNames.CHECK_FILE_STREAM_INTERNAL);
 
-	private static final List<String> EVAL_TABLE_ENTRIES = List.of(LispNames.EVAL_EXPANSION,
-			LispNames.EVAL_PLACE_EXPANSION, LispNames.EVAL_SPECIAL_LET, LispNames.EVAL_SPECIAL_LAMBDA,
-			LispNames.EVAL_DEFUN_LAMBDA, LispNames.EVAL_MALFORMED, LispNames.EVAL_ORDERED_STORE,
-			LispNames.EVAL_RUN_TIME_MACRO, LispNames.EVAL_MACRO_PLACE);
-
 	/**
 	 * Roots every synthesized-call entry whose surface fact the forms kept SO FAR show,
 	 * and answers whether one was added (the walk then runs again). Read off the live
@@ -498,7 +493,7 @@ public final class LibraryDefunPruner {
 		boolean added = false;
 		// The run-time macro table is reached from _eval alone, by name.
 		if (spelled.spellsMember(LispNames.EVAL, LispNames.COMPILE, LispNames.COERCE)) {
-			for (String entry : EVAL_TABLE_ENTRIES) {
+			for (String entry : EvalMacroRows.ENTRIES) {
 				if (live.add(entry)) {
 					queue.add(entry);
 					added = true;

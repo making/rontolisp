@@ -43408,10 +43408,14 @@ standalone:
       (print (hash-table-test (funcall (read-from-string "make-hash-table") :test 'eql)))
       (print (funcall (read-from-string "make-array") 2 :initial-element 5))
       (print (hash-table-test (funcall (intern "MAKE-HASH-TABLE") :test 'eq)))
+      ;; So is a function of the program's own in a package of the implementation's.
+      (defun rontolisp::%gbi-own (x) (list :own x))
+      (print (funcall (read-from-string "rontolisp::%gbi-own") 1))
     stdout: |
       EQL
       #(5 5)
       EQ
+      (:OWN 1)
   - name: a-built-in-only-quoted-data-names-answers-a-call
     source: |
       ;; Standalone: but for gethash's place, no built-in a table names is written in a call or
@@ -43923,6 +43927,8 @@ standalone:
       (print (rd "(progn (setf (get 'rd-p 'k) 1) (list (symbol-plist 'rd-p) (class-name (find-class 'integer))))"))
       (print (rd "(sort (list \"b\" \"a\") #'string<)"))
       (print (rd "(funcall (compile nil '(lambda (x) (+ x 1))) 1)"))
+      (defun rontolisp::%rd-own (x) (list :own x))
+      (print (rd "(rontolisp::%rd-own 1)"))
     stdout: |
       T
       1.0
@@ -43960,6 +43966,7 @@ standalone:
       ((K 1) INTEGER)
       ("a" "b")
       2
+      (:OWN 1)
   - name: eval-of-a-stream-operator-reaches-a-gray-stream
     source: |
       ;; Standalone: the corpus names every operator as a value, which routes them all, and

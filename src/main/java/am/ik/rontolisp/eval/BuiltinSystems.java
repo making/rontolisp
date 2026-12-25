@@ -9,6 +9,7 @@ import java.util.function.Function;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
+import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.reader.Features;
@@ -246,6 +247,33 @@ public final class BuiltinSystems {
 	 */
 	public static boolean isBuiltin(String name) {
 		return SYSTEMS.containsKey(name);
+	}
+
+	/**
+	 * A load-inlined program without what it takes from here: the forms its own files and
+	 * the systems it brings read to.
+	 * @param program the top-level forms, each system's between its brackets
+	 * ({@link LispNames#BEGIN_SYSTEM})
+	 * @return the forms outside the built-in systems' brackets
+	 */
+	public static List<LispVal> excludedFrom(List<LispVal> program) {
+		List<LispVal> own = new ArrayList<>(program.size());
+		boolean builtin = false;
+		for (LispVal form : program) {
+			if (form instanceof LispCons bracket && bracket.car() instanceof LispSymbol marker) {
+				if (LispNames.BEGIN_SYSTEM.equals(marker.name())) {
+					builtin = bracket.cdr() instanceof LispCons rest && rest.car() instanceof LispString name
+							&& isBuiltin(name.value());
+				}
+				else if (LispNames.END_SYSTEM.equals(marker.name())) {
+					builtin = false;
+				}
+			}
+			if (!builtin) {
+				own.add(form);
+			}
+		}
+		return own;
 	}
 
 	/**

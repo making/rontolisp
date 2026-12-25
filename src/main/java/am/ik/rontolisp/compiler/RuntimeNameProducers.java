@@ -1,5 +1,6 @@
 package am.ik.rontolisp.compiler;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -11,6 +12,7 @@ import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
+import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.UiopExports;
@@ -389,6 +391,27 @@ public final class RuntimeNameProducers {
 	}
 
 	/**
+	 * The {@code %} names a program's source writes, without their packages: a function
+	 * it defines in a built-in package has a name of the implementation's kind
+	 * ({@link ImplementationNames#isInternal}), and the program can read it.
+	 * @param source the forms the program's source reads to
+	 * @return the names {@link DesignatorSpellings#arrivesUnspelled} takes for a
+	 * program's own
+	 */
+	public static Set<String> writtenInternals(List<LispVal> source) {
+		Set<String> written = new HashSet<>();
+		for (LispVal form : source) {
+			LispTrees.anyDatumNode(form, node -> {
+				if (node instanceof LispSymbol symbol && symbol.memberName().startsWith("%")) {
+					written.add(symbol.memberName());
+				}
+				return false;
+			});
+		}
+		return written;
+	}
+
+	/**
 	 * The symbol spellings a package WALK can hand to a designator -- names the program
 	 * holds without ever emitting them as literals. The baked package table
 	 * ({@code LispMacroExpander.injectBakedPackageTable}) carries every read/compile-time
@@ -410,7 +433,7 @@ public final class RuntimeNameProducers {
 		if (!definesDecoder(program)) {
 			return Set.of();
 		}
-		Set<String> spellings = new java.util.HashSet<>();
+		Set<String> spellings = new HashSet<>();
 		for (LispVal form : program) {
 			if (form instanceof LispCons defvar && defvar.car() instanceof LispSymbol op
 					&& LispNames.DEFVAR.equals(op.name()) && defvar.cdr() instanceof LispCons name

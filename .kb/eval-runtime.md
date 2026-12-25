@@ -242,7 +242,8 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
 - `eval-macros.lisp` holds one `%eval-row-NAME (args env)` per operator, answering the form it expands to, and
   `EvalMacroRows` generates `%eval-expansion (op form env)`, a `%symbol-is` chain the compilers search
   (`NameDispatch`), answering the form itself for a name no row holds. `_eval` calls it through `_lookup`/`_apply`
-  (no bounce or signature to know about) and evaluates the answer in the form's environment. A form re-expands every
+  (no bounce or signature to know about) and evaluates the answer in the form's environment. What the runtime calls so
+  is in `EvalMacroRows.ENTRIES`: a name missing there has no row and is an undefined function. A form re-expands every
   time it runs. `%eval-place-NAME (args value)` is the same for `_store`, reached where no place arm matched, and
   `dotimes` is a row: its arm is gone from both backends.
 - **The subforms of a stored place run once each, ahead of the value** (CLHS 5.1.1.1). `_store` is handed a value, so

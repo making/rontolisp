@@ -161,7 +161,10 @@ and every function stays reachable, only when the program can name a function
 out of data this compile never sees: any use of `eval`, `read`,
 `read-from-string`, a runtime `load` or a `~/name/`
 [`format`](../reference/macros/format.md) directive — including one inside a
-library you loaded — as does `--dynamic`. Compile with
+library you loaded — as does `--dynamic`. A function the implementation keeps to
+itself — an [internal `%` name](../reference/packages.md#external-and-internal-symbols)
+of a built-in package — is the exception: short of `--dynamic`, only a program that
+spells its name reaches it by name. Compile with
 `-Drontolisp.debug.dispatchgate=true` to have the compiler name the operator
 responsible.
 

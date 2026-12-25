@@ -3973,10 +3973,12 @@ class JvmLispCompilerTest {
 				+ "(print (fboundp (intern \"nothing\")))"))
 			.isEqualTo("T\nT\nT\nT\nNIL\nT\nT\nNIL\nNIL");
 		// A program that reads names has a row for every function of its own, and none
-		// for the helper its sort calls.
+		// for the helper its sort calls or the bundled one its subtypep does.
 		assertThat(compileAndRun("(defun fb-sort (l) (sort l #'<)) (print (fb-sort (list 2 1)))"
-				+ "(print (mapcar (lambda (s) (fboundp (read-from-string s))) '(\"fb-sort\" \"%sort-runtime\")))"))
-			.isEqualTo("(1 2)\n(T NIL)");
+				+ "(defun fb-sub (a b) (subtypep a b)) (print (fb-sub 'integer 'number))"
+				+ "(print (mapcar (lambda (s) (fboundp (read-from-string s)))"
+				+ " '(\"fb-sort\" \"fb-sub\" \"%sort-runtime\" \"%subtypep-runtime\")))"))
+			.isEqualTo("(1 2)\nT\n(T T NIL NIL)");
 	}
 
 	@Test

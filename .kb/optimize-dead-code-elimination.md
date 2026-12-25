@@ -3353,7 +3353,8 @@ would arm rows for slot names and layout tables.
   Debug: `-Drontolisp.debug.dispatchgate=true` prints `name-armed <defun> by <spelling>` and names
   the operator that turned the gate off.
 
-**The gate turns itself off entirely** under `--dynamic` and whenever
+**The gate turns itself off** under `--dynamic` and, for every function a program can know ("A name no
+program is told of" below), whenever
 `compiler/RuntimeNameProducers.anyNameResolvable` holds -- the program contains a DATA EVALUATOR
 (`eval`/`read`/`read-from-string`/`load`, or the injected `~/name/` renderer arm
 `FormatRenderer.FUNCTION_DESIGNATOR`). That class is shared by both backends on purpose. On wasm it
@@ -3536,7 +3537,7 @@ the arms of its names with the first of them dead, and the call trapped `unreach
 would miss the renumbering), at every `eliminatesDeadCode()` level, over
 `am.ik.wasm.WasmTreeShaker.valueReach`: a dispatcher's call to a valued target is followed only once
 a reached function makes that value. A registry row's funcId is made by each function spelling its
-name (next section), and by `FUNC_LOOKUP` where a run can produce any name. The ladders are
+name (next section), or by `FUNC_LOOKUP` where a run produces the name. The ladders are
 rebuilt over the made set (a slot left over gets an `unreachable` body the shake drops). The rebuild
 may intern no string (the data section is already written; checked). The values left are numbered
 from 0 there and `_fun_name` keeps the names of those alone ("The numbers of the function
@@ -3550,7 +3551,7 @@ programs in `WasmLispCompilerIntegrationTest#optimizedModulesPrintExactlyWhatThe
 `Ctx.spelledLiterals` is filled by every compiled body, dead ones included (a `defmacro` helper
 defun that backquotes a name). `WasmValueMakers` credits each spelling to the unit emitting it, and
 `narrowLadders` makes a row's funcId only from reached units holding one of its spellings
-(`DesignatorSpellings.all`), or from `_lookup` where a run can produce any name. A spelling with no
+(`DesignatorSpellings.all`), or from `_lookup` where a run produces the name. A spelling with no
 unit (a package walk's) is always held. A dead row is no name of the finished module's ("The names of
 the functions"); `_lookup` is the stub when every row is dead. Under `!usesIntern` the row's name is a body string
 (`addBodyString`): `_lookup` compares offsets and reads no bytes. With `_intern` the name stays pinned,
@@ -3908,9 +3909,9 @@ Pins: `JvmClassSplitterTest#aCallThroughAValueKeepsItsTargetOnlyWhileAKeptBodyMa
 ### A registry row is a name, not a value
 Both backends. Every row is a maker of its funcId's value, so rows covering every dispatchable
 funcId would keep a `#'name` compiled only in dead code. The rows are `registryFuncIds` -- the
-name-armed set alone (all non-call-only defuns under `--dynamic` / `anyNameResolvable`) -- and a
-value-only funcId's case lives only while a kept body makes the value. `_funName` / `_fun_name` keep
-the dispatch set.
+name-armed set alone (all non-call-only defuns under `--dynamic`, those a program can know under
+`anyNameResolvable`) -- and a value-only funcId's case lives only while a kept body makes the value.
+`_funName` / `_fun_name` keep the dispatch set.
 
 **A helper the compiler injects is call-only** (`callOnlyRuntimes`: every one injected after the
 wrappers). The interpreter has no such function, and `(funcall (read-from-string "%sort-runtime") ...)`
@@ -3919,21 +3920,42 @@ boxed. The rows gone, raw / gzip -9, 2026-12-25: hello-clack 400,035 / 189,902 -
 hello-ningle 847,146 / 379,980 -> 846,595 / 379,778, `console/roman.lisp` (rove) 1,330,592 / 342,088 ->
 1,328,549 / 341,834; a program that reads no name is byte-identical.
 
+**A name no program is told of has a row only where a constant spells it**
+(`DesignatorSpellings.arrivesUnspelled`, both backends): an internal function of the bundled Lisp
+(`ImplementationNames.isInternal`), which the interpreter's `fboundp` of a name read at run time
+denies too, and a method's body, which it alone finds (`|%AREA--m0|`). Two exceptions:
+- `EvalMacroRows.ENTRIES`, which `_eval` and `_store` hold themselves. A new hook the eval runtime
+  calls by name joins that list, or its row is gone. Over the ci-spec corpus (a counting `_lookup` on
+  the JVM; 1,447 of 7,856 functions internal and unspelled) they are the only such names a run asked
+  for: an expansion's helper is quoted by the row or the macro that names it.
+- A function the program defines in a built-in package (`(defun rontolisp::%mine ..)`), whose name its
+  source writes (`RuntimeNameProducers.writtenInternals`). The front end asks before it splices
+  anything and hands the names to the builders; a compile without it has none.
+
+Raw / gzip -9, 2026-12-26: hello-clack 367,319 / 182,734 -> 351,061 / 174,060, hello-ningle 749,476 /
+360,761 -> 733,736 / 348,715, `console/roman.lisp` 1,143,984 / 333,131 -> 1,088,459 / 318,582;
+`console/calc.lisp`, httpbin, hello-servlet and spring-di byte-identical. The methods' bodies are 876 /
+1,795 of hello-ningle's and 18,619 / 5,067 of roman's. Leaving `ENTRIES` out too gave hello-ningle
+713,513 / 340,168: that is the run-time macro table, and `eval` reaches it.
+
 **The soundness argument**: a symbol reaches `_lookup` only by a path the probes read. A quoted
-symbol or a string a builder interns is a spelled literal; a data evaluator turns the gate off; a
-name built from COMPUTED pieces is the existing carve-out. No operator turns a function object back
-into a symbol: `function-lambda-expression` answers a nil name, and the print table yields a string,
-which needs `read` (gate off) or a computed `intern` (carve-out). The package walk is covered by
-source 2's walk bullet. Consequence: `(funcall (intern <computed>))` naming a function the program
-also takes as `#'name` signals undefined-function like any forged name (documented in
-`doc/*/compiling/{jvm,wasm}.md`); `--dynamic` restores it.
+symbol or a string a builder interns is a spelled literal; a data evaluator turns the gate off for
+every name but those no program is told of; a name built from COMPUTED pieces is the existing
+carve-out. No operator turns a function object back into a symbol: `function-lambda-expression`
+answers a nil name, and the print table yields a string, which needs `read` (gate off) or a computed
+`intern` (carve-out). The package walk is covered by source 2's walk bullet. Consequence:
+`(funcall (intern <computed>))` naming a function the program also takes as `#'name` signals
+undefined-function like any forged name (documented in `doc/*/compiling/{jvm,wasm}.md`); `--dynamic`
+restores it.
 
 Pins: `JvmDeadMethodEliminationTest#aFunctionValueWhoseNameNothingSpellsHasNoRegistryRow` (also
 the gensym prefix), `#theRegistryKeepsTheCaseOfEveryNameItAnswers`, its
 `WasmTreeShakerTest` twin, `PackageWalkDesignatorFixture` on the four backends; the helpers:
 `JvmLispCompilerTest#compileAndRunFboundp`,
 `WasmLispCompilerIntegrationTest#fboundpChecksFunctionsMacrosAndSpecialForms`, ci-spec
-`symbol-runtime-api`.
+`symbol-runtime-api`; the program's own `%` function: the standalone cases
+`a-gated-built-in-answers-a-name-a-string-spells`,
+`eval-reaches-every-standard-name-from-a-form-read-at-run-time`.
 
 ### A table no kept body reads goes with its reader
 The `_funcrefs` fill is straight-line code in the always-kept `<clinit>`, so it would keep the

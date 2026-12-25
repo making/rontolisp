@@ -1632,7 +1632,7 @@ public final class RontoLispCli {
 				.javaClasspath(javaClassPath.entries())
 				.warnJavaReflection(javaResolution.warnReflection())
 				.javaStatic(javaResolution.javaStatic())
-				.compileProgram(frontend.program(), frontend.features(), frontend.runTimeImage());
+				.compileProgram(frontend);
 			return new CompiledOutput(null, null, compiled.classBytes(), compiled.runtimeClasses(),
 					compiled.internalClassName());
 		});
