@@ -5209,7 +5209,7 @@ public final class LispMacroExpander {
 				}
 			};
 		}
-		throw new UnsupportedOperationException("setf expects a symbol or accessor form as place");
+		throw new IllegalArgumentException(NO_PLACE_MESSAGE);
 	}
 
 	/**
@@ -5329,7 +5329,7 @@ public final class LispMacroExpander {
 	 * {@code (quote datum)}. The macro-side twin of the compile paths'
 	 * {@code ArgumentOrder.isOrderIndependent}.
 	 */
-	private static boolean isOrderFreeConstant(LispVal form) {
+	static boolean isOrderFreeConstant(LispVal form) {
 		if (form instanceof LispCons cons) {
 			return cons.car() instanceof LispSymbol op && LispNames.isQuote(op.name());
 		}
@@ -5681,6 +5681,9 @@ public final class LispMacroExpander {
 			return expandSetfWithRplacd(target, value);
 		}
 	}
+
+	/** The report of an assignment whose place is neither a symbol nor headed by one. */
+	static final String NO_PLACE_MESSAGE = "setf expects a symbol or accessor form as place";
 
 	/**
 	 * Expands (push item place) into a let/setf/cons expression.
@@ -7270,7 +7273,7 @@ public final class LispMacroExpander {
 	 * Whether evaluating the form stores nothing: a constant, a variable, or a built-in
 	 * that calls no user code over such forms.
 	 */
-	private static boolean storesNothing(LispVal form) {
+	static boolean storesNothing(LispVal form) {
 		if (!(form instanceof LispCons cons) || isOrderFreeConstant(form)) {
 			return true;
 		}
@@ -13791,6 +13794,20 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * A body run only where a variable holds a pathname designator; any other value is
+	 * the {@code type-error} {@code namestring} signals, on every backend.
+	 * @param path the variable
+	 * @param body the form that reads it as a path
+	 * @return the guarded form
+	 */
+	public static LispVal requiringPathname(LispSymbol path, LispVal body) {
+		LispVal designates = makeIf(callOf(LispNames.STRINGP, path), LispTrue.INSTANCE,
+				objIs(path, List.of(LispLayout.PATHNAME_TAG, LispLayout.STREAM_TAG)));
+		return makeIf(designates, body, listToCons(List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL), path,
+				LispNil.INSTANCE, quoteOf(LispNames.PATHNAME_DESIGNATOR_TYPE))));
+	}
+
+	/**
 	 * The type a {@code %operand-type-error} form names by one symbol that is no kind's:
 	 * {@code UNSIGNED-BYTE} itself, or a compound type. A library definition spells such
 	 * a name where the type spelled out would read as uses of the functions its members
@@ -18117,6 +18134,27 @@ public final class LispMacroExpander {
 	 */
 	@Nullable public static LispVal expandFindSymbolInPackage(LispCons cons, java.util.Map<String, String> packageTable,
 			boolean runtimeMutation, java.util.function.Predicate<String> definedFunction, BakedSymbolAccess access) {
+		return expandFindSymbolInPackage(cons, packageTable, runtimeMutation, definedFunction, access,
+				java.util.Set.of());
+	}
+
+	/**
+	 * As
+	 * {@link #expandFindSymbolInPackage(LispCons, java.util.Map, boolean, java.util.function.Predicate, BakedSymbolAccess)},
+	 * folding a literal name in {@code cl-user} against the compile-time view of the
+	 * image, as the one-argument form does ({@link #foldLiteralFindSymbol}): nil for a
+	 * name {@code cl-user} lacks.
+	 * @param cons the find-symbol call
+	 * @param packageTable the backend's baked package table
+	 * @param runtimeMutation whether the program can create packages at run time
+	 * @param definedFunction whether a function of that name is defined in the program
+	 * @param access the registry's accessibility answers
+	 * @param userDefunNames the Pass-1 user definition names
+	 * @return the lowered expression, or {@code null}
+	 */
+	@Nullable public static LispVal expandFindSymbolInPackage(LispCons cons, java.util.Map<String, String> packageTable,
+			boolean runtimeMutation, java.util.function.Predicate<String> definedFunction, BakedSymbolAccess access,
+			java.util.Set<String> userDefunNames) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() != 3) {
 			return null;
@@ -18162,10 +18200,70 @@ public final class LispMacroExpander {
 			// reading: cl exports every standard name, implemented or not.
 			return PackageRegistry.isClMemberName(str.value()) ? symbolFormOfSpelling(str.value()) : LispNil.INSTANCE;
 		}
+		if (LispNames.CL_PKG.equalsIgnoreCase(pkg) && definedFunction.test(LispNames.STANDARD_NAME_P_INTERNAL)
+				&& access.standardNames()) {
+			// A computed name in cl, where the table of the standard names travels: cl
+			// has those alone, so any other name is nil rather than a build.
+			LispSymbol nameVar = new LispSymbol(FIND_SYMBOL_NAME_VAR);
+			return listToCons(
+					List.of(new LispSymbol(LispNames.LET), listToCons(List.of(listToCons(List.of(nameVar, name)))),
+							makeIf(callOf(LispNames.STANDARD_NAME_P_INTERNAL, nameVar), internOfSpelling(nameVar),
+									LispNil.INSTANCE)));
+		}
+		if (LispNames.CL_USER_PKG.equalsIgnoreCase(pkg) && name instanceof LispString str) {
+			// A literal name in cl-user: the one-argument form's fold, the name taken
+			// whole -- nil for one cl-user lacks, unless its row's table holds it when
+			// the lookup runs.
+			PackageResolver.Accessible held = clUserLiteral(str.value(), userDefunNames, access);
+			if (held != null) {
+				return symbolFormOfSpelling(held.spelling());
+			}
+			LispVal row = unansweredInClUser(str, LispNames.CAR, definedFunction, access);
+			return row != null ? row : LispNil.INSTANCE;
+		}
 		String qualifier = builtQualifier(pkg, name, access);
 		LispVal accessed = accessedSymbol(name, pkg, definedFunction, access,
 				nameForm -> permissivePackageSpelling(pkg, qualifier, nameForm), true);
 		return accessed != null ? accessed : permissivePackageSpelling(pkg, qualifier, name);
+	}
+
+	/**
+	 * What {@code cl-user} holds under a literal name, taken whole, against the
+	 * compile-time view of the image: a standard name, a function the program defines,
+	 * what the registry says it has ({@link #presentInClUser}) -- or null.
+	 */
+	private static PackageResolver.@Nullable Accessible clUserLiteral(String name, java.util.Set<String> userDefunNames,
+			BakedSymbolAccess access) {
+		if (PackageRegistry.isClMemberName(name)) {
+			return new PackageResolver.Accessible(name,
+					name.startsWith("%") ? LispNames.STATUS_INTERNAL : LispNames.STATUS_INHERITED);
+		}
+		String spelling = LispSymbol.clUserSpelling(name);
+		if (userDefunNames.contains(spelling)) {
+			return new PackageResolver.Accessible(spelling, LispNames.STATUS_INTERNAL);
+		}
+		return access.answer(LispNames.CL_USER_PKG, name);
+	}
+
+	/**
+	 * The run-time lookup of a literal name the compile-time view of the image does not
+	 * answer, where the program carries {@code cl-user}'s row as the whole of it: what
+	 * the row's table holds when the lookup runs -- a name an {@code intern} added --
+	 * else nil. Null where {@code cl-user} is not known whole: the fold's nil stands.
+	 * @param name the literal name
+	 * @param part {@code car} for the symbol, {@code cdr} for the status
+	 * @param definedFunction whether a function of that name is defined in the program
+	 * @param access the registry's accessibility answers
+	 * @return the lookup expression, or null
+	 */
+	@Nullable public static LispVal unansweredInClUser(LispString name, String part,
+			java.util.function.Predicate<String> definedFunction, BakedSymbolAccess access) {
+		if (!access.clUserWhole() || !definedFunction.test(LispNames.BAKED_ACCESS_INTERNAL)
+				|| name.value().indexOf(':') >= 0) {
+			return null;
+		}
+		return bakedAccessLookup(new LispSymbol(":" + BakedSymbolAccess.CL_USER_ROW), name, part, LispNil.INSTANCE,
+				true);
 	}
 
 	/**
@@ -18204,10 +18302,15 @@ public final class LispMacroExpander {
 				// added when the program ran -- else nil.
 				return bakedAccessLookup(new LispSymbol(":" + row), str, LispNames.CAR, LispNil.INSTANCE, true);
 			}
+			if (answer == null && find && access.seededLacks(pkg, str.value())) {
+				return LispNil.INSTANCE;
+			}
 			return answer == null || answer.spelling().equals(builtSpelling(pkg, str, access)) ? null
 					: symbolFormOfSpelling(answer.spelling());
 		}
-		boolean standard = !LispNames.CL_USER_PKG.equalsIgnoreCase(row)
+		// cl-user spells a standard name bare like the build: only where it is known
+		// whole, and a name nothing answers is nil, does its value ask the table.
+		boolean standard = (whole || !LispNames.CL_USER_PKG.equalsIgnoreCase(row))
 				&& inheritsStandardNames(pkg, definedFunction, access);
 		if (!rowServed && !standard) {
 			return null;
@@ -18219,7 +18322,7 @@ public final class LispMacroExpander {
 		}
 		if (standard) {
 			answer = makeIf(listToCons(List.of(new LispSymbol(LispNames.STANDARD_NAME_P_INTERNAL), nameVar)),
-					listToCons(List.of(new LispSymbol(LispNames.INTERN), nameVar)), answer);
+					internOfSpelling(nameVar), answer);
 		}
 		if (rowServed) {
 			answer = bakedAccessLookup(new LispSymbol(":" + row), nameVar, LispNames.CAR, answer,
@@ -18380,11 +18483,10 @@ public final class LispMacroExpander {
 			return listToCons(List.of(new LispSymbol(LispNames.INTERN), name, new LispSymbol(":KEYWORD")));
 		}
 		if (LispNames.CL_PKG.equalsIgnoreCase(pkg) || LispNames.CL_USER_PKG.equalsIgnoreCase(pkg)) {
-			return listToCons(List.of(new LispSymbol(LispNames.INTERN), name));
+			return internOfSpelling(name);
 		}
-		LispVal qualified = listToCons(
-				List.of(new LispSymbol(LispNames.CONCATENATE), quoteOf("STRING"), new LispString(pkg + ":"), name));
-		return listToCons(List.of(new LispSymbol(LispNames.INTERN), qualified));
+		return internOfSpelling(listToCons(
+				List.of(new LispSymbol(LispNames.CONCATENATE), quoteOf("STRING"), new LispString(pkg + ":"), name)));
 	}
 
 	/**
@@ -18459,7 +18561,12 @@ public final class LispMacroExpander {
 			// name is spelled bare, as in cl-user, and answers like a computed name
 			// there when the program carries the standard names.
 			if (literal != null) {
-				return imageStatus(literal, LispNames.STATUS_INHERITED, userDefunNames, access);
+				LispVal status = imageStatus(literal, LispNames.STATUS_INHERITED, userDefunNames, access);
+				// A name the image does not answer may be one an intern added to
+				// cl-user's row since.
+				LispVal row = status instanceof LispNil
+						? unansweredInClUser((LispString) name, LispNames.CDR, definedFunction, access) : null;
+				return row != null ? row : status;
 			}
 			LispVal internal = new LispSymbol(LispNames.STATUS_INTERNAL);
 			return access.standardNames()
@@ -18467,26 +18574,13 @@ public final class LispMacroExpander {
 		}
 		String pkg = literalPackageDesignator(parts.get(2));
 		if (pkg == null) {
-			// A computed designator builds PKG::NAME (:internal) in a package the
-			// program defines and PKG:NAME (:external) elsewhere -- unless it names a
-			// runtime package, whose member table answers, or a package whose
-			// %baked-access row does (the designator is a bound temporary here, so
-			// reading it again costs nothing).
-			LispVal built = new LispSymbol(LispNames.STATUS_EXTERNAL);
-			if (definedFunction.test(LispNames.PROGRAM_PACKAGE_P_INTERNAL)) {
-				LispVal found = listToCons(List.of(new LispSymbol(LispNames.IF),
-						listToCons(List.of(new LispSymbol(LispNames.KEYWORDP), parts.get(2))), parts.get(2),
-						listToCons(List.of(new LispSymbol(LispNames.FIND_PACKAGE), parts.get(2)))));
-				built = makeIf(listToCons(List.of(new LispSymbol(LispNames.PROGRAM_PACKAGE_P_INTERNAL), found)),
-						new LispSymbol(LispNames.STATUS_INTERNAL), built);
-			}
-			if (definedFunction.test(LispNames.STANDARD_ACCESS_STATUS_INTERNAL)) {
-				built = listToCons(
-						List.of(new LispSymbol(LispNames.STANDARD_ACCESS_STATUS_INTERNAL), parts.get(2), name));
-			}
-			else if (definedFunction.test(LispNames.BAKED_ACCESS_STATUS_INTERNAL)) {
-				built = listToCons(List.of(new LispSymbol(LispNames.BAKED_ACCESS_STATUS_INTERNAL), parts.get(2), name));
-			}
+			// A computed designator answers what the found package holds, else the status
+			// of the spelling built there -- unless it names a runtime package, whose
+			// member table answers (the designator is a bound temporary here, so reading
+			// it again costs nothing).
+			LispVal built = definedFunction.test(LispNames.BAKED_ACCESS_STATUS_INTERNAL)
+					? callOf(LispNames.BAKED_ACCESS_STATUS_INTERNAL, parts.get(2), name)
+					: new LispSymbol(LispNames.STATUS_EXTERNAL);
 			if (!runtimeMutation) {
 				return built;
 			}
@@ -18505,14 +18599,28 @@ public final class LispMacroExpander {
 			return new LispSymbol(LispNames.STATUS_EXTERNAL);
 		}
 		if (LispNames.CL_PKG.equalsIgnoreCase(pkg)) {
-			return literal == null ? new LispSymbol(LispNames.STATUS_EXTERNAL) : clPackageStatus(literal);
+			if (literal != null) {
+				return clPackageStatus(literal);
+			}
+			// A computed name: external where the table of the standard names holds it,
+			// else nil, as the value half answers; any name where no table travels.
+			LispVal external = new LispSymbol(LispNames.STATUS_EXTERNAL);
+			return definedFunction.test(LispNames.STANDARD_NAME_P_INTERNAL) && access.standardNames()
+					? makeIf(callOf(LispNames.STANDARD_NAME_P_INTERNAL, name), external, LispNil.INSTANCE) : external;
 		}
 		LispVal built;
 		if (LispNames.CL_USER_PKG.equalsIgnoreCase(pkg)) {
-			// cl-user provides every name (no intern table), so this arm never answers
-			// nil.
-			built = literal != null && PackageRegistry.isClMemberName(literal) ? clUserStatus(literal)
-					: new LispSymbol(LispNames.STATUS_INTERNAL);
+			if (literal != null) {
+				// The one-argument form's fold, the name taken whole: nil for a name
+				// cl-user lacks, unless its row's table holds it when the lookup runs.
+				PackageResolver.Accessible held = clUserLiteral(literal, userDefunNames, access);
+				if (held != null) {
+					return new LispSymbol(held.status());
+				}
+				LispVal row = unansweredInClUser((LispString) name, LispNames.CDR, definedFunction, access);
+				return row != null ? row : LispNil.INSTANCE;
+			}
+			built = new LispSymbol(LispNames.STATUS_INTERNAL);
 		}
 		else {
 			built = new LispSymbol(builtQualifier(pkg, name, access).endsWith("::") ? LispNames.STATUS_INTERNAL
@@ -18527,7 +18635,8 @@ public final class LispMacroExpander {
 				// half reads the same table (accessedSymbol).
 				return bakedAccessLookup(new LispSymbol(":" + row), name, LispNames.CDR, LispNil.INSTANCE, true);
 			}
-			return answer == null ? built : new LispSymbol(answer.status());
+			return answer != null ? new LispSymbol(answer.status())
+					: access.seededLacks(pkg, literal) ? LispNil.INSTANCE : built;
 		}
 		return literalPackageStatus(name, pkg, built, definedFunction, access);
 	}
@@ -18561,11 +18670,6 @@ public final class LispMacroExpander {
 			return LispNil.INSTANCE;
 		}
 		return new LispSymbol(name.startsWith("%") ? LispNames.STATUS_INTERNAL : LispNames.STATUS_EXTERNAL);
-	}
-
-	/** The status of a standard symbol reached through {@code cl-user}'s use list. */
-	private static LispVal clUserStatus(String name) {
-		return new LispSymbol(name.startsWith("%") ? LispNames.STATUS_INTERNAL : LispNames.STATUS_INHERITED);
 	}
 
 	/**
@@ -19106,158 +19210,237 @@ public final class LispMacroExpander {
 	 * @return the program with the definition prepended, or unchanged
 	 */
 	public static List<LispVal> injectReadHome(List<LispVal> program, PackageResolver resolver) {
-		if (!readsUnderAPackage(program, resolver)) {
+		return injectReadHome(program, resolver, BakedSymbolAccess.NONE);
+	}
+
+	/**
+	 * As {@link #injectReadHome(List, PackageResolver)}, where a token a program reads in
+	 * {@code cl-user} is a symbol the package has from then on: in a program that asks
+	 * {@code cl-user} for a name ({@link #asksClUser}), whose row is the whole of it, the
+	 * token goes through the lookup {@code intern} takes there, which adds it to the row.
+	 * @param program the resolved top-level forms
+	 * @param resolver the resolver holding the final registry
+	 * @param access the registry's accessibility answers
+	 * @return the program with the definition prepended, or unchanged
+	 */
+	public static List<LispVal> injectReadHome(List<LispVal> program, PackageResolver resolver,
+			BakedSymbolAccess access) {
+		boolean under = readsUnderAPackage(program, resolver);
+		boolean clUserAsked = SymbolCensus.of(program)
+			.holdsMember(LispNames.READ_FROM_STRING, LispNames.READ, LispNames.LOAD) && asksClUser(program, access);
+		if (!under && !clUserAsked) {
 			return program;
 		}
 		String lookup = "(intern (%symbol-name %rh-s) %rh-k)";
-		String source = """
+		// Nothing but cl-user is current, and no qualifier names another package.
+		String source = !under ? """
 				(defun %read-home (%rh-s %rh-q)
-				  (let ((%rh-k (if %rh-q (find-package %rh-q) *package*)))
-				    (if (or (null %rh-k) CL_USER_ANSWERS)
-				        %rh-s
-				        LOOKUP)))
+				  (if %rh-q %rh-s (intern (%symbol-name %rh-s) :cl-user)))
 				"""
-			.replace("CL_USER_ANSWERS", resolver.clUserIsPristine() ? "(and (null %rh-q) (eq %rh-k :cl-user))" : "")
-			.replace("LOOKUP",
-					resolver.programHasLocalNicknames() ? "(let ((*package* %rh-k)) " + lookup + ")" : lookup);
+				: """
+						(defun %read-home (%rh-s %rh-q)
+						  (let ((%rh-k (if %rh-q (find-package %rh-q) *package*)))
+						    (if (or (null %rh-k) CL_USER_ANSWERS)
+						        %rh-s
+						        LOOKUP)))
+						"""
+					.replace("CL_USER_ANSWERS",
+							resolver.clUserIsPristine() && !clUserAsked ? "(and (null %rh-q) (eq %rh-k :cl-user))" : "")
+					.replace("LOOKUP",
+							resolver.programHasLocalNicknames() ? "(let ((*package* %rh-k)) " + lookup + ")" : lookup);
 		List<LispVal> out = new java.util.ArrayList<>(LispReader.readAllFromString(source, Features.INTERPRETER));
 		out.addAll(program);
 		return out;
 	}
 
 	/**
+	 * Whether {@link #injectBakedAccess} will take {@code cl-user} to be known whole: a
+	 * site of the program asks it for a name, and the names the program read reached the
+	 * resolver.
+	 * @param program the resolved top-level forms
+	 * @param access the registry's accessibility answers
+	 * @return whether {@code cl-user}'s row will be the whole of it
+	 */
+	public static boolean asksClUser(List<LispVal> program, BakedSymbolAccess access) {
+		return access.knowsWhatWasRead() && AccessSites.of(program, access).clUserAsked;
+	}
+
+	/**
 	 * Prepends the {@code %baked-access%} rows and the {@code %baked-access} lookup when
 	 * the program has a {@code find-symbol} / {@code intern} the lowerings cannot fold --
-	 * a computed name in a literal package, a computed package designator, a
-	 * {@code uiop:symbol-call}, the operator as a function designator -- and some package
-	 * such a site can reach answers a name through an import, a re-export or a use
-	 * ({@code PackageResolver.bakedAccessRows}). A literal package's row travels when a
-	 * site names it; every program package's when a designator is computed. A pre-seeded
-	 * shim package's own row travels only when a literal site names it (its re-exports
-	 * would otherwise ride along in every program that computes a designator); its
-	 * exports travel whenever a travelling row uses it. The spliced
+	 * a computed name in a literal package or in {@code cl-user}, a computed package
+	 * designator, a {@code uiop:symbol-call}, the operator as a function designator --
+	 * and some package such a site can reach answers a name through an import, a
+	 * re-export or a use ({@code PackageResolver.bakedAccessRows}). A literal package's
+	 * row travels when a site names it; every program package's when a designator is
+	 * computed. A pre-seeded shim package's own row travels only when a literal site
+	 * names it (its re-exports would otherwise ride along in every program that computes
+	 * a designator); its exports travel whenever a travelling row uses it. The spliced
 	 * {@code %symbol-in-package} is rewritten to consult the rows. With a computed
-	 * designator, {@code %program-package-p} lists every designator of the program's own
-	 * packages, whose unanswered names the build spells {@code PKG::NAME}. A program
-	 * neither serves stays byte-identical. Runs after package resolution, like
+	 * designator, {@code %program-package-p} lists the program's own packages, whose
+	 * unanswered names the build spells {@code PKG::NAME}. A program neither serves stays
+	 * byte-identical. Runs after package resolution, like
 	 * {@link #injectFindPackageHelper}; a site the scan cannot see keeps the spelling
 	 * build, because the lowerings ask the function table and the served rows.
 	 *
 	 * <p>
-	 * The table is {@code (ALIASES . ROWS)}. Rows are packed strings, like the
-	 * {@code %baked-packages%} universes (a quoted string per name costs twice the
-	 * bytes): per row {@code (KEYWORD PRESENT USES EXPORTS)} -- the package's keyword and
-	 * its used packages' keywords, so a lookup compares with {@code eq} -- PRESENT and
-	 * EXPORTS one {@link PackedSpellings} string of entries, each the status letter
-	 * ({@code E} / {@code I} / {@code H}), {@code (code-char (+ 48 index))} for where in
-	 * the entry the name starts, and the spelling, which is a prefix (a home package
-	 * qualifier, {@code ":"}, or nothing) and the name. Sorted, the entries of one status
-	 * and one home share all but the name. ALIASES maps every other designator of a
-	 * served package, as a keyword, to its row's keyword: the status half of a computed
-	 * lookup ({@code %baked-access-status}) takes a keyword designator as it comes rather
-	 * than paying a second {@code find-package}, which a program that consumes multiple
-	 * values pays at every such site.
+	 * A row is {@code (KEYWORD PRESENT WHOLE EXPORTS . USES)}, what it has nothing to say
+	 * in left off its end: the package's keyword and its used packages', as
+	 * {@code find-package} answers them, so that a lookup compares with {@code eq}.
+	 * PRESENT and EXPORTS are packed strings, like the {@code %baked-packages%} universes
+	 * (a quoted string per name costs twice the bytes): one {@link PackedSpellings}
+	 * string of entries, each the status letter ({@code E} / {@code I} / {@code H}),
+	 * {@code (code-char (+ 48 index))} for where in the entry the name starts, and the
+	 * spelling, which is a prefix (a home package qualifier, {@code ":"}, or nothing) and
+	 * the name. Sorted, the entries of one status and one home share all but the name.
 	 *
 	 * <p>
-	 * Where the names the program read reached the resolver and a site asks whether a
-	 * package has a symbol, the row of a package known whole
-	 * ({@code PackageResolver.knowsEveryMember}) holds everything the package has and
-	 * carries a fifth element {@code T}: a {@code find-symbol} answers nil for a name it
-	 * does not hold, an {@code intern} adds the name ({@link #bakedAccessSource}). A
-	 * program with no such row keeps the lookups it had.
+	 * WHOLE is true where the row holds everything the package has -- the names the
+	 * program read reached the resolver, a site asks whether a package has a symbol, and
+	 * the package is known whole ({@code PackageResolver.knowsEveryMember}) or is
+	 * {@code cl-user} in a program with a site that asks it for a name: a
+	 * {@code find-symbol} answers nil for a name the row does not hold, an {@code intern}
+	 * adds the name ({@link #bakedAccessSource}). {@code cl} has such a row with nothing
+	 * in it, its names being the table of the standard names. In a program whose
+	 * {@code %baked-packages%} table carries every accessible symbol, a computed
+	 * designator reads any package's from there, the seeded ones' too.
 	 * @param program the resolved top-level forms
 	 * @param access the registry's accessibility answers
 	 * @return the program with the rows and the lookup prepended, or unchanged
 	 */
 	public static List<LispVal> injectBakedAccess(List<LispVal> program, BakedSymbolAccess access) {
-		AccessSites sites = new AccessSites(access);
-		for (LispVal form : program) {
-			// The package-walk normalizer looks an enumerated symbol up in its own home:
-			// no row answers that differently, so its site alone carries no rows.
-			if (!isDefunOf(form, LispNames.PACKAGE_SPELLING_NORMALIZE_INTERNAL)) {
-				sites.scan(form);
-			}
-		}
+		AccessSites sites = AccessSites.of(program, access);
+		access.interned(sites.internedSpellings);
 		if (sites.literalRows.isEmpty() && !sites.computedDesignator) {
 			return program;
 		}
-		boolean standardNames = sites.standardNames;
 		// Where the names the program read reached the resolver and a site asks whether
 		// a package has a symbol, the row of a package known whole holds everything it
 		// has: from the accessible symbols the program already carries, else spelled out.
+		// The definition that reads a column is worth adding where a computed designator
+		// may name any package.
 		PackageResolver.WholeRows wholeRows = !sites.asks || !access.knowsWhatWasRead() ? PackageResolver.WholeRows.NONE
-				: carriesSymbolColumns(program, access) ? PackageResolver.WholeRows.COLUMNS
-						: PackageResolver.WholeRows.ROWS;
+				: (sites.computedDesignator || definesName(program, LispNames.BAKED_SYMBOLS_INTERNAL))
+						&& carriesSymbolColumns(program, access) ? PackageResolver.WholeRows.COLUMNS
+								: PackageResolver.WholeRows.ROWS;
+		boolean clUserWhole = sites.clUserAsked && wholeRows != PackageResolver.WholeRows.NONE;
+		// A computed designator may name a package with no row of its own: where the
+		// program carries the accessible symbols, they are the whole of it.
+		boolean everyPackage = wholeRows == PackageResolver.WholeRows.COLUMNS && sites.computedDesignator;
+		boolean standardNames = sites.standardNames;
 		java.util.Map<String, PackageResolver.AccessRow> rows = wholeRows == PackageResolver.WholeRows.NONE
-				? access.rows(standardNames) : access.rows(standardNames, wholeRows, ownSpellings(program, sites));
-		String clUser = LispNames.CL_USER_PKG.toUpperCase(java.util.Locale.ROOT);
+				? access.rows(standardNames)
+				: access.rows(standardNames, wholeRows, ownSpellings(program, sites, clUserWhole), clUserWhole);
 		java.util.Set<String> served = new java.util.TreeSet<>();
 		java.util.Set<String> exporters = new java.util.TreeSet<>();
 		boolean whole = false;
 		for (PackageResolver.AccessRow row : rows.values()) {
-			boolean reachable = sites.literalRows.contains(row.name())
-					|| sites.computedDesignator && (!row.builtin() || clUser.equals(row.name()));
+			boolean reachable = sites.literalRows.contains(row.name()) || sites.computedDesignator && (!row.builtin()
+					|| BakedSymbolAccess.CL_USER_ROW.equals(row.name()) || everyPackage && !row.present().isEmpty());
 			if (reachable && (!row.present().isEmpty() || !row.uses().isEmpty() || row.whole())) {
 				served.add(row.name());
 				exporters.addAll(row.uses());
 				whole |= row.whole();
 			}
 		}
-		// Every designator of a package the program defines whose exports the computed
-		// lookup knows (its row travels, or it answers no name itself): a name nothing
-		// answers there is built PKG::NAME, as CL interns it.
-		List<LispVal> programPackages = new java.util.ArrayList<>();
+		// The packages the program defines whose exports the computed lookup knows (its
+		// row travels, or it answers no name itself): a name nothing answers there is
+		// built PKG::NAME, as CL interns it.
+		java.util.Set<String> programPackages = new java.util.TreeSet<>();
 		if (sites.computedDesignator) {
-			new java.util.TreeMap<>(access.designators()).forEach((designator, canonical) -> {
+			for (String canonical : access.designators().values()) {
 				if (!PackageRegistry.isBuiltinPackageName(canonical)
 						&& (served.contains(canonical) || !BakedSymbolAccess.answersItself(rows.get(canonical)))) {
-					programPackages.add(new LispSymbol(":" + designator));
+					programPackages.add(canonical);
 				}
-			});
+			}
 		}
 		if (served.isEmpty() && !standardNames && programPackages.isEmpty()) {
 			return program;
 		}
+		if (everyPackage && !definesName(program, LispNames.BAKED_SYMBOLS_INTERNAL)) {
+			List<LispVal> reading = new java.util.ArrayList<>(
+					LispReader.readAllFromString(BAKED_SYMBOLS_SOURCE, Features.INTERPRETER));
+			reading.addAll(program);
+			program = reading;
+		}
+		if (everyPackage) {
+			// The packages that are not: keyword, whose every name is a symbol, and one
+			// the program defines that is not known whole.
+			whole = true;
+			rows = new java.util.TreeMap<>(rows);
+			for (String canonical : access.designators().values()) {
+				if ("KEYWORD".equals(canonical)
+						|| !PackageRegistry.isBuiltinPackageName(canonical) && !rows.containsKey(canonical)) {
+					rows.put(canonical, emptyRow(canonical, false));
+					served.add(canonical);
+				}
+			}
+		}
+		else if (whole && sites.computedDesignator) {
+			// cl has the standard names alone, which the lookup asks their table for: an
+			// empty row says any other name is one it lacks.
+			rows = new java.util.TreeMap<>(rows);
+			rows.put(STANDARD_PACKAGE_ROW, emptyRow(STANDARD_PACKAGE_ROW, true));
+			served.add(STANDARD_PACKAGE_ROW);
+		}
 		boolean programBuild = !programPackages.isEmpty();
 		List<LispVal> out = new java.util.ArrayList<>(program.size() + 8);
+		boolean computedStandard = standardNames && sites.computedDesignator;
+		java.util.Set<String> clUsers = new java.util.TreeSet<>();
+		if (computedStandard) {
+			for (String canonical : access.designators().values()) {
+				if (served.contains(canonical) && STANDARD_PACKAGE_ROW.equals(canonical)
+						|| (BakedSymbolAccess.CL_USER_ROW.equals(canonical)
+								|| !PackageRegistry.isBuiltinPackageName(canonical)) && access.usesCl(canonical)) {
+					clUsers.add(canonical);
+				}
+			}
+			out.add(listToCons(List.of(new LispSymbol(LispNames.DEFVAR), new LispSymbol(LispNames.CL_USERS_INTERNAL),
+					quotedKeywords(clUsers))));
+		}
 		if (programBuild) {
-			out.add(programPackageDefun(programPackages));
+			out.add(programPackageDefun(programPackages, clUsers));
 		}
 		if (!served.isEmpty()) {
-			List<LispVal> aliases = bakedAccessAliases(served, access);
-			out.add(bakedAccessTable(rows, served, exporters, aliases));
-			out.addAll(LispReader.readAllFromString(bakedAccessSource(programBuild, whole,
-					wholeRows == PackageResolver.WholeRows.COLUMNS, !aliases.isEmpty(), !exporters.isEmpty()),
+			out.add(bakedAccessTable(rows, served, exporters, everyPackage));
+			out.addAll(LispReader.readAllFromString(bakedAccessSource(whole,
+					wholeRows == PackageResolver.WholeRows.COLUMNS, everyPackage, !exporters.isEmpty()),
 					Features.INTERPRETER));
+			PackageResolver.AccessRow clUser = served.contains(BakedSymbolAccess.CL_USER_ROW)
+					? rows.get(BakedSymbolAccess.CL_USER_ROW) : null;
+			if (clUser != null && clUser.whole()) {
+				out.addAll(LispReader.readAllFromString(clUserInternDefinition(standardNames), Features.INTERPRETER));
+			}
 		}
-		boolean computedStandard = standardNames && sites.computedDesignator;
-		if (standardNames) {
-			if (program.stream().noneMatch(form -> isDefunOf(form, LispNames.STANDARD_NAME_P_INTERNAL))) {
-				// symbol-package's prelude splice may already carry it.
-				out.addAll(standardNameForms(program, carriesClExternals(program)));
-			}
-			if (computedStandard) {
-				out.add(clUsersTable(access, rows));
-				out.addAll(LispReader.readAllFromString(
-						standardAccessStatusDefinition(!served.isEmpty(), programBuild, whole), Features.INTERPRETER));
-			}
+		if (standardNames && program.stream().noneMatch(form -> isDefunOf(form, LispNames.STANDARD_NAME_P_INTERNAL))) {
+			// symbol-package's prelude splice may already carry it.
+			out.addAll(standardNameForms(program, carriesClExternals(program)));
+		}
+		if (sites.computedDesignator) {
+			out.addAll(LispReader.readAllFromString(
+					computedStatusDefinition(!served.isEmpty(), computedStandard, programBuild, whole),
+					Features.INTERPRETER));
 		}
 		for (LispVal form : program) {
 			out.add(isDefunOf(form, LispNames.SYMBOL_IN_PACKAGE_INTERNAL)
 					? symbolInPackageDefun(!served.isEmpty(), computedStandard, programBuild, whole) : form);
 		}
-		access.served(served, standardNames, rows);
+		access.served(served, standardNames, rows, whole);
 		return out;
+	}
+
+	private static PackageResolver.AccessRow emptyRow(String name, boolean whole) {
+		return new PackageResolver.AccessRow(name, whole, List.of(), List.of(), List.of(), whole);
 	}
 
 	/**
 	 * Whether the lookups can read a package's symbols from the {@code %baked-packages%}
 	 * table: every row there carries the accessible and the external ones, and the
-	 * program the two definitions that read a column.
+	 * program the definition that splits a column.
 	 */
 	private static boolean carriesSymbolColumns(List<LispVal> program, BakedSymbolAccess access) {
-		return needsBakedPackageTable(program) && definesName(program, LispNames.BAKED_SYMBOLS_INTERNAL)
-				&& definesName(program, LispNames.SPLIT_PACKED_INTERNAL)
+		return needsBakedPackageTable(program) && definesName(program, LispNames.SPLIT_PACKED_INTERNAL)
 				&& bakedPackageColumns(program, access).every();
 	}
 
@@ -19269,12 +19452,13 @@ public final class LispMacroExpander {
 	 * {@code (setf place)} function's and a method body's are names of the
 	 * implementation's, no symbol of the package.
 	 */
-	private static java.util.Set<String> ownSpellings(List<LispVal> program, AccessSites sites) {
+	private static java.util.Set<String> ownSpellings(List<LispVal> program, AccessSites sites, boolean clUserWhole) {
 		java.util.Set<String> spellings = new java.util.TreeSet<>(sites.internedSpellings);
 		for (LispVal form : program) {
 			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head
 					&& LispNames.DEFUN.equals(head.name()) && cons.cdr() instanceof LispCons rest
-					&& rest.car() instanceof LispSymbol defined && defined.name().indexOf(':') > 0
+					&& rest.car() instanceof LispSymbol defined
+					&& (defined.name().indexOf(':') > 0 || clUserWhole && isClUserDefinition(defined.name()))
 					&& !defined.memberName().startsWith(ClosRegistry.SETF_FUNCTION_PREFIX)
 					&& genericOfMethodFunction(defined.name()) == null) {
 				spellings.add(defined.name());
@@ -19284,12 +19468,23 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * Whether a bare defun name is a symbol of {@code cl-user} the program makes: not a
+	 * {@code %} name, which the implementation's own definitions and the passes'
+	 * generated ones are spelled with (one the program wrote is one its reader read).
+	 */
+	private static boolean isClUserDefinition(String name) {
+		return !name.isEmpty() && name.charAt(0) != '%' && name.charAt(0) != ':' && !name.startsWith("#:")
+				&& name.indexOf(':') < 0;
+	}
+
+	/**
 	 * The {@code (defvar %baked-access% '...)} table of the served rows: see
-	 * {@link #injectBakedAccess}.
+	 * {@link #injectBakedAccess}. With {@code everyPackage} a package without a row is
+	 * known whole, so one whose row says that alone is left out.
 	 */
 	private static LispVal bakedAccessTable(java.util.Map<String, PackageResolver.AccessRow> rows,
-			java.util.Set<String> served, java.util.Set<String> exporters, List<LispVal> aliases) {
-		List<LispVal> table = new java.util.ArrayList<>(List.of(consList(aliases)));
+			java.util.Set<String> served, java.util.Set<String> exporters, boolean everyPackage) {
+		List<LispVal> table = new java.util.ArrayList<>();
 		java.util.Set<String> emitted = new java.util.TreeSet<>(served);
 		emitted.addAll(exporters);
 		for (String name : emitted) {
@@ -19297,14 +19492,12 @@ public final class LispMacroExpander {
 			if (row == null) {
 				continue;
 			}
-			boolean serves = served.contains(name);
+			boolean serves = served.contains(name) || everyPackage;
 			List<String> present = new java.util.ArrayList<>();
-			List<LispVal> uses = new java.util.ArrayList<>();
 			if (serves) {
 				for (List<String> triple : row.present()) {
 					addAccessEntry(present, triple.get(0), triple.get(1), triple.get(2));
 				}
-				row.uses().forEach(used -> uses.add(new LispSymbol(":" + used)));
 			}
 			List<String> exports = new java.util.ArrayList<>();
 			if (exporters.contains(name)) {
@@ -19312,12 +19505,22 @@ public final class LispMacroExpander {
 					addAccessEntry(exports, pair.get(0), pair.get(1), LispNames.STATUS_INHERITED);
 				}
 			}
+			if (everyPackage && row.whole() && present.isEmpty() && exports.isEmpty()) {
+				continue;
+			}
+			// The parts a row has nothing to say in are left off its end.
 			List<LispVal> entry = new java.util.ArrayList<>(List.of(new LispSymbol(":" + name),
-					new LispString(PackedSpellings.packStrings(present.stream().sorted().toList())), consList(uses),
-					new LispString(PackedSpellings.packStrings(exports.stream().sorted().toList()))));
-			if (serves && row.whole()) {
-				// The row is the whole of its package: a miss in it answers its table.
-				entry.add(LispTrue.INSTANCE);
+					new LispString(PackedSpellings.packStrings(present.stream().sorted().toList()))));
+			boolean uses = serves && !row.uses().isEmpty();
+			if (serves && row.whole() || uses || !exports.isEmpty()) {
+				entry.add(serves && row.whole() ? LispTrue.INSTANCE : LispNil.INSTANCE);
+			}
+			if (uses || !exports.isEmpty()) {
+				entry.add(exports.isEmpty() ? LispNil.INSTANCE
+						: new LispString(PackedSpellings.packStrings(exports.stream().sorted().toList())));
+			}
+			if (uses) {
+				row.uses().forEach(used -> entry.add(new LispSymbol(":" + used)));
 			}
 			table.add(listToCons(entry));
 		}
@@ -19326,47 +19529,41 @@ public final class LispMacroExpander {
 						listToCons(List.of(new LispSymbol(LispNames.QUOTE), listToCons(table)))));
 	}
 
-	/** The {@code ALIASES} of {@link #bakedAccessTable}. */
-	private static List<LispVal> bakedAccessAliases(java.util.Set<String> served, BakedSymbolAccess access) {
-		List<LispVal> aliases = new java.util.ArrayList<>();
-		access.designators().forEach((designator, canonical) -> {
-			if (served.contains(canonical) && !designator.equals(canonical)) {
-				aliases.add(new LispCons(new LispSymbol(":" + designator), new LispSymbol(":" + canonical)));
-			}
-		});
-		return aliases;
-	}
-
 	/**
-	 * The {@code (defvar %cl-users% '(...))} list a computed designator's lookup asks
-	 * whether the package it found uses {@code cl}: every designator, as a keyword, of
-	 * each package such a lookup reaches -- the program's own and {@code cl-user}, as for
-	 * the rows -- that uses {@code cl}.
+	 * {@code '(:NAME...)} of the named packages, as {@code find-package} answers them.
 	 */
-	private static LispVal clUsersTable(BakedSymbolAccess access,
-			java.util.Map<String, PackageResolver.AccessRow> rows) {
-		String clUser = LispNames.CL_USER_PKG.toUpperCase(java.util.Locale.ROOT);
+	private static LispVal quotedKeywords(java.util.Collection<String> names) {
 		List<LispVal> keywords = new java.util.ArrayList<>();
-		new java.util.TreeMap<>(access.designators()).forEach((designator, canonical) -> {
-			if ((clUser.equals(canonical) || !PackageRegistry.isBuiltinPackageName(canonical))
-					&& access.usesCl(canonical)) {
-				keywords.add(new LispSymbol(":" + designator));
-			}
-		});
-		return listToCons(List.of(new LispSymbol(LispNames.DEFVAR), new LispSymbol(LispNames.CL_USERS_INTERNAL),
-				listToCons(List.of(new LispSymbol(LispNames.QUOTE), consList(keywords)))));
+		names.forEach(name -> keywords.add(new LispSymbol(":" + name)));
+		return listToCons(List.of(new LispSymbol(LispNames.QUOTE), consList(keywords)));
 	}
 
 	/**
-	 * The {@code (defun %program-package-p (k) (member k '(...)))} a computed
-	 * designator's build asks whether the package it found is one the program defines
-	 * ({@link #injectBakedAccess}).
+	 * The {@code %program-package-p} defun a computed designator's lookup asks whether a
+	 * name nothing answers in the package it found is built internal
+	 * ({@link #injectBakedAccess}): one the program defines, or {@code cl-user}. Those
+	 * are mostly the packages that use {@code cl}, whose list the program carries.
 	 */
-	private static LispVal programPackageDefun(List<LispVal> keywords) {
+	private static LispVal programPackageDefun(java.util.Set<String> programPackages, java.util.Set<String> clUsers) {
+		java.util.Set<String> names = new java.util.TreeSet<>(programPackages);
+		names.add(BakedSymbolAccess.CL_USER_ROW);
+		java.util.Set<String> users = new java.util.TreeSet<>(clUsers);
+		users.remove(STANDARD_PACKAGE_ROW);
+		LispVal list = names.equals(users) ? new LispSymbol(LispNames.CL_USERS_INTERNAL) : quotedKeywords(names);
 		LispSymbol k = new LispSymbol("%PPP-K");
 		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.PROGRAM_PACKAGE_P_INTERNAL),
-				listToCons(List.of(k)), listToCons(List.of(new LispSymbol(LispNames.MEMBER), k,
-						listToCons(List.of(new LispSymbol(LispNames.QUOTE), consList(keywords)))))));
+				listToCons(List.of(k)), callOf(LispNames.MEMBER, k, list)));
+	}
+
+	/**
+	 * Whether a top-level form of a resolved program is the {@code defun} of one of the
+	 * implementation's own names ({@link ImplementationNames}).
+	 */
+	private static boolean definesImplementationName(LispVal form) {
+		return form instanceof LispCons cons && cons.car() instanceof LispSymbol head
+				&& LispNames.DEFUN.equals(head.name()) && cons.cdr() instanceof LispCons rest
+				&& rest.car() instanceof LispSymbol defined
+				&& am.ik.rontolisp.ImplementationNames.contains(defined.name());
 	}
 
 	/** Whether a top-level form is {@code (defun NAME ...)}. */
@@ -19422,17 +19619,87 @@ public final class LispMacroExpander {
 		boolean asks;
 
 		/**
-		 * The canonical spellings the sites intern by a literal name in a literal package
-		 * of the program's own: symbols the package has from the start, as the ones the
-		 * program read.
+		 * The canonical spellings the sites intern by a literal name in a literal
+		 * package: symbols the package has from the start, as the ones the program read.
 		 */
 		final java.util.Set<String> internedSpellings = new java.util.TreeSet<>();
 
-		AccessSites(BakedSymbolAccess access) {
+		/**
+		 * Whether some site asks {@code cl-user} for a name the compile cannot answer: a
+		 * {@code find-symbol} of a computed name with no package or with {@code cl-user}
+		 * named, one with a computed designator, which may name it, the operator as a
+		 * function designator, an {@code intern} there whose status is read, or -- in a
+		 * program that may add a name to {@code cl-user} when it runs -- a
+		 * {@code find-symbol} of a literal name nothing answers there.
+		 */
+		boolean clUserAsked;
+
+		/** Whether some site asks {@code cl-user} for a literal name it lacks. */
+		private boolean absentLiteral;
+
+		/** Whether some site may add a name to {@code cl-user} when the program runs. */
+		private boolean interns;
+
+		/**
+		 * Whether the form being scanned defines one of the implementation's own names,
+		 * whose one-argument calls are no lookup of the program's ({@code gentemp}'s
+		 * probe).
+		 */
+		private boolean implementation;
+
+		private AccessSites(BakedSymbolAccess access) {
 			this.access = access;
 		}
 
-		void scan(LispVal val) {
+		static AccessSites of(List<LispVal> program, BakedSymbolAccess access) {
+			AccessSites sites = new AccessSites(access);
+			for (LispVal form : program) {
+				// The package-walk normalizer looks an enumerated symbol up in its own
+				// home: no row answers that differently, so its site alone carries no
+				// rows.
+				if (!isDefunOf(form, LispNames.PACKAGE_SPELLING_NORMALIZE_INTERNAL)) {
+					sites.implementation = definesImplementationName(form);
+					sites.scan(form);
+				}
+			}
+			if (sites.absentLiteral && (sites.interns || SymbolCensus.of(program)
+				.holdsMember(LispNames.READ_FROM_STRING, LispNames.READ, LispNames.LOAD))) {
+				sites.askClUser();
+			}
+			return sites;
+		}
+
+		private void askClUser() {
+			this.asks = true;
+			this.clUserAsked = true;
+			this.literalRows.add(BakedSymbolAccess.CL_USER_ROW);
+		}
+
+		/** Whether the compile answers nothing for a literal name in {@code cl-user}. */
+		private boolean absent(String name) {
+			return name.indexOf(':') < 0 && !PackageRegistry.isClMemberName(name)
+					&& this.access.answer(LispNames.CL_USER_PKG, name) == null;
+		}
+
+		/** A {@code find-symbol} or {@code intern} in {@code cl-user}. */
+		private void visitInClUser(boolean find, LispVal nameForm) {
+			boolean literal = nameForm instanceof LispString;
+			if (literal && !absent(((LispString) nameForm).value())) {
+				return;
+			}
+			if (!find) {
+				this.interns = true;
+			}
+			else if (literal) {
+				this.absentLiteral = true;
+			}
+			else {
+				askClUser();
+				this.standardNames |= mayBeStandardName(nameForm);
+			}
+		}
+
+		private void scan(LispVal val) {
 			while (val instanceof LispCons cons) {
 				if (cons.car() instanceof LispSymbol head) {
 					visit(cons, head);
@@ -19450,29 +19717,42 @@ public final class LispMacroExpander {
 				String pkg = literalPackageDesignator(pkgCell.car());
 				boolean find = LispNames.FIND_SYMBOL.equals(member);
 				this.asks |= find;
+				if (pkg != null && isClUser(pkg)) {
+					visitInClUser(find, args.car());
+				}
 				if (pkg == null) {
 					this.computedDesignator = true;
 					this.standardNames |= mayBeStandardName(args.car());
+					this.clUserAsked |= find;
+					this.interns |= !find;
 				}
 				else if (!(args.car() instanceof LispString name)) {
 					String row = this.access.rowName(pkg);
 					if (row != null) {
 						this.literalRows.add(row);
-						this.standardNames |= mayBeStandardName(args.car()) && this.access.usesCl(pkg);
+						// cl itself answers a find-symbol from the table too: any other
+						// name is one it lacks.
+						this.standardNames |= mayBeStandardName(args.car())
+								&& (this.access.usesCl(pkg) || find && STANDARD_PACKAGE_ROW.equals(row));
 					}
 				}
-				else if (this.access.knowsEveryMember(pkg) && this.access.answer(pkg, name.value()) == null) {
-					// A literal name the registry does not answer in a package known
-					// whole:
-					// an intern makes it the package's from the start, and a find-symbol
-					// reads the row, which a run-time intern may have added it to.
-					String row = this.access.rowName(pkg);
-					if (find && row != null) {
-						this.literalRows.add(row);
-					}
-					else if (row != null) {
+				else if (this.access.rowName(pkg) instanceof String row
+						&& this.access.answer(pkg, name.value()) == null) {
+					// A literal name the registry does not answer: an intern makes it the
+					// package's from the start, and a find-symbol in a package known
+					// whole reads the row, which a run-time intern may have added it to.
+					if (!find) {
 						this.internedSpellings.add(row + "::" + name.value());
 					}
+					else if (this.access.knowsEveryMember(pkg)) {
+						this.literalRows.add(row);
+					}
+				}
+			}
+			else if ((LispNames.FIND_SYMBOL.equals(member) || LispNames.INTERN.equals(member))
+					&& cons.cdr() instanceof LispCons args && args.cdr() instanceof LispNil) {
+				if (!this.implementation) {
+					visitInClUser(LispNames.FIND_SYMBOL.equals(member), args.car());
 				}
 			}
 			else if ((LispNames.FUNCTION.equals(head.name()) || LispNames.QUOTE.equals(head.name()))
@@ -19481,9 +19761,12 @@ public final class LispMacroExpander {
 							|| LispNames.INTERN.equals(designated.name()))) {
 				// The operator as a function designator: its wrapper's body is a lookup
 				// with whatever name and package the caller passes.
+				boolean find = LispNames.FIND_SYMBOL.equals(designated.name());
 				this.computedDesignator = true;
 				this.standardNames = true;
-				this.asks |= LispNames.FIND_SYMBOL.equals(designated.name());
+				this.asks |= find;
+				this.clUserAsked |= find;
+				this.interns |= !find;
 			}
 			else if (MV_STATUS_CONSUMERS.contains(head.name())) {
 				for (LispVal producer : cons.toList()) {
@@ -19494,9 +19777,12 @@ public final class LispMacroExpander {
 							this.literalRows.add(LispNames.CL_USER_PKG.toUpperCase(java.util.Locale.ROOT));
 							this.standardNames = true;
 						}
-						// The status of an intern with a package says whether the package
-						// had the symbol.
+						// The status of an intern says whether the package had the
+						// symbol.
 						this.asks |= !(args.cdr() instanceof LispNil);
+						if (LispNames.INTERN.equals(op.name())) {
+							visitInternStatus(args);
+						}
 					}
 				}
 			}
@@ -19511,6 +19797,25 @@ public final class LispMacroExpander {
 			}
 		}
 
+		/** An {@code intern} whose status is read, which asks {@code cl-user} there. */
+		private void visitInternStatus(LispCons args) {
+			if (args.cdr() instanceof LispCons pkgCell && !isKeywordPackageDesignator(pkgCell.car())
+					&& literalPackageDesignator(pkgCell.car()) == null) {
+				this.clUserAsked = true;
+				return;
+			}
+			boolean inClUser = args.cdr() instanceof LispNil ? !this.implementation
+					: args.cdr() instanceof LispCons pkgCell
+							&& literalPackageDesignator(pkgCell.car()) instanceof String named && isClUser(named);
+			if (inClUser && !(args.car() instanceof LispString name && !absent(name.value()))) {
+				askClUser();
+			}
+		}
+
+		private boolean isClUser(String pkg) {
+			return BakedSymbolAccess.CL_USER_ROW.equals(this.access.rowName(pkg));
+		}
+
 	}
 
 	/**
@@ -19523,10 +19828,10 @@ public final class LispMacroExpander {
 
 	/**
 	 * Whether a form holds a multiple-value consumer reading the status of an
-	 * {@code intern} with a package: the second value says whether the package had the
-	 * symbol, as a {@code find-symbol} does.
+	 * {@code intern}: the second value says whether the package had the symbol, as a
+	 * {@code find-symbol} does.
 	 * @param form the form
-	 * @return whether the status of such an {@code intern} is read
+	 * @return whether the status of an {@code intern} is read
 	 */
 	public static boolean readsInternStatus(LispVal form) {
 		for (LispVal cursor = form; cursor instanceof LispCons cell; cursor = cell.cdr()) {
@@ -19534,8 +19839,7 @@ public final class LispMacroExpander {
 					&& MV_STATUS_CONSUMERS.contains(head.unqualifiedName())) {
 				for (LispVal rest = cell.cdr(); rest instanceof LispCons operand; rest = operand.cdr()) {
 					if (operand.car() instanceof LispCons call && call.car() instanceof LispSymbol op
-							&& LispNames.INTERN.equals(op.unqualifiedName()) && call.cdr() instanceof LispCons args
-							&& args.cdr() instanceof LispCons) {
+							&& LispNames.INTERN.equals(op.unqualifiedName())) {
 						return true;
 					}
 				}
@@ -19620,45 +19924,41 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * The {@code %baked-access} lookup {@link #injectBakedAccess} prepends: an index from
-	 * every served designator keyword to its row's cell, built on the first call; a row
-	 * decoded into an {@code equal} hash table on its first lookup (its present entries,
-	 * then each used package's exports, the first answer for a name kept) and kept in the
-	 * cell; the table's entry for the name after that -- {@code (symbol . status)}, or
-	 * nil. A package with no row costs one {@code eq} scan of the index, no hashing. The
-	 * loops over the {@code aliases} and over the packages a row {@code uses} stand where
-	 * the table has some.
+	 * The {@code %baked-access} lookup {@link #injectBakedAccess} prepends: the row of a
+	 * package, by the keyword {@code find-package} answers, decoded into an {@code equal}
+	 * hash table on its first lookup (its present entries, then each used package's
+	 * exports, the first answer for a name kept), which takes the place of the text in
+	 * the row; the table's entry for the name after that -- {@code (symbol . status)}, or
+	 * nil. The loop over the packages a row {@code uses} stands where the table has some.
 	 *
 	 * <p>
-	 * With {@code whole} some served row is the whole of its package (its fifth element):
+	 * With {@code whole} some served row is the whole of its package (its third element):
 	 * a miss there answers the row's table, so that a reader tells a hit by
 	 * {@code consp}, answers nil for a {@code find-symbol} and adds what an
 	 * {@code intern} builds ({@code %baked-note}). With {@code columns} such a row's
 	 * table also takes what the package's {@code %baked-packages%} row holds
-	 * ({@code %baked-access-column}).
+	 * ({@code %baked-access-column}), and with {@code everyPackage} that is all a package
+	 * without a row has: its first lookup makes it one.
 	 */
-	private static String bakedAccessSource(boolean programBuild, boolean whole, boolean columns, boolean aliases,
-			boolean uses) {
-		String built = programBuild ? "(if (or (eq %bas-k :cl-user) (%program-package-p %bas-k)) :internal :external)"
-				: "(if (eq %bas-k :cl-user) :internal :external)";
-		return (whole && columns ? BAKED_ACCESS_COLUMN_SOURCE : "") + BAKED_ACCESS_SOURCE
-			.replace("ALIASES", aliases ? """
-					(dolist (%ba-a (car %baked-access%))
-					  (push (cons (car %ba-a) (cdr (assoc (cdr %ba-a) %ba-i))) %ba-i))""" : "")
-			.replace("USES", uses ? """
-					(dolist (%ba-u (caddr %ba-r))
-					  (%baked-access-fill %ba-h (cadddr (assoc %ba-u (cdr %baked-access%)))))""" : "")
-			.replace("COLUMN", whole && columns ? "(if (cddddr %ba-r) (%baked-access-column %ba-h (car %ba-r)))" : "")
-			.replace("ANSWER",
-					whole ? "(or (gethash %ba-n (cdr %ba-c)) (if (cddddr (car %ba-c)) (cdr %ba-c) nil))"
-							: "(gethash %ba-n (cdr %ba-c))")
-			.replace("STATUS", whole ? "(if (consp %bas-hit) (cdr %bas-hit) (if %bas-hit nil " + built + "))"
-					: "(if %bas-hit (cdr %bas-hit) " + built + ")")
+	private static String bakedAccessSource(boolean whole, boolean columns, boolean everyPackage, boolean uses) {
+		return (whole && columns ? BAKED_ACCESS_COLUMN_SOURCE : "")
+				+ BAKED_ACCESS_SOURCE
+					.replace("ROW",
+							everyPackage ? """
+									(or (assoc %ba-p %baked-access%)
+									    (car (setq %baked-access% (cons (list %ba-p "" t) %baked-access%))))"""
+									: "(assoc %ba-p %baked-access%)")
+					.replace("USES", uses ? """
+							(dolist (%ba-u (cddddr %ba-r))
+							  (%baked-access-fill %ba-h (cadddr (assoc %ba-u %baked-access%))))""" : "")
+					.replace("COLUMN",
+							whole && columns ? "(if (caddr %ba-r) (%baked-access-column %ba-h (car %ba-r)))" : "")
+					.replace("ANSWER",
+							whole ? "(or (gethash %ba-n %ba-h) (if (caddr %ba-r) %ba-h nil))" : "(gethash %ba-n %ba-h)")
 				+ (whole ? BAKED_NOTE_SOURCE : "");
 	}
 
 	private static final String BAKED_ACCESS_SOURCE = """
-			(defvar %baked-access-index% nil)
 			(defun %baked-access-fill (%baf-h %baf-s)
 			  (let ((%baf-i 0) (%baf-n (length %baf-s)) (%baf-p ""))
 			    (while (< %baf-i %baf-n)
@@ -19676,38 +19976,27 @@ public final class LispMacroExpander {
 			                              (t :inherited))))))
 			        (setq %baf-i %baf-e)))))
 			(defun %baked-access (%ba-p %ba-n)
-			  (let ((%ba-i %baked-access-index%) (%ba-c nil))
-			    (when (null %ba-i)
-			      (dolist (%ba-r (cdr %baked-access%))
-			        (push (cons (car %ba-r) (cons %ba-r nil)) %ba-i))
-			      ALIASES
-			      (setq %baked-access-index% %ba-i))
-			    (while (and %ba-i (null %ba-c))
-			      (if (eq (car (car %ba-i)) %ba-p) (setq %ba-c (cdr (car %ba-i))))
-			      (setq %ba-i (cdr %ba-i)))
-			    (when %ba-c
-			      (unless (cdr %ba-c)
-			        (let ((%ba-h (make-hash-table :test 'equal)) (%ba-r (car %ba-c)))
-			          (%baked-access-fill %ba-h (cadr %ba-r))
-			          USES
-			          COLUMN
-			          (rplacd %ba-c %ba-h)))
-			      ANSWER)))
-			(defun %baked-access-status (%bas-p %bas-n)
-			  (let* ((%bas-k (if (keywordp %bas-p) %bas-p (find-package %bas-p)))
-			         (%bas-hit (%baked-access %bas-k %bas-n)))
-			    STATUS))
+			  (let ((%ba-r ROW))
+			    (if %ba-r
+			        (let ((%ba-h (cadr %ba-r)))
+			          (when (stringp %ba-h)
+			            (setq %ba-h (make-hash-table :test 'equal))
+			            (%baked-access-fill %ba-h (cadr %ba-r))
+			            USES
+			            COLUMN
+			            (rplaca (cdr %ba-r) %ba-h))
+			          ANSWER))))
 			""";
 
 	/**
 	 * {@code %baked-access-column}: what a package known whole has, read into its row's
 	 * table from the {@code %baked-packages%} row, behind the row's own entries -- each
-	 * accessible symbol whose spelling holds a colon, the first of a name, external where
-	 * the row's external symbols hold the name, internal where the spelling starts with
-	 * the package's own name, inherited otherwise. A spelling with no colon is
-	 * {@code cl}'s or {@code cl-user}'s, left to the table of the standard names and to
-	 * the row. {@code PackageResolver.columnAnswers} says the same in Java: a row holds
-	 * what this answers otherwise.
+	 * accessible symbol whose spelling holds a colon or whose name the row's external
+	 * symbols hold, the first of a name, external for those, internal where the spelling
+	 * starts with the package's own name, inherited otherwise. Any other spelling with no
+	 * colon is {@code cl}'s or {@code cl-user}'s, left to the table of the standard names
+	 * and to the row. {@code PackageResolver.columnAnswers} says the same in Java: a row
+	 * holds what this answers otherwise.
 	 */
 	private static final String BAKED_ACCESS_COLUMN_SOURCE = """
 			(defun %baked-access-column (%bac-h %bac-k)
@@ -19716,15 +20005,16 @@ public final class LispMacroExpander {
 			         (%bac-o (concatenate 'string (car %bac-r) ":"))
 			         (%bac-m (length %bac-o)))
 			    (dolist (%bac-p (%split-packed (cadddr %bac-r)))
-			      (when (find #\\: %bac-p)
-			        (let* ((%bac-s (intern %bac-p)) (%bac-n (%symbol-name %bac-s)))
-			          (unless (gethash %bac-n %bac-h)
-			            (setf (gethash %bac-n %bac-h)
-			                  (cons %bac-s
-			                        (cond ((gethash %bac-n %bac-x) :external)
-			                              ((and (>= (length %bac-p) %bac-m) (string= %bac-o (subseq %bac-p 0 %bac-m)))
-			                               :internal)
-			                              (t :inherited))))))))))
+			      (let* ((%bac-s (if (find #\\: %bac-p) (intern %bac-p) nil))
+			             (%bac-n (if %bac-s (%symbol-name %bac-s) %bac-p))
+			             (%bac-e (gethash %bac-n %bac-x)))
+			        (when (if (or %bac-s %bac-e) (not (gethash %bac-n %bac-h)) nil)
+			          (setf (gethash %bac-n %bac-h)
+			                (cons (or %bac-s (intern %bac-p))
+			                      (cond (%bac-e :external)
+			                            ((and (>= (length %bac-p) %bac-m) (string= %bac-o (subseq %bac-p 0 %bac-m)))
+			                             :internal)
+			                            (t :inherited)))))))))
 			""";
 
 	/**
@@ -19739,33 +20029,35 @@ public final class LispMacroExpander {
 			""";
 
 	/**
-	 * The {@code %standard-access-status} defun: the status of a computed designator's
-	 * lookup -- the found package's row first when the program carries rows, then a
-	 * standard name through {@code cl}, else the build's status ({@code :internal} in a
-	 * package the program defines with {@code programBuild}, {@code :external}) -- or nil
-	 * where the row is the whole of its package, with {@code whole}. A keyword designator
-	 * is taken as it comes ({@code %cl-users%} and the rows' aliases hold every
-	 * designator), as {@code %baked-access-status} takes it.
+	 * {@code %baked-access-status}: the status of a computed designator's lookup, asked
+	 * of the found package as {@code %symbol-in-package} asks it for the symbol
+	 * ({@link #computedGuardedSpelling}) -- its row's answer, then a standard name's
+	 * through {@code cl}, then nil where the row is the whole of its package, else the
+	 * built spelling's.
 	 * @param rows whether the program carries {@code %baked-access} rows
-	 * @param programBuild whether the program carries {@code %program-package-p}
+	 * @param standardNames whether it carries the standard names and {@code %cl-users%}
+	 * @param programPackages whether it carries {@code %program-package-p}
 	 * @param whole whether {@code %baked-access} answers a miss in a row known whole with
-	 * its table
+	 * its table; {@code cl}, one of those, is among the packages that reach the standard
+	 * names then
 	 * @return the defun source
 	 */
-	private static String standardAccessStatusDefinition(boolean rows, boolean programBuild, boolean whole) {
-		return """
-				(defun %standard-access-status (%sas-p %sas-n)
-				  (let* ((%sas-k (if (keywordp %sas-p) %sas-p (find-package %sas-p)))
-				         (%sas-hit ROWS))
-				    (cond (HIT (cdr %sas-hit))
-				          ((and (member %sas-k %cl-users%) (%standard-name-p %sas-n)) :inherited)
-				          WHOLE(t BUILT))))
-				""".replace("ROWS", rows ? "(%baked-access %sas-k %sas-n)" : "nil")
-			.replace("HIT", whole ? "(consp %sas-hit)" : "%sas-hit")
-			.replace("WHOLE", whole ? "(%sas-hit nil) " : "")
-			.replace("BUILT",
-					programBuild ? "(if (or (eq %sas-k :cl-user) (%program-package-p %sas-k)) :internal :external)"
-							: "(if (eq %sas-k :cl-user) :internal :external)");
+	private static String computedStatusDefinition(boolean rows, boolean standardNames, boolean programPackages,
+			boolean whole) {
+		String status = programPackages ? "(if (%program-package-p %bas-k) :internal :external)"
+				: "(if (eq %bas-k :cl-user) :internal :external)";
+		if (whole) {
+			status = "(if %bas-hit nil " + status + ")";
+		}
+		if (standardNames) {
+			status = "(if (and (member %bas-k %cl-users%) (%standard-name-p %bas-n)) "
+					+ (whole ? "(if (eq %bas-k :cl) :external :inherited) " : ":inherited ") + status + ")";
+		}
+		if (rows) {
+			status = "(let ((%bas-hit (%baked-access %bas-k %bas-n))) (if " + (whole ? "(consp %bas-hit)" : "%bas-hit")
+					+ " (cdr %bas-hit) " + status + "))";
+		}
+		return "(defun %baked-access-status (%bas-p %bas-n) (let ((%bas-k (find-package %bas-p))) " + status + "))";
 	}
 
 	/** The first character of a prefix-length mark in {@link #packStandardNames}. */
@@ -20902,19 +21194,66 @@ public final class LispMacroExpander {
 
 	/**
 	 * The compiled backends' lowering of a one-argument {@code (find-symbol NAME)} whose
-	 * NAME is not a literal string: {@code (intern NAME)}. A symbol IS its canonical
-	 * spelling there, so interning the name IS the lookup -- with the deviation the
-	 * two-argument lowering carries in {@code cl-user}: an unknown name yields a symbol
-	 * instead of nil, because "already interned" is knowledge only a table of what
-	 * {@code cl-user} holds could give ({@code .kb/symbol-runtime-api.md}). A LITERAL
-	 * name still folds against the compile-time view of the image and can answer nil.
+	 * NAME is not a literal string. Where the program carries {@code cl-user}'s row as
+	 * the whole of it ({@link #injectBakedAccess}: a program one of whose own forms is
+	 * such a call), the row answers, then the table of the standard names, else nil.
+	 * Anywhere else -- a call in a definition of the implementation's alone, a compile
+	 * with no registry -- it is {@code (intern NAME)}: a symbol IS its canonical spelling
+	 * there, so interning the name IS the lookup, and an unknown name yields a symbol
+	 * instead of nil. A LITERAL name folds against the compile-time view of the image.
 	 * {@code postmodern/prepare.lisp} reaches this with
 	 * {@code (find-symbol (string-upcase x))}.
 	 * @param nameForm the (unevaluated) name expression
-	 * @return the equivalent intern form
+	 * @param definedFunction whether a function of that name is defined in the program
+	 * @param access the registry's accessibility answers
+	 * @return the equivalent lookup form
 	 */
-	public static LispVal computedFindSymbol(LispVal nameForm) {
-		return listToCons(List.of(new LispSymbol(LispNames.INTERN), nameForm));
+	public static LispVal computedFindSymbol(LispVal nameForm, java.util.function.Predicate<String> definedFunction,
+			BakedSymbolAccess access) {
+		LispVal accessed = !access.clUserWhole() ? null : accessedSymbol(nameForm, LispNames.CL_USER_PKG,
+				definedFunction, access, LispMacroExpander::internOfSpelling, true);
+		return accessed != null ? accessed : internOfSpelling(nameForm);
+	}
+
+	/**
+	 * The compiled backends' lowering of a one-argument {@code (intern NAME)} of a
+	 * computed name in a program that carries {@code cl-user}'s row as the whole of it:
+	 * {@code (%cl-user-intern NAME)}, which adds a name {@code cl-user} did not have to
+	 * the row's table. Null for any other call, which is the backend's primitive: one of
+	 * a program without the row, one over {@code (%home-spelling text)} -- the
+	 * implementation's own, of a canonical spelling -- and one of a literal that is a
+	 * standard name or a spelling with a colon, no new symbol of {@code cl-user}.
+	 * @param nameForm the (unevaluated) name expression
+	 * @param definedFunction whether a function of that name is defined in the program
+	 * @param access the registry's accessibility answers
+	 * @return the call of the helper, or null
+	 */
+	@Nullable public static LispVal clUserIntern(LispVal nameForm, java.util.function.Predicate<String> definedFunction,
+			BakedSymbolAccess access) {
+		if (!access.clUserWhole() || !definedFunction.test(LispNames.CL_USER_INTERN_INTERNAL)
+				|| nameForm instanceof LispString literal
+						&& (literal.value().indexOf(':') >= 0 || PackageRegistry.isClMemberName(literal.value()))
+				|| nameForm instanceof LispCons call && call.car() instanceof LispSymbol op
+						&& LispNames.HOME_SPELLING_INTERNAL.equals(op.name())) {
+			return null;
+		}
+		return callOf(LispNames.CL_USER_INTERN_INTERNAL, nameForm);
+	}
+
+	/**
+	 * {@code %cl-user-intern}: the one-argument {@code intern} of a program whose
+	 * {@code cl-user} is known whole. A name with a colon is a spelling the primitive
+	 * takes as it is; any other is what {@code cl-user}'s row answers, a standard name,
+	 * or a new symbol of {@code cl-user}, added to the row's table.
+	 */
+	private static String clUserInternDefinition(boolean standardNames) {
+		return """
+				(defun %cl-user-intern (%cui-n)
+				  (let ((%cui-hit (if (find #\\: %cui-n) nil (%baked-access :cl-user %cui-n))))
+				    (if (consp %cui-hit)
+				        (car %cui-hit)
+				        (%baked-note TABLE %cui-n (intern (%home-spelling %cui-n))))))
+				""".replace("TABLE", standardNames ? "(if (%standard-name-p %cui-n) nil %cui-hit)" : "%cui-hit");
 	}
 
 	/**
@@ -20924,13 +21263,14 @@ public final class LispMacroExpander {
 	 * call is consumed by {@code PackageResolver} like {@code in-package}). The compiled
 	 * package registry is FROZEN at compile time -- symbols are their canonical spellings
 	 * and every reference already resolved -- so there is nothing left for the call to
-	 * change: it evaluates its arguments, looks up the packages they name
+	 * change: it evaluates its arguments, checks that they are symbols
+	 * ({@code (%require-symbols symbols value)}), looks up the packages they name
 	 * ({@code (%require-packages "EXPORT" designators)}, which signals for one that does
 	 * not exist, or {@code (%use-package packages package)}, which does for
-	 * {@code KEYWORD} too) and yields {@code t}, CL's return value. A call whose packages
-	 * exist for sure looks nothing up; the macro-time/interpreter side, which still
-	 * resolves, runs the real one. trivia level2's set-vector-matcher (arrays.lisp) is
-	 * the driving consumer.
+	 * {@code KEYWORD} too) and yields {@code t}, CL's return value. A call of literal
+	 * symbols checks none, one whose packages exist for sure looks nothing up; the
+	 * macro-time/interpreter side, which still resolves, runs the real one. trivia
+	 * level2's set-vector-matcher (arrays.lisp) is the driving consumer.
 	 *
 	 * <p>
 	 * In a program that can create packages at run time the call becomes
@@ -20950,22 +21290,36 @@ public final class LispMacroExpander {
 		List<LispVal> parts = cons.toList();
 		if ((parts.size() == 2 || parts.size() == 3) && cons.car() instanceof LispSymbol op) {
 			LispString operator = new LispString(op.memberName());
+			boolean checksSymbols = checksSymbols(op.memberName(), parts)
+					&& definedFunction.test(LispNames.REQUIRE_SYMBOLS_INTERNAL);
 			if (runtimeMutation) {
 				boolean exports = LispNames.EXPORT.equals(op.memberName())
 						|| LispNames.UNEXPORT.equals(op.memberName());
-				return new LispCons(
-						new LispSymbol(
-								exports ? LispNames.RUNTIME_EXPORT_OP_INTERNAL : LispNames.RUNTIME_PACKAGE_OP_INTERNAL),
-						new LispCons(operator, cons.cdr()));
+				LispSymbol helper = new LispSymbol(
+						exports ? LispNames.RUNTIME_EXPORT_OP_INTERNAL : LispNames.RUNTIME_PACKAGE_OP_INTERNAL);
+				if (!checksSymbols) {
+					return new LispCons(helper, new LispCons(operator, cons.cdr()));
+				}
+				// (let ((%pq-d SYMBOLS))
+				// (HELPER OP %pq-d (%require-symbols %pq-d PACKAGE)))
+				LispSymbol symbols = new LispSymbol(PACKAGE_OPERAND_VAR);
+				LispVal last = callOf(LispNames.REQUIRE_SYMBOLS_INTERNAL, symbols,
+						parts.size() == 2 ? symbols : parts.get(2));
+				return listToCons(List.of(new LispSymbol(LispNames.LET),
+						listToCons(List.of(listToCons(List.of(symbols, parts.get(1))))), listToCons(parts.size() == 2
+								? List.of(helper, operator, last) : List.of(helper, operator, symbols, last))));
 			}
 			if (LispNames.USE_PACKAGE.equals(op.memberName()) && asksUsingPackage(parts, packageTable)
 					&& definedFunction.test(LispNames.USE_PACKAGE_INTERNAL)) {
 				return new LispCons(new LispSymbol(LispNames.USE_PACKAGE_INTERNAL), cons.cdr());
 			}
 			LispVal packages = definedFunction.test(LispNames.REQUIRE_PACKAGES_INTERNAL)
-					? packagesToLookUp(op.memberName(), parts, packageTable) : null;
+					? packagesToLookUp(op.memberName(), parts, checksSymbols, packageTable) : null;
 			if (packages != null) {
 				return callOf(LispNames.REQUIRE_PACKAGES_INTERNAL, operator, packages);
+			}
+			if (checksSymbols) {
+				return callOf(LispNames.REQUIRE_SYMBOLS_INTERNAL, parts.get(1), LispTrue.INSTANCE);
 			}
 		}
 		List<LispVal> progn = new java.util.ArrayList<>();
@@ -20985,29 +21339,56 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * Whether the first argument of a run-time package operation is to be checked: the
+	 * symbols of an operator that takes some, unless a literal shows what they are.
+	 */
+	private static boolean checksSymbols(String operator, List<LispVal> parts) {
+		return !usesPackages(operator) && !namesSymbols(parts.get(1));
+	}
+
+	/** Whether a form is a literal symbol or string, or a quoted list of them. */
+	private static boolean namesSymbols(LispVal form) {
+		if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op && LispNames.QUOTE.equals(op.name())
+				&& cons.cdr() instanceof LispCons datum) {
+			return datum.car() instanceof LispCons list
+					? list.isProperList() && list.toList().stream().allMatch(element -> isSymbolLiteral(element, true))
+					: isSymbolLiteral(datum.car(), true);
+		}
+		return isSymbolLiteral(form, false);
+	}
+
+	private static boolean isSymbolLiteral(LispVal form, boolean quoted) {
+		return form instanceof LispString || form instanceof LispNil || form instanceof LispTrue
+				|| form instanceof LispSymbol sym && (quoted || sym.isKeyword());
+	}
+
+	/**
 	 * The expression that evaluates the arguments of a run-time package operation and
 	 * answers the designators to look up, in SBCL's order -- the package
 	 * {@code unuse-package} changes before the ones it is to use no more -- or null when
 	 * every package named exists for sure. Of a {@code use-package} that passed
-	 * {@link #asksUsingPackage}, the ones to use alone.
+	 * {@link #asksUsingPackage}, the ones to use alone. The symbols are checked, where
+	 * they are to be, once every argument is evaluated.
 	 */
-	private static @Nullable LispVal packagesToLookUp(String operator, List<LispVal> parts,
+	private static @Nullable LispVal packagesToLookUp(String operator, List<LispVal> parts, boolean checksSymbols,
 			java.util.Map<String, String> packageTable) {
-		LispVal target = parts.size() == 3 && !namesExistingPackage(parts.get(2), false, packageTable)
-				? listToCons(List.of(new LispSymbol(LispNames.LIST), parts.get(2))) : null;
+		LispVal target = parts.size() == 3 && !namesExistingPackage(parts.get(2), false, packageTable) ? parts.get(2)
+				: null;
 		if (!usesPackages(operator)) {
-			// (progn SYMBOLS (list PACKAGE))
-			return target == null ? null : listToCons(List.of(new LispSymbol(LispNames.PROGN), parts.get(1), target));
+			// (progn SYMBOLS (list PACKAGE)), or (%require-symbols SYMBOLS (list
+			// PACKAGE))
+			return target == null ? null : callOf(checksSymbols ? LispNames.REQUIRE_SYMBOLS_INTERNAL : LispNames.PROGN,
+					parts.get(1), callOf(LispNames.LIST, target));
 		}
 		if (target == null && namesExistingPackages(parts.get(1), packageTable)) {
 			return null;
 		}
 		// (let ((%pq-d PACKAGES)) (append (list PACKAGE) (if (listp %pq-d) %pq-d (list
 		// %pq-d))))
-		LispSymbol usedVar = new LispSymbol("%PQ-D");
+		LispSymbol usedVar = new LispSymbol(PACKAGE_OPERAND_VAR);
 		LispVal used = makeIf(callOf(LispNames.LISTP, usedVar), usedVar, callOf(LispNames.LIST, usedVar));
 		if (target != null) {
-			used = callOf(LispNames.APPEND, target, used);
+			used = callOf(LispNames.CONS, target, used);
 		}
 		return listToCons(List.of(new LispSymbol(LispNames.LET),
 				listToCons(List.of(listToCons(List.of(usedVar, parts.get(1))))), used));
@@ -21054,7 +21435,17 @@ public final class LispMacroExpander {
 	 */
 	public static boolean looksPackagesUp(List<LispVal> program) {
 		return anyRuntimePackageCall(program, RUNTIME_PACKAGE_OPERATORS,
-				(operator, parts) -> packagesToLookUp(operator, parts, STANDARD_PACKAGES) != null);
+				(operator, parts) -> packagesToLookUp(operator, parts, false, STANDARD_PACKAGES) != null);
+	}
+
+	/**
+	 * {@link #looksPackagesUp} for {@code %require-symbols}: whether some {@code export},
+	 * {@code unexport} or {@code import} takes a value no literal shows to be symbols.
+	 * @param program the top-level forms
+	 * @return whether some call may need {@code %require-symbols}
+	 */
+	public static boolean checksSymbols(List<LispVal> program) {
+		return anyRuntimePackageCall(program, SYMBOL_TAKING_OPERATORS, LispMacroExpander::checksSymbols);
 	}
 
 	/**
@@ -21101,9 +21492,16 @@ public final class LispMacroExpander {
 	private static final java.util.Map<String, String> STANDARD_PACKAGES = java.util.Map.of(LispNames.CL_PKG,
 			LispNames.CL_PKG, LispNames.CL_USER_PKG, LispNames.CL_USER_PKG);
 
+	/** What {@link #expandRuntimeExport} binds a computed first argument to. */
+	private static final String PACKAGE_OPERAND_VAR = "%PQ-D";
+
 	/** The operators {@link #expandRuntimeExport} lowers. */
 	public static final List<String> RUNTIME_PACKAGE_OPERATORS = List.of(LispNames.EXPORT, LispNames.UNEXPORT,
 			LispNames.IMPORT, LispNames.USE_PACKAGE, LispNames.UNUSE_PACKAGE);
+
+	/** The ones of them whose first argument is symbols. */
+	public static final List<String> SYMBOL_TAKING_OPERATORS = List.of(LispNames.EXPORT, LispNames.UNEXPORT,
+			LispNames.IMPORT);
 
 	/** The temporaries {@link #computedPackageLookup} binds its two arguments to. */
 	private static final String FIND_SYMBOL_PKG_VAR = "%FIND-SYMBOL-PKG";
@@ -21155,11 +21553,11 @@ public final class LispMacroExpander {
 		LispSymbol nameVar = new LispSymbol(FIND_SYMBOL_NAME_VAR);
 		// The helper reads the %baked-access rows itself when the program carries them
 		// (injectBakedAccess rewrites its body); an inline site reads them here.
+		boolean rows = definedFunction.test(LispNames.BAKED_ACCESS_INTERNAL);
 		LispVal built = helper ? symbolInPackageCall(nameVar, pkgVar, find)
-				: computedGuardedSpelling(pkgVar, nameVar, definedFunction.test(LispNames.BAKED_ACCESS_INTERNAL),
-						definedFunction.test(LispNames.STANDARD_ACCESS_STATUS_INTERNAL),
-						definedFunction.test(LispNames.PROGRAM_PACKAGE_P_INTERNAL),
-						definedFunction.test(LispNames.BAKED_ACCESS_INTERNAL) ? find : null);
+				: computedGuardedSpelling(pkgVar, nameVar, rows,
+						access.standardNames() && definedFunction.test(LispNames.BAKED_ACCESS_STATUS_INTERNAL),
+						definedFunction.test(LispNames.PROGRAM_PACKAGE_P_INTERNAL), rows ? find : null);
 		if (!runtimeMutation) {
 			return bindFindSymbolTemps(name, packageForm, built);
 		}
@@ -21173,35 +21571,31 @@ public final class LispMacroExpander {
 	 * the body of the {@code %symbol-in-package} prelude defun
 	 * ({@link #symbolInPackageDefinition}). With {@code bakedAccess} the found package's
 	 * {@code %baked-access} row answers first, with {@code standardNames} a standard name
-	 * the found package inherits from {@code cl} answers before the build, and with
+	 * the found package reaches answers before the build, and with
 	 * {@code programPackages} the build spells a name in a package the program defines
-	 * {@code PKG::NAME} ({@link #injectBakedAccess}).
+	 * {@code PKG::NAME} ({@link #injectBakedAccess}). With {@code find} some row is the
+	 * whole of its package, and the lookup is told a {@code find-symbol}, which answers
+	 * nil for a name nothing answered there, where an {@code intern} builds the symbol
+	 * and adds it to the row's table.
 	 */
 	private static LispVal computedGuardedSpelling(LispSymbol pkgVar, LispSymbol nameVar, boolean bakedAccess,
 			boolean standardNames, boolean programPackages, @Nullable LispVal find) {
 		LispSymbol found = new LispSymbol(FIND_SYMBOL_FOUND_PACKAGE_VAR);
-		LispVal built = listToCons(List.of(new LispSymbol(LispNames.INTERN),
-				computedQualifiedSpelling(pkgVar, nameVar, programPackages ? found : null)));
-		if (!bakedAccess && !standardNames && !programPackages) {
-			return makeIf(listToCons(List.of(new LispSymbol(LispNames.FIND_PACKAGE), pkgVar)), built,
-					computedNoSuchPackage(pkgVar));
-		}
-		if (bakedAccess && find != null) {
-			// A miss in a row known whole left its table in the temporary: a find-symbol
-			// answers nil there, an intern adds the symbol it builds.
-			LispSymbol hit = new LispSymbol(FIND_SYMBOL_HIT_VAR);
-			built = find instanceof LispTrue ? makeIf(hit, LispNil.INSTANCE, built)
-					: find instanceof LispNil ? notedBuild(nameVar, built)
-							: makeIf(makeIf(hit, find, LispNil.INSTANCE), LispNil.INSTANCE, notedBuild(nameVar, built));
+		LispVal built = internOfSpelling(computedQualifiedSpelling(found, nameVar, programPackages));
+		if (find != null) {
+			// A miss in a row known whole left its table in the temporary.
+			LispVal interned = notedBuild(nameVar, built);
+			built = find instanceof LispNil ? interned : makeIf(
+					makeIf(new LispSymbol(FIND_SYMBOL_HIT_VAR), find, LispNil.INSTANCE), LispNil.INSTANCE, interned);
 		}
 		// (let ((K (find-package PKG))) (if K <row answer, else the build> <signal>)):
 		// the package is found once, and its value is the row key.
 		if (standardNames) {
-			LispVal inherits = listToCons(List.of(new LispSymbol(LispNames.AND),
+			LispVal reaches = listToCons(List.of(new LispSymbol(LispNames.AND),
 					listToCons(List.of(new LispSymbol(LispNames.MEMBER), found,
 							new LispSymbol(LispNames.CL_USERS_INTERNAL))),
 					listToCons(List.of(new LispSymbol(LispNames.STANDARD_NAME_P_INTERNAL), nameVar))));
-			built = makeIf(inherits, listToCons(List.of(new LispSymbol(LispNames.INTERN), nameVar)), built);
+			built = makeIf(reaches, internOfSpelling(nameVar), built);
 		}
 		return listToCons(List.of(new LispSymbol(LispNames.LET),
 				listToCons(List.of(listToCons(
@@ -21238,7 +21632,9 @@ public final class LispMacroExpander {
 	 * The {@code %symbol-in-package} defun, reading the {@code %baked-access} rows, the
 	 * standard names and the program's packages or not. With {@code whole} some row is
 	 * the whole of its package, and a third parameter says whether the caller is a
-	 * {@code find-symbol}, which answers nil for a name such a package lacks.
+	 * {@code find-symbol}, which answers nil for a name such a package lacks. The symbol
+	 * is bound before it is answered: an {@code intern} in the tail would publish its
+	 * status, a lookup of its own that no caller reads.
 	 */
 	private static LispVal symbolInPackageDefun(boolean bakedAccess, boolean standardNames, boolean programPackages,
 			boolean whole) {
@@ -21247,8 +21643,8 @@ public final class LispMacroExpander {
 		LispSymbol findVar = new LispSymbol("%SIP-FIND");
 		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.SYMBOL_IN_PACKAGE_INTERNAL),
 				listToCons(whole ? List.of(nameVar, pkgVar, findVar) : List.of(nameVar, pkgVar)),
-				computedGuardedSpelling(pkgVar, nameVar, bakedAccess, standardNames, programPackages,
-						whole ? findVar : null)));
+				oneValue(computedGuardedSpelling(pkgVar, nameVar, bakedAccess, standardNames, programPackages,
+						whole ? findVar : null))));
 	}
 
 	/**
@@ -21306,48 +21702,33 @@ public final class LispMacroExpander {
 	private static final String NO_SUCH_PACKAGE = "No such package: ";
 
 	/**
-	 * The {@code cond} building the canonical qualified spelling of {@code nameVar} in
-	 * the package held by {@code pkgVar}, shared by the computed-package
-	 * {@code find-symbol} and {@code intern} lowerings: {@code keyword} members are
-	 * spelled {@code :NAME}, {@code cl}/{@code cl-user} members bare, anything else
-	 * {@code PKG:NAME} -- or, given the {@code found} package and when
-	 * {@code %program-package-p} says the program defines it, {@code PKG::NAME} under its
-	 * own name, whatever designator named it (its exports answer from its row).
-	 * {@code intern} answers an internal symbol of a pre-seeded package the program holds
-	 * for its {@code PKG:NAME}.
+	 * The canonical spelling of {@code nameVar} in the package {@code find-package}
+	 * found, shared by the computed-package {@code find-symbol} and {@code intern}
+	 * lowerings: the name itself for {@code cl} and {@code cl-user} (whose name holding a
+	 * colon keeps its qualifier, {@code LispSymbol.clUserSpelling}), the name behind
+	 * {@code ":"} for {@code keyword}, behind {@code PKG:} for any other -- or, with
+	 * {@code programPackages} and when {@code %program-package-p} says a name built there
+	 * is internal, {@code PKG::} (the exports answer from the row). The package is told
+	 * by what was found and spelled by its own name, whatever designator named it: a
+	 * nickname names the same symbols. {@code intern} answers an internal symbol of a
+	 * pre-seeded package the program holds for its {@code PKG:NAME}.
 	 */
-	private static LispVal computedQualifiedSpelling(LispSymbol pkgVar, LispSymbol nameVar,
-			@Nullable LispSymbol found) {
-		LispVal pkgString = listToCons(List.of(new LispSymbol(LispNames.STRING_RAW), pkgVar));
-		List<LispVal> clauses = new java.util.ArrayList<>();
-		clauses.add(new LispSymbol(LispNames.COND));
-		clauses.add(listToCons(
-				List.of(listToCons(List.of(new LispSymbol(LispNames.STRING_EQ), pkgString, new LispString("KEYWORD"))),
-						listToCons(List.of(new LispSymbol(LispNames.CONCATENATE), quoteOf("STRING"),
-								new LispString(":"), nameVar)))));
-		for (String bare : List.of(LispNames.CL_PKG, LispNames.CL_USER_PKG)) {
-			// cl-user's name holding a colon keeps its qualifier
-			// (LispSymbol.clUserSpelling)
-			LispVal spelling = LispNames.CL_USER_PKG.equals(bare)
-					? makeIf(listToCons(List.of(new LispSymbol(LispNames.FIND), new LispChar(':'), nameVar)),
-							listToCons(List.of(new LispSymbol(LispNames.CONCATENATE), quoteOf("STRING"),
-									new LispString(LispSymbol.CL_USER_EMPTY_NAME), nameVar)),
-							nameVar)
-					: nameVar;
-			clauses.add(listToCons(List.of(listToCons(List.of(new LispSymbol(LispNames.STRING_EQ), pkgString,
-					new LispString(bare.toUpperCase(java.util.Locale.ROOT)))), spelling)));
+	private static LispVal computedQualifiedSpelling(LispSymbol found, LispSymbol nameVar, boolean programPackages) {
+		LispVal isClUser = callOf(LispNames.EQ_GENERAL, found, new LispSymbol(":" + BakedSymbolAccess.CL_USER_ROW));
+		LispVal bare = listToCons(List.of(new LispSymbol(LispNames.OR),
+				callOf(LispNames.EQ_GENERAL, found, new LispSymbol(":" + STANDARD_PACKAGE_ROW)),
+				listToCons(List.of(new LispSymbol(LispNames.AND), isClUser, callOf(LispNames.NOT,
+						listToCons(List.of(new LispSymbol(LispNames.FIND), new LispChar(':'), nameVar)))))));
+		LispVal colons = programPackages
+				? makeIf(callOf(LispNames.PROGRAM_PACKAGE_P_INTERNAL, found), new LispString("::"), new LispString(":"))
+				: new LispString(":");
+		LispVal qualifier = callOf(LispNames.STRING_CONCAT, callOf(LispNames.STRING_RAW, found), colons);
+		if (!programPackages) {
+			qualifier = makeIf(isClUser, new LispString(LispSymbol.CL_USER_EMPTY_NAME), qualifier);
 		}
-		LispVal external = listToCons(List.of(new LispSymbol(LispNames.CONCATENATE), quoteOf("STRING"), pkgString,
-				new LispString(":"), nameVar));
-		if (found != null) {
-			external = makeIf(listToCons(List.of(new LispSymbol(LispNames.PROGRAM_PACKAGE_P_INTERNAL), found)),
-					listToCons(List.of(new LispSymbol(LispNames.CONCATENATE), quoteOf("STRING"),
-							listToCons(List.of(new LispSymbol(LispNames.STRING_RAW), found)), new LispString("::"),
-							nameVar)),
-					external);
-		}
-		clauses.add(listToCons(List.of(LispTrue.INSTANCE, external)));
-		return listToCons(clauses);
+		return makeIf(bare, nameVar, callOf(LispNames.STRING_CONCAT,
+				makeIf(callOf(LispNames.EQ_GENERAL, found, new LispSymbol(":KEYWORD")), new LispString(":"), qualifier),
+				nameVar));
 	}
 
 	/** Binds the shared fixed temporaries around {@code body} (see the field docs). */
@@ -21463,28 +21844,42 @@ public final class LispMacroExpander {
 	 */
 	private static LispVal internSpellingBuild(String pkg, String qualifier, LispVal name) {
 		if (LispNames.CL_PKG.equalsIgnoreCase(pkg)) {
-			return listToCons(List.of(new LispSymbol(LispNames.INTERN), name));
+			return internOfSpelling(name);
 		}
 		if (LispNames.CL_USER_PKG.equalsIgnoreCase(pkg)) {
 			// A name holding a colon keeps cl-user's qualifier
 			// (LispSymbol.clUserSpelling),
 			// which the one-argument intern takes as spelled.
 			if (name instanceof LispString str) {
-				return listToCons(List.of(new LispSymbol(LispNames.INTERN),
-						str.value().indexOf(':') < 0 ? str : new LispString(LispSymbol.clUserSpelling(str.value()))));
+				return internOfSpelling(
+						str.value().indexOf(':') < 0 ? str : new LispString(LispSymbol.clUserSpelling(str.value())));
 			}
 			LispSymbol nameVar = new LispSymbol(CL_USER_INTERN_NAME_VAR);
 			LispVal spelling = makeIf(listToCons(List.of(new LispSymbol(LispNames.FIND), new LispChar(':'), nameVar)),
 					listToCons(List.of(new LispSymbol(LispNames.CONCATENATE), quoteOf("STRING"),
 							new LispString(LispSymbol.CL_USER_EMPTY_NAME), nameVar)),
 					nameVar);
-			return listToCons(
-					List.of(new LispSymbol(LispNames.LET), listToCons(List.of(listToCons(List.of(nameVar, name)))),
-							listToCons(List.of(new LispSymbol(LispNames.INTERN), spelling))));
+			return listToCons(List.of(new LispSymbol(LispNames.LET),
+					listToCons(List.of(listToCons(List.of(nameVar, name)))), internOfSpelling(spelling)));
 		}
-		LispVal qualified = listToCons(
-				List.of(new LispSymbol(LispNames.CONCATENATE), quoteOf("STRING"), new LispString(qualifier), name));
-		return listToCons(List.of(new LispSymbol(LispNames.INTERN), qualified));
+		return internOfSpelling(listToCons(
+				List.of(new LispSymbol(LispNames.CONCATENATE), quoteOf("STRING"), new LispString(qualifier), name)));
+	}
+
+	/**
+	 * {@code (intern (%home-spelling SPELLING))}: the symbol of a canonical spelling the
+	 * lowering built, the backends' primitive whatever the program, where a one-argument
+	 * {@code intern} of the program's own may be more ({@link #clUserIntern}).
+	 */
+	private static LispVal internOfSpelling(LispVal spelling) {
+		return callOf(LispNames.INTERN, callOf(LispNames.HOME_SPELLING_INTERNAL, spelling));
+	}
+
+	/** {@code (let ((S FORM)) S)}: a function's tail that publishes no second value. */
+	private static LispVal oneValue(LispVal form) {
+		LispSymbol symbol = new LispSymbol("%ONE-VALUE");
+		return listToCons(
+				List.of(new LispSymbol(LispNames.LET), listToCons(List.of(listToCons(List.of(symbol, form)))), symbol));
 	}
 
 	/**
@@ -26394,14 +26789,20 @@ public final class LispMacroExpander {
 	 * @return the {@code %slot-read} and {@code %slot-bound-p} defuns
 	 */
 	public static List<LispVal> slotUnboundDefuns(boolean routed) {
+		return slotUnboundDefuns(routed, false);
+	}
+
+	private static List<LispVal> slotUnboundDefuns(boolean routed, boolean signalled) {
 		LispSymbol value = new LispSymbol("__value");
 		LispSymbol instance = new LispSymbol("__instance");
 		LispSymbol name = new LispSymbol("__name");
 		LispVal isUnbound = objIs(value, List.of(ClosRegistry.UNBOUND_TAG));
 		// The primary value of what the method answers is the read's (CLHS slot-unbound).
-		LispVal signal = routed ? callOf(LispNames.VALUES, listToCons(
-				List.of(new LispSymbol(LispNames.SLOT_UNBOUND), callOf(LispNames.CLASS_OF, instance), instance, name)))
-				: unboundSlotSignal(instance, name);
+		LispVal signal = routed
+				? callOf(LispNames.VALUES,
+						listToCons(List.of(new LispSymbol(LispNames.SLOT_UNBOUND), callOf(LispNames.CLASS_OF, instance),
+								instance, name)))
+				: signalled ? callOf(RAW_FAILURE, instance) : unboundSlotSignal(instance, name);
 		LispVal read = listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.SLOT_READ_INTERNAL),
 				listToCons(List.of(value, instance, name)), makeIf(isUnbound, signal, value)));
 		LispVal boundp = listToCons(List.of(new LispSymbol(LispNames.DEFUN),
@@ -26539,6 +26940,20 @@ public final class LispMacroExpander {
 		}
 		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.STRUCT_TYPE_ERROR_INTERNAL),
 				listToCons(List.of(datum, operator, type, store)), body));
+	}
+
+	/**
+	 * A generated failure function in a program that signals its raw failures itself
+	 * ({@link #signalsRawFailures}): {@code (rontolisp::%raw-failure datum)}, whatever
+	 * the parameters beside the datum name.
+	 */
+	private static LispVal rawFailureDefun(String name, int parameters, int datum) {
+		List<LispVal> lambdaList = new java.util.ArrayList<>();
+		for (int i = 0; i < parameters; i++) {
+			lambdaList.add(new LispSymbol("__miss" + i));
+		}
+		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(name), listToCons(lambdaList),
+				callOf(RAW_FAILURE, lambdaList.get(datum))));
 	}
 
 	/**
@@ -36809,17 +37224,19 @@ public final class LispMacroExpander {
 				out.add(0, handlerClustersGlobalForm());
 			}
 		}
+		boolean signalled = signalsRawFailures(out);
 		if (needsSlotUnboundHelper(program, out)) {
-			out.addAll(slotUnboundDefuns(closRegistry.findGeneric(LispNames.SLOT_UNBOUND) != null));
+			out.addAll(slotUnboundDefuns(closRegistry.findGeneric(LispNames.SLOT_UNBOUND) != null, signalled));
 		}
 		// The (setf accessor) functions of the defstruct slots the program takes as
 		// functions, ahead of the scan below: each checks its object as the place does.
 		out.addAll(referencedStructWriterDefuns(out, structAccessors, closRegistry));
 		if (out.stream().anyMatch(f -> usesSymbol(f, LispNames.STRUCT_MISS_INTERNAL))) {
-			out.add(structMissDefun());
+			out.add(signalled ? rawFailureDefun(LispNames.STRUCT_MISS_INTERNAL, 1, 0) : structMissDefun());
 		}
 		if (out.stream().anyMatch(f -> usesSymbol(f, LispNames.STRUCT_TYPE_ERROR_INTERNAL))) {
-			out.add(structTypeErrorDefun(signalMessages != SignalMessages.LAZY));
+			out.add(signalled ? rawFailureDefun(LispNames.STRUCT_TYPE_ERROR_INTERNAL, 4, 0)
+					: structTypeErrorDefun(signalMessages != SignalMessages.LAZY));
 		}
 		// The shared no-applicable-method signal, once per program with a dispatcher that
 		// can reach it: without this defun every dispatcher (each synthesized slot
@@ -36831,8 +37248,13 @@ public final class LispMacroExpander {
 		// narrowing must see the construction or a caught-and-printed accessor error
 		// would lose its report text.
 		if (out.stream().anyMatch(f -> referencesFunction(f, LispNames.NO_APPLICABLE_METHOD_RUNTIME))) {
-			closRegistry.ensureNoApplicableErrorSeeded();
-			out.add(noApplicableMethodDefun());
+			if (signalled) {
+				out.add(rawFailureDefun(LispNames.NO_APPLICABLE_METHOD_RUNTIME, 2, 1));
+			}
+			else {
+				closRegistry.ensureNoApplicableErrorSeeded();
+				out.add(noApplicableMethodDefun());
+			}
 		}
 		// The condition-report renderer, once per program that can build a condition.
 		// Emitted here so its class partition is the COMPLETE registry -- narrowed to
@@ -36840,6 +37262,11 @@ public final class LispMacroExpander {
 		// renderer declined when no site can hand it an unrendered control.
 		if (closRegistry.routesConditionReports()) {
 			ConditionNarrowing narrowing = conditionNarrowing(out, closRegistry, dynamic, restartMode);
+			if (signalled && narrowing.constructibleTags() != null) {
+				Set<String> unconstructed = landedTags(false);
+				unconstructed.removeAll(narrowing.constructibleTags());
+				closRegistry.leaveUnconstructed(unconstructed);
+			}
 			// A declined renderer means no site can hand the report a control that is not
 			// a literal string, so a FUNCTION control cannot reach it either -- and its
 			// arm is a funcall of a runtime value, which in a program that can make a
@@ -36848,7 +37275,7 @@ public final class LispMacroExpander {
 			// declined (.kb/error-handling.md, "Location lines on wasm-GC").
 			boolean functionControls = !narrowing.declineRenderer();
 			boolean guarded = signalMessages != SignalMessages.LAZY;
-			out.addAll(conditionReportDefuns(closRegistry, guarded ? narrowing.withRawFailures() : narrowing,
+			out.addAll(conditionReportDefuns(closRegistry, guarded ? narrowing.withRawFailures(signalled) : narrowing,
 					functionControls, guarded, dynamic || buildsSignalledInitargs(out, closRegistry)));
 		}
 		// The print-object renderer, once per program that defines a print-object method
@@ -36860,7 +37287,8 @@ public final class LispMacroExpander {
 					&& program.stream().anyMatch(form -> mentionsPrinterVariable(form, LispNames.PRINT_READABLY_VAR));
 			for (LispVal form : printObjectStrDefuns(closRegistry, usesPrintControls(program),
 					programUsesGeneralArrayOp(out),
-					!printObjectTags(closRegistry).isEmpty() || closRegistry.definesInstanceTypes(), printReadably)) {
+					!printObjectTags(closRegistry).isEmpty() || closRegistry.definesInstanceTypes(), printReadably,
+					signalled && printObjectTags(closRegistry).isEmpty())) {
 				// A defun is hoisted and its variable is not: the first print can run
 				// ahead of where this splice lands.
 				if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op
@@ -46293,6 +46721,24 @@ public final class LispMacroExpander {
 	 */
 	public static List<LispVal> printObjectStrDefuns(ClosRegistry closRegistry, boolean printControls,
 			boolean walkVectors, boolean walkInstances, boolean printReadably) {
+		return printObjectStrDefuns(closRegistry, printControls, walkVectors, walkInstances, printReadably, false);
+	}
+
+	/**
+	 * The entry of a program that signals its raw failures itself where {@code atoms}: it
+	 * is one of a language that prints no structure of Lisp's, so a value is a condition,
+	 * whose report is its text, or an atom the printer writes.
+	 */
+	private static List<LispVal> printObjectStrDefuns(ClosRegistry closRegistry, boolean printControls,
+			boolean walkVectors, boolean walkInstances, boolean printReadably, boolean atoms) {
+		if (atoms) {
+			LispSymbol value = new LispSymbol("__pox");
+			LispSymbol escape = new LispSymbol("__poe");
+			return List.of(listToCons(List.of(new LispSymbol(LispNames.DEFUN),
+					new LispSymbol(LispNames.PRINT_OBJECT_STR_INTERNAL), listToCons(List.of(value, escape)),
+					makeIf(escape, rawRendering(value, true, printControls),
+							princRendering(value, closRegistry.printsConditionReports(), printControls, null)))));
+		}
 		String text = "(%pos-text %pos-x %pos-esc)";
 		String entry = printReadably ? "(if (and %pos-esc *print-readably* (or *print-length* *print-level*))"
 				+ " (let ((*print-length* nil) (*print-level* nil)) " + text + ") " + text + ")" : text;
@@ -46454,16 +46900,15 @@ public final class LispMacroExpander {
 		/**
 		 * This narrowing, with what {@code %signal-text}'s guard synthesizes for a report
 		 * failing raw: a landing pad no scan of the program sees.
+		 * @param signalled whether the program signals its raw failures itself
 		 * @return the narrowing
 		 */
-		ConditionNarrowing withRawFailures() {
+		ConditionNarrowing withRawFailures(boolean signalled) {
 			if (this.constructibleTags == null) {
 				return this;
 			}
 			java.util.Set<String> tags = new java.util.HashSet<>(this.constructibleTags);
-			for (String rawFailure : rawFailureConditionClasses()) {
-				tags.add(LispLayout.CLASS_TAG_PREFIX + rawFailure);
-			}
+			tags.addAll(landedTags(signalled));
 			return new ConditionNarrowing(java.util.Set.copyOf(tags), this.programTags, this.declineRenderer);
 		}
 
@@ -46556,9 +47001,7 @@ public final class LispMacroExpander {
 		// where a pad exists. A program with conditions and no catching form cannot
 		// reach one.
 		if (scan.hasLandingPad) {
-			for (String rawFailure : rawFailureConditionClasses()) {
-				scan.tags.add(LispLayout.CLASS_TAG_PREFIX + rawFailure);
-			}
+			scan.tags.addAll(landedTags(signalsRawFailures(program)));
 			// The %program-error lowering constructs its instance during BODY
 			// compilation, after this scan, and only behind a pad (lowerProgramError).
 			scan.tags.add(LispLayout.CLASS_TAG_PREFIX + ClosRegistry.PROGRAM_ERROR_CLASS_NAME);
@@ -48526,7 +48969,9 @@ public final class LispMacroExpander {
 	 */
 	private static LispVal makeClassInstanceTest(LispVal value, String className, ClosRegistry closRegistry) {
 		requireTheProgramsClasses(closRegistry);
-		LispVal staticTest = objIs(value, List.copyOf(closRegistry.descendantTags(className)));
+		List<String> tags = new java.util.ArrayList<>(closRegistry.descendantTags(className));
+		tags.removeIf(closRegistry::isUnconstructed);
+		LispVal staticTest = objIs(value, List.copyOf(tags));
 		ClosRegistry.ClassInfo info = closRegistry.findClass(className);
 		if (!closRegistry.dynamicClasses() || info == null || info.ancestors().contains("CONDITION")) {
 			return staticTest;
@@ -49819,8 +50264,7 @@ public final class LispMacroExpander {
 				listToCons(List.of(new LispSymbol(LispNames.GENSYM), new LispString("")))));
 		LispVal head = listToCons(List.of(new LispSymbol(LispNames.STRING_CONCAT), new LispString("#:"),
 				listToCons(List.of(new LispSymbol(LispNames.PRINC_PIECE_INTERNAL), prefixForm))));
-		return listToCons(List.of(new LispSymbol(LispNames.INTERN),
-				listToCons(List.of(new LispSymbol(LispNames.STRING_CONCAT), head, freshSuffix))));
+		return internOfSpelling(listToCons(List.of(new LispSymbol(LispNames.STRING_CONCAT), head, freshSuffix)));
 	}
 
 	/**
@@ -49834,7 +50278,7 @@ public final class LispMacroExpander {
 		LispVal concat = listToCons(List.of(new LispSymbol(LispNames.CONCATENATE),
 				listToCons(List.of(new LispSymbol(LispNames.QUOTE), new LispSymbol(LispNames.STRING))),
 				new LispString(":"), nameForm));
-		return listToCons(List.of(new LispSymbol(LispNames.INTERN), concat));
+		return internOfSpelling(concat);
 	}
 
 	/**
@@ -50373,6 +50817,25 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * Those of {@link #rawFailureConditionClasses()} no landing constructs in a program
+	 * that signals its raw failures itself ({@link #signalsRawFailures}).
+	 */
+	private static final Set<String> SIGNALLED_RAW_FAILURES = Set.of(ClosRegistry.TYPE_ERROR_CLASS_NAME,
+			ClosRegistry.DIVISION_BY_ZERO_CLASS_NAME, ClosRegistry.ARITHMETIC_ERROR_CLASS_NAME,
+			ClosRegistry.UNDEFINED_FUNCTION_CLASS_NAME);
+
+	/** The {@code %class-} tags of what a landing pad of the program can construct. */
+	private static Set<String> landedTags(boolean signalled) {
+		Set<String> tags = new java.util.HashSet<>();
+		for (String rawFailure : rawFailureConditionClasses()) {
+			if (!signalled || !SIGNALLED_RAW_FAILURES.contains(rawFailure)) {
+				tags.add(LispLayout.CLASS_TAG_PREFIX + rawFailure);
+			}
+		}
+		return tags;
+	}
+
+	/**
 	 * The literal datum of an {@code (error datum)} that signals {@code text} verbatim. A
 	 * string datum IS a format control, so a message spliced together from a name the
 	 * program chose must reach it with every {@code ~} doubled.
@@ -50823,6 +51286,19 @@ public final class LispMacroExpander {
 	 * @return the equivalent expression
 	 */
 	public static LispVal expandDecimalLeaf(LispCons cons, boolean rebinds) {
+		return expandDecimalLeaf(cons, rebinds, false);
+	}
+
+	/**
+	 * Lowers {@code ~D}'s two leaves as {@link #expandDecimalLeaf(LispCons, boolean)}
+	 * does, the text through no {@code print-object} route where {@code raw}: what a
+	 * program that signals its raw failures itself takes the digits of is a number.
+	 * @param cons the {@code (%decimal-piece x)} or {@code (%decimal-princ x)} form
+	 * @param rebinds whether the program defines {@code %decimal-text}
+	 * @param raw whether the text takes no route
+	 * @return the equivalent expression
+	 */
+	public static LispVal expandDecimalLeaf(LispCons cons, boolean rebinds, boolean raw) {
 		List<LispVal> parts = cons.toList();
 		String op = ((LispSymbol) parts.get(0)).name();
 		if (parts.size() != 2) {
@@ -50830,7 +51306,8 @@ public final class LispMacroExpander {
 		}
 		boolean text = LispNames.DECIMAL_PIECE_INTERNAL.equals(op);
 		if (!rebinds) {
-			return callOf(text ? LispNames.PRINC_PIECE_INTERNAL : LispNames.PRINC, parts.get(1));
+			return callOf(text ? raw ? LispNames.PRINC_TO_STRING_RAW : LispNames.PRINC_PIECE_INTERNAL : LispNames.PRINC,
+					parts.get(1));
 		}
 		LispVal decimal = callOf(LispNames.DECIMAL_TEXT_INTERNAL, parts.get(1));
 		return text ? decimal : callOf(LispNames.WRITE_STRING, decimal);
@@ -51037,6 +51514,29 @@ public final class LispMacroExpander {
 			}
 		}
 		return false;
+	}
+
+	private static final String RAW_FAILURE = PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG,
+			LispNames.RAW_FAILURE_INTERNAL);
+
+	/**
+	 * Whether the program signals the raw failures of its wasm-GC module itself: it
+	 * defines {@link LispNames#RAW_FAILURE_INTERNAL}, so no landing constructs a
+	 * condition.
+	 * @param program the top-level forms
+	 * @return whether it does
+	 */
+	public static boolean signalsRawFailures(List<LispVal> program) {
+		return definesName(program, RAW_FAILURE);
+	}
+
+	/**
+	 * {@link #signalsRawFailures(List)} of a program already compiled into functions.
+	 * @param functions whether a name is a function's
+	 * @return whether it does
+	 */
+	public static boolean signalsRawFailures(java.util.function.Predicate<String> functions) {
+		return functions.test(RAW_FAILURE);
 	}
 
 	/** Whether the {@code (setq *package* :P)} assignment names {@code cl-user}. */
@@ -54710,6 +55210,16 @@ public final class LispMacroExpander {
 					// can't-tell :internal, and the symbol from CAR to a runtime build).
 					// It costs nothing to repeat -- evaluating a literal twice is free.
 					LispVal nameRef = parts.get(1);
+					// A one-argument call over (%home-spelling text) is the
+					// implementation's own, of a canonical spelling, and says so where
+					// it is compiled: the text is bound, the call keeps its marker.
+					boolean verbatim = parts.size() == 2 && nameRef instanceof LispCons marked
+							&& marked.car() instanceof LispSymbol marker
+							&& LispNames.HOME_SPELLING_INTERNAL.equals(marker.name())
+							&& marked.cdr() instanceof LispCons text && text.cdr() instanceof LispNil;
+					if (verbatim) {
+						nameRef = ((LispCons) ((LispCons) nameRef).cdr()).car();
+					}
 					if (!(nameRef instanceof LispString)) {
 						LispSymbol n = new LispSymbol(prefix + "_n");
 						bindings.add(new MvBinding(n, nameRef));
@@ -54728,7 +55238,7 @@ public final class LispMacroExpander {
 						statusCall = mvCall(LispNames.FIND_SYMBOL_STATUS, nameRef, pkgRef);
 					}
 					else {
-						call = mvCall(op, nameRef);
+						call = mvCall(op, verbatim ? callOf(LispNames.HOME_SPELLING_INTERNAL, nameRef) : nameRef);
 						statusCall = mvCall(LispNames.FIND_SYMBOL_STATUS, nameRef);
 					}
 					if (statusFirst) {
@@ -54797,7 +55307,9 @@ public final class LispMacroExpander {
 		// a quote, a call of a single-valued built-in, a let/if/progn whose every tail
 		// is one -- needs no spill round-trip: the extra variables read nil, and the
 		// original form is kept, clears and all being pointless where nothing reads.
-		SettledTail settled = settleTail(producer, TailMode.PUBLISH_AND_CLEAR, false);
+		// Whether the program uses restarts is not known here: the restart mode keeps a
+		// ccase as it stands, for the backend to expand in the program's own.
+		SettledTail settled = settleTail(producer, TailMode.PUBLISH_AND_CLEAR, true);
 		if (settled.single()) {
 			LispSymbol tmp = new LispSymbol(prefix + "_0");
 			bindings.add(new MvBinding(tmp, producer));

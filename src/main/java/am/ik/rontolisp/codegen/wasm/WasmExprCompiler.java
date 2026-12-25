@@ -1521,11 +1521,13 @@ final class WasmExprCompiler {
 			// arguments, check the packages they name and yield t. The use-list pair
 			// goes together -- a literal top-level use-package is consumed at compile
 			// time and has no runtime form here, so its inverse must not have one
-			// either.
+			// either. Outside EH mode no symbol is checked, as by %check-symbol.
 			case LispNames.EXPORT, LispNames.UNEXPORT, LispNames.IMPORT, LispNames.USE_PACKAGE,
 					LispNames.UNUSE_PACKAGE ->
 				compileExpansion(LispMacroExpander.expandRuntimeExport(cons, ctx.packageTable, ctx.usesRuntimePackages,
-						ctx.functions::containsKey), ctx, tail);
+						name -> ctx.functions.containsKey(name) && (WasmEmitHelper.checksConsFields(ctx)
+								|| !LispNames.REQUIRE_SYMBOLS_INTERNAL.equals(name))),
+						ctx, tail);
 			// The package-registry queries: answered from the use table baked in at
 			// compile time (the compiled runtimes have no registry), plus the
 			// runtime table when the program can create packages.
@@ -1550,9 +1552,11 @@ final class WasmExprCompiler {
 				compileExpansion(LispMacroExpander.expandPrintCasedLeaf(cons, ctx.printControlVariables), ctx, tail);
 			case LispNames.PRINT_CASED_OPEN_INTERNAL, LispNames.PRINT_CASED_CLOSE_INTERNAL ->
 				compileExpansion(LispMacroExpander.expandPrintCasedStream(cons, ctx.usesStreamValues), ctx, tail);
-			case LispNames.DECIMAL_PIECE_INTERNAL, LispNames.DECIMAL_PRINC_INTERNAL ->
+			case LispNames.DECIMAL_PIECE_INTERNAL,
+					LispNames.DECIMAL_PRINC_INTERNAL ->
 				compileExpansion(LispMacroExpander.expandDecimalLeaf(cons,
-						ctx.functions.containsKey(LispNames.DECIMAL_TEXT_INTERNAL)), ctx, tail);
+						ctx.functions.containsKey(LispNames.DECIMAL_TEXT_INTERNAL),
+						LispMacroExpander.signalsRawFailures(ctx.functions::containsKey)), ctx, tail);
 			case LispNames.PRINT_CASED_RAW_LEAF_INTERNAL, LispNames.PRINT_CASED_TEXT_LEAF_INTERNAL,
 					LispNames.PRINT_CASED_INSTANCE_CHECK_INTERNAL, LispNames.PRINT_WITHOUT_READABLY_INTERNAL ->
 				compileExpansion(LispMacroExpander.expandPrintReadableLeaf(cons,

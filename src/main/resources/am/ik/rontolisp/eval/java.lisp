@@ -48,8 +48,13 @@
 ;; it, "java.lang.X" or "java.lang.X: message" -- a text, not a condition class of its
 ;; own, so a program that holds what it caught pays for no class (.kb/java-frontend.md).
 (defun rontolisp::%java-raise (class message)
-  (error "~A"
-   (if message (%string-concat (%string-concat class ": ") message) class)))
+  (let ((text
+         (if message
+             (%string-concat (%string-concat class ": ") message)
+             class)))
+    ;; no handler of Lisp's runs where a program that is Java alone signals
+    #+rontolisp-java-alone (%error text)
+    #-rontolisp-java-alone (error "~A" text)))
 
 (defun rontolisp::%java-npe ()
   (rontolisp::%java-raise "java.lang.NullPointerException" nil))
@@ -196,8 +201,23 @@ Caused by: " (%substring line 27 (length line)))
                          "java.lang.ArrayIndexOutOfBoundsException: " index))
                  ((null (type-error-datum condition))
                   "java.lang.NullPointerException")
-                 (t nil))))
+                 (t "java.lang.ClassCastException"))))
         (t nil)))
+
+;; The same failures of a module whose program is Java alone, which signals them itself
+;; where its code meets them (LispNames.RAW_FAILURE_INTERNAL): no condition is built and
+;; none is read.
+(defun rontolisp::%java-raw-failure (datum)
+  (if datum
+      (rontolisp::%java-raise "java.lang.ClassCastException" nil)
+      (rontolisp::%java-npe)))
+
+(defun rontolisp::%java-index-failure (index length)
+  (rontolisp::%java-raise "java.lang.ArrayIndexOutOfBoundsException"
+                          (rontolisp::%java-index-text index length)))
+
+(defun rontolisp::%java-division-failure ()
+  (rontolisp::%java-raise "java.lang.ArithmeticException" "/ by zero"))
 
 ;; THE TABLE: the exception a condition the run time or the host raised is, as
 ;; (class . message); any other error is a RuntimeException of its text. A thrown
@@ -230,6 +250,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; rontolisp::%java-host-text reads off a condition, read off the one line every backend
 ;; reports them by (.kb/error-handling.md, "An uncaught condition reports ONE line"),
 ;; where no condition is held. Else nil.
+#-rontolisp-java-alone
 (defun rontolisp::%java-host-report (text)
   (let ((value (rontolisp::%java-text-at "The value " text))
         (type (rontolisp::%java-text-at " is not of type " text)))
@@ -246,6 +267,7 @@ Caused by: " (%substring line 27 (length line)))
 
 ;; A type error's report, by the value and the type it names: nil is null, an integer
 ;; outside (INTEGER 0 (length)) an index outside an array.
+#-rontolisp-java-alone
 (defun rontolisp::%java-type-report (value type)
   (cond ((and (eql (rontolisp::%java-text-at "NIL" value) 0)
               (eql (length value) 3))
@@ -257,7 +279,7 @@ Caused by: " (%substring line 27 (length line)))
                            "java.lang.ArrayIndexOutOfBoundsException: Index "
                            value) " out of bounds for length ")
                          (%substring type 12 (- (length type) 2))))
-        (t nil)))
+        (t "java.lang.ClassCastException")))
 
 ;; What nothing caught, as the line a JDK writes first, for the pipeline's report of
 ;; an uncaught condition to write (%reporting-uncaught; the status 1 follows it). TEXT
@@ -270,6 +292,7 @@ Caused by: " (%substring line 27 (length line)))
   (let ((text (%normalize-string text)))
     (%string-concat "Exception in thread \"main\" "
                     (cond ((eql (rontolisp::%java-text-at "java." text) 0) text)
+                          #-rontolisp-java-alone
                           ((rontolisp::%java-host-report text))
                           (t (%string-concat "java.lang.RuntimeException: "
                                              text))))))
@@ -406,7 +429,7 @@ Caused by: " (%substring line 27 (length line)))
 (defun rontolisp::%java-char-string (code)
   (%normalize-string (%string (code-char code))))
 
-(defun rontolisp::%java-hex (n) (%normalize-string (format nil "~(~X~)" n)))
+(defun rontolisp::%java-hex (n) (rontolisp::%java-digits n 16))
 
 (defvar rontolisp::%java-identities nil)
 
@@ -1646,8 +1669,7 @@ Caused by: " (%substring line 27 (length line)))
    (t (let ((below (floor d))) (if (>= (- d below) 0.5d0) (+ below 1) below)))))
 
 (defun rontolisp::%java-digits (n radix)
-  (%normalize-string
-   (string-downcase (write-to-string n :base radix :radix nil))))
+  (%normalize-string (string-downcase (%print-in-base n radix))))
 
 ;; Integer.toString(n, radix) and Long.toString(n, radix).
 (defun rontolisp::%java-radix-string (n radix)
@@ -1963,9 +1985,7 @@ Caused by: " (%substring line 27 (length line)))
                               (%string-concat
                                "Not a valid Unicode code point: 0x"
                                (%normalize-string
-                                (write-to-string (logand code 4294967295)
-                                                 :base 16
-                                                 :radix nil)))))
+                                (%print-in-base (logand code 4294967295) 16)))))
   code)
 
 ;; What the Unicode tables say of a code point: its general category in the low five

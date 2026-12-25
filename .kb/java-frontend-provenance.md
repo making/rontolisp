@@ -534,7 +534,9 @@ own" is a number of our own, not a JDK's.
   walk gives, the side a removal moves and the part a growth moves, the chains a
   `Hashtable`'s walk keeps, the order of its `forEach` and which refusals have words are a
   model of ours fitted to JDK 25's answers (`Ring.java`, `TableWalk.java`,
-  `VectorWalk.java`, `TableForEach.java`).
+  `VectorWalk.java`, `TableForEach.java`). **When a class is initialized and what a constant
+  variable is** (`init/`): JLS 4.12.4, 12.4 and JVMS 6.5 `new`; that a constant read through a
+  `null` throws, JDK 25's answer (`Through.java`).
 - **k85 `Formatter`, `Formattable`, `%g` `%a` `%t`**.
 - **k72 `StringJoiner`, `StringTokenizer`, `BitSet`, `Scanner`, `Readable`, `Buffer`,
   `CharBuffer`, hexadecimal floats**:

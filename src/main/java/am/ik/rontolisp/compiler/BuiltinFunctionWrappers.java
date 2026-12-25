@@ -3115,6 +3115,34 @@ public final class BuiltinFunctionWrappers {
 		return wrappers.stream().map(wrapper -> canonical.equals(wrapper) ? admitting : wrapper).toList();
 	}
 
+	/** The built-ins that lower a path argument unchecked, their first. */
+	private static final Set<String> PATH_TAKING = Set.of(LispNames.OPEN, LispNames.LOAD, LispNames.FILE_WRITE_DATE);
+
+	/**
+	 * The wrappers with the path of each {@link #PATH_TAKING} operator checked to be a
+	 * pathname designator, as the interpreter's operator checks it: for a program whose
+	 * {@code eval} calls them. A call position reads a computed path unchecked, which is
+	 * no bytes in the programs that open one.
+	 * @param wrappers the wrapper forms
+	 * @return the forms, those operators' checking
+	 */
+	public static List<LispVal> withPathnameChecks(List<LispVal> wrappers) {
+		return wrappers.stream().map(BuiltinFunctionWrappers::withPathnameCheck).toList();
+	}
+
+	// (setq name (lambda (path ...) body)), whose body becomes the check's.
+	private static LispVal withPathnameCheck(LispVal wrapper) {
+		if (!(wrapper instanceof LispCons setq) || !(setq.toList().get(1) instanceof LispSymbol name)
+				|| !PATH_TAKING.contains(name.name())) {
+			return wrapper;
+		}
+		List<LispVal> lambda = new ArrayList<>(((LispCons) setq.toList().get(2)).toList());
+		LispSymbol path = (LispSymbol) ((LispCons) lambda.get(1)).car();
+		int last = lambda.size() - 1;
+		lambda.set(last, LispMacroExpander.requiringPathname(path, lambda.get(last)));
+		return listToCons(List.of(setq.car(), name, listToCons(lambda)));
+	}
+
 	// (getf o :option <default>)
 	private static LispVal getfWithDefault(LispSymbol plist, String option, LispVal fallback) {
 		return listToCons(List.of(new LispSymbol(LispNames.GETF), plist, new LispSymbol(option), fallback));

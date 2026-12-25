@@ -430,6 +430,34 @@ Proxy-Wasm SDK default handler: 8,420 -> 300 B raw on `http_body`. Bare `handler
 `(error () 0)`: 2,701 -> 453. Pin:
 `WasmLispCompilerIntegrationTest#aReactorNothingReadsAReportOfStillCatchesEveryClassItCan`.
 
+## A program that signals its raw failures itself
+A program that defines `rontolisp::%raw-failure (datum)`, `%raw-index-failure (index length)` and
+`%raw-division-failure ()` (`LispNames.RAW_FAILURE_INTERNAL`) is one of a language whose run time
+reports a failure by an exception of its own: the Java front end's, in a wasm module of Java alone
+([java-frontend.md](java-frontend.md), "Exceptions"). In EH mode every wasm landing calls them --
+`_type_err`, `_type_err_of`, `_subseq_bad`, a value that names no function, `_div_zero` -- and so do
+the generated failures (`%struct-miss`, `%struct-type-error`, `%no-applicable-method`, an unbound
+slot). No site writes the operator register, no condition of `SIGNALLED_RAW_FAILURES` is built
+unless the program spells it, so its report arm goes and a type test of it is false where it is
+compiled (`ClosRegistry.isUnconstructed`), and with no `print-object` method the printers end behind
+the strings (`atoms`) -- but `prin1`'s where the program can hold a `rontolisp:wit-error`, whose
+report spells its payload (a component's `java.net.http` failure says `(:DNS-ERROR :RCODE ..)`). The
+interpreter and the JVM signal their conditions as ever. Pins:
+`LispMacroExpanderTest#conditionNarrowingMarksProgramErrorConstructibleOnlyBehindALandingPad`,
+`WasmLispCompilerTest#aHandlerBindHandlerThatPrintsItsConditionCarriesOnlyTheReportsItCanReach`,
+`WasmLispCompilerIntegrationTest#aConditionCarryingRenderedTextReportsItOnce`, java-spec
+`the-run-time-raises-the-language-s-exceptions`.
+
+**What the three functions reach is reached from everywhere**, so they end in `%error` over a
+finished text and print through no route. Measured on hello-mvcfn-spring's Worker (585,560 B raw):
+- Through `(error "~A" text)` and `%decimal-piece`'s `print-object` route they reached the
+  dispatchers: 2,949 of 3,492 functions were one component of the call graph, in which
+  `WasmOutliner` cuts nothing (a window may call no function of its own component): 575 outlined
+  functions for 1,010, 630,429 B.
+- `StartupFold` has to know that a form never returns. With `%error` unknown to it every raise
+  went on, the walk of the start-up gave up after 10^7 joins and the module was compiled without
+  its image: 1,142,570 B (`-Drontolisp.startup-image.debug=true` says so).
+
 ## Signal messages are lazy on wasm-GC
 **Invariant: on the wasm-GC backends a signal's message string is rendered only where a condition
 value can reach program hands -- never at the signal point.** In EH mode the entry landing pad is a
@@ -848,7 +876,8 @@ the lite expansion, as does an `assert` with no places.
   `(block ... (return-from ...))` so multiple values survive; `settleTail` in restart mode keeps
   the `ccase` form and settles its clause bodies (`settleCase`), and `settleMvTail` /
   `settleFunctionBody` / `injectMvSpillGlobal` carry `restartMode` -- otherwise the
-  multiple-value pass expanded the lite form and lost the restart.
+  multiple-value pass expanded the lite form and lost the restart. A consumer
+  (`lowerMvProducer`) does not know the mode and keeps the form always (ANSI `ccase.31`).
 - `check-type`: the existing `simple-type-error` error call sits inside the restart-case
   primary; the place is re-read each attempt.
 - `assert`: the stored value is written to EVERY place; no `continue` restart (SBCL prompts
@@ -2284,6 +2313,9 @@ VALUE compiled. Pinned by ci-spec `wrong-arity-funcall-signals-program-error` an
     the message names `Function` (`Function expects 1 argument, got 2`), as its function value's does.
   - A name the program defines itself keeps its own call path (`ctx.userDefunNames`; a `LispLambda`
     global in the interpreter), except a NATIVE built-in's library defun (below).
+  - A built-in macro's or special form's call is judged there too (`macro/MacroCallShapes`, [eval-runtime.md](eval-runtime.md),
+    "Argument counts"), its arguments unevaluated: `(push 1)` was an index error of the compiler. A form an earlier pass
+    walks (`(when)`, `(let)`, `(push 1 2)`) still fails the compile with that pass's text.
 - **A DIRECT call of a program's own function**. **Invariant: `(f args...)` with `f` a compiled defun,
   or `((lambda ...) args...)`, with a count the lambda list rules out evaluates its arguments and then
   signals the interpreter's `program-error` at run time on all four backends** (`Function expects 2

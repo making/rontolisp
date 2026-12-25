@@ -2724,6 +2724,27 @@ class WasmLispCompilerIntegrationTest {
 				"two 1 2"
 				"three 1 2 3"
 				"#<SIMPLE-ERROR :FORMAT-CONTROL TE :FORMAT-ARGUMENTS (1)>\"""");
+		// A program that signals its raw failures itself gives the text; it prints
+		// atoms alone, but the payload of a WIT call's error arm whole.
+		assertThat(compileAndRunEh("""
+				(defun rontolisp::%raw-failure (datum) (%error (if datum "type" "null")))
+				(defun rontolisp::%raw-index-failure (index length)
+				  (%error (%string-concat "~a" (princ-to-string (- length index)))))
+				(defun rontolisp::%raw-division-failure () (%error "zero"))
+				(define-condition rontolisp:wit-error (error) ((payload :initarg :payload :reader payload-of)))
+				(defun te (thunk) (handler-case (funcall thunk) (error (e) (princ-to-string e))))
+				(print (te (lambda () (car 5))))
+				(print (te (lambda () (funcall (car (list nil))))))
+				(print (te (lambda () (aref (vector 1) 3))))
+				(print (te (lambda () (truncate 1 (car (list 0))))))
+				(print (handler-case (error 'rontolisp:wit-error :payload (list :a "b"))
+				         (rontolisp:wit-error (e) (payload-of e))))
+				""")).isEqualTo("""
+				"type"
+				"null"
+				"~a-2"
+				"zero"
+				(:A "b")""");
 	}
 
 	@Test

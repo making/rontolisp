@@ -296,6 +296,12 @@ final class JvmSymbolApiCompiler {
 			return;
 		}
 		List<LispVal> parts = requireArgs(cons, 1, LispNames.INTERN);
+		// A computed name in a program whose cl-user is known whole joins its row.
+		LispVal noted = LispMacroExpander.clUserIntern(parts.get(1), ctx.functions::containsKey, ctx.bakedSymbolAccess);
+		if (noted != null) {
+			JvmExprCompiler.compileExpr(noted, ctx, className);
+			return;
+		}
 		JvmExprCompiler.compileExpr(parts.get(1), ctx, className);
 		// A mutable character vector is a string here ((intern (make-string n)) after
 		// the buffer is filled), so normalize before the quote strip casts to String.
@@ -395,7 +401,7 @@ final class JvmSymbolApiCompiler {
 	static void compileFindSymbol(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
 		if (cons.toList().size() == 3) {
 			LispVal inPackage = LispMacroExpander.expandFindSymbolInPackage(cons, ctx.packageTable,
-					ctx.usesRuntimePackages, ctx.functions::containsKey, ctx.bakedSymbolAccess);
+					ctx.usesRuntimePackages, ctx.functions::containsKey, ctx.bakedSymbolAccess, ctx.userDefunNames);
 			if (inPackage == null) {
 				throw new UnsupportedOperationException(LispNames.FIND_SYMBOL
 						+ " needs a literal package designator in compiled mode: " + cons.print());
@@ -405,10 +411,18 @@ final class JvmSymbolApiCompiler {
 		}
 		List<LispVal> parts = requireArgs(cons, 1, LispNames.FIND_SYMBOL);
 		if (!(parts.get(1) instanceof LispString str)) {
-			JvmExprCompiler.compileExpr(LispMacroExpander.computedFindSymbol(parts.get(1)), ctx, className);
+			JvmExprCompiler.compileExpr(LispMacroExpander.computedFindSymbol(parts.get(1), ctx.functions::containsKey,
+					ctx.bakedSymbolAccess), ctx, className);
 			return;
 		}
 		LispVal found = LispMacroExpander.foldLiteralFindSymbol(str.value(), ctx.userDefunNames, ctx.bakedSymbolAccess);
+		// A name the image does not answer may be one an intern added to cl-user's row.
+		LispVal row = found instanceof am.ik.rontolisp.LispNil ? LispMacroExpander.unansweredInClUser(str,
+				LispNames.CAR, ctx.functions::containsKey, ctx.bakedSymbolAccess) : null;
+		if (row != null) {
+			JvmExprCompiler.compileExpr(row, ctx, className);
+			return;
+		}
 		if (found instanceof LispSymbol sym) {
 			JvmEmitHelper.compileStringLiteral(sym.name(), ctx);
 		}
