@@ -133,7 +133,7 @@ is not a prunable library definition.
   by OR. Pinned by `LispPreludeLibraryTest#anIncrementalWalkAnswersAsAOneShotWalkDoes`.
 - Two spellings widen this for THIRD-PARTY names only: an uninterned `'#:foo` designator, and
   a string literal whose WHOLE content is a canonical or member name. Both hash lookups.
-- **Not reference sources**: a top-level `declaim`/`proclaim` (the FORM STAYS for
+- **Not reference sources**: a top-level `declaim`, or `proclaim` of a literal (the FORM STAYS for
   `SpecialVarCollector.collectForm`, only its symbol occurrences stop counting). A
   `set-dispatch-macro-character` hook IS one since readtables became values
   ([readtables.md](readtables.md)): `get-dispatch-macro-character` answers the function, so
