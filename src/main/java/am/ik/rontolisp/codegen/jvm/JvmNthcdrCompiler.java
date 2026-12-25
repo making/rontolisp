@@ -30,7 +30,8 @@ final class JvmNthcdrCompiler {
 		JvmExprCompiler.compileExpr(args.get(2), ctx, className);
 		ctx.body.swap();
 		ctx.body.invokestatic(ctx.numOp(JvmOperandTypeRuntime.CK_IDX));
-		JvmEmitHelper.unboxLong(ctx);
+		// An integer past a long is past every list: the double it is saturates.
+		ctx.body.checkcast(ctx.numberClass).invokevirtual(ctx.numberDoubleValue).d2l();
 		MethodRefEntry ref = ctx.cp.methodRef(ctx.cp.classEntry(className), JvmNthcdrRuntimeBuilder.METHOD,
 				JvmNthcdrRuntimeBuilder.DESC);
 		ctx.body.invokestatic(ref);
