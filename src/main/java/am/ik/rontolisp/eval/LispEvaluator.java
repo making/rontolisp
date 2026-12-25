@@ -6891,7 +6891,7 @@ public final class LispEvaluator {
 			return !(slotNames instanceof LispNil);
 		}
 		for (LispVal cursor = slotNames; cursor instanceof LispCons cell; cursor = cell.cdr()) {
-			if (cell.car() instanceof LispSymbol name && name.unqualifiedName().equalsIgnoreCase(slot.baseName())) {
+			if (cell.car() instanceof LispSymbol name && name.unqualifiedName().equals(slot.baseName())) {
 				return true;
 			}
 		}

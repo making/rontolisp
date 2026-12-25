@@ -497,7 +497,7 @@ lowers an unknown class to a runtime `error` instead of failing the compile.
   `%obj-ref`/`%obj-set`; a computed `slot-exists-p` is its nilness at the site. The program's classes
   cost such an access nothing but an arm a shared cell of a `:allocation :class` slot, whose value no
   instance holds, and no slot name is a spelling the funcall-dispatch gate sees.
-- **The name is `LispSymbol.unqualifiedName`, compared exactly**: a symbol of
+- **A slot's name, literal or computed, is `LispSymbol.unqualifiedName`, compared exactly**: a symbol of
   any package names the slot (sxql reads `TYPE` through `sxql/statement::type`); a keyword, an
   uninterned symbol and a name of another case name none, as in SBCL. **A slot only another class has is
   none of the instance's**: an index looked up by name over the program's classes reads another slot
@@ -509,9 +509,10 @@ lowers an unknown class to a runtime `error` instead of failing the compile.
 
   | module, raw / `gzip -9` | over the classes | the layout |
   | --- | --- | --- |
-  | hello-ningle's Worker | 886,646 / 381,735 | 862,415 / 375,207 |
-  | hello-clack's | 417,491 / 191,198 | 406,558 / 188,936 |
-  | httpbin's | 105,903 / 51,366 | 104,142 / 51,010 |
+  | hello-ningle's Worker | 879,415 / 380,018 | 855,096 / 372,366 |
+  | hello-clack's | 414,208 / 189,955 | 403,253 / 187,645 |
+  | httpbin's | 105,529 / 51,168 | 103,802 / 50,792 |
+  | ci-spec `clos-slot-unbound-and-slot-missing-methods` | 80,595 / 40,284 | 74,208 / 37,975 |
   | one class, one computed read | 6,948 / 3,322 | 3,308 / 1,847 |
 
   CPU of 9 M such reads and writes of one class of 6 slots: wasm 2.88 -> 0.52 s, the JVM 4.19 -> 1.16;

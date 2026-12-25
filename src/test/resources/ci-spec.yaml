@@ -31679,7 +31679,8 @@ cases:
       ;; name of another case, a keyword and an uninterned symbol name none.
       (defclass rs-dog () ((name :initarg :name) (kennel :allocation :class :initform :north) (breed :initform 2)))
       (defclass rs-puppy (rs-dog) ((toy :initarg :toy)))
-      (defclass rs-bill () ((total :initform 3) (kennel :initform 4) (name :initform 5) (|toy| :initform 6)))
+      (defclass rs-bill () ((total :initform 3) (kennel :initform 4) (name :initform 5) (|toy| :initform 6)
+                          (|rs-tilt| :initform 7)))
       (defstruct rs-dot (x 6) (name 7))
       (defun rs-read (o n)
         (handler-case (slot-value o n) (unbound-slot () :unbound) (error () :none)))
@@ -31693,6 +31694,12 @@ cases:
           (print (mapcar (lambda (n) (rs-look o n)) names)))
         (slot-makunbound dog (first names))
         (print (mapcar (lambda (n) (rs-read dog n)) names)))
+      ;; A literal name is compared as a computed one is.
+      (let ((o (make-instance 'rs-bill)))
+        (print (list (slot-exists-p o 'rs-tilt) (slot-exists-p o '|rs-tilt|)
+                     (handler-case (slot-value o 'rs-tilt) (error () :none))
+                     (handler-case (setf (slot-value o 'rs-tilt) 1) (error () :none))
+                     (slot-value o '|rs-tilt|))))
     expected: |
       (42 42 42)
       (:PSETF 10 20)
@@ -31705,6 +31712,7 @@ cases:
       ((T T 7 NAME NAME) (NIL NIL :NONE :NONE :NONE) (NIL NIL :NONE :NONE :NONE) (T T 6 X X) (NIL NIL :NONE :NONE :NONE) (NIL NIL :NONE :NONE :NONE))
       ((NIL NIL :NONE :NONE :NONE) (NIL NIL :NONE :NONE :NONE) (NIL NIL :NONE :NONE :NONE) (NIL NIL :NONE :NONE :NONE) (NIL NIL :NONE :NONE :NONE) (NIL NIL :NONE :NONE :NONE))
       (:UNBOUND KENNEL :NONE :NONE :NONE :NONE)
+      (NIL T :NONE :NONE 7)
   - name: slot-value-with-a-package-qualified-runtime-slot-name
     sbcl: 'extension: %obj-ref is a rontolisp internal'
     source: |

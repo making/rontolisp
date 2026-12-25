@@ -50,7 +50,7 @@ one-argument dispatcher.
   ([clos.md](clos.md), "A slot name known at run time"). The table quotes the class name `ERROR`,
   which `conditionNarrowing` takes for `'error` handed about as a function and narrows nothing: every
   condition's report and `format`'s renderer come with the arm (httpbin's Worker at
-  `--optimize=size` 104,142 / 51,010 B, 80,339 / 37,881 without the table, 2026-12-25). Where the
+  `--optimize=size` 103,802 / 50,792 B, 80,294 / 37,877 without the table, 2026-12-25). Where the
   program names `json-stringify` itself (`JsonLibrary.stringifies`, a scan of every form) the head shares
   `%json-native-stringify`: the arm is linked anyway, and one serializer is smaller than two.
   No instance reaches a head: a header value is rendered as `princ` renders it before the

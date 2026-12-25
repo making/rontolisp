@@ -27083,21 +27083,12 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * The spelling under which the registered layouts declare a slot base name, or null
-	 * when none does. A Java-side reader asks with the canonical lowercase name
-	 * ({@code simple-condition-format-control} -> {@code "format-control"}) while an
-	 * upcase-read user class registered it upcased, so both cases are tried.
+	 * The slot base name when a registered layout declares it, else null. It is compared
+	 * exactly, as {@code %obj-slot-index} compares a name known at run time.
 	 */
 	@Nullable private static String resolveSlotBaseName(String baseName, ClosRegistry closRegistry) {
-		for (String candidate : List.of(baseName, baseName.toUpperCase(java.util.Locale.ROOT),
-				baseName.toLowerCase(java.util.Locale.ROOT))) {
-			for (LispLayout layout : closRegistry.layouts().values()) {
-				if (layout.slotNames().contains(candidate)) {
-					return candidate;
-				}
-			}
-		}
-		return null;
+		return closRegistry.layouts().values().stream().anyMatch(layout -> layout.slotIndex(baseName) >= 0) ? baseName
+				: null;
 	}
 
 	/**
@@ -28137,9 +28128,7 @@ public final class LispMacroExpander {
 		java.util.Map<Integer, List<String>> byPosition = new java.util.LinkedHashMap<>();
 		for (ClosRegistry.ClassInfo info : closRegistry.classes().values()) {
 			for (int i = 0; i < info.slots().size(); i++) {
-				// Case-insensitive: the canonical Java-side name is lowercase while an
-				// upcase-read user condition's slots register upcased.
-				if (info.slots().get(i).baseName().equalsIgnoreCase(baseName)) {
+				if (info.slots().get(i).baseName().equals(baseName)) {
 					byPosition.computeIfAbsent(i + 1, k -> new java.util.ArrayList<>()).add("%class-" + info.name());
 					break;
 				}
