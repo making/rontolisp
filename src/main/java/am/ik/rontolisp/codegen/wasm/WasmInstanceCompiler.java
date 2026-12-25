@@ -20,9 +20,9 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Compiles the instance primitives -- {@code %obj-new}, {@code %obj-ref},
- * {@code %obj-set}, {@code %obj-is}, {@code %obj-tag}, {@code %obj-p}, {@code %obj-slots}
- * and {@code copy-structure} -- through which every
- * {@code defstruct}/{@code defclass}/condition instance is built, read, written,
+ * {@code %obj-set}, {@code %obj-is}, {@code %obj-tag}, {@code %obj-p},
+ * {@code %obj-slots}, {@code %obj-slot-index} and {@code copy-structure} -- through which
+ * every {@code defstruct}/{@code defclass}/condition instance is built, read, written,
  * type-tested and (shallow-)copied.
  *
  * <p>
@@ -1186,6 +1186,24 @@ final class WasmInstanceCompiler {
 		ctx.writer.write(Instruction.ELSE);
 		refNull(ctx);
 		ctx.writer.write(Instruction.END);
+	}
+
+	/**
+	 * {@code (%obj-slot-index obj name)}: the index of the first slot of the instance's
+	 * layout that the symbol names, as a fixnum, or nil -- a call of the module's one
+	 * {@code _slot_index} ({@link WasmBulkRuntimeBuilder#SLOT_INDEX}).
+	 */
+	static void compileSlotIndex(LispCons cons, WasmLispCompiler.Ctx ctx) {
+		List<LispVal> args = cons.toList();
+		WasmExprCompiler.compileExpr(args.get(1), ctx);
+		if (gateOff(ctx)) {
+			ctx.writer.write(Instruction.DROP);
+			evaluateForEffectThenNil(args.get(2), ctx);
+			return;
+		}
+		WasmExprCompiler.compileExpr(args.get(2), ctx);
+		ctx.writer.write(Instruction.CALL);
+		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_BULK_BASE + WasmBulkRuntimeBuilder.SLOT_INDEX);
 	}
 
 	/**

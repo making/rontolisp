@@ -603,25 +603,18 @@ class WasmTreeShakerTest {
 	}
 
 	@Test
-	void theCompilersOwnInternShapesDoNotWidenTheProbes() {
-		// Two intern spellings ride into every Worker/serve program from the
-		// compiler's own emissions, and neither can produce a FUNCTION designator, so
-		// neither may hold the widened probes open (RuntimeNameProducers): the
-		// keyword-package shape (http-server.lisp interns the request method) only
-		// makes keywords, and the injected %slot-name-key defun (the slot-name fold
-		// every slot-value dispatcher calls) only re-interns a name the program
-		// already holds as a symbol. Same paired-difference pin as above, with each
-		// shape present.
-		String keyword = " (print (eq (intern (string-upcase \"post\") :keyword) :post))";
-		String slots = " (defstruct pt (x 0)) (print (slot-value (make-pt :x 7) 'x))";
-		for (String shape : new String[] { keyword, slots }) {
-			String base = "(defun runtask () 2) (defun f () 1) (print (funcall (car (list #'f))))" + shape;
-			byte[] colliding = compile(base + " (print \"RUNTASK\")", false, OptimizeLevel.DEFAULT);
-			byte[] plain = compile(base + " (print \"RUNTASX\")", false, OptimizeLevel.DEFAULT);
-			Module.parse(colliding).assertWellFormed();
-			assertThat(Module.parse(colliding).definedFunctionCount()).describedAs(shape)
-				.isEqualTo(Module.parse(plain).definedFunctionCount());
-		}
+	void aKeywordPackageInternDoesNotWidenTheProbes() {
+		// (intern x :keyword) rides into every Worker/serve program (http-server.lisp
+		// interns the request method) and only makes keywords, which name no FUNCTION,
+		// so it may not hold the widened probes open (RuntimeNameProducers). Same
+		// paired-difference pin as above, with the shape present.
+		String base = "(defun runtask () 2) (defun f () 1) (print (funcall (car (list #'f))))"
+				+ " (print (eq (intern (string-upcase \"post\") :keyword) :post))";
+		byte[] colliding = compile(base + " (print \"RUNTASK\")", false, OptimizeLevel.DEFAULT);
+		byte[] plain = compile(base + " (print \"RUNTASX\")", false, OptimizeLevel.DEFAULT);
+		Module.parse(colliding).assertWellFormed();
+		assertThat(Module.parse(colliding).definedFunctionCount())
+			.isEqualTo(Module.parse(plain).definedFunctionCount());
 	}
 
 	@Test
@@ -631,12 +624,13 @@ class WasmTreeShakerTest {
 		// names are interned for the layout directory (a private compiler table), so a
 		// defun whose name merely matches a slot keeps no registry row and shakes.
 		// Paired difference as above: a slot named RUNTASK and one named RUNTASX must
-		// yield the same function count.
+		// yield the same function count, where a name known at run time reads the slots
+		// too.
 		String base = "(defun runtask () 2) (defun f () 1) (print (funcall (car (list #'f)))) ";
-		String collide = base + "(defclass box () ((runtask :initarg :size))) "
-				+ "(print (null (make-instance 'box :size 5)))";
-		String noCollide = base + "(defclass box () ((runtasx :initarg :size))) "
-				+ "(print (null (make-instance 'box :size 5)))";
+		String read = "(let ((b (make-instance 'box :size 5))) (print (slot-value b (if (read-line) 'w 'h))))";
+		String collide = base + "(defclass box () ((runtask :initarg :size) (w :initform 1) (h :initform 2))) " + read;
+		String noCollide = base + "(defclass box () ((runtasx :initarg :size) (w :initform 1) (h :initform 2))) "
+				+ read;
 		byte[] colliding = compile(collide, false, OptimizeLevel.DEFAULT);
 		byte[] plain = compile(noCollide, false, OptimizeLevel.DEFAULT);
 		Module.parse(colliding).assertWellFormed();

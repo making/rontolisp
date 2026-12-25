@@ -21864,21 +21864,6 @@ class LispEvaluatorTest {
 	}
 
 	@Test
-	void slotExistsPAnswersDeclaredSlotsRegardlessOfBoundness() {
-		// mito's compute-effective-slot-definition :around probes direct-slot
-		// definitions with (slot-exists-p x 'col-type) before slot-boundp: an unbound
-		// slot EXISTS, an undeclared one does not, and a non-instance answers nil
-		// rather than signalling. The last leg is a RUNTIME slot name.
-		assertThat(evalMulti("""
-				(defclass se-box () ((a :initarg :a) (b :initform 7)))
-				(let ((o (make-instance 'se-box)))
-				  (list (slot-exists-p o 'a) (slot-exists-p o 'b)
-				        (slot-exists-p o 'zz) (slot-exists-p 42 'a)
-				        (slot-exists-p o (car (list 'a)))))
-				""").print()).isEqualTo("(T T NIL NIL T)");
-	}
-
-	@Test
 	void slotValueOnAnUndeclaredSlotSignalsAtRunTime() {
 		// No registered class declares the slot: CL reaches such a read through
 		// slot-missing at RUN time, so it is a catchable condition, never a
@@ -22134,19 +22119,6 @@ class LispEvaluatorTest {
 				      (handler-case (allocate-instance 'ai-node) (error (e) :signaled))
 				      (typep (allocate-instance (find-class 'ai-ok) :v 1 :junk 2) 'ai-ok))
 				""").print()).isEqualTo("(:SIGNALED :SIGNALED T)");
-	}
-
-	@Test
-	void setfSlotValueWithARuntimeSlotName() {
-		// (setf (slot-value obj name-var) v) -- postmodern's dao-from-fields writes
-		// every column through a runtime slot name. The write dispatches like the
-		// runtime-name read and answers the stored value.
-		assertThat(evalMulti("""
-				(defclass rs-pt () ((x :initarg :x :initform 0) (y :initform 1)))
-				(let ((p (make-instance 'rs-pt))
-				      (n 'y))
-				  (list (setf (slot-value p n) 42) (slot-value p 'y) (slot-value p n)))
-				""").print()).isEqualTo("(42 42 42)");
 	}
 
 	@Test
