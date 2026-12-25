@@ -648,7 +648,8 @@ class LispMacroExpanderTest {
 		// too: webgl-cube spent 203 of its 218 KB on 25 such sites. If any of those
 		// names comes back into the site, the cost comes back with it.
 		String site = LispMacroExpander
-			.expandScharSetFunctional((LispCons) LispReader.readAllFromString("(%schar-set s i c)").get(0))
+			.expandScharSetFunctional((LispCons) LispReader.readAllFromString("(%schar-set s i c)").get(0),
+					name -> false)
 			.print();
 		assertThat(site).contains("%SCHAR-SET-RUNTIME");
 		assertThat(site).doesNotContain("SUBSEQ").doesNotContain("%STRING-CONCAT").doesNotContain("%ARRAYP");
@@ -673,6 +674,13 @@ class LispMacroExpanderTest {
 			.contains("STRINGP");
 		assertThat(setfPrinted("(setf (aref v i) 5)")).contains("STRINGP").doesNotContain("LET");
 		assertThat(setfPrinted("(setf (svref v 0) (list (a)))")).doesNotContain("STRINGP").containsOnlyOnce("(A)");
+		// A variable of the place is bound ahead of the value only where the value may
+		// assign it: in its own text, or by a call that can reach the variable.
+		assertThat(setfPrinted("(setf (aref v i) (f))", name -> false)).doesNotContain("__setf_aref_2");
+		assertThat(setfPrinted("(setf (aref v i) (setq i 2))", name -> false)).contains("(|__setf_aref_2| I)")
+			.doesNotContain("__setf_aref_3");
+		assertThat(setfPrinted("(setf (aref v i) (f))", "V"::equals)).contains("(|__setf_aref_2| V)")
+			.doesNotContain("__setf_aref_3");
 	}
 
 	@Test
@@ -775,6 +783,13 @@ class LispMacroExpanderTest {
 
 	private static String setfPrinted(String source) {
 		return LispMacroExpander.expandSetf((LispCons) LispReader.readAllFromString(source).get(0), new HashMap<>())
+			.print();
+	}
+
+	private static String setfPrinted(String source, java.util.function.Predicate<String> reachable) {
+		return LispMacroExpander
+			.expandSetf((LispCons) LispReader.readAllFromString(source).get(0), new HashMap<>(), new ClosRegistry(),
+					reachable)
 			.print();
 	}
 

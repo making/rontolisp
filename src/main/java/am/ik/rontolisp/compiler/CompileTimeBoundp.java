@@ -196,12 +196,13 @@ public final class CompileTimeBoundp {
 							(nodeDeferred ? poisoned : bound).add(name.name());
 						}
 					}
-					case LispNames.DECLAIM, LispNames.PROCLAIM, LispNames.DECLARE -> {
-						// A special proclamation binds nothing by itself, but it is what
-						// lets a let of the name bind it dynamically.
+					// A special proclamation binds nothing by itself, but it is what
+					// lets a let of the name bind it dynamically.
+					case LispNames.DECLAIM, LispNames.DECLARE -> {
 						collectSpecials(cons.cdr(), poisoned);
 						return;
 					}
+					case LispNames.PROCLAIM -> collectSpecials(cons.cdr(), poisoned);
 					default -> {
 					}
 				}

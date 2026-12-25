@@ -569,7 +569,7 @@ public final class WasmPeephole {
 
 	// The integer comparison that answers 0 where the given one answers 1 and 1 where it
 	// answers 0, or -1. No floating-point one: a NaN is neither less nor not less.
-	private static int opposite(int comparison) {
+	static int opposite(int comparison) {
 		return switch (comparison) {
 			case Instruction.I32_EQ -> Instruction.I32_NE;
 			case Instruction.I32_NE -> Instruction.I32_EQ;

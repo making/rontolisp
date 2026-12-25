@@ -618,10 +618,12 @@ final class JvmExprCompiler {
 				compileExpr(wrongCount, ctx, className);
 				return;
 			}
-			// A count the shape admits that no lowering takes: the argument the operator
-			// accepts and ignores (read's recursive-p, subtypep's environment) is
-			// evaluated in its place and the call compiled without it.
-			LispVal withoutIgnored = builtinCall ? IgnoredArgument.drop(cons) : cons;
+			// An argument the operator accepts and ignores -- by position, in a count no
+			// lowering takes (read's recursive-p, subtypep's environment), or by keyword
+			// (make-hash-table's :size) -- is evaluated in its place and the call
+			// compiled without it.
+			LispVal withoutIgnored = builtinCall
+					? IgnoredArgument.drop(cons, name -> JvmArithCompiler.isQuietVariable(name, ctx)) : cons;
 			if (withoutIgnored != cons) {
 				compileExpr(withoutIgnored, ctx, className);
 				return;
@@ -1594,8 +1596,8 @@ final class JvmExprCompiler {
 			case LispNames.FILL -> JvmExprCompiler.compileExpr(
 					LispMacroExpander.expandFill(cons, ctx.functions.containsKey(LispNames.FILL_RUNTIME)), ctx,
 					className);
-			case LispNames.SCHAR_SET ->
-				JvmExprCompiler.compileExpr(LispMacroExpander.expandScharSetFunctional(cons), ctx, className);
+			case LispNames.SCHAR_SET -> JvmExprCompiler
+				.compileExpr(LispMacroExpander.expandScharSetFunctional(cons, ctx::assignableByCall), ctx, className);
 			case LispNames.SCHAR_SET_RUNTIME -> {
 				LispCons rewritten = JvmCharCompiler.scharSetRuntimeCall(cons);
 				if (rewritten == null) {
@@ -1955,11 +1957,8 @@ final class JvmExprCompiler {
 				// Several pairs are a setf each, so the store is asked of every one.
 				LispVal pairs = LispMacroExpander.setfPairs(cons);
 				LispCons store = pairs != null ? null : JvmArrayCompiler.nonStringArefStore(cons, ctx);
-				JvmExprCompiler.compileExpr(
-						pairs != null ? pairs
-								: store != null ? store
-										: LispMacroExpander.expandSetf(cons, ctx.structAccessors, ctx.closRegistry),
-						ctx, className);
+				JvmExprCompiler.compileExpr(pairs != null ? pairs : store != null ? store : LispMacroExpander
+					.expandSetf(cons, ctx.structAccessors, ctx.closRegistry, ctx::assignableByCall), ctx, className);
 			}
 			case LispNames.PUSH -> JvmExprCompiler.compileExpr(LispMacroExpander.expandPush(cons), ctx, className);
 			case LispNames.POP -> JvmExprCompiler.compileExpr(LispMacroExpander.expandPop(cons), ctx, className);

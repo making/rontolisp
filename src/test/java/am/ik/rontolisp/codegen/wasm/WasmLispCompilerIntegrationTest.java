@@ -12242,13 +12242,18 @@ class WasmLispCompilerIntegrationTest {
 	}
 
 	private static String compileAndRunLoad(String lispCode, String libContent, boolean component) throws Exception {
+		return compileAndRunLoad(lispCode, libContent, component, "");
+	}
+
+	private static String compileAndRunLoad(String lispCode, String libContent, boolean component, String flags)
+			throws Exception {
 		List<LispVal> program = LispReader.readAllFromString(lispCode);
 		byte[] wasmBytes = WasmLispCompiler.builder().component(component).build().compile(program);
 		wasmtime.copyFileToContainer(Transferable.of(wasmBytes), path("test.wasm"));
 		wasmtime.copyFileToContainer(Transferable.of(libContent.getBytes(java.nio.charset.StandardCharsets.UTF_8)),
 				path("lib.lisp"));
 		ExecResult result = wasmtime.execInContainer("bash", "-c",
-				"cd " + workDir() + " && wasmtime --dir . test.wasm");
+				"cd " + workDir() + " && wasmtime run " + flags + " --dir . test.wasm");
 		assertThat(result.getExitCode()).as("exit code for: %s\nstderr: %s", lispCode, result.getStderr()).isZero();
 		return result.getStdout().trim();
 	}
@@ -15263,10 +15268,29 @@ class WasmLispCompilerIntegrationTest {
 		// component has slots for open files.
 		String large = (";" + "x".repeat(79) + "\n").repeat(65_536) + lib;
 		String again = "(dotimes (i 100) (load \"lib.lisp\")) (print (eval '(dbl (inc 4))))";
+		// The text is given back, a refused one too: 800 loads of 160 KB in 64 MB.
+		String text = lib + large.substring(0, 80 * 2_048);
+		String loads = """
+				(dotimes (i 800) (handler-case (load "lib.lisp") (error ())))
+				(print (eval '(dbl (inc 4))))""";
 		for (boolean component : new boolean[] { false, true }) {
 			assertThat(compileAndRunLoad(code, large, component)).as("large, component=%s", component).isEqualTo("10");
 			assertThat(compileAndRunLoad(again, lib, component)).as("again, component=%s", component).isEqualTo("10");
+			for (String loaded : List.of(text, text + ")")) {
+				assertThat(compileAndRunLoad(loads, loaded, component, "-W max-memory-size=67108864"))
+					.as("flat, component=%s", component)
+					.isEqualTo("10");
+			}
 		}
+		// A form that reads or loads itself leaves the rest of the file to be read.
+		assertThat(compileAndRunLoad("""
+				(defvar *again* t)
+				(defun read-one (s) (handler-case (read-from-string s) (error () :refused)))
+				(defun load-again () (when *again* (setq *again* nil) (load "lib.lisp")))
+				(load "lib.lisp")""", """
+				(print (list (read-one "(a b)") (read-one ")")))
+				(load-again)
+				(print :last)""")).isEqualTo("((A B) :REFUSED)\n((A B) :REFUSED)\n:LAST\n:LAST");
 	}
 
 	@Test
@@ -17547,7 +17571,7 @@ class WasmLispCompilerIntegrationTest {
 		// immediately) must match the interpreter/JVM/Preview-1 outputs verbatim --
 		// including the error-at-await re-signal, which the P1 degenerate path can only
 		// approximate.
-		assertThat(compileAndRunComponent("""
+		String program = """
 				(rontolisp:async-defun add (a b) (print "in") (+ a b))
 				(print "before")
 				(let ((f (add 1 2)))
@@ -17560,7 +17584,15 @@ class WasmLispCompilerIntegrationTest {
 				(rontolisp:async-defun outer () (+ (rontolisp:await (inner)) 1))
 				(print (rontolisp:await (outer)))
 				(print (rontolisp:await (funcall (rontolisp:async-lambda (x) (* x 2)) 21)))
-				""")).isEqualTo("\"before\"\n\"in\"\n\"after\"\nT\n3\n3\n#<FUTURE>\n11\n42");
+				(defstruct point x y)
+				(let ((p (make-point :x 1 :y 2)))
+				  (print (list (equal p p) (equal p (make-point :x 1 :y 2)) (equalp p (make-point :x 1 :y 2)))))
+				""";
+		String expected = "\"before\"\n\"in\"\n\"after\"\nT\n3\n3\n#<FUTURE>\n11\n42\n(T NIL T)";
+		assertThat(compileAndRunComponent(program)).isEqualTo(expected);
+		// The struct type is behind the async block's types, and those behind --simd's:
+		// past index 96, whose one-byte LEB reads as an abstract heap type.
+		assertThat(compileAndRunWithDir(program, true, true)).isEqualTo(expected);
 	}
 
 	@Test
@@ -22186,7 +22218,9 @@ class WasmLispCompilerIntegrationTest {
 		for (String[] program : new String[][] {
 				{ am.ik.rontolisp.SpecialReadByNameFixture.SOURCE, am.ik.rontolisp.SpecialReadByNameFixture.EXPECTED },
 				{ am.ik.rontolisp.SpecialReadByNameFixture.SET_SOURCE,
-						am.ik.rontolisp.SpecialReadByNameFixture.SET_EXPECTED } }) {
+						am.ik.rontolisp.SpecialReadByNameFixture.SET_EXPECTED },
+				{ am.ik.rontolisp.SpecialReadByNameFixture.BUILT_SOURCE,
+						am.ik.rontolisp.SpecialReadByNameFixture.BUILT_EXPECTED } }) {
 			assertThat(compileAndRunProgram(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(program[0],
 					am.ik.rontolisp.reader.Features.WASM, true, false)))
 				.isEqualTo(program[1]);

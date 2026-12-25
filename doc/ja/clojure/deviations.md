@@ -190,12 +190,10 @@
   それ以外のメソッドは、例外のクラスのホストの例外に対して呼び出され、Java のメンバに渡した
   例外もそのホストの例外として渡ります。ホストの例外はメッセージと cause から一度だけ作り、
   `ex-info` のものは `RuntimeException` です。Java がそのホストの例外を返すと、元の例外に
-  戻ります。`Object` を返すメンバ（コレクションの `get`、アトミック参照）の戻り値、Java が呼ぶ
-  関数の引数、スローされた場合のいずれもです。Java だけが保持していた例外は、同じクラス、
-  メッセージ、データ、cause の例外として戻ります。`Throwable` を返すと宣言されたメンバは
-  ホストの例外そのものを返します。`(.getCause (UncheckedIOException. "u" e))` は `e` と
-  `identical?` ではありません（オラクルでは `identical?` です）が、`ex-data`、`ex-message`、
-  `ex-cause`、`throw` はそれを `e` として読みます。実行時エラーとランタイムの拒否には
+  戻ります。`Object` か `Throwable` を返すメンバ（コレクションの `get`、アトミック参照、
+  `.getCause`、`.getSuppressed`）の戻り値、Java が呼ぶ関数の引数、スローされた場合の
+  いずれもです。Java だけが保持していた例外は、同じクラス、メッセージ、データ、cause の
+  例外として戻ります。実行時エラーとランタイムの拒否には
   そのようなホストの例外がありません。これらはオブジェクトとして渡り、`Object` を返すメンバから
   そのまま戻りますが、`Throwable` を受け取る Java のメンバには一致しません。例外でない値の
   `throw` は、値のレンダリングをメッセージとする
@@ -243,7 +241,9 @@
  `(contains? (ancestors Long) Number)` は `true` で、集合は `java.lang.Number` と印字します。
  それ以外のプログラムではキーワード（`:java.lang.Number`）です。コアの種類（`:string`、`:map` など）はそれが表す値の
  スーパータイプを加えます。関数は `clojure.lang.IFn` に `isa?` で、その `ancestors` は
- それを持ちます。インタフェースと `Object` を含め、オラクルの継承通りです。ここでどの値も持たない
+ それを持ちます。インタフェースと `Object` を含め、オラクルの継承通りです。それ以外の値のクラス
+ （`clojure.lang.Var`、`clojure.lang.Delay`、`java.util.Date`）もオラクルのスーパータイプをたどるので、
+ `(isa? clojure.lang.Var clojure.lang.IDeref)` は `true` です。ここでどの値も持たない
  `clojure.lang` のクラス（`clojure.lang.PersistentVector$ChunkedSeq`）の `defmethod` は一致しません。
  record や deftype は
  ここでは 1 つの値にならないホストクラス群を表します。`Object` と、本体で実装する各プロトコルの

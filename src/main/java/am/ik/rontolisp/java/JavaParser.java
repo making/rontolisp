@@ -1821,8 +1821,9 @@ final class JavaParser {
 					return;
 				}
 				case "yield":
-					if (!peekIs(1, "=") && !peekIs(1, ".") && !peekIs(1, "(") && !peekIs(1, "[") && !peekIs(1, "++")
-							&& !peekIs(1, "--") && !peekIs(1, ":")) {
+					// a method named so is never called by its name alone (JLS 15.12)
+					if (!peekIs(1, "=") && !peekIs(1, ".") && !peekIs(1, "[") && !peekIs(1, ":")
+							&& !((peekIs(1, "++") || peekIs(1, "--")) && peekIs(2, ";"))) {
 						this.p++;
 						Expression value = expression();
 						expect(";");

@@ -206,6 +206,11 @@ final class WasmBodyTree {
 			this.type = index.toByteArray();
 		}
 
+		/** The bytes its type takes. */
+		int typeSize() {
+			return this.type != null ? this.type.length : WasmBodyTree.typeSize(this.results);
+		}
+
 		/** Gives it other results, and no parameters. */
 		void yields(List<ValType> types) {
 			if (!this.results.equals(types)) {

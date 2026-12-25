@@ -6,15 +6,16 @@
 ;; of standard-method (or of the generic's method class); slots are read by name.
 ;;
 ;; The generics a program DEFINES keep their compiled dispatchers: a method added
-;; at RUN time joins its generic's run-time method table, which every dispatcher
-;; consults first (LispMacroExpander.withDynamicDispatchArm): with run-time
-;; methods present, the dispatcher computes every method's entry -- applicability
-;; and precedence keys -- and runs the standard method combination over them
-;; (%dynamic-dispatch, dynamic-classes.lisp). A generic made only at run time
-;; dispatches over its table alone. A defmethod on a generic whose defgeneric
-;; names a generic-function class reaches add-method with a metaobject of the
-;; method it defined (%gf-static-method-added), so a user add-method method sees
-;; it (contextl clears its layer caches from one).
+;; or taken out at RUN time is in its generic's row of the run-time method table,
+;; which every dispatcher consults first (LispMacroExpander.withDynamicDispatchArm):
+;; with a row, the dispatcher computes every method's entry -- applicability and
+;; precedence keys --, leaves out what the row says is out (%gf-applicable) and runs
+;; the standard method combination over the rest (%dynamic-dispatch,
+;; dynamic-classes.lisp). A generic made only at run time dispatches over its row
+;; alone. A defmethod on a generic whose defgeneric names a generic-function class
+;; reaches add-method with a metaobject of the method it defined
+;; (%gf-static-method-added), so a user add-method method sees it (contextl clears
+;; its layer caches from one).
 ;;
 ;; Injected only into programs naming the protocol (LispMacroExpander gate); the
 ;; interpreter evaluates the forms at the first use. Canonical shape, like
@@ -26,7 +27,9 @@
 ;; generic's function: a (setf x) name's %setf- writer symbol.
 (defvar %gf-metaobjects% nil)
 
-;; Generic function key -> the methods added at run time, in addition order.
+;; Generic function key -> what changed at run time, in order: METHOD for one added,
+;; (METHOD) where the compiled method of its qualifiers and specializers is out of the
+;; generic, and (METHOD . t) for one added where there may be such a compiled method.
 (defvar %gf-runtime-method-table% nil)
 
 ;; Generic function key -> (class method-class lambda-list name) of a defgeneric
@@ -35,6 +38,10 @@
 
 ;; eql-specializer metaobjects by object (closer-mop:intern-eql-specializer).
 (defvar %gf-eql-specializers% nil)
+
+;; A compiled method's function -> the metaobject compute-applicable-methods answers
+;; for it.
+(defvar %gf-static-method-objects% nil)
 
 (defun %gf-required-args (lambda-list)
   ;; The parameters ahead of the first lambda-list keyword.
@@ -49,10 +56,10 @@
   (if (consp name) (%setf-function-symbol (car (cdr name))) name))
 
 (defun %gf-runtime-methods (key)
-  ;; What every dispatcher asks first: nil (no run-time method) keeps the
-  ;; compiled dispatch.
+  ;; What every dispatcher asks first, the generic's row (key element...): nil keeps
+  ;; the compiled dispatch.
   (if %gf-runtime-method-table%
-      (cdr (assoc key %gf-runtime-method-table% :test #'equal))
+      (assoc key %gf-runtime-method-table% :test #'equal)
       nil))
 
 (defun %gf-metaobject (name)
@@ -61,8 +68,8 @@
 (defun %gf-installed-p (name)
   ;; Whether the name's function is its metaobject: a definition of the generic
   ;; leaves it there, and the metaobject's %STATIC is the compiled dispatcher.
-  (let ((gf (%gf-metaobject name)))
-    (if (and gf (fboundp name)) (eq (fdefinition name) gf) nil)))
+  (let ((gf (%gf-metaobject name)) (key (%gf-key name)))
+    (if (and gf (fboundp key)) (eq (fdefinition key) gf) nil)))
 
 (defun %gf-declare (name class method-class lambda-list)
   ;; A defgeneric naming its generic-function class (or method class): the
@@ -83,18 +90,20 @@
     (if static
         (apply static args)
         (let ((entries
-               (%dynamic-applicable
-                (%gf-runtime-entries
-                 (%gf-runtime-methods (%gf-key (slot-value gf 'name))) args
-                 (%gf-precedence-indexes gf)))))
+               (%gf-applicable nil
+                (%gf-runtime-methods (%gf-key (slot-value gf 'name))) args
+                (%gf-precedence-indexes gf))))
           (if entries
               (%dynamic-dispatch entries args)
-              (error "There is no applicable method for the generic function ~S when called with arguments ~S."
-                     (slot-value gf 'name) args))))))
+              (%gf-no-applicable-method (slot-value gf 'name) args))))))
+
+(defun %gf-no-applicable-method (name args)
+  (error "There is no applicable method for the generic function ~S when called with arguments ~S."
+         name args))
 
 (defun %gf-make (name class method-class lambda-list argument-precedence-order)
   (let* ((key (%gf-key name))
-         (static (if (fboundp name) (fdefinition name) nil))
+         (static (if (fboundp key) (fdefinition key) nil))
          (initargs
           (append (list ':name name ':lambda-list lambda-list)
                   (if method-class
@@ -112,7 +121,7 @@
     ;; The funcallable instance's function (LispLayout.FUNCALLABLE_CELL).
     (%obj-set gf -2 (lambda (&rest args) (%gf-invoke gf args)))
     (setq %gf-metaobjects% (cons (cons key gf) %gf-metaobjects%))
-    (setf (fdefinition name) gf)
+    (setf (fdefinition key) gf)
     gf))
 
 (defun %gf-ensure (name)
@@ -175,7 +184,10 @@
 (defun closer-mop:method-function (method) (slot-value method 'function))
 
 (defun closer-mop:method-generic-function (method)
-  (slot-value method 'generic-function))
+  ;; A method add-method has not seen has its generic's name only.
+  (let ((gf (slot-value method 'generic-function))
+        (name (slot-value method '%static-key)))
+    (if (or gf (null name)) gf (%gf-ensure name))))
 
 (defun closer-mop:intern-eql-specializer (object)
   (let ((hit (assoc object %gf-eql-specializers% :test #'eql)))
@@ -289,13 +301,36 @@
                           keys))))
         nil)))
 
-(defun %gf-runtime-entries (methods args order)
-  ;; One entry per run-time method, nil for an inapplicable one; ORDER is the
-  ;; generic's argument precedence order as indexes (nil: leftmost first).
-  (let ((entries nil))
-    (dolist (method methods)
-      (setq entries (cons (%gf-runtime-entry method args order) entries)))
-    (reverse entries)))
+(defun %gf-applicable (entries row args order)
+  ;; The applicable entries of a call (%dynamic-applicable): the compiled methods',
+  ;; ENTRIES, but for those ROW says are out, then those of its run-time methods.
+  ;; ORDER is the generic's argument precedence order as indexes (nil: leftmost
+  ;; first). Over one call, methods of equal keys have the same specializers.
+  (let ((added nil) (out nil))
+    (dolist (element (cdr row))
+      (let ((entry
+             (%gf-runtime-entry (if (consp element) (car element) element) args
+                                order)))
+        (if (and entry (consp element))
+            (dolist (compiled entries)
+              (if (and (eq (car compiled) (car entry))
+                       (equal (cdr (cdr compiled)) (cdr (cdr entry))))
+                  (progn
+                    (setq entries (remove compiled entries :test #'eq))
+                    (setq out t))
+                  nil))
+            nil)
+        (if (and entry (or (not (consp element)) (cdr element)))
+            (setq added (cons entry added))
+            nil)))
+    (or (%dynamic-applicable (append entries (reverse added)))
+        ;; The compiled dispatch would still call what is out.
+        (if out
+            (list
+             (list nil
+                   (lambda (next &rest call-args)
+                     (%gf-no-applicable-method (car row) call-args))))
+            nil))))
 
 (defun %gf-same-specializers-p (a b)
   (let ((same (= (length a) (length b))))
@@ -314,55 +349,151 @@
           nil))
     hit))
 
-(defun %gf-table-add (key method)
-  (let ((entry (assoc key %gf-runtime-method-table% :test #'equal)))
-    (if entry
-        (setf (cdr entry) (append (cdr entry) (list method)))
-        (setq %gf-runtime-method-table%
-              (cons (list key method) %gf-runtime-method-table%)))))
+(defun %gf-table-set (key elements)
+  ;; A new row: a dispatcher may be reading the old one.
+  (setq %gf-runtime-method-table%
+        (append (if elements (list (cons key elements)) nil)
+                (remove (%gf-runtime-methods key) %gf-runtime-method-table%
+                        :test #'eq))))
 
-(defun %gf-table-remove (key method)
-  (let ((entry (assoc key %gf-runtime-method-table% :test #'equal)))
-    (if entry
+(defun %gf-row-without (key qualifiers specializers)
+  ;; The elements of the row but for what it says of the qualifiers and specializers.
+  (remove-if (lambda (element)
+               (%gf-find-method
+                (list (if (consp element) (car element) element)) qualifiers
+                specializers)) (cdr (%gf-runtime-methods key))))
+
+(defun %gf-method-defined (name qualifiers specializers)
+  ;; A defmethod ran where a method may have been added or removed at run time: the
+  ;; compiled method of its qualifiers and specializers is the generic's again.
+  (let* ((key (%gf-key name))
+         (gf (%gf-metaobject name))
+         (old
+          (if gf
+              (%gf-find-method (slot-value gf 'methods) qualifiers specializers)
+              nil)))
+    (if old
         (progn
-          (setf (cdr entry) (remove method (cdr entry) :test #'eq))
-          (if (cdr entry)
+          (setf (slot-value gf 'methods)
+                (remove old (slot-value gf 'methods) :test #'eq))
+          (setf (slot-value old 'generic-function) nil))
+        nil)
+    (%gf-table-set key (%gf-row-without key qualifiers specializers))
+    ;; A definition that runs again can have the function it had, and is another
+    ;; method.
+    (setq %gf-static-method-objects%
+          (remove-if (lambda (pair)
+                       (and (member
+                             (%gf-key (slot-value (cdr pair) '%static-key))
+                             (list nil key)
+                             :test #'equal)
+                            (%gf-find-method (list (cdr pair)) qualifiers
+                                             specializers)))
+                     %gf-static-method-objects%))))
+
+(defun %gf-static-table (gf generic)
+  ;; What only a dispatcher knows of the function GF, whose metaobject GENERIC is, if
+  ;; it has one: (name precedence-order method...), nil for no dispatcher and in a
+  ;; compiled program that names no operator asking for methods.
+  (or (%gf-static-methods
+       (if generic
+           (or (slot-value generic '%static) (slot-value generic 'name))
+           gf))
+      ;; The generic's name may now designate its metaobject, which is not
+      ;; the dispatcher %static holds.
+      (if generic (%gf-static-methods gf) nil)))
+
+(defun %gf-methods (generic static)
+  ;; The methods in a generic: those add-method saw, then those only the dispatcher
+  ;; knows (STATIC, its %gf-static-table), but for the ones out.
+  (let ((methods (cdr (cdr static))) (out nil))
+    (if generic
+        (let ((key (%gf-key (slot-value generic 'name))))
+          (dolist (element (cdr (%gf-runtime-methods key)))
+            (if (consp element) (setq out (cons (car element) out)) nil))
+          (if static
               nil
-              (setq %gf-runtime-method-table%
-                    (remove entry %gf-runtime-method-table% :test #'eq))))
-        nil)))
+              ;; Of the methods the program has no table of, those a defmethod
+              ;; answered.
+              (dolist (pair %gf-static-method-objects%)
+                (if (equal (%gf-key (slot-value (cdr pair) '%static-key)) key)
+                    (setq methods (cons (cdr pair) methods))
+                    nil))))
+        nil)
+    (append (if generic (slot-value generic 'methods) nil)
+            (remove-if (lambda (method)
+                         (or (null method)
+                             (%gf-find-method out
+                              (slot-value method 'qualifiers)
+                              (slot-value method 'specializers)))) methods))))
 
 (defgeneric add-method (generic-function method))
 
 (defmethod add-method ((gf standard-generic-function) (method standard-method))
-  ;; AMOP: a method with the same qualifiers and specializers is replaced, the
-  ;; method joins the generic, and -- one made at run time -- its run-time table.
-  (let ((old
-         (%gf-find-method (slot-value gf 'methods)
-                          (slot-value method 'qualifiers)
-                          (slot-value method 'specializers))))
-    (if (and old (not (eq old method))) (remove-method gf old) nil))
-  (setf (slot-value method 'generic-function) gf)
-  (if (member method (slot-value gf 'methods) :test #'eq)
-      nil
-      (setf (slot-value gf 'methods) (cons method (slot-value gf 'methods))))
-  (if (slot-value method '%static-key)
-      nil
-      (%gf-table-add (%gf-key (slot-value gf 'name)) method))
-  gf)
+  ;; AMOP: a method with the same qualifiers and specializers is removed first. The
+  ;; method joins the generic's row, unless a defmethod has just defined it
+  ;; (%gf-static-method-added): the compiled dispatcher has that one, whatever the row
+  ;; said of the one before it.
+  (let* ((key (%gf-key (slot-value gf 'name)))
+         (static (%gf-static-table gf gf))
+         (methods (%gf-methods gf static))
+         (qualifiers (slot-value method 'qualifiers))
+         (specializers (slot-value method 'specializers))
+         (old (%gf-find-method methods qualifiers specializers))
+         (owner (closer-mop:method-generic-function method))
+         (declared (assoc key %gf-declarations% :test #'equal)))
+    (cond ((eq old method) gf)
+          ((and owner (not (eq owner gf))
+                (member method
+                        (%gf-methods owner (%gf-static-table owner owner))
+                        :test #'eq))
+           (error "~S is a method of ~S: it cannot be added to ~S." method owner
+                  gf))
+          (t
+           (if old (remove-method gf old) nil)
+           (setf (slot-value method 'generic-function) gf)
+           (setf (slot-value gf 'methods)
+                 (cons method (slot-value gf 'methods)))
+           (cond ((and declared
+                       (equal (%gf-key (slot-value method '%static-key)) key))
+                  (%gf-table-set key
+                                 (%gf-row-without key qualifiers specializers)))
+                 ((or static declared (null (slot-value gf '%static)))
+                  (setf (slot-value method '%static-key) nil)
+                  (%gf-table-set key
+                   (append (cdr (%gf-runtime-methods key)) (list method))))
+                 (t
+                  ;; The program has no table of the compiled methods: there may be
+                  ;; one of these qualifiers and specializers.
+                  (setf (slot-value method '%static-key) nil)
+                  (%gf-table-set key
+                                 (append
+                                  (%gf-row-without key qualifiers specializers)
+                                  (list (cons method t))))))
+           gf))))
 
 (defgeneric remove-method (generic-function method))
 
 (defmethod remove-method
     ((gf standard-generic-function) (method standard-method))
-  ;; A method a defmethod defined stays in its compiled dispatcher: only its
-  ;; metaobject leaves the generic.
-  (setf (slot-value gf 'methods)
-        (remove method (slot-value gf 'methods) :test #'eq))
-  (if (slot-value method '%static-key)
-      nil
-      (%gf-table-remove (%gf-key (slot-value gf 'name)) method))
-  (setf (slot-value method 'generic-function) nil)
+  ;; CLHS: no effect unless the method is the generic's. One a defmethod defined stays
+  ;; in the compiled dispatcher, and the row says it is out; from then on it is like
+  ;; one made at run time.
+  (if (member method (%gf-methods gf (%gf-static-table gf gf)) :test #'eq)
+      (let* ((key (%gf-key (slot-value gf 'name)))
+             (row (cdr (%gf-runtime-methods key))))
+        (setf (slot-value gf 'methods)
+              (remove method (slot-value gf 'methods) :test #'eq))
+        (%gf-table-set key
+                       (if (member method row :test #'eq)
+                           (remove method row :test #'eq)
+                           (append (remove-if (lambda (element)
+                                                (and (consp element)
+                                                     (eq (car element) method)))
+                                              row) (list (list method)))))
+        (setf (slot-value method '%static-key) nil)
+        (setf (slot-value method 'generic-function) nil))
+      nil)
   gf)
 
 (defun %gf-specializer-designator (specializer)
@@ -384,27 +515,33 @@
               nil))
         hit)))
 
+(defun %gf-of-function (gf method)
+  ;; %gf-designated, the metaobject made where nothing asked for it yet: the table of
+  ;; the compiled methods or a METHOD of the generic has its name.
+  (or (%gf-designated gf)
+      (let ((name
+             (or (car (%gf-static-table gf nil))
+                 (slot-value method '%static-key))))
+        (if name
+            (let ((generic (%gf-ensure name)))
+              (if (eq (slot-value generic '%static) gf) generic nil))
+            nil))))
+
+(defmethod add-method ((gf function) method)
+  (let ((generic (%gf-of-function gf method)))
+    (if generic
+        (add-method generic method)
+        (error "~S is no generic function add-method knows: ensure-generic-function answers one."
+               gf))))
+
 (defmethod remove-method ((gf function) method)
-  (let ((generic (%gf-designated gf)))
+  (let ((generic (%gf-of-function gf method)))
     (if generic (remove-method generic method) nil))
   gf)
 
-(defun %gf-static-table (gf generic)
-  ;; What only a dispatcher knows of the function GF, whose metaobject GENERIC is, if
-  ;; it has one: (precedence-order method...), nil for no dispatcher.
-  (or (%gf-static-methods
-       (if generic
-           (or (slot-value generic '%static) (slot-value generic 'name))
-           gf))
-      ;; The generic's name may now designate its metaobject, which is not
-      ;; the dispatcher %static holds.
-      (if generic (%gf-static-methods gf) nil)))
-
 (defun find-method (gf qualifiers specializers &optional (errorp t))
   (let* ((generic (%gf-designated gf))
-         (methods
-          (append (if generic (slot-value generic 'methods) nil)
-                  (remove nil (cdr (%gf-static-table gf generic)))))
+         (methods (%gf-methods generic (%gf-static-table gf generic)))
          (specializers (mapcar #'%gf-specializer-designator specializers))
          (method (%gf-find-method methods qualifiers specializers)))
     (cond (method method)
@@ -430,14 +567,12 @@
   (let* ((generic (%gf-designated gf))
          (static (%gf-static-table gf generic))
          (order
-          (if (car static)
-              (car static)
+          (if (car (cdr static))
+              (car (cdr static))
               (if generic (%gf-precedence-indexes generic) nil)))
          (entries nil))
-    (dolist (method
-             (append (if generic (slot-value generic 'methods) nil)
-                     (cdr static)))
-      (let ((entry (if method (%gf-runtime-entry method arguments order) nil)))
+    (dolist (method (%gf-methods generic static))
+      (let ((entry (%gf-runtime-entry method arguments order)))
         (if entry (setq entries (cons (cons method entry) entries)) nil)))
     (mapcar #'car
             (stable-sort (reverse entries)
@@ -469,42 +604,38 @@
     method))
 
 (defun %gf-static-metaobject
-    (class qualifiers specializers function lambda-list static-key)
+    (class name qualifiers specializers function lambda-list)
   (let ((method
          (make-instance class
                         :qualifiers qualifiers
                         :specializers specializers
                         :lambda-list lambda-list
                         :function (%gf-static-method-function function))))
-    (setf (slot-value method '%static-key) static-key)
+    (setf (slot-value method '%static-key) name)
     method))
 
 (defun %gf-static-method-added
-    (name qualifiers specializers function lambda-list static-key)
+    (name qualifiers specializers function lambda-list)
   ;; A defmethod defined this method on a generic whose defgeneric named a
   ;; generic-function class: its metaobject reaches add-method.
   (let* ((gf (%gf-ensure name))
          (method
           (%gf-static-metaobject
-           (%gf-class-designator (slot-value gf 'method-class)) qualifiers
-           specializers function lambda-list static-key)))
+           (%gf-class-designator (slot-value gf 'method-class)) name qualifiers
+           specializers function lambda-list)))
     (add-method gf method)
     method))
 
-;; A method's function -> the metaobject compute-applicable-methods answers for it.
-(defvar %gf-static-method-objects% nil)
-
-(defun %gf-static-method
-    (qualifiers specializers function lambda-list static-key)
+(defun %gf-static-method (name qualifiers specializers function lambda-list)
   ;; A method of a generic naming no metaobject class has its metaobject only when
   ;; asked for, one per method; a redefined method has a new function, so a new one.
   (let ((hit (assoc function %gf-static-method-objects% :test #'eq)))
     (if hit
         (cdr hit)
         (let ((method
-               (%gf-static-metaobject (find-class 'standard-method) qualifiers
-                                      specializers function lambda-list
-                                      static-key)))
+               (%gf-static-metaobject (find-class 'standard-method) name
+                                      qualifiers specializers function
+                                      lambda-list)))
           (setq %gf-static-method-objects%
                 (cons (cons function method) %gf-static-method-objects%))
           method))))

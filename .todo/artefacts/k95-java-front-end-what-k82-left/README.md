@@ -294,3 +294,30 @@ B, before -> after the null texts): `SzContains1` 21,788 / 18,326 the same, `SzC
 `SzIndexOfLit4` 22,722 / 18,576 -> 22,704 / 18,586, `SzReplace1` and `SzReplace4` -6 / -6,
 `SzLastIndexOf1` 0 / -2, the others (`new StringBuilder`, `startsWith`, `String.join`, `new String`,
 none) the same bytes: their texts are of two constants, which the compiler sees are no null.
+
+## The fourth round (2026-12-25, JDK 25.0.5.1)
+
+Programs written here, each line run under a JDK and on the four backends.
+
+| Probe | What it asks | Lines that differ, before -> after |
+|---|---|---|
+| `merge/MapNulls.java` | `merge`, `compute`, `computeIfAbsent`, `computeIfPresent`, `replaceAll`, `forEach`, `putIfAbsent`, `replace`, `remove(key, value)` of 22 maps with a null in a function's or a value's place, for a key held and one not | 23 of 68 -> 2 (a JDK's words of which expression was null) |
+| `merge/Ht.java` | A `Hashtable`'s members given a null value or a null key | 6 of 7 -> 5, those words alone |
+
+wasm (Preview 1), default / `size`, B: `merge/SzMerge.java` (functions written in place) 97,993 / 66,701 before and
+after, `merge/SzMerge2.java` (a function held in a field) 97,346 / 66,633 -> 97,379 / 66,646. hello-mvcfn-spring's
+Worker is the same bytes.
+
+## The fifth round (2026-12-25, JDK 25.0.5.1)
+
+| Probe | What it asks | Lines that differ, before -> after |
+|---|---|---|
+| `order/Order.java`, `Order2.java` | Stores into an element whose index, array or value assigns one of them | interpreter 17 of 43 and 20 of 34, JVM 1 -> 0 |
+| `order/places.lisp` (SBCL 2.2.9: `places.expected.txt`) | The same of `aref`, `elt`, `char`, `rotatef`, `shiftf` in Lisp | interpreter 19, JVM 18, wasm 20 of 37 -> 0 |
+| `fuzz/expressions.py SEED PROGRAMS TESTS OUT` | Random typed expressions, stores, statements, switches and lambdas over locals, fields and arrays; every value printed | 11 of 12 programs of seed 1 -> none of 300 (seeds 101 .. 112 of 25 each on the interpreter, 107 and 110 on the JVM and wasm too; 5 refused by both) |
+| `fuzz/arms.py SEED PROGRAMS LINES OUT` | Switches and conditionals of mixed arms, alone, given to a parameter, assigned, printed | 4 of 4 programs of seed 1 -> none of 72 (seeds 1 .. 6; 11 on the JVM and wasm) |
+| `fuzz/Generic.java` | The call of a generic method as an operand of a conditional, in each context; 68 lines | does not compile -> 1 (`List.of`'s class name) |
+| `fuzz/choice.py WORK` | The type of 2,076 choices of narrow numbers and constants under a JDK, beside the rule kept | JLS 5.6: 220 differ; the rule: none |
+| `fuzz/yield.py WORK` | What a JDK takes after `yield` (`yield.jdk.txt`) | |
+
+`fuzz/Four.java` runs a batch of generated programs under a JDK and on the legs asked for in one process.

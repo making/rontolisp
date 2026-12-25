@@ -5,6 +5,7 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 import org.jspecify.annotations.Nullable;
@@ -16,10 +17,10 @@ import am.ik.rontolisp.LispVal;
  * The host classes the oracle's value of each kind is an instance of, so
  * {@code instance?} of an interface or a class no kind is named after answers the
  * oracle's {@code isInstance} for a Clojure value: {@code java.util.List} of a vector, a
- * list or a lazy seq, {@code clojure.lang.IFn} of a keyword. Each row is the value's
- * class and its {@code supers}, read off clj 1.12.6 on JDK 25 (2026-10-04) as tables, not
- * reflection: {@code clojure.lang} is not on this class path. {@code java.lang.Object} is
- * in every row and left out; {@code instance?} of it is every value but nil.
+ * list or a lazy seq, {@code clojure.lang.IFn} of a keyword. Each kind names its values'
+ * class, whose supers are read off {@link ClojureClassBases}' tables, not reflection:
+ * {@code clojure.lang} is not on this class path. {@code java.lang.Object} is a super of
+ * every one and left out; {@code instance?} of it is every value but nil.
  *
  * <p>
  * A kind stands for the one host class its values have here. Where the oracle's values of
@@ -31,64 +32,6 @@ import am.ik.rontolisp.LispVal;
  */
 final class ClojureValueClasses {
 
-	private static final String SERIALIZABLE = "java.io.Serializable";
-
-	private static final String COMPARABLE = "java.lang.Comparable";
-
-	private static final String CLONEABLE = "java.lang.Cloneable";
-
-	private static final String CONSTABLE = "java.lang.constant.Constable";
-
-	private static final String CONSTANT_DESC = "java.lang.constant.ConstantDesc";
-
-	private static final String NUMBER = "java.lang.Number";
-
-	private static final String RUNNABLE = "java.lang.Runnable";
-
-	private static final String CALLABLE = "java.util.concurrent.Callable";
-
-	private static final String ITERABLE = "java.lang.Iterable";
-
-	private static final List<String> SUPPLIERS = List.of("java.util.function.BooleanSupplier",
-			"java.util.function.DoubleSupplier", "java.util.function.IntSupplier", "java.util.function.LongSupplier",
-			"java.util.function.Supplier");
-
-	/** A {@code PersistentVector}'s supers, a {@code MapEntry}'s but its own. */
-	private static final List<String> VECTOR_SUPERS = List.of("clojure.lang.AFn", "clojure.lang.APersistentVector",
-			"clojure.lang.Associative", "clojure.lang.Counted", "clojure.lang.IFn", "clojure.lang.IHashEq",
-			"clojure.lang.ILookup", "clojure.lang.IPersistentCollection", "clojure.lang.IPersistentStack",
-			"clojure.lang.IPersistentVector", "clojure.lang.Indexed", "clojure.lang.Reversible", "clojure.lang.Seqable",
-			"clojure.lang.Sequential", SERIALIZABLE, COMPARABLE, ITERABLE, RUNNABLE, "java.util.Collection",
-			"java.util.List", "java.util.RandomAccess", "java.util.SequencedCollection", CALLABLE);
-
-	/** The supers a {@code LazySeq} shares with a {@code PersistentList}. */
-	private static final List<String> SEQ_SUPERS = List.of("clojure.lang.IHashEq", "clojure.lang.IMeta",
-			"clojure.lang.IObj", "clojure.lang.IPersistentCollection", "clojure.lang.ISeq", "clojure.lang.Obj",
-			"clojure.lang.Seqable", "clojure.lang.Sequential", SERIALIZABLE, ITERABLE, "java.util.Collection",
-			"java.util.List", "java.util.SequencedCollection");
-
-	/** An {@code APersistentMap}'s supers. */
-	private static final List<String> MAP_SUPERS = List.of("clojure.lang.AFn", "clojure.lang.APersistentMap",
-			"clojure.lang.Associative", "clojure.lang.Counted", "clojure.lang.IFn", "clojure.lang.IHashEq",
-			"clojure.lang.IKVReduce", "clojure.lang.ILookup", "clojure.lang.IMeta", "clojure.lang.IObj",
-			"clojure.lang.IPersistentCollection", "clojure.lang.IPersistentMap", "clojure.lang.MapEquivalence",
-			"clojure.lang.Seqable", SERIALIZABLE, ITERABLE, RUNNABLE, "java.util.Map", CALLABLE);
-
-	/** An {@code APersistentSet}'s supers. */
-	private static final List<String> SET_SUPERS = List.of("clojure.lang.AFn", "clojure.lang.APersistentSet",
-			"clojure.lang.Counted", "clojure.lang.IFn", "clojure.lang.IHashEq", "clojure.lang.IMeta",
-			"clojure.lang.IObj", "clojure.lang.IPersistentCollection", "clojure.lang.IPersistentSet",
-			"clojure.lang.Seqable", SERIALIZABLE, ITERABLE, RUNNABLE, "java.util.Collection", "java.util.Set",
-			CALLABLE);
-
-	/** The supers every transient's class shares. */
-	private static final List<String> TRANSIENT_SUPERS = List.of("clojure.lang.AFn", "clojure.lang.Counted",
-			"clojure.lang.IFn", "clojure.lang.ITransientCollection", RUNNABLE, CALLABLE);
-
-	/** An {@code ARef}'s supers, an atom's and a var's. */
-	private static final List<String> REF_SUPERS = List.of("clojure.lang.ARef", "clojure.lang.AReference",
-			"clojure.lang.IDeref", "clojure.lang.IMeta", "clojure.lang.IRef", "clojure.lang.IReference");
-
 	/**
 	 * A kind of value with its classes. The order is the order {@code instance?} tests
 	 * them in.
@@ -96,168 +39,154 @@ final class ClojureValueClasses {
 	enum Kind {
 
 		/** {@code java.lang.String}. */
-		STRING(List.of("java.lang.String", SERIALIZABLE, "java.lang.CharSequence", COMPARABLE, CONSTABLE,
-				CONSTANT_DESC)),
+		STRING("java.lang.String"),
 
 		/** {@code java.lang.Character}. */
-		CHAR(List.of("java.lang.Character", SERIALIZABLE, COMPARABLE, CONSTABLE)),
+		CHAR("java.lang.Character"),
 
 		/** {@code java.lang.Boolean}. */
-		BOOLEAN(List.of("java.lang.Boolean", SERIALIZABLE, COMPARABLE, CONSTABLE)),
+		BOOLEAN("java.lang.Boolean"),
 
 		/** An integer a long holds: {@code java.lang.Long}. */
-		LONG(List.of("java.lang.Long", SERIALIZABLE, COMPARABLE, NUMBER, CONSTABLE, CONSTANT_DESC)),
+		LONG("java.lang.Long"),
 
 		/** An integer past a long: {@code clojure.lang.BigInt}. */
-		BIGINT(List.of("clojure.lang.BigInt", SERIALIZABLE, NUMBER, "clojure.lang.IHashEq")),
+		BIGINT("clojure.lang.BigInt"),
 
 		/** {@code java.lang.Double}. */
-		DOUBLE(List.of("java.lang.Double", SERIALIZABLE, COMPARABLE, NUMBER, CONSTABLE, CONSTANT_DESC)),
+		DOUBLE("java.lang.Double"),
 
 		/** {@code clojure.lang.Ratio}. */
-		RATIO(List.of("clojure.lang.Ratio", SERIALIZABLE, COMPARABLE, NUMBER)),
+		RATIO("clojure.lang.Ratio"),
 
 		/** A decimal: {@code java.math.BigDecimal}. */
-		DECIMAL(List.of("java.math.BigDecimal", SERIALIZABLE, COMPARABLE, NUMBER)),
+		DECIMAL("java.math.BigDecimal"),
 
 		/** {@code clojure.lang.Keyword}. */
-		KEYWORD(List.of("clojure.lang.Keyword", "clojure.lang.IFn", "clojure.lang.IHashEq", "clojure.lang.Named",
-				SERIALIZABLE, COMPARABLE, RUNNABLE, CALLABLE)),
+		KEYWORD("clojure.lang.Keyword"),
 
 		/** {@code clojure.lang.Symbol}. */
-		SYMBOL(List.of("clojure.lang.Symbol", "clojure.lang.AFn", "clojure.lang.IFn", "clojure.lang.IHashEq",
-				"clojure.lang.IMeta", "clojure.lang.IObj", "clojure.lang.Named", SERIALIZABLE, COMPARABLE, RUNNABLE,
-				CALLABLE)),
+		SYMBOL("clojure.lang.Symbol"),
 
 		/** {@code clojure.lang.PersistentVector}. */
-		VECTOR(concat(List.of("clojure.lang.PersistentVector", "clojure.lang.IDrop", "clojure.lang.IEditableCollection",
-				"clojure.lang.IKVReduce", "clojure.lang.IMeta", "clojure.lang.IObj", "clojure.lang.IReduce",
-				"clojure.lang.IReduceInit"), VECTOR_SUPERS)),
+		VECTOR("clojure.lang.PersistentVector"),
 
 		/** {@code clojure.lang.MapEntry}: any two-member vector. */
-		MAP_ENTRY(concat(List.of("clojure.lang.MapEntry", "clojure.lang.AMapEntry", "clojure.lang.IMapEntry",
-				"java.util.Map$Entry"), VECTOR_SUPERS)),
+		MAP_ENTRY("clojure.lang.MapEntry"),
 
 		/** {@code clojure.lang.PersistentList}: a list, a strict seq. */
-		LIST(concat(List.of("clojure.lang.PersistentList", "clojure.lang.ASeq", "clojure.lang.Counted",
-				"clojure.lang.IPersistentList", "clojure.lang.IPersistentStack", "clojure.lang.IReduce",
-				"clojure.lang.IReduceInit"), SEQ_SUPERS)),
+		LIST("clojure.lang.PersistentList"),
 
 		/** {@code clojure.lang.LazySeq}. */
-		LAZY_SEQ(concat(List.of("clojure.lang.LazySeq", "clojure.lang.IPending"), SEQ_SUPERS)),
+		LAZY_SEQ("clojure.lang.LazySeq"),
 
 		/** {@code clojure.lang.PersistentArrayMap} or {@code PersistentHashMap}. */
-		MAP(concat(List.of("clojure.lang.PersistentArrayMap", "clojure.lang.PersistentHashMap", "clojure.lang.IDrop",
-				"clojure.lang.IEditableCollection", "clojure.lang.IMapIterable"), MAP_SUPERS)),
+		MAP("clojure.lang.PersistentArrayMap", "clojure.lang.PersistentHashMap"),
 
 		/** {@code clojure.lang.PersistentTreeMap}. */
-		SORTED_MAP(concat(List.of("clojure.lang.PersistentTreeMap", "clojure.lang.Reversible", "clojure.lang.Sorted"),
-				MAP_SUPERS)),
+		SORTED_MAP("clojure.lang.PersistentTreeMap"),
 
 		/** {@code clojure.lang.PersistentHashSet}. */
-		SET(concat(List.of("clojure.lang.PersistentHashSet", "clojure.lang.IEditableCollection"), SET_SUPERS)),
+		SET("clojure.lang.PersistentHashSet"),
 
 		/** {@code clojure.lang.PersistentTreeSet}. */
-		SORTED_SET(concat(List.of("clojure.lang.PersistentTreeSet", "clojure.lang.Reversible", "clojure.lang.Sorted"),
-				SET_SUPERS)),
+		SORTED_SET("clojure.lang.PersistentTreeSet"),
 
-		/** A function: a {@code clojure.lang.AFunction}. */
-		FUNCTION(List.of("clojure.lang.AFn", "clojure.lang.AFunction", "clojure.lang.Fn", "clojure.lang.IFn",
-				"clojure.lang.IMeta", "clojure.lang.IObj", SERIALIZABLE, RUNNABLE, "java.util.Comparator", CALLABLE)),
+		/** A function: its class extends {@code clojure.lang.AFunction}. */
+		FUNCTION(List.of(), List.of("clojure.lang.AFunction")),
 
 		/** {@code clojure.lang.Atom}. */
-		ATOM(concat(List.of("clojure.lang.Atom", "clojure.lang.IAtom", "clojure.lang.IAtom2"),
-				concat(REF_SUPERS, SUPPLIERS))),
+		ATOM("clojure.lang.Atom"),
 
 		/** {@code clojure.lang.Volatile}. */
-		VOLATILE(concat(List.of("clojure.lang.Volatile", "clojure.lang.IDeref"), SUPPLIERS)),
+		VOLATILE("clojure.lang.Volatile"),
 
 		/** {@code clojure.lang.Var}. */
-		VAR(concat(List.of("clojure.lang.Var", "clojure.lang.IFn", "clojure.lang.Settable", SERIALIZABLE, RUNNABLE,
-				CALLABLE), concat(REF_SUPERS, SUPPLIERS))),
+		VAR("clojure.lang.Var"),
 
 		/** {@code java.util.regex.Pattern}. */
-		PATTERN(List.of("java.util.regex.Pattern", SERIALIZABLE)),
+		PATTERN("java.util.regex.Pattern"),
 
 		/** {@code java.util.regex.Matcher}. */
-		MATCHER(List.of("java.util.regex.Matcher", "java.util.regex.MatchResult")),
+		MATCHER("java.util.regex.Matcher"),
 
 		/** {@code clojure.lang.Namespace}. */
-		NAMESPACE(List.of("clojure.lang.Namespace", "clojure.lang.AReference", "clojure.lang.IMeta",
-				"clojure.lang.IReference", SERIALIZABLE)),
+		NAMESPACE("clojure.lang.Namespace"),
 
 		/** {@code clojure.lang.ReaderConditional}. */
-		READER_CONDITIONAL(List.of("clojure.lang.ReaderConditional", "clojure.lang.ILookup")),
+		READER_CONDITIONAL("clojure.lang.ReaderConditional"),
 
 		/** {@code clojure.lang.TaggedLiteral}. */
-		TAGGED_LITERAL(List.of("clojure.lang.TaggedLiteral", "clojure.lang.ILookup")),
+		TAGGED_LITERAL("clojure.lang.TaggedLiteral"),
 
 		/** {@code java.util.Date}, the instant {@code #inst} reads. */
-		DATE(List.of("java.util.Date", SERIALIZABLE, CLONEABLE, COMPARABLE)),
+		DATE("java.util.Date"),
 
 		/**
 		 * {@code java.sql.Timestamp}, {@code clojure.instant/read-instant-timestamp}'s.
 		 */
-		TIMESTAMP(List.of("java.sql.Timestamp", "java.util.Date", SERIALIZABLE, CLONEABLE, COMPARABLE)),
+		TIMESTAMP("java.sql.Timestamp"),
 
 		/**
 		 * {@code java.util.GregorianCalendar},
 		 * {@code clojure.instant/read-instant-calendar}'s.
 		 */
-		CALENDAR(List.of("java.util.GregorianCalendar", "java.util.Calendar", SERIALIZABLE, CLONEABLE, COMPARABLE)),
+		CALENDAR("java.util.GregorianCalendar"),
 
 		/** {@code java.util.UUID}, the value {@code #uuid} reads. */
-		UUID(List.of("java.util.UUID", SERIALIZABLE, COMPARABLE)),
+		UUID("java.util.UUID"),
 
 		/** A record: what every record class implements. */
-		RECORD(List.of("clojure.lang.Associative", "clojure.lang.Counted", "clojure.lang.IHashEq",
-				"clojure.lang.IKeywordLookup", "clojure.lang.ILookup", "clojure.lang.IMeta", "clojure.lang.IObj",
-				"clojure.lang.IPersistentCollection", "clojure.lang.IPersistentMap", "clojure.lang.IRecord",
-				"clojure.lang.Seqable", SERIALIZABLE, ITERABLE, "java.util.Map")),
+		RECORD(List.of(),
+				List.of(ClojureClassBases.OBJECT, "clojure.lang.IRecord", "clojure.lang.IHashEq", "clojure.lang.IObj",
+						"clojure.lang.ILookup", "clojure.lang.IKeywordLookup", "clojure.lang.IPersistentMap",
+						"java.util.Map", "java.io.Serializable")),
 
 		/** A deftype: what every deftype class implements. */
-		DEFTYPE(List.of("clojure.lang.IType")),
+		DEFTYPE(List.of(), List.of(ClojureClassBases.OBJECT, "clojure.lang.IType")),
 
 		/** A reify: what every reify class implements. */
-		REIFY(List.of("clojure.lang.IMeta", "clojure.lang.IObj")),
+		REIFY(List.of(), List.of(ClojureClassBases.OBJECT, "clojure.lang.IObj")),
 
-		/**
-		 * {@code clojure.lang.PersistentVector$TransientVector} (read off clj 1.12.6,
-		 * 2026-10-10).
-		 */
-		TRANSIENT_VECTOR(concat(List.of("clojure.lang.PersistentVector$TransientVector", "clojure.lang.Indexed",
-				"clojure.lang.ITransientVector", "clojure.lang.ITransientAssociative",
-				"clojure.lang.ITransientAssociative2", "clojure.lang.ILookup"), TRANSIENT_SUPERS)),
+		/** {@code clojure.lang.PersistentVector$TransientVector}. */
+		TRANSIENT_VECTOR("clojure.lang.PersistentVector$TransientVector"),
 
 		/**
 		 * {@code clojure.lang.PersistentArrayMap$TransientArrayMap} or
 		 * {@code PersistentHashMap$TransientHashMap}.
 		 */
-		TRANSIENT_MAP(concat(List.of("clojure.lang.PersistentArrayMap$TransientArrayMap",
-				"clojure.lang.PersistentHashMap$TransientHashMap", "clojure.lang.ATransientMap",
-				"clojure.lang.ITransientMap", "clojure.lang.ITransientAssociative",
-				"clojure.lang.ITransientAssociative2", "clojure.lang.ILookup"), TRANSIENT_SUPERS)),
+		TRANSIENT_MAP("clojure.lang.PersistentArrayMap$TransientArrayMap",
+				"clojure.lang.PersistentHashMap$TransientHashMap"),
 
 		/** {@code clojure.lang.PersistentHashSet$TransientHashSet}. */
-		TRANSIENT_SET(concat(List.of("clojure.lang.PersistentHashSet$TransientHashSet", "clojure.lang.ATransientSet",
-				"clojure.lang.ITransientSet"), TRANSIENT_SUPERS)),
+		TRANSIENT_SET("clojure.lang.PersistentHashSet$TransientHashSet"),
 
-		/** {@code clojure.lang.Delay} (read off clj 1.12.6, 2026-10-11). */
-		DELAY(concat(List.of("clojure.lang.Delay", "clojure.lang.IDeref", "clojure.lang.IPending"), SUPPLIERS));
+		/** {@code clojure.lang.Delay}. */
+		DELAY("clojure.lang.Delay");
 
-		/** The classes, the value's own first where it has one. */
+		/** The classes the kind's values have, none where each value has its own. */
+		final List<String> own;
+
+		/** The bases of those classes but the classes themselves, each once. */
+		final List<String> bases;
+
+		/** The classes a value of the kind is an instance of but {@code Object}. */
 		final Set<String> classes;
 
-		/**
-		 * The classes in declaration order: the row's own first, then its supers. The set
-		 * above answers membership; this list answers the deterministic order a class row
-		 * or a printed answer needs.
-		 */
-		final List<String> ordered;
+		Kind(String... own) {
+			this(List.of(own), ClojureClassBases.basesOfAll(List.of(own)));
+		}
 
-		Kind(List<String> classes) {
-			this.classes = Set.copyOf(classes);
-			this.ordered = List.copyOf(classes);
+		Kind(List<String> own, List<String> bases) {
+			this.own = own;
+			this.bases = bases;
+			Set<String> all = new HashSet<>(own);
+			for (String base : bases) {
+				all.add(base);
+				all.addAll(ClojureClassBases.supersOf(base));
+			}
+			all.remove(ClojureClassBases.OBJECT);
+			this.classes = Set.copyOf(all);
 		}
 
 	}
@@ -287,12 +216,6 @@ final class ClojureValueClasses {
 	static final List<Kind> NUMBER_KINDS = List.of(Kind.LONG, Kind.BIGINT, Kind.DOUBLE, Kind.RATIO);
 
 	private ClojureValueClasses() {
-	}
-
-	private static List<String> concat(List<String> a, List<String> b) {
-		List<String> out = new ArrayList<>(a);
-		out.addAll(b);
-		return out;
 	}
 
 	private static Set<String> named() {
@@ -360,59 +283,50 @@ final class ClojureValueClasses {
 	}
 
 	/**
-	 * The class keywords' supers: each keyword {@code class} answers (the
-	 * {@link ClojureClassBases#KINDS} names that name a kind here) to the kinds whose
-	 * values it stands for. A kind stands for the one host class its values have here, so
-	 * the row is every kind's classes -- the value's own first where it has one -- merged
-	 * in {@link Kind} order where a keyword stands for several ({@code :vector} both a
-	 * vector and a map entry, the {@code map-entry?} deviation), with
-	 * {@code java.lang.Object} last (a number's class is a chained class instead, with
-	 * the oracle's bases: {@link ClojureClassBases#NUMBER_SUPERS}): the oracle's
-	 * {@code supers} include it for every one of these values' classes, and the hierarchy
-	 * bridge ({@code (isa? (class 1) :o)} past {@code (derive Object :o)}) walks through
-	 * it.
+	 * The kinds each class keyword of {@link ClojureClassBases#KINDS} stands for the
+	 * values of: a map's and a sorted map's {@code :map}, a vector's and a map entry's
+	 * {@code :vector} (the {@code map-entry?} deviation).
 	 */
-	private static final Map<String, List<Kind>> KIND_SUPERS = Map.ofEntries(
+	private static final Map<String, List<Kind>> KEYWORD_KINDS = Map.ofEntries(
 			Map.entry("boolean", List.of(Kind.BOOLEAN)), Map.entry("char", List.of(Kind.CHAR)),
 			Map.entry("string", List.of(Kind.STRING)), Map.entry("keyword", List.of(Kind.KEYWORD)),
 			Map.entry("symbol", List.of(Kind.SYMBOL)), Map.entry("vector", List.of(Kind.VECTOR, Kind.MAP_ENTRY)),
 			Map.entry("list", List.of(Kind.LIST, Kind.LAZY_SEQ)), Map.entry("map", List.of(Kind.MAP, Kind.SORTED_MAP)),
 			Map.entry("set", List.of(Kind.SET, Kind.SORTED_SET)), Map.entry("function", List.of(Kind.FUNCTION)),
 			Map.entry("atom", List.of(Kind.ATOM)), Map.entry("pattern", List.of(Kind.PATTERN)),
-			Map.entry("matcher", List.of(Kind.MATCHER)), Map.entry("reify", List.of(Kind.REIFY)),
-			Map.entry("clojure.lang.Namespace", List.of(Kind.NAMESPACE)));
+			Map.entry("matcher", List.of(Kind.MATCHER)), Map.entry("reify", List.of(Kind.REIFY)));
 
 	/**
-	 * The supers of the class keyword: the classes every value of its kinds is an
-	 * instance of, in declaration order ({@link Kind#ordered}, duplicates dropped), with
-	 * {@code java.lang.Object} last; null when the name is no class keyword with a kind
-	 * here (a record or deftype tag keeps its opaque row). A value's own class that
-	 * spells the keyword itself ({@code String} spells {@code :string}) is that class,
-	 * not one of its supers, so it is left out: {@code (parents String)} is the oracle's
-	 * six.
-	 * @param keywordName the keyword's spelling, without the colon
-	 * @return the binary names, or null
+	 * The bases a kind's class row holds: the bases of every class its values have, each
+	 * once, but those classes themselves, so {@code (parents String)} is the oracle's
+	 * six. A class of its values that does not read as the kind ({@link #isKindClass}: a
+	 * vector may be a {@code MapEntry} here) is a base itself.
+	 * @param keywordName the kind's keyword, without the colon
+	 * @return the binary names
 	 */
-	static @Nullable List<String> kindSupers(String keywordName) {
-		List<Kind> kinds = KIND_SUPERS.get(keywordName);
-		if (kinds == null) {
-			return null;
-		}
-		List<String> supers = new ArrayList<>();
+	static List<String> kindBases(String keywordName) {
+		Set<String> bases = new LinkedHashSet<>();
+		List<Kind> kinds = Objects.requireNonNull(KEYWORD_KINDS.get(keywordName));
 		for (Kind kind : kinds) {
-			for (String name : kind.ordered) {
-				if (name.equals(kind.ordered.get(0))
-						&& keywordName.equals(ClojureDispatchLowering.DISPATCH_CLASS_KEYWORDS
-							.get(name.substring(name.lastIndexOf('.') + 1)))) {
-					continue;
-				}
-				if (!supers.contains(name)) {
-					supers.add(name);
-				}
-			}
+			bases.addAll(kind == Kind.MAP_ENTRY ? kind.own : kind.bases);
 		}
-		supers.add(ClojureClassBases.OBJECT);
-		return supers;
+		kinds.forEach(kind -> kind.own.stream().filter(ClojureValueClasses::isKindClass).forEach(bases::remove));
+		return List.copyOf(bases);
+	}
+
+	/**
+	 * Whether a class value of the class reads as a kind's keyword ({@code clojure.lisp},
+	 * {@code %clojure-class-kinds}): the class {@code class} answers for the values of a
+	 * kind with a keyword, a function's {@code AFunction} -- and no {@code MapEntry},
+	 * which {@code class} answers for no value.
+	 * @param className the class's binary name
+	 * @return {@code true} for one
+	 */
+	static boolean isKindClass(String className) {
+		return className.equals("clojure.lang.AFunction") || KEYWORD_KINDS.values()
+			.stream()
+			.flatMap(List::stream)
+			.anyMatch(kind -> kind != Kind.MAP_ENTRY && kind.own.contains(className));
 	}
 
 	/**
@@ -443,7 +357,7 @@ final class ClojureValueClasses {
 				|| kindsOf(fqn).isEmpty() && !ClojureLangJar.holds(fqn)) {
 			return null;
 		}
-		ctx.classObjects = true;
+		ctx.noteClassValue(fqn);
 		return ClojureInteropLowering.classValueForm(fqn);
 	}
 

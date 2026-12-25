@@ -84,6 +84,34 @@ global"). Measured first on the module edited as text, as the item asked: 1.67 -
   the constants in front collapse into; the shaker drops the global, the bytes nobody cites any more,
   and a start function with nothing left in it together with its section
   (`WasmTreeShaker.dropUnreachable`, `emptyStart`). `--optimize=off` builds them all.
+- **A literal read in one place that runs once, or on the way to a trap or a throw, is built
+  there** (`am.ik.wasm.WasmColdLiterals`, behind the fold and in front of `WasmWriteOnlyGlobals`,
+  which takes the global): some 6 bytes a literal, at every level that shakes.
+  - On the way to a throw: no path from the place leaves the arm it stands in by its end, a branch
+    or a return. A throw that lands in the same function is no such path, so a literal on it is
+    built each time.
+  - Once: an arm that fills the global it found null (every quoted constant's build is one),
+    `_start`, and what initializes a Java program's classes, known by name
+    (`LispNames.isJavaInitialization`): `main` and a class's initializers run through function
+    values, so no call shows it.
+  - A function every call of which is such a place, or stands outside the loops of one that runs
+    once, is as cold; one that is exported, named by a value or calls itself is not.
+  - 2026-12-25, raw / gzip -9. `--optimize=size`: spring-di 1,176,433 / 641,198 -> 1,161,245 /
+    645,401 (2,372 of the 4,013 literals it reads once), hello-mvcfn 221,356 / 112,746 ->
+    219,161 / 113,061, hello-servlet 189,316 / 94,424 -> 188,167 / 94,569, hello-clack 414,189 /
+    189,957 -> 409,548 / 189,866, hello-tiny-routes 431,371 / 197,664 -> 426,316 / 198,022,
+    httpbin-clack 421,244 / 193,001 -> 416,629 / 193,204, httpbin 105,529 / 51,168 -> 104,345 /
+    50,818, hello-ningle 879,418 / 380,021 -> 867,822 / 381,098, httpbin-ningle 887,883 / 384,241
+    -> 876,469 / 384,751, zlib 55,070 / 26,706 -> 54,739 / 26,698; `hello_world` and `pi_approx`
+    the same bytes.
+    190 ci-spec cases at the default level 17,741,159 / 5,823,063 -> 17,649,008 / 5,799,007, none
+    larger. The pass over spring-di's module, 64 cores under load: 2.2 s in a fresh JVM, 0.3-0.6 s
+    warm.
+  - Left as they are: a literal read once in a loop or a function that may run again (1,641 in
+    spring-di), whose build each time is what the globals are there to save. Not done: a literal
+    built at its site reading the global another place keeps, hello-mvcfn -366 and httpbin -127 but
+    hello-clack +669, whose top-level chunks then share fewer runs.
+  - Pin: `WasmColdLiteralsTest`.
 - **The type fold is told the global is never null** (`WasmRefTypeFolder.fold(module,
   assignedAtStart)`, `QuoteGlobals.isLiteralGlobal`): a literal's declared null reaches nobody, so
   its set is the string `_lit_init` stored. Without it every literal read was "a string or nil" and
@@ -241,7 +269,9 @@ Two disciplines share the linear scratch at `HEAP_PTR_ADDR`:
 - **Reserved for a parse** -- `_read_str` (`FUNC_READ_STR`, `read-from-string`) advances past the text
   it stages, so what the parse interns stacks above the bytes still unread, and pops the staging after
   it UNLESS a name was interned above. The stop index counts the popped bytes, so nothing may allocate
-  before `WasmReadFromStringCompiler.compileEnd` has. `_load` does not pop its text.
+  before `WasmReadFromStringCompiler.compileEnd` has. `_load` pops its file's text the same way behind
+  the last form or a form it refuses; a form that throws through it leaves the text there. Pin:
+  `WasmLispCompilerIntegrationTest#loadMultipleForms` (800 loads of 160 KB in 64 MB).
 - **Every write above `HEAP_PTR` grows the memory first** (`WasmEmitHelper.emitGrowHeapTo`), a
   one-byte one too: an advance grows to its own top and no further, so `HEAP_PTR` can stand at the
   very end of the memory. Where the length is the input's, the guard is in the loop, in front of the

@@ -1322,7 +1322,16 @@ class ClojureLoweringTest {
 		assertThat(lowered("(defmulti area :shape) (prefer-method area :x :y)")).contains("C%H-PREFERRED")
 			.contains("|c%area%prefers|");
 		assertThat(lowered("(derive :a :b)")).contains("C%H-DERIVE").contains("C%H-GLOBAL");
-		assertThat(lowered("(isa? :a :b)")).contains("C%H-ISA?");
+		// a class table holds the classes the program can ask about alone, none where it
+		// names none; a reader of the class graph may answer any
+		assertThat(lowered("(isa? :a :b)")).contains("C%H-ISA?").doesNotContain("C%H-SUPERS");
+		assertThat(lowered(
+				"(defmulti area class) (defmethod area Number [n] n) (defmethod area java.io.IOException [e] e)"))
+			.contains("(\"java.lang.Long\" \"java.lang.Number\")")
+			.contains("(\"java.io.FileNotFoundException\" \"java.io.IOException\")")
+			.doesNotContain("java.lang.Comparable", "java.lang.Exception");
+		assertThat(lowered("(defmulti area class) (defmethod area Number [n] n) (supers Long)"))
+			.contains("(\"java.lang.Long\" \"java.lang.Number\" \"java.lang.Comparable\"");
 		assertThat(lowered("(parents :a)")).contains("C%H-PARENTS");
 		assertThat(lowered("(make-hierarchy)")).contains("C%H-EMPTY");
 		assertThat(lowered("(def h (make-hierarchy)) (defmulti area :shape :hierarchy h)")).contains("C%H-DISPATCH");

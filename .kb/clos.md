@@ -827,14 +827,12 @@ four backends, `eq` to each other.
     2 B and `%class-designator` 50 -> 2. The Workers: httpbin 111,744 / 52,634 -> 111,424 /
     52,443, hello-clack 461,773 / 199,258 -> 460,576 / 198,612, hello-tiny-routes 480,428 /
     207,637 -> 479,176 / 207,058, httpbin-clack 468,803 / 202,582 -> 467,349 / 201,900,
-    hello-ningle 973,900 / 399,974 -> 972,127 / 398,940. The 35 ci-spec cases of two sites or
+    hello-ningle 973,900 / 399,974 -> 972,127 / 398,940, httpbin-ningle 982,096 / 403,899 ->
+    980,299 / 403,163. The 35 ci-spec cases of two sites or
     more: 7,536,950 / 2,278,747 -> 7,508,094 / 2,270,873 at the default level, 3,885,597 /
     1,821,555 -> 3,872,124 / 1,815,467 at size.
-  - Larger: `class-designator-keeps-the-tag-view` (3,373 -> 3,695 B, 3,405 -> 3,550 at size), four
-    sites each over a value of a known class, where the fold left a name or two of the chain. And a
-    program whose only live site is the no-applicable-method message, which names nothing else of
-    the chain: +50 B, since the helper reads the names as globals where a form that signals builds
-    them ([wasm-gc-strings.md](wasm-gc-strings.md), "A literal is one object").
+  - Larger: `class-designator-keeps-the-tag-view` alone (3,373 -> 3,386 B, 3,405 -> 3,445 at size),
+    four sites each over a value of a known class, where the fold left a name or two of the chain.
 - **The built-in class set is TWO lists and ONE narrowing.** `BUILTIN_CLASS_NAMES` is what
   `class-of` can answer (incl. the standard stream classes, `.kb/gray-streams.md`, and
   `VALUE_LAYOUT_CLASS_NAMES`); `FIND_CLASS_ONLY_CLASS_NAMES` is the rest of the CL lattice, reachable
@@ -1159,12 +1157,34 @@ On all four backends (`macro/generic-functions.lisp`, `GenericFunctions`): `ensu
   literal `fdefinition` keep the compiled function.
 - **Dispatch** (`withDynamicDispatchArm`): every dispatcher reads `(%gf-runtime-methods 'G)` first;
   nil keeps the compiled body. Otherwise entries are computed (`%class-key`, `%gf-runtime-entry`,
-  `BUILT_IN_TYPE_RANKS` via `classKeyRanksForm`) and `%dynamic-dispatch` combines. A run-time
-  method's function is AMOP's `(args next-methods)` with method metaobjects as next methods
-  (`%gf-next-method`).
+  `BUILT_IN_TYPE_RANKS` via `classKeyRanksForm`), `%gf-applicable` applies the row and
+  `%dynamic-dispatch` combines. A run-time method's function is AMOP's `(args next-methods)` with
+  method metaobjects as next methods (`%gf-next-method`).
+- **One method per qualifiers and specializers, whichever came last** (AMOP `add-method`: an agreeing
+  method is removed first; CLHS `remove-method`). A compiled method cannot leave its dispatcher, so the
+  generic's ROW (`%gf-runtime-method-table%`) says it is out: `METHOD` added, `(METHOD)` the compiled
+  one of its qualifiers and specializers out, `(METHOD . t)` added where there may be one. Out is
+  recorded by qualifiers and specializers, not by method: over ONE call, entries of one qualifier and
+  equal keys have the same specializers, so the arm needs no table of the compiled methods and a program
+  naming neither `find-method` nor `compute-applicable-methods` stays without one. That holds only while
+  a key is a class's position: a struct specializer takes `%class-key` too once a row is there (its
+  static rank says nothing of an ancestor's).
+  - An out method with nothing left to run: the arm answers `%gf-no-applicable-method` itself, the
+    compiled body would call what is out; a shadowed built-in is the arm's least specific entry
+    (`fallbackEntry`) for the same reason.
+  - **A `defmethod` that runs after a change is the generic's method again**: `%gf-method-defined` drops
+    the row's elements of its qualifiers and specializers. The interpreter runs it at each `defmethod`
+    once the protocol is loaded; the compile paths behind a definition that a form naming
+    `METHOD_SET_CHANGERS` can precede (`MethodGenerations.definedAfterRuntimeChanges`), and in place for
+    one below the top level (`ClosRegistry.methodSetChanges`), so other protocol programs carry none.
+  - `%STATIC-KEY` holds the NAME of the generic whose compiled dispatcher has the method, nil once it was
+    removed or added again: that is what `method-generic-function` and `remove-method` of a `defmethod`'s
+    value go by. The slot keeps its name: `METHOD_SLOTS` is in every program naming `standard-method`.
+  - A writer generic is found under `%gf-key`'s `%setf-` symbol, never by the `(setf g)` list, which a
+    compiled `fboundp` resolves only in a program that computes such names itself.
 - **A `defmethod` reaching `add-method`**: on a generic whose `defgeneric` named a metaobject class,
-  each `defmethod` is followed by `%gf-static-method-added` (`LispMacroExpander.staticMethodAdded`);
-  its `%STATIC-KEY` keeps it out of the run-time table. contextl's layer GC clears its caches there.
+  each `defmethod` is followed by `%gf-static-method-added` (`LispMacroExpander.staticMethodAdded`),
+  which clears the row for it instead of joining it. contextl's layer GC clears its caches there.
 - **An eql-selected argument takes the run-time combination** whenever the arm exists and the
   generic combines: the static branch of a COMPUTED eql value admits only same-specialized methods,
   so contextl's `(eql (find-layer-class 'bar))` `:before` lost the class primary.
@@ -1174,12 +1194,13 @@ On all four backends (`macro/generic-functions.lisp`, `GenericFunctions`): `ensu
   and `%gf-call-next` goes in as a function OBJECT, so the definition spells no symbol of this
   runtime, which a precompiled definition would read in the program's package ("Precompiled
   definitions").
-- **`find-method`/`remove-method` take the generic's function** (`%gf-designated`; Drei's
-  `lisp-syntax-swine.lisp` removes a method through `#'name`). `find-method` searches the metaobject's
-  methods, then the `defmethod`s the dispatcher was generated from (`%gf-static-table`), and signals on a
-  specializer count that is not the generic's (CLHS; ci-spec `generic-function-protocol`). One such form
-  in the ANSI suite's `universe.lsp` stood ahead of `*UNIVERSE*`: 491 tests in 16 chapters errored
-  behind it (interpreter, 2026-12-25).
+- **`find-method`, `add-method` and `remove-method` take the generic's function** (`%gf-designated`,
+  `%gf-of-function`; Drei's `lisp-syntax-swine.lisp` removes a method through `#'name`). `find-method`
+  searches `%gf-methods`: the metaobject's methods, then the `defmethod`s the dispatcher was generated
+  from (`%gf-static-table`) but for those out, and signals on a specializer count that is not the
+  generic's (CLHS; ci-spec `generic-function-protocol`). One such form in the ANSI suite's
+  `universe.lsp` stood ahead of `*UNIVERSE*`: 491 tests in 16 chapters errored behind it (interpreter,
+  2026-12-25).
 - **`compute-applicable-methods`** sorts as `%dynamic-dispatch` does, newest first between equals as
   SBCL. `%gf-static-methods` (`LispMacroExpander.staticMethodsForm`) has arms only in a program
   naming `compute-applicable-methods` or `find-method` (they keep every generic alive). No dispatcher consults it, so
@@ -1197,10 +1218,10 @@ On all four backends (`macro/generic-functions.lisp`, `GenericFunctions`): `ensu
   `tagbody`'s or `dolist`'s body and the top level discard it), so every other program is
   byte-identical; without the gate a compiled `defmethod`'s value is the method function, which
   nothing can tell apart but `print`. Interpreter: every `defmethod` answers one
-  (`LispEvaluator.definedMethodObject`), a `standard-method` holding what needs no evaluation
-  (qualifiers, lambda list, key), filled when the protocol's `%gf-static-method` first asks for
-  that method (`pendingMethodObjects`). Residual: until then its `method-specializers` and
-  `method-function` answer nil. **Trap: no Lisp evaluation at the `defmethod`.** Loading the
+  (`LispEvaluator.definedMethodObject`): a `standard-method` holding what needs no evaluation
+  (qualifiers, lambda list, generic's name) until the protocol is loaded, which fills it
+  (`pendingMethodObjects`), and a whole one from then on. **Trap: no Lisp evaluation at the
+  `defmethod` before that.** Loading the
   protocol there gives every interpreted CLOS program the run-time dispatch arm, and evaluating its
   code moves the macro-time evaluator's expansion counters (`__mvN`), so a compiled program that
   names `method-qualifiers` and defines methods at macro time (ci-spec's
@@ -1209,11 +1230,15 @@ On all four backends (`macro/generic-functions.lisp`, `GenericFunctions`): `ensu
   `(defparameter *m* (defmethod ...))` (`objects`, `find-method`, `compute-applicable-methods`)
   was a refusal naming no position until 2026-12-03 (the method body's global was missing: a
   `defun` in a definer's initform, [core-representation.md](core-representation.md)).
-- Residuals: `remove-method` of a `defmethod`'s method drops only the metaobject; a short-form
-  combination generic ignores run-time methods; a standard generic's `generic-function-methods`
-  lists only run-time methods. A generic with run-time methods computes every entry on every call
-  (no effective-method cache): the figure editor's 1000 runs do not finish in minutes.
-- Pinned by ci-spec standalone `generic-function-protocol` (SBCL 2.2.9 + closer-mop agrees) and
+- Residuals: a short-form combination generic ignores run-time methods and removals; a standard
+  generic's `generic-function-methods` lists only run-time methods; `(add-method #'g m)` of a made
+  method, in a compiled program naming neither `find-method` nor `compute-applicable-methods`, signals
+  until `ensure-generic-function` was asked for `g`; a method on a type `find-class` has no class for
+  (`fixnum`, `simple-vector`) has no metaobject, and asking a generic with one for its methods signals.
+  A generic with a row computes every entry on every call (no effective-method cache): the figure
+  editor's 1000 runs do not finish in minutes.
+- Pinned by ci-spec standalone `generic-function-protocol` and
+  `methods-added-and-removed-without-a-method-table` (SBCL 2.2.9 + closer-mop agrees) and
   `ContextlE2eTest` (contextl's `test/layer-gc.lisp`).
 
 ### Layered classes (contextl's `define-layered-class`)

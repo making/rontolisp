@@ -198,18 +198,36 @@ public final class RuntimeNameProducers {
 		.toArray(String[]::new);
 
 	/**
+	 * The functions of {@code uiop} that build the symbol of a string designator over the
+	 * builders above. Their definitions are spliced behind the pass that asks for unseen
+	 * names, so it has the program's own mention alone; the other questions here see the
+	 * spliced definitions.
+	 */
+	private static final Set<String> UIOP_BUILDERS = Set.of("FIND-SYMBOL*", "INTERN*");
+
+	private static final String[] UNSEEN_BUILDER_SPELLINGS = Stream
+		.concat(UIOP_BUILDERS.stream(), Stream.of(BUILDER_SPELLINGS))
+		.toArray(String[]::new);
+
+	private static boolean buildsByUiop(LispSymbol symbol) {
+		PackageRegistry.QualifiedName qn = symbol.qualifiedName();
+		return qn != null && UIOP_BUILDERS.contains(qn.member()) && UiopExports.isUiopFamily(qn.pkg());
+	}
+
+	/**
 	 * {@link #anySymbolBuilder(SymbolCensus)} for the names this compile does not read: a
 	 * call of {@code intern}, {@code find-symbol} or {@code make-symbol} on a string
 	 * literal builds the symbol of that string and no other, so it is no builder of an
-	 * unseen name. Only a call in the program's code is one: the same list in quoted data
-	 * may be taken apart, and the operator as a value takes any string.
+	 * unseen name; {@code uiop}'s two take a keyword for one. Only a call in the
+	 * program's code is one: the same list in quoted data may be taken apart, and the
+	 * operator as a value takes any string.
 	 * @param census the program's census
 	 * @param held receives the strings of the calls that are no builder of an unseen
 	 * name, as written
 	 * @return true when a symbol can be built from a string the compile does not read
 	 */
 	public static boolean anySymbolBuilderOfUnseenName(SymbolCensus census, Set<String> held) {
-		return anySymbolBuilderOfUnseenName(census.formsHolding(0, BUILDER_SPELLINGS), held);
+		return anySymbolBuilderOfUnseenName(census.formsHolding(0, UNSEEN_BUILDER_SPELLINGS), held);
 	}
 
 	/**
@@ -230,7 +248,7 @@ public final class RuntimeNameProducers {
 
 	private static boolean scanUnseenBuilders(LispVal val, boolean data, Set<String> held) {
 		if (val instanceof LispSymbol sym) {
-			return buildsSymbols(sym);
+			return buildsSymbols(sym) || buildsByUiop(sym);
 		}
 		LispVal cur = val;
 		if (isKeywordPackageIntern(cur)) {
@@ -244,6 +262,12 @@ public final class RuntimeNameProducers {
 			else if (BUILDS_SYMBOLS.contains(op.name()) && call.cdr() instanceof LispCons name
 					&& name.car() instanceof LispString literal) {
 				held.add(literal.value());
+				cur = name.cdr();
+			}
+			else if (buildsByUiop(op) && call.cdr() instanceof LispCons name && (name.car() instanceof LispString
+					|| name.car() instanceof LispSymbol keyword && keyword.name().startsWith(":"))) {
+				held.add(name.car() instanceof LispString literal ? literal.value()
+						: ((LispSymbol) name.car()).memberName());
 				cur = name.cdr();
 			}
 		}

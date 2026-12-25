@@ -2,7 +2,7 @@
 
 `(proclaim declaration)`
 
-`declaim` と同様にパースされるだけの no-op で、フォームは nil に評価されます。Common Lisp では `proclaim` は引数が評価される関数ですが、ここではマクロとして分類されるため引数も評価されません。`#'proclaim` は引数を評価して nil を返す関数で、何も宣言しません。この点は Common Lisp からの逸脱です。
+`declaim` と同様の no-op ですが、Common Lisp の `proclaim` は関数なので引数は評価されます。フォームは nil に評価されます。変数を `special` と宣言するのは、下の例のように宣言をクォートして書いた場合だけです。計算した宣言や `#'proclaim` に渡した宣言は何も宣言しません。
 
 ```lisp
 (proclaim '(special *state*)) ; => NIL
