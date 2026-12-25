@@ -1956,6 +1956,27 @@ public final class LispNames {
 	public static final String ELT_CELL = "%ELT-CELL";
 
 	/**
+	 * The {@code %elt-index} internal: {@code (%elt-index seq i)} answers {@code i} when
+	 * it is an index of {@code seq}, a string or a vector -- below its length, which a
+	 * fill pointer is -- and otherwise signals {@code ELT}'s {@code (INTEGER 0 (length))}
+	 * type-error.
+	 */
+	public static final String ELT_INDEX = "%ELT-INDEX";
+
+	/**
+	 * The shared read of {@code elt}, {@code (%elt-runtime seq i)}, injected on the
+	 * compile paths; its body is the one {@link #ELT_READ} form.
+	 */
+	public static final String ELT_RUNTIME = "%ELT-RUNTIME";
+
+	/**
+	 * The read {@link #ELT_RUNTIME}'s body is, {@code (%elt-read seq i)}: the dispatch
+	 * {@code elt} expands to, with the array gate of the backend that compiles it.
+	 * Compile path only.
+	 */
+	public static final String ELT_READ = "%ELT-READ";
+
+	/**
 	 * The {@code rassoc} built-in function (return the first pair whose cdr is
 	 * {@code eql} to the given value, or nil).
 	 */

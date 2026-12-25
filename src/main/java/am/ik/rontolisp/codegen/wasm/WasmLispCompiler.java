@@ -5135,6 +5135,11 @@ public final class WasmLispCompiler implements LispCompiler {
 			inject(LispMacroExpander.parseIntegerRuntimeWrapper(), defuns, injectedRuntimeDefuns, injectedForms,
 					specialVars);
 		}
+		// The shared elt, which map, search and the like expand to as well: every site
+		// calls it, and the tree shaker drops it where there is none.
+		if (!userDefinedNames.contains(LispNames.ELT_RUNTIME) && this.optimize.eliminatesDeadCode()) {
+			inject(LispMacroExpander.eltRuntimeWrapper(), defuns, injectedRuntimeDefuns, injectedForms, specialVars);
+		}
 		// The shared copy-list, once per program naming copy-list (its own source or a
 		// #'copy-list wrapper body), for the same reason as the sort above.
 		if (!userDefinedNames.contains(LispNames.COPY_LIST_RUNTIME) && hasCopyList) {

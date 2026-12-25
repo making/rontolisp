@@ -1091,7 +1091,7 @@ operator it serves:
   calls away from its form sets it back (`JvmIntFusionCompiler.numOpFor`, `compareOperator`,
   `WasmOperandTypes.withOperator`, `WasmComparisonCompiler.tryCompileConditionI32`).
 - **A call-position rewrite reports under the operator it becomes** (`OperandTypes.REWRITTEN`: `1+` ->
-  `+`, `zerop` -> `=`, `evenp` -> `mod`, `logtest` -> `logand`, ...), because the compiled function
+  `+`, `zerop` -> `=`, `evenp` -> `logand`, `logtest` -> `logand`, ...), because the compiled function
   values (`#'1+`) ARE the rewrite (`BuiltinFunctionWrappers`), so the interpreter reports what a call
   does.
 - `_int_val`'s limb-tier arm still TRAPS ([wasm-bignum.md](wasm-bignum.md)'s exact-or-trap boundary is
@@ -1399,7 +1399,8 @@ type T` with the type the operator requires, as a catchable `type-error` answeri
   backend, because the compiled sites check the subscript ahead of the read. A `setf` place names its
   STORE: `%schar-set`'s optional fourth operand is the quoted place head
   (`LispMacroExpander.scharSetOf`), reported as `(SETF CHAR)`/`(SETF SCHAR)`, `(SETF AREF)` for an
-  `aref`/`svref`/`elt` place, `(SETF ROW-MAJOR-AREF)`. Compiled: `expandScharSetFunctional` wraps
+  `aref`/`svref`/`elt` place (an `elt` place's subscript is `ELT`'s, checked before the store),
+  `(SETF ROW-MAJOR-AREF)`. Compiled: `expandScharSetFunctional` wraps
   arguments in `(%check-string var 'op)` / `(%check-index i 'op)` -- compile-path-only forms, since
   `%schar-set-runtime` cannot know the store's name. JVM `_charRef`, `wrapForOperator`,
   `_opTypeErr(_teRaw(x, "STRING"), op, FUNNEL_TYPE)`. wasm EH mode only: `_str_char_ref` lands through
@@ -1583,8 +1584,8 @@ byte-identical on all four backends (wasm-GC: in EH mode).**
 
 | Operators | Reported as |
 | --- | --- |
-| `every` `some` (`notany` `notevery` under them, `OperandTypes.REWRITTEN`), `sort` `stable-sort` (`sort :key` is `stable-sort`), `find` `position` `count` `remove` `delete` `substitute` `nsubstitute` and their `-if`/`-if-not`, `remove-duplicates` `delete-duplicates`, `reduce`, `map` `map-into`, `mismatch` `search`, `fill` `replace` `concatenate`, `subseq` (`copy-seq` under it), `coerce` | their own name, `SEQUENCE`; a rank-2 array is no sequence |
-| `aref` `svref` `elt` `#'aref`, `(setf aref)`, `row-major-aref` `(setf row-major-aref)`, `array-dimensions` (`array-rank` `array-dimension` `array-total-size` under it) | own name, `ARRAY` |
+| `every` `some` (`notany` `notevery` under them, `OperandTypes.REWRITTEN`), `sort` `stable-sort` (`sort :key` is `stable-sort`), `find` `position` `count` `remove` `delete` `substitute` `nsubstitute` and their `-if`/`-if-not`, `remove-duplicates` `delete-duplicates`, `reduce`, `map` `map-into`, `mismatch` `search`, `fill` `replace` `concatenate`, `subseq` (`copy-seq` under it), `coerce` | their own name, `SEQUENCE`; a rank-2 array is no sequence. `elt` reports `LENGTH` |
+| `aref` `svref` `#'aref`, `(setf aref)`, `row-major-aref` `(setf row-major-aref)`, `array-dimensions` (`array-rank` `array-dimension` `array-total-size` under it) | own name, `ARRAY` |
 | `fill-pointer` `(setf fill-pointer)` (`%set-fill-pointer`) `vector-push` `vector-push-extend` `vector-pop` `array-element-type` `adjustable-array-p` `array-has-fill-pointer-p` `array-displacement` (`%array-disp-target`) `adjust-array`, and `#'` of each | own name, `ARRAY` |
 | `gethash` `(setf gethash)` (`%puthash`) `remhash` `clrhash` `maphash` `hash-table-count` `hash-table-size` `hash-table-test` `hash-table-rehash-size` `hash-table-rehash-threshold` | own name, `HASH-TABLE` |
 
@@ -1834,7 +1835,7 @@ LIST `(INTEGER 0 (D))`, byte-identical on all four backends (wasm-GC: in EH mode
 - **Per axis.** Each subscript is checked against ITS OWN dimension, the first failing axis reporting
   (only the row-major total let `(aref m 0 2)` on a 2x2 array answer `m[1][0]`). A row-major access is
   bounded by the total size. A bignum subscript is out of range, not a wrong-type one.
-- **Names**: `AREF` (also `svref`, and `elt` of a vector), `(SETF AREF)`, `ROW-MAJOR-AREF`, `(SETF
+- **Names**: `AREF` (also `svref`), `ELT` (read and place), `(SETF AREF)`, `ROW-MAJOR-AREF`, `(SETF
   ROW-MAJOR-AREF)`. `OperandTypes.indexType` holds the text.
 - **Order**: every subscript's type, then a store's value (its evaluation and a packed store's
   coercion), then the bounds: `(setf (aref dv 5) "x")` on a 3-element `double-float` vector reports
@@ -1936,12 +1937,16 @@ bounds.**
   `*FunctionValueAref*ChecksRankAndBounds` (the `#'` rows) and
   `JvmLispCompilerTest#compileAndRunArefRejectsAWrongSubscriptCount`.
 
-- **`elt` of a LIST outside it**: the list arm is `(car (%elt-cell seq idx))`, the place `(rplaca
+- **`elt` outside the sequence** reports `ELT: The value I is not of type (INTEGER 0 (LEN))` for every kind,
+  LEN the fill pointer of a vector that has one. The list arm is `(car (%elt-cell seq idx))`, the place `(rplaca
   (%elt-cell seq idx) v)`: ONE walk counting cells, so an index it never meets (past the end, negative,
-  bignum) reports `ELT: The value I is not of type (INTEGER 0 (LEN))`. Interpreter `%ELT-CELL` ->
+  bignum) signals. Interpreter `%ELT-CELL` ->
   `OperandTypeException.outOfRange`; JVM `_eltCell` (`JvmEltCellRuntimeBuilder`, a method for the
-  `_nthcdr` OSR reason); wasm `WasmEltCellCompiler` -> `_idx_in`. `ELT` is a named operator
-  (`%ELT-CELL` rewritten to it); a vector's `elt` reports `AREF`, a string's `CHAR`.
+  `_nthcdr` OSR reason); wasm `WasmEltCellCompiler` -> `_idx_in`. The other arm is `(aref seq (%elt-index seq
+  idx))`, the index once it lies inside `(length seq)` (JVM `_eltIndex`, wasm `compileIndex` -> `_idx_in`), the
+  place `(progn (%elt-index seq idx) STORE)`. Shared per program on the size levels, and its cost:
+  [position-runtime.md](position-runtime.md), "`elt`". `ELT` is a named operator (`%ELT-CELL` and
+  `%ELT-INDEX` rewritten to it); of no sequence at all it reports `LENGTH`, `SEQUENCE`.
   - **Why not a Lisp-level expansion**: an `expandElt` signalling `(error 'type-error ...)` would open the
     instance gate in every module, `(print 42)`'s included (`.kb/instance-syntax.md`): `elt` is
     read by bodies the compiler injects unconditionally (`BuiltinFunctionWrappers`' `findFamily`

@@ -258,6 +258,10 @@ Since then the member table (`.todo/917`) answers that half, and since 2026-10-3
 records what it reads into it (`.todo/h34`): plump, whose matcher DSL needed `find-symbol`
 to see a name it only read, needed MEMBERSHIP, not identity. Still no consumer for A1.
 
+`*gensym-counter*` needs identity (2026-12-25): a counter a program binds hands a number out again, and
+two symbols of one name are one symbol here (`.kb/gensym-macroexpand.md`). ANSI `gensym.3`/`.4`/`.9`-`.11`
+and alexandria's `with-unique-names.1`/`.2` read or bind it.
+
 ## Status
 
 IN PROGRESS (A2-first) 2026-07-20. Supersedes `.todo/155` item 1 (closed into this

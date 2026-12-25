@@ -18,7 +18,7 @@ import am.ik.rontolisp.LispVal;
  * fold over the shared {@code _append} helper: folding copied the whole accumulator per
  * piece (quadratic) through a call that itself recursed per element (linear stack depth),
  * so a long input list was a slow crash rather than a slow call. The result is fully
- * fresh, matching the interpreter's right fold piece for piece.
+ * fresh; an atom ending a piece ends it, until the next piece replaces it.
  */
 final class JvmMapcanCompiler {
 
@@ -73,27 +73,19 @@ final class JvmMapcanCompiler {
 			ctx.body.ifeq(exit);
 		}
 
-		// mapped = func(car(list)...)
 		List<Runnable> cars = new ArrayList<>();
 		for (int listSlot : listSlots) {
 			cars.add(() -> emitCar(ctx, listSlot));
 		}
+		// cursor = the piece
 		call.emitCall(ctx, className, cars);
-		int mappedSlot = ctx.allocTemp();
-		ctx.body.astore(mappedSlot);
+		ctx.body.astore(cursorSlot);
 
-		// A piece that is no list is MAPCAN's type-error; a nil piece contributes
-		// nothing, a cons is spliced in as a fresh copy below.
-		ctx.body.aload(mappedSlot);
-		JvmEmitHelper.emitListCheck(ctx);
-		MethodCode.Label advance = ctx.body.newLabel();
-		ctx.body.ifnull(advance);
-		// cursor = mapped
-		ctx.body.aload(mappedSlot).astore(cursorSlot);
-		// piece loop: fresh = {car(cursor), null}; tail[1] = fresh; tail = fresh
+		// piece loop, over its conses: fresh = {car(cursor), null}; tail[1] = fresh;
+		// tail = fresh
 		MethodCode.Label piecePos = ctx.body.newBoundLabel();
 		MethodCode.Label pieceDone = ctx.body.newLabel();
-		ctx.body.aload(cursorSlot).ifnull(pieceDone);
+		ctx.body.aload(cursorSlot).invokestatic(ctx.numOp(JvmOperandTypeRuntime.IS_CONS)).ifeq(pieceDone);
 		ctx.body.iconst_2().anewarray(ctx.objectClass).dup().iconst_0().aload(cursorSlot);
 		ctx.body.checkcast(ctx.objectArrayClass).iconst_0().aaload().aastore();
 		ctx.body.astore(freshSlot).aload(tailSlot).checkcast(ctx.objectArrayClass);
@@ -102,7 +94,8 @@ final class JvmMapcanCompiler {
 		ctx.body.aload(cursorSlot).checkcast(ctx.objectArrayClass).iconst_1().aaload();
 		ctx.body.astore(cursorSlot).goto_(piecePos);
 		ctx.body.labelBinding(pieceDone);
-		ctx.body.labelBinding(advance);
+		// tail[1] = what ends the piece, an atom too: the next piece replaces it
+		ctx.body.aload(tailSlot).checkcast(ctx.objectArrayClass).iconst_1().aload(cursorSlot).aastore();
 
 		// advance each list: list = cdr(list) = ((Object[]) list)[1]
 		for (int listSlot : listSlots) {

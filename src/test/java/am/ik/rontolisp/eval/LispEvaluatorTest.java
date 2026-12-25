@@ -20490,10 +20490,10 @@ class LispEvaluatorTest {
 	void stringAccessesNameTheOperator() {
 		// A string access names its operator (compiler/OperandTypes): char/schar of a
 		// non-string (STRING), and a (setf char|schar) place's string and subscript --
-		// under (SETF CHAR) / (SETF SCHAR); a string-holding aref/elt place's subscript
-		// is
-		// (SETF AREF)'s, as its array arm's is, and row-major-aref's (SETF
-		// ROW-MAJOR-AREF)'s.
+		// under (SETF CHAR) / (SETF SCHAR); a string-holding aref place's subscript is
+		// (SETF AREF)'s, as its array arm's is, an elt place's ELT's, and
+		// row-major-aref's
+		// (SETF ROW-MAJOR-AREF)'s.
 		// The twins are LispEvaluatorTest, JvmLispCompilerTest and
 		// WasmLispCompilerIntegrationTest's stringAccessesNameTheOperator.
 		// The interpreter reported message-only errors under CHAR / %SCHAR-SET.
@@ -20540,7 +20540,7 @@ class LispEvaluatorTest {
 				("(SETF CHAR): The value 5 is not of type STRING" 5 STRING)
 				("(SETF SCHAR): The value FOO is not of type STRING" FOO STRING)
 				("(SETF AREF): The value NIL is not of type INTEGER" NIL INTEGER)
-				("(SETF AREF): The value NIL is not of type INTEGER" NIL INTEGER)
+				("ELT: The value NIL is not of type INTEGER" NIL INTEGER)
 				("(SETF ROW-MAJOR-AREF): The value NIL is not of type INTEGER" NIL INTEGER)
 				("xb" "zy" #\\x #\\y #\\é)""");
 	}
@@ -20713,7 +20713,7 @@ class LispEvaluatorTest {
 						("AREF: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
 						("AREF: The value -1 is not of type (INTEGER 0 (3))" -1 (INTEGER 0 (3)))
 						("AREF: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
-						("AREF: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
+						("ELT: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
 						("AREF: The value 1180591620717411303424 is not of type (INTEGER 0 (3))" 1180591620717411303424 (INTEGER 0 (3)))
 						("AREF: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
 						("AREF: The value -1 is not of type (INTEGER 0 (3))" -1 (INTEGER 0 (3)))
@@ -20978,9 +20978,9 @@ class LispEvaluatorTest {
 		// The list consumers beyond the first set name their operator as the first set
 		// does (compiler/OperandTypes): reverse/nreverse over a non-sequence (SEQUENCE),
 		// append, the member/assoc/rassoc scans and list-length over a non-list (LIST), a
-		// dotted list's tail wherever a walk reaches it (length, the map* walks), a
-		// mapcan/mapcon piece that is no list, and the multi-list map* value path, which
-		// reported CAR. The twins are LispEvaluatorTest, JvmLispCompilerTest and
+		// dotted list's tail wherever a walk reaches it (length, the map* walks), and the
+		// multi-list map* value path, which reported CAR. The twins are
+		// LispEvaluatorTest, JvmLispCompilerTest and
 		// WasmLispCompilerIntegrationTest's
 		// listConsumersBeyondTheFirstSetNameTheOperator.
 		String source = """
@@ -21014,11 +21014,8 @@ class LispEvaluatorTest {
 				(print (te (lambda () (mapc #'1+ *te-dotted*))))
 				(print (te (lambda () (mapcan #'list *te-dotted*))))
 				(print (te (lambda () (maplist #'car *te-dotted*))))
-				(print (te (lambda () (mapcan (lambda (x) x) '(1 2)))))
-				(print (te (lambda () (mapcon (lambda (x) 5) '(1 2)))))
 				(print (te (lambda () (funcall #'mapcar #'+ '(1 2) *te-five*))))
 				(print (te (lambda () (funcall #'mapcar #'+ '(1 2) *te-dotted*))))
-				(print (te (lambda () (funcall #'mapcan (lambda (x y) x) '(1 2) '(3 4)))))
 				(print (list (reverse '(1 2)) (member 1 *te-dotted*) (member 3 '(1 2)) (assoc 2 '((1 . a) (2 . b)))
 				             (append '(1) 2) (mapcan #'list '(1 2)) (list-length '(1 2)) (mapcar #'+ '(1 2 3) '(1 2))))
 				""";
@@ -21052,11 +21049,8 @@ class LispEvaluatorTest {
 				("MAPC: The value 3 is not of type LIST" 3 LIST)
 				("MAPCAN: The value 3 is not of type LIST" 3 LIST)
 				("MAPLIST: The value 3 is not of type LIST" 3 LIST)
-				("MAPCAN: The value 1 is not of type LIST" 1 LIST)
-				("MAPCON: The value 5 is not of type LIST" 5 LIST)
 				("MAPCAR: The value 5 is not of type LIST" 5 LIST)
 				("MAPCAR: The value 3 is not of type LIST" 3 LIST)
-				("MAPCAN: The value 1 is not of type LIST" 1 LIST)
 				((2 1) (1 2 . 3) NIL (2 . B) (1 . 2) (1 2) 2 (2 4))""");
 	}
 

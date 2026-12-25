@@ -134,6 +134,12 @@ final class WasmFunctionCallCompiler {
 	}
 
 	private static void compileResolvedCall(String name, LispCons cons, WasmLispCompiler.Ctx ctx, boolean tail) {
+		LispVal aref = LispMacroExpander.bitOfAnotherRank(cons);
+		if (aref != null) {
+			ctx.tailPosition = tail;
+			WasmExprCompiler.compileExpr(aref, ctx);
+			return;
+		}
 		WasmLispCompiler.WasmFunctionInfo fi = ctx.functions.get(name);
 		if (fi != null && ctx.fenvForwarders.contains(name) && cons.toList().size() - 1 <= ctx.callArityCeiling) {
 			// A name only the function namespace holds: the call applies what its cell

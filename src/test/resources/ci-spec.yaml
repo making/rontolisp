@@ -2230,6 +2230,13 @@ cases:
         (print (length (union (progn (setq ci-sdo-log (cons 3 ci-sdo-log)) (list 1 3))
                               (progn (setq ci-sdo-log (cons 4 ci-sdo-log)) (list 2 3)))))
         (print (reverse ci-sdo-log)))
+      ;; The :test of a set operation takes the first list's element first.
+      (let ((ci-sdo-in-order t))
+        (flet ((ci-sdo-test (a b) (unless (< a 10 b) (setq ci-sdo-in-order nil)) nil))
+          (print (list (length (union (list 1 2) (list 11 12) :test #'ci-sdo-test))
+                       (length (nunion (list 1 2) (list 11 12) :test #'ci-sdo-test))
+                       (length (funcall #'union (list 1 2) (list 11 12) :test #'ci-sdo-test))
+                       ci-sdo-in-order))))
       (let ((ci-sdo-nil (list nil)))
         (print (list (remove 'a '(a b a c) :key (car ci-sdo-nil))
                      (count 'a '(a b a) :test (car ci-sdo-nil))
@@ -2250,6 +2257,7 @@ cases:
       T
       3
       (1 2 3 4)
+      (4 4 4 T)
       ((B C) 2 1 B 2 2 (3 4) (2 . B) (2 . B))
   # complement answers a lambda covering every designator arity up to three, not just
   # the one-argument predicate case: ANSI's remove.order.2 / delete.order.2 /
@@ -21709,6 +21717,9 @@ cases:
       (print (equalp #(1 "A" (2 3)) #(1 "a" (2 3.0))))
       (print (equalp #(1) #(1 2)))
       (print (equalp #(1) "x"))
+      ;; a string is the vector of its characters
+      (print (list (equalp "ab" (vector #\A #\b)) (equalp (vector #\a #\b) "aB") (equalp "ab" #(1 2))
+                   (equalp (vector "ab") (vector (vector #\a #\b)))))
       ;; fill-pointer vectors compare by their active elements, not capacity
       (flet ((ci-fpv (n extra)
                (let ((v (make-array 0 :adjustable t :fill-pointer 0)))
@@ -21738,6 +21749,7 @@ cases:
       T
       NIL
       NIL
+      (T T NIL T)
       (T T NIL T)
       (T T T 1 T NIL NIL K NIL)
   - name: streamp-standard-output-designator
@@ -23620,12 +23632,16 @@ cases:
       (print (mapcan (lambda (a b) (if (> b 2) (list a) nil)) '(1 2 3) '(1 2 3 4)))
       (print (apply (function mapcan) (function list) '((1 2) (3 4))))
       (print (funcall (function mapcan) (function list) '(1 2 3)))
+      ;; A piece is the cdr of what stands before it, an atom too.
+      (print (list (mapcan (constantly 1) '(a)) (mapcan #'identity (list (list 1) 2))
+                   (funcall #'mapcan #'cons (list 1 2) '(3 4))))
     expected: |
       (1 3 2 4)
       (1 3 5 2 4 6)
       (3)
       (1 3 2 4)
       (1 2 3)
+      (1 (1 . 2) (1 2 . 4))
 
   - name: maplist-over-many-lists
     source: |
@@ -23648,10 +23664,12 @@ cases:
       (print (mapcon (function list) '(1 2) '(3 4)))
       (print (apply (function mapcon) (function list) '((1 2) (3 4))))
       (print (funcall (function mapcon) (lambda (x) (list (car x))) '(1 2 3)))
+      (print (list (mapcon (constantly 5) '(1 2)) (funcall #'mapcon (constantly 5) '(1 2) '(3))))
     expected: |
       ((1 2) (3 4) (2) (4))
       ((1 2) (3 4) (2) (4))
       (1 2 3)
+      (5 5)
 
   - name: mapl-over-many-lists
     source: |
@@ -24141,6 +24159,19 @@ cases:
                                  :start (funcall *ci-order-note* 1))
                    (read-sequence (list 0 0 0) (make-string-input-stream "abc") :end 3 :start (funcall *ci-order-note* 0))))
       (print (ci-order-seen))
+      ;; What a place is modified by runs before the place is read, and the default of a
+      ;; place that is only stored runs once, for its effect; the compiled eval alike.
+      (print (let ((x 0) (y 0) (l (list 0 5)) (p (list 'a 1 'b 2)) (log nil))
+               (flet ((n (tag v) (push tag log) v))
+                 (list (incf x (setf x 1)) x (decf y (setf y 1)) y
+                       (incf (car l) (progn (setf (car l) 7) 1)) l
+                       (remf p (progn (setq p (list 'b 3 'c 4)) 'b)) p
+                       (setf (get (n 1 'ci-order-symbol) (n 2 'k) (n 3 nil)) (n 4 5))
+                       (get 'ci-order-symbol 'k) (reverse log)))))
+      (print (list (eval '(let ((x 0)) (list (incf x (setf x 1)) x)))
+                   (eval '(let* ((n 0) (d 0) (p (list (list 'a 1 'k 2))))
+                            (setf (getf (car (progn (incf n) p)) 'k (incf d)) 9)
+                            (list n d p)))))
       ;; Of a keyword spelled twice the leftmost value counts (CLHS 3.4.1.4) and both are
       ;; evaluated: the call, the applied function, and the reversed trace of the call.
       (defmacro ci-order-twice (op args key first second)
@@ -24201,6 +24232,8 @@ cases:
       (1 2 3)
       ("abc" 3)
       (2 1 0)
+      (2 2 0 0 8 (8 5) T (C 4) 5 5 (1 2 3 4))
+      ((2 2) (1 1 ((A 1 K 9))))
       ((2 2 (2 1)) (NIL NIL (2 1)) (0 0 (2 1)) (3 3 (2 1)))
       ((16 16 (2 1)) ((1 0 0) (1 0 0) (2 1)) (#(0 2 3) #(0 2 3) (2 1)) ((1 7 8) (1 7 8) (2 1)) (#(7 2 3) #(7 2 3) (2 1)))
       ((#(1 1) #(1 1) (2 1)) (#(1 2) #(1 2) (2 1)) (#(1 1) #(1 1) (2 1)) 1 (#(1 2 3) #(1 2 3) (2 1)) (#(3 4) #(3 4) (2 1)))
@@ -27885,7 +27918,7 @@ cases:
       ;; wherever the backend compiled it: a condition-position compare, a fused
       ;; integer tree, a counted loop, a function value, a two-argument rounding,
       ;; and the shared rewrites under the operator they become (zerop -> =,
-      ;; evenp -> mod, logtest -> logand, incf and #'1+ -> +), and a store into a
+      ;; evenp and logtest -> logand, incf and #'1+ -> +), and a store into a
       ;; packed float array under (setf aref), which takes any real.
       (defun ci-ot-print (thunk)
         (handler-case (funcall thunk) (error (e) (princ-to-string e))))
@@ -27912,7 +27945,7 @@ cases:
       "<: The value NIL is not of type REAL"
       ">=: The value NIL is not of type REAL"
       "=: The value NIL is not of type NUMBER"
-      "MOD: The value NIL is not of type REAL"
+      "LOGAND: The value NIL is not of type INTEGER"
       "<: The value NIL is not of type REAL"
       "+: The value NIL is not of type NUMBER"
       "*: The value NIL is not of type NUMBER"
@@ -28357,8 +28390,8 @@ cases:
   # .kb/error-handling.md, "A wrong-type argument names its operator": the list
   # consumers beyond the first set -- reverse/nreverse (SEQUENCE), append, the
   # member/assoc/rassoc scans, list-length, a dotted list's tail under length and
-  # the map* walks, a mapcan/mapcon piece that is no list, the multi-list map*
-  # value path -- report OP: The value X is not of type T on every backend.
+  # the map* walks, the multi-list map* value path -- report OP: The value X is not
+  # of type T on every backend.
   # A sequence operator, an array accessor and a hash-table accessor handed a value that
   # is none of those: the operator's type-error naming SEQUENCE / ARRAY / HASH-TABLE --
   # one row per mechanism (WrongTypeArgumentFixture holds the backend suites to every
@@ -28454,6 +28487,40 @@ cases:
       ("LENGTH: The value #2A((0 0) (0 0)) is not of type SEQUENCE" #2A((0 0) (0 0)) SEQUENCE)
       ("WRITE-SEQUENCE: The value #2A((0 0) (0 0)) is not of type SEQUENCE" #2A((0 0) (0 0)) SEQUENCE)
       (2 (1 2) #(1 2 3) "bc" #(1 2) 0 :NONE)
+  # An argument outside an operator's domain is a type-error that holds it: a sequence
+  # operator meets the tail of a dotted list, elt the elements behind a fill pointer.
+  - name: list-sequence-and-integer-operators-refuse-an-argument-outside-their-type
+    source: |
+      (defun ci-rao (&rest thunks)
+        (print (mapcar (lambda (thunk)
+                         (handler-case (list :value (funcall thunk)) (type-error (e) (type-error-datum e))))
+                       thunks)))
+      (defvar *ci-rao-dotted* '(a b c . d))
+      (ci-rao (lambda () (butlast 'a)) (lambda () (butlast 'a 2)) (lambda () (nbutlast 'a)) (lambda () (ldiff 10 'a))
+              (lambda () (pairlis 'a '(1))) (lambda () (copy-alist '((a . b) . c))) (lambda () (last '(a b) -1))
+              (lambda () (butlast (list 'a 'b) -1)) (lambda () (funcall #'butlast 'a)) (lambda () (butlast *ci-rao-dotted*)))
+      (ci-rao (lambda () (find 'e *ci-rao-dotted*)) (lambda () (position 'e *ci-rao-dotted* :start 1))
+              (lambda () (find-if #'null *ci-rao-dotted*)) (lambda () (position-if #'null *ci-rao-dotted*))
+              (lambda () (count 'e *ci-rao-dotted*)) (lambda () (remove 'e *ci-rao-dotted*))
+              (lambda () (substitute 'x 'e *ci-rao-dotted*)) (lambda () (remove-duplicates *ci-rao-dotted*))
+              (lambda () (every #'identity *ci-rao-dotted*)) (lambda () (reduce #'list *ci-rao-dotted*))
+              (lambda () (delete 'a (list* 'a 'b 'd))) (lambda () (delete-if #'null (list* nil 'b 'd))))
+      (ci-rao (lambda () (funcall #'find 'e *ci-rao-dotted*)) (lambda () (funcall #'position-if #'null *ci-rao-dotted*))
+              (lambda () (funcall #'count-if #'null *ci-rao-dotted*)) (lambda () (funcall #'remove 'e *ci-rao-dotted*))
+              (lambda () (funcall #'some #'null *ci-rao-dotted*)) (lambda () (funcall #'reduce #'list *ci-rao-dotted*)))
+      (let ((v (make-array 5 :fill-pointer 3 :initial-element 7))
+            (s (make-array 4 :element-type 'character :fill-pointer 2 :initial-element #\a)))
+        (ci-rao (lambda () (elt v 2)) (lambda () (elt v 4)) (lambda () (setf (elt v 3) 1)) (lambda () (elt s 3))
+                (lambda () (setf (elt s 2) #\b)) (lambda () (elt v -1)) (lambda () (funcall #'elt v 4))
+                (lambda () (aref v 4))))
+      (ci-rao (lambda () (evenp 1.2)) (lambda () (oddp 1.5)) (lambda () (funcall #'evenp 2.0)) (lambda () (isqrt 1.5))
+              (lambda () (isqrt 1/2)) (lambda () (list (evenp -3) (oddp -3) (evenp (expt 2 70)) (oddp (1+ (expt 2 70))))))
+    expected: |
+      (A A A 10 A C -1 -1 A (:VALUE (A B)))
+      (D D D D D D D D D D D D)
+      (D D D D D D)
+      ((:VALUE 7) 4 3 3 2 -1 4 (:VALUE 7))
+      (1.2 1.5 2.0 1.5 1/2 (:VALUE (NIL T T T)))
   - name: fill-pointer-surface-refuses-a-vector-without-one
     sbcl: 'implementation-dependent: report text and expected type; #d printing (reference/data-types.md)'
     source: |
@@ -28473,7 +28540,7 @@ cases:
       ("(SETF FILL-POINTER): The value 3 is not of type (INTEGER 0 2)" 3 (INTEGER 0 2))
       (:NOT-A-TYPE-ERROR "VECTOR-POP: there is nothing left to pop")
   - name: list-consumers-beyond-the-first-set-name-the-operator
-    sbcl: 'implementation-dependent: report text; mapcan/mapcon of atoms and dotted lists are undefined'
+    sbcl: 'implementation-dependent: report text; the map functions over a dotted list are undefined'
     source: |
       (defun ci-lcb (thunk)
         (handler-case (funcall thunk)
@@ -28503,11 +28570,8 @@ cases:
       (print (ci-lcb (lambda () (mapc #'1+ *ci-lcb-dotted*))))
       (print (ci-lcb (lambda () (mapcan #'list *ci-lcb-dotted*))))
       (print (ci-lcb (lambda () (maplist #'car *ci-lcb-dotted*))))
-      (print (ci-lcb (lambda () (mapcan (lambda (x) x) '(1 2)))))
-      (print (ci-lcb (lambda () (mapcon (lambda (x) 5) '(1 2)))))
       (print (ci-lcb (lambda () (funcall #'mapcar #'+ '(1 2) *ci-lcb-five*))))
       (print (ci-lcb (lambda () (funcall #'mapcar #'+ '(1 2) *ci-lcb-dotted*))))
-      (print (ci-lcb (lambda () (funcall #'mapcan (lambda (x y) x) '(1 2) '(3 4)))))
       (print (ci-lcb (lambda () (union '(1) *ci-lcb-five*))))
       (print (ci-lcb (lambda () (subsetp *ci-lcb-five* '(1)))))
       (print (ci-lcb (lambda () (intersection *ci-lcb-dotted* '(1)))))
@@ -28537,11 +28601,8 @@ cases:
       ("MAPC: The value 3 is not of type LIST" 3 LIST)
       ("MAPCAN: The value 3 is not of type LIST" 3 LIST)
       ("MAPLIST: The value 3 is not of type LIST" 3 LIST)
-      ("MAPCAN: The value 1 is not of type LIST" 1 LIST)
-      ("MAPCON: The value 5 is not of type LIST" 5 LIST)
       ("MAPCAR: The value 5 is not of type LIST" 5 LIST)
       ("MAPCAR: The value 3 is not of type LIST" 3 LIST)
-      ("MAPCAN: The value 1 is not of type LIST" 1 LIST)
       ("UNION: The value 5 is not of type LIST" 5 LIST)
       ("SUBSETP: The value 5 is not of type LIST" 5 LIST)
       ("INTERSECTION: The value 3 is not of type LIST" 3 LIST)
@@ -28549,9 +28610,9 @@ cases:
       ((2 1) (1 2 . 3) NIL (2 . B) (1 . 2) (1 2) 2 (2 4))
   # .kb/error-handling.md, "A wrong-type argument names its operator": char/schar
   # of a non-string (STRING), a (setf char|schar) place's string and subscript
-  # under (SETF CHAR)/(SETF SCHAR), a string-holding aref/elt place's subscript
-  # under (SETF AREF) as its array arm's, row-major-aref's under
-  # (SETF ROW-MAJOR-AREF).
+  # under (SETF CHAR)/(SETF SCHAR), a string-holding aref place's subscript
+  # under (SETF AREF) as its array arm's, an elt place's under ELT,
+  # row-major-aref's under (SETF ROW-MAJOR-AREF).
   - name: string-accesses-name-the-operator
     sbcl: 'implementation-dependent: type-error report text, expected types and character name printing'
     source: |
@@ -28591,7 +28652,7 @@ cases:
       ("(SETF CHAR): The value 5 is not of type STRING" 5 STRING)
       ("(SETF SCHAR): The value FOO is not of type STRING" FOO STRING)
       ("(SETF AREF): The value NIL is not of type INTEGER" NIL INTEGER)
-      ("(SETF AREF): The value NIL is not of type INTEGER" NIL INTEGER)
+      ("ELT: The value NIL is not of type INTEGER" NIL INTEGER)
       ("(SETF ROW-MAJOR-AREF): The value NIL is not of type INTEGER" NIL INTEGER)
       ("xb" "zy" #\x #\y #\é)
   # .kb/error-handling.md, "A wrong-type argument names its operator": a
@@ -28702,7 +28763,7 @@ cases:
       ("AREF: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
       ("AREF: The value -1 is not of type (INTEGER 0 (3))" -1 (INTEGER 0 (3)))
       ("AREF: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
-      ("AREF: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
+      ("ELT: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
       ("ELT: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
       ("ELT: The value -1 is not of type (INTEGER 0 (3))" -1 (INTEGER 0 (3)))
       ("AREF: The value 1180591620717411303424 is not of type (INTEGER 0 (3))" 1180591620717411303424 (INTEGER 0 (3)))
@@ -28790,7 +28851,7 @@ cases:
       (#\b #\😀 #\c #\a #\c)
       ("AREF: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
       ("ROW-MAJOR-AREF: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
-      ("CHAR: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
+      ("ELT: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
       ("CHAR: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
       ("AREF: The value -1 is not of type (INTEGER 0 (3))" -1 (INTEGER 0 (3)))
       ("ROW-MAJOR-AREF: The value 1180591620717411303424 is not of type (INTEGER 0 (3))" 1180591620717411303424 (INTEGER 0 (3)))
@@ -44458,8 +44519,14 @@ standalone:
                     (bit-vector-p (coerce '(1 0) 'bit-vector))
                     (bit-vector-p (concatenate 'bit-vector '(1) #(0)))
                     (let ((s 'bit-vector)) (array-element-type (coerce '(1 0) s))))))
+      ;; bit and sbit take a subscript for every dimension, none of a rank 0 array
+      (print (let ((a (make-array '(2 2) :element-type 'bit :initial-element 0))
+                   (z (make-array nil :element-type 'bit :initial-element 0)))
+               (setf (bit a 0 1) 1 (sbit z) 1)
+               (list (bit a 0 1) (sbit a 0 0) (bit z) (incf (sbit a 1 1)) a (bit #*01 1))))
     stdout: |
       ((T T T T NIL T NIL NIL) (T T NIL NIL T BIT (SIMPLE-BIT-VECTOR 4) (BIT-VECTOR 4) T NIL) (#*0100 #*1110 #*1010 #*0101 #*1011 #*0001 #*1000 #*0010 #*1101 #*0111 #*1001) (T #*1010 #2A((0 1) (1 0))) (BIT BIT T T BIT))
+      (1 0 1 1 #2A((0 1) (0 1)) 1)
   # The stamp survives the sequence operators, printing spells #* and class-of
   # answers bit-vector.
   - name: bit-vector-preservation-across-sequence-ops

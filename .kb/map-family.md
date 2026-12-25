@@ -24,18 +24,20 @@ plausible WRONG list, not an error.
 - `BuiltinFunctionWrappers.mapFamilyWrapper` (value path, RUNTIME count): one
   `(lambda (f l &rest more) ...)` for all six. Every cursor is `%check-list`ed as it is taken (the
   initial lists and each `cdr` step), so **`(member nil ls)` is exhaustion** and a non-list or
-  dotted tail is the operator's type-error, as in call position.
+  dotted tail is the operator's type-error, as in call position. `mapcan`/`mapcon` over N lists collect their
+  pieces and are the one-list call over them; `#'car` there would put the name in every module's data (`projection`).
 - Wrappers are injected UNGATED; `--optimize` strips unreferenced ones. **Never gate them on
   `referencesFunctionValue`**: a missed reference then answers one list silently. Interpreter
   built-ins ARE the function objects, so `maplist`/`mapcon`/`mapl` also need `defineFunction`
   registrations, else `#'maplist` is undefined while both compile backends wrap it happily.
 
 ## Errors
-A non-list argument, a dotted list's tail and a non-list PIECE a `mapcan`/`mapcon` function answers
+A non-list argument and a dotted list's tail
 are the operator's catchable `type-error`, `<NAME>: The value X is not of type LIST`, on every
 backend (wasm-GC: EH mode; a trap outside it); `nil` is a valid empty list
 (`.kb/error-handling.md`, "A wrong-type argument names its operator"). The check sits at the walk's
-END, so it costs no loop a test. `(mapcan #'list)`
+END, so it costs no loop a test. **A `mapcan`/`mapcon` piece is never checked**: it becomes the cdr of what stands
+before it, an atom too, as `nconc` has it (`(mapcan (constantly 1) '(a))` is 1, ANSI `mapcan.11`, `mapcon.4`). `(mapcan #'list)`
 -> `<NAME> expects at least 2 arguments` (`LispEvaluator.requireMapLists`, `expandMapFamily`, and
 an `UnsupportedOperationException` from the emitter -- a compile error, the count is static).
 

@@ -165,7 +165,7 @@ public final class LispPreludeLibrary {
 				         (or (eql a b)
 				             (and (equal (%obj-tag a) (%obj-tag b))
 				                  (equalp (%obj-slots a) (%obj-slots b)))))
-				        ((and (%arrayp a) (%arrayp b))
+				        ((and (arrayp a) (arrayp b))
 				         (and (if (and (vectorp a) (vectorp b))
 				                  (= (length a) (length b))
 				                  (equal (array-dimensions a) (array-dimensions b)))
@@ -206,7 +206,7 @@ public final class LispPreludeLibrary {
 		// every backend has, so one definition serves all four.
 		SOURCES.put(LispNames.LDIFF, """
 				(defun ldiff (%ld-list %ld-object)
-				  (do ((%ld-tail %ld-list (cdr %ld-tail))
+				  (do ((%ld-tail (%check-list %ld-list 'ldiff) (cdr %ld-tail))
 				       (%ld-acc nil))
 				      ((atom %ld-tail)
 				       (if (eql %ld-tail %ld-object)
@@ -4614,7 +4614,7 @@ public final class LispPreludeLibrary {
 		// walking, and the cut is a single rplacd on the last cell that survives.
 		SOURCES.put(LispNames.NBUTLAST, """
 				(defun nbutlast (%nb-list &optional (%nb-n 1))
-				  (let ((%nb-len 0) (%nb-p %nb-list))
+				  (let ((%nb-len 0) (%nb-p (%check-list %nb-list 'nbutlast)))
 				    (while (consp %nb-p)
 				      (setq %nb-len (+ %nb-len 1))
 				      (setq %nb-p (cdr %nb-p)))
