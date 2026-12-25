@@ -980,16 +980,15 @@ class ClojureLibraryTest {
 			}
 		});
 		// class answers a class name as a keyword, and a class name has no slash (the
-		// class rows' bases neither, nor a host class's keys, nor a designator a
-		// hierarchy
-		// reads as its keyword); ns-name a namespace's name
+		// class table's bases neither, nor a host class's keys, nor a class value a
+		// hierarchy reads as its keyword); ns-name a namespace's name
 		// as a symbol, which has none either; the Ring adapter its options' and request
 		// map's fixed key names and a method or scheme, HTTP tokens that admit no slash;
 		// the HTTP client its options' and response map's fixed key names; Throwable->map
 		// a class name as a symbol; clojure.java.io a value's class name; cast a host
 		// class's kind keyword; a class value its kind keyword, and instance? of one its
 		// class name's keyword
-		Set<String> slashless = Set.of("RONTOLISP::%CLOJURE-EXCEPTION-CLASS", "RONTOLISP::%CLOJURE-CLASS-KEYWORDS",
+		Set<String> slashless = Set.of("RONTOLISP::%CLOJURE-EXCEPTION-CLASS", "RONTOLISP::%CLOJURE-CLASS-KEYWORD",
 				"RONTOLISP::%CLOJURE-READER-VALUE-CLASS", "RONTOLISP::%CLOJURE-INSTANT-CLASS",
 				"RONTOLISP::%CLOJURE-HOST-CLASS-KEYS", "RONTOLISP::%CLOJURE-NS-NAME",
 				"RONTOLISP::%CLOJURE-RING-KEYWORD", "RONTOLISP::%CLOJURE-RING-MAP", "RONTOLISP::%CLOJURE-RING-OPTION",

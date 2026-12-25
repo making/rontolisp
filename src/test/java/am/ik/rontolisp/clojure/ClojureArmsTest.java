@@ -504,6 +504,12 @@ class ClojureArmsTest {
 		assertThat(
 				ClojureArms.scan(read("(rontolisp::%clojure-delay (lambda () 1))"), ClojureArms.Family.DELAY).builds())
 			.isTrue();
+		// the class rows of a family's values are a statement of that family alone
+		List<LispVal> rows = read("(rontolisp::%clojure-note-value-classes \"delay\" '((\"a.D\" \"a.I\")) c%h-supers)"
+				+ " (rontolisp::%clojure-note-value-classes \"var\" '((\"a.V\" \"a.I\")) c%h-supers)");
+		assertThat(ClojureArms.scan(rows, ClojureArms.Family.DELAY).strips()).isTrue();
+		assertThat(ClojureArms.strip(rows, ClojureArms.Family.DELAY)).containsExactly(rows.get(1));
+		assertThat(ClojureArms.scan(rows, ClojureArms.Family.VOLATILE).arms()).isFalse();
 	}
 
 	@Test

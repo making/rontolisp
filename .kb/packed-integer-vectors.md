@@ -243,13 +243,6 @@ Machinery: [wasm-int-fusion.md](wasm-int-fusion.md).
   to preserve argument evaluation order. An asyncMode `rontolisp:async-defun` is excluded even
   when its rewritten plain defun qualifies textually ([async-await.md](async-await.md)).
 
-## The heap-type encoding landmine
-`WasmWriter.writeHeapType` treated any value >= 0x40 as an abstract heap-type code, so
-`ref.test`/`ref.cast`/`ref.null` of type indices 64+ produced "invalid heap type" modules. The
-boundary is now 0x60 (the abstract range starts at `exn` 0x69), so indices up to 95 encode
-correctly. **Trigger: if such a target ever reaches index 96, split the int-parameter
-disambiguation into `writeAbstractHeapType`/`writeTypeIndex`.**
-
 ## Tests
 - `packedIntVector*` in `LispEvaluatorTest` / `JvmLispCompilerTest` /
   `WasmLispCompilerIntegrationTest`; ci-spec `packed-integer-vectors`;
