@@ -22214,7 +22214,9 @@ class WasmLispCompilerIntegrationTest {
 		for (String[] program : new String[][] {
 				{ am.ik.rontolisp.SpecialReadByNameFixture.SOURCE, am.ik.rontolisp.SpecialReadByNameFixture.EXPECTED },
 				{ am.ik.rontolisp.SpecialReadByNameFixture.SET_SOURCE,
-						am.ik.rontolisp.SpecialReadByNameFixture.SET_EXPECTED } }) {
+						am.ik.rontolisp.SpecialReadByNameFixture.SET_EXPECTED },
+				{ am.ik.rontolisp.SpecialReadByNameFixture.BUILT_SOURCE,
+						am.ik.rontolisp.SpecialReadByNameFixture.BUILT_EXPECTED } }) {
 			assertThat(compileAndRunProgram(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(program[0],
 					am.ik.rontolisp.reader.Features.WASM, true, false)))
 				.isEqualTo(program[1]);
