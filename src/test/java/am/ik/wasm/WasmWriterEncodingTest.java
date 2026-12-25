@@ -48,10 +48,26 @@ class WasmWriterEncodingTest {
 		assertThat(enc(w -> w.writeRefType(false, Type.EQ.code()))).containsExactly(0x64, 0x6D);
 		assertThat(enc(w -> w.writeRefType(true, 3))).containsExactly(0x63, 0x03);
 		assertThat(enc(w -> w.writeRefType(false, 3))).containsExactly(0x64, 0x03);
-		// A concrete index whose value falls in the abstract range's numeric span is
-		// still an index: writeHeapType disambiguates by range, and 0x6D as an INDEX
-		// (109) is far above anything the backend allocates.
-		assertThat(enc(w -> w.writeRefType(true, 40))).containsExactly(0x63, 0x28);
+	}
+
+	@Test
+	void aTypeIndexIsAnIndexWhateverItsValue() {
+		// The s33 of an index from 64 on takes a byte more to keep the sign clear.
+		// Without it 96 and up read back as the abstract types, and 128 as index 0.
+		for (int index : new int[] { 63, 64, 95, 96, 98, 104, 117, 127, 128, 200, 8192 }) {
+			byte[] s33 = enc(w -> w.writeSignedLeb128(index));
+			assertThat(enc(w -> w.writeHeapType(index))).as("heap type %d", index).containsExactly(s33);
+			assertThat(enc(w -> w.writeRefType(true, index))).as("(ref null %d)", index)
+				.startsWith(0x63)
+				.endsWith(s33)
+				.hasSize(1 + s33.length);
+			assertThat(enc(w -> w.writeRefType(false, index))).as("(ref %d)", index)
+				.startsWith(0x64)
+				.endsWith(s33)
+				.hasSize(1 + s33.length);
+		}
+		assertThat(enc(w -> w.writeHeapType(96))).containsExactly(0xE0, 0x00);
+		assertThat(enc(w -> w.writeHeapType(128))).containsExactly(0x80, 0x01);
 	}
 
 	@Test

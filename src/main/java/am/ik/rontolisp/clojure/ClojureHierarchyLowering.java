@@ -2,15 +2,15 @@ package am.ik.rontolisp.clojure;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Deque;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.TreeSet;
 
 import am.ik.rontolisp.LispChar;
 import am.ik.rontolisp.LispCons;
@@ -259,24 +259,7 @@ final class ClojureHierarchyLowering {
 		LispVal newMap = ClojureCollectionLowering.tableFromPlist(
 				hfn("LIST", hkey("parents"), newParents, hkey("ancestors"), newAnc, hkey("descendants"), newDesc));
 		runtime.add(hdefun("C%H-NEW-MAP", List.of(newParents, newAnc, newDesc), newMap));
-		LispVal remake = hfn("C%H-NEW-MAP", parents, hfn("CAR", parts), hfn("CAR", hfn("CDR", parts)));
-		// (defun c%h-derive (h child parent) ...)
-		runtime.add(hdefun("C%H-DERIVE", List.of(h, child, parent),
-				hlet(List.of(ClojureLowerUtil.list(parents, hfn("C%H-COPY-TABLE", hfn("GETHASH", hkey("parents"), h)))),
-						hfn("SETF", hfn("GETHASH", child, parents),
-								hfn("C%H-SET-ADD", hfn("C%H-GET-SET", parents, child), parent)),
-						hlet(List.of(ClojureLowerUtil.list(parts, hfn("C%H-REBUILD", parents))), remake))));
-		// (defun c%h-underive (h child parent) ...)
-		runtime.add(hdefun("C%H-UNDERIVE", List.of(h, child, parent),
-				hlet(List.of(ClojureLowerUtil.list(parents, hfn("C%H-COPY-TABLE", hfn("GETHASH", hkey("parents"), h))),
-						hmiss(miss)),
-						hlet(List.of(ClojureLowerUtil.list(pc, hfn("GETHASH", child, parents, miss))),
-								hfn("IF", hfn("EQ", pc, miss), ClojureLowering.NIL_CONST,
-										hlet(List.of(ClojureLowerUtil.list(nt, hfn("C%H-COPY-TABLE", hfn("CADR", pc)))),
-												hfn("REMHASH", parent, nt),
-												hfn("SETF", hfn("GETHASH", child, parents),
-														hfn("LIST", ClojureCollectionLowering.SET_TAG, nt))))),
-						hlet(List.of(ClojureLowerUtil.list(parts, hfn("C%H-REBUILD", parents))), remake))));
+		runtime.addAll(deriveDefuns(ctx));
 		// (defun c%h-vec-isa? (h c p i n m) ...): element-wise vector derivation
 		runtime.add(hdefun("C%H-VEC-ISA?", List.of(h, c, p, i, n, m),
 				hfn("IF", hfn("NOT", hfn("EQL", n, m)), ClojureLowering.NIL_CONST,
@@ -290,12 +273,10 @@ final class ClojureHierarchyLowering {
 						ClojureLowering.NIL_CONST, setv)));
 		// isa? and the parents/ancestors/descendants reads, the class rows' versions
 		// where a class is spelled
-		if (ctx.usedClassChains) {
+		List<LispVal> rows = ctx.usedClassChains ? classRowForms(ctx, false) : List.of();
+		if (!rows.isEmpty()) {
 			runtime.addAll(classChainRuntime(ctx));
-			runtime.add(supersForm(ctx.pendingClassRows(), false));
-			if (ctx.classObjects) {
-				runtime.add(classObjectsForm(ctx));
-			}
+			runtime.addAll(rows);
 		}
 		else {
 			runtime.add(isaDefun(false, false));
@@ -426,8 +407,9 @@ final class ClojureHierarchyLowering {
 	}
 
 	/**
-	 * The class rows: an alist of class name to its bases ({@link ClojureClassBases}),
-	 * {@code t} for a class whose bases are unknown ({@link ClojureClassBases#KINDS}).
+	 * The class table: a class name to the names of its bases
+	 * ({@link ClojureClassBases}), {@code t} for a class whose bases are unknown (a
+	 * record's or deftype's).
 	 */
 	static final String CLASS_SUPERS = "C%H-SUPERS";
 
@@ -439,16 +421,6 @@ final class ClojureHierarchyLowering {
 	 */
 	static final String CLASS_KINDS = "C%H-KINDS";
 
-	/**
-	 * The names among the class rows whose class reads as a class object in value
-	 * position ({@link ClojureInteropLowering#readsAsClassObject}), set where the program
-	 * can hold one ({@link ClojureLowering#classObjects}): what the hierarchy readers
-	 * answer such a class's keyword as -- the host's class object, a designator where no
-	 * host is -- and, where no host is, what a designator of one reads as in a hierarchy
-	 * (its keyword).
-	 */
-	static final String CLASS_OBJECTS = "C%H-CLASS-OBJECTS";
-
 	/** {@code clojure.lisp}'s class keywords to host class objects ("Class values"). */
 	private static final String HOST_VALUES = "RONTOLISP::%CLOJURE-CLASS-HOST-VALUES";
 
@@ -456,7 +428,8 @@ final class ClojureHierarchyLowering {
 	private static final String DESIGNATOR_VALUES = "RONTOLISP::%CLOJURE-CLASS-DESIGNATOR-VALUES";
 
 	/**
-	 * {@code clojure.lisp}'s designator of a row class to its keyword ("Class values").
+	 * {@code clojure.lisp}'s class value of a class the table holds to its keyword
+	 * ("Class values").
 	 */
 	private static final String DESIGNATOR_KEY = "RONTOLISP::%CLOJURE-CLASS-DESIGNATOR-KEY";
 
@@ -478,9 +451,8 @@ final class ClojureHierarchyLowering {
 	}
 
 	/**
-	 * {@link #isaDefun(boolean, boolean)}, with {@code designators} reading a designator
-	 * of a row class, on either side, as its class keyword first
-	 * ({@link #CLASS_OBJECTS}).
+	 * {@link #isaDefun(boolean, boolean)}, with {@code designators} reading a class
+	 * value, on either side, as its key first ({@link #classKeyBinding}).
 	 */
 	private static LispVal isaDefun(boolean classes, boolean host, boolean designators) {
 		LispSymbol h = new LispSymbol("h");
@@ -503,11 +475,58 @@ final class ClojureHierarchyLowering {
 								hfn("C%H-SET-LIST", hfn("C%H-GET-SET", hfn("GETHASH", hkey("ancestors"), h), child))),
 						ClojureLowering.TRUE_CONST, interfaceArm)));
 		if (designators) {
-			LispSymbol objects = new LispSymbol(CLASS_OBJECTS);
-			body = hlet(List.of(ClojureLowerUtil.list(child, hfn(DESIGNATOR_KEY, child, objects)),
-					ClojureLowerUtil.list(parent, hfn(DESIGNATOR_KEY, parent, objects))), body);
+			body = hlet(List.of(classKeyBinding(child), classKeyBinding(parent)), body);
 		}
 		return hdefun("C%H-ISA?", List.of(h, child, parent), body);
+	}
+
+	/**
+	 * The {@code let} pair rebinding a hierarchy verb's argument to the keyword a class
+	 * value stands under: the class keyword of a class the table holds, a kind's keyword
+	 * of its values' class ({@link #DESIGNATOR_KEY}).
+	 */
+	private static LispVal classKeyBinding(LispSymbol argument) {
+		return ClojureLowerUtil.list(argument, hfn(DESIGNATOR_KEY, argument, new LispSymbol(CLASS_SUPERS)));
+	}
+
+	/**
+	 * {@code (defun c%h-derive (h child parent) ...)} and {@code c%h-underive}: a new
+	 * hierarchy value with the pair added or taken out. A class value is derived under
+	 * the keyword a spelling of its class lowers to ({@link #classKeyBinding}), which the
+	 * host's walk reads beside the class object.
+	 */
+	private static List<LispVal> deriveDefuns(ClojureLowering ctx) {
+		LispSymbol h = new LispSymbol("h");
+		LispSymbol child = new LispSymbol("child");
+		LispSymbol parent = new LispSymbol("parent");
+		LispSymbol parents = new LispSymbol("parents");
+		LispSymbol parts = new LispSymbol("parts");
+		LispSymbol miss = new LispSymbol("miss");
+		LispSymbol pc = new LispSymbol("pc");
+		LispSymbol nt = new LispSymbol("nt");
+		LispVal remake = hfn("C%H-NEW-MAP", parents, hfn("CAR", parts), hfn("CAR", hfn("CDR", parts)));
+		LispVal copied = ClojureLowerUtil.list(parents, hfn("C%H-COPY-TABLE", hfn("GETHASH", hkey("parents"), h)));
+		LispVal rebuilt = hlet(List.of(ClojureLowerUtil.list(parts, hfn("C%H-REBUILD", parents))), remake);
+		List<LispVal> derive = new ArrayList<>(List.of(copied));
+		List<LispVal> underive = new ArrayList<>(List.of(copied, hmiss(miss)));
+		if (ctx.usedClassChains && ctx.classObjects) {
+			derive.add(classKeyBinding(child));
+			underive.add(classKeyBinding(child));
+		}
+		return List.of(
+				hdefun("C%H-DERIVE", List.of(h, child, parent),
+						hlet(derive,
+								hfn("SETF", hfn("GETHASH", child, parents),
+										hfn("C%H-SET-ADD", hfn("C%H-GET-SET", parents, child), parent)),
+								rebuilt)),
+				hdefun("C%H-UNDERIVE", List.of(h, child, parent),
+						hlet(underive, hlet(List.of(ClojureLowerUtil.list(pc, hfn("GETHASH", child, parents, miss))),
+								hfn("IF", hfn("EQ", pc, miss), ClojureLowering.NIL_CONST,
+										hlet(List.of(ClojureLowerUtil.list(nt, hfn("C%H-COPY-TABLE", hfn("CADR", pc)))),
+												hfn("REMHASH", parent, nt),
+												hfn("SETF", hfn("GETHASH", child, parents),
+														hfn("LIST", ClojureCollectionLowering.SET_TAG, nt))))),
+								rebuilt)));
 	}
 
 	/**
@@ -526,8 +545,8 @@ final class ClojureHierarchyLowering {
 
 	/**
 	 * {@link #readerDefuns(boolean, boolean, boolean)}, with {@code objects} answering
-	 * each class keyword of {@link #CLASS_OBJECTS} as the class value its name reads as:
-	 * the host's class object with {@code host}, else its designator, which a reader
+	 * the class keyword of each class the table holds as the class value its name reads
+	 * as: the host's class object with {@code host}, else its designator, which a reader
 	 * reads as the class keyword.
 	 */
 	private static List<LispVal> readerDefuns(boolean classes, boolean host, boolean refuses, boolean objects) {
@@ -551,27 +570,26 @@ final class ClojureHierarchyLowering {
 			parents = hfn("C%H-ADD-ALL", parents, hfn("RONTOLISP::%CLOJURE-CLASS-PARENTS", child, rows));
 			ancestors = hfn("C%H-ADD-ALL", ancestors, hfn("RONTOLISP::%CLOJURE-CLASS-ANCESTORS", h, child, rows));
 			if (refuses) {
-				descendants = hfn("IF", hfn("RONTOLISP::%CLOJURE-CLASS-ROWS", child, rows),
+				descendants = hfn("IF", hfn("RONTOLISP::%CLOJURE-NAMES-CLASS-P", child, rows),
 						hfn("RONTOLISP::%CLOJURE-CLASS-DESCENDANTS-REFUSAL"), descendants);
 			}
 		}
 		if (objects) {
-			LispSymbol names = new LispSymbol(CLASS_OBJECTS);
 			String values = host ? HOST_VALUES : DESIGNATOR_VALUES;
-			parents = hfn("C%H-ADD-ALL", hfn("C%H-EMPTY-SET"), hfn(values, hfn("C%H-SET-LIST", parents), names));
-			ancestors = hfn("C%H-ADD-ALL", hfn("C%H-EMPTY-SET"), hfn(values, hfn("C%H-SET-LIST", ancestors), names));
+			parents = hfn("C%H-ADD-ALL", hfn("C%H-EMPTY-SET"), hfn(values, hfn("C%H-SET-LIST", parents), rows));
+			ancestors = hfn("C%H-ADD-ALL", hfn("C%H-EMPTY-SET"), hfn(values, hfn("C%H-SET-LIST", ancestors), rows));
 			LispSymbol found = new LispSymbol("found");
 			descendants = hlet(List.of(ClojureLowerUtil.list(found, descendants)),
 					hfn("IF", found,
-							hfn("C%H-ADD-ALL", hfn("C%H-EMPTY-SET"), hfn(values, hfn("C%H-SET-LIST", found), names)),
+							hfn("C%H-ADD-ALL", hfn("C%H-EMPTY-SET"), hfn(values, hfn("C%H-SET-LIST", found), rows)),
 							ClojureLowering.NIL_CONST));
 		}
 		LispVal parentsBody = hfn("C%H-NOT-EMPTY", parents);
 		LispVal ancestorsBody = hfn("C%H-NOT-EMPTY", ancestors);
 		if (objects && !host) {
-			// where the walk is not the host's, a class value of a row class reads as its
-			// keyword
-			LispVal key = ClojureLowerUtil.list(child, hfn(DESIGNATOR_KEY, child, new LispSymbol(CLASS_OBJECTS)));
+			// where the walk is not the host's, a class value of a class the table holds
+			// reads as its keyword
+			LispVal key = classKeyBinding(child);
 			parentsBody = hlet(List.of(key), parentsBody);
 			ancestorsBody = hlet(List.of(key), ancestorsBody);
 			descendants = hlet(List.of(key), descendants);
@@ -609,65 +627,92 @@ final class ClojureHierarchyLowering {
 	}
 
 	/**
+	 * What a session's earlier hierarchy runtime takes on when a later buffer first
+	 * spells a class, holds a class value or names the host: {@link #classChainRuntime},
+	 * and the {@code derive} pair, which reads a class value as its key.
+	 * @param ctx the hub
+	 * @return the forms
+	 */
+	static List<LispVal> joiningClassRuntime(ClojureLowering ctx) {
+		List<LispVal> runtime = new ArrayList<>(deriveDefuns(ctx));
+		runtime.addAll(classChainRuntime(ctx));
+		return runtime;
+	}
+
+	/** What hands a program a class it may never have named, read off the class graph. */
+	private static final Set<String> CLASS_GRAPH_READERS = Set.of("C%H-PARENTS", "C%H-ANCESTORS", "C%H-DESCENDANTS",
+			ClojureCoreLowering.SUPERS, ClojureCoreLowering.SUPERS_V, ClojureCoreLowering.BASES,
+			ClojureCoreLowering.BASES_V);
+
+	/** Whether the forms read the class graph itself. */
+	static boolean readsClassGraph(List<LispVal> forms) {
+		return names(forms, CLASS_GRAPH_READERS);
+	}
+
+	/**
 	 * Whether the forms name a {@code java:} operator, the only way a host object -- a
 	 * host class object among them -- comes to exist (the criterion the library's host
 	 * arms are spliced by).
 	 */
 	static boolean namesHost(List<LispVal> forms) {
+		return names(forms, LispNames.JAVA_OPERATORS_QUALIFIED);
+	}
+
+	/** Whether the forms hold a symbol of one of the names. */
+	private static boolean names(List<LispVal> forms, Collection<String> names) {
 		for (LispVal form : forms) {
-			if (namesHost(form)) {
+			if (names(form, names)) {
 				return true;
 			}
 		}
 		return false;
 	}
 
-	private static boolean namesHost(LispVal form) {
+	private static boolean names(LispVal form, Collection<String> names) {
 		LispVal rest = form;
 		while (rest instanceof LispCons cons) {
-			if (namesHost(cons.car())) {
+			if (names(cons.car(), names)) {
 				return true;
 			}
 			rest = cons.cdr();
 		}
-		return rest instanceof LispSymbol symbol && LispNames.JAVA_OPERATORS_QUALIFIED.contains(symbol.name());
+		return rest instanceof LispSymbol symbol && names.contains(symbol.name());
 	}
 
 	/**
-	 * {@code (setq c%h-class-objects '(name ...))}: the classes of every row emitted so
-	 * far, its own and its bases, that read as a class value ({@link #CLASS_OBJECTS}),
-	 * sorted. A row's class is one of the tables, so the list asks no host; a record's or
-	 * deftype's class keeps its designator.
+	 * The class rows not yet emitted as the forms noting them in the class table, which
+	 * {@code extend} says an earlier buffer of the session made: the program's own rows,
+	 * and each family's as a statement a program making no value of the family sheds
+	 * ({@link ClojureArms#NOTE_VALUE_CLASSES}).
+	 * @param ctx the hub
+	 * @param extend whether the table exists
+	 * @return the forms, none where no class can meet a hierarchy verb
 	 */
-	static LispVal classObjectsForm(ClojureLowering ctx) {
-		Set<String> classes = new TreeSet<>();
-		ctx.classBases.forEach((name, bases) -> {
-			if (ctx.emittedSupers.contains(name)) {
-				classes.add(name);
-				classes.addAll(bases);
-			}
-		});
-		Set<String> types = new HashSet<>();
-		ctx.types.values().forEach(type -> types.add(type.className()));
-		List<LispVal> names = new ArrayList<>();
-		for (String name : classes) {
-			if (name.indexOf('.') >= 0 && !types.contains(name)) {
-				names.add(LispString.literal(name));
-			}
+	static List<LispVal> classRowForms(ClojureLowering ctx, boolean extend) {
+		LispSymbol table = new LispSymbol(CLASS_SUPERS);
+		List<LispVal> forms = new ArrayList<>();
+		List<LispVal> rows = ctx.pendingClassRows();
+		Map<ClojureArms.Family, List<LispVal>> values = ctx.pendingValueClassRows();
+		if (rows.isEmpty() && values.isEmpty() && ctx.rowsHoldEveryClass()) {
+			return forms;
 		}
-		return ClojureLowerUtil.list(ClojureLowerUtil.sym("setq"), new LispSymbol(CLASS_OBJECTS),
-				ClojureLowerUtil.list(ClojureLowerUtil.sym("quote"), ClojureLowerUtil.list(names)));
+		if (!extend) {
+			forms.add(ClojureLowerUtil.list(ClojureLowerUtil.sym("setq"), table,
+					hfn(NOTE_CLASSES, quotedRows(rows), ClojureCollectionLowering.makeTable())));
+		}
+		else if (!rows.isEmpty()) {
+			forms.add(hfn(NOTE_CLASSES, quotedRows(rows), table));
+		}
+		values.forEach((family, classes) -> forms
+			.add(hfn(ClojureArms.NOTE_VALUE_CLASSES, LispString.literal(family.label()), quotedRows(classes), table)));
+		return forms;
 	}
 
-	/**
-	 * The rows as {@code (setq c%h-supers '((name base ...) ...))}, or with
-	 * {@code append} added in front of the ones a session's earlier buffer set.
-	 */
-	static LispVal supersForm(List<LispVal> rows, boolean append) {
-		LispVal quoted = ClojureLowerUtil.list(ClojureLowerUtil.sym("quote"), ClojureLowerUtil.list(rows));
-		LispSymbol global = new LispSymbol(CLASS_SUPERS);
-		return ClojureLowerUtil.list(ClojureLowerUtil.sym("setq"), global,
-				append ? hfn("APPEND", quoted, global) : quoted);
+	/** {@code clojure.lisp}'s class rows into a class table ("Class chains"). */
+	private static final String NOTE_CLASSES = "RONTOLISP::%CLOJURE-NOTE-CLASS-BASES";
+
+	private static LispVal quotedRows(List<LispVal> rows) {
+		return ClojureLowerUtil.list(ClojureLowerUtil.sym("quote"), ClojureLowerUtil.list(rows));
 	}
 
 	/**

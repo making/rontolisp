@@ -1652,6 +1652,21 @@ class WasmLispCompilerTest {
 		// the zlib module before the sharing (the JVM backend's _length was always out
 		// of line). Measured 4.
 		assertThat(marginalBytesPerSite("(length *v*)")).isLessThan(60);
+		// A length is an i31 whatever it measures, so a site computing with one has
+		// nothing to bail on and no generic arm beside its integers, and `=` against a
+		// literal compares the two references, as `eql` does (305 B more with the
+		// fallback and the comparison it calls).
+		String asked = "(defun e1 (s) (%s (length s) 0))\n(defun e2 (s n) (- (length s) n))\n"
+				+ "(print (list (e1 \"\") (e1 \"a\") (e1 (list 1 2)) (e1 (vector)) (e2 \"abc\" 1)))";
+		assertThat(preludeProgramBytes(asked.formatted("="))).isEqualTo(preludeProgramBytes(asked.formatted("eql")));
+		// And a loop counted to one has the one body a count of a declared range has,
+		// where a count of no known range is compiled a second time for what is no
+		// fixnum (738 B apart).
+		String counted = "(defun s1 (v) (let ((n 0)) (dotimes (i %s) (setq n (+ n (aref v i)))) n))\n"
+				+ "(print (list (s1 (vector 1 2 3)) (s1 (list 4 5)) (s1 \"\")))";
+		assertThat(preludeProgramBytes(counted.formatted("(length v)"))
+				- preludeProgramBytes(counted.formatted("(the (integer 0 1073741823) (length v))")))
+			.isLessThan(8);
 		// A close in a program of two or more is one call too (.kb/read-load-streams.md,
 		// "A stream is a VALUE, not a handle"): measured 2, and 179 with the check of the
 		// argument, the closed mark and the descriptor's close at every site.
@@ -2481,6 +2496,23 @@ class WasmLispCompilerTest {
 					+ "))\n(print (kdt (parse-integer \"7\")))\n").length;
 		}
 		assertThat(declared[1] - declared[0]).isGreaterThan(256 * 5);
+		// And over an unboxed local of 32 bits, a Java switch's subject where its method
+		// computes with it: the slot is the table's index with no test in front, and a
+		// chain over keys too spread compares the slot with each key, where the slot
+		// boxed by its range for every key was 40 B a key.
+		int[] unboxed = new int[3];
+		for (int i = 0; i < unboxed.length; i++) {
+			int step = i == 0 ? 1 : 1000;
+			int keys = i == 2 ? 64 : 256;
+			StringBuilder chain = new StringBuilder("nil");
+			for (int k = keys - 1; k >= 0; k--) {
+				chain.insert(0, "(if (eql v " + k * step + ") " + k * 3 + " ").append(')');
+			}
+			unboxed[i] = compilePrelude("(defun kdt (x) (let ((v (%mask-signed-field 32 x))) (+ v (or " + chain
+					+ " -1))))\n(print (kdt (parse-integer \"7\")))\n").length;
+		}
+		assertThat(unboxed[1] - unboxed[0]).isGreaterThan(256 * 3);
+		assertThat((unboxed[1] - unboxed[2]) / 192).isLessThan(20);
 	}
 
 	private static byte[] compilePrelude(String lispCode) {
