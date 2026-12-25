@@ -1188,6 +1188,22 @@ every body, the namespace's own 19 while `clojure.core.async` loads.
   (`validate` 8%, `uniquify-locals` 6%, the scheduling of its passes when the namespace
   loads 6%, `members` 5%), the searches that still run (8%, 6% of it the row scan) and
   the mapping rebuilds (10%). The instrument is `.todo/artefacts/g87-clojure-core-async-loads/`.
+- **One go block is the image's speed, no pass is an outlier** (2026-12-25, thread CPU of
+  `ioc/state-machine` called in a macro body, the oracle's in parentheses): a `(>! c 1)` body
+  84 ms (4.4), a `try` around a `timeout` 220 ms (14), `mult`'s loop -- about 500 AST nodes,
+  10.8 k characters of expansion -- 1.45 s (90 ms) the first time and 1.41-1.88 s over the
+  next 40 (47-75 ms): 15-20 times the oracle cold, 25-30 warm. Pass by pass of
+  `ioc/passes`, `mult`'s self time is 7-48 times the oracle's, the median 23: the tree walks'
+  own `prewalk`/`postwalk` 30% of the block (x30), `validate-loop-locals` 14% (x30),
+  `uniquify-locals` 7% (x48), building the AST 6% (x27), `validate` 5% (x7), every other pass
+  under 5%. By function it is as flat: 1.4 M calls a block, the most called
+  (`%clojure-interface-entry`) 8% of the calls and 3% of the time. So a pass has nothing to
+  fix; the two ways left are a faster image and running less of it: the namespace's own 20 go
+  blocks expand for every program that requires it, 57% of the lowering thread.
+- **The rest of the lowering thread** (JFR, the one-line probe, the same day): the image runs
+  for 67% of it, the lowering proper is 13%, package resolution 6%, the `java:` declarations
+  3-4%, the mappings 3%. Of the process's 88-101 s of CPU, 63-71 s are the JIT's and the
+  collector's.
 - **What it lowered twice for** (the whole-program loop printing its misses, the same day,
   before: the one-line probe 2 min 52 s wall and 4 min 27 s CPU, a closed pass of 81.7 s and
   an open one of 70.1 s; `impl.ioc-macros` alone 20.4 s in three passes; the 12-line probe
