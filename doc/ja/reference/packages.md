@@ -204,7 +204,9 @@ export している場合は、Common Lisp と同様にそのシンボルを継�
 
 [`unuse-package`](functions/unuse-package.md) はその逆操作で、
 [`export`](functions/export.md)、[`unexport`](functions/unexport.md)、
-[`import`](functions/import.md) も同じルールに従います。
+[`import`](functions/import.md) も同じルールに従います。実行時にパッケージを作る
+プログラムでは、コンパイル時に存在しないパッケージを指すものは、関数の中の
+呼び出しと同じく、書かれた位置で実行されます。
 [`make-package`](functions/make-package.md)
 はこの読込/compile
 時層の隣にある実行時層です: 空パッケージを作成し(名前は大文字化、`:use`
@@ -255,7 +257,9 @@ condition です。逸脱: コンパイル済みプログラムの `find-package
 変えずに `t` を返し、列挙はプログラムの実行中に `intern` が加えたシンボルを
 含みません。プログラムが定義したパッケージでは、
 [`find-symbol`](functions/find-symbol.md) はそのシンボルを返し、パッケージが
-持たない名前には `nil` を返します。
+持たない名前には `nil` を返します。`KEYWORD` はテーブルを持たず、あらゆる名前の
+シンボルを持ちます: そこへの export、import、shadow、unintern は何も変えず、
+そこへの `use-package` は `package-error` です。
 
 パッケージは読み込み/コンパイル時に(ソース順で)解決されるため、`in-package`
 はトップレベルのディレクティブです: ソース中のシンボルがどのパッケージに属するかは、その上にある `in-package` で決まり、実行時の `*package*` への `setq` では決まりません(コンパイル出力ではファイル全体が実行前に解決されます。インタプリタはトップレベルフォームに到達するたびに解決するため、そこでは実行時の代入が後続のフォームに影響します)。トップレベルでない `in-package`(関数本体の中など)はこの代入にあたり、実行時に有効になります。コンパイル出力では、実行時に読み込まれたファイルのパッケージディレクティブは処理されません。`rontolisp`

@@ -373,6 +373,9 @@ public final class UserMacroExpander {
 			if (this.aheadForms != null) {
 				this.macroEval.setCompiledAheadForms(this.aheadForms);
 			}
+			if (program != null) {
+				this.macroEval.packageResolver().readingAhead(program);
+			}
 			this.macroEval.packageResolver().definingNestedPackages();
 			this.seenModifications = this.macroEval.packageResolver().packageModifications();
 			this.seenPackages.putAll(this.macroEval.packageResolver().packageRecords());

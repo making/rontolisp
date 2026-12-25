@@ -189,7 +189,9 @@ forms that follow it, on every backend.
 
 [`unuse-package`](functions/unuse-package.md) is its inverse,
 [`export`](functions/export.md), [`unexport`](functions/unexport.md) and
-[`import`](functions/import.md) follow the same rule.
+[`import`](functions/import.md) follow the same rule. In a program that makes
+packages at run time, one naming a package that does not exist when the program
+compiles runs where it stands, as a call inside a function does.
 [`make-package`](functions/make-package.md) is the runtime tier beside this
 read/compile-time one: it creates an empty package (upcased name, `:use`
 entries that must already exist), [`rename-package`](functions/rename-package.md)
@@ -239,6 +241,9 @@ are frozen: the mutators answer `t` there without a change, and the
 enumerations leave out what an `intern` adds as the program runs.
 [`find-symbol`](functions/find-symbol.md) still answers that symbol in a
 package the program defines, and `nil` for a name the package does not have.
+`KEYWORD` keeps no table and holds a symbol of every name: exporting, importing,
+shadowing or uninterning a symbol there changes nothing, and `use-package` into it
+is a `package-error`.
 
 Packages are resolved at read/compile time (in source order), so `in-package` is a top-level directive: which package a symbol in the source belongs to is decided by the `in-package` above it, not by a runtime `setq` of `*package*` (in compiled output the whole file is resolved before it runs; the interpreter resolves each top-level form as it reaches it, so a runtime assignment does affect the forms after it there). An `in-package` that is not a top-level form, in a function body for example, is such an assignment and takes effect when it runs. In compiled output a runtime-loaded file's package directives are not processed; the `rontolisp` package's functions (`version`, ...) are not available as first-class values (they cannot be passed to `mapcar`/`funcall`); and a `cl` symbol name must not be shadowed as a local variable inside a package that does not use `cl`.
 

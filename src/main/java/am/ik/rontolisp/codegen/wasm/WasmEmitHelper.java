@@ -994,20 +994,20 @@ final class WasmEmitHelper {
 
 	/**
 	 * The name an {@code eq} or {@code eql} operand compares by when it is a literal
-	 * symbol, which needs no object to compare: a keyword, or a quoted symbol.
+	 * symbol, which needs no object to compare: a keyword, a quoted symbol, or {@code t},
+	 * which the global of {@code _t_sym} is one reference to and {@code intern} another.
 	 * @param operand the operand as written
 	 * @return the symbol's name, or null for any other operand
 	 */
-	private static @Nullable String literalSymbolName(LispVal operand) {
+	static @Nullable String literalSymbolName(LispVal operand) {
 		if (operand instanceof LispSymbol symbol) {
 			return symbol.isKeyword() ? symbol.name() : null;
 		}
-		if (operand instanceof LispCons quote && quote.car() instanceof LispSymbol head
-				&& LispNames.QUOTE.equals(head.name()) && quote.isProperList() && quote.toList().size() == 2
-				&& quote.toList().get(1) instanceof LispSymbol symbol) {
-			return symbol.name();
-		}
-		return null;
+		return switch (unquoted(operand)) {
+			case LispSymbol symbol -> symbol.name();
+			case am.ik.rontolisp.LispTrue ignored -> "T";
+			default -> null;
+		};
 	}
 
 	/**

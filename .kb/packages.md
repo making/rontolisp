@@ -475,7 +475,7 @@ interpreter-only runtime function using the SAME resolver.
 
 | directive | resolver entry | notes |
 |---|---|---|
-| `use-package` | `usePackage` | replaced by `T`; only externals inherited; using a package in itself is an error |
+| `use-package` | `usePackage` | replaced by `T`; only externals inherited; a package that uses itself records it and inherits nothing |
 | `unuse-package` | `unusePackage` | replaced by `T`; unusing what is not used is a no-op; implied uses go with their implier |
 | `export` / `unexport` | `exportSymbols` | export records the same re-export redirect as `:export` |
 | `import` / `shadowing-import` | `importInto` | `imports` redirect to `trueHome`; argument keeps its QUALIFIER; UNQUALIFIED is a no-op as in CL. `isPackageDirective` takes only a `shadowing-import` with quoted symbols and a literal package. sento's `(eval-when (:compile-toplevel) (shadowing-import ...))` needs the backends' resolver to see it |
@@ -486,8 +486,15 @@ All are CL FUNCTIONS. ci-spec `use-package`, `unuse-package`, `export-and-unexpo
 
 **On the COMPILED backends a computed `export`/`unexport`/`import`/`use-package`/`unuse-package` changes
 no read/compile-time package.** `LispMacroExpander.expandRuntimeExport` evaluates the arguments, looks up
-the packages they name and answers `t` ("Runtime tier"). A directive the program holds as DATA (`eval`)
-that names no package is left to its function (`PackageResolver.leftToTheFunction`), which signals.
+the packages they name and answers `t` ("Runtime tier").
+
+**A directive naming a package that does not exist is left to its function** (`PackageResolver.leftToTheFunction`)
+where the program holds it as DATA (`eval`), and at the top level of a compiled program that can make packages
+at run time: it runs where it stands and signals there if the package is still missing. In any other program it
+stops the compile. The macro-time resolver gets one form at a time, so `readingAhead` hands it the program;
+without it a `defmacro` anywhere brought the compile error back. A symbol read in such a package, `in-package`
+and a `:use` of it stay compile errors: a compiled symbol IS its spelling. Pinned by
+`PackageResolverTest#resolveProgramTracksRuntimePackageMutation` and `LonePackageOperationFixture`.
 
 **A directive changes ACCESSIBILITY, never IDENTITY; the SPELLING is the DECLARED external set.** A
 symbol IS its spelling, so deciding the colon from the live set made `export` re-key symbols under
@@ -595,11 +602,12 @@ that outlives its file.
 - **`with-standard-io-syntax`** binds `*package*` to `:cl-user` (`.kb/pretty-printer.md`,
   "`with-standard-io-syntax`").
 
-**`(in-package :keyword)` is refused on every backend** (`No such package: KEYWORD`): `KEYWORD` is no
-registry entry. Not implemented: none of the 279 releases in the local Quicklisp cache writes it
-(2026-12-24), while 16 BIND `*package*` to it, which works. A file in it can hold little anyway:
-every bare symbol is a keyword, so SBCL refuses its first parameter (`:X is a keyword and cannot be
-used as a local variable`).
+**`KEYWORD` is no registry entry, and every operator has an answer for it** (`operandPackage`): its
+canonical name is `keyword`, and `PackageRegistry.find` answers null. As SBCL 2.2.9: `export`/`unexport` of a
+keyword, `import`, `shadow`, `shadowing-import` and `unuse-package` answer `T` and change nothing, `unintern`
+answers whether the symbol is a keyword, `export` of any other symbol is a `package-error`; under
+`(in-package :keyword)` a bare symbol reads as a keyword. `use-package` into it is a `package-error` for any
+package (CLHS: it cannot be supplied); SBCL names the first conflict and takes an empty package.
 
 **A user macro called inside a FUNCTION BODY expands with the package that body was READ in**
 (`LispLambda.readPackage`, `Environment.lexicalPackage` inherited down the scope chain, swapped in
@@ -653,7 +661,7 @@ drivers; the continuation line is blanked to the same width. Pinned by
   (`.kb/wasm-function-body-size.md`). `injectBakedPackageTable` writes nil for a column no function of the
   program reads: a new reader joins its condition.
   - **The accessible and the external symbols stand in the rows they are read of** (`BakedPackageColumns`):
-    every row for `%runtime-package-op` and `%runtime-external-find`, and for a walk the one its literal
+    every row for `%runtime-export-op` and `%runtime-external-find`, and for a walk the one its literal
     designator names. A walk reads every row where the run decides the package: a computed or omitted
     designator (so in `%package-symbols-where` and `%package-iterator-entries`), a nickname some package has
     for itself, a program that can make or rename packages, a JVM host or fragment. A table that only walks
@@ -708,7 +716,7 @@ drivers; the continuation line is blanked to the same width. Pinned by
   reference.
 - **`%baked-packages%` is injected when a form READS it** (`needsBakedPackageTable`, on the spliced,
   pruned program), never by an operator-name list (which missed `shadow`/`shadowing-import`/
-  `unintern`, reaching it through `%runtime-package-op` -> ... -> `%baked-package-find`). An unknown
+  `unintern`, reaching it through `find-package` -> `%baked-package-find`). An unknown
   designator is `package-error` `OP: no such package: X` on every backend. Pinned by
   `LonePackageOperationFixture` (interpreter / JVM / WASM) and ci-spec `lone-*` cases.
 - **They signal it through `%no-such-package`** (`find-symbol` and `intern` inline, `No such package: X`),
@@ -733,7 +741,7 @@ drivers; the continuation line is blanked to the same width. Pinned by
   before they change anything** (`%require-packages`), in SBCL's order: the packages to use before the one
   that is to use them, `unuse-package`'s after it. `make-package` looks `:use` up between the conflicts of
   the name and of the nicknames.
-  - A program that can mutate packages always checks, in `%runtime-package-op`. Any other leaves the check
+  - A program that can mutate packages always checks, in the helpers below. Any other leaves the check
     out where the package is not named, is `*package*`, or is a literal of its table (`packagesToLookUp`).
     The prelude's selection asks the same before a table exists, over `cl` and `cl-user` alone
     (`looksPackagesUp`), so a program whose calls name those keeps its bytes. One that only quotes an
@@ -745,6 +753,28 @@ drivers; the continuation line is blanked to the same width. Pinned by
     a handler 2,347 / 1,329 -> 11,549 / 5,976 (it answered `t` for any name). The Workers at the size level, on
     the merged tree: hello-clack 490,716 / 220,775 -> 490,693 / 220,902, hello-tiny-routes 510,241 /
     230,314 -> 510,170 / 230,248.
+  - `use-package` with a target that may be missing or `KEYWORD` calls `%use-package`, which checks both; a
+    program of one computed target 7,188 / 3,075 -> 7,220 / 3,090 (P1, 2026-12-25).
+- **The operators of a program that can make packages are three helpers, by what each reads of the table**:
+  `%runtime-package-op` (`import`, `shadow`, `shadowing-import`, `use-package`, `unuse-package`: no symbol
+  column), `unintern` (the externals: its conflict check) and `%runtime-export-op` (the accessible symbols of
+  every package: `%baked-export-check`). `%defpackage-run` exports through `%runtime-export`.
+  `bakedPackageColumns` asks which of them the program defines.
+  - Their texts spell a symbol through the raw `%prin1-to-string`, canonically whatever `*package*` reads, as
+    the interpreter's do. The surface `prin1-to-string` beside a `*package*` default brought `%print-cased`,
+    5 KB, into a program that prints nothing.
+  - P1 raw / `gzip -9`, 2026-12-25: `(shadow "X" "NOPE")` alone 63,920 / 36,353 -> 7,411 / 4,085; one
+    `make-package` with a `shadow` 83,001 / 42,078 -> 62,698 / 33,724, with an `import` or a `use-package` the
+    same, with a computed `export` 84,239 / 42,394 -> 75,686 / 40,267; an evaluated `defpackage` 399,326 /
+    120,262 -> 391,721 / 116,574. `unintern` in a program that makes no package 63,920 / 36,356 -> 31,824 /
+    22,663: 24 KB of it is the externals, which nothing asks there. A program without these operators and the
+    Lisp Workers keep their bytes.
+- **The interpreter's natives signal through one seam**: `LispEvaluator.apply` turns a `LispPackageException`
+  or a `RuntimePackageException` a built-in throws into a `package-error` (`packageError`). A native that
+  reaches the resolver catches neither; one that escapes ends the program past every handler.
+- **A use list or an import may name a package that is gone** (deleted, renamed) or `KEYWORD`: the resolver's
+  walks ask `PackageRegistry.find`, not `get`, which throws. The colon of a gone package's symbol is what it
+  exported last (`externalsOf`).
 - The enumeration universe (`do-symbols` lowering, `find-all-symbols`, `apropos-list`,
   `do-all-symbols`, `with-package-iterator` via `%package-iterator-entries`) is one walk:
   `%package-symbols-where` over `%do-symbols-list` rows. Keywords are never listed (no keyword table).
@@ -760,8 +790,8 @@ drivers; the continuation line is blanked to the same width. Pinned by
   an internal symbol's its own: `.kb/symbol-runtime-api.md`, "A symbol has one name") and in a
   package not known whole ("A package known whole"); `symbol-package` compiled reads
   the home off the spelling (`%symbol-home` plus the standard-name table), so an uninterned symbol
-  keeps its old home (not after an `unintern` from a runtime package: "Run-time packages on the compile paths"); `unintern`'s
-  name-conflict check is interpreter-only; `--no-gc` refuses the tier.
+  keeps its old home (not after an `unintern` from a runtime package: "Run-time packages on the compile paths");
+  `--no-gc` refuses the tier.
 
 ### Run-time packages on the compile paths
 
@@ -797,7 +827,7 @@ carried row. A directive row comes only with a program whose data spells it, nev
 (`readForms`): it reaches the package table, so a run-time `load`ed file's directives still answer nil.
 `%defpackage-run` parses and validates as `validateDefpackageShape` (program-error), then: a hidden
 row comes back; a live read/compile-time package is answered as is; anything else becomes (or grows)
-a runtime package via `make-package` and `%runtime-member-op`, CLHS order (shadow, shadowing-import,
+a runtime package via `make-package`, `%runtime-member-op` and `%runtime-export`, CLHS order (shadow, shadowing-import,
 use, import, intern, export). A missing `:import-from` member offers `continue` (interns it), as on the
 interpreter. `%DEFPACKAGE-RUN` counts as a mutation for both gates (`referencesRuntimePackageMutation`,
 quoted too, since the row quotes it; `LispPreludeLibrary.mutatesPackages`).

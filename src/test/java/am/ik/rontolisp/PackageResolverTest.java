@@ -197,6 +197,10 @@ class PackageResolverTest {
 		// place so a defun reading *package* at CALL time sees the switch.
 		assertThat(resolve("(in-package :rontolisp)")).isEqualTo("(SETQ *PACKAGE* :RONTOLISP)");
 		assertThat(resolve("(in-package rontolisp)")).isEqualTo("(SETQ *PACKAGE* :RONTOLISP)");
+		// KEYWORD is no registration, but a package a file can be in.
+		PackageResolver keyword = new PackageResolver();
+		assertThat(resolve(keyword, "(in-package :keyword)")).isEqualTo("(SETQ *PACKAGE* :KEYWORD)");
+		assertThat(resolve(keyword, "(cl:list foo :foo)")).isEqualTo("(LIST :FOO :FOO)");
 	}
 
 	@Test
@@ -847,8 +851,8 @@ class PackageResolverTest {
 			.hasMessageContaining("No such package: NOSUCH");
 		assertThatThrownBy(() -> resolve("(use-package :cl :nosuch)")).isInstanceOf(LispPackageException.class)
 			.hasMessageContaining("No such package: NOSUCH");
-		assertThatThrownBy(() -> resolve("(use-package :cl-user)")).isInstanceOf(LispPackageException.class)
-			.hasMessageContaining("Cannot USE-PACKAGE CL-USER in itself");
+		// A package that uses itself inherits nothing by it.
+		assertThat(resolve("(use-package :cl-user)")).isEqualTo("T");
 		// The arity is the FUNCTION's to check (a catchable program-error at run
 		// time), so a bad-arity call is left alone here, like unuse-package's.
 		assertThat(resolve("(use-package)")).isEqualTo("(USE-PACKAGE)");
@@ -1650,11 +1654,19 @@ class PackageResolverTest {
 				"(defpackage :reex (:use :cl) (:export make-package)) (print (find-package :late))",
 				Features.INTERPRETER));
 		assertThat(reexporting.runtimePackagesMutable()).isFalse();
+		// A mutating program keeps a directive naming an unknown package too, which is an
+		// error in any other. The macro-time resolver gets one form at a time and reads
+		// ahead.
+		List<LispVal> program = LispReader.readAllFromString(
+				"(make-package :late) (print (find-package :late)) (use-package :late)", Features.INTERPRETER);
 		PackageResolver loud = new PackageResolver();
-		List<LispVal> kept = loud.resolveProgram(LispReader
-			.readAllFromString("(make-package :late) (print (find-package :late))", Features.INTERPRETER));
+		List<LispVal> kept = loud.resolveProgram(program);
 		assertThat(loud.runtimePackagesMutable()).isTrue();
 		assertThat(kept.get(1).print()).isEqualTo("(PRINT (FIND-PACKAGE :LATE))");
+		assertThat(kept.get(2).print()).isEqualTo("(USE-PACKAGE :LATE)");
+		PackageResolver ahead = new PackageResolver();
+		ahead.readingAhead(program);
+		assertThat(ahead.resolve(program.get(2)).print()).isEqualTo("(USE-PACKAGE :LATE)");
 	}
 
 	@Test
