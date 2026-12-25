@@ -1343,9 +1343,11 @@ type T` with the type the operator requires, as a catchable `type-error` answeri
     is not `read`), over the program and the wrappers (`FunctionValueWrappers.generate`): wraps a
     non-literal stream argument in `(%check-stream x 'op designator-p)` ->
     `%check-stream-runtime` (`checkStreamRuntimeWrapper`, one `streamp` per program). Not checked: an
-    operator the program defines, a `%`-named top-level defun (a caller named that stream), a read of a
-    standard stream variable, a keyword under `write-string` / `write-line`, whose own keywords can
-    stand there (`beginsKeywords`; the interpreter, which sees a value, lets a computed one through).
+    operator the program defines, a defun of the implementation's own (its caller named that stream;
+    "A `%` alone does not tell" below), a read of a standard stream variable, a string stream that can
+    only be open ("A closed stream" below), a keyword under `write-string` / `write-line`, whose own
+    keywords can stand there (`beginsKeywords`; the interpreter, which sees a value, lets a computed
+    one through).
   - **A standard stream variable is checked where it is bound or assigned** (SBCL's moment; report
     `*STANDARD-OUTPUT*: The value ...`), so a stream-less call costs nothing. Interpreter:
     `checkStandardStreamValue`.
@@ -1537,23 +1539,33 @@ Here: `rontolisp::closed-stream-error` (a `stream-error`, `stream-error-stream` 
   `clear-input`: SBCL answers nil on an input stream); nil asks nothing (the queries). `fresh-line`,
   `listen` and the two sequence operators need the direction alone: a binary stream stays at column 0
   (SBCL), and a sequence's buffer picks its element where the check cannot see it.
-- **Compile paths**: the row is a fourth argument of `%check-stream-runtime`
-  (`checkStreamValueRuntimeWrapper`): resolves a synonym, asks `%open-stream-p-raw`, tests the bits with
-  `%abilities-hold-p` inline -- `logand` brought the numeric tower, +5.4 KB of every JVM class with a
-  string stream. `%closed-stream-error` lowers like `%file-error`.
+- **Compile paths** (`StreamOperandChecks.helperCall`, both backends): the row is the last argument of
+  `%check-stream-runtime` (`checkStreamValueRuntimeWrapper`): resolves a synonym, asks
+  `%open-stream-p-raw`, tests the bits with `%abilities-hold-p` inline -- `logand` brought the numeric
+  tower, +5.4 KB of every JVM class with a string stream. `%closed-stream-error` lowers like
+  `%file-error`. **The row is a number at every site**: a check that asks nothing (a query's, that of a
+  standard stream variable's binding) calls `%check-any-stream-runtime`. As a nil among the numbers it
+  kept the parameter boxed, or cost a second copy of the check (`WasmI31Arguments`); HelloServlet's
+  Worker module 152,501 / 79,282 -> 152,460 / 79,269 (raw / gzip -9, 2026-12-25).
+- **A stream that can only be open is not checked** (`StreamOperandChecks.openString`): the variable of a
+  `with-output-to-string` whose every occurrence is the stream of a text write its body makes itself.
+  Nothing then closes the stream, hands it on, rebinds the name or writes from a closure once the form
+  has closed it, and no printing operator hands its stream to the program's code (a `print-object`
+  method and `~/name/` write to one of their own). A special variable, a byte write and a read stay
+  checked.
 - **Interpreter**: `LispEvaluator.checkStreamOperand`.
 - **The stream nil stands for** -- `(princ 1)`, `(princ 1 n)` with `n` nil at run time,
   `(funcall #'princ 1)` -- is the value of `*standard-output*` or `*standard-input*`, which may have been
   closed since it was bound. In a program that can build a stream value and binds or assigns one of the
   two (`Result.resolvesDesignators`) the checks RESOLVE the designator; every other program is
-  byte-identical. The third argument of `%check-stream-runtime` is then the stream nil stands for
-  (`StreamOperandChecks.designated`: the operator's variable, `t` where it has no global, nil where nil
-  is refused), a nil `x` is a call with that one, and the check answers the stream. So a function value,
+  byte-identical. A site of `%check-stream-runtime` then also passes the stream nil stands for, ahead of
+  the row (`StreamOperandChecks.designated`: the operator's variable, `t` where it has no global), a nil
+  `x` is a call with that one, and the check answers the stream. So a function value,
   a run-time nil, the Gray and the pushback twins need no code of their own, and the write drops its
   `(or stream VAR)` (`StreamDesignators.resolveOutput`; 7 B a wasm site). `format`'s nil asks for the
   string and its `t` is the variable: a computed destination goes through
   `%check-format-destination-runtime`.
-  - The helper calls itself for nil rather than bind `(or x designator-p)`: `x` stays a parameter
+  - The helper calls itself for nil rather than bind `(or x designator)`: `x` stays a parameter
     nothing assigns, whose tag the wasm shaker reads once for three tests (34 B).
   - Before -> after, P1 raw / gzip -9 (2026-12-25): `scheme/collatz.scm` 37,845 / 15,045 -> 37,802 /
     15,032, `scheme/streams.scm` 48,414 / 18,922 -> 48,411 / 18,931, `console/roman.lisp` (rove)
@@ -1744,10 +1756,21 @@ signals a `type-error` for every row.
   lowerings, so a call a lowering builds over a value it made (`format`'s write of its text,
   `write-char`'s `(write-string (string c))`, the print-object routes) is no site. Judged at Pass 2
   instead (where `BuiltinCallArity` judges), those were checked too: zlib +1,534 B against +69 B.
-  Wraps the argument in `(%check-string x (%unspelled-quote OP))` / `%check-symbol`; skips a
-  `%`-named top-level defun (as `StreamOperandChecks` does; a program's own `%`-named defun is
-  skipped too), a literal of the type and a call answering one. The wrappers go through
-  `processWrappers`.
+  Wraps the argument in `(%check-string x (%unspelled-quote OP))` / `%check-symbol`; skips a defun
+  of the implementation's own, a literal of the type and a call answering one. The wrappers go
+  through `processWrappers`.
+- **A `%` alone does not tell whose a function is** (`ImplementationNames.isInternal`: a bare name of its
+  table, or one in a built-in package). A program and its libraries name functions so, Scheme's
+  `(define (%f s) ...)` included, and `%eval-ahead-id` is what a literal `eval` or `compile` form
+  becomes. Skipped by its `%`, `(defun %f (s) (princ 1 s))` printed for 3 and trapped on wasm for a
+  closed stream, `(symbol-name 3)` was `"3"`, and the component refused an `await` among the arguments
+  of a `(%f ...)` (`WasmAwaitNormalizer` asks the same). The Java front end's generated functions have
+  bare `%` names no table holds: one that hands a checked built-in a value it made itself does so in
+  `java.lisp` (`%java-hold-class-of-tag`), or its module pays for the check.
+  Raw / gzip -9 of a Worker, 2026-12-25: the checks alone hello-ningle +155 / -42 B (19 stream checks in
+  `local-time` and `yason`, two symbol checks in `alexandria`); with the open string stream, the split
+  helper and the helpers off the name table (`.kb/optimize-dead-code-elimination.md`, "A registry row
+  is a name, not a value") 781,590 / 371,747 -> 780,985 / 371,571.
 - **Two front-end rewrites move a call first.** A stream-less `write-string` / `write-line` in a
   program with Gray streams that binds `*standard-output*` is a `%gray-write-string-dispatch` call
   (and its bounds and `write-line` twins), checked as the operator it stands for (the `HELPERS`
@@ -1813,8 +1836,9 @@ signals a `type-error` for every row.
     `kv-server` +121 B, `str-demo` +1,627 B (P1).
 - The string designators, `progv`, `class-name` and an unmatched `throw`: the next section.
 - Pinned by `WrongTypeArgumentFixture` (`LispEvaluatorTest`, `JvmLispCompilerTest`,
-  `WasmLispCompilerIntegrationTest` on Preview 1 and the component) and seven rows of ci-spec
-  `sequence-and-accessor-operators-name-their-wrong-type-argument`.
+  `WasmLispCompilerIntegrationTest` on Preview 1 and the component) and eight rows of ci-spec
+  `sequence-and-accessor-operators-name-their-wrong-type-argument`; the `await` by
+  `WasmLispCompilerIntegrationTest#componentAsyncLambdaCapturesAndArgumentHoistAcrossSuspension`.
 
 ## A string designator, a `progv` list, `class-name`, an unmatched `throw`
 **Invariant (2026-12-05, SBCL 2.2.9 the reference for each type): all four backends signal the

@@ -105,8 +105,8 @@ identity.
   `:external`, and a literal `(find-symbol "car")` would stop folding to NIL (ci-spec
   `mv-producer-function-return` / `symbol-runtime-api`). Why only the user program: the
   implementation's own Lisp uses 1-arg `intern` on CANONICAL spellings (`"PKG::MEMBER"`); a call
-  over `(%home-spelling text)` is that verbatim one wherever it stands and is left (over a
-  literal it becomes the bare call again), as is a definition of a `cl::%name` of the
+  over `(%home-spelling text)`, which a dump and a lowering write, is that verbatim one wherever it
+  stands and is left (over a literal it becomes the bare call again), as is a definition of a `cl::%name` of the
   implementation, which is how a call read back from a dump stays the one it was
   (`.kb/ir-dump.md`).
   - **The gate** (`leavesClUser`): an `in-package` of something other than `cl-user` (a quoted one

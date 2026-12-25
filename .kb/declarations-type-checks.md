@@ -219,9 +219,9 @@ What the Java front end lowers every `int` and `long` operation to (`.kb/java-fr
   (Booking 1,143,837 -> 1,136,369 B), the rule beat that (1,133,686), every declared parameter raw
   was worse (1,143,772). A store checks the range unless the value's range is within it
   (`emitStoreCheck`), a boxed value's in the arm of each representation that does not prove it
-  (`emitShadowStore`). On wasm a binding that would be a dual local is exact too where it is read
-  raw no less than boxed, its subscripts counted raw (`readNoLessRaw`;
-  [wasm-unboxed-locals.md](wasm-unboxed-locals.md), "The exact flavour").
+  (`emitShadowStore`). On wasm a binding that would be a dual local is exact too, and so is a
+  binding or parameter nothing assigns that is read raw twice, its boxed reads the box it came in
+  ([wasm-unboxed-locals.md](wasm-unboxed-locals.md), "The exact flavour").
 - **A false declaration traps where the trusted value is taken** -- the unbox, the store -- and
   never yields a wrong value: no range is used before its check. The interpreter reads none of
   these. The size level reads a declared fixnum binding (`Range.fixnum`) never assigned, and only

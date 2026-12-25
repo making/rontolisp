@@ -333,8 +333,10 @@ Conformance is partial by design. Where behavior departs from the Clojure oracle
 - Macros expand while lowering, so every backend runs expanded code; the interpreter's
   `eval` of a macro call expands the same way. A macro body runs at compile time,
   apart from the program: it sees the top-level definitions above the call site
-  (functions, multimethods, protocol extensions, and a `def`'s value, built when the
-  body first reads it), but no other top-level statement runs there, and what the body
+  (functions, multimethods and the methods and preferences added to or removed from
+  them, protocol extensions, and a `def`'s value, built when the body first reads it),
+  whether they stand alone, in a wrapper (`let`, `when`, `doseq`) or in what a program
+  macro expands to. No other top-level statement runs there, and what the body
   changes (a `swap!` of a program atom) the program never sees -- the oracle compiles
   and runs in one process. A var the body interns while it expands (`intern`, as
   specter's inline caches do) is the program's from there on, but holds no root when the
@@ -342,8 +344,7 @@ Conformance is partial by design. Where behavior departs from the Clojure oracle
   false, so code that fills an unbound var (specter's caches do) fills it. On the wasm
   backends the body runs the code the program compiles to -- the values of this front
   end's own where the program has them -- but the compile runs on a host, so a Java
-  object the body makes of a class with no such value answers its methods there. A
-  `defmethod` or protocol extension a program macro expands to is not seen there. A call
+  object the body makes of a class with no such value answers its methods there. A call
   above a macro's definition is refused, and a program macro's bare name has no value,
   like the oracle's. A `defmacro` of a special
   form (`if`, `do`, `let*`, `new`, ...), of a head the reader spells (`deref`,
@@ -473,7 +474,9 @@ Conformance is partial by design. Where behavior departs from the Clojure oracle
   and refuses in a wasm module. In a macro body, on every target, they answer what the
   lowering knows when the macro expands, and `all-ns`, `find-ns` and `the-ns` know the
   namespaces that exist then; a definition below the call in the same file is mapped
-  already (the oracle maps it once its form has run). `alias`, `refer`, `ns-unmap` and `ns-unalias` wire while
+  already (the oracle maps it once its form has run), but not one of a core name. A
+  `*ns*` given to them in a body is the namespace the body stands in, as it is known
+  there (the oracle reads `*ns*` when the body runs). `alias`, `refer`, `ns-unmap` and `ns-unalias` wire while
   the program lowers, so inside a body they still reach the whole file (the oracle's run
   when the body runs); a `load-string` of a literal declares ahead like a file, so the
   same form may already name what it defines (the oracle's needs a later form). The

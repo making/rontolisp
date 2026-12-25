@@ -667,6 +667,39 @@ class StartupImageTest {
 			        return "thrownAway";
 			    }
 
+			    // a view of what it is made with, or of what that is a view of
+			    record View(Object of) {
+
+			        Object held() {
+			            return of instanceof View view ? view.held() : ((Bin) of).held;
+			        }
+
+			        View again(int n) {
+			            return n > 0 ? new View(this).again(n - 1) : this;
+			        }
+
+			    }
+
+			    static View entries(Object of) {
+			        return new View(of);
+			    }
+
+			    static View names(Object of) {
+			        return new View(of);
+			    }
+
+			    static View each(Object of) {
+			        return new View(of);
+			    }
+
+			    static String viewedAway() {
+			        return "viewedAway";
+			    }
+
+			    static String viewedKept() {
+			        return "viewedKept";
+			    }
+
 			    static boolean ofGates(Object context, Class<?> type) {
 			        return type == Gate.class;
 			    }
@@ -1010,6 +1043,14 @@ class StartupImageTest {
 			            catch (IllegalStateException e) {
 			                out.append(thrownAway());
 			            }
+			            Bin binned = new Bin();
+			            binned.held = "binned";
+			            if (each(names(entries(new Bin()))).held() != null) {
+			                out.append(viewedAway());
+			            }
+			            if (each(names(entries(binned))).again(length).held() != null) {
+			                out.append(viewedKept());
+			            }
 			            late = "set";
 			            out.append(Early.AT).append(Later.AT);
 			            // lambdas made
@@ -1151,14 +1192,17 @@ class StartupImageTest {
 	}
 
 	// A program whose handler looks two methods of the JDK's interfaces up by their
-	// names,
-	// calls each on an object of its own class, and lists the methods of a class
+	// names, calls each on an object of its own class, and lists the methods of a class.
+	// It holds every region of the tz database, for a name its start-up computes; the
+	// handler asks for GMT
 	private static final String LOOKED = """
 			import com.sun.net.httpserver.HttpServer;
 			import java.lang.reflect.Method;
 			import java.net.InetSocketAddress;
+			import java.time.ZoneId;
 			import java.util.Iterator;
 			import java.util.List;
+			import java.util.TimeZone;
 
 			public class Looked {
 
@@ -1199,6 +1243,7 @@ class StartupImageTest {
 			                Method close = AutoCloseable.class.getMethod("close");
 			                close.invoke(new Other());
 			                out.append(String.class.getMethods().length);
+			                out.append(ZoneId.of("GMT")).append(TimeZone.getTimeZone("GMT").getID());
 			            }
 			            catch (Exception ex) {
 			                out.append(ex);
@@ -1209,7 +1254,7 @@ class StartupImageTest {
 			            exchange.close();
 			        });
 			        server.start();
-			        System.out.println("listening");
+			        System.out.println("listening in " + ZoneId.of(args.length > 0 ? args[0] : "Europe/Paris"));
 			    }
 
 			}
@@ -1336,7 +1381,11 @@ class StartupImageTest {
 		// instances, and a walk every class of exception it ends with: what the tests of
 		// them no run passes lead to is dropped; what the test of a key a run may take
 		// out, that of two such arrays being one and that of the class object given lead
-		// to is kept. The call a use of a class begins with is none where the start-up
+		// to is kept. Objects a place makes are told apart by the one each is made with
+		// first, however many places are between them and what they are views of, until a
+		// view is made of one its own place made: what the test of what the empty bin's
+		// view holds leads to is dropped, what that of the filled one's leads to is kept.
+		// The call a use of a class begins with is none where the start-up
 		// initialized the class, and its initializer dropped; that of a class only the
 		// handler uses is kept
 		assertThat(forms).anyMatch(form -> form.startsWith("(DEFUN |Heap.Gate.pass()|"))
@@ -1365,6 +1414,7 @@ class StartupImageTest {
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.unkeyedKept()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.anewKept()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.givenKept()|"))
+			.anyMatch(form -> form.startsWith("(DEFUN |Heap.viewedKept()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.linked()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.mixed(String)|") && form.contains("|Heap.xoredKept()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.Later.<clinit>|"))
@@ -1402,6 +1452,7 @@ class StartupImageTest {
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.givenAway()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.pickedAway()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.thrownAway()|"))
+			.noneMatch(form -> form.startsWith("(DEFUN |Heap.viewedAway()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN RONTOLISP::%JAVA-MONITOR-EXIT ")
 					&& form.contains("RONTOLISP::%JAVA-CARRIER-HOLDS") && !form.contains("%JAVA-MONITOR-LET-IN"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.K17.toString()|"))
@@ -1490,7 +1541,9 @@ class StartupImageTest {
 		// object it is called on calls is dropped, what its own calls and what the other
 		// lookup's calls are kept. And what a class object keeps of a question a walk
 		// asked, the methods the handler lists of a class, is none of the image's: it is
-		// made as the start-up left it
+		// made as the start-up left it. A zone whose offset never changes is known by its
+		// name alone, compared and begun with as constants are where the program is
+		// compiled: no request reads the table of the regions, which is dropped
 		CompileFrontendAccess.Program looked = closedReactor(dir, "Looked", LOOKED);
 		StartupImage.Outcome told = StartupImage.apply(looked.forms(), looked.features(), StartupImage.Level.CONFIG,
 				null);
@@ -1498,7 +1551,9 @@ class StartupImageTest {
 		assertThat(told.program().stream().map(LispVal::print).toList())
 			.anyMatch(form -> form.startsWith("(DEFUN |Looked.listed()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Looked.Other.close()|"))
-			.noneMatch(form -> form.startsWith("(DEFUN |Looked.shut()|"));
+			.anyMatch(form -> form.startsWith("(DEFUN |java.time.ZoneId.named(String)|"))
+			.noneMatch(form -> form.startsWith("(DEFUN |Looked.shut()|"))
+			.noneMatch(form -> form.contains("America/,Asia/,Europe/"));
 	}
 
 	@Test

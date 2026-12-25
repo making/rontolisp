@@ -24947,7 +24947,7 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
                         (setq value 0)
                         (setq count 0)))))))
         (setq rontolisp::%clojure-ring-letters
-              (coerce (nreverse bounds) 'simple-vector)))))
+              (coerce (nreverse bounds) 'vector)))))
 
 (defun rontolisp::%clojure-ring-letter-p (c)
   "Whether the character C is a letter, the regex class \\p{L}."

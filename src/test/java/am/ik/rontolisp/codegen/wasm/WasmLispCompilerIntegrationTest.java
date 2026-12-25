@@ -16058,7 +16058,7 @@ class WasmLispCompilerIntegrationTest {
 				             (te-print (lambda () (lcm 4 #c(1 2))))
 				             (te-print (lambda () (logand #c(1 2) 3)))
 				             (te-print (lambda () (ash #c(1 2) 1)))))
-				""")).isEqualTo("(\"ISQRT: The value #C(1 2) is not of type INTEGER\""
+				""")).isEqualTo("(\"ISQRT: The value #C(1 2) is not of type UNSIGNED-BYTE\""
 				+ " \"MOD: The value #C(1 2) is not of type REAL\"" + " \"REM: The value #C(1 2) is not of type REAL\""
 				+ " \"GCD: The value #C(1 2) is not of type INTEGER\""
 				+ " \"LCM: The value #C(1 2) is not of type INTEGER\""
@@ -17419,6 +17419,11 @@ class WasmLispCompilerIntegrationTest {
 				+ "(print (fboundp (intern \"FB-FN\"))) (print (fboundp (intern \"car\")))"
 				+ "(print (fboundp (intern \"nothing\")))"))
 			.isEqualTo("T\nT\nT\nT\nNIL\nT\nT\nNIL\nNIL");
+		// A program that reads names has a row for every function of its own, and none
+		// for the helper its sort calls.
+		assertThat(compileAndRun("(defun fb-sort (l) (sort l #'<)) (print (fb-sort (list 2 1)))"
+				+ "(print (mapcar (lambda (s) (fboundp (read-from-string s))) '(\"fb-sort\" \"%sort-runtime\")))"))
+			.isEqualTo("(1 2)\n(T NIL)");
 	}
 
 	@Test
@@ -17837,10 +17842,11 @@ class WasmLispCompilerIntegrationTest {
 		// An async-lambda's captures live in the frame across a suspension, and an
 		// await in a strict call's argument position rides the let* hoist
 		// (WasmAwaitNormalizer) -- a vector call's too, whose elements are its
-		// array.new_fixed's operands, past a run of them here. An async-lambda's
-		// parameter is its own inside another async body, which captures nothing by
-		// that name. Preview 1 compiles the same state machines for a program that
-		// settles a future of its own.
+		// array.new_fixed's operands, past a run of them here, and that of the
+		// program's own function named with a %. An async-lambda's parameter is its own
+		// inside another async body, which captures nothing by that name. Preview 1
+		// compiles the same state machines for a program that settles a future of its
+		// own.
 		String program = """
 				(defvar *g* (rontolisp::%future-new))
 				(defvar *lam* (let ((n 100)) (rontolisp:async-lambda (x) (+ x n (rontolisp:await *g*)))))
@@ -17852,12 +17858,16 @@ class WasmLispCompilerIntegrationTest {
 				              (funcall (rontolisp:async-lambda (e)
 				                         (vector e e e e e e e e e e e e e e e e e (rontolisp:await *g*) (1+ e)))
 				                       2)))))
+				(defun %own (a b) (list a b))
+				(defvar *own* (funcall (rontolisp:async-lambda () (%own 1 (rontolisp:await *g*)))))
 				(rontolisp::%future-settle *g* 10)
 				(print (rontolisp:await *lf*))
 				(print (rontolisp:await *nested*))
+				(print (rontolisp:await *own*))
 				""";
-		assertThat(compileAndRunComponent(program)).isEqualTo("40\n111\n#(2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 10 3)");
-		assertThat(compileAndRun(program)).isEqualTo("40\n111\n#(2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 10 3)");
+		String expected = "40\n111\n#(2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 10 3)\n(1 10)";
+		assertThat(compileAndRunComponent(program)).isEqualTo(expected);
+		assertThat(compileAndRun(program)).isEqualTo(expected);
 	}
 
 	@Test
@@ -22029,7 +22039,7 @@ class WasmLispCompilerIntegrationTest {
 				(print (list (%obj-print-frame (make-point)) (%obj-print-frame (make-empty))
 				             (%obj-print-frame (make-instance 'box)) (%obj-print-frame '(1 2)) (%obj-print-frame 5)))
 				""";
-		String printed = "((NIL \"POINT\" \"X\" \"Y\") (NIL \"EMPTY\") (T \"BOX\" \"W\") NIL NIL)";
+		String printed = "((NIL POINT \"X\" \"Y\") (NIL EMPTY) (T BOX \"W\") NIL NIL)";
 		assertThat(compileAndRun(frames)).isEqualTo(printed);
 		assertThat(compileAndRunPackedReactor(frames)).isEqualTo(printed);
 	}
@@ -27611,11 +27621,10 @@ class WasmLispCompilerIntegrationTest {
 		// A SHA-256-shaped compression (.kb/wasm-int-fusion.md, "Ranges, and sites with
 		// nothing to bail on"): the round variables are exact locals, each round's sites
 		// bail nowhere and keep no fallback, the declared block and the defconstant's
-		// table are read directly, the register stores check their rank inline. 100,000
-		// compressions
-		// measured 61.0 M fuel, 16.8 M of it the start-up, against 95.5 M with the round
-		// variables shadowed and every site carrying its fallback (2026-11-09, wasmtime
-		// 49).
+		// table are read directly, the register stores check their rank inline, a
+		// rotation is one i32.rotl and only a sum shifted down or kept is masked. 100,000
+		// compressions measured 41.2 M fuel, against 49.3 M with every rotation two
+		// shifts, a mask and their union (2026-12-25, wasmtime 51).
 		String compression = """
 				(defun mod32+ (a b) (ldb (byte 32 0) (+ a b)))
 				(defun rol32 (a s) (logior (ldb (byte 32 0) (ash a s)) (ash a (- s 32))))
@@ -27641,13 +27650,14 @@ class WasmLispCompilerIntegrationTest {
 				  (dotimes (i 100000) (compress regs block))
 				  (print (multiple-value-list (values (aref regs 0) (aref regs 3)))))
 				""";
-		assertThat(compileAndRunWithFuel(compression, 75_000_000L)).isEqualTo("(2309246193 1923398755)");
+		assertThat(compileAndRunWithFuel(compression, 45_000_000L)).isEqualTo("(2309246193 1923398755)");
 		// With eval in the program every defun has a cell and +k+ can be written
 		// by name, and compress, a leaf, compiles twice (.kb/wasm-int-fusion.md,
 		// "A leaf compiled twice"): while the cells are empty and +k+ holds its
-		// vector it runs the code above, 62.1 M, against 79.8 M with every site
-		// checking the cells and testing the table.
-		assertThat(compileAndRunWithFuel("(defun run-data (form) (eval form))\n" + compression, 75_000_000L))
+		// vector it runs the code above, 43.1 M, against 51.2 M with the rotations as
+		// shifts (and 17.7 M more with every site checking the cells and testing the
+		// table).
+		assertThat(compileAndRunWithFuel("(defun run-data (form) (eval form))\n" + compression, 47_000_000L))
 			.isEqualTo("(2309246193 1923398755)");
 	}
 

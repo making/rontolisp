@@ -1326,6 +1326,30 @@ class WasmLispCompilerTest {
 		assertThat(WasmLispCompiler.builder().optimize(OptimizeLevel.SIZE).build().compile(ints))
 			.hasSizeLessThanOrEqualTo(
 					WasmLispCompiler.builder().optimize(OptimizeLevel.DEFAULT).build().compile(ints).length);
+		// A step over a byte, whose range says the int holds it, keeps the int's sign
+		// extension at the size level: the operation, the extension and the box are the
+		// run every int step shares, a call, and two functions the same but for the call
+		// are one. Without it long+ and long- were two (6,029 bytes at the size level,
+		// 5,956 with it, 5,975 at the default one).
+		String step = "(%%mask-signed-field 32 (%s (the (signed-byte %d) x) 1))";
+		StringBuilder steps = new StringBuilder();
+		for (String op : List.of("+", "-")) {
+			steps.append("""
+					(defun long%1$s (x s)
+					  (case s
+					    (0 (list x s)) (1 (vector s x)) (2 (list s s x)) (3 (vector x x s)) (4 (cons x s))
+					    (5 (list (vector x) s)) (t (let ((v %2$s)) (list v (vector v s))))))
+					(print (long%1$s 1 9))
+					""".formatted(op, step.formatted(op, 8)));
+			List<String> uses = List.of("(list %s)", "(vector %s)", "(cons x %s)", "(list x %s)", "(vector x %s)",
+					"(cons %s x)", "(list %s x)", "(vector %s x)", "(list x x %s)", "(vector x x %s)");
+			for (int i = 0; i < uses.size(); i++) {
+				steps.append("(defun use%1$s%2$d (x) %3$s) (print (use%1$s%2$d 1))%n".formatted(op, i,
+						uses.get(i).formatted(step.formatted(op, 32))));
+			}
+		}
+		assertThat(compiled(OptimizeLevel.SIZE, steps.toString()))
+			.hasSizeLessThanOrEqualTo(compiled(OptimizeLevel.DEFAULT, steps.toString()).length);
 		// A declared fixnum binding read only in comparisons keeps its raw value at the
 		// size level too: each comparison is one i64 compare where the same binding
 		// without the declaration calls the generic comparison wrapper.
@@ -1345,6 +1369,18 @@ class WasmLispCompilerTest {
 		assertThat(WasmLispCompiler.builder().optimize(OptimizeLevel.SIZE).build().compile(declaredAtSize).length)
 			.isLessThan(
 					WasmLispCompiler.builder().optimize(OptimizeLevel.SIZE).build().compile(undeclaredAtSize).length);
+		// At the default level a declared variable nothing assigns is computed with raw
+		// and handed on in the box it came in: 5 bytes an element of the list, where each
+		// was 25 with a box made again (2026-12-26).
+		String handedOn = """
+				(defun spread (a)
+				  (declare (type (signed-byte 32) a))
+				  (list (+ a 1) (* a 3) (- a 7) (logxor a 5) (+ a 9) %s))
+				(dotimes (i 3) (print (spread (- 2147483647 i))))
+				""";
+		assertThat(compiled(OptimizeLevel.DEFAULT, handedOn.formatted("a a a")).length
+				- compiled(OptimizeLevel.DEFAULT, handedOn.formatted("a")).length)
+			.isLessThanOrEqualTo(2 * 6);
 		// A function whose head declares (optimize (speed 0)) declines the speed trades
 		// at the speed levels, as CLHS asks of speed 0; the size levels already decline
 		// them, where the declaration changes nothing.

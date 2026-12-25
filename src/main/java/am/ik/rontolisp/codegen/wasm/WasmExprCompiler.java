@@ -1563,9 +1563,8 @@ final class WasmExprCompiler {
 						ctx.functions.containsKey(LispNames.PRINT_NOT_READABLE_INTERNAL)), ctx, tail);
 			case LispNames.PRINT_CASED_TYPE_NAME_INTERNAL ->
 				compileExpansion(
-						LispMacroExpander.expandPrintedTypeName(cons.toList().get(1),
-								ctx.printControls
-										&& ctx.functions.containsKey(LispNames.PRINT_CASED_UNQUALIFIED_INTERNAL)),
+						LispMacroExpander.expandPrintedTypeName(cons,
+								ctx.printControls && ctx.functions.containsKey(LispNames.PRINT_CASED_INTERNAL)),
 						ctx, tail);
 			case LispNames.PRINT_OBJECT_DEFAULT_INTERNAL ->
 				compileExpansion(LispMacroExpander.expandPrintObjectDefault(cons.toList().get(1),
@@ -2863,6 +2862,7 @@ final class WasmExprCompiler {
 			case LispNames.OBJ_IS -> WasmInstanceCompiler.compileIs(cons, ctx);
 			case LispNames.OBJ_WHICH -> WasmInstanceCompiler.compileWhich(cons, ctx);
 			case LispNames.OBJ_TAG -> WasmInstanceCompiler.compileTag(cons, ctx);
+			case LispNames.OBJ_TYPE -> WasmInstanceCompiler.compileType(cons, ctx);
 			case LispNames.OBJ_P -> WasmInstanceCompiler.compileP(cons, ctx);
 			case LispNames.OBJ_SLOTS -> WasmInstanceCompiler.compileSlots(cons, ctx);
 			case LispNames.OBJ_SLOT_INDEX -> WasmInstanceCompiler.compileSlotIndex(cons, ctx);
@@ -3138,6 +3138,7 @@ final class WasmExprCompiler {
 			case LispNames.CHECK_DIMENSION_INTERNAL -> WasmArrayCompiler.compileCheckDimension(cons, ctx);
 			case LispNames.OPERAND_TYPE_ERROR_INTERNAL -> WasmCharCompiler.compileOperandTypeError(cons, ctx);
 			case LispNames.CHECK_SEQUENCE_INTERNAL -> WasmCharCompiler.compileCheckSequence(cons, ctx);
+			case LispNames.CHECK_COUNT_INTERNAL -> WasmCharCompiler.compileCheckCount(cons, ctx);
 			case LispNames.CHECK_STREAM_INTERNAL -> WasmCharCompiler.compileCheckStream(cons, ctx);
 			case LispNames.CHECK_FILE_STREAM_INTERNAL -> {
 				if (WasmEmitHelper.checksConsFields(ctx)) {

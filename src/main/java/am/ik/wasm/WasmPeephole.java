@@ -80,7 +80,11 @@ import org.jspecify.annotations.Nullable;
  * <li>{@code i32.const 0; i32.eq} -&gt; {@code i32.eqz}, and {@code i32.const 0; i32.ne}
  * in front of an {@code if} or {@code br_if} -&gt; nothing (2 and 3 bytes);</li>
  * <li>{@code i32.const K; i64.extend_i32_s}, and {@code i64.extend_i32_u} of a K that is
- * not negative -&gt; {@code i64.const K} (1 byte).</li>
+ * not negative -&gt; {@code i64.const K} (1 byte);</li>
+ * <li>{@code i64.const K; i32.wrap_i64} -&gt; {@code i32.const} of K's low 32 bits (1
+ * byte or more), and {@code i64.extend_i32_s} or {@code i64.extend_i32_u}, then
+ * {@code i32.wrap_i64} -&gt; nothing (2 bytes): a constant index, an element read only to
+ * be stored.</li>
  * </ul>
  * Adjacency is adjacency in the DECODED instruction list, so a block opener, an
  * {@code else} or an {@code end} between two instructions separates them: a
@@ -268,6 +272,9 @@ public final class WasmPeephole {
 		// SYNTHESIZED (a constant call's drops and constant); null otherwise.
 		byte @Nullable [] bytes;
 
+		// The low 32 bits of an i64.const, whose immediate the decoder skips.
+		int low;
+
 		Op(Instr in) {
 			this.in = in;
 			this.opcode = in.op;
@@ -389,7 +396,7 @@ public final class WasmPeephole {
 		if (code.isEmpty()) {
 			return entry;
 		}
-		List<Op> out = local(code, pureNonNullCall, calls);
+		List<Op> out = local(code, entry, pureNonNullCall, calls);
 		boolean changed = out.size() != code.size();
 		for (Op op : out) {
 			changed |= op.opcode != op.in.op || op.bytes != null;
@@ -423,12 +430,16 @@ public final class WasmPeephole {
 	// adjacent pair (a `tee` in front of a `drop`, the two neighbours a deleted pure
 	// value leaves touching, or the `i32.eqz` a re-tested box becomes beside the
 	// `i32.eqz` its consumer wrote) is seen without a second traversal.
-	private static List<Op> local(List<Instr> code, PureCalls pureNonNullCall, ConstantCalls calls) {
+	private static List<Op> local(List<Instr> code, byte[] entry, PureCalls pureNonNullCall, ConstantCalls calls) {
 		List<Op> out = new ArrayList<>(code.size());
 		for (Instr in : code) {
 			byte @Nullable [] constant = in.op == Instruction.CALL ? calls.constants().get((int) in.a) : null;
 			if (constant == null) {
-				add(out, new Op(in), pureNonNullCall);
+				Op op = new Op(in);
+				if (in.op == Instruction.I64_CONST) {
+					op.low = lowWord(entry, in.start + 1);
+				}
+				add(out, op, pureNonNullCall);
 				continue;
 			}
 			// The call only consumes its arguments: drop each, then push the constant.
@@ -557,10 +568,43 @@ public final class WasmPeephole {
 				|| b.opcode == Instruction.I64_EXTEND_U_I32 && a.in.a >= 0)) {
 			// The immediate is a signed LEB128 in both.
 			a.opcode = Instruction.I64_CONST;
+			a.low = (int) a.in.a;
 			out.remove(n - 1);
 			return true;
 		}
+		if (b.opcode == Instruction.I32_WRAP_I64) {
+			if (a.opcode == Instruction.I64_CONST) {
+				ByteArrayOutputStream constant = new UnsynchronizedByteArrayOutputStream();
+				constant.write(Instruction.I32_CONST);
+				WasmSections.writeS(constant, a.low);
+				out.remove(n - 1);
+				out.set(n - 2, new Op(a.in, Instruction.I32_CONST, constant.toByteArray()));
+				return true;
+			}
+			if (a.opcode == Instruction.I64_EXTEND_S_I32 || a.opcode == Instruction.I64_EXTEND_U_I32) {
+				out.remove(n - 1);
+				out.remove(n - 2);
+				return true;
+			}
+		}
 		return false;
+	}
+
+	// The low 32 bits of the signed LEB128 at `at`, of up to 64 bits.
+	private static int lowWord(byte[] entry, int at) {
+		int word = 0;
+		int p = at;
+		int shift = 0;
+		int b;
+		do {
+			b = entry[p++];
+			if (shift < Integer.SIZE) {
+				word |= (b & 0x7F) << shift;
+			}
+			shift += 7;
+		}
+		while ((b & 0x80) != 0);
+		return shift < Integer.SIZE && (b & 0x40) != 0 ? word | -1 << shift : word;
 	}
 
 	private static boolean isZero(Op op) {

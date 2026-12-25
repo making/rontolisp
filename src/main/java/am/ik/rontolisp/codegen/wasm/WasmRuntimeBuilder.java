@@ -1820,9 +1820,10 @@ final class WasmRuntimeBuilder {
 	 * PATHNAME layout {@code #P"namestring"} under {@code prin1} / the bare namestring
 	 * under {@code princ} (CLHS 22.1.3.11, no slot syntax). The {@code #S}/{@code #<}
 	 * frame and the colon on each slot key are literal syntax and so are written in BOTH
-	 * escape modes (CLHS 22.1.3.12); only the slot VALUES go through {@code elementFunc},
-	 * which is {@code FUNC_PRINT_VAL} for {@code prin1} and {@code FUNC_PRINC_VAL} for
-	 * {@code princ} (also how this branch tells the two escape modes apart).
+	 * escape modes (CLHS 22.1.3.12); the type's name and the slot VALUES go through
+	 * {@code elementFunc}, which is {@code FUNC_PRINT_VAL} for {@code prin1} and
+	 * {@code FUNC_PRINC_VAL} for {@code princ} (also how this branch tells the two escape
+	 * modes apart).
 	 *
 	 * <p>
 	 * The branch is a FIXED-SIZE loop driven by the layout record in linear memory, not a
@@ -1849,7 +1850,7 @@ final class WasmRuntimeBuilder {
 	 * end needs the pop.
 	 * @param w the writer for the printer body
 	 * @param st the module string table, still open for appends
-	 * @param elementFunc the per-slot-value renderer
+	 * @param elementFunc the renderer of the type's symbol and each slot value
 	 * @param instanceTypeIndex the {@code TYPE_INSTANCE} index, or -1
 	 * @param renderPathGlobalIndex the rendering-path global (a lazily allocated
 	 * {@code TYPE_HASH_BUCKETS} array behind a {@code (mut (ref null eq))})
@@ -1945,64 +1946,14 @@ final class WasmRuntimeBuilder {
 		w.write(Instruction.ELSE);
 		emitWriteString(w, openStruct);
 		w.write(Instruction.END);
-		// the printed type name, a symbol: princ writes its name alone (CLHS 22.1.3.3.1),
-		// what follows the last colon
-		if (!escape) {
-			getLocal(w, addrSlot);
-			layoutFormat.nameLength(w);
-			w.write(Instruction.SET_LOCAL);
-			w.writeUnsignedLeb128(idxSlot);
-			w.write(Instruction.BLOCK, 0x40);
-			w.write(Instruction.LOOP, 0x40);
-			w.write(Instruction.GET_LOCAL);
-			w.writeUnsignedLeb128(idxSlot);
-			w.write(Instruction.I32_EQZ);
-			w.write(Instruction.BR_IF);
-			w.writeUnsignedLeb128(1);
-			getLocal(w, addrSlot);
-			layoutFormat.nameOffset(w);
-			w.write(Instruction.GET_LOCAL);
-			w.writeUnsignedLeb128(idxSlot);
-			w.write(Instruction.I32_ADD);
-			w.write(Instruction.I32_CONST);
-			w.writeSignedLeb128(1);
-			w.write(Instruction.I32_SUB);
-			w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
-			w.write(Instruction.I32_CONST);
-			w.writeSignedLeb128(':');
-			w.write(Instruction.I32_EQ);
-			w.write(Instruction.BR_IF);
-			w.writeUnsignedLeb128(1);
-			w.write(Instruction.GET_LOCAL);
-			w.writeUnsignedLeb128(idxSlot);
-			w.write(Instruction.I32_CONST);
-			w.writeSignedLeb128(1);
-			w.write(Instruction.I32_SUB);
-			w.write(Instruction.SET_LOCAL);
-			w.writeUnsignedLeb128(idxSlot);
-			w.write(Instruction.BR);
-			w.writeUnsignedLeb128(0);
-			w.write(Instruction.END);
-			w.write(Instruction.END);
-		}
-		else {
-			w.write(Instruction.I32_CONST);
-			w.writeSignedLeb128(0);
-			w.write(Instruction.SET_LOCAL);
-			w.writeUnsignedLeb128(idxSlot);
-		}
+		// the type's name, a symbol
 		getLocal(w, addrSlot);
 		layoutFormat.nameOffset(w);
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(idxSlot);
-		w.write(Instruction.I32_ADD);
 		getLocal(w, addrSlot);
 		layoutFormat.nameLength(w);
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(idxSlot);
-		w.write(Instruction.I32_SUB);
+		WasmEmitHelper.emitStrBuildCall(w);
 		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_WRITE_STR);
+		w.writeUnsignedLeb128(elementFunc);
 		getLocal(w, addrSlot);
 		layoutFormat.slotCount(w);
 		w.write(Instruction.SET_LOCAL);

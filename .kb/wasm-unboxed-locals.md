@@ -129,12 +129,12 @@ shadow, no `_ub_read`) and the fused sites over it read its range (`.kb/wasm-int
   [packed-integer-vectors.md](packed-integer-vectors.md): zlib 123,104 -> 123,005 B,
   postgres-hello 2,604,945 -> 2,601,011, hello-clack the same bytes; the size level takes no
   local.
-- **A declared binding that would be a dual local is an exact one where it is read raw no
-  less often than boxed, the one subscript of an element access a raw read**
-  (`DeclaredIntegerTypes.readNoLessRaw`, 2026-12-03): some assignment is integer-shaped
-  and the body uses it raw (the dual rule), and the declaration makes every store one the
-  slot takes; a boxed read of the slot is a box in line where the dual one's is `_ub_read`,
-  called at each subscript too. Measured by fuel (wasmtime 51): a heap's sift over a
+- **A declared binding that would be a dual local is an exact one** (2026-12-26): some
+  assignment is integer-shaped and the body uses it raw (the dual rule), and the declaration
+  makes every store one the slot takes. Where it is read raw no less often than boxed, the one
+  subscript of an element access a raw read (`DeclaredIntegerTypes.readNoLessRaw`), a boxed
+  read of the slot is a box in line; else `_int_new` called (`RawLocal.boxedByCalls`), as the
+  dual one's is `_ub_read`. Measured by fuel (wasmtime 51): a heap's sift over a
   general vector, the Java shape of `PriorityQueue.down`, 79.4 -> 70.8 M over ten sorts of
   2,000 (the start-up 16.8 M); 20,000 adds and polls of a Java `PriorityQueue` 146.4 ->
   132.3 M; an `ArrayList`'s iterator the same bytes. **Not taken, each measured**: a
@@ -142,11 +142,22 @@ shadow, no `_ub_read`) and the fused sites over it read its range (`.kb/wasm-int
   iterator +7 %: `at` of `next()`, bound to a slot's box and read three times in a row,
   then pays an unbox and the box of its one boxed read); that with an assigned box counted
   as a boxed use (the iterator as before, but a bound read raw in a loop -- `(<= c last)`
-  -- no longer exact: the count is blind to loops); every declared binding the dual rule
-  takes, however it is read (`at = quantum(.., at)`, assigned and handed on boxed: +0.4 %
-  on Base64). The sift's parameter `k` stays boxed (2 raw uses, 2 subscripts): with it exact
-  the heap is 124.4 M -- a rule for a parameter assigned in a loop is the lead, and a
-  count that weighs a loop's uses the other.
+  -- no longer exact: the count is blind to loops). The sift's parameter `k` stays boxed (2
+  raw uses, 2 subscripts, assigned): with it exact the heap is 124.4 M -- a rule for a
+  parameter assigned in a loop is the lead, and a count that weighs a loop's uses the other.
+- **A declared binding or parameter nothing assigns keeps the box its value came in**
+  (`RawLocal.boxedIn`, 2026-12-26): a boxed read of it is that local -- the parameter's own, or
+  the one a binding's init was unboxed from, which a copy of the variable reads too --, 2 B
+  where a box is 22 in line and an allocation past the fixnum range. So two raw reads
+  (`DeclaredIntegerTypes.rawUses`) are enough for the slot, however often it is read boxed: one
+  unbox and no box, paid also where no raw read runs. An init a fused site computes has no box.
+  With the rule above, spring-di's default module on the tree of `6839b6783` (raw / gzip -9):
+  2,202,283 / 877,165 -> 2,190,115 / 874,978 (the rule above alone 2,196,622 / 875,506, this one
+  alone 2,195,228 / 876,852; the rule above with every box in line 2,199,776 / 875,631). CPU
+  (wasmtime 51, user + sys, load 10 of 64, the least / the median): `bench/Macro.java` of the
+  todo's artefacts 0.984 / 1.005 of 11 rounds, `SwitchBench` 1.000 / 0.939; a loop of Base64
+  encoding and decoding 1.030 / 1.028 of 41, this rule's cost (the rule above alone 1.000 /
+  1.000 of 21).
 - **Stores** (`compileRawStore`): the fast path writes the slot; a bail's or an unfusable value's
   boxed result unboxes into it (`emitUnboxExact`: an i31 or a `TYPE_BIGNUM`, the two tiers an
   integer inside i64 takes, `.kb/wasm-bignum.md`). Anything else traps there -- only a false array

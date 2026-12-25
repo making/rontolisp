@@ -2676,6 +2676,10 @@ public final class LispEvaluator {
 			requireSingleArg(LispNames.OBJ_TAG, args);
 			return args.get(0) instanceof LispInstance inst ? new LispSymbol(inst.layout().tag()) : LispNil.INSTANCE;
 		}));
+		this.globalEnv.defineFunction(LispNames.OBJ_TYPE, new LispFunction(LispNames.OBJ_TYPE, args -> {
+			requireSingleArg(LispNames.OBJ_TYPE, args);
+			return args.get(0) instanceof LispInstance inst ? inst.layout().type() : LispNil.INSTANCE;
+		}));
 		this.globalEnv.defineFunction(LispNames.OBJ_P, new LispFunction(LispNames.OBJ_P, args -> {
 			requireSingleArg(LispNames.OBJ_P, args);
 			return args.get(0) instanceof LispInstance ? LispTrue.INSTANCE : LispNil.INSTANCE;
@@ -2715,7 +2719,7 @@ public final class LispEvaluator {
 			for (int i = inst.slotCount() - 1; i >= 0; i--) {
 				list = new LispCons(new LispString(inst.layout().slotNames().get(i)), list);
 			}
-			list = new LispCons(new LispString(inst.layout().printName()), list);
+			list = new LispCons(inst.layout().type(), list);
 			return new LispCons(inst.layout().kind() == LispLayout.Kind.CLASS ? LispTrue.INSTANCE : LispNil.INSTANCE,
 					list);
 		}));
@@ -2777,7 +2781,9 @@ public final class LispEvaluator {
 						String streamClass = ClosRegistry.streamClassName(inst);
 						return new LispSymbol(streamClass != null ? streamClass : inst.layout().tag());
 					}
-					return new LispSymbol(builtinTypeName(v).toUpperCase(java.util.Locale.ROOT));
+					String type = builtinTypeName(v);
+					return "t".equals(type) ? LispTrue.INSTANCE
+							: new LispSymbol(type.toUpperCase(java.util.Locale.ROOT));
 				}));
 		this.globalEnv.defineFunction(LispNames.FIND_CLASS, new LispFunction(LispNames.FIND_CLASS, args -> {
 			// (find-class symbol &optional (errorp t) environment) -- a registered class
@@ -4346,11 +4352,13 @@ public final class LispEvaluator {
 				}));
 		this.globalEnv.defineFunction(LispNames.PRINT_CASED_TYPE_NAME_INTERNAL,
 				new LispFunction(LispNames.PRINT_CASED_TYPE_NAME_INTERNAL, args -> {
-					requireSingleArg(LispNames.PRINT_CASED_TYPE_NAME_INTERNAL, args);
-					return printControlsInEffect()
-							? eval(LispMacroExpander.expandPrintedTypeName(quoteValue(args.get(0)), true),
-									this.globalEnv)
-							: args.get(0);
+					if (args.size() != 2) {
+						throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
+								LispNames.PRINT_CASED_TYPE_NAME_INTERNAL + " expects 2 arguments, got " + args.size());
+					}
+					LispCons call = new LispCons(new LispSymbol(LispNames.PRINT_CASED_TYPE_NAME_INTERNAL), new LispCons(
+							quoteValue(args.get(0)), new LispCons(quoteValue(args.get(1)), LispNil.INSTANCE)));
+					return eval(LispMacroExpander.expandPrintedTypeName(call, printControlsInEffect()), this.globalEnv);
 				}));
 		// The package half of %print-cased's fast path: under the pristine cl-user no
 		// qualified symbol is accessible, so the raw conversion is exact.
@@ -11368,6 +11376,12 @@ public final class LispEvaluator {
 	/** The hook generic-functions.lisp's compute-applicable-methods asks. */
 	private static final String GF_STATIC_METHODS = "%GF-STATIC-METHODS";
 
+	/** {@link LispMacroExpander#definedCombinationName} of a generic's name. */
+	private static final String GF_DEFINED_COMBINATION = "%GF-DEFINED-COMBINATION";
+
+	/** The compile paths' list for a function {@code %gf-static-methods} knows here. */
+	private static final String GF_GENERIC_NAMES = "%GF-GENERIC-NAMES";
+
 	/** generic-functions.lisp's metaobject of a method a defmethod defined. */
 	private static final String GF_STATIC_METHOD = "%GF-STATIC-METHOD";
 
@@ -11760,6 +11774,12 @@ public final class LispEvaluator {
 				return generic == null ? LispNil.INSTANCE
 						: eval(LispMacroExpander.staticMethodsForm(generic, this.closRegistry), this.globalEnv);
 			}));
+			this.globalEnv.defineFunction(GF_DEFINED_COMBINATION,
+					new LispFunction(GF_DEFINED_COMBINATION,
+							args -> LispMacroExpander.definedCombinationName(args.get(0) instanceof LispSymbol symbol
+									? this.closRegistry.findGeneric(symbol.name()) : null)));
+			this.globalEnv.defineFunction(GF_GENERIC_NAMES,
+					new LispFunction(GF_GENERIC_NAMES, args -> LispNil.INSTANCE));
 			eval(LispMacroExpander.classKeyRanksForm(), this.globalEnv);
 			this.globalEnv.defineFunction(GF_STATIC_METHOD,
 					new LispFunction(GF_STATIC_METHOD, args -> staticMethodObject(args)));
@@ -12147,6 +12167,10 @@ public final class LispEvaluator {
 									ensureAsdfClassesFor(cons);
 									ensureGeomClassesFor(cons);
 									ensureObjcTypesFor(cons);
+									if (!this.closRegistry.gfProtocol()
+											&& LispMacroExpander.makesMethodMetaobject(cons)) {
+										ensureGfProtocolLoaded();
+									}
 									next = LispMacroExpander.expandMakeInstance(cons, this.closRegistry);
 									break dispatch;
 								case LispNames.SLOT_VALUE:
@@ -12472,6 +12496,9 @@ public final class LispEvaluator {
 									break dispatch;
 								case LispNames.DECF:
 									next = modifyMacroExpansion(cons, LispMacroExpander::expandDecf);
+									break dispatch;
+								case LispNames.MODIFY_INTERNAL:
+									next = modifyMacroExpansion(cons, LispMacroExpander::expandModify);
 									break dispatch;
 								case LispNames.FORMAT:
 									next = builtinMacroExpansion(cons, form -> {
@@ -14597,7 +14624,20 @@ public final class LispEvaluator {
 			}
 			this.definitions.put(generic, definition(source, parts.get(2), documentation));
 		}
-		return parts.get(1);
+		return definedGenericFunction(source, ((LispSymbol) parts.get(1)).name());
+	}
+
+	/**
+	 * What a {@code defgeneric} answers: the generic function (CLHS), {@code #'name}'s
+	 * value, or its metaobject once the generic-function protocol is loaded -- but of a
+	 * top-level form, whose value only a REPL reads and whose calls a metaobject would
+	 * slow down.
+	 */
+	private LispVal definedGenericFunction(LispCons defgeneric, String name) {
+		return this.gfProtocolLoaded && defgeneric != this.topLevelForm.get()
+				? eval(consListOf(List.of(new LispSymbol("%GF-ENSURE"), quoteForm(defgeneric.toList().get(1)))),
+						this.globalEnv)
+				: functionValue(name);
 	}
 
 	/**
@@ -16410,14 +16450,15 @@ public final class LispEvaluator {
 	}
 
 	/**
-	 * The expansion of {@code incf}, {@code decf}, {@code push}, {@code pushnew} or
-	 * {@code pop} over a registered user place, through the place's setf expansion (CLHS
-	 * 5.1.3): the pushed item first, the temporaries bound to the place's subforms in
-	 * order, the store variable to the new value made from the ACCESS form, then the
-	 * store form. The built-in expansion reads the place by calling its operator, which
-	 * names no function where only the expander knows the place
-	 * ({@code define-setf-expander} alone, anaphora's {@code internal-symbol-macrolet}).
-	 * Public so the compile path's macro-time walk takes the same expansion.
+	 * The expansion of {@code incf}, {@code decf}, {@code push}, {@code pushnew},
+	 * {@code pop} or a {@code define-modify-macro} macro's {@code %modify} over a
+	 * registered user place, through the place's setf expansion (CLHS 5.1.3): the pushed
+	 * item first, the temporaries bound to the place's subforms in order, the store
+	 * variable to the new value made from the ACCESS form, then the store form. The
+	 * built-in expansion reads the place by calling its operator, which names no function
+	 * where only the expander knows the place ({@code define-setf-expander} alone,
+	 * anaphora's {@code internal-symbol-macrolet}). Public so the compile path's
+	 * macro-time walk takes the same expansion.
 	 * @param form the macro call
 	 * @return the expansion, or {@code null} when the place is no user place
 	 */
@@ -16463,6 +16504,15 @@ public final class LispEvaluator {
 				newValue = LispMacroExpander.steppedValue(
 						LispNames.INCF.equals(operator) ? LispNames.ADD : LispNames.SUB, access,
 						parts.size() > 2 ? parts.get(2) : new LispInteger(1));
+			case LispNames.MODIFY_INTERNAL -> {
+				List<LispVal> arguments = new ArrayList<>();
+				for (LispVal argument : parts.subList(3, parts.size())) {
+					LispSymbol argumentVar = freshSetfTemp("argument");
+					bindings.add(consList(List.of(argumentVar, argument)));
+					arguments.add(argumentVar);
+				}
+				newValue = LispMacroExpander.modifiedValue(parts, access, arguments);
+			}
 			case LispNames.PUSH -> newValue = consList(List.of(new LispSymbol(LispNames.CONS), item, access));
 			case LispNames.PUSHNEW -> {
 				List<LispVal> adjoin = new ArrayList<>(List.of(new LispSymbol(LispNames.ADJOIN), item, access));
@@ -16509,26 +16559,36 @@ public final class LispEvaluator {
 			return callSetfExpander(exp, accessor, args);
 		}
 		List<LispVal> temps = new ArrayList<>();
-		for (int i = 0; i < args.size(); i++) {
-			temps.add(freshSetfTemp("arg"));
+		List<LispVal> values = new ArrayList<>();
+		// A keyword stands for itself: a &key parameter is found by it.
+		List<LispVal> reads = new ArrayList<>();
+		for (LispVal arg : args) {
+			if (arg instanceof LispSymbol symbol && symbol.isKeyword()) {
+				reads.add(arg);
+				continue;
+			}
+			LispSymbol temp = freshSetfTemp("arg");
+			temps.add(temp);
+			values.add(arg);
+			reads.add(temp);
 		}
 		if (entry instanceof DefsetfShort shortForm) {
 			LispSymbol store = freshSetfTemp("new");
 			List<LispVal> update = new ArrayList<>();
 			update.add(new LispSymbol(shortForm.updateFn()));
-			update.addAll(temps);
+			update.addAll(reads);
 			update.add(store);
-			return List.of(consList(temps), consList(new ArrayList<>(args)), consList(List.of(store)), consList(update),
-					consList(prepend(accessor, temps)));
+			return List.of(consList(temps), consList(values), consList(List.of(store)), consList(update),
+					consList(prepend(accessor, reads)));
 		}
 		DefsetfLong lng = (DefsetfLong) entry;
 		List<LispVal> storeSyms = new ArrayList<>();
 		for (int i = 0; i < Math.max(1, lng.storeParams().size()); i++) {
 			storeSyms.add(freshSetfTemp("new"));
 		}
-		LispVal storeForm = evalDefsetfLongBody(lng, accessor, temps, storeSyms);
-		return List.of(consList(temps), consList(new ArrayList<>(args)), consList(storeSyms), storeForm,
-				consList(prepend(accessor, temps)));
+		LispVal storeForm = evalDefsetfLongBody(lng, accessor, reads, storeSyms);
+		return List.of(consList(temps), consList(values), consList(storeSyms), storeForm,
+				consList(prepend(accessor, reads)));
 	}
 
 	/**
@@ -16540,16 +16600,7 @@ public final class LispEvaluator {
 		List<LispVal> lambdaForm = new ArrayList<>();
 		lambdaForm.add(new LispSymbol(LispNames.LAMBDA));
 		lambdaForm.add(exp.lambdaList());
-		if (exp.envVar() != null) {
-			List<LispVal> letForm = new ArrayList<>();
-			letForm.add(new LispSymbol(LispNames.LET));
-			letForm.add(consList(List.of(consList(List.of(new LispSymbol(exp.envVar()), LispNil.INSTANCE)))));
-			letForm.addAll(blockedBody(accessor, exp.body()));
-			lambdaForm.add(consList(letForm));
-		}
-		else {
-			lambdaForm.addAll(blockedBody(accessor, exp.body()));
-		}
+		lambdaForm.addAll(expanderBody(accessor, exp.body(), exp.envVar()));
 		List<LispVal> call = new ArrayList<>();
 		call.add(consList(lambdaForm));
 		for (LispVal a : args) {
@@ -16564,30 +16615,53 @@ public final class LispEvaluator {
 	}
 
 	/**
-	 * Evaluates a {@code defsetf} long-form body with its params bound to the temp
-	 * symbols.
+	 * Evaluates a {@code defsetf} long-form body, its store variables bound to the store
+	 * symbols and its lambda list to what stands for the arguments of the place, an
+	 * {@code &environment} parameter to nil.
 	 */
-	private LispVal evalDefsetfLongBody(DefsetfLong lng, LispSymbol accessor, List<LispVal> temps,
+	private LispVal evalDefsetfLongBody(DefsetfLong lng, LispSymbol accessor, List<LispVal> arguments,
 			List<LispVal> storeSyms) {
-		List<LispVal> params = new ArrayList<>();
-		for (LispVal p : lng.argParams()) {
-			if (p instanceof LispSymbol s && "&ENVIRONMENT".equals(s.name())) {
+		// The store variables are required: they come ahead of the keywords.
+		List<LispVal> params = new ArrayList<>(lng.storeParams());
+		String envVar = null;
+		for (int i = 0; i < lng.argParams().size(); i++) {
+			LispVal param = lng.argParams().get(i);
+			if (param instanceof LispSymbol s && "&ENVIRONMENT".equals(s.name())) {
+				envVar = i + 1 < lng.argParams().size() && lng.argParams().get(i + 1) instanceof LispSymbol e ? e.name()
+						: null;
 				break;
 			}
-			params.add(p);
+			params.add(param);
 		}
-		params.addAll(lng.storeParams());
 		List<LispVal> lambdaForm = new ArrayList<>();
 		lambdaForm.add(new LispSymbol(LispNames.LAMBDA));
 		lambdaForm.add(consList(params));
-		lambdaForm.addAll(blockedBody(accessor, lng.body()));
+		lambdaForm.addAll(expanderBody(accessor, lng.body(), envVar));
 		List<LispVal> call = new ArrayList<>();
 		call.add(consList(lambdaForm));
-		for (int i = 0; i < params.size(); i++) {
-			LispVal arg = i < temps.size() ? temps.get(i) : storeSyms.get(i - temps.size());
-			call.add(quoteForm(arg));
+		for (LispVal store : storeSyms.subList(0, lng.storeParams().size())) {
+			call.add(quoteForm(store));
+		}
+		for (LispVal argument : arguments) {
+			call.add(quoteForm(argument));
 		}
 		return eval(consList(call), lng.env());
+	}
+
+	/**
+	 * The body of an expander's lambda: its forms in the block of the access function,
+	 * the {@code &environment} variable, when there is one, bound to nil around them.
+	 */
+	private static List<LispVal> expanderBody(LispSymbol accessor, List<LispVal> body, @Nullable String envVar) {
+		List<LispVal> blocked = blockedBody(accessor, body);
+		if (envVar == null) {
+			return blocked;
+		}
+		List<LispVal> letForm = new ArrayList<>();
+		letForm.add(new LispSymbol(LispNames.LET));
+		letForm.add(consList(List.of(consList(List.of(new LispSymbol(envVar), LispNil.INSTANCE)))));
+		letForm.addAll(blocked);
+		return List.of(consList(letForm));
 	}
 
 	/**
@@ -20854,11 +20928,12 @@ public final class LispEvaluator {
 					new LispCons(quoteValue(named), LispNil.INSTANCE));
 			LispCons call = new LispCons(cons.car(), new LispCons(value, new LispCons(literal, LispNil.INSTANCE)));
 			return sequence ? evalSequenceCoerce(call, this.globalEnv)
-					: eval(LispMacroExpander.expandCoerce(call, true, false, name -> false, true), this.globalEnv);
+					: eval(LispMacroExpander.expandCoerce(call, true, false, LispNames.CHARACTER::equals, true),
+							this.globalEnv);
 		}
 		String type = parts.size() == 3 ? coerceSequenceTypeName(parts.get(2)) : null;
 		if (type == null) {
-			return eval(LispMacroExpander.expandCoerce(cons, true, false, name -> false, true), env);
+			return eval(LispMacroExpander.expandCoerce(cons, true, false, LispNames.CHARACTER::equals, true), env);
 		}
 		LispVal value = eval(parts.get(1), env);
 		LispVal fast = coerceSequenceFast(value, type);
@@ -20870,7 +20945,8 @@ public final class LispEvaluator {
 		LispVal quoted = new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(value, LispNil.INSTANCE));
 		LispVal rebuilt = new LispCons(new LispSymbol(LispNames.COERCE),
 				new LispCons(quoted, new LispCons(parts.get(2), LispNil.INSTANCE)));
-		return eval(LispMacroExpander.expandCoerce((LispCons) rebuilt, true, false, name -> false, true), env);
+		return eval(LispMacroExpander.expandCoerce((LispCons) rebuilt, true, false, LispNames.CHARACTER::equals, true),
+				env);
 	}
 
 	private static boolean computesCoerceType(LispVal typeForm) {
@@ -20881,8 +20957,8 @@ public final class LispEvaluator {
 	// The literal sequence result type a (coerce x 'type) form names, normalized the way
 	// expandCoerce normalizes it (the "simple"/"base" aliases collapse), or null for
 	// anything else -- a computed designator, a compound spec, a float type, a package's
-	// own type. Only LIST, STRING and VECTOR are answered, because those are the three
-	// the native converter serves.
+	// own type. Only LIST, STRING and the general vectors are answered, because those
+	// are what the native converter serves.
 	private static @Nullable String coerceSequenceTypeName(LispVal typeForm) {
 		if (!(typeForm instanceof LispCons quote) || !(quote.car() instanceof LispSymbol head)
 				|| !LispNames.QUOTE.equals(head.name()) || !(quote.cdr() instanceof LispCons rest)
@@ -20896,7 +20972,7 @@ public final class LispEvaluator {
 			// means a SIMPLE string there, so a fill-pointered character vector has to
 			// be rebuilt rather than answered (.kb/declarations-type-checks.md).
 			case "SIMPLE-STRING", "SIMPLE-BASE-STRING" -> "SIMPLE-STRING";
-			case "VECTOR", "SIMPLE-VECTOR" -> "VECTOR";
+			case "VECTOR", "SIMPLE-VECTOR" -> name.standardTypeName();
 			default -> null;
 		};
 	}
@@ -20904,9 +20980,9 @@ public final class LispEvaluator {
 	// The native conversion, or null when this arm declines and the shared expansion has
 	// to run. Each arm answers exactly what the matching expandCoerce body answers:
 	// 'list is (if (listp x) x <aref scan>), 'string is (if (stringp x) x <string of
-	// the list>), and 'vector is (if (or (listp x) (stringp x)) <fill> x). An element
-	// that is no character and the tail of a dotted list are the expansion's errors to
-	// raise.
+	// the list>), 'vector is (if (listp x) <fill> x) over a sequence and 'simple-vector
+	// (if (typep x 'simple-vector) x <fill of the elements>). An element that is no
+	// character and the tail of a dotted list are the expansion's errors to raise.
 	private static @Nullable LispVal coerceSequenceFast(LispVal value, String requestedType) {
 		String type = requestedType;
 		if ("SIMPLE-STRING".equals(type)) {
@@ -20943,18 +21019,24 @@ public final class LispEvaluator {
 			}
 			return cur instanceof LispNil ? new LispString(sb.toString()) : null;
 		}
-		if (!(value instanceof LispCons) && !(value instanceof LispNil) && !(value instanceof LispString)) {
-			// (coerce x 'vector) over a vector is the identity, exactly as
-			// coerceToVectorBody's vectorp arm is; anything else -- no sequence, or an
-			// array of rank 2 or more -- is the expansion's COERCE type-error to raise.
-			boolean vector = value instanceof LispIntVector
-					|| value instanceof LispArray arr && arr.dimensions().length == 1
-					|| value instanceof LispFloatArray packed && packed.rank() == 1;
-			return vector ? value : null;
-		}
-		LispVal elements = (value instanceof LispString) ? sequenceElementsAsList(value) : value;
-		if (elements == null) {
-			return null;
+		LispVal elements = value;
+		if (!(value instanceof LispCons) && !(value instanceof LispNil)) {
+			// A vector of the type is itself; anything else -- no sequence, or an array
+			// of rank 2 or more -- is the expansion's COERCE type-error to raise.
+			boolean itself = "VECTOR".equals(type)
+					? value instanceof LispString || value instanceof LispIntVector
+							|| value instanceof LispArray arr && arr.dimensions().length == 1
+							|| value instanceof LispFloatArray packed && packed.rank() == 1
+					: value instanceof LispArray arr && arr.dimensions().length == 1
+							&& arr.elementTypeCode() == am.ik.rontolisp.ArrayElementTypes.T && !arr.hasFillPointer()
+							&& !arr.adjustable() && arr.displacedTo() == null;
+			if (itself) {
+				return value;
+			}
+			elements = "VECTOR".equals(type) ? null : sequenceElementsAsList(value);
+			if (elements == null) {
+				return null;
+			}
 		}
 		List<LispVal> flat = new ArrayList<>();
 		LispVal cur = elements;
@@ -21185,6 +21267,9 @@ public final class LispEvaluator {
 		while (cursor instanceof LispCons cell) {
 			elems.add(cell.car());
 			cursor = cell.cdr();
+		}
+		if (!(cursor instanceof LispNil)) {
+			throw OperandTypeException.of(cursor, OperandTypes.Kind.LIST, LispNames.CDR);
 		}
 		LispVal[] values = elems.toArray(new LispVal[0]);
 		mergeSortRange(values, new LispVal[values.length], 0, values.length, predicate);

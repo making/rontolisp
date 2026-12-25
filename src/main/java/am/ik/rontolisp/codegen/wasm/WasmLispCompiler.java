@@ -5113,7 +5113,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				() -> getfCallers(defuns, finalWrappers, wrapperReached),
 				() -> usesStreamValues && LispMacroExpander.sharesCloseRuntime(sharedProgram),
 				() -> LispMacroExpander.sharesClassDesignatorRuntime(sharedProgram),
-				() -> LispMacroExpander.sharesClassOfRuntime(sharedProgram));
+				() -> LispMacroExpander.sharesClassOfRuntime(sharedProgram),
+				() -> LispMacroExpander.programUsesCountCheck(sharedProgram, wrapperReached));
 		boolean hasSort = (Boolean) shared[0];
 		boolean sharesPosition = (Boolean) shared[1];
 		boolean sharesParseInteger = (Boolean) shared[2];
@@ -5137,6 +5138,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		boolean sharesClose = (Boolean) shared[15];
 		boolean sharesClassDesignator = (Boolean) shared[16];
 		boolean sharesClassOf = (Boolean) shared[17];
+		boolean hasCountCheck = (Boolean) shared[18];
 		// Their forms too, for the dynamically-bound collection under --reentrant: the
 		// injected runtime is compiled like the program, so a parameter of it named like
 		// a special binds it.
@@ -5144,6 +5146,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		for (LispVal wrapper : wrappers) {
 			inject(wrapper, defuns, injectedRuntimeDefuns, injectedForms, specialVars);
 		}
+		int firstRuntime = defuns.size();
 		// The shared merge sort, once per program that sorts -- from its own source or
 		// from the #'sort wrapper just added, which is why this sits here beside the
 		// other shared sequence helpers (.kb/sort.md). When it is absent
@@ -5218,7 +5221,11 @@ public final class WasmLispCompiler implements LispCompiler {
 		// coerce case routes a site to them exactly when they are present
 		// (.kb/seq-conversion-runtime.md).
 		if (!userDefinedNames.contains(LispNames.SEQ_TO_LIST) && hasSeqConversion) {
-			for (LispVal helper : LispMacroExpander.seqConversionWrappers(true)) {
+			List<LispVal> conversions = LispMacroExpander.seqConversionWrappers(true);
+			if (LispMacroExpander.programRebuildsVector(sharedProgram)) {
+				conversions.add(LispMacroExpander.simpleVectorConversionWrapper());
+			}
+			for (LispVal helper : conversions) {
 				inject(helper, defuns, injectedRuntimeDefuns, injectedForms, specialVars);
 			}
 		}
@@ -5227,6 +5234,11 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (!userDefinedNames.contains(LispNames.CHECK_SEQUENCE_RUNTIME)
 				&& (hasSequenceCheck || LispMacroExpander.programUsesSequenceCheck(seqOpHelpers))) {
 			inject(LispMacroExpander.checkSequenceRuntimeWrapper(), defuns, injectedRuntimeDefuns, injectedForms,
+					specialVars);
+		}
+		// The check of a count that every %check-count site calls.
+		if (hasCountCheck && !userDefinedNames.contains(LispNames.CHECK_COUNT_RUNTIME)) {
+			inject(LispMacroExpander.checkCountRuntimeWrapper(), defuns, injectedRuntimeDefuns, injectedForms,
 					specialVars);
 		}
 		// The shared check every %check-stream site calls, one streamp for the module. A
@@ -5239,13 +5251,17 @@ public final class WasmLispCompiler implements LispCompiler {
 							resolvesStreamDesignators)
 					: LispMacroExpander.checkStreamRuntimeWrapper(LispNames.STREAM_HANDLE_P_QUALIFIED, false), defuns,
 					injectedRuntimeDefuns, injectedForms, specialVars);
+			if (usesStreamValues) {
+				inject(LispMacroExpander.checkAnyStreamRuntimeWrapper(), defuns, injectedRuntimeDefuns, injectedForms,
+						specialVars);
+			}
 			if (resolvesStreamDesignators) {
 				inject(LispMacroExpander.checkFormatDestinationRuntimeWrapper(
 						streamChecks.rebound().contains(LispNames.STANDARD_OUTPUT_VAR)), defuns, injectedRuntimeDefuns,
 						injectedForms, specialVars);
 			}
 		}
-		// The shared name dispatches injected below are called only from the sites the
+		// The shared helpers injected above and below are called only from the sites the
 		// compiler lowers onto them, never through a designator: no dispatcher case
 		// (registryFuncIds), so a program whose names resolve at run time does not
 		// keep one alive that no reachable site calls. A symbol-function forwarder is
@@ -5253,7 +5269,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// resolves through GLOBAL_FENV, and a registry row would answer the forwarder
 		// before the setf ran.
 		Set<String> callOnlyRuntimes = new HashSet<>(fenvForwarders);
-		callOnlyRuntimes.add(LispNames.GETF_RUNTIME);
+		defuns.subList(firstRuntime, defuns.size()).forEach(helper -> callOnlyRuntimes.add(helper.name));
 		// What every landing pad reads its condition with. A pad has the instance
 		// representation on, and a module without a pad drops the function again.
 		if (ehMode && this.usesInstances && !this.handlersReadNoClass) {
@@ -12319,11 +12335,6 @@ public final class WasmLispCompiler implements LispCompiler {
 		// every call of a function does"): it runs no more for it, so not only at the
 		// size level.
 		shaken = am.ik.wasm.WasmCallSites.absorb(shaken);
-		// Then the adjacent-instruction peepholes over the finished bodies: what that one
-		// makes adjacent, a constant boxed at every call and unboxed by the callee, and
-		// the tests, whose shapes no pass reads any more
-		// (.kb/optimize-dead-code-elimination.md, "The adjacent-instruction peepholes").
-		shaken = am.ik.wasm.WasmPeephole.finish(shaken);
 		if (prefersSize) {
 			// Then the operands' merge again.
 			am.ik.wasm.WasmOperandParams.Merged merged = am.ik.wasm.WasmOperandParams.merge(shaken,
@@ -12331,7 +12342,14 @@ public final class WasmLispCompiler implements LispCompiler {
 			shaken = merged.module();
 			finalRemap = composed(finalRemap, merged.funcRemap());
 		}
-		else {
+		// Then the adjacent-instruction peepholes over the finished bodies: what those
+		// make adjacent, a constant boxed at every call and unboxed by the callee, and
+		// the tests, whose shapes no pass reads any more
+		// (.kb/optimize-dead-code-elimination.md, "The adjacent-instruction peepholes").
+		// Behind the merge, to which a number pushed wide and narrowed is the operand it
+		// is where it is pushed wide alone.
+		shaken = am.ik.wasm.WasmPeephole.finish(shaken);
+		if (!prefersSize) {
 			// At the speed levels: a null test and a failed cast a call that does not
 			// come back answers leave for one landing a body, where the sites pay for
 			// it (.kb/optimize-dead-code-elimination.md, "The misses of a body, one
