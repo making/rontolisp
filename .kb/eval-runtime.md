@@ -685,7 +685,10 @@ A user global assigned in a loop still pays the walk.
 - `aSpecialReadByNameAnswersTheActiveBinding` on `LispEvaluatorTest` / `JvmLispCompilerTest` /
   `WasmLispCompilerIntegrationTest` (`SpecialReadByNameFixture`) and ci-spec
   `eval-and-symbol-value-read-the-binding` -- eval reads a special's binding, an eval'd `setq`
-  reaches compiled code.
+  reaches compiled code. **Trap: only the front end gives a program its rows**
+  (`EvalReferences`, in `CompileFrontend.expand`). The two compiler suites' `compileAndRun(String)` hands
+  the backend the forms as read, with the prelude at most, so a macro an eval'd form calls is an
+  undefined function there: such a program goes through `CompileFrontendAccess`, as this test's do.
 - `JvmLispCompilerTest.compileAndRunBoundpSeesAnAssignmentMadeInsideALambda`,
   `WasmLispCompilerIntegrationTest.boundpSeesAnAssignmentMadeInsideALambda` (+ `--component`
   twin), the `symbol-runtime-api` ci-spec case -- a runtime `boundp` of a

@@ -15286,10 +15286,11 @@ class JvmLispCompilerTest {
 		// Interpreter parity (the LispEvaluatorTest twin): symbol-value and eval resolve
 		// a special through its variable -- this thread's active _d$ cell, else _g$ --
 		// never through the eval runtime's _genv mirror, which no binding restores; an
-		// eval'd setq stores where setq does.
-		assertThat(compileAndRun(am.ik.rontolisp.SpecialReadByNameFixture.SOURCE))
+		// eval'd setq stores where setq does. Through the front end, which gives the
+		// program the rows of the macros an eval'd form names (push, pop).
+		assertThat(compileAndRun(fixtureProgram(am.ik.rontolisp.SpecialReadByNameFixture.SOURCE)))
 			.isEqualTo(am.ik.rontolisp.SpecialReadByNameFixture.EXPECTED);
-		assertThat(compileAndRun(am.ik.rontolisp.SpecialReadByNameFixture.SET_SOURCE))
+		assertThat(compileAndRun(fixtureProgram(am.ik.rontolisp.SpecialReadByNameFixture.SET_SOURCE)))
 			.isEqualTo(am.ik.rontolisp.SpecialReadByNameFixture.SET_EXPECTED);
 	}
 
