@@ -1447,6 +1447,19 @@ final class WasmArrayCompiler {
 	}
 
 	/**
+	 * Whether the declarations say of an expression that it is a simple array, whose
+	 * length an {@code aref} subscript is checked against: {@code elt} reads it as
+	 * {@code aref} does.
+	 * @param expr the expression at the sequence position
+	 * @param ctx the compile context
+	 * @return true only for a declared simple array
+	 */
+	static boolean declaresSimpleArray(LispVal expr, WasmLispCompiler.Ctx ctx) {
+		DeclaredArrayTypes.Pin pin = declaredPinOfExpr(expr, ctx);
+		return pin != null && pin.simple() && !pin.orNull();
+	}
+
+	/**
 	 * Whether an expression PROVABLY evaluates to a value {@code %arrayp} answers true
 	 * for -- never a list, never an immutable string. This is a weaker question than
 	 * {@link #arrayKindOfExpr}: it asks which BRANCH of a representation dispatch a value

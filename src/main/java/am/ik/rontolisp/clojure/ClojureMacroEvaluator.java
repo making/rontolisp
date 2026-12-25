@@ -135,14 +135,27 @@ public interface ClojureMacroEvaluator {
 		String nsMappingState(LispVal namespace);
 
 		/**
-		 * The form a namespace mapping verb over a computed namespace evaluates: the
-		 * mapping the lowering knows now, the oracle's {@code No namespace: n found} for
-		 * a namespace that does not exist.
+		 * What the parts of that answer are made of, in the order they merge, a later
+		 * part's entry over an earlier one's: a string for a part every namespace
+		 * answering it holds alike (the referred core vars, the imports), which this
+		 * environment builds once and keeps under the string, and null for a part that is
+		 * the namespace's own.
 		 * @param verb the verb's name
 		 * @param namespace the namespace, as the run-time library holds it
+		 * @return each part's state, or null
+		 */
+		List<@Nullable String> nsMappingParts(String verb, LispVal namespace);
+
+		/**
+		 * The form one part of a namespace mapping verb's answer over a computed
+		 * namespace evaluates: its entries as the lowering knows them now, the oracle's
+		 * {@code No namespace: n found} for a namespace that does not exist.
+		 * @param verb the verb's name
+		 * @param namespace the namespace, as the run-time library holds it
+		 * @param part the part's index among {@link #nsMappingParts}
 		 * @return the lowered form
 		 */
-		LispVal nsMappingForm(String verb, LispVal namespace);
+		LispVal nsMappingForm(String verb, LispVal namespace, int part);
 
 		/**
 		 * The namespaces that exist now, what {@code all-ns}, {@code find-ns} and

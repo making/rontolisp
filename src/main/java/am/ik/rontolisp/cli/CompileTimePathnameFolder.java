@@ -375,10 +375,11 @@ final class CompileTimePathnameFolder {
 	/**
 	 * Rewrites {@code (with-open-file (VAR PATH [:external-format :UTF-8]) BODY...)} into
 	 * {@code (with-input-from-string (VAR CONTENT) BODY...)} when PATH folds to a literal
-	 * string that names a file existing on disk and the option set is bundleable. On any
-	 * other shape, the with-open-file is passed through with PATH folded in place and the
-	 * body recursively folded, so a downstream backend that DOES have filesystem access
-	 * (the JVM) still sees a literal namestring.
+	 * string that names a file existing on disk, the option set is bundleable and the
+	 * body does not ask the stream for its file ({@link #asksForTheFile}). On any other
+	 * shape, the with-open-file is passed through with PATH folded in place and the body
+	 * recursively folded, so a downstream backend that DOES have filesystem access (the
+	 * JVM) still sees a literal namestring.
 	 */
 	private static LispVal foldWithOpenFile(LispCons original, List<LispVal> items,
 			Map<String, AsdfSystems.LispSystem> systems, Map<String, LispVal> parameters,
@@ -403,7 +404,8 @@ final class CompileTimePathnameFolder {
 			body.add(foldedBody);
 		}
 		String reducedPathNs = reducedPath == null ? null : PathnameOps.designatorNamestring(reducedPath);
-		if (reducedPathNs != null && supportsInputBundling(options) && !writtenPaths.contains(reducedPathNs)) {
+		if (reducedPathNs != null && supportsInputBundling(options) && !writtenPaths.contains(reducedPathNs)
+				&& body.stream().noneMatch(form -> asksForTheFile(form, var.name()))) {
 			String contents = tryReadFile(reducedPathNs);
 			if (contents != null) {
 				return buildWithInputFromString(var, contents, body);
@@ -426,6 +428,29 @@ final class CompileTimePathnameFolder {
 		out.add(listToCons(newSpec));
 		out.addAll(body);
 		return listToCons(out);
+	}
+
+	/**
+	 * The operators that take a file's stream for the file it is open on, which a string
+	 * stream is not.
+	 */
+	private static final java.util.Set<String> FILE_OPERATORS = java.util.Set.of(LispNames.FILE_LENGTH,
+			LispNames.PATHNAME, LispNames.TRUENAME, LispNames.PROBE_FILE, LispNames.FILE_WRITE_DATE,
+			LispNames.ENSURE_DIRECTORIES_EXIST, LispNames.NAMESTRING);
+
+	/** Whether the form hands the stream variable to one of {@link #FILE_OPERATORS}. */
+	private static boolean asksForTheFile(LispVal form, String var) {
+		if (!(form instanceof LispCons cons)) {
+			return false;
+		}
+		boolean queries = cons.car() instanceof LispSymbol op && FILE_OPERATORS.contains(operatorMember(op));
+		for (LispVal cell = cons; cell instanceof LispCons c; cell = c.cdr()) {
+			if (queries && c.car() instanceof LispSymbol argument && argument.name().equals(var)
+					|| asksForTheFile(c.car(), var)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private static @Nullable String tryReadFile(String path) {

@@ -99,6 +99,9 @@ public abstract class TimeZone implements Serializable, Cloneable {
                 return (TimeZone) zone.clone();
             }
         }
+        if (!rontolisp.internal.Dates.hosted()) {
+            return new NamedZone("GMT", 0);
+        }
         return (TimeZone) host().clone();
     }
 

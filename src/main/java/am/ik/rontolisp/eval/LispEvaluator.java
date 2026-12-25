@@ -2954,25 +2954,40 @@ public final class LispEvaluator {
 						throw new LispEvalException(
 								LispNames.CHANGE_CLASS + " expects a class designator, got " + designator.print());
 					}
-					return evalQuotedPlistCall(LispNames.CHANGE_CLASS, List.of(args.get(0), designator), args.get(2));
+					// Expanded here: a call would reach the program's own change-class
+					// methods, whose system method this is.
+					return eval(
+							LispMacroExpander.expandChangeClass(quotedPlistCall(LispNames.CHANGE_CLASS,
+									List.of(args.get(0), designator), args.get(2)), this.closRegistry, false),
+							this.globalEnv);
 				}));
-		this.globalEnv.defineFunction(LispNames.SLOT_VALUE_SET_RUNTIME,
-				new LispFunction(LispNames.SLOT_VALUE_SET_RUNTIME, args -> {
-					// (%slot-value-set-runtime obj name value) -- what the shared setf
-					// expansion emits for a runtime slot name (the compile paths generate
-					// a dispatch defun of the same name); resolves natively like the
-					// runtime-name slot-value read.
-					if (args.size() != 3) {
-						throw new LispEvalException(LispNames.SLOT_VALUE_SET_RUNTIME + " expects (obj name value), got "
-								+ args.size() + " arguments");
+		this.globalEnv.defineFunction(LispNames.CHANGE_CLASS_SOURCE_TAG,
+				new LispFunction(LispNames.CHANGE_CLASS_SOURCE_TAG, args -> {
+					requireSingleArg(LispNames.CHANGE_CLASS_SOURCE_TAG, args);
+					if (args.get(0) instanceof LispInstance instance
+							&& instance.layout().tag().startsWith(LispLayout.CLASS_TAG_PREFIX)
+							&& this.closRegistry
+								.findClass(instance.layout().printName()) instanceof ClosRegistry.ClassInfo info
+							&& this.closRegistry.changesInstancesOf(info)) {
+						return new LispSymbol(instance.layout().tag());
 					}
-					SlotRef slot = instanceSlotRef(args.get(0), args.get(1));
-					if (slot == null) {
-						throw new LispEvalException(LispNames.SLOT_VALUE + ": unknown slot " + args.get(1).print()
-								+ " on " + args.get(0).print());
+					throw new LispEvalException(LispMacroExpander.CHANGE_CLASS_NO_INSTANCE);
+				}));
+		this.globalEnv.defineFunction(LispNames.CHANGE_CLASS_ADDED_SLOTS,
+				new LispFunction(LispNames.CHANGE_CLASS_ADDED_SLOTS, args -> {
+					if (args.size() != 2 || !(args.get(0) instanceof LispInstance previous)
+							|| !(args.get(1) instanceof LispInstance current)) {
+						throw new LispEvalException(LispNames.CHANGE_CLASS_ADDED_SLOTS + " expects two instances");
 					}
-					slot.write(args.get(2));
-					return args.get(2);
+					LispLayout layout = current.layout();
+					LispVal added = LispNil.INSTANCE;
+					for (int i = layout.slotCount() - 1; i >= 0; i--) {
+						if (!previous.layout().slotNames().contains(layout.slotNames().get(i))
+								&& !isSharedSlot(layout, i)) {
+							added = new LispCons(slotNameSymbol(layout, i), added);
+						}
+					}
+					return added;
 				}));
 		this.globalEnv.defineFunction(LispNames.MOP_FILL_SLOTS, new LispFunction(LispNames.MOP_FILL_SLOTS, args -> {
 			if (args.size() == 3 && isSlotProtocolInstance(args.get(0))) {
@@ -3013,8 +3028,14 @@ public final class LispEvaluator {
 					}
 					obj.setSlot(i, supplied);
 				}
-				else if (slot.initformSupplied() && selectsSlot(slotNames, slot) && isUnboundMarker(obj.slot(i))) {
-					obj.setSlot(i, eval(slot.initform(), this.globalEnv));
+				else if (slot.initformSupplied() && selectsSlot(slotNames, slot)) {
+					if (slot.sharedCellVar() != null && slot.sharedCellInitform() != null
+							&& isUnboundMarker(this.globalEnv.lookup(slot.sharedCellVar()))) {
+						this.globalEnv.set(slot.sharedCellVar(), eval(slot.sharedCellInitform(), this.globalEnv));
+					}
+					if (isUnboundMarker(obj.slot(i))) {
+						obj.setSlot(i, eval(slot.initform(), this.globalEnv));
+					}
 				}
 			}
 			return obj;
@@ -3145,7 +3166,11 @@ public final class LispEvaluator {
 			// marker (a slot written with no :initform, or emptied by
 			// slot-makunbound, holds one).
 			SlotRef slot = instanceSlotRef(args.get(0), args.get(1));
-			return slot != null && !isUnboundMarker(slot.read()) ? LispTrue.INSTANCE : LispNil.INSTANCE;
+			if (slot == null) {
+				LispVal answer = slotMissing(args.get(0), args.get(1), LispNames.SLOT_BOUNDP);
+				return answer == null || answer instanceof LispNil ? LispNil.INSTANCE : LispTrue.INSTANCE;
+			}
+			return isUnboundMarker(slot.read()) ? LispNil.INSTANCE : LispTrue.INSTANCE;
 		}));
 		// The runtime-slot-name dispatch pair the compile paths generate as defuns:
 		// the shared setf/with-slots expansions emit calls to them for an AMBIGUOUS
@@ -3158,11 +3183,7 @@ public final class LispEvaluator {
 								LispNames.SLOT_VALUE_RUNTIME + " expects 2 arguments, got " + args.size());
 					}
 					SlotRef slot = instanceSlotRef(args.get(0), args.get(1));
-					if (slot == null) {
-						throw new LispEvalException(LispNames.SLOT_VALUE + ": unknown slot " + args.get(1).print()
-								+ " on " + args.get(0).print());
-					}
-					return slot.read();
+					return slot == null ? missingSlotValue(args.get(0), args.get(1)) : slot.read();
 				}));
 		this.globalEnv.defineFunction(LispNames.SLOT_VALUE_SET_RUNTIME,
 				new LispFunction(LispNames.SLOT_VALUE_SET_RUNTIME, args -> {
@@ -3171,11 +3192,12 @@ public final class LispEvaluator {
 								LispNames.SLOT_VALUE_SET_RUNTIME + " expects 3 arguments, got " + args.size());
 					}
 					SlotRef slot = instanceSlotRef(args.get(0), args.get(1));
-					if (slot == null) {
-						throw new LispEvalException(LispNames.SLOT_VALUE + ": unknown slot " + args.get(1).print()
-								+ " on " + args.get(0).print());
+					if (slot != null) {
+						slot.write(args.get(2));
 					}
-					slot.write(args.get(2));
+					else if (slotMissing(args.get(0), args.get(1), LispNames.SETF, args.get(2)) == null) {
+						throw unknownSlot(args.get(0), args.get(1));
+					}
 					return args.get(2);
 				}));
 		this.globalEnv.defineFunction(LispNames.SLOT_EXISTS_P, new LispFunction(LispNames.SLOT_EXISTS_P, args -> {
@@ -3828,10 +3850,12 @@ public final class LispEvaluator {
 				return apply(resolveFunction(LispNames.SLOT_PROTOCOL_MAKUNBOUND), args, this.globalEnv);
 			}
 			SlotRef slot = instanceSlotRef(args.get(0), args.get(1));
-			if (slot == null) {
+			if (slot != null) {
+				slot.write(unboundMarkerValue());
+			}
+			else if (slotMissing(args.get(0), args.get(1), LispNames.SLOT_MAKUNBOUND) == null) {
 				throw new LispEvalException(LispNames.SLOT_MAKUNBOUND + ": no such slot " + args.get(1).print());
 			}
-			slot.write(unboundMarkerValue());
 			return args.get(0);
 		}));
 		// boundp/symbol-value read the GLOBAL variable namespace only (like CL, where
@@ -6744,8 +6768,7 @@ public final class LispEvaluator {
 			LispVal slotName = eval(parts.get(2), env);
 			SlotRef slot = instanceSlotRef(instance, slotName);
 			if (slot == null) {
-				throw new LispEvalException(
-						LispNames.SLOT_VALUE + ": unknown slot " + slotName.print() + " on " + instance.print());
+				return missingSlotValue(instance, slotName);
 			}
 			// Boundness-checked like a literal name's read: an unbound slot reaches
 			// slot-unbound.
@@ -6753,6 +6776,45 @@ public final class LispEvaluator {
 					this.globalEnv);
 		}
 		return eval(LispMacroExpander.expandSlotValue(cons, this.closRegistry), env);
+	}
+
+	/**
+	 * What reading a slot the instance does not have answers: {@code slot-missing}'s
+	 * value, a refusal when the program has no such generic.
+	 */
+	private LispVal missingSlotValue(LispVal instance, LispVal slotName) {
+		LispVal answer = slotMissing(instance, slotName, LispNames.SLOT_VALUE);
+		if (answer == null) {
+			throw unknownSlot(instance, slotName);
+		}
+		return answer;
+	}
+
+	private static LispEvalException unknownSlot(LispVal instance, LispVal slotName) {
+		return new LispEvalException(
+				LispNames.SLOT_VALUE + ": unknown slot " + slotName.print() + " on " + instance.print());
+	}
+
+	/**
+	 * Calls {@code (slot-missing (class-of instance) instance name operation
+	 * new-value...)}, the compile paths' call for an access of a slot the instance does
+	 * not have.
+	 * @param instance the object
+	 * @param slotName the slot's name
+	 * @param operation {@code SLOT-VALUE}, {@code SETF}, {@code SLOT-BOUNDP} or
+	 * {@code SLOT-MAKUNBOUND}
+	 * @param newValue the new value, of a {@code SETF}
+	 * @return the generic's answer, or null when the program has no such generic
+	 */
+	private @Nullable LispVal slotMissing(LispVal instance, LispVal slotName, String operation, LispVal... newValue) {
+		if (this.closRegistry.findGeneric(LispNames.SLOT_MISSING) == null) {
+			return null;
+		}
+		List<LispVal> args = new java.util.ArrayList<>(
+				List.of(apply(resolveFunction(LispNames.CLASS_OF), List.of(instance), this.globalEnv), instance,
+						slotName, new LispSymbol(operation)));
+		args.addAll(List.of(newValue));
+		return apply(resolveFunction(LispNames.SLOT_MISSING), args, this.globalEnv);
 	}
 
 	/** The value of a condition instance's slot by base name ({@code nil} if absent). */
@@ -10841,7 +10903,12 @@ public final class LispEvaluator {
 			});
 	}
 
+	// Quoted data is left out: it binds nothing, and may be circular.
 	private static boolean mentionsTerminal(LispVal form) {
+		if (form instanceof LispCons quoted && quoted.car() instanceof LispSymbol head
+				&& LispNames.isQuote(head.unqualifiedName())) {
+			return false;
+		}
 		LispVal rest = form;
 		while (rest instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol symbol ? LispNames.TERMINAL_IO_VAR.equals(symbol.name())
@@ -11242,8 +11309,9 @@ public final class LispEvaluator {
 			// A forward-referenced class defined at last, in place. The compile paths
 			// generate a no-op (LispMacroExpander, beside mopClassFinalizedDefun).
 			this.globalEnv.defineFunction(MOP_CHANGE_METACLASS,
-					new LispFunction(MOP_CHANGE_METACLASS, args -> evalQuotedPlistCall(LispNames.CHANGE_CLASS,
-							List.of(args.get(0), args.get(1)), LispNil.INSTANCE)));
+					new LispFunction(MOP_CHANGE_METACLASS,
+							args -> apply(resolveFunction(LispNames.CHANGE_CLASS_RUNTIME),
+									List.of(args.get(0), args.get(1), LispNil.INSTANCE), this.globalEnv)));
 		}
 	}
 
@@ -13138,12 +13206,12 @@ public final class LispEvaluator {
 				return builtinMacroExpansion(cons, LispMacroExpander::expandListStar);
 			case LispNames.ACONS:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandAcons);
-			case LispNames.ELT:
-				return builtinMacroExpansion(cons, LispMacroExpander::expandElt);
 			case LispNames.VECTOR:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandVector);
 			case LispNames.SVREF:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandSvref);
+			case LispNames.BIT, LispNames.SBIT:
+				return LispMacroExpander.bitOfAnotherRank(cons);
 			case LispNames.ARRAY_RANK:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandArrayRank);
 			case LispNames.ARRAY_DIMENSION:
@@ -14569,7 +14637,8 @@ public final class LispEvaluator {
 	}
 
 	private static boolean isArrayValue(LispVal value) {
-		return value instanceof LispArray || value instanceof LispFloatArray || value instanceof LispIntVector;
+		return value instanceof LispString || value instanceof LispArray || value instanceof LispFloatArray
+				|| value instanceof LispIntVector;
 	}
 
 	private boolean arraysEqualp(LispVal a, LispVal b) {
@@ -14777,14 +14846,21 @@ public final class LispEvaluator {
 				&& this.loadedPreludeNames.add(genericName)) {
 			builtin = loadPreludeDefinition(genericName);
 		}
-		if (builtin == null
+		String internal = LispMacroExpander.builtinDefaultMethodName(genericName);
+		if (LispNames.CHANGE_CLASS.equals(genericName)) {
+			// No function is bound to the name: its calls expand.
+			eval(LispMacroExpander.changeClassSystemMethod(internal, genericName, LispNames.FIND_CLASS),
+					this.globalEnv);
+		}
+		else if (builtin == null
 				|| !(builtin instanceof LispFunction || builtin == this.preludeDefinitions.get(genericName))) {
 			return null;
 		}
-		String internal = LispMacroExpander.builtinDefaultMethodName(genericName);
-		this.globalEnv.defineFunction(internal, builtin);
+		else {
+			this.globalEnv.defineFunction(internal, builtin);
+		}
 		this.builtinDefaultMethods.put(genericName, internal);
-		if (ShadowedBuiltins.loweredBuiltinFunctions().contains(genericName)) {
+		if (ShadowedBuiltins.dispatchesMethodsOn(genericName)) {
 			Set<String> methoded = new HashSet<>(this.methodedExpandedBuiltins);
 			methoded.add(genericName);
 			this.methodedExpandedBuiltins = Set.copyOf(methoded);
@@ -16170,9 +16246,9 @@ public final class LispEvaluator {
 		switch (operator) {
 			case LispNames.INCF,
 					LispNames.DECF ->
-				newValue = consList(
-						List.of(new LispSymbol(LispNames.INCF.equals(operator) ? LispNames.ADD : LispNames.SUB), access,
-								parts.size() > 2 ? parts.get(2) : new LispInteger(1)));
+				newValue = LispMacroExpander.steppedValue(
+						LispNames.INCF.equals(operator) ? LispNames.ADD : LispNames.SUB, access,
+						parts.size() > 2 ? parts.get(2) : new LispInteger(1));
 			case LispNames.PUSH -> newValue = consList(List.of(new LispSymbol(LispNames.CONS), item, access));
 			case LispNames.PUSHNEW -> {
 				List<LispVal> adjoin = new ArrayList<>(List.of(new LispSymbol(LispNames.ADJOIN), item, access));
@@ -16327,6 +16403,10 @@ public final class LispEvaluator {
 	// (op 'arg... 'k1 'v1 ...): the fixed arguments, then the plist's elements, each
 	// quoted -- the keys keep the literal-initarg shape the expansions read.
 	private LispVal evalQuotedPlistCall(String op, List<LispVal> fixed, LispVal plist) {
+		return eval(quotedPlistCall(op, fixed, plist), this.globalEnv);
+	}
+
+	private static LispCons quotedPlistCall(String op, List<LispVal> fixed, LispVal plist) {
 		List<LispVal> call = new ArrayList<>();
 		call.add(new LispSymbol(op));
 		for (LispVal arg : fixed) {
@@ -16335,7 +16415,7 @@ public final class LispEvaluator {
 		for (LispVal cur = plist; cur instanceof LispCons cell; cur = cell.cdr()) {
 			call.add(cell.car() instanceof LispSymbol key && key.isKeyword() ? key : quoteForm(cell.car()));
 		}
-		return eval(consList(call), this.globalEnv);
+		return (LispCons) consList(call);
 	}
 
 	private LispVal letStarForm(List<LispVal> bindings, List<LispVal> body) {
@@ -20275,11 +20355,6 @@ public final class LispEvaluator {
 	// are diffed against. With 'pieces' (mapcan/mapcon) every value must be a list, the
 	// operator's type-error as soon as one is not.
 	private List<LispVal> mapFamilyValues(String name, LispVal function, List<LispVal> lists, boolean tails) {
-		return mapFamilyValues(name, function, lists, tails, false);
-	}
-
-	private List<LispVal> mapFamilyValues(String name, LispVal function, List<LispVal> lists, boolean tails,
-			boolean pieces) {
 		List<LispVal> cursors = new ArrayList<>(lists);
 		List<LispVal> results = new ArrayList<>();
 		while (true) {
@@ -20300,11 +20375,7 @@ public final class LispEvaluator {
 			for (int i = 0; i < cursors.size(); i++) {
 				cursors.set(i, ((LispCons) cursors.get(i)).cdr());
 			}
-			LispVal value = apply(function, callArgs, this.globalEnv);
-			if (pieces) {
-				requireList(name, value);
-			}
-			results.add(value);
+			results.add(apply(function, callArgs, this.globalEnv));
 		}
 	}
 
@@ -20342,13 +20413,23 @@ public final class LispEvaluator {
 		return lists;
 	}
 
+	// What reading the element at a list's dotted tail signals: the walks that take a
+	// list
+	// for a sequence end at nil alone.
+	private static LispEvalException dottedTail(LispVal tail) {
+		return OperandTypeException.of(tail, OperandTypes.Kind.LIST, LispNames.CAR);
+	}
+
 	// The element tuple at the current position, or null once any cursor has run out.
 	// Advances every cursor past the returned tuple.
 	private static @Nullable List<LispVal> nextElementTuple(List<LispVal> cursors) {
 		List<LispVal> callArgs = new ArrayList<>(cursors.size());
+		if (cursors.contains(LispNil.INSTANCE)) {
+			return null;
+		}
 		for (LispVal cursor : cursors) {
 			if (!(cursor instanceof LispCons cell)) {
-				return null;
+				throw dottedTail(cursor);
 			}
 			callArgs.add(cell.car());
 		}
@@ -20485,6 +20566,9 @@ public final class LispEvaluator {
 			}
 			index++;
 			cur = cell.cdr();
+		}
+		if (!(cur instanceof LispCons || cur instanceof LispNil) && (end == null || index < end)) {
+			throw dottedTail(cur);
 		}
 		return found;
 	}
@@ -20743,15 +20827,14 @@ public final class LispEvaluator {
 		}
 		if (op == SetOp.ADJOIN) {
 			// CL keys BOTH sides of the comparison but conses the item UNKEYED.
-			return setMember(test, keyFn, keyed(keyFn, first), second) ? second : new LispCons(first, second);
+			return setMember(test, keyFn, keyed(keyFn, first), second, false) ? second : new LispCons(first, second);
 		}
 		if (op == SetOp.UNION) {
-			// The accumulator starts as list-1 and membership is looked for in it as it
-			// grows, exactly as expandUnion's do loop does.
+			// The accumulator starts as list-1, and membership is looked for in list-1.
 			LispVal accumulator = first;
 			LispVal cursor = second;
 			while (cursor instanceof LispCons cell) {
-				if (!setMember(test, keyFn, keyed(keyFn, cell.car()), accumulator)) {
+				if (!setMember(test, keyFn, keyed(keyFn, cell.car()), first, true)) {
 					accumulator = new LispCons(cell.car(), accumulator);
 				}
 				cursor = cell.cdr();
@@ -20762,7 +20845,7 @@ public final class LispEvaluator {
 		LispVal accumulator = LispNil.INSTANCE;
 		LispVal cursor = first;
 		while (cursor instanceof LispCons cell) {
-			boolean present = setMember(test, keyFn, keyed(keyFn, cell.car()), second);
+			boolean present = setMember(test, keyFn, keyed(keyFn, cell.car()), second, false);
 			if (op == SetOp.SUBSETP) {
 				if (!present) {
 					return LispNil.INSTANCE;
@@ -20779,10 +20862,13 @@ public final class LispEvaluator {
 
 	// The membership test the five share: the ALREADY-KEYED probe against each element
 	// of the list, keyed the same way -- the inner (member ... :test :key) call every
-	// set expansion emits.
-	private boolean setMember(RuntimeTest test, @Nullable LispVal keyFn, LispVal probe, LispVal list) {
+	// set expansion emits. The test takes the element ahead of the probe where the list
+	// is the call's list-1 (union).
+	private boolean setMember(RuntimeTest test, @Nullable LispVal keyFn, LispVal probe, LispVal list,
+			boolean elementFirst) {
 		while (list instanceof LispCons cell) {
-			if (testMatches(test, probe, keyed(keyFn, cell.car()))) {
+			LispVal element = keyed(keyFn, cell.car());
+			if (elementFirst ? testMatches(test, element, probe) : testMatches(test, probe, element)) {
 				return true;
 			}
 			list = cell.cdr();
@@ -20822,33 +20908,29 @@ public final class LispEvaluator {
 			accumulator = apply(function, List.of(accumulator, cell.car()), this.globalEnv);
 			list = cell.cdr();
 		}
+		if (!(list instanceof LispNil)) {
+			throw dottedTail(list);
+		}
 		return accumulator;
 	}
 
 	// Apply the function and concatenate the resulting lists (Common Lisp mapcan / mapcon
-	// semantics; the concatenation is non-destructive append rather than nconc). A piece
-	// that is no list is the operator's type-error, as on the compile paths.
+	// semantics) into a fresh list; the pieces are not modified. Its last cdr is whatever
+	// ends the last piece, an atom too, as on the compile paths.
 	private LispVal mapcanValues(String name, LispVal function, List<LispVal> lists, boolean tails) {
-		List<LispVal> pieces = mapFamilyValues(name, function, lists, tails, true);
-		LispVal result = LispNil.INSTANCE;
-		for (int i = pieces.size() - 1; i >= 0; i--) {
-			result = appendTwo(pieces.get(i), result);
-		}
-		return result;
-	}
-
-	// Build a fresh list of the elements of 'a' followed by 'b' (the tail 'b' is shared).
-	private LispVal appendTwo(LispVal a, LispVal b) {
 		List<LispVal> elems = new ArrayList<>();
-		while (a instanceof LispCons cell) {
-			elems.add(cell.car());
-			a = cell.cdr();
+		LispVal end = LispNil.INSTANCE;
+		for (LispVal piece : mapFamilyValues(name, function, lists, tails)) {
+			end = piece;
+			while (end instanceof LispCons cell) {
+				elems.add(cell.car());
+				end = cell.cdr();
+			}
 		}
-		LispVal result = b;
 		for (int i = elems.size() - 1; i >= 0; i--) {
-			result = new LispCons(elems.get(i), result);
+			end = new LispCons(elems.get(i), end);
 		}
-		return result;
+		return end;
 	}
 
 	// Sort a list ascending using the comparison predicate (Common Lisp sort semantics;
@@ -21905,11 +21987,13 @@ public final class LispEvaluator {
 		boolean listArgument = original instanceof LispCons || original instanceof LispNil;
 		List<LispVal> elements = new ArrayList<>();
 		List<LispCons> cells = new ArrayList<>();
-		for (LispVal cursor = Environment.seqAsList(original); cursor instanceof LispCons cell; cursor = cell.cdr()) {
+		LispVal cursor = Environment.seqAsList(original);
+		while (cursor instanceof LispCons cell) {
 			elements.add(cell.car());
 			if (listArgument) {
 				cells.add(cell);
 			}
+			cursor = cell.cdr();
 		}
 		// The bounds lie inside the sequence, or subseq's type-error -- before any
 		// element reaches a designator.
@@ -21920,6 +22004,9 @@ public final class LispEvaluator {
 			Environment.checkBoundingIndices(original, givenStart, endValue);
 			start = Environment.requireIndex(name, givenStart);
 			end = endValue == null ? null : (long) Environment.requireIndex(name, endValue);
+		}
+		if (!(cursor instanceof LispNil)) {
+			throw dottedTail(cursor);
 		}
 		int size = elements.size();
 		long last = end == null ? size : end;
@@ -22041,8 +22128,10 @@ public final class LispEvaluator {
 		RuntimeTest test = runtimeTest(args, 1);
 		LispVal original = args.get(0);
 		List<LispVal> elements = new ArrayList<>();
-		for (LispVal cursor = Environment.seqAsList(original); cursor instanceof LispCons cell; cursor = cell.cdr()) {
+		LispVal cursor = Environment.seqAsList(original);
+		while (cursor instanceof LispCons cell) {
 			elements.add(cell.car());
+			cursor = cell.cdr();
 		}
 		// The window lies inside the sequence, or subseq's type-error -- before any
 		// element is compared.
@@ -22050,6 +22139,9 @@ public final class LispEvaluator {
 		Environment.checkBoundingIndices(original, givenStart, endValue);
 		long start = Environment.requireIndex(name, givenStart);
 		Long end = endValue == null ? null : (long) Environment.requireIndex(name, endValue);
+		if (!(cursor instanceof LispNil)) {
+			throw dottedTail(cursor);
+		}
 		int size = elements.size();
 		long last = end == null ? size : end;
 		List<LispVal> kept = new ArrayList<>();

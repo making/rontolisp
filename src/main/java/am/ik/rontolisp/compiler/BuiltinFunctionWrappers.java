@@ -1897,29 +1897,29 @@ public final class BuiltinFunctionWrappers {
 		if (accumulation != MapAccumulation.DISCARD) {
 			bindings.add(callV("acc", LispNil.INSTANCE));
 		}
-		LispVal result = switch (accumulation) {
-			case COLLECT -> call(LispNames.REVERSE, "acc");
-			case CONCATENATE -> new LispSymbol("acc");
-			case DISCARD -> new LispSymbol("l");
-		};
+		LispVal result = accumulation == MapAccumulation.DISCARD ? new LispSymbol("l") : call(LispNames.REVERSE, "acc");
 		LispVal exit = listToCons(List.of(callV(LispNames.MEMBER, LispNil.INSTANCE, new LispSymbol("ls")), result));
 		// The arguments of one call: the cursors themselves, or their cars.
 		LispVal callArgs = tails ? new LispSymbol("ls")
 				: callV(LispNames.MAPCAR, projection(LispNames.CAR), new LispSymbol("ls"));
 		LispVal apply = callV(LispNames.APPLY, new LispSymbol("f"), callArgs);
-		LispVal step = switch (accumulation) {
-			case COLLECT ->
-				callV(LispNames.SETQ, new LispSymbol("acc"), callV(LispNames.CONS, apply, new LispSymbol("acc")));
-			case CONCATENATE -> callV(LispNames.SETQ, new LispSymbol("acc"),
-					callV(LispNames.APPEND, new LispSymbol("acc"), checkList(apply, name)));
-			case DISCARD -> apply;
-		};
+		LispVal step = accumulation == MapAccumulation.DISCARD ? apply
+				: callV(LispNames.SETQ, new LispSymbol("acc"), callV(LispNames.CONS, apply, new LispSymbol("acc")));
 		LispVal advance = callV(LispNames.SETQ, new LispSymbol("ls"),
 				callV(LispNames.MAPCAR, checkedProjection(name, LispNames.CDR), new LispSymbol("ls")));
 		LispVal walk = listToCons(List.of(new LispSymbol(LispNames.DO), listToCons(bindings), exit, step, advance));
+		List<String> parameters = List.of("f", "l", LispNames.LAMBDA_REST, "more");
+		if (accumulation == MapAccumulation.CONCATENATE) {
+			// The pieces of N lists, collected, are the pieces of one: a call of the
+			// primitive with what reads them back.
+			LispVal collected = callV(LispNames.SETQ, new LispSymbol("l"), walk, new LispSymbol("f"),
+					tails ? projection(LispNames.CAR) : callV(LispNames.FUNCTION, new LispSymbol(LispNames.IDENTITY)));
+			return new WrapperDef(name, parameters, List
+				.of(callV(LispNames.IF, new LispSymbol("more"), collected, LispNil.INSTANCE), call(name, "f", "l")));
+		}
 		LispVal dispatch = listToCons(
 				List.of(new LispSymbol(LispNames.IF), call(LispNames.NULL, "more"), call(name, "f", "l"), walk));
-		return new WrapperDef(name, List.of("f", "l", LispNames.LAMBDA_REST, "more"), List.of(dispatch));
+		return new WrapperDef(name, parameters, List.of(dispatch));
 	}
 
 	/**
@@ -3421,14 +3421,14 @@ public final class BuiltinFunctionWrappers {
 			// minusp: (< a 0)
 			new WrapperDef(LispNames.MINUSP, List.of("a"),
 					List.of(callV(LispNames.LT, new LispSymbol("a"), new LispInteger(0)))),
-			// evenp: (= (mod a 2) 0)
+			// evenp: (= (logand a 1) 0)
 			new WrapperDef(LispNames.EVENP, List.of("a"),
-					List.of(callV(LispNames.EQ, callV(LispNames.MOD, new LispSymbol("a"), new LispInteger(2)),
+					List.of(callV(LispNames.EQ, callV(LispNames.LOGAND, new LispSymbol("a"), new LispInteger(1)),
 							new LispInteger(0)))),
-			// oddp: (not (= (mod a 2) 0))
+			// oddp: (not (= (logand a 1) 0))
 			new WrapperDef(LispNames.ODDP, List.of("a"),
 					List.of(callV(LispNames.NOT,
-							callV(LispNames.EQ, callV(LispNames.MOD, new LispSymbol("a"), new LispInteger(2)),
+							callV(LispNames.EQ, callV(LispNames.LOGAND, new LispSymbol("a"), new LispInteger(1)),
 									new LispInteger(0))))),
 			// String operations
 			unary(LispNames.STRING), boundedCaseConversion(LispNames.STRING_UPCASE),

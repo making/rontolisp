@@ -302,7 +302,9 @@ After `LoadInliner.inline`, folds load-time pathname calls (`system-source-direc
   `defvar` never overwrites a recorded value.
 - `(with-open-file (var <literal utf-8 path>) BODY)` -> `with-input-from-string` of the contents,
   **chunked at 20k Java chars** under the **JVM 65535-byte string ceiling**. `:element-type`
-  SUPPRESSES it.
+  SUPPRESSES it, and so does a BODY that hands the variable to an operator taking a file's stream
+  (`asksForTheFile`: `file-length`, `truename`, ...), which a string stream answers with a type-error. A
+  stream a called function asks is not seen. Pin: `LoadInlinerTest#bundlesLiteralUtf8WithOpenFile`.
 - **A path the program opens for OUTPUT is never bundled** (`collectWrittenPaths` pre-pass): stale data
   fails SILENTLY. Pins: `LoadInlinerTest#doesNotBundleAFileTheProgramItselfWrites`, ci-spec
   `open-if-exists-append-keeps-the-existing-content`.

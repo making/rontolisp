@@ -237,27 +237,28 @@ public final class OperandTypes {
 
 	/**
 	 * Operators the shared expander rewrites in call position ({@code (1+ x)} is
-	 * {@code (+ x 1)}, {@code (zerop x)} is {@code (= x 0)}, {@code (evenp x)} goes
-	 * through {@code mod}, {@code logtest} through {@code logand}), reported under the
-	 * operator they become, so a function value ({@code (mapcar #'1+ ...)}) reports what
-	 * a call does -- the compiled backends' function value IS that rewrite
+	 * {@code (+ x 1)}, {@code (zerop x)} is {@code (= x 0)}, {@code (evenp x)} and
+	 * {@code logtest} go through {@code logand}), reported under the operator they
+	 * become, so a function value ({@code (mapcar #'1+ ...)}) reports what a call does --
+	 * the compiled backends' function value IS that rewrite
 	 * ({@code BuiltinFunctionWrappers}). {@code notany}/{@code notevery} are
 	 * {@code (not (some ...))}/{@code (not (every ...))}, {@code copy-seq} is
 	 * {@code (subseq x 0)}. {@code %set-fill-pointer} is a {@code fill-pointer} place's
-	 * store, {@code %array-disp-target} {@code array-displacement}'s primary value and
-	 * {@code %elt-cell} {@code elt}'s list arm. {@code mask-field} and
-	 * {@code deposit-field} are a {@code logand} on the compiled backends.
+	 * store, {@code %array-disp-target} {@code array-displacement}'s primary value,
+	 * {@code %elt-cell} {@code elt}'s list arm and {@code %elt-index} the index of its
+	 * other arms. {@code mask-field} and {@code deposit-field} are a {@code logand} on
+	 * the compiled backends.
 	 */
 	private static final Map<String, String> REWRITTEN = Map.ofEntries(Map.entry("1+", "+"), Map.entry("1-", "-"),
 			Map.entry("/=", "="), Map.entry("ZEROP", "="), Map.entry("PLUSP", ">"), Map.entry("MINUSP", "<"),
-			Map.entry("EVENP", "MOD"), Map.entry("ODDP", "MOD"), Map.entry("LOGTEST", "LOGAND"),
+			Map.entry("EVENP", "LOGAND"), Map.entry("ODDP", "LOGAND"), Map.entry("LOGTEST", "LOGAND"),
 			Map.entry("LOGEQV", "LOGXOR"), Map.entry("FIRST", "CAR"), Map.entry("REST", "CDR"),
 			Map.entry("NTH", "NTHCDR"), Map.entry("SVREF", "AREF"), Map.entry("%ASET", SETF_AREF),
 			Map.entry("%ROW-MAJOR-ASET", SETF_ROW_MAJOR_AREF), Map.entry("NOTANY", "SOME"),
 			Map.entry("NOTEVERY", "EVERY"), Map.entry("COPY-SEQ", "SUBSEQ"), Map.entry("%PUTHASH", SETF_GETHASH),
 			Map.entry("%SET-FILL-POINTER", SETF_FILL_POINTER), Map.entry("%ARRAY-DISP-TARGET", "ARRAY-DISPLACEMENT"),
-			Map.entry("%ELT-CELL", "ELT"), Map.entry("%SYMBOL-NAME", "SYMBOL-NAME"), Map.entry("MASK-FIELD", "LOGAND"),
-			Map.entry("DEPOSIT-FIELD", "LOGAND"));
+			Map.entry("%ELT-CELL", "ELT"), Map.entry("%ELT-INDEX", "ELT"), Map.entry("%SYMBOL-NAME", "SYMBOL-NAME"),
+			Map.entry("MASK-FIELD", "LOGAND"), Map.entry("DEPOSIT-FIELD", "LOGAND"));
 
 	/**
 	 * The funnel-typed operators ({@link #expectedType}): {@code (setf aref)} is the
@@ -493,9 +494,10 @@ public final class OperandTypes {
 	private static final String DIGIT_CHAR_P = "DIGIT-CHAR-P";
 
 	/**
-	 * {@code elt}'s list arm ({@code %elt-cell}, reported as {@code ELT}), funnel-typed:
-	 * its index lands {@code INTEGER} -- {@code (INTEGER 0 (length))} when it is outside
-	 * the list -- and a non-list met on the walk {@code LIST}. Last in the table.
+	 * {@code elt} ({@code %elt-cell} and {@code %elt-index}, reported as {@code ELT}),
+	 * funnel-typed: its index lands {@code INTEGER} -- {@code (INTEGER 0 (length))} when
+	 * it is outside the sequence -- and a non-list met on a list's walk {@code LIST}.
+	 * Last in the table.
 	 */
 	private static final String ELT = "ELT";
 

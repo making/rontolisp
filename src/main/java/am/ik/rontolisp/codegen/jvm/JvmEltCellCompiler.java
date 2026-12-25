@@ -27,4 +27,18 @@ final class JvmEltCellCompiler {
 		ctx.body.invokestatic(ref);
 	}
 
+	/**
+	 * Compiles {@code (%elt-index seq index)}: the index, checked by {@code _eltIndex}
+	 * against the length {@code _length} answers -- a fill pointer's, which the accesses
+	 * of {@code aref} and {@code char} read past.
+	 */
+	static void compileIndex(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
+		List<LispVal> args = cons.toList();
+		JvmLengthCompiler.compile(cons, ctx, className);
+		JvmExprCompiler.compileExpr(args.get(2), ctx, className);
+		ctx.body.invokestatic(ctx.numOp(JvmOperandTypeRuntime.CK_IDX));
+		ctx.body.invokestatic(ctx.cp.methodRef(ctx.cp.classEntry(className), JvmEltCellRuntimeBuilder.INDEX_METHOD,
+				JvmEltCellRuntimeBuilder.DESC));
+	}
+
 }

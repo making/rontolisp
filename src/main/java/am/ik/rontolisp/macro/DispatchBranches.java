@@ -100,14 +100,15 @@ final class DispatchBranches {
 	}
 
 	/**
-	 * {@code test}, which also holds only in {@code states}.
+	 * {@code test}, which also holds only in {@code states} and is asked only there: a
+	 * class it finds may not exist in an earlier one.
 	 * @param test the test
 	 * @param states the states it can hold in
 	 * @return the guarded test
 	 */
 	LispVal guarded(LispVal test, BitSet states) {
 		LispVal guard = guard(states);
-		return guard == null ? test : call(LispNames.AND, test, guard);
+		return guard == null ? test : call(LispNames.AND, guard, test);
 	}
 
 	/**

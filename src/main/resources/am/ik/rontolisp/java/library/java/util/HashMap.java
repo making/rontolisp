@@ -362,6 +362,7 @@ public class HashMap<K, V> extends AbstractMap<K, V> implements Cloneable, Seria
     }
 
     public V computeIfAbsent(K key, Function<? super K, ? extends V> function) {
+        Objects.requireNonNull(function);
         Node<K, V> node = find(key);
         if (node != null && node.value != null) {
             return node.value;
@@ -404,7 +405,7 @@ public class HashMap<K, V> extends AbstractMap<K, V> implements Cloneable, Seria
     }
 
     public V merge(K key, V value, BiFunction<? super V, ? super V, ? extends V> function) {
-        if (value == null) {
+        if (value == null || function == null) {
             throw new NullPointerException();
         }
         Node<K, V> node = find(key);

@@ -96,6 +96,9 @@ public abstract class ZoneId implements Serializable {
                 return zone.toZoneId();
             }
         }
+        if (!rontolisp.internal.Dates.hosted()) {
+            return new ZoneRegion("GMT", ZoneOffset.UTC);
+        }
         if (regional()) {
             // the zone the host names, where the program knows it
             String named = hostZone();

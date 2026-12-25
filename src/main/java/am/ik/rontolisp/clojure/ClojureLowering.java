@@ -173,6 +173,14 @@ public final class ClojureLowering {
 	 */
 	public static final String MACRO_SCOPE = ClojureMacroLowering.MACRO_SCOPE;
 
+	/**
+	 * The hierarchy runtime's search for the method of a dispatch value no row holds
+	 * exactly, {@code (c%h-find name methods prefers hier default object dv)}: one
+	 * {@code isa?} per row, each a walk of the value's classes where it names one. A
+	 * program runs it as it is; the macro-time evaluator keeps its answers.
+	 */
+	public static final String DISPATCH_FIND = ClojureHierarchyLowering.HIERARCHY_FIND;
+
 	static final LispSymbol AMPERSAND_REST = new LispSymbol("&REST");
 
 	/**
