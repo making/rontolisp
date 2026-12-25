@@ -61,7 +61,7 @@ like), as `native-image` would.
 
 ## Size and start-up
 
-The module is 0.65 MB, 0.39 MB with `gzip -9`; the lite Worker's module is 0.20 MB.
+The module is 0.53 MB, 0.34 MB with `gzip -9`; the lite Worker's module is 0.20 MB.
 It is compiled `--optimize=closed`, which runs the program on one thread: a
 request's thread runs to its end on the host's call, so no function is compiled a second
 time to be suspended and resumed. At `--optimize=size` the module is 4.1 MB, 1.5 MB with

@@ -7370,7 +7370,10 @@ what a region needs -- the forms it had before.** Provenance:
   has `zzz` patterns -- so the names tables are needed, and the dynamic lookups
   (`ZoneIdEditor.setAsText`'s `ZoneId.of(String)`, `TimeZone.getDefault`,
   `TimeZoneEditor.setAsText`) are statically reached, so `everyRegion` stays (levers 1a
-  and 1c found no cut).
+  and 1c found no cut). **`ZoneId.region` asks the names it computes before the table, which holds
+  none of them**: a closed module whose requests name those alone (`GMT`, in `HttpHeaders` and
+  `ServletWebRequest`) is left with no table ([startup-image.md](startup-image.md), "The maps of a
+  response"). The regions read are a chain, 140-220 B of wasm less than two arrays grown by hand.
 - **The rules in the library** (`ZoneChanges`, under `ZoneRules`, which stays the rules of one
   offset): `java.time` asks them in numbers through natives, so `java.time.zone` has no public
   member a JDK lacks. Read off a JDK, in no documentation: a yearly rule counts only past the

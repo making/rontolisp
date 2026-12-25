@@ -2881,11 +2881,11 @@ budget's unit.
 
 ### The fine walk first (kept 2026-12-20)
 
-**Invariant: the fold is walked first with five things kept apart that a program of a wide reach
+**Invariant: the fold is walked first with seven things kept apart that a program of a wide reach
 cannot pay (`StartupFold.finely`), within 10,000,000 joins (`FINE_JOINS`,
 `-Drontolisp.startup-image.fold.fine-joins=N`, 0 for none). Ended within them it is the fold; past
 them it is given up for the walk without them, whose budget is what the 200,000,000 have left
-(`StartupImage.walked`), so a program it does not close compiles to the bytes it had.** The five:
+(`StartupImage.walked`), so a program it does not close compiles to the bytes it had.** The seven:
 
 1. Every class of exception a walk ends with (`thrownKept`; the other walk keeps 4, then any
    thrown anywhere).
@@ -2901,8 +2901,12 @@ them it is given up for the walk without them, whose budget is what the 200,000,
    annotations and generic types, `isAssignableFrom`), evaluated by the start-up's interpreter
    (`StartupImage.Run.Questions`); the method is walked all the same, for what it reaches and
    throws.
+6. The instances a place makes, by the one instance each is made with first (`ofWhat`): a view by
+   its map, an iterator by its view, an entry by its iterator.
+7. Whether a constant text starts with another (`STARTS_WITH`), evaluated as the constant readers
+   are.
 
-- **All five or none** (the hello world, nothing held; measurement builds of the o40 artefacts'
+- **The first five or none** (the hello world, nothing held; measurement builds of the o40 artefacts'
   `exp-r8.diff`; functions reached of 16,252 and joins): the five 4,143, 6.6 M; without 1
   13,797, 63 M; without 2 13,841, 128 M; without 3 13,841, 180 M; without 4 13,800, 57 M; without 5
   12,627, 67 M; the walk without them 12,694, 60.9 M. Of the questions `getInterfaces()` alone
@@ -2947,8 +2951,38 @@ them it is given up for the walk without them, whose budget is what the 200,000,
     4 alone, 193.8 M with 2 to 5; `rest-controller` 18,420 reached for 17,309, `mvcfn` 13,533 for
     13,521.
 
+- **The maps of a response (6 and 7, 2026-12-25).** A place names an instance with the `DEPTH` = 2
+  receivers behind it, so the third view of a map, the entry an iterator of its entry set gives, was
+  every map's: `HttpHeaders.putAll` put in the response of `ServerResponse.ok().body(..)` the
+  `Accept` that `HttpMediaTypeNotAcceptableException.getHeaders()` puts in a map of its own, any
+  header asked of that response was there, and `AbstractServerResponse.writeTo`'s `getLastModified`
+  read one by the patterns that name zones. A view told apart by what it is of costs less than it
+  saves; one whose own place is behind it already is told by its receivers alone, so the instances
+  end. The one zone a request then asks for is `GMT`, in two initializers: `ZoneId.region` computes it
+  before it reads the table, which the fold follows by 7, and the module holds no region.
+  hello-mvcfn-spring's Worker on `ac6c69ac0`:
+
+  | kept apart | contexts, joins of the fine walk | functions of 16,246 | raw / gzip -9 |
+  | --- | --- | --- | --- |
+  | the five | 29,321, 3,508,277 | 4,257 | 600,898 / 385,944 |
+  | and 6 | 27,770, 3,224,993 | 3,835 | 550,659 / 358,503 |
+  | and 7, the computed names first | 27,573, 3,214,596 | 3,799 | 531,414 / 341,237 |
+  | the five, `DEPTH` 3 | given up at 10 M | 12,767 | 1,166,389 / 688,835 |
+
+  Given up too: the receivers of collections alone to a depth of 3, 4 and 6, and an instance told by
+  the one whose constructor makes it (88,081 to 171,179 contexts at 10 M). The 112 requests below are
+  answered as before, each in an instance of its own and all in one. `rest-controller`'s fine walk
+  closes no better with 6: within 60 M joins 17,349 functions of 42.5 M joins, 17,356 of 39.5
+  without.
+- **Trap: what the walk without the facts finds turns on the order of its steps**, a function being
+  walked by class past its cap. `rest-controller`'s ends at 17,331 functions and 39.9 M joins; with
+  `startsWith` evaluated in it too, one test more decided, at 17,351 and 36.2 M, +205 / +150 B: so 7 is
+  the fine walk's alone, and a change of a library class is measured on that Worker. A heap of a few
+  bytes less may pack worse too: the zones asked at Boot's start-up no longer reading the table, its
+  image was 16 B shorter, its code 28 B, its packed data 120 B longer.
+
 Measured on c2e0e7cee (`SOURCE_DATE_EPOCH` set; raw / gzip -9; the CLI's Worker build, Boot the
-pom's `worker` execution by the CLI):
+pom's `worker` execution by the CLI), with the first five:
 
 | module | before | after | joins of the fine walk, then of the other |
 | --- | --- | --- | --- |
@@ -3347,24 +3381,21 @@ module (size rule, 2,411,019 / 873,362 B; 1,284,416 B in 11,499 functions): 64,4
   `format(String,Object[])` from `jakarta.servlet`'s `HttpServlet.service`,
   `Cookie.createErrorMessage`, `NoBodyOutputStream.write`, `ServletOutputStream.print` and
   SpEL's `SpelMessage.formatMessage` -> `DecimalFormat`/`ChoiceFormat`.
-- **The tz data is whole although no request names a region**, and not for the default zone
-  (none of a `--no-wasi` module's: java-frontend.md, "The default zone of a module with no
-  WASI"). What names a region computed where the program runs and is still reached after the
-  fold (`fold.reached`, 2026-12-25): in hello-mvcfn-spring `HttpHeaders.getFirstZonedDateTime`,
-  whose patterns read a zone's name (`zzz`), under `AbstractServerResponse.writeTo`'s
-  `getLastModified`; in rest-controller also `TimeZoneEditor` / `ZoneIdEditor.setAsText` and
+- **The tz data is whole in the Workers of annotated controllers although no request names a
+  region**, and not for the default zone (none of a `--no-wasi` module's: java-frontend.md, "The
+  default zone of a module with no WASI"); hello-mvcfn-spring's holds none ("The maps of a
+  response"). What names a region computed where the program runs and is still reached after the
+  fold (`fold.reached`, 2026-12-25): in rest-controller `HttpHeaders.getFirstZonedDateTime`, whose
+  patterns read a zone's name (`zzz`), `TimeZoneEditor` / `ZoneIdEditor.setAsText` and
   `StringToTimeZoneConverter.convert`, through `PropertyEditor` and `Converter`; in Spring Boot's
   also logback's `DateConverter` and `DateTokenConverter`, log4j's
   `StatusLogger`, Boot's `TemporalAccessorParser` and Jackson's `JDKFromStringDeserializer` and
-  jsr310 deserializers. Each is a table asked for a type no closed build can say is never
-  asked; hello's alone hangs on a proof that a response's headers never hold `Last-Modified`,
-  which the fold does not name apart (every `HttpHeaders` map is one: `DEPTH`).
-- **What the regions cost the three** (raw / gzip -9 B, 2026-12-25, against a build noting
-  none): 31,428 / 28,092 in hello-mvcfn-spring, 43,391 / 39,343 in rest-controller, 45,098 /
-  40,996 in Spring Boot's. In the packed data the rules were 16.8-17.7 KB, the names written
-  9.3 (hello's fold drops them), the names read 4.6-5.4; the rest is code. Smaller tables since
-  (java-frontend.md, "The encoding", "The names of every region") took 3,593 / 3,400 of
-  hello-mvcfn-spring's (617,533 -> 613,940 raw) and 7,417 / 7,349 of rest-controller's
+  jsr310 deserializers. Each is a table asked for a type no closed build can say is never asked.
+- **What the regions cost** (raw / gzip -9 B, 2026-12-25, against a build noting none): 43,391 /
+  39,343 in rest-controller, 45,098 / 40,996 in Spring Boot's, 31,428 / 28,092 in
+  hello-mvcfn-spring while it held them. In the packed data the rules were 16.8-17.7 KB, the names
+  written 9.3, the names read 4.6-5.4; the rest is code. Smaller tables since (java-frontend.md,
+  "The encoding", "The names of every region") took 7,417 / 7,349 of rest-controller's
   (1,417,039 -> 1,409,622).
 - RegExp: no single owner: Spring's `RegexPathElement.buildPattern`, `AntPathMatcher`,
   `CaptureVariablePathElement`, `StringUtils.parseLocaleString`, `InternalSpelExpressionParser`
@@ -3423,8 +3454,10 @@ initializing a class the start-up initialized dropped with the initializer and o
 handler uses kept (`Early`, `Later`), what a
 test of a match's text as a `String`, and a method taking it for one, lead to kept (`matchKept`,
 `matchedKept`), what the fine walk's rules decide dropped, each by one function that stays where its rule
-is off (`thrownAway`, `pickedAway`, `givenAway`, `keyedAway`, `askedAway`), what they may not decide kept
-(`givenKept`, `unkeyedKept`: a key a run may take out, `anewKept`: two answers to one question), what the
+is off (`thrownAway`, `pickedAway`, `givenAway`, `keyedAway`, `askedAway`, `viewedAway`), what they may
+not decide kept (`givenKept`, `unkeyedKept`: a key a run may take out, `anewKept`: two answers to one
+question, `viewedKept`), a program holding every region whose requests ask for `GMT` left with no table
+of them, what the
 last link of a chain a join hands out calls kept (`linked`), and the call letting a waiting thread
 into a monitor a trap in `%java-monitor-exit`; the clock's program runs
 `intern()` of a text whose entry the image left out (`rareAgain`); the lowest long and the

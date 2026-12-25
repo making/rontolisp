@@ -370,7 +370,7 @@ Jackson によって Worker のモジュールは 1.0 MB（gzip 後で 0.45 MB�
 （[`examples/cloudflare-workers/rest-controller/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/rest-controller)）
 のどれでも、JDK と同じレスポンスを返します。Worker のモジュールは約 1.50 MB、gzip で 0.83 MB です
 （[`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed)）。
-Spring Framework の上の WebMvc.fn の hello world は 0.65 MB、gzip で 0.39 MB です
+Spring Framework の上の WebMvc.fn の hello world は 0.53 MB、gzip で 0.34 MB です
 （[MVC.fn かアノテーションのコントローラーか](webmvc-fn.md#mvcfn-or-annotated-controllers)）。
 [Spring Boot のアプリケーション](#a-spring-boot-application)と同じく、`mvn package` が `wasm` ゴールの
 2 つ目の実行で Worker を `target/worker/` に書き出します。`webmvc` プロファイル（`mvn -Pwebmvc package`）は、
