@@ -2045,8 +2045,9 @@ from a call form and from a first-class call alike, behind the call's evaluated 
   is `kw` and whose operator has a row starts with `(%check-keywords-<row> kw "NAME")`
   (`BuiltinFunctionWrappers.withKeywordTailChecks`): one checker per distinct row
   (`BuiltinKeywords.checkerRuntimeWrapper`, ~14), comparing each indicator with `eq` IN CODE and
-  handing an unknown or valueless pair to the shared `%check-keyword-pair` (`pairRuntimeWrapper`), which
-  applies the suppression and builds the text. The interpreter defines the checkers in Java
+  handing every pair to the shared `%check-keyword-pair` (`pairRuntimeWrapper`), which applies the
+  suppression and builds the text (sorting the known pairs out in the checkers: +41 B of P1 for
+  `#'member`, +248 B for hello-clack, 2026-12-25). The interpreter defines the checkers in Java
   (`Environment`), and `lambdaFor` hands it the checked form. `write-to-string`'s keyed helper checks
   its own tail.
   Pinned by ci-spec `builtin-function-values-check-their-keyword-tails` and the three
@@ -2083,6 +2084,22 @@ from a call form and from a first-class call alike, behind the call's evaluated 
   one where every wrapper is reached (`eval`, `read-from-string`: calc, the httpbin/clack family,
   llm) gains the two rows' checks as their wrappers are present -- calc JVM 436,585 -> 437,547, wasm
   unchanged (no array or hash wrapper there).
+- **`load`, `open` and `close` are judged there as well.**
+  - `open`'s options are a keyword tail unless the call is the positional extension
+    (`OpenModes.isPositional`: a direction right after the path). It is the one operator whose direct
+    call reads a computed indicator when it runs, compiled too ([read-load-streams.md](read-load-streams.md)).
+  - `close` reads no keyword, and no lowering is handed one (`IgnoredArgument.TAKES_READ_PAIRS_ONLY`).
+    Its function value and the default method behind a program's methods on it judge the tail in place
+    (`ShadowedBuiltins.READ_NO_KEYWORD`). Trap: that method applying `#'close` instead makes the wrapper
+    a function named `CLOSE`, whose own `(close s)` then calls itself on the JVM.
+  - The passes that turn a `close` into another call take the pairs off first
+    (`IgnoredArgument.dropCloseKeywords`: Gray streams, sockets) -- not where the program has methods on
+    `close`, which read them.
+- **`make-package` and `make-pathname` have no row: they report as the `&key` functions they are
+  compiled as** (`Unknown keyword argument: :JUNK`), interpreted alike. `make-pathname` is spliced with
+  its check only where some call does not show every keyword to be the operator's
+  (`LispPreludeLibrary.mayMisspellPathnameKeywords`), so a name the program makes at run time reaches
+  the form that takes any keyword.
 - **The expander RETURNS the signal instead of throwing.** `programErrorForm(call, text)` is
   `(%program-error "text")` with the call's position (also the arity checks and
   `LambdaLists.unknownKeyCheck`). Interpreter: `evalConsRareOperator` throws `LispEvalException.ofClass`.
@@ -2290,10 +2307,8 @@ VALUE compiled. Pinned by ci-spec `wrong-arity-funcall-signals-program-error` an
   wasm twin.
   - A row is the counts the INTERPRETER's implementation takes, not the standard lambda list: a wider
     shape would hand a lowering a count it cannot take. Keywords count as unbounded; a PAIRED row
-    (`tls-connect`, `tls-upgrade`: 2 or 4; `close`: 1 or 3, `:abort v`) is the one shape a lambda list
-    cannot spell. `wrongCountSignal` rejects a 3-argument `close` whose second argument is not the literal
-    `:abort` -- a COMPUTED keyword too, which the interpreter would accept when it evaluates to `:abort`.
-    Pinned by `MethodedBuiltinTailFixture.CLOSE_PROGRAM`. A range reports `at least` / `at most`.
+    (`tls-connect`, `tls-upgrade`: 2 or 4) is the one shape a lambda list cannot spell. A range reports
+    `at least` / `at most`.
   - A library defun implementing a native built-in (`BuiltinCallArity.builtinShapedDefuns`, read before
     `LambdaLists.desugarProgram`) lets the check through `Ctx.builtinShapedDefuns`, so its `&optional`
     surplus is the built-in's report; `arityOperator` names native rows too.

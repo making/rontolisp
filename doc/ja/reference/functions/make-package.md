@@ -15,7 +15,8 @@
 [`unintern`](unintern.md) で取り除ける。
 
 登録済みのパッケージやニックネームと衝突する名前、未知の `:use`
-項目は、捕捉可能な `package-error` を signal する。読込/compile
+項目は、捕捉可能な `package-error` を signal し、未知のキーワードは
+`program-error` を signal する。読込/compile
 時パッケージに影響することはない: その名前での作成は置換ではなく signal
 である。プログラムのコンパイル中に(コンパイル時に評価される `eval-when`
 やプログラムがロードするシステムの中で)`make-package` が作ったパッケージは、

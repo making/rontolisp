@@ -52,7 +52,7 @@ public final class MethodedBuiltinTailFixture {
 	public static final String EXPECTED = String.join("\n", "((3 1) (7 0) (2 1) 44)", "((:DFLT NIL) (1 T) 45)",
 			"(T :CLOSED :OPEN)", "\"abc", "ell", "\"", "((9 2) :REPLACED)",
 			"\"OPEN-STREAM-P expects 1 argument, got 2\"", "\"RPLACA expects 2 arguments, got 1\"",
-			"\"CLOSE expects 1 or 3 arguments, got 2\"", "\"CLOSE expects 1 argument, got 3\"",
+			"\"CLOSE expects a value after :ABORT\"", "\"CLOSE expects keyword arguments :ABORT, got: :FORCE\"",
 			"\"FLOOR expects at most 2 arguments, got 3\"", "\"GETHASH expects at least 2 arguments, got 1\"");
 
 	/** A direct {@code close} with and without its {@code :abort} pair. */
@@ -66,7 +66,7 @@ public final class MethodedBuiltinTailFixture {
 			""";
 
 	/** What {@link #CLOSE_PROGRAM} prints, one value per line. */
-	public static final String CLOSE_EXPECTED = String.join("\n", "(T T)", "\"CLOSE expects 1 or 3 arguments, got 2\"",
-			"\"CLOSE expects 1 argument, got 3\"");
+	public static final String CLOSE_EXPECTED = String.join("\n", "(T T)", "\"CLOSE expects a value after :ABORT\"",
+			"\"CLOSE expects keyword arguments :ABORT, got: :FORCE\"");
 
 }

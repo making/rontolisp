@@ -970,20 +970,16 @@ public final class GrayStreamsLibrary {
 		boolean outputOperator = LispNames.TERPRI.equals(opName) || LispNames.FRESH_LINE.equals(opName)
 				|| LispNames.FORCE_OUTPUT.equals(opName) || LispNames.FINISH_OUTPUT.equals(opName)
 				|| LispNames.CLEAR_OUTPUT.equals(opName);
+		if (CLOSE_DISPATCH.equals(unaryStreamHelper)) {
+			// The dispatch takes the stream alone, as the built-in reads no keyword.
+			LispVal streamAlone = IgnoredArgument.dropCloseKeywords(cons);
+			if (streamAlone != cons) {
+				return rewrite(streamAlone, ctx);
+			}
+		}
 		if (unaryStreamHelper != null && parts.size() <= 2
 				&& mayDispatch(parts, 1, outputOperator && ctx.standardOutput())) {
 			return listOf(dispatchSymbol(unaryStreamHelper, ctx), streamArg(parts, 1, ctx));
-		}
-		// (close STREAM :abort V): the built-in accepts and ignores the tail, so the
-		// dispatch does too -- but V still evaluates, and AFTER the stream, which is
-		// what the let/progn preserves.
-		if (CLOSE_DISPATCH.equals(unaryStreamHelper) && parts.size() == 4
-				&& parts.get(2) instanceof am.ik.rontolisp.LispSymbol abortKw
-				&& LispNames.ABORT_KEYWORD.equals(abortKw.name()) && streamArgMayBeInstance(parts.get(1))) {
-			am.ik.rontolisp.LispSymbol temp = new am.ik.rontolisp.LispSymbol("__gray_close_stream");
-			LispVal dispatch = listOf(dispatchSymbol(CLOSE_DISPATCH, ctx), temp);
-			return listOf(ReaderSymbols.LET, listOf(listOf(temp, rewrite(parts.get(1), ctx))),
-					listOf(ReaderSymbols.PROGN, rewrite(parts.get(3), ctx), dispatch));
 		}
 		// (op VALUE STREAM): write-line plus the print family. princ/prin1/print
 		// RENDER to a string in the helper and hand that to stream-write-string, so

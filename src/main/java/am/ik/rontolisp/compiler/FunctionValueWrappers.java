@@ -105,13 +105,11 @@ public final class FunctionValueWrappers {
 	 * ({@link NativeCallShapes}): the required parameters, and -- where the shape takes
 	 * more -- a tail dispatched by its length onto a direct call per count the shape
 	 * admits, and onto the wrong-count {@code program-error} the interpreter reports for
-	 * any other ({@link ShadowedBuiltins#tailDispatch}, which also checks {@code close}'s
-	 * {@code :abort}). The two keyword-taking operators read their keyword tail as the
-	 * catalog wrappers do ({@code getf}; an injected wrapper cannot carry a {@code &key}
-	 * check, whose helpers are spliced before it exists): {@code load} forwards
-	 * {@code :if-does-not-exist}, the one option that changes what happens, and
-	 * {@code make-string-output-stream} drops {@code :element-type}, as its call position
-	 * does.
+	 * any other ({@link ShadowedBuiltins#tailDispatch}, which also judges the keyword
+	 * tail of {@code close}). Two take their tail as the catalog wrappers do, whose check
+	 * ({@link BuiltinFunctionWrappers#withKeywordTailChecks}) judges it: {@code load}
+	 * forwards {@code :if-does-not-exist}, the one option that changes what happens, and
+	 * {@code make-string-output-stream} reads none, as in call position.
 	 * @param alias the defun called in place of the operator for a count it takes, or
 	 * null
 	 */

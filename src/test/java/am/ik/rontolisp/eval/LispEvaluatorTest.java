@@ -21232,9 +21232,7 @@ class LispEvaluatorTest {
 				if (!shape.accepts(count)) {
 					continue;
 				}
-				// close's pair is :abort and its value, and nothing else.
-				String args = am.ik.rontolisp.LispNames.CLOSE.equals(name) && count == 3 ? " nil :abort nil"
-						: " nil".repeat(count);
+				String args = " nil".repeat(count);
 				for (String call : List.of("(" + spelled + args + ")", "(funcall '" + spelled + args + ")")) {
 					// A body failing on its nil values may escape handler-case as a host
 					// exception; only the text of the failure matters here.

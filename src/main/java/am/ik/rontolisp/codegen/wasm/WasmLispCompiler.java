@@ -5010,6 +5010,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (settled.sequenceTypeComputed.get()) {
 			takenAsValues.add(LispNames.MAKE_SEQUENCE);
 		}
+		if (openAdmission.computedKey()) {
+			takenAsValues.add(LispNames.OPEN);
+		}
 		for (String op : BuiltinFunctionWrappers.REFERENCE_GATED_FUNCTIONS) {
 			if (!takenAsValues.contains(op)) {
 				wrapperExcludes.add(op);
@@ -5033,6 +5036,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		Set<String> designatedNames = new HashSet<>(settled.designatedFunctions.get());
 		designatedNames
 			.addAll(BuiltinFunctionWrappers.functionDesignatorNames(closRegistry.conditionReports().values()));
+		if (openAdmission.computedKey()) {
+			designatedNames.add(LispNames.OPEN);
+		}
 		Set<String> designatedProducers = BuiltinFunctionWrappers.designatedValueProducers(settled.formsRun.get(),
 				designatedNames);
 		// A keyword-taking built-in's value judges its keyword tail as the call does,
@@ -5103,6 +5109,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		boolean hasCopyList = (Boolean) shared[3];
 		@SuppressWarnings("unchecked")
 		Set<String> keywordCheckers = (Set<String>) shared[4];
+		keywordCheckers.addAll(ShadowedBuiltins.keywordCheckers(closRegistry));
 		@SuppressWarnings("unchecked")
 		List<LispVal> seqOpHelpers = (List<LispVal>) shared[5];
 		boolean hasSeqConversion = (Boolean) shared[6];

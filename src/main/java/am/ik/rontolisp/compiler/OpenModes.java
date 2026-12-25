@@ -92,44 +92,41 @@ public final class OpenModes {
 	}
 
 	/**
-	 * Whether the form is written in the CL keyword shape ({@code (open path :direction
-	 * ...)}) rather than the internal positional one ({@code (open path :input
-	 * 'character)}), which the backends' mode resolution reads directly.
+	 * Whether an {@code open} spells the internal positional shape ({@code (open path
+	 * :input 'character)}), which the backends' mode resolution reads directly, rather
+	 * than CL's options ({@code (open path :direction ...)}), which are a keyword tail
+	 * ({@code macro/BuiltinKeywords}).
+	 * @param args the call's arguments, the path first
+	 * @return whether a direction token follows the path, or nothing does
 	 */
-	private static boolean isKeywordForm(List<LispVal> parts) {
-		return parts.size() >= 3 && parts.get(2) instanceof LispSymbol first && first.name().startsWith(":")
-				&& directionMode(first.name()) < 0;
+	public static boolean isPositional(List<LispVal> args) {
+		return args.size() == 1 || args.size() <= 3 && args.get(1) instanceof LispSymbol direction
+				&& directionMode(direction.name()) >= 0;
 	}
 
 	/**
 	 * Lowers an {@code open} carrying a COMPUTED option value onto the runtime dispatch
 	 * over the literal shapes ({@code LispMacroExpander.lowerRuntimeOpenOptions}), which
 	 * is what lets a portable wrapper pass {@code :element-type} / {@code :direction}
-	 * down as an argument; a computed option KEY builds the option plist at run time
-	 * ({@code LispMacroExpander.lowerComputedOpenKeys}), and so does a literal key
-	 * {@code open} does not take, refused when it runs. An option given twice answers the
-	 * call with the leftmost pair of each. Returns null when every option key and value
-	 * is literal -- then {@link #normalizeKeywordForm} plus {@link #staticMode} pick the
-	 * mode at compile time exactly as before, and the emitted code is unchanged.
-	 * @param cons the open form as written
+	 * down as an argument. A computed option KEY is read by the function
+	 * ({@code BuiltinFunctionWrappers}' {@code open}, which {@link OpenAdmission} tells
+	 * the program needs). Returns null when every option key and value is literal -- then
+	 * {@link #normalizeKeywordForm} plus {@link #staticMode} pick the mode at compile
+	 * time.
+	 * @param cons the open form, its literal tail judged and reduced to the options
+	 * {@code open} reads ({@link BuiltinCallArity}, {@code IgnoredArgument})
 	 * @param admission the computed option values the program can pass
 	 * @return the lowered expression, or null when the form folds statically
 	 */
 	public static @Nullable LispVal lowerRuntimeOptions(LispCons cons, OpenAdmission admission) {
 		List<LispVal> parts = cons.toList();
-		if (parts.size() >= 3 && (LispMacroExpander.hasComputedOpenOptionKey(parts.subList(2, parts.size()))
-				|| isKeywordForm(parts) && LispMacroExpander.hasUnknownOpenOptionKey(parts.subList(2, parts.size())))) {
-			return LispMacroExpander.lowerComputedOpenKeys(LispNames.OPEN, parts.get(1), parts.subList(2, parts.size()),
-					admission);
-		}
-		if (!isKeywordForm(parts)) {
+		if (isPositional(parts.subList(1, parts.size()))) {
 			return null;
 		}
-		LispVal leftmost = LispMacroExpander.leftmostKeywords(cons, 2);
-		if (leftmost != null) {
-			return leftmost;
-		}
 		List<LispVal> options = parts.subList(2, parts.size());
+		if (LispMacroExpander.hasComputedOpenOptionKey(options)) {
+			return LispMacroExpander.callOfFunctionValue(cons);
+		}
 		if (!LispMacroExpander.hasRuntimeOpenOption(options) && !LispMacroExpander.needsOpenExistenceGuard(options)) {
 			return null;
 		}
@@ -141,14 +138,13 @@ public final class OpenModes {
 	 * :input :element-type 'character ...)}) into the positional form the backends
 	 * compile. {@code :external-format} (UTF-8 is the native format), {@code :if-exists}
 	 * and {@code :if-does-not-exist} (the create/supersede defaults already match) are
-	 * accepted and dropped; any other option is rejected. A form already in positional
-	 * shape passes through unchanged.
-	 * @param cons the open form as written
+	 * accepted and dropped. A form already in positional shape passes through unchanged.
+	 * @param cons the open form, as {@link #lowerRuntimeOptions} left it
 	 * @return the positional open form
 	 */
 	public static LispCons normalizeKeywordForm(LispCons cons) {
 		List<LispVal> parts = cons.toList();
-		if (!isKeywordForm(parts)) {
+		if (isPositional(parts.subList(1, parts.size()))) {
 			return cons;
 		}
 		LispVal direction = new LispSymbol(LispNames.INPUT_KEYWORD);
@@ -164,23 +160,19 @@ public final class OpenModes {
 			}
 		}
 		for (int i = 2; i < parts.size(); i += 2) {
-			if (i + 1 >= parts.size() || !(parts.get(i) instanceof LispSymbol key) || !key.name().startsWith(":")) {
-				throw new UnsupportedOperationException("open expects :option value pairs: " + cons.print());
-			}
-			switch (key.name()) {
+			String key = ((LispSymbol) parts.get(i)).name();
+			switch (key) {
 				case ":DIRECTION" -> direction = parts.get(i + 1);
 				case ":ELEMENT-TYPE" -> elementType = parts.get(i + 1);
-				case ":EXTERNAL-FORMAT", ":IF-EXISTS", ":IF-DOES-NOT-EXIST" -> {
-					if (outputDirection && LispMacroExpander.isAppendIfExists(key.name(), parts.get(i + 1))) {
+				default -> {
+					if (outputDirection && LispMacroExpander.isAppendIfExists(key, parts.get(i + 1))) {
 						append = true;
 					}
-					else if (!LispMacroExpander.ignorableOpenOptionValue(key.name(), parts.get(i + 1),
-							outputDirection)) {
+					else if (!LispMacroExpander.ignorableOpenOptionValue(key, parts.get(i + 1), outputDirection)) {
 						throw new UnsupportedOperationException(
-								"open: " + key.name() + " supports only the native default value");
+								"open: " + key + " supports only the native default value");
 					}
 				}
-				default -> throw new UnsupportedOperationException("open: unsupported option " + key.name());
 			}
 		}
 		if (append) {

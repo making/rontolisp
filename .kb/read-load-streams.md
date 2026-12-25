@@ -560,14 +560,12 @@ mode — the dispatch IS the mechanism.
   program); a computed wide type +12.6 / +3.9 KB (37.3 KB program), of which the classifier is
   ~8.6 / 3.2 KB and `%integer-type-range` alone ~4.7 / 1.9 KB.
 - **A computed option KEY** (CLHS opens with `(open filespec . options)`; ANSI `with-open-file.6`,
-  `.8`) builds the plist at run time, path first, then keys and values left to right
-  (`lowerComputedOpenKeys`), and reads it with the `#'open` wrapper's `getf` options
-  (`openPlistOptions`) -- inline, since the wrapper is reference-gated and an expansion made during
-  codegen is no reference. Pin: ci-spec `open-if-exists-append-keeps-the-existing-content`.
-- **A key `open` does not take is a call-time error** (CLHS 3.5.1.4): the plist's keys are checked
-  before the dispatch (`checkOpenPlistKeys`), and a LITERAL unknown key takes the computed-key
-  lowering, so it signals after the file name and every option are evaluated instead of refusing
-  the compile. The `getf` reads alone skipped it (ANSI `open.error.18` through `eval`). Same pin.
+  `.8`) calls the function (`callOfFunctionValue`), whose wrapper reads the options with `getf`
+  (`openPlistOptions`). The wrapper is reference-gated and an expansion made during codegen is no
+  reference: `OpenAdmission.computedKey` is. Pin: ci-spec
+  `open-if-exists-append-keeps-the-existing-content`.
+- **The options are a keyword tail, judged by `open`'s row** ([error-handling.md](error-handling.md),
+  "Argument-shape errors") behind the evaluated arguments and before the path is looked at.
 - **Three entries, one lowering**: `expandWithOpenFile`, `OpenModes.lowerRuntimeOptions` in front of
   `Jvm/WasmOpenCompiler`, and `BuiltinFunctionWrappers.openWrapper`. The interpreter's runtime `open`
   is the fourth reading of the same table; **keep the two in step**.

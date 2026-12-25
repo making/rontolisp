@@ -95,6 +95,8 @@ definition; `cli/CompileTimePathnameFolder` is the compile-time literal-shape ha
 - `:defaults` defaults COMPONENT-WISE, not a merge: a supplied component REPLACES the defaults'
   one, an explicit `nil` means "no component". Trap: `merge-pathnames` silently drops the defaults'
   TYPE when only `:name` is supplied.
+- `:host`, `:device`, `:version` are dropped; any other keyword is a `program-error`
+  ([error-handling.md](error-handling.md), "Argument-shape errors").
 - The LAST dot separates the type; a dot at position 0 does not (`"d/.a"` = name `".a"`, no type).
   One rendering, `%pathname-split`, serves `pathname-name`, `pathname-type` AND `make-pathname`'s
   defaulting; `PathnameOps.components` is its Java twin. `pathname` is a DISTINCT type carrying its

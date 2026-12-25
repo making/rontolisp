@@ -41,7 +41,8 @@ import org.jspecify.annotations.Nullable;
  * <b>By keyword</b>: what the operator has no use for ({@link #UNREAD_KEYWORDS}) and, in
  * any keyword tail, {@code :allow-other-keys} and the keywords it admits. The operators'
  * lowerings skip the pairs they do not read, so a call whose ignored values are constants
- * is left as it is written.
+ * is left as it is written -- but for {@code open} and {@code close}, whose lowerings
+ * take no such pair ({@link #TAKES_READ_PAIRS_ONLY}).
  */
 public final class IgnoredArgument {
 
@@ -51,23 +52,35 @@ public final class IgnoredArgument {
 
 	/**
 	 * The keywords of its own an operator does not read: a hash table grows by itself, a
-	 * string has one representation, and an adjustment keeps the array's element type.
+	 * string has one representation, an adjustment keeps the array's element type, and a
+	 * file keeps what was written to it however the stream is closed.
 	 */
 	private static final Map<String, Set<String>> UNREAD_KEYWORDS = Map.of(LispNames.MAKE_HASH_TABLE,
 			Set.of(LispNames.SIZE_KEYWORD, LispNames.REHASH_SIZE_KEYWORD, LispNames.REHASH_THRESHOLD_KEYWORD),
 			LispNames.MAKE_STRING, Set.of(LispNames.ELEMENT_TYPE_KEYWORD), LispNames.MAKE_STRING_OUTPUT_STREAM,
-			Set.of(LispNames.ELEMENT_TYPE_KEYWORD), LispNames.ADJUST_ARRAY, Set.of(LispNames.ELEMENT_TYPE_KEYWORD));
+			Set.of(LispNames.ELEMENT_TYPE_KEYWORD), LispNames.ADJUST_ARRAY, Set.of(LispNames.ELEMENT_TYPE_KEYWORD),
+			LispNames.CLOSE, Set.of(LispNames.ABORT_KEYWORD));
 
 	/**
 	 * Where the keyword tail begins, operator at 0, in the calls a backend reads through
-	 * {@link #drop(LispCons, Predicate)}: those above, and {@code make-array}, which it
-	 * takes apart itself. Any other tail is read by an expansion, which asks
-	 * {@link #dropKeywords(LispCons, String, int)}.
+	 * {@link #drop(LispCons, Predicate)}: those above, and {@code make-array} and
+	 * {@code open}, which it takes apart itself. Any other tail is read by an expansion,
+	 * which asks {@link #dropKeywords(LispCons, String, int)}.
 	 */
 	private static final Map<String, Integer> TAIL_STARTS = Map.of(LispNames.MAKE_HASH_TABLE, 1, LispNames.MAKE_STRING,
-			2, LispNames.MAKE_STRING_OUTPUT_STREAM, 1, LispNames.ADJUST_ARRAY, 3, LispNames.MAKE_ARRAY, 2);
+			2, LispNames.MAKE_STRING_OUTPUT_STREAM, 1, LispNames.ADJUST_ARRAY, 3, LispNames.MAKE_ARRAY, 2,
+			LispNames.OPEN, 2, LispNames.CLOSE, 2);
+
+	/**
+	 * The operators whose lowerings take no pair they do not read, so that one holding a
+	 * constant leaves the call as well.
+	 */
+	private static final Set<String> TAKES_READ_PAIRS_ONLY = Set.of(LispNames.OPEN, LispNames.CLOSE);
 
 	private static final Predicate<String> NO_VARIABLE = name -> false;
+
+	/** {@link #readBy} of an operator that reads no keyword. */
+	private static final Predicate<String> READS_NONE = keyword -> false;
 
 	private IgnoredArgument() {
 	}
@@ -87,15 +100,29 @@ public final class IgnoredArgument {
 			return call;
 		}
 		String operator = head.name();
-		Integer start = TAIL_STARTS.get(operator);
-		if (start == null) {
-			return drop(call, operator, quietVariable);
-		}
+		return TAIL_STARTS.containsKey(operator) ? dropPairs(call, operator, quietVariable)
+				: drop(call, operator, quietVariable);
+	}
+
+	/**
+	 * The {@code (close stream)} a {@code close} with keywords evaluates instead, for a
+	 * pass that rewrites close calls ahead of the backends' dispatch.
+	 * @param call the call of {@code close}, by whatever name its head spells
+	 * @return the replacement form, or {@code call} itself when it passes no keyword or a
+	 * malformed tail, which the dispatch refuses
+	 */
+	public static LispVal dropCloseKeywords(LispCons call) {
+		return dropPairs(call, LispNames.CLOSE, NO_VARIABLE);
+	}
+
+	private static LispVal dropPairs(LispCons call, String operator, Predicate<String> quietVariable) {
+		int start = Objects.requireNonNull(TAIL_STARTS.get(operator), operator);
 		// A malformed tail is the lowering's to refuse, as it is written.
 		if (!call.isProperList() || BuiltinKeywords.problem(operator, call.toList(), start) != null) {
 			return call;
 		}
-		LispVal dropped = dropKeywords(call, start, readBy(operator), quietVariable, false);
+		LispVal dropped = dropKeywords(call, start, readBy(operator), quietVariable,
+				TAKES_READ_PAIRS_ONLY.contains(operator));
 		return dropped == null ? call : dropped;
 	}
 
@@ -190,11 +217,12 @@ public final class IgnoredArgument {
 		List<LispVal> parts = call.toList();
 		boolean dropped = false;
 		for (int i = start; i + 1 < parts.size(); i += 2) {
-			if (!(parts.get(i) instanceof LispSymbol keyword) || !keyword.isKeyword()) {
+			LispVal indicator = parts.get(i);
+			if (!isKeyword(indicator) && read != READS_NONE) {
 				// A computed indicator may name a keyword the operator reads.
 				return null;
 			}
-			dropped |= !read.test(keyword.name()) && (constants || !isInert(parts.get(i + 1)));
+			dropped |= !reads(indicator, read) && (constants || !isInert(indicator) || !isInert(parts.get(i + 1)));
 		}
 		if (!dropped) {
 			return null;
@@ -206,7 +234,7 @@ public final class IgnoredArgument {
 		int anchor = 0;
 		for (int i = 0; i < parts.size(); i++) {
 			LispVal part = parts.get(i);
-			if (i >= start && !read.test(((LispSymbol) parts.get(i - (i - start) % 2)).name())) {
+			if (i >= start && !reads(parts.get(i - (i - start) % 2), read)) {
 				if (!hasNoEffect(part, quietVariable)) {
 					behind.get(anchor).add(part);
 				}
@@ -238,7 +266,15 @@ public final class IgnoredArgument {
 	private static Predicate<String> readBy(String operator) {
 		List<String> row = Objects.requireNonNull(BuiltinKeywords.of(operator), operator);
 		Set<String> unread = UNREAD_KEYWORDS.getOrDefault(operator, Set.of());
-		return keyword -> row.contains(keyword) && !unread.contains(keyword);
+		return unread.containsAll(row) ? READS_NONE : keyword -> row.contains(keyword) && !unread.contains(keyword);
+	}
+
+	private static boolean reads(LispVal indicator, Predicate<String> read) {
+		return isKeyword(indicator) && read.test(((LispSymbol) indicator).name());
+	}
+
+	private static boolean isKeyword(LispVal form) {
+		return form instanceof LispSymbol symbol && symbol.isKeyword();
 	}
 
 	/**
