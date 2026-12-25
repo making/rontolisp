@@ -42,7 +42,7 @@ public final class LocalDateTime
     }
 
     public static LocalDateTime now() {
-        return now(Clock.systemDefaultZone());
+        return now(Clock.now0());
     }
 
     public static LocalDateTime now(ZoneId zone) {

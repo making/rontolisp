@@ -256,7 +256,7 @@ public final class WrongTypeArgumentFixture {
 			("ARRAY-DIMENSIONS: The value 5 is not of type ARRAY" 5 ARRAY)
 			("AREF: The value 5 is not of type ARRAY" 5 ARRAY)
 			("AREF: The value 5 is not of type ARRAY" 5 ARRAY)
-			("AREF: The value 5 is not of type ARRAY" 5 ARRAY)
+			("LENGTH: The value 5 is not of type SEQUENCE" 5 SEQUENCE)
 			("GETHASH: The value 5 is not of type HASH-TABLE" 5 HASH-TABLE)
 			("(SETF GETHASH): The value 5 is not of type HASH-TABLE" 5 HASH-TABLE)
 			("REMHASH: The value 5 is not of type HASH-TABLE" 5 HASH-TABLE)

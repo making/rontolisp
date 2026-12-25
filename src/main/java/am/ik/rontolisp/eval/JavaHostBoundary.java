@@ -156,6 +156,11 @@ public final class JavaHostBoundary implements JavaBoundary {
 	}
 
 	@Override
+	public boolean hostNamesZone() {
+		return !this.reactor;
+	}
+
+	@Override
 	public boolean oneThread() {
 		return this.oneThread;
 	}

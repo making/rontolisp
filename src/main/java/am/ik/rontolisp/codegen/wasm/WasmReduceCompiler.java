@@ -77,12 +77,10 @@ final class WasmReduceCompiler {
 		ctx.writer.write(Instruction.BLOCK, 0x40);
 		ctx.writer.write(Instruction.LOOP, 0x40);
 
-		// Check if list is cons; if not, break to $exit
+		// The walk ends at nil; a dotted tail is the type-error of the car read below.
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(listSlot);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_CONS);
-		ctx.writer.write(Instruction.I32_EQZ);
+		ctx.writer.write(Instruction.REF_IS_NULL);
 		ctx.writer.write(Instruction.BR_IF, 1); // break to $exit
 
 		// acc = func(acc, car(list))
@@ -92,11 +90,7 @@ final class WasmReduceCompiler {
 		}, () -> {
 			ctx.writer.write(Instruction.GET_LOCAL);
 			ctx.writer.writeUnsignedLeb128(listSlot);
-			ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-			ctx.writer.writeHeapType(WasmLispCompiler.TYPE_CONS);
-			ctx.writer.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
-			ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
-			ctx.writer.writeUnsignedLeb128(0); // car
+			WasmEmitHelper.emitConsField(ctx, 0);
 		}));
 		ctx.writer.write(Instruction.SET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(accSlot);

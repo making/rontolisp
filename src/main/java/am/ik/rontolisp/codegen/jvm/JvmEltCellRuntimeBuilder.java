@@ -39,6 +39,12 @@ final class JvmEltCellRuntimeBuilder {
 
 	static final String DESC = "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;";
 
+	/**
+	 * {@code _eltIndex(Object length, Object index) -> Object}, {@code %elt-index}'s
+	 * check.
+	 */
+	static final String INDEX_METHOD = "_eltIndex";
+
 	private JvmEltCellRuntimeBuilder() {
 	}
 
@@ -119,6 +125,48 @@ final class JvmEltCellRuntimeBuilder {
 		emitNamedThrow(a, cp, thisClass);
 
 		return new EltCellMethod(cp.utf8Entry(METHOD), cp.utf8Entry(DESC), a);
+	}
+
+	/**
+	 * The {@code _eltIndex} helper: the index when a Long in {@code [0, length)}, else
+	 * the type-error {@code _eltCell} answers an index outside its list with.
+	 */
+	static EltCellMethod buildIndex(ConstantPool cp, ClassEntry thisClass) {
+		ClassEntry longClass = cp.classEntry("java/lang/Long");
+		MethodRefEntry longValue = cp.methodRef(longClass, "longValue", "()J");
+		MethodCode a = new MethodCode();
+		MethodCode.Label outOfRange = a.newLabel();
+		// Slots: 0 = the length, 1 = the index, 2-3 = the length as a long, 4-5 = the
+		// index as one.
+		a.aload(0);
+		a.checkcast(longClass);
+		a.invokevirtual(longValue);
+		a.lstore(2);
+		a.aload(1);
+		a.instanceOf(longClass);
+		a.ifeq(outOfRange);
+		a.aload(1);
+		a.checkcast(longClass);
+		a.invokevirtual(longValue);
+		a.lstore(4);
+		a.lload(4);
+		a.lconst_0();
+		a.lcmp();
+		a.iflt(outOfRange);
+		a.lload(4);
+		a.lload(2);
+		a.lcmp();
+		a.ifge(outOfRange);
+		a.aload(1);
+		a.areturn();
+		a.labelBinding(outOfRange);
+		a.aload(1);
+		a.lload(2);
+		a.l2i();
+		a.invokestatic(
+				JvmOperandTypeRuntime.self(cp, thisClass, JvmOperandTypeRuntime.OOB, JvmOperandTypeRuntime.OOB_DESC));
+		emitNamedThrow(a, cp, thisClass);
+		return new EltCellMethod(cp.utf8Entry(INDEX_METHOD), cp.utf8Entry(DESC), a);
 	}
 
 	private static void emitNamedThrow(MethodCode a, ConstantPool cp, ClassEntry thisClass) {
