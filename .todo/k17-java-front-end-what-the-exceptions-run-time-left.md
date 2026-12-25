@@ -52,6 +52,10 @@ costs); an eager initialization raises such an error before `main`.
   unboxing as `int` and a call of an interface's method trap on wasm alone.
 - **`Object.toString()` of a class overriding `hashCode()` alone** writes the identity hash on
   the four backends, a JDK's `hashCode()`'s (the artefacts' `raw/Digits.java`).
+- **Not run with a native binary** since a module of Java alone signals its raw failures itself:
+  the "Verify native image" selection. Its Java programs passed through the JVM's CLI
+  (`FetchSpecE2eTest#javaHttpClient`, 2026-12-26: 139 passed; the 5 of its `--native` leg
+  need a build that carries the precompile shim).
 - **`StackOverflowError`** where a backend can (`.kb/interpreter-stack.md`); it waits for a
   program that needs it.
 - **A `NullPointerException` the run time raises has no message**; a JDK's names the null

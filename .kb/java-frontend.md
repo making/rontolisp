@@ -10701,7 +10701,8 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
   `RuntimeException` of its text (`JavaLoweringTest` checks `JavaLowering.RAISED` against
   `java.lisp`). **The same host failures are read a second way, off the report TEXT**
   (`%java-host-report`), where no condition is held: `Division by zero`, `OP: The value NIL is
-  not of type T`, `OP: The value I is not of type (INTEGER 0 (N))`, `Not a function: X`
+  not of type T`, `OP: The value I is not of type (INTEGER 0 (N))`, `Not a function: X`, each
+  read with `%java-text-at` alone (a `string=` there is 899 B of `Fib`'s class, a search 152)
   ([error-handling.md](error-handling.md), "An uncaught condition reports ONE line"); java-spec
   `common-lisp-and-java-call-each-other` prints both readings on four backends, and
   `the-unchecked-warnings-are-printed-before-the-program-runs` calls what is no function in a

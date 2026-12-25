@@ -444,9 +444,9 @@ the strings (`atoms`) -- but `prin1`'s where the program can hold a `rontolisp:w
 report spells its payload (a component's `java.net.http` failure says `(:DNS-ERROR :RCODE ..)`);
 elsewhere `_prin1_to_str` is a call of `_princ_to_str`, the run time's own texts spelling numbers
 with it (`_print_val` and the symbol escaping; hello-mvcfn-spring's Worker 547,759 / 367,559 ->
-545,901 / 366,956 B raw / gzip -9, k17's `init/size/Lazy2T` 43,640 / 23,947 -> 42,076 / 23,445). A
-wrong argument count keeps its report. The interpreter and the JVM signal their conditions as ever.
-Pins:
+545,901 / 366,956 B raw / gzip -9, rest-controller's 1,289,529 / 792,161 -> 1,287,820 / 791,861,
+k17's `init/size/Lazy2T` 43,640 / 23,947 -> 42,076 / 23,445). A wrong argument count keeps its
+report. The interpreter and the JVM signal their conditions as ever. Pins:
 `LispMacroExpanderTest#conditionNarrowingMarksProgramErrorConstructibleOnlyBehindALandingPad`,
 `WasmLispCompilerTest#aHandlerBindHandlerThatPrintsItsConditionCarriesOnlyTheReportsItCanReach`,
 `WasmLispCompilerIntegrationTest#aConditionCarryingRenderedTextReportsItOnce`, java-spec
