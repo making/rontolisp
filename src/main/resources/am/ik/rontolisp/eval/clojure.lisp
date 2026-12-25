@@ -2522,9 +2522,13 @@
 ;; can make no host exception).
 (defun rontolisp::%clojure-ex-cause (x)
   "ex-cause and .getCause: an exception's cause, NIL for a runtime error and
-   for anything that is no exception."
+   for anything that is no exception. A cause Java holds as a twin is the
+   exception it stands for."
   (if (rontolisp::%clojure-host-throwable-p x)
-      (java:call x "getCause")
+      (let ((cause (java:call x "getCause")))
+        (if (rontolisp::%clojure-twin-p cause)
+            (rontolisp::%clojure-twin-of cause)
+            cause))
       (let ((e (rontolisp::%clojure-exception-of x)))
         (if e (car (cdr (cdr (cdr (c%e-parts e)))))))))
 
@@ -2626,12 +2630,16 @@
 (defun rontolisp::%clojure-exception-method (x method)
   "(.getMessage x), (.getLocalizedMessage x) or (.getCause x) of a receiver of
    no known class: a condition answers from its exception, anything else calls
-   the host METHOD."
+   the host METHOD, whose answer -- a cause -- is the exception where Java held
+   its twin."
   (if (typep x 'condition)
       (if (equal method "getCause")
           (rontolisp::%clojure-ex-cause x)
           (rontolisp::%clojure-ex-message x))
-      (rontolisp::%clojure-host-method x method)))
+      (let ((answer (rontolisp::%clojure-host-method x method)))
+        (if (rontolisp::%clojure-twin-p answer)
+            (rontolisp::%clojure-twin-of answer)
+            answer))))
 
 (defun rontolisp::%clojure-host-method (x method)
   "X's zero-argument host METHOD. A host arm like %clojure-host-class: a

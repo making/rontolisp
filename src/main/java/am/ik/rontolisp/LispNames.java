@@ -14908,6 +14908,25 @@ public final class LispNames {
 		return unsignedByteWidth(packedVectorElementType(designator));
 	}
 
+	/** The function initializing the classes of a Java program ahead of its main. */
+	public static final String JAVA_INITIALIZATION = "%initialization";
+
+	/** The end of the name of the one initializing a Java class at its first use. */
+	public static final String JAVA_CLASS_INITIALIZATION = ".<clinit>";
+
+	/** The end of the name of the one running that class's initializers for it. */
+	public static final String JAVA_CLASS_INITIALIZERS = JAVA_CLASS_INITIALIZATION + "%run";
+
+	/**
+	 * Whether a function initializes classes of a Java program, which it does once.
+	 * @param name the function's name
+	 * @return whether it is one of the three
+	 */
+	public static boolean isJavaInitialization(String name) {
+		return name.equals(JAVA_INITIALIZATION) || name.endsWith(JAVA_CLASS_INITIALIZATION)
+				|| name.endsWith(JAVA_CLASS_INITIALIZERS);
+	}
+
 	/**
 	 * The ELEMENT TYPE a sequence result-type designator spells, or null when it spells
 	 * none -- the shape rule {@link #packedVectorWidth} rests on, lifted out so a caller

@@ -856,11 +856,8 @@ four backends, `eq` to each other.
     hello-ningle 973,900 / 399,974 -> 972,127 / 398,940. The 35 ci-spec cases of two sites or
     more: 7,536,950 / 2,278,747 -> 7,508,094 / 2,270,873 at the default level, 3,885,597 /
     1,821,555 -> 3,872,124 / 1,815,467 at size.
-  - Larger: `class-designator-keeps-the-tag-view` (3,373 -> 3,695 B, 3,405 -> 3,550 at size), four
-    sites each over a value of a known class, where the fold left a name or two of the chain. And a
-    program whose only live site is the no-applicable-method message, which names nothing else of
-    the chain: +50 B, since the helper reads the names as globals where a form that signals builds
-    them ([wasm-gc-strings.md](wasm-gc-strings.md), "A literal is one object").
+  - Larger: `class-designator-keeps-the-tag-view` alone (3,373 -> 3,386 B, 3,405 -> 3,445 at size),
+    four sites each over a value of a known class, where the fold left a name or two of the chain.
 - **The built-in class set is TWO lists and ONE narrowing.** `BUILTIN_CLASS_NAMES` is what
   `class-of` can answer (incl. the standard stream classes, `.kb/gray-streams.md`, and
   `VALUE_LAYOUT_CLASS_NAMES`); `FIND_CLASS_ONLY_CLASS_NAMES` is the rest of the CL lattice, reachable
