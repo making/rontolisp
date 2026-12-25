@@ -9552,7 +9552,8 @@ final class JavaLowering implements JavaEmitter.Context {
 					if (isSimple(object.form())) {
 						return place;
 					}
-					// the object is evaluated and dropped (JLS 15.11.1); the field read so is no
+					// the object is evaluated and dropped (JLS 15.11.1); the field read
+					// so is no
 					// constant expression (JLS 15.29)
 					bindings.add(list(temporary(), object.form()));
 					return new Place(place.type(), place.read(), place.write(), bindings, place.stored(), null,
@@ -9560,7 +9561,8 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 				Object constant = stable || assigning ? null : constantVariable(field);
 				if (constant != null) {
-					// the value a compiler puts where the field is read, the object asked for
+					// the value a compiler puts where the field is read, the object asked
+					// for
 					LispVal asked = dereferenced(object.form());
 					LispVal value = typedConstant(constant).form();
 					return new Place(field.type, isSimple(asked) ? value : call("progn", asked, value), written -> {
@@ -26186,8 +26188,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		uses(made);
 		makes(made);
 		recordConstruction(made, creation, resolved.method(), creation.arguments(), resolved.arguments());
-		return new Typed(made(made, resolved.method(), instanceArguments(made, creation.outer(), resolved.forms(), pos),
-				pos), type);
+		return new Typed(
+				made(made, resolved.method(), instanceArguments(made, creation.outer(), resolved.forms(), pos), pos),
+				type);
 	}
 
 	/**
