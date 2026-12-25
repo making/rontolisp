@@ -492,17 +492,22 @@ final class WasmArrayRuntimeBuilder {
 	 * character into a string is): the cell whose header the walk ends on -- that one, or
 	 * the last target of a chain of views -- is then at hand, and a store into a string
 	 * in string form gives it the fields of the vector it becomes.
+	 * @param simd whether packed floats are vector blocks
+	 * @param identityHash whether a cons carries the identity-hash field
+	 * @param speed whether the module is compiled at a speed level: the characters of a
+	 * string in string form are then made from its bytes where each is one
 	 * @return the function body (signature
 	 * {@code ((ref null eq), i32, (ref null eq)) -> (ref null eq)},
 	 * {@link WasmLispCompiler#TYPE_ARR_SET})
 	 */
-	static byte[] buildArrSetBody(boolean simd, boolean identityHash) {
+	static byte[] buildArrSetBody(boolean simd, boolean identityHash, boolean speed) {
 		ByteArrayOutputStream out = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(out);
 		// locals: 3 = cur, 4 = data (ref null eq); 5 = buckets (ref null buckets); 6 =
 		// owner (ref null cell); 7 = rest (ref null cons); 8 = n, 9 = i, 10 = the index
-		// as it arrived (i32).
-		w.write(5);
+		// as it arrived (i32); at the speed levels 11 = the string's bytes (ref null
+		// bytes).
+		w.write(speed ? 6 : 5);
 		w.write(2);
 		w.writeRefType(true, Type.EQ);
 		w.write(1);
@@ -515,6 +520,11 @@ final class WasmArrayRuntimeBuilder {
 		w.write(Type.I32);
 		int curSlot = 3, dataSlot = 4, bucketsSlot = 5, ownerSlot = 6, restSlot = 7, nSlot = 8, iSlot = 9,
 				rawIdxSlot = 10;
+		int bytesSlot = speed ? 11 : -1;
+		if (speed) {
+			w.write(1);
+			w.writeRefType(true, WasmLispCompiler.TYPE_STR_BYTES);
+		}
 		// The walk folds each hop's offset into the index parameter, so the index a
 		// packed store has to READ BACK through _arr_get (which walks again) is kept
 		// here first -- three instructions instead of a second copy of the packed read.
@@ -548,7 +558,7 @@ final class WasmArrayRuntimeBuilder {
 		w.writeHeapType(WasmLispCompiler.TYPE_STRING);
 		w.write(Instruction.I32_EQZ);
 		w.write(Instruction.BR_IF, 0);
-		emitStringToBuckets(w, dataSlot, bucketsSlot, nSlot, iSlot);
+		emitStringToBuckets(w, dataSlot, bucketsSlot, nSlot, iSlot, bytesSlot);
 		get(w, curSlot);
 		consGet(w, 1);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
@@ -1656,8 +1666,11 @@ final class WasmArrayRuntimeBuilder {
 	// of one TYPE_CHAR per character of the string in strSlot, and nSlot with their
 	// count: the storage of the mutable character vector a string in string form becomes
 	// when it is written (buildArrSetBody; the JVM twin is JvmArrayRuntimeBuilder's
-	// _strToCharVec).
-	private static void emitStringToBuckets(WasmWriter w, int strSlot, int bucketsSlot, int nSlot, int iSlot) {
+	// _strToCharVec). With a bytesSlot, a (ref null TYPE_STR_BYTES) local, a string whose
+	// characters are a byte each is read by its bytes; without one (-1) every character
+	// is decoded.
+	private static void emitStringToBuckets(WasmWriter w, int strSlot, int bucketsSlot, int nSlot, int iSlot,
+			int bytesSlot) {
 		get(w, strSlot);
 		WasmEmitHelper.emitStrCharCountCall(w);
 		w.write(Instruction.SET_LOCAL);
@@ -1667,6 +1680,11 @@ final class WasmArrayRuntimeBuilder {
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
 		w.write(Instruction.SET_LOCAL);
 		w.writeUnsignedLeb128(bucketsSlot);
+		if (bytesSlot >= 0) {
+			get(w, strSlot);
+			WasmEmitHelper.emitStrBytesArray(w);
+			set(w, bytesSlot);
+		}
 		i32(w, 0);
 		w.write(Instruction.SET_LOCAL);
 		w.writeUnsignedLeb128(iSlot);
@@ -1678,9 +1696,29 @@ final class WasmArrayRuntimeBuilder {
 		w.write(Instruction.BR_IF, 1);
 		get(w, bucketsSlot);
 		get(w, iSlot);
+		if (bytesSlot >= 0) {
+			// as many characters as bytes between the two quotes
+			get(w, nSlot);
+			i32(w, 2);
+			w.write(Instruction.I32_ADD);
+			get(w, bytesSlot);
+			w.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
+			w.write(Instruction.I32_EQ);
+			w.write(Instruction.IF, Type.I32.code());
+			get(w, bytesSlot);
+			get(w, iSlot);
+			i32(w, 1);
+			w.write(Instruction.I32_ADD);
+			w.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET_U);
+			w.writeUnsignedLeb128(WasmLispCompiler.TYPE_STR_BYTES);
+			w.write(Instruction.ELSE);
+		}
 		get(w, strSlot);
 		get(w, iSlot);
 		WasmEmitHelper.emitStrCharAtCall(w);
+		if (bytesSlot >= 0) {
+			w.write(Instruction.END);
+		}
 		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_NEW);
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CHAR);
 		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_SET);

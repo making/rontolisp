@@ -6282,6 +6282,11 @@ public final class WasmLispCompiler implements LispCompiler {
 			// table in a program that can name a variable at run time, compiles
 			// twice: on those facts, and without them (WasmLeafVersioning).
 			WasmLeafVersioning.Assumptions assumptions = WasmLeafVersioning.assumptions(defun.bodyExprs, funcCtx);
+			if (LispNames.SCHAR_SET_RUNTIME.equals(defun.name)) {
+				// (s i c op), behind the closure argument: the store that needs none of
+				// the calls the body makes
+				WasmCharCompiler.emitStoreInPlace(funcCtx, 1, 2, 3);
+			}
 			try {
 				if (assumptions.isEmpty()) {
 					compileDefunBody(defun.bodyExprs, funcCtx);
@@ -10558,7 +10563,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				code.addFunction(WasmStringRuntimeBuilder.buildCharvecToStrBody(this.pairsJoined));
 				// _charvec_p (FUNC_CHARVEC_P): the shape half of the above -- is this
 				// value a mutable character vector? -- in constant time.
-				code.addFunction(WasmStringRuntimeBuilder.buildCharvecPBody());
+				code.addFunction(WasmStringRuntimeBuilder.buildCharvecPBody(!this.optimize.prefersSizeOverSpeed()));
 				// _str_char_count (FUNC_STR_CHAR_COUNT): count Unicode characters in a
 				// UTF-8-encoded string.
 				code.addFunction(WasmStringRuntimeBuilder.buildStrCharCountBody());
@@ -10676,7 +10681,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				code.addFunction(WasmEmitHelper.buildAsF64Body());
 				// shared general-array element access bodies (FUNC_ARR_GET/FUNC_ARR_SET)
 				code.addFunction(WasmArrayRuntimeBuilder.buildArrGetBody(this.simd));
-				code.addFunction(WasmArrayRuntimeBuilder.buildArrSetBody(this.simd, this.usesIdentityHashTables));
+				code.addFunction(WasmArrayRuntimeBuilder.buildArrSetBody(this.simd, this.usesIdentityHashTables,
+						!this.optimize.prefersSizeOverSpeed()));
 				// shared generic sequence-length dispatch body (FUNC_SEQ_LEN)
 				// (a non-sequence lands in _type_err_list under LENGTH in EH mode)
 				code.addFunction(WasmLengthCompiler.buildSeqLenBody(operandOpGlobalIndex,
@@ -10731,7 +10737,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				code.addFunction(
 						WasmOperandTypes.buildLandingBody(am.ik.rontolisp.compiler.OperandTypes.Kind.NUMBER, ehMode));
 				// either-representation character index body (FUNC_STR_CHAR_REF)
-				code.addFunction(WasmStringRuntimeBuilder.buildStrCharRefBody(ehMode));
+				code.addFunction(WasmStringRuntimeBuilder.buildStrCharRefBody(ehMode, operandOpGlobalIndex,
+						!this.optimize.prefersSizeOverSpeed()));
 				// string -> mutable character vector body (FUNC_STR_TO_CV)
 				code.addFunction(WasmStringRuntimeBuilder.buildStrToCvBody(this.usesIdentityHashTables));
 				// mutable-result string/list subseq lane body (FUNC_SUBSEQ_STR)

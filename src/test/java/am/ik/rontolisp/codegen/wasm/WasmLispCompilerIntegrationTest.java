@@ -9540,9 +9540,11 @@ class WasmLispCompilerIntegrationTest {
 	// displaced string view reads through the same element path. That path reads the
 	// ELEMENT (_str_char_ref -> _arr_get); the site used to render the whole vector into
 	// a fresh string per index (_charvec_to_str), which made a scan O(n^2). The cost half
-	// is a scan of a 65,536-character buffer under a fuel budget: 32.5 M measured
-	// 2026-10-23 against a budget of 200 M, where rendering per index is 65,536^2
-	// element copies.
+	// is 655,360 stores into a 65,536-character buffer, as many reads of it and as many
+	// of a string in string form, each made where the character stands: 201 M fuel
+	// measured 2026-12-25 against a budget of 300 M, 397 M where a read or a store calls
+	// for its checks (.kb/string-index-cost.md, "In place"), and rendering per index is
+	// 65,536^2 element copies.
 	@Test
 	void aCharacterVectorIndexAgreesAcrossTheFourSpellings() throws Exception {
 		assertThat(compileAndRun("""
@@ -9561,8 +9563,17 @@ class WasmLispCompilerIntegrationTest {
 				    (dotimes (i (length s))
 				      (setq total (+ total (char-code (char s i)))))
 				    total))
-				(print (cv-scan-sum (make-string 65536 :initial-element #\\a)))
-				""", 200_000_000L)).isEqualTo(String.valueOf(65536 * 97));
+				(defun cv-rewrite (s)
+				  (dotimes (i (length s) s)
+				    (setf (char s i) #\\b)))
+				(let ((buffer (make-string 65536 :initial-element #\\a)) (sum 0))
+				  (print (cv-scan-sum buffer))
+				  (dotimes (round 10) (setq sum (+ sum (cv-scan-sum (cv-rewrite buffer)))))
+				  (print sum)
+				  (let ((text (concatenate 'string buffer "")) (sum 0))
+				    (dotimes (round 10) (setq sum (+ sum (cv-scan-sum text))))
+				    (print sum)))
+				""", 300_000_000L)).isEqualTo("%d\n%d\n%d".formatted(65536 * 97, 655360 * 98, 655360 * 98));
 	}
 
 	// An out-of-range index signals CHAR's type-error naming the capacity, and the
@@ -20860,12 +20871,25 @@ class WasmLispCompilerIntegrationTest {
 				(setf (schar *s* 1) #\\z)
 				(print (list (string= *alias* "aza") (schar *s* 1)))
 				""")).isEqualTo("(T #\\z)");
+		// That variable holds a mutable copy from the first write on, the object every
+		// later write goes to: an alias or a view taken between two writes sees the
+		// second, and so does the caller of a function that writes.
+		assertThat(compileAndRun("""
+				(defun poke (s) (setf (schar s 2) #\\!) s)
+				(let* ((s "abc") (b nil) (v nil))
+				  (setf (schar s 0) #\\z)
+				  (setq b s
+				        v (make-array 2 :element-type 'character :displaced-to s :displaced-index-offset 1))
+				  (setf (schar s 1) #\\y)
+				  (poke s)
+				  (print (list s b v (eq s b))))
+				""")).isEqualTo("(\"zy!\" \"zy!\" \"y!\" T)");
 	}
 
 	@Test
 	void compileSetfEltDispatchesOverListStringAndVector() throws Exception {
 		// (setf (elt seq i) v) has a three-way runtime dispatch: rplaca for a list,
-		// the schar-set rebuild for a string, %aset for a vector. The string arm used
+		// the schar-set runtime for a string, %aset for a vector. The string arm used
 		// to be missing, so an IMMUTABLE string target reached %aset and trapped here
 		// (cast failure) while the interpreter mutated it.
 		assertThat(compileAndRun("""

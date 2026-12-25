@@ -19554,10 +19554,10 @@ public final class LispEvaluator {
 	 * <p>
 	 * A string LITERAL is the source constant, shared by every evaluation of its form, so
 	 * writing into it would rewrite the program text. The compiled backends never do:
-	 * their {@code %schar-set-runtime} rebuilds the string and {@code setq}s it back into
-	 * the place, which is why that place must be a VARIABLE. This is the interpreter's
-	 * half of the same rule, so all four backends agree -- and it carries the same limit,
-	 * an alias taken before the write still sees the literal's own content
+	 * their {@code %schar-set-runtime} writes a copy of the string and {@code setq}s it
+	 * into the place, which is why that place must be a VARIABLE. This is the
+	 * interpreter's half of the same rule, so all four backends agree -- and it carries
+	 * the same limit, an alias taken before the write still sees the literal's content
 	 * ({@code .kb/string-write-runtime.md}). Every other string is still written in
 	 * place, which is what a {@code make-string} buffer needs.
 	 * @param cons the %schar-set call

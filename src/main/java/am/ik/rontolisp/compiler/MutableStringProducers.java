@@ -95,7 +95,8 @@ public final class MutableStringProducers {
 			// The fold-produced fresh-string constant: the pure-builtin fold may have
 			// folded every producer NAME away, leaving only (%str-fresh ...) forms,
 			// and those need the wrap (and, on the JVM, the array runtime) exactly
-			// like the calls they replaced.
+			// like the calls they replaced. So does the shared string store, which
+			// spells its copy of an immutable string this way.
 			LispNames.STR_FRESH);
 
 	private MutableStringProducers() {

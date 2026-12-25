@@ -13520,16 +13520,29 @@ class JvmLispCompilerTest {
 				(setf (schar *s* 1) #\\z)
 				(print (list (string= *alias* "aza") (schar *s* 1)))
 				""")).isEqualTo("(T #\\z)");
+		// That variable holds a mutable copy from the first write on, the object every
+		// later write goes to: an alias or a view taken between two writes sees the
+		// second, and so does the caller of a function that writes.
+		assertThat(compileAndRun("""
+				(defun poke (s) (setf (schar s 2) #\\!) s)
+				(let* ((s "abc") (b nil) (v nil))
+				  (setf (schar s 0) #\\z)
+				  (setq b s
+				        v (make-array 2 :element-type 'character :displaced-to s :displaced-index-offset 1))
+				  (setf (schar s 1) #\\y)
+				  (poke s)
+				  (print (list s b v (eq s b))))
+				""")).isEqualTo("(\"zy!\" \"zy!\" \"y!\" T)");
 	}
 
 	@Test
 	void compileSetfEltOnAStringMutatesIt() throws Exception {
 		// (setf (elt seq i) v) dispatches at run time over all three sequence
-		// representations: rplaca for a list, the schar-set rebuild for a string,
+		// representations: rplaca for a list, the schar-set runtime for a string,
 		// %aset for a vector. The string arm is what makes this the worked example of
 		// NOTHING in the source is an array operator, yet the expansion
-		// reaches the array runtime (%arrayp / %row-major-aset inside the schar-set
-		// rebuild). With the gate still a source scan the class called _aset1 without
+		// reaches the array runtime (%row-major-aset inside the schar-set runtime).
+		// With the gate still a source scan the class called _aset1 without
 		// declaring it and died with NoSuchMethodError; the gate is now a consequence
 		// of what the bodies reference (.kb/adjustable-arrays.md).
 		assertThat(compileAndRun("""
