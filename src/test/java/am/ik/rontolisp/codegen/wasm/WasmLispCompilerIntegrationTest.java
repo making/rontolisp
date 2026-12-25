@@ -2724,6 +2724,27 @@ class WasmLispCompilerIntegrationTest {
 				"two 1 2"
 				"three 1 2 3"
 				"#<SIMPLE-ERROR :FORMAT-CONTROL TE :FORMAT-ARGUMENTS (1)>\"""");
+		// A program that signals its raw failures itself gives the text; it prints
+		// atoms alone, but the payload of a WIT call's error arm whole.
+		assertThat(compileAndRunEh("""
+				(defun rontolisp::%raw-failure (datum) (%error (if datum "type" "null")))
+				(defun rontolisp::%raw-index-failure (index length)
+				  (%error (%string-concat "~a" (princ-to-string (- length index)))))
+				(defun rontolisp::%raw-division-failure () (%error "zero"))
+				(define-condition rontolisp:wit-error (error) ((payload :initarg :payload :reader payload-of)))
+				(defun te (thunk) (handler-case (funcall thunk) (error (e) (princ-to-string e))))
+				(print (te (lambda () (car 5))))
+				(print (te (lambda () (funcall (car (list nil))))))
+				(print (te (lambda () (aref (vector 1) 3))))
+				(print (te (lambda () (truncate 1 (car (list 0))))))
+				(print (handler-case (error 'rontolisp:wit-error :payload (list :a "b"))
+				         (rontolisp:wit-error (e) (payload-of e))))
+				""")).isEqualTo("""
+				"type"
+				"null"
+				"~a-2"
+				"zero"
+				(:A "b")""");
 	}
 
 	@Test
@@ -10890,13 +10911,17 @@ class WasmLispCompilerIntegrationTest {
 						+ " (slot-makunbound p 'x) (print (slot-boundp p 'x)))"))
 			.isEqualTo("T\nNIL\nNIL");
 		// slot-exists-p: an unbound slot EXISTS, an undeclared one does not, a
-		// non-instance answers nil, and a RUNTIME name rides the shared
-		// %slot-exists-p-runtime dispatch (mito's col-type probe).
-		assertThat(compileAndRun(
-				"(defclass se-box () ((a :initarg :a) (b :initform 7)))" + " (let ((o (make-instance 'se-box)))"
-						+ " (print (list (slot-exists-p o 'a) (slot-exists-p o 'b) (slot-exists-p o 'zz)"
-						+ " (slot-exists-p 42 'a) (slot-exists-p o (car (list 'a))))))"))
-			.isEqualTo("(T T NIL NIL T)");
+		// non-instance answers nil, and a RUNTIME name (mito's col-type probe) asks the
+		// instance's own layout: another class's slot is none of its own, to a read and
+		// a write alike, whatever the program's classes hold.
+		assertThat(compileAndRun("(defclass se-box () ((a :initarg :a) (b :initform 7)))"
+				+ " (defclass se-bag () ((c :initform 1) (d :initform 2) (e :initform 3)))"
+				+ " (defun se-look (o n) (list (slot-exists-p o n) (slot-boundp o n)"
+				+ " (handler-case (slot-value o n) (error () :none))"
+				+ " (handler-case (setf (slot-value o n) 9) (error () :none))))" + " (let ((o (make-instance 'se-box)))"
+				+ " (print (list (slot-exists-p o 'a) (slot-exists-p o 'b) (slot-exists-p o 'zz) (slot-exists-p 42 'a)))"
+				+ " (print (mapcar (lambda (n) (se-look o n)) '(a b e))) (print (se-look 42 'a)))"))
+			.isEqualTo("(T T NIL NIL)\n((T NIL :NONE 9) (T T 7 9) (NIL NIL :NONE :NONE))\n(NIL NIL :NONE :NONE)");
 		// A slot NO class declares is a run-time error, never a compile-time one: the
 		// eagerly expanding compile path must not fail the build over a read that may
 		// never execute (fast-io's open-stream-p reads a typo'd slot name).
@@ -16033,7 +16058,7 @@ class WasmLispCompilerIntegrationTest {
 				             (te-print (lambda () (lcm 4 #c(1 2))))
 				             (te-print (lambda () (logand #c(1 2) 3)))
 				             (te-print (lambda () (ash #c(1 2) 1)))))
-				""")).isEqualTo("(\"ISQRT: The value #C(1 2) is not of type INTEGER\""
+				""")).isEqualTo("(\"ISQRT: The value #C(1 2) is not of type UNSIGNED-BYTE\""
 				+ " \"MOD: The value #C(1 2) is not of type REAL\"" + " \"REM: The value #C(1 2) is not of type REAL\""
 				+ " \"GCD: The value #C(1 2) is not of type INTEGER\""
 				+ " \"LCM: The value #C(1 2) is not of type INTEGER\""
@@ -17394,6 +17419,11 @@ class WasmLispCompilerIntegrationTest {
 				+ "(print (fboundp (intern \"FB-FN\"))) (print (fboundp (intern \"car\")))"
 				+ "(print (fboundp (intern \"nothing\")))"))
 			.isEqualTo("T\nT\nT\nT\nNIL\nT\nT\nNIL\nNIL");
+		// A program that reads names has a row for every function of its own, and none
+		// for the helper its sort calls.
+		assertThat(compileAndRun("(defun fb-sort (l) (sort l #'<)) (print (fb-sort (list 2 1)))"
+				+ "(print (mapcar (lambda (s) (fboundp (read-from-string s))) '(\"fb-sort\" \"%sort-runtime\")))"))
+			.isEqualTo("(1 2)\n(T NIL)");
 	}
 
 	@Test
@@ -17812,10 +17842,11 @@ class WasmLispCompilerIntegrationTest {
 		// An async-lambda's captures live in the frame across a suspension, and an
 		// await in a strict call's argument position rides the let* hoist
 		// (WasmAwaitNormalizer) -- a vector call's too, whose elements are its
-		// array.new_fixed's operands, past a run of them here. An async-lambda's
-		// parameter is its own inside another async body, which captures nothing by
-		// that name. Preview 1 compiles the same state machines for a program that
-		// settles a future of its own.
+		// array.new_fixed's operands, past a run of them here, and that of the
+		// program's own function named with a %. An async-lambda's parameter is its own
+		// inside another async body, which captures nothing by that name. Preview 1
+		// compiles the same state machines for a program that settles a future of its
+		// own.
 		String program = """
 				(defvar *g* (rontolisp::%future-new))
 				(defvar *lam* (let ((n 100)) (rontolisp:async-lambda (x) (+ x n (rontolisp:await *g*)))))
@@ -17827,12 +17858,16 @@ class WasmLispCompilerIntegrationTest {
 				              (funcall (rontolisp:async-lambda (e)
 				                         (vector e e e e e e e e e e e e e e e e e (rontolisp:await *g*) (1+ e)))
 				                       2)))))
+				(defun %own (a b) (list a b))
+				(defvar *own* (funcall (rontolisp:async-lambda () (%own 1 (rontolisp:await *g*)))))
 				(rontolisp::%future-settle *g* 10)
 				(print (rontolisp:await *lf*))
 				(print (rontolisp:await *nested*))
+				(print (rontolisp:await *own*))
 				""";
-		assertThat(compileAndRunComponent(program)).isEqualTo("40\n111\n#(2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 10 3)");
-		assertThat(compileAndRun(program)).isEqualTo("40\n111\n#(2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 10 3)");
+		String expected = "40\n111\n#(2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 10 3)\n(1 10)";
+		assertThat(compileAndRunComponent(program)).isEqualTo(expected);
+		assertThat(compileAndRun(program)).isEqualTo(expected);
 	}
 
 	@Test
@@ -22004,7 +22039,7 @@ class WasmLispCompilerIntegrationTest {
 				(print (list (%obj-print-frame (make-point)) (%obj-print-frame (make-empty))
 				             (%obj-print-frame (make-instance 'box)) (%obj-print-frame '(1 2)) (%obj-print-frame 5)))
 				""";
-		String printed = "((NIL \"POINT\" \"X\" \"Y\") (NIL \"EMPTY\") (T \"BOX\" \"W\") NIL NIL)";
+		String printed = "((NIL POINT \"X\" \"Y\") (NIL EMPTY) (T BOX \"W\") NIL NIL)";
 		assertThat(compileAndRun(frames)).isEqualTo(printed);
 		assertThat(compileAndRunPackedReactor(frames)).isEqualTo(printed);
 	}

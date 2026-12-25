@@ -897,10 +897,10 @@ final class ClojureNamespaceLowering {
 	 * namespace answering the same string holds alike, and null for the namespace's own,
 	 * which only {@link #mappingsState} tells. {@code ns-map} is three parts -- the
 	 * interns and refers, the referred core vars under the namespace's
-	 * {@code refer-clojure} filter (several hundred, the same for nearly every
-	 * namespace), the imports -- and any other verb one. The macro-time image builds a
-	 * shared part once ({@code build-ns-map} of tools.analyzer.jvm asks for every
-	 * namespace's mapping).
+	 * {@code refer-clojure} filter less those it names something of its own (several
+	 * hundred, the same for nearly every namespace), the imports -- and any other verb
+	 * one. The macro-time image builds a shared part once ({@code build-ns-map} of
+	 * tools.analyzer.jvm asks for every namespace's mapping).
 	 * @param ctx the hub
 	 * @param name the mapping verb
 	 * @param target the namespace's name
@@ -926,6 +926,7 @@ final class ClojureNamespaceLowering {
 				core.append('o').append(String.join("\0", new java.util.TreeSet<>(ns.referClojureOnly)));
 			}
 			core.append('\1').append(String.join("\0", new java.util.TreeSet<>(ns.referClojureExclude)));
+			core.append('\1').append(String.join("\0", replacedCoreNames(ns)));
 			for (Map.Entry<String, String> imported : new java.util.TreeMap<>(ns.classNames).entrySet()) {
 				imports.append('\0').append(imported.getKey()).append('=').append(imported.getValue());
 			}
@@ -1119,10 +1120,15 @@ final class ClojureNamespaceLowering {
 		}
 	}
 
-	/** The referred core vars of TARGET in PAIRS, under its refer-clojure filter. */
+	/**
+	 * The referred core vars of TARGET in PAIRS, under its refer-clojure filter: a name
+	 * the namespace interns or refers is that var's alone ({@link #replacedCoreNames}).
+	 */
 	private static void corePairs(ClojureLowering ctx, String target, List<LispVal> pairs) {
+		ClojureNsState state = ctx.namespaces.get(target);
+		Set<String> replaced = state == null ? Set.of() : replacedCoreNames(state);
 		for (String var : new java.util.TreeSet<>(ClojureCoreNames.NAMES)) {
-			if (!coreAllowed(ctx, var)) {
+			if (!coreAllowed(ctx, var) || replaced.contains(var)) {
 				continue;
 			}
 			LispVal value = mappedCoreVar(ctx, var);
@@ -1131,9 +1137,11 @@ final class ClojureNamespaceLowering {
 				pairs.add(value);
 			}
 		}
-		ClojureNsState state = ctx.namespaces.get(target);
 		if (state != null) {
 			for (Map.Entry<String, String> rename : new java.util.TreeMap<>(state.coreRenames).entrySet()) {
+				if (replaced.contains(rename.getKey())) {
+					continue;
+				}
 				LispVal value = mappedCoreVar(ctx, rename.getValue());
 				if (value != ClojureLowering.NIL_CONST) {
 					pairs.add(quotedSymbol(ctx, rename.getKey()));
@@ -1141,6 +1149,24 @@ final class ClojureNamespaceLowering {
 				}
 			}
 		}
+	}
+
+	/**
+	 * The names a namespace would refer a core var under and maps to a var of its own
+	 * instead, interned or referred: the oracle replaces the core refer, with a warning.
+	 * @param state the namespace
+	 * @return the names, sorted
+	 */
+	private static Set<String> replacedCoreNames(ClojureNsState state) {
+		Set<String> names = new java.util.TreeSet<>();
+		for (Set<String> own : List.of(state.interns.keySet(), state.refers.keySet())) {
+			for (String name : own) {
+				if (ClojureCoreNames.contains(name) || state.coreRenames.containsKey(name)) {
+					names.add(name);
+				}
+			}
+		}
+		return names;
 	}
 
 	/**

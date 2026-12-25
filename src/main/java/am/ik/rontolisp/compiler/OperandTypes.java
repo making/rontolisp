@@ -276,8 +276,8 @@ public final class OperandTypes {
 	 * {@code (subseq x 0)}. {@code %set-fill-pointer} is a {@code fill-pointer} place's
 	 * store, {@code %array-disp-target} {@code array-displacement}'s primary value,
 	 * {@code %elt-cell} {@code elt}'s list arm and {@code %elt-index} the index of its
-	 * other arms. {@code mask-field} and {@code deposit-field} are a {@code logand} on
-	 * the compiled backends.
+	 * other arms. {@code mask-field} and {@code deposit-field} of a literal byte
+	 * specifier are a {@code logand}.
 	 */
 	private static final Map<String, String> REWRITTEN = Map.ofEntries(Map.entry("1+", "+"), Map.entry("1-", "-"),
 			Map.entry("/=", "="), Map.entry("ZEROP", "="), Map.entry("PLUSP", ">"), Map.entry("MINUSP", "<"),
@@ -569,7 +569,9 @@ public final class OperandTypes {
 			order.add(op);
 		}
 		for (String op : integerOps) {
-			OPERATOR_TYPES.put(op, Kind.INTEGER.name());
+			// logbitp's negative index is an UNSIGNED-BYTE report, so its type is the
+			// funnel's.
+			OPERATOR_TYPES.put(op, "LOGBITP".equals(op) ? FUNNEL_TYPE : Kind.INTEGER.name());
 			order.add(op);
 		}
 		for (String op : rationalOps) {

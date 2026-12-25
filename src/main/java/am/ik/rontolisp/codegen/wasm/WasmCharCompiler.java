@@ -75,15 +75,42 @@ final class WasmCharCompiler {
 	/**
 	 * Compiles {@code (%check-character x 'op)}: {@code x}, which in EH mode lands as
 	 * {@code op}'s {@code CHARACTER} type-error when it is no character; outside EH mode
-	 * no check is made (the store's cast traps).
+	 * no check is made (the store's cast traps). A store into an array
+	 * ({@code (%check-character x 'op array)}) refuses it only where that is a character
+	 * vector, and no check is made in a program that can hold none.
 	 */
 	static void compileCheckCharacter(LispCons cons, WasmLispCompiler.Ctx ctx) {
-		compileCheck(cons, ctx, OperandTypes.Kind.CHARACTER, slot -> {
-			ctx.writer.write(Instruction.GET_LOCAL);
-			ctx.writer.writeUnsignedLeb128(slot);
-			ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-			ctx.writer.writeHeapType(WasmLispCompiler.TYPE_CHAR);
-		});
+		List<LispVal> parts = cons.toList();
+		if (parts.size() == 3) {
+			compileCheck(cons, ctx, OperandTypes.Kind.CHARACTER, slot -> emitCharacterpI32(ctx, slot));
+			return;
+		}
+		WasmExprCompiler.compileExpr(parts.get(1), ctx);
+		if (!WasmEmitHelper.checksConsFields(ctx) || !ctx.charvecPossible) {
+			return;
+		}
+		int slot = ctx.allocTemp();
+		ctx.writer.write(Instruction.SET_LOCAL);
+		ctx.writer.writeUnsignedLeb128(slot);
+		emitCharacterpI32(ctx, slot);
+		ctx.writer.write(Instruction.I32_EQZ);
+		ctx.writer.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
+		WasmExprCompiler.compileExpr(parts.get(3), ctx);
+		WasmEmitHelper.emitCharvecPCall(ctx);
+		ctx.writer.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
+		WasmOperandTypes.emitTypeError(ctx, slot, OperandTypes.Kind.CHARACTER,
+				WasmOperandTypes.checkSiteOperatorId(ctx, LispMacroExpander.checkOperator(cons)));
+		ctx.writer.write(Instruction.END);
+		ctx.writer.write(Instruction.END);
+		ctx.writer.write(Instruction.GET_LOCAL);
+		ctx.writer.writeUnsignedLeb128(slot);
+	}
+
+	private static void emitCharacterpI32(WasmLispCompiler.Ctx ctx, int slot) {
+		ctx.writer.write(Instruction.GET_LOCAL);
+		ctx.writer.writeUnsignedLeb128(slot);
+		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_CHAR);
 	}
 
 	/**
@@ -227,44 +254,42 @@ final class WasmCharCompiler {
 	 * inline check when the module carries no such defun.
 	 */
 	static void compileCheckSequence(LispCons cons, WasmLispCompiler.Ctx ctx) {
-		if (!ctx.functions.containsKey(LispNames.CHECK_SEQUENCE_RUNTIME)) {
-			WasmExprCompiler.compileExpr(LispMacroExpander.checkSequenceInline(cons), ctx);
+		compileSharedCheck(cons, LispNames.CHECK_SEQUENCE_RUNTIME, LispMacroExpander::checkSequenceInline, ctx);
+	}
+
+	/**
+	 * Compiles {@code (%check-count n 'op)}: a call to the module's shared
+	 * {@code %check-count-runtime}, as {@link #compileCheckSequence} does.
+	 */
+	static void compileCheckCount(LispCons cons, WasmLispCompiler.Ctx ctx) {
+		compileSharedCheck(cons, LispNames.CHECK_COUNT_RUNTIME, LispMacroExpander::checkCountInline, ctx);
+	}
+
+	private static void compileSharedCheck(LispCons cons, String runtime,
+			java.util.function.Function<LispCons, LispVal> inline, WasmLispCompiler.Ctx ctx) {
+		if (!ctx.functions.containsKey(runtime)) {
+			WasmExprCompiler.compileExpr(inline.apply(cons), ctx);
 			return;
 		}
 		int id = WasmOperandTypes.operatorId(ctx, LispMacroExpander.checkSequenceOperator(cons));
-		LispVal call = new LispCons(new LispSymbol(LispNames.CHECK_SEQUENCE_RUNTIME),
+		LispVal call = new LispCons(new LispSymbol(runtime),
 				new LispCons(cons.toList().get(1), new LispCons(new LispInteger(id), LispNil.INSTANCE)));
 		WasmExprCompiler.compileExpr(call, ctx);
 	}
 
 	/**
 	 * Compiles {@code (%check-stream x 'op designator-p)}: a call to the module's shared
-	 * {@code %check-stream-runtime} with the operator's row, as
-	 * {@link #compileCheckSequence} does -- and, where a stream can be a value, what the
-	 * operator needs of it -- and the value alone in a module without it. Where the
-	 * checks resolve the designator, the stream nil stands for takes the place of
-	 * {@code designator-p}, and a {@code format} destination has a helper of its own.
+	 * helper ({@link StreamOperandChecks#helperCall}) with the operator's row, as
+	 * {@link #compileCheckSequence} does, and the value alone in a module without one.
 	 */
 	static void compileCheckStream(LispCons cons, WasmLispCompiler.Ctx ctx) {
-		List<LispVal> parts = cons.toList();
 		if (!ctx.functions.containsKey(LispNames.CHECK_STREAM_RUNTIME)) {
-			WasmExprCompiler.compileExpr(parts.get(1), ctx);
+			WasmExprCompiler.compileExpr(cons.toList().get(1), ctx);
 			return;
 		}
-		String operator = LispMacroExpander.checkListOperator(cons);
-		if (ctx.resolvesStreamDesignators && StreamOperandChecks.isFormatDestination(operator, parts.get(3))) {
-			WasmExprCompiler.compileExpr(new LispCons(new LispSymbol(LispNames.CHECK_FORMAT_DESTINATION_RUNTIME),
-					new LispCons(parts.get(1), LispNil.INSTANCE)), ctx);
-			return;
-		}
-		LispVal designated = ctx.resolvesStreamDesignators
-				? StreamOperandChecks.designated(operator, parts.get(3), ctx.globalIndices::containsKey) : parts.get(3);
-		int id = WasmOperandTypes.streamOperatorId(ctx, operator);
-		LispVal rest = ctx.usesStreamValues
-				? new LispCons(StreamOperandChecks.neededAbilities(operator), LispNil.INSTANCE) : LispNil.INSTANCE;
-		LispVal call = new LispCons(new LispSymbol(LispNames.CHECK_STREAM_RUNTIME),
-				new LispCons(parts.get(1), new LispCons(new LispInteger(id), new LispCons(designated, rest))));
-		WasmExprCompiler.compileExpr(call, ctx);
+		int id = WasmOperandTypes.streamOperatorId(ctx, LispMacroExpander.checkListOperator(cons));
+		WasmExprCompiler.compileExpr(StreamOperandChecks.helperCall(cons, new LispInteger(id), ctx.usesStreamValues,
+				ctx.resolvesStreamDesignators, ctx.globalIndices::containsKey), ctx);
 	}
 
 	/**

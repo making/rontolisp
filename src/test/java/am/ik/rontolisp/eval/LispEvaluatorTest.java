@@ -3296,7 +3296,7 @@ class LispEvaluatorTest {
 				      (te-print (lambda () (lcm 4 #c(1 2))))
 				      (te-print (lambda () (logand #c(1 2) 3)))
 				      (te-print (lambda () (ash #c(1 2) 1))))
-				""").print()).isEqualTo("(\"ISQRT: The value #C(1 2) is not of type INTEGER\""
+				""").print()).isEqualTo("(\"ISQRT: The value #C(1 2) is not of type UNSIGNED-BYTE\""
 				+ " \"MOD: The value #C(1 2) is not of type REAL\"" + " \"REM: The value #C(1 2) is not of type REAL\""
 				+ " \"GCD: The value #C(1 2) is not of type INTEGER\""
 				+ " \"LCM: The value #C(1 2) is not of type INTEGER\""
@@ -8437,7 +8437,7 @@ class LispEvaluatorTest {
 	}
 
 	@Test
-	void evalPackageSpecializerOutranksKeywordAndSymbol() {
+	void evalTypeSpecializersThatNameNoClassRankByTheirTypes() {
 		// A package IS a keyword in this value model, so the package branch must be
 		// tested first; a keyword naming no package falls through to the keyword method.
 		assertThat(evalMulti("""
@@ -8449,6 +8449,27 @@ class LispEvaluatorTest {
 				(defmethod psk-kind (x) :other)
 				(list (psk-kind :psk-pkg) (psk-kind :no-such-pkg-xyz) (psk-kind 'psk-pkg) (psk-kind 42))
 				""").print()).isEqualTo("(:PACKAGE :KEYWORD :SYMBOL :OTHER)");
+		// The types that are no class of the standard rank by subtypep too, each with the
+		// wider one's method as its next.
+		assertThat(evalMulti("""
+				(defmacro psk-chain (name &rest types)
+				  `(progn (defgeneric ,name (x))
+				          ,@(mapcar (lambda (type)
+				                      `(defmethod ,name ((x ,type))
+				                         (cons ',type (if (next-method-p) (call-next-method) nil))))
+				                    types)))
+				(psk-chain psk-up atom number integer signed-byte unsigned-byte bit float long-float short-float
+				           character base-char standard-char function compiled-function standard-object)
+				(psk-chain psk-down standard-object compiled-function function standard-char base-char character
+				           short-float long-float float bit unsigned-byte signed-byte integer number atom)
+				(defclass psk-class () ())
+				(mapcar (lambda (x) (if (equal (psk-up x) (psk-down x)) (psk-up x) :order))
+				        (list 1 5 -5 1.5 1.1d0 #\\a (code-char 955) #'car (make-instance 'psk-class) "s"))
+				""").print()).isEqualTo("((BIT UNSIGNED-BYTE SIGNED-BYTE INTEGER NUMBER ATOM) "
+				+ "(UNSIGNED-BYTE SIGNED-BYTE INTEGER NUMBER ATOM) (SIGNED-BYTE INTEGER NUMBER ATOM) "
+				+ "(SHORT-FLOAT FLOAT NUMBER ATOM) (LONG-FLOAT FLOAT NUMBER ATOM) "
+				+ "(STANDARD-CHAR BASE-CHAR CHARACTER ATOM) (BASE-CHAR CHARACTER ATOM) "
+				+ "(COMPILED-FUNCTION FUNCTION ATOM) (STANDARD-OBJECT ATOM) (ATOM))");
 	}
 
 	@Test
@@ -19199,7 +19220,7 @@ class LispEvaluatorTest {
 				(defclass box () ((w :initarg :w)))
 				(list (%obj-print-frame (make-point)) (%obj-print-frame (make-empty))
 				      (%obj-print-frame (make-instance 'box)) (%obj-print-frame '(1 2)) (%obj-print-frame 5))
-				""").print()).isEqualTo("((NIL \"POINT\" \"X\" \"Y\") (NIL \"EMPTY\") (T \"BOX\" \"W\") NIL NIL)");
+				""").print()).isEqualTo("((NIL POINT \"X\" \"Y\") (NIL EMPTY) (T BOX \"W\") NIL NIL)");
 	}
 
 	@Test
@@ -19976,8 +19997,8 @@ class LispEvaluatorTest {
 	}
 
 	@Test
-	void defgenericReturnsNameAndRecordsDocumentation() {
-		assertThat(eval("(defgeneric g (x) (:documentation \"doc\"))").print()).isEqualTo("G");
+	void defgenericReturnsTheFunctionAndAcceptsDocumentation() {
+		assertThat(eval("(eq (defgeneric g (x) (:documentation \"doc\")) #'g)").print()).isEqualTo("T");
 	}
 
 	@Test
@@ -21251,9 +21272,7 @@ class LispEvaluatorTest {
 				if (!shape.accepts(count)) {
 					continue;
 				}
-				// close's pair is :abort and its value, and nothing else.
-				String args = am.ik.rontolisp.LispNames.CLOSE.equals(name) && count == 3 ? " nil :abort nil"
-						: " nil".repeat(count);
+				String args = " nil".repeat(count);
 				for (String call : List.of("(" + spelled + args + ")", "(funcall '" + spelled + args + ")")) {
 					// A body failing on its nil values may escape handler-case as a host
 					// exception; only the text of the failure matters here.
@@ -21871,21 +21890,6 @@ class LispEvaluatorTest {
 	}
 
 	@Test
-	void slotExistsPAnswersDeclaredSlotsRegardlessOfBoundness() {
-		// mito's compute-effective-slot-definition :around probes direct-slot
-		// definitions with (slot-exists-p x 'col-type) before slot-boundp: an unbound
-		// slot EXISTS, an undeclared one does not, and a non-instance answers nil
-		// rather than signalling. The last leg is a RUNTIME slot name.
-		assertThat(evalMulti("""
-				(defclass se-box () ((a :initarg :a) (b :initform 7)))
-				(let ((o (make-instance 'se-box)))
-				  (list (slot-exists-p o 'a) (slot-exists-p o 'b)
-				        (slot-exists-p o 'zz) (slot-exists-p 42 'a)
-				        (slot-exists-p o (car (list 'a)))))
-				""").print()).isEqualTo("(T T NIL NIL T)");
-	}
-
-	@Test
 	void slotValueOnAnUndeclaredSlotSignalsAtRunTime() {
 		// No registered class declares the slot: CL reaches such a read through
 		// slot-missing at RUN time, so it is a catchable condition, never a
@@ -22141,19 +22145,6 @@ class LispEvaluatorTest {
 				      (handler-case (allocate-instance 'ai-node) (error (e) :signaled))
 				      (typep (allocate-instance (find-class 'ai-ok) :v 1 :junk 2) 'ai-ok))
 				""").print()).isEqualTo("(:SIGNALED :SIGNALED T)");
-	}
-
-	@Test
-	void setfSlotValueWithARuntimeSlotName() {
-		// (setf (slot-value obj name-var) v) -- postmodern's dao-from-fields writes
-		// every column through a runtime slot name. The write dispatches like the
-		// runtime-name read and answers the stored value.
-		assertThat(evalMulti("""
-				(defclass rs-pt () ((x :initarg :x :initform 0) (y :initform 1)))
-				(let ((p (make-instance 'rs-pt))
-				      (n 'y))
-				  (list (setf (slot-value p n) 42) (slot-value p 'y) (slot-value p n)))
-				""").print()).isEqualTo("(42 42 42)");
 	}
 
 	@Test

@@ -1,0 +1,115 @@
+diff --git a/src/main/java/am/ik/rontolisp/java/JavaClasses.java b/src/main/java/am/ik/rontolisp/java/JavaClasses.java
+index 2000698a9..5ee1959c6 100644
+--- a/src/main/java/am/ik/rontolisp/java/JavaClasses.java
++++ b/src/main/java/am/ik/rontolisp/java/JavaClasses.java
+@@ -577,6 +577,14 @@ final class JavaClasses {
+ 	/** Whether a constant text of the program holds half a surrogate pair. */
+ 	boolean halfWritten;
+ 
++	/**
++	 * Whether the program's own source asks a text for its upper case, and for its lower
++	 * case: a call of {@code toUpperCase}, of {@code toLowerCase}.
++	 */
++	boolean upperAsked;
++
++	boolean lowerAsked;
++
+ 	/**
+ 	 * Whether the program can tell which pairs a comparator of its own source is asked
+ 	 * about ({@code JavaComparisons}).
+diff --git a/src/main/java/am/ik/rontolisp/java/JavaEmitter.java b/src/main/java/am/ik/rontolisp/java/JavaEmitter.java
+index 7434e28fe..9f00d0a3b 100644
+--- a/src/main/java/am/ik/rontolisp/java/JavaEmitter.java
++++ b/src/main/java/am/ik/rontolisp/java/JavaEmitter.java
+@@ -367,6 +367,16 @@ interface JavaEmitter {
+ 		/** Notes that a text is taken apart into UTF-16 units where this is called. */
+ 		void takesUnits();
+ 
++		/**
++		 * Whether a text's upper case, or its lower case, is written as a JDK writes it,
++		 * a character that is several in that case as the several: in a program whose own
++		 * source asks a text for that case, which a call of this in that source notes.
++		 * In any other each character is the one the host's fold answers.
++		 * @param upper the upper case, else the lower
++		 * @return whether the case is a JDK's
++		 */
++		boolean cases(boolean upper);
++
+ 		/**
+ 		 * Whether a text of the program can hold half a surrogate pair alone: it takes a
+ 		 * text apart into UTF-16 units and makes a text or an object of one, or a
+diff --git a/src/main/java/am/ik/rontolisp/java/JavaIntrinsics.java b/src/main/java/am/ik/rontolisp/java/JavaIntrinsics.java
+index d5f61d855..1f61da85b 100644
+--- a/src/main/java/am/ik/rontolisp/java/JavaIntrinsics.java
++++ b/src/main/java/am/ik/rontolisp/java/JavaIntrinsics.java
+@@ -1138,10 +1138,12 @@ final class JavaIntrinsics {
+ 					String member = cased.equals("toUpperCase") ? "upper" : "lower";
+ 					intrinsic.methods
+ 						.add(new JavaClass.Method(intrinsic, cased, List.of(locale), string, false, false, null,
+-								(lowering, call) -> foreignLocales(lowering)
+-										? lowering.library(LOCALES, member, List.of(call.self(), call.argument(0)))
+-										: after(call.argument(0), call(piece, call.self())),
+-								false));
++								(lowering, call) -> {
++									LispVal text = casedText(lowering, member, piece, call.self());
++									return foreignLocales(lowering)
++											? lowering.library(LOCALES, member, List.of(call.self(), call.argument(0)))
++											: after(call.argument(0), text);
++								}, false));
+ 				}
+ 			}
+ 			else {
+@@ -2049,10 +2051,23 @@ final class JavaIntrinsics {
+ 	 * one and can make another than the five has.
+ 	 */
+ 	private static JavaEmitter cased(String member, String piece) {
+-		return (lowering, call) -> !lowering.inLibrary() && lowering.reaches(LOCALE_CHOOSE) && foreignLocales(lowering)
+-				? lowering.library(LOCALES, member,
+-						List.of(call.self(), lowering.library(LOCALE, "getDefault", List.of())))
+-				: call(piece, call.self());
++		return (lowering, call) -> {
++			LispVal text = casedText(lowering, member, piece, call.self());
++			return !lowering.inLibrary() && lowering.reaches(LOCALE_CHOOSE) && foreignLocales(lowering)
++					? lowering.library(LOCALES, member,
++							List.of(call.self(), lowering.library(LOCALE, "getDefault", List.of())))
++					: text;
++		};
++	}
++
++	/**
++	 * A text in upper or in lower case: as a JDK writes it -- a sharp s two letters in
++	 * upper case -- in a program whose own source asks a text for that case, which this
++	 * call notes where it is of that source; in any other the host's fold, one character
++	 * for each.
++	 */
++	private static LispVal casedText(Context lowering, String member, String piece, LispVal text) {
++		return lowering.cases(member.equals("upper")) ? runtimeCall(member, text) : call(piece, text);
+ 	}
+ 
+ 	/**
+diff --git a/src/main/java/am/ik/rontolisp/java/JavaLowering.java b/src/main/java/am/ik/rontolisp/java/JavaLowering.java
+index c04b8f036..81c16358d 100644
+--- a/src/main/java/am/ik/rontolisp/java/JavaLowering.java
++++ b/src/main/java/am/ik/rontolisp/java/JavaLowering.java
+@@ -6901,6 +6901,21 @@ final class JavaLowering implements JavaEmitter.Context {
+ 		}
+ 	}
+ 
++	@Override
++	public boolean cases(boolean upper) {
++		if (this.unit.source().program() && !(upper ? this.classes.upperAsked : this.classes.lowerAsked)) {
++			if (upper) {
++				this.classes.upperAsked = true;
++			}
++			else {
++				this.classes.lowerAsked = true;
++			}
++			this.classes.changed();
++		}
++		return asked(upper ? "casesUpper" : "casesLower",
++				() -> this.classes.session || (upper ? this.classes.upperAsked : this.classes.lowerAsked));
++	}
++
+ 	/** Notes that a text or an object is made of one {@code char} here. */
+ 	private void tellsUnit() {
+ 		if (!this.classes.unitTold && this.unit.source().program()) {

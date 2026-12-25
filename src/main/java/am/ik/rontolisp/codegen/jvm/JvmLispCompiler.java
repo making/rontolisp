@@ -1514,13 +1514,13 @@ public final class JvmLispCompiler implements LispCompiler {
 		Set<String> fenvForwarders = new HashSet<>(LispMacroExpander.symbolFunctionForwarderNames(program));
 		// What the run-time reader asks of the current package, where it can be another
 		// than the pristine cl-user (LispMacroExpander.injectReadHome).
-		program = LispMacroExpander.injectReadHome(program, packageResolver);
 		am.ik.rontolisp.macro.BakedSymbolAccess symbolAccess = am.ik.rontolisp.macro.BakedSymbolAccess
 			.of(packageResolver);
 		if (linkedCompile) {
 			// A host and its fragments each read a part of what the packages hold.
 			symbolAccess.linked();
 		}
+		program = LispMacroExpander.injectReadHome(program, packageResolver, symbolAccess);
 		// The read/compile-time package table for the runtime package API (see
 		// .kb/packages.md): injected after package resolution, from the resolver's
 		// final registry, only when the program can need it at run time.
@@ -1529,6 +1529,11 @@ public final class JvmLispCompiler implements LispCompiler {
 		// reaches through an import, a re-export or a use from (injectBakedAccess).
 		// Before the find-package helper: the rows' status helper calls find-package.
 		program = LispMacroExpander.injectBakedAccess(program, symbolAccess);
+		if (symbolAccess.clUserWhole()) {
+			// The implementation's own interns stay the primitive: any other adds its
+			// name to cl-user's row.
+			program = am.ik.rontolisp.compiler.CurrentPackageIntern.tellingInternsApart(program);
+		}
 		program = LispMacroExpander.injectPrintStandardNames(program, symbolPrintTable);
 		// The computed find-package lookup, once per program: its sites call it instead
 		// of building the baked table each (LispMacroExpander.injectFindPackageHelper).
@@ -1719,8 +1724,6 @@ public final class JvmLispCompiler implements LispCompiler {
 		MethodRefEntry stringCharAt = cp.methodRef(stringClass, "charAt", "(I)C");
 		MethodRefEntry stringLength = cp.methodRef(stringClass, "length", "()I");
 		MethodRefEntry stringSubstring = cp.methodRef(stringClass, "substring", "(II)Ljava/lang/String;");
-		// Used by the instance printers to cut a type name's package qualifier.
-		MethodRefEntry stringLastIndexOf = cp.methodRef(stringClass, "lastIndexOf", "(I)I");
 		MethodRefEntry objectEquals = cp.methodRef(objectClass, "equals", "(Ljava/lang/Object;)Z");
 		// CHARACTER runtime representation references (used by _lispToString /
 		// _lispToDisplayString to print the #\name form and the bare glyph,
@@ -2398,6 +2401,9 @@ public final class JvmLispCompiler implements LispCompiler {
 		if (LispMacroExpander.computesMakeSequenceType(program)) {
 			takenAsValues.add(LispNames.MAKE_SEQUENCE);
 		}
+		if (openAdmission.computedKey()) {
+			takenAsValues.add(LispNames.OPEN);
+		}
 		for (String op : BuiltinFunctionWrappers.REFERENCE_GATED_FUNCTIONS) {
 			if (!takenAsValues.contains(op)) {
 				wrapperExcludes.add(op);
@@ -2417,6 +2423,9 @@ public final class JvmLispCompiler implements LispCompiler {
 		// gate for every program in the world -- (print 1) included.
 		Set<String> designated = BuiltinFunctionWrappers.functionDesignatorNames(program);
 		designated.addAll(BuiltinFunctionWrappers.functionDesignatorNames(closRegistry.conditionReports().values()));
+		if (openAdmission.computedKey()) {
+			designated.add(LispNames.OPEN);
+		}
 		for (String op : BuiltinFunctionWrappers.COMPLEX_GATED_FUNCTIONS) {
 			if (!designated.contains(op)) {
 				wrapperExcludes.add(op);
@@ -2438,6 +2447,9 @@ public final class JvmLispCompiler implements LispCompiler {
 			generated = BuiltinFunctionWrappers.withFreshStringWrapper(generated);
 		}
 		generated = BuiltinFunctionWrappers.withOpenAdmission(generated, openAdmission);
+		if (usesEval) {
+			generated = BuiltinFunctionWrappers.withPathnameChecks(generated);
+		}
 		List<LispVal> wrappers = am.ik.rontolisp.compiler.OperandArgumentChecks.process(BuiltinFunctionWrappers
 			.withKeywordTailChecks(generated, name -> anyWrapperReached || designated.contains(name)));
 		if (LispMacroExpander.declaresMvSpill(program)) {
@@ -2455,6 +2467,7 @@ public final class JvmLispCompiler implements LispCompiler {
 			inject(wrapper, defuns, injectedForms, specialVars);
 			wrapperNames.add(defuns.getLast().name);
 		}
+		int firstRuntime = defuns.size();
 		// The shared merge sort, once per program that sorts -- from its own source or
 		// from the #'sort wrapper just added, which is why this sits here beside the
 		// other shared sequence helpers (.kb/sort.md). No array gate, unlike the two
@@ -2492,6 +2505,7 @@ public final class JvmLispCompiler implements LispCompiler {
 		// The keyword-tail check the wrappers of keyword-taking built-ins call; shaken
 		// with them where no wrapper is reached.
 		Set<String> keywordCheckers = BuiltinFunctionWrappers.keywordCheckers(wrappers);
+		keywordCheckers.addAll(ShadowedBuiltins.keywordCheckers(closRegistry));
 		for (String checker : keywordCheckers) {
 			inject(am.ik.rontolisp.macro.BuiltinKeywords.checkerRuntimeWrapper(checker), defuns, injectedForms,
 					specialVars);
@@ -2554,6 +2568,11 @@ public final class JvmLispCompiler implements LispCompiler {
 						|| LispMacroExpander.programUsesSequenceCheck(seqOpHelpers))) {
 			inject(LispMacroExpander.checkSequenceRuntimeWrapper(), defuns, injectedForms, specialVars);
 		}
+		// The check of a count that every %check-count site calls.
+		if (!userDefinedNames.contains(LispNames.CHECK_COUNT_RUNTIME) && LispMacroExpander
+			.programUsesCountCheck(program, name -> anyWrapperReached || designated.contains(name))) {
+			inject(LispMacroExpander.checkCountRuntimeWrapper(), defuns, injectedForms, specialVars);
+		}
 		// The shared check every %check-stream site calls, one streamp for the class. A
 		// program with no stream value keeps raw handles for the string streams its
 		// reports open, which the table entry tells from any other integer.
@@ -2563,6 +2582,9 @@ public final class JvmLispCompiler implements LispCompiler {
 							programUsesSymbol(program, LispNames.MAKE_SYNONYM_STREAM), true, resolvesStreamDesignators)
 					: LispMacroExpander.checkStreamRuntimeWrapper(LispNames.OPEN_STREAM_P, true), defuns, injectedForms,
 					specialVars);
+			if (usesStreamValues) {
+				inject(LispMacroExpander.checkAnyStreamRuntimeWrapper(), defuns, injectedForms, specialVars);
+			}
 			if (resolvesStreamDesignators) {
 				inject(LispMacroExpander.checkFormatDestinationRuntimeWrapper(
 						streamChecks.rebound().contains(LispNames.STANDARD_OUTPUT_VAR)), defuns, injectedForms,
@@ -2599,7 +2621,7 @@ public final class JvmLispCompiler implements LispCompiler {
 			specialVars.add(LispNames.ERROR_OUTPUT_VAR);
 		}
 		globals.addAll(specialVars);
-		// The shared name dispatches injected below are called only from the sites the
+		// The shared helpers injected above and below are called only from the sites the
 		// compiler lowers onto them, never through a designator: no dispatcher case
 		// (registryFuncIds), so a program whose names resolve at run time does not
 		// keep one alive that no reachable site calls. A symbol-function forwarder is
@@ -2607,6 +2629,7 @@ public final class JvmLispCompiler implements LispCompiler {
 		// resolves through _fenv, and a registry row would answer the forwarder before
 		// the setf ran.
 		Set<String> callOnlyRuntimes = new HashSet<>(fenvForwarders);
+		defuns.subList(firstRuntime, defuns.size()).forEach(helper -> callOnlyRuntimes.add(helper.name));
 		boolean usesSet = LispMacroExpander.programUsesSet(program) || LispMacroExpander.programUsesSet(injectedForms);
 		// A computed symbol-value reads through the shared accessor injected with the
 		// global set below (LispMacroExpander.dynamicFirstSymbolValue).
@@ -4816,20 +4839,16 @@ public final class JvmLispCompiler implements LispCompiler {
 				stringIndexOf, ratioArrayClass, stringConcat, slashStr, charBoxClass, characterToString,
 				arrayListClassForPrint, arrayToDisplayStringMethod, strvMethod, javaPrint, ffiPrint, futurePrint,
 				packedPrint, packedIntPrint, instPrint, hashPrint, princComplex, MarkerColonNames.mayHold(program));
-		@Nullable MethodCode instCode = usesInstances
-				? JvmRuntimeBuilder.buildInstToStringBody(objectArrayClass, mainCtx.layoutPool.stringArrayClass(cp),
-						stringBuilderClass, sbInitStr, sbAppendStr, sbToString, objectEquals, lispToStringMethod,
-						cp.stringEntry("S"), cp.stringEntry("#S("), cp.stringEntry("#<"), closeParenStr,
-						cp.stringEntry(">"), cp.stringEntry(" :"), spaceStr, cp.stringEntry("P"), cp.stringEntry("#P"),
-						cp.stringEntry("O"), renderGuard, stringLastIndexOf, stringLength, stringSubstring)
-				: null;
-		@Nullable MethodCode instDisplayCode = usesInstances
-				? JvmRuntimeBuilder.buildInstToStringBody(objectArrayClass, mainCtx.layoutPool.stringArrayClass(cp),
-						stringBuilderClass, sbInitStr, sbAppendStr, sbToString, objectEquals, lispToDisplayStringMethod,
-						cp.stringEntry("S"), cp.stringEntry("#S("), cp.stringEntry("#<"), closeParenStr,
-						cp.stringEntry(">"), cp.stringEntry(" :"), spaceStr, cp.stringEntry("P"), null,
-						cp.stringEntry("O"), renderGuard, stringLastIndexOf, stringLength, stringSubstring)
-				: null;
+		@Nullable MethodCode instCode = usesInstances ? JvmRuntimeBuilder.buildInstToStringBody(objectArrayClass,
+				mainCtx.layoutPool.stringArrayClass(cp), stringBuilderClass, sbInitStr, sbAppendStr, sbToString,
+				objectEquals, lispToStringMethod, cp.stringEntry("S"), cp.stringEntry("#S("), cp.stringEntry("#<"),
+				closeParenStr, cp.stringEntry(">"), cp.stringEntry(" :"), spaceStr, cp.stringEntry("P"),
+				cp.stringEntry("#P"), cp.stringEntry("O"), renderGuard) : null;
+		@Nullable MethodCode instDisplayCode = usesInstances ? JvmRuntimeBuilder.buildInstToStringBody(objectArrayClass,
+				mainCtx.layoutPool.stringArrayClass(cp), stringBuilderClass, sbInitStr, sbAppendStr, sbToString,
+				objectEquals, lispToDisplayStringMethod, cp.stringEntry("S"), cp.stringEntry("#S("),
+				cp.stringEntry("#<"), closeParenStr, cp.stringEntry(">"), cp.stringEntry(" :"), spaceStr,
+				cp.stringEntry("P"), null, cp.stringEntry("O"), renderGuard) : null;
 		MethodCode charPrin1Code = JvmRuntimeBuilder.buildCharPrin1Body(cp, stringConcat, characterToString);
 		MethodCode ctdsCode = JvmRuntimeBuilder.buildConsToDisplayStringBody(objectArrayClass, stringBuilderClass,
 				sbInitStr, sbAppendStr, sbToString, lispToDisplayStringMethod, openParenStr, closeParenStr, spaceStr,

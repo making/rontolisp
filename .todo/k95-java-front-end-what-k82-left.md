@@ -5,50 +5,28 @@ Difficulty: High
 **Important -- licence and naming: read `.kb/java-frontend-provenance.md` before writing
 anything.** The library is Java source embedded in every compiled program.
 
-State after k82 (2026-11-21, `.kb/java-frontend.md`, "The copies of `copyOf` and the halves
-of a surrogate pair"): `List.copyOf`, `Set.copyOf` and `Map.copyOf` answer a collection of
-their own kind as it is, the two halves of a surrogate pair are the one character they
-spell wherever text is made on every backend (`.kb/characters-code-points.md`, "The two
-halves of a surrogate pair meeting"), and `chars()` answers the UTF-16 units. What follows
-is what j98, k03, k05, k12, k26, k47, k55, k60, k71 and k82 left, most valuable first. The
-classes j71 left are `.todo/k85` .. `k91`. 2026-11-29: the heap's small function of k82's
-profile found and its wasm part fixed (the heap bullet, rewritten); where an `int` field's
-bytes go measured. 2026-12-03: `Duration.dividedBy`, the relative index of a format,
-`usePattern`, `namedGroups` and the three empty collections' fields made; a format's flags
-and a double's conversions taken out of every formatting program (-21 % of wasm); on wasm a
-declared variable that is a general vector's subscript read raw (the heap -9.6 % of fuel);
-the rest as it was (`.kb/java-frontend.md`, "What k82 left"; `members/`, `sizes/` and
-`fuel/` of the k95 artefacts). 2026-12-06: a format's control refused as a JDK refuses it,
-whole before anything is written, with no check in a program whose constant controls a
-JDK takes; `%c` of a byte, a short and a number that is no code point; `%#0Nx`; the
-boxes' `TYPE`, `Locale`'s extension keys, `translateEscapes`' high surrogate
-(`.kb/java-frontend.md`, "A format's control refused as a JDK refuses it"; `fmt/` of the
-k95 artefacts). 2026-12-24, done (`.kb/java-frontend.md`; the directory of the k95 artefacts in
-brackets): a JDK's pairs asked of a comparator by a sort of fewer than 32 elements (`sort/`) and
-by `TreeMap` and `TreeSet` (`tree/`); the empty collections one object each, a null asked of a
-`Set.of` or a `Map.of` refused, the words of a refused removal (`imm/`); type arguments found
-from what a call is given to (`infer/`); a collector's marks and its finisher (`coll/`); the
-halves of a pair written alone (`half/`); an enum leaving an interface's method to its
-constants, a constant named in full as a label over a type above its enum, `sealed` and
-`static` where the language implies them, `Collections.disjoint` and `copy`,
-`BinaryOperator.minBy` and `maxBy`, `binarySearch` and `fill` of a range (`idiom/`: 62 programs
-of everyday idioms answer as a JDK). 2026-12-24, the second round, all but the last in a program
-that can tell alone, a question answered while the program is lowered: a sort of 32 elements or
-more and a range of a `TreeMap` ask a comparator about a JDK's pairs (`sort/told.py`); a stream's
-spliterator reports what a JDK's does, and `sorted()` and `distinct()` hand on what is so already
-(`marks/`); `Locale.setDefault`, `TimeZone.setDefault`, `System.setOut`, `setErr` and `setIn`
-(`defaults/`); the members listed as lacking (`members/`, `calendar/`). 2026-12-24, the third
-round: a comparator made of a function held in a variable, a field or a parameter asks about a
-JDK's pairs (`sort/held.py`); a collector asks one of the program's own for its members in a JDK's
-order, and a null in a function's place is met where the collector is used (`coll/Coll2.java`,
-`Coll4.java`); a null text is refused by the members of `String` and `StringBuilder` that take one,
-at -63 B raw in rest-controller's Worker (`null/`); a block lambda's `return` is typed as an
-expression lambda's value; the boxes' constructors, `CharSequence.compare`, the checks of `long`
-indices, `Map.Entry.copyOf`, `Vector.setSize` and `copyInto`, a UUID's fields of time,
-`TimeUnit.of`, `toChronoUnit` and `convert(Duration)`, the parses of a part of a sequence,
-`compress` and `expand`, `asLifoQueue`, a reader's lines, a builder's `codePointAt` and
-`codePointBefore`; `IO.println` of a `char[]` (`members/Mem2.java` .. `Mem4.java`, `Cmp.java`,
-`Cp.java`).
+What follows is what j98, k03, k05, k12, k26, k47, k55, k60, k71, k82 and five rounds of this item
+left, most valuable first. **Done** (each in `.kb/java-frontend.md`; the directory of the k95 artefacts
+in brackets, its README the numbers):
+
+- To 2026-12-06: `Duration.dividedBy`, formats made smaller (`sizes/`) and their controls refused as a
+  JDK refuses them (`fmt/`), a general vector's subscript read raw on wasm (`fuel/`), `members/`.
+- 2026-12-24, three rounds: a comparator asked about a JDK's pairs by the sorts, `TreeMap` and `TreeSet`
+  (`sort/`, `tree/`); the empty and the unchangeable collections (`imm/`); type arguments from what a call
+  is given to (`infer/`); collectors (`coll/`); a stream's spliterator (`marks/`); surrogate halves
+  (`half/`); null texts (`null/`); defaults a program sets (`defaults/`); 62 programs of everyday idioms
+  (`idiom/`); some 230 members (`members/`, `calendar/`).
+- 2026-12-25, the fourth and the fifth: a map's function or value of `null` refused (`merge/`); stores,
+  switches, conditionals and `yield` worth a JDK's value and type where their value is used (`fuzz/`:
+  `expressions.py`, `arms.py`); a place's parts evaluated in order (`order/`); a collection changed under
+  its iterator, or by the function it is given (`walks/`); each argument of a member evaluated once and in
+  order (`fuzz/each.py`); a class initialized ahead of its constructor's arguments, an instance's constant
+  variable, a static member named through an expression (`init/`, `fuzz/classes.py`).
+
+**The generators are the cheapest way on**: `fuzz/` writes programs, `Four.java` runs them under a JDK and
+on the four backends. `classes.py` was run over 39 programs only (seed 1 on the interpreter, 15 of seed 2
+on the JVM and wasm); streams, strings, text blocks, records' patterns, generics and concurrency have no
+generator yet.
 
 **How a member's answer is learned**: a Java program printing a transcript, run under a
 JDK and under the four backends and compared -- a grid where the cases can be listed, a
@@ -67,6 +45,22 @@ checked exception, and a line that differs from a JDK by decision can be in no c
   end has no cause (a `catch`: +7.1 KB default, +3.5 `size` in a program walking such a list);
   a map's views are new at each call, so `m.values().equals(m.values())` is `false` (a field a
   view in every `HashMap` is some 275 B each).
+- **What is left of a collection changed while it is walked** (`deviations.md`; `walks/`, lines that differ:
+  `Walks` 57 of 1,044, `NoChange` 35 of 537, `Throwing` 21 of 518, `Ring` 17 of 631):
+  - `forEach` and `replaceAll` of a `HashMap`, a `LinkedHashMap` and of their views refuse at the next
+    entry, a JDK after the last, and for a change made at the last entry too;
+  - the concurrent queues walk a snapshot, a JDK's see what was added since; their `addAll` (and
+    `CopyOnWriteArraySet`'s, a part's of a list) with a `null` or an iterator that throws adds what came
+    before it;
+  - a `Hashtable`'s `compute`, `computeIfAbsent`, `merge` and an `IdentityHashMap`'s iterators do not
+    notice a change; `LinkedList.replaceAll` and a part's `removeIf`, `replaceAll` and `sort` neither;
+  - `forEachRemaining` of a list iterator at the end of a changed list does nothing in a JDK and is
+    refused here; `clear()` of an empty `HashMap` counts as a change here; `Vector.ensureCapacity`,
+    `setSize` of the size it has and a refused `remove(int)` count as one in a JDK;
+  - `ConcurrentSkipListSet.removeAll` and `ConcurrentHashMap.newKeySet().removeAll` walk the argument in a
+    JDK, the set here;
+  - which `get` and `set` `Collections.rotate`, `sort` and `shuffle` ask of a program's own list, and the
+    words of a refusal by a view of `Collections.unmodifiableMap`; `java.util.Dictionary` is not there.
 - **A comparator that tells its pairs and is not seen to** (`JavaComparisons`,
   `deviations.md`): a library's (its counting would put the sort's 12.8 KB in every program of the
   library), the order `a - b` leaves where it overflows. A function held in a variable is told
@@ -225,19 +219,21 @@ checked exception, and a line that differs from a JDK by decision can be in no c
   probes), 4 KB as text, which would be in every program calling `getNumericValue` -- and
   programs call it for ASCII digits. A form of the table a program pays for only where it
   can meet such a character is the lead; the digits' list costs 1.5 KB (k71).
-- **`"ß".toUpperCase()` is `ß`**; a JDK answers `SS` (the host's upcase is one character to
-  one). Measured 2026-12-03 (`members/Cases.java`): a JDK 25 maps 102 code points to several
-  characters in upper case and one (`İ`) in lower case, and a final sigma by the cased
-  letters around it -- a table of some 0.8 KB and its scan in every program calling
-  `toUpperCase`, and for the sigma the cased and case-ignorable properties. A form not
-  measured: only where the program's own source calls it (`cased` tells a library's call
-  already, `Context.inLibrary()`), so that no Spring Worker whose own source does not
-  upper-case pays. What is left of `java.time` is `.todo/k92` .. `k94`.
+- **`"ß".toUpperCase()` is `ß`**; a JDK answers `SS` (the host's upcase is one character to one).
+  Measured 2026-12-25 (`casing/Table.java`): after `Character`'s own upper case 75 characters are
+  several (612 B as text), the lower case differs for `İ` and the final sigma alone, which asks the cased
+  letters around it (`casing/Sigma.java`). Begun: `casing/start.patch` has the lowering's half, the JDK's
+  case only in a program whose own source asks for it (`Context.cases`), so that no Worker whose own
+  source upper-cases nothing pays; the run time's two functions, `%java-upper` and `%java-lower`, are not
+  written and the size is not measured.
 - **`java.util.regex`**: `\N{name}` (no name table is shipped) and a class under
   `CANON_EQ`. Two differences from JDK 25 the random searches found, and where a text's
   `replaceAll` leaves a matcher (`.kb/regex-engine.md`, "Deviations").
 - **A locale that is not English** needs the number symbols of its language; `Locale` has no
-  constructor. Once it has such locales, `ResourceBundle.Control.getCandidateLocales` needs
+  constructor. A JDK's 1,158 locales have 17 triples of zero digit, grouping and decimal separator,
+  one pattern of a number (`#,##0.###`) but for two, 8 of a percentage and 27 of a currency
+  (`members/Syms.java`, 2026-12-25): a table by language with the regions that differ is small. Once it
+  has such locales, `ResourceBundle.Control.getCandidateLocales` needs
   the candidates of a script and a variant and the Norwegian and Chinese cases its
   documentation states (k75 wrote `Control` for the locales `Locale` has).
 - **`System.in` on wasm** reads a bulk read to the line's end because `listen` of the standard
@@ -300,9 +296,19 @@ checked exception, and a line that differs from a JDK by decision can be in no c
   `%java-format-to` with an appender, every print of a format changed). A lead for the first
   two: a form the program pays for only where a control can miss an argument (a constant
   control with a computed argument array) or an argument can be of the program's class.
-- **What a compiler reports and this does not**, met by k26: `==` of two parameterized types
-  neither of which converts to the other (`BinaryOperator<StringBuilder>` against
-  `BinaryOperator<Object>`: javac's `incomparable types`) is lowered.
+- **What a compiler reports and this does not**: `==` of two parameterized types neither of which
+  converts to the other (`BinaryOperator<StringBuilder>` against `BinaryOperator<Object>`: javac's
+  `incomparable types`); an instance field read ahead of its declaration (`int a = c + 1; int c = 5;`:
+  `illegal forward reference`); `(byte) anInteger`; `append(switch ..)` of an `int` and a box (`reference
+  to append is ambiguous`).
+- **The code of a library on the source path initializes a class after the arguments of its `new`**
+  (`deviations.md`): the call `JavaLowering.made` adds in the program's own code would be at each site of
+  a class whose initialization shows; what that costs a Worker is not measured.
+- **Met by the programs of 2026-12-25 and refused**: `Class.forName("[I")`, an annotation's class literal,
+  `Runtime.version()`, `HttpURLConnection`, `Locale.getDisplayCountry`, `String.describeConstable`,
+  `Short.reverseBytes`, `Arrays.copyOf(Object[], int, Class)`, a builder's `capacity`,
+  `Character.UnicodeBlock`, `NumberFormat.Style`, `CRC32`; `ArrayList.class.getInterfaces()` has not a
+  JDK's length.
 - **What the HTTP client still lacks** (`.kb/java-frontend.md`, "java.net.http"): a body as it
   arrives (`BodyHandlers.ofInputStream()` reads a body already in; `ofLines`,
   `ofByteArrayConsumer`, a program's own `BodySubscriber` / `BodyPublisher`, which need `Flow`

@@ -1170,14 +1170,17 @@ every body, the namespace's own 19 while `clojure.core.async` loads.
      comes back: an `ex-info` came back a plain host exception (no `ex-data`, no
      `ExceptionInfo` class), and a runtime error did not cross.
 - **Cost** (a shared machine under load 60-90, 2026-12-25; the oracle: 11.5 s wall, 48 s
-  CPU): the one-line probe 37 s wall and 103 s CPU on the interpreter -- a closed pass
-  stopped after 5 s of the lowering thread's CPU, 43 of its 62 namespaces loaded, and one
-  open pass of 24.5 s; the 12-line probe 35 s wall and 99 s CPU; requiring `impl.ioc-macros`
-  alone (the analyzer and the go macros, no go block) 12.6 s wall and 51 s CPU. The same
-  day before the two rules below: 1 min 25 s to 1 min 43 s wall, 155-179 s CPU, an open
-  pass of 72-84 s (the 12-line probe 1 min 42 s and 177 s). `-o P.class` was not measured
-  again (2026-12-25 before them: 2 min 36 s wall and 5 min 21 s CPU for the one-line
-  probe, 42 class files of 15.6 MB, 2.6 s to run).
+  CPU): the one-line probe 26-32 s wall and 88-101 s CPU on the interpreter, 25-29 s of it
+  the main thread's -- a closed pass stopped after 5 s, 43 of its 62 namespaces loaded, one
+  open pass, then the 2,976 forms loaded and run; requiring `impl.ioc-macros` alone (the
+  analyzer and the go macros, no go block) 12.6 s wall and 51 s CPU. The same day before
+  the two rules below: 1 min 25 s to 1 min 43 s wall, 155-179 s CPU, an open pass of 72-84 s
+  (24.5 s with them). `-o P.class` of the one-line probe: 1 min 36 s wall and 4 min 29 s
+  CPU, 43 class files of 15.2 MB (2 min 36 s and 5 min 21 s before them).
+- **The native binary refuses it** (2026-12-25): `error reading field TYPE:
+  java.lang.NoSuchFieldException: TYPE` (`Void/TYPE`) at the namespace's first go block, 7 s
+  in. Registering reflection does not suffice: the analyzer proxies `ThreadLocal`, a class
+  made at run time, and calls `org.objectweb.asm.Type` of a dependency's jar.
 - **Where the open pass went** (sampled 2026-12-25 by the name of the function the image
   runs and by `expandMacro`'s CPU): 80.5 of 83.7 s were macro bodies, 78.7 s of it the 20
   go blocks of `clojure.core.async` (0.46 s for the probe's own, 1.0-12.9 s for one of the
@@ -1186,8 +1189,8 @@ every body, the namespace's own 19 while `clojure.core.async` loads.
   past an exact miss, 53.6% ("Dispatch"), and the namespace mappings `build-ns-map` asks
   for at each `analyze`, 14% ("Macros"). What is left of the 24.5 s is the analyzer itself
   (`validate` 8%, `uniquify-locals` 6%, the scheduling of its passes when the namespace
-  loads 6%, `members` 5%), the searches that still run (8%, 6% of it the row scan) and
-  the mapping rebuilds (10%). The instrument is `.todo/artefacts/g87-clojure-core-async-loads/`.
+  loads 6%, `members` 5%), the searches that still run (8%) and the mapping rebuilds
+  (10%). The instrument is `.todo/artefacts/g87-clojure-core-async-loads/`.
 - **One go block is the image's speed, no pass is an outlier** (2026-12-25, thread CPU of
   `ioc/state-machine` called in a macro body, the oracle's in parentheses): a `(>! c 1)` body
   84 ms (4.4), a `try` around a `timeout` 220 ms (14), `mult`'s loop -- about 500 AST nodes,
@@ -1199,7 +1202,11 @@ every body, the namespace's own 19 while `clojure.core.async` loads.
   under 5%. By function it is as flat: 1.4 M calls a block, the most called
   (`%clojure-interface-entry`) 8% of the calls and 3% of the time. So a pass has nothing to
   fix; the two ways left are a faster image and running less of it: the namespace's own 20 go
-  blocks expand for every program that requires it, 57% of the lowering thread.
+  blocks expand for every program that requires it, 57% of the lowering thread. With the 49
+  definitions below `go-loop` cut from a copy of the namespace the probe starts in 16-19 s
+  (68-73 s of CPU) where the whole one takes 32 (98-100 s); a prototype lowering a required
+  file's functions when they are first looked up took the lowering thread from 31-37 s of CPU
+  to 13-15 s and its allocation from 7.5 to 2.4 GB, 135 of 735 functions lowered.
 - **The rest of the lowering thread** (JFR, the one-line probe, the same day): the image runs
   for 67% of it, the lowering proper is 13%, package resolution 6%, the `java:` declarations
   3-4%, the mappings 3%. Of the process's 88-101 s of CPU, 63-71 s are the JIT's and the
@@ -2840,7 +2847,8 @@ real `Class` objects, so a class value of another shape would be unequal to them
   mapping no longer re-points a getter or stores a later definition's metadata. **An `ns-map`
   is three parts merged in the order one construction would hold them**
   (`ClojureNamespaceLowering.mappingParts`, `%clojure-ns-map-merge`, later parts winning): the
-  interns and refers, the namespace's own; the referred core vars, keyed by the
+  interns and refers, the namespace's own; the referred core vars less the names the namespace
+  interns or refers itself (the oracle replaces the core refer), keyed by those, the
   `refer-clojure` filter, the renames and the setter and binder flags; the imports, keyed by
   the import table. The image builds a keyed part once for every namespace answering its key
   -- the core part is some 700 of a mapping's 950 pairs and the same for nearly every
@@ -2850,10 +2858,10 @@ real `Class` objects, so a class value of another shape would be unequal to them
   so a macro's var reads its root in the image. Traps: the pre-scan interns a file's
   definitions ahead, so a mapping holds a var defined below the call (deviation); the
   mapping's var sites still set the pass's flags (`unsetVarSites`, `redefMisses`), like an
-  `eval`'d form's; a core name a namespace interns without excluding it maps to the core var
-  (the core part merges later; the oracle's is the interned var, 2026-12-25). Pin:
+  `eval`'d form's; `(ns-map *ns*)` in a macro body is a literal namespace, so a constant of
+  the definition, not of the expansion ("State"). Pin:
   clojure-spec `a-macro-body-evaluates-a-form-while-it-expands` (two namespaces of different
-  filters and imports, a definition between two expansions).
+  filters, imports and own core names, a definition between two expansions).
 - **The image's hierarchy walks classes** (`macroTimeRuntimeForms`: `usedClassChains`,
   `allClassRows`, `classObjects`, `hostClassWalk`): a helper's `isa?` and its multimethods'
   class-valued rows answer like the program's. Without it every class question at macro time
@@ -2911,12 +2919,16 @@ real `Class` objects, so a class value of another shape would be unequal to them
   `#aRedefinitionReadsTheRootItSupersedesAtMacroTime`;
   `ClojureProjectNamespacesTest#aRequiredNamespacesMacrosCallItsFunctions`;
   `ClojureSessionTest#aMacroOfALaterBufferCallsWhatAnEarlierOneDefined`.
-- **A definition a top-level wrapper holds is handed over whole, its bindings included** (a
-  `defn` in a `let`/`when`/`binding`/`letfn`), since the oracle interns at compile time and
+- **A datum holding a definition is handed over whole** -- a record's table stores beside its
+  functions, a wrapper's bindings around a `defn` (`let`/`when`/`binding`/`letfn`/`doseq`), all
+  a program macro expands to -- since the oracle interns at compile time and
   sets the root when the form runs. `holdsDefinition` takes only a definition the datum's run
   makes (not inside a `lambda` or `labels`/`flet` function, not a `setq` of a `let`-bound
   name): else `(prn (rh #(dissoc ...)))` would run at lower time and, in the native binary,
-  reach the unregistered `Class.getSuperclass`. A wrapper-defined `defmacro` expands through the
+  reach the unregistered `Class.getSuperclass`. A method, a preference or an extension stored or
+  removed lowers to a table write like any other, so the rows of those verbs mark the lowered
+  form by identity (`ClojureLowering.defining`): a new verb that changes one must too, and no
+  pass may rebuild the form before the hand-over. A wrapper-defined `defmacro` expands through the
   global `c%name%macro-closure` the wrapper sets, since its datum names locals a back end
   refuses to capture outside the wrapper. Consequence: a wrapper's other statements run at
   lower time too (core.match's sentinel `let`), into the null output stream. Pins:
@@ -3270,10 +3282,8 @@ function replacement.
   `defmethod`, `remove-method` and `prefer-method` are inline stores, so every multimethod
   program would grow by the reset at each); a walk comparing a value that descends from
   nothing to each row (it took 109 k of 248 k `isa?` calls: tools.analyzer's
-  `-analyze-form` keys by class). Trap: a top-level
-  `remove-method` or `prefer-method` is no definition handed to the image, so a body
-  dispatches as if it had not run (the oracle applies it; measured 2026-12-25, as before the
-  memo). Pin: clojure-spec `a-macro-body-calls-the-programs-definitions` (a method and a
+  `-analyze-form` keys by class). Pin: clojure-spec
+  `a-macro-body-calls-the-programs-definitions` (a method and a
   derivation made between two calls of one body, a record defined again with another
   interface; each line fails with the stamp it reads left out).
 - `C%H-PREF-KEY` keeps a preference under a class value's name, anything else under itself; a

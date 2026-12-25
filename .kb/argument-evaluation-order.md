@@ -22,8 +22,8 @@ evaluated left to right on the interpreter, the JVM and both WASM backends.**
 
 ## Sibling: read-modify-write macros evaluate a place's subforms ONCE
 
-**`incf`/`decf`, `push`/`pushnew`/`pop`, `remf`, `rotatef`/`shiftf` evaluate each subform of their
-place exactly once**, on every backend, via `LispMacroExpander.PlaceTemps` (each CALL
+**`incf`/`decf`, `push`/`pushnew`/`pop`, `remf`, `rotatef`/`shiftf` and a `define-modify-macro` macro evaluate
+each subform of their place exactly once**, on every backend, via `LispMacroExpander.PlaceTemps` (each CALL
 argument of the place bound to a temp in a `let*` in front of the expansion; temp names from
 `freshObjVar`, `.kb/clos.md`).
 
@@ -32,8 +32,13 @@ argument of the place bound to a temp in a `let*` in front of the expansion; tem
   `(incf x (setf x 1))` is 2, SBCL's `(setq x (+ delta x))`), so where that form may store, a variable among the
   subforms is bound too (`PlaceTemps(form, variables)`); where it cannot (`storesNothing`) the expansion is the one
   temporary-free form it was. The compiled eval's rows alike (`%eval-step-place`, `%eval-row-remf`). Not taken:
-  `define-modify-macro` reads the place first, and `pushnew` over `(get s 'k default)` stores nothing back when the
-  default holds the item already.
+  `pushnew` over `(get s 'k default)` stores nothing back when the default holds the item already.
+- **A `define-modify-macro` macro's call is `(%modify place 'function argument...)`** (`expandModify`), its arguments
+  treated as `incf`'s delta. `UserMacroExpander` lowers it where the macro expands, the place's own macro call
+  expanded first (its arguments are no subforms), so no pass behind it and no backend meets the operator; the
+  interpreter dispatches it as `incf`, and the compiled eval has a row, which a macro the program carries needs too.
+  A user place goes through its setf expansion (`expandModifyUserPlace`). ci-spec
+  `argument-evaluation-order-left-to-right`.
 - **An argument that is itself a place stays one** (`isSubplace`: `values`, `the`, `ldb`, `mask-field`,
   the first of `getf`; CLHS 5.1.2.2-5.1.2.4), its own subforms hoisted, in `psetf` and `(setf (values ...))`
   too: read into a temporary it took the store with it (`(psetf (getf p :a) 1)`, `(push x (getf (cdr c) :k))`
@@ -157,7 +162,8 @@ operands, `proclaim`'s declaration. `macro/IgnoredArgument` takes the form out o
   `boundsInCallOrder`. A keyword of its own an operator does not read is an `UNREAD_KEYWORDS` entry.
 - The form moves behind the nearest computed argument before it (`prog1`), else in front of the call
   (`progn`), so the literal a lowering folds -- a dimension, a type, `#'<` -- stays where it is. A call
-  whose ignored values are constants stays as written; a quiet variable (`isQuietVariable`) is left out.
+  whose ignored values are constants stays as written -- but for `open` and `close`, whose lowerings
+  take no such pair (`TAKES_READ_PAIRS_ONLY`); a quiet variable (`isQuietVariable`) is left out.
 - **Only a quoted `:element-type`, or `t`, is a type** (`isRuntimeElementType`): `(nth 1 types)`,
   `(unsigned-byte 8)` and a variable named `character` are forms, as on the interpreter and SBCL.
 - **`proclaim` is a function: a walk may skip a `declaim`, never `proclaim`'s argument** (a quoted one

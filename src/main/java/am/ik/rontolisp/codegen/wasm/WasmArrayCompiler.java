@@ -4966,15 +4966,14 @@ final class WasmArrayCompiler {
 	 * Compiles {@code (%replace-bulk dst src s1 s2 n)} -- the bulk-copy arm the shared
 	 * {@code %replace-runtime-array} body fronts its element loop with
 	 * ({@code LispMacroExpander.replaceDispatch}): when {@code dst} and {@code src} are
-	 * DISTINCT packed integer vectors of the SAME width, the three bounds are
-	 * non-negative i31s and both ranges are in bounds, the {@code n} elements move with
-	 * ONE {@code array.copy} and the form answers {@code t}, and so do those of two
-	 * distinct general vectors ({@link #emitGeneralBulkCopy}); every other shape answers
-	 * nil having copied nothing, and the caller's loop runs. The same-object case is
-	 * deliberately declined: the loop copies forward element by element, and matching it
-	 * exactly (rather than {@code array.copy}'s memmove semantics) is what keeps an
-	 * overlapping same-array {@code replace} identical across backends. Out-of-range
-	 * bounds decline too, so the error shape stays the loop's.
+	 * packed integer vectors of the SAME width, the three bounds are non-negative i31s
+	 * and both ranges are in bounds, the {@code n} elements move with ONE
+	 * {@code array.copy} and the form answers {@code t}, and so do those of two general
+	 * vectors ({@link #emitGeneralBulkCopy}); every other shape answers nil having copied
+	 * nothing, and the caller's loop runs. One object as both is copied as if the source
+	 * range were read first, which is what CLHS asks and what the forward loop does for
+	 * the only such call it is handed (start1 not past start2, {@code sourceDetached}).
+	 * Out-of-range bounds decline, so the error shape stays the loop's.
 	 */
 	static void compileReplaceBulk(LispCons cons, WasmLispCompiler.Ctx ctx) {
 		List<LispVal> parts = cons.toList();
@@ -4992,11 +4991,6 @@ final class WasmArrayCompiler {
 		ctx.writer.write(Instruction.BLOCK);
 		ctx.writer.writeRefType(true, Type.EQ);
 		ctx.writer.write(Instruction.BLOCK, 0x40);
-		// The same object must take the loop (see above).
-		getLocal(ctx, dst);
-		getLocal(ctx, src);
-		ctx.writer.write(Instruction.REF_EQ);
-		ctx.writer.write(Instruction.BR_IF, 0);
 		// Each bound must be a non-negative i31.
 		for (int i = 2; i < 5; i++) {
 			getLocal(ctx, slots[i]);

@@ -55,7 +55,7 @@
 | `read-char-no-hang` | `(read-char-no-hang s)` | 待たずに取得できる文字があればそれを返します。ストリームハンドルでは `read-char` と同じで、[Gray ストリーム](../../guides/gray-streams.md)のインスタンスでは `rontolisp:stream-read-char-no-hang` にディスパッチします |
 | `unread-char` | `(unread-char c s)` | 直前に読み取った文字を押し戻し、次の読み取りが再びそれを返すようにします。`nil` を返します。[Gray ストリーム](../../guides/gray-streams.md)のインスタンスでもストリームハンドルでも、1 ストリームにつき 1 文字を保持します |
 | `open` | `(open "f.txt")`, `(open "f.txt" :output)`, `(open "f.bin" :input '(unsigned-byte 8))` | ファイルを開いてストリームを返します。方向はリテラルの `:input`(デフォルト、読み込み)または `:output`(作成/切り詰め、書き込み)でなければなりません。省略可能な要素型はリテラルの `'character`(デフォルト、テキスト)または `'(unsigned-byte 8)`(バイナリ)でなければなりません |
-| `close` | `(close stream)` | `open` で開いたストリームを閉じます。`t` を返します |
+| `close` | `(close stream)`, `(close stream :abort t)` | `open` で開いたストリームを閉じます。`t` を返します。`:abort` を渡しても動作は変わりません |
 | `probe-file` | `(probe-file "f.txt")` | ファイルが存在すればシンボリックリンクを解決したパス名（ディレクトリはディレクトリ形式）、存在しなければ `nil`。存在しないパスで失敗しない唯一のファイル操作です（`open` は通知します） |
 | `truename` | `(truename "f.txt")` | ファイルが存在すればシンボリックリンクを解決したパス名、存在しなければエラー — `probe-file` の通知する版であり、`(ignore-errors (truename p))` が可搬な存在検査になる理由です |
 | `directory` | `(directory "src/*.lisp")` | pathspec に一致するファイルの真名を、重複を除きソートして返します。サブディレクトリには末尾に `/` を付けます（`:resolve-symlinks nil` では照合した名前のまま）。ワイルドな**名前**コンポーネントは照合され (`*` は任意個、`?` は 1 文字、`*` 単独は CL と同じく「型なし」の意味)、ワイルドでない場合は自分自身を指すので、ディレクトリの一覧は `"src/"` ではなく `"src/*.*"` です。ワイルドな**ディレクトリ**コンポーネントは走査され、`*` は 1 階層、`**` はサブツリー全体です |
@@ -159,7 +159,7 @@
 | `gentemp` | `(gentemp "Q")` | `Q1` -- prefix + カウンタの名前で intern される新しいシンボル(CLHS では非推奨。iterate が使用) |
 | `copy-symbol` | `(copy-symbol 'foo)` | `#:FOO` -- 同名のアンインターンドシンボル。属性リスト引数は無視され、コピーは `make-symbol` の同一性差異を引き継ぐ |
 | `intern` | `(intern "foo")` | シンボル `foo`。カレントパッケージ(`in-package` の状態)または指定したパッケージにインターンされ、そのメンバーテーブルに記録されます。`(intern name :keyword)` はキーワードを作ります。第 2 の値はインターン前にその名前が持っていたステータス(新しい名前なら `nil`) |
-| `find-symbol` | `(find-symbol "car")` | パッケージがその名前をアクセス可能にしていれば(存在するメンバー、継承したエクスポート、標準名、キーワード)`car`、なければ `nil`。存在しないパッケージを指定した場合も `nil`(コンパイラ: プログラムが定義したパッケージはインタプリタと同じ答えを返し、`cl-user` と事前登録のパッケージは計算された名前からシンボルを生成します。`make-package` の産物のメンバーテーブルはどこでも参照されます) |
+| `find-symbol` | `(find-symbol "car")` | パッケージがその名前をアクセス可能にしていれば(存在するメンバー、継承したエクスポート、標準名、キーワード)`car`、なければ `nil`。存在しないパッケージは `package-error` を通知します(コンパイラ: 事前登録のパッケージでは、そこにない計算された名前からシンボルが生成されることがあります) |
 | `find-package` | `(find-package :cl)` | `:cl` -- lite 版: 大文字化されたパッケージ名のキーワード(パッケージオブジェクトはありません)。未知なら `nil`(コンパイラは計算された指定子をコンパイル時に埋め込んだ表から解決します) |
 | `symbol-name` | `(symbol-name 'foo)` | `"FOO"` -- シンボルは CL 同様大文字化されて読まれるので `(symbol-name 'car)` も `"CAR"` |
 | `symbol-package` | `(symbol-package :foo)` | `:keyword` -- `find-package` と同じキーワード形式(標準シンボルは `t` と `nil` も含めて `:cl`、それ以外は `:cl-user`、`#:` シンボルと `unintern` がホームから取り除いたシンボルは `nil`) |

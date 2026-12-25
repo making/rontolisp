@@ -105,8 +105,8 @@ chunker can adopt it.
   to move (`MIN_CUT_NODES`) have moved, a `cond` still over budget becomes
   `(cond c1 .. ck (t <piece: (cond ck+1 .. cn)>))` -- the longest prefix that fits, the rest a
   piece cut the same way in turn; exact, the no-match nil included, and a clause is never split.
-  The generated dispatches (`%condition-report-str`, `%sbr-*`, `%cds-*`, `%slot-value-runtime`,
-  `%typep-compound-runtime`) are this shape. On the example corpus only the
+  The generated dispatches (`%condition-report-str`, `%cds-*`, `%typep-compound-runtime`) are
+  this shape. On the example corpus only the
   clack/postgres/postmodern stacks and `jose-demo` change their `.class`, none their `.wasm`. Pin
   `JvmLispCompilerTest#aFlatCondPastTheMethodSizeBudgetSplitsItsClauseList`.
 - **A flat `list` call has its argument list cut the same way** (`Cutter.splitArguments`,
@@ -145,7 +145,7 @@ One method per class, built on first use; the JIT inlines the static call.
   built-in error carries its CONDITION CLASS").
 - **Type predicates** (`JvmEmitHelper.emitSharedCall`): `_pAtom`, `_pConsp`, `_pListp`, `_pStringp`
   (~90 bytecodes each), `_pEq`, `_pEql` (~45); a site is four bytes. The GENERATED dispatches
-  (`%typep-runtime`, `%error-runtime`, `%sbr-*`, `%mmi-*`, `%slot-value-runtime`) are 40-57-clause
+  (`%typep-runtime`, `%error-runtime`, `%mmi-*`) are 40-57-clause
   `cond`s of these -- all of them went under the cliff at once.
 - **`_ql$N`** (`JvmQuoteCompiler`): a quoted list costs ~15 bytecodes a cell. Past
   `2 * QUOTE_CHUNK_BUDGET` the spine is cut into `QUOTE_CHUNK_BUDGET` (**2000**) estimated-byte

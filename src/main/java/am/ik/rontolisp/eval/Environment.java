@@ -3802,33 +3802,7 @@ public final class Environment implements Scope {
 			int firstFloat = firstDouble(args);
 			return firstFloat < 0 ? addExact(args) : floatFold(args, firstFloat, Environment::addExact, Double::sum);
 		}));
-		env.defineFunction(LispNames.SUB, new LispFunction(LispNames.SUB, args -> {
-			// Unlike + and *, - has no identity (CLHS 12.2): the compile path
-			// (compiler/ArithmeticIdentities) rejects (-) with this same text at compile
-			// time, and this check keeps the interpreter's runtime signal matching it
-			// instead of leaking the IndexOutOfBoundsException of indexing an empty list.
-			if (args.isEmpty()) {
-				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
-						ClosRegistry.arityMessage(LispNames.SUB, 1, true, 0));
-			}
-			if (args.size() == 2 && args.get(0) instanceof LispInteger a && args.get(1) instanceof LispInteger b) {
-				long difference = a.value() - b.value();
-				if (((a.value() ^ b.value()) & (a.value() ^ difference)) >= 0) {
-					return new LispInteger(difference);
-				}
-			}
-			if (hasComplex(args)) {
-				return subComplex(args);
-			}
-			int firstFloat = firstDouble(args);
-			if (firstFloat < 0) {
-				return subExact(args);
-			}
-			if (args.size() == 1) {
-				return new LispDouble(-asDouble(args.get(0)));
-			}
-			return floatFold(args, firstFloat, Environment::subExact, (a, b) -> a - b);
-		}));
+		env.defineFunction(LispNames.SUB, new LispFunction(LispNames.SUB, Environment::subtract));
 		env.defineFunction(LispNames.MUL, new LispFunction(LispNames.MUL, args -> {
 			if (hasComplex(args)) {
 				return mulComplex(args);
@@ -4451,11 +4425,7 @@ public final class Environment implements Scope {
 		// isqrt: exact integer square root (floor of the real square root).
 		env.defineFunction(LispNames.ISQRT, new LispFunction(LispNames.ISQRT, args -> {
 			requireArgCount(LispNames.ISQRT, args, 1);
-			BigInteger n = asBigInteger(args.get(0));
-			if (n.signum() < 0) {
-				throw new LispEvalException("isqrt expects a non-negative integer, got: " + args.get(0).print());
-			}
-			return normalizeBig(n.sqrt());
+			return normalizeBig(unsignedInteger(args.get(0)).sqrt());
 		}));
 		// expt: rational^integer stays exact (a negative exponent yields the
 		// reciprocal, e.g. (expt 2 -1) -> 1/2); otherwise StrictMath.pow (double). A
@@ -4625,60 +4595,9 @@ public final class Environment implements Scope {
 			}
 			return normalizeBig(acc);
 		}));
-		// ash: shift left for a non-negative count, arithmetic right shift otherwise.
-		// A count the narrowing below cannot represent never reaches it: narrowing
-		// first would wrap a huge negative count positive and build a monster
-		// bignum (MISC.47/.48). Any magnitude past the int range dwarfs every
-		// feasible bit length, so a huge right shift saturates to the sign, while a
-		// huge left shift of a non-zero value cannot be represented
-		// (BigInteger.shiftLeft takes an int) and signals instead of answering a
-		// wrapped-around wrong value -- as does one within the int range whose result
-		// would pass BigInteger's bit length, checked before shiftLeft allocates the
-		// array it would refuse. Counts within the int range keep the
-		// width-aware paths below: saturating at 64 is only valid for a fixnum --
-		// a bignum shifted right by 70 still has high bits (ASH.3).
 		env.defineFunction(LispNames.ASH, new LispFunction(LispNames.ASH, args -> {
 			requireArgCount(LispNames.ASH, args, 2);
-			// A bignum count is always past the saturation width: a negative one
-			// shifts the whole value out (ASH.5 reaches (ash j j) with j = -(2^64)).
-			if (args.get(1) instanceof LispBigInteger b) {
-				if (b.value().signum() < 0) {
-					return asBigInteger(args.get(0)).signum() < 0 ? new LispInteger(-1) : new LispInteger(0);
-				}
-				if (asBigInteger(args.get(0)).signum() == 0) {
-					return new LispInteger(0);
-				}
-				throw new LispEvalException(ClosRegistry.ASH_COUNT_TOO_LARGE_MESSAGE_PREFIX + b.value());
-			}
-			long count = asLong(args.get(1));
-			if (count < Integer.MIN_VALUE) {
-				return asBigInteger(args.get(0)).signum() < 0 ? new LispInteger(-1) : new LispInteger(0);
-			}
-			if (count > Integer.MAX_VALUE) {
-				if (asBigInteger(args.get(0)).signum() == 0) {
-					return new LispInteger(0);
-				}
-				throw new LispEvalException(ClosRegistry.ASH_COUNT_TOO_LARGE_MESSAGE_PREFIX + count);
-			}
-			if (args.get(0) instanceof LispInteger i) {
-				long value = i.value();
-				int shift = (int) count;
-				if (shift <= 0) {
-					// Shifting past the sign bit leaves 0 (or -1 for a negative value).
-					return new LispInteger(shift <= -64 ? value >> 63 : value >> -shift);
-				}
-				if (shift < 64) {
-					long shifted = value << shift;
-					if (shifted >> shift == value) {
-						return new LispInteger(shifted);
-					}
-				}
-			}
-			BigInteger value = asBigInteger(args.get(0));
-			if (value.signum() != 0 && value.bitLength() + count >= Integer.MAX_VALUE) {
-				throw new LispEvalException(ClosRegistry.ASH_COUNT_TOO_LARGE_MESSAGE_PREFIX + count);
-			}
-			return normalizeBig(value.shiftLeft((int) count));
+			return ash(args.get(0), args.get(1));
 		}));
 		env.defineFunction(LispNames.INTEGER_LENGTH, new LispFunction(LispNames.INTEGER_LENGTH, args -> {
 			requireArgCount(LispNames.INTEGER_LENGTH, args, 1);
@@ -4697,9 +4616,12 @@ public final class Environment implements Scope {
 			if (args.get(0) instanceof LispInteger at && at.value() >= 0 && args.get(1) instanceof LispInteger i) {
 				return (i.value() >>> Math.min(at.value(), 63) & 1) == 1 ? LispTrue.INSTANCE : LispNil.INSTANCE;
 			}
-			BigInteger index = asBigInteger(args.get(0)).min(BigInteger.valueOf(Integer.MAX_VALUE))
-				.max(BigInteger.ONE.negate());
-			return asBigInteger(args.get(1)).testBit(index.intValue()) ? LispTrue.INSTANCE : LispNil.INSTANCE;
+			BigInteger index = asBigInteger(args.get(0));
+			if (index.signum() < 0) {
+				throw OperandTypeException.notOfType(args.get(0), LispNames.UNSIGNED_BYTE);
+			}
+			int bit = index.min(BigInteger.valueOf(Integer.MAX_VALUE)).intValue();
+			return asBigInteger(args.get(1)).testBit(bit) ? LispTrue.INSTANCE : LispNil.INSTANCE;
 		}));
 		env.defineFunction(LispNames.LOGTEST, new LispFunction(LispNames.LOGTEST, args -> {
 			requireArgCount(LispNames.LOGTEST, args, 2);
@@ -4717,27 +4639,21 @@ public final class Environment implements Scope {
 		}));
 		env.defineFunction(LispNames.BYTE_SIZE, new LispFunction(LispNames.BYTE_SIZE, args -> {
 			requireArgCount(LispNames.BYTE_SIZE, args, 1);
-			return byteSpecSize(args.get(0));
+			return ByteParts.size(args.get(0));
 		}));
 		env.defineFunction(LispNames.BYTE_POSITION, new LispFunction(LispNames.BYTE_POSITION, args -> {
 			requireArgCount(LispNames.BYTE_POSITION, args, 1);
-			return byteSpecPosition(args.get(0));
+			return ByteParts.position(args.get(0));
 		}));
 		env.defineFunction(LispNames.LDB, new LispFunction(LispNames.LDB, args -> {
 			requireArgCount(LispNames.LDB, args, 2);
-			int size = (int) asLong(byteSpecSize(args.get(0)));
-			int position = (int) asLong(byteSpecPosition(args.get(0)));
-			BigInteger mask = BigInteger.ONE.shiftLeft(size).subtract(BigInteger.ONE);
-			return normalizeBig(asBigInteger(args.get(1)).shiftRight(position).and(mask));
+			ByteParts field = ByteParts.of(args.get(0));
+			return field.low(field.right(args.get(1)));
 		}));
 		env.defineFunction(LispNames.DPB, new LispFunction(LispNames.DPB, args -> {
 			requireArgCount(LispNames.DPB, args, 3);
-			int size = (int) asLong(byteSpecSize(args.get(1)));
-			int position = (int) asLong(byteSpecPosition(args.get(1)));
-			BigInteger fieldMask = BigInteger.ONE.shiftLeft(size).subtract(BigInteger.ONE).shiftLeft(position);
-			BigInteger cleared = asBigInteger(args.get(2)).andNot(fieldMask);
-			BigInteger newBits = asBigInteger(args.get(0)).shiftLeft(position).and(fieldMask);
-			return normalizeBig(cleared.or(newBits));
+			ByteParts field = ByteParts.of(args.get(1));
+			return field.flipped(args.get(2), ByteParts.differing(field.right(args.get(2)), args.get(0)));
 		}));
 		env.defineFunction(LispNames.DEPOSIT_FIELD, new LispFunction(LispNames.DEPOSIT_FIELD, args -> {
 			// Not dpb: dpb deposits newbyte's LOW size bits, while deposit-field
@@ -4745,35 +4661,167 @@ public final class Environment implements Scope {
 			// checks (logbitp (- i pos) newbyte) where deposit-field.lsp checks
 			// (logbitp i newbyte)).
 			requireArgCount(LispNames.DEPOSIT_FIELD, args, 3);
-			int size = (int) asLong(byteSpecSize(args.get(1)));
-			int position = (int) asLong(byteSpecPosition(args.get(1)));
-			BigInteger fieldMask = BigInteger.ONE.shiftLeft(size).subtract(BigInteger.ONE).shiftLeft(position);
-			BigInteger cleared = asBigInteger(args.get(2)).andNot(fieldMask);
-			BigInteger newBits = asBigInteger(args.get(0)).and(fieldMask);
-			return normalizeBig(cleared.or(newBits));
+			ByteParts field = ByteParts.of(args.get(1));
+			return field.flipped(args.get(2), field.right(ByteParts.differing(args.get(2), args.get(0))));
 		}));
 		env.defineFunction(LispNames.MASK_FIELD, new LispFunction(LispNames.MASK_FIELD, args -> {
 			requireArgCount(LispNames.MASK_FIELD, args, 2);
 			// (mask-field spec n) = the ldb field left in its original position.
-			int size = (int) asLong(byteSpecSize(args.get(0)));
-			int position = (int) asLong(byteSpecPosition(args.get(0)));
-			BigInteger mask = BigInteger.ONE.shiftLeft(size).subtract(BigInteger.ONE).shiftLeft(position);
-			return normalizeBig(asBigInteger(args.get(1)).and(mask));
+			ByteParts field = ByteParts.of(args.get(0));
+			return field.left(field.low(field.right(args.get(1))));
 		}));
 	}
 
-	private static LispVal byteSpecSize(LispVal spec) {
-		if (spec instanceof LispCons cons) {
-			return cons.car();
+	/**
+	 * A byte specifier's parts, and the steps of the byte operations' function values:
+	 * those a call with a computed specifier lowers to
+	 * ({@code LispMacroExpander.expandLdb} and its kin), so a field past every width is
+	 * answered, and a wrong operand reported, as the call's is.
+	 */
+	private record ByteParts(LispVal size, LispVal position) {
+
+		static ByteParts of(LispVal spec) {
+			return new ByteParts(size(spec), position(spec));
 		}
-		throw new LispEvalException("byte specifier expected, got " + spec.print());
+
+		static LispVal size(LispVal spec) {
+			return spec instanceof LispCons cons ? cons.car() : ofNil(spec, LispNames.CAR);
+		}
+
+		static LispVal position(LispVal spec) {
+			return size(spec instanceof LispCons cons ? cons.cdr() : ofNil(spec, LispNames.CDR));
+		}
+
+		private static LispVal ofNil(LispVal spec, String reader) {
+			if (spec instanceof LispNil) {
+				return spec;
+			}
+			throw OperandTypeException.of(spec, OperandTypes.Kind.LIST, reader);
+		}
+
+		LispVal right(LispVal x) {
+			return shifted(x, negated(this.position));
+		}
+
+		LispVal left(LispVal x) {
+			return shifted(x, this.position);
+		}
+
+		/** The low {@code size} bits, by clearing them and taking the rest off. */
+		LispVal low(LispVal x) {
+			return subtract(List.of(x, shifted(shifted(x, negated(this.size)), this.size)));
+		}
+
+		/** The integer with the field's bits that differ from the new ones flipped. */
+		LispVal flipped(LispVal integer, LispVal differing) {
+			return differing(integer, left(low(differing)));
+		}
+
+		static LispVal differing(LispVal a, LispVal b) {
+			return named(LispNames.LOGXOR, () -> normalizeBig(asBigInteger(a).xor(asBigInteger(b))));
+		}
+
+		private static LispVal negated(LispVal count) {
+			return named(LispNames.SUB, () -> subtract(List.of(new LispInteger(0), count)));
+		}
+
+		private static LispVal shifted(LispVal x, LispVal count) {
+			return named(LispNames.ASH, () -> ash(x, count));
+		}
+
+		private static LispVal named(String operator, java.util.function.Supplier<LispVal> step) {
+			try {
+				return step.get();
+			}
+			catch (OperandTypeException e) {
+				throw e.named(operator);
+			}
+		}
+
 	}
 
-	private static LispVal byteSpecPosition(LispVal spec) {
-		if (spec instanceof LispCons cons && cons.cdr() instanceof LispCons rest) {
-			return rest.car();
+	/** {@code (- number more...)}. */
+	private static LispVal subtract(List<LispVal> args) {
+		// Unlike + and *, - has no identity (CLHS 12.2): the compile path
+		// (compiler/ArithmeticIdentities) rejects (-) with this same text at compile
+		// time, and this check keeps the interpreter's runtime signal matching it
+		// instead of leaking the IndexOutOfBoundsException of indexing an empty list.
+		if (args.isEmpty()) {
+			throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
+					ClosRegistry.arityMessage(LispNames.SUB, 1, true, 0));
 		}
-		throw new LispEvalException("byte specifier expected, got " + spec.print());
+		if (args.size() == 2 && args.get(0) instanceof LispInteger a && args.get(1) instanceof LispInteger b) {
+			long difference = a.value() - b.value();
+			if (((a.value() ^ b.value()) & (a.value() ^ difference)) >= 0) {
+				return new LispInteger(difference);
+			}
+		}
+		if (hasComplex(args)) {
+			return subComplex(args);
+		}
+		int firstFloat = firstDouble(args);
+		if (firstFloat < 0) {
+			return subExact(args);
+		}
+		if (args.size() == 1) {
+			return new LispDouble(-asDouble(args.get(0)));
+		}
+		return floatFold(args, firstFloat, Environment::subExact, (a, b) -> a - b);
+	}
+
+	// ash: shift left for a non-negative count, arithmetic right shift otherwise.
+	// A count the narrowing below cannot represent never reaches it: narrowing
+	// first would wrap a huge negative count positive and build a monster
+	// bignum (MISC.47/.48). Any magnitude past the int range dwarfs every
+	// feasible bit length, so a huge right shift saturates to the sign, while a
+	// huge left shift of a non-zero value cannot be represented
+	// (BigInteger.shiftLeft takes an int) and signals instead of answering a
+	// wrapped-around wrong value -- as does one within the int range whose result
+	// would pass BigInteger's bit length, checked before shiftLeft allocates the
+	// array it would refuse. Counts within the int range keep the
+	// width-aware paths below: saturating at 64 is only valid for a fixnum --
+	// a bignum shifted right by 70 still has high bits (ASH.3).
+	private static LispVal ash(LispVal x, LispVal by) {
+		// A bignum count is always past the saturation width: a negative one
+		// shifts the whole value out (ASH.5 reaches (ash j j) with j = -(2^64)).
+		if (by instanceof LispBigInteger b) {
+			if (b.value().signum() < 0) {
+				return asBigInteger(x).signum() < 0 ? new LispInteger(-1) : new LispInteger(0);
+			}
+			if (asBigInteger(x).signum() == 0) {
+				return new LispInteger(0);
+			}
+			throw new LispEvalException(ClosRegistry.ASH_COUNT_TOO_LARGE_MESSAGE_PREFIX + b.value());
+		}
+		long count = asLong(by);
+		if (count < Integer.MIN_VALUE) {
+			return asBigInteger(x).signum() < 0 ? new LispInteger(-1) : new LispInteger(0);
+		}
+		if (count > Integer.MAX_VALUE) {
+			if (asBigInteger(x).signum() == 0) {
+				return new LispInteger(0);
+			}
+			throw new LispEvalException(ClosRegistry.ASH_COUNT_TOO_LARGE_MESSAGE_PREFIX + count);
+		}
+		if (x instanceof LispInteger i) {
+			long value = i.value();
+			int shift = (int) count;
+			if (shift <= 0) {
+				// Shifting past the sign bit leaves 0 (or -1 for a negative value).
+				return new LispInteger(shift <= -64 ? value >> 63 : value >> -shift);
+			}
+			if (shift < 64) {
+				long shifted = value << shift;
+				if (shifted >> shift == value) {
+					return new LispInteger(shifted);
+				}
+			}
+		}
+		BigInteger value = asBigInteger(x);
+		if (value.signum() != 0 && value.bitLength() + count >= Integer.MAX_VALUE) {
+			throw new LispEvalException(ClosRegistry.ASH_COUNT_TOO_LARGE_MESSAGE_PREFIX + count);
+		}
+		return normalizeBig(value.shiftLeft((int) count));
 	}
 
 	/**
@@ -5341,7 +5389,7 @@ public final class Environment implements Scope {
 			// (last list n): the last n conses. A lead cursor runs n cells ahead, then
 			// both advance until it falls off the end. n beyond the length answers the
 			// whole list; n of 0 answers the terminating atom.
-			long n = listCount(args.get(1)).min(BigInteger.valueOf(Long.MAX_VALUE)).longValue();
+			long n = unsignedInteger(args.get(1)).min(BigInteger.valueOf(Long.MAX_VALUE)).longValue();
 			LispVal lead = cur;
 			while (n > 0 && lead instanceof LispCons cell) {
 				lead = cell.cdr();
@@ -5366,7 +5414,7 @@ public final class Environment implements Scope {
 				elements.add(cell.car());
 				cur = cell.cdr();
 			}
-			java.math.BigInteger count = args.size() > 1 ? listCount(args.get(1)) : java.math.BigInteger.ONE;
+			java.math.BigInteger count = args.size() > 1 ? unsignedInteger(args.get(1)) : java.math.BigInteger.ONE;
 			java.math.BigInteger keep = java.math.BigInteger.valueOf(elements.size()).subtract(count);
 			LispVal result = LispNil.INSTANCE;
 			int kept = keep.signum() <= 0 ? 0 : keep.min(java.math.BigInteger.valueOf(elements.size())).intValueExact();
@@ -5712,15 +5760,19 @@ public final class Environment implements Scope {
 		// "expects 2 arguments" to every (apply #'set-difference x y :test f).
 	}
 
-	// The optional count of last and butlast, widened to BigInteger: it is allowed to
-	// exceed the fixnum range (most-positive-fixnum + 1 is one of the counts CL has to
-	// answer for), and not to be negative.
-	private static BigInteger listCount(LispVal value) {
-		BigInteger count = asBigInteger(value);
-		if (count.signum() < 0) {
-			throw OperandTypeException.notOfType(value, List.of(OperandTypes.INTEGER_TYPE, 0L));
+	// An integer that is not negative, widened to BigInteger: the count of last and
+	// butlast, which is allowed to exceed the fixnum range (most-positive-fixnum + 1 is
+	// one of the counts CL has to answer for), and isqrt's argument.
+	private static BigInteger unsignedInteger(LispVal value) {
+		if (!isUnsignedInteger(value)) {
+			throw OperandTypeException.notOfType(value, LispNames.UNSIGNED_BYTE);
 		}
-		return count;
+		return asBigInteger(value);
+	}
+
+	private static boolean isUnsignedInteger(LispVal value) {
+		return value instanceof LispInteger n ? n.value() >= 0
+				: value instanceof LispBigInteger big && big.value().signum() >= 0;
 	}
 
 	/**
@@ -7420,6 +7472,10 @@ public final class Environment implements Scope {
 		}));
 		env.defineFunction(LispNames.OPEN, new LispFunction(LispNames.OPEN, args -> {
 			requireMinArgCount(LispNames.OPEN, args, 1);
+			boolean keywordForm = !OpenModes.isPositional(args);
+			if (keywordForm) {
+				requireBuiltinKeywords(LispNames.OPEN, args, 1);
+			}
 			String openPath = PathnameOps.designatorNamestring(args.get(0));
 			if (openPath == null) {
 				throw OperandTypeException.notAPathname(args.get(0));
@@ -7437,18 +7493,12 @@ public final class Environment implements Scope {
 			// The POSITIONAL shape is the internal one the expansions produce -- its
 			// :append pseudo-direction has already absorbed the option pair -- so the
 			// guard applies to the keyword shape only.
-			boolean keywordForm = args.size() > 2 && args.get(1) instanceof LispSymbol first
-					&& first.name().startsWith(":") && OpenModes.directionMode(first.name()) < 0;
 			if (keywordForm) {
 				LispVal direction = new LispSymbol(LispNames.INPUT_KEYWORD);
 				LispVal elementType = null;
 				Set<String> seen = new HashSet<>();
 				for (int i = 1; i < args.size(); i += 2) {
-					if (i + 1 >= args.size() || !(args.get(i) instanceof LispSymbol key)
-							|| !key.name().startsWith(":")) {
-						throw new LispEvalException(LispNames.OPEN + " expects :option value pairs");
-					}
-					if (!seen.add(key.name())) {
+					if (!(args.get(i) instanceof LispSymbol key) || !seen.add(key.name())) {
 						// The first of a repeated option counts.
 						continue;
 					}
@@ -7464,7 +7514,9 @@ public final class Environment implements Scope {
 										LispNames.OPEN + ": " + key.name() + " supports only the native default value");
 							}
 						}
-						default -> throw new LispEvalException(LispNames.OPEN + ": unsupported option " + key.name());
+						default -> {
+							// :allow-other-keys, or a keyword it admits.
+						}
 					}
 				}
 				if (direction instanceof LispSymbol dirSym && LispNames.PROBE_KEYWORD.equals(dirSym.name())) {
@@ -7712,17 +7764,9 @@ public final class Environment implements Scope {
 			return env.globals.files.renameFile(from.value(), to.value()) ? LispTrue.INSTANCE : LispNil.INSTANCE;
 		}));
 		env.defineFunction(LispNames.CLOSE, new LispFunction(LispNames.CLOSE, args -> {
-			// (close stream) or (close stream :abort expr) -- every rontolisp close is
-			// effectively aborting (no buffered data survives it), so :abort is
-			// accepted and ignored. A wrong count reports by the call shape, as a
-			// direct call does; a wrong keyword in the pair's place, as one argument.
-			if (!(args.size() == 1 || (args.size() == 3 && args.get(1) instanceof LispSymbol kw
-					&& LispNames.ABORT_KEYWORD.equals(kw.name())))) {
-				String message = am.ik.rontolisp.compiler.BuiltinCallArity.wrongCountMessage(LispNames.CLOSE,
-						args.size());
-				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
-						message != null ? message : ClosRegistry.arityMessage(LispNames.CLOSE, 1, false, args.size()));
-			}
+			// :abort is accepted and ignored: the file keeps what was written to it.
+			requireMinArgCount(LispNames.CLOSE, args, 1);
+			requireBuiltinKeywords(LispNames.CLOSE, args, 1);
 			if (isSynonymStream(args.get(0))) {
 				// Closing a synonym stream closes the SYNONYM, not the stream it
 				// forwards to -- which is nothing to do (CLHS 21.1.3).
@@ -9514,14 +9558,15 @@ public final class Environment implements Scope {
 			}
 			return LispTrue.INSTANCE;
 		}));
-		// (%check-character x 'op): x when it is a character, else OP's CHARACTER
-		// type-error (unnamed for a nil op) -- the check a lowering or a prelude defun
-		// makes on its operator's behalf (the case-insensitive character comparisons).
+		// (%check-character x 'op [array]): x when it is a character or the array given
+		// is no string, else OP's CHARACTER type-error (unnamed for a nil op) -- the
+		// check a lowering or a prelude defun makes on its operator's behalf (the
+		// case-insensitive character comparisons).
 		env.defineFunction(LispNames.CHECK_CHARACTER_INTERNAL,
 				new LispFunction(LispNames.CHECK_CHARACTER_INTERNAL, args -> {
-					requireArgCount(LispNames.CHECK_CHARACTER_INTERNAL, args, 2);
+					requireArgCountBetween(LispNames.CHECK_CHARACTER_INTERNAL, args, 2, 3);
 					LispVal x = args.get(0);
-					if (x instanceof LispChar) {
+					if (x instanceof LispChar || args.size() == 3 && !(args.get(2) instanceof LispString)) {
 						return x;
 					}
 					throw args.get(1) instanceof LispSymbol op
@@ -10377,6 +10422,16 @@ public final class Environment implements Scope {
 					throw reported == null ? OperandTypeException.of(x, OperandTypes.Kind.SEQUENCE)
 							: OperandTypeException.of(x, OperandTypes.Kind.SEQUENCE, reported);
 				}));
+		// (%check-count n 'op): n when it is an integer that is not negative, else OP's
+		// UNSIGNED-BYTE type-error -- nbutlast's count.
+		env.defineFunction(LispNames.CHECK_COUNT_INTERNAL, new LispFunction(LispNames.CHECK_COUNT_INTERNAL, args -> {
+			requireArgCount(LispNames.CHECK_COUNT_INTERNAL, args, 2);
+			if (!isUnsignedInteger(args.get(0))) {
+				throw OperandTypeException.notOfType(args.get(0), new LispSymbol(LispNames.UNSIGNED_BYTE),
+						((LispSymbol) args.get(1)).name());
+			}
+			return args.get(0);
+		}));
 		// (%check-bounds seq start end): nil when the bounding indices lie inside seq,
 		// else subseq's bounds type-error -- the check a bounded sequence operator's
 		// lowering makes once, before its walk.
@@ -10394,8 +10449,8 @@ public final class Environment implements Scope {
 					LispVal type = args.get(2);
 					String operator = args.get(1) instanceof LispSymbol op ? op.name() : null;
 					if (type instanceof LispSymbol name) {
-						LispCons compound = LispMacroExpander.namedOperandType(name.name());
-						type = compound == null ? type : compound;
+						LispVal named = LispMacroExpander.namedOperandType(name.name());
+						type = named == null ? type : named;
 					}
 					OperandTypes.Kind kind = type instanceof LispSymbol name
 							? OperandTypes.landingKind(operator, name.name()) : null;

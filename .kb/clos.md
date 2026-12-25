@@ -124,8 +124,16 @@ ONE dispatcher defun per generic: a nested-if chain, most specific first. An ord
 - `specializerRank`, leftmost-first: eql, classes by descending ancestor-set size, built-in types,
   default; stable within a rank. **`package` ranks ahead of `keyword` and `symbol`** because a
   package IS a keyword in this value model (`.kb/symbol-runtime-api.md`); misordered, rove's
-  `find-suite` recurses forever. `simple-bit-vector`/`bit-vector` rank ahead of `vector`
-  (ci-spec `clos-defmethod-bit-vector-specializer`).
+  `find-suite` recurses forever.
+- **A built-in type ranks below every type `builtInTypeHasAncestor` puts above it** (the subtypep
+  lattice plus `SPECIALIZER_PARENTS`), which is SBCL's class precedence list for every numeric, array
+  and sequence class. Equal ranks made the definition order decide, and a name the lattice collapses
+  (`double-float` is `float` there) had no next method. Two types that overlap here but are disjoint
+  classes in CL have a rank order and NO edge, so neither runs as the other's next: `single-float` /
+  `double-float` (subsets), `fixnum` / `bignum` (both test `integerp`), `simple-string` /
+  `base-string`. Residual: `fixnum` ranks first, so a bignum takes a `fixnum` method over a `bignum`
+  one. ci-spec `clos-defmethod-type-specializers-of-one-value`,
+  `LispEvaluatorTest#evalTypeSpecializersThatNameNoClassRankByTheirTypes`.
 - **The TYPE specializers `defmethod` accepts (`isSupportedTypeSpecializer`) and the types
   `makeTypeTest` builds are ONE definition, not two lists that drift.** Symbol eql specializers
   compare with `equal` (content-safe on WASM).
@@ -156,12 +164,15 @@ ONE dispatcher defun per generic: a nested-if chain, most specific first. An ord
   A built-in type method applies to a branch below it in `SUBTYPEP_PARENTS` (`REAL` ranks ahead of
   `NUMBER` for `call-next-method` from `integer`) and to an `eql` branch whose literal is of the type
   (`eqlLiteralHasType`, which must answer as the type's own dispatch test does). ci-spec
-  `clos-defgeneric-defmethod-eql-dispatch`.
+  `clos-defgeneric-defmethod-eql-dispatch`. A class branch takes the methods on the built-in types its
+  instances are of (`classHasBuiltInType`): `stream` for a Gray stream class, `function` for a
+  funcallable one; without it the class method hid them, `:before` included.
 - **Plus one branch per position-wise MEET of two INCOMPARABLE specializer vectors**
   (`addMeetBranches`/`specializerMeet`): one branch per method suffices only while the vectors form
   a chain, because `appliesToBranch` is a SUBSET test. Two built-in types meet too: `symbol` and
   `list`/`sequence` in `null`, `array` and `sequence` in `vector`, the standard's only classes with
-  two superclasses. Quadratic over compatible AND incomparable
+  two superclasses, and `simple-array` with each sequence type (`SIMPLE_VECTORS`, a branch no type
+  name spells). Quadratic over compatible AND incomparable
   pairs only, so a generic with none is byte-identical. **Trigger**: the JVM 64 KB method ceiling
   (`.kb/jvm-method-size-limits.md`) if a library ever has many incomparable methods.
 - The primary chain's values are kept by a `multiple-value-prog1` (a `let` dropped secondary values
@@ -498,9 +509,35 @@ conditions too. Pin: `StandardGenericFunctionValueFixture`.
 **Cold-branch tolerance**: on the COMPILE paths only, `expandMakeInstance(cons, registry, true)`
 lowers an unknown class to a runtime `error` instead of failing the compile.
 
-## Ambiguous slot writes, runtime `typep`, runtime slot names
-- `(setf (slot-value obj 'NAME) v)` with NAME at DIFFERENT indexes in unrelated types emits an
-  instance-TAG dispatch (`expandAmbiguousSlotSet`).
+## A slot name known at run time, runtime `typep`
+- **A computed slot name, and a literal one unrelated types place differently or one definition of a
+  class lacks, is asked of the instance's own layout**: `(%obj-slot-index obj name)`, the index of the
+  first slot of that name or nil, one runtime function a module (wasm `_slot_index`, 212 B, over the layout record; JVM
+  `_slotIndex`; the interpreter's `instanceSlotRef` by the same rule). `%slot-value-runtime`,
+  `%slot-value-set-runtime` and `%slot-boundp-runtime` (`runtimeSlotDefuns`) are it and
+  `%obj-ref`/`%obj-set`; a computed `slot-exists-p` is its nilness at the site. The program's classes
+  cost such an access nothing but an arm a shared cell of a `:allocation :class` slot, whose value no
+  instance holds, and no slot name is a spelling the funcall-dispatch gate sees.
+- **A slot's name, literal or computed, is `LispSymbol.unqualifiedName`, compared exactly**: a symbol of
+  any package names the slot (sxql reads `TYPE` through `sxql/statement::type`); a keyword, an
+  uninterned symbol and a name of another case name none, as in SBCL. **A slot only another class has is
+  none of the instance's**: an index looked up by name over the program's classes reads another slot
+  there on the JVM and traps on wasm.
+- Against a dispatch with an arm a name, or a class and slot (2026-12-25). No Worker or size-report
+  program is larger, no Java program changed, and of 173 ci-spec cases one is larger, at size:
+  `json-double-colon-qualifier`, 539 B of code less and +385 / -690 B in all, since its data falls under
+  `WasmDataPack.MIN_SAVING` and is not packed:
+
+  | module, raw / `gzip -9` | over the classes | the layout |
+  | --- | --- | --- |
+  | hello-ningle's Worker | 879,415 / 380,018 | 855,096 / 372,366 |
+  | hello-clack's | 414,208 / 189,955 | 403,253 / 187,645 |
+  | httpbin's | 105,529 / 51,168 | 103,802 / 50,792 |
+  | ci-spec `clos-slot-unbound-and-slot-missing-methods` | 80,595 / 40,284 | 74,208 / 37,975 |
+  | one class, one computed read | 6,948 / 3,322 | 3,308 / 1,847 |
+
+  CPU of 9 M such reads and writes of one class of 6 slots: wasm 2.88 -> 0.52 s, the JVM 4.19 -> 1.16;
+  of 7.2 M over 40 classes of 8: 6.76 -> 1.13 and 8.14 -> 0.90.
 - `(typep x COMPUTED-SPEC)`: an unrecognized specifier, COMPOUND included, yields nil rather than
   signalling. **A runtime specifier is matched by SPELLING**; the reverse fallback (a QUALIFIED
   specifier against a plainly-registered class) is deliberately not emitted, since the only
@@ -515,7 +552,6 @@ lowers an unknown class to a runtime `error` instead of failing the compile.
   structs, `ClosRegistry.slotDefs`); a struct's types are all `T`, which lets json.lisp's
   `%json-out-instance` treat a struct like an instance. Inline it hit the 65535-byte ceiling;
   chunked by `nodeBudgetedTableForms`.
-- A non-literal slot name falls to `expandRuntimeSlotValue` / `expandRuntimeSlotBoundp`.
 - **The write gate** (`needsRuntimeSlotSetDispatch`) sees a runtime-name or ambiguous slot-value
   place through every modifier macro's place (`setf`, `psetf`, `rotatef`, `shiftf`, `push`,
   `pushnew`, `pop`, `incf`, `decf`, `remf`), `slot-makunbound`, `#'slot-makunbound`, and an
@@ -624,9 +660,10 @@ CL generics; the first method (or a mere call) synthesizes the SYSTEM default pr
 - `missingSlotAccess` with `SLOT-MISSING` registered, else `missingSlotStub`.
 - **Every operation asks it**, by a literal or a computed name, wherever the declaring classes hold the
   slot: `slot-boundp` answers the method's value as a boolean, `slot-makunbound` asks under its own
-  name before its store would ask as a `setf`. A run-time dispatcher asks `%slot-exists-p-runtime`
-  first (`askingSlotMissing`), a stored unbound marker being a `slot-makunbound`.
-- **A name the types place differently, or one allocates `:class`, asks in the shared dispatcher, never
+  name before its store would ask as a `setf`. The accessors of a name known at run time ask where the
+  instance's layout has no slot of it (`runtimeSlotDefuns`), a stored unbound marker being a
+  `slot-makunbound`.
+- **A name the types place differently, or one allocates `:class`, asks in those accessors, never
   at the access** (`dispatchesOnSlotName`): the inline tag test lists every declaring type. 150 classes:
   a read 16 -> 3,338 bytes of JVM code, a `slot-makunbound` 21 -> 6,861; ANSI `objects` passed 64 KB in
   one lambda and did not compile.
@@ -679,7 +716,7 @@ CL generics; the first method (or a mere call) synthesizes the SYSTEM default pr
   subclass re-declaring with `:allocation :class` mints a new cell, one re-declaring WITHOUT reverts
   to `:instance` (CLHS 7.5.3). The slot KEEPS a layout index — a dead mirror — so index computations,
   `slot-exists-p` and `%class-slot-defs` are untouched; every ACCESS routes to the cell
-  (`checkedCellRead`, `classSlotAccessByTag`, `sharedCellsByTag`, the interpreter's `CellSlotRef`).
+  (`checkedCellRead`, `classSlotAccessByTag`, `runtimeSlotDefuns`, the interpreter's `CellSlotRef`).
   **Residual**: the instance PRINTER shows the mirror; `equalp`/`%obj-slots` walk mirrors.
 - **A literal-name access whose cell or index depends on the type is a call on the compile paths**:
   one `%class-slot-read-<name>`/`%class-slot-write-<name>` pair per such name, emitted after the walk
@@ -712,8 +749,8 @@ cached Quicklisp systems. No run-time part: what the body computes becomes the d
   branch no call reaches must not stop the definition.
 - **Qualifiers**: any atoms before the lambda list (`methodLambdaListIndex`),
   `GenericInfo.methodQualifiers`.
-- Residuals: run-time `add-method` methods do not join such a generic; a method object answers
-  `method-qualifiers` only; SBCL's "More than one method of type X with the same specializers" is not
+- Residuals: `add-method` and `remove-method` signal for such a generic ("The generic-function
+  protocol"); a method object answers `method-qualifiers` only; SBCL's "More than one method of type X with the same specializers" is not
   signalled; `:arguments` takes required parameters and `&rest`.
 - A qualifier pattern list matches element by element, `*` anywhere (CLHS); SBCL 2.2.9 honors `*` as
   the tail only, so `(:a *)` misses `(:a :x)` there.
@@ -786,14 +823,30 @@ the first method is defined or the program only CALLS the name (`synthesizeCalle
     stream and before the stream is refused or anything is written (SBCL 2.2.9); of two, the first counts. A
     literal option is read at expansion.
   - The separating space is written only when the form has a body (SBCL writes `#<D >`, against CLHS);
-    `:identity` prints NO address. **The name follows `*print-escape*`** (CLHS 22.1.3.3): `prin1` gives
-    `#<QURI:URI ...>`, `princ` `#<URI ...>`. Under printer control it goes through `%pc-type-name`
-    (`.kb/pretty-printer.md`).
+    `:identity` prints NO address. **What is written is `type-of`'s answer, printed as the value it is**
+    under `*print-escape*` (`%pc-type-name`, `.kb/pretty-printer.md`): `#<|a b| ...>`, `#<QURI:URI ...>` under
+    `prin1` and `#<URI ...>` under `princ`, `#<(SIMPLE-VECTOR 3) ...>`.
+  - **The defun has three forms, by the values it can meet** (`LispPreludeLibrary.printedTypeNameSource`):
+    `%obj-type` where every such form is over an instance (`LispMacroExpander.mayWriteTypeNameOfAnyObject`: the
+    unchanged parameter of a method on a class with no other values), the designator for any value, and
+    `type-of` where the program can also come to hold an array (`mayHoldAnArray`: it reads, or names an array
+    type, an array operator or a library function answering one). The array arms of `type-of` are 1.4 KB
+    of a `--no-wasi --optimize=size` module and 3 KB at the default level; in a program evaluating quoted forms
+    8 and 18 KB, since they name the array operators whose wrappers it then carries. An array a host hands to a
+    program with none of these prints as `T`, but on the interpreter. Pinned by
+    `LispPreludeLibraryTest#anUnreadableObjectsTypeIsReadByWhatTheObjectMayBe`.
   - **One defun, not the name's code at each site** (2026-12-25, raw / gzip -9): one typed site 28,486 /
     10,874 -> 23,393 / 9,091 (`--no-wasi --optimize=size`: 17,918 / 7,913 -> 14,222 / 6,367), three 32,144 /
-    11,426 -> 25,070 / 9,606, the httpbin-ningle Worker 1,022,018 / 429,177 -> 1,021,398 / 428,845. A program evaluating
-    forms it reads: 903,478 / 250,282 -> 903,172 / 250,005, but 412,006 / 187,514 -> 412,055 / 187,454 at
-    `--no-wasi --optimize=size` (`_str_code`, 98 B, which nothing else there calls).
+    11,426 -> 25,070 / 9,606.
+  - **The type's symbol, not a text cut off the tag's** (same day; default level, then
+    `--no-wasi --optimize=size`): one typed site 21,364 / 8,719 -> 20,358 / 8,271 and 12,970 / 5,977 ->
+    11,244 / 5,144, a program calling `type-of` 38,821 / 13,820 -> 35,655 / 12,561 and 25,686 / 12,231 ->
+    23,648 / 11,087; the hello-clack Worker 400,038 / 189,903 -> 399,854 / 189,813, hello-ningle 847,317 /
+    380,062 -> 846,756 / 379,767, httpbin 101,293 / 50,906 -> 101,144 / 50,837, `spring-di` at size 1,130,367 /
+    637,907 -> 1,130,123 / 637,826. A program holding no instance keeps its bytes. Grown: one whose
+    typed site can meet an array, by the array arms, 12,971 / 5,418 -> 13,749 / 5,624 and 12,581 / 5,285 ->
+    13,230 / 5,506, and one that switches packages too, 49,047 / 21,566 -> 49,559 / 21,944 and 36,505 / 19,362
+    -> 36,882 / 19,716.
   - **Trap: a `char` in spliced Lisp** makes a program evaluating quoted forms carry the wasm array wrappers
     (+17,494 B, +7,592 at `--optimize=size`); `%string-code`, `%substring` and `string=` do not.
 
@@ -863,6 +916,12 @@ four backends, `eq` to each other.
   answers that the universe lacks made `(subtypep 'restart (find-class 'restart))` NIL T
   (`all-classes-are-type-equivalent-to-their-names`). ci-spec
   `standard-type-names-answer-literal-and-computed`.
+- **`ClosRegistry.SUBTYPE_CLASS_NAMES` (`fixnum`, `simple-vector`, ...) are find-class-only classes
+  too**, those of SBCL that `class-of` answers a wider one for: without them a method on one had no
+  metaobject. "Quoted" is too wide for them, since the array and float runtime of nearly every program
+  quotes them as type specifiers (hello-clack, httpbin-ningle): `askedClassNames` leaves out a type
+  operator's operand, an `:element-type`, a compound specifier and the prelude's `type-of`. A specifier
+  SBCL has no class of (`bit`, `unsigned-byte`, `base-char`, `atom`) stays a specializer without one.
 - **The lattice is NOT copied into the metaobjects.** A built-in class metaobject has no slots and
   no superclasses; as a type specifier it means its NAME's set, so `typep`/`subtypep` hold the
   lattice once. Filling `direct-superclasses` would be a second copy that can drift, nest every
@@ -893,7 +952,8 @@ four backends, `eq` to each other.
   **Instances exist only under the generic-function protocol**: elsewhere a generic's value stays a
   plain function (trivia's `(etypecase fn (generic-function ...) (function ...))` takes the function
   arm), and `make-instance` of a seeded one is a run-time error, so a library carrying the call
-  compiles. `funcallableTags()` is empty while every funcallable layout is seeded and the protocol is
+  compiles -- but of `standard-method`, whose constructor joins alone (`makesMethods`: 8,558 -> 10,171
+  raw where the protocol costs 170 KB, below). `funcallableTags()` is empty while every funcallable layout is seeded and the protocol is
   off. ci-spec: `clos-slot-options-and-metaobject-types`.
 - **Two traps from LAZY seeding**: (a) an EMPTY `descendantTags(STANDARD-CLASS)` means "no metaobject
   can exist" on the compile paths but NOT in the interpreter, where the test's own `(find-class 'c)`
@@ -1109,7 +1169,7 @@ has no tag, layout or ancestor set. Works on all four backends:
   **subtypep** goes to `%dynamic-subtypep`; **print-object** routes the dynamic tag when a method has
   a class specializer (`ClosRegistry.printObjectTags`).
 - Residuals: `make-instance` of such a class and its slots are out; a short-form combination generic
-  gets no arm; a `call-next-method` past the last user primary does not reach a built-in default.
+  has an arm under the generic-function protocol only; a `call-next-method` past the last user primary does not reach a built-in default.
 - Pinned by ci-spec standalone `classes-made-at-run-time` (standalone: the arm joins every dispatcher
   with a class method).
 
@@ -1155,8 +1215,12 @@ On all four backends (`macro/generic-functions.lisp`, `GenericFunctions`): `ensu
   generic's value stays the compiled dispatcher.
 - **Gate** (`usesGenericFunctionProtocol`): a program naming an operator (quoted data included:
   `(fboundp 'find-method)` answers t as on the interpreter) or a `defgeneric` with
-  `:generic-function-class`/`:method-class`. The interpreter's loading stubs (`ENTRY_NAMES`) are
-  unbound before the runtime loads, or `add-method`'s dispatcher would stash a stub as its built-in
+  `:generic-function-class`/`:method-class`. Nothing smaller may open it: computed `fdefinition`,
+  `find-class` and `make-instance` keep every function and class (one generic and one call 1,571 ->
+  375,773 raw, `--optimize=size` 1,589 -> 173,773; 2026-12-25). The interpreter loads the runtime at
+  the first operator or literal `make-instance` of a class it instantiates
+  (`makesMethodMetaobject`); its loading stubs (`ENTRY_NAMES`) are
+  unbound before that, or `add-method`'s dispatcher would stash a stub as its built-in
   default and recurse.
 - **A generic function metaobject** is a funcallable instance memoized by name (`%gf-metaobjects%`);
   `%STATIC` holds the compiled dispatcher. `ensure-generic-function` installs it as the name's
@@ -1167,6 +1231,13 @@ On all four backends (`macro/generic-functions.lisp`, `GenericFunctions`): `ensu
   `BUILT_IN_TYPE_RANKS` via `classKeyRanksForm`), `%gf-applicable` applies the row and
   `%dynamic-dispatch` combines. A run-time method's function is AMOP's `(args next-methods)` with
   method metaobjects as next methods (`%gf-next-method`).
+- **Method combinations** (`hasDynamicDispatchArm`): under a short form the arm answers the whole call
+  (`%gf-short-form-dispatch`), errors included, so nothing falls through to the compiled body;
+  `and`/`or`/`progn` run one method after the other, any other operator is the function the entries'
+  values go to. One `define-method-combination` defined (a short-form definition too) runs its function
+  where the dispatcher is generated, so `add-method`/`remove-method` signal there
+  (`%gf-check-combination` over `%gf-defined-combination`) but for a method a `defmethod` has just
+  handed over.
 - **One method per qualifiers and specializers, whichever came last** (AMOP `add-method`: an agreeing
   method is removed first; CLHS `remove-method`). A compiled method cannot leave its dispatcher, so the
   generic's ROW (`%gf-runtime-method-table%`) says it is out: `METHOD` added, `(METHOD)` the compiled
@@ -1202,7 +1273,11 @@ On all four backends (`macro/generic-functions.lisp`, `GenericFunctions`): `ensu
   runtime, which a precompiled definition would read in the program's package ("Precompiled
   definitions").
 - **`find-method`, `add-method` and `remove-method` take the generic's function** (`%gf-designated`,
-  `%gf-of-function`; Drei's `lisp-syntax-swine.lisp` removes a method through `#'name`). `find-method`
+  `%gf-of-function`; Drei's `lisp-syntax-swine.lisp` removes a method through `#'name`). A compiled
+  program without the table below finds the generic by the names of those it takes with `#'` (all where
+  it asks for a function by name): `%gf-generic-names`, nil in any other. Both methods on `function`
+  take a `standard-method` only: a metaobject is a `function` too, and `(add-method gf 5)` called itself
+  forever. `find-method`
   searches `%gf-methods`: the metaobject's methods, then the `defmethod`s the dispatcher was generated
   from (`%gf-static-table`) but for those out, and signals on a specializer count that is not the
   generic's (CLHS; ci-spec `generic-function-protocol`). One such form in the ANSI suite's
@@ -1237,11 +1312,17 @@ On all four backends (`macro/generic-functions.lisp`, `GenericFunctions`): `ensu
   `(defparameter *m* (defmethod ...))` (`objects`, `find-method`, `compute-applicable-methods`)
   was a refusal naming no position until 2026-12-03 (the method body's global was missing: a
   `defun` in a definer's initform, [core-representation.md](core-representation.md)).
-- Residuals: a short-form combination generic ignores run-time methods and removals; a standard
-  generic's `generic-function-methods` lists only run-time methods; `(add-method #'g m)` of a made
-  method, in a compiled program naming neither `find-method` nor `compute-applicable-methods`, signals
-  until `ensure-generic-function` was asked for `g`; a method on a type `find-class` has no class for
-  (`fixnum`, `simple-vector`) has no metaobject, and asking a generic with one for its methods signals.
+- **A `defgeneric`'s value is the generic function** (CLHS): its metaobject under the protocol, else
+  `#'name` (`expandNestedDefgeneric`; one top-level form 1,663 -> 1,571 raw, the quoted name kept the
+  function table). Only a value that can be used is emitted, as with `defmethod`'s, so other programs
+  are byte-identical. Interpreter (`definedGenericFunction`): of a top-level form `#'name` even with the
+  protocol loaded, since a call through a metaobject takes ten times a call of the dispatcher (13 vs
+  1.3 us) and only a REPL reads that value.
+- Residuals: a `defgeneric`'s value taken outside the protocol is no `(typep v 'generic-function)`, and
+  the interpreter's taken before the protocol is loaded is not the later metaobject (`eq`; every
+  operator takes it); a standard
+  generic's `generic-function-methods` lists only run-time methods; a method on a type `find-class` has no class for
+  (`unsigned-byte`, `atom`) has no metaobject, and asking a generic with one for its methods signals.
   A generic with a row computes every entry on every call (no effective-method cache): the figure
   editor's 1000 runs do not finish in minutes.
 - Pinned by ci-spec standalone `generic-function-protocol` and
@@ -1293,7 +1374,8 @@ On all four backends: layered accessors, partial classes, special slots a later 
   instance picks the definition by it (`byGeneration`: `make-instance`, `allocate-instance`,
   `change-class`), and the definition moves the instances recorded so far (`%GENERATION-INSTANCES%`)
   over, oldest first, one definition at a time. A slot name some definition lacks has no place of its
-  own (`isGenerationalSlot`) and takes the tag dispatch; a class-allocated slot shared again behind a
+  own (`isGenerationalSlot`): the instance's layout, its own definition's, has it or not, and a
+  class-allocated one goes by the tag (`classSlotReadDispatch`); a class-allocated slot shared again behind a
   definition that did not share it has a global of its own (`sharedCellVar`), so it starts anew.
 - The hidden class prints and answers `class-of` / `type-of` as the class, stays out of every table
   keyed by a class's NAME, and has an exact-tag dispatch branch where its precedence list selects other
@@ -1415,7 +1497,7 @@ typecase, short-form method combination, `*FindClass*` / `*CloserMopShim*` / `cl
 `allocateInstance*` / metaobject type specifiers / `defclassMetaclass*` /
 `compileCoercesALambdaExpressionToAFunction` / `compileInterceptsDefinitionTimeMethodConstruction` /
 `defclassMetaclassEnsureClassUsingClassAndInitargMunging` (sharing
-`MopWideningFixture.MITO_SHAPE_SOURCE`) / `slotExistsPAnswersDeclaredSlotsRegardlessOfBoundness`,
+`MopWideningFixture.MITO_SHAPE_SOURCE`),
 `*PrintObjectMethodDefinedBelowItsFirstUse` / `*NestedDefmethodCallBeforeItsFormFallsThrough*`. Plus
 `ShadowedBuiltinsTest`, `FastIoCircularStreamsE2eTest`, `JzonE2eTest`, the PostmodernE2eTest DAO leg,
 `ContextlE2eTest` (the MOP protocols, layered classes, instance updating, precompiled definitions).

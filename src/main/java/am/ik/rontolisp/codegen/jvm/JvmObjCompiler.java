@@ -15,9 +15,9 @@ import am.ik.rontolisp.compiler.InstanceGateRefusal;
 
 /**
  * Compiles the instance primitives -- {@code %obj-new}, {@code %obj-ref},
- * {@code %obj-set}, {@code %obj-is}, {@code %obj-tag}, {@code %obj-p}, {@code %obj-slots}
- * and {@code copy-structure} -- through which every
- * {@code defstruct}/{@code defclass}/condition instance is built, read, written,
+ * {@code %obj-set}, {@code %obj-is}, {@code %obj-tag}, {@code %obj-p},
+ * {@code %obj-slots}, {@code %obj-slot-index} and {@code copy-structure} -- through which
+ * every {@code defstruct}/{@code defclass}/condition instance is built, read, written,
  * type-tested and (shallow-)copied.
  *
  * <p>
@@ -453,6 +453,82 @@ final class JvmObjCompiler {
 	}
 
 	/**
+	 * {@code (%obj-slot-index obj name)}: the index of the first slot of the instance's
+	 * layout that the symbol names, as a fixnum, or nil -- a call of the class's shared
+	 * {@code _slotIndex}, whose body grows with no program.
+	 */
+	static void compileSlotIndex(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
+		List<LispVal> args = cons.toList();
+		JvmExprCompiler.compileExpr(args.get(1), ctx, className);
+		if (gateOff(ctx)) {
+			ctx.body.pop();
+			evaluateForEffectThenNil(args.get(2), ctx, className);
+			return;
+		}
+		JvmExprCompiler.compileExpr(args.get(2), ctx, className);
+		JvmEmitHelper.emitSharedCall(ctx, className, "_slotIndex", 2, JvmObjCompiler::emitSlotIndex);
+	}
+
+	/**
+	 * The body of {@code _slotIndex(Object obj, Object name)}, a symbol's member being
+	 * what follows its package's marker ({@link LispSymbol#unqualifiedName}):
+	 *
+	 * <pre>
+	 * if (obj is an instance of the layout l && name instanceof String s) {
+	 *   int c = s.indexOf(':');
+	 *   // no marker, or a keyword's or an uninterned symbol's, which no slot's name has
+	 *   int from = c <= 0 || c == 1 && s.charAt(0) == '#' ? 0 : s.startsWith("::", c) ? c + 2 : c + 1;
+	 *   for (int i = 3; i < l.length; i++)
+	 *     if (l[i].length() == s.length() - from && s.startsWith(l[i], from)) return Long.valueOf(i - 3);
+	 * }
+	 * return null;
+	 * </pre>
+	 */
+	private static void emitSlotIndex(JvmLispCompiler.Ctx ctx) {
+		MethodRefEntry length = JvmEmitHelper.stringMethod(ctx, "length", "()I");
+		MethodRefEntry charAt = JvmEmitHelper.stringMethod(ctx, "charAt", "(I)C");
+		MethodRefEntry startsWith = JvmEmitHelper.stringMethod(ctx, "startsWith", "(Ljava/lang/String;I)Z");
+		int layout = ctx.allocTemp();
+		int symbol = ctx.allocTemp();
+		int from = ctx.allocTemp();
+		int at = ctx.allocTemp();
+		MethodCode.Label none = ctx.body.newLabel();
+		emitInstanceGuard(ctx, 0, layout, none);
+		ctx.body.aload(1).instanceOf(ctx.stringClass).ifeq(none);
+		ctx.body.aload(layout).checkcast(ctx.layoutPool.stringArrayClass(ctx.cp)).astore(layout);
+		ctx.body.aload(1).checkcast(ctx.stringClass).astore(symbol);
+		MethodCode.Label bare = ctx.body.newLabel();
+		MethodCode.Label qualifier = ctx.body.newLabel();
+		MethodCode.Label found = ctx.body.newLabel();
+		ctx.body.aload(symbol).loadConstant(':');
+		ctx.body.invokevirtual(JvmEmitHelper.stringMethod(ctx, "indexOf", "(I)I")).istore(from);
+		ctx.body.iload(from).ifle(bare);
+		ctx.body.iload(from).iconst_1().if_icmpne(qualifier);
+		ctx.body.aload(symbol).iconst_0().invokevirtual(charAt).loadConstant('#').if_icmpeq(bare);
+		ctx.body.labelBinding(qualifier);
+		ctx.body.aload(symbol);
+		JvmEmitHelper.compileUnspelledLiteral("::", ctx);
+		ctx.body.iload(from).invokevirtual(startsWith);
+		// 1 behind an external marker, 2 behind an internal one
+		ctx.body.iload(from).iadd().iconst_1().iadd().istore(from).goto_(found);
+		ctx.body.labelBinding(bare);
+		ctx.body.iconst_0().istore(from);
+		ctx.body.labelBinding(found);
+		ctx.body.iconst_3().istore(at);
+		MethodCode.Label loop = ctx.body.newBoundLabel();
+		MethodCode.Label next = ctx.body.newLabel();
+		ctx.body.iload(at).aload(layout).arraylength().if_icmpge(none);
+		ctx.body.aload(layout).iload(at).aaload().invokevirtual(length);
+		ctx.body.aload(symbol).invokevirtual(length).iload(from).isub().if_icmpne(next);
+		ctx.body.aload(symbol).aload(layout).iload(at).aaload().iload(from).invokevirtual(startsWith).ifeq(next);
+		ctx.body.iload(at).iconst_3().isub().i2l().invokestatic(ctx.longValueOf).areturn();
+		ctx.body.labelBinding(next);
+		ctx.body.iinc(at, 1).goto_(loop);
+		ctx.body.labelBinding(none);
+		ctx.body.aconst_null();
+	}
+
+	/**
 	 * {@code (%obj-which obj '(<tag> ...) ...)}: the index of the first clause listing
 	 * the instance's tag, as a fixnum, or nil -- the rank of the object's layout
 	 * ({@link JvmStructRanks}), then a binary search over the runs of ranks answering one
@@ -554,10 +630,11 @@ final class JvmObjCompiler {
 	}
 
 	/**
-	 * {@code (%obj-print-frame obj)}: the fresh list {@code (class-p name slot...)} of
+	 * {@code (%obj-print-frame obj)}: the fresh list {@code (class-p type slot...)} of
 	 * what {@code _instToString} writes around the slot values, read off the layout
-	 * <code>{tag, printName, kind, slot...}</code>; nil where that renderer writes no
-	 * slot syntax (a non-instance, a pathname, a stream).
+	 * <code>{tag, printName, kind, slot...}</code>: the type as its symbol, each slot
+	 * name as a string; nil where that renderer writes no slot syntax (a non-instance, a
+	 * pathname, a stream).
 	 */
 	static void compilePrintFrame(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
 		// A loop in expression position, like %obj-slots.
@@ -589,7 +666,7 @@ final class JvmObjCompiler {
 		ctx.body.invokevirtual(ctx.objectEquals).ifeq(toFalse);
 		ctx.body.labelBinding(slotSyntax);
 		// list = null; for (i = layout.length - 1; i >= 3; i--) list = cons(frame(i),
-		// list); then the printed name and the kind ahead of them
+		// list); then the type's symbol and the kind ahead of them
 		int listSlot = ctx.allocTemp();
 		ctx.body.aconst_null().astore(listSlot);
 		int idxSlot = ctx.allocTemp();
@@ -600,8 +677,8 @@ final class JvmObjCompiler {
 		emitFramedLayoutEntry(ctx, layoutSlot, idxSlot, listSlot);
 		ctx.body.iinc(idxSlot, -1).goto_(loopTop);
 		ctx.body.labelBinding(exitLoop);
-		ctx.body.iconst_1().istore(idxSlot);
-		emitFramedLayoutEntry(ctx, layoutSlot, idxSlot, listSlot);
+		ctx.body.iconst_2().anewarray(ctx.objectClass).dup().iconst_0().aload(layoutSlot).iconst_1().aaload().aastore();
+		ctx.body.dup().iconst_1().aload(listSlot).aastore().astore(listSlot);
 		ctx.body.iconst_2().anewarray(ctx.objectClass).dup().iconst_0();
 		MethodCode.Label struct = ctx.body.newLabel();
 		MethodCode.Label classPushed = ctx.body.newLabel();
@@ -631,20 +708,25 @@ final class JvmObjCompiler {
 
 	/** {@code (%obj-tag obj)}: the tag symbol, or nil for a non-instance. */
 	static void compileTag(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
-		compileGuarded(cons, ctx, className, true);
+		compileGuarded(cons, ctx, className, 0);
+	}
+
+	/** {@code (%obj-type obj)}: the type's name, or nil for a non-instance. */
+	static void compileType(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
+		compileGuarded(cons, ctx, className, 1);
 	}
 
 	/** {@code (%obj-p obj)}. */
 	static void compileP(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
-		compileGuarded(cons, ctx, className, false);
+		compileGuarded(cons, ctx, className, -1);
 	}
 
 	/**
-	 * The shared body of {@code %obj-tag} and {@code %obj-p}: guard, then either read the
-	 * tag string out of the header (a symbol IS a bare String on this backend) or answer
-	 * {@code t}.
+	 * The shared body of {@code %obj-tag}, {@code %obj-type} and {@code %obj-p}: guard,
+	 * then either read the header's entry at an index (a symbol IS a bare String on this
+	 * backend) or, below 0, answer {@code t}.
 	 */
-	private static void compileGuarded(LispCons cons, JvmLispCompiler.Ctx ctx, String className, boolean readTag) {
+	private static void compileGuarded(LispCons cons, JvmLispCompiler.Ctx ctx, String className, int entry) {
 		List<LispVal> args = cons.toList();
 		if (gateOff(ctx)) {
 			evaluateForEffectThenNil(args.get(1), ctx, className);
@@ -656,9 +738,9 @@ final class JvmObjCompiler {
 		int hdrSlot = ctx.allocTemp();
 		MethodCode.Label toFalse = ctx.body.newLabel();
 		emitInstanceGuard(ctx, objSlot, hdrSlot, toFalse);
-		if (readTag) {
+		if (entry >= 0) {
 			ctx.body.aload(hdrSlot).checkcast(ctx.layoutPool.stringArrayClass(ctx.cp));
-			ctx.body.iconst_0().aaload();
+			ctx.body.loadConstant(entry).aaload();
 		}
 		else {
 			JvmEmitHelper.compileTrue(ctx);

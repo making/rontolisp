@@ -275,12 +275,9 @@ public final class LispInstance implements LispVal {
 			return DEPTH_MARKER;
 		}
 		try {
-			// The type name is a symbol, so princ writes its name alone (CLHS
-			// 22.1.3.3.1).
-			String framed = LispSymbol.framedClUserMember(this.layout.printName());
-			String name = framed != null ? framed : this.layout.printName();
+			LispSymbol type = this.layout.type();
 			StringBuilder sb = new StringBuilder(this.layout.openDelimiter())
-				.append(escape ? name : name.substring(name.lastIndexOf(':') + 1));
+				.append(escape ? type.print() : type.display());
 			for (int i = 0; i < this.layout.slotCount(); i++) {
 				sb.append(" :")
 					.append(this.layout.slotNames().get(i))

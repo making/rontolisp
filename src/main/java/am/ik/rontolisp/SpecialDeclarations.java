@@ -128,6 +128,23 @@ public final class SpecialDeclarations {
 		return leading(body, functionBody, true);
 	}
 
+	/**
+	 * What the scope of a body at top level holds of the declarations at its head: the
+	 * {@link #notinlineMark}s alone. A special one says nothing there, no lexical binding
+	 * being around the body for it to hide.
+	 * @param body the body forms
+	 * @return the names, in order; empty when there are none
+	 */
+	public static Set<String> atTopLevel(List<LispVal> body) {
+		Set<String> names = inScope(body, false);
+		if (names.isEmpty()) {
+			return names;
+		}
+		Set<String> marks = new LinkedHashSet<>(names);
+		marks.removeIf(name -> !name.startsWith(NOTINLINE_MARK));
+		return marks;
+	}
+
 	private static Set<String> leading(List<LispVal> body, boolean functionBody, boolean notinline) {
 		if (body.isEmpty()) {
 			return Set.of();

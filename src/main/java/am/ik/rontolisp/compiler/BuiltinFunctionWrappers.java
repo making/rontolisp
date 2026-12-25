@@ -3088,13 +3088,15 @@ public final class BuiltinFunctionWrappers {
 	 * ({@code LispMacroExpander.lowerRuntimeOpenOptions}) instead of re-deriving one:
 	 * that is what gives the wrapper {@code :if-exists :append}, the unsized
 	 * {@code unsigned-byte} element type and the refusal of an option value the native
-	 * behavior does not implement, none of which its own two-way dispatch had.
+	 * behavior does not implement, none of which its own two-way dispatch had. A call or
+	 * a {@code with-open-file} with a computed option key opens through it
+	 * ({@link OpenAdmission#computedKey}).
 	 */
 	private static WrapperDef openWrapper(OpenAdmission admission) {
-		LispSymbol plist = new LispSymbol("o");
-		LispVal body = LispMacroExpander.checkOpenPlistKeys(plist, LispMacroExpander.lowerRuntimeOpenOptions(
-				LispNames.OPEN, new LispSymbol("p"), LispMacroExpander.openPlistOptions(plist, admission), admission));
-		return new WrapperDef(LispNames.OPEN, List.of("p", LispNames.LAMBDA_REST, "o"), List.of(body));
+		LispSymbol plist = new LispSymbol(KEYWORD_TAIL_PARAM);
+		LispVal body = LispMacroExpander.lowerRuntimeOpenOptions(LispNames.OPEN, new LispSymbol("p"),
+				LispMacroExpander.openPlistOptions(plist, admission), admission);
+		return new WrapperDef(LispNames.OPEN, List.of("p", LispNames.LAMBDA_REST, KEYWORD_TAIL_PARAM), List.of(body));
 	}
 
 	/**
@@ -3111,6 +3113,34 @@ public final class BuiltinFunctionWrappers {
 		LispVal canonical = openWrapper(OpenAdmission.LITERAL_ONLY).toSetqLambda();
 		LispVal admitting = openWrapper(admission).toSetqLambda();
 		return wrappers.stream().map(wrapper -> canonical.equals(wrapper) ? admitting : wrapper).toList();
+	}
+
+	/** The built-ins that lower a path argument unchecked, their first. */
+	private static final Set<String> PATH_TAKING = Set.of(LispNames.OPEN, LispNames.LOAD, LispNames.FILE_WRITE_DATE);
+
+	/**
+	 * The wrappers with the path of each {@link #PATH_TAKING} operator checked to be a
+	 * pathname designator, as the interpreter's operator checks it: for a program whose
+	 * {@code eval} calls them. A call position reads a computed path unchecked, which is
+	 * no bytes in the programs that open one.
+	 * @param wrappers the wrapper forms
+	 * @return the forms, those operators' checking
+	 */
+	public static List<LispVal> withPathnameChecks(List<LispVal> wrappers) {
+		return wrappers.stream().map(BuiltinFunctionWrappers::withPathnameCheck).toList();
+	}
+
+	// (setq name (lambda (path ...) body)), whose body becomes the check's.
+	private static LispVal withPathnameCheck(LispVal wrapper) {
+		if (!(wrapper instanceof LispCons setq) || !(setq.toList().get(1) instanceof LispSymbol name)
+				|| !PATH_TAKING.contains(name.name())) {
+			return wrapper;
+		}
+		List<LispVal> lambda = new ArrayList<>(((LispCons) setq.toList().get(2)).toList());
+		LispSymbol path = (LispSymbol) ((LispCons) lambda.get(1)).car();
+		int last = lambda.size() - 1;
+		lambda.set(last, LispMacroExpander.requiringPathname(path, lambda.get(last)));
+		return listToCons(List.of(setq.car(), name, listToCons(lambda)));
 	}
 
 	// (getf o :option <default>)

@@ -169,9 +169,10 @@ public final class JavaInteropPrograms {
 	 * {@code "k"} through every array and hash-table accessor, directly and as a function
 	 * value: each is refused with the interpreter's type-error ({@code ARRAY} or
 	 * {@code HASH-TABLE}, named after the accessor when that is a named operator, and
-	 * {@code LENGTH}'s {@code SEQUENCE} one for {@code length}), an argument after the
-	 * table is evaluated first, and the host map is left untouched. A Lisp table and
-	 * vector beside them still answer. Prints {@link #HOST_ACCESSOR_OUTPUT}.
+	 * {@code LENGTH}'s {@code SEQUENCE} one for {@code length} and for {@code elt}, which
+	 * checks its index against the length), an argument after the table is evaluated
+	 * first, and the host map is left untouched. A Lisp table and vector beside them
+	 * still answer. Prints {@link #HOST_ACCESSOR_OUTPUT}.
 	 */
 	public static final String HOST_ACCESSOR_PROGRAM = """
 			(defun row (thunk)
@@ -244,7 +245,7 @@ public final class JavaInteropPrograms {
 			(TYPE-ERROR #<java java.util.ArrayList> SEQUENCE) LENGTH: The value #<java java.util.ArrayList> is not of type SEQUENCE
 			(TYPE-ERROR #<java java.util.ArrayList> SEQUENCE) LENGTH: The value #<java java.util.ArrayList> is not of type SEQUENCE
 			(TYPE-ERROR #<java java.util.ArrayList> SEQUENCE) COERCE: The value #<java java.util.ArrayList> is not of type SEQUENCE
-			(TYPE-ERROR #<java java.util.ArrayList> ARRAY) AREF: The value #<java java.util.ArrayList> is not of type ARRAY
+			(TYPE-ERROR #<java java.util.ArrayList> SEQUENCE) LENGTH: The value #<java java.util.ArrayList> is not of type SEQUENCE
 			(TYPE-ERROR #<java java.util.ArrayList> ARRAY) AREF: The value #<java java.util.ArrayList> is not of type ARRAY
 			(TYPE-ERROR #<java java.util.ArrayList> ARRAY) AREF: The value #<java java.util.ArrayList> is not of type ARRAY
 			(TYPE-ERROR #<java java.util.ArrayList> ARRAY) (SETF AREF): The value #<java java.util.ArrayList> is not of type ARRAY

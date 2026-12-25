@@ -773,8 +773,7 @@ Quicklisp cache is verified MANUALLY on all four (a ci-spec case cannot carry a 
   `assoc-utils-features`. Rests on `eval/LispPreludeLibrary` (`loadedPreludeNames`) and the 5-value
   `define-setf-expander` protocol (`LispEvaluator.setfExpanders`; `UserMacroExpander` rewrites user-place
   `setf`/`incf`/`decf` BEFORE the compilers), `LoopExpander.parseForBeingHash`. Lite: `equalp` on
-  arrays/hash-tables/structures falls back to `eql`; `define-modify-macro` place subforms may
-  double-evaluate.
+  arrays/hash-tables/structures falls back to `eql`.
 - **ironclad 0.61 slice** — `IroncladE2eTest` (all four). `ironclad-slice.asd` declares `ironclad/core`,
   every `/digest/X` but sha3/kupyna/skein, `/prngs`, `/mac/hmac`, `/kdf/pkcs5`, `/kdf/hmac`,
   `/kdf/password-hash`, `/kdfs`, `/public-key/rsa`, aggregate `ironclad` (+ sha1 + md5 + prngs for uuid).
@@ -929,9 +928,8 @@ Quicklisp cache is verified MANUALLY on all four (a ci-spec case cannot carry a 
   mechanism**: `UserMacroExpander` REPLAYS plain top-level forms of SPLICED SYSTEMS
   (`%begin-system`/`%end-system`) into the macro-time evaluator and honors a macro-EXPANDED `eval-when`
   ([defmacro-backquote.md](defmacro-backquote.md)).
-- **sxql** — `SxqlE2eTest` (all four, as SBCL); ci-spec `sxql-enablement-language-group`. **Runtime slot
-  names normalize to the base spelling** in `%slot-value-runtime` & co. -- `(intern (%symbol-name n))`
-  **deliberately IN the public defun, not at call sites**, so the WASM `usesIntern` gate sees it.
+- **sxql** — `SxqlE2eTest` (all four, as SBCL); ci-spec `sxql-enablement-language-group`. It reads slots
+  through names of its other packages ([clos.md](clos.md), "A slot name known at run time").
   **`subtypep`** walks struct `:include` ancestry, user deftypes and `(or ...)` on either side; the shared
   `LispMacroExpander.subtypep` serves the interpreter and the fold, and `subtypepUniverse` keeps
   `%subtypep-ancestor-table%` identical. Residue: lisp-namespace's `pprint-logical-block` compiles to a

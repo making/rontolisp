@@ -3,6 +3,7 @@ package am.ik.rontolisp.codegen.wasm;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispInteger;
@@ -16,13 +17,14 @@ import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.compiler.InstanceGateRefusal;
 import am.ik.wasm.Instruction;
 import am.ik.wasm.Type;
+import am.ik.wasm.WasmWriter;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Compiles the instance primitives -- {@code %obj-new}, {@code %obj-ref},
- * {@code %obj-set}, {@code %obj-is}, {@code %obj-tag}, {@code %obj-p}, {@code %obj-slots}
- * and {@code copy-structure} -- through which every
- * {@code defstruct}/{@code defclass}/condition instance is built, read, written,
+ * {@code %obj-set}, {@code %obj-is}, {@code %obj-tag}, {@code %obj-p},
+ * {@code %obj-slots}, {@code %obj-slot-index} and {@code copy-structure} -- through which
+ * every {@code defstruct}/{@code defclass}/condition instance is built, read, written,
  * type-tested and (shallow-)copied.
  *
  * <p>
@@ -1102,6 +1104,16 @@ final class WasmInstanceCompiler {
 
 	/** {@code (%obj-tag obj)}: the tag symbol, or nil for a non-instance. */
 	static void compileTag(LispCons cons, WasmLispCompiler.Ctx ctx) {
+		compileLayoutSymbol(cons, ctx, WasmInstanceLayouts::tagOffset, ctx.layoutFormat::tagLength);
+	}
+
+	/** {@code (%obj-type obj)}: the type's name, or nil for a non-instance. */
+	static void compileType(LispCons cons, WasmLispCompiler.Ctx ctx) {
+		compileLayoutSymbol(cons, ctx, ctx.layoutFormat::nameOffset, ctx.layoutFormat::nameLength);
+	}
+
+	private static void compileLayoutSymbol(LispCons cons, WasmLispCompiler.Ctx ctx, Consumer<WasmWriter> offset,
+			Consumer<WasmWriter> length) {
 		List<LispVal> args = cons.toList();
 		if (gateOff(ctx)) {
 			evaluateForEffectThenNil(args.get(1), ctx);
@@ -1115,17 +1127,25 @@ final class WasmInstanceCompiler {
 		ctx.writer.writeHeapType(ctx.instanceTypeIndex);
 		ctx.writer.write(Instruction.IF);
 		ctx.writer.writeRefType(true, Type.EQ);
-		// _str_build (NOT _str_fresh): the tag text was interned by
-		// WasmInstanceLayouts, so the symbol's id is the interned offset and two reads
-		// of the same tag stay eq, exactly like a quoted symbol literal.
-		pushLayout(ctx, objSlot);
-		WasmInstanceLayouts.tagOffset(ctx.writer);
-		pushLayout(ctx, objSlot);
-		ctx.layoutFormat.tagLength(ctx.writer);
-		WasmEmitHelper.emitStrBuildCall(ctx.writer);
+		pushLayoutSymbol(ctx, objSlot, offset, length);
 		ctx.writer.write(Instruction.ELSE);
 		refNull(ctx);
 		ctx.writer.write(Instruction.END);
+	}
+
+	/**
+	 * Pushes a symbol the layout record of the instance in {@code objSlot} cites.
+	 * {@code _str_build} (NOT {@code _str_fresh}): {@link WasmInstanceLayouts} interned
+	 * the text, so the symbol's id is the interned offset and it is {@code eq} to the
+	 * same symbol spelled in the program or interned at run time.
+	 */
+	private static void pushLayoutSymbol(WasmLispCompiler.Ctx ctx, int objSlot, Consumer<WasmWriter> offset,
+			Consumer<WasmWriter> length) {
+		pushLayout(ctx, objSlot);
+		offset.accept(ctx.writer);
+		pushLayout(ctx, objSlot);
+		length.accept(ctx.writer);
+		WasmEmitHelper.emitStrBuildCall(ctx.writer);
 	}
 
 	/**
@@ -1189,11 +1209,29 @@ final class WasmInstanceCompiler {
 	}
 
 	/**
-	 * {@code (%obj-print-frame obj)}: the fresh list {@code (class-p name slot...)} of
+	 * {@code (%obj-slot-index obj name)}: the index of the first slot of the instance's
+	 * layout that the symbol names, as a fixnum, or nil -- a call of the module's one
+	 * {@code _slot_index} ({@link WasmBulkRuntimeBuilder#SLOT_INDEX}).
+	 */
+	static void compileSlotIndex(LispCons cons, WasmLispCompiler.Ctx ctx) {
+		List<LispVal> args = cons.toList();
+		WasmExprCompiler.compileExpr(args.get(1), ctx);
+		if (gateOff(ctx)) {
+			ctx.writer.write(Instruction.DROP);
+			evaluateForEffectThenNil(args.get(2), ctx);
+			return;
+		}
+		WasmExprCompiler.compileExpr(args.get(2), ctx);
+		ctx.writer.write(Instruction.CALL);
+		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_BULK_BASE + WasmBulkRuntimeBuilder.SLOT_INDEX);
+	}
+
+	/**
+	 * {@code (%obj-print-frame obj)}: the fresh list {@code (class-p type slot...)} of
 	 * what the instance renderer writes around the slot values, read off the layout
 	 * record; nil where it writes no slot syntax (a non-instance, a pathname, a stream).
-	 * Each name reaches a string through the {@code HEAP_PTR} scratch with its frame
-	 * quotes added: the record's bytes are bare.
+	 * The type is its symbol. Each slot name reaches a string through the
+	 * {@code HEAP_PTR} scratch with its frame quotes added: the record's bytes are bare.
 	 */
 	static void compilePrintFrame(LispCons cons, WasmLispCompiler.Ctx ctx) {
 		List<LispVal> args = cons.toList();
@@ -1247,13 +1285,7 @@ final class WasmInstanceCompiler {
 		ctx.writer.write(Instruction.BR, 0);
 		ctx.writer.write(Instruction.END); // end loop
 		ctx.writer.write(Instruction.END); // end block
-		emitFramedString(ctx, () -> {
-			pushLayout(ctx, objSlot);
-			ctx.layoutFormat.nameOffset(ctx.writer);
-		}, () -> {
-			pushLayout(ctx, objSlot);
-			ctx.layoutFormat.nameLength(ctx.writer);
-		});
+		pushLayoutSymbol(ctx, objSlot, ctx.layoutFormat::nameOffset, ctx.layoutFormat::nameLength);
 		getLocal(ctx, listSlot);
 		WasmEmitHelper.emitNewCons(ctx);
 		setLocal(ctx, listSlot);

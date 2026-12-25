@@ -30,20 +30,19 @@ public final class BuiltinKeywords {
 	private static final String CHECK_SOURCE = """
 			(setq %check-keyword-pair
 			  (lambda (%ckp-tail %ckp-cell %ckp-known %ckp-name %ckp-text)
-			    (let ((%ckp-allow nil))
-			      (do ((%ckp-c %ckp-tail (cddr %ckp-c)))
-			          ((or (atom %ckp-c) (atom (cdr %ckp-c))) nil)
-			        (if (eq (car %ckp-c) :allow-other-keys)
-			            (progn (setq %ckp-allow (cadr %ckp-c)) (return nil))))
-			      (if (or %ckp-known %ckp-allow (eq (car %ckp-cell) :allow-other-keys))
-			          (if (atom (cdr %ckp-cell))
-			              (%program-error
-			               (%string-concat (%string-concat %ckp-name " expects a value after ")
-			                               (%prin1-piece (car %ckp-cell)))))
-			          (%program-error
-			           (%string-concat
-			            (%string-concat (%string-concat %ckp-name " expects keyword arguments ") %ckp-text)
-			            (%string-concat ", got: " (%prin1-piece (car %ckp-cell)))))))))
+			    (if (or %ckp-known
+			            (eq (car %ckp-cell) :allow-other-keys)
+			            (do ((%ckp-c %ckp-tail (cddr %ckp-c)))
+			                ((or (atom %ckp-c) (atom (cdr %ckp-c))) nil)
+			              (if (eq (car %ckp-c) :allow-other-keys) (return (cadr %ckp-c)))))
+			        (if (atom (cdr %ckp-cell))
+			            (%program-error
+			             (%string-concat (%string-concat %ckp-name " expects a value after ")
+			                             (%prin1-piece (car %ckp-cell)))))
+			        (%program-error
+			         (%string-concat
+			          (%string-concat (%string-concat %ckp-name " expects keyword arguments ") %ckp-text)
+			          (%string-concat ", got: " (%prin1-piece (car %ckp-cell))))))))
 			""";
 
 	private BuiltinKeywords() {
@@ -118,6 +117,9 @@ public final class BuiltinKeywords {
 						LispNames.INITIAL_CONTENTS_KEYWORD, LispNames.FILL_POINTER_KEYWORD,
 						LispNames.DISPLACED_TO_KEYWORD, LispNames.DISPLACED_INDEX_OFFSET_KEYWORD));
 		rows.put(LispNames.LOAD, List.of(":VERBOSE", ":PRINT", ":IF-DOES-NOT-EXIST", ":EXTERNAL-FORMAT"));
+		rows.put(LispNames.OPEN, List.of(LispNames.DIRECTION_KEYWORD, LispNames.ELEMENT_TYPE_KEYWORD, ":IF-EXISTS",
+				":IF-DOES-NOT-EXIST", ":EXTERNAL-FORMAT"));
+		rows.put(LispNames.CLOSE, List.of(LispNames.ABORT_KEYWORD));
 		return Map.copyOf(rows);
 	}
 
@@ -294,9 +296,7 @@ public final class BuiltinKeywords {
 				(setq @NAME@
 				  (lambda (%ckt-tail %ckt-name)
 				    (do ((%ckt-c %ckt-tail (cddr %ckt-c))) ((atom %ckt-c) nil)
-				      (let ((%ckt-k (or@TESTS@)))
-				        (if (or (not %ckt-k) (atom (cdr %ckt-c)))
-				            (%check-keyword-pair %ckt-tail %ckt-c %ckt-k %ckt-name "@TEXT@"))))))
+				      (%check-keyword-pair %ckt-tail %ckt-c (or@TESTS@) %ckt-name "@TEXT@"))))
 				""".replace("@NAME@", checker).replace("@TESTS@", tests).replace("@TEXT@", String.join("/", row));
 		return LispReader.readAllFromString(source, Features.INTERPRETER).get(0);
 	}

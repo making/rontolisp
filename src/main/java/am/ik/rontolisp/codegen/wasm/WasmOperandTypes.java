@@ -94,11 +94,13 @@ final class WasmOperandTypes {
 	/**
 	 * Whether a module's {@code %check-character} sites land {@code CHARACTER} directly
 	 * ({@link #emitLanding}): it has string stores, every one a call of the function
-	 * asked for ({@code .kb/string-write-runtime.md}), or a conversion to a string. A
-	 * module without either selects no {@code CHARACTER} text.
+	 * asked for ({@code .kb/string-write-runtime.md}) or a {@code fill} or
+	 * {@code replace}, or a conversion to a string. A module without any selects no
+	 * {@code CHARACTER} text.
 	 */
 	private static boolean characterChecked(java.util.function.Predicate<String> spelled) {
-		return spelled.test(LispNames.SCHAR_SET_RUNTIME) || LispMacroExpander.convertsToString(spelled);
+		return spelled.test(LispNames.SCHAR_SET_RUNTIME) || spelled.test(LispNames.FILL)
+				|| spelled.test(LispNames.REPLACE) || LispMacroExpander.convertsToString(spelled);
 	}
 
 	/**
@@ -130,7 +132,8 @@ final class WasmOperandTypes {
 		}
 		map.put("LOOP", java.util.List.of("ENDP"));
 		// The lowerings the other backends report through: union's walk is member's,
-		// ldb and dpb are a logand, ldb-test an ash, nth-value an nthcdr.
+		// ldb and dpb are a logand (a computed specifier's: Operators.place), ldb-test an
+		// ash, nth-value an nthcdr.
 		map.put("UNION", java.util.List.of("MEMBER"));
 		map.put("LDB", java.util.List.of("LOGAND"));
 		map.put("DPB", java.util.List.of("LOGAND"));
@@ -186,6 +189,16 @@ final class WasmOperandTypes {
 		}
 
 		/**
+		 * The table of a program that signals its raw failures itself
+		 * ({@code LispNames.RAW_FAILURE_INTERNAL}): it names no operator, so no site
+		 * writes the register.
+		 * @return the table
+		 */
+		Operators unnamed() {
+			return new Operators(java.util.Map.of(), -1, java.util.Set.of(), this.indexPrefix, this.indexSuffix);
+		}
+
+		/**
 		 * Places the table for the operators this module can name: the ones the program
 		 * spells, directly or through a rewrite, plus the ordering and {@code + - * /}
 		 * family every loop and {@code incf} expansion reaches. An operator missing here
@@ -194,6 +207,8 @@ final class WasmOperandTypes {
 		 * @param spelled whether the program spells a name
 		 * @param resolvesAnyName whether the program can reach any built-in by a name it
 		 * makes at run time
+		 * @param byteOperators the operators its byte operations become where their
+		 * specifier is computed ({@code LispMacroExpander.computedByteOperators})
 		 * @param streamChecked the operators the program's {@code %check-stream} sites
 		 * name, last in the table: spelling one with no such site names no row
 		 * @param argumentChecked the operators taking a string or a symbol the program's
@@ -203,7 +218,7 @@ final class WasmOperandTypes {
 		 * @return the table
 		 */
 		static Operators place(WasmLispCompiler.StringTable table, java.util.function.Predicate<String> spelled,
-				boolean resolvesAnyName, java.util.Set<String> streamChecked,
+				boolean resolvesAnyName, java.util.Set<String> byteOperators, java.util.Set<String> streamChecked,
 				java.util.Map<String, OperandTypes.Kind> argumentChecked) {
 			java.util.Set<String> wanted = new java.util.LinkedHashSet<>(
 					java.util.List.of("+", "-", "*", "/", "=", "<", ">", "<=", ">="));
@@ -224,6 +239,7 @@ final class WasmOperandTypes {
 					wanted.addAll(to);
 				}
 			});
+			wanted.addAll(byteOperators);
 			wanted.addAll(streamChecked);
 			wanted.addAll(argumentChecked.keySet());
 			java.util.Map<String, Integer> ids = new java.util.HashMap<>();
@@ -821,6 +837,37 @@ final class WasmOperandTypes {
 			WasmRuntimeBuilder.emitConditionThrow(w, typeError.instance(), SLOTS_LOCAL, MSG_LOCAL, java.util.Map
 				.of(typeError.datumSlot(), () -> getLocal(w, 0), typeError.expectedTypeSlot(), expectedType));
 		}
+		w.write(Instruction.END);
+		return body.toByteArray();
+	}
+
+	/**
+	 * Builds {@code _type_err(culprit, kind) -> i32} or {@code _type_err_of(culprit,
+	 * type)} of a program that signals its raw failures itself: the call of its function
+	 * with the culprit, or of its function of an index with the subscript and the bound.
+	 * @param failures the program's functions
+	 * @param indexed whether the second parameter is a kind that can carry a bound
+	 * @return the function body
+	 */
+	static byte[] buildRawFailureLandingBody(WasmRuntimeBuilder.RawFailures failures, boolean indexed) {
+		java.io.ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
+		WasmWriter w = new WasmWriter(body);
+		w.write(0); // no extra locals
+		if (indexed) {
+			getLocal(w, KIND_LOCAL);
+			i32Const(w, 0);
+			w.write(Instruction.I32_LT_S);
+			w.write(Instruction.IF, 0x40);
+			WasmRuntimeBuilder.emitRawFailure(w, failures.index(), () -> {
+				// an integer to what follows the types, whatever else the culprit can be
+				getLocal(w, 0);
+				call(w, WasmLispCompiler.FUNC_INT_VAL);
+				call(w, WasmLispCompiler.FUNC_INT_NEW);
+				pushBound(w);
+			});
+			w.write(Instruction.END);
+		}
+		WasmRuntimeBuilder.emitRawFailure(w, failures.type(), () -> getLocal(w, 0));
 		w.write(Instruction.END);
 		return body.toByteArray();
 	}

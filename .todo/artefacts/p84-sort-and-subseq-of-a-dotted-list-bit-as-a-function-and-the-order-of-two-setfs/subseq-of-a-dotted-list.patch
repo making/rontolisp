@@ -1,0 +1,427 @@
+diff --git a/src/main/java/am/ik/rontolisp/codegen/jvm/JvmSubseqCompiler.java b/src/main/java/am/ik/rontolisp/codegen/jvm/JvmSubseqCompiler.java
+index baed90009..c338d5e87 100644
+--- a/src/main/java/am/ik/rontolisp/codegen/jvm/JvmSubseqCompiler.java
++++ b/src/main/java/am/ik/rontolisp/codegen/jvm/JvmSubseqCompiler.java
+@@ -220,9 +220,7 @@ final class JvmSubseqCompiler {
+ 		m.iload(walkedSlot);
+ 		m.iload(endSlot);
+ 		m.if_icmpge(done);
+-		m.aload(nodeSlot);
+-		m.instanceOf(ctx.objectArrayClass);
+-		m.ifeq(bad);
++		emitUnlessCons(ctx, nodeSlot, bad);
+ 		m.aload(nodeSlot);
+ 		m.checkcast(ctx.objectArrayClass);
+ 		m.iconst_1();
+@@ -240,22 +238,22 @@ final class JvmSubseqCompiler {
+ 	}
+ 
+ 	// _ckBoundsBad over the same parameters: the bounds report of the sequence's kind,
+-	// a list counted whole for its length, left on the stack for the site to throw.
++	// left on the stack for the site to throw. A list is counted whole for its length,
++	// which refuses a dotted one.
+ 	private static void emitCheckBoundsReport(JvmLispCompiler.Ctx ctx, String className) {
+ 		MethodCode m = ctx.body;
+ 		JvmOperandTypeRuntime.SubseqRuntime runtime = runtime(ctx);
+ 		int lenSlot = ctx.allocTemp();
+-		int nodeSlot = ctx.allocTemp();
+ 		MethodCode.Label list = m.newLabel();
+ 		MethodCode.Label vector = m.newLabel();
+ 		MethodCode.Label done = m.newLabel();
++		emitLength(ctx, className);
++		m.istore(lenSlot);
+ 		m.aload(0);
+ 		m.ifnull(list);
+ 		m.aload(0);
+ 		m.instanceOf(ctx.objectArrayClass);
+ 		m.ifne(list);
+-		emitLength(ctx, className);
+-		m.istore(lenSlot);
+ 		JvmStringpCompiler.emitStringpCheck(ctx, 0);
+ 		m.ifnull(vector);
+ 		runtime.emitReport(m, 1, 2, lenSlot, " for string of length ");
+@@ -264,31 +262,21 @@ final class JvmSubseqCompiler {
+ 		runtime.emitReport(m, 1, 2, lenSlot, " for vector of length ");
+ 		m.goto_(done);
+ 		m.labelBinding(list);
+-		m.iconst_0();
+-		m.istore(lenSlot);
+-		m.aload(0);
+-		m.astore(nodeSlot);
+-		MethodCode.Label count = m.newLabel();
+-		MethodCode.Label counted = m.newLabel();
+-		m.labelBinding(count);
+-		m.aload(nodeSlot);
+-		m.instanceOf(ctx.objectArrayClass);
+-		m.ifeq(counted);
+-		m.aload(nodeSlot);
+-		m.checkcast(ctx.objectArrayClass);
+-		m.iconst_1();
+-		m.aaload();
+-		m.astore(nodeSlot);
+-		m.iinc(lenSlot, 1);
+-		m.goto_(count);
+-		m.labelBinding(counted);
+ 		runtime.emitReport(m, 1, 2, lenSlot, " for list of length ");
+ 		m.labelBinding(done);
+ 	}
+ 
+-	// Pushes the int length of the string or vector in parameter 0, through the
+-	// program's own length helper (the packed-array dispatch when it has one, as
+-	// JvmLengthCompiler picks).
++	// Branches to miss unless the value in the slot is a cons: nil, or a dotted list's
++	// tail.
++	private static void emitUnlessCons(JvmLispCompiler.Ctx ctx, int slot, MethodCode.Label miss) {
++		ctx.body.aload(slot);
++		ctx.body.invokestatic(ctx.numOp(JvmOperandTypeRuntime.IS_CONS));
++		ctx.body.ifeq(miss);
++	}
++
++	// Pushes the int length of the sequence in parameter 0, through the program's own
++	// length helper (the packed-array dispatch when it has one, as JvmLengthCompiler
++	// picks), which refuses a dotted list.
+ 	private static void emitLength(JvmLispCompiler.Ctx ctx, String className) {
+ 		String method = ctx.usesIntArray ? JvmIntArrayRuntimeBuilder.LENGTH
+ 				: ctx.usesFloatArray ? JvmFloatArrayRuntimeBuilder.LENGTH : JvmLengthRuntimeBuilder.METHOD;
+@@ -532,7 +520,7 @@ final class JvmSubseqCompiler {
+ 		// node = seq
+ 		asm.aload(seqSlot);
+ 		asm.astore(nodeSlot);
+-		// skip the first `start` cells: i = 0; while (i < start) { if (node == null)
++		// skip the first `start` cells: i = 0; while (i < start) { if (node is no cons)
+ 		// the list is shorter than start; node = cdr }
+ 		MethodCode.Label skipLoop = asm.newLabel();
+ 		MethodCode.Label skipDone = asm.newLabel();
+@@ -542,8 +530,7 @@ final class JvmSubseqCompiler {
+ 		asm.iload(iSlot);
+ 		asm.iload(startSlot);
+ 		asm.if_icmpge(skipDone);
+-		asm.aload(nodeSlot);
+-		asm.ifnull(listBad);
++		emitUnlessCons(ctx, nodeSlot, listBad);
+ 		asm.aload(nodeSlot);
+ 		asm.checkcast(ctx.objectArrayClass);
+ 		asm.loadConstant(1);
+@@ -564,20 +551,19 @@ final class JvmSubseqCompiler {
+ 		MethodCode.Label doBody = asm.newLabel();
+ 		MethodCode.Label toEnd = asm.newLabel();
+ 		asm.labelBinding(buildLoop);
+-		// to the end (end nil): stop at the last cell; up to end: stop at end, and a
+-		// list that runs out first is shorter than end
++		// stop at a given end, or without one at nil; another node that is no cons is a
++		// list shorter than end, or a dotted one
+ 		asm.aload(2);
+ 		asm.ifnull(toEnd);
+ 		asm.iload(iSlot);
+ 		asm.iload(endSlot);
+ 		asm.if_icmpge(buildDone);
+-		asm.aload(nodeSlot);
+-		asm.ifnull(listBad);
+ 		asm.goto_(doBody);
+ 		asm.labelBinding(toEnd);
+ 		asm.aload(nodeSlot);
+ 		asm.ifnull(buildDone);
+ 		asm.labelBinding(doBody);
++		emitUnlessCons(ctx, nodeSlot, listBad);
+ 		// newcons = new Object[2]; newcons[0] = node[0]; newcons[1] = null
+ 		asm.loadConstant(2);
+ 		asm.anewarray(ctx.objectClass);
+@@ -622,26 +608,11 @@ final class JvmSubseqCompiler {
+ 		asm.astore(resultSlot);
+ 		asm.goto_(doneLabel);
+ 
+-		// The refusal: only now is the whole list counted, for the report's length.
++		// The refusal: only now is the whole list counted, for the report's length, and
++		// a dotted one refused.
+ 		asm.labelBinding(listBad);
+-		asm.loadConstant(0);
++		emitLength(ctx, className);
+ 		asm.istore(lenSlot);
+-		asm.aload(seqSlot);
+-		asm.astore(nodeSlot);
+-		MethodCode.Label countLoop = asm.newLabel();
+-		MethodCode.Label countDone = asm.newLabel();
+-		asm.labelBinding(countLoop);
+-		asm.aload(nodeSlot);
+-		asm.instanceOf(ctx.objectArrayClass);
+-		asm.ifeq(countDone);
+-		asm.aload(nodeSlot);
+-		asm.checkcast(ctx.objectArrayClass);
+-		asm.loadConstant(1);
+-		asm.aaload();
+-		asm.astore(nodeSlot);
+-		asm.iinc(lenSlot, 1);
+-		asm.goto_(countLoop);
+-		asm.labelBinding(countDone);
+ 		emitBoundsError(asm, runtime(ctx), new Bounds(1, 2, lenSlot, "list"));
+ 
+ 		asm.labelBinding(doneLabel);
+diff --git a/src/main/java/am/ik/rontolisp/codegen/wasm/WasmStringRuntimeBuilder.java b/src/main/java/am/ik/rontolisp/codegen/wasm/WasmStringRuntimeBuilder.java
+index 0ca6698fd..a1301b7aa 100644
+--- a/src/main/java/am/ik/rontolisp/codegen/wasm/WasmStringRuntimeBuilder.java
++++ b/src/main/java/am/ik/rontolisp/codegen/wasm/WasmStringRuntimeBuilder.java
+@@ -3593,7 +3593,8 @@ final class WasmStringRuntimeBuilder {
+ 	 * exists to throw on, and citing the string/prin1 runtime would pin it into every
+ 	 * module). The list branch refuses the same ranges with
+ 	 * {@code " for list of length N"}, finding a short list during the copy walk itself
+-	 * and counting the whole list only on the way to the report.
++	 * and counting the whole list only on the way to the report, by {@code _seq_len}: a
++	 * dotted list is its type-error.
+ 	 * @param identityHash whether a cons carries the identity-hash field
+ 	 * @param ehMode whether the module is in EH mode
+ 	 * @param boundsForLength {@code " for string of length "}, interned before this body
+@@ -3695,8 +3696,8 @@ final class WasmStringRuntimeBuilder {
+ 		emitBuildCore(w, strArr, pos, end, b, start, cur, strArr + 1);
+ 		w.write(Instruction.ELSE);
+ 		// --- List branch ---
+-		emitSubseqList(w, node, head, tail, newc, startIdx, endIdx, ii, identityHash, charLen,
+-				() -> emitSubseqBoundsError(w, ehMode, boundsForLength, "list", charLen));
++		emitSubseqList(w, node, head, tail, newc, startIdx, endIdx, ii, identityHash);
++		emitListBoundsError(w, ehMode, boundsForLength, charLen);
+ 		w.write(Instruction.END); // dispatch if
+ 		w.write(Instruction.END); // function
+ 		return body.toByteArray();
+@@ -3705,12 +3706,12 @@ final class WasmStringRuntimeBuilder {
+ 	// Returns a fresh cons chain of the elements of the list in param 0 from index
+ 	// startIdx up to endIdx (or to the end when param 2, the end, is nil). A range the
+ 	// list cannot supply -- a negative start, a start past a given end, a list that
+-	// runs out before start or before a given end -- leaves the walk it already does
+-	// for the block around it, and only then is the whole list counted into `len` and
+-	// `refuse` emitted (which never returns). A valid range pays the two tests in front
+-	// of the walk and nothing per cell.
++	// runs out before start or before a given end, a walk to the end that meets a dotted
++	// list's tail -- leaves the walk it already does and falls through to the refusal
++	// behind it. A valid range pays the two tests in front of the walk and nothing per
++	// cell.
+ 	private static void emitSubseqList(WasmWriter w, int node, int head, int tail, int newc, int startIdx, int endIdx,
+-			int ii, boolean identityHash, int len, Runnable refuse) {
++			int ii, boolean identityHash) {
+ 		w.write(Instruction.BLOCK, 0x40); // refused
+ 		// startIdx < 0 || (end given && startIdx > endIdx): refused
+ 		get(w, startIdx);
+@@ -3762,26 +3763,24 @@ final class WasmStringRuntimeBuilder {
+ 		set(w, ii);
+ 		w.write(Instruction.BLOCK, 0x40);
+ 		w.write(Instruction.LOOP, 0x40);
+-		// up to a given endIdx: stop at it, and a non-cons node first is a list shorter
+-		// than end; to the end: stop at the first non-cons node
++		// stop at a given endIdx, or without one at nil; another node that is no cons is
++		// a list shorter than end, or a dotted one
+ 		emitEndGiven(w);
+ 		w.write(Instruction.IF, 0x40);
+ 		get(w, ii);
+ 		get(w, endIdx);
+ 		w.write(Instruction.I32_GE_S);
+ 		w.write(Instruction.BR_IF, 2);
+-		get(w, node);
+-		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+-		w.writeHeapType(WasmLispCompiler.TYPE_CONS);
+-		w.write(Instruction.I32_EQZ);
+-		w.write(Instruction.BR_IF, 3);
+ 		w.write(Instruction.ELSE);
+ 		get(w, node);
++		w.write(Instruction.REF_IS_NULL);
++		w.write(Instruction.BR_IF, 2);
++		w.write(Instruction.END);
++		get(w, node);
+ 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+ 		w.writeHeapType(WasmLispCompiler.TYPE_CONS);
+ 		w.write(Instruction.I32_EQZ);
+ 		w.write(Instruction.BR_IF, 2);
+-		w.write(Instruction.END);
+ 		// newc = cons(car(node), nil)
+ 		get(w, node);
+ 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+@@ -3825,28 +3824,20 @@ final class WasmStringRuntimeBuilder {
+ 		get(w, head);
+ 		w.write(Instruction.RETURN);
+ 		w.write(Instruction.END); // refused
+-		// len = the number of conses; refuse
+-		get(w, 0);
+-		set(w, node);
+-		i32(w, 0);
+-		set(w, len);
+-		w.write(Instruction.BLOCK, 0x40);
+-		w.write(Instruction.LOOP, 0x40);
+-		get(w, node);
+-		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+-		w.writeHeapType(WasmLispCompiler.TYPE_CONS);
+-		w.write(Instruction.I32_EQZ);
+-		w.write(Instruction.BR_IF, 1);
+-		emitCdr(w, node);
+-		set(w, node);
+-		get(w, len);
+-		i32(w, 1);
+-		w.write(Instruction.I32_ADD);
+-		set(w, len);
+-		w.write(Instruction.BR, 0);
+-		w.write(Instruction.END);
+-		w.write(Instruction.END);
+-		refuse.run();
++	}
++
++	// The refusal of a range the list in param 0 cannot supply. Its length, which the
++	// report names, is _seq_len's: a dotted list is refused there, whatever its range.
++	private static void emitListBoundsError(WasmWriter w, boolean ehMode,
++			WasmLispCompiler.StringTable.@Nullable StringEntry boundsForLength, int len) {
++		if (ehMode) {
++			get(w, 0);
++			w.write(Instruction.CALL);
++			w.writeUnsignedLeb128(WasmLispCompiler.FUNC_SEQ_LEN);
++			WasmEmitHelper.castI31GetS(w);
++			set(w, len);
++		}
++		emitSubseqBoundsError(w, ehMode, boundsForLength, "list", len);
+ 	}
+ 
+ 	/**
+@@ -3855,10 +3846,11 @@ final class WasmStringRuntimeBuilder {
+ 	 * vector is measured by {@code _seq_len} and its range tested as {@code _subseq}
+ 	 * tests one; a list is walked only as far as the larger bound, after a negative start
+ 	 * or a start past a given end is refused, and counted whole only on the way to the
+-	 * report. A refusal is {@code subseq}'s -- {@code _subseq_bad} with the sequence's
+-	 * kind in EH mode, a bare {@code unreachable} outside it. The bounds are params 1 and
+-	 * 2 as given (the end nil for the length), which is what the report reads;
+-	 * {@code seq} is a sequence the caller has checked.
++	 * report, where a dotted one is {@code _seq_len}'s type-error. A refusal is
++	 * {@code subseq}'s -- {@code _subseq_bad} with the sequence's kind in EH mode, a bare
++	 * {@code unreachable} outside it. The bounds are params 1 and 2 as given (the end nil
++	 * for the length), which is what the report reads; {@code seq} is a sequence the
++	 * caller has checked.
+ 	 * @param ehMode whether the module is in EH mode
+ 	 * @param boundsForLength {@code " for string of length "}, non-null exactly when
+ 	 * {@code ehMode}
+@@ -3970,28 +3962,7 @@ final class WasmStringRuntimeBuilder {
+ 		w.write(Instruction.BR, 0);
+ 		w.write(Instruction.END); // loop
+ 		w.write(Instruction.END); // refused
+-		// len = the number of conses; the list report
+-		get(w, 0);
+-		set(w, node);
+-		i32(w, 0);
+-		set(w, len);
+-		w.write(Instruction.BLOCK, 0x40);
+-		w.write(Instruction.LOOP, 0x40);
+-		get(w, node);
+-		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+-		w.writeHeapType(WasmLispCompiler.TYPE_CONS);
+-		w.write(Instruction.I32_EQZ);
+-		w.write(Instruction.BR_IF, 1);
+-		emitCdr(w, node);
+-		set(w, node);
+-		get(w, len);
+-		i32(w, 1);
+-		w.write(Instruction.I32_ADD);
+-		set(w, len);
+-		w.write(Instruction.BR, 0);
+-		w.write(Instruction.END);
+-		w.write(Instruction.END);
+-		emitSubseqBoundsError(w, ehMode, boundsForLength, "list", len);
++		emitListBoundsError(w, ehMode, boundsForLength, len);
+ 		w.write(Instruction.END); // done
+ 		w.write(Instruction.REF_NULL);
+ 		w.writeHeapType(Type.EQ);
+diff --git a/src/main/java/am/ik/rontolisp/eval/Environment.java b/src/main/java/am/ik/rontolisp/eval/Environment.java
+index 28b6134f5..f2d047e84 100644
+--- a/src/main/java/am/ik/rontolisp/eval/Environment.java
++++ b/src/main/java/am/ik/rontolisp/eval/Environment.java
+@@ -5848,9 +5848,10 @@ public final class Environment implements Scope {
+ 	 * range and refused with {@code subseq}'s {@code type-error}
+ 	 * ({@link #subseqBoundsError}): {@code 0 <= start <= end <= length}, a nil end
+ 	 * meaning the length. A list is walked only as far as the larger bound and counted
+-	 * whole only for the report; anything that is no sequence is left to the operator's
+-	 * own check. The {@code %check-bounds} built-in, and the check every runtime twin of
+-	 * a bounded operator makes before it reads an element.
++	 * whole only for the report, where a dotted one is {@code length}'s type-error;
++	 * anything that is no sequence is left to the operator's own check. The
++	 * {@code %check-bounds} built-in, and the check every runtime twin of a bounded
++	 * operator makes before it reads an element.
+ 	 * @param seq the sequence as given
+ 	 * @param start the start as given
+ 	 * @param end the end as given, nil or null when omitted
+@@ -5871,11 +5872,7 @@ public final class Environment implements Scope {
+ 					return;
+ 				}
+ 			}
+-			int length = 0;
+-			for (LispVal cur = seq; cur instanceof LispCons cell; cur = cell.cdr()) {
+-				length++;
+-			}
+-			throw subseqBoundsError("list", start, givenEnd, length);
++			throw subseqBoundsError("list", start, givenEnd, listLength(seq));
+ 		}
+ 		String kind;
+ 		int length;
+@@ -5944,7 +5941,12 @@ public final class Environment implements Scope {
+ 					cur = cell.cdr();
+ 				}
+ 				int end = (endArg != null) ? subseqBound(endArg) : elements.size();
+-				if (start < 0 || end > elements.size() || start > end) {
++				boolean refused = start < 0 || end > elements.size() || start > end;
++				if (refused || endArg == null) {
++					// a tail behind a given end is not looked at
++					requireListEnd(LispNames.LENGTH, cur, OperandTypes.Kind.SEQUENCE);
++				}
++				if (refused) {
+ 					throw subseqBoundsError("list", startArg, endArg, elements.size());
+ 				}
+ 				LispVal result = LispNil.INSTANCE;
+@@ -6028,19 +6030,6 @@ public final class Environment implements Scope {
+ 			if (args.get(0) instanceof LispIntVector iv) {
+ 				return iv.copy();
+ 			}
+-			if (args.get(0) instanceof LispCons || args.get(0) instanceof LispNil) {
+-				List<LispVal> elements = new ArrayList<>();
+-				LispVal cur = args.get(0);
+-				while (cur instanceof LispCons cell) {
+-					elements.add(cell.car());
+-					cur = cell.cdr();
+-				}
+-				LispVal result = LispNil.INSTANCE;
+-				for (int i = elements.size() - 1; i >= 0; i--) {
+-					result = new LispCons(elements.get(i), result);
+-				}
+-				return result;
+-			}
+ 			return subseq.body().apply(List.of(args.get(0), new LispInteger(0)));
+ 		}));
+ 		env.defineFunction(LispNames.STRING_EQ, new LispFunction(LispNames.STRING_EQ, args -> {
+@@ -6149,17 +6138,8 @@ public final class Environment implements Scope {
+ 		if (val instanceof LispIntVector iv) {
+ 			return iv.length();
+ 		}
+-		if (val instanceof LispNil) {
+-			return 0;
+-		}
+-		if (val instanceof LispCons) {
+-			int n = 0;
+-			LispVal cur = val;
+-			while (cur instanceof LispCons cell) {
+-				n++;
+-				cur = cell.cdr();
+-			}
+-			return n;
++		if (val instanceof LispNil || val instanceof LispCons) {
++			return listLength(val);
+ 		}
+ 		if (val instanceof LispFloatArray packed && packed.rank() == 1) {
+ 			return packed.totalSize();
+@@ -6418,6 +6398,18 @@ public final class Environment implements Scope {
+ 		}
+ 	}
+ 
++	// The number of conses of a list, a dotted one refused as length refuses it.
++	private static int listLength(LispVal list) {
++		int count = 0;
++		LispVal cur = list;
++		while (cur instanceof LispCons cell) {
++			count++;
++			cur = cell.cdr();
++		}
++		requireListEnd(LispNames.LENGTH, cur, OperandTypes.Kind.SEQUENCE);
++		return count;
++	}
++
+ 	/**
+ 	 * A bounding index or size given to {@code name}: one that is no integer -- a nil
+ 	 * start included, which is no bound -- is the operator's {@code INTEGER} type-error,

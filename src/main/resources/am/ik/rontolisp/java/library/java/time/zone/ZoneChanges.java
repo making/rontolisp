@@ -41,17 +41,13 @@ import java.util.List;
 
 final class ZoneChanges extends ZoneRules {
 
-    /** The regions read so far and their names: few, so they are looked through. */
-    private static String[] names = new String[4];
+    /** The region read last, which leads to those before it: few, so they are looked through. */
+    private static Region read;
 
     /** The names of the regions the program holds, and of a table of what length (held). */
     private static String[] held;
 
     private static int length;
-
-    private static ZoneRules[] read = new ZoneRules[4];
-
-    private static int count;
 
     /** What is being read, and where: one region at a time (find). */
     private static String text;
@@ -133,6 +129,23 @@ final class ZoneChanges extends ZoneRules {
 
     // ---- the table of the program
 
+    /** A region read, by its name. */
+    private static final class Region {
+
+        final String name;
+
+        final ZoneRules rules;
+
+        /** The one read before it, or null. */
+        final Region before;
+
+        Region(String name, ZoneRules rules, Region before) {
+            this.name = name;
+            this.rules = rules;
+            this.before = before;
+        }
+    }
+
     /** The table of the program being compiled, a constant of it. */
     private static native String table0();
 
@@ -153,9 +166,9 @@ final class ZoneChanges extends ZoneRules {
 
     /** The rules of a region by its name, or null where the program holds none of it. */
     static synchronized ZoneRules find(String id) {
-        for (int i = 0; i < count; i++) {
-            if (names[i].equals(id)) {
-                return read[i];
+        for (Region known = read; known != null; known = known.before) {
+            if (known.name.equals(id)) {
+                return known.rules;
             }
         }
         if (place(id) < 0) {
@@ -171,18 +184,7 @@ final class ZoneChanges extends ZoneRules {
             next = text.indexOf(' ', next) + 1;
         }
         ZoneRules rules = region(text.indexOf(' ', next));
-        if (count == names.length) {
-            String[] moreNames = new String[count * 2];
-            ZoneRules[] more = new ZoneRules[count * 2];
-            for (int i = 0; i < count; i++) {
-                moreNames[i] = names[i];
-                more[i] = read[i];
-            }
-            names = moreNames;
-            read = more;
-        }
-        names[count] = id;
-        read[count++] = rules;
+        read = new Region(id, rules, read);
         return rules;
     }
 

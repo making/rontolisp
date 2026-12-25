@@ -184,12 +184,24 @@ final class JvmCharCompiler {
 	/**
 	 * Compiles {@code (%check-character x 'op)}: {@code x}, left on the stack when it is
 	 * a character ({@code int[]}) and otherwise {@code op}'s {@code CHARACTER} type-error
-	 * ({@link #emitSiteTypeError}).
+	 * ({@link #emitSiteTypeError}). A store into an array
+	 * ({@code (%check-character x 'op array)}) refuses it only where that is a string.
 	 */
 	static void compileCheckCharacter(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
 		LispVal opForm = LispMacroExpander.checkOperatorForm(cons);
-		JvmExprCompiler.compileExpr(cons.toList().get(1), ctx, className);
+		List<LispVal> parts = cons.toList();
+		JvmExprCompiler.compileExpr(parts.get(1), ctx, className);
 		ctx.body.dup().instanceOf(JvmEmitHelper.charArrayClass(ctx));
+		if (parts.size() > 3) {
+			MethodCode.Label stored = ctx.body.newLabel();
+			ctx.body.ifne(stored);
+			JvmExprCompiler.compileExpr(
+					new LispCons(new LispSymbol(LispNames.STRINGP), new LispCons(parts.get(3), LispNil.INSTANCE)), ctx,
+					className);
+			emitSiteTypeError(cons, ctx, className, Opcode.IFNULL, OperandTypes.Kind.CHARACTER);
+			ctx.body.labelBinding(stored);
+			return;
+		}
 		if (opForm != null) {
 			emitSiteTypeErrorRuntime(opForm, ctx, className, Opcode.IFNE, OperandTypes.Kind.CHARACTER);
 		}
@@ -373,9 +385,23 @@ final class JvmCharCompiler {
 	 * that function's #' wrapper from the shaker.
 	 */
 	static void compileCheckSequence(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
-		JvmLispCompiler.FunctionInfo helper = ctx.functions.get(LispNames.CHECK_SEQUENCE_RUNTIME);
+		compileSharedCheck(cons, LispNames.CHECK_SEQUENCE_RUNTIME, LispMacroExpander::checkSequenceInline, ctx,
+				className);
+	}
+
+	/**
+	 * Compiles {@code (%check-count n 'op)}: a call of the program's shared
+	 * {@code %check-count-runtime}, as {@link #compileCheckSequence} does.
+	 */
+	static void compileCheckCount(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
+		compileSharedCheck(cons, LispNames.CHECK_COUNT_RUNTIME, LispMacroExpander::checkCountInline, ctx, className);
+	}
+
+	private static void compileSharedCheck(LispCons cons, String runtime,
+			java.util.function.Function<LispCons, LispVal> inline, JvmLispCompiler.Ctx ctx, String className) {
+		JvmLispCompiler.FunctionInfo helper = ctx.functions.get(runtime);
 		if (helper == null) {
-			JvmExprCompiler.compileExpr(LispMacroExpander.checkSequenceInline(cons), ctx, className);
+			JvmExprCompiler.compileExpr(inline.apply(cons), ctx, className);
 			return;
 		}
 		String reported = OperandTypes.reportedOperator(LispMacroExpander.checkSequenceOperator(cons));
@@ -393,36 +419,24 @@ final class JvmCharCompiler {
 	}
 
 	/**
-	 * Compiles {@code (%check-stream x 'op designator-p)}: a call to the shared
-	 * {@code %check-stream-runtime} with the operator's name as its token, as
-	 * {@link #compileCheckSequence} does -- and, where a stream can be a value, what the
-	 * operator needs of it -- and the value alone in a class that holds no such defun.
-	 * Where the checks resolve the designator, the stream nil stands for takes the place
-	 * of {@code designator-p}, and a {@code format} destination has a helper of its own.
+	 * Compiles {@code (%check-stream x 'op designator-p)}: a call to the class's shared
+	 * helper ({@link StreamOperandChecks#helperCall}) with the operator's name as its
+	 * token, as {@link #compileCheckSequence} does, and the value alone in a class that
+	 * holds no such defun.
 	 */
 	static void compileCheckStream(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
 		List<LispVal> parts = cons.toList();
-		JvmLispCompiler.FunctionInfo helper = ctx.functions.get(LispNames.CHECK_STREAM_RUNTIME);
-		if (helper == null) {
+		if (!ctx.functions.containsKey(LispNames.CHECK_STREAM_RUNTIME)) {
 			JvmExprCompiler.compileExpr(parts.get(1), ctx, className);
 			return;
 		}
-		String operator = LispMacroExpander.checkListOperator(cons);
-		LispVal designator = parts.get(3);
+		LispCons call = StreamOperandChecks.helperCall(cons, parts.get(2), ctx.usesStreamValues,
+				ctx.resolvesStreamDesignators, ctx.globals::contains);
+		JvmLispCompiler.FunctionInfo helper = Objects
+			.requireNonNull(ctx.functions.get(((LispSymbol) call.car()).name()));
 		List<Runnable> args = new java.util.ArrayList<>();
-		args.add(() -> JvmExprCompiler.compileExpr(parts.get(1), ctx, className));
-		if (ctx.resolvesStreamDesignators && StreamOperandChecks.isFormatDestination(operator, designator)) {
-			helper = Objects.requireNonNull(ctx.functions.get(LispNames.CHECK_FORMAT_DESTINATION_RUNTIME));
-		}
-		else {
-			LispVal designated = ctx.resolvesStreamDesignators
-					? StreamOperandChecks.designated(operator, designator, ctx.globals::contains) : designator;
-			args.add(() -> JvmEmitHelper.compileUnspelledLiteral(operator, ctx));
-			args.add(() -> JvmExprCompiler.compileExpr(designated, ctx, className));
-			if (ctx.usesStreamValues) {
-				args.add(() -> JvmExprCompiler.compileExpr(StreamOperandChecks.neededAbilities(operator), ctx,
-						className));
-			}
+		for (LispVal argument : ((LispCons) call.cdr()).toList()) {
+			args.add(() -> JvmExprCompiler.compileExpr(argument, ctx, className));
 		}
 		JvmPhysicalArgs.emit(ctx, className, helper, args);
 		JvmTailBounce.emitDirectCall(helper, null, ctx, className);

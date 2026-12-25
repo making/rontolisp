@@ -64,9 +64,11 @@ Builders in `LispMacroExpander`, each the body its `expand*` used to inline:
 (`LispNames.REPLACE_BULK`, emitted ONLY in the narrow helper's body by `replaceDispatch` and in
 `subseq`'s general-array arm, `.kb/subseq-runtime.md`): true =
 the n elements moved in one engine-level copy, nil = nothing happened and the loop runs.
-`WasmArrayCompiler.compileReplaceBulk` fires only for DISTINCT packed integer vectors of the SAME
-width with in-bounds non-negative i31 bounds, then one `array.copy`; it declines everything else so
-the loop keeps owning the error shape. **Two distinct general vectors move the same way**
+`WasmArrayCompiler.compileReplaceBulk` fires only for packed integer vectors of the SAME
+width with in-bounds non-negative i31 bounds, then one `array.copy`; it declines everything else (a list
+source too) so the loop keeps owning the error shape. One object as both is taken: `sourceDetached`
+hands it over only with `start1 <= start2`, where the forward loop is `array.copy`'s move (1,000 elements
+shifted down 55 -> 1 us; `_bulkCopy` declines it and the loop runs). **Two general vectors move the same way**
 (`emitGeneralBulkCopy`, 2026-11-16): both cells name storage of their own (rank 1, no view:
 `CELL_STORAGE_FIELD`, `.kb/adjustable-arrays.md`), the destination's marker (`meta.cdr.cdr`) is 0 --
 it remembers no element type and is no character vector, whose stores check their value -- and both
@@ -108,24 +110,44 @@ only `start1 > start2` reads elements it has overwritten (`#(1 1 1 1 5)` for
 `sourceDetached` wraps both destructive arms (array, list) in
 `(let* ((src (if (and (eq r1 r2) (< s2 s1)) (subseq r2 s2 (+ s2 n)) r2)) (o (if (eq src r2) s2 0))) ...)`
 and they read through `src`/`o` -- a copy rather than a backward walk because a list source cannot
-be walked backward. The string rebuild arm reads with `subseq` and never needed it.
+be walked backward. An inline site's string rebuild reads with `subseq` and never needed it.
 The interpreter's native `replace` reads the region into an array first under the same condition
 (its string path, `LispString.replaceInPlace`, was already right). The `#'replace` / `#'fill`
 wrappers forward their bounding keywords (`BuiltinFunctionWrappers.boundingKeywords`); they took
 two arguments only.
 
+## An element a string cannot hold
+**A string refuses an element or item that is no character at the store**, `REPLACE:` / `FILL: The value X is not
+of type CHARACTER`, on every backend: the compiled stores took anything, and the next read trapped on wasm.
+`(%check-character x 'op array)` is `x` unless `array` is a mutable character vector; the check of the
+element comes first, so an element that is one costs a type test. `replace` checks each element as it
+stores it (those before stay), `fill` its item once, an empty range included, both as SBCL. wasm
+compiles it to `x` alone outside EH mode and where no mutable character vector can exist
+(`Ctx.charvecPossible`). `(setf subseq)` is `replace`'s. ci-spec `replace-into-a-list`,
+`string-stores-and-row-major-subscripts-name-the-operator`.
+
+The array arm is ONE loop over either source, a cursor or an `aref`: the check in two loops was two
+checks and two copies of the store. The element is bound in front of the store, whose three arms each
+compile their value. The wide helpers copy a string literal and call the array ones: a `concatenate` of three
+`subseq`s was a second place to check. 2026-12-25, `--optimize=size`, with the checks: `%replace-runtime-array`
+823 -> 623 B, `%replace-runtime` 311 -> 273, `%fill-runtime` 194 -> 126, `%fill-runtime-array` 117 -> 143;
+raw / gzip -9 hello-clack -269 / -148, hello-ningle -168 / -42, httpbin -173 / -116, spring-di -371 / -151, the
+byte fields and shifts of [integer-bitwise-fast-paths.md](integer-bitwise-fast-paths.md) included. Fuel an
+element: a list source 183 -> 104, a string or a general one within 4%, a packed vector into a wider one
+118 -> 151 (the element is boxed in between).
+
 ## The arms
 - **`replace` into a LIST** used to fall through to the immutable-string rebuild (JVM
   `ClassCastException`, WASM printing `"(1)(9 9)(4 5)"`, and `(setf (subseq l ...))` a silent
-  no-op). Dispatch is now `%arrayp` -> element store, else `listp` -> a `nthcdr`/`rplaca` cursor
-  walk, else the string rebuild.
+  no-op). An inline site's dispatch is `%arrayp` -> element store, else `listp` -> a `nthcdr`/`rplaca`
+  cursor walk, else the string rebuild; the wide helper's is `listp`, else the array helper over the array
+  or a string literal's `copy-seq`. A program with a destination nothing proves, `--optimize=size`,
+  2026-12-25: 10,526 -> 6,370 B (`WasmLispCompilerTest`
+  `aProvenArrayDestinationLeavesTheSharedRuntimesNonArrayArmsWithoutACaller`).
 - **A LIST source is walked with a cursor, not indexed with `elt`** (every `elt` was an `nth` walk
-  from the head: quadratic), with a `(null cell)` stop. A range the source lacks no longer
-  reaches it: `(replace <array> '(1 2) :end2 4)` is refused up front on every backend, where the
-  compile paths copied what there was and stopped and the interpreter signalled `sequence-ref`
-  from the missing element. The `search`/`mismatch` prelude bodies took the same cursor but could
-  NOT take the same stop (`.kb/seq-coerce-runtime.md`); theirs falls back to the `elt` call,
-  which is why theirs grew where this one shrank.
+  from the head: quadratic). A range the source lacks does not reach it: `(replace <array> '(1 2)
+  :end2 4)` is refused up front on every backend. The `search`/`mismatch` prelude bodies take the same
+  cursor and fall back to the `elt` call (`.kb/seq-coerce-runtime.md`).
 - The list DESTINATION arm's SOURCE read likewise falls back rather than stopping:
   `(if (consp c) (prog1 (car c) (setq c (cdr c))) (elt r2 (+ vs2 k)))`, seeded
   `(nthcdr start2 source)` only when the source is `listp` and `start2` a non-negative integer.
