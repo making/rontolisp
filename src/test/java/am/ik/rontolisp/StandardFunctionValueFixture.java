@@ -96,7 +96,7 @@ public final class StandardFunctionValueFixture {
 			"((NIL T T) NIL T (2 3) (4) 4 (T T NIL) T)", "(EQUAL T 1.5 1.0)",
 			"(\"out\" T T NIL T \"bc\" \"xyz\" \"syn\")", "(3 T T T T NIL)", "(SFV-GONE NIL)", "(T T T T T)",
 			"(\"ARRAYP expects 1 argument, got 0\" \"EXPORT expects at most 2 arguments, got 3\""
-					+ " \"CLOSE expects 1 or 3 arguments, got 2\" \"CLOSE expects 1 or 3 arguments, got 4\""
+					+ " \"CLOSE expects keyword arguments :ABORT, got: 1\" \"CLOSE expects keyword arguments :ABORT, got: 1\""
 					+ " \"MAKE-STRING-INPUT-STREAM expects at least 1 argument, got 0\""
 					+ " \"MAKE-SYNONYM-STREAM expects 1 argument, got 0\")");
 

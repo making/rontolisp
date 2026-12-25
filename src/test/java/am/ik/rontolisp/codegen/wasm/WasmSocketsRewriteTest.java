@@ -171,6 +171,12 @@ class WasmSocketsRewriteTest {
 		assertThat(rewriteInDefun("(read-sequence seq s :junk 1)")).contains("(READ-SEQUENCE ");
 		assertThat(rewriteInDefun("(write-sequence seq s :junk 1)")).contains("(WRITE-SEQUENCE ");
 		assertThat(rewriteInDefun("(read-line s nil nil nil nil)")).contains("(READ-LINE ");
+		assertThat(rewriteInDefun("(close s :junk 1)")).contains("(CLOSE S :JUNK 1)");
+		// close ignores :abort, but a method on it reads the pair.
+		assertThat(rewriteInDefun("(close s :abort t)")).contains("(RONTOLISP::%IO-CLOSE S)");
+		assertThat(rewritten(COMPONENT + "(defmethod close ((b box) &key abort) abort)",
+				"(defun probe (s) (close s :abort t))"))
+			.contains("(CLOSE S :ABORT T)");
 		// A list where no form goes is no call at all: a lexical variable named like a
 		// stream built-in (legal, CLHS 11.1.2.1.2.1), a case key, a loop pattern. Read as
 		// a call, (let ((close s)) ...) bound %io-close and left close unbound, and

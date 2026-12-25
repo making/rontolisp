@@ -3931,7 +3931,7 @@ public final class LispMacroExpander {
 	 *       &lt;close of __cls_v&gt;
 	 *       t))
 	 * </pre>
-	 * @param cons the close call ({@code :abort} allowed)
+	 * @param cons the close call
 	 * @param standardErrorHandle the handle the {@code *error-output*} value wraps
 	 * @param close builds the backend's own close of the bound temporary
 	 * @return the marking form, or the backend's close of {@code cons} itself for a
@@ -3939,8 +3939,7 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal markingClose(LispCons cons, long standardErrorHandle,
 			java.util.function.Function<LispCons, LispVal> close) {
-		LispCons stripped = stripCloseAbort(cons) instanceof LispCons c ? c : cons;
-		List<LispVal> parts = stripped.toList();
+		List<LispVal> parts = cons.toList();
 		if (parts.size() != 2) {
 			return close.apply(cons);
 		}
@@ -9481,12 +9480,13 @@ public final class LispMacroExpander {
 	 *   __open_value)
 	 * </pre>
 	 * @param cons the {@code open} call
-	 * @return the recording form, or null when the call has no filespec or is the inner
-	 * open of a recording form already
+	 * @return the recording form, or null when the call is the inner open of a recording
+	 * form already, or hands a computed option key to the function, which records
 	 */
 	public static @Nullable LispVal recordingStreamPath(LispCons cons) {
 		List<LispVal> parts = cons.toList();
-		if (parts.size() < 2 || parts.get(1) instanceof LispSymbol s && OPEN_ARG_VAR.equals(s.name())) {
+		if (parts.get(1) instanceof LispSymbol s && OPEN_ARG_VAR.equals(s.name())
+				|| hasComputedOpenOptionKey(parts.subList(2, parts.size()))) {
 			return null;
 		}
 		LispSymbol given = new LispSymbol(OPEN_GIVEN_VAR);
@@ -11692,8 +11692,9 @@ public final class LispMacroExpander {
 	 * </pre>
 	 *
 	 * <p>
-	 * A computed option is handed to the interpreter's {@code open} as written
-	 * ({@link OpenAdmission#NATIVE}): it takes every value.
+	 * The options are {@code open}'s arguments and judged as such
+	 * ({@link BuiltinKeywords}). A computed one is handed to the interpreter's
+	 * {@code open} as written ({@link OpenAdmission#NATIVE}): it takes every value.
 	 * @param cons the with-open-file expression
 	 * @return the expanded expression
 	 */
@@ -11734,30 +11735,31 @@ public final class LispMacroExpander {
 		LispVal var = specParts.get(0);
 		LispVal filename = specParts.get(1);
 		List<LispVal> options = specParts.subList(2, specParts.size());
-		// The options are open's arguments, so a repeated one is as in a call; a plist
-		// built at run time (a computed key) is read by getf, leftmost first.
-		KeywordTail leftmost = hasComputedOpenOptionKey(options) ? null : KeywordTail.leftmost(specParts, 2, "__kwl");
+		// CLHS: with-open-file opens with (open filespec . options), a key an argument
+		// form like the rest.
+		LispCons open = new LispCons(new LispSymbol(LispNames.OPEN),
+				listToCons(specParts.subList(1, specParts.size())));
+		boolean computedKey = hasComputedOpenOptionKey(options);
+		if (!computedKey) {
+			LispVal malformed = programErrorOrNull(SourceProvenance.inherit(cons, open),
+					BuiltinKeywords.problem(LispNames.OPEN, specParts, 2));
+			if (malformed != null) {
+				// Nothing is opened, so the body never runs.
+				return malformed;
+			}
+		}
+		if (computedKey || hasIgnoredOpenOption(options)
+				|| admission.nativeOpen() && (hasRuntimeOpenOption(options) || needsOpenExistenceGuard(options))) {
+			// The call reads every option itself: the interpreter's open, and the
+			// compiled call, which leaves out what open ignores and hands a computed key
+			// to the function.
+			return buildWithOpenFileFrom(var, open, parts.subList(2, parts.size()), unwindProtect, true);
+		}
+		KeywordTail leftmost = KeywordTail.leftmost(specParts, 2, "__kwl");
 		if (leftmost != null) {
 			List<LispVal> once = new ArrayList<>(parts);
 			once.set(1, listToCons(leftmost.parts()));
 			return leftmost.wrap(expandWithOpenFile((LispCons) listToCons(once), unwindProtect, admission));
-		}
-		if (admission.nativeOpen() && (hasComputedOpenOptionKey(options) || hasUnknownOpenOptionKey(options)
-				|| hasRuntimeOpenOption(options) || needsOpenExistenceGuard(options))) {
-			// The interpreter's open reads every option itself (CLHS: with-open-file
-			// opens with (open filespec . options)); only the folded literal shape below
-			// stays a leaf.
-			List<LispVal> openParts = new java.util.ArrayList<>(List.of(new LispSymbol(LispNames.OPEN), filename));
-			openParts.addAll(options);
-			return buildWithOpenFileFrom(var, listToCons(openParts), parts.subList(2, parts.size()), unwindProtect,
-					true);
-		}
-		if (hasComputedOpenOptionKey(options) || hasUnknownOpenOptionKey(options)) {
-			// CLHS with-open-file opens with (open filespec . options): a KEY is an
-			// argument form too.
-			return buildWithOpenFileFrom(var,
-					lowerComputedOpenKeys(LispNames.WITH_OPEN_FILE, filename, options, admission),
-					parts.subList(2, parts.size()), unwindProtect, true);
 		}
 		if (hasRuntimeOpenOption(options) || needsOpenExistenceGuard(options)) {
 			// A COMPUTED option value -- a function taking the options as arguments and
@@ -11786,32 +11788,30 @@ public final class LispMacroExpander {
 			}
 		}
 		for (int i = 2; i < specParts.size(); i += 2) {
-			if (specParts.get(i) instanceof LispSymbol key && LispNames.DIRECTION_KEYWORD.equals(key.name())) {
-				if (i + 1 >= specParts.size() || !(specParts.get(i + 1) instanceof LispSymbol dir)
-						|| !(LispNames.INPUT_KEYWORD.equals(dir.name())
-								|| LispNames.OUTPUT_KEYWORD.equals(dir.name()))) {
+			String key = ((LispSymbol) specParts.get(i)).name();
+			LispVal value = specParts.get(i + 1);
+			if (LispNames.DIRECTION_KEYWORD.equals(key)) {
+				if (!(value instanceof LispSymbol dir) || !(LispNames.INPUT_KEYWORD.equals(dir.name())
+						|| LispNames.OUTPUT_KEYWORD.equals(dir.name()))) {
 					throw new UnsupportedOperationException(
 							LispNames.WITH_OPEN_FILE + " :direction must be the literal :input or :output");
 				}
 				direction = dir.name();
 			}
-			else if (specParts.get(i) instanceof LispSymbol key && LispNames.ELEMENT_TYPE_KEYWORD.equals(key.name())) {
-				StreamElementType literalType = i + 1 < specParts.size() ? literalElementType(specParts.get(i + 1))
-						: null;
+			else if (LispNames.ELEMENT_TYPE_KEYWORD.equals(key)) {
+				StreamElementType literalType = literalElementType(value);
 				if (literalType == null) {
 					return unsupportedElementTypeStub(LispNames.WITH_OPEN_FILE);
 				}
 				elementType = literalType;
 			}
-			else if (specParts.get(i) instanceof LispSymbol key && i + 1 < specParts.size() && outputDirection
-					&& isAppendIfExists(key.name(), specParts.get(i + 1))) {
+			else if (outputDirection && isAppendIfExists(key, value)) {
 				// :if-exists :append is REAL (smart-buffer's disk-spill path writes
 				// every chunk past the memory limit with it): it normalizes into the
 				// :append pseudo-direction every backend's open understands.
 				append = true;
 			}
-			else if (specParts.get(i) instanceof LispSymbol key && (":EXTERNAL-FORMAT".equals(key.name())
-					|| ":IF-EXISTS".equals(key.name()) || ":IF-DOES-NOT-EXIST".equals(key.name()))) {
+			else if (!ignorableOpenOptionValue(key, value, outputDirection)) {
 				// Accepted and dropped like open's keyword normalization -- but only
 				// with the value the native behavior already implements (UTF-8, the
 				// create/supersede defaults); any other value must not be silently
@@ -11820,17 +11820,10 @@ public final class LispMacroExpander {
 				// branch of a spliced library, and lack-middleware-backtrace's
 				// file-output branch (:if-exists :append) is dead code in the default
 				// *error-output* configuration.
-				if (i + 1 >= specParts.size()
-						|| !ignorableOpenOptionValue(key.name(), specParts.get(i + 1), outputDirection)) {
-					return callTimeUnsupportedStub(LispNames.WITH_OPEN_FILE + " " + key.name()
-							+ " supports only the native default value (" + (":EXTERNAL-FORMAT".equals(key.name())
-									? ":utf-8" : ":IF-EXISTS".equals(key.name()) ? ":supersede" : ":create or :error")
-							+ ")");
-				}
-			}
-			else {
-				throw new UnsupportedOperationException(
-						LispNames.WITH_OPEN_FILE + " supports only the :direction and :element-type options");
+				return callTimeUnsupportedStub(LispNames.WITH_OPEN_FILE + " " + key
+						+ " supports only the native default value (" + (EXTERNAL_FORMAT_KEYWORD.equals(key) ? ":utf-8"
+								: IF_EXISTS_KEYWORD.equals(key) ? ":supersede" : ":create or :error")
+						+ ")");
 			}
 		}
 		if (append && LispNames.OUTPUT_KEYWORD.equals(direction)) {
@@ -12044,68 +12037,6 @@ public final class LispMacroExpander {
 				LispNames.PROBE_KEYWORD), LispNil.INSTANCE, byDirection);
 	}
 
-	/**
-	 * An {@code open} whose option list has a computed key
-	 * ({@link #hasComputedOpenOptionKey}): the file name and then the keys and values,
-	 * left to right, build the option plist at run time, which the plist dispatch the
-	 * {@code #'open} wrapper runs opens.
-	 * @param operator the surface operator, for the error messages
-	 * @param pathExpr the file-name expression
-	 * @param optionPairs the flat option list as written
-	 * @param admission the computed option values the program can pass
-	 * @return the lowered expression
-	 */
-	public static LispVal lowerComputedOpenKeys(String operator, LispVal pathExpr, List<LispVal> optionPairs,
-			OpenAdmission admission) {
-		List<LispVal> plist = new ArrayList<>();
-		plist.add(new LispSymbol(LispNames.LIST));
-		plist.addAll(optionPairs);
-		LispSymbol path = new LispSymbol(OPEN_KEYS_PATH_VAR);
-		LispSymbol plistVar = new LispSymbol(OPEN_KEYS_PLIST_VAR);
-		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR),
-				listToCons(
-						List.of(listToCons(List.of(path, pathExpr)), listToCons(List.of(plistVar, listToCons(plist))))),
-				checkOpenPlistKeys(plistVar,
-						lowerRuntimeOpenOptions(operator, path, openPlistOptions(plistVar, admission), admission))));
-	}
-
-	/**
-	 * The refusal of an option an option plist built at run time names but {@code open}
-	 * does not take (CLHS 3.5.1.4: an unknown keyword argument is an error), which
-	 * {@link #openPlistOptions}' {@code getf} reads would skip: the {@code #'open}
-	 * wrapper's and a computed-key {@code with-open-file}'s, as the interpreter's
-	 * {@code open} function refuses it.
-	 *
-	 * <pre>
-	 * (do ((k plist (cddr k))) ((null k))
-	 *   (unless (member (car k) '(:direction ...)) (error "OPEN: unsupported option ~s" (car k))))
-	 * </pre>
-	 * @param plist the variable the option plist is bound to
-	 * @param body what runs once every key is one {@code open} takes
-	 * @return the checking form
-	 */
-	public static LispVal checkOpenPlistKeys(LispSymbol plist, LispVal body) {
-		LispSymbol cursor = new LispSymbol(OPEN_KEYS_CURSOR_VAR);
-		LispVal key = callOf(LispNames.CAR, cursor);
-		LispVal known = quoteOf(listToCons(List.of(new LispSymbol(LispNames.DIRECTION_KEYWORD),
-				new LispSymbol(LispNames.ELEMENT_TYPE_KEYWORD), new LispSymbol(IF_EXISTS_KEYWORD),
-				new LispSymbol(IF_DOES_NOT_EXIST_KEYWORD), new LispSymbol(EXTERNAL_FORMAT_KEYWORD))));
-		LispVal refuse = listToCons(List.of(new LispSymbol(LispNames.UNLESS), callOf(LispNames.MEMBER, key, known),
-				listToCons(List.of(new LispSymbol(LispNames.ERROR),
-						new LispString(LispNames.OPEN + ": unsupported option ~s"), key))));
-		LispVal loop = listToCons(List.of(new LispSymbol(LispNames.DO),
-				listToCons(List
-					.of(listToCons(List.of(cursor, plist, callOf(LispNames.CDR, callOf(LispNames.CDR, cursor)))))),
-				listToCons(List.of(callOf(LispNames.NULL, cursor))), refuse));
-		return listToCons(List.of(new LispSymbol(LispNames.PROGN), loop, body));
-	}
-
-	private static final String OPEN_KEYS_CURSOR_VAR = "__open_keys_k";
-
-	private static final String OPEN_KEYS_PATH_VAR = "__open_keys_path";
-
-	private static final String OPEN_KEYS_PLIST_VAR = "__open_keys_plist";
-
 	// (getf plist :option <default>)
 	private static LispVal openGetf(LispSymbol plist, String option, LispVal fallback) {
 		return listToCons(List.of(new LispSymbol(LispNames.GETF), plist, new LispSymbol(option), fallback));
@@ -12127,26 +12058,18 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Whether a keyword-shaped {@code open}/{@code with-open-file} option list names a
-	 * literal key {@code open} does not take. Such a call is an error when it runs (CLHS
-	 * 3.5.1.4), not a program the compiler refuses: it builds its plist at run time like
-	 * a computed key, whose check ({@link #checkOpenPlistKeys}) signals after the file
-	 * name and every option are evaluated.
-	 * @param optionPairs the flat option list
-	 * @return true when a literal key is unknown
+	 * Whether an option list {@link BuiltinKeywords#problem} has accepted names a key
+	 * {@code open} does not read: {@code :allow-other-keys}, or one it admits.
 	 */
-	public static boolean hasUnknownOpenOptionKey(List<LispVal> optionPairs) {
+	private static boolean hasIgnoredOpenOption(List<LispVal> optionPairs) {
+		List<String> read = java.util.Objects.requireNonNull(BuiltinKeywords.of(LispNames.OPEN));
 		for (int i = 0; i < optionPairs.size(); i += 2) {
-			if (optionPairs.get(i) instanceof LispSymbol key && key.name().startsWith(":")
-					&& !OPEN_OPTION_KEYS.contains(key.name())) {
+			if (optionPairs.get(i) instanceof LispSymbol key && !read.contains(key.name())) {
 				return true;
 			}
 		}
 		return false;
 	}
-
-	private static final java.util.Set<String> OPEN_OPTION_KEYS = java.util.Set.of(LispNames.DIRECTION_KEYWORD,
-			LispNames.ELEMENT_TYPE_KEYWORD, ":IF-EXISTS", ":IF-DOES-NOT-EXIST", ":EXTERNAL-FORMAT");
 
 	public static boolean hasRuntimeOpenOption(List<LispVal> optionPairs) {
 		for (int i = 0; i + 1 < optionPairs.size(); i += 2) {
@@ -12265,7 +12188,7 @@ public final class LispMacroExpander {
 	 * can be seen.
 	 * @param operator the surface operator, for the error messages
 	 * @param pathExpr the file-name expression
-	 * @param optionPairs the flat option list as written
+	 * @param optionPairs the flat option list, each key a literal {@code open} reads
 	 * @param admission the computed option values the program can pass beyond the six
 	 * leaves
 	 * @return the lowered expression
@@ -12294,9 +12217,7 @@ public final class LispMacroExpander {
 		LispVal missingAction = null;
 		int temps = 0;
 		for (int i = 0; i + 1 < optionPairs.size(); i += 2) {
-			if (!(optionPairs.get(i) instanceof LispSymbol key) || !key.name().startsWith(":")) {
-				throw new UnsupportedOperationException(operator + " expects :option value pairs");
-			}
+			LispSymbol key = (LispSymbol) optionPairs.get(i);
 			LispVal value = optionPairs.get(i + 1);
 			boolean literal = OpenAdmission.isLiteralOpenOptionValue(key.name(), value);
 			// The temporary is named up front and BOUND only for a computed value, so
@@ -12467,7 +12388,7 @@ public final class LispMacroExpander {
 								List.of(eqKeyword(var, ":UTF-8"), eqKeyword(var, ":DEFAULT"))));
 					}
 				}
-				default -> throw new UnsupportedOperationException(operator + ": unsupported option " + key.name());
+				default -> throw new IllegalArgumentException(operator + " does not read " + key.name());
 			}
 		}
 		LispVal guarded;
@@ -13983,8 +13904,8 @@ public final class LispMacroExpander {
 	 * {@code *standard-input*}'s stream value over {@code t}, that value answers
 	 * {@code t} the same way: unwrapped it would reach the raw close as {@code t}, and
 	 * wasm's closed mark would close the variable's stream for good. Returns null for the
-	 * call the wrapper itself makes, over its own temporary, which closes as before. An
-	 * {@code :abort} pair is dropped unevaluated, as every close compiler drops it.
+	 * call the wrapper itself makes, over its own temporary, which closes as before. A
+	 * call reaches it with its keywords dropped ({@link IgnoredArgument}).
 	 *
 	 * <pre>
 	 * (close s) ->
@@ -14000,9 +13921,6 @@ public final class LispMacroExpander {
 	 * @return the checked call, or null when {@code cons} is already the inner call
 	 */
 	public static @Nullable LispVal checkedClose(LispCons cons, boolean standardStreamValues) {
-		if (stripCloseAbort(cons) instanceof LispCons stripped) {
-			cons = stripped;
-		}
 		List<LispVal> parts = cons.toList();
 		if (parts.size() != 2 || isCheckedClose(cons)) {
 			return null;
@@ -14048,12 +13966,11 @@ public final class LispMacroExpander {
 
 	/**
 	 * The call of {@link #closeRuntimeWrapper(boolean)} a {@code close} site is.
-	 * @param cons the close call ({@code :abort} allowed)
+	 * @param cons the close call
 	 * @return the call, or null for the helper's own close and for a malformed call
 	 */
 	public static @Nullable LispVal sharedClose(LispCons cons) {
-		LispCons call = stripCloseAbort(cons) instanceof LispCons stripped ? stripped : cons;
-		return isCheckedClose(call) || !(call.cdr() instanceof LispCons args) || !(args.cdr() instanceof LispNil) ? null
+		return isCheckedClose(cons) || !(cons.cdr() instanceof LispCons args) || !(args.cdr() instanceof LispNil) ? null
 				: callOf(LispNames.CLOSE_RUNTIME, args.car());
 	}
 
@@ -14088,11 +14005,6 @@ public final class LispMacroExpander {
 	 * @return the expanded expression
 	 */
 	public static LispVal expandCloseOverStream(LispCons cons, boolean synonymStreams, boolean sharedResolver) {
-		// (close s :abort t) is the same close; strip the keyword first, exactly like the
-		// backends' own close compilers do, so the guard accepts both shapes.
-		if (stripCloseAbort(cons) instanceof LispCons stripped) {
-			cons = stripped;
-		}
 		List<LispVal> parts = cons.toList();
 		if (parts.size() != 2) {
 			return programErrorForm(cons, LispNames.CLOSE + " expects 1 argument, got " + (parts.size() - 1));
@@ -15017,8 +14929,7 @@ public final class LispMacroExpander {
 	 */
 	public static @Nullable LispVal forgettingClose(LispCons cons,
 			java.util.function.Function<LispCons, LispVal> close) {
-		LispCons stripped = stripCloseAbort(cons) instanceof LispCons s ? s : cons;
-		List<LispVal> parts = stripped.toList();
+		List<LispVal> parts = cons.toList();
 		if (parts.size() != 2) {
 			return null;
 		}
@@ -49783,22 +49694,6 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Normalizes {@code (close stream :abort expr)} to plain {@code (close stream)}:
-	 * every rontolisp close is effectively an aborting close (no buffered data survives
-	 * it), so the option adds nothing. The abort expression is dropped unevaluated (call
-	 * sites pass a variable). Returns null when the form is not that shape.
-	 * @param cons the close expression
-	 * @return the 1-argument close, or null
-	 */
-	public static @org.jspecify.annotations.Nullable LispVal stripCloseAbort(LispCons cons) {
-		List<LispVal> parts = cons.toList();
-		if (parts.size() == 4 && parts.get(2) instanceof LispSymbol kw && LispNames.ABORT_KEYWORD.equals(kw.name())) {
-			return listToCons(List.of(parts.get(0), parts.get(1)));
-		}
-		return null;
-	}
-
-	/**
 	 * The call-time stub the compiled backends lower {@code handler-bind} to: an
 	 * unconditional {@code error}. Its handlers would have to run at the signal point
 	 * without unwinding, which no backend's condition machinery models; the stub keeps a
@@ -56273,11 +56168,7 @@ public final class LispMacroExpander {
 			return keywordError;
 		}
 		if (computesSequenceType(cons)) {
-			List<LispVal> call = new java.util.ArrayList<>();
-			call.add(new LispSymbol(LispNames.FUNCALL));
-			call.add(listToCons(List.of(new LispSymbol(LispNames.FUNCTION), new LispSymbol(LispNames.MAKE_SEQUENCE))));
-			call.addAll(parts.subList(1, parts.size()));
-			return listToCons(call);
+			return callOfFunctionValue(cons);
 		}
 		LispVal type = literalSequenceType(parts.get(1), registry);
 		int length = LispNames.sequenceTypeLength(type);
@@ -56307,6 +56198,19 @@ public final class LispMacroExpander {
 		refused.add(listToCons(List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL), parts.get(1),
 				quoteOf(LispNames.MAKE_SEQUENCE), quoteOf("SEQUENCE"))));
 		return listToCons(refused);
+	}
+
+	/**
+	 * A call as a call of the operator's function value,
+	 * {@code (funcall #'open path key value)}: for an argument the call's own lowering
+	 * takes as a literal alone and the function reads when it runs. The compilers' gate
+	 * has to be told that the program takes the value.
+	 * @param call the call, spelling the operator by its canonical name
+	 * @return the call of the function
+	 */
+	public static LispVal callOfFunctionValue(LispCons call) {
+		return new LispCons(new LispSymbol(LispNames.FUNCALL),
+				new LispCons(callOf(LispNames.FUNCTION, call.car()), call.cdr()));
 	}
 
 	/**
