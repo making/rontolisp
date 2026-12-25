@@ -267,7 +267,9 @@ Two disciplines share the linear scratch at `HEAP_PTR_ADDR`:
 - **Reserved for a parse** -- `_read_str` (`FUNC_READ_STR`, `read-from-string`) advances past the text
   it stages, so what the parse interns stacks above the bytes still unread, and pops the staging after
   it UNLESS a name was interned above. The stop index counts the popped bytes, so nothing may allocate
-  before `WasmReadFromStringCompiler.compileEnd` has. `_load` does not pop its text.
+  before `WasmReadFromStringCompiler.compileEnd` has. `_load` pops its file's text the same way behind
+  the last form or a form it refuses; a form that throws through it leaves the text there. Pin:
+  `WasmLispCompilerIntegrationTest#loadMultipleForms` (800 loads of 160 KB in 64 MB).
 - **Every write above `HEAP_PTR` grows the memory first** (`WasmEmitHelper.emitGrowHeapTo`), a
   one-byte one too: an advance grows to its own top and no further, so `HEAP_PTR` can stand at the
   very end of the memory. Where the length is the input's, the guard is in the loop, in front of the
