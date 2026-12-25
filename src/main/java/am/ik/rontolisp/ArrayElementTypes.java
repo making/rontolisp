@@ -133,7 +133,7 @@ public final class ArrayElementTypes {
 	public static int codeOf(@Nullable LispVal elementType) {
 		LispVal spec = unquote(elementType);
 		if (spec instanceof LispSymbol sym) {
-			return switch (localName(sym.name())) {
+			return switch (sym.standardTypeName()) {
 				case "CHARACTER", "BASE-CHAR", "STANDARD-CHAR" -> CHARACTER; // CHARACTER_SPELLINGS
 				case LispNames.SINGLE_FLOAT -> SINGLE_FLOAT;
 				case LispNames.DOUBLE_FLOAT -> DOUBLE_FLOAT;
@@ -248,11 +248,6 @@ public final class ArrayElementTypes {
 			return rest.car();
 		}
 		return elementType;
-	}
-
-	private static String localName(String name) {
-		int colon = name.lastIndexOf(':');
-		return colon >= 0 ? name.substring(colon + 1) : name;
 	}
 
 }

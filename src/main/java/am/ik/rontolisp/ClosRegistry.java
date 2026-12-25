@@ -595,6 +595,10 @@ public final class ClosRegistry {
 				&& this.seededMethodMetaobjectFamilies.size() == METHOD_METAOBJECT_FAMILIES.size()) {
 			return;
 		}
+		if (isRegisteredType(typeName)) {
+			// The program's own type of the name, or a class seeded already.
+			return;
+		}
 		PackageRegistry.QualifiedName qualified = PackageRegistry.splitQualified(typeName);
 		String member = (qualified == null ? typeName : qualified.member()).toUpperCase(java.util.Locale.ROOT);
 		if (FUNCALLABLE_CLASS_NAMES.contains(member)) {
@@ -1485,6 +1489,26 @@ public final class ClosRegistry {
 	public static final List<String> FIND_CLASS_ONLY_CLASS_NAMES = List.of("STANDARD-OBJECT", "SEQUENCE", "LIST",
 			"NUMBER", "REAL", "RATIONAL", "STRUCTURE-OBJECT", "PACKAGE", "LOGICAL-PATHNAME", "RESTART",
 			"STRUCTURE-CLASS");
+
+	/**
+	 * The names of the types this registry holds no entry of: the built-in classes, the
+	 * MOP and method metaobject classes until they are seeded, the atomic type specifiers
+	 * of CLHS Figure 4-2 that name no class here, and rontolisp's own. The condition
+	 * classes are registered from the start.
+	 */
+	private static final Set<String> UNREGISTERED_TYPE_NAMES = unregisteredTypeNames();
+
+	private static Set<String> unregisteredTypeNames() {
+		Set<String> names = new java.util.HashSet<>(BUILTIN_CLASS_NAMES);
+		names.addAll(FIND_CLASS_ONLY_CLASS_NAMES);
+		names.addAll(List.of(CLASS_NAME, STANDARD_CLASS_NAME, BUILT_IN_CLASS_NAME, "GENERIC-FUNCTION",
+				"STANDARD-GENERIC-FUNCTION", "METHOD", "STANDARD-METHOD", "METHOD-COMBINATION"));
+		names.addAll(List.of("NIL", "ATOM", "BASE-CHAR", "BASE-STRING", LispNames.BFLOAT16, "BIGNUM", "BIT",
+				"COMPILED-FUNCTION", "DOUBLE-FLOAT", "EXTENDED-CHAR", "FIXNUM", "LONG-FLOAT", "SHORT-FLOAT",
+				"SIGNED-BYTE", "SIMPLE-ARRAY", "SIMPLE-BASE-STRING", "SIMPLE-BIT-VECTOR", "SIMPLE-STRING",
+				"SIMPLE-VECTOR", "SINGLE-FLOAT", "STANDARD-CHAR", "UNSIGNED-BYTE"));
+		return Set.copyOf(names);
+	}
 
 	/**
 	 * The {@link #FIND_CLASS_ONLY_CLASS_NAMES} whose metaobjects are
@@ -3591,7 +3615,8 @@ public final class ClosRegistry {
 	 */
 	@Nullable public LispVal findDeftype(String name) {
 		Deftype found = this.deftypes.get(normalize(name));
-		if (found == null && PackageRegistry.splitQualified(name) instanceof PackageRegistry.QualifiedName qn) {
+		if (found == null && PackageRegistry.splitQualified(name) instanceof PackageRegistry.QualifiedName qn
+				&& !isRegisteredType(name)) {
 			found = this.deftypes.get(qn.member());
 		}
 		return found == null ? null : found.expansion();
@@ -4001,17 +4026,15 @@ public final class ClosRegistry {
 	}
 
 	// The registry key of the struct a name designates: its exact key, else the qualified
-	// spelling's member when a struct holds that plain key and no class holds the exact
-	// one. A class of exactly this name is the type the name designates, like the struct
-	// lookupClass gives way to.
+	// spelling's member when a struct holds that plain key and no other type the exact
+	// one.
 	@Nullable private String structKey(String name) {
 		String key = normalize(name);
 		if (this.structTags.containsKey(key)) {
 			return key;
 		}
-		if (!this.classes.containsKey(key)
-				&& PackageRegistry.splitQualified(name) instanceof PackageRegistry.QualifiedName qn
-				&& this.structTags.containsKey(qn.member())) {
+		if (PackageRegistry.splitQualified(name) instanceof PackageRegistry.QualifiedName qn
+				&& this.structTags.containsKey(qn.member()) && !isRegisteredType(name)) {
 			return qn.member();
 		}
 		return null;
@@ -4260,20 +4283,50 @@ public final class ClosRegistry {
 	}
 
 	/**
+	 * Whether a type is registered under exactly this name -- a class, an alias of one, a
+	 * struct or a {@code deftype} -- with none of the lookups' package tolerance, which
+	 * is for a name no type holds: such a name designates that type alone.
+	 * @param name the type name as spelled
+	 * @return whether the name is a registered type's own
+	 */
+	public boolean isRegisteredType(String name) {
+		String key = normalize(name);
+		return this.classes.containsKey(key) || this.structTags.containsKey(key) || this.deftypes.containsKey(key)
+				|| this.classAliases.containsKey(key);
+	}
+
+	/**
+	 * The registered types of a package that are named as a standard type.
+	 * @return their registry keys
+	 */
+	public List<String> ownTypesNamedAsStandard() {
+		return java.util.stream.Stream
+			.of(this.classes.keySet(), this.structTags.keySet(), this.deftypes.keySet(), this.classAliases.keySet())
+			.flatMap(Set::stream)
+			.filter(key -> PackageRegistry.splitQualified(key) instanceof PackageRegistry.QualifiedName qn
+					&& UNREGISTERED_TYPE_NAMES.contains(qn.member()))
+			.distinct()
+			.toList();
+	}
+
+	/**
+	 * Whether a bare name is a type's own, a standard type's or a registered one's: no
+	 * other package's type of that member answers to it.
+	 * @param member the package-stripped name
+	 * @return whether the bare name designates a type of its own
+	 */
+	public boolean isTypeName(String member) {
+		return UNREGISTERED_TYPE_NAMES.contains(member) || isRegisteredType(member);
+	}
+
+	/**
 	 * Whether a name, bare or {@code cl}-qualified, is one of {@code cl}'s built-in
-	 * classes ({@link #BUILTIN_CLASS_NAMES}, {@link #FIND_CLASS_ONLY_CLASS_NAMES}): no
-	 * other package's class of the member answers for it.
+	 * classes ({@link #BUILTIN_CLASS_NAMES}, {@link #FIND_CLASS_ONLY_CLASS_NAMES}).
 	 * @param name the class name as spelled
 	 * @return whether it names a built-in class
 	 */
 	public static boolean namesBuiltinClass(String name) {
-		String member = name;
-		if (PackageRegistry.splitQualified(name) instanceof PackageRegistry.QualifiedName qn) {
-			if (!LispNames.CL_PKG.equals(qn.pkg())) {
-				return false;
-			}
-			member = qn.member();
-		}
+		String member = new LispSymbol(name).standardTypeName();
 		return BUILTIN_CLASS_NAMES.contains(member) || FIND_CLASS_ONLY_CLASS_NAMES.contains(member);
 	}
 
@@ -4282,11 +4335,11 @@ public final class ClosRegistry {
 		if (exact != null) {
 			return exact;
 		}
-		// A defstruct of exactly this name is the type the name designates: the tolerant
-		// fallbacks below are for a name nothing registered answers, and would hand a
-		// struct name another package's class of the same member.
+		// A defstruct or deftype of exactly this name is the type it designates: the
+		// tolerant fallbacks below are for a name nothing registered answers, and would
+		// hand it another package's class of the same member.
 		String key = normalize(name);
-		if (this.structTags.containsKey(key) && !this.classAliases.containsKey(key)) {
+		if (isRegisteredType(name) && !this.classAliases.containsKey(key)) {
 			return null;
 		}
 		// A (setf find-class) alias resolves to its target's class -- checked before the
@@ -4296,28 +4349,22 @@ public final class ClosRegistry {
 		if (aliased != null) {
 			return aliased;
 		}
-		if (namesBuiltinClass(name)) {
-			// cl's own class: another package's class of the member (coalton's Pathname,
-			// Vector and Symbol) is no answer for it.
-			return null;
-		}
-		if (PackageRegistry.splitQualified(name) instanceof PackageRegistry.QualifiedName qn) {
+		String member = plainNameOf(name);
+		if (!member.equals(name)) {
 			// A qualified spelling also matches a class registered under the plain name:
 			// the built-in condition hierarchy is package-less, while the resolver
 			// qualifies non-CL-symbol names (e.g. pkg::program-error) inside a package.
-			ClassInfo plain = this.classes.get(qn.member());
+			ClassInfo plain = this.classes.get(member);
 			if (plain != null) {
 				return plain;
 			}
-			// ... and, failing that, a class of the same MEMBER name registered in
-			// another package, when that match is unique. A condition type named in one
-			// package but defined in a sibling (cl-postgres names
-			// cl-postgres-error's protocol-violation unqualified) would otherwise have
-			// no layout at all, which is a COMPILE error on the JVM/WASM backends while
-			// the interpreter resolves it at signal time.
-			return uniqueByMember(qn.member());
 		}
-		return uniqueByMember(name);
+		// ... and, failing that, a class of the same MEMBER name registered in another
+		// package, when that match is unique. A condition type named in one package but
+		// defined in a sibling (cl-postgres names cl-postgres-error's protocol-violation
+		// unqualified) would otherwise have no layout at all, which is a COMPILE error on
+		// the JVM/WASM backends while the interpreter resolves it at signal time.
+		return uniqueByMember(member);
 	}
 
 	// The class an alias names, with the same package tolerance findClass gives a class
@@ -4341,6 +4388,9 @@ public final class ClosRegistry {
 	// The one alias whose member name matches, or null when none does (or when the match
 	// is ambiguous) -- uniqueByMember's twin over the alias table.
 	@Nullable private String uniqueAliasByMember(String member) {
+		if (UNREGISTERED_TYPE_NAMES.contains(member)) {
+			return null;
+		}
 		Map<String, java.util.Optional<String>> index = this.aliasesByMember;
 		if (index == null) {
 			index = new java.util.HashMap<>();
@@ -4357,9 +4407,13 @@ public final class ClosRegistry {
 		return found == null ? null : found.orElse(null);
 	}
 
-	// The one registered class whose member name matches, or null when none does (or
-	// when two packages define the name -- an ambiguous match must stay unresolved).
+	// The one registered class whose member name matches, or null when none does, when
+	// two packages define the name (an ambiguous match must stay unresolved) or when it
+	// is a standard type's (coalton defines Pathname, Vector and Symbol classes).
 	@Nullable private ClassInfo uniqueByMember(String member) {
+		if (UNREGISTERED_TYPE_NAMES.contains(member)) {
+			return null;
+		}
 		Map<String, java.util.Optional<ClassInfo>> index = this.classesByMember;
 		if (index == null) {
 			index = new java.util.HashMap<>();

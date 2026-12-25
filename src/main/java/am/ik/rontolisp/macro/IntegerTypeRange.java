@@ -8,7 +8,6 @@ import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
-import am.ik.rontolisp.PackageRegistry;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -35,7 +34,7 @@ public record IntegerTypeRange(@Nullable BigInteger lo, @Nullable BigInteger hi)
 	 */
 	public static @Nullable IntegerTypeRange of(LispVal spec) {
 		if (spec instanceof LispSymbol sym) {
-			return switch (plainName(sym)) {
+			return switch (sym.standardTypeName()) {
 				case "BIT" -> new IntegerTypeRange(BigInteger.ZERO, BigInteger.ONE);
 				case "FIXNUM" -> new IntegerTypeRange(BigInteger.ONE.shiftLeft(62).negate(),
 						BigInteger.ONE.shiftLeft(62).subtract(BigInteger.ONE));
@@ -48,7 +47,7 @@ public record IntegerTypeRange(@Nullable BigInteger lo, @Nullable BigInteger hi)
 			return null;
 		}
 		List<LispVal> parts = cons.toList();
-		String name = plainName(head);
+		String name = head.standardTypeName();
 		switch (name) {
 			case "AND" -> {
 				IntegerTypeRange meet = null;
@@ -108,7 +107,7 @@ public record IntegerTypeRange(@Nullable BigInteger lo, @Nullable BigInteger hi)
 	 */
 	public static @Nullable IntegerTypeRange covering(LispVal spec) {
 		if (spec instanceof LispCons cons && cons.car() instanceof LispSymbol head && cons.isProperList()
-				&& "OR".equals(plainName(head))) {
+				&& "OR".equals(head.standardTypeName())) {
 			List<LispVal> parts = cons.toList();
 			IntegerTypeRange hull = new IntegerTypeRange(BigInteger.ONE, BigInteger.ZERO);
 			for (int i = 1; i < parts.size(); i++) {
@@ -199,7 +198,7 @@ public record IntegerTypeRange(@Nullable BigInteger lo, @Nullable BigInteger hi)
 	}
 
 	private static boolean isStar(LispVal val) {
-		return val instanceof LispSymbol sym && "*".equals(plainName(sym));
+		return val instanceof LispSymbol sym && "*".equals(sym.unqualifiedName());
 	}
 
 	private static @Nullable BigInteger integerOf(LispVal val) {
@@ -210,11 +209,6 @@ public record IntegerTypeRange(@Nullable BigInteger lo, @Nullable BigInteger hi)
 			return b.value();
 		}
 		return null;
-	}
-
-	static String plainName(LispSymbol sym) {
-		PackageRegistry.QualifiedName qn = sym.qualifiedName();
-		return qn == null ? sym.name() : qn.member();
 	}
 
 }
