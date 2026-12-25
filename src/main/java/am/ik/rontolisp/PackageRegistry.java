@@ -342,11 +342,12 @@ public final class PackageRegistry {
 			LispNames.BLOCK_INTERNAL, LispNames.FN_BLOCK_INTERNAL, LispNames.ERROR_INTERNAL, LispNames.PUTHASH,
 			LispNames.HANDLER_CASE_INTERNAL, LispNames.DEFUN_INTERNAL, LispNames.DEFINITION_INTERNAL, LispNames.ASET,
 			LispNames.ELT_CELL, LispNames.CHECK_LIST_INTERNAL, LispNames.OPERAND_TYPE_ERROR_INTERNAL,
-			LispNames.UNSPELLED_QUOTE, LispNames.CHECK_SEQUENCE_INTERNAL, LispNames.CHECK_SEQUENCE_RUNTIME,
-			LispNames.CHECK_STREAM_INTERNAL, LispNames.CHECK_STREAM_RUNTIME, LispNames.CHECK_STRING_INTERNAL,
-			LispNames.CLOSE_RUNTIME, LispNames.FORMAT_DESTINATION_INTERNAL, LispNames.FORMAT_WRITE_INTERNAL,
-			LispNames.READ_SEQUENCE_PACKED, LispNames.WRITE_SEQUENCE_PACKED, LispNames.READ_SEQUENCE_CHARS,
-			LispNames.ROW_MAJOR_ASET, LispNames.MAKE_STRING_OUTPUT_STREAM_INTERNAL,
+			LispNames.PATHNAME_DESIGNATOR_TYPE, LispNames.PATHNAME_CASE_INTERNAL, LispNames.FILE_LENGTH_STREAM_TYPE,
+			LispNames.CHECK_FILE_STREAM_INTERNAL, LispNames.UNSPELLED_QUOTE, LispNames.CHECK_SEQUENCE_INTERNAL,
+			LispNames.CHECK_SEQUENCE_RUNTIME, LispNames.CHECK_STREAM_INTERNAL, LispNames.CHECK_STREAM_RUNTIME,
+			LispNames.CHECK_STRING_INTERNAL, LispNames.CLOSE_RUNTIME, LispNames.FORMAT_DESTINATION_INTERNAL,
+			LispNames.FORMAT_WRITE_INTERNAL, LispNames.READ_SEQUENCE_PACKED, LispNames.WRITE_SEQUENCE_PACKED,
+			LispNames.READ_SEQUENCE_CHARS, LispNames.ROW_MAJOR_ASET, LispNames.MAKE_STRING_OUTPUT_STREAM_INTERNAL,
 			LispNames.MAKE_STRING_INPUT_STREAM_INTERNAL, LispNames.STRING_STREAM_CONTENTS_INTERNAL,
 			LispNames.PEEK_CHAR_INTERNAL, LispNames.ARRAYP_INTERNAL, LispNames.SIMPLE_ARRAY_P_INTERNAL,
 			LispNames.ARRAY_TYPE_P_INTERNAL, LispNames.STRING_DIMENSION_INTERNAL, LispNames.MV_SPILL,
@@ -421,7 +422,7 @@ public final class PackageRegistry {
 			LispNames.FILE_STAT_INTERNAL, LispNames.FILE_SET_TIMES_INTERNAL, LispNames.FILE_ACCESS_INTERNAL,
 			LispNames.FILE_SPACE_INTERNAL, LispNames.FILE_SET_MODE_INTERNAL, LispNames.FILE_MAKE_INTERNAL,
 			LispNames.FILE_UNIX_INTERNAL, LispNames.FILE_SET_OWNER_INTERNAL, LispNames.TERMINAL_P_INTERNAL,
-			LispNames.REAL_PATH_INTERNAL, LispNames.ABSOLUTE_PATH_INTERNAL, LispNames.PATH_NS, LispNames.STREAM_TARGET,
+			LispNames.REAL_PATH_INTERNAL, LispNames.ABSOLUTE_PATH_INTERNAL, LispNames.STREAM_TARGET,
 			LispNames.CLOSE_INTERNAL, LispNames.MACRO_FN_INTERNAL, LispNames.MACRO_EXPANDER_STUB,
 			LispNames.OPERATOR_FUNCTION_INTERNAL, LispNames.OPERATOR_FUNCTIONS_VAR, LispNames.SET_MACRO_FUNCTION,
 			LispNames.MACRO_FUNCTION_WRITES, LispNames.SET_COMPILER_MACRO_FUNCTION,
@@ -965,6 +966,9 @@ public final class PackageRegistry {
 		.toList();
 
 	private final Map<String, LispPackage> packages = new HashMap<>();
+
+	/** {@link #externalsOf What} the deleted and the renamed packages exported. */
+	private final Map<String, Set<String>> goneExternals = new HashMap<>();
 
 	/**
 	 * The built-in package nicknames, mapping each nickname to the canonical package
@@ -1711,6 +1715,17 @@ public final class PackageRegistry {
 	}
 
 	/**
+	 * Whether {@code fboundp} answers true for a name because an operator has it: a
+	 * special operator or a macro. {@code declare} is neither (CLHS 3.3): its symbol
+	 * heads a declaration, which is no form.
+	 * @param name the canonical name
+	 * @return whether the name is an operator's
+	 */
+	public static boolean isFboundOperator(String name) {
+		return specialOperatorNames().contains(name) && !LispNames.DECLARE.equals(name);
+	}
+
+	/**
 	 * Returns the 25 ANSI special operators -- the exact set {@code special-operator-p}
 	 * answers t for.
 	 * @return the ANSI special operator names
@@ -2017,11 +2032,34 @@ public final class PackageRegistry {
 	 * @throws LispPackageException if no such package is registered
 	 */
 	public LispPackage get(String name) {
-		LispPackage pkg = this.packages.get(canonicalName(name));
+		LispPackage pkg = find(name);
 		if (pkg == null) {
 			throw new LispPackageException("No such package: " + name);
 		}
 		return pkg;
+	}
+
+	/**
+	 * Returns the package with the given name (or nickname), or null when none is
+	 * registered: a use list or an import may name one that was deleted or renamed since,
+	 * or {@code KEYWORD}, which is no registration.
+	 * @param name the package name
+	 * @return the package, or null
+	 */
+	public @Nullable LispPackage find(String name) {
+		return this.packages.get(canonicalName(name));
+	}
+
+	/**
+	 * The external names of a package. One that was deleted or renamed keeps those it had
+	 * then: its symbols outlive it, and the colon they are spelled with is decided by
+	 * them.
+	 * @param name the package name
+	 * @return the names, empty for a package there never was
+	 */
+	public Set<String> externalsOf(String name) {
+		LispPackage pkg = find(name);
+		return pkg != null ? pkg.externals() : this.goneExternals.getOrDefault(name, Set.of());
 	}
 
 	/**
@@ -2063,9 +2101,11 @@ public final class PackageRegistry {
 	 * @return {@code true} when a registration was removed
 	 */
 	public boolean remove(String canonicalName) {
-		if (this.packages.remove(canonicalName) == null) {
+		LispPackage pkg = this.packages.remove(canonicalName);
+		if (pkg == null) {
 			return false;
 		}
+		this.goneExternals.put(canonicalName, pkg.externals());
 		modified();
 		this.nicknames.entrySet().removeIf(entry -> entry.getValue().equals(canonicalName));
 		this.localNicknames.remove(canonicalName);
@@ -2209,6 +2249,7 @@ public final class PackageRegistry {
 		if (pkg == null) {
 			throw new LispPackageException("No such package: " + oldName);
 		}
+		this.goneExternals.put(oldName, pkg.externals());
 		modified();
 		this.nicknames.entrySet().removeIf(entry -> entry.getValue().equals(oldName));
 		boolean runtime = this.runtimePackages.remove(oldName);

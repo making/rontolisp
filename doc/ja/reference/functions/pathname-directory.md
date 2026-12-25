@@ -1,6 +1,6 @@
 # pathname-directory
 
-`(pathname-directory pathname)`
+`(pathname-directory pathname &key case)`
 
 パス名のディレクトリ部分を、Common Lisp のリスト形式で返します。`:absolute` または
 `:relative` に続いて、ディレクトリ階層ごとに 1 つの構成要素が並びます。ディレクトリ部分を
@@ -22,6 +22,13 @@
 `(pathname-directory "c.txt")` は `NIL`、`(pathname-directory "/")` は
 `(:ABSOLUTE)`、`(pathname-directory "/a/**/x.lisp")` は
 `(:ABSOLUTE "a" :WILD-INFERIORS)` です。
+
+`:case :common` は、英字がすべて大文字かすべて小文字の構成要素を大文字と小文字を入れ替えて返し、
+混在するものはそのまま返します (既定の `:local` は綴りどおりに返します)。
+
+```lisp
+(pathname-directory "/usr/Local/x" :case :common)   ; => (:ABSOLUTE "USR" "Local")
+```
 
 ## バックエンドサポート
 

@@ -48,9 +48,21 @@ read-using program is instance-gated; gate off, `%obj-is` compiles to constant n
 
 ## Producers wrap, consumers coerce, internals stay strings
 Prelude pattern (`LispPreludeLibrary`): every PUBLIC path function coerces through
-`%path-ns` (LENIENT) or the strict `namestring`, computes on namestrings, wraps its answer
-with `(pathname ...)`, or composes it with `%pathname-join`, the one internal that answers a
-pathname.
+`namestring`, computes on namestrings, wraps its answer with `(pathname ...)`, or composes it
+with `%pathname-join`, the one internal that answers a pathname.
+- **A non-designator is one `type-error` everywhere**, the argument its datum, SBCL's
+  `(OR STRING PATHNAME SYNONYM-STREAM FILE-STREAM)` its type: `namestring` signals it, the
+  interpreter's own operators through `OperandTypeException.notAPathname`. Not done: a computed
+  non-designator given to a compiled `open` / `load` / `file-write-date` (wasm traps, the JVM's
+  error has the datum nil) -- the check would be bytes in every program opening a computed path.
+- **Trap: that type is a NAME** (`LispMacroExpander.namedOperandType`), not a quoted list: a
+  spelled `pathname` is a use of the function `pathname`, splices it, and its `%obj-new` turns the
+  instance gate on (a lone `pathname-name` 12,696 -> 13,364 B).
+- P1 raw of the lenient unwrap this replaced -> `namestring` everywhere (2026-12-25): a lone
+  `pathname-name` 12,696 -> 12,705, name + type + directory 14,184 -> 14,127, `probe-file` 22,822 ->
+  22,587, `truename` under a handler 47,187 -> 46,984, a lone `merge-pathnames` 16,580 -> 16,713:
+  a `stringp` diamond over a value a pathname can reach does not narrow the local
+  (`WasmRefTypeFolder`), so `subseq` keeps its list arm.
 - String-typed internals: `%pathname-split`, `%dir-namestring`, `%wild-match`,
   `%wild-captures`, `%wild-component-p`, `%wild-inferiors-at`,
   `%pathname-directory-component`, `%path-dir-parts`, `%wild-dirs`, `%directory-subdirs`,
@@ -73,7 +85,7 @@ pathname.
 
 ## A file stream is a pathname designator (2026-10-31)
 `open` puts the namestring it opened on the stream VALUE (`LispLayout.STREAM_PATH_CELL`, a
-reserved cell, nil on every other stream); `pathname`, `namestring` and `%path-ns` read it
+reserved cell, nil on every other stream); `pathname` and `namestring` read it
 (literal index 4), so every path-taking prelude operator, `truename` / `probe-file` /
 `delete-file` included, takes a file stream. On the value, not in a handle-keyed registry:
 cl-fad's `with-open-temporary-file` deletes `(pathname s)` AFTER the close, which forgets a
@@ -84,7 +96,7 @@ registry entry, and a wasm descriptor is reused by the next `open`.
   `open` cases AHEAD of `lowerRuntimeOptions` (one record per source open; the inner open, whose
   filespec is the `__open_arg` temporary, comes back unrecorded). It also unwraps a file stream
   given as the filespec (ANSI `OPEN.66`). Gate `recordsStreamPaths`: stream values, instances,
-  and `pathname` / `namestring` / `%path-ns` / `%load-source` spliced -- the only readers -- so a
+  and `pathname` / `namestring` / `%load-source` spliced -- the only readers -- so a
   program that cannot ask keeps its bytes.
 - The value is the namestring AS GIVEN (our `open` merges nothing); SBCL's is merged with its
   defaults, so absolute. A string stream designates none and signals, as SBCL's type check does.
@@ -94,7 +106,8 @@ registry entry, and a wasm descriptor is reused by the next `open`.
 ## Wild components: `:wild` / `:wild-inferiors`
 The flat model renders CL's directory keywords as the text CL prints: `:up`/`:back` ->
 `..`, `:wild` -> `*`, `:wild-inferiors` -> `**` (`%pathname-directory-string`, Java twin
-`PathnameOps.formatDirectory`); `:wild` is also `:name`/`:type`'s `*`.
+`PathnameOps.formatDirectory`); `:wild` is also `:name`/`:type`'s `*`, and a bare
+`:directory :wild` is `/**/`.
 - **The round trip is the namestring, and it is total** — there is no structured pathname
   at all. Decomposition is the exact INVERSE of construction; only an EXACT `*` is a
   keyword (`"a*"` stays a string, as SBCL).
@@ -121,6 +134,14 @@ The flat model renders CL's directory keywords as the text CL prints: `:up`/`:ba
 instance `eql` split; **do not pin `eql`**. No PATHNAME metaobject: `class-of` falls back,
 `find-class 'pathname` is absent, `sxhash` is 0.
 `pathname-host`/`-device`/`-version` answer `nil` (SBCL answers `:newest` for VERSION).
+
+## `:case` is the wide form's
+A program that hands a component reader or `make-pathname` the key links the `VALUES_SOURCES` form
+over `%pathname-case`; any other keeps the one-argument readers and its bytes.
+`:common` swaps a component that is all of one case, a directory by its elements, and leaves a
+mixed one and a keyword: its own inverse, so `make-pathname` builds from what the readers answer.
+It reads the supplied components, not those of `:defaults`. `CompileTimePathnameFolder` declines
+any `:case` but `:local`; `pathname-version` takes no key, as in CL.
 
 ## Logical pathnames: a recorded host table (2026-10-31)
 No logical-pathname VALUE: a namestring is logical when its prefix before the first `:` names
@@ -152,7 +173,6 @@ All prelude Lisp, so the four backends run ONE definition each.
     (2026-12-25): a lone `merge-pathnames` 9,893 / 4,585 -> 10,537 / 4,859, a lone `pathname-name` and
     `pathname-type` 11,173 / 4,983 -> 7,466 / 3,529, the Worker hello-clack 515,051 / 228,758 ->
     515,138 / 228,744.
-  - Trap: `namestring` over `%path-ns` loses the string type, 2.4 KB in a small program.
 - `wild-pathname-p` reads the same `%pathname-split` and wildcards `%wild-match` uses, so
   predicate and matcher cannot disagree. `enough-namestring` is the INVERSE of
   `merge-pathnames` and answers a STRING. `host-namestring` is `""`, written

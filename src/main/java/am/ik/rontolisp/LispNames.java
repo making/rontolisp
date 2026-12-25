@@ -2259,6 +2259,33 @@ public final class LispNames {
 	public static final String OPERAND_TYPE_ERROR_INTERNAL = "%OPERAND-TYPE-ERROR";
 
 	/**
+	 * The one-symbol name of the type of a pathname designator, as a
+	 * {@link #OPERAND_TYPE_ERROR_INTERNAL} form names it
+	 * ({@code LispMacroExpander.namedOperandType}).
+	 */
+	public static final String PATHNAME_DESIGNATOR_TYPE = "%PATHNAME-DESIGNATOR";
+
+	/**
+	 * The one-symbol name of the type of what {@link #FILE_LENGTH} takes, as
+	 * {@link #PATHNAME_DESIGNATOR_TYPE} is of a pathname designator.
+	 */
+	public static final String FILE_LENGTH_STREAM_TYPE = "%FILE-LENGTH-STREAM";
+
+	/**
+	 * The {@code %check-file-stream} internal helper: {@code (%check-file-stream s)}
+	 * answers {@code s} when {@link #FILE_LENGTH} takes it and otherwise signals its
+	 * {@code type-error}. The check of that one operator, in place of
+	 * {@link #CHECK_STREAM_INTERNAL} ({@code compiler.StreamOperandChecks}).
+	 */
+	public static final String CHECK_FILE_STREAM_INTERNAL = "%CHECK-FILE-STREAM";
+
+	/**
+	 * The {@code %pathname-case} internal helper: a pathname component as the
+	 * {@code :case} argument of its reader or of {@code make-pathname} asks for it.
+	 */
+	public static final String PATHNAME_CASE_INTERNAL = "%PATHNAME-CASE";
+
+	/**
 	 * The {@code %check-sequence} internal: {@code (%check-sequence x 'op)} answers
 	 * {@code x} when it is a sequence (a list or a vector) and otherwise signals
 	 * {@code op}'s {@code SEQUENCE} type-error -- unnamed when {@code op} is nil. A
@@ -6015,15 +6042,6 @@ public final class LispNames {
 	public static final String PARSE_NAMESTRING = "PARSE-NAMESTRING";
 
 	/**
-	 * The {@code %path-ns} internal helper: a pathname value's namestring, anything else
-	 * unchanged. The LENIENT unwrap the prelude path functions coerce their arguments
-	 * through before doing string work -- unlike {@link #NAMESTRING_CL} it never signals,
-	 * so the existing "a non-string coerces to the empty namestring" tolerance of the
-	 * directory family is preserved.
-	 */
-	public static final String PATH_NS = "%PATH-NS";
-
-	/**
 	 * The {@code %list-directory} internal primitive: the one directory-LISTING call each
 	 * backend implements. Takes a directory namestring and answers a list of the entry
 	 * NAMES it contains (no path prefix), a subdirectory's name carrying a trailing
@@ -7085,13 +7103,27 @@ public final class LispNames {
 	/**
 	 * The {@code %runtime-package-op} helper of the compiled backends:
 	 * {@code (%runtime-package-op operator symbols [package])} runs one of the
-	 * member-table mutations ({@code export} / {@code unexport} / {@code import} /
-	 * {@code shadowing-import} / {@code shadow} / {@code unintern} / {@code use-package}
-	 * / {@code unuse-package}) against a {@code %runtime-packages%} entry, answering
-	 * {@code t} unchanged for a read/compile-time package (whose registry is frozen) and
-	 * signalling a {@code package-error} for a designator naming nothing.
+	 * member-table mutations ({@code import} / {@code shadowing-import} / {@code shadow}
+	 * / {@code use-package} / {@code unuse-package}) against a {@code %runtime-packages%}
+	 * entry, answering {@code t} unchanged for a read/compile-time package (whose
+	 * registry is frozen) and signalling a {@code package-error} for a designator naming
+	 * nothing.
 	 */
 	public static final String RUNTIME_PACKAGE_OP_INTERNAL = "%RUNTIME-PACKAGE-OP";
+
+	/**
+	 * {@link #RUNTIME_PACKAGE_OP_INTERNAL} for {@code export} and {@code unexport}, which
+	 * check of a read/compile-time package too that their symbols are accessible in it.
+	 */
+	public static final String RUNTIME_EXPORT_OP_INTERNAL = "%RUNTIME-EXPORT-OP";
+
+	/**
+	 * The {@code %runtime-export} helper of the compiled backends:
+	 * {@code (%runtime-export operator entry symbol)} exports or unexports one symbol of
+	 * the package of a {@code %runtime-packages%} entry, after the checks of the
+	 * operator.
+	 */
+	public static final String RUNTIME_EXPORT_INTERNAL = "%RUNTIME-EXPORT";
 
 	/**
 	 * The {@code %require-packages} helper of the compiled backends:
@@ -7102,6 +7134,15 @@ public final class LispNames {
 	 * {@code use-package} / {@code unuse-package} do where the registry is frozen.
 	 */
 	public static final String REQUIRE_PACKAGES_INTERNAL = "%REQUIRE-PACKAGES";
+
+	/**
+	 * The {@code %use-package} helper of the compiled backends:
+	 * {@code (%use-package packages package)} makes the checks of a {@code use-package}
+	 * and answers {@code t}: every package exists ({@link #REQUIRE_PACKAGES_INTERNAL}),
+	 * and the one that is to use the others is not {@code KEYWORD}, a
+	 * {@code package-error}.
+	 */
+	public static final String USE_PACKAGE_INTERNAL = "%USE-PACKAGE";
 
 	/**
 	 * Internal marker {@code (%own-symbol "NAME")} the compile path's macro expander
