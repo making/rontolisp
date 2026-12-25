@@ -435,9 +435,8 @@ class ClojureInteropTest {
 		assertBothEqual("(println (let [e (ex-info \"i\" {:a 1})] (.addSuppressed e (Exception. \"s\"))"
 				+ " [(count (.getSuppressed e)) (ex-data e)]))", "[1 {:a 1}]\n");
 		// Java hands that host throwable back as the exception: out of a member answering
-		// an Object or a Throwable, into a fn it calls, and thrown; a runtime error,
-		// which
-		// stands for no host throwable, crosses as an object and comes back too
+		// an Object, into a fn it calls, and thrown; a runtime error, which stands for no
+		// host throwable, crosses as an object and comes back too
 		assertBothEqual("(println (let [e (ex-info \"i\" {:a 1}) r (java.util.concurrent.atomic.AtomicReference.)"
 				+ " l (java.util.ArrayList.)] (.set r e) (.add l e) [(identical? e (.get r)) (ex-data (.get r))"
 				+ " (instance? clojure.lang.ExceptionInfo (.get r)) (identical? e (.get l 0)) (.remove l e)"
@@ -455,14 +454,16 @@ class ClojureInteropTest {
 				+ " (catch clojure.lang.ExceptionInfo y [(identical? e y) (ex-data y)]))]))",
 				"[[true {:a 1}] [{:a 1} {:a 1} true true true true] [true {:a 1}]]\n");
 		// a member of a class the site knows, declared to answer a Throwable or an array
-		// of them, hands the exception back too, and the next step of a chain reads it
+		// of them, hands the exception back too -- a static one as well -- and the next
+		// step of a chain reads it
 		assertBothEqual("(println (let [e (ex-info \"i\" {:a 1}) u (java.io.UncheckedIOException. \"u\""
 				+ " (java.io.IOException. \"io\" e)) s (java.sql.SQLException. \"s\")"
 				+ " t (java.lang.reflect.InvocationTargetException. e \"t\")] (.addSuppressed s e)"
 				+ " [(identical? e (.getCause (.getCause u))) (identical? e (first (.getSuppressed s)))"
 				+ " (identical? e (.getTargetException t)) (identical? e (.. t getCause))"
+				+ " (identical? e (org.assertj.core.util.Throwables/getRootCause u))"
 				+ " (.. t getTargetException getMessage) (ex-data (.. t getCause)) (count (.. t getCause getSuppressed))]))",
-				"[true true true true i {:a 1} 0]\n");
+				"[true true true true true i {:a 1} 0]\n");
 		// an exception only Java still holds comes back one of its class, message, data
 		// and cause, the same one each time
 		assertBothEqual("(println (let [r (java.util.concurrent.atomic.AtomicReference.)]"

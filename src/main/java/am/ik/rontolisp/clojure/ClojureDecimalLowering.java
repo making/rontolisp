@@ -624,35 +624,13 @@ final class ClojureDecimalLowering {
 			return call;
 		}
 		String wrapper = HOST_VIEW;
-		ClojureJavaClasses.JavaClass found = className == null ? null : ClojureHostClasses.find(className);
-		if (found != null) {
-			int tagged = designator.indexOf('(');
-			String member = tagged < 0 ? designator : designator.substring(0, tagged);
-			try {
-				boolean seen = false;
-				boolean maybe = false;
-				boolean certain = false;
-				for (ClojureJavaClasses.Member candidate : found.methods()) {
-					if (!candidate.name().equals(member) || statics && !candidate.isStatic()) {
-						continue;
-					}
-					int count = candidate.parameterCount();
-					if (count != arity && !(candidate.isVarArgs() && count - 1 <= arity)) {
-						continue;
-					}
-					seen = true;
-					certain |= candidate.returnType().equals(HOST);
-					maybe |= SUPERTYPES.contains(candidate.returnType());
-				}
-				if (certain) {
-					wrapper = OF_HOST;
-				}
-				else if (seen && !maybe) {
-					return call;
-				}
+		Set<String> types = ClojureInteropLowering.answerTypes(className, designator, arity, statics);
+		if (types != null) {
+			if (types.contains(HOST)) {
+				wrapper = OF_HOST;
 			}
-			catch (LinkageError | SecurityException _) {
-				// an unloadable class may answer anything
+			else if (types.stream().noneMatch(SUPERTYPES::contains)) {
+				return call;
 			}
 		}
 		return ClojureLowerUtil.list(new LispSymbol(wrapper), call);

@@ -504,8 +504,10 @@ throws".
   - Not at the `java:` boundary's three unmarshals (`.kb/java-interop.md`): the twin is a
     real `Throwable`, no `RontoJavaValue`, so the rule would be a weak table in each copy;
     here it is the Clojure boundary's, where every other value already comes back as itself.
-  - A member declared to answer a `Throwable` reads through `%clojure-host-answer` only
-    where the site knows the receiver's class (else its call answers through it already).
+  - A member declared to answer a `Throwable`, static or not, reads through
+    `%clojure-host-answer` only where the site knows the class (else its call answers
+    through it already); no public static of the JDK declares one, Guava's
+    `Throwables/getRootCause` does.
     Measured 2026-12-25, against the premise that the wrap costs the next site its static
     receiver: a `..` step threads the declared return whatever the step before lowered
     to, a nested call never read a class off a member call, and a typed call takes the
