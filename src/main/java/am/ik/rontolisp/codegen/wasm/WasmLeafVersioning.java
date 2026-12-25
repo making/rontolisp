@@ -283,7 +283,7 @@ final class WasmLeafVersioning {
 				}
 				case LispNames.SETF -> {
 					LispVal expansion = LispMacroExpander.expandSetf(cons, this.ctx.structAccessors,
-							this.ctx.closRegistry);
+							this.ctx.closRegistry, this.ctx::assignableByCall);
 					return expansion != cons && form(expansion, locals);
 				}
 				case LispNames.LOOP -> {

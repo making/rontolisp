@@ -4378,18 +4378,7 @@ final class WasmArrayCompiler {
 				&& quoteRest.cdr() instanceof LispNil) {
 			unquoted = quoteRest.car();
 		}
-		if (unquoted instanceof LispCons spec && spec.car() instanceof LispSymbol head
-				&& spec.cdr() instanceof LispCons widthCell && widthCell.car() instanceof LispInteger width
-				&& widthCell.cdr() instanceof LispNil) {
-			String name = head.name();
-			int colon = name.lastIndexOf(':');
-			String local = colon >= 0 ? name.substring(colon + 1) : name;
-			if (local.equals(LispNames.UNSIGNED_BYTE)
-					&& (width.value() == 8 || width.value() == 16 || width.value() == 32)) {
-				return (int) width.value();
-			}
-		}
-		return 0;
+		return LispNames.unsignedByteWidth(unquoted);
 	}
 
 	// The local (package-qualifier-stripped) symbol name of a literal quoted

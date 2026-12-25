@@ -69,9 +69,8 @@ final class WasmConsRuntimeBuilder {
 
 	/**
 	 * The body of {@code _nthcdr} ({@code FUNC_NTHCDR}), {@code ((ref null eq) count,
-	 * (ref null eq) list) -> (ref null eq)}: the count read into a raw local -- in EH
-	 * mode checked first, one that is no integer being {@code NTHCDR}'s type-error -- and
-	 * the walk.
+	 * (ref null eq) list) -> (ref null eq)}: the count read into a raw local
+	 * ({@link #emitNthcdrCount}) and the walk.
 	 * @param operatorGlobal the operator register, or -1 outside EH mode
 	 * @param operatorId the operator table's row for {@code NTHCDR}
 	 * @return the code entry
@@ -79,23 +78,46 @@ final class WasmConsRuntimeBuilder {
 	static byte[] buildNthcdrBody(int operatorGlobal, int operatorId) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
-		w.write(1, 1, Type.I32);
+		boolean wide = operatorGlobal < 0;
+		w.write(1, 1, wide ? Type.I64 : Type.I32);
 		w.write(Instruction.GET_LOCAL, 0);
-		if (operatorGlobal >= 0) {
-			WasmEmitHelper.emitIndexCheck(w, operatorId);
-		}
-		WasmEmitHelper.castI31GetS(w);
+		emitNthcdrCount(w, wide, operatorGlobal, operatorId);
 		w.write(Instruction.SET_LOCAL, 2);
-		emitNthcdrWalk(w, 1, false, () -> w.write(2), operatorGlobal, operatorId);
+		emitNthcdrWalk(w, 1, wide, () -> w.write(2), operatorGlobal, operatorId);
 		w.write(Instruction.END);
 		return body.toByteArray();
 	}
 
 	/**
+	 * Replaces the boxed count on the stack by the raw one the walk runs down. In EH mode
+	 * it is checked to be an integer (else the operator's type-error) and read through
+	 * the double it is, unsigned: a negative count answers 0, and one past the raw type,
+	 * which is past every list, that type's largest. Outside EH mode {@code _int_val}
+	 * reads it, signed, and a value that is no integer, or one past an {@code i64},
+	 * traps.
+	 * @param w the writer
+	 * @param wide whether the raw count is an {@code i64}, else an {@code i32}, which
+	 * only EH mode can ask for
+	 * @param operatorGlobal the operator register, or -1 outside EH mode
+	 * @param operatorId the operator table's row for the operator
+	 */
+	static void emitNthcdrCount(WasmWriter w, boolean wide, int operatorGlobal, int operatorId) {
+		if (operatorGlobal < 0) {
+			w.write(Instruction.CALL);
+			w.writeUnsignedLeb128(WasmLispCompiler.FUNC_INT_VAL);
+			return;
+		}
+		WasmEmitHelper.emitIndexCheck(w, operatorId);
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_AS_F64);
+		w.write(Instruction.MISC_PREFIX, wide ? Instruction.I64_TRUNC_SAT_F64_U : Instruction.I32_TRUNC_SAT_F64_U);
+	}
+
+	/**
 	 * Emits the walk of an {@code nthcdr} and pushes what it answers: {@code cdr} of the
-	 * list in a local as many times as a raw counter says, none where that is under one.
-	 * Nil ends it. A value met on the way that is no list traps on its cast, or in EH
-	 * mode is the operator's type-error.
+	 * list in a local as many times as a raw counter says ({@link #emitNthcdrCount}). Nil
+	 * ends it. A value met on the way that is no list traps on its cast, or in EH mode is
+	 * the operator's type-error.
 	 * @param w the writer
 	 * @param list the local that holds the list, which the walk steps
 	 * @param wide whether the counter is an {@code i64}, else an {@code i32}
@@ -114,8 +136,14 @@ final class WasmConsRuntimeBuilder {
 		w.write(wide ? Instruction.I64_SUB : Instruction.I32_SUB);
 		w.write(Instruction.TEE_LOCAL);
 		left.run();
-		w.write(wide ? Instruction.I64_CONST : Instruction.I32_CONST, 0);
-		w.write(wide ? Instruction.I64_LT_S : Instruction.I32_LT_S);
+		// An unsigned counter ends below 0 at -1, and only there.
+		w.write(wide ? Instruction.I64_CONST : Instruction.I32_CONST, checked ? 0x7F : 0);
+		if (checked) {
+			w.write(wide ? Instruction.I64_EQ : Instruction.I32_EQ);
+		}
+		else {
+			w.write(wide ? Instruction.I64_LT_S : Instruction.I32_LT_S);
+		}
 		w.write(Instruction.BR_IF, 1);
 		if (checked) {
 			w.write(Instruction.BLOCK);
