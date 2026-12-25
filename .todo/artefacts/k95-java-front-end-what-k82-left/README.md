@@ -307,3 +307,16 @@ Programs written here, each line run under a JDK and on the four backends.
 wasm (Preview 1), default / `size`, B: `merge/SzMerge.java` (functions written in place) 97,993 / 66,701 before and
 after, `merge/SzMerge2.java` (a function held in a field) 97,346 / 66,633 -> 97,379 / 66,646. hello-mvcfn-spring's
 Worker is the same bytes.
+
+## The fifth round (2026-12-25, JDK 25.0.5.1)
+
+| Probe | What it asks | Lines that differ, before -> after |
+|---|---|---|
+| `order/Order.java`, `Order2.java` | Stores into an element whose index, array or value assigns one of them | interpreter 17 of 43 and 20 of 34, JVM 1 -> 0 |
+| `order/places.lisp` (SBCL 2.2.9: `places.expected.txt`) | The same of `aref`, `elt`, `char`, `rotatef`, `shiftf` in Lisp | interpreter 19, JVM 18, wasm 20 of 37 -> 0 |
+| `fuzz/expressions.py SEED PROGRAMS TESTS OUT` | Random typed expressions, stores, statements, switches and lambdas over locals, fields and arrays; every value printed | 11 of 12 programs of seed 1 -> none of 200 (seeds 1 .. 9 on the interpreter, 6, 7, 21 on the JVM and wasm too) |
+| `fuzz/arms.py SEED PROGRAMS LINES OUT` | Switches and conditionals of mixed arms, alone, given to a parameter, assigned, printed | 4 of 4 programs of seed 1 -> none of 72 (seeds 1 .. 6; 11 on the JVM and wasm) |
+| `fuzz/choice.py WORK` | The type of 2,076 choices of narrow numbers and constants under a JDK, beside the rule kept | JLS 5.6: 220 differ; the rule: none |
+| `fuzz/yield.py WORK` | What a JDK takes after `yield` (`yield.jdk.txt`) | |
+
+`fuzz/Four.java` runs a batch of generated programs under a JDK and on the legs asked for in one process.
