@@ -1254,9 +1254,9 @@ public final class ClojureLowering {
 	/**
 	 * Whether the program can hold a class value: a class literal, a {@code class} call
 	 * or a {@code Class/forName} (a host class object, a designator where no host is).
-	 * The hierarchy readers then answer each class of the rows as the value its name
-	 * reads as ({@link ClojureHierarchyLowering#CLASS_OBJECTS}), so
-	 * {@code (ancestors Long)} holds {@code Number}.
+	 * The hierarchy readers then answer each class of the class table as the value its
+	 * name reads as ({@code clojure.lisp}, "Class values"), so {@code (ancestors Long)}
+	 * holds {@code Number}.
 	 */
 	boolean classObjects;
 
@@ -1357,6 +1357,7 @@ public final class ClojureLowering {
 	 * @param chain the chain
 	 */
 	void recordChain(List<String> chain) {
+		this.ownClasses.add(chain.get(0));
 		for (String name : chain) {
 			recordClass(name);
 		}
@@ -1367,17 +1368,7 @@ public final class ClojureLowering {
 	 * @param name the class's binary name
 	 */
 	void recordClass(String name) {
-		if (this.classBases.containsKey(name)) {
-			return;
-		}
-		List<String> bases = ClojureClassBases.superBasesOf(name);
-		if (bases == null) {
-			return;
-		}
-		this.classBases.put(name, bases);
-		for (String base : bases) {
-			recordClass(base);
-		}
+		ClojureClassBases.collectBases(name, this.classBases);
 	}
 
 	/**
@@ -1390,6 +1381,7 @@ public final class ClojureLowering {
 	 */
 	void recordSpelledClass(String name) {
 		recordClass(name);
+		this.namedClasses.add(name);
 		this.usedClassChains = true;
 		if (name.equals(ClojureClassBases.OBJECT)) {
 			this.allClassRows = true;
@@ -1406,48 +1398,167 @@ public final class ClojureLowering {
 	}
 
 	/**
+	 * The classes the program names, in a dispatch or hierarchy position or as a value: a
+	 * class it computes from one walks like the oracle's. The class of a kind's values is
+	 * not one as a value, which reads as the kind.
+	 */
+	private final Set<String> namedClasses = new LinkedHashSet<>();
+
+	/** The classes of the exceptions the program constructs, catches or tests for. */
+	private final Set<String> ownClasses = new HashSet<>();
+
+	/**
+	 * The classes a hierarchy verb may ask a class of the table about, once the program
+	 * is whole and hands no other to one ({@link #noteAskedClasses}), or null where any
+	 * may be asked about.
+	 */
+	private @Nullable Set<String> askedClasses;
+
+	/** Every base an emitted class row names. */
+	private final Set<String> namedBases = new HashSet<>();
+
+	/** Whether the rows of {@link ClojureClassBases#valueClasses} were emitted. */
+	private boolean valueClassRowsEmitted;
+
+	/**
+	 * Notes a class the program names as a value.
+	 * @param name the class's binary name
+	 */
+	void noteClassValue(String name) {
+		this.classObjects = true;
+		if (!ClojureValueClasses.isKindClass(name)) {
+			this.namedClasses.add(name);
+		}
+	}
+
+	/**
+	 * Notes the classes the hierarchy verbs of the lowered program can ask about: the
+	 * ones it names and, where it holds class values, a value's own class another's is
+	 * below. A program that lowers as it runs, reads the class graph itself
+	 * ({@code parents}, {@code supers} ...) or holds a host class object may ask about
+	 * any.
+	 */
+	private void noteAskedClasses() {
+		if (this.open || this.hostClassWalk || ClojureHierarchyLowering.readsClassGraph(this.forms)) {
+			return;
+		}
+		Set<String> asked = new HashSet<>(this.namedClasses);
+		if (this.classObjects) {
+			Set<String> own = new HashSet<>(this.ownClasses);
+			ClojureClassBases.valueClasses().values().forEach(own::addAll);
+			for (String name : own) {
+				ClojureClassBases.supersOf(name).stream().filter(own::contains).forEach(asked::add);
+			}
+		}
+		this.askedClasses = asked;
+	}
+
+	/**
+	 * Whether a class that meets a hierarchy verb has a row when any class has an answer
+	 * there: the program asks about the classes it names alone and holds no class value,
+	 * which reads as its name's keyword off the table itself.
+	 */
+	boolean rowsHoldEveryClass() {
+		return this.askedClasses != null && !this.classObjects;
+	}
+
+	/**
+	 * Adds the row of a class: its bases, or where only some classes are asked about
+	 * ({@link #askedClasses}) the nearest of those among its supers, and no row when it
+	 * has none and is not one itself.
+	 */
+	private void addRow(String name, List<String> bases, Map<String, List<String>> rows) {
+		List<String> kept = this.askedClasses == null ? bases : ClojureClassBases.nearest(bases, this.askedClasses);
+		if (this.askedClasses == null || !kept.isEmpty() || this.askedClasses.contains(name)) {
+			rows.put(name, kept);
+			this.namedBases.addAll(kept);
+		}
+	}
+
+	/**
 	 * The class rows not yet emitted, as {@code (name base ...)} conses, each a class
 	 * with known bases, or {@code (name . t)} for a record or deftype (by its class name,
-	 * which its class designator spells) or a type whose host classes are no one value
-	 * here ({@link ClojureClassBases#KINDS}). With {@link #allClassRows}, every class
-	 * {@code class} may answer joins first: the core kinds with the supers of the values
-	 * they stand for ({@link ClojureValueClasses#kindSupers}), so {@code ancestors} of
-	 * one holds the interfaces its values implement, and {@code isa?} and {@code parents}
-	 * follow them -- measured 2026-10-21 against the kinds-are-opaque premise and the
-	 * dispatch rows (g29).
+	 * which its class designator spells), whose host classes are no one value here. With
+	 * {@link #allClassRows}, every class {@code class} may answer for a value any program
+	 * has joins first -- the numbers' and the core kinds' with the bases of their values'
+	 * classes ({@link ClojureValueClasses#kindBases}) -- and every class the program
+	 * names where no host answers its supers, each with its supers' rows, so
+	 * {@code isa?}, {@code parents} and {@code ancestors} walk the oracle's class graph
+	 * -- or, in a program that asks about some classes alone ({@link #noteAskedClasses}),
+	 * as much of it as answers for those. A class of no bases needs no row where another
+	 * names it: the table holds every base ({@code clojure.lisp}, "Class chains").
 	 */
 	List<LispVal> pendingClassRows() {
 		List<String> opaque = new ArrayList<>();
 		if (this.allClassRows) {
-			for (String implicit : ClojureClassBases.implicitClasses()) {
-				recordClass(implicit);
-			}
+			ClojureClassBases.NUMBERS.forEach(this::recordClass);
 			for (String kind : ClojureClassBases.KINDS) {
-				List<String> supers = ClojureValueClasses.kindSupers(kind);
-				if (supers == null) {
-					opaque.add(kind);
-				}
-				else {
-					this.classBases.putIfAbsent(kind, supers);
-				}
+				List<String> bases = ClojureValueClasses.kindBases(kind);
+				this.classBases.putIfAbsent(kind, bases);
+				bases.forEach(this::recordClass);
 			}
-			this.types.values().stream().map(TypeDef::className).sorted().forEach(opaque::add);
-		}
-		List<LispVal> rows = new ArrayList<>();
-		for (Map.Entry<String, List<String>> row : this.classBases.entrySet()) {
-			if (this.emittedSupers.add(row.getKey())) {
-				List<LispVal> bases = new ArrayList<>();
-				for (String base : row.getValue()) {
-					bases.add(LispString.literal(base));
-				}
-				rows.add(new LispCons(LispString.literal(row.getKey()), ClojureLowerUtil.list(bases)));
+			if (!this.hostClassWalk) {
+				this.namedClasses.forEach(this::recordClass);
+			}
+			if (this.askedClasses == null || this.askedClasses.contains(ClojureClassBases.OBJECT)) {
+				this.types.values().stream().map(TypeDef::className).sorted().forEach(opaque::add);
 			}
 		}
+		Map<String, List<String>> fresh = new LinkedHashMap<>();
+		this.classBases.forEach((name, bases) -> {
+			if (this.emittedSupers.add(name)) {
+				addRow(name, bases, fresh);
+			}
+		});
+		List<LispVal> rows = classRows(fresh);
 		for (String name : opaque) {
 			if (this.emittedSupers.add(name)) {
 				rows.add(new LispCons(LispString.literal(name), TRUE_CONST));
 			}
 		}
+		return rows;
+	}
+
+	private List<LispVal> classRows(Map<String, List<String>> classes) {
+		List<LispVal> rows = new ArrayList<>();
+		classes.forEach((name, bases) -> {
+			if (bases.isEmpty() && this.namedBases.contains(name)) {
+				return;
+			}
+			List<LispVal> names = new ArrayList<>();
+			for (String base : bases) {
+				names.add(LispString.literal(base));
+			}
+			rows.add(new LispCons(LispString.literal(name), ClojureLowerUtil.list(names)));
+		});
+		return rows;
+	}
+
+	/**
+	 * The rows of the classes only some programs' values have, by the family of arms that
+	 * makes them ({@link ClojureClassBases#valueClasses}): once, with
+	 * {@link #allClassRows}, after {@link #pendingClassRows}, whose rows they leave out.
+	 * @return the rows of each family that has one, in the families' order
+	 */
+	Map<ClojureArms.Family, List<LispVal>> pendingValueClassRows() {
+		Map<ClojureArms.Family, List<LispVal>> rows = new LinkedHashMap<>();
+		if (!this.allClassRows || this.valueClassRowsEmitted) {
+			return rows;
+		}
+		this.valueClassRowsEmitted = true;
+		ClojureClassBases.valueClasses().forEach((family, names) -> {
+			Map<String, List<String>> classes = new LinkedHashMap<>();
+			for (String name : names) {
+				ClojureClassBases.collectBases(name, classes);
+			}
+			classes.keySet().removeAll(this.emittedSupers);
+			Map<String, List<String>> kept = new LinkedHashMap<>();
+			classes.forEach((name, bases) -> addRow(name, bases, kept));
+			kept.values().removeIf(List::isEmpty);
+			if (!kept.isEmpty()) {
+				rows.put(family, classRows(kept));
+			}
+		});
 		return rows;
 	}
 
@@ -2266,6 +2377,7 @@ public final class ClojureLowering {
 		// descendants of a class keyword is an exception of the program's runtime
 		lowering.usedExInfo |= lowering.usedClassChains && lowering.readsDescendants;
 		if (lowering.usedHierarchy) {
+			lowering.noteAskedClasses();
 			// the hierarchy runtime runs before anything else, like the false value
 			lowering.forms.addAll(1, ClojureHierarchyLowering.hierarchyRuntime(lowering));
 		}
@@ -2669,29 +2781,14 @@ public final class ClojureLowering {
 			// once a buffer spells a class value), and the rows this buffer resolved
 			// first join the ones before them.
 			List<LispVal> forms = new ArrayList<>();
-			boolean runtime = !this.classChainsEmitted || this.hostClassWalk != this.hostClassWalkEmitted
-					|| this.classObjects != this.classObjectsEmitted;
-			if (runtime) {
-				forms.addAll(ClojureHierarchyLowering.classChainRuntime(this));
+			if (!this.classChainsEmitted || this.hostClassWalk != this.hostClassWalkEmitted
+					|| this.classObjects != this.classObjectsEmitted) {
+				forms.addAll(ClojureHierarchyLowering.joiningClassRuntime(this));
 				this.hostClassWalkEmitted = this.hostClassWalk;
 				this.classObjectsEmitted = this.classObjects;
 			}
-			boolean rows;
-			if (!this.classChainsEmitted) {
-				forms.add(ClojureHierarchyLowering.supersForm(pendingClassRows(), false));
-				this.classChainsEmitted = true;
-				rows = true;
-			}
-			else {
-				List<LispVal> fresh = pendingClassRows();
-				rows = !fresh.isEmpty();
-				if (rows) {
-					forms.add(ClojureHierarchyLowering.supersForm(fresh, true));
-				}
-			}
-			if (this.classObjects && (runtime || rows)) {
-				forms.add(ClojureHierarchyLowering.classObjectsForm(this));
-			}
+			forms.addAll(ClojureHierarchyLowering.classRowForms(this, this.classChainsEmitted));
+			this.classChainsEmitted = true;
 			if (!forms.isEmpty()) {
 				out.add(0, new ClojureTopLevel(forms, false));
 			}

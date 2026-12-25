@@ -93,6 +93,14 @@ public final class ClojureArms {
 	static final String FUTURE_GET_WITHIN = "RONTOLISP::%CLOJURE-FUTURE-GET-WITHIN";
 
 	/**
+	 * The statement noting the class rows of the values of one family, which its first
+	 * argument names by its label ({@code clojure.lisp}, "Class chains"): every family
+	 * whose values have classes of their own has one, a statement of that family alone
+	 * ({@link Family#statements}).
+	 */
+	static final String NOTE_VALUE_CLASSES = "RONTOLISP::%CLOJURE-NOTE-VALUE-CLASSES";
+
+	/**
 	 * Whether the lowered program waits on a rontolisp future with a timeout: it can make
 	 * one ({@link Family#FETCH}'s producer) and a timed {@code deref} keeps its fetch
 	 * arm, whose library function sleeps between polls. The library splices after the
@@ -553,6 +561,14 @@ public final class ClojureArms {
 		DELAY("delay", Set.of(ClojureLazyLowering.DELAY_P), Set.of(),
 				Map.of(ClojureLazyLowering.FORCE, "PROGN", ClojureLazyLowering.IS_DELAY, "PROGN"),
 				Set.of(ClojureLazyLowering.MAKE_DELAY), Set.of()),
+
+		/**
+		 * A volatile, the atom cell carrying a second slot, whose own class {@code class}
+		 * answers: only {@code volatile!} makes one, spelling the slot's mark
+		 * ({@link ClojureStateLowering#VOLATILE_MARK}).
+		 */
+		VOLATILE("volatile", Set.of(ClojureStateLowering.VOLATILE_P), Set.of(), Map.of(),
+				Set.of(ClojureStateLowering.VOLATILE_MARK.name()), Set.of()),
 
 		/**
 		 * A reference with a validator or a watch: an atom, a ref or an agent whose cell
@@ -1506,6 +1522,11 @@ public final class ClojureArms {
 			this.requires = requires;
 		}
 
+		/** The family's name in the forms that name one ({@link #NOTE_VALUE_CLASSES}). */
+		String label() {
+			return this.label;
+		}
+
 		/**
 		 * Whether a name is one of the family's producers.
 		 * @param symbolName the symbol name, in its canonical spelling
@@ -2164,8 +2185,12 @@ public final class ClojureArms {
 	 * @return {@code true} for a statement arm
 	 */
 	private static boolean isStatementArm(LispVal form, Family family) {
-		return !family.statements.isEmpty() && form instanceof LispCons cons && cons.car() instanceof LispSymbol head
-				&& family.statements.contains(head.name());
+		if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol head)) {
+			return false;
+		}
+		return !family.statements.isEmpty() && family.statements.contains(head.name())
+				|| head.name().equals(NOTE_VALUE_CLASSES) && cons.cdr() instanceof LispCons args
+						&& args.car() instanceof LispString label && label.value().equals(family.label);
 	}
 
 	/**
@@ -2189,7 +2214,7 @@ public final class ClojureArms {
 		static final Set<String> ALL = all();
 
 		private static Set<String> all() {
-			Set<String> names = new HashSet<>();
+			Set<String> names = new HashSet<>(Set.of(NOTE_VALUE_CLASSES));
 			for (Family family : Family.values()) {
 				names.addAll(family.tests);
 				names.addAll(family.views);

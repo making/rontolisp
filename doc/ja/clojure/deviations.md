@@ -241,7 +241,9 @@
  `(contains? (ancestors Long) Number)` は `true` で、集合は `java.lang.Number` と印字します。
  それ以外のプログラムではキーワード（`:java.lang.Number`）です。コアの種類（`:string`、`:map` など）はそれが表す値の
  スーパータイプを加えます。関数は `clojure.lang.IFn` に `isa?` で、その `ancestors` は
- それを持ちます。インタフェースと `Object` を含め、オラクルの継承通りです。ここでどの値も持たない
+ それを持ちます。インタフェースと `Object` を含め、オラクルの継承通りです。それ以外の値のクラス
+ （`clojure.lang.Var`、`clojure.lang.Delay`、`java.util.Date`）もオラクルのスーパータイプをたどるので、
+ `(isa? clojure.lang.Var clojure.lang.IDeref)` は `true` です。ここでどの値も持たない
  `clojure.lang` のクラス（`clojure.lang.PersistentVector$ChunkedSeq`）の `defmethod` は一致しません。
  record や deftype は
  ここでは 1 つの値にならないホストクラス群を表します。`Object` と、本体で実装する各プロトコルの
