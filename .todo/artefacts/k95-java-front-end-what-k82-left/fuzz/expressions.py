@@ -19,8 +19,8 @@ class Gen:
     def __init__(g):
         g.vars, g.n, g.depth_loops, g.static, g.lines = [], 0, 0, True, []
         g.fields = [Var('sf_i', 'int'), Var('sf_l', 'long'), Var('sf_d', 'double'), Var('sf_b', 'byte'), Var('sf_s', 'String'), Var('sf_z', 'boolean'), Var('sf_c', 'char'), Var('sf_h', 'short'), Var('sf_f', 'float'), Var('sf_I', 'Integer'),
-                    Var('box.i', 'int'), Var('box.l', 'long'), Var('box.d', 'double'), Var('box.s', 'String'), Var('box.b', 'byte'), Var('box.c', 'char'), Var('box.I', 'Integer')]
-        g.arrays = {'int': ['sa_i', 'box.ai'], 'long': ['sa_l'], 'double': ['sa_d'], 'byte': ['sa_b'], 'char': ['sa_c'], 'String': ['sa_s'], 'short': ['sa_h'], 'float': ['sa_f'], 'boolean': ['sa_z'], 'Integer': ['sa_I']}
+                    Var('box.i', 'int'), Var('box.l', 'long'), Var('box.d', 'double'), Var('box.s', 'String'), Var('box.b', 'byte'), Var('box.c', 'char'), Var('box.I', 'Integer'), Var('sf_L', 'Long'), Var('sf_C', 'Character'), Var('boxes[1].i', 'int'), Var('boxes[1].l', 'long'), Var('boxes[1].b', 'byte'), Var('boxes[1].next.i', 'int'), Var('boxes[1].next.s', 'String')]
+        g.arrays = {'int': ['sa_i', 'box.ai'], 'long': ['sa_l'], 'double': ['sa_d'], 'byte': ['sa_b'], 'char': ['sa_c'], 'String': ['sa_s'], 'short': ['sa_h'], 'float': ['sa_f'], 'boolean': ['sa_z'], 'Integer': ['sa_I'], 'Long': ['sa_L'], 'Character': ['sa_C']}
         g.inlambda = False
     def fresh(g, p='v'):
         g.n += 1
@@ -39,6 +39,7 @@ class Gen:
         k = R.choice(c)
         if k == 'v': return R.choice(vs).name
         if k == 'f': return R.choice(fs).name
+        if type in ('int', 'long', 'byte') and R.random() < .3: return '%s[%s][%s]' % ({'int': 'm_i', 'long': 'm_l', 'byte': 'm_b'}[type], g.index(), g.index())
         return '%s[%s]' % (R.choice(g.arrays[type]), g.index())
     def index(g):
         k = R.random()
@@ -55,7 +56,9 @@ class Gen:
         if t == 'byte': return '(byte) ' + str(R.choice([0, 1, -1, 127, 128, 200, -128, 5]))
         if t == 'short': return '(short) ' + str(R.choice([0, 1, -1, 32767, 32768, 40000, -5, 300]))
         if t == 'String': return pick('""', '"a"', '"b"', '"hello"', '"Hello World"', '"42"', '"-7"', '"3.5"', '"x,y,,z"', '"\\u00e9t\\u00e9"', '"aXbXc"')
-        if t == 'Integer': return pick('5', '127', '128', '-1', 'null', '1000', 'Integer.valueOf(7)')
+        if t == 'Integer': return pick('5', '127', '128', '-1', '(Integer) null', '1000', 'Integer.valueOf(7)')
+        if t == 'Long': return pick('5L', '-1L', '(Long) null', '4294967296L', 'Long.valueOf(7)')
+        if t == 'Character': return pick("'q'", "'0'", '(Character) null', "Character.valueOf('u')")
     def num(g, d):
         t = pick('int', 'int', 'int', 'int', 'long', 'long', 'double', 'double', 'float', 'byte', 'short', 'char')
         return t, g.e(t, d)
@@ -89,11 +92,20 @@ class Gen:
             return '(%s %s= %s)' % (p, pick('<<', '>>', '>>>'), g.e(pick('int', 'long', 'byte'), d))
         if t == 'String': return '(%s += %s)' % (p, g.any(d))
         if t == 'boolean': return '(%s %s= %s)' % (p, pick('&', '|', '^'), g.e('boolean', d))
+        if t == 'Integer' and k < .7: return pick('(%s += %s)' % (p, g.e(pick('int', 'byte', 'char'), d)), '(%s -= %s)' % (p, g.e('int', d)), '(%s++)' % p, '(--%s)' % p, '(%s <<= %s)' % (p, g.e('int', d)))
+        if t == 'Long' and k < .7: return pick('(%s += %s)' % (p, g.e(pick('int', 'long', 'char'), d)), '(%s *= %s)' % (p, g.e('long', d)), '(%s++)' % p, '(--%s)' % p)
+        if t == 'Character' and k < .6: return pick('(%s++)', '(--%s)') % p
         return '(%s = %s)' % (p, g.e(t, d))
     def any(g, d):
-        t = pick('int', 'long', 'double', 'float', 'char', 'boolean', 'String', 'byte', 'short', 'Integer', 'int', 'String')
+        t = pick('int', 'long', 'double', 'float', 'char', 'boolean', 'String', 'byte', 'short', 'Integer', 'int', 'String', 'Long', 'Character')
         return g.e(t, d)
-    def ternary(g, t, d): return '(%s ? %s : %s)' % (g.e('boolean', d), g.e(t, d), g.e(t, d))
+    def ternary(g, t, d):
+        if t in ('int', 'long', 'double', 'float') and R.random() < .4:
+            u = R.choice([x for x in NUM if RANK[x] < RANK[t]] + (['Integer', 'Character'] if t != 'int' else ['Integer']))
+            a, b = g.e(t, d), g.e(u, d)
+            if R.random() < .5: a, b = b, a
+            return '(%s ? %s : %s)' % (g.e('boolean', d), a, b)
+        return '(%s ? %s : %s)' % (g.e('boolean', d), g.e(t, d), g.e(t, d))
     def cast(g, t, d):
         s = pick('int', 'long', 'double', 'float', 'char', 'byte', 'short')
         return '((%s) %s)' % (t, '(' + g.e(s, d) + ')')
@@ -110,19 +122,37 @@ class Gen:
         t = pick('int', 'long', 'double', 'String', 'byte', 'char')
         x = g.assign(t, d)
         return x[1:-1] + ';'
-    def element(g, t): return '%s[%s]' % (R.choice(g.arrays[t]), g.index())
+    def element(g, t):
+        if t in ('int', 'long', 'byte') and R.random() < .3: return '%s[%s][%s]' % ({'int': 'm_i', 'long': 'm_l', 'byte': 'm_b'}[t], g.index(), g.index())
+        return '%s[%s]' % (R.choice(g.arrays[t]), g.index())
+    def wider(g, t, d):
+        """an expression a declaration of t takes: of t or of a type it is widened from"""
+        if t in RANK and t != 'char' and R.random() < .35:
+            c = [u for u in NUM if RANK[u] < RANK[t] and not (u == 'char' and t == 'short')]
+            if t == 'int': c += ['Integer', 'Character']
+            if t == 'long': c += ['Integer', 'Long', 'Character']
+            if t == 'double': c += ['Integer', 'Long']
+            if c: return g.e(R.choice(c), d)
+        return g.e(t, d)
     def common(g, t, d):
         k = R.random()
         if k < .16: return g.ternary(t, d)
         if k < .36: return g.assign(t, d)
         if k < .44: return g.switch(t, d)
         if k < .52 and g.arrays.get(t): return g.element(t)
-        if k < .58: return 'id(%s)' % g.e(t, d) if t in ('String', 'Integer') else 'id_%s(%s)' % (t, g.e(t, d))
+        if k < .58: return 'id(%s)' % g.e(t, d) if t in ('String', 'Integer', 'Long', 'Character') else 'id_%s(%s)' % (t, g.e(t, d))
         return None
     def e_int(g, d):
         x = g.common('int', d)
         if x: return x
-        k = R.randrange(24)
+        k = R.randrange(31)
+        if k == 24: return pick('sb.append(%s).length()' % g.any(d), 'sb.indexOf("a")', 'sb.append(%s).append(%s).length()' % (g.any(d), g.any(d)), 'sb.insert(sb.length() / 2, %s).length()' % g.any(d))
+        if k == 25: return '(box(%s) instanceof Integer q%d && q%d > %s ? q%d + 1 : %s)' % ((g.any(d), g.n + 1, g.n + 1, g.e('int', d), g.n + 1, g.e('int', d)) if g.fresh('q') is None else (lambda n: (g.any(d), n, n, g.lit('int'), n, g.e('int', d)))(int(g.fresh('')) + 5000))
+        if k == 26: return '(box(%s) instanceof P(int a%d, String b%d) ? a%d : %s)' % ((lambda n: ('new P(%s, %s)' % (g.e('int', d), g.e('String', d)) if R.random() < .7 else g.any(d), n, n, n, g.e('int', d)))(int(g.fresh('')) + 5000))
+        if k == 27: return 'fact((%s) %% 9)' % g.e('int', d)
+        if k == 28: return '(%s - %s)' % (g.e('char', d), pick("'0'", "'a'"))
+        if k == 29: return 'rest(%s)' % ', '.join(g.any(d) for _ in range(R.randrange(4)))
+        if k == 30: return 'new int[] {%s, %s, %s}[%s]' % (g.e('int', d), g.wider('int', d), g.e('int', d), pick('0', '1', '2'))
         if k < 8: return g.arith('int', d)
         if k < 10: return '(%s %s %s)' % (g.e(pick('int', 'int', 'byte', 'char', 'short'), d), pick('&', '|', '^'), g.e(pick('int', 'int', 'byte', 'char'), d))
         if k < 12: return '(%s %s %s)' % (g.e(pick('int', 'int', 'byte', 'char', 'short'), d), pick('<<', '>>', '>>>'), g.e(pick('int', 'int', 'long', 'byte'), d))
@@ -196,7 +226,10 @@ class Gen:
     def e_String(g, d):
         x = g.common('String', d)
         if x: return x
-        k = R.randrange(14)
+        k = R.randrange(17)
+        if k == 14: return 'String.format("%s", %s, %s)' % (pick('%s|%d', '%5s|%-6d|', '%S %x', '%.2s %05d', '%s%n%,d'), pick(g.e('String', d), g.e('int', d), g.e('boolean', d), g.e('double', d)), g.e('int', d))
+        if k == 15: return 'String.join(%s, %s, %s)' % (pick('"-"', '""'), g.e('String', d), g.e('String', d))
+        if k == 16: return 'sb.append(%s).%s.toString()' % (g.any(d), pick('reverse()', 'append(true)', 'append(\'c\')', 'append(1.5f)', 'append(7L)'))
         if k < 5: return '(%s + %s)' % ((g.e('String', d), g.any(d)) if R.random() < .6 else (g.any(d), g.e('String', d)))
         if k == 5: return 'String.valueOf(%s)' % g.e(pick('int', 'long', 'double', 'float', 'char', 'boolean', 'byte'), d)
         if k == 6: return '%s.%s' % (g.recv(d), pick('toUpperCase()', 'toLowerCase()', 'trim()', 'strip()', 'repeat(2)', 'replace(\'a\', \'b\')', 'replace("X", "--")', 'substring(1)', 'concat("q")', 'intern()'))
@@ -210,7 +243,15 @@ class Gen:
     def e_Integer(g, d):
         x = g.common('Integer', d)
         if x: return x
-        return pick('Integer.valueOf(%s)' % g.e('int', d), '(Integer) (%s)' % g.e('int', d), g.lit('Integer'), 'new P(%s, %s).a()' % (g.e('int', d), g.e('String', d)))
+        return pick('Integer.valueOf(%s)' % g.e('int', d), '(Integer) (+%s)' % g.e('int', d), g.lit('Integer'), 'new P(%s, %s).a()' % (g.e('int', d), g.e('String', d)))
+    def e_Long(g, d):
+        x = g.common('Long', d)
+        if x: return x
+        return pick('Long.valueOf(%s)' % g.e('long', d), '(Long) (%s)' % g.e('long', d), g.lit('Long'))
+    def e_Character(g, d):
+        x = g.common('Character', d)
+        if x: return x
+        return pick('Character.valueOf(%s)' % g.e('char', d), '(Character) (%s)' % g.e('char', d), g.lit('Character'))
     # ---- statements
     def stmt(g, d, ind):
         P = '    ' * ind
@@ -218,7 +259,7 @@ class Gen:
         if k < .2 or d <= 0:
             t = pick('int', 'int', 'long', 'double', 'String', 'boolean', 'char', 'byte', 'float', 'short', 'Integer')
             v = Var(g.fresh(), t, R.random() < .3)
-            x = g.e(t, 2)
+            x = g.wider(t, 2)
             g.vars.append(v)
             return ['%s%s%s %s = %s;' % (P, 'final ' if v.final else '', t, v.name, x)]
         if k < .36: return [P + g.effect(2)]
@@ -253,7 +294,16 @@ class Gen:
             r += ['%s} catch (%s %s) {' % (P, pick('ArithmeticException', 'RuntimeException', 'IllegalStateException | IndexOutOfBoundsException'), x), '%s    p("caught " + n(%s));' % (P, x)] + g.block(d - 2, ind + 1)
             if R.random() < .5: r += [P + '} finally {', P + '    ' + g.effect(1), '%s    p("fin");' % P]
             return r + [P + '}']
-        if k < .93:
+        if k < .89:
+            v, a = R.choice([('int', 'sa_i'), ('long', 'sa_l'), ('byte', 'sa_b'), ('char', 'sa_c'), ('String', 'sa_s'), ('int', 'box.ai'), ('int', 'm_i[1]'), ('double', 'sa_i'), ('int', 'sa_h'), ('short', 'sa_h')])
+            n = g.fresh('e'); keep = len(g.vars); g.vars.append(Var(n, v, True)); lab = g.fresh('L')
+            r = ['%s%s: for (final %s %s : %s) {' % (P, lab, v, n, a)] + g.block(d - 1, ind + 1)
+            if R.random() < .5: r += ['%s    for (int z%s = 0; z%s < 3; z%s++) { if (%s) %s %s; %s }' % (P, n, n, n, g.e('boolean', 1), pick('break', 'continue'), lab, g.effect(1))]
+            del g.vars[keep:]
+            return r + [P + '}']
+        if k < .91:
+            n = g.fresh('w'); return ['%sint %s = 0;' % (P, n), P + 'do {'] + g.block(d - 1, ind + 1) + ['%s} while (++%s < 3 && %s);' % (P, n, g.e('boolean', 1))]
+        if k < .95:
             v = g.fresh('s')
             s = pick('int', 'String', 'char')
             keys = {'int': ['0', '1', '2', '-1', '7'], 'String': ['"a"', '""', '"42"', '"hello"'], 'char': ["'a'", "'0'", "'z'"]}[s][:]
@@ -280,18 +330,20 @@ class Gen:
 SUPPORT = '''
     enum E { RED, GREEN, BLUE { String label(int k) { return "blue" + (k + ordinal()); } }, GRAY; String label(int k) { return name() + k % 5; } }
     record P(int a, String b) {}
-    static class Box { int i = 1; long l = 2; double d = 0.5; String s = "s"; byte b = 3; char c = 'c'; Integer I = 9; int[] ai = {5, 6, 7, 8}; }
+    static class Box { int i = 1; long l = 2; double d = 0.5; String s = "s"; byte b = 3; char c = 'c'; Integer I = 9; int[] ai = {5, 6, 7, 8}; Box next; }
     static abstract class G { int seen = 0; abstract double area(double x); int size(int k) { return ++seen + k; } String name(int k) { return getClass().getSimpleName() + size(k); } }
     static class GA extends G { double area(double x) { return x * x; } }
     static class GB extends GA { @Override double area(double x) { return super.area(x) + 1; } @Override int size(int k) { return super.size(k) * 2; } }
     static Box box; static G ga, gb;
     static int sf_i; static long sf_l; static double sf_d; static byte sf_b; static String sf_s; static boolean sf_z; static char sf_c; static short sf_h; static float sf_f; static Integer sf_I;
-    static int[] sa_i; static long[] sa_l; static double[] sa_d; static byte[] sa_b; static char[] sa_c; static String[] sa_s; static short[] sa_h; static float[] sa_f; static boolean[] sa_z; static Integer[] sa_I;
+    static int[] sa_i; static long[] sa_l; static double[] sa_d; static byte[] sa_b; static char[] sa_c; static String[] sa_s; static short[] sa_h; static float[] sa_f; static boolean[] sa_z; static Integer[] sa_I; static Long sf_L; static Character sf_C; static Long[] sa_L; static Character[] sa_C; static int[][] m_i; static long[][] m_l; static byte[][] m_b; static Box[] boxes; static StringBuilder sb;
     static IntBinaryOperator op = (x, y) -> x - y * 3;
-    static void reset() { box = new Box(); ga = new GA(); gb = new GB(); sf_i = 3; sf_l = 4; sf_d = 1.25; sf_b = 7; sf_s = "st"; sf_z = true; sf_c = 'k'; sf_h = 11; sf_f = 0.75f; sf_I = 6;
+    static void reset() { box = new Box(); ga = new GA(); gb = new GB(); sf_i = 3; sf_l = 4; sf_d = 1.25; sf_b = 7; sf_s = "st"; sf_z = true; sf_c = 'k'; sf_h = 11; sf_f = 0.75f; sf_I = 6; sf_L = 8L; sf_C = 'v'; sb = new StringBuilder("sb"); boxes = new Box[] {box, new Box(), null, box}; boxes[1].next = new Box(); boxes[1].next.next = boxes[1];
+        m_i = new int[][] {{1, 2, 3, 4}, {5, 6}, {}, sa_i}; m_l = new long[4][4]; m_b = new byte[][] {{1, 2, 3, 4}, {5, 6, 7, 8}, {1}, {-1, -2, -3, -4}}; sa_L = new Long[] {1L, null, 3L, 1L << 40}; sa_C = new Character[] {'x', 'y', null, 'z'};
         sa_i = new int[] {1, 2, 3, 4}; sa_l = new long[] {1, 2, 3, 4}; sa_d = new double[] {1, 2, 3, 4}; sa_b = new byte[] {1, 2, 3, 4}; sa_c = new char[] {'a', 'b', 'c', 'd'}; sa_s = new String[] {"p", "q", "r", "s"}; sa_h = new short[] {1, 2, 3, 4}; sa_f = new float[] {1, 2, 3, 4}; sa_z = new boolean[] {true, false, true, false}; sa_I = new Integer[] {1, 200, null, 4}; }
     static void state() { p(sf_i + " " + sf_l + " " + sf_d + " " + sf_b + " " + esc(sf_s) + " " + sf_z + " " + (int) sf_c + " " + sf_h + " " + sf_f + " " + sf_I + " " + box.i + " " + box.l + " " + box.d + " " + esc(box.s) + " " + box.b + " " + (int) box.c + " " + box.I + Arrays.toString(box.ai));
-        p(Arrays.toString(sa_i) + Arrays.toString(sa_l) + Arrays.toString(sa_d) + Arrays.toString(sa_b) + esc(Arrays.toString(sa_c)) + esc(Arrays.toString(sa_s)) + Arrays.toString(sa_h) + Arrays.toString(sa_f) + Arrays.toString(sa_z) + Arrays.toString(sa_I) + ga.seen + gb.seen); }
+        p(Arrays.toString(sa_i) + Arrays.toString(sa_l) + Arrays.toString(sa_d) + Arrays.toString(sa_b) + esc(Arrays.toString(sa_c)) + esc(Arrays.toString(sa_s)) + Arrays.toString(sa_h) + Arrays.toString(sa_f) + Arrays.toString(sa_z) + Arrays.toString(sa_I) + ga.seen + gb.seen);
+        p(Arrays.deepToString(m_i) + Arrays.deepToString(m_l) + Arrays.deepToString(m_b) + sf_L + esc("" + sf_C) + Arrays.toString(sa_L) + esc(Arrays.toString(sa_C)) + esc(sb.toString()) + boxes[1].i + boxes[1].l + boxes[1].b + boxes[1].next.i + esc(boxes[1].next.s)); }
     static String esc(String s) { if (s == null) return "null"; StringBuilder b = new StringBuilder(); for (int i = 0; i < Math.min(s.length(), 300); i++) { char c = s.charAt(i); if (c < 32 || c > 126) b.append("\\\\u").append(Integer.toHexString(c)); else b.append(c); } return b.append(s.length() > 300 ? "..." + s.length() + "/" + s.hashCode() : "").toString(); }
     static void p(Object o) { System.out.println(o == null ? "null" : o instanceof String s ? esc(s) : o instanceof Character c ? "'" + (int) c : o.getClass().getSimpleName().charAt(0) + ":" + o); }
     static String n(Throwable e) { return e.getClass().getSimpleName() + (e instanceof ArithmeticException || e instanceof ArrayIndexOutOfBoundsException || e instanceof IllegalStateException ? ":" + e.getMessage() : ""); }
@@ -300,6 +352,8 @@ SUPPORT = '''
     static int id_int(int x) { sf_i++; return x; } static long id_long(long x) { sf_l--; return x; } static double id_double(double x) { return x; } static float id_float(float x) { return x; } static byte id_byte(byte x) { return x; } static short id_short(short x) { return x; } static char id_char(char x) { return x; } static boolean id_boolean(boolean x) { sf_z = !sf_z; return x; }
     static int f2(int a, int b) { sa_i[a & 3] += b; return a ^ b; }
     static long twice(long a) { return a << 1; }
+    static int fact(int n) { return n <= 1 ? 1 : n * fact(n - 1); }
+    static int rest(Object... xs) { int s = xs == null ? -1 : xs.length; if (xs != null) for (Object x : xs) s = s * 7 + (x == null ? 0 : x instanceof Number n ? n.intValue() : x.toString().length()); return s; }
     static int sum(int... xs) { int s = xs.length; for (int x : xs) s = s * 31 + x; return s; }
     static int over(int x) { return 1; } static int over(long x) { return 2; } static int over(double x) { return 3; } static int over(Object x) { return 4; } static int over(String x) { return 5; } static int over(char x) { return 6; } static int over(Integer x) { return 7; }
     static String kind(Object o) { return switch (o) { case null -> "null"; case Integer i when i > 100 -> "big"; case Integer i -> "int" + i; case Long l -> "long" + l; case String s when s.length() > 3 -> "str" + s.length(); case String s -> s; case Character c -> "chr" + (int) c; case Number x -> "num" + x; default -> o.toString(); }; }

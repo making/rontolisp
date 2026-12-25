@@ -9638,7 +9638,8 @@ final class JavaLowering implements JavaEmitter.Context {
 				throw error(unary.pos(), "bad operand type " + place.type() + " for unary operator '" + operator + "'");
 			}
 			Typed read = new Typed(place.read(), place.type());
-			// narrowed to the variable's type, then boxed (JLS 15.14.2): a Character's too
+			// narrowed to the variable's type, then boxed (JLS 15.14.2): a Character's
+			// too
 			JavaType held = JavaIntrinsics.unboxed(place.type());
 			Typed sum = operation(operator.substring(1), read, constant(1), unary.pos());
 			LispVal next = castTo(place.type(), held == null ? sum : castTo(held, sum, unary.pos()), unary.pos())
@@ -10078,11 +10079,11 @@ final class JavaLowering implements JavaEmitter.Context {
 	/**
 	 * The values of the calls of a method that answers a type parameter of its own, found
 	 * to be a box, and of the conditionals of one. Such an operand is no number and no
-	 * truth value to a conditional (JLS 15.25): each operand is converted to the target on
-	 * its own, {@code c ? 1.5 : max(ints)} an {@code Integer} as an {@code Object}, and
-	 * {@code c ? 1 : get(Integer.class)} {@code null}. Where it has no target -- an operator's
-	 * operand, a cast's, the initializer of a {@code var} -- the operands are promoted all
-	 * the same (measured).
+	 * truth value to a conditional (JLS 15.25): each operand is converted to the target
+	 * on its own, {@code c ? 1.5 : max(ints)} an {@code Integer} as an {@code Object},
+	 * and {@code c ? 1 : get(Integer.class)} {@code null}. Where it has no target -- an
+	 * operator's operand, a cast's, the initializer of a {@code var} -- the operands are
+	 * promoted all the same (measured).
 	 */
 	private final Set<Typed> openAnswers = Collections.newSetFromMap(new IdentityHashMap<>());
 

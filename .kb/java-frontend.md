@@ -5893,7 +5893,7 @@ upper, else OPEN.
 four backends, whatever stores it holds.** Checked by generated programs (`fuzz/` of the k95 artefacts):
 `expressions.py` (typed expressions with stores, statements, switches, lambdas, every value printed) and
 `arms.py` (switches and conditionals of mixed arms, alone and in each context), run by `Four.java` under a
-JDK and on the legs asked for. 200 programs of the first and 80 of the second differ nowhere. **Run them
+JDK and on the legs asked for. 300 programs of the first and 80 of the second differ nowhere. **Run them
 after a change to the lowering of an expression, a store, a switch or an overload.**
 
 - **A store used as a value is read back** (`Place.store`, `elementRead`): the backends answer an `%aset` as
@@ -5907,15 +5907,28 @@ after a change to the lowering of an expression, a store, a switch or an overloa
   at once: `null` beside an `Integer` and an `int` makes a box. Narrow numbers beside `int` constants follow
   JDK 25, which widens to `int` where JLS 5.6 keeps the narrow type (`promotedChoice`, `choice.py`: 2,076
   choices).
-- **As an argument it is each of its results** (`results(argument)`, `switchResults`): applicability and
+- **As an argument it is each of its results** (`results(argument)`, `choices`): applicability and
   inference ask every one, and it is lowered once more for the parameter chosen, so `List.of(switch ..)`
   holds an `Integer` or a `Double` and `println(switch .. 'a' .. 1)` prints a number. Recorded only where
   the results' types differ. A member taking its argument as typed: `overloaded`. **Trap: whatever reads an
   argument's `type()` before the parameter is chosen has to read its results.** A lambda whose type the call
   finds gives each result boxed (`found`); an operand of a conditional counts by its type alone
   (`ofPrimitives`).
+- **The call of a generic method is no number to a conditional** (JLS 15.25, `openAnswers`): of
+  `c ? 1 : row.get("n", Integer.class)` each operand is converted to the target, so an `Integer` may be `null`
+  and an `Object` beside a `double` stays an `Integer`. A type parameter of the class counts as what it is
+  found to be; with no target (an operator, a cast, `var`) the operands are promoted (measured).
+- **A box counts through its primitive** (`Character++` is narrowed, then boxed), and a member that boxes
+  answers the box's own value: `Boolean.valueOf(false)` is not `NIL`. **Trap: a parameter typed `Object`
+  boxes a primitive before its emitter sees it** -- `insert(int, char)` read a character as a code; a member
+  overloaded by primitive is declared for each.
 - Pins: java-spec `an-array-is-a-vector-with-the-default-of-its-element-type`,
-  `a-switch-is-a-cond-over-its-selector`, `a-compound-assignment-evaluates-its-place-once`.
+  `a-switch-is-a-cond-over-its-selector`, `a-compound-assignment-evaluates-its-place-once`,
+  `an-overload-is-chosen-by-the-static-types-of-the-arguments`,
+  `a-box-is-its-value-but-a-long-s-and-none-is-null`,
+  `a-string-has-its-everyday-surface-and-two-constants-of-a-text-are-one`.
+- Size: a program using none of it is the bytes it was; the library's own four stores used as values cost
+  rest-controller's Worker +53 B raw (+31 gzip -9), spring-boot-webmvc's +92 (+61).
 
 ## Warnings (2026-11-17, j86)
 

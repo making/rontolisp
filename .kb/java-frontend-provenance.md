@@ -528,8 +528,8 @@ own" is a number of our own, not a JDK's.
   a part names JDK 25's answers (`members/Mem2.java` .. `Mem4.java`); the overflow test of
   that parse is arithmetic of our own. **What an expression is worth** (`fuzz/`): the JLS; the type
   of narrow numbers beside constants a rule of ours fitted to JDK 25's answers (`choice.py`), what
-  a `yield` may be followed by and where a switch stands for its own type its answers
-  (`yield.py`, `arms.py`).
+  a `yield` may be followed by, where a switch stands for its own type and where a conditional
+  of a generic call is promoted its answers (`yield.py`, `arms.py`, `Generic.java`).
 - **k85 `Formatter`, `Formattable`, `%g` `%a` `%t`**.
 - **k72 `StringJoiner`, `StringTokenizer`, `BitSet`, `Scanner`, `Readable`, `Buffer`,
   `CharBuffer`, hexadecimal floats**:

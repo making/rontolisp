@@ -2344,10 +2344,11 @@ final class JavaIntrinsics {
 		string.declaration().methods
 			.add(new JavaClass.Method(string.declaration(), "<init>", List.of(self), Primitive.VOID, false, false, null,
 					(lowering, call) -> runtimeCall("sb-string", lowering.present(call.argument(0))), false));
-		// a member for each type a primitive may be of: what the one of an Object takes is
+		// a member for each type a primitive may be of: what the one of an Object takes
+		// is
 		// boxed, and its text the box's
-		JavaEmitter inserted = (lowering, call) -> runtimeCall("sb-insert", call.self(), call.argument(0), text(
-				lowering, new Invocation(call.receiver(), call.arguments().subList(1, 2), false, call.pos()), 0));
+		JavaEmitter inserted = (lowering, call) -> runtimeCall("sb-insert", call.self(), call.argument(0),
+				text(lowering, new Invocation(call.receiver(), call.arguments().subList(1, 2), false, call.pos()), 0));
 		for (JavaType inserting : List.of(string, new ArrayType(Primitive.CHAR), Primitive.BOOLEAN, Primitive.CHAR, i,
 				Primitive.LONG, Primitive.FLOAT, Primitive.DOUBLE)) {
 			builder.method("insert", self, inserted, i, inserting);

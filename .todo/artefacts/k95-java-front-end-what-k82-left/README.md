@@ -314,8 +314,9 @@ Worker is the same bytes.
 |---|---|---|
 | `order/Order.java`, `Order2.java` | Stores into an element whose index, array or value assigns one of them | interpreter 17 of 43 and 20 of 34, JVM 1 -> 0 |
 | `order/places.lisp` (SBCL 2.2.9: `places.expected.txt`) | The same of `aref`, `elt`, `char`, `rotatef`, `shiftf` in Lisp | interpreter 19, JVM 18, wasm 20 of 37 -> 0 |
-| `fuzz/expressions.py SEED PROGRAMS TESTS OUT` | Random typed expressions, stores, statements, switches and lambdas over locals, fields and arrays; every value printed | 11 of 12 programs of seed 1 -> none of 200 (seeds 1 .. 9 on the interpreter, 6, 7, 21 on the JVM and wasm too) |
+| `fuzz/expressions.py SEED PROGRAMS TESTS OUT` | Random typed expressions, stores, statements, switches and lambdas over locals, fields and arrays; every value printed | 11 of 12 programs of seed 1 -> none of 300 (seeds 101 .. 112 of 25 each on the interpreter, 107 and 110 on the JVM and wasm too; 5 refused by both) |
 | `fuzz/arms.py SEED PROGRAMS LINES OUT` | Switches and conditionals of mixed arms, alone, given to a parameter, assigned, printed | 4 of 4 programs of seed 1 -> none of 72 (seeds 1 .. 6; 11 on the JVM and wasm) |
+| `fuzz/Generic.java` | The call of a generic method as an operand of a conditional, in each context; 68 lines | does not compile -> 1 (`List.of`'s class name) |
 | `fuzz/choice.py WORK` | The type of 2,076 choices of narrow numbers and constants under a JDK, beside the rule kept | JLS 5.6: 220 differ; the rule: none |
 | `fuzz/yield.py WORK` | What a JDK takes after `yield` (`yield.jdk.txt`) | |
 
