@@ -17024,6 +17024,11 @@ cases:
           (let ((v (gensym)) (s (gensym)))
             (values (list v) (list place) (list s) `(setf (,op ,v) ,s) `(,op ,v)))))
       (print (let ((x (cons 'a 'b))) (list (setf (ci-ref-let x) 'c) (setf (ci-tail-let x) 'd) x)))
+      ;; A definition is what it reads as to the macro it is handed to, and its name as code.
+      (defmacro ci-read-form (form) `(list (functionp (macro-function ',(car form))) ',form))
+      (defmacro ci-run-form (form) `(list ,form))
+      (print (ci-read-form (defsetf ci-nowhere ci-set-nowhere)))
+      (print (ci-run-form (defsetf ci-ref-early rplaca)))
     expected: |
       (105 2)
       (9)
@@ -17031,6 +17036,8 @@ cases:
       ((5 6 7) (:CM 1))
       (3 4 (3 4))
       (C D (C . D))
+      (T (DEFSETF CI-NOWHERE CI-SET-NOWHERE))
+      (CI-REF-EARLY)
   - name: flet-and-labels-local-functions
     source: |
       (flet ((ci-sq (x) (* x x))
