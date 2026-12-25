@@ -141,8 +141,8 @@ signalling). ci-spec `eval-and-compile-run-the-macros-of-the-program`.
   program** (`Selection.macroDispatch`, `UserMacroRows.trailing`): a macro in a package the program makes needs that
   package to exist where the quoted name is resolved, and `requalifyShadowedClNames` spells the generated names for the
   package the program ends in. Everything else of the table stays at the head.
-- **Selection** (`EvalReferences.macroRows`): a macro whose name the program's own quoted data spells (alone or at a list's
-  head: ``(eval (list 'm 1))``, ``(eval `(m ,x))``, `(mapcar #'eval '((m 1)))`; read in the package its form stands in, so a
+- **Selection** (`EvalReferences.macroRows`): a macro whose name the program's own quoted data spells (anywhere in it:
+  ``(eval (list 'm 1))``, ``(eval `(m ,x))``, `(mapcar #'eval '((m 1)))`; read in the package its form stands in, so a
   bare `m` under `(in-package :app)` is `APP::M`, `quotedNames`), every macro defined outside a spliced system when
   the forms are read at run time (`readForms`), and, to a fixpoint, those the selected rows spell; what a row quotes
   selects built-in rows as any quoted data does. A spliced library's quoted names select nothing: a library macro its own
@@ -274,7 +274,11 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
   where a `let` can bind one: a `defvar` or `declaim` row, or data binding an earmuffed name or one the code declares
   special. "Binding" is every quoted form whose row binds through `let` (`EvalReferences.Scan.dataBinding`: `let`/`let*`,
   `do`/`do*`, `prog`/`prog*`, `multiple-value-bind`, the `with-*` string/file/stream macros, `dolist`, `dotimes`);
-  `let` alone missed `(with-input-from-string (*standard-input* ...))`, which then bound the variable lexically.
+  `let` alone missed `(with-input-from-string (*standard-input* ...))`, which then bound the variable lexically. A
+  form built of its pieces binds the names at their places, `(list 'let (list (list '*x* v)) '(f))` as a backquote reads
+  (`Scan.builtBinding`), and any name the program's data spells where one is computed or the operator stands elsewhere
+  (`(append '(let) ...)`); a spliced system's does not count. The hook is 5.8 KB of wasm, and a `deftest` macro's
+  `(let ((r ,form)) (push r *results*))` binds no special.
   `declaim`'s row (`%eval-proclaim-specials`) registers a `special` proclamation's names and answers nil; any other
   specifier is ignored. It replaces the directive's nil arm on both backends like the package directives' rows
   (ANSI `declaim.11`; ci-spec `eval-expands-the-built-in-macros`).
@@ -292,9 +296,10 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
   divergences (`.kb/loop-iteration-heads.md`), the refusals its text, so a change to one is a change to both. Hidden variables
   are places of one list, `(nth k %eval-loop)`: `make-symbol` collapses same-named symbols on the JVM (`_envLookup` compares
   strings), and a fixed name per clause has no bound. `across` reads with `elt`, so a loop does not open the `aref` gate. A
-  package walk stays out of every other loop: `%eval-soft-loop-symbols` names its helpers as data, and `EvalReferences.loopWords`
-  spells the walk for a word (`EvalMacroRows.loopWordWalk`) among a quoted loop's clauses or quoted alone, as `(list 'loop ...)`
-  spells it. **Trap: the default `*package*` stands in the walks, not in what the parser builds**: a mention, quoted
+  package walk stays out of every other loop: `%eval-soft-loop-symbols` names its helpers as data, and `EvalReferences`
+  spells the walk for a word (`EvalMacroRows.loopWordWalk`) behind `being the` in the data, or quoted alone beside a `being`
+  quoted alone, as `(list 'loop ...)` spells it. **Trap: `symbol` is a type too**: the word alone brought the package table to a
+  program with an eval'd loop and a `(check-type x symbol)`, 49.7 KB of its 383,880 B of wasm. **Trap: the default `*package*` stands in the walks, not in what the parser builds**: a mention, quoted
   or not, makes every loop-evaluating program's printer ask the current package (`printsUnderAPackage`). **Trap: a name the
   table binds counts as spelled**, so one the prelude is selected by brings its definition into every program with the row: a
   parameter named `read` carried the reader (`(eval '(loop ... being the hash-keys ...))`, 478,584 -> 311,920 raw wasm bytes
@@ -364,9 +369,28 @@ adds at the program's head what every gate already counts, as forms that run not
 quoted list of variable names. It runs right after user-macro expansion, before any splice, because a
 wrapper's body reaches the prelude (placed after the pruner, `#'format` called an undefined `%print-cased`).
 
-- A program whose forms are its own data references the gated operators that data spells: the head of a
-  quoted list at any depth, or a quoted symbol (`(list 'typep x ''integer)`). Pinned standalone by ci-spec
-  `eval-reaches-a-gated-operator-its-forms-spell`: the corpus program reads forms, so it would not show it.
+- A program whose forms are its own data references the operators that data spells (gated operators, rows, its
+  macros). Pinned standalone by ci-spec `eval-reaches-a-gated-operator-its-forms-spell`: the corpus program reads
+  forms, so it would not show it.
+- **Every symbol of the program's data spells one, wherever it stands, and every cell heads a call** (`Scan.datum`,
+  as `FunctionDesignators` counts the data of a computed call): an element, the end of a pair, the tail of a list
+  (`(cdr '(:add push 1 l))`), what a vector or a structure holds, in a `quote` or evaluating to itself. The head of a
+  list alone was the rule while `push` and `pop` were arms; as rows, 22 of 65 shapes of such a program answered `The
+  function PUSH is undefined` (`incf` always had). Two things keep that rule:
+  - **A form handed to `eval` as it stands**: nothing takes it apart, so a symbol heading no list is a variable or a
+    `loop`'s word (`do`). The arguments of an operator that is not `cl`'s are data all the same: a macro
+    (`macrolet`, one defined when the program runs) can call what it is handed.
+  - **A spliced system's data.** With every position, the list a macro helper of alexandria searches (`'(error
+    cerror)`) put `#'cerror` in every program loading clack. Residual: a macro a library's own `eval` takes out of
+    another position is not carried.
+  Cost: a program whose data spells nothing more is byte-identical (the 1,431 ci-spec cases one by one, the clack,
+  ningle and postgres examples). `eval` inside a list or a vector of the data evaluates where the program calls a
+  computed designator (`turnsDataIntoCalls`). A `coerce` evaluates only where its type can be `function`.
+- **What `uiop` evaluates counts as what `eval` does** (`evaluatesByUiop`): the library is spliced behind the pass,
+  which sees the program's call alone. `eval-input`, `eval-thunk`, `standard-eval-thunk`, `load-from-string`, `load*`:
+  a literal text or a quoted form is the program's data, a `lambda` or `#'` is called, anything else reads.
+  `ensure-function`, `call-function(s)`: a computed designator is mostly a name, so it runs the program's data only.
+  `find-symbol*` and `intern*` of a literal or a keyword name it, of anything else any name.
 - `make-hash-table` is one of them although its wrapper comes with any hash operator: the wrapper makes
   the table a form's `:test` asks for (`eql` with none) only beside the helper its reference selects
   (`.kb/hash-tables.md`, "The four tests").
@@ -396,10 +420,9 @@ wrapper's body reaches the prelude (placed after the pruner, `#'format` called a
   data does not); before,
   `(eval '(find-class 'integer))` was an undefined function. The situations of a quoted `eval-when` are no call
   (`(compile load eval)` referenced `#'compile`, and `#'load` keeps every library definition).
-- **What `Scan` counts as evaluating, spelling and reading** (2026-12-24, `EvalReferencesTest`): a quoted `eval` standing
+- **What `Scan` counts as evaluating and reading** (2026-12-24, `EvalReferencesTest`): a quoted `eval` standing
   alone is the function a `funcall` or a `symbol-function` is handed, so it evaluates as a call does (before,
-  `(funcall 'eval '(incf x))` carried no row, and `push` and `pop` are rows); a symbol under a quote inside the data is a
-  spelling (`(eval '(funcall 'typep 1 'integer))`; `#'f` there was one already); `read-preserving-whitespace` and
+  `(funcall 'eval '(incf x))` carried no row, and `push` and `pop` are rows); `read-preserving-whitespace` and
   `read-delimited-list` read as `read` does (`READERS`). Not counted: `eval` reached by a string
   (`(funcall (intern "EVAL") (read))` names what the data spells), and a reader inside quoted data.
 - **An argument tail needs a reference too** (`BuiltinFunctionWrappers.WIDENED_BY_REFERENCE`: `make-array`,
