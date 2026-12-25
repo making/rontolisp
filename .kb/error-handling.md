@@ -1494,9 +1494,26 @@ Here: `rontolisp::closed-stream-error` (a `stream-error`, `stream-error-stream` 
   `%abilities-hold-p` inline -- `logand` brought the numeric tower, +5.4 KB of every JVM class with a
   string stream. `%closed-stream-error` lowers like `%file-error`.
 - **Interpreter**: `LispEvaluator.checkStreamOperand`.
-- **A stream-less call**: `(print 1)` reads `*standard-output*`, which may hold a stream closed since it
-  was bound. Only in a program that can build a stream value and rebinds the variable (`collectRebound`)
-  does such a site check it (`standardStreamOf`).
+- **The stream nil stands for** -- `(princ 1)`, `(princ 1 n)` with `n` nil at run time,
+  `(funcall #'princ 1)` -- is the value of `*standard-output*` or `*standard-input*`, which may have been
+  closed since it was bound. In a program that can build a stream value and binds or assigns one of the
+  two (`Result.resolvesDesignators`) the checks RESOLVE the designator; every other program is
+  byte-identical. The third argument of `%check-stream-runtime` is then the stream nil stands for
+  (`StreamOperandChecks.designated`: the operator's variable, `t` where it has no global, nil where nil
+  is refused), a nil `x` is a call with that one, and the check answers the stream. So a function value,
+  a run-time nil, the Gray and the pushback twins need no code of their own, and the write drops its
+  `(or stream VAR)` (`StreamDesignators.resolveOutput`; 7 B a wasm site). `format`'s nil asks for the
+  string and its `t` is the variable: a computed destination goes through
+  `%check-format-destination-runtime`.
+  - The helper calls itself for nil rather than bind `(or x designator-p)`: `x` stays a parameter
+    nothing assigns, whose tag the wasm shaker reads once for three tests (34 B).
+  - Before -> after, P1 raw / gzip -9 (2026-12-25): `scheme/collatz.scm` 37,845 / 15,045 -> 37,802 /
+    15,032, `scheme/streams.scm` 48,414 / 18,922 -> 48,411 / 18,931, `console/roman.lisp` (rove)
+    1,409,539 / 351,540 -> 1,408,637 / 351,460 (its classes 3,384,451 -> 3,383,575),
+    `clojure/bundled-namespaces.clj` 1,504,602 / 312,839 -> 1,503,903 / 312,822. No Worker example
+    binds either variable.
+- **A helper a catalog wrapper calls in its operator's place needs a row in `SITES`**: `#'read-line`
+  through `%read-line-full` had none, so `(funcall #'read-line 3 t)` met no check.
 - Cost: a program with no stream value is byte-identical (the design question). Stream programs grow
   ~0.5-1 KB; time at most ~10% on a wasm file write, so the check stays.
 - **A quoted list keeps a wasm module's list printer** (+1.5 KB): without a landing pad the helper's
@@ -1509,9 +1526,13 @@ Here: `rontolisp::closed-stream-error` (a `stream-error`, `stream-error-stream` 
   `simple-error` (`doc/en/reference/functions/listen.md`). `file-position`, `file-length`,
   `stream-element-type` of a closed stream answer (SBCL refuses; `.kb/read-load-streams.md`).
   `(listen string-output-stream)`, `read-char-no-hang`, `unread-char` of an output stream: SBCL's string
-  output stream answers nil, here all refuse; `clear-input` excepted.
+  output stream answers nil, here all refuse; `clear-input` excepted. A variable only a computed
+  `progv` list or `set` gives a value is not seen: a write to its closed stream is a null reference
+  compiled (2026-12-25).
 - Pinned by ci-spec `stream-operators-refuse-a-closed-stream`,
-  `stream-operators-refuse-a-stream-of-the-wrong-direction` and the standalone
+  `stream-operators-refuse-a-stream-of-the-wrong-direction` (both in the corpus, whose Gray dispatch and
+  pushback stand in for the catalog wrappers) and the standalone
+  `a-closed-standard-stream-in-a-program-with-no-gray-stream-and-no-pushback` and
   `an-uncaught-write-to-a-closed-stream-reports-it`.
 
 ## One argument is still checked

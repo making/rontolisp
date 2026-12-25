@@ -42221,7 +42221,7 @@ cases:
   # gives, its sb-int:closed-stream-error a stream-error and its simple-type-error a type-error
   # over (satisfies output-stream-p) or (satisfies input-stream-p).
   - name: stream-operators-refuse-a-closed-stream
-    sbcl: 'implementation-dependent: #<...> stream printing in the stream-error report'
+    sbcl: 'implementation-dependent: #<...> stream printing in the stream-error report. deviation: read-sequence/write-sequence take a nil stream (reference/functions/streamp.md)'
     source: |
       (defvar *csr-target* nil)
       (defun csr-rows (s)
@@ -42233,10 +42233,29 @@ cases:
               (lambda () (read-line s)) (lambda () (read-byte s)) (lambda () (read-sequence (make-string 1) s))
               (lambda () (peek-char nil s)) (lambda () (unread-char #\a s)) (lambda () (listen s))
               (lambda () (read s)) (lambda () (clear-input s)) (lambda () (funcall #'write-string "x" s))
-              (lambda () (apply #'read-char (list s)))
-              (lambda () (let ((*standard-output* s)) (print 1))) (lambda () (let ((*standard-output* s)) (terpri)))
-              (lambda () (let ((*standard-output* s)) (format t "x")))
-              (lambda () (let ((*standard-input* s)) (read-line))) (lambda () (let ((*standard-input* s)) (read)))))
+              (lambda () (apply #'read-char (list s)))))
+      ;; A closed stream the variable holds: N is a nil and D a t only the run time knows.
+      (defun csr-variable-rows (s n d)
+        (append
+         (mapcar (lambda (f) (lambda () (let ((*standard-output* s)) (funcall f))))
+                 (list (lambda () (print 1)) (lambda () (terpri)) (lambda () (format t "x")) (lambda () (princ 1 nil))
+                       (lambda () (write-string "x" n)) (lambda () (write-line "x" n)) (lambda () (write-char #\x n))
+                       (lambda () (write-sequence "x" n)) (lambda () (princ 1 n)) (lambda () (prin1 1 n))
+                       (lambda () (print 1 n)) (lambda () (terpri n)) (lambda () (fresh-line n))
+                       (lambda () (finish-output n)) (lambda () (write 1 :stream n)) (lambda () (pprint 1 n))
+                       (lambda () (format d "x")) (lambda () (print-unreadable-object (1 nil)))
+                       (lambda () (print-unreadable-object (1 n))) (lambda () (funcall #'write-string "x"))
+                       (lambda () (funcall #'write-char #\x)) (lambda () (mapc #'princ '(1)))
+                       (lambda () (funcall #'print 1 n)) (lambda () (funcall #'terpri))
+                       (lambda () (funcall #'force-output)) (lambda () (funcall #'format d "x"))))
+         (mapcar (lambda (f) (lambda () (let ((*standard-input* s)) (funcall f))))
+                 (list (lambda () (read-line)) (lambda () (read)) (lambda () (read-char nil nil))
+                       (lambda () (read-char n)) (lambda () (read-char-no-hang n)) (lambda () (read-line n))
+                       (lambda () (read-sequence (make-string 1) n)) (lambda () (peek-char nil n))
+                       (lambda () (unread-char #\a n)) (lambda () (listen n)) (lambda () (read n))
+                       (lambda () (read-delimited-list #\) n)) (lambda () (funcall #'read-char))
+                       (lambda () (funcall #'read-line)) (lambda () (funcall #'peek-char))
+                       (lambda () (funcall #'listen))))))
       (defun csr-answers (s)
         (remove-duplicates
          (mapcar (lambda (f)
@@ -42244,7 +42263,7 @@ cases:
                      (stream-error (c) (list :stream-error (typep c 'error) (streamp (stream-error-stream c))
                                              (format nil "~a" c)))
                      (error () :other)))
-                 (csr-rows s))
+                 (append (csr-rows s) (csr-variable-rows s nil t)))
          :test #'equal))
       (with-open-file (o "csr.txt" :direction :output :if-exists :supersede) (write-line "abc" o))
       (let ((kept nil))
@@ -42264,6 +42283,12 @@ cases:
         (let ((b (open "csr.txt")))
           (print (list (close a) (read-line b)))
           (close b)))
+      ;; A format that answers the string asks the variable nothing.
+      (defun csr-strings (n)
+        (list (format nil "a") (format n "b") (funcall #'format nil "c") (funcall #'format n "d")))
+      (print (let ((s (make-string-output-stream)))
+               (close s)
+               (let ((*standard-output* s)) (csr-strings nil))))
     expected: |
       ((:STREAM-ERROR T T "#<STREAM> is closed"))
       ((:STREAM-ERROR T T "#<STREAM> is closed"))
@@ -42272,6 +42297,7 @@ cases:
       ((:STREAM-ERROR T T "#<STREAM> is closed"))
       ((:STREAM-ERROR T T "#<STREAM> is closed"))
       (T "abc")
+      ("a" "b" "c" "d")
   - name: stream-operators-refuse-a-stream-of-the-wrong-direction
     sbcl: 'implementation-dependent: report text; reading an output stream, clear-input on a file stream. deviation: read-line''s eof-error-p defaults to nil (functions/read-line.md)'
     source: |
@@ -42280,13 +42306,17 @@ cases:
         (list (lambda () (write-string "x" s)) (lambda () (write-line "x" s)) (lambda () (write-char #\x s))
               (lambda () (write-sequence "x" s)) (lambda () (princ 1 s)) (lambda () (prin1 1 s))
               (lambda () (print 1 s)) (lambda () (terpri s)) (lambda () (fresh-line s)) (lambda () (format s "x"))
-              (lambda () (funcall #'write-string "x" s)) (lambda () (let ((*standard-output* s)) (print 1)))))
+              (lambda () (funcall #'write-string "x" s)) (lambda () (let ((*standard-output* s)) (print 1)))
+              (lambda () (let ((*standard-output* s)) (princ 1 (car nil))))
+              (lambda () (let ((*standard-output* s)) (funcall #'princ 1)))))
       (defun wds-readers (s)
         (list (lambda () (read-char s)) (lambda () (read-char-no-hang s)) (lambda () (read-line s))
               (lambda () (read-sequence (make-string 1) s)) (lambda () (peek-char nil s))
               (lambda () (unread-char #\a s)) (lambda () (listen s)) (lambda () (read s))
               (lambda () (apply #'read-char (list s))) (lambda () (let ((*standard-input* s)) (read-line)))
-              (lambda () (let ((*standard-input* s)) (read)))))
+              (lambda () (let ((*standard-input* s)) (read)))
+              (lambda () (let ((*standard-input* s)) (read-char (car nil))))
+              (lambda () (let ((*standard-input* s)) (funcall #'read-line)))))
       (defun wds-answers (rows)
         (remove-duplicates
          (mapcar (lambda (f)
@@ -43230,6 +43260,35 @@ standalone:
       "snc 1"
       (:OWN 3)
       (:LOCAL 3)
+  - name: a-closed-standard-stream-in-a-program-with-no-gray-stream-and-no-pushback
+    source: |
+      ;; Standalone: no Gray dispatch and no pushback stand between a call and its check, and
+      ;; the corpus has both. N is a nil only the run time knows.
+      (defun css-out (n)
+        (list (lambda () (princ 1 n)) (lambda () (write-string "a" n)) (lambda () (print-unreadable-object (1 n)))
+              (lambda () (format t "b")) (lambda () (funcall #'princ 2)) (lambda () (funcall #'write-char #\c))
+              (lambda () (funcall #'write-string "d" n)) (lambda () (funcall #'format t "e"))))
+      (defun css-in (n)
+        (list (lambda () (read-char n)) (lambda () (read-line n)) (lambda () (listen n))
+              (lambda () (funcall #'read-char)) (lambda () (funcall #'read-line)) (lambda () (funcall #'listen))))
+      (defun css-answer (f)
+        (handler-case (progn (funcall f) :answered)
+          (stream-error (c) (format nil "~a" c))
+          (error () :other)))
+      (defun css-closed (s) (close s) s)
+      (print (remove-duplicates
+              (append (let ((*standard-output* (css-closed (make-string-output-stream))))
+                        (mapcar #'css-answer (css-out nil)))
+                      (let ((*standard-input* (css-closed (make-string-input-stream "ab"))))
+                        (mapcar #'css-answer (css-in nil))))
+              :test #'equal))
+      ;; An open one takes and gives what they write and read.
+      (print (with-output-to-string (*standard-output*) (mapc #'funcall (css-out nil))))
+      (print (with-input-from-string (*standard-input* (format nil "abc~%de~%")) (mapcar #'funcall (css-in nil))))
+    stdout: |
+      ("#<STREAM> is closed")
+      "1a#<>b2cde"
+      (#\a "bc" T #\d "e" NIL)
   - name: format-to-a-string-with-a-fill-pointer
     source: |
       ;; Standalone: no Gray dispatch here, and the corpus has one.
