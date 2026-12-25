@@ -55,8 +55,8 @@ final class StartupBuiltins {
 			"%STRING-SPLIT", "%STRING-UPCASE-PIECE", "%SUBSTRING", "%SYMBOL-NAME", "RONTOLISP::%OCTETS-TO-STRING",
 			"RONTOLISP::%OCTETS-TO-STRING-PACKED", "RONTOLISP::%OCTETS-TO-STRING-REPLACING",
 			// a value's text
-			"PRIN1-TO-STRING", "PRINC-TO-STRING", "%PC-CLOSE", "%PC-OPEN", "%PC-RADIXED", "%PRIN1-PIECE",
-			"%PRIN1-TO-STRING", "%PRINC-PIECE", "%PRINC-TO-STRING",
+			"PRIN1-TO-STRING", "PRINC-TO-STRING", "WRITE-TO-STRING", "%PC-CLOSE", "%PC-OPEN", "%PC-RADIXED",
+			"%PRIN1-PIECE", "%PRIN1-TO-STRING", "%PRINC-PIECE", "%PRINC-TO-STRING",
 			// the printer's fast path: the package a symbol is read under, the heap's as
 			// the module's form reads it (LispMacroExpander.expandPrintPackageRawP), and
 			// the raw text, the readable half's defun here and the module's where the

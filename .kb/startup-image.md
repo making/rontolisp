@@ -70,8 +70,11 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   unseen. **Barred unseen it is a size regression nothing else reports**: `(map 'string ..)`
   expanding into an unlisted `%reversed-chars-to-string` had every Spring start-up run by its
   module, hello-mvcfn-spring's Worker 652,670 -> 1,506,426 B (2026-12-24); the program's forms do
-  not name it, the run expands a macro where it meets one. So `StartupImageTest` fails at an
-  internal one (`%..`) in neither `SAME` nor its `startup-barred-builtins.txt`.
+  not name it, the run expands a macro where it meets one. A name a printing form was rewritten
+  from does it too: once the interpreter decided in the function how a value prints,
+  `write-to-string` (`Integer.toHexString`) was called itself, 623,420 -> 1,431,849 B
+  (2026-12-25). So `StartupImageTest` fails at an internal one (`%..`), or one `java.lisp` names,
+  in neither `SAME` nor its `startup-barred-builtins.txt`.
   The run ends too at a function an import directive names (`Run.hosted`, the names
   `ReadBeforeStore.hostFunctions` reads: `hello-config`'s `Config$Wit.get%raw`) and at an
   undefined function. Ended, a run is a `Barrier` (an `Error`) and a sticky `Run.barrier`, so a

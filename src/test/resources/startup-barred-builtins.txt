@@ -1,7 +1,8 @@
-# The interpreter's internal built-in functions a start-up run where its program is compiled may
-# not call: one that reads or changes something of its host, answers another value than a
-# --no-wasi module or is not known to answer the same. A new internal built-in goes here or on
-# the run's list, StartupBuiltins.SAME, whose comment says which (StartupImageTest).
+# The interpreter's internal built-in functions, and those the Java run time (java.lisp) names,
+# that a start-up run where its program is compiled may not call: one that reads or changes
+# something of its host, answers another value than a --no-wasi module or is not known to answer
+# the same. A new one goes here or on the run's list, StartupBuiltins.SAME, whose comment says
+# which (StartupImageTest).
 %ARITY-MISSING-MESSAGE
 %ARITY-SURPLUS-MESSAGE
 %ARRAY-ADOPT-ELEMENT-TYPE
@@ -111,7 +112,11 @@
 %UNIX-NANO-TIME
 %WRITE-SEQUENCE-PACKED
 %setf-CLOSER-MOP:SLOT-VALUE-USING-CLASS
+CLOSE
 FFI:%APPLY-CALL
+FILE-LENGTH
+FILE-POSITION
+LISTEN
 OBJC::%ADD-IVAR
 OBJC::%ADD-METHOD
 OBJC::%ADD-PROTOCOL
@@ -145,6 +150,10 @@ OBJC::%SEND-SUPER
 OBJC::%SUPERCLASS
 OBJC::%SYMBOL-ADDRESS
 OBJC::%WRITE-OCTETS
+OPEN
+READ-BYTE
+READ-CHAR
+READ-LINE
 RONTOLISP:%TLS-LISTEN-P12
 RONTOLISP::%ASYNC-RUN
 RONTOLISP::%CONDITION-NOTIFY
@@ -190,3 +199,19 @@ RONTOLISP::%TCP-READ-SOME
 RONTOLISP::%TCP-SHUTDOWN
 RONTOLISP::%TCP-SOCKET
 RONTOLISP::%THREAD-NAME
+RONTOLISP:JOIN-THREAD
+RONTOLISP:MAKE-THREAD
+RONTOLISP:MUTEX-ACQUIRE
+RONTOLISP:MUTEX-RELEASE
+RONTOLISP:STREAM-READ
+RONTOLISP:TCP-ACCEPT
+RONTOLISP:TCP-LISTEN
+RONTOLISP:TCP-LOCAL-ADDRESS
+RONTOLISP:TCP-LOCAL-PORT
+RONTOLISP:TCP-PEER-ADDRESS
+RONTOLISP:TCP-PEER-PORT
+RONTOLISP:TCP-SET-TIMEOUT
+RONTOLISP:THREAD-ALIVE-P
+SET
+SORT
+WRITE-BYTE

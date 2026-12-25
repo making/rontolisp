@@ -3,13 +3,16 @@ package am.ik.rontolisp.eval;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 import am.ik.rontolisp.LispArray;
 import am.ik.rontolisp.LispCons;
@@ -1811,17 +1814,22 @@ class StartupImageTest {
 							+ " (map 'string #'char-upcase \"text\")))"));
 		assertThat(StartupImage.apply(printing, ending.features(), StartupImage.Level.CONFIG, null).declined())
 			.isNull();
-		// an internal built-in, which any macro's expansion may call, is on the run's
-		// list or on this one: barred unseen, it costs each program whose start-up
-		// calls it the image
+		// an internal built-in, which any macro's expansion may call, and one the Java
+		// run time names is on the run's list or on this one: barred unseen, it costs
+		// each program whose start-up calls it the image
+		Set<String> named = new HashSet<>();
+		try (InputStream runtime = StartupImage.class.getResourceAsStream("java.lisp")) {
+			LispReader.readAllFromString(new String(runtime.readAllBytes(), StandardCharsets.UTF_8))
+				.forEach(form -> symbols(form, named));
+		}
 		Environment interpreter = new LispEvaluator(new PrintStream(OutputStream.nullOutputStream()),
 				InputStream.nullInputStream())
 			.globalEnvironment();
 		assertThat(interpreter.functionNames()
 			.stream()
-			.filter(name -> name.startsWith("%") || name.contains(":%"))
+			.filter(name -> name.startsWith("%") || name.contains(":%") || named.contains(name))
 			.filter(name -> interpreter.lookupFunctionOrNull(name) instanceof LispFunction)
-			.filter(name -> !StartupBuiltins.same(name))).as("internal built-ins not in StartupBuiltins.SAME")
+			.filter(name -> !StartupBuiltins.same(name))).as("built-ins not in StartupBuiltins.SAME")
 			.containsExactlyInAnyOrderElementsOf(
 					Files.readAllLines(Path.of("src/test/resources/startup-barred-builtins.txt"))
 						.stream()
@@ -2252,6 +2260,16 @@ class StartupImageTest {
 			}
 		}
 		return tags;
+	}
+
+	/** The names a form holds, at any depth. */
+	private static void symbols(LispVal form, Set<String> names) {
+		for (LispVal at = form; at instanceof LispCons cons; at = cons.cdr()) {
+			if (cons.car() instanceof LispSymbol symbol) {
+				names.add(symbol.name());
+			}
+			symbols(cons.car(), names);
+		}
 	}
 
 	private static boolean isTrap(LispVal form) {
