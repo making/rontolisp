@@ -15,7 +15,7 @@ Defines a function named `name` in the function namespace, with the given parame
 
 ## Lambda list keywords
 
-The parameter list supports the Common Lisp lambda-list keywords `&optional`, `&rest`, `&key`, `&allow-other-keys`, and `&aux` (in that order). A default form is evaluated only when the argument is absent, and it can reference parameters bound to its left. An optional or keyword parameter may declare a supplied-p variable that is `t` when the caller passed the argument.
+The parameter list supports the Common Lisp lambda-list keywords `&optional`, `&rest`, `&key`, `&allow-other-keys`, and `&aux` (in that order). A default form is evaluated only when the argument is absent, and it can reference parameters bound to its left. It stands outside the function's own block, so a `(return-from name ...)` in one exits an outer block of the name. An optional or keyword parameter may declare a supplied-p variable that is `t` when the caller passed the argument.
 
 ```lisp
 (defun greet (name &optional (greeting "Hello"))

@@ -2587,16 +2587,16 @@ class RontoLispCliTest {
 		// reads a one-argument intern or find-symbol for the current package. The calls
 		// a dump holds are the ones the compile it dumps was handed -- a library's
 		// interning a spelling it baked, the program's own under cl-user. A compile
-		// leaves a library's definition of an implementation name whole, and any other
-		// form holding such a call prints twice: for a compile over %home-spelling,
-		// which it takes for that call, and for the interpreter as it stands, whose own
-		// call reads the current package as the source's did. Read for the current
-		// package, a run-time read under a package of the program's own interned the
-		// baked names there and found no symbol. And a form is lowered as its consumer
-		// lowers it, cl's names
-		// bare: behind a cl:if, the dump's multiple-value-list read no second value.
-		// Compiled from the dump the program answers what it answers compiled from the
-		// source.
+		// leaves a library's definition of an implementation name whole (%baked-symbols,
+		// by which a package made at run time finds what the ones it uses export), and
+		// any other form holding such a call prints twice: for a compile over
+		// %home-spelling, which it takes for that call, and for the interpreter as it
+		// stands, whose own call reads the current package as the source's did. Read for
+		// the current package, a run-time read under a package of the program's own
+		// interned the baked names there and found no symbol. And a form is lowered as
+		// its consumer lowers it, cl's names bare: behind a cl:if, the dump's
+		// multiple-value-list read no second value. Compiled from the dump the program
+		// answers what it answers compiled from the source.
 		String verbatim = """
 				(defpackage :a99lib (:use :cl) (:export #:lib-out))
 				(defpackage :a99v (:use :cl :a99lib))
@@ -2607,10 +2607,11 @@ class RontoLispCliTest {
 				(print (let ((s (read-from-string "foo"))) (list s (package-name (symbol-package s)) (eq s 'foo))))
 				(print (eval (read-from-string "'lib-out")))
 				(print (multiple-value-list (find-symbol "CAR")))
+				(print (multiple-value-list (find-symbol "LIB-OUT" (make-package :a99rt :use '(:a99lib)))))
 				""";
 		String verbatimRan = runCli("", "-e", verbatim);
-		assertThat(verbatimRan.lines().map(String::strip).filter((line) -> !line.isEmpty()))
-			.containsExactly("(|| :INTERNAL)", "(3 1)", "(FOO \"A99V\" T)", "LIB-OUT", "(CAR :INHERITED)");
+		assertThat(verbatimRan.lines().map(String::strip).filter((line) -> !line.isEmpty())).containsExactly(
+				"(|| :INTERNAL)", "(3 1)", "(FOO \"A99V\" T)", "LIB-OUT", "(CAR :INHERITED)", "(LIB-OUT :INHERITED)");
 		String verbatimDump = runCli("", "-e", verbatim, "--dump-ir");
 		assertThat(verbatimDump).contains("\n(DEFUN CL::%BAKED-SYMBOLS ")
 			.contains("\n#-rontolisp-interpreter (PRINT (LET (")
@@ -2728,18 +2729,21 @@ class RontoLispCliTest {
 	void dumpIrDumpsTheLoweredSchemeForms() throws Exception {
 		// The scheme frontend lowers to the same core forms; the dump proves the lowering
 		// is visible through the same flag -- and the dump still runs, scheme output and
-		// all, re-read as Common Lisp. display splices the pretty printer, whose
-		// definitions of implementation-internal names print CL:: qualified: read back,
-		// they are the implementation's own, which neither the interpreter nor a
-		// compile's front end refuses as a cl-user program's.
+		// all, re-read as Common Lisp. string<? splices string<, whose definition of the
+		// implementation-internal %string-compare prints CL:: qualified: read back, it
+		// is the implementation's own, which neither the interpreter nor a compile's
+		// front end refuses as a cl-user program's. display brings no pretty printer.
 		Path program = this.tempDir.resolve("prog.scm");
-		Files.writeString(program, "(define (square x) (* x x))\n(display (square 7))\n(newline)\n");
+		Files.writeString(program,
+				"(define (square x) (* x x))\n(display (square 7))\n(display (string<? \"a\" \"b\"))\n(newline)\n");
 		String dump = runCli("", program.toString(), "--dump-ir");
-		assertThat(dump).contains("|square|").doesNotContain("DEFINE (").contains("(DEFUN CL::%PP-");
-		assertThat(runCli("", "-e", dump, "--source-language", "common-lisp")).isEqualTo("49\n");
+		assertThat(dump).contains("|square|")
+			.doesNotContain("DEFINE (", "%PP-")
+			.contains("(DEFUN CL::%STRING-COMPARE ");
+		assertThat(runCli("", "-e", dump, "--source-language", "common-lisp")).isEqualTo("49#t\n");
 		// A compile's front end takes it too.
 		assertThat(runCli("", "-e", dump, "--source-language", "common-lisp", "--dump-ir", "--no-gc"))
-			.contains("(DEFUN CL::%PP-START ");
+			.contains("(DEFUN CL::%STRING-COMPARE ");
 	}
 
 	@Test

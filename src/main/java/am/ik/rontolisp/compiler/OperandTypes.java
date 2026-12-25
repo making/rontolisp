@@ -447,15 +447,16 @@ public final class OperandTypes {
 	 * The operators a check SITE reports by name, never a funnel inside their forms: they
 	 * are no named operators ({@link #reportedOperator} answers null), so no helper call
 	 * their compiled forms make is attributed to them. {@code progv}'s list checks,
-	 * {@code file-length}'s stream check and the operators taking a string designator,
-	 * whose coercion names them ({@link #STRING_DESIGNATOR_TYPE}).
+	 * {@code file-length}'s stream check, {@code make-synonym-stream}'s symbol check and
+	 * the operators taking a string designator, whose coercion names them
+	 * ({@link #STRING_DESIGNATOR_TYPE}).
 	 */
 	private static final List<String> SITE_OPERATORS = List.of(LispNames.PROGV, LispNames.FILE_LENGTH, LispNames.STRING,
 			LispNames.STRING_UPCASE, LispNames.STRING_DOWNCASE, LispNames.STRING_CAPITALIZE, LispNames.STRING_EQ,
 			LispNames.STRING_NE, LispNames.STRING_LT, LispNames.STRING_GT, LispNames.STRING_LE, LispNames.STRING_GE,
 			LispNames.STRING_EQUAL, LispNames.STRING_NOT_EQUAL, LispNames.STRING_LESSP, LispNames.STRING_GREATERP,
 			LispNames.STRING_NOT_GREATERP, LispNames.STRING_NOT_LESSP, LispNames.STRING_TRIM,
-			LispNames.STRING_LEFT_TRIM, LispNames.STRING_RIGHT_TRIM);
+			LispNames.STRING_LEFT_TRIM, LispNames.STRING_RIGHT_TRIM, LispNames.MAKE_SYNONYM_STREAM);
 
 	/**
 	 * The character comparisons, fixed-typed {@code CHARACTER}: every argument is
@@ -644,14 +645,15 @@ public final class OperandTypes {
 
 	/**
 	 * The kind a site operator's check lands besides its compound types, for a backend
-	 * that selects a landing's text by the kinds its rows can name: {@code progv}'s
-	 * {@code SYMBOL}, a trim's bag {@code SEQUENCE}, null for none.
+	 * that selects a landing's text by the kinds its rows can name: {@code progv}'s and
+	 * {@code make-synonym-stream}'s {@code SYMBOL}, a trim's bag {@code SEQUENCE}, null
+	 * for none.
 	 * @param operator one of {@link #siteOperators}
 	 * @return the kind, or null
 	 */
 	public static @Nullable Kind siteKind(String operator) {
 		return switch (operator) {
-			case LispNames.PROGV -> Kind.SYMBOL;
+			case LispNames.PROGV, LispNames.MAKE_SYNONYM_STREAM -> Kind.SYMBOL;
 			case LispNames.STRING_TRIM, LispNames.STRING_LEFT_TRIM, LispNames.STRING_RIGHT_TRIM -> Kind.SEQUENCE;
 			default -> null;
 		};

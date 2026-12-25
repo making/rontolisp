@@ -60,8 +60,8 @@ arrays (`--simd` builds the VBLOCK layout), `#S(...)`, `#P"..."` (fixed PATHNAME
   (`#P#.`) went from a misread to a refusal. ci-spec
   `runtime-read-sharp-syntax-and-invalid-constituents` (SBCL-checked).
 - **Backspace and Rubout outside an escape are `reader-error`s** on all four (the invalid constituent
-  trait, CLHS 2.1.4.2, whatever syntax a readtable gives them): `LispLexer.readSymbol` /
-  `numberFallbackSymbol`, JVM `_readAtom`, wasm `_rd_token` stopping at them for `_read_expr` to
+  trait, CLHS 2.1.4.2, whatever syntax a readtable gives them): `LispLexer.readSymbol`,
+  JVM `_readAtom`, wasm `_rd_token` stopping at them for `_read_expr` to
   refuse, the prelude's `%rtr-token-text`. Wasm whitespace is 9..32 (`emitSkipWs`, `_rd_token`), so
   0..7 are constituents as on the other three; the other wasm scans (`#\` names, radix digits, the
   dot test) end a token at any byte <= 32.

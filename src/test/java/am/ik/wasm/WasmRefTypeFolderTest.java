@@ -37,7 +37,7 @@ class WasmRefTypeFolderTest {
 	// Type 0: struct {i32} (its own rec group, as the backend declares every type);
 	// type 1: (eqref) -> i32; type 2: () -> i32; type 3: struct {f64}; type 4: (eqref) ->
 	// eqref; type 5: a cell, struct {eqref, eqref}; type 6: (eqref, eqref, eqref) ->
-	// eqref.
+	// eqref; type 7: (eqref, i32) -> i32.
 	private static final Consumer<am.ik.wasm.TypeDef> TYPES = types -> types
 		.addRecGroup(rec -> rec.addSubFinalStruct(fields -> fields.addField(false, w -> w.write(Type.I32))))
 		.addFunc(new Type[] { Type.EQ }, new Type[] { Type.I32 })
@@ -47,7 +47,8 @@ class WasmRefTypeFolderTest {
 		.addRecGroup(
 				rec -> rec.addSubFinalStruct(fields -> fields.addField(false, w -> w.writeRefType(true, Type.EQ.code()))
 					.addField(false, w -> w.writeRefType(true, Type.EQ.code()))))
-		.addFunc(new Type[] { Type.EQ, Type.EQ, Type.EQ }, new Type[] { Type.EQ });
+		.addFunc(new Type[] { Type.EQ, Type.EQ, Type.EQ }, new Type[] { Type.EQ })
+		.addFunc(new Type[] { Type.EQ, Type.I32 }, new Type[] { Type.I32 });
 
 	private static byte[] module(int[] funcTypes, List<byte[]> bodies, Map<String, Integer> exports) {
 		return module(funcTypes, null, bodies, exports);
@@ -379,7 +380,10 @@ class WasmRefTypeFolderTest {
 		// k answers 3 for a struct{i32}, 5 for a struct{f64} and 0 for anything else, and
 		// the caller says so. In `decided` nothing it is handed answers a 2 bit: the test
 		// is a constant and the call goes with it. In `refined` a struct{i32} and an i31
-		// arrive: the call stays, and behind it only the struct{i32} does.
+		// arrive: the call stays, and behind it only the struct{i32} does. m, whether its
+		// argument is a struct{i32} of the number behind it, is handed neither in
+		// `asked`:
+		// what makes that argument stays where it is a call, for what the call does.
 		byte[] k = body(w -> {
 			local(w, 0);
 			refTest(w, 0);
@@ -417,6 +421,32 @@ class WasmRefTypeFolderTest {
 			i32(w, 0);
 			w.write(Instruction.END);
 		});
+		byte[] m = body(w -> {
+			local(w, 0);
+			refTest(w, 0);
+			w.write(Instruction.IF, Type.I32.code());
+			local(w, 0);
+			w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+			w.writeHeapType(0);
+			w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
+			w.writeUnsignedLeb128(0);
+			w.writeUnsignedLeb128(0);
+			local(w, 1);
+			w.write(Instruction.I32_EQ, Instruction.ELSE);
+			i32(w, 0);
+			w.write(Instruction.END);
+		});
+		byte[] made = body(w -> local(w, 0));
+		byte[] asked = body(w -> {
+			local(w, 0);
+			i32(w, 7);
+			call(w, 4);
+			local(w, 0);
+			call(w, 5);
+			i32(w, 9);
+			call(w, 4);
+			w.write(Instruction.I32_ADD);
+		});
 		byte[] g = body(w -> {
 			w.write(Instruction.F64_CONST);
 			w.writeF64(1.5);
@@ -426,6 +456,9 @@ class WasmRefTypeFolderTest {
 			i31(w, 5);
 			call(w, 1);
 			w.write(Instruction.I32_MUL);
+			i31(w, 9);
+			call(w, 6);
+			w.write(Instruction.I32_ADD);
 			i32(w, 7);
 			w.write(Instruction.GC_PREFIX, Instruction.STRUCT_NEW);
 			w.writeUnsignedLeb128(0);
@@ -436,12 +469,17 @@ class WasmRefTypeFolderTest {
 			w.write(Instruction.I32_ADD);
 		});
 		byte[] folded = WasmRefTypeFolder.fold(
-				module(new int[] { 1, 1, 1, 2 }, List.of(k, decided, refined, g), Map.of("g", 3)), global -> false,
-				Map.of(0, new WasmRefTypeFolder.Classifier(Map.of(0, new int[] { 3 }, 3, new int[] { 5 }), 0)));
+				module(new int[] { 1, 1, 1, 2, 7, 4, 1 }, List.of(k, decided, refined, g, m, made, asked),
+						Map.of("g", 3)),
+				global -> false,
+				Map.of(0, new WasmRefTypeFolder.Classifier(Map.of(0, new int[] { 3 }, 3, new int[] { 5 }), 0), 4,
+						new WasmRefTypeFolder.Classifier(Map.of(0, new int[] { 0, 1 }), 0)));
 
 		assertThat(mnemonics(code(folded, 1))).containsExactly("i32.const 4", "end");
 		assertThat(mnemonics(code(folded, 2))).containsExactly("local.get 0", "call 0", "i32.const 2", "0x71",
 				"i32.const 2", "0x46", "if", "i32.const 1", "else", "i32.const 0", "end", "end");
+		assertThat(mnemonics(code(folded, 6))).containsExactly("i32.const 0", "local.get 0", "call 5", "i32.const 9",
+				"0x1A", "0x1A", "i32.const 0", "0x6A", "end");
 		assertThat(validateAndInvoke(folded, "g")).isEqualTo("17");
 	}
 

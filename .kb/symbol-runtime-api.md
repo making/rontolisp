@@ -307,7 +307,7 @@ byte 0, so `cl-user`'s `||` is spelled `CL-USER::` (`LispSymbol.CL_USER_EMPTY_NA
 - **A runtime `(export ...)`/`(unexport ...)`** compiles to its arguments for effect, a check that the
   package exists (`.kb/packages.md`, "Runtime tier") and `t` (`expandRuntimeExport`) unless the program can
   mutate packages (`runtimePackagesMutable`); then it is
-  `%runtime-package-op`, which signals `package-error` for a symbol not accessible in the package, a
+  `%runtime-export-op`, which signals `package-error` for a symbol not accessible in the package, a
   user package's own different symbol of that name (`%runtime-export-check`), and, on a baked package,
   a symbol outside its accessible universe or own spelling (`%baked-export-check`; its users are not
   checked). `unintern` of a shadowing symbol uncovering two inherited ones signals too. The checks add
@@ -722,7 +722,9 @@ only "may I `apply` this name". Verified against SBCL 2.2.9.
 clauses and a yes refused `(iter ... (while test))`. **Rule: a name CL does not have must not claim
 a macro function.** Nor does a CL FUNCTION in `CL_MACROS` only because the expander rewrites it
 inline (`typep`, `format`, `error`, ... -- `inlineExpandedClFunctions()`), nor `declare`: iterate
-skipped clauses inside every `typep`. SBCL answers nil for all.
+skipped clauses inside every `typep`. SBCL answers nil for all. `declare` heads no form (CLHS 3.3), so
+`fboundp` answers nil for it too (`PackageRegistry.isFboundOperator`, all three folds and probes): of
+the 978 `cl` symbols it is the only one `fboundp` here and not in SBCL.
 
 **`macroexpand-1` expands exactly what `macro-function` claims** (`macroexpand1` gates on
 `isMacroName`). A natively-run CL macro expands through `LispMacroExpander.expandNativeMacro`: the
@@ -759,11 +761,14 @@ implementation's own never spells an operator as a symbol.**
   hello-tiny-routes 510,357 / 230,425 -> 482,869 / 208,712, httpbin-clack 498,259 / 224,126 ->
   471,246 / 203,372, hello-ningle 1,012,949 / 424,745 -> 1,010,655 / 423,741; a program of one
   computed `fboundp` at the default level 307,921 / 106,016 -> 45,988 / 34,269 (JVM classes 603,123 ->
-  545,309). The 33 ci-spec cases carrying a list at the size level: 5-67 KB smaller each.
+  545,309). The 33 ci-spec cases carrying a list at the size level: 5-67 KB smaller each. A Scheme
+  program that `display`s an integer lost the pretty printer: 2,802 / 1,639 -> 1,228 / 815, at the size
+  level 2,376 / 1,427 -> 988 / 663.
 - A vector of the symbols is 1.8 KB more on hello-clack. A `SymbolCensus` blind to
   `%unspelled-quote` data was rejected: some fifty lowerings spell a name that way for a gate to see.
 - Pinned by `WasmLispCompilerTest#aComputedFindPackageSiteDoesNotCarryItsOwnCopyOfThePackageTable`,
-  `LibraryDefunPrunerTest#aSynthesizedCallEntryIsRootedByTheLiveFormsOnly`.
+  `LibraryDefunPrunerTest#aSynthesizedCallEntryIsRootedByTheLiveFormsOnly`,
+  `RontoLispCliTest#dumpIrDumpsTheLoweredSchemeForms`.
 
 **The interpreter answers `macro-function` natively; the compile paths answer a name test.** The
 interpreter's value is the REAL expander (`macroCallForm` re-heads the form), or what a

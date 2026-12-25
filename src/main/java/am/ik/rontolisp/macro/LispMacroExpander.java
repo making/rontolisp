@@ -11791,16 +11791,30 @@ public final class LispMacroExpander {
 		// rewrite's way of routing the implied close through its dispatch, which a
 		// close call it never saw cannot reach.
 		LispVal closeForm = specParts.size() == 3 ? specParts.get(2) : callOf(LispNames.CLOSE, var);
-		LispVal bodyExpr = prognOrNil(parts.subList(2, parts.size()));
+		List<LispVal> body = parts.subList(2, parts.size());
+		LispVal bodyExpr = prognOrNil(body);
 		LispVal bindings = new LispCons(listToCons(List.of(var, specParts.get(1))), LispNil.INSTANCE);
 		if (unwindProtect) {
-			return listToCons(
-					List.of(new LispSymbol(LispNames.LET), bindings, unwindProtectAround(bodyExpr, closeForm)));
+			return letAroundBody(bindings, body, unwindProtectAround(bodyExpr, closeForm));
 		}
 		LispSymbol result = new LispSymbol(WOF_RESULT_VAR);
 		LispVal innerBindings = new LispCons(listToCons(List.of(result, bodyExpr)), LispNil.INSTANCE);
 		LispVal innerLet = listToCons(List.of(new LispSymbol(LispNames.LET), innerBindings, closeForm, result));
-		return listToCons(List.of(new LispSymbol(LispNames.LET), bindings, innerLet));
+		return letAroundBody(bindings, body, innerLet);
+	}
+
+	/**
+	 * {@code (let bindings form...)} for a macro whose body the forms hold further in or
+	 * stand beside: a declaration heading it that its scope has to hold is the bindings'
+	 * and covers the forms ({@link SpecialDeclarations#hoisted}).
+	 */
+	private static LispVal letAroundBody(LispVal bindings, List<LispVal> body, LispVal... forms) {
+		List<LispVal> let = new java.util.ArrayList<>();
+		let.add(new LispSymbol(LispNames.LET));
+		let.add(bindings);
+		let.addAll(SpecialDeclarations.hoisted(body, false));
+		let.addAll(List.of(forms));
+		return listToCons(let);
 	}
 
 	/**
@@ -12834,15 +12848,14 @@ public final class LispMacroExpander {
 		if (unwindProtect) {
 			// (let ((var (open filename direction)))
 			// (unwind-protect body-expr (close var)))
-			return listToCons(
-					List.of(new LispSymbol(LispNames.LET), outerBindings, unwindProtectAround(bodyExpr, close)));
+			return letAroundBody(outerBindings, body, unwindProtectAround(bodyExpr, close));
 		}
 		LispSymbol result = new LispSymbol(WOF_RESULT_VAR);
 		// (let ((__wof_result body-expr)) (close var) __wof_result)
 		LispVal innerBindings = new LispCons(listToCons(List.of(result, bodyExpr)), LispNil.INSTANCE);
 		LispVal innerLet = listToCons(List.of(new LispSymbol(LispNames.LET), innerBindings, close, result));
 		// (let ((var (open filename direction))) inner-let)
-		return listToCons(List.of(new LispSymbol(LispNames.LET), outerBindings, innerLet));
+		return letAroundBody(outerBindings, body, innerLet);
 	}
 
 	/**
@@ -12942,23 +12955,23 @@ public final class LispMacroExpander {
 		}
 		LispVal bindings = new LispCons(listToCons(List.of(var, openCall)), LispNil.INSTANCE);
 		LispVal close = callOf(streamValues ? LispNames.CLOSE : LispNames.CLOSE_INTERNAL, var);
+		List<LispVal> body = parts.subList(2, parts.size());
 		if (unwindProtect) {
 			// (let ((var (%make-string-output-stream)))
 			// (unwind-protect (progn body... (%string-stream-contents var)) (close var)))
 			List<LispVal> protectedParts = new java.util.ArrayList<>();
 			protectedParts.add(new LispSymbol(LispNames.PROGN));
-			protectedParts.addAll(parts.subList(2, parts.size()));
+			protectedParts.addAll(body);
 			protectedParts.add(callOf(LispNames.STRING_STREAM_CONTENTS_INTERNAL, var));
-			return listToCons(List.of(new LispSymbol(LispNames.LET), bindings,
-					unwindProtectAround(listToCons(protectedParts), close)));
+			return letAroundBody(bindings, body, unwindProtectAround(listToCons(protectedParts), close));
 		}
-		LispVal bodyExpr = prognOrNil(parts.subList(2, parts.size()));
+		LispVal bodyExpr = prognOrNil(body);
 		LispSymbol result = new LispSymbol(WOTS_RESULT_VAR);
 		// (let ((__wots_result (%string-stream-contents var))) (close var) __wots_result)
 		LispVal innerBindings = new LispCons(
 				listToCons(List.of(result, callOf(LispNames.STRING_STREAM_CONTENTS_INTERNAL, var))), LispNil.INSTANCE);
 		LispVal innerLet = listToCons(List.of(new LispSymbol(LispNames.LET), innerBindings, close, result));
-		return listToCons(List.of(new LispSymbol(LispNames.LET), bindings, bodyExpr, innerLet));
+		return letAroundBody(bindings, body, bodyExpr, innerLet);
 	}
 
 	/**
@@ -13003,7 +13016,7 @@ public final class LispMacroExpander {
 						callOf(LispNames.CLOSE, var)))
 				: listToCons(List.of(new LispSymbol(LispNames.MULTIPLE_VALUE_PROG1), bodyExpr, append,
 						callOf(LispNames.CLOSE, var)));
-		return listToCons(List.of(new LispSymbol(LispNames.LET), listToCons(bindings), guarded));
+		return letAroundBody(listToCons(bindings), body, guarded);
 	}
 
 	/**
@@ -13354,16 +13367,16 @@ public final class LispMacroExpander {
 				}
 			}
 		}
-		LispVal bodyExpr = prognOrNil(parts.subList(2, parts.size()));
+		List<LispVal> body = parts.subList(2, parts.size());
 		if (index != null) {
-			return withInputFromStringIndexed(var, specParts.get(1), index, start, end, bodyExpr, unwindProtect);
+			return withInputFromStringIndexed(var, specParts.get(1), index, start, end, body, unwindProtect);
 		}
 		LispVal string = specParts.get(1);
 		if (start != null || end != null) {
 			string = listToCons(List.of(new LispSymbol(LispNames.SUBSEQ), string,
 					start != null ? start : new LispInteger(0), end != null ? end : LispNil.INSTANCE));
 		}
-		return withInputStream(var, string, bodyExpr, null, unwindProtect);
+		return withInputStream(var, string, body, null, unwindProtect);
 	}
 
 	/**
@@ -13391,7 +13404,7 @@ public final class LispMacroExpander {
 	 * </pre>
 	 */
 	private static LispVal withInputFromStringIndexed(LispSymbol var, LispVal stringForm, LispVal index,
-			@Nullable LispVal start, @Nullable LispVal end, LispVal bodyExpr, boolean unwindProtect) {
+			@Nullable LispVal start, @Nullable LispVal end, List<LispVal> body, boolean unwindProtect) {
 		LispSymbol string = new LispSymbol(WIFS_STRING_VAR);
 		LispSymbol startVar = new LispSymbol(WIFS_START_VAR);
 		LispSymbol endVar = new LispSymbol(WIFS_END_VAR);
@@ -13402,7 +13415,7 @@ public final class LispMacroExpander {
 				listToCons(List.of(new LispSymbol(LispNames.ADD), startVar, callOf(LispNames.FILE_POSITION, var)))));
 		LispVal substring = listToCons(List.of(new LispSymbol(LispNames.SUBSEQ), string, startVar, endVar));
 		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), bindings,
-				withInputStream(var, substring, bodyExpr, store, unwindProtect)));
+				withInputStream(var, substring, body, store, unwindProtect)));
 	}
 
 	/**
@@ -13462,8 +13475,9 @@ public final class LispMacroExpander {
 	 * {@code bodyExpr}, then {@code onNormalExit} when non-null, and closing the stream
 	 * -- on every exit when {@code unwindProtect}, else after a normal return.
 	 */
-	private static LispVal withInputStream(LispSymbol var, LispVal string, LispVal bodyExpr,
+	private static LispVal withInputStream(LispSymbol var, LispVal string, List<LispVal> body,
 			@Nullable LispVal onNormalExit, boolean unwindProtect) {
+		LispVal bodyExpr = prognOrNil(body);
 		LispVal openCall = listToCons(List.of(new LispSymbol(LispNames.MAKE_STRING_INPUT_STREAM_INTERNAL), string));
 		LispVal outerBindings = new LispCons(listToCons(List.of(var, openCall)), LispNil.INSTANCE);
 		if (onNormalExit != null) {
@@ -13472,15 +13486,14 @@ public final class LispMacroExpander {
 		if (unwindProtect) {
 			// (let ((var (%make-string-input-stream string)))
 			// (unwind-protect body-expr (close var)))
-			return listToCons(List.of(new LispSymbol(LispNames.LET), outerBindings,
-					unwindProtectAround(bodyExpr, callOf(LispNames.CLOSE, var))));
+			return letAroundBody(outerBindings, body, unwindProtectAround(bodyExpr, callOf(LispNames.CLOSE, var)));
 		}
 		LispSymbol result = new LispSymbol(WIFS_RESULT_VAR);
 		// (let ((__wifs_result body-expr)) (close var) __wifs_result)
 		LispVal innerBindings = new LispCons(listToCons(List.of(result, bodyExpr)), LispNil.INSTANCE);
 		LispVal innerLet = listToCons(
 				List.of(new LispSymbol(LispNames.LET), innerBindings, callOf(LispNames.CLOSE, var), result));
-		return listToCons(List.of(new LispSymbol(LispNames.LET), outerBindings, innerLet));
+		return letAroundBody(outerBindings, body, innerLet);
 	}
 
 	private static final String WIFS_STRING_VAR = "__wifs_string";
@@ -13788,6 +13801,7 @@ public final class LispMacroExpander {
 	 * A COMPUTED symbol is the one shape that cannot compile a read: it falls back to
 	 * {@code (lambda () (symbol-value sym))} over the let-bound symbol, so the value is
 	 * still a synonym stream and still forwards, with {@code symbol-value}'s own limits.
+	 * A value that is no symbol is the operator's {@code SYMBOL} type-error.
 	 * @param cons the make-synonym-stream expression
 	 * @return the expanded expression
 	 */
@@ -13800,8 +13814,10 @@ public final class LispMacroExpander {
 		LispSymbol quoted = quotedSymbol(parts.get(1));
 		if (quoted == null) {
 			LispSymbol symVar = new LispSymbol(SYNONYM_SYMBOL_VAR);
-			return makeLet(SYNONYM_SYMBOL_VAR, parts.get(1),
-					synonymStreamOf(symVar, callOf(LispNames.SYMBOL_VALUE, symVar)));
+			LispVal made = synonymStreamOf(symVar, callOf(LispNames.SYMBOL_VALUE, symVar));
+			LispVal refused = listToCons(List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL), symVar,
+					quoteOf(LispNames.MAKE_SYNONYM_STREAM), quoteOf("SYMBOL")));
+			return makeLet(SYNONYM_SYMBOL_VAR, parts.get(1), makeIf(callOf(LispNames.SYMBOLP, symVar), made, refused));
 		}
 		LispSymbol read = new LispSymbol(quoted.name());
 		return synonymStreamOf(quoteOf(quoted.name()), read);
@@ -18972,16 +18988,15 @@ public final class LispMacroExpander {
 	 * build, because the lowerings ask the function table and the served rows.
 	 *
 	 * <p>
-	 * The table is {@code (PREFIXES ALIASES . ROWS)}. Rows are packed strings, like the
+	 * The table is {@code (ALIASES . ROWS)}. Rows are packed strings, like the
 	 * {@code %baked-packages%} universes (a quoted string per name costs twice the
 	 * bytes): per row {@code (KEYWORD PRESENT USES EXPORTS)} -- the package's keyword and
 	 * its used packages' keywords, so a lookup compares with {@code eq} -- PRESENT and
-	 * EXPORTS one string of entries, each the name preceded by
-	 * {@code (code-char (+ 32 length))} and followed by {@code (code-char (+ 32 index))},
-	 * the index of the spelling's prefix in PREFIXES -- every spelling is a prefix (a
-	 * home package qualifier, {@code ":"}, or nothing) followed by the name -- and, in
-	 * PRESENT, a status letter ({@code E} / {@code I} / {@code H}). The decoder needs no
-	 * number parsing and no intermediate list. ALIASES maps every other designator of a
+	 * EXPORTS one {@link PackedSpellings} string of entries, each the status letter
+	 * ({@code E} / {@code I} / {@code H}), {@code (code-char (+ 48 index))} for where in
+	 * the entry the name starts, and the spelling, which is a prefix (a home package
+	 * qualifier, {@code ":"}, or nothing) and the name. Sorted, the entries of one status
+	 * and one home share all but the name. ALIASES maps every other designator of a
 	 * served package, as a keyword, to its row's keyword: the status half of a computed
 	 * lookup ({@code %baked-access-status}) takes a keyword designator as it comes rather
 	 * than paying a second {@code find-package}, which a program that consumes multiple
@@ -19053,9 +19068,10 @@ public final class LispMacroExpander {
 			out.add(programPackageDefun(programPackages));
 		}
 		if (!served.isEmpty()) {
-			out.add(bakedAccessTable(rows, served, exporters, access));
-			out.addAll(LispReader.readAllFromString(
-					bakedAccessSource(programBuild, whole, wholeRows == PackageResolver.WholeRows.COLUMNS),
+			List<LispVal> aliases = bakedAccessAliases(served, access);
+			out.add(bakedAccessTable(rows, served, exporters, aliases));
+			out.addAll(LispReader.readAllFromString(bakedAccessSource(programBuild, whole,
+					wholeRows == PackageResolver.WholeRows.COLUMNS, !aliases.isEmpty(), !exporters.isEmpty()),
 					Features.INTERPRETER));
 		}
 		boolean computedStandard = standardNames && sites.computedDesignator;
@@ -19116,9 +19132,8 @@ public final class LispMacroExpander {
 	 * {@link #injectBakedAccess}.
 	 */
 	private static LispVal bakedAccessTable(java.util.Map<String, PackageResolver.AccessRow> rows,
-			java.util.Set<String> served, java.util.Set<String> exporters, BakedSymbolAccess access) {
-		java.util.Map<String, Integer> prefixes = new java.util.LinkedHashMap<>();
-		List<LispVal> entries = new java.util.ArrayList<>();
+			java.util.Set<String> served, java.util.Set<String> exporters, List<LispVal> aliases) {
+		List<LispVal> table = new java.util.ArrayList<>(List.of(consList(aliases)));
 		java.util.Set<String> emitted = new java.util.TreeSet<>(served);
 		emitted.addAll(exporters);
 		for (String name : emitted) {
@@ -19127,41 +19142,43 @@ public final class LispMacroExpander {
 				continue;
 			}
 			boolean serves = served.contains(name);
-			StringBuilder present = new StringBuilder();
+			List<String> present = new java.util.ArrayList<>();
 			List<LispVal> uses = new java.util.ArrayList<>();
 			if (serves) {
 				for (List<String> triple : row.present()) {
-					packAccessEntry(present, triple.get(0), triple.get(1), triple.get(2), prefixes);
+					addAccessEntry(present, triple.get(0), triple.get(1), triple.get(2));
 				}
 				row.uses().forEach(used -> uses.add(new LispSymbol(":" + used)));
 			}
-			StringBuilder exports = new StringBuilder();
+			List<String> exports = new java.util.ArrayList<>();
 			if (exporters.contains(name)) {
 				for (List<String> pair : row.exports()) {
-					packAccessEntry(exports, pair.get(0), pair.get(1), null, prefixes);
+					addAccessEntry(exports, pair.get(0), pair.get(1), LispNames.STATUS_INHERITED);
 				}
 			}
 			List<LispVal> entry = new java.util.ArrayList<>(List.of(new LispSymbol(":" + name),
-					new LispString(present.toString()), consList(uses), new LispString(exports.toString())));
+					new LispString(PackedSpellings.packStrings(present.stream().sorted().toList())), consList(uses),
+					new LispString(PackedSpellings.packStrings(exports.stream().sorted().toList()))));
 			if (serves && row.whole()) {
 				// The row is the whole of its package: a miss in it answers its table.
 				entry.add(LispTrue.INSTANCE);
 			}
-			entries.add(listToCons(entry));
+			table.add(listToCons(entry));
 		}
+		return listToCons(
+				List.of(new LispSymbol(LispNames.DEFVAR), new LispSymbol(LispNames.BAKED_ACCESS_TABLE_INTERNAL),
+						listToCons(List.of(new LispSymbol(LispNames.QUOTE), listToCons(table)))));
+	}
+
+	/** The {@code ALIASES} of {@link #bakedAccessTable}. */
+	private static List<LispVal> bakedAccessAliases(java.util.Set<String> served, BakedSymbolAccess access) {
 		List<LispVal> aliases = new java.util.ArrayList<>();
 		access.designators().forEach((designator, canonical) -> {
 			if (served.contains(canonical) && !designator.equals(canonical)) {
 				aliases.add(new LispCons(new LispSymbol(":" + designator), new LispSymbol(":" + canonical)));
 			}
 		});
-		List<LispVal> table = new java.util.ArrayList<>();
-		table.add(consList(prefixes.keySet().stream().map(prefix -> (LispVal) new LispString(prefix)).toList()));
-		table.add(consList(aliases));
-		table.addAll(entries);
-		return listToCons(
-				List.of(new LispSymbol(LispNames.DEFVAR), new LispSymbol(LispNames.BAKED_ACCESS_TABLE_INTERNAL),
-						listToCons(List.of(new LispSymbol(LispNames.QUOTE), listToCons(table)))));
+		return aliases;
 	}
 
 	/**
@@ -19204,27 +19221,19 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Appends one entry of a {@code %baked-access%} row (see {@link #injectBakedAccess}):
-	 * the length character, the name, the prefix-index character, and -- for a present
-	 * entry -- the status letter.
-	 * @param status the status, or null for an export entry (always inherited)
+	 * Adds one entry of a {@code %baked-access%} row (see {@link #injectBakedAccess}).
 	 */
-	private static void packAccessEntry(StringBuilder packed, String name, String spelling, @Nullable String status,
-			java.util.Map<String, Integer> prefixes) {
-		String prefix = spelling.endsWith(name) ? spelling.substring(0, spelling.length() - name.length()) : null;
-		if (prefix == null || name.length() + 32 >= Character.MIN_SURROGATE
-				|| !prefixes.containsKey(prefix) && prefixes.size() + 32 >= Character.MIN_SURROGATE) {
+	private static void addAccessEntry(List<String> entries, String name, String spelling, String status) {
+		if (!spelling.endsWith(name) || spelling.length() + 50 >= Character.MIN_SURROGATE) {
 			// Not a prefix-and-name spelling (none is built otherwise), or a length no
 			// character can carry: the name is left to the spelling build rather than
 			// answered as a different symbol.
 			return;
 		}
-		int index = prefixes.computeIfAbsent(prefix, key -> prefixes.size());
-		packed.append((char) (name.length() + 32)).append(name).append((char) (index + 32));
-		if (status != null) {
-			packed.append(LispNames.STATUS_EXTERNAL.equals(status) ? 'E'
-					: LispNames.STATUS_INTERNAL.equals(status) ? 'I' : 'H');
-		}
+		String letter = LispNames.STATUS_EXTERNAL.equals(status) ? "E"
+				: LispNames.STATUS_INTERNAL.equals(status) ? "I" : "H";
+		int start = 2 + spelling.codePointCount(0, spelling.length() - name.length());
+		entries.add(letter + (char) (start + 48) + spelling);
 	}
 
 	/**
@@ -19460,7 +19469,9 @@ public final class LispMacroExpander {
 	 * decoded into an {@code equal} hash table on its first lookup (its present entries,
 	 * then each used package's exports, the first answer for a name kept) and kept in the
 	 * cell; the table's entry for the name after that -- {@code (symbol . status)}, or
-	 * nil. A package with no row costs one {@code eq} scan of the index, no hashing.
+	 * nil. A package with no row costs one {@code eq} scan of the index, no hashing. The
+	 * loops over the {@code aliases} and over the packages a row {@code uses} stand where
+	 * the table has some.
 	 *
 	 * <p>
 	 * With {@code whole} some served row is the whole of its package (its fifth element):
@@ -19470,10 +19481,17 @@ public final class LispMacroExpander {
 	 * table also takes what the package's {@code %baked-packages%} row holds
 	 * ({@code %baked-access-column}).
 	 */
-	private static String bakedAccessSource(boolean programBuild, boolean whole, boolean columns) {
+	private static String bakedAccessSource(boolean programBuild, boolean whole, boolean columns, boolean aliases,
+			boolean uses) {
 		String built = programBuild ? "(if (or (eq %bas-k :cl-user) (%program-package-p %bas-k)) :internal :external)"
 				: "(if (eq %bas-k :cl-user) :internal :external)";
 		return (whole && columns ? BAKED_ACCESS_COLUMN_SOURCE : "") + BAKED_ACCESS_SOURCE
+			.replace("ALIASES", aliases ? """
+					(dolist (%ba-a (car %baked-access%))
+					  (push (cons (car %ba-a) (cdr (assoc (cdr %ba-a) %ba-i))) %ba-i))""" : "")
+			.replace("USES", uses ? """
+					(dolist (%ba-u (caddr %ba-r))
+					  (%baked-access-fill %ba-h (cadddr (assoc %ba-u (cdr %baked-access%)))))""" : "")
 			.replace("COLUMN", whole && columns ? "(if (cddddr %ba-r) (%baked-access-column %ba-h (car %ba-r)))" : "")
 			.replace("ANSWER",
 					whole ? "(or (gethash %ba-n (cdr %ba-c)) (if (cddddr (car %ba-c)) (cdr %ba-c) nil))"
@@ -19485,30 +19503,28 @@ public final class LispMacroExpander {
 
 	private static final String BAKED_ACCESS_SOURCE = """
 			(defvar %baked-access-index% nil)
-			(defun %baked-access-fill (%baf-h %baf-s %baf-prefixes %baf-present)
-			  (let ((%baf-i 0) (%baf-n (length %baf-s)))
+			(defun %baked-access-fill (%baf-h %baf-s)
+			  (let ((%baf-i 0) (%baf-n (length %baf-s)) (%baf-p ""))
 			    (while (< %baf-i %baf-n)
-			      (let* ((%baf-e (+ %baf-i 1 (- (char-code (char %baf-s %baf-i)) 32)))
-			             (%baf-name (subseq %baf-s (+ %baf-i 1) %baf-e)))
-			        (unless (gethash %baf-name %baf-h)
-			          (setf (gethash %baf-name %baf-h)
-			                (cons (intern (concatenate 'string
-			                                           (nth (- (char-code (char %baf-s %baf-e)) 32) %baf-prefixes)
-			                                           %baf-name))
-			                      (if %baf-present
-			                          (let ((%baf-c (char %baf-s (+ %baf-e 1))))
-			                            (cond ((char= %baf-c #\\E) :external)
-			                                  ((char= %baf-c #\\I) :internal)
-			                                  (t :inherited)))
-			                          :inherited))))
-			        (setq %baf-i (+ %baf-e (if %baf-present 2 1)))))))
+			      (let* ((%baf-j (+ %baf-i 2))
+			             (%baf-e (+ %baf-j (- (char-code (char %baf-s (+ %baf-i 1))) 48))))
+			        (setq %baf-p (concatenate 'string
+			                                  (subseq %baf-p 0 (- (char-code (char %baf-s %baf-i)) 48))
+			                                  (subseq %baf-s %baf-j %baf-e)))
+			        (let ((%baf-c (char %baf-p 0)) (%baf-name (subseq %baf-p (- (char-code (char %baf-p 1)) 48))))
+			          (unless (gethash %baf-name %baf-h)
+			            (setf (gethash %baf-name %baf-h)
+			                  (cons (intern (subseq %baf-p 2))
+			                        (cond ((char= %baf-c #\\E) :external)
+			                              ((char= %baf-c #\\I) :internal)
+			                              (t :inherited))))))
+			        (setq %baf-i %baf-e)))))
 			(defun %baked-access (%ba-p %ba-n)
 			  (let ((%ba-i %baked-access-index%) (%ba-c nil))
 			    (when (null %ba-i)
-			      (dolist (%ba-r (cddr %baked-access%))
+			      (dolist (%ba-r (cdr %baked-access%))
 			        (push (cons (car %ba-r) (cons %ba-r nil)) %ba-i))
-			      (dolist (%ba-a (cadr %baked-access%))
-			        (push (cons (car %ba-a) (cdr (assoc (cdr %ba-a) %ba-i))) %ba-i))
+			      ALIASES
 			      (setq %baked-access-index% %ba-i))
 			    (while (and %ba-i (null %ba-c))
 			      (if (eq (car (car %ba-i)) %ba-p) (setq %ba-c (cdr (car %ba-i))))
@@ -19516,9 +19532,8 @@ public final class LispMacroExpander {
 			    (when %ba-c
 			      (unless (cdr %ba-c)
 			        (let ((%ba-h (make-hash-table :test 'equal)) (%ba-r (car %ba-c)))
-			          (%baked-access-fill %ba-h (cadr %ba-r) (car %baked-access%) t)
-			          (dolist (%ba-u (caddr %ba-r))
-			            (%baked-access-fill %ba-h (cadddr (assoc %ba-u (cddr %baked-access%))) (car %baked-access%) nil))
+			          (%baked-access-fill %ba-h (cadr %ba-r))
+			          USES
 			          COLUMN
 			          (rplacd %ba-c %ba-h)))
 			      ANSWER)))
@@ -20157,7 +20172,7 @@ public final class LispMacroExpander {
 	 * resolution, on the program the front end spliced and pruned, so the gate is the
 	 * reader itself rather than a list of the operators whose defuns happen to reach one:
 	 * such a list missed {@code shadow} / {@code shadowing-import} / {@code unintern},
-	 * whose defuns reach the table through {@code %runtime-package-op}, and compiled them
+	 * whose defuns reach the table through {@code %baked-package-find}, and compiled them
 	 * to a reference to an undefined variable.
 	 * @param program the top-level forms
 	 * @return {@code true} when the baked package table must be injected
@@ -20259,7 +20274,7 @@ public final class LispMacroExpander {
 	/** The accessible and external symbols a program reads of the baked package table. */
 	private static BakedPackageColumns bakedPackageColumns(List<LispVal> program, BakedSymbolAccess access) {
 		BakedPackageColumns columns = new BakedPackageColumns(access,
-				definesName(program, LispNames.RUNTIME_PACKAGE_OP_INTERNAL),
+				definesName(program, LispNames.RUNTIME_EXPORT_OP_INTERNAL),
 				definesName(program, LispNames.RUNTIME_EXTERNAL_FIND_INTERNAL));
 		if (definesName(program, LispNames.DO_SYMBOLS_LIST_INTERNAL)) {
 			for (LispVal form : program) {
@@ -20397,9 +20412,10 @@ public final class LispMacroExpander {
 		}
 		whileParts.add(listToCons(List.of(new LispSymbol(LispNames.SETQ), cursor, callOf(LispNames.CDR, cursor))));
 		LispVal walk = listToCons(whileParts);
-		// (let ((var nil)) result) -- CL evaluates the result form with var bound to nil
-		LispVal resultExpr = listToCons(List.of(new LispSymbol(LispNames.LET),
-				new LispCons(listToCons(List.of(var, LispNil.INSTANCE)), LispNil.INSTANCE), result));
+		// (let ((var nil)) result) -- CL evaluates the result form with var bound to nil,
+		// under the body's special declaration
+		LispVal resultExpr = letAroundBody(new LispCons(listToCons(List.of(var, LispNil.INSTANCE)), LispNil.INSTANCE),
+				parts.subList(2, parts.size()), result);
 		// (let ((__dosymbols universe)) walk result-expr), wrapped in a return boundary
 		LispVal bindings = new LispCons(listToCons(List.of(cursor, universe)), LispNil.INSTANCE);
 		return makeBlock(listToCons(List.of(new LispSymbol(LispNames.LET), bindings, walk, resultExpr)));
@@ -20754,17 +20770,18 @@ public final class LispMacroExpander {
 	 * and every reference already resolved -- so there is nothing left for the call to
 	 * change: it evaluates its arguments, looks up the packages they name
 	 * ({@code (%require-packages "EXPORT" designators)}, which signals for one that does
-	 * not exist) and yields {@code t}, CL's return value. A call whose packages exist for
-	 * sure looks nothing up; the macro-time/interpreter side, which still resolves, runs
-	 * the real one. trivia level2's set-vector-matcher (arrays.lisp) is the driving
-	 * consumer.
+	 * not exist, or {@code (%use-package packages package)}, which does for
+	 * {@code KEYWORD} too) and yields {@code t}, CL's return value. A call whose packages
+	 * exist for sure looks nothing up; the macro-time/interpreter side, which still
+	 * resolves, runs the real one. trivia level2's set-vector-matcher (arrays.lisp) is
+	 * the driving consumer.
 	 *
 	 * <p>
 	 * In a program that can create packages at run time the call becomes
-	 * {@code (%runtime-package-op "EXPORT" symbols [package])}: the prelude helper makes
-	 * the same check, runs the operation against a {@code %runtime-packages%} entry's
-	 * member table, and still answers {@code t} unchanged for a read/compile-time
-	 * package.
+	 * {@code (%runtime-package-op "IMPORT" symbols [package])}, or
+	 * {@code %runtime-export-op}: the prelude helper makes the same check, runs the
+	 * operation against a {@code %runtime-packages%} entry's member table, and still
+	 * answers {@code t} unchanged for a read/compile-time package.
 	 * @param cons the export/unexport/import/use-package/unuse-package call
 	 * @param packageTable the designator-to-package-name table
 	 * @param runtimeMutation whether the program can create packages at run time
@@ -20778,8 +20795,16 @@ public final class LispMacroExpander {
 		if ((parts.size() == 2 || parts.size() == 3) && cons.car() instanceof LispSymbol op) {
 			LispString operator = new LispString(op.memberName());
 			if (runtimeMutation) {
-				return new LispCons(new LispSymbol(LispNames.RUNTIME_PACKAGE_OP_INTERNAL),
+				boolean exports = LispNames.EXPORT.equals(op.memberName())
+						|| LispNames.UNEXPORT.equals(op.memberName());
+				return new LispCons(
+						new LispSymbol(
+								exports ? LispNames.RUNTIME_EXPORT_OP_INTERNAL : LispNames.RUNTIME_PACKAGE_OP_INTERNAL),
 						new LispCons(operator, cons.cdr()));
+			}
+			if (LispNames.USE_PACKAGE.equals(op.memberName()) && asksUsingPackage(parts, packageTable)
+					&& definedFunction.test(LispNames.USE_PACKAGE_INTERNAL)) {
+				return new LispCons(new LispSymbol(LispNames.USE_PACKAGE_INTERNAL), cons.cdr());
 			}
 			LispVal packages = definedFunction.test(LispNames.REQUIRE_PACKAGES_INTERNAL)
 					? packagesToLookUp(op.memberName(), parts, packageTable) : null;
@@ -20795,11 +20820,20 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * Whether a {@code (use-package PACKAGES PACKAGE)} may be refused for the package
+	 * that is to use the others: it may not exist, or be {@code KEYWORD}.
+	 */
+	private static boolean asksUsingPackage(List<LispVal> parts, java.util.Map<String, String> packageTable) {
+		return parts.size() == 3 && (isKeywordPackageDesignator(parts.get(2))
+				|| !namesExistingPackage(parts.get(2), false, packageTable));
+	}
+
+	/**
 	 * The expression that evaluates the arguments of a run-time package operation and
-	 * answers the designators to look up, in SBCL's order -- the packages
-	 * {@code use-package} is to use before the one that is to use them,
-	 * {@code unuse-package}'s after it -- or null when every package named exists for
-	 * sure.
+	 * answers the designators to look up, in SBCL's order -- the package
+	 * {@code unuse-package} changes before the ones it is to use no more -- or null when
+	 * every package named exists for sure. Of a {@code use-package} that passed
+	 * {@link #asksUsingPackage}, the ones to use alone.
 	 */
 	private static @Nullable LispVal packagesToLookUp(String operator, List<LispVal> parts,
 			java.util.Map<String, String> packageTable) {
@@ -20812,13 +20846,12 @@ public final class LispMacroExpander {
 		if (target == null && namesExistingPackages(parts.get(1), packageTable)) {
 			return null;
 		}
-		// (let ((%pq-d PACKAGES)) (append (if (listp %pq-d) %pq-d (list %pq-d)) (list
-		// PACKAGE))), the other way round for unuse-package
+		// (let ((%pq-d PACKAGES)) (append (list PACKAGE) (if (listp %pq-d) %pq-d (list
+		// %pq-d))))
 		LispSymbol usedVar = new LispSymbol("%PQ-D");
 		LispVal used = makeIf(callOf(LispNames.LISTP, usedVar), usedVar, callOf(LispNames.LIST, usedVar));
 		if (target != null) {
-			used = LispNames.USE_PACKAGE.equals(operator) ? callOf(LispNames.APPEND, used, target)
-					: callOf(LispNames.APPEND, target, used);
+			used = callOf(LispNames.APPEND, target, used);
 		}
 		return listToCons(List.of(new LispSymbol(LispNames.LET),
 				listToCons(List.of(listToCons(List.of(usedVar, parts.get(1))))), used));
@@ -20864,27 +20897,48 @@ public final class LispMacroExpander {
 	 * @return whether some call may need {@code %require-packages}
 	 */
 	public static boolean looksPackagesUp(List<LispVal> program) {
-		return program.stream().anyMatch(form -> looksPackagesUp(form));
+		return anyRuntimePackageCall(program, RUNTIME_PACKAGE_OPERATORS,
+				(operator, parts) -> packagesToLookUp(operator, parts, STANDARD_PACKAGES) != null);
 	}
 
-	private static boolean looksPackagesUp(LispVal form) {
+	/**
+	 * {@link #looksPackagesUp} for {@code %use-package}: whether some {@code use-package}
+	 * names the package that is to use the others, and may be refused for it.
+	 * @param program the top-level forms
+	 * @return whether some call may need {@code %use-package}
+	 */
+	public static boolean asksUsingPackage(List<LispVal> program) {
+		return anyRuntimePackageCall(program, List.of(LispNames.USE_PACKAGE),
+				(operator, parts) -> asksUsingPackage(parts, STANDARD_PACKAGES));
+	}
+
+	/**
+	 * Whether a call of one of the operators passes the test, or one is anywhere but at
+	 * the head of a call.
+	 */
+	private static boolean anyRuntimePackageCall(List<LispVal> forms, List<String> operators,
+			java.util.function.BiPredicate<String, List<LispVal>> test) {
+		return forms.stream().anyMatch(form -> anyRuntimePackageCall(form, operators, test));
+	}
+
+	private static boolean anyRuntimePackageCall(LispVal form, List<String> operators,
+			java.util.function.BiPredicate<String, List<LispVal>> test) {
 		LispVal node = form;
 		if (node instanceof LispCons call && call.car() instanceof LispSymbol op
-				&& RUNTIME_PACKAGE_OPERATORS.contains(op.unqualifiedName()) && call.isProperList()) {
+				&& operators.contains(op.unqualifiedName()) && call.isProperList()) {
 			List<LispVal> parts = call.toList();
-			if ((parts.size() == 2 || parts.size() == 3)
-					&& packagesToLookUp(op.unqualifiedName(), parts, STANDARD_PACKAGES) != null) {
+			if ((parts.size() == 2 || parts.size() == 3) && test.test(op.unqualifiedName(), parts)) {
 				return true;
 			}
 			node = call.cdr();
 		}
 		while (node instanceof LispCons cell) {
-			if (looksPackagesUp(cell.car())) {
+			if (anyRuntimePackageCall(cell.car(), operators, test)) {
 				return true;
 			}
 			node = cell.cdr();
 		}
-		return node instanceof LispSymbol sym && RUNTIME_PACKAGE_OPERATORS.contains(sym.unqualifiedName());
+		return node instanceof LispSymbol sym && operators.contains(sym.unqualifiedName());
 	}
 
 	/** The packages every program has. */
@@ -30074,7 +30128,7 @@ public final class LispMacroExpander {
 		}
 		// A variable is read where the body reads it: a body that only writes an unbound
 		// slot (Drei's views) must not read it on entry.
-		return makeLet(objVar, parts.get(2), prognOrNil(body));
+		return letAroundBody(listToCons(List.of(listToCons(List.of(obj, parts.get(2))))), body, prognOrNil(body));
 	}
 
 	/** Concatenates a form-list head with body forms into one list. */
@@ -30133,7 +30187,8 @@ public final class LispMacroExpander {
 	 * expansion place.</li>
 	 * <li>Declarations directly in the symbol-macrolet body are dropped: they describe
 	 * the macro names, which no longer exist after substitution (trivia emits
-	 * {@code (declare (type ...))} / {@code (declare (ignorable ...))} there).</li>
+	 * {@code (declare (type ...))} / {@code (declare (ignorable ...))} there). One naming
+	 * a variable special stays, on a {@code let} around the substituted body.</li>
 	 * <li>A replacement is substituted again with the just-replaced name removed, so
 	 * sibling bindings chain ({@code ((a b) (b 42))} reads 42 through {@code a}) while a
 	 * self-referential expansion terminates instead of looping.</li>
@@ -30151,9 +30206,33 @@ public final class LispMacroExpander {
 	 * macro: {@code UserMacroExpander.expandAll} has expanded them all on every path,
 	 * with the macro names in scope for an {@code &environment} parameter to read.
 	 * @param cons the symbol-macrolet expression
-	 * @return the expanded expression (a {@code progn} of the substituted body)
+	 * @return the expanded expression (a {@code progn} of the substituted body, or the
+	 * {@code let} that holds its special declaration)
 	 */
 	public static LispVal expandSymbolMacrolet(LispCons cons) {
+		LispVal substituted = expandTopLevelSymbolMacrolet(cons);
+		List<LispVal> parts = cons.toList();
+		return aroundDeclarations(parts.subList(2, parts.size()), substituted);
+	}
+
+	/**
+	 * What a body became, on a {@code let} of no binding where the body declares what its
+	 * scope has to hold ({@link SpecialDeclarations#hoisted}).
+	 */
+	private static LispVal aroundDeclarations(List<LispVal> body, LispVal expansion) {
+		return SpecialDeclarations.hoisted(body, false).isEmpty() ? expansion
+				: letAroundBody(LispNil.INSTANCE, body, expansion);
+	}
+
+	/**
+	 * {@link #expandSymbolMacrolet} of a form at top level, whose body's forms are
+	 * top-level forms too (CLHS 3.2.3.1): always the {@code progn} the flattening
+	 * splices. No lexical binding surrounds it, so every free reference in it is to the
+	 * special variable already, declared or not.
+	 * @param cons the symbol-macrolet expression
+	 * @return the {@code progn} of the substituted body
+	 */
+	public static LispVal expandTopLevelSymbolMacrolet(LispCons cons) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() < 2 || !(parts.get(1) instanceof LispCons || parts.get(1) instanceof LispNil)) {
 			throw new IllegalArgumentException(LispNames.SYMBOL_MACROLET
@@ -46750,8 +46829,8 @@ public final class LispMacroExpander {
 		}
 		whileParts.add(listToCons(List.of(new LispSymbol(LispNames.SETQ), cursor, callOf(LispNames.CDR, cursor))));
 		LispVal walk = listToCons(whileParts);
-		LispVal resultExpr = listToCons(List.of(new LispSymbol(LispNames.LET),
-				new LispCons(listToCons(List.of(var, LispNil.INSTANCE)), LispNil.INSTANCE), result));
+		LispVal resultExpr = letAroundBody(new LispCons(listToCons(List.of(var, LispNil.INSTANCE)), LispNil.INSTANCE),
+				parts.subList(2, parts.size()), result);
 		LispVal bindings = new LispCons(listToCons(List.of(cursor, universe)), LispNil.INSTANCE);
 		return makeBlock(listToCons(List.of(new LispSymbol(LispNames.LET), bindings, walk, resultExpr)));
 	}
@@ -48964,7 +49043,7 @@ public final class LispMacroExpander {
 		 */
 		LispVal bindParams(LispSymbol argsVar) {
 			if (this.params.isEmpty()) {
-				return prognOrNil(this.body);
+				return aroundDeclarations(this.body, prognOrNil(this.body));
 			}
 			List<LispVal> form = new java.util.ArrayList<>();
 			form.add(new LispSymbol(LispNames.DESTRUCTURING_BIND));
@@ -52332,9 +52411,10 @@ public final class LispMacroExpander {
 	/**
 	 * Expands {@code (locally (declare ...) body...)} to {@code (progn body...)}: its
 	 * leading {@code declare} forms dropped, since a declaration changes nothing but
-	 * which references are special. A body whose declarations name a variable special
-	 * keeps them on a binding-less {@code let} instead, which is what makes the
-	 * references in it special ({@link SpecialDeclarations}).
+	 * which references are special and which calls expand no compiler macro. A body whose
+	 * declarations name a variable special or a function {@code notinline} keeps them on
+	 * a binding-less {@code let} instead, whose scope holds them
+	 * ({@link SpecialDeclarations}).
 	 * @param cons the locally expression
 	 * @return the expanded expression
 	 */
@@ -52620,6 +52700,15 @@ public final class LispMacroExpander {
 			// the body gets the REAL block CL mandates: an flet/labels local
 			// establishes a block named after it, so (return-from name v) exits the
 			// local function on every backend (cl-ppcre's advance-fn).
+			// The block of (setf name) is name's (CLHS 5.3.1).
+			LispVal blockName = dp.get(0) instanceof LispCons setfName ? setfName.toList().get(1) : dp.get(0);
+			// Outermost, but for a default form that returns from an outer block of the
+			// name: the interpreter installs the block of a one-form body on the call's
+			// own scope.
+			boolean blockBehindDefaults = defaultsReturnFrom(dp.get(1), blockName);
+			if (blockBehindDefaults) {
+				defBody = List.of(blockForm(blockName, defBody));
+			}
 			LambdaLists.Expanded e = LambdaLists.expandPhysical(dp.get(1), defBody);
 			List<LispVal> paramParts = new java.util.ArrayList<LispVal>(e.required());
 			if (!e.optionals().isEmpty()) {
@@ -52633,12 +52722,12 @@ public final class LispMacroExpander {
 			List<LispVal> lambdaParts = new java.util.ArrayList<>();
 			lambdaParts.add(new LispSymbol(LispNames.LAMBDA));
 			lambdaParts.add(paramParts.isEmpty() ? LispNil.INSTANCE : listToCons(paramParts));
-			List<LispVal> blockParts = new java.util.ArrayList<>();
-			blockParts.add(new LispSymbol(LispNames.BLOCK));
-			// The block of (setf name) is name's (CLHS 5.3.1).
-			blockParts.add(dp.get(0) instanceof LispCons setfName ? setfName.toList().get(1) : dp.get(0));
-			blockParts.addAll(e.body());
-			lambdaParts.add(listToCons(blockParts));
+			if (blockBehindDefaults) {
+				lambdaParts.addAll(e.body());
+			}
+			else {
+				lambdaParts.add(blockForm(blockName, e.body()));
+			}
 			// The local function stands for its definition, so a compiled program's
 			// report places it there (.kb/source-positions.md, "Phase 2").
 			LispVal lambda = listToCons(lambdaParts);
@@ -52701,19 +52790,51 @@ public final class LispMacroExpander {
 			}
 		}
 		letParts.add(keptBindings.isEmpty() ? LispNil.INSTANCE : listToCons(keptBindings));
-		// A special declaration heading the body covers it from the let's head: the
-		// labels assignments come first (SpecialDeclarations.hoisted).
-		if (!keptSetqs.isEmpty()) {
-			letParts.addAll(SpecialDeclarations.hoisted(rewrittenBody, false));
-		}
 		letParts.addAll(keptSetqs);
 		if (parts.size() == 2) {
 			letParts.add(LispNil.INSTANCE);
 		}
-		letParts.addAll(rewrittenBody);
+		// A special declaration heading the body covers the body and not the functions
+		// (CLHS labels), whose assignments come before it: the body is a let of its own.
+		if (!keptSetqs.isEmpty() && !SpecialDeclarations.hoisted(rewrittenBody, false).isEmpty()) {
+			letParts.add(expandLocally(new LispCons(new LispSymbol(LispNames.LOCALLY), listToCons(rewrittenBody))));
+		}
+		else {
+			letParts.addAll(rewrittenBody);
+		}
 		// The expansion stands where the flet/labels form stood (.kb/source-positions.md,
 		// "Phase 2").
 		return inheriting(cons, listToCons(letParts));
+	}
+
+	/**
+	 * Builds {@code (block name body...)}, the block a function's name stands for.
+	 * @param name the block's name
+	 * @param body the body forms
+	 * @return the form
+	 */
+	public static LispVal blockForm(LispVal name, List<LispVal> body) {
+		List<LispVal> parts = new java.util.ArrayList<>();
+		parts.add(new LispSymbol(LispNames.BLOCK));
+		parts.add(name);
+		parts.addAll(body);
+		return listToCons(parts);
+	}
+
+	/**
+	 * Whether a function's lambda list, its macros expanded, spells a {@code return-from}
+	 * of the function's own name. The function's block holds the body and not the default
+	 * forms (CLHS {@code defun}, {@code flet}), so such a form exits an outer block of
+	 * the name, and the block goes behind the defaults {@link LambdaLists} moves into the
+	 * body.
+	 * @param lambdaList the lambda list
+	 * @param blockName the name of the function's block
+	 * @return whether the block has to be behind the defaults
+	 */
+	public static boolean defaultsReturnFrom(LispVal lambdaList, LispVal blockName) {
+		return LispTrees.anyCons(lambdaList,
+				cons -> cons.car() instanceof LispSymbol head && LispNames.RETURN_FROM.equals(head.name())
+						&& cons.cdr() instanceof LispCons target && blockName.equals(target.car()));
 	}
 
 	/**
@@ -62381,7 +62502,7 @@ public final class LispMacroExpander {
 		for (LispVal form : flat) {
 			if (form instanceof LispCons cons && isSymbolMacroletForm(cons)) {
 				try {
-					out.addAll(flattenCompiledTopLevel(List.of(splicedPart(cons, expandSymbolMacrolet(cons)))));
+					out.addAll(flattenCompiledTopLevel(List.of(splicedPart(cons, expandTopLevelSymbolMacrolet(cons)))));
 				}
 				catch (IllegalArgumentException ex) {
 					throw SourceProvenance.noteFailure(cons, ex);
