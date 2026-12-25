@@ -15302,6 +15302,8 @@ class JvmLispCompilerTest {
 			.isEqualTo(am.ik.rontolisp.SpecialReadByNameFixture.EXPECTED);
 		assertThat(compileAndRun(fixtureProgram(am.ik.rontolisp.SpecialReadByNameFixture.SET_SOURCE)))
 			.isEqualTo(am.ik.rontolisp.SpecialReadByNameFixture.SET_EXPECTED);
+		assertThat(compileAndRun(fixtureProgram(am.ik.rontolisp.SpecialReadByNameFixture.BUILT_SOURCE)))
+			.isEqualTo(am.ik.rontolisp.SpecialReadByNameFixture.BUILT_EXPECTED);
 	}
 
 	@Test
