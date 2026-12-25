@@ -20,7 +20,8 @@ interpreter where nothing else is said). None is pinned.
    a boolean, a collection and a function.
 
    A prototype of this way was measured the same day and is not in the tree (interpreter and
-   wasm P1 only; no JVM or component leg, no test class, no `examples/clojure` sizes):
+   wasm P1 only; no JVM or component leg, no test class, no `examples/clojure` sizes; the
+   patch: `.todo/artefacts/p87-clojure-what-a-macro-body-a-mapping-and-a-class-dispatch-answer-unlike-the-oracle/class-dispatch-prototype.patch`):
 
    - `classKey` answers the kind's keyword only for a class `class` answers for the kind's
      values, by full name (`%clojure-class-kinds`), and for any other class the tables of
