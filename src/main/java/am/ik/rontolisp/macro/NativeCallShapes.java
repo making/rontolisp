@@ -23,9 +23,8 @@ import org.jspecify.annotations.Nullable;
  * lambda list where the two differ, because a shape wider than the implementation would
  * pass a count to a lowering that cannot take it. Keyword arguments count as unbounded,
  * the keyword-tail check staying the operator's. A PAIRED row takes its minimum or its
- * minimum plus one keyword/value pair ({@code tls-connect}: 2 or 4; {@code close}: 1 or
- * 3, the pair {@code :abort v}, whose keyword {@code BuiltinCallArity.wrongCountSignal}
- * checks), the one shape a lambda list cannot spell.
+ * minimum plus one keyword/value pair ({@code tls-connect}: 2 or 4), the one shape a
+ * lambda list cannot spell.
  *
  * <p>
  * The report names the operator the way the interpreter's implementation always has: the
@@ -111,6 +110,7 @@ public final class NativeCallShapes {
 			add(rows, name, 1, 2);
 		}
 		add(rows, LispNames.ALLOCATE_INSTANCE, 1, UNBOUNDED);
+		add(rows, LispNames.CLOSE, 1, UNBOUNDED);
 		add(rows, LispNames.FIND_CLASS, 1, 3);
 		add(rows, LispNames.LOAD, 1, UNBOUNDED);
 		add(rows, LispNames.MAKE_PACKAGE, 1, UNBOUNDED);
@@ -144,7 +144,6 @@ public final class NativeCallShapes {
 		add(rows, rontolisp(LispNames.JSON_VALUE), 1, UNBOUNDED);
 		add(rows, rontolisp(LispNames.TLS_LISTEN), 3, 4);
 		add(rows, rontolisp(LispNames.TLS_LISTEN_PEM), 3, 4);
-		rows.put(LispNames.CLOSE, new Row(LispNames.CLOSE, 1, 3, true));
 		for (String member : new String[] { LispNames.TLS_CONNECT, LispNames.TLS_UPGRADE }) {
 			String name = rontolisp(member);
 			rows.put(name, new Row(name, 2, 4, true));

@@ -6115,6 +6115,11 @@ final class JavaLowering implements JavaEmitter.Context {
 		};
 	}
 
+	/** A constant variable's value, read. */
+	private Typed typedConstant(Object value) {
+		return value instanceof String text ? constantString(text) : constant(value);
+	}
+
 	private Typed constantString(String value) {
 		if (!this.classes.halfWritten && this.unit.source().program()
 				&& value.codePoints().anyMatch(code -> code >= 0xD800 && code < 0xE000)) {
@@ -7870,7 +7875,9 @@ final class JavaLowering implements JavaEmitter.Context {
 				else if (forward(field)) {
 					throw error(pos, "illegal forward reference");
 				}
-				yield fieldRead(field, found.object(), pos, found.through().self());
+				Object constant = field.isStatic ? null : constantVariable(field);
+				yield constant != null ? typedConstant(constant)
+						: fieldRead(field, found.object(), pos, found.through().self());
 			}
 		};
 	}
@@ -8500,7 +8507,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		Object constant = constantOf(field);
 		if (constant != null) {
-			return constant instanceof String text ? constantString(text) : constant(constant);
+			return typedConstant(constant);
 		}
 		Object decided = initializationFor(field) == null ? decidedOf(field) : null;
 		if (decided != null) {
@@ -8592,14 +8599,27 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
-	 * The value of a constant variable -- a {@code static final} field of a primitive
-	 * type or {@code String} whose initializer is a constant expression --, which every
-	 * read of it is; {@code null} for any other field.
+	 * The value of a class's constant variable ({@link #constantVariable}), {@code null}
+	 * for any other field.
 	 */
 	private @Nullable Object constantOf(Field field) {
+		return field.isStatic ? constantVariable(field) : null;
+	}
+
+	/**
+	 * The value of a constant variable -- a {@code final} field of a primitive type or
+	 * {@code String} whose initializer is a constant expression (JLS 4.12.4) --, which
+	 * every read of it is, an instance's before its initializer ran too; {@code null} for
+	 * any other field.
+	 */
+	private @Nullable Object constantVariable(Field field) {
 		Expression initializer = field.initializer;
-		if (!field.isStatic || !field.isFinal || initializer == null
+		if (!field.isFinal || initializer == null
 				|| !(field.type.isPrimitive() || field.type.equals(this.stringType))) {
+			return null;
+		}
+		if (!field.isStatic && field.owner.isLocal && !literalShape(initializer)) {
+			// a name in it may be a local of the block the class is declared in
 			return null;
 		}
 		Object known = this.constants.get(field);
@@ -8610,7 +8630,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			List<Local> savedPatterns = this.patternVariables;
 			this.effects = new Effects();
 			this.patternVariables = new ArrayList<>();
-			known = inContext(field.owner, true, () -> {
+			known = inContext(field.owner, field.isStatic, () -> {
 				if (!constantShape(initializer)) {
 					return NOT_CONSTANT;
 				}
@@ -8663,6 +8683,20 @@ final class JavaLowering implements JavaEmitter.Context {
 					&& constantShape(conditional.whenTrue()) && constantShape(conditional.whenFalse());
 			case Cast cast -> constantShape(cast.operand());
 			default -> false;
+		};
+	}
+
+	/** Whether an expression is made of literals and operators alone. */
+	private static boolean literalShape(Expression expression) {
+		return switch (expression) {
+			case Name name -> false;
+			case Select select -> false;
+			case Unary unary -> literalShape(unary.operand());
+			case Binary binary -> literalShape(binary.left()) && literalShape(binary.right());
+			case Conditional conditional -> literalShape(conditional.condition())
+					&& literalShape(conditional.whenTrue()) && literalShape(conditional.whenFalse());
+			case Cast cast -> literalShape(cast.operand());
+			default -> constantShape(expression);
 		};
 	}
 
@@ -9414,7 +9448,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			return fieldRead(field, null, select.pos(), null);
 		}
 		Place place = place(select, false, false);
-		return new Typed(place.read(), place.type(), place.constant());
+		return new Typed(bound(place.bindings(), place.read()), place.type(), place.constant());
 	}
 
 	/**
@@ -9513,8 +9547,30 @@ final class JavaLowering implements JavaEmitter.Context {
 							"unchecked assignment to variable " + field.name + " as member of raw type " + seen,
 							List.of(), List.of());
 				}
-				return fieldPlace(field, field.isStatic ? null : stabilized(object.form(), stable, bindings),
-						select.pos(), bindings, type, !stable && !assigning);
+				if (field.isStatic) {
+					Place place = fieldPlace(field, null, select.pos(), bindings, type, !stable && !assigning);
+					if (isSimple(object.form())) {
+						return place;
+					}
+					// the object is evaluated and dropped (JLS 15.11.1); the field read
+					// so is no
+					// constant expression (JLS 15.29)
+					bindings.add(list(temporary(), object.form()));
+					return new Place(place.type(), place.read(), place.write(), bindings, place.stored(), null,
+							place.element());
+				}
+				Object constant = stable || assigning ? null : constantVariable(field);
+				if (constant != null) {
+					// the value a compiler puts where the field is read, the object asked
+					// for
+					LispVal asked = dereferenced(object.form());
+					LispVal value = typedConstant(constant).form();
+					return new Place(field.type, isSimple(asked) ? value : call("progn", asked, value), written -> {
+						throw error(select.pos(), "cannot assign a value to final variable " + select.name());
+					}, bindings);
+				}
+				return fieldPlace(field, stabilized(object.form(), stable, bindings), select.pos(), bindings, type,
+						!stable && !assigning);
 			}
 			case Index index: {
 				Typed array = expression(index.array(), null);
@@ -10160,10 +10216,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				case StringLiteral literal -> true;
 				case Name name -> switch (variable(name.identifier(), 0, true)) {
 					case LocalRef local -> local.local().constant != null;
-					case FieldRef read -> read.field().isStatic ? constantOf(read.field()) != null
-							: read.field().isFinal && read.field().initializer != null
-									&& constantShape(read.field().initializer)
-									&& instanceConstant(read.field()) != null;
+					case FieldRef read -> constantVariable(read.field()) != null;
 					case null, default -> false;
 				};
 				case Select select -> classNamed(select.target()) instanceof JavaClass owner
@@ -23653,9 +23706,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			else if (field.isStatic) {
 				Object constant = constantOf(field);
-				read = constant != null
-						? (constant instanceof String text ? constantString(text) : constant(constant)).form()
-						: JavaNames.global(field);
+				read = constant != null ? typedConstant(constant).form() : JavaNames.global(field);
 			}
 			else {
 				read = list(JavaNames.accessor(field), JDK_VALUE);
@@ -24320,7 +24371,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			Object constant = constantOf(field);
 			LispVal initialized = initializationOf(field.owner);
 			if (constant != null) {
-				read = (constant instanceof String text ? constantString(text) : constant(constant)).form();
+				read = typedConstant(constant).form();
 				// a constant is final: no write reaches here
 				write = NIL;
 			}
@@ -25227,6 +25278,8 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			receiver = path == THIS ? thisValue(pos) : new Typed(path, in.self());
 		}
+		// what a static method is named through is evaluated and dropped (JLS 15.12.4.1)
+		LispVal through = method.isStatic && receiver != null && !isSimple(receiver.form()) ? receiver.form() : null;
 		// in a run's own file, the line the call is on once its operands are evaluated
 		LispVal mark = callMark(caret, marked);
 		if (method.emitter != null) {
@@ -25252,7 +25305,8 @@ final class JavaLowering implements JavaEmitter.Context {
 					&& !method.answersNull) {
 				this.nonNull.add(form);
 			}
-			return answered(resolved, located(form, pos));
+			LispVal placed = located(form, pos);
+			return answered(resolved, through == null ? placed : call("progn", through, placed));
 		}
 		LispVal form;
 		Integer control = JavaIntrinsics.formatControl(method.owner.name + "." + method.signature());
@@ -25287,7 +25341,10 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (!method.isStatic) {
 			acquires(method, call.target(), Objects.requireNonNull(receiver).type(), placed);
 		}
-		return answered(resolved, mark == null ? placed : call("progn", mark, placed));
+		if (mark != null) {
+			placed = call("progn", mark, placed);
+		}
+		return answered(resolved, through == null ? placed : call("progn", through, placed));
 	}
 
 	/**
@@ -26131,8 +26188,26 @@ final class JavaLowering implements JavaEmitter.Context {
 		uses(made);
 		makes(made);
 		recordConstruction(made, creation, resolved.method(), creation.arguments(), resolved.arguments());
-		return new Typed(located(form(JavaNames.creator(resolved.method()),
-				instanceArguments(made, creation.outer(), resolved.forms(), pos)), pos), type);
+		return new Typed(
+				made(made, resolved.method(), instanceArguments(made, creation.outer(), resolved.forms(), pos), pos),
+				type);
+	}
+
+	/**
+	 * The call making an instance. A JVM initializes the class ahead of what the
+	 * constructor takes, the instance around it included (JVMS 6.5 {@code new}; probe
+	 * {@code Qualified}), the function making it after: in the program's own code a class
+	 * whose initialization shows is initialized first where an argument is more than a
+	 * variable or a literal.
+	 */
+	private LispVal made(JavaClass declaration, Method constructor, List<LispVal> arguments, int pos) {
+		LispVal instance = located(form(JavaNames.creator(constructor), arguments), pos);
+		if (!this.unit.source().program() || initialized(declaration)
+				|| arguments.stream().allMatch(JavaForms::isSimple)) {
+			return instance;
+		}
+		LispVal first = initializationOf(declaration);
+		return first == null ? instance : located(call("progn", first, instance), pos);
 	}
 
 	/**
@@ -26229,9 +26304,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		uses(made);
 		makes(made);
 		recordConstruction(made, creation, constructor, creation.arguments(), null);
-		return new Typed(
-				located(form(JavaNames.creator(constructor), instanceArguments(made, creation.outer(), arguments, pos)),
-						pos),
+		return new Typed(made(made, constructor, instanceArguments(made, creation.outer(), arguments, pos), pos),
 				new ClassType(made, List.of()));
 	}
 
@@ -28331,8 +28404,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				Object constant = constantOf(field);
 				Object decided = this.decided.get(field);
 				if (constant != null) {
-					settings.add(call("setq", JavaNames.global(field),
-							constant instanceof String text ? constantString(text).form() : constant(constant).form()));
+					settings.add(call("setq", JavaNames.global(field), typedConstant(constant).form()));
 				}
 				else if (decided != null && decided != NOT_CONSTANT) {
 					// a decided field holds its value from the start, as a constant does

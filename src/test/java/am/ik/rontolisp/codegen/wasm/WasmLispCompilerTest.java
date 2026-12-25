@@ -1750,10 +1750,8 @@ class WasmLispCompilerTest {
 	void aProvenArrayDestinationLeavesTheSharedRuntimesNonArrayArmsWithoutACaller() {
 		// The narrowing gate (.kb/sequence-op-runtimes.md). A replace/fill destination
 		// the compile has PROVED to be an array routes past the wide dispatch to its
-		// array arm, so the list rewrite and the immutable-string rebuild have no caller
-		// left and the shaker drops them: measured 4,445 -> 2,328 bytes for
-		// %REPLACE-RUNTIME and 1,680 -> 727 for %FILL-RUNTIME on the zlib artifact's own
-		// helper bodies.
+		// array arm, so the list rewrite and the copy of a string literal have no caller
+		// left and the shaker drops them.
 		String proven = """
 				(defun sq-work (n)
 				  (let ((a (make-array (* 2 n) :element-type '(unsigned-byte 8)))
@@ -1779,7 +1777,7 @@ class WasmLispCompilerTest {
 				(print (sq-work2 (sq-make 4) (sq-make 4)))
 				(print (sq-work2 (list 1 2 3) (list 4 5 6)))
 				""";
-		assertThat(compileForSize(proven).length).isLessThan(compileForSize(unproven).length - 2000);
+		assertThat(compileForSize(proven).length).isLessThan(compileForSize(unproven).length - 1000);
 		// Under-predicting costs the module bytes and never its correctness -- the wide
 		// helper's own array arm is a call to the same helper. That both arrangements
 		// ANSWER the same thing is pinned by

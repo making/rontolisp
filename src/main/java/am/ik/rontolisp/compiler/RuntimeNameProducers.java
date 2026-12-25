@@ -158,25 +158,21 @@ public final class RuntimeNameProducers {
 	 * backends ask, and must agree).
 	 *
 	 * <p>
-	 * Two of the compiler's own emissions do not count, because each can be seen -- from
-	 * its shape alone -- never to produce a FUNCTION designator, and each rides into
-	 * every Worker/serve program whether or not anything in it can build one. The literal
-	 * call shape {@code (intern X :keyword)} only produces a KEYWORD, and a keyword can
-	 * never name a defun (no registry row's key begins with a colon); it is how the
-	 * spliced {@code http-server.lisp} interns the request method and protocol. The
-	 * injected {@code (defun %slot-name-key (n) (intern (%symbol-name n)))} is the
-	 * runtime slot-name fold ({@code LispMacroExpander.slotNameKeyDefun}), whose product
-	 * feeds the slot dispatchers' {@code member} arms -- the identity exemption the fold
-	 * was made a defun of its own to allow. Only those exact shapes are exempt --
-	 * {@code #'intern}, a computed package, a user's own {@code (intern (symbol-name
-	 * x))}, any other spelling still counts -- and the exempted call's arguments are
+	 * One of the compiler's own emissions does not count, because it can be seen -- from
+	 * its shape alone -- never to produce a FUNCTION designator, and it rides into every
+	 * Worker/serve program whether or not anything in it can build one: the literal call
+	 * shape {@code (intern X :keyword)} only produces a KEYWORD, and a keyword can never
+	 * name a defun (no registry row's key begins with a colon); it is how the spliced
+	 * {@code http-server.lisp} interns the request method and protocol. Only that exact
+	 * shape is exempt -- {@code #'intern}, a computed package, an {@code intern} of one
+	 * argument, any other spelling still counts -- and the exempted call's arguments are
 	 * still scanned.
 	 * @param program the program, after every AST pass the backend runs before codegen
 	 * @return true when the widened designator-spelling probes apply
 	 */
 	public static boolean anySymbolBuilder(List<LispVal> program) {
 		for (LispVal form : program) {
-			if (!isSlotNameKeyDefun(form) && scanBuilders(form)) {
+			if (scanBuilders(form)) {
 				return true;
 			}
 		}
@@ -241,7 +237,7 @@ public final class RuntimeNameProducers {
 	public static boolean anySymbolBuilderOfUnseenName(List<LispVal> program, Set<String> held) {
 		boolean any = false;
 		for (LispVal form : program) {
-			any = !isSlotNameKeyDefun(form) && scanUnseenBuilders(form, false, held) || any;
+			any = scanUnseenBuilders(form, false, held) || any;
 		}
 		return any;
 	}
@@ -358,13 +354,6 @@ public final class RuntimeNameProducers {
 				&& LispNames.DEFUN.equals(op.name()) && defun.cdr() instanceof LispCons rest
 				&& rest.car() instanceof LispSymbol name && (PackageRegistry.isClSymbol(name.name())
 						|| PackageRegistry.isClInternal(name.name()) || ImplementationNames.contains(name.name()));
-	}
-
-	/** The injected slot-name fold's own definition, at top level. */
-	private static boolean isSlotNameKeyDefun(LispVal form) {
-		return form instanceof LispCons defun && defun.car() instanceof LispSymbol op
-				&& LispNames.DEFUN.equals(op.name()) && defun.cdr() instanceof LispCons name
-				&& name.car() instanceof LispSymbol sym && LispNames.SLOT_NAME_KEY.equals(sym.name());
 	}
 
 	/** The exact two-argument literal shape {@code (intern <x> :keyword)}. */

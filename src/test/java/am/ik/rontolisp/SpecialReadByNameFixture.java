@@ -86,9 +86,12 @@ public final class SpecialReadByNameFixture {
 			(print (list (eval (append '(let) (list (list (list '*srb* 3))) '((srb-read)))) *srb*))
 			(defvar *srb-forms* '((:add push 4 *srb*) (:drop pop *srb*)))
 			(print (list (let ((*srb* nil)) (eval (cdr (assoc :add *srb-forms*))) (srb-read)) *srb*))
+			(defvar *srb-functions* '((:reader lambda (*srb*) (srb-read))))
+			(print (list (funcall (eval (cdr (assoc :reader *srb-functions*))) 5) *srb*))
 			""";
 
 	/** What {@link #BUILT_SOURCE} prints, one value per line. */
-	public static final String BUILT_EXPECTED = String.join("\n", "(2 :GLOBAL)", "(3 :GLOBAL)", "((4) :GLOBAL)");
+	public static final String BUILT_EXPECTED = String.join("\n", "(2 :GLOBAL)", "(3 :GLOBAL)", "((4) :GLOBAL)",
+			"(5 :GLOBAL)");
 
 }

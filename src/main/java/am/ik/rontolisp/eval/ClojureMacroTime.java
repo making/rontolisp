@@ -17,6 +17,7 @@ import am.ik.rontolisp.LispFunction;
 import am.ik.rontolisp.LispHashTable;
 import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispJavaObject;
+import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispRatio;
 import am.ik.rontolisp.LispString;
@@ -80,6 +81,10 @@ public final class ClojureMacroTime {
 	}
 
 	private record Eager(LispVal form) implements Pending {
+	}
+
+	/** A function's definition, which runs when an expansion looks the function up. */
+	private record Defun(LispSymbol name, LispVal form) implements Pending {
 	}
 
 	private record Lazy(LispSymbol var, LispVal value, boolean special, boolean once) implements Pending {
@@ -244,7 +249,12 @@ public final class ClojureMacroTime {
 				macroEval = new LispEvaluator(new PrintStream(OutputStream.nullOutputStream()));
 				macroEval.setSourceLoader(SourceLoader.fileSystem(this.javaClasses));
 				for (LispVal library : ClojureLibrary.forms()) {
-					macroEval.eval(library);
+					if (definition(library) instanceof Defun(LispSymbol name, LispVal defun)) {
+						macroEval.defineLazyFunction(name, defun);
+					}
+					else {
+						macroEval.eval(library);
+					}
 				}
 				macroEval.eval(ClojureLowering.falseBindingForm());
 				for (LispVal counter : ClojureLowering.coreSpecialForms()) {
@@ -282,6 +292,7 @@ public final class ClojureMacroTime {
 							// reports what it misses
 						}
 					}
+					case Defun(LispSymbol name, LispVal defun) -> macroEval.defineLazyFunction(name, defun);
 					case Lazy lazy ->
 						macroEval.defineLazyGlobal(lazy.var().name(), lazy.value(), lazy.special(), lazy.once());
 				}
@@ -532,7 +543,14 @@ public final class ClojureMacroTime {
 
 		@Override
 		public synchronized void define(LispVal form) {
-			this.pending.add(new Eager(form));
+			this.pending.add(definition(form));
+		}
+
+		/** A {@code defun} as the function it defines, any other form as it stands. */
+		private static Pending definition(LispVal form) {
+			return form instanceof LispCons defun && defun.car() instanceof LispSymbol head
+					&& LispNames.DEFUN.equals(head.name()) && defun.cdr() instanceof LispCons rest
+					&& rest.car() instanceof LispSymbol name ? new Defun(name, form) : new Eager(form);
 		}
 
 		@Override

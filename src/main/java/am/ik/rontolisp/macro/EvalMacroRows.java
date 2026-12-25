@@ -16,6 +16,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.stream.Stream;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
@@ -42,6 +43,12 @@ public final class EvalMacroRows {
 	 * restart system.
 	 */
 	private static final String CORRECTABLE_PREFIX = "%EVAL-CORRECTABLE-";
+
+	/**
+	 * The rows that stand in for those of {@link #ROW_PREFIX} in a program that carries
+	 * {@link LispNames#EVAL_SPECIAL_LET}: they hand it the declarations it looks for.
+	 */
+	private static final String SCOPED_PREFIX = "%EVAL-SCOPED-";
 
 	private static final String PLACE_PREFIX = "%EVAL-PLACE-";
 
@@ -140,13 +147,14 @@ public final class EvalMacroRows {
 
 	/**
 	 * Every operator the table holds, for a program whose forms can name anything, but
-	 * the {@link #DIRECTIVES}, and every {@link #loopWordWalk walk}.
+	 * the {@link #DIRECTIVES}, {@code defun} and every {@link #loopWordWalk walk}.
 	 * @return the operators
 	 */
 	public static Set<String> operators() {
 		Set<String> all = new TreeSet<>(ROW_OPERATORS);
 		all.addAll(PLACE_OPERATORS);
 		all.removeAll(DIRECTIVES);
+		all.add(LispNames.DEFUN);
 		all.addAll(LOOP_WORD_WALKS.values());
 		return all;
 	}
@@ -174,9 +182,11 @@ public final class EvalMacroRows {
 	/**
 	 * The rows of {@code operators}, what they need, and the dispatches over them, with
 	 * the rows of the program's own macros in the dispatch ahead of the built-ins'.
-	 * @param operators the operators a program's forms spell
+	 * @param operators the operators a program's forms spell, {@code defun} among them
 	 * @param specialLet whether an eval'd {@code let} has to ask whether it binds a
 	 * special, which a run-time {@code defvar} or {@code declaim} always makes so
+	 * @param specialLambda whether an eval'd {@code lambda} has to ask whether a
+	 * parameter is special, which a {@code let} around its body then binds
 	 * @param writesMacros whether the program's code writes a macro function when it
 	 * runs, which {@code _eval} then asks for; an eval'd {@code defmacro} always does
 	 * @param usesRestarts whether the program's code uses the restart system, which a row
@@ -185,8 +195,8 @@ public final class EvalMacroRows {
 	 * of the definition holding each row ({@code (row args env)} answers the expansion)
 	 * @return the selection, empty when nothing is selected
 	 */
-	public static Selection select(Collection<String> operators, boolean specialLet, boolean writesMacros,
-			boolean usesRestarts, Map<String, String> userRows) {
+	public static Selection select(Collection<String> operators, boolean specialLet, boolean specialLambda,
+			boolean writesMacros, boolean usesRestarts, Map<String, String> userRows) {
 		Set<String> selected = new LinkedHashSet<>();
 		Set<String> quoted = new TreeSet<>();
 		Deque<String> queue = new ArrayDeque<>();
@@ -209,9 +219,15 @@ public final class EvalMacroRows {
 				queue.add(operator);
 			}
 		}
-		if (specialLet || operators.contains(LispNames.DEFVAR) || operators.contains(LispNames.DEFPARAMETER)
-				|| operators.contains(LispNames.DECLAIM)) {
+		if (specialLet || specialLambda || operators.contains(LispNames.DEFVAR)
+				|| operators.contains(LispNames.DEFPARAMETER) || operators.contains(LispNames.DECLAIM)) {
 			queue.add(LispNames.EVAL_SPECIAL_LET);
+		}
+		if (specialLambda) {
+			queue.add(LispNames.EVAL_SPECIAL_LAMBDA);
+		}
+		if (operators.contains(LispNames.DEFUN) && operators.contains(LispNames.RETURN_FROM)) {
+			queue.add(LispNames.EVAL_DEFUN_LAMBDA);
 		}
 		if (writesMacros || operators.contains(LispNames.DEFMACRO) || operators.contains(LispNames.DEFINE_MODIFY_MACRO)
 				|| stores && operators.contains(LispNames.MACRO_FUNCTION)) {
@@ -224,6 +240,14 @@ public final class EvalMacroRows {
 			queue.add(LispNames.EVAL_MACRO_PLACE);
 			if (UPDATING_OPERATORS.stream().anyMatch(name -> selected.contains(ROW_PREFIX + name))) {
 				queue.add(EXPAND_PLACES);
+			}
+			drain(queue, selected, quoted);
+		}
+		if (selected.contains(LispNames.EVAL_SPECIAL_LET)) {
+			for (String operator : operatorsOf(SCOPED_PREFIX)) {
+				if (selected.contains(ROW_PREFIX + operator)) {
+					queue.add(SCOPED_PREFIX + operator);
+				}
 			}
 			drain(queue, selected, quoted);
 		}
@@ -240,8 +264,12 @@ public final class EvalMacroRows {
 		}
 		Map<String, String> rows = new TreeMap<>();
 		for (String operator : selectedOperators(selected, ROW_PREFIX)) {
-			String inRestarts = CORRECTABLE_PREFIX + operator;
-			rows.put(operator, selected.contains(inRestarts) ? inRestarts : ROW_PREFIX + operator);
+			rows.put(operator,
+					Stream.of(CORRECTABLE_PREFIX, SCOPED_PREFIX)
+						.map(prefix -> prefix + operator)
+						.filter(selected::contains)
+						.findFirst()
+						.orElse(ROW_PREFIX + operator));
 		}
 		LispVal macroDispatch = null;
 		if (!userRows.isEmpty()) {

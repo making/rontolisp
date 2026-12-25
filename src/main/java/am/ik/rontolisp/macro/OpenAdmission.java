@@ -31,16 +31,19 @@ import am.ik.rontolisp.LispVal;
  * gate of the backends' bidirectional stream runtime
  * @param probe whether {@code :probe} is admitted
  * @param wide whether an integer element type of any width is admitted
+ * @param computedKey whether an {@code open} / {@code with-open-file} computes an option
+ * KEY, which the call hands to the function {@code open}
  * @param nativeOpen whether a computed option is handed to the interpreter's {@code open}
  * as written instead of dispatched
  */
-public record OpenAdmission(boolean bidirectional, boolean probe, boolean wide, boolean nativeOpen) {
+public record OpenAdmission(boolean bidirectional, boolean probe, boolean wide, boolean computedKey,
+		boolean nativeOpen) {
 
 	/** The six-leaf dispatch: no value beyond {@code :input} / {@code :output}. */
-	public static final OpenAdmission LITERAL_ONLY = new OpenAdmission(false, false, false, false);
+	public static final OpenAdmission LITERAL_ONLY = new OpenAdmission(false, false, false, false, false);
 
 	/** The interpreter's reading: every value, through its own {@code open}. */
-	public static final OpenAdmission NATIVE = new OpenAdmission(true, true, true, true);
+	public static final OpenAdmission NATIVE = new OpenAdmission(true, true, true, true, true);
 
 	private static final Set<String> BIDIRECTIONAL_SPELLINGS = Set.of(LispNames.IO_KEYWORD, LispNames.OVERWRITE_KEYWORD,
 			LispNames.IO_APPEND_KEYWORD, LispNames.IO_OVERWRITE_KEYWORD);
@@ -72,7 +75,8 @@ public record OpenAdmission(boolean bidirectional, boolean probe, boolean wide, 
 		}
 		boolean bidirectional = scan.literalBidirectional || (scan.spellsBidirectional && scan.computedSite);
 		boolean probe = scan.spellsProbe && scan.computedSite;
-		return (bidirectional || probe || wide) ? new OpenAdmission(bidirectional, probe, wide, false) : LITERAL_ONLY;
+		return (bidirectional || probe || wide || scan.computedKey)
+				? new OpenAdmission(bidirectional, probe, wide, scan.computedKey, false) : LITERAL_ONLY;
 	}
 
 	private static final class Scan {
@@ -82,6 +86,8 @@ public record OpenAdmission(boolean bidirectional, boolean probe, boolean wide, 
 		boolean spellsProbe;
 
 		boolean computedSite;
+
+		boolean computedKey;
 
 		boolean literalBidirectional;
 
@@ -118,14 +124,14 @@ public record OpenAdmission(boolean bidirectional, boolean probe, boolean wide, 
 						this.literalBidirectional = true;
 					}
 					else {
-						options(parts.subList(2, parts.size()));
+						options(parts.subList(2, parts.size()), quoted);
 					}
 				}
 				else if (isOperator(head, LispNames.WITH_OPEN_FILE) && parts.size() > 1
 						&& parts.get(1) instanceof LispCons spec && spec.isProperList()) {
 					List<LispVal> specParts = spec.toList();
 					if (specParts.size() > 2) {
-						options(specParts.subList(2, specParts.size()));
+						options(specParts.subList(2, specParts.size()), quoted);
 					}
 				}
 			}
@@ -137,10 +143,11 @@ public record OpenAdmission(boolean bidirectional, boolean probe, boolean wide, 
 			walk(cur, quoted);
 		}
 
-		private void options(List<LispVal> options) {
+		private void options(List<LispVal> options, boolean quoted) {
 			for (int i = 0; i < options.size(); i += 2) {
 				if (!(options.get(i) instanceof LispSymbol key) || !key.name().startsWith(":")) {
 					this.computedSite = true;
+					this.computedKey |= !quoted;
 					continue;
 				}
 				if (i + 1 >= options.size()
