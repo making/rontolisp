@@ -90,10 +90,11 @@ final class WasmConsRuntimeBuilder {
 
 	/**
 	 * Replaces the boxed count on the stack by the raw one the walk runs down. In EH mode
-	 * it is checked to be an integer (else the operator's type-error) and read through the
-	 * double it is, unsigned: a negative count answers 0, and one past the raw type, which
-	 * is past every list, that type's largest. Outside EH mode {@code _int_val} reads it,
-	 * signed, and a value that is no integer, or one past an {@code i64}, traps.
+	 * it is checked to be an integer (else the operator's type-error) and read through
+	 * the double it is, unsigned: a negative count answers 0, and one past the raw type,
+	 * which is past every list, that type's largest. Outside EH mode {@code _int_val}
+	 * reads it, signed, and a value that is no integer, or one past an {@code i64},
+	 * traps.
 	 * @param w the writer
 	 * @param wide whether the raw count is an {@code i64}, else an {@code i32}, which
 	 * only EH mode can ask for
@@ -114,9 +115,9 @@ final class WasmConsRuntimeBuilder {
 
 	/**
 	 * Emits the walk of an {@code nthcdr} and pushes what it answers: {@code cdr} of the
-	 * list in a local as many times as a raw counter says ({@link #emitNthcdrCount}).
-	 * Nil ends it. A value met on the way that is no list traps on its cast, or in EH
-	 * mode is the operator's type-error.
+	 * list in a local as many times as a raw counter says ({@link #emitNthcdrCount}). Nil
+	 * ends it. A value met on the way that is no list traps on its cast, or in EH mode is
+	 * the operator's type-error.
 	 * @param w the writer
 	 * @param list the local that holds the list, which the walk steps
 	 * @param wide whether the counter is an {@code i64}, else an {@code i32}
