@@ -5129,6 +5129,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		for (LispVal wrapper : wrappers) {
 			inject(wrapper, defuns, injectedRuntimeDefuns, injectedForms, specialVars);
 		}
+		int firstRuntime = defuns.size();
 		// The shared merge sort, once per program that sorts -- from its own source or
 		// from the #'sort wrapper just added, which is why this sits here beside the
 		// other shared sequence helpers (.kb/sort.md). When it is absent
@@ -5230,7 +5231,7 @@ public final class WasmLispCompiler implements LispCompiler {
 						injectedForms, specialVars);
 			}
 		}
-		// The shared name dispatches injected below are called only from the sites the
+		// The shared helpers injected above and below are called only from the sites the
 		// compiler lowers onto them, never through a designator: no dispatcher case
 		// (registryFuncIds), so a program whose names resolve at run time does not
 		// keep one alive that no reachable site calls. A symbol-function forwarder is
@@ -5238,7 +5239,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// resolves through GLOBAL_FENV, and a registry row would answer the forwarder
 		// before the setf ran.
 		Set<String> callOnlyRuntimes = new HashSet<>(fenvForwarders);
-		callOnlyRuntimes.add(LispNames.GETF_RUNTIME);
+		defuns.subList(firstRuntime, defuns.size()).forEach(helper -> callOnlyRuntimes.add(helper.name));
 		// What every landing pad reads its condition with. A pad has the instance
 		// representation on, and a module without a pad drops the function again.
 		if (ehMode && this.usesInstances && !this.handlersReadNoClass) {

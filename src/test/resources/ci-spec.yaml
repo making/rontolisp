@@ -18371,6 +18371,8 @@ cases:
       (print (fboundp 'cond))
       (print (fboundp 'sym-api-no-such-fn))
       (print (fboundp (intern "SYM-API-FN")))
+      ;; The helper a compiled sort calls is no function of the program's.
+      (print (fboundp (intern "%SORT-RUNTIME")))
       (print (mapcar #'symbol-name '(a b)))
       (print (string "sym-api-str"))
       (print (string 'sym-api-sym))
@@ -18487,6 +18489,7 @@ cases:
       T
       NIL
       T
+      NIL
       ("A" "B")
       "sym-api-str"
       "SYM-API-SYM"

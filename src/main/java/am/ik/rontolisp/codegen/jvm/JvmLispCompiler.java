@@ -2455,6 +2455,7 @@ public final class JvmLispCompiler implements LispCompiler {
 			inject(wrapper, defuns, injectedForms, specialVars);
 			wrapperNames.add(defuns.getLast().name);
 		}
+		int firstRuntime = defuns.size();
 		// The shared merge sort, once per program that sorts -- from its own source or
 		// from the #'sort wrapper just added, which is why this sits here beside the
 		// other shared sequence helpers (.kb/sort.md). No array gate, unlike the two
@@ -2596,7 +2597,7 @@ public final class JvmLispCompiler implements LispCompiler {
 			specialVars.add(LispNames.ERROR_OUTPUT_VAR);
 		}
 		globals.addAll(specialVars);
-		// The shared name dispatches injected below are called only from the sites the
+		// The shared helpers injected above and below are called only from the sites the
 		// compiler lowers onto them, never through a designator: no dispatcher case
 		// (registryFuncIds), so a program whose names resolve at run time does not
 		// keep one alive that no reachable site calls. A symbol-function forwarder is
@@ -2604,6 +2605,7 @@ public final class JvmLispCompiler implements LispCompiler {
 		// resolves through _fenv, and a registry row would answer the forwarder before
 		// the setf ran.
 		Set<String> callOnlyRuntimes = new HashSet<>(fenvForwarders);
+		defuns.subList(firstRuntime, defuns.size()).forEach(helper -> callOnlyRuntimes.add(helper.name));
 		boolean usesSet = LispMacroExpander.programUsesSet(program) || LispMacroExpander.programUsesSet(injectedForms);
 		// A computed symbol-value reads through the shared accessor injected with the
 		// global set below (LispMacroExpander.dynamicFirstSymbolValue).
