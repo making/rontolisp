@@ -62,9 +62,8 @@ final class WasmNthcdrCompiler {
 			ctx.writer.writeSignedLeb128(((LispInteger) args.get(1)).value());
 		}
 		else {
-			WasmEmitHelper.emitIndexCheck(ctx);
-			WasmEmitHelper.castI31GetS(ctx);
-			ctx.writer.write(Instruction.I64_EXTEND_S_I32);
+			WasmConsRuntimeBuilder.emitNthcdrCount(ctx.writer, true, ctx.operandOpGlobalIndex,
+					WasmOperandTypes.operatorId(ctx));
 		}
 		int left = ctx.allocI64Temp();
 		ctx.writer.write(Instruction.SET_LOCAL);

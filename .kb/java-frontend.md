@@ -5887,6 +5887,49 @@ upper, else OPEN.
   (with j72's `long`, `ListLong` JVM 5.14 -> 1.44 s, wasm 28.02 -> 1.35 s); `Fib`,
   `WrapInt`, `Sieve`, `WrapLong` unchanged in time and wasm bytes.
 
+## What an expression is worth beside a JDK (2026-12-25, k95)
+
+**Invariant: an expression of primitives, boxes, texts, arrays and fields has a JDK's value and type on the
+four backends, whatever stores it holds.** Checked by generated programs (`fuzz/` of the k95 artefacts):
+`expressions.py` (typed expressions with stores, statements, switches, lambdas, every value printed) and
+`arms.py` (switches and conditionals of mixed arms, alone and in each context), run by `Four.java` under a
+JDK and on the legs asked for. 300 programs of the first and 80 of the second differ nowhere. **Run them
+after a change to the lowering of an expression, a store, a switch or an overload.**
+
+- **A store used as a value is read back** (`Place.store`, `elementRead`): the backends answer an `%aset` as
+  the array holds it, so `int x = a[0] = -1` and `--a[i] < 0` met 4294967295, `flags[i] = false` a true
+  condition, and wasm trapped where an `int` was asserted. A store whose value is discarded is the bytes it
+  was.
+- **A compound assignment's value has no target type** (JLS 15.26.2): `text += switch (k) { .. 7 }`.
+- **`yield (` begins a `yield` statement** (a method so named is never called by its name alone, JLS 15.12);
+  `yield` is a variable before `=`, `.`, `[` and `++;`.
+- **A switch expression alone has the type JLS 15.28.1 gives it** (`switchType`), folded over all its arms
+  at once: `null` beside an `Integer` and an `int` makes a box. Narrow numbers beside `int` constants follow
+  JDK 25, which widens to `int` where JLS 5.6 keeps the narrow type (`promotedChoice`, `choice.py`: 2,076
+  choices).
+- **As an argument it is each of its results** (`results(argument)`, `choices`): applicability and
+  inference ask every one, and it is lowered once more for the parameter chosen, so `List.of(switch ..)`
+  holds an `Integer` or a `Double` and `println(switch .. 'a' .. 1)` prints a number. Recorded only where
+  the results' types differ. A member taking its argument as typed: `overloaded`. **Trap: whatever reads an
+  argument's `type()` before the parameter is chosen has to read its results.** A lambda whose type the call
+  finds gives each result boxed (`found`); an operand of a conditional counts by its type alone
+  (`ofPrimitives`).
+- **The call of a generic method is no number to a conditional** (JLS 15.25, `openAnswers`): of
+  `c ? 1 : row.get("n", Integer.class)` each operand is converted to the target, so an `Integer` may be `null`
+  and an `Object` beside a `double` stays an `Integer`. A type parameter of the class counts as what it is
+  found to be; with no target (an operator, a cast, `var`) the operands are promoted (measured).
+- **A box counts through its primitive** (`Character++` is narrowed, then boxed), and a member that boxes
+  answers the box's own value: `Boolean.valueOf(false)` is not `NIL`. **Trap: a parameter typed `Object`
+  boxes a primitive before its emitter sees it** -- `insert(int, char)` read a character as a code; a member
+  overloaded by primitive is declared for each.
+- Pins: java-spec `an-array-is-a-vector-with-the-default-of-its-element-type`,
+  `a-switch-is-a-cond-over-its-selector`, `a-compound-assignment-evaluates-its-place-once`,
+  `an-overload-is-chosen-by-the-static-types-of-the-arguments`,
+  `a-box-is-its-value-but-a-long-s-and-none-is-null`,
+  `a-string-has-its-everyday-surface-and-two-constants-of-a-text-are-one`.
+- Size: a program using none of it is the bytes it was; the library's own four stores used as values cost
+  rest-controller's Worker +53 B raw (+31 gzip -9), spring-boot-webmvc's +92 (+61).
+
 ## Warnings (2026-11-17, j86)
 
 A JDK 25 source launcher prints a program's unchecked warnings on standard error before it
@@ -7844,12 +7887,18 @@ Four leads, each measured first (wasm):
   fold does not know the style `ZoneName.read` is asked for, since `HttpHeaders` is initialized
   by the first request and makes its formatters there. Not taken: the cities read told by a number
   a region (some 750 B, less a reader for them).
-- **A look-up in these tables walks forward** (measured 2026-12-25, every zone's names in 4 locales
-  and 2 styles written at 4 instants and read again: JVM 5.9 s, wasm 4.1 s; 6.2 and 5.0 with ids
-  and entries of arrays): `lastIndexOf(char)` is the generic `position`, 5 to 10 ms over the
-  rules' 43 KB (the same program past 100 s on wasm), and an index into a text that is not all
-  ASCII, as both tables of names are not, is found by walking (`.kb/string-index-cost.md`), so
-  the names read are kept as a `char[]` and the entry written last is kept with its id.
+- **A look-up in these tables walks forward**: `lastIndexOf(char)` is the generic `position`, 5 to
+  10 ms over the rules' 43 KB, and an index into a text that is not all ASCII is found by walking
+  (`.kb/string-index-cost.md`), so the table of names read last is kept as a `char[]` and the entry
+  written last with its id. The smaller tables cost time all the same (2026-12-25, a loaded
+  machine, whole processes in turn, two rounds): every zone's names in 4 locales and 2 styles
+  written at 4 instants and read again, JVM 4.3-4.5 -> 5.8-8.2 s, wasm 2.3-3.6 -> 4.9-6.8 s, some
+  0.1 ms a name; the program goes from one table read to the other for each formatter, copying
+  one each time (kept both: 5.8-6.1 and 3.6-5.0 s).
+- **What the smaller tables take from a module** (raw B, same tree, 2026-12-25; `--no-wasi`
+  closed, then Preview 1 by default): of one region 155 and 358 (a `ZonedDateTime` written), 173
+  and 548 (its name too); of every region 3.6 to 4.6 KB. A program reading one region's name in
+  full grew 67 closed and shrank 591, before the reader's last change; not measured again.
 - **The parts of letters no pattern names** (taken, the largest): a date written by
   `uuuu-MM-dd` was 39.5 KB over one by the builder's numbers, read 55 KB. Words, a reduced
   year, a fraction, a zone's id, offsets, a pad and an optional section are behind questions
@@ -10082,6 +10131,17 @@ once.
   fold had already cut each undeclared site to the general arm, `make-array` inits made arrays
   general, and a general array's `length` at the speed levels is a 57 B arm where the call is
   3.
+- **The enhanced `for` over an array declares its array, its length and its counter**
+  (`JavaLowering.forEach`, `declaredLet`, 2026-12-25), a `let` each, the step masked as `i++`
+  is. Undeclared, the counter was a dual local compared with a boxed length through the generic
+  arm wherever the body passed the versioning cap (64 conses), and under the cap the loop was
+  compiled twice, the copy for a length that is no fixnum never run
+  (`.kb/wasm-counted-loops.md`, "A variable limit"): `ClassUtils.getMethodCountForName`, two
+  such loops, 1,307 -> 516 B, ASM's `AnnotationWriter.visit` 5,204 -> 3,151. spring-di's default
+  module 2,588,643 / 920,873 -> 2,488,614 / 899,692 (raw / gzip -9), its size module within
+  480 B. **A temporary the lowering makes is declared where its type is known**: the bytes of
+  an undeclared one are its guard at every use and a second arm behind each. Pin:
+  `JavaLoweringTest#theDeclarationsAndStatementsPastTheFirstSlice` (`L2.sum(int[])`).
 - **A quotient is an `i64.div_s` on wasm** for declared or asserted operands of `a / b` and
   `Math.floorDiv`, `MIN_VALUE / -1` wrapped by the mask (`.kb/wasm-int-fusion.md`, "Quotients
   of two integers"; the zone reader 12,765 -> 10,951 B); the JVM's `_iquo` is a `LDIV`.
@@ -10103,7 +10163,8 @@ once.
 - **An array of a primitive type has the element type that holds its values**: `int[]`
   `(unsigned-byte 32)`, `byte[]` `(unsigned-byte 8)`, `short[]` and `char[]` `(unsigned-byte
   16)`, `float[]` `single-float`, `double[]` `double-float`, `boolean[]` `bit`; `long[]` and an
-  array of references `T`. A store masks to the width, a read takes the low bits back signed.
+  array of references `T`. A store masks to the width, a read takes the low bits back signed,
+  and so does a store used as a value.
   A packed `int[]` runs the JVM's `_iv` arms of `%aset`: `SieveLoop` 0.98 -> 0.48 s (wasm 0.37
   -> 0.27). `toCharArray` gives UTF-16 units; `new String(char[])` reads a surrogate pair as
   its character. An index outside it is `ArrayIndexOutOfBoundsException` with the language's
@@ -12204,7 +12265,7 @@ for ever: it is refused by name. `--component --no-wasi` stays `size`'s.**
 | `(int) d`, `(byte) i` | `(%java-double-to-int d)`: toward zero, the type's ends outside it; `(%mask-signed-field 8 i)` |
 | `new int[n]`, `{1, -2}`, `xs[i]` | `(make-array n :element-type '(unsigned-byte 32) :initial-element 0)` (each primitive its own, "Numbers"); `(vector ..)` / `:initial-contents (list ..)`, of integral constants `'(1 4294967294)` (what the packed array stores, folded to a packed literal: "java.security and javax.crypto", "Sizes"); `(%mask-signed-field 32 (aref xs i))` |
 | `while`, `for`, `do` | `(while test body.. update..)`; `(block %break ..)` around it and `(block %continue ..)` around the body only when the body has that exit; `do` tests a flag set after the body |
-| `for (T x : xs)` | an array: a counter, the length taken once; an `Iterable`: `(let* ((it (iterator xs))) (while (hasNext it) (let ((x (next it))) ..)))`, each call direct or dispatched as any call |
+| `for (T x : xs)` | an array: `(let ((a xs')) (declare ..) (let ((n (length a))) (declare (type (signed-byte 32) n)) (let ((i 0)) (declare (type (signed-byte 32) i)) (while (< i n) (let ((x (aref a i))) ..) (setq i (%mask-signed-field 32 (+ i 1)))))))`, the `for` JLS 14.14.2 reads it as, each variable declared as one the program wrote ("Numbers"); an `Iterable`: `(let* ((it (iterator xs))) (while (hasNext it) (let ((x (next it))) ..)))`, each call direct or dispatched as any call |
 | `return v` | the value in tail position, else `(return-from %fn v)` and a `(block %fn ..)` |
 | `switch (n) { case 1 -> a; default -> b; }` | `(cond ((eql n 1) a) (t b))`; a statement's `break` is `(return-from %break nil)` |
 | `yield v` | the value in tail position of its arm, else `(return-from %yield v)` |

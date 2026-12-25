@@ -27,6 +27,11 @@ final class JavaForms {
 	/** A {@code Boolean} box holding false: {@code null} is {@code NIL}. */
 	static final LispSymbol BOXED_FALSE = new LispSymbol(":FALSE");
 
+	/** A truth value as a {@code Boolean} holds it. */
+	static LispVal boxedBoolean(LispVal form) {
+		return form == T ? T : form == NIL ? BOXED_FALSE : call("if", form, T, BOXED_FALSE);
+	}
+
 	/** What a {@code Long} box holds beside its number: {@code (number . :long)}. */
 	static final LispSymbol BOXED_LONG = new LispSymbol(":LONG");
 

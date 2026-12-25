@@ -17,8 +17,9 @@ package am.ik.rontolisp;
  * {@code SYMBOL}s, a string designator position names its operator, and a lowering
  * reports the operator the other backends name ({@code ldb} as {@code LOGAND}). A
  * {@code throw} no catch takes is a {@code control-error} signalled after its result form
- * ran, before anything unwinds. Shared by the backend suites, so every backend is held to
- * one expected text; {@code ci-spec.yaml}'s
+ * ran, before anything unwinds. An integer of any width is a count {@code nthcdr} walks
+ * by. Shared by the backend suites, so every backend is held to one expected text;
+ * {@code ci-spec.yaml}'s
  * {@code sequence-and-accessor-operators-name-their-wrong-type-argument} pins the same
  * rows on the native binary.
  */
@@ -183,6 +184,8 @@ public final class WrongTypeArgumentFixture {
 			(print (te (lambda () (funcall #'subsetp '(1) *wt-five*))))
 			(print (te (lambda () (apply #'intersection '(1) *wt-five* nil))))
 			(print (te (lambda () (sort (funcall #'union (list 1 2) (list 2 3)) #'<))))
+			(print (mapcar (lambda (n) (list (te (lambda () (nthcdr n (list 1 2 3)))) (te (lambda () (nth n *wt-dot*)))))
+			               (list (expt 2 30) (expt 2 40) (expt 10 30))))
 			(defvar *wt-trace* nil)
 			(print (te (lambda () (write-string *wt-five* (progn (push :stream *wt-trace*) nil)))))
 			(print (te (lambda () (set *wt-five* (progn (push :value *wt-trace*) 1)))))
@@ -354,6 +357,7 @@ public final class WrongTypeArgumentFixture {
 			("SUBSETP: The value 5 is not of type LIST" 5 LIST)
 			("INTERSECTION: The value 5 is not of type LIST" 5 LIST)
 			(:VALUE (1 2 3))
+			(((:VALUE NIL) ("NTHCDR: The value 2 is not of type LIST" 2 LIST)) ((:VALUE NIL) ("NTHCDR: The value 2 is not of type LIST" 2 LIST)) ((:VALUE NIL) ("NTHCDR: The value 2 is not of type LIST" 2 LIST)))
 			("WRITE-STRING: The value 5 is not of type STRING" 5 STRING)
 			("SET: The value 5 is not of type SYMBOL" 5 SYMBOL)
 			("INTERN: The value 5 is not of type STRING" 5 STRING)
