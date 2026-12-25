@@ -10936,7 +10936,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				// the bulk primitives (FUNC_BULK_BASE ..): shaken with their sites.
 				WasmBulkRuntimeBuilder.Flags bulkFlags = new WasmBulkRuntimeBuilder.Flags(this.usesIdentityHashTables,
 						this.charvecPossible, !this.optimize.prefersSizeOverSpeed(), this.pairsJoined, internLive,
-						symbolNameCache, arrayKindsAsked, this.simd, this.usesInstances ? instanceTypeBase() : -1);
+						symbolNameCache, arrayKindsAsked, this.simd, this.usesInstances ? instanceTypeBase() : -1,
+						this.layoutFormat);
 				// _lit_init and its parts: a literal counted as it is built where speed
 				// is asked for; and where the top level is the start function, it runs
 				// behind them.

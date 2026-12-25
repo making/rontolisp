@@ -109,12 +109,12 @@ knows nothing about `ClosRegistry`, so reading is split in two:
   `%obj-slots` exists — walking slots through `%class-slot-defs` + runtime-name `slot-value`
   would drag registry dispatch into every `equalp`-using artifact; handing the slots back does not.
 
-## The primitives (`LispNames.OBJ_*`, all in `PackageRegistry.CL_INTERNALS`)
+## The primitives (`LispNames.OBJ_*`, in `PackageRegistry.CL_INTERNALS` but for `%obj-slot-index`)
 
 | primitive | meaning |
 | --- | --- |
 | `(%obj-new '<tag> v...)` | build an instance of the registered layout; values past its `capacity` are evaluated and dropped, missing ones are nil |
-| `(%obj-ref obj <k>)` | read slot `k` (0-based); a negative `k` counts back from the END of the storage (`LispLayout.TAIL_CELL`, the Gray pushback). `k` may be a COMPUTED fixnum, which counts from the front only and which the caller checks: closer-mop's `standard-instance-access` is the one user |
+| `(%obj-ref obj <k>)` | read slot `k` (0-based); a negative `k` counts back from the END of the storage (`LispLayout.TAIL_CELL`, the Gray pushback). `k` may be a COMPUTED fixnum, which counts from the front only and which the caller checks: closer-mop's `standard-instance-access`, and a slot `%obj-slot-index` found |
 | `(%obj-set obj <k> v)` | write slot `k`, returning `v`; `k` as for `%obj-ref` (object, index, value in that order). The checked forms (a trailing failure) take a literal `k` |
 | `(%obj-is obj '<tag>...)` | t when `obj` is an instance of any of the tags |
 | `(%obj-which obj '(<tag>...)...)` | the 0-based index of the first clause, a quoted list of tags, listing the instance's tag; nil for a non-instance or none: one search over the layouts on the compile paths, where `%obj-is` tests each tag (`.kb/java-frontend.md`, "A class's test and a dispatch over many classes are one search") |
@@ -122,6 +122,7 @@ knows nothing about `ClosRegistry`, so reading is split in two:
 | `(%obj-p obj)` | t for any instance |
 | `(%obj-slots obj)` | a FRESH list of slot values in layout order, nil for a non-instance |
 | `(%obj-print-frame obj)` | a FRESH list `(class-p name slot...)` of what the printer writes around the slot values, as strings; nil where it writes no slot syntax (a non-instance, a pathname, a stream). What the two walks spell an instance from (`.kb/clos.md`), so neither has to render one to find its name |
+| `(%obj-slot-index obj name)` | the index of the first slot of `obj`'s own layout that the symbol `name` names, nil for none, for a non-instance and for a non-symbol (`.kb/clos.md`, "A slot name known at run time") |
 
 On the compile path the tag and index must be LITERAL (quoted symbol / integer); every expansion
 satisfies that via the private `objNew`/`objRef`/`objSet`/`objIs`/`objTag` builders in

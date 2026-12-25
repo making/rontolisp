@@ -123,7 +123,7 @@ public final class ReadBeforeStore {
 			"GET-INTERNAL-RUN-TIME", "GET-UNIVERSAL-TIME",
 			// the compile paths' own forms
 			LispNames.FN_BLOCK_INTERNAL, "%OBJ-NEW", "%OBJ-REF", "%OBJ-SET", "%OBJ-IS", "%OBJ-WHICH", "%OBJ-P",
-			"%UNSPELLED-QUOTE", "WHILE");
+			"%OBJ-SLOT-INDEX", "%UNSPELLED-QUOTE", "WHILE");
 
 	/**
 	 * The globals that are no special and that a read can reach before their first store,

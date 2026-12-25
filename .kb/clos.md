@@ -498,9 +498,35 @@ conditions too. Pin: `StandardGenericFunctionValueFixture`.
 **Cold-branch tolerance**: on the COMPILE paths only, `expandMakeInstance(cons, registry, true)`
 lowers an unknown class to a runtime `error` instead of failing the compile.
 
-## Ambiguous slot writes, runtime `typep`, runtime slot names
-- `(setf (slot-value obj 'NAME) v)` with NAME at DIFFERENT indexes in unrelated types emits an
-  instance-TAG dispatch (`expandAmbiguousSlotSet`).
+## A slot name known at run time, runtime `typep`
+- **A computed slot name, and a literal one unrelated types place differently or one definition of a
+  class lacks, is asked of the instance's own layout**: `(%obj-slot-index obj name)`, the index of the
+  first slot of that name or nil, one runtime function a module (wasm `_slot_index`, 212 B, over the layout record; JVM
+  `_slotIndex`; the interpreter's `instanceSlotRef` by the same rule). `%slot-value-runtime`,
+  `%slot-value-set-runtime` and `%slot-boundp-runtime` (`runtimeSlotDefuns`) are it and
+  `%obj-ref`/`%obj-set`; a computed `slot-exists-p` is its nilness at the site. The program's classes
+  cost such an access nothing but an arm a shared cell of a `:allocation :class` slot, whose value no
+  instance holds, and no slot name is a spelling the funcall-dispatch gate sees.
+- **A slot's name, literal or computed, is `LispSymbol.unqualifiedName`, compared exactly**: a symbol of
+  any package names the slot (sxql reads `TYPE` through `sxql/statement::type`); a keyword, an
+  uninterned symbol and a name of another case name none, as in SBCL. **A slot only another class has is
+  none of the instance's**: an index looked up by name over the program's classes reads another slot
+  there on the JVM and traps on wasm.
+- Against a dispatch with an arm a name, or a class and slot (2026-12-25). No Worker or size-report
+  program is larger, no Java program changed, and of 173 ci-spec cases one is larger, at size:
+  `json-double-colon-qualifier`, 539 B of code less and +385 / -690 B in all, since its data falls under
+  `WasmDataPack.MIN_SAVING` and is not packed:
+
+  | module, raw / `gzip -9` | over the classes | the layout |
+  | --- | --- | --- |
+  | hello-ningle's Worker | 879,415 / 380,018 | 855,096 / 372,366 |
+  | hello-clack's | 414,208 / 189,955 | 403,253 / 187,645 |
+  | httpbin's | 105,529 / 51,168 | 103,802 / 50,792 |
+  | ci-spec `clos-slot-unbound-and-slot-missing-methods` | 80,595 / 40,284 | 74,208 / 37,975 |
+  | one class, one computed read | 6,948 / 3,322 | 3,308 / 1,847 |
+
+  CPU of 9 M such reads and writes of one class of 6 slots: wasm 2.88 -> 0.52 s, the JVM 4.19 -> 1.16;
+  of 7.2 M over 40 classes of 8: 6.76 -> 1.13 and 8.14 -> 0.90.
 - `(typep x COMPUTED-SPEC)`: an unrecognized specifier, COMPOUND included, yields nil rather than
   signalling. **A runtime specifier is matched by SPELLING**; the reverse fallback (a QUALIFIED
   specifier against a plainly-registered class) is deliberately not emitted, since the only
@@ -515,7 +541,6 @@ lowers an unknown class to a runtime `error` instead of failing the compile.
   structs, `ClosRegistry.slotDefs`); a struct's types are all `T`, which lets json.lisp's
   `%json-out-instance` treat a struct like an instance. Inline it hit the 65535-byte ceiling;
   chunked by `nodeBudgetedTableForms`.
-- A non-literal slot name falls to `expandRuntimeSlotValue` / `expandRuntimeSlotBoundp`.
 - **The write gate** (`needsRuntimeSlotSetDispatch`) sees a runtime-name or ambiguous slot-value
   place through every modifier macro's place (`setf`, `psetf`, `rotatef`, `shiftf`, `push`,
   `pushnew`, `pop`, `incf`, `decf`, `remf`), `slot-makunbound`, `#'slot-makunbound`, and an
@@ -624,9 +649,10 @@ CL generics; the first method (or a mere call) synthesizes the SYSTEM default pr
 - `missingSlotAccess` with `SLOT-MISSING` registered, else `missingSlotStub`.
 - **Every operation asks it**, by a literal or a computed name, wherever the declaring classes hold the
   slot: `slot-boundp` answers the method's value as a boolean, `slot-makunbound` asks under its own
-  name before its store would ask as a `setf`. A run-time dispatcher asks `%slot-exists-p-runtime`
-  first (`askingSlotMissing`), a stored unbound marker being a `slot-makunbound`.
-- **A name the types place differently, or one allocates `:class`, asks in the shared dispatcher, never
+  name before its store would ask as a `setf`. The accessors of a name known at run time ask where the
+  instance's layout has no slot of it (`runtimeSlotDefuns`), a stored unbound marker being a
+  `slot-makunbound`.
+- **A name the types place differently, or one allocates `:class`, asks in those accessors, never
   at the access** (`dispatchesOnSlotName`): the inline tag test lists every declaring type. 150 classes:
   a read 16 -> 3,338 bytes of JVM code, a `slot-makunbound` 21 -> 6,861; ANSI `objects` passed 64 KB in
   one lambda and did not compile.
@@ -679,7 +705,7 @@ CL generics; the first method (or a mere call) synthesizes the SYSTEM default pr
   subclass re-declaring with `:allocation :class` mints a new cell, one re-declaring WITHOUT reverts
   to `:instance` (CLHS 7.5.3). The slot KEEPS a layout index — a dead mirror — so index computations,
   `slot-exists-p` and `%class-slot-defs` are untouched; every ACCESS routes to the cell
-  (`checkedCellRead`, `classSlotAccessByTag`, `sharedCellsByTag`, the interpreter's `CellSlotRef`).
+  (`checkedCellRead`, `classSlotAccessByTag`, `runtimeSlotDefuns`, the interpreter's `CellSlotRef`).
   **Residual**: the instance PRINTER shows the mirror; `equalp`/`%obj-slots` walk mirrors.
 - **A literal-name access whose cell or index depends on the type is a call on the compile paths**:
   one `%class-slot-read-<name>`/`%class-slot-write-<name>` pair per such name, emitted after the walk
@@ -1293,7 +1319,8 @@ On all four backends: layered accessors, partial classes, special slots a later 
   instance picks the definition by it (`byGeneration`: `make-instance`, `allocate-instance`,
   `change-class`), and the definition moves the instances recorded so far (`%GENERATION-INSTANCES%`)
   over, oldest first, one definition at a time. A slot name some definition lacks has no place of its
-  own (`isGenerationalSlot`) and takes the tag dispatch; a class-allocated slot shared again behind a
+  own (`isGenerationalSlot`): the instance's layout, its own definition's, has it or not, and a
+  class-allocated one goes by the tag (`classSlotReadDispatch`); a class-allocated slot shared again behind a
   definition that did not share it has a global of its own (`sharedCellVar`), so it starts anew.
 - The hidden class prints and answers `class-of` / `type-of` as the class, stays out of every table
   keyed by a class's NAME, and has an exact-tag dispatch branch where its precedence list selects other
@@ -1415,7 +1442,7 @@ typecase, short-form method combination, `*FindClass*` / `*CloserMopShim*` / `cl
 `allocateInstance*` / metaobject type specifiers / `defclassMetaclass*` /
 `compileCoercesALambdaExpressionToAFunction` / `compileInterceptsDefinitionTimeMethodConstruction` /
 `defclassMetaclassEnsureClassUsingClassAndInitargMunging` (sharing
-`MopWideningFixture.MITO_SHAPE_SOURCE`) / `slotExistsPAnswersDeclaredSlotsRegardlessOfBoundness`,
+`MopWideningFixture.MITO_SHAPE_SOURCE`),
 `*PrintObjectMethodDefinedBelowItsFirstUse` / `*NestedDefmethodCallBeforeItsFormFallsThrough*`. Plus
 `ShadowedBuiltinsTest`, `FastIoCircularStreamsE2eTest`, `JzonE2eTest`, the PostmodernE2eTest DAO leg,
 `ContextlE2eTest` (the MOP protocols, layered classes, instance updating, precompiled definitions).
