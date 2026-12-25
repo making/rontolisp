@@ -907,6 +907,11 @@ operator only on nil (every `(:count ...)`, `mito:count-dao`).
   at the size level. A length counted from the space wrote `#CAR` for a name of three characters, which a
   program that reads took for a `#C` literal: two cases lost the complex runtime with it (-10,964 and
   -4,275 B).
+- **All of it on one tree** (2026-12-25, `874c34401` against itself with the name lists as symbols, every
+  column written and the rows not front-coded; same flags): hello-clack 488,276 / 219,961 -> 459,285 /
+  197,140, hello-tiny-routes 507,832 / 228,938 -> 477,191 / 205,038, httpbin-clack 495,011 / 222,798 ->
+  465,812 / 200,145, hello-ningle 1,007,755 / 423,022 -> 965,990 / 393,537. The same bytes: hello-java, the
+  servlet Worker, spring-di at the size level.
 - ANSI `packages` on the JVM: the same 443 of 499 pass (2026-12-25). `find-symbol.11` answers
   `(NIL NIL)` where it built `CL-TEST::FIND-SYMBOL.11`, a fail either way: the driver reads the
   tests in `cl-user`, so `CL-TEST` never had the name (the interpreter's answer too).
