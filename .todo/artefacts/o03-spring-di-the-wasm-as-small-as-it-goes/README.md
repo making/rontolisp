@@ -24,6 +24,7 @@ level", was measured with, 2026-12-24 at `5405e370a` (wasmtime 51.0.0, wasm-tool
 | `bench/ForEachProbe.java`, `bench/SwitchProbe.java` | an enhanced `for` beside the `for` it stands for; a `switch` over an `int` its method computes with, cases side by side and as far apart as an `int` goes (a JDK 25's two lines on every backend) |
 | `bench/EachBench.java`, `bench/LengthBench.java`, `bench/SwitchBench.java` | an enhanced `for` of a body past what a loop is compiled twice for; lengths compared and computed with; a `switch` over an `int` its method computes with, cases side by side and far apart |
 | `bench/lengths-and-keys.lisp` | `pick`, a `case` over an unboxed local of 32 bits, and `spans`, lengths compared, computed with and counted to: the lines `testsupport/DeclaredIntegerProgram` pins |
+| `bench/untyped.lisp` | what no inline path takes: arrays of six representations through one undeclared function, arithmetic over floats nothing declares, a string's characters |
 | `bench/Misses.java` | the misses a landing takes: a null read, stored and called through, alone and several in a body, under a `try` with a `finally`, in two `try`s of one body with a `synchronized` block, in a loop, and one nothing catches; a JDK 25's lines are the expectation on every backend |
 
 The five calls were switched on by system properties in a build of its own (a reader's call

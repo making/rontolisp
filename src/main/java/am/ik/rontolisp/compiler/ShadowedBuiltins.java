@@ -5,6 +5,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Function;
@@ -336,11 +337,12 @@ public final class ShadowedBuiltins {
 	 * ({@link BuiltinCallArity}) accepts -- {@code (floor x)} or {@code (floor x d)} --
 	 * and past the positional counts a keyword or {@code &rest} tail is applied to the
 	 * built-in's function value ({@code (apply #'write-line s st kw)}), which re-extracts
-	 * the keywords the lowering needs as literals. {@code close}'s {@code :abort v} is
-	 * checked here for the same reason and dropped, as the lowering drops it. Any other
-	 * count signals the built-in's wrong-count {@code program-error}, its message built
-	 * at run time so the compilers' static-program-error warning never fires for a count
-	 * no call site passes. {@code change-class} has a system method of its own
+	 * the keywords the lowering needs as literals and judges the tail; {@code close},
+	 * which reads no keyword, has the tail judged in place
+	 * ({@link #keywordCheckers(ClosRegistry)}) and calls the lowering without it. Any
+	 * other count signals the built-in's wrong-count {@code program-error}, its message
+	 * built at run time so the compilers' static-program-error warning never fires for a
+	 * count no call site passes. {@code change-class} has a system method of its own
 	 * ({@link LispMacroExpander#changeClassSystemMethod}).
 	 * @param genericName the generic-function name, a lowered built-in's
 	 * @param closRegistry the registry holding the generic (for the parameter names)
@@ -373,7 +375,7 @@ public final class ShadowedBuiltins {
 			if (!params.isEmpty()) {
 				lambdaList = consList(params);
 			}
-			body = call(genericName, params, new LispInteger(params.size()), alias);
+			body = call(genericName, params, alias);
 		}
 		return listOf(new LispSymbol(LispNames.DEFUN),
 				new LispSymbol(LispMacroExpander.builtinDefaultMethodName(genericName)), lambdaList, body);
@@ -392,9 +394,14 @@ public final class ShadowedBuiltins {
 		LispVal length = listOf(new LispSymbol(LispNames.LENGTH), rest);
 		LispVal count = n == 0 ? length : listOf(new LispSymbol(LispNames.ADD), new LispInteger(n), length);
 		String operator = BuiltinCallArity.operator(builtin);
+		@org.jspecify.annotations.Nullable
 		LispVal expr;
 		int last;
-		if (shape.max() == BuiltinCallArity.UNBOUNDED) {
+		if (READ_NO_KEYWORD.contains(builtin)) {
+			expr = null;
+			last = Math.max(0, shape.min() - n);
+		}
+		else if (shape.max() == BuiltinCallArity.UNBOUNDED) {
 			if (!BuiltinFunctionWrappers.names().contains(builtin)) {
 				throw new IllegalStateException(builtin + " takes a tail but has no function value to apply");
 			}
@@ -418,26 +425,56 @@ public final class ShadowedBuiltins {
 				args.add(listOf(new LispSymbol(LispNames.CAR), cell));
 				cell = listOf(new LispSymbol(LispNames.CDR), cell);
 			}
-			LispVal arm = shape.accepts(n + k) ? call(builtin, args, count, alias)
+			if (expr == null) {
+				expr = judged(builtin, args, cell, alias);
+				continue;
+			}
+			LispVal arm = shape.accepts(n + k) ? call(builtin, args, alias)
 					: wrongCount(shape.message(operator, n + k), n + k, count);
 			expr = listOf(new LispSymbol(LispNames.IF), cell, expr, arm);
 		}
-		return expr;
+		return Objects.requireNonNull(expr);
+	}
+
+	/** The built-ins without a catalog wrapper whose lowering reads no keyword. */
+	private static final Set<String> READ_NO_KEYWORD = Set.of(LispNames.CLOSE);
+
+	// (progn (%check-keywords-abort tail "CLOSE") (close s)): the call of a built-in that
+	// reads no keyword, its tail judged ahead of it. A parameter past the positional ones
+	// holds the tail's first cells.
+	private static LispVal judged(String builtin, List<LispVal> args, LispVal rest,
+			Map.@org.jspecify.annotations.Nullable Entry<String, BuiltinAlias> alias) {
+		int positional = positionalCount(builtin);
+		LispVal tail = rest;
+		for (int i = args.size() - 1; i >= positional; i--) {
+			tail = listOf(new LispSymbol(LispNames.CONS), args.get(i), tail);
+		}
+		return listOf(new LispSymbol(LispNames.PROGN),
+				listOf(new LispSymbol(BuiltinKeywords.checkerOf(builtin)), tail, new LispString(builtin)),
+				call(builtin, args.subList(0, positional), alias));
+	}
+
+	/**
+	 * The keyword checkers ({@link BuiltinKeywords#checkerOf}) the program's forwarders
+	 * call, for a backend to inject with those of the wrappers.
+	 * @param closRegistry the completed registry
+	 * @return the checker names
+	 */
+	public static Set<String> keywordCheckers(ClosRegistry closRegistry) {
+		Set<String> names = new HashSet<>();
+		for (String builtin : dispatchers(closRegistry).keySet()) {
+			if (READ_NO_KEYWORD.contains(builtin)) {
+				names.add(BuiltinKeywords.checkerOf(builtin));
+			}
+		}
+		return names;
 	}
 
 	// The built-in called with these argument forms: a direct lowered call, except that
-	// close's keyword position must hold :abort, which the lowering drops (it strips a
-	// LITERAL :abort only, so a run-time one is checked here), and tls-connect's and
-	// tls-upgrade's must hold :insecure, which the lowering takes only as a literal --
-	// another keyword is the interpreter's error.
-	private static LispVal call(String builtin, List<LispVal> args, LispVal count,
+	// tls-connect's and tls-upgrade's keyword position must hold :insecure, which the
+	// lowering takes only as a literal -- another keyword is the interpreter's error.
+	private static LispVal call(String builtin, List<LispVal> args,
 			Map.@org.jspecify.annotations.Nullable Entry<String, BuiltinAlias> alias) {
-		if (LispNames.CLOSE.equals(builtin) && args.size() == 3) {
-			String message = ClosRegistry.arityMessage(LispNames.CLOSE, 1, false, args.size());
-			return listOf(new LispSymbol(LispNames.IF),
-					listOf(new LispSymbol(LispNames.EQ_GENERAL), args.get(1), new LispSymbol(LispNames.ABORT_KEYWORD)),
-					call(builtin, args.subList(0, 1), count, alias), wrongCount(message, args.size(), count));
-		}
 		if (INSECURE_TAKING.contains(builtin) && args.size() == 4) {
 			LispSymbol insecure = new LispSymbol(INSECURE_KEYWORD);
 			return listOf(new LispSymbol(LispNames.IF),
@@ -453,6 +490,9 @@ public final class ShadowedBuiltins {
 		// judged by the operator's row at compile time and rejected, so the arm applies
 		// the function value, which judges the tail it is handed.
 		if (head.equals(builtin) && BuiltinKeywords.of(builtin) != null && args.size() > positionalCount(builtin)) {
+			if (READ_NO_KEYWORD.contains(builtin)) {
+				return judged(builtin, args, LispNil.INSTANCE, alias);
+			}
 			call.add(new LispSymbol(LispNames.APPLY));
 			call.add(listOf(new LispSymbol(LispNames.FUNCTION), new LispSymbol(builtin)));
 			call.addAll(args);
@@ -477,10 +517,14 @@ public final class ShadowedBuiltins {
 		return listOf(new LispSymbol(LispNames.PROGRAM_ERROR_INTERNAL), message);
 	}
 
-	// The parameters of a wrapper's lambda list before its &rest: how many arguments an
-	// unbounded built-in takes positionally ((s &optional st &rest kw) is 2).
+	// How many arguments an unbounded built-in takes positionally: the parameters of its
+	// wrapper's lambda list before the &rest ((s &optional st &rest kw) is 2), or the
+	// required ones of a call shape no wrapper gives.
 	static int positionalCount(String builtin) {
 		LispVal lambda = BuiltinFunctionWrappers.lambdaFor(builtin);
+		if (lambda == null) {
+			return Objects.requireNonNull(BuiltinCallArity.of(builtin), builtin).min();
+		}
 		int count = 0;
 		if (lambda instanceof LispCons lambdaCons && lambdaCons.cdr() instanceof LispCons listCell) {
 			for (LispVal cell = listCell.car(); cell instanceof LispCons c; cell = c.cdr()) {

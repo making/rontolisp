@@ -5013,6 +5013,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (settled.sequenceTypeComputed.get()) {
 			takenAsValues.add(LispNames.MAKE_SEQUENCE);
 		}
+		if (openAdmission.computedKey()) {
+			takenAsValues.add(LispNames.OPEN);
+		}
 		for (String op : BuiltinFunctionWrappers.REFERENCE_GATED_FUNCTIONS) {
 			if (!takenAsValues.contains(op)) {
 				wrapperExcludes.add(op);
@@ -5036,6 +5039,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		Set<String> designatedNames = new HashSet<>(settled.designatedFunctions.get());
 		designatedNames
 			.addAll(BuiltinFunctionWrappers.functionDesignatorNames(closRegistry.conditionReports().values()));
+		if (openAdmission.computedKey()) {
+			designatedNames.add(LispNames.OPEN);
+		}
 		Set<String> designatedProducers = BuiltinFunctionWrappers.designatedValueProducers(settled.formsRun.get(),
 				designatedNames);
 		// A keyword-taking built-in's value judges its keyword tail as the call does,
@@ -5106,6 +5112,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		boolean hasCopyList = (Boolean) shared[3];
 		@SuppressWarnings("unchecked")
 		Set<String> keywordCheckers = (Set<String>) shared[4];
+		keywordCheckers.addAll(ShadowedBuiltins.keywordCheckers(closRegistry));
 		@SuppressWarnings("unchecked")
 		List<LispVal> seqOpHelpers = (List<LispVal>) shared[5];
 		boolean hasSeqConversion = (Boolean) shared[6];
@@ -5356,8 +5363,9 @@ public final class WasmLispCompiler implements LispCompiler {
 			}
 		}
 		if (userDefinedNames.contains(LispNames.EVAL_SPECIAL_LET)) {
-			inject(LispMacroExpander.compiledSpecialRuntime(specialVars), defuns, injectedRuntimeDefuns, injectedForms,
-					specialVars);
+			inject(LispMacroExpander
+				.compiledSpecialRuntime(SpecialVarCollector.withoutLocallyDeclared(specialVars, program)), defuns,
+					injectedRuntimeDefuns, injectedForms, specialVars);
 			callOnlyRuntimes.add(defuns.getLast().name);
 		}
 		if (evalRunsForms) {
@@ -5662,12 +5670,15 @@ public final class WasmLispCompiler implements LispCompiler {
 		// _div_zero's text, interned HERE for the same reason as operandTexts above.
 		StringTable.StringEntry divZeroMessage = divZeroLanding
 				? stringTable.addBodyString("\"" + ClosRegistry.DIVISION_BY_ZERO_MESSAGE + "\"") : null;
+		java.util.Set<String> byteOperators = ehMode ? LispMacroExpander.computedByteOperators(program)
+				: java.util.Set.of();
 		// The head of what a left ash _big_ash cannot build signals, the count printed
-		// after it: EH mode, and ash reachable (spelled, or resolvable at run time). The
-		// runtime's own _big_ash calls (rational, isqrt, the float conversions) shift by
-		// bounded counts, so elsewhere the guard keeps its trap and the module its bytes.
-		StringTable.StringEntry ashTooLargePrefix = ehMode
-				&& (resolvesAnyName || programUsesSymbol(spelledDivisions, LispNames.ASH))
+		// after it: EH mode, and ash reachable (spelled, or resolvable at run time, or in
+		// a byte operation). The runtime's own _big_ash calls (rational, isqrt, the float
+		// conversions) shift by bounded counts, so elsewhere the guard keeps its trap and
+		// the module its bytes.
+		StringTable.StringEntry ashTooLargePrefix = ehMode && (resolvesAnyName
+				|| programUsesSymbol(spelledDivisions, LispNames.ASH) || byteOperators.contains(LispNames.ASH))
 						? stringTable.addBodyString("\"" + ClosRegistry.ASH_COUNT_TOO_LARGE_MESSAGE_PREFIX + "\"")
 						: null;
 		// subseq's bounds-error text (_subseq, _subseq_str, %subseq-end), interned HERE
@@ -5683,8 +5694,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		StringTable.StringEntry subseqBoundsForLength = ehMode
 				? stringTable.addBodyString(WasmSubseqCompiler.STRING_LENGTH) : null;
 		final List<LispVal> spelledProgram = program;
-		WasmOperandTypes.Operators namedOperators = ehMode ? WasmOperandTypes.Operators.place(stringTable,
-				name -> programUsesSymbol(spelledProgram, name), resolvesAnyName, streamCheckOperators, argumentChecked)
+		WasmOperandTypes.Operators namedOperators = ehMode
+				? WasmOperandTypes.Operators.place(stringTable, name -> programUsesSymbol(spelledProgram, name),
+						resolvesAnyName, byteOperators, streamCheckOperators, argumentChecked)
 				: WasmOperandTypes.Operators.NONE;
 		boolean signalsRawFailures = ehMode && LispMacroExpander.signalsRawFailures(program);
 		WasmOperandTypes.Operators operandOperators = signalsRawFailures ? namedOperators.unnamed() : namedOperators;
@@ -8040,6 +8052,8 @@ public final class WasmLispCompiler implements LispCompiler {
 					functions.containsKey(LispNames.EVAL_PLACE_EXPANSION),
 					functions.containsKey(LispNames.EVAL_MACRO_PLACE),
 					functions.containsKey(LispNames.EVAL_SPECIAL_LET),
+					functions.containsKey(LispNames.EVAL_SPECIAL_LAMBDA),
+					functions.containsKey(LispNames.EVAL_DEFUN_LAMBDA),
 					functions.containsKey(LispNames.EVAL_ROW_FLET) || functions.containsKey(LispNames.EVAL_ROW_LABELS),
 					functions.containsKey(LispNames.EVAL_ROW_MACROLET),
 					functions.containsKey(LispNames.EVAL_ROW_SYMBOL_MACROLET),
@@ -8075,6 +8089,13 @@ public final class WasmLispCompiler implements LispCompiler {
 			}
 			if (evalHooks.specialLet()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_SPECIAL_LET);
+				offsetsBuilder.add(stringTable, LispNames.EVAL_SPECIAL_MARK);
+			}
+			if (evalHooks.specialLambda()) {
+				offsetsBuilder.add(stringTable, LispNames.EVAL_SPECIAL_LAMBDA);
+			}
+			if (evalHooks.defunLambda()) {
+				offsetsBuilder.add(stringTable, LispNames.EVAL_DEFUN_LAMBDA);
 			}
 			if (evalHooks.localFunctions()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_LOCAL_FUNCTIONS);
@@ -8099,7 +8120,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			}
 			WasmEvalRuntimeBuilder.CountChecks counts = new WasmEvalRuntimeBuilder.CountChecks(arityChkIndex,
 					countedIds, numbersValues);
-			envLookupBody = WasmEvalRuntimeBuilder.buildEnvLookupBody();
+			envLookupBody = WasmEvalRuntimeBuilder
+				.buildEnvLookupBody(evalHooks.specialLet() ? offsets.of(LispNames.EVAL_SPECIAL_MARK) : -1);
 			evalBody = WasmEvalRuntimeBuilder.buildEvalBody(offsets, counts,
 					evalRunsForms ? globalAccessIndex(functions) : -1, evalForwarders, this.usesIdentityHashTables,
 					symfuncrefFuncIndex(), unboundReport, evalHooks);
@@ -8122,6 +8144,11 @@ public final class WasmLispCompiler implements LispCompiler {
 		// T; intern it before the runtime intern blob below is snapshotted so a runtime
 		// (intern "T") resolves to the same offset literals use (uppercase-canonical).
 		int symbolTOffset = stringTable.addBodyString("T").offset();
+		// The type a negative index of logbitp is not of (_big_logbitp), where the
+		// operator table names logbitp: here, behind every body's strings, so the
+		// addresses those took stay.
+		StringTable.StringEntry logbitpIndexType = operandOperators.ids().containsKey(LispNames.LOGBITP)
+				? stringTable.addBodyString(LispNames.UNSIGNED_BYTE) : null;
 		// Build the reader runtime (read/load). Symbols parsed at runtime are interned
 		// against a compile-time table of (offset,length) so they match the offsets the
 		// eval runtime compares against. The intern built-in reuses _intern for the same
@@ -10616,7 +10643,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				code.addFunction(WasmBigIntRuntimeBuilder.buildBigAshBody(ashTooLargePrefix, operandOpGlobalIndex,
 						this.usesIdentityHashTables, this.unreadReports));
 				code.addFunction(WasmBigIntRuntimeBuilder.buildBigIntlenBody());
-				code.addFunction(WasmBigIntRuntimeBuilder.buildBigLogbitpBody());
+				code.addFunction(WasmBigIntRuntimeBuilder.buildBigLogbitpBody(logbitpIndexType));
 				code.addFunction(WasmBigIntRuntimeBuilder.buildBigGcdBody());
 				code.addFunction(WasmBigIntRuntimeBuilder.buildBigGrowBody());
 				code.addFunction(WasmBigIntRuntimeBuilder.buildBigToF64Body());
@@ -10926,7 +10953,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				// the bulk primitives (FUNC_BULK_BASE ..): shaken with their sites.
 				WasmBulkRuntimeBuilder.Flags bulkFlags = new WasmBulkRuntimeBuilder.Flags(this.usesIdentityHashTables,
 						this.charvecPossible, !this.optimize.prefersSizeOverSpeed(), this.pairsJoined, internLive,
-						symbolNameCache, arrayKindsAsked, this.simd, this.usesInstances ? instanceTypeBase() : -1);
+						symbolNameCache, arrayKindsAsked, this.simd, this.usesInstances ? instanceTypeBase() : -1,
+						this.layoutFormat);
 				// _lit_init and its parts: a literal counted as it is built where speed
 				// is asked for; and where the top level is the start function, it runs
 				// behind them.
@@ -12183,9 +12211,10 @@ public final class WasmLispCompiler implements LispCompiler {
 			// called where one stood (.kb/optimize-dead-code-elimination.md, "A run of
 			// instructions, once"): a frame more there, so not at the speed level, and
 			// not in the runtime's functions nor in the ones the passes in front of the
-			// shake made, which every path of a program runs through.
+			// shake made, which every path of a program runs through, but for their cold
+			// code.
 			am.ik.wasm.WasmOutliner.Outlined outlined = am.ik.wasm.WasmOutliner.outline(merged.module(),
-					merged.whole()::get);
+					merged.whole()::get, finished(runOnce, finalRemap)::get);
 			shaken = outlined.module();
 			finalRemap = composed(finalRemap, outlined.funcRemap());
 			// Then the calls that box a function's last argument pass the i32, the callee
@@ -12310,6 +12339,17 @@ public final class WasmLispCompiler implements LispCompiler {
 		am.ik.wasm.WasmIndexOrder.Reordered last = am.ik.wasm.WasmIndexOrder.reorder(shaken);
 		shaken = last.module();
 		finalRemap = composed(finalRemap, last.funcRemap());
+		if (!prefersSize) {
+			// At the speed levels, over the ordered module, the runs of its cold code and
+			// of its misses, each a function that is called where one stood
+			// (.kb/optimize-dead-code-elimination.md, "A run of instructions, once"): a
+			// frame more on the way to a throw, in what runs once and behind a type test
+			// that failed, none where one held.
+			am.ik.wasm.WasmOutliner.Outlined outlined = am.ik.wasm.WasmOutliner.outlineAside(shaken,
+					finished(runOnce, finalRemap)::get);
+			shaken = outlined.module();
+			finalRemap = composed(finalRemap, outlined.funcRemap());
+		}
 		if (funcNames != null) {
 			dumpFuncSizes(shaken, funcNames, importShift, res.importedFunctionCount(), finalRemap);
 		}
@@ -12347,6 +12387,12 @@ public final class WasmLispCompiler implements LispCompiler {
 	// module gives them; one the shake dropped is left out.
 	private static int[] finished(int[] functions, int @Nullable [] remap) {
 		return Arrays.stream(functions).map(f -> finished(f, remap)).filter(f -> f >= 0).toArray();
+	}
+
+	private static java.util.BitSet finished(java.util.BitSet functions, int @Nullable [] remap) {
+		java.util.BitSet now = new java.util.BitSet();
+		Arrays.stream(finished(functions.stream().toArray(), remap)).forEach(now::set);
+		return now;
 	}
 
 	// One of them, -1 where the shake dropped it.

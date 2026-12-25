@@ -103,6 +103,9 @@ final class WasmEvalRuntimeBuilder {
 	 * {@code _store} has no arm for
 	 * @param macroPlaces whether an eval'd assignment can name a macro call as its place
 	 * @param specialLet whether an eval'd {@code let} asks if it binds a special
+	 * @param specialLambda whether an eval'd {@code lambda} asks if a parameter is one
+	 * @param defunLambda whether an eval'd {@code defun} asks for its function's lambda
+	 * expression
 	 * @param localFunctions whether {@code flet} or {@code labels} can bind a name
 	 * @param localMacros whether {@code macrolet} can bind a name
 	 * @param symbolMacros whether a lexical binding can hold a symbol macro
@@ -116,12 +119,12 @@ final class WasmEvalRuntimeBuilder {
 	 * any arm of its name
 	 */
 	record EvalHooks(int valueChannel, boolean runTimeMacros, boolean expansion, boolean placeExpansion,
-			boolean macroPlaces, boolean specialLet, boolean localFunctions, boolean localMacros, boolean symbolMacros,
-			boolean globalSymbolMacros, boolean setfForms, java.util.Set<String> directiveRows,
-			java.util.Set<String> dispatched) {
+			boolean macroPlaces, boolean specialLet, boolean specialLambda, boolean defunLambda, boolean localFunctions,
+			boolean localMacros, boolean symbolMacros, boolean globalSymbolMacros, boolean setfForms,
+			java.util.Set<String> directiveRows, java.util.Set<String> dispatched) {
 
 		static final EvalHooks NONE = new EvalHooks(-1, false, false, false, false, false, false, false, false, false,
-				false, java.util.Set.of(), java.util.Set.of());
+				false, false, false, java.util.Set.of(), java.util.Set.of());
 
 		/**
 		 * What the arm answering {@code op} without asking the registry compares the
@@ -698,9 +701,11 @@ final class WasmEvalRuntimeBuilder {
 	 * Walks the environment association list and returns the first binding cell
 	 * {@code cons(name, value)} whose name symbol has string offset {@code off}, or
 	 * {@code null} if the symbol is unbound.
+	 * @param specialMark the interned offset of {@link LispNames#EVAL_SPECIAL_MARK},
+	 * whose binding ends the walk, or -1 where no eval'd form binds a special
 	 * @return the encoded function body
 	 */
-	static byte[] buildEnvLookupBody() {
+	static byte[] buildEnvLookupBody(int specialMark) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 
@@ -737,6 +742,24 @@ final class WasmEvalRuntimeBuilder {
 		getLocal(w, OFF);
 		w.write(Instruction.I32_EQ);
 		w.write(Instruction.IF, 0x40);
+		if (specialMark >= 0) {
+			// The name is special here: no lexical binding of it further out is seen.
+			emitCdrOf(w, PAIR);
+			setLocal(w, NAME);
+			getLocal(w, NAME);
+			refTest(w, WasmLispCompiler.TYPE_STRING);
+			w.write(Instruction.IF, 0x40);
+			getLocal(w, NAME);
+			refCast(w, WasmLispCompiler.TYPE_STRING);
+			structGet(w, WasmLispCompiler.TYPE_STRING, 0);
+			i32(w, specialMark);
+			w.write(Instruction.I32_EQ);
+			w.write(Instruction.IF, 0x40);
+			emitNull(w);
+			w.write(Instruction.RETURN);
+			w.write(Instruction.END);
+			w.write(Instruction.END);
+		}
 		getLocal(w, PAIR);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END);
@@ -1009,8 +1032,8 @@ final class WasmEvalRuntimeBuilder {
 
 		// ---- let ----
 		openSpecial(w, OFF, off.of(LispNames.LET));
-		// A name bound here that is special binds by name: its expansion answers the form
-		// that does, nil when the let binds none.
+		// A name bound or declared special here binds by name: its expansion answers the
+		// form that does, nil for any other let.
 		if (hooks.specialLet()) {
 			emitCallRegistered(w, off.of(LispNames.EVAL_SPECIAL_LET), identityHash, REST);
 			setLocal(w, ACC);
@@ -1081,6 +1104,10 @@ final class WasmEvalRuntimeBuilder {
 
 		// ---- lambda ----
 		openSpecial(w, OFF, off.of(LispNames.LAMBDA));
+		if (hooks.specialLambda()) {
+			emitCallRegistered(w, off.of(LispNames.EVAL_SPECIAL_LAMBDA), identityHash, REST);
+			setLocal(w, REST);
+		}
 		getLocal(w, REST);
 		getLocal(w, ENV);
 		WasmEmitHelper.emitNewCons(w, identityHash);
@@ -1106,12 +1133,17 @@ final class WasmEvalRuntimeBuilder {
 		emitSetfFunctionSymbol(w, ACC, TMP, ADDR, LEN);
 		setLocal(w, OP);
 		w.write(Instruction.END);
-		// lambdaForm = cons("lambda", cdr(REST))
-		i32(w, off.of(LispNames.LAMBDA));
-		i32(w, 6); // "lambda".length()
-		WasmEmitHelper.emitStrBuildCall(w);
-		emitCdrOf(w, REST);
-		WasmEmitHelper.emitNewCons(w, identityHash);
+		if (hooks.defunLambda()) {
+			emitCallRegistered(w, off.of(LispNames.EVAL_DEFUN_LAMBDA), identityHash, REST);
+		}
+		else {
+			// lambdaForm = cons("lambda", cdr(REST))
+			i32(w, off.of(LispNames.LAMBDA));
+			i32(w, 6); // "lambda".length()
+			WasmEmitHelper.emitStrBuildCall(w);
+			emitCdrOf(w, REST);
+			WasmEmitHelper.emitNewCons(w, identityHash);
+		}
 		setLocal(w, TMP);
 		// value = eval(lambdaForm, ENV)
 		getLocal(w, TMP);

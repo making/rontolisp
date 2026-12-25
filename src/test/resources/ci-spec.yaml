@@ -838,6 +838,20 @@ cases:
                        (handler-case (funcall rl-f (cons 1 2)) (type-error (c) (type-error-datum c))))
                      (list (lambda (l) (replace (copy-seq "abc") l)) (lambda (l) (replace (vector 1 2 3) l))
                            (lambda (l) (replace l (list 7 8))) (lambda (l) (fill l 0)))))
+      ;; A string holds characters alone: an item or an element that is none is a type-error at
+      ;; the store, whatever the item's range; what replace stored before it stays.
+      (print (mapcar (lambda (rl-f)
+                       (let ((rl-s (copy-seq "abc")))
+                         (list (handler-case (funcall rl-f rl-s)
+                                 (type-error (c) (list (type-error-datum c) (type-error-expected-type c))))
+                               rl-s)))
+                     (list (lambda (s) (fill s 1)) (lambda (s) (fill s nil :start 3))
+                           (lambda (s) (funcall #'fill s "x")) (lambda (s) (fill s #\z :start 2))
+                           (lambda (s) (replace s '(#\x 2 #\y))) (lambda (s) (replace s #(1 2) :start1 1))
+                           (lambda (s) (replace s #*10)) (lambda (s) (replace s '(1 2) :end1 0))
+                           (lambda (s) (setf (subseq s 1) '(#\z :b))) (lambda (s) (funcall #'replace s '(nil))))))
+      (print (let ((rl-v (make-array 4 :element-type 'character :initial-element #\- :fill-pointer 2 :adjustable t)))
+               (list (handler-case (replace rl-v '(#\a b)) (type-error (c) (type-error-datum c))) rl-v)))
     expected: |
       (1 9 9 4 5)
       (1 9 9 4 5)
@@ -853,6 +867,8 @@ cases:
       #(0 0 1 2 3)
       ("xyzdef" "abyzef" "aYZdef" "x--" "abc")
       (2 2 2 2)
+      (((1 CHARACTER) "abc") ((NIL CHARACTER) "abc") (("x" CHARACTER) "abc") ("abz" "abz") ((2 CHARACTER) "xbc") ((1 CHARACTER) "abc") ((1 CHARACTER) "abc") ("abc" "abc") ((:B CHARACTER) "azc") ((NIL CHARACTER) "abc"))
+      (B "a-")
   # Both sides of the replace/fill arm-narrowing gate in ONE program
   # (.kb/sequence-op-runtimes.md). sor-copy's destination is one this compile PROVES
   # is an array, so the wasm backend routes those sites past the shared runtime's
@@ -7004,6 +7020,14 @@ cases:
       (print (mapcar (lambda (at) (list (logbitp at 5) (logbitp at -5) (logbitp at (- (expt 2 80)))))
                      (list 64 (expt 2 32) most-positive-fixnum (expt 2 70))))
       (print (list (logbitp 1180591620717411303424 5) (logbitp 1180591620717411303424 -5)))
+      ;; An index is a non-negative integer.
+      (print (mapcar (lambda (at)
+                       (mapcar (lambda (f)
+                                 (handler-case (funcall f at)
+                                   (type-error (c) (list (type-error-datum c) (type-error-expected-type c)))))
+                               (list (lambda (i) (logbitp i 5)) (lambda (i) (logbitp i (expt 2 80)))
+                                     (lambda (i) (funcall #'logbitp i 0)))))
+                     (list -1 (- (expt 2 70)))))
     expected: |
       0
       3
@@ -7017,6 +7041,7 @@ cases:
       (0 1 3 4)
       ((NIL T NIL) (NIL T T) (NIL T T) (NIL T T))
       (NIL T)
+      (((-1 UNSIGNED-BYTE) (-1 UNSIGNED-BYTE) (-1 UNSIGNED-BYTE)) ((-1180591620717411303424 UNSIGNED-BYTE) (-1180591620717411303424 UNSIGNED-BYTE) (-1180591620717411303424 UNSIGNED-BYTE)))
   - name: logtest
     source: |
       (print (logtest 1 2))
@@ -7057,6 +7082,35 @@ cases:
       (print (dpb 0 (byte 4 0) 255))
       (print (dpb 5 (byte 4 4) 0))
       (print (mapcar (lambda (n) (ldb (byte 4 0) n)) '(255 16 3)))
+      ;; A specifier made when it runs: a field past the integer's width is its sign, and a size
+      ;; past it takes the bits there are.
+      (print (mapcar (lambda (at)
+                       (let ((spec (byte 8 at)))
+                         (list (ldb (byte 8 at) 1325) (ldb spec -5) (funcall #'ldb spec 1325)
+                               (mask-field (byte 8 at) 1325) (funcall #'mask-field spec 1325)
+                               (dpb 0 (byte 8 at) 1325) (dpb 256 spec 1325) (funcall #'dpb 0 spec 1325)
+                               (deposit-field 7 (byte 8 at) 1325) (deposit-field -1 spec -5)
+                               (funcall #'deposit-field 0 spec 1325) (ldb-test spec 1325))))
+                     (list 0 4 64 (expt 2 27))))
+      (print (mapcar (lambda (size)
+                       (let ((spec (byte size 1)))
+                         (list (ldb (byte size 0) 1325) (ldb spec 1325) (funcall #'ldb spec 1325)
+                               (mask-field (byte size 0) 1325) (mask-field spec 1325)
+                               (funcall #'mask-field spec 1325) (dpb 3 (byte size 0) 1325) (dpb 3 spec 1325)
+                               (funcall #'dpb 3 spec 1325) (deposit-field 3 (byte size 0) 1325)
+                               (deposit-field 3 spec 1325) (funcall #'deposit-field 3 spec 1325)
+                               (ldb-test spec 1) (let ((x 1325)) (setf (ldb (byte size 1) x) 5) x)
+                               (let ((x 1325)) (setf (mask-field spec x) 5) x))))
+                     (list 0 4 64 (expt 2 27))))
+      (print (mapcar (lambda (n) (list (ldb (byte (+ 1 (* 8 n)) 4) (expt 2 80)) (ldb (byte 8 (* 8 n)) (- (expt 2 80)))
+                                       (ldb (byte (* 40 n) (* 4 n)) -1) (dpb n (byte 80 (* 40 n)) (expt 2 80))))
+                     '(0 1 2 9)))
+      (print (list (ldb (byte 8 (expt 2 40)) 5) (ldb (byte 8 (expt 2 40)) -5)))
+      ;; A byte of a byte, and of a property.
+      (print (let ((x 0) (s (byte 4 0)) (u (byte 8 8)) (p (list :a (list :x 5))))
+               (setf (ldb (byte 4 0) (ldb (byte 8 8) x)) 15 (mask-field s (ldb u x)) 2)
+               (setf (ldb (byte 2 (car (list 1))) (getf (getf p :a) :x)) 0)
+               (list x (incf (ldb s (ldb u x)) 7) x p)))
     expected: |
       8
       3
@@ -7066,6 +7120,11 @@ cases:
       240
       80
       (15 0 3)
+      ((45 251 45 45 45 1280 1280 1280 1287 -1 1280 T) (82 255 82 1312 1312 13 13 13 13 -5 13 T) (0 255 0 0 0 1325 1325 1325 1325 -5 1325 NIL) (0 255 0 0 0 1325 1325 1325 1325 -5 1325 NIL))
+      ((0 0 0 0 0 0 1325 1325 1325 1325 1325 1325 NIL 1325 1325) (13 6 6 13 12 12 1315 1319 1319 1315 1315 1315 NIL 1323 1317) (1325 662 662 1325 1324 1324 3 7 7 3 3 3 NIL 11 5) (1325 662 662 1325 1324 1324 3 7 7 3 3 3 NIL 11 5))
+      ((0 0 0 1208925819614629174706176) (0 0 1099511627775 1099511627776) (0 0 1208925819614629174706175 2417851639229258349412352) (0 0 2348542582773833227889480596789337027375682548908319870707290971532209025114608443463698998384768703031934975 21136883244964499051005325371104033246381142940174878836365618743789881226031475991174499911282532956462120960))
+      (0 255)
+      (512 9 2304 (:A (:X 1)))
   - name: deposit-field-and-float-radix
     source: |
       (print (deposit-field 0 (byte 4 0) 255))
@@ -15184,17 +15243,12 @@ cases:
         (print (read-line in))
         (close in))
       (print (block done (with-open-file (s "app.dat" (return-from done :left) :input) :opened)))
-      ;; A key open does not take is an error at run time, as a computed key and #'open see it.
-      (print (handler-case (apply #'open "app.dat" (list :direction :input :external-form 1)) (error () :error)))
-      (print (handler-case (open "app.dat" (car '(:external-form)) 1) (error () :error)))
     expected: |
       "onetwo"
       "onetwo!"
       (:NAME :KEY :VALUE)
       "onetwo!3"
       :LEFT
-      :ERROR
-      :ERROR
   - name: composite-stream-constructors
     # The composite-stream constructors are prelude Lisp over the Gray
     # protocol, so ONE definition serves every backend. Reading comes from the input
@@ -21009,7 +21063,7 @@ cases:
       "aXYZef"
       el
   - name: runtime-type-dispatch-residue
-    sbcl: 'extension: %class-slot-defs is a rontolisp internal'
+    sbcl: 'extension: %class-slot-defs is a rontolisp internal; slot-boundp of no slot answers nil'
     source: |
       (define-condition rtd-parse-error (simple-error)
         ((rtd-line :initarg :rtd-line))
@@ -21028,12 +21082,15 @@ cases:
           (dolist (rtd-pair rtd-defs)
             (print (list (car rtd-pair) (car (cdr rtd-pair))
                          (slot-value rtd-p (car rtd-pair))
-                         (slot-boundp rtd-p (car rtd-pair)))))))
+                         (slot-boundp rtd-p (car rtd-pair))
+                         (slot-boundp 42 (car rtd-pair))))))
+        (print (mapcar (lambda (rtd-name) (slot-boundp rtd-p rtd-name)) (list 'rtd-x 'rtd-line :rtd-x))))
     expected: |
       :RTD-CAUGHT
       (T NIL T)
-      (RTD-X INTEGER 5 T)
-      (RTD-Y LIST NIL T)
+      (RTD-X INTEGER 5 T NIL)
+      (RTD-Y LIST NIL T NIL)
+      (T NIL NIL)
   - name: read-time-eval-residue
     source: |
       (defvar +rte-six+ #.(* 2 3))
@@ -23663,6 +23720,10 @@ cases:
           (setf (getf p :c) 3)
           (list p (getf p :a) (getf p :c) (getf p :zz 99))))
       (print (ci-quri-getf))
+      ;; A property list within one: the pair goes onto either.
+      (print (let ((p (list :a (list :b 1))))
+               (setf (getf (getf p :a) :b) 2 (getf (getf p :a) :c) 3 (getf (getf p :d) :e) 4)
+               p))
       ;; format's destination is decided at RUN time: nil returns the string even
       ;; when it arrives through a variable, t and a stream write.
       (defun ci-quri-render (&optional stream) (format stream "~a/~a" 1 2))
@@ -23700,6 +23761,7 @@ cases:
       (print #P"data/effective_tld_names.dat")
     expected: |
       ((:C 3 :A 1 :B 20) 1 3 99)
+      (:D (:E 4) :A (:C 3 :B 2))
       "1/2"
       "1/2"
       "1/2"
@@ -25493,7 +25555,7 @@ cases:
       ;; manual against PostgreSQL; the milestone E2E is automated separately.
       ;; slot-exists-p: an unbound slot EXISTS (slot-boundp is the boundness
       ;; test), an undeclared one does not, a non-instance answers nil, and a
-      ;; runtime name rides the shared dispatch (mito's col-type probe)
+      ;; runtime name asks the instance (mito's col-type probe)
       (defclass ci-mc-box () ((a :initarg :a) (b :initform 7)))
       (let ((o (make-instance 'ci-mc-box)))
         (print (list (slot-exists-p o 'a) (slot-exists-p o 'b)
@@ -28114,6 +28176,31 @@ cases:
       (print (ci-ac (lambda () (+ *ci-ac-one* (ash *ci-ac-one* *ci-ac-40*)))))
       (print (ci-ac (lambda () (funcall #'ash *ci-ac-one* *ci-ac-70*))))
       (print (ci-ac (lambda () (ash 1 1180591620717411303424))))
+      ;; The counts about a word's edges, to the right.
+      (print (mapcar (lambda (down)
+                       (list (ash 5 (- down)) (ash -5 (- down)) (ash *ci-ac-wide* (- down))
+                             (ash (- *ci-ac-wide*) (- down)) (ldb (byte 8 down) 5) (logbitp down -5)))
+                     (list 2 63 64 (expt 2 31) (expt 2 32) (- (expt 2 62) 1) (expt 2 62) (- (expt 2 63) 1)
+                           (expt 2 63) (expt 2 64))))
+      ;; A byte field's result that cannot be built signals the same, called or as a
+      ;; function; the ones that can be are answered, however wide the specifier.
+      (print (list (ci-ac (lambda () (mask-field (byte 8 *ci-ac-40*) -5)))
+                   (ci-ac (lambda () (funcall #'mask-field (byte 8 *ci-ac-70*) -5)))
+                   (ci-ac (lambda () (dpb 1 (byte 8 *ci-ac-40*) 5)))
+                   (ci-ac (lambda () (funcall #'dpb 1 (byte 8 *ci-ac-40*) 5)))
+                   (ci-ac (lambda () (deposit-field -1 (byte 8 *ci-ac-40*) 5)))
+                   (ci-ac (lambda () (funcall #'deposit-field -1 (byte 8 *ci-ac-40*) 5)))
+                   (ci-ac (lambda () (ldb (byte *ci-ac-40* 0) -5)))
+                   (ci-ac (lambda () (funcall #'ldb (byte *ci-ac-70* 0) -5)))))
+      (print (mapcar (lambda (wide)
+                       (let ((at (byte 8 wide)) (size (byte wide 1)))
+                         (list (ldb at 5) (funcall #'ldb at -5) (mask-field at 5) (funcall #'mask-field at 5)
+                               (dpb 0 at 5) (funcall #'dpb 256 at 5) (deposit-field 7 at 5)
+                               (funcall #'deposit-field -1 at -5) (ldb size 5) (funcall #'ldb size 5)
+                               (mask-field size 5) (funcall #'mask-field size 5) (dpb 3 size 5)
+                               (funcall #'dpb 3 size 5) (deposit-field 3 size 4)
+                               (funcall #'deposit-field 3 size 4) (ldb-test size 5))))
+                     (list (expt 2 32) *ci-ac-40* *ci-ac-70*)))
     expected: |
       (:SIMPLE-ERROR "ASH: shift count too large: 1099511627776" NIL)
       (:SIMPLE-ERROR "ASH: shift count too large: 1180591620717411303424" NIL)
@@ -28125,6 +28212,9 @@ cases:
       (:SIMPLE-ERROR "ASH: shift count too large: 1099511627776" NIL)
       (:SIMPLE-ERROR "ASH: shift count too large: 1180591620717411303424" NIL)
       (:SIMPLE-ERROR "ASH: shift count too large: 1180591620717411303424" NIL)
+      ((1 -2 250000000000000000000000000000 -250000000000000000000000000000 1 NIL) (0 -1 108420217248 -108420217249 0 T) (0 -1 54210108624 -54210108625 0 T) (0 -1 0 -1 0 T) (0 -1 0 -1 0 T) (0 -1 0 -1 0 T) (0 -1 0 -1 0 T) (0 -1 0 -1 0 T) (0 -1 0 -1 0 T) (0 -1 0 -1 0 T))
+      ((:SIMPLE-ERROR "ASH: shift count too large: 1099511627776" NIL) (:SIMPLE-ERROR "ASH: shift count too large: 1180591620717411303424" NIL) (:SIMPLE-ERROR "ASH: shift count too large: 1099511627776" NIL) (:SIMPLE-ERROR "ASH: shift count too large: 1099511627776" NIL) (:SIMPLE-ERROR "ASH: shift count too large: 1099511627776" NIL) (:SIMPLE-ERROR "ASH: shift count too large: 1099511627776" NIL) (:SIMPLE-ERROR "ASH: shift count too large: 1099511627776" NIL) (:SIMPLE-ERROR "ASH: shift count too large: 1180591620717411303424" NIL))
+      ((0 255 0 0 5 5 5 -5 2 2 4 4 7 7 2 2 T) (0 255 0 0 5 5 5 -5 2 2 4 4 7 7 2 2 T) (0 255 0 0 5 5 5 -5 2 2 4 4 7 7 2 2 T))
   - name: operand-type-errors-name-the-operator-wherever-it-compiles
     sbcl: 'extension: packed array literals'
     source: |
@@ -28199,6 +28289,7 @@ cases:
       (print (ci-at (lambda () (lcm *ci-at-n*))))
       (print (ci-at (lambda () (gcd 1.5))))
       (print (ci-at (lambda () (complex #c(1 2) 3))))
+      (print (ci-at (lambda () (logbitp (car (list -1)) 5))))
       ;; append through a function value folds right, as the call position does:
       ;; with more than one non-list argument, the first argument of the rightmost
       ;; failing pair is reported -- CLHS leaves which argument unspecified.
@@ -28224,6 +28315,7 @@ cases:
       ("LCM: The value NIL is not of type INTEGER" NIL INTEGER)
       ("GCD: The value 1.5 is not of type INTEGER" 1.5 INTEGER)
       ("COMPLEX: The value #C(1 2) is not of type REAL" #C(1 2) REAL)
+      ("LOGBITP: The value -1 is not of type UNSIGNED-BYTE" -1 UNSIGNED-BYTE)
       ("APPEND: The value 2 is not of type LIST" 2 LIST)
       ("APPEND: The value 2 is not of type LIST" 2 LIST)
       ("APPEND: The value 2 is not of type LIST" 2 LIST)
@@ -28889,6 +28981,9 @@ cases:
         (print (ci-ss (lambda () (setf (aref s 0) *ci-ss-five*))))
         (print (ci-ss (lambda () (setf (elt s 0) *ci-ss-five*))))
         (print (ci-ss (lambda () (setf (row-major-aref s 0) *ci-ss-five*))))
+        (print (ci-ss (lambda () (fill s *ci-ss-five*))))
+        (print (ci-ss (lambda () (replace s (list #\a *ci-ss-sym*)))))
+        (print (ci-ss (lambda () (setf (subseq s 1) (vector *ci-ss-five*)))))
         (print s))
       (let ((v (vector 1 2 3)) (s (copy-seq "ab")) (m (make-array '(2 2) :initial-element 0))
             (u (make-array 3 :element-type '(unsigned-byte 8))) (d (make-array 2 :element-type 'double-float)))
@@ -28908,6 +29003,9 @@ cases:
       ("(SETF AREF): The value 5 is not of type CHARACTER" 5 CHARACTER)
       ("(SETF AREF): The value 5 is not of type CHARACTER" 5 CHARACTER)
       ("(SETF ROW-MAJOR-AREF): The value 5 is not of type CHARACTER" 5 CHARACTER)
+      ("FILL: The value 5 is not of type CHARACTER" 5 CHARACTER)
+      ("REPLACE: The value FOO is not of type CHARACTER" FOO CHARACTER)
+      ("REPLACE: The value 5 is not of type CHARACTER" 5 CHARACTER)
       "ab"
       ("ROW-MAJOR-AREF: The value NIL is not of type INTEGER" NIL INTEGER)
       ("(SETF ROW-MAJOR-AREF): The value NIL is not of type INTEGER" NIL INTEGER)
@@ -29312,6 +29410,37 @@ cases:
       (print (list (length (make-array 2 :bad t :allow-other-keys t))
                    (hash-table-count (make-hash-table :test 'eql :size 4 :rehash-size 2.0 :rehash-threshold 0.5))
                    (length (apply #'make-array 3 '(:initial-element 0)))))
+      ;; open, with-open-file and close: a pair the operator ignores is evaluated.
+      (defvar *ci-fk-open* #'open)
+      (defvar *ci-fk-close* #'close)
+      (defvar *ci-fk-n* 0)
+      (defun ci-fk-file ()
+        (open "ci-fk.txt" :direction :output :if-exists :supersede))
+      (print (ci-fk-report (lambda () (close (ci-fk-file) :junk 1))))
+      (print (ci-fk-report (lambda () (apply *ci-fk-close* (ci-fk-file) '(:abort)))))
+      (print (list (close (ci-fk-file) :junk (incf *ci-fk-n*) :allow-other-keys t)
+                   (close (ci-fk-file) :abort nil :abort (incf *ci-fk-n*))
+                   (funcall *ci-fk-close* (ci-fk-file) :abort t :abort nil)
+                   (eval '(close (ci-fk-file) :allow-other-keys t :junk 1))
+                   *ci-fk-n*))
+      (print (ci-fk-report (lambda () (open "ci-fk.txt" :junk 1))))
+      (print (ci-fk-report (lambda () (open 42 1 2))))
+      (print (ci-fk-report (lambda () (let ((key :junk)) (open "ci-fk.txt" key 1)))))
+      (print (ci-fk-report (lambda () (funcall *ci-fk-open* "ci-fk.txt" :if-exists))))
+      (print (ci-fk-report (lambda () (with-open-file (s "ci-fk.txt" :direction :input :junk 1) s))))
+      (print (ci-fk-report (lambda () (with-open-file (s "ci-fk.txt" :direction) s))))
+      (print (list (close (open "ci-fk.txt" :junk (incf *ci-fk-n*) :allow-other-keys t))
+                   (close (let ((key :junk)) (open "ci-fk.txt" :allow-other-keys t key 1)))
+                   (close (apply *ci-fk-open* "ci-fk.txt" '(:allow-other-keys t :junk 1)))
+                   (with-open-file (s "ci-fk.txt" :allow-other-keys t :junk (incf *ci-fk-n*)) (streamp s))
+                   *ci-fk-n*))
+      ;; make-package and make-pathname report as any function with &key does.
+      (print (ci-fk-report (lambda () (make-package 42 :junk 1))))
+      (print (ci-fk-report (lambda () (apply #'make-package "CI-FK" '(:use)))))
+      (print (package-name (make-package "CI-FK" :junk 1 :allow-other-keys t)))
+      (print (ci-fk-report (lambda () (make-pathname :name "a" :junk 1))))
+      (print (ci-fk-report (lambda () (apply #'make-pathname '(:name)))))
+      (print (namestring (make-pathname :name "a" :junk 1 :allow-other-keys t)))
     expected: |
       "MEMBER expects keyword arguments :TEST/:TEST-NOT/:KEY, got: :BAD"
       "MEMBER expects keyword arguments :TEST/:TEST-NOT/:KEY, got: 1"
@@ -29329,6 +29458,22 @@ cases:
       "MAKE-HASH-TABLE expects keyword arguments :TEST/:SIZE/:REHASH-SIZE/:REHASH-THRESHOLD, got: :WEAKNESS"
       "MAKE-HASH-TABLE expects keyword arguments :TEST/:SIZE/:REHASH-SIZE/:REHASH-THRESHOLD, got: :SYNCHRONIZED"
       (2 0 3)
+      "CLOSE expects keyword arguments :ABORT, got: :JUNK"
+      "CLOSE expects a value after :ABORT"
+      (T T T T 2)
+      "OPEN expects keyword arguments :DIRECTION/:ELEMENT-TYPE/:IF-EXISTS/:IF-DOES-NOT-EXIST/:EXTERNAL-FORMAT, got: :JUNK"
+      "OPEN expects keyword arguments :DIRECTION/:ELEMENT-TYPE/:IF-EXISTS/:IF-DOES-NOT-EXIST/:EXTERNAL-FORMAT, got: 1"
+      "OPEN expects keyword arguments :DIRECTION/:ELEMENT-TYPE/:IF-EXISTS/:IF-DOES-NOT-EXIST/:EXTERNAL-FORMAT, got: :JUNK"
+      "OPEN expects a value after :IF-EXISTS"
+      "OPEN expects keyword arguments :DIRECTION/:ELEMENT-TYPE/:IF-EXISTS/:IF-DOES-NOT-EXIST/:EXTERNAL-FORMAT, got: :JUNK"
+      "OPEN expects a value after :DIRECTION"
+      (T T T T 4)
+      "Unknown keyword argument: :JUNK"
+      "Odd number of keyword arguments: :USE"
+      "CI-FK"
+      "Unknown keyword argument: :JUNK"
+      "Odd number of keyword arguments: :NAME"
+      "a"
 
   # A wrong argument COUNT through a function VALUE is a catchable program-error on every
   # backend, spelled by ClosRegistry.arityMessage (.kb/error-handling.md). The compiled
@@ -30188,6 +30333,20 @@ cases:
                      (macrolet ((m () '(mku-inc 0))) (declare (notinline mku-inc)) (m))
                      (handler-case (error "x") (error () (declare (notinline mku-inc)) (mku-inc 0)))
                      (mku-inc 0))))
+      ;; So does one heading a body at top level, whose forms are top-level forms: a definition
+      ;; there is one, and the declaration covers it.
+      (locally (declare (notinline mku-inc))
+        (print (list (mku-inc 0) (flet ((f () (mku-inc 0))) (f)) (locally (mku-inc 0))))
+        (defun mku-late () (mku-inc 0))
+        (defmacro mku-m () (list 'mku-inc 0))
+        (print (list (mku-late) (mku-m))))
+      (defmacro mku-in (&body body) `(progn (locally (declare (notinline mku-inc)) ,@body) (print (let () (mku-m)))))
+      (mku-in (print (mku-inc 0)))
+      (macrolet ((m () '(mku-inc 0))) (declare (notinline mku-inc)) (print (list (m) (mku-inc 0))))
+      (symbol-macrolet ((zero 0)) (declare (notinline mku-inc)) (print (list (mku-inc zero) (mku-inc 0))))
+      (eval-when (:load-toplevel :execute)
+        (locally (declare (notinline mku-inc)) (print (mku-inc 0)))
+        (print (let () (mku-inc 0))))
     expected: |
       (*MKU-A* NIL (:UNBOUND *MKU-A*))
       (T 3)
@@ -30200,6 +30359,14 @@ cases:
       ((:REWRITTEN (:CALLED 1)) :REWRITTEN T T NIL :TYPE-ERROR)
       (:ZERO (:CALLED 0) (:CALLED 0) 0)
       (:ZERO (0 (:CALLED 0)) (:ZERO (:CALLED 0)) (:CALLED 0) (:CALLED 0) :ZERO)
+      ((:CALLED 0) (:CALLED 0) (:CALLED 0))
+      ((:CALLED 0) (:CALLED 0))
+      (:CALLED 0)
+      :ZERO
+      ((:CALLED 0) (:CALLED 0))
+      ((:CALLED 0) (:CALLED 0))
+      (:CALLED 0)
+      :ZERO
 
   # The tokenizer package (tokenizers.lisp, .kb/tokenizers.md): the five byte-level
   # pre-tokenizer shapes, the ranked merge loop, the special-token scan, Llama 3's
@@ -31733,12 +31900,44 @@ cases:
         (incf (slot-value p nx))
         (push 9 (slot-value p ny))
         (print (list :mod (slot-value p 'x) (slot-value p 'y))))
+      ;; The instance's own class says which slots there are: one another class has, a
+      ;; name of another case, a keyword and an uninterned symbol name none.
+      (defclass rs-dog () ((name :initarg :name) (kennel :allocation :class :initform :north) (breed :initform 2)))
+      (defclass rs-puppy (rs-dog) ((toy :initarg :toy)))
+      (defclass rs-bill () ((total :initform 3) (kennel :initform 4) (name :initform 5) (|toy| :initform 6)
+                          (|rs-tilt| :initform 7)))
+      (defstruct rs-dot (x 6) (name 7))
+      (defun rs-read (o n)
+        (handler-case (slot-value o n) (unbound-slot () :unbound) (error () :none)))
+      (defun rs-look (o n)
+        (list (slot-exists-p o n) (and (slot-exists-p o n) (slot-boundp o n)) (rs-read o n)
+              (handler-case (setf (slot-value o n) n) (error () :none)) (rs-read o n)))
+      (let ((names (list 'name 'kennel 'toy 'x :name (make-symbol "NAME")))
+            (dog (make-instance 'rs-dog)))
+        (dolist (o (list dog (make-instance 'rs-puppy :name 1 :toy 8) (make-instance 'rs-bill)
+                         (make-rs-dot) "rs-dog"))
+          (print (mapcar (lambda (n) (rs-look o n)) names)))
+        (slot-makunbound dog (first names))
+        (print (mapcar (lambda (n) (rs-read dog n)) names)))
+      ;; A literal name is compared as a computed one is.
+      (let ((o (make-instance 'rs-bill)))
+        (print (list (slot-exists-p o 'rs-tilt) (slot-exists-p o '|rs-tilt|)
+                     (handler-case (slot-value o 'rs-tilt) (error () :none))
+                     (handler-case (setf (slot-value o 'rs-tilt) 1) (error () :none))
+                     (slot-value o '|rs-tilt|))))
     expected: |
       (42 42 42)
       (:PSETF 10 20)
       (:ROTATEF 20 10)
       (:SHIFTF 20 10 5)
       (:MOD 11 (9 . 5))
+      ((T NIL :UNBOUND NAME NAME) (T T :NORTH KENNEL KENNEL) (NIL NIL :NONE :NONE :NONE) (NIL NIL :NONE :NONE :NONE) (NIL NIL :NONE :NONE :NONE) (NIL NIL :NONE :NONE :NONE))
+      ((T T 1 NAME NAME) (T T KENNEL KENNEL KENNEL) (T T 8 TOY TOY) (NIL NIL :NONE :NONE :NONE) (NIL NIL :NONE :NONE :NONE) (NIL NIL :NONE :NONE :NONE))
+      ((T T 5 NAME NAME) (T T 4 KENNEL KENNEL) (NIL NIL :NONE :NONE :NONE) (NIL NIL :NONE :NONE :NONE) (NIL NIL :NONE :NONE :NONE) (NIL NIL :NONE :NONE :NONE))
+      ((T T 7 NAME NAME) (NIL NIL :NONE :NONE :NONE) (NIL NIL :NONE :NONE :NONE) (T T 6 X X) (NIL NIL :NONE :NONE :NONE) (NIL NIL :NONE :NONE :NONE))
+      ((NIL NIL :NONE :NONE :NONE) (NIL NIL :NONE :NONE :NONE) (NIL NIL :NONE :NONE :NONE) (NIL NIL :NONE :NONE :NONE) (NIL NIL :NONE :NONE :NONE) (NIL NIL :NONE :NONE :NONE))
+      (:UNBOUND KENNEL :NONE :NONE :NONE :NONE)
+      (NIL T :NONE :NONE 7)
   - name: slot-value-with-a-package-qualified-runtime-slot-name
     sbcl: 'extension: %obj-ref is a rontolisp internal'
     source: |
@@ -35682,15 +35881,6 @@ cases:
                    (handler-case (find-class 'fc-no-such) (error (e) :signaled))))
     expected: |
       (NIL :SIGNALED)
-  - name: slot-exists-p-answers-declared-slots-regardless-of-boundness
-    source: |
-      (defclass se-box () ((a :initarg :a) (b :initform 7)))
-      (let ((o (make-instance 'se-box)))
-        (print (list (slot-exists-p o 'a) (slot-exists-p o 'b)
-                     (slot-exists-p o 'zz) (slot-exists-p 42 'a)
-                     (slot-exists-p o (car (list 'a))))))
-    expected: |
-      (T T NIL NIL T)
   - name: handler-case-catches-typed-error-by-class
     source: |
       (define-condition hc-err (error) ((v :initarg :v :reader hc-err-v)))
@@ -41837,6 +42027,29 @@ cases:
       (print (eval '(let ((*print-base* 16)) (princ-to-string 255))))
       (print (eval '(progv '(*em-s*) '(8) (em-s))))
       (print (em-s))
+      (print (eval '((lambda (a *em-s*) (list a (em-s))) 1 2)))
+      (print (eval '(progn (defun em-param (*em-s*) (setq *em-s* (+ *em-s* 1)) (em-s)) (list (em-param 4) (em-s)))))
+      (print (eval '(labels ((f (*em-s*) (if (= *em-s* 0) (list (em-s)) (cons (em-s) (f (- *em-s* 1)))))) (f 2))))
+      (print (eval '(handler-case (error "boo") (error (*em-s*) (typep (em-s) 'error)))))
+      (print (eval '(destructuring-bind (a (*em-s* &key ((:k *em-nv*) 5))) '(1 (2)) (list a (em-s) (em-nv)))))
+      (print (eval '(loop for *em-s* in '(7 8) with *em-nv* = 9 collect (list (em-s) (em-nv)))))
+      (print (eval '(restart-case (invoke-restart 'em-r 6) (em-r (*em-s*) (em-s)))))
+      (print (eval '(macrolet ((m (*em-s*) (list 'quote (list (em-s))))) (m 6))))
+      (print (em-s))
+      (defun em-d () (declare (special em-d)) (if (boundp 'em-d) em-d :unbound))
+      (print (eval '(let ((em-d 1)) (em-d))))
+      (print (eval '(let ((em-d 1)) (let ((em-d 2)) (declare (special em-d)) (list em-d (em-d))))))
+      (print (eval '(let ((em-d 1))
+                      (declare (special em-d))
+                      (let ((em-d 2)) (list em-d (em-d) (locally (declare (special em-d)) (setq em-d 3) em-d) (em-d))))))
+      (print (eval '(let ((em-d 1)) (let* ((a em-d) (em-d 2) (b em-d)) (declare (special em-d)) (list a b (em-d))))))
+      (print (eval '((lambda (em-d) (declare (special em-d)) (em-d)) 3)))
+      (print (eval '(let ((em-d 1)) (flet ((f (em-d) (declare (special em-d)) (return-from f (list em-d (em-d))))) (f 3)))))
+      (print (eval '(let ((r nil)) (dolist (em-d '(1 2) (list r (em-d))) (declare (special em-d)) (push (em-d) r)))))
+      (print (eval '(let ((r nil))
+                      (do ((em-d 1 (+ em-d 1))) ((= em-d 3) (list r (em-d))) (declare (special em-d)) (push (em-d) r)))))
+      (print (eval '(prog ((em-d 4)) (declare (special em-d)) (return (em-d)))))
+      (print (eval '(progn (defun em-block (x) "doc" (if x (return-from em-block (list x))) 0) (list (em-block 1) (em-block nil)))))
       (print (em-values2 '(progn (values 1 2) 3)))
       (print (em-values2 '(if (values 1 2) 3)))
       (print (em-values2 '(if (values nil 2) 3)))
@@ -41916,6 +42129,25 @@ cases:
       "FF"
       8
       1
+      (1 2)
+      (5 1)
+      (2 1 0)
+      T
+      (1 2 5)
+      ((7 9) (8 9))
+      6
+      (6)
+      1
+      :UNBOUND
+      (2 2)
+      (2 1 3 3)
+      (1 2 2)
+      3
+      (3 3)
+      ((2 1) NIL)
+      ((2 1) 3)
+      4
+      ((1) 0)
       (3)
       (3)
       (NIL)
@@ -46862,31 +47094,175 @@ standalone:
                    (eq (read-from-string "rh-other::car") 'car)))
     stdout: |
       (T "RH-USED" T T T T)
+  # Alone: a class defined twice makes the program record its instances and turns the
+  # narrowing of its dispatchers off.
+  - name: a-class-defined-again
+    source: |
+      ;; CLHS 4.3.6: a class defined again with other slots. The classes below it follow,
+      ;; the instances made before are updated, and until the definition runs the earlier
+      ;; one holds -- its slots, initforms, default initargs, accessors and superclasses.
+      ;; SBCL 2.2.9 agrees.
+      (defmacro try (x) `(handler-case ,x (error () :error)))
+      (defun rd (object slot) (try (slot-value object slot)))
+      (defclass ca () ((a :initform 1 :accessor ca-a) (b :initform 2 :initarg :b :accessor ca-b))
+        (:default-initargs :b 20))
+      (defclass cb (ca) ((d :initform 4 :accessor cb-d)))
+      (defun show (x)
+        (list (type-of x) (try (slot-value x 'a)) (try (slot-value x 'b)) (try (slot-value x 'c))
+              (rd x 'a) (rd x 'c) (try (ca-a x)) (try (ca-b x)) (try (cb-d x))))
+      (defvar *a* (make-instance 'ca))
+      (defvar *b* (make-instance 'cb :b 30))
+      (print (mapcar #'show (list *a* *b* (make-instance 'cb) (apply #'make-instance (list 'cb)))))
+      (setf (cb-d *b*) 40 (ca-a *b*) 10)
+      (defclass ca () ((c :initform 3) (b :initform 5 :initarg :b :accessor ca-b)))
+      (print (mapcar #'show (list *a* *b* (make-instance 'cb) (apply #'make-instance (list 'cb)))))
+      ;; Every index of a class with two superclasses moves, and the third definition of one
+      ;; updates the instances of the first two.
+      (defclass l () ((l1 :initform :l1 :accessor l1)))
+      (defclass r () ((r1 :initform :r1 :accessor r1)))
+      (defclass lr (l r) ((o :initform :o :accessor lr-o)))
+      (defvar *lr* (list (make-instance 'lr)))
+      (defclass l () ((l0 :initform :l0) (l1 :initform :l1b :accessor l1)))
+      (print (list (l1 (car *lr*)) (slot-value (car *lr*) 'l0)))
+      (push (make-instance 'lr) *lr*)
+      (setf (r1 (car *lr*)) :set)
+      (defclass l () ((l2 :initform :l2) (l0 :initform :l0c) (l1 :initform :l1c :accessor l1)))
+      (print (mapcar (lambda (x) (list (l1 x) (r1 x) (lr-o x) (slot-value x 'l0) (slot-value x 'l2)))
+                     (cons (make-instance 'lr) *lr*)))
+      ;; A superclass comes in with the methods on it, and goes again.
+      (defclass m () ((m :initform :m)))
+      (defclass p () ())
+      (defclass q (p) ())
+      (defgeneric who (x) (:method (x) (list (typep x 'm))))
+      (defmethod who ((x m)) (cons (slot-value x 'm) (call-next-method)))
+      (defmethod who ((x q)) (cons :q (call-next-method)))
+      (defvar *q* (make-instance 'q))
+      (print (who *q*))
+      (defclass p (m) ())
+      (print (list (who *q*) (who (make-instance 'q))))
+      (defclass p () ())
+      (print (list (who *q*) (who (make-instance 'q))))
+      ;; update-instance-for-redefined-class gets the discarded slots, a class-allocated slot
+      ;; keeps its value, and change-class goes between the definitions.
+      (defclass u () ((x :initform 1 :initarg :x) (n :initform 0 :allocation :class :accessor u-n) (old :initform nil :initarg :old)))
+      (defclass v () ((x :initform 7) (w :initform 8)))
+      (defmethod update-instance-for-redefined-class :after ((i u) added discarded plist &rest initargs)
+        (print (list added discarded plist initargs)))
+      (defvar *u* (list (make-instance 'u :x 5 :old :kept) (change-class (make-instance 'v) 'u)))
+      (incf (u-n (car *u*)))
+      (defclass u () ((new :initform :new) (n :initform 9 :allocation :class :accessor u-n) (x :initform 2 :initarg :x)))
+      (print (mapcar (lambda (i) (list (u-n i) (slot-value i 'x) (slot-value i 'new) (slot-exists-p i 'old))) *u*))
+      (print (let ((v (change-class (car *u*) 'v))) (list (slot-value v 'x) (slot-value v 'w))))
+      ;; A slot moves between the instances and their class, and back.
+      (defclass w () ((i :initform 1 :accessor w-i) (c :initform 2 :allocation :class :accessor w-c)))
+      (defmethod update-instance-for-redefined-class :after ((i w) added discarded plist &rest initargs)
+        (print (list added discarded plist initargs)))
+      (defvar *w* (make-instance 'w))
+      (setf (w-i *w*) 10 (w-c *w*) 20)
+      (defclass w () ((i :initform 3 :allocation :class :accessor w-i) (c :initform 4 :accessor w-c)))
+      (print (list (w-c *w*) (w-i *w*)))
+      (defclass w () ((i :initform 5 :accessor w-i) (c :initform 6 :allocation :class :accessor w-c)))
+      (print (list (w-i *w*) (w-c *w*) (w-i (make-instance 'w))))
+      ;; A definition in a function holds once the function has run, each time anew.
+      (defclass f () ((fa :initform 1 :accessor f-a) (gone :initform :g :accessor f-gone)))
+      (defclass g (f) ((fc :initform 3 :accessor g-c)))
+      (defvar *g* (make-instance 'g))
+      (defun show-g (x) (list (try (f-a x)) (try (f-gone x)) (rd x 'fn) (g-c x)))
+      (defun redefine-f (n)
+        (defclass f () ((fn :initform n :accessor f-n) (fa :initform 10 :accessor f-a))))
+      (print (list (show-g *g*) (show-g (make-instance 'g))))
+      (setf (f-a *g*) 100)
+      (redefine-f 5)
+      (print (list (show-g *g*) (show-g (make-instance 'g)) (f-n *g*)))
+      (redefine-f 6)
+      (print (list (show-g *g*) (show-g (make-instance 'g)) (f-n (make-instance 'f))))
+      ;; A slot such a definition shares again starts anew, and one it drops is missing.
+      (defclass s () ((sn :initform 1 :allocation :class :accessor s-n)))
+      (defvar *s* (make-instance 's))
+      (setf (s-n *s*) 11)
+      (defclass s () ((sn :initform 2 :accessor s-n)))
+      (defun share-n (v) (defclass s () ((sn :initform v :allocation :class :accessor s-n))))
+      (defun drop-n () (defclass s () ((so :initform :o :accessor s-o))))
+      (defun show-s (x) (list (try (s-n x)) (try (slot-value x 'sn)) (rd x 'sn)))
+      (print (list (show-s *s*) (show-s (make-instance 's))))
+      (share-n 5)
+      (print (list (show-s *s*) (show-s (make-instance 's))))
+      (drop-n)
+      (print (list (show-s *s*) (s-o *s*) (show-s (make-instance 's))))
+      ;; One that never runs stands between two that do.
+      (defclass h () ((ha :initform :a1 :accessor h-a) (hk :initform :k1 :accessor h-k)))
+      (defvar *h* (make-instance 'h))
+      (setf (h-k *h*) :kept)
+      (defun never-called () (defclass h () ((hm :initform :m2) (hk :initform :k2 :accessor h-k))))
+      (defclass h ()
+        ((hn :initform :n3 :accessor h-n) (hk :initform :k3 :accessor h-k) (ha :initform :a3 :accessor h-a)))
+      (print (mapcar (lambda (x) (list (h-n x) (h-k x) (h-a x))) (list *h* (make-instance 'h))))
+      ;; Conditions have the last definition's slots, and accessors for them, from the start.
+      (define-condition ea (error) ((e1 :initform 1 :initarg :e1 :accessor ea-e1)))
+      (define-condition eb (ea) ((e2 :initform 2 :reader eb-e2)))
+      (defun signaled () (handler-case (error 'eb :e1 5) (ea (c) (list (incf (ea-e1 c)) (eb-e2 c)))))
+      (print (signaled))
+      (define-condition ea (error) ((e0 :initform 0 :reader ea-e0) (e1 :initform 1 :initarg :e1 :accessor ea-e1)))
+      (print (list (signaled) (handler-case (error 'eb) (ea (c) (list (ea-e0 c) (ea-e1 c) (eb-e2 c))))))
+    stdout: |
+      ((CA 1 20 :ERROR 1 :ERROR 1 20 :ERROR) (CB 1 30 :ERROR 1 :ERROR 1 30 4) (CB 1 20 :ERROR 1 :ERROR 1 20 4) (CB 1 20 :ERROR 1 :ERROR 1 20 4))
+      ((CA :ERROR 20 3 :ERROR 3 :ERROR 20 :ERROR) (CB :ERROR 30 3 :ERROR 3 :ERROR 30 40) (CB :ERROR 5 3 :ERROR 3 :ERROR 5 4) (CB :ERROR 5 3 :ERROR 3 :ERROR 5 4))
+      (:L1 :L0)
+      ((:L1C :R1 :O :L0C :L2) (:L1B :SET :O :L0 :L2) (:L1 :R1 :O :L0 :L2))
+      (:Q NIL)
+      ((:Q :M T) (:Q :M T))
+      ((:Q NIL) (:Q NIL))
+      ((NEW) (OLD) (OLD :KEPT) NIL)
+      ((NEW) (OLD) (OLD NIL) NIL)
+      ((1 5 :NEW NIL) (1 7 :NEW NIL))
+      (5 8)
+      (NIL (I) (I 10) NIL)
+      (20 3)
+      (NIL (C) (C 20) NIL)
+      (3 6 5)
+      ((1 :G :ERROR 3) (1 :G :ERROR 3))
+      ((100 :ERROR 5 3) (10 :ERROR 5 3) 5)
+      ((100 :ERROR 5 3) (10 :ERROR 6 3) 6)
+      ((11 11 11) (2 2 2))
+      ((5 5 5) (5 5 5))
+      ((:ERROR :ERROR :ERROR) :O (:ERROR :ERROR :ERROR))
+      ((:N3 :KEPT :A1) (:N3 :K3 :A3))
+      (6 2)
+      ((6 2) (0 1 2))
   # Instance updating tracks the instances of a :metaclass class defined more than
   # once, so it runs alone, not in the corpus.
   - name: instance-updating-of-a-redefined-metaclass-class
     source: |
       ;; CLHS 4.3.6: defining a :metaclass class again with a slot added and one
-      ;; dropped updates the instance made before -- the added slot takes its
-      ;; initform through update-instance-for-redefined-class, whose method sees the
-      ;; added and discarded slots. (Not the dropped slot's value: on the compile
-      ;; paths the instance has the last definition's slots from the start.) SBCL
-      ;; 2.2.9 agrees.
+      ;; dropped updates the instances made before, those of a class below it too --
+      ;; the added slot takes its initform through update-instance-for-redefined-class,
+      ;; whose method sees the added and discarded slots. (Not the dropped slot's
+      ;; value: on the compile paths the instance has the last definition's slots from
+      ;; the start.) SBCL 2.2.9 agrees.
       (asdf:load-system "closer-mop")
       (defclass iu-meta (standard-class) ())
       (defmethod closer-mop:validate-superclass ((c iu-meta) (s standard-class)) t)
       (defclass iu-thing () ((a :initarg :a :accessor iu-a) (b :initform :b)) (:metaclass iu-meta))
+      (defclass iu-sub (iu-thing) ((d :initform :d :accessor iu-d)) (:metaclass iu-meta))
       (defvar *iu* (make-instance 'iu-thing :a 1))
+      (defvar *iu-sub* (make-instance 'iu-sub :a 2))
       (defvar *iu-log* nil)
       (defmethod update-instance-for-redefined-class :before
           ((instance iu-thing) added discarded plist &rest initargs)
         (declare (ignore plist initargs))
         (push (list added discarded) *iu-log*))
-      (defclass iu-thing () ((a :initarg :a :accessor iu-a) (c :initform :c :accessor iu-c))
+      (print (list (iu-a *iu-sub*) (iu-d *iu-sub*)))
+      (defclass iu-thing () ((c :initform :c :accessor iu-c) (a :initarg :a :accessor iu-a))
         (:metaclass iu-meta))
-      (print (list (iu-a *iu*) (iu-c *iu*) (slot-exists-p *iu* 'b) *iu-log*))
+      (print (list (iu-a *iu*) (iu-c *iu*) (slot-exists-p *iu* 'b)))
+      (print (mapcar (lambda (i) (list (iu-a i) (iu-c i) (iu-d i) (slot-exists-p i 'b)))
+                     (list *iu-sub* (make-instance 'iu-sub :a 3))))
+      (print *iu-log*)
     stdout: |
-      (1 :C NIL (((C) (B))))
+      (2 :D)
+      (1 :C NIL)
+      ((2 :C :D NIL) (3 :C :D NIL))
+      (((C) (B)) ((C) (B)))
   # Alone, because the corpus's eval keeps every name resolvable and its gates open.
   - name: what-a-kept-function-can-name-and-what-a-fold-may-assume
     source: |

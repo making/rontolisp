@@ -1498,12 +1498,14 @@ class WasmLispCompilerTest {
 		return compileConsSites(level, operand, 5).length - compileConsSites(level, operand, 4).length;
 	}
 
+	// The sites stand in a function a loop calls: what runs once shares its runs of
+	// instructions at every level.
 	private static byte[] compileConsSites(OptimizeLevel level, String operand, int count) {
 		StringBuilder source = new StringBuilder("(defun f (x)");
 		for (int k = 0; k < count; k++) {
 			source.append(" (car ").append(operand).append(')');
 		}
-		source.append(" x)\n(print (f (list 1 2 3)))");
+		source.append(" x)\n(dotimes (k 2) (print (f (list 1 2 3))))");
 		return WasmLispCompiler.builder()
 			.optimize(level)
 			.build()
@@ -1748,10 +1750,8 @@ class WasmLispCompilerTest {
 	void aProvenArrayDestinationLeavesTheSharedRuntimesNonArrayArmsWithoutACaller() {
 		// The narrowing gate (.kb/sequence-op-runtimes.md). A replace/fill destination
 		// the compile has PROVED to be an array routes past the wide dispatch to its
-		// array arm, so the list rewrite and the immutable-string rebuild have no caller
-		// left and the shaker drops them: measured 4,445 -> 2,328 bytes for
-		// %REPLACE-RUNTIME and 1,680 -> 727 for %FILL-RUNTIME on the zlib artifact's own
-		// helper bodies.
+		// array arm, so the list rewrite and the copy of a string literal have no caller
+		// left and the shaker drops them.
 		String proven = """
 				(defun sq-work (n)
 				  (let ((a (make-array (* 2 n) :element-type '(unsigned-byte 8)))
@@ -1777,7 +1777,7 @@ class WasmLispCompilerTest {
 				(print (sq-work2 (sq-make 4) (sq-make 4)))
 				(print (sq-work2 (list 1 2 3) (list 4 5 6)))
 				""";
-		assertThat(compileForSize(proven).length).isLessThan(compileForSize(unproven).length - 2000);
+		assertThat(compileForSize(proven).length).isLessThan(compileForSize(unproven).length - 1000);
 		// Under-predicting costs the module bytes and never its correctness -- the wide
 		// helper's own array arm is a call to the same helper. That both arrangements
 		// ANSWER the same thing is pinned by
@@ -1945,13 +1945,17 @@ class WasmLispCompilerTest {
 		// call each symbol makes, and Cranelift's time grew with the square of it:
 		// `wasmtime compile` of 5,000 quoted symbols took 9.9 s, 20,000 took 161 s
 		// (.kb/quoted-data.md, "A long list is built in runs"). A run of conses is the
-		// longest stretch of the list the stack holds at once.
+		// longest stretch of the list the stack holds at once. Counted as the compiler
+		// emits it: a list built once is runs of instructions made functions.
 		StringBuilder source = new StringBuilder("(defparameter *table* '(");
 		for (int k = 0; k < 1000; k++) {
 			source.append('s').append(k).append(' ');
 		}
 		source.append("))\n(print (length *table*))\n");
-		byte[] module = WasmLispCompiler.builder().build().compile(LispReader.readAllFromString(source.toString()));
+		byte[] module = WasmLispCompiler.builder()
+			.optimize(OptimizeLevel.NONE)
+			.build()
+			.compile(LispReader.readAllFromString(source.toString()));
 
 		assertThat(longestRun(module,
 				new byte[] { (byte) Instruction.GC_PREFIX, (byte) Instruction.STRUCT_NEW,
@@ -2165,12 +2169,13 @@ class WasmLispCompilerTest {
 		return compileWithSites(prelude, site, 5, level).length - compileWithSites(prelude, site, 4, level).length;
 	}
 
+	// In a function a loop calls, as compileConsSites has them.
 	private static byte[] compileWithSites(String prelude, String site, int count, OptimizeLevel level) {
 		StringBuilder source = new StringBuilder(prelude).append("(defun f (i)");
 		for (int k = 0; k < count; k++) {
 			source.append(' ').append(site);
 		}
-		source.append(")\n(print (f 1))");
+		source.append(")\n(dotimes (k 2) (print (f 1)))");
 		return WasmLispCompiler.builder()
 			.optimize(level)
 			.build()

@@ -6616,7 +6616,7 @@ final class StartupFold {
 			"WRITE-LINE", "WRITE-CHAR", "TERPRI", "FINISH-OUTPUT", "FORCE-OUTPUT", "%STRING-SEARCH", "SEARCH",
 			"ARRAY-DIMENSIONS", "ARRAY-DIMENSION", "CHAR-NAME", "NAME-CHAR", "SLEEP", "DIGIT-CHAR-P", "PARSE-INTEGER",
 			"POSITION", "POSITION-IF", "DIGIT-CHAR", "MISMATCH", "LIST-LENGTH", "STRING<", "STRING>", "STRING<=",
-			"STRING>=", "STRING/=", "UNREAD-CHAR");
+			"STRING>=", "STRING/=", "UNREAD-CHAR", "%OBJ-SLOT-INDEX");
 
 	/**
 	 * The data-structure, string and arithmetic operators of {@link #evalCons}, split off

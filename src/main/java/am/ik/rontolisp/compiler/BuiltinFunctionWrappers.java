@@ -3088,13 +3088,15 @@ public final class BuiltinFunctionWrappers {
 	 * ({@code LispMacroExpander.lowerRuntimeOpenOptions}) instead of re-deriving one:
 	 * that is what gives the wrapper {@code :if-exists :append}, the unsized
 	 * {@code unsigned-byte} element type and the refusal of an option value the native
-	 * behavior does not implement, none of which its own two-way dispatch had.
+	 * behavior does not implement, none of which its own two-way dispatch had. A call or
+	 * a {@code with-open-file} with a computed option key opens through it
+	 * ({@link OpenAdmission#computedKey}).
 	 */
 	private static WrapperDef openWrapper(OpenAdmission admission) {
-		LispSymbol plist = new LispSymbol("o");
-		LispVal body = LispMacroExpander.checkOpenPlistKeys(plist, LispMacroExpander.lowerRuntimeOpenOptions(
-				LispNames.OPEN, new LispSymbol("p"), LispMacroExpander.openPlistOptions(plist, admission), admission));
-		return new WrapperDef(LispNames.OPEN, List.of("p", LispNames.LAMBDA_REST, "o"), List.of(body));
+		LispSymbol plist = new LispSymbol(KEYWORD_TAIL_PARAM);
+		LispVal body = LispMacroExpander.lowerRuntimeOpenOptions(LispNames.OPEN, new LispSymbol("p"),
+				LispMacroExpander.openPlistOptions(plist, admission), admission);
+		return new WrapperDef(LispNames.OPEN, List.of("p", LispNames.LAMBDA_REST, KEYWORD_TAIL_PARAM), List.of(body));
 	}
 
 	/**

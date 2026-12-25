@@ -5,6 +5,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 import am.ik.rontolisp.reader.LispReader;
 import org.junit.jupiter.api.Test;
@@ -54,6 +55,19 @@ class LispTreesTest {
 		LispVal circular = LispReader.readFromString("#1=(a b c . #1#)");
 		assertThatThrownBy(() -> LispTrees.rebuildSpine(circular, node -> null, car -> car))
 			.isInstanceOf(LispTrees.CircularListException.class);
+		// the walk that keeps no account of its cells gives the circle up as no answer
+		assertThat(LispTrees.plainlyNone(circular, atom -> false)).isFalse();
+	}
+
+	@Test
+	void plainlyNoneAsksEveryAtomOfTheListsAndArrays() {
+		Predicate<LispVal> isX = atom -> atom instanceof LispSymbol sym && "X".equals(sym.name());
+		for (String without : List.of("a", "nil", "(a (b 'c) d . e)", "#(a (b #()) \"x\")")) {
+			assertThat(LispTrees.plainlyNone(LispReader.readFromString(without), isX)).as(without).isTrue();
+		}
+		for (String with : List.of("x", "(a (b x) c)", "(a . x)", "(a #(b (c x)))", "'(a 'x)")) {
+			assertThat(LispTrees.plainlyNone(LispReader.readFromString(with), isX)).as(with).isFalse();
+		}
 	}
 
 	@Test

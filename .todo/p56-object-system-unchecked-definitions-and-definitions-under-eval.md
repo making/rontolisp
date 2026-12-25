@@ -8,9 +8,8 @@ What the ANSI `objects` chapter (suite `ca06bd9`) and probes against SBCL 2.2.9 
 
 | what | here | SBCL | rows |
 |---|---|---|---|
-| **a slot added by defining a class again, read through a subclass**: `rc` with `(a :initform 1)`, `rc2` below it, `rc` again with only `(c :initform 3)` | `(slot-value (make-instance 'rc2) 'c)` is 1, the value of `a`; `slot-exists-p` is nil | 3; `a` is missing | none |
-| a slot only an EARLIER definition of the class has | JVM, wasm: reading it before the class is defined again ends the program (index out of bounds): the layout is the last definition's | the definition in force answers | none |
 | a method that calls `call-next-method` only through a macro, `(defmacro hidden () '(call-next-method))` | **interpreter: `The function CALL-NEXT-METHOD is undefined`; JVM, wasm: calls the next method** | calls it | none |
+| `(slot-boundp x 'n)` where the class of `x` has no slot `n` | `nil` | an error (`slot-missing`) | none |
 | `change-class` of a class object | accepted | an error | none |
 | `make-instance` of a class whose class-allocated slot was made unbound | the slot stays unbound (`shared-initialize` fills it) | filled from its initform | none |
 | `(eval '(defmethod g ((x t)) ...))` that breaks the generic's short-form combination or has an unknown qualifier | interpreter: the program ends, no handler sees it | signals where the generic is called | `defgeneric-method-combination.*.10`-`.12` (27) |
@@ -20,7 +19,9 @@ What the ANSI `objects` chapter (suite `ca06bd9`) and probes against SBCL 2.2.9 
 
 Not probed: `slot-missing` in a program that also uses closer-mop's slot-access protocol.
 
-Documented and not a gap here: an initarg no slot and no method declares is accepted
+Documented and not a gap here: a literal slot name one class of the program has, on an instance of a
+class without it, reads and writes the slot at that place (`slot-value.md`: the object is not checked);
+an initarg no slot and no method declares is accepted
 (`make-instance.error.2`-`.4`, `change-class.error.3`, `change-class.1.11`, `reinitialize-instance.error.1`),
 a `&key` method rejects no keyword. `change-class.1.11` passed on the JVM and wasm only while every
 `eval`'d `change-class` failed in a program with a method on it.
@@ -35,8 +36,7 @@ a `&key` method rejects no keyword. `change-class.1.11` passed on the JVM and wa
 
 ## Order
 
-1. A class defined again: the wrong value through a subclass (every backend), then the dropped slot.
-   The macro-hidden `call-next-method`, where the interpreter and the compiled program differ.
+1. The macro-hidden `call-next-method`, where the interpreter and the compiled program differ.
 2. The `eval`'d `defmethod` whose error ends the interpreter.
 3. `defclass`'s duplicate checks, one place for every backend.
 

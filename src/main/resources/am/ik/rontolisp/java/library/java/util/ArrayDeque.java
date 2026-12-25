@@ -4,9 +4,10 @@
 package java.util;
 
 import java.io.Serializable;
+import java.util.function.Predicate;
 import rontolisp.internal.Splits;
 
-// A ring in an array that doubles when it is full: no element is null.
+// A ring in an array that doubles as soon as an element fills it: no element is null.
 public class ArrayDeque<E> extends AbstractCollection<E> implements Deque<E>, Cloneable, Serializable {
 
     private Object[] ring;
@@ -16,15 +17,15 @@ public class ArrayDeque<E> extends AbstractCollection<E> implements Deque<E>, Cl
     private int count;
 
     public ArrayDeque() {
-        ring = new Object[16];
+        ring = new Object[17];
     }
 
     public ArrayDeque(int capacity) {
-        ring = new Object[capacity < 1 ? 1 : capacity];
+        ring = new Object[capacity < 1 ? 1 : capacity + 1];
     }
 
     public ArrayDeque(Collection<? extends E> c) {
-        ring = new Object[c.size() < 16 ? 16 : c.size()];
+        ring = new Object[c.size() < 16 ? 17 : c.size() + 1];
         for (E e : c) {
             addLast(e);
         }
@@ -38,14 +39,14 @@ public class ArrayDeque<E> extends AbstractCollection<E> implements Deque<E>, Cl
         return copy;
     }
 
+    // a larger ring has the elements from the head at its end, and the others where they were
     private void room() {
         if (count == ring.length) {
-            Object[] larger = new Object[ring.length << 1];
-            int tail = ring.length - head;
-            System.arraycopy(ring, head, larger, 0, tail);
-            System.arraycopy(ring, 0, larger, tail, head);
+            Object[] larger = new Object[count << 1];
+            System.arraycopy(ring, 0, larger, 0, head);
+            System.arraycopy(ring, head, larger, head + count, count - head);
             ring = larger;
-            head = 0;
+            head += count;
         }
     }
 
@@ -66,19 +67,19 @@ public class ArrayDeque<E> extends AbstractCollection<E> implements Deque<E>, Cl
         if (e == null) {
             throw new NullPointerException();
         }
-        room();
         head = head == 0 ? ring.length - 1 : head - 1;
         ring[head] = e;
         count++;
+        room();
     }
 
     public void addLast(E e) {
         if (e == null) {
             throw new NullPointerException();
         }
-        room();
         ring[slot(count)] = e;
         count++;
+        room();
     }
 
     public boolean offerFirst(E e) {
@@ -202,13 +203,51 @@ public class ArrayDeque<E> extends AbstractCollection<E> implements Deque<E>, Cl
         return false;
     }
 
-    // Takes out the element at an offset from the head, closing the ring behind it.
-    private void removeAt(int offset) {
+    // Takes out the element at an offset from the head, the fewer elements beside it moved
+    // over its place: those before it (the answer) or those behind.
+    private boolean removeAt(int offset) {
+        if (offset < count - 1 - offset) {
+            for (int i = offset; i > 0; i--) {
+                ring[slot(i)] = ring[slot(i - 1)];
+            }
+            pollFirst();
+            return true;
+        }
         for (int i = offset; i < count - 1; i++) {
             ring[slot(i)] = ring[slot(i + 1)];
         }
-        ring[slot(count - 1)] = null;
-        count--;
+        pollLast();
+        return false;
+    }
+
+    // every element is asked about before one goes: a predicate that throws takes out none
+    public boolean removeIf(Predicate<? super E> filter) {
+        Objects.requireNonNull(filter);
+        Object[] kept = new Object[ring.length];
+        int left = 0;
+        for (int i = 0; i < count; i++) {
+            E e = (E) ring[slot(i)];
+            if (!filter.test(e)) {
+                kept[left++] = e;
+            }
+        }
+        if (left == count) {
+            return false;
+        }
+        ring = kept;
+        head = 0;
+        count = left;
+        return true;
+    }
+
+    public boolean removeAll(Collection<?> c) {
+        Objects.requireNonNull(c);
+        return removeIf(e -> c.contains(e));
+    }
+
+    public boolean retainAll(Collection<?> c) {
+        Objects.requireNonNull(c);
+        return removeIf(e -> !c.contains(e));
     }
 
     public boolean remove(Object o) {
@@ -252,38 +291,62 @@ public class ArrayDeque<E> extends AbstractCollection<E> implements Deque<E>, Cl
         return new Each<>(this, true);
     }
 
+    // As many elements as there were when it was made, from the slots they were in: one
+    // added later is not walked, and a slot that no longer holds its element is refused.
     static final class Each<E> implements Iterator<E> {
 
         private final ArrayDeque<E> deque;
 
+        private final Object[] ring;
+
         private final boolean backward;
 
-        private int cursor;
+        private int left;
+
+        private int ahead;
+
+        private int last = -1;
 
         Each(ArrayDeque<E> deque, boolean backward) {
             this.deque = deque;
+            this.ring = deque.ring;
             this.backward = backward;
+            this.left = deque.count;
+            this.ahead = backward ? deque.slot(left - 1) : deque.head;
         }
 
         public boolean hasNext() {
-            return cursor < deque.count;
+            return left > 0;
         }
 
         public E next() {
-            if (cursor >= deque.count) {
+            if (left <= 0) {
                 throw new NoSuchElementException();
             }
-            int offset = backward ? deque.count - 1 - cursor : cursor;
-            cursor++;
-            return (E) deque.ring[deque.slot(offset)];
+            E e = (E) ring[ahead];
+            if (e == null || deque.ring[ahead] != e) {
+                throw new ConcurrentModificationException();
+            }
+            last = ahead;
+            if (backward) {
+                ahead = ahead == 0 ? ring.length - 1 : ahead - 1;
+            }
+            else {
+                ahead = ahead + 1 == ring.length ? 0 : ahead + 1;
+            }
+            left--;
+            return e;
         }
 
         public void remove() {
-            if (cursor == 0) {
+            if (last < 0) {
                 throw new IllegalStateException();
             }
-            cursor--;
-            deque.removeAt(backward ? deque.count - 1 - cursor : cursor);
+            int offset = last - deque.head;
+            if (deque.removeAt(offset < 0 ? offset + ring.length : offset) == backward) {
+                ahead = last;
+            }
+            last = -1;
         }
     }
 }

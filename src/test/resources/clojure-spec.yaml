@@ -7666,7 +7666,8 @@ cases:
     # symbol answers itself for a symbol, the spelled symbol (mangled behind
     # the prefix, so it prints and compares whole) for a keyword or a string, and a
     # var's qualified name (spec.alpha's ->sym of what resolve answers); a nil
-    # namespace is the one-argument shape; anything else signals in the oracle's
+    # namespace is the one-argument shape; a colon and a percent, which the mangled
+    # name escapes, come back as written; anything else signals in the oracle's
     # words. Oracle-identical (clj 1.12.6).
     source: |
       (println (symbol "b"))
@@ -7680,6 +7681,7 @@ cases:
       (println (map symbol ["x" "y"]))
       (println (apply symbol ["a" "b"]))
       (println (symbol #'clojure.core/str) (symbol (var clojure.core/inc)))
+      (println (symbol "a:b%c%%d") (name (symbol "%c")) (= (symbol "a%c") (symbol "a:")) (keyword "k:x%") (namespace (keyword "p%c:" "q")))
       (println (try (symbol 1) (catch IllegalArgumentException e (ex-message e))))
     expected: |
       b
@@ -7693,6 +7695,7 @@ cases:
       (x y)
       a/b
       clojure.core/str clojure.core/inc
+      a:b%c%%d %c false :k:x% p%c:
       no conversion to symbol
   - name: assert-answers-nil-and-throws-lazily
     # assert answers nil when the test is truthy and signals otherwise; the

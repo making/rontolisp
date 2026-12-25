@@ -65,9 +65,8 @@ and per compilation (`Jvm/WasmLispCompiler.Ctx`).
 - Residuals (all in the window before the last superclass): `find-class` answers a
   `standard-class`, not `forward-referenced-class`, and `finalized-p` says `t`; a reader is not yet
   `fboundp` on the interpreter; a `find-class` object taken in the window is not `eq` to the
-  finalized class; redefinition over a forward reference does not propagate to subclasses; a
-  `:metaclass` class that waited is not widened (`widenedMetaclassDefclassOrNull`); an
-  `(setf find-class)` alias does not stand in for the name.
+  finalized class; a `:metaclass` class that waited is not widened
+  (`widenedMetaclassDefclassOrNull`); an `(setf find-class)` alias does not stand in for the name.
 - Pinned by ci-spec `defclass-of-a-forward-referenced-superclass` (agrees with SBCL 2.2.9),
   `LispEvaluatorTest.aForwardReferenceCannotCloseACycleOrNameANonClass` and
   `RontoLispCliStreamsTest.aReferenceToAnUndefinedFunctionWarnsAtTheReferenceOnEveryBackend`.
@@ -112,7 +111,8 @@ snooze's `define-content` / `defroute` and contextl's `test/layer-gc.lisp` (laye
 - Residuals: class-allocated cells are initialized at the hoisted position, once, even where the
   branch never runs; a class only a false branch defines still has its static class;
   `class-direct-subclasses` lists a pending class; instance tracking of a redefined `:metaclass`
-  class ("Instance updating") ends at the first run of a last definition that stands in a loop.
+  class ("Instance updating of a `:metaclass` class") ends at the first run of a last definition that
+  stands in a loop.
 - snooze's `defroute` and contextl's `layer-gc.lisp` agree with SBCL 2.2.9 on all four backends
   (`ContextlE2eTest`). Pinned by ci-spec `classes-and-methods-defined-below-the-top-level`.
 
@@ -498,9 +498,35 @@ conditions too. Pin: `StandardGenericFunctionValueFixture`.
 **Cold-branch tolerance**: on the COMPILE paths only, `expandMakeInstance(cons, registry, true)`
 lowers an unknown class to a runtime `error` instead of failing the compile.
 
-## Ambiguous slot writes, runtime `typep`, runtime slot names
-- `(setf (slot-value obj 'NAME) v)` with NAME at DIFFERENT indexes in unrelated types emits an
-  instance-TAG dispatch (`expandAmbiguousSlotSet`).
+## A slot name known at run time, runtime `typep`
+- **A computed slot name, and a literal one unrelated types place differently or one definition of a
+  class lacks, is asked of the instance's own layout**: `(%obj-slot-index obj name)`, the index of the
+  first slot of that name or nil, one runtime function a module (wasm `_slot_index`, 212 B, over the layout record; JVM
+  `_slotIndex`; the interpreter's `instanceSlotRef` by the same rule). `%slot-value-runtime`,
+  `%slot-value-set-runtime` and `%slot-boundp-runtime` (`runtimeSlotDefuns`) are it and
+  `%obj-ref`/`%obj-set`; a computed `slot-exists-p` is its nilness at the site. The program's classes
+  cost such an access nothing but an arm a shared cell of a `:allocation :class` slot, whose value no
+  instance holds, and no slot name is a spelling the funcall-dispatch gate sees.
+- **A slot's name, literal or computed, is `LispSymbol.unqualifiedName`, compared exactly**: a symbol of
+  any package names the slot (sxql reads `TYPE` through `sxql/statement::type`); a keyword, an
+  uninterned symbol and a name of another case name none, as in SBCL. **A slot only another class has is
+  none of the instance's**: an index looked up by name over the program's classes reads another slot
+  there on the JVM and traps on wasm.
+- Against a dispatch with an arm a name, or a class and slot (2026-12-25). No Worker or size-report
+  program is larger, no Java program changed, and of 173 ci-spec cases one is larger, at size:
+  `json-double-colon-qualifier`, 539 B of code less and +385 / -690 B in all, since its data falls under
+  `WasmDataPack.MIN_SAVING` and is not packed:
+
+  | module, raw / `gzip -9` | over the classes | the layout |
+  | --- | --- | --- |
+  | hello-ningle's Worker | 879,415 / 380,018 | 855,096 / 372,366 |
+  | hello-clack's | 414,208 / 189,955 | 403,253 / 187,645 |
+  | httpbin's | 105,529 / 51,168 | 103,802 / 50,792 |
+  | ci-spec `clos-slot-unbound-and-slot-missing-methods` | 80,595 / 40,284 | 74,208 / 37,975 |
+  | one class, one computed read | 6,948 / 3,322 | 3,308 / 1,847 |
+
+  CPU of 9 M such reads and writes of one class of 6 slots: wasm 2.88 -> 0.52 s, the JVM 4.19 -> 1.16;
+  of 7.2 M over 40 classes of 8: 6.76 -> 1.13 and 8.14 -> 0.90.
 - `(typep x COMPUTED-SPEC)`: an unrecognized specifier, COMPOUND included, yields nil rather than
   signalling. **A runtime specifier is matched by SPELLING**; the reverse fallback (a QUALIFIED
   specifier against a plainly-registered class) is deliberately not emitted, since the only
@@ -515,7 +541,6 @@ lowers an unknown class to a runtime `error` instead of failing the compile.
   structs, `ClosRegistry.slotDefs`); a struct's types are all `T`, which lets json.lisp's
   `%json-out-instance` treat a struct like an instance. Inline it hit the 65535-byte ceiling;
   chunked by `nodeBudgetedTableForms`.
-- A non-literal slot name falls to `expandRuntimeSlotValue` / `expandRuntimeSlotBoundp`.
 - **The write gate** (`needsRuntimeSlotSetDispatch`) sees a runtime-name or ambiguous slot-value
   place through every modifier macro's place (`setf`, `psetf`, `rotatef`, `shiftf`, `push`,
   `pushnew`, `pop`, `incf`, `decf`, `remf`), `slot-makunbound`, `#'slot-makunbound`, and an
@@ -624,9 +649,10 @@ CL generics; the first method (or a mere call) synthesizes the SYSTEM default pr
 - `missingSlotAccess` with `SLOT-MISSING` registered, else `missingSlotStub`.
 - **Every operation asks it**, by a literal or a computed name, wherever the declaring classes hold the
   slot: `slot-boundp` answers the method's value as a boolean, `slot-makunbound` asks under its own
-  name before its store would ask as a `setf`. A run-time dispatcher asks `%slot-exists-p-runtime`
-  first (`askingSlotMissing`), a stored unbound marker being a `slot-makunbound`.
-- **A name the types place differently, or one allocates `:class`, asks in the shared dispatcher, never
+  name before its store would ask as a `setf`. The accessors of a name known at run time ask where the
+  instance's layout has no slot of it (`runtimeSlotDefuns`), a stored unbound marker being a
+  `slot-makunbound`.
+- **A name the types place differently, or one allocates `:class`, asks in those accessors, never
   at the access** (`dispatchesOnSlotName`): the inline tag test lists every declaring type. 150 classes:
   a read 16 -> 3,338 bytes of JVM code, a `slot-makunbound` 21 -> 6,861; ANSI `objects` passed 64 KB in
   one lambda and did not compile.
@@ -679,7 +705,7 @@ CL generics; the first method (or a mere call) synthesizes the SYSTEM default pr
   subclass re-declaring with `:allocation :class` mints a new cell, one re-declaring WITHOUT reverts
   to `:instance` (CLHS 7.5.3). The slot KEEPS a layout index — a dead mirror — so index computations,
   `slot-exists-p` and `%class-slot-defs` are untouched; every ACCESS routes to the cell
-  (`checkedCellRead`, `classSlotAccessByTag`, `sharedCellsByTag`, the interpreter's `CellSlotRef`).
+  (`checkedCellRead`, `classSlotAccessByTag`, `runtimeSlotDefuns`, the interpreter's `CellSlotRef`).
   **Residual**: the instance PRINTER shows the mirror; `equalp`/`%obj-slots` walk mirrors.
 - **A literal-name access whose cell or index depends on the type is a call on the compile paths**:
   one `%class-slot-read-<name>`/`%class-slot-write-<name>` pair per such name, emitted after the walk
@@ -815,10 +841,8 @@ four backends, `eq` to each other.
   table and once pushed the ci-spec corpus over the JVM 64 KB method ceiling.
 - **A class defined again keeps its class object** (CLHS 4.3.6): the interpreter's `outdateMetaobject`
   sets it aside and the next `classMetaobject` refills it in place; the compile paths have only the
-  last definition's. Residuals: a redefinition reaches no subclass, where a slot it adds SILENTLY reads
-  the old slot at its place (every backend), and on the compile paths a slot the LAST definition drops
-  has no storage for the earlier ones either (an index error on the JVM, a trap on wasm). ci-spec
-  `defclass-answers-the-class-object`.
+  last definition's. ci-spec `defclass-answers-the-class-object`. Slots and instances: "A class
+  defined again".
 - **Compile paths**: gated on the program referencing `find-class` OR `class-of`, the chunked
   `%class-meta-table%` plus `%find-class`. The public `find-class` defun is injected only when the
   program references it without defining it.
@@ -1276,8 +1300,50 @@ On all four backends: layered accessors, partial classes, special slots a later 
 - Pinned by `ContextlE2eTest` (demo3's classes, a special slot added to an existing instance,
   `slot-value-using-layer`, the figure editors' `call-next-method`).
 
-### Instance updating (CLHS 4.3.6)
-A redefinition changing a class's local slots, or `make-instances-obsolete`, updates existing
+### A class defined again (CLHS 4.3.6)
+- **The classes below it are expanded again right behind it**, superclasses first, from their last
+  `defclass` form (`ClosRegistry.outdateDescendants`, `nextOutdatedDefinition`); an accessor a method
+  of the program replaced keeps that method (`outdatedClassForms`), and the metaobject of a class with
+  a `:metaclass` is left to `%mop-refinalize`. An accessor only the earlier definition made is removed
+  (`removeReplacedAccessors`), known by its parameter `__obj`.
+- **Only another storage makes instances obsolete** (`ClassInfo.sameStorageAs`: the same slots in the
+  same order, each local or shared in both), as in SBCL: a new initform, superclass or default calls no
+  `update-instance-for-redefined-class`.
+- **Interpreter**: an instance is updated where one of its slots is next accessed
+  (`LispEvaluator.upToDate`, by the layout object a definition replaced), so several definitions update
+  it once, as in SBCL. The dispatchers are defined once for all the classes below
+  (`defineClassDispatchers`): 100 subclasses under 200 generics, 6.9 s -> 2.4 s.
+- **Compile paths: an earlier definition is a hidden subclass of the class** (`ClassGeneration`,
+  `NAME%GENERATION-n`), so an access compiled for a layout is right whichever instance it meets; no
+  single layout has the slots of both. The later definition sets a flag as it runs, whatever makes an
+  instance picks the definition by it (`byGeneration`: `make-instance`, `allocate-instance`,
+  `change-class`), and the definition moves the instances recorded so far (`%GENERATION-INSTANCES%`)
+  over, oldest first, one definition at a time. A slot name some definition lacks has no place of its
+  own (`isGenerationalSlot`): the instance's layout, its own definition's, has it or not, and a
+  class-allocated one goes by the tag (`classSlotReadDispatch`); a class-allocated slot shared again behind a
+  definition that did not share it has a global of its own (`sharedCellVar`), so it starts anew.
+- The hidden class prints and answers `class-of` / `type-of` as the class, stays out of every table
+  keyed by a class's NAME, and has an exact-tag dispatch branch where its precedence list selects other
+  methods (`miRefinement`). Dispatch narrowing is off in such a program.
+- **A definition below the top level**: no place in the program separates it from the earlier one, so
+  the accessors find their slot by name (`accessorsServeBothDefinitions`), one only the earlier
+  definition has stays and signals once the slot is gone, and a definition further on updates the
+  instances of every one it may meet (`generationsLiveAt`). The flags only go forward: a form run again
+  after a later one does not bring its slots back. Until the form runs, `%GENERATION-INSTANCES%` holds
+  every instance, for good if it never does.
+- **The last definition holds from the start**, its accessors too (`holdsFromTheStart`), for a
+  condition, a `:metaclass` class (below), a class that waited for a superclass, a funcallable one and
+  a class below any of them; the metaobject and `subtypep` answer it for every class.
+- **SBCL 2.2.9 differs from CLHS 4.3.6.1, which this follows**: it fills an unbound slot both
+  definitions have and lists it as added, and leaves an unbound dropped slot out of the discarded ones;
+  and it removes the accessor's method even where a `defmethod` of the program replaced it.
+- A program that defines no class twice compiles to the same bytes. One that does (two classes, one
+  redefinition, `--optimize=size`): wasm 4,186 -> 5,458 raw, 2,170 -> 2,700 gzip -9; jar 11,310 ->
+  14,074 (2026-12-25).
+- Pinned by ci-spec standalone `a-class-defined-again` (SBCL 2.2.9 agrees).
+
+### Instance updating of a `:metaclass` class
+A redefinition changing such a class's local slots, or `make-instances-obsolete`, updates existing
 instances through `update-instance-for-redefined-class` (contextl's special slots).
 - **Interpreter**: `LispEvaluator.trackInstance` weakly tracks every instance of a `:metaclass`
   class; after the outermost `defclass` (`classDefinitionDepth`) affected instances move by slot name
@@ -1376,7 +1442,7 @@ typecase, short-form method combination, `*FindClass*` / `*CloserMopShim*` / `cl
 `allocateInstance*` / metaobject type specifiers / `defclassMetaclass*` /
 `compileCoercesALambdaExpressionToAFunction` / `compileInterceptsDefinitionTimeMethodConstruction` /
 `defclassMetaclassEnsureClassUsingClassAndInitargMunging` (sharing
-`MopWideningFixture.MITO_SHAPE_SOURCE`) / `slotExistsPAnswersDeclaredSlotsRegardlessOfBoundness`,
+`MopWideningFixture.MITO_SHAPE_SOURCE`),
 `*PrintObjectMethodDefinedBelowItsFirstUse` / `*NestedDefmethodCallBeforeItsFormFallsThrough*`. Plus
 `ShadowedBuiltinsTest`, `FastIoCircularStreamsE2eTest`, `JzonE2eTest`, the PostmodernE2eTest DAO leg,
 `ContextlE2eTest` (the MOP protocols, layered classes, instance updating, precompiled definitions).

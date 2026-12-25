@@ -94,11 +94,13 @@ final class WasmOperandTypes {
 	/**
 	 * Whether a module's {@code %check-character} sites land {@code CHARACTER} directly
 	 * ({@link #emitLanding}): it has string stores, every one a call of the function
-	 * asked for ({@code .kb/string-write-runtime.md}), or a conversion to a string. A
-	 * module without either selects no {@code CHARACTER} text.
+	 * asked for ({@code .kb/string-write-runtime.md}) or a {@code fill} or
+	 * {@code replace}, or a conversion to a string. A module without any selects no
+	 * {@code CHARACTER} text.
 	 */
 	private static boolean characterChecked(java.util.function.Predicate<String> spelled) {
-		return spelled.test(LispNames.SCHAR_SET_RUNTIME) || LispMacroExpander.convertsToString(spelled);
+		return spelled.test(LispNames.SCHAR_SET_RUNTIME) || spelled.test(LispNames.FILL)
+				|| spelled.test(LispNames.REPLACE) || LispMacroExpander.convertsToString(spelled);
 	}
 
 	/**
@@ -130,7 +132,8 @@ final class WasmOperandTypes {
 		}
 		map.put("LOOP", java.util.List.of("ENDP"));
 		// The lowerings the other backends report through: union's walk is member's,
-		// ldb and dpb are a logand, ldb-test an ash, nth-value an nthcdr.
+		// ldb and dpb are a logand (a computed specifier's: Operators.place), ldb-test an
+		// ash, nth-value an nthcdr.
 		map.put("UNION", java.util.List.of("MEMBER"));
 		map.put("LDB", java.util.List.of("LOGAND"));
 		map.put("DPB", java.util.List.of("LOGAND"));
@@ -204,6 +207,8 @@ final class WasmOperandTypes {
 		 * @param spelled whether the program spells a name
 		 * @param resolvesAnyName whether the program can reach any built-in by a name it
 		 * makes at run time
+		 * @param byteOperators the operators its byte operations become where their
+		 * specifier is computed ({@code LispMacroExpander.computedByteOperators})
 		 * @param streamChecked the operators the program's {@code %check-stream} sites
 		 * name, last in the table: spelling one with no such site names no row
 		 * @param argumentChecked the operators taking a string or a symbol the program's
@@ -213,7 +218,7 @@ final class WasmOperandTypes {
 		 * @return the table
 		 */
 		static Operators place(WasmLispCompiler.StringTable table, java.util.function.Predicate<String> spelled,
-				boolean resolvesAnyName, java.util.Set<String> streamChecked,
+				boolean resolvesAnyName, java.util.Set<String> byteOperators, java.util.Set<String> streamChecked,
 				java.util.Map<String, OperandTypes.Kind> argumentChecked) {
 			java.util.Set<String> wanted = new java.util.LinkedHashSet<>(
 					java.util.List.of("+", "-", "*", "/", "=", "<", ">", "<=", ">="));
@@ -234,6 +239,7 @@ final class WasmOperandTypes {
 					wanted.addAll(to);
 				}
 			});
+			wanted.addAll(byteOperators);
 			wanted.addAll(streamChecked);
 			wanted.addAll(argumentChecked.keySet());
 			java.util.Map<String, Integer> ids = new java.util.HashMap<>();
